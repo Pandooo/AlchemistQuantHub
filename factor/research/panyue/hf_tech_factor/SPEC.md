@@ -80,25 +80,27 @@
 
 | 参数 | 单位 | 含义 | 当前值 | 约束 | 出处 |
 |------|------|------|-------|------|-----|
-| `start_date` | 日期 | 回测起始日 | 2010-01-01 | YYYY-MM-DD | 📖 p2 §1.3 |
-| `end_date` | 日期 | 回测截止日 | 2023-10-31 | YYYY-MM-DD | 📖 p2 §1.3 |
+| `start_date` | 日期 | 回测起始日 | 2010-01-01 | YYYY-MM-DD | 📖 p2 §1.3 (原文到月份精度, 月初推断) |
+| `end_date` | 日期 | 回测截止日 | 2023-10-31 | YYYY-MM-DD | 📖 p2 §1.3 (原文到月份精度, 月末推断) |
+| `universe` | — | 截面样本池 | A 股全市场 | — | 📖 p2 §1.3 ("样本池: 全市场") |
 | `rebalance_freq` | — | 调仓频率 | 月频 | 月末交易日 | 📖 p2 §1.3 |
 | `n_quantile` | 分位 | 分位数分组数 | 10 | =10 | 📖 p2 §1.3 |
 | `winsorize_sigma` | 倍数 | 极值处理标准差倍数 | 3 | >0 | 📖 p2 §1.3 |
 | `na_handle` | — | 缺失值处理 | 直接剔除 | drop | 📖 p2 §1.3 |
-| `neutralize_industry` | — | 行业中性化标准 | 中信一级 | 中信/申万 | 📖 p2 §1.3, 实现选中信 |
-| `neutralize_size` | — | 市值中性化 | 是 (对数流通市值) | 是/否 | 📖 p2 §1.3 |
+| `process_order` | — | 因子处理顺序 | 极值→缺失→中性化 | 顺序固化 | 📖 p2 §1.3 (原文按此顺序列出) |
+| `neutralize_industry` | — | 行业中性化标准 | 中信一级 | 中信/申万 | `[假设]` 原文仅写"中性化处理", 未明示行业分类标准, 实现者选中信一级 |
+| `neutralize_size` | — | 市值中性化 | 是 (对数流通市值) | 是/否 | `[假设]` 原文未明示市值中性化形式, "对数流通市值"为实现者补充 |
 | `min_list_days` | 日 | 上市最短天数 | 180 | >0 | 📖 p2 §1.3 ("半年") |
-| `benchmark` | — | 基准指数 | 中证全指 (000985) | — | 📖 p2 §1.3 |
+| `benchmark` | — | 基准指数 | 中证全指 (000985) | — | `[假设]` 原文 §1.3 未提及基准指数, 实现者选中证全指 |
 
 ### §2.2 因子样本筛选 (调仓日)
 
 | 筛选条件 | 数据来源 | 出处 |
 |---------|--------|-----|
 | 剔除停牌 | `cn_eq_stock_suspension` | 📖 p2 §1.3 |
-| 剔除一字板 (open=high=low=close, 涨跌停板) | `cn_eq_stock_price_limit` | 📖 p2 §1.3 |
-| 剔除上市未满 180 天 | `cn_eq_stock_basicinfo.listeddate` | 📖 p2 §1.3 |
-| 剔除 ST/*ST | `cn_eq_stock_st` | 📖 p2 §1.3 |
+| 剔除一字板 | `cn_eq_stock_price_limit` | 📖 p2 §1.3 (原文仅写"一字板"; `[假设]` 实现采用 `open == up_limit OR open == down_limit` 判定开盘即涨跌停且全日未撤掉) |
+| 剔除上市未满 180 天 | `cn_eq_stock_basicinfo.listeddate` | 📖 p2 §1.3 ("半年") |
+| 剔除 ST | `cn_eq_stock_st` | 📖 p2 §1.3 (原文写"ST 股票"; `[假设]` 实现含 \*ST, 与实务惯例一致) |
 
 ### §2.3 高频低频化加权方法 (核心方法, 27 子因子共用)
 
@@ -192,17 +194,28 @@ factor_decay = (factor_hf * weights[:, None]).sum(axis=0) / weights.sum()
 - `t-19, ..., t-1, t` = 过去 20 个交易日 (含调仓日 t)
 - `i` = 资产 (股票) 索引
 - `Close_{i,t}` / `Open_{i,t}` / `High_{i,t}` / `Low_{i,t}` / `VOL_{i,t}` = 日频 OHLCV
-- 日内分钟 `m`: 每个交易日有 240 根 1min K 线 (实际中国 A 股交易时段 9:30-11:30 + 13:00-15:00 = 240 分钟; 但研报公式分母多用 239 或 240, 见 §3.2 处理说明)
+- 日内分钟 `m`: 每个交易日 1min K 线数实测为 **241 根** (Tushare stk_mins 数据约定):
+  - 上午 9:30 ~ 11:30 含两端点 = **121 分钟** (9:30 是开盘第 1 根, 11:30 是上午最后 1 根)
+  - 下午 13:01 ~ 15:00 = **120 分钟** (含 15:00 收盘竞价分钟)
+  - 不含 9:25 集合竞价开盘分钟
+  - 数据 trade_time 字段表示该 1min K 线对应的时间点
 - `Close_{i,t,m}` 等表示资产 `i` 在 `t` 日第 `m` 分钟的价格
 
-### §3.1.1 高频公式分母约定 (📖 p3-28)
+> ⚠️ **重要修订**: SPEC v1 假设 240 根/天, 实测为 241 根/天 (审计阶段确认, 详见 ALIGN_REPORT)。研报公式中的 240/239 分母是经典理论值, 实现时需根据实际数据使用 241/240。
 
-研报中高频公式的分母在不同指标处分别用 239 (例如 `t-239..t`) 和 240。
+### §3.1.1 高频公式分母约定 (📖 p3-28, 实测调整)
 
-- **多数累加型公式 (ACD/AD/Aroon/DDI/MTM_ma/CCI/PSY/VR/MFI/Money_Flow/EOM/OBV/PVT/Coppock 等)** 使用 `t-239..t`, 即"含当前分钟在内向前回看 240 根" (累加 240 根, 但 MTM_ma 是 t-238..t 即 239 根因为 MTM=Close_t - Close_{t-1} 损失 1 根)
-- **均线型公式** (BIAS): 分母用 240 (`Close_ma = Σ_{t-239..t} Close / 240`)
+研报公式中分母用 239 (例如 `t-239..t`) 或 240 (基于"日内 240 分钟"的理论假设), 但实测每日有 241 根 K 线。
 
-实现统一约定: 用 `pd.rolling(240)` 或 `pd.rolling(239)` 严格按公式分母处理; 缺失值不补全 (一日不足 240 分钟则因子值为 NaN, 交由 §6 前视清单的 §6.5 处理)。
+**实现约定** (统一为 241/240 框架):
+- **多数累加型公式 (ACD/AD/Aroon/DDI/CCI/MFI/Money_Flow/EOM/Coppock 等)** 使用 `m'=t-240..t` (累加 241 根 = 当日全部分钟)
+- **差值型公式 (MTM_ma/RSI/PSY/VR/OBV/PVT/SRMI/CMO 等)** 使用 `m'=t-239..t` (240 个分钟差, 因为 `Close_m - Close_{m-1}` 损失第 1 根)
+- **均线型公式 (BIAS)**: 分母 = 当日有效分钟数 (含端点 241 或差值后 240, 因公式而异)
+
+实现统一约定:
+1. 用 `pd.rolling(241)` 或 `pd.rolling(240)` 严格按公式分母处理
+2. **跨日不连续 + 跨午间不连续**: 计算差值时 (`Close_m - Close_{m-1}`) 必须显式过滤 trade_time 跨午间 (11:30 → 13:01) 和跨日的相邻对, 见 §6.11
+3. 缺失值不补全: 一日不足 241 分钟 (停牌/新股/退市当日) → 因子值置 NaN, 详见 §6.5
 
 ### §3.2 趋向指标 (6 个公式)
 
@@ -252,9 +265,9 @@ $$AD_{i,t} = \sum_{m'=t-239}^{t} \frac{(Close_{i,m'} - Low_{i,m'}) - (High_{i,m'
 
 **日频**:
 - 若 `(High_{i,t} + Low_{i,t}) ≤ (High_{i,t-1} + Low_{i,t-1})`: `DMZ_{i,t} = 0`
-- 否则: `DMZ_{i,t} = max{|High_{i,t} - Low_{i,t-1}|, |Low_{i,t} - Low_{i,t-1}|}`
+- 否则: `DMZ_{i,t} = max{|High_{i,t} - High_{i,t-1}|, |Low_{i,t} - Low_{i,t-1}|}`
 - 若 `(High_{i,t} + Low_{i,t}) ≥ (High_{i,t-1} + Low_{i,t-1})`: `DMF_{i,t} = 0`
-- 否则: `DMF_{i,t} = max{|High_{i,t} - Low_{i,t-1}|, |Low_{i,t} - Low_{i,t-1}|}`
+- 否则: `DMF_{i,t} = max{|High_{i,t} - High_{i,t-1}|, |Low_{i,t} - Low_{i,t-1}|}`
 $$DDI_{i,t} = \frac{\sum_{t'=t-19}^{t} DMZ_{i,t'} - \sum_{t'=t-19}^{t} DMF_{i,t'}}{\sum_{t'=t-19}^{t} DMZ_{i,t'} + \sum_{t'=t-19}^{t} DMF_{i,t'}}$$
 
 **高频**: 分钟级 DMZ/DMF 累加, 公式分母改 240 分钟 (`m'=t-239..t`)
@@ -420,16 +433,19 @@ $$PVT_{i,t} = \frac{\sum_{m'=t-238}^{t} \frac{VOL_{i,m'} \times (Close_{i,m'} - 
 
 #### §3.6.1 Coppock 估波 (📖 p21 §2.6.1.1)
 
-**日频** (n1=14, n2=11, n3=10 — 经典参数, 但研报未明示, **[假设]** 沿用经典):
-$$R(n1)_{i,t} = \frac{Close_{i,t} - Close_{i,t-n1}}{Close_{i,t-n1}} \times 100$$
-$$R(n2)_{i,t} = \frac{Close_{i,t} - Close_{i,t-n2}}{Close_{i,t-n2}} \times 100$$
-$$RC(n1, n2)_{i,t} = R(n1)_{i,t} + R(n2)_{i,t}$$
-$$Coppock(n1, n2, n3) = WMA(RC(n1, n2), n3)$$
+> ⚠️ **align 修订 (Auditor C2)**: SPEC v1 错误套用经典 Coppock 参数 (n1=14, n2=11, n3=10), 但原文公式实际是 n1=1, n2=2, n3=20 — 见下方逐项推导。
 
-> ⚠️ 研报中表达为 `WMA(RC(n1,n2), 20)`, 与经典 n3=10 不一致。**[假设]** 第三个参数 n3=20 (与 20 日窗口对齐), 待 align 阶段确认。
+**日频** (📖 p21 公式逐项):
+$$R(n1)_{i,t} = \frac{Close_{i,t} - Close_{i,t-1}}{Close_{i,t-1}} \times 100 \quad \Rightarrow n1 = 1 \text{ (1 日 ROC)}$$
+$$R(n2)_{i,t} = \frac{Close_{i,t} - Close_{i,t-2}}{Close_{i,t-2}} \times 100 \quad \Rightarrow n2 = 2 \text{ (2 日 ROC)}$$
+$$RC(n1, n2)_{i,t} = R(n1)_{i,t} + R(n2)_{i,t}$$
+$$Coppock_{i,t} = WMA(RC, 20) \quad \Rightarrow n3 = 20 \text{ (20 日 WMA)}$$
+
+> 📖 p21 原文: 公式 `R(n1) = (Close_t - Close_{t-1}) / Close_{t-1}` 直接表明 n1=1; `R(n2) = (Close_t - Close_{t-2}) / Close_{t-2}` 直接表明 n2=2; `WMA(RC, 20)` 直接表明 n3=20。这是经典 Coppock (14/11 月) 的日频简化版本, 不是经典参数。
 
 **高频** (分钟级, 用 1min 数据构建 R(n1)/R(n2), 然后等权平均):
-> 📖 p21: "使用日内分钟级数据构建 R(n1) 与 R(n2), 并将日内分钟级数据等权平均计算估波指标。" — **[假设]** n1/n2 的分钟数等价于日频的 (n1=14, n2=11) → (14 分钟, 11 分钟)。
+> 📖 p21 原文: "使用日内分钟级数据构建 R(n1) 与 R(n2), 并将日内分钟级数据等权平均计算估波指标。"
+> **[推断]** 高频版 n1=1, n2=2 是分钟级 ROC (1 分钟 / 2 分钟 ROC), 等权平均代替 WMA(20)。原文未明示等权平均的窗口长度, 推测为当日 241 分钟全平均。
 
 #### §3.6.2 CMO 钱德动量摆动 (📖 p21-22 §2.6.1.2)
 
@@ -461,7 +477,15 @@ $$SRMI_{i,t} = \frac{\sum_{m'=t-238}^{t} \frac{Close_{i,m'} - Close_{i,m'-1}}{\m
 - `SBM_{i,t} = Σ_{t-19..t} DBM`
 $$ADTM_{i,t} = \frac{STM_{i,t} - SBM_{i,t}}{\max\{STM_{i,t}, SBM_{i,t}\}}$$
 
-**高频**: 分钟级 DTM/DBM (`m-1` → 上一分钟), 累加 240 分钟。
+> ⚠️ **align 修订 (Auditor C2)**: 上述公式逐字抄自原文 📖 p25, 但**与经典 ADTM 定义条件分支方向相反**:
+> - **经典 ADTM**: `DTM = IF(Open_t ≤ Open_{t-1}, 0, MAX(...))` — 开盘**未上涨**时为 0 (即 DTM 反映上涨日的买气)
+> - **本研报 ADTM** (📖 p25): `DTM = IF(Open_t > Open_{t-1}, 0, MAX(...))` — 开盘**上涨**时为 0
+>
+> 可能为研报笔误, 也可能刻意如此 (导致因子语义颠倒, 但研报回测显示 ADTM hf_decay IC 均值 +8.14% 这是 27 个因子中少数 IC 正向的 — 与"颠倒"说法一致)。
+>
+> **复现策略**: 保留原文版本 (忠实复现), 在 align(full) 阶段同时跑经典版做敏感性对比。如果两版本 IC 符号相反但绝对值相近 → 确认为符号颠倒, 取经典版结果做主输出。
+
+**高频**: 分钟级 DTM/DBM (`m-1` → 上一分钟), 累加当日 241 根分钟 (跨午间断点处理见 §6.11)。
 
 #### §3.7.2 ATR 平均真实波幅 (📖 p25 §2.7.1.2)
 
@@ -571,6 +595,8 @@ factor_hf_decay[t] = (factor_hf_window.values * weights[:, None]).sum(0) / W
 
 #### §4.2.4 量价指标 hf_decay 版预期 (📖 p21 表 5)
 
+> ⚠️ **align 修订 (Auditor D)**: 原文 §2.5.2.2 (📖 p19) 描述 PVT 时**误植 Money_Flow 数值** ("IC 均值-11.51%, 年化 IC_IR 2.78"), 实际 PVT 数值取自表 5 (📖 p21): IC=-6.79%, IR=3.85, 多空年化 22.95%, 夏普 2.74。本表数值取自表 5, 是正确的; 复现时如对比文字描述请注意此笔误。
+
 | 子因子 | IC均值% | IC标准差% | IR | 年化IR | 胜率% | 年化收益% | 夏普 | 最大回撤% | 收益回撤比 | 月胜率% |
 |-------|--------|---------|-----|------|-----|---------|-----|---------|----------|--------|
 | `mfi` | -3.77 | 11.73 | 0.32 | 1.11 | 62.87 | 10.13 | 0.74 | 28.38 | 0.36 | 60.24 |
@@ -664,7 +690,7 @@ factor_hf_decay[t] = (factor_hf_window.values * weights[:, None]).sum(0) / W
 
 | 编号 | 需求 | 命中层 | 物理位置 | 时间范围 | 字段映射 (研报符号 → 数据集字段) |
 |-----|------|------|---------|---------|---------------------------------|
-| A | A股 1min OHLCV | L1 raw | `.data/raw/internal/cn_eq_stock_mktinfo_1min/{年}/{日}.parquet` | 2010-2026 | `Open→open` `High→high` `Low→low` `Close→close` `VOL→vol` |
+| A | A股 1min OHLCV | L1 raw | `.data/raw/manual/cn_eq_stock_mktinfo_1min/{年}/{日}.parquet` | 2010-2026 | `Open→open` `High→high` `Low→low` `Close→close` `VOL→vol` `Amount→amount` `时间→trade_time` |
 | B | A股日频 OHLCV | L1 raw | `.data/raw/gild/cn_eq_stock_quote_1d/` | 1990-2026 | `Open→open_price` `High→high_price` `Low→low_price` `Close→close_price` `VOL→turnover_volume` `复权→adj_factor` |
 | C | 股票状态 | L1 raw | `gild/cn_eq_stock_suspension/`, `gild/cn_eq_stock_st/`, `gild/cn_eq_stock_price_limit/`, `gild/cn_eq_stock_basicinfo/` | 1990-2026 | `停牌→suspension事件` `ST→st事件` `一字板→price_limit + open=close逻辑` `上市日期→listeddate` |
 | D | 行业分类 (中信一级 PIT) | L1 raw | `gild/cn_eq_stock_industry/classification.parquet` | 1990-2026 | `行业→firstindustryname (where standard=3)` `生效日→infopubldate` |
@@ -672,7 +698,7 @@ factor_hf_decay[t] = (factor_hf_window.values * weights[:, None]).sum(0) / W
 | F | 中证全指 | L1 raw | `gild/cn_eq_index_quote/` (000985) 或 `ricequant/cn_indx_quote_1d/` (000985.SH) | 2010-2026 | `指数收盘→close_price` |
 
 > **下一步动作**: 全部需求需先经 `auto-data:matrix-build` 转 matrix (P3 三规范: raw 不可直接消费), 落 L2 matrix 后由因子代码消费。matrix 建议命名:
-> - 1min OHLCV: `internal_cn_eq_stock_quote_1m` (OTV 形态; T 维 = trade_time, V 维 = OHLCV)
+> - 1min OHLCV: `manual_cn_eq_stock_quote_1m` (OTV 形态; T 维 = trade_time, V 维 = OHLCV)
 > - 日频 OHLCV: `gild_cn_eq_stock_quote_1d` (OTV)
 > - 行业分类 PIT: `gild_cn_eq_stock_industry_zx1` (OTTV; 第二个 T 是 infopubldate)
 > - 流通市值: `gild_cn_eq_stock_valuation_1d` (OTV)
@@ -715,8 +741,16 @@ factor_hf_decay[t] = (factor_hf_window.values * weights[:, None]).sum(0) / W
 
 ### §6.5 1min 数据缺失日处理
 
-**风险**: 部分股票某日不足 240 分钟 (停牌、新股、下市当日), 若直接累加会混入不完整窗口。
-**控制**: 当日 1min K 线数 < 240 → 该股该日高频因子值置 NaN; 衰减加权时若 20 日窗口内 NaN 数 > 5 (即有效观察 < 15 天), 整个 hf_decay 因子值置 NaN。
+**风险**: 部分股票某日不足 241 分钟 (停牌、新股、下市当日), 若直接累加会混入不完整窗口。
+**控制** (实测调整, 详见 ALIGN_REPORT):
+- 实测每完整交易日 = **241 根** (上午 121 + 下午 120, 含 9:30 / 11:30 / 13:01 / 15:00 各端点)
+- 当日 1min K 线数 < 241 → 该股该日高频因子值置 NaN
+- 衰减加权时若 20 日窗口内 NaN 数 > 5 (即有效观察 < 15 天), 整个 hf_decay 因子值置 NaN
+
+### §6.6 月末调仓日定义
+
+**风险**: "每月最后一个交易日" 在节假日不固定, 若用日历月末而非交易日月末会错位。
+**控制**: 用 `gild` 日历或 `cn_eq_stock_quote_1d` 索引推断每月最后一个交易日, 严格按交易日历计算。
 
 ### §6.6 月末调仓日定义
 

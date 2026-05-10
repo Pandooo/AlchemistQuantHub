@@ -16,7 +16,7 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-_LOG_DIR = Path(__file__).resolve().parents[1] / "logs"
+_LOG_DIR = Path(__file__).resolve().parents[2] / "logs"
 
 
 class NotifyChannel(ABC):
