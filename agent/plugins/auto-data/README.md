@@ -1,0 +1,68 @@
+# Plugin: auto-data
+
+## 用途
+
+数据模块编排插件 — 路由用户意图到 6 源 skill + 4 数据 skill, 编排三步飞轮 (forward → align → backward)。
+
+## 结构
+
+```
+auto-data/
+├── README.md             本文档
+├── commands/data.md      /data 主入口指令 + 路由表
+└── marketplace.json      Claude/Codex 自动发现 (含 skills 清单 + quant_core 依赖)
+```
+
+## skill 清单 (10 个)
+
+**6 源 skill** (在 `agent/skills/data/<source>/`, 物理迁自 AAQ skills/):
+- `gild` — 聚源 JYDB 本地落库
+- `ricequant` — 米筐 RQData API
+- `ifind` — 同花顺 iFinD API
+- `wind` — Wind 资讯
+- `mysteel` — 钢联商品
+- `gogoal` — 朝阳永续
+
+**4 数据 skill** (在 `agent/skills/data/`):
+- `matrix-build` — raw → matrix 转换 (★ 新建, 包装 quant_core.data.adapter.raw_to_matrix)
+- `matrix` — matrix 6 类操作 (★ 新建, 包装 MatrixAdapter/MatrixCatalog/MatrixUpdater + 4 形态视图)
+- `align` — 五方一致性审计 (物理迁自 AAQ data-align, 接 quant_core.data.align)
+- `dq` — 数据质量检查 (物理迁自 AAQ data-dq, 接 quant_core.data.dq)
+
+## 数据三层 + skill 串联 (P3)
+
+```
+.data/raw/  ← 6 源 skill (forward 拉数据)
+   ↓ matrix-build (raw → matrix 5 形态转换)
+.data/matrix/  ← matrix (检索/提取/更新/反查/视图)
+   ↓ factor/strategy 调 quant_core 算法
+.data/cache/  ← 自动落地 (CacheWriter ↔ RunRecord 联动)
+
+横向: align (五方一致性) + dq (质量审计) 周期性巡检
+```
+
+## 三步飞轮 (P7) skill 矩阵 (本插件)
+
+| 阶段 | skill |
+|---|---|
+| forward | 6 源 skill (拉 raw) + matrix-build (raw → matrix) |
+| align | align (一致性) + dq (质量) |
+| backward | matrix.update (增量) + regenerate_md_alternatives (修复) |
+
+详见 `commands/data.md` 路由表 + 各 skill 的 `SKILL.md`。
+
+## 与 quant_core 的依赖
+
+本插件不直接实现, 全部走 quant_core:
+- `quant_core.data.adapter` (MatrixAdapter / MatrixCatalog / MatrixUpdater / CacheWriter)
+- `quant_core.data.raw_layer` (RawSpec / ParquetPartitionLoader / RawCatalog)
+- `quant_core.data.dq` (full_check / incremental_check / DQReport)
+- `quant_core.data.align` (audit / regenerate_md_alternatives)
+- `quant_core.data.views` (OOTV / OTTV / OTIV / PointInTimeView)
+- `quant_core.data.field_registry` (DataFieldSpec / 主备路由)
+
+## 状态
+
+- ✅ M1.5b: 4 数据 skill + 6 源 skill 物理迁移 + P11 改造 + plugin 编排完成
+- ⬜ M2: skill 内部 scripts 完整化 + 跨 plugin 联动 + dq/align 真实数据校准
+- ⬜ M3+: gateway 接入异步任务队列

@@ -1,0 +1,12 @@
+{
+  "factor_code": "QUALITY_VALUE_BLEND",
+  "factor_name": "\u884c\u60c5\u878d\u5408\u793a\u4f8b\u56e0\u5b50",
+  "category": "value",
+  "version": "v1",
+  "core_version": "1.0.0a3",
+  "origin": "matrix_derived",
+  "source_type": "physical_migration_from_cq",
+  "source_path": "CyberQuant/factors/d/cn_stock/value/quality_value_blend.py",
+  "audit_status": "pending",
+  "migrated_at": "2026-05-09T13:21:44.475339+00:00"
+}

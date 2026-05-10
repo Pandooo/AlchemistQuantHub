@@ -1,0 +1,11 @@
+# 自动生成 (M2 F4: from_matrix_derive 来源)
+origin: matrix_derived         # ★ 区别于 research_replication
+category: liquidity
+factor_code: "TURNOVER_2M"
+factor_name: "两个月日均换手"
+asset_class: cn_stock
+frequency: 1d
+horizon: short                  # 待 metrics 算后修订
+capacity: medium                # 待 metrics 算后修订
+freshness: t+1                  # 因子值在 T 日收盘后可计算, T+1 用
+style: liquidity           # value / profit / momentum / liquidity / growth / other

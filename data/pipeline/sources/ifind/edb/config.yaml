@@ -1,0 +1,637 @@
+source_name: ifind_edb
+enabled: true
+
+# ══════════════════════════════════════════════════════════════
+# EDB 指标组定义 — 严格按 7 个根分类组织
+# ══════════════════════════════════════════════════════════════
+#
+# 规则:
+#   1. 组名 = edb_tree 根分类的 dir_name (china_macro/interest_rate/...)
+#   2. 每个指标的 code 前缀必须与组的 prefix 字段匹配
+#   3. 禁止创建自定义组 — 所有指标必须归入对应的根分类
+#   4. 新增指标时加 tags 标注来源策略, 便于溯源
+#   5. 存储: .cache/ifind/edb_data/{组名}.parquet
+#
+# 前缀映射:
+#   M → china_macro    | L → interest_rate  | G → global_macro
+#   S → industry_economy | W → world_economy | Q → regional_macro
+#
+# 流程: search_edb.py → locate_edb.py(验证分类) → 加到对应组 → run pipeline
+# ══════════════════════════════════════════════════════════════
+
+indicator_groups:
+
+  # ── 中国宏观数据 (M-prefix) ─────────────────────────────────
+  china_macro:
+    name: 中国宏观数据
+    prefix: M
+    enabled: true
+    startdate: "2002-01-01"
+    indicators:
+      # --- PMI / 宏观景气 ---
+      - code: M002043802
+        name: "制造业PMI"
+        tags: [macro_dynamic_multifactor]
+      - code: M002043805
+        name: "制造业PMI:新出口订单"
+        tags: [multi_horizon_market_timing]
+      - code: M002842661
+        name: "PPI:环比"
+        tags: [macro_dynamic_multifactor]
+      # --- 固定资产投资 ---
+      - code: M004385772
+        name: "固定资产投资(不含农户)完成额:基础设施建设投资:累计同比"
+        tags: [multi_horizon_market_timing]
+      # --- Shibor (M-prefix 品种) ---
+      - code: M002816448
+        name: "Shibor:隔夜"
+        tags: [multi_horizon_market_timing, adaboost_short_term_timing]
+      - code: M002816449
+        name: "Shibor:1周"
+        tags: [adaboost_short_term_timing]
+      - code: M002816450
+        name: "Shibor:2周"
+        tags: [multi_horizon_market_timing]
+      - code: M002816451
+        name: "Shibor:1月"
+        tags: [adaboost_short_term_timing]
+      - code: M002816453
+        name: "Shibor:6月"
+        tags: [adaboost_short_term_timing]
+      # --- 银行间市场流动性 ---
+      - code: M004369945
+        name: "成交量:银行间质押式回购"
+        tags: [style_timing_rotation]
+      - code: M012344300
+        name: "成交量:银行间买断式回购"
+        tags: [style_timing_rotation]
+      # --- 汇率 ---
+      - code: M002842089
+        name: "中间价:美元兑人民币"
+        tags: [global_pricing_power_v2]
+      # --- 社会融资规模 ---
+      - code: M004891017
+        name: "社会融资规模存量:政府债券:期末值"
+        tags: [social_financing]
+      - code: M004891020
+        name: "社会融资规模存量:期末值"
+        tags: [social_financing]
+      - code: M004891021
+        name: "社会融资规模存量:期末同比"
+        tags: [social_financing]
+
+  # ── 利率走势分析 (L-prefix) ─────────────────────────────────
+  interest_rate:
+    name: 利率走势分析
+    prefix: L
+    enabled: true
+    startdate: "2002-01-04"
+    indicators:
+      # --- 中债国债到期收益率曲线 (17 期限) ---
+      - code: L003783671
+        name: "中债国债到期收益率:0年"
+        tags: [interest_rate_curve]
+      - code: L003783672
+        name: "中债国债到期收益率:1月"
+        tags: [interest_rate_curve]
+      - code: L003783673
+        name: "中债国债到期收益率:2月"
+        tags: [interest_rate_curve]
+      - code: L001617903
+        name: "中债国债到期收益率:3月"
+        tags: [interest_rate_curve]
+      - code: L001619651
+        name: "中债国债到期收益率:6月"
+        tags: [interest_rate_curve]
+      - code: L001617904
+        name: "中债国债到期收益率:9月"
+        tags: [interest_rate_curve]
+      - code: L001618296
+        name: "中债国债到期收益率:1年"
+        tags: [interest_rate_curve]
+      - code: L001619275
+        name: "中债国债到期收益率:2年"
+        tags: [interest_rate_curve]
+      - code: L001618297
+        name: "中债国债到期收益率:3年"
+        tags: [interest_rate_curve]
+      - code: L001619899
+        name: "中债国债到期收益率:4年"
+        tags: [interest_rate_curve]
+      - code: L001619023
+        name: "中债国债到期收益率:5年"
+        tags: [interest_rate_curve]
+      - code: L001617905
+        name: "中债国债到期收益率:6年"
+        tags: [interest_rate_curve]
+      - code: L001619820
+        name: "中债国债到期收益率:7年"
+        tags: [interest_rate_curve]
+      - code: L001620136
+        name: "中债国债到期收益率:8年"
+        tags: [interest_rate_curve]
+      - code: L003783674
+        name: "中债国债到期收益率:9年"
+        tags: [interest_rate_curve]
+      - code: L001619604
+        name: "中债国债到期收益率:10年"
+        tags: [interest_rate_curve]
+      - code: L001618298
+        name: "中债国债到期收益率:15年"
+        tags: [interest_rate_curve]
+      - code: L001617906
+        name: "中债国债到期收益率:20年"
+        tags: [interest_rate_curve]
+      - code: L001618299
+        name: "中债国债到期收益率:30年"
+        tags: [interest_rate_curve]
+      - code: L004347685
+        name: "中债国债到期收益率:40年"
+        tags: [interest_rate_curve]
+      - code: L001617907
+        name: "中债国债到期收益率:50年"
+        tags: [interest_rate_curve]
+      # --- 中债国开债 ---
+      - code: L002959789
+        name: "中债国开债到期收益率:1年"
+        tags: [residual_momentum_rotation]
+      - code: L002959791
+        name: "中债国开债到期收益率:3年"
+        tags: [adaboost_short_term_timing]
+      - code: L002959797
+        name: "中债国开债到期收益率:10年"
+        tags: [residual_momentum_rotation]
+      # --- 中债企业债 AAA ---
+      - code: L001618846
+        name: "中债企业债到期收益率(AAA):1年"
+        tags: [residual_momentum_rotation]
+      - code: L001619308
+        name: "中债企业债到期收益率(AAA):10年"
+        tags: [residual_momentum_rotation]
+      # --- SHIBOR (L-prefix) ---
+      - code: L001618123
+        name: "SHIBOR3M"
+        tags: [macro_dynamic_multifactor]
+      # --- 银行间利率 ---
+      - code: L001619370
+        name: "IBO001:银行间同业拆借加权利率:1天"
+        tags: [adaboost_short_term_timing]
+      - code: L004109430
+        name: "R007:银行间质押式回购加权利率:7天"
+        tags: [adaboost_short_term_timing]
+      # --- 美债 TIPS ---
+      - code: L015211695
+        name: "美国:国债收益率:以通胀为标的:10年"
+        tags: [interest_rate_curve]
+      - code: L015211660
+        name: "美国:国债实际收益率曲线:10年"
+        tags: [interest_rate_curve]
+
+  # ── 全球宏观数据 (G-prefix) ─────────────────────────────────
+  global_macro:
+    name: 全球宏观数据
+    prefix: G
+    enabled: true
+    startdate: "1971-01-01"
+    indicators:
+      # --- 美元指数 & 通胀预期 ---
+      - code: G002600885
+        name: "美国:美元指数"
+        tags: [commodity_multifactor_timing]
+      - code: G013233152
+        name: "美国:10年期盈亏平衡通胀率"
+        tags: [commodity_multifactor_timing]
+      - code: G019845265
+        name: "美元(USD)兑离岸人民币(CNH)"
+        tags: [multi_horizon_market_timing]
+      # --- 全球股票指数 (PCA) ---
+      - code: G002856506
+        name: "美国:道琼斯工业平均指数"
+        tags: [residual_momentum_rotation]
+      - code: G002856507
+        name: "美国:标准普尔500指数"
+        tags: [residual_momentum_rotation]
+      - code: G026054550
+        name: "美国:纳斯达克100指数"
+        tags: [residual_momentum_rotation]
+      - code: G038259564
+        name: "英国:富时100指数"
+        tags: [residual_momentum_rotation]
+      - code: G002856514
+        name: "法国:巴黎CAC40指数"
+        tags: [residual_momentum_rotation]
+      - code: G002856513
+        name: "德国:法兰克福DAX指数"
+        tags: [residual_momentum_rotation]
+      - code: G002856511
+        name: "日本:东京日经225指数"
+        tags: [residual_momentum_rotation]
+      - code: G002641013
+        name: "韩国:KOSPI指数"
+        tags: [residual_momentum_rotation]
+      - code: G037194193
+        name: "澳大利亚:标准普尔200指数"
+        tags: [residual_momentum_rotation]
+      - code: G002856503
+        name: "中国香港:恒生指数"
+        tags: [residual_momentum_rotation]
+      - code: G002856533
+        name: "印度:孟买Sensex30指数"
+        tags: [residual_momentum_rotation]
+      - code: G006552232
+        name: "MSCI欧洲(欧元)"
+        tags: [residual_momentum_rotation]
+      - code: G009687152
+        name: "MSCI亚太地区"
+        tags: [residual_momentum_rotation]
+      - code: G015707440
+        name: "MSCI发达市场(Local)"
+        tags: [residual_momentum_rotation]
+      - code: G006552241
+        name: "MSCI新兴市场"
+        tags: [residual_momentum_rotation]
+      - code: G006552228
+        name: "MSCI全球指数"
+        tags: [residual_momentum_rotation]
+      # --- 海外国债收益率 ---
+      # 美国 (5 期限)
+      - code: G002600768
+        name: "美国:国债收益率:6个月"
+        tags: [residual_momentum_rotation]
+      - code: G002600769
+        name: "美国:国债收益率:1年"
+        tags: [residual_momentum_rotation]
+      - code: G002600770
+        name: "美国:国债收益率:2年"
+        tags: [residual_momentum_rotation]
+      - code: G002600772
+        name: "美国:国债收益率:5年"
+        tags: [residual_momentum_rotation]
+      - code: G002600774
+        name: "美国:国债收益率:10年"
+        tags: [residual_momentum_rotation]
+      # 日本 (4 期限)
+      - code: G023509200
+        name: "日本:国债收益率:1年"
+        tags: [residual_momentum_rotation]
+      - code: G023509201
+        name: "日本:国债收益率:2年"
+        tags: [residual_momentum_rotation]
+      - code: G023509204
+        name: "日本:国债收益率:5年"
+        tags: [residual_momentum_rotation]
+      - code: G023509209
+        name: "日本:国债收益率:10年"
+        tags: [residual_momentum_rotation]
+      # 德国 (4 期限)
+      - code: G002698894
+        name: "德国:国债收益率:1年"
+        tags: [residual_momentum_rotation]
+      - code: G002698895
+        name: "德国:国债收益率:2年"
+        tags: [residual_momentum_rotation]
+      - code: G002698897
+        name: "德国:国债收益率:5年"
+        tags: [residual_momentum_rotation]
+      - code: G002698899
+        name: "德国:国债收益率:10年"
+        tags: [residual_momentum_rotation]
+      # 英国 (4 期限)
+      - code: G012233357
+        name: "英国:国债收益率:1年"
+        tags: [residual_momentum_rotation]
+      - code: G012233355
+        name: "英国:国债收益率:2年"
+        tags: [residual_momentum_rotation]
+      - code: G002698624
+        name: "英国:国债收益率:5年"
+        tags: [residual_momentum_rotation]
+      - code: G002698625
+        name: "英国:国债收益率:10年"
+        tags: [residual_momentum_rotation]
+      # 法国 (3 期限, 数据停在 2024-06)
+      - code: G002698740
+        name: "法国:国债收益率:6个月"
+        tags: [residual_momentum_rotation]
+      - code: G002698742
+        name: "法国:国债收益率:1年"
+        tags: [residual_momentum_rotation]
+      - code: G002698745
+        name: "法国:国债收益率:10年"
+        tags: [residual_momentum_rotation]
+      # 澳大利亚 (3 期限)
+      - code: G002698023
+        name: "澳大利亚:国债收益率:2年"
+        tags: [residual_momentum_rotation]
+      - code: G002698024
+        name: "澳大利亚:国债收益率:5年"
+        tags: [residual_momentum_rotation]
+      - code: G002698025
+        name: "澳大利亚:国债收益率:10年"
+        tags: [residual_momentum_rotation]
+      # --- 外汇 (9 对) ---
+      - code: G003146245
+        name: "美元兑欧元"
+        tags: [residual_momentum_rotation]
+      - code: G003146246
+        name: "美元兑英镑"
+        tags: [residual_momentum_rotation]
+      - code: G003146256
+        name: "美元兑日元"
+        tags: [residual_momentum_rotation]
+      - code: G003146248
+        name: "美元兑澳元"
+        tags: [residual_momentum_rotation]
+      - code: G003146267
+        name: "美元兑巴西雷亚尔"
+        tags: [residual_momentum_rotation]
+      - code: G003146249
+        name: "美元兑加元"
+        tags: [residual_momentum_rotation]
+      - code: G003146247
+        name: "美元兑印度卢比"
+        tags: [residual_momentum_rotation]
+      - code: G003146276
+        name: "美元兑韩元"
+        tags: [residual_momentum_rotation]
+      - code: G003146251
+        name: "美元兑瑞士法郎"
+        tags: [residual_momentum_rotation]
+      # --- 商品综合指数 ---
+      - code: G038264821
+        name: "标普高盛商品(总收益)指数 GSCI"
+        tags: [residual_momentum_rotation]
+
+  # ── 行业经济数据 (S-prefix) ─────────────────────────────────
+  industry_economy:
+    name: 行业经济数据
+    prefix: S
+    enabled: true
+    startdate: "1947-01-01"
+    indicators:
+      # --- CRB 现货指数 ---
+      - code: S000055204
+        name: "CRB现货指数:综合"
+        tags: [residual_momentum_rotation, commodity_multifactor_timing]
+      - code: S000055205
+        name: "CRB现货指数:食品"
+        tags: [residual_momentum_rotation]
+      - code: S000055208
+        name: "CRB现货指数:金属"
+        tags: [residual_momentum_rotation]
+      - code: S000055209
+        name: "CRB现货指数:工业"
+        tags: [residual_momentum_rotation]
+      # --- 南华商品指数 ---
+      - code: S004094481
+        name: "南华期货:商品指数"
+        tags: [residual_momentum_rotation, commodity_multifactor_timing]
+      - code: S004094483
+        name: "南华期货:工业品指数"
+        tags: [residual_momentum_rotation]
+      - code: S004094485
+        name: "南华期货:农产品指数"
+        tags: [residual_momentum_rotation]
+      - code: S004377536
+        name: "南华豆粕指数"
+        tags: [residual_momentum_rotation]
+      - code: S004377540
+        name: "南华铜指数"
+        tags: [residual_momentum_rotation]
+      - code: S004377542
+        name: "南华螺纹钢指数"
+        tags: [residual_momentum_rotation]
+      - code: S005952111
+        name: "南华生猪指数"
+        tags: [residual_momentum_rotation]
+      # --- 黄金/贵金属 ---
+      - code: S004094433
+        name: "期货收盘价(连续):COMEX黄金"
+        tags: [residual_momentum_rotation]
+      - code: S004045532
+        name: "上海黄金交易所:收盘价:黄金:Au9999:当月值"
+        tags: [residual_momentum_rotation]
+      - code: S021998675
+        name: "现货收盘价:伦敦金(美元)"
+        tags: [ts_stationarity_diagnostic]
+      - code: S036613692
+        name: "黄金:ETF:持仓量:以吨计:北美:美国:SPDR黄金信托"
+        tags: [commodity_multifactor_timing]
+      - code: S002825232
+        name: "COMEX:黄金:期货(旧版):非商业多头持仓:持仓数量"
+        tags: [commodity_multifactor_timing]
+      - code: S002825233
+        name: "COMEX:黄金:期货(旧版):非商业空头持仓:持仓数量"
+        tags: [commodity_multifactor_timing]
+      # --- LME 金属 ---
+      - code: S000025453
+        name: "现货结算价:LME铜"
+        tags: [residual_momentum_rotation]
+      - code: S000025454
+        name: "现货结算价:LME铝"
+        tags: [residual_momentum_rotation]
+      # --- 能源 ---
+      - code: S000006456
+        name: "期货结算价(连续):WTI原油:NYMEX"
+        tags: [adaboost_short_term_timing]
+      - code: S005430073
+        name: "期货收盘价(连续):天然气:NYMEX"
+        tags: [residual_momentum_rotation]
+      # --- 农产品期货 ---
+      - code: S004092378
+        name: "期货收盘价(连续):CBOT大豆"
+        tags: [residual_momentum_rotation]
+      - code: S004092379
+        name: "期货收盘价(连续):CBOT玉米"
+        tags: [residual_momentum_rotation]
+      # --- 甲醇 (现货+运费) ---
+      - code: S003994544
+        name: "市场价:甲醇:内蒙古地区:低端价"
+        tags: [commodity_spot_spread_timing]
+      - code: S008584323
+        name: "现货基准价:甲醇(国标,厂提现汇):内蒙古北线"
+        tags: [commodity_spot_spread_timing]
+      - code: S008584324
+        name: "现货基准价:甲醇(国标,厂提现汇):内蒙古南线"
+        tags: [commodity_spot_spread_timing]
+      - code: S004077392
+        name: "(停)现货基准价:甲醇:内蒙古"
+        tags: [commodity_spot_spread_timing]
+      - code: S016892386
+        name: "市场估价(低端价):甲醇:鲁北"
+        tags: [commodity_spot_spread_timing]
+      - code: S016892388
+        name: "市场估价(中间价):甲醇:鲁北"
+        tags: [commodity_spot_spread_timing]
+      - code: S005955158
+        name: "(停)国内市场价:甲醇(国标):山东鲁中地区:低端价"
+        tags: [commodity_spot_spread_timing]
+      - code: S005955220
+        name: "国内市场价:甲醇:山东地区"
+        tags: [commodity_spot_spread_timing]
+      - code: S005955191
+        name: "国内市场价:甲醇(国标):太仓地区:低端价"
+        tags: [commodity_spot_spread_timing]
+      - code: S005955192
+        name: "国内市场价:甲醇(国标):太仓地区:高端价"
+        tags: [commodity_spot_spread_timing]
+      - code: S005955224
+        name: "国内市场价:甲醇:华东地区"
+        tags: [commodity_spot_spread_timing]
+      - code: S009618684
+        name: "物流报价:甲醇:关中-鲁北"
+        tags: [commodity_spot_spread_timing]
+      - code: S016695849
+        name: "市场运费(低端价):甲醇:内蒙古北线-鲁北"
+        tags: [commodity_spot_spread_timing]
+      - code: S016695850
+        name: "市场运费(高端价):甲醇:内蒙古北线-鲁北"
+        tags: [commodity_spot_spread_timing]
+      - code: S016695851
+        name: "市场运费(中间价):甲醇:内蒙古北线-鲁北"
+        tags: [commodity_spot_spread_timing]
+      # --- 铁矿石 ---
+      - code: S004317121
+        name: "车板价:含税:进口铁矿石(巴混BRBF62.5%,Vale):青岛港"
+        tags: [commodity_spot_spread_timing]
+      - code: S004317141
+        name: "车板价:含税:进口铁矿石(巴混BRBF62.5%,Vale):日照港"
+        tags: [commodity_spot_spread_timing]
+      - code: S004317104
+        name: "车板价:含税:进口铁矿石(巴混BRBF62.5%,Vale):连云港"
+        tags: [commodity_spot_spread_timing]
+      - code: S004317129
+        name: "车板价:含税:进口铁矿石(超特粉56.5%,FMG):青岛港"
+        tags: [commodity_spot_spread_timing]
+      - code: S004317150
+        name: "车板价:含税:进口铁矿石(超特粉56.5%,FMG):日照港"
+        tags: [commodity_spot_spread_timing]
+      - code: S004041669
+        name: "车板价:铁矿石(超特粉56.5%,澳洲):京唐港"
+        tags: [commodity_spot_spread_timing]
+      - code: S002911136
+        name: "车板价:含税:进口铁矿石(PB粉61.5%,澳洲):青岛港"
+        tags: [commodity_spot_spread_timing]
+      # --- PTA ---
+      - code: S003085584
+        name: "库存天数:PTA:工厂:平均"
+        tags: [rule_based_fundamental_timing]
+      - code: S009128523
+        name: "日度利润:PTA:中国"
+        tags: [rule_based_fundamental_timing]
+      - code: S011631444
+        name: "周度利润:PTA:中国"
+        tags: [rule_based_fundamental_timing]
+      # --- 纯碱 ---
+      - code: S005439586
+        name: "企业库存:纯碱:全国"
+        tags: [rule_based_fundamental_timing]
+      - code: S005439590
+        name: "企业库存:纯碱(重质):全国"
+        tags: [rule_based_fundamental_timing]
+      - code: S002825740
+        name: "纯碱:重质:华东:主流价"
+        tags: [rule_based_fundamental_timing]
+      - code: S005976229
+        name: "国内市场价:纯碱(重质):全国:主流价:当周值"
+        tags: [rule_based_fundamental_timing]
+      - code: S005349987
+        name: "纯碱基差"
+        tags: [rule_based_fundamental_timing]
+      # --- 聚乙烯 ---
+      - code: S002836797
+        name: "LLDPE(7042)均价:华东"
+        tags: [commodity_spot_spread_timing]
+      - code: S002836796
+        name: "LLDPE(7042)均价:华北"
+        tags: [commodity_spot_spread_timing]
+      - code: S006095410
+        name: "完税自提价:LLDPE(膜级):山东:中间价"
+        tags: [commodity_spot_spread_timing]
+      - code: S006095408
+        name: "完税自提价:LLDPE(膜级):山东:最低价"
+        tags: [commodity_spot_spread_timing]
+      - code: S006095290
+        name: "完税自提价:LDPE(普通膜级):山东:中间价"
+        tags: [commodity_spot_spread_timing]
+      - code: S006095288
+        name: "完税自提价:LDPE(普通膜级):山东:最低价"
+        tags: [commodity_spot_spread_timing]
+      - code: S002918019
+        name: "(停)塑料城价格:LDPE:大庆石化2426H"
+        tags: [commodity_spot_spread_timing]
+      - code: S006095416
+        name: "完税自提价:LLDPE(膜级):浙江:中间价"
+        tags: [commodity_spot_spread_timing]
+      # --- 螺纹钢出口 ---
+      - code: S006574849
+        name: "(停)最高价:螺纹钢:中国出口(FOB)"
+        tags: [commodity_spot_spread_timing]
+      - code: S006574857
+        name: "(停)最低价:螺纹钢:中国出口(FOB)"
+        tags: [commodity_spot_spread_timing]
+      - code: S019823039
+        name: "出口价(黑海/波罗的海FOB):螺纹钢:独联体"
+        tags: [commodity_spot_spread_timing]
+      # --- LPG ---
+      - code: S005028348
+        name: "LPG现货价"
+        tags: [commodity_spot_spread_timing]
+      # --- 银行间利率 (S-prefix) ---
+      - code: S002838673
+        name: "全国银行间质押式回购交易:加权平均利率:7天"
+        tags: [multi_horizon_market_timing]
+      # --- 融资融券 ---
+      - code: S003587838
+        name: "融资融券业务:账户数:期末账户数"
+        tags: [multidim_timing]
+      - code: S003587839
+        name: "融资融券业务:账户数:本期新开账户数"
+        tags: [multidim_timing]
+      - code: S004071038
+        name: "融资融券业务:投资者数量:个人"
+        tags: [multidim_timing]
+      - code: S004071042
+        name: "融资融券业务:投资者数量:参与交易"
+        tags: [multidim_timing]
+      - code: S004071043
+        name: "融资融券业务:投资者数量:融资融券负债"
+        tags: [multidim_timing]
+      - code: S026807988
+        name: "投资者数量:开立信用证券账户"
+        tags: [multidim_timing]
+      - code: S026807989
+        name: "投资者数量:开立信用证券账户:个人"
+        tags: [multidim_timing]
+
+  # ── 全球宏观数据 (W-prefix, 暂无指标) ──────────────────────
+  world_economy:
+    name: 世界经济数据
+    prefix: W
+    enabled: true
+    startdate: "2000-01-01"
+    indicators: []
+
+  # ── 区域宏观数据 (Q-prefix, 暂无指标) ──────────────────────
+  regional_macro:
+    name: 区域宏观数据
+    prefix: Q
+    enabled: true
+    startdate: "2000-01-01"
+    indicators: []
+
+  # ── 公司数据 (暂无指标) ────────────────────────────────────
+  company:
+    name: 公司数据
+    prefix: null
+    enabled: true
+    startdate: "2000-01-01"
+    indicators: []
+
+# EDB API 消耗 BasicDataStat 额度池 (与 THS_DS/THS_BD 共用)
+# 单次请求指标数不宜过多，建议 ≤50
+
+datasets:
+  edb_data:
+    enabled: true
+    cache_dir: edb_data

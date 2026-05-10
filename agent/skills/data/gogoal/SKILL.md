@@ -1,0 +1,199 @@
+---
+name: gogoal
+description: 朝阳永续 (GoGoal) 独立 Oracle 数据库数据运维工具。用户已合规购买朝阳永续金融数据服务并享有完整使用授权，数据仅用于内部量化研究，不做二次分发或对外销售。GoGoal 为独立落地 Oracle RAC 数据库，Agent 通过数据字典定位表+生成 SQL，由用户在授权网络环境手动搬运数据到本地缓存。
+argument-hint: [数据需求描述]
+allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
+---
+
+# /auto-data:gogoal — 朝阳永续数据运维
+
+## 概述
+
+朝阳永续 (GoGoal) 提供卖方分析师盈利预测、一致预期、情绪因子、专利等 141 张数据表。
+数据库为 Oracle RAC 集群，仅公司内网可达，需走半自动搬运流程。
+
+## 与 shennan-mkt 的关系
+
+MKT 库 (`/auto-data:shennan-mkt`) 包含朝阳永续的一个子集：仅 TTM 滚动一致预期 (`con_forecast_roll_stk`)。
+本 skill 直连朝阳永续独立库，提供完整数据产品线 (141表, 4大类)。
+MKT 中的 `cn_eq_stock_forecast` 将逐步废弃，由本 skill 的 `cn_eq_consensus_roll` 替代。
+
+## 数据库信息
+
+- **类型**: Oracle
+- **Host**: 10.70.13.30
+- **Port**: 1521
+- **Service**: hqdbadg
+- **Schema**: GOGOAL2
+- **网络**: 公司内网专用 (开发机不可直连)
+
+## 数据分类 (4大类, 141表)
+
+| 分类 | 表数量 | 核心表 |
+|------|--------|--------|
+| 基础库 > 基础数据 | 16 | `bas_stk_information`, `qt_stk_daily`, `fin_main_indicators` |
+| 基础库 > 卖方预测 | 15 | `rpt_forecast_stk`, `rpt_rating_adjust`, `rpt_earnings_adjust` |
+| 基础库 > 一致预期 | 14 | `con_forecast_stk`, `con_forecast_roll_stk`, `con_rating_stk` |
+| 衍生库 | ~60 | `der_conf_*`, `der_focus_*`, `der_diver_*`, `der_con_dev_*` |
+| 创新数据 | ~15 | `pt_stk_*` (专利), `gs_rpt_goldstock` (券商金股) |
+| 因子库 | 6 | `t_factor_profit/growth/value/emotion/scale_stk` |
+
+## 五阶段工作流
+
+### Phase 1: 理解需求 + 定位表
+
+1. 从用户描述提取关键词 (一致预期/评级/情绪/因子/专利等)
+2. 查 `references/` 下的表映射文档快速匹配
+3. 如未覆盖，用 browse_gogoal.py 在线探索
+
+### Phase 2: 数据字典探索 (browse_gogoal.py)
+
+```bash
+# 枚举分类树 (4个一级, 13个二级, 141个表)
+.venv/bin/python3 skills/gogoal/scripts/browse_gogoal.py explore
+
+# 查看某分类下的表列表
+.venv/bin/python3 skills/gogoal/scripts/browse_gogoal.py tables --group "一致预期"
+
+# 查看表的字段详情 (用真实DB表名)
+.venv/bin/python3 skills/gogoal/scripts/browse_gogoal.py columns --table con_forecast_stk
+
+# 关键词搜索
+.venv/bin/python3 skills/gogoal/scripts/browse_gogoal.py search --keyword "评级"
+```
+
+### Phase 3: 数据搬运
+
+#### 全量导出 (远端执行)
+
+```bash
+# 查看可导出的数据集
+python3 gogoal_export.py --list
+
+# 导出指定数据集
+python3 gogoal_export.py --only consensus consensus_roll report
+
+# 指定年份范围
+python3 gogoal_export.py --only consensus --year-start 2020
+
+# 空跑 (仅打印SQL)
+python3 gogoal_export.py --dry-run --only consensus
+```
+
+产出: `./gogoal_packages/` 下的 tar.gz 分片 + manifest.json
+
+#### 本地导入
+
+```bash
+# 标准导入
+.venv/bin/python3 skills/gogoal/scripts/gogoal_import.py /path/to/received/
+
+# 仅验证不安装
+.venv/bin/python3 skills/gogoal/scripts/gogoal_import.py /path/to/received/ --verify-only
+```
+
+### Phase 4: 增量更新
+
+```bash
+# 远端: 增量导出最近 N 天
+python3 gogoal_export.py -i 30 --only consensus_roll
+
+# 本地: 导入增量包
+.venv/bin/python3 skills/gogoal/scripts/gogoal_import.py /path/to/incr/
+
+# 本地: 合并增量到年度文件
+.venv/bin/python3 skills/gogoal/scripts/gogoal_merge_incr.py /path/to/staged/
+```
+
+### Phase 5: 验证收尾
+
+```bash
+# 验证导入完整性
+.venv/bin/python3 skills/gogoal/scripts/validate_import.py --all
+
+# 验证单个数据集
+.venv/bin/python3 skills/gogoal/scripts/validate_import.py cn_eq_consensus/
+```
+
+## 公共字段约定
+
+所有表共有的系统字段 (导出时自动丢弃):
+- `id` — 自增流水号
+- `entrytime` — 入库时间
+- `updatetime` — 最后更新时间
+- `tmstamp` — 增量下载标识 (bigint, 自增, 增量查询用)
+
+## 增量策略
+
+GoGoal 所有表均有 `tmstamp` 字段 (自增 bigint)，支持两种增量模式:
+1. **按日期增量**: `WHERE date_col >= TRUNC(SYSDATE) - N`
+2. **按 tmstamp 增量**: `WHERE tmstamp > last_max_tmstamp` (更精确)
+
+增量合并算法: truncate-overlap-window (截断重叠窗口后替换)
+
+## 缓存布局
+
+```
+.data/raw/gogoal/
+├── cn_eq_consensus/            个股一致预期 (by_year)
+├── cn_eq_consensus_roll/       个股一致预期滚动 (by_year)
+├── cn_eq_consensus_rating/     个股一致预期评级 (by_year)
+├── cn_eq_report/               卖方预测数据 (by_year)
+├── cn_eq_rating_adjust/        评级调整 (by_year)
+├── cn_eq_stk_info/             股票基础信息 (snapshot)
+├── cn_eq_factor_*/             因子库 (by_year)
+└── ...
+```
+
+## 数据集 README 编写规范（强制）
+
+数据导入 `.data/raw/gogoal/{dataset}/` 后，**必须**为该数据集编写 README.md，且必须包含每个有详细说明的字段的完整文档。
+
+**流程:**
+1. 执行 `browse_gogoal.py columns --table {DB表名} --detail`
+2. 将所有 `[有说明]` 标记的字段逐一写入 README.md，包含：
+   - 枚举值定义（如 con_or_type: 0=真实财务数据, 1=加权计算, 2=补充估算, 3=数据模拟, 4=沿用数据）
+   - 算法公式（如 con_pe = 统计日收盘价 / 一致预期EPS）
+   - 边界条件/NULL 规则（如 EPS=0 时 PE 为 NULL）
+3. 非说明字段也需列出字段名、中文名、类型
+
+**原因:** 枚举值含义决定了数据质量筛选逻辑（如 type=3 仅能做指数估值参考，量化选股应排除），研究使用时必须能直接在本地查阅，不应每次都去网站查。
+
+**README 格式示例:**
+```markdown
+# cn_eq_consensus (个股一致预期数据)
+
+源表: con_forecast_stk | 类型: by_year | 主键: (stock_code, con_date, con_year)
+
+## 字段说明
+
+| 字段 | 中文名 | 类型 | 说明 |
+|------|--------|------|------|
+| stock_code | 股票代码 | varchar(20) | 如 000001.SZ |
+| con_date | 一致预期日期 | date | |
+| con_or_type | 营业收入预测类型 | int | 见下方枚举 |
+| ... | | | |
+
+## 枚举值定义
+
+### con_or_type / con_np_type / con_eps_type (预测类型)
+
+| 值 | 含义 | 说明 |
+|----|------|------|
+| 0 | 真实财务数据 | 统计日实际股本摊薄 |
+| 1 | 加权计算 | 90日内≥5家机构，双重加权 |
+| 2 | 补充估算 | 90日内<5家机构 |
+| 3 | 数据模拟 | 120日无有效预测，仅供指数估值 |
+| 4 | 沿用数据 | 90-120日无新预测 |
+
+## 算法说明
+
+### con_pe (一致预期市盈率)
+- 公式: 统计日收盘价 / 一致预期EPS
+- NULL: EPS=0 时
+```
+
+## 数据字典 API
+
+在线文档: https://gogoaldata.go-goal.cn/html/Index.html?code=135
+凭证: config/settings.yaml → gogoal.dict_username / dict_password

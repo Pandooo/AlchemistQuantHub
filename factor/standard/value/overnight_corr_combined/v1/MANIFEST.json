@@ -1,0 +1,12 @@
+{
+  "factor_code": "OVERNIGHT_CORR_COMBINED",
+  "factor_name": "\u9694\u591c\u76f8\u5173\u6027\u7ec4\u5408\u56e0\u5b50",
+  "category": "value",
+  "version": "v1",
+  "core_version": "1.0.0a3",
+  "origin": "matrix_derived",
+  "source_type": "physical_migration_from_cq",
+  "source_path": "CyberQuant/factors/d/cn_stock/value/overnight_corr_combined.py",
+  "audit_status": "pending",
+  "migrated_at": "2026-05-09T13:21:44.474158+00:00"
+}

@@ -1,0 +1,224 @@
+---
+name: wind
+description: Wind 金融终端数据运维工具。Wind 为落地数据库，非 API — 通过本地 PDF 数据字典定位表，人工搬运数据到本地缓存。触发词：/auto-data:wind
+argument-hint: [数据需求描述]
+allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
+---
+
+# /auto-data:wind — Wind 金融终端数据运维
+
+## 核心理念
+
+**数据字典驱动 + 人工搬运，Agent 负责定位和验证。**
+
+Wind 是落地数据库（Oracle 11.x，非 API），数据获取流程与 iFinD/Tushare 不同：
+- Agent 无法直接调用 API 拉取数据
+- Agent 的职责：定位所需的表和字段 → 生成 SQL → 告知用户搬运路径 → 验证导入数据
+
+```
+用户需求 → 查 references/ → [已有] → 生成 SQL + 存储路径 → 告知用户搬运
+                           → [未知] → 查 MD 数据字典 → 定位表 → 生成 SQL
+                                                        ↓
+                                              沉淀到 references/
+```
+
+---
+
+## ⚠️ Wind 编码体系
+
+Wind 使用 **WindCode** 作为全局主键，格式 `{证券代码}.{交易所}`（如 `600519.SH`），已经是可读代码。
+
+| 编码 | 字段 | 说明 |
+|------|------|------|
+| **S_INFO_WINDCODE** | Wind 代码 | 600519.SH，全局唯一，直接可读 |
+| **S_INFO_COMPCODE** | 公司 ID | 公司级数据使用 |
+| **SEC_ID** | 内部证券 ID | **不导出** |
+
+**与聚源的关键区别**: Wind 表直接包含 WindCode，**无需 JOIN** 任何主表。所有 SQL 都是简单的 `SELECT ... FROM Table`。
+
+---
+
+## 数据结构类型
+
+| 结构 | 主键 | 典型场景 | Wind 特点 |
+|------|------|---------|---------|
+| **OV** | S_INFO_WINDCODE | 基本信息、股本 | 直接导出快照 |
+| **OTV** | S_INFO_WINDCODE + TRADE_DT 或 REPORT_PERIOD | 日行情、财务报表 | 按年分 parquet |
+| **OOTV** | WindCode + 子 WindCode + 日期 | 指数成分、基金持仓 | 两个 WindCode 都已可读 |
+
+---
+
+## 工作流程（5 Phase）
+
+### Phase 1: 理解需求 + 定位表
+
+1. 提取维度：资产类别 / 数据类型 / 频率 / 地区
+2. 判定数据结构类型 (OV / OTV / OOTV)
+3. **查 references/**：
+   - `references/tables_stock.md` — A股基础信息
+   - `references/tables_stock_market.md` — A股行情数据
+   - `references/tables_stock_fininfo.md` — A股财务数据
+   - `references/tables_stock_consensus.md` — A股一致预测
+   - `references/tables_fund.md` — 基金相关表
+   - `references/tables_index.md` — 指数相关表
+4. 已有映射 → Phase 3；未覆盖 → Phase 2
+
+### Phase 2: 数据字典探索
+
+当 references/ 未覆盖目标数据时，通过 MD 数据字典查找。
+
+```bash
+# 列出所有可用表
+.venv/bin/python3 skills/wind/scripts/browse_winddict.py list
+
+# 查看表概要
+.venv/bin/python3 skills/wind/scripts/browse_winddict.py overview --table AShareEODPrices
+
+# 查看表全部字段
+.venv/bin/python3 skills/wind/scripts/browse_winddict.py columns --table AShareBalanceSheet
+
+# 搜索字段
+.venv/bin/python3 skills/wind/scripts/browse_winddict.py search --keyword 净利润
+```
+
+PDF 数据字典位置: `.source/Wind数据字典md-csv/`
+
+**当 PDF 未覆盖**（如某些特殊表）时，可直接查 Oracle 库探索：
+```sql
+-- 查找表名
+SELECT TABLE_NAME FROM ALL_TABLES WHERE TABLE_NAME LIKE '%CONSENSUS%';
+-- 查看表结构
+SELECT COLUMN_NAME, DATA_TYPE FROM ALL_TAB_COLUMNS WHERE TABLE_NAME = 'ASHAREXXXXX';
+```
+
+**沉淀知识**: 发现新表后，更新对应的 `references/tables_*.md`。
+
+### Phase 3: 数据搬运（一键导出 + 邮件传输 + 本地导入）
+
+Wind 在封闭网络中，数据通过邮件附件搬运（≤50MB/封）。
+
+#### 脚本架构
+
+```
+skills/wind/scripts/           ← 模板/工具 (本地执行, 稳定不变)
+├── browse_winddict.py          PDF 数据字典探索
+├── wind_import.py              导入引擎 (拼接分片→解压→校验→归档)
+└── validate_import.py          导入验证
+
+scripts/wind_export.py          ← 落地脚本 (自包含单文件, 搬运到远程执行)
+```
+
+**关键原则**: `scripts/wind_export.py` 是自包含单文件，包含连接配置、SQL定义、导出引擎、打包逻辑。用户将此文件复制到 Wind 数据库环境执行，产出 tar.gz 分片后邮件搬回。
+
+**新增数据需求时**: Agent 基于 `references/` 知识和 SKILL.md 方法论，直接修改 `scripts/wind_export.py` 中的 SQL 和 DATASETS 注册。
+
+**导出（远程环境）**:
+```bash
+# 将 scripts/wind_export.py 复制到 Wind 数据库可达的环境
+python3 wind_export.py --list
+python3 wind_export.py --only stock_basic eod_prices bs is cf consensus
+python3 wind_export.py --dry-run --only stock_basic
+# 输出: ./wind_packages/ 下的 ≤48MB 分片文件
+```
+
+导出脚本自动处理:
+- SQLAlchemy + oracledb 连接 Oracle 11.x
+- Oracle 查询 → parquet (zstd 压缩) → tar.gz → 按 48MB 分片
+- 大表自动降级拆分: 年→半年→行分块
+- 异常捕获: 单数据集失败不阻断其余导出
+- 输出 manifest.json: MD5 校验 + 行数统计
+
+**传输**: 将 `wind_packages/` 下的文件逐个邮件发送。
+
+**导入（本地）**:
+```bash
+# 将收到的所有分片放在同一目录下
+.venv/bin/python3 skills/wind/scripts/wind_import.py /path/to/received/
+# 自动: 拼接分片 → 解压 → MD5 校验 → 归档到 .data/raw/wind/
+```
+
+**SQL 模板通用规则**:
+```sql
+-- 1. 无需 JOIN — Wind 表直接包含 S_INFO_WINDCODE
+-- 2. 日期过滤: SUBSTR(TRADE_DT, 1, 4) = '{year}' 或范围过滤
+-- 3. 财务表: 保留 STATEMENT_TYPE 用于区分报表类型
+-- 4. 命名: UPPER_SNAKE_CASE 自动转 lower_snake_case
+-- 5. 导出时排除: OBJECT_ID, OPDATE, OPMODE, SEC_ID
+```
+
+### Phase 4: 验证导入数据
+
+导入完成后运行验证:
+
+```bash
+.venv/bin/python3 skills/wind/scripts/validate_import.py --all
+```
+
+验证项：
+- 文件存在性 + parquet 可读性
+- 列名匹配 FIELD_INDEX.md
+- 主键唯一性
+- 行数和日期范围合理性
+
+### Phase 5: 收尾
+
+1. 更新 `.data/raw/wind/FIELD_INDEX.md`
+2. 更新 `data/pipeline/CATALOG.md`
+3. 更新 `data/pipeline/registry.yaml`
+
+---
+
+## 知识体系
+
+```
+skills/wind/references/
+├── data_dictionary_overview.md    # Wind 编码体系、字段前缀、枚举约定
+├── tables_stock.md                # A股: 基本信息 + 日历 + 行业 + 股本 + 分红
+├── tables_stock_market.md         # A股: 日行情 + 衍生指标 + 资金流
+├── tables_stock_fininfo.md        # A股: BS/IS/CF + 财务指标 + TTM + 业绩快报/预告
+├── tables_stock_consensus.md      # A股: 一致预测汇总 (AShareConsensusData)
+├── tables_fund.md                 # 基金: 基本信息 + NAV + 持仓 + 资产配置
+├── tables_index.md                # 指数: 基本信息 + 行情 + 成分 + 估值
+├── naming_conventions.md          # .data/raw/wind/ 命名约定 + 列名转换
+└── _raw/                          # PDF 提取 JSON 缓存 (gitignore)
+```
+
+---
+
+## 已对接数据集
+
+> 缓存路径遵循命名约定 `.data/raw/wind/{数据集名}/`，详见 `references/naming_conventions.md`。当前状态和完整配置见 `data/pipeline/registry.yaml`。
+
+| 数据集 | Wind 表 |
+|--------|---------|
+| cn_eq_stock_basicinfo | AShareDescription |
+| cn_eq_stock_mktinfo_1d | AShareEODPrices |
+| cn_eq_stock_fininfo | AShareBalanceSheet / AShareIncome / AShareCashFlow |
+| cn_eq_stock_finind | AShareFinancialIndicator |
+| cn_eq_stock_valinfo | AShareEODDerivativeIndicator |
+| cn_eq_stock_capitalization | AShareCapitalization |
+| cn_eq_stock_freefloat | AShareFreeFloat |
+| cn_eq_stock_dividinfo | AShareDividend |
+| cn_eq_stock_industries | AShareIndustriesClass |
+| cn_eq_stock_consensus | AShareConsensusData |
+| cn_eq_stock_profitexpress | AShareProfitExpress |
+| cn_eq_stock_profitnotice | AShareProfitNotice |
+| cn_eq_index_basicinfo | AIndexDescription |
+| cn_eq_index_mktinfo_1d | AIndexEODPrices |
+| cn_eq_index_members | AIndexMembers |
+| cn_eq_index_valinfo | AIndexValuation |
+| cn_fund_basicinfo | ChinaMutualFundDescription |
+| cn_fund_nav | ChinaMutualFundNAV |
+| cn_fund_stock_portfolio | ChinaMutualFundStockPortfolio |
+| cn_fund_asset_portfolio | ChinaMutualFundAssetPortfolio |
+
+---
+
+## ASK 触发点
+
+| 场景 | 操作 |
+|------|------|
+| references/ 未覆盖目标表 | AskUserQuestion 确认是否需要探索数据字典 |
+| 数据结构/存储路径未确认 | 展示建议 + 请求确认 |
+| SQL 生成完成 | 展示 SQL + 存储指令，请用户执行搬运 |
+| 导入验证发现异常 | 展示问题 + 修复建议 |

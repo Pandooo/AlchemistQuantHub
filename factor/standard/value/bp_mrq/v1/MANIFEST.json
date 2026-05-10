@@ -1,0 +1,12 @@
+{
+  "factor_code": "BP_MRQ",
+  "factor_name": "\u8d26\u9762\u5e02\u503c\u6bd4",
+  "category": "value",
+  "version": "v1",
+  "core_version": "1.0.0a3",
+  "origin": "matrix_derived",
+  "source_type": "physical_migration_from_cq",
+  "source_path": "CyberQuant/factors/d/cn_stock/value/bp_mrq.py",
+  "audit_status": "pending",
+  "migrated_at": "2026-05-09T13:21:44.475649+00:00"
+}

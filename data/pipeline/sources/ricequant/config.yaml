@@ -1,0 +1,1617 @@
+source_name: ricequant
+cache_root: ricequant
+
+defaults:
+  start_year: 2005
+  end_year: 2026
+  batch_size: 200
+  asset_type: CS
+  date_col: date
+  dedup_keys: [secu_code, date]
+
+# ═══════════════════════════════════════════════════════════════
+# Phase 定义
+# ═══════════════════════════════════════════════════════════════
+
+phases:
+  - phase_num: 0
+    name: "Instrument 基础信息"
+    datasets:
+      - cn_cs_instrument
+      - cn_etf_instrument
+      - cn_indx_instrument
+      - cn_fut_instrument
+      - cn_opt_instrument
+      - cn_cb_instrument
+      - cn_lof_instrument
+      - cn_fund_instrument
+      - cn_spot_instrument
+      - cn_repo_instrument
+      - cn_reits_instrument
+      - cn_trading_calendar
+
+  - phase_num: 1
+    name: "A股-核心"
+    datasets:
+      - cn_cs_quote_1d
+      - cn_cs_adj_factor
+      - cn_cs_fin_pit
+      - cn_cs_fin/bs/MRQ
+      - cn_cs_fin/is/MRQ
+      - cn_cs_fin/cf/MRQ
+      - cn_cs_fin/bs/ALL
+      - cn_cs_fin/is/ALL
+      - cn_cs_fin/cf/ALL
+      - cn_cs_performance
+      - cn_cs_forecast
+      - cn_cs_factor_valuation_1d
+      - cn_cs_factor_profitability_1d
+      - cn_cs_factor_financial_1d
+      - cn_cs_factor_technical_1d
+      - cn_cs_shares_1d
+      - cn_cs_dividend
+      - cn_cs_suspended_1d
+      - cn_cs_st
+      - cn_cs_turnover_1d
+      - cn_cs_industry
+      - cn_indx_component
+      - cn_indx_weight
+      - cn_cs_margin_1d
+      - cn_cs_connect_1d
+
+  - phase_num: 1b
+    name: "A股-公司行为/一致预期"
+    datasets:
+      - cn_cs_incentive_plan
+      - cn_cs_allotment
+      - cn_cs_buy_back
+      - cn_cs_private_placement
+      - cn_cs_restricted_shares
+      - cn_cs_leader_shares
+      - cn_cs_main_shareholder
+      - cn_cs_holder_number
+      - cn_cs_announcement
+      - cn_cs_staff_count
+      - cn_cs_block_trade
+      - cn_cs_dividend_info
+      - cn_cs_investor_ra
+      - cn_cs_capital_flow_1d
+      - cn_cs_vwap_1d
+      - cn_cs_connect_holding
+      - cn_cs_special_treatment
+      - cn_cs_symbol_change
+      - cn_cs_basic_info
+      - cn_cs_concept
+      - cn_cs_industry_sws
+      - cn_cs_industry_zx
+      - cn_cs_margin_eligible
+      - cn_cs_audit_opinion
+      - cn_cs_dividend_amount
+      - cn_cs_forecast_date
+      - cn_cs_consensus_price
+      - cn_cs_consensus_comp
+      - cn_cs_consensus_indicator
+      - cn_cs_abnormal
+      - cn_cs_consensus_change
+      - cn_cs_consensus_factor
+      - cn_cs_consensus_momentum
+      - cn_cs_consensus_exceed
+      - cn_cs_consensus_prob
+      - cn_cs_consensus_industry_rating
+
+  - phase_num: 1c
+    name: "A股-缺失API补全"
+    datasets:
+      - cn_cs_split
+      - cn_cs_industry_change
+      - cn_cs_auction_1d
+      - cn_cs_open_auction
+      - cn_cs_close_auction
+      - cn_cs_abnormal_detail
+      - cn_cs_margin_stocks
+      - cn_cs_st_warning
+      - cn_cs_ksh_auction
+      - cn_cs_share_transformation
+      - cn_cs_connect_quota_sh_to_hk
+      - cn_cs_connect_quota_hk_to_sh
+      - cn_cs_connect_quota_sz_to_hk
+      - cn_cs_connect_quota_hk_to_sz
+
+  - phase_num: 2
+    name: "指数"
+    datasets:
+      - cn_indx_quote_1d
+      - cn_indx_indicator
+      - cn_indx_factor_exposure
+      - cn_indx_weight_ex_000300
+      - cn_indx_weight_ex_000905
+      - cn_indx_weight_ex_000852
+      - cn_indx_weight_ex_000016
+      - cn_indx_weight_ex_000985
+      - cn_indx_weight_ex_000688
+      - cn_indx_weight_ex_399006
+
+  - phase_num: 3
+    name: "基金"
+    datasets:
+      - cn_fund_nav
+      - cn_fund_holdings
+      - cn_etf_components
+      - cn_fund_asset_allocation
+      - cn_fund_industry_allocation
+      - cn_fund_dividend
+      - cn_fund_split
+      - cn_fund_manager
+      - cn_fund_ratings
+      - cn_fund_holder_structure
+      - cn_fund_fee
+
+  - phase_num: 4
+    name: "可转债"
+    datasets:
+      - cn_cb_quote_1d
+      - cn_cb_indicators_1d
+      - cn_cb_conversion_price
+      - cn_cb_conversion_info
+      - cn_cb_call_info
+      - cn_cb_put_info
+      - cn_cb_credit_rating
+      - cn_cb_close_price_1d
+      - cn_cb_accrued_interest
+      - cn_cb_cash_flow
+      - cn_cb_coupon_rate
+      - cn_cb_call_announcement
+      - cn_cb_std_discount
+      - cn_cb_suspended
+      - cn_cb_industry
+
+  - phase_num: 5
+    name: "商品/期货"
+    datasets:
+      - cn_fut_dominant
+      - cn_fut_dominant_quote_1d
+      - cn_fut_exchange_daily
+      - cn_fut_ex_factor
+      - cn_fut_basis_1d
+      - cn_fut_roll_yield_1d
+      - cn_fut_warehouse
+      - cn_fut_member_rank
+      - cn_fut_trading_params
+      - cn_fut_multiplier
+      - cn_fut_continuous
+      - cn_fut_dividend_point
+      - cn_fut_commission_margin
+
+  - phase_num: 6
+    name: "期权"
+    datasets:
+      - cn_opt_quote_1d
+      - cn_opt_property
+      - cn_opt_dominant_month
+      - cn_opt_commission
+
+  - phase_num: 7
+    name: "现货"
+    datasets:
+      - cn_spot_quote_1d
+
+  - phase_num: 8
+    name: "风险因子"
+    datasets:
+      - cn_risk_factor_exposure_1d
+      - cn_risk_specific_return_1d
+      - cn_risk_specific_risk_1d
+      - cn_risk_stock_beta_1d
+      - cn_risk_factor_return_1d
+      - cn_risk_factor_covariance
+      - cn_risk_descriptor_1d
+      - cn_risk_style_1d
+
+  - phase_num: 9
+    name: "货币市场"
+    datasets:
+      - cn_macro_yield_curve
+      - cn_macro_shibor
+
+  - phase_num: 10
+    name: "宏观经济"
+    datasets:
+      - cn_macro_reserve_ratio
+      - cn_macro_money_supply
+      - cn_macro_factors
+      - cn_macro_exchange_rate
+
+# ═══════════════════════════════════════════════════════════════
+# 数据集定义
+# ═══════════════════════════════════════════════════════════════
+
+datasets:
+  # ─── Phase 0: Instrument ────────────────────────────────────
+  cn_cs_instrument:
+    mode: B
+    api: all_instruments
+    api_kwargs: {type: "CS"}
+    dedup_keys: [order_book_id]
+  cn_etf_instrument:
+    mode: B
+    api: all_instruments
+    api_kwargs: {type: "ETF"}
+    dedup_keys: [order_book_id]
+  cn_indx_instrument:
+    mode: B
+    api: all_instruments
+    api_kwargs: {type: "INDX"}
+    dedup_keys: [order_book_id]
+  cn_fut_instrument:
+    mode: B
+    api: all_instruments
+    api_kwargs: {type: "Future"}
+    dedup_keys: [order_book_id]
+  cn_opt_instrument:
+    mode: B
+    api: all_instruments
+    api_kwargs: {type: "Option"}
+    dedup_keys: [order_book_id]
+  cn_cb_instrument:
+    mode: B
+    api: all_instruments
+    api_kwargs: {type: "Convertible"}
+    dedup_keys: [order_book_id]
+  cn_lof_instrument:
+    mode: B
+    api: all_instruments
+    api_kwargs: {type: "LOF"}
+    dedup_keys: [order_book_id]
+  cn_fund_instrument:
+    mode: B
+    api: all_instruments
+    api_kwargs: {type: "FUND"}
+    dedup_keys: [order_book_id]
+  cn_spot_instrument:
+    mode: B
+    api: all_instruments
+    api_kwargs: {type: "Spot"}
+    dedup_keys: [order_book_id]
+  cn_repo_instrument:
+    mode: B
+    api: all_instruments
+    api_kwargs: {type: "Repo"}
+    dedup_keys: [order_book_id]
+  cn_reits_instrument:
+    mode: B
+    api: all_instruments
+    api_kwargs: {type: "REITs"}
+    dedup_keys: [order_book_id]
+  cn_trading_calendar:
+    mode: B
+    api: get_trading_dates
+    api_kwargs: {start_date: "1990-01-01", end_date: "2026-12-31"}
+    dedup_keys: []
+
+  # ─── Phase 1: A股核心 ──────────────────────────────────────
+  cn_cs_quote_1d:
+    mode: A
+    api: get_price
+    api_kwargs: {frequency: "1d", adjust_type: "none", expect_df: true}
+    batch_size: 200
+  cn_cs_adj_factor:
+    mode: A
+    api: get_ex_factor
+    batch_size: 500
+  # ══════════════════════════════════════════════════════════════
+  # 财务数据集群: cn_cs_fin/{bs,is,cf}/{MRQ,ALL}/
+  # ══════════════════════════════════════════════════════════════
+  # 存储结构:
+  #   .cache/ricequant/cn_cs_fin/bs/MRQ/{year}.parquet   最终合并报表
+  #   .cache/ricequant/cn_cs_fin/is/MRQ/{year}.parquet
+  #   .cache/ricequant/cn_cs_fin/cf/MRQ/{year}.parquet
+  #   .cache/ricequant/cn_cs_fin/bs/ALL/{year}.parquet   全版本(含修正前)
+  #   .cache/ricequant/cn_cs_fin/is/ALL/{year}.parquet
+  #   .cache/ricequant/cn_cs_fin/cf/ALL/{year}.parquet
+  #
+  # 口径路由 (由 transform 管线从 MRQ 派生):
+  #   .cache/ricequant/cn_cs_fin/is/Q/{year}.parquet    单季 = MRQ差分
+  #   .cache/ricequant/cn_cs_fin/is/TTM/{year}.parquet  滚动12月 = 4季Q求和
+  #   .cache/ricequant/cn_cs_fin/cf/Q/{year}.parquet
+  #   .cache/ricequant/cn_cs_fin/cf/TTM/{year}.parquet
+  #
+  # 对齐关系:
+  #   cn_cs_fin/bs/MRQ  ←→  gild cn_eq_stock_fininfo/bs/MRQ
+  #   cn_cs_fin/is/MRQ  ←→  gild cn_eq_stock_fininfo/is/MRQ
+  #   cn_cs_fin/is/Q    ←→  gild cn_eq_stock_fininfo/is/Q
+  #   cn_cs_fin/is/TTM  ←→  gild cn_eq_stock_fininfo/is/TTM
+  #
+  # statements 参数:
+  #   MRQ 口径 → statements="latest" (每期仅最终修正值, 1行/期)
+  #   ALL 口径 → statements="all" (保留所有修订版本, 含修正前)
+  # ══════════════════════════════════════════════════════════════
+
+  cn_cs_fin_pit:
+    mode: E
+    api: get_pit_financials_ex
+    batch_size: 100
+    dedup_keys: [secu_code, quarter]
+    deprecated: true  # 保留向后兼容, 新代码应使用 cn_cs_fin/* 系列
+    fields:
+      - revenue
+      - operating_revenue
+      - cost_of_goods_sold
+      - profit_from_operation
+      - profit_before_tax
+      - net_profit
+      - net_profit_parent_company
+      - basic_earnings_per_share
+      - total_assets
+      - current_assets
+      - non_current_assets
+      - total_liabilities
+      - current_liabilities
+      - total_equity
+      - equity_parent_company
+      - cash_equivalent
+      - net_accts_receivable
+      - inventory
+      - cash_flow_from_operating_activities
+      - cash_flow_from_investing_activities
+      - cash_flow_from_financing_activities
+      - gross_profit
+      - selling_expense
+      - ga_expense
+      - financing_expense
+      - income_tax
+      - depreciation_and_amortization
+      - paid_in_capital
+      - capital_reserve
+      - surplus_reserve
+      - undistributed_profit
+
+  # ── BS 资产负债表 (最终值) ─────────────────────────────────
+  # 字段名经 2026-05-06 实测验证 (API 错误返回的 394 字段权威列表)
+  cn_cs_fin/bs/MRQ:
+    mode: E
+    api: get_pit_financials_ex
+    api_kwargs: {statements: "latest"}
+    batch_size: 80
+    dedup_keys: [secu_code, quarter]
+    storage_subdir: cn_cs_fin/bs/MRQ
+    fields:
+      - accrued_expense
+      - accrued_staff_costs
+      - accts_payable
+      - accumulated_depreciation
+      - advance_from_customers
+      - advance_insurance
+      - assets_hold_for_sale
+      - bad_debt_reserve
+      - bill_accts_payable
+      - bill_accts_receivable
+      - bill_receivable
+      - bond_payable
+      - borrowings_capital
+      - borrowings_from_central_banks
+      - buy_back_security_proceeds
+      - capital_reserve
+      - capitalized_biological_assets
+      - cash_equivalent
+      - circulation_a_shares
+      - client_deposits
+      - client_provision
+      - comission_payable
+      - commodity_stocks
+      - common_equipment
+      - compensation_payable
+      - construction_in_progress
+      - construction_product
+      - consumable_biological_assets
+      - contract_assets
+      - contract_liabilities
+      - contract_work
+      - current_assets
+      - current_liabilities
+      - debit_of_associate
+      - debt_assets
+      - debt_investment
+      - deferred_expense
+      - deferred_income
+      - deferred_income_tax_assets
+      - deferred_income_tax_liabilities
+      - deferred_revenue
+      - deposit_in_associate
+      - deposits
+      - deposits_from_interbank
+      - deposits_of_interbank
+      - depreciation_reserve
+      - derivative_financial_assets
+      - derivative_financial_liabilities
+      - development_cost
+      - development_product
+      - dividend_payable
+      - dividend_receivable
+      - engineer_material
+      - equity_parent_company
+      - equity_preferred_stock
+      - estimated_liabilities
+      - expensive_turnover_parts
+      - financial_asset_available_for_sale
+      - financial_asset_held_for_trading
+      - financial_asset_hold_to_maturity
+      - financial_lease_payable
+      - financial_lease_receivable
+      - financial_liabilities
+      - financial_receivable
+      - finished_goods
+      - fixed_asset_to_be_disposed
+      - fixed_deposits
+      - flight_spare_parts
+      - foreign_currency_converted_difference
+      - fuel
+      - fund_providing
+      - general_reserve
+      - goods_in_consignors
+      - goods_purchased
+      - goodwill
+      - grants_received
+      - health_insurance_reserve
+      - health_reserve_receivable
+      - housing_revolving_funds
+      - impairment_intangible_assets
+      - independent_account_assets
+      - independent_account_liabilities
+      - inprocess_goods
+      - installment_sales
+      - insurance_contract_reserve
+      - insurance_receivable
+      - insurer_deposit_investment
+      - insurer_mortgage_loan
+      - intangible_assets
+      - interbank_deposits
+      - interest_payable
+      - interest_receivable
+      - inventory
+      - lease_liabilities
+      - lend_capital
+      - liabilities_hold_for_sale
+      - life_insurance_reserve
+      - life_reserve_receivable
+      - loan_account_receivables
+      - loans_advances_to_customers
+      - long_term_deferred_expenses
+      - long_term_equity_investment
+      - long_term_liabilities_due_one_year
+      - long_term_loans
+      - long_term_payable
+      - long_term_receivables
+      - low_value_consumption_goods
+      - materials_cost_variance
+      - materials_in_consignors
+      - materials_in_transit
+      - materials_purchased
+      - minority_interest
+      - mortgaged_loan
+      - net_accts_receivable
+      - net_fixed_assets
+      - net_long_term_equity_investment
+      - non_circulation_a_shares
+      - non_current_asset_due_one_year
+      - non_current_assets
+      - non_current_liabilities
+      - non_current_liability_due_one_year
+      - notes_payable
+      - oil_and_gas_assets
+      - other_accts_receivable
+      - other_assets
+      - other_composite_income
+      - other_current_assets
+      - other_current_liabilities
+      - other_debt_investment
+      - other_equity_instruments
+      - other_equity_investment
+      - other_fees_payable
+      - other_illiquidy_financial_assets
+      - other_inventory
+      - other_liabilities
+      - other_non_current_assets
+      - other_non_current_liabilities
+      - other_payable
+      - other_payable_interest_dividend
+      - other_receivables_interest_dividend
+      - other_reserves
+      - paid_in_capital
+      - payroll_payable
+      - perpetual_bond
+      - perpetual_equity_debt
+      - policy_dividend_payable
+      - precious_metals
+      - preference_shares
+      - prepaid_tax
+      - prepayment
+      - provision
+      - proxy_security_proceeds
+      - raw_materials
+      - real_estate_investment
+      - refundable_capital_deposits
+      - refundable_deposits
+      - reinsurance_payable
+      - reinsurance_receivable
+      - reinsurance_reserve_receivable
+      - rental_development_product
+      - resale_financial_assets
+      - seat_costs
+      - security_deposits_received
+      - semi_finished_goods
+      - settlement_provision
+      - short_term_debt
+      - short_term_loans
+      - spare_parts
+      - specific_reserve
+      - sub_issue_security_proceeds
+      - subrogation_fee_receivable
+      - surplus_reserve
+      - tax_payable
+      - total_a_shares
+      - total_assets
+      - total_construction_in_progress
+      - total_equity
+      - total_equity_and_liabilities
+      - total_fixed_assets
+      - total_liabilities
+      - total_long_term_payable
+      - total_shares
+      - trade_risk_allowances
+      - treasury_stock
+      - uncertained_impairment_losses
+      - uncertained_premium_reserve
+      - unclaimed_indemnity_reserve
+      - unclaimed_reserve_receivable
+      - undeveloped_land
+      - undistributed_profit
+      - unearned_reserve_receivable
+      - use_right_assets
+      - wrappage
+
+
+  # ── IS 利润表 (最终值) ─────────────────────────────────────
+  # 字段名经 2026-05-06 实测验证
+  cn_cs_fin/is/MRQ:
+    mode: E
+    api: get_pit_financials_ex
+    api_kwargs: {statements: "latest"}
+    batch_size: 80
+    dedup_keys: [secu_code, quarter]
+    storage_subdir: cn_cs_fin/is/MRQ
+    fields:
+      - adjust_asset_impairment
+      - adjust_credit_asset_impairment
+      - adjusted_earnings_per_share
+      - adjusted_net_profit
+      - administration_expenseTTM
+      - amortization_expense
+      - amortization_premium_reserve
+      - amortization_reinsurance_cost
+      - asset_impairment
+      - asset_impairment_lossTTM
+      - assets_reclassified_other_income
+      - basic_earnings_per_share
+      - capitalized_rnd
+      - capitalized_rnd_ratio
+      - cash_flow_hedging_effective_portion
+      - classified_by_continuity_operation
+      - classified_by_ownership
+      - commission_expense
+      - commission_income
+      - compensation_expense
+      - continuous_operation_net_profit
+      - corporate_credit_risk_change
+      - cost_of_goods_sold
+      - credit_asset_impairment
+      - discontinued_operation_net_profit
+      - disposal_income_on_asset
+      - disposal_loss_on_asset
+      - earned_premiums
+      - ebit
+      - ebitTTM
+      - ebitda
+      - exchange_gains_or_losses
+      - expensed_rnd
+      - fair_value_change_income
+      - financial_asset_available_for_sale_change
+      - financial_asset_hold_to_maturity_change
+      - financial_expenseTTM
+      - financing_expense
+      - financing_interest_expense
+      - financing_interest_income
+      - foreign_currency_statement_converted_difference
+      - fully_diluted_earnings_per_share
+      - ga_expense
+      - gross_profit
+      - gross_profitTTM
+      - income_tax
+      - insurance_commission_expense
+      - interest_expense
+      - interest_income
+      - invest_income_associates
+      - investment_income
+      - minority_profit
+      - net_cashflowTTM
+      - net_commission_income
+      - net_finance_cashflowTTM
+      - net_interest_income
+      - net_invest_cashflowTTM
+      - net_open_hedge_income
+      - net_operate_cashflowTTM
+      - net_profit
+      - net_profitTTM
+      - net_profit_deduct_non_recurring_pnl
+      - net_profit_parent_company
+      - net_proxy_security_income
+      - net_trust_income
+      - ni_from_operatingTTM
+      - ni_from_value_changeTTM
+      - non_operating_expense
+      - non_operating_net_incomeTTM
+      - non_operating_revenue
+      - non_recurring_pnl
+      - np_parent_company_ownersTTM
+      - o_n_a_expense
+      - operating_costTTM
+      - operating_expense
+      - operating_expenseTTM
+      - operating_payoutTTM
+      - operating_profitTTM
+      - operating_revenue
+      - operating_revenueTTM
+      - other_debt_investment_change
+      - other_debt_investment_reserve
+      - other_effecting_net_profits_items
+      - other_effecting_total_profits_items
+      - other_equity_instruments_change
+      - other_income
+      - other_income_classified_income_statement
+      - other_income_equity_classified_income_statement
+      - other_income_equity_unclassified_income_statement
+      - other_income_minority
+      - other_income_parent_company
+      - other_income_unclassified_income_statement
+      - other_net_income
+      - other_operating_cost
+      - other_operating_revenue
+      - other_revenue
+      - others
+      - policy_dividend_payout
+      - premium_reserve
+      - premiums_income
+      - profit_before_tax
+      - profit_from_operation
+      - r_n_d
+      - refunded_premiums
+      - reinsurance
+      - reinsurance_cost
+      - reinsurance_income
+      - remearsured_other_income
+      - return_on_equity_weighted_average
+      - revenue
+      - rnd_employees
+      - rnd_employees_ratio
+      - rnd_to_revenue
+      - sale_service_render_cashTTM
+      - sales_tax
+      - selling_expense
+      - sub_issue_security_income
+      - total_expense
+      - total_income
+      - total_income_minority
+      - total_income_parent_company
+      - total_operating_costTTM
+      - total_operating_revenueTTM
+      - total_profitTTM
+      - total_rnd
+      - unearned_premium_reserve
+      - unrealised_investment_loss
+
+
+  # ── CF 现金流量表 (最终值) ──────────────────────────────────
+  # 字段名经 2026-05-06 实测验证
+  cn_cs_fin/cf/MRQ:
+    mode: E
+    api: get_pit_financials_ex
+    api_kwargs: {statements: "latest"}
+    batch_size: 80
+    dedup_keys: [secu_code, quarter]
+    storage_subdir: cn_cs_fin/cf/MRQ
+    fields:
+      - assets_depreciation_reserves
+      - begin_period_cash_equivalent
+      - cash_equivalent_increase
+      - cash_flow_from_financing_activities
+      - cash_flow_from_investing_activities
+      - cash_flow_from_operating_activities
+      - cash_from_operating_activities
+      - cash_from_other_operating_activities
+      - cash_paid_for_asset
+      - cash_paid_for_comissions
+      - cash_paid_for_debt
+      - cash_paid_for_dividend_and_interest
+      - cash_paid_for_employee
+      - cash_paid_for_goods_and_services
+      - cash_paid_for_investment_activities
+      - cash_paid_for_operation_activities
+      - cash_paid_for_orignal_insurance
+      - cash_paid_for_other_financing_activities
+      - cash_paid_for_other_investment_activities
+      - cash_paid_for_other_operation_activities
+      - cash_paid_for_policy_dividends
+      - cash_paid_for_reinsurance
+      - cash_paid_for_taxes
+      - cash_paid_to_acquire_investment
+      - cash_paid_to_financing_activities
+      - cash_received_from_disposal_of_asset
+      - cash_received_from_disposal_of_investment
+      - cash_received_from_financial_institution_borrows
+      - cash_received_from_financing_activities
+      - cash_received_from_interests_and_commissions
+      - cash_received_from_investment
+      - cash_received_from_investment_activities
+      - cash_received_from_investors
+      - cash_received_from_issuing_equity_instruments
+      - cash_received_from_issuing_security
+      - cash_received_from_minority_invest_subsidiaries
+      - cash_received_from_original_insurance
+      - cash_received_from_other_financing_activities
+      - cash_received_from_other_investment_activities
+      - cash_received_from_proxy_security
+      - cash_received_from_reinsurance
+      - cash_received_from_sales_of_goods
+      - cash_received_from_sub_issue_security
+      - deferred_expense_amortization
+      - depreciation_and_amortization
+      - dividends_paid_to_minority_by_subsidiaries
+      - draw_back_canceled_loans
+      - end_period_cash_equivalent
+      - exchange_rate_change_effect
+      - fcfe
+      - fcff
+      - fixed_asset_depreciation
+      - intangible_asset_amortization
+      - net_cash_deal_from_sub
+      - net_cash_payment_from_sub
+      - net_deposit_increase
+      - net_inc_cash_and_equivalents
+      - net_increase_from__financing_buy_back
+      - net_increase_from_central_bank
+      - net_increase_from_central_bank_and_banks
+      - net_increase_from_disposing_financial_assets
+      - net_increase_from_financial_institutions
+      - net_increase_from_insurer_deposit_investment
+      - net_increase_from_investing_buy_back
+      - net_increase_from_lending_capital
+      - net_increase_from_loans_and_advances
+      - net_increase_from_operating_buy_back
+      - net_increase_from_other_financial_institutions
+      - net_increase_from_repurchasing_business
+      - net_increase_from_trading_financial_assets
+      - net_increase_in_pledge_loans
+      - other_effecting_cash_equivalent_items
+      - refunds_of_taxes
+      - usufruct_asset_amortization
+
+
+  # ── BS 资产负债表 (全版本, 含修正前) ────────────────────────
+  cn_cs_fin/bs/ALL:
+    mode: E
+    api: get_pit_financials_ex
+    api_kwargs: {statements: "all"}
+    batch_size: 50
+    dedup_keys: [secu_code, quarter, info_date]
+    storage_subdir: cn_cs_fin/bs/ALL
+    inherit_fields_from: cn_cs_fin/bs/MRQ
+
+  # ── IS 利润表 (全版本, 含修正前) ────────────────────────────
+  cn_cs_fin/is/ALL:
+    mode: E
+    api: get_pit_financials_ex
+    api_kwargs: {statements: "all"}
+    batch_size: 50
+    dedup_keys: [secu_code, quarter, info_date]
+    storage_subdir: cn_cs_fin/is/ALL
+    inherit_fields_from: cn_cs_fin/is/MRQ
+
+  # ── CF 现金流量表 (全版本, 含修正前) ────────────────────────
+  cn_cs_fin/cf/ALL:
+    mode: E
+    api: get_pit_financials_ex
+    api_kwargs: {statements: "all"}
+    batch_size: 50
+    dedup_keys: [secu_code, quarter, info_date]
+    storage_subdir: cn_cs_fin/cf/ALL
+    inherit_fields_from: cn_cs_fin/cf/MRQ
+
+  # ── 衍生财务因子 (日频, get_factor 提供) ────────────────────
+  # 字段名经 2026-05-06 实测验证 (get_all_factor_names + get_factor 取值确认)
+  cn_cs_factor_financial_1d:
+    mode: A
+    api: get_factor
+    api_kwargs:
+      expect_df: true
+    fields:
+      # 盈利质量
+      - ebit
+      - ebitda
+      - fcff
+      - fcfe
+      - ocf_to_debt
+      - operating_cash_flow_per_share
+      # 偿债
+      - debt_to_asset_ratio
+      - current_ratio
+      - quick_ratio
+      - debt_to_equity_ratio
+      # 估值补充
+      - pe_ratio_lyr
+      - pb_ratio_ttm
+      - pcf_ratio_lyr
+      - pcf_ratio_ttm
+      - ev_to_ebitda
+      # 成长 (必须带口径后缀)
+      - inc_revenue
+      - operating_profit_growth_ratio_ttm
+      - net_profit_growth_ratio_ttm
+      - net_asset_growth_ratio_lyr
+    batch_size: 200
+  cn_cs_performance:
+    mode: D
+    api: current_performance
+    batch_size: 50
+    dedup_keys: [secu_code, info_date]
+    date_col: info_date
+  cn_cs_forecast:
+    mode: D
+    api: performance_forecast
+    batch_size: 50
+    dedup_keys: [secu_code, info_date]
+    date_col: info_date
+  cn_cs_factor_valuation_1d:
+    mode: A
+    api: get_factor
+    api_kwargs:
+      expect_df: true
+    fields:
+      - pe_ratio_ttm
+      - pb_ratio_lyr
+      - ps_ratio_ttm
+      - market_cap
+      - a_share_market_val
+      - dividend_yield_ttm
+    batch_size: 200
+  cn_cs_factor_profitability_1d:
+    mode: A
+    api: get_factor
+    api_kwargs:
+      expect_df: true
+    fields:
+      - return_on_equity_ttm
+      - return_on_asset_net_profit_ttm
+      - net_profit_margin_ttm
+      - gross_profit_margin_ttm
+      - inc_revenue_ttm
+      - inc_net_profit_ttm
+      - inc_total_revenue_annual
+      - inc_net_profit_annual
+    batch_size: 200
+  cn_cs_factor_technical_1d:
+    mode: A
+    api: get_factor
+    api_kwargs:
+      expect_df: true
+    fields:
+      - REVS5
+      - REVS10
+      - REVS20
+      - REVS60
+      - REVS120
+      - REVS250
+      - VOL5
+      - VOL10
+      - VOL20
+      - VOL60
+      - VOL120
+      - VOL240
+      - DAVOL5
+      - DAVOL10
+      - DAVOL20
+    batch_size: 200
+  cn_cs_shares_1d:
+    mode: A
+    api: get_shares
+    api_kwargs:
+      fields: [total, circulation_a, free_circulation]
+      expect_df: true
+    batch_size: 300
+  cn_cs_dividend:
+    mode: D
+    api: get_dividend
+    batch_size: 100
+    dedup_keys: [secu_code, ex_dividend_date]
+    date_col: ex_dividend_date
+  cn_cs_suspended_1d:
+    mode: C
+    api: is_suspended
+    batch_size: 300
+    dedup_keys: [secu_code, date]
+  cn_cs_st:
+    mode: C
+    api: is_st_stock
+    batch_size: 300
+    dedup_keys: [secu_code, date]
+  cn_cs_turnover_1d:
+    mode: A
+    api: get_turnover_rate
+    api_kwargs:
+      fields: [today, week, month, year]
+      expect_df: true
+    batch_size: 300
+  cn_cs_industry:
+    mode: B
+    api: get_instrument_industry
+    needs_codes: true
+    api_kwargs: {source: "sws_2021"}
+    dedup_keys: [secu_code]
+  cn_indx_component:
+    mode: F
+    api: index_components
+    sample_freq: monthly
+    dedup_keys: [secu_code, index_id, date]
+    indices: all
+  cn_indx_weight:
+    mode: F
+    api: index_weights
+    sample_freq: monthly
+    dedup_keys: [secu_code, index_id, date]
+    indices:
+      # 宽基
+      - "000300.XSHG"
+      - "000905.XSHG"
+      - "000852.XSHG"
+      - "000016.XSHG"
+      - "399006.XSHE"
+      - "000001.XSHG"
+      - "399001.XSHE"
+      - "000906.XSHG"
+      - "000985.XSHG"
+      - "000903.XSHG"
+      - "000922.XSHG"
+      - "000010.XSHG"
+      - "000015.XSHG"
+      - "000688.XSHG"
+      - "399673.XSHE"
+      - "399303.XSHE"
+      - "399330.XSHE"
+      - "000009.XSHG"
+      # 全指行业
+      - "000990.XSHG"
+      - "000991.XSHG"
+      - "000993.XSHG"
+      # 申万一级行业
+      - "801010.INDX"
+      - "801020.INDX"
+      - "801030.INDX"
+      - "801040.INDX"
+      - "801050.INDX"
+      - "801080.INDX"
+      - "801110.INDX"
+      - "801120.INDX"
+      - "801130.INDX"
+      - "801140.INDX"
+      - "801150.INDX"
+      - "801160.INDX"
+      - "801170.INDX"
+      - "801180.INDX"
+      - "801200.INDX"
+      - "801210.INDX"
+      - "801230.INDX"
+      - "801710.INDX"
+      - "801720.INDX"
+      - "801730.INDX"
+      - "801740.INDX"
+      - "801750.INDX"
+      - "801760.INDX"
+      - "801770.INDX"
+      - "801780.INDX"
+      - "801790.INDX"
+      - "801880.INDX"
+      - "801070.INDX"
+      # 申万风格
+      - "801811.INDX"
+      - "801812.INDX"
+      - "801813.INDX"
+  cn_cs_margin_1d:
+    mode: A
+    api: get_securities_margin
+    api_kwargs: {expect_df: true}
+    start_year: 2010
+    batch_size: 300
+  cn_cs_connect_1d:
+    mode: A
+    api: get_stock_connect
+    api_kwargs: {expect_df: true}
+    start_year: 2014
+    batch_size: 300
+
+  # ─── Phase 1b: 公司行为/一致预期 ───────────────────────────
+  cn_cs_incentive_plan:
+    mode: A
+    api: get_incentive_plan
+  cn_cs_allotment:
+    mode: A
+    api: get_allotment
+  cn_cs_buy_back:
+    mode: A
+    api: get_buy_back
+  cn_cs_private_placement:
+    mode: A
+    api: get_private_placement
+  cn_cs_restricted_shares:
+    mode: A
+    api: get_restricted_shares
+  cn_cs_leader_shares:
+    mode: A
+    api: get_leader_shares_change
+  cn_cs_main_shareholder:
+    mode: A
+    api: get_main_shareholder
+  cn_cs_holder_number:
+    mode: A
+    api: get_holder_number
+  cn_cs_announcement:
+    mode: A
+    api: get_announcement
+  cn_cs_staff_count:
+    mode: A
+    api: get_staff_count
+  cn_cs_block_trade:
+    mode: A
+    api: get_block_trade
+  cn_cs_dividend_info:
+    mode: A
+    api: get_dividend_info
+  cn_cs_investor_ra:
+    mode: A
+    api: get_investor_ra
+    start_year: 2012
+  cn_cs_capital_flow_1d:
+    mode: A
+    api: get_capital_flow
+    start_year: 2010
+    batch_size: 100
+  cn_cs_vwap_1d:
+    mode: A
+    api: get_vwap
+    start_year: 2010
+    batch_size: 100
+  cn_cs_connect_holding:
+    mode: A
+    api: get_stock_connect_holding_details
+    start_year: 2017
+  cn_cs_special_treatment:
+    mode: B
+    api: get_special_treatment_info
+    needs_codes: true
+  cn_cs_symbol_change:
+    mode: B
+    api: get_symbol_change_info
+    needs_codes: true
+  cn_cs_basic_info:
+    mode: B
+    api: get_basic_info
+    needs_codes: true
+  cn_cs_concept:
+    mode: B
+    api: get_stock_concept
+    needs_codes: true
+  cn_cs_industry_sws:
+    mode: B
+    api: shenwan_instrument_industry
+    needs_codes: true
+  cn_cs_industry_zx:
+    mode: B
+    api: zx_instrument_industry
+    needs_codes: true
+  cn_cs_margin_eligible:
+    mode: B
+    api: get_eligible_securities_margin
+    # 返回 list，需包装
+  cn_cs_audit_opinion:
+    mode: Eq
+    api: get_audit_opinion
+  cn_cs_dividend_amount:
+    mode: Eq
+    api: get_dividend_amount
+  cn_cs_forecast_date:
+    mode: Eq
+    api: get_forecast_report_date
+  cn_cs_consensus_price:
+    mode: A
+    api: get_consensus_price
+    start_year: 2010
+  cn_cs_consensus_comp:
+    mode: A
+    api: get_consensus_comp_indicators
+    start_year: 2010
+  cn_cs_consensus_indicator:
+    mode: custom
+    custom_handler: fetch_consensus_indicator
+    start_year: 2010
+    end_year: 2027
+    batch_size: 200
+  cn_cs_abnormal:
+    mode: G
+    api: get_abnormal_stocks
+    start_year: 2010
+  cn_cs_consensus_change:
+    mode: A
+    api: consensus.get_security_change
+    start_year: 2010
+  cn_cs_consensus_factor:
+    mode: A
+    api: consensus.get_factor
+    start_year: 2010
+    api_kwargs:
+      # factors 作为第二个位置参数传入，需在 fetcher 中特殊处理
+    fields:
+      - con_eps
+      - con_np
+      - con_or
+      - con_roe
+      - con_pe
+      - con_pb
+      - con_peg
+  cn_cs_consensus_momentum:
+    mode: custom
+    custom_handler: fetch_consensus_momentum
+    start_year: 2010
+    end_year: 2027
+    batch_size: 200
+  cn_cs_consensus_exceed:
+    mode: A
+    api: consensus.get_expect_appr_exceed
+    start_year: 2010
+  cn_cs_consensus_prob:
+    mode: A
+    api: consensus.get_expect_prob
+    start_year: 2010
+    api_kwargs: {expect_prob: "beat"}
+  cn_cs_consensus_industry_rating:
+    mode: custom
+    custom_handler: fetch_consensus_industry_rating
+    start_year: 2010
+
+  # ─── Phase 1c: 缺失API补全 ────────────────────────────────
+  cn_cs_split:
+    mode: A
+    api: get_split
+    batch_size: 300
+  cn_cs_industry_change:
+    mode: custom
+    custom_handler: fetch_industry_change
+    dedup_keys: [secu_code, date]
+  cn_cs_auction_1d:
+    mode: A
+    api: get_auction_info
+    start_year: 2015
+  cn_cs_open_auction:
+    mode: A
+    api: get_open_auction_info
+    start_year: 2015
+  cn_cs_close_auction:
+    mode: A
+    api: get_close_auction_info
+    start_year: 2018
+  cn_cs_abnormal_detail:
+    mode: A
+    api: get_abnormal_stocks_detail
+    start_year: 2015
+    batch_size: 300
+  cn_cs_margin_stocks:
+    mode: B
+    api: get_margin_stocks
+    # 返回 list，需包装
+  cn_cs_st_warning:
+    mode: A
+    api: st_warning
+    batch_size: 300
+  cn_cs_ksh_auction:
+    mode: A
+    api: get_ksh_auction_info
+    start_year: 2019
+  cn_cs_share_transformation:
+    mode: B
+    api: get_share_transformation
+  cn_cs_connect_quota_sh_to_hk:
+    mode: G
+    api: get_connect_quota
+    api_kwargs: {connect_type: "sh_to_hk"}
+    start_year: 2014
+  cn_cs_connect_quota_hk_to_sh:
+    mode: G
+    api: get_connect_quota
+    api_kwargs: {connect_type: "hk_to_sh"}
+    start_year: 2014
+  cn_cs_connect_quota_sz_to_hk:
+    mode: G
+    api: get_connect_quota
+    api_kwargs: {connect_type: "sz_to_hk"}
+    start_year: 2016
+  cn_cs_connect_quota_hk_to_sz:
+    mode: G
+    api: get_connect_quota
+    api_kwargs: {connect_type: "hk_to_sz"}
+    start_year: 2016
+
+  # ─── Phase 2: 指数 ─────────────────────────────────────────
+  cn_indx_quote_1d:
+    mode: A
+    api: get_price
+    api_kwargs: {frequency: "1d", adjust_type: "none", expect_df: true}
+    asset_type: INDX
+    batch_size: 500
+  cn_indx_indicator:
+    mode: A
+    api: index_indicator
+    asset_type: INDX
+    batch_size: 500
+  cn_indx_factor_exposure:
+    mode: A
+    api: get_index_factor_exposure
+    asset_type: INDX
+    batch_size: 500
+  cn_indx_weight_ex_000300:
+    mode: custom
+    custom_handler: fetch_index_weight_ex
+    index_code: "000300.XSHG"
+  cn_indx_weight_ex_000905:
+    mode: custom
+    custom_handler: fetch_index_weight_ex
+    index_code: "000905.XSHG"
+  cn_indx_weight_ex_000852:
+    mode: custom
+    custom_handler: fetch_index_weight_ex
+    index_code: "000852.XSHG"
+  cn_indx_weight_ex_000016:
+    mode: custom
+    custom_handler: fetch_index_weight_ex
+    index_code: "000016.XSHG"
+  cn_indx_weight_ex_000985:
+    mode: custom
+    custom_handler: fetch_index_weight_ex
+    index_code: "000985.XSHG"
+  cn_indx_weight_ex_000688:
+    mode: custom
+    custom_handler: fetch_index_weight_ex
+    index_code: "000688.XSHG"
+  cn_indx_weight_ex_399006:
+    mode: custom
+    custom_handler: fetch_index_weight_ex
+    index_code: "399006.XSHE"
+
+  # ─── Phase 3: 基金 ─────────────────────────────────────────
+  cn_fund_nav:
+    mode: D
+    api: fund.get_nav
+    code_source: fund
+    batch_size: 100
+    dedup_keys: [secu_code, date]
+    date_col: date
+  cn_fund_holdings:
+    mode: D
+    api: fund.get_holdings
+    code_source: fund
+    batch_size: 100
+    dedup_keys: [secu_code, date]
+    date_col: date
+  cn_etf_components:
+    mode: D
+    api: fund.get_etf_components
+    asset_type: ETF
+    batch_size: 100
+    dedup_keys: [secu_code, date]
+    date_col: date
+  cn_fund_asset_allocation:
+    mode: D
+    api: fund.get_asset_allocation
+    code_source: fund
+    batch_size: 100
+    dedup_keys: null
+    date_col: null
+  cn_fund_industry_allocation:
+    mode: D
+    api: fund.get_industry_allocation
+    code_source: fund
+    batch_size: 100
+    dedup_keys: null
+    date_col: null
+  cn_fund_dividend:
+    mode: D
+    api: fund.get_dividend
+    code_source: fund
+    batch_size: 100
+    dedup_keys: null
+    date_col: ex_dividend_date
+  cn_fund_split:
+    mode: D
+    api: fund.get_split
+    code_source: fund
+    batch_size: 100
+    dedup_keys: null
+    date_col: null
+  cn_fund_manager:
+    mode: B
+    api: fund.get_manager
+    needs_codes: true
+    code_source: fund
+  cn_fund_ratings:
+    mode: D
+    api: fund.get_ratings
+    code_source: fund
+    batch_size: 100
+    dedup_keys: null
+    date_col: null
+  cn_fund_holder_structure:
+    mode: D
+    api: fund.get_holder_structure
+    code_source: fund
+    batch_size: 100
+    dedup_keys: null
+    date_col: null
+  cn_fund_fee:
+    mode: D
+    api: fund.get_fee
+    code_source: fund
+    batch_size: 100
+    dedup_keys: null
+    date_col: null
+
+  # ─── Phase 4: 可转债 ───────────────────────────────────────
+  cn_cb_quote_1d:
+    mode: A
+    api: get_price
+    api_kwargs: {frequency: "1d", adjust_type: "none", expect_df: true}
+    asset_type: Convertible
+    start_year: 2010
+  cn_cb_indicators_1d:
+    mode: A
+    api: convertible.get_indicators
+    asset_type: Convertible
+    start_year: 2003
+    batch_size: 100
+  cn_cb_conversion_price:
+    mode: D
+    api: convertible.get_conversion_price
+    asset_type: Convertible
+    batch_size: 100
+  cn_cb_conversion_info:
+    mode: D
+    api: convertible.get_conversion_info
+    asset_type: Convertible
+    batch_size: 100
+  cn_cb_call_info:
+    mode: D
+    api: convertible.get_call_info
+    asset_type: Convertible
+    batch_size: 100
+  cn_cb_put_info:
+    mode: D
+    api: convertible.get_put_info
+    asset_type: Convertible
+    batch_size: 100
+  cn_cb_credit_rating:
+    mode: D
+    api: convertible.get_credit_rating
+    asset_type: Convertible
+    batch_size: 100
+  cn_cb_close_price_1d:
+    mode: D
+    api: convertible.get_close_price
+    asset_type: Convertible
+    batch_size: 100
+    date_col: date
+  cn_cb_accrued_interest:
+    mode: D
+    api: convertible.get_accrued_interest_eod
+    asset_type: Convertible
+    batch_size: 100
+    date_col: date
+  cn_cb_cash_flow:
+    mode: D
+    api: convertible.get_cash_flow
+    asset_type: Convertible
+    batch_size: 100
+    date_col: date
+  cn_cb_coupon_rate:
+    mode: D
+    api: convertible.get_coupon_rate_table
+    asset_type: Convertible
+    batch_size: 100
+  cn_cb_call_announcement:
+    mode: D
+    api: convertible.get_call_announcement
+    asset_type: Convertible
+    batch_size: 100
+    date_col: date
+  cn_cb_std_discount:
+    mode: D
+    api: convertible.get_std_discount
+    asset_type: Convertible
+    batch_size: 100
+    date_col: date
+  cn_cb_suspended:
+    mode: C
+    api: is_suspended
+    asset_type: Convertible
+    start_year: 2010
+    batch_size: 200
+  cn_cb_industry:
+    mode: B
+    api: convertible.get_instrument_industry
+    needs_codes: true
+    asset_type: Convertible
+
+  # ─── Phase 5: 期货 ─────────────────────────────────────────
+  cn_fut_dominant:
+    mode: D
+    api: futures.get_dominant
+    asset_type: Future
+    batch_size: 20
+    date_col: date
+    # _codes 由 pipeline 动态设置为 underlying_symbol 列表
+  cn_fut_dominant_quote_1d:
+    mode: D
+    api: futures.get_dominant_price
+    asset_type: Future
+    batch_size: 20
+    date_col: date
+  cn_fut_exchange_daily:
+    mode: D
+    api: futures.get_exchange_daily
+    asset_type: Future
+    batch_size: 50
+    date_col: date
+  cn_fut_ex_factor:
+    mode: D
+    api: futures.get_ex_factor
+    asset_type: Future
+    batch_size: 20
+  cn_fut_basis_1d:
+    mode: D
+    api: futures.get_basis
+    asset_type: Future
+    batch_size: 20
+    date_col: date
+  cn_fut_roll_yield_1d:
+    mode: D
+    api: futures.get_roll_yield
+    asset_type: Future
+    batch_size: 20
+    date_col: date
+  cn_fut_warehouse:
+    mode: D
+    api: futures.get_warehouse_stocks
+    asset_type: Future
+    batch_size: 20
+    date_col: date
+  cn_fut_member_rank:
+    mode: D
+    api: futures.get_member_rank
+    asset_type: Future
+    batch_size: 20
+    date_col: date
+  cn_fut_trading_params:
+    mode: D
+    api: futures.get_trading_parameters
+    asset_type: Future
+    batch_size: 20
+  cn_fut_multiplier:
+    mode: D
+    api: futures.get_contract_multiplier
+    asset_type: Future
+    batch_size: 20
+  cn_fut_continuous:
+    mode: D
+    api: futures.get_continuous_contracts
+    asset_type: Future
+    batch_size: 20
+    date_col: date
+  cn_fut_dividend_point:
+    mode: D
+    api: futures.get_predicted_dividend_point
+    asset_type: Future
+    batch_size: 10
+    date_col: date
+  cn_fut_commission_margin:
+    mode: B
+    api: futures.get_commission_margin
+    asset_type: Future
+
+  # ─── Phase 6: 期权 ─────────────────────────────────────────
+  cn_opt_quote_1d:
+    mode: A
+    api: get_price
+    api_kwargs: {frequency: "1d", adjust_type: "none", expect_df: true}
+    asset_type: Option
+    start_year: 2015
+    batch_size: 500
+  cn_opt_property:
+    mode: B
+    api: options.get_contract_property
+    needs_codes: true
+    asset_type: Option
+  cn_opt_dominant_month:
+    mode: D
+    api: options.get_dominant_month
+    asset_type: Option
+    batch_size: 20
+    date_col: date
+  cn_opt_commission:
+    mode: B
+    api: options.get_commission
+    asset_type: Option
+
+  # ─── Phase 7: 现货 ─────────────────────────────────────────
+  cn_spot_quote_1d:
+    mode: A
+    api: get_price
+    api_kwargs: {frequency: "1d", adjust_type: "none", expect_df: true}
+    asset_type: Spot
+    start_year: 2010
+    batch_size: 50
+
+  # ─── Phase 8: 风险因子 ─────────────────────────────────────
+  cn_risk_factor_exposure_1d:
+    mode: A
+    api: get_factor_exposure
+  cn_risk_specific_return_1d:
+    mode: A
+    api: get_specific_return
+    batch_size: 300
+  cn_risk_specific_risk_1d:
+    mode: A
+    api: get_specific_risk
+    batch_size: 300
+  cn_risk_stock_beta_1d:
+    mode: A
+    api: get_stock_beta
+    batch_size: 300
+  cn_risk_factor_return_1d:
+    mode: G
+    api: get_factor_return
+  cn_risk_factor_covariance:
+    mode: custom
+    custom_handler: fetch_factor_covariance
+  cn_risk_descriptor_1d:
+    mode: A
+    api: get_descriptor_exposure
+  cn_risk_style_1d:
+    mode: A
+    api: get_style_factor_exposure
+
+  # ─── Phase 9: 货币市场 ─────────────────────────────────────
+  cn_macro_yield_curve:
+    mode: G
+    api: get_yield_curve
+    start_year: 2002
+  cn_macro_shibor:
+    mode: G
+    api: get_interbank_offered_rate
+    start_year: 2006
+
+  # ─── Phase 10: 宏观经济 ────────────────────────────────────
+  cn_macro_reserve_ratio:
+    mode: B
+    api: econ.get_reserve_ratio
+  cn_macro_money_supply:
+    mode: B
+    api: econ.get_money_supply
+  cn_macro_factors:
+    mode: B
+    api: econ.get_factors
+  cn_macro_exchange_rate:
+    mode: G
+    api: get_exchange_rate

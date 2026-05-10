@@ -1,0 +1,41 @@
+source_name: ifind_edb_tree
+enabled: true
+
+# EDB 根节点一级分类 (p_id=1 返回的子节点)
+# dir_name: 用于 JSON 文件名和 edb_data 子目录名
+root_categories:
+  "2136504":
+    name: 中国宏观数据
+    dir_name: china_macro
+  "2078812":
+    name: 行业经济数据
+    dir_name: industry_economy
+  "2560088":
+    name: 全球宏观数据
+    dir_name: global_macro
+  "2134031":
+    name: 利率走势分析
+    dir_name: interest_rate
+  "3994481":
+    name: 世界经济数据
+    dir_name: world_economy
+  "3573325":
+    name: 区域宏观数据
+    dir_name: regional_macro
+  "4":
+    name: 公司数据
+    dir_name: company
+
+# 递归参数
+max_depth: 10
+request_delay: 2.0  # 请求间隔(秒)，BFF API 反爬严格，过快会被封
+max_429_retries: 1   # 429限流重试次数 (每次等10s×2^n)，超过则标记_error并保存进度
+
+# BFF API (需 Chrome session cookie)
+cdp_url: "http://localhost:9222"
+bff_url: "https://quantapi.10jqka.com.cn/quantapigw/macro_service/edb_web/get_zb_node"
+
+datasets:
+  tree:
+    enabled: true
+    cache_dir: edb_tree

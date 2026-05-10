@@ -1,0 +1,67 @@
+# 回测图表固定输出规范
+# 所有图表使用 quant_core/factor/ops/report/blocks/ 中的标准积木函数生成
+
+# ━━ 通用必选 (所有策略类型) ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+common:
+  description: "所有策略必选图表"
+  charts:
+    - name: long_nav.png
+      block: combined_nav_chart
+      source: quant_core.report.blocks.equity
+      description: "多头合并净值图 — 主图: 策略含费+基准(左轴)+超额收益(右轴); 副图: 回撤面积"
+    - name: short_nav.png
+      block: short_nav_chart
+      source: quant_core.report.blocks.equity
+      description: "空头净值图 — 有空头: 同long_nav样式; 无空头: 空白占位图"
+    - name: long_short_nav.png
+      block: long_short_nav_chart
+      source: quant_core.report.blocks.equity
+      description: "多空对比图 — 主图: 多头(红)+空头(蓝)+多空(深色)三线; 副图: 多空回撤"
+    - name: funnel.png
+      block: funnel_chart
+      source: quant_core.report.blocks.diagnostic
+      description: "选股漏斗诊断 — 各过滤层股票数时序 (对数Y轴)"
+    - name: annual_table_actual.png
+      block: annual_table_actual
+      source: quant_core.report.blocks.table
+      description: "年度实际业绩表 — 渲染为图片, 含IS/OOS标注"
+    - name: annual_table_diff.png
+      block: annual_table_diff
+      source: quant_core.report.blocks.table
+      description: "差距矩阵 — 实际vs SPEC预期, 色阶: 绿|<=5pp, 黄<=10pp, 红>10pp"
+    - name: annual_heatmap.png
+      block: annual_heatmap
+      source: quant_core.report.blocks.table
+      description: "月度收益热力图 — 行=年, 列=1-12月, RdYlGn色阶"
+
+# ━━ 因子策略额外 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+factor:
+  description: "截面因子策略额外图表"
+  extends: common
+  charts:
+    - name: groups_nav.png
+      block: groups_nav_chart
+      source: quant_core.report.blocks.factor
+      description: "分组净值图 — combined_nav样式, G1~GN颜色深浅(红→绿), 副图G1回撤"
+    - name: groups_cum.png
+      block: groups_cumulative_bar
+      source: quant_core.report.blocks.factor
+      description: "分组累计收益柱状图 — 每组一根柱, 红→绿渐变, 标注收益率数值"
+    - name: cumulative_ic.png
+      block: cumulative_ic_chart
+      source: quant_core.report.blocks.factor
+      description: "累计IC曲线"
+
+# ━━ 择时策略额外 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+timing:
+  description: "择时策略额外图表"
+  extends: common
+  charts:
+    - name: pool_size.png
+      block: pool_size_chart
+      source: quant_core.report.blocks.diagnostic
+      description: "选股池规模 vs 实际选中 — 柱状图, 可选目标线"
+    - name: position_timeline.png
+      block: position_timeline_chart
+      source: quant_core.report.blocks.diagnostic
+      description: "仓位档位时序 — 上面板仓位, 下面板信号指标"

@@ -1,0 +1,12 @@
+{
+  "name": "auto-compute",
+  "version": "1.0.0",
+  "description": "云计算流程总控插件 — 1 skill (featurize); 把因子/策略代码 + 数据打包, 同步到 Featurize 云 GPU 平台远程执行, 回收结果. 触发: construct §2.3 Level 3 / debug §2.2 总耗时 > 2.5h 时路由到本插件",
+  "commands_dir": "commands",
+  "skills": [
+    "featurize"
+  ],
+  "subagents": [],
+  "depends_on_quant_core": [],
+  "phase_0_hard_gate": "GPU 必要性硬门槛 — 代码须含 import torch/cupy/tensorflow/jax/mlx, 且瓶颈是 GPU 可加速的 (排除纯 numpy/pandas Python 循环). FAIL → ABORT 改本地多进程并行"
+}

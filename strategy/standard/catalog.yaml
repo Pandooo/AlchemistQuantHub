@@ -1,0 +1,4 @@
+# strategy/standard catalog (派生, 由 agent skill strategy-pool-update 维护)
+strategies: []
+last_update: null
+schema_version: "1.0"

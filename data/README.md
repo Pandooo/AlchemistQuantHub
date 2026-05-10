@@ -1,0 +1,77 @@
+# ① 数据模块 (data/)
+
+## 用途
+
+维护 25+ 数据源的接入脚本, 落地到 `.data/raw/` (第 1 层)。adapter 不在本目录, 全部在 `quant_core/data/adapter/`。
+
+## 目录
+
+```
+data/
+├── README.md                 本文档 (含操作规范 — 给人 + agent 共读)
+├── registry.yaml             ★ raw 层全局元数据 (机读, 由 quant_core.data.raw_layer.RawCatalog 加载)
+└── pipeline/                 25+ 数据源接入脚本
+    ├── tushare/  gild/  ricequant/  ifind/  wind/  mysteel/  ...
+    └── README.md
+```
+
+## 三层数据架构 (跨模块, 也归本模块文档)
+
+| 层 | 路径 | 命名 | 消费规则 |
+|----|------|------|---------|
+| **raw** | `.data/raw/<source>/...` | 按数据源原生路径 | **不可直接消费** |
+| **matrix** | `.data/matrix/<unique_name>.parquet` + `.md` | `<src>_<region>_<asset>_<cat>_<dt>_<ind>` | 所有消费走此层 |
+| **cache** | `.data/cache/<user>_<module>_<name>/<indicator>.parquet` | 子目录式 + 多指标 | 自由使用 |
+
+## raw 元数据维护流程
+
+raw 元数据由 **机读 + 人读 双形式** 维护, 不再有单独 DATA.md:
+
+1. **机读 (data/registry.yaml)** — `RawCatalog` 加载, 每个 dataset 含 `(source, table, cache_dir, date_col, asset_col, unique_key, exchange, fields, description, tags, partition_pattern)`
+2. **人读 (.data/raw/<source>/README.md)** — gitignore 例外, 由 agent 在拉数据时一并维护; 含字段业务含义 / 更新频率 / 接口限制 / 异常处理
+
+新增 raw 数据集流程:
+- agent 探索发现新数据 → propose `data/registry.yaml` 新条目
+- 用户审核通过 → agent 拉数据落 `.data/raw/<source>/<table>/`
+- agent 同步写 `.data/raw/<source>/README.md` (字段字典)
+- agent 调 `RawCatalog.write_registry()` 持久化
+- 周期性 `data-align` skill 校验 registry ↔ raw 落地 ↔ .md 三方一致
+
+## raw → matrix 转换
+
+调用 `quant_core/data/adapter/raw_to_matrix.py`, 支持 5 种数据形态:
+
+| 形态 | 含义 | 例子 | matrix 设计 |
+|------|------|------|------------|
+| OV | 无时序快照 | 股票中文名 | index=[0], columns=资产 |
+| OTV | 标准时序 | 收盘价 | index=日期, columns=资产 |
+| OOTV | 多非日期主键 | 指数权重 | index=日期, multiindex columns=(level0, level1) |
+| OTTV | 一日多记录 | 涨跌停异动 | 二级 index=(日期, 时间) |
+| OTIV | 指标也是主键 | 多指标财报 | indicator 抽到文件名, 拆多 OTV |
+
+## 上下游
+
+- 上游: 数据源 (各 API / SDK)
+- 下游 (消费 matrix): factor / strategy / web / agent
+
+## 操作规范 (给 agent / 自己)
+
+1. **本目录只放 raw 接入脚本**, adapter 在 `quant_core/data/adapter/`, 别混
+2. **新数据源接入** → `data/pipeline/<source>/`, 按原生路径落 `.data/raw/<source>/...`
+3. **raw 不可直接被因子/策略读取** — 必须先调 adapter 转 matrix
+4. **每个 raw 子目录必须配 README.md** (gitignore 例外) 形成数据字典 — 用途/字段/更新频率/限制
+5. **registry.yaml 是机读 SSOT**, 任何新 dataset 落地必须同步在 registry 注册
+
+## 禁忌
+
+- 禁止直接写 `.data/matrix/` (必须经 adapter)
+- 禁止在本目录放 matrix 转换代码 (那是 quant_core/data/adapter/ 的职责)
+- 禁止依赖 `.data/cache/` 中的内容 (cache 是下游产物)
+- 禁止有 raw 落地但 registry 未注册 (data-align 会报 raw_dir_unregistered)
+
+## 路线图
+
+- M0: 仅骨架 ✅
+- M1.5a: data/registry.yaml 雏形 (7 示范 dataset) ✅
+- M1.5b: cp AAQ data_pipeline 全集 + 选择性 .cache 到 .data/raw/, 真实数据演练
+- M2+: 25+ 数据源全量 raw 接入

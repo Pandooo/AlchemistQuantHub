@@ -1,0 +1,33 @@
+source_name: ifind_cn_eq_index
+enabled: true
+
+# 指数代码来源: gild 缓存 (iFinD 无对应板块接口)
+codes_source:
+  method: gild_cache
+  parquet_path: cn_eq_index_basicinfo/all.parquet
+  code_column: secucode
+
+# THS_BD 基础数据指标 (7个)
+# 指标通过 API 逐个验证确认可用
+basicinfo_indicators:
+  - indicator: ths_index_short_name_index
+    column: index_name
+  - indicator: ths_index_code_index
+    column: index_code
+  - indicator: ths_index_full_name_index
+    column: fullname
+  - indicator: ths_index_base_period_index
+    column: base_period
+  - indicator: ths_index_base_point_index
+    column: base_point
+  - indicator: ths_index_category_index
+    column: category
+  - indicator: ths_publish_org_index
+    column: publisher
+
+batch_size: 1400  # 1400 × 7 = 9,800 < 10,000
+
+datasets:
+  basicinfo:
+    enabled: true
+    cache_dir: cn_eq_index_basicinfo

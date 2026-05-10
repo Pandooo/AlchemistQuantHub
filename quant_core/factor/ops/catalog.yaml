@@ -1,0 +1,80 @@
+# 算子目录 (★ agent 维护)
+#
+# 任何因子代码 (jupyter / 自由 .py) 中的 pandas/numpy 操作, agent 通过
+# semantic_aliases 反查到对应算子 markdown, 然后看公式自己生成代码.
+#
+# P8: 算子 = 公式文档, 不做代码封装. 数据飞轮 = 增量更新公式描述.
+#
+# 当前 31 个 (M1 验收 ≥ 30); 增量补充: 新建 operators/<NAME>.md + 同步 categories + aliases.
+
+schema_version: "1.0.0a0"
+
+categories:
+  time_series:
+    desc: "时序偏移"
+    operators: [REF, DELAY, DIFF, PCT_CHANGE, LOG_RETURN]
+  rolling:
+    desc: "滚动窗口 (均线 / 波动 / 极值 / 求和)"
+    operators: [MA, EMA, STD_TS, MAX_TS, MIN_TS, SUM_TS, ZSCORE_TS, DECAY_LINEAR]
+  rolling_pair:
+    desc: "滚动两序列 (相关 / 协方差 / 回归 beta)"
+    operators: [CORR_TS, COV_TS, BETA_TS]
+  cross_section:
+    desc: "横截面 (排序 / 标准化 / 去均值)"
+    operators: [CSRANK, CSZSCORE, CS_DEMEAN]
+  cross_section_neutralize:
+    desc: "横截面中性化 (行业 / 市值 / 风格)"
+    operators: [INDUSTRY_NEUTRALIZE, SECTOR_DEMEAN, MARKET_CAP_NEUTRALIZE, WINSORIZE]
+  math:
+    desc: "数学 / 算术"
+    operators: [ABS, LOG, EXP, SIGN, POW]
+  logic:
+    desc: "条件 / 截断"
+    operators: [IF_THEN_ELSE, CLIP]
+  financial:
+    desc: "财务 (季度 → 滚动)"
+    operators: [TTM]
+
+# semantic_aliases — agent 看研究员代码时的语义匹配表
+# (key: pandas/numpy 表达式, value: 算子名)
+semantic_aliases:
+  # 时序
+  "x.shift(n)": REF
+  "x.shift(-n)": DELAY
+  "x.diff(n)": DIFF
+  "x.pct_change(n)": PCT_CHANGE
+  "np.log(x / x.shift(n))": LOG_RETURN
+  # 滚动
+  "x.rolling(n).mean()": MA
+  "x.ewm(span=n).mean()": EMA
+  "x.rolling(n).std()": STD_TS
+  "x.rolling(n).max()": MAX_TS
+  "x.rolling(n).min()": MIN_TS
+  "x.rolling(n).sum()": SUM_TS
+  "x.rolling(n).corr(y)": CORR_TS
+  "x.rolling(n).cov(y)": COV_TS
+  "(x - x.rolling(n).mean()) / x.rolling(n).std()": ZSCORE_TS
+  # 横截面
+  "x.rank(axis=1, pct=True)": CSRANK
+  "(x.sub(x.mean(axis=1), axis=0)).div(x.std(axis=1), axis=0)": CSZSCORE
+  "x.sub(x.mean(axis=1), axis=0)": CS_DEMEAN
+  "x.groupby(industry).transform(lambda g: g - g.mean())": INDUSTRY_NEUTRALIZE
+  "groupby_industry_demean": INDUSTRY_NEUTRALIZE
+  "x.groupby(sector).transform('mean')": SECTOR_DEMEAN
+  "x.clip(x.quantile(q), x.quantile(1-q))": WINSORIZE
+  # 数学
+  "x.abs()": ABS
+  "np.log(x)": LOG
+  "np.exp(x)": EXP
+  "np.sign(x)": SIGN
+  "x ** p": POW
+  "np.power(x, p)": POW
+  # 逻辑
+  "np.where(c, x, y)": IF_THEN_ELSE
+  "x.where(cond, y)": IF_THEN_ELSE
+  "x.clip(lower, upper)": CLIP
+  # 财务
+  "x.rolling(4).sum() (季度数据)": TTM
+
+# 飞轮记录: agent 提议新算子时追加到 new_operator_proposals
+new_operator_proposals: []

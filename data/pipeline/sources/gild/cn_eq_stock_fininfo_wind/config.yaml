@@ -1,0 +1,146 @@
+source_name: gild_cn_eq_stock_fininfo_wind
+enabled: true
+description: "聚源 A股财务 → Wind schema 视图: gild MRQ rename + DERIVED → wind schema MRQ/Q/TTM/YOY"
+
+# 上游依赖: 原始 gild MRQ (由 gild export skill 搬运维护)
+dependencies:
+  - source: gild_cn_eq_stock_fininfo
+    datasets: [fininfo_is, fininfo_cf, fininfo_bs]
+    frequency: MRQ
+    cache_paths:
+      - .cache/gild/cn_eq_stock_fininfo/is/MRQ
+      - .cache/gild/cn_eq_stock_fininfo/cf/MRQ
+      - .cache/gild/cn_eq_stock_fininfo/bs/MRQ
+
+data_range:
+  start_year: 1991
+  end_year: 2026
+
+# ============================================================================
+# 管道拓扑:
+#   gild MRQ ──rename+derived──→ wind MRQ ──┬──→ Q ────→ Q_YOY
+#                                            ├──→ TTM ──→ TTM_YOY
+#                                            └──→ MRQ_YOY
+#
+# 核心设计:
+#   - 主键: (secucode, enddate, infopubldate) — 保留全部4类事件(20正式/10预报/70修正/30其他)
+#   - 业务字段: 按 mapping.yaml (v1.3-verified) rename 到 wind schema
+#   - 元数据列: 保留 gild 命名 (secucode/enddate/infopubldate/bulletintype 等) — PIT 核心
+#   - 便利字段: wind_code, report_period (gild -> wind 转换后的字段) 额外附加
+# ============================================================================
+
+datasets:
+  # ── BS (资产负债表, balance 类, 仅 MRQ + MRQ_YOY) ──────────────────────
+  fininfo_wind_bs_mrq:
+    enabled: true
+    statement: bs
+    input_frequency: MRQ
+    output_frequency: MRQ
+    transform: RENAME_FROM_GILD_MRQ
+    depends_on: []
+
+  fininfo_wind_bs_mrq_yoy:
+    enabled: true
+    statement: bs
+    input_frequency: MRQ
+    output_frequency: MRQ_YOY
+    transform: YOY
+    depends_on: [fininfo_wind_bs_mrq]
+
+  # ── IS (利润表, flow_ytd 类, 全口径) ────────────────────────────────────
+  fininfo_wind_is_mrq:
+    enabled: true
+    statement: is
+    input_frequency: MRQ
+    output_frequency: MRQ
+    transform: RENAME_FROM_GILD_MRQ
+    depends_on: []
+
+  fininfo_wind_is_q:
+    enabled: true
+    statement: is
+    input_frequency: MRQ
+    output_frequency: Q
+    transform: Q_from_MRQ
+    depends_on: [fininfo_wind_is_mrq]
+
+  fininfo_wind_is_ttm:
+    enabled: true
+    statement: is
+    input_frequency: MRQ
+    output_frequency: TTM
+    transform: TTM_from_MRQ
+    depends_on: [fininfo_wind_is_mrq]
+
+  fininfo_wind_is_q_yoy:
+    enabled: true
+    statement: is
+    input_frequency: Q
+    output_frequency: Q_YOY
+    transform: YOY
+    depends_on: [fininfo_wind_is_q]
+
+  fininfo_wind_is_mrq_yoy:
+    enabled: true
+    statement: is
+    input_frequency: MRQ
+    output_frequency: MRQ_YOY
+    transform: YOY
+    depends_on: [fininfo_wind_is_mrq]
+
+  fininfo_wind_is_ttm_yoy:
+    enabled: true
+    statement: is
+    input_frequency: TTM
+    output_frequency: TTM_YOY
+    transform: YOY
+    depends_on: [fininfo_wind_is_ttm]
+
+  # ── CF (现金流量表, flow_ytd 类, 全口径) ────────────────────────────────
+  fininfo_wind_cf_mrq:
+    enabled: true
+    statement: cf
+    input_frequency: MRQ
+    output_frequency: MRQ
+    transform: RENAME_FROM_GILD_MRQ
+    depends_on: []
+
+  fininfo_wind_cf_q:
+    enabled: true
+    statement: cf
+    input_frequency: MRQ
+    output_frequency: Q
+    transform: Q_from_MRQ
+    depends_on: [fininfo_wind_cf_mrq]
+
+  fininfo_wind_cf_ttm:
+    enabled: true
+    statement: cf
+    input_frequency: MRQ
+    output_frequency: TTM
+    transform: TTM_from_MRQ
+    depends_on: [fininfo_wind_cf_mrq]
+
+  fininfo_wind_cf_q_yoy:
+    enabled: true
+    statement: cf
+    input_frequency: Q
+    output_frequency: Q_YOY
+    transform: YOY
+    depends_on: [fininfo_wind_cf_q]
+
+  fininfo_wind_cf_mrq_yoy:
+    enabled: true
+    statement: cf
+    input_frequency: MRQ
+    output_frequency: MRQ_YOY
+    transform: YOY
+    depends_on: [fininfo_wind_cf_mrq]
+
+  fininfo_wind_cf_ttm_yoy:
+    enabled: true
+    statement: cf
+    input_frequency: TTM
+    output_frequency: TTM_YOY
+    transform: YOY
+    depends_on: [fininfo_wind_cf_ttm]

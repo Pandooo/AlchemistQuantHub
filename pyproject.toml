@@ -1,0 +1,78 @@
+[project]
+name = "alchemist-quant-hub"
+version = "2.0.0a0"
+description = "agent + 人共治的量化研究平台 2.0 — 数据三层 / 因子策略两层 / quant_core 横向标准化收束"
+authors = [{ name = "panyue", email = "panyue005@gmail.com" }]
+requires-python = ">=3.13,<3.14"
+readme = "README.md"
+
+dependencies = [
+  # core
+  "numpy>=2.0",
+  "pandas>=2.2",
+  "pyarrow>=18.0",
+  "scipy>=1.14",
+  "pyyaml>=6.0",
+  # quant_core 内核
+  "scikit-learn>=1.5",
+  "statsmodels>=0.14",
+  "jsonschema>=4.23",
+  # optimizer
+  "cvxpy>=1.5",
+  # data
+  "rclone-python>=0.1.5",
+  # data pipeline (AAQ 迁移引入)
+  "requests>=2.32",
+  "loguru>=0.7",
+  "sqlalchemy>=2.0",
+  "click>=8.1",
+  "beautifulsoup4>=4.12",
+  "lxml>=5.2",
+  # web
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.32",
+  "pydantic>=2.9",
+  "sse-starlette>=2.1",
+  # backtest (主选 — 米筐开源, M1 启用)
+  "rqalpha>=5.4",
+  # rqalpha 5.6.5 的 versioneer 在构建期 import pkg_resources, 提前装入 venv
+  "setuptools<80",
+]
+
+[project.optional-dependencies]
+ml = [
+  # M2 启用 (NN/树打分器)
+  "torch>=2.5",
+  "lightgbm>=4.5",
+  "xgboost>=2.1",
+]
+dev = [
+  "pytest>=8.0",
+  "pytest-cov>=5.0",
+  "ruff>=0.7",
+  "mypy>=1.13",
+]
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["quant_core", "common"]
+
+[tool.uv]
+# rqalpha 5.6.5 versioneer.py 在构建期 import pkg_resources, 关闭 build isolation 用项目 venv 的 setuptools<80
+no-build-isolation-package = ["rqalpha"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "UP", "B"]
+ignore = ["E501"]  # line-length handled separately
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+addopts = "-ra -q"

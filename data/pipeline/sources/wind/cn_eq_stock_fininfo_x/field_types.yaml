@@ -1,0 +1,269 @@
+# ============================================================================
+# Wind A股财务报表字段累计类型分类
+# ============================================================================
+#
+# 类型说明:
+#   flow_ytd      — 年初至今累计流量（每季有值，可差分出 Q / 滚动出 TTM）
+#   flow_semi     — 仅 H1(0630)/Annual(1231) 有值的补充资料流量（产出 H 频率）
+#   balance       — 时点余额快照（每季有值，不做差分，直接透传）
+#   balance_semi  — 仅 H1/Annual 有值的余额快照（透传到 H 频率）
+#   exclude       — 元数据 / 极低覆盖率 / 行业专属字段，不参与衍生计算
+#
+# 分类方法:
+#   1. 季度覆盖率: Q1(3月)/Q3(9月) < 5% 且 Q2(6月)/Q4(12月) > 10% → flow_semi
+#   2. 年内恒定性: 同一公司同一年内各季度数值相同 > 70% → balance
+#   3. 业务语义手动修正: 如 cash_cash_equ_beg_period 概念上是余额
+#   4. 覆盖率 < 1% 且非核心字段 → exclude
+#
+# 元数据列 (_META_COLS) 不在此文件中，由代码 frozenset 管理:
+#   wind_code, ann_dt, report_period, statement_type, crncy_code,
+#   actual_ann_dt, comp_type_code, s_info_compcode, is_calculation, memo
+#
+# 数据来源: Wind 金融终端落地库, statement_type=408001000 (合并本期)
+# 生成时间: 2026-04-13
+# 数据范围: 2020-2024, 覆盖率统计
+# ============================================================================
+
+is:
+  # ── flow_ytd: 年初累计损益项目 (51 列) ──────────────────────────────────
+  # 标准 P&L 主表项目
+  tot_oper_rev: flow_ytd                       # 营业总收入
+  oper_rev: flow_ytd                           # 营业收入
+  tot_oper_cost: flow_ytd                      # 营业总成本
+  tot_oper_cost2: flow_ytd                     # 营业总成本(含特殊调整)
+  less_oper_cost: flow_ytd                     # 营业成本
+  less_taxes_surcharges_ops: flow_ytd          # 税金及附加
+  less_selling_dist_exp: flow_ytd              # 销售费用
+  less_gerl_admin_exp: flow_ytd                # 管理费用
+  less_fin_exp: flow_ytd                       # 财务费用
+  rd_expense: flow_ytd                         # 研发费用
+  less_impair_loss_assets: flow_ytd            # 资产减值损失
+  credit_impairment_loss: flow_ytd             # 信用减值损失
+  plus_net_gain_chg_fv: flow_ytd               # 公允价值变动收益
+  plus_net_invest_inc: flow_ytd                # 投资收益
+  incl_inc_invest_assoc_jv_entp: flow_ytd      # 对联营/合营企业投资收益
+  asset_disposal_income: flow_ytd              # 资产处置收益
+  other_income: flow_ytd                       # 其他收益
+  oper_profit: flow_ytd                        # 营业利润
+  plus_non_oper_rev: flow_ytd                  # 营业外收入
+  less_non_oper_exp: flow_ytd                  # 营业外支出
+  tot_profit: flow_ytd                         # 利润总额
+  inc_tax: flow_ytd                            # 所得税费用
+  net_profit_incl_min_int_inc: flow_ytd        # 净利润(含少数股东)
+  net_profit_excl_min_int_inc: flow_ytd        # 归属母公司净利润
+  minority_int_inc: flow_ytd                   # 少数股东损益
+  net_profit_after_ded_nr_lp: flow_ytd         # 扣非净利润
+  continued_net_profit: flow_ytd               # 持续经营净利润
+  s_fa_eps_basic: flow_ytd                     # 基本每股收益
+  s_fa_eps_diluted: flow_ytd                   # 稀释每股收益
+  # OCI 综合收益
+  other_compreh_inc: flow_ytd                  # 其他综合收益
+  tot_compreh_inc: flow_ytd                    # 综合收益总额
+  tot_compreh_inc_parent_comp: flow_ytd        # 归母综合收益
+  tot_compreh_inc_min_shrhldr: flow_ytd        # 少数股东综合收益
+  # 金融行业专项
+  int_inc: flow_ytd                            # 利息收入
+  net_int_inc: flow_ytd                        # 利息净收入
+  handling_chrg_comm_inc: flow_ytd             # 手续费及佣金收入
+  net_handling_chrg_comm_inc: flow_ytd         # 手续费及佣金净收入
+  less_int_exp: flow_ytd                       # 利息支出
+  less_handling_chrg_comm_exp: flow_ytd        # 手续费及佣金支出
+  net_inc_other_ops: flow_ytd                  # 其他经营净收入
+  plus_net_inc_other_bus: flow_ytd             # 加:其他业务利润
+  oper_exp: flow_ytd                           # 营业支出
+  other_bus_cost: flow_ytd                     # 其他业务成本
+  other_bus_inc: flow_ytd                      # 其他业务收入
+  plus_net_gain_fx_trans: flow_ytd             # 汇兑收益
+  ebit: flow_ytd                               # 息税前利润
+  stmnote_finexp: flow_ytd                     # 财务费用(附注)
+  fin_exp_int_inc: flow_ytd                    # 财务费用-利息收入
+  amodcost_fin_assets: flow_ytd                # 以摊余成本计量金融资产收入
+  end_net_profit: flow_ytd                     # 终止经营净利润
+  net_profit_under_intl_acc_sta: flow_ytd      # 国际准则净利润
+
+  # ── flow_semi: 仅 H1/Annual 有值 (1 列) ────────────────────────────────
+  ebitda: flow_semi                            # 息税折旧摊销前利润
+
+  # ── exclude: 元数据 / 极低覆盖 / 行业专属 (27 列) ──────────────────────
+  # 保险行业专属 (极低覆盖 <1%)
+  chg_insur_cont_rsrv: exclude                # 保险合同准备金变动
+  chg_unearned_prem_res: exclude               # 未到期责任准备金变动
+  dvd_exp_insured: exclude                     # 保户利息支出
+  incl_reinsurance_prem_inc: exclude           # 其中:分保费收入
+  insur_prem_unearned: exclude                 # 未到期保费
+  less_ceded_out_prem: exclude                 # 减:分出保费
+  less_claim_recb_reinsurer: exclude           # 减:摊回赔付支出
+  less_exp_recb_reinsurer: exclude             # 减:摊回保险责任准备金
+  less_ins_rsrv_recb_reinsurer: exclude        # 减:摊回分保费用
+  net_exposure_hedging_benefits: exclude       # 净敞口套期收益
+  prem_inc: exclude                            # 已赚保费
+  prepay_surr: exclude                         # 退保金
+  reinsurance_exp: exclude                     # 分保费用
+  tot_claim_exp: exclude                       # 赔付总支出
+  insurance_expense: exclude                   # 保险业务支出
+  # 证券行业专属 (极低覆盖 <1%)
+  net_inc_ec_asset_mgmt_bus: exclude           # 资产管理业务净收入
+  net_inc_sec_trading_brok_bus: exclude        # 证券经纪业务净收入
+  net_inc_sec_uw_bus: exclude                  # 证券承销业务净收入
+  other_impair_loss_assets: exclude            # 其他资产减值损失
+  # 利润分配相关 (极低覆盖)
+  comshare_dvd_payable: exclude                # 应付普通股股利
+  distributable_profit: exclude                # 可分配利润
+  distributable_profit_shrhder: exclude        # 可供股东分配利润
+  undistributed_profit: exclude                # 未分配利润(IS)
+  il_net_loss_disp_noncur_asset: exclude       # 非流动资产处置净损失
+  # 调整项/差额 (极低覆盖)
+  spe_bal_tot_profit: exclude                  # 利润总额特殊项目
+  tot_bal_net_profit: exclude                  # 净利润差额项目
+  tot_bal_oper_profit: exclude                 # 营业利润差额项目
+  tot_bal_tot_profit: exclude                  # 利润总额差额项目
+  tot_opt_inc_dif: exclude                     # 营业收入差额
+  tot_opt_inc_dif_memo: exclude                # 营业收入差额(备注)
+  tot_opt_cost_dif: exclude                    # 营业成本差额
+  tot_opt_cost_dif_memo: exclude               # 营业成本差额(备注)
+  net_after_ded_nr_lp_correct: exclude         # 扣非净利润修正
+  spe_bal_oper_profit: exclude                 # 营业利润特殊项目
+  spe_bal_net_profit: exclude                  # 净利润特殊项目
+  adjlossgain_prevyear: exclude                # 以前年度损益调整
+  capitalized_comstock_div: exclude            # 转作股本的普通股股利
+  prfshare_dvd_payable: exclude                # 应付优先股股利
+  transfer_from_housingimprest: exclude        # 住房周转金转入
+  transfer_from_others: exclude                # 其他转入
+  transfer_from_surplusreserve: exclude        # 盈余公积转入
+  withdr_buzexpwelfare: exclude                # 提取企业发展基金
+  withdr_legalpubwelfunds: exclude             # 提取法定公益金
+  withdr_legalsurplus: exclude                 # 提取法定盈余公积
+  withdr_othersurpreserve: exclude             # 提取其他盈余公积
+  withdr_reservefund: exclude                  # 提取储备基金
+  workers_welfare: exclude                     # 职工奖金福利
+
+cf:
+  # ── flow_ytd: 年初累计现金流项目 (49 列) ────────────────────────────────
+  # 经营活动 — 直接法
+  cash_recp_sg_and_rs: flow_ytd                # 销售商品收到的现金
+  recp_tax_rends: flow_ytd                     # 收到的税费返还
+  other_cash_recp_ral_oper_act: flow_ytd       # 收到其他与经营活动有关的现金
+  stot_cash_inflows_oper_act: flow_ytd         # 经营活动现金流入小计
+  cash_pay_goods_purch_serv_rec: flow_ytd      # 购买商品支付的现金
+  cash_pay_beh_empl: flow_ytd                  # 支付给职工的现金
+  pay_all_typ_tax: flow_ytd                    # 支付的各项税费
+  other_cash_pay_ral_oper_act: flow_ytd        # 支付其他与经营活动有关的现金
+  stot_cash_outflows_oper_act: flow_ytd        # 经营活动现金流出小计
+  net_cash_flows_oper_act: flow_ytd            # 经营活动现金流量净额
+  # 投资活动
+  cash_recp_disp_withdrwl_invest: flow_ytd     # 收回投资收到的现金
+  cash_recp_return_invest: flow_ytd            # 取得投资收益收到的现金
+  net_cash_recp_disp_fiolta: flow_ytd          # 处置固定资产等收到的现金
+  net_cash_recp_disp_sobu: flow_ytd            # 处置子公司收到的现金
+  other_cash_recp_ral_inv_act: flow_ytd        # 收到其他与投资活动有关的现金
+  stot_cash_inflows_inv_act: flow_ytd          # 投资活动现金流入小计
+  cash_pay_acq_const_fiolta: flow_ytd          # 购建固定资产等支付的现金
+  cash_paid_invest: flow_ytd                   # 投资支付的现金
+  net_cash_pay_aquis_sobu: flow_ytd            # 取得子公司支付的现金
+  other_cash_pay_ral_inv_act: flow_ytd         # 支付其他与投资活动有关的现金
+  stot_cash_outflows_inv_act: flow_ytd         # 投资活动现金流出小计
+  net_cash_flows_inv_act: flow_ytd             # 投资活动现金流量净额
+  # 筹资活动
+  cash_recp_cap_contrib: flow_ytd              # 吸收投资收到的现金
+  incl_cash_rec_saims: flow_ytd                # 其中:子公司吸收少数股东投资
+  cash_recp_borrow: flow_ytd                   # 取得借款收到的现金
+  proc_issue_bonds: flow_ytd                   # 发行债券收到的现金
+  other_cash_recp_ral_fnc_act: flow_ytd        # 收到其他与筹资活动有关的现金
+  stot_cash_inflows_fnc_act: flow_ytd          # 筹资活动现金流入小计
+  cash_prepay_amt_borr: flow_ytd               # 偿还债务支付的现金
+  cash_pay_dist_dpcp_int_exp: flow_ytd         # 分配股利、利润或偿付利息
+  incl_dvd_profit_paid_sc_ms: flow_ytd         # 其中:子公司支付少数股东股利
+  other_cash_pay_ral_fnc_act: flow_ytd         # 支付其他与筹资活动有关的现金
+  stot_cash_outflows_fnc_act: flow_ytd         # 筹资活动现金流出小计
+  net_cash_flows_fnc_act: flow_ytd             # 筹资活动现金流量净额
+  # 汇率影响 & 现金增减
+  eff_fx_flu_cash: flow_ytd                    # 汇率变动对现金的影响
+  net_incr_cash_cash_equ: flow_ytd             # 现金及现金等价物净增加额(主表)
+  free_cash_flow: flow_ytd                     # 自由现金流
+  # 金融行业专项 (有季度覆盖)
+  handling_chrg_paid: flow_ytd                 # 支付手续费及佣金
+  net_incr_dep_cob: flow_ytd                   # 客户存款净增加额
+  net_incr_dep_cbob: flow_ytd                  # 存放中央银行款项净增加额
+  net_incr_clients_loan_adv: flow_ytd          # 发放贷款净增加额
+  net_incr_int_handling_chrg: flow_ytd         # 收取利息手续费及佣金
+  net_incr_loans_other_bank: flow_ytd          # 拆出资金净增加额
+  # 调整/特殊项目 (有季度覆盖)
+  spe_bal_cash_inflows_oper: flow_ytd          # 经营现金流入特殊项目
+  spe_bal_cash_outflows_oper: flow_ytd         # 经营现金流出特殊项目
+  spe_bal_cash_outflows_fnc: flow_ytd          # 筹资现金流出特殊项目
+  spe_bal_netcash_equ_undir: flow_ytd          # 现金等价物净增加-特殊(间接)
+  less_beg_bal_cash_equ: flow_ytd              # 减:期初现金等价物余额
+  plus_end_bal_cash_equ: flow_ytd              # 加:期末现金等价物余额
+  tot_bal_netcash_equ_undir: flow_ytd          # 现金等价物净增加-差额(间接)
+
+  # ── flow_semi: 补充资料-间接法调节项 (22 列) ───────────────────────────
+  net_profit: flow_semi                        # 净利润 (补充资料起点)
+  plus_prov_depr_assets: flow_semi             # 资产减值准备
+  depr_fa_coga_dpba: flow_semi                 # 固定资产折旧
+  amort_intang_assets: flow_semi               # 无形资产摊销
+  amort_lt_deferred_exp: flow_semi             # 长期待摊费用摊销
+  right_use_assets_dep: flow_semi              # 使用权资产折旧
+  loss_disp_fiolta: flow_semi                  # 处置固定资产等损失
+  loss_scr_fa: flow_semi                       # 固定资产报废损失
+  loss_fv_chg: flow_semi                       # 公允价值变动损失
+  fin_exp: flow_semi                           # 财务费用(补充资料)
+  invest_loss: flow_semi                       # 投资损失
+  credit_impairment_loss: flow_semi            # 信用减值损失(补充资料)
+  decr_deferred_inc_tax_assets: flow_semi      # 递延所得税资产减少
+  incr_deferred_inc_tax_liab: flow_semi        # 递延所得税负债增加
+  decr_inventories: flow_semi                  # 存货的减少
+  decr_oper_payable: flow_semi                 # 经营性应收项目的减少
+  incr_oper_payable: flow_semi                 # 经营性应付项目的增加
+  others: flow_semi                            # 其他
+  other_accounts: flow_semi                    # 其他科目
+  im_net_cash_flows_oper_act: flow_semi        # 经营活动现金流量净额(间接法)
+  im_net_incr_cash_cash_equ: flow_semi         # 现金等价物净增加额(间接法)
+
+  # ── balance: 时点余额 (2 列) ───────────────────────────────────────────
+  cash_cash_equ_beg_period: balance            # 期初现金及现金等价物余额(主表)
+  cash_cash_equ_end_period: balance            # 期末现金及现金等价物余额(主表)
+
+  # ── balance_semi: 仅 H1/Annual 有值的余额 (2 列) ──────────────────────
+  end_bal_cash: balance_semi                   # 期末现金余额(补充资料)
+  less_beg_bal_cash: balance_semi              # 期初现金余额(补充资料)
+
+  # ── exclude: 元数据 / 极低覆盖 / 行业专属 (33 列) ──────────────────────
+  unconfirmed_invest_loss: exclude             # 未确认投资损失
+  conv_debt_into_cap: exclude                  # 债务转为资本
+  conv_corp_bonds_due_within_1y: exclude       # 一年内到期的可转债
+  fa_fnc_leases: exclude                       # 融资租入固定资产
+  decr_deferred_exp: exclude                   # 减少的待摊费用
+  incr_acc_exp: exclude                        # 增加的预提费用
+  # 保险行业专属 (极低覆盖)
+  cash_recp_prem_orig_inco: exclude            # 收到原保险合同保费
+  cash_pay_claims_orig_inco: exclude           # 支付原保险合同赔付
+  comm_insur_plcy_paid: exclude                # 支付保单红利
+  net_cash_received_reinsu_bus: exclude        # 收到再保业务现金净额
+  net_incr_insured_dep: exclude                # 保户储金净增加额
+  net_incr_disp_tfa: exclude                   # 处置交易性金融资产净增加额
+  net_incr_fund_borr_ofi: exclude              # 向其他金融机构拆入资金净增加额
+  net_incr_loans_central_bank: exclude         # 向中央银行借款净增加额
+  net_incr_pledge_loan: exclude                # 质押贷款净增加额
+  net_incr_repurch_bus_fund: exclude           # 回购业务资金净增加额
+  net_incr_disp_faas: exclude                  # 处置可供出售金融资产净增加额
+  s_dismantle_capital_add_net: exclude         # 拆散资本净增加额
+  securitie_netcash_received: exclude          # 证券净现金收入
+  other_impair_loss_assets: exclude            # 其他资产减值损失
+  # 调整/差额项 (极低覆盖)
+  spe_bal_cash_inflows_fnc: exclude            # 筹资现金流入特殊项目
+  spe_bal_cash_inflows_inv: exclude            # 投资现金流入特殊项目
+  spe_bal_cash_outflows_inv: exclude           # 投资现金流出特殊项目
+  spe_bal_netcash_inc_undir: exclude           # 现金净增加-特殊(间接)
+  tot_bal_cash_inflows_fnc: exclude            # 筹资现金流入差额
+  tot_bal_cash_inflows_inv: exclude            # 投资现金流入差额
+  tot_bal_cash_inflows_oper: exclude           # 经营现金流入差额
+  tot_bal_cash_outflows_fnc: exclude           # 筹资现金流出差额
+  tot_bal_cash_outflows_inv: exclude           # 投资现金流出差额
+  tot_bal_cash_outflows_oper: exclude          # 经营现金流出差额
+  tot_bal_netcash_inc: exclude                 # 现金净增加差额
+  tot_bal_netcash_inc_undir: exclude           # 现金净增加差额(间接)
+  tot_bal_netcash_outflows_fnc: exclude        # 筹资净现金差额
+  tot_bal_netcash_outflows_inv: exclude        # 投资净现金差额
+  tot_bal_netcash_outflows_oper: exclude       # 经营净现金差额
+  # 合计 IS: flow_ytd=51, flow_semi=1, exclude=27+  (共 79 数值列, 不含 META)
+  # 合计 CF: flow_ytd=49, flow_semi=22, balance=2, balance_semi=2, exclude=33  (共 108 数值列, 不含 META)

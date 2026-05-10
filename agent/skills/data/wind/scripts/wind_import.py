@@ -1,0 +1,205 @@
+#!/usr/bin/env python3
+"""Wind 数据导入脚本 — 本地运行。
+
+将邮件收到的 wind_export 分片文件拼接、解压、归档到 .data/raw/wind/。
+
+用法:
+    # 将所有分片放在同一目录下，然后运行:
+    .venv/bin/python3 skills/wind/scripts/wind_import.py /path/to/received/
+
+    # 如果是单个 tar.gz (未分片):
+    .venv/bin/python3 skills/wind/scripts/wind_import.py /path/to/wind_export.tar.gz
+
+    # 指定输出目录:
+    .venv/bin/python3 skills/wind/scripts/wind_import.py /path/to/received/ --cache-dir .data/raw/wind
+
+    # 仅验证不导入:
+    .venv/bin/python3 skills/wind/scripts/wind_import.py /path/to/received/ --verify-only
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import shutil
+import sys
+import tarfile
+import tempfile
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(PROJECT_ROOT))
+from common.cache_path import WIND_CACHE as DEFAULT_CACHE_DIR
+
+
+def find_parts(input_path: Path) -> tuple[list[Path], str]:
+    """查找分片或 tar.gz 文件，返回 (有序文件列表, 模式)。"""
+    if input_path.is_file():
+        if input_path.name.endswith(".tar.gz"):
+            return [input_path], "single"
+        if ".part" in input_path.name:
+            input_path = input_path.parent
+
+    if not input_path.is_dir():
+        print(f"ERROR: {input_path} 不是有效的目录或文件")
+        sys.exit(1)
+
+    parts = sorted(input_path.glob("wind_export.part*.bin"))
+    if parts:
+        return parts, "parts"
+
+    tgz = sorted(input_path.glob("wind_export.tar.gz"))
+    if tgz:
+        return tgz, "single"
+
+    tgz = sorted(input_path.glob("*.tar.gz"))
+    if tgz:
+        return tgz[:1], "single"
+
+    parts = sorted(input_path.glob("*.part*.bin"))
+    if parts:
+        return parts, "parts"
+
+    print(f"ERROR: 在 {input_path} 中未找到 wind_export 文件")
+    print(f"  期望: wind_export.tar.gz 或 wind_export.part*.bin")
+    sys.exit(1)
+
+
+def reassemble(parts: list[Path], mode: str, work_dir: Path) -> Path:
+    """拼接分片 → tar.gz。"""
+    if mode == "single":
+        return parts[0]
+
+    print(f"[拼接] {len(parts)} 个分片...", end="", flush=True)
+    tar_gz = work_dir / "reassembled.tar.gz"
+    total = 0
+    with open(tar_gz, "wb") as out:
+        for part in parts:
+            data = part.read_bytes()
+            out.write(data)
+            total += len(data)
+    print(f" {total / 1024 / 1024:.1f} MB")
+    return tar_gz
+
+
+def extract(tar_gz: Path, work_dir: Path) -> Path:
+    """解压 tar.gz → 返回 staging 目录。"""
+    print(f"[解压] {tar_gz.name}...", end="", flush=True)
+    with tarfile.open(tar_gz, "r:gz") as tar:
+        tar.extractall(work_dir)
+    for candidate in ["wind", "wind_staging"]:
+        extracted = work_dir / candidate
+        if extracted.exists():
+            print(f" → {extracted}")
+            return extracted
+    print(f" → {work_dir}")
+    return work_dir
+
+
+def verify_manifest(staging: Path) -> dict | None:
+    """读取并验证 manifest.json。"""
+    manifest_path = staging / "manifest.json"
+    if not manifest_path.exists():
+        print("[清单] manifest.json 未找到，跳过完整性校验")
+        return None
+
+    with open(manifest_path, "r", encoding="utf-8") as f:
+        manifest = json.load(f)
+
+    print(f"\n[清单] 导出时间: {manifest.get('export_time', '未知')}")
+    print(f"  数据集: {len(manifest.get('datasets', {}))} 个")
+    print(f"  文件数: {len(manifest.get('files', []))}")
+    print(f"  总行数: {manifest.get('total_rows', 0):,}")
+
+    errors = 0
+    for fi in manifest.get("files", []):
+        fpath = staging / fi["path"]
+        if not fpath.exists():
+            print(f"  MISSING: {fi['path']}")
+            errors += 1
+            continue
+        md5 = hashlib.md5(fpath.read_bytes()).hexdigest()
+        if md5 != fi.get("md5", ""):
+            print(f"  MD5 MISMATCH: {fi['path']} (expected {fi['md5']}, got {md5})")
+            errors += 1
+
+    if errors:
+        print(f"  ⚠ {errors} 个文件校验失败")
+    else:
+        print(f"  ✓ 所有文件校验通过")
+
+    return manifest
+
+
+def install(staging: Path, cache_dir: Path, manifest: dict | None):
+    """将 parquet 文件复制到 .data/raw/wind/。"""
+    cache_dir.mkdir(parents=True, exist_ok=True)
+
+    parquet_files = sorted(staging.rglob("*.parquet"))
+    if not parquet_files:
+        print("ERROR: 未找到 parquet 文件")
+        return
+
+    print(f"\n[安装] {len(parquet_files)} 个 parquet → {cache_dir}")
+
+    installed = 0
+    for pf in parquet_files:
+        rel = pf.relative_to(staging)
+        dest = cache_dir / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+
+        if dest.exists():
+            bak = dest.with_suffix(".parquet.bak")
+            dest.rename(bak)
+
+        shutil.copy2(pf, dest)
+        size_mb = dest.stat().st_size / 1024 / 1024
+        print(f"  {rel} ({size_mb:.1f} MB)")
+        installed += 1
+
+    print(f"\n[安装] 完成: {installed} 个文件 → {cache_dir}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Wind 数据导入 (本地)")
+    parser.add_argument("input", help="分片目录或 tar.gz 文件路径")
+    parser.add_argument("--cache-dir", type=Path, default=DEFAULT_CACHE_DIR,
+                        help=f"缓存目录 (默认 {DEFAULT_CACHE_DIR})")
+    parser.add_argument("--verify-only", action="store_true",
+                        help="仅验证不安装")
+    parser.add_argument("--keep-temp", action="store_true",
+                        help="保留临时解压目录")
+    args = parser.parse_args()
+
+    input_path = Path(args.input).resolve()
+    parts, mode = find_parts(input_path)
+    print(f"[输入] 找到 {len(parts)} 个文件 (模式: {mode})")
+
+    work_dir = Path(tempfile.mkdtemp(prefix="wind_import_"))
+    print(f"[临时] {work_dir}")
+
+    try:
+        tar_gz = reassemble(parts, mode, work_dir)
+        staging = extract(tar_gz, work_dir)
+        manifest = verify_manifest(staging)
+
+        if args.verify_only:
+            print("\n[VERIFY-ONLY] 校验完成，未安装。")
+            return
+
+        install(staging, args.cache_dir, manifest)
+
+        validate_script = PROJECT_ROOT / "skills" / "wind" / "scripts" / "validate_import.py"
+        if validate_script.exists():
+            print(f"\n提示: 运行验证脚本确认数据完整性:")
+            print(f"  .venv/bin/python3 {validate_script} --all")
+
+    finally:
+        if not args.keep_temp:
+            shutil.rmtree(work_dir, ignore_errors=True)
+        else:
+            print(f"\n临时目录保留: {work_dir}")
+
+
+if __name__ == "__main__":
+    main()

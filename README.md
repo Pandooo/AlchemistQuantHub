@@ -1,0 +1,160 @@
+# 炼金术师量化平台 — AlchemistQuantHub (AQH)
+
+> agent + 人共治的量化研究平台
+
+AI Agent 与研究员共同维护的端到端量化研究环境。**agent 主导长流程, 人在关键 checkpoint 审核**, 通过模块化 plugin / skill 体系把"数据接入 → 因子构建 → 策略回测 → 经验沉淀"串成可追溯、可复用的飞轮。
+
+```bash
+bin/start.sh init      # 初始化环境 (uv sync + settings + agent 上下文)
+bin/start.sh claude    # 启动 Claude 终端 (自动加载全部 plugin)
+bin/start.sh web       # 启动 Web 旁路由 (前端 :5173 + 后端 :8100)
+```
+
+---
+
+## 项目是什么
+
+一个把**量化研究流程交给 AI agent 长流程驱动**, 同时让研究员保留监督与决策权的项目工作台。它包含:
+
+- **三层数据底座** — raw / matrix / cache, 时间切分防未来信息, 命名 + 元数据强约束
+- **因子 / 策略两层** — research (探索, 任意风格) + standard (标准化, 不可变), 严格分离
+- **quant_core 横向收束** — 因子 DAG / 算子库 / 双引擎回测 / 优化器 / 归因 / RunRecord 全链路追溯
+- **agent 编排层** — 60+ skill 按 forward / align / backward 三步飞轮组织, 通过 plugin 暴露给 Claude / Codex 自动发现
+- **Web 旁路由** — 监控 / 查看 / 配置 / 轻编辑, 不取代 IDE 与终端
+- **经验池** — 每轮 SPEC / 报告 / 失败教训沉淀, 跨用户跨会话 RAG 检索
+
+## 为什么构建这个项目
+
+量化研究天然存在三对张力, 本项目用一致的工程化方案把它们逐一收敛:
+
+1. **探索 vs 复用** — research 层放任 agent 探索 (失败也无所谓), standard 层只保留通过审计的成熟产物
+2. **算子封装 vs 公式自由** — 算子库不是函数包, 是 markdown 公式描述; agent 看公式自己写 pandas/numpy, 数据飞轮 = 增量描述新公式
+3. **agent 自动 vs 人监督** — LLM 只判断与路由, 所有 deterministic 计算 (因子值 / IC / 优化 / 归因 / 打包) 由 quant_core runner 执行, 全程产出 RunRecord 可追溯
+
+> 设计目标: 研究员从"手写每根 pipeline"中解放, 把精力投到"决策与审核"; agent 在严格的目录纪律 + SPEC 对齐 + 三步飞轮约束下, 长流程自跑而不失控。
+
+---
+
+## 6 大模块
+
+| # | 模块 | 路径 | 职责 |
+|---|------|------|------|
+| ① | 数据 | `data/` | 25+ 数据源接入脚本 (raw 维护); raw → matrix adapter 集中在 quant_core |
+| ② | 因子 | `factor/` | research (agent 驱动) + standard (标准化库) 两层 |
+| ③ | 策略 | `strategy/` | research + standard (RQAlphaPlus 风格 init+handle_bar) 两层 |
+| ④ | Agent | `agent/` | plugins + skills + gateway 集中管理, 60+ skill |
+| ⑤ | Web | `web/` | 旁路由可视化 (三级菜单 + 多主题), 不替代 IDE |
+| ⑥ | quant_core | `quant_core/` | 横向标准化收束 (factor DAG / data adapter / strategy 双引擎 / scorer / optimizer / attribution / runtime) |
+
+## 数据三层
+
+```
+.data/
+├── raw/<source>/...                       第 1 层: 原生路径, 不可直接消费
+├── matrix/<unique_name>.parquet + .md     第 2 层: 唯一消费入口, 5 形态强约束
+└── cache/<user>_<module>_<name>/          第 3 层: 子目录式多指标, 自由使用
+```
+
+| 层 | 命名 | 谁能写 | 谁能读 |
+|----|------|-------|-------|
+| raw | 按数据源原生路径 | data/pipeline/<source>/ 接入脚本 | 仅 adapter |
+| matrix | `<src>_<region>_<asset>_<cat>_<dt>_<ind>.parquet` + 同名 `.md` (4 节强制) | quant_core.data.adapter.raw_to_matrix | 因子 / 策略 / Web / agent |
+| cache | `<user>_<module>_<name>/<indicator>.parquet` + `meta.md` | quant_core.data.adapter.cache_writer (联动 RunRecord) | 全模块 |
+
+> raw 不可被因子/策略/Web 直接消费; 所有消费必经 matrix 层 (统一格式 + 时间切分防未来信息)。
+
+## 项目结构
+
+```
+AlchemistQuantHub/
+├── data/               ① 数据接入脚本 (25+ 数据源 raw 落地) + registry.yaml
+├── factor/             ② 因子两层 (research + standard)
+├── strategy/           ③ 策略两层 (research + standard)
+├── agent/              ④ Agent 编排层
+│   ├── plugins/        7 个核心插件 (auto-data / auto-factor / auto-strategy / auto-quant-core / auto-compute / auto-literature / auto-scaffold)
+│   ├── skills/         skill 源码, 按 domain 分组 (data / factor / strategy / core / scaffold / shared / compute)
+│   ├── subagents/      专属 subagent (quant-spec-auditor / auto-data-ops)
+│   └── gateway/        scheduler + task_queue
+├── web/                ⑤ React + FastAPI 旁路由
+├── quant_core/         ⑥ 横向收束工具 (factor / data / strategy / scorer / optimizer / attribution / runtime / spec / version)
+├── common/             跨模块共享 (config / db / cache_path / parallel / pool_groups)
+├── config/             settings.example.yaml → settings.yaml
+├── bin/                start.sh + sync_agent_context.py
+├── tests/              单测 (合成数据)
+├── logs/               运行日志
+│
+│── 本地数据 / 产出 ─────────────────────────────
+├── .data/
+│   ├── raw/            数据源原生落地
+│   ├── matrix/         统一格式 (唯一消费入口)
+│   ├── cache/          因子/策略产出 (子目录式)
+│   └── experience/     经验池 (每轮失败/成功记录)
+└── .platform/          平台级元数据 (迁移清单 / 全局索引)
+```
+
+## Agent 编排速查
+
+```
+forward (执行) ── align (审计) ── backward (沉淀)
+   │                  │                  │
+   写代码/跑回测     检查 SPEC / 锚点    沉淀经验 / 更新池
+```
+
+| 模块 | forward | align | backward |
+|------|---------|-------|---------|
+| 数据 | data-fetch / matrix-build | data-align / dq | matrix-update / catalog-rebuild |
+| 因子 research | factor-research / factor-quick-test | factor-align (本轮+全局) | factor-experience |
+| 因子 standard | factor-standardize | factor-standard-audit | factor-pool-update |
+| 策略 research | strategy / construct / backtest / debug | align (7 层) | experience |
+| 策略 standard | strategy-standardize | strategy-standard-audit | strategy-pool-update |
+| quant_core 自身 | core-improve | core-align | core-archive |
+
+> 任何 forward 必须有对应 align (审计闭环) — 不允许跳过。
+
+## Web 旁路由
+
+```bash
+bin/start.sh web     # 前端 :5173 + 后端 :8100
+```
+
+三级菜单 (顶部 6 模块 / 侧边子功能 / 右侧详情) + 多主题, 上收**配置 / 触发 / 监控 / 查看 / 轻编辑**, 深度对话和代码调试仍在 IDE + Claude 终端完成。
+
+---
+
+## 快速开始
+
+```bash
+# 1. 准备配置
+cp config/settings.example.yaml config/settings.yaml   # 按需修改数据库 / API 密钥
+
+# 2. 安装依赖
+uv sync                                                # 核心
+uv sync --all-extras                                   # 全量 (含可选)
+
+# 3. 初始化
+bin/start.sh init                                      # 创建 .venv + 注册 agent 上下文
+
+# 4. 启动
+bin/start.sh claude                                    # Claude 终端 (推荐)
+bin/start.sh web                                       # Web 平台 (后台研究 + 监控)
+```
+
+### 环境要求
+
+- **Python ≥ 3.13** (≥ 3.14 暂不支持, rqalpha 依赖冲突)
+- **uv** 管理虚拟环境与依赖, venv 路径 `.venv/`
+- 配置加载优先级: 环境变量 `AQH__SECTION__KEY` > `config/settings.yaml` > `config/settings.example.yaml`
+
+---
+
+## 文档导航
+
+| 你想了解 | 看哪里 |
+|---------|--------|
+| 顶层架构 / 设计原则 | 本文件 |
+| agent 行为规范 / 约束 | `CLAUDE.md` (= `AGENTS.md`) |
+| 模块用途与操作规范 | `<module>/README.md` (data / factor / strategy / agent / web / quant_core) |
+| 数据源元数据 (机读) | `data/registry.yaml` |
+| matrix 元数据 | `.data/matrix/<name>.md` (4 节强制) + `.data/matrix/CATALOG.md` |
+| skill 入口文档 | `agent/skills/<domain>/<skill>/SKILL.md` |
+| 插件清单 | `.claude-plugin/marketplace.json` |

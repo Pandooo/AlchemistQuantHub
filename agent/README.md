@@ -1,0 +1,113 @@
+# ④ Agent 模块 (agent/)
+
+## 用途
+
+集中管理项目所有 plugin / skill / gateway。Agent 是项目核心 (构建者/运维者/调度者/辅助研究者), 与人共治。
+
+## 目录
+
+```
+agent/
+├── README.md                        本文档 (含操作规范 — 给人 + agent 共读)
+├── plugins/                         插件编排 (5 个核心)
+│   ├── auto-data/                   数据 forward/align/backward
+│   ├── auto-factor/                 因子两层
+│   ├── auto-strategy/               策略两层
+│   ├── auto-quant-core/             quant_core 自迭代
+│   └── auto-scaffold/               全局脚手架 + 治理
+├── skills/                          skill 源码 (按业务分组)
+│   ├── data/
+│   ├── factor/
+│   ├── strategy/
+│   ├── core/                        improve / align / archive
+│   ├── scaffold/                    build / audit / evolve
+│   └── shared/                      experience / lineage / rag (cross-cutting)
+└── gateway/                         调度网关
+    ├── scheduler.py
+    └── task_queue.py                M3 升级
+```
+
+## 三步飞轮 (P7) skill 矩阵
+
+| 模块 | forward | align | backward |
+|------|---------|-------|---------|
+| 数据 | data-fetch / matrix-build | data-align / dq | matrix-update / catalog-rebuild / data-pool-update |
+| 因子 research | factor-research / factor-quick-test | factor-align (本轮+全局) | factor-experience |
+| 因子 standard | factor-standardize | factor-standard-audit | factor-pool-update |
+| 策略 research | strategy / construct / backtest / debug | align (7 层) | experience |
+| 策略 standard | strategy-standardize | strategy-standard-audit | strategy-pool-update |
+| quant_core 自身 | core-improve | core-align | core-archive |
+| 全局脚手架 | scaffold-build | scaffold-audit | scaffold-evolve |
+
+总 skill 数 ≈ 60 (45 业务 + 6 脚手架 + 9 shared)
+
+## skill 路径约定
+
+```
+agent/skills/<domain>/<skill-name>/
+├── SKILL.md                入口文档 (用途/入口指令/参数/输出/上下游)
+├── scripts/                (可选) Python 脚本
+└── templates/              (可选) 文档模板
+```
+
+`<domain>` ∈ data / factor / strategy / core / scaffold / shared
+
+## plugin 路径约定
+
+```
+agent/plugins/auto_<domain>/
+├── commands/<cmd>.md       一个或多个入口指令
+├── agents/                 (可选) 专属 subagent
+└── marketplace.json        Claude/Codex 自动发现
+```
+
+## 三步飞轮判断 (给 agent 自我检查)
+
+| 我在做什么? | 属于 |
+|----------|------|
+| 写代码 / 跑回测 / 转换数据 | forward |
+| 检查结果是否符合 SPEC / 锚点验证 / 一致性 | align |
+| 沉淀经验 / 更新池索引 / 数据飞轮迭代 | backward |
+
+任何 forward 必须有对应 align (审计闭环)。
+
+## 信任模型
+
+- agent 主导长流程, 关键 checkpoint 人审核
+- 信任靠 RunRecord 全程可追溯 + 模块 README 文档体系 (P9) + 流程透明
+- forward 失败 → align 必须捕捉 → backward 沉淀 (经验池 .data/experience/)
+
+## 操作规范 (给 agent / 自己)
+
+1. **任何流程必须三步飞轮** (forward/align/backward), 缺一不可
+2. **LLM 不直接做计算** (P1) — 所有 deterministic 计算必须通过 quant_core runner
+3. **跨 skill 共享逻辑** → 抽到 `agent/skills/shared/`, 不在多处重复
+4. **plugin 只编排不实现** — 实现在 skill 内, plugin 只组合
+5. **每个 skill 必须有 SKILL.md** — 含: 用途、入口指令、参数、输出、上下游
+
+## 调用约定
+
+- skill 内部调 `quant_core.<module>` 完成 deterministic 计算
+- skill 内部调 `quant_core.runtime.RunRecord` 产出可追溯记录
+- skill 跨工坊只通过 standard 包 + matrix 引用 (P4)
+- skill 不直接读 raw (P3)
+
+## 禁忌
+
+- 禁止 LLM 在 skill 内直接拍数值 (P1)
+- 禁止跳过 align 直接 backward
+- 禁止 plugin 内写业务逻辑 (那是 skill 的职责)
+- 禁止跨 plugin 直接调用 (用户指令路由层做)
+
+## 上下游
+
+- 上游: 用户指令 / cron / web 触发
+- 下游: 各业务模块 (data / factor / strategy) + quant_core runner
+
+## 路线图
+
+- M0: 仅骨架 ✅
+- M1: quant_core runner 底座就位 ✅
+- M1.5b: auto-data plugin + 6 数据 skill 物理复制改造 (P11) (★ 即将启动)
+- M2: 60+ skill 全面迁移 + 新建, 5 个 plugin 完整
+- M3+: gateway 升级任务队列 + experience 自动 RAG

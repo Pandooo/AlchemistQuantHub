@@ -1,0 +1,1838 @@
+version: v1.3-verified
+description: 'gild → wind schema 映射 (BS/IS/CF 主表). 已通过全 A 股 2015-2025 年 (11 年, 约 18.5 万行合并样本) 数据对齐验证. 平均字段一致率: BS=99.89% /
+  IS=99.70% / CF=99.87%, **三表全部 0 个 <95% 字段**. v1.3 通过 wind PDF 数据字典驱动深挖, 修正 OTHER_BUS_INC/COST 映射, 新增 LESS_IMPAIR/LESS_HANDLING
+  的 coalesce 公式.'
+verification:
+  sample_years:
+  - 2015
+  - 2016
+  - 2017
+  - 2018
+  - 2019
+  - 2020
+  - 2021
+  - 2022
+  - 2023
+  - 2024
+  - 2025
+  gild_filter: ifmerged=1, 每 (secucode, enddate) 取最新 infopubldate
+  wind_filter: statement_type=408001000(合并本期), 每 (wind_code, report_period) 取最新 ann_dt
+  tolerance: rel<1% 或 abs<10元
+  consistency_formula: n_ok / n_compared, 仅对两边都有值的样本计算 (避免覆盖度差异污染)
+  bad_count_all_reports: 0
+  report: logs/align_reports/REPORT.md
+reports:
+  bs:
+    rename:
+      MONETARY_CAP:
+        gild_en: cashequivalents
+        wind_cn: 货币资金
+        conf: HIGH_SPECIAL
+        note: 货币资金 = gild cashequivalents(货币资金/现金及存放中央银行款项)
+      TRADABLE_FIN_ASSETS:
+        gild_en: tradingassets
+        wind_cn: 交易性金融资产
+        conf: HIGH_TOTAL
+        note: 'gild 有''合计''字段: ''交易性金融资产合计'''
+      NOTES_RCV:
+        gild_en: billreceivable
+        wind_cn: 应收票据
+        conf: HIGH_INCL
+        note: 'gild ''其中:'' 字段直接映射: ''其中:应收票据'' (用户决策: 数据验证 et=99 填充率99%)'
+      ACCT_RCV:
+        gild_en: accountreceivable
+        wind_cn: 应收账款
+        conf: HIGH_INCL
+        note: 'gild ''其中:'' 字段直接映射: ''其中:应收账款'' (用户决策: 数据验证 et=99 填充率99%)'
+      OTH_RCV:
+        gild_en: otherreceivable
+        wind_cn: 其他应收款
+        conf: HIGH_SPECIAL
+        note: 其他应收款单项 → gild otherreceivable(其中:其他应收款); 合并报表场景 wind 值常为空
+      PREPAY:
+        gild_en: advancepayment
+        wind_cn: 预付款项
+        conf: HIGH
+        note: 'CN精确: gild=''预付款项'''
+      DVD_RCV:
+        gild_en: dividendreceivable
+        wind_cn: 应收股利
+        conf: HIGH_INCL
+        note: 'gild ''其中:'' 字段直接映射: ''其中:应收股利'' (用户决策: 数据验证 et=99 填充率99%)'
+      INT_RCV:
+        gild_en: interestreceivable
+        wind_cn: 应收利息
+        conf: HIGH_INCL
+        note: 'gild ''其中:'' 字段直接映射: ''其中:应收利息'' (用户决策: 数据验证 et=99 填充率99%)'
+      INVENTORIES:
+        gild_en: inventories
+        wind_cn: 存货
+        conf: HIGH
+        note: 'CN精确: gild=''存货'''
+      CONSUMPTIVE_BIO_ASSETS:
+        gild_en: bearerbiologicalassets
+        wind_cn: 消耗性生物资产
+        conf: HIGH_INCL
+        note: 'gild ''其中:'' 字段直接映射: ''其中:消耗性生物资产'' (用户决策: 数据验证 et=99 填充率99%)'
+      DEFERRED_EXP:
+        gild_en: deferredexpense
+        wind_cn: 待摊费用
+        conf: HIGH
+        note: 'CN精确: gild=''待摊费用'''
+      NON_CUR_ASSETS_DUE_WITHIN_1Y:
+        gild_en: noncurrentassetin1year
+        wind_cn: 一年内到期的非流动资产
+        conf: HIGH
+        note: 'CN精确: gild=''一年内到期的非流动资产'''
+      SETTLE_RSRV:
+        gild_en: settlementprovi
+        wind_cn: 结算备付金
+        conf: HIGH
+        note: 'CN精确: gild=''结算备付金'''
+      LOANS_TO_OTH_BANKS:
+        gild_en: lendcapital
+        wind_cn: 拆出资金
+        conf: HIGH
+        note: 'CN精确: gild=''拆出资金'''
+      PREM_RCV:
+        gild_en: insurancereceivables
+        wind_cn: 应收保费
+        conf: HIGH
+        note: 'CN精确: gild=''应收保费'''
+      RCV_FROM_REINSURER:
+        gild_en: reinsurancereceivables
+        wind_cn: 应收分保账款
+        conf: HIGH
+        note: 'CN精确: gild=''应收分保账款'''
+      RCV_FROM_CEDED_INSUR_CONT_RSRV:
+        gild_en: resreirececontracts
+        wind_cn: 应收分保合同准备金
+        conf: HIGH
+        note: 'CN精确: gild=''应收分保合同准备金'''
+      RED_MONETARY_CAP_FOR_SALE:
+        gild_en: boughtsellbackassets
+        wind_cn: 买入返售金融资产
+        conf: HIGH
+        note: 'CN精确: gild=''买入返售金融资产'''
+      OTH_CUR_ASSETS:
+        gild_en: othercurrentassets
+        wind_cn: 其他流动资产
+        conf: HIGH
+        note: 'CN精确: gild=''其他流动资产'''
+      TOT_CUR_ASSETS:
+        gild_en: totalcurrentassets
+        wind_cn: 流动资产合计
+        conf: HIGH
+        note: 'CN精确: gild=''流动资产合计'''
+      FIN_ASSETS_AVAIL_FOR_SALE:
+        gild_en: holdforsaleassets
+        wind_cn: 可供出售金融资产
+        conf: HIGH
+        note: 'CN精确: gild=''可供出售金融资产'''
+      HELD_TO_MTY_INVEST:
+        gild_en: holdtomaturityinvestments
+        wind_cn: 持有至到期投资
+        conf: HIGH
+        note: 'CN精确: gild=''持有至到期投资'''
+      LONG_TERM_EQY_INVEST:
+        gild_en: longtermequityinvest
+        wind_cn: 长期股权投资
+        conf: HIGH
+        note: 'CN精确: gild=''长期股权投资'''
+      INVEST_REAL_ESTATE:
+        gild_en: investmentproperty
+        wind_cn: 投资性房地产
+        conf: HIGH
+        note: 'CN精确: gild=''投资性房地产'''
+      TIME_DEPOSITS:
+        gild_en: fixeddeposit
+        wind_cn: 定期存款
+        conf: HIGH
+        note: 'CN精确: gild=''定期存款'''
+      OTH_ASSETS:
+        gild_en: otherassets
+        wind_cn: 其他资产
+        conf: HIGH
+        note: 'CN精确: gild=''其他资产'''
+      LONG_TERM_REC:
+        gild_en: longtermreceivableaccount
+        wind_cn: 长期应收款
+        conf: HIGH
+        note: 'CN精确: gild=''长期应收款'''
+      FIX_ASSETS:
+        gild_en: fixedassets
+        wind_cn: 固定资产
+        conf: HIGH_SPECIAL
+        note: 固定资产单项 → gild fixedassets(其中:固定资产)
+      CONST_IN_PROG:
+        gild_en: construinprocess
+        wind_cn: 在建工程
+        conf: HIGH_SPECIAL
+        note: 在建工程单项 → gild construinprocess(其中:在建工程)
+      PROJ_MATL:
+        gild_en: constructionmaterials
+        wind_cn: 工程物资
+        conf: HIGH_INCL
+        note: 'gild ''其中:'' 字段直接映射: ''其中:工程物资'' (用户决策: 数据验证 et=99 填充率99%)'
+      FIX_ASSETS_DISP:
+        gild_en: fixedassetsliquidation
+        wind_cn: 固定资产清理
+        conf: HIGH_INCL
+        note: 'gild ''其中:'' 字段直接映射: ''其中:固定资产清理'' (用户决策: 数据验证 et=99 填充率99%)'
+      PRODUCTIVE_BIO_ASSETS:
+        gild_en: biologicalassets
+        wind_cn: 生产性生物资产
+        conf: HIGH
+        note: 'CN精确: gild=''生产性生物资产'''
+      OIL_AND_NATURAL_GAS_ASSETS:
+        gild_en: oilgasassets
+        wind_cn: 油气资产
+        conf: HIGH
+        note: 'CN精确: gild=''油气资产'''
+      INTANG_ASSETS:
+        gild_en: intangibleassets
+        wind_cn: 无形资产
+        conf: HIGH
+        note: 'CN精确: gild=''无形资产'''
+      R_AND_D_COSTS:
+        gild_en: developmentexpenditure
+        wind_cn: 开发支出
+        conf: HIGH
+        note: 'CN精确: gild=''开发支出'''
+      GOODWILL:
+        gild_en: goodwill
+        wind_cn: 商誉
+        conf: HIGH
+        note: 'CN精确: gild=''商誉'''
+      LONG_TERM_DEFERRED_EXP:
+        gild_en: longdeferredexpense
+        wind_cn: 长期待摊费用
+        conf: HIGH
+        note: 'CN精确: gild=''长期待摊费用'''
+      DEFERRED_TAX_ASSETS:
+        gild_en: deferredtaxassets
+        wind_cn: 递延所得税资产
+        conf: HIGH
+        note: 'CN精确: gild=''递延所得税资产'''
+      OTH_NON_CUR_ASSETS:
+        gild_en: othernoncurrentassets
+        wind_cn: 其他非流动资产
+        conf: HIGH
+        note: 'CN精确: gild=''其他非流动资产'''
+      TOT_NON_CUR_ASSETS:
+        gild_en: totalnoncurrentassets
+        wind_cn: 非流动资产合计
+        conf: HIGH
+        note: 'CN精确: gild=''非流动资产合计'''
+      CASH_DEPOSITS_CENTRAL_BANK:
+        gild_en: cashequivalents
+        wind_cn: 现金及存放中央银行款项
+        conf: HIGH_SPECIAL
+        note: 现金及存放中央银行款项(银行) → gild cashequivalents(货币资金/现金及存放中央银行款项) — 深度探测确认比 depositincentralbank 一致率更高且覆盖度更大
+      PRECIOUS_METALS:
+        gild_en: rmetal
+        wind_cn: 贵金属
+        conf: HIGH
+        note: 'CN精确: gild=''贵金属'''
+      DERIVATIVE_FIN_ASSETS:
+        gild_en: derivativeassets
+        wind_cn: 衍生金融资产
+        conf: HIGH
+        note: 'CN精确: gild=''衍生金融资产'''
+      AGENCY_BUS_ASSETS:
+        gild_en: agencybusassets
+        wind_cn: 代理业务资产
+        conf: HIGH
+        note: 'CN精确: gild=''代理业务资产'''
+      SUBR_REC:
+        gild_en: receivablesubrogationfee
+        wind_cn: 应收代位追偿款
+        conf: HIGH
+        note: 'CN精确: gild=''应收代位追偿款'''
+      RCV_CEDED_UNEARNED_PREM_RSRV:
+        gild_en: receivableunearnedr
+        wind_cn: 应收分保未到期责任准备金
+        conf: HIGH_INCL
+        note: 'gild ''其中:'' 字段直接映射: ''其中:应收分保未到期责任准备金'' (用户决策: 数据验证 et=99 填充率99%)'
+      RCV_CEDED_CLAIM_RSRV:
+        gild_en: receivableclaimsr
+        wind_cn: 应收分保未决赔款准备金
+        conf: HIGH_INCL
+        note: 'gild ''其中:'' 字段直接映射: ''其中:应收分保未决赔款准备金'' (用户决策: 数据验证 et=99 填充率99%)'
+      RCV_CEDED_LIFE_INSUR_RSRV:
+        gild_en: receivablelifer
+        wind_cn: 应收分保寿险责任准备金
+        conf: HIGH_INCL
+        note: 'gild ''其中:'' 字段直接映射: ''其中:应收分保寿险责任准备金'' (用户决策: 数据验证 et=99 填充率99%)'
+      RCV_CEDED_LT_HEALTH_INSUR_RSRV:
+        gild_en: receivablelthealthr
+        wind_cn: 应收分保长期健康险责任准备金
+        conf: HIGH_INCL
+        note: 'gild ''其中:'' 字段直接映射: ''其中:应收分保长期健康险责任准备金'' (用户决策: 数据验证 et=99 填充率99%)'
+      MRGN_PAID:
+        gild_en: refundabledeposit
+        wind_cn: 存出保证金
+        conf: HIGH
+        note: 'CN精确: gild=''存出保证金'''
+      INSURED_PLEDGE_LOAN:
+        gild_en: insurerimpawnloan
+        wind_cn: 保户质押贷款
+        conf: HIGH
+        note: 'CN精确: gild=''保户质押贷款'''
+      CAP_MRGN_PAID:
+        gild_en: refundablecapitaldeposit
+        wind_cn: 存出资本保证金
+        conf: HIGH
+        note: 'CN精确: gild=''存出资本保证金'''
+      INDEPENDENT_ACCT_ASSETS:
+        gild_en: independenceaccountassets
+        wind_cn: 独立账户资产
+        conf: HIGH
+        note: 'CN精确: gild=''独立账户资产'''
+      CLIENTS_RSRV_SETTLE:
+        gild_en: clientprovi
+        wind_cn: 客户备付金
+        conf: HIGH_INCL
+        note: 'gild ''其中:'' 字段直接映射: ''其中:客户备付金'' (用户决策: 数据验证 et=99 填充率99%)'
+      INCL_SEAT_FEES_EXCHANGE:
+        gild_en: seatcosts
+        wind_cn: 其中:交易席位费
+        conf: HIGH_INCL
+        note: 'gild ''其中:'' 字段直接映射: ''其中:交易席位费'' (用户决策: 数据验证 et=99 填充率99%)'
+      TOT_ASSETS:
+        gild_en: totalassets
+        wind_cn: 资产总计
+        conf: HIGH
+        note: 'CN精确: gild=''资产总计'''
+      ST_BORROW:
+        gild_en: shorttermloan
+        wind_cn: 短期借款
+        conf: HIGH
+        note: 'CN精确: gild=''短期借款'''
+      BORROW_CENTRAL_BANK:
+        gild_en: borrowingfromcentralbank
+        wind_cn: 向中央银行借款
+        conf: HIGH
+        note: 'CN精确: gild=''向中央银行借款'''
+      LOANS_OTH_BANKS:
+        gild_en: borrowingcapital
+        wind_cn: 拆入资金
+        conf: HIGH
+        note: 'CN精确: gild=''拆入资金'''
+      TRADABLE_FIN_LIAB:
+        gild_en: tradingliability
+        wind_cn: 交易性金融负债
+        conf: HIGH_TOTAL
+        note: 'gild 有''合计''字段: ''交易性金融负债合计'''
+      NOTES_PAYABLE:
+        gild_en: notespayable
+        wind_cn: 应付票据
+        conf: HIGH_INCL
+        note: 'gild ''其中:'' 字段直接映射: ''其中:应付票据'' (用户决策: 数据验证 et=99 填充率99%)'
+      ACCT_PAYABLE:
+        gild_en: accountspayable
+        wind_cn: 应付账款
+        conf: HIGH_INCL
+        note: 'gild ''其中:'' 字段直接映射: ''其中:应付账款'' (用户决策: 数据验证 et=99 填充率99%)'
+      ADV_FROM_CUST:
+        gild_en: advancereceipts
+        wind_cn: 预收款项
+        conf: HIGH
+        note: 'CN精确: gild=''预收款项'''
+      FUND_SALES_FIN_ASSETS_RP:
+        gild_en: soldbuybacksecuproceeds
+        wind_cn: 卖出回购金融资产款
+        conf: HIGH
+        note: 'CN精确: gild=''卖出回购金融资产款'''
+      HANDLING_CHARGES_COMM_PAYABLE:
+        gild_en: commissionpayable
+        wind_cn: 应付手续费及佣金
+        conf: HIGH
+        note: 'CN精确: gild=''应付手续费及佣金'''
+      EMPL_BEN_PAYABLE:
+        gild_en: salariespayable
+        wind_cn: 应付职工薪酬
+        conf: HIGH
+        note: 'CN精确: gild=''应付职工薪酬'''
+      TAXES_SURCHARGES_PAYABLE:
+        gild_en: taxspayable
+        wind_cn: 应交税费
+        conf: HIGH
+        note: 'CN精确: gild=''应交税费'''
+      INT_PAYABLE:
+        gild_en: interestpayable
+        wind_cn: 应付利息
+        conf: HIGH_INCL
+        note: 'gild ''其中:'' 字段直接映射: ''其中:应付利息'' (用户决策: 数据验证 et=99 填充率99%)'
+      DVD_PAYABLE:
+        gild_en: dividendpayable
+        wind_cn: 应付股利
+        conf: HIGH_INCL
+        note: 'gild ''其中:'' 字段直接映射: ''其中:应付股利'' (用户决策: 数据验证 et=99 填充率99%)'
+      OTH_PAYABLE:
+        gild_en: otherpayable
+        wind_cn: 其他应付款
+        conf: HIGH_SPECIAL
+        note: 其他应付款单项 → gild otherpayable(其中:其他应付款)
+      ACC_EXP:
+        gild_en: accruedexpense
+        wind_cn: 预提费用
+        conf: HIGH
+        note: 'CN精确: gild=''预提费用'''
+      DEFERRED_INC:
+        gild_en: deferredproceeds
+        wind_cn: 递延收益
+        conf: HIGH
+        note: 'CN精确: gild=''递延收益'''
+      ST_BONDS_PAYABLE:
+        gild_en: stbondspayable
+        wind_cn: 应付短期债券
+        conf: HIGH
+        note: 'CN精确: gild=''应付短期债券'''
+      PAYABLE_TO_REINSURER:
+        gild_en: reinsurancepayables
+        wind_cn: 应付分保账款
+        conf: HIGH
+        note: 'CN精确: gild=''应付分保账款'''
+      RSRV_INSUR_CONT:
+        gild_en: inscontractreserve
+        wind_cn: 保险合同准备金
+        conf: HIGH
+        note: 'CN精确: gild=''保险合同准备金'''
+      ACTING_TRADING_SEC:
+        gild_en: proxysecuproceeds
+        wind_cn: 代理买卖证券款
+        conf: HIGH
+        note: 'CN精确: gild=''代理买卖证券款'''
+      ACTING_UW_SEC:
+        gild_en: subissuesecuproceeds
+        wind_cn: 代理承销证券款
+        conf: HIGH
+        note: 'CN精确: gild=''代理承销证券款'''
+      NON_CUR_LIAB_DUE_WITHIN_1Y:
+        gild_en: noncurrentliabilityin1year
+        wind_cn: 一年内到期的非流动负债
+        conf: HIGH
+        note: 'CN精确: gild=''一年内到期的非流动负债'''
+      OTH_CUR_LIAB:
+        gild_en: othercurrentliability
+        wind_cn: 其他流动负债
+        conf: HIGH
+        note: 'CN精确: gild=''其他流动负债'''
+      TOT_CUR_LIAB:
+        gild_en: totalcurrentliability
+        wind_cn: 流动负债合计
+        conf: HIGH
+        note: 'CN精确: gild=''流动负债合计'''
+      LT_BORROW:
+        gild_en: longtermloan
+        wind_cn: 长期借款
+        conf: HIGH
+        note: 'CN精确: gild=''长期借款'''
+      BONDS_PAYABLE:
+        gild_en: bondspayable
+        wind_cn: 应付债券
+        conf: HIGH
+        note: 'CN精确: gild=''应付债券'''
+      LT_PAYABLE:
+        gild_en: longtermaccountpayable
+        wind_cn: 长期应付款
+        conf: HIGH_SPECIAL
+        note: 长期应付款单项 → gild longtermaccountpayable(其中:长期应付款)
+      SPECIFIC_ITEM_PAYABLE:
+        gild_en: specificaccountpayable
+        wind_cn: 专项应付款
+        conf: HIGH_INCL
+        note: 'gild ''其中:'' 字段直接映射: ''其中:专项应付款'' (用户决策: 数据验证 et=99 填充率99%)'
+      PROVISIONS:
+        gild_en: estimateliability
+        wind_cn: 预计负债
+        conf: HIGH
+        note: 'CN精确: gild=''预计负债'''
+      DEFERRED_TAX_LIAB:
+        gild_en: deferredtaxliability
+        wind_cn: 递延所得税负债
+        conf: HIGH
+        note: 'CN精确: gild=''递延所得税负债'''
+      OTH_NON_CUR_LIAB:
+        gild_en: othernoncurrentliability
+        wind_cn: 其他非流动负债
+        conf: HIGH
+        note: 'CN精确: gild=''其他非流动负债'''
+      TOT_NON_CUR_LIAB:
+        gild_en: totalnoncurrentliability
+        wind_cn: 非流动负债合计
+        conf: HIGH
+        note: 'CN精确: gild=''非流动负债合计'''
+      DERIVATIVE_FIN_LIAB:
+        gild_en: derivativeliability
+        wind_cn: 衍生金融负债
+        conf: HIGH
+        note: 'CN精确: gild=''衍生金融负债'''
+      CUST_BANK_DEP:
+        gild_en: deposit
+        wind_cn: 吸收存款
+        conf: HIGH_INCL
+        note: 'gild ''其中:'' 字段直接映射: ''其中:吸收存款'' (用户决策: 数据验证 et=99 填充率99%)'
+      AGENCY_BUS_LIAB:
+        gild_en: agencybusliability
+        wind_cn: 代理业务负债
+        conf: HIGH
+        note: 'CN精确: gild=''代理业务负债'''
+      OTH_LIAB:
+        gild_en: otherliability
+        wind_cn: 其他负债
+        conf: HIGH
+        note: 'CN精确: gild=''其他负债'''
+      PREM_RECEIVED_ADV:
+        gild_en: advanceinsurance
+        wind_cn: 预收保费
+        conf: HIGH
+        note: 'CN精确: gild=''预收保费'''
+      DEPOSIT_RECEIVED:
+        gild_en: depositsreceived
+        wind_cn: 存入保证金
+        conf: HIGH
+        note: 'CN精确: gild=''存入保证金'''
+      INSURED_DEPOSIT_INVEST:
+        gild_en: insurerdepositinvestment
+        wind_cn: 保户储金及投资款
+        conf: HIGH
+        note: 'CN精确: gild=''保户储金及投资款'''
+      UNEARNED_PREM_RSRV:
+        gild_en: unearnedpremiumreserve
+        wind_cn: 未到期责任准备金
+        conf: HIGH_INCL
+        note: 'gild ''其中:'' 字段直接映射: ''其中:未到期责任准备金'' (用户决策: 数据验证 et=99 填充率99%)'
+      OUT_LOSS_RSRV:
+        gild_en: outstandingclaimreserve
+        wind_cn: 未决赔款准备金
+        conf: HIGH_INCL
+        note: 'gild ''其中:'' 字段直接映射: ''其中:未决赔款准备金'' (用户决策: 数据验证 et=99 填充率99%)'
+      LIFE_INSUR_RSRV:
+        gild_en: lifeinsurancereserve
+        wind_cn: 寿险责任准备金
+        conf: HIGH_INCL
+        note: 'gild ''其中:'' 字段直接映射: ''其中:寿险责任准备金'' (用户决策: 数据验证 et=99 填充率99%)'
+      LT_HEALTH_INSUR_V:
+        gild_en: lthealthinsurancelr
+        wind_cn: 长期健康险责任准备金
+        conf: HIGH_INCL
+        note: 'gild ''其中:'' 字段直接映射: ''其中:长期健康险责任准备金'' (用户决策: 数据验证 et=99 填充率99%)'
+      INDEPENDENT_ACCT_LIAB:
+        gild_en: independenceliability
+        wind_cn: 独立账户负债
+        conf: HIGH
+        note: 'CN精确: gild=''独立账户负债'''
+      INCL_PLEDGE_LOAN:
+        gild_en: impawnedloan
+        wind_cn: 其中:质押借款
+        conf: HIGH_INCL
+        note: 'gild ''其中:'' 字段直接映射: ''其中:质押借款'' (用户决策: 数据验证 et=99 填充率99%)'
+      CLAIMS_PAYABLE:
+        gild_en: compensationpayable
+        wind_cn: 应付赔付款
+        conf: HIGH
+        note: 'CN精确: gild=''应付赔付款'''
+      DVD_PAYABLE_INSURED:
+        gild_en: policydividendpayable
+        wind_cn: 应付保单红利
+        conf: HIGH
+        note: 'CN精确: gild=''应付保单红利'''
+      TOT_LIAB:
+        gild_en: totalliability
+        wind_cn: 负债合计
+        conf: HIGH
+        note: 'CN精确: gild=''负债合计'''
+      CAP_STK:
+        gild_en: paidincapital
+        wind_cn: 股本
+        conf: HIGH_SPECIAL
+        note: 股本 = 聚源'实收资本(或股本)'
+      CAP_RSRV:
+        gild_en: capitalreservefund
+        wind_cn: 资本公积金
+        conf: HIGH_SPECIAL
+        note: 资本公积金 = 聚源'资本公积'
+      SPECIAL_RSRV:
+        gild_en: specificreserves
+        wind_cn: 专项储备
+        conf: HIGH
+        note: 'CN精确: gild=''专项储备'''
+      SURPLUS_RSRV:
+        gild_en: surplusreservefund
+        wind_cn: 盈余公积金
+        conf: HIGH_SPECIAL
+        note: 盈余公积金 = 聚源'盈余公积'
+      UNDISTRIBUTED_PROFIT:
+        gild_en: retainedprofit
+        wind_cn: 未分配利润
+        conf: HIGH
+        note: 'CN精确: gild=''未分配利润'''
+      LESS_TSY_STK:
+        gild_en: treasurystock
+        wind_cn: 减:库存股
+        conf: HIGH
+        note: 'CN精确: gild=''减:库存股'''
+      PROV_NOM_RISKS:
+        gild_en: ordinaryriskreservefund
+        wind_cn: 一般风险准备
+        conf: HIGH
+        note: 'CN精确: gild=''一般风险准备'''
+      UNCONFIRMED_INVEST_LOSS:
+        gild_en: uncertainedinvestmentlosses
+        wind_cn: 未确认的投资损失
+        conf: HIGH_SPECIAL
+        note: 未确认投资损失
+      MINORITY_INT:
+        gild_en: minorityinterests
+        wind_cn: 少数股东权益
+        conf: HIGH
+        note: 'CN精确: gild=''少数股东权益'''
+      TOT_SHRHLDR_EQY_EXCL_MIN_INT:
+        gild_en: sewithoutmi
+        wind_cn: 股东权益合计(不含少数股东权益)
+        conf: HIGH_SPECIAL
+        note: 股东权益合计(不含少数) = 归母所有者权益合计
+      TOT_SHRHLDR_EQY_INCL_MIN_INT:
+        gild_en: totalshareholderequity
+        wind_cn: 股东权益合计(含少数股东权益)
+        conf: HIGH_SPECIAL
+        note: 股东权益合计(含少数) = 所有者权益合计
+      TOT_LIAB_SHRHLDR_EQY:
+        gild_en: totalliabilityandequity
+        wind_cn: 负债及股东权益总计
+        conf: HIGH_SPECIAL
+        note: 负债及股东权益总计
+      LT_PAYROLL_PAYABLE:
+        gild_en: longsalariespay
+        wind_cn: 长期应付职工薪酬
+        conf: HIGH
+        note: 'CN精确: gild=''长期应付职工薪酬'''
+      OTHER_COMP_INCOME:
+        gild_en: othercompositeincome
+        wind_cn: 其他综合收益
+        conf: HIGH
+        note: 'CN精确: gild=''其他综合收益'''
+      OTHER_EQUITY_TOOLS:
+        gild_en: otherequityinstruments
+        wind_cn: 其他权益工具
+        conf: HIGH
+        note: 'CN精确: gild=''其他权益工具'''
+      LENDING_FUNDS:
+        gild_en: financing
+        wind_cn: 融出资金
+        conf: HIGH
+        note: 'CN精确: gild=''融出资金'''
+      ACCOUNTS_RECEIVABLE:
+        gild_en: receivables
+        wind_cn: 应收款项
+        conf: HIGH
+        note: 'CN精确: gild=''应收款项'''
+      ST_FINANCING_PAYABLE:
+        gild_en: shorttermbondpay
+        wind_cn: 应付短期融资款
+        conf: HIGH
+        note: 'CN精确: gild=''应付短期融资款'''
+      PAYABLES:
+        gild_en: payables
+        wind_cn: 应付款项
+        conf: HIGH
+        note: 'CN精确: gild=''应付款项'''
+      FIN_ASSETS_COST_SHARING:
+        gild_en: amongfinaetatamorcost
+        wind_cn: 以摊余成本计量的金融资产
+        conf: HIGH_INCL
+        note: 'gild ''其中:'' 字段直接映射: ''其中:以摊余成本计量的金融资产'' (用户决策: 数据验证 et=99 填充率99%)'
+      FIN_ASSETS_FAIR_VALUE:
+        gild_en: finassetsatfvaltoci
+        wind_cn: 以公允价值计量且其变动计入其他综合收益的金融资产
+        conf: HIGH
+        note: 'CN精确: gild=''以公允价值计量且其变动计入其他综合收益的金融资产'''
+      CONTRACTUAL_ASSETS:
+        gild_en: contractualassets
+        wind_cn: 合同资产
+        conf: HIGH
+        note: 'CN精确: gild=''合同资产'''
+      CONTRACT_LIABILITIES:
+        gild_en: contractliability
+        wind_cn: 合同负债
+        conf: HIGH
+        note: 'CN精确: gild=''合同负债'''
+      ACCOUNTS_RECEIVABLE_BILL:
+        gild_en: billaccreceivable
+        wind_cn: 应收票据及应收账款
+        conf: HIGH
+        note: 'CN精确: gild=''应收票据及应收账款'''
+      ACCOUNTS_PAYABLE:
+        gild_en: notaccountspayable
+        wind_cn: 应付票据及应付账款
+        conf: HIGH
+        note: 'CN精确: gild=''应付票据及应付账款'''
+      OTH_RCV_TOT:
+        gild_en: otherreceivableed
+        wind_cn: 其他应收款(合计)（元）
+        conf: HIGH_SPECIAL
+        note: 其他应收款合计 → gild otherreceivableed(其他应收款(含利息和股利))
+      STM_BS_TOT:
+        gild_en: totalfixedasset
+        wind_cn: 固定资产(合计)(元)
+        conf: HIGH_SPECIAL
+        note: 固定资产合计 → gild totalfixedasset(固定资产合计)
+      CONST_IN_PROG_TOT:
+        gild_en: tconstruinprocess
+        wind_cn: 在建工程(合计)(元)
+        conf: HIGH_SPECIAL
+        note: 在建工程合计 → gild tconstruinprocess(在建工程合计)
+      OTH_PAYABLE_TOT:
+        gild_en: otherpayableed
+        wind_cn: 其他应付款(合计)(元)
+        conf: HIGH_SPECIAL
+        note: 其他应付款合计 → gild otherpayableed(其他应付款(含利息和股利))
+      LT_PAYABLE_TOT:
+        gild_en: ltaccountpayabletotal
+        wind_cn: 长期应付款(合计)(元)
+        conf: HIGH_SPECIAL
+        note: 长期应付款合计 → gild ltaccountpayabletotal(长期应付款合计)
+      DEBT_INVESTMENT:
+        gild_en: debtinvestment
+        wind_cn: 债权投资(元)
+        conf: HIGH_TOTAL
+        note: 'gild 有''合计''字段: ''债权投资合计'''
+      OTHER_DEBT_INVESTMENT:
+        gild_en: othdebtinvestment
+        wind_cn: 其他债权投资(元)
+        conf: HIGH_TOTAL
+        note: 'gild 有''合计''字段: ''其他债权投资合计'''
+      OTHER_EQUITY_INVESTMENT:
+        gild_en: othequityinstrument
+        wind_cn: 其他权益工具投资(元)
+        conf: HIGH_TOTAL
+        note: 'gild 有''合计''字段: ''其他权益工具投资合计'''
+      OTHER_ILLIQUIDFINANCIAL_ASSETS:
+        gild_en: othnoncurfinassets
+        wind_cn: 其他非流动金融资产(元)
+        conf: HIGH
+        note: 'CN精确: gild=''其他非流动金融资产'''
+      RECEIVABLES_FINANCING:
+        gild_en: receivablesfin
+        wind_cn: 应收款项融资
+        conf: HIGH
+        note: 'CN精确: gild=''应收款项融资'''
+      RIGHT_USE_ASSETS:
+        gild_en: usufructassets
+        wind_cn: 使用权资产
+        conf: HIGH
+        note: 'CN精确: gild=''使用权资产'''
+      LEASE_LIAB:
+        gild_en: leaseliabilities
+        wind_cn: 租赁负债
+        conf: HIGH
+        note: 'CN精确: gild=''租赁负债'''
+    derived: {}
+    todo_equity_change: []
+    not_available:
+    - wind_en: LOANS_AND_ADV_GRANTED
+      wind_cn: 发放贷款及垫款
+      note: 发放贷款及垫款 — 银行业务, gild BS 用 loanandadvance 在不同位置
+    - wind_en: ASSET_DEP_OTH_BANKS_FIN_INST
+      wind_cn: 存放同业和其它金融机构款项
+      note: 存放同业和其它金融机构款项 — 银行业务字段
+    - wind_en: CLIENTS_CAP_DEPOSIT
+      wind_cn: 客户资金存款
+      note: 客户资金存款 — 券商业务字段
+    - wind_en: RCV_INVEST
+      wind_cn: 应收款项类投资
+      note: 应收款项类投资
+    - wind_en: DEPOSIT_RECEIVED_IB_DEPOSITS
+      wind_cn: 吸收存款及同业存放
+      note: 吸收存款及同业存放
+    - wind_en: DEFERRED_INC_NON_CUR_LIAB
+      wind_cn: 递延收益-非流动负债
+      note: 递延收益-非流动负债 — gild 未单独拆分
+    - wind_en: LIAB_DEP_OTH_BANKS_FIN_INST
+      wind_cn: 同业和其它金融机构存放款项
+      note: 同业和其它金融机构存放款项
+    - wind_en: OTHER_EQUITY_TOOLS_P_SHR
+      wind_cn: 其他权益工具:优先股
+      note: 其他权益工具:优先股 — 需附注表补录
+    - wind_en: TOT_SHR
+      wind_cn: 期末总股本
+      note: 期末总股本 — 另有 LC_ShareStru 表, 本表不提供
+    - wind_en: HFS_ASSETS
+      wind_cn: 持有待售的资产
+      note: 持有待售的资产 — gild BS 未单独字段
+    - wind_en: HFS_SALES
+      wind_cn: 持有待售的负债
+      note: 持有待售的负债 — 同上
+    - wind_en: OTHER_SUSTAINABLE_BOND
+      wind_cn: 其他权益工具:永续债(元)
+      note: 其他权益工具:永续债 — 需附注表补录
+    wind_specific:
+    - wind_en: CNVD_DIFF_FOREIGN_CURR_STAT
+      wind_cn: 外币报表折算差额
+    - wind_en: SPE_CUR_ASSETS_DIFF
+      wind_cn: 流动资产差额(特殊报表科目)
+    - wind_en: TOT_CUR_ASSETS_DIFF
+      wind_cn: 流动资产差额(合计平衡项目)
+    - wind_en: SPE_NON_CUR_ASSETS_DIFF
+      wind_cn: 非流动资产差额(特殊报表科目)
+    - wind_en: TOT_NON_CUR_ASSETS_DIFF
+      wind_cn: 非流动资产差额(合计平衡项目)
+    - wind_en: SPE_BAL_ASSETS_DIFF
+      wind_cn: 资产差额(特殊报表科目)
+    - wind_en: TOT_BAL_ASSETS_DIFF
+      wind_cn: 资产差额(合计平衡项目)
+    - wind_en: SPE_CUR_LIAB_DIFF
+      wind_cn: 流动负债差额(特殊报表科目)
+    - wind_en: TOT_CUR_LIAB_DIFF
+      wind_cn: 流动负债差额(合计平衡项目)
+    - wind_en: SPE_NON_CUR_LIAB_DIFF
+      wind_cn: 非流动负债差额(特殊报表科目)
+    - wind_en: TOT_NON_CUR_LIAB_DIFF
+      wind_cn: 非流动负债差额(合计平衡项目)
+    - wind_en: SPE_BAL_LIAB_DIFF
+      wind_cn: 负债差额(特殊报表科目)
+    - wind_en: TOT_BAL_LIAB_DIFF
+      wind_cn: 负债差额(合计平衡项目)
+    - wind_en: SPE_BAL_SHRHLDR_EQY_DIFF
+      wind_cn: 股东权益差额(特殊报表科目)
+    - wind_en: TOT_BAL_SHRHLDR_EQY_DIFF
+      wind_cn: 股东权益差额(合计平衡项目)
+    - wind_en: SPE_BAL_LIAB_EQY_DIFF
+      wind_cn: 负债及股东权益差额(特殊报表项目)
+    - wind_en: TOT_BAL_LIAB_EQY_DIFF
+      wind_cn: 负债及股东权益差额(合计平衡项目)
+    - wind_en: SPE_CUR_ASSETS_DIFF_MEMO
+      wind_cn: 流动资产差额说明(特殊报表科目)
+    - wind_en: SPE_NON_CUR_ASSETS_DIFF_MEMO
+      wind_cn: 非流动资产差额说明(特殊报表科目)
+    - wind_en: SPE_BAL_ASSETS_DIFF_MEMO
+      wind_cn: 资产差额说明(特殊报表科目)
+    - wind_en: SPE_CUR_LIAB_DIFF_MEMO
+      wind_cn: 流动负债差额说明(特殊报表科目)
+    - wind_en: SPE_NON_CUR_LIAB_DIFF_MEMO
+      wind_cn: 非流动负债差额说明(特殊报表科目)
+    - wind_en: SPE_BAL_LIAB_DIFF_MEMO
+      wind_cn: 负债差额说明(特殊报表科目)
+    - wind_en: SPE_BAL_SHRHLDR_EQY_DIFF_MEMO
+      wind_cn: 股东权益(不含少数股东)说明(特殊报表科目)
+    - wind_en: SPE_BAL_LIAB_EQY_DIFF_MEMO
+      wind_cn: 负债及股东权益差额说明(特殊报表项目)
+    meta:
+    - wind_en: OBJECT_ID
+      wind_cn: ''
+    - wind_en: S_INFO_WINDCODE
+      wind_cn: Wind代码
+    - wind_en: WIND_CODE
+      wind_cn: Wind代码
+    - wind_en: ANN_DT
+      wind_cn: 首次公告日期
+    - wind_en: REPORT_PERIOD
+      wind_cn: 报告期
+    - wind_en: STATEMENT_TYPE
+      wind_cn: 报表类型
+    - wind_en: CRNCY_CODE
+      wind_cn: 货币代码
+    - wind_en: COMP_TYPE_CODE
+      wind_cn: 公司类型代码
+    - wind_en: ACTUAL_ANN_DT
+      wind_cn: 实际公告日期
+    - wind_en: S_INFO_COMPCODE
+      wind_cn: 公司ID
+    - wind_en: ACC_STA_CODE
+      wind_cn: 原始报表采用会计准则代码
+    - wind_en: IFLISTED_DATA
+      wind_cn: 是否上市后数据
+    ambig: []
+    stats:
+      rename_count: 141
+      derived_count: 0
+      todo_count: 0
+      na_count: 12
+      wind_specific_count: 25
+      meta_count: 12
+      ambig_count: 0
+  is:
+    rename:
+      TOT_OPER_REV:
+        gild_en: totaloperatingrevenue
+        wind_cn: 营业总收入
+        conf: HIGH_SPECIAL
+        note: 营业总收入
+      OPER_REV:
+        gild_en: operatingrevenue
+        wind_cn: 营业收入
+        conf: HIGH
+        note: 'CN精确: gild=''营业收入'''
+      INT_INC:
+        gild_en: interestincome
+        wind_cn: 利息收入
+        conf: HIGH_SPECIAL
+        note: 利息收入(业务) — gild '其中:利息收入'
+      NET_INT_INC:
+        gild_en: netinterestincome
+        wind_cn: 利息净收入
+        conf: HIGH_SPECIAL
+        note: 利息净收入
+      INSUR_PREM_UNEARNED:
+        gild_en: premiumsearned
+        wind_cn: 已赚保费
+        conf: HIGH
+        note: 'CN精确: gild=''已赚保费'''
+      HANDLING_CHRG_COMM_INC:
+        gild_en: commissionincome
+        wind_cn: 手续费及佣金收入
+        conf: HIGH_SPECIAL
+        note: 手续费及佣金收入(毛) = gild commissionincome (其中:手续费及佣金收入)
+      NET_HANDLING_CHRG_COMM_INC:
+        gild_en: netcommissionincome
+        wind_cn: 手续费及佣金净收入
+        conf: HIGH_SPECIAL
+        note: 手续费及佣金净收入 = gild netcommissionincome
+      PREM_INC:
+        gild_en: premiumsincome
+        wind_cn: 保费业务收入
+        conf: HIGH_SPECIAL
+        note: 保费业务收入
+      LESS_CEDED_OUT_PREM:
+        gild_en: reinsurance
+        wind_cn: 减:分出保费
+        conf: HIGH_SPECIAL
+        note: 减:分出保费 ≈ gild '分出保费'
+      CHG_UNEARNED_PREM_RES:
+        gild_en: unearnedpremiumreserve
+        wind_cn: 提取未到期责任准备金
+        conf: HIGH_SPECIAL
+        note: 提取未到期责任准备金 ≈ gild '其中:提取未到期责任准备金'
+      INCL_REINSURANCE_PREM_INC:
+        gild_en: reinsuranceincome
+        wind_cn: 其中:分保费收入
+        conf: HIGH_SPECIAL
+        note: 其中:分保费收入 = gild 'reinsuranceincome (其中:保费业务收入:分保费收入)'
+      NET_INC_SEC_TRADING_BROK_BUS:
+        gild_en: netproxysecuincome
+        wind_cn: 代理买卖证券业务净收入
+        conf: HIGH_SPECIAL
+        note: 代理买卖证券业务净收入
+      NET_INC_SEC_UW_BUS:
+        gild_en: netsubissuesecuincome
+        wind_cn: 证券承销业务净收入
+        conf: HIGH_SPECIAL
+        note: 证券承销业务净收入
+      NET_INC_EC_ASSET_MGMT_BUS:
+        gild_en: nettrustincome
+        wind_cn: 受托客户资产管理业务净收入
+        conf: HIGH_SPECIAL
+        note: 受托客户资产管理业务净收入
+      OTHER_BUS_INC:
+        gild_en: otheroperatingrevenue
+        wind_cn: 其他业务收入
+        conf: HIGH_SPECIAL
+        note: 其他业务收入 → gild otheroperatingrevenue(中文'其他收入'); 一致率 99.34% vs 错误的 otheroperatingincome 只 90.91%
+      PLUS_NET_GAIN_CHG_FV:
+        gild_en: fairvaluechangeincome
+        wind_cn: 加:公允价值变动净收益
+        conf: HIGH_SPECIAL
+        note: 加:公允价值变动净收益
+      PLUS_NET_INVEST_INC:
+        gild_en: investincome
+        wind_cn: 加:投资净收益
+        conf: HIGH_SPECIAL
+        note: 加:投资净收益 = gild investincome
+      INCL_INC_INVEST_ASSOC_JV_ENTP:
+        gild_en: investincomeassociates
+        wind_cn: 其中:对联营企业和合营企业的投资收益
+        conf: HIGH_SPECIAL
+        note: 其中:对联营和合营企业的投资收益 = gild '其中:对联营合营企业的投资收益'
+      PLUS_NET_GAIN_FX_TRANS:
+        gild_en: exchangeincome
+        wind_cn: 加:汇兑净收益
+        conf: HIGH_SPECIAL
+        note: 加:汇兑净收益 = gild '汇兑收益'
+      TOT_OPER_COST:
+        gild_en: totalocinimpairloss
+        wind_cn: 营业总成本
+        conf: HIGH_SPECIAL
+        note: 营业总成本(含减值损失) — gild 还有 totalocnoinimpairloss(不含减值) 和 totaloperatingcost(原始), wind 口径用含减值版
+      LESS_OPER_COST:
+        gild_en: operatingcost
+        wind_cn: 减:营业成本
+        conf: HIGH_SPECIAL
+        note: 减:营业成本
+      LESS_INT_EXP:
+        gild_en: interestexpense
+        wind_cn: 减:利息支出
+        conf: HIGH_SPECIAL
+        note: 减:利息支出
+      LESS_TAXES_SURCHARGES_OPS:
+        gild_en: operatingtaxsurcharges
+        wind_cn: 减:营业税金及附加
+        conf: HIGH_SPECIAL
+        note: 减:营业税金及附加
+      LESS_SELLING_DIST_EXP:
+        gild_en: operatingexpense
+        wind_cn: 减:销售费用
+        conf: HIGH_SPECIAL
+        note: 减:销售费用
+      LESS_GERL_ADMIN_EXP:
+        gild_en: administrationexpense
+        wind_cn: 减:管理费用
+        conf: HIGH_SPECIAL
+        note: 减:管理费用
+      LESS_FIN_EXP:
+        gild_en: financialexpense
+        wind_cn: 减:财务费用
+        conf: HIGH_SPECIAL
+        note: 减:财务费用
+      PREPAY_SURR:
+        gild_en: refundedpremiums
+        wind_cn: 退保金
+        conf: HIGH
+        note: 'CN精确: gild=''退保金'''
+      TOT_CLAIM_EXP:
+        gild_en: compensationexpense
+        wind_cn: 赔付总支出
+        conf: HIGH_SPECIAL
+        note: 赔付总支出 ≈ gild '其中:赔付支出'(业务口径)
+      CHG_INSUR_CONT_RSRV:
+        gild_en: premiumreserve
+        wind_cn: 提取保险责任准备金
+        conf: HIGH_INCL
+        note: 'gild ''其中:'' 字段直接映射: ''其中:提取保险责任准备金'' (用户决策: 数据验证 et=99 填充率99%)'
+      DVD_EXP_INSURED:
+        gild_en: policydividendpayout
+        wind_cn: 保户红利支出
+        conf: HIGH_SPECIAL
+        note: 保户红利支出 = gild policydividendpayout
+      REINSURANCE_EXP:
+        gild_en: reinsurancecost
+        wind_cn: 分保费用
+        conf: HIGH
+        note: 'CN精确: gild=''分保费用'''
+      OPER_EXP:
+        gild_en: operatingpayout
+        wind_cn: 营业支出
+        conf: HIGH
+        note: 'CN精确: gild=''营业支出'''
+      LESS_CLAIM_RECB_REINSURER:
+        gild_en: amortizationexpense
+        wind_cn: 减:摊回赔付支出
+        conf: HIGH_SPECIAL
+        note: 减:摊回赔付支出 = gild '其中:减:摊回赔付支出'
+      LESS_INS_RSRV_RECB_REINSURER:
+        gild_en: amortizationpremiumreserve
+        wind_cn: 减:摊回保险责任准备金
+        conf: HIGH_SPECIAL
+        note: 减:摊回保险责任准备金 ≈ gild 'amortizationpremiumreserve'(摊回保险责任准备金)
+      LESS_EXP_RECB_REINSURER:
+        gild_en: amortizationreinsurancecost
+        wind_cn: 减:摊回分保费用
+        conf: HIGH_SPECIAL
+        note: 减:摊回分保费用 = gild '其中:减:摊回分保费用'
+      OTHER_BUS_COST:
+        gild_en: otheroperatingcost
+        wind_cn: 其他业务成本
+        conf: HIGH_SPECIAL
+        note: 其他业务成本 → gild otheroperatingcost(中文'其他成本'); 一致率 99.00% vs 错误的 otheroperationalcost 样本 340x
+      OPER_PROFIT:
+        gild_en: operatingprofit
+        wind_cn: 营业利润
+        conf: HIGH_SPECIAL
+        note: 营业利润
+      PLUS_NON_OPER_REV:
+        gild_en: nonoperatingincome
+        wind_cn: 加:营业外收入
+        conf: HIGH_SPECIAL
+        note: 加:营业外收入
+      LESS_NON_OPER_EXP:
+        gild_en: nonoperatingexpense
+        wind_cn: 减:营业外支出
+        conf: HIGH_SPECIAL
+        note: 减:营业外支出
+      IL_NET_LOSS_DISP_NONCUR_ASSET:
+        gild_en: noncurrentassetssdealloss
+        wind_cn: 其中:减:非流动资产处置净损失
+        conf: HIGH_SPECIAL
+        note: 其中:减:非流动资产处置净损失
+      TOT_PROFIT:
+        gild_en: totalprofit
+        wind_cn: 利润总额
+        conf: HIGH_SPECIAL
+        note: 利润总额
+      INC_TAX:
+        gild_en: incometaxcost
+        wind_cn: 所得税
+        conf: HIGH_SPECIAL
+        note: 所得税 ≈ 所得税费用
+      UNCONFIRMED_INVEST_LOSS:
+        gild_en: uncertainedinvestmentlosses
+        wind_cn: 未确认投资损失
+        conf: HIGH_SPECIAL
+        note: 未确认投资损失
+      NET_PROFIT_INCL_MIN_INT_INC:
+        gild_en: netprofit
+        wind_cn: 净利润(含少数股东损益)
+        conf: HIGH_SPECIAL
+        note: 净利润 = gild 净利润(含少数股东)
+      NET_PROFIT_EXCL_MIN_INT_INC:
+        gild_en: npparentcompanyowners
+        wind_cn: 净利润(不含少数股东损益)
+        conf: HIGH_SPECIAL
+        note: 归属于母公司所有者的净利润
+      MINORITY_INT_INC:
+        gild_en: minorityprofit
+        wind_cn: 少数股东损益
+        conf: HIGH
+        note: 'CN精确: gild=''少数股东损益'''
+      OTHER_COMPREH_INC:
+        gild_en: othercompositeincome
+        wind_cn: 其他综合收益
+        conf: HIGH_SPECIAL
+        note: 其他综合收益
+      TOT_COMPREH_INC:
+        gild_en: totalcompositeincome
+        wind_cn: 综合收益总额
+        conf: HIGH_SPECIAL
+        note: 综合收益总额
+      TOT_COMPREH_INC_PARENT_COMP:
+        gild_en: ciparentcompanyowners
+        wind_cn: 综合收益总额(母公司)
+        conf: HIGH_SPECIAL
+        note: 综合收益总额(母公司)
+      TOT_COMPREH_INC_MIN_SHRHLDR:
+        gild_en: ciminorityowners
+        wind_cn: 综合收益总额(少数股东)
+        conf: HIGH_SPECIAL
+        note: 综合收益总额(少数股东)
+      S_FA_EPS_BASIC:
+        gild_en: basiceps
+        wind_cn: 基本每股收益
+        conf: HIGH
+        note: 'CN精确: gild=''基本每股收益'''
+      S_FA_EPS_DILUTED:
+        gild_en: dilutedeps
+        wind_cn: 稀释每股收益
+        conf: HIGH
+        note: 'CN精确: gild=''稀释每股收益'''
+      INSURANCE_EXPENSE:
+        gild_en: insuranceserviceexpen
+        wind_cn: 保险业务支出
+        conf: HIGH_SPECIAL
+        note: 保险业务支出 = gild insuranceserviceexpen
+      OTHER_INCOME:
+        gild_en: otherrevenue
+        wind_cn: 其他收益
+        conf: HIGH
+        note: 'CN精确: gild=''其他收益'''
+      ASSET_DISPOSAL_INCOME:
+        gild_en: assetdealincome
+        wind_cn: 资产处置收益
+        conf: HIGH
+        note: 'CN精确: gild=''资产处置收益'''
+      CONTINUED_NET_PROFIT:
+        gild_en: opersustnetp
+        wind_cn: 持续经营净利润
+        conf: HIGH
+        note: 'CN精确: gild=''持续经营净利润'''
+      END_NET_PROFIT:
+        gild_en: disconopernetp
+        wind_cn: 终止经营净利润
+        conf: HIGH
+        note: 'CN精确: gild=''终止经营净利润'''
+      CREDIT_IMPAIRMENT_LOSS:
+        gild_en: creditimpairmentp
+        wind_cn: 信用减值损失
+        conf: HIGH_SPECIAL
+        note: 信用减值损失(P利润版)——gild 还有成本版 creditimpairmentl
+      NET_EXPOSURE_HEDGING_BENEFITS:
+        gild_en: netopenhedgeincome
+        wind_cn: 净敞口套期收益
+        conf: HIGH
+        note: 'CN精确: gild=''净敞口套期收益'''
+      RD_EXPENSE:
+        gild_en: randd
+        wind_cn: 研发费用
+        conf: HIGH
+        note: 'CN精确: gild=''研发费用'''
+      STMNOTE_FINEXP:
+        gild_en: interestfinexp
+        wind_cn: 财务费用:利息费用
+        conf: HIGH_SPECIAL
+        note: 财务费用:利息费用 = gild '其中:利息费用(财务费用)'
+      AMODCOST_FIN_ASSETS:
+        gild_en: amortisedcostincome
+        wind_cn: 以摊余成本计量的金融资产终止确认收益
+        conf: HIGH_INCL
+        note: 'gild ''其中:'' 字段直接映射: ''其中:以摊余成本计量的金融资产终止确认收益'' (用户决策: 数据验证 et=99 填充率99%)'
+    derived:
+      LESS_HANDLING_CHRG_COMM_EXP:
+        wind_cn: 减:手续费及佣金支出
+        formula: coalesce(insurancecommissionexpense, totalcommexpense, commissionexpense)
+        note: 减:手续费及佣金支出 — 保险业优先 insurancecommissionexpense; 一致率 99.88% (both=5757)
+      LESS_IMPAIR_LOSS_ASSETS:
+        wind_cn: 减:资产减值损失
+        formula: coalesce(assetimpairmentlossp, assetimpairmentloss)
+        note: 资产减值损失 — coalesce(p利润版, 成本版) 一致率 98.12%, 覆盖度 150974 vs 单字段 93804
+      FIN_EXP_INT_INC:
+        wind_cn: 财务费用:利息收入
+        formula: -interestincomefin
+        note: 财务费用:利息收入 — gild 存负值, wind 存正值, 需取负
+    todo_equity_change:
+    - wind_en: UNDISTRIBUTED_PROFIT
+      wind_cn: 年初未分配利润
+      note: '旧准则利润分配项: 年初未分配利润 (需后续从 gild LC_EquityChange 补录)'
+    - wind_en: ADJLOSSGAIN_PREVYEAR
+      wind_cn: 调整以前年度损益
+      note: '旧准则利润分配项: 调整以前年度损益 (需后续从 gild LC_EquityChange 补录)'
+    - wind_en: TRANSFER_FROM_SURPLUSRESERVE
+      wind_cn: 盈余公积转入
+      note: '旧准则利润分配项: 盈余公积转入 (需后续从 gild LC_EquityChange 补录)'
+    - wind_en: TRANSFER_FROM_HOUSINGIMPREST
+      wind_cn: 住房周转金转入
+      note: '旧准则利润分配项: 住房周转金转入 (需后续从 gild LC_EquityChange 补录)'
+    - wind_en: TRANSFER_FROM_OTHERS
+      wind_cn: 其他转入
+      note: '旧准则利润分配项: 其他转入 (需后续从 gild LC_EquityChange 补录)'
+    - wind_en: DISTRIBUTABLE_PROFIT
+      wind_cn: 可分配利润
+      note: '旧准则利润分配项: 可分配利润 (需后续从 gild LC_EquityChange 补录)'
+    - wind_en: WITHDR_LEGALSURPLUS
+      wind_cn: 提取法定盈余公积
+      note: '旧准则利润分配项: 提取法定盈余公积 (需后续从 gild LC_EquityChange 补录)'
+    - wind_en: WITHDR_LEGALPUBWELFUNDS
+      wind_cn: 提取法定公益金
+      note: '旧准则利润分配项: 提取法定公益金 (需后续从 gild LC_EquityChange 补录)'
+    - wind_en: WORKERS_WELFARE
+      wind_cn: 职工奖金福利
+      note: '旧准则利润分配项: 职工奖金福利 (需后续从 gild LC_EquityChange 补录)'
+    - wind_en: WITHDR_BUZEXPWELFARE
+      wind_cn: 提取企业发展基金
+      note: '旧准则利润分配项: 提取企业发展基金 (需后续从 gild LC_EquityChange 补录)'
+    - wind_en: WITHDR_RESERVEFUND
+      wind_cn: 提取储备基金
+      note: '旧准则利润分配项: 提取储备基金 (需后续从 gild LC_EquityChange 补录)'
+    - wind_en: DISTRIBUTABLE_PROFIT_SHRHDER
+      wind_cn: 可供股东分配的利润
+      note: '旧准则利润分配项: 可供股东分配的利润 (需后续从 gild LC_EquityChange 补录)'
+    - wind_en: PRFSHARE_DVD_PAYABLE
+      wind_cn: 应付优先股股利
+      note: '旧准则利润分配项: 应付优先股股利 (需后续从 gild LC_EquityChange 补录)'
+    - wind_en: WITHDR_OTHERSURPRESERVE
+      wind_cn: 提取任意盈余公积金
+      note: '旧准则利润分配项: 提取任意盈余公积金 (需后续从 gild LC_EquityChange 补录)'
+    - wind_en: COMSHARE_DVD_PAYABLE
+      wind_cn: 应付普通股股利
+      note: '旧准则利润分配项: 应付普通股股利 (需后续从 gild LC_EquityChange 补录)'
+    - wind_en: CAPITALIZED_COMSTOCK_DIV
+      wind_cn: 转作股本的普通股股利
+      note: '旧准则利润分配项: 转作股本的普通股股利 (需后续从 gild LC_EquityChange 补录)'
+    not_available:
+    - wind_en: NET_INC_OTHER_OPS
+      wind_cn: 其他经营净收益
+      note: 其他经营净收益 — gild othernetrevenue 填充率极低 (2/34791)
+    - wind_en: PLUS_NET_INC_OTHER_BUS
+      wind_cn: 加:其他业务净收益
+      note: 加:其他业务净收益 — 同 NET_INC_OTHER_OPS, gild othernetrevenue 几乎全空
+    - wind_en: EBIT
+      wind_cn: 息税前利润
+      note: 息税前利润 — wind 独有算法; 尝试 8 种公式最高仅 12.51% 一致 (totalprofit + financialexpense); gild 三表无法还原, 如需使用策略侧自算并接受差异
+    - wind_en: EBITDA
+      wind_cn: 息税折旧摊销前利润
+      note: 息税折旧摊销前利润 — wind 独有算法; 验证最高 12.48%; gild 三表无法还原
+    - wind_en: NET_PROFIT_AFTER_DED_NR_LP
+      wind_cn: 扣除非经常性损益后净利润（扣除少数股东损益）
+      note: 扣非后归母净利润 — gild IS 表 npcparentcompanyowners 几乎全空 (填充率 9/34791), 需 LC_FSPerformedLetters 业绩快报补录
+    - wind_en: NET_PROFIT_UNDER_INTL_ACC_STA
+      wind_cn: 国际会计准则净利润
+      note: 国际会计准则净利润 — gild 不提供
+    - wind_en: OTHER_IMPAIR_LOSS_ASSETS
+      wind_cn: 其他资产减值损失
+      note: 其他资产减值损失 — gild 未独立字段
+    wind_specific:
+    - wind_en: SPE_BAL_OPER_PROFIT
+      wind_cn: 营业利润差额(特殊报表科目)
+    - wind_en: TOT_BAL_OPER_PROFIT
+      wind_cn: 营业利润差额(合计平衡项目)
+    - wind_en: SPE_BAL_TOT_PROFIT
+      wind_cn: 利润总额差额(特殊报表科目)
+    - wind_en: TOT_BAL_TOT_PROFIT
+      wind_cn: 利润总额差额(合计平衡项目)
+    - wind_en: SPE_BAL_NET_PROFIT
+      wind_cn: 净利润差额(特殊报表科目)
+    - wind_en: TOT_BAL_NET_PROFIT
+      wind_cn: 净利润差额(合计平衡项目)
+    - wind_en: NET_AFTER_DED_NR_LP_CORRECT
+      wind_cn: 扣除非经常性损益后的净利润(财务重要指标(更正前))
+    - wind_en: MEMO
+      wind_cn: 备注
+    - wind_en: TOT_OPER_COST2
+      wind_cn: 营业总成本2
+    - wind_en: TOT_OPT_INC_DIF
+      wind_cn: 营业总收入差额(特殊报表科目)
+    - wind_en: TOT_OPT_INC_DIF_MEMO
+      wind_cn: 营业总收入差额说明(特殊报表科目)
+    - wind_en: TOT_OPT_COST_DIF
+      wind_cn: 营业总成本差额(特殊报表科目)
+    - wind_en: TOT_OPT_COST_DIF_MEMO
+      wind_cn: 营业总成本差额说明(特殊报表科目)
+    meta:
+    - wind_en: OBJECT_ID
+      wind_cn: ''
+    - wind_en: S_INFO_WINDCODE
+      wind_cn: Wind代码
+    - wind_en: WIND_CODE
+      wind_cn: Wind代码
+    - wind_en: ANN_DT
+      wind_cn: 首次公告日期
+    - wind_en: REPORT_PERIOD
+      wind_cn: 报告期
+    - wind_en: STATEMENT_TYPE
+      wind_cn: 报表类型
+    - wind_en: CRNCY_CODE
+      wind_cn: 货币代码
+    - wind_en: COMP_TYPE_CODE
+      wind_cn: 公司类型代码
+    - wind_en: ACTUAL_ANN_DT
+      wind_cn: 实际公告日期
+    - wind_en: S_INFO_COMPCODE
+      wind_cn: 公司id
+    - wind_en: IS_CALCULATION
+      wind_cn: 是否计算报表
+    ambig: []
+    stats:
+      rename_count: 62
+      derived_count: 3
+      todo_count: 16
+      na_count: 7
+      wind_specific_count: 13
+      meta_count: 11
+      ambig_count: 0
+  cf:
+    rename:
+      CASH_RECP_SG_AND_RS:
+        gild_en: goodssaleservicerendercash
+        wind_cn: 销售商品、提供劳务收到的现金
+        conf: HIGH
+        note: 'CN精确: gild=''销售商品、提供劳务收到的现金'''
+      RECP_TAX_RENDS:
+        gild_en: taxlevyrefund
+        wind_cn: 收到的税费返还
+        conf: HIGH
+        note: 'CN精确: gild=''收到的税费返还'''
+      NET_INCR_DEP_COB:
+        gild_en: netdepositincrease
+        wind_cn: 客户存款和同业存放款项净增加额
+        conf: HIGH
+        note: 'CN精确: gild=''客户存款和同业存放款项净增加额'''
+      NET_INCR_LOANS_CENTRAL_BANK:
+        gild_en: netborrowingfromcentralbank
+        wind_cn: 向中央银行借款净增加额
+        conf: HIGH
+        note: 'CN精确: gild=''向中央银行借款净增加额'''
+      NET_INCR_FUND_BORR_OFI:
+        gild_en: netborrowingfromfinanceco
+        wind_cn: 向其他金融机构拆入资金净增加额
+        conf: HIGH
+        note: 'CN精确: gild=''向其他金融机构拆入资金净增加额'''
+      CASH_RECP_PREM_ORIG_INCO:
+        gild_en: netoriginalinsurancecash
+        wind_cn: 收到原保险合同保费取得的现金
+        conf: HIGH
+        note: 'CN精确: gild=''收到原保险合同保费取得的现金'''
+      NET_INCR_INSURED_DEP:
+        gild_en: netinsurerdepositinvestment
+        wind_cn: 保户储金净增加额
+        conf: HIGH_SPECIAL
+        note: 保户储金净增加额 = gild 保户储金及投资款净增加额
+      NET_CASH_RECEIVED_REINSU_BUS:
+        gild_en: netreinsurancecash
+        wind_cn: 收到再保业务现金净额
+        conf: HIGH
+        note: 'CN精确: gild=''收到再保业务现金净额'''
+      NET_INCR_DISP_TFA:
+        gild_en: netdealtradingassets
+        wind_cn: 处置交易性金融资产净增加额
+        conf: HIGH
+        note: 'CN精确: gild=''处置交易性金融资产净增加额'''
+      NET_INCR_INT_HANDLING_CHRG:
+        gild_en: interestandcommissioncashin
+        wind_cn: 收取利息和手续费净增加额
+        conf: HIGH_SPECIAL
+        note: 收取利息和手续费净增加额 ≈ 收取利息、手续费及佣金的现金
+      NET_INCR_REPURCH_BUS_FUND:
+        gild_en: netbuyback
+        wind_cn: 回购业务资金净增加额
+        conf: HIGH_SPECIAL
+        note: 回购业务资金净增加额(经营活动)——gild 还有 netbuybackfin(筹资活动)
+      OTHER_CASH_RECP_RAL_OPER_ACT:
+        gild_en: othercashinrelatedoperate
+        wind_cn: 收到其他与经营活动有关的现金
+        conf: HIGH
+        note: 'CN精确: gild=''收到其他与经营活动有关的现金'''
+      STOT_CASH_INFLOWS_OPER_ACT:
+        gild_en: subtotaloperatecashinflow
+        wind_cn: 经营活动现金流入小计
+        conf: HIGH
+        note: 'CN精确: gild=''经营活动现金流入小计'''
+      CASH_PAY_GOODS_PURCH_SERV_REC:
+        gild_en: goodsservicescashpaid
+        wind_cn: 购买商品、接受劳务支付的现金
+        conf: HIGH
+        note: 'CN精确: gild=''购买商品、接受劳务支付的现金'''
+      CASH_PAY_BEH_EMPL:
+        gild_en: staffbehalfpaid
+        wind_cn: 支付给职工以及为职工支付的现金
+        conf: HIGH
+        note: 'CN精确: gild=''支付给职工以及为职工支付的现金'''
+      PAY_ALL_TYP_TAX:
+        gild_en: alltaxespaid
+        wind_cn: 支付的各项税费
+        conf: HIGH
+        note: 'CN精确: gild=''支付的各项税费'''
+      NET_INCR_CLIENTS_LOAN_ADV:
+        gild_en: netloanandadvanceincrease
+        wind_cn: 客户贷款及垫款净增加额
+        conf: HIGH
+        note: 'CN精确: gild=''客户贷款及垫款净增加额'''
+      NET_INCR_DEP_CBOB:
+        gild_en: netdepositincbandib
+        wind_cn: 存放央行和同业款项净增加额
+        conf: HIGH_SPECIAL
+        note: 存放央行和同业款项净增加额 = gild netdepositincbandib
+      CASH_PAY_CLAIMS_ORIG_INCO:
+        gild_en: originalcompensationpaid
+        wind_cn: 支付原保险合同赔付款项的现金
+        conf: HIGH
+        note: 'CN精确: gild=''支付原保险合同赔付款项的现金'''
+      HANDLING_CHRG_PAID:
+        gild_en: commissioncashpaid
+        wind_cn: 支付手续费的现金
+        conf: HIGH_SPECIAL
+        note: 支付手续费的现金 ≈ gild 支付利息、手续费及佣金的现金
+      COMM_INSUR_PLCY_PAID:
+        gild_en: policydividendcashpaid
+        wind_cn: 支付保单红利的现金
+        conf: HIGH
+        note: 'CN精确: gild=''支付保单红利的现金'''
+      OTHER_CASH_PAY_RAL_OPER_ACT:
+        gild_en: otheroperatecashpaid
+        wind_cn: 支付其他与经营活动有关的现金
+        conf: HIGH
+        note: 'CN精确: gild=''支付其他与经营活动有关的现金'''
+      STOT_CASH_OUTFLOWS_OPER_ACT:
+        gild_en: subtotaloperatecashoutflow
+        wind_cn: 经营活动现金流出小计
+        conf: HIGH
+        note: 'CN精确: gild=''经营活动现金流出小计'''
+      NET_CASH_FLOWS_OPER_ACT:
+        gild_en: netoperatecashflow
+        wind_cn: 经营活动产生的现金流量净额
+        conf: HIGH_SPECIAL
+        note: 经营活动现金流净额(主表, 非附注)
+      CASH_RECP_DISP_WITHDRWL_INVEST:
+        gild_en: investwithdrawalcash
+        wind_cn: 收回投资收到的现金
+        conf: HIGH
+        note: 'CN精确: gild=''收回投资收到的现金'''
+      CASH_RECP_RETURN_INVEST:
+        gild_en: investproceeds
+        wind_cn: 取得投资收益收到的现金
+        conf: HIGH
+        note: 'CN精确: gild=''取得投资收益收到的现金'''
+      NET_CASH_RECP_DISP_FIOLTA:
+        gild_en: fixintanotherassetdispocash
+        wind_cn: 处置固定资产、无形资产和其他长期资产收回的现金净额
+        conf: HIGH
+        note: 'CN精确: gild=''处置固定资产、无形资产和其他长期资产收回的现金净额'''
+      NET_CASH_RECP_DISP_SOBU:
+        gild_en: netcashdealsubcompany
+        wind_cn: 处置子公司及其他营业单位收到的现金净额
+        conf: HIGH
+        note: 'CN精确: gild=''处置子公司及其他营业单位收到的现金净额'''
+      OTHER_CASH_RECP_RAL_INV_ACT:
+        gild_en: othercashfrominvestact
+        wind_cn: 收到其他与投资活动有关的现金
+        conf: HIGH
+        note: 'CN精确: gild=''收到其他与投资活动有关的现金'''
+      STOT_CASH_INFLOWS_INV_ACT:
+        gild_en: subtotalinvestcashinflow
+        wind_cn: 投资活动现金流入小计
+        conf: HIGH
+        note: 'CN精确: gild=''投资活动现金流入小计'''
+      CASH_PAY_ACQ_CONST_FIOLTA:
+        gild_en: fixintanotherassetacquicash
+        wind_cn: 购建固定资产、无形资产和其他长期资产支付的现金
+        conf: HIGH
+        note: 'CN精确: gild=''购建固定资产、无形资产和其他长期资产支付的现金'''
+      CASH_PAID_INVEST:
+        gild_en: investcashpaid
+        wind_cn: 投资支付的现金
+        conf: HIGH
+        note: 'CN精确: gild=''投资支付的现金'''
+      NET_CASH_PAY_AQUIS_SOBU:
+        gild_en: netcashfromsubcompany
+        wind_cn: 取得子公司及其他营业单位支付的现金净额
+        conf: HIGH
+        note: 'CN精确: gild=''取得子公司及其他营业单位支付的现金净额'''
+      OTHER_CASH_PAY_RAL_INV_ACT:
+        gild_en: othercashtoinvestact
+        wind_cn: 支付其他与投资活动有关的现金
+        conf: HIGH
+        note: 'CN精确: gild=''支付其他与投资活动有关的现金'''
+      NET_INCR_PLEDGE_LOAN:
+        gild_en: impawnedloannetincrease
+        wind_cn: 质押贷款净增加额
+        conf: HIGH
+        note: 'CN精确: gild=''质押贷款净增加额'''
+      STOT_CASH_OUTFLOWS_INV_ACT:
+        gild_en: subtotalinvestcashoutflow
+        wind_cn: 投资活动现金流出小计
+        conf: HIGH
+        note: 'CN精确: gild=''投资活动现金流出小计'''
+      NET_CASH_FLOWS_INV_ACT:
+        gild_en: netinvestcashflow
+        wind_cn: 投资活动产生的现金流量净额
+        conf: HIGH_SPECIAL
+        note: 投资活动现金流净额
+      CASH_RECP_CAP_CONTRIB:
+        gild_en: cashfrominvest
+        wind_cn: 吸收投资收到的现金
+        conf: HIGH
+        note: 'CN精确: gild=''吸收投资收到的现金'''
+      INCL_CASH_REC_SAIMS:
+        gild_en: cashfromminosinvestsub
+        wind_cn: 其中:子公司吸收少数股东投资收到的现金
+        conf: HIGH_INCL
+        note: 'gild ''其中:'' 字段直接映射: ''其中:子公司吸收少数股东投资收到的现金'' (用户决策: 数据验证 et=99 填充率99%)'
+      CASH_RECP_BORROW:
+        gild_en: cashfromborrowing
+        wind_cn: 取得借款收到的现金
+        conf: HIGH
+        note: 'CN精确: gild=''取得借款收到的现金'''
+      PROC_ISSUE_BONDS:
+        gild_en: cashfrombondsissue
+        wind_cn: 发行债券收到的现金
+        conf: HIGH
+        note: 'CN精确: gild=''发行债券收到的现金'''
+      OTHER_CASH_RECP_RAL_FNC_ACT:
+        gild_en: otherfinanceactcash
+        wind_cn: 收到其他与筹资活动有关的现金
+        conf: HIGH
+        note: 'CN精确: gild=''收到其他与筹资活动有关的现金'''
+      STOT_CASH_INFLOWS_FNC_ACT:
+        gild_en: subtotalfinancecashinflow
+        wind_cn: 筹资活动现金流入小计
+        conf: HIGH
+        note: 'CN精确: gild=''筹资活动现金流入小计'''
+      CASH_PREPAY_AMT_BORR:
+        gild_en: borrowingrepayment
+        wind_cn: 偿还债务支付的现金
+        conf: HIGH
+        note: 'CN精确: gild=''偿还债务支付的现金'''
+      CASH_PAY_DIST_DPCP_INT_EXP:
+        gild_en: dividendinterestpayment
+        wind_cn: 分配股利、利润或偿付利息支付的现金
+        conf: HIGH
+        note: 'CN精确: gild=''分配股利、利润或偿付利息支付的现金'''
+      OTHER_CASH_PAY_RAL_FNC_ACT:
+        gild_en: otherfinanceactpayment
+        wind_cn: 支付其他与筹资活动有关的现金
+        conf: HIGH
+        note: 'CN精确: gild=''支付其他与筹资活动有关的现金'''
+      STOT_CASH_OUTFLOWS_FNC_ACT:
+        gild_en: subtotalfinancecashoutflow
+        wind_cn: 筹资活动现金流出小计
+        conf: HIGH
+        note: 'CN精确: gild=''筹资活动现金流出小计'''
+      NET_CASH_FLOWS_FNC_ACT:
+        gild_en: netfinancecashflow
+        wind_cn: 筹资活动产生的现金流量净额
+        conf: HIGH_SPECIAL
+        note: 筹资活动现金流净额
+      EFF_FX_FLU_CASH:
+        gild_en: exchanratechangeeffect
+        wind_cn: 汇率变动对现金的影响
+        conf: HIGH_SPECIAL
+        note: 汇率变动对现金的影响
+      NET_INCR_CASH_CASH_EQU:
+        gild_en: cashequivalentincrease
+        wind_cn: 现金及现金等价物净增加额
+        conf: HIGH_SPECIAL
+        note: 现金及现金等价物净增加额(主表, 非附注)
+      CASH_CASH_EQU_BEG_PERIOD:
+        gild_en: beginperiodcash
+        wind_cn: 期初现金及现金等价物余额
+        conf: HIGH
+        note: 'CN精确: gild=''加:期初现金及现金等价物余额'''
+      CASH_CASH_EQU_END_PERIOD:
+        gild_en: endperiodcashequivalent
+        wind_cn: 期末现金及现金等价物余额
+        conf: HIGH
+        note: 'CN精确: gild=''期末现金及现金等价物余额'''
+      NET_PROFIT:
+        gild_en: netprofit
+        wind_cn: 净利润
+        conf: HIGH
+        note: 'CN精确: gild=''净利润'''
+      UNCONFIRMED_INVEST_LOSS:
+        gild_en: uncertainedinvestmentlosses
+        wind_cn: 未确认投资损失
+        conf: HIGH_SPECIAL
+        note: 未确认投资损失
+      PLUS_PROV_DEPR_ASSETS:
+        gild_en: assetsdepreciationreserves
+        wind_cn: 加:资产减值准备
+        conf: HIGH
+        note: 'CN精确: gild=''加:资产减值准备'''
+      DEPR_FA_COGA_DPBA:
+        gild_en: fixedassetdepreciation
+        wind_cn: 固定资产折旧、油气资产折耗、生产性生物资产折旧
+        conf: HIGH_SPECIAL
+        note: 固定资产折旧等 = gild fixedassetdepreciation
+      AMORT_INTANG_ASSETS:
+        gild_en: intangibleassetamortization
+        wind_cn: 无形资产摊销
+        conf: HIGH
+        note: 'CN精确: gild=''无形资产摊销'''
+      AMORT_LT_DEFERRED_EXP:
+        gild_en: deferredexpenseamort
+        wind_cn: 长期待摊费用摊销
+        conf: HIGH
+        note: 'CN精确: gild=''长期待摊费用摊销'''
+      DECR_DEFERRED_EXP:
+        gild_en: deferredexpensedecreased
+        wind_cn: 待摊费用减少
+        conf: HIGH
+        note: 'CN精确: gild=''待摊费用减少(减:增加)'''
+      INCR_ACC_EXP:
+        gild_en: accruedexpenseadded
+        wind_cn: 预提费用增加
+        conf: HIGH
+        note: 'CN精确: gild=''预提费用增加(减:减少)'''
+      LOSS_DISP_FIOLTA:
+        gild_en: fixintanotherassetdispoloss
+        wind_cn: 处置固定、无形资产和其他长期资产的损失
+        conf: HIGH_SPECIAL
+        note: 处置固定/无形资产损失
+      LOSS_SCR_FA:
+        gild_en: fixedassetscraploss
+        wind_cn: 固定资产报废损失
+        conf: HIGH
+        note: 'CN精确: gild=''固定资产报废损失'''
+      LOSS_FV_CHG:
+        gild_en: lossfromfairvaluechanges
+        wind_cn: 公允价值变动损失
+        conf: HIGH
+        note: 'CN精确: gild=''公允价值变动损失'''
+      FIN_EXP:
+        gild_en: financialexpense
+        wind_cn: 财务费用
+        conf: HIGH
+        note: 'CN精确: gild=''财务费用'''
+      INVEST_LOSS:
+        gild_en: investloss
+        wind_cn: 投资损失
+        conf: HIGH
+        note: 'CN精确: gild=''投资损失'''
+      DECR_DEFERRED_INC_TAX_ASSETS:
+        gild_en: deferedtaxassetdecrease
+        wind_cn: 递延所得税资产减少
+        conf: HIGH
+        note: 'CN精确: gild=''递延所得税资产减少'''
+      INCR_DEFERRED_INC_TAX_LIAB:
+        gild_en: deferedtaxliabilityincrease
+        wind_cn: 递延所得税负债增加
+        conf: HIGH
+        note: 'CN精确: gild=''递延所得税负债增加'''
+      DECR_INVENTORIES:
+        gild_en: inventorydecrease
+        wind_cn: 存货的减少
+        conf: HIGH
+        note: 'CN精确: gild=''存货的减少'''
+      DECR_OPER_PAYABLE:
+        gild_en: operatereceivabledecrease
+        wind_cn: 经营性应收项目的减少
+        conf: HIGH
+        note: 'CN精确: gild=''经营性应收项目的减少'''
+      INCR_OPER_PAYABLE:
+        gild_en: operatepayableincrease
+        wind_cn: 经营性应付项目的增加
+        conf: HIGH
+        note: 'CN精确: gild=''经营性应付项目的增加'''
+      IM_NET_CASH_FLOWS_OPER_ACT:
+        gild_en: netoperatecashflownotes
+        wind_cn: 间接法-经营活动产生的现金流量净额
+        conf: HIGH_SPECIAL
+        note: 间接法-经营活动现金流净额 = gild 附注版
+      CONV_DEBT_INTO_CAP:
+        gild_en: debttocaptical
+        wind_cn: 债务转为资本
+        conf: HIGH
+        note: 'CN精确: gild=''债务转为资本'''
+      CONV_CORP_BONDS_DUE_WITHIN_1Y:
+        gild_en: cbsexpiringwithin1y
+        wind_cn: 一年内到期的可转换公司债券
+        conf: HIGH
+        note: 'CN精确: gild=''一年内到期的可转换公司债券'''
+      FA_FNC_LEASES:
+        gild_en: fixedassetsfinanceleases
+        wind_cn: 融资租入固定资产
+        conf: HIGH
+        note: 'CN精确: gild=''融资租入固定资产'''
+      END_BAL_CASH:
+        gild_en: cashatendofyear
+        wind_cn: 现金的期末余额
+        conf: HIGH
+        note: 'CN精确: gild=''现金的期末余额'''
+      LESS_BEG_BAL_CASH:
+        gild_en: cashatbeginningofyear
+        wind_cn: 减:现金的期初余额
+        conf: HIGH
+        note: 'CN精确: gild=''减:现金的期初余额'''
+      PLUS_END_BAL_CASH_EQU:
+        gild_en: cashequivalentsatendofyear
+        wind_cn: 加:现金等价物的期末余额
+        conf: HIGH
+        note: 'CN精确: gild=''加:现金等价物的期末余额'''
+      LESS_BEG_BAL_CASH_EQU:
+        gild_en: cashequivalentsatbeginning
+        wind_cn: 减:现金等价物的期初余额
+        conf: HIGH
+        note: 'CN精确: gild=''减:现金等价物的期初余额'''
+      IM_NET_INCR_CASH_CASH_EQU:
+        gild_en: netincrincashandequivalents
+        wind_cn: 间接法-现金及现金等价物净增加额
+        conf: HIGH_SPECIAL
+        note: 间接法-现金及现金等价物净增加额 = gild 附注版
+      SECURITIE_NETCASH_RECEIVED:
+        gild_en: netcashrecinvts
+        wind_cn: 代理买卖证券收到的现金净额(元)
+        conf: HIGH
+        note: 'CN精确: gild=''代理买卖证券收到的现金净额'''
+      CREDIT_IMPAIRMENT_LOSS:
+        gild_en: creditimpairmentp
+        wind_cn: 信用减值损失
+        conf: HIGH_SPECIAL
+        note: 信用减值损失(P利润版)——gild 还有成本版 creditimpairmentl
+      RIGHT_USE_ASSETS_DEP:
+        gild_en: usufructassetsda
+        wind_cn: 使用权资产折旧
+        conf: HIGH_SPECIAL
+        note: 使用权资产折旧
+      OTHERS:
+        gild_en: others
+        wind_cn: 其他(废弃)
+        conf: HIGH
+        note: 'CN精确: gild=''其他'''
+      MELT_MONEY_NET_INCREASE:
+        gild_en: netincfinancialasset
+        wind_cn: 融出资金净增加额
+        conf: HIGH
+        note: 'CN精确: gild=''融出资金净增加额'''
+      SEC_FA_NET_FINA_INSTRUMENTS:
+        gild_en: netincfinancialasset
+        wind_cn: 以公允价值计量且其变动计入当期损益的金融工具净增加额
+        conf: HIGH_SPECIAL
+        note: FVTPL金融工具净增加额 ≈ gild netincfinancialasset
+    derived:
+      NET_INCR_LOANS_OTHER_BANK:
+        wind_cn: 拆入资金净增加额
+        formula: coalesce(netincborfunds, netborrowingfromfinanceco)
+        note: 拆入资金净增加额 — coalesce 两个拆借字段, 一致率 94.01%, 覆盖度 +18%
+      S_DISMANTLE_CAPITAL_ADD_NET:
+        wind_cn: 拆出资金净增加额
+        formula: coalesce(netlendcapital, netdecborrowingcapital)
+        note: 拆出资金净增加额 — gild 在两字段择一填写
+    todo_equity_change: []
+    not_available:
+    - wind_en: NET_INCR_DISP_FAAS
+      wind_cn: 处置可供出售金融资产净增加额
+      note: 处置可供出售金融资产净增加额 — wind 仅 28 行有值, gild 所有候选字段 (netdealtradingassets/decavailablesaleassets 等) 一致率 0%, 两源定义不兼容
+    - wind_en: INCL_DVD_PROFIT_PAID_SC_MS
+      wind_cn: 其中:子公司支付给少数股东的股利、利润
+      note: 其中:子公司支付给少数股东的股利、利润 — gild 不提供
+    - wind_en: FREE_CASH_FLOW
+      wind_cn: 企业自由现金流量(FCFF)
+      note: 企业自由现金流 — wind 独有算法; 验证 (ocf-capex) 公式仅 1.29% 一致, 多种公式均失败; gild 三表无法还原
+    - wind_en: OTHER_IMPAIR_LOSS_ASSETS
+      wind_cn: 其他资产减值损失
+      note: 其他资产减值损失 — gild 未独立字段
+    - wind_en: OTHER_ACCOUNTS
+      wind_cn: 其他会计科目
+      note: 其他会计科目 — gild 不提供
+    wind_specific:
+    - wind_en: SPE_BAL_CASH_INFLOWS_OPER
+      wind_cn: 经营活动现金流入差额(特殊报表科目)
+    - wind_en: TOT_BAL_CASH_INFLOWS_OPER
+      wind_cn: 经营活动现金流入差额(合计平衡项目)
+    - wind_en: SPE_BAL_CASH_OUTFLOWS_OPER
+      wind_cn: 经营活动现金流出差额(特殊报表科目)
+    - wind_en: TOT_BAL_CASH_OUTFLOWS_OPER
+      wind_cn: 经营活动现金流出差额(合计平衡项目)
+    - wind_en: TOT_BAL_NETCASH_OUTFLOWS_OPER
+      wind_cn: 经营活动产生的现金流量净额差额(合计平衡项目)
+    - wind_en: SPE_BAL_CASH_INFLOWS_INV
+      wind_cn: 投资活动现金流入差额(特殊报表科目)
+    - wind_en: TOT_BAL_CASH_INFLOWS_INV
+      wind_cn: 投资活动现金流入差额(合计平衡项目)
+    - wind_en: SPE_BAL_CASH_OUTFLOWS_INV
+      wind_cn: 投资活动现金流出差额(特殊报表科目)
+    - wind_en: TOT_BAL_CASH_OUTFLOWS_INV
+      wind_cn: 投资活动现金流出差额(合计平衡项目)
+    - wind_en: TOT_BAL_NETCASH_OUTFLOWS_INV
+      wind_cn: 投资活动产生的现金流量净额差额(合计平衡项目)
+    - wind_en: SPE_BAL_CASH_INFLOWS_FNC
+      wind_cn: 筹资活动现金流入差额(特殊报表科目)
+    - wind_en: TOT_BAL_CASH_INFLOWS_FNC
+      wind_cn: 筹资活动现金流入差额(合计平衡项目)
+    - wind_en: SPE_BAL_CASH_OUTFLOWS_FNC
+      wind_cn: 筹资活动现金流出差额(特殊报表科目)
+    - wind_en: TOT_BAL_CASH_OUTFLOWS_FNC
+      wind_cn: 筹资活动现金流出差额(合计平衡项目)
+    - wind_en: TOT_BAL_NETCASH_OUTFLOWS_FNC
+      wind_cn: 筹资活动产生的现金流量净额差额(合计平衡项目)
+    - wind_en: SPE_BAL_NETCASH_INC
+      wind_cn: 现金净增加额差额(特殊报表科目)
+    - wind_en: TOT_BAL_NETCASH_INC
+      wind_cn: 现金净增加额差额(合计平衡项目)
+    - wind_en: SPE_BAL_NETCASH_EQU_UNDIR
+      wind_cn: 间接法-经营活动现金流量净额差额(特殊报表科目)
+    - wind_en: TOT_BAL_NETCASH_EQU_UNDIR
+      wind_cn: 间接法-经营活动现金流量净额差额(合计平衡项目)
+    - wind_en: SPE_BAL_NETCASH_INC_UNDIR
+      wind_cn: 间接法-现金净增加额差额(特殊报表科目)
+    - wind_en: TOT_BAL_NETCASH_INC_UNDIR
+      wind_cn: 间接法-现金净增加额差额(合计平衡项目)
+    meta:
+    - wind_en: OBJECT_ID
+      wind_cn: ''
+    - wind_en: S_INFO_WINDCODE
+      wind_cn: Wind代码
+    - wind_en: WIND_CODE
+      wind_cn: Wind代码
+    - wind_en: ANN_DT
+      wind_cn: 首次公告日期
+    - wind_en: REPORT_PERIOD
+      wind_cn: 报告期
+    - wind_en: STATEMENT_TYPE
+      wind_cn: 报表类型
+    - wind_en: CRNCY_CODE
+      wind_cn: 货币代码
+    - wind_en: COMP_TYPE_CODE
+      wind_cn: 公司类型代码
+    - wind_en: ACTUAL_ANN_DT
+      wind_cn: 实际公告日期
+    - wind_en: S_INFO_COMPCODE
+      wind_cn: 公司ID
+    - wind_en: IS_CALCULATION
+      wind_cn: 是否计算报表
+    ambig: []
+    stats:
+      rename_count: 85
+      derived_count: 2
+      todo_count: 0
+      na_count: 5
+      wind_specific_count: 21
+      meta_count: 11
+      ambig_count: 0

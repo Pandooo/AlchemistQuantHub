@@ -1,0 +1,55 @@
+source_name: ifind_cn_fund
+enabled: true
+
+# iFinD 基金分类 → blockname (data_pool p03291)
+fund_categories:
+  股票型开放式基金: "051001021"
+  债券型开放式基金: "051001022"
+  混合型开放式基金: "051001023"
+  指数型开放式基金: "051001025"
+  货币市场基金: "051001012"
+  QDII基金: "051001005"
+
+# THS_BD 基础数据指标 (16个)
+basicinfo_indicators:
+  - indicator: ths_fund_short_name_fund
+    column: fund_short_name
+  - indicator: ths_fund_full_name_fund
+    column: fund_full_name
+  - indicator: ths_fund_code_fund
+    column: fund_code
+  - indicator: ths_fund_establishment_date_fund
+    column: establishment_date
+  - indicator: ths_fund_expiry_date_fund
+    column: expiry_date
+  - indicator: ths_fund_supervisor_fund
+    column: supervisor
+  - indicator: ths_fund_mandator_fund
+    column: mandator
+  - indicator: ths_invest_type_first_classi_fund
+    column: invest_type_first
+  - indicator: ths_invest_type_second_classi_fund
+    column: invest_type_second
+  - indicator: ths_tzlxsjfl_fund
+    column: invest_type_third
+  - indicator: ths_is_original_fund_fund
+    column: is_original
+  - indicator: ths_isindexfund_fund
+    column: is_index
+  - indicator: ths_is_grylj_fund
+    column: is_grylj
+  - indicator: ths_invest_area_fund
+    column: invest_area
+  - indicator: ths_fund_original_code_fund
+    column: original_code
+  - indicator: ths_perf_comparative_benchmark_fund
+    column: perf_benchmark
+
+# THS_BD 单次限制 10,000 行
+# 每批 codes 数 = 10,000 / indicators_count
+batch_size: 600  # 600 × 16 = 9,600 < 10,000
+
+datasets:
+  basicinfo:
+    enabled: true
+    cache_dir: cn_fund_basicinfo

@@ -1,0 +1,20 @@
+source_name: cn_eq_brokerreport
+enabled: true
+
+fetch:
+  retry: 3
+  rate_limit_sleep: 0.5
+  page_size: 50
+
+data_range:
+  start_year: 2024
+  end_year: 2026
+
+datasets:
+  metadata:
+    enabled: true
+    cache_dir: "literature/catalog/gangtise"
+  docs:
+    enabled: true
+    cache_dir: "literature/docs/gangtise"
+    file_type: 2   # 1=原始PDF, 2=Markdown

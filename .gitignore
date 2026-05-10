@@ -1,0 +1,69 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+env/
+*.egg-info/
+*.egg
+build/
+dist/
+
+# 例外: scaffold/build 是 skill 目录, 非 Python build 产物
+!agent/skills/scaffold/build/
+!agent/skills/scaffold/build/**
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+
+# 配置 (本地, gitignored; example 入库)
+config/settings.yaml
+config/secrets.yaml
+
+.claude
+.claude-plugin
+
+# 数据源 references 大 JSON (字段树 / 表 schema / 类目树等), 本地保留, 跨机器走 OSS
+agent/skills/data/**/references/*.json
+agent/skills/data/**/references/**/*.json
+# 数据源认证态 (cookies / tokens), 任何 *.json 含敏感信息
+agent/skills/data/**/.auth_state.json
+agent/skills/data/**/.session.json
+
+# 事实源 .data/ — 全部 gitignored (任何子文件都不入库)
+# README/字典等内容由 agent 在本地维护, 跨机器复现走 OSS 同步, 不走 git
+.data/
+
+# 派生索引 .platform/ — 全部 gitignored
+# scaffold_reports/audit/improve/core_align 等是时点产物, debt_report/lineage_index/migration_inventory 也由 agent 本地维护
+.platform/
+
+# 临时文件
+*.log
+*.tmp
+*.bak
+.cache/
+tests
+logs
+
+# Jupyter
+.ipynb_checkpoints/
+*.ipynb_meta
+
+# Test coverage
+.coverage
+htmlcov/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# OSS 同步锁
+.rclone.conf
+*.rclone.lock

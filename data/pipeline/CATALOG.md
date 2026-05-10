@@ -1,0 +1,217 @@
+# 数据管线目录
+
+> Agent 在处理数据需求时必读此文件，快速判断数据是否已接入。
+> 此文件由 `/auto_data:*` skill 在成功创建/扩展管线后维护，也可手动编辑。
+
+## 数据源总览
+
+| 数据源 | 数据来源 | 存储后端 | 管线代码 | 状态 |
+|--------|---------|---------|---------|------|
+| `ifind_cn_eq_stock` | iFinD | `.cache/ifind/` | `sources/ifind/cn_eq_stock/` | active |
+| `ifind_cn_eq_index` | iFinD | `.cache/ifind/` | `sources/ifind/cn_eq_index/` | pending |
+| `ifind_cn_eq_stock_fininfo` | iFinD | `.cache/ifind/` | `sources/ifind/cn_eq_stock_fininfo/` | partial |
+| `ifind_cn_fund` | iFinD | `.cache/ifind/` | `sources/ifind/cn_fund/` | active |
+| `ifind_edb` | iFinD | `.cache/ifind/edb_data/` | `sources/ifind/edb/` | active |
+| `ifind_edb_tree` | iFinD (BFF) | `.cache/ifind/edb_tree/` | `sources/ifind/edb_tree/` | active |
+| `gild_cn_eq_stock_fininfo_x` | 内部衍生 (聚源) | `.cache/gild/` | `sources/gild/cn_eq_stock_fininfo_x/` | active |
+| `gild_cn_eq_stock_fininfo_wind` | 内部衍生 (聚源→wind schema) | `.cache/gild/cn_eq_stock_fininfo_wind/` | `sources/gild/cn_eq_stock_fininfo_wind/` | active |
+| `cn_eq_barra_cne6` | 内部计算 (gild_wind, 日频) | `.cache/internal/` | `sources/internal/cn_eq_barra_cne6/` | active |
+| `cn_eq_brokerreport` | gangtise | `literature/catalog/gangtise/` | `sources/gangtise/cn_eq_brokerreport/` | active |
+| `mysteel (17 子目录)` | Mysteel Client API | `.cache/mysteel/cn_{spot|fut}_{variety}/{indicator}/` | skill 管理 (按需) | active |
+
+### ricequant (117 数据集, 11 Phase, 2.42 亿行)
+
+| Phase | 名称 | 数据集 | 文件数 | 行数 | 代表性数据集 |
+|-------|------|--------|--------|------|-------------|
+| 0 | Instrument 基础信息 | 12/12 | 12 | 245K | instrument (CS/ETF/INDX/Future/Option/CB/LOF/FUND/Spot/Repo/REITs) + trading_calendar |
+| 1 | A股核心 | 23/25 | 474 | 112M | quote_1d, adj_factor, fin (bs/is/cf MRQ+ALL), factor (valuation/profitability/financial/technical), shares, dividend, st, turnover, industry, indx_component/weight, margin, connect |
+| 1b | A股公司行为/一致预期 | 33/36 | 465 | 50M | incentive_plan, allotment, buy_back, block_trade, capital_flow, vwap, consensus (price/comp/indicator/change/momentum/exceed), special_treatment, concept, industry (sws/zx) |
+| 1c | A股缺失API补全 | 11/14 | 97 | 13M | split, auction, abnormal_detail, margin_stocks, share_transformation, connect_quota (4 通道) |
+| 2 | 指数 | 8/10 | 143 | 35M | indx_quote_1d, indx_indicator, indx_factor_exposure, weight_ex (000300/000905/000852/000016/000688) |
+| 3 | 基金 | 1/11 | 1 | 4.0M | fund_nav (待扩展: holdings/etf_components/asset_allocation/industry_allocation 等) |
+| 4 | 可转债 | 14/15 | 38 | 1.1M | cb_quote_1d, cb_indicators_1d, conversion (price/info), call/put_info, credit_rating, std_discount, coupon_rate, cash_flow, industry |
+| 5 | 期货 | 9/13 | 62 | 580K | fut_dominant, dominant_quote_1d, exchange_daily, ex_factor, roll_yield, warehouse, multiplier, dividend_point, commission_margin |
+| 6 | 期权 | 2/4 | 13 | 22M | opt_quote_1d, opt_property |
+| 7 | 现货 | 1/1 | 17 | 51K | spot_quote_1d |
+| 8 | 风险因子 | 1/8 | 10 | 4.4M | risk_factor_exposure_1d (BARRA 10 风格因子 + 行业 dummy, 待扩展: specific_return/risk, stock_beta, factor_return/covariance, descriptor, style) |
+| 9 | 货币市场 | 2/2 | 46 | 11K | macro_yield_curve, macro_shibor |
+| 10 | 宏观经济 | 0/4 | 0 | 0 | 待拉取: reserve_ratio, money_supply, factors, exchange_rate |
+
+管线代码: `data_pipeline/sources/ricequant/`, 配置: `config.yaml` (11 Phase, 160 数据集定义), CLI: `cli.py`.
+
+脚本搬运数据集 (聚源 JYDB / Wind / MKT) 见下方分节.
+
+---
+
+## 管线模块紧凑索引
+
+### ifind (6 个模块)
+
+| 模块 | Datasets | 文件数 | 备注 |
+|------|----------|--------|------|
+| ifind_cn_eq_stock | basicinfo | 2 | 沪深 ~5,194 只 |
+| ifind_cn_eq_index | basicinfo | 2 | **pending** (月额度满) |
+| ifind_cn_eq_stock_fininfo | bs, is, cf, notes | 6 | **partial** (周额度限) |
+| ifind_cn_fund | basicinfo | 2 | 全量 24,631 只 |
+| ifind_edb | 按需指标组 (170 指标, 4 根分类) | 4 | M/L/G/S 前缀分类; config.yaml tags 追踪策略 |
+| ifind_edb_tree | 指标树 (JSON) | 4 | china_macro/interest_rate/industry_economy/global_macro 有数据 |
+
+### gild / internal / gangtise
+
+| 模块 | 来源 | Datasets | 文件数 | 备注 |
+|------|------|----------|--------|------|
+| gild_cn_eq_stock_fininfo_wind | 聚源→wind schema 视图 | bs/is/cf × MRQ/Q/TTM/MRQ_YOY/Q_YOY/TTM_YOY | 14 数据集 | gild 数据 + wind 字段名, 99.7%+ 一致率 |
+| gild_cn_eq_stock_fininfo_x | 聚源衍生 | is/cf: q, ttm, h, q_yoy, mrq_yoy, ttm_yoy, h_yoy; bs: mrq_yoy | 15 | 依赖 gild MRQ, 字段按 field_types.yaml 分流 |
+| cn_eq_barra_cne6 | 内部计算 (gild_wind) | 6 数据集 (20 风格因子暴露[日频]+收益+残差+R²+协方差+特质风险) | 22 | BARRA CNE6 风险模型, 算法对齐 barra_cne6_guojun v3 归档 |
+| cn_eq_brokerreport | gangtise | metadata, docs | 6 | parquet + MD |
+
+---
+
+## 基础设施
+
+| 目录 | 说明 | 文件 |
+|------|------|------|
+| `base/` | 管线基类 | fetcher, pipeline, recognizer, storage, structurer, logger |
+| `clients/` | 数据源客户端 | gangtise_client, ths_client |
+| `storage/` | 存储后端 | db_storage, local_storage |
+
+---
+
+## 脚本搬运数据集 (无 pipeline, 通过外部脚本搬到 `.cache/`)
+
+### 聚源 JYDB (66 数据集)
+
+**A 股行情/估值/基础**: basicinfo / quote_1d / valuation_1d / price_limit / adj_factor / dividinfo / st / suspension / industry / sharestru / freefloat / top10holders / holdnum (含 InfoPublDate PIT + 户均持股比例) / suppcust (LC_SuppCustDetail, 17 列, 70 万行)
+
+**A 股一致预期/盈利预测**: analyst_rating (C_EX_Stock, 90d) / analyst_target_price (C_EX_TargetPrice, 90d) / consensus (C_EX_DataStock, 117 列) / profit_forecast (C_RR_ProfitForecast 明细, 48 列)
+
+**A 股财务**: fininfo (bs/is/cf/notes/fin_derived) / fininfo_wind (bs/is/cf × 6 口径) / fininfo_x (衍生 15 个 Q/TTM/H/YOY 数据集, 见 cn_eq_stock_fininfo_x/) / express / forecast / **main_oper_income (LC_MainOperIncome, 按行业/产品/地区主营业务构成, 1998至今, 不含科创板无 STIB, global_pricing_power_v2 待搬运)**
+
+**A 股管理层**: exec_holdings / reward_stat / leader_position
+
+**A 股市场微观**: capflow_1d / blocktrade_1d / toplist_1d / margin_stat_1d
+
+**A 股股指衍生品**: fut_quote_1d (IF/IH/IC/IM, 27 列, 含 basis) / fut_member_rank (席位持仓排名) / opt_quote_1d (ETF + 股指期权, 33 列, 含 strike/IV/生命周期) / opt_greeks_1d (交易所发布的 Delta/Gamma/Vega/Theta/Rho, dim4 原生 Delta)
+
+**指数**: basicinfo / members / weight / quote / index_capflow_1d / **index_valuation (LC_IndexDerivative, PE/PB/股息率/风险溢价/PEG, 2000至今, 日频, 2026-04-28 首导)**
+
+**基金**: basicinfo / nav / share / manager / asset_allocation / portfolio (前 10) / **portfolio_detail (全持仓, 半年报/年报, 25 年分区, 2026-04-24 补登记)**
+
+**商品期货**: fut_variety / fut_contract / fut_quote_1d / opt_iv / (fut_wr_stat 仓单)
+
+**固收**: fi_index_basicinfo / fi_index_quote / fi_ccdc_index / fi_rate / **bond_exchange_quote_1d (Bond_ExchangeQuote, 国债/金融债/企业债/地方债等, 1996至今, 待搬运)** / **bond_convert_quote_1d (Bond_ConBDExchangeQuote, 全市场可转债+可交债, 1993至今, 待搬运)**
+
+**港股**: basicinfo / adj_factor / quote_1d / valuation_1d / fininfo (bs/is/cf/fin_index 等 4 子表) / index_members (HK_IndexComponent, 161K 行, 2026-04-22 首导)
+
+**美股**: us_basicinfo (16 列, 6.9 万) / us_quote_1d (1960~2018, 需扩展 2019~)
+
+**宏观**: indicators (meta + tree) / data / gdp / price / key_series
+
+#### ⚠️ 科创板数据分表补拉 (2026-04-22)
+
+聚源 A 股主表 (LC_BalanceSheetAll / QT_DailyQuote / LC_DIndicesForValuation 等) 明确"**不含科创板**" (688xxx / 689xxx), 科创板数据需走独立表 `LC_STIB*` 或跨市场表的放宽过滤。
+
+**STIB 架构 (2026-04-28 升级)**:
+- 科创板 SQL 已内嵌至 `scripts/gild_export.py` DATASETS 的 `stib_sql_fn` 字段，无需独立脚本
+- `gild_starboard_backfill.py` / `gild_starboard_merge.py` 已**废弃**，功能由 `gild_export.py` 统一承担
+- adj_factor 回填: `skills/gild/scripts/merge_adj_factor.py`
+
+**当前合并状态** (2026-04-22 首轮):
+- ✅ 已合并 16 个数据集 / ~4.0M 科创板行: bs/is/cf/fin_derived/notes/quote_1d/valuation_1d/price_limit/top10holders/holdnum/exec_holdings/express/forecast/industry/sharestru/suspension/dividinfo/adj_factor/basicinfo/reward_stat
+- 🔄 第二轮进行中 (7 个): leader_position / leader_introduce / analyst_rating / analyst_target_price / consensus / profit_forecast / free_float / st_history
+- ❌ 永久缺失: suppcust (LC_STIBSuppCustDetail 聚源未落表, 已联系数据提供商)
+
+**使用策略硬约束**: 回测 2019-07-22 之后区间时, 必须在数据加载层验证科创板覆盖 (`df.secu_code.str.startswith(('688','689')).any()`), 否则策略结果在科创板维度系统性为空。详见 `../.cache/gild/README.md` "P0 — 科创板数据分表" 章节。
+
+> 完整清单见 `.cache/gild/README.md` 与 `.cache/gild/FIELD_INDEX.md`.
+
+### Wind (8 数据集, 6 到位 + 1 待分区 + 1 管线就绪待搬运)
+
+| 数据集 | 缓存路径 | 说明 |
+|--------|---------|------|
+| `wind_cn_eq_stock_consensus` | `.cache/wind/cn_eq_stock_consensus/` | A 股卖方一致预测 91 列 (含 upgrade/downgrade/maintain 分歧度) |
+| `wind_cn_eq_stock_finderiv` | `.cache/wind/cn_eq_stock_finderiv/` | A 股财务衍生 125 列 (FCFF/FCFE/EBIT/EBITDA) |
+| `wind_cn_eq_stock_fininfo` | `.cache/wind/cn_eq_stock_fininfo/` | A 股原始财务 BS/IS/CF (⚠️ 仅限映射对齐验证, 禁入策略) |
+| `wind_cn_eq_index_wanda` | `.cache/wind/cn_eq_index_wanda/` | 万得全 A 881001.WI 行情+总市值 |
+| `wind_hk_eq_stock_basicinfo` | `.cache/wind/hk_eq_stock_basicinfo/` | 港股基本信息 (HKShareDescription, 28 列, 含 compcode JOIN 键) |
+| `wind_hk_eq_stock_fininfo` | `.cache/wind/hk_eq_stock_fininfo/{bs,is,cf}/MRQ/{year}.parquet` | 港股三大报表 GSD (HKGSDBalanceSheet/Income/CashFlow); 主键 s_info_compcode, 需 JOIN hk_eq_stock_basicinfo 取 wind_code |
+| `wind_cn_eq_strange_trade_1d` | `.cache/wind/cn_eq_strange_trade_1d/` | A 股异动股票上榜 (ASHARESTRANGETRADE, 2M 行, 区间型事件, 10 列) — 作为 gild LC_7PercentChange 独立交叉校验源; raw 已导入, 待 structurer 年度分区归档 |
+| `wind_cn_eq_opt_iv_1d` | `.cache/wind/cn_eq_opt_iv_1d/` | 中国期权隐含波动率 (COPTIONIMPLIEDVOLATILITY, 8 列, ETF 期权+股指期权, 2015-02-09+) — ATM IV 曲线备用源 |
+| `wind_cn_eq_opt_valuation_1d` | `.cache/wind/cn_eq_opt_valuation_1d/` | 中国期权每日估值宽表 (WINDCHINAOPTIONVALUATION JOIN CHINAOPTIONDESCRIPTION, 22 列: IV+5 Greeks+理论价+合约静态, ETF+股指期权, 2015-02-09+) — **dim4 主 IV 源 + 精准 Delta 源**, 管线就绪待内网 export |
+
+### MKT (深南内部 Oracle 落地库, 走 `/auto_data:shennan-mkt`) / mysteel (外部 API)
+
+> MKT 数据搬运: 远端执行 `scripts/mkt_*_export.py` (落地脚本, 拷到内网) → 邮件回传 → 本地 `skills/shennan-mkt/scripts/mkt_import.py` 导入
+
+| 数据集 | 缓存路径 | 说明 |
+|--------|---------|------|
+| `mkt_cn_eq_stock_forecast` | `.cache/mkt/cn_eq_stock_forecast/` | A 股一致预期 (朝阳永续 CN_EQ_STOCK_FORECAST, 2006~2026, 待全量重拉) |
+| `mkt_cn_eq_barra_cne5` | `.cache/mkt/cn_eq_barra_cne5/rsk/` | Barra CNE5 官方因子: 暴露+风险项 (rsk, 2000~2027). `scripts/mkt_export.py --only rsk` 搬运 (P1 -i N 增量已上线). ⚠️ dret 源端仅 2000~2001 无法用, 已删 |
+| `mysteel_cn_spot_i_price` | `.cache/mysteel/cn_spot_i/price/` | 铁矿石现货 (2 个指标) |
+| `mysteel_cn_spot_i_margin` | `.cache/mysteel/cn_spot_i/margin/` | 铁矿石进口利润 PB粉/超特粉/巴混 (3 个指标) |
+| `mysteel_cn_spot_i_shipping_out` | `.cache/mysteel/cn_spot_i/shipping_out/` | 铁矿石日均疏港量 41港/45港 (2 个指标) |
+| `mysteel_cn_spot_i_steel_mill` | `.cache/mysteel/cn_spot_i/steel_mill/` | 247 家钢厂铁水/开工/产能/盈利 (4 个指标) |
+| `mysteel_cn_spot_i_arrival` | `.cache/mysteel/cn_spot_i/arrival/` | 铁矿石到港量 北方/26港 (2 个指标) |
+| `mysteel_cn_spot_i_shipment` | `.cache/mysteel/cn_spot_i/shipment/` | 澳洲/FMG/巴西发货量 (3 个指标) |
+| `mysteel_cn_spot_i_basis` | `.cache/mysteel/cn_spot_i/basis/` | DCE 铁矿石基差 (1 个指标) |
+| `mysteel_cn_spot_rb_price` | `.cache/mysteel/cn_spot_rb/price/` | 螺纹钢出口 FOB (2 个指标) |
+| `mysteel_cn_spot_ma_price` | `.cache/mysteel/cn_spot_ma/price/` | 甲醇现货价 (3 个指标) |
+| `mysteel_cn_spot_ma_freight` | `.cache/mysteel/cn_spot_ma/freight/` | 甲醇运费+贸易毛利 (3 个指标) |
+| `mysteel_cn_spot_l_price` | `.cache/mysteel/cn_spot_l/price/` | 聚乙烯临沂价 (LDPE+LLDPE, 2 个指标) |
+| `mysteel_cn_spot_pg_price` | `.cache/mysteel/cn_spot_pg/price/` | LPG 华东现货 (1 个指标) |
+| `mysteel_cn_spot_sa_price` | `.cache/mysteel/cn_spot_sa/price/` | 纯碱现货 (1 个指标) |
+| `mysteel_cn_spot_sa_basis` | `.cache/mysteel/cn_spot_sa/basis/` | 纯碱 CZCE 预计算基差 (1 个指标) |
+| `mysteel_cn_spot_sa_inventory` | `.cache/mysteel/cn_spot_sa/inventory/` | 纯碱厂内库存 (1 个指标) |
+| `mysteel_cn_spot_ta_margin` | `.cache/mysteel/cn_spot_ta/margin/` | PTA 生产毛利 (日+周, 2 个指标) |
+| `mysteel_cn_spot_ta_inventory` | `.cache/mysteel/cn_spot_ta/inventory/` | PTA 行业+期末库存 (周+月, 2 个指标) |
+
+### GoGoal (朝阳永续独立 Oracle, 走 `/auto_data:gogoal`)
+
+> GoGoal 数据搬运: 远端执行 `scripts/gogoal_export.py` → 邮件回传 → 本地 `skills/gogoal/scripts/gogoal_import.py` 导入
+
+| 数据集 | 缓存路径 | 说明 |
+|--------|---------|------|
+| `gogoal_consensus` | `.cache/gogoal/consensus/` | 个股一致预期数据 (con_forecast_stk, 2005~2026, 31字段含type/变化率) |
+| `gogoal_consensus_rating` | `.cache/gogoal/consensus_rating/` | 个股一致预期评级 (con_rating_stk) |
+| `gogoal_consensus_target_price` | `.cache/gogoal/consensus_target_price/` | 个股一致预期目标价 (con_target_price_stk) |
+| `gogoal_stk_info` | `.cache/gogoal/stk_info/` | 股票基础信息 (bas_stk_information, snapshot) |
+| `gogoal_stk_daily` | `.cache/gogoal/stk_daily/` | 股票历史行情日频 (qt_stk_daily, 含复权因子) |
+| `gogoal_perf_forecast` | `.cache/gogoal/perf_forecast/` | 业绩预告 (fin_performance_forecast) |
+| `gogoal_perf_express` | `.cache/gogoal/perf_express/` | 业绩快报 (fin_performance_express) |
+| `gogoal_fin_main` | `.cache/gogoal/fin_main/` | 主要财务数据 (fin_main_indicators) |
+| `gogoal_idx_constituents` | `.cache/gogoal/idx_constituents/` | 指数成分股 (qt_idx_constituents) |
+| `gogoal_indus_categories` | `.cache/gogoal/indus_categories/` | 行业分类标准 (qt_indus_categories, snapshot) |
+| `gogoal_indus_constituents` | `.cache/gogoal/indus_constituents/` | 行业成分股 (qt_indus_constituents) |
+| `gogoal_cap_structure` | `.cache/gogoal/cap_structure/` | 公司股本结构 (bas_comp_capstructure) |
+| `gogoal_distribution` | `.cache/gogoal/distribution/` | 股票分配历史 (bas_stk_hisdistribution) |
+| `gogoal_trade_date` | `.cache/gogoal/trade_date/` | 交易日期表 (qt_trade_date, snapshot) |
+| `gogoal_risk_*` | `.cache/gogoal/risk_*/` | 风险标签 5 表 (perf/mgmt/ann/dflt/delisting) |
+
+---
+
+## 质量检测
+
+使用 `/data dq` 对数据源执行质量检查, 详见 `skills/data-dq/SKILL.md`.
+
+```bash
+.venv/bin/python3 skills/data-dq/scripts/dq_check.py full              # 全量检查
+.venv/bin/python3 skills/data-dq/scripts/dq_check.py incremental       # 增量检查
+.venv/bin/python3 skills/data-dq/scripts/dq_check.py full --stale      # 含静默不变检测
+```
+
+质检报告持久化到 `.cache/dq_reports/`.
+
+---
+
+## 变更规则
+
+- 新增/扩展数据源后, 必须更新本文件对应章节
+- 由 `/auto_data:*` skill 在 Step 7 完成后自动维护
+- 手动创建的管线也应补充到本文件
+- 新数据源接入后, 必须在 `data_pipeline/registry.yaml` 中注册以接入质检
+
+---
+
+## 附录 A — gild registry key 完整清单 (机读)
+
+详见 `gild_registry_keys.md` (~100 个 registry key 完整列表, 机读用).

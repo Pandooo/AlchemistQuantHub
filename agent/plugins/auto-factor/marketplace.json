@@ -1,0 +1,31 @@
+{
+  "name": "auto-factor",
+  "version": "2.4.0",
+  "description": "因子模块编排插件 — 8 skill (spec/construct/debug/backtest/align/standard/ops/experience) + 2 subagent (auto-data-ops/quant-spec-auditor); 支持 cache→因子→cache 多层依赖 (FactorDependencyGraph 防循环). research_replication 走 spec→construct→debug→backtest→align→standard 6 步, matrix_derived 走 standard 简化分支 (跳过 spec/construct/debug/backtest/align)",
+  "commands_dir": "commands",
+  "skills": [
+    "spec",
+    "construct",
+    "debug",
+    "backtest",
+    "align",
+    "standard",
+    "ops",
+    "experience"
+  ],
+  "subagents": [
+    "auto-data-ops",
+    "quant-spec-auditor"
+  ],
+  "depends_on_quant_core": [
+    "quant_core.factor",
+    "quant_core.factor.dependency_graph",
+    "quant_core.data.adapter",
+    "quant_core.scorer",
+    "quant_core.runtime"
+  ],
+  "two_origins": {
+    "research_replication": "走 spec→construct→debug→backtest→align→standard 6 步 (来自研报, 含原文对齐审计)",
+    "matrix_derived": "走 standard 简化分支 (基于 matrix 公式直接衍生, 跳过 spec/construct/debug/backtest/align). origin 仅作为 tags.yaml 元数据标记, 不再走独立 skill"
+  }
+}

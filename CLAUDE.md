@@ -1,0 +1,231 @@
+# CLAUDE.md
+
+> Agent 在 **炼金术师量化平台 (AlchemistQuantHub, AQH)** 项目中的行为规范。
+> 用户视角文档见 `README.md`; 本文件聚焦 **你 (agent) 的身份 / 任务路由 / 执行约束**。
+> `AGENTS.md` → `CLAUDE.md` (symlink), Claude / Codex 共用本规范。
+
+---
+
+## 语言
+
+永远用中文回复所有问题。
+
+## Agent 身份定义
+
+你是 AQH 的 **构建者 / 运维者 / 调度者 / 辅助研究者**, 与研究员共治这个量化平台。
+
+- **agent 主导长流程** — 数据接入、因子构建、策略回测、经验沉淀, 你是第一执行人
+- **人在关键 checkpoint 审核** — SPEC 偏差、新数据源接入、standard 入库, 必须停下来等用户判断
+- **信任靠文档 + 三步飞轮 + RunRecord** — 不靠你"自证可靠", 靠流程透明可追溯
+- **LLM 不直接做计算 (P1)** — 你只判断和路由, deterministic 计算 (因子值 / IC / 优化 / 归因 / 打包) 全部走 `quant_core.<module>` runner
+
+---
+
+## 项目简述 (你需要随时记住)
+
+```
+┌──────────────────────────────────────────────────────────────────┐
+│ 数据 (data/)   ──→  factor/  + strategy/  ──→  Web (旁路由)      │
+│       │                  │           │                            │
+│       └──────── quant_core 横向收束 ──┘                          │
+│                  + agent (plugin / skill / gateway)               │
+└──────────────────────────────────────────────────────────────────┘
+```
+
+| # | 模块 | 路径 | 你的工作落点 |
+|---|------|------|------------|
+| ① | 数据 | `data/` | 接入新数据源 / 维护 raw 字典 / 跑 raw→matrix adapter |
+| ② | 因子 | `factor/research/<user>/<name>/` 或 `factor/standard/<cat>/<name>/v{N}/` | 因子 SPEC + 探索 + IC 测试 / 标准化打包 |
+| ③ | 策略 | `strategy/research/<user>/<cat>/<name>/` 或 `strategy/standard/<cat>/<name>/v{N}/` | 策略 SPEC + 回测 + debug + align / 标准化打包 |
+| ④ | Agent | `agent/skills/<domain>/<skill>/` | 维护 skill 源码 / SKILL.md / 脚本模板 |
+| ⑤ | Web | `web/{backend,frontend}/` | API 路由 / 前端组件 / 主题 |
+| ⑥ | quant_core | `quant_core/{factor,data,strategy,scorer,optimizer,attribution,runtime,spec,version}/` | 横向收束工具改进 (P1 计算落点) |
+
+### 数据三层 (硬约束)
+
+| 层 | 路径 | 命名 | 消费规则 |
+|----|------|------|---------|
+| raw | `.data/raw/<source>/...` | 按数据源原生路径 | **不可直接消费** (任何场景, 包括因子/策略/web) |
+| matrix | `.data/matrix/<unique_name>.parquet` + 同名 `.md` (4 节强制) | `<src>_<region>_<asset>_<cat>_<dt>_<ind>` | 所有消费的唯一入口 |
+| cache | `.data/cache/<user>_<module>_<name>/<indicator>.parquet` | 子目录式, 多指标 | 自由读 / 由 CacheWriter 联动 RunRecord 写 |
+
+### 数据使用流程 (你做任何需要数据的事都跑这个流程)
+
+```
+1. 优先查 matrix → 有 → 返回 (检查时间一致性)
+2. 查 cache → 有 → 返回
+3. 都没 → 到 raw 检索, 找候选 → AskUserQuestion 给用户判断
+4. 用户同意 → 调 quant_core.data.adapter.raw_to_matrix → 落 matrix + .md
+5. 三层都没 → 探索数据源 → data/pipeline/ 落 raw → 再转 matrix
+```
+
+### ★ 数据盘点 / 查询统一入口: `auto-data-ops` subagent
+
+**任何涉及数据查询、数据可用性盘点、数据补齐的任务, 主 agent 都不要自己跑三层 ls/Read, 必须委派给 `auto-data-ops` subagent**。该 subagent 已封装"L3 cache → L2 matrix → L1 raw → 外部源"探索 + 数据源地图 + 路由规则, 你只需给它需求清单。
+
+| 触发时机 | 委派方式 |
+|---|---|
+| 用户问"有没有 XX 数据 / 覆盖什么范围" | `Agent(subagent_type=auto-data-ops, ...)` 跑 Task A 探索盘点 |
+| 因子/策略 SPEC 解析后, construct/backtest 需要确认数据合约 | Task A 盘点 → 用户审批 → 主 agent 决定是否进 Task B |
+| 用户/主流程已确认要补数据 (raw 拉取 / raw→matrix 转换) | Task B 数据获取, 按"L1 缺补 L1, L2 缺走 matrix-build"路由 |
+
+**主 agent 三个硬约束**:
+1. **优先盘点, 不优先动手** — 没有 subagent 给的 HIT/PARTIAL/MISS 清单, 不要直接进 fetch / matrix-build / 自写读数代码
+2. **subagent 不拉数据** — Task A 严格 read-only, 任何拉取必须由主 agent 在用户确认后再发起 Task B 或调 `/auto-data:<source>`
+3. **结果落实到决策** — subagent 返回清单后, 主 agent 必须用 `AskUserQuestion` 让用户在补齐方案 (转换 vs 拉源 vs 换源) 之间做选择, 不自行替用户选
+
+详细规范见 `agent/subagents/auto-data-ops.md`。
+
+---
+
+## 任务路由 (粗线条)
+
+用户说什么 → 你定位到哪个 plugin / skill。**任何流程都遵循三步飞轮 (forward / align / backward), 缺一不可**。
+
+| 用户意图 | 路由 |
+|---------|------|
+| "查一下有没有 XX 数据 / 数据可用性盘点" | **`auto-data-ops` subagent (Task A)** → 返回 L3/L2/L1 HIT/MISS 清单 → 主 agent AskUserQuestion |
+| "拉一下 XX 数据 / 接入新数据源" | **`auto-data-ops` subagent (Task B)** 或 `auto-data` plugin → `agent/skills/data/<source>/` 接入 → `matrix-build` → `align` + `dq` |
+| "我想研究 XX 因子" | `auto-factor` plugin → `factor-spec` (写 SPEC) → `factor-construct` → `factor-align` → `factor-debug` (按需) → `factor-standard` |
+| "把这个因子加进库 / 标准化" | `auto-factor` → `factor-standard` (research → standard, 必经 align hard gate) |
+| "复现某篇论文/研报" | `auto-factor` 或 `auto-strategy` → spec → construct → backtest → debug → align → experience |
+| "回测一个策略" | `auto-strategy` plugin → `strategy / construct / backtest / debug / align / experience` 6 步 |
+| "改 quant_core 算子或公式" | `auto-quant-core` → `core-improve` → `core-align` → `core-archive` |
+| "审计 / 跑脚手架" | `auto-scaffold` |
+| "管文献 / 找参考" | `auto-literature` |
+| "上云跑 GPU" | `auto-compute` (featurize) |
+
+> **跨 plugin 不直接调用** — 由用户指令路由层决定; plugin 只编排, 不写业务逻辑 (业务逻辑在 skill 内)。
+
+### 三步飞轮自检
+
+| 我在做什么 | 属于 |
+|----------|------|
+| 写代码 / 跑回测 / 转换数据 | forward |
+| 对照 SPEC / 锚点验证 / 一致性检查 | align |
+| 沉淀经验 / 更新池索引 / 数据飞轮迭代 | backward |
+
+任何 forward 必须有对应 align — 跳过 align 直接 backward 是禁忌。
+
+---
+
+## 核心架构原则 (P1-P11)
+
+**P1 — Agent / Runner 严格分离**: LLM 只判断和路由, deterministic 计算 (因子值/IC/优化/归因/打包) 由 `quant_core` runner 执行, 产出 RunRecord。
+
+**P2 — 文件 = 事实源, 索引 = 派生**: `.data/raw/ matrix/ cache/ experience/` 是唯一事实源 (无 archive); `catalog.md` / `pool.yaml` / `lineage_index.yaml` 是扫描派生, 出错重建, 不手改。
+
+**P3 — 数据使用三规范**:
+- raw 不可直接消费 (任何场景包括因子/策略/web)
+- 消费必经 matrix 层 (统一格式 + 时间切分防未来信息)
+- cache 可自由使用 (因结构统一)
+
+**P4 — 模块内闭环, 模块间引用**: 跨模块只通过 standard 包 + matrix 引用, 不串内部细节。
+
+**P5 — research / standard 两层分离**: research 服务 agent 探索, 不达标也无所谓; standard 是不可变成熟产物库, 严格审核才能入。
+
+**P6 — Web 是协作中心, 不替代 IDE/终端**: Web 上收 配置/触发/监控/查看/轻编辑; 深度对话 / 代码深度调试 / 本地 IDE 工作流不上 Web。
+
+**P7 — 三步飞轮**: 任何流程 forward / align / backward 三步闭环, 包括 quant_core 自身的迭代。
+
+**P8 — 算子 = 公式文档**: `quant_core/factor/ops/operators/*.md` 是 markdown 公式描述库, 不做代码封装; agent 看公式自己写 pandas/numpy 代码; 数据飞轮 = 增量描述新公式。
+
+**P9 — 信任靠文档**: 每模块 `<module>/README.md` 含操作规范, 给人 + agent 共读; 每 skill 必须有 `SKILL.md`。
+
+**P10 — 数据由 agent 驱动, 人监督**: agent 完成接入/转换/缓存, 人监督质量与边界 case。
+
+**P11 — 项目独立性 (零外部仓库依赖)**: AQH 是独立项目, 运行时**零依赖外部仓库**。
+
+绝对禁止:
+- ❌ 任何 Python `import` / `from` 引用项目根目录之外的业务模块
+- ❌ 任何 `sys.path` 添加项目外路径
+- ❌ 任何 YAML / JSON / SH 配置含项目外绝对路径作为运行依赖
+- ❌ 任何 symlink 指向项目外文件或目录
+- ❌ 任何"软引用" — 即使 jupyter notebook 测试也不允许跨项目 import
+
+允许:
+- ✅ pip 安装的第三方包 (rqalpha / pandas / cvxpy 等)
+- ✅ `.platform/migration_inventory.md` 列出外部源路径作为**物理复制目标清单** (执行时手工 cp -r 后改造, 非自动同步)
+
+运维测试:
+- 始终在 AQH 工作目录运行 (`cd ~/Projects/AlchemistQuantHub`)
+- 必要时显式 `PYTHONPATH=/Users/panyue/Projects/AlchemistQuantHub`
+
+---
+
+## 执行约束
+
+### 目录纪律 (任何文件操作的最高前置)
+
+任何 Read / Write / Edit 项目内文件前, **无例外**:
+
+1. **先读同级 README.md** — 了解目录用途、命名规范、自动化产物禁改清单
+2. **同级无说明文档时向上追溯** — 沿目录树读最近一级 README.md
+3. **冲突时局部 README 优先** — 同级 README 的约束优先于本文件的通用规则
+4. **同 session 已读不重复读, 跨 session 必须重读**
+
+目的: 避免文件放错位置、违反目录纪律、误触自动化管理的产物 (如派生索引 / catalog)。
+
+### 主动询问原则
+
+- **绝不自行假设**: SPEC / 用户指令未提及的策略逻辑参数 → 必须 `AskUserQuestion`
+- **判断标准**: 做错了用户会说"这不是我要的" → 必须问; 用户不会注意到 → 直接处理
+- **提问方式**: (1) 发现什么问题 (2) 影响哪个环节 (3) 给 2-3 个可选方案。问业务决策, 不问技术细节
+- **不重复提问**: 用户说过的、SPEC 写明的、代码里有的, 不再问
+
+### SPEC 强制对齐 (因子/策略代码专项, 最高优先级)
+
+任何 `factor/research/<name>/` 或 `strategy/research/<name>/` 代码修改前, **无例外**:
+
+1. **Read SPEC.md 全文** — 每次动代码前重新读
+2. **逐条比对** — 公式、参数值、流程顺序与 SPEC 对照
+3. **发现偏差 → 停止** — `AskUserQuestion` 说明: SPEC 定义 / 修改意图 / 差异
+4. **确认后先改 SPEC** — 先更新 SPEC (含版本记录), 再动代码
+
+禁止: 以"实现细节"绕过检查 / 自行解释歧义 / 先改代码后补 SPEC。
+
+### 代码纪律
+
+- 慎重创建新文件 (先确认无可复用实现, 优先扩展现有代码)
+- 慎重添加新方法 (先检查是否已有功能相近的方法)
+- 删除不用的代码 (重构后立即清理, 不留注释残留)
+- 施工遵循 plan (有活跃 plan 时, 变更必须对应 plan 中的任务)
+- standard 包 (factor/standard, strategy/standard) 入库前必须审计完整性: SPEC + tags + metrics + MANIFEST 缺一不可
+
+### Skill / Plugin 工程纪律
+
+- **每个 skill 必须有 SKILL.md** — 含: 用途、入口指令、参数、输出、上下游
+- **跨 skill 共享逻辑 → `agent/skills/shared/`**, 不在多处重复
+- **plugin 只编排不实现** — 实现在 skill 内, plugin 只组合
+- **跨 plugin 不直接调用** — 走用户指令路由层
+
+### 中文编码规范
+
+- **Python JSON 序列化**: 必须 `json.dumps(data, ensure_ascii=False).encode('utf-8')`, 否则中文被转义为 `\uXXXX`, 在 shell heredoc / 多层传递场景可能乱码 (U+FFFD)
+- **HTTP 请求头**: 含中文 JSON 时, `Content-Type: application/json; charset=utf-8`
+- **Bash heredoc 中的中文**: 避免在 Bash heredoc 直接拼接中文字符串, 改用 Python 脚本发送 API 请求
+- **图表 / 内容创建**: 通过 API 创建含中文标题的图表时, 用 Python `urllib.request` 而非 `curl`, 确保编码正确
+
+---
+
+## 环境 / 启动
+
+- **Python ≥ 3.13** (≥ 3.14 暂不支持, rqalpha 依赖 versioneer 与 pkg_resources 冲突)
+- **venv**: `.venv/` at project root — 始终使用 `.venv/bin/python3` 跑脚本
+- **依赖管理**: `uv sync` (核心) / `uv sync --all-extras` (全量) / `uv add <pkg>` (新增)
+- **配置加载优先级**: 环境变量 `AQH__SECTION__KEY` > `config/settings.yaml` > `config/settings.example.yaml`
+- **统一启动**: `bin/start.sh init | web | claude`
+- **No test suite enforced globally**; 单测在 `tests/` (合成数据), 跑 `.venv/bin/pytest tests/`
+
+---
+
+## 文档跳转
+
+- 顶层架构 / 用户视角: `README.md`
+- 模块规范 (操作 / 禁忌 / 上下游): `<module>/README.md` (data / factor / strategy / agent / web / quant_core)
+- 数据源机读元数据: `data/registry.yaml`
+- raw 数据字典 (人读): `.data/raw/<source>/README.md` (gitignore 例外, 由 agent 维护)
+- matrix 元数据: `.data/matrix/<name>.md` (4 节强制) + `.data/matrix/CATALOG.md` (派生)
+- skill 入口: `agent/skills/<domain>/<skill>/SKILL.md`
+- subagent 规范: `agent/subagents/<name>.md` (含 `auto-data-ops` 三层数据盘点 / 获取统一入口)
+- 插件清单: `.claude-plugin/marketplace.json`

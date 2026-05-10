@@ -1,0 +1,14 @@
+# factor.tags 的标签 schema (★ M2 启动前强制冻结)
+schema_version: "0.1.0a0"  # M0 草稿; M2 启动前正式 1.0
+
+required:
+  - category    # 因子类别: technical / fundamental / sentiment / event / macro / ...
+  - style       # 风格: value / growth / momentum / quality / volatility / size / ...
+  - horizon     # 时间尺度: day / week / month / quarter
+  - capacity    # 容量: large / mid / small (亿)
+  - freshness   # 新鲜度更新频次: daily / weekly / monthly / quarterly
+
+optional:
+  - market      # 市场: cn-eq / us-eq / hk-eq / ...
+  - sector      # 行业偏向 (可空 if neutral)
+  - source      # 来源: research / vendor / paper

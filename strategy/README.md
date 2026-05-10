@@ -1,0 +1,130 @@
+# ③ 策略模块 (strategy/)
+
+## 用途
+
+策略两层架构:
+- **research** (第 1 层): 探索性策略 (主动量化/资产轮动/指数增强/择时), 风险收益 + 换手率 + 资产比例
+- **standard** (第 2 层): RQAlphaPlus 风格 init+handle_bar Class 封装, 与 factor 标签结构对齐
+
+## 目录
+
+```
+strategy/
+├── README.md                            本文档 (含操作规范 — 给人 + agent 共读)
+├── research/                            第 1 层
+│   └── <user>/<cat>/<name>/             (cat: timing/rotation/enhancement/active...)
+│       ├── SPEC.md
+│       ├── ALIGN_REPORT.md
+│       ├── rounds/r{N}/{BACKTEST,DEBUG,ALIGN}_REPORT.md + results/ + snapshots/
+│       └── exploration/
+│           ├── strategy.py
+│           ├── notebook.ipynb
+│           └── notes.md
+├── standard/                            第 2 层 (策略库)
+│   └── <category>/<name>/v{N}/
+│       ├── strategy.py                  Class (init + handle_bar, 继承 quant_core.strategy.StrategyBase)
+│       ├── SPEC.md
+│       ├── tags.yaml                    与 factor 对齐
+│       ├── metrics.json
+│       └── MANIFEST.json
+└── catalog.yaml                         standard 策略库目录 (派生)
+```
+
+## 两层分离的原因
+
+策略研究非标性强, research 层允许探索性构建; standard 层统一为 RQAlphaPlus 接口便于跟踪。
+
+## research 内部结构 (强制, 同 factor/research)
+
+```
+SPEC.md  ALIGN_REPORT.md
+rounds/r{N}/{BACKTEST_REPORT, DEBUG_REPORT, ALIGN_REPORT}.md + results/ + snapshots/
+exploration/{strategy.py, notebook.ipynb, notes.md}
+```
+
+## standard/<cat>/<name>/v{N}/ 结构
+
+```
+strategy.py        Class 继承 StrategyBase (init + handle_bar)
+SPEC.md            与 research 一致
+tags.yaml          category/horizon/asset/turnover (与 factor 对齐)
+metrics.json       sharpe/maxdd/turnover/return
+MANIFEST.json      core_version + 引擎 (rqalpha/qlib) + 来源 + 审核
+```
+
+## 三步飞轮
+
+| 步骤 | research | standard |
+|------|---------|---------|
+| forward | strategy / construct / backtest / debug | strategy-standardize |
+| align | align (7 层审计) | strategy-standard-audit |
+| backward | experience | strategy-pool-update |
+
+## 回测引擎
+
+调 `quant_core/strategy/backtest_runner.py`:
+- 主选: `RQAlphaPlusRunner` (米筐 rqalpha 开源)
+- 备选: `QlibRunner` (设计参考 AAQ qlib.backtest; 物理复制改造 P11)
+- 通过 `BacktestRunner` ABC 抽象切换
+
+```python
+from quant_core.strategy.backtest_runner import RQAlphaPlusRunner, QlibRunner, CostModel
+
+# 主选
+runner = RQAlphaPlusRunner()
+# 备选
+# runner = QlibRunner()
+
+nav = runner.run(weight_frame, prices, CostModel())
+```
+
+## standard 示例
+
+```python
+from quant_core.strategy.strategy_base import StrategyBase
+
+class SectorRotationStrategy(StrategyBase):
+    strategy_code = "SECTOR_ROT_V1"
+    tags = {"category": "rotation", "horizon": "month", "asset": "sector"}
+
+    def init(self, context): ...
+    def handle_bar(self, context, bar_dict): ...
+```
+
+## Cache 输出
+
+`strategy/standard/<name>/v{N}/` 入库时自动落:
+```
+.data/cache/<user>_strategy_<name>/
+├── nav.parquet
+├── attribution.parquet
+├── positions.parquet
+└── meta.md (CacheWriter 联动 RunRecord 自动写)
+```
+
+## 操作规范 (给 agent / 自己)
+
+1. **research / standard 严格分离**
+2. **research/<user>/<cat>/<name>/ 内部结构强制** (与 factor/research 对齐): SPEC + ALIGN_REPORT + rounds + exploration
+3. **standard 必须用 RQAlphaPlus 风格** (init + handle_bar, 继承 StrategyBase)
+4. **standard tags.yaml 必须与 factor/standard 标签结构对齐** (M2 强制冻结 tag schema)
+5. **回测必须经 quant_core.strategy.BacktestRunner**, 不直接调底层引擎
+6. **standard 入库 → 自动写 .data/cache/<user>_strategy_<name>/**
+
+## 禁忌
+
+- 禁止 standard 直接读 raw (必须经 matrix)
+- 禁止 research 跨用户 (`<user>/` 隔离)
+- 禁止 standard 包内文件残缺
+- 禁止跳过 align 直接 standardize
+
+## 上下游
+
+- 上游: `factor/standard/` (因子消费), `.data/matrix/` (数据), `quant_core/strategy/`
+- 下游: `web/` 策略页面, 未来 product 模块 (v5.1+)
+
+## 路线图
+
+- M0: 仅骨架 ✅
+- M1: quant_core 策略底盘 + 双引擎一致 ✅
+- M2: 5 个 AAQ 策略物理复制改造 (P11) 演练 (carry_cta / 红利低波 / sector_rotation 等)

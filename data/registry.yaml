@@ -1,0 +1,5617 @@
+datasets:
+  cn_eq_brokerreport:
+    asset_col: security_codes
+    backend: parquet
+    cache_dir: ../literature/catalog/gangtise
+    date_col: publish_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gangtise
+    table: cn_eq_brokerreport
+    tags:
+    - 研报
+    unique_key:
+    - report_id
+  gild_cn_cm_fut_contract:
+    asset_col: contract_code
+    backend: parquet
+    cache_dir: gild/cn_cm_fut_contract
+    date_col: effective_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_cm_fut_contract
+    tags: []
+    unique_key:
+    - contract_inner_code
+  gild_cn_cm_fut_quote_1d:
+    asset_col: contract_code
+    backend: parquet
+    cache_dir: gild/cn_cm_fut_quote_1d
+    date_col: trade_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_cm_fut_quote_1d
+    tags:
+    - 行情
+    unique_key:
+    - contract_code
+    - trade_date
+  gild_cn_cm_fut_variety:
+    asset_col: trading_code
+    backend: parquet
+    cache_dir: gild/cn_cm_fut_variety
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_cm_fut_variety
+    tags: []
+    unique_key:
+    - variety_inner_code
+  gild_cn_cm_opt_iv:
+    asset_col: contract_code
+    backend: parquet
+    cache_dir: gild/cn_cm_opt_iv
+    date_col: trade_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_cm_opt_iv
+    tags: []
+    unique_key:
+    - trade_date
+    - contract_code
+  gild_cn_eq_basic_static_meta:
+    asset_col: symbol
+    backend: parquet
+    cache_dir: gild/cn_eq_basic/static_meta
+    description: A 股股票基本信息 (中文名 / 行业 / 上市日, OV 形态快照)
+    source: gild
+    table: cn_eq_basic_static_meta
+    tags:
+    - 基本信息
+    - 静态
+    - snapshot
+    unique_key:
+    - symbol
+  gild_cn_eq_fut_member_rank:
+    asset_col: contract_code
+    backend: parquet
+    cache_dir: gild/cn_eq_fut_member_rank
+    date_col: trade_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_fut_member_rank
+    tags: []
+    unique_key:
+    - trade_date
+    - contract_code
+    - indicator_code
+    - rank
+  gild_cn_eq_fut_quote_1d:
+    asset_col: contract_code
+    backend: parquet
+    cache_dir: gild/cn_eq_fut_quote_1d
+    date_col: trade_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_fut_quote_1d
+    tags:
+    - 行情
+    unique_key:
+    - contract_code
+    - trade_date
+  gild_cn_eq_index_basicinfo:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_index_basicinfo
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_index_basicinfo
+    tags:
+    - 基本信息
+    - snapshot
+    unique_key:
+    - secucode
+  gild_cn_eq_index_capflow_1d:
+    asset_col: index_code
+    backend: parquet
+    cache_dir: gild/cn_eq_index_capflow_1d
+    date_col: trading_day
+    description: 指数日资金流 (主力 / 大单 / 中单 / 小单 净流入)
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_index_capflow_1d
+    tags:
+    - daily
+    - 指数
+    - 资金流
+    unique_key:
+    - index_code
+    - trading_day
+  gild_cn_eq_index_members:
+    asset_col: indexcode
+    backend: parquet
+    cache_dir: gild/cn_eq_index_members
+    date_col: indate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_index_members
+    tags:
+    - 指数成分
+    unique_key:
+    - indexcode
+    - stockcode
+    - indate
+  gild_cn_eq_index_quote:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: gild/cn_eq_index_quote
+    date_col: trading_day
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_index_quote
+    tags: []
+    unique_key:
+    - secu_code
+    - trading_day
+  gild_cn_eq_index_static_member_weight_hs300:
+    backend: parquet
+    cache_dir: gild/cn_eq_index/static_member_weight/hs300
+    date_col: adj_date
+    description: HS300 指数成分权重 (按调整日, OOTV 形态)
+    source: gild
+    table: cn_eq_index_static_member_weight
+    tags:
+    - 指数
+    - 成分股
+    - 权重
+    - hs300
+    unique_key:
+    - adj_date
+    - index_code
+    - member_code
+  gild_cn_eq_index_valuation:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: gild/cn_eq_index_valuation
+    date_col: trading_day
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_index_valuation
+    tags: []
+    unique_key:
+    - secu_code
+    - trading_day
+  gild_cn_eq_index_weight:
+    asset_col: indexcode
+    backend: parquet
+    cache_dir: gild/cn_eq_index_weight
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_index_weight
+    tags: []
+    unique_key:
+    - indexcode
+    - stockcode
+    - enddate
+  gild_cn_eq_opt_greeks_1d:
+    asset_col: contract_code
+    backend: parquet
+    cache_dir: gild/cn_eq_opt_greeks_1d
+    date_col: trade_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_opt_greeks_1d
+    tags: []
+    unique_key:
+    - contract_code
+    - trade_date
+  gild_cn_eq_opt_quote_1d:
+    asset_col: contract_code
+    backend: parquet
+    cache_dir: gild/cn_eq_opt_quote_1d
+    date_col: trade_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_opt_quote_1d
+    tags:
+    - 行情
+    unique_key:
+    - contract_code
+    - trade_date
+  gild_cn_eq_stock_adj_factor:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_adj_factor
+    date_col: ex_divi_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_adj_factor
+    tags: []
+    unique_key:
+    - secu_code
+    - ex_divi_date
+  gild_cn_eq_stock_analyst_rating:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_analyst_rating
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_analyst_rating
+    tags: []
+    unique_key:
+    - secucode
+    - enddate
+  gild_cn_eq_stock_analyst_target_price:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_analyst_target_price
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_analyst_target_price
+    tags: []
+    unique_key:
+    - secucode
+    - enddate
+    - statisperiod
+    - statistype
+  gild_cn_eq_stock_basicinfo:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_basicinfo
+    date_col: listeddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_basicinfo
+    tags:
+    - 基本信息
+    - snapshot
+    unique_key:
+    - secucode
+  gild_cn_eq_stock_blocktrade_1d:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_blocktrade_1d
+    date_col: trading_day
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_blocktrade_1d
+    tags: []
+    unique_key:
+    - secu_code
+    - trading_day
+    - serial_number
+  gild_cn_eq_stock_capflow_1d:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_capflow_1d
+    date_col: trading_day
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_capflow_1d
+    tags:
+    - 资金流
+    unique_key:
+    - secu_code
+    - trading_day
+  gild_cn_eq_stock_consensus:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_consensus
+    date_col: caldate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_consensus
+    tags:
+    - 一致预测
+    unique_key:
+    - id
+    - secucode
+  gild_cn_eq_stock_dividinfo:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_dividinfo
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_dividinfo
+    tags: []
+    unique_key:
+    - secucode
+    - enddate
+    - eventprocedure
+  gild_cn_eq_stock_exec_holdings:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_exec_holdings
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_exec_holdings
+    tags: []
+    unique_key:
+    - secucode
+    - enddate
+    - sequencenumber
+  gild_cn_eq_stock_express:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_express
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_express
+    tags: []
+    unique_key:
+    - secucode
+    - enddate
+    - infopubldate
+  gild_cn_eq_stock_fininfo_bs:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_fininfo/bs/MRQ
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_fininfo_bs
+    tags:
+    - 财报
+    unique_key:
+    - enddate
+    - secucode
+  gild_cn_eq_stock_fininfo_bs_mrq_yoy:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_fininfo/bs/MRQ_YOY
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_fininfo_bs_mrq_yoy
+    tags:
+    - 财报
+    unique_key:
+    - enddate
+    - secucode
+  gild_cn_eq_stock_fininfo_cf:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_fininfo/cf/MRQ
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_fininfo_cf
+    tags:
+    - 财报
+    unique_key:
+    - enddate
+    - secucode
+  gild_cn_eq_stock_fininfo_cf_h:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_fininfo/cf/H
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_fininfo_cf_h
+    tags:
+    - 财报
+    unique_key:
+    - enddate
+    - secucode
+  gild_cn_eq_stock_fininfo_cf_h_yoy:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_fininfo/cf/H_YOY
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_fininfo_cf_h_yoy
+    tags:
+    - 财报
+    unique_key:
+    - enddate
+    - secucode
+  gild_cn_eq_stock_fininfo_cf_mrq_yoy:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_fininfo/cf/MRQ_YOY
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_fininfo_cf_mrq_yoy
+    tags:
+    - 财报
+    unique_key:
+    - enddate
+    - secucode
+  gild_cn_eq_stock_fininfo_cf_q:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_fininfo/cf/Q
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_fininfo_cf_q
+    tags:
+    - 财报
+    unique_key:
+    - enddate
+    - secucode
+  gild_cn_eq_stock_fininfo_cf_q_yoy:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_fininfo/cf/Q_YOY
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_fininfo_cf_q_yoy
+    tags:
+    - 财报
+    unique_key:
+    - enddate
+    - secucode
+  gild_cn_eq_stock_fininfo_cf_ttm:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_fininfo/cf/TTM
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_fininfo_cf_ttm
+    tags:
+    - 财报
+    unique_key:
+    - enddate
+    - secucode
+  gild_cn_eq_stock_fininfo_cf_ttm_yoy:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_fininfo/cf/TTM_YOY
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_fininfo_cf_ttm_yoy
+    tags:
+    - 财报
+    unique_key:
+    - enddate
+    - secucode
+  gild_cn_eq_stock_fininfo_fin_derived:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_fininfo/fin_derived
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_fininfo_fin_derived
+    tags:
+    - 财报
+    unique_key:
+    - secucode
+    - enddate
+    - bulletintype
+    - accountingstandards
+    - infopubldate
+  gild_cn_eq_stock_fininfo_is:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_fininfo/is/MRQ
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_fininfo_is
+    tags:
+    - 财报
+    unique_key:
+    - enddate
+    - secucode
+  gild_cn_eq_stock_fininfo_is_h:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_fininfo/is/H
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_fininfo_is_h
+    tags:
+    - 财报
+    unique_key:
+    - enddate
+    - secucode
+  gild_cn_eq_stock_fininfo_is_h_yoy:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_fininfo/is/H_YOY
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_fininfo_is_h_yoy
+    tags:
+    - 财报
+    unique_key:
+    - enddate
+    - secucode
+  gild_cn_eq_stock_fininfo_is_mrq_yoy:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_fininfo/is/MRQ_YOY
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_fininfo_is_mrq_yoy
+    tags:
+    - 财报
+    unique_key:
+    - enddate
+    - secucode
+  gild_cn_eq_stock_fininfo_is_q:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_fininfo/is/Q
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_fininfo_is_q
+    tags:
+    - 财报
+    unique_key:
+    - enddate
+    - secucode
+  gild_cn_eq_stock_fininfo_is_q_yoy:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_fininfo/is/Q_YOY
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_fininfo_is_q_yoy
+    tags:
+    - 财报
+    unique_key:
+    - enddate
+    - secucode
+  gild_cn_eq_stock_fininfo_is_ttm:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_fininfo/is/TTM
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_fininfo_is_ttm
+    tags:
+    - 财报
+    unique_key:
+    - enddate
+    - secucode
+  gild_cn_eq_stock_fininfo_is_ttm_yoy:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_fininfo/is/TTM_YOY
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_fininfo_is_ttm_yoy
+    tags:
+    - 财报
+    unique_key:
+    - enddate
+    - secucode
+  gild_cn_eq_stock_fininfo_notes_bs:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_fininfo/notes_bs
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_fininfo_notes_bs
+    tags:
+    - 财报
+    unique_key:
+    - id
+    - secucode
+  gild_cn_eq_stock_fininfo_notes_is:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_fininfo/notes_is
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_fininfo_notes_is
+    tags:
+    - 财报
+    unique_key:
+    - id
+    - secucode
+  gild_cn_eq_stock_fininfo_wind_bs_mrq:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_fininfo_wind/bs/MRQ
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_fininfo_wind_bs_mrq
+    tags:
+    - 财报
+    unique_key:
+    - secucode
+    - enddate
+    - infopubldate
+  gild_cn_eq_stock_fininfo_wind_bs_mrq_yoy:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_fininfo_wind/bs/MRQ_YOY
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_fininfo_wind_bs_mrq_yoy
+    tags:
+    - 财报
+    unique_key:
+    - secucode
+    - enddate
+    - infopubldate
+  gild_cn_eq_stock_fininfo_wind_cf_mrq:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_fininfo_wind/cf/MRQ
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_fininfo_wind_cf_mrq
+    tags:
+    - 财报
+    unique_key:
+    - secucode
+    - enddate
+    - infopubldate
+  gild_cn_eq_stock_fininfo_wind_cf_mrq_yoy:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_fininfo_wind/cf/MRQ_YOY
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_fininfo_wind_cf_mrq_yoy
+    tags:
+    - 财报
+    unique_key:
+    - secucode
+    - enddate
+    - infopubldate
+  gild_cn_eq_stock_fininfo_wind_cf_q:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_fininfo_wind/cf/Q
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_fininfo_wind_cf_q
+    tags:
+    - 财报
+    unique_key:
+    - secucode
+    - enddate
+    - infopubldate
+  gild_cn_eq_stock_fininfo_wind_cf_q_yoy:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_fininfo_wind/cf/Q_YOY
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_fininfo_wind_cf_q_yoy
+    tags:
+    - 财报
+    unique_key:
+    - secucode
+    - enddate
+    - infopubldate
+  gild_cn_eq_stock_fininfo_wind_cf_ttm:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_fininfo_wind/cf/TTM
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_fininfo_wind_cf_ttm
+    tags:
+    - 财报
+    unique_key:
+    - secucode
+    - enddate
+    - infopubldate
+  gild_cn_eq_stock_fininfo_wind_cf_ttm_yoy:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_fininfo_wind/cf/TTM_YOY
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_fininfo_wind_cf_ttm_yoy
+    tags:
+    - 财报
+    unique_key:
+    - secucode
+    - enddate
+    - infopubldate
+  gild_cn_eq_stock_fininfo_wind_is_mrq:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_fininfo_wind/is/MRQ
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_fininfo_wind_is_mrq
+    tags:
+    - 财报
+    unique_key:
+    - secucode
+    - enddate
+    - infopubldate
+  gild_cn_eq_stock_fininfo_wind_is_mrq_yoy:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_fininfo_wind/is/MRQ_YOY
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_fininfo_wind_is_mrq_yoy
+    tags:
+    - 财报
+    unique_key:
+    - secucode
+    - enddate
+    - infopubldate
+  gild_cn_eq_stock_fininfo_wind_is_q:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_fininfo_wind/is/Q
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_fininfo_wind_is_q
+    tags:
+    - 财报
+    unique_key:
+    - secucode
+    - enddate
+    - infopubldate
+  gild_cn_eq_stock_fininfo_wind_is_q_yoy:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_fininfo_wind/is/Q_YOY
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_fininfo_wind_is_q_yoy
+    tags:
+    - 财报
+    unique_key:
+    - secucode
+    - enddate
+    - infopubldate
+  gild_cn_eq_stock_fininfo_wind_is_ttm:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_fininfo_wind/is/TTM
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_fininfo_wind_is_ttm
+    tags:
+    - 财报
+    unique_key:
+    - secucode
+    - enddate
+    - infopubldate
+  gild_cn_eq_stock_fininfo_wind_is_ttm_yoy:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_fininfo_wind/is/TTM_YOY
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_fininfo_wind_is_ttm_yoy
+    tags:
+    - 财报
+    unique_key:
+    - secucode
+    - enddate
+    - infopubldate
+  gild_cn_eq_stock_freefloat:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_freefloat
+    date_col: changedate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_freefloat
+    tags: []
+    unique_key:
+    - secucode
+    - changedate
+  gild_cn_eq_stock_holdnum:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_holdnum
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_holdnum
+    tags: []
+    unique_key:
+    - secucode
+    - enddate
+  gild_cn_eq_stock_industry:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_industry
+    date_col: infopubldate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_industry
+    tags: []
+    unique_key:
+    - secucode
+    - standard
+    - infopubldate
+  gild_cn_eq_stock_leader_position:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_leader_position
+    date_col: beginningdate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_leader_position
+    tags: []
+    unique_key:
+    - secucode
+    - leadername
+    - positioncode
+    - beginningdate
+  gild_cn_eq_stock_margin_stat_1d:
+    asset_col: null
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_margin_stat_1d
+    date_col: trading_day
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_margin_stat_1d
+    tags: []
+    unique_key:
+    - trading_day
+  gild_cn_eq_stock_price_limit:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_price_limit
+    date_col: trading_day
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_price_limit
+    tags: []
+    unique_key:
+    - secu_code
+    - trading_day
+  gild_cn_eq_stock_quote_1d:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_quote_1d
+    date_col: trading_day
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_quote_1d
+    tags:
+    - 行情
+    unique_key:
+    - secu_code
+    - trading_day
+  gild_cn_eq_stock_reward_stat:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_reward_stat
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_reward_stat
+    tags: []
+    unique_key:
+    - secucode
+    - enddate
+  gild_cn_eq_stock_sharestru:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_sharestru
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_sharestru
+    tags: []
+    unique_key:
+    - secucode
+    - enddate
+  gild_cn_eq_stock_st:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_st
+    date_col: specialtradetime
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_st
+    tags: []
+    unique_key:
+    - secucode
+    - specialtradetime
+    - specialtradetype
+  gild_cn_eq_stock_suppcust:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_suppcust
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_suppcust
+    tags: []
+    unique_key:
+    - secucode
+    - enddate
+    - relationtype
+    - serialnumber
+  gild_cn_eq_stock_suspension:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_suspension
+    date_col: suspenddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_suspension
+    tags: []
+    unique_key:
+    - secucode
+    - suspenddate
+    - suspendtime
+  gild_cn_eq_stock_top10holders:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_top10holders
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_top10holders
+    tags: []
+    unique_key:
+    - secucode
+    - enddate
+    - infotypecode
+    - shno
+  gild_cn_eq_stock_toplist_1d:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_toplist_1d
+    date_col: trading_day
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_toplist_1d
+    tags: []
+    unique_key:
+    - board
+    - secu_code
+    - trading_day
+    - serial_num
+    - stat_type
+  gild_cn_eq_stock_valuation_1d:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_valuation_1d
+    date_col: tradingday
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_valuation_1d
+    tags: []
+    unique_key:
+    - secucode
+    - tradingday
+  gild_cn_fi_ccdc_index:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: gild/cn_fi_ccdc_index
+    date_col: trading_day
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_fi_ccdc_index
+    tags: []
+    unique_key:
+    - secu_code
+    - trading_day
+  gild_cn_fi_index_basicinfo:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: gild/cn_fi_index_basicinfo
+    date_col: pub_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_fi_index_basicinfo
+    tags:
+    - 基本信息
+    - snapshot
+    unique_key:
+    - secu_code
+  gild_cn_fi_index_quote:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: gild/cn_fi_index_quote
+    date_col: trading_day
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_fi_index_quote
+    tags: []
+    unique_key:
+    - secu_code
+    - trading_day
+  gild_cn_fi_rate:
+    asset_col: null
+    backend: parquet
+    cache_dir: gild/cn_fi_rate
+    date_col: end_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_fi_rate
+    tags: []
+    unique_key:
+    - end_date
+    - curve_code
+    - yield_type_code
+    - years_to_maturity
+  gild_cn_fund_asset_allocation:
+    asset_col: fundcode
+    backend: parquet
+    cache_dir: gild/cn_fund_asset_allocation
+    date_col: reportdate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_fund_asset_allocation
+    tags: []
+    unique_key:
+    - fundcode
+    - reportdate
+    - assettypecode
+  gild_cn_fund_basicinfo:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_fund_basicinfo
+    date_col: establishmentdate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_fund_basicinfo
+    tags:
+    - 基本信息
+    - snapshot
+    unique_key:
+    - secucode
+  gild_cn_fund_manager:
+    asset_col: fundcode
+    backend: parquet
+    cache_dir: gild/cn_fund_manager
+    date_col: accessiondate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_fund_manager
+    tags: []
+    unique_key:
+    - fundcode
+    - personalcode
+    - accessiondate
+  gild_cn_fund_nav:
+    asset_col: fundcode
+    backend: parquet
+    cache_dir: gild/cn_fund_nav
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_fund_nav
+    tags: []
+    unique_key:
+    - fundcode
+    - enddate
+  gild_cn_fund_portfolio:
+    asset_col: fundcode
+    backend: parquet
+    cache_dir: gild/cn_fund_portfolio
+    date_col: reportdate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_fund_portfolio
+    tags: []
+    unique_key:
+    - fundcode
+    - reportdate
+    - serialnumber
+  gild_cn_fund_portfolio_detail:
+    asset_col: fundcode
+    backend: parquet
+    cache_dir: gild/cn_fund_portfolio_detail
+    date_col: reportdate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_fund_portfolio_detail
+    tags: []
+    unique_key:
+    - fundcode
+    - reportdate
+    - stockcode
+  gild_cn_fund_share:
+    asset_col: fundcode
+    backend: parquet
+    cache_dir: gild/cn_fund_share
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_fund_share
+    tags: []
+    unique_key:
+    - fundcode
+    - enddate
+    - statperiod
+  gild_cn_fut_wr_stat:
+    asset_col: optioncode
+    backend: parquet
+    cache_dir: gild/cn_fut_wr_stat
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_fut_wr_stat
+    tags: []
+    unique_key:
+    - optioncode
+    - enddate
+    - reportperiod
+  gild_cn_macro_data_key_macro:
+    asset_col: null
+    backend: parquet
+    cache_dir: gild/cn_macro_data
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_macro_data_key_macro
+    tags:
+    - 宏观
+    unique_key:
+    - enddate
+    - reportperiod
+  gild_cn_macro_gdp:
+    asset_col: null
+    backend: parquet
+    cache_dir: gild/cn_macro_gdp
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_macro_gdp
+    tags:
+    - 宏观
+    unique_key:
+    - enddate
+    - reportperiod
+    - adjustmark
+  gild_cn_macro_indicators_meta:
+    asset_col: indicatorcode
+    backend: parquet
+    cache_dir: gild/cn_macro_indicators
+    date_col: begindate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_macro_indicators_meta
+    tags:
+    - 宏观
+    unique_key:
+    - indicatorcode
+  gild_cn_macro_indicators_tree:
+    asset_col: nodecode
+    backend: parquet
+    cache_dir: gild/cn_macro_indicators
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_macro_indicators_tree
+    tags:
+    - 宏观
+    unique_key:
+    - nodecode
+    - versioncode
+    - parentnode
+  gild_cn_macro_key_series:
+    asset_col: indicator_code
+    backend: parquet
+    cache_dir: gild/cn_macro_key_series
+    date_col: end_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_macro_key_series
+    tags:
+    - 宏观
+    unique_key:
+    - indicator_code
+    - end_date
+  gild_cn_macro_price:
+    asset_col: null
+    backend: parquet
+    cache_dir: gild/cn_macro_price
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_macro_price
+    tags:
+    - 宏观
+    unique_key:
+    - enddate
+    - reportperiod
+  gild_hk_eq_index_members:
+    asset_col: indexcode
+    backend: parquet
+    cache_dir: gild/hk_eq_index_members
+    date_col: indate
+    description: ''
+    exchange: HKEX
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_hk_eq_index_members
+    tags:
+    - 指数成分
+    unique_key:
+    - indexcode
+    - stockcode
+    - indate
+  gild_hk_eq_stock_adj_factor:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/hk_eq_stock_adj_factor
+    date_col: exdate
+    description: ''
+    exchange: HKEX
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_hk_eq_stock_adj_factor
+    tags: []
+    unique_key:
+    - secucode
+    - exdate
+  gild_hk_eq_stock_basicinfo:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/hk_eq_stock_basicinfo
+    date_col: listeddate
+    description: ''
+    exchange: HKEX
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_hk_eq_stock_basicinfo
+    tags:
+    - 基本信息
+    - snapshot
+    unique_key:
+    - innercode
+  gild_hk_eq_stock_fininfo_bs:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/hk_eq_stock_fininfo/bs
+    date_col: enddate
+    description: ''
+    exchange: HKEX
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_hk_eq_stock_fininfo_bs
+    tags:
+    - 财报
+    unique_key:
+    - secucode
+    - enddate
+    - projectname
+    - itemname
+    - ifmerged
+    - ifadjusted
+    - periodmark
+  gild_hk_eq_stock_fininfo_cf:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/hk_eq_stock_fininfo/cf
+    date_col: enddate
+    description: ''
+    exchange: HKEX
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_hk_eq_stock_fininfo_cf
+    tags:
+    - 财报
+    unique_key:
+    - secucode
+    - enddate
+    - projectname
+    - itemname
+    - ifmerged
+    - ifadjusted
+    - periodmark
+  gild_hk_eq_stock_fininfo_fin_index:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/hk_eq_stock_fininfo/fin_index
+    date_col: enddate
+    description: ''
+    exchange: HKEX
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_hk_eq_stock_fininfo_fin_index
+    tags:
+    - 财报
+    unique_key:
+    - secucode
+    - enddate
+    - periodmark
+    - ifadjusted
+  gild_hk_eq_stock_fininfo_is:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/hk_eq_stock_fininfo/is
+    date_col: enddate
+    description: ''
+    exchange: HKEX
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_hk_eq_stock_fininfo_is
+    tags:
+    - 财报
+    unique_key:
+    - secucode
+    - enddate
+    - projectname
+    - ifmerged
+    - ifadjusted
+    - periodmark
+  gild_hk_eq_stock_quote_1d:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/hk_eq_stock_quote_1d
+    date_col: tradingday
+    description: ''
+    exchange: HKEX
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_hk_eq_stock_quote_1d
+    tags:
+    - 行情
+    unique_key:
+    - secucode
+    - tradingday
+  gild_hk_eq_stock_valuation_1d:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/hk_eq_stock_valuation_1d
+    date_col: tradingday
+    description: ''
+    exchange: HKEX
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_hk_eq_stock_valuation_1d
+    tags: []
+    unique_key:
+    - secucode
+    - tradingday
+  gild_us_eq_stock_basicinfo:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/us_eq_stock_basicinfo
+    date_col: listeddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_us_eq_stock_basicinfo
+    tags:
+    - 基本信息
+    - snapshot
+    unique_key:
+    - innercode
+  gild_us_eq_stock_quote_1d:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/us_eq_stock_quote_1d
+    date_col: tradingday
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_us_eq_stock_quote_1d
+    tags:
+    - 行情
+    unique_key:
+    - secucode
+    - secumarket
+    - tradingday
+  gogoal_author_acc_eval:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/author_acc_eval
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_author_acc_eval
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_author_honor:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/author_honor
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_author_honor
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_author_info:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/author_info
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_author_info
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_author_rating_eval:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/author_rating_eval
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_author_rating_eval
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_cap_structure:
+    asset_col: stock_code
+    backend: parquet
+    cache_dir: gogoal/cap_structure/cn_eq_cap_structure
+    date_col: declare_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_cap_structure
+    tags: []
+    unique_key:
+    - stock_code
+    - chg_startdate
+    - chg_type
+  gogoal_consensus:
+    asset_col: stock_code
+    backend: parquet
+    cache_dir: gogoal/consensus/cn_eq_consensus
+    date_col: con_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_consensus
+    tags:
+    - 一致预测
+    unique_key:
+    - stock_code
+    - con_date
+    - con_year
+  gogoal_consensus_rating:
+    asset_col: stock_code
+    backend: parquet
+    cache_dir: gogoal/consensus_rating/cn_eq_consensus_rating
+    date_col: con_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_consensus_rating
+    tags:
+    - 一致预测
+    unique_key:
+    - stock_code
+    - con_date
+    - con_year
+  gogoal_consensus_target_price:
+    asset_col: stock_code
+    backend: parquet
+    cache_dir: gogoal/consensus_target_price/cn_eq_consensus_target_price
+    date_col: con_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_consensus_target_price
+    tags:
+    - 一致预测
+    unique_key:
+    - stock_code
+    - con_date
+    - con_year
+  gogoal_core_author:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/core_author
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_core_author
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_crystalball_author:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/crystalball_author
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_crystalball_author
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_distribution:
+    asset_col: stock_code
+    backend: parquet
+    cache_dir: gogoal/distribution/cn_eq_distribution
+    date_col: declare_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_distribution
+    tags: []
+    unique_key:
+    - stock_code
+    - declare_date
+    - distri_year
+    - distridate_type
+    - distri_type
+  gogoal_earnings_adjust:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/earnings_adjust/cn_eq_earnings_adjust
+    date_col: current_create_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_earnings_adjust
+    tags: []
+    unique_key:
+    - report_id
+    - report_year
+    - previous_create_date
+  gogoal_fin_main:
+    asset_col: stock_code
+    backend: parquet
+    cache_dir: gogoal/fin_main/cn_eq_fin_main
+    date_col: declare_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_fin_main
+    tags: []
+    unique_key:
+    - stock_code
+    - report_year
+    - report_quarter
+    - report_type
+  gogoal_gogoal_rating:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/gogoal_rating
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_gogoal_rating
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_idx_constituents:
+    asset_col: stock_code
+    backend: parquet
+    cache_dir: gogoal/idx_constituents/cn_eq_idx_constituents
+    date_col: into_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_idx_constituents
+    tags: []
+    unique_key:
+    - stock_code
+    - into_date
+    - index_code
+  gogoal_indus_categories:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/indus_categories
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_indus_categories
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_indus_constituents:
+    asset_col: stock_code
+    backend: parquet
+    cache_dir: gogoal/indus_constituents/cn_eq_indus_constituents
+    date_col: into_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_indus_constituents
+    tags: []
+    unique_key:
+    - stock_code
+    - into_date
+    - industry_code
+    - standard_code
+  gogoal_new_fortune_author:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/new_fortune_author
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_new_fortune_author
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_organ_info:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/organ_info
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_organ_info
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_perf_express:
+    asset_col: stock_code
+    backend: parquet
+    cache_dir: gogoal/perf_express/cn_eq_perf_express
+    date_col: declare_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_perf_express
+    tags: []
+    unique_key:
+    - stock_code
+    - declare_date
+    - report_year
+    - report_period
+  gogoal_prob_below:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/prob_below/cn_eq_prob_below
+    date_col: declare_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_prob_below
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_prob_excess:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/prob_excess/cn_eq_prob_excess
+    date_col: declare_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_prob_excess
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_rating_adjust:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/rating_adjust/cn_eq_rating_adjust
+    date_col: current_create_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_rating_adjust
+    tags: []
+    unique_key:
+    - report_id
+    - previous_create_date
+  gogoal_rating_compare:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/rating_compare
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_rating_compare
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_report:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/report/cn_eq_report
+    date_col: create_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_report
+    tags:
+    - 研报
+    unique_key:
+    - report_id
+    - report_year
+    - report_quarter
+  gogoal_report_author:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/report_author
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_report_author
+    tags:
+    - 研报
+    unique_key:
+    - stock_code
+  gogoal_report_capital:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/report_capital/cn_eq_report_capital
+    date_col: create_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_report_capital
+    tags:
+    - 研报
+    unique_key:
+    - stock_code
+  gogoal_report_event:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/report_event/cn_eq_report_event
+    date_col: create_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_report_event
+    tags:
+    - 研报
+    unique_key:
+    - stock_code
+  gogoal_report_reliability:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/report_reliability
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_report_reliability
+    tags:
+    - 研报
+    unique_key:
+    - stock_code
+  gogoal_report_type:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/report_type
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_report_type
+    tags:
+    - 研报
+    unique_key:
+    - stock_code
+  gogoal_risk_ann:
+    asset_col: stock_code
+    backend: parquet
+    cache_dir: gogoal/risk_ann/cn_eq_risk_ann
+    date_col: trade_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_risk_ann
+    tags: []
+    unique_key:
+    - stock_code
+    - trade_date
+  gogoal_risk_delisting:
+    asset_col: stock_code
+    backend: parquet
+    cache_dir: gogoal/risk_delisting/cn_eq_risk_delisting
+    date_col: trade_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_risk_delisting
+    tags: []
+    unique_key:
+    - stock_code
+    - trade_date
+  gogoal_risk_dflt:
+    asset_col: stock_code
+    backend: parquet
+    cache_dir: gogoal/risk_dflt/cn_eq_risk_dflt
+    date_col: trade_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_risk_dflt
+    tags: []
+    unique_key:
+    - stock_code
+    - trade_date
+  gogoal_risk_mgmt:
+    asset_col: stock_code
+    backend: parquet
+    cache_dir: gogoal/risk_mgmt/cn_eq_risk_mgmt
+    date_col: trade_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_risk_mgmt
+    tags: []
+    unique_key:
+    - stock_code
+    - trade_date
+  gogoal_risk_perf:
+    asset_col: stock_code
+    backend: parquet
+    cache_dir: gogoal/risk_perf/cn_eq_risk_perf
+    date_col: trade_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_risk_perf
+    tags: []
+    unique_key:
+    - stock_code
+    - trade_date
+  gogoal_sentiment_adjust_speed_citic:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/sentiment_adjust_speed_citic/cn_indus_adjust_speed_citic
+    date_col: con_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_sentiment_adjust_speed_citic
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_sentiment_adjust_speed_idx:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/sentiment_adjust_speed_idx/cn_idx_adjust_speed
+    date_col: con_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_sentiment_adjust_speed_idx
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_sentiment_adjust_speed_sw:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/sentiment_adjust_speed_sw/cn_indus_adjust_speed_sw
+    date_col: con_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_sentiment_adjust_speed_sw
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_sentiment_con_dev:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/sentiment_con_dev/cn_eq_sentiment_con_dev
+    date_col: con_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_sentiment_con_dev
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_sentiment_con_dev_citic:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/sentiment_con_dev_citic/cn_indus_con_dev_citic
+    date_col: con_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_sentiment_con_dev_citic
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_sentiment_con_dev_idx:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/sentiment_con_dev_idx/cn_idx_con_dev
+    date_col: con_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_sentiment_con_dev_idx
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_sentiment_con_dev_roll:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/sentiment_con_dev_roll/cn_eq_sentiment_con_dev_roll
+    date_col: con_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_sentiment_con_dev_roll
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_sentiment_con_dev_roll_citic:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/sentiment_con_dev_roll_citic/cn_indus_con_dev_roll_citic
+    date_col: con_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_sentiment_con_dev_roll_citic
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_sentiment_con_dev_roll_idx:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/sentiment_con_dev_roll_idx/cn_idx_con_dev_roll
+    date_col: con_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_sentiment_con_dev_roll_idx
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_sentiment_con_dev_roll_sw:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/sentiment_con_dev_roll_sw/cn_indus_con_dev_roll_sw
+    date_col: con_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_sentiment_con_dev_roll_sw
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_sentiment_con_dev_sw:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/sentiment_con_dev_sw/cn_indus_con_dev_sw
+    date_col: con_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_sentiment_con_dev_sw
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_sentiment_conf:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/sentiment_conf/cn_eq_sentiment_conf
+    date_col: con_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_sentiment_conf
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_sentiment_conf_citic:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/sentiment_conf_citic/cn_indus_conf_citic
+    date_col: con_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_sentiment_conf_citic
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_sentiment_conf_idx:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/sentiment_conf_idx/cn_idx_conf
+    date_col: con_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_sentiment_conf_idx
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_sentiment_conf_sw:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/sentiment_conf_sw/cn_indus_conf_sw
+    date_col: con_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_sentiment_conf_sw
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_sentiment_const_adjust_citic:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/sentiment_const_adjust_citic/cn_indus_const_adjust_citic
+    date_col: con_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_sentiment_const_adjust_citic
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_sentiment_const_adjust_idx:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/sentiment_const_adjust_idx/cn_idx_const_adjust
+    date_col: con_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_sentiment_const_adjust_idx
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_sentiment_const_adjust_sw:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/sentiment_const_adjust_sw/cn_indus_const_adjust_sw
+    date_col: con_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_sentiment_const_adjust_sw
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_sentiment_diver:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/sentiment_diver/cn_eq_sentiment_diver
+    date_col: con_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_sentiment_diver
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_sentiment_diver_citic:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/sentiment_diver_citic/cn_indus_diver_citic
+    date_col: con_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_sentiment_diver_citic
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_sentiment_diver_idx:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/sentiment_diver_idx/cn_idx_diver
+    date_col: con_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_sentiment_diver_idx
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_sentiment_diver_sw:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/sentiment_diver_sw/cn_indus_diver_sw
+    date_col: con_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_sentiment_diver_sw
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_sentiment_focus:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/sentiment_focus/cn_eq_sentiment_focus
+    date_col: con_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_sentiment_focus
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_sentiment_focus_citic:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/sentiment_focus_citic/cn_indus_focus_citic
+    date_col: con_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_sentiment_focus_citic
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_sentiment_focus_idx:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/sentiment_focus_idx/cn_idx_focus
+    date_col: con_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_sentiment_focus_idx
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_sentiment_focus_sw:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/sentiment_focus_sw/cn_indus_focus_sw
+    date_col: con_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_sentiment_focus_sw
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_sentiment_organ_focus_citic:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/sentiment_organ_focus_citic/cn_indus_organ_focus_citic
+    date_col: con_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_sentiment_organ_focus_citic
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_sentiment_organ_focus_idx:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/sentiment_organ_focus_idx/cn_idx_organ_focus
+    date_col: con_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_sentiment_organ_focus_idx
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_sentiment_organ_focus_sw:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/sentiment_organ_focus_sw/cn_indus_organ_focus_sw
+    date_col: con_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_sentiment_organ_focus_sw
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_sentiment_rating_strength_citic:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/sentiment_rating_strength_citic/cn_indus_rating_strength_citic
+    date_col: con_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_sentiment_rating_strength_citic
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_sentiment_rating_strength_idx:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/sentiment_rating_strength_idx/cn_idx_rating_strength
+    date_col: con_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_sentiment_rating_strength_idx
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_sentiment_rating_strength_sw:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/sentiment_rating_strength_sw/cn_indus_rating_strength_sw
+    date_col: con_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_sentiment_rating_strength_sw
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_stat_rating_adjust_num:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/stat_rating_adjust_num/cn_eq_stat_rating_adjust_num
+    date_col: con_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_stat_rating_adjust_num
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_stat_rating_strength_rank:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/stat_rating_strength_rank/cn_eq_stat_rating_strength_rank
+    date_col: con_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_stat_rating_strength_rank
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_stat_report_extre:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/stat_report_extre/cn_eq_stat_report_extre
+    date_col: con_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_stat_report_extre
+    tags:
+    - 研报
+    unique_key:
+    - stock_code
+  gogoal_stat_report_num:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/stat_report_num/cn_eq_stat_report_num
+    date_col: con_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_stat_report_num
+    tags:
+    - 研报
+    unique_key:
+    - stock_code
+  gogoal_stk_daily:
+    asset_col: stock_code
+    backend: parquet
+    cache_dir: gogoal/stk_daily/cn_eq_stk_daily
+    date_col: trade_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_stk_daily
+    tags: []
+    unique_key:
+    - stock_code
+    - trade_date
+  gogoal_stk_info:
+    asset_col: stock_code
+    backend: parquet
+    cache_dir: gogoal/stk_info
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_stk_info
+    tags: []
+    unique_key:
+    - stock_code
+    - is_valid
+  gogoal_target_price_adjust:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/target_price_adjust/cn_eq_target_price_adjust
+    date_col: current_create_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_target_price_adjust
+    tags: []
+    unique_key:
+    - stock_code
+  gogoal_trade_date:
+    asset_col: null
+    backend: parquet
+    cache_dir: gogoal/trade_date
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_trade_date
+    tags: []
+    unique_key:
+    - stock_code
+  ifind_cn_eq_index_basicinfo:
+    asset_col: thscode
+    backend: parquet
+    cache_dir: ifind/cn_eq_index_basicinfo
+    date_col: base_period
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ifind
+    table: ifind_cn_eq_index_basicinfo
+    tags:
+    - 基本信息
+    - snapshot
+    unique_key:
+    - thscode
+  ifind_cn_eq_index_valuation:
+    asset_col: index_code
+    backend: parquet
+    cache_dir: ifind/cn_eq_index_valuation
+    date_col: trade_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ifind
+    table: ifind_cn_eq_index_valuation
+    tags: []
+    unique_key:
+    - index_code
+    - trade_date
+  ifind_cn_eq_stock_basicinfo:
+    asset_col: thscode
+    backend: parquet
+    cache_dir: ifind/cn_eq_stock_basicinfo
+    date_col: ipo_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ifind
+    table: ifind_cn_eq_stock_basicinfo
+    tags:
+    - 基本信息
+    - snapshot
+    unique_key:
+    - thscode
+  ifind_cn_eq_stock_fininfo_bs:
+    asset_col: thscode
+    backend: parquet
+    cache_dir: ifind/cn_eq_stock_fininfo/bs/MRQ
+    date_col: time
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ifind
+    table: ifind_cn_eq_stock_fininfo_bs
+    tags:
+    - 财报
+    unique_key:
+    - time
+    - thscode
+  ifind_cn_eq_stock_fininfo_cf:
+    asset_col: thscode
+    backend: parquet
+    cache_dir: ifind/cn_eq_stock_fininfo/cf/MRQ
+    date_col: time
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ifind
+    table: ifind_cn_eq_stock_fininfo_cf
+    tags:
+    - 财报
+    unique_key:
+    - time
+    - thscode
+  ifind_cn_eq_stock_fininfo_is:
+    asset_col: thscode
+    backend: parquet
+    cache_dir: ifind/cn_eq_stock_fininfo/is/MRQ
+    date_col: time
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ifind
+    table: ifind_cn_eq_stock_fininfo_is
+    tags:
+    - 财报
+    unique_key:
+    - time
+    - thscode
+  ifind_cn_eq_stock_fininfo_notes:
+    asset_col: thscode
+    backend: parquet
+    cache_dir: ifind/cn_eq_stock_fininfo/notes/MRQ
+    date_col: time
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ifind
+    table: ifind_cn_eq_stock_fininfo_notes
+    tags:
+    - 财报
+    unique_key:
+    - time
+    - thscode
+  ifind_cn_fund_basicinfo:
+    asset_col: thscode
+    backend: parquet
+    cache_dir: ifind/cn_fund_basicinfo
+    date_col: establishment_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ifind
+    table: ifind_cn_fund_basicinfo
+    tags:
+    - 基本信息
+    - snapshot
+    unique_key:
+    - thscode
+  ifind_edb_data:
+    asset_col: code
+    backend: parquet
+    cache_dir: ifind/edb_data
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '**/*.parquet'
+    source: ifind
+    table: ifind_edb_data
+    tags:
+    - 宏观
+    unique_key:
+    - code
+    - date
+  internal_barra_exposures:
+    asset_col: symbol
+    backend: parquet
+    cache_dir: internal/barra/exposures
+    date_col: trade_date
+    description: Barra 风格因子暴露 (10 风格, 内部计算)
+    source: internal
+    table: barra_exposures
+    tags:
+    - barra
+    - 风格
+    - 暴露
+    - 内部
+    unique_key:
+    - trade_date
+    - symbol
+    - factor
+  internal_cn_eq_barra_cne6_factor_covariance:
+    asset_col: null
+    backend: parquet
+    cache_dir: internal/cn_eq_barra_cne6/factor_covariance
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: internal
+    table: internal_cn_eq_barra_cne6_factor_covariance
+    tags:
+    - barra
+    - 风格
+    unique_key: []
+  internal_cn_eq_barra_cne6_factor_exposure:
+    asset_col: null
+    backend: parquet
+    cache_dir: internal/cn_eq_barra_cne6/factor_exposure
+    date_col: trade_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '**/*.parquet'
+    source: internal
+    table: internal_cn_eq_barra_cne6_factor_exposure
+    tags:
+    - barra
+    - 风格
+    unique_key:
+    - trade_date
+  internal_cn_eq_barra_cne6_factor_returns:
+    asset_col: null
+    backend: parquet
+    cache_dir: internal/cn_eq_barra_cne6/factor_returns
+    date_col: trade_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: internal
+    table: internal_cn_eq_barra_cne6_factor_returns
+    tags:
+    - barra
+    - 风格
+    unique_key:
+    - trade_date
+  internal_cn_eq_barra_cne6_regression_stats:
+    asset_col: null
+    backend: parquet
+    cache_dir: internal/cn_eq_barra_cne6/regression_stats
+    date_col: trade_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '**/*.parquet'
+    source: internal
+    table: internal_cn_eq_barra_cne6_regression_stats
+    tags:
+    - barra
+    - 风格
+    unique_key:
+    - trade_date
+  internal_cn_eq_barra_cne6_residuals:
+    asset_col: null
+    backend: parquet
+    cache_dir: internal/cn_eq_barra_cne6/residuals
+    date_col: trade_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: internal
+    table: internal_cn_eq_barra_cne6_residuals
+    tags:
+    - barra
+    - 风格
+    unique_key:
+    - trade_date
+  internal_cn_eq_barra_cne6_specific_risk:
+    asset_col: null
+    backend: parquet
+    cache_dir: internal/cn_eq_barra_cne6/specific_risk
+    date_col: trade_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: internal
+    table: internal_cn_eq_barra_cne6_specific_risk
+    tags:
+    - barra
+    - 风格
+    unique_key:
+    - trade_date
+  manual_cn_eq_stock_mktinfo_1min:
+    asset_col: ts_code
+    backend: parquet
+    cache_dir: manual/cn_eq_stock_mktinfo_1min
+    date_col: trade_time
+    description: A 股 1 分钟 OHLCV 行情 (三方手动下载, 无源, 冻结快照, 2010~2026 ~38GB)
+    exchange: null
+    fields: null
+    partition_pattern: '{year}/{date}.parquet'
+    source: manual
+    table: manual_cn_eq_stock_mktinfo_1min
+    tags:
+    - 行情
+    - 高频
+    - 手动
+    - 无源
+    unique_key:
+    - ts_code
+    - trade_time
+  mysteel_cn_spot_i_arrival:
+    asset_col: index_code
+    backend: parquet
+    cache_dir: mysteel/cn_spot_i/arrival
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: mysteel
+    table: mysteel_cn_spot_i_arrival
+    tags: []
+    unique_key:
+    - index_code
+    - date
+  mysteel_cn_spot_i_basis:
+    asset_col: index_code
+    backend: parquet
+    cache_dir: mysteel/cn_spot_i/basis
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: mysteel
+    table: mysteel_cn_spot_i_basis
+    tags: []
+    unique_key:
+    - index_code
+    - date
+  mysteel_cn_spot_i_margin:
+    asset_col: index_code
+    backend: parquet
+    cache_dir: mysteel/cn_spot_i/margin
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: mysteel
+    table: mysteel_cn_spot_i_margin
+    tags: []
+    unique_key:
+    - index_code
+    - date
+  mysteel_cn_spot_i_price:
+    asset_col: index_code
+    backend: parquet
+    cache_dir: mysteel/cn_spot_i/price
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: mysteel
+    table: mysteel_cn_spot_i_price
+    tags: []
+    unique_key:
+    - index_code
+    - date
+  mysteel_cn_spot_i_shipment:
+    asset_col: index_code
+    backend: parquet
+    cache_dir: mysteel/cn_spot_i/shipment
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: mysteel
+    table: mysteel_cn_spot_i_shipment
+    tags: []
+    unique_key:
+    - index_code
+    - date
+  mysteel_cn_spot_i_shipping_out:
+    asset_col: index_code
+    backend: parquet
+    cache_dir: mysteel/cn_spot_i/shipping_out
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: mysteel
+    table: mysteel_cn_spot_i_shipping_out
+    tags: []
+    unique_key:
+    - index_code
+    - date
+  mysteel_cn_spot_i_steel_mill:
+    asset_col: index_code
+    backend: parquet
+    cache_dir: mysteel/cn_spot_i/steel_mill
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: mysteel
+    table: mysteel_cn_spot_i_steel_mill
+    tags: []
+    unique_key:
+    - index_code
+    - date
+  mysteel_cn_spot_l_price:
+    asset_col: index_code
+    backend: parquet
+    cache_dir: mysteel/cn_spot_l/price
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: mysteel
+    table: mysteel_cn_spot_l_price
+    tags: []
+    unique_key:
+    - index_code
+    - date
+  mysteel_cn_spot_ma_freight:
+    asset_col: index_code
+    backend: parquet
+    cache_dir: mysteel/cn_spot_ma/freight
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: mysteel
+    table: mysteel_cn_spot_ma_freight
+    tags: []
+    unique_key:
+    - index_code
+    - date
+  mysteel_cn_spot_ma_price:
+    asset_col: index_code
+    backend: parquet
+    cache_dir: mysteel/cn_spot_ma/price
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: mysteel
+    table: mysteel_cn_spot_ma_price
+    tags: []
+    unique_key:
+    - index_code
+    - date
+  mysteel_cn_spot_pg_price:
+    asset_col: index_code
+    backend: parquet
+    cache_dir: mysteel/cn_spot_pg/price
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: mysteel
+    table: mysteel_cn_spot_pg_price
+    tags: []
+    unique_key:
+    - index_code
+    - date
+  mysteel_cn_spot_rb_price:
+    asset_col: index_code
+    backend: parquet
+    cache_dir: mysteel/cn_spot_rb/price
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: mysteel
+    table: mysteel_cn_spot_rb_price
+    tags: []
+    unique_key:
+    - index_code
+    - date
+  mysteel_cn_spot_sa_basis:
+    asset_col: index_code
+    backend: parquet
+    cache_dir: mysteel/cn_spot_sa/basis
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: mysteel
+    table: mysteel_cn_spot_sa_basis
+    tags: []
+    unique_key:
+    - index_code
+    - date
+  mysteel_cn_spot_sa_inventory:
+    asset_col: index_code
+    backend: parquet
+    cache_dir: mysteel/cn_spot_sa/inventory
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: mysteel
+    table: mysteel_cn_spot_sa_inventory
+    tags: []
+    unique_key:
+    - index_code
+    - date
+  mysteel_cn_spot_sa_price:
+    asset_col: index_code
+    backend: parquet
+    cache_dir: mysteel/cn_spot_sa/price
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: mysteel
+    table: mysteel_cn_spot_sa_price
+    tags: []
+    unique_key:
+    - index_code
+    - date
+  mysteel_cn_spot_ta_inventory:
+    asset_col: index_code
+    backend: parquet
+    cache_dir: mysteel/cn_spot_ta/inventory
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: mysteel
+    table: mysteel_cn_spot_ta_inventory
+    tags: []
+    unique_key:
+    - index_code
+    - date
+  mysteel_cn_spot_ta_margin:
+    asset_col: index_code
+    backend: parquet
+    cache_dir: mysteel/cn_spot_ta/margin
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: mysteel
+    table: mysteel_cn_spot_ta_margin
+    tags: []
+    unique_key:
+    - index_code
+    - date
+  ricequant_financials_income:
+    asset_col: order_book_id
+    backend: parquet
+    cache_dir: ricequant/financials/income
+    date_col: report_date
+    description: 财报利润表 (季度披露, OTIV 形态; 防未来信息走 PIT 视图按 announce_date 切)
+    fields:
+    - report_date
+    - announce_date
+    - order_book_id
+    - revenue
+    - operating_revenue
+    - net_profit
+    - gross_profit
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: financials_income
+    tags:
+    - 财报
+    - 季度
+    - 利润表
+    - OTIV
+    unique_key:
+    - report_date
+    - order_book_id
+  rq_cn_cb_accrued_interest:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cb_accrued_interest
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cb_accrued_interest
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cb_call_announcement:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cb_call_announcement
+    date_col: info_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cb_call_announcement
+    tags: []
+    unique_key:
+    - secu_code
+  rq_cn_cb_call_info:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cb_call_info
+    date_col: info_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cb_call_info
+    tags: []
+    unique_key:
+    - secu_code
+  rq_cn_cb_cash_flow:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cb_cash_flow
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cb_cash_flow
+    tags: []
+    unique_key:
+    - secu_code
+  rq_cn_cb_close_price_1d:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cb_close_price_1d
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cb_close_price_1d
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cb_conversion_info:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cb_conversion_info
+    date_col: info_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cb_conversion_info
+    tags: []
+    unique_key:
+    - secu_code
+  rq_cn_cb_conversion_price:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cb_conversion_price
+    date_col: info_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cb_conversion_price
+    tags: []
+    unique_key:
+    - secu_code
+  rq_cn_cb_coupon_rate:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cb_coupon_rate
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cb_coupon_rate
+    tags: []
+    unique_key:
+    - secu_code
+  rq_cn_cb_credit_rating:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cb_credit_rating
+    date_col: info_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cb_credit_rating
+    tags: []
+    unique_key:
+    - secu_code
+  rq_cn_cb_indicators_1d:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cb_indicators_1d
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cb_indicators_1d
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cb_industry:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cb_industry
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cb_industry
+    tags: []
+    unique_key:
+    - secu_code
+  rq_cn_cb_instrument:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cb_instrument
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cb_instrument
+    tags: []
+    unique_key:
+    - order_book_id
+  rq_cn_cb_put_info:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cb_put_info
+    date_col: info_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cb_put_info
+    tags: []
+    unique_key:
+    - secu_code
+  rq_cn_cb_quote_1d:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cb_quote_1d
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cb_quote_1d
+    tags:
+    - 行情
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cb_std_discount:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cb_std_discount
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cb_std_discount
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cs_abnormal:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_abnormal
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_abnormal
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cs_abnormal_detail:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_abnormal_detail
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_abnormal_detail
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cs_adj_factor:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_adj_factor
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_adj_factor
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cs_allotment:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_allotment
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_allotment
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cs_announcement:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_announcement
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_announcement
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cs_auction_1d:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_auction_1d
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_auction_1d
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cs_audit_opinion:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_audit_opinion
+    date_col: quarter
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_audit_opinion
+    tags: []
+    unique_key:
+    - secu_code
+    - quarter
+  rq_cn_cs_basic_info:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_basic_info
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_basic_info
+    tags: []
+    unique_key:
+    - secu_code
+  rq_cn_cs_block_trade:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_block_trade
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_block_trade
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cs_buy_back:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_buy_back
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_buy_back
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cs_capital_flow_1d:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_capital_flow_1d
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_capital_flow_1d
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cs_concept:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_concept
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_concept
+    tags: []
+    unique_key:
+    - secu_code
+  rq_cn_cs_connect_1d:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_connect_1d
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_connect_1d
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cs_connect_holding:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_connect_holding
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_connect_holding
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cs_connect_quota_hk_to_sh:
+    asset_col: null
+    backend: parquet
+    cache_dir: ricequant/cn_cs_connect_quota_hk_to_sh
+    date_col: datetime
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_connect_quota_hk_to_sh
+    tags: []
+    unique_key: []
+  rq_cn_cs_connect_quota_hk_to_sz:
+    asset_col: null
+    backend: parquet
+    cache_dir: ricequant/cn_cs_connect_quota_hk_to_sz
+    date_col: datetime
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_connect_quota_hk_to_sz
+    tags: []
+    unique_key: []
+  rq_cn_cs_connect_quota_sh_to_hk:
+    asset_col: null
+    backend: parquet
+    cache_dir: ricequant/cn_cs_connect_quota_sh_to_hk
+    date_col: datetime
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_connect_quota_sh_to_hk
+    tags: []
+    unique_key: []
+  rq_cn_cs_connect_quota_sz_to_hk:
+    asset_col: null
+    backend: parquet
+    cache_dir: ricequant/cn_cs_connect_quota_sz_to_hk
+    date_col: datetime
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_connect_quota_sz_to_hk
+    tags: []
+    unique_key: []
+  rq_cn_cs_consensus_change:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_consensus_change
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_consensus_change
+    tags:
+    - 一致预测
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cs_consensus_comp:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_consensus_comp
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_consensus_comp
+    tags:
+    - 一致预测
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cs_consensus_exceed:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_consensus_exceed
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_consensus_exceed
+    tags:
+    - 一致预测
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cs_consensus_indicator:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_consensus_indicator
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_consensus_indicator
+    tags:
+    - 一致预测
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cs_consensus_momentum:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_consensus_momentum
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_consensus_momentum
+    tags:
+    - 一致预测
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cs_consensus_price:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_consensus_price
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_consensus_price
+    tags:
+    - 一致预测
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cs_dividend:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_dividend
+    date_col: ex_dividend_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_dividend
+    tags: []
+    unique_key:
+    - secu_code
+    - ex_dividend_date
+  rq_cn_cs_dividend_amount:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_dividend_amount
+    date_col: quarter
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_dividend_amount
+    tags: []
+    unique_key:
+    - secu_code
+    - quarter
+  rq_cn_cs_dividend_info:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_dividend_info
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_dividend_info
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cs_factor_financial_1d:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_factor_financial_1d
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_factor_financial_1d
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cs_factor_profitability_1d:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_factor_profitability_1d
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_factor_profitability_1d
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cs_factor_technical_1d:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_factor_technical_1d
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_factor_technical_1d
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cs_factor_valuation_1d:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_factor_valuation_1d
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_factor_valuation_1d
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cs_fin_bs_all:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_fin/bs/ALL
+    date_col: quarter
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_fin_bs_all
+    tags: []
+    unique_key:
+    - secu_code
+    - quarter
+    - info_date
+  rq_cn_cs_fin_bs_mrq:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_fin/bs/MRQ
+    date_col: quarter
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_fin_bs_mrq
+    tags: []
+    unique_key:
+    - secu_code
+    - quarter
+  rq_cn_cs_fin_cf_mrq:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_fin/cf/MRQ
+    date_col: quarter
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_fin_cf_mrq
+    tags: []
+    unique_key:
+    - secu_code
+    - quarter
+  rq_cn_cs_fin_is_all:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_fin/is/ALL
+    date_col: quarter
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_fin_is_all
+    tags: []
+    unique_key:
+    - secu_code
+    - quarter
+    - info_date
+  rq_cn_cs_fin_is_mrq:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_fin/is/MRQ
+    date_col: quarter
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_fin_is_mrq
+    tags: []
+    unique_key:
+    - secu_code
+    - quarter
+  rq_cn_cs_fin_pit:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_fin_pit
+    date_col: quarter
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_fin_pit
+    tags: []
+    unique_key:
+    - secu_code
+    - quarter
+  rq_cn_cs_holder_number:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_holder_number
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_holder_number
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cs_incentive_plan:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_incentive_plan
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_incentive_plan
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cs_industry:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_industry
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_industry
+    tags: []
+    unique_key:
+    - secu_code
+  rq_cn_cs_industry_change:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_industry_change
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_industry_change
+    tags: []
+    unique_key:
+    - secu_code
+  rq_cn_cs_industry_sws:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_industry_sws
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_industry_sws
+    tags: []
+    unique_key:
+    - secu_code
+  rq_cn_cs_industry_zx:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_industry_zx
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_industry_zx
+    tags: []
+    unique_key:
+    - secu_code
+  rq_cn_cs_instrument:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_instrument
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_instrument
+    tags: []
+    unique_key:
+    - order_book_id
+  rq_cn_cs_investor_ra:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_investor_ra
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_investor_ra
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cs_leader_shares:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_leader_shares
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_leader_shares
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cs_main_shareholder:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_main_shareholder
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_main_shareholder
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cs_margin_1d:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_margin_1d
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_margin_1d
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cs_margin_eligible:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_margin_eligible
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_margin_eligible
+    tags: []
+    unique_key:
+    - secu_code
+  rq_cn_cs_margin_stocks:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_margin_stocks
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_margin_stocks
+    tags: []
+    unique_key:
+    - secu_code
+  rq_cn_cs_open_auction:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_open_auction
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_open_auction
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cs_performance:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_performance
+    date_col: info_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_performance
+    tags: []
+    unique_key:
+    - secu_code
+    - info_date
+  rq_cn_cs_private_placement:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_private_placement
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_private_placement
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cs_quote_1d:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_quote_1d
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_quote_1d
+    tags:
+    - 行情
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cs_restricted_shares:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_restricted_shares
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_restricted_shares
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cs_share_transformation:
+    asset_col: null
+    backend: parquet
+    cache_dir: ricequant/cn_cs_share_transformation
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_share_transformation
+    tags: []
+    unique_key: []
+  rq_cn_cs_shares_1d:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_shares_1d
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_shares_1d
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cs_special_treatment:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_special_treatment
+    date_col: info_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_special_treatment
+    tags: []
+    unique_key:
+    - secu_code
+  rq_cn_cs_split:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_split
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_split
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cs_st:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_st
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_st
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cs_staff_count:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_staff_count
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_staff_count
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cs_suspended_1d:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_suspended_1d
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_suspended_1d
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cs_symbol_change:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_symbol_change
+    date_col: info_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_symbol_change
+    tags: []
+    unique_key:
+    - secu_code
+  rq_cn_cs_turnover_1d:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_turnover_1d
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_turnover_1d
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_cs_vwap_1d:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_vwap_1d
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_cs_vwap_1d
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_etf_instrument:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_etf_instrument
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_etf_instrument
+    tags: []
+    unique_key:
+    - order_book_id
+  rq_cn_fund_instrument:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_fund_instrument
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_fund_instrument
+    tags: []
+    unique_key:
+    - order_book_id
+  rq_cn_fund_nav:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_fund_nav
+    date_col: datetime
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_fund_nav
+    tags: []
+    unique_key:
+    - secu_code
+  rq_cn_fut_commission_margin:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_fut_commission_margin
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_fut_commission_margin
+    tags: []
+    unique_key:
+    - secu_code
+  rq_cn_fut_dividend_point:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_fut_dividend_point
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_fut_dividend_point
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_fut_dominant:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_fut_dominant
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_fut_dominant
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_fut_dominant_quote_1d:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_fut_dominant_quote_1d
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_fut_dominant_quote_1d
+    tags:
+    - 行情
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_fut_ex_factor:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_fut_ex_factor
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_fut_ex_factor
+    tags: []
+    unique_key:
+    - secu_code
+  rq_cn_fut_exchange_daily:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_fut_exchange_daily
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_fut_exchange_daily
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_fut_instrument:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_fut_instrument
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_fut_instrument
+    tags: []
+    unique_key:
+    - order_book_id
+  rq_cn_fut_multiplier:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_fut_multiplier
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_fut_multiplier
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_fut_roll_yield_1d:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_fut_roll_yield_1d
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_fut_roll_yield_1d
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_fut_warehouse:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_fut_warehouse
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_fut_warehouse
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_indx_component:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_indx_component
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_indx_component
+    tags: []
+    unique_key:
+    - secu_code
+    - index_id
+    - date
+  rq_cn_indx_factor_exposure:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_indx_factor_exposure
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_indx_factor_exposure
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_indx_indicator:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_indx_indicator
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_indx_indicator
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_indx_instrument:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_indx_instrument
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_indx_instrument
+    tags: []
+    unique_key:
+    - order_book_id
+  rq_cn_indx_quote_1d:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_indx_quote_1d
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_indx_quote_1d
+    tags:
+    - 行情
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_indx_weight:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_indx_weight
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_indx_weight
+    tags: []
+    unique_key:
+    - secu_code
+    - index_id
+    - date
+  rq_cn_indx_weight_ex_000016:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_indx_weight_ex_000016
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_indx_weight_ex_000016
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_indx_weight_ex_000300:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_indx_weight_ex_000300
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_indx_weight_ex_000300
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_indx_weight_ex_000688:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_indx_weight_ex_000688
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_indx_weight_ex_000688
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_indx_weight_ex_000852:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_indx_weight_ex_000852
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_indx_weight_ex_000852
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_indx_weight_ex_000905:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_indx_weight_ex_000905
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_indx_weight_ex_000905
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_lof_instrument:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_lof_instrument
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_lof_instrument
+    tags: []
+    unique_key:
+    - order_book_id
+  rq_cn_macro_shibor:
+    asset_col: null
+    backend: parquet
+    cache_dir: ricequant/cn_macro_shibor
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_macro_shibor
+    tags:
+    - 宏观
+    unique_key: []
+  rq_cn_macro_yield_curve:
+    asset_col: null
+    backend: parquet
+    cache_dir: ricequant/cn_macro_yield_curve
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_macro_yield_curve
+    tags:
+    - 宏观
+    unique_key: []
+  rq_cn_opt_instrument:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_opt_instrument
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_opt_instrument
+    tags: []
+    unique_key:
+    - order_book_id
+  rq_cn_opt_property:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_opt_property
+    date_col: trading_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_opt_property
+    tags: []
+    unique_key:
+    - secu_code
+  rq_cn_opt_quote_1d:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_opt_quote_1d
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_opt_quote_1d
+    tags:
+    - 行情
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_reits_instrument:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_reits_instrument
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_reits_instrument
+    tags: []
+    unique_key:
+    - order_book_id
+  rq_cn_repo_instrument:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_repo_instrument
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_repo_instrument
+    tags: []
+    unique_key:
+    - order_book_id
+  rq_cn_risk_factor_exposure_1d:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_risk_factor_exposure_1d
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_risk_factor_exposure_1d
+    tags: []
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_spot_instrument:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_spot_instrument
+    date_col: null
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_spot_instrument
+    tags: []
+    unique_key:
+    - order_book_id
+  rq_cn_spot_quote_1d:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_spot_quote_1d
+    date_col: date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_spot_quote_1d
+    tags:
+    - 行情
+    unique_key:
+    - secu_code
+    - date
+  rq_cn_trading_calendar:
+    asset_col: null
+    backend: parquet
+    cache_dir: ricequant/cn_trading_calendar
+    date_col: trading_date
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: rq_cn_trading_calendar
+    tags: []
+    unique_key: []
+  tushare_daily:
+    asset_col: ts_code
+    backend: parquet
+    cache_dir: tushare/daily
+    date_col: trade_date
+    description: A 股日线行情 (开高低收量额, 复权口径)
+    exchange: cn_eq
+    fields:
+    - trade_date
+    - ts_code
+    - open
+    - high
+    - low
+    - close
+    - vol
+    - amount
+    partition_pattern: '{year}.parquet'
+    source: tushare
+    table: daily
+    tags:
+    - 行情
+    - daily
+    - A股
+    unique_key:
+    - trade_date
+    - ts_code
+  tushare_limit_list:
+    asset_col: ts_code
+    backend: parquet
+    cache_dir: tushare/limit_list
+    date_col: trade_date
+    description: 涨跌停异动 (一日多记录, OTTV 形态)
+    exchange: cn_eq
+    partition_pattern: '{year}.parquet'
+    source: tushare
+    table: limit_list
+    tags:
+    - 事件
+    - 异动
+    - intraday
+    unique_key:
+    - trade_date
+    - ts_code
+    - limit_status
+  wind_cn_eq_index_valinfo:
+    asset_col: wind_code
+    backend: parquet
+    cache_dir: wind/cn_eq_index_valinfo
+    date_col: trade_dt
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '**/*.parquet'
+    source: wind
+    table: wind_cn_eq_index_valinfo
+    tags: []
+    unique_key:
+    - wind_code
+    - trade_dt
+  wind_cn_eq_index_wanda:
+    asset_col: wind_code
+    backend: parquet
+    cache_dir: wind/cn_eq_index_wanda
+    date_col: trade_dt
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: wind
+    table: wind_cn_eq_index_wanda
+    tags: []
+    unique_key:
+    - wind_code
+    - trade_dt
+  wind_cn_eq_opt_iv_1d:
+    asset_col: contract_id
+    backend: parquet
+    cache_dir: wind/cn_eq_opt_iv_1d
+    date_col: trade_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: wind
+    table: wind_cn_eq_opt_iv_1d
+    tags: []
+    unique_key:
+    - trade_date
+    - contract_id
+    - vol_type
+    - term
+  wind_cn_eq_opt_valuation_1d:
+    asset_col: wind_code
+    backend: parquet
+    cache_dir: wind/cn_eq_opt_valuation_1d
+    date_col: trade_date
+    description: ''
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: wind
+    table: wind_cn_eq_opt_valuation_1d
+    tags: []
+    unique_key:
+    - trade_date
+    - wind_code
+  wind_cn_eq_stock_consensus:
+    asset_col: wind_code
+    backend: parquet
+    cache_dir: wind/cn_eq_stock_consensus
+    date_col: est_dt
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: wind
+    table: wind_cn_eq_stock_consensus
+    tags:
+    - 一致预测
+    unique_key:
+    - wind_code
+    - est_dt
+    - est_report_dt
+    - consen_data_cycle_typ
+  wind_cn_eq_stock_finderiv:
+    asset_col: s_info_compcode
+    backend: parquet
+    cache_dir: wind/cn_eq_stock_finderiv
+    date_col: enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: wind
+    table: wind_cn_eq_stock_finderiv
+    tags: []
+    unique_key:
+    - s_info_compcode
+    - begindate
+    - enddate
+    - statement_type
+    - report_type
+  wind_cn_eq_stock_fininfo_bs:
+    asset_col: wind_code
+    backend: parquet
+    cache_dir: wind/cn_eq_stock_fininfo/bs/MRQ
+    date_col: report_period
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: wind
+    table: wind_cn_eq_stock_fininfo_bs
+    tags:
+    - 财报
+    unique_key:
+    - wind_code
+    - report_period
+    - statement_type
+  wind_cn_eq_stock_fininfo_bs_mrq_yoy:
+    asset_col: wind_code
+    backend: parquet
+    cache_dir: wind/cn_eq_stock_fininfo/bs/MRQ_YOY
+    date_col: report_period
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: wind
+    table: wind_cn_eq_stock_fininfo_bs_mrq_yoy
+    tags:
+    - 财报
+    unique_key:
+    - wind_code
+    - report_period
+  wind_cn_eq_stock_fininfo_cf:
+    asset_col: wind_code
+    backend: parquet
+    cache_dir: wind/cn_eq_stock_fininfo/cf/MRQ
+    date_col: report_period
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: wind
+    table: wind_cn_eq_stock_fininfo_cf
+    tags:
+    - 财报
+    unique_key:
+    - wind_code
+    - report_period
+    - statement_type
+  wind_cn_eq_stock_fininfo_cf_h:
+    asset_col: wind_code
+    backend: parquet
+    cache_dir: wind/cn_eq_stock_fininfo/cf/H
+    date_col: report_period
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: wind
+    table: wind_cn_eq_stock_fininfo_cf_h
+    tags:
+    - 财报
+    unique_key:
+    - wind_code
+    - report_period
+  wind_cn_eq_stock_fininfo_cf_h_yoy:
+    asset_col: wind_code
+    backend: parquet
+    cache_dir: wind/cn_eq_stock_fininfo/cf/H_YOY
+    date_col: report_period
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: wind
+    table: wind_cn_eq_stock_fininfo_cf_h_yoy
+    tags:
+    - 财报
+    unique_key:
+    - wind_code
+    - report_period
+  wind_cn_eq_stock_fininfo_cf_mrq_yoy:
+    asset_col: wind_code
+    backend: parquet
+    cache_dir: wind/cn_eq_stock_fininfo/cf/MRQ_YOY
+    date_col: report_period
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: wind
+    table: wind_cn_eq_stock_fininfo_cf_mrq_yoy
+    tags:
+    - 财报
+    unique_key:
+    - wind_code
+    - report_period
+  wind_cn_eq_stock_fininfo_cf_q:
+    asset_col: wind_code
+    backend: parquet
+    cache_dir: wind/cn_eq_stock_fininfo/cf/Q
+    date_col: report_period
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: wind
+    table: wind_cn_eq_stock_fininfo_cf_q
+    tags:
+    - 财报
+    unique_key:
+    - wind_code
+    - report_period
+  wind_cn_eq_stock_fininfo_cf_q_yoy:
+    asset_col: wind_code
+    backend: parquet
+    cache_dir: wind/cn_eq_stock_fininfo/cf/Q_YOY
+    date_col: report_period
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: wind
+    table: wind_cn_eq_stock_fininfo_cf_q_yoy
+    tags:
+    - 财报
+    unique_key:
+    - wind_code
+    - report_period
+  wind_cn_eq_stock_fininfo_cf_ttm:
+    asset_col: wind_code
+    backend: parquet
+    cache_dir: wind/cn_eq_stock_fininfo/cf/TTM
+    date_col: report_period
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: wind
+    table: wind_cn_eq_stock_fininfo_cf_ttm
+    tags:
+    - 财报
+    unique_key:
+    - wind_code
+    - report_period
+  wind_cn_eq_stock_fininfo_cf_ttm_yoy:
+    asset_col: wind_code
+    backend: parquet
+    cache_dir: wind/cn_eq_stock_fininfo/cf/TTM_YOY
+    date_col: report_period
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: wind
+    table: wind_cn_eq_stock_fininfo_cf_ttm_yoy
+    tags:
+    - 财报
+    unique_key:
+    - wind_code
+    - report_period
+  wind_cn_eq_stock_fininfo_is:
+    asset_col: wind_code
+    backend: parquet
+    cache_dir: wind/cn_eq_stock_fininfo/is/MRQ
+    date_col: report_period
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: wind
+    table: wind_cn_eq_stock_fininfo_is
+    tags:
+    - 财报
+    unique_key:
+    - wind_code
+    - report_period
+    - statement_type
+  wind_cn_eq_stock_fininfo_is_h:
+    asset_col: wind_code
+    backend: parquet
+    cache_dir: wind/cn_eq_stock_fininfo/is/H
+    date_col: report_period
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: wind
+    table: wind_cn_eq_stock_fininfo_is_h
+    tags:
+    - 财报
+    unique_key:
+    - wind_code
+    - report_period
+  wind_cn_eq_stock_fininfo_is_h_yoy:
+    asset_col: wind_code
+    backend: parquet
+    cache_dir: wind/cn_eq_stock_fininfo/is/H_YOY
+    date_col: report_period
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: wind
+    table: wind_cn_eq_stock_fininfo_is_h_yoy
+    tags:
+    - 财报
+    unique_key:
+    - wind_code
+    - report_period
+  wind_cn_eq_stock_fininfo_is_mrq_yoy:
+    asset_col: wind_code
+    backend: parquet
+    cache_dir: wind/cn_eq_stock_fininfo/is/MRQ_YOY
+    date_col: report_period
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: wind
+    table: wind_cn_eq_stock_fininfo_is_mrq_yoy
+    tags:
+    - 财报
+    unique_key:
+    - wind_code
+    - report_period
+  wind_cn_eq_stock_fininfo_is_q:
+    asset_col: wind_code
+    backend: parquet
+    cache_dir: wind/cn_eq_stock_fininfo/is/Q
+    date_col: report_period
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: wind
+    table: wind_cn_eq_stock_fininfo_is_q
+    tags:
+    - 财报
+    unique_key:
+    - wind_code
+    - report_period
+  wind_cn_eq_stock_fininfo_is_q_yoy:
+    asset_col: wind_code
+    backend: parquet
+    cache_dir: wind/cn_eq_stock_fininfo/is/Q_YOY
+    date_col: report_period
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: wind
+    table: wind_cn_eq_stock_fininfo_is_q_yoy
+    tags:
+    - 财报
+    unique_key:
+    - wind_code
+    - report_period
+  wind_cn_eq_stock_fininfo_is_ttm:
+    asset_col: wind_code
+    backend: parquet
+    cache_dir: wind/cn_eq_stock_fininfo/is/TTM
+    date_col: report_period
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: wind
+    table: wind_cn_eq_stock_fininfo_is_ttm
+    tags:
+    - 财报
+    unique_key:
+    - wind_code
+    - report_period
+  wind_cn_eq_stock_fininfo_is_ttm_yoy:
+    asset_col: wind_code
+    backend: parquet
+    cache_dir: wind/cn_eq_stock_fininfo/is/TTM_YOY
+    date_col: report_period
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: wind
+    table: wind_cn_eq_stock_fininfo_is_ttm_yoy
+    tags:
+    - 财报
+    unique_key:
+    - wind_code
+    - report_period
+  wind_cn_eq_stock_moneyflow_1d:
+    asset_col: wind_code
+    backend: parquet
+    cache_dir: wind/cn_eq_stock_moneyflow_1d
+    date_col: trade_dt
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: wind
+    table: wind_cn_eq_stock_moneyflow_1d
+    tags:
+    - 资金流
+    unique_key:
+    - wind_code
+    - trade_dt
+  wind_cn_eq_strange_trade_1d:
+    asset_col: wind_code
+    backend: parquet
+    cache_dir: wind/cn_eq_strange_trade_1d
+    date_col: s_strange_enddate
+    description: ''
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: wind
+    table: wind_cn_eq_strange_trade_1d
+    tags: []
+    unique_key:
+    - wind_code
+    - s_strange_enddate
+    - s_strange_tradername
+    - s_variant_type
+  wind_hk_eq_stock_basicinfo:
+    asset_col: wind_code
+    backend: parquet
+    cache_dir: wind/hk_eq_stock_basicinfo
+    date_col: null
+    description: ''
+    exchange: HK
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: wind
+    table: wind_hk_eq_stock_basicinfo
+    tags:
+    - 基本信息
+    - snapshot
+    unique_key:
+    - wind_code
+  wind_hk_eq_stock_fininfo_bs:
+    asset_col: s_info_compcode
+    backend: parquet
+    cache_dir: wind/hk_eq_stock_fininfo/bs/MRQ
+    date_col: report_period
+    description: ''
+    exchange: HK
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: wind
+    table: wind_hk_eq_stock_fininfo_bs
+    tags:
+    - 财报
+    unique_key:
+    - s_info_compcode
+    - report_period
+    - report_type
+    - statement_type
+    - object_id
+  wind_hk_eq_stock_fininfo_cf:
+    asset_col: s_info_compcode
+    backend: parquet
+    cache_dir: wind/hk_eq_stock_fininfo/cf/MRQ
+    date_col: end_dt
+    description: ''
+    exchange: HK
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: wind
+    table: wind_hk_eq_stock_fininfo_cf
+    tags:
+    - 财报
+    unique_key:
+    - s_info_compcode
+    - begin_dt
+    - end_dt
+    - report_type
+    - statement_type
+    - object_id
+  wind_hk_eq_stock_fininfo_is:
+    asset_col: s_info_compcode
+    backend: parquet
+    cache_dir: wind/hk_eq_stock_fininfo/is/MRQ
+    date_col: end_dt
+    description: ''
+    exchange: HK
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: wind
+    table: wind_hk_eq_stock_fininfo_is
+    tags:
+    - 财报
+    unique_key:
+    - s_info_compcode
+    - begin_dt
+    - end_dt
+    - report_type
+    - statement_type
+    - object_id
+version: 1.0.0a2

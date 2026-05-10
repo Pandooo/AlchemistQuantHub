@@ -1,0 +1,53 @@
+source_name: ifind_cn_eq_stock
+enabled: true
+
+# A股代码来源: data_pool p03291 (blockname=001005010 全部A股，不含北交所)
+codes_source:
+  reportname: p03291
+  blockname: "001005010"
+
+# THS_BD 基础数据指标 (16个)
+# 行业分类指标(sw/citic)因账户权限不可用，已有 gild 覆盖
+basicinfo_indicators:
+  - indicator: ths_stock_short_name_stock
+    column: stock_name
+  - indicator: ths_stock_code_stock
+    column: stock_code
+  - indicator: ths_ipo_date_stock
+    column: ipo_date
+  - indicator: ths_delist_date_stock
+    column: delist_date
+  - indicator: ths_listing_exchange_stock
+    column: exchange
+  - indicator: ths_listedsector_stock
+    column: listed_sector
+  - indicator: ths_listed_status_stock
+    column: list_status
+    indiparams: ["{today}"]
+  - indicator: ths_stock_varieties_stock
+    column: stock_varieties
+  - indicator: ths_province_stock
+    column: province
+  - indicator: ths_corp_cn_name_stock
+    column: fullname
+  - indicator: ths_en_short_name_stock
+    column: enname
+  - indicator: ths_corp_nature_stock
+    column: corp_nature
+  - indicator: ths_actual_controller_stock
+    column: actual_controller
+  - indicator: ths_established_date_stock
+    column: setup_date
+  - indicator: ths_is_risk_warning_board_stock
+    column: is_risk_warning
+    indiparams: ["{today}"]
+  - indicator: ths_is_mt_ss_underlying_stock
+    column: is_margin_trading
+    indiparams: ["{today}"]
+
+batch_size: 600  # 600 × 16 = 9,600 < 10,000
+
+datasets:
+  basicinfo:
+    enabled: true
+    cache_dir: cn_eq_stock_basicinfo

@@ -1,0 +1,18 @@
+{
+  "name": "auto-data",
+  "version": "1.5.1",
+  "description": "数据模块编排插件 — 6 源 skill (gild/ricequant/ifind/wind/mysteel/gogoal) + 4 数据 skill (matrix-build/matrix/align/dq), 走 raw → matrix → align/dq 数据飞轮. plugin/skills 下含 symlink 指向 agent/skills/data/",
+  "commands_dir": "commands",
+  "skills": [
+    "gild", "ricequant", "ifind", "wind", "mysteel", "gogoal",
+    "matrix-build", "matrix", "align", "dq"
+  ],
+  "depends_on_quant_core": [
+    "quant_core.data.adapter",
+    "quant_core.data.raw_layer",
+    "quant_core.data.dq",
+    "quant_core.data.align",
+    "quant_core.data.views",
+    "quant_core.data.field_registry"
+  ]
+}

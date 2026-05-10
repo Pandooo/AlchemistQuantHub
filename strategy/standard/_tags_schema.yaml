@@ -1,0 +1,13 @@
+# strategy.tags 的标签 schema (★ 与 factor.tags 对齐)
+schema_version: "0.1.0a0"
+
+required:
+  - category    # 策略类别: rotation / enhancement / timing / active / arbitrage / ...
+  - horizon     # day / week / month / quarter
+  - asset       # 资产范围: stock / sector / bond / commodity / multi_asset
+  - turnover    # 换手率档位: low / mid / high (年化)
+
+optional:
+  - market
+  - benchmark
+  - source

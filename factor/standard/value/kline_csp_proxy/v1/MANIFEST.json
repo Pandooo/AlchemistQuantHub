@@ -1,0 +1,12 @@
+{
+  "factor_code": "KLINE_CSP_PROXY",
+  "factor_name": "K\u7ebf\u5f62\u6001CSP\u4ee3\u7406\u56e0\u5b50",
+  "category": "value",
+  "version": "v1",
+  "core_version": "1.0.0a3",
+  "origin": "matrix_derived",
+  "source_type": "physical_migration_from_cq",
+  "source_path": "CyberQuant/factors/d/cn_stock/value/kline_csp_proxy.py",
+  "audit_status": "pending",
+  "migrated_at": "2026-05-09T13:21:44.473696+00:00"
+}

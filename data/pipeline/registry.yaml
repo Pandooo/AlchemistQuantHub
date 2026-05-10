@@ -1,0 +1,3314 @@
+# 数据源注册表 — 质检、状态扫描等工具的机读配置
+#
+# 由 /auto_data 各 skill 在创建/扩展管线后自动维护，也可手动编辑。
+# dq_check.py 从此文件加载 SOURCE_REGISTRY。
+#
+# 字段说明:
+#   backend    - parquet 或 database
+#   cache_dir  - parquet 缓存目录 (相对于 .cache/，backend=parquet 时必填)
+#   table      - 数据库表名 (backend=database 时必填)
+#   date_col   - 日期/周期列名
+#   asset_col  - 资产标识列名
+#   unique_key - 唯一键列名列表
+#   exchange   - 对应交易日历文件名 (SSE/SZSE/HKEX)，null 则跳过日历检验
+#   nested     - true 表示多级目录结构，用 **/*.parquet glob (默认 false)
+
+# ── Gangtise 另类数据 ──
+
+cn_eq_brokerreport:
+  backend: parquet
+  cache_dir: ../literature/catalog/gangtise   # 相对于 .cache/ 的路径，../跳出
+  date_col: publish_date
+  asset_col: security_codes
+  unique_key: [report_id]
+  exchange: null   # 研报无需交易日历检验
+  nested: false
+
+# ── iFinD 快照型基础信息 ──
+
+ifind_cn_fund_basicinfo:
+  backend: parquet
+  cache_dir: ifind/cn_fund_basicinfo
+  date_col: establishment_date
+  asset_col: thscode
+  unique_key: [thscode]
+  exchange: null  # 快照型
+
+ifind_cn_eq_stock_basicinfo:
+  backend: parquet
+  cache_dir: ifind/cn_eq_stock_basicinfo
+  date_col: ipo_date
+  asset_col: thscode
+  unique_key: [thscode]
+  exchange: null  # 快照型
+
+ifind_cn_eq_index_basicinfo:
+  backend: parquet
+  cache_dir: ifind/cn_eq_index_basicinfo
+  date_col: base_period
+  asset_col: thscode
+  unique_key: [thscode]
+  exchange: null  # 快照型，待额度刷新后运行
+
+ifind_cn_eq_index_valuation:
+  # v2.4.2 新增: 中证全指 (000985.CSI) 日频指数层总市值 / 流通市值
+  # 数据源: iFinD ths_market_value_index + ths_current_mv_index (indicator=估值指标节点)
+  # SPEC 用途: multidim_timing §2.3.2.1 dim2 主动资金流 6 因子的分母 (替代 Wind + 自聚合)
+  backend: parquet
+  cache_dir: ifind/cn_eq_index_valuation
+  date_col: trade_date
+  asset_col: index_code
+  unique_key: [index_code, trade_date]
+  exchange: SSE
+  nested: false
+
+# ── iFinD EDB 宏观经济数据 ──
+
+ifind_edb_data:
+  backend: parquet
+  cache_dir: ifind/edb_data
+  date_col: date
+  asset_col: code
+  unique_key: [code, date]
+  exchange: null
+  nested: true  # 按根分类子文件: interest_rate.parquet 等
+
+# ── A股财务 (iFinD，报告期非交易日，跳过日历检验) ──
+# 四种企业格式合并存储，稀疏列
+
+ifind_cn_eq_stock_fininfo_bs:
+  backend: parquet
+  cache_dir: ifind/cn_eq_stock_fininfo/bs/MRQ
+  date_col: time
+  asset_col: thscode
+  unique_key: [time, thscode]
+  exchange: null
+  nested: false
+
+ifind_cn_eq_stock_fininfo_is:
+  backend: parquet
+  cache_dir: ifind/cn_eq_stock_fininfo/is/MRQ
+  date_col: time
+  asset_col: thscode
+  unique_key: [time, thscode]
+  exchange: null
+  nested: false
+
+ifind_cn_eq_stock_fininfo_cf:
+  backend: parquet
+  cache_dir: ifind/cn_eq_stock_fininfo/cf/MRQ
+  date_col: time
+  asset_col: thscode
+  unique_key: [time, thscode]
+  exchange: null
+  nested: false
+
+ifind_cn_eq_stock_fininfo_notes:
+  backend: parquet
+  cache_dir: ifind/cn_eq_stock_fininfo/notes/MRQ
+  date_col: time
+  asset_col: thscode
+  unique_key: [time, thscode]
+  exchange: null
+  nested: false
+
+# ── 聚源 JYDB (落地数据库，人工搬运) ──
+
+gild_cn_eq_stock_basicinfo:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_basicinfo
+  date_col: listeddate
+  asset_col: secucode
+  unique_key: [secucode]
+  exchange: null  # 快照型
+
+gild_cn_fund_basicinfo:
+  backend: parquet
+  cache_dir: gild/cn_fund_basicinfo
+  date_col: establishmentdate
+  asset_col: secucode
+  unique_key: [secucode]
+  exchange: null
+
+gild_cn_eq_index_basicinfo:
+  backend: parquet
+  cache_dir: gild/cn_eq_index_basicinfo
+  date_col: null
+  asset_col: secucode
+  unique_key: [secucode]
+  exchange: null
+
+gild_cn_eq_stock_fininfo_bs:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_fininfo/bs/MRQ
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [enddate, secucode]
+  exchange: null
+
+gild_cn_eq_stock_fininfo_fin_derived:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_fininfo/fin_derived
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [secucode, enddate, bulletintype, accountingstandards, infopubldate]
+  exchange: null
+  nested: false
+
+gild_cn_eq_stock_fininfo_is:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_fininfo/is/MRQ
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [enddate, secucode]
+  exchange: null
+
+gild_cn_eq_stock_fininfo_cf:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_fininfo/cf/MRQ
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [enddate, secucode]
+  exchange: null
+
+# wind schema 视图 (衍生管道 gild_cn_eq_stock_fininfo_wind)
+# 主键 (secucode, enddate, infopubldate) 保留 PIT 多版本事件 (正式/预报/修正/其他)
+gild_cn_eq_stock_fininfo_wind_bs_mrq:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_fininfo_wind/bs/MRQ
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [secucode, enddate, infopubldate]
+  exchange: null
+
+gild_cn_eq_stock_fininfo_wind_bs_mrq_yoy:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_fininfo_wind/bs/MRQ_YOY
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [secucode, enddate, infopubldate]
+  exchange: null
+
+gild_cn_eq_stock_fininfo_wind_is_mrq:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_fininfo_wind/is/MRQ
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [secucode, enddate, infopubldate]
+  exchange: null
+
+gild_cn_eq_stock_fininfo_wind_is_q:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_fininfo_wind/is/Q
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [secucode, enddate, infopubldate]
+  exchange: null
+
+gild_cn_eq_stock_fininfo_wind_is_ttm:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_fininfo_wind/is/TTM
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [secucode, enddate, infopubldate]
+  exchange: null
+
+gild_cn_eq_stock_fininfo_wind_is_q_yoy:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_fininfo_wind/is/Q_YOY
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [secucode, enddate, infopubldate]
+  exchange: null
+
+gild_cn_eq_stock_fininfo_wind_is_ttm_yoy:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_fininfo_wind/is/TTM_YOY
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [secucode, enddate, infopubldate]
+  exchange: null
+
+gild_cn_eq_stock_fininfo_wind_is_mrq_yoy:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_fininfo_wind/is/MRQ_YOY
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [secucode, enddate, infopubldate]
+  exchange: null
+
+gild_cn_eq_stock_fininfo_wind_cf_mrq:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_fininfo_wind/cf/MRQ
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [secucode, enddate, infopubldate]
+  exchange: null
+
+gild_cn_eq_stock_fininfo_wind_cf_q:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_fininfo_wind/cf/Q
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [secucode, enddate, infopubldate]
+  exchange: null
+
+gild_cn_eq_stock_fininfo_wind_cf_ttm:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_fininfo_wind/cf/TTM
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [secucode, enddate, infopubldate]
+  exchange: null
+
+gild_cn_eq_stock_fininfo_wind_cf_q_yoy:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_fininfo_wind/cf/Q_YOY
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [secucode, enddate, infopubldate]
+  exchange: null
+
+gild_cn_eq_stock_fininfo_wind_cf_ttm_yoy:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_fininfo_wind/cf/TTM_YOY
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [secucode, enddate, infopubldate]
+  exchange: null
+
+gild_cn_eq_stock_fininfo_wind_cf_mrq_yoy:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_fininfo_wind/cf/MRQ_YOY
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [secucode, enddate, infopubldate]
+  exchange: null
+
+gild_cn_fund_portfolio:
+  backend: parquet
+  cache_dir: gild/cn_fund_portfolio
+  date_col: reportdate
+  asset_col: fundcode
+  unique_key: [fundcode, reportdate, serialnumber]
+  exchange: null
+
+gild_cn_fund_portfolio_detail:
+  backend: parquet
+  cache_dir: gild/cn_fund_portfolio_detail
+  date_col: reportdate
+  asset_col: fundcode
+  unique_key: [fundcode, reportdate, stockcode]
+  exchange: null
+
+gild_cn_fund_nav:
+  backend: parquet
+  cache_dir: gild/cn_fund_nav
+  date_col: enddate
+  asset_col: fundcode
+  unique_key: [fundcode, enddate]
+  exchange: null
+
+gild_cn_fund_share:
+  backend: parquet
+  cache_dir: gild/cn_fund_share
+  date_col: enddate
+  asset_col: fundcode
+  unique_key: [fundcode, enddate, statperiod]
+  exchange: null
+
+gild_cn_fund_asset_allocation:
+  backend: parquet
+  cache_dir: gild/cn_fund_asset_allocation
+  date_col: reportdate
+  asset_col: fundcode
+  unique_key: [fundcode, reportdate, assettypecode]
+  exchange: null
+
+gild_cn_fund_manager:
+  backend: parquet
+  cache_dir: gild/cn_fund_manager
+  date_col: accessiondate
+  asset_col: fundcode
+  unique_key: [fundcode, personalcode, accessiondate]
+  exchange: null
+
+gild_cn_eq_index_members:
+  backend: parquet
+  cache_dir: gild/cn_eq_index_members
+  date_col: indate
+  asset_col: indexcode
+  unique_key: [indexcode, stockcode, indate]
+  exchange: null
+
+gild_cn_eq_index_weight:
+  backend: parquet
+  cache_dir: gild/cn_eq_index_weight
+  date_col: enddate
+  asset_col: indexcode
+  unique_key: [indexcode, stockcode, enddate]
+  exchange: null
+
+gild_cn_eq_stock_suspension:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_suspension
+  date_col: suspenddate
+  asset_col: secucode
+  unique_key: [secucode, suspenddate, suspendtime]
+  exchange: null
+
+gild_cn_macro_data_key_macro:
+  backend: parquet
+  cache_dir: gild/cn_macro_data
+  date_col: enddate
+  asset_col: null
+  unique_key: [enddate, reportperiod]
+  exchange: null
+
+gild_cn_eq_stock_fininfo_notes_bs:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_fininfo/notes_bs
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [id, secucode]
+  exchange: null
+
+gild_cn_eq_stock_fininfo_notes_is:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_fininfo/notes_is
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [id, secucode]
+  exchange: null
+
+gild_cn_eq_stock_fininfo_is_q:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_fininfo/is/Q
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [enddate, secucode]
+  exchange: null
+
+gild_cn_eq_stock_fininfo_cf_q:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_fininfo/cf/Q
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [enddate, secucode]
+  exchange: null
+
+gild_cn_eq_stock_fininfo_is_ttm:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_fininfo/is/TTM
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [enddate, secucode]
+  exchange: null
+
+gild_cn_eq_stock_fininfo_cf_ttm:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_fininfo/cf/TTM
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [enddate, secucode]
+  exchange: null
+
+gild_cn_eq_stock_fininfo_is_h:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_fininfo/is/H
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [enddate, secucode]
+  exchange: null
+
+gild_cn_eq_stock_fininfo_cf_h:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_fininfo/cf/H
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [enddate, secucode]
+  exchange: null
+
+gild_cn_eq_stock_fininfo_is_q_yoy:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_fininfo/is/Q_YOY
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [enddate, secucode]
+  exchange: null
+
+gild_cn_eq_stock_fininfo_cf_q_yoy:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_fininfo/cf/Q_YOY
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [enddate, secucode]
+  exchange: null
+
+gild_cn_eq_stock_fininfo_is_mrq_yoy:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_fininfo/is/MRQ_YOY
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [enddate, secucode]
+  exchange: null
+
+gild_cn_eq_stock_fininfo_cf_mrq_yoy:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_fininfo/cf/MRQ_YOY
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [enddate, secucode]
+  exchange: null
+
+gild_cn_eq_stock_fininfo_is_ttm_yoy:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_fininfo/is/TTM_YOY
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [enddate, secucode]
+  exchange: null
+
+gild_cn_eq_stock_fininfo_cf_ttm_yoy:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_fininfo/cf/TTM_YOY
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [enddate, secucode]
+  exchange: null
+
+gild_cn_eq_stock_fininfo_is_h_yoy:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_fininfo/is/H_YOY
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [enddate, secucode]
+  exchange: null
+
+gild_cn_eq_stock_fininfo_cf_h_yoy:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_fininfo/cf/H_YOY
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [enddate, secucode]
+  exchange: null
+
+gild_cn_eq_stock_fininfo_bs_mrq_yoy:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_fininfo/bs/MRQ_YOY
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [enddate, secucode]
+  exchange: null
+
+gild_cn_eq_stock_st:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_st
+  date_col: specialtradetime
+  asset_col: secucode
+  unique_key: [secucode, specialtradetime, specialtradetype]
+  exchange: null
+
+gild_cn_eq_stock_industry:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_industry
+  date_col: infopubldate
+  asset_col: secucode
+  unique_key: [secucode, standard, infopubldate]
+  exchange: null
+
+gild_cn_macro_indicators_meta:
+  backend: parquet
+  cache_dir: gild/cn_macro_indicators
+  date_col: begindate
+  asset_col: indicatorcode
+  unique_key: [indicatorcode]
+  exchange: null
+
+gild_cn_macro_indicators_tree:
+  backend: parquet
+  cache_dir: gild/cn_macro_indicators
+  date_col: null
+  asset_col: nodecode
+  unique_key: [nodecode, versioncode, parentnode]
+  exchange: null
+
+gild_cn_eq_stock_express:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_express
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [secucode, enddate, infopubldate]
+  exchange: null
+  nested: false
+
+gild_cn_eq_stock_forecast:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_forecast
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [secucode, enddate, infopubldate]
+  exchange: null
+  nested: false
+
+gild_cn_fut_wr_stat:
+  backend: parquet
+  cache_dir: gild/cn_fut_wr_stat
+  date_col: enddate
+  asset_col: optioncode
+  unique_key: [optioncode, enddate, reportperiod]
+  exchange: null
+  nested: false
+
+gild_cn_eq_stock_exec_holdings:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_exec_holdings
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [secucode, enddate, sequencenumber]
+  exchange: null
+  nested: false
+
+gild_cn_eq_stock_reward_stat:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_reward_stat
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [secucode, enddate]
+  exchange: null
+  nested: false
+
+gild_cn_eq_stock_leader_position:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_leader_position
+  date_col: beginningdate
+  asset_col: secucode
+  unique_key: [secucode, leadername, positioncode, beginningdate]
+  exchange: null
+  nested: false
+
+gild_cn_eq_stock_top10holders:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_top10holders
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [secucode, enddate, infotypecode, shno]
+  exchange: null
+  nested: false
+
+gild_cn_eq_stock_holdnum:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_holdnum
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [secucode, enddate]
+  exchange: null
+  nested: false
+  # 含 InfoPublDate (PIT) + AHoldProportionPAccount (A股户均持股比例) + NumApproxiMark (约数标识)
+  # 供 macro_cycle_rf_stock SPEC §5.2 factor holder_avgpctchange
+
+gild_cn_eq_stock_analyst_rating:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_analyst_rating
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [secucode, enddate]
+  exchange: null
+  nested: false
+  # 源表 C_EX_Stock, 筛选 StatisPeriod=90, StatisType='d'
+  # 供 macro_cycle_rf_stock SPEC §5.2 factors: rating_average, rating_change
+
+gild_cn_eq_stock_analyst_target_price:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_analyst_target_price
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [secucode, enddate, statisperiod, statistype]
+  exchange: null
+  nested: false
+  # 源表 C_EX_TargetPrice (2026-04-22 供应商补落表, 之前 ORA-00942)
+  # 筛选 StatisPeriod=90, StatisType='d' (90 日滚动目标价)
+
+gild_cn_eq_stock_freefloat:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_freefloat
+  date_col: changedate
+  asset_col: secucode
+  unique_key: [secucode, changedate]
+  exchange: null
+
+gild_cn_eq_stock_sharestru:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_sharestru
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [secucode, enddate]
+  exchange: null
+
+gild_cn_eq_stock_valuation_1d:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_valuation_1d
+  date_col: tradingday
+  asset_col: secucode
+  unique_key: [secucode, tradingday]
+  exchange: null
+
+gild_cn_fi_index_basicinfo:
+  backend: parquet
+  cache_dir: gild/cn_fi_index_basicinfo
+  date_col: pub_date
+  asset_col: secu_code
+  unique_key: [secu_code]
+  exchange: null
+
+gild_cn_macro_gdp:
+  backend: parquet
+  cache_dir: gild/cn_macro_gdp
+  date_col: enddate
+  asset_col: null
+  unique_key: [enddate, reportperiod, adjustmark]
+  exchange: null
+
+gild_cn_macro_price:
+  backend: parquet
+  cache_dir: gild/cn_macro_price
+  date_col: enddate
+  asset_col: null
+  unique_key: [enddate, reportperiod]
+  exchange: null
+
+gild_cn_eq_index_quote:
+  backend: parquet
+  cache_dir: gild/cn_eq_index_quote
+  date_col: trading_day
+  asset_col: secu_code
+  unique_key: [secu_code, trading_day]
+  exchange: null
+  nested: false
+
+gild_cn_eq_index_valuation:
+  backend: parquet
+  cache_dir: gild/cn_eq_index_valuation
+  date_col: trading_day
+  asset_col: secu_code
+  unique_key: [secu_code, trading_day]
+  exchange: null
+  nested: false
+
+gild_cn_fi_ccdc_index:
+  backend: parquet
+  cache_dir: gild/cn_fi_ccdc_index
+  date_col: trading_day
+  asset_col: secu_code
+  unique_key: [secu_code, trading_day]
+  exchange: null
+
+gild_cn_fi_rate:
+  backend: parquet
+  cache_dir: gild/cn_fi_rate
+  date_col: end_date
+  asset_col: null
+  unique_key: [end_date, curve_code, yield_type_code, years_to_maturity]
+  exchange: null
+  nested: false
+
+gild_cn_fi_index_quote:
+  backend: parquet
+  cache_dir: gild/cn_fi_index_quote
+  date_col: trading_day
+  asset_col: secu_code
+  unique_key: [secu_code, trading_day]
+  exchange: null
+  nested: false
+
+gild_cn_macro_key_series:
+  backend: parquet
+  cache_dir: gild/cn_macro_key_series
+  date_col: end_date
+  asset_col: indicator_code
+  unique_key: [indicator_code, end_date]
+  exchange: null
+
+gild_cn_eq_stock_dividinfo:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_dividinfo
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [secucode, enddate, eventprocedure]
+  exchange: null
+  nested: false
+
+gild_cn_eq_stock_adj_factor:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_adj_factor
+  date_col: ex_divi_date
+  asset_col: secu_code
+  unique_key: [secu_code, ex_divi_date]
+  exchange: null
+  nested: false
+
+gild_cn_eq_stock_quote_1d:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_quote_1d
+  date_col: trading_day
+  asset_col: secu_code
+  unique_key: [secu_code, trading_day]
+  exchange: null
+  nested: false
+
+gild_cn_eq_stock_price_limit:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_price_limit
+  date_col: trading_day
+  asset_col: secu_code
+  unique_key: [secu_code, trading_day]
+  exchange: null
+  nested: false
+
+wind_cn_eq_stock_fininfo_bs:
+  backend: parquet
+  cache_dir: wind/cn_eq_stock_fininfo/bs/MRQ
+  date_col: report_period
+  asset_col: wind_code
+  unique_key: [wind_code, report_period, statement_type]
+  exchange: null
+  nested: false
+
+wind_cn_eq_stock_fininfo_is:
+  backend: parquet
+  cache_dir: wind/cn_eq_stock_fininfo/is/MRQ
+  date_col: report_period
+  asset_col: wind_code
+  unique_key: [wind_code, report_period, statement_type]
+  exchange: null
+  nested: false
+
+wind_cn_eq_stock_fininfo_cf:
+  backend: parquet
+  cache_dir: wind/cn_eq_stock_fininfo/cf/MRQ
+  date_col: report_period
+  asset_col: wind_code
+  unique_key: [wind_code, report_period, statement_type]
+  exchange: null
+  nested: false
+
+# ── Wind 衍生 (cn_eq_stock_fininfo_x) ────────────────────────────────
+wind_cn_eq_stock_fininfo_is_q:
+  backend: parquet
+  cache_dir: wind/cn_eq_stock_fininfo/is/Q
+  date_col: report_period
+  asset_col: wind_code
+  unique_key: [wind_code, report_period]
+  exchange: null
+  nested: false
+
+wind_cn_eq_stock_fininfo_is_ttm:
+  backend: parquet
+  cache_dir: wind/cn_eq_stock_fininfo/is/TTM
+  date_col: report_period
+  asset_col: wind_code
+  unique_key: [wind_code, report_period]
+  exchange: null
+  nested: false
+
+wind_cn_eq_stock_fininfo_is_h:
+  backend: parquet
+  cache_dir: wind/cn_eq_stock_fininfo/is/H
+  date_col: report_period
+  asset_col: wind_code
+  unique_key: [wind_code, report_period]
+  exchange: null
+  nested: false
+
+wind_cn_eq_stock_fininfo_is_q_yoy:
+  backend: parquet
+  cache_dir: wind/cn_eq_stock_fininfo/is/Q_YOY
+  date_col: report_period
+  asset_col: wind_code
+  unique_key: [wind_code, report_period]
+  exchange: null
+  nested: false
+
+wind_cn_eq_stock_fininfo_is_mrq_yoy:
+  backend: parquet
+  cache_dir: wind/cn_eq_stock_fininfo/is/MRQ_YOY
+  date_col: report_period
+  asset_col: wind_code
+  unique_key: [wind_code, report_period]
+  exchange: null
+  nested: false
+
+wind_cn_eq_stock_fininfo_is_ttm_yoy:
+  backend: parquet
+  cache_dir: wind/cn_eq_stock_fininfo/is/TTM_YOY
+  date_col: report_period
+  asset_col: wind_code
+  unique_key: [wind_code, report_period]
+  exchange: null
+  nested: false
+
+wind_cn_eq_stock_fininfo_is_h_yoy:
+  backend: parquet
+  cache_dir: wind/cn_eq_stock_fininfo/is/H_YOY
+  date_col: report_period
+  asset_col: wind_code
+  unique_key: [wind_code, report_period]
+  exchange: null
+  nested: false
+
+wind_cn_eq_stock_fininfo_cf_q:
+  backend: parquet
+  cache_dir: wind/cn_eq_stock_fininfo/cf/Q
+  date_col: report_period
+  asset_col: wind_code
+  unique_key: [wind_code, report_period]
+  exchange: null
+  nested: false
+
+wind_cn_eq_stock_fininfo_cf_ttm:
+  backend: parquet
+  cache_dir: wind/cn_eq_stock_fininfo/cf/TTM
+  date_col: report_period
+  asset_col: wind_code
+  unique_key: [wind_code, report_period]
+  exchange: null
+  nested: false
+
+wind_cn_eq_stock_fininfo_cf_h:
+  backend: parquet
+  cache_dir: wind/cn_eq_stock_fininfo/cf/H
+  date_col: report_period
+  asset_col: wind_code
+  unique_key: [wind_code, report_period]
+  exchange: null
+  nested: false
+
+wind_cn_eq_stock_fininfo_cf_q_yoy:
+  backend: parquet
+  cache_dir: wind/cn_eq_stock_fininfo/cf/Q_YOY
+  date_col: report_period
+  asset_col: wind_code
+  unique_key: [wind_code, report_period]
+  exchange: null
+  nested: false
+
+wind_cn_eq_stock_fininfo_cf_mrq_yoy:
+  backend: parquet
+  cache_dir: wind/cn_eq_stock_fininfo/cf/MRQ_YOY
+  date_col: report_period
+  asset_col: wind_code
+  unique_key: [wind_code, report_period]
+  exchange: null
+  nested: false
+
+wind_cn_eq_stock_fininfo_cf_ttm_yoy:
+  backend: parquet
+  cache_dir: wind/cn_eq_stock_fininfo/cf/TTM_YOY
+  date_col: report_period
+  asset_col: wind_code
+  unique_key: [wind_code, report_period]
+  exchange: null
+  nested: false
+
+wind_cn_eq_stock_fininfo_cf_h_yoy:
+  backend: parquet
+  cache_dir: wind/cn_eq_stock_fininfo/cf/H_YOY
+  date_col: report_period
+  asset_col: wind_code
+  unique_key: [wind_code, report_period]
+  exchange: null
+  nested: false
+
+wind_cn_eq_stock_fininfo_bs_mrq_yoy:
+  backend: parquet
+  cache_dir: wind/cn_eq_stock_fininfo/bs/MRQ_YOY
+  date_col: report_period
+  asset_col: wind_code
+  unique_key: [wind_code, report_period]
+  exchange: null
+  nested: false
+
+wind_cn_eq_stock_finderiv:
+  backend: parquet
+  cache_dir: wind/cn_eq_stock_finderiv
+  date_col: enddate
+  asset_col: s_info_compcode
+  unique_key: [s_info_compcode, begindate, enddate, statement_type, report_type]
+  exchange: null
+  nested: false
+
+wind_cn_eq_stock_consensus:
+  backend: parquet
+  cache_dir: wind/cn_eq_stock_consensus
+  date_col: est_dt
+  asset_col: wind_code
+  unique_key: [wind_code, est_dt, est_report_dt, consen_data_cycle_typ]
+  exchange: null
+
+wind_cn_eq_index_valinfo:
+  backend: parquet
+  cache_dir: wind/cn_eq_index_valinfo
+  date_col: trade_dt
+  asset_col: wind_code
+  unique_key: [wind_code, trade_dt]
+  exchange: null
+  nested: true  # 按年分区: {year}.parquet
+
+wind_cn_eq_index_wanda:
+  backend: parquet
+  cache_dir: wind/cn_eq_index_wanda
+  date_col: trade_dt
+  asset_col: wind_code
+  unique_key: [wind_code, trade_dt]
+  exchange: null
+  nested: false
+
+# ── Wind 港股 (HKShareDescription + HKGSD*) ────────────────────────────
+# HKGSD 三表主键为 s_info_compcode (无 wind_code), 下游需 JOIN basicinfo 取 wind_code
+
+wind_hk_eq_stock_basicinfo:
+  backend: parquet
+  cache_dir: wind/hk_eq_stock_basicinfo
+  date_col: null  # OV 快照, 无时序字段
+  asset_col: wind_code
+  unique_key: [wind_code]
+  exchange: HK
+  nested: false
+
+wind_hk_eq_stock_fininfo_bs:
+  backend: parquet
+  cache_dir: wind/hk_eq_stock_fininfo/bs/MRQ
+  date_col: report_period
+  asset_col: s_info_compcode
+  unique_key: [s_info_compcode, report_period, report_type, statement_type, object_id]
+  exchange: HK
+  nested: false
+  # 源端业务键 (compcode+report_period+report_type+statement_type) 下有多版本记录,
+  # 物理主键 object_id 用于区分. 下游策略用按 ann_dt 取 keep=last 做业务去重.
+
+wind_hk_eq_stock_fininfo_is:
+  backend: parquet
+  cache_dir: wind/hk_eq_stock_fininfo/is/MRQ
+  date_col: end_dt
+  asset_col: s_info_compcode
+  unique_key: [s_info_compcode, begin_dt, end_dt, report_type, statement_type, object_id]
+  exchange: HK
+  nested: false
+
+wind_hk_eq_stock_fininfo_cf:
+  backend: parquet
+  cache_dir: wind/hk_eq_stock_fininfo/cf/MRQ
+  date_col: end_dt
+  asset_col: s_info_compcode
+  unique_key: [s_info_compcode, begin_dt, end_dt, report_type, statement_type, object_id]
+  exchange: HK
+  nested: false
+
+# ── Wind 资金流向 ──────────────────────────────────────────────────────────
+
+wind_cn_eq_stock_moneyflow_1d:
+  backend: parquet
+  cache_dir: wind/cn_eq_stock_moneyflow_1d
+  date_col: trade_dt
+  asset_col: wind_code
+  unique_key: [wind_code, trade_dt]
+  exchange: null                     # 覆盖 SH/SZ (A股)
+  nested: false
+  note: |
+    来源: AShareMoneyFlow, 按年导出 (year_range 方案), 约 90 列, ~120万行/年。
+    核心字段: buy/sell_value_{exlarge,large}_order_act (万元, 仅主动) — 口径 C 实验。
+    单位陷阱: *_ACT 量字段单位为万股, 基础量字段单位为手 (1万股=100手)。
+    早期年份 (2005-2008) *_ACT 字段可能全空 (Level-2 数据历史覆盖限制)。
+    待搬运: wind_export.py --only stock_moneyflow_1d --year-start 2005
+
+# ── Wind 异动数据 ──────────────────────────────────────────────────────────
+
+wind_cn_eq_strange_trade_1d:
+  backend: parquet
+  cache_dir: wind/cn_eq_strange_trade_1d
+  date_col: s_strange_enddate        # 分区键 (异动截止日)
+  asset_col: wind_code
+  unique_key: [wind_code, s_strange_enddate, s_strange_tradername, s_variant_type]
+  exchange: null                     # 覆盖 SH/SZ/BJ
+  nested: false
+  note: |
+    来源: ASHARESTRANGETRADE, 全量导出后 structurer 按 s_strange_enddate 年度分区。
+    s_strange_volume 单位为万股 (非手)。BGDATE+ENDDATE 为区间型事件 (非单日)。
+    交叉校验源: gild cn_eq_lc_7percentchange (LC_7PercentChange)。
+    S_VARIANT_TYPE 枚举搬运后补充。
+    待搬运: wind_export.py --only strange_trade
+
+mkt_cn_eq_stock_forecast:
+  backend: parquet
+  cache_dir: mkt/cn_eq_stock_forecast
+  date_col: trade_date
+  asset_col: trade_code
+  unique_key: [trade_code, trade_date]
+  exchange: null
+
+# ── 内部计算产出 ──
+
+internal_cn_eq_barra_cne6_factor_covariance:
+  backend: parquet
+  cache_dir: internal/cn_eq_barra_cne6/factor_covariance
+  date_col: null  # npz 格式, dates 在数组内
+  asset_col: null
+  unique_key: []
+  exchange: null
+  note: 含 cov_matrices.npz (3D array) + factor_vol.parquet + vra_lambda.parquet
+
+internal_cn_eq_barra_cne6_factor_exposure:
+  backend: parquet
+  cache_dir: internal/cn_eq_barra_cne6/factor_exposure
+  date_col: trade_date
+  asset_col: null  # 列名即股票代码
+  unique_key: [trade_date]
+  exchange: null
+  nested: true     # 因子分子目录: factor_exposure/{Size,Beta,...}/{year}.parquet
+
+internal_cn_eq_barra_cne6_factor_returns:
+  backend: parquet
+  cache_dir: internal/cn_eq_barra_cne6/factor_returns
+  date_col: trade_date
+  asset_col: null  # 列名即因子名
+  unique_key: [trade_date]
+  exchange: null
+
+internal_cn_eq_barra_cne6_residuals:
+  backend: parquet
+  cache_dir: internal/cn_eq_barra_cne6/residuals
+  date_col: trade_date
+  asset_col: null
+  unique_key: [trade_date]
+  exchange: null
+
+internal_cn_eq_barra_cne6_specific_risk:
+  backend: parquet
+  cache_dir: internal/cn_eq_barra_cne6/specific_risk
+  date_col: trade_date
+  asset_col: null
+  unique_key: [trade_date]
+  exchange: null
+
+internal_cn_eq_barra_cne6_regression_stats:
+  backend: parquet
+  cache_dir: internal/cn_eq_barra_cne6/regression_stats
+  date_col: trade_date
+  asset_col: null
+  unique_key: [trade_date]
+  exchange: null
+  nested: true     # r2_uc/{year}.parquet
+
+# ── gild 港股 (HKEX) ──
+
+gild_hk_eq_stock_basicinfo:
+  backend: parquet
+  cache_dir: gild/hk_eq_stock_basicinfo
+  date_col: listeddate
+  asset_col: secucode
+  unique_key: [innercode]
+  exchange: HKEX
+  nested: false
+
+gild_hk_eq_stock_adj_factor:
+  backend: parquet
+  cache_dir: gild/hk_eq_stock_adj_factor
+  date_col: exdate
+  asset_col: secucode
+  unique_key: [secucode, exdate]
+  exchange: HKEX
+  nested: false
+
+gild_hk_eq_stock_quote_1d:
+  backend: parquet
+  cache_dir: gild/hk_eq_stock_quote_1d
+  date_col: tradingday
+  asset_col: secucode
+  unique_key: [secucode, tradingday]
+  exchange: HKEX
+  nested: false
+
+gild_hk_eq_stock_valuation_1d:
+  backend: parquet
+  cache_dir: gild/hk_eq_stock_valuation_1d
+  date_col: tradingday
+  asset_col: secucode
+  unique_key: [secucode, tradingday]
+  exchange: HKEX
+  nested: false
+
+gild_hk_eq_stock_fininfo_bs:
+  backend: parquet
+  cache_dir: gild/hk_eq_stock_fininfo/bs
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [secucode, enddate, projectname, itemname, ifmerged, ifadjusted, periodmark]
+  exchange: HKEX
+  nested: false
+
+gild_hk_eq_stock_fininfo_is:
+  backend: parquet
+  cache_dir: gild/hk_eq_stock_fininfo/is
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [secucode, enddate, projectname, ifmerged, ifadjusted, periodmark]
+  exchange: HKEX
+  nested: false
+
+gild_hk_eq_stock_fininfo_cf:
+  backend: parquet
+  cache_dir: gild/hk_eq_stock_fininfo/cf
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [secucode, enddate, projectname, itemname, ifmerged, ifadjusted, periodmark]
+  exchange: HKEX
+  nested: false
+
+gild_hk_eq_stock_fininfo_fin_index:
+  backend: parquet
+  cache_dir: gild/hk_eq_stock_fininfo/fin_index
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [secucode, enddate, periodmark, ifadjusted]
+  exchange: HKEX
+  nested: false
+
+gild_hk_eq_index_members:
+  backend: parquet
+  cache_dir: gild/hk_eq_index_members
+  date_col: indate
+  asset_col: indexcode
+  unique_key: [indexcode, stockcode, indate]
+  exchange: HKEX
+  nested: false
+
+# ── gild 商品期权 (CZCE/DCE/SHFE/INE/GFEX) ──
+
+gild_cn_cm_opt_iv:
+  backend: parquet
+  cache_dir: gild/cn_cm_opt_iv
+  date_col: trade_date
+  asset_col: contract_code
+  unique_key: [trade_date, contract_code]
+  exchange: null
+  nested: false
+
+# ── gild 龙虎榜+大宗交易+指数资金流 (multidim_timing 策略 批2) ──
+
+gild_cn_eq_index_capflow_1d:
+  backend: parquet
+  cache_dir: gild/cn_eq_index_capflow_1d
+  date_col: trading_day
+  asset_col: index_code
+  unique_key: [index_code, trading_day]
+  exchange: SSE
+  nested: false
+
+gild_cn_eq_stock_toplist_1d:
+  # v2.3 合并数据集: 全市场股票龙虎榜 (主板+创业板+北交所 1997至今 + 科创板 2019至今)
+  # 合并源: LC_7PercentChange (主板 tid=337) + LC_STIBOpTradInfo+Atta (科创 tid=2468/2469)
+  # v2.3 已清理持久上游目录, 合并仅在重建时由 cli merge --main-src/--stib-src 触发
+  # board 列区分: 'main' (主板/创业板/北交所) | 'stib' (科创板 688xxx)
+  # 用途: multidim_timing dim2 五个龙虎榜因子 (jg_buy_ratio/wz_*/yz_*)
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_toplist_1d
+  date_col: trading_day
+  asset_col: secu_code
+  unique_key: [board, secu_code, trading_day, serial_num, stat_type]
+  exchange: SSE
+  nested: false
+
+gild_cn_eq_stock_blocktrade_1d:
+  # v2.3 重命名: cn_eq_blocktrade_1d → cn_eq_stock_blocktrade_1d (加 stock 前缀)
+  # 源表: LC_BlockTrading (tid=3655) 大宗交易明细
+  # 用途: multidim_timing dim2 大宗交易因子 (jg_dzjy_trade_ratio)
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_blocktrade_1d
+  date_col: trading_day
+  asset_col: secu_code
+  unique_key: [secu_code, trading_day, serial_number]
+  exchange: SSE
+  nested: false
+
+gild_cn_eq_stock_capflow_1d:
+  # 个股交易资金流向 (QT_TradingCapitalFlow tid=21)
+  # 原表按 ValueRange 1~4 行式存储，导出时条件聚合展宽为超大/大/中/小单四档
+  # 用途: 与 cn_eq_index_weight 权重相乘 → 指数资金流信号 (multidim_timing dim2)
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_capflow_1d
+  date_col: trading_day
+  asset_col: secu_code
+  unique_key: [secu_code, trading_day]
+  exchange: SSE
+  nested: false
+
+gild_cn_eq_stock_margin_stat_1d:
+  # v2.3 重命名: cn_eq_margin_stat_1d → cn_eq_stock_margin_stat_1d (加 stock 前缀, 与 toplist/blocktrade 保持一致)
+  # 融资融券全市场日度汇总 (MT_TradingStat tid=946, 分类217)
+  # 原表按 SecuMarket=18/83/90 三行存储, 导出时按 TradingDay SUM 聚合为全市场一行
+  # SPEC 用途: multidim_timing §2.3.2.2 dim2 — finance_buy_value (融资买入额)
+  # 等价: Wind S_MARGIN_PURCHWITHBORROWMONEY | iFinD EDB 融资买入额
+  # 状态: 2010-03-31 ~ 2026-04-23 已到位 (17 年 / 3,901 行)
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_margin_stat_1d
+  date_col: trading_day
+  asset_col: null
+  unique_key: [trading_day]
+  exchange: null
+  nested: false
+
+# gild_cn_eq_stock_toplist_attach: PENDING — CS_StockFluctuAttach 表名待 Oracle 查询确认
+# 详见: data_pipeline/sources/gild/cn_eq_stock_toplist_attach/README.md
+# 命名调整: cn_eq_toplist_attach → cn_eq_stock_toplist_attach (与同族 cn_eq_stock_toplist_1d / blocktrade_1d 保持一致, 2026-04-24 align 检查修复)
+
+# ── gild 商品期货 (2026-04-24 补注册, 数据 2026-04 前已到位) ──
+
+gild_cn_cm_fut_variety:
+  backend: parquet
+  cache_dir: gild/cn_cm_fut_variety
+  date_col: null   # 快照表, 无时序字段
+  asset_col: trading_code
+  unique_key: [variety_inner_code]
+  exchange: null
+  nested: false
+  # 源表: Fut_ContractMain (品种层 SUMMARY), 87 品种 × 19 列 (合约乘数/最小变动价位/涨跌停规则/夜盘时段/最后交易日规则)
+
+gild_cn_cm_fut_contract:
+  backend: parquet
+  cache_dir: gild/cn_cm_fut_contract
+  date_col: effective_date
+  asset_col: contract_code
+  unique_key: [contract_inner_code]
+  exchange: null
+  nested: false
+  # 源表: Fut_ContractMain (合约层), 10,064 条历史合约 × 23 列
+  # 每个历史上市合约一行 (含已退市/交割)
+
+gild_cn_cm_fut_quote_1d:
+  backend: parquet
+  cache_dir: gild/cn_cm_fut_quote_1d
+  date_col: trade_date
+  asset_col: contract_code
+  unique_key: [contract_code, trade_date]
+  exchange: null
+  nested: false
+  # 源表: Fut_TradingQuote, 按年分区, 1995-至今
+  # 含 OHLCV + settle + open_interest + oi_change + turnover + main_contract_mark + continuum_mark
+
+# ── gild 股指期货/期权 (2026-04-24 补注册) ──
+
+gild_cn_eq_fut_quote_1d:
+  backend: parquet
+  cache_dir: gild/cn_eq_fut_quote_1d
+  date_col: trade_date
+  asset_col: contract_code
+  unique_key: [contract_code, trade_date]
+  exchange: null
+  nested: false
+  # 源表: Fut_TradingQuote (tid=957, ExchangeCode=20 CFFEX) + Fut_ContractMain + SecuMain
+  # 覆盖 IF/IH/IC/IM 四品种, 2010-04 (IF) / 2015-04 (IH/IC) / 2022-07 (IM) 起
+  # 含基差 basis + 年化贴水 basis_annual_yield + 剩余期限 remaining_term
+  # 用途: multidim_timing dim5 基差截面回归
+
+gild_cn_eq_fut_member_rank:
+  backend: parquet
+  cache_dir: gild/cn_eq_fut_member_rank
+  date_col: trade_date
+  asset_col: contract_code
+  unique_key: [trade_date, contract_code, indicator_code, rank]
+  exchange: null
+  nested: false
+  # 源表: Fut_MemberRank (会员席位持仓排名, 前 20 席, 持买/持卖分别列出)
+  # indicator_code: 持仓/持买/持卖 标签; rank: 1~20
+  # 用途: multidim_timing dim5 主力席位持仓变化
+
+gild_cn_eq_opt_quote_1d:
+  backend: parquet
+  cache_dir: gild/cn_eq_opt_quote_1d
+  date_col: trade_date
+  asset_col: contract_code
+  unique_key: [contract_code, trade_date]
+  exchange: SSE
+  nested: false
+  # 源表: Opt_TradingQuote + Opt_ContractMain (ETF 期权 50/300/500/1000 + 股指期权)
+  # 33 列: OHLCV + settle + turnover + open_interest + strike_price + implied_volatility
+  # 含合约全生命周期信息 (listing_date / expiration_date / last_trading_date)
+  # 分区: 按 trade_date 年度
+  # 注: ETF/股指期权的 implied_volatility 字段在源库为 NULL, dim4 IV 需 BSM 反算
+
+gild_cn_eq_opt_greeks_1d:
+  backend: parquet
+  cache_dir: gild/cn_eq_opt_greeks_1d
+  date_col: trade_date
+  asset_col: contract_code
+  unique_key: [contract_code, trade_date]
+  exchange: SSE
+  nested: false
+  # 源表: Opt_DailyGreeks (893) + Opt_OptionContract (887)
+  # 19 列: 交易所发布的 Delta/Gamma/Vega/Theta/Rho + 合约元信息 (strike_price/expiration_date/ula_code)
+  # 与 cn_eq_opt_quote_1d 通过 (contract_code, trade_date) JOIN 使用
+  # 覆盖: ETF 期权 (ULAType=2) + 股指期权 (ULAType=4), 全 5 希腊字母;
+  #       商品期权 (ULAType=3) 源表只有 Delta 其余 NULL, 故本管线不覆盖
+  # 用途: dim4 F20-F24 (IV_skew_surface / Variance_asymmetry / IV_slope_delta) 使用原生 Delta
+  # 分区: 按 trade_date 年度
+
+# ── gild A 股一致预期/盈利预测/供应商 (2026-04-24 补注册) ──
+# 这三个数据集主键含 `id` (聚源主键), 支持"每条研报一行"的多版本事件
+
+gild_cn_eq_stock_consensus:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_consensus
+  date_col: caldate
+  asset_col: secucode
+  unique_key: [id, secucode]
+  exchange: null
+  nested: false
+  # 源表: C_EX_DataStock (C_EX 跨市场表, 含主板+科创板+创业板+北交所)
+  # 117 列: EPS/BPS/OCFPS/DPS + 主营 + 利润 + 估值比率 + Gross margin + Dividend ratio 的 min/max/avg/med/sd 五分位
+  # statisperiod=90 (90日滚动), statistype='d' 为默认统计口径
+  # 2026-04-22 科创板补拉 probe: 9.48M 行 / 596 股 (已合并)
+
+gild_cn_eq_stock_profit_forecast:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_profit_forecast
+  date_col: writingdate
+  asset_col: secucode
+  unique_key: [id, secucode]
+  exchange: null
+  nested: false
+  # 源表: C_RR_ProfitForecast (分析师个股盈利预测明细, 每条研报一行)
+  # 48 列: EPS/BPS/OCFPS/DPS + 主营 + 利润 + ROE/ROA/ROIC + PE/PB/PS + YoY 预期
+  # 含 orgcode (机构代码) + orgname + title + writingdate + releasetime
+  # 2026-04-22 科创板补拉 probe: 310K 行 / 596 股 (已合并)
+
+gild_cn_eq_stock_suppcust:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_suppcust
+  date_col: enddate
+  asset_col: secucode
+  unique_key: [secucode, enddate, relationtype, serialnumber]
+  exchange: null
+  nested: false
+  # 源表: LC_SuppCustDetail (前五大供应商与客户明细)
+  # 17 列: relationtype (1=供应商/2=客户/3=关联方/4=借款人等) + serialnumber 1~5 + tradingvalue + ratio
+  # 2026-04-22 数据提供商补落 LC_STIBSuppCustDetail (科创板同日补齐 ~68,948 行)
+  # all.parquet 单文件, 2005 至今约 70 万行
+
+# ── gild 美股 (2026-04-24 补注册, 2026-04-22 基础信息落地) ──
+# 数据来源: 聚源跨境美股表 (SecuMain + QT_DailyQuote 美股版)
+# 覆盖美股主要交易所 + 部分亚太地区美元报价
+
+gild_us_eq_stock_basicinfo:
+  backend: parquet
+  cache_dir: gild/us_eq_stock_basicinfo
+  date_col: listeddate
+  asset_col: secucode
+  unique_key: [innercode]
+  exchange: null
+  nested: false
+  # 16 列: innercode + secucode + engname + chiname + secucategory + secumarket + listeddate + delistingdate + companycode + isin
+  # 6.9 万条 (主要是现存 + 已退市)
+
+gild_us_eq_stock_quote_1d:
+  backend: parquet
+  cache_dir: gild/us_eq_stock_quote_1d
+  date_col: tradingday
+  asset_col: secucode
+  unique_key: [secucode, secumarket, tradingday]
+  exchange: null
+  nested: false
+  # 12 列: OHLCV + prevcloseprice + turnovervalue + changepct + marketcap
+  # 分区: 按 tradingday 年度 (1960~2018 已到位)
+  # 状态: 需扩展至 2019~2026 (当前缺 2019-2026)
+  # 主键含 secumarket (同一 secucode 可能在多个市场交易, NASDAQ/NYSE/AMEX)
+
+# ── Wind 期权 IV ──────────────────────────────────────────────────────────
+
+wind_cn_eq_opt_iv_1d:
+  backend: parquet
+  cache_dir: wind/cn_eq_opt_iv_1d
+  date_col: trade_date
+  asset_col: contract_id
+  unique_key: [trade_date, contract_id, vol_type, term]
+  exchange: SSE                     # 覆盖 ETF 期权 (上交所 + 深交所) + 股指期权 (CFFEX)
+  nested: false
+  note: |
+    来源: WIND.COPTIONIMPLIEDVOLATILITY, 按年导出 (year_range 方案), 2015-02-09+。
+    主键: (trade_date, contract_id, vol_type, term) — 同合约同日多种 VOLATILITY_TYPE×TERM 组合。
+    iv 单位待内网确认: 若 mean > 1.0 则百分比形式, 需 ÷100; 否则已是小数形式。
+    JOIN gild opt_quote: wind.scode (S_INFO_SCCODE) == gild.trading_code。
+    待搬运: wind_export.py --only opt_iv_1d
+    ingest 后运行 recognizer CLI 确认 vol_type/term/apply_model/source1 枚举并补 tables_option.md。
+
+wind_cn_eq_opt_valuation_1d:
+  backend: parquet
+  cache_dir: wind/cn_eq_opt_valuation_1d
+  date_col: trade_date
+  asset_col: wind_code
+  unique_key: [trade_date, wind_code]
+  exchange: SSE                     # 覆盖 ETF 期权 (SSE+SZSE) + 股指期权 (CFFEX)
+  nested: false
+  note: |
+    来源: WIND.WINDCHINAOPTIONVALUATION JOIN WIND.CHINAOPTIONDESCRIPTION, 按年导出, 2015-02-09+。
+    宽表 22 列: IV + 5 希腊字母 + 理论价 + 合约静态 (strike/到期日/认购认沽/标的系列)。
+    dim4 主 IV 源 + 精准 Delta 源, 取代 BSM 反算路径。
+    与 wind_cn_eq_opt_iv_1d 互补: valuation_1d 按单合约, iv_1d 按 TERM 曲线。
+    JOIN gild opt_quote: wind.wind_code ↔ gild.trading_code (需 recognize 后确认后缀映射)。
+    待搬运: wind_export.py --only opt_valuation_1d
+    首次 ingest 后用 recognizer CLI 确认 iv 单位 / callput 枚举 / adj_sign 枚举。
+
+# ── mysteel 大宗商品 (钢联 Client API, skill 脚本直拉) ──
+# 代码: skills/mysteel/scripts/fetch_data.py (本地, 不入 git)
+# Schema 统一: index_code | date | value | publish_time
+# 目录规范: mysteel/cn_{spot|fut}_{variety}/{indicator_type}/data.parquet
+#   variety_code: i / rb / ma / l / pg / sa / ta (期货合约代码缩写)
+#   indicator_type: price / freight / basis / inventory / margin
+# exchange: null — 商品现货不走交易日历校验
+
+mysteel_cn_spot_i_price:
+  backend: parquet
+  cache_dir: mysteel/cn_spot_i/price
+  date_col: date
+  asset_col: index_code
+  unique_key: [index_code, date]
+  exchange: null
+  nested: false
+
+mysteel_cn_spot_rb_price:
+  backend: parquet
+  cache_dir: mysteel/cn_spot_rb/price
+  date_col: date
+  asset_col: index_code
+  unique_key: [index_code, date]
+  exchange: null
+  nested: false
+
+mysteel_cn_spot_ma_price:
+  backend: parquet
+  cache_dir: mysteel/cn_spot_ma/price
+  date_col: date
+  asset_col: index_code
+  unique_key: [index_code, date]
+  exchange: null
+  nested: false
+
+mysteel_cn_spot_ma_freight:
+  backend: parquet
+  cache_dir: mysteel/cn_spot_ma/freight
+  date_col: date
+  asset_col: index_code
+  unique_key: [index_code, date]
+  exchange: null
+  nested: false
+
+mysteel_cn_spot_l_price:
+  backend: parquet
+  cache_dir: mysteel/cn_spot_l/price
+  date_col: date
+  asset_col: index_code
+  unique_key: [index_code, date]
+  exchange: null
+  nested: false
+
+mysteel_cn_spot_pg_price:
+  backend: parquet
+  cache_dir: mysteel/cn_spot_pg/price
+  date_col: date
+  asset_col: index_code
+  unique_key: [index_code, date]
+  exchange: null
+  nested: false
+
+mysteel_cn_spot_sa_price:
+  backend: parquet
+  cache_dir: mysteel/cn_spot_sa/price
+  date_col: date
+  asset_col: index_code
+  unique_key: [index_code, date]
+  exchange: null
+  nested: false
+
+mysteel_cn_spot_sa_basis:
+  backend: parquet
+  cache_dir: mysteel/cn_spot_sa/basis
+  date_col: date
+  asset_col: index_code
+  unique_key: [index_code, date]
+  exchange: null
+  nested: false
+
+mysteel_cn_spot_sa_inventory:
+  backend: parquet
+  cache_dir: mysteel/cn_spot_sa/inventory
+  date_col: date
+  asset_col: index_code
+  unique_key: [index_code, date]
+  exchange: null
+  nested: false
+
+mysteel_cn_spot_ta_margin:
+  backend: parquet
+  cache_dir: mysteel/cn_spot_ta/margin
+  date_col: date
+  asset_col: index_code
+  unique_key: [index_code, date]
+  exchange: null
+  nested: false
+
+mysteel_cn_spot_ta_inventory:
+  backend: parquet
+  cache_dir: mysteel/cn_spot_ta/inventory
+  date_col: date
+  asset_col: index_code
+  unique_key: [index_code, date]
+  exchange: null
+  nested: false
+
+# ── 铁矿石基本面 (2026-04-21 新增, commodity_multifactor_timing F1/F2/F3/F4/F5/F7/F8/F9/F10) ──
+
+mysteel_cn_spot_i_margin:
+  backend: parquet
+  cache_dir: mysteel/cn_spot_i/margin
+  date_col: date
+  asset_col: index_code
+  unique_key: [index_code, date]
+  exchange: null
+  nested: false
+
+mysteel_cn_spot_i_shipping_out:
+  backend: parquet
+  cache_dir: mysteel/cn_spot_i/shipping_out
+  date_col: date
+  asset_col: index_code
+  unique_key: [index_code, date]
+  exchange: null
+  nested: false
+
+mysteel_cn_spot_i_steel_mill:
+  backend: parquet
+  cache_dir: mysteel/cn_spot_i/steel_mill
+  date_col: date
+  asset_col: index_code
+  unique_key: [index_code, date]
+  exchange: null
+  nested: false
+
+mysteel_cn_spot_i_arrival:
+  backend: parquet
+  cache_dir: mysteel/cn_spot_i/arrival
+  date_col: date
+  asset_col: index_code
+  unique_key: [index_code, date]
+  exchange: null
+  nested: false
+
+mysteel_cn_spot_i_shipment:
+  backend: parquet
+  cache_dir: mysteel/cn_spot_i/shipment
+  date_col: date
+  asset_col: index_code
+  unique_key: [index_code, date]
+  exchange: null
+  nested: false
+
+mysteel_cn_spot_i_basis:
+  backend: parquet
+  cache_dir: mysteel/cn_spot_i/basis
+  date_col: date
+  asset_col: index_code
+  unique_key: [index_code, date]
+  exchange: null
+  nested: false
+
+# ── 米筐 RQData (117 datasets) ──
+
+# ── Phase 0: Instrument 基础信息 ──
+
+rq_cn_cs_instrument:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_instrument
+  date_col: null
+  asset_col: secu_code
+  unique_key: [order_book_id]
+  exchange: null
+
+rq_cn_etf_instrument:
+  backend: parquet
+  cache_dir: ricequant/cn_etf_instrument
+  date_col: null
+  asset_col: secu_code
+  unique_key: [order_book_id]
+  exchange: null
+
+rq_cn_indx_instrument:
+  backend: parquet
+  cache_dir: ricequant/cn_indx_instrument
+  date_col: null
+  asset_col: secu_code
+  unique_key: [order_book_id]
+  exchange: null
+
+rq_cn_fut_instrument:
+  backend: parquet
+  cache_dir: ricequant/cn_fut_instrument
+  date_col: null
+  asset_col: secu_code
+  unique_key: [order_book_id]
+  exchange: null
+
+rq_cn_opt_instrument:
+  backend: parquet
+  cache_dir: ricequant/cn_opt_instrument
+  date_col: null
+  asset_col: secu_code
+  unique_key: [order_book_id]
+  exchange: null
+
+rq_cn_cb_instrument:
+  backend: parquet
+  cache_dir: ricequant/cn_cb_instrument
+  date_col: null
+  asset_col: secu_code
+  unique_key: [order_book_id]
+  exchange: null
+
+rq_cn_lof_instrument:
+  backend: parquet
+  cache_dir: ricequant/cn_lof_instrument
+  date_col: null
+  asset_col: secu_code
+  unique_key: [order_book_id]
+  exchange: null
+
+rq_cn_fund_instrument:
+  backend: parquet
+  cache_dir: ricequant/cn_fund_instrument
+  date_col: null
+  asset_col: secu_code
+  unique_key: [order_book_id]
+  exchange: null
+
+rq_cn_spot_instrument:
+  backend: parquet
+  cache_dir: ricequant/cn_spot_instrument
+  date_col: null
+  asset_col: secu_code
+  unique_key: [order_book_id]
+  exchange: null
+
+rq_cn_repo_instrument:
+  backend: parquet
+  cache_dir: ricequant/cn_repo_instrument
+  date_col: null
+  asset_col: secu_code
+  unique_key: [order_book_id]
+  exchange: null
+
+rq_cn_reits_instrument:
+  backend: parquet
+  cache_dir: ricequant/cn_reits_instrument
+  date_col: null
+  asset_col: secu_code
+  unique_key: [order_book_id]
+  exchange: null
+
+rq_cn_trading_calendar:
+  backend: parquet
+  cache_dir: ricequant/cn_trading_calendar
+  date_col: trading_date
+  asset_col: null
+  unique_key: []
+  exchange: null
+
+# ── Phase 1: A股核心 ──
+
+rq_cn_cs_quote_1d:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_quote_1d
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_cs_adj_factor:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_adj_factor
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_cs_fin_pit:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_fin_pit
+  date_col: quarter
+  asset_col: secu_code
+  unique_key: [secu_code, quarter]
+  exchange: null
+
+rq_cn_cs_fin_bs_mrq:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_fin/bs/MRQ
+  date_col: quarter
+  asset_col: secu_code
+  unique_key: [secu_code, quarter]
+  exchange: null
+
+rq_cn_cs_fin_is_mrq:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_fin/is/MRQ
+  date_col: quarter
+  asset_col: secu_code
+  unique_key: [secu_code, quarter]
+  exchange: null
+
+rq_cn_cs_fin_cf_mrq:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_fin/cf/MRQ
+  date_col: quarter
+  asset_col: secu_code
+  unique_key: [secu_code, quarter]
+  exchange: null
+
+rq_cn_cs_fin_bs_all:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_fin/bs/ALL
+  date_col: quarter
+  asset_col: secu_code
+  unique_key: [secu_code, quarter, info_date]
+  exchange: null
+
+rq_cn_cs_fin_is_all:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_fin/is/ALL
+  date_col: quarter
+  asset_col: secu_code
+  unique_key: [secu_code, quarter, info_date]
+  exchange: null
+
+rq_cn_cs_performance:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_performance
+  date_col: info_date
+  asset_col: secu_code
+  unique_key: [secu_code, info_date]
+  exchange: null
+
+rq_cn_cs_forecast:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_forecast
+  date_col: info_date
+  asset_col: secu_code
+  unique_key: [secu_code, info_date]
+  exchange: null
+
+rq_cn_cs_factor_valuation_1d:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_factor_valuation_1d
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_cs_factor_profitability_1d:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_factor_profitability_1d
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_cs_factor_financial_1d:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_factor_financial_1d
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_cs_factor_technical_1d:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_factor_technical_1d
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_cs_shares_1d:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_shares_1d
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_cs_dividend:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_dividend
+  date_col: ex_dividend_date
+  asset_col: secu_code
+  unique_key: [secu_code, ex_dividend_date]
+  exchange: null
+
+rq_cn_cs_suspended_1d:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_suspended_1d
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_cs_st:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_st
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_cs_turnover_1d:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_turnover_1d
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_cs_industry:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_industry
+  date_col: null
+  asset_col: secu_code
+  unique_key: [secu_code]
+  exchange: null
+
+rq_cn_indx_component:
+  backend: parquet
+  cache_dir: ricequant/cn_indx_component
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, index_id, date]
+  exchange: null
+
+rq_cn_indx_weight:
+  backend: parquet
+  cache_dir: ricequant/cn_indx_weight
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, index_id, date]
+  exchange: null
+
+rq_cn_cs_margin_1d:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_margin_1d
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_cs_connect_1d:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_connect_1d
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+# ── Phase 1b: A股公司行为/一致预期 ──
+
+rq_cn_cs_incentive_plan:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_incentive_plan
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_cs_allotment:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_allotment
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_cs_buy_back:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_buy_back
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_cs_private_placement:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_private_placement
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_cs_restricted_shares:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_restricted_shares
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_cs_leader_shares:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_leader_shares
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_cs_main_shareholder:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_main_shareholder
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_cs_holder_number:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_holder_number
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_cs_announcement:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_announcement
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_cs_staff_count:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_staff_count
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_cs_block_trade:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_block_trade
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_cs_dividend_info:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_dividend_info
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_cs_investor_ra:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_investor_ra
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_cs_capital_flow_1d:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_capital_flow_1d
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_cs_vwap_1d:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_vwap_1d
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_cs_connect_holding:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_connect_holding
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_cs_special_treatment:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_special_treatment
+  date_col: info_date
+  asset_col: secu_code
+  unique_key: [secu_code]
+  exchange: null
+
+rq_cn_cs_symbol_change:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_symbol_change
+  date_col: info_date
+  asset_col: secu_code
+  unique_key: [secu_code]
+  exchange: null
+
+rq_cn_cs_basic_info:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_basic_info
+  date_col: null
+  asset_col: secu_code
+  unique_key: [secu_code]
+  exchange: null
+
+rq_cn_cs_concept:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_concept
+  date_col: null
+  asset_col: secu_code
+  unique_key: [secu_code]
+  exchange: null
+
+rq_cn_cs_industry_sws:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_industry_sws
+  date_col: null
+  asset_col: secu_code
+  unique_key: [secu_code]
+  exchange: null
+
+rq_cn_cs_industry_zx:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_industry_zx
+  date_col: null
+  asset_col: secu_code
+  unique_key: [secu_code]
+  exchange: null
+
+rq_cn_cs_margin_eligible:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_margin_eligible
+  date_col: null
+  asset_col: secu_code
+  unique_key: [secu_code]
+  exchange: null
+
+rq_cn_cs_audit_opinion:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_audit_opinion
+  date_col: quarter
+  asset_col: secu_code
+  unique_key: [secu_code, quarter]
+  exchange: null
+
+rq_cn_cs_dividend_amount:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_dividend_amount
+  date_col: quarter
+  asset_col: secu_code
+  unique_key: [secu_code, quarter]
+  exchange: null
+
+rq_cn_cs_forecast_date:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_forecast_date
+  date_col: quarter
+  asset_col: secu_code
+  unique_key: [secu_code, quarter]
+  exchange: null
+
+rq_cn_cs_consensus_price:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_consensus_price
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_cs_consensus_comp:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_consensus_comp
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_cs_consensus_indicator:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_consensus_indicator
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_cs_abnormal:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_abnormal
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_cs_consensus_change:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_consensus_change
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_cs_consensus_momentum:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_consensus_momentum
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_cs_consensus_exceed:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_consensus_exceed
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+# ── Phase 1c: A股缺失API补全 ──
+
+rq_cn_cs_split:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_split
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_cs_industry_change:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_industry_change
+  date_col: null
+  asset_col: secu_code
+  unique_key: [secu_code]
+  exchange: null
+
+rq_cn_cs_auction_1d:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_auction_1d
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_cs_open_auction:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_open_auction
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_cs_abnormal_detail:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_abnormal_detail
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_cs_margin_stocks:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_margin_stocks
+  date_col: null
+  asset_col: secu_code
+  unique_key: [secu_code]
+  exchange: null
+
+rq_cn_cs_share_transformation:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_share_transformation
+  date_col: null
+  asset_col: null
+  unique_key: []
+  exchange: null
+
+rq_cn_cs_connect_quota_sh_to_hk:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_connect_quota_sh_to_hk
+  date_col: datetime
+  asset_col: null
+  unique_key: []
+  exchange: null
+
+rq_cn_cs_connect_quota_hk_to_sh:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_connect_quota_hk_to_sh
+  date_col: datetime
+  asset_col: null
+  unique_key: []
+  exchange: null
+
+rq_cn_cs_connect_quota_sz_to_hk:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_connect_quota_sz_to_hk
+  date_col: datetime
+  asset_col: null
+  unique_key: []
+  exchange: null
+
+rq_cn_cs_connect_quota_hk_to_sz:
+  backend: parquet
+  cache_dir: ricequant/cn_cs_connect_quota_hk_to_sz
+  date_col: datetime
+  asset_col: null
+  unique_key: []
+  exchange: null
+
+# ── Phase 2: 指数 ──
+
+rq_cn_indx_quote_1d:
+  backend: parquet
+  cache_dir: ricequant/cn_indx_quote_1d
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_indx_indicator:
+  backend: parquet
+  cache_dir: ricequant/cn_indx_indicator
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_indx_factor_exposure:
+  backend: parquet
+  cache_dir: ricequant/cn_indx_factor_exposure
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_indx_weight_ex_000300:
+  backend: parquet
+  cache_dir: ricequant/cn_indx_weight_ex_000300
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_indx_weight_ex_000905:
+  backend: parquet
+  cache_dir: ricequant/cn_indx_weight_ex_000905
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_indx_weight_ex_000852:
+  backend: parquet
+  cache_dir: ricequant/cn_indx_weight_ex_000852
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_indx_weight_ex_000016:
+  backend: parquet
+  cache_dir: ricequant/cn_indx_weight_ex_000016
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_indx_weight_ex_000688:
+  backend: parquet
+  cache_dir: ricequant/cn_indx_weight_ex_000688
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+# ── Phase 3: 基金 ──
+
+rq_cn_fund_nav:
+  backend: parquet
+  cache_dir: ricequant/cn_fund_nav
+  date_col: datetime
+  asset_col: secu_code
+  unique_key: [secu_code]
+  exchange: null
+
+# ── Phase 4: 可转债 ──
+
+rq_cn_cb_quote_1d:
+  backend: parquet
+  cache_dir: ricequant/cn_cb_quote_1d
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_cb_indicators_1d:
+  backend: parquet
+  cache_dir: ricequant/cn_cb_indicators_1d
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_cb_conversion_price:
+  backend: parquet
+  cache_dir: ricequant/cn_cb_conversion_price
+  date_col: info_date
+  asset_col: secu_code
+  unique_key: [secu_code]
+  exchange: null
+
+rq_cn_cb_conversion_info:
+  backend: parquet
+  cache_dir: ricequant/cn_cb_conversion_info
+  date_col: info_date
+  asset_col: secu_code
+  unique_key: [secu_code]
+  exchange: null
+
+rq_cn_cb_call_info:
+  backend: parquet
+  cache_dir: ricequant/cn_cb_call_info
+  date_col: info_date
+  asset_col: secu_code
+  unique_key: [secu_code]
+  exchange: null
+
+rq_cn_cb_put_info:
+  backend: parquet
+  cache_dir: ricequant/cn_cb_put_info
+  date_col: info_date
+  asset_col: secu_code
+  unique_key: [secu_code]
+  exchange: null
+
+rq_cn_cb_credit_rating:
+  backend: parquet
+  cache_dir: ricequant/cn_cb_credit_rating
+  date_col: info_date
+  asset_col: secu_code
+  unique_key: [secu_code]
+  exchange: null
+
+rq_cn_cb_close_price_1d:
+  backend: parquet
+  cache_dir: ricequant/cn_cb_close_price_1d
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_cb_accrued_interest:
+  backend: parquet
+  cache_dir: ricequant/cn_cb_accrued_interest
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_cb_cash_flow:
+  backend: parquet
+  cache_dir: ricequant/cn_cb_cash_flow
+  date_col: null
+  asset_col: secu_code
+  unique_key: [secu_code]
+  exchange: null
+
+rq_cn_cb_coupon_rate:
+  backend: parquet
+  cache_dir: ricequant/cn_cb_coupon_rate
+  date_col: null
+  asset_col: secu_code
+  unique_key: [secu_code]
+  exchange: null
+
+rq_cn_cb_call_announcement:
+  backend: parquet
+  cache_dir: ricequant/cn_cb_call_announcement
+  date_col: info_date
+  asset_col: secu_code
+  unique_key: [secu_code]
+  exchange: null
+
+rq_cn_cb_std_discount:
+  backend: parquet
+  cache_dir: ricequant/cn_cb_std_discount
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_cb_industry:
+  backend: parquet
+  cache_dir: ricequant/cn_cb_industry
+  date_col: null
+  asset_col: secu_code
+  unique_key: [secu_code]
+  exchange: null
+
+# ── Phase 5: 期货 ──
+
+rq_cn_fut_dominant:
+  backend: parquet
+  cache_dir: ricequant/cn_fut_dominant
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_fut_dominant_quote_1d:
+  backend: parquet
+  cache_dir: ricequant/cn_fut_dominant_quote_1d
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_fut_exchange_daily:
+  backend: parquet
+  cache_dir: ricequant/cn_fut_exchange_daily
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_fut_ex_factor:
+  backend: parquet
+  cache_dir: ricequant/cn_fut_ex_factor
+  date_col: null
+  asset_col: secu_code
+  unique_key: [secu_code]
+  exchange: null
+
+rq_cn_fut_roll_yield_1d:
+  backend: parquet
+  cache_dir: ricequant/cn_fut_roll_yield_1d
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_fut_warehouse:
+  backend: parquet
+  cache_dir: ricequant/cn_fut_warehouse
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_fut_multiplier:
+  backend: parquet
+  cache_dir: ricequant/cn_fut_multiplier
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_fut_dividend_point:
+  backend: parquet
+  cache_dir: ricequant/cn_fut_dividend_point
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_fut_commission_margin:
+  backend: parquet
+  cache_dir: ricequant/cn_fut_commission_margin
+  date_col: null
+  asset_col: secu_code
+  unique_key: [secu_code]
+  exchange: null
+
+# ── Phase 6: 期权 ──
+
+rq_cn_opt_quote_1d:
+  backend: parquet
+  cache_dir: ricequant/cn_opt_quote_1d
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+rq_cn_opt_property:
+  backend: parquet
+  cache_dir: ricequant/cn_opt_property
+  date_col: trading_date
+  asset_col: secu_code
+  unique_key: [secu_code]
+  exchange: null
+
+# ── Phase 7: 现货 ──
+
+rq_cn_spot_quote_1d:
+  backend: parquet
+  cache_dir: ricequant/cn_spot_quote_1d
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+# ── Phase 8: 风险因子 ──
+
+rq_cn_risk_factor_exposure_1d:
+  backend: parquet
+  cache_dir: ricequant/cn_risk_factor_exposure_1d
+  date_col: date
+  asset_col: secu_code
+  unique_key: [secu_code, date]
+  exchange: null
+
+# ── Phase 9: 货币市场 ──
+
+rq_cn_macro_yield_curve:
+  backend: parquet
+  cache_dir: ricequant/cn_macro_yield_curve
+  date_col: date
+  asset_col: null
+  unique_key: []
+  exchange: null
+
+rq_cn_macro_shibor:
+  backend: parquet
+  cache_dir: ricequant/cn_macro_shibor
+  date_col: date
+  asset_col: null
+  unique_key: []
+  exchange: null
+
+# ── GoGoal 朝阳永续 (Oracle RAC, 手动搬运) ──
+
+gogoal_consensus:
+  backend: parquet
+  cache_dir: gogoal/consensus/cn_eq_consensus
+  date_col: con_date
+  asset_col: stock_code
+  unique_key: [stock_code, con_date, con_year]
+  exchange: SSE
+  nested: false
+
+gogoal_consensus_rating:
+  backend: parquet
+  cache_dir: gogoal/consensus_rating/cn_eq_consensus_rating
+  date_col: con_date
+  asset_col: stock_code
+  unique_key: [stock_code, con_date, con_year]
+  exchange: SSE
+  nested: false
+
+gogoal_consensus_target_price:
+  backend: parquet
+  cache_dir: gogoal/consensus_target_price/cn_eq_consensus_target_price
+  date_col: con_date
+  asset_col: stock_code
+  unique_key: [stock_code, con_date, con_year]
+  exchange: SSE
+  nested: false
+
+gogoal_stk_info:
+  backend: parquet
+  cache_dir: gogoal/stk_info
+  date_col: null
+  asset_col: stock_code
+  unique_key: [stock_code, is_valid]
+  exchange: null
+  nested: false
+
+gogoal_stk_daily:
+  backend: parquet
+  cache_dir: gogoal/stk_daily/cn_eq_stk_daily
+  date_col: trade_date
+  asset_col: stock_code
+  unique_key: [stock_code, trade_date]
+  exchange: SSE
+  nested: false
+
+gogoal_perf_forecast:
+  backend: parquet
+  cache_dir: gogoal/perf_forecast/cn_eq_perf_forecast
+  date_col: declare_date
+  asset_col: stock_code
+  unique_key: [stock_code, declare_date, report_year, report_period, sequence]
+  exchange: null
+  nested: false
+
+gogoal_perf_express:
+  backend: parquet
+  cache_dir: gogoal/perf_express/cn_eq_perf_express
+  date_col: declare_date
+  asset_col: stock_code
+  unique_key: [stock_code, declare_date, report_year, report_period]
+  exchange: null
+  nested: false
+
+gogoal_fin_main:
+  backend: parquet
+  cache_dir: gogoal/fin_main/cn_eq_fin_main
+  date_col: declare_date
+  asset_col: stock_code
+  unique_key: [stock_code, report_year, report_quarter, report_type]
+  exchange: null
+  nested: false
+
+gogoal_idx_constituents:
+  backend: parquet
+  cache_dir: gogoal/idx_constituents/cn_eq_idx_constituents
+  date_col: into_date
+  asset_col: stock_code
+  unique_key: [stock_code, into_date, index_code]
+  exchange: null
+  nested: false
+
+gogoal_indus_constituents:
+  backend: parquet
+  cache_dir: gogoal/indus_constituents/cn_eq_indus_constituents
+  date_col: into_date
+  asset_col: stock_code
+  unique_key: [stock_code, into_date, industry_code, standard_code]
+  exchange: null
+  nested: false
+
+gogoal_cap_structure:
+  backend: parquet
+  cache_dir: gogoal/cap_structure/cn_eq_cap_structure
+  date_col: declare_date
+  asset_col: stock_code
+  unique_key: [stock_code, chg_startdate, chg_type]
+  exchange: null
+  nested: false
+
+gogoal_distribution:
+  backend: parquet
+  cache_dir: gogoal/distribution/cn_eq_distribution
+  date_col: declare_date
+  asset_col: stock_code
+  unique_key: [stock_code, declare_date, distri_year, distridate_type, distri_type]
+  exchange: null
+  nested: false
+
+gogoal_risk_perf:
+  backend: parquet
+  cache_dir: gogoal/risk_perf/cn_eq_risk_perf
+  date_col: trade_date
+  asset_col: stock_code
+  unique_key: [stock_code, trade_date]
+  exchange: SSE
+  nested: false
+
+gogoal_risk_mgmt:
+  backend: parquet
+  cache_dir: gogoal/risk_mgmt/cn_eq_risk_mgmt
+  date_col: trade_date
+  asset_col: stock_code
+  unique_key: [stock_code, trade_date]
+  exchange: SSE
+  nested: false
+
+gogoal_risk_ann:
+  backend: parquet
+  cache_dir: gogoal/risk_ann/cn_eq_risk_ann
+  date_col: trade_date
+  asset_col: stock_code
+  unique_key: [stock_code, trade_date]
+  exchange: SSE
+  nested: false
+
+gogoal_risk_dflt:
+  backend: parquet
+  cache_dir: gogoal/risk_dflt/cn_eq_risk_dflt
+  date_col: trade_date
+  asset_col: stock_code
+  unique_key: [stock_code, trade_date]
+  exchange: SSE
+  nested: false
+
+gogoal_risk_delisting:
+  backend: parquet
+  cache_dir: gogoal/risk_delisting/cn_eq_risk_delisting
+  date_col: trade_date
+  asset_col: stock_code
+  unique_key: [stock_code, trade_date]
+  exchange: SSE
+  nested: false
+
+
+gogoal_author_acc_eval:
+  backend: parquet
+  cache_dir: gogoal/author_acc_eval
+  date_col: null
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: null
+  nested: false
+
+gogoal_author_honor:
+  backend: parquet
+  cache_dir: gogoal/author_honor
+  date_col: null
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: null
+  nested: false
+
+gogoal_author_info:
+  backend: parquet
+  cache_dir: gogoal/author_info
+  date_col: null
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: null
+  nested: false
+
+gogoal_author_rating_eval:
+  backend: parquet
+  cache_dir: gogoal/author_rating_eval
+  date_col: null
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: null
+  nested: false
+
+gogoal_core_author:
+  backend: parquet
+  cache_dir: gogoal/core_author
+  date_col: null
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: null
+  nested: false
+
+gogoal_crystalball_author:
+  backend: parquet
+  cache_dir: gogoal/crystalball_author
+  date_col: null
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: null
+  nested: false
+
+gogoal_earnings_adjust:
+  backend: parquet
+  cache_dir: gogoal/earnings_adjust/cn_eq_earnings_adjust
+  date_col: current_create_date
+  asset_col: null
+  unique_key: [report_id, report_year, previous_create_date]
+  exchange: null
+  nested: false
+
+gogoal_gogoal_rating:
+  backend: parquet
+  cache_dir: gogoal/gogoal_rating
+  date_col: null
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: null
+  nested: false
+
+gogoal_indus_categories:
+  backend: parquet
+  cache_dir: gogoal/indus_categories
+  date_col: null
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: null
+  nested: false
+
+gogoal_new_fortune_author:
+  backend: parquet
+  cache_dir: gogoal/new_fortune_author
+  date_col: null
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: null
+  nested: false
+
+gogoal_organ_forecast:
+  backend: parquet
+  cache_dir: gogoal/organ_forecast/cn_eq_organ_forecast
+  date_col: con_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: SSE
+  nested: false
+
+gogoal_organ_info:
+  backend: parquet
+  cache_dir: gogoal/organ_info
+  date_col: null
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: null
+  nested: false
+
+gogoal_prob_below:
+  backend: parquet
+  cache_dir: gogoal/prob_below/cn_eq_prob_below
+  date_col: declare_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: null
+  nested: false
+
+gogoal_prob_excess:
+  backend: parquet
+  cache_dir: gogoal/prob_excess/cn_eq_prob_excess
+  date_col: declare_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: null
+  nested: false
+
+gogoal_rating_adjust:
+  backend: parquet
+  cache_dir: gogoal/rating_adjust/cn_eq_rating_adjust
+  date_col: current_create_date
+  asset_col: null
+  unique_key: [report_id, previous_create_date]
+  exchange: null
+  nested: false
+
+gogoal_rating_compare:
+  backend: parquet
+  cache_dir: gogoal/rating_compare
+  date_col: null
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: null
+  nested: false
+
+gogoal_report:
+  backend: parquet
+  cache_dir: gogoal/report/cn_eq_report
+  date_col: create_date
+  asset_col: null
+  unique_key: [report_id, report_year, report_quarter]
+  exchange: null
+  nested: false
+
+gogoal_report_author:
+  backend: parquet
+  cache_dir: gogoal/report_author
+  date_col: null
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: null
+  nested: false
+
+gogoal_report_capital:
+  backend: parquet
+  cache_dir: gogoal/report_capital/cn_eq_report_capital
+  date_col: create_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: null
+  nested: false
+
+gogoal_report_event:
+  backend: parquet
+  cache_dir: gogoal/report_event/cn_eq_report_event
+  date_col: create_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: null
+  nested: false
+
+gogoal_report_reliability:
+  backend: parquet
+  cache_dir: gogoal/report_reliability
+  date_col: null
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: null
+  nested: false
+
+gogoal_report_type:
+  backend: parquet
+  cache_dir: gogoal/report_type
+  date_col: null
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: null
+  nested: false
+
+gogoal_sentiment_adjust_speed_citic:
+  backend: parquet
+  cache_dir: gogoal/sentiment_adjust_speed_citic/cn_indus_adjust_speed_citic
+  date_col: con_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: SSE
+  nested: false
+
+gogoal_sentiment_adjust_speed_idx:
+  backend: parquet
+  cache_dir: gogoal/sentiment_adjust_speed_idx/cn_idx_adjust_speed
+  date_col: con_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: SSE
+  nested: false
+
+gogoal_sentiment_adjust_speed_sw:
+  backend: parquet
+  cache_dir: gogoal/sentiment_adjust_speed_sw/cn_indus_adjust_speed_sw
+  date_col: con_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: SSE
+  nested: false
+
+gogoal_sentiment_con_dev:
+  backend: parquet
+  cache_dir: gogoal/sentiment_con_dev/cn_eq_sentiment_con_dev
+  date_col: con_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: SSE
+  nested: false
+
+gogoal_sentiment_con_dev_citic:
+  backend: parquet
+  cache_dir: gogoal/sentiment_con_dev_citic/cn_indus_con_dev_citic
+  date_col: con_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: SSE
+  nested: false
+
+gogoal_sentiment_con_dev_idx:
+  backend: parquet
+  cache_dir: gogoal/sentiment_con_dev_idx/cn_idx_con_dev
+  date_col: con_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: SSE
+  nested: false
+
+gogoal_sentiment_con_dev_roll:
+  backend: parquet
+  cache_dir: gogoal/sentiment_con_dev_roll/cn_eq_sentiment_con_dev_roll
+  date_col: con_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: SSE
+  nested: false
+
+gogoal_sentiment_con_dev_roll_citic:
+  backend: parquet
+  cache_dir: gogoal/sentiment_con_dev_roll_citic/cn_indus_con_dev_roll_citic
+  date_col: con_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: SSE
+  nested: false
+
+gogoal_sentiment_con_dev_roll_idx:
+  backend: parquet
+  cache_dir: gogoal/sentiment_con_dev_roll_idx/cn_idx_con_dev_roll
+  date_col: con_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: SSE
+  nested: false
+
+gogoal_sentiment_con_dev_roll_sw:
+  backend: parquet
+  cache_dir: gogoal/sentiment_con_dev_roll_sw/cn_indus_con_dev_roll_sw
+  date_col: con_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: SSE
+  nested: false
+
+gogoal_sentiment_con_dev_sw:
+  backend: parquet
+  cache_dir: gogoal/sentiment_con_dev_sw/cn_indus_con_dev_sw
+  date_col: con_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: SSE
+  nested: false
+
+gogoal_sentiment_conf:
+  backend: parquet
+  cache_dir: gogoal/sentiment_conf/cn_eq_sentiment_conf
+  date_col: con_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: SSE
+  nested: false
+
+gogoal_sentiment_conf_citic:
+  backend: parquet
+  cache_dir: gogoal/sentiment_conf_citic/cn_indus_conf_citic
+  date_col: con_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: SSE
+  nested: false
+
+gogoal_sentiment_conf_idx:
+  backend: parquet
+  cache_dir: gogoal/sentiment_conf_idx/cn_idx_conf
+  date_col: con_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: SSE
+  nested: false
+
+gogoal_sentiment_conf_sw:
+  backend: parquet
+  cache_dir: gogoal/sentiment_conf_sw/cn_indus_conf_sw
+  date_col: con_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: SSE
+  nested: false
+
+gogoal_sentiment_const_adjust_citic:
+  backend: parquet
+  cache_dir: gogoal/sentiment_const_adjust_citic/cn_indus_const_adjust_citic
+  date_col: con_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: SSE
+  nested: false
+
+gogoal_sentiment_const_adjust_idx:
+  backend: parquet
+  cache_dir: gogoal/sentiment_const_adjust_idx/cn_idx_const_adjust
+  date_col: con_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: SSE
+  nested: false
+
+gogoal_sentiment_const_adjust_sw:
+  backend: parquet
+  cache_dir: gogoal/sentiment_const_adjust_sw/cn_indus_const_adjust_sw
+  date_col: con_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: SSE
+  nested: false
+
+gogoal_sentiment_diver:
+  backend: parquet
+  cache_dir: gogoal/sentiment_diver/cn_eq_sentiment_diver
+  date_col: con_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: SSE
+  nested: false
+
+gogoal_sentiment_diver_citic:
+  backend: parquet
+  cache_dir: gogoal/sentiment_diver_citic/cn_indus_diver_citic
+  date_col: con_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: SSE
+  nested: false
+
+gogoal_sentiment_diver_idx:
+  backend: parquet
+  cache_dir: gogoal/sentiment_diver_idx/cn_idx_diver
+  date_col: con_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: SSE
+  nested: false
+
+gogoal_sentiment_diver_sw:
+  backend: parquet
+  cache_dir: gogoal/sentiment_diver_sw/cn_indus_diver_sw
+  date_col: con_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: SSE
+  nested: false
+
+gogoal_sentiment_focus:
+  backend: parquet
+  cache_dir: gogoal/sentiment_focus/cn_eq_sentiment_focus
+  date_col: con_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: SSE
+  nested: false
+
+gogoal_sentiment_focus_citic:
+  backend: parquet
+  cache_dir: gogoal/sentiment_focus_citic/cn_indus_focus_citic
+  date_col: con_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: SSE
+  nested: false
+
+gogoal_sentiment_focus_idx:
+  backend: parquet
+  cache_dir: gogoal/sentiment_focus_idx/cn_idx_focus
+  date_col: con_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: SSE
+  nested: false
+
+gogoal_sentiment_focus_sw:
+  backend: parquet
+  cache_dir: gogoal/sentiment_focus_sw/cn_indus_focus_sw
+  date_col: con_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: SSE
+  nested: false
+
+gogoal_sentiment_organ_focus_citic:
+  backend: parquet
+  cache_dir: gogoal/sentiment_organ_focus_citic/cn_indus_organ_focus_citic
+  date_col: con_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: SSE
+  nested: false
+
+gogoal_sentiment_organ_focus_idx:
+  backend: parquet
+  cache_dir: gogoal/sentiment_organ_focus_idx/cn_idx_organ_focus
+  date_col: con_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: SSE
+  nested: false
+
+gogoal_sentiment_organ_focus_sw:
+  backend: parquet
+  cache_dir: gogoal/sentiment_organ_focus_sw/cn_indus_organ_focus_sw
+  date_col: con_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: SSE
+  nested: false
+
+gogoal_sentiment_rating_strength_citic:
+  backend: parquet
+  cache_dir: gogoal/sentiment_rating_strength_citic/cn_indus_rating_strength_citic
+  date_col: con_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: SSE
+  nested: false
+
+gogoal_sentiment_rating_strength_idx:
+  backend: parquet
+  cache_dir: gogoal/sentiment_rating_strength_idx/cn_idx_rating_strength
+  date_col: con_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: SSE
+  nested: false
+
+gogoal_sentiment_rating_strength_sw:
+  backend: parquet
+  cache_dir: gogoal/sentiment_rating_strength_sw/cn_indus_rating_strength_sw
+  date_col: con_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: SSE
+  nested: false
+
+gogoal_stat_forecast_adjust_num:
+  backend: parquet
+  cache_dir: gogoal/stat_forecast_adjust_num/cn_eq_stat_forecast_adjust_num
+  date_col: con_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: SSE
+  nested: false
+
+gogoal_stat_forecast_rank:
+  backend: parquet
+  cache_dir: gogoal/stat_forecast_rank/cn_eq_stat_forecast_rank
+  date_col: con_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: SSE
+  nested: false
+
+gogoal_stat_forecast_roll_rank:
+  backend: parquet
+  cache_dir: gogoal/stat_forecast_roll_rank/cn_eq_stat_forecast_roll_rank
+  date_col: con_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: SSE
+  nested: false
+
+gogoal_stat_rating_adjust_num:
+  backend: parquet
+  cache_dir: gogoal/stat_rating_adjust_num/cn_eq_stat_rating_adjust_num
+  date_col: con_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: SSE
+  nested: false
+
+gogoal_stat_rating_strength_rank:
+  backend: parquet
+  cache_dir: gogoal/stat_rating_strength_rank/cn_eq_stat_rating_strength_rank
+  date_col: con_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: SSE
+  nested: false
+
+gogoal_stat_report_extre:
+  backend: parquet
+  cache_dir: gogoal/stat_report_extre/cn_eq_stat_report_extre
+  date_col: con_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: SSE
+  nested: false
+
+gogoal_stat_report_num:
+  backend: parquet
+  cache_dir: gogoal/stat_report_num/cn_eq_stat_report_num
+  date_col: con_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: SSE
+  nested: false
+
+gogoal_target_price_adjust:
+  backend: parquet
+  cache_dir: gogoal/target_price_adjust/cn_eq_target_price_adjust
+  date_col: current_create_date
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: null
+  nested: false
+
+gogoal_trade_date:
+  backend: parquet
+  cache_dir: gogoal/trade_date
+  date_col: null
+  asset_col: null
+  unique_key: [stock_code]
+  exchange: null
+  nested: false
