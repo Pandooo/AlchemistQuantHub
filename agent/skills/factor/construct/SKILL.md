@@ -43,12 +43,18 @@ skip-allowed: true
 
 检查因子所需数据是否已在本地 matrix / cache 中可用。
 
-**数据结构随管线迭代频繁变化** — 主 agent 不得预设数据源清单、缓存路径结构、字段分区方式、源间分工规则。全部由 `auto-data-ops` subagent 现场探索得出。
+**数据结构随管线迭代频繁变化** — 主 agent 不得预设数据源清单、缓存路径结构、字段分区方式、源间分工规则。
+
+**默认路径 — 主 agent 直接调 matrix-build skill 盘点** (适合 ≤ 5 项数据需求):
+
+读 `agent/skills/data/matrix-build/SKILL.md` §4 search 章节, 直接 import `MatrixCatalog.suggest / search_md / get_by_field` 现场盘点.
+
+**可选: 委派 auto-data-ops subagent** (仅 SPEC §5 数据需求 ≥ 6 项 / 上下文压力大):
 
 **步骤**:
 
 1. 从 SPEC §5 数据合约逐项提取需求（资产范围 / 字段 / 频率 / 年份 / 特殊口径）
-2. 用 **Agent 工具** + `subagent_type="auto-data-ops"` 发起盘点（模板见下）
+2. 用 **Agent 工具** + `subagent_type="auto-data-ops"` 发起 **read-only 盘点** (模板见下) — subagent 只返结构化 HIT/MISS 列表, 不执行 fetch/build
 3. 消化 subagent 返回:
    - **HIT** → 记录 matrix 名 / 主键 / 覆盖年份 / 字段要点，原样带入施工代码
    - **PARTIAL** → AskUserQuestion: 接受现状 / 补齐 / 替代口径
@@ -470,7 +476,7 @@ if __name__ == "__main__":
 | **执行** | 通过 `MatrixAdapter.get_matrix()` 加载 SPEC §5 数据合约声明的全部 matrix |
 | **记录** | shape、日期范围、列名、dtypes、universe 覆盖率 |
 | **PASS** | shape 与 SPEC 预期偏差 <10%；日期覆盖 SPEC 回测区间；无全 NaN 列；universe 覆盖率 >95% |
-| **常见失败** | matrix 名错误 → 走 `MatrixCatalog.suggest()` / `get_by_field()`; 日期空白段 → 检查 `time_consistency.check`; 缺字段 → 走 `auto-data-ops` subagent |
+| **常见失败** | matrix 名错误 → 主 agent 直接调 `MatrixCatalog.suggest()` / `get_by_field()`; 日期空白段 → 检查 `time_consistency.check`; 缺字段 → 主 agent 调 matrix-build skill (大批量盘点可委派 auto-data-ops) |
 
 #### Checkpoint 2: 因子值计算
 

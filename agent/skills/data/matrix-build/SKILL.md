@@ -1,19 +1,66 @@
 ---
 name: matrix-build
-description: raw → matrix 转换工具。包装 quant_core.data.adapter.raw_to_matrix, 按 5 形态 (OV/OTV/OOTV/OTTV/OTIV) 把已落地 raw 数据转换为 matrix + .md 4 节。触发词：/data matrix-build、转换矩阵、构建 matrix。插件：auto-data
-argument-hint: [matrix_name 或 raw_dataset 或 form]
+description: matrix 层唯一总入口 — 包装 quant_core.data.adapter 全套 (raw_to_matrix / matrix_query / matrix_catalog / matrix_updater + form views + PIT). 主 agent 默认直接调本 skill, 复杂盘点可选委派 auto-data-ops 做 read-only 探索. 触发词：/auto-data:matrix-build、构建/检索/提取/反查/视图 matrix。插件：auto-data
+argument-hint: [操作: build | search | get | inspect | view | update]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
-depends-on: ["raw 数据已落地 (调对应源 skill 拉过)"]
-produces: [".data/matrix/{matrix_name}.parquet", ".data/matrix/{matrix_name}.md"]
+depends-on:
+  - "raw 数据已落地 (build 操作前调对应源 skill 拉过)"
+  - "quant_core.data.adapter (raw_to_matrix / matrix_query / matrix_catalog / matrix_updater)"
+  - "quant_core.data.raw_layer (RawCatalog / ParquetPartitionLoader)"
+  - "quant_core.data.views (OOTVView / OTTVView / OTIVView / PointInTimeView)"
+produces:
+  - ".data/matrix/<name>.parquet (build 操作)"
+  - ".data/matrix/<name>.md (build, 4 节强制)"
+  - ".data/matrix/CATALOG.md (派生, build 自动 upsert)"
 ---
 
-# /auto-data:matrix-build — raw → matrix 转换
+# /auto-data:matrix-build — matrix 层总入口
 
-## 用途
+> **本 skill 是 matrix 层的唯一总入口** — 之前的独立 `matrix` skill 已合并进来. agent 在 matrix 层做的所有事都从这里走, **不再让 agent 直接拼 quant_core API**.
+>
+> **执行模式 (P10)**: 主 agent 默认直接读本 SKILL.md + import quant_core 干活. **不强制委派 subagent**. `auto-data-ops` 仅在"上下文压力大 / 多源大批量盘点"时做 read-only 探索, **不做 build / fetch / transform**.
 
-把 `.data/raw/<source>/<table>/` 已落地的原始数据按 5 种形态 (OV/OTV/OOTV/OTTV/OTIV) 转换为 `.data/matrix/<name>.parquet` + 强制 4 节 `.md` 文档。这是数据三层 (raw / matrix / cache) 的第 1 → 第 2 层桥梁。
+---
 
-## 工作流
+## §1 6 类操作总览
+
+| # | 操作 | 业务场景 | 调用入口 |
+|---|------|--------|---------|
+| 1 | **build** ★ 主操作 | "把 ricequant 财报转 matrix" | `quant_core.data.adapter.raw_to_matrix.convert` |
+| 2 | **search** | "找跟收盘价有关的 matrix" | `MatrixCatalog.suggest / search_md / get_by_field / list_by_form / list_by_source` |
+| 3 | **get** | "取 HS300 2024 年的收盘价" | `MatrixAdapter.get_matrix(name, start, end, universe)` |
+| 4 | **inspect** | "这个 matrix 还有别的源吗 / 看下血缘" | `MatrixCatalog.alternatives_of / inspect` |
+| 5 | **view** | "OOTV/OTTV/OTIV/PIT 形态查询" | `quant_core.data.views.{OOTVView, OTTVView, OTIVView, PointInTimeView}` |
+| 6 | **update** | "更新到最新交易日" | `MatrixUpdater.detect_stale + update(mode='incremental'/'rebuild')` |
+
+---
+
+## §2 ★ build 全量构建铁律 (P10 防重复)
+
+> **核心条款**: build 操作时, **必须一次性把目标指标的全量时序 + 全资产向**做成 matrix. 之后再有类似数据需求**不再重复 build**, 走 `update` 增量维护.
+
+### 2.1 为什么要全量?
+
+- matrix 是项目级共享资产 (P3), 不同因子/策略消费**同一份**, 不应 case-by-case 切片
+- 切片 build 会导致同个指标多个 matrix 文件 (按时段切 / 按资产池切), 检索/反查混乱
+- 全量后切片走 `MatrixAdapter.get_matrix(start, end, universe)` 在读时切, 不在写时切
+
+### 2.2 全量定义 (强制)
+
+| 维度 | 全量含义 | 反模式 (禁止) |
+|------|---------|--------------|
+| 时序 | 数据源 raw 起始日 ~ 最新交易日 (不要切到回测区间) | "只 build 2014-2024 因为我研究这个区间" ❌ |
+| 资产 | 数据源覆盖的全部资产 (A 股全市场 / 全期货合约 / 全债券) | "只 build HS300 因为我策略只用 HS300" ❌ |
+| 字段 | 同一逻辑分组的全部字段 (close 走 OTV; 财报多字段走 OTIV 拆多 OTV) | "我只用 close 不 build open/high/low" ❌ |
+
+### 2.3 例外 (经用户授权)
+
+- **存储成本极高场景** (1m 行情 5000 股 × 14 年 ≈ 几百 GB) — AskUser 确认是否接受全量
+- **数据源 quota 限制** — 分批拉时仍按"全量目标"分多次完成, 不切到回测区间
+
+---
+
+## §3 build 工作流
 
 ```
 用户意图: "把 ricequant 财报转 matrix"
@@ -25,7 +72,7 @@ produces: [".data/matrix/{matrix_name}.parquet", ".data/matrix/{matrix_name}.md"
    - 多 level 主键 (date+index_code+member_code) → OOTV
    - 一日多记录 (date+time+asset) → OTTV
    - 多 indicator (date+asset+多 fields, 财报场景) → OTIV
-3. agent 用 ParquetPartitionLoader 加载 raw partition
+3. agent 用 ParquetPartitionLoader 加载 raw 全量分区 (★ 不切回测区间)
 4. agent 调 quant_core.data.adapter.raw_to_matrix.convert(raw_df, ...)
 5. quant_core 内部:
    - form_handler.fit(raw_df, fields_spec)
@@ -36,7 +83,7 @@ produces: [".data/matrix/{matrix_name}.parquet", ".data/matrix/{matrix_name}.md"
 6. agent emit RunRecord 落地
 ```
 
-## 主要调用 (agent 看完代码自己生成调用)
+### 3.1 主调用代码 (agent 看完自己生成调用)
 
 ```python
 from quant_core.data.adapter import raw_to_matrix, MatrixAdapter
@@ -46,9 +93,9 @@ from quant_core.data.raw_layer import RawCatalog, ParquetPartitionLoader
 catalog = RawCatalog()
 spec = catalog.get("ricequant_financials_income")
 
-# Step 2: 加载 raw
+# Step 2: 加载 raw 全量 (★ 不传 start/end, 取 raw 全部分区)
 loader = ParquetPartitionLoader()
-raw_df = loader.load_range(spec, start="2024-01-01", end="2024-12-31")
+raw_df = loader.load_all(spec)  # 全量
 
 # Step 3: 转换 (OTIV 形态: 多 indicator 拆多 OTV)
 paths = raw_to_matrix(
@@ -58,7 +105,7 @@ paths = raw_to_matrix(
     fields_spec={
         "date_col": "report_date",
         "symbol_col": "order_book_id",
-        "indicators": ["revenue", "net_profit", "gross_profit"],
+        "indicators": ["revenue", "net_profit", "gross_profit"],  # 该 raw 全部 indicator
     },
     md_meta={
         "matrix_source": "ricequant.financials.income (RQData)",
@@ -66,7 +113,7 @@ paths = raw_to_matrix(
         "raw_path": ".data/raw/ricequant/financials/income/",
         "raw_fields": ["report_date", "announce_date", "revenue", "net_profit", "gross_profit"],
         "extract_snippet": "for ind in indicators: pivot(date, symbol, ind)",
-        "scope": "A 股",
+        "scope": "A 股全市场",  # ★ 全资产
         "frequency": "1q",
         "known_limitations": [
             "report_date 是会计期间, 防未来信息必须经 PointInTimeView 用 announce_date 切",
@@ -81,12 +128,10 @@ paths = raw_to_matrix(
 # Step 4: 验证落地
 adapter = MatrixAdapter()
 df = adapter.get_matrix("ricequant_cn_eq_stock_fundamental_income_revenue")
-print(df.shape)
+print(df.shape)  # (T, N) 全量
 ```
 
-## 5 形态识别决策树
-
-agent 拿到 raw 后判断形态:
+### 3.2 5 形态识别决策树
 
 ```
 raw_df 是否含 date_col?
@@ -99,35 +144,277 @@ raw_df 是否含 date_col?
                 └─ (date, level0, level1) → OOTV (例: 指数权重)
 ```
 
-## 4 节 .md 强制
+### 3.3 4 节 .md 强制
 
-`raw_to_matrix.convert` 落 parquet 前会调 `MatrixMd.validate_complete()`, 任一节空 (matrix_source / transform_desc / raw_path / raw_fields / scope / frequency) → raise + 拒写。
+`raw_to_matrix.convert` 落 parquet 前会调 `MatrixMd.validate_complete()`, 任一节空 → raise + 拒写. agent 必须填全:
 
-agent 必须在 `md_meta` 字典中填全所有字段才能落地。
+| 节 | 字段 | 必填 |
+|---|---|---|
+| §1 source | matrix_source / raw_path / raw_fields | ✅ |
+| §2 transform | transform_desc / extract_snippet | ✅ |
+| §3 scope | scope / frequency | ✅ (★ scope 必须明确"全市场"或具体 universe) |
+| §4 alternatives | 4.1 同字段不同源 / 4.2 同源不同 indicator (catalog_builder 自动 cross-link, agent 不手填) | ✅ (派生) |
 
-## 输入参数
+### 3.4 已存在 matrix 的处理
+
+build 前必须先 search 同名是否已存在:
+
+```python
+from quant_core.data.adapter import MatrixCatalog
+cat = MatrixCatalog()
+existing = cat.inspect("ricequant_cn_eq_stock_fundamental_income_revenue")
+if existing:
+    # 走 update (§7), 不重复 build
+    ...
+```
+
+---
+
+## §4 search — matrix 检索 (★ 数据使用流程第 1 步)
+
+```python
+from quant_core.data.adapter import MatrixCatalog
+from quant_core.data.field_registry import get_data_field_spec
+
+cat = MatrixCatalog()
+
+# 4.1 业务语义匹配
+hits = cat.suggest("收盘价 行情", limit=5)
+# → [(matrix_name, score), ...]
+
+# 4.2 .md 全文搜索
+hits = cat.search_md("HS300")
+
+# 4.3 字段反查 (走 field_registry)
+matrices = cat.get_by_field("close")
+# → ['gild_cn_eq_index_quote_1d_close', ...] (主选 + 替代)
+
+# 4.4 按形态过滤
+otv_names = cat.list_by_form("OTV")
+ootv_names = cat.list_by_form("OOTV")
+
+# 4.5 按数据源
+gild_names = cat.list_by_source("gild")
+```
+
+---
+
+## §5 get — matrix 提取 (★ MatrixAdapter)
+
+```python
+from quant_core.data.adapter import MatrixAdapter
+
+adapter = MatrixAdapter()
+
+# 5.1 全量取
+df = adapter.get_matrix("gild_cn_eq_index_quote_1d_close")
+
+# 5.2 切日期 + universe (★ 在读时切, 不在 build 时切)
+df = adapter.get_matrix(
+    "gild_cn_eq_index_quote_1d_close",
+    start="2024-01-01", end="2024-12-31",
+    universe=["000001.XSHE", "000002.XSHE", "000300.XSHG"],
+)
+
+# 5.3 字段 → matrix 自动路由 (走 field_registry primary)
+spec = get_data_field_spec("close")
+df = adapter.get_matrix(spec.matrix_name)
+
+# 5.4 按主备路由 (业务源偏好)
+prefer_tushare = spec.resolve(prefer_source="tushare")
+df = adapter.get_matrix(prefer_tushare)
+```
+
+---
+
+## §6 inspect — matrix 反查 (alternatives + lineage)
+
+```python
+# 6.1 看 .md 第 4 节列出的替代 matrix
+alt = cat.alternatives_of("gild_cn_eq_index_quote_1d_close")
+# {'4.1': [{'path': 'tushare_...', 'diff_desc': '不同源同字段'}, ...],
+#  '4.2': [{'path': 'gild_..._open', 'diff_desc': '同源不同 indicator'}, ...]}
+
+# 6.2 inspect (parquet 元数据 + .md 摘要)
+info = cat.inspect("gild_cn_eq_index_quote_1d_close")
+# {shape, dtypes, first_index, last_index, alternatives, ...}
+
+# 6.3 字段全部源 (主备列表)
+spec = get_data_field_spec("close")
+all_sources = spec.all_matrix_names
+# ('gild_..._close', 'tushare_..._close', 'wind_..._close', 'ricequant_..._close')
+```
+
+---
+
+## §7 update — matrix 增量更新 (★ MatrixUpdater)
+
+> 已存在 matrix 不要重新 build, 走 update.
+
+```python
+from quant_core.data.adapter import MatrixUpdater
+
+updater = MatrixUpdater()
+
+# 7.1 检测是否 stale (raw mtime > matrix mtime / raw 末日 > matrix 末日)
+if updater.detect_stale("gild_cn_eq_index_quote_1d_close",
+                         raw_paths=[".data/raw/gild/cn_eq_index_quote_1d/"]):
+    # 7.2 OTV/OTTV/OTIV 增量
+    rec = updater.update(
+        "gild_cn_eq_index_quote_1d_close",
+        mode="incremental",
+        form="OTV",
+        fields_spec={"date_col": "trade_date", "symbol_col": "symbol", "field": "close"},
+        incremental_callback=lambda last_date: load_new_raw(last_date),
+    )
+
+# 7.3 OV/OOTV 强制 rebuild (无法增量)
+rec = updater.update(
+    "gild_cn_eq_basic_static_meta_stock_name",
+    mode="rebuild",
+    rebuild_callback=lambda: full_rebuild_logic(),
+)
+```
+
+---
+
+## §8 view — 形态视图 (隐藏 MultiIndex 复杂度)
+
+| 形态 | View | 典型查询 |
+|---|---|---|
+| OOTV | `OOTVView(df).members_at(date, level0)` | 取 HS300 在某日的成分权重 |
+| OTTV | `OTTVView(df).events_on(date)` | 取某日所有涨跌停事件 |
+| OTIV | `OTIVView.discover(base_name).indicator(name)` | 取 ricequant 财报 revenue 单 indicator |
+| ★ PIT | `PointInTimeView(df).latest_visible(obs_date, value_col)` | 财报防未来信息 (按 announce_date 切) |
+
+### 8.1 OOTV: 指数成分股查询
+
+```python
+from quant_core.data.views import OOTVView
+
+df = MatrixAdapter().get_matrix("gild_cn_eq_index_static_member_weight_hs300")
+v = OOTVView(df)
+
+# 某日 HS300 成分股权重
+weights = v.members_at("2024-12-31", "000300.XSHG")
+# → Series {'600519.XSHG': 0.05, '000001.XSHE': 0.04, ...}
+```
+
+### 8.2 OTTV: 一日多事件
+
+```python
+from quant_core.data.views import OTTVView
+
+df = MatrixAdapter().get_matrix("tushare_cn_eq_stock_event_intraday_anomaly")
+v = OTTVView(df)
+
+events = v.events_on("2024-01-15")
+intraday = v.intraday_at("2024-01-15", "09:30")
+```
+
+### 8.3 OTIV: 多 indicator 财报
+
+```python
+from quant_core.data.views import OTIVView
+
+# 自动发现已落 indicators
+v = OTIVView.discover("ricequant_cn_eq_stock_fundamental_income")
+# v.indicators = ['gross_profit', 'net_profit', 'revenue']
+
+# 取单 indicator (返 OTV)
+revenue = v.indicator("revenue", start="2024-01-01")
+
+# 多 indicator 面板
+panel = v.panel(["revenue", "net_profit"])
+
+# 每只资产最新一期
+latest = v.latest_per_asset("revenue")
+```
+
+### 8.4 ★ PIT: 财报防未来信息 (核心)
+
+```python
+from quant_core.data.views import PointInTimeView
+
+# 财报必经 PIT 视图! 防 (report_date != announce_date) 未来信息泄漏
+raw_long = pd.read_parquet(".data/raw/ricequant/financials/income/2024.parquet")
+pit = PointInTimeView(raw_long,
+                      asset_col="order_book_id",
+                      report_date_col="report_date",
+                      announce_date_col="announce_date")
+
+# obs_date 当天可见的最新一期 net_profit
+latest = pit.latest_visible("2024-05-01", "net_profit")
+# A 公司可见 (announce 4-25 ≤ 5-1), B 公司不可见 (announce 5-15 > 5-1)
+
+# 构建 PIT 面板 (每行只含可见数据)
+panel = pit.panel(obs_dates=["2024-04-01", "2024-04-25", "2024-05-01"], value_col="net_profit")
+
+# sanity check: announce ≥ report
+pit.assert_no_future_leak()
+```
+
+---
+
+## §9 主 agent vs auto-data-ops 分工 (P10)
+
+| 角色 | 职责 | 工具范围 |
+|------|-----|---------|
+| **主 agent** (默认) | 读本 SKILL.md, import quant_core, **执行 build / search / get / inspect / view / update** | 全工具 (Read/Write/Edit/Bash/Agent 等) |
+| **auto-data-ops subagent** (可选) | 仅 read-only 数据可用性盘点 (Task A), 返回 HIT/PARTIAL/MISS 列表 + 路由建议 | Read/Glob/Grep/Bash (无 Write/Edit) |
+
+### 何时主 agent 默认 vs 何时委派 subagent
+
+| 场景 | 推荐 |
+|------|-----|
+| build / get / update 等执行类操作 | **主 agent 直接干**, 不委派 |
+| 单个字段 / 单 matrix 检索 inspect | **主 agent 直接 cat.inspect** |
+| 多需求批量盘点 (20+ 字段) | **委派 auto-data-ops** 做 read-only 盘点, 拿回结果后主 agent 执行 |
+| SPEC §5 数据合约预检 | **委派 auto-data-ops** 返 HIT/MISS, 主 agent 决定补哪些, 调 source skill 拉 raw + matrix-build 转 |
+
+### auto-data-ops 调用模板 (仅盘点)
+
+```
+任务: 为 {因子/策略名} 做本地数据可用性盘点 (read-only, 不拉/不转)
+SPEC §5 数据需求:
+  - 需求 A: ...
+  - 需求 B: ...
+
+对每项需求按"L3 cache → L2 matrix → L1 raw"层序判断:
+  HIT (含层名) / PARTIAL / MISS (含建议补齐源)
+
+禁止: Write/Edit/Bash 拉数据/Bash 转 matrix. 仅 Read/Glob/Grep 探索.
+返回: 结构化 HIT/MISS 列表, 主 agent 据此决策.
+```
+
+---
+
+## §10 输入参数 (build 操作)
 
 | 参数 | 类型 | 说明 |
 |---|---|---|
-| raw_df | pd.DataFrame | 已加载的 raw 数据 (来自 ParquetPartitionLoader) |
-| matrix_name | str | 目标 matrix 名 (符合 `<src>_<region>_<asset>_<cat>_<dt>_<ind>` 命名) |
+| raw_df | pd.DataFrame | 已加载的 raw 全量数据 (来自 ParquetPartitionLoader.load_all) |
+| matrix_name | str | 目标 matrix 名 (`<src>_<region>_<asset>_<cat>_<dt>_<ind>` 命名) |
 | form | str | OV/OTV/OOTV/OTTV/OTIV |
 | fields_spec | dict | 转换参数 (date_col/symbol_col/field/level0/level1/indicators) |
-| md_meta | dict | .md 4 节内容 |
+| md_meta | dict | .md 4 节内容 (必含 scope=全市场 / frequency / 等) |
 
-## 输出
+---
 
-- `.data/matrix/<name>.parquet` (OTIV 拆多文件)
-- `.data/matrix/<name>.md` (4 节齐, 含 4.1/4.2 自动 cross-link)
-- `.data/matrix/CATALOG.md` (派生, 自动 upsert)
-- RunRecord 落地 `.platform/run_records/`
+## §11 上下游
 
-## 上下游
+- **上游**:
+  - 6 源 skill (gild/ricequant/ifind/wind/mysteel/gogoal) 已拉过 raw
+  - `data/registry.yaml` 注册了 dataset 元数据
+- **下游**:
+  - factor/strategy 模块通过 `MatrixAdapter.get_matrix()` 消费
+  - align skill 走 5 方一致性审计
+  - dq skill 走数据质量校验
+  - gateway 增量任务通过 update 维护新增交易日
 
-- 上游: 各源 skill (gild/ricequant/ifind/wind/mysteel/gogoal) 已拉过 raw
-- 下游: matrix skill (检索/查询 matrix), factor/strategy 模块消费
+---
 
-## 常见错误
+## §12 常见错误
 
 | 错误 | 原因 | 修复 |
 |---|---|---|
@@ -135,11 +422,15 @@ agent 必须在 `md_meta` 字典中填全所有字段才能落地。
 | `OTV index 必须单调递增` | raw 含重复日期 | unique_key 去重 (RawCatalog spec.unique_key) |
 | `OOTV columns 必须 MultiIndex` | fields_spec 缺 level0/level1 | 检查 fields_spec |
 | `未知 form` | form 拼错 | 五选一 OV/OTV/OOTV/OTTV/OTIV |
+| `matrix 已存在 (build 前应先 search)` | 重复 build | 走 update (§7), 不重复 build |
+| `raw 切片 build (违反 §2 全量铁律)` | 用户/agent 切到回测区间 | rebuild 全量后再用 get 在读时切 |
 
-## 增量更新
+---
 
-raw 有更新时调 `MatrixUpdater.update(matrix_name, mode='incremental', form, fields_spec, incremental_callback)`:
-- OTV/OTTV/OTIV 支持增量切片追加
-- OV/OOTV 强制全量 rebuild
+## §13 禁忌
 
-详见 `agent/skills/data/matrix/SKILL.md` 的"更新"章节。
+- ❌ **build 时切到回测区间 / universe** (违反 §2 全量铁律)
+- ❌ **raw 直接读 (绕过 matrix 层)** — 任何因子/策略消费必经 MatrixAdapter
+- ❌ **委派 auto-data-ops 做 build/get/update** — subagent 仅做盘点 (read-only)
+- ❌ **不更新 .md 直接改 .parquet** — md_generator 与 catalog_builder 联动失效
+- ❌ **跨 raw 路径 build 同一 matrix** — 一个 matrix_name 对应固定 raw_path

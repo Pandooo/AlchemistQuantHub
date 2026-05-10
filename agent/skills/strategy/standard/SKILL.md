@@ -60,7 +60,7 @@ data_env:
 
 - ✅ `strategy/research/_path_index.yaml` 中存在该策略
 - ✅ `strategy.py` 实现了 `quant_core.strategy.strategy_base.StrategyBase` 子类 + 完整 RQAlphaPlus 生命周期 (`init` / `before_trading` / `handle_bar` / `after_trading`)
-- ✅ `matrix_inputs` + `cache_inputs` 数据就绪 (`auto-data-ops` subagent 自检 PASS)
+- ✅ `matrix_inputs` + `cache_inputs` 数据就绪 (主 agent 调 `MatrixCatalog.get_by_field()` 自检 PASS; 大批量需求可委派 auto-data-ops 做 read-only 盘点)
 - ✅ `rounds/r{N}/BACKTEST_REPORT.md` 存在 + `_metadata.json.phases.backtest = "passed"`
 - ✅ `rounds/r{N}/DEBUG_REPORT.md` 存在 + 7/7 PASS (或用户授权跳过, 标注 `audit_status: debug_skipped`)
 

@@ -211,9 +211,19 @@ SPEC 中每个来自原文的参数值、公式、设计决策都必须标注出
 
 ### 3.1 数据缓存优先
 
-讨论数据需求时优先匹配本地缓存。**数据结构随管线迭代频繁变化**——主 agent 不得预设任何数据源列表、路径结构、字段名、分区方式或源间分工假设。这些信息**完全由 `auto-data-ops` subagent 现场探索得出**，主 agent 只负责描述需求和消化返回结果。
+讨论数据需求时优先匹配本地缓存。**数据结构随管线迭代频繁变化**——主 agent 不得预设任何数据源列表、路径结构、字段名、分区方式或源间分工假设。
 
-**委派 auto-data-ops subagent** (Agent 工具, `subagent_type="auto-data-ops"`):
+**默认路径 — 主 agent 直接调 quant_core.data 工具盘点** (适合单字段 / 少量需求):
+
+```python
+from quant_core.data.adapter import MatrixCatalog
+from quant_core.data.field_registry import get_data_field_spec
+cat = MatrixCatalog()
+matrices = cat.get_by_field("close")    # 字段反查
+```
+
+**可选: 委派 auto-data-ops subagent 做 read-only 盘点** (Agent 工具, `subagent_type="auto-data-ops"`)
+**仅在 SPEC §5 数据需求 ≥ 6 项 / 多源混合 / 上下文压力大时使用**. subagent **只做盘点不做执行** — fetch / matrix-build 等执行任务由主 agent 自己干.
 
 调用模板 (不要贴实际路径示例, 避免锚定偏差):
 

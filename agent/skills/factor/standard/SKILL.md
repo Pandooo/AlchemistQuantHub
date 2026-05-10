@@ -58,7 +58,7 @@ data_env:
 
 - ✅ `factor/research/_path_index.yaml` 中存在该因子 (research_replication) 或用户提供因子简短意图 (matrix_derived)
 - ✅ `factor.py` 实现了 `quant_core.factor.legacy.BaseFactor` 子类 + `dependencies` 元组 + `calc(self, data)` 方法
-- ✅ matrix 数据就绪 — `auto-data-ops` subagent 自检 PASS, 所有 `dependencies` 字段都能从 `MatrixAdapter` 加载
+- ✅ matrix 数据就绪 — 主 agent 调 `MatrixCatalog.get_by_field()` 验通过 (大批量需求可委派 auto-data-ops 做 read-only 盘点), 所有 `dependencies` 字段都能从 `MatrixAdapter` 加载
 - ✅ `quant_core.factor.dependency_graph.FactorDependencyGraph` 校验通过 (无自环 / 循环 / 输出冲突)
 
 ### 2.2 research_replication 额外前置
@@ -70,7 +70,7 @@ data_env:
 ### 2.3 matrix_derived 额外前置
 
 - ✅ 用户提供因子公式描述 (一句话) + matrix 字段清单
-- ✅ `auto-data-ops` subagent 确认 matrix 字段全部就绪
+- ✅ 主 agent 确认 matrix 字段全部就绪 (大批量需求可委派 auto-data-ops 做 read-only 盘点)
 - ✅ 公式不含研报锚点 / 无外部对齐需求 (有则改走 research_replication)
 
 ### 2.4 前置不通过的处理
@@ -159,7 +159,7 @@ Step 13: 输出标准化报告 + 路由旁路由 (experience / ops)
 ```
 Step 1: 用户提供因子简短意图 + 公式 + matrix 字段清单
 Step 2: agent 检 data/registry.yaml + field_registry, 确认 matrix 就绪
-        缺 → 委派 auto-data-ops 探索 + 拉数据 + matrix-build
+        缺 → 主 agent 调 source skill 拉 raw + matrix-build skill 转 matrix (大批量盘点可先委派 auto-data-ops 做 read-only 盘点确认缺哪层, 但执行由主 agent 完成)
 Step 3: agent 写 factor.py (BaseFactor 子类) + 简化 SPEC.md (5 节: 来源 / 公式 / 数据合约 / 输出 / 局限)
 Step 4: FactorDependencyGraph 校验 (cache_outputs 不冲突, 不引用自己)
 Step 5: 分配 v{N+1} 同 4.1

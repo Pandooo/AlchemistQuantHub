@@ -59,22 +59,30 @@
 5. 三层都没 → 探索数据源 → data/pipeline/ 落 raw → 再转 matrix
 ```
 
-### ★ 数据盘点 / 查询统一入口: `auto-data-ops` subagent
+### ★ 数据治理执行模型 (P10 — 主 agent 默认 + subagent 可选)
 
-**任何涉及数据查询、数据可用性盘点、数据补齐的任务, 主 agent 都不要自己跑三层 ls/Read, 必须委派给 `auto-data-ops` subagent**。该 subagent 已封装"L3 cache → L2 matrix → L1 raw → 外部源"探索 + 数据源地图 + 路由规则, 你只需给它需求清单。
+**主 agent 是数据运维的默认执行人**, 直接读 `agent/skills/data/matrix-build/SKILL.md` + import `quant_core.data.adapter` 干活. `auto-data-ops` subagent 仅做 **read-only 大批量盘点**, 不做执行.
 
-| 触发时机 | 委派方式 |
-|---|---|
-| 用户问"有没有 XX 数据 / 覆盖什么范围" | `Agent(subagent_type=auto-data-ops, ...)` 跑 Task A 探索盘点 |
-| 因子/策略 SPEC 解析后, construct/backtest 需要确认数据合约 | Task A 盘点 → 用户审批 → 主 agent 决定是否进 Task B |
-| 用户/主流程已确认要补数据 (raw 拉取 / raw→matrix 转换) | Task B 数据获取, 按"L1 缺补 L1, L2 缺走 matrix-build"路由 |
+| 操作类型 | 默认路径 (主 agent) | 可选委派 (subagent) |
+|---|---|---|
+| 单字段 inspect / search / get | **主 agent 直接** import `MatrixCatalog.suggest/get_by_field` + `MatrixAdapter.get_matrix` | ✗ 不委派 |
+| build (raw→matrix 转换) | **主 agent 直接** 读 matrix-build SKILL.md + 调 `quant_core.data.adapter.raw_to_matrix.convert` | ✗ subagent 不做 build |
+| update (matrix 增量更新) | **主 agent 直接** 调 `MatrixUpdater.detect_stale + update` | ✗ subagent 不做 update |
+| fetch (源 raw 拉取) | **主 agent 直接** 读 `agent/skills/data/<source>/SKILL.md` + 调 fetcher 脚本 | ✗ subagent 不做 fetch |
+| 大批量盘点 (≥ 6 数据需求 / SPEC §5 多源混合) | 主 agent 默认仍可直接做 | ✅ **可委派 auto-data-ops** 做 read-only 盘点, 返结构化 HIT/MISS 列表; 主 agent 据此执行 |
 
-**主 agent 三个硬约束**:
-1. **优先盘点, 不优先动手** — 没有 subagent 给的 HIT/PARTIAL/MISS 清单, 不要直接进 fetch / matrix-build / 自写读数代码
-2. **subagent 不拉数据** — Task A 严格 read-only, 任何拉取必须由主 agent 在用户确认后再发起 Task B 或调 `/auto-data:<source>`
-3. **结果落实到决策** — subagent 返回清单后, 主 agent 必须用 `AskUserQuestion` 让用户在补齐方案 (转换 vs 拉源 vs 换源) 之间做选择, 不自行替用户选
+**auto-data-ops 边界 (硬约束)**:
+- ✅ 工具仅 `Read / Glob / Grep / Bash` (无 Write / Edit / Agent)
+- ✅ 仅做 Task A read-only 盘点, 返 HIT/PARTIAL/MISS + 路由建议
+- ❌ 不执行 fetch / build / transform / write — 越权时回复 "out of scope"
+- ❌ 不依赖 subagent 才能干数据活 — 主 agent 必须能兜底 (尤其 non-Claude harness 场景)
 
-详细规范见 `agent/subagents/auto-data-ops.md`。
+**主 agent 反模式 (禁止)**:
+- ❌ 把 build/fetch 等执行任务委派给 auto-data-ops (违反 read-only 边界)
+- ❌ 单字段 inspect 也委派 subagent (浪费上下文)
+- ❌ 依赖 subagent 完成数据合约确认 — subagent 给清单, 主 agent 决策 + 执行
+
+详细规范见 `agent/subagents/auto-data-ops.md` 与 `agent/skills/data/matrix-build/SKILL.md`.
 
 ---
 
