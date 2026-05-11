@@ -152,38 +152,9 @@ existing = reg.list_factors()  # 返 [FactorEntry(factor_code, factor_name, cate
 
 ### §2.1 标题格式 (与 BaseFactor 注册字段一一对应)
 
-SPEC header 必填 8 字段, 与 `quant_core.factor.legacy.BaseFactor` 子类的 8 个 class 字段 (factor_code / factor_name / author / version / category / market / frequency / description) **强制一一对应**. construct skill scaffold 直接从 header 提取生成 factor.py, 零手工翻译.
+SPEC header 必填 8 字段, 与 `quant_core.factor.legacy.BaseFactor` 子类的 8 个 class 字段 (factor_code / factor_name / author / version / category / market / frequency / description) **强制一一对应**. construct skill `scaffold.py` 直接从 header 提取生成 factor.py, 零手工翻译.
 
-```markdown
-# SPEC — {factor_name_snake}
-
-> **用途**：人与助理在动代码之前对齐逻辑的"合约文件"。
->
-> **★ BaseFactor 注册字段 (必填, 与 factor.py Factor 类一一对应)**:
-> - **factor_code**: `ANALYST_FORECAST_BIAS`             ← UPPER_SNAKE, 全局唯一索引, cache / standard 入库 key
-> - **factor_name**: `分析师预期偏差`                     ← 中文名, web 前端展示
-> - **author**: `panyue`                                 ← 因子作者 (与 factor/research/{user}/ 目录一致)
-> - **version**: `0.1.0`                                  ← SemVer, SPEC 每次 fork 同步 bump
-> - **category**: `value`/`profit`/`momentum`/`liquidity`/`growth`/`other`   ← 单选, 影响 standard 入库 factor/standard/{category}/
-> - **market**: `CN_STOCK`/`CN_FUT`/`CN_OPT`/`CN_BOND`/`CN_CB`/`CN_FUND`/`MULTI`   ← 资产类型 (替代旧 SPEC '资产类型' 字段)
-> - **frequency**: `D`/`W`/`M`/`Q`/`Y`                    ← 因子值更新频率; runner 据此 filter 调仓日 (空=日频)
-> - **description**: `一句话经济逻辑`                     ← ≤ 80 字, web 前端摘要
->
-> **★ SPEC 独有字段 (BaseFactor 无)**:
-> - **来源类型**: `research_replication` / `matrix_derived`   ← research_replication=研报复现; matrix_derived=matrix 公式直接衍生
-> - **来源报告**: `{报告简称}（{机构}）`              ← 研报复现必须; 自研/衍生留空
-> - **文献ID**: `{doc_id}`                            ← 研报复现必须; 从 prompt 透传, 用于 literature↔research 单向溯源
-> - **因子族**: `{family_id}`                         ← 可选; 同机构系列研报标注
-```
-
-> **命名规则**:
-> - `factor_name_snake` (目录名 + SPEC 文件名) 用 snake_case 全小写
-> - `factor_code` (BaseFactor 字段) 用 UPPER_SNAKE_CASE — 二者派生关系: `factor_code = factor_name_snake.upper()`
-> - 例: 目录 `factor/research/panyue/analyst_forecast_bias/` ↔ `factor_code = "ANALYST_FORECAST_BIAS"`
-
-> **单因子 vs 多因子**:
-> - **单因子模式**: SPEC header 8 字段对应**唯一** Factor 类 (类名 `Factor`)
-> - **多因子模式**: header 8 字段对应**主因子** (类名 `Factor`), 同 factor.py 含其他 Factor 子类 — 详见 §2.5
+**模板**: `templates/spec_header.md` — 含完整 markdown 块 + 命名规则 + 单/多因子模式说明.
 
 ### §2.2 必填章节
 
@@ -198,32 +169,15 @@ SPEC header 必填 8 字段, 与 `quant_core.factor.legacy.BaseFactor` 子类的
 | §5 数据合约 | 每步 input shape → output shape | 用现有数据验证 shape 预期 |
 | §6 前视偏差清单 | 逐项列举泄露点 | 基于信号定义自动生成 |
 
-### §2.3 来源章节格式（研报复现，SPEC §0）
+### §2.3 来源章节格式 (研报复现, SPEC §0)
 
-```markdown
-## 来源
-- **报告标题**: {title}
-- **中文名**: {中文简称}     ← 用于显示和检索的中文标签
-- **文献ID**: {doc_id}     ← 从 prompt 参数透传
-- **作者/机构**: {author}
-- **地址**: {PDF/URL}
-- **复现起止时间**: {YYYY-MM-DD} ~ {YYYY-MM-DD}
-- **关键章节摘录**:
-  - 第X页 (§N): {摘录}
-  - 第Y页 (表M): {摘录}
-- **暂停推进**: 否          ← 是/否; 数据不足等导致无法继续时标"是"
-- **暂停原因**: —           ← 暂停时必须写明具体原因
-- **是否废弃**: 否          ← 可选字段; 研究已终止且不会恢复时标"是"
-- **废弃原因**: —           ← 废弃时必须写明具体原因
-```
+研报复现因子 SPEC.md 必填 `## 来源` 章节 (报告标题 / 文献 ID / 作者 / 地址 / 复现起止 / 关键摘录 / 暂停 / 废弃状态). 自研 / matrix_derived 因子标注 "自研" 或 "matrix 衍生" 即可.
 
-> **暂停 vs 废弃**：暂停 (paused) 是临时阻塞，条件解除后可恢复；废弃 (abandoned) 是永久终止。同一因子不应同时标两者，abandoned 优先。
+**模板**: `templates/source_block.md` — 含完整 markdown 块 + 暂停/废弃语义 + literature 解耦说明.
 
-> **状态变更规则**:
-> - `§5 数据合约` 发现数据缺口无法短期解决 → `暂停推进: 是`
-> - 多轮回测仍显著偏离论文且无修复路径 → `是否废弃: 是`
->
-> **literature 解耦**: 因子的暂停/废弃状态**只**记录在本 SPEC.md 头部, **不**回写到文献池. 文献池仅追踪研报本身在研究队列中的位置 (triage/research/discard), 与具体因子的研究进度解耦. 若整篇研报判定为"无价值不再追", 则单独调 `PoolManager().discard_from_any(doc_id, reason)` 把研报本身丢进 discard 池.
+**状态变更触发**:
+- `§5 数据合约` 发现数据缺口无法短期解决 → `暂停推进: 是`
+- 多轮回测仍显著偏离论文且无修复路径 → `是否废弃: 是`
 
 ### §2.4 来源溯源标注（研报复现必须）
 

@@ -1,22 +1,22 @@
 #!/usr/bin/env python3
-"""run_checkpoints.py — 走 quant_core.factor.runner.FactorRunner 跑 Checkpoint 1-4
+"""run_checkpoints.py — construct 阶段 CP0-2 smoke 校验
 
-P1 落点: 因子值计算 + IC + 分组 + 净值, 全部 deterministic 走 FactorRunner, agent 不自跑.
-本脚本 dry-run 模式 (save_cache=False) 跑短区间, 拉 FactorResult 4 项核心产物做合规校验.
+★ 新边界 (sync /auto-factor:construct §4.4):
+  construct 阶段**不跑**全区间 FactorRunner (那是 backtest Phase A 的硬任务).
+  这里只跑 3 个 smoke 级 CP — 验证代码合规 + 数据可加载 + calc 跑通 5 bar.
 
-Checkpoint 检查:
-  CP1 数据加载: dependencies 全部可 load, factor_values shape > 0, universe 覆盖率 > 50%
-  CP2 因子值: 横截面 std 非全零 (avoid 常数因子), null% < 阈值
-  CP3 IC: 各 horizon IC 序列非全 NaN, IR 量级合理 (|IR| < 5)
-  CP4 分组: spread (top - bottom) 方向稳定, monotonicity > 0.3 (绝对值)
+  CP0 validate_factor: AST 静态扫描 (8 字段 / calc 签名 / DISALLOWED imports / .shift 负数 / bfill / merge)
+  CP1 数据 dry-load:  对每个 dependency, MatrixAdapter.get_matrix 取 5 bar 验 shape > 0 + universe 覆盖
+  CP2 5-bar smoke:    FactorRunner 短区间 (≤ 10 bar) 跑通, factor_values 非空 + 横截面 std≠0
+
+  ★ 不验: 数值是否对 / IC 是否高 / 分组是否单调 — 归 backtest Phase A.
 
 用法:
-    .venv/bin/python3 agent/plugins/auto-factor/skills/construct/scripts/run_checkpoints.py \\
+    .venv/bin/python3 agent/skills/factor/construct/scripts/run_checkpoints.py \\
         factor/research/{user}/{name} \\
-        --start 2023-01-01 --end 2024-12-31 \\
-        [--horizons 1 5 20] [--n-groups 10]
+        [--smoke-bars 5]
 
-退出码: 0=4/4 PASS / 1=因子目录不存在 / 2=load Factor 失败 / 3=有 FAIL
+退出码: 0=3/3 PASS / 1=因子目录不存在 / 2=load Factor 失败 / 3=有 FAIL
 """
 from __future__ import annotations
 
@@ -40,14 +40,15 @@ from quant_core.factor import (
 )
 
 
-def cp1_data_loading(result, factor_cls, errors: list, warns: list) -> str:
+def cp1_dry_load(result, factor_cls, errors: list, warns: list) -> str:
+    """数据加载 dry-load: shape > 0 + universe 覆盖 + 非全 NaN."""
     fv = result.factor_values
     if fv is None or fv.empty:
-        errors.append(f"CP1 factor_values 为空")
+        errors.append(f"CP1 factor_values 为空 (dependencies 全部 load 失败)")
         return "FAIL"
     n_dates, n_symbols = fv.shape
-    if n_dates < 2:
-        errors.append(f"CP1 factor_values 日期数 {n_dates} < 2")
+    if n_dates < 1:
+        errors.append(f"CP1 factor_values 日期数 {n_dates} < 1")
         return "FAIL"
     if n_symbols < 10:
         warns.append(f"CP1 universe 覆盖偏低: {n_symbols} symbols")
@@ -57,77 +58,29 @@ def cp1_data_loading(result, factor_cls, errors: list, warns: list) -> str:
     return f"PASS (shape={fv.shape}, non_null={non_null_rate*100:.1f}%)"
 
 
-def cp2_factor_values(result, factor_cls, errors: list, warns: list) -> str:
+def cp2_smoke_calc(result, factor_cls, errors: list, warns: list) -> str:
+    """5-bar smoke calc: 横截面 std≠0 + null% < 100%."""
     fv = result.factor_values
     cs_std = fv.std(axis=1)
     if (cs_std == 0).all():
-        errors.append(f"CP2 因子横截面 std 全为 0 (常数因子)")
+        errors.append(f"CP2 因子横截面 std 全为 0 (常数因子 — calc 退化)")
+        return "FAIL"
+    null_pct = fv.isna().mean().mean() * 100
+    if null_pct >= 100:
+        errors.append(f"CP2 factor_values 全 NaN (calc 实现异常)")
         return "FAIL"
     if (cs_std == 0).mean() > 0.5:
         warns.append(f"CP2 {(cs_std == 0).mean()*100:.0f}% 日期横截面 std=0")
-    null_pct = fv.isna().mean().mean() * 100
     fv_mean, fv_std = fv.stack().mean(), fv.stack().std()
     return f"PASS (cs_std avg={cs_std.mean():.4f}, null%={null_pct:.1f}, mean={fv_mean:.4f}, std={fv_std:.4f})"
 
 
-def cp3_ic_ir(result, factor_cls, errors: list, warns: list) -> str:
-    if not result.ic:
-        errors.append(f"CP3 ic 字典为空 (horizons 全部失败)")
-        return "FAIL"
-    summary = []
-    for h, ic_dict in result.ic.items():
-        ic_series = ic_dict.get("ic_series")
-        if ic_series is None or len(ic_series) == 0:
-            errors.append(f"CP3 horizon={h} ic_series 为空")
-            continue
-        if pd.Series(ic_series).isna().all():
-            errors.append(f"CP3 horizon={h} ic_series 全 NaN")
-            continue
-        ir = result.ir.get(h, np.nan)
-        if abs(ir) > 5:
-            warns.append(f"CP3 horizon={h} IR={ir:.2f} 异常大 (>5)")
-        summary.append(f"h={h}:IC={pd.Series(ic_series).mean():.4f}/IR={ir:.3f}")
-    return f"PASS ({' | '.join(summary)})" if not errors else "FAIL"
-
-
-def cp4_grouping(result, factor_cls, errors: list, warns: list) -> str:
-    if not result.groups:
-        errors.append(f"CP4 groups 字典为空")
-        return "FAIL"
-    summary = []
-    for h, g_dict in result.groups.items():
-        navs = g_dict.get("group_navs")
-        if navs is None:
-            continue
-        navs_df = pd.DataFrame(navs) if not isinstance(navs, pd.DataFrame) else navs
-        if navs_df.empty:
-            continue
-        last = navs_df.iloc[-1].dropna()
-        if len(last) < 2:
-            continue
-        spread = float(last.iloc[0] - last.iloc[-1])
-        # ★ 轻量合理性: spread ≠ 0 避免 trivial 因子 (所有 group 终端净值近相同)
-        if abs(spread) < 1e-9:
-            errors.append(f"CP4 horizon={h} 多空 spread = {spread} 近 0 (因子 group 间无差异, trivial)")
-            continue
-        try:
-            mono = pd.Series(last.values).rank().corr(pd.Series(range(len(last))).rank())
-        except Exception:
-            mono = np.nan
-        if abs(mono) < 0.3:
-            warns.append(f"CP4 horizon={h} 单调性弱 |spearman|={mono:.2f} (<0.3)")
-        summary.append(f"h={h}:spread={spread:.3f}/mono={mono:.2f}")
-    return f"PASS ({' | '.join(summary)})" if summary else "WARN (无 groups 数据)"
-
-
 def main() -> None:
-    parser = argparse.ArgumentParser(description="走 FactorRunner 跑 Checkpoint 1-4")
+    parser = argparse.ArgumentParser(description="construct 阶段 CP0-2 smoke 校验 (不跑全区间)")
     parser.add_argument("factor_dir", help="因子目录路径 (含 exploration/factor.py)")
-    parser.add_argument("--start", default=None, help="回测起 (默认 SPEC §4)")
-    parser.add_argument("--end", default=None, help="回测止")
-    parser.add_argument("--horizons", type=int, nargs="+", default=[1, 5, 20], help="IC horizon (日)")
-    parser.add_argument("--n-groups", type=int, default=10, help="分组数")
-    parser.add_argument("--universe", default=None, help="universe 名 (e.g. hs300/csi500); 留空=全市场")
+    parser.add_argument("--smoke-bars", type=int, default=5,
+                        help="CP2 smoke 区间 bar 数 (默认 5; FactorRunner 自动从 SPEC start 起取首 N bar)")
+    parser.add_argument("--universe", default=None, help="universe 名 (留空=全市场)")
     args = parser.parse_args()
 
     factor_dir = Path(args.factor_dir)
@@ -146,9 +99,9 @@ def main() -> None:
         sys.exit(2)
 
     source_code = factor_py.read_text(encoding="utf-8")
-    print(f"=== run_checkpoints — factor.py 含 {len(factor_classes)} 个 Factor 类 ===")
+    print(f"=== run_checkpoints — factor.py 含 {len(factor_classes)} 个 Factor 类 (CP0-2 smoke) ===")
     print(f"  factor.py: {factor_py}")
-    print(f"  range: {args.start} ~ {args.end}")
+    print(f"  smoke bars: {args.smoke_bars}")
 
     # CP0: 对所有类逐一 validate_factor (合并报错)
     print(f"\n=== CP0 validate_factor (P11 + 代码安全), {len(factor_classes)} 类 ===")
@@ -164,7 +117,7 @@ def main() -> None:
         sys.exit(2)
     print(f"  ✅ PASS (所有 {len(factor_classes)} 类无违规 import / 8 字段齐 / calc 签名规范)")
 
-    # 逐类跑 Checkpoint 1-4
+    # 逐类跑 CP1-2 (smoke 短区间)
     per_factor_results: dict[str, dict] = {}
     runner = FactorRunner()
     for cls in factor_classes:
@@ -172,18 +125,20 @@ def main() -> None:
         print(f"  frequency: {cls.frequency or '(default=D)'}")
         print(f"  deps: {[d.field if hasattr(d, 'field') else d for d in cls.dependencies]}")
         try:
+            # ★ smoke 模式: 极短区间 (smoke_bars 个 bar) + save_cache=False
+            # FactorRunner 内部按 SPEC start + smoke_bars 决定区间; horizon/n_groups 不影响 CP1/CP2
             runner.run(
                 factor=cls,
-                start=args.start or "",
-                end=args.end or "",
+                start="",                         # 让 FactorRunner 走 SPEC default
+                end="",
                 universe=args.universe,
-                horizons=tuple(args.horizons),
-                n_groups=args.n_groups,
+                horizons=(1,),                    # 仅占位; CP3/CP4 已删除, IC/groups 不再验
+                n_groups=5,                       # 占位
                 save_cache=False,
-                caller="run_checkpoints",
+                caller="construct_smoke",
             )
         except Exception as e:
-            print(f"  ❌ FactorRunner.run() 失败: {type(e).__name__}: {e}", file=sys.stderr)
+            print(f"  ❌ FactorRunner.run() smoke 失败: {type(e).__name__}: {e}", file=sys.stderr)
             per_factor_results[cls.factor_code] = {
                 "factor_class": cls.__name__,
                 "checkpoints": {"runner_error": f"FAIL: {type(e).__name__}: {e}"},
@@ -195,10 +150,8 @@ def main() -> None:
         errs: list[str] = []
         wrns: list[str] = []
         cps = {
-            "CP1_data_loading": cp1_data_loading(result, cls, errs, wrns),
-            "CP2_factor_values": cp2_factor_values(result, cls, errs, wrns),
-            "CP3_ic_ir": cp3_ic_ir(result, cls, errs, wrns),
-            "CP4_grouping": cp4_grouping(result, cls, errs, wrns),
+            "CP1_dry_load": cp1_dry_load(result, cls, errs, wrns),
+            "CP2_smoke_calc": cp2_smoke_calc(result, cls, errs, wrns),
         }
         for cp, status in cps.items():
             print(f"  {cp}: {status}")
@@ -223,17 +176,18 @@ def main() -> None:
     total_pass = sum(r["n_pass"] for r in per_factor_results.values())
     total_fail = sum(r["n_fail"] for r in per_factor_results.values())
     total_warn = sum(r["n_warn"] for r in per_factor_results.values())
-    print(f"\n=== 多因子汇总 ({len(factor_classes)} 类) ===")
-    print(f"{'factor_code':<35} {'CP1':<8} {'CP2':<8} {'CP3':<8} {'CP4':<8}")
+    print(f"\n=== 多因子 CP1-2 汇总 ({len(factor_classes)} 类) ===")
+    print(f"{'factor_code':<35} {'CP1':<8} {'CP2':<8}")
     for code, r in per_factor_results.items():
         cps = r.get("checkpoints", {})
         line = f"{code:<35}"
-        for k in ["CP1_data_loading", "CP2_factor_values", "CP3_ic_ir", "CP4_grouping"]:
+        for k in ["CP1_dry_load", "CP2_smoke_calc"]:
             v = cps.get(k, "N/A")
             mark = "✅" if v.startswith("PASS") else ("⚠️" if v.startswith("WARN") else "❌")
             line += f" {mark:<7}"
         print(f"  {line}")
     print(f"\n总判定: {total_pass} PASS, {total_fail} FAIL, {total_warn} WARN (跨 {len(factor_classes)} 类)")
+    print(f"\n★ 注: 因子值 / IC / 分组 / 8 字段产物归 /auto-factor:backtest Phase A.")
 
     # 落 _checkpoints.json
     out_path = factor_dir / "exploration" / "_checkpoints.json"
@@ -241,11 +195,9 @@ def main() -> None:
     out_path.write_text(json.dumps({
         "factor.py": str(factor_py.relative_to(ROOT) if factor_py.is_relative_to(ROOT) else factor_py),
         "n_factor_classes": len(factor_classes),
-        "range": {"start": args.start, "end": args.end},
-        "horizons": args.horizons,
-        "n_groups": args.n_groups,
+        "smoke_bars": args.smoke_bars,
         "per_factor": per_factor_results,
-        "summary": f"{total_pass} PASS / {total_fail} FAIL / {total_warn} WARN 跨 {len(factor_classes)} 类",
+        "summary": f"{total_pass} PASS / {total_fail} FAIL / {total_warn} WARN 跨 {len(factor_classes)} 类 (CP0-2 smoke)",
     }, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"\n📋 已落 {out_path}")
 

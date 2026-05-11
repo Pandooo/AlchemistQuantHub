@@ -1,22 +1,29 @@
 #!/usr/bin/env python3
-"""spec_diff.py — 走 FactorRunner 跑真实因子值, 与 SPEC §4 预期表对比
+"""spec_diff.py — Layer 4.0a 终态指标锚点对账
 
-P1 落点: 因子值计算走 FactorRunner, 对比阶段不重算.
-区别 run_checkpoints.py: 后者跑短期 dry-run 检验合规, 本脚本跑全期 + 对比 SPEC §4 预期区间.
+★ 新边界 (sync /auto-factor:align SKILL §Layer 4.0a):
+  优先读 backtest Phase A 产物 (rounds/r{N}/factors/{FACTOR_CODE}/factor_quick_check.json),
+  **不 re-run FactorRunner** (因子值由 backtest Phase A 一次性算清).
+  fallback: 产物不存在时 re-run (兼容老流程).
 
 对比维度:
-  - IC mean / ICIR (vs SPEC §4 '预期 IC 均值', '预期 IC_IR')
-  - 多空年化 / Sharpe / max_dd (vs SPEC §4 '预期多空年化', '预期多空 Sharpe', '预期最大回撤')
-  - 多头年化超额 (vs SPEC §4 '预期多头年化超额')
+  - SPEC §4 预期区间 (IC mean / ICIR / 多空年化 / Sharpe / max_dd / 多头超额)
+  - SPEC §4.3 中间锚点 markdown 表 (能映射到标准 metric 的自动对账, 其他 unmatched)
 
-输出: spec_diff_report.json + markdown 表格 (within / above / below 判定)
+输出:
+  - stdout: per-anchor 对账表 + 聚合统计
+  - factor_dir/rounds/r{N}/ALIGN_DIFF_{FACTOR_CODE}.md  ← markdown 对账段 (可直接拼入 ALIGN_REPORT.md)
+  - factor_dir/rounds/r{N}/spec_diff_report.json        ← 结构化 JSON
+
+判定枚举: ✅ within / ⬆️ above / ⬇️ below / ❌ flag (方向相反/严重偏差) / ⚠️ unmatched
 
 用法:
-    .venv/bin/python3 agent/plugins/auto-factor/skills/construct/scripts/spec_diff.py \\
+    .venv/bin/python3 agent/skills/factor/align/scripts/spec_diff.py \\
         factor/research/{user}/{name} \\
-        [--start 2014-01-01] [--end 2024-12-31]
+        --round r1 \\
+        [--re-run]                # 强制 re-run FactorRunner (即使 Phase A 产物已存在)
 
-退出码: 0=全部 within / 1=路径错 / 2=load Factor 失败 / 3=核心指标 below 下界
+退出码: 0=全部 within / 1=路径错 / 2=load 产物/Factor 失败 / 3=核心指标 below 下界 / 4=任一 flag
 """
 from __future__ import annotations
 
@@ -52,6 +59,16 @@ EXPECT_PATTERNS = [
     (r"预期\s*多头\s*年化超额", "long_excess_pct", r"([+-]?\d+\.?\d*)\s*%?\s*[~～-]\s*([+-]?\d+\.?\d*)\s*%"),
 ]
 
+# SPEC §4.3 锚点中文关键词 → 标准 metric key (用于自动对账)
+ANCHOR_LABEL_MAP = {
+    "IC 均值": "ic_mean_pct", "IC均值": "ic_mean_pct", "IC mean": "ic_mean_pct",
+    "ICIR": "ic_ir", "IC_IR": "ic_ir", "IC IR": "ic_ir",
+    "多空年化": "ls_ann_pct", "多空 年化": "ls_ann_pct",
+    "多空 Sharpe": "ls_sharpe", "多空Sharpe": "ls_sharpe",
+    "最大回撤": "max_dd_pct", "Max DD": "max_dd_pct",
+    "多头超额": "long_excess_pct", "多头年化超额": "long_excess_pct",
+}
+
 
 def extract_spec_expectations(spec_md: str) -> dict[str, tuple[float, float]]:
     """从 SPEC §4 预期表提取 metric 区间, 返回 {metric_key: (low, high)}."""
@@ -67,6 +84,111 @@ def extract_spec_expectations(spec_md: str) -> dict[str, tuple[float, float]]:
                     expects[key] = (low, high)
                     break
     return expects
+
+
+def extract_intermediate_anchors(spec_md: str) -> list[dict]:
+    """从 SPEC §4.3 中间锚点 markdown 表提取锚点 list.
+
+    期望格式 (灵活, 至少 3 列):
+        | 锚点 | 原文值 | 单位 | 来源 |
+        |---|---|---|---|
+        | 单期回归 β | -0.080 | (none) | p15 表3 |
+
+    Returns: [{"label": ..., "value_str": ..., "unit": ..., "source": ..., "matched_metric": ...|None}]
+    """
+    anchors: list[dict] = []
+    lines = spec_md.splitlines()
+    # 找 §4.3 段
+    in_sec = False
+    sec_start_re = re.compile(r"^#{2,4}\s*(§\s*)?4\.3\s*(中间.*锚点|锚点)", re.IGNORECASE)
+    sec_end_re = re.compile(r"^#{2,4}\s*(§\s*)?[45]\.\d+\s")  # 下一个章节
+    for i, ln in enumerate(lines):
+        if sec_start_re.search(ln):
+            in_sec = True
+            continue
+        if in_sec and sec_end_re.search(ln):
+            break
+        if not in_sec:
+            continue
+        # 跳过空行 / 表头分隔线 / 表头
+        if not ln.strip().startswith("|"):
+            continue
+        if re.match(r"^\s*\|[\s|:-]+\|\s*$", ln):  # 分隔线
+            continue
+        # 表数据行
+        cells = [c.strip() for c in ln.strip().strip("|").split("|")]
+        if len(cells) < 2 or cells[0].lower() in ("锚点", "anchor", "metric", "指标"):
+            continue
+        label = cells[0]
+        value_str = cells[1] if len(cells) > 1 else ""
+        unit = cells[2] if len(cells) > 2 else ""
+        source = cells[3] if len(cells) > 3 else ""
+        # 尝试匹配到标准 metric
+        matched = None
+        for kw, mk in ANCHOR_LABEL_MAP.items():
+            if kw in label:
+                matched = mk
+                break
+        anchors.append({
+            "label": label, "value_str": value_str,
+            "unit": unit, "source": source, "matched_metric": matched,
+        })
+    return anchors
+
+
+def parse_anchor_value(value_str: str) -> float | None:
+    """从 '0.045' / '4.5%' / '[3.5%, 5%]' / '-0.080' 提取单值或区间中值."""
+    s = value_str.strip().strip("[]()")
+    # 区间 → 取中值
+    m = re.match(r"^([+-]?\d+\.?\d*)\s*%?\s*[~～-]\s*([+-]?\d+\.?\d*)\s*%?$", s)
+    if m:
+        lo, hi = float(m.group(1)), float(m.group(2))
+        return (lo + hi) / 2
+    # 单值
+    m = re.match(r"^([+-]?\d+\.?\d*)\s*%?$", s)
+    if m:
+        return float(m.group(1))
+    return None
+
+
+def load_phase_a_metrics(round_dir: Path, factor_code: str) -> dict[str, float] | None:
+    """从 backtest Phase A factor_quick_check.json 抽 metrics (★ 新, 优先于 re-run).
+
+    Returns: {metric_key: actual_value} 或 None (Phase A 未产出).
+    """
+    qc_path = round_dir / "factors" / factor_code / "factor_quick_check.json"
+    if not qc_path.exists():
+        return None
+    qc = json.loads(qc_path.read_text(encoding="utf-8"))
+    metrics: dict[str, float] = {}
+    summary = qc.get("summary", {}) or {}
+    perf = qc.get("performance", {}) or {}
+
+    if "avg_window_ic" in summary:
+        metrics["ic_mean_pct"] = float(summary["avg_window_ic"]) * 100
+    if "annualized_icir" in summary:
+        metrics["ic_ir"] = float(summary["annualized_icir"])
+
+    # 从 performance.group_5 抽 top/bot 推 多空 年化 / Sharpe / max_dd
+    g5 = perf.get("group_5") or []
+    if g5 and len(g5) >= 2:
+        top = g5[0]  # 假设 col 0 = factor 最大 (descending)
+        bot = g5[-1]
+        # 多空年化 ≈ top.ann_return - bot.ann_return (粗略, 单位 %)
+        ann_top = float(top.get("ann_return", 0))
+        ann_bot = float(bot.get("ann_return", 0))
+        metrics["ls_ann_pct"] = (ann_top - ann_bot) * 100
+        # 多空 Sharpe 用 top - bot 简化 (精确值应从 long_short_nav 时序重算; 此处粗)
+        sh_top = float(top.get("sharpe", 0))
+        sh_bot = float(bot.get("sharpe", 0))
+        metrics["ls_sharpe"] = sh_top - sh_bot
+        # max_dd: 取 top 组的回撤
+        metrics["max_dd_pct"] = float(top.get("max_dd", 0)) * 100
+        # 多头年化超额: top.ann_return - mean(g5).ann_return
+        bench_ann = sum(float(g.get("ann_return", 0)) for g in g5) / len(g5)
+        metrics["long_excess_pct"] = (ann_top - bench_ann) * 100
+
+    return metrics
 
 
 def compute_metrics_from_result(result, n_groups: int = 10) -> dict[str, float]:
@@ -121,21 +243,76 @@ def compute_metrics_from_result(result, n_groups: int = 10) -> dict[str, float]:
 
 
 def judge_metric(actual: float, low: float, high: float) -> str:
-    """判定 actual 在 [low, high] 范围内: within / below / above."""
+    """判定 actual 在 [low, high] 范围内: within / below / above / flag (方向反/严重)."""
     if pd.isna(actual):
         return "N/A"
+    # 方向相反 → flag (e.g. low=0.03, high=0.05, actual=-0.02)
+    if (low > 0 and actual < 0) or (high < 0 and actual > 0):
+        return "flag"
     if actual < low:
+        # 严重偏差 (相对低界 < -50%) → flag
+        if low != 0 and (actual - low) / abs(low) < -0.5:
+            return "flag"
         return "below"
     if actual > high:
+        if high != 0 and (actual - high) / abs(high) > 0.5:
+            return "flag"
         return "above"
     return "within"
 
 
+def deviation_pct(actual: float, low: float, high: float) -> float:
+    """偏差幅度 (%) — 相对区间中值或就近边界."""
+    if pd.isna(actual):
+        return float("nan")
+    mid = (low + high) / 2
+    if abs(mid) < 1e-9:
+        return float("nan")
+    return (actual - mid) / abs(mid) * 100
+
+
+def render_markdown_anchor_table(rows: list[dict], anchors: list[dict]) -> str:
+    """渲染 markdown 对账表 (Layer 4.0a 终态 + 4.0b 中间未匹配占位).
+
+    rows: per-anchor 标准对账 (来自 SPEC §4 区间 + §4.3 已匹配)
+    anchors: 完整 §4.3 锚点 list (含 unmatched)
+    """
+    md = ["### Layer 4.0a — 终态指标锚点对账",
+          "",
+          "| 锚点 | 原文/SPEC 区间 | 实际 (Phase A) | 偏差 | 判定 |",
+          "|---|---|---|---|---|"]
+    flag_emoji = {"within": "✅", "above": "⬆️", "below": "⬇️", "flag": "❌", "N/A": "—"}
+    for r in rows:
+        verdict = r["verdict"]
+        flag = flag_emoji.get(verdict, "?")
+        dev = r.get("deviation_pct", float("nan"))
+        dev_str = f"{dev:+.1f}%" if not pd.isna(dev) else "—"
+        spec_str = f"[{r['spec_low']}, {r['spec_high']}]"
+        act_str = f"{r['actual']:.3f}" if not pd.isna(r['actual']) else "N/A"
+        md.append(f"| {r['metric']} | {spec_str} | {act_str} | {dev_str} | {flag} {verdict} |")
+
+    # 4.0b 中间产物锚点 (unmatched, 需手工)
+    unmatched = [a for a in anchors if a["matched_metric"] is None]
+    if unmatched:
+        md += ["", "### Layer 4.0b — 中间产物锚点对账 (★ 需 agent 手工填实际值)",
+               "",
+               "| 锚点 | 原文值 (来源) | 实际值 | 偏差 | 判定 |",
+               "|---|---|---|---|---|"]
+        for a in unmatched:
+            md.append(f"| {a['label']} | {a['value_str']} ({a['source']}) | [TODO 手工] | — | ⚠️ unmatched |")
+        md += ["", "> ⚠️ unmatched 锚点 = SPEC §4.3 列出但无标准 metric 对应. "
+               "agent 需从 factor.py 内部中间产物或单跑 debug 脚本补全实际值, 再回填本表."]
+    return "\n".join(md)
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="走 FactorRunner 跑全期, 与 SPEC §4 预期对比")
+    parser = argparse.ArgumentParser(description="Layer 4.0a 终态指标锚点对账 (读 Phase A 产物 / fallback re-run)")
     parser.add_argument("factor_dir", help="因子目录 (含 SPEC.md + exploration/factor.py)")
-    parser.add_argument("--start", default=None, help="回测起 (默认 SPEC §4)")
-    parser.add_argument("--end", default=None, help="回测止")
+    parser.add_argument("--round", default=None, help="round 名 (e.g. r1); 默认取最新 r{max}")
+    parser.add_argument("--re-run", action="store_true",
+                        help="强制 re-run FactorRunner (即使 Phase A 产物已存在)")
+    parser.add_argument("--start", default=None, help="re-run 模式: 区间起 (默认 SPEC §4)")
+    parser.add_argument("--end", default=None, help="re-run 模式: 区间止")
     parser.add_argument("--horizons", type=int, nargs="+", default=[1, 5, 20])
     parser.add_argument("--n-groups", type=int, default=10)
     parser.add_argument("--universe", default=None)
@@ -153,9 +330,35 @@ def main() -> None:
 
     spec_md = spec_path.read_text(encoding="utf-8")
     expects = extract_spec_expectations(spec_md)
+    anchors = extract_intermediate_anchors(spec_md)
     print(f"=== SPEC §4 预期区间 ({len(expects)} 项) ===")
     for k, (lo, hi) in expects.items():
         print(f"  {k}: [{lo}, {hi}]")
+    print(f"\n=== SPEC §4.3 中间锚点 ({len(anchors)} 项) ===")
+    for a in anchors:
+        matched_str = f"→ {a['matched_metric']}" if a["matched_metric"] else "→ unmatched (手工)"
+        print(f"  {a['label']:<30} {a['value_str']:<15} {matched_str}")
+
+    # 把 §4.3 已匹配锚点也注入 expects (作为单值, 区间 = (val*0.9, val*1.1) 容差)
+    for a in anchors:
+        if not a["matched_metric"]:
+            continue
+        val = parse_anchor_value(a["value_str"])
+        if val is None:
+            continue
+        if a["matched_metric"] not in expects:
+            tol = abs(val) * 0.15 if val != 0 else 0.05  # ±15% 容差
+            expects[a["matched_metric"]] = (val - tol, val + tol)
+
+    # 选 round
+    rounds_dir = factor_dir / "rounds"
+    if args.round:
+        round_dir = rounds_dir / args.round
+    else:
+        existing = sorted([d for d in rounds_dir.iterdir() if d.is_dir() and d.name.startswith("r")],
+                          key=lambda p: int(re.sub(r"\D", "", p.name) or 0))
+        round_dir = existing[-1] if existing else rounds_dir / "r1"
+    print(f"\n=== round: {round_dir.relative_to(ROOT) if round_dir.is_relative_to(ROOT) else round_dir} ===")
 
     # ★ 多因子模式: load_factor_classes 取所有 BaseFactor 子类
     try:
@@ -165,7 +368,6 @@ def main() -> None:
         sys.exit(2)
 
     source_code = factor_py.read_text(encoding="utf-8")
-    # validate_factor 全部类
     all_errs: list[str] = []
     for cls in factor_classes:
         errs = validate_factor(source_code, cls)
@@ -178,51 +380,91 @@ def main() -> None:
         sys.exit(2)
 
     print(f"\n=== 多因子 spec_diff ({len(factor_classes)} 类) ===")
-    runner = FactorRunner()
     per_factor_diff: dict[str, dict] = {}
     n_below_total = 0
+    n_flag_total = 0
+    runner = None  # 延迟初始化 (re-run 时才需)
+
     for cls in factor_classes:
-        print(f"\n--- 跑 {cls.factor_code} ({cls.__name__}) ---")
-        try:
-            runner.run(
-                factor=cls,
-                start=args.start or "",
-                end=args.end or "",
-                universe=args.universe,
-                horizons=tuple(args.horizons),
-                n_groups=args.n_groups,
-                save_cache=True,
-                caller="spec_diff",
-            )
-        except Exception as e:
-            print(f"  ❌ FactorRunner.run() 失败: {type(e).__name__}: {e}", file=sys.stderr)
-            per_factor_diff[cls.factor_code] = {"error": f"{type(e).__name__}: {e}"}
-            continue
-        result = runner.last_result
-        if result is None:
-            per_factor_diff[cls.factor_code] = {"error": "last_result 为空"}
-            continue
-        actual = compute_metrics_from_result(result, n_groups=args.n_groups)
+        print(f"\n--- {cls.factor_code} ({cls.__name__}) ---")
+
+        # ★ 优先读 Phase A 产物
+        actual = None
+        source = ""
+        if not args.re_run:
+            actual = load_phase_a_metrics(round_dir, cls.factor_code)
+            if actual is not None:
+                source = f"Phase A (factors/{cls.factor_code}/factor_quick_check.json)"
+                print(f"  ✅ 读 Phase A 产物: {source}")
+
+        if actual is None:
+            # fallback: re-run FactorRunner
+            print(f"  ⚠️  Phase A 产物缺失或强制 --re-run → re-run FactorRunner")
+            if runner is None:
+                runner = FactorRunner()
+            try:
+                runner.run(
+                    factor=cls,
+                    start=args.start or "",
+                    end=args.end or "",
+                    universe=args.universe,
+                    horizons=tuple(args.horizons),
+                    n_groups=args.n_groups,
+                    save_cache=True,
+                    caller="spec_diff_rerun",
+                )
+            except Exception as e:
+                print(f"  ❌ FactorRunner.run() 失败: {type(e).__name__}: {e}", file=sys.stderr)
+                per_factor_diff[cls.factor_code] = {"error": f"{type(e).__name__}: {e}"}
+                continue
+            result = runner.last_result
+            if result is None:
+                per_factor_diff[cls.factor_code] = {"error": "last_result 为空"}
+                continue
+            actual = compute_metrics_from_result(result, n_groups=args.n_groups)
+            source = "re-run FactorRunner"
+
         rows = []
         n_below = 0
+        n_flag = 0
         for key, (lo, hi) in expects.items():
             act = actual.get(key, np.nan)
             verdict = judge_metric(act, lo, hi)
+            dev = deviation_pct(act, lo, hi)
             if verdict == "below":
                 n_below += 1
+            if verdict == "flag":
+                n_flag += 1
             spec_str = f"[{lo}, {hi}]"
             act_str = f"{act:.3f}" if not pd.isna(act) else "N/A"
-            flag = {"within": "✅", "above": "⬆️", "below": "⬇️", "N/A": "—"}[verdict]
-            print(f"  {key:<18} {spec_str:<20} {act_str:<10} {flag} {verdict}")
-            rows.append({"metric": key, "spec_low": lo, "spec_high": hi, "actual": act, "verdict": verdict})
+            dev_str = f"{dev:+.1f}%" if not pd.isna(dev) else "—"
+            flag_em = {"within": "✅", "above": "⬆️", "below": "⬇️", "flag": "❌", "N/A": "—"}.get(verdict, "?")
+            print(f"  {key:<18} {spec_str:<20} {act_str:<10} {dev_str:<8} {flag_em} {verdict}")
+            rows.append({
+                "metric": key, "spec_low": lo, "spec_high": hi,
+                "actual": act, "verdict": verdict, "deviation_pct": dev,
+            })
         n_below_total += n_below
+        n_flag_total += n_flag
+
+        # 写 markdown 对账段 (Layer 4.0a + 4.0b)
+        md_section = render_markdown_anchor_table(rows, anchors)
+        md_path = round_dir / f"ALIGN_DIFF_{cls.factor_code}.md"
+        md_path.parent.mkdir(parents=True, exist_ok=True)
+        md_path.write_text(md_section, encoding="utf-8")
+        print(f"  📋 markdown 对账段: {md_path.relative_to(ROOT) if md_path.is_relative_to(ROOT) else md_path}")
+
         per_factor_diff[cls.factor_code] = {
             "factor_class": cls.__name__,
             "frequency": cls.frequency,
+            "source": source,
             "actual_metrics": actual,
             "comparison": rows,
+            "intermediate_anchors": anchors,
             "n_within": sum(1 for r in rows if r['verdict'] == 'within'),
             "n_below": n_below,
+            "n_flag": n_flag,
+            "n_unmatched_intermediate": sum(1 for a in anchors if a["matched_metric"] is None),
         }
 
     # 汇总
@@ -231,19 +473,28 @@ def main() -> None:
         if "error" in d:
             print(f"  {code}: ❌ {d['error']}")
         else:
-            print(f"  {code}: {d['n_within']}/{len(d['comparison'])} within, {d['n_below']} below 下界")
+            print(f"  {code}: {d['n_within']}/{len(d['comparison'])} within, "
+                  f"{d['n_below']} below, {d['n_flag']} flag, "
+                  f"{d['n_unmatched_intermediate']} unmatched (手工)")
 
-    out_path = factor_dir / "exploration" / "spec_diff_report.json"
+    out_path = round_dir / "spec_diff_report.json"
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps({
         "n_factor_classes": len(factor_classes),
+        "round": round_dir.name,
         "spec_expectations": {k: list(v) for k, v in expects.items()},
+        "intermediate_anchors": anchors,
         "per_factor": per_factor_diff,
-        "summary": f"{n_below_total} below 下界跨 {len(factor_classes)} 类",
+        "summary": f"{n_below_total} below / {n_flag_total} flag 跨 {len(factor_classes)} 类",
     }, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"\n📋 已落 {out_path}")
 
-    sys.exit(0 if n_below_total == 0 else 3)
+    # 退出码: flag > 0 → 4 (优先); below > 0 → 3; 全 within → 0
+    if n_flag_total > 0:
+        sys.exit(4)
+    if n_below_total > 0:
+        sys.exit(3)
+    sys.exit(0)
 
 
 if __name__ == "__main__":
