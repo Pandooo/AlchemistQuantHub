@@ -139,7 +139,7 @@ Step 5: 更新 .data/archive/CATALOG.md (派生索引)
 ### 4.3 写入规则
 
 - 不覆盖同 topic 已有文件 — 重名追加 `_2`, `_3`...
-- 由 `quant_core.runtime.RunRecord` 联动落记录 (M3+ gateway 接入后)
+- 由 `quant_core.runtime.结果对象` 联动落记录 (M3+ gateway 接入后)
 
 ---
 

@@ -9,5 +9,5 @@ FIELD = raw_field_spec(
     category="market",
     unit="元",
     definition="按成交额加权的日度均价。",
-    notes="真实数据模式下对应 vwap_df_*.pkl 宽表。",
+    notes="通过 matrix 层 `gild_cn_eq_index_quote_1d_vwap` 提供。",
 )

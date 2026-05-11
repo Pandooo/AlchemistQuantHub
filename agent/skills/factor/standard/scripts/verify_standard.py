@@ -138,7 +138,7 @@ def check_dep_graph(std_dir: Path) -> tuple[bool, str]:
         g.assert_no_cycle()
     except Exception as e:
         return False, f"FactorDependencyGraph 校验失败: {e}"
-    return True, "DAG 校验 OK (无自环 / 无循环 / 无输出冲突)"
+    return True, "FactorDependencyGraph 校验 OK (无自环 / 无循环 / 无输出冲突)"
 
 
 CHECKS = [

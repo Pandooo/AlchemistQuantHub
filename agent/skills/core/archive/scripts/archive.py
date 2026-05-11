@@ -3,7 +3,7 @@
 
 详见 ../SKILL.md §1-§5.
 
-主入口顺序执行: bump-version → distill → emit-record (M3+ 才真正接入 RunRecord).
+主入口顺序执行: bump-version → distill → emit-record (M3+ 才真正接入 结果对象).
 """
 from __future__ import annotations
 
@@ -79,7 +79,7 @@ def cmd_main(args: argparse.Namespace) -> int:
             bump_mod.read_version(REPO_ROOT), args.bump or "patch", args.status
         )
         print(f"[dry-run] 将 distill 经验 -> .data/experience/core/{args.topic or f'core-{new_version}'}__<date>.md")
-        print(f"[dry-run] 将 emit RunRecord -> .platform/run_records/core_{new_version}__<date>.json")
+        print(f"[dry-run] 将 emit 结果对象 -> .data/cache/<user>_<module>_<name>/
         return 0
 
     new_version = bump_mod.read_version(REPO_ROOT)
@@ -99,7 +99,7 @@ def cmd_main(args: argparse.Namespace) -> int:
             "topic": topic,
         }
         rec_path.write_text(json.dumps(rec, ensure_ascii=False, indent=2), encoding="utf-8")
-        print(f"[OK] RunRecord (本地, M3+ gateway 启用后接入): {rec_path}")
+        print(f"[OK] 结果对象 (本地, M3+ gateway 启用后接入): {rec_path}")
 
     return 0
 

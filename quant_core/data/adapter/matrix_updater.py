@@ -4,6 +4,8 @@
 - OV: 全量重算 (单行快照)
 - OOTV: 全量重算 (含 MultiIndex columns, 增量切片复杂)
 - OTV / OTTV / OTIV: 增量切片追加 (按 date 列)
+
+返回 list[Path] (产物 parquet 路径)。
 """
 
 from __future__ import annotations
@@ -15,7 +17,6 @@ import pandas as pd
 
 from quant_core.data.adapter.form_handlers import HANDLERS
 from quant_core.data.adapter.time_consistency import check
-from quant_core.runtime import RunRecord, TaskState
 
 
 def _read_matrix_last_date(matrix_path: Path) -> str | None:
@@ -58,44 +59,29 @@ class MatrixUpdater:
         incremental_callback: Callable[[str | None], pd.DataFrame] | None = None,
         form: str | None = None,
         fields_spec: dict | None = None,
-    ) -> RunRecord:
+    ) -> list[Path]:
         """
         rebuild_callback: callable() → list[Path] (调用方负责把 raw → matrix 全量重算并落地)
         incremental_callback: callable(last_date) → pd.DataFrame (新增段 raw, last_date=None 表示全量)
         form / fields_spec: 增量模式必须提供 (路由到对应 form_handler)
+
+        Returns:
+            list[Path]: 写入的 matrix parquet 路径列表
         """
-        record = RunRecord(
-            runner="matrix_updater",
-            version="1.0.1",
-            core_version="1.0.0a1",
-            inputs_hash=f"{matrix_name}|{mode}",
-            outputs_path=str(self.matrix_root / f"{matrix_name}.parquet"),
-            status=TaskState.RUNNING,
-        )
-        try:
-            if mode == "incremental":
-                form_upper = (form or "").upper()
-                if form_upper not in self.INCREMENTAL_FORMS:
-                    raise ValueError(
-                        f"形态 {form_upper!r} 不支持增量更新 (仅 OTV/OTTV/OTIV); 请用 rebuild"
-                    )
-                if incremental_callback is None or fields_spec is None:
-                    raise ValueError("incremental 模式必须传 incremental_callback + fields_spec")
-                paths = self._do_incremental(matrix_name, form_upper, fields_spec, incremental_callback)
-                record.outputs_path = str(paths[0]) if paths else record.outputs_path
-            elif mode == "rebuild":
-                if rebuild_callback is None:
-                    raise ValueError("rebuild 模式必须传 rebuild_callback")
-                paths = rebuild_callback()
-                record.outputs_path = str(paths[0]) if paths else record.outputs_path
-            else:
-                raise ValueError(f"未知 mode: {mode!r} (应为 rebuild / incremental)")
-            record.status = TaskState.SUCCEEDED
-        except Exception as exc:
-            record.status = TaskState.FAILED
-            record.error_message = f"{type(exc).__name__}: {exc}"
-            raise
-        return record
+        if mode == "incremental":
+            form_upper = (form or "").upper()
+            if form_upper not in self.INCREMENTAL_FORMS:
+                raise ValueError(
+                    f"形态 {form_upper!r} 不支持增量更新 (仅 OTV/OTTV/OTIV); 请用 rebuild"
+                )
+            if incremental_callback is None or fields_spec is None:
+                raise ValueError("incremental 模式必须传 incremental_callback + fields_spec")
+            return self._do_incremental(matrix_name, form_upper, fields_spec, incremental_callback)
+        if mode == "rebuild":
+            if rebuild_callback is None:
+                raise ValueError("rebuild 模式必须传 rebuild_callback")
+            return rebuild_callback()
+        raise ValueError(f"未知 mode: {mode!r} (应为 rebuild / incremental)")
 
     def _do_incremental(
         self,

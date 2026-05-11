@@ -37,6 +37,7 @@ dependencies = [
   "rqalpha>=5.4",
   # rqalpha 5.6.5 的 versioneer 在构建期 import pkg_resources, 提前装入 venv
   "setuptools<80",
+  "rqdatac>=3.5.1.1",
 ]
 
 [project.optional-dependencies]

@@ -80,7 +80,7 @@ produces:
    - form_handler.write(matrix_df, name) → .parquet
    - md_generator.write() → .md 4 节强制 (含 4.1/4.2 自动 cross-link)
    - catalog_builder.upsert → CATALOG.md 同步
-6. agent emit RunRecord 落地
+6. agent emit 结果对象 落地
 ```
 
 ### 3.1 主调用代码 (agent 看完自己生成调用)

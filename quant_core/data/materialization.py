@@ -1,7 +1,7 @@
-"""materialization — 热数据 pkl 缓存 (AQH 简化版, 走 MatrixAdapter)
+"""materialization — 热数据 parquet 缓存 (AQH matrix-only)
 
-CQ 的 materialization 深度依赖 factor_runtime.adapters / data_source 等; AQH 走 matrix-only 模型,
-本模块只把 MatrixAdapter 取出的 matrix 缓存为本地 .pkl, 加速二次读取。
+把 MatrixAdapter 取出的 matrix 缓存到 .data/cache/_system_materialization/<code>.parquet,
+加速二次读取。P3: 任何 cache 写盘必须用 parquet, 不再用 pickle。
 
 完整 CQ 风格 manifest + 增量 + pool 物化在 M2 接入数据源后再实现。
 """
@@ -42,13 +42,13 @@ def materialize(
     output_root: str | Path | None = None,
     overwrite: bool = False,
 ) -> MaterializationResult:
-    """把指定字段的 matrix 物化为 pkl, 加速重复读取。
+    """把指定字段的 matrix 物化为 parquet, 加速重复读取。
 
     Args:
         field_codes: 字段 code list (从 field_registry 取 matrix_name)
         matrix_root: matrix 来源
         output_root: 物化落点 (默认 .data/cache/_system_materialization/)
-        overwrite: 是否覆盖已存在 pkl
+        overwrite: 是否覆盖已存在 parquet
     """
     from quant_core.data.field_registry import get_data_field_spec
 
@@ -61,7 +61,7 @@ def materialize(
         spec = get_data_field_spec(code)
         if spec is None or not spec.matrix_name:
             continue
-        target = out_root / f"{code}.pkl"
+        target = out_root / f"{code}.parquet"
         if target.exists() and not overwrite:
             written.append(code)
             continue
@@ -69,11 +69,11 @@ def materialize(
             df = adapter.get_matrix(spec.matrix_name, warn_stale=False)
         except FileNotFoundError:
             continue
-        df.to_pickle(target)
+        df.to_parquet(target)
         written.append(code)
 
     manifest = {
-        "format": "aqh_materialized_v1",
+        "format": "aqh_materialized_v2",
         "fields": sorted(written),
         "field_count": len(written),
         "timestamp": datetime.now(UTC).isoformat() + "Z",
@@ -90,11 +90,11 @@ def materialize(
 
 
 def load_materialized(field_code: str, root: str | Path | None = None) -> pd.DataFrame:
-    """从物化 pkl 加载字段 (找不到 → 回落 MatrixAdapter)。"""
+    """从物化 parquet 加载字段 (找不到 → 回落 MatrixAdapter)。"""
     out_root = Path(root) if root else materialization_cache_dir()
-    pkl_path = out_root / f"{field_code}.pkl"
-    if pkl_path.exists():
-        return pd.read_pickle(pkl_path)
+    parquet_path = out_root / f"{field_code}.parquet"
+    if parquet_path.exists():
+        return pd.read_parquet(parquet_path)
     # 回落
     from quant_core.data.field_registry import get_data_field_spec
 

@@ -1,0 +1,11 @@
+# 自动生成 (M2 F4: from_matrix_derive 来源; quality_score 本次新建)
+origin: matrix_derived
+category: profit
+factor_code: "QUALITY_SCORE"
+factor_name: "质量得分"
+asset_class: cn_stock
+frequency: 1d
+horizon: short
+capacity: medium
+freshness: t+1
+style: profit

@@ -18,7 +18,6 @@ import pandas as pd
 from quant_core.data.adapter.matrix_updater import MatrixUpdater
 from quant_core.data.adapter.raw_to_matrix import FormType, convert
 from quant_core.data.adapter.time_consistency import check
-from quant_core.runtime import RunRecord
 
 
 class MatrixAdapter:
@@ -81,7 +80,7 @@ class MatrixAdapter:
             version=version,
         )
 
-    def update_matrix(self, name: str, *, rebuild_callback=None) -> RunRecord:
+    def update_matrix(self, name: str, *, rebuild_callback=None):
         return self.updater.update(name, mode="rebuild", rebuild_callback=rebuild_callback)
 
     def list(self, *, source_prefix: str | None = None) -> list[str]:

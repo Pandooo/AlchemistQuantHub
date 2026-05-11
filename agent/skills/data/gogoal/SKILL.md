@@ -7,6 +7,14 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 
 # /auto-data:gogoal — 朝阳永续数据运维
 
+## ⚠ 字段查询硬约束
+
+**通用规则见 `CLAUDE.md` "数据使用流程 → ★ raw 字段判断硬约束"** (P3 通用, 6 数据源共享).
+
+**gogoal 特例**: 设计模式 **主表 (mean) + 衍生表 (`sentiment_*` 离散度 / `stat_*` 统计) 分立**, 标准差/覆盖机构数等统计指标**不在**主表 `consensus`/`report` 内. 字段判断前必扫 `.data/raw/gogoal/FIELD_INDEX.md`.
+
+---
+
 ## 概述
 
 朝阳永续 (GoGoal) 提供卖方分析师盈利预测、一致预期、情绪因子、专利等 141 张数据表。

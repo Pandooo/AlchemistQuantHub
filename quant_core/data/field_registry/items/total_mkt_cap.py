@@ -9,5 +9,5 @@ FIELD = raw_field_spec(
     category="scale",
     unit="元",
     definition="总股本乘价格后的总市值。",
-    notes="真实数据模式下对应 total_v_df_*.pkl 宽表。",
+    notes="通过 matrix 层 `gild_cn_eq_index_quote_1d_total_mkt_cap` 提供。",
 )

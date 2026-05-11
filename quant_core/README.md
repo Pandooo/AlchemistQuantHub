@@ -9,15 +9,18 @@
 ```
 quant_core/
 ├── README.md                     本文档 (含操作规范 — 给人 + agent 共读)
-├── factor/
-│   ├── core.py                   Factor DAG (Node ABC + Factor + OpNode + 算子重载 + serialize round-trip)
-│   ├── ops/                      ★ 纯公式文档库 (无代码封装)
-│   │   ├── catalog.yaml          公式索引 + semantic_aliases
-│   │   └── operators/*.md        31 个公式 markdown (4 节齐)
-│   ├── execute.py                execute_factor 统一入口 (DAG / BaseFactor 双路径)
-│   ├── cache.py                  ReplayCache (来自 CQ)
-│   ├── legacy.py                 BaseFactor (来自 CQ)
-│   └── convert.py                半自动 to_dag / to_basefactor
+├── factor/                       ★ 因子注册 + 计算 + 回放 + 持久化完整脚手架 (BaseFactor 单一路径, 见 factor/README.md)
+│   ├── legacy.py                 BaseFactor (AQH 唯一因子范式, CQ jupyter 风格) + Dependency + FactorMetadata
+│   ├── execute.py                execute_factor (逐日回放 + frequency 语义 D/W/M/Q/Y + probe Series/DataFrame)
+│   ├── runner.py                 ★ FactorRunner (Runner 子类) + FactorResult: 端到端装配 execute→IC→分组→cache→meta.md
+│   ├── registry.py               ★ FactorRegistry + FactorEntry: 扫盘 factor/standard + research, catalog.yaml 派生
+│   ├── validators.py             ★ validate_factor: AST 安全 + 元信息 + calc 签名 (迁自 CQ.factor_sdk.validators)
+│   ├── templates.py              ★ DEFAULT_TEMPLATE + MULTI_FACTOR_* + render_default_template / render_multi_factor_template
+│   ├── cache.py                  ★ ReplayCache (sha-key, parquet, .data/cache/_replay/) + FactorValueCache 别名
+│   ├── dependency_graph.py       ★ FactorDependencyGraph + parse_factor_spec_data_env + build_graph_from_registry
+│   └── ops/                      ★ 纯公式文档库 (无代码封装, P8; agent 在 calc 内手写 pandas)
+│       ├── catalog.yaml          公式索引 + semantic_aliases + new_operator_proposals
+│       └── operators/*.md        34 个公式 markdown (4 节齐)
 ├── data/
 │   ├── adapter/                  ★ 集中: raw/matrix 转换 + 查询
 │   │   ├── raw_to_matrix.py
@@ -27,25 +30,28 @@ quant_core/
 │   │   ├── time_consistency.py
 │   │   ├── matrix_query.py       MatrixAdapter
 │   │   ├── md_generator.py
-│   │   ├── cache_writer.py       ★ ↔ RunRecord 联动
+│   │   ├── cache_writer.py       ★ cache 子目录式落地 + meta.md
 │   │   └── form_handlers/        5 形态: ov/otv/ootv/ottv/otiv
 │   ├── raw_layer/                ★ M1.5a: RawSpec / RawLoader / RawCatalog
 │   ├── dq/                       ★ M1.5a: DataQuality 检查器
 │   ├── align/                    ★ M1.5a: 五方一致性审计
 │   ├── views/                    ★ M1.5a: OOTVView / OTTVView / OTIVView / PointInTimeView
 │   ├── field_registry/           DataFieldSpec (62 字段, 主备路由)
-│   ├── universe.py
-│   ├── materialization.py
-│   └── source_adapters/          DataAdapter Protocol
-├── strategy/
-│   ├── weight_frame.py
-│   ├── nav_frame.py
-│   ├── strategy_base.py          init + handle_bar
-│   ├── backtest_runner.py        ★ ABC
-│   ├── _vectorized_engine.py     双引擎共享内核
-│   ├── rqalpha_runner.py         ★ 主选 (米筐开源)
-│   ├── qlib_runner.py            ★ 备选 (设计参考 AAQ qlib.backtest; 物理复制改造 P11)
-│   └── signal_to_weight.py
+│   ├── universe.py               ★ Universe + members_for_date(s) (matrix 缺失时降级 + strict 模式)
+│   ├── materialization.py        ★ 切 parquet (P3 cache 三规范), aqh_materialized_v2
+│   ├── source_adapters/          DataAdapter Protocol
+│   └── rqalpha_bridge/           ★ 数据 → rqalpha 引擎桥接 (单向依赖 data + rqalpha, 不被 strategy 反向 import)
+│       ├── data_source.py        MatrixDataSource (实现 rqalpha.AbstractDataSource, 走 MatrixAdapter)
+│       ├── mod.py                MatrixDataMod (rqalpha 扩展模块, env.set_data_source)
+│       ├── field_mapping.py      默认字段映射加载器 + secucode↔obid 规则
+│       └── default_mapping.yaml  CS/INDX × {open/high/low/close/volume/...} → matrix unique_name
+├── strategy/                     ★ 引擎抽象 + 策略契约 (0 数据耦合)
+│   ├── strategy_base.py          class-based StrategyBase (init/handle_bar/...; 0 数据依赖)
+│   ├── rqalpha_runner.py         ★ RQAlphaPlusRunner: 包装 rqalpha.run_func, 通过 rqalpha Mod 字符串延迟加载数据桥接
+│   ├── backtest_runner.py        BacktestRunner ABC
+│   ├── nav_frame.py              净值序列 + 派生指标
+│   ├── examples/                 buy_and_hold.py / golden_cross.py
+│   └── (deprecated: weight_frame.py / signal_to_weight.py / _vectorized_engine.py — M3 删除)
 ├── scorer/                       ★ 广义化: 资产打分器
 │   ├── ic_scorer.py / ir_scorer.py / grouping_scorer.py    (统计)
 │   ├── linear_scorer.py          (横截面线性回归)
@@ -67,11 +73,8 @@ quant_core/
 │   ├── multi_period.py           Carino smoothing
 │   └── visualizer.py
 ├── runtime/
-│   ├── run_record.py             RunRecord schema + lineage 强制
-│   ├── task_state.py
-│   ├── runner_base.py            Runner ABC + tracking() 上下文
+│   ├── runner_base.py            Runner ABC (deterministic 计算基类)
 │   └── cache_dir.py              通用 resolve(user, module, name)
-├── spec/                         FactorSpec / StrategySpec
 └── version/                      ★ 数据飞轮版本管理
     ├── current.yaml              当前 core_version
     └── compatibility.yaml        跨版本兼容矩阵 (factor/strategy MANIFEST.json 通过 core_version 比对)
@@ -87,13 +90,13 @@ quant_core **横向**, 数据/因子/策略**纵向**:
 quant_core ←─→ 各模块结果可比
 
 提供:
-  标准化因子接口 (Factor DAG + BaseFactor)
+  标准化因子接口 (BaseFactor 单一范式, 严格逐 bar 物理切片)
   ★ 资产打分器 (IC/IR/Grouping/Linear/NN/Tree/Combine)  广义化
   ★ 组合优化器 (MV/RP/TE/cvxpy/IndexEnh)                广义化
   标准化数据 adapter (raw → matrix → 查询 + dq + align)
-  ★ BacktestRunner (RQAlphaPlus 主 + qlib 备)
+  ★ BacktestRunner (RQAlphaPlus 引擎)
   标准化归因器 (Brinson + Barra + multi_period)
-  标准化运行时 (RunRecord + Runner + cache_dir)
+  标准化运行时 (Runner ABC + cache_dir)
   ★ raw 层抽象 (RawCatalog + RawLoader)                 M1.5a
   ★ matrix 反向检索 + dq + align + 形态视图 + PIT       M1.5a
 ```
@@ -105,10 +108,28 @@ quant_core ←─→ 各模块结果可比
 ## Public Interfaces (冻结)
 
 ```python
-from quant_core.factor import Factor, execute_factor
-from quant_core.factor.legacy import BaseFactor
-from quant_core.factor.convert import to_dag, to_basefactor
+# 因子: 定义 / 执行 / 注册 / 校验 / 模板 / 缓存 (BaseFactor 单一路径)
+from quant_core.factor import (
+    # 定义 (唯一范式)
+    BaseFactor, Dependency,
+    # 执行
+    execute_factor, FactorRunner, FactorResult,
+    # 注册
+    FactorRegistry, FactorEntry,
+    load_factor_class, load_factor_classes, load_factor_module,
+    # 校验 + 模板
+    validate_factor,
+    DEFAULT_TEMPLATE, MULTI_FACTOR_HEADER, MULTI_FACTOR_CLASS_TEMPLATE,
+    render_default_template, render_multi_factor_template,
+    # 回放 / 缓存
+    ReplayCache, ReplayCacheEntry, FactorValueCache, FactorValueCacheEntry,
+)
+from quant_core.factor.dependency_graph import (
+    FactorDependencyGraph, CacheRef, FactorDAGError,
+    parse_factor_spec_data_env, build_graph_from_registry, assert_factor_no_self_loop,
+)
 
+# 数据: matrix 三层 + raw / dq / align / views / field_registry / universe
 from quant_core.data.adapter import (
     MatrixAdapter, MatrixCatalog, MatrixUpdater, CacheWriter, raw_to_matrix
 )
@@ -117,10 +138,17 @@ from quant_core.data.dq import check as dq_check, DQReport
 from quant_core.data.align import audit as align_audit, AlignReport
 from quant_core.data.views import OOTVView, OTTVView, OTIVView, PointInTimeView
 from quant_core.data.field_registry import DataFieldSpec, get_data_field_spec
-from quant_core.data import Universe
+from quant_core.data import Universe, UniverseMembershipNotAvailable
 
-from quant_core.strategy import StrategyBase, WeightFrame, NavFrame
-from quant_core.strategy.backtest_runner import BacktestRunner, RQAlphaPlusRunner, QlibRunner
+# 策略 / 打分 / 优化 / 归因 / 运行时
+from quant_core.strategy import (
+    StrategyBase, RQAlphaPlusRunner, BacktestResult,
+    NavFrame, BacktestRunner,
+)
+# 数据→rqalpha 引擎桥接 (策略代码不 import, 仅运维/测试时用)
+from quant_core.data.rqalpha_bridge import (
+    MatrixDataSource, MatrixDataMod, default_field_mapping,
+)
 
 from quant_core.scorer import ic_score, ir_score, grouping_test
 from quant_core.scorer import LinearScorer, NNScorer, TreeScorer, CombineScorer
@@ -129,14 +157,17 @@ from quant_core.optimizer import portfolio_optimize
 
 from quant_core.attribution import performance_attribute, BrinsonBHB, BrinsonBF, BarraStyle
 
-from quant_core.runtime import RunRecord, Runner, TaskState
+from quant_core.runtime import (
+    Runner,
+    factor_cache_dir, strategy_cache_dir, tmp_cache_dir, replay_cache_dir,
+)
 ```
 
 ## 模块职责边界
 
 | 模块 | 职责 | 不做 |
 |------|------|------|
-| factor | DAG + BaseFactor 接口 + execute_factor | 不做因子研究本身 (在 factor/) |
+| factor | BaseFactor 定义 (单一范式, 1.0.0a8 移除 DAG) + execute_factor 求值 + FactorRunner 标准计算器 + FactorRegistry 注册 + validators / templates / ReplayCache / dependency_graph | 不做因子研究本身 (在 factor/research/) |
 | data/adapter | raw → matrix → 查询 | 不做数据接入脚本 (在 data/pipeline/) |
 | data/raw_layer | raw 元数据 + 加载抽象 | 不实际拉数据 (在 data/pipeline/) |
 | data/dq | 数据质量检查 | 不修复数据 (生成报告) |
@@ -146,8 +177,7 @@ from quant_core.runtime import RunRecord, Runner, TaskState
 | scorer | 打分器 (统计 + 资产打分) | 不做特征工程 |
 | optimizer | 组合优化 | 不做信号生成 |
 | attribution | Brinson + Barra | 不做事前归因预测 |
-| runtime | RunRecord + Runner ABC | 不做调度 (gateway 的事) |
-| spec | SPEC schema | 不写 SPEC 内容 |
+| runtime | Runner ABC + cache_dir | 不做调度 (gateway 的事) |
 | version | 版本管理 + 兼容 | 不强制业务模块版本 |
 
 ## 数据飞轮 (P7 + P8 + 自迭代)
@@ -161,21 +191,22 @@ from quant_core.runtime import RunRecord, Runner, TaskState
 
 1. **横向标准化职责** — 提供给所有纵向模块统一接口, 不掺杂业务逻辑
 2. **算子是公式文档, 不是 API** (P8) — `factor/ops/operators/*.md` 只描述公式, agent 看完自己生成代码
-3. **任何 runner 必须 emit RunRecord** (P1) — 落 `.platform/run_records/`
-4. **版本管理强制** — 任何模块改动 → changelog 记录 → version bump
-5. **向后兼容是 hard gate** — core-align 不通过 → 强制 major version + 兼容层
+3. **版本管理强制** — 任何模块改动 → changelog 记录 → version bump
+4. **向后兼容是 hard gate** — core-align 不通过 → 强制 major version + 兼容层
 
 ## 禁忌
 
 - 禁止在 quant_core 内写业务逻辑 (那是 factor/strategy/ 的事)
-- 禁止跳过 RunRecord 直接返回结果
 - 禁止破坏向后兼容不 bump version
 - 禁止把算子写成 Python 函数 (必须是 markdown 公式描述)
 
 ## 路线图
 
-- M1: factor + data/adapter (5 形态) + scorer + optimizer (5) + BacktestRunner 双引擎 + runtime + spec + version ✅
-- M1.5a: raw_layer + matrix_catalog + dq + align + matrix_updater 增量 + cache_writer↔RunRecord + views + PIT + field_registry 主备 ✅
+- M1: factor + data/adapter (5 形态) + scorer + optimizer (5) + BacktestRunner (RQAlphaPlus) + runtime + version ✅
+- M1.5a: raw_layer + matrix_catalog + dq + align + matrix_updater 增量 + cache_writer + views + PIT + field_registry 主备 ✅
 - M1.5b: 真实 AAQ 数据回测 M1.5a 全部新模块
 - M2: scorer NN/树, attribution Barra 真实数据, 数据飞轮首次演练
+  - ✅ M2-factor: CQ → AQH 因子链完整迁移 (P0 持久化 parquet + P1 标准计算器 + P2 注册器 + dependency_graph + 严格逐 bar 物理切片; 详见 factor/README.md)
+  - ⬜ M2-scorer: `scorer.grouping_test` 合成基准单测 (从原 factor-debug L4 迁入: 随机基准 + 前移基准对比, 验证组合构建层无前视)
+  - ⬜ M2-strategy: `strategy.RQAlphaPlusRunner` T+1 持仓时序一致性单测 (从原 factor-debug L7 迁入: 换仓日分组变化是否从下一交易日才生效)
 - M3: 自迭代演练成功 (1.0 → 1.1 旧产物不破)

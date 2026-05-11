@@ -9,5 +9,5 @@ FIELD = raw_field_spec(
     category="market",
     unit="股（复权口径）",
     definition="复权口径的日度成交量。",
-    notes="真实数据模式下对应 adjvolume_df_*.pkl 宽表。",
+    notes="通过 matrix 层 `gild_cn_eq_index_quote_1d_adj_volume` 提供。",
 )

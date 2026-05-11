@@ -9,5 +9,5 @@ FIELD = raw_field_spec(
     category="market",
     unit="元",
     definition="复权口径的昨收价。",
-    notes="真实数据模式下对应 adjpreclose_df_*.pkl 宽表。",
+    notes="通过 matrix 层 `gild_cn_eq_index_quote_1d_prev_close` 提供。",
 )

@@ -205,3 +205,127 @@ def parse_skill_data_env(skill_md_path: str) -> dict:
         raise ValueError(f"{skill_md_path} 缺 frontmatter")
     fm = yaml.safe_load(parts[1]) or {}
     return fm.get("data_env", {})
+
+
+def parse_factor_spec_data_env(spec_md_path: str) -> dict:
+    """从 factor 的 SPEC.md 第 4 节 (yaml 代码块) 解析 data_env。
+
+    SPEC.md 第 4 节示例:
+        ## 4. 数据环境 (★ M2 F3)
+
+        ```yaml
+        matrix_inputs:
+          - roe_ttm
+        cache_inputs: []
+        cache_outputs:
+          - "lty_factor_xxx/score.parquet"
+        prevent_self_loop: true
+        ```
+
+    返回 dict (matrix_inputs / cache_inputs / cache_outputs / prevent_self_loop / origin)。
+    缺失或无法解析时返回空 dict。
+    """
+    from pathlib import Path
+
+    import yaml
+
+    text = Path(spec_md_path).read_text(encoding="utf-8")
+    in_yaml = False
+    buf: list[str] = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not in_yaml:
+            if stripped.startswith("```yaml"):
+                in_yaml = True
+            continue
+        if stripped.startswith("```"):
+            break
+        buf.append(line)
+    if not buf:
+        return {}
+    try:
+        return yaml.safe_load("\n".join(buf)) or {}
+    except yaml.YAMLError:
+        return {}
+
+
+def _cache_paths_to_refs(paths: list, default_user: str = "lty") -> list[CacheRef]:
+    """把 SPEC.md 里的字符串路径 'user_factor_name/indicator.parquet' 转 CacheRef。
+
+    格式约束: '<user>_factor_<name>/<indicator>[.parquet]'
+    解析失败的条目跳过。
+    """
+    refs: list[CacheRef] = []
+    for raw in paths or []:
+        if isinstance(raw, dict):
+            continue
+        path = str(raw).strip().removesuffix(".parquet")
+        if "/" not in path:
+            continue
+        head, indicator = path.rsplit("/", 1)
+        # head = '<user>_factor_<name>'
+        marker = "_factor_"
+        if marker not in head:
+            continue
+        user_part, name_part = head.split(marker, 1)
+        refs.append(CacheRef(user=user_part or default_user, factor_name=name_part, indicator=indicator))
+    return refs
+
+
+def build_graph_from_registry(registry) -> FactorDependencyGraph:
+    """扫 FactorRegistry 里所有 standard 因子的 SPEC.md, 构建完整依赖图。
+
+    align skill 用本函数; 跑前 assert_no_cycle() + topological_order() 决定计算顺序。
+    """
+    from pathlib import Path
+
+    graph = FactorDependencyGraph()
+    for entry in registry:
+        if entry.source != "standard":
+            continue
+        spec_path = Path(entry.path).parent / "SPEC.md"
+        data_env: dict = {}
+        if spec_path.exists():
+            data_env = parse_factor_spec_data_env(str(spec_path))
+        matrix_inputs = list(data_env.get("matrix_inputs") or [])
+        # 兼容 '- field_code:' 这种嵌套 dict 模板
+        matrix_inputs = [
+            (item if isinstance(item, str) else (next(iter(item.keys())) if isinstance(item, dict) and item else None))
+            for item in matrix_inputs
+        ]
+        matrix_inputs = [m for m in matrix_inputs if m]
+        cache_inputs = _cache_paths_to_refs(data_env.get("cache_inputs") or [])
+        cache_outputs = _cache_paths_to_refs(data_env.get("cache_outputs") or [])
+        try:
+            graph.add_factor(
+                entry.factor_code,
+                cache_inputs=cache_inputs,
+                cache_outputs=cache_outputs,
+                matrix_inputs=matrix_inputs,
+                origin=data_env.get("origin", "matrix_derived"),
+            )
+        except FactorDAGError:
+            # 重复注册: 跳过 (registry 已去重, 这里防御)
+            continue
+    return graph
+
+
+def assert_factor_no_self_loop(
+    *,
+    user: str,
+    factor_name: str,
+    cache_inputs: Iterable[tuple | CacheRef] | None = None,
+    cache_outputs: Iterable[tuple | CacheRef] | None = None,
+) -> None:
+    """轻量自环检测: 单因子的 cache_outputs ∩ cache_inputs == ∅。
+
+    FactorRunner 默认调用本函数, 不需要 build 整个 registry graph (性能考虑)。
+    完整循环检测留给 align skill 用 build_graph_from_registry。
+    """
+    in_refs = {CacheRef.from_tuple(t).to_path() for t in (cache_inputs or [])}
+    out_refs = {CacheRef.from_tuple(t).to_path() for t in (cache_outputs or [])}
+    overlap = in_refs & out_refs
+    if overlap:
+        raise FactorDAGError(
+            f"factor {user}/{factor_name} 自环: cache_inputs ∩ cache_outputs = {overlap}"
+        )

@@ -1,6 +1,6 @@
 """cvxpy_general_optimizer — 用户自定义凸优化框架
 
-让用户传入 cvxpy.Expression 作为目标函数, 我们处理标准约束 + bounds + RunRecord。
+让用户传入 cvxpy.Expression 作为目标函数, 我们处理标准约束 + bounds。
 """
 
 from __future__ import annotations

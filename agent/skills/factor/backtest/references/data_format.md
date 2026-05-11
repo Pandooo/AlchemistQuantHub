@@ -201,7 +201,7 @@ date,signal
   "rebalance_freq": "monthly",
   "backtest_start": "2014-01-01",
   "backtest_end": "2024-12-31",
-  "phases": {"debug": true, "backtest": true}
+  "phases": {"backtest": true}
 }
 ```
 - `strategy_type`：`"factor"` | `"timing"` — Web 仪表板据此决定显示哪些条件图表

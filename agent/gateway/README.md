@@ -78,7 +78,7 @@ AQH_STRATEGY_END_YEAR=2026
 ```
 
 - **隔离安全**: 任一标准包代码 bug 不会拖垮调度器主进程
-- **失败处理**: subprocess 退出码 ≠ 0 → notifier 通知 + RunRecord 落 `.platform/run_records/<YYYY-MM>/`
+- **失败处理**: subprocess 退出码 ≠ 0 → notifier 通知 + 结果对象 落 `.data/cache/<user>_<module>_<name>/
 - **增量窗口推断**: 读 `.data/cache/<user>_<kind>_<n>/nav.parquet` 末日, EVAL_START = (last + 1), EVAL_END = today
 
 ## 与因子/策略流水线协同

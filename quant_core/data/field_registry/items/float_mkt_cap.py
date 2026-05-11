@@ -9,5 +9,5 @@ FIELD = raw_field_spec(
     category="scale",
     unit="元",
     definition="按流通股本计算的市值。",
-    notes="真实数据模式下对应 float_v_df_*.pkl 宽表。",
+    notes="通过 matrix 层 `gild_cn_eq_index_quote_1d_float_mkt_cap` 提供。",
 )

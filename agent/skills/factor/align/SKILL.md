@@ -226,10 +226,11 @@ Layer 6  经验启示检索        ─ 仅 full
 | `check_spec_params.py` | 1 | 提取 SPEC 参数词汇表为 JSON | `python scripts/... factor/research/{user}/{name}/SPEC.md` |
 | `check_impl_details.py` | 2 | 6 维度检查清单框架 | `python scripts/... factor/research/{user}/{name}/SPEC.md` |
 | `check_fitting_behavior.py` | 3 | 拟合行为启发式扫描 | `python scripts/... factor/research/{user}/{name} [--round rN] [--json]` |
+| ★ `spec_diff.py` | **4 (full)** | **走 `FactorRunner.run()` 全期跑 + 与 SPEC §4 预期区间对账 + §4.3 中间锚点对照 (within/below/above 判定)** — 多因子模式遍历所有 Factor 类逐个对账. **construct 不调用本脚本, 数值对账归 align(full)** | `.venv/bin/python3 agent/skills/factor/align/scripts/spec_diff.py factor/research/{user}/{name}` |
 | `check_result_gaps.py` | 4 | BACKTEST_REPORT 指标偏差提取 | `python scripts/... rounds/r{N}/BACKTEST_REPORT.md` |
 | `check_backtest_engine_compliance.py` | 5 | 引擎合规扫描 + parity | `python scripts/... --factor-dir ... --round-dir ...` |
 
-所有脚本路径前缀: `agent/skills/factor/align/scripts/` (M2+ 待补)；因子路径从 `factor/research/_path_index.yaml` 获取。
+所有脚本路径前缀: `agent/skills/factor/align/scripts/`；因子路径走 `quant_core.factor.FactorRegistry().discover()` 动态发现。
 
 ## 9. 下一步路由 (三路分流)
 

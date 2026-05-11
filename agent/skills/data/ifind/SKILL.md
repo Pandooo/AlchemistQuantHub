@@ -7,6 +7,10 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 
 # /auto-data:ifind — 同花顺 iFinD 数据运维
 
+## ⚠ 字段查询硬约束
+
+**通用规则见 `CLAUDE.md` "数据使用流程 → ★ raw 字段判断硬约束"**: 字段判断前必扫 `.data/raw/ifind/FIELD_INDEX.md` 或等价指标树, 不允许只读单表 README 外推. ifind 特例: 指标名禁止猜测, 必须通过探索脚本或 `references/` 发现 (本 skill 核心理念).
+
 ## 核心理念
 
 **知识飞轮 + 指标树探索，禁止猜测。**

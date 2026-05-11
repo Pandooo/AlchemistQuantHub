@@ -10,7 +10,7 @@ core domain 下的 skill 集合 — quant_core 模块自身的三步飞轮 (impr
 |-------|------|------|------|
 | `improve` | forward | 改 quant_core 子模块代码 (不含 ops markdown) | `scripts/improve.py <sub>` |
 | `align` | align | 改动后回归验证 (单测 / standard 契约 / cache 复算 / Public Interfaces) | `scripts/align.py --scope all` |
-| `archive` | backward | bump version + 沉淀经验 + emit RunRecord | `scripts/archive.py --bump <X>` |
+| `archive` | backward | bump version + 沉淀经验 + emit 结果对象 | `scripts/archive.py --bump <X>` |
 
 ## 路径约定
 

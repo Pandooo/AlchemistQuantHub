@@ -47,7 +47,7 @@ quant_core 自迭代的统一入口, 路由到 3 个 skill, 编排三步飞轮 (
 
 | 入口 | 用途 | 落地 |
 |---|---|---|
-| `/auto-quant-core:archive --bump <X> --topic <t>` | 主入口: bump + distill + emit-record | `quant_core/version/{current,compatibility}.yaml` + `.data/experience/core/` + `.platform/run_records/` |
+| `/auto-quant-core:archive --bump <X> --topic <t>` | 主入口: bump + distill + emit-record | `quant_core/version/{current,compatibility}.yaml` + `.data/experience/core/` + `.data/cache/<user>_<module>_<name>/ |
 | `/auto-quant-core:archive bump-version --bump <X>` | 仅 bump version | `quant_core/version/current.yaml` |
 | `/auto-quant-core:archive distill --topic <t>` | 仅经验沉淀 | `.data/experience/core/<t>__YYYY-MM-DD.md` |
 
@@ -73,7 +73,7 @@ quant_core 自迭代的统一入口, 路由到 3 个 skill, 编排三步飞轮 (
   8. /auto-quant-core:archive --bump <X> --topic <slug>
      - bump_version.py: 写 current.yaml + compatibility.yaml
      - distill_experience.py: 写 .data/experience/core/
-     - emit-record (本地 JSON, M3+ gateway 接入后真正落 RunRecord)
+     - emit-record (本地 JSON, M3+ gateway 接入后真正落 结果对象)
 ```
 
 ## subcommand 别名 (常用)
@@ -87,7 +87,7 @@ quant_core 自迭代的统一入口, 路由到 3 个 skill, 编排三步飞轮 (
 ## 与其他 plugin 协同
 
 - **`/auto-factor:ops`** — 改 ops 公式 markdown 不走本插件 (P8 边界)
-- **`/auto-factor:debug` / `/auto-strategy:debug`** — 暴露 quant_core bug → 路由本插件 improve
+- **`/auto-factor:backtest` 业务嗅探 / `/auto-strategy:debug`** — 暴露 quant_core bug → 路由本插件 improve
 - **`/auto-data:dq` / `/auto-data:align`** — 暴露 align 算法缺陷 → 路由本插件 improve
 - **`/auto-scaffold:audit --check standard`** — 暴露契约破坏 → 路由本插件 align
 - **archive 后**, 上游 factor/standard / strategy/standard 包在下次标准化时同步 core_version (跨 plugin 隐式协同)
@@ -107,7 +107,7 @@ skill (improve / align / archive)
 跑 pytest quant_core/ + factor/standard/<>/tests/test_contract.py
 读/写 quant_core/version/{current,compatibility}.yaml
    ↓
-quant_core/ + .data/experience/core/ + .platform/scaffold_reports/ + .platform/run_records/
+quant_core/ + .data/experience/core/ + .platform/scaffold_reports/ + .data/cache/<user>_<module>_<name>/
 ```
 
 ## 状态

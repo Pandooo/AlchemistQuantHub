@@ -1,15 +1,62 @@
-"""quant_core.factor — Factor DAG + BaseFactor 双引入 + 公式算子库
+"""quant_core.factor — Factor 注册 + 计算 + 回放 + 持久化脚手架 (BaseFactor 单一路径)
 
 公开接口:
-- Factor: DAG 风格基类 (米筐 RQFactor 借鉴)
-- execute_factor: 统一执行入口
-- BaseFactor: CQ 风格类 (legacy, 兼容 jupyter notebook 形态)
-- to_dag / to_basefactor: 双向 convert
+- 因子定义: BaseFactor (类属性元信息 + Dependency + calc(data))
+- 执行: execute_factor (底层求值, 逐日回放), FactorRunner / FactorResult (标准计算器)
+- 注册: FactorRegistry, FactorEntry, load_factor_class, load_factor_classes (多因子), load_factor_module
+- 校验 + 模板: validate_factor, DEFAULT_TEMPLATE, render_default_template, MULTI_FACTOR_*
+- 回放/缓存: ReplayCache / FactorValueCache (parquet, .data/cache/_replay/)
 """
 
-from quant_core.factor.core import Factor
+from quant_core.factor.cache import (
+    FactorValueCache,
+    FactorValueCacheEntry,
+    ReplayCache,
+    ReplayCacheEntry,
+)
 from quant_core.factor.execute import execute_factor
 from quant_core.factor.legacy import BaseFactor, Dependency
-from quant_core.factor.convert import to_dag, to_basefactor
+from quant_core.factor.registry import (
+    FactorEntry,
+    FactorRegistry,
+    load_factor_class,
+    load_factor_classes,
+    load_factor_module,
+)
+from quant_core.factor.runner import FactorResult, FactorRunner
+from quant_core.factor.templates import (
+    DEFAULT_TEMPLATE,
+    MULTI_FACTOR_CLASS_TEMPLATE,
+    MULTI_FACTOR_HEADER,
+    render_default_template,
+    render_multi_factor_template,
+)
+from quant_core.factor.validators import validate_factor
 
-__all__ = ["Factor", "execute_factor", "BaseFactor", "Dependency", "to_dag", "to_basefactor"]
+__all__ = [
+    # 因子定义
+    "BaseFactor",
+    "Dependency",
+    # 求值 / 计算器
+    "execute_factor",
+    "FactorRunner",
+    "FactorResult",
+    # 注册器
+    "FactorRegistry",
+    "FactorEntry",
+    "load_factor_class",
+    "load_factor_classes",
+    "load_factor_module",
+    # 合规 + 模板
+    "validate_factor",
+    "DEFAULT_TEMPLATE",
+    "render_default_template",
+    "MULTI_FACTOR_HEADER",
+    "MULTI_FACTOR_CLASS_TEMPLATE",
+    "render_multi_factor_template",
+    # cache
+    "ReplayCache",
+    "ReplayCacheEntry",
+    "FactorValueCache",
+    "FactorValueCacheEntry",
+]

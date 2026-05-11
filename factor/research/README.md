@@ -9,8 +9,7 @@ agent 驱动的因子探索. 每个因子一个 `<user>/<name>/` 目录, 内部�
 ├── SPEC.md                       规约
 ├── ALIGN_REPORT.md               全局 SPEC 对齐
 ├── rounds/r{N}/                  多轮迭代
-│   ├── BACKTEST_REPORT.md
-│   ├── DEBUG_REPORT.md
+│   ├── BACKTEST_REPORT.md       含业务嗅探节 (单调性 / 极端 IC/Sharpe SUSPECT)
 │   ├── ALIGN_REPORT.md
 │   ├── results/
 │   └── snapshots/

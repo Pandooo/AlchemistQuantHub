@@ -9,5 +9,5 @@ FIELD = raw_field_spec(
     category="valuation",
     unit="倍",
     definition="最近十二个月归母净利润口径下的市盈率。",
-    notes="真实数据模式下支持直接读取 pe_ttm.pkl，也兼容 pe_df_20050101.pkl 这类历史宽表命名。",
+    notes="通过 matrix 层 `gild_cn_eq_misc_1d_pe_ttm` 提供 (滚动 TTM PE)。",
 )

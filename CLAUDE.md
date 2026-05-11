@@ -16,7 +16,7 @@
 
 - **agent 主导长流程** — 数据接入、因子构建、策略回测、经验沉淀, 你是第一执行人
 - **人在关键 checkpoint 审核** — SPEC 偏差、新数据源接入、standard 入库, 必须停下来等用户判断
-- **信任靠文档 + 三步飞轮 + RunRecord** — 不靠你"自证可靠", 靠流程透明可追溯
+- **信任靠文档 + 三步飞轮** — 不靠你"自证可靠", 靠流程透明可追溯
 - **LLM 不直接做计算 (P1)** — 你只判断和路由, deterministic 计算 (因子值 / IC / 优化 / 归因 / 打包) 全部走 `quant_core.<module>` runner
 
 ---
@@ -47,7 +47,7 @@
 |----|------|------|---------|
 | raw | `.data/raw/<source>/...` | 按数据源原生路径 | **不可直接消费** (任何场景, 包括因子/策略/web) |
 | matrix | `.data/matrix/<unique_name>.parquet` + 同名 `.md` (4 节强制) | `<src>_<region>_<asset>_<cat>_<dt>_<ind>` | 所有消费的唯一入口 |
-| cache | `.data/cache/<user>_<module>_<name>/<indicator>.parquet` | 子目录式, 多指标 | 自由读 / 由 CacheWriter 联动 RunRecord 写 |
+| cache | `.data/cache/<user>_<module>_<name>/<indicator>.parquet` | 子目录式, 多指标 | 自由读 / 由 CacheWriter 写 |
 
 ### 数据使用流程 (你做任何需要数据的事都跑这个流程)
 
@@ -58,6 +58,29 @@
 4. 用户同意 → 调 quant_core.data.adapter.raw_to_matrix → 落 matrix + .md
 5. 三层都没 → 探索数据源 → data/pipeline/ 落 raw → 再转 matrix
 ```
+
+### ★ raw 字段判断硬约束 (P3 通用规则, 6 数据源共享)
+
+**任何"某 raw 源是否有 X 字段"的判断, 必须先扫该源的顶层全字段索引** (`.data/raw/<source>/FIELD_INDEX.md`)**, 不允许只读单表 README 外推**:
+
+| 反模式 | 后果 | 正确做法 |
+|---|---|---|
+| `ls .data/raw/<source>/ \| head` 看到主表名就下结论"没有 X" | 字段在衍生表里被漏 | `grep -i "<关键词>\|<中文同义词>" .data/raw/<source>/FIELD_INDEX.md` |
+| 只读 `consensus/README.md` 没看到 std 就说 "gogoal 没有标准差" | 标准差在 `sentiment_con_dev` 衍生表 | 先扫 FIELD_INDEX, 命中后再读单表 README |
+
+理由 — raw 数据源常用 **"主表 (中心趋势, mean) + 衍生统计表 (离散度 std/dev/count)" 分立设计** (gogoal/wind/ricequant 都这样). 单表无 ≠ 全库无.
+
+**标准动作** (任何字段判断前):
+```bash
+# 1. 关键词搜全库 (语义 + 中英文都试)
+grep -n -i -E "<keyword>|<中文同义词>" .data/raw/<source>/FIELD_INDEX.md
+# 2. 命中后回该表 README 看语义/枚举值/沿用逻辑
+cat .data/raw/<source>/<table>/README.md
+```
+
+只看 `ls | head` 截断结果 / 只看一张表 README → 必须视为**未完成判断**.
+
+历史教训: 曾因只读 `gogoal/consensus/README.md` 错判"gogoal 没有 EPS 标准差", 实际 `sentiment_con_dev.eps_std_75d` 就是该字段, 导致 SPEC v1.1~v1.3 数据合约错配 + 后续 align 阶段才发现 (`factor/research/panyue/analyst_forecast_bias/ALIGN_REPORT.md`).
 
 ### ★ 数据治理执行模型 (P10 — 主 agent 默认 + subagent 可选)
 
@@ -94,9 +117,9 @@
 |---------|------|
 | "查一下有没有 XX 数据 / 数据可用性盘点" | **`auto-data-ops` subagent (Task A)** → 返回 L3/L2/L1 HIT/MISS 清单 → 主 agent AskUserQuestion |
 | "拉一下 XX 数据 / 接入新数据源" | **`auto-data-ops` subagent (Task B)** 或 `auto-data` plugin → `agent/skills/data/<source>/` 接入 → `matrix-build` → `align` + `dq` |
-| "我想研究 XX 因子" | `auto-factor` plugin → `factor-spec` (写 SPEC) → `factor-construct` → `factor-align` → `factor-debug` (按需) → `factor-standard` |
-| "把这个因子加进库 / 标准化" | `auto-factor` → `factor-standard` (research → standard, 必经 align hard gate) |
-| "复现某篇论文/研报" | `auto-factor` 或 `auto-strategy` → spec → construct → backtest → debug → align → experience |
+| "我想研究 XX 因子" | `auto-factor` plugin → `factor-spec` (写 SPEC) → `factor-construct` → `factor-backtest` (含业务嗅探) → `factor-align` (有研报时) → `factor-standard` |
+| "把这个因子加进库 / 标准化" | `auto-factor` → `factor-standard` (research → standard, 必经 backtest 无 SUSPECT + align hard gate) |
+| "复现某篇论文/研报" | `auto-factor` → spec → construct → backtest → align → experience; `auto-strategy` → spec → construct → backtest → debug → align → experience |
 | "回测一个策略" | `auto-strategy` plugin → `strategy / construct / backtest / debug / align / experience` 6 步 |
 | "改 quant_core 算子或公式" | `auto-quant-core` → `core-improve` → `core-align` → `core-archive` |
 | "审计 / 跑脚手架" | `auto-scaffold` |
@@ -119,7 +142,7 @@
 
 ## 核心架构原则 (P1-P11)
 
-**P1 — Agent / Runner 严格分离**: LLM 只判断和路由, deterministic 计算 (因子值/IC/优化/归因/打包) 由 `quant_core` runner 执行, 产出 RunRecord。
+**P1 — Agent / Runner 严格分离**: LLM 只判断和路由, deterministic 计算 (因子值/IC/优化/归因/打包) 由 `quant_core` runner 执行。
 
 **P2 — 文件 = 事实源, 索引 = 派生**: `.data/raw/ matrix/ cache/ experience/` 是唯一事实源 (无 archive); `catalog.md` / `pool.yaml` / `lineage_index.yaml` 是扫描派生, 出错重建, 不手改。
 

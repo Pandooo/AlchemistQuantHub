@@ -9,5 +9,5 @@ FIELD = raw_field_spec(
     category="market",
     unit="元",
     definition="未复权口径的日度收盘价。",
-    notes="真实数据模式下对应 raw_price_df_*.pkl 宽表。",
+    notes="通过 matrix 层 `gild_cn_eq_index_quote_1d_raw_close` 提供。",
 )

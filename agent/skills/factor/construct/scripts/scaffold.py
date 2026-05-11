@@ -1,8 +1,17 @@
-"""
-skills/construct/scripts/scaffold.py
+#!/usr/bin/env python3
+"""scaffold.py — 从 SPEC.md header 渲染 factor.py 骨架
 
-代码脚手架: 从 SPEC.md 生成策略代码骨架。
-用法: python skills/construct/scripts/scaffold.py research/{asset}/{category}/{name}/SPEC.md
+P1 落点: 走 quant_core.factor.templates.render_default_template, 不自拼字符串.
+SPEC §2.1 强制 8 字段 (factor_code/factor_name/author/version/category/market/frequency/description) 与 BaseFactor 一一对应,
+本脚本从 header 提取这 8 字段, 直接 render template, 输出 factor.py.
+
+用法:
+    .venv/bin/python3 agent/plugins/auto-factor/skills/construct/scripts/scaffold.py \\
+        factor/research/{user}/{name}/SPEC.md \\
+        [--output factor/research/{user}/{name}/exploration/factor.py]
+        [--dry-run]
+
+退出码: 0=PASS / 1=SPEC 不存在 / 2=校验失败 / 3=目标 factor.py 已存在 (拒绝覆盖)
 """
 from __future__ import annotations
 
@@ -11,208 +20,228 @@ import re
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[5]  # agent/skills/factor/<skill>/scripts/x.py → AQH root
 sys.path.insert(0, str(ROOT))
 
-
-def extract_strategy_name(spec_path: Path) -> str:
-    """从 SPEC 路径推断策略名称。"""
-    return spec_path.parent.name
-
-
-def extract_strategy_type(spec_content: str) -> str:
-    """从 SPEC 内容推断策略类型。"""
-    content_lower = spec_content.lower()
-    if "趋势" in content_lower or "trend" in content_lower:
-        return "trend"
-    if "截面" in content_lower or "cross" in content_lower or "因子" in content_lower:
-        return "factor"
-    if "均值回归" in content_lower or "mean reversion" in content_lower:
-        return "mean_reversion"
-    if "nn" in content_lower or "gru" in content_lower or "神经网络" in content_lower:
-        return "ml"
-    return "factor"
+from quant_core.factor import (
+    load_factor_classes,
+    render_default_template,
+    render_multi_factor_template,
+    validate_factor,
+)
 
 
-_STDLIB_BLACKLIST = frozenset({
-    "abc", "array", "ast", "calendar", "code", "collections", "copy",
-    "csv", "datetime", "decimal", "email", "enum", "functools",
-    "gc", "glob", "hashlib", "heapq", "html", "http", "inspect",
-    "io", "itertools", "json", "logging", "math", "numbers",
-    "operator", "os", "pathlib", "pickle", "platform", "profile",
-    "queue", "random", "re", "secrets", "select", "signal",
-    "socket", "sqlite3", "statistics", "string", "struct",
-    "subprocess", "sys", "test", "threading", "time", "token",
-    "tokenize", "trace", "traceback", "types", "typing",
-    "unicodedata", "unittest", "uuid", "warnings", "weakref",
-    "xml", "zipfile",
-})
+# 8 强制字段 (与 BaseFactor 一一对应)
+REQUIRED_FIELDS = (
+    "factor_code", "factor_name", "author", "version",
+    "category", "market", "frequency", "description",
+)
 
 
-def check_stdlib_conflict(filename: str) -> None:
-    """检查文件名是否与 Python 标准库模块冲突。冲突则报错退出。"""
-    stem = Path(filename).stem
-    if stem in _STDLIB_BLACKLIST:
-        print(f"错误: 文件名 '{filename}' 与 Python 标准库 '{stem}' 冲突")
-        print(f"  请选择其他文件名 (如 '{stem}s.py' 或 'compute_{stem}.py')")
-        sys.exit(1)
+def extract_header_fields(spec_md: str) -> dict[str, str]:
+    """从 SPEC.md header 提取 BaseFactor 8 字段.
 
+    SPEC §2.1 规范的 header 格式 (markdown bullet):
+        > - **factor_code**: `ANALYST_FORECAST_BIAS`
+        > - **factor_name**: `分析师预期偏差`
+        ...
 
-def generate_skeleton(strategy_name: str, strategy_type: str, spec_path: Path) -> str:
-    """生成策略代码骨架。"""
-    # 从 spec_path 推导相对于 research/ 的路径
-    try:
-        rel_path = spec_path.parent.relative_to(ROOT / "research")
-    except ValueError:
-        rel_path = strategy_name
-    skeleton = f'''"""
-research/{rel_path}/exploration/signals.py
-
-{strategy_name} 信号计算。
-自动生成骨架, 请填充核心逻辑。
-
-SPEC: {spec_path}
-"""
-from __future__ import annotations
-
-import sys
-from pathlib import Path
-
-import numpy as np
-import pandas as pd
-
-ROOT = Path(__file__).resolve().parents[5]
-sys.path.insert(0, str(ROOT))
-
-from qlib.guard.decorators import no_lookahead, trace_io
-from qlib.contracts.signal import SignalFrame
-
-
-@trace_io
-def load_data(data_dir: str | Path) -> pd.DataFrame:
+    Returns: dict[field_name, value]; 缺失字段不在 dict 中
     """
-    加载原始数据。
-
-    TODO: 根据 SPEC 数据合约填充具体加载逻辑。
-    """
-    raise NotImplementedError("请根据 SPEC 实现数据加载")
-
-
-@no_lookahead(truncation_ratios=[0.5, 0.7, 0.9])
-def compute_signal(
-    price_df: pd.DataFrame,
-    feature_df: pd.DataFrame,
-    params: dict,
-) -> pd.DataFrame:
-    """
-    计算交易信号。
-
-    已加 @no_lookahead 装饰器, 会自动执行多档截断测试。
-
-    Args:
-        price_df: 价格数据 (date × assets)
-        feature_df: 特征数据 (date × features)
-        params: 策略参数 (来自 SPEC 参数词汇表)
-
-    Returns:
-        信号矩阵 (date × assets)
-
-    TODO: 根据 SPEC 信号定义填充核心逻辑。
-    """
-    raise NotImplementedError("请根据 SPEC 信号定义实现信号计算")
-
-
-def build_signal_frame(signal_df: pd.DataFrame, frequency: str = "1d") -> SignalFrame:
-    """将原始信号 DataFrame 封装为 SignalFrame。"""
-    frame = SignalFrame(
-        data=signal_df,
-        frequency=frequency,
-        signal_type="score",
+    fields: dict[str, str] = {}
+    # 匹配 "> - **{field}**: `{value}`" 或 "> - **{field}**: {value}"
+    pattern = re.compile(
+        r"^\s*>?\s*-\s*\*\*(?P<field>[a-z_]+)\*\*\s*:\s*`?(?P<value>[^`\n]+?)`?\s*(?:←.*)?$",
+        re.MULTILINE,
     )
-    errors = frame.validate()
-    if errors:
-        raise ValueError(f"SignalFrame 验证失败: {{errors}}")
-    return frame
+    for m in pattern.finditer(spec_md):
+        field = m.group("field").strip()
+        value = m.group("value").strip().strip("`")
+        if field in REQUIRED_FIELDS and field not in fields:
+            fields[field] = value
+    return fields
 
 
-if __name__ == "__main__":
-    # Checkpoint 1: 数据加载
-    print("Step 1: 数据加载...")
-    # data = load_data(...)
-    # print(f"  shape: {{data.shape}}, date range: {{data.index[0]}}~{{data.index[-1]}}")
+def extract_multi_factor_table(spec_md: str) -> list[dict]:
+    """从 SPEC §2.5 多因子声明表提取子因子清单 (空 list = 单因子模式).
 
-    # Checkpoint 2: 特征计算
-    print("Step 2: 特征计算...")
-    # features = compute_features(data, params)
+    匹配 markdown 表格 (在 §2.5 段内):
+        | 类名 (factor.py) | factor_code | factor_name | category | frequency | description |
+        |---|---|---|---|---|---|
+        | `Factor` (主) | `MOMENTUM_1M` | 1月动量 | momentum | M | 月末 21 日 收益率 |
+        | `MomentumNeutralFactor` | `MOMENTUM_1M_NEUTRAL` | ... | ... | ... | ... |
 
-    # Checkpoint 3: 信号生成
-    print("Step 3: 信号生成...")
-    # signal_df = compute_signal(price_df, feature_df, params)
-    # signal = build_signal_frame(signal_df)
+    Returns: list of dict {class_name, factor_code, factor_name, category, frequency, description}
+    """
+    # 找 §2.5 段
+    sec_re = re.compile(r"^#{2,4}\s*(§\s*)?2\.5\s*多因子声明", re.MULTILINE)
+    m_start = sec_re.search(spec_md)
+    if not m_start:
+        return []
+    m_end = re.search(r"^#{2,4}\s*(§\s*)?2\.6", spec_md[m_start.end():], re.MULTILINE)
+    section = spec_md[m_start.end():m_start.end() + m_end.start()] if m_end else spec_md[m_start.end():]
 
-    # Checkpoint 4: 回测执行 (UnifiedBacktestEngine 主路径)
-    print("Step 4: 回测执行...")
-    # from qlib.engine.unified import UnifiedBacktestEngine, WeightFrame, AssetUniverse, SimpleBpsCost
-    # universe = AssetUniverse.from_codes(list(weights_df.columns))
-    # wf = WeightFrame(target_weights=weights_df, rebalance_dates=rebal_dates, asset_universe=universe)
-    # engine = UnifiedBacktestEngine(cost_model=SimpleBpsCost(bps=5))
-    # nav = engine.run(wf, prices=price_df)
-    # nav.nav_table().to_csv("nav.csv"); nav.trade_log().to_csv("trades.csv"); nav.pnl_table().to_csv("pnl.csv")
-'''
-    return skeleton
+    factors: list[dict] = []
+    # 匹配表格数据行 (跳过 header + separator)
+    # 格式: | `class_name` (可选 主) | `factor_code` | factor_name | category | frequency | description |
+    row_re = re.compile(
+        r"^\|\s*`(?P<cls>[A-Za-z_][A-Za-z0-9_]*)`\s*(?:\([^)]*\))?\s*"
+        r"\|\s*`?(?P<code>[A-Z][A-Z0-9_]*)`?\s*"
+        r"\|\s*(?P<name>[^|]+?)\s*"
+        r"\|\s*(?P<cat>[a-z_]+)\s*"
+        r"\|\s*(?P<freq>[A-Za-z0-9]+)\s*"
+        r"\|\s*(?P<desc>[^|]+?)\s*\|",
+        re.MULTILINE,
+    )
+    for m in row_re.finditer(section):
+        factors.append({
+            "class_name": m.group("cls").strip(),
+            "factor_code": m.group("code").strip(),
+            "factor_name": m.group("name").strip(),
+            "category": m.group("cat").strip(),
+            "frequency": m.group("freq").strip(),
+            "description": m.group("desc").strip(),
+        })
+    return factors
 
 
-def main():
-    parser = argparse.ArgumentParser(description="从 SPEC 生成策略代码骨架")
-    parser.add_argument("spec", help="SPEC.md 路径")
-    parser.add_argument("--force", action="store_true", help="覆盖已有文件")
+def validate_fields(fields: dict[str, str]) -> list[str]:
+    """校验 8 字段齐全 + 取值合规, 返回错误列表 (空=PASS)."""
+    errors: list[str] = []
+    for f in REQUIRED_FIELDS:
+        if f not in fields:
+            errors.append(f"缺字段: {f}")
+        elif not fields[f] or fields[f].startswith("{"):
+            errors.append(f"字段空或占位符未填: {f} = {fields[f]!r}")
+
+    if "factor_code" in fields:
+        code = fields["factor_code"]
+        if code != code.upper() or not re.match(r"^[A-Z][A-Z0-9_]*$", code):
+            errors.append(f"factor_code 必须 UPPER_SNAKE_CASE: {code!r}")
+
+    if "frequency" in fields:
+        freq = fields["frequency"].lower()
+        valid_freqs = {"d", "1d", "daily", "w", "1w", "weekly", "m", "1mo", "1m", "monthly",
+                       "q", "1q", "quarterly", "y", "1y", "yearly", ""}
+        if freq not in valid_freqs:
+            errors.append(f"frequency 不规范: {fields['frequency']!r} (应 D/W/M/Q/Y 或别名)")
+
+    if "category" in fields:
+        cat = fields["category"].lower()
+        valid_cats = {"value", "profit", "momentum", "liquidity", "growth", "other"}
+        if cat not in valid_cats:
+            errors.append(f"category 不在枚举: {fields['category']!r} (应 {sorted(valid_cats)})")
+
+    return errors
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="从 SPEC.md 渲染 factor.py 骨架")
+    parser.add_argument("spec", help="SPEC.md 路径 (绝对或相对 ROOT)")
+    parser.add_argument("--output", default=None, help="factor.py 输出路径 (默认 {spec_dir}/exploration/factor.py)")
+    parser.add_argument("--dry-run", action="store_true", help="只校验 + 打印, 不写文件")
     args = parser.parse_args()
 
     spec_path = Path(args.spec)
     if not spec_path.is_absolute():
         spec_path = ROOT / spec_path
-
     if not spec_path.exists():
-        print(f"错误: SPEC 不存在: {spec_path}")
+        print(f"❌ SPEC 不存在: {spec_path}", file=sys.stderr)
         sys.exit(1)
 
-    strategy_name = extract_strategy_name(spec_path)
-    spec_content = spec_path.read_text(encoding="utf-8")
-    strategy_type = extract_strategy_type(spec_content)
+    spec_md = spec_path.read_text(encoding="utf-8")
+    fields = extract_header_fields(spec_md)
+    errors = validate_fields(fields)
+    if errors:
+        print(f"=== SPEC header 校验失败 ({len(errors)} 错误) ===", file=sys.stderr)
+        for e in errors:
+            print(f"  ❌ {e}", file=sys.stderr)
+        print(f"\n已提取字段 ({len(fields)}/8): {sorted(fields.keys())}", file=sys.stderr)
+        sys.exit(2)
 
-    print(f"策略: {strategy_name}")
-    print(f"类型: {strategy_type}")
-
-    # 生成骨架
-    exploration_dir = spec_path.parent / "exploration"
-    exploration_dir.mkdir(exist_ok=True)
-
-    signal_path = exploration_dir / "signals.py"
-    check_stdlib_conflict(signal_path.name)
-    if signal_path.exists() and not args.force:
-        print(f"跳过: {signal_path} 已存在 (使用 --force 覆盖)")
+    # ★ 检多因子模式: SPEC §2.5 多因子声明表
+    multi_factors = extract_multi_factor_table(spec_md)
+    if multi_factors:
+        # 验证主类 Factor 与 header 的 factor_code 一致
+        main = [f for f in multi_factors if f["class_name"] == "Factor"]
+        if not main:
+            print(f"❌ SPEC §2.5 多因子表必须含主类 'Factor' (与 header 8 字段对应)", file=sys.stderr)
+            sys.exit(2)
+        if main[0]["factor_code"] != fields["factor_code"]:
+            print(f"❌ SPEC §2.5 主类 Factor.factor_code='{main[0]['factor_code']}' 与 header factor_code='{fields['factor_code']}' 不一致", file=sys.stderr)
+            sys.exit(2)
+        # render 多因子模板
+        code = render_multi_factor_template(
+            factor_specs=multi_factors,
+            author=fields["author"],
+            market=fields["market"],
+            version=fields["version"],
+        )
+        mode = f"多因子 ({len(multi_factors)} 类)"
     else:
-        skeleton = generate_skeleton(strategy_name, strategy_type, spec_path)
-        signal_path.write_text(skeleton, encoding="utf-8")
-        print(f"生成: {signal_path}")
+        # 单因子模板
+        code = render_default_template(
+            factor_code=fields["factor_code"],
+            factor_name=fields["factor_name"],
+            author=fields["author"],
+            version=fields["version"],
+            category=fields["category"],
+            market=fields["market"],
+            frequency=fields["frequency"],
+            description=fields["description"],
+        )
+        mode = "单因子"
 
-    # 生成验证脚本骨架
-    verify_path = exploration_dir / "verify_no_lookahead.py"
-    if not verify_path.exists() or args.force:
-        verify_code = f'''"""
-验证脚本: 检查 {strategy_name} 信号无前视偏差。
-"""
-from signals import compute_signal
+    if args.output:
+        out_path = Path(args.output)
+        if not out_path.is_absolute():
+            out_path = ROOT / out_path
+    else:
+        out_path = spec_path.parent / "exploration" / "factor.py"
 
-# 运行信号计算时, @no_lookahead 装饰器会自动执行截断测试
-# 如果发现前视偏差, 会输出 LOOKAHEAD WARNING
-#
-# 手动验证:
-#   设置 LOOKAHEAD_CHECK=1 环境变量
-#   运行 python signals.py
-'''
-        verify_path.write_text(verify_code, encoding="utf-8")
-        print(f"生成: {verify_path}")
+    print(f"✅ SPEC 校验通过 ({len(fields)}/8 字段) — {mode}")
+    print(f"   factor_code: {fields['factor_code']}")
+    print(f"   frequency:   {fields['frequency']}")
+    print(f"   category:    {fields['category']}")
+    if multi_factors:
+        print(f"   多因子清单:")
+        for f in multi_factors:
+            print(f"     - {f['class_name']:<30} → {f['factor_code']:<30} ({f['frequency']}, {f['category']})")
+
+    if args.dry_run:
+        print(f"\n=== dry-run 渲染结果 ===\n{code}")
+        return
+
+    if out_path.exists():
+        print(f"⚠️  目标已存在, 拒绝覆盖: {out_path}", file=sys.stderr)
+        print(f"   如需重新生成, 先 rm {out_path}", file=sys.stderr)
+        sys.exit(3)
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(code, encoding="utf-8")
+    print(f"\n✅ factor.py 已落地: {out_path}")
+
+    # ★ 立即跑 quant_core.factor.validate_factor 验代码合规 (所有 Factor 类)
+    print(f"\n=== quant_core.factor.validate_factor 代码合规校验 ===")
+    try:
+        factor_classes = load_factor_classes(out_path)
+        all_errs: list[str] = []
+        for cls in factor_classes:
+            errs = validate_factor(code, cls)
+            if errs:
+                all_errs.extend([f"[{cls.__name__}] {e}" for e in errs])
+        if all_errs:
+            print(f"❌ validate_factor FAIL ({len(all_errs)} 项 跨 {len(factor_classes)} 类):")
+            for e in all_errs:
+                print(f"  - {e}")
+            sys.exit(4)
+        print(f"✅ validate_factor PASS ({len(factor_classes)} 类全部代码合规)")
+    except Exception as e:
+        print(f"❌ load_factor_classes 失败: {type(e).__name__}: {e}", file=sys.stderr)
+        sys.exit(5)
+
+    print(f"\n   下一步: 编辑各 Factor 类的 dependencies + calc 实现 SPEC §3 信号定义")
+    print(f"          编辑后跑 run_checkpoints.py 验证 CP1-4 + validate_factor 复检")
 
 
 if __name__ == "__main__":

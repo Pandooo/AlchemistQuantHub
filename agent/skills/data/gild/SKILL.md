@@ -7,6 +7,10 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 
 # /auto-data:gild — 聚源数据库 (JYDB) 数据运维
 
+## ⚠ 字段查询硬约束
+
+**通用规则见 `CLAUDE.md` "数据使用流程 → ★ raw 字段判断硬约束"**: 字段判断前必扫 `.data/raw/gild/FIELD_INDEX.md`, 不允许只读单表 README 外推. gild 特例: 行业分类有 `standard` 字段标识不同版本 (e.g. standard=9 旧申万到 2019, standard=38 新申万 1990-至今), 选错版本会导致样本截止. 财报分 `Q/MRQ/TTM` 多种汇总形态, 选错会导致单季度 vs 累计数据混淆.
+
 ## 🚨 P0 — 科创板数据分表必读 (更新 2026-04-28)
 
 聚源对"国内上市公司数据库" (product 103) 与"科创板数据库" (product 489) **物理分表**。

@@ -36,11 +36,12 @@ spec (Phase 1) ←── 经验前视检索 (§0.5, 读 .data/experience/)
     │
     └─ 无研报/用户跳过 ──→ construct (Phase 2) ←── checkpoint 失败时经验辅助 (读 .data/experience/)
                               │
-                              ├─ 建议 → debug (Phase 3) → backtest
-                              └─ 用户跳过 → backtest (Phase 4)
+                              └─ → backtest (Phase 3)
                                               │
                                               ▼
-                                          backtest (Phase 4) — RQAlphaPlus + IC/IR 8 字段产物
+                                          backtest (Phase 3) — RQAlphaPlus + IC/IR 8 字段产物 + 业务嗅探
+                                              │
+                                              ├─ 业务嗅探 SUSPECT → 询问用户 (修代码 / 排查 quant_core / 显式覆盖)
                                               │
                                               ├─ 有研报 + 差距 → 询问用户 → align (full, 七层检查)
                                               │                                 │
@@ -48,9 +49,7 @@ spec (Phase 1) ←── 经验前视检索 (§0.5, 读 .data/experience/)
                                               │                   ├─ 可执行优化 → construct (迭代)
                                               │                   └─ 差距可接受 → standard
                                               │
-                                              ├─ 结果异常 → debug (重新验证)
-                                              │
-                                              └─ 可接受/无研报 ─────询问用户──→ standard (Phase 5)
+                                              └─ 可接受/无研报 ─────询问用户──→ standard (Phase 4)
                                                                                     │
                                                                      ┌──────────────┴──────────────┐
                                                                      │                             │
@@ -64,23 +63,52 @@ spec (Phase 1) ←── 经验前视检索 (§0.5, 读 .data/experience/)
                                                                                流程结束
 ```
 
+## 流程进度维护 (★ 由本 command 统一维护, SPEC 不维护)
+
+**仪表盘文件**: `factor/research/catalog.yaml` — 自动扫盘聚合所有 research 因子的端到端进度. **本 command 是唯一维护方**, 各 skill (spec/construct/...) 不直接写本文件, 完成自身阶段后由本 command 重建.
+
+**catalog.yaml schema**:
+```yaml
+# 派生索引, 由 /auto-factor 重建, 不手改
+generated_at: 2026-05-11T15:30:00
+factors:
+  - factor_code: ANALYST_FORECAST_BIAS
+    user: panyue
+    path: factor/research/panyue/analyst_forecast_bias/
+    spec_version: v1.5
+    phases:
+      spec: ✅ completed (2026-05-10)
+      align_spec_only: ✅ completed (r1)
+      matrix_build: ✅ completed
+      construct: ✅ completed (r1)
+      backtest: ✅ completed (r1, no SUSPECT)
+      align_full: ✅ completed (r1)
+      standardize: ⏳ pending
+      experience: ⏳ pending
+    latest_round: r2
+    audit_status: passed_with_partial
+```
+
+**状态枚举**: ⏳ pending / 🔄 in_progress / ✅ completed / ⚠️ partial / ❌ failed / ⏭ skipped
+
+> **禁止**: 任何 skill 创建独立 `PIPELINE_PLAN.md / progress.md / status.md`. 全局进度只看 `factor/research/catalog.yaml`. 跨 round 进度由 `rounds/r{N}/_metadata.json` 各自维护 (round 级).
+
 ## 执行步骤
 
-### Step 1: 扫描因子状态
+### Step 1: 扫描因子状态 (重建 catalog.yaml)
 
-读取 `factor/research/_path_index.yaml` 获取所有因子的 name → 路径映射，然后对每个因子检测以下产物:
+调 `quant_core.factor.FactorRegistry().discover(refresh=True).list_factors()` 获取所有因子 FactorEntry (含 factor_code / source / user / path / factor_cls), 然后对每个 research 因子检测以下产物 + 写入 `factor/research/catalog.yaml`:
 
 | 阶段 | 完成标志 | 说明 |
 |------|----------|------|
 | Phase 1 (SPEC) | `factor/research/{path}/SPEC.md` 存在 | `{path}` = `{user}/{name}` |
 | Phase 2 (代码) | `factor/research/{path}/exploration/*.py` 存在 | |
-| Phase 3 (验证) | `factor/research/{path}/rounds/r*/DEBUG_REPORT.md` 存在 | |
-| Phase 4 (回测) | `factor/research/{path}/rounds/r*/BACKTEST_REPORT.md` 存在 | |
-| Phase 5 (标准化) | `factor/standard/{cat}/{name}/v*/` 下有版本目录 | |
+| Phase 3 (回测) | `factor/research/{path}/rounds/r*/BACKTEST_REPORT.md` 存在 | 含业务嗅探节 |
+| Phase 4 (标准化) | `factor/standard/{cat}/{name}/v*/` 下有版本目录 | 入库 gate: backtest_suspect 必须解决 |
 | 经验 | `.data/experience/{user}/factors/{name}_{version}.md` 存在 | 旁路由 |
 | ops 组件 | `quant_core/factor/ops/operators/{name}.md` 存在 | 旁路由, 仅可提取的算子/形式 |
 
-> **路径查找**: 始终通过 `factor/research/_path_index.yaml` 将因子名映射到完整路径 `factor/research/{user}/{name}/`
+> **路径查找**: 始终通过 `FactorRegistry().discover()` 动态扫盘获取 `FactorEntry.path` → `factor/research/{user}/{name}/exploration/factor.py` (research) 或 `factor/standard/{cat}/{name}/v{N}/factor.py` (standard). `_path_index.yaml` 范式已废弃.
 
 ### Step 2: 检测因子上下文属性
 
@@ -130,7 +158,7 @@ grep -r "文献ID.*{doc_id}" factor/research/*/SPEC.md
 **命中** → AskUserQuestion: "该文献已有对应因子 `{factor_name}`（路径: {path}），要查看现有因子进度还是新建独立研究？"
 **未命中** → 继续路由。
 
-##### 主线 (Phase 1 → Phase 5)
+##### 主线 (Phase 1 → Phase 4)
 
 | 当前完成状态 | 条件 | 下一步 | AI 行为 |
 |-------------|------|--------|---------|
@@ -140,10 +168,9 @@ grep -r "文献ID.*{doc_id}" factor/research/*/SPEC.md
 | align(spec-only) 完成 | 有高优先级补充项 | `/auto-factor:spec` | **直接执行**（更新 SPEC） |
 | align(spec-only) 完成 | 无重大遗漏 | `/auto-factor:construct` | **直接执行** |
 | construct 中 | SPEC 引用了 ops 算子但 catalog 中不存在 | `/auto-factor:ops --action build` | **直接执行**（创建缺失算子后继续 construct） |
-| construct 完成 | — | `/auto-factor:debug` | **直接执行** |
-| debug 完成 | — | `/auto-factor:backtest` | **直接执行** |
+| construct 完成 | — | `/auto-factor:backtest` | **直接执行** |
+| backtest 完成 | `backtest_suspect=true` | 询问用户 | **询问**: "业务嗅探触发 SUSPECT (单调性紊乱 / 极端 IC/Sharpe / 累计 IC 斜率), 需要修代码 / 排查 quant_core 上游 / 显式覆盖。详见 BACKTEST_REPORT.md 业务嗅探节" |
 | backtest 完成 | `has_source_report=true` 且差距存在 | 询问用户 | **询问**: "回测结果与论文有显著差距，要做 `/auto-factor:align --mode full` 差距分析，还是直接接受结果？" |
-| backtest 完成 | 结果异常 (ICIR/Sharpe 超 SPEC 预期 2×+) | `/auto-factor:debug` | **直接执行**（异常必须验证） |
 | backtest 完成 | 可接受 或 `has_source_report=false` | 询问用户 → `/auto-factor:standard` | **询问**: "回测可接受, 进入 standard 化入库?" |
 | align(full) 完成 | 有可执行优化 | 询问用户 | **询问**: "对齐分析给出了优化方向，要迭代优化还是接受当前结果？" — **若用户选迭代，必须遵守 `skills/factor/align/references/iteration_principles.md`** |
 | align(full) 完成 | 差距可接受 | `/auto-factor:standard` | **直接执行** |
@@ -162,7 +189,7 @@ grep -r "文献ID.*{doc_id}" factor/research/*/SPEC.md
 
 两条旁路由全部完成（含跳过）后，流程结束。
 
-> **matrix_derived 简化分支**: `origin=matrix_derived` 类因子 (基于 matrix 字段直接公式衍生, 无研报对齐需求) 不走主线 5 步, 直接调 `/auto-factor:standard --origin matrix_derived` 简化分支, 跳过 spec/construct/debug/backtest/align。详见 `skills/factor/standard/SKILL.md` §双路径分支。
+> **matrix_derived 简化分支**: `origin=matrix_derived` 类因子 (基于 matrix 字段直接公式衍生, 无研报对齐需求) 不走主线 4 步, 直接调 `/auto-factor:standard --origin matrix_derived` 简化分支, 跳过 spec/construct/backtest/align。详见 `skills/factor/standard/SKILL.md` §双路径分支。
 
 > **经验读写闭环**: 经验不仅在标准化后写入（旁路由），还在主线流程中被读取——spec 执行前视经验检索（§0.5）、construct checkpoint 失败时触发经验辅助、align full 模式执行后视经验检索（Layer 6）。这些检索行为是各 skill 的内部逻辑，不影响编排路由。详见 `skills/factor/experience/references/retrieval_protocol.md`。
 
@@ -174,9 +201,8 @@ grep -r "文献ID.*{doc_id}" factor/research/*/SPEC.md
 
 | 跳步 | 场景 | 处理 |
 |------|------|------|
-| 跳过 Phase 2 | 用户已有现成代码, 直接 `/auto-factor:debug` | 检查代码存在 |
-| 跳过 Phase 3 | 用户信任代码质量, 直接 `/auto-factor:standard` | 报告中标注"未经 debug 验证" |
-| 跳过 Phase 3+4 | 老因子已有结果, 直接 `/auto-factor:standard` | 检查回测结果存在 |
+| 跳过 Phase 2 | 用户已有现成代码, 直接 `/auto-factor:backtest` | 检查代码存在 |
+| 跳过 Phase 3 | 老因子已有回测结果, 直接 `/auto-factor:standard` | 检查回测结果存在 + backtest_suspect 已解决 |
 | 跳过 align | 无原始研报, 或用户主动跳过 | 自动跳过 |
 
 ### 需确认的跳步 (使用 AskUserQuestion)
@@ -185,7 +211,7 @@ grep -r "文献ID.*{doc_id}" factor/research/*/SPEC.md
 |------|------|-----------|
 | 跳过 Phase 1 直接构建 | SPEC 不存在, 无法对齐逻辑 | "没有 SPEC, 要先跑 spec 还是基于代码反向生成?" |
 | 跳过 Phase 1+2 直接回测 | 无 SPEC 则无异常检测基线 | "没有 SPEC 预期, 无法判断回测异常, 是否先补 SPEC?" |
-| 回测结果异常后跳过验证 | 可能掩盖前视偏差 | "IC/IR 超出合理范围, 强烈建议先跑 debug 验证" |
+| backtest_suspect 触发后强行 standard | 可能掩盖前视偏差或业务异常 | "业务嗅探触发 SUSPECT, 入库前必须排查或显式覆盖。详见 BACKTEST_REPORT.md 业务嗅探节" |
 
 ### 禁止跳步
 
@@ -194,4 +220,4 @@ grep -r "文献ID.*{doc_id}" factor/research/*/SPEC.md
 ## 多因子并行 / 迭代轮次
 
 - 每个因子的流程状态独立跟踪，不互相干扰
-- debug/standard/align 共享轮次号 (`rounds/r{N}`)；当前轮次已有该阶段报告时自动创建新轮次。`_metadata.json` 记录状态，`latest` symlink 指向最新轮次
+- backtest/align 共享轮次号 (`rounds/r{N}`)；当前轮次已有该阶段报告时自动创建新轮次。`_metadata.json` 记录状态，`latest` symlink 指向最新轮次

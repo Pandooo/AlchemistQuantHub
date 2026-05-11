@@ -37,7 +37,8 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-CACHE_ROOT = Path(__file__).resolve().parents[3] / ".cache" / "ricequant"
+PROJECT_ROOT = Path(__file__).resolve().parents[5]
+CACHE_ROOT = PROJECT_ROOT / ".data" / "raw" / "ricequant"
 PROGRESS_DIR = CACHE_ROOT / ".progress"
 
 _rq = None
@@ -107,6 +108,30 @@ def to_rq_code(std_code: str) -> str:
         return std_code
     code, exchange = std_code.rsplit(".", 1)
     return f"{code}.{EXCHANGE_MAP_REVERSE.get(exchange, exchange)}"
+
+
+_DATE_COL_ALIASES = [
+    "date", "trading_date", "trade_date", "tradedate", "datetime",
+    "ex_date", "effective_date", "announce_date",
+    "announcement_date", "declaration_announcement_date",
+    "info_date", "report_date", "end_date", "publish_date",
+    "change_date",
+]
+
+
+def align_to_expected_schema(df: pd.DataFrame, expected_date_col: str = None,
+                              expected_dedup_keys: list = None) -> pd.DataFrame:
+    """对齐米筐 API 返回的 columns 到历史 schema 期望的列名.
+
+    很多米筐 API 返回的日期列名不一致 (date / ex_date / trading_date 等),
+    但历史 raw parquet 已统一成 date_col 形式. 这里自动 rename 兜底.
+    """
+    if expected_date_col and expected_date_col not in df.columns:
+        for cand in _DATE_COL_ALIASES:
+            if cand in df.columns and cand != expected_date_col:
+                df = df.rename(columns={cand: expected_date_col})
+                break
+    return df
 
 
 def normalize_codes_in_df(df: pd.DataFrame, code_col: str = "order_book_id") -> pd.DataFrame:
@@ -250,8 +275,10 @@ def fetch_price_data(api_name: str, dataset: str, start_date: str, end_date: str
     print(f"  日期: {start_date} ~ {end_date}, 频率: {frequency}")
     print(f"  配额: {level}, 剩余 {remaining // 1024 // 1024} MB\n")
 
-    date_col = "trading_date" if frequency in ("1d", "1w") else "datetime"
-    dedup_keys = ["secu_code", date_col] if date_col else None
+    # 米筐 v3.5 get_price 返回的日期列是 'date' (1d/1w) 或 'datetime' (分钟级).
+    # 旧版写死 'trading_date' 在新 rqdatac 中不存在, 会导致 sort_values KeyError.
+    date_col = "datetime" if frequency in ("1m", "5m", "15m", "30m", "60m", "tick") else "date"
+    dedup_keys = ["secu_code", date_col]
 
     for i, batch_symbols in enumerate(batches, 1):
         batch_id = f"batch_{i}_{batch_symbols[0]}_{batch_symbols[-1]}"
@@ -357,6 +384,9 @@ def fetch_by_date(api_func, dataset: str, start_date: str, end_date: str,
             if isinstance(df, pd.Series):
                 df = df.reset_index()
                 df.columns = ["secu_code", "weight"]
+                # ★ Series 分支没走 normalize_codes_in_df (它找 order_book_id 列),
+                # 必须手动 normalize 米筐 .XSHG/.XSHE → 项目标准 .SH/.SZ
+                df["secu_code"] = df["secu_code"].map(normalize_code)
                 df["date"] = day_str
 
             if isinstance(df, pd.DataFrame):
@@ -382,6 +412,246 @@ def fetch_by_date(api_func, dataset: str, start_date: str, end_date: str,
             _save_progress(dataset, progress)
 
     print(f"\n✅ 完成! {len(completed)}/{total_days} 天")
+
+
+def generic_fetch_by_symbols(api_name: str, dataset: str, start_date: str,
+                              end_date: str, batch_size: int = 200,
+                              symbols: list = None, asset_type: str = "CS",
+                              dedup_keys: list = None, date_col: str = "date",
+                              force: bool = False,
+                              codes_param: str = "order_book_ids",
+                              extra_kwargs: dict = None,
+                              partition: str = "year"):
+    """通用按标的批量 fetcher — 覆盖大量米筐 (codes, start, end) 类 API.
+
+    适用 API: get_ex_factor / get_dividend / get_shares / get_turnover_rate /
+    is_suspended / get_capital_flow / get_securities_margin / get_buy_back / ...
+
+    参数:
+        api_name: 米筐 API 名 (rqdatac.<api_name>)
+        codes_param: API 中标的列表参数名 (多数 'order_book_ids', 部分 'codes')
+        extra_kwargs: API 额外参数 (如 industry_source='sws')
+        partition: 'year' 按年分区, 'flat' 单 data.parquet
+        dedup_keys / date_col: 自动 fallback 到 schema 推断
+    """
+    rq = _init_rq()
+    api_func = getattr(rq, api_name, None)
+    if api_func is None:
+        print(f"❌ 米筐无 API: {api_name}")
+        return
+    dataset_dir = _ensure_dataset_dir(dataset)
+    progress = _load_progress(dataset)
+    completed = set(progress["completed_batches"])
+    extra = extra_kwargs or {}
+
+    level, remaining = _check_quota_before()
+    if level == "STOP" and not force:
+        print(f"🔴 配额 STOP, 剩余 {remaining // 1024 // 1024} MB")
+        return
+
+    if symbols is None:
+        symbols = _get_all_stock_codes(rq, asset_type, end_date)
+
+    batches = list(_chunk_list(symbols, batch_size))
+    total = len(batches)
+    print(f"\n📥 generic 取数 [{api_name}]: {dataset}")
+    print(f"  标的 {len(symbols)}, 批次 {total} × {batch_size}, "
+          f"日期 {start_date} ~ {end_date}, 配额 {level}")
+
+    for i, batch_symbols in enumerate(batches, 1):
+        batch_id = f"gen_{i}_{batch_symbols[0]}_{batch_symbols[-1]}"
+        if batch_id in completed:
+            continue
+
+        level, remaining = _check_quota_before()
+        if level == "STOP" and not force:
+            print(f"\n🔴 配额 STOP, 暂停于 {i - 1}/{total}")
+            return
+
+        try:
+            kw = {codes_param: batch_symbols,
+                  "start_date": start_date,
+                  "end_date": end_date,
+                  **extra}
+            df = api_func(**kw)
+
+            if df is None or (hasattr(df, "empty") and df.empty):
+                completed.add(batch_id)
+                progress["completed_batches"] = list(completed)
+                _save_progress(dataset, progress)
+                continue
+
+            if isinstance(df, pd.Series):
+                df = df.reset_index()
+                # Series 一般 index 含 order_book_id, 把 col[-1] 重命名为 value
+                if df.shape[1] == 2:
+                    df.columns = ["secu_code", df.columns[-1] if df.columns[-1] != "secu_code" else "value"]
+                    df["secu_code"] = df["secu_code"].map(normalize_code)
+            else:
+                # DataFrame
+                df = df.reset_index() if df.index.names != [None] else df
+                df = normalize_codes_in_df(df)
+
+            # 对齐米筐返回 column 到历史 schema 期望的 date_col
+            df = align_to_expected_schema(df, expected_date_col=date_col,
+                                           expected_dedup_keys=dedup_keys)
+
+            df_bytes = df.memory_usage(deep=True).sum()
+            if partition == "year" and date_col in df.columns:
+                _partition_by_year(df, date_col, dataset_dir, dedup_keys)
+            else:
+                _write_parquet(df, dataset_dir / "data.parquet", dedup_keys)
+
+            _record_quota(api_name, dataset, len(batch_symbols),
+                          len(df), int(df_bytes))
+            completed.add(batch_id)
+            progress["completed_batches"] = list(completed)
+            _save_progress(dataset, progress)
+
+            if i % 5 == 0 or i == total:
+                rows = len(df)
+                mb = round(df_bytes / 1024 / 1024, 2)
+                print(f"  [{i}/{total}] ✅ {len(batch_symbols)} 标的, "
+                      f"{rows:,} 行, {mb} MB")
+
+        except Exception as e:
+            print(f"  [{i}/{total}] ❌ {e}")
+            progress["completed_batches"] = list(completed)
+            _save_progress(dataset, progress)
+            if "quota" in str(e).lower() or "flow" in str(e).lower():
+                print("  🔴 疑似配额超限, 暂停.")
+                return
+
+    print(f"\n✅ {api_name} 完成! {len(completed)}/{total} 批次")
+
+
+def generic_fetch_market_wide(api_name: str, dataset: str, start_date: str,
+                               end_date: str, dedup_keys: list = None,
+                               date_col: str = "date", force: bool = False,
+                               extra_kwargs: dict = None,
+                               partition: str = "year"):
+    """全市场单 API 取数 (无 codes 参数)。
+
+    适用 API: get_stock_connect_quota / get_industry_change / st_warning /
+    get_abnormal_stocks / get_symbol_change_info ...
+    """
+    rq = _init_rq()
+    api_func = getattr(rq, api_name, None)
+    if api_func is None:
+        print(f"❌ 米筐无 API: {api_name}")
+        return
+    dataset_dir = _ensure_dataset_dir(dataset)
+    extra = extra_kwargs or {}
+
+    level, remaining = _check_quota_before()
+    if level == "STOP" and not force:
+        print(f"🔴 配额 STOP, 剩余 {remaining // 1024 // 1024} MB")
+        return
+
+    print(f"\n📥 generic 全市场 [{api_name}]: {dataset}")
+    print(f"  日期 {start_date} ~ {end_date}, 配额 {level}")
+
+    try:
+        df = api_func(start_date=start_date, end_date=end_date, **extra)
+        if df is None or (hasattr(df, "empty") and df.empty):
+            print("  空结果")
+            return
+
+        if isinstance(df, pd.Series):
+            df = df.reset_index()
+        else:
+            df = df.reset_index() if df.index.names != [None] else df
+            df = normalize_codes_in_df(df)
+
+        df = align_to_expected_schema(df, expected_date_col=date_col,
+                                       expected_dedup_keys=dedup_keys)
+
+        df_bytes = df.memory_usage(deep=True).sum()
+        if partition == "year" and date_col in df.columns:
+            _partition_by_year(df, date_col, dataset_dir, dedup_keys)
+        else:
+            _write_parquet(df, dataset_dir / "data.parquet", dedup_keys)
+
+        _record_quota(api_name, dataset, 0, len(df), int(df_bytes))
+        print(f"  ✅ {len(df):,} 行, {df_bytes / 1024 / 1024:.2f} MB")
+    except Exception as e:
+        print(f"  ❌ {e}")
+
+
+def generic_fetch_per_symbol(api_name: str, dataset: str,
+                              symbols: list = None, asset_type: str = "CS",
+                              dedup_keys: list = None, date_col: str = "date",
+                              force: bool = False,
+                              code_param: str = "order_book_id",
+                              extra_kwargs: dict = None,
+                              partition: str = "year"):
+    """逐标的单 API 取数 (no start/end, 单 codes 入参)。
+
+    适用: performance_forecast(order_book_id), current_performance(order_book_id)
+    这类 API 一次只能传一个标的, 逐个调用 + concat.
+    """
+    rq = _init_rq()
+    api_func = getattr(rq, api_name, None)
+    if api_func is None:
+        print(f"❌ 米筐无 API: {api_name}")
+        return
+    dataset_dir = _ensure_dataset_dir(dataset)
+    progress = _load_progress(dataset)
+    completed = set(progress["completed_batches"])
+    extra = extra_kwargs or {}
+
+    if symbols is None:
+        symbols = _get_all_stock_codes(rq, asset_type)
+
+    print(f"\n📥 generic 逐标的 [{api_name}]: {dataset}, {len(symbols)} 标的")
+
+    rows_buffer = []
+    BUFFER_FLUSH = 500  # 每 500 标的 flush 一次, 避免内存炸
+
+    for i, sym in enumerate(symbols, 1):
+        if sym in completed:
+            continue
+        level, _ = _check_quota_before()
+        if level == "STOP" and not force:
+            print(f"\n🔴 配额 STOP, 暂停于 {i - 1}/{len(symbols)}")
+            break
+        try:
+            kw = {code_param: sym, **extra}
+            df = api_func(**kw)
+            if df is None or (hasattr(df, "empty") and df.empty):
+                completed.add(sym)
+                continue
+            if isinstance(df, pd.DataFrame):
+                df = df.reset_index() if df.index.names != [None] else df
+                df = normalize_codes_in_df(df)
+                if "secu_code" not in df.columns:
+                    df["secu_code"] = normalize_code(sym)
+                df = align_to_expected_schema(df, expected_date_col=date_col,
+                                               expected_dedup_keys=dedup_keys)
+                rows_buffer.append(df)
+            completed.add(sym)
+        except Exception as e:
+            if "quota" in str(e).lower() or "flow" in str(e).lower():
+                print(f"  🔴 配额超限于 {sym}")
+                break
+
+        # 周期性 flush
+        if len(rows_buffer) >= BUFFER_FLUSH or i == len(symbols):
+            if rows_buffer:
+                merged = pd.concat(rows_buffer, ignore_index=True)
+                df_bytes = merged.memory_usage(deep=True).sum()
+                if partition == "year" and date_col in merged.columns:
+                    _partition_by_year(merged, date_col, dataset_dir, dedup_keys)
+                else:
+                    _write_parquet(merged, dataset_dir / "data.parquet", dedup_keys)
+                _record_quota(api_name, dataset, len(rows_buffer),
+                              len(merged), int(df_bytes))
+                rows_buffer = []
+                progress["completed_batches"] = list(completed)
+                _save_progress(dataset, progress)
+                print(f"  [{i}/{len(symbols)}] flush {len(merged):,} 行")
+
+    print(f"\n✅ {api_name} 完成! {len(completed)}/{len(symbols)} 标的")
 
 
 def fetch_snapshot(api_func, dataset: str, dedup_keys: list = None, **api_kwargs):

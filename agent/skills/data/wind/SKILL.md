@@ -7,6 +7,10 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 
 # /auto-data:wind — Wind 金融终端数据运维
 
+## ⚠ 字段查询硬约束
+
+**通用规则见 `CLAUDE.md` "数据使用流程 → ★ raw 字段判断硬约束"**: 字段判断前必扫 `.data/raw/wind/FIELD_INDEX.md` 或等价数据字典, 不允许只读单表 README 外推. wind 特例: 数据字典在本地 PDF (非机读), 必须先建索引才能 grep — 详见下文搬运流程.
+
 ## 核心理念
 
 **数据字典驱动 + 人工搬运，Agent 负责定位和验证。**

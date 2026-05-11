@@ -9,6 +9,10 @@ produces: [".data/raw/ricequant/"]
 
 # /auto-data:ricequant — 米筐 RQData 数据运维
 
+## ⚠ 字段查询硬约束
+
+**通用规则见 `CLAUDE.md` "数据使用流程 → ★ raw 字段判断硬约束"**: 字段判断前必扫 `.data/raw/ricequant/FIELD_INDEX.md` 或等价 API 索引, 不允许只读单表 README 外推. ricequant 特例: 全品类 API (股票/期货/期权/基金/指数/可转债/宏观), 不同品类的字段命名空间分离, 跨品类不可类比.
+
 ## 用途
 
 AI 辅助的米筐 RQData 全品类数据运维工具。覆盖场景：

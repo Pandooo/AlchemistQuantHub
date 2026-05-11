@@ -36,7 +36,7 @@ auto-data/
    ↓ matrix-build (raw → matrix 5 形态转换)
 .data/matrix/  ← matrix (检索/提取/更新/反查/视图)
    ↓ factor/strategy 调 quant_core 算法
-.data/cache/  ← 自动落地 (CacheWriter ↔ RunRecord 联动)
+.data/cache/  ← 自动落地 (CacheWriter ↔ 结果对象 联动)
 
 横向: align (五方一致性) + dq (质量审计) 周期性巡检
 ```

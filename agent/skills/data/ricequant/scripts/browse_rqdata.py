@@ -53,10 +53,10 @@ def _load_license_key() -> str:
         return key
 
     try:
-        sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "common"))
+        sys.path.insert(0, str(Path(__file__).resolve().parents[5] / "common"))
         from config import get_config
         cfg = get_config()
-        return cfg.get("ricequant", "license_key", default="") or ""
+        return cfg.get("data_sources", "ricequant", "license_key", default="") or ""
     except Exception:
         return ""
 

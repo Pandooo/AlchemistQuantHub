@@ -14,7 +14,7 @@ skip-allowed: false  # align/standard 后的经验沉淀不可跳过
 # /auto-factor:experience — 经验沉淀
 
 > **流程位置**: align/standard 旁路由 — 上一步: `/auto-factor:align` (命中陷阱时) 或 `/auto-factor:standard` (新版本就绪时)
-> **前置检查**: 当前因子必须有可读的 SPEC + 至少一份轮次报告 (DEBUG/BACKTEST/ALIGN)。
+> **前置检查**: 当前因子必须有可读的 SPEC + 至少一份轮次报告 (BACKTEST/ALIGN)。
 
 ## Action 分派
 
@@ -56,7 +56,7 @@ Action 路由:
 
 | caller | 默认 domain | 可读 domain |
 |---|---|---|
-| auto-factor 系列 skill (spec/construct/debug/backtest/align/standard/ops 等) | `factor` | `factor` + `shared` |
+| auto-factor 系列 skill (spec/construct/backtest/align/standard/ops 等) | `factor` | `factor` + `shared` |
 | auto-strategy 系列 skill (M3+) | `strategy` | `strategy` + `shared` + `factor` 中 `cross_domain_eligible: true` 的条目 |
 
 显式 `--domain shared` 写入跨域共享经验; entry frontmatter 加 `cross_domain_eligible: true|false` 控制可见性.
@@ -67,7 +67,6 @@ Action 路由:
 - 当前因子已有可读的研究轮次报告或标准化材料
 - 至少能读到以下材料中的两类:
   - `factor/research/{user}/{name}/SPEC.md`
-  - 最新 `DEBUG_REPORT.md`
   - 最新 `BACKTEST_REPORT.md`
   - 最新 `ALIGN_REPORT.md`
   - 标准化版本目录 `factor/standard/{cat}/{name}/v{N}/` 内的 `MANIFEST.json` / `tags.yaml`
@@ -143,7 +142,7 @@ USER_NAME=$(git config user.name 2>/dev/null || echo "$USER")
 至少通读以下材料:
 
 1. `factor/research/{user}/{name}/SPEC.md`
-2. 最新轮次报告（DEBUG/BACKTEST/ALIGN）
+2. 最新轮次报告（BACKTEST/ALIGN）
 3. 当前标准化版本目录 `factor/standard/{cat}/{name}/v{N}/` 内的 `MANIFEST.json` / `tags.yaml`
 
 目标不是重写报告，而是回答三个问题:

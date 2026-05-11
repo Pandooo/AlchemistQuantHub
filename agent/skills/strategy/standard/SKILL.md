@@ -281,7 +281,7 @@ gateway cron (每日 21:30, 在 factor cron 21:00 之后, 等因子 score 完整
   3. 调 strategy.py main() (传入环境变量) 跑增量
   4. 增量结果 append 到 cache
   5. 重算 attribution (基于完整时间序列)
-  6. emit RunRecord 落 .platform/run_records/
+  6. emit 结果对象 落 .data/cache/<user>_<module>_<name>/
 ```
 
 ---

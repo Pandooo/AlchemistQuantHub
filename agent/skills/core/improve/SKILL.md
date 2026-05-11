@@ -1,6 +1,6 @@
 ---
 name: improve
-description: quant_core 改动入口 — 修子模块代码 / 加新 scorer 或 optimizer / 改 BacktestRunner / 添 form_handler / 修 RunRecord schema. 含契约兼容性自检 + 单测 + 模块 README 更新 + 版本 bump 提议. 触发词：/auto-quant-core:improve、改 quant_core、新增 scorer、改 BacktestRunner
+description: quant_core 改动入口 — 修子模块代码 / 加新 scorer 或 optimizer / 改 BacktestRunner / 添 form_handler / 修 结果对象 schema. 含契约兼容性自检 + 单测 + 模块 README 更新 + 版本 bump 提议. 触发词：/auto-quant-core:improve、改 quant_core、新增 scorer、改 BacktestRunner
 argument-hint: [<submodule>] [--bump major|minor|patch] [--alpha|--beta|--stable]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 # ── 流程编排 ──
@@ -31,9 +31,9 @@ skip-allowed: false
 | 改动类型 | 例子 | 走本 skill |
 |--------|------|-----------|
 | 新增 scorer | NN scorer 实现, tree scorer 调优 | ✅ |
-| 改 BacktestRunner | 新增 qlib_runner 路径, 修 rqalpha 引擎 | ✅ |
+| 改 BacktestRunner | 修 rqalpha_runner 引擎或新增 BacktestRunner 子类 | ✅ |
 | 添 form_handler | matrix 新形态 (如 OHLC bar form) | ✅ |
-| 改 RunRecord schema | 新增字段, 修 lineage 强制项 | ✅ |
+| 改 结果对象 schema | 新增字段, 修 lineage 强制项 | ✅ |
 | 改 raw_loader | 新增 RawSpec / 修 ParquetPartitionLoader | ✅ |
 | 改 attribution | 新增 BarraStyle / 修 BHB 闭包 | ✅ |
 | 改 optimizer | 新增 cvxpy 约束, 修 MV 协方差估计 | ✅ |
@@ -106,7 +106,7 @@ Step 7: 输出 improve 报告 + 路由 align
 #   - 新增符号 → 仅 minor 即可
 #   - 删除符号 → 必须 major + deprecation 注释 (warnings.warn DeprecationWarning)
 #   - 改签名 (位置参数 / 必填参数 / 返回类型) → 必须 major + 兼容层 (kwargs forwarding)
-#   - 改字段语义 (如 RunRecord 新增必填字段) → 必须 major + migration 文档
+#   - 改字段语义 (如 结果对象 新增必填字段) → 必须 major + migration 文档
 ```
 
 ---
@@ -169,5 +169,5 @@ status: "alpha"
 
 ## §8 上下游
 
-- **上游**: 用户意图 (改 quant_core) / `/auto-factor:debug` 或 `/auto-strategy:debug` 反馈 quant_core bug / `/auto-data:dq` 暴露 align 算法缺陷
+- **上游**: 用户意图 (改 quant_core) / `/auto-factor:backtest` 业务嗅探 SUSPECT 或 `/auto-strategy:debug` 反馈 quant_core bug / `/auto-data:dq` 暴露 align 算法缺陷
 - **下游**: `/auto-quant-core:align` (必经) — 验证不破坏现有 standard 包 + cache

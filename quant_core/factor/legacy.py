@@ -1,4 +1,4 @@
-"""BaseFactor — CQ 风格 (jupyter notebook 形态) 兼容层
+"""BaseFactor — AQH 唯一因子声明范式 (命令式, CQ jupyter 风格继承)
 
 风格:
     class MyFactor(BaseFactor):
@@ -7,7 +7,8 @@
         def calc(self, data):
             return data["close"].pct_change(20).iloc[-1]
 
-底层在 M1+ 编译为 DAG 执行 (见 quant_core.factor.convert.to_dag)。
+求值由 quant_core.factor.execute.execute_factor 处理 (逐日回放 + frequency 语义).
+DAG 路径已于 1.0.0a8 移除, 算子表达需求改为在 calc 内手写 pandas / 参考 ops/operators/*.md 公式 (P8).
 """
 
 from __future__ import annotations

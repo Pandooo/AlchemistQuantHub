@@ -754,19 +754,32 @@ factor_hf_decay[t] = (factor_hf_window.values * weights[:, None]).sum(0) / W
 **风险**: "每月最后一个交易日" 在节假日不固定, 若用日历月末而非交易日月末会错位。
 **控制**: 用 `gild` 日历或 `cn_eq_stock_quote_1d` 索引推断每月最后一个交易日, 严格按交易日历计算。
 
-### §6.7 复权处理 (Critical, align 修订)
+### §6.7 复权处理 (Critical, align 修订 + 阶段 2 PoC 实证修订)
 
 **风险** (升级):
 1. Tushare `stk_mins` 默认**不复权**; 跨除权日做衰减加权会引入价格跳点
-2. **adj_factor 隐含未来信息**: 聚源 (gild) 的 `adj_factor` 字段会在每次除权后**追溯更新**全部历史值, 等于把未来除权事件嵌入历史价格序列。回测时若动态获取 adj_factor, 即使代码层做 PIT 切片, 也已用了"未来除权方案"调整过的价格。
+2. **adj_factor 隐含未来信息**: 聚源 (gild) 的 `adj_factor` 字段会在每次除权后**追溯更新**全部历史值, 等于把未来除权事件嵌入历史价格序列。
 3. SPEC v1 仅提 close 复权, **open/high/low 同样需要复权**, 否则 OHLC 关系破坏
 
-**控制** (修订后):
-1. **adj_factor 必须冻结**: 在回测开始前 (相当于 t=2010-01-01 的视角) 拍一份 adj_factor 全表快照, 落到 `.data/cache/panyue_factor_hf_tech/adj_factor_snapshot_2010.parquet`; 后续除权事件不再流入此快照
-2. **OHLC 全部复权**: 1min K 线的 4 个价格列 (open/high/low/close) 同步乘 adj_factor; volume 不复权 (vol 在除权前后单位不变, 但若需统一应除以 adj_factor 反向调整)
-3. **复权方向选择**: 选**前复权** (back-adjusted) — 用回测末日 (2023-10-31) 的价格状态为基准, 历史价格反向调整。这与"日内分钟序列连续性"要求一致 (除权当日 close 不跳点)
-4. **验证**: 抽查 2010-2023 间至少 5 个除权事件 (送股/拆股/派息), 验证除权日前后 close 序列无跳点
-5. **fallback**: 若 1min 数据无 adj_factor 字段 (Tushare 不提供), 用日频 adj_factor 整日均匀施加 (同一交易日所有分钟用同一系数)
+**因子族复权策略** (按因子语义分类, 阶段 2 PoC 实证):
+
+| 子因子类型 | 是否复权 | 原因 |
+|---|---|---|
+| **量价类 (Money_Flow / MFI / EOM / OBV / PVT)** | ❌ **不复权** | 涉及 `HLC × VOL` 或 `VOL × ΔClose / Close` 等成交额加权; 复权后 `后复权价 × 原始 VOL` 不再代表真实日内成交额 |
+| **趋向 / 反趋向 / 摆动 / 多类** | ✅ 复权 | 涉及收盘价差值 / 累加 / 比率, 跨除权日 close 跳点会扭曲信号 |
+| **能量类 (AR / BR / CR / Elder)** | ✅ 复权 | 基于 OHLC 算法 |
+| **能量类 (PSY / VR)** | ⚠️ 与复权无关 | 仅看价格方向 (上涨/下跌), 复权前后符号不变 |
+
+**Money_Flow PoC 实证**:
+- 不复权: IC=-5.34%, IR=2.05, Q1-Q10 年化 21.25% (2010-2023 全量, 接近锚点 36.55% 的方向)
+- PIT 复权: IC=-1.80%, IR=1.64, Q1-Q10 年化 6% (2 年短窗口实测)
+- 推断原文 Wind 1min 数据对量价类因子也未复权
+
+**控制** (按需复权时, 适用于趋向/反趋向/摆动/多类):
+1. **adj_factor 必须 PIT**: 在调仓日 t 取 t 时刻的 adj_factor (聚源 adj_factor 是累积复权因子, `close × adj_factor` = 后复权价); 严格 PIT 需冻结快照避免 adj_factor 追溯更新
+2. **OHLC 全部复权**: 1min OHLC 同步乘 adj_factor; volume 不复权 (单位不变)
+3. **fallback**: 若 1min 数据无 adj_factor (Tushare 不提供), 用日频 adj_factor 整日均匀施加 (同一交易日所有分钟用同一系数)
+4. **验证**: 抽查 2010-2023 间至少 5 个除权事件, 验证除权日前后 close_adj 序列无跳点
 
 ### §6.8 中性化的回归窗口
 

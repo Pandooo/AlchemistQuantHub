@@ -67,3 +67,5 @@ htmlcov/
 # OSS 同步锁
 .rclone.conf
 *.rclone.lock
+
+factor/research/*

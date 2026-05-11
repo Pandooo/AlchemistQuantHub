@@ -12,7 +12,7 @@
 ├── SPEC.md
 ├── tags.yaml                     ★ category/horizon/asset/turnover (与 factor 对齐)
 ├── metrics.json                  sharpe/maxdd/turnover/return
-└── MANIFEST.json                 core_version + 引擎 (rqalpha/qlib) + 来源 + 审核
+└── MANIFEST.json                 core_version + 引擎 (rqalpha) + 来源 + 审核
 ```
 
 ## 示例
@@ -38,10 +38,12 @@ class SectorRotationStrategy(StrategyBase):
 └── meta.md
 ```
 
-## 回测引擎选择 (默认 RQAlphaPlus, 可换 qlib)
+## 回测引擎
+
+唯一引擎 `RQAlphaPlusRunner` (米筐 rqalpha 5.x + .data/matrix 数据源).
 
 ```python
-from quant_core.strategy.backtest_runner import RQAlphaPlusRunner, QlibRunner
+from quant_core.strategy import RQAlphaPlusRunner, StrategyBase
 ```
 
 ## 状态

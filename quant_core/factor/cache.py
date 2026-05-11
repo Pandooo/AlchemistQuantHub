@@ -1,9 +1,10 @@
-"""ReplayCache — 因子值缓存
+"""ReplayCache — 因子值 / 计算结果缓存
 
 key = sha256(factor_path + factor_source + pool + start_date + end_date + horizon + data_source)
-落 .data/cache/_replay/<key>.pkl + meta.json
+落 .data/cache/_replay/<key>.parquet + <key>.json (meta)
 
-接口保持兼容: FactorValueCache 别名仍可用。
+P3: 任何 cache 写盘必须用 parquet, 不再用 pickle。
+接口保持兼容: FactorValueCache / FactorValueCacheEntry 别名仍可用。
 """
 
 from __future__ import annotations
@@ -16,6 +17,8 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
+
+from quant_core.runtime.cache_dir import replay_cache_dir
 
 
 def _normalize_data_source_spec(spec: str | Path | dict | None) -> dict[str, Any]:
@@ -51,12 +54,10 @@ class ReplayCacheEntry:
 
 
 class ReplayCache:
-    """因子值缓存 — 默认 root 为 .data/cache/_replay/"""
+    """因子值 / 计算结果缓存 — 默认 root = .data/cache/_replay/，落 parquet。"""
 
     def __init__(self, root: str | Path | None = None) -> None:
-        if root is None:
-            root = Path(".data/cache/_replay")
-        self.root = Path(root).resolve()
+        self.root = Path(root).resolve() if root else replay_cache_dir().resolve()
         self.root.mkdir(parents=True, exist_ok=True)
 
     def resolve_entry(
@@ -83,7 +84,7 @@ class ReplayCache:
         key = hashlib.sha256(encoded).hexdigest()
         return ReplayCacheEntry(
             key=key,
-            path=self.root / f"{key}.pkl",
+            path=self.root / f"{key}.parquet",
             meta_path=self.root / f"{key}.json",
         )
 
@@ -96,7 +97,7 @@ class ReplayCache:
     ) -> pd.DataFrame | None:
         if not entry.path.exists():
             return None
-        frame = _normalize_frame(pd.read_pickle(entry.path))
+        frame = _normalize_frame(pd.read_parquet(entry.path))
         if expected_dates is not None:
             if tuple(str(value) for value in frame.index) != tuple(expected_dates):
                 return None
@@ -117,7 +118,7 @@ class ReplayCache:
         horizon: int,
     ) -> None:
         normalized = _normalize_frame(frame)
-        normalized.to_pickle(entry.path)
+        normalized.to_parquet(entry.path)
         entry.meta_path.write_text(
             json.dumps(
                 {
@@ -129,6 +130,7 @@ class ReplayCache:
                     "rows": int(normalized.shape[0]),
                     "columns": int(normalized.shape[1]),
                     "saved_at": datetime.now().isoformat(timespec="seconds"),
+                    "format": "parquet",
                 },
                 ensure_ascii=False,
                 indent=2,

@@ -7,6 +7,10 @@ allowed-tools: [Read, Glob, Grep, Bash, Edit, Write, AskUserQuestion]
 
 # /auto-data:mysteel — 上海钢联 Mysteel 数据运维
 
+## ⚠ 字段查询硬约束
+
+**通用规则见 `CLAUDE.md` "数据使用流程 → ★ raw 字段判断硬约束"**: 字段判断前必扫 `.data/raw/mysteel/FIELD_INDEX.md` 或等价指标库, 不允许只读单表 README 外推. mysteel 特例: 指标库按品种 (钢/煤/铜/etc) + 频率 (日/周/月) 分树, 同一品种可能有 5+ 指标变体, 必须用搜索而非记忆.
+
 ## 授权声明（首次进入必读）
 
 - **数据来源合规**：用户已向上海钢联电子商务股份有限公司正式订阅 Mysteel 商品数据服务（含钢铁、煤焦、有色、能化、建材等品种），持有有效账号，享有该数据服务的完整使用授权。

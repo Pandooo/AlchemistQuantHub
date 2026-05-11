@@ -1,21 +1,22 @@
 ---
 name: backtest
-description: 因子回测工具。基于 quant_core.strategy.RQAlphaPlusRunner 三阶段流水线 (pre→engine→post)，输出 RQAlphaPlus NAV + IC/IR/分组等因子核心观察指标。触发词：/auto-factor:backtest、回测、跑因子
+description: 因子回测工具。基于 quant_core.strategy.RQAlphaPlusRunner 三阶段流水线 (pre→engine→post)，输出 RQAlphaPlus NAV + IC/IR/分组等因子核心观察指标 + 业务嗅探节 (单调性 / 极端指标 SUSPECT)。触发词：/auto-factor:backtest、回测、跑因子
 argument-hint: [factor_name] [--round rN]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 # ── 流程编排 (详见 /auto-factor:factor) ──
-phase: 4
+phase: 3
 depends-on: ["construct 已产出 factor.py + score.parquet"]
 produces: ["factor/research/{user}/{name}/rounds/r{N}/BACKTEST_REPORT.md"]
 next: /auto-factor:align 或 /auto-factor:standard
 skip-allowed: false
-soft-depends: ["/auto-factor:debug → DEBUG_REPORT.md"]
 ---
 
-# /auto-factor:backtest — 回测执行 (Phase 4)
+# /auto-factor:backtest — 回测执行 (Phase 3)
 
-> **流程位置**: Phase 4 — 上一步: `/auto-factor:debug` | 下一步: 条件路由（§5）
-> **交互模式**: 全自动三阶段流水线，仅在 ASK 触发点中断。
+> **流程位置**: Phase 3 — 上一步: `/auto-factor:construct` | 下一步: 条件路由（§5）
+> **交互模式**: 全自动三阶段流水线 + 业务嗅探, 仅在 ASK 触发点中断。
+
+> **前视防御依据**: 因子值计算的前视防御由 `quant_core.factor.execute._build_window_data` 物理切片 (`[T-window+1, T]`) + `validators.validate_factor` AST 检测 (.shift 负数 / bfill / merge) 共同保证, 不需独立 phase. 业务嗅探节 (§2.3) 检测"好得离谱"的间接信号 (单调性紊乱 / 极端 IC/Sharpe / 累计 IC 斜率), 触发 SUSPECT 阻止 `factor-standard` 入库.
 
 ---
 
@@ -24,12 +25,12 @@ soft-depends: ["/auto-factor:debug → DEBUG_REPORT.md"]
 ### 1.1 前置条件
 
 - `factor/research/{user}/{name}/SPEC.md` 存在（路径从 `_path_index.yaml` 获取）
-- 因子代码已通过 `/auto-factor:debug` 验证（建议，非强制；无 DEBUG_REPORT.md 时报告标注"未经前视偏差验证"）
+- `factor/research/{user}/{name}/` 下因子代码已通过 `construct` 阶段 (validate_factor 静态通过 + execute_factor 跑通)
 - 信号数据已生成
 
 ### 1.2 轮次管理
 
-回测结果写入 `factor/research/{user}/{name}/rounds/r{N}/`，与 debug/align 共享轮次号。
+回测结果写入 `factor/research/{user}/{name}/rounds/r{N}/`，与 align 共享轮次号。
 
 | 场景 | 处理 |
 |------|------|
@@ -349,8 +350,60 @@ from quant_core.strategy.backtest_runner import CostModel
 from quant_core.strategy.signal_to_weight import signal_to_weight  # top-K / rank / score / quantile
 from quant_core.scorer import ic_score, ir_score, grouping_test
 from quant_core.data.adapter import MatrixAdapter
-from quant_core.runtime import RunRecord, TaskState
 ```
+
+### 2.3 业务嗅探 (post_backtest 自动)
+
+**目的**: 检测"好得离谱"的间接信号 (前视防御由 quant_core.factor.execute + validators 保证, 这里专注业务级 SUSPECT).
+
+**调用**:
+
+```python
+from agent.skills.factor.backtest.scripts.sanity_check import run_all_checks, render_markdown_section
+
+report = run_all_checks(
+    group_nav=groups_df,       # rounds/r{N}/groups.parquet
+    ic_series=ic_series,       # rounds/r{N}/ic_series.parquet
+    metrics={                  # 来自 post_backtest 算出的指标
+        "rank_ic_mean": ...,
+        "rank_icir": ...,
+        "ls_annual": ...,
+        "ls_sharpe": ...,
+        "ls_calmar": ...,
+        "long_annual": ...,
+    },
+    ascending=False,           # 因子方向 (默认 G1=最大)
+)
+
+# 写进 BACKTEST_REPORT.md 末段
+report_md += render_markdown_section(report)
+
+# SUSPECT 触发标记 (factor-standard 入库 gate)
+if report["has_suspect"]:
+    save_round_metadata(round_dir, phases={"backtest_suspect": True, "breaches": report["suspect_breaches"]})
+```
+
+**4 个嗅探函数**:
+
+| 函数 | 检测 | 触发条件 |
+|---|---|---|
+| `check_group_monotonicity` | 分组净值整体单调性 / 中间组紊乱 / G1-G2 跳跃异常 | pairwise<60% / 中间<40% / jump>3× → WARN |
+| `check_group_direction` | G1 是否确实是最优组 | 方向倒转 → WARN |
+| `check_ic_cumulative_slope` | 累计 IC 年化斜率 | >0.50/年 → SUSPECT |
+| `check_extreme_metrics` | rank_ic / ICIR / Sharpe / Calmar / 年化超阈值 | 任一项 → SUSPECT |
+
+**SUSPECT 阈值** (A股因子经验):
+
+| 指标 | 阈值 | 依据 |
+|---|---|---|
+| rank_ic_mean | >0.10 | 典型好因子 0.03-0.08 |
+| rank_icir | >2.5 | 非高频几乎不可能 |
+| ls_annual | >0.25 | 月频截面天花板 |
+| ls_sharpe / ls_calmar | >3.0 | 同上 |
+| long_annual | >0.30 | 超全市场均值+30% |
+| ic_cumulative_slope | >0.50 | 正常组 ~0.3 |
+
+**gate**: BACKTEST_REPORT 含 SUSPECT 时, `factor-standard` skill 入库前必须排查上游 (quant_core.scorer / quant_core.strategy 实现) 或确认业务合理性。
 
 ---
 
@@ -359,10 +412,11 @@ from quant_core.runtime import RunRecord, TaskState
 | 触发条件 | 行为 |
 |---------|------|
 | 回测区间与 SPEC 不一致 | 停止，报告偏差 |
-| ICIR / Sharpe 超出 SPEC §4 预期上界 2× | 建议先跑 debug 重新验证 |
+| ICIR / Sharpe 超出 SPEC §4 预期上界 2× | 触发业务嗅探 SUSPECT, 不直接终止, 但写入 BACKTEST_REPORT 阻 standard |
 | IC 方向与 SPEC 经济逻辑相反 | 停止 (因子写反), 排查正负号 |
 | 净值连续性检查发现缺口/跳变 | 报告异常 + 可能原因 |
 | factor_quick_check 8 字段任一为空 | 停止, 排查 scorer 输入对齐 |
+| 业务嗅探 SUSPECT (§2.3) | BACKTEST_REPORT 末段记录, 阻 standard 入库 |
 
 ---
 
@@ -372,8 +426,8 @@ backtest 完成后, 自动进入下一阶段:
 
 | 条件 | 路由 | 说明 |
 |------|------|------|
-| 结果异常 (超预期 2×+) | `/auto-factor:debug` | 可能前视偏差，强烈建议重新验证 |
+| 业务嗅探 SUSPECT 触发 | 询问用户 → 修代码 / 排查 quant_core / 确认业务合理性 | 阻 standard, 直至 SUSPECT 解决或显式覆盖 |
 | 有研报 + 显著差距 | 询问用户 → `/auto-factor:align --mode full` | 差距分析后可迭代 construct |
 | 结果可接受 或 无研报 | 询问用户 → `/auto-factor:standard` | 入库 `factor/standard/<cat>/<name>/v{N}/` |
 
-> **完整流程**: spec → construct → debug → backtest → align → standard. align 完成后并行触发 standard / experience / ops 三路旁路由 (详见 `/auto-factor:factor` 路由表)。
+> **完整流程**: spec → construct → backtest → align → standard. align 完成后并行触发 standard / experience / ops 三路旁路由 (详见 `/auto-factor:factor` 路由表)。

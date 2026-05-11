@@ -127,7 +127,6 @@ def run_incremental(kind: str, entry: dict, *, dry_run: bool = False) -> dict[st
             "stdout_tail": result.stdout[-500:] if result.stdout else "",
             "stderr_tail": result.stderr[-500:] if result.stderr else "",
         }
-        _emit_run_record(kind, name, outcome, env)
         return outcome
     except subprocess.TimeoutExpired:
         duration = (datetime.now() - started).total_seconds()
@@ -137,31 +136,11 @@ def run_incremental(kind: str, entry: dict, *, dry_run: bool = False) -> dict[st
             "error": f"超时 ({duration:.0f}s > 3600s)",
             "duration_sec": round(duration, 2),
         }
-        _emit_run_record(kind, name, outcome, env)
         return outcome
     except Exception as e:
         return {"name": name, "ok": False, "error": str(e)}
 
 
-def _emit_run_record(kind: str, name: str, outcome: dict, env: dict) -> None:
-    """落 RunRecord 到 .platform/run_records/<YYYY-MM>/<run_id>.json."""
-    yyyymm = datetime.now().strftime("%Y-%m")
-    rec_dir = RUN_RECORDS_DIR / yyyymm
-    rec_dir.mkdir(parents=True, exist_ok=True)
-    run_id = f"gateway_{kind}_increment__{name}__{datetime.now().strftime('%Y%m%dT%H%M%S')}"
-    rec_path = rec_dir / f"{run_id}.json"
-    record = {
-        "run_id": run_id,
-        "runner": f"gateway.{kind}_increment",
-        "name": name,
-        "started_at": datetime.now(timezone.utc).isoformat(),
-        "outcome": outcome,
-        "env_window": {
-            k: v for k, v in env.items()
-            if k.startswith("AQH_FACTOR") or k.startswith("AQH_STRATEGY")
-        },
-    }
-    rec_path.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def run_all(kind: str, *, dry_run: bool = False, only: list[str] | None = None) -> dict:
