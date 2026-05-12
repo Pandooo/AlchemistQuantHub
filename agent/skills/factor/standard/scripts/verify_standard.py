@@ -21,6 +21,8 @@ from pathlib import Path
 
 import yaml
 
+ROOT = Path(__file__).resolve().parents[5]
+
 REQUIRED_FILES = ("factor.py", "SPEC.md", "tags.yaml", "metrics.json", "MANIFEST.json")
 REQUIRED_TAG_KEYS = ("category", "style", "horizon", "capacity", "freshness", "origin")
 VALID_ORIGINS = ("research_replication", "matrix_derived")
@@ -87,12 +89,20 @@ def check_metrics(std_dir: Path) -> tuple[bool, str]:
 
 
 def check_incremental_ready(std_dir: Path) -> tuple[bool, str]:
+    """★ 2026-05-12 修订: BaseFactor 范式天生参数化时间 (FactorRunner.run(start, end) 接管), 跳过环境变量检查.
+
+    旧约定: factor.py 含 AQH_FACTOR_START_YEAR/END_YEAR/EVAL_START/EVAL_END 4 个环境变量, 走 main() 自跑.
+    新约定 (CLAUDE.md P1 + construct §4.1): factor.py 只定义 Factor(BaseFactor) 子类, 不写 main(),
+        时间由 FactorRunner.run / gateway cron 调用方传入, 因子天生 incremental_ready.
+    """
     factor_py = (std_dir / "factor.py").read_text(encoding="utf-8")
+    if "BaseFactor" in factor_py and "(BaseFactor)" in factor_py:
+        return True, "incremental_ready=true (BaseFactor 范式天生参数化时间, FactorRunner.run(start,end) 接管)"
     env_vars = ("AQH_FACTOR_START_YEAR", "AQH_FACTOR_END_YEAR", "AQH_FACTOR_EVAL_START", "AQH_FACTOR_EVAL_END")
     found = [v for v in env_vars if v in factor_py]
     if len(found) < 4:
-        return False, f"factor.py 未参数化时间范围 (含 {len(found)} / 4 环境变量, 期望 {env_vars})"
-    return True, "incremental_ready=true (4 环境变量齐)"
+        return False, f"factor.py 既非 BaseFactor 子类, 也未参数化时间范围 (含 {len(found)} / 4 环境变量)"
+    return True, "incremental_ready=true (4 环境变量齐, 老 main() 范式)"
 
 
 def check_dep_graph(std_dir: Path) -> tuple[bool, str]:
@@ -141,6 +151,74 @@ def check_dep_graph(std_dir: Path) -> tuple[bool, str]:
     return True, "FactorDependencyGraph 校验 OK (无自环 / 无循环 / 无输出冲突)"
 
 
+def check_cache_third_layer(std_dir: Path) -> tuple[bool, str]:
+    """★ 第 8 项: 检查 cache 第三层是否含 5 个必备产物 (由 factor_standard pipeline 落).
+
+    ★ 2026-05-12 修订: 从 registry.yaml 找 cache_dir (支持新风格分层 .data/cache/{style}/{name}/),
+    替代老的 {user}_factor_{name} 命名推断.
+    """
+    manifest_path = std_dir / "MANIFEST.json"
+    if not manifest_path.exists():
+        return False, "MANIFEST.json 不存在"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    factor_code = manifest.get("factor_code", "")
+    if not factor_code:
+        return False, "MANIFEST.json 缺 factor_code 字段"
+
+    # 从 registry.yaml 查 cache_dir
+    registry_path = ROOT / "data" / "pipeline" / "sources" / "factor_standard" / "registry.yaml"
+    if not registry_path.exists():
+        return False, "registry.yaml 不存在 (register_pipeline 未跑)"
+    import yaml as _yaml
+    reg = _yaml.safe_load(registry_path.read_text(encoding="utf-8")) or {}
+    matched = [e for e in reg.get("factors", []) if e.get("factor_code") == factor_code]
+    if not matched:
+        return False, f"registry.yaml 中无 factor_code={factor_code!r}"
+    entry = matched[0]
+    cache_rel = entry.get("cache_dir", "").rstrip("/")
+    if not cache_rel:
+        return False, "registry entry 缺 cache_dir 字段"
+    cache_dir = ROOT / cache_rel
+    if not cache_dir.exists():
+        return False, f"cache 第三层目录不存在: {cache_rel} (factor_standard pipeline init 未跑)"
+
+    # 必备 5 文件 (单 Factor 类直接落, 多 Factor 类分子目录但 _registry.json 在顶层)
+    required = ["_registry.json"]
+    # 单 Factor: score/ic/groups/meta.md 在顶层; 多 Factor: 在子目录
+    score_top = cache_dir / "score.parquet"
+    if score_top.exists():
+        required += ["score.parquet", "meta.md"]
+    else:
+        # 多 Factor 模式 — 至少 1 个子目录含 score
+        subs = [p for p in cache_dir.iterdir() if p.is_dir() and (p / "score.parquet").exists()]
+        if not subs:
+            return False, f"cache 既无顶层 score.parquet 也无子目录 score (factor_standard init 未完成)"
+
+    missing = [f for f in required if not (cache_dir / f).exists()]
+    if missing:
+        return False, f"cache 缺 {missing}"
+    return True, f"cache 第三层 OK ({cache_dir.relative_to(ROOT)})"
+
+
+def check_catalog_entry(std_dir: Path) -> tuple[bool, str]:
+    """★ 第 9 项: 检查 factor/standard/catalog.yaml 含本因子 entry (SKILL §8.2 编目)."""
+    catalog_path = ROOT / "factor" / "standard" / "catalog.yaml"
+    if not catalog_path.exists():
+        return False, "factor/standard/catalog.yaml 不存在 (build_catalog.py 未跑)"
+    manifest = json.loads((std_dir / "MANIFEST.json").read_text(encoding="utf-8"))
+    factor_code = manifest.get("factor_code", "")
+    if not factor_code:
+        return False, "MANIFEST.json 缺 factor_code"
+
+    import yaml as _yaml
+    catalog = _yaml.safe_load(catalog_path.read_text(encoding="utf-8")) or {}
+    factors = catalog.get("factors", [])
+    matched = [f for f in factors if f.get("factor_code") == factor_code]
+    if not matched:
+        return False, f"catalog.yaml 中未找到 factor_code={factor_code!r} (build_catalog.py 未刷新)"
+    return True, f"catalog.yaml 含 {factor_code} entry ({len(factors)} 个标准因子总数)"
+
+
 CHECKS = [
     ("1. 5 必需文件齐", check_required_files),
     ("2. factor.py P11 合规", check_p11),
@@ -149,6 +227,8 @@ CHECKS = [
     ("5. metrics 8 字段完整度", check_metrics),
     ("6. incremental_ready", check_incremental_ready),
     ("7. FactorDependencyGraph", check_dep_graph),
+    ("8. cache 第三层 (factor_standard pipeline)", check_cache_third_layer),
+    ("9. catalog.yaml 编目 (派生索引)", check_catalog_entry),
 ]
 
 

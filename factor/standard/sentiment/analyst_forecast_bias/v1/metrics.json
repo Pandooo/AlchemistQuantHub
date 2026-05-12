@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "metadata": {},
+  "params": {},
+  "summary": {
+    "warning": "factor_quick_check.json 不存在, 重跑 backtest 后再标准化"
+  },
+  "statistics": {},
+  "ic": {},
+  "returns": {},
+  "performance": {},
+  "checks": {}
+}

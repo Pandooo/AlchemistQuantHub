@@ -1,0 +1,102 @@
+# factor_standard 运维管线
+
+> **定位**: 标准因子的运维入口. 与 `ricequant/` / `gild/` 等数据源 pipeline **责任相似但内容不同** — 数据源 pipeline 接入外部 raw, 本 pipeline 跑 quant_core.factor.FactorRunner 落 cache 第三层.
+
+## 责任划分
+
+| 模块 | 职责 | 何时调用 |
+|---|---|---|
+| `agent/plugins/auto-factor/skills/standard/` (skill) | 复制 code/SPEC 到 factor/standard/, 抽 metrics, 生成 tags/MANIFEST/tests, **注册 registry.yaml** | 用户跑 `/auto-factor:standard` |
+| **`data/pipeline/sources/factor_standard/`** (本模块) | 读 registry → 跑 FactorRunner → 落 cache 第三层 (.data/cache/{user}_factor_{name}/) | standardize.py 自动调; 后续 cli 手动 / gateway cron 触发 |
+
+## 触发链 (M2 当前态)
+
+```
+用户跑 /auto-factor:standard
+  ↓
+standardize.py
+  ↓ Step N: register_pipeline.py
+        ↓ 注册到 registry.yaml
+  ↓ Step N+1: FactorStandardPipeline.init_factor(factor_code)
+        ↓ 读 registry.yaml + standard_path/factor.py
+        ↓ FactorRunner.run(start, end) — 跑因子值
+        ↓ 落 .data/cache/{user}_factor_{name}/{score,ic,groups}.parquet + meta.md + _registry.json
+  ↓ Step N+2: build_catalog.py 重建 factor/standard/catalog.yaml
+  ↓ verify_standard.py 9 项 (含 cache + catalog 检查)
+```
+
+## 触发链 (M3+ 目标态, gateway 接入后)
+
+```
+gateway hook on registry.yaml 变化
+  ↓ → FactorStandardPipeline.init_factor (自动初始化)
+
+gateway cron 每日 matrix 更新后 (e.g. 21:00)
+  ↓ → FactorStandardPipeline.update_all (增量更新所有 incremental_ready=true)
+  ↓ → /auto-data:align 补齐数据上下游文档
+```
+
+## CLI 用法
+
+```bash
+# 列出 registry 全部因子
+python -m data.pipeline.sources.factor_standard.cli list
+
+# 初始化单因子 cache (完整区间, 跑 FactorRunner)
+python -m data.pipeline.sources.factor_standard.cli init ANALYST_FORECAST_BIAS
+python -m data.pipeline.sources.factor_standard.cli init ANALYST_FORECAST_BIAS --start 2011-12-01 --end 2018-09-30
+python -m data.pipeline.sources.factor_standard.cli init ANALYST_FORECAST_BIAS --force  # cache 已存在时覆盖
+
+# 增量更新单因子 (cache 最新日期 → matrix 最新 enddate)
+python -m data.pipeline.sources.factor_standard.cli update ANALYST_FORECAST_BIAS
+
+# 批量增量更新全部
+python -m data.pipeline.sources.factor_standard.cli update-all
+
+# 看 cache 状态 (行数 / 日期 / 大小)
+python -m data.pipeline.sources.factor_standard.cli status
+python -m data.pipeline.sources.factor_standard.cli status ANALYST_FORECAST_BIAS
+```
+
+## 产物清单 (cache 第三层结构)
+
+每个标准因子在 `.data/cache/{user}_factor_{name}/` 下产生:
+
+| 文件 | 内容 | 写入方 |
+|---|---|---|
+| `score.parquet` | factor_values (date × symbol) | pipeline.init_factor() |
+| `ic.parquet` | IC 时序 (默认 h=21d) | 同上 |
+| `groups.parquet` | 分组净值 (默认 h=21d, n_groups=10) | 同上 |
+| `meta.md` | lineage (factor_code / standard_path / dependencies / shape / coverage / 增量边界说明) | 同上 |
+| `_registry.json` | cache 边界 (init_start/init_end/last_date/factors_results/updated_at) | 同上 |
+
+**多 Factor 类模式** (一 factor.py 含多个 Factor 类): cache_dir 下分子目录 (一类一目录), 每子目录含上述 5 个文件; cache_dir 顶层只放 `_registry.json` 汇总。
+
+## 与 standard skill 的接口
+
+standardize.py Step 流程中调用本 pipeline:
+
+```python
+# standardize.py 内
+from data.pipeline.sources.factor_standard.pipeline import FactorStandardPipeline
+
+pipeline = FactorStandardPipeline()
+# Step N: 注册 registry (已有 register_pipeline.py)
+# Step N+1: 落 cache 第三层
+init_result = pipeline.init_factor(factor_code, force=True)
+# Step N+2: 重建 catalog (build_catalog.py)
+```
+
+verify_standard.py 9 项校验中:
+- 第 8 项: 检查 `.data/cache/{user}_factor_{name}/` 存在 + 含 5 个必备文件
+- 第 9 项: 检查 `factor/standard/catalog.yaml` 含本因子 entry
+
+## M2 限制 (待 M3+ gateway 完成)
+
+- ✅ M2 已实现: init_factor / update_factor / update_all / status (手动 CLI / standardize.py 自动调)
+- ❌ M3+ 待补:
+  - gateway hook (registry.yaml 变化 → 自动 init)
+  - gateway cron (每日 matrix 更新后 → 自动 update_all)
+  - /auto-data:align 补齐文档钩子
+
+注意: 当前 update_factor 的"增量起点 = cache 最新日期 + 1 天"是近似实现, M3+ 需对接 matrix 真实最新 enddate (走 MatrixCatalog) 决定精确边界。

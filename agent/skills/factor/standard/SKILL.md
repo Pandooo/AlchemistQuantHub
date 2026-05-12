@@ -86,19 +86,43 @@ data_env:
 
 ---
 
-## §3 标准包结构 (factor/standard/&lt;cat&gt;/&lt;name&gt;/v{N}/)
+## §3 标准包结构 (factor/standard/&lt;**style**&gt;/&lt;name&gt;/v{N}/)
+
+> **★ 2026-05-12 重构**: standard 因子按 **Barra 风格** 分类目录 (size / beta / momentum / reversal / volatility / value / liquidity / growth / quality / sentiment). 不按研报标题. 详见 §3.2 Barra 分类机制 + `factor/standard/_tags_schema.yaml`.
+
+### 3.0 ★ Barra 风格分类机制 (2026-05-12 新增)
+
+standardize.py 自动调 `classify_by_barra.py` 计算因子在 10 个 Barra 风格上的暴露 (月度截面 rank IC), 综合 (a) 最强暴露 (b) 经济学语义关键词 (c) 用户确认, 给出分类决定:
+
+| 步骤 | 操作 |
+|---|---|
+| 1 | 跑 FactorRunner 落 cache 第三层 (score.parquet) |
+| 2 | 对 `_tags_schema.yaml` 中每个 Barra 风格的 reference 计算 IC |
+| 3 | 主分类判定 (`primary_style_min_ic=0.15` 单一暴露; `multi_style_threshold=0.10` 多风格混合) |
+| 4 | 单一显著 → 自动归类 (e.g. analyst_forecast_bias IC sentiment=0.51 → sentiment) |
+| 5 | 多风格混合 / 无显著 → AskUser 结合经济学语义判断 |
+| 6 | **禁止默认 other** — only 当所有 \|IC\| < 0.05 且语义不属任一风格时 |
+
+工具: `agent/plugins/auto-factor/skills/standard/scripts/classify_by_barra.py`
+
+
 
 ```
-factor/standard/<category>/<name>/
-├── latest -> v{N}                  # symlink 指向最新版本
+factor/standard/<style>/<name>/           # ★ <style> = Barra 风格 (见 _tags_schema.yaml 10 个枚举值)
+├── latest -> v{N}                        # symlink 指向最新版本
 └── v{N}/
-    ├── factor.py                   # P11 BaseFactor 子类 + Dependency (单文件可含多个 Factor 类 = 多因子模式)
-    ├── SPEC.md                     # 规约 (research_replication 完整 / matrix_derived 简化)
-    ├── tags.yaml                   # 元数据 (origin / category / style / horizon / capacity / freshness)
-    ├── metrics.json                # IC / IR / 分组 / 容量 (FactorRunner 写)
-    ├── MANIFEST.json               # 文件清单 + sha256 + audit_status
+    ├── factor.py                         # P11 BaseFactor 子类 + Dependency (单文件可含多个 Factor 类 = 多因子模式)
+    ├── SPEC.md                           # 规约 (research_replication 完整 / matrix_derived 简化)
+    ├── tags.yaml                         # 元数据 (style + sub_style + horizon + capacity + freshness + origin)
+    ├── metrics.json                      # IC / IR / 分组 / 容量 (FactorRunner 写)
+    ├── MANIFEST.json                     # 文件清单 + sha256 + user + audit_status
     └── tests/
-        └── test_contract.py        # 契约测试 (verify_standard.py 自动生成)
+        └── test_contract.py              # 契约测试 (verify_standard.py 自动生成)
+
+# 配套 (由 factor_standard pipeline 落, 见 §6):
+.data/cache/<style>/<name>/               # cache 第三层 — 按 Barra 风格分层
+data/pipeline/sources/factor_standard/registry.yaml  # 注册 entry (style + cache_dir 字段)
+factor/standard/catalog.yaml              # 派生索引 (build_catalog.py 重建)
 ```
 
 ### 3.1 各文件职责
@@ -185,33 +209,37 @@ Step 7: 同 4.1 Step 6-13 (生成 tags / MANIFEST / cache / 注册管线 / 验�
 ---
 
 
-## §6 接入数据维护管线 (cache 第三层 + 定时跑批)
+## §6 数据管线接入 (★ 大幅简化 — 详细机制见 `data/pipeline/sources/factor_standard/README.md`)
 
-> **目标**: 标准化的因子不只是冻结资产, 还要持续生产新数据 (每日因子值更新). 接入数据管线后, 因子值自动随 matrix 增量扩展, 落 cache 第三层供下游消费.
+> **责任分离 (2026-05-12 重构)**: standard skill 只管标准包文件 + 注册 registry; cache 第三层 / 增量更新 / 定时跑批由 `data/pipeline/sources/factor_standard/` 独立模块负责.
+>
+> standardize.py 自动调三步: ① register_pipeline.py 注册 registry → ② FactorStandardPipeline.init_factor(factor_code) 落 cache → ③ build_catalog.py 重建 catalog.yaml. **agent 不需要手动跑这三步**.
 
-### 6.1 数据管线注册
+### 6.1 关键接口 (供 agent 参考, 实际由 standardize.py 自动调)
 
-`standardize.py` 在 Step 10 调用 `register_pipeline.py` 完成注册:
+| 操作 | 入口 | 何时调 |
+|---|---|---|
+| 注册新因子到 registry | `register_pipeline.py` | standardize 内部 |
+| 初始化 cache (跑 FactorRunner) | `FactorStandardPipeline.init_factor` | standardize 内部 |
+| 增量更新 cache | `cli.py update {factor_code}` | 用户手动 (M3+ 自动) |
+| 查看 cache 状态 / 孤儿检测 | `cli.py status` | 用户手动 |
+| 重建 catalog.yaml | `build_catalog.py` | standardize 内部 |
 
-```yaml
-# data/pipeline/sources/factor_standard/registry.yaml
-factors:
-  - factor_code: "BP_MRQ"
-    standard_path: "factor/standard/value/bp_mrq/v1/"
-    user: "lty"
-    cache_dir: ".data/cache/lty_factor_bp_mrq/"
-    indicators: ["score", "ic", "groups"]
-    matrix_inputs:
-      - field: "bp_mrq"
-        matrix_name: "gild_cn_eq_misc_1d_bp_mrq"
-    cache_inputs: []                   # 上游因子依赖 (Factor.cache_inputs 字段, 跨因子 cache 引用)
-    incremental_ready: true            # 是否支持增量 (factor.py 是否参数化时间)
-    schedule: "0 21 * * *"             # cron 表达式 (每日 21:00 跑批, gateway 待补)
-    origin: matrix_derived
-    registered_at: "2026-05-10"
+### 6.2 cache 第三层路径 (按 Barra 风格分层)
+
+```
+.data/cache/{style}/{factor_name}/
+├── score.parquet         # date × symbol 因子值 (单 Factor) 或子目录 (多 Factor)
+├── ic.parquet            # IC 时序 (默认 h=21d)
+├── groups.parquet        # 分组净值 (默认 n_groups=10)
+├── meta.md               # lineage (factor_code / dependencies / shape / coverage)
+├── _registry.json        # cache 边界 + lineage 汇总
+└── barra_exposure.json   # Barra 风格暴露矩阵 (classify_by_barra.py 落)
 ```
 
-### 6.2 incremental_ready 判定
+★ **目录命名按 Barra 风格分层** (`{style}/{factor_name}`), 而非旧的 `{user}_factor_{name}`. 这与 `factor/standard/{style}/{factor_name}/v{N}/` 路径对齐.
+
+### 6.x incremental_ready 判定
 
 `standardize.py` 强制检查 `factor.py` 是否支持增量 (沿用 construct §3.2 的环境变量约定):
 

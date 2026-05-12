@@ -1,0 +1,18 @@
+factors:
+- factor_code: ANALYST_FORECAST_BIAS
+  name: analyst_forecast_bias
+  style: sentiment
+  standard_path: factor/standard/sentiment/analyst_forecast_bias/v1
+  user: panyue
+  cache_dir: .data/cache/sentiment/analyst_forecast_bias/
+  indicators:
+  - score
+  - ic
+  - groups
+  matrix_inputs: []
+  cache_inputs: []
+  incremental_ready: true
+  schedule: 0 21 * * *
+  origin: research_replication
+  category: sentiment
+  registered_at: '2026-05-12'

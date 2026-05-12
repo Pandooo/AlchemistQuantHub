@@ -162,7 +162,7 @@ class FactorRunner(Runner):
         universe: Universe | str | None = None,
         horizons: Iterable[int] = (1, 5, 20),
         n_groups: int = 10,
-        save_cache: bool = True,
+        save_cache: bool = False,  # ★ 2026-05-12 改默认 False (责任分离: cache 第三层由 factor_standard pipeline 负责落, FactorRunner 不再顺手落避免孤儿 cache 污染)
         data_loader: Callable[[str], pd.DataFrame] | None = None,
         replay: bool = True,
         replay_cache: ReplayCache | None = None,

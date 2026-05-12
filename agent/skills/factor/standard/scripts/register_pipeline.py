@@ -36,8 +36,14 @@ def save_registry(reg: dict) -> None:
 
 
 def check_incremental_ready(factor_py_path: Path) -> bool:
-    """检查 factor.py 是否含 4 个时间环境变量 (incremental_ready 判据)."""
+    """检查 factor.py 是否 incremental_ready (与 verify_standard.py 同步).
+
+    ★ 2026-05-12: BaseFactor 范式 (Factor 子类 + FactorRunner.run(start, end)) 天生参数化时间.
+    回退老 main() 范式才查 4 个环境变量.
+    """
     text = factor_py_path.read_text(encoding="utf-8")
+    if "BaseFactor" in text and "(BaseFactor)" in text:
+        return True
     return all(v in text for v in (
         "AQH_FACTOR_START_YEAR", "AQH_FACTOR_END_YEAR",
         "AQH_FACTOR_EVAL_START", "AQH_FACTOR_EVAL_END",
@@ -85,11 +91,14 @@ def register(standard_path: Path, user: str, schedule: str = "0 21 * * *", *, dr
     incremental_ready = check_incremental_ready(factor_py)
 
     factor_name = standard_path.parent.name  # <name>/v{N}/ → name
-    cache_dir = f".data/cache/{user}_factor_{factor_name}/"
+    # ★ 2026-05-12: cache 命名按 Barra 风格分目录 (style 一级目录, factor_name 二级)
+    style = standard_path.parent.parent.name  # factor/standard/<style>/<name>/v{N}/ → style
+    cache_dir = f".data/cache/{style}/{factor_name}/"
 
     entry = {
         "factor_code": factor_code,
         "name": factor_name,
+        "style": style,                                    # ★ 2026-05-12: 用 Barra 风格作为 registry 一级字段
         "standard_path": str(standard_path.relative_to(ROOT)),
         "user": user,
         "cache_dir": cache_dir,
