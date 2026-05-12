@@ -29,11 +29,11 @@ from quant_core.factor.cache import ReplayCache
 from quant_core.factor.dependency_graph import (
     FactorDAGError,
     assert_factor_no_self_loop,
-    build_graph_from_registry,
     parse_factor_spec_data_env,
 )
 from quant_core.factor.execute import execute_factor
 from quant_core.factor.legacy import BaseFactor
+from quant_core.factor.registry import FactorRegistry
 from quant_core.runtime import Runner, factor_cache_dir
 from quant_core.scorer import grouping_test, ic_score
 
@@ -301,6 +301,78 @@ class FactorRunner(Runner):
 
     # ----- 内部 -----
 
+    def run_many(
+        self,
+        factors: list[type[BaseFactor]],
+        *,
+        score_dir: Path,
+        stage: str = "research",
+        start: str = "",
+        end: str = "",
+        ids: list[str] | None = None,
+        universe: Universe | str | None = None,
+        horizons: Iterable[int] = (1, 5, 20),
+        n_groups: int = 10,
+        spec_md_path: str | Path | None = None,
+        replay: bool = True,
+        force: bool = False,
+        registry: FactorRegistry | None = None,
+        on_factor_done: Callable[[type[BaseFactor], FactorResult], None] | None = None,
+    ) -> dict[str, FactorResult]:
+        """★ v2: 多因子按依赖拓扑串行执行 (单进程, 进程级并行留后续 pstarmap 升级).
+
+        - 内部按 Dependency 拓扑排序; 上游 factor (依赖中的 factor_code) 先跑
+        - 每个 factor 的 score 落 score_dir/<FACTOR_CODE>/score.parquet
+        - 下游 factor 跑时, data_loader 自动从 score_dir/<UPSTREAM_FC>/ 读取
+        - 上游 factor 如果是已 standard 入库的, data_loader 自动 fallback .data/cache/<cat>/<FC>/
+
+        Args:
+            factors: BaseFactor 子类列表; 含全部 research_replication + matrix_derived
+            score_dir: 当前 round 的 factors 目录 (e.g. rounds/r2/factors/)
+            stage: "research" (默认) / "standard" — 决定 fallback 路径
+            其他: 同 run()
+            on_factor_done: 每个 factor 跑完的回调 (e.g. pipeline 写 quick_check / charts / sanity_check)
+
+        Returns:
+            dict[factor_code → FactorResult]
+        """
+        score_dir = Path(score_dir)
+        score_dir.mkdir(parents=True, exist_ok=True)
+        if registry is None:
+            registry = FactorRegistry().discover()
+        # 拓扑分层
+        layers = topological_layers(factors, registry=registry)
+        # data_loader (复用同一个, 内部缓存 registry; local_factor_codes 含本次全部, 必走 score_dir)
+        local_codes = {f.factor_code for f in factors}
+        loader = make_loader(
+            stage=stage, score_dir=score_dir,
+            registry=registry, local_factor_codes=local_codes,
+        )
+
+        results: dict[str, FactorResult] = {}
+        for layer_idx, layer in enumerate(layers):
+            for cls in layer:
+                fc = cls.factor_code
+                # 跑单 factor
+                result = self.run(
+                    factor=cls,
+                    start=start, end=end,
+                    ids=ids, universe=universe,
+                    horizons=horizons, n_groups=n_groups,
+                    save_cache=False,                  # cache 由调用方决定 (score_dir 自行落)
+                    data_loader=loader,                 # ★ v2 loader
+                    replay=replay, force=force,
+                    spec_md_path=spec_md_path,
+                )
+                # 落 score 到 score_dir/<FC>/score.parquet
+                fc_dir = score_dir / fc
+                fc_dir.mkdir(parents=True, exist_ok=True)
+                result.factor_values.to_parquet(fc_dir / "score.parquet")
+                results[fc] = result
+                if on_factor_done is not None:
+                    on_factor_done(cls, result)
+        return results
+
     def _resolve_factor_code(self, factor: type[BaseFactor]) -> str:
         return factor.factor_code or factor.__name__
 
@@ -555,3 +627,142 @@ def _fmt(value: float | None) -> str:
     if value is None:
         return "-"
     return f"{value:.4f}"
+
+
+# ───────────────────────────────────────────────────────────────
+# v2: data_loader 工厂 + 多因子拓扑跑 (run_many)
+# ───────────────────────────────────────────────────────────────
+
+
+def make_loader(
+    *,
+    stage: str = "research",
+    score_dir: Path | None = None,
+    registry: FactorRegistry | None = None,
+    local_factor_codes: set[str] | None = None,
+) -> Callable[[str], pd.DataFrame]:
+    """data_loader v2 — 自动识别 factor_code vs matrix 名.
+
+    Args:
+        stage: "research" — 优先读 score_dir/<FC>/score.parquet, fallback .data/cache/<cat>/<FC>/
+               "standard" — 仅读 .data/cache/<cat>/<FC>/score.parquet
+        score_dir: research 阶段的 rounds/r[N]/factors/ 路径 (research 必填, standard 忽略)
+        registry: 注入 FactorRegistry, 不传则自动 discover
+        local_factor_codes: 本次 run_many 内的 factor codes — 这些 factor 必然走 score_dir
+                            (不查 FactorRegistry, 也不读 cache; 因为本次正在跑, 未入 registry)
+
+    Q6 优先级: local_factor_codes > FactorRegistry > MatrixCatalog (always);
+              命中 factor_code 后, research 优先 rounds, standard 仅 cache.
+    """
+    from quant_core.data.adapter.matrix_query import MatrixAdapter
+    if registry is None:
+        registry = FactorRegistry().discover()
+    reg = registry
+    adapter = MatrixAdapter()
+    local_codes = local_factor_codes or set()
+
+    def loader(field: str) -> pd.DataFrame:
+        # 1. 本次 run_many 内 factor (临时, 必走 score_dir)
+        if field in local_codes:
+            if score_dir is None:
+                raise ValueError(
+                    f"local factor {field!r} 但 score_dir=None"
+                )
+            round_path = Path(score_dir) / field / "score.parquet"
+            if not round_path.exists():
+                raise FileNotFoundError(
+                    f"local factor {field!r} score 不存在: {round_path}; "
+                    f"上游 factor 应在拓扑顺序中先跑 (run_many 内部 bug)"
+                )
+            return pd.read_parquet(round_path)
+        # 2. FactorRegistry (跨项目 factor)
+        try:
+            entry = reg.get(field)
+        except KeyError:
+            entry = None
+        if entry is not None:
+            # research 阶段优先 rounds, fallback cache
+            if stage == "research":
+                if score_dir is not None:
+                    round_path = Path(score_dir) / field / "score.parquet"
+                    if round_path.exists():
+                        return pd.read_parquet(round_path)
+                cache_path = entry.cache_dir / "score.parquet"
+                if cache_path.exists():
+                    return pd.read_parquet(cache_path)
+                raise FileNotFoundError(
+                    f"factor {field!r} score 不存在: 既不在 rounds 也不在 cache ({entry.cache_dir})"
+                )
+            else:  # standard
+                cache_path = entry.cache_dir / "score.parquet"
+                if not cache_path.exists():
+                    raise FileNotFoundError(
+                        f"factor {field!r} cache 不存在: {cache_path} (standard 阶段不读 rounds)"
+                    )
+                return pd.read_parquet(cache_path)
+        # 3. 否则 MatrixCatalog
+        return adapter.get_matrix(field, warn_stale=False)
+    return loader
+
+
+def topological_layers(
+    factors: list[type[BaseFactor]],
+    *,
+    registry: FactorRegistry | None = None,
+) -> list[list[type[BaseFactor]]]:
+    """对 factor 列表按 Dependency 拓扑排序, 返回分层列表 (同层无依赖关系, 可并行).
+
+    Dependency.field 是 factor_code 时, 视为 factor 依赖; 是 matrix 名时视为叶子 (matrix 不在 DAG 内).
+
+    Raises:
+        FactorDAGError: 检测到环 / 自依赖
+        KeyError: 引用了不在 factors 中的 factor_code (上游未提供)
+    """
+    if not factors:
+        return []
+    if registry is None:
+        registry = FactorRegistry().discover()
+    code_to_cls = {f.factor_code: f for f in factors}
+    # 检 factor_code 内部唯一
+    if len(code_to_cls) != len(factors):
+        from collections import Counter
+        dups = [k for k, v in Counter(f.factor_code for f in factors).items() if v > 1]
+        raise ValueError(f"factor 列表 factor_code 重复: {dups}")
+
+    # 建 DAG: factor → upstream factors (按 Dependency)
+    edges: dict[str, set[str]] = {code: set() for code in code_to_cls}
+    for cls in factors:
+        defn = cls.definition()
+        for dep in defn.dependencies:
+            field = dep.field
+            # 是 factor 依赖 (本组内 or FactorRegistry 全局已注册) → 加边
+            if field in code_to_cls:
+                if field == cls.factor_code:
+                    raise FactorDAGError(f"{cls.factor_code} 自依赖")
+                edges[cls.factor_code].add(field)
+            # 否则视为 matrix 依赖 (叶子), 不加边
+            # 注意: 如果 field 是 FactorRegistry 注册的但不在本组内 — 视为外部已就绪
+            #       (research 期已有 cache, 或 standard 期已入库), 不阻塞本次跑
+
+    # 拓扑排序 — Kahn 算法分层
+    in_degree: dict[str, int] = {code: 0 for code in code_to_cls}
+    reverse: dict[str, set[str]] = {code: set() for code in code_to_cls}
+    for code, upstreams in edges.items():
+        in_degree[code] = len(upstreams)
+        for up in upstreams:
+            reverse[up].add(code)
+
+    layers: list[list[type[BaseFactor]]] = []
+    remaining = dict(in_degree)
+    while remaining:
+        current_layer = [code for code, deg in remaining.items() if deg == 0]
+        if not current_layer:
+            cycle_nodes = list(remaining)
+            raise FactorDAGError(f"factor 依赖图存在环: {cycle_nodes}")
+        layers.append([code_to_cls[c] for c in sorted(current_layer)])
+        for code in current_layer:
+            del remaining[code]
+            for down in reverse[code]:
+                if down in remaining:
+                    remaining[down] -= 1
+    return layers

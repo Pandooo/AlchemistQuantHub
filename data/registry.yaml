@@ -4119,21 +4119,22 @@ datasets:
     unique_key:
     - secu_code
     - quarter
-  rq_cn_cs_fin_pit:
+  rq_cn_cs_fin_cf_all:
     asset_col: secu_code
     backend: parquet
-    cache_dir: ricequant/cn_cs_fin_pit
+    cache_dir: ricequant/cn_cs_fin/cf/ALL
     date_col: quarter
     description: ''
     exchange: null
     fields: null
     partition_pattern: '{year}.parquet'
     source: ricequant
-    table: rq_cn_cs_fin_pit
+    table: rq_cn_cs_fin_cf_all
     tags: []
     unique_key:
     - secu_code
     - quarter
+    - info_date
   rq_cn_cs_holder_number:
     asset_col: secu_code
     backend: parquet

@@ -136,6 +136,60 @@ class Factor(BaseFactor):
 | ★ **只读 `data` 字典传入的 DataFrame**, 不引外部 frame | 外部 frame 可能含未来日 | 因子内部不 import 全局数据 / 不读 .data/raw / 不读其他 cache |
 | ★ **若代码内对 matrix.index 做切片, 只能切到 bar 之前** | 切到未来 = 显式前视 | `data["close"].loc[:bar_date]` 或 `.iloc[-window:]` (调用方已切到 bar 之前) |
 
+#### origin 必须显式声明
+
+每个 BaseFactor 子类**必须在类体内显式声明** `origin`, 不允许走基类默认值. `validate_factor` AST 扫描每个 ClassDef body, 必须含字面量 `origin = "..."` 赋值, 否则报错:
+
+```
+<class_name> 必须在类体内显式声明 origin (取值 ['matrix_derived', 'research_replication', 'self_built']); 不允许走基类默认值
+```
+
+| origin 值 | 含义 |
+|---|---|
+| `research_replication` | 研报/论文复现因子 |
+| `matrix_derived` | 基于 matrix 字段公式衍生 (含上游 factor + matrix 组合; e.g. 中性化 / winsorize / 复合算子聚合) |
+| `self_built` | 自研因子 (无外部研究来源) |
+
+#### 单文件 factor.py 含全部 Factor 类
+
+`exploration/factor.py` 单文件含全部 Factor 类:
+- research_replication 主因子
+- matrix_derived 中间因子, 作为 research_replication 的依赖
+- self_built 自研因子 (罕见)
+
+不强制按 origin 分文件 — 单文件拓扑关系一目了然, 单文件 sha 校验, 版本一致.
+
+#### factor_code 引用范式 (跨 factor Dependency)
+
+依赖上游 factor 的因子, `Dependency.field` 直接用 **factor_code (大写)**, 由 FactorRunner 内置 data_loader 自动识别:
+
+```python
+class NeutMoneyFlowHfDecay(BaseFactor):
+    factor_code = "NEUT_MONEY_FLOW_HF_DECAY"
+    origin = "matrix_derived"
+    dependencies = (
+        Dependency("HF_TECH_MONEY_FLOW_HF_DECAY", window=1),  # ← factor_code, 自动查找
+        Dependency("gild_cn_eq_stock_industry_zx1_firstindustrycode",
+                    as_industry_dummy=True),
+        Dependency("gild_cn_eq_stock_valuation_1d_negotiablemv", window=1),
+    )
+```
+
+`data_loader` 解析优先级: 本次 run_many 内 factor > FactorRegistry (已 standard 入库) > MatrixCatalog. 详见 backtest skill §2.
+
+#### 拓扑校验 (CP0 之外的扩展检查)
+
+construct 在 CP0 静态校验之外, 新增拓扑校验:
+
+1. `load_factor_classes(factor.py)` 加载全部 BaseFactor 子类
+2. 扫每个类的 `dependencies`, 解析 `Dependency.field`:
+   - field 在本文件 factor_code 集合中 → factor 内部依赖
+   - field 在 FactorRegistry 全局集合中 → 外部 factor 依赖 (已 standard 入库)
+   - field 在 MatrixCatalog 中 → matrix 依赖 (叶子节点)
+   - 都不命中 → 报错
+3. 调 `quant_core.factor.runner.topological_layers(factors)` 检环
+4. `FactorRegistry.discover` factor_code 全局唯一 + `assert_no_matrix_collision` factor_code ↔ matrix 名不冲突
+
 #### 财报数据特殊场景 (PIT 视图)
 
 财报 `report_date` 早于 `announce_date`. **调用方** (FactorRunner 内部) 负责把 `data["xxx"]` 切到 bar 之前可见数据 (用 `PointInTimeView.panel()`). Factor.calc 仍只读 data 字典即可, **不在 factor.py 内 import PointInTimeView**.

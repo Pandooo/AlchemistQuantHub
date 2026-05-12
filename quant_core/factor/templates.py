@@ -21,6 +21,7 @@ class Factor(BaseFactor):
     market = \"{market}\"
     frequency = \"{frequency}\"
     description = \"{description}\"
+    origin = \"{origin}\"
     dependencies = (
         Dependency(\"close\", window=20),
         Dependency(\"turnover_d\", window=20),
@@ -46,6 +47,7 @@ def render_default_template(
     frequency: str,
     description: str,
     version: str = "0.1.0",
+    origin: str = "matrix_derived",
 ) -> str:
     """渲染 DEFAULT_TEMPLATE 为具体因子骨架代码 (单因子)。"""
     return DEFAULT_TEMPLATE.format(
@@ -57,6 +59,7 @@ def render_default_template(
         market=market,
         frequency=frequency,
         description=description,
+        origin=origin,
     )
 
 
@@ -76,6 +79,7 @@ MULTI_FACTOR_CLASS_TEMPLATE = """class {class_name}(BaseFactor):
     market = "{market}"
     frequency = "{frequency}"
     description = "{description}"
+    origin = "{origin}"
     dependencies = (
         Dependency("close", window=20),
     )
@@ -95,13 +99,15 @@ def render_multi_factor_template(
     author: str,
     market: str,
     version: str = "0.1.0",
+    origin: str = "matrix_derived",
 ) -> str:
     """渲染多因子模板 (单 factor.py 内多 Factor 类).
 
     Args:
         factor_specs: list of dict, 每项含 class_name / factor_code / factor_name /
-                      category / frequency / description. 主类 class_name 必须为 'Factor'.
-        author / market / version: 全部 Factor 类共享
+                      category / frequency / description [/ origin]. 主类 class_name 必须为 'Factor'.
+                      每项可单独覆盖 origin, 否则用外层 origin 默认.
+        author / market / version / origin: 全部 Factor 类共享 (origin 可被 spec 覆盖)
 
     Returns:
         多因子 factor.py 源码 (header + N 个 class 定义)
@@ -130,5 +136,6 @@ def render_multi_factor_template(
             market=market,
             frequency=spec.get("frequency", "D"),
             description=spec["description"],
+            origin=spec.get("origin", origin),
         ))
     return "".join(blocks)

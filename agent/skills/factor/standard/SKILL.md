@@ -86,17 +86,21 @@ data_env:
 
 ---
 
-## §3 标准包结构 (factor/standard/&lt;**style**&gt;/&lt;name&gt;/v{N}/)
+## §3 标准包结构 (factor/standard/&lt;style&gt;/&lt;factor_code_lower&gt;/)
 
-> **★ 2026-05-12 重构**: standard 因子按 **Barra 风格** 分类目录 (size / beta / momentum / reversal / volatility / value / liquidity / growth / quality / sentiment). 不按研报标题. 详见 §3.2 Barra 分类机制 + `factor/standard/_tags_schema.yaml`.
+standard 因子路径**两层深度**: `factor/standard/<style>/<factor_code_lower>/`, **每个 factor_code 一个独立目录**. 多因子项目入库时**拆散**为多个独立目录, 每个目录单类 factor.py.
 
-### 3.0 ★ Barra 风格分类机制 (2026-05-12 新增)
+**路径命名约定**:
+- `<style>`: Barra 风格 (见 §3.0), 全小写
+- `<factor_code_lower>`: factor_code 全小写 (避免 macOS APFS case-insensitive 冲突); factor_code 类属性仍是大写 (`ANALYST_FORECAST_BIAS`), 仅文件系统路径用小写 (`analyst_forecast_bias`)
+
+### §3.0 ★ Barra 风格分类机制
 
 standardize.py 自动调 `classify_by_barra.py` 计算因子在 10 个 Barra 风格上的暴露 (月度截面 rank IC), 综合 (a) 最强暴露 (b) 经济学语义关键词 (c) 用户确认, 给出分类决定:
 
 | 步骤 | 操作 |
 |---|---|
-| 1 | 跑 FactorRunner 落 cache 第三层 (score.parquet) |
+| 1 | 跑 FactorRunner 落 cache (`.data/cache/<style>/<factor_code_lower>/score.parquet`) |
 | 2 | 对 `_tags_schema.yaml` 中每个 Barra 风格的 reference 计算 IC |
 | 3 | 主分类判定 (`primary_style_min_ic=0.15` 单一暴露; `multi_style_threshold=0.10` 多风格混合) |
 | 4 | 单一显著 → 自动归类 (e.g. analyst_forecast_bias IC sentiment=0.51 → sentiment) |
@@ -105,36 +109,93 @@ standardize.py 自动调 `classify_by_barra.py` 计算因子在 10 个 Barra 风
 
 工具: `agent/plugins/auto-factor/skills/standard/scripts/classify_by_barra.py`
 
-
+### §3.1 目录结构 (★ 极简)
 
 ```
-factor/standard/<style>/<name>/           # ★ <style> = Barra 风格 (见 _tags_schema.yaml 10 个枚举值)
-├── latest -> v{N}                        # symlink 指向最新版本
-└── v{N}/
-    ├── factor.py                         # P11 BaseFactor 子类 + Dependency (单文件可含多个 Factor 类 = 多因子模式)
-    ├── SPEC.md                           # 规约 (research_replication 完整 / matrix_derived 简化)
-    ├── tags.yaml                         # 元数据 (style + sub_style + horizon + capacity + freshness + origin)
-    ├── metrics.json                      # IC / IR / 分组 / 容量 (FactorRunner 写)
-    ├── MANIFEST.json                     # 文件清单 + sha256 + user + audit_status
-    └── tests/
-        └── test_contract.py              # 契约测试 (verify_standard.py 自动生成)
+factor/standard/<style>/<factor_code_lower>/
+├── factor.py            # 单类 BaseFactor 子类 (拆散后每个目录仅含该 factor_code 一个 Factor)
+└── MANIFEST.json        # 元信息 (origin / style / source_research_path / upstream_factor_codes / matrix_inputs / metrics 摘要 / files+sha256 / audit_status)
 
 # 配套 (由 factor_standard pipeline 落, 见 §6):
-.data/cache/<style>/<name>/               # cache 第三层 — 按 Barra 风格分层
+.data/cache/<style>/<factor_code_lower>/        # cache 两层规范 (与 standard 路径对齐, 含 score/ic/groups/coverage/quick_check/meta)
 data/pipeline/sources/factor_standard/registry.yaml  # 注册 entry (style + cache_dir 字段)
-factor/standard/catalog.yaml              # 派生索引 (build_catalog.py 重建)
+factor/standard/catalog.yaml                    # 派生索引 (build_catalog.py 重建)
 ```
 
-### 3.1 各文件职责
+**精简原则**:
+- factor.py = 定义 (公式 + Dependency + calc)
+- MANIFEST.json = 元信息 (含完整 metrics 摘要 + tags 信息)
+- 所有产物分指标 (score / ic / groups / coverage 等) 落 `.data/cache/<style>/<factor_code_lower>/`
+- 不放 SPEC.md (research 侧唯一来源, 通过 `factor/research/catalog.yaml` 反查)
+- 不放 tags.yaml / metrics.json (信息收编到 MANIFEST.json)
+- 不放 tests/ (契约由 FactorRegistry 全局校验, 不需要 per-factor 测试)
+
+**research → standard 关系**: `factor/research/catalog.yaml` 集中记录:
+
+```yaml
+factors:
+  - research_project: hf_tech_factor
+    research_path: factor/research/panyue/hf_tech_factor/
+    spec_md: factor/research/panyue/hf_tech_factor/SPEC.md  # SPEC 唯一在 research 侧
+    standard_factors:
+      - HF_TECH_MONEY_FLOW_HF_DECAY
+      - HF_AGGR_MONEY_FLOW_DAILY
+      - NEUT_MONEY_FLOW_HF_DECAY
+```
+
+standard 用户查 SPEC: 通过 catalog.yaml → research_path → SPEC.md 反向查找.
+
+### §3.2 各文件职责
 
 | 文件 | 职责 | 生成方式 |
-|------|------|---------|
-| `factor.py` | BaseFactor 子类 + 计算逻辑 | 复制自 research/exploration/ 或 matrix_derived 直接生成 |
-| `SPEC.md` | 公式 + 数据合约 + 锚点 + 局限 | research: 复制 research/SPEC.md; matrix_derived: 简化模板生成 |
-| `tags.yaml` | origin + category + style + horizon + capacity + freshness | `standardize.py` 从 metrics + 用户输入生成 |
-| `metrics.json` | 8 字段 (metadata/params/summary/statistics/ic/returns/performance/checks) | 复用 backtest 产物 / 重跑 quant_core.scorer |
-| `MANIFEST.json` | factor_code / origin / source_path / files+sha256 / audit_status | `standardize.py` 自动 |
-| `tests/test_contract.py` | 契约测试 (类签名 / dependencies / cache_outputs 不变) | `verify_standard.py` 模板生成 |
+|---|---|---|
+| `factor.py` | 单类 BaseFactor 子类 + 计算逻辑 | 多因子 research 项目入库时, 用 AST 拆散为单类 (§3.3) |
+| `MANIFEST.json` | 完整元信息 + metrics 摘要 + sha256 + audit_status | `standardize.py` 自动 |
+
+**MANIFEST.json 结构**:
+
+```json
+{
+  "factor_code": "<FC>",
+  "origin": "research_replication | matrix_derived | self_built",
+  "style": "sentiment | momentum | value | ...",
+  "sub_style": "...",
+  "category": "<cls.category>",
+  "version": "<cls.version>",
+  "horizon": "<freq>",
+  "capacity": "<estimated>",
+  "freshness": "<日延迟>",
+  "source_research_path": "factor/research/<user>/<name>/",
+  "upstream_factor_codes": ["<UPSTREAM_FC>"],
+  "matrix_inputs": ["<matrix_name>"],
+  "metrics_summary": {
+    "ic_mean": {...}, "icir": {...}, "ls_annual": ..., "ls_sharpe": ...,
+    "max_dd": ..., "coverage": ...
+  },
+  "files": [{"path": "factor.py", "sha256": "..."}],
+  "audit_status": "passed | suspect_overridden",
+  "created_at": "<ISO datetime>"
+}
+```
+
+### §3.3 多因子拆散入库
+
+研究项目 `factor/research/<user>/<name>/exploration/factor.py` 含 N 个 Factor 类时, standard 入库**强制拆散**: 每个 Factor 类一个独立 `<style>/<factor_code_lower>/` 目录.
+
+**拆散流程**:
+1. 对每个 Factor 类 (按 factor_code):
+   - 创建 `factor/standard/<style>/<factor_code_lower>/` 目录
+   - **factor.py**: AST 提取该 Factor 类 + 共享 imports / module-level helpers, 主类重命名为 `Factor`
+   - **MANIFEST.json**: 含 origin / source_research_path / upstream_factor_codes / matrix_inputs / version
+   - **tags.yaml** / **metrics.json**: 由 standardize.py 生成
+   - **cache**: `.data/cache/<style>/<factor_code_lower>/` 含 score / ic / groups / coverage / quick_check / meta
+2. 更新 `factor/research/catalog.yaml` 记录 standard_factors 列表
+3. `FactorRegistry.rebuild_catalog()` 更新 standard catalog
+4. 入库 gate (§8 verify_standard.py): 全局命名唯一 + factor_code↔matrix 无冲突 + 路径深度 2 层
+
+**所有 origin 一视同仁** — research_replication / matrix_derived / self_built 走同一拆散流程, 用 `MANIFEST.origin` 区分.
+
+工具: `.platform/scripts/migrate_standard_to_v2.py` (v1 → v2 路径迁移 + 拆散).
 
 ---
 
@@ -451,10 +512,13 @@ D) 全部跳过
 ## §12 禁忌
 
 - ❌ **手工 cp / mv / Edit 文件** 完成标准化 (必须走 standardize.py)
-- ❌ **跳过 verify_standard.py** 直接发布 (7 项检查不通过禁止 latest symlink)
-- ❌ **factor/standard/&lt;cat&gt;/&lt;name&gt;/v{N}/ 命名不规范** (必须 v + 整数, 由 standardize.py 分配)
+- ❌ **跳过 verify_standard.py** 直接发布 (7 项检查不通过禁止入库)
+- ❌ **standard 路径深度 ≠ 2** (必须 `<style>/<factor_code_lower>/`, 不嵌套 v{N} 子目录)
+- ❌ **多 Factor 类项目不拆散** (必须拆为多个 `<style>/<factor_code_lower>/` 独立目录)
+- ❌ **factor_code 与 matrix 名冲突** (FactorRegistry.assert_no_matrix_collision 校验)
+- ❌ **同 source 内 factor_code 重复** (FactorRegistry.discover 校验)
+- ❌ **standard 目录放 SPEC.md / tags.yaml / metrics.json / tests/** (元信息统一收编到 MANIFEST.json, 详细产物落 cache)
 - ❌ **backtest_suspect 触发 + research_replication 路径强行标准化** (必须用户授权 audit_status: suspect_overridden)
-- ❌ **拆 factor.py 内多 Factor 类成独立 standard 包** (AQH 合约: 多因子=同文件多类, 整体打包)
 - ❌ **incremental_ready=false 因子无人工授权直接入管线** (会被 cron 反复跑空)
-- ❌ **修改已发布 v{N}** (必须 bump v{N+1}, 历史版本不可变)
 - ❌ **跳过两条旁路由** (experience / ops 必须 AskUserQuestion 引导)
+

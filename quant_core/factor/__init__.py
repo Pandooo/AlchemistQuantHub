@@ -5,12 +5,10 @@
 - 执行: execute_factor (底层求值, 逐日回放), FactorRunner / FactorResult (标准计算器)
 - 注册: FactorRegistry, FactorEntry, load_factor_class, load_factor_classes (多因子), load_factor_module
 - 校验 + 模板: validate_factor, DEFAULT_TEMPLATE, render_default_template, MULTI_FACTOR_*
-- 回放/缓存: ReplayCache / FactorValueCache (parquet, .data/cache/_replay/)
+- 回放/缓存: ReplayCache (parquet, .data/cache/_replay/)
 """
 
 from quant_core.factor.cache import (
-    FactorValueCache,
-    FactorValueCacheEntry,
     ReplayCache,
     ReplayCacheEntry,
 )
@@ -57,6 +55,4 @@ __all__ = [
     # cache
     "ReplayCache",
     "ReplayCacheEntry",
-    "FactorValueCache",
-    "FactorValueCacheEntry",
 ]

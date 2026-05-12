@@ -50,7 +50,8 @@ class FactorEntry:
     source: str  # "standard" / "research"
     user: str  # research 的 <user>; standard 用 author
     path: str  # factor.py 绝对路径
-    factor_cls: type[BaseFactor] = field(repr=False)
+    origin: str = "matrix_derived"  # v2: research_replication / matrix_derived / self_built
+    factor_cls: type[BaseFactor] = field(repr=False, default=None)  # type: ignore[assignment]
 
     def to_catalog_dict(self) -> dict:
         return {
@@ -61,7 +62,37 @@ class FactorEntry:
             "source": self.source,
             "user": self.user,
             "path": self.path,
+            "origin": self.origin,
         }
+
+    @property
+    def cache_dir(self) -> Path:
+        """标准化后的 cache 路径 (.data/cache/<category>/<factor_code_lower>/), v2 2 层规范.
+
+        ★ 由 FactorRunner data_loader 用于解析 Dependency("<factor_code>") 的存储位置.
+
+        路径计算策略:
+        - category: standard entries 优先用 standard 目录的 cat (从 path 推断); research entries 用 cls.category
+        - factor_code: lowercase 避免 macOS APFS case 冲突
+        """
+        # standard 路径模式: factor/standard/<cat>/<...>/factor.py
+        # research 路径模式: factor/research/<user>/<name>/exploration/factor.py
+        path_parts = Path(self.path).parts
+        cat = self.category  # fallback
+        try:
+            std_idx = path_parts.index("standard")
+            if std_idx + 1 < len(path_parts):
+                cat = path_parts[std_idx + 1]
+        except ValueError:
+            try:
+                res_idx = path_parts.index("research")
+                # research: factor/research/<user>/<name>/.../factor.py
+                # cache dir 用 cls.category (此 entry 还未 standard 入库)
+                cat = self.category
+            except ValueError:
+                pass
+        # lowercase factor_code
+        return Path(".data/cache") / cat / self.factor_code.lower()
 
 
 def load_factor_module(file_path: str | Path) -> types.ModuleType:
@@ -151,8 +182,12 @@ class FactorRegistry:
         self._entries: list[FactorEntry] = []
         self._discovered = False
 
-    def discover(self, *, refresh: bool = False) -> "FactorRegistry":
-        """扫盘建索引; refresh=True 强重扫。"""
+    def discover(self, *, refresh: bool = False, strict: bool = False) -> "FactorRegistry":
+        """扫盘建索引; refresh=True 强重扫.
+
+        ★ v2 全局命名校验: factor_code 跨 source 必须唯一. strict=True 时重复直接 raise,
+        否则 warning (允许 research → standard 升级时短暂同名).
+        """
         if self._discovered and not refresh:
             return self
         self._entries = []
@@ -160,8 +195,64 @@ class FactorRegistry:
             self._entries.extend(self._scan_standard(self.standard_root))
         if self.research_root.exists():
             self._entries.extend(self._scan_research(self.research_root))
+        # 全局唯一性校验
+        self._check_uniqueness(strict=strict)
         self._discovered = True
         return self
+
+    def _check_uniqueness(self, *, strict: bool = False) -> None:
+        """factor_code 跨 source/category 全局唯一性校验.
+
+        允许跨 source (research vs standard) 同名 — 研究→入库升级期短暂共存.
+        但禁止同 source 内重复 (异常)、且警告跨 source 同名.
+        """
+        from collections import defaultdict
+        by_code: dict[str, list[FactorEntry]] = defaultdict(list)
+        for e in self._entries:
+            by_code[e.factor_code].append(e)
+        duplicates = {k: v for k, v in by_code.items() if len(v) > 1}
+        if not duplicates:
+            return
+        # 区分: 同 source 内重复 (异常) vs 跨 source 重复 (升级期, 仅警告)
+        hard_errors: list[str] = []
+        soft_warnings: list[str] = []
+        for code, items in duplicates.items():
+            by_source: dict[str, list[FactorEntry]] = defaultdict(list)
+            for it in items:
+                by_source[it.source].append(it)
+            same_source_dup = {s: v for s, v in by_source.items() if len(v) > 1}
+            if same_source_dup:
+                for src, v in same_source_dup.items():
+                    paths = ", ".join(str(e.path) for e in v)
+                    hard_errors.append(
+                        f"factor_code={code!r} 在同 source={src!r} 内 {len(v)} 处重复: {paths}"
+                    )
+            elif len(by_source) > 1:
+                soft_warnings.append(
+                    f"factor_code={code!r} 跨 source 同名 ({list(by_source)}); 升级期允许, 入库前需消解"
+                )
+        if hard_errors:
+            msg = "FactorRegistry 全局命名冲突:\n  " + "\n  ".join(hard_errors)
+            if strict:
+                raise ValueError(msg)
+            warnings.warn(msg, stacklevel=3)
+        for w in soft_warnings:
+            warnings.warn(f"[FactorRegistry] {w}", stacklevel=3)
+
+    def assert_no_matrix_collision(self) -> None:
+        """★ v2 Q6: 校验 factor_code 与已有 matrix 名不冲突 (loader 内 FactorRegistry > MatrixCatalog 优先, 但命名冲突会埋雷)."""
+        try:
+            from quant_core.data.adapter.matrix_catalog import MatrixCatalog
+            mat_names = set(MatrixCatalog().list())
+        except Exception:  # noqa: BLE001
+            return
+        self._ensure_discovered()
+        collisions = [e.factor_code for e in self._entries if e.factor_code in mat_names]
+        if collisions:
+            raise ValueError(
+                f"factor_code 与 matrix 名冲突 ({len(collisions)} 项): {collisions}; "
+                f"必须重命名 factor_code 避免 data_loader 解析歧义"
+            )
 
     def list_factors(self) -> list[FactorEntry]:
         self._ensure_discovered()
@@ -238,30 +329,57 @@ class FactorRegistry:
             self.discover()
 
     def _scan_standard(self, root: Path) -> list[FactorEntry]:
-        """factor/standard/<category>/<name>/v{N}/factor.py"""
+        """factor/standard/<category>/<FACTOR_CODE>/factor.py (v2 2 层)
+
+        兼容性: 也扫 v1 路径 <category>/<name>/v{N}/factor.py (3 层), 加 warning 提示迁移.
+        """
         entries: list[FactorEntry] = []
         for factor_py in sorted(root.rglob("factor.py")):
             try:
                 rel = factor_py.relative_to(root)
-                parts = rel.parts  # (<category>, <name>, v{N}, factor.py)
-                if len(parts) < 4:
-                    continue
-                category = parts[0]
-                name = parts[1]
-                version = parts[2]
-                cls = load_factor_class(factor_py)
-                entries.append(
-                    FactorEntry(
-                        factor_code=cls.factor_code or name.upper(),
-                        factor_name=cls.factor_name or name,
-                        category=cls.category or category,
-                        version=version,
-                        source="standard",
-                        user=cls.author or "unknown",
-                        path=str(factor_py),
-                        factor_cls=cls,
+                parts = rel.parts
+                # v2 期望: (<category>, <FACTOR_CODE>, "factor.py") = 3 段
+                # v1 兼容: (<category>, <name>, v{N}, "factor.py") = 4 段
+                if len(parts) == 3:
+                    category, name_or_code, _ = parts
+                    version = "v1"  # v2 路径无 version 子目录
+                    is_v2 = True
+                elif len(parts) == 4:
+                    category, name_or_code, version, _ = parts
+                    is_v2 = False
+                    warnings.warn(
+                        f"[FactorRegistry] standard 路径 {factor_py} 是 v1 (3 层); "
+                        f"v2 期望 <cat>/<FACTOR_CODE>/factor.py, 待迁移",
+                        stacklevel=2,
                     )
-                )
+                else:
+                    continue
+                # 多因子加载 (v2 支持单 factor.py 多 class, 但 standard 入库应拆散)
+                try:
+                    classes = load_factor_classes(factor_py)
+                except Exception:
+                    classes = [load_factor_class(factor_py)]
+                if is_v2 and len(classes) > 1:
+                    warnings.warn(
+                        f"[FactorRegistry] standard v2 路径 {factor_py} 含 {len(classes)} 个 Factor 类; "
+                        f"v2 应拆散为多个 <cat>/<FACTOR_CODE>/ 独立目录",
+                        stacklevel=2,
+                    )
+                for cls in classes:
+                    md = cls.metadata()
+                    entries.append(
+                        FactorEntry(
+                            factor_code=cls.factor_code or (name_or_code.upper() if is_v2 else name_or_code.upper()),
+                            factor_name=cls.factor_name or name_or_code,
+                            category=cls.category or category,
+                            version=version,
+                            source="standard",
+                            user=cls.author or "unknown",
+                            path=str(factor_py),
+                            origin=md.origin,
+                            factor_cls=cls,
+                        )
+                    )
             except Exception as exc:  # noqa: BLE001
                 warnings.warn(
                     f"[FactorRegistry] 跳过 standard {factor_py}: {type(exc).__name__}: {exc}",
@@ -270,7 +388,10 @@ class FactorRegistry:
         return entries
 
     def _scan_research(self, root: Path) -> list[FactorEntry]:
-        """factor/research/<user>/<name>/{exploration/,}factor.py"""
+        """factor/research/<user>/<name>/{exploration/,}factor.py — v2 多类拆散.
+
+        v2: 用 load_factor_classes 加载所有 BaseFactor 子类, 每个返回一个 FactorEntry.
+        """
         entries: list[FactorEntry] = []
         seen: set[Path] = set()
         for factor_py in sorted(root.rglob("factor.py")):
@@ -284,19 +405,23 @@ class FactorRegistry:
                     continue
                 user = parts[0]
                 name = parts[1]
-                cls = load_factor_class(factor_py)
-                entries.append(
-                    FactorEntry(
-                        factor_code=cls.factor_code or name.upper(),
-                        factor_name=cls.factor_name or name,
-                        category=cls.category or "research",
-                        version=cls.version or "0.1.0",
-                        source="research",
-                        user=user,
-                        path=str(factor_py),
-                        factor_cls=cls,
+                # v2: 多类拆散 — 每个 Factor 类一个 FactorEntry
+                classes = load_factor_classes(factor_py)
+                for cls in classes:
+                    md = cls.metadata()
+                    entries.append(
+                        FactorEntry(
+                            factor_code=cls.factor_code or cls.__name__.upper(),
+                            factor_name=cls.factor_name or cls.__name__,
+                            category=cls.category or "research",
+                            version=cls.version or "0.1.0",
+                            source="research",
+                            user=user,
+                            path=str(factor_py),
+                            origin=md.origin,
+                            factor_cls=cls,
+                        )
                     )
-                )
             except Exception as exc:  # noqa: BLE001
                 warnings.warn(
                     f"[FactorRegistry] 跳过 research {factor_py}: {type(exc).__name__}: {exc}",

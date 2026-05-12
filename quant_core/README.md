@@ -16,7 +16,7 @@ quant_core/
 │   ├── registry.py               ★ FactorRegistry + FactorEntry: 扫盘 factor/standard + research, catalog.yaml 派生
 │   ├── validators.py             ★ validate_factor: AST 安全 + 元信息 + calc 签名 静态合规
 │   ├── templates.py              ★ DEFAULT_TEMPLATE + MULTI_FACTOR_* + render_default_template / render_multi_factor_template
-│   ├── cache.py                  ★ ReplayCache (sha-key, parquet, .data/cache/_replay/) + FactorValueCache 别名
+│   ├── cache.py                  ★ ReplayCache (sha-key, parquet, .data/cache/_replay/)
 │   ├── dependency_graph.py       ★ FactorDependencyGraph + parse_factor_spec_data_env + build_graph_from_registry
 │   └── ops/                      ★ 纯公式文档库 (无代码封装, P8; agent 在 calc 内手写 pandas)
 │       ├── catalog.yaml          公式索引 + semantic_aliases + new_operator_proposals
@@ -123,7 +123,7 @@ from quant_core.factor import (
     DEFAULT_TEMPLATE, MULTI_FACTOR_HEADER, MULTI_FACTOR_CLASS_TEMPLATE,
     render_default_template, render_multi_factor_template,
     # 回放 / 缓存
-    ReplayCache, ReplayCacheEntry, FactorValueCache, FactorValueCacheEntry,
+    ReplayCache, ReplayCacheEntry,
 )
 from quant_core.factor.dependency_graph import (
     FactorDependencyGraph, CacheRef, FactorDAGError,

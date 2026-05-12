@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 _DIR = Path(__file__).resolve().parent
 _CONFIG_PATH = _DIR / "config.yaml"
-_CACHE_ROOT = Path(__file__).resolve().parents[3] / ".cache" / "ricequant"
+_CACHE_ROOT = Path(__file__).resolve().parents[4] / ".data" / "raw" / "ricequant"
 _PROGRESS_FILE = _CACHE_ROOT / ".quota" / "fetch_progress.json"
 
 
@@ -224,6 +224,14 @@ class RqPipeline:
         years_to_fetch = missing_years.copy()
         if current_year not in years_to_fetch:
             years_to_fetch.append(current_year)
+
+        # 财报类 (mode E) 必须覆盖 当年-1 以拉到跨年披露的年报
+        # 例如 2025 年报 (报告期 2025q4) 在 2026-04 才披露, 但 get_pit_financials_ex
+        # 按 start_quarter/end_quarter 圈定, 若只拉 2026 就漏掉 2025q4
+        if mode == "E" and (current_year - 1) not in years_to_fetch:
+            years_to_fetch.append(current_year - 1)
+            logger.info("%s: mode=E 财报跨年补拉 %d (覆盖跨年披露)", name, current_year - 1)
+
         years_to_fetch = sorted(set(years_to_fetch))
 
         if not years_to_fetch and not incremental_start:

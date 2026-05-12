@@ -46,6 +46,11 @@ skip-allowed: true                          # 无原始报告时自动跳过
 
 spec-only 模式按 SPEC 章节 §0-§6 拆分多个独立 `quant-spec-auditor` subagent **并行审计**, 主进程持研报 + SPEC + subagent 结果做综合复审. 协议详情见 `references/reinforced_audit_protocol.md`. full 模式不走 subagent 并行, 沿用线性工作流.
 
+SPEC §2.8 (matrix-derived 因子声明, 条件触发) 存在时, 派发额外 subagent 审计:
+- §2.8 列出的 matrix_derived 因子是否在 factor.py 中存在 (factor_code 匹配)
+- 公式与原文吻合 (如有原文支撑)
+- 锚点值无录入错误 (如有锚点)
+
 ---
 
 ## §3 结果差距审查 (仅 full 模式)
@@ -88,6 +93,25 @@ SPEC §4.3 列出的"单期回归 β / R² / t 值 / 因子构造中间量"等�
 **未匹配锚点处理**: SPEC §4.3 列出但无对应实现产物 → 标 ⚠️ unmatched, 不阻塞主流程; 在 §3.6 审计意见中标"需手工补全数据".
 
 **输出聚合**: total_anchors / n_within / n_above / n_below / n_flag / n_unmatched. 任一 `flag` → AskUser 中断让用户决策迭代方向.
+
+#### §3.1.3 matrix_derived 因子锚点 (SPEC §2.8)
+
+SPEC §2.8 列出的 matrix_derived 因子若含锚点字段 (optional, 原文有则录) → 同时对账:
+
+1. 读 `rounds/r{N}/factors/<FACTOR_CODE>/factor_quick_check.json` (与 research_replication 同路径)
+2. 对照 SPEC §2.8.2.X 锚点值, 标 ✅/⬆️/⬇️/❌
+3. 写入 ALIGN_REPORT §3.1 与 research_replication 锚点并列展示
+
+**容忍度差异化**:
+
+| origin | 默认容忍 | 备注 |
+|---|---|---|
+| research_replication | IC ±0.5%, IR ±0.15, ls_ann ±2% (严格) | 终端因子, 需精确复现 |
+| matrix_derived | IC ±2%, IR ±0.5 (宽松) | 中间产物, 通常不直接做策略 |
+
+SPEC §2.8.3 可显式声明严格容忍 (e.g. 原文给出 matrix_derived 中间指标精确数值时).
+
+**无锚点处理**: SPEC §2.8 未给 matrix_derived 锚点值 → 仅跑 backtest, 不做对账 (本因子不是终端目标, 由下游 research_replication 锚点间接验证).
 
 ### §3.2 数据合约复审
 

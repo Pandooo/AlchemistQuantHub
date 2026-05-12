@@ -45,11 +45,56 @@ DISALLOWED_IMPORTS = {
 
 DISALLOWED_CALLS = {"system", "popen"}
 
+# origin 合法取值 (与 MANIFEST/tags/registry 同步).
+# matrix_derived: matrix 字段直接公式衍生 (默认)
+# research_replication: 研报/论文复现
+# self_built: 自研因子 (有明确创新点, 不来自他人研究)
+ALLOWED_ORIGINS = {"matrix_derived", "research_replication", "self_built"}
+
 
 def validate_factor(source_code: str, factor_cls: type[BaseFactor]) -> list[str]:
     """合规检查; 返回错误列表 (空 list = 通过)。"""
     errors = _validate_source(source_code)
     errors.extend(_validate_class(factor_cls))
+    errors.extend(_validate_origin_explicit(source_code, factor_cls))
+    return errors
+
+
+def _validate_origin_explicit(source_code: str, factor_cls: type[BaseFactor]) -> list[str]:
+    """强制每个 Factor 子类显式声明 origin (不允许走基类默认 'matrix_derived').
+
+    ★ 2026-05-12 v2 架构升级: origin 是 standard 入库 / 拆散 / 命名注册 / FactorRunner 拓扑
+    排序的核心元信息, 不能用基类默认值含混混过. AST 扫描每个 BaseFactor 子类 body, 必须含
+    `origin = "research_replication" | "matrix_derived" | "self_built"` 字面量赋值.
+    """
+    try:
+        tree = ast.parse(source_code)
+    except SyntaxError:
+        return []  # 源码已 syntax error, 不在此处报
+    errors: list[str] = []
+    seen_origin_classes: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef):
+            for stmt in node.body:
+                if (isinstance(stmt, ast.Assign)
+                        and len(stmt.targets) == 1
+                        and isinstance(stmt.targets[0], ast.Name)
+                        and stmt.targets[0].id == "origin"):
+                    if isinstance(stmt.value, ast.Constant) and isinstance(stmt.value.value, str):
+                        seen_origin_classes.add(node.name)
+                    break
+                if (isinstance(stmt, ast.AnnAssign)
+                        and isinstance(stmt.target, ast.Name)
+                        and stmt.target.id == "origin"
+                        and stmt.value is not None
+                        and isinstance(stmt.value, ast.Constant)):
+                    seen_origin_classes.add(node.name)
+                    break
+    if factor_cls.__name__ not in seen_origin_classes:
+        errors.append(
+            f"{factor_cls.__name__} 必须在类体内显式声明 origin "
+            f"(取值 {sorted(ALLOWED_ORIGINS)}); 不允许走基类默认值"
+        )
     return errors
 
 
@@ -139,6 +184,11 @@ def _validate_class(factor_cls: type[BaseFactor]) -> list[str]:
     for name in REQUIRED_FIELDS:
         if not getattr(metadata, name):
             errors.append(f"缺少元信息字段: {name}")
+
+    if metadata.origin not in ALLOWED_ORIGINS:
+        errors.append(
+            f"origin={metadata.origin!r} 不在合法取值 {sorted(ALLOWED_ORIGINS)} 内"
+        )
 
     calc = getattr(factor_cls, "calc", None)
     if calc is None or calc is BaseFactor.calc:

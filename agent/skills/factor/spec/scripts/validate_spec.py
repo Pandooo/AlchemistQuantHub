@@ -134,6 +134,76 @@ def check_forward_bias_list(spec_md: str) -> list[tuple[str, str]]:
     return issues
 
 
+def check_matrix_derived_declaration(spec_md: str, spec_path: Path) -> list[tuple[str, str]]:
+    """v2: §2.8 matrix-derived 因子声明条件触发校验.
+
+    触发: factor.py 中存在 origin='matrix_derived' 的 Factor 类 →
+    强制 SPEC 必须有 §2.8 + 每个 matrix_derived 因子在 §2.8 中列出.
+    """
+    issues: list[tuple[str, str]] = []
+    # 找 factor.py (same dir / exploration/)
+    factor_py_candidates = [
+        spec_path.parent / "factor.py",
+        spec_path.parent / "exploration" / "factor.py",
+    ]
+    factor_py = next((p for p in factor_py_candidates if p.exists()), None)
+    if factor_py is None:
+        return []  # 无 factor.py, 不触发
+
+    factor_src = factor_py.read_text(encoding="utf-8")
+    # AST 扫 matrix_derived 类
+    try:
+        import ast
+        tree = ast.parse(factor_src)
+    except SyntaxError:
+        issues.append(("WARN", f"factor.py 解析失败, 跳过 §2.8 校验"))
+        return issues
+
+    matrix_derived_codes: list[str] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.ClassDef):
+            continue
+        origin_val: str | None = None
+        factor_code_val: str | None = None
+        for stmt in node.body:
+            if (isinstance(stmt, ast.Assign)
+                    and len(stmt.targets) == 1
+                    and isinstance(stmt.targets[0], ast.Name)
+                    and isinstance(stmt.value, ast.Constant)
+                    and isinstance(stmt.value.value, str)):
+                if stmt.targets[0].id == "origin":
+                    origin_val = stmt.value.value
+                elif stmt.targets[0].id == "factor_code":
+                    factor_code_val = stmt.value.value
+        if origin_val == "matrix_derived" and factor_code_val:
+            matrix_derived_codes.append(factor_code_val)
+
+    if not matrix_derived_codes:
+        return []  # 无 matrix_derived 类, 不触发
+
+    # 触发: 检查 SPEC §2.8 存在
+    has_section_28 = bool(re.search(r"^#{1,3}\s*(§\s*)?2\.8", spec_md, flags=re.MULTILINE))
+    if not has_section_28:
+        issues.append((
+            "FAIL",
+            f"factor.py 含 {len(matrix_derived_codes)} 个 origin='matrix_derived' 类 "
+            f"({matrix_derived_codes[:3]}{'...' if len(matrix_derived_codes) > 3 else ''}), "
+            f"必须在 SPEC §2.8 声明 (参 templates/matrix_derived_declaration.md)"
+        ))
+        return issues
+
+    # 检查每个 matrix_derived factor_code 是否在 §2.8 中列出
+    # 简化: 在 SPEC 全文中查 factor_code (大写)
+    missing = [c for c in matrix_derived_codes if c not in spec_md]
+    if missing:
+        issues.append((
+            "FAIL",
+            f"§2.8 中缺以下 matrix_derived 因子声明: {missing[:5]}"
+            f"{'...' if len(missing) > 5 else ''}"
+        ))
+    return issues
+
+
 def check_matrix_references(spec_md: str) -> list[tuple[str, str]]:
     """§5 数据合约引用的 matrix 名能在 MatrixCatalog 找到 (软警告)."""
     issues: list[tuple[str, str]] = []
@@ -180,6 +250,7 @@ def main() -> None:
     all_issues.extend(check_anchors_43(spec_md))
     all_issues.extend(check_forward_bias_list(spec_md))
     all_issues.extend(check_matrix_references(spec_md))
+    all_issues.extend(check_matrix_derived_declaration(spec_md, spec_path))
 
     fails = [i for i in all_issues if i[0] == "FAIL"]
     warns = [i for i in all_issues if i[0] == "WARN"]

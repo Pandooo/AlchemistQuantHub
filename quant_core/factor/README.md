@@ -24,7 +24,7 @@ P1 (LLM 不直接做计算) + P3 (cache 子目录式 + parquet) + P5 (research /
 | `registry.py` | **因子注册器** (扫盘 + catalog) | `FactorRegistry` / `FactorEntry` / `load_factor_class` / `load_factor_classes` / `load_factor_module` |
 | `validators.py` | 合规校验 (AST 安全 + 元信息 + 签名) | `validate_factor` |
 | `templates.py` | 新建因子骨架单一源 (单 / 多因子模式) | `DEFAULT_TEMPLATE` / `MULTI_FACTOR_*` / `render_default_template` / `render_multi_factor_template` |
-| `cache.py` | 回放缓存 (sha-key, parquet) | `ReplayCache` / `ReplayCacheEntry` (别名 `FactorValueCache`) |
+| `cache.py` | 回放缓存 (sha-key, parquet) | `ReplayCache` / `ReplayCacheEntry` |
 | `dependency_graph.py` | 依赖图 + SPEC.md 解析 + 循环检测 | `FactorDependencyGraph` / `CacheRef` / `parse_factor_spec_data_env` / `build_graph_from_registry` / `assert_factor_no_self_loop` |
 | `ops/` | **算子公式库** (34 个 markdown, 无代码封装, P8) | `ops/catalog.yaml` + `ops/operators/*.md` |
 | `__init__.py` | 统一导出 | 上述全部 |
@@ -277,7 +277,7 @@ classes = load_factor_classes(path)
 | `runner.FactorRunner` | 端到端因子执行: 逐日 calc + 多 horizon IC + 分组 + ReplayCache + 8 字段产物 |
 | `execute.execute_factor` | BaseFactor 严格逐 bar 物理切片, calc 必返 Series |
 | `data.adapter.MatrixAdapter` (loader) | matrix-only 数据访问入口 (含 PIT 重采样能力, 2026-05-12 后) |
-| `cache.ReplayCache` (别名 FactorValueCache) | 内容寻址 parquet cache, 落点 `_replay/*.parquet` (P3) |
+| `cache.ReplayCache` | 内容寻址 parquet cache, 落点 `_replay/*.parquet` (P3) |
 | `registry.load_factor_module` / `load_factor_class` | 动态 import factor.py, 不污染 sys.modules |
 | `data.materialization.materialize` | matrix 物化为热 parquet 缓存 |
 | `data.universe.Universe.members_for_date(s)` | matrix-only 股票池, 成员 matrix 落地后激活 |

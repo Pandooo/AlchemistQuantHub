@@ -70,7 +70,7 @@ produces:
    - 单行快照 (无 date_col) → OV
    - 单时序 (date+asset+1 field) → OTV
    - 多 level 主键 (date+index_code+member_code) → OOTV
-   - 一日多记录 (date+time+asset) → OTTV
+   - 日内高频时点 / 一日多记录 (1min/5min/异动) → OTTV (单 DatetimeIndex)
    - 多 indicator (date+asset+多 fields, 财报场景) → OTIV
 3. agent 用 ParquetPartitionLoader 加载 raw 全量分区 (★ 不切回测区间)
 4. agent 调 quant_core.data.adapter.raw_to_matrix.convert(raw_df, ...)
@@ -137,7 +137,7 @@ print(df.shape)  # (T, N) 全量
 raw_df 是否含 date_col?
 ├─ 否 → OV (无时序快照, 例: 股票中文名)
 └─ 是 → 是否含 time/datetime 列 (一日多记录)?
-        ├─ 是 → OTTV (例: 涨跌停异动, 二级 index)
+        ├─ 是 → OTTV (例: 1min K 线 / 涨跌停异动; 单 DatetimeIndex 合并 date+time)
         └─ 否 → 主键是 (date, asset) 还是 (date, level0, level1)?
                 ├─ (date, asset) + 单 field → OTV (例: close)
                 ├─ (date, asset) + 多 field → OTIV (例: 财报多指标, 拆多 OTV)
@@ -283,7 +283,7 @@ rec = updater.update(
 | 形态 | View | 典型查询 |
 |---|---|---|
 | OOTV | `OOTVView(df).members_at(date, level0)` | 取 HS300 在某日的成分权重 |
-| OTTV | `OTTVView(df).events_on(date)` | 取某日所有涨跌停事件 |
+| OTTV | `OTTVView(df).events_on(date)` 或 `df.loc[date]` | 取某日所有分钟数据 / 异动事件 |
 | OTIV | `OTIVView.discover(base_name).indicator(name)` | 取 ricequant 财报 revenue 单 indicator |
 | ★ PIT | `PointInTimeView(df).latest_visible(obs_date, value_col)` | 财报防未来信息 (按 announce_date 切) |
 
@@ -300,16 +300,26 @@ weights = v.members_at("2024-12-31", "000300.XSHG")
 # → Series {'600519.XSHG': 0.05, '000001.XSHE': 0.04, ...}
 ```
 
-### 8.2 OTTV: 一日多事件
+### 8.2 OTTV: 日内高频时点 / 一日多事件
+
+★ 2026-05-12 起 OTTV 使用单 DatetimeIndex (合并 date+time), 不再 MultiIndex.
+可直接用 pandas partial datetime indexing 取某日数据.
 
 ```python
 from quant_core.data.views import OTTVView
 
-df = MatrixAdapter().get_matrix("tushare_cn_eq_stock_event_intraday_anomaly")
-v = OTTVView(df)
+# 1min K 线
+df = MatrixAdapter().get_matrix("manual_cn_eq_stock_quote_1m_2023_close",
+                                 start="2023-10-30", end="2023-10-31")
+# df.index 是 DatetimeIndex (分钟级)
 
-events = v.events_on("2024-01-15")
-intraday = v.intraday_at("2024-01-15", "09:30")
+v = OTTVView(df)
+day = v.events_on("2023-10-30")            # 当日 241 分钟全数据
+snap = v.intraday_at("2023-10-30", "09:30:00")  # 9:30 时刻横截面 Series
+
+# 也可直接用 pandas
+sub = df.loc["2023-10-30"]                 # partial datetime indexing
+am = df.between_time("09:30", "11:30")     # 上午段
 ```
 
 ### 8.3 OTIV: 多 indicator 财报

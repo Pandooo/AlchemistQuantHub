@@ -1,0 +1,1314 @@
+#!/usr/bin/env python3
+"""Wind 金融数据库一键导出脚本（自包含，单文件部署）。
+
+> AQH 内置 (2026-05-12 从 AlchemistAutoQuant 物理迁移)
+> 配套位置: agent/plugins/auto-data/skills/wind/scripts/wind_export.py
+> 本机导入侧: agent/plugins/auto-data/skills/wind/scripts/wind_import.py + wind_merge_incr.py
+> 远端导出 → 邮件搬运 tar.gz → AQH 本地 wind_import → .data/raw/wind/
+
+将此文件复制到 Wind 数据库 (Oracle 11.x) 可达的环境中执行 (非 AQH 本机)。
+Oracle → parquet (zstd) → tar.gz → ≤48MB 分片 → 邮件搬运。
+
+Wind 表直接包含 S_INFO_WINDCODE，无需 JOIN SecuMain，SQL 均为简单 SELECT。
+
+依赖 (仅在远端 Oracle 服务器侧): pip install oracledb sqlalchemy pandas pyarrow
+
+用法:
+    python3 wind_export.py --list
+    python3 wind_export.py --only stock_basic eod_prices bs is cf
+    python3 wind_export.py --only bs is cf --year-start 2015
+    python3 wind_export.py --dry-run --only stock_basic
+    python3 wind_export.py --max-mb 40
+
+    # 增量模式 — 仅导出最近 N 天 (默认 10):
+    python3 wind_export.py --incremental
+    python3 wind_export.py -i 30                         # 最近 30 天
+    python3 wind_export.py -i 30 --only eod_prices bs is cf
+    # 注: year_range 类型 (TRADE_DT VARCHAR8) 走 TRADE_DT >= TO_CHAR(SYSDATE-N,'YYYYMMDD') 真正增量
+    #     year_substr 类型 (REPORT_PERIOD 报告期) 退化为重拉本年, 因为财报数据按报告期编排
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import shutil
+import sys
+import tarfile
+import time
+import traceback
+from datetime import datetime
+from pathlib import Path
+
+import pandas as pd
+
+# =============================================================================
+# 配置区
+# =============================================================================
+# Oracle Thick Mode (需要 Oracle Instant Client)
+ORACLE_CLIENT_DIR = None  # 如需指定: "/path/to/oracle/client"
+
+# Wind 数据库连接 (Oracle 11.x)
+CONN_STR = ("oracle+oracledb://wind:wind@"
+            "(DESCRIPTION ="
+            "(ADDRESS = (PROTOCOL = TCP)(HOST = 10.70.36.17)(PORT = 1521))"
+            "(CONNECT_DATA =(SERVER = DEDICATED)(SERVICE_NAME = windadg)))")
+
+
+# 年份范围 (时序数据按年导出)
+YEAR_START = 1990
+YEAR_END = datetime.now().year + 1
+
+# 输出
+OUTPUT_DIR = Path("./wind_packages")
+STAGING_DIR = Path("./wind_staging")
+MAX_MB = 48  # 每包上限 (MB)，留 2MB headroom
+
+_INCR_META: dict[str, dict] = {}  # 增量元数据 (export_incremental 填充, create_manifest 读取)
+
+# Wind 内部管理字段 — 导出时剔除 (大小写不敏感)
+WIND_DROP_COLS = {"OBJECT_ID", "OPDATE", "OPMODE", "SEC_ID"}
+
+# VARCHAR(8) 日期列后缀 — 自动转 datetime
+DATE_COL_SUFFIXES = ("_DT", "_DATE", "_LISTDATE", "_DELISTDATE")
+
+
+# =============================================================================
+# 工具函数
+# =============================================================================
+def _convert_dates(df: pd.DataFrame) -> pd.DataFrame:
+    """将 Wind VARCHAR(8) 'YYYYMMDD' 日期列转为 datetime。"""
+    for col in df.columns:
+        col_upper = col.upper()
+        if any(col_upper.endswith(sfx) for sfx in DATE_COL_SUFFIXES):
+            if df[col].dtype == object:
+                df[col] = pd.to_datetime(df[col], format="%Y%m%d", errors="coerce")
+    return df
+
+
+# =============================================================================
+# SQL 定义
+# =============================================================================
+def _sql_stock_basic():
+    # 注: IS_PROFITLISTING 在部分 Wind 库版本未上线 (ORA-00904), 已移除以保证兼容性。
+    # 该字段语义: 判断证券上市时是否已实现盈利 (0/1), 不影响主流程。
+    return """
+SELECT S_INFO_WINDCODE, S_INFO_CODE, S_INFO_NAME, S_INFO_COMPNAME, S_INFO_COMPNAMEENG,
+       S_INFO_EXCHMARKET, S_INFO_LISTBOARD, IS_SHSC,
+       S_INFO_LISTDATE, S_INFO_DELISTDATE,
+       S_INFO_PINYIN, CRNCY_CODE, S_INFO_COMPCODE
+FROM AShareDescription
+ORDER BY S_INFO_WINDCODE"""
+
+
+def _sql_eod_prices():
+    return """
+SELECT S_INFO_WINDCODE, TRADE_DT,
+       S_DQ_PRECLOSE, S_DQ_OPEN, S_DQ_HIGH, S_DQ_LOW, S_DQ_CLOSE,
+       S_DQ_CHANGE, S_DQ_PCTCHANGE, S_DQ_VOLUME, S_DQ_AMOUNT,
+       S_DQ_ADJPRECLOSE, S_DQ_ADJOPEN, S_DQ_ADJHIGH, S_DQ_ADJLOW,
+       S_DQ_ADJCLOSE, S_DQ_ADJFACTOR, S_DQ_AVGPRICE,
+       S_DQ_TRADESTATUS, S_DQ_TRADESTATUSCODE, S_DQ_LIMIT, S_DQ_STOPPING
+FROM AShareEODPrices
+WHERE TRADE_DT >= :year_start AND TRADE_DT <= :year_end
+ORDER BY S_INFO_WINDCODE, TRADE_DT"""
+
+
+def _sql_bs():
+    return """
+SELECT * FROM AShareBalanceSheet
+WHERE SUBSTR(REPORT_PERIOD, 1, 4) = :year
+ORDER BY S_INFO_WINDCODE, REPORT_PERIOD, STATEMENT_TYPE"""
+
+
+def _sql_is():
+    return """
+SELECT * FROM AShareIncome
+WHERE SUBSTR(REPORT_PERIOD, 1, 4) = :year
+ORDER BY S_INFO_WINDCODE, REPORT_PERIOD, STATEMENT_TYPE"""
+
+
+def _sql_cf():
+    return """
+SELECT * FROM AShareCashFlow
+WHERE SUBSTR(REPORT_PERIOD, 1, 4) = :year
+ORDER BY S_INFO_WINDCODE, REPORT_PERIOD, STATEMENT_TYPE"""
+
+
+def _sql_fin_indicator():
+    return """
+SELECT * FROM AShareFinancialIndicator
+WHERE SUBSTR(REPORT_PERIOD, 1, 4) = :year
+ORDER BY S_INFO_WINDCODE, REPORT_PERIOD"""
+
+
+def _sql_eod_derivative():
+    return """
+SELECT * FROM AShareEODDerivativeIndicator
+WHERE TRADE_DT >= :year_start AND TRADE_DT <= :year_end
+ORDER BY S_INFO_WINDCODE, TRADE_DT"""
+
+
+def _sql_fin_derivative():
+    """A股财务衍生指标 (AShareFinancialderivative) — 含 FCFF/FCFE/EBIT/营运资金等。
+
+    表 DDL 关键点（与 bs/is/cf 不同）:
+    - 无 REPORT_PERIOD 字段，用 ENDDATE VARCHAR2(8) 作为截止日期
+    - 无 S_INFO_WINDCODE，仅有 S_INFO_COMPCODE (VARCHAR2(10))，本地 JOIN stock_basic 取 wind_code
+    - INTERVAL_LENGTH 区分报告期类型 (3/6/9/12 → 季/中/三季/年报)
+    - 物理主键 OBJECT_ID，语义唯一键 COMPCODE+BEGINDATE+ENDDATE+STATEMENT_TYPE+REPORT_TYPE
+    """
+    return """
+SELECT * FROM AShareFinancialderivative
+WHERE SUBSTR(ENDDATE, 1, 4) = :year
+ORDER BY S_INFO_COMPCODE, ENDDATE, STATEMENT_TYPE, REPORT_TYPE"""
+
+
+def _sql_capitalization():
+    return """
+SELECT * FROM AShareCapitalization
+ORDER BY S_INFO_WINDCODE, CHANGE_DT"""
+
+
+def _sql_freefloat():
+    return """
+SELECT * FROM AShareFreeFloat
+ORDER BY S_INFO_WINDCODE, CHANGE_DT"""
+
+
+def _sql_dividend():
+    return """
+SELECT * FROM AShareDividend
+ORDER BY S_INFO_WINDCODE, EX_DATE"""
+
+
+def _sql_industries():
+    return """
+SELECT * FROM AShareIndustriesClass
+ORDER BY S_INFO_WINDCODE, ENTRY_DT"""
+
+
+def _sql_consensus():
+    return """
+SELECT * FROM AShareConsensusData
+WHERE SUBSTR(EST_DT, 1, 4) = :year
+ORDER BY S_INFO_WINDCODE, EST_DT, EST_REPORT_DT"""
+
+
+def _sql_profit_express():
+    return """
+SELECT * FROM AShareProfitExpress
+WHERE SUBSTR(REPORT_PERIOD, 1, 4) = :year
+ORDER BY S_INFO_WINDCODE, REPORT_PERIOD"""
+
+
+def _sql_profit_notice():
+    return """
+SELECT * FROM AShareProfitNotice
+WHERE SUBSTR(S_PROFITNOTICE_PERIOD, 1, 4) = :year
+ORDER BY S_INFO_WINDCODE, S_PROFITNOTICE_DATE, S_PROFITNOTICE_PERIOD"""
+
+
+def _sql_index_basic():
+    return """
+SELECT * FROM AIndexDescription
+ORDER BY S_INFO_WINDCODE"""
+
+
+def _sql_index_eod():
+    return """
+SELECT * FROM AIndexEODPrices
+WHERE TRADE_DT >= :year_start AND TRADE_DT <= :year_end
+ORDER BY S_INFO_WINDCODE, TRADE_DT"""
+
+
+def _sql_index_members():
+    return """
+SELECT * FROM AIndexMembers
+ORDER BY S_INFO_WINDCODE, S_CON_WINDCODE"""
+
+
+def _sql_index_valuation():
+    return """
+SELECT * FROM AIndexValuation
+WHERE TRADE_DT >= :year_start AND TRADE_DT <= :year_end
+ORDER BY S_INFO_WINDCODE, TRADE_DT"""
+
+
+def _sql_index_eod_wanda():
+    """万得全A (881001.WI) 日行情 + 总市值 — tech_score_timing / bond_multifactor_timing 用。
+
+    行情来自 AIndexWindIndustriesEOD，总市值 LEFT JOIN AIndexValuation.MV_TOTAL。
+    换手率 = s_dq_amount / mv_total。
+    """
+    return """
+SELECT a.S_INFO_WINDCODE, a.TRADE_DT,
+       a.S_DQ_PRECLOSE, a.S_DQ_OPEN, a.S_DQ_HIGH, a.S_DQ_LOW, a.S_DQ_CLOSE,
+       a.S_DQ_CHANGE, a.S_DQ_PCTCHANGE, a.S_DQ_VOLUME, a.S_DQ_AMOUNT,
+       b.MV_TOTAL
+FROM AIndexWindIndustriesEOD a
+LEFT JOIN AIndexValuation b
+  ON a.S_INFO_WINDCODE = b.S_INFO_WINDCODE AND a.TRADE_DT = b.TRADE_DT
+WHERE a.S_INFO_WINDCODE = '881001.WI'
+  AND a.TRADE_DT >= :year_start AND a.TRADE_DT <= :year_end
+ORDER BY a.TRADE_DT"""
+
+
+def _sql_hk_stock_basic():
+    """港股基本信息 (HKShareDescription) — OV 结构，直接含 S_INFO_WINDCODE。"""
+    return """
+SELECT * FROM HKShareDescription
+ORDER BY S_INFO_WINDCODE"""
+
+
+def _sql_hk_bs():
+    """港股资产负债表 (HKGSDBalanceSheet).
+
+    主键: S_INFO_COMPCODE + REPORT_PERIOD + REPORT_TYPE + STATEMENT_TYPE
+    注意: 无 S_INFO_WINDCODE, 下游 JOIN hk_eq_stock_basicinfo 取 wind_code.
+    """
+    return """
+SELECT * FROM HKGSDBalanceSheet
+WHERE SUBSTR(REPORT_PERIOD, 1, 4) = :year
+ORDER BY S_INFO_COMPCODE, REPORT_PERIOD, REPORT_TYPE, STATEMENT_TYPE"""
+
+
+def _sql_hk_is():
+    """港股损益表 (HKGSDIncome).
+
+    主键: S_INFO_COMPCODE + BEGIN_DT + END_DT + REPORT_TYPE + STATEMENT_TYPE
+    按 END_DT 年份切分. 无 S_INFO_WINDCODE.
+    """
+    return """
+SELECT * FROM HKGSDIncome
+WHERE SUBSTR(END_DT, 1, 4) = :year
+ORDER BY S_INFO_COMPCODE, END_DT, REPORT_TYPE, STATEMENT_TYPE"""
+
+
+def _sql_hk_cf():
+    """港股现金流量表 (HKGSDCashFlow).
+
+    主键: S_INFO_COMPCODE + BEGIN_DT + END_DT + REPORT_TYPE + STATEMENT_TYPE
+    按 END_DT 年份切分. 无 S_INFO_WINDCODE.
+    """
+    return """
+SELECT * FROM HKGSDCashFlow
+WHERE SUBSTR(END_DT, 1, 4) = :year
+ORDER BY S_INFO_COMPCODE, END_DT, REPORT_TYPE, STATEMENT_TYPE"""
+
+
+def _sql_fund_basic():
+    return """
+SELECT * FROM ChinaMutualFundDescription
+ORDER BY F_INFO_WINDCODE"""
+
+
+def _sql_fund_nav():
+    return """
+SELECT * FROM ChinaMutualFundNAV
+WHERE PRICE_DATE >= :year_start AND PRICE_DATE <= :year_end
+ORDER BY F_INFO_WINDCODE, PRICE_DATE"""
+
+
+def _sql_fund_stock_portfolio():
+    return """
+SELECT * FROM ChinaMutualFundStockPortfolio
+WHERE SUBSTR(F_PRT_ENDDATE, 1, 4) = :year
+ORDER BY S_INFO_WINDCODE, F_PRT_ENDDATE, S_INFO_STOCKWINDCODE"""
+
+
+def _sql_fund_asset_portfolio():
+    return """
+SELECT * FROM ChinaMutualFundAssetPortfolio
+WHERE SUBSTR(F_PRT_ENDDATE, 1, 4) = :year
+ORDER BY S_INFO_WINDCODE, F_PRT_ENDDATE"""
+
+
+def _sql_stock_moneyflow_1d():
+    """A股资金流向 (AShareMoneyFlow) — 按年导出, 含主动买卖 *_ACT 字段.
+
+    字段说明:
+    - BUY/SELL_VALUE_*_ORDER 系列: 买卖金额 (万元), 含主动+被动
+    - BUY/SELL_VALUE_*_ORDER_ACT 系列: 买卖金额 (万元), 仅主动委买 (口径 C 核心)
+    - BUY/SELL_VOLUME_*_ORDER 系列: 成交量 (手), 含主动+被动
+    - BUY/SELL_VOLUME_*_ORDER_ACT 系列: 成交量 (万股), 仅主动 (单位与基础不同!)
+    - TOT_VOLUME_BID / TOT_VOLUME_ASK 有值率 0%, 已排除
+    - OBJECT_ID / OPDATE / OPMODE / SEC_ID 由 _post_process 自动剔除
+
+    主键: S_INFO_WINDCODE + TRADE_DT
+    分区: by_year (按 TRADE_DT 年份, year_range 方案)
+    数据量: ~120万行/年
+    """
+    return """
+SELECT S_INFO_WINDCODE, TRADE_DT,
+       BUY_VALUE_EXLARGE_ORDER,    SELL_VALUE_EXLARGE_ORDER,
+       BUY_VALUE_LARGE_ORDER,      SELL_VALUE_LARGE_ORDER,
+       BUY_VALUE_MED_ORDER,        SELL_VALUE_MED_ORDER,
+       BUY_VALUE_SMALL_ORDER,      SELL_VALUE_SMALL_ORDER,
+       BUY_VOLUME_EXLARGE_ORDER,   SELL_VOLUME_EXLARGE_ORDER,
+       BUY_VOLUME_LARGE_ORDER,     SELL_VOLUME_LARGE_ORDER,
+       BUY_VOLUME_MED_ORDER,       SELL_VOLUME_MED_ORDER,
+       BUY_VOLUME_SMALL_ORDER,     SELL_VOLUME_SMALL_ORDER,
+       TRADES_COUNT,
+       BUY_TRADES_EXLARGE_ORDER,   SELL_TRADES_EXLARGE_ORDER,
+       BUY_TRADES_LARGE_ORDER,     SELL_TRADES_LARGE_ORDER,
+       BUY_TRADES_MED_ORDER,       SELL_TRADES_MED_ORDER,
+       BUY_TRADES_SMALL_ORDER,     SELL_TRADES_SMALL_ORDER,
+       VOLUME_DIFF_SMALL_TRADER,       VOLUME_DIFF_SMALL_TRADER_ACT,
+       VOLUME_DIFF_MED_TRADER,         VOLUME_DIFF_MED_TRADER_ACT,
+       VOLUME_DIFF_LARGE_TRADER,       VOLUME_DIFF_LARGE_TRADER_ACT,
+       VOLUME_DIFF_INSTITUTE,          VOLUME_DIFF_INSTITUTE_ACT,
+       VALUE_DIFF_SMALL_TRADER,        VALUE_DIFF_SMALL_TRADER_ACT,
+       VALUE_DIFF_MED_TRADER,          VALUE_DIFF_MED_TRADER_ACT,
+       VALUE_DIFF_LARGE_TRADER,        VALUE_DIFF_LARGE_TRADER_ACT,
+       VALUE_DIFF_INSTITUTE,           VALUE_DIFF_INSTITUTE_ACT,
+       S_MFD_INFLOWVOLUME,             NET_INFLOW_RATE_VOLUME,
+       S_MFD_INFLOW_OPENVOLUME,        OPEN_NET_INFLOW_RATE_VOLUME,
+       S_MFD_INFLOW_CLOSEVOLUME,       CLOSE_NET_INFLOW_RATE_VOLUME,
+       S_MFD_INFLOW,                   NET_INFLOW_RATE_VALUE,
+       S_MFD_INFLOW_OPEN,              OPEN_NET_INFLOW_RATE_VALUE,
+       S_MFD_INFLOW_CLOSE,             CLOSE_NET_INFLOW_RATE_VALUE,
+       MONEYFLOW_PCT_VOLUME,           OPEN_MONEYFLOW_PCT_VOLUME,
+       CLOSE_MONEYFLOW_PCT_VOLUME,     MONEYFLOW_PCT_VALUE,
+       OPEN_MONEYFLOW_PCT_VALUE,       CLOSE_MONEYFLOW_PCT_VALUE,
+       S_MFD_INFLOWVOLUME_LARGE_ORDER, NET_INFLOW_RATE_VOLUME_L,
+       S_MFD_INFLOW_LARGE_ORDER,       NET_INFLOW_RATE_VALUE_L,
+       MONEYFLOW_PCT_VOLUME_L,         MONEYFLOW_PCT_VALUE_L,
+       S_MFD_INFLOW_OPENVOLUME_L,      OPEN_NET_INFLOW_RATE_VOLUME_L,
+       S_MFD_INFLOW_OPEN_LARGE_ORDER,  OPEN_NET_INFLOW_RATE_VALUE_L,
+       OPEN_MONEYFLOW_PCT_VOLUME_L,    OPEN_MONEYFLOW_PCT_VALUE_L,
+       S_MFD_INFLOW_CLOSEVOLUME_L,     CLOSE_NET_INFLOW_RATE_VOLUME_L,
+       S_MFD_INFLOW_CLOSE_LARGE_ORDER, CLOSE_NET_INFLOW_RATE_VALU_L,
+       CLOSE_MONEYFLOW_PCT_VOLUME_L,   CLOSE_MONEYFLOW_PCT_VALUE_L,
+       BUY_VALUE_EXLARGE_ORDER_ACT,    SELL_VALUE_EXLARGE_ORDER_ACT,
+       BUY_VALUE_LARGE_ORDER_ACT,      SELL_VALUE_LARGE_ORDER_ACT,
+       BUY_VALUE_MED_ORDER_ACT,        SELL_VALUE_MED_ORDER_ACT,
+       BUY_VALUE_SMALL_ORDER_ACT,      SELL_VALUE_SMALL_ORDER_ACT,
+       BUY_VOLUME_EXLARGE_ORDER_ACT,   SELL_VOLUME_EXLARGE_ORDER_ACT,
+       BUY_VOLUME_LARGE_ORDER_ACT,     SELL_VOLUME_LARGE_ORDER_ACT,
+       BUY_VOLUME_MED_ORDER_ACT,       SELL_VOLUME_MED_ORDER_ACT,
+       BUY_VOLUME_SMALL_ORDER_ACT,     SELL_VOLUME_SMALL_ORDER_ACT
+FROM AShareMoneyFlow
+WHERE TRADE_DT >= :year_start AND TRADE_DT <= :year_end
+ORDER BY S_INFO_WINDCODE, TRADE_DT"""
+
+
+def _sql_opt_valuation_1d():
+    """中国期权估值 (WINDCHINAOPTIONVALUATION) + 合约静态 (CHINAOPTIONDESCRIPTION) JOIN — 按年导出.
+
+    设计目标: 一次性拿到每个期权合约每日的 IV + 5 希腊字母 + 理论价, 并绑定
+              合约静态信息 (行权价/到期日/认购认沽/标的系列). 用于 dim4 的 ATM
+              合约 IV 直取 + 精准 Delta 筛选, 取代 BSM 反算路径.
+
+    字段说明 (JOIN 后的宽表):
+    - TRADE_DT               交易日 (VARCHAR YYYYMMDD)
+    - S_INFO_WINDCODE        月合约 Wind 代码 (如 510050C2508M02950.SH)
+    - S_INFO_SCCODE          期权 Wind 代码 (标的系列, 如 510050.SH 对应 50ETF 期权系列)
+    - S_INFO_CALLPUT         合约类别 (1=认购/Call 2=认沽/Put, 待内网校验)
+    - S_INFO_STRIKEPRICE     行权价格
+    - S_INFO_MATURITYDATE    到期日 (YYYYMMDD)
+    - S_INFO_MONTH           交割月份 (YYYYMM)
+    - S_INFO_COUNIT          合约单位 (张/手对应的标的数量)
+    - ADJ_SIGN               合约调整标志 (A=已调整, 未调整为空)
+    - W_ANAL_UNDERLYINGIMPLIEDVOL  隐含波动率 (十进制, 单位待内网核验)
+    - THEORE_PRICE           理论价格
+    - W_ANAL_DELTA           Delta
+    - W_ANAL_GAMMA           Gamma
+    - W_ANAL_VEGA            Vega
+    - W_ANAL_THETA           Theta
+    - W_ANAL_RHO             Rho
+
+    主键: (wind_code, trade_dt)  -- 单合约单日唯一
+    分区: by_year (按 TRADE_DT 年份)
+    起始: 2015-02-09 (50ETF 期权上市首日, 与 gild opt_quote_1d 对齐)
+    数据量估算: ~300k 行/年 (ETF+股指期权合约数 × 年交易日)
+    """
+    return """
+SELECT
+    v.TRADE_DT                           AS trade_dt,
+    v.S_INFO_WINDCODE                    AS s_info_windcode,
+    d.S_INFO_SCCODE                      AS sccode,
+    d.S_INFO_NAME                        AS name,
+    d.S_INFO_CALLPUT                     AS callput,
+    d.S_INFO_STRIKEPRICE                 AS strike_price,
+    d.S_INFO_MATURITYDATE                AS maturity_date,
+    d.S_INFO_MONTH                       AS maturity_month,
+    d.S_INFO_FTDATE                      AS first_trade_date,
+    d.S_INFO_LASTTRADINGDATE             AS last_trading_date,
+    d.S_INFO_EXERCISINGEND               AS exercising_end,
+    d.S_INFO_EXCODE                      AS excode,
+    d.S_INFO_EXNAME                      AS exname,
+    d.S_INFO_COUNIT                      AS contract_unit,
+    d.ADJ_SIGN                           AS adj_sign,
+    v.W_ANAL_UNDERLYINGIMPLIEDVOL        AS iv,
+    v.THEORE_PRICE                       AS theore_price,
+    v.W_ANAL_DELTA                       AS delta,
+    v.W_ANAL_GAMMA                       AS gamma,
+    v.W_ANAL_VEGA                        AS vega,
+    v.W_ANAL_THETA                       AS theta,
+    v.W_ANAL_RHO                         AS rho
+FROM WIND.WINDCHINAOPTIONVALUATION v
+LEFT JOIN WIND.CHINAOPTIONDESCRIPTION d
+    ON v.S_INFO_WINDCODE = d.S_INFO_WINDCODE
+WHERE v.TRADE_DT >= :year_start AND v.TRADE_DT <= :year_end
+ORDER BY v.TRADE_DT, v.S_INFO_WINDCODE"""
+
+
+def _sql_opt_iv_1d():
+    """中国期权隐含波动率 (COPTIONIMPLIEDVOLATILITY) — 按年导出.
+
+    字段说明:
+    - CONTRACT_ID        期权合约内部 ID
+    - S_INFO_SCCODE      标准合约代码 (如 10000001.SH)
+    - VOLATILITY_TYPE    波动率类型 (NUMBER(9,0), 枚举待内网确认)
+    - TERM               期限字符串 (VARCHAR, 如 '30D' / '60D' / '90D')
+    - W_ANAL_UNDERLYINGIMPLIEDVOL  隐含波动率 (NUMBER(20,4), 单位待确认: 小数 or 百分比)
+    - APPLY_MODEL        定价模型 (VARCHAR, 枚举待内网确认)
+    - SOURCE1            数据来源 (VARCHAR, 枚举待内网确认)
+    - TRADE_DT           交易日 YYYYMMDD
+    - OBJECT_ID / OPDATE / OPMODE 由 _post_process 自动剔除
+
+    主键: (S_INFO_SCCODE, VOLATILITY_TYPE, TERM, TRADE_DT)
+    分区: by_year (按 TRADE_DT 年份, year_range 方案)
+    起始: 2015-02-09 (50ETF 期权上市首日)
+    数据量: 估算数万~数十万行/年 (取决于品种覆盖和 TERM×VOLATILITY_TYPE 组合数)
+    """
+    return """
+SELECT CONTRACT_ID, S_INFO_SCCODE, VOLATILITY_TYPE, TERM,
+       W_ANAL_UNDERLYINGIMPLIEDVOL, APPLY_MODEL, SOURCE1, TRADE_DT
+FROM WIND.COPTIONIMPLIEDVOLATILITY
+WHERE TRADE_DT >= :year_start AND TRADE_DT <= :year_end
+ORDER BY TRADE_DT, CONTRACT_ID, VOLATILITY_TYPE, TERM"""
+
+
+def _sql_margintrade():
+    """A股融资融券余量 (AShareMarginTrade) — 个股级日频, 2010-03-31 起.
+
+    用途:
+    - dim1 情绪维度账户数还原: 日频 S_MARGIN_TRADINGBALANCE 聚合全市场 -> M(t)
+      与 iFinD EDB 年度开立信用证券账户数 C(t) 做回归, 拟合日频账户数
+    - SPEC 2.2.1 S_MARGIN_PURCHWITHBORROWMONEY 因子直接消费 (全市场融资买入额)
+
+    字段口径 (Wind 原文注释):
+    - S_MARGIN_TRADINGBALANCE        融资余额(元)
+    - S_MARGIN_PURCHWITHBORROWMONEY  融资买入额(元)
+    - S_MARGIN_REPAYMENTTOBROKER     融资偿还额(元)
+    - S_MARGIN_SECLENDINGBALANCE     融券余额(元)
+    - S_MARGIN_SECLENDINGBALANCEVOL  融券余量(股)
+    - S_MARGIN_SALESOFBORROWEDSEC    融券卖出量(股)
+    - S_MARGIN_REPAYMENTOFBORROWSEC  融券偿还量(股)
+    - S_MARGIN_MARGINTRADEBALANCE    两融余额合计(元)
+
+    不纳入: 转融券(S_REFIN_*) 字段, 用途较窄且增加约 14 列宽度
+
+    主键: (wind_code, trade_dt)
+    分区: by_year (TRADE_DT 年度, year_range 方案)
+    """
+    return """
+SELECT S_INFO_WINDCODE, TRADE_DT,
+       S_MARGIN_TRADINGBALANCE,
+       S_MARGIN_PURCHWITHBORROWMONEY,
+       S_MARGIN_REPAYMENTTOBROKER,
+       S_MARGIN_SECLENDINGBALANCE,
+       S_MARGIN_SECLENDINGBALANCEVOL,
+       S_MARGIN_SALESOFBORROWEDSEC,
+       S_MARGIN_REPAYMENTOFBORROWSEC,
+       S_MARGIN_MARGINTRADEBALANCE
+FROM AShareMarginTrade
+WHERE TRADE_DT >= :year_start AND TRADE_DT <= :year_end
+ORDER BY S_INFO_WINDCODE, TRADE_DT"""
+
+
+def _sql_strange_trade():
+    """A股异动股票上榜 (ASHARESTRANGETRADE) — 全量快照, A股三所过滤。
+
+    注意:
+    - S_STRANGE_VOLUME 单位: 万股 (非手)
+    - S_STRANGE_BGDATE / ENDDATE 为 YYYYMMDD 字符串 (structurer 负责转 date)
+    - OBJECT_ID / OPDATE / OPMODE 由 _post_process 自动剔除
+    - 分区策略: 按 S_STRANGE_ENDDATE 年度分区 (structurer 层处理)
+    """
+    return """
+SELECT
+    S_INFO_WINDCODE,
+    S_STRANGE_BGDATE,
+    S_STRANGE_ENDDATE,
+    S_STRANGE_RANGE,
+    S_STRANGE_VOLUME,
+    S_STRANGE_AMOUNT,
+    S_STRANGE_TRADERNAME,
+    S_STRANGE_TRADERAMOUNT,
+    S_STRANGE_BUYAMOUNT,
+    S_STRANGE_SELLAMOUNT,
+    S_VARIANT_TYPE
+FROM WIND.ASHARESTRANGETRADE
+WHERE S_INFO_WINDCODE LIKE '%.SH'
+   OR S_INFO_WINDCODE LIKE '%.SZ'
+   OR S_INFO_WINDCODE LIKE '%.BJ'
+ORDER BY S_STRANGE_ENDDATE, S_INFO_WINDCODE"""
+
+
+# =============================================================================
+# 数据集注册表
+# =============================================================================
+# 参数方案:
+#   "year_range" — 传 year_start/year_end (VARCHAR 日期范围，如 TRADE_DT)
+#   "year_substr" — 传 year (SUBSTR 匹配，如 REPORT_PERIOD)
+DATASETS = {
+    "stock_basic": {
+        "desc": "A股基本信息 (AShareDescription)",
+        "type": "snapshot",
+        "sql_fn": _sql_stock_basic,
+        "path": "cn_eq_stock_basicinfo/all",
+    },
+    "eod_prices": {
+        "desc": "A股日行情 (AShareEODPrices, 25列, 131万/年)",
+        "type": "by_year",
+        "sql_fn": _sql_eod_prices,
+        "path": "cn_eq_stock_mktinfo_1d/{year}",
+        "params": "year_range",
+    },
+    "bs": {
+        "desc": "资产负债表 (AShareBalanceSheet)",
+        "type": "by_year",
+        "sql_fn": _sql_bs,
+        "path": "cn_eq_stock_fininfo/bs/MRQ/{year}",
+        "params": "year_substr",
+        "incr_pub_col": "ANN_DT",  # 增量按公告日, 含跨年披露的年报
+        "date_col": "report_period",
+    },
+    "is": {
+        "desc": "利润表 (AShareIncome)",
+        "type": "by_year",
+        "sql_fn": _sql_is,
+        "path": "cn_eq_stock_fininfo/is/MRQ/{year}",
+        "params": "year_substr",
+        "incr_pub_col": "ANN_DT",
+        "date_col": "report_period",
+    },
+    "cf": {
+        "desc": "现金流量表 (AShareCashFlow)",
+        "type": "by_year",
+        "sql_fn": _sql_cf,
+        "path": "cn_eq_stock_fininfo/cf/MRQ/{year}",
+        "params": "year_substr",
+        "incr_pub_col": "ANN_DT",
+        "date_col": "report_period",
+    },
+    "fin_indicator": {
+        "desc": "财务指标 (AShareFinancialIndicator)",
+        "type": "by_year",
+        "sql_fn": _sql_fin_indicator,
+        "path": "cn_eq_stock_finind/{year}",
+        "params": "year_substr",
+        "incr_pub_col": "ANN_DT",
+        "date_col": "report_period",
+    },
+    "eod_derivative": {
+        "desc": "估值指标 (AShareEODDerivativeIndicator)",
+        "type": "by_year",
+        "sql_fn": _sql_eod_derivative,
+        "path": "cn_eq_stock_valinfo/{year}",
+        "params": "year_range",
+        "chunksize": 300000,  # 流式读写，防止 OOM
+    },
+    "fin_derivative": {
+        "desc": "财务衍生指标 (AShareFinancialderivative, 含 FCFF/FCFE/EBIT/营运资金)",
+        "type": "by_year",
+        "sql_fn": _sql_fin_derivative,
+        "path": "cn_eq_stock_finderiv/{year}",
+        "params": "year_substr",
+        "incr_pub_col": "ANN_DT",
+        "date_col": "enddate",
+    },
+    "capitalization": {
+        "desc": "股本 (AShareCapitalization)",
+        "type": "snapshot",
+        "sql_fn": _sql_capitalization,
+        "path": "cn_eq_stock_capitalization/all",
+    },
+    "freefloat": {
+        "desc": "自由流通股本 (AShareFreeFloat)",
+        "type": "snapshot",
+        "sql_fn": _sql_freefloat,
+        "path": "cn_eq_stock_freefloat/all",
+    },
+    "dividend": {
+        "desc": "分红 (AShareDividend)",
+        "type": "snapshot",
+        "sql_fn": _sql_dividend,
+        "path": "cn_eq_stock_dividinfo/all",
+    },
+    "industries": {
+        "desc": "行业分类 (AShareIndustriesClass)",
+        "type": "snapshot",
+        "sql_fn": _sql_industries,
+        "path": "cn_eq_stock_industries/all",
+    },
+    "consensus": {
+        "desc": "一致预测汇总 (AShareConsensusData, 80+列, 91万/年)",
+        "type": "by_year",
+        "sql_fn": _sql_consensus,
+        "path": "cn_eq_stock_consensus/{year}",
+        "params": "year_substr",
+        "chunksize": 200000,  # 流式读写，防止 OOM
+        "incr_pub_col": "EST_DT",  # 预测发布日
+        "date_col": "est_dt",
+    },
+    "profit_express": {
+        "desc": "业绩快报 (AShareProfitExpress)",
+        "type": "by_year",
+        "sql_fn": _sql_profit_express,
+        "path": "cn_eq_stock_profitexpress/{year}",
+        "params": "year_substr",
+        "incr_pub_col": "ANN_DT",  # 公告日
+        "date_col": "report_period",
+    },
+    "profit_notice": {
+        "desc": "业绩预告 (AShareProfitNotice)",
+        "type": "by_year",
+        "sql_fn": _sql_profit_notice,
+        "path": "cn_eq_stock_profitnotice/{year}",
+        "params": "year_substr",
+        "incr_pub_col": "S_PROFITNOTICE_DATE",  # 预告发布日
+        "date_col": "s_profitnotice_period",
+    },
+    "index_basic": {
+        "desc": "指数基本信息 (AIndexDescription)",
+        "type": "snapshot",
+        "sql_fn": _sql_index_basic,
+        "path": "cn_eq_index_basicinfo/all",
+    },
+    "index_eod": {
+        "desc": "指数日行情 (AIndexEODPrices)",
+        "type": "by_year",
+        "sql_fn": _sql_index_eod,
+        "path": "cn_eq_index_mktinfo_1d/{year}",
+        "params": "year_range",
+    },
+    "index_members": {
+        "desc": "指数成分 (AIndexMembers)",
+        "type": "snapshot",
+        "sql_fn": _sql_index_members,
+        "path": "cn_eq_index_members/all",
+    },
+    "index_valuation": {
+        "desc": "指数估值 (AIndexValuation)",
+        "type": "by_year",
+        "sql_fn": _sql_index_valuation,
+        "path": "cn_eq_index_valinfo/{year}",
+        "params": "year_range",
+    },
+    "index_eod_wanda": {
+        "desc": "万得全A日行情+总市值 (881001.WI, tech_score_timing/bond_multifactor_timing用)",
+        "type": "by_year",
+        "sql_fn": _sql_index_eod_wanda,
+        "path": "cn_eq_index_wanda/{year}",
+        "params": "year_range",
+    },
+    "hk_stock_basic": {
+        "desc": "港股基本信息 (HKShareDescription, 含 compcode JOIN 键)",
+        "type": "snapshot",
+        "sql_fn": _sql_hk_stock_basic,
+        "path": "hk_eq_stock_basicinfo/all",
+    },
+    "hk_bs": {
+        "desc": "港股资产负债表 (HKGSDBalanceSheet, 1.09万/年, 74列, 保留 object_id 区分多版本)",
+        "type": "by_year",
+        "sql_fn": _sql_hk_bs,
+        "path": "hk_eq_stock_fininfo/bs/MRQ/{year}",
+        "params": "year_substr",
+        "preserve_cols": ["OBJECT_ID"],  # 源端同业务键多版本, 保留物理主键
+    },
+    "hk_is": {
+        "desc": "港股损益表 (HKGSDIncome, 1.26万/年, 68列, 保留 object_id 区分多版本)",
+        "type": "by_year",
+        "sql_fn": _sql_hk_is,
+        "path": "hk_eq_stock_fininfo/is/MRQ/{year}",
+        "params": "year_substr",
+        "preserve_cols": ["OBJECT_ID"],
+    },
+    "hk_cf": {
+        "desc": "港股现金流量表 (HKGSDCashFlow, 0.80万/年, 35列, 保留 object_id 区分多版本)",
+        "type": "by_year",
+        "sql_fn": _sql_hk_cf,
+        "path": "hk_eq_stock_fininfo/cf/MRQ/{year}",
+        "params": "year_substr",
+        "preserve_cols": ["OBJECT_ID"],
+    },
+    "fund_basic": {
+        "desc": "基金基本信息 (ChinaMutualFundDescription)",
+        "type": "snapshot",
+        "sql_fn": _sql_fund_basic,
+        "path": "cn_fund_basicinfo/all",
+    },
+    "fund_nav": {
+        "desc": "基金净值 (ChinaMutualFundNAV)",
+        "type": "by_year",
+        "sql_fn": _sql_fund_nav,
+        "path": "cn_fund_nav/{year}",
+        "params": "year_range",
+    },
+    "fund_stock_portfolio": {
+        "desc": "基金股票持仓 (ChinaMutualFundStockPortfolio)",
+        "type": "by_year",
+        "sql_fn": _sql_fund_stock_portfolio,
+        "path": "cn_fund_stock_portfolio/{year}",
+        "params": "year_substr",
+    },
+    "fund_asset_portfolio": {
+        "desc": "基金资产配置 (ChinaMutualFundAssetPortfolio)",
+        "type": "by_year",
+        "sql_fn": _sql_fund_asset_portfolio,
+        "path": "cn_fund_asset_portfolio/{year}",
+        "params": "year_substr",
+    },
+    "stock_moneyflow_1d": {
+        "desc": "A股资金流向 (AShareMoneyFlow, 约90列, 含*_ACT主动字段, ~120万/年, 口径C实验用)",
+        "type": "by_year",
+        "sql_fn": _sql_stock_moneyflow_1d,
+        "path": "cn_eq_stock_moneyflow_1d/{year}",
+        "params": "year_range",
+        "chunksize": 200000,  # 流式读写防 OOM (90列×120万行约 2GB/年内存)
+    },
+    "strange_trade": {
+        "desc": "A股异动上榜 (ASHARESTRANGETRADE, 全量快照, 按ENDDATE年度分区由structurer处理)",
+        "type": "snapshot",
+        "sql_fn": _sql_strange_trade,
+        # 导出为单一全量文件, structurer 负责按 s_strange_enddate 年度拆分
+        "path": "cn_eq_strange_trade_1d_raw/all",
+    },
+    "margintrade": {
+        "desc": "A股融资融券余量 (AShareMarginTrade, 2010-03-31+, 个股日频)",
+        "type": "by_year",
+        "sql_fn": _sql_margintrade,
+        "path": "cn_eq_margin_1d/{year}",
+        "params": "year_range",
+    },
+    "opt_iv_1d": {
+        "desc": "中国期权隐含波动率 (COPTIONIMPLIEDVOLATILITY, 2015-02-09+, ETF期权+股指期权)",
+        "type": "by_year",
+        "sql_fn": _sql_opt_iv_1d,
+        "path": "cn_eq_opt_iv_1d/{year}",
+        "params": "year_range",
+    },
+    "opt_valuation_1d": {
+        "desc": "中国期权每日估值+合约静态 (WINDCHINAOPTIONVALUATION JOIN CHINAOPTIONDESCRIPTION, IV+5 Greeks+理论价+行权价/到期日, 2015-02-09+)",
+        "type": "by_year",
+        "sql_fn": _sql_opt_valuation_1d,
+        "path": "cn_eq_opt_valuation_1d/{year}",
+        "params": "year_range",
+    },
+}
+
+
+# =============================================================================
+# 导出引擎
+# =============================================================================
+def _save_parquet(df: pd.DataFrame, path: Path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        df.to_parquet(path, engine="pyarrow", compression="zstd", index=False)
+    except Exception:
+        try:
+            df.to_parquet(path, engine="pyarrow", compression="gzip", index=False)
+        except Exception:
+            df.to_parquet(path, compression="snappy", index=False)
+
+
+def _post_process(df: pd.DataFrame, preserve_cols: set[str] | None = None) -> pd.DataFrame:
+    """Wind 通用后处理: 剔除内部字段 → 小写列名 → 重命名 wind_code → 日期转换。
+
+    preserve_cols: 需强制保留的 Wind 内部字段 (大写), 用于存在同业务键多版本的表
+        (如 HKGSD 三表需保留 OBJECT_ID 作为物理主键区分重复)。
+    """
+    preserve = {c.upper() for c in (preserve_cols or set())}
+    effective_drop = WIND_DROP_COLS - preserve
+    # 1. 剔除 Wind 内部管理字段 (大小写不敏感)
+    drop = [c for c in df.columns if c.upper() in effective_drop]
+    if drop:
+        df = df.drop(columns=drop, errors="ignore")
+    # 2. 列名小写
+    df.columns = [c.lower() for c in df.columns]
+    # 3. 重命名 s_info_windcode → wind_code
+    if "s_info_windcode" in df.columns:
+        df = df.rename(columns={"s_info_windcode": "wind_code"})
+    # 基金表的 f_info_windcode → wind_code
+    if "f_info_windcode" in df.columns:
+        df = df.rename(columns={"f_info_windcode": "wind_code"})
+    # 4. VARCHAR(8) 日期列转 datetime
+    df = _convert_dates(df)
+    # 5. 去重列名 (SELECT * 可能导致)
+    if df.columns.duplicated().any():
+        df = df.loc[:, ~df.columns.duplicated()]
+    return df
+
+
+def _make_params(dataset: dict, year: int) -> dict:
+    """根据数据集的参数方案生成 SQL 参数。"""
+    scheme = dataset.get("params", "year_substr")
+    if scheme == "year_range":
+        return {"year_start": f"{year}0101", "year_end": f"{year}1231"}
+    else:
+        return {"year": str(year)}
+
+
+def _sql_to_incremental_by_pub_date(sql: str, pub_col: str, lookback_days: int) -> tuple[str, str] | None:
+    """将 year_substr SQL (WHERE SUBSTR(date_col, 1, 4) = :year ...) 替换为
+    披露日过滤 (WHERE pub_col >= TO_CHAR(SYSDATE - N, 'YYYYMMDD'))。
+
+    财报增量必须按公告日(ANN_DT/S_PROFITNOTICE_DATE)而非报告期, 否则错过跨年披露。
+
+    Args:
+        sql: 原 by_year SQL (含 WHERE SUBSTR(..., 1, 4) = :year)
+        pub_col: 披露日列名 (如 'ANN_DT', 'S_PROFITNOTICE_DATE')
+        lookback_days: 回溯天数
+
+    Returns (new_sql, pub_col_snake) 或 None (SQL 不匹配模式).
+    """
+    pattern = re.compile(r"SUBSTR\(\s*\w+\s*,\s*1\s*,\s*4\s*\)\s*=\s*:year", re.IGNORECASE)
+    if not pattern.search(sql):
+        return None
+    new_sql = pattern.sub(
+        f"{pub_col} >= TO_CHAR(SYSDATE - {lookback_days}, 'YYYYMMDD')", sql
+    )
+    return new_sql, pub_col.lower()
+
+
+def _sql_to_incremental_year_range(sql: str, lookback_days: int) -> tuple[str, str] | None:
+    """将 year_range SQL (TRADE_DT >= :year_start AND TRADE_DT <= :year_end)
+    替换为 TRADE_DT >= TO_CHAR(SYSDATE - N, 'YYYYMMDD'), 移除上界。
+
+    匹配多种字段名 (TRADE_DT / PRICE_DATE / a.TRADE_DT / v.TRADE_DT 等)。
+    返回 (new_sql, date_col_snake) 或 None。
+    """
+    pattern = re.compile(
+        r"(\w+(?:\.\w+)?)\s*>=\s*:year_start\s+AND\s+\1\s*<=\s*:year_end",
+        re.IGNORECASE,
+    )
+    m = pattern.search(sql)
+    if not m:
+        return None
+    date_col_raw = m.group(1)
+    new_sql = pattern.sub(
+        f"{date_col_raw} >= TO_CHAR(SYSDATE - {lookback_days}, 'YYYYMMDD')", sql
+    )
+    # 取列名部分 (去掉 alias 前缀) 并转 snake_case 供 merge 脚本用
+    date_col = date_col_raw.split(".")[-1].lower()
+    return new_sql, date_col
+
+
+def export_snapshot(engine, name, dataset, staging, dry_run=False):
+    sql = dataset["sql_fn"]()
+    rel_path = dataset["path"] + ".parquet"
+    out_path = staging / rel_path
+    preserve_cols = dataset.get("preserve_cols")
+
+    if dry_run:
+        print(f"  [DRY-RUN] SQL:\n{sql[:500]}...")
+        return [(rel_path, 0)]
+
+    print(f"  查询中...", end="", flush=True)
+    t0 = time.time()
+    try:
+        df = pd.read_sql(sql, engine)
+    except Exception as e:
+        print(f" 失败: {e}")
+        return []
+
+    df = _post_process(df, preserve_cols)
+    rows = len(df)
+    print(f" {rows:,} 行 ({time.time()-t0:.1f}s)")
+    if rows == 0:
+        print(f"  WARNING: 无数据，跳过")
+        return []
+
+    _save_parquet(df, out_path)
+    size_mb = out_path.stat().st_size / 1024 / 1024
+    print(f"  -> {rel_path} ({size_mb:.1f} MB)")
+    return [(rel_path, rows)]
+
+
+def _save_parquet_chunked(engine, sql, params, out_path, chunksize, preserve_cols=None):
+    """流式读取 + 流式写入 parquet，内存占用 ≈ 1 chunk。"""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    writer = None
+    total_rows = 0
+    try:
+        for chunk in pd.read_sql(sql, engine, params=params, chunksize=chunksize):
+            chunk = _post_process(chunk, preserve_cols)
+            table = pa.Table.from_pandas(chunk, preserve_index=False)
+            if writer is None:
+                writer = pq.ParquetWriter(str(out_path), table.schema, compression="zstd")
+            writer.write_table(table)
+            total_rows += len(chunk)
+            print(".", end="", flush=True)
+    finally:
+        if writer is not None:
+            writer.close()
+    return total_rows
+
+
+def export_incremental(engine, name, dataset, staging, lookback_days, dry_run=False):
+    """增量模式: 仅导出最近 N 天 (by_year 类型专用)。
+
+    - year_range: 输出 {dataset_dir}/incr.parquet，由本地 wind_merge_incr.py 合并到缓存。
+    - year_substr: 退化为重拉本年单年文件 (财报按报告期编排，30 天增量 = "本年最新版本")。
+    """
+    sql_template = dataset["sql_fn"]()
+    chunksize = dataset.get("chunksize")
+    preserve_cols = dataset.get("preserve_cols")
+    scheme = dataset.get("params", "year_substr")
+    cur_year = datetime.now().year
+
+    if scheme == "year_range":
+        result = _sql_to_incremental_year_range(sql_template, lookback_days)
+        if result is None:
+            print(f"  WARNING: SQL 未匹配 year_range 增量改写, 跳过 (走全量 by_year 重拉本年)")
+            return export_by_year(engine, name, dataset, staging, cur_year, cur_year, dry_run)
+
+        new_sql, date_col = result
+        base_path = dataset["path"].split("{year}")[0].rstrip("/")
+        rel_path = f"{base_path}/incr.parquet"
+        out_path = staging / rel_path
+
+        _INCR_META[name] = {
+            "date_col": date_col,
+            "path_tmpl": dataset["path"] + ".parquet",
+        }
+
+        if dry_run:
+            print(f"  [DRY-RUN] 增量 SQL (year_range, lookback={lookback_days} 天):\n{new_sql[:500]}...")
+            return [(rel_path, 0)]
+
+        print(f"  增量模式 (year_range, → incr.parquet): 最近 {lookback_days} 天")
+        print(f"  执行查询...", end="", flush=True)
+        t0 = time.time()
+        try:
+            df = pd.read_sql(new_sql, engine)
+        except Exception as e:
+            print(f" 失败: {e}")
+            return []
+
+        if len(df) == 0:
+            print(" 无数据")
+            return []
+        print(f" {len(df):,} 行 ({time.time()-t0:.1f}s)")
+
+        df = _post_process(df, preserve_cols)
+        _save_parquet(df, out_path)
+        size_mb = out_path.stat().st_size / 1024 / 1024
+        print(f"  → {rel_path} ({size_mb:.1f} MB, {len(df):,} 行)")
+        return [(rel_path, len(df))]
+
+    # year_substr 类型: 优先用披露日 (incr_pub_col) 真增量, 否则退化为重拉本年
+    incr_pub_col = dataset.get("incr_pub_col")
+    if incr_pub_col:
+        result = _sql_to_incremental_by_pub_date(sql_template, incr_pub_col, lookback_days)
+        if result is None:
+            print(f"  WARNING: SQL 未匹配 year_substr 增量改写, 退化重拉本年")
+            return export_by_year(engine, name, dataset, staging, cur_year, cur_year, dry_run)
+        new_sql, pub_col_snake = result
+        base_path = dataset["path"].split("{year}")[0].rstrip("/")
+        rel_path = f"{base_path}/incr.parquet"
+        out_path = staging / rel_path
+
+        # 落地 date_col 仍是原报告期列 (REPORT_PERIOD/ENDDATE/EST_DT/S_PROFITNOTICE_PERIOD)
+        # 由 wind_merge_incr.py 按 date_col 年份合并到对应年度文件
+        _INCR_META[name] = {
+            "date_col": dataset.get("date_col", "report_period"),
+            "path_tmpl": dataset["path"] + ".parquet",
+        }
+
+        if dry_run:
+            print(f"  [DRY-RUN] 增量 SQL (year_substr → by_pub_date {incr_pub_col}, lookback={lookback_days} 天):\n{new_sql[:500]}...")
+            return [(rel_path, 0)]
+
+        print(f"  增量模式 (year_substr → 披露日 {incr_pub_col}, → incr.parquet): 最近 {lookback_days} 天")
+        print(f"  执行查询...", end="", flush=True)
+        t0 = time.time()
+        try:
+            df = pd.read_sql(new_sql, engine)
+        except Exception as e:
+            print(f" 失败: {e}")
+            return []
+
+        if len(df) == 0:
+            print(" 无数据")
+            return []
+        print(f" {len(df):,} 行 ({time.time()-t0:.1f}s)")
+
+        df = _post_process(df, preserve_cols)
+        _save_parquet(df, out_path)
+        size_mb = out_path.stat().st_size / 1024 / 1024
+        print(f"  → {rel_path} ({size_mb:.1f} MB, {len(df):,} 行)")
+        return [(rel_path, len(df))]
+
+    # 无 incr_pub_col: 兜底退化为重拉本年
+    print(f"  增量模式 (year_substr, 无 incr_pub_col): 退化为重拉本年 ({cur_year}, 财报按报告期编排)")
+    return export_by_year(engine, name, dataset, staging, cur_year, cur_year, dry_run)
+
+
+def export_by_year(engine, name, dataset, staging, year_start, year_end, dry_run=False):
+    sql_template = dataset["sql_fn"]()
+    chunksize = dataset.get("chunksize")
+    preserve_cols = dataset.get("preserve_cols")
+    results = []
+
+    if dry_run:
+        print(f"  [DRY-RUN] SQL (per year):\n{sql_template[:500]}...")
+        if chunksize:
+            print(f"  (流式模式, chunksize={chunksize})")
+        return [(dataset["path"].format(year="YYYY") + ".parquet", 0)]
+
+    print(f"  年份范围: [{year_start}-{year_end}]")
+    empty_streak = 0
+    for year in range(year_start, year_end + 1):
+        rel_path = dataset["path"].format(year=year) + ".parquet"
+        out_path = staging / rel_path
+
+        params = _make_params(dataset, year)
+
+        print(f"  [{year}] ", end="", flush=True)
+        t0 = time.time()
+
+        if chunksize:
+            # 大表流式读写：内存占用 ≈ chunksize 行
+            try:
+                rows = _save_parquet_chunked(
+                    engine, sql_template, params, out_path, chunksize, preserve_cols
+                )
+            except Exception as e:
+                print(f"失败: {e}")
+                continue
+            if rows == 0:
+                print("无数据")
+                empty_streak += 1
+                if empty_streak > 5 and year > 2000:
+                    print(f"  (连续 {empty_streak} 年无数据)")
+                continue
+            empty_streak = 0
+            size_mb = out_path.stat().st_size / 1024 / 1024
+            print(f" {rows:,} 行, {size_mb:.1f} MB ({time.time()-t0:.1f}s)")
+            results.append((rel_path, rows))
+            continue
+
+        try:
+            df = pd.read_sql(sql_template, engine, params=params)
+        except Exception as e:
+            print(f"失败: {e}")
+            continue
+
+        if len(df) == 0:
+            print("无数据")
+            empty_streak += 1
+            if empty_streak > 5 and year > 2000:
+                print(f"  (连续 {empty_streak} 年无数据)")
+            continue
+        empty_streak = 0
+
+        df = _post_process(df, preserve_cols)
+        rows = len(df)
+        _save_parquet(df, out_path)
+        size_mb = out_path.stat().st_size / 1024 / 1024
+        print(f"{rows:,} 行, {size_mb:.1f} MB ({time.time()-t0:.1f}s)")
+        results.append((rel_path, rows))
+    return results
+
+
+# =============================================================================
+# 打包 + 分片
+# =============================================================================
+def create_manifest(staging, file_results, incremental=False, lookback_days=None):
+    manifest = {
+        "export_time": datetime.now().isoformat(),
+        "incremental": incremental,
+        "lookback_days": lookback_days if incremental else None,
+        "incr_meta": dict(_INCR_META) if incremental else {},
+        "datasets": {},
+        "files": [],
+        "total_rows": 0,
+        "total_size": 0,
+    }
+    for rel_path, rows in file_results:
+        full_path = staging / rel_path
+        if not full_path.exists():
+            continue
+        size = full_path.stat().st_size
+        ds_name = rel_path.split("/")[0]
+        if ds_name not in manifest["datasets"]:
+            manifest["datasets"][ds_name] = {"files": 0, "rows": 0, "size": 0}
+        manifest["datasets"][ds_name]["files"] += 1
+        manifest["datasets"][ds_name]["rows"] += rows
+        manifest["datasets"][ds_name]["size"] += size
+        md5 = hashlib.md5(full_path.read_bytes()).hexdigest()
+        manifest["files"].append({"path": rel_path, "size": size, "rows": rows, "md5": md5})
+        manifest["total_rows"] += rows
+        manifest["total_size"] += size
+    with open(staging / "manifest.json", "w", encoding="utf-8") as f:
+        json.dump(manifest, f, ensure_ascii=False, indent=2)
+    return manifest
+
+
+def package_and_split(staging, output, max_bytes):
+    output.mkdir(parents=True, exist_ok=True)
+    tar_gz_path = output / "wind_export.tar.gz"
+    print(f"\n[打包] 创建 tar.gz...", end="", flush=True)
+    t0 = time.time()
+    with tarfile.open(tar_gz_path, "w:gz", compresslevel=9) as tar:
+        tar.add(str(staging), arcname="wind")
+    total_size = tar_gz_path.stat().st_size
+    print(f" {total_size / 1024 / 1024:.1f} MB ({time.time()-t0:.1f}s)")
+
+    if total_size <= max_bytes:
+        print(f"[分片] 无需分片 (<= {max_bytes // 1024 // 1024} MB)")
+        return [tar_gz_path]
+
+    n_parts = (total_size + max_bytes - 1) // max_bytes
+    print(f"[分片] {total_size / 1024 / 1024:.1f} MB -> {n_parts} 个分片")
+    parts = []
+    with open(tar_gz_path, "rb") as f:
+        for i in range(1, n_parts + 1):
+            chunk = f.read(max_bytes)
+            if not chunk:
+                break
+            part_path = output / f"wind_export.part{i:03d}.bin"
+            with open(part_path, "wb") as pf:
+                pf.write(chunk)
+            print(f"  {part_path.name}: {len(chunk) / 1024 / 1024:.1f} MB")
+            parts.append(part_path)
+    tar_gz_path.unlink()
+    return parts
+
+
+# =============================================================================
+# 主流程
+# =============================================================================
+def main():
+    parser = argparse.ArgumentParser(description="Wind 数据库一键导出")
+    parser.add_argument("--list", action="store_true", help="列出可用数据集")
+    parser.add_argument("--only", nargs="+", help="仅导出指定数据集")
+    parser.add_argument("--exclude", nargs="+", help="排除指定数据集")
+    parser.add_argument("--max-mb", type=int, default=MAX_MB)
+    parser.add_argument("--year-start", type=int, default=YEAR_START)
+    parser.add_argument("--year-end", type=int, default=YEAR_END)
+    parser.add_argument("--dry-run", action="store_true", help="仅打印 SQL")
+    parser.add_argument("--incremental", "-i", type=int, nargs="?", const=10,
+                        default=None, metavar="DAYS",
+                        help="增量模式: 仅导出最近 N 天 (默认 10). by_year/year_range 真增量, year_substr 退化为重拉本年")
+    args = parser.parse_args()
+
+    if args.list:
+        print("\n可用数据集:\n")
+        for key, ds in DATASETS.items():
+            print(f"  {key:25s} {ds['desc']}")
+        return
+
+    targets = list(DATASETS.keys())
+    if args.only:
+        targets = [k for k in args.only if k in DATASETS]
+        invalid = [k for k in args.only if k not in DATASETS]
+        if invalid:
+            print(f"WARNING: 未知数据集 {invalid}")
+    if args.exclude:
+        targets = [k for k in targets if k not in args.exclude]
+
+    max_bytes = args.max_mb * 1024 * 1024
+
+    is_incr = args.incremental is not None
+    print("=" * 60)
+    print(f"Wind 数据库导出")
+    print(f"  数据集: {', '.join(targets)}")
+    if is_incr:
+        print(f"  模式: 增量 (最近 {args.incremental} 天)")
+    else:
+        print(f"  年份: {args.year_start}-{args.year_end}")
+    print(f"  分片: {args.max_mb} MB")
+    print("=" * 60)
+
+    if STAGING_DIR.exists():
+        shutil.rmtree(STAGING_DIR)
+    STAGING_DIR.mkdir(parents=True)
+
+    if not args.dry_run:
+        import oracledb
+        from sqlalchemy import create_engine, text
+        if ORACLE_CLIENT_DIR:
+            oracledb.init_oracle_client(config_dir=ORACLE_CLIENT_DIR)
+        else:
+            oracledb.init_oracle_client()
+        engine = create_engine(CONN_STR, pool_size=1)
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1 FROM DUAL"))
+        print(f"[Oracle] 已连接")
+    else:
+        engine = None
+        print("[DRY-RUN 模式]")
+
+    all_results = []
+    failed = []
+    for key in targets:
+        ds = DATASETS[key]
+        print(f"\n{'─'*50}")
+        print(f"[{key}] {ds['desc']}")
+        try:
+            if is_incr and ds["type"] == "by_year":
+                results = export_incremental(engine, key, ds, STAGING_DIR,
+                                             args.incremental, args.dry_run)
+            elif ds["type"] == "snapshot":
+                # snapshot 增量退化为全表覆盖 (Wind snapshot 表多为基础信息/分红/股本变动等
+                # 低频数据, 全量重拉成本可控. P2 任务后续会加 since_col 支持)
+                results = export_snapshot(engine, key, ds, STAGING_DIR, args.dry_run)
+            elif ds["type"] == "by_year":
+                results = export_by_year(engine, key, ds, STAGING_DIR,
+                                         args.year_start, args.year_end, args.dry_run)
+            else:
+                continue
+            all_results.extend(results)
+        except Exception as e:
+            print(f"  ERROR: {e}")
+            traceback.print_exc()
+            failed.append(key)
+
+    if args.dry_run:
+        print("\n[DRY-RUN] 完成。")
+        return
+
+    if engine:
+        engine.dispose()
+
+    if not all_results:
+        print("\nERROR: 未导出任何数据。")
+        sys.exit(1)
+
+    manifest = create_manifest(STAGING_DIR, all_results,
+                               incremental=is_incr,
+                               lookback_days=args.incremental)
+    total_mb = manifest["total_size"] / 1024 / 1024
+    print(f"\n{'─'*50}")
+    print(f"[清单] {len(manifest['files'])} 文件, {manifest['total_rows']:,} 行, {total_mb:.1f} MB")
+    for ds_name, info in manifest["datasets"].items():
+        print(f"  {ds_name}: {info['files']} 文件, {info['rows']:,} 行, {info['size']/1024/1024:.1f} MB")
+
+    parts = package_and_split(STAGING_DIR, OUTPUT_DIR, max_bytes)
+
+    print(f"\n{'='*60}")
+    print(f"导出完成!")
+    total_pkg = sum(p.stat().st_size for p in parts)
+    print(f"  压缩包: {len(parts)} 个, 共 {total_pkg / 1024 / 1024:.1f} MB")
+    print(f"\n输出: {OUTPUT_DIR}/")
+    for p in parts:
+        print(f"  {p.name} ({p.stat().st_size / 1024 / 1024:.1f} MB)")
+    if failed:
+        print(f"\nWARNING: 失败: {failed}")
+    print(f"\n请将上述文件逐个邮件发送。")
+
+    shutil.rmtree(STAGING_DIR)
+
+
+if __name__ == "__main__":
+    main()

@@ -193,20 +193,6 @@ class FactorDependencyGraph:
         return result
 
 
-def parse_skill_data_env(skill_md_path: str) -> dict:
-    """从 SKILL.md frontmatter 解析 data_env 字段。"""
-    from pathlib import Path
-
-    import yaml
-
-    text = Path(skill_md_path).read_text(encoding="utf-8")
-    parts = text.split("---", 2)
-    if len(parts) < 3:
-        raise ValueError(f"{skill_md_path} 缺 frontmatter")
-    fm = yaml.safe_load(parts[1]) or {}
-    return fm.get("data_env", {})
-
-
 def parse_factor_spec_data_env(spec_md_path: str) -> dict:
     """从 factor 的 SPEC.md 第 4 节 (yaml 代码块) 解析 data_env。
 

@@ -232,7 +232,43 @@ SPEC 中每个来自原文的参数值、公式、设计决策都必须标注出
 - 主类必须命名为 `Factor` (与 header 8 字段对应)
 - 各 Factor 共享 author / market, factor_code 全局唯一
 
-### §2.8 数据源切换对照表 (条件触发, research_replication + 切换源时必填)
+### §2.8 matrix-derived 因子声明 (条件触发)
+
+**matrix_derived 因子判定规则** (三条同时满足):
+
+1. **角色**: 是被**终端因子** (research_replication / self_built) 引用的**中间数据处理过程**, 不是流程末端的最终产物
+2. **本质**: 对一批**宽表数据**做**因子化** (横截面降维打分), 输出 (date × symbol) 单一指标矩阵; 数据源限于 `.data/matrix/` 或 `.data/cache/` 中正常维护的宽表
+3. **目标**: 不是研报核心结论或人工期望构建的最终产物 — 单独评估时不构成独立研究目标 (e.g. "中性化版本" / "winsorize 截面" / "高频日聚合 indicator" 是 matrix_derived; "复现这个研报因子" 不是, 即便实现上有变形也归 research_replication)
+
+**典型场景**:
+- 中性化 (raw factor + industry + log_mv → OLS 残差)
+- 截面 winsorize ±3σ
+- 多 raw matrix 加权聚合 (e.g. 1min OHLCV → daily 高频指标)
+- 历史指标多窗口聚合 (e.g. 衰减加权)
+
+**反例 (不是 matrix_derived)**:
+- 研报核心因子复现 → `research_replication` (即便依赖多个 matrix)
+- 自研创新因子 → `self_built`
+- 任何作为终端产物用于回测/策略评估的因子, 即便公式形态简单
+
+**触发**: 任一 Factor 类 `origin = "matrix_derived"`, 或 research_replication 主因子的 Dependency 引用其他 factor_code.
+
+**模板**: `templates/matrix_derived_declaration.md`. 触发时复制模板到 SPEC §2.8 + 列出:
+- §2.8.1 因子组清单 (组名 / 因子数 / 类型 / 上游依赖 / 下游消费方)
+- §2.8.2 因子明细 (每个含 factor_code / 公式 / 依赖 / frequency / 下游消费方 / 锚点值 optional)
+- §2.8.3 容忍度声明 (optional, 默认 matrix_derived IC ±2% / IR ±0.5)
+
+**强制回检** (`validate_spec.py:check_matrix_derived_declaration`):
+- factor.py 中存在 `origin = "matrix_derived"` 的 Factor 类 → 强制 SPEC 必须有 §2.8
+- §2.8 列出的 matrix_derived factor_code 必须在 factor.py 中实际存在
+- 锚点值字段 optional — 原文有则录, 没有则空
+
+**与下游 skill 的关系**:
+- backtest: FactorRunner 自动按 Dependency 拓扑排序, matrix_derived 上游先跑, score 落 `rounds/r[N]/factors/<FC>/`
+- align: §3.1 锚点对账兼容 matrix_derived, 容忍度差异化 (research_replication 严格 / matrix_derived 宽松)
+- standard: matrix_derived 与 research_replication 同流程入库, 拆散为独立 `<cat>/<factor_code_lower>/` 目录
+
+### §2.9 数据源切换对照表 (条件触发, research_replication + 切换源时必填)
 
 **触发**: SPEC 来源类型 = `research_replication` 且实际数据源 ≠ 原研报数据源 (单数据源同源复现无需本段).
 
@@ -362,5 +398,3 @@ PoolManager().discard_from_any(doc_id, reason="...")
 - **有研报来源** (`research_replication`) → AskUserQuestion: "先做 `/auto-factor:align --mode spec-only` 对齐，还是直接 `/auto-factor:construct`？"
 - **自研** (`research_replication` 但无研报) → 推荐 `/auto-factor:construct`
 - **matrix 衍生** (`matrix_derived`) → 推荐直接 `/auto-factor:standard --origin matrix_derived` (简化分支, 跳过 construct/backtest/align 直接落 standard)
-
----

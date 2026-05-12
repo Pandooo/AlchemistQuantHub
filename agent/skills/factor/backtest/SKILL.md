@@ -74,278 +74,111 @@ backtest **不创建新轮次**, 直接复用 construct 创建的 r{N}.
 
 ## §2 Phase A — 因子值计算 (硬任务, FactorRunner)
 
-### §2.1 路径合约速查表 (Phase A + Phase B 共用)
+### §2.1 调度: 多因子按依赖拓扑跑
+
+`exploration/factor.py` 含全部 Factor 类 (research_replication + matrix_derived + self_built, 由 `origin` 字段区分). FactorRunner 内部自动按 Dependency 拓扑排序, matrix_derived 上游先跑, 下游 research_replication 通过 data_loader 自动读取上游 score.
+
+```python
+from quant_core.factor.runner import FactorRunner
+from quant_core.factor.registry import load_factor_classes
+
+factor_classes = load_factor_classes("factor/research/{user}/{name}/exploration/factor.py")
+
+runner = FactorRunner(user="{user}", factor_name="{name}")
+results = runner.run_many(
+    factors=factor_classes,
+    score_dir=round_dir / "factors",   # rounds/r[N]/factors/
+    stage="research",                  # "research" / "standard"
+    start=spec_start, end=spec_end,
+    universe=Universe.all_market(),
+    horizons=(21, 63, 126),
+    n_groups=10,
+)
+# results: dict[factor_code → FactorResult]
+```
+
+**data_loader 优先级** (内置, 自动):
+
+1. 本次 run_many 内 factor (本批 score_dir/<FC>/score.parquet)
+2. FactorRegistry (已 standard 入库, 走 `.data/cache/<cat>/<factor_code_lower>/score.parquet`)
+3. MatrixCatalog (matrix 名)
+
+**阶段感知路径**:
+- `stage="research"`: rounds/r[N]/factors/<FC>/ > .data/cache/<cat>/<FC>/
+- `stage="standard"`: 仅 .data/cache/<cat>/<FC>/
+
+### §2.2 路径合约速查表 (Phase A + Phase B 共用)
 
 | 路径 | 角色 | 写入方 | 消费方 |
 |---|---|---|---|
-| `factor/research/{user}/{name}/rounds/r{N}/` | round 根 | construct 创建 | backtest / align / standard |
-| `rounds/r{N}/_metadata.json` | round 状态 (phases/factor_codes/strategy_codes/backtest_suspect) | construct + backtest 增量更新 (`quant_core.utils.round_manager.save_round_metadata`) | align / standard gate |
+| `rounds/r{N}/` | round 根 | construct 创建 | backtest / align / standard |
+| `rounds/r{N}/_metadata.json` | round 状态 (phases / factor_codes / backtest_suspect) | construct + backtest 增量更新 | align / standard gate |
 | `rounds/r{N}/BACKTEST_REPORT.md` | 顶层汇总 (§4) | backtest 末尾生成 | 用户审阅 |
-| `rounds/r{N}/factors/{FACTOR_CODE}/` | 单因子隔离目录 | FactorRunner | align / standard cache 第三层 |
-| `rounds/r{N}/factors/{FACTOR_CODE}/factor_quick_check.json` | 8 字段标准产物 (§2.4) | FactorRunner | align / standard 入库门槛 |
-| `rounds/r{N}/factors/{FACTOR_CODE}/FACTOR_REPORT.md` | 单因子报告 (走 `templates/factor_report.md`, 见 §2.6) | backtest pipeline | 用户 + align |
-| `rounds/r{N}/factors/{FACTOR_CODE}/charts/*.png` | 6 图 (§2.2, `scripts/charts.py:render_factor_charts`) | charts.py | FACTOR_REPORT 嵌入 |
-| `rounds/r{N}/factors/_summary.csv` | 多 Factor 横向 (§2.3) | backtest pipeline | 用户 + align |
-| `rounds/r{N}/strategies/{STRATEGY_CODE}/` | 单策略隔离目录 (条件: §3 触发) | RQAlphaPlusRunner | align |
+| `rounds/r{N}/factors/<FACTOR_CODE>/` | 单因子隔离目录 (所有 origin 平等) | FactorRunner | align / standard |
+| `rounds/r{N}/factors/_summary.csv` | 多 Factor 横向 (含 origin 列) | backtest pipeline | 用户 + align |
+| `rounds/r{N}/strategies/<STRATEGY_CODE>/` | 单策略隔离目录 (条件: §3 触发) | RQAlphaPlusRunner | align |
 | `rounds/r{N}/strategies/_summary.csv` | 多策略横向 (§3.5) | backtest pipeline | 用户 + align |
 
-### §2.1.1 流程图
+> 单因子目录的完整产物清单 (score / coverage / forward_returns × N / ic × N / groups × N × 4 / factor_quick_check.json / FACTOR_REPORT.md / 6 图) 详见 `templates/artifacts_spec.md`.
 
-```
-rounds/r{N}/
-├── factors/                         ← Phase A 隔离区
-│   ├── {FACTOR_CODE_1}/             # factor.py 主 Factor 类
-│   │   ├── score.parquet            # FactorResult.factor_values
-│   │   ├── forward_returns.parquet  # FactorResult.forward_returns (各 horizon)
-│   │   ├── ic.parquet               # FactorResult.ic 时序 (各 horizon)
-│   │   ├── groups_5.parquet / groups_10.parquet / groups_20.parquet
-│   │   ├── coverage_series.parquet  # FactorResult.coverage_series
-│   │   ├── factor_quick_check.json  # ★ 8 字段产物 (§2.4)
-│   │   ├── FACTOR_REPORT.md         # 单因子核心指标 + 业务嗅探节
-│   │   ├── charts/                  # 图表 (累计 IC / 分组净值 / 多空净值 / 月度热力)
-│   │   └── _replay/                 # ReplayCache 暂存 (parquet, hash 命中跳过重算)
-│   ├── {FACTOR_CODE_2}/
-│   └── _summary.csv                 # 横向对比 (各 Factor × 核心指标)
-└── _metadata.json
-```
+### §2.3 FactorRunner 调用细节
 
-**FactorRunner 调度** (每个 Factor 类独立跑一次):
+`FactorRunner.run_many` 内部对每个 factor 调 `run()`:
 
 ```python
-from quant_core.factor import load_factor_classes, FactorRunner, ReplayCache
-from common.parallel import pstarmap
-
-factor_classes = load_factor_classes("factor/research/{user}/{name}/exploration/factor.py")
-runner = FactorRunner()
-
-def run_single_factor(factor_cls, round_dir, spec_cfg):
-    factor_dir = round_dir / "factors" / factor_cls.factor_code
-    factor_dir.mkdir(parents=True, exist_ok=True)
-    result = runner.run(
-        factor=factor_cls,
-        start=spec_cfg["start"], end=spec_cfg["end"],
-        universe=spec_cfg["universe"],
-        horizons=(1, 5, 20),
-        n_groups=10,
-        save_cache=True,                                       # 落 .data/cache 第三层
-        replay_cache=ReplayCache(root=factor_dir / "_replay"), # round 暂存
-    )
-    save_factor_artifacts(result, factor_dir)
-    return factor_cls.factor_code, result.metrics
-
-# 各 Factor 独立 → 进程级并行 (无跨子状态依赖)
-results = pstarmap(run_single_factor,
-                    [(cls, round_dir, spec_cfg) for cls in factor_classes])
-```
-
-> `common.parallel.pstarmap` 进程级并行, 函数必须模块级 (pickle 序列化要求).
-
-### §2.2 单因子目录产物 (★ 详细清单 — 来自 FactorResult 字段映射)
-
-`FactorResult` 含 12 字段, 全部落地为对应文件:
-
-| FactorResult 字段 | 类型 | 落地文件 | 用途 |
-|---|---|---|---|
-| `factor_values` | pd.DataFrame (date × symbol) | `score.parquet` | 因子值面板; align 锚点对账 + standard cache 第三层 |
-| `forward_returns` | dict[horizon → DataFrame] | `forward_returns.parquet` (multi-horizon stack) | 各 horizon 远期收益; debug 用 |
-| `ic` | dict[horizon → {ic_series, ic_mean, ic_std, t_stat, n}] | `ic.parquet` (各 horizon 一份) | IC 时序; align §3.1.1 终态锚点 |
-| `groups` | dict[horizon → {group_navs, monotonicity, spread}] | `groups_5.parquet` / `groups_10.parquet` / `groups_20.parquet` | 分组净值; 业务嗅探 §2.5 + align |
-| `ir` | dict[horizon → float] | 嵌入 `factor_quick_check.json.summary` | IR 各 horizon |
-| `annualized_icir` | dict[horizon → float] | 嵌入 `factor_quick_check.json.summary` | ICIR 年化各 horizon |
-| `coverage_series` | pd.Series | `coverage_series.parquet` | 每日 universe 覆盖率; 数据质量监控 |
-| `metrics` | dict[str, Any] | 嵌入 `factor_quick_check.json.summary` / `performance` | 综合 metrics dump |
-| `cache_paths` | dict[str, str] | 嵌入 `_metadata.json.cache_paths` | 第三层 cache 路径回写 |
-| `from_cache` | bool | 嵌入 `_metadata.json` | 本次是否命中 ReplayCache |
-| `run_id` | str | 嵌入 `_metadata.json` | RunRecord 关联 ID |
-| `duration_ms` | int | 嵌入 `_metadata.json` | 性能监控 |
-
-**生成图表** (调本 skill `scripts/charts.py:render_factor_charts(round_dir, factor_code)` 一次性生成全套, 仅依赖 matplotlib + pandas + numpy):
-
-| 图表 | 数据源 | 渲染函数 |
-|---|---|---|
-| `charts/cumulative_ic.png` | `ic.parquet` 累计 IC + mean IC / 年化 ICIR | `cumulative_ic_chart` |
-| `charts/groups_nav.png` | `groups_10.parquet` N 分组净值 (RdYlGn 渐变 + G_top 回撤副图) | `groups_nav_chart` |
-| `charts/long_short_nav.png` | `groups_10.parquet` G_N-G_1 多空净值 + 回撤右轴 | `long_short_nav_chart` |
-| `charts/annual_heatmap.png` | `groups_10.parquet` G_top 月度收益年×月矩阵 | `annual_heatmap_chart` |
-| `charts/factor_distribution.png` | `score.parquet` 末截面 hist + 时序 mean/std | `factor_distribution_chart` |
-| `charts/coverage_series.png` | `coverage_series.parquet` 覆盖率 + 60% 阈值线 | `coverage_series_chart` |
-
-> 缺失产物的图静默跳过. CLI: `python scripts/charts.py <round_dir> <FACTOR_CODE>`.
-
-### §2.3 多 Factor 横向汇总 (`factors/_summary.csv`)
-
-```
-| factor_code | avg_window_ic | annualized_icir | long_short_total_return | ls_sharpe | max_dd | suspect |
-| MAIN_FACTOR | 0.045         | 0.85            | 1.23                    | 1.32      | -0.18  | false   |
-| SUB_A       | 0.038         | 0.72            | 0.95                    | 1.05      | -0.22  | false   |
-```
-
-### §2.4 `factor_quick_check.json` — 8 字段标准化产物
-
-每个 `factors/{FACTOR_CODE}/factor_quick_check.json` 含 8 段, 供 align / standard 消费:
-
-```python
-{
-  "ok": True,
-  "metadata": {                          # ① factor_cls 8 字段
-    "factor_code": "...", "factor_name": "...", "category": "...",
-    "version": "...", "market": "...", "frequency": "...",
-    "author": "...", "description": "...",
-  },
-  "params": {                            # ② 回测参数
-    "pool": "HS300", "start_date": "2014-01-01", "end_date": "2024-12-31",
-    "horizons": [1, 5, 20], "n_groups": 10,
-    "universe_size": 300, "date_count": 2671,
-  },
-  "summary": {                           # ③ 核心指标聚合 (★ standard 入库门槛指标)
-    "coverage": 0.96, "missing_rate": 0.04,
-    "factor_min": -1.5, "factor_max": 1.8, "factor_mean": 0.02,
-    "avg_window_ic": {"1d": 0.012, "5d": 0.028, "20d": 0.045},     # IC mean 各 horizon
-    "icir_window": {"1d": 0.3, "5d": 0.6, "20d": 0.85},            # IR 各 horizon
-    "annualized_icir": {"1d": 4.7, "5d": 4.2, "20d": 3.5},         # ICIR 年化
-    "long_short_total_return": 1.23,                                # 多空累计 (Q10-Q1)
-    "long_short_annualized_return": 0.082,                          # 多空年化
-    "long_short_sharpe": 1.32,
-    "long_short_max_drawdown": -0.18,
-    "long_short_calmar": 0.45,
-    "long_annualized_excess": 0.067,                                # 多头年化超额 (vs 等权)
-  },
-  "statistics": {                        # ④ 因子值分布统计
-    "histogram": {"bins": [...], "counts": [...]},
-    "coverage_series": {"dates": [...], "values": [...]},
-    "latest_distribution": {"top": [(sym, value), ...], "bottom": [...]},
-    "monotonicity_5": 0.92, "monotonicity_10": 0.87, "monotonicity_20": 0.78,
-  },
-  "ic": {                                # ⑤ IC 详细 (默认 horizon)
-    "horizon": 20, "label": "20日窗口",
-    "series": {"dates": [...], "values": [...], "cumulative": [...]},
-    "t_stat": 2.8, "p_value": 0.005, "n_periods": 132,
-  },
-  "returns": {                           # ⑥ 分组净值 (5/10 主, 20 备)
-    "group_nav_5": {"dates": [...], "groups_nav": [[...], ...], "long_short_nav": [...]},
-    "group_nav_10": {...},
-    "group_bar_5": {"groups": ["Q1", "Q2", ...], "cum_returns": [...]},
-    "group_bar_10": {...},
-  },
-  "performance": {                       # ⑦ 分组性能矩阵
-    "group_5":  [{"group": "Q1", "ann_return": 0.18, "sharpe": 1.2, "max_dd": -0.15, "calmar": 1.2}, ...],
-    "group_10": [...],
-  },
-  "checks": {                            # ⑧ 校验 + suspect 标记
-    "syntax": "passed", "template": "passed", "shape": "passed",
-    "correlation_with_reference_value": null,
-    "suspect": false,
-    "suspect_breaches": [],
-  }
-}
-```
-
-### §2.6 FACTOR_REPORT.md 模板
-
-每个 `factors/{FACTOR_CODE}/FACTOR_REPORT.md` 走 `templates/factor_report.md` 模板, 由 backtest pipeline 在 Phase A 末尾自动渲染填充:
-
-- §1 核心指标对照表 (从 `factor_quick_check.json.summary` + SPEC §4 锚点)
-- §2 各 horizon IC (从 `ic.parquet`)
-- §3 分组单调性 (从 `groups_10.parquet` + `factor_quick_check.json.performance`)
-- §4 业务嗅探 (`scripts/sanity_check.py:render_markdown_section`, 见 §2.5)
-- §5 原文锚点对账 (条件: research_replication)
-- §6 charts 索引 (链接 §2.2 落地 6 图)
-- §7 下一步路由建议
-
-模板字段未填时保留 `{placeholder}`, 由 align 阶段补全. 模板修改需经 skill PR review.
-
-### §2.5 业务嗅探 (写入 FACTOR_REPORT.md 末段)
-
-**目的**: 检测"好得离谱"的间接信号 (前视防御由 quant_core 已保证, 这里专注业务 SUSPECT).
-
-`agent/skills/factor/backtest/scripts/sanity_check.py` 提供:
-
-```python
-from agent.skills.factor.backtest.scripts.sanity_check import run_all_checks, render_markdown_section
-
-report = run_all_checks(
-    group_nav=groups_10_df,
-    ic_series=ic_series,
-    metrics={"rank_ic_mean": ..., "rank_icir": ...,
-             "ls_annual": ..., "ls_sharpe": ..., "ls_calmar": ...,
-             "long_annual": ...},
-    ascending=False,
+result = runner.run(
+    factor=factor_cls,
+    start=spec_cfg["start"], end=spec_cfg["end"],
+    universe=spec_cfg["universe"],
+    horizons=(21, 63, 126),
+    n_groups=10,
+    data_loader=...,                     # run_many 注入的 loader (自动识别 factor_code vs matrix)
+    replay_cache=ReplayCache(root=factor_dir / "_replay"),
 )
-report_md += render_markdown_section(report)  # 写 FACTOR_REPORT.md 末段
-if report["has_suspect"]:
-    save_round_metadata(round_dir, phases={"backtest_suspect": True,
-                                            "breaches": report["suspect_breaches"]})
 ```
 
-**4 嗅探函数 + 6 SUSPECT 阈值**:
+每个 factor 跑完后, score 落 `score_dir/<FACTOR_CODE>/score.parquet`. 后续 factor 的 Dependency("<UPSTREAM_FC>") 通过 data_loader 自动读取.
 
-| 函数 | 检测 | 触发 |
-|---|---|---|
-| `check_group_monotonicity` | 分组净值单调性 / 中间组紊乱 / G1-G2 跳跃 | pairwise<60% / 中间<40% / jump>3× → WARN |
-| `check_group_direction` | G1 是否最优组 | 方向倒转 → WARN |
-| `check_ic_cumulative_slope` | 累计 IC 年化斜率 | >0.50/年 → SUSPECT |
-| `check_extreme_metrics` | rank_ic / ICIR / Sharpe / Calmar / 年化超阈值 | 任一 → SUSPECT |
+### §2.4 产物清单与图表 (见 templates/artifacts_spec.md)
 
-| 指标 | 阈值 | 依据 |
-|---|---|---|
-| rank_ic_mean | >0.10 | 典型好因子 0.03-0.08 |
-| rank_icir | >2.5 | 非高频几乎不可能 |
-| ls_annual | >0.25 | 月频截面天花板 |
-| ls_sharpe / ls_calmar | >3.0 | 同上 |
-| long_annual | >0.30 | 超全市场均值+30% |
-| ic_cumulative_slope | >0.50 | 正常组 ~0.3 |
+详细清单引到模板:
+- 单因子目录 12-16 个文件 (FactorResult 字段 → 落地映射)
+- 6 张图表 (cumulative_ic / groups_nav / long_short_nav / annual_heatmap / factor_distribution / coverage_series)
+- `factor_quick_check.json` 8 段标准结构 (metadata 含 origin / params / summary / statistics / ic / returns / performance / checks)
+- 业务嗅探 (sanity_check) 4 函数 + 6 SUSPECT 阈值
 
-**SUSPECT gate**: 任一 FACTOR_REPORT 含 SUSPECT → round `_metadata.json.backtest_suspect = true` → `/auto-factor:standard` 入库前必须排查或显式覆盖.
+完整规范见 `templates/artifacts_spec.md`.
+
+### §2.5 SUSPECT gate
+
+任一 FACTOR_REPORT 含 SUSPECT → round `_metadata.json.backtest_suspect = true` → `/auto-factor:standard` 入库前必须排查或显式覆盖.
+
+**origin 差异化**: matrix_derived 因子可放宽 `ls_annual` / `ls_sharpe` 阈值 (通常不直接做策略, 高 spread 是预期的极端股票放大).
 
 ---
 
 ## §3 Phase B — 策略复现 (可选, RQAlphaPlus)
 
 > **触发**: `rounds/r{N}/strategy.py` 存在 (由 construct §4.3 生成). 无 → Phase B skipped.
-> **当前状态**: scripts/templates 待重构. agent 跑 Phase B 时按本节文档直接调 `quant_core.strategy.RQAlphaPlusRunner` 即可.
 
-### §3.1 流程与目录结构
+### §3.1 调度
 
-```
-rounds/r{N}/
-├── strategy.py                         # construct 阶段生成的 N 个策略 class
-├── strategies/                         ← Phase B 隔离区
-│   ├── {STRATEGY_CODE_1}/              # strategy.py 第一个策略 class
-│   │   ├── _backtest_config.json       # 回测参数 (从 SPEC §4 + 构造参数)
-│   │   ├── nav.parquet                 # NavFrame 序列化 (含 nav / benchmark_nav)
-│   │   ├── portfolio.parquet           # BacktestResult.portfolio 时序
-│   │   ├── positions.parquet           # BacktestResult.positions 持仓快照
-│   │   ├── trades.parquet              # BacktestResult.trades 交易记录
-│   │   ├── strategy_quick_check.json   # 策略 8 字段产物 (§3.3)
-│   │   ├── statistic_all.csv           # 全区间统计
-│   │   ├── statistic_by_year.csv       # 分年度统计
-│   │   ├── BACKTEST_REPORT.md          # 单策略报告
-│   │   └── charts/                     # NAV / 回撤 / 持仓变化 / 月度热力
-│   ├── {STRATEGY_CODE_2}/
-│   └── _summary.csv                    # 多策略横向对比
-└── _metadata.json
-```
-
-### §3.2 RQAlphaPlus 调用
+通过 `RQAlphaPlusRunner` 跑每个策略 class:
 
 ```python
-from quant_core.strategy import RQAlphaPlusRunner, BacktestResult, NavFrame
+from quant_core.strategy import RQAlphaPlusRunner, BacktestResult
 from common.parallel import pstarmap
 
 def run_single_strategy(strategy_cls, round_dir, spec_cfg, factor_cache_dir):
-    """单策略完整 Phase B 流水线."""
     strat_dir = round_dir / "strategies" / strategy_cls.strategy_code
     strat_dir.mkdir(parents=True, exist_ok=True)
-
-    # 实例化策略 + 注入 Phase A 因子 cache
     strategy = strategy_cls()
-    strategy._factor_cache_dir = factor_cache_dir   # 由 strategy.init() 内部读取
+    strategy._factor_cache_dir = factor_cache_dir   # Phase A 产出的 factor cache
 
     runner = RQAlphaPlusRunner()
     result: BacktestResult = runner.run(
         strategy=strategy,
-        start_date=spec_cfg["start"],
-        end_date=spec_cfg["end"],
+        start_date=spec_cfg["start"], end_date=spec_cfg["end"],
         initial_cash=spec_cfg.get("initial_cash", 1_000_000),
         benchmark=spec_cfg.get("benchmark", "000300.XSHG"),
         universe=spec_cfg["universe"],
@@ -354,9 +187,7 @@ def run_single_strategy(strategy_cls, round_dir, spec_cfg, factor_cache_dir):
         slippage_model="PriceRatioSlippage",
         commission_multiplier=spec_cfg.get("commission_mult", 1.0),
         tax_multiplier=spec_cfg.get("tax_mult", 1.0),
-        stock_t1=True,
-        plot=False,
-        log_level="error",
+        stock_t1=True, plot=False, log_level="error",
         matrix_root=".data/matrix",
     )
     save_strategy_artifacts(result, strat_dir)
@@ -366,119 +197,31 @@ results = pstarmap(run_single_strategy,
                     [(cls, round_dir, spec_cfg, factor_cache_dir) for cls in strategy_classes])
 ```
 
-### §3.2.1 并行模型 (硬约束)
+### §3.2 并行模型 (硬约束)
 
-`RQAlphaPlusRunner.run()` **自身不带并行** — 内部走 `rqalpha.run_func()` 单线程同步.
-RQAlpha 框架用 **全局 config + Mod 注册表 + 事件总线**, 不可重入, 同进程内不能并发跑多个回测.
+`RQAlphaPlusRunner.run()` **自身不带并行** — 内部走 `rqalpha.run_func()` 单线程同步. RQAlpha 框架用全局 config + Mod 注册表 + 事件总线, 不可重入, 同进程内不能并发跑多个回测.
 
 Phase B 并行只能在**进程级**:
-- 每个进程**独立实例化** `RQAlphaPlusRunner()`, 不共享, 不跨进程传递
-- 每个进程**独立 rqalpha config + Mod 注册** — 子进程 fork 前不要 import rqalpha (避免父进程污染)
-- `run_single_strategy` 必须**模块级函数** (`pstarmap` multiprocessing pickle 要求)
-- `factor_cache_dir` 通过参数透传 — 子进程内 strategy 自行读, 不依赖共享内存
-- 失败隔离: 单进程异常不影响其他进程; `pstarmap` 收集异常后主进程汇总
+- 每个进程独立实例化 `RQAlphaPlusRunner()`, 不共享
+- 每个进程独立 rqalpha config + Mod 注册 — 子进程 fork 前不要 import rqalpha (避免父进程污染)
+- `run_single_strategy` 必须模块级函数 (`pstarmap` pickle 要求)
+- `factor_cache_dir` 通过参数透传 — 子进程内 strategy 自行读
+- 失败隔离: 单进程异常不影响其他进程
 - 资源上限: 子进程数 ≤ `min(CPU 核数, strategy 数, 内存 / 单实例占用)`
 
-> 同进程同步多次调用 `RQAlphaPlusRunner.run()` 是允许的 (RQAlpha 内部每次重置), 但慢; 生产推荐进程级.
+### §3.3 产物清单 (见 templates/artifacts_spec.md §5)
 
-### §3.3 单策略产物 (★ 详细清单 — 来自 BacktestResult + NavFrame 字段映射)
+详细清单引到模板:
+- 单策略目录 9 个文件 (nav / portfolio / positions / trades / strategy_quick_check / statistic / BACKTEST_REPORT) + 4 图
+- `BacktestResult` 字段 → 落地映射
+- `strategy_quick_check.json` 8 段标准结构 (metadata / params / summary / statistics / trading / positions / performance / checks)
+- 多策略横向汇总 `strategies/_summary.csv` 格式
 
-`BacktestResult` 含 6 大字段, 全部落地:
-
-| BacktestResult 字段 | 类型 | 落地 | 用途 |
-|---|---|---|---|
-| `nav` | NavFrame (`nav: Series` + `benchmark_nav: Series` + `annualizer: int`) | `nav.parquet` (含两列) | NAV 时序; align 锚点对账 + standard NAV |
-| `portfolio` | pd.DataFrame (date × {cash, market_value, total_value, ...}) | `portfolio.parquet` | 组合时序; 月度归因 |
-| `summary` | dict[str, Any] (RQAlpha 原生 summary) | 嵌入 `strategy_quick_check.json.summary` | 全区间指标 |
-| `positions` | pd.DataFrame (date × symbol × qty/weight) | `positions.parquet` | 持仓时序; 调仓分析 |
-| `trades` | pd.DataFrame (datetime × symbol × side × qty × price × cost) | `trades.parquet` | 交易明细; 换手率 / 滑点分析 |
-| `raw` | dict[str, Any] | 嵌入 `strategy_quick_check.json.raw_metadata` | RQAlpha 原始 result dict (debug 用) |
-
-**NavFrame 计算属性** (`summary()` 调用产生):
-
-| 属性 | 含义 |
-|---|---|
-| `annualized_return` | 年化收益率 |
-| `annualized_vol` | 年化波动率 |
-| `sharpe` | 夏普比率 |
-| `calmar` | Calmar 比率 |
-| `max_drawdown` | 最大回撤 |
-| `drawdown` | 回撤时序 |
-| `returns` | 收益时序 |
-| `cum_return` | 累计收益 |
-
-### §3.4 `strategy_quick_check.json` — 策略 8 字段标准化产物
-
-每个 `strategies/{STRATEGY_CODE}/strategy_quick_check.json` 含 8 段:
-
-```python
-{
-  "ok": True,
-  "metadata": {                          # ① strategy_cls 元数据
-    "strategy_code": "TopK_Equal", "based_on_factor": "MAIN_FACTOR",
-    "tags": {"category": "factor_replication", "is_temporary": True},
-  },
-  "params": {                            # ② 回测参数
-    "start_date": "...", "end_date": "...", "benchmark": "000300.XSHG",
-    "initial_cash": 1000000, "frequency": "1d",
-    "commission_mult": 1.0, "tax_mult": 1.0, "stock_t1": True,
-    "universe_size": ..., "trading_days": ...,
-  },
-  "summary": {                           # ③ NAV 核心指标 (全区间)
-    "total_return": ..., "annualized_return": ...,
-    "annualized_vol": ..., "sharpe": ..., "calmar": ...,
-    "max_drawdown": ..., "max_drawdown_duration_days": ...,
-    "win_rate_daily": ..., "win_rate_monthly": ...,
-    "vs_benchmark": {
-      "alpha_annualized": ..., "beta": ...,
-      "information_ratio": ..., "tracking_error": ...,
-      "excess_return": ..., "excess_max_drawdown": ...,
-    },
-  },
-  "statistics": {                        # ④ 时序统计
-    "nav_series": {"dates": [...], "strategy": [...], "benchmark": [...]},
-    "drawdown_series": {"dates": [...], "values": [...]},
-    "returns_distribution": {"bins": [...], "counts": [...]},
-    "monthly_returns_matrix": {"year_month": [...], "strategy": [...], "benchmark": [...]},
-  },
-  "trading": {                           # ⑤ 调仓与交易
-    "rebalance_count": ..., "avg_holding_days": ...,
-    "turnover_annualized": ..., "turnover_per_rebalance": ...,
-    "total_commission": ..., "total_tax": ..., "total_slippage": ...,
-    "buy_trades": ..., "sell_trades": ...,
-  },
-  "positions": {                         # ⑥ 持仓特征
-    "avg_holdings": ..., "max_holdings": ..., "min_holdings": ...,
-    "concentration_top10_pct": ..., "concentration_top20_pct": ...,
-    "industry_distribution": {...},      # 行业分布 (条件: SPEC 提供行业映射)
-    "market_cap_quintile": {...},        # 市值分位分布
-  },
-  "performance": {                       # ⑦ 分时期表现
-    "by_year": [{"year": 2014, "return": ..., "sharpe": ..., "max_dd": ..., "win_rate": ...}, ...],
-    "by_month": [...],
-    "rolling_sharpe_252d": {"dates": [...], "values": [...]},
-  },
-  "checks": {                            # ⑧ 校验
-    "shape": "passed", "no_lookahead": "passed",
-    "cash_balance_check": "passed",
-    "anomalies": [],                     # 净值跳变 / 大额回撤 / 异常调仓 等
-  }
-}
-```
-
-### §3.5 多策略横向汇总 (`strategies/_summary.csv`)
-
-```
-| strategy_code  | based_on_factor | annual_return | sharpe | max_dd | calmar | win_rate | turnover | alpha  | ir   |
-| TopK_Equal     | MAIN_FACTOR     | 0.18          | 1.32   | -0.15  | 1.20   | 0.56     | 0.45     | 0.067  | 0.85 |
-| Q5_Q1          | MAIN_FACTOR     | 0.12          | 1.08   | -0.18  | 0.67   | 0.52     | 0.62     | 0.045  | 0.62 |
-```
-
-### §3.6 策略复现 vs 标准策略 (边界)
+### §3.4 策略复现 vs 标准策略 (边界)
 
 | 维度 | 策略复现 (本 phase) | 标准策略 (strategy/standard/) |
 |---|---|---|
-| 位置 | rounds/r{N}/strategies/{STRATEGY_CODE}/ | strategy/standard/{cat}/{name}/v{N}/ |
+| 位置 | rounds/r{N}/strategies/<STRATEGY_CODE>/ | strategy/standard/<cat>/<name>/v{N}/ |
 | 持久性 | 临时, 仅本轮 | 长期资产, 版本化 |
 | tags.is_temporary | True | (无) |
 | 入库流程 | 不入库 | 走 `/auto-strategy:standard` |
@@ -614,4 +357,4 @@ Phase A + Phase B 完成后生成顶层报告:
 | `quant_core.strategy.RQAlphaPlusRunner` | `quant_core/strategy/rqalpha_runner.py` | Phase B 调度 (单进程串行, 多策略走 `common.parallel.pstarmap` 进程级并行, 见 §3.2.1) |
 | `quant_core.utils.round_manager` | `quant_core/utils/round_manager.py` | `save_round_metadata` (phases 增量 merge) / `next_round_dir` / `get_current_round_dir` |
 
-> **当前状态**: backtest pipeline 入口脚本待后续重新构建. agent 跑 backtest 时按 §2 / §3 直接调 `FactorRunner` 和 `RQAlphaPlusRunner`, 走 `charts.py` 生成图表 + `factor_report.md` 模板填充.
+> **当前状态**: backtest pipeline 入口脚本待后续重新构建. agent 跑 backtest 时按 §2 / §3 直接调 `FactorRunner.run_many` 和 `RQAlphaPlusRunner`, 走 `charts.py` 生成图表 + `factor_report.md` 模板填充.

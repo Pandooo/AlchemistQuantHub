@@ -35,7 +35,6 @@ phases:
     datasets:
       - cn_cs_quote_1d
       - cn_cs_adj_factor
-      - cn_cs_fin_pit
       - cn_cs_fin/bs/MRQ
       - cn_cs_fin/is/MRQ
       - cn_cs_fin/cf/MRQ
@@ -326,44 +325,8 @@ datasets:
   #   ALL 口径 → statements="all" (保留所有修订版本, 含修正前)
   # ══════════════════════════════════════════════════════════════
 
-  cn_cs_fin_pit:
-    mode: E
-    api: get_pit_financials_ex
-    batch_size: 100
-    dedup_keys: [secu_code, quarter]
-    deprecated: true  # 保留向后兼容, 新代码应使用 cn_cs_fin/* 系列
-    fields:
-      - revenue
-      - operating_revenue
-      - cost_of_goods_sold
-      - profit_from_operation
-      - profit_before_tax
-      - net_profit
-      - net_profit_parent_company
-      - basic_earnings_per_share
-      - total_assets
-      - current_assets
-      - non_current_assets
-      - total_liabilities
-      - current_liabilities
-      - total_equity
-      - equity_parent_company
-      - cash_equivalent
-      - net_accts_receivable
-      - inventory
-      - cash_flow_from_operating_activities
-      - cash_flow_from_investing_activities
-      - cash_flow_from_financing_activities
-      - gross_profit
-      - selling_expense
-      - ga_expense
-      - financing_expense
-      - income_tax
-      - depreciation_and_amortization
-      - paid_in_capital
-      - capital_reserve
-      - surplus_reserve
-      - undistributed_profit
+  # cn_cs_fin_pit 已于 2026-05-12 删除 — 36 字段全部被 cn_cs_fin/{bs,is,cf}/ALL 覆盖
+  # 历史进度文件 .quota/fetch_progress.json 中若有残留键, 可手动清除
 
   # ── BS 资产负债表 (最终值) ─────────────────────────────────
   # 字段名经 2026-05-06 实测验证 (API 错误返回的 394 字段权威列表)
@@ -1227,22 +1190,22 @@ datasets:
     api: get_share_transformation
   cn_cs_connect_quota_sh_to_hk:
     mode: G
-    api: get_connect_quota
+    api: get_stock_connect_quota
     api_kwargs: {connect_type: "sh_to_hk"}
     start_year: 2014
   cn_cs_connect_quota_hk_to_sh:
     mode: G
-    api: get_connect_quota
+    api: get_stock_connect_quota
     api_kwargs: {connect_type: "hk_to_sh"}
     start_year: 2014
   cn_cs_connect_quota_sz_to_hk:
     mode: G
-    api: get_connect_quota
+    api: get_stock_connect_quota
     api_kwargs: {connect_type: "sz_to_hk"}
     start_year: 2016
   cn_cs_connect_quota_hk_to_sz:
     mode: G
-    api: get_connect_quota
+    api: get_stock_connect_quota
     api_kwargs: {connect_type: "hk_to_sz"}
     start_year: 2016
 

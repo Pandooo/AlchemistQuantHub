@@ -4,7 +4,6 @@ key = sha256(factor_path + factor_source + pool + start_date + end_date + horizo
 落 .data/cache/_replay/<key>.parquet + <key>.json (meta)
 
 P3: 任何 cache 写盘必须用 parquet, 不再用 pickle。
-接口保持兼容: FactorValueCache / FactorValueCacheEntry 别名仍可用。
 """
 
 from __future__ import annotations
@@ -137,7 +136,3 @@ class ReplayCache:
             ),
             encoding="utf-8",
         )
-
-
-FactorValueCache = ReplayCache
-FactorValueCacheEntry = ReplayCacheEntry

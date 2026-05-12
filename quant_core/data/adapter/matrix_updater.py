@@ -3,7 +3,9 @@
 策略 (按形态分支):
 - OV: 全量重算 (单行快照)
 - OOTV: 全量重算 (含 MultiIndex columns, 增量切片复杂)
-- OTV / OTTV / OTIV: 增量切片追加 (按 date 列)
+- OTV / OTTV / OTIV: 增量切片追加 (OTV 按 date, OTTV 按 datetime, OTIV 按 indicator+date)
+
+OTTV 自 2026-05-12 改用单 DatetimeIndex (日期+时间合并), 不再 MultiIndex.
 
 返回 list[Path] (产物 parquet 路径)。
 """
@@ -26,12 +28,13 @@ def _read_matrix_last_date(matrix_path: Path) -> str | None:
         df = pd.read_parquet(matrix_path)
     except Exception:  # noqa: BLE001
         return None
-    if not len(df.index) or isinstance(df.index, pd.MultiIndex):
-        # MultiIndex (OTTV) 的最大日期取 level 0
-        if isinstance(df.index, pd.MultiIndex) and len(df.index):
-            level0 = df.index.get_level_values(0)
-            if len(level0):
-                return str(max(level0))
+    if not len(df.index):
+        return None
+    # OTIV 仍可能为 MultiIndex(indicator, date) — 兼容保留
+    if isinstance(df.index, pd.MultiIndex):
+        level0 = df.index.get_level_values(0)
+        if len(level0):
+            return str(max(level0))
         return None
     try:
         return str(df.index.max())

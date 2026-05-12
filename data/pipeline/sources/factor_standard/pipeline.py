@@ -89,11 +89,92 @@ class FactorStandardPipeline:
                 return entry
         return None
 
+    # ----- 跨因子 DAG 检测 -----
+
+    def _build_graph(self):
+        """从 registry.yaml 的 cache_inputs/cache_outputs 字段构跨因子 DAG.
+
+        ★ 2026-05-12: 接入 quant_core.factor.dependency_graph 防"因子 A 的 cache
+        是因子 B 的 input, 跨因子环"; init_factor 前自动跑.
+
+        registry.yaml 中字段约定:
+            cache_inputs:  [{user: str, factor_name: str, indicator: str}, ...]
+            cache_outputs: 默认从 indicators 字段推 ({user, name, ind} for ind in indicators)
+        """
+        from quant_core.factor.dependency_graph import CacheRef, FactorDependencyGraph
+
+        graph = FactorDependencyGraph()
+        for entry in self.list_factors():
+            code = entry.get("factor_code")
+            if not code:
+                continue
+            in_refs = [
+                CacheRef(user=c["user"], factor_name=c["factor_name"], indicator=c["indicator"])
+                for c in (entry.get("cache_inputs") or [])
+                if isinstance(c, dict) and all(k in c for k in ("user", "factor_name", "indicator"))
+            ]
+            # cache_outputs 推断: 每个 indicator 都是本因子产出
+            user = entry.get("user", "")
+            name = entry.get("name", "")
+            indicators = entry.get("indicators") or ["score"]
+            out_refs = [CacheRef(user=user, factor_name=name, indicator=ind) for ind in indicators]
+            try:
+                graph.add_factor(
+                    code,
+                    cache_inputs=in_refs,
+                    cache_outputs=out_refs,
+                    matrix_inputs=[m.get("field") for m in (entry.get("matrix_inputs") or []) if isinstance(m, dict)],
+                    origin=entry.get("origin", "matrix_derived"),
+                )
+            except Exception as e:
+                logger.warning(f"[_build_graph] add_factor({code}) 失败: {e}")
+        return graph
+
+    def assert_no_cross_factor_cycle(self) -> None:
+        """跨因子环检测 — init_factor 前调."""
+        graph = self._build_graph()
+        graph.assert_no_cycle()
+
     # ----- 核心动作 -----
 
     def list_factors(self) -> list[dict]:
         """列出 registry 中所有标准因子."""
         return self._load_registry().get("factors", [])
+
+    def _resolve_matrix_time_range(self, factor_cls) -> tuple[str, str]:
+        """从 factor.dependencies 字段在 matrix 中的实际覆盖范围算交集 start/end.
+
+        Returns: (start, end) — 所有 dependencies 字段都有数据的最大公共区间.
+                 任一字段缺失返回 ("", "") → 调用方应 fallback 到 SPEC 区间或报错.
+        """
+        from quant_core.data.adapter import MatrixAdapter, MatrixCatalog
+        adapter = MatrixAdapter()
+        cat = MatrixCatalog()
+
+        starts, ends = [], []
+        for dep in factor_cls.dependencies:
+            field = dep.field if hasattr(dep, "field") else str(dep)
+            try:
+                df = adapter.get_matrix(field)
+            except FileNotFoundError:
+                # 尝试短名 → unique_name 解析
+                hits = cat.get_by_field(field)
+                if not hits:
+                    return "", ""
+                try:
+                    df = adapter.get_matrix(hits[0])
+                except Exception:
+                    return "", ""
+            if df is None or len(df) == 0:
+                return "", ""
+            starts.append(pd.Timestamp(df.index[0]))
+            ends.append(pd.Timestamp(df.index[-1]))
+        if not starts:
+            return "", ""
+        # 公共区间: 最晚 start, 最早 end
+        common_start = max(starts).strftime("%Y-%m-%d")
+        common_end = min(ends).strftime("%Y-%m-%d")
+        return common_start, common_end
 
     def init_factor(
         self,
@@ -102,19 +183,29 @@ class FactorStandardPipeline:
         start: str | None = None,
         end: str | None = None,
         force: bool = False,
+        time_strategy: str = "latest",
     ) -> dict:
         """首次初始化标准因子 cache 第三层.
 
         Args:
             factor_code: registry 中的 factor_code
-            start/end: 跑 FactorRunner 的起止区间 (默认从 SPEC.md §2.1 解析)
+            start/end: 显式指定区间 (优先级最高); 任一为空走 time_strategy 推断
             force: 已有 cache 时是否覆盖
+            time_strategy:
+                - "latest" (默认): 用 matrix 数据实际覆盖范围 (突破研报窗口, 生产管线默认)
+                - "spec": 用 SPEC.md §2.1 start_date_repro/end_date_repro (回测对齐)
 
         Returns: {"status": "done"|"skipped"|"failed", "cache_dir": str, "shape": [..], "ic": {..}}
         """
         entry = self._find_entry(factor_code)
         if entry is None:
             return {"status": "failed", "error": f"factor_code={factor_code!r} 不在 registry.yaml"}
+
+        # ★ 2026-05-12: 跨因子 DAG 检测 (防 A→B→A 环)
+        try:
+            self.assert_no_cross_factor_cycle()
+        except Exception as e:
+            return {"status": "failed", "error": f"跨因子 DAG 环检测失败: {e}"}
 
         cache_dir = self.cache_root / entry["cache_dir"].rstrip("/").replace(".data/cache/", "")
         if cache_dir.exists() and (cache_dir / "score.parquet").exists() and not force:
@@ -136,16 +227,30 @@ class FactorStandardPipeline:
 
         all_results = {}
         for cls in classes:
-            logger.info(f"[init_factor] 跑 {cls.factor_code} ({cls.__name__})")
+            # ★ 2026-05-12: time_strategy 解析 — 突破研报窗口跑 matrix 全量
+            run_start, run_end = start or "", end or ""
+            if not (run_start and run_end):
+                if time_strategy == "latest":
+                    auto_start, auto_end = self._resolve_matrix_time_range(cls)
+                    run_start = run_start or auto_start
+                    run_end = run_end or auto_end
+                    logger.info(
+                        f"[init_factor] {cls.factor_code} time_strategy=latest → "
+                        f"matrix 公共区间 {run_start} ~ {run_end}"
+                    )
+                # time_strategy == "spec" 走下面 spec_md_path fallback
+            logger.info(f"[init_factor] 跑 {cls.factor_code} ({cls.__name__}) — {run_start} ~ {run_end}")
             result = runner.run(
                 factor=cls,
-                start=start or "",
-                end=end or "",
+                start=run_start,
+                end=run_end,
                 horizons=_DEFAULT_HORIZONS,
                 n_groups=_DEFAULT_N_GROUPS,
                 save_cache=False,  # 自己落 cache 第三层, 不走 runner 内部 cache
                 replay=False,      # ★ 强制重算 (避免 cache hit 旧 calc)
-                spec_md_path=str(spec_md) if spec_md.exists() else None,
+                spec_md_path=(
+                    str(spec_md) if (time_strategy == "spec" and spec_md.exists()) else None
+                ),
             )
             cls_cache_dir = cache_dir if len(classes) == 1 else cache_dir / cls.factor_code
             cls_cache_dir.mkdir(parents=True, exist_ok=True)
