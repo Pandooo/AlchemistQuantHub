@@ -6,7 +6,7 @@
 - 每个 output_date T 仅切片到 [T-window+1, T], calc 物理上看不到 T+1 及以后的数据
 - calc(data) 接收 dict[field -> DataFrame[window × symbols]], 必须返回 pd.Series (该日截面)
 - 返回 DataFrame / 其他类型 → TypeError, 拒绝执行
-- 此设计与 CQ.factor_runtime.executor 一致, 不留前视攻击面
+- 严格物理切片设计, 不留前视攻击面
 
 ★ 性能备忘 (P1 待办):
 - 当前单线程逐 bar; calc 是纯函数 → 可加并行 (multiprocessing/ThreadPool) 拿 n_jobs× 加速
@@ -65,17 +65,18 @@ def _filter_rebal_dates(output_dates: list[str], frequency: str | None) -> list[
 
 
 def _default_data_loader() -> Callable[[str], pd.DataFrame]:
-    """默认从 quant_core.data.adapter.MatrixAdapter 取数; 单测可注入自定义 loader。"""
+    """默认从 quant_core.data.adapter.MatrixAdapter 取数 — field_name 直接当 matrix 名.
+
+    ★ field_registry 已弃用 (2026-05-12): Dependency.field 必须传 matrix 全名
+    (e.g. `gild_cn_eq_stock_quote_1d_close_price`), 不再走短名→matrix 映射.
+    单测可注入自定义 loader 绕过.
+    """
     try:
         from quant_core.data.adapter.matrix_query import MatrixAdapter
-        from quant_core.data.field_registry import get_data_field_spec
-
         adapter = MatrixAdapter()
 
         def loader(field_name: str) -> pd.DataFrame:
-            spec = get_data_field_spec(field_name)
-            matrix_name = spec.matrix_name if spec and spec.matrix_name else field_name
-            return adapter.get_matrix(matrix_name, warn_stale=False)
+            return adapter.get_matrix(field_name, warn_stale=False)
 
         return loader
     except Exception:  # noqa: BLE001
@@ -126,11 +127,14 @@ def _execute_basefactor(
     loader: Callable[[str], pd.DataFrame],
 ) -> pd.DataFrame:
     definition = factor_cls.definition()
-    fields = sorted({dep.field for dep in definition.dependencies})
+    # 分离日频 dependencies 与 PIT (pit_anchor 非空) dependencies
+    daily_deps = [d for d in definition.dependencies if d.pit_anchor is None]
+    pit_deps = [d for d in definition.dependencies if d.pit_anchor is not None]
+    daily_fields = sorted({dep.field for dep in daily_deps})
 
-    # 1. 全字段全量加载 (一次取出, 缓存内存)
+    # 1a. 先加载所有日频字段
     full_data: dict[str, pd.DataFrame] = {}
-    for field_name in fields:
+    for field_name in daily_fields:
         df = loader(field_name)
         df = df.copy()
         df.index = pd.Index([str(value) for value in df.index], name="date")
@@ -140,11 +144,41 @@ def _execute_basefactor(
             df = df.reindex(columns=ids)
         full_data[field_name] = df
 
+    # 1b. PIT 字段需要先确定目标日历 (用第一个日频字段的 index 作为 target_calendar)
+    if pit_deps:
+        if not full_data:
+            raise ValueError(
+                f"factor {factor_cls.__name__} 含 PIT 依赖但缺日频依赖 — 无法推 target_calendar"
+            )
+        target_calendar = next(iter(full_data.values())).index.tolist()
+        from quant_core.data.adapter.matrix_query import MatrixAdapter
+        from quant_core.data.adapter.pit_resampler import asof_resample_to_daily
+        pit_adapter = MatrixAdapter()
+        for dep in pit_deps:
+            values_df = loader(dep.field).copy()
+            anchor_df = pit_adapter.get_matrix(dep.pit_anchor, warn_stale=False)
+            resampled = asof_resample_to_daily(values_df, anchor_df, target_calendar)
+            resampled.index = pd.Index(
+                [str(v) for v in resampled.index], name="date"
+            )
+            resampled.columns = pd.Index(
+                [str(v) for v in resampled.columns], name="symbol"
+            )
+            if ids:
+                resampled = resampled.reindex(columns=ids)
+            full_data[dep.field] = resampled
+
     # 2. 确定 output_dates (用户期望的日期范围) + execution_dates (含 lookback)
     if not full_data:
         raise ValueError(f"factor {factor_cls.__name__} 没有声明 dependencies")
-    any_field_df = next(iter(full_data.values()))
-    available_dates = [str(d) for d in any_field_df.index.tolist()]
+    # ★ available_dates 取所有字段 index 的交集 (而非第一个字段),
+    #   配合 _build_window_data 严格切片, 避免跨字段日期 mismatch 抛 KeyError.
+    #   字段间日期范围不齐时, 自动截到所有字段都有数据的日期.
+    common_idx = None
+    for df_ in full_data.values():
+        idx_set = set(str(d) for d in df_.index)
+        common_idx = idx_set if common_idx is None else (common_idx & idx_set)
+    available_dates = sorted(common_idx) if common_idx else []
     if not available_dates:
         raise ValueError("数据源中没有可用交易日")
     output_dates = [
@@ -200,7 +234,18 @@ def _build_window_data(
     for dependency in dependencies:
         start_index = max(0, current_index - dependency.window + 1)
         dates = execution_dates[start_index: current_index + 1]
-        windows[dependency.field] = full_data[dependency.field].loc[dates].copy()
+        # ★ 前视防御核心: 严格 .loc 切片, 缺失日期立即 KeyError 暴露.
+        # 跨字段日期 mismatch 是数据层 (raw_to_matrix) 的责任, 框架不容忍.
+        try:
+            windows[dependency.field] = full_data[dependency.field].loc[dates].copy()
+        except KeyError as e:
+            raise KeyError(
+                f"_build_window_data: 字段 {dependency.field!r} 在 {current_date} 的窗口 "
+                f"[{dates[0]}, {dates[-1]}] 内存在缺失日期: {e}. "
+                f"数据层 mismatch 不在框架容忍范围 (raw_to_matrix 应强制日历对齐). "
+                f"修复路径: 检查 {dependency.field} 的 matrix 是否含非交易日 / 缺交易日, "
+                f"或在 Dependency 上声明 pit_anchor 让 MatrixAdapter 先做 PIT 重采样."
+            ) from e
     return windows
 
 

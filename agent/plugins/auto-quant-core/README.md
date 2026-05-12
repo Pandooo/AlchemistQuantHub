@@ -31,7 +31,7 @@ auto-quant-core/
 ## 与其他 plugin 的关系
 
 - **`/auto-factor:ops`** 改 `quant_core/factor/ops/operators/*.md` 公式 (P8 — 算子是公式不是代码), 与本插件**不重叠**
-- **`/auto-factor:backtest` 业务嗅探 SUSPECT / `/auto-strategy:debug`** 反馈 quant_core bug → 路由本插件 improve
+- **`/auto-factor:backtest` 业务嗅探 SUSPECT / `/auto-strategy:align`** 反馈 quant_core bug → 路由本插件 improve
 - **`/auto-data:dq`** 暴露 align 算法缺陷 → 路由本插件 improve
 - **`/auto-scaffold:audit --check standard`** 暴露 standard 包不兼容 → 路由本插件 align
 - **任何 quant_core 改动 archive 后**, 上游 standard 包 (factor/standard, strategy/standard) 在下次标准化时同步 core_version

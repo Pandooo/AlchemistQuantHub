@@ -278,13 +278,19 @@ SPEC §4.3 列出的"单期回归 β / R² / t 值 / 因子构造中间量"等�
 
 ---
 
-## §9 配套脚本
+## §9 配套工具
 
-| 脚本 | 对应章节 | 说明 | 用法 |
+| 工具 | 对应章节 | 说明 | 用法 |
 |------|---------|------|------|
-| `spec_diff.py` | §3.1.1 | 终态指标锚点对账 — 优先读 Phase A `factor_quick_check.json` (不 re-run FactorRunner); 解析 SPEC §4 区间 + §4.3 markdown 锚点表; 输出 ALIGN_DIFF_*.md + JSON | `.venv/bin/python3 agent/skills/factor/align/scripts/spec_diff.py factor/research/{user}/{name} --round rN` |
+| `scripts/spec_diff.py` | §3.1.1 | 终态指标锚点对账 — 优先读 Phase A `factor_quick_check.json` (不 re-run FactorRunner); 解析 SPEC §4 区间 + §4.3 markdown 锚点表; 输出 ALIGN_DIFF_*.md + JSON | `python agent/plugins/auto-factor/skills/align/scripts/spec_diff.py factor/research/{user}/{name} --round rN` |
+| `scripts/check_spec_params.py` | §4 (spec-only Phase A.3) | SPEC.md 参数词汇表结构化 JSON 输出 + 来源信息 | `python agent/plugins/auto-factor/skills/align/scripts/check_spec_params.py {SPEC.md} [--json]` |
+| `scripts/check_impl_details.py` | §4.3 (六维度实现细节) | 6 维度关键词扫描评估覆盖度 (数据预处理/参数优化/标的筛选/调仓与执行/资金管理/评价方式) | `python agent/plugins/auto-factor/skills/align/scripts/check_impl_details.py {SPEC.md} [--json]` |
+| `scripts/check_fitting_behavior.py` | §4.4 (拟合行为审计) | 4 类扫描 SPEC 参数源/版本话术/扫描类 API/可疑文件名, 输出 §FIT subagent 候选材料 | `python agent/plugins/auto-factor/skills/align/scripts/check_fitting_behavior.py {research_dir} [--round rN] [--json]` |
+| `templates/align_report.md` | §8 输出格式 | ALIGN_REPORT.md 模板 (含 §3 / §4 / §5 / §6 全 7 节) | full + spec-only 共用 |
+| `references/reinforced_audit_protocol.md` | §2.1 增强审计 | spec-only 模式 quant-spec-auditor subagent 调用协议 + 7 章节检查清单 | Read-only |
+| `references/iteration_principles.md` | §10.2 迭代原则 | 回 construct 迭代时禁止凑指标的硬约束 | Read-only |
 
-> 其余 layer (§3.2-§3.5 数据/显性/隐含/代码差距, §4 SPEC 审计, §5 引擎合规, §6 经验启示) **由 agent 综合 Read / Grep / Bash + quant_core API 现场判定**, 不依赖固定脚本. 因子路径走 `quant_core.factor.FactorRegistry().discover()` 动态发现.
+> 其余 layer (§3.2-§3.5 数据/显性/隐含/代码差距, §4 SPEC 审计的部分跨章节合并, §5 引擎合规, §6 经验启示) **由 agent 综合 Read / Grep / Bash + quant_core API 现场判定**. 因子路径走 `quant_core.factor.FactorRegistry().discover()` 动态发现.
 
 ---
 

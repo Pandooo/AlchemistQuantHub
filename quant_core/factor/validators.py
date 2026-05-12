@@ -7,7 +7,7 @@
 - 元信息完整性 (factor_code / name / author / version / category / market / frequency / description)
 - calc 签名严格为 calc(self, data); 返回值必须是 pd.Series (运行期由 execute_factor 强制, 这里静态扫常见违规)
 
-迁自 CQ.src.factor_sdk.validators.template; 接入 factor-construct / factor-standard skill。
+接入 factor-construct / factor-standard skill 的 AST 静态合规检查.
 
 ★ 安全模型补充 (1.0.0a10):
 - BaseFactor.calc(data) 必返 pd.Series. 返 DataFrame / 其他类型在 execute_factor 阶段抛 TypeError.

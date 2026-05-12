@@ -2,15 +2,13 @@
 
 数据访问:
 - 统一走 quant_core.data.adapter.matrix_query.MatrixAdapter (与 factor.runner 一致)
-- 字段映射通过 mod_config (覆盖 default_mapping.yaml) 注入, 不写死 Python 常量
-- 上市日由 listed_date_mapping 配置解码 (encoding + epoch), 不内嵌
+- 字段映射通过 mod_config 注入, 不写死 Python 常量
+
+约束按需启用:
+- 通过 BacktestConstraints 配置每种约束 (off/matrix/derived); 用户给数据则该约束生效, 不给则降级
+- 详见 quant_core.data.rqalpha_bridge.constraints
 
 P11 (项目独立性): 仅依赖 quant_core + rqalpha (pip 三方包), 0 外部仓库依赖.
-
-最小可行 (M2):
-- 1d 频率 CS / INDX
-- 静态 listed_date
-- 跳过 dividend / split / 停牌 / ST (返回空 / False) — matrix 接入后再补
 """
 
 from __future__ import annotations
@@ -29,6 +27,10 @@ from rqalpha.utils.datetime_func import convert_date_to_int
 from rqalpha.utils.typing import DateLike
 
 from quant_core.data.adapter.matrix_query import MatrixAdapter
+from quant_core.data.rqalpha_bridge.constraints import (
+    BacktestConstraints,
+    infer_board_type,
+)
 from quant_core.data.rqalpha_bridge.field_mapping import (
     default_field_mapping,
     default_listed_date_mapping,
@@ -36,7 +38,9 @@ from quant_core.data.rqalpha_bridge.field_mapping import (
     secucode_to_obid,
 )
 
-_BAR_DTYPE = np.dtype([
+# 基础 bar dtype (OHLCV); limit_up/limit_down 在 price_limit 启用时动态拼到结构数组
+_BAR_BASE_FIELDS = ("open", "high", "low", "close", "volume", "total_turnover")
+_BAR_DTYPE_BASE = np.dtype([
     ("datetime", np.uint64),
     ("open", np.float64),
     ("high", np.float64),
@@ -44,6 +48,27 @@ _BAR_DTYPE = np.dtype([
     ("close", np.float64),
     ("volume", np.float64),
     ("total_turnover", np.float64),
+])
+_BAR_DTYPE_WITH_LIMIT = np.dtype([
+    ("datetime", np.uint64),
+    ("open", np.float64),
+    ("high", np.float64),
+    ("low", np.float64),
+    ("close", np.float64),
+    ("volume", np.float64),
+    ("total_turnover", np.float64),
+    ("limit_up", np.float64),
+    ("limit_down", np.float64),
+])
+
+# rqalpha dividend ndarray 期望字段 (见 sys_accounts position_model._handle_dividend_book_closure)
+_DIVIDEND_DTYPE = np.dtype([
+    ("announcement_date", np.uint64),
+    ("ex_dividend_date", np.uint64),
+    ("book_closure_date", np.uint64),
+    ("payable_date", np.uint64),
+    ("dividend_cash_before_tax", np.float64),
+    ("round_lot", np.uint32),
 ])
 
 
@@ -53,16 +78,15 @@ class MatrixDataSource(AbstractDataSource):
     Parameters
     ----------
     matrix_adapter : MatrixAdapter | None
-        统一查询接口; 默认 MatrixAdapter() (用 .data/matrix 根目录).
-    stock_fields : dict[str, str] | None
-        rqalpha 字段名 → matrix unique_name 映射; None = 用 default_field_mapping("CS").
-        可只覆盖部分键, 未覆盖键回退默认.
-    index_fields : dict[str, str] | None
-        指数同上; None = default_field_mapping("INDX").
+        统一查询接口; 默认 MatrixAdapter().
+    stock_fields / index_fields : dict[str, str] | None
+        rqalpha 字段名 → matrix unique_name 映射; None=用 default_field_mapping().
     universe : list[str] | None
-        限定 order_book_id; None = 全市场 (内存大).
+        限定 order_book_id; None=全市场 (内存大).
     listed_date_mapping : dict | None
-        上市日数据合约; None = default_listed_date_mapping().
+        上市日数据合约; None=default_listed_date_mapping().
+    constraints : BacktestConstraints | None
+        回测约束配置 (price_limit/suspension/st/delist/dividend/split); None=全关 (兼容).
     """
 
     def __init__(
@@ -73,21 +97,27 @@ class MatrixDataSource(AbstractDataSource):
         index_fields: Optional[dict[str, str]] = None,
         universe: Optional[list[str]] = None,
         listed_date_mapping: Optional[dict] = None,
+        constraints: Optional[BacktestConstraints] = None,
     ) -> None:
         self.adapter = matrix_adapter or MatrixAdapter()
         self.stock_fields = {**default_field_mapping("CS"), **(stock_fields or {})}
         self.index_fields = {**default_field_mapping("INDX"), **(index_fields or {})}
         self._listed_cfg = listed_date_mapping or default_listed_date_mapping()
+        self.constraints = constraints or BacktestConstraints()
         self._universe_obid: Optional[set[str]] = set(universe) if universe else None
         self._universe_secucode: Optional[set[str]] = (
             {obid_to_secucode(o) for o in universe} if universe else None
         )
         self._field_cache: dict[tuple[str, str], pd.DataFrame] = {}
+        self._extra_matrix_cache: dict[str, pd.DataFrame] = {}
         self._trading_calendar: Optional[pd.DatetimeIndex] = None
         self._listed_dates: Optional[pd.Series] = None
+        self._delist_dates: Optional[pd.Series] = None
+        self._dividend_events: Optional[pd.DataFrame] = None
+        self._split_events: Optional[pd.DataFrame] = None
         self._instruments: dict[str, Instrument] = {}
 
-    # ---- 字段加载 (统一 MatrixAdapter) ----------------------------
+    # ---- 字段加载 ------------------------------------------------
     def _load_field(self, instrument_type: str, field: str) -> Optional[pd.DataFrame]:
         cache_key = (instrument_type, field)
         if cache_key in self._field_cache:
@@ -96,15 +126,24 @@ class MatrixDataSource(AbstractDataSource):
         matrix_name = mapping.get(field)
         if not matrix_name:
             return None
-        try:
-            df = self.adapter.get_matrix(matrix_name, warn_stale=False)
-        except FileNotFoundError:
+        df = self._load_matrix_by_name(matrix_name)
+        if df is None:
             return None
-        df.index = pd.to_datetime(df.index)
         if instrument_type == "CS" and self._universe_secucode is not None:
             keep = [c for c in df.columns if c in self._universe_secucode]
             df = df.loc[:, keep]
         self._field_cache[cache_key] = df
+        return df
+
+    def _load_matrix_by_name(self, matrix_name: str) -> Optional[pd.DataFrame]:
+        if matrix_name in self._extra_matrix_cache:
+            return self._extra_matrix_cache[matrix_name]
+        try:
+            df = self.adapter.get_matrix(matrix_name, warn_stale=False)
+        except FileNotFoundError:
+            return None
+        df.index = pd.to_datetime(df.index) if not isinstance(df.index, pd.RangeIndex) else df.index
+        self._extra_matrix_cache[matrix_name] = df
         return df
 
     def _load_listed_dates(self) -> pd.Series:
@@ -114,9 +153,8 @@ class MatrixDataSource(AbstractDataSource):
         if not matrix_name:
             self._listed_dates = pd.Series(dtype="datetime64[ns]")
             return self._listed_dates
-        try:
-            df = self.adapter.get_matrix(matrix_name, warn_stale=False)
-        except FileNotFoundError:
+        df = self._load_matrix_by_name(matrix_name)
+        if df is None or df.empty:
             self._listed_dates = pd.Series(dtype="datetime64[ns]")
             return self._listed_dates
         row = df.iloc[0]
@@ -131,6 +169,63 @@ class MatrixDataSource(AbstractDataSource):
         else:
             raise ValueError(f"listed_date.encoding 未知: {encoding!r}")
         return self._listed_dates
+
+    def _load_delist_dates(self) -> pd.Series:
+        if self._delist_dates is not None:
+            return self._delist_dates
+        cfg = self.constraints.delist
+        if cfg.mode == "off" or not cfg.field:
+            self._delist_dates = pd.Series(dtype="datetime64[ns]")
+            return self._delist_dates
+        df = self._load_matrix_by_name(cfg.field)
+        if df is None or df.empty:
+            self._delist_dates = pd.Series(dtype="datetime64[ns]")
+            return self._delist_dates
+        row = df.iloc[0]
+        if cfg.encoding == "days_since_epoch":
+            epoch = pd.Timestamp(cfg.epoch)
+            self._delist_dates = row.dropna().apply(
+                lambda v: epoch + pd.Timedelta(days=int(v))
+            )
+        elif cfg.encoding == "iso":
+            self._delist_dates = row.dropna().apply(pd.Timestamp)
+        else:
+            raise ValueError(f"delist.encoding 未知: {cfg.encoding!r}")
+        return self._delist_dates
+
+    # ---- 约束辅助 ------------------------------------------------
+    def _resolve_limit_prices(
+        self,
+        secucode: str,
+        instrument: Instrument,
+        idx: pd.DatetimeIndex,
+        prev_close: pd.Series | None,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """计算 idx 上每一天的 (limit_up, limit_down) 序列.
+
+        - mode='off' 或缺数据 → 全 NaN (撮合不触发限价)
+        - mode='matrix' → 从 matrix 字段读
+        - mode='derived' → prev_close × board_pcts
+        """
+        cfg = self.constraints.price_limit
+        n = len(idx)
+        nan_arr = lambda: np.full(n, np.nan)
+        if cfg.mode == "off":
+            return nan_arr(), nan_arr()
+        if cfg.mode == "matrix":
+            up_df = self._load_matrix_by_name(cfg.limit_up_field) if cfg.limit_up_field else None
+            down_df = self._load_matrix_by_name(cfg.limit_down_field) if cfg.limit_down_field else None
+            up = up_df[secucode].reindex(idx).to_numpy(dtype=float) if (up_df is not None and secucode in up_df.columns) else nan_arr()
+            down = down_df[secucode].reindex(idx).to_numpy(dtype=float) if (down_df is not None and secucode in down_df.columns) else nan_arr()
+            return up, down
+        if cfg.mode == "derived":
+            if prev_close is None:
+                return nan_arr(), nan_arr()
+            board = infer_board_type(secucode)
+            up_pct, down_pct = cfg.board_pcts.get(board, (0.10, 0.10))
+            pc = prev_close.reindex(idx).to_numpy(dtype=float)
+            return pc * (1 + up_pct), pc * (1 - down_pct)
+        raise ValueError(f"price_limit.mode 未知: {cfg.mode!r}")
 
     # ---- AbstractDataSource: instruments & calendar ---------------
     def get_trading_calendars(self) -> dict:
@@ -154,20 +249,32 @@ class MatrixDataSource(AbstractDataSource):
         listed = self._load_listed_dates().get(secucode)
         if listed is None or pd.isna(listed):
             listed = pd.Timestamp("1990-01-01")
+        # 退市日: 启用且数据可得 → 使用; 否则 2099-01-01
+        delist = self._load_delist_dates().get(secucode) if self.constraints.delist.mode != "off" else None
+        if delist is None or pd.isna(delist):
+            delist_dt = datetime(2099, 1, 1)
+        else:
+            delist_dt = delist.to_pydatetime() if isinstance(delist, pd.Timestamp) else delist
+        board_type = infer_board_type(secucode)
+        rqalpha_board = {
+            "ChiNext": "ChiNext",
+            "STAR": "KSH",
+            "BJ": "BSE",
+        }.get(board_type, "MainBoard")
         ins_dict = {
             "order_book_id": obid,
             "symbol": secucode,
             "abbrev_symbol": secucode,
             "round_lot": 100,
             "listed_date": listed.to_pydatetime() if isinstance(listed, pd.Timestamp) else listed,
-            "de_listed_date": datetime(2099, 1, 1),
+            "de_listed_date": delist_dt,
             "type": "CS",
             "status": "Active",
             "exchange": "XSHE" if obid.endswith(".XSHE") else ("XSHG" if obid.endswith(".XSHG") else "XBEI"),
             "industry_code": "",
             "industry_name": "",
             "concept_names": "",
-            "board_type": "MainBoard",
+            "board_type": rqalpha_board,
             "trading_hours": "09:31-11:30,13:01-15:00",
         }
         ins = Instrument(ins_dict, lambda i: 0.01)
@@ -238,7 +345,7 @@ class MatrixDataSource(AbstractDataSource):
     def _bar_frames(self, instrument: Instrument) -> dict[str, pd.Series]:
         secucode = obid_to_secucode(instrument.order_book_id)
         out: dict[str, pd.Series] = {}
-        for f in ("open", "high", "low", "close", "volume", "total_turnover"):
+        for f in _BAR_BASE_FIELDS:
             df = self._load_field(instrument.type, f)
             if df is None or secucode not in df.columns:
                 continue
@@ -249,23 +356,36 @@ class MatrixDataSource(AbstractDataSource):
     def _structured_bars(self, order_book_id: str) -> np.ndarray:
         ins = self._resolve_instrument(order_book_id)
         if ins is None:
-            return np.array([], dtype=_BAR_DTYPE)
+            return np.array([], dtype=_BAR_DTYPE_BASE)
         frames = self._bar_frames(ins)
         if "close" not in frames:
-            return np.array([], dtype=_BAR_DTYPE)
+            return np.array([], dtype=_BAR_DTYPE_BASE)
         close = frames["close"]
         mask = close.notna()
         if not mask.any():
-            return np.array([], dtype=_BAR_DTYPE)
+            return np.array([], dtype=_BAR_DTYPE_BASE)
         idx = close.index[mask]
-        arr = np.empty(len(idx), dtype=_BAR_DTYPE)
+        # 是否启用 price_limit 决定 dtype
+        with_limit = (
+            ins.type == "CS"
+            and self.constraints.price_limit.mode != "off"
+        )
+        dtype = _BAR_DTYPE_WITH_LIMIT if with_limit else _BAR_DTYPE_BASE
+        arr = np.empty(len(idx), dtype=dtype)
         arr["datetime"] = np.array(
             [convert_date_to_int(d.to_pydatetime()) for d in idx], dtype=np.uint64
         )
-        for f in ("open", "high", "low", "close", "volume", "total_turnover"):
+        for f in _BAR_BASE_FIELDS:
             s = frames.get(f)
-            arr[f] = (s.reindex(idx).to_numpy(dtype=float)
-                      if s is not None else np.nan)
+            arr[f] = s.reindex(idx).to_numpy(dtype=float) if s is not None else np.nan
+        if with_limit:
+            secucode = obid_to_secucode(order_book_id)
+            # prev_close 用 stock 字段 (matrix 已有)
+            prev_close_df = self._load_field("CS", "prev_close")
+            prev_close = prev_close_df[secucode] if prev_close_df is not None and secucode in prev_close_df.columns else None
+            up, down = self._resolve_limit_prices(secucode, ins, idx, prev_close)
+            arr["limit_up"] = up
+            arr["limit_down"] = down
         return arr
 
     def get_bar(self, instrument: Instrument, dt, frequency: str):
@@ -284,11 +404,14 @@ class MatrixDataSource(AbstractDataSource):
         bar = self.get_bar(instrument, dt, "1d")
         if bar is None:
             return None
+        names = bar.dtype.names
+        limit_up = float(bar["limit_up"]) if "limit_up" in names else np.nan
+        limit_down = float(bar["limit_down"]) if "limit_down" in names else np.nan
         return {
             "datetime": bar["datetime"],
             "open": float(bar["open"]),
-            "limit_up": np.nan,
-            "limit_down": np.nan,
+            "limit_up": limit_up,
+            "limit_down": limit_down,
             "volume": float(bar["volume"]),
             "total_turnover": float(bar["total_turnover"]),
         }
@@ -315,7 +438,6 @@ class MatrixDataSource(AbstractDataSource):
         if not len(bars):
             return bars
         dt_int = np.uint64(convert_date_to_int(dt))
-        # 与 BaseDataSource 一致: 1d 总用 side='right' (含当日)
         i = bars["datetime"].searchsorted(dt_int, side="right")
         left = max(i - bar_count, 0)
         window = bars[left:i]
@@ -333,7 +455,7 @@ class MatrixDataSource(AbstractDataSource):
             return None, None
         return cal[0].date(), cal[-1].date()
 
-    # ---- 复权 / 分红 / 停牌 / ST (M2 占位) -----------------------
+    # ---- 复权因子 (matrix 字段) -----------------------------------
     def get_ex_cum_factor(self, order_book_id: str) -> np.ndarray:
         secucode = obid_to_secucode(order_book_id)
         df = self._load_field("CS", "adj_factor")
@@ -349,20 +471,117 @@ class MatrixDataSource(AbstractDataSource):
         arr["ex_cum_factor"] = s.to_numpy(dtype=float)
         return arr
 
+    # ---- 分红 / 拆股 (事件流, matrix 模式) -----------------------
+    def _load_dividend_events(self) -> pd.DataFrame:
+        if self._dividend_events is not None:
+            return self._dividend_events
+        cfg = self.constraints.dividend
+        if cfg.mode == "off" or not cfg.matrix_name:
+            self._dividend_events = pd.DataFrame()
+            return self._dividend_events
+        df = self._load_matrix_by_name(cfg.matrix_name)
+        self._dividend_events = df if df is not None else pd.DataFrame()
+        return self._dividend_events
+
+    def _load_split_events(self) -> pd.DataFrame:
+        if self._split_events is not None:
+            return self._split_events
+        cfg = self.constraints.split
+        if cfg.mode == "off" or not cfg.matrix_name:
+            self._split_events = pd.DataFrame()
+            return self._split_events
+        df = self._load_matrix_by_name(cfg.matrix_name)
+        self._split_events = df if df is not None else pd.DataFrame()
+        return self._split_events
+
     def get_dividend(self, instrument: Instrument):
-        return None
+        df = self._load_dividend_events()
+        if df.empty or "order_book_id" not in df.columns:
+            return None
+        sub = df[df["order_book_id"] == instrument.order_book_id]
+        if sub.empty:
+            return None
+        arr = np.empty(len(sub), dtype=_DIVIDEND_DTYPE)
+        for col in ("announcement_date", "ex_dividend_date", "book_closure_date", "payable_date"):
+            if col in sub.columns:
+                arr[col] = sub[col].apply(
+                    lambda d: convert_date_to_int(pd.Timestamp(d).to_pydatetime())
+                ).to_numpy(dtype=np.uint64)
+            else:
+                arr[col] = 0
+        arr["dividend_cash_before_tax"] = sub.get(
+            "dividend_cash_before_tax", pd.Series(0.0, index=sub.index)
+        ).to_numpy(dtype=float)
+        arr["round_lot"] = sub.get(
+            "round_lot", pd.Series(1, index=sub.index)
+        ).to_numpy(dtype=np.uint32)
+        return arr
 
     def get_split(self, instrument: Instrument):
-        return None
+        df = self._load_split_events()
+        if df.empty or "order_book_id" not in df.columns:
+            return None
+        sub = df[df["order_book_id"] == instrument.order_book_id]
+        if sub.empty:
+            return None
+        dtype = np.dtype([("ex_date", np.uint64), ("split_factor", np.float64)])
+        arr = np.empty(len(sub), dtype=dtype)
+        if "ex_date" in sub.columns:
+            arr["ex_date"] = sub["ex_date"].apply(
+                lambda d: convert_date_to_int(pd.Timestamp(d).to_pydatetime())
+            ).to_numpy(dtype=np.uint64)
+        else:
+            arr["ex_date"] = 0
+        arr["split_factor"] = sub.get(
+            "split_factor", pd.Series(1.0, index=sub.index)
+        ).to_numpy(dtype=float)
+        return arr
 
-    def get_yield_curve(self, start_date, end_date, tenor=None):
-        return pd.DataFrame()
-
+    # ---- 停牌 / ST (按 constraints 路由) -------------------------
     def is_suspended(self, order_book_id: str, dates: Sequence[DateLike]):
-        return [False] * len(list(dates))
+        date_list = list(dates)
+        n = len(date_list)
+        cfg = self.constraints.suspension
+        if cfg.mode == "off":
+            return [False] * n
+        secucode = obid_to_secucode(order_book_id)
+        if cfg.mode == "matrix":
+            df = self._load_matrix_by_name(cfg.field) if cfg.field else None
+            if df is None or secucode not in df.columns:
+                return [False] * n
+            idx = pd.DatetimeIndex([pd.Timestamp(d) for d in date_list])
+            s = df[secucode].reindex(idx)
+            return [bool(v) and not pd.isna(v) for v in s]
+        if cfg.mode == "derived_zero_volume":
+            df = self._load_field("CS", "volume")
+            if df is None or secucode not in df.columns:
+                return [False] * n
+            idx = pd.DatetimeIndex([pd.Timestamp(d) for d in date_list])
+            s = df[secucode].reindex(idx)
+            return [(pd.isna(v) or v == 0) for v in s]
+        raise ValueError(f"suspension.mode 未知: {cfg.mode!r}")
 
     def is_st_stock(self, order_book_id: str, dates: Sequence[DateLike]):
-        return [False] * len(list(dates))
+        date_list = list(dates)
+        n = len(date_list)
+        cfg = self.constraints.st
+        if cfg.mode == "off":
+            return [False] * n
+        if cfg.mode == "matrix":
+            df = self._load_matrix_by_name(cfg.field) if cfg.field else None
+            if df is None:
+                return [False] * n
+            secucode = obid_to_secucode(order_book_id)
+            if secucode not in df.columns:
+                return [False] * n
+            idx = pd.DatetimeIndex([pd.Timestamp(d) for d in date_list])
+            s = df[secucode].reindex(idx)
+            return [bool(v) and not pd.isna(v) for v in s]
+        raise ValueError(f"st.mode 未知: {cfg.mode!r}")
+
+    # ---- 其他 (低优先级) -----------------------------------------
+    def get_yield_curve(self, start_date, end_date, tenor=None):
+        return pd.DataFrame()
 
     def get_share_transformation(self, order_book_id: str):
         return None

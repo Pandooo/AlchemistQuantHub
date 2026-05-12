@@ -237,9 +237,9 @@ Agent({
 1. **Read SPEC.md 全文**，按 `## N.` 标题解析章节边界，提取每个章节的内容
 2. **Read 原始报告内容**: 通过 SPEC §0 的来源引用定位报告文件（PDF → Read 提取文本；或使用 SPEC 中嵌入的原文摘录）
 3. **运行预处理脚本** (辅助结构化):
-   - `python agent/skills/strategy/align/scripts/check_spec_params.py SPEC.md --json` → 参数结构化 JSON
-   - `python agent/skills/strategy/align/scripts/check_impl_details.py SPEC.md --json` → 6 维度覆盖基线
-   - `python agent/skills/strategy/align/scripts/check_fitting_behavior.py strategy/research/{user}/{name} --json` → §FIT subagent 输入素材（spec-only 不带 `--round`; full 需补 `--round rN`）
+   - `python skills/align/scripts/check_spec_params.py SPEC.md --json` → 参数结构化 JSON
+   - `python skills/align/scripts/check_impl_details.py SPEC.md --json` → 6 维度覆盖基线
+   - `python skills/align/scripts/check_fitting_behavior.py research/{path} --json` → §FIT subagent 输入素材（spec-only 不带 `--round`; full 需补 `--round rN`）
 4. 确认章节列表与注册表匹配，跳过 "版本历史"；§FIT 章节的 `section_content` 直接注入上一步 JSON 输出
 
 ### Phase B: 逐节 Subagent 派发
@@ -283,7 +283,7 @@ Agent({
 §FIT subagent 对脚本命中做了逐条判定，但**拟合是一种跨章节、跨产物的系统性偏离**，必须由主进程在持有 SPEC 全文 + 原文 + 代码树 + 版本历史的情况下再过一遍:
 
 - **参数闭环**: 取 `check_spec_params.py` 输出的参数集合 × 代码 grep 到的数值常量集合, 做对称差集。差集中的每一项都要能指向原文位置, 否则升级为违规。
-- **版本轨迹**: 读 SPEC `## 版本历史` 章节 + `git log --oneline -- strategy/research/{user}/{name}/SPEC.md`, 审查参数值随版本变化的轨迹是否与原文细节调整对应 (而非指标导向); 特别关注"第二版把 lookback 从 20 改到 22"这种没有原文依据的轻微漂移。
+- **版本轨迹**: 读 SPEC `## 版本历史` 章节 + `git log --oneline -- research/{path}/SPEC.md`, 审查参数值随版本变化的轨迹是否与原文细节调整对应 (而非指标导向); 特别关注"第二版把 lookback 从 20 改到 22"这种没有原文依据的轻微漂移。
 - **轮次轨迹** (仅 full 模式): 读 `rounds/r*/BACKTEST_REPORT.md` 的 *迭代记录 / 改动项*, 要求每个改动都有原文位置引用; 若某轮之间仅改参数值却无原文依据, 标记为违规。
 - **策略族偏移** (若存在族): 跨策略比较同类参数, 同族内无故的参数漂移视为违规征兆。
 - **裁决**: 基于以上四点, 把 §FIT subagent 的判定结果**校准**:
@@ -299,7 +299,7 @@ Agent({
 3. 额外元数据:
    - Header 加: `> 审计模式：增强审计（${N}个章节subagent + 综合复审）`
    - 每条发现标注来源: `[§N subagent]` / `[综合复审]` / `[both]`
-4. 输出到: `strategy/research/{user}/{name}/ALIGN_REPORT.md`
+4. 输出到: `research/{path}/ALIGN_REPORT.md`
 
 ---
 

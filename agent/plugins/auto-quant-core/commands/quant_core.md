@@ -87,7 +87,7 @@ quant_core 自迭代的统一入口, 路由到 3 个 skill, 编排三步飞轮 (
 ## 与其他 plugin 协同
 
 - **`/auto-factor:ops`** — 改 ops 公式 markdown 不走本插件 (P8 边界)
-- **`/auto-factor:backtest` 业务嗅探 / `/auto-strategy:debug`** — 暴露 quant_core bug → 路由本插件 improve
+- **`/auto-factor:backtest` 业务嗅探 / `/auto-strategy:align`** — 暴露 quant_core bug → 路由本插件 improve
 - **`/auto-data:dq` / `/auto-data:align`** — 暴露 align 算法缺陷 → 路由本插件 improve
 - **`/auto-scaffold:audit --check standard`** — 暴露契约破坏 → 路由本插件 align
 - **archive 后**, 上游 factor/standard / strategy/standard 包在下次标准化时同步 core_version (跨 plugin 隐式协同)

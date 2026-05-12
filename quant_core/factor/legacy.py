@@ -1,4 +1,4 @@
-"""BaseFactor — AQH 唯一因子声明范式 (命令式, CQ jupyter 风格继承)
+"""BaseFactor — AQH 唯一因子声明范式 (命令式, class-based 继承)
 
 风格:
     class MyFactor(BaseFactor):
@@ -33,6 +33,12 @@ class FactorMetadata:
 class Dependency:
     field: str
     window: int = 1
+    # ★ PIT 重采样配套 matrix 名 (None=日频 matrix, 直接消费;
+    #   非空=季度/年度 matrix, FactorRunner 调 pit_resampler.asof_resample_to_daily
+    #   按公告日 backward merge_asof 重采样到目标日历再传入 calc).
+    # 典型: Dependency("gild_cn_eq_stock_fininfo_is_q_npparentcompanyowners", window=21,
+    #       pit_anchor="gild_cn_eq_stock_fininfo_is_q_infopubldate_days")
+    pit_anchor: str | None = None
 
 
 @dataclass(frozen=True)

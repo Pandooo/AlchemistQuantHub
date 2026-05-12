@@ -36,7 +36,7 @@
 |---|------|------|------------|
 | ① | 数据 | `data/` | 接入新数据源 / 维护 raw 字典 / 跑 raw→matrix adapter |
 | ② | 因子 | `factor/research/<user>/<name>/` 或 `factor/standard/<cat>/<name>/v{N}/` | 因子 SPEC + 探索 + IC 测试 / 标准化打包 |
-| ③ | 策略 | `strategy/research/<user>/<cat>/<name>/` 或 `strategy/standard/<cat>/<name>/v{N}/` | 策略 SPEC + 回测 + debug + align / 标准化打包 |
+| ③ | 策略 | `strategy/research/<user>/<cat>/<name>/` 或 `strategy/standard/<cat>/<name>/v{N}/` | 策略 SPEC + construct + 回测 + align / 标准化打包 |
 | ④ | Agent | `agent/skills/<domain>/<skill>/` | 维护 skill 源码 / SKILL.md / 脚本模板 |
 | ⑤ | Web | `web/{backend,frontend}/` | API 路由 / 前端组件 / 主题 |
 | ⑥ | quant_core | `quant_core/{factor,data,strategy,scorer,optimizer,attribution,runtime,spec,version}/` | 横向收束工具改进 (P1 计算落点) |
@@ -119,8 +119,8 @@ cat .data/raw/<source>/<table>/README.md
 | "拉一下 XX 数据 / 接入新数据源" | **`auto-data-ops` subagent (Task B)** 或 `auto-data` plugin → `agent/skills/data/<source>/` 接入 → `matrix-build` → `align` + `dq` |
 | "我想研究 XX 因子" | `auto-factor` plugin → `factor-spec` (写 SPEC) → `factor-construct` → `factor-backtest` (含业务嗅探) → `factor-align` (有研报时) → `factor-standard` |
 | "把这个因子加进库 / 标准化" | `auto-factor` → `factor-standard` (research → standard, 必经 backtest 无 SUSPECT + align hard gate) |
-| "复现某篇论文/研报" | `auto-factor` → spec → construct → backtest → align → experience; `auto-strategy` → spec → construct → backtest → debug → align → experience |
-| "回测一个策略" | `auto-strategy` plugin → `strategy / construct / backtest / debug / align / experience` 6 步 |
+| "复现某篇论文/研报" | `auto-factor` → spec → construct → backtest → align → experience; `auto-strategy` → spec → construct → backtest → align → experience |
+| "回测一个策略" | `auto-strategy` plugin → `strategy / construct / backtest / align / standard / experience` (主线 4 步 + align 条件 + experience 旁路) |
 | "改 quant_core 算子或公式" | `auto-quant-core` → `core-improve` → `core-align` → `core-archive` |
 | "审计 / 跑脚手架" | `auto-scaffold` |
 | "管文献 / 找参考" | `auto-literature` |

@@ -10,11 +10,11 @@
 quant_core/
 ├── README.md                     本文档 (含操作规范 — 给人 + agent 共读)
 ├── factor/                       ★ 因子注册 + 计算 + 回放 + 持久化完整脚手架 (BaseFactor 单一路径, 见 factor/README.md)
-│   ├── legacy.py                 BaseFactor (AQH 唯一因子范式, CQ jupyter 风格) + Dependency + FactorMetadata
+│   ├── legacy.py                 BaseFactor (AQH 唯一因子范式, class-based 继承) + Dependency + FactorMetadata
 │   ├── execute.py                execute_factor (逐日回放 + frequency 语义 D/W/M/Q/Y + probe Series/DataFrame)
 │   ├── runner.py                 ★ FactorRunner (Runner 子类) + FactorResult: 端到端装配 execute→IC→分组→cache→meta.md
 │   ├── registry.py               ★ FactorRegistry + FactorEntry: 扫盘 factor/standard + research, catalog.yaml 派生
-│   ├── validators.py             ★ validate_factor: AST 安全 + 元信息 + calc 签名 (迁自 CQ.factor_sdk.validators)
+│   ├── validators.py             ★ validate_factor: AST 安全 + 元信息 + calc 签名 静态合规
 │   ├── templates.py              ★ DEFAULT_TEMPLATE + MULTI_FACTOR_* + render_default_template / render_multi_factor_template
 │   ├── cache.py                  ★ ReplayCache (sha-key, parquet, .data/cache/_replay/) + FactorValueCache 别名
 │   ├── dependency_graph.py       ★ FactorDependencyGraph + parse_factor_spec_data_env + build_graph_from_registry
@@ -36,7 +36,6 @@ quant_core/
 │   ├── dq/                       ★ M1.5a: DataQuality 检查器
 │   ├── align/                    ★ M1.5a: 五方一致性审计
 │   ├── views/                    ★ M1.5a: OOTVView / OTTVView / OTIVView / PointInTimeView
-│   ├── field_registry/           DataFieldSpec (62 字段, 主备路由)
 │   ├── universe.py               ★ Universe + members_for_date(s) (matrix 缺失时降级 + strict 模式)
 │   ├── materialization.py        ★ 切 parquet (P3 cache 三规范), aqh_materialized_v2
 │   ├── source_adapters/          DataAdapter Protocol
@@ -75,6 +74,8 @@ quant_core/
 ├── runtime/
 │   ├── runner_base.py            Runner ABC (deterministic 计算基类)
 │   └── cache_dir.py              通用 resolve(user, module, name)
+├── utils/                        ★ 场景专属辅助工具 (非核心计算; 不进公开 API)
+│   └── round_manager.py          rounds/r{N} 迭代目录管理 (factor/strategy research 流程专用)
 └── version/                      ★ 数据飞轮版本管理
     ├── current.yaml              当前 core_version
     └── compatibility.yaml        跨版本兼容矩阵 (factor/strategy MANIFEST.json 通过 core_version 比对)
@@ -129,15 +130,15 @@ from quant_core.factor.dependency_graph import (
     parse_factor_spec_data_env, build_graph_from_registry, assert_factor_no_self_loop,
 )
 
-# 数据: matrix 三层 + raw / dq / align / views / field_registry / universe
+# 数据: matrix 三层 + raw / dq / align / views / universe / PIT 重采样
 from quant_core.data.adapter import (
     MatrixAdapter, MatrixCatalog, MatrixUpdater, CacheWriter, raw_to_matrix
 )
+from quant_core.data.adapter.pit_resampler import asof_resample_to_daily  # 季度/年度→日频 PIT
 from quant_core.data.raw_layer import RawSpec, RawLoader, RawCatalog, ParquetPartitionLoader
 from quant_core.data.dq import check as dq_check, DQReport
 from quant_core.data.align import audit as align_audit, AlignReport
 from quant_core.data.views import OOTVView, OTTVView, OTIVView, PointInTimeView
-from quant_core.data.field_registry import DataFieldSpec, get_data_field_spec
 from quant_core.data import Universe, UniverseMembershipNotAvailable
 
 # 策略 / 打分 / 优化 / 归因 / 运行时
@@ -203,10 +204,10 @@ from quant_core.runtime import (
 ## 路线图
 
 - M1: factor + data/adapter (5 形态) + scorer + optimizer (5) + BacktestRunner (RQAlphaPlus) + runtime + version ✅
-- M1.5a: raw_layer + matrix_catalog + dq + align + matrix_updater 增量 + cache_writer + views + PIT + field_registry 主备 ✅
-- M1.5b: 真实 AAQ 数据回测 M1.5a 全部新模块
+- M1.5a: raw_layer + matrix_catalog + dq + align + matrix_updater 增量 + cache_writer + views + PIT ✅
+- M1.5b: 真实数据回测 M1.5a 全部新模块
 - M2: scorer NN/树, attribution Barra 真实数据, 数据飞轮首次演练
-  - ✅ M2-factor: CQ → AQH 因子链完整迁移 (P0 持久化 parquet + P1 标准计算器 + P2 注册器 + dependency_graph + 严格逐 bar 物理切片; 详见 factor/README.md)
+  - ✅ M2-factor: 因子链完整建设 (P0 持久化 parquet + P1 标准计算器 + P2 注册器 + dependency_graph + 严格逐 bar 物理切片; 详见 factor/README.md)
   - ⬜ M2-scorer: `scorer.grouping_test` 合成基准单测 (从原 factor-debug L4 迁入: 随机基准 + 前移基准对比, 验证组合构建层无前视)
   - ⬜ M2-strategy: `strategy.RQAlphaPlusRunner` T+1 持仓时序一致性单测 (从原 factor-debug L7 迁入: 换仓日分组变化是否从下一交易日才生效)
 - M3: 自迭代演练成功 (1.0 → 1.1 旧产物不破)

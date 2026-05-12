@@ -1,7 +1,7 @@
 """factor templates — 新建因子的骨架模板
 
 DEFAULT_TEMPLATE 是 BaseFactor 风格的默认骨架, 用于 factor-construct / factor-standard skill
-新建研究因子时的初始代码; 迁自 CQ.src.factor_sdk.templates。
+新建研究因子时的初始代码.
 
 P5: research 路径下骨架来自这里; standard 入库后骨架不再可见 (代码即事实)。
 """

@@ -15,7 +15,7 @@
 P2: 文件 = 事实源, catalog.yaml = 派生 (扫描重建)。
 P4: 跨模块只通过 standard 包 + matrix 引用, 不串内部。
 
-迁自 CQ.src.factor_runtime.loader (动态 import 那一段), 扩展为按目录扫盘 + 双源 + catalog 重建。
+核心能力: 动态 import factor.py + 按目录扫盘 + 双源 (research + standard) + catalog 重建。
 """
 
 from __future__ import annotations

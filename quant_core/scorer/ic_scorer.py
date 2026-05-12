@@ -37,7 +37,8 @@ def ic_score(
         periods: 评估的未来期数
         annualizer: 年化因子 (日频 252)
     Returns:
-        {period: {ic_series, mean, std, ir, t_stat, n_valid}}
+        {period: {ic_series, ic_mean, ic_std, ic_ir, ic_t, ic_n}}
+        ★ 2026-05-12 统一 key 名: 所有 IC payload 字段加 `ic_` 前缀消除歧义.
     """
     f, r = factor_values.align(returns, join="inner", axis=None)
     result: dict[int, dict] = {}
@@ -67,10 +68,10 @@ def ic_score(
         t_stat = mean / (std / math.sqrt(n_valid)) if std and n_valid > 1 else float("nan")
         result[h] = {
             "ic_series": ic_series,
-            "mean": mean,
-            "std": std,
-            "ir": ir,
-            "t_stat": t_stat,
-            "n_valid": n_valid,
+            "ic_mean": mean,
+            "ic_std": std,
+            "ic_ir": ir,
+            "ic_t": t_stat,
+            "ic_n": n_valid,
         }
     return result

@@ -1,13 +1,18 @@
 """RQAlphaPlusRunner — 用米筐 rqalpha 跑回测.
 
 设计:
-- **strategy 与数据源强隔离**: 本模块不直接 import 数据层任何东西; matrix 数据源通过 rqalpha
+- **strategy 与数据源强隔离**: 本模块不直接 import 数据层; matrix 数据源通过 rqalpha
   Mod 的字符串 `lib` 字段在运行时延迟加载 (mod 住在 quant_core.data.rqalpha_bridge.mod)
 - class-based StrategyBase 子类 → 把 init/handle_bar 等绑成闭包传给 rqalpha.run_func
 - 输出 BacktestResult: NavFrame + 原生 portfolio / summary / positions / trades / raw
 
-调用方在 run() 时传 matrix_root / 字段映射等数据合约参数, 由 mod 解析,
-本 runner 不持有任何 matrix 路径常量.
+约束按需启用:
+- run() 接收 `constraints: BacktestConstraints | dict | None`
+- None / 缺省 = 乐观无约束 (向后兼容 M2 初版)
+- BacktestConstraints.realistic() = derived 模式优先, volume_limit=5%, slippage=2bps
+- BacktestConstraints.strict(...) = 完全 matrix 模式 (要求用户提供所有数据字段)
+- 自动根据 constraints 设置 rqalpha sys_simulation 的 price_limit / inactive_limit /
+  volume_limit / volume_percent / slippage
 """
 
 from __future__ import annotations
@@ -22,22 +27,12 @@ from quant_core.strategy.backtest_runner import BacktestRunner
 from quant_core.strategy.nav_frame import NavFrame
 from quant_core.strategy.strategy_base import StrategyBase
 
-# 数据 → rqalpha 桥接 mod 的字符串路径 (rqalpha 启动时延迟加载, 此处只是常量字符串)
+# 数据 → rqalpha 桥接 mod 的字符串路径 (rqalpha 启动时延迟加载, 不在本模块 import)
 _MATRIX_DATA_MOD_LIB = "quant_core.data.rqalpha_bridge.mod"
 
 
 @dataclass
 class BacktestResult:
-    """rqalpha 回测产物 (规整后).
-
-    - nav: NavFrame (含 sharpe/maxdd/calmar 等派生指标)
-    - portfolio: rqalpha 原生组合日级 DataFrame (cash / market_value / total_value 等)
-    - summary: rqalpha sys_analyser summary dict
-    - positions: 日级持仓快照
-    - trades: 成交记录
-    - raw: rqalpha sys_analyser 原始 result_dict (无损保留)
-    """
-
     nav: NavFrame
     portfolio: pd.DataFrame
     summary: dict[str, Any]
@@ -54,19 +49,58 @@ def _as_date_str(d) -> str:
     return pd.Timestamp(d).strftime("%Y-%m-%d")
 
 
+def _normalize_constraints(c):
+    """规范化 constraints 输入为 dict (透传给 mod) + 提取 sys_simulation 开关."""
+    from quant_core.data.rqalpha_bridge.constraints import BacktestConstraints
+
+    if c is None:
+        bc = BacktestConstraints()
+    elif isinstance(c, dict):
+        bc = BacktestConstraints.from_dict(c)
+    else:
+        bc = c
+    return bc
+
+
+def _sys_simulation_from_constraints(bc) -> dict[str, Any]:
+    """根据 constraints 推 sys_simulation mod 配置.
+
+    - price_limit/inactive_limit: 数据驱动 — 始终开 True, 没数据时 BarObject 自然 NaN/0
+      不会误触发, 给数据时立即生效
+    - volume_limit: 仅在 volume_limit_pct 显式给值时开启
+    - slippage: bps → 价格比例 (1 bps = 0.0001)
+    """
+    pl_on = bc.price_limit.mode != "off"
+    sus_on = bc.suspension.mode != "off"
+    vl_pct = bc.volume_limit_pct
+    return {
+        "enabled": True,
+        "matching_type": "current_bar",
+        "signal": False,
+        # price_limit 仅 mode != off 才开; 否则 BarObject 不读 limit_up/down 字段 → 不限价
+        "price_limit": pl_on,
+        # inactive_limit (volume=0 拒撮): suspension 开时同步开; 默认关 (= 当前 M2 行为)
+        "inactive_limit": sus_on,
+        # volume_limit: pct 给值才开
+        "volume_limit": bool(vl_pct),
+        "volume_percent": vl_pct if vl_pct else 1.0,
+        "slippage": (bc.slippage_bps or 0.0) / 10000.0,
+        "liquidity_limit": False,
+    }
+
+
 class RQAlphaPlusRunner(BacktestRunner):
     """米筐 rqalpha + matrix 数据的策略回测 runner.
 
     本类 **0 数据耦合**: 不持有 matrix 路径常量, 不 import 数据层模块.
-    数据合约 (matrix_root, 字段映射, universe) 由 run() 参数透传给 rqalpha Mod 配置,
-    Mod 内部加载 quant_core.data.rqalpha_bridge.MatrixDataSource.
+    数据合约 (matrix_root, 字段映射, universe, constraints) 由 run() 参数透传给 rqalpha Mod 配置.
     """
 
     runner_name = "rqalpha_plus"
 
     def __init__(self) -> None:
         try:
-            import rqalpha  # noqa: F401 — 仅校验依赖
+            import rqalpha  # noqa: F401
             self.rqalpha_available = True
         except ImportError as e:
             raise RuntimeError("rqalpha 未安装, 请 `uv add rqalpha`") from e
@@ -75,24 +109,44 @@ class RQAlphaPlusRunner(BacktestRunner):
         self,
         strategy: StrategyBase,
         *,
-        start_date: str | datetime | date,
-        end_date: str | datetime | date,
+        # 区间与资金
+        start_date,
+        end_date,
         initial_cash: float = 1_000_000.0,
-        benchmark: Optional[str] = None,
-        universe: Optional[Iterable[str]] = None,
-        frequency: str = "1d",
         stock_starting_cash: Optional[float] = None,
         future_starting_cash: Optional[float] = None,
+        init_positions: Optional[dict[str, float]] = None,
+        # 基准与 universe
+        benchmark: Optional[str] = None,
+        universe: Optional[Iterable[str]] = None,
+        # 撮合
+        frequency: str = "1d",
+        matching_type: str = "current_bar",
+        slippage_model: str = "PriceRatioSlippage",
+        # 交易成本
         commission_multiplier: float = 1.0,
-        slippage: float = 0.0,
+        tax_multiplier: float = 1.0,
+        # 账户行为
+        stock_t1: bool = True,
+        dividend_reinvestment: bool = False,
+        validate_cash: bool = True,
+        # 输出
+        strategy_name: Optional[str] = None,
+        output_file: Optional[str] = None,
+        report_save_path: Optional[str] = None,
         log_level: str = "error",
+        plot: bool = False,
+        plot_save_file: Optional[str] = None,
+        # 数据合约
         matrix_root: Optional[str] = None,
         stock_fields: Optional[dict[str, str]] = None,
         index_fields: Optional[dict[str, str]] = None,
         listed_date_mapping: Optional[dict] = None,
+        # 回测约束
+        constraints: Any = None,
+        # 逃生口 (透传任意 rqalpha config / mod 配置)
         extra_config: Optional[dict[str, Any]] = None,
         extra_mods: Optional[dict[str, dict[str, Any]]] = None,
-        plot: bool = False,
     ) -> BacktestResult:
         """跑一次回测.
 
@@ -100,16 +154,51 @@ class RQAlphaPlusRunner(BacktestRunner):
         ----------
         strategy : StrategyBase
             子类实例, 含 init / handle_bar 等方法
+
+        — 区间与资金 —
         start_date / end_date : 回测区间
         initial_cash : 初始资金 (stock_starting_cash/future_starting_cash 均未传时生效)
+        stock_starting_cash / future_starting_cash : 分账户初始资金 (覆盖 initial_cash)
+        init_positions : 初始持仓 {obid → 数量}; 续接回测 / 已有底仓的策略用
+
+        — 基准与 universe —
         benchmark : 基准 obid (例 "000300.XSHG"); None 不算超额
         universe : 限定加载的 obid (节省内存; None=全市场)
-        matrix_root : matrix 根目录; None=用 MatrixAdapter 默认 (.data/matrix)
-        stock_fields / index_fields / listed_date_mapping :
-            字段合约覆盖项, 透传给 rqalpha_bridge mod; None=用 default_mapping.yaml
-        extra_config : 深合并到 rqalpha config 顶层
-        extra_mods : 追加/覆盖其他 mod 配置 (例 {"sys_risk": {"enabled": False}})
+
+        — 撮合 (sys_simulation) —
+        frequency : "1d" (当前唯一支持)
+        matching_type : "current_bar" (默认, 当前 bar 收盘价) / "vwap" / "next_bar" (1m)
+        slippage_model : "PriceRatioSlippage" (默认) / "TickSizeSlippage"
+
+        — 交易成本 (sys_transaction_cost) —
+        commission_multiplier : 佣金乘数, 同时作用 stock / futures (1.0 = 万三佣金 + 千一印花税)
+        tax_multiplier : 印花税乘数 (1.0 = 千一; 临时降税场景调小)
+
+        — 账户行为 (sys_accounts) —
+        stock_t1 : A 股 T+1 默认 True; 高频测试 / 港股 / 期货可置 False
+        dividend_reinvestment : 现金分红再投资; 配 dividend constraints 使用
+        validate_cash : 现金 ≥ 0 风控; 做空策略需置 False (走 sys_risk)
+
+        — 输出 (sys_analyser) —
+        strategy_name : 报告中的策略名; None=用 StrategyBase.strategy_code
+        output_file : 完整结果 pickle 保存路径; None=不落盘
+        report_save_path : CSV 报告目录; None=不落盘
+        log_level : "verbose" / "info" / "warning" / "error"
         plot : sys_analyser 是否出图
+        plot_save_file : 图保存路径 (与 plot 配合)
+
+        — 数据合约 (rqalpha_bridge mod) —
+        matrix_root : matrix 根目录; None=用 MatrixAdapter 默认 (.data/matrix)
+        stock_fields / index_fields / listed_date_mapping : 字段合约覆盖, None=default_mapping.yaml
+
+        — 回测约束 —
+        constraints : BacktestConstraints | dict | None
+            涨跌停 / 停牌 / ST / 退市 / 分红 / 拆股 / 成交量限制 / 滑点 (详见 quant_core.data.rqalpha_bridge.BacktestConstraints)
+            None=乐观无约束 (M2 兼容)
+
+        — 逃生口 —
+        extra_config : 深合并到 rqalpha config 顶层 (覆盖任意 base/extra 字段)
+        extra_mods : 追加/覆盖任意 mod 配置 (例 {"sys_risk": {"validate_cash": False}})
         """
         from rqalpha import run_func
 
@@ -122,9 +211,30 @@ class RQAlphaPlusRunner(BacktestRunner):
             accounts["stock"] = float(initial_cash)
 
         universe_list = list(universe) if universe else None
-        # 基准 obid 必须在 universe 里, 否则 MatrixDataSource 拿不到
         if benchmark and universe_list is not None and benchmark not in universe_list:
             universe_list = [*universe_list, benchmark]
+
+        bc = _normalize_constraints(constraints)
+        constraints_dict = bc.to_dict() if bc else None
+
+        # sys_simulation 在约束派生基础上, 用 matching_type / slippage_model 覆盖
+        sim_cfg = _sys_simulation_from_constraints(bc)
+        sim_cfg["matching_type"] = matching_type
+        sim_cfg["slippage_model"] = slippage_model
+
+        # sys_analyser 输出
+        analyser_cfg: dict[str, Any] = {
+            "enabled": True,
+            "plot": plot,
+            "benchmark": benchmark,
+            "report_save_path": report_save_path,
+            "output_file": output_file,
+            "plot_save_file": plot_save_file,
+        }
+        if strategy_name:
+            analyser_cfg["strategy_name"] = strategy_name
+        elif getattr(strategy, "strategy_code", None):
+            analyser_cfg["strategy_name"] = strategy.strategy_code
 
         config: dict[str, Any] = {
             "base": {
@@ -132,31 +242,27 @@ class RQAlphaPlusRunner(BacktestRunner):
                 "end_date": _as_date_str(end_date),
                 "frequency": frequency,
                 "accounts": accounts,
+                "init_positions": init_positions or {},
             },
             "extra": {"log_level": log_level},
             "mod": {
-                "sys_analyser": {
-                    "enabled": True,
-                    "plot": plot,
-                    "report_save_path": None,
-                    "output_file": None,
-                    "benchmark": benchmark,
-                },
+                "sys_analyser": analyser_cfg,
                 "sys_progress": {"enabled": False},
-                "sys_simulation": {
-                    "enabled": True,
-                    "matching_type": "current_bar",
-                    "slippage": slippage,
-                    "signal": False,
-                    "price_limit": False,
-                    "volume_limit": False,
-                    "volume_percent": 1.0,
-                    "inactive_limit": False,
-                },
+                "sys_simulation": sim_cfg,
                 "sys_transaction_cost": {
                     "enabled": True,
                     "stock_commission_multiplier": commission_multiplier,
                     "futures_commission_multiplier": commission_multiplier,
+                    "tax_multiplier": tax_multiplier,
+                },
+                "sys_accounts": {
+                    "enabled": True,
+                    "stock_t1": stock_t1,
+                    "dividend_reinvestment": dividend_reinvestment,
+                },
+                "sys_risk": {
+                    "enabled": True,
+                    "validate_cash": validate_cash,
                 },
                 "matrix_data": {
                     "lib": _MATRIX_DATA_MOD_LIB,
@@ -166,12 +272,13 @@ class RQAlphaPlusRunner(BacktestRunner):
                     "stock_fields": stock_fields,
                     "index_fields": index_fields,
                     "listed_date_mapping": listed_date_mapping,
+                    "constraints": constraints_dict,
                     "priority": 50,
                 },
             },
         }
         if matrix_root:
-            config["base"]["data_bundle_path"] = matrix_root  # 占位, 防 BaseDataSource 报错
+            config["base"]["data_bundle_path"] = matrix_root
 
         if extra_mods:
             for k, v in extra_mods.items():

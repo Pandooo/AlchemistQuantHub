@@ -104,7 +104,7 @@ existing = reg.list_factors()  # 返 [FactorEntry(factor_code, factor_name, cate
 **检索流程**:
 
 1. **提取因子特征**: 从用户输入/研报中提取因子类型、资产类型、关键技术手段、数据源
-2. **执行检索**: 引用 `agent/skills/factor/experience/references/retrieval_protocol.md` 中的 Subagent 调用模板，传入 `phase="spec"` + `concern`: 因子特征关键词
+2. **执行检索**: 引用 `agent/plugins/auto-factor/skills/experience/references/retrieval_protocol.md` 中的 Subagent 调用模板，传入 `phase="spec"` + `concern`: 因子特征关键词
 3. **审阅结果**: 主进程过滤弱匹配
 4. **内联注入**: 将相关经验以 `[历史经验]` 标注注入 SPEC 对应章节:
    - 失败经验 → §6 前视偏差清单

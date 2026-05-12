@@ -85,6 +85,78 @@ print(result.summary["total_returns"], result.nav.sharpe)
 
 复杂策略走标准 rqalpha API: `from rqalpha.apis import history_bars, order_target_percent, scheduler, get_position, ...`.
 
+## 回测约束按需启用 (BacktestConstraints)
+
+**核心原则: 数据驱动, 用户给数据则约束生效, 不给则降级为乐观无约束.**
+
+```python
+from quant_core.data.rqalpha_bridge import (
+    BacktestConstraints, PriceLimitConfig, SuspensionConfig, ...
+)
+
+# 1. 一行起 (推荐): derived 模式 + volume 5% + slippage 2bps
+result = strategy.run(
+    ...,
+    constraints=BacktestConstraints.realistic(),
+)
+
+# 2. 全关 (默认): 跟当前 M2 一致
+result = strategy.run(...)                  # constraints=None
+result = strategy.run(..., constraints=BacktestConstraints.optimistic())
+
+# 3. 部分开: 只开 derived 涨跌停
+result = strategy.run(
+    ...,
+    constraints=BacktestConstraints(
+        price_limit=PriceLimitConfig(mode="derived"),
+    ),
+)
+
+# 4. 严格 matrix 模式: 要求用户提供数据 matrix unique_name
+result = strategy.run(
+    ...,
+    constraints=BacktestConstraints.strict(
+        limit_up_field="my_matrix_limit_up",     # date×secucode
+        limit_down_field="my_matrix_limit_down",
+        suspension_field="my_matrix_is_suspended",
+        st_field="my_matrix_is_st",
+        delist_field="my_matrix_delist_snapshot",
+        dividend_matrix="my_matrix_dividend_events",
+        split_matrix="my_matrix_split_events",
+        volume_limit_pct=0.05,
+        slippage_bps=2.0,
+    ),
+)
+```
+
+| 约束 | 配置 | matrix 模式数据需求 | derived 模式 (无新数据) | rqalpha 集成点 |
+|---|---|---|---|---|
+| 涨跌停限价 | `PriceLimitConfig` | `limit_up_field` + `limit_down_field` (date×secucode) | `prev_close × board_pcts` 按板别 | `BarObject.limit_up/down` → `_price_reaches_limit` |
+| 停牌 | `SuspensionConfig` | `field` (date×secucode bool) | `volume==0/NaN` 推断 | `is_suspended()` + `sys_simulation.inactive_limit` |
+| ST | `STConfig` | `field` (date×secucode bool) | — | `is_st_stock()` |
+| 退市 | `DelistConfig` | `field` (snapshot, secucode→delist 日) | — | `Instrument.de_listed_date` |
+| 现金分红 | `DividendConfig` | `matrix_name` (事件流, 含 ex_dividend_date / cash_before_tax / ...) | — | `get_dividend()` → sys_accounts 入账 |
+| 拆股 | `SplitConfig` | `matrix_name` (事件流, 含 ex_date / split_factor) | — | `get_split()` |
+| 成交量限制 | `volume_limit_pct: float | None` | rqalpha 原生 (无需新数据) | — | `sys_simulation.volume_limit + volume_percent` |
+| 滑点 | `slippage_bps: float` | rqalpha 原生 | — | `sys_simulation.slippage` |
+
+**约束按需启用机制**:
+- 每个子 Config 的 `mode='off'` (默认) → 该约束完全关闭, BarObject 返回 NaN, is_suspended/is_st 返回 False, get_dividend/get_split 返回 None
+- `mode='matrix'` + 提供 `field/matrix_name` → 从对应 matrix 读真实数据, 约束生效
+- `mode='derived'` (仅 price_limit / suspension 支持) → 用现有数据派生 (prev_close × % / volume==0), 无需新落 matrix
+- 数据缺失自动降级: matrix 字段读不到 → 该约束实际为 off (不报错), 跟 mode='off' 等价
+
+**对照示例** (跑 `python -m quant_core.strategy.examples.constraints_demo`):
+
+| config | total_ret | sharpe | maxdd | trades |
+|---|---|---|---|---|
+| optimistic (default) | -15.68% | -1.038 | -24.11% | 88 |
+| **realistic** | **-2.17%** | **-0.384** | **-7.47%** | **47** |
+| price_limit only (derived) | -15.68% | -1.038 | -24.11% | 88 |
+| volume_limit only (5%) | -15.68% | -1.038 | -24.11% | 88 |
+
+(同一周频换仓策略 2023 年, 银行股低波动 → 单独 price_limit / volume_limit 不触发; realistic 中 derived 停牌 + volume 限制联合生效, 显著改变撮合)
+
 ## 覆盖默认字段映射 (高级)
 
 切换到别的数据源 (米筐 / Wind / 自定义) 时, 在 run() 显式覆盖:
@@ -103,7 +175,7 @@ result = BuyAndHold().run(
 ## 已知缺口 (M2.x)
 
 - [ ] 1m 频率: 接 `.data/matrix/manual_cn_eq_stock_quote_1m_*`
-- [ ] 复权 dividend/split 事件流补完整
+- [ ] dividend/split 事件流 matrix 落地 (接口已就绪, 等 data 域接 raw)
+- [ ] is_suspended / is_st / delist_date matrix 字段落地 (接口已就绪)
 - [ ] 期货 / 主力合约切换
-- [ ] 涨跌停 / 停牌 / ST 字段接入
 - [ ] T+1 持仓时序一致性单测 (从原 factor-debug L7 迁入)

@@ -5,7 +5,8 @@
 2. .data/raw/<cache_dir>/ (raw 实际落地)
 3. .data/matrix/<name>.parquet + .md (matrix 落地 + 文档)
 4. .data/matrix/CATALOG.md (派生索引)
-5. quant_core/data/field_registry/ (字段语义表)
+
+注: field_registry 已于 2026-05-12 弃用; 校验不再覆盖 field 语义表.
 
 接口:
 - audit(matrix_root, raw_root, registry_path) → AlignReport

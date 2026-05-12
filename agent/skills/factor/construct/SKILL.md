@@ -227,7 +227,7 @@ class Factor(BaseFactor):
 construct 完成 factor.py 后, **必须** 创建当前轮次目录:
 
 ```python
-from agent.skills.shared.factor_research.round_manager import next_round_dir
+from quant_core.utils.round_manager import next_round_dir
 
 round_dir = next_round_dir(f"factor/research/{user}/{name}")
 # → factor/research/{user}/{name}/rounds/r1/  (或 r2 / r3 / ... 按已有轮次递增)

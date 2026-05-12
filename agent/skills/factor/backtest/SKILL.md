@@ -74,7 +74,22 @@ backtest **不创建新轮次**, 直接复用 construct 创建的 r{N}.
 
 ## §2 Phase A — 因子值计算 (硬任务, FactorRunner)
 
-### §2.1 流程
+### §2.1 路径合约速查表 (Phase A + Phase B 共用)
+
+| 路径 | 角色 | 写入方 | 消费方 |
+|---|---|---|---|
+| `factor/research/{user}/{name}/rounds/r{N}/` | round 根 | construct 创建 | backtest / align / standard |
+| `rounds/r{N}/_metadata.json` | round 状态 (phases/factor_codes/strategy_codes/backtest_suspect) | construct + backtest 增量更新 (`quant_core.utils.round_manager.save_round_metadata`) | align / standard gate |
+| `rounds/r{N}/BACKTEST_REPORT.md` | 顶层汇总 (§4) | backtest 末尾生成 | 用户审阅 |
+| `rounds/r{N}/factors/{FACTOR_CODE}/` | 单因子隔离目录 | FactorRunner | align / standard cache 第三层 |
+| `rounds/r{N}/factors/{FACTOR_CODE}/factor_quick_check.json` | 8 字段标准产物 (§2.4) | FactorRunner | align / standard 入库门槛 |
+| `rounds/r{N}/factors/{FACTOR_CODE}/FACTOR_REPORT.md` | 单因子报告 (走 `templates/factor_report.md`, 见 §2.6) | backtest pipeline | 用户 + align |
+| `rounds/r{N}/factors/{FACTOR_CODE}/charts/*.png` | 6 图 (§2.2, `scripts/charts.py:render_factor_charts`) | charts.py | FACTOR_REPORT 嵌入 |
+| `rounds/r{N}/factors/_summary.csv` | 多 Factor 横向 (§2.3) | backtest pipeline | 用户 + align |
+| `rounds/r{N}/strategies/{STRATEGY_CODE}/` | 单策略隔离目录 (条件: §3 触发) | RQAlphaPlusRunner | align |
+| `rounds/r{N}/strategies/_summary.csv` | 多策略横向 (§3.5) | backtest pipeline | 用户 + align |
+
+### §2.1.1 流程图
 
 ```
 rounds/r{N}/
@@ -144,16 +159,18 @@ results = pstarmap(run_single_factor,
 | `run_id` | str | 嵌入 `_metadata.json` | RunRecord 关联 ID |
 | `duration_ms` | int | 嵌入 `_metadata.json` | 性能监控 |
 
-**生成图表** (走 matplotlib, M2+ 改 `quant_core.report.blocks`):
+**生成图表** (调本 skill `scripts/charts.py:render_factor_charts(round_dir, factor_code)` 一次性生成全套, 仅依赖 matplotlib + pandas + numpy):
 
-| 图表 | 数据源 |
-|---|---|
-| `charts/cumulative_ic.png` | `ic.parquet` 累计 IC |
-| `charts/groups_nav.png` | `groups_10.parquet` N 分组净值 |
-| `charts/long_short_nav.png` | `groups_10.parquet` Q10-Q1 + 回撤 |
-| `charts/annual_heatmap.png` | `groups_10.parquet` Q10 月度收益矩阵 |
-| `charts/factor_distribution.png` | `score.parquet` 横截面分布 / 时序 stat |
-| `charts/coverage_series.png` | `coverage_series.parquet` |
+| 图表 | 数据源 | 渲染函数 |
+|---|---|---|
+| `charts/cumulative_ic.png` | `ic.parquet` 累计 IC + mean IC / 年化 ICIR | `cumulative_ic_chart` |
+| `charts/groups_nav.png` | `groups_10.parquet` N 分组净值 (RdYlGn 渐变 + G_top 回撤副图) | `groups_nav_chart` |
+| `charts/long_short_nav.png` | `groups_10.parquet` G_N-G_1 多空净值 + 回撤右轴 | `long_short_nav_chart` |
+| `charts/annual_heatmap.png` | `groups_10.parquet` G_top 月度收益年×月矩阵 | `annual_heatmap_chart` |
+| `charts/factor_distribution.png` | `score.parquet` 末截面 hist + 时序 mean/std | `factor_distribution_chart` |
+| `charts/coverage_series.png` | `coverage_series.parquet` 覆盖率 + 60% 阈值线 | `coverage_series_chart` |
+
+> 缺失产物的图静默跳过. CLI: `python scripts/charts.py <round_dir> <FACTOR_CODE>`.
 
 ### §2.3 多 Factor 横向汇总 (`factors/_summary.csv`)
 
@@ -222,6 +239,20 @@ results = pstarmap(run_single_factor,
   }
 }
 ```
+
+### §2.6 FACTOR_REPORT.md 模板
+
+每个 `factors/{FACTOR_CODE}/FACTOR_REPORT.md` 走 `templates/factor_report.md` 模板, 由 backtest pipeline 在 Phase A 末尾自动渲染填充:
+
+- §1 核心指标对照表 (从 `factor_quick_check.json.summary` + SPEC §4 锚点)
+- §2 各 horizon IC (从 `ic.parquet`)
+- §3 分组单调性 (从 `groups_10.parquet` + `factor_quick_check.json.performance`)
+- §4 业务嗅探 (`scripts/sanity_check.py:render_markdown_section`, 见 §2.5)
+- §5 原文锚点对账 (条件: research_replication)
+- §6 charts 索引 (链接 §2.2 落地 6 图)
+- §7 下一步路由建议
+
+模板字段未填时保留 `{placeholder}`, 由 align 阶段补全. 模板修改需经 skill PR review.
 
 ### §2.5 业务嗅探 (写入 FACTOR_REPORT.md 末段)
 
@@ -334,6 +365,21 @@ def run_single_strategy(strategy_cls, round_dir, spec_cfg, factor_cache_dir):
 results = pstarmap(run_single_strategy,
                     [(cls, round_dir, spec_cfg, factor_cache_dir) for cls in strategy_classes])
 ```
+
+### §3.2.1 并行模型 (硬约束)
+
+`RQAlphaPlusRunner.run()` **自身不带并行** — 内部走 `rqalpha.run_func()` 单线程同步.
+RQAlpha 框架用 **全局 config + Mod 注册表 + 事件总线**, 不可重入, 同进程内不能并发跑多个回测.
+
+Phase B 并行只能在**进程级**:
+- 每个进程**独立实例化** `RQAlphaPlusRunner()`, 不共享, 不跨进程传递
+- 每个进程**独立 rqalpha config + Mod 注册** — 子进程 fork 前不要 import rqalpha (避免父进程污染)
+- `run_single_strategy` 必须**模块级函数** (`pstarmap` multiprocessing pickle 要求)
+- `factor_cache_dir` 通过参数透传 — 子进程内 strategy 自行读, 不依赖共享内存
+- 失败隔离: 单进程异常不影响其他进程; `pstarmap` 收集异常后主进程汇总
+- 资源上限: 子进程数 ≤ `min(CPU 核数, strategy 数, 内存 / 单实例占用)`
+
+> 同进程同步多次调用 `RQAlphaPlusRunner.run()` 是允许的 (RQAlpha 内部每次重置), 但慢; 生产推荐进程级.
 
 ### §3.3 单策略产物 (★ 详细清单 — 来自 BacktestResult + NavFrame 字段映射)
 
@@ -501,6 +547,12 @@ Phase A + Phase B 完成后生成顶层报告:
 
 | 工具 | 位置 | 用途 |
 |---|---|---|
-| `sanity_check.py` | `agent/skills/factor/backtest/scripts/sanity_check.py` | 业务嗅探 (4 函数 + 6 阈值, 写入 FACTOR_REPORT 末段) |
+| `sanity_check.py` | `agent/plugins/auto-factor/skills/backtest/scripts/sanity_check.py` | 业务嗅探 (4 函数 + 6 阈值, 写入 FACTOR_REPORT 末段) |
+| `charts.py` | `agent/plugins/auto-factor/skills/backtest/scripts/charts.py` | Phase A 图表渲染 (6 图: 累计 IC / 分组净值 / 多空净值 / 月度热力 / 因子分布 / 覆盖率); 入口 `render_factor_charts(round_dir, factor_code)`; CLI `python scripts/charts.py <round_dir> <FACTOR_CODE>` |
+| `templates/factor_report.md` | `agent/plugins/auto-factor/skills/backtest/templates/factor_report.md` | FACTOR_REPORT 模板 (7 节, §2.6 详述), 由 backtest pipeline 自动填充 |
+| `references/data_format.md` | `agent/plugins/auto-factor/skills/backtest/references/data_format.md` | 数据格式规范 (read-only 参考) |
+| `quant_core.factor.FactorRunner` | `quant_core/factor/runner.py` | Phase A 调度: 逐日 calc + 多 horizon IC + 分组 + 8 字段产物 |
+| `quant_core.strategy.RQAlphaPlusRunner` | `quant_core/strategy/rqalpha_runner.py` | Phase B 调度 (单进程串行, 多策略走 `common.parallel.pstarmap` 进程级并行, 见 §3.2.1) |
+| `quant_core.utils.round_manager` | `quant_core/utils/round_manager.py` | `save_round_metadata` (phases 增量 merge) / `next_round_dir` / `get_current_round_dir` |
 
-> **重要**: 当前 backtest skill **不提供** Phase A / Phase B 流水线入口脚本与模板. agent 跑 backtest 时按 §2 / §3 直接调 `quant_core.factor.FactorRunner` 和 `quant_core.strategy.RQAlphaPlusRunner`. 流水线入口脚本与策略复现模板将在后续重新构建.
+> **当前状态**: backtest pipeline 入口脚本待后续重新构建. agent 跑 backtest 时按 §2 / §3 直接调 `FactorRunner` 和 `RQAlphaPlusRunner`, 走 `charts.py` 生成图表 + `factor_report.md` 模板填充.

@@ -7,8 +7,8 @@ P1: deterministic 计算落点; LLM 不直接做计算, 必走 runner。
 P3: cache 落 .data/cache/<user>_factor_<name>/<indicator>.parquet (子目录式)。
 P7: forward (此 runner) → align (auto-factor:align skill) → backward (experience 沉淀)。
 
-迁自 CQ.src.factor_runtime.executor.QuickCheckRunner; 去 Web 进度 / cancel,
-保留"逐日计算 + 多 horizon IC + 分组净值 + 绩效", 增加 Universe 路由 + ReplayCache 命中短路 + meta.md 4 节。
+核心能力: 逐日计算 + 多 horizon IC + 分组净值 + 绩效统计 + Universe 路由
+        + ReplayCache 命中短路 + meta.md 4 节落地。
 """
 
 from __future__ import annotations
@@ -61,8 +61,8 @@ class FactorResult:
         return {
             "shape": [int(self.factor_values.shape[0]), int(self.factor_values.shape[1])],
             "coverage_mean": _safe_float(coverage_mean),
-            "ic_mean": {h: _safe_float(v.get("mean", float("nan"))) for h, v in self.ic.items()},
-            "ic_std": {h: _safe_float(v.get("std", float("nan"))) for h, v in self.ic.items()},
+            "ic_mean": {h: _safe_float(v.get("ic_mean", float("nan"))) for h, v in self.ic.items()},
+            "ic_std": {h: _safe_float(v.get("ic_std", float("nan"))) for h, v in self.ic.items()},
             "ir": {h: _safe_float(v) for h, v in self.ir.items()},
             "annualized_icir": {h: _safe_float(v) for h, v in self.annualized_icir.items()},
             "group_spread": {h: _safe_float(v.get("spread", float("nan"))) for h, v in self.groups.items()},
@@ -79,6 +79,40 @@ def _safe_float(value: Any) -> float | None:
         return f
     except (TypeError, ValueError):
         return None
+
+
+def _parse_spec_dates(spec_md_path: str | Path) -> tuple[str | None, str | None]:
+    """从 SPEC.md §2.1 提取 start_date_repro / end_date_repro (YYYY-MM-DD).
+
+    支持模式:
+      - 参数表格行: `| `start_date_repro` | 日期 | ... | 2012-01-01 | ...`
+      - 显式声明: `start_date_repro: 2012-01-01`
+      - 中文键: `复现起始: 2012-01-01` / `回测起始: 2012-01-01`
+    找不到返回 (None, None).
+    """
+    import re
+    try:
+        text = Path(spec_md_path).read_text(encoding="utf-8")
+    except Exception:
+        return None, None
+
+    def _find(keys: list[str]) -> str | None:
+        for key in keys:
+            # markdown 表格行: `| `key` | ... | YYYY-MM-DD | ...
+            pat = rf"`{re.escape(key)}`[^\n]*?(\d{{4}}-\d{{2}}-\d{{2}})"
+            m = re.search(pat, text)
+            if m:
+                return m.group(1)
+            # 行内 `key: YYYY-MM-DD` / `key：YYYY-MM-DD`
+            pat2 = rf"{re.escape(key)}\s*[:：]\s*(\d{{4}}-\d{{2}}-\d{{2}})"
+            m = re.search(pat2, text)
+            if m:
+                return m.group(1)
+        return None
+
+    start = _find(["start_date_repro", "复现起始", "复现开始", "回测起始"])
+    end = _find(["end_date_repro", "复现截止", "复现结束", "回测截止"])
+    return start, end
 
 
 class FactorRunner(Runner):
@@ -98,8 +132,16 @@ class FactorRunner(Runner):
         *,
         user: str = "default",
         factor_name: str | None = None,
-        close_field: str = "close",
+        close_field: str = "gild_cn_eq_stock_quote_1d_close_price",
     ) -> None:
+        """FactorRunner.
+
+        Args:
+            close_field: 用于计算 forward_returns 的 close matrix 全名
+                (field_registry 已弃用 2026-05-12, 直接传 matrix 名).
+                默认 gild 复权前收盘价; 复权场景注入自定义 data_loader 在 close
+                字段做 close_price * adj_factor.
+        """
         self.user = user
         self.factor_name = factor_name
         self.close_field = close_field
@@ -135,8 +177,16 @@ class FactorRunner(Runner):
             raise TypeError(
                 f"FactorRunner 仅接受 BaseFactor 子类, 收到 {type(factor).__name__}"
             )
+        # ★ spec_md_path 注入: start/end 空时从 SPEC §2.1 自动解析
+        if (not start or not end) and spec_md_path:
+            spec_start, spec_end = _parse_spec_dates(spec_md_path)
+            start = start or spec_start or ""
+            end = end or spec_end or ""
         if not start or not end:
-            raise ValueError("FactorRunner.run 需要 start / end 日期")
+            raise ValueError(
+                f"FactorRunner.run 需要 start / end 日期; 当前 start={start!r} end={end!r}; "
+                f"spec_md_path={spec_md_path!r} 解析失败或缺 §2.1 start_date_repro/end_date_repro"
+            )
 
         factor_code = self._resolve_factor_code(factor)
         horizons_t = tuple(int(h) for h in horizons)
@@ -204,8 +254,8 @@ class FactorRunner(Runner):
 
         # 3. IC + IR + 分组
         ic_results = ic_score(factor_values, single_period_return, periods=horizons_t)
-        ir_dict = {h: float(ic_results[h]["ir"]) for h in horizons_t}
-        # annualized_icir 与 ir 同公式 (mean/std * sqrt(252/h)), 显式 alias 兼容 CQ 命名
+        ir_dict = {h: float(ic_results[h]["ic_ir"]) for h in horizons_t}
+        # annualized_icir 与 ir 同公式 (mean/std * sqrt(252/h)), 显式 alias 兼容传统命名
         annualized_icir = dict(ir_dict)
         group_results: dict[int, dict[str, Any]] = {}
         for horizon in horizons_t:
@@ -382,14 +432,8 @@ class FactorRunner(Runner):
             df = data_loader(self.close_field)
         else:
             from quant_core.data.adapter.matrix_query import MatrixAdapter
-            from quant_core.data.field_registry import get_data_field_spec
-
-            spec = get_data_field_spec(self.close_field)
-            if spec is None or not spec.matrix_name:
-                raise RuntimeError(
-                    f"close_field={self.close_field!r} 在 field_registry 无 matrix_name 映射"
-                )
-            df = MatrixAdapter().get_matrix(spec.matrix_name, warn_stale=False)
+            # ★ field_registry 已弃用: close_field 直接是 matrix 全名
+            df = MatrixAdapter().get_matrix(self.close_field, warn_stale=False)
         df = df.copy()
         df.index = pd.Index([str(value) for value in df.index], name="date")
         df.columns = pd.Index([str(value) for value in df.columns], name="symbol")

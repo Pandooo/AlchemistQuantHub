@@ -6,6 +6,7 @@
 - BacktestResult: 回测产物 (nav / portfolio / summary / positions / trades / raw)
 - BacktestRunner: ABC
 - NavFrame: 净值序列 + 派生指标 (sharpe / maxdd / calmar)
+- BacktestConstraints: 回测约束 (re-export from quant_core.data.rqalpha_bridge); 用户消费层便利 import
 
 已废弃 (M3 移除):
 - WeightFrame / signal_to_weight / _vectorized_engine.CostModel + vectorized_backtest
@@ -17,10 +18,16 @@ from quant_core.strategy.nav_frame import NavFrame
 from quant_core.strategy.backtest_runner import BacktestRunner
 from quant_core.strategy.rqalpha_runner import RQAlphaPlusRunner, BacktestResult
 
+# Convenience re-export — 用户写 run.py 时少敲一行 import.
+# 核心模块 (strategy_base / rqalpha_runner / backtest_runner / nav_frame) 仍不依赖数据层,
+# 数据耦合只发生在 __init__.py 的 facade 层 (晚于子模块加载, 不构成循环依赖).
+from quant_core.data.rqalpha_bridge import BacktestConstraints
+
 __all__ = [
     "StrategyBase",
     "NavFrame",
     "BacktestRunner",
     "RQAlphaPlusRunner",
     "BacktestResult",
+    "BacktestConstraints",
 ]

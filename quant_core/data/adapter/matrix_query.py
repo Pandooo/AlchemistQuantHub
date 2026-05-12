@@ -37,7 +37,26 @@ class MatrixAdapter:
         columns: list[str] | None = None,
         raw_paths: Iterable[str | Path] | None = None,
         warn_stale: bool = True,
+        # ★ PIT 重采样 (季度/年度 → 日频)
+        pit_anchor_matrix: str | None = None,
+        target_calendar: list[str] | pd.DatetimeIndex | None = None,
     ) -> pd.DataFrame:
+        """加载 matrix; PIT 重采样可选.
+
+        Args:
+            name: matrix 名 (无 .parquet 后缀)
+            start/end: 时间窗 (按 index 字符串比较)
+            universe/columns: 列筛选
+            raw_paths: 时间一致性检查 (可选)
+            warn_stale: 是否在 raw 不一致时 warn
+            pit_anchor_matrix: 配套 PIT matrix 名 (e.g. infopubldate_days_q).
+                非空时把本 matrix (enddate 索引) 按 anchor 重采样到 target_calendar 日频.
+                走 quant_core.data.adapter.pit_resampler.asof_resample_to_daily.
+            target_calendar: PIT 重采样的目标交易日历; pit_anchor_matrix 非空时必填.
+
+        PIT 行为: backward merge_asof — 每个 target_date t 取 anndate ≤ t 的最近一期 value,
+        不引入 t+1 之后信息.
+        """
         path = self.matrix_root / f"{name}.parquet"
         if not path.exists():
             raise FileNotFoundError(f"matrix {path} 不存在; 调用 raw_to_matrix() 先转换")
@@ -49,6 +68,22 @@ class MatrixAdapter:
                     stacklevel=2,
                 )
         df = pd.read_parquet(path)
+
+        # ★ PIT 重采样分支 (在 start/end 切之前做, 因为 enddate 与日频不同语义)
+        if pit_anchor_matrix is not None:
+            if target_calendar is None:
+                raise ValueError(
+                    f"get_matrix({name!r}) 启用 pit_anchor_matrix 需要传 target_calendar"
+                )
+            anchor_path = self.matrix_root / f"{pit_anchor_matrix}.parquet"
+            if not anchor_path.exists():
+                raise FileNotFoundError(
+                    f"PIT anchor matrix {anchor_path} 不存在; 无法重采样"
+                )
+            from quant_core.data.adapter.pit_resampler import asof_resample_to_daily
+            anchor_df = pd.read_parquet(anchor_path)
+            df = asof_resample_to_daily(df, anchor_df, target_calendar)
+
         if start is not None:
             df = df.loc[df.index >= start]
         if end is not None:

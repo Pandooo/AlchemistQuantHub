@@ -1,0 +1,162 @@
+# 米筐 RQData 常见陷阱清单
+
+> 合并: 米筐官方 pitfall (rqdata-python skill) + AQH 历史教训
+
+## 1. 资产代码格式错误
+
+❌ 错误 — 用裸数字或交易所标准后缀:
+```python
+rqdatac.get_price('600000', start_date='20230101', end_date='20230110')
+rqdatac.get_price('600000.SH', ...)
+```
+
+✅ 正确 — 必须用米筐 `order_book_id` 格式 (`.XSHE` / `.XSHG`):
+```python
+rqdatac.get_price('600000.XSHG', start_date='20230101', end_date='20230110')
+```
+
+**判定规则**:
+- 上交所 → `.XSHG`
+- 深交所 → `.XSHE`
+- 场外基金 → `.OF`
+- 期货合约 → 不带后缀, 如 `IF2401`
+- 项目标准 (`.SH` / `.SZ`) 与米筐互转由 `scripts/rq_fetcher.py` 内的 `normalize_code` / `to_rq_code` 完成
+
+无法确认代码 → 先用 `scripts/browse_rqdata.py instruments` 或 `sample` 验证, 见 [asset_code_query.md](asset_code_query.md)。
+
+---
+
+## 2. 交易日历用错 API
+
+❌ 错误 — 米筐**没有** `get_trading_calendar`:
+```python
+rqdatac.get_trading_calendar('SSE', start_date='2025-12-01', end_date='2025-12-31')
+```
+
+✅ 正确:
+```python
+rqdatac.get_trading_dates(start_date='2025-12-01', end_date='2025-12-31', market='cn')
+```
+
+近邻日期辅助函数:
+- `get_previous_trading_date(date, n=1, market='cn')`
+- `get_next_trading_date(date, n=1, market='cn')`
+- `get_latest_trading_date(market='cn')`
+
+---
+
+## 3. ★ 字段判断只看单表 README (P3 通用规则)
+
+❌ 反模式 — 仅 `ls .data/raw/ricequant/ | head` 或只读单表 README 就下结论 "没有 X 字段":
+```bash
+ls .data/raw/ricequant/ | head
+# → 没看到目标字段, 错判 "ricequant 没有该字段"
+```
+
+✅ 正确动作 — 先扫顶层全字段索引:
+```bash
+grep -n -i -E "<关键词>|<中文同义词>" .data/raw/ricequant/FIELD_INDEX.md
+# 命中后回该表 README 看语义/枚举值
+```
+
+历史教训 (`factor/research/panyue/analyst_forecast_bias/ALIGN_REPORT.md`): 曾因只读 `gogoal/consensus/README.md` 错判 "gogoal 无 EPS 标准差", 实际在 `sentiment_con_dev.eps_std_75d` 衍生表。米筐同样存在 "主表 + 衍生统计表" 分立设计 (如 `get_pit_financials_ex` 主表 vs `consensus.get_comp_indicators` 衍生预期)。
+
+---
+
+## 4. 财务字段后缀语义混淆
+
+`get_pit_financials_ex` 返回字段含特殊后缀，**含义截然不同**:
+
+| 后缀 | 含义 |
+|------|------|
+| `_mrq` | 单季 (Most Recent Quarter) |
+| `_ttm` | 滚动 12 月 (Trailing Twelve Months) |
+| `_lyr` | 上年年报 (Last Year Report) |
+| `_lf` | 最新一期 (Latest Financial) |
+| `_0` / `_1` / `_2` | 回溯期数 (当期/上期/上上期) |
+
+❌ 拉 `revenue_mrq_0` 当做年度营收用 → 数据失真。
+
+✅ 必须按 SPEC 要求选择正确后缀，混用前用 `browse_rqdata.py sample --api get_pit_financials_ex` 看实际值。
+
+---
+
+## 5. 频率参数大小写
+
+❌ `frequency='1D'` / `frequency='1Min'` — 米筐不接受大写或冗余形式。
+
+✅ 标准形式 (全小写):
+- `tick`
+- `1m` / `5m` / `15m` / `30m` / `60m`
+- `1d` / `1w`
+
+---
+
+## 6. 复权类型与历史回测
+
+`get_price(adjust_type=...)`:
+
+| 取值 | 适用场景 |
+|------|----------|
+| `none` | 原始价 (含分红除权跳变, 用于报表) |
+| `pre` | 前复权 (默认, 当前价不变, 历史价缩放, 用于看图/策略) |
+| `post` | 后复权 (历史价不变, 当前价放大, 用于长周期收益对齐) |
+| `pre_volume` | 前复权 + 成交量同步缩放 |
+| `post_volume` | 后复权 + 成交量同步缩放 |
+
+❌ 长周期因子用 `none` → 分红除权日跳变污染因子。
+
+✅ 因子计算/回测默认 `post_volume`; 当日盘中报表用 `pre`。
+
+---
+
+## 7. `expect_df` 参数遗漏
+
+部分 API (`get_factor`, `get_turnover_rate`, `get_securities_margin`, `consensus.*`, 等) 默认返回 `Series` (panel)，agent 期望 `DataFrame` 时:
+
+✅ 显式传 `expect_df=True`:
+```python
+rqdatac.get_factor(ids, ['pe_ratio_ttm'], start, end, expect_df=True)
+```
+
+---
+
+## 8. 试用账号的隐性限制
+
+部分 API 在试用账号下会**返回空结果** (不报错):
+
+| API | 试用行为 |
+|-----|---------|
+| `options.get_greeks` / `options.get_indicators` | 0 行 |
+| `get_factor_exposure` / `get_factor_return` / `get_specific_*` (BARRA 系列) | 0 行 |
+| `consensus.get_industry_rating` / `consensus.get_analyst_momentum` | 0 行 |
+| 港股 `market='hk'` | 0 行 |
+| `econ.get_factors` 部分指标 | 0 行 |
+
+✅ 拉到空数据先怀疑权限，不要怀疑参数。已知试用受限的覆盖位置详见 `references/api_catalog.md` 中的 `(试用0行)` 标注。
+
+---
+
+## 9. 配额耗尽未启用账号接力
+
+❌ 单账号每日 1GB 限额, 跑长批数据时不主动切账号 → 中途 STOP。
+
+✅ 必须用 `rq_quota.py` + `rq_fetcher.py`:
+- 多账号在 `config/settings.yaml` 的 `ricequant.license_keys` 列表中
+- 当前账号达 90% (`STOP_THRESHOLD`) 自动切下一个
+- 配额日志位于 `.data/raw/ricequant/.quota/`
+
+---
+
+## 10. 一定要先 `rqdatac.init()`
+
+任何调用 RQData API 前必须初始化。本地脚本 (`browse_rqdata.py` / `rq_fetcher.py`) 已内置 `_init_rq()`，但**直接在 notebook / REPL 调用 rqdatac 必须先**:
+
+```python
+import rqdatac
+rqdatac.init()           # 默认从环境/配置读 license
+# 或
+rqdatac.init('license', '<your_key>')
+```
+
+未初始化 → `RQDataError: not init` 或 silently 返回空。

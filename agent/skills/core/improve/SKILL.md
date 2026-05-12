@@ -169,5 +169,5 @@ status: "alpha"
 
 ## §8 上下游
 
-- **上游**: 用户意图 (改 quant_core) / `/auto-factor:backtest` 业务嗅探 SUSPECT 或 `/auto-strategy:debug` 反馈 quant_core bug / `/auto-data:dq` 暴露 align 算法缺陷
+- **上游**: 用户意图 (改 quant_core) / `/auto-factor:backtest` 业务嗅探 SUSPECT 或 `/auto-strategy:align` 反馈 quant_core bug / `/auto-data:dq` 暴露 align 算法缺陷
 - **下游**: `/auto-quant-core:align` (必经) — 验证不破坏现有 standard 包 + cache

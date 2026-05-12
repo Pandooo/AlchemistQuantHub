@@ -270,20 +270,18 @@ classes = load_factor_classes(path)
 
 ---
 
-## 与 CQ.factor_runtime 的语义对照
+## quant_core.factor 模块对照
 
-| CQ.factor_runtime | quant_core.factor | 备注 |
-|---|---|---|
-| `executor.QuickCheckRunner` | `runner.FactorRunner` | 去 Web 进度 / cancel; 保留逐日 calc + 多 horizon IC + 分组 + ReplayCache |
-| `calc.calc_factors` | `execute.execute_factor` | BaseFactor 严格逐 bar, calc 必返 Series |
-| `data_source.RealDataGateway` | `data.adapter.MatrixAdapter` + `execute.py` 内 loader | matrix-only 模型, 字段→matrix_name 走 field_registry |
-| `factor_value_cache.FactorValueCache` | `cache.ReplayCache` (别名 FactorValueCache) | 落点 `_replay/*.parquet` (P3, 不再 pkl) |
-| `loader.load_factor_module` | `registry.load_factor_module` / `load_factor_class` | 不污染 sys.modules 命名 |
-| `materialization.materialize_data_source` | `data.materialization.materialize` | 切 parquet, `aqh_materialized_v2` |
-| `adapters/factory.resolve_data_source_spec` | 不迁 | AQH matrix-only 模型不需要 |
-| `data_fields/items/*.py` (70 个) | `data.field_registry.items/*.py` (62 个) | 12 个派生字段改建为 `factor/standard/`; CQ quick_check 锚点 reference_value 不迁 |
-| `pools/{alchemist,server21,static}.py` | `data.universe.Universe.members_for_date(s)` | matrix-only; 标准池等成员 matrix 落地后激活 |
-| `factor_sdk.operators` (10 个函数 wrapper) | `factor.ops/operators/*.md` (34 个公式) | 算子=公式文档 (P8); agent 看 markdown 在 calc 内手写 pandas |
+| 模块 | 职责 |
+|---|---|
+| `runner.FactorRunner` | 端到端因子执行: 逐日 calc + 多 horizon IC + 分组 + ReplayCache + 8 字段产物 |
+| `execute.execute_factor` | BaseFactor 严格逐 bar 物理切片, calc 必返 Series |
+| `data.adapter.MatrixAdapter` (loader) | matrix-only 数据访问入口 (含 PIT 重采样能力, 2026-05-12 后) |
+| `cache.ReplayCache` (别名 FactorValueCache) | 内容寻址 parquet cache, 落点 `_replay/*.parquet` (P3) |
+| `registry.load_factor_module` / `load_factor_class` | 动态 import factor.py, 不污染 sys.modules |
+| `data.materialization.materialize` | matrix 物化为热 parquet 缓存 |
+| `data.universe.Universe.members_for_date(s)` | matrix-only 股票池, 成员 matrix 落地后激活 |
+| `factor.ops/operators/*.md` (34 个公式) | 算子=公式文档 (P8); agent 看 markdown 在 calc 内手写 pandas |
 
 ---
 

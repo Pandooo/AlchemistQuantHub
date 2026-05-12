@@ -393,3 +393,21 @@ USER_NAME=$(git config user.name 2>/dev/null || echo "$USER")
 - 经验条目数突破 100 / 150 / 200 的整十位时，触发一次审计
 - 每 30 个新增 entry 或每季度人工跑一次
 - 当一个 tag 下文件数 ≥ 3 时立即审计该组 (由 add 流程 Step 4 触发提示)
+
+---
+
+## §X 配套工具
+
+| 工具 | 用途 |
+|------|------|
+| `scripts/bootstrap_experience.py` | 初始化用户经验库目录结构 (`.data/experience/{user}/`) |
+| `scripts/audit_experience.py` | 经验池审计 (合并同类 / 降级 / 标记过期 / 补 keywords frontmatter) |
+| `scripts/citation_stats.py` | 统计经验引用热度 (谁引用了哪条经验, 多少次) |
+| `scripts/cite_experience.py` | 记录经验引用事件 (主 agent 检索经验后调用, 写入引用日志) |
+| `scripts/export_kw_candidates.py` | 导出关键词候选 (扫描经验文本 → 关键词建议列表) |
+| `scripts/list_backfill_targets.py` | 列出需回填引用的因子 (factor → experience 反向链补全) |
+| `scripts/migrate_experience.py` | 旧版本经验迁移工具 (schema 变更后的批处理) |
+| `scripts/patch_keywords.py` | 批量补全 keywords frontmatter (审计后的修复操作) |
+| `references/retrieval_protocol.md` | 经验检索 subagent 调用协议 (`phase=spec/construct/align/...` + `concern` 关键词) — 跨 skill 引用 (spec / construct / align 在 retrieval 时 Read 本文件) |
+
+所有脚本路径前缀: `agent/plugins/auto-factor/skills/experience/`.

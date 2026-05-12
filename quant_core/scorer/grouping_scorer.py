@@ -28,11 +28,16 @@ def grouping_test(
         {
             'group_navs': DataFrame (date × group_id, 累计净值),
             'group_returns': DataFrame (每日各组等权收益),
-            'spread': float (顶组 - 底组累计收益),
+            'spread': float (顶组 - 底组累计净值差, 终态),
+            'long_short_returns': Series (每期多空收益 = top_group - bottom_group),
+            'long_short_nav': Series (多空累计净值 cumprod(1+ls_ret)),
             'monotonicity': float (Spearman 组别 vs 累计收益, [-1, 1]),
             'top_group_id': int, 'bottom_group_id': int,
             'n_periods': int,
         }
+
+    ★ 2026-05-12 升级: 加 long_short_returns/long_short_nav 时序字段,
+    用于后续算多空年化/Sharpe/Calmar; spread 保持 float 兼容旧调用.
     """
     f, r = factor_values.align(returns, join="inner", axis=None)
     # 因子 t 与未来收益对齐
@@ -76,12 +81,27 @@ def grouping_test(
     else:
         spread = float("nan")
         monotonicity = float("nan")
+
+    # ★ 多空时序 (top - bottom, 每期收益)
+    top_id = n_groups - 1
+    bot_id = 0
+    if len(group_returns_df) and top_id in group_returns_df.columns and bot_id in group_returns_df.columns:
+        long_short_returns = (
+            group_returns_df[top_id].fillna(0) - group_returns_df[bot_id].fillna(0)
+        ).rename("long_short_returns")
+        long_short_nav = (1 + long_short_returns).cumprod().rename("long_short_nav")
+    else:
+        long_short_returns = pd.Series(dtype=float, name="long_short_returns")
+        long_short_nav = pd.Series(dtype=float, name="long_short_nav")
+
     return {
         "group_navs": group_navs_df,
         "group_returns": group_returns_df,
         "spread": spread,
+        "long_short_returns": long_short_returns,
+        "long_short_nav": long_short_nav,
         "monotonicity": monotonicity,
-        "top_group_id": n_groups - 1,
-        "bottom_group_id": 0,
+        "top_group_id": top_id,
+        "bottom_group_id": bot_id,
         "n_periods": len(group_returns_df),
     }

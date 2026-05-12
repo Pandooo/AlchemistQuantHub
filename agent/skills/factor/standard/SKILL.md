@@ -415,9 +415,8 @@ D) 全部跳过
 | `scripts/register_pipeline.py` | standardize 内部调用 | §6.1 注册 registry.yaml |
 | `scripts/verify_standard.py` | 独立 + standardize 调 | §8 7 项检查 |
 | `scripts/build_catalog.py` | 标准化后 / 手动 | §8.2 重建 catalog.yaml |
-| `scripts/check_incremental_ready.py` | standardize 内部 | §6.2 校验环境变量 |
 
-所有脚本路径前缀: `agent/skills/factor/standard/scripts/`.
+所有脚本路径前缀: `agent/plugins/auto-factor/skills/standard/scripts/`.
 
 ---
 

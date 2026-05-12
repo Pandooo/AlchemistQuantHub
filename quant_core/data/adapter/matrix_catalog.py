@@ -2,7 +2,7 @@
 
 提供:
 - list / list_by_source / list_by_form — 列举
-- get_by_field(code) — 通过 field_registry → matrix_name 反查
+- get_by_field(code) — 按字段名后缀模糊匹配 matrix (field_registry 已弃用 2026-05-12)
 - search_md(query) — .md 全文搜索
 - suggest(intent) — 业务语义匹配 (基于 .md 第 1/3 节描述)
 - alternatives_of(matrix_name) — 解析 .md 第 4 节列出替代 matrix
@@ -57,22 +57,26 @@ class MatrixCatalog:
         return result
 
     def get_by_field(self, field_code: str) -> list[str]:
-        """通过 field_registry 反查 matrix 名 (含主选 + 替代)。"""
-        try:
-            from quant_core.data.field_registry import get_data_field_spec
-        except Exception:
-            return []
-        spec = get_data_field_spec(field_code)
-        if spec is None:
-            return []
-        names: list[str] = []
-        if spec.matrix_name:
-            names.append(spec.matrix_name)
-        # M1.5a-10 后扩展支持 alternative_matrix_names
-        alt = getattr(spec, "alternative_matrix_names", None) or ()
-        names.extend(alt)
-        # 仅返实际存在的
-        return [n for n in names if (self.matrix_root / f"{n}.parquet").exists()]
+        """按字段名后缀模糊查 matrix (field_registry 已弃用 2026-05-12).
+
+        策略: 扫所有本地 matrix 名, 优先返**精确后缀** (matrix 末段 == field_code,
+        或精确以 `_<field_code>` 结尾) 命中, 其次返**子串模糊**命中. 调用方按数据源
+        前缀进一步筛选.
+
+        Examples:
+          - get_by_field("close") → 包含 close 的 matrix
+          - get_by_field("npparentcompanyowners") → ["gild_cn_eq_stock_fininfo_is_q_npparentcompanyowners"]
+        """
+        all_matrices = self.list()
+        exact_suffix: list[str] = []
+        substring: list[str] = []
+        for name in all_matrices:
+            tail = name.rsplit("_", 1)[-1] if "_" in name else name
+            if tail == field_code or name.endswith(f"_{field_code}"):
+                exact_suffix.append(name)
+            elif field_code.lower() in name.lower():
+                substring.append(name)
+        return exact_suffix + substring
 
     def search_md(self, query: str) -> list[tuple[str, str]]:
         """.md 全文搜索, 返回 [(matrix_name, 命中片段)]。"""

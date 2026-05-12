@@ -1,4 +1,4 @@
-"""RawSpec — 单数据集的 raw 层 schema (借鉴 AAQ data_pipeline/registry.yaml 字段)。"""
+"""RawSpec — 单数据集的 raw 层 schema (与 data/registry.yaml 字段语义对齐)。"""
 
 from __future__ import annotations
 
