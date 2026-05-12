@@ -43,11 +43,17 @@
 
 ### 数据三层 (硬约束)
 
-| 层 | 路径 | 命名 | 消费规则 |
-|----|------|------|---------|
-| raw | `.data/raw/<source>/...` | 按数据源原生路径 | **不可直接消费** (任何场景, 包括因子/策略/web) |
-| matrix | `.data/matrix/<unique_name>.parquet` + 同名 `.md` (4 节强制) | `<src>_<region>_<asset>_<cat>_<dt>_<ind>` | 所有消费的唯一入口 |
-| cache | `.data/cache/<user>_<module>_<name>/<indicator>.parquet` | 子目录式, 多指标 | 自由读 / 由 CacheWriter 写 |
+| 层 | 路径 | 命名 | 消费规则 | ★ 运维入口 (agent 必走) |
+|----|------|------|---------|-------|
+| raw | `.data/raw/<source>/...` | 按数据源原生路径 | **不可直接消费** (任何场景, 包括因子/策略/web) | **`auto-data` plugin** (`agent/plugins/auto-data/skills/<source>/`) + **`data/pipeline/`** 运维脚本; agent 不在 plugin 外自写 raw 拉取 / 转 parquet 脚本 |
+| matrix | `.data/matrix/<unique_name>.parquet` + 同名 `.md` (4 节强制) | `<src>_<region>_<asset>_<cat>_<dt>_<ind>` | 所有消费的唯一入口 | **`quant_core.data.adapter.MatrixAdapter`** (查询) + **`raw_to_matrix.convert()`** (构建, 走 form_handlers + md_generator) + **`MatrixUpdater`** (增量/全量更新); agent 不绕过这些 API 直接 `df.to_parquet` 或手写 .md |
+| cache | `.data/cache/<user>_<module>_<name>/<indicator>.parquet` | 子目录式, 多指标 | 自由读 / 由 CacheWriter 写 | **`quant_core.factor.FactorRunner`** + **`quant_core.strategy.RQAlphaPlusRunner`** 自动写 (save_cache=True) / **`CacheWriter`** 手动写; agent 不在 factor/strategy 外自写 cache 路径管理 |
+
+> **★ 反模式 (脱离 skill/plugin 自造轮子, 一律禁止)**:
+> - ❌ 在 plugin 外自写 raw 拉取脚本 (用 `auto-data:<source>` skill)
+> - ❌ 自调 `df.to_parquet('.data/matrix/xxx.parquet')` 跳过 `raw_to_matrix.convert` (导致 .md 缺失、catalog 不同步、form 信息丢失)
+> - ❌ 手写 cache parquet 路径 (用 FactorRunner.save_cache=True 或 CacheWriter)
+> - ❌ 在 factor.py 内 import `MatrixAdapter` 直接绕过 `Dependency` 取数 (违反 P0 铁律: factor.py 只从 `quant_core.factor` 导入)
 
 ### 数据使用流程 (你做任何需要数据的事都跑这个流程)
 

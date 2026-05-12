@@ -127,9 +127,20 @@ def _execute_basefactor(
     loader: Callable[[str], pd.DataFrame],
 ) -> pd.DataFrame:
     definition = factor_cls.definition()
-    # 分离日频 dependencies 与 PIT (pit_anchor 非空) dependencies
-    daily_deps = [d for d in definition.dependencies if d.pit_anchor is None]
+    # 分离 日频 / PIT / industry_dummy / sparse_ffill dependencies (四互斥, 通过字段 flag 路由)
+    daily_deps = [
+        d for d in definition.dependencies
+        if d.pit_anchor is None
+        and not getattr(d, "as_industry_dummy", False)
+        and not getattr(d, "sparse_ffill", False)
+    ]
     pit_deps = [d for d in definition.dependencies if d.pit_anchor is not None]
+    industry_dummy_deps = [
+        d for d in definition.dependencies if getattr(d, "as_industry_dummy", False)
+    ]
+    sparse_ffill_deps = [
+        d for d in definition.dependencies if getattr(d, "sparse_ffill", False)
+    ]
     daily_fields = sorted({dep.field for dep in daily_deps})
 
     # 1a. 先加载所有日频字段
@@ -145,13 +156,17 @@ def _execute_basefactor(
         full_data[field_name] = df
 
     # 1b. PIT 字段需要先确定目标日历 (用第一个日频字段的 index 作为 target_calendar)
-    if pit_deps:
+    if pit_deps or industry_dummy_deps or sparse_ffill_deps:
         if not full_data:
             raise ValueError(
-                f"factor {factor_cls.__name__} 含 PIT 依赖但缺日频依赖 — 无法推 target_calendar"
+                f"factor {factor_cls.__name__} 含 PIT/industry_dummy/sparse_ffill 依赖但缺日频依赖 — 无法推 target_calendar"
             )
         target_calendar = next(iter(full_data.values())).index.tolist()
-        from quant_core.data.adapter.matrix_query import MatrixAdapter
+        from quant_core.data.adapter.matrix_query import (
+            MatrixAdapter,
+            _otv_sparse_ffill_to_calendar,
+            _otv_to_industry_dummy,
+        )
         from quant_core.data.adapter.pit_resampler import asof_resample_to_daily
         pit_adapter = MatrixAdapter()
         for dep in pit_deps:
@@ -167,6 +182,23 @@ def _execute_basefactor(
             if ids:
                 resampled = resampled.reindex(columns=ids)
             full_data[dep.field] = resampled
+
+        # 1c. industry_dummy 字段 (OTV → OOTV one-hot dummy + reindex+ffill)
+        for dep in industry_dummy_deps:
+            values_df = loader(dep.field).copy()
+            dummy_df = _otv_to_industry_dummy(values_df, target_calendar)
+            dummy_df.index = pd.Index([str(v) for v in dummy_df.index], name="date")
+            # ★ 不限制 columns — industry_dummy MultiIndex columns 不应被 ids reindex
+            full_data[dep.field] = dummy_df
+
+        # 1d. sparse_ffill 字段 (稀疏 OTV → 日历 dense ffill, 不改列结构)
+        for dep in sparse_ffill_deps:
+            values_df = loader(dep.field).copy()
+            ffilled = _otv_sparse_ffill_to_calendar(values_df, target_calendar)
+            ffilled.columns = pd.Index([str(c) for c in ffilled.columns], name="symbol")
+            if ids:
+                ffilled = ffilled.reindex(columns=ids)
+            full_data[dep.field] = ffilled
 
     # 2. 确定 output_dates (用户期望的日期范围) + execution_dates (含 lookback)
     if not full_data:

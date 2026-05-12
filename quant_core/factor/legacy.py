@@ -39,6 +39,21 @@ class Dependency:
     # 典型: Dependency("gild_cn_eq_stock_fininfo_is_q_npparentcompanyowners", window=21,
     #       pit_anchor="gild_cn_eq_stock_fininfo_is_q_infopubldate_days")
     pit_anchor: str | None = None
+    # ★ industry membership 按需展开 (True 时 execute_factor 调 MatrixAdapter
+    #   _otv_to_industry_dummy, 把稀疏 OTV (调整事件存储, 节省资源) 展开为 dense
+    #   OOTV one-hot dummy (column=MultiIndex(industry, stock), value=1.0),
+    #   同时 reindex+ffill 到目标日历. 存储不变, 消费层按需展开.
+    # 典型: Dependency("gild_cn_eq_stock_industry_zx1_firstindustrycode", window=21,
+    #       as_industry_dummy=True)
+    # 与 pit_anchor 互斥; target_calendar 自动取首个日频字段 index.
+    as_industry_dummy: bool = False
+    # ★ 稀疏 OTV 按需 ffill 到日历 (True 时 execute_factor 调 MatrixAdapter
+    #   _otv_sparse_ffill_to_calendar, 把任意稀疏 OTV (任意 est_dt, 非空率<10%)
+    #   reindex+ffill 到目标日历 — 不做 OOTV dummy 转换, 列结构不变).
+    # 典型: Dependency("wind_cn_eq_stock_consensus_eps_avg_fy1_90d", window=252,
+    #       sparse_ffill=True)
+    # 与 pit_anchor / as_industry_dummy 互斥; target_calendar 自动取首个日频字段 index.
+    sparse_ffill: bool = False
 
 
 @dataclass(frozen=True)

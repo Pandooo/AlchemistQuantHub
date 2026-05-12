@@ -135,6 +135,7 @@ def main() -> None:
                 horizons=(1,),                    # 仅占位; CP3/CP4 已删除, IC/groups 不再验
                 n_groups=5,                       # 占位
                 save_cache=False,
+                spec_md_path=factor_dir / "SPEC.md",  # 让 FactorRunner 解析 §2.1 start/end_date_repro
                 caller="construct_smoke",
             )
         except Exception as e:

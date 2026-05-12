@@ -20,6 +20,63 @@ from quant_core.data.adapter.raw_to_matrix import FormType, convert
 from quant_core.data.adapter.time_consistency import check
 
 
+def _otv_sparse_ffill_to_calendar(
+    df: pd.DataFrame, target_calendar: list[str] | pd.DatetimeIndex
+) -> pd.DataFrame:
+    """稀疏 OTV → 日历 dense ffill (不改列结构, 只 reindex+ffill).
+
+    Args:
+        df: 稀疏 OTV matrix, index=任意 est_dt (字符串/Timestamp), columns=stock, value=numeric
+        target_calendar: 目标日历
+
+    Returns:
+        dense OTV: index=target_calendar 字符串, columns 与原 df 一致, value ffill.
+    """
+    cal_idx = pd.Index([str(d) for d in target_calendar])
+    df_ff = df.ffill()
+    df_daily = df_ff.reindex(cal_idx, method="ffill")
+    df_daily.index = pd.Index([str(d) for d in df_daily.index], name="date")
+    return df_daily
+
+
+def _otv_to_industry_dummy(
+    df: pd.DataFrame, target_calendar: list[str] | pd.DatetimeIndex
+) -> pd.DataFrame:
+    """OTV industry membership → OOTV one-hot dummy.
+
+    Args:
+        df: OTV matrix, index=调整日 (字符串/Timestamp), columns=stock_code,
+            value=industry_code (浮点/字符串). NaN 表示该 stock 当日无变更.
+        target_calendar: 目标交易日历 (字符串 list 或 DatetimeIndex)
+
+    Returns:
+        OOTV DataFrame, index=target_calendar 字符串, columns=MultiIndex(industry, stock),
+        value=1.0 表示 t 时刻 stock 属于 industry, NaN 表示不属于.
+
+    实现: ffill 传播初始 industry → reindex 到 target_calendar + ffill → stack/pivot 转 OOTV.
+    """
+    cal_idx = pd.Index([str(d) for d in target_calendar])
+
+    df_ff = df.ffill()
+    df_daily = df_ff.reindex(cal_idx, method="ffill")
+    long = df_daily.stack(future_stack=True).rename("industry").reset_index()
+    long.columns = ["date", "stock", "industry"]
+    long = long.dropna(subset=["industry"])
+    if long.empty:
+        return pd.DataFrame(index=cal_idx)
+    long["dummy"] = 1.0
+    ootv = long.pivot_table(
+        index="date",
+        columns=["industry", "stock"],
+        values="dummy",
+        aggfunc="first",
+    )
+    ootv.index = pd.Index([str(d) for d in ootv.index], name="date")
+    ootv = ootv.reindex(cal_idx)
+    ootv.columns.names = ["industry", "stock"]
+    return ootv
+
+
 class MatrixAdapter:
     """统一查询接口。"""
 
@@ -40,22 +97,39 @@ class MatrixAdapter:
         # ★ PIT 重采样 (季度/年度 → 日频)
         pit_anchor_matrix: str | None = None,
         target_calendar: list[str] | pd.DatetimeIndex | None = None,
+        # ★ industry membership 转换 (sparse OTV → dense OOTV one-hot dummy)
+        as_industry_dummy: bool = False,
     ) -> pd.DataFrame:
-        """加载 matrix; PIT 重采样可选.
+        """加载 matrix; PIT 重采样 / industry dummy 转换可选.
 
         Args:
             name: matrix 名 (无 .parquet 后缀)
-            start/end: 时间窗 (按 index 字符串比较)
+            start/end: ★ **消费端切片**时间窗 (按 index 字符串比较, e.g. '2018-01-01').
+                **使用限制 (硬约束)**:
+                - 仅用于日频/小时频/分钟频/tick 级数据的消费切片 (短期回测需要少加载数据加速)
+                - 季度/年度 matrix (财报类) 不要用 start/end — 全量加载, 用 PIT 重采样按需切到日频
+                - matrix 自身已经是全量存储 (build 时不切, 见 raw_to_matrix.convert), 此参数只是
+                  让消费方按需读子区间, 不影响 matrix 文件本身
+                - **禁止**用 start/end 模拟"build 一个短区间 matrix" — matrix 必须全量, 短区间走切片读
             universe/columns: 列筛选
             raw_paths: 时间一致性检查 (可选)
             warn_stale: 是否在 raw 不一致时 warn
             pit_anchor_matrix: 配套 PIT matrix 名 (e.g. infopubldate_days_q).
                 非空时把本 matrix (enddate 索引) 按 anchor 重采样到 target_calendar 日频.
                 走 quant_core.data.adapter.pit_resampler.asof_resample_to_daily.
-            target_calendar: PIT 重采样的目标交易日历; pit_anchor_matrix 非空时必填.
+            target_calendar: PIT 重采样 / industry dummy 转换的目标交易日历;
+                pit_anchor_matrix 或 as_industry_dummy 非空时必填.
+            as_industry_dummy: True 时把 industry membership OTV (index=调整日,
+                columns=stock, value=industry_code) 转 OOTV one-hot dummy
+                (index=日历日, columns=MultiIndex(industry, stock), value=1.0).
+                内部走: (1) ffill 在原 index 内传播初始 industry; (2) reindex 到
+                target_calendar + ffill; (3) pivot 成 (date × (industry, stock)) → 1.0.
+                适用: gild zx1/sw1 行业 OTV, gild HS300/ZZ500 成分股 OTV 等
+                "调整事件 + 状态在调整间稳定" 的 membership 类数据.
 
         PIT 行为: backward merge_asof — 每个 target_date t 取 anndate ≤ t 的最近一期 value,
         不引入 t+1 之后信息.
+        Industry dummy 行为: ffill — t 时刻 industry 取 ≤ t 的最近一次调整, 不引入 t+1 调整.
         """
         path = self.matrix_root / f"{name}.parquet"
         if not path.exists():
@@ -83,6 +157,18 @@ class MatrixAdapter:
             from quant_core.data.adapter.pit_resampler import asof_resample_to_daily
             anchor_df = pd.read_parquet(anchor_path)
             df = asof_resample_to_daily(df, anchor_df, target_calendar)
+
+        # ★ industry dummy 转换分支 (在 start/end 切之前做, 与 PIT 分支互斥)
+        if as_industry_dummy:
+            if pit_anchor_matrix is not None:
+                raise ValueError(
+                    f"get_matrix({name!r}) as_industry_dummy 与 pit_anchor_matrix 互斥"
+                )
+            if target_calendar is None:
+                raise ValueError(
+                    f"get_matrix({name!r}) 启用 as_industry_dummy 需要传 target_calendar"
+                )
+            df = _otv_to_industry_dummy(df, target_calendar)
 
         if start is not None:
             df = df.loc[df.index >= start]

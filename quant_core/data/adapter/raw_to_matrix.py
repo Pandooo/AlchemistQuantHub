@@ -1,4 +1,19 @@
-"""raw_to_matrix — 主入口: load_raw → 路由 form_handler → 落 matrix + .md。"""
+"""raw_to_matrix — 主入口: load_raw → 路由 form_handler → 落 matrix + .md。
+
+★ 全量铁律 (CLAUDE.md 数据三层补充, 2026-05-12 修订):
+    matrix 初始化时**必须传入指标的全量 raw 数据** (raw 文件夹下所有年度/分区文件),
+    不可在 build 阶段切时间窗口. 切片是消费端 (MatrixAdapter.get_matrix start/end) 的职责.
+
+    理由:
+    1. matrix 是项目级共享资产 (P3), 不同因子/策略消费同一份, 不应 case-by-case 切片
+    2. 切片 build 会导致同指标多 matrix 文件 / 起点不一致 / 后续因子起点被限死
+    3. 改回全量需 rebuild, 影响所有下游消费者 — 一次性全量代价远小于多次返工
+
+    反模式 (一律禁止):
+    - ❌ load_raw 时按年份/股票池预 filter 缩小 raw_df
+    - ❌ raw_df 含 2007-2026 全部但只传 2010+ 切片
+    - ❌ "先 build 一个小区间快速验证" — 验证用 MatrixAdapter.get_matrix(start, end) 切片读, 不切片建
+"""
 
 from __future__ import annotations
 
@@ -35,8 +50,13 @@ def convert(
 ) -> list[Path]:
     """raw → matrix 转换 + .md 4 节落地。
 
+    ★ 全量铁律: raw_df 应包含该指标的**全量历史** (所有可用年度/分区), 不切时间窗口.
+    消费端切片走 `MatrixAdapter.get_matrix(start, end, universe)`.
+
     Args:
-        raw_df: 原始 DataFrame (来自 raw 层 load)
+        raw_df: 原始 DataFrame (来自 raw 层 load) — **必须全量, 不预切时间**.
+                若 raw 按年分区, 应 load 全部年度文件 + concat. md_meta.time_range
+                必须反映 raw_df 实际时间范围 (用 raw_df 的 date 列 min/max 计算, 不硬编码).
         matrix_name: 目标 matrix 名 (规范: source_region_asset_cat_type_indicator)
                      OTIV 可含 <indicator> 占位符
         form: 5 形态之一
@@ -53,6 +73,26 @@ def convert(
     handler = handler_cls()
     if len(raw_df) == 0:
         raise ValueError(f"raw_df 为空, 无法转换为 matrix={matrix_name}")
+
+    # ★ 全量铁律自动推断 time_range: 从 raw_df 的 date 列 min/max 计算, 覆盖用户硬编码.
+    # 防止历史 build 误把 time_range 写成 "2010-01-01 - present" 而 raw 实际从 1990 起的问题.
+    date_col = fields_spec.get("date_col", "date")
+    if date_col in raw_df.columns:
+        try:
+            d_min = pd.to_datetime(raw_df[date_col]).min()
+            d_max = pd.to_datetime(raw_df[date_col]).max()
+            actual_time_range = f"{d_min.date()} - {d_max.date()}"
+            user_supplied = md_meta.get("time_range", "")
+            if user_supplied and user_supplied != actual_time_range:
+                import warnings as _w
+                _w.warn(
+                    f"[raw_to_matrix] {matrix_name} time_range 用户传 '{user_supplied}' "
+                    f"但 raw_df 实际 '{actual_time_range}'; 自动覆盖为实际值 (全量铁律)",
+                    stacklevel=2,
+                )
+            md_meta = {**md_meta, "time_range": actual_time_range}
+        except Exception:
+            pass  # date_col 解析失败时尊重用户传入值
     fitted = handler.fit(raw_df, fields_spec)
     handler.validate(fitted)
 

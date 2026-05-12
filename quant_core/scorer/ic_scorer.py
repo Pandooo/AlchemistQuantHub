@@ -1,6 +1,16 @@
 """ic_score — Information Coefficient 评分
 
 每个 horizon 计算因子值 t 与未来 horizon 日累计收益的横截面 spearman 相关。
+
+★ 标准对齐操作 (2026-05-12 修订):
+    因子时间锁定 (不动), returns 用 backfill 向后 reindex 到 factor.index, 即对每个 factor_t,
+    取 returns.index 中 ≥ factor_t 的最近一个 trade_date 的 forward_returns 值. 这保证:
+    1. 月频/周频 factor (index 含非交易日 e.g. 月末日是周日) 不丢失 IC 样本
+    2. 用的 forward_returns 起点 ≥ factor_t, 完全在 factor_t 之后, 无未来信息泄漏
+    3. PIT 安全: factor_t 在评价 factor 之后的纯未来 h 期收益, 而非跨 factor_t 的混合收益
+
+    bug 历史: 2026-05-12 前用 `factor_values.align(returns, join='inner')` — 月频 factor 月末日
+    (周日) 与日频 returns (交易日) 严格交集后, returns 变稀疏, 后续 rolling(h).sum() 失真.
 """
 
 from __future__ import annotations
@@ -22,6 +32,33 @@ def _spearman_row(factor_row: np.ndarray, return_row: np.ndarray) -> float:
     return float(rho)
 
 
+def _align_returns_to_factor(
+    factor_values: pd.DataFrame, future_ret: pd.DataFrame
+) -> pd.DataFrame:
+    """★ 标准对齐: future_ret 向后 reindex 到 factor.index (backfill).
+
+    对每个 factor_t, 取 future_ret.index 中 >= factor_t 的最近一个 trade_date 的值.
+
+    PIT 安全保证: 该 trade_date 必 ≥ factor_t, 其 forward_return 是 trade_date → trade_date+h 的
+    未来累计收益, 完全在 factor_t 之后. 不会引入 ≤ factor_t 的历史信息.
+    """
+    # 把 factor index / future_ret index 统一为 Timestamp
+    f_idx = pd.DatetimeIndex(pd.to_datetime(factor_values.index))
+    r_idx = pd.DatetimeIndex(pd.to_datetime(future_ret.index))
+    # 对每个 factor_t 找 r_idx 中 ≥ factor_t 的最近一个 (即 backfill / forward)
+    locs = r_idx.get_indexer(f_idx, method="backfill")
+    # locs = -1 表示该 factor_t 之后无任何 r_idx 值 (尾部) → 该日 IC=NaN
+    aligned = pd.DataFrame(
+        np.nan, index=f_idx, columns=future_ret.columns, dtype=float
+    )
+    valid_mask = locs >= 0
+    valid_factor_t = f_idx[valid_mask]
+    valid_r_t = r_idx[locs[valid_mask]]
+    # 用 valid_r_t 的 returns 填充 valid_factor_t 行
+    aligned.loc[valid_factor_t] = future_ret.iloc[locs[valid_mask]].values
+    return aligned
+
+
 def ic_score(
     factor_values: pd.DataFrame,
     returns: pd.DataFrame,
@@ -32,27 +69,36 @@ def ic_score(
     """因子值 vs 未来 horizon 日累计收益 的横截面 spearman IC。
 
     Args:
-        factor_values: date × symbol DataFrame
-        returns: date × symbol 单期收益 DataFrame
-        periods: 评估的未来期数
+        factor_values: date × symbol DataFrame (index 可以是任意频率, 含非交易日如月末周日)
+        returns: date × symbol 单期收益 DataFrame (index 必须是交易日)
+        periods: 评估的未来期数 (按 returns index 单位计, e.g. 日频 returns + h=20 = 20 交易日)
         annualizer: 年化因子 (日频 252)
     Returns:
         {period: {ic_series, ic_mean, ic_std, ic_ir, ic_t, ic_n}}
         ★ 2026-05-12 统一 key 名: 所有 IC payload 字段加 `ic_` 前缀消除歧义.
     """
-    f, r = factor_values.align(returns, join="inner", axis=None)
+    # ★ 关键: 列对齐 (symbol) 用 inner, 行对齐 (date) 用 backfill (forward 寻找)
+    common_cols = factor_values.columns.intersection(returns.columns)
+    f = factor_values[common_cols]
+    r = returns[common_cols]
+
     result: dict[int, dict] = {}
     for h in periods:
+        # forward_ret[t] = sum(returns[t+1], ..., returns[t+h]) = (close[t+h]/close[t] - 1) 累乘近似
         future_ret = r.rolling(window=h, min_periods=h).sum().shift(-h)
+        # ★ backfill 向后对齐: 每个 factor_t 取 future_ret 中 ≥ factor_t 的最近一个 trade_date 的值
+        future_ret_aligned = _align_returns_to_factor(f, future_ret)
+
         ic_list: list[float] = []
         idx_list: list = []
         for date in f.index:
-            if date not in future_ret.index:
+            row_r = future_ret_aligned.loc[date].to_numpy(dtype=float)
+            if np.all(np.isnan(row_r)):
                 continue
             ic_list.append(
                 _spearman_row(
                     f.loc[date].to_numpy(dtype=float),
-                    future_ret.loc[date].to_numpy(dtype=float),
+                    row_r,
                 )
             )
             idx_list.append(date)

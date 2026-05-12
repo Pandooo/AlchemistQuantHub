@@ -253,29 +253,51 @@ def render_factor_charts(round_dir: str | Path, factor_code: str) -> dict[str, P
     out_dir.mkdir(parents=True, exist_ok=True)
     out: dict[str, Path] = {}
 
-    # 1. 累计 IC (ic.parquet 是长表 [horizon, date, ic], 取 horizon=20)
-    ic_pq = f_dir / "ic.parquet"
-    if ic_pq.exists():
-        ic_long = pd.read_parquet(ic_pq)
-        if "horizon" in ic_long.columns and "ic" in ic_long.columns:
-            ic_20 = ic_long[ic_long["horizon"] == 20].set_index("date")["ic"]
-            ic_20.index = pd.to_datetime(ic_20.index)
-            if len(ic_20) >= 5:
-                out["cumulative_ic"] = cumulative_ic_chart(
-                    ic_20, out_dir / "cumulative_ic.png")
+    # 1. 累计 IC — 优先 ic_{h}d.parquet (单 horizon 一文件), 兼容老 ic.parquet (长表)
+    ic_series = None
+    # 新命名: ic_21d.parquet / ic_20d.parquet (column = ic_{h}d 单列)
+    for h in (21, 20, 63, 5, 126):
+        ic_pq = f_dir / f"ic_{h}d.parquet"
+        if ic_pq.exists():
+            ic_df = pd.read_parquet(ic_pq)
+            if len(ic_df) >= 5:
+                ic_series = ic_df.iloc[:, 0]
+                ic_series.index = pd.to_datetime(ic_series.index)
+                break
+    # 老命名兼容
+    if ic_series is None:
+        ic_pq = f_dir / "ic.parquet"
+        if ic_pq.exists():
+            ic_long = pd.read_parquet(ic_pq)
+            if "horizon" in ic_long.columns and "ic" in ic_long.columns:
+                ic_20 = ic_long[ic_long["horizon"] == 20].set_index("date")["ic"]
+                ic_20.index = pd.to_datetime(ic_20.index)
+                if len(ic_20) >= 5:
+                    ic_series = ic_20
+    if ic_series is not None and len(ic_series.dropna()) >= 5:
+        out["cumulative_ic"] = cumulative_ic_chart(
+            ic_series, out_dir / "cumulative_ic.png")
 
-    # 2-4. groups_10.parquet (group_navs DataFrame, columns 0..9)
-    groups_pq = f_dir / "groups_10.parquet"
-    if groups_pq.exists():
-        groups_df = pd.read_parquet(groups_pq)
+    # 2-4. groups — 优先 groups_{h}d_group_navs.parquet (group_navs DataFrame),
+    #      兼容老 groups_10.parquet
+    groups_df = None
+    for h in (21, 20, 63, 5, 126):
+        groups_pq = f_dir / f"groups_{h}d_group_navs.parquet"
+        if groups_pq.exists():
+            groups_df = pd.read_parquet(groups_pq)
+            break
+    if groups_df is None:
+        groups_pq = f_dir / "groups_10.parquet"
+        if groups_pq.exists():
+            groups_df = pd.read_parquet(groups_pq)
+    if groups_df is not None and len(groups_df) >= 2:
         groups_df.index = pd.to_datetime(groups_df.index)
-        if len(groups_df) >= 2:
-            out["groups_nav"] = groups_nav_chart(
-                groups_df, out_dir / "groups_nav.png")
-            out["long_short_nav"] = long_short_nav_chart(
-                groups_df, out_dir / "long_short_nav.png")
-            out["annual_heatmap"] = annual_heatmap_chart(
-                groups_df, out_dir / "annual_heatmap.png")
+        out["groups_nav"] = groups_nav_chart(
+            groups_df, out_dir / "groups_nav.png")
+        out["long_short_nav"] = long_short_nav_chart(
+            groups_df, out_dir / "long_short_nav.png")
+        out["annual_heatmap"] = annual_heatmap_chart(
+            groups_df, out_dir / "annual_heatmap.png")
 
     # 5. score.parquet
     score_pq = f_dir / "score.parquet"
