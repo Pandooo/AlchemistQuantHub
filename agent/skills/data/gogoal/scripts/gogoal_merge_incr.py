@@ -46,7 +46,7 @@ def _detect_date_col(df: pd.DataFrame) -> str | None:
 
 
 def _detect_pk_cols(df: pd.DataFrame, date_col: str) -> list[str]:
-    """自动检测主键列 = 实体标识 + 日期 + 可选维度。"""
+    """自动检测主键列 = 实体标识 + 日期 + 可选维度 + 报表/分项类型。"""
     pk = []
     # 实体列: 含 'code' 但不是内部 ID
     for col in df.columns:
@@ -55,9 +55,11 @@ def _detect_pk_cols(df: pd.DataFrame, date_col: str) -> list[str]:
     # 日期列
     if date_col and date_col in df.columns:
         pk.append(date_col)
-    # 可选维度列 (如 con_year, report_year)
+    # 可选维度列 (如 con_year, report_year, report_quarter, report_type 区分合并/母公司报表)
     for col in df.columns:
-        if col in ("con_year", "report_year", "report_quarter"):
+        cl = col.lower()
+        if cl in ("con_year", "report_year", "report_quarter", "report_type",
+                   "statement_type", "is_prediction", "fiscal_year"):
             pk.append(col)
     return pk if pk else list(df.columns[:3])
 
@@ -103,7 +105,15 @@ def merge_dataset(dataset_dir: Path, incr_path: Path | None = None):
     before = len(incr)
     incr = incr.drop_duplicates(subset=pk_cols, keep="last")
     if len(incr) < before:
-        print(f"  增量自身去重: {before} → {len(incr)}")
+        keep_ratio = len(incr) / before if before else 1
+        print(f"  增量自身去重: {before} → {len(incr)} (保留 {keep_ratio:.1%})")
+        # 安全检查 (新增 2026-05-13, 同 gild_merge_incr): 防 PK 推断不全导致大量误聚合
+        if keep_ratio < 0.5:
+            raise RuntimeError(
+                f"⚠ PK 推断异常: 按 ({','.join(pk_cols)}) 去重保留率 {keep_ratio:.1%} 低于 50%, "
+                f"疑似漏识分项维度. merge 中止避免覆盖缓存历史数据。"
+                f"请补全 _detect_pk_cols 关键词后重试。"
+            )
 
     # 按年份拆分
     incr["_year"] = incr[date_col].dt.year

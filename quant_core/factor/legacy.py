@@ -57,6 +57,14 @@ class Dependency:
     #       sparse_ffill=True)
     # 与 pit_anchor / as_industry_dummy 互斥; target_calendar 自动取首个日频字段 index.
     sparse_ffill: bool = False
+    # ★ 日内分钟级 dep (True 时 execute_factor 把按年分块的 1min matrix 拼接为跨年 1min DataFrame,
+    #   在 _build_window_data 阶段按 current_date 切出"当 bar 当日 + 前 window-1 个交易日的全部 1min 行"
+    #   传入 calc, 而非按 daily index 切 window 行).
+    # field 必须是 glob pattern, e.g. "manual_cn_eq_stock_quote_1m_*_close" —
+    # execute_factor 调 Path.glob 找到所有匹配 matrix 加载并 concat.
+    # 典型: Dependency("manual_cn_eq_stock_quote_1m_*_close", window=1, intraday_1min=True)
+    # 与 pit_anchor / as_industry_dummy / sparse_ffill 互斥.
+    intraday_1min: bool = False
 
 
 @dataclass(frozen=True)

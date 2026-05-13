@@ -97,14 +97,36 @@ existing = reg.list_factors()  # 返 [FactorEntry(factor_code, factor_name, cate
 
 > **派生索引维护**: `factor/standard/catalog.yaml` 由 `FactorRegistry.rebuild_catalog()` 自动维护 (在 standard skill 完稿时调用). research 因子**无独立索引文件** — `_path_index.yaml` 范式已废弃, 走 `FactorRegistry.discover()` 动态扫盘.
 
-### §1.3 历史经验检索（不可跳过）
+### §1.3 框架选择 — 不可跳过
+
+SPEC 编写前, 必须判定因子的**架构路径**, 此判定决定 SPEC 结构 (是否需要 §2.7 + §2.8).
+
+**步骤**:
+
+1. **画计算拓扑**: 从用户输入/研报中提取 `输入数据 → [中间产物] → 终端产物` 的计算图 (文字描述即可)
+2. **判定框架**: 基于计算图, 对照三种 origin 的设计初衷:
+
+| origin | 设计初衷 | 适用 |
+|---|---|---|
+| `research_replication` | **终端因子** — 研报核心结论, 独立具备研究评估价值 | 单阶段 calc() 内完成; 或中间结果不需要独立追溯/复用 |
+| `matrix_derived` | **中间因子** — 为终端因子服务, 独立可追溯/可复用/可测试 | 满足三条: 角色=中间过程 + 本质=宽表因子化 + 目标=非独立研究终点 (详见 §2.8) |
+| `self_built` | **自研因子** — 无研报对照 | 用户自研 |
+
+3. **确认**: 计算图仅 1 层或中间结果是临时变量 → 记录 `single_stage`, 跳到 §1.4. 计算图 ≥2 层且中间产物满足 matrix_derived 三条件 → AskUserQuestion 确认 `multi_stage` (需 §2.7 + §2.8)
+4. **记录到 SPEC header**: `架构路径: single_stage / multi_stage` + `架构依据: {拓扑描述}`
+
+> multi_stage 决策影响: §1.4 经验检索 concern 增加 `matrix_derived`; §2.7/§2.8 必填; §3 信号分层描述; §5 数据合约分层引用 factor_code.
+>
+> 历史教训: hf_tech_factor r1 — 按研报线性叙事写 single-stage SPEC, construct 才发现应为 multi_stage, 导致 SPEC 全面重写.
+
+### §1.4 历史经验检索（不可跳过）
 
 每次执行 spec skill 时，必须在编写 SPEC 前检索历史经验库，将相关经验前置注入。
 
 **检索流程**:
 
 1. **提取因子特征**: 从用户输入/研报中提取因子类型、资产类型、关键技术手段、数据源
-2. **执行检索**: 引用 `agent/plugins/auto-factor/skills/experience/references/retrieval_protocol.md` 中的 Subagent 调用模板，传入 `phase="spec"` + `concern`: 因子特征关键词
+2. **执行检索**: 引用 `agent/plugins/auto-factor/skills/experience/references/retrieval_protocol.md` 中的 Subagent 调用模板，传入 `phase="spec"` + `concern`: 因子特征关键词 **+ §1.3 架构路径关键词** (multi_stage 时加 `matrix_derived architecture` / `multi_stage` / `框架选择`)
 3. **审阅结果**: 主进程过滤弱匹配
 4. **内联注入**: 将相关经验以 `[历史经验]` 标注注入 SPEC 对应章节:
    - 失败经验 → §6 前视偏差清单
@@ -114,7 +136,7 @@ existing = reg.list_factors()  # 返 [FactorEntry(factor_code, factor_name, cate
 5. **SPEC 末尾汇总**: 追加 `## 历史经验` 汇总表（标签/类别/注入位置/建议）
 6. **记录引用**: 调用 `cite_experience.py`; 无匹配时记录检索范围和扫描条数
 
-### §1.4 配套工具
+### §1.5 配套工具
 
 | 工具 | 用途 | 用法 |
 |------|------|------|
@@ -123,7 +145,7 @@ existing = reg.list_factors()  # 返 [FactorEntry(factor_code, factor_name, cate
 
 > 退出码: 0=PASS / 1=路径错 / 2=FAIL / 3=PASS_WITH_WARN. `--strict` 模式 WARN 也算失败.
 
-### §1.5 ★ 数据子助理 (auto-data-ops) 委派 — Task A 盘点 + Task C 语义验证
+### §1.6 ★ 数据子助理 (auto-data-ops) 委派 — Task A 盘点 + Task C 语义验证
 
 讨论数据需求时优先匹配本地缓存. **数据结构随管线迭代频繁变化** — 主 agent 不得预设数据源列表 / 路径结构 / 字段名 / 分区方式. 委派 auto-data-ops subagent 现场探索 (Read-only).
 
@@ -234,7 +256,9 @@ SPEC 中每个来自原文的参数值、公式、设计决策都必须标注出
 
 ### §2.8 matrix-derived 因子声明 (条件触发)
 
-**matrix_derived 因子判定规则** (三条同时满足):
+> **框架选择在 §1.3 完成**。本节仅指导如何编写 matrix_derived 声明内容 — 不是决策点。如果 §1.3 判定为 `multi_stage`, 本节必填。
+
+**matrix_derived 因子判定规则** (三条同时满足, §1.3 引用):
 
 1. **角色**: 是被**终端因子** (research_replication / self_built) 引用的**中间数据处理过程**, 不是流程末端的最终产物
 2. **本质**: 对一批**宽表数据**做**因子化** (横截面降维打分), 输出 (date × symbol) 单一指标矩阵; 数据源限于 `.data/matrix/` 或 `.data/cache/` 中正常维护的宽表
@@ -319,6 +343,7 @@ quant_core 维护一组共享算子 (markdown 公式描述, 见 `quant_core/fact
 - 数据缺口 → 排除品种还是替代数据
 - 逻辑自相矛盾 → 指出矛盾点
 - 同系列因子参数冲突 → 列出差异请用户确认
+- 编写过程中发现计算拓扑与 §1.3 判定不一致 → 追问是否需要重新审视架构决策
 
 ---
 
@@ -346,7 +371,7 @@ SPEC 初稿完成后，生成确认摘要之前：
 2. 逐章对照：参数值、公式、筛选条件、执行价格、周期时序
 3. 来源溯源检查（研报复现）：📖 标注是否完整、[假设] 是否标记
 4. 遗漏 → 直接补充; 模糊 → AskUserQuestion
-5. **历史经验交叉检查**: 对照 §1.3 检索到的历史经验，确认 SPEC 中是否已采纳相关建议；遗漏的经验建议在此补充
+5. **历史经验交叉检查**: 对照 §1.4 检索到的历史经验，确认 SPEC 中是否已采纳相关建议；遗漏的经验建议在此补充
 
 ```
 【SPEC 回检报告】
@@ -384,6 +409,7 @@ PoolManager().discard_from_any(doc_id, reason="...")
 
 ```
 【SPEC 确认请求】
+0. 架构路径: [single_stage / multi_stage + 拓扑描述] ✓/✗
 1. 经济逻辑: [总结] ✓/✗
 2. 参数语义: [关键参数] ✓/✗
 3. 信号定义: [公式摘要] ✓/✗

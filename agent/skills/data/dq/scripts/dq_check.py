@@ -11,7 +11,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
+PROJECT_ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(PROJECT_ROOT))
 
 import click
@@ -24,7 +24,7 @@ from datetime import date, datetime, timedelta
 # ── Constants ────────────────────────────────────────────────────────────────
 
 from common.cache_path import CACHE_ROOT, DQ_REPORTS_DIR as REPORT_DIR
-REGISTRY_PATH = PROJECT_ROOT / "data_pipeline" / "registry.yaml"
+REGISTRY_PATH = PROJECT_ROOT / "data" / "pipeline" / "registry.yaml"
 
 # ── Data classes ─────────────────────────────────────────────────────────────
 
@@ -93,12 +93,23 @@ def _nearest_date(target: int, available: list[int]) -> int | None:
 
 
 def _list_parquet_files(meta: dict) -> list[Path]:
-    """列出数据源的 parquet 文件（按名称排序）。"""
+    """列出数据源的 parquet 文件（按名称排序）。
+
+    排除 incr.parquet / incr_*.parquet — 临时增量包, 数据已合并到年度文件,
+    若一起统计会产生虚假重复 (incr 行 × 2 文件 → dq 报告假重复)。
+    """
     cache_dir = Path(meta["cache_dir"])
     if not cache_dir.exists():
         return []
     pattern = "**/*.parquet" if meta.get("nested") else "*.parquet"
-    return sorted(cache_dir.glob(pattern))
+    files = []
+    for f in sorted(cache_dir.glob(pattern)):
+        name = f.name
+        # 排除 incr.parquet (合并前临时增量, 数据已在年度文件中)
+        if name == "incr.parquet" or name.startswith("incr_") or name.endswith(".incr.parquet"):
+            continue
+        files.append(f)
+    return files
 
 
 def _get_db_engine():
@@ -141,8 +152,10 @@ def check_calendar(key: str, meta: dict) -> CheckResult | None:
 
     if rq_cal_path.exists():
         cal_df = pd.read_parquet(rq_cal_path)
+        # trading_date 可能是 object (str) 或 datetime, 统一转 datetime 再格式化
+        td = pd.to_datetime(cal_df["trading_date"], errors="coerce").dropna()
         trading_days = set(
-            cal_df["trading_date"].dt.strftime("%Y%m%d").astype(int).tolist()
+            td.dt.strftime("%Y%m%d").astype(int).tolist()
         )
     elif ts_cal_path.exists():
         cal_df = pd.read_parquet(ts_cal_path)

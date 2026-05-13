@@ -1,12 +1,17 @@
 {
   "factor_code": "TURNOVER_MA20",
-  "factor_name": "20\u65e5\u5e73\u5747\u6362\u624b\u7387",
+  "factor_name": "20日平均换手率",
   "category": "liquidity",
-  "version": "v1",
+  "version": "0.2.0",
   "core_version": "1.0.0a3",
   "origin": "matrix_derived",
   "source_type": "physical_migration_from_cq",
   "source_path": "CyberQuant/factors/d/cn_stock/liquidity/turnover_ma20.py",
   "audit_status": "pending",
-  "migrated_at": "2026-05-09T13:21:44.478878+00:00"
+  "migrated_at": "2026-05-09T13:21:44.478878+00:00",
+  "matrix_inputs": [
+    "ricequant_cn_eq_stock_turnover_1d_today"
+  ],
+  "upstream_factor_codes": [],
+  "updated_at": "2026-05-13T11:26:43"
 }

@@ -22,6 +22,18 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[5]
 REGISTRY_PATH = ROOT / "data" / "pipeline" / "sources" / "factor_standard" / "registry.yaml"
+sys.path.insert(0, str(ROOT))
+
+
+def factor_cache_root_rel() -> str:
+    """读取标准因子 cache 根路径, 默认 `.data/cache/factor`."""
+    settings_path = ROOT / "config" / "settings.yaml"
+    if settings_path.exists():
+        cfg = yaml.safe_load(settings_path.read_text(encoding="utf-8")) or {}
+        configured = cfg.get("paths", {}).get("cache", {}).get("factor")
+        if configured:
+            return str(configured).rstrip("/")
+    return ".data/cache/factor"
 
 
 def load_registry() -> dict:
@@ -51,11 +63,21 @@ def check_incremental_ready(factor_py_path: Path) -> bool:
 
 
 def parse_dependencies(factor_py_path: Path) -> list[dict]:
-    """从 factor.py 解析 dependencies = (Dependency('field', window=N), ...) 元组."""
-    import re
-    text = factor_py_path.read_text(encoding="utf-8")
-    pattern = re.compile(r"Dependency\(\s*[\"']([^\"']+)[\"']\s*,\s*window\s*=\s*(\d+)\s*\)")
-    return [{"field": m.group(1), "window": int(m.group(2))} for m in pattern.finditer(text)]
+    """从 BaseFactor.definition() 读取依赖, 支持常量字段名和 PIT/稀疏 flags."""
+    from quant_core.factor import load_factor_classes
+
+    deps: list[dict] = []
+    for cls in load_factor_classes(factor_py_path):
+        for dep in cls.definition().dependencies:
+            deps.append({
+                "field": dep.field,
+                "window": int(dep.window),
+                "pit_anchor": dep.pit_anchor,
+                "as_industry_dummy": bool(dep.as_industry_dummy),
+                "sparse_ffill": bool(dep.sparse_ffill),
+                "intraday_1min": bool(dep.intraday_1min),
+            })
+    return deps
 
 
 def parse_cache_inputs(factor_py_path: Path) -> list[dict]:
@@ -73,6 +95,9 @@ def parse_cache_inputs(factor_py_path: Path) -> list[dict]:
 
 
 def register(standard_path: Path, user: str, schedule: str = "0 21 * * *", *, dry_run: bool = False) -> dict:
+    if not standard_path.is_absolute():
+        standard_path = ROOT / standard_path
+    standard_path = standard_path.resolve()
     factor_py = standard_path / "factor.py"
     tags_path = standard_path / "tags.yaml"
     manifest_path = standard_path / "MANIFEST.json"
@@ -90,10 +115,10 @@ def register(standard_path: Path, user: str, schedule: str = "0 21 * * *", *, dr
     cache_inputs = parse_cache_inputs(factor_py)
     incremental_ready = check_incremental_ready(factor_py)
 
-    factor_name = standard_path.parent.name  # <name>/v{N}/ → name
+    factor_name = factor_code.lower()
     # ★ 2026-05-12: cache 命名按 Barra 风格分目录 (style 一级目录, factor_name 二级)
     style = standard_path.parent.parent.name  # factor/standard/<style>/<name>/v{N}/ → style
-    cache_dir = f".data/cache/{style}/{factor_name}/"
+    cache_dir = f"{factor_cache_root_rel()}/{style}/{factor_name}/"
 
     entry = {
         "factor_code": factor_code,
@@ -103,9 +128,7 @@ def register(standard_path: Path, user: str, schedule: str = "0 21 * * *", *, dr
         "user": user,
         "cache_dir": cache_dir,
         "indicators": ["score", "ic", "groups"],
-        "matrix_inputs": [
-            {"field": d["field"], "window": d["window"]} for d in dependencies
-        ],
+        "matrix_inputs": dependencies,
         "cache_inputs": cache_inputs,
         "incremental_ready": incremental_ready,
         "schedule": schedule if incremental_ready else None,

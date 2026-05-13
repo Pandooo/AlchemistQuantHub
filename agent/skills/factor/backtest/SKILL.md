@@ -347,14 +347,48 @@ Phase A + Phase B 完成后生成顶层报告:
 
 | 工具 | 位置 | 用途 |
 |---|---|---|
-| `sanity_check.py` | `agent/plugins/auto-factor/skills/backtest/scripts/sanity_check.py` | 业务嗅探 (4 函数 + 6 阈值, 写入 FACTOR_REPORT 末段) |
-| `charts.py` | `agent/plugins/auto-factor/skills/backtest/scripts/charts.py` | Phase A 图表渲染 (6 图: 累计 IC / 分组净值 / 多空净值 / 月度热力 / 因子分布 / 覆盖率); 入口 `render_factor_charts(round_dir, factor_code)`; CLI `python scripts/charts.py <round_dir> <FACTOR_CODE>`. 支持新 (ic_{h}d.parquet / groups_{h}d_group_navs.parquet) + 老 (ic.parquet / groups_10.parquet) 两种命名 |
-| `validate_artifacts.py` | `agent/plugins/auto-factor/skills/backtest/scripts/validate_artifacts.py` | ★ **Phase A 产物强制回检** (§3.7) — 校验 round 顶层 (_metadata.json + BACKTEST_REPORT.md + _summary.csv) + 每个 factor 子目录 (score / coverage / forward_returns × N / ic × N / groups × N × 4 / factor_quick_check.json 8 字段 / FACTOR_REPORT.md / 6 图). FAIL 阻 align/standard. CLI `python scripts/validate_artifacts.py <round_dir> [--horizons 21,63,126] [--strict]` |
-| `validate_strategy_artifacts.py` | `agent/plugins/auto-factor/skills/backtest/scripts/validate_strategy_artifacts.py` | ★ **Phase B 产物强制回检** (§3.7) — 校验每个 strategy 子目录 (nav / portfolio / positions / trades 4 parquet / _backtest_config + strategy_quick_check 8 字段 2 json / statistic_all + by_year 2 csv / BACKTEST_REPORT.md / 4 图) + tags.is_temporary 检查. 兼容三种状态: phase=skipped 合法跳过 / phase=done 必须齐全 / strategy.py 存在但 phase 不正确 → FAIL. CLI `python scripts/validate_strategy_artifacts.py <round_dir> [--strict] [--skip-if-no-strategy-py]` |
-| `templates/factor_report.md` | `agent/plugins/auto-factor/skills/backtest/templates/factor_report.md` | FACTOR_REPORT 模板 (7 节, §2.6 详述), 由 backtest pipeline 自动填充 |
-| `references/data_format.md` | `agent/plugins/auto-factor/skills/backtest/references/data_format.md` | 数据格式规范 (read-only 参考) |
+| ★ `run_pipeline.py` | `agent/skills/factor/backtest/scripts/run_pipeline.py` | **Phase A 标准入口** — 从 SPEC.md 解析参数, 对 factor.py 所有 BaseFactor 子类跑完整流水线 (FactorRunner → 产物落地 → factor_quick_check → sanity_check → FACTOR_REPORT → charts → _summary.csv → _metadata.json). CLI 见下方用法. |
+| `sanity_check.py` | `agent/skills/factor/backtest/scripts/sanity_check.py` | 业务嗅探 (4 函数 + 6 阈值, 写入 FACTOR_REPORT 末段) |
+| `charts.py` | `agent/skills/factor/backtest/scripts/charts.py` | Phase A 图表渲染 (6 图: 累计 IC / 分组净值 / 多空净值 / 月度热力 / 因子分布 / 覆盖率); 入口 `render_factor_charts(round_dir, factor_code)`; CLI `python scripts/charts.py <round_dir> <FACTOR_CODE>`. 支持新 (ic_{h}d.parquet / groups_{h}d_group_navs.parquet) + 老 (ic.parquet / groups_10.parquet) 两种命名 |
+| `validate_artifacts.py` | `agent/skills/factor/backtest/scripts/validate_artifacts.py` | ★ **Phase A 产物强制回检** (§3.7) — 校验 round 顶层 (_metadata.json + BACKTEST_REPORT.md + _summary.csv) + 每个 factor 子目录 (score / coverage / forward_returns × N / ic × N / groups × N × 4 / factor_quick_check.json 8 字段 / FACTOR_REPORT.md / 6 图). FAIL 阻 align/standard. CLI `python scripts/validate_artifacts.py <round_dir> [--horizons 21,63,126] [--strict]` |
+| `validate_strategy_artifacts.py` | `agent/skills/factor/backtest/scripts/validate_strategy_artifacts.py` | ★ **Phase B 产物强制回检** (§3.7) — 校验每个 strategy 子目录 (nav / portfolio / positions / trades 4 parquet / _backtest_config + strategy_quick_check 8 字段 2 json / statistic_all + by_year 2 csv / BACKTEST_REPORT.md / 4 图) + tags.is_temporary 检查. 兼容三种状态: phase=skipped 合法跳过 / phase=done 必须齐全 / strategy.py 存在但 phase 不正确 → FAIL. CLI `python scripts/validate_strategy_artifacts.py <round_dir> [--strict] [--skip-if-no-strategy-py]` |
+| `templates/factor_report.md` | `agent/skills/factor/backtest/templates/factor_report.md` | FACTOR_REPORT 模板 (7 节, §2.6 详述), 由 backtest pipeline 自动填充 |
+| `references/data_format.md` | `agent/skills/factor/backtest/references/data_format.md` | 数据格式规范 (read-only 参考) |
 | `quant_core.factor.FactorRunner` | `quant_core/factor/runner.py` | Phase A 调度: 逐日 calc + 多 horizon IC + 分组 + 8 字段产物 |
 | `quant_core.strategy.RQAlphaPlusRunner` | `quant_core/strategy/rqalpha_runner.py` | Phase B 调度 (单进程串行, 多策略走 `common.parallel.pstarmap` 进程级并行, 见 §3.2.1) |
 | `quant_core.utils.round_manager` | `quant_core/utils/round_manager.py` | `save_round_metadata` (phases 增量 merge) / `next_round_dir` / `get_current_round_dir` |
 
-> **当前状态**: backtest pipeline 入口脚本待后续重新构建. agent 跑 backtest 时按 §2 / §3 直接调 `FactorRunner.run_many` 和 `RQAlphaPlusRunner`, 走 `charts.py` 生成图表 + `factor_report.md` 模板填充.
+### §7.1 Phase A Pipeline 用法
+
+```bash
+# 标准调用 — start/end 从 SPEC.md §2.1 自动解析, user/factor_name 从路径推断
+.venv/bin/python3 agent/skills/factor/backtest/scripts/run_pipeline.py \
+    --factor-py factor/research/{user}/{name}/exploration/factor.py \
+    --round-dir factor/research/{user}/{name}/rounds/r{N} \
+    --spec-md   factor/research/{user}/{name}/SPEC.md
+
+# 完整参数 (覆盖 SPEC 解析)
+.venv/bin/python3 agent/skills/factor/backtest/scripts/run_pipeline.py \
+    --factor-py factor/research/{user}/{name}/exploration/factor.py \
+    --round-dir factor/research/{user}/{name}/rounds/r{N} \
+    --spec-md   factor/research/{user}/{name}/SPEC.md \
+    --start 2010-01-01 --end 2023-12-31 \
+    --horizons 21,63,126 --n-groups 10 \
+    --universe all_market \
+    --user panyue --factor-name my_factor \
+    --stage research
+
+# 只跑部分因子 (factor_code 子串匹配)
+.venv/bin/python3 agent/skills/factor/backtest/scripts/run_pipeline.py \
+    --factor-py ... --round-dir ... --spec-md ... \
+    --filter MAIN_FACTOR
+
+# 后台执行 + 日志
+nohup .venv/bin/python3 agent/skills/factor/backtest/scripts/run_pipeline.py \
+    --factor-py ... --round-dir ... --spec-md ... \
+    > factor/research/{user}/{name}/rounds/r{N}/backtest.log 2>&1 &
+```
+
+Pipeline 单次执行覆盖 §2 完整产物链: FactorRunner.run() → 产物落地 (12-16 parquet) → factor_quick_check.json → sanity_check → FACTOR_REPORT.md → 6 图 → _summary.csv → _metadata.json.
+
+> agent 跑 backtest 时应优先调用此 pipeline 脚本, 而非手动拼装 FactorRunner 调用.

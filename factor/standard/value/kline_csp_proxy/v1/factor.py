@@ -14,33 +14,43 @@ MIN_VALID_OBS = 10
 AGG_PERIODS = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
 
 
+MAT_OPEN = "gild_cn_eq_stock_quote_1d_open_price"
+MAT_HIGH = "gild_cn_eq_stock_quote_1d_high_price"
+MAT_LOW = "gild_cn_eq_stock_quote_1d_low_price"
+MAT_CLOSE = "gild_cn_eq_stock_quote_1d_close_price"
+MAT_PREVCLOSE = "gild_cn_eq_stock_quote_1d_prev_close"
+MAT_AMOUNT = "gild_cn_eq_stock_quote_1d_turnover_value"
+MAT_MKTCAP = "ricequant_cn_eq_stock_valuation_1d_a_share_market_val"
+
+
 class Factor(BaseFactor):
     factor_code = "KLINE_CSP_PROXY"
     factor_name = "K线形态CSP代理因子"
     author = "lty"
-    version = "0.2.0"
+    version = "0.3.0"
     category = "VALUE"
     market = "CN_STOCK"
     frequency = "D"
+    origin = "matrix_derived"
     description = "基于多周期K线形态、成交额状态和20日累积的CSP代理因子，并做流通市值中性化。"
     dependencies = (
-        Dependency("open", window=60),
-        Dependency("high", window=60),
-        Dependency("low", window=60),
-        Dependency("close", window=60),
-        Dependency("prev_close", window=60),
-        Dependency("amount", window=60),
-        Dependency("float_mkt_cap", window=1),
+        Dependency(MAT_OPEN, window=60),
+        Dependency(MAT_HIGH, window=60),
+        Dependency(MAT_LOW, window=60),
+        Dependency(MAT_CLOSE, window=60),
+        Dependency(MAT_PREVCLOSE, window=60),
+        Dependency(MAT_AMOUNT, window=60),
+        Dependency(MAT_MKTCAP, window=1),
     )
 
     def calc(self, data):
-        open_ = data["open"].astype(float)
-        high = data["high"].astype(float)
-        low = data["low"].astype(float)
-        close = data["close"].astype(float)
-        prev_close = data["prev_close"].astype(float)
-        amount = data["amount"].astype(float)
-        mkt_cap = data["float_mkt_cap"].iloc[-1].astype(float)
+        open_ = data[MAT_OPEN].astype(float)
+        high = data[MAT_HIGH].astype(float)
+        low = data[MAT_LOW].astype(float)
+        close = data[MAT_CLOSE].astype(float)
+        prev_close = data[MAT_PREVCLOSE].astype(float)
+        amount = data[MAT_AMOUNT].astype(float)
+        mkt_cap = data[MAT_MKTCAP].iloc[-1].astype(float)
 
         period_scores = []
         for period in AGG_PERIODS:

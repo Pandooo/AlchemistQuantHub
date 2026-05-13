@@ -1,18 +1,19 @@
 from quant_core.factor.legacy import BaseFactor, Dependency
 
+MAT = "ricequant_cn_eq_stock_profitability_1d_inc_revenue_ttm"
+
 
 class Factor(BaseFactor):
     factor_code = "OP_TTM_YOY"
-    factor_name = "TTM营业收入同比增速"
+    factor_name = "营收TTM同比"
     author = "lty"
-    version = "0.1.0"
+    version = "0.2.0"
     category = "GROWTH"
     market = "CN_STOCK"
     frequency = "D"
-    description = "营业总收入相对上年同期的同比增速。"
-    dependencies = (
-        Dependency("op_ttm_yoy", window=1),
-    )
+    origin = "matrix_derived"
+    description = "营收TTM同比增长率, 基于米筐 inc_revenue_ttm."
+    dependencies = (Dependency(MAT, window=1),)
 
     def calc(self, data):
-        return data["op_ttm_yoy"].iloc[-1]
+        return data[MAT].iloc[-1]

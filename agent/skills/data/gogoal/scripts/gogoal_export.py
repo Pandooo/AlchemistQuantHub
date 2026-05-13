@@ -537,12 +537,15 @@ DATASETS: dict[str, dict] = {
     },
     # ─── 超预期/统计 ──────────────────────────────────────────────────
     "excess": {
-        "desc": "业绩超预期统计 (der_excess_stock)",
+        "desc": "业绩超预期统计 (der_excess_stock, PIT: appraisal_date)",
         "type": "by_year",
         "table": "der_excess_stock",
-        "date_col": "con_date",
+        "date_col": "appraisal_date",  # 评估生效日 (含实际+预测), 用作 PIT 切片
+                                       # 该表 DDL 字段: declare_date(申报日, NULL when IS_PREDICTION=1)
+                                       #             / appraisal_date(评估日, 一直有值)
+                                       #             / entrytime/updatetime(系统时间, 不用)
         "path": "cn_eq_excess/{year}",
-        "dedup_keys": ["stock_code", "con_date"],
+        "dedup_keys": ["id"],  # 表主键 ID (NUMBER), 天然唯一
         "year_start": 2005,
     },
 }

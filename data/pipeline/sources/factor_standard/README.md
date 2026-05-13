@@ -7,7 +7,7 @@
 | 模块 | 职责 | 何时调用 |
 |---|---|---|
 | `agent/plugins/auto-factor/skills/standard/` (skill) | 复制 code/SPEC 到 factor/standard/, 抽 metrics, 生成 tags/MANIFEST/tests, **注册 registry.yaml** | 用户跑 `/auto-factor:standard` |
-| **`data/pipeline/sources/factor_standard/`** (本模块) | 读 registry → 跑 FactorRunner → 落 cache 第三层 (.data/cache/{user}_factor_{name}/) | standardize.py 自动调; 后续 cli 手动 / gateway cron 触发 |
+| **`data/pipeline/sources/factor_standard/`** (本模块) | 读 registry → 跑 FactorRunner → 落 cache 第三层 (.data/cache/factor/{style}/{factor_name}/) | standardize.py 自动调; 后续 cli 手动 / gateway cron 触发 |
 
 ## 触发链 (M2 当前态)
 
@@ -20,7 +20,7 @@ standardize.py
   ↓ Step N+1: FactorStandardPipeline.init_factor(factor_code)
         ↓ 读 registry.yaml + standard_path/factor.py
         ↓ FactorRunner.run(start, end) — 跑因子值
-        ↓ 落 .data/cache/{user}_factor_{name}/{score,ic,groups}.parquet + meta.md + _registry.json
+        ↓ 落 .data/cache/factor/{style}/{factor_name}/{score,ic,groups}.parquet + meta.md + _registry.json
   ↓ Step N+2: build_catalog.py 重建 factor/standard/catalog.yaml
   ↓ verify_standard.py 9 项 (含 cache + catalog 检查)
 ```
@@ -60,7 +60,7 @@ python -m data.pipeline.sources.factor_standard.cli status ANALYST_FORECAST_BIAS
 
 ## 产物清单 (cache 第三层结构)
 
-每个标准因子在 `.data/cache/{user}_factor_{name}/` 下产生:
+每个标准因子在 `.data/cache/factor/{style}/{factor_name}/` 下产生:
 
 | 文件 | 内容 | 写入方 |
 |---|---|---|
@@ -88,7 +88,7 @@ init_result = pipeline.init_factor(factor_code, force=True)
 ```
 
 verify_standard.py 9 项校验中:
-- 第 8 项: 检查 `.data/cache/{user}_factor_{name}/` 存在 + 含 5 个必备文件
+- 第 8 项: 检查 `.data/cache/factor/{style}/{factor_name}/` 存在 + 含 5 个必备文件
 - 第 9 项: 检查 `factor/standard/catalog.yaml` 含本因子 entry
 
 ## M2 限制 (待 M3+ gateway 完成)

@@ -41,9 +41,13 @@ def check_p11(std_dir: Path) -> tuple[bool, str]:
     hits = [s for s in P11_BAN if s.lower() in factor_py.lower()]
     if hits:
         return False, f"P11 违规: {hits}"
-    if "from quant_core.factor.legacy" not in factor_py:
-        return False, "factor.py 未 import quant_core.factor.legacy.BaseFactor"
-    return True, "P11 合规"
+    allowed_imports = (
+        "from quant_core.factor import",
+        "from quant_core.factor.legacy import",
+    )
+    if not any(s in factor_py for s in allowed_imports):
+        return False, "factor.py 未通过 quant_core.factor 导入 BaseFactor/Dependency"
+    return True, "P11 合规 (BaseFactor import)"
 
 
 def check_tags_schema(std_dir: Path) -> tuple[bool, str]:

@@ -137,6 +137,19 @@ def extract_metrics_research(round_dir: Path) -> dict:
     }
 
 
+def extract_metrics_for_factor(round_dir: Path, factor_code: str) -> dict:
+    """从 Phase A 标准目录读取指定 factor_code 的 quick_check."""
+    qc = round_dir / "factors" / factor_code / "factor_quick_check.json"
+    if qc.exists():
+        return json.loads(qc.read_text(encoding="utf-8"))
+
+    factor_dirs = sorted((round_dir / "factors").glob("*/factor_quick_check.json"))
+    if len(factor_dirs) == 1:
+        return json.loads(factor_dirs[0].read_text(encoding="utf-8"))
+
+    return extract_metrics_research(round_dir)
+
+
 def extract_metrics_derived(factor_py: Path, *, eval_start: str, eval_end: str) -> dict:
     """matrix_derived 路径: 现场跑 scorer (M2 简化, 实际逻辑由 quant_core.scorer 提供)."""
     return {
@@ -296,6 +309,18 @@ def call_register(target: Path, user: str) -> None:
         raise RuntimeError("register_pipeline 失败")
 
 
+def call_rebuild_pipeline_registry() -> bool:
+    """从 factor/standard/catalog.yaml 派生 registry.yaml."""
+    print("\n=== 调 rebuild_pipeline_registry.py 派生 factor_standard registry.yaml ===")
+    cmd = [sys.executable, str(SCRIPTS_DIR / "rebuild_pipeline_registry.py")]
+    result = subprocess.run(cmd, capture_output=True, text=True)
+    print(result.stdout, end="")
+    if result.returncode != 0:
+        print(result.stderr, file=sys.stderr)
+        return False
+    return True
+
+
 def call_pipeline_init(factor_code: str, eval_start: str | None = None, eval_end: str | None = None) -> dict:
     """调 factor_standard pipeline init_factor — 落 cache 第三层.
 
@@ -365,7 +390,7 @@ def standardize_research(args: argparse.Namespace) -> int:
     v_n = alloc_version(category, factor_name)
     target = STANDARD_ROOT / category / factor_name / f"v{v_n}"
 
-    metrics = extract_metrics_research(main_round)
+    metrics = extract_metrics_for_factor(main_round, code)
     tags = gen_tags(
         category=category, factor_code=code, factor_name=factor_name,
         origin="research_replication",
@@ -386,10 +411,14 @@ def standardize_research(args: argparse.Namespace) -> int:
     )
     write_contract_test(target, factor_code=code)
 
-    # 先注册 + pipeline init + build_catalog, 最后 verify (verify 含 cache + catalog 检查)
-    call_register(target, user=args.user)
-    pipeline_result = call_pipeline_init(code)
+    # catalog 是注册源; registry 从 catalog 派生, pipeline 读 registry 落 cache, 最后 verify.
     catalog_ok = call_build_catalog()
+    registry_ok = call_rebuild_pipeline_registry()
+    if not catalog_ok or not registry_ok:
+        print("❌ catalog/registry 派生失败, 回滚标准包...", file=sys.stderr)
+        shutil.rmtree(target)
+        return 1
+    pipeline_result = call_pipeline_init(code)
 
     if not call_verify(target):
         print("❌ 校验失败, 回滚标准包 + cache + registry...", file=sys.stderr)
@@ -409,7 +438,13 @@ def _emit_standardize_report(factor_code: str, v_n: int, target: Path,
     pipeline_emoji = {"done": "✅", "skipped": "⏭", "failed": "❌"}.get(pipeline_status, "⚠️")
     catalog_emoji = "✅" if catalog_ok else "❌"
 
-    cache_dir = ROOT / ".data" / "cache" / f"{user}_factor_{factor_code.lower()}"
+    cache_dir = ROOT / "config" / "settings.yaml"
+    if cache_dir.exists():
+        cfg = yaml.safe_load(cache_dir.read_text(encoding="utf-8")) or {}
+        cache_root = ROOT / (cfg.get("paths", {}).get("cache", {}).get("factor") or ".data/cache/factor")
+    else:
+        cache_root = ROOT / ".data" / "cache" / "factor"
+    cache_dir = cache_root / target.parent.parent.name / factor_code.lower()
     print(f"""
 ╔══════════════════════════════════════════════════════════════════════╗
 ║ ✅ {factor_code} 标准化完成 v{v_n}
@@ -446,12 +481,25 @@ def standardize_derived(args: argparse.Namespace) -> int:
         raise ValueError(f"category {args.category!r} 非法 (允许 {VALID_CATEGORIES})")
 
     factor_name = args.factor_name
-    factor_code = factor_name.upper().replace("-", "_")
     print(f"⚠️ matrix_derived 路径需要 factor.py 已存在 (建议 agent 在调本脚本前先生成).")
     factor_py_src = ROOT / "factor" / "research" / args.user / factor_name / "exploration" / "factor.py"
     if not factor_py_src.exists():
         raise FileNotFoundError(
             f"factor.py 不存在: {factor_py_src} — 请先调 agent 生成 (按 SKILL §4.2 Step 3)"
+        )
+    from quant_core.factor import load_factor_classes
+    classes = load_factor_classes(factor_py_src)
+    if len(classes) != 1:
+        raise ValueError(
+            f"matrix_derived 简化分支要求单 Factor 类, 实际 {len(classes)} 个; "
+            "多因子请走 research_replication/完整标准化拆散流程"
+        )
+    factor_code = classes[0].factor_code
+    expected_name = factor_code.lower()
+    if factor_name != expected_name:
+        raise ValueError(
+            f"matrix_derived factor_name={factor_name!r} 与 Factor.factor_code={factor_code!r} 不一致; "
+            f"请把 research 目录/命令名改为 {expected_name!r}, 或先修 factor.py.factor_code"
         )
 
     sub_factor_srcs = collect_sub_factors(factor_py_src.parent.parent)
@@ -484,14 +532,25 @@ def standardize_derived(args: argparse.Namespace) -> int:
     )
     write_contract_test(target, factor_code=factor_code)
 
+    catalog_ok = call_build_catalog()
+    registry_ok = call_rebuild_pipeline_registry()
+    if not catalog_ok or not registry_ok:
+        print("❌ catalog/registry 派生失败, 回滚标准包...", file=sys.stderr)
+        shutil.rmtree(target)
+        return 1
+    pipeline_result = call_pipeline_init(
+        factor_code,
+        eval_start=args.eval_start,
+        eval_end=args.eval_end,
+    )
+
     if not call_verify(target):
         print("❌ 校验失败, 回滚标准包...", file=sys.stderr)
         shutil.rmtree(target)
         return 1
 
-    call_register(target, user=args.user)
     update_latest_symlink(target)
-    print(f"\n✅ {factor_code} 标准化完成 v{v_n}")
+    _emit_standardize_report(factor_code, v_n, target, pipeline_result, catalog_ok, args.user)
     return 0
 
 

@@ -26,14 +26,36 @@ def _otv_sparse_ffill_to_calendar(
     """稀疏 OTV → 日历 dense ffill (不改列结构, 只 reindex+ffill).
 
     Args:
-        df: 稀疏 OTV matrix, index=任意 est_dt (字符串/Timestamp), columns=stock, value=numeric
+        df: 稀疏 OTV matrix, index=任意 est_dt (字符串/Timestamp/int), columns=stock, value=numeric
         target_calendar: 目标日历
 
     Returns:
         dense OTV: index=target_calendar 字符串, columns 与原 df 一致, value ffill.
+
+    ★ v0.2.1 修: normalize df.index + cal_idx 为 'YYYY-MM-DD' 格式, 解决:
+      - listeddate (int idx=[0]) 与 daily str 不兼容
+      - gild daily matrix index 带 '00:00:00' 后缀与 score.parquet 干净 date 不交
+      - 对单行静态快照 (listeddate), ffill 自动 broadcast 到全部日历
     """
-    cal_idx = pd.Index([str(d) for d in target_calendar])
-    df_ff = df.ffill()
+    cal_idx = pd.Index([str(d)[:10] for d in target_calendar])
+    # normalize df.index: 尝试转 datetime → strftime; 对 int/非日期 fallback 原样 str
+    try:
+        norm_idx = pd.to_datetime(df.index).strftime("%Y-%m-%d")
+        df_norm = df.copy()
+        df_norm.index = pd.Index(norm_idx, name="date")
+    except Exception:
+        # 静态快照 (int idx=[0]) 等无法转日期: 取唯一行 broadcast 到全日历
+        if len(df) == 1:
+            broadcast = pd.DataFrame(
+                [df.iloc[0].values] * len(cal_idx),
+                index=cal_idx,
+                columns=df.columns,
+            )
+            broadcast.index.name = "date"
+            return broadcast
+        df_norm = df.copy()
+        df_norm.index = pd.Index([str(d) for d in df.index], name="date")
+    df_ff = df_norm.ffill()
     df_daily = df_ff.reindex(cal_idx, method="ffill")
     df_daily.index = pd.Index([str(d) for d in df_daily.index], name="date")
     return df_daily

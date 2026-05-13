@@ -38,6 +38,44 @@ from quant_core.factor import (
     load_factor_classes,
     validate_factor,
 )
+from quant_core.factor.runner import _parse_spec_dates
+
+
+def _infer_smoke_window(
+    factor_cls: type[BaseFactor],
+    spec_path: Path,
+    smoke_bars: int,
+) -> tuple[str, str]:
+    """用 dependencies 可用交易日推断短区间, 避免 construct 阶段跑完整 SPEC."""
+    spec_start, spec_end = _parse_spec_dates(spec_path)
+    requested_start = spec_start or ""
+    requested_end = spec_end or ""
+
+    try:
+        from quant_core.data.adapter.matrix_query import MatrixAdapter
+        adapter = MatrixAdapter()
+        common: set[str] | None = None
+        for dep in factor_cls.dependencies:
+            if getattr(dep, "intraday_1min", False):
+                continue
+            df = adapter.get_matrix(dep.field, warn_stale=False)
+            idx = [pd.Timestamp(v).strftime("%Y-%m-%d") for v in df.index]
+            if requested_start:
+                idx = [d for d in idx if d >= requested_start]
+            if requested_end:
+                idx = [d for d in idx if d <= requested_end]
+            idx_set = set(idx)
+            common = idx_set if common is None else common & idx_set
+        dates = sorted(common or [])
+        if dates:
+            n = max(int(smoke_bars), 1)
+            return dates[0], dates[min(n - 1, len(dates) - 1)]
+    except Exception:
+        pass
+
+    start = requested_start or pd.Timestamp.today().strftime("%Y-%m-%d")
+    dates = pd.bdate_range(start=start, periods=max(int(smoke_bars), 1))
+    return dates[0].strftime("%Y-%m-%d"), dates[-1].strftime("%Y-%m-%d")
 
 
 def cp1_dry_load(result, factor_cls, errors: list, warns: list) -> str:
@@ -124,17 +162,19 @@ def main() -> None:
         print(f"\n--- 跑 {cls.factor_code} ({cls.__name__}) ---")
         print(f"  frequency: {cls.frequency or '(default=D)'}")
         print(f"  deps: {[d.field if hasattr(d, 'field') else d for d in cls.dependencies]}")
+        smoke_start, smoke_end = _infer_smoke_window(cls, factor_dir / "SPEC.md", args.smoke_bars)
+        print(f"  smoke window: {smoke_start} ~ {smoke_end}")
         try:
             # ★ smoke 模式: 极短区间 (smoke_bars 个 bar) + save_cache=False
-            # FactorRunner 内部按 SPEC start + smoke_bars 决定区间; horizon/n_groups 不影响 CP1/CP2
             runner.run(
                 factor=cls,
-                start="",                         # 让 FactorRunner 走 SPEC default
-                end="",
+                start=smoke_start,
+                end=smoke_end,
                 universe=args.universe,
                 horizons=(1,),                    # 仅占位; CP3/CP4 已删除, IC/groups 不再验
                 n_groups=5,                       # 占位
                 save_cache=False,
+                replay=False,
                 spec_md_path=factor_dir / "SPEC.md",  # 让 FactorRunner 解析 §2.1 start/end_date_repro
                 caller="construct_smoke",
             )

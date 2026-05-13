@@ -178,9 +178,10 @@ ORDER BY S_INFO_WINDCODE, CHANGE_DT"""
 
 
 def _sql_dividend():
+    # 该表实际字段 EX_DT (除权除息日, VARCHAR8) — 非 EX_DATE; ANN_DT 为最新公告日
     return """
 SELECT * FROM AShareDividend
-ORDER BY S_INFO_WINDCODE, EX_DATE"""
+ORDER BY S_INFO_WINDCODE, EX_DT"""
 
 
 def _sql_industries():
@@ -619,7 +620,9 @@ DATASETS = {
         "sql_fn": _sql_fin_derivative,
         "path": "cn_eq_stock_finderiv/{year}",
         "params": "year_substr",
-        "incr_pub_col": "ANN_DT",
+        # 注: 该表 DDL 无 ANN_DT 公告日字段 (只有 BEGINDATE/ENDDATE/FISCALYEAR)
+        # 增量无法按公告日真增量, 退化为重拉 [当年-1, 当年] 2 年报告期 (含跨年披露)
+        "incr_years": 2,
         "date_col": "enddate",
     },
     "capitalization": {
@@ -1048,9 +1051,12 @@ def export_incremental(engine, name, dataset, staging, lookback_days, dry_run=Fa
         print(f"  → {rel_path} ({size_mb:.1f} MB, {len(df):,} 行)")
         return [(rel_path, len(df))]
 
-    # 无 incr_pub_col: 兜底退化为重拉本年
-    print(f"  增量模式 (year_substr, 无 incr_pub_col): 退化为重拉本年 ({cur_year}, 财报按报告期编排)")
-    return export_by_year(engine, name, dataset, staging, cur_year, cur_year, dry_run)
+    # 无 incr_pub_col: 退化为重拉报告期 (可扩展 incr_years 多年覆盖跨年披露)
+    # 适用于无公告日字段的派生表 (如 AShareFinancialderivative 只有 ENDDATE 无 ANN_DT)
+    incr_years = dataset.get("incr_years", 1)  # 默认仅当年; 派生表设 2 含跨年披露
+    yr_start = cur_year - incr_years + 1
+    print(f"  增量模式 (year_substr, 无公告日字段): 重拉 [{yr_start}-{cur_year}] {incr_years} 年报告期")
+    return export_by_year(engine, name, dataset, staging, yr_start, cur_year, dry_run)
 
 
 def export_by_year(engine, name, dataset, staging, year_start, year_end, dry_run=False):

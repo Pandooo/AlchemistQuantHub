@@ -39,6 +39,17 @@ DEFAULT_STANDARD_ROOT = REPO_ROOT / "factor" / "standard"
 DEFAULT_RESEARCH_ROOT = REPO_ROOT / "factor" / "research"
 
 
+def _factor_cache_root() -> Path:
+    """从 config/settings.yaml 读取 factor cache 根路径, 默认 .data/cache/factor."""
+    settings_path = REPO_ROOT / "config" / "settings.yaml"
+    if settings_path.exists():
+        cfg = yaml.safe_load(settings_path.read_text(encoding="utf-8")) or {}
+        factor_cache = cfg.get("paths", {}).get("cache", {}).get("factor")
+        if factor_cache:
+            return REPO_ROOT / factor_cache
+    return REPO_ROOT / ".data" / "cache" / "factor"
+
+
 @dataclass(frozen=True)
 class FactorEntry:
     """单个因子的索引条目。"""
@@ -67,16 +78,15 @@ class FactorEntry:
 
     @property
     def cache_dir(self) -> Path:
-        """标准化后的 cache 路径 (.data/cache/<category>/<factor_code_lower>/), v2 2 层规范.
+        """标准化后的 cache 路径 (.data/cache/factor/<category>/<factor_code_lower>/).
 
         ★ 由 FactorRunner data_loader 用于解析 Dependency("<factor_code>") 的存储位置.
+        路径由 config/settings.yaml paths.cache.factor 配置, 默认 .data/cache/factor.
 
         路径计算策略:
         - category: standard entries 优先用 standard 目录的 cat (从 path 推断); research entries 用 cls.category
         - factor_code: lowercase 避免 macOS APFS case 冲突
         """
-        # standard 路径模式: factor/standard/<cat>/<...>/factor.py
-        # research 路径模式: factor/research/<user>/<name>/exploration/factor.py
         path_parts = Path(self.path).parts
         cat = self.category  # fallback
         try:
@@ -84,15 +94,8 @@ class FactorEntry:
             if std_idx + 1 < len(path_parts):
                 cat = path_parts[std_idx + 1]
         except ValueError:
-            try:
-                res_idx = path_parts.index("research")
-                # research: factor/research/<user>/<name>/.../factor.py
-                # cache dir 用 cls.category (此 entry 还未 standard 入库)
-                cat = self.category
-            except ValueError:
-                pass
-        # lowercase factor_code
-        return Path(".data/cache") / cat / self.factor_code.lower()
+            pass
+        return _factor_cache_root() / cat / self.factor_code.lower()
 
 
 def load_factor_module(file_path: str | Path) -> types.ModuleType:
@@ -285,7 +288,13 @@ class FactorRegistry:
             )
         if len(candidates) > 1:
             # 多个版本时优先 standard + 最大 version
-            candidates.sort(key=lambda e: (e.source != "standard", e.version), reverse=False)
+            candidates.sort(
+                key=lambda e: (
+                    e.source != "standard",
+                    _version_sort_key(e.version),
+                ),
+                reverse=False,
+            )
         return candidates[0]
 
     def get_class(
@@ -443,3 +452,11 @@ def _entry_from_class(
         path=str(path),
         factor_cls=cls,
     )
+
+
+def _version_sort_key(version: str) -> tuple[int, int, int, str]:
+    """把 vN / semver-ish version 转成可排序 key; 数字越大越新."""
+    import re
+    nums = [int(n) for n in re.findall(r"\d+", str(version))]
+    nums = (nums + [0, 0, 0])[:3]
+    return (-nums[0], -nums[1], -nums[2], str(version))

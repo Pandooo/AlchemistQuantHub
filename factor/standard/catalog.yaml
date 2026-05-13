@@ -1,213 +1,179 @@
-schema_version: 1.0.0
-generated_at: '2026-05-12'
 factors:
 - factor_code: NP_TTM_YOY
-  name: np_ttm_yoy
-  category: growth
+  factor_name: 净利润TTM同比
+  category: GROWTH
   version: v1
-  standard_path: factor/standard/growth/np_ttm_yoy/v1
+  source: standard
+  user: lty
+  path: /Users/panyue/Projects/AlchemistQuantHub/factor/standard/growth/np_ttm_yoy/v1/factor.py
   origin: matrix_derived
-  user: system
-  audit_status: pending
-  audited_at: '2026-05-09'
-  metrics_summary: {}
 - factor_code: OP_TTM_YOY
-  name: op_ttm_yoy
-  category: growth
+  factor_name: 营收TTM同比
+  category: GROWTH
   version: v1
-  standard_path: factor/standard/growth/op_ttm_yoy/v1
+  source: standard
+  user: lty
+  path: /Users/panyue/Projects/AlchemistQuantHub/factor/standard/growth/op_ttm_yoy/v1/factor.py
   origin: matrix_derived
-  user: system
-  audit_status: pending
-  audited_at: '2026-05-09'
-  metrics_summary: {}
 - factor_code: ROE_TTM_YOY
-  name: roe_ttm_yoy
-  category: growth
+  factor_name: ROE_TTM同比变化
+  category: GROWTH
   version: v1
-  standard_path: factor/standard/growth/roe_ttm_yoy/v1
+  source: standard
+  user: lty
+  path: /Users/panyue/Projects/AlchemistQuantHub/factor/standard/growth/roe_ttm_yoy/v1/factor.py
   origin: matrix_derived
-  user: system
-  audit_status: pending
-  audited_at: '2026-05-09'
-  metrics_summary: {}
 - factor_code: TURNOVER_1M
-  name: turnover_1m
-  category: liquidity
+  factor_name: 一个月日均换手
+  category: LIQUIDITY
   version: v1
-  standard_path: factor/standard/liquidity/turnover_1m/v1
+  source: standard
+  user: lty
+  path: /Users/panyue/Projects/AlchemistQuantHub/factor/standard/liquidity/turnover_1m/v1/factor.py
   origin: matrix_derived
-  user: system
-  audit_status: pending
-  audited_at: '2026-05-09'
-  metrics_summary: {}
 - factor_code: TURNOVER_2M
-  name: turnover_2m
-  category: liquidity
+  factor_name: 两个月日均换手
+  category: LIQUIDITY
   version: v1
-  standard_path: factor/standard/liquidity/turnover_2m/v1
+  source: standard
+  user: lty
+  path: /Users/panyue/Projects/AlchemistQuantHub/factor/standard/liquidity/turnover_2m/v1/factor.py
   origin: matrix_derived
-  user: system
-  audit_status: pending
-  audited_at: '2026-05-09'
-  metrics_summary: {}
 - factor_code: TURNOVER_MA20
-  name: turnover_ma20
-  category: liquidity
+  factor_name: 20日均换手
+  category: LIQUIDITY
   version: v1
-  standard_path: factor/standard/liquidity/turnover_ma20/v1
+  source: standard
+  user: lty
+  path: /Users/panyue/Projects/AlchemistQuantHub/factor/standard/liquidity/turnover_ma20/v1/factor.py
   origin: matrix_derived
-  user: system
-  audit_status: pending
-  audited_at: '2026-05-09'
-  metrics_summary: {}
 - factor_code: MOMENTUM_1M
-  name: momentum_1m
-  category: momentum
+  factor_name: 一个月动量
+  category: MOMENTUM
   version: v1
-  standard_path: factor/standard/momentum/momentum_1m/v1
+  source: standard
+  user: lty
+  path: /Users/panyue/Projects/AlchemistQuantHub/factor/standard/momentum/momentum_1m/v1/factor.py
   origin: matrix_derived
-  user: system
-  audit_status: pending
-  audited_at: '2026-05-09'
-  metrics_summary: {}
-- factor_code: MOMENTUM_TURNOVER
-  name: momentum_turnover
-  category: other
-  version: v1
-  standard_path: factor/standard/other/momentum_turnover/v1
-  origin: matrix_derived
-  user: system
-  audit_status: pending
-  audited_at: '2026-05-09'
-  metrics_summary: {}
-- factor_code: GPM_TTM
-  name: gpm_ttm
-  category: profit
-  version: v1
-  standard_path: factor/standard/profit/gpm_ttm/v1
-  origin: matrix_derived
-  user: system
-  audit_status: pending
-  audited_at: '2026-05-09'
-  metrics_summary: {}
-- factor_code: NPM_TTM
-  name: npm_ttm
-  category: profit
-  version: v1
-  standard_path: factor/standard/profit/npm_ttm/v1
-  origin: matrix_derived
-  user: system
-  audit_status: pending
-  audited_at: '2026-05-09'
-  metrics_summary: {}
-- factor_code: QUALITY_SCORE
-  name: quality_score
-  category: profit
-  version: v1
-  standard_path: factor/standard/profit/quality_score/v1
-  origin: matrix_derived
-  user: system
-  audit_status: pending
-  audited_at: '2026-05-11'
-  metrics_summary: {}
-- factor_code: ROA_TTM
-  name: roa_ttm
-  category: profit
-  version: v1
-  standard_path: factor/standard/profit/roa_ttm/v1
-  origin: matrix_derived
-  user: system
-  audit_status: pending
-  audited_at: '2026-05-09'
-  metrics_summary: {}
-- factor_code: ROE_TTM
-  name: roe_ttm
-  category: profit
-  version: v1
-  standard_path: factor/standard/profit/roe_ttm/v1
-  origin: matrix_derived
-  user: system
-  audit_status: pending
-  audited_at: '2026-05-09'
-  metrics_summary: {}
 - factor_code: ANALYST_FORECAST_BIAS
-  name: analyst_forecast_bias
-  category: sentiment
+  factor_name: 分析师一致预期偏差(基本面模型)
+  category: OTHER
   version: v1
-  standard_path: factor/standard/sentiment/analyst_forecast_bias/v1
-  origin: research_replication
+  source: standard
   user: panyue
-  audit_status: pending
-  audited_at: '2026-05-12'
-  metrics_summary: {}
+  path: /Users/panyue/Projects/AlchemistQuantHub/factor/standard/sentiment/analyst_forecast_bias/v1/factor.py
+  origin: matrix_derived
+- factor_code: ANALYST_FORECAST_BIAS_TS
+  factor_name: 分析师一致预期偏差(时序模型)
+  category: OTHER
+  version: v1
+  source: standard
+  user: panyue
+  path: /Users/panyue/Projects/AlchemistQuantHub/factor/standard/sentiment/analyst_forecast_bias_ts/v1/factor.py
+  origin: matrix_derived
+- factor_code: MOMENTUM_TURNOVER
+  factor_name: 量价动量
+  category: OTHER
+  version: v1
+  source: standard
+  user: lty
+  path: /Users/panyue/Projects/AlchemistQuantHub/factor/standard/other/momentum_turnover/v1/factor.py
+  origin: matrix_derived
+- factor_code: GPM_TTM
+  factor_name: 毛利率TTM
+  category: PROFIT
+  version: v1
+  source: standard
+  user: lty
+  path: /Users/panyue/Projects/AlchemistQuantHub/factor/standard/profit/gpm_ttm/v1/factor.py
+  origin: matrix_derived
+- factor_code: NPM_TTM
+  factor_name: 净利率TTM
+  category: PROFIT
+  version: v1
+  source: standard
+  user: lty
+  path: /Users/panyue/Projects/AlchemistQuantHub/factor/standard/profit/npm_ttm/v1/factor.py
+  origin: matrix_derived
+- factor_code: QUALITY_SCORE
+  factor_name: 质量综合评分
+  category: PROFIT
+  version: v1
+  source: standard
+  user: lty
+  path: /Users/panyue/Projects/AlchemistQuantHub/factor/standard/profit/quality_score/v1/factor.py
+  origin: matrix_derived
+- factor_code: ROA_TTM
+  factor_name: 总资产收益率TTM
+  category: PROFIT
+  version: v1
+  source: standard
+  user: lty
+  path: /Users/panyue/Projects/AlchemistQuantHub/factor/standard/profit/roa_ttm/v1/factor.py
+  origin: matrix_derived
+- factor_code: ROE_TTM
+  factor_name: 净资产收益率TTM
+  category: PROFIT
+  version: v1
+  source: standard
+  user: lty
+  path: /Users/panyue/Projects/AlchemistQuantHub/factor/standard/profit/roe_ttm/v1/factor.py
+  origin: matrix_derived
 - factor_code: BP_MRQ
-  name: bp_mrq
-  category: value
+  factor_name: 账面市值比
+  category: VALUE
   version: v1
-  standard_path: factor/standard/value/bp_mrq/v1
+  source: standard
+  user: lty
+  path: /Users/panyue/Projects/AlchemistQuantHub/factor/standard/value/bp_mrq/v1/factor.py
   origin: matrix_derived
-  user: system
-  audit_status: pending
-  audited_at: '2026-05-09'
-  metrics_summary: {}
 - factor_code: DIVIDEND_RATE
-  name: dividend_rate
-  category: value
+  factor_name: 股息率TTM
+  category: VALUE
   version: v1
-  standard_path: factor/standard/value/dividend_rate/v1
+  source: standard
+  user: lty
+  path: /Users/panyue/Projects/AlchemistQuantHub/factor/standard/value/dividend_rate/v1/factor.py
   origin: matrix_derived
-  user: system
-  audit_status: pending
-  audited_at: '2026-05-09'
-  metrics_summary: {}
 - factor_code: EP_TTM
-  name: ep_ttm
-  category: value
+  factor_name: 盈利收益率TTM
+  category: VALUE
   version: v1
-  standard_path: factor/standard/value/ep_ttm/v1
+  source: standard
+  user: lty
+  path: /Users/panyue/Projects/AlchemistQuantHub/factor/standard/value/ep_ttm/v1/factor.py
   origin: matrix_derived
-  user: system
-  audit_status: pending
-  audited_at: '2026-05-09'
-  metrics_summary: {}
 - factor_code: KLINE_CSP_PROXY
-  name: kline_csp_proxy
-  category: value
+  factor_name: K线形态CSP代理因子
+  category: VALUE
   version: v1
-  standard_path: factor/standard/value/kline_csp_proxy/v1
+  source: standard
+  user: lty
+  path: /Users/panyue/Projects/AlchemistQuantHub/factor/standard/value/kline_csp_proxy/v1/factor.py
   origin: matrix_derived
-  user: system
-  audit_status: pending
-  audited_at: '2026-05-09'
-  metrics_summary: {}
 - factor_code: OVERNIGHT_CORR_COMBINED
-  name: overnight_corr_combined
-  category: value
+  factor_name: 隔夜相关性组合因子
+  category: VALUE
   version: v1
-  standard_path: factor/standard/value/overnight_corr_combined/v1
+  source: standard
+  user: lty
+  path: /Users/panyue/Projects/AlchemistQuantHub/factor/standard/value/overnight_corr_combined/v1/factor.py
   origin: matrix_derived
-  user: system
-  audit_status: pending
-  audited_at: '2026-05-09'
-  metrics_summary: {}
 - factor_code: QUALITY_VALUE_BLEND
-  name: quality_value_blend
-  category: value
+  factor_name: 行情融合示例因子
+  category: VALUE
   version: v1
-  standard_path: factor/standard/value/quality_value_blend/v1
+  source: standard
+  user: lty
+  path: /Users/panyue/Projects/AlchemistQuantHub/factor/standard/value/quality_value_blend/v1/factor.py
   origin: matrix_derived
-  user: system
-  audit_status: pending
-  audited_at: '2026-05-09'
-  metrics_summary: {}
 - factor_code: VALUE_BLEND
-  name: value_blend
-  category: value
+  factor_name: 价值综合评分
+  category: VALUE
   version: v1
-  standard_path: factor/standard/value/value_blend/v1
+  source: standard
+  user: lty
+  path: /Users/panyue/Projects/AlchemistQuantHub/factor/standard/value/value_blend/v1/factor.py
   origin: matrix_derived
-  user: system
-  audit_status: pending
-  audited_at: '2026-05-09'
-  metrics_summary: {}
+last_update: '2026-05-13T12:26:58'
+schema_version: '1.0'

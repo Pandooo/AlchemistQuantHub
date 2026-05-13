@@ -28,6 +28,32 @@ def _setup_logging():
     )
 
 
+def _init_one(args_tuple):
+    """单个因子初始化 (进程池 worker)."""
+    code, force, time_strategy = args_tuple
+    try:
+        from data.pipeline.sources.factor_standard.pipeline import FactorStandardPipeline
+        pipeline = FactorStandardPipeline()
+        result = pipeline.init_factor(code, force=force, time_strategy=time_strategy)
+        status = result.get("status", "unknown")
+        print(f"  {'✅' if status == 'done' else '⏭' if status == 'skipped' else '❌'} {code} ({status})")
+        return code, result
+    except Exception as e:
+        print(f"  ❌ {code} ({type(e).__name__}: {e})")
+        return code, {"status": "failed", "error": f"{type(e).__name__}: {e}"}
+
+
+def _init_all_parallel(codes, *, force, time_strategy, n_workers):
+    """用进程池并行初始化多个因子."""
+    from concurrent.futures import ProcessPoolExecutor
+    tasks = [(code, force, time_strategy) for code in codes]
+    results = {}
+    with ProcessPoolExecutor(max_workers=n_workers) as pool:
+        for code, result in pool.map(_init_one, tasks):
+            results[code] = result
+    return results
+
+
 def main():
     _setup_logging()
     parser = argparse.ArgumentParser(description="factor_standard 运维管线 CLI")
@@ -49,6 +75,7 @@ def main():
     p_init_all.add_argument("--force", action="store_true")
     p_init_all.add_argument("--time-strategy", choices=["latest", "spec"], default="latest")
     p_init_all.add_argument("--continue-on-error", action="store_true", default=True)
+    p_init_all.add_argument("--parallel", "-j", type=int, default=1, help="并行进程数 (默认 1 串行)")
 
     p_upd = sub.add_parser("update", help="增量更新单因子")
     p_upd.add_argument("factor_code")
@@ -73,23 +100,35 @@ def main():
         )
         print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
     elif args.cmd == "init-all":
-        results = {}
-        for entry in pipeline.list_factors():
-            code = entry.get("factor_code")
-            try:
-                results[code] = pipeline.init_factor(
-                    code, force=args.force, time_strategy=args.time_strategy
-                )
-            except Exception as e:
-                results[code] = {"status": "failed", "error": f"{type(e).__name__}: {e}"}
-                if not args.continue_on_error:
-                    break
-        # 汇总
+        codes = [e["factor_code"] for e in pipeline.list_factors()]
+        if args.parallel > 1:
+            results = _init_all_parallel(
+                codes, force=args.force, time_strategy=args.time_strategy,
+                n_workers=args.parallel,
+            )
+        else:
+            results = {}
+            for code in codes:
+                try:
+                    results[code] = pipeline.init_factor(
+                        code, force=args.force, time_strategy=args.time_strategy
+                    )
+                except Exception as e:
+                    results[code] = {"status": "failed", "error": f"{type(e).__name__}: {e}"}
+                    if not args.continue_on_error:
+                        break
         done = sum(1 for r in results.values() if r.get("status") == "done")
         skipped = sum(1 for r in results.values() if r.get("status") == "skipped")
         failed = sum(1 for r in results.values() if r.get("status") == "failed")
         print(f"\n=== init-all summary: {done} done / {skipped} skipped / {failed} failed (total {len(results)}) ===\n")
-        print(json.dumps(results, ensure_ascii=False, indent=2, default=str))
+        for code, r in results.items():
+            mark = {"done": "✅", "skipped": "⏭", "failed": "❌"}.get(r.get("status"), "?")
+            print(f"  {mark} {code}")
+        if failed:
+            print("\n--- failures ---")
+            for code, r in results.items():
+                if r.get("status") == "failed":
+                    print(f"  {code}: {r.get('error', '')}")
     elif args.cmd == "update":
         result = pipeline.update_factor(args.factor_code)
         print(json.dumps(result, ensure_ascii=False, indent=2, default=str))

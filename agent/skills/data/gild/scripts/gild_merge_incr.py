@@ -62,7 +62,7 @@ def _resolve_col(df: pd.DataFrame, col_name: str) -> str | None:
 
 
 def _detect_pk_cols(df: pd.DataFrame, date_col: str) -> list[str]:
-    """自动检测主键列: 实体标识 + 日期 + 调整标志 + 序号。
+    """自动检测主键列: 实体标识 + 日期 + 调整标志 + 序号 + 分项维度。
 
     检测逻辑:
     - 实体列: *code (secucode/secu_code/fundcode/indexcode/stockcode 等)
@@ -71,6 +71,12 @@ def _detect_pk_cols(df: pd.DataFrame, date_col: str) -> list[str]:
     - 调整标志: ifadjusted/ifmerged/accountingstandards 等
     - 序号列: serialnumber/sequencenumber/shserial/shno 等
     - 复合键: statistype/forecastyear/statisperiod 等
+    - 分项维度: classification/project/relationtype/statementtype/itemcode 等
+      (主营业务构成 / 供应商客户 / 财报附注按科目分项, 同一 enddate 有几十行不同分项)
+
+    ⚠ Bug 历史 (2026-05-13): 该函数曾遗漏 Classification/Project 等分项维度,
+    导致 main_oper_income / fininfo/notes_* 等表 merge 时按 (code,date) 误聚合,
+    缓存中同一报告期的多分项行被误删 95%+。修复方式: 扩展关键词 + 安全检查。
     """
     cols = list(df.columns)
     pk = []
@@ -107,6 +113,15 @@ def _detect_pk_cols(df: pd.DataFrame, date_col: str) -> list[str]:
         cl = c.lower().replace("_", "")
         if cl in ("statistype", "forecastyear", "statisperiod",
                    "caldate", "forecastobject", "infotypecode"):
+            pk.append(c)
+
+    # 分项维度 (主营业务构成的 Classification/Project, 供应商客户的 RelationType,
+    # 财报报表类型的 StatementType, 财报附注的 ItemCode/SubjectCode 等)
+    for c in cols:
+        cl = c.lower().replace("_", "")
+        if cl in ("classification", "project", "relationtype",
+                   "statementtype", "itemcode", "subjectcode",
+                   "industrycode", "areacode"):
             pk.append(c)
 
     return pk
@@ -159,9 +174,16 @@ def _reassemble_and_extract(src_dir: Path, dest: Path) -> Path:
 # =============================================================================
 # 去重工具
 # =============================================================================
-def _dedup_df(df: pd.DataFrame, pk_cols: list[str], label: str) -> pd.DataFrame:
-    """基于主键去重，保留最后出现的行 (增量数据优先)。"""
+def _dedup_df(df: pd.DataFrame, pk_cols: list[str], label: str,
+              safety_threshold: float = 0.5) -> pd.DataFrame:
+    """基于主键去重，保留最后出现的行 (增量数据优先)。
+
+    安全检查: 若 PK 去重移除比例 > 1-safety_threshold (默认 50%),
+    认为 PK 推断错误 (漏识分项维度), 抛错停止 merge 避免数据被错误覆盖。
+    """
     before = len(df)
+    if before == 0:
+        return df
     # 只用实际存在的列
     valid_pk = [c for c in pk_cols if c in df.columns]
     if not valid_pk:
@@ -174,9 +196,20 @@ def _dedup_df(df: pd.DataFrame, pk_cols: list[str], label: str) -> pd.DataFrame:
 
     df = df.drop_duplicates(subset=valid_pk, keep="last", ignore_index=True)
     removed = before - len(df)
+    keep_ratio = len(df) / before
+
     if removed:
         print(f"    {label} PK去重({','.join(valid_pk)}): "
               f"{before:,} → {len(df):,} (移除 {removed:,})")
+
+    # 安全检查 (新增 2026-05-13): 防止 PK 推断不全导致大量误聚合
+    if keep_ratio < safety_threshold:
+        raise RuntimeError(
+            f"⚠ PK 推断异常: {label} 按 ({','.join(valid_pk)}) 去重保留率 {keep_ratio:.1%} "
+            f"低于阈值 {safety_threshold:.0%}, 疑似漏识分项维度 (如 Classification/Project/ItemCode), "
+            f"merge 中止避免覆盖缓存历史数据。请补全 _detect_pk_cols 的关键词列表后重试。"
+        )
+
     return df
 
 

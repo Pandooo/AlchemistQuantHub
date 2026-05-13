@@ -9,25 +9,31 @@ TOP_K = 50
 MIN_VALID_STOCKS = TOP_K * 2
 
 
+MAT_CLOSE = "gild_cn_eq_stock_quote_1d_close_price"
+MAT_OPEN = "gild_cn_eq_stock_quote_1d_open_price"
+MAT_PREVCLOSE = "gild_cn_eq_stock_quote_1d_prev_close"
+
+
 class Factor(BaseFactor):
     factor_code = "OVERNIGHT_CORR_COMBINED"
     factor_name = "隔夜相关性组合因子"
     author = "lty"
-    version = "0.2.0"
+    version = "0.3.0"
     category = "VALUE"
     market = "CN_STOCK"
     frequency = "D"
+    origin = "matrix_derived"
     description = "复现隔夜相关性研究中的 corr_combined1，并对 21/60 日窗口做等权融合。"
     dependencies = (
-        Dependency("close", window=60),
-        Dependency("open", window=60),
-        Dependency("prev_close", window=60),
+        Dependency(MAT_CLOSE, window=60),
+        Dependency(MAT_OPEN, window=60),
+        Dependency(MAT_PREVCLOSE, window=60),
     )
 
     def calc(self, data):
-        close = data["close"].astype(float)
-        open_ = data["open"].astype(float)
-        prev_close = data["prev_close"].astype(float)
+        close = data[MAT_CLOSE].astype(float)
+        open_ = data[MAT_OPEN].astype(float)
+        prev_close = data[MAT_PREVCLOSE].astype(float)
 
         close = close.where(close > 0)
         open_ = open_.where(open_ > 0)

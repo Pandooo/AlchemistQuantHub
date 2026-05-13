@@ -14,6 +14,7 @@ P7: forward (此 runner) → align (auto-factor:align skill) → backward (exper
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import time
 import uuid
@@ -379,12 +380,28 @@ class FactorRunner(Runner):
     def _serialize_factor(self, factor: type[BaseFactor]) -> dict[str, Any]:
         meta = factor.metadata()
         definition = factor.definition()
+        try:
+            calc_source = inspect.getsource(factor.calc)
+            class_source = inspect.getsource(factor)
+        except (OSError, TypeError):
+            calc_source = ""
+            class_source = ""
         return {
             "type": "basefactor",
             "metadata": meta.__dict__,
             "dependencies": [
-                {"field": d.field, "window": d.window} for d in definition.dependencies
+                {
+                    "field": d.field,
+                    "window": d.window,
+                    "pit_anchor": d.pit_anchor,
+                    "as_industry_dummy": d.as_industry_dummy,
+                    "sparse_ffill": d.sparse_ffill,
+                    "intraday_1min": d.intraday_1min,
+                }
+                for d in definition.dependencies
             ],
+            "class_source_sha256": hashlib.sha256(class_source.encode("utf-8")).hexdigest(),
+            "calc_source_sha256": hashlib.sha256(calc_source.encode("utf-8")).hexdigest(),
         }
 
     def _validate_self_loop(

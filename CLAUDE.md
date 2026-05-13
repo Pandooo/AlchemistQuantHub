@@ -65,51 +65,20 @@
 5. 三层都没 → 探索数据源 → data/pipeline/ 落 raw → 再转 matrix
 ```
 
-### ★ raw 字段判断硬约束 (P3 通用规则, 6 数据源共享)
+### ★ 数据层消费纪律 (raw + matrix 对称约束)
 
-**任何"某 raw 源是否有 X 字段"的判断, 必须先扫该源的顶层全字段索引** (`.data/raw/<source>/FIELD_INDEX.md`)**, 不允许只读单表 README 外推**:
+**先读元数据, 再做判断/消费** — 两层各有一个"不读就不许动"的前置文档:
 
-| 反模式 | 后果 | 正确做法 |
-|---|---|---|
-| `ls .data/raw/<source>/ \| head` 看到主表名就下结论"没有 X" | 字段在衍生表里被漏 | `grep -i "<关键词>\|<中文同义词>" .data/raw/<source>/FIELD_INDEX.md` |
-| 只读 `consensus/README.md` 没看到 std 就说 "gogoal 没有标准差" | 标准差在 `sentiment_con_dev` 衍生表 | 先扫 FIELD_INDEX, 命中后再读单表 README |
+| 层 | 前置阅读 | 规则 | 反模式 |
+|---|---|---|---|
+| raw | `.data/raw/<source>/FIELD_INDEX.md` | 判断"某源有没有 X 字段"前, 必须 `grep FIELD_INDEX.md`, 不允许只读单表 README 外推 (单表无 ≠ 全库无) | 只看 `ls \| head` 或单表 README 就下结论 |
+| matrix | `.data/matrix/<name>.md` (4 节强制) | 消费任何 matrix 前, 必须先读同名 `.md`, 了解分区方式 / 时间覆盖 / 使用限制 / 字段语义 | 只看 matrix 名就写入 SPEC §5 或 Dependency, 不知约束 |
 
-理由 — raw 数据源常用 **"主表 (中心趋势, mean) + 衍生统计表 (离散度 std/dev/count)" 分立设计** (gogoal/wind/ricequant 都这样). 单表无 ≠ 全库无.
+> 历史教训: raw 层 — 曾因只读 gogoal/consensus/README.md 错判"无 EPS 标准差", 实际在 sentiment_con_dev 衍生表. matrix 层 — 曾因不读 1min matrix .md 而漏掉"按年分块 / 每日 241 根 / 跨午间断点"约束, 导致 SPEC 数据合约错配.
 
-**标准动作** (任何字段判断前):
-```bash
-# 1. 关键词搜全库 (语义 + 中英文都试)
-grep -n -i -E "<keyword>|<中文同义词>" .data/raw/<source>/FIELD_INDEX.md
-# 2. 命中后回该表 README 看语义/枚举值/沿用逻辑
-cat .data/raw/<source>/<table>/README.md
-```
+### ★ 数据治理执行模型 (P10)
 
-只看 `ls | head` 截断结果 / 只看一张表 README → 必须视为**未完成判断**.
-
-历史教训: 曾因只读 `gogoal/consensus/README.md` 错判"gogoal 没有 EPS 标准差", 实际 `sentiment_con_dev.eps_std_75d` 就是该字段, 导致 SPEC v1.1~v1.3 数据合约错配 + 后续 align 阶段才发现 (`factor/research/panyue/analyst_forecast_bias/ALIGN_REPORT.md`).
-
-### ★ 数据治理执行模型 (P10 — 主 agent 默认 + subagent 可选)
-
-**主 agent 是数据运维的默认执行人**, 直接读 `agent/skills/data/matrix-build/SKILL.md` + import `quant_core.data.adapter` 干活. `auto-data-ops` subagent 仅做 **read-only 大批量盘点**, 不做执行.
-
-| 操作类型 | 默认路径 (主 agent) | 可选委派 (subagent) |
-|---|---|---|
-| 单字段 inspect / search / get | **主 agent 直接** import `MatrixCatalog.suggest/get_by_field` + `MatrixAdapter.get_matrix` | ✗ 不委派 |
-| build (raw→matrix 转换) | **主 agent 直接** 读 matrix-build SKILL.md + 调 `quant_core.data.adapter.raw_to_matrix.convert` | ✗ subagent 不做 build |
-| update (matrix 增量更新) | **主 agent 直接** 调 `MatrixUpdater.detect_stale + update` | ✗ subagent 不做 update |
-| fetch (源 raw 拉取) | **主 agent 直接** 读 `agent/skills/data/<source>/SKILL.md` + 调 fetcher 脚本 | ✗ subagent 不做 fetch |
-| 大批量盘点 (≥ 6 数据需求 / SPEC §5 多源混合) | 主 agent 默认仍可直接做 | ✅ **可委派 auto-data-ops** 做 read-only 盘点, 返结构化 HIT/MISS 列表; 主 agent 据此执行 |
-
-**auto-data-ops 边界 (硬约束)**:
-- ✅ 工具仅 `Read / Glob / Grep / Bash` (无 Write / Edit / Agent)
-- ✅ 仅做 Task A read-only 盘点, 返 HIT/PARTIAL/MISS + 路由建议
-- ❌ 不执行 fetch / build / transform / write — 越权时回复 "out of scope"
-- ❌ 不依赖 subagent 才能干数据活 — 主 agent 必须能兜底 (尤其 non-Claude harness 场景)
-
-**主 agent 反模式 (禁止)**:
-- ❌ 把 build/fetch 等执行任务委派给 auto-data-ops (违反 read-only 边界)
-- ❌ 单字段 inspect 也委派 subagent (浪费上下文)
-- ❌ 依赖 subagent 完成数据合约确认 — subagent 给清单, 主 agent 决策 + 执行
+**主 agent 是数据运维的默认执行人** (直接调 `quant_core.data.adapter`), `auto-data-ops` subagent 仅做 read-only 盘点 (≥ 6 项需求时可委派). subagent 不执行 fetch / build / write — 越权时回复 "out of scope".
 
 详细规范见 `agent/subagents/auto-data-ops.md` 与 `agent/skills/data/matrix-build/SKILL.md`.
 
