@@ -67,3 +67,7 @@ htmlcov/
 # OSS 同步锁
 .rclone.conf
 *.rclone.lock
+
+factor/research/*
+# hf_tech_factor 研究目录 (本地保留, 不入 git)
+factor/research/panyue/hf_tech_factor/

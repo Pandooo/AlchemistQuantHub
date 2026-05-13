@@ -67,7 +67,7 @@ Action 路由:
 - 当前策略已有可读的归档材料和研究轮次报告
 - 至少能读到以下材料中的两类:
   - `strategy/research/{user}/{name}/SPEC.md`
-  - 最新 `DEBUG_REPORT.md`
+  - 最新 `CONSTRUCT_LOG.md`
   - 最新 `BACKTEST_REPORT.md`
   - 最新 `ALIGN_REPORT.md`
   - 归档版本目录中的 `REPORT.md` / `config.yaml`

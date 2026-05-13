@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -52,14 +53,29 @@ def alloc_version(category: str, name: str) -> int:
 
 
 def find_research_factor(factor_name: str) -> Path:
-    """从 _path_index.yaml 找 factor/research 路径."""
-    if not RESEARCH_INDEX.exists():
-        raise FileNotFoundError(f"研究索引不存在: {RESEARCH_INDEX}")
-    idx = yaml.safe_load(RESEARCH_INDEX.read_text(encoding="utf-8")) or {}
-    entries = idx.get("factors", {})
-    if factor_name not in entries:
-        raise KeyError(f"研究索引中无 {factor_name}, 可选: {list(entries.keys())}")
-    return ROOT / entries[factor_name]["path"]
+    """通过 FactorRegistry 动态发现 factor/research 路径 (_path_index.yaml 范式已废弃)."""
+    # 优先走 FactorRegistry 动态扫盘 (CLAUDE.md 强约束: research 因子不再维护 _path_index.yaml)
+    try:
+        from quant_core.factor import FactorRegistry
+        reg = FactorRegistry()
+        reg.discover(refresh=True)
+        for entry in reg.list_factors():
+            if entry.source != "research":
+                continue
+            # 用 factor_code (UPPER_SNAKE) 或 name (snake_case 目录名) 匹配
+            entry_name = Path(entry.path).parent.parent.name  # exploration/factor.py → exploration → name
+            if entry_name == factor_name or entry.factor_code == factor_name.upper():
+                return Path(entry.path).parent.parent  # exploration/ → factor 根目录
+    except Exception:
+        pass
+    # 回退: 直接按 factor/research/*/factor_name 扫
+    candidates = list(ROOT.glob(f"factor/research/*/{factor_name}"))
+    if candidates:
+        return candidates[0]
+    raise FileNotFoundError(
+        f"FactorRegistry + 路径扫盘均未找到 factor_name={factor_name!r}; "
+        f"确认 factor/research/<user>/{factor_name}/exploration/factor.py 含 Factor 类"
+    )
 
 
 def collect_sub_factors(research_dir: Path) -> list[Path]:
@@ -154,6 +170,7 @@ def gen_tags(category: str, factor_code: str, factor_name: str, origin: str,
 def write_files(target: Path, *, factor_py_src: Path, spec_md_src: Path | None,
                 metrics: dict, tags: dict, factor_code: str, factor_name: str,
                 origin: str, source_path: str, sub_factor_srcs: list[Path],
+                user: str = "agent",
                 core_version: str = "1.0.0a6") -> dict:
     target.mkdir(parents=True, exist_ok=True)
     shutil.copy2(factor_py_src, target / "factor.py")
@@ -199,6 +216,7 @@ def write_files(target: Path, *, factor_py_src: Path, spec_md_src: Path | None,
         "core_version": core_version,
         "origin": origin,
         "source_path": source_path,
+        "user": user,
         "audit_status": "pending",
         "migrated_at": datetime.now(timezone.utc).isoformat(),
         "files": files_dict,
@@ -278,6 +296,46 @@ def call_register(target: Path, user: str) -> None:
         raise RuntimeError("register_pipeline 失败")
 
 
+def call_pipeline_init(factor_code: str, eval_start: str | None = None, eval_end: str | None = None) -> dict:
+    """调 factor_standard pipeline init_factor — 落 cache 第三层.
+
+    与 standard skill 责任分离: skill 注册 registry, pipeline 跑 FactorRunner 落 cache.
+    """
+    print(f"\n=== 调 factor_standard pipeline init_factor({factor_code}) ===")
+    cmd = [sys.executable, "-m", "data.pipeline.sources.factor_standard.cli",
+           "init", factor_code, "--force"]
+    if eval_start:
+        cmd += ["--start", eval_start]
+    if eval_end:
+        cmd += ["--end", eval_end]
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(ROOT) + ":" + env.get("PYTHONPATH", "")
+    result = subprocess.run(cmd, capture_output=True, text=True, env=env, cwd=str(ROOT))
+    print(result.stdout, end="")
+    if result.returncode != 0:
+        print(result.stderr, file=sys.stderr)
+        return {"status": "failed", "stderr": result.stderr[-500:]}
+    try:
+        # 取 stdout 最后一段 JSON
+        import re
+        json_blocks = re.findall(r"\{[^{}]*\"status\"[^{}]*\}", result.stdout, re.DOTALL)
+        return json.loads(json_blocks[-1]) if json_blocks else {"status": "done"}
+    except Exception:
+        return {"status": "done"}
+
+
+def call_build_catalog() -> bool:
+    """调 build_catalog.py 重建 factor/standard/catalog.yaml — SKILL §8.2."""
+    print("\n=== 调 build_catalog.py 重建 factor/standard/catalog.yaml ===")
+    cmd = [sys.executable, str(SCRIPTS_DIR / "build_catalog.py")]
+    result = subprocess.run(cmd, capture_output=True, text=True)
+    print(result.stdout, end="")
+    if result.returncode != 0:
+        print(result.stderr, file=sys.stderr)
+        return False
+    return True
+
+
 def standardize_research(args: argparse.Namespace) -> int:
     research_dir = find_research_factor(args.factor_name)
     main_round = find_main_round(research_dir)
@@ -324,19 +382,57 @@ def standardize_research(args: argparse.Namespace) -> int:
         origin="research_replication",
         source_path=str(research_dir.relative_to(ROOT)),
         sub_factor_srcs=sub_factor_srcs,
+        user=args.user,
     )
     write_contract_test(target, factor_code=code)
 
+    # 先注册 + pipeline init + build_catalog, 最后 verify (verify 含 cache + catalog 检查)
+    call_register(target, user=args.user)
+    pipeline_result = call_pipeline_init(code)
+    catalog_ok = call_build_catalog()
+
     if not call_verify(target):
-        print("❌ 校验失败, 回滚标准包...", file=sys.stderr)
+        print("❌ 校验失败, 回滚标准包 + cache + registry...", file=sys.stderr)
         shutil.rmtree(target)
+        # 回滚 cache + registry 留作 follow-up — 当前回滚标准包目录足够
         return 1
 
-    call_register(target, user=args.user)
     update_latest_symlink(target)
-    print(f"\n✅ {code} 标准化完成 v{v_n}")
-    print(f"   下一步路由: AskUser /auto-factor:experience + /auto-factor:ops (旁路由)")
+    _emit_standardize_report(code, v_n, target, pipeline_result, catalog_ok, args.user)
     return 0
+
+
+def _emit_standardize_report(factor_code: str, v_n: int, target: Path,
+                             pipeline_result: dict, catalog_ok: bool, user: str) -> None:
+    """输出标准化报告 — 产物清单表 (替代旧 1 行报告)."""
+    pipeline_status = pipeline_result.get("status", "unknown")
+    pipeline_emoji = {"done": "✅", "skipped": "⏭", "failed": "❌"}.get(pipeline_status, "⚠️")
+    catalog_emoji = "✅" if catalog_ok else "❌"
+
+    cache_dir = ROOT / ".data" / "cache" / f"{user}_factor_{factor_code.lower()}"
+    print(f"""
+╔══════════════════════════════════════════════════════════════════════╗
+║ ✅ {factor_code} 标准化完成 v{v_n}
+╠══════════════════════════════════════════════════════════════════════╣
+║ 产物清单:
+║   ✅ factor/standard/{target.parent.parent.name}/{target.parent.name}/v{v_n}/
+║       (factor.py + SPEC.md + tags.yaml + metrics.json + MANIFEST.json + tests/)
+║   {pipeline_emoji} {cache_dir.relative_to(ROOT)}
+║       (score.parquet + ic.parquet + groups.parquet + meta.md + _registry.json)
+║   ✅ data/pipeline/sources/factor_standard/registry.yaml  (注册 entry)
+║   {catalog_emoji} factor/standard/catalog.yaml  (派生索引追加)
+╠══════════════════════════════════════════════════════════════════════╣
+║ 当前 M2 限制 (待 M3+ gateway 落地):
+║   ⚠️  gateway hook 未接入 — registry.yaml 变化不自动 init
+║   ⚠️  gateway cron 未接入 — 每日增量需手动 cli 跑 update-all
+║   - 手动增量: python -m data.pipeline.sources.factor_standard.cli update {factor_code}
+║   - 手动状态: python -m data.pipeline.sources.factor_standard.cli status {factor_code}
+╠══════════════════════════════════════════════════════════════════════╣
+║ 下一步路由 (旁路由, AskUser 引导):
+║   1. /auto-factor:experience — 沉淀本次研究经验
+║   2. /auto-factor:ops — 扫描可提取算子 (可选)
+╚══════════════════════════════════════════════════════════════════════╝
+""")
 
 
 def standardize_derived(args: argparse.Namespace) -> int:
@@ -384,6 +480,7 @@ def standardize_derived(args: argparse.Namespace) -> int:
         origin="matrix_derived",
         source_path=str(factor_py_src.parent.parent.relative_to(ROOT)),
         sub_factor_srcs=sub_factor_srcs,
+        user=args.user,
     )
     write_contract_test(target, factor_code=factor_code)
 

@@ -49,7 +49,7 @@ strategy.py        Class 继承 StrategyBase (init + handle_bar)
 SPEC.md            与 research 一致
 tags.yaml          category/horizon/asset/turnover (与 factor 对齐)
 metrics.json       sharpe/maxdd/turnover/return
-MANIFEST.json      core_version + 引擎 (rqalpha/qlib) + 来源 + 审核
+MANIFEST.json      core_version + 引擎 (rqalpha) + 来源 + 审核
 ```
 
 ## 三步飞轮
@@ -62,20 +62,17 @@ MANIFEST.json      core_version + 引擎 (rqalpha/qlib) + 来源 + 审核
 
 ## 回测引擎
 
-调 `quant_core/strategy/backtest_runner.py`:
-- 主选: `RQAlphaPlusRunner` (米筐 rqalpha 开源)
-- 备选: `QlibRunner` (设计参考 AAQ qlib.backtest; 物理复制改造 P11)
-- 通过 `BacktestRunner` ABC 抽象切换
+唯一引擎: `RQAlphaPlusRunner` (米筐 rqalpha 5.x 开源, Apache 2.0).
+- 数据走 `.data/matrix/*.parquet`, 通过 `quant_core.data.rqalpha_bridge.MatrixDataSource` 适配
+- strategy 模块与数据源强隔离; 策略代码 0 数据感知
 
 ```python
-from quant_core.strategy.backtest_runner import RQAlphaPlusRunner, QlibRunner, CostModel
+from quant_core.strategy import RQAlphaPlusRunner
 
-# 主选
 runner = RQAlphaPlusRunner()
-# 备选
-# runner = QlibRunner()
-
-nav = runner.run(weight_frame, prices, CostModel())
+result = runner.run(MyStrategy(), start_date="2020-01-01", end_date="2024-12-31",
+                    initial_cash=1_000_000, benchmark="000300.XSHG")
+print(result.summary, result.nav.sharpe)
 ```
 
 ## standard 示例
@@ -99,7 +96,7 @@ class SectorRotationStrategy(StrategyBase):
 ├── nav.parquet
 ├── attribution.parquet
 ├── positions.parquet
-└── meta.md (CacheWriter 联动 RunRecord 自动写)
+└── meta.md (CacheWriter 联动 结果对象 自动写)
 ```
 
 ## 操作规范 (给 agent / 自己)

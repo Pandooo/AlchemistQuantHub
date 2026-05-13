@@ -1,81 +1,76 @@
-"""StrategyBase — RQAlphaPlus 风格 init + handle_bar 基类。
+"""StrategyBase — class-based RQAlphaPlus 策略基类.
 
-风格:
+风格 (方法签名对齐 rqalpha 约定函数):
     class MyStrategy(StrategyBase):
         strategy_code = "MY_STRAT_V1"
         tags = {"category": "rotation", "horizon": "month"}
-        def init(self, context): ...
-        def handle_bar(self, context, bar_dict): ...
 
-提供默认 to_weight_frame: 用 init/handle_bar 跑 vectorized loop, 累积 WeightFrame。
+        def init(self, context):
+            context.s1 = "000001.XSHE"
+            context.fired = False
+
+        def handle_bar(self, context, bar_dict):
+            if not context.fired:
+                order_percent(context.s1, 1)
+                context.fired = True
+
+跑回测 (rqalpha real engine + matrix 数据):
+    runner = RQAlphaPlusRunner()
+    result = runner.run(MyStrategy(), start_date="2020-01-01", end_date="2024-12-31",
+                       initial_cash=1_000_000, benchmark="000300.XSHG")
+    print(result.summary, result.nav.sharpe)
+
+或一行起:
+    result = MyStrategy().run(start_date=..., end_date=..., initial_cash=...)
+
+设计原则:
+- **本类 0 数据耦合**: 不 import 任何数据层模块, 策略代码本身不感知 matrix / parquet
+- **方法签名对齐 rqalpha**: context 是 rqalpha 注入的 StrategyContext (含 portfolio / now /
+  run_info / universe / scheduler), 不是本模块定义的
+- **API 全局可用**: 在 init/handle_bar 内 `from rqalpha.apis import ...` 即可使用
+  order_target_percent / history_bars / get_position / scheduler 等
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-import pandas as pd
-
-from quant_core.strategy.weight_frame import WeightFrame
-
-
-class StrategyContext:
-    """轻量 context: 持仓 / 当前日期 / universe / 策略状态。"""
-
-    def __init__(self) -> None:
-        self.positions: dict[str, float] = {}
-        self.universe: list[str] = []
-        self.current_date: pd.Timestamp | None = None
-        self.user_data: dict[str, Any] = {}
-
 
 class StrategyBase:
+    """class-based 策略基类.
+
+    子类至少要覆盖 handle_bar; init / before_trading / after_trading / open_auction 按需.
+    所有方法签名与 rqalpha 约定函数对齐.
+    """
+
     strategy_code: str = ""
     tags: dict[str, Any] = {}
 
-    def init(self, context: StrategyContext) -> None:
-        """初始化 (一次性); 子类可覆盖。"""
+    # ---- rqalpha 约定函数 ------------------------------------------
+    def init(self, context) -> None:
+        """初始化, 一次性. rqalpha 跑回测前会调一次, 在这里设置 universe / 参数 / scheduler."""
 
-    def handle_bar(self, context: StrategyContext, bar_dict: dict[str, Any]) -> None:
-        """逐 bar 决策; 子类必须覆盖。"""
+    def before_trading(self, context) -> None:
+        """每日开盘前 (可选)."""
+
+    def open_auction(self, context, bar_dict) -> None:
+        """集合竞价阶段 (可选, 仅 1d 默认开启时有意义)."""
+
+    def handle_bar(self, context, bar_dict) -> None:
+        """每根 K 线触发, 子类必须实现."""
         raise NotImplementedError(
             f"{self.__class__.__name__} 必须实现 handle_bar(self, context, bar_dict)"
         )
 
-    def before_trading(self, context: StrategyContext) -> None:
-        """每日开盘前 (可选)。"""
+    def handle_tick(self, context, tick) -> None:
+        """tick 级 (可选, 仅 tick 回测使用)."""
 
-    def after_trading(self, context: StrategyContext) -> None:
-        """每日收盘后 (可选)。"""
+    def after_trading(self, context) -> None:
+        """每日收盘后 (可选)."""
 
-    def to_weight_frame(
-        self,
-        prices: pd.DataFrame,
-        *,
-        start: str | None = None,
-        end: str | None = None,
-        universe: list[str] | None = None,
-    ) -> WeightFrame:
-        """跑 init + handle_bar 链路, 累积 WeightFrame。"""
-        df = prices.copy()
-        if start:
-            df = df.loc[df.index >= start]
-        if end:
-            df = df.loc[df.index <= end]
-        if universe:
-            df = df.reindex(columns=universe)
-        ctx = StrategyContext()
-        ctx.universe = list(df.columns)
-        self.init(ctx)
-        weights_history: list[dict[str, float]] = []
-        for date, row in df.iterrows():
-            ctx.current_date = pd.Timestamp(date)
-            self.before_trading(ctx)
-            bar_dict = {sym: {"close": row[sym]} for sym in df.columns if pd.notna(row[sym])}
-            self.handle_bar(ctx, bar_dict)
-            self.after_trading(ctx)
-            weights_history.append(dict(ctx.positions))
-        weights_df = (
-            pd.DataFrame(weights_history, index=df.index).reindex(columns=df.columns).fillna(0.0)
-        )
-        return WeightFrame(weights=weights_df, allow_short=False)
+    # ---- 便捷入口 --------------------------------------------------
+    def run(self, **kwargs):
+        """一行起回测. 等价 RQAlphaPlusRunner().run(self, **kwargs)."""
+        from quant_core.strategy.rqalpha_runner import RQAlphaPlusRunner
+
+        return RQAlphaPlusRunner().run(self, **kwargs)

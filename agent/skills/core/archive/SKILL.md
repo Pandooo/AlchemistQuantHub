@@ -1,6 +1,6 @@
 ---
 name: archive
-description: quant_core 改动收尾 — bump version (current.yaml + compatibility.yaml) + emit RunRecord + 沉淀经验到 .data/experience/core/. 触发词：/auto-quant-core:archive、bump version、quant_core 归档
+description: quant_core 改动收尾 — bump version (current.yaml + compatibility.yaml) + emit 结果对象 + 沉淀经验到 .data/experience/core/. 触发词：/auto-quant-core:archive、bump version、quant_core 归档
 argument-hint: [--bump major|minor|patch] [--status alpha|beta|stable] [--topic <slug>]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 # ── 流程编排 ──
@@ -10,7 +10,7 @@ produces:
   - "quant_core/version/current.yaml (bump version)"
   - "quant_core/version/compatibility.yaml (新增条目 + breaking_changes 记录)"
   - ".data/experience/core/<topic>__YYYY-MM-DD.md (经验沉淀)"
-  - ".platform/run_records/core_<version>__YYYY-MM-DD.json (RunRecord, M3+)"
+  - ".data/cache/<user>_<module>_<name>/ (结果对象, M3+)"
 next: null  # 终态
 skip-allowed: false  # 不允许跳过 — 改完必须落版本
 ---
@@ -29,7 +29,7 @@ skip-allowed: false  # 不允许跳过 — 改完必须落版本
 |------|------|------|
 | **bump-version** | 写 current.yaml + compatibility.yaml | `quant_core/version/` |
 | **distill** | 沉淀本次改动经验 | `.data/experience/core/<topic>__YYYY-MM-DD.md` |
-| **emit-record** | 联动落 RunRecord (M3+ gateway 接入后) | `.platform/run_records/core_<version>__YYYY-MM-DD.json` |
+| **emit-record** | 联动落 结果对象 (M3+ gateway 接入后) | `.data/cache/<user>_<module>_<name>/ |
 
 > 三动作可独立调用, 默认 archive 主入口顺序执行 (bump-version → distill → emit-record).
 
@@ -106,7 +106,7 @@ compatible:
 
 breaking_changes:
   - version: "1.1.0a0"
-    description: "RunRecord 新增 lineage.upstream_factors 必填字段"
+    description: "结果对象 新增 lineage.upstream_factors 必填字段"
     migration: "旧 standard 包重跑 verify_standard.py 即可"
 ```
 
@@ -155,9 +155,9 @@ breaking_changes:
 
 ## §5 emit-record (M3+ gateway 接入后启用)
 
-### 5.1 RunRecord 落点
+### 5.1 结果对象 落点
 
-`.platform/run_records/core_<new_version>__YYYY-MM-DD.json`
+`.data/cache/<user>_<module>_<name>/
 
 ### 5.2 字段
 

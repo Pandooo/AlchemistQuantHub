@@ -15,7 +15,6 @@
     "quant_core.optimizer",
     "quant_core.attribution",
     "quant_core.runtime",
-    "quant_core.spec",
     "quant_core.strategy",
     "quant_core.version"
   ]

@@ -1,0 +1,28 @@
+# rqalpha_bridge 默认字段映射 — 在 RQAlphaPlusRunner.run 不传字段映射时生效.
+# 调用方可在 run(stock_fields={...}, index_fields={...}) 完整或部分覆盖.
+# matrix_name 不含 .parquet 后缀, 走 quant_core.data.adapter.MatrixAdapter.get_matrix 读.
+
+instrument_field_mapping:
+  CS:                                                  # 股票
+    open: gild_cn_eq_stock_quote_1d_open_price
+    high: gild_cn_eq_stock_quote_1d_high_price
+    low: gild_cn_eq_stock_quote_1d_low_price
+    close: gild_cn_eq_stock_quote_1d_close_price
+    volume: gild_cn_eq_stock_quote_1d_turnover_volume
+    total_turnover: gild_cn_eq_stock_quote_1d_turnover_value
+    prev_close: gild_cn_eq_stock_quote_1d_prev_close
+    adj_factor: gild_cn_eq_stock_quote_1d_adj_factor
+  INDX:                                                # 指数
+    open: gild_cn_eq_index_quote_1d_open_price
+    high: gild_cn_eq_index_quote_1d_high_price
+    low: gild_cn_eq_index_quote_1d_low_price
+    close: gild_cn_eq_index_quote_1d_close_price
+    volume: gild_cn_eq_index_quote_1d_turnover_volume
+    total_turnover: gild_cn_eq_index_quote_1d_turnover_value
+    prev_close: gild_cn_eq_index_quote_1d_prev_close
+
+listed_date:
+  matrix_name: gild_cn_eq_stock_basicinfo_listeddate
+  # snapshot 行下每列值的编码方式; 由 MatrixDataSource 解码
+  encoding: days_since_epoch
+  epoch: "1990-01-01"

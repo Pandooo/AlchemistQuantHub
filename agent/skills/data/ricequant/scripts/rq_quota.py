@@ -17,7 +17,8 @@ import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-QUOTA_DIR = Path(__file__).resolve().parents[3] / ".cache" / "ricequant" / ".quota"
+PROJECT_ROOT = Path(__file__).resolve().parents[5]
+QUOTA_DIR = PROJECT_ROOT / ".data" / "raw" / "ricequant" / ".quota"
 
 DAILY_LIMIT_BYTES = 1_073_741_824  # 1GB per account
 WARN_THRESHOLD = 0.70
@@ -30,16 +31,16 @@ _active_account_idx: int = 0
 def _load_quota_config():
     global DAILY_LIMIT_BYTES, WARN_THRESHOLD, STOP_THRESHOLD
     try:
-        sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "common"))
+        sys.path.insert(0, str(PROJECT_ROOT / "common"))
         from config import get_config
         cfg = get_config()
-        v = cfg.get("ricequant", "daily_quota_bytes", default=None)
+        v = cfg.get("data_sources", "ricequant", "daily_quota_bytes", default=None)
         if v is not None:
             DAILY_LIMIT_BYTES = int(v)
-        v = cfg.get("ricequant", "quota_warn_pct", default=None)
+        v = cfg.get("data_sources", "ricequant", "quota_warn_pct", default=None)
         if v is not None:
             WARN_THRESHOLD = float(v)
-        v = cfg.get("ricequant", "quota_stop_pct", default=None)
+        v = cfg.get("data_sources", "ricequant", "quota_stop_pct", default=None)
         if v is not None:
             STOP_THRESHOLD = float(v)
     except Exception:
@@ -60,13 +61,13 @@ def load_license_keys() -> list[str]:
         keys.append(env_key)
 
     try:
-        sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "common"))
+        sys.path.insert(0, str(PROJECT_ROOT / "common"))
         from config import get_config
         cfg = get_config()
-        single = cfg.get("ricequant", "license_key", default="") or ""
+        single = cfg.get("data_sources", "ricequant", "license_key", default="") or ""
         if single and single not in keys:
             keys.append(single)
-        multi = cfg.get("ricequant", "license_keys", default=[]) or []
+        multi = cfg.get("data_sources", "ricequant", "license_keys", default=[]) or []
         if isinstance(multi, str):
             multi = [multi]
         for k in multi:

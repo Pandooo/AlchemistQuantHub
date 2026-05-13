@@ -18,7 +18,7 @@ auto-quant-core/
 
 - `improve` — 改 quant_core 子模块代码 (排除 ops markdown, 那走 `/auto-factor:ops`) — forward
 - `align` — 改动后回归验证 (全单测 + standard 契约 + cache 复算 + Public Interfaces 不变性) — align
-- `archive` — bump version + 沉淀经验 + emit RunRecord (M3+) — backward
+- `archive` — bump version + 沉淀经验 + emit 结果对象 (M3+) — backward
 
 ## 三步飞轮 (P7) skill 矩阵 (本插件)
 
@@ -31,7 +31,7 @@ auto-quant-core/
 ## 与其他 plugin 的关系
 
 - **`/auto-factor:ops`** 改 `quant_core/factor/ops/operators/*.md` 公式 (P8 — 算子是公式不是代码), 与本插件**不重叠**
-- **`/auto-factor:debug` / `/auto-strategy:debug`** 反馈 quant_core bug → 路由本插件 improve
+- **`/auto-factor:backtest` 业务嗅探 SUSPECT / `/auto-strategy:align`** 反馈 quant_core bug → 路由本插件 improve
 - **`/auto-data:dq`** 暴露 align 算法缺陷 → 路由本插件 improve
 - **`/auto-scaffold:audit --check standard`** 暴露 standard 包不兼容 → 路由本插件 align
 - **任何 quant_core 改动 archive 后**, 上游 standard 包 (factor/standard, strategy/standard) 在下次标准化时同步 core_version
@@ -53,7 +53,7 @@ agent/skills/core/{improve,align,archive}/scripts/*.py
 写 quant_core/version/current.yaml (archive)
 写 .data/experience/core/ (archive)
 写 .platform/scaffold_reports/core_align__*.json (align)
-写 .platform/run_records/ (archive, M3+ gateway 接入后真正落)
+写 .data/cache/<user>_<module>_<name>/ (archive, M3+ gateway 接入后真正落)
 ```
 
 ## 状态

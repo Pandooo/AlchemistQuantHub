@@ -1,19 +1,17 @@
 """
-skills/align/scripts/check_spec_params.py
+agent/plugins/auto-factor/skills/align/scripts/check_spec_params.py
 
-从 SPEC.md 中提取参数词汇表为结构化 JSON，方便 Layer 1 对齐检查。
-用法: python skills/align/scripts/check_spec_params.py research/{asset}/{category}/{name}/SPEC.md
+从 SPEC.md 中提取参数词汇表为结构化 JSON, 方便 Layer 1 对齐检查.
+用法:
+    python agent/plugins/auto-factor/skills/align/scripts/check_spec_params.py \\
+        factor/research/{user}/{name}/SPEC.md [--json]
 """
 from __future__ import annotations
 
 import argparse
 import json
 import re
-import sys
 from pathlib import Path
-
-ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT))
 
 
 def extract_param_table(spec_path: str | Path) -> list[dict]:

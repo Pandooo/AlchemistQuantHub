@@ -74,7 +74,7 @@ agent/plugins/auto_<domain>/
 ## 信任模型
 
 - agent 主导长流程, 关键 checkpoint 人审核
-- 信任靠 RunRecord 全程可追溯 + 模块 README 文档体系 (P9) + 流程透明
+- 信任靠 结果对象 全程可追溯 + 模块 README 文档体系 (P9) + 流程透明
 - forward 失败 → align 必须捕捉 → backward 沉淀 (经验池 .data/experience/)
 
 ## 操作规范 (给 agent / 自己)
@@ -88,7 +88,7 @@ agent/plugins/auto_<domain>/
 ## 调用约定
 
 - skill 内部调 `quant_core.<module>` 完成 deterministic 计算
-- skill 内部调 `quant_core.runtime.RunRecord` 产出可追溯记录
+- skill 内部调 `quant_core.runtime.结果对象` 产出可追溯记录
 - skill 跨工坊只通过 standard 包 + matrix 引用 (P4)
 - skill 不直接读 raw (P3)
 

@@ -1,19 +1,17 @@
 """
-skills/align/scripts/check_impl_details.py
+agent/plugins/auto-factor/skills/align/scripts/check_impl_details.py
 
-输出 6 维度实现细节检查清单，标注 SPEC 各维度覆盖情况。
-用法: python skills/align/scripts/check_impl_details.py research/{asset}/{category}/{name}/SPEC.md
+输出 6 维度实现细节检查清单, 标注 SPEC 各维度覆盖情况.
+用法:
+    python agent/plugins/auto-factor/skills/align/scripts/check_impl_details.py \\
+        factor/research/{user}/{name}/SPEC.md [--json]
 """
 from __future__ import annotations
 
 import argparse
 import json
 import re
-import sys
 from pathlib import Path
-
-ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT))
 
 # 6 大检查维度及其子项
 DIMENSIONS = {

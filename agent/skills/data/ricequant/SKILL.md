@@ -1,6 +1,6 @@
 ---
 name: ricequant
-description: 米筐 RQData 数据运维工具。通过 rqdatac Python API 获取 A股/期货/期权/基金/指数/可转债/宏观等全品类金融数据。支持动态 API 探索、分批取数即落盘、每日 1GB 配额管控。触发词：/data ricequant、米筐数据、rqdata、rqdatac。插件：auto-data。未来将替代 gild 成为核心数据源。
+description: 米筐 RQData 数据运维工具。通过 rqdatac Python API 获取 A股/期货/期权/基金/指数/可转债/宏观等全品类金融数据。支持动态 API 探索、分批取数即落盘、每日 1GB 配额管控、官方文档兜底查询。触发词：/data ricequant、米筐数据、rqdata、rqdatac。插件：auto-data。未来将替代 gild 成为核心数据源。
 argument-hint: [用户意图描述]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, WebFetch, WebSearch, AskUserQuestion]
 depends-on: []
@@ -9,6 +9,10 @@ produces: [".data/raw/ricequant/"]
 
 # /auto-data:ricequant — 米筐 RQData 数据运维
 
+## ⚠ 字段查询硬约束
+
+**通用规则见 `CLAUDE.md` "数据使用流程 → ★ raw 字段判断硬约束"**: 字段判断前必扫 `.data/raw/ricequant/FIELD_INDEX.md` 或等价 API 索引, 不允许只读单表 README 外推. ricequant 特例: 全品类 API (股票/期货/期权/基金/指数/可转债/宏观), 不同品类的字段命名空间分离, 跨品类不可类比.
+
 ## 用途
 
 AI 辅助的米筐 RQData 全品类数据运维工具。覆盖场景：
@@ -16,11 +20,21 @@ AI 辅助的米筐 RQData 全品类数据运维工具。覆盖场景：
 1. **数据探索** — 用户描述数据需求 → 在 API 目录中定位 → 确认字段和结构 → 执行取数
 2. **批量取数** — 分批拉取历史数据，每批即刻落盘 parquet，防止配额超限丢失
 3. **增量更新** — 在已有数据基础上仅拉取缺失日期的增量数据
-4. **配额管控** — 追踪每日 1GB 流量限额，预估、预警、自动暂停
+4. **配额管控** — 多账号接力，每账号每日 1GB 配额追踪、预警、自动切换
 5. **状态检查** — 检查已缓存数据的完整性和覆盖范围
+6. **官方文档查询** — 在线兜底拉取米筐官方文档（含 RQData / RQAlphaPlus / RQFactor / RQOptimizer / RQPAttr）
 
-> API 完整目录见 [references/api_catalog.md](references/api_catalog.md)
-> 命名约定见 [references/naming_conventions.md](references/naming_conventions.md)
+## reference 索引
+
+| 文件 | 内容 |
+|------|------|
+| [references/api_catalog.md](references/api_catalog.md) | **优先**: 124 API 完整目录 + 管道覆盖状态 (已审计) |
+| [references/naming_conventions.md](references/naming_conventions.md) | 米筐 ↔ 项目标准编码/字段/数据集命名映射 |
+| [references/asset_code_query.md](references/asset_code_query.md) | 资产代码强校验 (股票/期货/期权/ETF/中文名解析) |
+| [references/pitfall.md](references/pitfall.md) | 10 大常见陷阱 (代码格式/字段后缀/复权/试用限制 等) |
+| [references/online_docs.md](references/online_docs.md) | 官方文档 curl 查询指南 (兜底用) |
+| `data/pipeline/sources/ricequant/FINANCIAL_DESIGN.md` | **财务数据集群专项设计** (MRQ/ALL/Q/TTM 口径) |
+| `data/pipeline/sources/ricequant/config.yaml` | **数据集注册中心** (37 个 fin + 100 个普通数据集 phase 编排) |
 
 ---
 
@@ -28,9 +42,10 @@ AI 辅助的米筐 RQData 全品类数据运维工具。覆盖场景：
 
 | 约束项 | 说明 |
 |--------|------|
-| 每日流量 | **1GB/天**（约 4000 只股票一个季度分钟线） |
-| 港股 | **不可用** |
+| 每日流量 | **1GB/账号/天**（多账号接力总计 = N × 1GB） |
+| 港股 | **不可用** (`market='hk'` 返回 0 行) |
 | A股/期货/期权 | 无时间区间限制，历史数据可按需抽样 |
+| 试用 0 行 API | BARRA 风险因子 / 期权 Greeks / 部分一致预期 (详见 api_catalog 中 `(试用0行)` 标注) |
 | 核心原则 | **一取一落**：每批数据取到即写盘，绝不在内存中累积大量数据 |
 
 ---
@@ -49,12 +64,17 @@ AI 辅助的米筐 RQData 全品类数据运维工具。覆盖场景：
 | 可转债 | `{代码}.XSHE` / `{代码}.XSHG` | `113009.XSHG` |
 | 基金(场外) | `{代码}.OF` | `000001.OF` |
 
-**认证方式**：通过 `config/settings.yaml` 的 `ricequant.license_key` 配置。脚本调用 `rqdatac.init("license", key)` 初始化。
+**强校验原则** — 任何 API 涉及标的代码时，**必须**先按 [asset_code_query.md](references/asset_code_query.md) 三步法确认真实代码:
+1. 推断资产类型 / 名称 / 市场
+2. 期货 → 推断 underlying 品种 + `futures.get_dominant`；期权 → 推断 underlying (期货品种 或 ETF/股票 order_book_id)
+3. 其他资产 → `browse_rqdata.py instruments` 或 `.data/raw/ricequant/cn_*_instrument/` parquet 反查
 
 **与项目标准编码的转换**：
-- 米筐 `000001.XSHE` → 项目 `000001.SZ`
-- 米筐 `600000.XSHG` → 项目 `600000.SH`
-- 转换由 `scripts/rq_fetcher.py` 的 `normalize_code()` 自动处理
+- 米筐 `000001.XSHE` ↔ 项目 `000001.SZ`
+- 米筐 `600000.XSHG` ↔ 项目 `600000.SH`
+- 转换函数：`scripts/rq_fetcher.py` 内的 `normalize_code()` / `to_rq_code()`
+
+**认证方式**：通过 `config/settings.yaml` 的 `ricequant.license_key` 或 `ricequant.license_keys` (多账号接力) 配置；脚本内部 `rqdatac.init("license", key)` 初始化。
 
 ---
 
@@ -67,6 +87,181 @@ AI 辅助的米筐 RQData 全品类数据运维工具。覆盖场景：
 | **OV** | Object-Value，快照型 | `all_instruments()` |
 | **OTV** | Object-Time-Value，时序型 | `get_price()`, `get_factor()` |
 | **OOTV** | Object-Object-Time-Value，关系时序型 | `fund.get_holdings()`, `index_weights()` |
+
+---
+
+## ★ 前置检查 (每次进入 skill 强制执行)
+
+任何数据操作前，按顺序检查:
+
+```bash
+# 1. license + 网络连通性
+.venv/bin/python3 -c "import rqdatac; rqdatac.init(); print(rqdatac.info())"
+
+# 2. 当前配额状态 (多账号汇总)
+.venv/bin/python3 agent/skills/data/ricequant/scripts/rq_quota.py status
+
+# 3. 本地数据现状
+ls .data/raw/ricequant/ | wc -l       # 已落地数据集数
+head -5 .data/raw/ricequant/README.md  # 数据源总览
+```
+
+任何一步失败 → 必须先解决，禁止继续:
+- license 失败 → 提示用户检查 `config/settings.yaml` 的 `ricequant.license_key(s)` 或申请试用 `https://www.ricequant.com/welcome/trial/rqsdk-cloud`
+- 网络失败 → 检查 `ping www.ricequant.com`，配置代理后重试
+- 配额已耗尽 → 等次日 0 点重置 或 切换账号 (见 `rq_quota.py status` 输出建议)
+
+---
+
+## API 分层查询策略 (优先级从高到低)
+
+| 层 | 入口 | 适用 |
+|----|------|------|
+| L1 | [references/api_catalog.md](references/api_catalog.md) | 已审计 124 API + 覆盖状态 — **绝大多数查询从这里开始** |
+| L2 | `scripts/browse_rqdata.py` (categories/apis/fields/factors/sample) | 实时调 rqdatac 验证字段/合约/样本 |
+| L3 | [references/online_docs.md](references/online_docs.md) → 官方文档 curl | L1 没列 (新 API / 罕用参数) 时兜底 |
+
+**禁忌**: 跳过 L1 直接 L3 → 浪费时间 + 与 AQH 已审计字典脱节. 任何 L3 发现的新 API 必须回填到 L1.
+
+---
+
+## ★ 数据管道架构 (主路径 — 取数必读)
+
+ricequant 已有完整 pipeline 框架. 任何 **新增/更新数据集** 都应走 pipeline, 而不是用一次性脚本。
+
+### 双轨说明
+
+| 轨道 | 位置 | 用途 | 何时用 |
+|------|------|------|--------|
+| **Pipeline (主)** | `data/pipeline/sources/ricequant/` | **正式数据落地** — config.yaml 注册的所有数据集 | 99% 场景 |
+| Scripts (ad-hoc) | `agent/skills/data/ricequant/scripts/` | 探索/抽样/一次性诊断 (`browse_rqdata.py`, `rq_quota.py`) | 数据字典探索、配额查询 |
+
+### Pipeline 目录结构
+
+```
+data/pipeline/sources/ricequant/
+├── config.yaml             # 数据集注册中心 (datasets + phases + defaults)
+├── pipeline.py             # 编排层 (RqPipeline class)
+├── cli.py                  # CLI 入口 (run / phase / run-all / update / clean / verify / status / quota)
+├── fetcher.py              # API 调用 (5 种 mode: A/B/C/D/E + statements 参数支持)
+├── storage.py              # parquet 写入 (按年分区 + dedup + schema 检测)
+├── structurer.py           # 字段标准化 (米筐 ↔ 项目编码 + dtype 归一)
+├── quota.py                # 配额管理 (多账号接力)
+└── FINANCIAL_DESIGN.md     # 财务数据集群专项设计 ⭐
+```
+
+### 数据集注册 (config.yaml 关键字段)
+
+```yaml
+datasets:
+  cn_cs_fin/bs/ALL:                          # 数据集名 = 缓存目录
+    mode: E                                   # E = 财务/PIT mode
+    api: get_pit_financials_ex                # 米筐 API
+    api_kwargs: {statements: "all"}           # 含修正前全版本
+    batch_size: 50                            # 每批标的数
+    dedup_keys: [secu_code, quarter, info_date]  # 写盘前去重键
+    storage_subdir: cn_cs_fin/bs/ALL          # 落地子目录
+    inherit_fields_from: cn_cs_fin/bs/MRQ     # 字段继承 (避免重复定义 ~200 字段)
+```
+
+### Mode 设计 (fetcher.py)
+
+| Mode | 含义 | 典型 API |
+|------|------|---------|
+| **A** | OTV 时序 (按年×标的批) | `get_price`, `get_factor` |
+| **B** | OV 快照 (全市场一次拉) | `all_instruments`, `get_trading_dates` |
+| **C** | OOTV 关系时序 (按日期循环) | `index_weights`, `fund.get_holdings` |
+| **D** | 期货/期权专属 | `futures.get_dominant_price`, `options.get_*` |
+| **E** | 财务/PIT (季度循环 + 二分法字段容错) | `get_pit_financials_ex`, `consensus.*` |
+
+### Phase 编排
+
+```
+Phase 0 — Instrument 基础信息 (12 数据集, 必先跑)
+Phase 1 — A股核心 (行情/复权/财务/因子/行业/指数, ~25 数据集)
+Phase 1b — A股公司行为/一致预期
+Phase 1c — A股扩展 (分钟线/换手率/特殊价位)
+Phase 2 — 指数/ETF/可转债/基金/期货/期权
+Phase 3 — 宏观/风险因子/Alt-data
+```
+
+### CLI 标准动作
+
+```bash
+# 跑单个数据集
+.venv/bin/python3 data/pipeline/sources/ricequant/cli.py run "cn_cs_fin/bs/ALL"
+
+# 跑单个 phase
+.venv/bin/python3 data/pipeline/sources/ricequant/cli.py phase 1
+
+# 跑全部 (Phase 0 → 3)
+.venv/bin/python3 data/pipeline/sources/ricequant/cli.py run-all
+
+# 仅 A股 (Phase 1/1b/1c)
+.venv/bin/python3 data/pipeline/sources/ricequant/cli.py run-all --cs-only
+
+# 增量更新 (检测缺失年份 + 刷新当年)
+.venv/bin/python3 data/pipeline/sources/ricequant/cli.py update "cn_cs_quote_1d"
+
+# schema 不一致时强制 replace (字段扩展场景)
+.venv/bin/python3 data/pipeline/sources/ricequant/cli.py run "cn_cs_fin/cf/MRQ" --force --replace
+
+# 状态盘点 (所有数据集)
+.venv/bin/python3 data/pipeline/sources/ricequant/cli.py status
+
+# schema 显示
+.venv/bin/python3 data/pipeline/sources/ricequant/cli.py status "cn_cs_quote_1d" --schema
+
+# 完整性校验 (损坏文件 + schema 一致性)
+.venv/bin/python3 data/pipeline/sources/ricequant/cli.py verify
+
+# 清理 (按年 / 仅清进度标记)
+.venv/bin/python3 data/pipeline/sources/ricequant/cli.py clean "cn_cs_quote_1d" -y 2020 2021
+.venv/bin/python3 data/pipeline/sources/ricequant/cli.py clean "cn_cs_quote_1d" --progress-only
+
+# 配额状态
+.venv/bin/python3 data/pipeline/sources/ricequant/cli.py quota
+```
+
+### 财务数据集群 (★ 特殊设计)
+
+详见 `data/pipeline/sources/ricequant/FINANCIAL_DESIGN.md`。核心结构:
+
+```
+.data/raw/ricequant/cn_cs_fin/
+├── bs/                          # 资产负债表
+│   ├── MRQ/{year}.parquet       # statements="latest" — "当前最佳真值" (1行/期)
+│   └── ALL/{year}.parquet       # statements="all"    — 严格 PIT (含修正前)
+├── is/                          # 利润表
+│   ├── MRQ/
+│   ├── ALL/
+│   ├── Q/    [待建 transform]   # 单季 = 当期MRQ - 上期MRQ
+│   └── TTM/  [待建 transform]   # 滚动12月 = 最近4季Q求和
+└── cf/                          # 现金流量表 (同上)
+```
+
+**关键约束 (常见误解)**:
+
+| 口径 | 是否 PIT | 何时用 |
+|------|---------|--------|
+| MRQ (latest) | ❌ Latest-snapshot | 因子库截面快照 / 当前真值展示 |
+| ALL (all)    | ✅ 严格 PIT | 历史回测 / 防前视偏差 |
+| `cn_cs_fin_pit` (老版 31 字段) | ❌ deprecated | 已被 `cn_cs_fin/{bs,is,cf}/ALL` 取代, 待删 |
+
+### 何时用 scripts/rq_fetcher.py?
+
+- **不应该**: 任何在 config.yaml 已注册的数据集 — 都走 pipeline
+- **可以**: 临时探索 (取数验证字段) / 一次性测试 / pipeline 之外的快速兜底
+- **必须**: 新数据集**先在 config.yaml 注册 + 跑通**, 再考虑是否需要扩展 fetcher mode
+
+### Pipeline 反模式 (禁止)
+
+| ❌ 反模式 | ✅ 正确做法 |
+|---|---|
+| 直接 `pd.DataFrame.to_parquet` 写 `.data/raw/ricequant/` | 走 `pipeline.run_dataset()` 经 storage.py 写 (含 dedup/schema/encoding) |
+| 用 `rq_fetcher.py fetch --dataset cn_cs_fin/bs/ALL` 拉 | 用 `cli.py run "cn_cs_fin/bs/ALL"` (复用 quota 接力 + 进度) |
+| 在 scripts/ 写一次性 bootstrap_xxx.py | 在 config.yaml 注册新数据集 + 必要时扩展 mode |
+| 跳过 Phase 0 直接跑 Phase 1 | Instrument 是上游依赖, 必先 Phase 0 |
 
 ---
 
@@ -90,98 +285,141 @@ AI 辅助的米筐 RQData 全品类数据运维工具。覆盖场景：
 - "需要覆盖的时间范围？"
 - "全市场还是特定标的？"
 
-### Phase 2: API 定位与确认
+### Phase 2: API 定位与确认 (L1 → L2 → L3)
 
-1. Read `skills/ricequant/references/api_catalog.md` 定位候选 API
-2. 如需更多字段详情 → 运行 `browse_rqdata.py` 探索
-3. 如 API 目录中未覆盖 → WebFetch 米筐在线文档补充
+```
+1. Read references/api_catalog.md → grep 关键词
+   命中 → 取 API 名 + 参数列表 → 跳到 Phase 3
+   未命中 → 继续 L2
 
-**确认流程** → AskUserQuestion 向用户展示：
+2. Run scripts/browse_rqdata.py apis --category <stock|future|option|...>
+   或 browse_rqdata.py factors --keyword <关键词>
+   命中 → 跳到 Phase 3 (同时回填 api_catalog.md)
+   未命中 → 继续 L3
+
+3. curl https://www.ricequant.com/doc/document-index.txt → grep <topic>
+   定位到具体 .md → curl 拉下保存 /tmp/ → Read 定位 API
+   仍未命中 → AskUserQuestion 让用户确认需求是否合理 / 改用其他数据源
+```
+
+**字段验证**: 找到 API 后，用 `browse_rqdata.py fields --api <name> --symbol <sample>` 实拉验证字段，避免文档过期。
+
+**确认流程** → AskUserQuestion 向用户展示:
 - 选中的 API 函数及关键参数
 - 预估数据量和配额消耗
-- 建议的本地存储结构
+- 建议的本地存储结构 (数据集命名 / 分区)
 
 ### Phase 3: 检查本地已有数据
 
 ```bash
-# 查看已有米筐数据
+# 查看已有米筐数据集
 ls .data/raw/ricequant/
 
-# 查看特定数据集 README
+# 查看特定数据集 README + 字段
 cat .data/raw/ricequant/{dataset}/README.md
+grep -A 20 "^## {dataset}" .data/raw/ricequant/FIELD_INDEX.md
 ```
 
-对照 `data/pipeline/CATALOG.md` 和 `.data/raw/ricequant/FIELD_INDEX.md`：
+对照 `.data/raw/ricequant/FETCH_PLAN.md` 和 `.data/raw/ricequant/FIELD_INDEX.md`：
 
 | 场景 | 决策 |
 |------|------|
-| 数据已存在且完整 | 告知用户，建议增量更新 |
-| 数据存在但缺失日期 | 仅拉取缺失部分 |
-| 数据不存在 | 新建数据集 |
+| 数据已存在且完整 | 告知用户，建议增量更新 `rq_fetcher.py update --dataset ...` |
+| 数据存在但缺失日期 | 仅拉取缺失部分 (rq_fetcher 自动检测) |
+| 数据不存在 | 新建数据集，先走 Phase 4 协商命名 |
 
 ### Phase 4: 协商本地数据结构（强制 ASK）
 
 **禁止**: 未经用户确认直接创建数据集目录。
 
 使用 AskUserQuestion 向用户展示：
-1. 建议的数据集命名（遵循 [命名约定](references/naming_conventions.md)）
+1. 建议的数据集命名（遵循 [naming_conventions.md](references/naming_conventions.md)）
 2. 建议的分区方式（按年 / 按代码 / 快照）
 3. 字段列表和类型
 4. 预估存储空间
-5. 与已有数据的关系（如与 gild 同类数据的对比）
+5. 与已有数据的关系（如与 gild 同类数据的对比、是否复用 cn_cs_instrument 反查）
 
 ### Phase 5: 配额预估与确认（强制 ASK）
 
-运行配额预估：
-
 ```bash
-.venv/bin/python3 skills/ricequant/scripts/rq_quota.py estimate \
-  --api get_price \
-  --symbols 4000 \
-  --days 250 \
-  --frequency 1d
+.venv/bin/python3 agent/skills/data/ricequant/scripts/rq_quota.py estimate \
+  --api get_price --symbols 4000 --days 250 --frequency 1d
 ```
 
 展示给用户：
 - 预估数据量（MB）
-- 占每日配额百分比
+- 占当前账号 / 总账号配额百分比
 - 建议分多少天完成
-- 如超限 → 建议分批策略
+- 如超限 → 建议多账号接力策略
 
 **配额超过当日 90%** → 必须 AskUserQuestion 确认后才能执行。
 
-### Phase 6: 执行取数
+### Phase 6: 执行取数 (★ 优先走 pipeline)
 
-使用 `rq_fetcher.py` 执行：
+**默认路径** — 走 pipeline cli:
 
 ```bash
-.venv/bin/python3 skills/ricequant/scripts/rq_fetcher.py fetch \
-  --api get_price \
-  --dataset cn_eq_stock_quote_1d \
-  --start-date 2010-01-01 \
-  --end-date 2024-12-31 \
-  --batch-size 100 \
-  --frequency 1d
+# 已在 config.yaml 注册的数据集
+.venv/bin/python3 data/pipeline/sources/ricequant/cli.py run "cn_cs_quote_1d"
+
+# 限定年份 (替代 start-date/end-date)
+.venv/bin/python3 data/pipeline/sources/ricequant/cli.py run "cn_cs_quote_1d" -y 2024 -y 2025
+
+# schema 不一致 / 字段扩展 → --replace 覆写
+.venv/bin/python3 data/pipeline/sources/ricequant/cli.py run "cn_cs_fin/bs/MRQ" --force --replace
+
+# 跑整个 phase
+.venv/bin/python3 data/pipeline/sources/ricequant/cli.py phase 1
 ```
 
-核心原则：
+**新数据集** — 先在 config.yaml 注册:
+
+```yaml
+datasets:
+  cn_cs_my_new_dataset:
+    mode: A                              # 选 A/B/C/D/E 之一
+    api: <米筐 API 名>
+    api_kwargs: {<参数>}
+    batch_size: 100
+    dedup_keys: [secu_code, date]
+```
+
+注册后再走 `cli.py run`。
+
+**Ad-hoc 兜底** (仅用于 config 之外的临时取数):
+
+```bash
+.venv/bin/python3 agent/skills/data/ricequant/scripts/rq_fetcher.py fetch \
+  --api get_price --dataset cn_temp_test --start-date 2024-01-01 --end-date 2024-12-31
+```
+
+核心原则 (无论走哪条路径都保证):
 - **一取一落** — 每个 batch 取到后立即写入 parquet，不在内存中积累
 - **配额实时追踪** — 每批写入后更新 `.data/raw/ricequant/.quota/` 日志
 - **断点续传** — 下次运行自动检测已有数据，跳过已取批次
-- **超限自动暂停** — 接近配额上限时自动停止，下次继续
+- **超限自动切换** — 当前账号接近 STOP_THRESHOLD 时自动切下一个账号
+- **全部账号耗尽** → 自动暂停，写明日 0 点恢复计划
+- **schema 检测** — pipeline storage 自动检测 schema 漂移并提示 `--replace`
 
 ### Phase 7: 验证与收尾
 
-1. 验证数据完整性：
+1. 数据完整性验证:
 ```bash
-.venv/bin/python3 skills/ricequant/scripts/rq_fetcher.py validate \
+.venv/bin/python3 agent/skills/data/ricequant/scripts/rq_fetcher.py validate \
   --dataset cn_eq_stock_quote_1d
 ```
 
-2. 更新文档：
+2. 文档同步 (P9 信任靠文档):
    - 创建/更新 `.data/raw/ricequant/{dataset}/README.md`
-   - 更新 `.data/raw/ricequant/FIELD_INDEX.md`
-   - 更新 `data/pipeline/CATALOG.md`
+   - 更新 `.data/raw/ricequant/FIELD_INDEX.md` (扫描派生)
+   - 更新 `.data/raw/ricequant/README.md` 数据集清单
+   - 如本次发现新 API → 回填 `references/api_catalog.md` (覆盖状态标记)
+   - 如本次踩坑 → 回填 `references/pitfall.md`
+
+3. 数据质检 (可选):
+```bash
+/auto-data:dq --source ricequant --dataset cn_eq_stock_quote_1d
+```
 
 ---
 
@@ -197,51 +435,62 @@ cat .data/raw/ricequant/{dataset}/README.md
 | **指数行情** | `get_price()` (INDX) | 指数 OHLCV | QT_IndexQuote |
 | **基金净值** | `fund.get_nav()` | 单位/累计/调整净值 | MF_NetValue |
 | **基金持仓** | `fund.get_holdings()` | 重仓持仓 | MF_StockPortfolioDetail |
-| **期货行情** | `get_price()` / `get_dominant_price()` | 主力连续 | — |
-| **期权Greeks** | `options.get_greeks()` | IV/Delta/Gamma等 | — |
+| **期货行情** | `get_price()` / `futures.get_dominant_price()` | 主力连续 | — |
+| **期权Greeks** | `options.get_greeks()` | IV/Delta/Gamma等 (试用0行) | — |
 | **可转债** | `convertible.get_indicators()` | 转股溢价率等 | Bond_ConBDStockChange |
-| **风险因子** | `get_factor_exposure()` | BARRA 因子暴露 | — |
+| **风险因子** | `get_factor_exposure()` | BARRA 因子暴露 (试用0行) | — |
 | **一致预期** | `consensus.get_comp_indicators()` | 盈利预测 | — |
 | **宏观数据** | `econ.get_factors()` | 宏观指标 | — |
-| **行业分类** | `shenwan_instrument_industry()` | 申万行业 | LC_ExgIndustry |
-| **交易日历** | `get_trading_dates()` | 交易日列表 | QT_TradingDayNew |
+| **行业分类** | `get_instrument_industry()` | 申万/中信/聚源 | LC_ExgIndustry |
+| **交易日历** | `get_trading_dates()` | 交易日列表 (**注意**: 不是 `get_trading_calendar`) | QT_TradingDayNew |
 
-> 完整列表见 [references/api_catalog.md](references/api_catalog.md)
+> 完整列表 (含 124 已审计 API + 真缺失/试用限制标注) 见 [references/api_catalog.md](references/api_catalog.md)
 
 ---
 
 ## 工具脚本
 
-### browse_rqdata.py — 数据字典探索
+### browse_rqdata.py — 数据字典动态探索 (L2)
 
 ```bash
 # 列出所有资产类别
-.venv/bin/python3 skills/ricequant/scripts/browse_rqdata.py categories
+.venv/bin/python3 agent/skills/data/ricequant/scripts/browse_rqdata.py categories
 
 # 列出某类资产的可用 API
-.venv/bin/python3 skills/ricequant/scripts/browse_rqdata.py apis --category stock
+.venv/bin/python3 agent/skills/data/ricequant/scripts/browse_rqdata.py apis --category stock
 
-# 查看 API 的可用字段
-.venv/bin/python3 skills/ricequant/scripts/browse_rqdata.py fields --api get_price --symbol 000001.XSHE
+# 查看 API 的可用字段 (实拉验证)
+.venv/bin/python3 agent/skills/data/ricequant/scripts/browse_rqdata.py fields \
+  --api get_price --symbol 000001.XSHE
 
 # 查看合约信息
-.venv/bin/python3 skills/ricequant/scripts/browse_rqdata.py instruments --type CS --date 2024-01-02
+.venv/bin/python3 agent/skills/data/ricequant/scripts/browse_rqdata.py instruments \
+  --type CS --date 2024-01-02 --limit 50
 
 # 搜索因子
-.venv/bin/python3 skills/ricequant/scripts/browse_rqdata.py factors --keyword "pe"
+.venv/bin/python3 agent/skills/data/ricequant/scripts/browse_rqdata.py factors --keyword "pe"
 
 # 查看行业分类
-.venv/bin/python3 skills/ricequant/scripts/browse_rqdata.py industry --source sws --level 1
+.venv/bin/python3 agent/skills/data/ricequant/scripts/browse_rqdata.py industry \
+  --source sws_2021 --level 1
 
 # 查看交易日历
-.venv/bin/python3 skills/ricequant/scripts/browse_rqdata.py calendar --start 2024-01-01 --end 2024-12-31
+.venv/bin/python3 agent/skills/data/ricequant/scripts/browse_rqdata.py calendar \
+  --start 2024-01-01 --end 2024-12-31
+
+# 查看配额
+.venv/bin/python3 agent/skills/data/ricequant/scripts/browse_rqdata.py quota
+
+# 抽样调用
+.venv/bin/python3 agent/skills/data/ricequant/scripts/browse_rqdata.py sample \
+  --api get_price --symbol 000001.XSHE --days 5
 ```
 
 ### rq_fetcher.py — 取数引擎
 
 ```bash
-# 取数（自动分批、即落盘、配额追踪）
-.venv/bin/python3 skills/ricequant/scripts/rq_fetcher.py fetch \
+# 取数（自动分批、即落盘、配额追踪、断点续传、账号接力）
+.venv/bin/python3 agent/skills/data/ricequant/scripts/rq_fetcher.py fetch \
   --api get_price \
   --dataset cn_eq_stock_quote_1d \
   --start-date 2010-01-01 \
@@ -249,73 +498,87 @@ cat .data/raw/ricequant/{dataset}/README.md
   --batch-size 100
 
 # 增量更新（自动检测缺失日期）
-.venv/bin/python3 skills/ricequant/scripts/rq_fetcher.py update \
+.venv/bin/python3 agent/skills/data/ricequant/scripts/rq_fetcher.py update \
   --dataset cn_eq_stock_quote_1d
 
 # 验证数据完整性
-.venv/bin/python3 skills/ricequant/scripts/rq_fetcher.py validate \
+.venv/bin/python3 agent/skills/data/ricequant/scripts/rq_fetcher.py validate \
   --dataset cn_eq_stock_quote_1d
 
 # 查看取数进度
-.venv/bin/python3 skills/ricequant/scripts/rq_fetcher.py status \
+.venv/bin/python3 agent/skills/data/ricequant/scripts/rq_fetcher.py status \
   --dataset cn_eq_stock_quote_1d
 ```
 
-### rq_quota.py — 配额管理
+### rq_quota.py — 多账号配额管理
 
 ```bash
-# 查看今日配额使用情况
-.venv/bin/python3 skills/ricequant/scripts/rq_quota.py status
+# 查看今日配额（所有账号汇总）
+.venv/bin/python3 agent/skills/data/ricequant/scripts/rq_quota.py status
 
 # 预估取数消耗
-.venv/bin/python3 skills/ricequant/scripts/rq_quota.py estimate \
+.venv/bin/python3 agent/skills/data/ricequant/scripts/rq_quota.py estimate \
   --api get_price --symbols 5000 --days 250 --frequency 1d
 
 # 查看历史配额日志
-.venv/bin/python3 skills/ricequant/scripts/rq_quota.py history --days 7
+.venv/bin/python3 agent/skills/data/ricequant/scripts/rq_quota.py history --days 7
+```
+
+### update_all.py — 一键全量更新
+
+```bash
+# 跑全部已注册数据集的增量更新 (适合每日 cron / gateway)
+.venv/bin/python3 agent/skills/data/ricequant/scripts/update_all.py
+```
+
+### bootstrap_cs_quote_1m.py — 分钟线批量回补
+
+```bash
+# 分钟级历史行情专用回补 (超大流量, 单独走)
+.venv/bin/python3 agent/skills/data/ricequant/scripts/bootstrap_cs_quote_1m.py
 ```
 
 ---
 
 ## 配额安全机制
 
-### 三级保护
+### 三级保护 (单账号)
 
 | 级别 | 触发条件 | 行为 |
 |------|----------|------|
 | **INFO** | 已用 < 70% | 正常取数，每批记录 |
 | **WARN** | 已用 70%-90% | 黄色警告，继续执行 |
-| **STOP** | 已用 ≥ 90% | 自动暂停，需 AskUserQuestion 确认后用 `--force` 继续 |
+| **STOP** | 已用 ≥ 90% | 自动切下一个可用账号；全部 STOP → 暂停 |
+
+### 多账号接力 (配置)
+
+`config/settings.yaml`:
+```yaml
+data_sources:
+  ricequant:
+    license_key: "<primary>"            # 单账号
+    license_keys:                       # 多账号 (覆盖单账号)
+      - "<acct0>"
+      - "<acct1>"
+      - "<acct2>"
+    daily_quota_bytes: 1073741824       # 可覆盖默认 1GB
+    quota_warn_pct: 0.70
+    quota_stop_pct: 0.90
+```
+
+总可用配额 = 账号数 × 1GB/天。
 
 ### 配额日志
 
 ```
 .data/raw/ricequant/.quota/
-├── 2024-01-15.json    # 每日配额使用记录
-├── 2024-01-16.json
-└── summary.json       # 汇总统计
+├── 2026-05-12.json           # 全局聚合日志
+├── 2026-05-12_acct0.json     # 账号 0 单独日志
+├── 2026-05-12_acct1.json     # 账号 1 单独日志
+└── summary.json              # 跨天汇总
 ```
 
-每条日志记录：
-```json
-{
-  "date": "2024-01-15",
-  "batches": [
-    {
-      "timestamp": "2024-01-15T10:30:00",
-      "api": "get_price",
-      "dataset": "cn_eq_stock_quote_1d",
-      "symbols_count": 100,
-      "rows_fetched": 25000,
-      "bytes_estimated": 2048000,
-      "cumulative_bytes": 2048000
-    }
-  ],
-  "total_bytes": 2048000,
-  "quota_limit": 1073741824,
-  "usage_pct": 0.19
-}
-```
+每条记录: `timestamp / api / dataset / symbols_count / rows_fetched / bytes_estimated / cumulative_bytes / account_idx`
 
 ---
 
@@ -328,9 +591,10 @@ cat .data/raw/ricequant/{dataset}/README.md
 | 确定数据集命名和目录结构 | 命名影响全局一致性 |
 | 确认 API 选择和字段列表 | 避免取到不需要的数据浪费配额 |
 | 配额消耗超过 90% | 试用账号资源有限 |
-| 数据与 gild 已有数据重叠 | 用户需决定是否替换 |
-| 遇到 API 返回异常 | 可能是权限不足或参数错误 |
+| 数据与 gild / 已有 ricequant 数据重叠 | 用户需决定是否替换 |
+| 遇到 API 返回异常 / 试用 0 行 | 可能是权限不足或参数错误 (见 pitfall.md §8) |
 | 首次执行大批量取数 | 确认分批策略和时间安排 |
+| L3 在线文档发现新 API 而 L1 未列 | 用户决策是否纳入管道 |
 
 ---
 
@@ -343,10 +607,24 @@ cat .data/raw/ricequant/{dataset}/README.md
 - **品类更全** — 覆盖期货、期权、可转债等 gild 未覆盖品类
 
 迁移策略：
-1. 先在 `.data/raw/ricequant/` 建立平行数据集
+1. 在 `.data/raw/ricequant/` 建立平行数据集
 2. 通过 `/auto-data:align` 做数据对比验证
 3. 验证通过后逐步切换引用源
 4. gild 数据保留作为备份和交叉验证
+
+---
+
+## 与其他 Ricequant 生态组件的关系
+
+| 组件 | 在 AQH 的位置 | 引用方向 |
+|------|---------------|----------|
+| **RQData** (本 skill) | `agent/skills/data/ricequant/` | 数据源, 落地到 `.data/raw/ricequant/` → matrix |
+| **RQAlphaPlus** | `strategy/` 引用 (回测) | 通过 `quant_core/data/rqalpha_bridge/` 引用本数据 |
+| **RQFactor** | `factor/` 可选引用 | 自定义算子用 `quant_core/factor/ops/`，不直接引米筐 |
+| **RQOptimizer** | `quant_core/optimizer/` 可选 | 替代 cvxpy 的备选方案 |
+| **RQPAttr** | `quant_core/attribution/` 可选 | Brinson / 因子归因 |
+
+跨组件文档查询见 [references/online_docs.md](references/online_docs.md) §4.
 
 ---
 
@@ -357,10 +635,11 @@ cat .data/raw/ricequant/{dataset}/README.md
 ```
 .data/raw/ricequant/
 ├── README.md                     # 数据源总览
-├── FIELD_INDEX.md                # 全量字段索引
+├── FIELD_INDEX.md                # 全量字段索引 (扫描派生, 不手改)
 ├── FETCH_PLAN.md                 # 数据拉取计划 (拉取顺序/命名/策略)
 ├── .quota/                       # 配额日志 + 进度追踪（不同步 OSS）
-│   ├── 2026-04-30.json           # 每日配额使用记录
+│   ├── 2026-05-12.json           # 每日配额使用记录 (聚合)
+│   ├── 2026-05-12_acct{N}.json   # 每账号单独
 │   └── fetch_progress.json       # 拉取进度 (断点续传)
 │
 │── Instrument 基础信息 (按米筐 type 分类) ──────────
@@ -379,7 +658,7 @@ cat .data/raw/ricequant/{dataset}/README.md
 │── A股时序数据 ─────────────────────────────────
 ├── cn_cs_quote_1d/               # A股日线行情
 │   ├── README.md
-│   └── {year}.parquet            # 2005~2026
+│   └── {year}.parquet            # 2005~当年
 ├── cn_cs_adj_factor/             # A股复权因子
 ├── cn_cs_factor_valuation_1d/    # 估值因子 (PE/PB/PS/市值/股息率)
 ├── cn_cs_industry/               # 行业分类 (申万+中信)
@@ -391,11 +670,29 @@ cat .data/raw/ricequant/{dataset}/README.md
 └── cn_trading_calendar/          # 交易日历
 ```
 
-> 完整拉取计划和命名规范见 `FETCH_PLAN.md`
+> 完整拉取计划和命名规范见 `.data/raw/ricequant/FETCH_PLAN.md`。当前已落地 136 个数据集 (`ls .data/raw/ricequant/ | wc -l` 校验)。
 
 ### parquet 写入规范
 - 压缩: snappy
 - 分区: 按年（默认）
 - 去重: 每次写入前按主键去重
 - 编码: 字符串列 utf-8
-- 合约代码: 统一转为项目标准格式（SH/SZ 后缀）
+- 合约代码: 统一转为项目标准格式（SH/SZ 后缀）通过 `normalize_code()`
+
+### gitignore 边界
+
+```
+.data/raw/ricequant/**          # 数据本体不入 git
+agent/skills/data/ricequant/.cache/**  # 临时在线文档缓存不入 git
+```
+
+---
+
+## 关键参考
+
+- 数据三层规范 → `CLAUDE.md` § "数据三层 (硬约束)" / § "数据使用流程"
+- 项目独立性 (P11) → `CLAUDE.md` § "P11 — 项目独立性"
+- raw 字段判断硬约束 (P3) → `CLAUDE.md` § "★ raw 字段判断硬约束"
+- matrix 入口 → `agent/skills/data/matrix-build/SKILL.md`
+- 数据对齐校验 → `/auto-data:align`
+- 数据质检 → `/auto-data:dq`

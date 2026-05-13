@@ -18,7 +18,7 @@ bin/start.sh web       # 启动 Web 旁路由 (前端 :5173 + 后端 :8100)
 
 - **三层数据底座** — raw / matrix / cache, 时间切分防未来信息, 命名 + 元数据强约束
 - **因子 / 策略两层** — research (探索, 任意风格) + standard (标准化, 不可变), 严格分离
-- **quant_core 横向收束** — 因子 DAG / 算子库 / 双引擎回测 / 优化器 / 归因 / RunRecord 全链路追溯
+- **quant_core 横向收束** — BaseFactor 因子计算器 / 算子公式库 / 回测引擎 / 优化器 / 归因 / cache 全链路追溯
 - **agent 编排层** — 60+ skill 按 forward / align / backward 三步飞轮组织, 通过 plugin 暴露给 Claude / Codex 自动发现
 - **Web 旁路由** — 监控 / 查看 / 配置 / 轻编辑, 不取代 IDE 与终端
 - **经验池** — 每轮 SPEC / 报告 / 失败教训沉淀, 跨用户跨会话 RAG 检索
@@ -29,7 +29,7 @@ bin/start.sh web       # 启动 Web 旁路由 (前端 :5173 + 后端 :8100)
 
 1. **探索 vs 复用** — research 层放任 agent 探索 (失败也无所谓), standard 层只保留通过审计的成熟产物
 2. **算子封装 vs 公式自由** — 算子库不是函数包, 是 markdown 公式描述; agent 看公式自己写 pandas/numpy, 数据飞轮 = 增量描述新公式
-3. **agent 自动 vs 人监督** — LLM 只判断与路由, 所有 deterministic 计算 (因子值 / IC / 优化 / 归因 / 打包) 由 quant_core runner 执行, 全程产出 RunRecord 可追溯
+3. **agent 自动 vs 人监督** — LLM 只判断与路由, 所有 deterministic 计算 (因子值 / IC / 优化 / 归因 / 打包) 由 quant_core runner 执行, 产物落 `.data/cache/<user>_<module>_<name>/` 可追溯
 
 > 设计目标: 研究员从"手写每根 pipeline"中解放, 把精力投到"决策与审核"; agent 在严格的目录纪律 + SPEC 对齐 + 三步飞轮约束下, 长流程自跑而不失控。
 
@@ -44,7 +44,7 @@ bin/start.sh web       # 启动 Web 旁路由 (前端 :5173 + 后端 :8100)
 | ③ | 策略 | `strategy/` | research + standard (RQAlphaPlus 风格 init+handle_bar) 两层 |
 | ④ | Agent | `agent/` | plugins + skills + gateway 集中管理, 60+ skill |
 | ⑤ | Web | `web/` | 旁路由可视化 (三级菜单 + 多主题), 不替代 IDE |
-| ⑥ | quant_core | `quant_core/` | 横向标准化收束 (factor DAG / data adapter / strategy 双引擎 / scorer / optimizer / attribution / runtime) |
+| ⑥ | quant_core | `quant_core/` | 横向标准化收束 (factor BaseFactor + 算子公式 / data adapter / strategy 引擎 / scorer / optimizer / attribution / runtime) |
 
 ## 数据三层
 
@@ -59,7 +59,7 @@ bin/start.sh web       # 启动 Web 旁路由 (前端 :5173 + 后端 :8100)
 |----|------|-------|-------|
 | raw | 按数据源原生路径 | data/pipeline/<source>/ 接入脚本 | 仅 adapter |
 | matrix | `<src>_<region>_<asset>_<cat>_<dt>_<ind>.parquet` + 同名 `.md` (4 节强制) | quant_core.data.adapter.raw_to_matrix | 因子 / 策略 / Web / agent |
-| cache | `<user>_<module>_<name>/<indicator>.parquet` + `meta.md` | quant_core.data.adapter.cache_writer (联动 RunRecord) | 全模块 |
+| cache | `<user>_<module>_<name>/<indicator>.parquet` + `meta.md` | quant_core.data.adapter.cache_writer | 全模块 |
 
 > raw 不可被因子/策略/Web 直接消费; 所有消费必经 matrix 层 (统一格式 + 时间切分防未来信息)。
 

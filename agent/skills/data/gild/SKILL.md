@@ -7,6 +7,10 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 
 # /auto-data:gild — 聚源数据库 (JYDB) 数据运维
 
+## ⚠ 字段查询硬约束
+
+**通用规则见 `CLAUDE.md` "数据使用流程 → ★ raw 字段判断硬约束"**: 字段判断前必扫 `.data/raw/gild/FIELD_INDEX.md`, 不允许只读单表 README 外推. gild 特例: 行业分类有 `standard` 字段标识不同版本 (e.g. standard=9 旧申万到 2019, standard=38 新申万 1990-至今), 选错版本会导致样本截止. 财报分 `Q/MRQ/TTM` 多种汇总形态, 选错会导致单季度 vs 累计数据混淆.
+
 ## 🚨 P0 — 科创板数据分表必读 (更新 2026-04-28)
 
 聚源对"国内上市公司数据库" (product 103) 与"科创板数据库" (product 489) **物理分表**。
@@ -18,15 +22,15 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 
 ### ✅ 架构决策 (2026-04-28): STIB 已合并到 gild_export.py 主流程
 
-**不再需要独立的科创板补拉脚本**（`gild_starboard_backfill.py` / `gild_starboard_merge.py` 已废弃设计）。`scripts/gild_export.py` 在导出时同时查询主板表 + 对应 STIB 表，合并后写入同一 parquet。
+**不再需要独立的科创板补拉脚本**（`gild_starboard_backfill.py` / `gild_starboard_merge.py` 已废弃设计）。`agent/plugins/auto-data/skills/gild/scripts/gild_export.py` 在导出时同时查询主板表 + 对应 STIB 表，合并后写入同一 parquet。
 
 **统一导出流水线**:
 ```
 远程 Oracle (主板 SQL + STIB SQL 同批) → 邮件搬运 → 本地导入 → (可选) 衍生刷新
 ```
 - 远程: `python3 gild_export.py --only <keys>` → 主板 + STIB 自动合并, 输出 `gild_packages/*.bin`
-- 本地 (全量): `skills/gild/scripts/gild_import.py <收件目录>` → 直接归档到 `.data/raw/gild/`
-- 本地 (增量): `skills/gild/scripts/gild_merge_incr.py <收件目录>` → 将 `incr.parquet` 按年合并入缓存
+- 本地 (全量): `agent/plugins/auto-data/skills/gild/scripts/gild_import.py <收件目录>` → 直接归档到 `.data/raw/gild/`
+- 本地 (增量): `agent/plugins/auto-data/skills/gild/scripts/gild_merge_incr.py <收件目录>` → 将 `incr.parquet` 按年合并入缓存
 - 本地 (衍生刷新): 若涉及 fininfo → 重跑 `data/pipeline/sources/gild/cn_eq_stock_fininfo_wind/`
 
 **三类表处理策略** (在 gild_export.py 中的实现方式):
@@ -45,7 +49,7 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 5. **年份守卫**: 科创板 2019-07-22 开板, `year < 2019` 时跳过 STIB 查询
 
 **Agent 硬约束**:
-1. **新增 A 股数据集时**, 在 `scripts/gild_export.py` 的 DATASETS 条目中必须同时注册 `stib_sql_fn`（Type A）或修改 WHERE（Type B），禁止只导主板数据
+1. **新增 A 股数据集时**, 在 `agent/plugins/auto-data/skills/gild/scripts/gild_export.py` 的 DATASETS 条目中必须同时注册 `stib_sql_fn`（Type A）或修改 WHERE（Type B），禁止只导主板数据
 2. **定位 A 股数据时**, 必须查 references/ 明确说明 STIB 对应关系
 3. **排查 `.data/raw/gild/` 数据异常**时, 优先检查 688*/689* 覆盖率, 若为 0 且时间>2019-07 → 需用含 STIB 的新版 gild_export.py 重新导出该年份
 
@@ -90,13 +94,13 @@ python3 gild_export.py -i 7
 
 ```bash
 # Step 1: 解包（同全量流程，写到临时目录）
-.venv/bin/python3 skills/gild/scripts/gild_import.py /path/to/received/ --dest /tmp/gild_incr
+.venv/bin/python3 agent/plugins/auto-data/skills/gild/scripts/gild_import.py /path/to/received/ --dest /tmp/gild_incr
 
 # Step 2: 增量合并（将 incr.parquet 写回年度文件）
-.venv/bin/python3 skills/gild/scripts/gild_merge_incr.py /tmp/gild_incr
+.venv/bin/python3 agent/plugins/auto-data/skills/gild/scripts/gild_merge_incr.py /tmp/gild_incr
 
 # 或：直接传分片目录，gild_merge_incr.py 自动解包
-.venv/bin/python3 skills/gild/scripts/gild_merge_incr.py /path/to/received/
+.venv/bin/python3 agent/plugins/auto-data/skills/gild/scripts/gild_merge_incr.py /path/to/received/
 ```
 
 **`gild_merge_incr.py` 合并逻辑**:
@@ -197,16 +201,16 @@ print(f'STIB 行: {stib.sum()} / {len(df)}')
 
 ```bash
 # Step 1: 枚举分类树 (32个一级, 数百个二级分组)
-.venv/bin/python3 skills/gild/scripts/browse_gildata.py explore
+.venv/bin/python3 agent/plugins/auto-data/skills/gild/scripts/browse_gildata.py explore
 
 # Step 2: 根据数据需求语义匹配分类名, 钻取目标分组
-.venv/bin/python3 skills/gild/scripts/browse_gildata.py tables --group {group_id}
+.venv/bin/python3 agent/plugins/auto-data/skills/gild/scripts/browse_gildata.py tables --group {group_id}
 
 # Step 3: 查看表结构 (字段、类型、备注)
-.venv/bin/python3 skills/gild/scripts/browse_gildata.py columns --table-id {table_id}
+.venv/bin/python3 agent/plugins/auto-data/skills/gild/scripts/browse_gildata.py columns --table-id {table_id}
 
 # Step 4: (可选) 关键词搜索 — 优先搜索本地缓存, 未命中时会尝试在线
-.venv/bin/python3 skills/gild/scripts/browse_gildata.py search --keyword "关键词"
+.venv/bin/python3 agent/plugins/auto-data/skills/gild/scripts/browse_gildata.py search --keyword "关键词"
 ```
 
 数据字典网站: https://dd.gildata.com/ (用户名: nfjjsjk05, 密码: gildata@123)
@@ -263,31 +267,63 @@ print(f'STIB 行: {stib.sum()} / {len(df)}')
 #### 脚本架构
 
 ```
-skills/gild/scripts/           ← 模板/工具 (本地执行, 稳定不变)
-├── browse_gildata.py          数据字典探索
-├── gild_import.py             导入引擎 (拼接分片→解压→校验→归档)
-├── gild_merge_incr.py         增量合并 (incr.parquet → 年度 parquet)
-├── merge_adj_factor.py        adj_factor 特殊合并工具
-└── validate_import.py         导入验证
-
-scripts/gild_export.py         ← 落地脚本 (自包含单文件, 搬运到远程执行)
+agent/plugins/auto-data/skills/gild/scripts/
+├── browse_gildata.py          数据字典探索 (本地执行)
+├── gild_export.py        ★    远端导出脚本 (自包含, cp 到 Oracle 环境执行)
+├── gild_import.py              本地导入: 拼接分片→解压→校验→归档
+├── gild_merge_incr.py          增量合并 (incr.parquet → 年度 parquet)
+├── merge_adj_factor.py        adj_factor 特殊合并工具 (本地执行)
+└── validate_import.py         导入验证 (本地执行)
 ```
 
-**关键原则**: `scripts/gild_export.py` 是自包含单文件，包含连接配置、SQL定义、STIB SQL定义、导出引擎、打包逻辑。用户将此文件复制到聚源数据库环境执行，产出 tar.gz 分片后邮件搬回。**每次更新 gild_export.py 后必须将最新版本同步到远端环境**，否则新加的 STIB SQL 或修复不会生效。
+**关键原则**: `gild_export.py` 是自包含单文件，**仅 SQL/STIB/打包逻辑修改在这里发生**。用户将此文件 cp 到聚源数据库可达的环境执行，产出 tar.gz 分片后邮件搬回。**每次更新 gild_export.py 后必须将最新版本同步到远端环境**，否则新加的 STIB SQL 或修复不会生效。在 AQH 本机可以跑 `--list / --dry-run` 看清单（无 oracledb 也能跑，因已做条件 import）。
 
 **新增数据集要求**（必须同时完成以下两步）:
-1. 在 `scripts/gild_export.py` 的 DATASETS 字典中注册新条目（含 `stib_sql_fn` 或修改 WHERE）
+1. 在 `agent/plugins/auto-data/skills/gild/scripts/gild_export.py` 的 DATASETS 字典中注册新条目（含 `stib_sql_fn` 或修改 WHERE）
 2. 在 `references/tables_*.md` 中更新对应表的 STIB 对应关系说明
 
-**导出（远程环境）**:
+**导出（远程 Oracle 环境）**:
 ```bash
-# 将 scripts/gild_export.py 复制到聚源数据库可达的环境（必须用最新版本）
+# 在远端环境 (Oracle 可达, 已安装 oracledb / sqlalchemy / pandas / pyarrow):
+cp <AQH>/agent/plugins/auto-data/skills/gild/scripts/gild_export.py ~/gild_workspace/
+cd ~/gild_workspace/
 python3 gild_export.py --list                                     # 查看所有数据集
 python3 gild_export.py --only bs is cf valuation_1d stock_quote_1d  # 全量指定集合
 python3 gild_export.py --only stock_quote_1d --year-start 2026    # 指定年份
 python3 gild_export.py -i 30 --only stock_quote_1d valuation_1d   # 增量最近30天
 python3 gild_export.py --dry-run --only bs                        # 仅打印 SQL
 # 输出: ./gild_packages/ 下的 ≤48MB 分片文件（含主板+STIB合并数据）
+```
+
+**本地清单预览** (远端执行前先在 AQH 本机检查):
+```bash
+.venv/bin/python3 agent/plugins/auto-data/skills/gild/scripts/gild_export.py --list
+```
+
+### ★ 汇报约定: 引导用户复制脚本到远端
+
+任何会触发远端导出的工作流, 在汇报时**必须**给出一键复制脚本到 macOS 剪贴板的命令, 便于用户 Cmd+V 粘到目标位置 (Finder / 邮件附件 / SCP 目标):
+
+```bash
+# gild_export.py 文件本身 → macOS 剪贴板 (粘出文件而非文本)
+osascript -e 'tell app "Finder" to set the clipboard to (POSIX file "/Users/panyue/Projects/AlchemistQuantHub/agent/plugins/auto-data/skills/gild/scripts/gild_export.py")'
+```
+
+**汇报模板** (agent 决定需要远端 export 时按此输出):
+
+```
+需要在远端聚源 Oracle 服务器执行导出。请按以下步骤:
+
+1. 复制脚本文件到剪贴板:
+   <osascript 命令上面那行>
+
+2. 切到 Finder / U盘 / 邮件附件框, Cmd+V 粘出 gild_export.py (177KB, 含 STIB 合并)
+
+3. 在远端环境跑:
+   python3 gild_export.py -i 30 --only <数据集列表>
+   (财报已按 InfoPublDate 真增量, 含跨年披露)
+
+4. 收件后告诉我接收路径, 我跑本地 gild_import + gild_merge_incr
 ```
 
 导出脚本自动处理:
@@ -303,12 +339,12 @@ python3 gild_export.py --dry-run --only bs                        # 仅打印 SQ
 **导入（本地）**:
 ```bash
 # 全量导入（直接覆盖对应年度 parquet）
-.venv/bin/python3 skills/gild/scripts/gild_import.py /path/to/received/
+.venv/bin/python3 agent/plugins/auto-data/skills/gild/scripts/gild_import.py /path/to/received/
 # 自动: 拼接分片 → 解压 → MD5 校验 → 归档到 .data/raw/gild/
 
 # 增量导入（先解包，再合并 incr.parquet 到年度文件）
-.venv/bin/python3 skills/gild/scripts/gild_import.py /path/to/received/ --dest /tmp/gild_incr
-.venv/bin/python3 skills/gild/scripts/gild_merge_incr.py /tmp/gild_incr
+.venv/bin/python3 agent/plugins/auto-data/skills/gild/scripts/gild_import.py /path/to/received/ --dest /tmp/gild_incr
+.venv/bin/python3 agent/plugins/auto-data/skills/gild/scripts/gild_merge_incr.py /tmp/gild_incr
 ```
 
 **SQL 模板通用规则**（定义在 `gild_datasets.py` 中）:
@@ -327,7 +363,7 @@ python3 gild_export.py --dry-run --only bs                        # 仅打印 SQ
 导入完成后运行验证:
 
 ```bash
-.venv/bin/python3 skills/gild/scripts/validate_import.py --all
+.venv/bin/python3 agent/plugins/auto-data/skills/gild/scripts/validate_import.py --all
 ```
 
 验证项：

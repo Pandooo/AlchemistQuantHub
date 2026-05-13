@@ -1,3 +1,103 @@
-# Agent Gateway
+# agent/gateway — 调度网关
 
-调度网关. M0 骨架; M2 物理复制改造 (P11) AAQ gateway/ 后落入此处; M3 升级为任务队列.
+> M2 实化. 独立 daemon 启动, cron 触发 factor/strategy 标准包增量跑批 + 文档审计.
+
+## 用途
+
+把 `factor/standard/` 和 `strategy/standard/` 注册到 `data/pipeline/sources/{factor,strategy}_standard/registry.yaml` 里的 cron 表达式真正驱动起来. **没有 gateway 的话, 标准化只是冻结了一个版本, 数据不会随行情自动延展.**
+
+## 目录结构
+
+```
+agent/gateway/
+├── README.md                       本文档
+├── __init__.py                     导出 GatewayScheduler
+├── __main__.py                     CLI 入口 (python -m agent.gateway)
+├── scheduler.py                    主调度器 (asyncio 事件循环)
+├── health.py                       PTY 终端健康监控 (M3+ web 就绪后启用)
+├── notifier.py                     多通道通知 (iMessage / 提醒事项 / 文件日志)
+├── hooks.py                        事件触发框架 (M2 默认无 hook)
+└── tasks/                          任务定义 (subprocess 调用)
+    ├── _increment_base.py          factor/strategy 增量共用底座
+    ├── factor_increment.py         因子标准包增量
+    └── strategy_increment.py       策略标准包增量
+```
+
+## 启动方式
+
+```bash
+# 1. 独立 daemon (推荐) — 阻塞主线程, Ctrl+C 退出
+python -m agent.gateway daemon
+
+# 2. 手动触发一次增量 (不起 daemon)
+python -m agent.gateway run-now                   # 跑全部
+python -m agent.gateway run-now --kind factor     # 仅 factor
+python -m agent.gateway run-now --kind strategy   # 仅 strategy
+python -m agent.gateway run-now --only BP_MRQ     # 指定单个
+python -m agent.gateway run-now --dry-run         # 仅打印计划
+
+# 3. 状态查询 (M2 仅看 registry, 完整 status 需 web API)
+python -m agent.gateway status
+```
+
+## 默认 cron 任务
+
+| 名称 | 默认 schedule | 说明 |
+|---|---|---|
+| factor_increment | `0 21 * * *` | 因子增量 (每日 21:00) |
+| strategy_increment | `30 21 * * *` | 策略增量 (每日 21:30, 在 factor 之后) |
+| scaffold_audit | `0 10 * * *` | 文档审计 (auto-scaffold/audit, 每日 10:00) |
+| cache_refresh | `30 0 * * *` | Featurize 数据集刷新 (默认 disabled, 周日触发) |
+
+均可由 `config/settings.yaml` 下 `gateway.cron_tasks.<name>` 覆盖 schedule / enabled / notify_on_red.
+
+```yaml
+# config/settings.yaml 示例
+gateway:
+  cron_tasks:
+    factor_increment:
+      enabled: true
+      schedule: "0 21 * * *"
+      notify_on_red: true
+    strategy_increment:
+      enabled: true
+      schedule: "30 21 * * *"
+```
+
+## 任务执行模式
+
+每个增量任务以 **subprocess** 形式启动:
+
+```bash
+.venv/bin/python3 strategy/standard/<cat>/<n>/v{N}/strategy.py
+# 传入环境变量:
+AQH_STRATEGY_EVAL_START=2026-05-09
+AQH_STRATEGY_EVAL_END=2026-05-10
+AQH_STRATEGY_START_YEAR=2026
+AQH_STRATEGY_END_YEAR=2026
+```
+
+- **隔离安全**: 任一标准包代码 bug 不会拖垮调度器主进程
+- **失败处理**: subprocess 退出码 ≠ 0 → notifier 通知 + 结果对象 落 `.data/cache/<user>_<module>_<name>/
+- **增量窗口推断**: 读 `.data/cache/<user>_<kind>_<n>/nav.parquet` 末日, EVAL_START = (last + 1), EVAL_END = today
+
+## 与因子/策略流水线协同
+
+| skill | 何时把任务交给 gateway |
+|---|---|
+| `factor/standard` | `standardize.py` Step 10 调 `register_pipeline.py` 写入 `factor_standard/registry.yaml`, gateway 自动接管增量 |
+| `strategy/standard` | 同款, 写入 `strategy_standard/registry.yaml` |
+
+## 路线图
+
+| 阶段 | 内容 |
+|---|---|
+| **M2 (当前)** | cron 调度 + factor/strategy 增量 + 文档审计 + 心跳框架 |
+| M3+ | web API 状态查询 / hook 事件触发 (matrix 落 → factor 增量) / 任务队列 (Redis) |
+| M4+ | 跨 worker 分布式执行 / 优先级抢占 / 资源 quota |
+
+## 禁忌
+
+- ❌ **手工改 `.data/cache/<...>/nav.parquet`** 后再跑 daemon (会与 gateway 增量窗口推断冲突)
+- ❌ **subprocess 调用方式不要改 import** (因子/策略代码 bug 会拖垮调度器)
+- ❌ **不要在 gateway 里直接 import factor/standard 代码** (走 subprocess 隔离)

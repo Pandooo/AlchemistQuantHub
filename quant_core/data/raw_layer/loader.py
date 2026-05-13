@@ -39,7 +39,7 @@ class RawLoader(Protocol):
 
 
 class ParquetPartitionLoader:
-    """parquet 按年分片加载器 (90% AAQ raw 数据集的形态)。
+    """parquet 按年分片加载器 (主流 raw 数据集形态)。
 
     约定:
     - cache_dir/<year>.parquet (主分片)

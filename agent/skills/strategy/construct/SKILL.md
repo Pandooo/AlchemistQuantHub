@@ -1,406 +1,441 @@
 ---
 name: construct
-description: 策略构建工具。从 SPEC.md 全自动生成策略代码，逐步验证 checkpoint，输出构建摘要。触发词：/auto-strategy:construct、构建策略、施工
+description: 策略构建工具。从 SPEC.md 全自动生成策略代码 (strategy.py + run.py)，逐步验证 checkpoint，输出构建摘要。触发词：/auto-strategy:construct、构建策略、施工
 argument-hint: [strategy_name]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 # ── 流程编排 (详见 /auto-strategy:strategy) ──
 phase: 2
 depends-on: ["/auto-strategy:spec → SPEC.md"]
-produces: ["strategy/research/{user}/{name}/exploration/*.py"]
-next: /auto-strategy:debug
+produces: ["strategy/research/{user}/{category}/{name}/exploration/strategy.py", "strategy/research/{user}/{category}/{name}/exploration/run.py"]
+next: /auto-strategy:backtest
 skip-allowed: true
 ---
 
 # /auto-strategy:construct — 策略构建 (Phase 2)
 
-> **流程位置**: Phase 2/6 — 上一步: `/auto-strategy:spec` | 下一步: `/auto-strategy:debug`
-> **交互模式**: 全自动施工，用户触发后等结果。仅多次自动修复仍失败时才请用户决策。
+> **流程位置**: Phase 2 — 上一步: `/auto-strategy:spec` | 下一步: `/auto-strategy:backtest`
+> **交互模式**: 全自动施工, 用户触发后等结果. 仅多次自动修复仍失败时才请用户决策.
+
+---
+
+## §0 可用 quant_core.strategy + rqalpha 工具栈 (本 skill 强制依赖, 不自写替代)
+
+| API | 模块 | 用途 | 本 skill 落点 |
+|---|---|---|---|
+| `StrategyBase` | `quant_core.strategy` | 策略基类, strategy_code + tags + 5 个 rqalpha 约定方法 (init / before_trading / open_auction / handle_bar / handle_tick / after_trading) | `strategy.py` 子类化 |
+| `RQAlphaPlusRunner` | `quant_core.strategy` | ★ 策略回测 runner; 包装 `rqalpha.run_func`, 自动注入 MatrixDataMod + 透传 BacktestConstraints | `run.py` 入口 + `run_checkpoints.py` 调用 |
+| `BacktestResult` | `quant_core.strategy` | 回测产物 (nav / portfolio / summary / positions / trades / raw) | construct CP 验证目标 |
+| `BacktestConstraints` (+ `PriceLimitConfig / SuspensionConfig / STConfig / DelistConfig / DividendConfig / SplitConfig`) | `quant_core.data.rqalpha_bridge` | 回测约束配置, 数据驱动按需启用 (off/matrix/derived) | `run.py` 配 `constraints=BacktestConstraints.realistic()` 等 |
+| `MatrixDataSource` / `MatrixDataMod` | `quant_core.data.rqalpha_bridge` | rqalpha 数据适配 (matrix → AbstractDataSource); 通过 `lib` 字符串延迟加载 | runner 内部用, **strategy.py 不直接 import** |
+| `MatrixAdapter` / `MatrixCatalog` | `quant_core.data.adapter` | matrix 统一查询 / 反查; CP1 数据可用性盘点用 | `run_checkpoints.py` 内部用 |
+| `rqalpha.apis.*` (`order_target_percent / order_target_portfolio / order_value / order_shares / history_bars / get_position / scheduler / logger`) | `rqalpha.apis` (5.6.5) | rqalpha 约定 API; 策略代码内 `from rqalpha.apis import ...` 用 | `strategy.py` 内调用 |
+| `validate_spec.py / post_spec_check.py` | `agent/plugins/auto-strategy/skills/spec/scripts/` | SPEC 结构 + 深度合规 (前置) | §2.0 前置门控 |
+
+**铁律**:
+- agent 在 `strategy.py` / `run.py` 中**只**从 `quant_core.strategy` 导入 StrategyBase + `quant_core.data.rqalpha_bridge` 导入 BacktestConstraints + `rqalpha.apis` 导入下单/数据 API
+- ❌ 严禁自写 importlib / 自启动 event loop / 自实现订单撮合 / 自跑 cumprod NAV — 这些**全部由 RQAlphaPlusRunner + rqalpha 接管** (违 P1)
+- ❌ 严禁在 `strategy.py` 内 import `MatrixAdapter / MatrixDataSource / MatrixDataMod` (策略与数据源强隔离, 见 spec SKILL §0)
 
 ---
 
 ## §1 前置准备
 
-### 1.1 前置条件
+### §1.1 前置条件
 
-- `strategy/research/{user}/{name}/SPEC.md` 存在且有确认时间戳（通过 `strategy/research/_path_index.yaml` 定位）
-- SPEC 已通过 `agent/skills/strategy/spec/scripts/validate_spec.py` 校验
+- `strategy/research/{user}/{category}/{name}/SPEC.md` 存在 (走目录扫盘动态发现; `_path_index.yaml` 范式已废弃)
+- SPEC 已通过 `validate_spec.py` (9 类) + `post_spec_check.py` (10 类) 校验 — 见 spec SKILL §1.5
 
-### 1.2 配套工具
+### §1.2 配套工具
 
 | 工具 | 用途 | 用法 |
 |------|------|------|
-| `scripts/scaffold.py` | 从 SPEC 生成代码骨架 | `.venv/bin/python3 agent/skills/strategy/construct/scripts/scaffold.py strategy/research/{user}/{name}/SPEC.md` |
-| `scripts/run_checkpoints.py` | 批量运行 checkpoint | `.venv/bin/python3 agent/skills/strategy/construct/scripts/run_checkpoints.py strategy/research/{user}/{name}/` |
-| `scripts/spec_diff.py` | 对比实际输出与 SPEC 预期 | `.venv/bin/python3 agent/skills/strategy/construct/scripts/spec_diff.py --spec SPEC.md --actual output.csv` |
+| `scripts/scaffold.py` | 从 SPEC.md header + §7 + §8 渲染 `strategy.py` (StrategyBase 子类) + `run.py` (RQAlphaPlusRunner.run() 调用) 双骨架 | `.venv/bin/python3 agent/plugins/auto-strategy/skills/construct/scripts/scaffold.py strategy/research/{user}/{category}/{name}/SPEC.md` |
+| `scripts/run_checkpoints.py` | 走 RQAlphaPlusRunner 跑 CP1-3 (短区间空跑 → 完整区间跑通 → 结构合规) | `.venv/bin/python3 agent/plugins/auto-strategy/skills/construct/scripts/run_checkpoints.py strategy/research/{user}/{category}/{name}` |
 
 ---
 
 ## §2 前置检查 (施工前逐项通过)
 
-施工前三项检查按序执行，全部 PASS 后进入 §4 施工执行。
+施工前三项检查按序执行, 全部 PASS 后进入 §4 施工执行.
 
-### 2.1 数据可用性盘点
+### §2.1 数据可用性盘点
 
-检查策略所需数据是否已在本地缓存中可用。
+检查策略所需数据 (SPEC §5 数据合约) 是否已在本地 matrix 中可用.
 
-**数据结构随管线迭代频繁变化** — 主 agent 不得预设数据源清单、缓存路径结构、字段分区方式、源间分工规则。全部由 `auto-data-ops` subagent 现场探索得出。
+**数据结构随管线迭代频繁变化** — 主 agent 不得预设数据源清单 / 缓存路径结构 / 字段分区方式.
 
-**步骤**:
+**默认路径 — 主 agent 直接调 matrix-build skill 盘点** (适合 ≤ 5 项数据需求):
 
-1. 从 SPEC §5 数据合约逐项提取需求（资产范围 / 字段 / 频率 / 年份 / 特殊口径）
-2. 用 **Agent 工具** + `subagent_type="auto-data-ops"` 发起盘点（模板见下）
-3. 消化 subagent 返回:
-   - **HIT** → 记录路径 / 主键 / 覆盖年份 / 字段要点，原样带入施工代码
-   - **PARTIAL** → AskUserQuestion: 接受现状 / 补齐 / 替代口径
-   - **MISS** → AskUserQuestion: 请用户决定补数据及源（**不预列固定源选项**，照搬 subagent 建议源 + "其他"/"跳过"）
-4. 用户选定补源后 → 路由到 `/auto-data:{源}` 落数据 → 再次委派 subagent 复验
+读 `agent/skills/data/matrix-build/SKILL.md` §4 search 章节, 直接 import `MatrixCatalog.suggest / search_md / get_by_field` 现场盘点. 同时确认 SPEC §5 / §7 内的 `<source>_cn_eq_*` matrix unique_name 都能在 catalog 找到.
 
-**subagent 调用模板**（不要贴具体路径/源名示例，会锚定 subagent 产生偏差）:
+**可选: 委派 auto-data-ops subagent** (仅 SPEC §5 数据需求 ≥ 6 项 / 多源混合 / 上下文压力大): 见 spec SKILL §1.6 调用模板, 模板内只要求 read-only, 不执行 fetch / build.
 
-```
-任务: 为策略 {策略名} (strategy/research/{user}/{name}/) 做本地数据可用性盘点 (read-only, 不拉取新数据)。
+**输出格式**: `[x]` HIT / `[~]` PARTIAL / `[ ]` MISS — 需求描述 — 访问信息或缺失说明.
 
-SPEC §5 数据合约的数据需求:
-  - 需求 A: {资产范围 / 字段 / 频率 / 特殊口径}
-  - 需求 B: ...
-回测区间: {start}~{end}
-
-对每项需求独立判断:
-  (a) 本地缓存是否有可直接消费的数据? 如有, 给出完整访问信息
-  (b) 若缺失或部分覆盖, 说明缺什么并建议补齐方案
-
-每项需求回答 HIT / PARTIAL / MISS 三选一 + 可执行的下一步。
-禁止 Write/Edit; 禁止调用 /auto-data 拉数据。
-```
-
-**输出格式**: `[x]` HIT / `[~]` PARTIAL / `[ ]` MISS — 需求描述 — 访问信息或缺失说明。内容一律来自 subagent 返回，不编造。
-
-**资产列表交叉验证**: 涉及资产筛选时可用 iFinD `smart_stock_picking` 验证（详见 `skills/ifind/references/smart_stock_picking.md`）:
+**资产列表与 universe**:
 ```python
-from data_pipeline.clients.ths_client import create_ths_client
-result = create_ths_client()._post('/smart_stock_picking', {"searchstring": "沪深300成分股", "searchtype": "stock"})
+from quant_core.data.universe import Universe
+
+universe = Universe.hs300()                              # / csi500 / csi1000
+universe = Universe.custom(["000001.XSHE", ...])         # 自定义
+members = universe.members_for_date("2024-12-31")
 ```
 
-### 2.2 共享组件检查
+### §2.2 SPEC §7 约束数据就绪度检查
 
-当 SPEC 引用了 公式 markdown 算子时:
+针对 SPEC §7 (回测约束声明) 每个 matrix 模式子项, 检查对应数据 matrix 是否存在:
 
-1. **Read `quant_core/factor/ops/CATALOG.md`** — 确认引用的组件全部存在
-2. 验证接口签名与 SPEC 参数匹配
-3. 缺失 → 触发 `/auto-factor:ops --action build` 创建
-4. 接口不匹配 → AskUserQuestion: 扩展组件还是策略中适配?
-5. 输出: `[x]` 存在且匹配 / `[ ]` 缺失需创建
+| 子项 | mode=matrix 时检查 | mode=derived 时检查 | mode=off 时 |
+|---|---|---|---|
+| price_limit | `limit_up_field` + `limit_down_field` 在 catalog | `prev_close` 字段在 stock_fields 映射中 | 无需检查 |
+| suspension | `field` 在 catalog | `volume` 字段在 stock_fields 映射中 | 无需检查 |
+| st / delist | `field` 在 catalog | (无 derived) | 无需检查 |
+| dividend / split | `matrix_name` 在 catalog | (无 derived) | 无需检查 |
+| volume_limit_pct / slippage_bps | rqalpha 原生, 无数据需求 | — | — |
 
-### 2.3 计算策略评估
+缺失 → AskUser: 把对应 mode 降级到 `off` (暴露偏差方向) vs 接入数据后再继续 (路由 `/auto-data:{源}`).
 
-数据就绪后评估计算复杂度，选择性能策略。三级优化按序评估，能在前级解决的不升级:
+### §2.3 算子术语对齐 (强制, 与 factor.construct 同款)
 
-```
-Level 1: 向量化 (自行判断) → Level 2: 并行化 (自行判断) → Level 3: 云 GPU (AskUser)
-```
+策略 §3 信号定义引用了 `quant_core/factor/ops/operators/*.md` 共享算子时:
+1. Read `quant_core/factor/ops/catalog.yaml` — 确认引用的算子全部存在
+2. 按 P8: 算子是公式文档, agent 看 markdown 公式自己生成 pandas/numpy 代码, **不调用算子函数** (没有)
+3. 缺失 → `/auto-factor:ops --action operator-add` 创建后引用
 
-#### Level 1: 向量化 (默认启用)
+### §2.4 计算性能评估
 
-施工前扫描 SPEC 计算模式，规划向量化方案:
+策略回测属于事件驱动状态机 (handle_bar 间状态依赖), **单策略内部不可并行**. 性能瓶颈和路由策略:
 
-| SPEC 计算模式 | 向量化方案 | 反模式 (禁止) |
-|--------------|-----------|--------------|
-| 滚动窗口统计 | `rolling(N).mean/std/apply` | `for i in range(len(df))` |
-| 截面排序/分组 | `groupby().rank()` / `transform()` | 嵌套 for 逐品种循环 |
-| 条件赋值 | `np.where()` / `np.select()` | `iterrows()` 逐行判断 |
-| 累积运算 | `cumsum()` / `cumprod()` / `expanding()` | 逐行 append 累加 |
-| 多列组合 | `df.eval()` / 向量布尔索引 | `for idx, row in df.iterrows()` |
-| 有状态逻辑 (止损/加仓) | `numba.njit` 编译 | 纯 Python for 循环 |
+| 复杂度信号 | 预估本地耗时 | 行动 |
+|---|---|---|
+| 日频 + ≤500 obid + 1d frequency | < 30s | 本地 |
+| 日频 + 全市场 (5000+) + 1d | 1-5 min | 本地 |
+| 日频 + 全市场 + history_bars 频繁调用 | 5-30 min | 本地 (确认 history_bars 必要性) |
+| 分钟频 (M2.x 后启用) | 数十分 - 小时 | 待 1m matrix 接入后再说 |
+| 多策略 / 参数网格 ≥ 50 个独立 run | 累乘单跑时间 | M2.x 写 `ParameterSweepRunner` 用 `multiprocessing.Pool` 并发 (单策略内仍串行) |
 
-```python
-# ✅ 向量化 — 截面因子计算 (3000 股 × 10 年, <1s)
-factor = df.groupby('date')['pe'].rank(pct=True)
-signal = np.where(factor < 0.2, 1, np.where(factor > 0.8, -1, 0))
-
-# ❌ 反模式 — 同样逻辑 (3000 股 × 10 年, >30min)
-for date in df['date'].unique():
-    subset = df[df['date'] == date]
-    for idx, row in subset.iterrows():
-        df.loc[idx, 'rank'] = (subset['pe'] < row['pe']).mean()
-```
-
-#### Level 2: 并行化 (无依赖循环必须启用)
-
-当循环各迭代互相独立（无共享可变状态）时，**必须**使用 `common.parallel`:
-
-```python
-from common.parallel import pmap, pstarmap, papply
-
-# 多因子独立测试
-results = pmap(test_single_factor, factor_names)
-# 多品种回测
-results = pstarmap(run_backtest, [(sym, cfg) for sym, cfg in pairs])
-# 按日期截面计算
-result = papply(df, "date", compute_cross_section)
-```
-
-- 自动检测 CPU 核心数分配 worker，单任务零开销
-- 目标函数必须是模块级 top-level 函数（非 lambda/闭包），因为进程池需 pickle 序列化
-- **不适用**: 迭代间有状态传递（滚动累积、前一步→后一步）
-
-```python
-# ✅ 并行 — 50 品种独立回测 (14核, 12并行, ~4x 加速)
-results = pstarmap(run_backtest, [(sym, cfg) for sym, cfg in pairs])
-
-# ❌ 串行 — 同样 50 品种 (单核, 4x 更慢)
-results = [run_backtest(sym, cfg) for sym, cfg in pairs]
-
-# ❌ 误用 — 有状态依赖不可并行
-# 每步 position 依赖上一步 portfolio, 必须串行
-for i in range(1, len(dates)):
-    portfolio[i] = rebalance(portfolio[i-1], signals[i])
-```
-
-#### Level 3: 云 GPU (AskUser)
-
-从 SPEC 提取复杂度信号后对照判定矩阵:
-
-| 复杂度信号 | 低 | 高 |
-|-----------|---|---|
-| 数据频率 | 日线 | 分钟线 |
-| 品种规模 | <500 | >3000 (全市场) |
-| 模型类型 | 纯因子/规则 | ML/DL |
-| 回测时长 | <3年 | >5年 |
-
-| 条件组合 | 预估本地耗时 | 行动 |
-|---------|------------|------|
-| 日线 + <500品种 + 纯因子 | <5 min | 本地 |
-| 日线 + 全市场 + 纯因子/ML | 5-120 min | 本地 (提示较慢) |
-| **分钟线 + 任意规模** | **1-8 小时** | **→ AskUser** |
-| **ML/DL + 无本地 GPU** | **数小时-天** | **→ AskUser** |
-| **分钟线 + 全市场 + ML/DL** | **>1 天** | **→ AskUser** |
-
-AskUser 告知: 预估耗时 + Featurize GPU 云平台 (featurize.cn) 按时计费 + 用户需自行开机提供 SSH 信息。选择上云后委托 `/auto-compute:featurize handoff --step factors`。
-
-本机能力速查:
-```bash
-sysctl -n hw.ncpu && sysctl -n hw.memsize | awk '{printf "%.0f GB\n", $0/1024/1024/1024}'
-python3 -c "import torch; print(torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'NO GPU')" 2>/dev/null
-```
+**禁止**: 单策略内 handle_bar 间手动并行 (rqalpha 撮合状态机不允许).
 
 ---
 
 ## §3 施工规则 (P0/P1 两级)
 
-### 3.1 P0 铁律 — 违反即停工
+### §3.1 P0 铁律 — 违反即停工
 
 #### SPEC 强制对齐 (每次动代码前)
 
-1. Read SPEC.md 全文，确认当前版本
-2. 将实现逻辑与 SPEC 逐条比对: 公式 / 参数值 / 窗口大小 / 数据粒度 / 回测区间 / 信号逻辑 / 执行价格 / 成本 / 仓位
+1. Read SPEC.md 全文, 确认当前版本
+2. 将实现逻辑与 SPEC 逐条比对: 公式 / 参数值 / 调仓时点 / 买卖方向 / order_* API 选择 / 数据合约 / §7 约束 mode / §8 集成参数
 3. 发现偏差 → **停止施工** → AskUserQuestion 说明: SPEC 定义 / 实现意图 / 差异影响
-4. 确认后先更新 SPEC（含版本记录），再写代码
+4. 确认后先更新 SPEC (含版本记录), 再写代码
 
-#### 前视偏差防护
+#### ★ Strategy.handle_bar 是"事件驱动状态机"模型 — 写法决定前视风险
 
-| 规则 | 原因 | Good Practice |
-|------|------|---------------|
-| `merge`/`join` 必须 `direction="backward"` | 防止使用未来数据 | `pd.merge_asof(signals, prices, on='date', direction='backward')` |
-| 信号函数必须 `@no_lookahead` | 自动截断测试 | 装饰器置于信号计算入口 |
-| `rolling`/`expanding` 必须指定 `min_periods` | 避免用不足窗口数据 | `df['ret'].rolling(20, min_periods=20).std()` |
+**核心概念**: `handle_bar(self, context, bar_dict)` 在每根 bar 由 rqalpha 调度器**单次**触发. 当 bar 的 `bar_dict[obid]` 是该 bar 的 BarObject (已含 OHLCV + 启用 price_limit 时还有 limit_up/down); `context.portfolio` 是上一根 bar settlement 后的状态. 因此:
+
+> 只要 handle_bar **只读 bar_dict[obid] 当时值 + history_bars 取过去窗口 + context 状态**, **不直接访问外部 DataFrame / matrix 文件**, 策略计算自然规避前视风险.
 
 ```python
-# ✅ P0 合规
-df = pd.merge_asof(signals, prices, on='date', direction='backward')
+class Strategy(StrategyBase):
+    def init(self, context):
+        context.lookback = 60
+        context.last_rebal_month = None
 
-@no_lookahead
-def compute_signal(df):
-    vol = df['ret'].rolling(20, min_periods=20).std()
-    return vol
+    def handle_bar(self, context, bar_dict):
+        from rqalpha.apis import history_bars, order_target_percent
 
-# ❌ P0 违规 — 三条铁律全部触犯
-df = df.merge(future_data, on='date')    # 无 direction → 前视
-vol = df['ret'].rolling(20).std()         # 无 min_periods → 首行虚高
+        # ✅ bar 当时点: 用 bar_dict[obid] (rqalpha 已切到当 bar)
+        cur_close = bar_dict["000001.XSHE"].close
+
+        # ✅ 历史窗口: history_bars 物理切到 bar 之前 N 根 (rqalpha 内部保证不含未来)
+        prices = history_bars("000001.XSHE", context.lookback + 1, "1d", "close")
+
+        # ✅ context 状态: 上一根 bar settlement 之后的累积
+        cash = context.portfolio.cash
+
+        # ❌ 严禁直接读外部 matrix / parquet (可能含未来日)
+        # df = pd.read_parquet("/path/.data/matrix/xxx.parquet")
 ```
 
-### 3.2 P1 工程规范 — 必须遵守
+**P0 铁律仅 3 条**:
 
-#### 算子复用 (先扫描后写)
+| 规则 | 原因 | Good Practice |
+|---|---|---|
+| ★ **strategy.py 不 import 数据层模块** | 数据层可能拿全量历史, 含未来 | 不 `from quant_core.data.adapter import ...`; 不 `pd.read_parquet`; 不 import MatrixDataSource |
+| ★ **handle_bar 只调 history_bars + bar_dict + context** | rqalpha 已物理切片防前视 | 想看任意历史就调 `history_bars(obid, N, "1d", fields)`, rqalpha 保证返回 bar 之前 |
+| ★ **调仓时点用 `context.now` 自判, 不用未来日历** | scheduler 模式可用但要在 init 内 `context.scheduler.run_*` | handle_bar 内 `if context.now.month != context.last_rebal_month: ...` |
 
-1. Read `quant_core/factor/ops/CATALOG.md` 了解所有可用组件（必做）
-2. 按需 Read 子模块 `__init__.py` 获取接口详情
-3. 找到可用 → 直接 import，**禁止拷贝到策略目录**
-4. 不存在但可复用 → `/auto-factor:ops --action build` 创建后 import
+### §3.2 P1 工程规范 — 必须遵守
+
+#### quant_core / rqalpha 接口复用
 
 ```python
-# ✅ Good — quant_core 导入
-from quant_core.factor.ops.factors import compute_atr
-from quant_core.factor.ops.risk import compute_atr_leverage, compute_vol_multiplier
-from quant_core.factor.ops.universe import select_universe
+# ✅ Good — strategy.py 内允许的 import
+from quant_core.strategy import StrategyBase
+from rqalpha.apis import order_target_percent, history_bars, order_target_portfolio
+from rqalpha.apis import get_position, get_positions
 
-# ❌ Bad — research/ 下重复实现
-def my_atr(df, period): ...  # 禁止
+# ✅ Good — run.py 内允许的 import
+from quant_core.strategy import RQAlphaPlusRunner, BacktestConstraints
+from quant_core.data.rqalpha_bridge import PriceLimitConfig, SuspensionConfig
+from .strategy import Strategy
+
+# ❌ Bad — 策略层不 import 数据层 / 自实现引擎
+from quant_core.data.adapter import MatrixAdapter            # 数据耦合
+from quant_core.strategy.rqalpha_runner import RQAlphaPlusRunner  # strategy.py 内不需要
+from rqalpha.api import order                                # ★ rqalpha 5.x 已迁 rqalpha.apis
 ```
 
 #### 其他 P1 规范
 
 | 规范 | 说明 |
-|------|------|
-| SignalFrame 输出 | 输出必须通过 `quant_core.strategy.weight_frame` 验证 |
-| SPEC 同步更新 | 代码改动涉及公式/参数时立即更新 SPEC（参数表、公式、数值示例三处对齐） |
-| 参数命名一致性 | SPEC 词汇表标注"统一名称"的参数，代码必须用该名称 |
-| 跨策略共享逻辑 | ATR / Turtle杠杆 / Vol目标 / 品种筛选 等必须走 算子，禁止 research/ 下重复实现 |
-| `@trace_io` | 公共组件函数加装饰器，`TRACE_IO=1` 打印 I/O 摘要，方便 debug 阶段排查 |
+|---|---|
+| strategy.py 输出 | Strategy 类 — `init / handle_bar` 必, `before_trading / after_trading / open_auction / handle_tick` 选 |
+| run.py 输出 | 一个 `main()` 函数返回 `BacktestResult`; CLI 入口 `if __name__ == "__main__": main()` |
+| SPEC 同步更新 | 代码改动涉及公式 / 参数 / 约束 mode / 下单 API 选择时立即更新 SPEC (参数表 + §3 + §7 + §8 三处对齐) |
+| 参数命名一致性 | SPEC §2 词汇表标注的参数名, 代码必须用该名称 (e.g. `context.lookback` 对应 SPEC §2 `lookback`) |
+| 跨策略共享逻辑 | MA / REF / WINSORIZE 等走 `quant_core.factor.ops/operators/*.md` 公式 (P8: 看公式手写 pandas), 禁止 strategy/research/ 下重复实现 |
 
-#### signals.py 时间参数化 (增量扩展支持)
+#### 时间参数化 (由 RQAlphaPlusRunner.run 接管, 不写 main 环境变量)
 
-**强制**: `signals.py` 的日期范围常量必须支持环境变量覆盖，使 data_pipeline 管线能在归档后扩展因子信号到任意时间范围。
-
-```python
-import os
-
-# SPEC §4 默认值, 环境变量可覆盖 (data_pipeline 增量扩展时使用)
-START_YEAR = int(os.environ.get("STRAT_START_YEAR", "2014"))
-END_YEAR = int(os.environ.get("STRAT_END_YEAR", "2024"))
-EVAL_START = os.environ.get("STRAT_EVAL_START", "2014-01-01")
-EVAL_END = os.environ.get("STRAT_EVAL_END", "2024-12-31")
-```
-
-**规则**:
-- 所有加载数据的年份范围必须使用 `START_YEAR` / `END_YEAR`
-- 所有输出截断的日期范围必须使用 `EVAL_START` / `EVAL_END`
-- 默认值从 SPEC §4 回测区间取
-- `main()` 的 factor.parquet 输出路径从环境变量 `STRAT_OUTPUT_DIR` 读取, 默认为当前目录:
-  ```python
-  output_dir = Path(os.environ.get("STRAT_OUTPUT_DIR", str(Path(__file__).parent)))
-  factor_df.to_parquet(output_dir / "factor.parquet")
-  ```
-- 此规范是策略被标记为 `incremental_ready: true` 的前提条件 (详见 archive SKILL.md)
-
-```python
-# ✅ 参数命名 — 与 SPEC 词汇表统一
-risk_per_atr = config['risk_per_atr']  # SPEC 统一名称
-leverage = compute_atr_leverage(atr, risk_per_atr=risk_per_atr)
-
-# ❌ 命名冲突 — 语义相同但名称不同
-turtle_risk = 0.01   # SPEC 里叫 risk_per_atr
-unit_size = capital * turtle_risk / atr  # 自造参数名
-```
+> **已废弃**: strategy.py / run.py 不自写环境变量读 (`STRAT_START_YEAR` 等). 任意 start/end / 资金 / benchmark / 约束 / 字段映射全部走 `RQAlphaPlusRunner.run(start_date=..., end_date=..., ...)` 参数 — `incremental_ready` 等价于"通过 RQAlphaPlusRunner 接口任意区间可重跑" (standard skill 验证).
 
 ---
 
 ## §4 施工执行
 
-### 4.1 Checkpoint 协议 (1-4)
+### §4.1 策略代码骨架 (双文件: strategy.py + run.py)
 
-全自动运行，不暂停。失败时 AI 自行修复后重跑。结果写入日志文件。
+scaffold 自动渲染. 每个策略 `exploration/` 含两个文件:
 
-#### Checkpoint 1: 数据加载
+#### `strategy.py` — Strategy 类定义
+
+```python
+# strategy/research/{user}/{category}/{name}/exploration/strategy.py
+"""
+Strategy: {strategy_code}
+SPEC: strategy/research/{user}/{category}/{name}/SPEC.md (v{N})
+"""
+
+from __future__ import annotations
+
+from rqalpha.apis import history_bars, order_target_percent
+
+from quant_core.strategy import StrategyBase
+
+
+class Strategy(StrategyBase):
+    strategy_code = "{STRATEGY_CODE}"        # UPPER_SNAKE, 与 SPEC §2.1 header 同
+    tags = {                                  # 与 SPEC header tags 4 必填一一对应
+        "category": "{rotation|timing|enhancement|active|arbitrage|tool}",
+        "horizon": "{D|W|M|Q|Y}",
+        "asset": "{stock|sector|bond|commodity|fund|multi_asset|futures|options}",
+        "turnover": "{low|mid|high}",
+    }
+
+    def init(self, context):
+        """一次性初始化: 注入 universe / 参数 / 状态."""
+        context.universe_obid = [...]         # 来自 SPEC §5 universe
+        context.lookback = {N}                # 来自 SPEC §2 参数
+        context.top_n = {N}
+        context.last_rebal_month = None       # 调仓时点状态
+
+    def handle_bar(self, context, bar_dict):
+        """每根 bar 触发. 实现 SPEC §3 信号定义 + 下单方式 + 调仓时点."""
+        # 1. 调仓时点判断 (SPEC §3.X 代码方向声明)
+        if context.now.month == context.last_rebal_month:
+            return
+        context.last_rebal_month = context.now.month
+
+        # 2. 信号计算 (history_bars 取历史窗口, rqalpha 物理切片防前视)
+        scores = {}
+        for obid in context.universe_obid:
+            prices = history_bars(obid, context.lookback + 1, "1d", "close")
+            if prices is None or len(prices) < context.lookback + 1:
+                continue
+            scores[obid] = prices[-1] / prices[0] - 1   # 简单动量
+
+        # 3. 排名 + 选 top_n (SPEC §3.X 排名方向: descending)
+        ranked = sorted(scores.items(), key=lambda kv: -kv[1])
+        top = set(obid for obid, _ in ranked[:context.top_n])
+
+        # 4. 下单 (SPEC §7.4 选定的 order_* API)
+        weight = 1.0 / max(len(top), 1)
+        for obid in context.universe_obid:
+            order_target_percent(obid, weight if obid in top else 0.0)
+```
+
+> **★ strategy.py 只定义 Strategy 类, 严禁写 `if __name__ == "__main__"` 自跑!** 跑回测统一由 `run.py` 走 `RQAlphaPlusRunner.run()` 调度.
+
+#### `run.py` — 回测入口
+
+```python
+# strategy/research/{user}/{category}/{name}/exploration/run.py
+"""
+Run: {strategy_code}
+SPEC §4 回测区间 + §7 约束 + §8 集成 一一对应到 RQAlphaPlusRunner.run() 参数.
+"""
+
+from __future__ import annotations
+
+from quant_core.strategy import RQAlphaPlusRunner, BacktestConstraints, BacktestResult
+
+from .strategy import Strategy
+
+
+def main(**overrides) -> BacktestResult:
+    """跑一次回测; **overrides 透传给 RQAlphaPlusRunner.run() 覆盖默认值."""
+    runner = RQAlphaPlusRunner()
+    kwargs = dict(
+        # SPEC §4 回测区间 + 初始资金 + benchmark
+        start_date="{YYYY-MM-DD}",
+        end_date="{YYYY-MM-DD}",
+        initial_cash={initial_cash},
+        benchmark="{benchmark_obid}",          # 或 None
+        universe=[...],                         # SPEC §5 数据合约 universe
+        # SPEC §7 回测约束 (mode 由 SPEC 选定)
+        constraints=BacktestConstraints.realistic(),    # 或 .optimistic() / .strict(...)
+        # SPEC §8 集成细节
+        commission_multiplier=1.0,
+        log_level="error",
+    )
+    kwargs.update(overrides)
+    return runner.run(Strategy(), **kwargs)
+
+
+if __name__ == "__main__":
+    result = main()
+    print(f"total_returns: {result.summary.get('total_returns'):.4f}")
+    print(f"sharpe: {result.nav.sharpe:.3f}")
+    print(f"maxdd: {result.nav.max_drawdown:.4f}")
+    print(f"trades: {len(result.trades)}")
+```
+
+#### ★ 多策略模式 (单 strategy.py 多 Strategy 类)
+
+AQH 支持单文件多策略, 适合 SPEC §2.10 声明的对照实验 / 参数化变体. 工作流跟 factor 多因子模式一致:
+
+1. **SPEC §2.10 声明子策略表** — 列每个 Strategy 的 `类名 / strategy_code / strategy_name / tags / description`
+2. **scaffold 自动渲染** — `scaffold.py` 解析 §2.10, 生成多 Strategy 类 strategy.py + 多 run.py
+3. **逐类跑 run_checkpoints** — 每个 Strategy 独立 CP1-3, 输出按 strategy_code 分组的汇总表
+
+### §4.2 Checkpoint 协议 (1-3)
+
+全自动运行, 不暂停. 失败时 AI 自行修复后重跑. 结果写入 `rounds/r{N}/CONSTRUCT_LOG.md`.
+
+#### Checkpoint 1: 短区间空跑 (数据通)
 
 | 维度 | 说明 |
-|------|------|
-| **执行** | 加载 SPEC §5 数据合约声明的全部数据源 |
-| **记录** | shape、日期范围、列名、dtypes |
-| **PASS** | shape 与 SPEC 预期偏差 <10%；日期覆盖 SPEC 回测区间；无全 NaN 列 |
-| **常见失败** | 列名映射错误 → 检查数据源 README 的字段命名；日期格式不一致 → 统一 parse；数据缺口 → 回查 §2.1 盘点结果 |
+|---|---|
+| **执行** | 用 SPEC §4 起始日开始的 5 个交易日, 跑 RQAlphaPlusRunner.run(start=A, end=A+5d) |
+| **记录** | `BacktestResult.portfolio` 行数 / handle_bar 触发次数 (≥1) / 是否生成 1 笔以上 trade |
+| **PASS** | portfolio.shape[0] ≥ 1 (rqalpha event loop 跑通); 无异常; 数据加载无报错 |
+| **常见失败** | matrix 字段映射缺失 → 检查 SPEC §5 vs `default_mapping.yaml`; obid 不在 universe → 主 agent 调 `MatrixCatalog.suggest()`; benchmark 缺数据 → 替换或置 None |
+| **不验** | ★ NAV / sharpe / trades 数量是否合理 — 归 `/auto-strategy:align --mode full` |
 
-#### Checkpoint 2: 特征计算
-
-| 维度 | 说明 |
-|------|------|
-| **执行** | 计算 SPEC §2 定义的全部特征/因子 |
-| **记录** | 每特征分布统计 (mean / std / null% / min / max) |
-| **PASS** | 无全 NaN 特征；null% 在合理范围；数值量级与 SPEC 预期一致 |
-| **常见失败** | 全 NaN → 公式引用了不存在的列；极端值 → 单位/量纲错误；shape 不匹配 → groupby 键或 merge 键错误 |
-| **锚点验证** | 若 SPEC §4.3 有此阶段锚点 (如 IC 统计表)，与锚点数值比对，超出容忍范围 → **立即停止** (详见 `agent/skills/strategy/spec/references/intermediate_anchors.md`) |
-
-#### Checkpoint 3: 信号生成
+#### Checkpoint 2: 完整区间跑通 (代码通)
 
 | 维度 | 说明 |
-|------|------|
-| **执行** | 基于特征生成交易信号 |
-| **记录** | 换手率、自相关系数、信号分布 (多/空/平仓占比) |
-| **PASS** | 非全零/常量信号；换手率与策略类型匹配 (日频因子 <0.3, CTA 择时可更高)；信号变化频率合理 |
-| **常见失败** | 全零信号 → 阈值/边界条件逻辑错误；换手率过高 → 信号震荡检查平滑逻辑；信号延迟 → 检查 shift/lag 方向 |
-| **锚点验证** | 若 SPEC §4.3 有此阶段锚点 (如分组收益表)，与锚点比对 |
+|---|---|
+| **执行** | SPEC §4 完整起止区间, 跑 RQAlphaPlusRunner.run(constraints=BacktestConstraints.optimistic()) (CP2 用乐观无约束, 排除约束误触发掩盖代码 bug) |
+| **记录** | trades 数 / unit_net_value 起止 / 是否出现 RuntimeError / portfolio 完整覆盖区间 |
+| **PASS** | run 无异常; portfolio.index 覆盖 SPEC §4 区间 ≥95%; trades ≥ 1; nav 非全 NaN |
+| **常见失败** | order_target_percent 对未上市 / 已退市 obid 报错 → 在 handle_bar 内加 `if obid not in context.portfolio.positions and bar_dict.get(obid) is None: continue` 防御; benchmark 缺数据 → 跟 CP1 同 |
+| **不验** | ★ sharpe / cum_return / 单调性 — 归 align |
 
-#### Checkpoint 4: 回测执行
+#### Checkpoint 3: 约束模式跑通 (SPEC §7 约束按需启用)
 
 | 维度 | 说明 |
-|------|------|
-| **执行** | 用信号驱动回测引擎，生成净值曲线 |
-| **记录** | NAV 起止值、最大回撤点、关键转折日期 |
-| **PASS** | NAV 非平坦（有正常波动）；无 NaN/Inf；无单日 >50% 的异常跳变 |
-| **常见失败** | 平坦 NAV → 信号未转化为仓位，检查 position sizing；异常跳变 → 杠杆/合约乘数错误；全程亏损 → 先排除代码 bug 再考虑策略本身 |
-| **边界** | 此处**仅验证回测可运行**，Sharpe/Calmar 等指标评估属于 Phase 4 backtest 职责 |
+|---|---|
+| **执行** | 用 SPEC §7 声明的目标模式 (realistic / strict / 自定义) 再跑一次完整区间 |
+| **记录** | trades 数 vs CP2 / unit_net_value vs CP2 / 拒单原因 (rqalpha system log 抽样) |
+| **PASS** | run 无异常; trades 数 ≤ CP2 (约束生效会拒掉部分单子); BacktestConstraints 配置全部生效 (matrix 模式数据可读) |
+| **常见失败** | matrix 字段不存在 → 该 mode 降为 off; price_limit 把所有日子打成涨停 → 检查 `prev_close` 字段单位; suspension derived_zero_volume 触发率 100% → 检查 volume 字段 |
+| **不验** | ★ "约束开启后净值是否更合理" — 归 align |
 
-### 4.2 经验辅助 (第二次修复前触发)
+> **★ construct 边界**: 3 个 CP 全部仅验**结构性 (run 跑通 + BacktestResult 字段非空 + 区间覆盖) + 轻量合理性 (trades > 0 / nav 非 NaN / 约束生效)**. 与 SPEC §4 预期区间 + §4.3 锚点 + 约束开关下的数值偏差**全部归 align(full)** (走 `agent/skills/strategy/align/scripts/spec_diff.py`).
 
-当 Checkpoint 自动修复 1 次仍失败时，第二次修复前触发经验检索:
+### §4.3 经验辅助 (第二次修复前触发)
+
+当 Checkpoint 自动修复 1 次仍失败时, 第二次修复前触发经验检索:
 
 1. **触发条件**: 首次自动修复后 re-run 仍 FAIL
-2. **执行检索**: 引用 `agent/skills/strategy/experience/references/retrieval_protocol.md` 的 Subagent 调用模板，`phase="construct"`，`concern` 描述失败模式（如 "Checkpoint 2 shape mismatch: expected (2500, 384) got (2500, 200)"）
+2. **执行检索**: 引用 `agent/skills/strategy/experience/references/retrieval_protocol.md` Subagent 调用模板, `phase="construct"`, `concern` 描述失败模式
 3. **匹配到经验** → 应用建议修复
 4. **修复成功** → 摘要标注: `PASS (经验辅助: [标签] → 修复动作)`
-5. **仍失败** → AskUserQuestion，附带经验检索结果
+5. **仍失败** → AskUserQuestion, 附带经验检索结果
 6. **记录引用**: `cite_experience.py --phase construct`
 
-> 仅在"自动修复 1 次失败后"才触发 subagent，避免无谓开销。
+> 仅在"自动修复 1 次失败后"才触发 subagent, 避免无谓开销.
 
-### 4.3 构建摘要
+### §4.4 构建摘要
 
 ```
 【构建摘要】 {strategy_name}
 
-Checkpoint 1 (数据加载):  PASS — (2500×384) 2015-01-02~2025-12-31
-Checkpoint 2 (特征计算):  PASS — mean=0.02 std=1.1 null=3.2%
-Checkpoint 3 (信号生成):  PASS — 换手率=0.15 自相关=0.72
-Checkpoint 4 (回测执行):  PASS — Calmar=0.82 Sharpe=0.67
+Checkpoint 1 (短区间空跑):  PASS — 5 trading days, portfolio rows=5, handle_bar fired 5x
+Checkpoint 2 (完整跑通):    PASS — {start}~{end}, trades={N}, nav start=1.0000 end={X.XXXX}
+Checkpoint 3 (约束模式):    PASS — constraints=realistic, trades={M} (vs CP2: {N}), 拒单 {N-M} 单
 
 生成文件:
-  strategy/research/{user}/{name}/exploration/signals.py   — 信号计算
-  strategy/research/{user}/{name}/exploration/strategy.py  — 策略主逻辑
-  strategy/research/{user}/{name}/exploration/verify_no_lookahead.py — 验证脚本
+  strategy/research/{user}/{category}/{name}/exploration/strategy.py
+  strategy/research/{user}/{category}/{name}/exploration/run.py
+  strategy/research/{user}/{category}/{name}/rounds/r{N}/CONSTRUCT_LOG.md
 ```
 
-### 4.4 冒烟测试 (Smoke Test)
+### §4.5 ASK 触发点
 
-> **定位**: 施工阶段的代码可运行性验证，**不替代** Phase 3 (debug) 和 Phase 4 (backtest)。
-
-Checkpoint 1-4 逐步验证各环节输出，冒烟测试在全部 Checkpoint PASS 后执行一次**端到端全流程运行**:
-
-1. **执行**: 从数据加载到最终净值，单次完整运行全部代码
-2. **验证项** (仅检查代码健康度，不做策略评估):
-
-| 检查项 | PASS 标准 | FAIL 行动 |
-|--------|----------|----------|
-| 无运行时异常 | 全流程零 Exception | 定位报错行修复 |
-| 输出完整性 | SignalFrame / NAV 文件均已生成 | 检查缺失环节 |
-| 数值合理性 | 无 NaN/Inf 传播、收益率 ∈ [-100%, +100%] | 追踪异常值来源 |
-| 日期连续性 | 输出日期范围覆盖 SPEC 回测区间 | 检查数据加载 / 信号截断 |
-
-3. **产物**: 冒烟测试不生成独立报告，结果记录在构建摘要的末行:
-   ```
-   冒烟测试: PASS — 端到端 {T}s, 输出 {N} 行 × {M} 列, 日期 {start}~{end}
-   ```
-
-4. **边界**:
-   - 冒烟测试**不评估**策略表现 (Sharpe/Calmar/回撤等指标仅在 backtest 阶段计算和评判)
-   - 冒烟测试**不做**参数敏感性、鲁棒性、前视偏差深度检验 (属于 debug 阶段)
-   - 冒烟测试**不做**分年度/分品种细粒度归因 (属于 backtest 阶段)
-
-### 4.5 ASK 触发点
-
-- SPEC 环节实现方式有多种且影响结果 → 说明差异对表现的影响
-- 数据加载后 shape 与 SPEC 偏差 >10% → 实际 vs 预期，可能原因
-- 复用组件接口不完全匹配 → 覆盖率，改现有 vs 新写
-- SPEC 未定义的边界情况 → 场景和影响，可选方案
-- 计算复杂度超出本机能力 → 预估耗时、云端选项（详见 §2.3 Level 3）
+- SPEC §3 信号实现方式有多种且影响结果 → 列 2-3 方案差异
+- 数据加载后 universe 覆盖率 <95% → 实际 vs SPEC, 排除还是替代
+- SPEC §7 某约束 matrix 字段不存在 → AskUser 选: mode 降级 `off` 接受偏差 / 接入数据 / 跳过该约束
+- SPEC §8 下单 API 与策略性质不匹配 (例: 配 `order_target_percent` 但策略要按手数) → 提示改 SPEC §8
+- 计算复杂度超本机能力 (单次 >30min) → 检查 history_bars 调用频次 / 减小 universe
 
 ---
 
-## §5 下一步路由
+## §5 rqalpha 参数暴露面 (RQAlphaPlusRunner.run kwargs 索引)
 
-construct 完成（构建摘要 + 冒烟测试 PASS）后，自动进入下一阶段:
+RQAlphaPlusRunner.run 命名暴露 ~24 个常用参数 (覆盖 rqalpha 总 ~60 项的 40%); 其余通过 `extra_config` / `extra_mods` 透传任意字段.
+
+| 类别 | 参数 | 说明 |
+|---|---|---|
+| 区间/资金 | `start_date / end_date / initial_cash / stock_starting_cash / future_starting_cash / init_positions` | 区间, 主账户初始资金, 分账户, 初始持仓 |
+| 基准/universe | `benchmark / universe` | 基准 obid + universe 限定 |
+| 撮合 (sys_simulation) | `frequency / matching_type / slippage_model` | 频率 / 撮合方式 (current_bar/vwap/next_bar) / 滑点模型 (PriceRatio/TickSize) |
+| 成本 (sys_transaction_cost) | `commission_multiplier / tax_multiplier` | 佣金 / 印花税 乘数 |
+| 账户 (sys_accounts) | `stock_t1 / dividend_reinvestment / validate_cash` | T+1 开关 / 分红再投资 / 现金风控 (做空时关) |
+| 输出 (sys_analyser) | `strategy_name / output_file / report_save_path / log_level / plot / plot_save_file` | 报告名 / 结果 pickle / CSV 报告目录 / 日志级 / 图 |
+| 数据合约 | `matrix_root / stock_fields / index_fields / listed_date_mapping` | matrix 根 + 字段映射覆盖 |
+| 回测约束 | `constraints` | BacktestConstraints 实例 (含 7 项约束) |
+| 逃生口 | `extra_config / extra_mods` | 透传任意 rqalpha config / mod 字段 |
+
+**未直接暴露但可通过 extra_mods 透传的常用项** (用例罕见时):
+- `sys_accounts`: financing_rate / futures_settlement_price_type / auto_switch_order_value / validate_stock_position / validate_future_position
+- `sys_simulation`: signal (信号模式跳撮合直接成交) / liquidity_limit (tick) / management_fee
+- `sys_transaction_cost`: cn_stock_min_commission / pit_tax
+- `sys_risk`: validate_price / validate_is_trading / validate_self_trade
+- `base`: margin_multiplier / round_price / future_info / forced_liquidation / custom_trading_days_a_year
+- `extra`: enable_profiler / context_vars / log_file / locale
+
+例: 期货策略关 stock_t1 同时改保证金乘数:
+```python
+result = strat.run(
+    ...,
+    stock_t1=False,
+    extra_config={"base": {"margin_multiplier": 1.5}},
+    extra_mods={"sys_risk": {"validate_cash": False}},
+)
+```
+
+---
+
+## §6 下一步路由
+
+construct 完成 (CP 1-3 全 PASS) 后, 自动进入下一阶段:
 
 | 下一步 | 条件 | 说明 |
-|--------|------|------|
-| `/auto-strategy:debug` | 默认 | 代码验证: 前视偏差深度检验、参数敏感性、边界条件 |
-| `/auto-strategy:backtest` | 用户跳过 debug | 构建摘要标注"未经 debug 验证" |
+|---|---|---|
+| `/auto-strategy:backtest` | 默认 | 完整回测 (Phase 3): 跑 SPEC §4 区间, 输出 sharpe / maxdd / turnover / 分年度 + 业务嗅探 |
+| `/auto-strategy:align --mode full` | 研报复现 (条件触发) | 数值对账: 跑 RQAlphaPlusRunner 后与 SPEC §4 预期 + §4.3 锚点对比, 4 层归因 |
 
-> **重要**: construct 的 Checkpoint 4 和冒烟测试仅验证代码可运行且输出合理，**不构成策略有效性的判断依据**。策略表现评估必须经过 debug 验证 + backtest 完整回测。
+> **完整流程**: construct → backtest → align → standard. construct CP1-3 仅验代码可跑通 + BacktestResult 结构合规, **不构成策略有效性判断**. 前视防御由 rqalpha 事件驱动 + history_bars 物理切片 + StrategyBase 0 数据耦合保证. 数值对账归 align(full).

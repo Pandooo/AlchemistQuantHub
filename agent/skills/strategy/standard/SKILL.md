@@ -24,7 +24,7 @@ data_env:
   origin: any                       # research_replication | self_research
 ---
 
-# /auto-strategy:standard — 策略标准化入库 (Phase 5)
+# /auto-strategy:standard — 策略标准化入库 (Phase 4)
 
 > **核心定位**: 把已通过验证的策略冻结为不可变 standard 版本 + 接入数据维护管线 + 进入 cache 第三层 + 注册定时跑批. **不是简单归档**, 是把策略真正"上架"为持续生产 NAV 的资产.
 >
@@ -60,9 +60,9 @@ data_env:
 
 - ✅ `strategy/research/_path_index.yaml` 中存在该策略
 - ✅ `strategy.py` 实现了 `quant_core.strategy.strategy_base.StrategyBase` 子类 + 完整 RQAlphaPlus 生命周期 (`init` / `before_trading` / `handle_bar` / `after_trading`)
-- ✅ `matrix_inputs` + `cache_inputs` 数据就绪 (`auto-data-ops` subagent 自检 PASS)
+- ✅ `matrix_inputs` + `cache_inputs` 数据就绪 (主 agent 调 `MatrixCatalog.get_by_field()` 自检 PASS; 大批量需求可委派 auto-data-ops 做 read-only 盘点)
+- ✅ `rounds/r{N}/CONSTRUCT_LOG.md` 存在 + 总体 PASS (CP1-3 全 PASS)
 - ✅ `rounds/r{N}/BACKTEST_REPORT.md` 存在 + `_metadata.json.phases.backtest = "passed"`
-- ✅ `rounds/r{N}/DEBUG_REPORT.md` 存在 + 7/7 PASS (或用户授权跳过, 标注 `audit_status: debug_skipped`)
 
 ### 2.2 research_replication 额外前置
 
@@ -74,7 +74,7 @@ data_env:
 |------|------|
 | matrix / 因子 cache 缺失 | 路由 `/auto-data:matrix-build` 或 `/auto-factor:standard` 先准备 |
 | backtest 未跑 | 拒绝标准化, 路由 `/auto-strategy:backtest` |
-| debug 未通过 | AskUserQuestion: 修复 vs 跳过 (标注 audit_status) |
+| construct CP 未通过 | AskUserQuestion: 修复 vs 跳过 (标注 audit_status: construct_skipped) |
 | align 差距 > 5% (research_replication) | 拒绝, 路由 `/auto-strategy:align(full)` 复审 |
 
 ---
@@ -281,7 +281,7 @@ gateway cron (每日 21:30, 在 factor cron 21:00 之后, 等因子 score 完整
   3. 调 strategy.py main() (传入环境变量) 跑增量
   4. 增量结果 append 到 cache
   5. 重算 attribution (基于完整时间序列)
-  6. emit RunRecord 落 .platform/run_records/
+  6. emit 结果对象 落 .data/cache/<user>_<module>_<name>/
 ```
 
 ---
@@ -380,7 +380,7 @@ strategies:
 | metrics 缺字段 | AskUser: 重跑 backtest 补 vs 标注缺失继续 |
 | 已有同 strategy_code 的 v{N} | AskUser: bump major / minor / patch |
 | tags.yaml category 推断不确定 | AskUser: 列候选让用户选 |
-| audit_status: debug_skipped | 标注 + 提示"未经 debug 验证, 慎用" |
+| audit_status: construct_skipped | 标注 + 提示 "construct CP1-3 未跑通, 慎用" |
 
 ---
 
@@ -420,7 +420,7 @@ strategies:
 
 - ❌ **手工 cp / mv / Edit 文件** 完成标准化 (必须走 standardize.py)
 - ❌ **跳过 verify_standard.py** 直接发布
-- ❌ **debug 未通过 + research_replication 路径强行标准化** (必须用户授权 audit_status: debug_skipped)
+- ❌ **construct CP1-3 未通过 + research_replication 路径强行标准化** (必须用户授权 audit_status: construct_skipped)
 - ❌ **子策略独立成 standard 包** (必须随主策略打包)
 - ❌ **incremental_ready=false 策略无人工授权直接入管线**
 - ❌ **修改已发布 v{N}** (必须 bump v{N+1}, 历史版本不可变)

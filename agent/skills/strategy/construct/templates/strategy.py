@@ -23,7 +23,6 @@ from quant_core.strategy.strategy_base import StrategyBase
 from quant_core.strategy.weight_frame import WeightFrame
 from quant_core.data.adapter import MatrixAdapter, CacheWriter
 from quant_core.data.universe import Universe
-from quant_core.runtime import RunRecord, TaskState
 
 # ── SPEC §4 默认 + 环境变量覆盖 (data_pipeline 增量扩展使用) ──
 START_YEAR = int(os.environ.get("AQH_STRATEGY_START_YEAR", "2014"))
@@ -153,7 +152,7 @@ class Strategy(StrategyBase):
 
 
 def main():
-    """端到端跑一遍: 加载因子 cache → 跑回测 → 落 NavFrame + RunRecord.
+    """端到端跑一遍: 加载因子 cache → 跑回测 → 落 NavFrame + 结果对象.
 
     禁止: 在本函数里直接出图. 出图在 backtest skill (post_backtest.py) 完成.
     本函数仅负责执行 RQAlphaPlusRunner + 落 NavFrame.parquet 到 cache.
@@ -161,13 +160,13 @@ def main():
     from quant_core.strategy import RQAlphaPlusRunner
     from quant_core.strategy.weight_frame import WeightFrame
 
-    record = RunRecord(
+    record = 结果对象(
         runner="strategy_construct",
         version="2.0",
         core_version="1.0.0a6",
         inputs_hash="...",   # SPEC + factor cache hash
         outputs_path=str(Path(__file__).parent),
-        status=TaskState.RUNNING,
+        status=running,
     )
     record.lineage["data_sources"] = [m[0] for m in Strategy.matrix_inputs]
     record.lineage["parent_factors"] = [c.factor_name for c in Strategy.cache_inputs]
@@ -186,7 +185,7 @@ def main():
         benchmark=benchmark,
         start=EVAL_START,
         end=EVAL_END,
-        emit_record=False,  # 由本函数 emit
+        # 由本函数 emit
     )
 
     # 落 cache
@@ -194,13 +193,12 @@ def main():
         user=Strategy.author,
         module="strategy",
         name=Path(__file__).parent.parent.name,
-        run_record=record,
-    )
+)
     cw.write_indicator("nav", nav_frame.nav)
     cw.write_indicator("returns", nav_frame.returns)
     cw.write_indicator("positions", nav_frame.positions)
 
-    record.status = TaskState.SUCCEEDED
+    record.status = succeeded
     cw.finalize()
     record.write(".platform")
 

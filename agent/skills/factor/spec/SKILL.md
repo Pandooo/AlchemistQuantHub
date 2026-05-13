@@ -25,9 +25,30 @@ skip-allowed: false  # 入口阶段, 不可跳过
 
 ---
 
-## 一、前置准备（SPEC 编写前）
+## §0 SPEC.md 与 quant_core.factor 的强对齐 (本 skill 设计基础)
 
-### 1.1 目录定位
+SPEC.md 是 factor.py 的"合约文件" — **它的每个字段最终落地到 `quant_core.factor` 提供的某个 API**, 不是自由作文. 对齐关系如下:
+
+| SPEC 字段 | quant_core.factor 落点 | 校验脚本 |
+|---|---|---|
+| §2.1 header **factor_code / factor_name / author / version / category / market / frequency / description** | `BaseFactor.{factor_code/factor_name/...}` 8 个 class 字段 (`legacy.py`) | `validate_spec.py` 结构校验 + `validate_factor()` 代码校验 |
+| §2.6 周期参数 `BaseFactor.frequency` | `execute_factor` 内部 `_filter_rebal_dates` 自动过滤调仓日 (`execute.py`) | quant_core 内置 |
+| §5 数据合约的字段名 + matrix 名 | `Dependency(field, window)` (`legacy.py`) + `MatrixAdapter.get_matrix(matrix_name)` (`data.adapter`) | `validate_spec.py` matrix 引用存在性 |
+| §3 信号定义的公式 | `Factor.calc(self, data)` 实现 (calc 签名严格, `validators._validate_class` 检查) | `validate_factor()` |
+| §4 回测区间 + 预期 IC/IR/年化 | `FactorRunner.run(start, end, horizons, n_groups)` (`runner.py`) → `FactorResult` | `spec_diff.py` 与实测对比 |
+| §4.3 中间锚点 | `FactorResult.{ic, ir, groups, metrics}` 字段值 | **`align/scripts/spec_diff.py` 区间判定 (仅 align(full), construct 不验)** |
+| §6 前视清单 | `BaseFactor.calc` 内部 + `Dependency.window` lookback anchor 保证 | `validate_factor()` 代码合规 (AST 扫 .shift 负数 / bfill / merge) + backtest 业务嗅探 (单调性 / 极端 IC/Sharpe SUSPECT) |
+| factor.py 加载 | `load_factor_class(file_path)` (`registry.py`) | scaffold.py / run_checkpoints.py / spec_diff.py 入口 |
+| 因子发现 (research + standard) | `FactorRegistry().discover()` (`registry.py`) — research 走动态扫盘, standard 走 `factor/standard/catalog.yaml` | spec §1.2 因子族检测 + standard skill rebuild_catalog |
+| factor.py 模板 | `DEFAULT_TEMPLATE / render_default_template` (`templates.py`) | scaffold.py 渲染 |
+
+**铁律**: SPEC 写完 ≠ 写完, 必须能通过 `validate_spec.py` (SPEC 文档合规) + `validate_factor.py` 风格的 quant_core 代码合规, 后续 scaffold 渲染的 factor.py 才合规.
+
+---
+
+## §1 前置准备 (SPEC 编写前)
+
+### §1.1 目录定位
 
 SPEC 创建前确认因子作者用户，据此确定目录位置：
 
@@ -49,14 +70,23 @@ SPEC 创建前确认因子作者用户，据此确定目录位置：
 
 > **literature 与研究阶段解耦**: 文献池只负责"这篇研报是否在研究队列里 (triage/research/discard 三态)", **不**记录"基于该研报的因子目前处于什么研究阶段 (researching/archived/paused 等)"。research 是否真正发生由 `factor/research/<name>/` 目录的存在性反映, 不在文献池冗余。
 
-### 1.2 因子族检测
+### §1.2 因子族检测 (走 FactorRegistry 动态发现)
 
-SPEC 创建时检查是否属于已有因子族：
+SPEC 创建时检查是否属于已有因子族, **走 `quant_core.factor.FactorRegistry` 动态发现**, 不依赖手工维护的 `_path_index.yaml`:
 
-1. 读取 `factor/research/_path_index.yaml` 获取全部因子列表
-2. 在 `factor/research/` 下 grep SPEC.md 的"作者/机构"字段，匹配同作者或同机构因子
-3. 发现同系列 → 读取已有 SPEC 参数、`quant_core/factor/ops/` 共享算子，列出参数对比
-4. AskUserQuestion: "检测到同系列 {factors}，共享参数取值为 {对比}，本因子是否沿用？"
+```python
+from quant_core.factor import FactorRegistry
+
+reg = FactorRegistry()
+reg.discover(refresh=True)  # 扫 factor/research/ + factor/standard/
+existing = reg.list_factors()  # 返 [FactorEntry(factor_code, factor_name, category, source, user, path, factor_cls), ...]
+```
+
+**步骤**:
+1. 从 `existing` 按 source=research / standard 分类
+2. 按 SPEC §0 来源报告的"机构"字段 + `existing[i].path` 下 SPEC.md 的"作者/机构"字段, 匹配同作者/同机构因子
+3. 发现同系列 → 读对应 `existing[i].path` 的 SPEC 参数 + `quant_core/factor/ops/` 共享算子, 列出参数对比
+4. AskUserQuestion: "检测到同系列 {factors}, 共享参数取值为 {对比}, 本因子是否沿用?"
 
 **缺失参数处理**:
 - 同系列有该参数 → 引用并标注"沿用系列值"
@@ -65,75 +95,68 @@ SPEC 创建时检查是否属于已有因子族：
 
 确认后在 SPEC header 标注 `> **因子族**: {family_id}`。
 
-### 1.3 历史经验检索（不可跳过）
+> **派生索引维护**: `factor/standard/catalog.yaml` 由 `FactorRegistry.rebuild_catalog()` 自动维护 (在 standard skill 完稿时调用). research 因子**无独立索引文件** — `_path_index.yaml` 范式已废弃, 走 `FactorRegistry.discover()` 动态扫盘.
+
+### §1.3 历史经验检索（不可跳过）
 
 每次执行 spec skill 时，必须在编写 SPEC 前检索历史经验库，将相关经验前置注入。
 
 **检索流程**:
 
 1. **提取因子特征**: 从用户输入/研报中提取因子类型、资产类型、关键技术手段、数据源
-2. **执行检索**: 引用 `skills/factor/experience/references/retrieval_protocol.md` 中的 Subagent 调用模板，传入 `phase="spec"` + `concern`: 因子特征关键词
+2. **执行检索**: 引用 `agent/plugins/auto-factor/skills/experience/references/retrieval_protocol.md` 中的 Subagent 调用模板，传入 `phase="spec"` + `concern`: 因子特征关键词
 3. **审阅结果**: 主进程过滤弱匹配
 4. **内联注入**: 将相关经验以 `[历史经验]` 标注注入 SPEC 对应章节:
    - 失败经验 → §6 前视偏差清单
    - 成功经验 → §3 信号定义 / §5 数据合约
    - 理论经验 → §1 经济逻辑
 
-   ```markdown
-   > [历史经验] **[PIT面板]** — 基本面因子必须用 merge_asof(direction='backward') 构建 PIT 面板
-   > 来源: pit_panel_merge_asof | 类别: 成功经验
-   ```
-
 5. **SPEC 末尾汇总**: 追加 `## 历史经验` 汇总表（标签/类别/注入位置/建议）
 6. **记录引用**: 调用 `cite_experience.py`; 无匹配时记录检索范围和扫描条数
 
-> **AQH 当前状态**: experience skill 与经验库 `.data/experience/` 尚未迁入 (M2+ 计划)。检索流程在经验库就绪后立即生效。
+### §1.4 配套工具
+
+| 工具 | 用途 | 用法 |
+|------|------|------|
+| `scripts/validate_spec.py` | 结构合规校验 (必填章节齐 + BaseFactor 8 字段齐 + 📖/[假设] 标注规范 + §4.3 锚点存在性 + 来源类型一致性 + 数据合约引用 matrix 校验) — 不验数值, 仅验结构 | `.venv/bin/python3 agent/skills/factor/spec/scripts/validate_spec.py factor/research/{user}/{name}/SPEC.md` |
+| `scripts/post_spec_check.py` | §4.1 强制回检 (8 类深度内容检查: 摘录页码 + 参数跨章节一致 + 预期数值范围 + 锚点页码 + 数据合约/信号一致 + 前视清单覆盖 + 暂停/废弃一致 + §5 字段语义 Task C 验证) | `.venv/bin/python3 agent/skills/factor/spec/scripts/post_spec_check.py factor/research/{user}/{name}/SPEC.md` |
+
+> 退出码: 0=PASS / 1=路径错 / 2=FAIL / 3=PASS_WITH_WARN. `--strict` 模式 WARN 也算失败.
+
+### §1.5 ★ 数据子助理 (auto-data-ops) 委派 — Task A 盘点 + Task C 语义验证
+
+讨论数据需求时优先匹配本地缓存. **数据结构随管线迭代频繁变化** — 主 agent 不得预设数据源列表 / 路径结构 / 字段名 / 分区方式. 委派 auto-data-ops subagent 现场探索 (Read-only).
+
+**默认路径**: 单字段 / 少量需求, 主 agent 直接调 `quant_core.data.adapter.MatrixCatalog.get_by_field(...)` 现场查, 不委派.
+
+**委派 auto-data-ops** 两种任务:
+
+| 任务 | 触发 | 子任务输入 | 返回 |
+|---|---|---|---|
+| **Task A 数据可用性盘点** | SPEC §5 数据需求 ≥ 6 项 / 多源混合 / 上下文压力大 | 需求清单 (资产/字段/频率/区间/口径) | 每项 HIT / PARTIAL / MISS + 补齐源建议 |
+| **Task C 字段语义 sample 验证** ⭐ | SPEC §5 含切片字段 (e.g. `con_year=base` / `standard=9` / `enddate.month=12`) **或** 切换数据源 (Wind→gogoal 类) | (matrix_name + SPEC §3 描述 + 1-2 个 sample) | 对每个 sample: matrix 值 / raw 同条件全行 / 切片推断 / 语义判定 ✅⚠️❌ |
+
+**调用模板** — 用 Agent 工具 + `subagent_type="auto-data-ops"`, 描述任务类型 (A 或 C) + 输入. **不要在 AskUser 选项里列固定源名/路径示例**, 由 subagent 动态给出.
+
+**主 agent 消化**:
+- Task A: HIT → 写入 SPEC §5; PARTIAL → AskUser 确认补齐; MISS → AskUser 选源 → `/auto-data:{源}` 落数据 → 复验
+- Task C: ✅ → SPEC §5 末尾追加"语义验证记录"; ⚠️/❌ → AskUser: 改 SPEC §3 描述 vs 重 build matrix
+
+**Task C 历史教训**: analyst_forecast_bias 误把 gogoal `con_year=base_year` 当 FY0 (实际是 `con_year=con_date.year`), β 系数反向, 一直到 construct 才发现. 若 spec 阶段委派 Task C 抽 1 个 (stock, date) 样本对照, 一次即可定位.
+
+**已知限制维护**: subagent 反馈某数据集缺预期字段/频率 → 在对应数据集 README "已知限制"章节追加一行.
 
 ---
 
-## 二、SPEC 规范（文件格式与内容要求）
+## §2 SPEC 文件规范 (文件格式与内容要求)
 
-### 2.1 标题格式
+### §2.1 标题格式 (与 BaseFactor 注册字段一一对应)
 
-```markdown
-# SPEC — {factor_name}
+SPEC header 必填 8 字段, 与 `quant_core.factor.legacy.BaseFactor` 子类的 8 个 class 字段 (factor_code / factor_name / author / version / category / market / frequency / description) **强制一一对应**. construct skill `scaffold.py` 直接从 header 提取生成 factor.py, 零手工翻译.
 
-> **用途**：人与助理在动代码之前对齐逻辑的"合约文件"。
-> **因子模式**: 单因子 / 多因子          ← 可选; 一篇研报含多个独立子因子填"多因子"; 省略即单因子
-> **资产类型**: 股票 / 商品期货 / 债券 / 可转债 / 基金 / 多资产    ← 按实际填写（指数按底层资产归类）
-> **来源类型**: research_replication / matrix_derived  ← research_replication=研报复现; matrix_derived=基于matrix公式直接衍生
-> **来源报告**: {报告简称}（{机构}）    ← 研报复现必须; 自研/衍生不需要
-> **文献ID**: {doc_id}                 ← 研报复现必须; 从 prompt 参数透传, 用于 literature↔research 双向溯源
-> **因子族**: {family_id}              ← 可选; 同机构系列研报标注
-```
+**模板**: `templates/spec_header.md` — 含完整 markdown 块 + 命名规则 + 单/多因子模式说明.
 
-> **命名规则**: `factor_name` 使用 snake_case（蛇形命名），全小写英文+下划线，如 `relative_pricing_factor`、`crowding_warning`。
-
-#### 子因子命名（多因子模式必填）
-
-当 `因子模式` 为 `多因子` 时，SPEC 必须在正文中**预先列出所有子因子的英文标识符**，以确保归档后 `index.yaml` 的 `children` 字段命名统一。
-
-规则：
-1. **在 SPEC 因子定义章节**（通常 §2 或 §3）列出子因子清单表，每项包含 `英文标识 | 中文名 | 类型`
-2. 英文标识使用 snake_case，与归档后 `results/factors/{name}/` 的目录名一致
-3. 代码中创建子目录时必须使用 SPEC 中定义的标识符，禁止临时起名
-
-示例：
-```markdown
-> **因子模式**: 多因子
-
-### §2.3 子因子清单
-
-| 标识符 | 中文名 | 类型 | 说明 |
-|--------|--------|------|------|
-| `chip_distri_pg` | 获利盘比例 | factor | 筹码分布类-PG |
-| `chip_distri_tl` | 套牢盘比例 | factor | 筹码分布类-TL |
-| `turnover_decomp` | 换手分解因子 | factor | 异质信念类 |
-```
-
-> **为什么必须预定义**: 归档后 `index.yaml` 会自动扫描 `results/factors/` 目录生成 `children` 字段。如果代码中的目录名与 SPEC 不一致，会导致 children 标识符无法与 SPEC 对应、Web 前端展示缺少中文名。
-
-### 2.2 必填章节
+### §2.2 必填章节
 
 | SPEC 章节 | 内容 | AI行为 |
 |------|------|--------|
@@ -146,34 +169,17 @@ SPEC 创建时检查是否属于已有因子族：
 | §5 数据合约 | 每步 input shape → output shape | 用现有数据验证 shape 预期 |
 | §6 前视偏差清单 | 逐项列举泄露点 | 基于信号定义自动生成 |
 
-### 2.3 来源章节格式（研报复现，SPEC §0）
+### §2.3 来源章节格式 (研报复现, SPEC §0)
 
-```markdown
-## 来源
-- **报告标题**: {title}
-- **中文名**: {中文简称}     ← 用于显示和检索的中文标签
-- **文献ID**: {doc_id}     ← 从 prompt 参数透传
-- **作者/机构**: {author}
-- **地址**: {PDF/URL}
-- **复现起止时间**: {YYYY-MM-DD} ~ {YYYY-MM-DD}
-- **关键章节摘录**:
-  - 第X页 (§N): {摘录}
-  - 第Y页 (表M): {摘录}
-- **暂停推进**: 否          ← 是/否; 数据不足等导致无法继续时标"是"
-- **暂停原因**: —           ← 暂停时必须写明具体原因
-- **是否废弃**: 否          ← 可选字段; 研究已终止且不会恢复时标"是"
-- **废弃原因**: —           ← 废弃时必须写明具体原因
-```
+研报复现因子 SPEC.md 必填 `## 来源` 章节 (报告标题 / 文献 ID / 作者 / 地址 / 复现起止 / 关键摘录 / 暂停 / 废弃状态). 自研 / matrix_derived 因子标注 "自研" 或 "matrix 衍生" 即可.
 
-> **暂停 vs 废弃**：暂停 (paused) 是临时阻塞，条件解除后可恢复；废弃 (abandoned) 是永久终止。同一因子不应同时标两者，abandoned 优先。
+**模板**: `templates/source_block.md` — 含完整 markdown 块 + 暂停/废弃语义 + literature 解耦说明.
 
-> **状态变更规则**:
-> - `§5 数据合约` 发现数据缺口无法短期解决 → `暂停推进: 是`
-> - 多轮回测仍显著偏离论文且无修复路径 → `是否废弃: 是`
->
-> **literature 解耦**: 因子的暂停/废弃状态**只**记录在本 SPEC.md 头部, **不**回写到文献池. 文献池仅追踪研报本身在研究队列中的位置 (triage/research/discard), 与具体因子的研究进度解耦. 若整篇研报判定为"无价值不再追", 则单独调 `PoolManager().discard_from_any(doc_id, reason)` 把研报本身丢进 discard 池.
+**状态变更触发**:
+- `§5 数据合约` 发现数据缺口无法短期解决 → `暂停推进: 是`
+- 多轮回测仍显著偏离论文且无修复路径 → `是否废弃: 是`
 
-### 2.4 来源溯源标注（研报复现必须）
+### §2.4 来源溯源标注（研报复现必须）
 
 SPEC 中每个来自原文的参数值、公式、设计决策都必须标注出处，区分"原文规定"和"实现者补充"。
 
@@ -186,79 +192,128 @@ SPEC 中每个来自原文的参数值、公式、设计决策都必须标注出
 | `min_list_days` | 交易日 | 新股最短上市天数 | 180 | >0 | [假设] 原文未指定 |
 ```
 
-### 2.5 中间验证锚点（研报复现必须）
+### §2.5 中间验证锚点（研报复现必须）
 
-研报复现要求 SPEC §4.3 嵌入原文表格数值作为中间锚点，在 construct/debug 各 checkpoint 阶段做逐级对齐，避免只在终态回测才发现链路偏差。
+研报复现要求 SPEC §4.3 嵌入原文表格数值作为中间锚点 (e.g. 单期回归 β / R² / 系数 t 值), 作为终态回测之外的多层验证证据.
+
+**★ 锚点验证阶段归属** (本次约束):
+- ❌ spec / construct skill **不验**锚点数值 (construct 仅验代码可跑通 + FactorResult 结构合规)
+- ✅ align(full) skill **统一对账**锚点 — 走 `agent/skills/factor/align/scripts/spec_diff.py` 跑 FactorRunner 后与 SPEC §4.3 + §4 预期区间一并对比
+
+**为什么**: construct 不对结果数值负责. 若锚点在 construct 阶段就 stop, 会因数据源差异 / 实现细节差异等非代码 bug 反复 abort. align(full) 一次性归因 (`[DATA]` / `[IMPLICIT]` / `[CODE]` 等), 是数值偏离的唯一仲裁点.
 
 **完整规范**: 详见 `skills/factor/spec/references/intermediate_anchors.md` (M2+ 计划补充)。
 
-### 2.6 周期参数引导
+### §2.6 周期参数引导 (与 BaseFactor.frequency 互补)
 
-因子中的定期维护操作各有独立周期，必须逐一确认：
+`BaseFactor.frequency` (§2.1 header) 只覆盖 **因子值刷新周期** (D/W/M/Q/Y, quant_core.factor.execute_factor 据此过滤调仓日). 其他三个周期需在 SPEC §2 参数表中单独列出 (BaseFactor 不直接支持, 由 backtest/strategy 阶段消费):
 
-| 周期类型 | 示例 |
-|---------|------|
-| 调仓周期 | 每根bar/日度/周度/月度 |
-| 品种筛选更新周期 | 月末更新、季度更新 |
-| 因子值刷新周期 | 每日滚动/月末快照 |
-| 资金再平衡周期 | 与调仓同步/独立月度 |
+| 周期类型 | 归属 | 示例 |
+|---------|------|------|
+| **因子值刷新周期** | `BaseFactor.frequency` (header 字段) | `D`/`W`/`M`/`Q`/`Y` — runner 自动 filter |
+| 调仓周期 | SPEC §2 参数 `rebal_period` | 每根 bar / 日度 / 周度 / 月度 — backtest skill 消费 |
+| 品种筛选更新周期 | SPEC §2 参数 `universe_refresh` | 月末更新 / 季度更新 — strategy skill 消费 |
+| 资金再平衡周期 | SPEC §2 参数 `cash_rebalance` | 与调仓同步 / 独立月度 — strategy skill 消费 |
 
-原文/用户未说明更新周期 → 必须 AskUserQuestion 追问。不同周期间的时序关系也需明确。
+**规则**:
+- 因子值刷新周期 = 调仓周期 (最常见) → header `frequency=M` + 参数表 `rebal_period=月度` 一致填写
+- 因子值刷新 ≠ 调仓 (如周度刷新月度调仓) → 二者独立填写, 在 §3 信号定义中明确时序对齐
+- 原文/用户未说明任一周期 → 必须 AskUserQuestion 追问 (不同周期间的时序关系也需明确)
 
 ---
 
-## 三、对话引导（编写过程中）
+### §2.7 多因子声明 (条件触发, 多因子模式必填)
 
-### 3.1 数据缓存优先
+**触发**: 单 factor.py 内含 ≥ 2 个 Factor 类 (e.g. 一篇研报多子因子 / 对照实验 / 参数化变体).
 
-讨论数据需求时优先匹配本地缓存。**数据结构随管线迭代频繁变化**——主 agent 不得预设任何数据源列表、路径结构、字段名、分区方式或源间分工假设。这些信息**完全由 `auto-data-ops` subagent 现场探索得出**，主 agent 只负责描述需求和消化返回结果。
+**模板**: `templates/multi_factor_declaration.md`. 触发时复制模板到 SPEC §2.7 + 填写每个 Factor 类的 (类名 / factor_code / factor_name / category / frequency / description).
 
-**委派 auto-data-ops subagent** (Agent 工具, `subagent_type="auto-data-ops"`):
+**核心约束** (详见模板):
+- 主类必须命名为 `Factor` (与 header 8 字段对应)
+- 各 Factor 共享 author / market, factor_code 全局唯一
 
-调用模板 (不要贴实际路径示例, 避免锚定偏差):
+### §2.8 matrix-derived 因子声明 (条件触发)
 
+**matrix_derived 因子判定规则** (三条同时满足):
+
+1. **角色**: 是被**终端因子** (research_replication / self_built) 引用的**中间数据处理过程**, 不是流程末端的最终产物
+2. **本质**: 对一批**宽表数据**做**因子化** (横截面降维打分), 输出 (date × symbol) 单一指标矩阵; 数据源限于 `.data/matrix/` 或 `.data/cache/` 中正常维护的宽表
+3. **目标**: 不是研报核心结论或人工期望构建的最终产物 — 单独评估时不构成独立研究目标 (e.g. "中性化版本" / "winsorize 截面" / "高频日聚合 indicator" 是 matrix_derived; "复现这个研报因子" 不是, 即便实现上有变形也归 research_replication)
+
+**典型场景**:
+- 中性化 (raw factor + industry + log_mv → OLS 残差)
+- 截面 winsorize ±3σ
+- 多 raw matrix 加权聚合 (e.g. 1min OHLCV → daily 高频指标)
+- 历史指标多窗口聚合 (e.g. 衰减加权)
+
+**反例 (不是 matrix_derived)**:
+- 研报核心因子复现 → `research_replication` (即便依赖多个 matrix)
+- 自研创新因子 → `self_built`
+- 任何作为终端产物用于回测/策略评估的因子, 即便公式形态简单
+
+**触发**: 任一 Factor 类 `origin = "matrix_derived"`, 或 research_replication 主因子的 Dependency 引用其他 factor_code.
+
+**模板**: `templates/matrix_derived_declaration.md`. 触发时复制模板到 SPEC §2.8 + 列出:
+- §2.8.1 因子组清单 (组名 / 因子数 / 类型 / 上游依赖 / 下游消费方)
+- §2.8.2 因子明细 (每个含 factor_code / 公式 / 依赖 / frequency / 下游消费方 / 锚点值 optional)
+- §2.8.3 容忍度声明 (optional, 默认 matrix_derived IC ±2% / IR ±0.5)
+
+**强制回检** (`validate_spec.py:check_matrix_derived_declaration`):
+- factor.py 中存在 `origin = "matrix_derived"` 的 Factor 类 → 强制 SPEC 必须有 §2.8
+- §2.8 列出的 matrix_derived factor_code 必须在 factor.py 中实际存在
+- 锚点值字段 optional — 原文有则录, 没有则空
+
+**与下游 skill 的关系**:
+- backtest: FactorRunner 自动按 Dependency 拓扑排序, matrix_derived 上游先跑, score 落 `rounds/r[N]/factors/<FC>/`
+- align: §3.1 锚点对账兼容 matrix_derived, 容忍度差异化 (research_replication 严格 / matrix_derived 宽松)
+- standard: matrix_derived 与 research_replication 同流程入库, 拆散为独立 `<cat>/<factor_code_lower>/` 目录
+
+### §2.9 数据源切换对照表 (条件触发, research_replication + 切换源时必填)
+
+**触发**: SPEC 来源类型 = `research_replication` 且实际数据源 ≠ 原研报数据源 (单数据源同源复现无需本段).
+
+**模板**: `templates/data_source_switch.md`. 触发时复制模板到 SPEC §5 子段 + 填写 (原字段 / 实际字段 / 语义差异 / 影响评估).
+
+**为什么必填**: 数据源差异是 align 阶段差距归因最大变量, 提前列差异避免 backtest/align 时从头猜.
+
+## §3 对话引导 (SPEC 编写过程中)
+
+### §3.1 代码方向 vs 库默认 显式声明 (强制)
+
+SPEC §3 信号定义中, 凡涉及 "排序方向 / 分组顺序 / 取负号 / 反向操作", **必须显式声明与 pandas/numpy 库默认的关系**, 避免代码踩坑.
+
+| 场景 | SPEC 默认描述 | pandas/numpy 默认 | 必须显式声明 |
+|---|---|---|---|
+| 分组 (`pd.qcut`) | "组 0 = 因子最大 (多头)" | 升序 (组 0 = 最小) | `code: N_GROUPS - 1 - pd.qcut(sig, N_GROUPS, labels=False)` |
+| 排名 (`rank`) | "排名 1 = 因子最大" | 升序 (rank 1 = 最小) | `code: rank(ascending=False)` 或 `len(x) - rank(x) + 1` |
+| 符号 (因子值取负) | "因子 = -(预测偏差)" | 自然方向 | `code: -predicted_value` |
+| pct_change | "T 月信号 → T+1 月收益" | 当期收益 (无 shift) | `code: returns.shift(-1)` |
+
+**SPEC 写法**: 在 §3 信号定义末尾加"方向声明"小段, 直接给伪代码 + 与库默认对照:
+
+```markdown
+### §3.X 代码方向声明 (实现时必须显式)
+
+- 分组方向: SPEC 组 0 = 多头 (因子最大). pd.qcut 默认相反, 实现需 `N_GROUPS - 1 - pd.qcut(...)`
+- 收益对齐: T 月末信号 → T+1 月收益. 需 `returns.shift(-1)` 后 corr(signal, returns)
 ```
-任务: 为因子 {因子名} 做本地数据可用性盘点 (read-only, 不要拉取新数据)。
 
-SPEC 雏形的数据需求:
-  - 需求 A: {资产范围 / 字段 / 频率 / 时间范围 / 特殊口径}
-  - 需求 B: ...
+**历史教训**: analyst_forecast_bias r1 SPEC §3.4 写 "组 0 = 因子最大", 实现用 pd.qcut 默认升序 → spread 算反 → 一直到 backtest 才发现。
 
-请对每项需求独立判断:
-  (a) 本地 matrix/cache 是否已有可直接消费的数据? 如有, 给出完整访问信息
-  (b) 若缺失或仅部分覆盖, 说明缺什么, 并给出建议补充源
+### §3.2 算子术语对齐 (强制)
 
-返回精简清单: 每项 HIT / PARTIAL / MISS + 可操作下一步。
-禁止 Write/Edit; 若需验证覆盖范围可读取 parquet 元信息但不要 pandas 加载全量。
-```
+quant_core 维护一组共享算子 (markdown 公式描述, 见 `quant_core/factor/ops/operators/*.md` + `catalog.yaml` 的 semantic_aliases). SPEC 中每个金融指标必须与算子库语义对齐:
 
-**主 agent 对返回的消化**:
+1. 查 `quant_core/factor/ops/catalog.yaml` 的 `semantic_aliases` 找 canonical 算子名
+2. **匹配到** → 用 canonical 名 (e.g. `MA / REF / CSRANK / TTM`); 发现新别名 → 完成后 `/auto-factor:ops --action alias-update`
+3. **未匹配到** → 完成后 `/auto-factor:ops --action operator-add` 提议新算子
+4. **禁止**同一指标用不同名称
 
-1. **HIT** → 将完整访问信息原样写入 SPEC §5 数据合约
-2. **PARTIAL** → SPEC §5 记录现状 + 建议补充源，AskUserQuestion 确认方案
-3. **MISS** → AskUserQuestion: 选建议源 / 其他源 / 替代口径 / 跳过 / 暂停 SPEC
-4. 用户选定 → 路由到 `/auto-data:{源}` 落数据 → 重新委派 subagent 复验
+> P8 算子是公式文档不是 API: agent 看 markdown 公式自己生成 pandas/numpy 代码.
 
-> **禁止预设硬编码**: 主 agent 不要在 AskUser 选项里列固定源名、路径示例或推断源间分工。由 subagent 动态给出。
+### §3.3 ASK 触发点
 
-**已知限制维护**: subagent 反馈某数据集缺预期字段/频率 → 在对应数据集 README "已知限制"章节追加一行。
-
-### 3.2 算子术语对齐（强制）
-
-quant_core 维护一组共享算子 (markdown 公式描述, 见 `quant_core/factor/ops/operators/*.md` + `catalog.yaml` 的 semantic_aliases)。SPEC 中每个金融指标必须与算子库语义对齐。
-
-1. 对 SPEC 涉及的每个金融指标，查 `quant_core/factor/ops/catalog.yaml` 的 `semantic_aliases` 找 canonical 算子名
-2. **匹配到** → 使用 canonical 算子名（如 `MA / REF / CSRANK / TTM`）; 发现新别名 → SPEC 完成后 `/auto-factor:ops --action alias-update`
-3. **未匹配到** → SPEC 中正常定义指标; 完成后 `/auto-factor:ops --action operator-add` 提议新算子（产出 `quant_core/factor/ops/operators/<NAME>.md`）
-4. **禁止**同一指标使用不同名称
-
-> **算子是公式文档, 不是 API** (P8): agent 看 markdown 公式自己生成 pandas/numpy 代码; 数据飞轮 = 增量描述公式 (`/auto-factor:ops`)
-
-### 3.3 ASK 触发点
-
-以下情况必须 AskUserQuestion：
-
-- 模糊时间概念（"最近的数据"）→ 追问具体时长
+- 模糊时间概念 ("最近的数据") → 追问具体时长
 - 多种合理实现方式 → 列 2-3 方案比较
 - 未提及预期收益范围 → 追问合理 IC/IR/换手率范围
 - 数据缺口 → 排除品种还是替代数据
@@ -267,12 +322,26 @@ quant_core 维护一组共享算子 (markdown 公式描述, 见 `quant_core/fact
 
 ---
 
-## 四、完稿流程（SPEC 初稿完成后）
+## §4 完稿流程 (SPEC 初稿完成后)
 
-### 4.1 强制回检（不可跳过）
+### §4.1 强制回检（不可跳过）
 
 SPEC 初稿完成后，生成确认摘要之前：
 
+**自动化回检 (必跑)**:
+```bash
+# 1. 结构合规校验 (必填章节齐 + BaseFactor 8 字段齐 + 标注规范)
+.venv/bin/python3 agent/skills/factor/spec/scripts/validate_spec.py \
+    factor/research/{user}/{name}/SPEC.md
+
+# 2. 深度内容回检 (8 类: 摘录页码 + 参数跨章节 + 数值范围 + 锚点 + 数据合约 + 前视 + 暂停/废弃 + §5 字段语义 Task C)
+.venv/bin/python3 agent/skills/factor/spec/scripts/post_spec_check.py \
+    factor/research/{user}/{name}/SPEC.md
+```
+
+二者退出码 ≠ 0 → 停止 + 修正 SPEC + 重跑直至 PASS (或 PASS_WITH_WARN 经用户授权放行).
+
+**人工回检 (脚本兜不住的判断)**:
 1. 重新通读原始来源
 2. 逐章对照：参数值、公式、筛选条件、执行价格、周期时序
 3. 来源溯源检查（研报复现）：📖 标注是否完整、[假设] 是否标记
@@ -284,16 +353,17 @@ SPEC 初稿完成后，生成确认摘要之前：
 ✅ 已覆盖：[关键点]
 ⚠️ 新补充：[回检中补充的内容]
 ❓ 待确认：[需用户澄清的点]
+脚本输出：validate_spec={PASS/WARN/FAIL}, post_spec_check={PASS/WARN/FAIL}
 ```
 
-### 4.2 文献池与研究阶段解耦 (不再有文献回写)
+### §4.2 文献池与研究阶段解耦 (不再有文献回写)
 
 **已废弃**: SPEC 写入磁盘后**不再**调 `pm.link_factor()` 把因子状态回写到文献池.
 
 **理由**:
 - 文献池 (`.data/literature/pools/*.parquet`) 只记录"研报本身在研究队列里的位置" (triage/research/discard 三态), 与具体因子的研究阶段无关
 - 因子是否真正存在由 `factor/research/<name>/` 目录的存在性反映, 不在文献池冗余
-- 因子的研究阶段 (researching/standardized/paused/abandoned) 由 SPEC.md 头部 + `factor/research/_path_index.yaml` + `factor/standard/catalog.yaml` 记录, 不污染文献池
+- 因子的研究阶段 (researching/standardized/paused/abandoned) 由 SPEC.md 头部 (`暂停推进` / `是否废弃`) + `FactorRegistry().discover()` 动态发现 + `factor/standard/catalog.yaml` 记录, 不污染文献池
 
 **SPEC.md `文献ID` 字段的作用**:
 - 仅作为**单向引用** — 因子知道自己源于哪篇研报
@@ -308,7 +378,7 @@ PoolManager().discard_from_any(doc_id, reason="...")
 
 把**研报本身**从 triage/research 池移到 discard 池. 这是对**研报**的判断, 不是对**因子**的判断.
 
-### 4.3 确认门控
+### §4.3 确认门控
 
 回检通过后，用户逐项确认：
 
@@ -323,10 +393,8 @@ PoolManager().discard_from_any(doc_id, reason="...")
 7. 历史经验: [N条匹配, M条内联] ✓/✗
 ```
 
-### 4.4 确认后路由
+### §4.4 确认后路由
 
 - **有研报来源** (`research_replication`) → AskUserQuestion: "先做 `/auto-factor:align --mode spec-only` 对齐，还是直接 `/auto-factor:construct`？"
 - **自研** (`research_replication` 但无研报) → 推荐 `/auto-factor:construct`
-- **matrix 衍生** (`matrix_derived`) → 推荐直接 `/auto-factor:standard --origin matrix_derived` (简化分支, 跳过 construct/debug/backtest/align 直接落 standard)
-
----
+- **matrix 衍生** (`matrix_derived`) → 推荐直接 `/auto-factor:standard --origin matrix_derived` (简化分支, 跳过 construct/backtest/align 直接落 standard)

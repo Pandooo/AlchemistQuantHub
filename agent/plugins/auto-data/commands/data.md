@@ -86,7 +86,7 @@ skill (matrix / matrix-build / align / dq / 6 源)
    ↓
 quant_core (.data.adapter / .raw_layer / .dq / .align / .views / .field_registry)
    ↓
-.data/ (raw / matrix / cache) + .platform/run_records/
+.data/ (raw / matrix / cache) + .data/cache/<user>_<module>_<name>/
 ```
 
 ## 状态

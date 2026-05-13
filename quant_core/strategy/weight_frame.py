@@ -1,7 +1,17 @@
-"""WeightFrame — date × symbol → weight (策略 IO 标准)。"""
+"""[DEPRECATED] WeightFrame — date × symbol → weight 矩阵 (策略 IO 标准).
+
+废弃原因:
+- 向量化对照路径 (_vectorized_engine + signal_to_weight + WeightFrame) 整体在 M2 弃用,
+  rqalpha real engine 不消费 WeightFrame (走订单流), 本数据结构无法接入真撮合
+- 想表达"目标权重": 在 handle_bar 用 `order_target_portfolio(dict)` / `order_target_percent`
+  直接下单, 不需要中间矩阵
+
+清除计划: M3 删除本文件 + _vectorized_engine.py + signal_to_weight.py.
+"""
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass
 from datetime import date as date_type, datetime
 from typing import Any
@@ -9,12 +19,19 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+warnings.warn(
+    "quant_core.strategy.weight_frame 已废弃 (M2), M3 将删除; "
+    "rqalpha 走订单流, 不消费 WeightFrame.",
+    DeprecationWarning,
+    stacklevel=2,
+)
+
 
 @dataclass
 class WeightFrame:
-    """日权重矩阵; 行和默认应 = 1, long-only 时全部非负。"""
+    """[DEPRECATED] 日权重矩阵; 行和默认应 = 1, long-only 时全部非负."""
 
-    weights: pd.DataFrame  # date × symbol
+    weights: pd.DataFrame
     sum_tol: float = 1e-4
     allow_short: bool = False
 

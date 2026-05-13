@@ -1,12 +1,25 @@
-"""signal_to_weight — 信号 → 权重转换器
+"""[DEPRECATED] signal_to_weight — 信号 → WeightFrame 转换器.
 
-支持: equal / rank / score / proportional / quantile
+废弃原因:
+- WeightFrame / _vectorized_engine 整体在 M2 弃用 (见对应文件头注释)
+- 策略要把信号转目标持仓, 在 handle_bar 内用 rqalpha order_target_portfolio /
+  order_target_percent 表达即可, 无需中间矩阵
+
+清除计划: M3 删除本文件 + weight_frame.py + _vectorized_engine.py.
 """
 
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 import pandas as pd
+
+warnings.warn(
+    "quant_core.strategy.signal_to_weight 已废弃 (M2), M3 将删除.",
+    DeprecationWarning,
+    stacklevel=2,
+)
 
 
 def signal_to_weight(
@@ -16,15 +29,7 @@ def signal_to_weight(
     top_n: int | None = None,
     ascending: bool = False,
 ) -> pd.DataFrame:
-    """signal (date × symbol) → weights (行和=1)。
-
-    method:
-        - equal: top_n 等权 (top_n=None 时, signal>0 等权)
-        - rank: 按 rank 加权 (高 rank 权重高), 归一
-        - score: 直接按 signal 值加权 (强制非负后归一)
-        - proportional: signal 减最小后归一
-        - quantile: top_n 分位等权 (要求 top_n)
-    """
+    """[DEPRECATED] signal (date × symbol) → weights (行和=1)."""
     s = signal.fillna(0.0).astype(float)
     if method == "equal":
         if top_n is None:

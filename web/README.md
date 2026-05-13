@@ -15,7 +15,7 @@ web/
 │       ├── data.py                 数据看板
 │       ├── factor.py               因子两层 + 收束 4 步
 │       ├── strategy.py             策略两层 + 6 步
-│       ├── runs.py                 RunRecord + lineage 血缘
+│       ├── runs.py                 结果对象 + lineage 血缘
 │       ├── experience.py           经验池 RAG
 │       └── ops.py                  脚手架 + 治理 + 池健康
 ├── frontend/                       React + Ant Design

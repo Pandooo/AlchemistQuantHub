@@ -44,7 +44,7 @@ Phase 0: GPU 必要性预检 ← 硬门槛
                         └─ 有 SSH → deploy → setup → data → run → collect
                                                                     │
                                                                     └─ 结果已在本地因子/策略目录
-                                                                       → 可继续 /auto-factor:backtest 或 /auto-factor:debug
+                                                                       → 可继续 /auto-factor:backtest
 ```
 
 ## 使用方式
@@ -87,6 +87,6 @@ Phase 0: GPU 必要性预检 ← 硬门槛
 
 ## 路由规则
 
-- 训练完成 + 结果可用 → 建议 `/auto-factor:backtest` 或 `/auto-factor:debug`
+- 训练完成 + 结果可用 → 建议 `/auto-factor:backtest`
 - 远端执行失败 → 检查日志，调整参数后重试
 - 数据不完整 → 建议 `/auto-data:*` 补充数据后重新打包

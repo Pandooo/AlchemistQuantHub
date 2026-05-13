@@ -1,10 +1,10 @@
 """
-skills/align/scripts/check_fitting_behavior.py
+agent/plugins/auto-factor/skills/align/scripts/check_fitting_behavior.py
 
-参数拟合行为启发式扫描（Layer 3 辅助脚本）。
+参数拟合行为启发式扫描 (Layer 3 辅助脚本).
 
 扫描目标:
-  1. SPEC.md — 参数词汇表"来源页"是否为空；"假设/经验值/调参"等可疑话术
+  1. SPEC.md — 参数词汇表"来源页"是否为空; "假设/经验值/调参"等可疑话术
   2. 策略代码 (research/{path}/*.py) — 网格搜索/枚举扫描/假设性注释/可疑文件名
   3. SPEC 版本历史 — 变更记录中是否有"为匹配目标指标/调至 SR X"等拟合意图
   4. BACKTEST_REPORT.md 迭代记录 (full 模式, 若存在)
@@ -12,20 +12,15 @@ skills/align/scripts/check_fitting_behavior.py
 输出结构化 JSON, 每条发现含: kind / location / evidence / risk (高/中/低)
 
 用法:
-  python skills/align/scripts/check_fitting_behavior.py research/{asset}/{category}/{name}
-  python skills/align/scripts/check_fitting_behavior.py research/{asset}/{category}/{name} --json
-  python skills/align/scripts/check_fitting_behavior.py research/{asset}/{category}/{name} --round r3
+    python agent/plugins/auto-factor/skills/align/scripts/check_fitting_behavior.py \\
+        factor/research/{user}/{name} [--round rN] [--json]
 """
 from __future__ import annotations
 
 import argparse
 import json
 import re
-import sys
 from pathlib import Path
-
-ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT))
 
 # ── 可疑模式库 ─────────────────────────────────────────────────────────────
 

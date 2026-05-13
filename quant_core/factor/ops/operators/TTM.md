@@ -39,7 +39,7 @@ TTM(factor: Factor) -> Factor
 ## 备注
 
 - M1 仅 markdown 描述; 实际实现需 agent 看公式根据数据形态 (OTV / OOTV / OTIV) 自适应
-- 季度日历由 quant_core/data/field_registry/ 中字段元数据声明 (M1.2)
+- 季度日历由对应季度财务 matrix 的 `.md` 元数据声明 (含 enddate 频率 + 配套 PIT anchor)
 
 ## 来源 / 数据飞轮记录
 

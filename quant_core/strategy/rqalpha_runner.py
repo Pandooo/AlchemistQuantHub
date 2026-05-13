@@ -1,46 +1,370 @@
-"""RQAlphaPlusRunner — 米筐 rqalpha 集成 (主选)
+"""RQAlphaPlusRunner — 用米筐 rqalpha 跑回测.
 
-M1: 依赖 rqalpha>=5.4 已装, 但实际 rqalpha API 集成 (run_func + bundle 数据下载) 工程量大,
-M1 走向量化简化路径: 把 WeightFrame 视为目标持仓, 调用共享 _vectorized_engine 计算 NavFrame。
-完整 rqalpha 调用 (run_func + 订单簿 + slippage) 留 M2。
+设计:
+- **strategy 与数据源强隔离**: 本模块不直接 import 数据层; matrix 数据源通过 rqalpha
+  Mod 的字符串 `lib` 字段在运行时延迟加载 (mod 住在 quant_core.data.rqalpha_bridge.mod)
+- class-based StrategyBase 子类 → 把 init/handle_bar 等绑成闭包传给 rqalpha.run_func
+- 输出 BacktestResult: NavFrame + 原生 portfolio / summary / positions / trades / raw
 
-import rqalpha 的目的: 验证依赖装得上 (M1 验证项 #4 双引擎一致性 trivially 满足, 因为共享底层)。
+约束按需启用:
+- run() 接收 `constraints: BacktestConstraints | dict | None`
+- None / 缺省 = 乐观无约束 (向后兼容 M2 初版)
+- BacktestConstraints.realistic() = derived 模式优先, volume_limit=5%, slippage=2bps
+- BacktestConstraints.strict(...) = 完全 matrix 模式 (要求用户提供所有数据字段)
+- 自动根据 constraints 设置 rqalpha sys_simulation 的 price_limit / inactive_limit /
+  volume_limit / volume_percent / slippage
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from typing import Any, Iterable, Optional
+
 import pandas as pd
 
-from quant_core.strategy._vectorized_engine import CostModel, vectorized_backtest
 from quant_core.strategy.backtest_runner import BacktestRunner
 from quant_core.strategy.nav_frame import NavFrame
-from quant_core.strategy.weight_frame import WeightFrame
+from quant_core.strategy.strategy_base import StrategyBase
+
+# 数据 → rqalpha 桥接 mod 的字符串路径 (rqalpha 启动时延迟加载, 不在本模块 import)
+_MATRIX_DATA_MOD_LIB = "quant_core.data.rqalpha_bridge.mod"
+
+
+@dataclass
+class BacktestResult:
+    nav: NavFrame
+    portfolio: pd.DataFrame
+    summary: dict[str, Any]
+    positions: pd.DataFrame = field(default_factory=pd.DataFrame)
+    trades: pd.DataFrame = field(default_factory=pd.DataFrame)
+    raw: dict[str, Any] = field(default_factory=dict)
+
+
+def _as_date_str(d) -> str:
+    if isinstance(d, str):
+        return d
+    if isinstance(d, (datetime, date)):
+        return d.strftime("%Y-%m-%d")
+    return pd.Timestamp(d).strftime("%Y-%m-%d")
+
+
+def _normalize_constraints(c):
+    """规范化 constraints 输入为 dict (透传给 mod) + 提取 sys_simulation 开关."""
+    from quant_core.data.rqalpha_bridge.constraints import BacktestConstraints
+
+    if c is None:
+        bc = BacktestConstraints()
+    elif isinstance(c, dict):
+        bc = BacktestConstraints.from_dict(c)
+    else:
+        bc = c
+    return bc
+
+
+def _sys_simulation_from_constraints(bc) -> dict[str, Any]:
+    """根据 constraints 推 sys_simulation mod 配置.
+
+    - price_limit/inactive_limit: 数据驱动 — 始终开 True, 没数据时 BarObject 自然 NaN/0
+      不会误触发, 给数据时立即生效
+    - volume_limit: 仅在 volume_limit_pct 显式给值时开启
+    - slippage: bps → 价格比例 (1 bps = 0.0001)
+    """
+    pl_on = bc.price_limit.mode != "off"
+    sus_on = bc.suspension.mode != "off"
+    vl_pct = bc.volume_limit_pct
+    return {
+        "enabled": True,
+        "matching_type": "current_bar",
+        "signal": False,
+        # price_limit 仅 mode != off 才开; 否则 BarObject 不读 limit_up/down 字段 → 不限价
+        "price_limit": pl_on,
+        # inactive_limit (volume=0 拒撮): suspension 开时同步开; 默认关 (= 当前 M2 行为)
+        "inactive_limit": sus_on,
+        # volume_limit: pct 给值才开
+        "volume_limit": bool(vl_pct),
+        "volume_percent": vl_pct if vl_pct else 1.0,
+        "slippage": (bc.slippage_bps or 0.0) / 10000.0,
+        "liquidity_limit": False,
+    }
 
 
 class RQAlphaPlusRunner(BacktestRunner):
-    """米筐风格回测 runner (M1 简化为向量化, M2 接 rqalpha real engine)。"""
+    """米筐 rqalpha + matrix 数据的策略回测 runner.
+
+    本类 **0 数据耦合**: 不持有 matrix 路径常量, 不 import 数据层模块.
+    数据合约 (matrix_root, 字段映射, universe, constraints) 由 run() 参数透传给 rqalpha Mod 配置.
+    """
 
     runner_name = "rqalpha_plus"
 
     def __init__(self) -> None:
         try:
-            import rqalpha as _rqalpha  # noqa: F401  仅校验依赖可用
+            import rqalpha  # noqa: F401
             self.rqalpha_available = True
-        except ImportError:
-            self.rqalpha_available = False
+        except ImportError as e:
+            raise RuntimeError("rqalpha 未安装, 请 `uv add rqalpha`") from e
 
     def run(
         self,
-        weights: WeightFrame,
-        prices: pd.DataFrame,
-        costs: CostModel | None = None,
-        **kwargs,
-    ) -> NavFrame:
-        return vectorized_backtest(
-            weights=weights,
-            prices=prices,
-            costs=costs,
-            benchmark_nav=kwargs.get("benchmark_nav"),
-            annualizer=kwargs.get("annualizer", 252),
-            weight_lag=kwargs.get("weight_lag", 1),
+        strategy: StrategyBase,
+        *,
+        # 区间与资金
+        start_date,
+        end_date,
+        initial_cash: float = 1_000_000.0,
+        stock_starting_cash: Optional[float] = None,
+        future_starting_cash: Optional[float] = None,
+        init_positions: Optional[dict[str, float]] = None,
+        # 基准与 universe
+        benchmark: Optional[str] = None,
+        universe: Optional[Iterable[str]] = None,
+        # 撮合
+        frequency: str = "1d",
+        matching_type: str = "current_bar",
+        slippage_model: str = "PriceRatioSlippage",
+        # 交易成本
+        commission_multiplier: float = 1.0,
+        tax_multiplier: float = 1.0,
+        # 账户行为
+        stock_t1: bool = True,
+        dividend_reinvestment: bool = False,
+        validate_cash: bool = True,
+        # 输出
+        strategy_name: Optional[str] = None,
+        output_file: Optional[str] = None,
+        report_save_path: Optional[str] = None,
+        log_level: str = "error",
+        plot: bool = False,
+        plot_save_file: Optional[str] = None,
+        # 数据合约
+        matrix_root: Optional[str] = None,
+        stock_fields: Optional[dict[str, str]] = None,
+        index_fields: Optional[dict[str, str]] = None,
+        listed_date_mapping: Optional[dict] = None,
+        # 回测约束
+        constraints: Any = None,
+        # 逃生口 (透传任意 rqalpha config / mod 配置)
+        extra_config: Optional[dict[str, Any]] = None,
+        extra_mods: Optional[dict[str, dict[str, Any]]] = None,
+    ) -> BacktestResult:
+        """跑一次回测.
+
+        Parameters
+        ----------
+        strategy : StrategyBase
+            子类实例, 含 init / handle_bar 等方法
+
+        — 区间与资金 —
+        start_date / end_date : 回测区间
+        initial_cash : 初始资金 (stock_starting_cash/future_starting_cash 均未传时生效)
+        stock_starting_cash / future_starting_cash : 分账户初始资金 (覆盖 initial_cash)
+        init_positions : 初始持仓 {obid → 数量}; 续接回测 / 已有底仓的策略用
+
+        — 基准与 universe —
+        benchmark : 基准 obid (例 "000300.XSHG"); None 不算超额
+        universe : 限定加载的 obid (节省内存; None=全市场)
+
+        — 撮合 (sys_simulation) —
+        frequency : "1d" (当前唯一支持)
+        matching_type : "current_bar" (默认, 当前 bar 收盘价) / "vwap" / "next_bar" (1m)
+        slippage_model : "PriceRatioSlippage" (默认) / "TickSizeSlippage"
+
+        — 交易成本 (sys_transaction_cost) —
+        commission_multiplier : 佣金乘数, 同时作用 stock / futures (1.0 = 万三佣金 + 千一印花税)
+        tax_multiplier : 印花税乘数 (1.0 = 千一; 临时降税场景调小)
+
+        — 账户行为 (sys_accounts) —
+        stock_t1 : A 股 T+1 默认 True; 高频测试 / 港股 / 期货可置 False
+        dividend_reinvestment : 现金分红再投资; 配 dividend constraints 使用
+        validate_cash : 现金 ≥ 0 风控; 做空策略需置 False (走 sys_risk)
+
+        — 输出 (sys_analyser) —
+        strategy_name : 报告中的策略名; None=用 StrategyBase.strategy_code
+        output_file : 完整结果 pickle 保存路径; None=不落盘
+        report_save_path : CSV 报告目录; None=不落盘
+        log_level : "verbose" / "info" / "warning" / "error"
+        plot : sys_analyser 是否出图
+        plot_save_file : 图保存路径 (与 plot 配合)
+
+        — 数据合约 (rqalpha_bridge mod) —
+        matrix_root : matrix 根目录; None=用 MatrixAdapter 默认 (.data/matrix)
+        stock_fields / index_fields / listed_date_mapping : 字段合约覆盖, None=default_mapping.yaml
+
+        — 回测约束 —
+        constraints : BacktestConstraints | dict | None
+            涨跌停 / 停牌 / ST / 退市 / 分红 / 拆股 / 成交量限制 / 滑点 (详见 quant_core.data.rqalpha_bridge.BacktestConstraints)
+            None=乐观无约束 (M2 兼容)
+
+        — 逃生口 —
+        extra_config : 深合并到 rqalpha config 顶层 (覆盖任意 base/extra 字段)
+        extra_mods : 追加/覆盖任意 mod 配置 (例 {"sys_risk": {"validate_cash": False}})
+        """
+        from rqalpha import run_func
+
+        accounts: dict[str, float] = {}
+        if stock_starting_cash is not None:
+            accounts["stock"] = float(stock_starting_cash)
+        if future_starting_cash is not None:
+            accounts["future"] = float(future_starting_cash)
+        if not accounts:
+            accounts["stock"] = float(initial_cash)
+
+        universe_list = list(universe) if universe else None
+        if benchmark and universe_list is not None and benchmark not in universe_list:
+            universe_list = [*universe_list, benchmark]
+
+        bc = _normalize_constraints(constraints)
+        constraints_dict = bc.to_dict() if bc else None
+
+        # sys_simulation 在约束派生基础上, 用 matching_type / slippage_model 覆盖
+        sim_cfg = _sys_simulation_from_constraints(bc)
+        sim_cfg["matching_type"] = matching_type
+        sim_cfg["slippage_model"] = slippage_model
+
+        # sys_analyser 输出
+        analyser_cfg: dict[str, Any] = {
+            "enabled": True,
+            "plot": plot,
+            "benchmark": benchmark,
+            "report_save_path": report_save_path,
+            "output_file": output_file,
+            "plot_save_file": plot_save_file,
+        }
+        if strategy_name:
+            analyser_cfg["strategy_name"] = strategy_name
+        elif getattr(strategy, "strategy_code", None):
+            analyser_cfg["strategy_name"] = strategy.strategy_code
+
+        config: dict[str, Any] = {
+            "base": {
+                "start_date": _as_date_str(start_date),
+                "end_date": _as_date_str(end_date),
+                "frequency": frequency,
+                "accounts": accounts,
+                "init_positions": init_positions or {},
+            },
+            "extra": {"log_level": log_level},
+            "mod": {
+                "sys_analyser": analyser_cfg,
+                "sys_progress": {"enabled": False},
+                "sys_simulation": sim_cfg,
+                "sys_transaction_cost": {
+                    "enabled": True,
+                    "stock_commission_multiplier": commission_multiplier,
+                    "futures_commission_multiplier": commission_multiplier,
+                    "tax_multiplier": tax_multiplier,
+                },
+                "sys_accounts": {
+                    "enabled": True,
+                    "stock_t1": stock_t1,
+                    "dividend_reinvestment": dividend_reinvestment,
+                },
+                "sys_risk": {
+                    "enabled": True,
+                    "validate_cash": validate_cash,
+                },
+                "matrix_data": {
+                    "lib": _MATRIX_DATA_MOD_LIB,
+                    "enabled": True,
+                    "matrix_root": matrix_root,
+                    "universe": universe_list,
+                    "stock_fields": stock_fields,
+                    "index_fields": index_fields,
+                    "listed_date_mapping": listed_date_mapping,
+                    "constraints": constraints_dict,
+                    "priority": 50,
+                },
+            },
+        }
+        if matrix_root:
+            config["base"]["data_bundle_path"] = matrix_root
+
+        if extra_mods:
+            for k, v in extra_mods.items():
+                config["mod"].setdefault(k, {}).update(v)
+        if extra_config:
+            self._deep_merge(config, extra_config)
+
+        callbacks: dict[str, Any] = {"init": _bind(strategy, "init")}
+        for name in ("before_trading", "open_auction", "handle_bar", "handle_tick", "after_trading"):
+            bound = _bind(strategy, name)
+            if bound is not None:
+                callbacks[name] = bound
+
+        result = run_func(config=config, **callbacks)
+        return self._normalize_result(result)
+
+    @staticmethod
+    def _normalize_result(result: dict[str, Any]) -> BacktestResult:
+        sa = result.get("sys_analyser", {}) if isinstance(result, dict) else {}
+        portfolio = sa.get("portfolio")
+        if not isinstance(portfolio, pd.DataFrame):
+            portfolio = pd.DataFrame()
+        summary = sa.get("summary", {}) if isinstance(sa, dict) else {}
+        if "unit_net_value" in portfolio.columns:
+            nav_series = portfolio["unit_net_value"].copy()
+            nav_series.index = pd.to_datetime(portfolio.index)
+            nav_series.name = "nav"
+        elif "total_value" in portfolio.columns:
+            tv = portfolio["total_value"].copy()
+            nav_series = tv / tv.iloc[0]
+            nav_series.index = pd.to_datetime(portfolio.index)
+            nav_series.name = "nav"
+        else:
+            nav_series = pd.Series(dtype=float, name="nav")
+        benchmark_nav = None
+        bp = sa.get("benchmark_portfolio")
+        if isinstance(bp, pd.DataFrame) and "unit_net_value" in bp.columns:
+            benchmark_nav = bp["unit_net_value"].copy()
+            benchmark_nav.index = pd.to_datetime(bp.index)
+        nav = NavFrame(nav=nav_series, benchmark_nav=benchmark_nav)
+        positions = sa.get("stock_positions", pd.DataFrame())
+        if not isinstance(positions, pd.DataFrame):
+            positions = pd.DataFrame()
+        trades = sa.get("trades", pd.DataFrame())
+        if not isinstance(trades, pd.DataFrame):
+            trades = pd.DataFrame()
+        return BacktestResult(
+            nav=nav,
+            portfolio=portfolio,
+            summary=summary if isinstance(summary, dict) else {},
+            positions=positions,
+            trades=trades,
+            raw=sa if isinstance(sa, dict) else {},
         )
+
+    @staticmethod
+    def _deep_merge(dst: dict, src: dict) -> None:
+        for k, v in src.items():
+            if isinstance(v, dict) and isinstance(dst.get(k), dict):
+                RQAlphaPlusRunner._deep_merge(dst[k], v)
+            else:
+                dst[k] = v
+
+
+def _bind(strategy: StrategyBase, name: str):
+    method = getattr(strategy, name, None)
+    if method is None:
+        return None
+    base_method = getattr(StrategyBase, name, None)
+    if base_method is not None and method.__func__ is base_method:
+        if name not in ("init", "handle_bar"):
+            return None
+    if name in ("init", "before_trading", "after_trading"):
+        def _wrap(context, *, _m=method):
+            return _m(context)
+        return _wrap
+    if name == "open_auction":
+        def _wrap(context, bar_dict, *, _m=method):
+            return _m(context, bar_dict)
+        return _wrap
+    if name == "handle_bar":
+        def _wrap(context, bar_dict, *, _m=method):
+            return _m(context, bar_dict)
+        return _wrap
+    if name == "handle_tick":
+        def _wrap(context, tick, *, _m=method):
+            return _m(context, tick)
+        return _wrap
+    return None

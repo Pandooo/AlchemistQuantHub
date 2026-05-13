@@ -39,7 +39,7 @@ auto-scaffold/
 
 - `quant_core.data.adapter` (MatrixCatalog.rebuild — evolve 重建 matrix CATALOG)
 - `quant_core.data.align` (audit — check_matrix 优先调)
-- `quant_core.runtime` (RunRecord — evolve distill 联动落记录, M3+)
+- `quant_core.runtime` (结果对象 — evolve distill 联动落记录, M3+)
 
 ## 状态
 

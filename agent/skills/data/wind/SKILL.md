@@ -7,6 +7,10 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 
 # /auto-data:wind — Wind 金融终端数据运维
 
+## ⚠ 字段查询硬约束
+
+**通用规则见 `CLAUDE.md` "数据使用流程 → ★ raw 字段判断硬约束"**: 字段判断前必扫 `.data/raw/wind/FIELD_INDEX.md` 或等价数据字典, 不允许只读单表 README 外推. wind 特例: 数据字典在本地 PDF (非机读), 必须先建索引才能 grep — 详见下文搬运流程.
+
 ## 核心理念
 
 **数据字典驱动 + 人工搬运，Agent 负责定位和验证。**
@@ -100,25 +104,61 @@ Wind 在封闭网络中，数据通过邮件附件搬运（≤50MB/封）。
 #### 脚本架构
 
 ```
-skills/wind/scripts/           ← 模板/工具 (本地执行, 稳定不变)
-├── browse_winddict.py          PDF 数据字典探索
-├── wind_import.py              导入引擎 (拼接分片→解压→校验→归档)
-└── validate_import.py          导入验证
-
-scripts/wind_export.py          ← 落地脚本 (自包含单文件, 搬运到远程执行)
+agent/plugins/auto-data/skills/wind/scripts/
+├── browse_winddict.py          PDF 数据字典探索 (本地执行)
+├── pdf_to_md.py                PDF → Markdown 转换 (本地执行)
+├── convert_all.py              批量转换 (本地执行)
+├── xlsx_samples_to_csv.py      样本格式标准化 (本地执行)
+├── wind_export.py        ★    远端导出脚本 (自包含, cp 到 Oracle 环境执行)
+├── wind_import.py              本地导入: 拼接分片→解压→校验→归档
+├── wind_merge_incr.py          增量合并 (本地执行)
+└── validate_import.py          导入验证 (本地执行)
 ```
 
-**关键原则**: `scripts/wind_export.py` 是自包含单文件，包含连接配置、SQL定义、导出引擎、打包逻辑。用户将此文件复制到 Wind 数据库环境执行，产出 tar.gz 分片后邮件搬回。
+**关键原则**: `wind_export.py` 是自包含单文件，**仅 docstring/SQL/打包逻辑修改在这里发生**。用户将此文件 cp 到 Wind 数据库可达的环境执行，产出 tar.gz 分片后邮件搬回。在 AQH 本机只能跑 `--list / --dry-run` 看清单 (无 oracledb 也能跑)。
 
-**新增数据需求时**: Agent 基于 `references/` 知识和 SKILL.md 方法论，直接修改 `scripts/wind_export.py` 中的 SQL 和 DATASETS 注册。
+**新增数据需求时**: Agent 基于 `references/` 知识和 SKILL.md 方法论，直接修改 `wind_export.py` 的 SQL 和 DATASETS 注册。
 
-**导出（远程环境）**:
+**导出（远程 Oracle 环境）**:
 ```bash
-# 将 scripts/wind_export.py 复制到 Wind 数据库可达的环境
+# 在远端环境 (Oracle 可达, 已安装 oracledb / sqlalchemy / pandas / pyarrow):
+# 把 wind_export.py 带过去 (脚本带过去后), 在远端跑:
 python3 wind_export.py --list
 python3 wind_export.py --only stock_basic eod_prices bs is cf consensus
 python3 wind_export.py --dry-run --only stock_basic
-# 输出: ./wind_packages/ 下的 ≤48MB 分片文件
+python3 wind_export.py --incremental -i 30 --only eod_prices bs is cf
+
+# 输出: ./wind_packages/ 下的 ≤48MB 分片文件 (tar.gz + manifest.json)
+```
+
+**本地清单预览** (远端执行前先在 AQH 本机检查):
+```bash
+.venv/bin/python3 agent/plugins/auto-data/skills/wind/scripts/wind_export.py --list
+```
+
+### ★ 汇报约定: 引导用户复制脚本到远端
+
+任何会触发远端导出的工作流, 在汇报时**必须**给出一键复制脚本到 macOS 剪贴板的命令, 便于用户 Cmd+V 粘到目标位置 (Finder / 邮件附件 / SCP 目标):
+
+```bash
+# wind_export.py 文件本身 → macOS 剪贴板 (粘出文件而非文本)
+osascript -e 'tell app "Finder" to set the clipboard to (POSIX file "/Users/panyue/Projects/AlchemistQuantHub/agent/plugins/auto-data/skills/wind/scripts/wind_export.py")'
+```
+
+**汇报模板** (agent 决定需要远端 export 时按此输出):
+
+```
+需要在远端 Wind Oracle 服务器执行导出。请按以下步骤:
+
+1. 复制脚本文件到剪贴板:
+   <osascript 命令上面那行>
+
+2. 切到 Finder / U盘 / 邮件附件框, Cmd+V 粘出 wind_export.py (47KB)
+
+3. 在远端环境跑:
+   python3 wind_export.py -i 30 --only <数据集列表>
+
+4. 收件后告诉我接收路径, 我跑本地 import
 ```
 
 导出脚本自动处理:
@@ -133,8 +173,11 @@ python3 wind_export.py --dry-run --only stock_basic
 **导入（本地）**:
 ```bash
 # 将收到的所有分片放在同一目录下
-.venv/bin/python3 skills/wind/scripts/wind_import.py /path/to/received/
+.venv/bin/python3 agent/plugins/auto-data/skills/wind/scripts/wind_import.py /path/to/received/
 # 自动: 拼接分片 → 解压 → MD5 校验 → 归档到 .data/raw/wind/
+
+# 增量场景: 旧+新两批分别导入后合并
+.venv/bin/python3 agent/plugins/auto-data/skills/wind/scripts/wind_merge_incr.py
 ```
 
 **SQL 模板通用规则**:
@@ -151,7 +194,7 @@ python3 wind_export.py --dry-run --only stock_basic
 导入完成后运行验证:
 
 ```bash
-.venv/bin/python3 skills/wind/scripts/validate_import.py --all
+.venv/bin/python3 agent/plugins/auto-data/skills/wind/scripts/validate_import.py --all
 ```
 
 验证项：

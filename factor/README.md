@@ -23,7 +23,7 @@ factor/
 │           └── notes.md               (可选)
 ├── standard/                          第 2 层 (因子库)
 │   └── <category>/<name>/v{N}/
-│       ├── factor.py                  DAG 或 RQ 风格 (从 research 收束)
+│       ├── factor.py                  BaseFactor 子类 (从 research 收束)
 │       ├── SPEC.md
 │       ├── tags.yaml                  category/style/horizon/capacity (与 strategy 对齐)
 │       ├── metrics.json               IC/IR/换手 (来自 quant_core.scorer)
@@ -52,8 +52,7 @@ factor/
 SPEC.md                   规约 (源/公式/锚点/IC 阈值)
 ALIGN_REPORT.md           全局 SPEC 对齐 (跨 round)
 rounds/r{N}/
-  ├── BACKTEST_REPORT.md
-  ├── DEBUG_REPORT.md
+  ├── BACKTEST_REPORT.md   含业务嗅探节 (单调性 / 极端 IC/Sharpe SUSPECT, 阻 standard)
   ├── ALIGN_REPORT.md
   ├── results/             中间产物 + 结果
   └── snapshots/           本轮代码快照
@@ -66,7 +65,7 @@ exploration/
 ## standard/<category>/<name>/v{N}/ 结构 (强制)
 
 ```
-factor.py                  DAG 或 BaseFactor (从 research 收束)
+factor.py                  BaseFactor 子类 (calc 返 pd.Series, 严格逐 bar)
 SPEC.md                    与 research 一致, 强制冻结
 tags.yaml                  category/style/horizon/capacity/freshness
 metrics.json               IC/IR/换手/覆盖率
@@ -75,17 +74,19 @@ MANIFEST.json              core_version + 来源 + 审核状态
 
 ## 算子使用
 
-调 `quant_core/factor/` (DAG / BaseFactor)。算子是 markdown 公式描述, 不是封装函数 — agent 看公式自己写 pandas/numpy。完整算子目录: `quant_core/factor/ops/` (31 个公式 markdown)。
+调 `quant_core/factor/` (BaseFactor)。算子是 markdown 公式描述, 不是封装函数 — agent 看公式自己写 pandas/numpy。完整算子目录: `quant_core/factor/ops/` (34 个公式 markdown)。
 
 ## Cache 输出
 
-`factor/standard/<name>/v{N}/` 入库时, agent 自动算并落:
+`factor/standard/<name>/v{N}/` 入库时, 走 FactorRunner 自动算并落 (子目录式 P3 cache, 全 parquet):
 ```
 .data/cache/<user>_factor_<name>/
-├── ic.parquet
-├── groups.parquet
-├── score.parquet
-└── meta.md (CacheWriter 联动 RunRecord 自动写)
+├── score.parquet           因子值矩阵 (date × symbol)
+├── ic.parquet              IC 时序 (各 horizon 一列)
+├── groups_<h>d.parquet     各 horizon 分组净值
+├── coverage.parquet        每日 coverage 序列
+├── meta.json               机读摘要
+└── meta.md                 人读 4 节 (元信息 / 数据规模 / 指标表 / 时间戳)
 ```
 
 ## 操作规范 (给 agent / 自己)
@@ -104,7 +105,7 @@ MANIFEST.json              core_version + 来源 + 审核状态
 
 ## 上下游
 
-- 上游: `.data/matrix/` (因子计算输入), `quant_core/factor/` (DAG/算子)
+- 上游: `.data/matrix/` (因子计算输入), `quant_core/factor/` (BaseFactor + 算子公式)
 - 下游: `strategy/` (策略消费 standard 因子), `web/` 因子模块页面
 
 ## 路线图

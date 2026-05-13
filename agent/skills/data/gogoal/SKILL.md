@@ -7,6 +7,14 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 
 # /auto-data:gogoal — 朝阳永续数据运维
 
+## ⚠ 字段查询硬约束
+
+**通用规则见 `CLAUDE.md` "数据使用流程 → ★ raw 字段判断硬约束"** (P3 通用, 6 数据源共享).
+
+**gogoal 特例**: 设计模式 **主表 (mean) + 衍生表 (`sentiment_*` 离散度 / `stat_*` 统计) 分立**, 标准差/覆盖机构数等统计指标**不在**主表 `consensus`/`report` 内. 字段判断前必扫 `.data/raw/gogoal/FIELD_INDEX.md`.
+
+---
+
 ## 概述
 
 朝阳永续 (GoGoal) 提供卖方分析师盈利预测、一致预期、情绪因子、专利等 141 张数据表。
@@ -50,24 +58,30 @@ MKT 中的 `cn_eq_stock_forecast` 将逐步废弃，由本 skill 的 `cn_eq_cons
 
 ```bash
 # 枚举分类树 (4个一级, 13个二级, 141个表)
-.venv/bin/python3 skills/gogoal/scripts/browse_gogoal.py explore
+.venv/bin/python3 agent/plugins/auto-data/skills/gogoal/scripts/browse_gogoal.py explore
 
 # 查看某分类下的表列表
-.venv/bin/python3 skills/gogoal/scripts/browse_gogoal.py tables --group "一致预期"
+.venv/bin/python3 agent/plugins/auto-data/skills/gogoal/scripts/browse_gogoal.py tables --group "一致预期"
 
 # 查看表的字段详情 (用真实DB表名)
-.venv/bin/python3 skills/gogoal/scripts/browse_gogoal.py columns --table con_forecast_stk
+.venv/bin/python3 agent/plugins/auto-data/skills/gogoal/scripts/browse_gogoal.py columns --table con_forecast_stk
 
 # 关键词搜索
-.venv/bin/python3 skills/gogoal/scripts/browse_gogoal.py search --keyword "评级"
+.venv/bin/python3 agent/plugins/auto-data/skills/gogoal/scripts/browse_gogoal.py search --keyword "评级"
 ```
 
 ### Phase 3: 数据搬运
 
-#### 全量导出 (远端执行)
+#### 全量导出 (远端 Oracle 环境执行)
+
+脚本位置: `agent/plugins/auto-data/skills/gogoal/scripts/gogoal_export.py` (自包含, 43KB)。在 AQH 本机可以跑 `--list / --dry-run` 看清单 (oracledb 已改条件 import)。
 
 ```bash
-# 查看可导出的数据集
+# 在远端 Oracle 服务器:
+cp <AQH>/agent/plugins/auto-data/skills/gogoal/scripts/gogoal_export.py ~/gogoal_workspace/
+cd ~/gogoal_workspace/
+
+# 查看可导出的数据集 (108 个)
 python3 gogoal_export.py --list
 
 # 导出指定数据集
@@ -82,14 +96,45 @@ python3 gogoal_export.py --dry-run --only consensus
 
 产出: `./gogoal_packages/` 下的 tar.gz 分片 + manifest.json
 
+**本机预览** (远端执行前在 AQH 本机检查清单):
+```bash
+.venv/bin/python3 agent/plugins/auto-data/skills/gogoal/scripts/gogoal_export.py --list
+```
+
+#### ★ 汇报约定: 引导用户复制脚本到远端
+
+任何会触发远端导出的工作流, 在汇报时**必须**给出一键复制脚本到 macOS 剪贴板的命令, 便于用户 Cmd+V 粘到目标位置 (Finder / 邮件附件 / SCP 目标):
+
+```bash
+# gogoal_export.py 文件本身 → macOS 剪贴板 (粘出文件而非文本)
+osascript -e 'tell app "Finder" to set the clipboard to (POSIX file "/Users/panyue/Projects/AlchemistQuantHub/agent/plugins/auto-data/skills/gogoal/scripts/gogoal_export.py")'
+```
+
+**汇报模板** (agent 决定需要远端 export 时按此输出):
+
+```
+需要在远端 GoGoal Oracle RAC (10.70.13.27-29) 执行导出。请按以下步骤:
+
+1. 复制脚本文件到剪贴板:
+   <osascript 命令上面那行>
+
+2. 切到 Finder / U盘 / 邮件附件框, Cmd+V 粘出 gogoal_export.py (43KB)
+
+3. 在远端环境跑:
+   python3 gogoal_export.py -i 30 --only <数据集列表>
+   (con_date/create_date 真发布日增量, 无跨年漏数据问题)
+
+4. 收件后告诉我接收路径, 我跑本地 gogoal_import + gogoal_merge_incr
+```
+
 #### 本地导入
 
 ```bash
 # 标准导入
-.venv/bin/python3 skills/gogoal/scripts/gogoal_import.py /path/to/received/
+.venv/bin/python3 agent/plugins/auto-data/skills/gogoal/scripts/gogoal_import.py /path/to/received/
 
 # 仅验证不安装
-.venv/bin/python3 skills/gogoal/scripts/gogoal_import.py /path/to/received/ --verify-only
+.venv/bin/python3 agent/plugins/auto-data/skills/gogoal/scripts/gogoal_import.py /path/to/received/ --verify-only
 ```
 
 ### Phase 4: 增量更新
@@ -99,20 +144,20 @@ python3 gogoal_export.py --dry-run --only consensus
 python3 gogoal_export.py -i 30 --only consensus_roll
 
 # 本地: 导入增量包
-.venv/bin/python3 skills/gogoal/scripts/gogoal_import.py /path/to/incr/
+.venv/bin/python3 agent/plugins/auto-data/skills/gogoal/scripts/gogoal_import.py /path/to/incr/
 
 # 本地: 合并增量到年度文件
-.venv/bin/python3 skills/gogoal/scripts/gogoal_merge_incr.py /path/to/staged/
+.venv/bin/python3 agent/plugins/auto-data/skills/gogoal/scripts/gogoal_merge_incr.py /path/to/staged/
 ```
 
 ### Phase 5: 验证收尾
 
 ```bash
 # 验证导入完整性
-.venv/bin/python3 skills/gogoal/scripts/validate_import.py --all
+.venv/bin/python3 agent/plugins/auto-data/skills/gogoal/scripts/validate_import.py --all
 
 # 验证单个数据集
-.venv/bin/python3 skills/gogoal/scripts/validate_import.py cn_eq_consensus/
+.venv/bin/python3 agent/plugins/auto-data/skills/gogoal/scripts/validate_import.py cn_eq_consensus/
 ```
 
 ## 公共字段约定

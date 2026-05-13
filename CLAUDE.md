@@ -16,7 +16,7 @@
 
 - **agent 主导长流程** — 数据接入、因子构建、策略回测、经验沉淀, 你是第一执行人
 - **人在关键 checkpoint 审核** — SPEC 偏差、新数据源接入、standard 入库, 必须停下来等用户判断
-- **信任靠文档 + 三步飞轮 + RunRecord** — 不靠你"自证可靠", 靠流程透明可追溯
+- **信任靠文档 + 三步飞轮** — 不靠你"自证可靠", 靠流程透明可追溯
 - **LLM 不直接做计算 (P1)** — 你只判断和路由, deterministic 计算 (因子值 / IC / 优化 / 归因 / 打包) 全部走 `quant_core.<module>` runner
 
 ---
@@ -36,18 +36,24 @@
 |---|------|------|------------|
 | ① | 数据 | `data/` | 接入新数据源 / 维护 raw 字典 / 跑 raw→matrix adapter |
 | ② | 因子 | `factor/research/<user>/<name>/` 或 `factor/standard/<cat>/<name>/v{N}/` | 因子 SPEC + 探索 + IC 测试 / 标准化打包 |
-| ③ | 策略 | `strategy/research/<user>/<cat>/<name>/` 或 `strategy/standard/<cat>/<name>/v{N}/` | 策略 SPEC + 回测 + debug + align / 标准化打包 |
+| ③ | 策略 | `strategy/research/<user>/<cat>/<name>/` 或 `strategy/standard/<cat>/<name>/v{N}/` | 策略 SPEC + construct + 回测 + align / 标准化打包 |
 | ④ | Agent | `agent/skills/<domain>/<skill>/` | 维护 skill 源码 / SKILL.md / 脚本模板 |
 | ⑤ | Web | `web/{backend,frontend}/` | API 路由 / 前端组件 / 主题 |
 | ⑥ | quant_core | `quant_core/{factor,data,strategy,scorer,optimizer,attribution,runtime,spec,version}/` | 横向收束工具改进 (P1 计算落点) |
 
 ### 数据三层 (硬约束)
 
-| 层 | 路径 | 命名 | 消费规则 |
-|----|------|------|---------|
-| raw | `.data/raw/<source>/...` | 按数据源原生路径 | **不可直接消费** (任何场景, 包括因子/策略/web) |
-| matrix | `.data/matrix/<unique_name>.parquet` + 同名 `.md` (4 节强制) | `<src>_<region>_<asset>_<cat>_<dt>_<ind>` | 所有消费的唯一入口 |
-| cache | `.data/cache/<user>_<module>_<name>/<indicator>.parquet` | 子目录式, 多指标 | 自由读 / 由 CacheWriter 联动 RunRecord 写 |
+| 层 | 路径 | 命名 | 消费规则 | ★ 运维入口 (agent 必走) |
+|----|------|------|---------|-------|
+| raw | `.data/raw/<source>/...` | 按数据源原生路径 | **不可直接消费** (任何场景, 包括因子/策略/web) | **`auto-data` plugin** (`agent/plugins/auto-data/skills/<source>/`) + **`data/pipeline/`** 运维脚本; agent 不在 plugin 外自写 raw 拉取 / 转 parquet 脚本 |
+| matrix | `.data/matrix/<unique_name>.parquet` + 同名 `.md` (4 节强制) | `<src>_<region>_<asset>_<cat>_<dt>_<ind>` | 所有消费的唯一入口 | **`quant_core.data.adapter.MatrixAdapter`** (查询) + **`raw_to_matrix.convert()`** (构建, 走 form_handlers + md_generator) + **`MatrixUpdater`** (增量/全量更新); agent 不绕过这些 API 直接 `df.to_parquet` 或手写 .md |
+| cache | `.data/cache/<user>_<module>_<name>/<indicator>.parquet` | 子目录式, 多指标 | 自由读 / 由 CacheWriter 写 | **`quant_core.factor.FactorRunner`** + **`quant_core.strategy.RQAlphaPlusRunner`** 自动写 (save_cache=True) / **`CacheWriter`** 手动写; agent 不在 factor/strategy 外自写 cache 路径管理 |
+
+> **★ 反模式 (脱离 skill/plugin 自造轮子, 一律禁止)**:
+> - ❌ 在 plugin 外自写 raw 拉取脚本 (用 `auto-data:<source>` skill)
+> - ❌ 自调 `df.to_parquet('.data/matrix/xxx.parquet')` 跳过 `raw_to_matrix.convert` (导致 .md 缺失、catalog 不同步、form 信息丢失)
+> - ❌ 手写 cache parquet 路径 (用 FactorRunner.save_cache=True 或 CacheWriter)
+> - ❌ 在 factor.py 内 import `MatrixAdapter` 直接绕过 `Dependency` 取数 (违反 P0 铁律: factor.py 只从 `quant_core.factor` 导入)
 
 ### 数据使用流程 (你做任何需要数据的事都跑这个流程)
 
@@ -59,22 +65,53 @@
 5. 三层都没 → 探索数据源 → data/pipeline/ 落 raw → 再转 matrix
 ```
 
-### ★ 数据盘点 / 查询统一入口: `auto-data-ops` subagent
+### ★ raw 字段判断硬约束 (P3 通用规则, 6 数据源共享)
 
-**任何涉及数据查询、数据可用性盘点、数据补齐的任务, 主 agent 都不要自己跑三层 ls/Read, 必须委派给 `auto-data-ops` subagent**。该 subagent 已封装"L3 cache → L2 matrix → L1 raw → 外部源"探索 + 数据源地图 + 路由规则, 你只需给它需求清单。
+**任何"某 raw 源是否有 X 字段"的判断, 必须先扫该源的顶层全字段索引** (`.data/raw/<source>/FIELD_INDEX.md`)**, 不允许只读单表 README 外推**:
 
-| 触发时机 | 委派方式 |
-|---|---|
-| 用户问"有没有 XX 数据 / 覆盖什么范围" | `Agent(subagent_type=auto-data-ops, ...)` 跑 Task A 探索盘点 |
-| 因子/策略 SPEC 解析后, construct/backtest 需要确认数据合约 | Task A 盘点 → 用户审批 → 主 agent 决定是否进 Task B |
-| 用户/主流程已确认要补数据 (raw 拉取 / raw→matrix 转换) | Task B 数据获取, 按"L1 缺补 L1, L2 缺走 matrix-build"路由 |
+| 反模式 | 后果 | 正确做法 |
+|---|---|---|
+| `ls .data/raw/<source>/ \| head` 看到主表名就下结论"没有 X" | 字段在衍生表里被漏 | `grep -i "<关键词>\|<中文同义词>" .data/raw/<source>/FIELD_INDEX.md` |
+| 只读 `consensus/README.md` 没看到 std 就说 "gogoal 没有标准差" | 标准差在 `sentiment_con_dev` 衍生表 | 先扫 FIELD_INDEX, 命中后再读单表 README |
 
-**主 agent 三个硬约束**:
-1. **优先盘点, 不优先动手** — 没有 subagent 给的 HIT/PARTIAL/MISS 清单, 不要直接进 fetch / matrix-build / 自写读数代码
-2. **subagent 不拉数据** — Task A 严格 read-only, 任何拉取必须由主 agent 在用户确认后再发起 Task B 或调 `/auto-data:<source>`
-3. **结果落实到决策** — subagent 返回清单后, 主 agent 必须用 `AskUserQuestion` 让用户在补齐方案 (转换 vs 拉源 vs 换源) 之间做选择, 不自行替用户选
+理由 — raw 数据源常用 **"主表 (中心趋势, mean) + 衍生统计表 (离散度 std/dev/count)" 分立设计** (gogoal/wind/ricequant 都这样). 单表无 ≠ 全库无.
 
-详细规范见 `agent/subagents/auto-data-ops.md`。
+**标准动作** (任何字段判断前):
+```bash
+# 1. 关键词搜全库 (语义 + 中英文都试)
+grep -n -i -E "<keyword>|<中文同义词>" .data/raw/<source>/FIELD_INDEX.md
+# 2. 命中后回该表 README 看语义/枚举值/沿用逻辑
+cat .data/raw/<source>/<table>/README.md
+```
+
+只看 `ls | head` 截断结果 / 只看一张表 README → 必须视为**未完成判断**.
+
+历史教训: 曾因只读 `gogoal/consensus/README.md` 错判"gogoal 没有 EPS 标准差", 实际 `sentiment_con_dev.eps_std_75d` 就是该字段, 导致 SPEC v1.1~v1.3 数据合约错配 + 后续 align 阶段才发现 (`factor/research/panyue/analyst_forecast_bias/ALIGN_REPORT.md`).
+
+### ★ 数据治理执行模型 (P10 — 主 agent 默认 + subagent 可选)
+
+**主 agent 是数据运维的默认执行人**, 直接读 `agent/skills/data/matrix-build/SKILL.md` + import `quant_core.data.adapter` 干活. `auto-data-ops` subagent 仅做 **read-only 大批量盘点**, 不做执行.
+
+| 操作类型 | 默认路径 (主 agent) | 可选委派 (subagent) |
+|---|---|---|
+| 单字段 inspect / search / get | **主 agent 直接** import `MatrixCatalog.suggest/get_by_field` + `MatrixAdapter.get_matrix` | ✗ 不委派 |
+| build (raw→matrix 转换) | **主 agent 直接** 读 matrix-build SKILL.md + 调 `quant_core.data.adapter.raw_to_matrix.convert` | ✗ subagent 不做 build |
+| update (matrix 增量更新) | **主 agent 直接** 调 `MatrixUpdater.detect_stale + update` | ✗ subagent 不做 update |
+| fetch (源 raw 拉取) | **主 agent 直接** 读 `agent/skills/data/<source>/SKILL.md` + 调 fetcher 脚本 | ✗ subagent 不做 fetch |
+| 大批量盘点 (≥ 6 数据需求 / SPEC §5 多源混合) | 主 agent 默认仍可直接做 | ✅ **可委派 auto-data-ops** 做 read-only 盘点, 返结构化 HIT/MISS 列表; 主 agent 据此执行 |
+
+**auto-data-ops 边界 (硬约束)**:
+- ✅ 工具仅 `Read / Glob / Grep / Bash` (无 Write / Edit / Agent)
+- ✅ 仅做 Task A read-only 盘点, 返 HIT/PARTIAL/MISS + 路由建议
+- ❌ 不执行 fetch / build / transform / write — 越权时回复 "out of scope"
+- ❌ 不依赖 subagent 才能干数据活 — 主 agent 必须能兜底 (尤其 non-Claude harness 场景)
+
+**主 agent 反模式 (禁止)**:
+- ❌ 把 build/fetch 等执行任务委派给 auto-data-ops (违反 read-only 边界)
+- ❌ 单字段 inspect 也委派 subagent (浪费上下文)
+- ❌ 依赖 subagent 完成数据合约确认 — subagent 给清单, 主 agent 决策 + 执行
+
+详细规范见 `agent/subagents/auto-data-ops.md` 与 `agent/skills/data/matrix-build/SKILL.md`.
 
 ---
 
@@ -86,10 +123,10 @@
 |---------|------|
 | "查一下有没有 XX 数据 / 数据可用性盘点" | **`auto-data-ops` subagent (Task A)** → 返回 L3/L2/L1 HIT/MISS 清单 → 主 agent AskUserQuestion |
 | "拉一下 XX 数据 / 接入新数据源" | **`auto-data-ops` subagent (Task B)** 或 `auto-data` plugin → `agent/skills/data/<source>/` 接入 → `matrix-build` → `align` + `dq` |
-| "我想研究 XX 因子" | `auto-factor` plugin → `factor-spec` (写 SPEC) → `factor-construct` → `factor-align` → `factor-debug` (按需) → `factor-standard` |
-| "把这个因子加进库 / 标准化" | `auto-factor` → `factor-standard` (research → standard, 必经 align hard gate) |
-| "复现某篇论文/研报" | `auto-factor` 或 `auto-strategy` → spec → construct → backtest → debug → align → experience |
-| "回测一个策略" | `auto-strategy` plugin → `strategy / construct / backtest / debug / align / experience` 6 步 |
+| "我想研究 XX 因子" | `auto-factor` plugin → `factor-spec` (写 SPEC) → `factor-construct` → `factor-backtest` (含业务嗅探) → `factor-align` (有研报时) → `factor-standard` |
+| "把这个因子加进库 / 标准化" | `auto-factor` → `factor-standard` (research → standard, 必经 backtest 无 SUSPECT + align hard gate) |
+| "复现某篇论文/研报" | `auto-factor` → spec → construct → backtest → align → experience; `auto-strategy` → spec → construct → backtest → align → experience |
+| "回测一个策略" | `auto-strategy` plugin → `strategy / construct / backtest / align / standard / experience` (主线 4 步 + align 条件 + experience 旁路) |
 | "改 quant_core 算子或公式" | `auto-quant-core` → `core-improve` → `core-align` → `core-archive` |
 | "审计 / 跑脚手架" | `auto-scaffold` |
 | "管文献 / 找参考" | `auto-literature` |
@@ -111,7 +148,7 @@
 
 ## 核心架构原则 (P1-P11)
 
-**P1 — Agent / Runner 严格分离**: LLM 只判断和路由, deterministic 计算 (因子值/IC/优化/归因/打包) 由 `quant_core` runner 执行, 产出 RunRecord。
+**P1 — Agent / Runner 严格分离**: LLM 只判断和路由, deterministic 计算 (因子值/IC/优化/归因/打包) 由 `quant_core` runner 执行。
 
 **P2 — 文件 = 事实源, 索引 = 派生**: `.data/raw/ matrix/ cache/ experience/` 是唯一事实源 (无 archive); `catalog.md` / `pool.yaml` / `lineage_index.yaml` 是扫描派生, 出错重建, 不手改。
 

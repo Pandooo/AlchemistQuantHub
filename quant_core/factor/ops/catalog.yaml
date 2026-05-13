@@ -15,7 +15,10 @@ categories:
     operators: [REF, DELAY, DIFF, PCT_CHANGE, LOG_RETURN]
   rolling:
     desc: "滚动窗口 (均线 / 波动 / 极值 / 求和)"
-    operators: [MA, EMA, STD_TS, MAX_TS, MIN_TS, SUM_TS, ZSCORE_TS, DECAY_LINEAR]
+    operators: [MA, EMA, WMA, STD_TS, AVEDEV, MAX_TS, MIN_TS, SUM_TS, ZSCORE_TS, DECAY_LINEAR]
+  price_composite:
+    desc: "价格组合 (典型价 / VWAP)"
+    operators: [HLC3]
   rolling_pair:
     desc: "滚动两序列 (相关 / 协方差 / 回归 beta)"
     operators: [CORR_TS, COV_TS, BETA_TS]
@@ -47,7 +50,10 @@ semantic_aliases:
   # 滚动
   "x.rolling(n).mean()": MA
   "x.ewm(span=n).mean()": EMA
+  "x.rolling(n).apply(lambda w: (w * weights).sum() / weights.sum(), raw=True)": WMA
   "x.rolling(n).std()": STD_TS
+  "x.rolling(n).apply(lambda w: (w - w.mean()).abs().mean(), raw=True)": AVEDEV
+  "(high + low + close) / 3": HLC3
   "x.rolling(n).max()": MAX_TS
   "x.rolling(n).min()": MIN_TS
   "x.rolling(n).sum()": SUM_TS
@@ -78,3 +84,16 @@ semantic_aliases:
 
 # 飞轮记录: agent 提议新算子时追加到 new_operator_proposals
 new_operator_proposals: []
+
+# 数据飞轮新增 (M2)
+recent_additions:
+  - operator: WMA
+    desc: 加权移动平均, Coppock 估波核心构件
+    added_by: hf_tech_factor (panyue, 2026-05-10)
+    related: DECAY_LINEAR (数学等价, 不同命名)
+  - operator: HLC3
+    desc: 典型价 (H+L+C)/3, CCI/CR/MFI 共用
+    added_by: hf_tech_factor (panyue, 2026-05-10)
+  - operator: AVEDEV
+    desc: 平均绝对离差, CCI 标准化 + close_avedev 因子
+    added_by: hf_tech_factor (panyue, 2026-05-10)

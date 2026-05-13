@@ -1,0 +1,319 @@
+# quant_core.factor — 因子注册 + 计算 + 回放 + 持久化脚手架
+
+> 完整的因子研究运行时 (BaseFactor 单一范式, 严格逐 bar):
+> 1. 定义 (BaseFactor + Dependency + calc(data) -> Series)
+> 2. 注册 (FactorRegistry 扫盘 + catalog 派生)
+> 3. 计算 (execute_factor 逐日回放 + FactorRunner 端到端装配)
+> 4. 回放 (ReplayCache sha-key 短路)
+> 5. 持久化 (.data/cache 子目录式 parquet + meta.md 4 节)
+> 6. 审计 (dependency_graph 循环检测 + validators 合规闸门)
+
+P1 (LLM 不直接做计算) + P3 (cache 子目录式 + parquet) + P5 (research / standard 分层) + P8 (算子=公式) 的因子侧落地。
+
+**前视防御** (P1 安全模型): 每个 bar T 的 calc 仅能看到 `[T - window + 1, T]` 的物理切片数据, 攻击面零 (见后文"BaseFactor.calc 唯一签名"章节)。
+
+---
+
+## 文件清单
+
+| 文件 | 角色 | 关键导出 |
+|---|---|---|
+| `legacy.py` | 因子基类 (命令式, 唯一范式) | `BaseFactor` / `Dependency` / `FactorMetadata` / `FactorDefinition` |
+| `execute.py` | 求值底层 (逐日回放 + frequency 语义) | `execute_factor` |
+| `runner.py` | **标准计算器** (端到端装配, Runner 子类) | `FactorRunner` / `FactorResult` |
+| `registry.py` | **因子注册器** (扫盘 + catalog) | `FactorRegistry` / `FactorEntry` / `load_factor_class` / `load_factor_classes` / `load_factor_module` |
+| `validators.py` | 合规校验 (AST 安全 + 元信息 + 签名) | `validate_factor` |
+| `templates.py` | 新建因子骨架单一源 (单 / 多因子模式) | `DEFAULT_TEMPLATE` / `MULTI_FACTOR_*` / `render_default_template` / `render_multi_factor_template` |
+| `cache.py` | 回放缓存 (sha-key, parquet) | `ReplayCache` / `ReplayCacheEntry` |
+| `dependency_graph.py` | 依赖图 + SPEC.md 解析 + 循环检测 | `FactorDependencyGraph` / `CacheRef` / `parse_factor_spec_data_env` / `build_graph_from_registry` / `assert_factor_no_self_loop` |
+| `ops/` | **算子公式库** (34 个 markdown, 无代码封装, P8) | `ops/catalog.yaml` + `ops/operators/*.md` |
+| `__init__.py` | 统一导出 | 上述全部 |
+
+---
+
+## Skill 边界归属 (重要)
+
+各 skill 调本模块的哪些组件、停在哪一步:
+
+| Skill | Phase | 入口组件 | 结束边界 | 不做 |
+|---|---|---|---|---|
+| **factor-construct** | Phase 2 | `execute_factor(MyFactor, start, end, data_loader)` | 跑通 → 拿 `DataFrame[date×symbol]` + 写 `CONSTRUCT_SUMMARY.md` (shape/coverage smoke) | 不算 IC, 不写 `.data/cache/`, 不进 standard |
+| **factor-backtest** | Phase 3 | **`FactorRunner.run(factor, ...)`** | BACKTEST_REPORT.md (含业务嗅探节: 单调性/极端 IC/Sharpe SUSPECT) + `.data/cache/<user>_factor_<name>/` 全套 (score/ic/groups_*/coverage/meta) | 不重算 / 不对比 SPEC |
+| **factor-align** | 条件触发 | 读 backtest 产出的 cache (不调 FactorRunner) | ALIGN_REPORT.md (七层对比: 参数/实现/拟合/结果/引擎/经验) | 不算因子值, 不重跑 |
+| **factor-standard** | 入库 | FactorRegistry + manifest | `factor/standard/<cat>/<name>/v{N}/` 5 文件包 + catalog.yaml 重建 | 不重跑 backtest |
+
+调用层级:
+
+```
+factor-construct  →  execute_factor()                     ← 函数级, 算因子值
+factor-backtest   →  FactorRunner.run()                   ← runner 级, 含 execute + scorer + cache + meta
+factor-align      →  pd.read_parquet(cache/*.parquet)     ← 只读 cache, 不重算
+factor-standard   →  FactorRegistry.rebuild_catalog()     ← 入库时调
+```
+
+> **历史包袱提示**: `agent/skills/factor/backtest/SKILL.md` 描述了"基于 RQAlphaPlusRunner 三阶段流水线", 这是 strategy 域 runner 不是 factor.FactorRunner — 当前 backtest skill 设计与本模块脱节, 未来应升级为 `FactorRunner.run()` 作为执行内核 (RQAlphaPlus 仅在需要 NAV / 交易摩擦时调用).
+
+---
+
+## 因子完整链路 (端到端)
+
+```
+factor/standard/<cat>/<name>/v{N}/             ← 因子源 (research 同构)
+├── factor.py        BaseFactor 子类
+├── SPEC.md          含第 4 节 yaml data_env (matrix_inputs / cache_inputs / cache_outputs)
+├── tags.yaml        category / origin / style / horizon / capacity / freshness
+├── MANIFEST.json    core_version + origin + source
+└── metrics.json     IC / IR / turnover (由 align skill 填)
+        ↓
+quant_core.factor.FactorRegistry           ← 扫盘 + 索引 + catalog.yaml 重建 (派生不手改)
+        ↓
+quant_core.factor.dependency_graph         ← SPEC.md → graph → assert_no_cycle / topological_order
+        ↓
+quant_core.factor.FactorRunner (Runner 子类)
+├── _validate_self_loop                    ← 轻量自环检测 (per-run, 不构图)
+├── ReplayCache (sha-key)                  ← 命中短路 → status=CACHED
+├── execute_factor                         ← BaseFactor 严格逐 bar (物理切片 [T-window+1, T])
+│   └── data_loader (MatrixAdapter 默认走 spec.matrix_name)
+├── scorer.ic_score                        ← spearman IC (多 horizon)
+├── scorer.grouping_test                   ← 分组净值 + 多空 spread + 单调性
+└── scorer.ir_score                        ← IC 序列 IR
+        ↓
+.data/cache/<user>_factor_<name>/           ← P3 子目录式 cache (parquet)
+├── score.parquet                因子值矩阵 (date × symbol)
+├── ic.parquet                   IC 时序 (各 horizon 一列)
+├── groups_<h>d.parquet          各 horizon 分组净值
+├── meta.json                    机读摘要 (summary / from_cache / shape / ic_mean / ir / spread)
+└── meta.md                      人读 4 节 (元信息 / 数据规模 / 指标表 / 时间戳)
+```
+
+---
+
+## 类层级
+
+```
+quant_core.runtime.Runner (ABC)
+        └── FactorRunner (factor/runner.py)
+                ├── 默认 user="default", factor_name=None, close_field="close"
+                ├── run(factor: type[BaseFactor], *, start, end, ids, universe, horizons, n_groups, ...) -> FactorResult
+                └── last_result -> FactorResult
+
+BaseFactor (factor/legacy.py)
+        ├── factor_code / name / author / version / category / market / frequency / description  ← 类属性元信息
+        ├── dependencies = (Dependency(field, window), ...)
+        └── calc(data: dict[field, DataFrame]) -> Series  ← 必返 pd.Series (截面 symbol→因子值)
+```
+
+---
+
+## BaseFactor.calc 唯一签名 (★ 安全模型)
+
+**calc 必须返回 `pd.Series`** (该日截面: index=symbol, values=因子值)。返 DataFrame 或其他类型 → `TypeError` 拒绝执行。
+
+| 形态 | 示例 | 说明 |
+|---|---|---|
+| ✅ 推荐: `.iloc[-1]` 取截面 | `return data["close"].iloc[-1] / data["close"].iloc[0] - 1` | 算窗口尾日 / 窗口首日 - 1 |
+| ✅ 向量化中间步骤后 `.iloc[-1]` | `return data["close"].pct_change(20).iloc[-1]` | 内部可用向量化, 输出仍是截面 Series |
+| ❌ 返 DataFrame | `return data["close"].pct_change(20)` | TypeError; 让 AQH 逐 bar 调 calc, 不是 calc 自己生成所有日期 |
+
+### 前视防御
+
+- AQH 在调 calc 前**物理切片** `data[field]` 到 `[T - window + 1, T]`, calc 物理上看不到 T+1 之后任何数据 (红队验证: `.iloc[+N]` 抛 IndexError, `.loc[未来日期]` 抛 KeyError)
+- `validators.validate_factor` 静态扫描 `.shift(<负数>)` 警告
+- 评估阶段 (IC / forward_return) 故意用未来收益, 不是 calc 阶段 — 不算前视
+
+### 性能备忘 (P1 待办)
+
+如果未来观察到性能瓶颈, 可在 `execute.py` 内引入并行逐 bar (multiprocessing/ThreadPool); calc 是纯函数则可自由并行, 语义不变 / 攻击面不变. 当前单线程逐 bar 即可应对 alpha 阶段全部因子 (250 bars × 几千 symbols × 20 因子量级).
+
+---
+
+## frequency 语义化 (★ execute.py)
+
+`BaseFactor.frequency` 控制因子值的计算频率, 非 rebal_date 的因子值在最终 DataFrame 中为 NaN (消费者自行 ffill):
+
+| frequency | 调 calc 频率 |
+|---|---|
+| `D` / `1d` / `daily` / `""` / `None` | 每个交易日 (默认) |
+| `W` / `1w` / `weekly` | 每周末交易日 |
+| `M` / `1mo` / `monthly` | 每月末交易日 |
+| `Q` / `1q` / `quarterly` | 每季末交易日 |
+| `Y` / `1y` / `yearly` | 每年末交易日 |
+
+---
+
+## ReplayCache 两层语义
+
+```
+.data/cache/
+├── <user>_factor_<name>/               ← 用户视角 cache (子目录式, 多 indicator)
+│   ├── score.parquet
+│   ├── ic.parquet
+│   ├── groups_<h>d.parquet
+│   ├── meta.json
+│   └── meta.md
+└── _replay/                            ← 全局 sha-hash KV cache (跨用户复用)
+    ├── <sha256>.parquet                  factor_values 单矩阵
+    └── <sha256>.json                     meta (factor_path / pool / horizon / data_source)
+```
+
+- `force=True` 跳过 _replay 命中 → 强重跑
+- 清前者不影响后者 (跨次复用)
+- key 输入: factor 源码 sha + factor_path + pool + start_date + end_date + horizon + data_source
+
+---
+
+## dependency_graph 三层接口
+
+按性能 / 用途分层 — 不要"用大锤砸小钉子":
+
+| 层级 | 函数 | 用途 |
+|---|---|---|
+| 轻量 (per-run) | `assert_factor_no_self_loop(user, factor_name, cache_inputs, cache_outputs)` | FactorRunner 启动时跑, 检 cache_inputs ∩ cache_outputs == ∅ |
+| 单因子 | `parse_factor_spec_data_env(spec_md_path)` | 抽 SPEC.md 第 4 节 yaml 代码块, 返 `{matrix_inputs, cache_inputs, cache_outputs, ...}` |
+| 完整 (audit) | `build_graph_from_registry(registry)` | 扫所有 standard SPEC.md 建完整图; 跑 `assert_no_cycle()` + `topological_order()`; **align skill 用** |
+
+---
+
+## 算子层 (ops/) — 纯公式文档 (P8)
+
+`ops/operators/*.md` 共 34 个公式, 每个 4 节: 公式 + 描述 + 等价 pandas + 边界条件 + 数据飞轮记录。
+
+agent 看公式自己在 `BaseFactor.calc` 内生成 pandas/numpy 代码, **不做代码封装**。`ops/catalog.yaml` 含:
+- `categories` — 按 time_series / rolling / rolling_pair / cross_section / cross_section_neutralize / math / logic / financial / price_composite 分组
+- `semantic_aliases` — pandas 语义 → 算子名映射 (agent 看研究员代码反查算子用)
+- `new_operator_proposals` / `recent_additions` — 数据飞轮记录
+
+---
+
+## 用法示例
+
+### 1. 注册器一键加载已有标准因子
+
+```python
+from quant_core.factor import FactorRegistry, FactorRunner
+from quant_core.data import Universe
+
+reg = FactorRegistry().discover()
+entry = reg.get("MOMENTUM_1M", source="standard")  # 自动取最大 version + standard 优先
+
+runner = FactorRunner(user="lty", factor_name="momentum_1m")
+result = runner.run(
+    factor=entry.factor_cls,
+    start="2024-01-02", end="2024-08-30",
+    universe=Universe.custom(["000001.SZ", "600000.SH", ...]),
+    horizons=(1, 5, 20),
+    spec_md_path=entry.path.replace("factor.py", "SPEC.md"),  # 自环检测
+)
+# result.factor_values / result.ic / result.ir / result.groups / result.coverage_series / result.cache_paths / result.from_cache
+```
+
+### 2. 命中 ReplayCache 短路
+
+```python
+# 同一组参数第二次跑 → 自动命中
+result2 = runner.run(factor=entry.factor_cls, start=..., end=..., universe=...)
+assert result2.from_cache is True  # 跳过 execute + scorer 重算
+
+# 强重跑
+result3 = runner.run(..., force=True)
+```
+
+### 3. catalog.yaml 重建 (派生不手改)
+
+```python
+reg.rebuild_catalog()
+# → factor/standard/catalog.yaml (按 category/code/version 排序, 含 last_update)
+```
+
+### 4. 完整依赖图审计 (align skill 用)
+
+```python
+from quant_core.factor.dependency_graph import build_graph_from_registry
+
+graph = build_graph_from_registry(reg)
+graph.assert_no_cycle()           # 抛 FactorDAGError 若有循环
+order = graph.topological_order() # 拓扑序: 上游因子在前
+```
+
+### 5. 新建因子骨架 (factor-construct skill 用)
+
+```python
+from quant_core.factor import render_default_template, validate_factor
+
+source = render_default_template(
+    factor_code="MY_FACTOR", factor_name="我的因子",
+    author="panyue", category="MOMENTUM", market="CN_STOCK",
+    frequency="D", description="...",
+)
+# 写到 factor/research/<user>/<name>/factor.py 后:
+from quant_core.factor.registry import load_factor_class
+cls = load_factor_class(path)
+errors = validate_factor(source, cls)  # AST 安全 + 元信息 + 签名
+assert not errors, errors
+```
+
+### 6. 多因子模式 (单 factor.py 多 Factor 类)
+
+```python
+from quant_core.factor import render_multi_factor_template, load_factor_classes
+
+source = render_multi_factor_template(
+    factor_specs=[
+        {"class_name": "Factor",    "factor_code": "MOM_20", "factor_name": "20日动量", "category": "MOMENTUM", "frequency": "D", "description": "..."},
+        {"class_name": "MomSlow",   "factor_code": "MOM_60", "factor_name": "60日动量", "category": "MOMENTUM", "frequency": "D", "description": "..."},
+    ],
+    author="panyue", market="CN_STOCK",
+)
+# load_factor_classes(path) 取出所有子类, 主类 Factor 排首
+classes = load_factor_classes(path)
+```
+
+---
+
+## quant_core.factor 模块对照
+
+| 模块 | 职责 |
+|---|---|
+| `runner.FactorRunner` | 端到端因子执行: 逐日 calc + 多 horizon IC + 分组 + ReplayCache + 8 字段产物 |
+| `execute.execute_factor` | BaseFactor 严格逐 bar 物理切片, calc 必返 Series |
+| `data.adapter.MatrixAdapter` (loader) | matrix-only 数据访问入口 (含 PIT 重采样能力, 2026-05-12 后) |
+| `cache.ReplayCache` | 内容寻址 parquet cache, 落点 `_replay/*.parquet` (P3) |
+| `registry.load_factor_module` / `load_factor_class` | 动态 import factor.py, 不污染 sys.modules |
+| `data.materialization.materialize` | matrix 物化为热 parquet 缓存 |
+| `data.universe.Universe.members_for_date(s)` | matrix-only 股票池, 成员 matrix 落地后激活 |
+| `factor.ops/operators/*.md` (34 个公式) | 算子=公式文档 (P8); agent 看 markdown 在 calc 内手写 pandas |
+
+---
+
+## 操作规范
+
+1. **deterministic 计算走 runner** (P1) — LLM 不直接做计算; FactorRunner 端到端装配
+2. **cache 必须 parquet, 子目录式** (P3) — 别再用 pickle; 路径走 `runtime.cache_dir.factor_cache_dir(user, name)`
+3. **算子写公式不写代码** (P8) — 新算子在 `ops/operators/` 加 markdown + catalog.yaml 同步
+4. **standard 入库必经 align hard gate** (P5) — `metrics.json` 不能留 `status: pending_align`
+5. **跨 plugin 不直接调** — factor 的输出对外只通过 standard 包 + matrix 引用
+6. **BaseFactor 是唯一因子范式** — 不要再设计 / 引入 DAG / Node / OpNode 等结构
+
+---
+
+## 禁忌
+
+- ❌ 跳过 FactorRunner 直接读 cache 当成"计算"
+- ❌ ReplayCache 用 pickle 落盘
+- ❌ standard 因子 SPEC.md 无 data_env 第 4 节
+- ❌ 算子写成 Python class (必须是 markdown 公式)
+- ❌ 在 quant_core.factor 写具体因子业务 (那是 factor/standard/ 的事)
+- ❌ 重新引入 DAG / Node / 算子重载 — 单一范式优先简单性
+
+---
+
+## 路线图 (factor 侧)
+
+- ✅ 持久化全切 parquet (cache + materialization) + validators / templates + FactorRunner 装配
+- ✅ 逐日回放 + Universe 接 matrix + 注册器 + ReplayCache 短路 + meta.md 4 节
+- ✅ QUALITY_SCORE 复合因子入 standard + dependency_graph 三层接口
+- ✅ 严格逐 bar 物理切片 (前视攻击面零) + validators AST 检测 `.shift(<负数>)`
+- ⬜ 标准池成员 matrix 落地 (gild_cn_eq_index_static_member_weight_{hs300,csi500,csi1000}) + Universe 按日切片激活
+- ⬜ metrics.json 全量填实 (align skill 跑 standard 20 因子, 真实 IC/IR/turnover/coverage)
+- ⬜ research → standard promote 自动化 (factor-standard skill)
+- ⬜ 并行逐 bar (multiprocessing/ThreadPool) — 性能优化, 语义不变 / 攻击面不变, 按需启用

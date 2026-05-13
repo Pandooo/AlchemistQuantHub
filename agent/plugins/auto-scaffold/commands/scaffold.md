@@ -99,7 +99,7 @@ skill (build / audit / evolve)
    ↓
 quant_core.data.adapter (MatrixCatalog.rebuild)
 quant_core.data.align (matrix audit)
-quant_core.runtime (RunRecord 联动, M3+)
+quant_core.runtime (结果对象 联动, M3+)
    ↓
 agent/skills/ + agent/plugins/ + factor/research/ + strategy/research/ + .data/matrix/ + .platform/scaffold_reports/
 ```

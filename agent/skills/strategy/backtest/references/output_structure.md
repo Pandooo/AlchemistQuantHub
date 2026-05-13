@@ -8,7 +8,7 @@ strategy/research/{user}/{name}/rounds/
 ├── r1/
 │   ├── _metadata.json              # [必选] 轮次元数据（含 strategy_type, backtest_start/end）
 │   ├── BACKTEST_REPORT.md          # [必选] 回测报告（含图表引用）
-│   ├── DEBUG_REPORT.md             # [可选] 如本轮跑了 debug
+│   ├── CONSTRUCT_LOG.md            # [可选] construct CP1-3 日志 (本轮 construct 跑过)
 │   ├── ALIGN_REPORT.md             # [可选] 如本轮跑了 align
 │   │
 │   │  -- 因子策略文件（strategy_type == "factor"）--
@@ -114,8 +114,8 @@ rounds/r{N}/
 
 ## 轮次管理
 
-- 使用 `quant_core.runtime.cache_dir.next_round_dir()` 创建新轮次
-- 使用 `quant_core.runtime.cache_dir.get_current_round_dir()` 获取当前轮次
-- 使用 `quant_core.runtime.cache_dir.save_round_metadata()` 写入/更新元数据
+- 使用 `quant_core.utils.round_manager.next_round_dir()` 创建新轮次
+- 使用 `quant_core.utils.round_manager.get_current_round_dir()` 获取当前轮次
+- 使用 `quant_core.utils.round_manager.save_round_metadata()` 写入/更新元数据
 - 如果当前轮次已存在但还没有 BACKTEST_REPORT.md（例如本轮只跑了 debug），则复用当前轮次
 - 如果当前轮次已有 BACKTEST_REPORT.md，则创建新轮次

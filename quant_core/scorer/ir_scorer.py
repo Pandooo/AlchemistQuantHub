@@ -29,7 +29,7 @@ def ir_score(
         if factor_values is None or returns is None:
             raise ValueError("ir_score 需要 (factor_values + returns) 或 ic_series")
         result = ic_score(factor_values, returns, periods=(period,), annualizer=annualizer)
-        return float(result[period]["ir"])
+        return float(result[period]["ic_ir"])
     mean = float(ic_series.mean(skipna=True))
     std = float(ic_series.std(ddof=1, skipna=True))
     if not std or math.isnan(std):

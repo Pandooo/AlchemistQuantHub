@@ -1,9 +1,7 @@
 """quant_core.runtime — 跨模块运行时
 
-- RunRecord: 标准化运行记录 schema
-- TaskState: 任务状态枚举
-- Runner: 抽象基类, 任何业务 runner 必须继承并 emit RunRecord
-- cache_dir: run 产物缓存目录约定
+- Runner: 抽象基类, 任何业务 runner 必须继承实现 run()
+- cache_dir: run 产物 cache 目录约定
 """
 
 from quant_core.runtime.cache_dir import (
@@ -15,15 +13,10 @@ from quant_core.runtime.cache_dir import (
     strategy_cache_dir,
     tmp_cache_dir,
 )
-from quant_core.runtime.run_record import LINEAGE_REQUIRED_KEYS, RunRecord
 from quant_core.runtime.runner_base import Runner
-from quant_core.runtime.task_state import TaskState
 
 __all__ = [
-    "RunRecord",
-    "TaskState",
     "Runner",
-    "LINEAGE_REQUIRED_KEYS",
     "CACHE_ROOT",
     "resolve_cache_dir",
     "factor_cache_dir",
