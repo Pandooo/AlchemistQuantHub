@@ -1,5 +1,6 @@
-import React, { lazy, Suspense, Component, type ReactNode } from 'react';
+import React, { lazy, Suspense, Component, type ReactNode, useMemo } from 'react';
 import { Spin, Typography, Tag, Alert } from 'antd';
+import { useThemeStore } from '../../../stores/themeStore';
 
 const MonacoEditor = lazy(() =>
   import('@monaco-editor/react').then((mod) => ({ default: mod.default }))
@@ -73,7 +74,11 @@ class MyFactor(BaseFactor):
         return data["close"]
 `;
 
+const MONACO_THEMES: Record<string, string> = { light: 'light', dark: 'vs-dark', cyberpunk: 'vs-dark' };
+
 const FactorEditor: React.FC<Props> = ({ factor }) => {
+  const themeName = useThemeStore((s) => s.theme);
+  const monacoTheme = MONACO_THEMES[themeName] || 'vs-dark';
   const code = DEMO_CODE[factor.code] || DEFAULT_CODE;
 
   return (
@@ -101,7 +106,7 @@ const FactorEditor: React.FC<Props> = ({ factor }) => {
             <MonacoEditor
               defaultLanguage="python"
               value={code}
-              theme="vs-dark"
+              theme={monacoTheme}
               options={{
                 minimap: { enabled: false },
                 fontSize: 13,

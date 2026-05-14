@@ -2,12 +2,20 @@ import { create } from 'zustand';
 import type { ThemeName } from '../types';
 
 const STORAGE_KEY = 'aqh-theme';
+const MANUAL_KEY = 'aqh-theme-manual';
 const THEME_ORDER: ThemeName[] = ['light', 'dark', 'cyberpunk'];
 
+function systemPrefersDark(): boolean {
+  return window.matchMedia('(prefers-color-scheme: dark)').matches;
+}
+
 function loadTheme(): ThemeName {
-  const saved = localStorage.getItem(STORAGE_KEY);
-  if (saved && THEME_ORDER.includes(saved as ThemeName)) return saved as ThemeName;
-  return 'light';
+  const manual = localStorage.getItem(MANUAL_KEY);
+  if (manual === 'true') {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved && THEME_ORDER.includes(saved as ThemeName)) return saved as ThemeName;
+  }
+  return systemPrefersDark() ? 'dark' : 'light';
 }
 
 function applyTheme(theme: ThemeName) {
@@ -39,6 +47,7 @@ export const useThemeStore = create<ThemeState>((set, get) => {
       const cur = get().theme;
       const idx = THEME_ORDER.indexOf(cur);
       const next = THEME_ORDER[(idx + 1) % THEME_ORDER.length];
+      localStorage.setItem(MANUAL_KEY, 'true');
       applyTheme(next);
       set({ theme: next });
     },
