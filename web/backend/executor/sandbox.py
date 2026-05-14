@@ -78,6 +78,9 @@ def _make_read_cache():
     return read_cache
 
 
+_run_factor_cache: dict[str, dict] = {}
+
+
 def _make_run_factor():
     def run_factor(
         factor_code: str,
@@ -88,6 +91,9 @@ def _make_run_factor():
     ) -> dict:
         if horizons is None:
             horizons = [5, 20]
+        cache_key = f"{factor_code}|{start}|{end}|{horizons}|{n_groups}"
+        if cache_key in _run_factor_cache:
+            return _run_factor_cache[cache_key]
         from web.backend.routers.factor import _parse_catalog
         catalog = _parse_catalog()
         match = next((f for f in catalog if f.get("factor_code", "").upper() == factor_code.upper()), None)
@@ -108,7 +114,9 @@ def _make_run_factor():
             factor=cls, start=start, end=end,
             horizons=tuple(horizons), n_groups=n_groups,
         )
-        return _serialize_result(result, horizons)
+        serialized = _serialize_result(result, horizons)
+        _run_factor_cache[cache_key] = serialized
+        return serialized
     return run_factor
 
 
