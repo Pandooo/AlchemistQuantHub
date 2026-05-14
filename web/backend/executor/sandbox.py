@@ -94,7 +94,7 @@ def _make_run_factor():
         if not match:
             raise ValueError(f"因子 {factor_code} 不在 catalog 中")
 
-        from quant_core.factor.legacy import load_factor_classes
+        from quant_core.factor.registry import load_factor_classes
         from quant_core.factor.runner import FactorRunner
 
         path = PROJECT_ROOT / match["standard_path"] / "factor.py"
