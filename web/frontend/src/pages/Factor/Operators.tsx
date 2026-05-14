@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
-import { Input, Typography, Tag, Table, Tooltip } from 'antd';
+import React, { useState, useRef, useEffect } from 'react';
+import { Input, Typography, Tag, Empty, Spin, Select } from 'antd';
 import { SearchOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '../../api/client';
-import type { ColumnsType } from 'antd/es/table';
+import katex from 'katex';
+import 'katex/dist/katex.min.css';
 
 const { Text } = Typography;
 
@@ -18,60 +19,40 @@ const CAT_COLORS: Record<string, string> = {
   '截面': 'purple', '时序': 'orange', '滚动': 'green', '基础': 'blue',
 };
 
-const columns: ColumnsType<OperatorItem> = [
-  {
-    title: '算子',
-    dataIndex: 'name',
-    key: 'name',
-    width: 180,
-    render: (name: string) => <Text strong style={{ fontFamily: 'var(--font-mono)', fontSize: 13 }}>{name}</Text>,
-  },
-  {
-    title: '分类',
-    dataIndex: 'category',
-    key: 'category',
-    width: 80,
-    render: (cat: string) => <Tag color={CAT_COLORS[cat] || 'default'} style={{ fontSize: 11, margin: 0 }}>{cat}</Tag>,
-    filters: [
-      { text: '截面', value: '截面' },
-      { text: '时序', value: '时序' },
-      { text: '滚动', value: '滚动' },
-      { text: '基础', value: '基础' },
-    ],
-    onFilter: (value, record) => record.category === value,
-  },
-  {
-    title: '描述',
-    dataIndex: 'description',
-    key: 'description',
-    render: (desc: string) => <Text type="secondary" style={{ fontSize: 12 }}>{desc}</Text>,
-  },
-  {
-    title: '公式',
-    dataIndex: 'formula',
-    key: 'formula',
-    width: 360,
-    render: (f: string) => f ? (
-      <Tooltip title={f}>
-        <code style={{
-          fontSize: 11,
-          fontFamily: 'var(--font-mono)',
-          background: 'var(--surface-subtle)',
-          padding: '2px 6px',
-          borderRadius: 3,
-          maxWidth: 340,
-          display: 'inline-block',
-          overflow: 'hidden',
-          textOverflow: 'ellipsis',
-          whiteSpace: 'nowrap',
-        }}>{f}</code>
-      </Tooltip>
-    ) : '-',
-  },
-];
+const FormulaBlock: React.FC<{ latex: string }> = ({ latex }) => {
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!ref.current || !latex) return;
+    try {
+      katex.render(latex, ref.current, {
+        throwOnError: false,
+        displayMode: true,
+        trust: true,
+      });
+    } catch {
+      if (ref.current) ref.current.textContent = latex;
+    }
+  }, [latex]);
+
+  if (!latex) return null;
+  return (
+    <div
+      ref={ref}
+      style={{
+        marginTop: 8,
+        padding: '8px 12px',
+        background: 'var(--surface-subtle)',
+        borderRadius: 6,
+        overflowX: 'auto',
+      }}
+    />
+  );
+};
 
 const Operators: React.FC = () => {
   const [search, setSearch] = useState('');
+  const [catFilter, setCatFilter] = useState<string>('all');
 
   const { data, isLoading } = useQuery({
     queryKey: ['operators'],
@@ -79,30 +60,67 @@ const Operators: React.FC = () => {
   });
 
   const ops = data?.operators || [];
+  const categories = [...new Set(ops.map((o) => o.category))];
+
   const filtered = ops.filter((op) => {
+    if (catFilter !== 'all' && op.category !== catFilter) return false;
     if (!search) return true;
     const q = search.toLowerCase();
-    return op.name.toLowerCase().includes(q) || op.description.includes(q) || op.category.includes(q);
+    return op.name.toLowerCase().includes(q) || op.description.includes(q);
   });
 
   return (
     <div style={{ padding: '16px 24px', overflow: 'auto', flex: 1 }}>
-      <Input
-        prefix={<SearchOutlined />}
-        placeholder="搜索算子..."
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-        style={{ marginBottom: 12, maxWidth: 300 }}
-        size="small"
-      />
-      <Table
-        columns={columns}
-        dataSource={filtered.map((op) => ({ ...op, key: op.name }))}
-        loading={isLoading}
-        pagination={false}
-        size="small"
-        style={{ background: 'var(--bg-panel)', borderRadius: 8 }}
-      />
+      <div style={{ display: 'flex', gap: 12, marginBottom: 16, alignItems: 'center' }}>
+        <Input
+          prefix={<SearchOutlined />}
+          placeholder="搜索算子..."
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          style={{ maxWidth: 260 }}
+          size="small"
+        />
+        <Select
+          value={catFilter}
+          onChange={setCatFilter}
+          size="small"
+          style={{ width: 100 }}
+          options={[
+            { value: 'all', label: '全部' },
+            ...categories.map((c) => ({ value: c, label: c })),
+          ]}
+        />
+        <Text type="secondary" style={{ fontSize: 12 }}>{filtered.length} 个算子</Text>
+      </div>
+
+      {isLoading ? (
+        <div style={{ display: 'flex', justifyContent: 'center', paddingTop: 60 }}><Spin /></div>
+      ) : filtered.length === 0 ? (
+        <Empty description="无匹配算子" />
+      ) : (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: 12 }}>
+          {filtered.map((op) => (
+            <div
+              key={op.name}
+              style={{
+                padding: '14px 16px',
+                border: '1px solid var(--line)',
+                borderRadius: 8,
+                background: 'var(--bg-panel)',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                <Text strong style={{ fontSize: 14, fontFamily: 'var(--font-mono)' }}>{op.name}</Text>
+                <Tag color={CAT_COLORS[op.category] || 'default'} style={{ fontSize: 11, margin: 0 }}>
+                  {op.category}
+                </Tag>
+              </div>
+              <Text type="secondary" style={{ fontSize: 13 }}>{op.description}</Text>
+              <FormulaBlock latex={op.formula} />
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 };

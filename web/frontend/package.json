@@ -19,6 +19,7 @@
     "dayjs": "^1.11.20",
     "highcharts": "^12.5.0",
     "highcharts-react-official": "^3.2.3",
+    "katex": "^0.16.46",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
     "react-markdown": "^10.1.0",
