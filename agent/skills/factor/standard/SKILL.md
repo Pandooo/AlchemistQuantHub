@@ -533,6 +533,7 @@ D) 全部跳过
 
 ## §12 禁忌
 
+- ❌ **★ standard factor.py 引用 research 代码 (P0 铁律, 违反即废包)** — standard 必须是 standalone 的, factor.py 内禁止 `from factor.research...import` / `import factor.research` / 任何对 `factor/research/` 路径的运行时依赖. standard 删掉 research 目录后仍必须能独立 import + 运行. 违反此条的 standard 包视为无效, 必须用 `ast_extractor` 重新拆散为完整独立代码
 - ❌ **手工 cp / mv / Edit 文件** 完成标准化 (必须走 standardize.py)
 - ❌ **跳过 verify_standard.py** 直接发布 (契约检查不通过禁止入库)
 - ❌ **新增 standard 包不走当前版本化结构** (必须 `<style>/<factor_code_lower>/v{N}/`; 不主动迁移历史包)

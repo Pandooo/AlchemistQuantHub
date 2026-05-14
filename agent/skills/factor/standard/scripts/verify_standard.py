@@ -27,6 +27,11 @@ REQUIRED_FILES = ("factor.py", "MANIFEST.json")
 REQUIRED_MANIFEST_KEYS = ("factor_code", "origin", "category", "matrix_inputs", "audit_status")
 VALID_ORIGINS = ("research_replication", "matrix_derived", "self_built")
 P11_BAN = ("AlchemistAutoQuant", "cyberquant", "from cyberquant", "from alchemist")
+RESEARCH_IMPORT_BAN = (
+    "from factor.research",
+    "import factor.research",
+    "from factor.research.",
+)
 
 
 def factor_cache_root() -> Path:
@@ -55,6 +60,14 @@ def check_required_files(std_dir: Path) -> tuple[bool, str]:
 
 def check_p11(std_dir: Path) -> tuple[bool, str]:
     factor_py = (std_dir / "factor.py").read_text(encoding="utf-8")
+    # ★ P0 铁律: standard 禁止引用 research (standalone 隔离)
+    research_hits = [s for s in RESEARCH_IMPORT_BAN if s in factor_py]
+    if research_hits:
+        return False, (
+            f"★ P0 违规: standard factor.py 引用了 research 代码 ({research_hits}). "
+            f"standard 必须 standalone, 禁止对 factor/research/ 有运行时依赖. "
+            f"请用 ast_extractor 重新拆散为完整独立代码"
+        )
     hits = [s for s in P11_BAN if s.lower() in factor_py.lower()]
     if hits:
         return False, f"P11 违规: {hits}"
@@ -64,7 +77,7 @@ def check_p11(std_dir: Path) -> tuple[bool, str]:
     )
     if not any(s in factor_py for s in allowed_imports):
         return False, "factor.py 未通过 quant_core.factor 导入 BaseFactor/Dependency"
-    return True, "P11 合规 (BaseFactor import)"
+    return True, "P11 合规 (standalone + BaseFactor import)"
 
 
 def check_manifest_schema(std_dir: Path) -> tuple[bool, str]:

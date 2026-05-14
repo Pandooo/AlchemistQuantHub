@@ -128,7 +128,7 @@
 
 **P4 — 模块内闭环, 模块间引用**: 跨模块只通过 standard 包 + matrix 引用, 不串内部细节。
 
-**P5 — research / standard 两层分离**: research 服务 agent 探索, 不达标也无所谓; standard 是不可变成熟产物库, 严格审核才能入。
+**P5 — research / standard 两层分离 + standalone 铁律**: research 服务 agent 探索, 不达标也无所谓; standard 是不可变成熟产物库, 严格审核才能入。**★ standard factor.py 必须 standalone** — 禁止 `from factor.research...import` / `import factor.research` / 任何对 `factor/research/` 的运行时依赖。standard 在 research 目录不存在时仍必须能独立 import + 运行。违反此条的 standard 包视为无效, 必须用 `quant_core.factor.ast_extractor` 重新拆散。
 
 **P6 — Web 是协作中心, 不替代 IDE/终端**: Web 上收 配置/触发/监控/查看/轻编辑; 深度对话 / 代码深度调试 / 本地 IDE 工作流不上 Web。
 

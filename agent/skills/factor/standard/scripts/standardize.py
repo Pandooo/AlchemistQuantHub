@@ -204,6 +204,14 @@ def write_files(target: Path, *, factor_py_src: Path, attrs: dict,
     else:
         shutil.copy2(factor_py_src, target / "factor.py")
 
+    written = (target / "factor.py").read_text(encoding="utf-8")
+    if "from factor.research" in written or "import factor.research" in written:
+        raise RuntimeError(
+            f"★ P0 违规: 生成的 standard factor.py 引用了 research 代码. "
+            f"standard 必须 standalone. 请确保 ast_extractor 正确拆散, "
+            f"或手工将 research 代码完整复制到 standard factor.py 中"
+        )
+
     matrix_inputs = matrix_inputs_from_factor(factor_py_src)
     manifest = {
         "factor_code": factor_code,
