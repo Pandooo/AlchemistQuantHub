@@ -1,0 +1,146 @@
+import React, { useState, useEffect, useRef, useImperativeHandle, forwardRef, useMemo } from "react";
+import Highcharts from "highcharts/highstock";
+import HighchartsMore from "highcharts/highcharts-more";
+import { HighchartsReact } from "highcharts-react-official";
+import { mergeWithDefaults, CHART_COLORS, highstockDefaults, type RenderType } from "./highstock-defaults";
+import { Table, Pagination } from "antd";
+import type { ColumnsType } from "antd/es/table";
+
+HighchartsMore(Highcharts);
+Highcharts.setOptions({
+  colors: CHART_COLORS,
+  lang: highstockDefaults.lang,
+  time: highstockDefaults.time,
+  accessibility: { enabled: false },
+});
+
+export interface ChartStyleOverrides {
+  rangeSelector?: boolean;
+  navigator?: boolean;
+  hideInactiveLegends?: boolean;
+}
+
+export interface ChartRendererHandle {
+  getChart: () => Highcharts.Chart | undefined;
+  getContainer: () => HTMLElement | null;
+}
+
+interface Props {
+  vizCode: string;
+  renderType: RenderType;
+  result: Record<string, unknown>;
+  readonly?: boolean;
+  styleOverrides?: ChartStyleOverrides;
+}
+
+function evalVizCode(code: string, result: Record<string, unknown>): unknown {
+  if (!code.trim()) return null;
+  try {
+    // eslint-disable-next-line no-new-func
+    return new Function("result", code)(result);
+  } catch (e) {
+    console.error("[viz] eval error:", e);
+    return null;
+  }
+}
+
+function AutoSize({ children }: { children: (w: number, h: number) => React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [dims, setDims] = useState<{ w: number; h: number } | null>(null);
+
+  useEffect(() => {
+    if (!ref.current) return;
+    const ro = new ResizeObserver((entries) => {
+      const { width, height } = entries[0].contentRect;
+      if (width > 0 && height > 0) setDims({ w: Math.floor(width), h: Math.floor(height) });
+    });
+    ro.observe(ref.current);
+    return () => ro.disconnect();
+  }, []);
+
+  return (
+    <div ref={ref} style={{ width: "100%", height: "100%" }}>
+      {dims && children(dims.w, dims.h)}
+    </div>
+  );
+}
+
+function applyStyleOverrides(options: Highcharts.Options, overrides?: ChartStyleOverrides): Highcharts.Options {
+  if (!overrides) return options;
+  const o = { ...options };
+  if (overrides.rangeSelector === false) {
+    o.rangeSelector = { ...(o.rangeSelector as Highcharts.RangeSelectorOptions), enabled: false };
+  }
+  if (overrides.navigator === false) {
+    o.navigator = { ...(o.navigator as Highcharts.NavigatorOptions), enabled: false };
+  }
+  return o;
+}
+
+export const ChartRenderer = forwardRef<ChartRendererHandle, Props>(
+  function ChartRenderer({ vizCode, renderType, result, readonly, styleOverrides }, ref) {
+    const hcRef = useRef<HighchartsReact.RefObject>(null);
+    const containerRef = useRef<HTMLDivElement>(null);
+
+    useImperativeHandle(ref, () => ({
+      getChart: () => hcRef.current?.chart,
+      getContainer: () => containerRef.current,
+    }), []);
+
+    const options = evalVizCode(vizCode, result);
+
+    if (renderType === "anttable" || renderType === "table") {
+      const cfg = (options as Record<string, unknown> | null) ?? {};
+      const columns = (cfg.columns ?? []) as ColumnsType<Record<string, unknown>>;
+      const dataSource = (cfg.dataSource ?? cfg.data_source ?? cfg.data ?? []) as Record<string, unknown>[];
+      return (
+        <div ref={containerRef} style={{ width: "100%", height: "100%", overflow: "auto" }}>
+          <Table
+            columns={columns}
+            dataSource={dataSource.map((r, i) => ({ ...r, key: i }))}
+            pagination={{ pageSize: 15 }}
+            size="small"
+          />
+        </div>
+      );
+    }
+
+    if (!options || typeof options !== "object") {
+      return (
+        <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--muted)" }}>
+          {vizCode ? "可视化脚本执行错误" : "暂无可视化配置"}
+        </div>
+      );
+    }
+
+    const baseOptions = applyStyleOverrides(
+      mergeWithDefaults(options as Highcharts.Options, renderType),
+      styleOverrides,
+    );
+
+    return (
+      <AutoSize>
+        {(w, h) => {
+          const hcOptions: Highcharts.Options = {
+            ...baseOptions,
+            chart: { ...baseOptions.chart, width: w, height: h, ...(readonly ? { animation: false } : {}) },
+            ...(readonly ? { plotOptions: { ...baseOptions.plotOptions, series: { ...baseOptions.plotOptions?.series, animation: false } } } : {}),
+          };
+          return (
+            <div
+              style={{ width: "100%", height: "100%" }}
+              data-hide-inactive-legends={styleOverrides?.hideInactiveLegends ? "" : undefined}
+            >
+              <HighchartsReact
+                highcharts={Highcharts}
+                constructorType={renderType === "highstock" ? "stockChart" : "chart"}
+                options={hcOptions}
+                ref={hcRef}
+              />
+            </div>
+          );
+        }}
+      </AutoSize>
+    );
+  }
+);

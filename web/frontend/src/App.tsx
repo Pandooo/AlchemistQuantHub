@@ -11,6 +11,8 @@ const PlatformPage = lazy(() => import('./pages/Platform/index'));
 const FactorPage = lazy(() => import('./pages/Factor/index'));
 const StrategyPage = lazy(() => import('./pages/Strategy/index'));
 const ManagementPage = lazy(() => import('./pages/Management/index'));
+const ChartViewPage = lazy(() => import('./pages/Chart/ChartViewPage'));
+const ChartEditPage = lazy(() => import('./pages/Chart/ChartEditPage'));
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 0 } } });
 
@@ -55,6 +57,8 @@ const App: React.FC = () => {
                 <Route path="/strategy" element={<StrategyPage />} />
                 <Route path="/strategy/*" element={<StrategyPage />} />
                 <Route path="/management/*" element={<ManagementPage />} />
+                <Route path="/chart/:id" element={<ChartViewPage />} />
+                <Route path="/chart/:id/edit" element={<ChartEditPage />} />
               </Route>
             </Routes>
           </Suspense>
