@@ -712,7 +712,7 @@ def _save_strategy_artifacts(result, strategy, strat_dir: Path, run_kwargs: dict
     return {"qc": qc, "stat_all": all_stats}
 
 
-def _run_phase_b_strategies(
+def _run_phase_b_strategies(  # 当前串行; 策略数 > 5 时考虑 ProcessPoolExecutor 并行
     round_dir: Path,
     *,
     start: str,

@@ -424,12 +424,10 @@ class TopKEqualWeightStrategy(StrategyBase):
 当 CP 自动修复 1 次仍失败时:
 
 1. 触发条件: 首次自动修复后 re-run 仍 FAIL
-2. 执行: 引用 `agent/skills/factor/experience/references/retrieval_protocol.md` 调用 subagent, `phase="construct"`, `concern` 描述失败模式 (e.g. "CP2 calc shape mismatch")
+2. 执行: 按 `agent/skills/factor/experience/references/retrieval_protocol.md` 检索协议, 调 `ExperienceRetriever.retrieve(phase="construct", concern=...)`, concern 描述失败模式 (e.g. "CP2 calc shape mismatch")
 3. 匹配 → 应用建议修复
 4. 仍失败 → AskUser, 附经验检索结果
-5. 记录: `cite_experience.py --phase construct`
-
-> AQH 当前状态: experience skill 待 M2+ 迁入.
+5. 记录: `CitationLogger.cite(phase="construct")`
 
 ### §4.6 构建摘要
 

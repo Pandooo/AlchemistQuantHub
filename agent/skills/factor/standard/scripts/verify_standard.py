@@ -233,6 +233,25 @@ def check_catalog_entry(std_dir: Path) -> tuple[bool, str]:
     return True, f"catalog.yaml 含 {factor_code} entry ({len(factors)} 个标准因子总数)"
 
 
+def check_cache_path_consistency(std_dir: Path) -> tuple[bool, str]:
+    """检查 cache 路径与 settings.yaml 配置的根路径一致。"""
+    manifest_path = std_dir / "MANIFEST.json"
+    if not manifest_path.exists():
+        return True, "跳过 (无 MANIFEST)"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    fc = manifest.get("factor_code", "")
+    style = std_dir.parent.parent.name
+    expected_cache = factor_cache_root() / style / fc.lower()
+    if expected_cache.exists():
+        if not str(expected_cache).startswith(str(factor_cache_root())):
+            return False, (
+                f"cache 路径 {expected_cache} 不在 settings.yaml 配置的根路径 "
+                f"{factor_cache_root()} 下 (可能是 settings 修改后未迁移)"
+            )
+        return True, f"cache 路径一致: {expected_cache.relative_to(ROOT)}"
+    return True, f"cache 目录尚未初始化 ({expected_cache.relative_to(ROOT)}), init_factor 后生成"
+
+
 CHECKS = [
     ("1. 必需文件齐", check_required_files),
     ("2. factor.py P11 合规", check_p11),
@@ -242,6 +261,7 @@ CHECKS = [
     ("6. FactorDependencyGraph", check_dep_graph),
     ("7. cache 第三层 (factor_standard pipeline)", check_cache_third_layer),
     ("8. catalog.yaml 编目 (派生索引)", check_catalog_entry),
+    ("9. cache 路径一致性 (settings.yaml 同步)", check_cache_path_consistency),
 ]
 
 

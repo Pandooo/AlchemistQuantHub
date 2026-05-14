@@ -126,7 +126,7 @@ SPEC 编写前, 必须判定因子的**架构路径**, 此判定决定 SPEC 结�
 **检索流程**:
 
 1. **提取因子特征**: 从用户输入/研报中提取因子类型、资产类型、关键技术手段、数据源
-2. **执行检索**: 引用 `agent/skills/factor/experience/references/retrieval_protocol.md` 中的 Subagent 调用模板，传入 `phase="spec"` + `concern`: 因子特征关键词 **+ §1.3 架构路径关键词** (multi_stage 时加 `matrix_derived architecture` / `multi_stage` / `框架选择`)
+2. **执行检索**: 按 `agent/skills/factor/experience/references/retrieval_protocol.md` 检索协议，调 `quant_core.experience.ExperienceRetriever.retrieve(user, phase="spec", concern=...)`, concern 含因子特征关键词 **+ §1.3 架构路径关键词** (multi_stage 时加 `matrix_derived architecture` / `multi_stage` / `框架选择`)
 3. **审阅结果**: 主进程过滤弱匹配
 4. **内联注入**: 将相关经验以 `[历史经验]` 标注注入 SPEC 对应章节:
    - 失败经验 → §6 前视偏差清单
@@ -224,7 +224,7 @@ SPEC 中每个来自原文的参数值、公式、设计决策都必须标注出
 
 **为什么**: construct 不对结果数值负责. 若锚点在 construct 阶段就 stop, 会因数据源差异 / 实现细节差异等非代码 bug 反复 abort. align(full) 一次性归因 (`[DATA]` / `[IMPLICIT]` / `[CODE]` 等), 是数值偏离的唯一仲裁点.
 
-**完整规范**: 详见 `skills/factor/spec/references/intermediate_anchors.md` (M2+ 计划补充)。
+**完整规范**: 详见 `skills/factor/spec/references/intermediate_anchors.md` (后续补充)。
 
 ### §2.6 周期参数引导 (与 BaseFactor.frequency 互补)
 

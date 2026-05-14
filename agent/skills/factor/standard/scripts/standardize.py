@@ -189,7 +189,20 @@ def write_files(target: Path, *, factor_py_src: Path, attrs: dict,
                 user: str = "agent",
                 core_version: str = "1.0.0a6") -> dict:
     target.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(factor_py_src, target / "factor.py")
+    from quant_core.factor import load_factor_classes
+    classes = load_factor_classes(factor_py_src)
+    if len(classes) > 1:
+        try:
+            from quant_core.factor.ast_extractor import extract_single_factor_class
+            source_code = factor_py_src.read_text(encoding="utf-8")
+            extracted = extract_single_factor_class(source_code, factor_code, rename_to="Factor")
+            (target / "factor.py").write_text(extracted, encoding="utf-8")
+        except Exception as exc:
+            import warnings
+            warnings.warn(f"AST 拆散失败 ({exc}), 回退为整体复制 factor.py", stacklevel=2)
+            shutil.copy2(factor_py_src, target / "factor.py")
+    else:
+        shutil.copy2(factor_py_src, target / "factor.py")
 
     matrix_inputs = matrix_inputs_from_factor(factor_py_src)
     manifest = {

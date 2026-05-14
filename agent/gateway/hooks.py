@@ -2,6 +2,14 @@
 
 Gateway 主循环每 60 秒检查 hook 条件, 满足时触发对应 action。
 cooldown 机制避免重复触发。
+
+已注册 hook: (当前均为占位, 待后续迭代落地)
+  - (无)
+
+设计中 hook (优先级从高到低):
+  1. registry_change   — registry.yaml mtime 变化 → 自动 init_factor (新标准化因子立即初始化 cache)
+  2. matrix_cascade    — matrix parquet 落地 → 级联触发依赖该 matrix 的所有 factor 增量
+  3. cache_migrate     — settings.yaml paths.cache.factor 变更 → 自动迁移已有 cache 到新路径
 """
 
 from __future__ import annotations

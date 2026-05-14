@@ -80,7 +80,7 @@ SPEC §2.8 (matrix-derived 因子声明, 条件触发) 存在时, 派发额外 s
 3. 逐项判定 within / above / below / flag + 偏差幅度 %
 4. 落 `rounds/r{N}/ALIGN_DIFF_{FACTOR_CODE}.md` (可直接拼入 ALIGN_REPORT.md)
 
-> **不 re-run FactorRunner** — 因子值由 backtest Phase A 一次性算清; `spec_diff.py` 缺产物时 fallback re-run.
+> **不 re-run FactorRunner** — 因子值由 backtest Phase A 一次性算清; `spec_diff.py` 缺产物时报错退出 (exit 2), 提示先跑 backtest. 显式 `--re-run` 时允许重算但不写 cache.
 
 #### §3.1.2 中间产物 (手工对账)
 
@@ -266,7 +266,7 @@ SPEC §2.8.3 可显式声明严格容忍 (e.g. 原文给出 matrix_derived 中�
 
 ## §6 经验启示检索 (仅 full + 有中/大偏差)
 
-从 §3-§5 提取差距关键词, 检索经验库 (经验体系建设中, 当前 silently skip 不阻塞主流程):
+从 §3-§5 提取差距关键词, 调 `quant_core.experience.ExperienceRetriever.retrieve(phase="align", concern=...)` 检索经验库, 无匹配时 silently skip 不阻塞主流程:
 
 - **诊断经验**: 解释当前差距的已知原因 — 用于补强 §3.6 归因证据
 - **方法经验**: 处理类似差距的已知方法 — 用于调整 §3.6 优化优先级
@@ -310,6 +310,7 @@ SPEC §2.8.3 可显式声明严格容忍 (e.g. 原文给出 matrix_derived 中�
 | `scripts/check_spec_params.py` | §4 (spec-only Phase A.3) | SPEC.md 参数词汇表结构化 JSON 输出 + 来源信息 | `python agent/skills/factor/align/scripts/check_spec_params.py {SPEC.md} [--json]` |
 | `scripts/check_impl_details.py` | §4.3 (六维度实现细节) | 6 维度关键词扫描评估覆盖度 (数据预处理/参数优化/标的筛选/调仓与执行/资金管理/评价方式) | `python agent/skills/factor/align/scripts/check_impl_details.py {SPEC.md} [--json]` |
 | `scripts/check_fitting_behavior.py` | §4.4 (拟合行为审计) | 4 类扫描 SPEC 参数源/版本话术/扫描类 API/可疑文件名, 输出 §FIT subagent 候选材料 | `python agent/skills/factor/align/scripts/check_fitting_behavior.py {research_dir} [--round rN] [--json]` |
+| `scripts/formula_diff.py` | §4 (SPEC 审计辅助) | SPEC §3 公式 vs factor.py calc AST 对比 — 提取 factor_code / calc 函数调用 / 常数, 与 SPEC 参数匹配, 输出 MATCH/PARAM_MISMATCH 状态 | `python agent/skills/factor/align/scripts/formula_diff.py {SPEC.md} {factor.py} [--json]` |
 | `templates/align_report.md` | §8 输出格式 | ALIGN_REPORT.md 模板 (含 §3 / §4 / §5 / §6 全 7 节) | full + spec-only 共用 |
 | `references/reinforced_audit_protocol.md` | §2.1 增强审计 | spec-only 模式 quant-spec-auditor subagent 调用协议 + 7 章节检查清单 | Read-only |
 | `references/iteration_principles.md` | §10.2 迭代原则 | 回 construct 迭代时禁止凑指标的硬约束 | Read-only |

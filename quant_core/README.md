@@ -18,9 +18,15 @@ quant_core/
 │   ├── templates.py              ★ DEFAULT_TEMPLATE + MULTI_FACTOR_* + render_default_template / render_multi_factor_template
 │   ├── cache.py                  ★ ReplayCache (sha-key, parquet, .data/cache/_replay/)
 │   ├── dependency_graph.py       ★ FactorDependencyGraph + parse_factor_spec_data_env + build_graph_from_registry
+│   ├── standard_register.py      ★ 标准因子注册 + 管线派生 (register_factor_to_pipeline / rebuild_pipeline_registry)
+│   ├── ast_extractor.py          ★ 多因子 AST 拆散 (extract_single_factor_class, 标准化入库时用)
 │   └── ops/                      ★ 纯公式文档库 (无代码封装, P8; agent 在 calc 内手写 pandas)
 │       ├── catalog.yaml          公式索引 + semantic_aliases + new_operator_proposals
 │       └── operators/*.md        34 个公式 markdown (4 节齐)
+├── experience/                   ★ 经验管理公共工具箱 (ExperienceStore / ExperienceRetriever / CitationLogger)
+│   ├── store.py                  经验库目录读写封装
+│   ├── retriever.py              main agent 经验检索 (替代旧版 subagent)
+│   └── citation.py               引用记录 (append-only citations.jsonl)
 ├── data/
 │   ├── adapter/                  ★ 集中: raw/matrix 转换 + 查询
 │   │   ├── raw_to_matrix.py

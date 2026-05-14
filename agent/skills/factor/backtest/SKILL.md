@@ -167,9 +167,8 @@ result = runner.run(
 
 ```python
 from quant_core.strategy import RQAlphaPlusRunner, BacktestResult
-from common.parallel import pstarmap
 
-def run_single_strategy(strategy_cls, round_dir, spec_cfg, factor_cache_dir):
+for strategy_cls in strategy_classes:
     strat_dir = round_dir / "strategies" / strategy_cls.strategy_code
     strat_dir.mkdir(parents=True, exist_ok=True)
     strategy = strategy_cls()
@@ -191,23 +190,17 @@ def run_single_strategy(strategy_cls, round_dir, spec_cfg, factor_cache_dir):
         matrix_root=".data/matrix",
     )
     save_strategy_artifacts(result, strat_dir)
-    return strategy_cls.strategy_code, result.summary
-
-results = pstarmap(run_single_strategy,
-                    [(cls, round_dir, spec_cfg, factor_cache_dir) for cls in strategy_classes])
 ```
 
-### §3.2 并行模型 (硬约束)
+### §3.2 执行模型
 
 `RQAlphaPlusRunner.run()` **自身不带并行** — 内部走 `rqalpha.run_func()` 单线程同步. RQAlpha 框架用全局 config + Mod 注册表 + 事件总线, 不可重入, 同进程内不能并发跑多个回测.
 
-Phase B 并行只能在**进程级**:
+**当前串行执行** (策略数量 ≤ 3 时串行满足需求). 策略数量 > 5 时可引入 `ProcessPoolExecutor` 进程级并行:
 - 每个进程独立实例化 `RQAlphaPlusRunner()`, 不共享
 - 每个进程独立 rqalpha config + Mod 注册 — 子进程 fork 前不要 import rqalpha (避免父进程污染)
-- `run_single_strategy` 必须模块级函数 (`pstarmap` pickle 要求)
 - `factor_cache_dir` 通过参数透传 — 子进程内 strategy 自行读
 - 失败隔离: 单进程异常不影响其他进程
-- 资源上限: 子进程数 ≤ `min(CPU 核数, strategy 数, 内存 / 单实例占用)`
 
 ### §3.3 产物清单 (见 templates/artifacts_spec.md §5)
 

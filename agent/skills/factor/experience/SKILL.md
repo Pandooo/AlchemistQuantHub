@@ -50,7 +50,7 @@ Action 路由:
 - 完整路径形如 `.data/experience/{domain}/{user}/...`
 - 每位用户每个 domain 的经验存放在 `.data/experience/{domain}/{user}/` 下 (含 entries/、factors/ 子目录), 互不干扰
 - `.data/experience/INDEX.md` 为团队总索引, 各用户 `SUMMARY.md` 统计独立维护
-- 详见 `.data/experience/DOMAIN_GUIDE.md` (M2+ 待补)
+- 详见 `.data/experience/DOMAIN_GUIDE.md` (后续补充)
 
 ### domain 路由规则
 

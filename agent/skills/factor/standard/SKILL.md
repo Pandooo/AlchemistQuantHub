@@ -4,7 +4,7 @@ description: 因子标准化入库工具 — 把研究产物按 factor/standard/
 argument-hint: [factor_name] [--origin research_replication|matrix_derived|self_built] [--bump major|minor|patch]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 # ── 流程编排 (详见 /auto-factor:factor) ──
-phase: 5
+phase: 4
 depends-on: ["align(full) 通过 (research_replication) | matrix 字段就绪 (matrix_derived)"]
 produces:
   - "factor/standard/<style>/<factor_name>/v{N}/ (factor.py + MANIFEST.json)"
@@ -25,7 +25,7 @@ data_env:
   origin: any                       # 三来源 (research_replication | matrix_derived | self_built)
 ---
 
-# /auto-factor:standard — 因子标准化入库 (Phase 5)
+# /auto-factor:standard — 因子标准化入库 (Phase 4)
 
 > **核心定位**: 把已通过验证的因子冻结为不可变 standard 版本 + 接入数据维护管线 + 进入 cache 第三层 + 注册定时跑批. **不是简单归档**, 是把因子真正"上架"为持续生产数据的资产.
 >
@@ -328,6 +328,8 @@ cache 目录不是 registry 字段, 由 `config/settings.yaml` 的 `paths.cache.
 
 不通过 → AskUserQuestion: 自动改 `factor.py` 加环境变量 vs 用户手工修.
 
+> **注意**: 老 main() 范式仅兼容已入库的存量因子。新因子 (construct 后入库) 严禁 main() 范式 (参见 construct §3.2 "废弃 main() 范式")。
+
 ### 6.3 cache 第三层
 
 > **三层 cache 体系**:
@@ -367,9 +369,9 @@ gateway cron (每日 21:00)
   7. 失败 → notify 用户
 ```
 
-**当前态 (M2)**:
+**当前态**:
 - standardize.py 已串联 build_catalog → rebuild_pipeline_registry → init_factor
-- cron 实际触发由 gateway 落地后接入 (M3+ web 模块)
+- cron 实际触发由 gateway 落地后接入 (待 web 模块就绪)
 
 ### 6.5 跨 skill 协同变更
 

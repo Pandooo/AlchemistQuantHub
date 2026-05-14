@@ -37,6 +37,11 @@ from quant_core.factor.templates import (
     render_default_template,
     render_multi_factor_template,
 )
+from quant_core.factor.ast_extractor import extract_single_factor_class
+from quant_core.factor.standard_register import (
+    rebuild_pipeline_registry,
+    register_factor_to_pipeline,
+)
 from quant_core.factor.validators import validate_factor
 
 __all__ = [
@@ -68,4 +73,9 @@ __all__ = [
     # cache
     "ReplayCache",
     "ReplayCacheEntry",
+    # 标准化注册
+    "register_factor_to_pipeline",
+    "rebuild_pipeline_registry",
+    # AST 拆散
+    "extract_single_factor_class",
 ]
