@@ -5,6 +5,8 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from web.backend.routers import execution, data, factor, strategy, runs, experience, ops
+from web.backend.routers import execute as execute_router, charts as charts_router
+from web.backend.routers.content import make_content_router
 
 app = FastAPI(title="AlchemistQuantHub", version="2.0.0a0")
 
@@ -23,6 +25,10 @@ app.include_router(strategy.router, prefix="/api/strategy", tags=["strategy"])
 app.include_router(runs.router, prefix="/api/runs", tags=["runs"])
 app.include_router(experience.router, prefix="/api/experience", tags=["experience"])
 app.include_router(ops.router, prefix="/api/ops", tags=["ops"])
+app.include_router(execute_router.router, prefix="/api/execute")
+app.include_router(charts_router.router, prefix="/api/charts")
+app.include_router(make_content_router("framework"), prefix="/api/frameworks")
+app.include_router(make_content_router("ppt"), prefix="/api/ppts")
 
 
 @app.get("/")
