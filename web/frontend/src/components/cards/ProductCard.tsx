@@ -14,8 +14,8 @@ interface ProductCardProps {
   onCopy?: (item: ProductItem) => void;
 }
 
-const CARD_HEIGHT = 260;
-const COVER_RATIO = 0.56; // ~4:3 ish
+const CARD_HEIGHT = 290;
+const COVER_RATIO = 0.5;
 
 const ProductCard: React.FC<ProductCardProps> = ({ item, cardWidth, onEdit, onCopy }) => {
   const [hovered, setHovered] = useState(false);
