@@ -30,6 +30,30 @@ import pandas as pd
 from quant_core.factor.legacy import BaseFactor, Dependency
 
 
+def _normalize_date_index(df: pd.DataFrame) -> pd.DataFrame:
+    """统一 DataFrame 日期 index 为 'YYYY-MM-DD' 字符串格式.
+
+    处理各种输入:
+    - DatetimeIndex → strftime
+    - 字符串 '2020-01-01 00:00:00' → 截取前 10 字符
+    - int index (静态快照) → 保持原样 (由 sparse_ffill broadcast 处理)
+    """
+    if isinstance(df.index, pd.DatetimeIndex):
+        df.index = pd.Index(df.index.strftime("%Y-%m-%d"), name="date")
+    else:
+        try:
+            df.index = pd.Index([str(d)[:10] for d in df.index], name="date")
+        except Exception:
+            df.index = pd.Index([str(d) for d in df.index], name="date")
+    return df
+
+
+def _normalize_symbol_columns(df: pd.DataFrame) -> pd.DataFrame:
+    """统一 DataFrame 列名为字符串格式."""
+    df.columns = pd.Index([str(c) for c in df.columns], name="symbol")
+    return df
+
+
 
 # ── frequency 语义化 ──────────────────────────────────────
 _FREQ_DAILY = {"", "d", "1d", "daily"}
@@ -153,8 +177,8 @@ def _execute_basefactor(
     for field_name in daily_fields:
         df = loader(field_name)
         df = df.copy()
-        df.index = pd.Index([str(value) for value in df.index], name="date")
-        df.columns = pd.Index([str(value) for value in df.columns], name="symbol")
+        _normalize_date_index(df)
+        _normalize_symbol_columns(df)
         df = df.sort_index().sort_index(axis=1)
         if ids:
             df = df.reindex(columns=ids)
@@ -199,7 +223,7 @@ def _execute_basefactor(
                 df_y = pd.read_parquet(p)
                 if not isinstance(df_y.index, pd.DatetimeIndex):
                     df_y.index = pd.to_datetime(df_y.index)
-                df_y.columns = pd.Index([str(c) for c in df_y.columns], name="symbol")
+                _normalize_symbol_columns(df_y)
                 frames.append(df_y)
             if not frames:
                 raise FileNotFoundError(
@@ -251,7 +275,7 @@ def _execute_basefactor(
         for dep in sparse_ffill_deps:
             values_df = loader(dep.field).copy()
             ffilled = _otv_sparse_ffill_to_calendar(values_df, target_calendar)
-            ffilled.columns = pd.Index([str(c) for c in ffilled.columns], name="symbol")
+            _normalize_symbol_columns(ffilled)
             if ids:
                 ffilled = ffilled.reindex(columns=ids)
             full_data[dep.field] = ffilled
@@ -270,7 +294,7 @@ def _execute_basefactor(
         if field in intraday_1min_fields:
             idx_set = set(pd.Timestamp(d).strftime("%Y-%m-%d") for d in df_.index.normalize().unique())
         else:
-            idx_set = set(str(d)[:10] for d in df_.index)
+            idx_set = set(str(d)[:10] for d in df_.index)  # daily dep: normalize to YYYY-MM-DD
         common_idx = idx_set if common_idx is None else (common_idx & idx_set)
     available_dates = sorted(common_idx) if common_idx else []
     if not available_dates:
@@ -307,8 +331,8 @@ def _execute_basefactor(
         rows[current_date] = series.reindex(symbols)
 
     frame = pd.DataFrame(rows).T
-    frame.index = pd.Index([str(d) for d in frame.index], name="date")
-    frame.columns = pd.Index([str(c) for c in frame.columns], name="symbol")
+    _normalize_date_index(frame)
+    _normalize_symbol_columns(frame)
     return frame.astype(float, errors="ignore")
 
 
@@ -328,6 +352,7 @@ def _build_window_data(
     """
     current_index = execution_dates.index(current_date)
     windows: dict[str, pd.DataFrame] = {}
+    _set_readonly = True  # calc 是只读的 (P0 铁律), 设 numpy writeable=False 运行时保护
     for dependency in dependencies:
         start_index = max(0, current_index - dependency.window + 1)
         dates = execution_dates[start_index: current_index + 1]
@@ -358,6 +383,14 @@ def _build_window_data(
                 f"修复路径: 检查 {dependency.field} 的 matrix 是否含非交易日 / 缺交易日, "
                 f"或在 Dependency 上声明 pit_anchor 让 MatrixAdapter 先做 PIT 重采样."
             ) from e
+    # ★ 运行时只读保护: 设 numpy writeable=False, calc 若修改数据立即抛 ValueError
+    if _set_readonly:
+        for df in windows.values():
+            if hasattr(df, "values") and hasattr(df.values, "flags"):
+                try:
+                    df.values.flags.writeable = False
+                except ValueError:
+                    pass  # 部分 view 不支持 writeable 设置
     return windows
 
 

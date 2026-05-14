@@ -52,6 +52,7 @@ class FactorResult:
     coverage_series: pd.Series
     metrics: dict[str, Any]
     cache_paths: dict[str, str] = field(default_factory=dict)
+    post_processing_results: dict[str, pd.DataFrame] = field(default_factory=dict)
     from_cache: bool = False
     run_id: str = ""
     duration_ms: int = 0
@@ -170,6 +171,7 @@ class FactorRunner(Runner):
         replay_data_source: str | dict | None = None,
         force: bool = False,
         spec_md_path: str | Path | None = None,
+        skip_post: set[str] | None = None,
         **_: Any,
     ) -> FactorResult:
         if factor is None:
@@ -243,7 +245,51 @@ class FactorRunner(Runner):
                     horizon=int(horizons_t[0]),
                 )
 
-        # 2. 加载收盘价做未来收益矩阵
+        # 2. PostProcessing 管线 (逐 bar 截面后处理)
+        post_steps = getattr(factor, "post_processing", ())
+        post_results: dict[str, pd.DataFrame] | None = None
+        if post_steps:
+            from quant_core.factor.post_process import apply_post_processing
+            # 对每个 bar (日期) 逐行应用后处理
+            processed_rows: dict[str, dict[str, pd.Series]] = {}
+            for step in sorted(post_steps, key=lambda p: p.index):
+                if skip_post and step.name in skip_post:
+                    continue
+                processed_rows[step.name] = {}
+            processed_rows["raw"] = {}
+            processed_rows["final"] = {}
+
+            for date_str in factor_values.index:
+                raw_row = factor_values.loc[date_str]
+                # 构造 bar_data: 各 dep 取该日期行 (后处理 field 必须已在 dependency 中声明)
+                bar_data_proxy: dict[str, pd.DataFrame] = {}
+                if data_loader:
+                    for step in post_steps:
+                        pp_field = step.params.get("field", "")
+                        if pp_field and pp_field not in bar_data_proxy:
+                            try:
+                                full = data_loader(pp_field)
+                                bar_data_proxy[pp_field] = full
+                            except Exception:
+                                pass
+                step_results = apply_post_processing(
+                    raw_row, post_steps, bar_data_proxy, skip=skip_post,
+                )
+                for name, series in step_results.items():
+                    if name not in processed_rows:
+                        processed_rows[name] = {}
+                    processed_rows[name][date_str] = series
+
+            # 合并为 DataFrame (每个步骤一个)
+            post_results = {}
+            for name, rows in processed_rows.items():
+                if rows:
+                    post_results[name] = pd.DataFrame(rows).T
+            # 最终因子值用 "final" 版本
+            if "final" in post_results and not post_results["final"].empty:
+                factor_values = post_results["final"]
+
+        # 3. 加载收盘价做未来收益矩阵
         close = self._load_close(data_loader, ids=resolved_ids, start=start, end=end)
         single_period_return = close.pct_change(fill_method=None)
 
@@ -253,7 +299,7 @@ class FactorRunner(Runner):
                 close.pct_change(periods=horizon, fill_method=None).shift(-horizon)
             )
 
-        # 3. IC + IR + 分组
+        # 4. IC + IR + 分组
         ic_results = ic_score(factor_values, single_period_return, periods=horizons_t)
         ir_dict = {h: float(ic_results[h]["ic_ir"]) for h in horizons_t}
         # annualized_icir 与 ir 同公式 (mean/std * sqrt(252/h)), 显式 alias 兼容传统命名
@@ -288,6 +334,7 @@ class FactorRunner(Runner):
             annualized_icir=annualized_icir,
             coverage_series=coverage_series,
             metrics=metrics,
+            post_processing_results=post_results or {},
             from_cache=from_cache,
             run_id=run_id,
             duration_ms=duration_ms,
@@ -524,8 +571,9 @@ class FactorRunner(Runner):
             # ★ field_registry 已弃用: close_field 直接是 matrix 全名
             df = MatrixAdapter().get_matrix(self.close_field, warn_stale=False)
         df = df.copy()
-        df.index = pd.Index([str(value) for value in df.index], name="date")
-        df.columns = pd.Index([str(value) for value in df.columns], name="symbol")
+        from quant_core.factor.execute import _normalize_date_index, _normalize_symbol_columns
+        _normalize_date_index(df)
+        _normalize_symbol_columns(df)
         df = df.sort_index().sort_index(axis=1)
         if ids:
             df = df.reindex(columns=ids)
