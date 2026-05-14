@@ -1,5 +1,5 @@
 """
-agent/plugins/auto-factor/skills/align/scripts/check_fitting_behavior.py
+agent/skills/factor/align/scripts/check_fitting_behavior.py
 
 参数拟合行为启发式扫描 (Layer 3 辅助脚本).
 
@@ -12,7 +12,7 @@ agent/plugins/auto-factor/skills/align/scripts/check_fitting_behavior.py
 输出结构化 JSON, 每条发现含: kind / location / evidence / risk (高/中/低)
 
 用法:
-    python agent/plugins/auto-factor/skills/align/scripts/check_fitting_behavior.py \\
+    python agent/skills/factor/align/scripts/check_fitting_behavior.py \\
         factor/research/{user}/{name} [--round rN] [--json]
 """
 from __future__ import annotations

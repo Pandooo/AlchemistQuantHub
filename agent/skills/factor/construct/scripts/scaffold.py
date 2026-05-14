@@ -6,7 +6,7 @@ SPEC §2.1 强制 8 字段 (factor_code/factor_name/author/version/category/mark
 本脚本从 header 提取这 8 字段, 直接 render template, 输出 factor.py.
 
 用法:
-    .venv/bin/python3 agent/plugins/auto-factor/skills/construct/scripts/scaffold.py \\
+    .venv/bin/python3 agent/skills/factor/construct/scripts/scaffold.py \\
         factor/research/{user}/{name}/SPEC.md \\
         [--output factor/research/{user}/{name}/exploration/factor.py]
         [--dry-run]
@@ -79,7 +79,7 @@ def extract_origin(spec_md: str) -> str:
 def extract_multi_factor_table(spec_md: str) -> list[dict]:
     """从 SPEC §2.7 多因子声明表提取子因子清单 (空 list = 单因子模式).
 
-    匹配 markdown 表格 (在 §2.5 段内):
+    匹配 markdown 表格 (优先 §2.7; 兼容历史 §2.5):
         | 类名 (factor.py) | factor_code | factor_name | category | frequency | description |
         |---|---|---|---|---|---|
         | `Factor` (主) | `MOMENTUM_1M` | 1月动量 | momentum | M | 月末 21 日 收益率 |

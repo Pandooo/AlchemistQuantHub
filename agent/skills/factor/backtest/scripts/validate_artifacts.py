@@ -20,7 +20,7 @@
 每个 horizon 独立校验 (h=21/63/126 默认).
 
 用法:
-    .venv/bin/python3 agent/plugins/auto-factor/skills/backtest/scripts/validate_artifacts.py \\
+    .venv/bin/python3 agent/skills/factor/backtest/scripts/validate_artifacts.py \\
         factor/research/{user}/{name}/rounds/r{N} \\
         [--horizons 21,63,126] \\
         [--strict]
@@ -65,7 +65,7 @@ REQUIRED_CHARTS = (
 
 REQUIRED_QC_FIELDS = (
     "ok", "metadata", "params", "summary",
-    "statistics", "checks",
+    "statistics", "ic", "returns", "performance", "checks",
 )
 REQUIRED_METADATA_FIELDS = (
     "factor_code", "factor_name", "category", "version",
@@ -121,9 +121,11 @@ def check_factor_dir(factor_dir: Path, horizons: list[int]) -> tuple[list, list]
                     if k not in qc["metadata"]:
                         fails.append(f"[{factor_code}] factor_quick_check.metadata 缺 {k!r}")
             if "summary" in qc:
-                for k in ("avg_window_ic", "icir_window", "monotonicity"):
+                for k in ("avg_window_ic", "icir_window", "annualized_icir"):
                     if k not in qc["summary"]:
                         warns.append(f"[{factor_code}] factor_quick_check.summary 建议补 {k!r}")
+            if "statistics" in qc and "monotonicity" not in qc["statistics"]:
+                warns.append(f"[{factor_code}] factor_quick_check.statistics 建议补 'monotonicity'")
             if "checks" in qc and qc["checks"].get("suspect"):
                 warns.append(f"[{factor_code}] suspect=True breaches={qc['checks'].get('suspect_breaches', [])}")
         except Exception as e:

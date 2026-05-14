@@ -103,13 +103,9 @@ class FactorStandardPipeline:
         return None
 
     def _cache_dir_for(self, entry: dict) -> Path:
-        """约定派生 cache 目录: registry.cache_dir 或 {cache_root}/{category}/{name}/."""
-        cache_dir = entry.get("cache_dir")
-        if cache_dir:
-            path = Path(cache_dir)
-            return path if path.is_absolute() else (_PROJECT_ROOT / path)
+        """约定派生 cache 目录: paths.cache.factor/{category}/{factor_code_lower}/."""
         category = entry.get("category") or entry.get("style") or "other"
-        name = entry.get("name") or entry["factor_code"].lower()
+        name = str(entry.get("factor_code") or entry.get("name") or "").lower()
         return self.cache_root / category / name
 
     # ----- 跨因子 DAG 检测 -----
@@ -190,14 +186,19 @@ class FactorStandardPipeline:
                     return "", ""
             if df is None or len(df) == 0:
                 return "", ""
-            starts.append(pd.Timestamp(df.index[0]))
-            ends.append(pd.Timestamp(df.index[-1]))
+            s = pd.Timestamp(df.index[0])
+            e = pd.Timestamp(df.index[-1])
+            if pd.isna(s) or pd.isna(e):
+                return "", ""
+            starts.append(s)
+            ends.append(e)
         if not starts:
             return "", ""
-        # 公共区间: 最晚 start, 最早 end
-        common_start = max(starts).strftime("%Y-%m-%d")
-        common_end = min(ends).strftime("%Y-%m-%d")
-        return common_start, common_end
+        common_start = max(starts)
+        common_end = min(ends)
+        if pd.isna(common_start) or pd.isna(common_end):
+            return "", ""
+        return common_start.strftime("%Y-%m-%d"), common_end.strftime("%Y-%m-%d")
 
     def init_factor(
         self,
@@ -338,9 +339,10 @@ class FactorStandardPipeline:
         """
         registered_paths: set[str] = set()
         for entry in self.list_factors():
-            cd = entry.get("cache_dir", "").rstrip("/").replace(".data/cache/", "")
-            if cd:
-                registered_paths.add(cd)
+            try:
+                registered_paths.add(str(self._cache_dir_for(entry).relative_to(self.cache_root)))
+            except ValueError:
+                continue
 
         orphans = []
         # 扫一级 (老 panyue_factor_xxx 模式) + 二级 (新 style/name 模式)

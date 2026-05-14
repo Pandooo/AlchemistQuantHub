@@ -27,7 +27,7 @@ class FactorMetadata:
     market: str
     frequency: str
     description: str
-    # ★ 2026-05-12: 因子来源 (与 MANIFEST.json / tags.yaml / registry.yaml 中 origin 字段对应).
+    # ★ 2026-05-12: 因子来源 (与 MANIFEST.json / registry.yaml 中 origin 字段对应).
     # 取值: 'research_replication' (研报复现) / 'matrix_derived' (matrix 字段直接公式衍生) / 'self_built' (自研).
     origin: str = "matrix_derived"
 
@@ -82,7 +82,7 @@ class BaseFactor:
     frequency: str = ""
     description: str = ""
     # ★ 2026-05-12: 因子来源 (类属性, 默认 'matrix_derived').
-    # research/standard 因子在 factor.py 内显式覆盖, 与 MANIFEST/tags/registry 中 origin 字段保持一致.
+    # research/standard 因子在 factor.py 内显式覆盖, 与 MANIFEST/registry 中 origin 字段保持一致.
     # 取值: 'research_replication' / 'matrix_derived' / 'self_built'.
     origin: str = "matrix_derived"
     dependencies: tuple[Dependency | str, ...] = ()

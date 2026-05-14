@@ -69,7 +69,13 @@ def _infer_smoke_window(
         dates = sorted(common or [])
         if dates:
             n = max(int(smoke_bars), 1)
-            return dates[0], dates[min(n - 1, len(dates) - 1)]
+            max_window = max(
+                (int(getattr(dep, "window", 1)) for dep in factor_cls.dependencies),
+                default=1,
+            )
+            start_pos = min(max(max_window - 1, 0), len(dates) - 1)
+            end_pos = min(start_pos + n - 1, len(dates) - 1)
+            return dates[start_pos], dates[end_pos]
     except Exception:
         pass
 

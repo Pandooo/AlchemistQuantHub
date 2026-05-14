@@ -53,7 +53,7 @@ backtest **不创建新轮次**, 直接复用 construct 创建的 r{N}.
   "phases": {
     "construct": "done",
     "backtest_factors": "done",
-    "backtest_strategies": "done|skipped"
+    "backtest_strategies": "done|skipped|failed"
   },
   "factor_codes": ["MAIN_FACTOR", "SUB_A"],
   "strategy_codes": ["TopK_Equal", "QuintileSpread"],
@@ -237,12 +237,12 @@ Phase A + Phase B 完成后**必须**调 2 个 validate 脚本; 任一失败禁�
 
 ```bash
 # Phase A — factor 产物校验 (硬任务, 一定跑)
-.venv/bin/python3 agent/plugins/auto-factor/skills/backtest/scripts/validate_artifacts.py \
+.venv/bin/python3 agent/skills/factor/backtest/scripts/validate_artifacts.py \
     factor/research/{user}/{name}/rounds/r{N} \
     --horizons 21,63,126
 
 # Phase B — strategy 产物校验 (有 strategy.py 才跑)
-.venv/bin/python3 agent/plugins/auto-factor/skills/backtest/scripts/validate_strategy_artifacts.py \
+.venv/bin/python3 agent/skills/factor/backtest/scripts/validate_strategy_artifacts.py \
     factor/research/{user}/{name}/rounds/r{N}
 ```
 
@@ -279,10 +279,10 @@ Phase A + Phase B 完成后**必须**调 2 个 validate 脚本; 任一失败禁�
 | `BACKTEST_REPORT.md` | 单策略报告 |
 | `charts/{nav_drawdown/position_change/monthly_heatmap/cumulative_excess}.png` | 4 图 |
 
-**Phase B 三种合法状态**:
+**Phase B 状态**:
 1. `_metadata.json.phases.backtest_strategies = "skipped"` + 无 `strategy.py` → ✅ 跳过 (无配套策略)
 2. `phases.backtest_strategies = "done"` + 有 `strategy.py` + `strategies/` 齐 → ✅ 校验产物
-3. 有 `strategy.py` 但 phase 不是 'skipped'/'done' → ❌ FAIL (Phase B 未跑或失败)
+3. `phases.backtest_strategies = "failed"` 或有 `strategy.py` 但 phase 不是 `done` → ❌ FAIL (Phase B 未跑或失败)
 
 **tags.is_temporary 检查**: strategy_quick_check.metadata.tags.is_temporary 必须为 True (Phase B 复现策略不入 strategy/standard/), 否则 WARN.
 

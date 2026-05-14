@@ -29,28 +29,39 @@ def _setup_logging():
 
 
 def _init_one(args_tuple):
-    """单个因子初始化 (进程池 worker)."""
+    """单个因子初始化 (进程池 worker). 日志收集到返回值, 不依赖 stdout."""
     code, force, time_strategy = args_tuple
+    import time
+    t0 = time.time()
     try:
         from data.pipeline.sources.factor_standard.pipeline import FactorStandardPipeline
         pipeline = FactorStandardPipeline()
         result = pipeline.init_factor(code, force=force, time_strategy=time_strategy)
-        status = result.get("status", "unknown")
-        print(f"  {'✅' if status == 'done' else '⏭' if status == 'skipped' else '❌'} {code} ({status})")
+        result["elapsed_s"] = round(time.time() - t0, 1)
         return code, result
     except Exception as e:
-        print(f"  ❌ {code} ({type(e).__name__}: {e})")
-        return code, {"status": "failed", "error": f"{type(e).__name__}: {e}"}
+        return code, {
+            "status": "failed",
+            "error": f"{type(e).__name__}: {e}",
+            "elapsed_s": round(time.time() - t0, 1),
+        }
 
 
 def _init_all_parallel(codes, *, force, time_strategy, n_workers):
-    """用进程池并行初始化多个因子."""
-    from concurrent.futures import ProcessPoolExecutor
+    """用进程池并行初始化多个因子, 主进程实时打印完成状态."""
+    from concurrent.futures import ProcessPoolExecutor, as_completed
     tasks = [(code, force, time_strategy) for code in codes]
     results = {}
     with ProcessPoolExecutor(max_workers=n_workers) as pool:
-        for code, result in pool.map(_init_one, tasks):
+        futures = {pool.submit(_init_one, t): t[0] for t in tasks}
+        for future in as_completed(futures):
+            code, result = future.result()
             results[code] = result
+            status = result.get("status", "unknown")
+            elapsed = result.get("elapsed_s", "?")
+            mark = {"done": "✅", "skipped": "⏭", "failed": "❌"}.get(status, "?")
+            err = f" — {result['error']}" if status == "failed" else ""
+            print(f"  {mark} {code} ({elapsed}s){err}", flush=True)
     return results
 
 
@@ -92,7 +103,10 @@ def main():
 
     if args.cmd == "list":
         for entry in pipeline.list_factors():
-            print(f"  {entry.get('factor_code')} ({entry.get('name')}) → {entry.get('cache_dir')} [origin={entry.get('origin')}]")
+            print(
+                f"  {entry.get('factor_code')} ({entry.get('name')}) → "
+                f"{pipeline._cache_dir_for(entry)} [origin={entry.get('origin')}]"
+            )
     elif args.cmd == "init":
         result = pipeline.init_factor(
             args.factor_code, start=args.start, end=args.end,

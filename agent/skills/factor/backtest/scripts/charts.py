@@ -1,5 +1,5 @@
 """
-agent/plugins/auto-factor/skills/backtest/scripts/charts.py
+agent/skills/factor/backtest/scripts/charts.py
 
 Phase A 因子产物图表渲染. 仅依赖 matplotlib + pandas + numpy.
 

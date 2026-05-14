@@ -28,7 +28,7 @@ standard 因子按 **Barra 风格分类**, 不按研报标题聚类。风格目�
 | 情绪 | `sentiment/` | SENTIMENT | 因子值大 = 预期乐观 |
 | 兜底 | `other/` | — | 所有 Barra 风格暴露均不显著时归类 |
 
-风格分类配置由 `_tags_schema.yaml` 定义, 默认 Barra 体系。每个风格指定 reference (基准因子或 matrix 公式), 通过截面 rank IC + OLS β + zscore 暴露三维度判定归属。分类工具: `agent/plugins/auto-factor/skills/standard/scripts/classify_by_barra.py`。
+风格分类配置由 `_tags_schema.yaml` 定义, 默认 Barra 体系。每个风格指定 reference (基准因子或 matrix 公式), 通过截面 rank IC + OLS β + zscore 暴露三维度判定归属。分类工具: `agent/skills/factor/standard/scripts/classify_by_barra.py`。
 
 后续可替换为更好的分类体系, 只需更新 `_tags_schema.yaml` 即可。
 
@@ -80,9 +80,9 @@ factor/standard/momentum/hf_tech_money_flow_hf_decay/latest -> v1
 | 配置文件 | 用途 | 消费方 |
 |---|---|---|
 | `factor/standard/catalog.yaml` | standard 因子全量索引 (派生, FactorRegistry 重建) | 全局查询 / web 展示 |
-| `data/pipeline/sources/factor_standard/registry.yaml` | 运维管线注册 (含 cache_dir / indicators / schedule / matrix_inputs) | `FactorStandardPipeline` 读取 → 跑 FactorRunner → 落 cache |
+| `data/pipeline/sources/factor_standard/registry.yaml` | 运维管线投影 (factor_code / standard_path / indicators / schedule / matrix_inputs) | `FactorStandardPipeline` 读取 → 跑 FactorRunner → 落 cache |
 
-`.data/cache/` 第三层产物由管线自动根据 `registry.yaml` 维护, 不手动管理:
+`.data/cache/` 第三层产物由管线自动维护, 根路径从 `config/settings.yaml` 的 `paths.cache.factor` 读取, 不写入 `registry.yaml`, 不手动管理:
 
 ```
 .data/cache/factor/<风格>/<因子名>/
@@ -145,11 +145,11 @@ reg.assert_no_matrix_collision()          # factor_code 不与 matrix 名冲突
 
 - 上游 (research_replication): `factor/research/<user>/<name>/` → factor-standard skill 拆散入库
 - 上游 (matrix_derived): 直接基于 matrix + factor-construct skill 入库
-- 上游 (manual): 用户自建 BaseFactor 子类直接入库
+- 上游 (self_built): 用户自建 BaseFactor 子类经 backtest gate 后入库
 - 下游: strategy/standard/ (因子消费) / web Factor 页面 / 复合因子 (通过 Dependency 引用 cache)
 
 ---
 
-## 标签 schema
+## 风格分类 schema
 
 详见 `_tags_schema.yaml`, 定义 Barra 风格分类的完整配置: 每个风格的 reference (基准因子或 matrix 公式)、经济学语义关键词、分类阈值。

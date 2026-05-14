@@ -6,8 +6,8 @@
 
 | 模块 | 职责 | 何时调用 |
 |---|---|---|
-| `agent/plugins/auto-factor/skills/standard/` (skill) | 复制 code/SPEC 到 factor/standard/, 抽 metrics, 生成 tags/MANIFEST/tests, **注册 registry.yaml** | 用户跑 `/auto-factor:standard` |
-| **`data/pipeline/sources/factor_standard/`** (本模块) | 读 registry → 跑 FactorRunner → 落 cache 第三层 (.data/cache/factor/{style}/{factor_name}/) | standardize.py 自动调; 后续 cli 手动 / gateway cron 触发 |
+| `agent/skills/factor/standard/` (skill) | 写入当前标准包结构 `factor.py + MANIFEST.json`, 重建 catalog 并派生 registry | 用户跑 `/auto-factor:standard` |
+| **`data/pipeline/sources/factor_standard/`** (本模块) | 读 registry → 跑 FactorRunner → 落 cache 第三层 (`{paths.cache.factor}/{style}/{factor_name}/`) | standardize.py 自动调; 后续 cli 手动 / gateway cron 触发 |
 
 ## 触发链 (M2 当前态)
 
@@ -22,7 +22,7 @@ standardize.py
         ↓ FactorRunner.run(start, end) — 跑因子值
         ↓ 落 .data/cache/factor/{style}/{factor_name}/{score,ic,groups}.parquet + meta.md + _registry.json
   ↓ Step N+2: build_catalog.py 重建 factor/standard/catalog.yaml
-  ↓ verify_standard.py 9 项 (含 cache + catalog 检查)
+  ↓ verify_standard.py 契约校验 (含 cache + catalog 检查)
 ```
 
 ## 触发链 (M3+ 目标态, gateway 接入后)
@@ -60,7 +60,7 @@ python -m data.pipeline.sources.factor_standard.cli status ANALYST_FORECAST_BIAS
 
 ## 产物清单 (cache 第三层结构)
 
-每个标准因子在 `.data/cache/factor/{style}/{factor_name}/` 下产生:
+每个标准因子在 `{paths.cache.factor}/{style}/{factor_name}/` 下产生; `paths.cache.factor` 由 `config/settings.yaml` 提供, registry 不保存 cache_dir:
 
 | 文件 | 内容 | 写入方 |
 |---|---|---|
@@ -70,7 +70,7 @@ python -m data.pipeline.sources.factor_standard.cli status ANALYST_FORECAST_BIAS
 | `meta.md` | lineage (factor_code / standard_path / dependencies / shape / coverage / 增量边界说明) | 同上 |
 | `_registry.json` | cache 边界 (init_start/init_end/last_date/factors_results/updated_at) | 同上 |
 
-**多 Factor 类模式** (一 factor.py 含多个 Factor 类): cache_dir 下分子目录 (一类一目录), 每子目录含上述 5 个文件; cache_dir 顶层只放 `_registry.json` 汇总。
+**多 Factor 类模式** (一 factor.py 含多个 Factor 类): 派生 cache 目录下分子目录 (一类一目录), 每子目录含上述文件; cache 顶层只放 `_registry.json` 汇总。
 
 ## 与 standard skill 的接口
 
@@ -87,9 +87,9 @@ init_result = pipeline.init_factor(factor_code, force=True)
 # Step N+2: 重建 catalog (build_catalog.py)
 ```
 
-verify_standard.py 9 项校验中:
-- 第 8 项: 检查 `.data/cache/factor/{style}/{factor_name}/` 存在 + 含 5 个必备文件
-- 第 9 项: 检查 `factor/standard/catalog.yaml` 含本因子 entry
+verify_standard.py 校验中:
+- 检查 `{paths.cache.factor}/{style}/{factor_name}/` 存在 + 含必备 cache 产物
+- 检查 `factor/standard/catalog.yaml` 含本因子 entry
 
 ## M2 限制 (待 M3+ gateway 完成)
 

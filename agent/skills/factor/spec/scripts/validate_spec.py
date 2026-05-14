@@ -13,7 +13,7 @@
   7. 来源类型 / 文献ID 一致性 (research_replication 必须有文献ID)
 
 用法:
-    .venv/bin/python3 agent/plugins/auto-factor/skills/spec/scripts/validate_spec.py \\
+    .venv/bin/python3 agent/skills/factor/spec/scripts/validate_spec.py \\
         factor/research/{user}/{name}/SPEC.md \\
         [--strict]  # strict 模式: WARN 也算失败
 

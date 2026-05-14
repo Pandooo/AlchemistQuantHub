@@ -8,7 +8,7 @@
 #   3. 计算方法: 月度截面 rank IC + OLS β + zscore 暴露, 综合三维度
 #   4. 慎用 other — 只在所有 Barra 风格暴露均不显著 (|IC|<0.05) + 经济学语义不属于任一风格时归 other
 #
-# 工具: agent/plugins/auto-factor/skills/standard/scripts/classify_by_barra.py
+# 工具: agent/skills/factor/standard/scripts/classify_by_barra.py
 
 schema_version: "2.0.0"
 

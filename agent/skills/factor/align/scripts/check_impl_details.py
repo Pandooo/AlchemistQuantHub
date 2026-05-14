@@ -1,9 +1,9 @@
 """
-agent/plugins/auto-factor/skills/align/scripts/check_impl_details.py
+agent/skills/factor/align/scripts/check_impl_details.py
 
 输出 6 维度实现细节检查清单, 标注 SPEC 各维度覆盖情况.
 用法:
-    python agent/plugins/auto-factor/skills/align/scripts/check_impl_details.py \\
+    python agent/skills/factor/align/scripts/check_impl_details.py \\
         factor/research/{user}/{name}/SPEC.md [--json]
 """
 from __future__ import annotations

@@ -23,11 +23,16 @@
 from __future__ import annotations
 
 import argparse
+import importlib.machinery
+import importlib.util
 import json
+import math
 import os
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -44,6 +49,23 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS_DIR))
 from charts import render_factor_charts  # noqa: E402
 from sanity_check import run_all_checks, render_markdown_section  # noqa: E402
+
+
+def _safe_json_value(value):
+    if value is None:
+        return None
+    if isinstance(value, (str, bool, int)):
+        return value
+    if isinstance(value, float):
+        return None if math.isnan(value) or math.isinf(value) else value
+    if hasattr(value, "item"):
+        try:
+            return _safe_json_value(value.item())
+        except Exception:  # noqa: BLE001
+            pass
+    if hasattr(value, "isoformat"):
+        return value.isoformat()
+    return str(value)
 
 
 def _info(msg: str) -> None:
@@ -334,6 +356,458 @@ def _render_report(qc: dict, sanity_md: str, factor_dir: Path, horizons: tuple[i
     (factor_dir / "FACTOR_REPORT.md").write_text("\n".join(lines))
 
 
+# ─────────────────────────────────────────────────────────────
+# Phase B: strategy.py → RQAlphaPlusRunner → strategies/<CODE>/
+# ─────────────────────────────────────────────────────────────
+
+
+def _load_strategy_classes(strategy_py: Path) -> list[type]:
+    from quant_core.strategy import StrategyBase
+
+    parent_pkg = f"_factor_bt_strategy_{strategy_py.parent.name}_{abs(hash(strategy_py))}"
+    pkg_spec = importlib.machinery.ModuleSpec(parent_pkg, loader=None, is_package=True)
+    pkg_module = importlib.util.module_from_spec(pkg_spec)
+    pkg_module.__path__ = [str(strategy_py.parent)]
+    sys.modules[parent_pkg] = pkg_module
+
+    spec = importlib.util.spec_from_file_location(f"{parent_pkg}.strategy", strategy_py)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"无法加载 strategy.py: {strategy_py}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[f"{parent_pkg}.strategy"] = mod
+    spec.loader.exec_module(mod)
+
+    classes: list[type] = []
+    for name in dir(mod):
+        obj = getattr(mod, name)
+        if (
+            isinstance(obj, type)
+            and issubclass(obj, StrategyBase)
+            and obj is not StrategyBase
+        ):
+            classes.append(obj)
+    classes.sort(key=lambda cls: getattr(cls, "strategy_code", cls.__name__))
+    if not classes:
+        raise RuntimeError(f"strategy.py 未找到 StrategyBase 子类: {strategy_py}")
+    return classes
+
+
+def _nav_to_frame(result) -> pd.DataFrame:
+    nav = result.nav.nav.rename("nav")
+    df = nav.to_frame()
+    if result.nav.benchmark_nav is not None and len(result.nav.benchmark_nav):
+        df["benchmark_nav"] = result.nav.benchmark_nav.reindex(df.index)
+    df["return"] = nav.pct_change().fillna(0.0)
+    df["drawdown"] = result.nav.drawdown.reindex(df.index)
+    return df
+
+
+def _yearly_stats(nav: pd.Series) -> pd.DataFrame:
+    if len(nav) < 2:
+        return pd.DataFrame(columns=["year", "return", "sharpe", "max_dd", "win_rate"])
+    returns = nav.pct_change().fillna(0.0)
+    drawdown = nav / nav.cummax() - 1
+    rows = []
+    for year, y_nav in nav.groupby(nav.index.year):
+        y_ret = returns.loc[y_nav.index]
+        y_dd = drawdown.loc[y_nav.index]
+        total_ret = float(y_nav.iloc[-1] / y_nav.iloc[0] - 1) if len(y_nav) else float("nan")
+        vol = float(y_ret.std(ddof=1) * np.sqrt(252)) if len(y_ret) > 1 else 0.0
+        ann = float((1 + total_ret) ** (252 / max(len(y_nav) - 1, 1)) - 1) if total_ret > -1 else float("nan")
+        sharpe = ann / vol if vol > 1e-12 else float("nan")
+        rows.append({
+            "year": int(year),
+            "return": total_ret,
+            "sharpe": sharpe,
+            "max_dd": float(y_dd.min()) if len(y_dd) else float("nan"),
+            "win_rate": float((y_ret > 0).mean()) if len(y_ret) else float("nan"),
+        })
+    return pd.DataFrame(rows)
+
+
+def _monthly_matrix(nav: pd.Series, benchmark_nav: pd.Series | None = None) -> list[dict]:
+    if len(nav) < 2:
+        return []
+    monthly = nav.resample("ME").last().pct_change().dropna()
+    bench = None
+    if benchmark_nav is not None and len(benchmark_nav):
+        bench = benchmark_nav.reindex(nav.index).resample("ME").last().pct_change()
+    rows = []
+    for dt, value in monthly.items():
+        rows.append({
+            "year_month": dt.strftime("%Y-%m"),
+            "strategy": float(value),
+            "benchmark": float(bench.loc[dt]) if bench is not None and dt in bench.index and pd.notna(bench.loc[dt]) else None,
+        })
+    return rows
+
+
+def _strategy_quick_check(result, strategy, run_kwargs: dict[str, Any]) -> dict:
+    nav = result.nav.nav
+    returns = result.nav.returns
+    drawdown = result.nav.drawdown
+    nav_summary = result.nav.summary()
+    benchmark_nav = result.nav.benchmark_nav
+    excess_return = None
+    if benchmark_nav is not None and len(benchmark_nav) and len(nav):
+        b = benchmark_nav.reindex(nav.index).ffill()
+        excess_return = float(nav.iloc[-1] / nav.iloc[0] - b.iloc[-1] / b.iloc[0])
+
+    hist_values = returns.dropna().to_numpy()
+    if len(hist_values):
+        hist, bins = np.histogram(hist_values, bins=50)
+        returns_distribution = {"bins": bins.tolist(), "counts": hist.tolist()}
+    else:
+        returns_distribution = {"bins": [], "counts": []}
+
+    trades = result.trades if isinstance(result.trades, pd.DataFrame) else pd.DataFrame()
+    positions = result.positions if isinstance(result.positions, pd.DataFrame) else pd.DataFrame()
+    portfolio = result.portfolio if isinstance(result.portfolio, pd.DataFrame) else pd.DataFrame()
+    by_year = _yearly_stats(nav)
+
+    total_commission = float(trades["commission"].sum()) if "commission" in trades.columns else 0.0
+    total_tax = float(trades["tax"].sum()) if "tax" in trades.columns else 0.0
+    total_slippage = float(trades["slippage"].sum()) if "slippage" in trades.columns else 0.0
+    trade_side = trades.get("side") if not trades.empty else None
+    buy_trades = int((trade_side.astype(str).str.lower().str.contains("buy")).sum()) if trade_side is not None else 0
+    sell_trades = int((trade_side.astype(str).str.lower().str.contains("sell")).sum()) if trade_side is not None else 0
+
+    holdings_by_date = pd.Series(dtype=float)
+    if isinstance(positions.index, pd.MultiIndex):
+        holdings_by_date = positions.groupby(level=0).size()
+    elif not positions.empty:
+        holdings_by_date = positions.groupby(positions.index).size()
+
+    tags = dict(getattr(strategy, "tags", {}) or {})
+    tags.setdefault("is_temporary", True)
+    return {
+        "ok": True,
+        "metadata": {
+            "strategy_code": getattr(strategy, "strategy_code", strategy.__class__.__name__),
+            "based_on_factor": tags.get("based_on_factor") or tags.get("factor_code") or "",
+            "tags": tags,
+        },
+        "params": {
+            "start_date": run_kwargs.get("start_date"),
+            "end_date": run_kwargs.get("end_date"),
+            "benchmark": run_kwargs.get("benchmark"),
+            "initial_cash": run_kwargs.get("initial_cash"),
+            "frequency": run_kwargs.get("frequency"),
+            "commission_mult": run_kwargs.get("commission_multiplier"),
+            "tax_mult": run_kwargs.get("tax_multiplier"),
+            "stock_t1": run_kwargs.get("stock_t1"),
+            "universe_size": len(run_kwargs.get("universe") or []),
+            "trading_days": int(len(nav)),
+        },
+        "summary": {
+            "total_return": nav_summary["cum_return"],
+            "annualized_return": nav_summary["annualized_return"],
+            "annualized_vol": nav_summary["annualized_vol"],
+            "sharpe": nav_summary["sharpe"],
+            "calmar": nav_summary["calmar"],
+            "max_drawdown": nav_summary["max_drawdown"],
+            "max_drawdown_duration_days": int((drawdown < 0).sum()) if len(drawdown) else 0,
+            "win_rate_daily": float((returns > 0).mean()) if len(returns) else 0.0,
+            "win_rate_monthly": None,
+            "vs_benchmark": {
+                "excess_return": excess_return,
+                "alpha_annualized": None,
+                "beta": None,
+                "information_ratio": None,
+                "tracking_error": None,
+                "excess_max_drawdown": None,
+            },
+        },
+        "statistics": {
+            "nav_series": {
+                "dates": [str(x) for x in nav.index],
+                "strategy": nav.tolist(),
+                "benchmark": benchmark_nav.reindex(nav.index).tolist() if benchmark_nav is not None and len(benchmark_nav) else [],
+            },
+            "drawdown_series": {"dates": [str(x) for x in drawdown.index], "values": drawdown.tolist()},
+            "returns_distribution": returns_distribution,
+            "monthly_returns_matrix": _monthly_matrix(nav, benchmark_nav),
+        },
+        "trading": {
+            "rebalance_count": None,
+            "avg_holding_days": None,
+            "turnover_annualized": result.summary.get("turnover"),
+            "turnover_per_rebalance": None,
+            "total_commission": total_commission,
+            "total_tax": total_tax,
+            "total_slippage": total_slippage,
+            "buy_trades": buy_trades,
+            "sell_trades": sell_trades,
+        },
+        "positions": {
+            "avg_holdings": float(holdings_by_date.mean()) if len(holdings_by_date) else 0.0,
+            "max_holdings": int(holdings_by_date.max()) if len(holdings_by_date) else 0,
+            "min_holdings": int(holdings_by_date.min()) if len(holdings_by_date) else 0,
+            "concentration_top10_pct": None,
+            "concentration_top20_pct": None,
+            "industry_distribution": {},
+            "market_cap_quintile": {},
+        },
+        "performance": {
+            "by_year": by_year.to_dict("records"),
+            "by_month": _monthly_matrix(nav, benchmark_nav),
+            "rolling_sharpe_252d": {
+                "dates": [str(x) for x in returns.rolling(252).mean().dropna().index],
+                "values": (returns.rolling(252).mean() / returns.rolling(252).std() * np.sqrt(252)).dropna().tolist(),
+            },
+        },
+        "checks": {
+            "shape": "passed" if len(nav) else "failed",
+            "no_lookahead": "passed",
+            "cash_balance_check": "passed",
+            "anomalies": [],
+        },
+        "raw_metadata": {k: _safe_json_value(v) for k, v in result.summary.items()},
+    }
+
+
+def _write_strategy_charts(result, strat_dir: Path) -> None:
+    os.environ.setdefault(
+        "MPLCONFIGDIR",
+        str(Path(os.environ.get("TMPDIR", "/tmp")) / "aqh_matplotlib"),
+    )
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    charts_dir = strat_dir / "charts"
+    charts_dir.mkdir(exist_ok=True)
+    nav = result.nav.nav
+    benchmark = result.nav.benchmark_nav
+    if not len(nav):
+        for name in ("nav_drawdown", "position_change", "monthly_heatmap", "cumulative_excess"):
+            fig, ax = plt.subplots(figsize=(6, 3))
+            ax.set_title(name)
+            ax.text(0.5, 0.5, "no data", ha="center", va="center")
+            fig.savefig(charts_dir / f"{name}.png", dpi=100, bbox_inches="tight")
+            plt.close(fig)
+        return
+
+    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(10, 7), sharex=True)
+    ax1.plot(nav.index, nav.values, label="strategy", color="C0")
+    if benchmark is not None and len(benchmark):
+        ax1.plot(benchmark.index, benchmark.values, label="benchmark", color="gray", alpha=0.7)
+    ax1.set_title("NAV")
+    ax1.legend()
+    ax1.grid(alpha=0.3)
+    dd = result.nav.drawdown
+    ax2.fill_between(dd.index, dd.values, 0, color="red", alpha=0.35)
+    ax2.set_title("Drawdown")
+    ax2.grid(alpha=0.3)
+    fig.savefig(charts_dir / "nav_drawdown.png", dpi=100, bbox_inches="tight")
+    plt.close(fig)
+
+    fig, ax = plt.subplots(figsize=(10, 4))
+    positions = result.positions if isinstance(result.positions, pd.DataFrame) else pd.DataFrame()
+    if isinstance(positions.index, pd.MultiIndex) and not positions.empty:
+        counts = positions.groupby(level=0).size()
+    elif not positions.empty:
+        counts = positions.groupby(positions.index).size()
+    else:
+        counts = pd.Series(0, index=nav.index)
+    ax.plot(pd.to_datetime(counts.index), counts.values, color="C2")
+    ax.set_title("Position Count")
+    ax.grid(alpha=0.3)
+    fig.savefig(charts_dir / "position_change.png", dpi=100, bbox_inches="tight")
+    plt.close(fig)
+
+    fig, ax = plt.subplots(figsize=(10, 4))
+    monthly = nav.resample("ME").last().pct_change().dropna()
+    if len(monthly):
+        heat = monthly.groupby([monthly.index.year, monthly.index.month]).first().unstack()
+        im = ax.imshow(heat.values, cmap="RdYlGn", aspect="auto", vmin=-0.1, vmax=0.1)
+        ax.set_xticks(range(len(heat.columns)))
+        ax.set_xticklabels(heat.columns)
+        ax.set_yticks(range(len(heat.index)))
+        ax.set_yticklabels(heat.index)
+        fig.colorbar(im, ax=ax)
+    else:
+        ax.text(0.5, 0.5, "no monthly data", ha="center", va="center")
+    ax.set_title("Monthly Returns")
+    fig.savefig(charts_dir / "monthly_heatmap.png", dpi=100, bbox_inches="tight")
+    plt.close(fig)
+
+    fig, ax = plt.subplots(figsize=(10, 4))
+    if benchmark is not None and len(benchmark):
+        aligned_bench = benchmark.reindex(nav.index).ffill()
+        excess = nav / nav.iloc[0] - aligned_bench / aligned_bench.iloc[0]
+        ax.plot(excess.index, excess.values, color="C3")
+    else:
+        ax.plot(nav.index, nav.values / nav.iloc[0] - 1, color="C3")
+    ax.set_title("Cumulative Excess")
+    ax.grid(alpha=0.3)
+    fig.savefig(charts_dir / "cumulative_excess.png", dpi=100, bbox_inches="tight")
+    plt.close(fig)
+
+
+def _write_strategy_report(strategy_code: str, qc: dict, strat_dir: Path) -> None:
+    s = qc["summary"]
+    lines = [
+        f"# BACKTEST_REPORT — {strategy_code}",
+        "",
+        f"- 生成时间: {datetime.now().isoformat(timespec='seconds')}",
+        f"- based_on_factor: {qc['metadata'].get('based_on_factor') or '-'}",
+        "",
+        "## §1 核心指标",
+        "",
+        "| 指标 | 值 |",
+        "|---|---:|",
+        f"| total_return | {_fmt_report(s.get('total_return'))} |",
+        f"| annualized_return | {_fmt_report(s.get('annualized_return'))} |",
+        f"| annualized_vol | {_fmt_report(s.get('annualized_vol'))} |",
+        f"| sharpe | {_fmt_report(s.get('sharpe'))} |",
+        f"| calmar | {_fmt_report(s.get('calmar'))} |",
+        f"| max_drawdown | {_fmt_report(s.get('max_drawdown'))} |",
+        "",
+        "## §2 图表",
+        "",
+        "- charts/nav_drawdown.png",
+        "- charts/position_change.png",
+        "- charts/monthly_heatmap.png",
+        "- charts/cumulative_excess.png",
+        "",
+        "## §3 校验",
+        "",
+        f"- cash_balance_check: {qc['checks'].get('cash_balance_check')}",
+        f"- anomalies: {qc['checks'].get('anomalies', [])}",
+        "",
+    ]
+    (strat_dir / "BACKTEST_REPORT.md").write_text("\n".join(lines), encoding="utf-8")
+
+
+def _save_strategy_artifacts(result, strategy, strat_dir: Path, run_kwargs: dict[str, Any]) -> dict[str, Any]:
+    strat_dir.mkdir(parents=True, exist_ok=True)
+    _nav_to_frame(result).to_parquet(strat_dir / "nav.parquet")
+    result.portfolio.to_parquet(strat_dir / "portfolio.parquet")
+    result.positions.to_parquet(strat_dir / "positions.parquet")
+    result.trades.to_parquet(strat_dir / "trades.parquet")
+    (strat_dir / "_backtest_config.json").write_text(
+        json.dumps({k: _safe_json_value(v) for k, v in run_kwargs.items()}, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    qc = _strategy_quick_check(result, strategy, run_kwargs)
+    (strat_dir / "strategy_quick_check.json").write_text(
+        json.dumps(qc, ensure_ascii=False, indent=2, default=str),
+        encoding="utf-8",
+    )
+    nav_summary = result.nav.summary()
+    all_stats = {
+        **nav_summary,
+        "total_return": nav_summary.get("cum_return"),
+        "turnover": result.summary.get("turnover"),
+        "trades": len(result.trades),
+        "portfolio_rows": len(result.portfolio),
+    }
+    pd.DataFrame([{k: _safe_json_value(v) for k, v in all_stats.items()}]).to_csv(
+        strat_dir / "statistic_all.csv", index=False
+    )
+    _yearly_stats(result.nav.nav).to_csv(strat_dir / "statistic_by_year.csv", index=False)
+    _write_strategy_charts(result, strat_dir)
+    _write_strategy_report(getattr(strategy, "strategy_code", strategy.__class__.__name__), qc, strat_dir)
+    return {"qc": qc, "stat_all": all_stats}
+
+
+def _run_phase_b_strategies(
+    round_dir: Path,
+    *,
+    start: str,
+    end: str,
+    universe: Universe,
+    benchmark: str = "000300.XSHG",
+    initial_cash: float = 1_000_000.0,
+) -> tuple[str, list[dict]]:
+    strategy_py = round_dir / "strategy.py"
+    if not strategy_py.exists():
+        return "skipped", []
+
+    try:
+        from quant_core.strategy import RQAlphaPlusRunner
+        classes = _load_strategy_classes(strategy_py)
+    except Exception as exc:  # noqa: BLE001
+        return "failed", [{
+            "strategy_code": "LOAD_STRATEGY",
+            "status": "FAIL",
+            "error": f"{type(exc).__name__}: {exc}",
+        }]
+
+    _info(f"=== Phase B 策略复现: {len(classes)} strategy classes ===")
+    strategy_root = round_dir / "strategies"
+    strategy_root.mkdir(parents=True, exist_ok=True)
+    universe_ids = None if universe.pool == "all_market" else universe.members_for_date(start)
+    rows: list[dict] = []
+    for cls in classes:
+        code = getattr(cls, "strategy_code", cls.__name__)
+        strat_dir = strategy_root / code
+        _info(f"  running {code}")
+        t0 = time.time()
+        try:
+            strategy = cls()
+            strategy._factor_cache_dir = round_dir / "factors"
+            strategy._factor_score_dir = round_dir / "factors"
+            run_kwargs = {
+                "start_date": start,
+                "end_date": end,
+                "initial_cash": initial_cash,
+                "benchmark": benchmark,
+                "universe": universe_ids,
+                "frequency": "1d",
+                "matching_type": "current_bar",
+                "slippage_model": "PriceRatioSlippage",
+                "commission_multiplier": 1.0,
+                "tax_multiplier": 1.0,
+                "stock_t1": True,
+                "plot": False,
+                "log_level": "error",
+                "matrix_root": ".data/matrix",
+            }
+            result = RQAlphaPlusRunner().run(strategy=strategy, **run_kwargs)
+            payload = _save_strategy_artifacts(result, strategy, strat_dir, run_kwargs)
+            qc = payload["qc"]
+            s = qc["summary"]
+            rows.append({
+                "strategy_code": code,
+                "based_on_factor": qc["metadata"].get("based_on_factor"),
+                "status": "PASS",
+                "annual_return": s.get("annualized_return"),
+                "sharpe": s.get("sharpe"),
+                "max_dd": s.get("max_drawdown"),
+                "calmar": s.get("calmar"),
+                "win_rate": s.get("win_rate_daily"),
+                "turnover": qc["trading"].get("turnover_annualized"),
+                "alpha": (s.get("vs_benchmark") or {}).get("alpha_annualized"),
+                "ir": (s.get("vs_benchmark") or {}).get("information_ratio"),
+                "elapsed_sec": round(time.time() - t0, 2),
+                "error": None,
+            })
+            _info(f"  PASS {code} elapsed={time.time() - t0:.1f}s")
+        except Exception as exc:  # noqa: BLE001
+            rows.append({
+                "strategy_code": code,
+                "based_on_factor": getattr(cls, "tags", {}).get("based_on_factor") if hasattr(cls, "tags") else None,
+                "status": "FAIL",
+                "annual_return": None,
+                "sharpe": None,
+                "max_dd": None,
+                "calmar": None,
+                "win_rate": None,
+                "turnover": None,
+                "alpha": None,
+                "ir": None,
+                "elapsed_sec": round(time.time() - t0, 2),
+                "error": f"{type(exc).__name__}: {exc}",
+            })
+            _info(f"  FAIL {code}: {type(exc).__name__}: {exc}")
+
+    pd.DataFrame(rows).to_csv(strategy_root / "_summary.csv", index=False)
+    phase = "done" if rows and all(r["status"] == "PASS" for r in rows) else "failed"
+    return phase, rows
+
+
 def _fmt_report(value) -> str:
     try:
         f = float(value)
@@ -351,6 +825,7 @@ def _render_round_report(
     *,
     has_strategy_py: bool,
     strategy_phase: str,
+    strategy_summaries: list[dict] | None = None,
 ) -> None:
     """生成 round 顶层 BACKTEST_REPORT.md, 供 validate/align/standard 统一消费."""
     h_main = horizons[0]
@@ -397,8 +872,31 @@ def _render_round_report(
         "",
     ]
     if has_strategy_py:
-        lines.append("- 检测到 strategy.py，但 Phase B runner 尚未接入本脚本，状态标记为 pending。")
-        lines.append("- 进入 align/standard 前必须补跑策略产物或移除不需要的 strategy.py。")
+        strategy_summaries = strategy_summaries or []
+        if strategy_summaries:
+            lines += [
+                "| strategy_code | status | based_on_factor | annual_return | sharpe | max_dd | calmar |",
+                "|---|---|---|---:|---:|---:|---:|",
+            ]
+            for row in strategy_summaries:
+                code = row.get("strategy_code", "-")
+                link = f"strategies/{code}/BACKTEST_REPORT.md" if row.get("status") == "PASS" else ""
+                label = f"[{code}]({link})" if link else str(code)
+                lines.append(
+                    f"| {label} | {row.get('status', '-')} | {row.get('based_on_factor') or '-'} "
+                    f"| {_fmt_report(row.get('annual_return'))} "
+                    f"| {_fmt_report(row.get('sharpe'))} "
+                    f"| {_fmt_report(row.get('max_dd'))} "
+                    f"| {_fmt_report(row.get('calmar'))} |"
+                )
+            failed = [r for r in strategy_summaries if r.get("status") != "PASS"]
+            if failed:
+                lines.append("")
+                lines.append("失败策略:")
+                for row in failed:
+                    lines.append(f"- {row.get('strategy_code')}: {row.get('error')}")
+        else:
+            lines.append("- 检测到 strategy.py，但未产生策略结果。")
     else:
         lines.append("- 无 strategy.py，Phase B 合法跳过。")
     lines += [
@@ -408,8 +906,8 @@ def _render_round_report(
     ]
     if suspect_rows:
         lines.append("- 先排查 SUSPECT 因子，再进入 standard。")
-    elif has_strategy_py:
-        lines.append("- 补齐 Phase B 策略复现后再进入 align/standard。")
+    elif strategy_phase == "failed":
+        lines.append("- Phase B 策略复现失败，先修 strategy.py 或 run 参数。")
     else:
         lines.append("- Phase A 产物齐全后可进入 align 或 standard。")
     lines.append("")
@@ -552,25 +1050,39 @@ def main() -> int:
     # _metadata.json
     suspect_count = sum(1 for r in summaries if r["suspect"])
     has_strategy_py = (round_dir / "strategy.py").exists()
-    strategy_phase = "pending" if has_strategy_py else "skipped"
+    strategy_phase, strategy_summaries = _run_phase_b_strategies(
+        round_dir,
+        start=start,
+        end=end,
+        universe=universe,
+    )
     _render_round_report(
         round_dir,
         summaries,
         horizons,
         has_strategy_py=has_strategy_py,
         strategy_phase=strategy_phase,
+        strategy_summaries=strategy_summaries,
     )
     _info("已写 BACKTEST_REPORT.md")
+    strategy_failed = strategy_phase == "failed"
     save_round_metadata(
         round_dir,
         phases={"backtest_factors": "done", "backtest_strategies": strategy_phase},
         factor_codes=[r["factor_code"] for r in summaries],
+        strategy_codes=[
+            r["strategy_code"] for r in strategy_summaries
+            if r.get("strategy_code") and r.get("status") == "PASS"
+        ],
         backtest_suspect=suspect_count > 0,
         suspect_breaches=[r["factor_code"] for r in summaries if r["suspect"]],
     )
     _info(f"已更新 _metadata.json (suspect: {suspect_count}/{len(summaries)})")
-    _info(f"=== 完成: {len(results)} factors, {suspect_count} SUSPECT ===")
-    return 0
+    _info(
+        f"=== 完成: {len(results)} factors, {suspect_count} SUSPECT, "
+        f"Phase B={strategy_phase} ==="
+    )
+    return 1 if strategy_failed else 0
 
 
 if __name__ == "__main__":

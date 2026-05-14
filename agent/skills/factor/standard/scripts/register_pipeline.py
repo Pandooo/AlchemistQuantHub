@@ -15,7 +15,6 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from datetime import date
 from pathlib import Path
 
 import yaml
@@ -23,17 +22,6 @@ import yaml
 ROOT = Path(__file__).resolve().parents[5]
 REGISTRY_PATH = ROOT / "data" / "pipeline" / "sources" / "factor_standard" / "registry.yaml"
 sys.path.insert(0, str(ROOT))
-
-
-def factor_cache_root_rel() -> str:
-    """读取标准因子 cache 根路径, 默认 `.data/cache/factor`."""
-    settings_path = ROOT / "config" / "settings.yaml"
-    if settings_path.exists():
-        cfg = yaml.safe_load(settings_path.read_text(encoding="utf-8")) or {}
-        configured = cfg.get("paths", {}).get("cache", {}).get("factor")
-        if configured:
-            return str(configured).rstrip("/")
-    return ".data/cache/factor"
 
 
 def load_registry() -> dict:
@@ -101,10 +89,10 @@ def register(standard_path: Path, user: str, schedule: str = "0 21 * * *", *, dr
     factor_py = standard_path / "factor.py"
     tags_path = standard_path / "tags.yaml"
     manifest_path = standard_path / "MANIFEST.json"
-    if not all(p.exists() for p in (factor_py, tags_path, manifest_path)):
-        raise FileNotFoundError(f"标准包不完整 (缺 factor.py / tags.yaml / MANIFEST.json): {standard_path}")
+    if not all(p.exists() for p in (factor_py, manifest_path)):
+        raise FileNotFoundError(f"标准包不完整 (缺 factor.py / MANIFEST.json): {standard_path}")
 
-    tags = yaml.safe_load(tags_path.read_text(encoding="utf-8"))
+    tags = yaml.safe_load(tags_path.read_text(encoding="utf-8")) if tags_path.exists() else {}
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 
     factor_code = manifest.get("factor_code") or tags.get("factor_code")
@@ -112,13 +100,22 @@ def register(standard_path: Path, user: str, schedule: str = "0 21 * * *", *, dr
         raise ValueError("无法从 MANIFEST / tags 确定 factor_code")
 
     dependencies = parse_dependencies(factor_py)
+    manifest_inputs = manifest.get("matrix_inputs") or []
+    if manifest_inputs:
+        by_field = {d["field"]: d for d in dependencies}
+        dependencies = []
+        for item in manifest_inputs:
+            field = item.get("field") if isinstance(item, dict) else str(item)
+            dep = dict(by_field.get(field, {"field": field, "window": 1}))
+            if isinstance(item, dict):
+                dep.update(item)
+            dependencies.append(dep)
     cache_inputs = parse_cache_inputs(factor_py)
     incremental_ready = check_incremental_ready(factor_py)
 
     factor_name = factor_code.lower()
     # ★ 2026-05-12: cache 命名按 Barra 风格分目录 (style 一级目录, factor_name 二级)
     style = standard_path.parent.parent.name  # factor/standard/<style>/<name>/v{N}/ → style
-    cache_dir = f"{factor_cache_root_rel()}/{style}/{factor_name}/"
 
     entry = {
         "factor_code": factor_code,
@@ -126,15 +123,13 @@ def register(standard_path: Path, user: str, schedule: str = "0 21 * * *", *, dr
         "style": style,                                    # ★ 2026-05-12: 用 Barra 风格作为 registry 一级字段
         "standard_path": str(standard_path.relative_to(ROOT)),
         "user": user,
-        "cache_dir": cache_dir,
         "indicators": ["score", "ic", "groups"],
         "matrix_inputs": dependencies,
         "cache_inputs": cache_inputs,
         "incremental_ready": incremental_ready,
         "schedule": schedule if incremental_ready else None,
-        "origin": tags.get("origin"),
-        "category": tags.get("category"),
-        "registered_at": date.today().isoformat(),
+        "origin": manifest.get("origin") or tags.get("origin"),
+        "category": manifest.get("category") or tags.get("category") or style,
     }
 
     if dry_run:

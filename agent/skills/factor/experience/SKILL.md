@@ -412,4 +412,4 @@ USER_NAME=$(git config user.name 2>/dev/null || echo "$USER")
 | `scripts/patch_keywords.py` | 批量补全 keywords frontmatter (审计后的修复操作) |
 | `references/retrieval_protocol.md` | 经验检索 subagent 调用协议 (`phase=spec/construct/align/...` + `concern` 关键词) — 跨 skill 引用 (spec / construct / align 在 retrieval 时 Read 本文件) |
 
-所有脚本路径前缀: `agent/plugins/auto-factor/skills/experience/`.
+所有脚本路径前缀: `agent/skills/factor/experience/`.

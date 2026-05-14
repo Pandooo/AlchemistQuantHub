@@ -120,7 +120,7 @@ skip-allowed: false
 
 #### Step 3: 写公式 markdown
 
-模板见 `agent/plugins/auto-factor/skills/ops/templates/component.py` (4 节算子模板; 文件名 component.py 是历史命名, 内部按 markdown 4 节 + dataclass 定义). 必含 4 节:
+模板见 `agent/skills/factor/ops/templates/component.py` (4 节算子模板; 文件名 component.py 是历史命名, 内部按 markdown 4 节 + dataclass 定义). 必含 4 节:
 
 1. **公式** — LaTeX 数学定义
 2. **描述** — 一句话语义 + 引用 (教科书/研报)
@@ -276,7 +276,7 @@ python agent/skills/factor/ops/scripts/formula_lookup.py --list --category time_
 扫描因子代码, 识别重复实现 (≥ 5 个因子写同一逻辑) 候选 merge.
 
 ```bash
-python agent/plugins/auto-factor/skills/ops/scripts/scan_candidates.py factor/research/
+python agent/skills/factor/ops/scripts/scan_candidates.py factor/research/
 ```
 
 ### scripts/compat_check.py
@@ -284,7 +284,7 @@ python agent/plugins/auto-factor/skills/ops/scripts/scan_candidates.py factor/re
 检测算子实现与 quant_core 版本的兼容性 (signature / 入参语义变化).
 
 ```bash
-python agent/plugins/auto-factor/skills/ops/scripts/compat_check.py
+python agent/skills/factor/ops/scripts/compat_check.py
 ```
 
 ### templates/component.py + references/formula_and_audit.md
