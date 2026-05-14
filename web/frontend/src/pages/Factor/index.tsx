@@ -62,7 +62,7 @@ const FactorPage: React.FC = () => {
       </div>
 
       {/* 内容区 */}
-      <div style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+      <div style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
         <Routes>
           <Route index element={<Navigate to="research" replace />} />
           <Route path="research" element={<Research />} />

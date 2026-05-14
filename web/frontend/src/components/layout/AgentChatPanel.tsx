@@ -71,7 +71,7 @@ const AgentChatPanel: React.FC = () => {
         </div>
       }
       placement="right"
-      width={420}
+      size="large"
       open={chatOpen}
       onClose={() => setChat(false)}
       extra={

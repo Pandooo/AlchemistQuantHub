@@ -1,15 +1,30 @@
-import React, { lazy, Suspense } from 'react';
-import { Spin, Typography, Tag } from 'antd';
+import React, { lazy, Suspense, Component, type ReactNode } from 'react';
+import { Spin, Typography, Tag, Alert } from 'antd';
 
-const MonacoEditor = lazy(() => import('@monaco-editor/react'));
+const MonacoEditor = lazy(() =>
+  import('@monaco-editor/react').then((mod) => ({ default: mod.default }))
+);
 const { Text } = Typography;
 
 interface Props {
   factor: { code: string; name: string; path: string; style: string };
 }
 
+class EditorErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state = { error: null as Error | null };
+  static getDerivedStateFromError(error: Error) { return { error }; }
+  render() {
+    if (this.state.error) {
+      return <Alert type="warning" message="编辑器加载失败" description={this.state.error.message} style={{ margin: 16 }} />;
+    }
+    return this.props.children;
+  }
+}
+
 const DEMO_CODE: Record<string, string> = {
   ep_ttm: `from quant_core.factor import BaseFactor, Dependency
+import pandas as pd
+from quant_core.factor.ops import safe_divide
 
 class EpTtm(BaseFactor):
     """滚动 12 个月市盈率倒数 (E/P TTM)"""
@@ -27,6 +42,7 @@ class EpTtm(BaseFactor):
         return safe_divide(np_ttm, mkt_cap)
 `,
   revs_20d: `from quant_core.factor import BaseFactor, Dependency
+import pandas as pd
 
 class Revs20d(BaseFactor):
     """20 日收益率反转因子"""
@@ -44,6 +60,7 @@ class Revs20d(BaseFactor):
 };
 
 const DEFAULT_CODE = `from quant_core.factor import BaseFactor, Dependency
+import pandas as pd
 
 class MyFactor(BaseFactor):
     factor_code = "my_factor"
@@ -61,7 +78,6 @@ const FactorEditor: React.FC<Props> = ({ factor }) => {
 
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-      {/* 顶部信息栏 */}
       <div
         style={{
           padding: '8px 16px',
@@ -71,6 +87,7 @@ const FactorEditor: React.FC<Props> = ({ factor }) => {
           gap: 12,
           background: 'var(--bg-panel)',
           fontSize: 12,
+          flexShrink: 0,
         }}
       >
         <Text strong style={{ fontFamily: 'var(--font-mono)' }}>{factor.code}</Text>
@@ -78,26 +95,27 @@ const FactorEditor: React.FC<Props> = ({ factor }) => {
         <Tag style={{ marginLeft: 'auto', fontSize: 11 }}>{factor.style}</Tag>
       </div>
 
-      {/* Monaco 编辑器 */}
-      <div style={{ flex: 1 }}>
-        <Suspense fallback={<div style={{ display: 'flex', justifyContent: 'center', paddingTop: 80 }}><Spin /></div>}>
-          <MonacoEditor
-            defaultLanguage="python"
-            value={code}
-            theme="vs-dark"
-            options={{
-              minimap: { enabled: false },
-              fontSize: 13,
-              fontFamily: "'JetBrains Mono', 'Fira Code', monospace",
-              lineNumbers: 'on',
-              scrollBeyondLastLine: false,
-              automaticLayout: true,
-              tabSize: 4,
-              wordWrap: 'on',
-              readOnly: false,
-            }}
-          />
-        </Suspense>
+      <div style={{ flex: 1, minHeight: 0 }}>
+        <EditorErrorBoundary>
+          <Suspense fallback={<div style={{ display: 'flex', justifyContent: 'center', paddingTop: 80 }}><Spin description="加载编辑器..." /></div>}>
+            <MonacoEditor
+              defaultLanguage="python"
+              value={code}
+              theme="vs-dark"
+              options={{
+                minimap: { enabled: false },
+                fontSize: 13,
+                fontFamily: "'JetBrains Mono', 'Fira Code', monospace",
+                lineNumbers: 'on',
+                scrollBeyondLastLine: false,
+                automaticLayout: true,
+                tabSize: 4,
+                wordWrap: 'on',
+                readOnly: false,
+              }}
+            />
+          </Suspense>
+        </EditorErrorBoundary>
       </div>
     </div>
   );

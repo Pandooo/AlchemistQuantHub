@@ -143,7 +143,7 @@ const FactorWorkbench: React.FC = () => {
             { key: 'global', label: '全局拓扑' },
           ]}
         />
-        <div style={{ flex: 1, overflow: 'hidden' }}>
+        <div style={{ flex: 1, overflow: 'hidden', minHeight: 0, position: 'relative' }}>
           {activeTab === 'editor' && <FactorEditor factor={selectedFactor} />}
           {activeTab === 'quickcheck' && <FactorQuickCheck factor={selectedFactor} />}
           {activeTab === 'topology' && <FactorTopology factor={selectedFactor} />}
