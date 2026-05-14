@@ -5,8 +5,8 @@
 | origin | 流程 | 典型用例 |
 |---|---|---|
 | **research_replication** | spec → construct → backtest → align → standard 全流程 | 复现研报因子 (有 SPEC + ALIGN_REPORT + 锚点验证) |
-| **matrix_derived** | 基于 matrix 公式衍生, 跳过 research | 经典基本面 / 量价因子; 因子库的基础设施层. 构建标准详见 `.platform/design_docs/matrix_derived_factor_architecture.md` |
-| **manual** | 符合 BaseFactor 构造即可自由落库, 无严格流程要求 | 尚无典型用例; 适用于非研报非 matrix 衍生的自研因子 |
+| **matrix_derived** | 基于 matrix 公式衍生, 可走简化标准化路径, 跳过研报 align | 经典基本面 / 量价因子; 因子库的基础设施层. 构建标准详见 `.platform/design_docs/matrix_derived_factor_architecture.md` |
+| **self_built** | spec → construct → backtest → standard, 无研报锚点则不跑 align | 自研因子 |
 
 ---
 
@@ -49,7 +49,7 @@ factor/standard/<风格>/<因子名>/
 
 **硬约束**:
 - 路径深度 3 层: `standard/<风格>/<因子名>/v{N}/产物`
-- `latest` 软链指向活跃版本, FactorRegistry 优先扫 latest
+- `latest` 软链指向活跃版本, 供人工/Web 快速定位; FactorRegistry 以 `v{N}/factor.py` 版本目录为事实源
 - 即便一次复现了多个因子, 也必须打平并分配到各个风格类型中, 不以报告名作为聚类标签
 - 因子名用 lowercase (macOS APFS case-insensitive 兼容), factor_code 类属性仍可大写
 - 旧版本目录保留不可变, 新版本入新 v{N+1}/ 目录

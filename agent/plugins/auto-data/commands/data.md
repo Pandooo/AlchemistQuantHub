@@ -58,7 +58,7 @@
 ```
 任何数据需求:
 1. 优先查 matrix → /auto-data:matrix 检索
-2. 查 cache → 看 .data/cache/<user>_<module>_<name>/
+2. 查 cache → 看 `config/settings.yaml` 的 `paths.cache.*` 派生目录 (standard factor/strategy)；research/临时产物再查 legacy `<user>_<module>_<name>/`
 3. 都没 → 到 raw 检索, 找候选给用户判断
 4. 用户同意 → /auto-data:matrix-build 转换
 5. 三层都没 → 调源 skill 落 raw → 转 matrix
@@ -86,7 +86,7 @@ skill (matrix / matrix-build / align / dq / 6 源)
    ↓
 quant_core (.data.adapter / .raw_layer / .dq / .align / .views / .field_registry)
    ↓
-.data/ (raw / matrix / cache) + .data/cache/<user>_<module>_<name>/
+.data/ (raw / matrix / cache) + settings 派生 cache 子目录
 ```
 
 ## 状态

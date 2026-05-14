@@ -75,7 +75,7 @@ quant_core.factor.FactorRunner (Runner 子类)
 ├── scorer.grouping_test                   ← 分组净值 + 多空 spread + 单调性
 └── scorer.ir_score                        ← IC 序列 IR
         ↓
-.data/cache/<user>_factor_<name>/           ← P3 子目录式 cache (parquet)
+{paths.cache.factor}/{style}/{factor_name}/ ← standard P3 子目录式 cache (parquet)
 ├── score.parquet                因子值矩阵 (date × symbol)
 ├── ic.parquet                   IC 时序 (各 horizon 一列)
 ├── groups_<h>d.parquet          各 horizon 分组净值
@@ -142,12 +142,13 @@ BaseFactor (factor/legacy.py)
 
 ```
 .data/cache/
-├── <user>_factor_<name>/               ← 用户视角 cache (子目录式, 多 indicator)
+├── factor/<style>/<factor_name>/       ← standard 用户视角 cache (子目录式, 多 indicator)
 │   ├── score.parquet
 │   ├── ic.parquet
 │   ├── groups_<h>d.parquet
 │   ├── meta.json
 │   └── meta.md
+├── <user>_factor_<name>/               ← research/ad-hoc legacy cache
 └── _replay/                            ← 全局 sha-hash KV cache (跨用户复用)
     ├── <sha256>.parquet                  factor_values 单矩阵
     └── <sha256>.json                     meta (factor_path / pool / horizon / data_source)
@@ -284,7 +285,7 @@ classes = load_factor_classes(path)
 ## 操作规范
 
 1. **deterministic 计算走 runner** (P1) — LLM 不直接做计算; FactorRunner 端到端装配
-2. **cache 必须 parquet, 子目录式** (P3) — 别再用 pickle; 路径走 `runtime.cache_dir.factor_cache_dir(user, name)`
+2. **cache 必须 parquet, 子目录式** (P3) — standard cache root 从 `config/settings.yaml` 的 `paths.cache.factor` 派生; research/ad-hoc cache 才使用 `runtime.cache_dir.factor_cache_dir(user, name)`
 3. **算子写公式不写代码** (P8) — 新算子在 `ops/operators/` 加 markdown + catalog.yaml 同步
 4. **standard 入库必经 align hard gate** (P5) — 审计状态写入 `MANIFEST.json`
 5. **跨 plugin 不直接调** — factor 的输出对外只通过 standard 包 + matrix 引用

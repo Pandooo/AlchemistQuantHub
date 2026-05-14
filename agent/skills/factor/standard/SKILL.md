@@ -17,10 +17,10 @@ data_env:
   matrix_inputs: []                 # 由 factor.py.dependencies 解析得来
   cache_inputs: []                  # 复合因子可声明上游 cache
   cache_outputs:
-    - "{user}_factor_{factor_name}/score.parquet"
-    - "{user}_factor_{factor_name}/ic.parquet"
-    - "{user}_factor_{factor_name}/groups.parquet"
-    - "{user}_factor_{factor_name}/meta.md"
+    - "{paths.cache.factor}/{style}/{factor_name}/score.parquet"
+    - "{paths.cache.factor}/{style}/{factor_name}/ic.parquet"
+    - "{paths.cache.factor}/{style}/{factor_name}/groups.parquet"
+    - "{paths.cache.factor}/{style}/{factor_name}/meta.md"
   prevent_self_loop: true
   origin: any                       # 三来源 (research_replication | matrix_derived | self_built)
 ---
@@ -360,7 +360,7 @@ gateway cron (每日 21:00)
 对每个 incremental_ready=true 的因子:
   1. 检 cache 已有边界 (score.parquet 最新日期)
   2. 设置 EVAL_START = (last_date + 1), EVAL_END = T
-  3. 调 factor.py main() (传入环境变量) 跑增量
+  3. 调 FactorStandardPipeline.update_factor()/FactorRunner.run() 跑增量
   4. 增量结果 append 到 cache score.parquet
   5. 重算 IC / groups (基于完整时间序列)
   6. emit 结果对象 落 .data/cache/factor/<style>/<factor_name>/
@@ -368,7 +368,7 @@ gateway cron (每日 21:00)
 ```
 
 **当前态 (M2)**:
-- standardize.py 只注册 registry.yaml + schedule 字段
+- standardize.py 已串联 build_catalog → rebuild_pipeline_registry → init_factor
 - cron 实际触发由 gateway 落地后接入 (M3+ web 模块)
 
 ### 6.5 跨 skill 协同变更
@@ -376,7 +376,7 @@ gateway cron (每日 21:00)
 | skill | 变更 | 说明 |
 |-------|------|------|
 | **construct** | factor.py 模板含 `START_YEAR / END_YEAR / EVAL_START / EVAL_END` 环境变量 | 已有 (construct §3.2) |
-| **standard** | register_pipeline.py 注册 + incremental_ready 校验 | 本文档 |
+| **standard** | build_catalog + rebuild_pipeline_registry + incremental_ready 校验 | 本文档 |
 | **gateway** (M3+) | cron 触发 + 因子增量 + cache 累加 | 待补 |
 
 ---

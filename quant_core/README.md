@@ -73,7 +73,7 @@ quant_core/
 │   └── visualizer.py
 ├── runtime/
 │   ├── runner_base.py            Runner ABC (deterministic 计算基类)
-│   └── cache_dir.py              通用 resolve(user, module, name)
+│   └── cache_dir.py              research/ad-hoc cache helper；standard root 走 settings
 ├── utils/                        ★ 场景专属辅助工具 (非核心计算; 不进公开 API)
 │   └── round_manager.py          rounds/r{N} 迭代目录管理 (factor/strategy research 流程专用)
 └── version/                      ★ 数据飞轮版本管理
@@ -97,7 +97,7 @@ quant_core ←─→ 各模块结果可比
   标准化数据 adapter (raw → matrix → 查询 + dq + align)
   ★ BacktestRunner (RQAlphaPlus 引擎)
   标准化归因器 (Brinson + Barra + multi_period)
-  标准化运行时 (Runner ABC + cache_dir)
+  标准化运行时 (Runner ABC + settings 派生 cache root)
   ★ raw 层抽象 (RawCatalog + RawLoader)                 M1.5a
   ★ matrix 反向检索 + dq + align + 形态视图 + PIT       M1.5a
 ```
@@ -178,14 +178,14 @@ from quant_core.runtime import (
 | scorer | 打分器 (统计 + 资产打分) | 不做特征工程 |
 | optimizer | 组合优化 | 不做信号生成 |
 | attribution | Brinson + Barra | 不做事前归因预测 |
-| runtime | Runner ABC + cache_dir | 不做调度 (gateway 的事) |
+| runtime | Runner ABC + cache helper (standard root 由 settings 提供) | 不做调度 (gateway 的事) |
 | version | 版本管理 + 兼容 | 不强制业务模块版本 |
 
 ## 数据飞轮 (P7 + P8 + 自迭代)
 
 任何 quant_core 改动:
 1. forward (core-improve): 写代码 + changelog + version bump 提议
-2. align (core-align): 跑 .data/cache/ + factor/standard/ + strategy/standard/ 验证不破坏
+2. align (core-align): 跑 settings 派生 cache + factor/standard/ + strategy/standard/ 验证不破坏
 3. backward (core-archive): 通过 → merge + version bump + compatibility 更新
 
 ## 操作规范 (给 agent / 自己)

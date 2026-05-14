@@ -27,7 +27,7 @@ factor/
 │   └── <style>/<factor_name>/         按 Barra 风格分类
 │       ├── v{N}/                      版本目录 (不可变)
 │       │   ├── factor.py              BaseFactor 子类 (单类, 从 research 拆散)
-│       │   └── MANIFEST.json          元信息 (origin/matrix_inputs/audit_status/metrics)
+│       │   └── MANIFEST.json          元信息 (origin/matrix_inputs/upstream_factor_codes/audit_status)
 │       └── latest -> v{N}             symlink 指向活跃版本
 ```
 
@@ -67,7 +67,7 @@ exploration/
 ```
 v{N}/
 ├── factor.py              BaseFactor 子类 (单类, calc 返 pd.Series)
-└── MANIFEST.json           元信息 (origin/matrix_inputs/upstream_factor_codes/metrics_summary/audit_status)
+└── MANIFEST.json           元信息 (origin/matrix_inputs/upstream_factor_codes/audit_status)
 latest -> v{N}             symlink 指向活跃版本
 ```
 
@@ -99,7 +99,7 @@ factor.py + MANIFEST.json (per-factor 事实源)
   ↓ FactorRegistry.rebuild_catalog()
 catalog.yaml (唯一注册源, 聚合身份+状态)
   ↓ rebuild_pipeline_registry()
-registry.yaml (管线配置, 派生 cache_dir/schedule/indicators)
+registry.yaml (管线配置, 派生 schedule/indicators/matrix_inputs; cache 路径从 settings 派生)
 ```
 
 **触发时机**:
@@ -111,9 +111,9 @@ registry.yaml (管线配置, 派生 cache_dir/schedule/indicators)
 
 1. **research / standard 严格分离**: 不能跨层混放代码或缓存
 2. **research 不缓存到 .data/cache/** — 只在 `factor/research/<user>/<name>/rounds/r{N}/results/` 沉淀
-3. **standard 入库前必须**: 通过 align (research_replication 路径), MANIFEST 完整
+3. **standard 入库前必须**: MANIFEST 完整; `research_replication` 需通过 align, `self_built` 需通过 backtest gate, `matrix_derived` 需确认 matrix 字段就绪
 4. **入 standard 即自动写 cache**: 管线读 registry → 跑 FactorRunner → 落 `.data/cache/factor/<style>/<factor_name>/`
-5. **catalog.yaml 是唯一注册源**: registry.yaml 从 catalog 派生, 不独立维护身份字段
+5. **catalog.yaml 是唯一注册源**: registry.yaml 从 catalog 派生, 不独立维护身份字段; cache 路径不进 registry
 
 ## 禁忌
 

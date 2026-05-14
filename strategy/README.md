@@ -24,7 +24,7 @@ strategy/
 │   └── <category>/<name>/v{N}/
 │       ├── strategy.py                  Class (init + handle_bar, 继承 quant_core.strategy.StrategyBase)
 │       ├── SPEC.md
-│       ├── tags.yaml                    与 factor 对齐
+│       ├── tags.yaml                    strategy 自有标签 schema
 │       ├── metrics.json
 │       └── MANIFEST.json
 └── catalog.yaml                         standard 策略库目录 (派生)
@@ -47,7 +47,7 @@ exploration/{strategy.py, notebook.ipynb, notes.md}
 ```
 strategy.py        Class 继承 StrategyBase (init + handle_bar)
 SPEC.md            与 research 一致
-tags.yaml          category/horizon/asset/turnover (与 factor 对齐)
+tags.yaml          category/horizon/asset/turnover (strategy 自有标签 schema)
 metrics.json       sharpe/maxdd/turnover/return
 MANIFEST.json      core_version + 引擎 (rqalpha) + 来源 + 审核
 ```
@@ -92,7 +92,7 @@ class SectorRotationStrategy(StrategyBase):
 
 `strategy/standard/<name>/v{N}/` 入库时自动落:
 ```
-.data/cache/<user>_strategy_<name>/
+{paths.cache.strategy}/{category}/{name}/
 ├── nav.parquet
 ├── attribution.parquet
 ├── positions.parquet
@@ -104,9 +104,9 @@ class SectorRotationStrategy(StrategyBase):
 1. **research / standard 严格分离**
 2. **research/<user>/<cat>/<name>/ 内部结构强制** (与 factor/research 对齐): SPEC + ALIGN_REPORT + rounds + exploration
 3. **standard 必须用 RQAlphaPlus 风格** (init + handle_bar, 继承 StrategyBase)
-4. **standard tags.yaml 必须与 factor/standard 标签结构对齐** (M2 强制冻结 tag schema)
+4. **standard tags.yaml 必须符合 strategy-standard 自有标签结构** (不再绑定 factor/standard 的 MANIFEST-only 结构)
 5. **回测必须经 quant_core.strategy.BacktestRunner**, 不直接调底层引擎
-6. **standard 入库 → 自动写 .data/cache/<user>_strategy_<name>/**
+6. **standard 入库 → 自动写 `{paths.cache.strategy}/{category}/{name}/`**
 
 ## 禁忌
 

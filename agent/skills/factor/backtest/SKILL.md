@@ -261,7 +261,7 @@ Phase A + Phase B 完成后**必须**调 2 个 validate 脚本; 任一失败禁�
 | `FACTOR_REPORT.md` | §2.6 模板 |
 | `charts/cumulative_ic.png` + `groups_nav.png` + `long_short_nav.png` + `annual_heatmap.png` + `factor_distribution.png` + `coverage_series.png` (6 图) | §2.2 charts.py |
 
-**round 顶层**: `_metadata.json` (含 `phases.backtest_factors`) + `BACKTEST_REPORT.md` (FAIL) + `factors/_summary.csv` (WARN).
+**round 顶层**: `_metadata.json` (含 `phases.backtest_factors`) + `BACKTEST_REPORT.md` 为必备 (缺失 FAIL); `factors/_summary.csv` 缺失 WARN.
 
 **suspect 提示**: `_metadata.json.backtest_suspect=True` → WARN, 提示用户决策 (修代码 / 排查 quant_core / 显式覆盖).
 
@@ -347,7 +347,7 @@ Phase A + Phase B 完成后生成顶层报告:
 
 | 工具 | 位置 | 用途 |
 |---|---|---|
-| ★ `run_pipeline.py` | `agent/skills/factor/backtest/scripts/run_pipeline.py` | **Phase A 标准入口** — 从 SPEC.md 解析参数, 对 factor.py 所有 BaseFactor 子类跑完整流水线 (FactorRunner → 产物落地 → factor_quick_check → sanity_check → FACTOR_REPORT → charts → _summary.csv → _metadata.json). CLI 见下方用法. |
+| ★ `run_pipeline.py` | `agent/skills/factor/backtest/scripts/run_pipeline.py` | **Phase A + 条件 Phase B 标准入口** — 从 SPEC.md 解析参数, 对 factor.py 所有 BaseFactor 子类跑完整流水线 (FactorRunner → 产物落地 → factor_quick_check → sanity_check → FACTOR_REPORT → charts → _summary.csv → _metadata.json); round 下存在 `strategy.py` 时继续调 RQAlphaPlusRunner 生成 `strategies/` 产物. CLI 见下方用法. |
 | `sanity_check.py` | `agent/skills/factor/backtest/scripts/sanity_check.py` | 业务嗅探 (4 函数 + 6 阈值, 写入 FACTOR_REPORT 末段) |
 | `charts.py` | `agent/skills/factor/backtest/scripts/charts.py` | Phase A 图表渲染 (6 图: 累计 IC / 分组净值 / 多空净值 / 月度热力 / 因子分布 / 覆盖率); 入口 `render_factor_charts(round_dir, factor_code)`; CLI `python scripts/charts.py <round_dir> <FACTOR_CODE>`. 支持新 (ic_{h}d.parquet / groups_{h}d_group_navs.parquet) + 老 (ic.parquet / groups_10.parquet) 两种命名 |
 | `validate_artifacts.py` | `agent/skills/factor/backtest/scripts/validate_artifacts.py` | ★ **Phase A 产物强制回检** (§3.7) — 校验 round 顶层 (_metadata.json + BACKTEST_REPORT.md + _summary.csv) + 每个 factor 子目录 (score / coverage / forward_returns × N / ic × N / groups × N × 4 / factor_quick_check.json 8 字段 / FACTOR_REPORT.md / 6 图). FAIL 阻 align/standard. CLI `python scripts/validate_artifacts.py <round_dir> [--horizons 21,63,126] [--strict]` |

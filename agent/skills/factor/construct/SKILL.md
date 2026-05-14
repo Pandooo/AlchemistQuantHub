@@ -30,8 +30,8 @@ skip-allowed: true
 
 | API | 模块 | 用途 | 本 skill 落点 |
 |---|---|---|---|
-| `BaseFactor` | `quant_core.factor.legacy` | 因子基类 (8 metadata + dependencies + calc) | factor.py 子类化 |
-| `Dependency(field, window)` | `quant_core.factor.legacy` | matrix 字段依赖 + lookback | factor.py Factor.dependencies |
+| `BaseFactor` | `quant_core.factor` | 因子基类 (8 metadata + dependencies + calc) | factor.py 子类化 |
+| `Dependency(field, window)` | `quant_core.factor` | matrix 字段依赖 + lookback | factor.py Factor.dependencies |
 | `validate_factor(source, cls)` | `quant_core.factor.validators` | ★ AST 静态扫描 (DISALLOWED_IMPORTS / 8 字段 / calc 签名 / `.shift` 负数 / bfill / merge) | scaffold.py 渲染后 + CP0 |
 | `load_factor_class` / `load_factor_classes` / `load_factor_module` | `quant_core.factor.registry` | factor.py 标准加载入口 | scaffold.py / smoke 加载 |
 | `FactorRegistry` | `quant_core.factor.registry` | 因子动态发现 (替代 `_path_index.yaml`) | 路径定位 |

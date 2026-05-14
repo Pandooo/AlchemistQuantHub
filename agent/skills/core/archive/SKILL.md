@@ -10,7 +10,7 @@ produces:
   - "quant_core/version/current.yaml (bump version)"
   - "quant_core/version/compatibility.yaml (新增条目 + breaking_changes 记录)"
   - ".data/experience/core/<topic>__YYYY-MM-DD.md (经验沉淀)"
-  - ".data/cache/<user>_<module>_<name>/ (结果对象, M3+)"
+  - "settings 派生结果 cache (结果对象, M3+)"
 next: null  # 终态
 skip-allowed: false  # 不允许跳过 — 改完必须落版本
 ---
@@ -29,7 +29,7 @@ skip-allowed: false  # 不允许跳过 — 改完必须落版本
 |------|------|------|
 | **bump-version** | 写 current.yaml + compatibility.yaml | `quant_core/version/` |
 | **distill** | 沉淀本次改动经验 | `.data/experience/core/<topic>__YYYY-MM-DD.md` |
-| **emit-record** | 联动落 结果对象 (M3+ gateway 接入后) | `.data/cache/<user>_<module>_<name>/ |
+| **emit-record** | 联动落 结果对象 (M3+ gateway 接入后) | settings 派生结果 cache |
 
 > 三动作可独立调用, 默认 archive 主入口顺序执行 (bump-version → distill → emit-record).
 
@@ -157,7 +157,7 @@ breaking_changes:
 
 ### 5.1 结果对象 落点
 
-`.data/cache/<user>_<module>_<name>/
+由 `config/settings.yaml` 的 `paths.cache.*` 派生；core archive 属于 M3+ 结果对象，启用 gateway 后再确定具体子路径。
 
 ### 5.2 字段
 

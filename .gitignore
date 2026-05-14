@@ -23,6 +23,10 @@ dist/
 *.swo
 .DS_Store
 
+# Web 前端
+web/frontend/node_modules/
+web/frontend/dist/
+
 # 配置 (本地, gitignored; example 入库)
 config/settings.yaml
 config/secrets.yaml

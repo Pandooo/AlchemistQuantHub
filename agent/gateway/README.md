@@ -69,17 +69,14 @@ gateway:
 每个增量任务以 **subprocess** 形式启动:
 
 ```bash
-.venv/bin/python3 strategy/standard/<cat>/<n>/v{N}/strategy.py
-# 传入环境变量:
-AQH_STRATEGY_EVAL_START=2026-05-09
-AQH_STRATEGY_EVAL_END=2026-05-10
-AQH_STRATEGY_START_YEAR=2026
-AQH_STRATEGY_END_YEAR=2026
+.venv/bin/python3 -m agent.gateway.tasks.strategy_increment --only <strategy>
+# task wrapper 从 registry + config/settings.yaml 解析 runner 参数:
+# start_date=2026-05-09, end_date=2026-05-10, cache_root={paths.cache.strategy}
 ```
 
 - **隔离安全**: 任一标准包代码 bug 不会拖垮调度器主进程
-- **失败处理**: subprocess 退出码 ≠ 0 → notifier 通知 + 结果对象 落 `.data/cache/<user>_<module>_<name>/
-- **增量窗口推断**: 读 `.data/cache/<user>_<kind>_<n>/nav.parquet` 末日, EVAL_START = (last + 1), EVAL_END = today
+- **失败处理**: subprocess 退出码 ≠ 0 → notifier 通知 + 结果对象落 settings 派生 cache 子目录
+- **增量窗口推断**: 读 `{paths.cache.strategy}/{style}/{name}/nav.parquet` 末日, `start_date = last + 1`, `end_date = today`
 
 ## 与因子/策略流水线协同
 

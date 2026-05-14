@@ -40,7 +40,7 @@ skip-allowed: true                          # 无原始报告时自动跳过
 | `spec-only` | spec 之后 | §4 SPEC 审计 (跳过 §3 / §5 / §6) | `factor/research/{user}/{name}/ALIGN_REPORT.md` |
 | `full` | backtest Phase A 之后 | §3 → §4 → §5 → §6 全链路 | `factor/research/{user}/{name}/rounds/r{N}/ALIGN_REPORT.md` |
 
-**默认**: 存在 Phase A 产物 → `full`; 否则 → `spec-only`. `full` 模式更新 `_metadata.json.phases.align`.
+**默认**: 存在 Phase A 产物 → `full`; 否则 → `spec-only`. `full` 模式更新 `_metadata.json.phases.align_full`.
 
 ### §2.1 spec-only 增强审计
 

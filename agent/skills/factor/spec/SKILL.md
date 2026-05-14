@@ -174,7 +174,7 @@ SPEC 编写前, 必须判定因子的**架构路径**, 此判定决定 SPEC 结�
 
 ### §2.1 标题格式 (与 BaseFactor 注册字段一一对应)
 
-SPEC header 必填 8 字段, 与 `quant_core.factor.legacy.BaseFactor` 子类的 8 个 class 字段 (factor_code / factor_name / author / version / category / market / frequency / description) **强制一一对应**. construct skill `scaffold.py` 直接从 header 提取生成 factor.py, 零手工翻译.
+SPEC header 必填 8 字段, 与 `quant_core.factor.BaseFactor` 子类的 8 个 class 字段 (factor_code / factor_name / author / version / category / market / frequency / description) **强制一一对应**. construct skill `scaffold.py` 直接从 header 提取生成 factor.py, 零手工翻译.
 
 **模板**: `templates/spec_header.md` — 含完整 markdown 块 + 命名规则 + 单/多因子模式说明.
 
@@ -290,7 +290,7 @@ SPEC 中每个来自原文的参数值、公式、设计决策都必须标注出
 **与下游 skill 的关系**:
 - backtest: FactorRunner 自动按 Dependency 拓扑排序, matrix_derived 上游先跑, score 落 `rounds/r[N]/factors/<FC>/`
 - align: §3.1 锚点对账兼容 matrix_derived, 容忍度差异化 (research_replication 严格 / matrix_derived 宽松)
-- standard: matrix_derived 与 research_replication 同流程入库, 拆散为独立 `<cat>/<factor_code_lower>/` 目录
+- standard: matrix_derived 可走简化标准化路径, 入库后同样拆散为独立 `<cat>/<factor_code_lower>/` 目录
 
 ### §2.9 数据源切换对照表 (条件触发, research_replication + 切换源时必填)
 
@@ -422,5 +422,5 @@ PoolManager().discard_from_any(doc_id, reason="...")
 ### §4.4 确认后路由
 
 - **有研报来源** (`research_replication`) → AskUserQuestion: "先做 `/auto-factor:align --mode spec-only` 对齐，还是直接 `/auto-factor:construct`？"
-- **自研** (`research_replication` 但无研报) → 推荐 `/auto-factor:construct`
-- **matrix 衍生** (`matrix_derived`) → 推荐直接 `/auto-factor:standard --origin matrix_derived` (简化分支, 跳过 construct/backtest/align 直接落 standard)
+- **自研** (`self_built`) → 推荐 `/auto-factor:construct`
+- **matrix 衍生** (`matrix_derived`) → 先生成/确认 BaseFactor `factor.py`, 再走 `/auto-factor:standard --origin matrix_derived` 简化分支 (跳过研报 align)

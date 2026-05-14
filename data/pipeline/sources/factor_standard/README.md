@@ -15,14 +15,15 @@
 用户跑 /auto-factor:standard
   ↓
 standardize.py
-  ↓ Step N: register_pipeline.py
-        ↓ 注册到 registry.yaml
-  ↓ Step N+1: FactorStandardPipeline.init_factor(factor_code)
+  ↓ Step N: build_catalog.py
+        ↓ 扫 MANIFEST + factor.py → 重建 factor/standard/catalog.yaml
+  ↓ Step N+1: rebuild_pipeline_registry.py
+        ↓ 从 catalog 派生 registry.yaml
+  ↓ Step N+2: FactorStandardPipeline.init_factor(factor_code)
         ↓ 读 registry.yaml + standard_path/factor.py
         ↓ FactorRunner.run(start, end) — 跑因子值
         ↓ 落 .data/cache/factor/{style}/{factor_name}/{score,ic,groups}.parquet + meta.md + _registry.json
-  ↓ Step N+2: build_catalog.py 重建 factor/standard/catalog.yaml
-  ↓ verify_standard.py 契约校验 (含 cache + catalog 检查)
+  ↓ Step N+3: verify_standard.py 契约校验 (含 cache + catalog 检查)
 ```
 
 ## 触发链 (M3+ 目标态, gateway 接入后)
@@ -81,10 +82,10 @@ standardize.py Step 流程中调用本 pipeline:
 from data.pipeline.sources.factor_standard.pipeline import FactorStandardPipeline
 
 pipeline = FactorStandardPipeline()
-# Step N: 注册 registry (已有 register_pipeline.py)
-# Step N+1: 落 cache 第三层
+# Step N: 重建 catalog
+# Step N+1: 从 catalog 派生 registry
+# Step N+2: 落 cache 第三层
 init_result = pipeline.init_factor(factor_code, force=True)
-# Step N+2: 重建 catalog (build_catalog.py)
 ```
 
 verify_standard.py 校验中:

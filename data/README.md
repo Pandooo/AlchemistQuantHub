@@ -21,7 +21,7 @@ data/
 |----|------|------|---------|
 | **raw** | `.data/raw/<source>/...` | 按数据源原生路径 | **不可直接消费** |
 | **matrix** | `.data/matrix/<unique_name>.parquet` + `.md` | `<src>_<region>_<asset>_<cat>_<dt>_<ind>` | 所有消费走此层 |
-| **cache** | `.data/cache/<user>_<module>_<name>/<indicator>.parquet` | 子目录式 + 多指标 | 自由使用 |
+| **cache** | 由 `config/settings.yaml` 的 `paths.cache.*` 与 runner 派生; standard 示例 `.data/cache/factor/<style>/<name>/<indicator>.parquet` | 子目录式 + 多指标 | 自由使用 |
 
 ## raw 元数据维护流程
 

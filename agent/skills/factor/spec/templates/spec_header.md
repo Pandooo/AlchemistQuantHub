@@ -1,6 +1,6 @@
 # SPEC.md 头部模板 (复制到因子 SPEC.md 第 1 块)
 
-> **使用**: 创建 `factor/research/{user}/{factor_name_snake}/SPEC.md` 时, 把以下块复制到文件开头, 替换 `{...}` 占位符. 8 字段与 `quant_core.factor.legacy.BaseFactor` 子类 class 字段强制一一对应, construct skill `scaffold.py` 直接从 header 提取生成 factor.py.
+> **使用**: 创建 `factor/research/{user}/{factor_name_snake}/SPEC.md` 时, 把以下块复制到文件开头, 替换 `{...}` 占位符. 8 字段与 `quant_core.factor.BaseFactor` 子类 class 字段强制一一对应, construct skill `scaffold.py` 直接从 header 提取生成 factor.py.
 
 ```markdown
 # SPEC — {factor_name_snake}

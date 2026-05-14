@@ -10,7 +10,7 @@
 <category>/<name>/v{N}/
 ├── strategy.py                   Class (init + handle_bar, 继承 quant_core.strategy.StrategyBase)
 ├── SPEC.md
-├── tags.yaml                     ★ category/horizon/asset/turnover (与 factor 对齐)
+├── tags.yaml                     ★ category/horizon/asset/turnover (strategy 自有标签 schema)
 ├── metrics.json                  sharpe/maxdd/turnover/return
 └── MANIFEST.json                 core_version + 引擎 (rqalpha) + 来源 + 审核
 ```
@@ -31,7 +31,7 @@ class SectorRotationStrategy(StrategyBase):
 ## 入库自动写 cache
 
 ```
-.data/cache/<user>_strategy_<name>/
+{paths.cache.strategy}/{category}/{name}/
 ├── nav.parquet
 ├── attribution.parquet
 ├── positions.parquet
