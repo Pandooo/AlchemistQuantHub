@@ -18,7 +18,7 @@ P1 (LLM 不直接做计算) + P3 (cache 子目录式 + parquet) + P5 (research /
 
 | 文件 | 角色 | 关键导出 |
 |---|---|---|
-| `legacy.py` | 因子基类 (命令式, 唯一范式) | `BaseFactor` / `Dependency` / `FactorMetadata` / `FactorDefinition` |
+| `legacy.py` | 因子基类 (命令式, 唯一范式) | `BaseFactor` / `Dependency` / `PostProcess` / `FactorMetadata` / `FactorDefinition` |
 | `execute.py` | 求值底层 (逐日回放 + frequency 语义) | `execute_factor` |
 | `runner.py` | **标准计算器** (端到端装配, Runner 子类) | `FactorRunner` / `FactorResult` |
 | `registry.py` | **因子注册器** (扫盘 + catalog) | `FactorRegistry` / `FactorEntry` / `load_factor_class` / `load_factor_classes` / `load_factor_module` |
@@ -37,7 +37,7 @@ P1 (LLM 不直接做计算) + P3 (cache 子目录式 + parquet) + P5 (research /
 
 | Skill | Phase | 入口组件 | 结束边界 | 不做 |
 |---|---|---|---|---|
-| **factor-construct** | Phase 2 | `execute_factor(MyFactor, start, end, data_loader)` | 跑通 → 拿 `DataFrame[date×symbol]` + 写 `CONSTRUCT_SUMMARY.md` (shape/coverage smoke) | 不算 IC, 不写 `.data/cache/`, 不进 standard |
+| **factor-construct** | Phase 2 | `execute_factor(MyFactor, start, end, data_loader)` | 跑通 → 写 `exploration/_checkpoints.json` + `rounds/rN/_metadata.json` (shape/coverage smoke) | 不算 IC, 不写 `.data/cache/`, 不进 standard |
 | **factor-backtest** | Phase 3 | **`FactorRunner.run(factor, ...)`** | `rounds/r{N}/factors/<FACTOR_CODE>/` 全套产物 + 顶层 BACKTEST_REPORT.md; 有 `strategy.py` 时 Phase B 走 `RQAlphaPlusRunner` 落 `strategies/` | 不对比 SPEC |
 | **factor-align** | 条件触发 | 读 backtest 产出的 cache (不调 FactorRunner) | ALIGN_REPORT.md (七层对比: 参数/实现/拟合/结果/引擎/经验) | 不算因子值, 不重跑 |
 | **factor-standard** | 入库 | FactorRegistry + MANIFEST | `factor/standard/<cat>/<name>/v{N}/` 当前包 (`factor.py + MANIFEST.json`) + catalog.yaml/registry.yaml 派生 | 不手写 cache 路径 |

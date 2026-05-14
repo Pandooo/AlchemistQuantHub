@@ -10,8 +10,8 @@
 quant_core/
 ├── README.md                     本文档 (含操作规范 — 给人 + agent 共读)
 ├── factor/                       ★ 因子注册 + 计算 + 回放 + 持久化完整脚手架 (BaseFactor 单一路径, 见 factor/README.md)
-│   ├── legacy.py                 BaseFactor (AQH 唯一因子范式, class-based 继承) + Dependency + FactorMetadata
-│   ├── execute.py                execute_factor (逐日回放 + frequency 语义 D/W/M/Q/Y + probe Series/DataFrame)
+│   ├── legacy.py                 BaseFactor (AQH 唯一因子范式) + Dependency + PostProcess + FactorMetadata
+│   ├── execute.py                execute_factor (逐日回放 + frequency 语义 D/W/M/Q/Y + calc 必返 Series)
 │   ├── runner.py                 ★ FactorRunner (Runner 子类) + FactorResult: 端到端装配 execute→IC→分组→cache→meta.md
 │   ├── registry.py               ★ FactorRegistry + FactorEntry: 扫盘 factor/standard + research, catalog.yaml 派生
 │   ├── validators.py             ★ validate_factor: AST 安全 + 元信息 + calc 签名 静态合规
@@ -112,7 +112,8 @@ quant_core ←─→ 各模块结果可比
 # 因子: 定义 / 执行 / 注册 / 校验 / 模板 / 缓存 (BaseFactor 单一路径)
 from quant_core.factor import (
     # 定义 (唯一范式)
-    BaseFactor, Dependency,
+    BaseFactor, Dependency, PostProcess,
+    WINSORIZE_3SIGMA, NEUTRALIZE_INDUSTRY_DEMEAN, NEUTRALIZE_SIZE_OLS, STANDARDIZE_RANK,
     # 执行
     execute_factor, FactorRunner, FactorResult,
     # 注册

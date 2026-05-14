@@ -268,7 +268,7 @@ def main() -> None:
         sys.exit(5)
 
     print(f"\n   下一步: 编辑各 Factor 类的 dependencies + calc 实现 SPEC §3 信号定义")
-    print(f"          编辑后跑 run_checkpoints.py 验证 CP1-4 + validate_factor 复检")
+    print(f"          编辑后跑 run_checkpoints.py 验证 CP0-2 + round metadata")
 
 
 if __name__ == "__main__":

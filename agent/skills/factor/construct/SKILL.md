@@ -28,19 +28,26 @@ skip-allowed: true
 
 ## §0 可用 quant_core API (本 skill 强制依赖)
 
+> **★ factor.py 公开入口**: 研究因子只 import `quant_core.factor`.
+> `legacy.py` 是底层实现文件, 但不是 factor.py 的直接依赖面; BaseFactor / Dependency / PostProcess 和常用后处理步骤均由 `quant_core.factor` 公开导出.
+> **construct 写 factor.py 时**: 用 templates.py 渲染骨架 → 按 SPEC 填充 calc + dependencies + post_processing → 用 run_checkpoints.py 做 execute_factor 级 smoke.
+
 | API | 模块 | 用途 | 本 skill 落点 |
 |---|---|---|---|
-| `BaseFactor` | `quant_core.factor` | 因子基类 (8 metadata + dependencies + calc) | factor.py 子类化 |
+| `BaseFactor` | `quant_core.factor` | 因子基类 (8 metadata + dependencies + post_processing + calc) | factor.py 子类化 |
 | `Dependency(field, window)` | `quant_core.factor` | matrix 字段依赖 + lookback | factor.py Factor.dependencies |
+| `PostProcess(name, method, params, index)` | `quant_core.factor` | 后处理步骤声明 (winsorize / neutralize / standardize) | factor.py Factor.post_processing |
+| `WINSORIZE_3SIGMA` / `NEUTRALIZE_INDUSTRY_DEMEAN(field)` / `STANDARDIZE_RANK` | `quant_core.factor` | 预定义常用后处理步骤 (直接引用) | factor.py post_processing tuple |
 | `validate_factor(source, cls)` | `quant_core.factor.validators` | ★ AST 静态扫描 (DISALLOWED_IMPORTS / 8 字段 / calc 签名 / `.shift` 负数 / bfill / merge) | scaffold.py 渲染后 + CP0 |
 | `load_factor_class` / `load_factor_classes` / `load_factor_module` | `quant_core.factor.registry` | factor.py 标准加载入口 | scaffold.py / smoke 加载 |
 | `FactorRegistry` | `quant_core.factor.registry` | 因子动态发现 (替代 `_path_index.yaml`) | 路径定位 |
 | `DEFAULT_TEMPLATE` / `render_default_template` | `quant_core.factor.templates` | factor.py 骨架模板 | scaffold.py render |
 | `MULTI_FACTOR_CLASS_TEMPLATE` / `render_multi_factor_template` | `quant_core.factor.templates` | 多因子骨架 (单文件多 Factor 类) | scaffold.py render (SPEC §2.7 触发) |
-| `MatrixAdapter.get_matrix` | `quant_core.data.adapter` | matrix 数据加载 | CP1 dry-load (仅 1 bar 验 shape) |
+| `execute_factor` | `quant_core.factor` | 逐 bar 冒烟执行, 不算 IC/分组 | CP2 smoke |
+| `MatrixAdapter.get_matrix` / `make_loader` | `quant_core.data.adapter` / `quant_core.factor.runner` | matrix + 本文件上游 factor score 加载 | CP1/CP2 smoke |
 | `StrategyBase` | `quant_core.strategy` | 策略基类 (init + handle_bar / handle_tick) | rounds/r{N}/strategy.py 子类化 |
 
-**铁律**: factor.py 内**只**从 `quant_core.factor` 导入 BaseFactor + Dependency. 其他 quant_core 模块由 backtest 阶段的 FactorRunner / RQAlphaPlus 内部用, agent 不在 factor.py / strategy.py 内 import.
+**铁律**: factor.py 内**只**从 `quant_core.factor` 导入因子声明符号 (BaseFactor / Dependency / PostProcess / 预定义后处理步骤). 其他 quant_core 模块由 backtest 阶段的 FactorRunner / RQAlphaPlus 内部用, agent 不在 factor.py / strategy.py 内 import 内部模块.
 
 ---
 
@@ -56,8 +63,8 @@ skip-allowed: true
 | 工具 | 用途 | 用法 |
 |------|------|------|
 | `scripts/scaffold.py` | 从 SPEC.md header 渲染 factor.py (走 `quant_core.factor.templates`) | `.venv/bin/python3 agent/skills/factor/construct/scripts/scaffold.py factor/research/{user}/{name}/SPEC.md` |
-| `scripts/scaffold_strategy.py` | 从 SPEC §0 配套策略段渲染 strategy.py 骨架 (走 `StrategyBase`) | `.venv/bin/python3 agent/skills/factor/construct/scripts/scaffold_strategy.py factor/research/{user}/{name} --round rN` |
-| `scripts/run_checkpoints.py` | 跑 CP0-2 (validate / dry-load / 5-bar smoke), 不跑 FactorRunner.run() 全区间 | `.venv/bin/python3 agent/skills/factor/construct/scripts/run_checkpoints.py factor/research/{user}/{name}` |
+| `scripts/scaffold_strategy.py` | 从 SPEC §0 配套策略段渲染最小可运行 strategy.py (走 `StrategyBase`, 消费 Phase A score) | `.venv/bin/python3 agent/skills/factor/construct/scripts/scaffold_strategy.py factor/research/{user}/{name} --round latest --strategies "TopK_Equal:30:M:top"` |
+| `scripts/run_checkpoints.py` | 跑 CP0-2 (validate / topology / execute_factor 5-bar smoke), 通过后创建/复用 rounds/rN 并写 `_metadata.json` | `.venv/bin/python3 agent/skills/factor/construct/scripts/run_checkpoints.py factor/research/{user}/{name}` |
 
 ---
 
@@ -198,11 +205,12 @@ construct 在 CP0 静态校验之外, 新增拓扑校验:
 
 #### quant_core 接口复用
 
-factor.py 内只允许 `from quant_core.factor import BaseFactor, Dependency`. 其他模块由 FactorRunner / RQAlphaPlus 内部用.
+factor.py 内只允许从 `quant_core.factor` 导入因子声明符号. 其他模块由 FactorRunner / RQAlphaPlus 内部用.
 
 ```python
 # ✅ Good
 from quant_core.factor import BaseFactor, Dependency
+from quant_core.factor import WINSORIZE_3SIGMA, STANDARDIZE_RANK
 
 # ❌ Bad — 自实现 / 自跑 cache / 自算 IC
 from quant_core.data.adapter import CacheWriter   # 仅 runner 内部用
@@ -213,7 +221,7 @@ from quant_core.scorer import ic_score             # 仅 runner 内部用
 
 | 规范 | 说明 |
 |------|------|
-| factor.py 输出 | `Factor.calc(data)` 返回 pd.Series (推荐, 当 bar 截面) 或 pd.DataFrame (高级 batch) |
+| factor.py 输出 | `Factor.calc(data)` 必须返回 pd.Series (当 bar 截面); 整段 DataFrame 由 runner/回测阶段管理 |
 | SPEC 同步更新 | 代码改动涉及公式/参数时立即更新 SPEC |
 | 参数命名一致性 | SPEC §2 词汇表的参数, 代码必须用该名称 |
 | 跨因子共享逻辑 | TTM / 行业中性 / WINSORIZE 等走 `quant_core.factor.ops/operators/*.md` 公式 |
@@ -257,7 +265,7 @@ class Factor(BaseFactor):
         Dependency("bp_mrq", window=1),
     )
 
-    def calc(self, data: dict) -> pd.Series | pd.DataFrame:
+    def calc(self, data: dict) -> pd.Series:
         close = data["close"]                              # (21, N_symbols)
         momentum = close.iloc[-1] / close.iloc[0] - 1      # 当 bar 截面 Series
         return momentum.rank(pct=True)
@@ -278,13 +286,15 @@ class Factor(BaseFactor):
 
 ### §4.2 ★ rounds/r{N} 创建 (强制)
 
-construct 完成 factor.py 后, **必须** 创建当前轮次目录:
+`run_checkpoints.py` 在 CP0-2 全部通过后, **必须** 创建或复用当前轮次目录, 并写 round metadata:
 
 ```python
-from quant_core.utils.round_manager import next_round_dir
+from quant_core.utils.round_manager import get_current_round_dir, next_round_dir, save_round_metadata
 
-round_dir = next_round_dir(f"factor/research/{user}/{name}")
+round_dir = get_current_round_dir(base_dir)  # 若 latest 尚未进入 backtest, 复用
+round_dir = round_dir or next_round_dir(base_dir)
 # → factor/research/{user}/{name}/rounds/r1/  (或 r2 / r3 / ... 按已有轮次递增)
+save_round_metadata(round_dir, phases={"construct": "done"}, factor_codes=[...])
 ```
 
 **轮次复用规则** (沿用 debug/backtest/align 共享):
@@ -309,9 +319,11 @@ round_dir = next_round_dir(f"factor/research/{user}/{name}")
 }
 ```
 
-### §4.3 ★ 策略复现骨架 (rounds/r{N}/strategy.py — 条件生成)
+### §4.3 ★ 策略复现脚本 (rounds/r{N}/strategy.py — 条件生成)
 
-> **触发条件**: SPEC §0 来源章节 / §3 信号定义中明确描述了"基于因子的交易策略" (e.g. 多空组合 / Top-K 等权 / 行业内对冲 / 月末调仓规则). 单纯因子值评估(只看 IC/分组)**不**生成 strategy.py.
+> **触发条件**: SPEC §0 来源章节 / §3 信号定义中明确描述了"基于因子的交易策略" (e.g. Top-K 等权 / Bottom-K 等权 / 月末调仓规则). 单纯因子值评估(只看 IC/分组)**不**生成 strategy.py.
+>
+> **脚手架边界**: `scaffold_strategy.py` 只泛化生成 top/bottom 多头等权策略. 多空组合 / 行业内对冲 / Q5-Q1 spread 等含空头或约束的策略, agent 必须按 SPEC 手写 strategy.py 并确保 backtest Phase B 参数支持, 不允许把复杂声明静默降级成 Top-K.
 
 #### §4.3.1 判定流程
 
@@ -327,7 +339,7 @@ round_dir = next_round_dir(f"factor/research/{user}/{name}")
 
 判定不确定 → AskUserQuestion: "SPEC 是否包含需要复现的配套策略? [是/否/不确定]"
 
-#### §4.3.2 strategy.py 骨架 (走 quant_core.strategy.StrategyBase)
+#### §4.3.2 strategy.py 最小可运行脚本 (走 quant_core.strategy.StrategyBase)
 
 ```python
 # factor/research/{user}/{name}/rounds/r{N}/strategy.py
@@ -343,37 +355,24 @@ from quant_core.strategy import StrategyBase
 
 
 class TopKEqualWeightStrategy(StrategyBase):
-    """复现原报告 §X.X: 每月末取 Top-K, 等权持有, 次月初调仓."""
+    """复现原报告 §X.X: 每月末取因子 Top-K, 等权持有."""
     strategy_code = "FACTOR_BT_{factor_name}_TOPK_EQUAL"
-    tags = {"category": "factor_replication", "is_temporary": True}
+    tags = {"category": "factor_replication", "based_on_factor": "{factor_code}", "is_temporary": True}
 
     def __init__(self, top_k: int = 30, rebalance: str = "M"):
         self.top_k = top_k
         self.rebalance = rebalance
-        self._factor_cache = None    # 由 pre_backtest 注入 (Phase B 初始化)
+        self.long_side = "top"           # top / bottom
+        self._factor_score_dir = None    # 由 backtest Phase B 注入 rounds/rN/factors
 
     def init(self, context):
-        # 设定 universe / 调仓日历 / 因子 cache 读取
-        ...
+        # 从 rounds/rN/factors/<FACTOR_CODE>/score.parquet 读取因子值
+        self._scores = self._load_factor_scores()
 
     def handle_bar(self, context, bar_dict):
-        # 每个交易日: 月末取因子 Top-K → 等权目标权重
-        ...
-
-
-class QuintileSpreadStrategy(StrategyBase):
-    """复现原报告 §Y.Y: 多空组合 (Q5 - Q1) 等权."""
-    strategy_code = "FACTOR_BT_{factor_name}_Q5_Q1"
-    tags = {"category": "factor_replication", "is_temporary": True}
-
-    def __init__(self, n_quantiles: int = 5):
-        self.n_quantiles = n_quantiles
-
-    def init(self, context):
-        ...
-
-    def handle_bar(self, context, bar_dict):
-        ...
+        # 到调仓 key 时取最近一期 score, 按 long_side 选 Top/Bottom-K, 调 order_target_percent
+        # 生成脚本必须无 NotImplementedError; SPEC 更复杂时 agent 在此基础上细化
+        return
 ```
 
 #### §4.3.3 多策略约束
@@ -385,11 +384,13 @@ class QuintileSpreadStrategy(StrategyBase):
 | strategy_code 全局唯一 | 走 `FACTOR_BT_{factor_name}_{variant}` 命名模式, 全局 grep 不冲突 |
 | dependencies | 仅依赖 Phase A 的 factor cache + matrix 价格. **不依赖**其他策略 cache |
 | is_temporary | tags 必须含 `is_temporary: True`, 表示**不**入 strategy/standard/ |
+| 可运行性 | 生成脚本必须可 import、可实例化、`init/handle_bar` 不抛 NotImplementedError |
+| 泛化范围 | 脚手架仅支持 top/bottom 多头等权; long-short/spread/hedge 必须手写, 不静默降级 |
 | 中间脚本 | 草稿 / 探索 notebook 放 `exploration/` 不放 rounds/r{N}/ |
 
 ### §4.4 Checkpoint 协议 (CP0-2, 仅 smoke 级)
 
-> **★ 重大调整**: construct 不跑全区间 FactorRunner.run() (那是 backtest Phase A). 只跑 3 个 smoke 级 CP — 验证代码合规 + 数据可加载 + calc 跑通 5 bar.
+> **★ 重大调整**: construct 不跑 FactorRunner.run() (那是 backtest Phase A). 只跑 3 个 smoke 级 CP — 验证代码合规 + 数据可加载 + calc 跑通 5 bar.
 
 #### CP0: validate_factor 静态扫描
 
@@ -403,15 +404,15 @@ class QuintileSpreadStrategy(StrategyBase):
 
 | 维度 | 说明 |
 |------|------|
-| **执行** | 对每个 `Dependency.field`, 调 `MatrixAdapter.get_matrix(matrix_name, start=SPEC_start, end=SPEC_start+5d)` 仅取 5 个 bar |
-| **PASS** | 每个字段都能加载到 (date×symbol) DataFrame; shape (5, N); universe 覆盖率 > 95% |
+| **执行** | `run_checkpoints.py` 用 `make_loader` 解析 leaf matrix / 外部 standard factor / 本文件上游 factor, 按 dependency.window / 本地拓扑 / frequency 推断短 smoke 窗口 |
+| **PASS** | 字段能加载并让 `execute_factor` 产出非空 factor_values; universe 覆盖率可诊断 |
 | **FAIL** | 字段加载失败 → 主 agent 调 `MatrixCatalog.suggest()` 复核 matrix 名 (大批量盘点可委派 auto-data-ops) |
 
 #### CP2: 5-bar smoke calc
 
 | 维度 | 说明 |
 |------|------|
-| **执行** | 仅跑 `execute_factor(Factor, start=SPEC_start, end=SPEC_start+5d, save_cache=False)` 5 个 bar |
+| **执行** | 按 `topological_layers()` 对每个 Factor 类跑 `execute_factor(..., data_loader=loader)` 短区间; 本文件内部上游 score 只写临时目录, 为下游 lookback 可多预热少量 bar |
 | **PASS** | factor_values 非空 + 横截面 std ≠ 0 (避免常数因子) + null_rate < 100% |
 | **不验** | ★ 数值是否对 / IC 是否高 / 分组是否单调 — 这些归 **backtest Phase A**, construct 不验 |
 | **FAIL** | calc 抛异常 → 经验辅助 (§4.5) + AskUser |
