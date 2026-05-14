@@ -1,0 +1,11 @@
+{
+  "name": "auto-web",
+  "version": "1.0.0",
+  "description": "Web 可视化平台管理 — 图表/框架构建、执行测试、内容管理",
+  "commands_dir": "commands",
+  "skills": ["chart-build", "framework-build"],
+  "depends_on_quant_core": [
+    "quant_core.factor.runner.FactorRunner",
+    "quant_core.data.adapter.MatrixAdapter"
+  ]
+}
