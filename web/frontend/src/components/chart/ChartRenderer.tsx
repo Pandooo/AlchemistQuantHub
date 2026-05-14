@@ -1,12 +1,10 @@
-import React, { useState, useEffect, useRef, useImperativeHandle, forwardRef, useMemo } from "react";
+import React, { useState, useEffect, useRef, useImperativeHandle, forwardRef } from "react";
 import Highcharts from "highcharts/highstock";
-import HighchartsMore from "highcharts/highcharts-more";
 import { HighchartsReact } from "highcharts-react-official";
 import { mergeWithDefaults, CHART_COLORS, highstockDefaults, type RenderType } from "./highstock-defaults";
-import { Table, Pagination } from "antd";
+import { Table } from "antd";
 import type { ColumnsType } from "antd/es/table";
 
-HighchartsMore(Highcharts);
 Highcharts.setOptions({
   colors: CHART_COLORS,
   lang: highstockDefaults.lang,
