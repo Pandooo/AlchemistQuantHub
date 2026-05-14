@@ -99,6 +99,16 @@ async def topology():
     return {"factors": nodes}
 
 
+@router.get("/test-config")
+async def test_config():
+    """返回因子测试框架配置 (框架ID等)."""
+    import json
+    config_path = PROJECT_ROOT / ".web_cache" / "factor_test_config.json"
+    if config_path.exists():
+        return json.loads(config_path.read_text(encoding="utf-8"))
+    return {"error": "config not found"}
+
+
 @router.get("/operators")
 async def operators():
     """返回算子列表 (从 operators/*.md 解析)."""
