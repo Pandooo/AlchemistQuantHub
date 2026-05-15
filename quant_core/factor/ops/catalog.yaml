@@ -7,7 +7,10 @@
 #
 # 当前 31 个 (M1 验收 ≥ 30); 增量补充: 新建 operators/<NAME>.md + 同步 categories + aliases.
 
-schema_version: "1.0.0a0"
+schema_version: "1.1.0a0"
+# 1.1.0a0 (2026-05-15, D3 算子参数化层): 新增 parameter_index 顶层节, 含 5 个高频算子
+# 参数搜索边界示范 (MA / STD_TS / ZSCORE_TS / CORR_TS / CSRANK). 完整 34 算子的
+# 增量补齐由后续 D3 推进; D4 SearchSpace.enumerate() 仅消费已声明算子.
 
 categories:
   time_series:
@@ -97,3 +100,52 @@ recent_additions:
   - operator: AVEDEV
     desc: 平均绝对离差, CCI 标准化 + close_avedev 因子
     added_by: hf_tech_factor (panyue, 2026-05-10)
+
+# parameter_index — D3 算子参数化层 (由 build_parameter_index.py 自动维护)
+# 修改算子参数搜索边界请改对应 operators/<NAME>.md 内的 yaml block, 然后跑
+#   .venv/bin/python3 agent/skills/factor/ops/scripts/build_parameter_index.py --update
+parameter_index:
+  CORR_TS:
+    n:
+      default: 60
+      rationale: 10/20 短期量价关系 (短窗 corr 噪声大, 用于事件型信号); 60 季度量价/个股-大盘 baseline; 120 半年度结构性关系. n<10 corr 估计不稳.
+      search_bounds:
+      - 10
+      - 20
+      - 60
+      - 120
+      type: int
+  CSRANK: {}
+  MA:
+    n:
+      default: 20
+      rationale: 短周期 (3-10) 反映短期均线 + 趋势启动信号; 20 对应月度调仓窗 (常用 baseline); 60 反映季度趋势 + 长期 reference. 超出 60 应在 SPEC 内列明业务理由.
+      search_bounds:
+      - 3
+      - 5
+      - 10
+      - 20
+      - 60
+      type: int
+  STD_TS:
+    n:
+      default: 60
+      rationale: 10/20 短期波动 (流动性紧张窗); 60 季度波动 (一般 baseline); 120/252 中长期波动 (年化窗). n<10 因样本不足 std 不稳, 不建议.
+      search_bounds:
+      - 10
+      - 20
+      - 60
+      - 120
+      - 252
+      type: int
+  ZSCORE_TS:
+    n:
+      default: 20
+      rationale: 5/10 短期反转窗 (-z 取负做反转因子); 20 月度对齐; 60/120 中期波动归一化窗. 短期窗对应反转因子, 长期窗对应趋势归一化.
+      search_bounds:
+      - 5
+      - 10
+      - 20
+      - 60
+      - 120
+      type: int

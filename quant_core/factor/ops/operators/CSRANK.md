@@ -1,3 +1,9 @@
+<!-- AQH-OPS-METADATA (D3 算子参数化层, schema 1.0.0) -->
+<!-- CSRANK 无可调参数 (纯横截面排序), 仍保留 parameters 节用于声明 "无搜索维度" -->
+```yaml
+parameters: {}
+```
+
 # CSRANK — 横截面分位排名
 
 ## 公式

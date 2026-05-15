@@ -254,6 +254,44 @@ operators:
 python agent/skills/factor/ops/scripts/catalog_sync.py [--check | --update]
 ```
 
+### scripts/build_parameter_index.py (D3 算子参数化层, Plan E M1)
+
+聚合每个 `operators/<NAME>.md` 顶部 `<!-- AQH-OPS-METADATA -->` 标记后的 yaml 代码块 (`parameters:` 节) → `catalog.yaml#parameter_index` 顶层节. 供 D4 `SearchSpace.enumerate()` 按算子枚举参数搜索点.
+
+**算子 .md 内 yaml block 格式** (示例 MA.md 顶部):
+
+```markdown
+<!-- AQH-OPS-METADATA (D3 算子参数化层, schema 1.0.0) -->
+```yaml
+parameters:
+  n:
+    type: int
+    search_bounds: [3, 5, 10, 20, 60]
+    default: 20
+    rationale: "短周期 (3-10) 反映短期均线..."
+```
+
+# MA — 简单移动平均
+...
+```
+
+**无可调参数算子** (如 CSRANK 纯横截面 rank) 应显式声明 `parameters: {}`, 表示 "已审过, 无搜索维度", 与"未审过 D3 元数据" 区分.
+
+**用法**:
+
+```bash
+# 默认 dry-run 打印聚合结果
+python agent/skills/factor/ops/scripts/build_parameter_index.py
+
+# 校验 catalog.yaml#parameter_index 与 .md 一致 (CI 用)
+python agent/skills/factor/ops/scripts/build_parameter_index.py --check
+
+# 把聚合结果写回 catalog.yaml
+python agent/skills/factor/ops/scripts/build_parameter_index.py --update
+```
+
+退出码: 0=PASS / 2=FAIL (--check 模式) / 1=路径错.
+
 ### scripts/audit.py
 
 §6.1 防膨胀五维度审计. 输出 markdown 报告.
@@ -310,6 +348,10 @@ python agent/plugins/auto-factor/skills/ops/scripts/compat_check.py
 /auto-factor:ops --action audit                              # 全量
 /auto-factor:ops --action audit --scope zombie               # 仅查僵尸
 /auto-factor:ops --action audit --scope naive                # 仅查简单调参嫌疑
+
+# D3 参数搜索边界维护
+/auto-factor:ops --action bounds-update MA                   # 更新 MA.md 内 parameters block + 同步 catalog
+/auto-factor:ops --action bounds-update --all-rolling        # 批量补齐所有 rolling 类算子的 search_bounds
 ```
 
 ---

@@ -1,3 +1,14 @@
+<!-- AQH-OPS-METADATA (D3 算子参数化层, schema 1.0.0) -->
+<!-- 由 agent/skills/factor/ops/scripts/build_parameter_index.py 聚合到 catalog.yaml#parameter_index -->
+```yaml
+parameters:
+  n:
+    type: int
+    search_bounds: [3, 5, 10, 20, 60]
+    default: 20
+    rationale: "短周期 (3-10) 反映短期均线 + 趋势启动信号; 20 对应月度调仓窗 (常用 baseline); 60 反映季度趋势 + 长期 reference. 超出 60 应在 SPEC 内列明业务理由."
+```
+
 # MA — 简单移动平均
 
 ## 公式

@@ -1,3 +1,13 @@
+<!-- AQH-OPS-METADATA (D3 算子参数化层, schema 1.0.0) -->
+```yaml
+parameters:
+  n:
+    type: int
+    search_bounds: [10, 20, 60, 120]
+    default: 60
+    rationale: "10/20 短期量价关系 (短窗 corr 噪声大, 用于事件型信号); 60 季度量价/个股-大盘 baseline; 120 半年度结构性关系. n<10 corr 估计不稳."
+```
+
 # CORR_TS — 时序相关系数
 
 ## 公式
