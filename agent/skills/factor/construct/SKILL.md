@@ -297,7 +297,7 @@ round_dir = round_dir or next_round_dir(base_dir)
 save_round_metadata(round_dir, phases={"construct": "done"}, factor_codes=[...])
 ```
 
-**轮次复用规则** (沿用 debug/backtest/align 共享):
+**轮次复用规则** (沿用 backtest/align 共享):
 
 | 场景 | 处理 |
 |------|------|

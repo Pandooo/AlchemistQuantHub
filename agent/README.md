@@ -34,7 +34,7 @@ agent/
 | 数据 | data-fetch / matrix-build | data-align / dq | matrix-update / catalog-rebuild / data-pool-update |
 | 因子 research | factor-research / factor-quick-test | factor-align (本轮+全局) | factor-experience |
 | 因子 standard | factor-standardize | factor-standard-audit | factor-pool-update |
-| 策略 research | strategy / construct / backtest / debug | align (7 层) | experience |
+| 策略 research | strategy / construct / backtest | align (7 层) | experience |
 | 策略 standard | strategy-standardize | strategy-standard-audit | strategy-pool-update |
 | quant_core 自身 | core-improve | core-align | core-archive |
 | 全局脚手架 | scaffold-build | scaffold-audit | scaffold-evolve |
