@@ -18,6 +18,30 @@ skip-allowed: false  # standard 入库 hard gate
 
 逐项对照 SPEC.md 与 model.py / TRAIN_REPORT / EVAL_REPORT, 任一 FAIL 阻塞 standard.
 
+## §-1 执行入口 (一键)
+
+```bash
+PYTHONPATH=. .venv/bin/python3 agent/skills/model/align/scripts/run_align.py \
+    --spec model/research/<user>/<name>/SPEC.md \
+    --model-path model/research/<user>/<name>/exploration/model.py \
+    --round-dir model/research/<user>/<name>/rounds/r{N} \
+    [--mode pre-standard]   # 入 standard 前的严格模式
+```
+
+退出码: 0 PASS / 1 ≥1 check FAIL / 2 sanity severe (peer_delta ≤ 0) / 3 输入缺失.
+
+5 check 子脚本 (全部在 `scripts/`):
+
+| # | 脚本 | 职责 |
+|---|---|---|
+| 1 | `model_spec_diff.py` | SPEC §4.3 锚点 vs eval_metrics.peer_delta_ic_top3, 缺产物 exit(2) |
+| 2 | `check_factor_dependencies.py` | 5 维度 dep: registry / source==standard (pre-standard 强制) / version 锁定 / cache 第三层 / 不依赖另一 model |
+| 3 | `check_train_eval_split.py` | 训练窗 < 评估窗 不交叉 + 评估窗 ≥ 60 交易日 |
+| 4 | `check_hyperparameters_writeback.py` | TRAIN_REPORT.weights vs model.py hyperparameters['weights'] 浮点容忍一致 |
+| 5 | sanity_report.json (复用 evaluate 产物) | peer_delta_threshold + train_eval_degradation severe 标 |
+
+聚合 → `rounds/r{N}/ALIGN_REPORT.md` + `results/align_summary.json` (含 hard gate 判定 + 路由建议).
+
 ## §0 5 类对齐项
 
 | 类别 | 检查 | FAIL 条件 |
