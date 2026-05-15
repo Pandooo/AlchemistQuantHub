@@ -25,6 +25,36 @@ skip-allowed: false  # 入库流程不可省
 |---|---|---|
 | 1. 代码合规 | `validate_model(cls)` FAIL 级 | 8 metadata + factor_deps≥1 + predict 重载 任一 FAIL |
 | 1. 代码合规 | `validate_model_warnings(cls)` WARN 级 | 不阻塞但需 AskUserQuestion 确认 |
+
+## §1 执行入口 (走 CLI)
+
+**主入口** — `scripts/standardize_model.py` (5 步原子事务, 中期补 classify/cache 第三层 到 10 步):
+
+```bash
+PYTHONPATH=. .venv/bin/python3 agent/skills/model/standard/scripts/standardize_model.py \
+    --model-path model/research/{user}/{name}/exploration/model.py \
+    --version v1 \
+    --round-dir model/research/{user}/{name}/rounds/r{N} \
+    [--audited-by panyue] [--force] [--skip-verify-cp4]
+```
+
+5 步:
+1. `_check_preconditions` — model.py / SPEC.md / round_dir / EVAL_REPORT / eval_metrics 齐 + validate_model PASS
+2. `_copy_code` — 复制 model.py + SPEC.md → `model/standard/{category}/{model_code.lower()}/v{N}/`
+3. `_gen_manifest` — 写 MANIFEST.json (model_code / source_factors + versions / metrics.peer_delta_ic_top3 / audited_by / align_pass)
+4. `_build_catalog` — 调 `quant_core.model.ModelRegistry.rebuild_catalog()` 派生 `model/catalog.yaml`
+5. `_verify` — 调子脚本 `verify_model_standard.py` 4 项契约检查
+
+退出码: 0 / 1 (precondition) / 2 (copy) / 3 (manifest) / 4 (catalog) / 5 (verify)
+
+**子工具** — `scripts/verify_model_standard.py` 4 项契约 (中期扩到 9):
+
+| # | 检查项 | PASS 条件 |
+|---|---|---|
+| 1 | 2 必需文件 | model.py + MANIFEST.json |
+| 2 | P11 | `load_model_class` + `validate_model` PASS (model.py 仅 import quant_core) |
+| 3 | MANIFEST schema | model_code / version / source_factors / metrics / audited_by / category / scorer_hint 齐 |
+| 4 | factor_dependencies standard 命中 | 每个 dep 在 `FactorRegistry` 中 + `source == "standard"` (`--skip-cp4` 沙箱兜底) |
 | 2. 业务对齐 | `ALIGN_REPORT.md` 状态 | 任一类别 FAIL |
 | 2. 业务对齐 | source_factors 版本固定到 standard | 引用 research factor 直接 FAIL |
 

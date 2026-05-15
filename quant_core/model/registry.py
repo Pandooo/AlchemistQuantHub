@@ -76,6 +76,52 @@ class ModelRegistry:
             f"model_code={model_code!r} (layer={layer!r}) 未在 research/standard 找到"
         )
 
+    def rebuild_catalog(
+        self,
+        standard_root: Path | str = "model/standard",
+    ) -> Path:
+        """扫 model/standard/<cat>/<name>/v{N}/ 的 MANIFEST.json + 类属性 → 重建 catalog.yaml.
+
+        派生索引规则 (与 factor/standard/catalog.yaml 同构):
+            models:
+              <model_code>:
+                path: model/standard/<cat>/<name>/v{N}/model.py
+                version: v{N}
+                category: ...
+                scorer_hint: ...
+                source_factors: [...]
+                metrics: {peer_delta_ic_top3, ic_mean, ...}
+        """
+        import json
+        standard = Path(standard_root)
+        models: dict[str, dict[str, Any]] = {}
+        if standard.exists():
+            for manifest in sorted(standard.glob("*/*/v*/MANIFEST.json")):
+                try:
+                    payload = json.loads(manifest.read_text(encoding="utf-8"))
+                except Exception:  # noqa: BLE001
+                    continue
+                code = payload.get("model_code")
+                if not code:
+                    continue
+                models[code] = {
+                    "path": str(manifest.parent / "model.py"),
+                    "version": payload.get("version"),
+                    "category": payload.get("category"),
+                    "scorer_hint": payload.get("scorer_hint"),
+                    "source_factors": payload.get("source_factors", []),
+                    "metrics": payload.get("metrics", {}),
+                    "origin": payload.get("origin"),
+                }
+        catalog_payload = {
+            "schema_version": "1.0.0a0",
+            "models": models,
+        }
+        self.catalog_path.parent.mkdir(parents=True, exist_ok=True)
+        with self.catalog_path.open("w", encoding="utf-8") as f:
+            yaml.safe_dump(catalog_payload, f, allow_unicode=True, sort_keys=False)
+        return self.catalog_path
+
 
 def load_model_class(file_path: str | Path) -> type[BaseModel]:
     """动态导入 model.py, 返回首个 BaseModel 子类."""

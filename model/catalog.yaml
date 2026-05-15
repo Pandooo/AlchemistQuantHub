@@ -1,7 +1,2 @@
-# model standard 库目录 (派生 — 由 model-standard skill rebuild_catalog 生成)
-#
-# beta — schema 未稳定不承诺向回兼容.
-# 形态参考 factor/standard/catalog.yaml 与 strategy/standard/catalog.yaml.
-
-schema_version: "1.0.0a0"
+schema_version: 1.0.0a0
 models: {}
