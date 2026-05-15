@@ -28,13 +28,44 @@ def _parse_catalog() -> list[dict]:
 
 
 def _parse_factor_deps(factor_path: str) -> dict:
-    """Parse a factor.py to extract matrix dependencies and code."""
+    """Parse a factor.py to extract matrix dependencies from Dependency() calls.
+
+    Handles both patterns:
+      - Dependency("field_name", ...)       — direct string literal
+      - Dependency(VAR_NAME, ...)           — variable reference → resolve from assignments
+    """
     fp = PROJECT_ROOT / factor_path / "factor.py"
     if not fp.exists():
         return {"matrices": [], "code": ""}
     code = fp.read_text(encoding="utf-8")
-    mat_pattern = re.compile(r'^([A-Z_]+)\s*=\s*"([^"]+)"', re.MULTILINE)
-    matrices = [{"var": m.group(1), "matrix": m.group(2)} for m in mat_pattern.finditer(code)]
+
+    # Step 1: build variable → string value map from top-level assignments
+    var_map: dict[str, str] = {}
+    for m in re.finditer(r'^([A-Za-z_]\w*)\s*=\s*"([^"]+)"', code, re.MULTILINE):
+        var_map[m.group(1)] = m.group(2)
+    # Also catch: _DEP_X = Dependency("field", ...) pattern
+    for m in re.finditer(r'Dependency\(\s*"([^"]+)"', code):
+        var_map[f"__dep_{m.group(1)}"] = m.group(1)
+
+    # Step 2: extract all Dependency() first arguments
+    seen: set[str] = set()
+    matrices = []
+
+    # Pattern A: Dependency("string_literal", ...)
+    for m in re.finditer(r'Dependency\(\s*"([^"]+)"', code):
+        field = m.group(1)
+        if field not in seen:
+            seen.add(field)
+            matrices.append({"var": field.split("_")[-1], "matrix": field})
+
+    # Pattern B: Dependency(VARIABLE, ...) — resolve variable
+    for m in re.finditer(r'Dependency\(\s*([A-Za-z_]\w+)\s*[,)]', code):
+        var_name = m.group(1)
+        if var_name in var_map and var_map[var_name] not in seen:
+            field = var_map[var_name]
+            seen.add(field)
+            matrices.append({"var": var_name, "matrix": field})
+
     return {"matrices": matrices, "code": code}
 
 
