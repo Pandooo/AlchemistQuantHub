@@ -41,9 +41,23 @@ skip-allowed: false
 
 ## §1 流程 (4 步)
 
-1. **加载 model_class + SPEC + train 产物 (hyperparameters)**: `load_model_class` + Read SPEC + Read hyperparameters.json
+**执行入口**: `scripts/run_evaluate.py` (CLI, 端到端跑完 4 步 + 生成报告):
+
+```bash
+PYTHONPATH=. .venv/bin/python3 agent/skills/model/evaluate/scripts/run_evaluate.py \
+    model/research/<user>/<name>/exploration/model.py \
+    --start <eval_start> --end <eval_end> \
+    --horizons 1,5,21 --universe UNIV.A_ALL \
+    --output-dir model/research/<user>/<name>/rounds/r<N>/
+```
+
+退出码: 0 (evaluator=ic_score 成功) / 2 (依赖缺失或 returns 加载失败, 报告仍生成) / 1 (加载或校验失败).
+
+脚本内部 4 步:
+
+1. **加载 model_class + 校验**: `load_model_class` + `validate_model`
 2. **跑 ModelRunner.run(eval_start, eval_end, horizons)** → ModelResult
-3. **算 peer_delta_ic_top3**
+3. **算 peer_delta_ic_top3** (`ic_model[h].ic_mean − mean(top3 ic_source[*][h].ic_mean)`)
 4. **落 EVAL_REPORT.md + eval_metrics.json**:
    ```
    EVAL_REPORT.md

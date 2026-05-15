@@ -35,26 +35,30 @@ agent 只编排 (选 scorer / 划分窗口 / 跑 SearchRunner), 不直接做拟�
 | §3 超参搜索空间 | `quant_core.search.SearchSpace` + `GridSearch.iterate` | 笛卡尔枚举 (后续可扩 random / bayes) |
 | §4 训练窗 | `ModelRunner._materialize_factors(start, end)` | 限定 train 段 factor_values |
 
-## §1 流程 (5 步)
+## §1 流程
 
-1. **加载 model_class + SPEC**: `load_model_class(...)` + Read `SPEC.md`
-2. **划分训练窗 / 评估窗**: 按 SPEC §4 划分; 严格不交叉防前视
-3. **加载 source factors (训练窗段)**: 调 `FactorRegistry.load(dep.factor_code).run(train_start, train_end)`
-4. **跑 scorer fit + 超参搜索**:
-   ```python
-   from quant_core.scorer import LinearScorer  # 或 Tree/NN/Combine
-   from quant_core.search import SearchSpace, GridSearch, SearchRunner
-   space = SearchSpace.from_catalog(operators=[...])  # 或自定义 ParameterAxis
-   def evaluator(point):
-       scorer = LinearScorer(**point.params.get('LinearScorer', {}))
-       scorer.fit(factors_train, returns_train)
-       return scorer.score(factors_train, returns_train)  # 训练窗 IC
-   results = SearchRunner(space=space, evaluator=evaluator).run()
-   best = max(results, key=lambda r: r.value or -1e9)
-   ```
-5. **回写 hyperparameters**: 把 best.point.params + scorer fit 后的 weights 写入 model.py 类属性
-   + 落 `rounds/r{N}/TRAIN_REPORT.md` (训练日志 + best 参数 + 训练窗 IC) +
-   `rounds/r{N}/results/hyperparameters.json`
+**执行入口**: `scripts/run_train.py` (CLI, 端到端跑完搜索 + 回写 + 报告):
+
+```bash
+PYTHONPATH=. .venv/bin/python3 agent/skills/model/train/scripts/run_train.py \
+    model/research/<user>/<name>/exploration/model.py \
+    --train-start <SPEC §4 训练窗起> --train-end <训练窗止> \
+    --universe UNIV.A_ALL \
+    --search-space agent/skills/model/train/scripts/example_space.yaml \
+    --output-dir model/research/<user>/<name>/rounds/r<N>/
+```
+
+退出码: 0 (成功, hyperparameters 已回写) / 2 (依赖缺失或训练窗内无 source factor) / 1 (其他失败).
+
+脚本内部 5 步:
+
+1. **加载 model_class + 校验**: `load_model_class` + `validate_model`
+2. **加载 search space**: `--search-space xxx.yaml` (axes 含 `operator=factor_code, param=weight`) 或单点 (全默认 0.5)
+3. **加载训练窗 source factors**: 调 `ModelRunner._materialize_factors` (走 `FactorRegistry` + `FactorRunner`)
+4. **GridSearch 笛卡尔枚举超参点 + 评估**: 每个 SearchPoint 转 weights → 算 score → ic_score(score, returns, horizon=1) 取 ic_mean
+5. **选 best + 回写 + 落报告**:
+   - 把 best.weights 正则替换写入 model.py `hyperparameters['weights']`
+   - 生成 `rounds/r{N}/TRAIN_REPORT.md` + `results/hyperparameters.json` + `results/search_log.json`
 
 ## §2 反模式
 

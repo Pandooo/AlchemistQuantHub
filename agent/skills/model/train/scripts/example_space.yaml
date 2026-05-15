@@ -1,0 +1,23 @@
+# 示例 search space — model-train 超参枚举
+#
+# 约定: 每个 axis.operator = factor_code, axis.param = 'weight', values = 该 factor
+# 在 model 中的候选权重. 笛卡尔积 = 全部权重组合.
+#
+# 用法:
+#   python3 agent/skills/model/train/scripts/run_train.py <model.py> \
+#       --search-space agent/skills/model/train/scripts/example_space.yaml \
+#       --train-start ... --train-end ... --output-dir ...
+
+axes:
+  - operator: MOM_20
+    param: weight
+    values: [0.3, 0.5, 0.7]
+    default: 0.5
+    type_hint: float
+    rationale: 短期动量加权范围
+  - operator: VOL_60
+    param: weight
+    values: [-0.7, -0.5, -0.3]
+    default: -0.5
+    type_hint: float
+    rationale: 反向波动率加权范围 (负号 = 低波偏好)
