@@ -22,6 +22,22 @@ skip-allowed: false
 - 训练窗 + 评估窗
 - 业务语义 4 字段 (model 入 standard 时强制非空)
 
+## §-1 模板 + 词表 + 校验工具
+
+| 资产 | 位置 | 用途 |
+|---|---|---|
+| 5 模板 | `templates/{model_spec_header,factor_set_block,training_window_block,hybrid_matrix_block,multi_horizon_anchor}.md` | SPEC.md 各章节骨架 |
+| 词表 | `references/semantics_vocab.md` | 业务语义 4 字段受控枚举 + 苏格拉底引导 |
+| 评估协议 | `references/model_evaluation_protocol.md` | peer_delta_ic_top3 判定语义 (≤0 SUSPECT / ≥0.005 OK / ≥0.010 GOOD) + 训练-评估 IC 衰减阈值 |
+| validate 脚本 | `scripts/validate_model_spec.py` | 结构合规校验 (必填章节 + 8 字段 + 业务语义 + 因子集 + 锚点) |
+
+**用法**: 写完 SPEC.md 后强制跑校验:
+```bash
+PYTHONPATH=. .venv/bin/python3 agent/skills/model/spec/scripts/validate_model_spec.py \
+    model/research/<user>/<name>/SPEC.md [--strict-vocab]
+```
+退出码: 0 PASS / 1 FAIL (结构错) / 2 WARN (词表外, 不阻塞).
+
 ## §0 SPEC.md 与 quant_core.model 强对齐
 
 | SPEC 字段 | quant_core.model 落点 | 校验 |
