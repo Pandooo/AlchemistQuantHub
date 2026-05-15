@@ -14,6 +14,32 @@ allowed-tools: [Read, Glob, Grep, Bash, AskUserQuestion]
 扫描 `model/research/` 下所有 model 的流程状态, 以仪表盘形式展示进度,
 基于**条件路由**自动调度下一步.
 
+## 执行入口 (orchestrator)
+
+```bash
+PYTHONPATH=. .venv/bin/python3 agent/plugins/auto-model/scripts/orchestrate.py \
+    [--user <user>]           # 不指定即扫全部 user
+    [--format table|json]     # 默认 table 表格输出
+```
+
+输出: 每个 model 一行 (user / name / model_code / phase / latest_round / next_action CLI).
+
+状态机 (顺序判定, 取最深一档):
+
+| Phase | 判定 | 下一步 next_action |
+|---|---|---|
+| MISSING | 目录空 | `mkdir + cp templates/model_spec_header.md` |
+| SPEC_DRAFT | SPEC.md 存在 | `validate_model_spec.py` |
+| SPEC_VALIDATED | SPEC 含 §2.1/§2.2/§3/§4 + model_code/theme/sub_logic | `scaffold_model.py` |
+| CONSTRUCTED | model.py + validate_model PASS | `run_train.py` |
+| TRAINED | rounds/r{latest}/TRAIN_REPORT 或 ROLLING_TRAIN_REPORT | `run_evaluate.py` |
+| EVALUATED | rounds/r{latest}/EVAL_REPORT + eval_metrics.json | `run_align.py` |
+| ALIGNED | rounds/r{latest}/ALIGN_REPORT 含 ✅ PASS | `standardize_model.py` |
+| STANDARDIZED | model/catalog.yaml#models 含 MODEL_CODE | 入库完成 ✓, 沉淀 experience |
+
+agent 主控调度: 读 orchestrator 输出 → 决策每个 model 是否 push 到下一 phase / FAIL 时
+询问用户. orchestrator 本身只读不写 (read-only inspect).
+
 ## 执行模式
 
 - **自动执行**: 检测到下一步后直接调用对应 skill, 不等待用户确认
