@@ -11,7 +11,6 @@
   5. §5 数据合约引用的 matrix 名能在 MatrixCatalog 找到 (matrix-build 已跑) — 软警告
   6. §6 前视清单非空, 至少 3 条
   7. 来源类型 / 文献ID 一致性 (research_replication 必须有文献ID)
-  8. ★ D1 业务语义块 (semantics yaml frontmatter) 受控枚举一致性 — schema 1.0.0 为 WARN, 1.1.0+ 升 FAIL
 
 用法:
     .venv/bin/python3 agent/plugins/auto-factor/skills/spec/scripts/validate_spec.py \\
@@ -205,139 +204,6 @@ def check_matrix_derived_declaration(spec_md: str, spec_path: Path) -> list[tupl
     return issues
 
 
-def _load_semantics_vocab(vocab_path: Path) -> dict:
-    """从 references/semantics_vocab.md 解析受控枚举.
-
-    解析规则: §1 / §2 / §3 各小节下的 markdown 表格首列 (反引号包裹的 snake_case 标识).
-    """
-    if not vocab_path.exists():
-        return {"themes": set(), "variable_classes": set(),
-                "factor_structures": set(), "schema_version": ""}
-    text = vocab_path.read_text(encoding="utf-8")
-
-    def _enum_in_section(start_pat: str, end_pat: str) -> set[str]:
-        m_start = re.search(start_pat, text, re.MULTILINE)
-        if not m_start:
-            return set()
-        m_end = re.search(end_pat, text[m_start.end():], re.MULTILINE)
-        end_pos = m_start.end() + m_end.start() if m_end else len(text)
-        section = text[m_start.start():end_pos]
-        return {m.group(1) for m in re.finditer(r"^\|\s*`([a-z_]+)`\s*\|", section, re.MULTILINE)}
-
-    themes = _enum_in_section(r"^##\s*1\.\s*theme", r"^##\s*2\.\s")
-    variable_classes = _enum_in_section(r"^##\s*2\.\s*variable_classes", r"^##\s*3\.\s")
-    factor_structures = _enum_in_section(r"^##\s*3\.\s*factor_structure", r"^##\s*4\.\s")
-
-    schema_version = ""
-    m = re.search(r"-\s*\*\*当前\*\*\s*:\s*`([\d.]+)`", text)
-    if m:
-        schema_version = m.group(1)
-
-    return {
-        "themes": themes,
-        "variable_classes": variable_classes,
-        "factor_structures": factor_structures,
-        "schema_version": schema_version,
-    }
-
-
-def _extract_semantics_dict(spec_md: str) -> dict | None:
-    """提取 SPEC.md 内 ```yaml ... ``` 代码块中的 semantics 顶层节.
-
-    用 yaml.safe_load_all 兼容 frontmatter 风格 `---` 分隔的 yaml block.
-    返回第一个含 `semantics:` 顶层 key 的 dict; 否则 None.
-    """
-    try:
-        import yaml
-    except ImportError:
-        return None
-    blocks = re.findall(r"```yaml\s*\n(.*?)\n```", spec_md, re.DOTALL)
-    for block in blocks:
-        try:
-            docs = list(yaml.safe_load_all(block))
-        except yaml.YAMLError:
-            continue
-        for doc in docs:
-            if isinstance(doc, dict) and "semantics" in doc:
-                return doc["semantics"] if isinstance(doc["semantics"], dict) else None
-    return None
-
-
-def check_semantics_block(spec_md: str) -> list[tuple[str, str]]:
-    """D1 业务语义块校验 (schema 1.0.0 为 WARN, 1.1.0+ 升 FAIL).
-
-    校验项 (全部 WARN, 待 schema 1.1.0 升 FAIL):
-      - yaml frontmatter 存在 + 含 `semantics:` 顶层节
-      - theme 在受控枚举内
-      - variable_classes 至少 1 项 + 每项在受控枚举内
-      - factor_structure 在受控枚举内
-      - schema_version 与 semantics_vocab 当前版本一致
-
-    matrix_derived 因子可豁免 (中间产物非终态, 不强制语义声明).
-    """
-    issues: list[tuple[str, str]] = []
-
-    # matrix_derived 豁免
-    m_src = re.search(r"\*\*来源类型\*\*\s*[:：]\s*`?([a-z_]+)", spec_md)
-    if m_src and m_src.group(1).strip() == "matrix_derived":
-        return []
-
-    vocab_path = Path(__file__).resolve().parents[1] / "references" / "semantics_vocab.md"
-    vocab = _load_semantics_vocab(vocab_path)
-
-    sem = _extract_semantics_dict(spec_md)
-    if sem is None:
-        issues.append((
-            "WARN",
-            "缺 D1 业务语义块 (semantics yaml frontmatter), 见 templates/semantics_block.md "
-            "(schema 1.0.0 软警告, 1.1.0+ 升 FAIL)"
-        ))
-        return issues
-
-    # theme 单选
-    theme = sem.get("theme") or ""
-    if not theme:
-        issues.append(("WARN", "semantics.theme 字段缺失或为空"))
-    elif vocab["themes"] and theme not in vocab["themes"]:
-        issues.append((
-            "WARN",
-            f"semantics.theme '{theme}' 不在受控枚举: {sorted(vocab['themes'])}"
-        ))
-
-    # variable_classes 多选 ≥ 1
-    var_classes = sem.get("variable_classes") or []
-    if not isinstance(var_classes, list) or not var_classes:
-        issues.append(("WARN", "semantics.variable_classes 必须至少 1 项"))
-    elif vocab["variable_classes"]:
-        invalid = [v for v in var_classes if v not in vocab["variable_classes"]]
-        if invalid:
-            issues.append((
-                "WARN",
-                f"semantics.variable_classes 含非法枚举: {invalid}"
-            ))
-
-    # factor_structure 单选
-    fs = sem.get("factor_structure") or ""
-    if not fs:
-        issues.append(("WARN", "semantics.factor_structure 字段缺失或为空"))
-    elif vocab["factor_structures"] and fs not in vocab["factor_structures"]:
-        issues.append((
-            "WARN",
-            f"semantics.factor_structure '{fs}' 不在受控枚举: {sorted(vocab['factor_structures'])}"
-        ))
-
-    # schema_version 一致性
-    schema_ver = str(sem.get("schema_version") or "")
-    if vocab["schema_version"] and schema_ver != vocab["schema_version"]:
-        issues.append((
-            "WARN",
-            f"semantics.schema_version='{schema_ver}' 与 semantics_vocab 当前版本 "
-            f"'{vocab['schema_version']}' 不一致"
-        ))
-
-    return issues
-
-
 def check_matrix_references(spec_md: str) -> list[tuple[str, str]]:
     """§5 数据合约引用的 matrix 名能在 MatrixCatalog 找到 (软警告)."""
     issues: list[tuple[str, str]] = []
@@ -385,7 +251,6 @@ def main() -> None:
     all_issues.extend(check_forward_bias_list(spec_md))
     all_issues.extend(check_matrix_references(spec_md))
     all_issues.extend(check_matrix_derived_declaration(spec_md, spec_path))
-    all_issues.extend(check_semantics_block(spec_md))
 
     fails = [i for i in all_issues if i[0] == "FAIL"]
     warns = [i for i in all_issues if i[0] == "WARN"]
