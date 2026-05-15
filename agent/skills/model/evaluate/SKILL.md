@@ -82,6 +82,28 @@ PYTHONPATH=. .venv/bin/python3 agent/skills/model/evaluate/scripts/run_evaluate.
    - 结果落 `results/sanity_report.json` + 注入 `EVAL_REPORT.md` `## Sanity Check` 段
    - severe 触发 (peer_delta ≤ 0 或 ≥3 SUSPECT) → evaluate 退出码 3, **align 必 FAIL**
 
+## §1c 图表 (自动跑, matplotlib 缺则 SKIP)
+
+run_evaluate.py 在 sanity_check 之后自动调 `scripts/charts.py`, 生成 4 张图到
+`rounds/r{N}/results/charts/`:
+
+| # | 图 | 来源 |
+|---|---|---|
+| 1 | `multi_horizon_peer_delta_bar.png` | eval_metrics.peer_delta_ic_top3 各 horizon, 正绿负红 + 0 基线 |
+| 2 | `ic_horizon_bar.png` | eval_metrics.ic_mean 跨 horizon 柱状 |
+| 3 | `source_factors_ic_comparison.png` | model.ic vs top source factors ic 并排 (需 eval_metrics 含 source_factor_ic, 待扩展 dump) |
+| 4 | `nav_curve.png` | Phase B nav 曲线 + 回撤区 (仅 phase_b_nav.csv 存在时) |
+
+依赖 matplotlib + (图 4) pandas. 缺失全 SKIP, 不阻塞 evaluate.
+
+独立调用:
+```bash
+PYTHONPATH=. .venv/bin/python3 agent/skills/model/evaluate/scripts/charts.py \
+    --eval-metrics rounds/r{N}/results/eval_metrics.json \
+    [--phase-b-nav rounds/r{N}/results/phase_b_nav.csv] \
+    --output-dir rounds/r{N}/results/charts/
+```
+
 ## §1b Phase B — model.score → 策略回测 (可选)
 
 evaluate 主线产出 IC + peer_delta_ic_top3 后, **Phase B** 验证 model.score 在实战

@@ -124,6 +124,21 @@ def main() -> int:
     if sr.returncode == 1:
         print(f"[SUSPECT] evaluate WARN — 详见 sanity_report.json + EVAL_REPORT.md '## Sanity Check' 段")
 
+    # ── 自动跑 charts (matplotlib 缺则 SKIP, 不阻塞) ──
+    charts_script = Path(__file__).parent / "charts.py"
+    charts_cmd = [
+        sys.executable, str(charts_script),
+        "--eval-metrics", str(metrics_path),
+        "--output-dir", str(results_dir / "charts"),
+    ]
+    phase_b_nav = results_dir / "phase_b_nav.csv"
+    if phase_b_nav.exists():
+        charts_cmd.extend(["--phase-b-nav", str(phase_b_nav)])
+    cr = subprocess.run(charts_cmd, capture_output=True, text=True)
+    print(cr.stdout, end="")
+    if cr.returncode == 1 and cr.stderr:
+        print(cr.stderr.strip().split("\n")[0])  # 只 echo "matplotlib 缺失" 一行
+
     return 0 if metrics_payload["evaluator"] == "ic_score" else 2
 
 
