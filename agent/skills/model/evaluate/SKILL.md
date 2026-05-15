@@ -53,7 +53,13 @@ PYTHONPATH=. .venv/bin/python3 agent/skills/model/evaluate/scripts/run_evaluate.
 
 退出码: 0 (evaluator=ic_score 成功) / 2 (依赖缺失或 returns 加载失败, 报告仍生成) / 1 (加载或校验失败).
 
-脚本内部 4 步:
+退出码:
+- 0 评估成功 + sanity 全 OK
+- 1 加载 / 校验 失败
+- 2 evaluator='unavailable' (依赖缺失) **或** sanity SUSPECT (非 severe)
+- 3 sanity severe — peer_delta_ic_top3 ≤ 0 或 ≥3 SUSPECT (align 必 FAIL)
+
+脚本内部 5 步:
 
 1. **加载 model_class + 校验**: `load_model_class` + `validate_model`
 2. **跑 ModelRunner.run(eval_start, eval_end, horizons)** → ModelResult
@@ -67,6 +73,14 @@ PYTHONPATH=. .venv/bin/python3 agent/skills/model/evaluate/scripts/run_evaluate.
    ├── shape (T × N)
    └── 与 SPEC §4.3 锚点对比 (差距百分比, 用于 align skill)
    ```
+
+5. **自动跑 sanity_check_model.py** — 业务嗅探, 4 函数:
+   - `check_peer_delta_threshold`: peer_delta_ic_top3 ≤ 0 → **SUSPECT** (与 `references/model_evaluation_protocol.md` §2 同步阈值)
+   - `check_train_eval_degradation`: (ic_train − ic_eval)/|ic_train| > 0.5 → **SUSPECT** 过拟合
+   - `check_ic_temporal_stability`: IC 时序 rolling-std 突增 (待 run_evaluate dump ic_series 后启用)
+   - `check_score_concentration`: 分数集中度 top1 > 10% → **SUSPECT** (待 dump scores 后启用)
+   - 结果落 `results/sanity_report.json` + 注入 `EVAL_REPORT.md` `## Sanity Check` 段
+   - severe 触发 (peer_delta ≤ 0 或 ≥3 SUSPECT) → evaluate 退出码 3, **align 必 FAIL**
 
 ## §2 反模式
 

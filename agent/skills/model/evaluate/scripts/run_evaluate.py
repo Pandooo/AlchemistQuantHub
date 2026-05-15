@@ -13,9 +13,10 @@ Usage:
     {output_dir}/results/eval_metrics.json  机读数值
 
 退出码:
-    0 — 评估成功 (含 evaluator='ic_score')
+    0 — 评估成功 + sanity 全 OK
     1 — 加载 / 校验 / 运行失败
-    2 — evaluator='unavailable' (依赖缺失 / returns 加载失败), 报告仍生成但所有数值 NaN
+    2 — evaluator='unavailable' (依赖缺失) 或 evaluator=ic_score 但 sanity SUSPECT (非 severe)
+    3 — evaluator=ic_score 且 sanity severe (peer_delta_ic_top3 ≤ 0 或 ≥3 SUSPECT)
 """
 
 from __future__ import annotations
@@ -102,6 +103,27 @@ def main() -> int:
     print(f"[OK] EVAL_REPORT → {report_path}")
     print(f"[OK] eval_metrics → {metrics_path}")
     print(f"     evaluator={metrics_payload['evaluator']}, source_factors={metrics_payload['source_factors']}")
+
+    # ── 自动跑 sanity_check_model (业务嗅探, peer_delta_ic_top3 ≤ 0 强标 SUSPECT) ──
+    sanity_script = Path(__file__).parent / "sanity_check_model.py"
+    train_metrics_path = results_dir / "search_log.json"
+    sanity_cmd = [
+        sys.executable, str(sanity_script),
+        "--eval-metrics", str(metrics_path),
+        "--output", str(results_dir / "sanity_report.json"),
+        "--eval-report-md", str(report_path),
+    ]
+    if train_metrics_path.exists():
+        sanity_cmd.extend(["--train-metrics", str(train_metrics_path)])
+    import subprocess  # noqa: S404
+    sr = subprocess.run(sanity_cmd, capture_output=True, text=True)
+    print(sr.stdout, end="")
+    if sr.returncode == 2:
+        print(f"[SUSPECT-SEVERE] evaluate FAIL (peer_delta_ic_top3 ≤ 0 或 ≥3 SUSPECT) — align skill 必 FAIL")
+        return 2 if metrics_payload["evaluator"] != "ic_score" else 3
+    if sr.returncode == 1:
+        print(f"[SUSPECT] evaluate WARN — 详见 sanity_report.json + EVAL_REPORT.md '## Sanity Check' 段")
+
     return 0 if metrics_payload["evaluator"] == "ic_score" else 2
 
 
