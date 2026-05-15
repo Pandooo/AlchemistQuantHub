@@ -36,10 +36,16 @@
 |---|------|------|------------|
 | ① | 数据 | `data/` | 接入新数据源 / 维护 raw 字典 / 跑 raw→matrix adapter |
 | ② | 因子 | `factor/research/<user>/<name>/` 或 `factor/standard/<cat>/<name>/v{N}/` | 因子 SPEC + 探索 + IC 测试 / 标准化打包 |
-| ③ | 策略 | `strategy/research/<user>/<cat>/<name>/` 或 `strategy/standard/<cat>/<name>/v{N}/` | 策略 SPEC + construct + 回测 + align / 标准化打包 |
+| ③ | 策略 **(beta)** | `strategy/research/<user>/<cat>/<name>/` 或 `strategy/standard/<cat>/<name>/v{N}/` | 策略 SPEC + construct + 回测 + align / 标准化打包 |
 | ④ | Agent | `agent/skills/<domain>/<skill>/` | 维护 skill 源码 / SKILL.md / 脚本模板 |
 | ⑤ | Web | `web/{backend,frontend}/` | API 路由 / 前端组件 / 主题 |
 | ⑥ | quant_core | `quant_core/{factor,data,strategy,scorer,optimizer,attribution,runtime,spec,version}/` | 横向收束工具改进 (P1 计算落点) |
+| ⑦ | model **(beta)** | _未落地, 规划中_ — M2 起步骨架已落 `quant_core/search/` (D4), 顶层 `model/` 与 `auto-model` plugin 待 D5 启动 | 因子→model 搜索 / 训练 / 评估 (因子组合层) |
+
+> **beta 试验产品** (★ 接口未稳定 / 可能变更 / **不承诺向回兼容**):
+> - **strategy / auto-strategy**: 框架已可用但 standard 入库流程未完全冻结, 复杂回测场景可能补回归
+> - **model (M2 起步切片中)**: D4 `quant_core/search/` 已落骨架 (空间生成层); D5 顶层 `model/` + `auto-model` plugin 待启动. **已知耦合问题** — D1 业务语义层 (theme / sub_logic / variable_classes / factor_structure) 落到 `factor-spec` skill 与 `factor-standard` 分类功能有重叠, 超出 model 试验边界, **待用户 review 后决定回收路径** (回滚 / 收窄到 model/ 内 / 合并到 standard)
+> - beta 模块的任何 P0/P1 改动应额外加问号询问用户, 不自动推 forward
 
 ### 数据三层 (硬约束)
 
