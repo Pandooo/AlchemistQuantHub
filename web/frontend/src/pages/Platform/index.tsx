@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Input, Button, Tag, Empty } from 'antd';
 import { PlusOutlined, SearchOutlined } from '@ant-design/icons';
+import { useNavigate } from 'react-router-dom';
 import LeftSidebar from '../../components/layout/LeftSidebar';
 import CardGrid from '../../components/cards/CardGrid';
 import type { ProductItem, ProductType, SidebarItem } from '../../types';
@@ -28,7 +29,15 @@ const DEMO_ITEMS: ProductItem[] = [
   { id: 'p6', type: 'chart', title: '行业IC时序图', description: '各行业因子月度IC走势', author: '研究员B', date: '2026-04-25' },
 ];
 
+const TYPE_ROUTE: Record<string, string> = {
+  chart: '/chart',
+  framework: '/framework',
+  ppt: '/ppt',
+  report: '/chart',
+};
+
 const PlatformPage: React.FC = () => {
+  const navigate = useNavigate();
   const [selectedType, setSelectedType] = useState<ProductType | 'all'>('all');
   const [selectedSpace, setSelectedSpace] = useState('all');
   const [searchText, setSearchText] = useState('');
@@ -129,7 +138,13 @@ const PlatformPage: React.FC = () => {
         </div>
 
         {filteredItems.length > 0 ? (
-          <CardGrid items={filteredItems} />
+          <CardGrid
+            items={filteredItems}
+            onClick={(item) => {
+              const base = TYPE_ROUTE[item.type] || '/chart';
+              window.open(`${base}/${item.id}`, '_blank');
+            }}
+          />
         ) : (
           <Empty description="暂无内容" style={{ marginTop: 80 }} />
         )}
