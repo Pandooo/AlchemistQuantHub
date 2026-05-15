@@ -66,8 +66,10 @@ class ModelRegistry:
         return entries
 
     def load(self, model_code: str, layer: str = "any") -> type[BaseModel]:
+        target = model_code.upper()
         for entry in self.discover():
-            if entry.model_code != model_code:
+            # 大小写不敏感: discover 用目录名 (snake_case), BaseModel.model_code 是 UPPER_SNAKE
+            if entry.model_code.upper() != target:
                 continue
             if layer != "any" and entry.layer != layer:
                 continue
