@@ -14,6 +14,7 @@ const ManagementPage = lazy(() => import('./pages/Management/index'));
 const ChartViewPage = lazy(() => import('./pages/Chart/ChartViewPage'));
 const ChartEditPage = lazy(() => import('./pages/Chart/ChartEditPage'));
 const FrameworkViewPage = lazy(() => import('./pages/Chart/FrameworkViewPage'));
+const FrameworkEditPage = lazy(() => import('./pages/Chart/FrameworkEditPage'));
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 0 } } });
 
@@ -61,6 +62,7 @@ const App: React.FC = () => {
                 <Route path="/chart/:id" element={<ChartViewPage />} />
                 <Route path="/chart/:id/edit" element={<ChartEditPage />} />
                 <Route path="/framework/:id" element={<FrameworkViewPage />} />
+                <Route path="/framework/:id/edit" element={<FrameworkEditPage />} />
               </Route>
             </Routes>
           </Suspense>

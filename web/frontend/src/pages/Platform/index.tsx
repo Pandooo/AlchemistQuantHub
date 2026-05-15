@@ -144,6 +144,10 @@ const PlatformPage: React.FC = () => {
               const base = TYPE_ROUTE[item.type] || '/chart';
               window.open(`${base}/${item.id}`, '_blank');
             }}
+            onEdit={(item) => {
+              const base = TYPE_ROUTE[item.type] || '/chart';
+              window.open(`${base}/${item.id}/edit`, '_blank');
+            }}
           />
         ) : (
           <Empty description="暂无内容" style={{ marginTop: 80 }} />
