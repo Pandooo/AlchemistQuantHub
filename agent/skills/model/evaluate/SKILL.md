@@ -82,6 +82,37 @@ PYTHONPATH=. .venv/bin/python3 agent/skills/model/evaluate/scripts/run_evaluate.
    - 结果落 `results/sanity_report.json` + 注入 `EVAL_REPORT.md` `## Sanity Check` 段
    - severe 触发 (peer_delta ≤ 0 或 ≥3 SUSPECT) → evaluate 退出码 3, **align 必 FAIL**
 
+## §1b Phase B — model.score → 策略回测 (可选)
+
+evaluate 主线产出 IC + peer_delta_ic_top3 后, **Phase B** 验证 model.score 在实战
+top_k 选股下的表现 (类比 factor backtest 的 Phase B).
+
+```bash
+PYTHONPATH=. .venv/bin/python3 agent/skills/model/evaluate/scripts/run_phase_b.py \
+    model/research/<user>/<name>/exploration/model.py \
+    --start 2023-01-01 --end 2024-12-31 \
+    --top-k 50 --rebalance-freq M \
+    --mode simple \
+    --output-dir model/research/<user>/<name>/rounds/r{N}/
+```
+
+两种 mode:
+
+| mode | 引擎 | 用途 | 依赖 |
+|---|---|---|---|
+| `simple` (默认) | 离线 top_k 等权 PnL | 快速 sanity (无成本 / 滑点 / T+1) | pandas + MatrixAdapter |
+| `rqalpha` | 米筐真实回测 (走 `RQAlphaPlusRunner`) | 真实撮合 / 滑点 / T+1 / 涨跌停 | `uv add rqalpha` + matrix_root 配 |
+
+score 加载优先级 (`--score-parquet` > cache > 现跑 ModelRunner):
+1. `--score-parquet <path>`
+2. `.data/cache/model/{theme}/{name}/score.parquet` (model 入 standard 后自动有)
+3. fallback: 现跑 `ModelRunner.run(start, end, universe)`
+
+退出码: 0 PASS / 1 model 加载失败 / 2 依赖缺失 / 3 score 加载失败.
+
+产物: `BACKTEST_REPORT.md` (含 sharpe / max_drawdown / annualized_return) +
+`results/phase_b_nav.json` + `phase_b_nav.csv` + `phase_b_weight.parquet`.
+
 ## §2 反模式
 
 - ❌ 评估窗与训练窗交叉 — 前视风险, train skill 应已防住, evaluate 再校验一次
