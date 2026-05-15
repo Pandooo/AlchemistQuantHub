@@ -96,13 +96,19 @@ agent 复用脚手架。 不同点: rounds 内 `BACKTEST_REPORT.md` 改名 `TRAI
 - ❌ 跳过 align 直接 standard (与 factor/strategy 一致, hard gate)
 - ❌ standard 入库不补 source_factors 列表 (做不到与 factor pool 联动)
 
-## 已知耦合问题 (待 review)
+## D1 业务语义边界 (已 review, 2026-05-15)
 
-D1 业务语义层 4 字段 (theme / sub_logic / variable_classes / factor_structure) 当前
-落到 `factor-spec` skill, 与 `factor-standard` 分类功能有重叠, 超出 model 试验
-边界. 待用户 review 后决定:
-- 回滚: 撤回 factor-spec D1 改动, 不再要求填语义字段
-- 收窄到 model/: 仅 model spec 强制, factor spec 不引入
-- 合并到 standard: 把语义字段挪到 factor-standard 分类内
+D1 业务语义 4 字段 (theme / sub_logic / variable_classes / factor_structure) 已划定为
+**model 域独有强约束**, factor 域不引入:
 
-详见 `CLAUDE.md` "beta 试验产品" 段.
+- ✅ **model 域**: `BaseModel` 4 字段 + `validate_model` FAIL 级阻塞 (hard gate, model
+  standard 入库前必填非空) — 用于约束 model 探索过程 + 经验前视检索 (相同主题去重 /
+  peer 增量 IC baseline 对比)
+- ❌ **factor 域**: 不引入 D1 字段; `factor/SPEC.md` header 可选填一行"风格预分类"
+  作为元信息 (不校验不词表, 见 `agent/skills/factor/spec/templates/spec_header.md`),
+  与 model 域 D1 强语义解耦
+
+历史: D1 初次落地 (commit 2b4d88a) 同时入侵 factor-spec / BaseFactor / factor-standard,
+经用户 review 判定越界, 已 revert (commit f05a391). 同期撤回的还有 D3 算子参数化层
+(commit 4fd4c2f → revert c7b33aa), 因参数空间搜索是 model 域独有 (放 model-train
++ quant_core/search), factor 算子按 SPEC 配置确定参数即可.

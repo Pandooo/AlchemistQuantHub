@@ -39,6 +39,13 @@ D5 起步切片完整保证: 接口契约 (signatures + 返回类型 + 字段) �
 - **P5**: research model 走 `model/research/<user>/<name>/`, standard model 必经 align hard gate 入 `model/standard/<cat>/<name>/v{N}/`.
 - **P11**: 零外部仓库依赖 — 仅依赖 quant_core.factor.legacy.Dependency / quant_core.factor.legacy 内部其他符号 (本仓库内).
 
+## D1 业务语义 (model 域独有强约束)
+
+`BaseModel` 4 字段 (theme / sub_logic / variable_classes / factor_structure) 由
+`validate_model` **FAIL 级** 强制非空 — model 域独有 hard gate, factor 域不引入
+(factor SPEC header 仅保留一行"风格预分类"自由填写元信息). 该边界经 2026-05-15
+用户 review 划定, 同期 D1 入侵 factor-spec 已 revert. 详见 `model/README.md`.
+
 ## 端到端冒烟
 
 ```bash

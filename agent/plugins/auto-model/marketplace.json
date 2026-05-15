@@ -25,7 +25,6 @@
     "factor_combo": "纯因子线性 / 树 / NN 组合 — 走 spec→construct→train→evaluate→align→standard 完整 6 步",
     "hybrid": "factor + 直接 raw matrix 字段混合 — 同 6 步, 但 SPEC §5 必须显式声明 matrix_dependencies"
   },
-  "known_issues": [
-    "D1 业务语义 4 字段 (theme/sub_logic/variable_classes/factor_structure) 当前落到 factor-spec skill, 与 factor-standard 分类有重叠, 超出 model 试验边界 — 待用户 review 后决定回收路径"
-  ]
+  "known_issues": [],
+  "d1_boundary_note": "D1 业务语义 4 字段 (theme/sub_logic/variable_classes/factor_structure) 经 2026-05-15 用户 review 已划定为 model 域独有强约束 (validate_model FAIL); factor 域不引入. D3 算子参数化层同时回滚 (参数空间搜索归 model-train + quant_core/search). 详见 model/README.md '已 review' 段."
 }

@@ -27,7 +27,7 @@ skip-allowed: false
 | SPEC 字段 | quant_core.model 落点 | 校验 |
 |---|---|---|
 | §2.1 header **model_code / model_name / author / version / category / market / frequency / description** | `BaseModel` 8 个 class 字段 (`legacy.py`) | `validate_model` FAIL 级 |
-| §2.2 D1 语义 (theme / sub_logic / variable_classes / factor_structure) | `BaseModel.{theme/sub_logic/variable_classes/factor_structure}` | `validate_model_warnings` (M2 D5 WARN, schema 1.1.0+ 升 FAIL) |
+| §2.2 D1 语义 (theme / sub_logic / variable_classes / factor_structure) | `BaseModel.{theme/sub_logic/variable_classes/factor_structure}` | **`validate_model` FAIL** (M2 D5 起 model 域独有 hard gate; factor 域不要求) |
 | §3 因子集 (source_factors 列表 + normalize 规则) | `BaseModel.factor_dependencies` (`tuple[ModelFactorDep]`) | `validate_model` 至少 1 个 |
 | §3 组合算法 (scorer_hint) | `BaseModel.scorer_hint` (linear/tree/nn/combine/custom) | 元数据, train skill 选 scorer |
 | §4 训练窗 + 评估窗 | `ModelRunner.run(start, end, horizons)` 参数 | train skill / evaluate skill 消费 |
@@ -66,7 +66,7 @@ skip-allowed: false
 - ❌ scorer_hint 写 "custom" 但不在 §3 给出公式 — 必须明确组合规则
 - ❌ 训练窗 / 评估窗时间交叉 — 前视风险
 - ❌ peer_delta_ic_top3 期望不写 — align skill 无锚点可验, hard gate 失效
-- ❌ D1 语义全空 — M2 D5 WARN, schema 1.1.0+ FAIL
+- ❌ D1 语义任一字段空 — **M2 D5 起 FAIL 阻塞** (model 域独有强制, 用于约束 model 探索过程; factor 域无此要求)
 
 ## §4 输出
 

@@ -40,11 +40,15 @@
 | ④ | Agent | `agent/skills/<domain>/<skill>/` | 维护 skill 源码 / SKILL.md / 脚本模板 |
 | ⑤ | Web | `web/{backend,frontend}/` | API 路由 / 前端组件 / 主题 |
 | ⑥ | quant_core | `quant_core/{factor,data,strategy,scorer,optimizer,attribution,runtime,spec,version}/` | 横向收束工具改进 (P1 计算落点) |
-| ⑦ | model **(beta)** | _未落地, 规划中_ — M2 起步骨架已落 `quant_core/search/` (D4), 顶层 `model/` 与 `auto-model` plugin 待 D5 启动 | 因子→model 搜索 / 训练 / 评估 (因子组合层) |
+| ⑦ | model **(beta)** | `model/research/<user>/<name>/` 或 `model/standard/<cat>/<name>/v{N}/` (D5 已落: 顶层域 + `quant_core/model/` + `auto-model` plugin + 7 skill + 1 端到端示例; D6 接入真实评估待启动) | model SPEC + 因子集 + train + evaluate / 标准化打包 (因子组合层) |
 
 > **beta 试验产品** (★ 接口未稳定 / 可能变更 / **不承诺向回兼容**):
 > - **strategy / auto-strategy**: 框架已可用但 standard 入库流程未完全冻结, 复杂回测场景可能补回归
-> - **model (M2 起步切片中)**: D4 `quant_core/search/` 已落骨架 (空间生成层); D5 顶层 `model/` + `auto-model` plugin 待启动. **已知耦合问题** — D1 业务语义层 (theme / sub_logic / variable_classes / factor_structure) 落到 `factor-spec` skill 与 `factor-standard` 分类功能有重叠, 超出 model 试验边界, **待用户 review 后决定回收路径** (回滚 / 收窄到 model/ 内 / 合并到 standard)
+> - **model / auto-model (M2 D5 起步切片)**: 顶层 + quant_core/model + plugin + 7 skill + 示例已可走骨架; `ModelRunner` 内 3 stage placeholder 待 D6 接入真实 `FactorRunner` / `scorer.ic_score` / `peer_delta_ic_top3` 计算
+> - **D1 / D3 边界 (2026-05-15 user review 已划定)**:
+>   - D1 业务语义 4 字段 (theme / sub_logic / variable_classes / factor_structure) — **model 域独有强约束** (`validate_model` FAIL hard gate), factor 域不引入 (factor SPEC header 仅一行"风格预分类"自由填写元信息)
+>   - D3 算子参数化层 (参数空间搜索) — **model 域独有** (放 `model-train` skill + `quant_core/search` D4), factor 算子按 SPEC 配置确定参数即可
+>   - 入侵 factor 的 D1 (commit 2b4d88a) + D3 (commit 4fd4c2f) 已 revert (commit f05a391 + c7b33aa)
 > - beta 模块的任何 P0/P1 改动应额外加问号询问用户, 不自动推 forward
 
 ### 数据三层 (硬约束)

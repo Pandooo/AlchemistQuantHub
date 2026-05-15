@@ -55,8 +55,9 @@ M2 D5 起步切片:
 - ✅ 1 个端到端示例 (model/research/panyue/example_linear_combo)
 - ⏳ ModelRunner 4 stage 中 3 stage placeholder, 待 D6 接入 FactorRunner / scorer.ic_score
 
-## 已知耦合问题 (待 review)
+## D1 业务语义边界 (已 review, 2026-05-15)
 
-D1 业务语义层 4 字段当前落到 factor-spec skill, 与 factor-standard 分类有重叠,
-超出 model 试验边界. 待用户 review 后决定回收路径 (回滚 / 收窄到 model/ 内 /
-合并到 standard 三选一). 详见 `CLAUDE.md` "beta 试验产品" 段.
+D1 4 字段 (theme / sub_logic / variable_classes / factor_structure) 已划定为
+**model 域独有强约束** (`validate_model` FAIL 级 hard gate). factor 域不引入 —
+factor SPEC header 仅保留一行"风格预分类" 自由填写元信息. 详见 `model/README.md`
+"D1 业务语义边界" 段.
