@@ -24,6 +24,17 @@ class RawSpec:
         description: 业务描述 (用于 RawCatalog.suggest 语义匹配)
         tags: 业务标签 ['行情', '财报', '资金流', ...] 用于检索
         partition_pattern: 分片命名模式 (如 '{year}.parquet', 'incr.parquet')
+
+    D2 PIT 合约字段 (2026-05-15, Plan E M1 起步切片):
+        disclosure_date_col: 该 dataset 内披露日列名 (与 pit_anchor_dataset 互斥)
+        pit_anchor_dataset: 披露日所在的独立 OTV dataset 名 (如财报披露日在
+            gild_cn_eq_stock_fininfo_is_q_infopubldate_days)
+        availability_lag_days: T → T+lag 可用; 财报当日收盘后入库典型 lag=1
+        pit_safe: True = 已具备 PIT 安全消费手段 (披露日来源 + factor runner 已遵循)
+        pit_rationale: PIT 合约简短说明 (为何 safe / 为何 unsafe / 何时升级)
+
+    全部 PIT 字段 optional 默认空, 老 dataset 可暂不补齐. M2 MatrixAdapter.get_matrix
+    引入 pit_at kwarg 时, 未声明 pit_safe 的 dataset 调用方需走显式豁免.
     """
 
     dataset: str
@@ -39,13 +50,31 @@ class RawSpec:
     description: str = ""
     tags: tuple[str, ...] = ()
     partition_pattern: str = "{year}.parquet"
+    # ★ D2 PIT 合约 (2026-05-15)
+    disclosure_date_col: str | None = None
+    pit_anchor_dataset: str | None = None
+    availability_lag_days: int = 1
+    pit_safe: bool = False
+    pit_rationale: str = ""
+
+    def pit_contract(self) -> "PITContract":
+        """派生 PITContract 视图 (defer import 避免循环)."""
+        from quant_core.data.raw_layer.pit_contract import PITContract
+        return PITContract(
+            dataset=self.dataset,
+            disclosure_date_col=self.disclosure_date_col,
+            pit_anchor_dataset=self.pit_anchor_dataset,
+            availability_lag_days=self.availability_lag_days,
+            pit_safe=self.pit_safe,
+            rationale=self.pit_rationale,
+        )
 
     def absolute_cache_dir(self, raw_root: str | Path = ".data/raw") -> Path:
         """解析为绝对路径 (raw_root + cache_dir)。"""
         return Path(raw_root) / self.cache_dir
 
     def to_dict(self) -> dict:
-        return {
+        out: dict = {
             "dataset": self.dataset,
             "source": self.source,
             "table": self.table,
@@ -60,6 +89,18 @@ class RawSpec:
             "tags": list(self.tags),
             "partition_pattern": self.partition_pattern,
         }
+        # ★ D2: PIT 字段仅在非默认值时序列化, 保持老 dataset 序列化稳定
+        if self.disclosure_date_col is not None:
+            out["disclosure_date_col"] = self.disclosure_date_col
+        if self.pit_anchor_dataset is not None:
+            out["pit_anchor_dataset"] = self.pit_anchor_dataset
+        if self.availability_lag_days != 1:
+            out["availability_lag_days"] = self.availability_lag_days
+        if self.pit_safe:
+            out["pit_safe"] = self.pit_safe
+        if self.pit_rationale:
+            out["pit_rationale"] = self.pit_rationale
+        return out
 
     @classmethod
     def from_dict(cls, payload: dict, *, dataset: str | None = None) -> "RawSpec":
@@ -78,4 +119,10 @@ class RawSpec:
             description=str(payload.get("description", "")),
             tags=tuple(payload.get("tags") or ()),
             partition_pattern=str(payload.get("partition_pattern", "{year}.parquet")),
+            # ★ D2 PIT 合约 (老 dataset 未声明则全部走默认)
+            disclosure_date_col=payload.get("disclosure_date_col"),
+            pit_anchor_dataset=payload.get("pit_anchor_dataset"),
+            availability_lag_days=int(payload.get("availability_lag_days", 1)),
+            pit_safe=bool(payload.get("pit_safe", False)),
+            pit_rationale=str(payload.get("pit_rationale", "")),
         )
