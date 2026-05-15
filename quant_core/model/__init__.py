@@ -19,6 +19,9 @@ from quant_core.model.legacy import BaseModel, ModelFactorDep, ModelMetadata
 from quant_core.model.registry import ModelEntry, ModelRegistry, load_model_class
 from quant_core.model.result import ModelResult
 from quant_core.model.runner import ModelRunner
+from quant_core.model.standard_register import (
+    ModelStandardPipeline, emit_tags_yaml, resolve_source_versions,
+)
 from quant_core.model.templates import DEFAULT_MODEL_TEMPLATE, render_default_template
 from quant_core.model.validators import validate_model, validate_model_warnings
 
@@ -42,4 +45,8 @@ __all__ = [
     # hyperparameters 改写工具 (AST)
     "read_hyperparameters",
     "write_hyperparameters",
+    # standard 入库 pipeline (cache 第三层 + lineage + tags)
+    "ModelStandardPipeline",
+    "resolve_source_versions",
+    "emit_tags_yaml",
 ]
