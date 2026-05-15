@@ -27,27 +27,44 @@ skip-allowed: false
 | §3 scorer_hint | `scorer_hint` | 类属性 |
 | §3 组合规则 (custom) | (predict 函数体 — agent 据 SPEC §3 公式改写) | predict() 实现 |
 
-## §1 流程 (4 步)
+## §1 流程 (2 步, 走 CLI)
 
-1. **加载 SPEC**: Read `model/research/{user}/{name}/SPEC.md`
-2. **调模板**:
-   ```python
-   from quant_core.model import render_default_template
-   code = render_default_template(
-       class_name="MyModel",
-       model_code="...", ...
-   )
-   ```
-3. **据 SPEC §3 替换 factor_dependencies + predict 实现** (template 渲染只给等权骨架)
-4. **校验**:
-   ```python
-   from quant_core.model import load_model_class, validate_model, validate_model_warnings
-   cls = load_model_class("model/research/{user}/{name}/exploration/model.py")
-   ok, errs = validate_model(cls)
-   warns = validate_model_warnings(cls)
-   assert ok, errs   # FAIL 级阻塞
-   if warns: print("WARN:", warns)
-   ```
+**Step 1 — 渲染 model.py** (`scripts/scaffold_model.py`):
+
+```bash
+PYTHONPATH=. .venv/bin/python3 agent/skills/model/construct/scripts/scaffold_model.py \
+    model/research/{user}/{name}/SPEC.md \
+    [--output model/research/{user}/{name}/exploration/model.py] \
+    [--force]
+```
+
+脚本行为:
+- 从 SPEC §2.1 / §2.2 / §3 提取字段 (BaseModel 8 + 业务语义 4 + factor_dependencies)
+- 调 `quant_core.model.render_default_template` 渲染骨架
+- 注入 factor_dependencies / variable_classes / hyperparameters['weights'] 初值 (SPEC §3 权重)
+- 落地后立即调 `validate_model` 校验 — 不通过 exit 2
+
+退出码: 0 PASS / 1 SPEC 不存在 / 2 校验失败 / 3 model.py 已存在 (用 --force 覆盖)
+
+**Step 2 — CheckPoint 协议** (`scripts/run_checkpoints.py`):
+
+```bash
+PYTHONPATH=. .venv/bin/python3 agent/skills/model/construct/scripts/run_checkpoints.py \
+    model/research/{user}/{name}/exploration/model.py \
+    --round-dir model/research/{user}/{name}/rounds/r1/
+```
+
+CP0 / CP1 / CP2 三段冒烟 (类比 factor construct), 全过才能进 train 阶段:
+
+| CP | 内容 | PASS 条件 | FAIL 处置 |
+|---|---|---|---|
+| **CP0** | `validate_model` AST | 8 metadata + 业务语义 4 + factor_dependencies ≥ 1 + predict 重载 | 报告 + AskUser |
+| **CP1** | `FactorRegistry.discover().get()` 解析每个 dep | 全部 factor_code 在 research / standard 任一中命中 | 列未命中 code, 询问是否换 code 或入 standard |
+| **CP2** | predict 5-bar smoke | stub factor_values (5×10 随机) 喂 model.predict, 返非空 + std ≠ 0 | 报告 + AskUser |
+
+退出码: 0 全 PASS / 1 CP0 / 2 CP1 / 3 CP2 / 4 加载失败.
+
+**沙箱兜底**: 缺 pandas/scipy 时 `--skip-cp1 --skip-cp2`, 仅 CP0 跑.
 
 ## §2 反模式
 

@@ -11,8 +11,6 @@ scorer_hint: {scorer_hint}
 
 from __future__ import annotations
 
-import pandas as pd
-
 from quant_core.model import BaseModel, ModelFactorDep
 
 
@@ -45,14 +43,10 @@ class {class_name}(BaseModel):
         "weights": {{}},
     }}
 
-    def predict(
-        self,
-        factors: dict[str, pd.DataFrame],
-        data=None,
-    ) -> pd.DataFrame:
+    def predict(self, factors, data=None):
+        import pandas as pd
         weights = self.hyperparameters.get("weights") or {{}}
         if not weights:
-            # 未训练 → 等权
             n = len(self.factor_dependencies)
             weights = {{dep.factor_code: 1.0 / n for dep in self.factor_dependencies}}
         first = next(iter(factors.values()))
