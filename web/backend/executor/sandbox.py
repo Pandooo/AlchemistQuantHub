@@ -94,12 +94,38 @@ def _make_run_factor():
         cache_key = f"{factor_code}|{start}|{end}|{horizons}|{n_groups}"
         if cache_key in _run_factor_cache:
             return _run_factor_cache[cache_key]
+
         from web.backend.routers.factor import _parse_catalog
         catalog = _parse_catalog()
         match = next((f for f in catalog if f.get("factor_code", "").upper() == factor_code.upper()), None)
         if not match:
             raise ValueError(f"因子 {factor_code} 不在 catalog 中")
 
+        # 对齐 pipeline cache 路径: .data/cache/factor/{style}/{name}/
+        style = match.get("style", match.get("category", "other"))
+        name = match.get("name", factor_code.lower())
+        pipeline_cache = DATA_ROOT / "cache" / "factor" / style / name
+
+        # 如果 pipeline cache 不存在, 通过 pipeline.init_factor 初始化
+        if not (pipeline_cache / "score.parquet").exists():
+            print(f"[run_factor] cache 不存在, 初始化 {factor_code} via pipeline.init_factor")
+            try:
+                from data.pipeline.sources.factor_standard.pipeline import FactorStandardPipeline
+                pipe = FactorStandardPipeline()
+                init_result = pipe.init_factor(factor_code, time_strategy="latest")
+                print(f"[run_factor] init_factor: {init_result.get('status')}")
+                if init_result.get("status") == "failed":
+                    raise ValueError(f"init_factor 失败: {init_result.get('error')}")
+            except ImportError:
+                print("[run_factor] pipeline 不可用, 直接跑 FactorRunner")
+
+        # 从 pipeline cache 读取 (如果刚初始化完就有了)
+        if (pipeline_cache / "score.parquet").exists():
+            result = _read_pipeline_cache(pipeline_cache, factor_code, horizons, n_groups, start, end)
+            _run_factor_cache[cache_key] = result
+            return result
+
+        # fallback: 直接跑 FactorRunner (不落 pipeline cache)
         from quant_core.factor.registry import load_factor_classes
         from quant_core.factor.runner import FactorRunner
 
@@ -118,6 +144,150 @@ def _make_run_factor():
         _run_factor_cache[cache_key] = serialized
         return serialized
     return run_factor
+
+
+def _read_pipeline_cache(
+    cache_dir: Path,
+    factor_code: str,
+    horizons: list[int],
+    n_groups: int,
+    start: str,
+    end: str,
+) -> dict:
+    """从 pipeline cache 目录读取产物, 转为与 _serialize_result 一致的 dict 结构."""
+    payload: dict[str, Any] = {"summary": {}, "coverage": {}, "ic": {}, "groups": {}}
+
+    # score.parquet → factor_values
+    score_path = cache_dir / "score.parquet"
+    factor_values = pd.read_parquet(str(score_path))
+    if start:
+        factor_values = factor_values[factor_values.index >= start]
+    if end:
+        factor_values = factor_values[factor_values.index <= end]
+
+    # 覆盖率
+    coverage = factor_values.notna().mean(axis=1)
+    payload["coverage"] = {"dates": coverage.index.astype(str).tolist(), "values": coverage.values.tolist()}
+    payload["summary"]["coverage_mean"] = float(coverage.mean())
+
+    # 从 cache 读 IC (如果有)
+    ic_path = cache_dir / "ic.parquet"
+    if ic_path.exists():
+        ic_df = pd.read_parquet(str(ic_path))
+        if start:
+            ic_df = ic_df[ic_df.index >= start]
+        if end:
+            ic_df = ic_df[ic_df.index <= end]
+        for col in ic_df.columns:
+            h_str = col.replace("ic_", "").replace("d", "")
+            ic_series = ic_df[col].dropna()
+            cumulative = ic_series.cumsum()
+            payload["ic"][h_str] = {
+                "dates": ic_series.index.astype(str).tolist(),
+                "values": [float(v) if pd.notna(v) else 0 for v in ic_series.values],
+                "cumulative": [float(v) if pd.notna(v) else 0 for v in cumulative.values],
+                "ic_mean": float(ic_series.mean()) if len(ic_series) else None,
+                "ic_ir": float(ic_series.mean() / ic_series.std()) if len(ic_series) > 1 else None,
+            }
+            if not payload["summary"].get("ic_mean"):
+                payload["summary"]["ic_mean"] = payload["ic"][h_str]["ic_mean"]
+                payload["summary"]["icir"] = payload["ic"][h_str]["ic_ir"]
+
+    # 从 cache 读分组净值 (如果有)
+    groups_path = cache_dir / "groups.parquet"
+    if groups_path.exists():
+        gn = pd.read_parquet(str(groups_path))
+        if start:
+            gn = gn[gn.index >= start]
+        if end:
+            gn = gn[gn.index <= end]
+        # 构造多空净值 (Q1 - Qn)
+        cols = sorted(gn.columns, key=lambda c: int(c) if str(c).isdigit() else 0)
+        ls_nav = (gn[cols[0]] - gn[cols[-1]]).cumsum() + 1 if len(cols) >= 2 else pd.Series(dtype=float)
+
+        h_str = "21"  # pipeline 默认 horizon
+        payload["groups"][h_str] = {
+            "dates": gn.index.astype(str).tolist(),
+            "groups": {str(col): [float(v) if pd.notna(v) else 1 for v in gn[col].values] for col in gn.columns},
+            "long_short_nav": [float(v) if pd.notna(v) else 1 for v in ls_nav.values] if hasattr(ls_nav, 'values') and len(ls_nav) else [],
+            "spread": float(gn[cols[0]].iloc[-1] - gn[cols[-1]].iloc[-1]) if len(cols) >= 2 and len(gn) else None,
+            "monotonicity": None,
+        }
+
+    # 如果 IC 或 groups 缺失, 从 score 实时计算
+    if not payload["ic"] or not payload["groups"]:
+        try:
+            from quant_core.scorer.ic_scorer import ic_score
+            from quant_core.scorer.grouping_scorer import grouping_test
+            from quant_core.data.adapter.matrix_query import MatrixAdapter
+
+            adapter = MatrixAdapter()
+            close_candidates = [
+                "gild_cn_eq_stock_quote_1d_close_price",
+                "ricequant_cn_eq_stock_quote_1d_close",
+            ]
+            returns_df = None
+            for cand in close_candidates:
+                try:
+                    close = adapter.get_matrix(cand)
+                    returns_df = close.pct_change().iloc[1:]
+                    break
+                except Exception:
+                    continue
+
+            if returns_df is not None:
+                # 统一列名格式 (score 可能带 .SZ/.SH 后缀, close 可能不带)
+                score_cols = set(factor_values.columns)
+                ret_cols = set(returns_df.columns)
+                if not (score_cols & ret_cols):
+                    stripped = {c.split(".")[0]: c for c in score_cols}
+                    rename_map = {rc: stripped[rc] for rc in ret_cols if rc in stripped}
+                    if rename_map:
+                        returns_df = returns_df.rename(columns=rename_map)
+
+                if not payload["ic"]:
+                    ic_result = ic_score(factor_values, returns_df, periods=horizons)
+                    for h in horizons:
+                        h_data = ic_result.get(h, {})
+                        ic_s = h_data.get("ic_series", pd.Series(dtype=float))
+                        cum = ic_s.cumsum()
+                        payload["ic"][str(h)] = {
+                            "dates": ic_s.index.astype(str).tolist(),
+                            "values": [float(v) if pd.notna(v) else 0 for v in ic_s.values],
+                            "cumulative": [float(v) if pd.notna(v) else 0 for v in cum.values],
+                            "ic_mean": h_data.get("ic_mean"),
+                            "ic_ir": h_data.get("ic_ir"),
+                        }
+                    payload["summary"]["ic_mean"] = ic_result.get(horizons[0], {}).get("ic_mean")
+                    payload["summary"]["icir"] = ic_result.get(horizons[0], {}).get("ic_ir")
+
+                if not payload["groups"]:
+                    for h in horizons:
+                        g = grouping_test(factor_values, returns_df, n_groups=n_groups, forward_return_period=h)
+                        gn = g.get("group_navs", pd.DataFrame())
+                        ls = g.get("long_short_nav", pd.Series(dtype=float))
+                        payload["groups"][str(h)] = {
+                            "dates": gn.index.astype(str).tolist(),
+                            "groups": {str(c): [float(v) if pd.notna(v) else 1 for v in gn[c].values] for c in gn.columns},
+                            "long_short_nav": [float(v) if pd.notna(v) else 1 for v in ls.values] if hasattr(ls, 'values') else [],
+                            "spread": g.get("spread"),
+                            "monotonicity": g.get("monotonicity"),
+                        }
+                    payload["summary"]["monotonicity"] = payload["groups"].get(str(horizons[0]), {}).get("monotonicity")
+        except Exception as e:
+            print(f"[run_factor] 实时补算 IC/groups 失败: {e}")
+
+    # 如果请求的 horizon 不在 cache 中, 用最接近的替代
+    for h in horizons:
+        h_str = str(h)
+        if h_str not in payload["ic"] and payload["ic"]:
+            closest = list(payload["ic"].keys())[0]
+            payload["ic"][h_str] = payload["ic"][closest]
+        if h_str not in payload["groups"] and payload["groups"]:
+            closest = list(payload["groups"].keys())[0]
+            payload["groups"][h_str] = payload["groups"][closest]
+
+    return payload
 
 
 def _serialize_result(result: Any, horizons: list[int]) -> dict:
