@@ -1,6 +1,6 @@
-# quant_core.model — model 计算 + 编排核心 (M2 D5 起步切片, beta)
+# quant_core.model — model 计算 + 编排核心 (beta)
 
-> **beta 试验产品**, 接口未稳定不承诺向回兼容. 详见 `model/README.md` 与 `CLAUDE.md` "beta 试验产品" 段.
+> beta — 接口未稳定, 不承诺向回兼容. 详见 `model/README.md`.
 
 ## 模块定位
 
@@ -21,30 +21,28 @@ agent/skills/model/<skill>/  ──编排──→  quant_core.model  ──委�
 | 校验 | `validate_model(cls)` (FAIL) / `validate_model_warnings(cls)` (WARN) | model.py 静态合规 |
 | 模板 | `DEFAULT_MODEL_TEMPLATE` / `render_default_template(**kwargs)` | model-construct skill 渲染用 |
 
-## D5 边界 vs D6 待接入
+## ModelRunner stage 实现状态
 
-| Stage | D5 状态 | D6 接入计划 |
+| Stage | 状态 | 接入计划 |
 |---|---|---|
-| materialize_factors | placeholder, 返回 `{}` | 调 `FactorRegistry.load(dep.factor_code).run(start, end)` 取 `factor_values` |
-| normalize | placeholder, 透传 | 调 `quant_core.scorer.transform` 实现 zscore / rank / raw |
-| predict | **完整**, 走 `model.predict(factors)` | 不变 (本来就是 model.py 实现) |
-| evaluate | placeholder, 返回 NaN IC + `metrics={d5_skeleton:True}` | 调 `quant_core.scorer.ic_score` + 算 peer_delta_ic_top3 |
+| `_materialize_factors` | 未实现 (返回 `{}`) | 调 `FactorRegistry.load(dep.factor_code).run(start, end)` 取 `factor_values` |
+| `_normalize` | 未实现 (透传) | 调 `quant_core.scorer.transform` 实现 zscore / rank / raw |
+| `predict` | **完整** | 走 `model.predict(factors)` |
+| `_evaluate` | 未实现 (返回 NaN IC) | 调 `quant_core.scorer.ic_score` + 算 `peer_delta_ic_top3` |
 
-D5 起步切片完整保证: 接口契约 (signatures + 返回类型 + 字段) 全部稳定, D6 只
-替换 stage 内部实现, 不改 ModelRunner 对外签名.
+接口契约 (signatures + 返回类型 + 字段) 稳定, 后续填充实现不改 `ModelRunner` 对外签名.
 
 ## P1 / P5 / P11 纪律
 
 - **P1**: LLM 不直接做训练 / IC 计算, 必走 ModelRunner. model.py 内只声明 + 实现 predict.
 - **P5**: research model 走 `model/research/<user>/<name>/`, standard model 必经 align hard gate 入 `model/standard/<cat>/<name>/v{N}/`.
-- **P11**: 零外部仓库依赖 — 仅依赖 quant_core.factor.legacy.Dependency / quant_core.factor.legacy 内部其他符号 (本仓库内).
+- **P11**: 零外部仓库依赖 — 仅依赖 `quant_core.factor.legacy.Dependency` (本仓库内).
 
-## D1 业务语义 (model 域独有强约束)
+## 业务语义 (model 域独有强约束)
 
-`BaseModel` 4 字段 (theme / sub_logic / variable_classes / factor_structure) 由
-`validate_model` **FAIL 级** 强制非空 — model 域独有 hard gate, factor 域不引入
-(factor SPEC header 仅保留一行"风格预分类"自由填写元信息). 该边界经 2026-05-15
-用户 review 划定, 同期 D1 入侵 factor-spec 已 revert. 详见 `model/README.md`.
+`BaseModel` 4 字段 (`theme` / `sub_logic` / `variable_classes` / `factor_structure`)
+由 `validate_model` **FAIL 级** 强制非空 — model 域独有 hard gate, factor 域不引入
+(factor SPEC header 仅 "风格预分类" 自由填写元信息).
 
 ## 端到端冒烟
 
@@ -61,6 +59,10 @@ class TestModel(BaseModel):
     market = 'cn_eq'
     frequency = 'daily'
     description = '冒烟'
+    theme = 'momentum'
+    sub_logic = 'trend'
+    variable_classes = ('price',)
+    factor_structure = 'linear'
     factor_dependencies = (ModelFactorDep('MOM_20', normalize='rank'),)
     def predict(self, factors, data=None):
         return factors.get('MOM_20')

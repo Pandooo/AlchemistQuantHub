@@ -12,7 +12,7 @@ skip-allowed: false
 
 # /auto-model:spec — model 规约 (Phase 1, beta)
 
-> **beta 试验产品**, 见 `model/README.md`. 任何 P0/P1 改动需额外问号询问用户.
+> beta — 见 `model/README.md`. 任何 P0/P1 改动需额外询问用户.
 
 ## 概述
 
@@ -20,14 +20,14 @@ skip-allowed: false
 - 因子集 (source_factors) — 必须是 `factor/standard/` 已有 factor_code, 不可凭空
 - 组合算法 (linear / tree / nn / custom) — 与 `quant_core.scorer` 对齐
 - 训练窗 + 评估窗
-- D1 业务语义 4 字段 (model 入 standard 时强制非空)
+- 业务语义 4 字段 (model 入 standard 时强制非空)
 
 ## §0 SPEC.md 与 quant_core.model 强对齐
 
 | SPEC 字段 | quant_core.model 落点 | 校验 |
 |---|---|---|
 | §2.1 header **model_code / model_name / author / version / category / market / frequency / description** | `BaseModel` 8 个 class 字段 (`legacy.py`) | `validate_model` FAIL 级 |
-| §2.2 D1 语义 (theme / sub_logic / variable_classes / factor_structure) | `BaseModel.{theme/sub_logic/variable_classes/factor_structure}` | **`validate_model` FAIL** (M2 D5 起 model 域独有 hard gate; factor 域不要求) |
+| §2.2 业务语义 (theme / sub_logic / variable_classes / factor_structure) | `BaseModel.{theme/sub_logic/variable_classes/factor_structure}` | **`validate_model` FAIL** (model 域独有 hard gate; factor 域不要求) |
 | §3 因子集 (source_factors 列表 + normalize 规则) | `BaseModel.factor_dependencies` (`tuple[ModelFactorDep]`) | `validate_model` 至少 1 个 |
 | §3 组合算法 (scorer_hint) | `BaseModel.scorer_hint` (linear/tree/nn/combine/custom) | 元数据, train skill 选 scorer |
 | §4 训练窗 + 评估窗 | `ModelRunner.run(start, end, horizons)` 参数 | train skill / evaluate skill 消费 |
@@ -43,7 +43,7 @@ skip-allowed: false
 §0 来源 (研报 PDF / agent 自建 / 复现某 model 升级)
 §1 经济逻辑 (为什么这个因子组合能跑赢单因子)
 §2.1 header (8 metadata 字段)
-§2.2 D1 业务语义 (theme / sub_logic / variable_classes / factor_structure) — 强制
+§2.2 业务语义 (theme / sub_logic / variable_classes / factor_structure) — 强制
 §3 因子集 (source_factors 表 + normalize + scorer_hint)
 §4 训练 / 评估窗 (start / end / horizons / 划分规则)
 §4.3 锚点期望 (peer_delta_ic_top3[h] 至少 > 0; IR / IC mean 期望)
@@ -56,7 +56,7 @@ skip-allowed: false
 1. **因子选择**: "为什么选这 N 个 factor? 它们之间相关性如何? 你预期组合后增量来自哪个维度?"
 2. **算法选择**: "用 linear (可解释) / tree (非线性截面) / nn (大规模数据) / custom (业务规则)?"
 3. **训练窗**: "训练窗多长? 滚动训练还是固定窗? 重训频率?"
-4. **D1 语义**: "这个 model 的 theme / sub_logic / variable_classes / factor_structure 分别是?"
+4. **业务语义**: "这个 model 的 theme / sub_logic / variable_classes / factor_structure 分别是?"
    (枚举值见 `agent/skills/factor/spec/references/semantics_vocab.md`)
 5. **peer 期望**: "你期望相对 source factors top-3 的 peer_delta_ic_top3[1] / [5] / [21] 各多少? (低于此值则 align FAIL)"
 
@@ -66,7 +66,7 @@ skip-allowed: false
 - ❌ scorer_hint 写 "custom" 但不在 §3 给出公式 — 必须明确组合规则
 - ❌ 训练窗 / 评估窗时间交叉 — 前视风险
 - ❌ peer_delta_ic_top3 期望不写 — align skill 无锚点可验, hard gate 失效
-- ❌ D1 语义任一字段空 — **M2 D5 起 FAIL 阻塞** (model 域独有强制, 用于约束 model 探索过程; factor 域无此要求)
+- ❌ 业务语义任一字段空 — **FAIL 阻塞** (model 域独有强制, 用于约束 model 探索过程; factor 域无此要求)
 
 ## §4 输出
 

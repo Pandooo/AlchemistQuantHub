@@ -83,12 +83,6 @@ ls model/standard/*/$NAME/v*/MANIFEST.json 2>/dev/null && echo "[ ✓ standard ]
 ls .data/experience/model/*/$NAME.md 2>/dev/null && echo "[ ✓ experience ]"
 ```
 
-## 当前已知 model
-
-| model_code | layer | status |
-|---|---|---|
-| example_linear_combo | research | demo (D5 端到端示例, 不入 standard) |
-
 ## 反模式
 
 - ❌ 跳过 align 直接 standard — hard gate

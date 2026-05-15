@@ -1,11 +1,11 @@
-# SPEC — example_linear_combo (示例 model, 不入 standard)
+# SPEC — example_linear_combo (示例 model)
 
-> **status**: D5 端到端 demo, 仅用于验证 model 域骨架可走通; 不期望真正 align PASS.
-> **beta**: 接口可能变, 本 SPEC 为示意.
+> 示例 model — 演示 model 域 SPEC 形态与端到端流程; 不期望入 standard 库.
 
 ## §0 来源
 
-D5 起步切片端到端示例. 不复现具体研报, 用 2 个常见因子做 linear 等权组合.
+示例性自研, 不复现具体研报. 用 2 个常见因子做 linear 等权组合, 演示 model 域
+"因子集 + 组合算法 + 训练 / 评估窗 + 业务语义" 的完整 SPEC 形态.
 
 ## §1 经济逻辑
 
@@ -22,9 +22,9 @@ D5 起步切片端到端示例. 不复现具体研报, 用 2 个常见因子做 
 - category: `equity_alpha`
 - market: `cn_eq`
 - frequency: `daily`
-- description: `D5 端到端示例 — MOM_20 + (-VOL_60) 等权 linear`
+- description: `示例 — MOM_20 + (-VOL_60) 等权 linear`
 
-## §2.2 D1 业务语义
+## §2.2 业务语义
 
 - theme: `momentum_x_volatility`
 - sub_logic: `cross_factor_combo`
@@ -49,15 +49,13 @@ D5 起步切片端到端示例. 不复现具体研报, 用 2 个常见因子做 
 - horizons: (1, 5, 21)
 - 滚动训练: 否 (固定窗示意)
 
-### §4.3 锚点期望 (示意, 不强校验)
+### §4.3 锚点期望
 
 | h | peer_delta_ic_top3 期望 | 偏差容忍 |
 |---|---|---|
 | 1 | ≥ 0.005 | ±50% |
 | 5 | ≥ 0.008 | ±30% |
 | 21 | ≥ 0.010 | ±20% |
-
-> demo 性质 — 实际数值取决于 D6 真实 IC 计算, D5 evaluate 返回 NaN, align 跳过比对.
 
 ## §5 raw matrix 依赖
 
@@ -71,7 +69,7 @@ D5 起步切片端到端示例. 不复现具体研报, 用 2 个常见因子做 
 
 ## §7 备注
 
-本 SPEC 用于 D5 端到端冒烟, 不入 standard 库. 实际入库 model 需:
+实际入 standard 库需:
 1. SPEC §3 source_factors 版本号锁定到 standard (e.g. MOM_20:v2)
-2. align hard gate PASS (D6 接入真实评估后)
+2. align hard gate PASS
 3. peer_delta_ic_top3 真实 > 期望

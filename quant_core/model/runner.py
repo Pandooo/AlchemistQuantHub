@@ -1,4 +1,4 @@
-"""ModelRunner — model 标准计算器 (M2 D5 起步切片, beta).
+"""ModelRunner — model 标准计算器 (beta).
 
 P1: deterministic 计算落点; LLM 不直接做 model 训练 / 评估, 必走此 runner.
 
@@ -6,15 +6,13 @@ P1: deterministic 计算落点; LLM 不直接做 model 训练 / 评估, 必走�
 1. _materialize_factors — 加载 source factors (调 FactorRegistry + FactorRunner)
 2. _normalize          — 按 ModelFactorDep.normalize 归一化 (zscore / rank / raw)
 3. predict             — 调用 model.predict(factors) → score df
-4. _evaluate           — 计算 IC + 相对 source factors 的 peer 增量 IC (D6 消费)
+4. _evaluate           — 计算 IC + 相对 source factors 的 peer 增量 IC
 
-D5 起步切片实现状态:
-- predict() stage 完整 (走 model.predict)
-- _materialize_factors / _normalize / _evaluate 当前 placeholder, 待 D6 接入真实
-  FactorRunner / scorer.transform / scorer.ic_score (沙箱缺 pandas, 完整运行验证留到本地)
-
-任何 placeholder stage 在被调用时返回空字典 + ModelResult.metrics 标 d5_skeleton=True,
-不抛异常, 保证骨架可冒烟.
+实现状态 (见 quant_core/model/README.md "ModelRunner stage 实现状态"):
+- predict() 完整 (走 model.predict)
+- _materialize_factors / _normalize / _evaluate 接口已稳定, 内部尚未接入真实
+  FactorRunner / scorer.transform / scorer.ic_score; 未实现 stage 返回空字典 +
+  ModelResult.metrics 标 unimplemented=True, 不抛异常, 保证骨架可冒烟.
 """
 
 from __future__ import annotations
@@ -47,7 +45,7 @@ class ModelRunner:
 
     # ── stage 1: 加载 source factors ────────────────────────────────────────
     def _materialize_factors(self, start: str, end: str) -> dict[str, Any]:
-        """D5 占位 — D6 接入:
+        """加载 source factors. 未实现 — 后续接入:
             for dep in self.model_class.factor_dependencies:
                 fc = FactorRegistry().load(dep.factor_code, dep.factor_version or "latest")
                 result = FactorRunner(fc).run(start, end)
@@ -59,9 +57,8 @@ class ModelRunner:
     def _normalize(
         self, factor_values: dict[str, Any], model: BaseModel
     ) -> dict[str, Any]:
-        """D5 占位 — D6 接 quant_core.scorer.transform.
+        """按 ModelFactorDep.normalize 归一化. 未实现 — 后续接 quant_core.scorer.transform:
 
-        规则 (D6 实现):
         - zscore: (x - x.mean(axis=1)) / x.std(axis=1)
         - rank:   x.rank(axis=1, pct=True)
         - raw:    不变
@@ -77,9 +74,9 @@ class ModelRunner:
         start: str,
         end: str,
     ) -> ModelResult:
-        """D5 占位 — D6 接 quant_core.scorer.ic_score + peer 增量计算.
+        """评估. 未实现 — 后续接 quant_core.scorer.ic_score + peer 增量计算.
 
-        peer_delta_ic_top3 算法 (D6 实现):
+        peer_delta_ic_top3 算法:
         1. 对每个 source factor 跑 ic_score → ic_source[h]
         2. 取 ic_source[h] top-3 的均值 = baseline_ic[h]
         3. peer_delta_ic_top3[h] = ic_model[h] - baseline_ic[h]
@@ -93,7 +90,7 @@ class ModelRunner:
             annualized_icir={h: float("nan") for h in horizons},
             peer_delta_ic_top3={h: float("nan") for h in horizons},
             metrics={
-                "d5_skeleton": True,
+                "unimplemented": True,
                 "evaluator": "placeholder",
                 "start": start,
                 "end": end,

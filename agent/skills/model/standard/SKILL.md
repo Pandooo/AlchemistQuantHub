@@ -24,7 +24,7 @@ skip-allowed: false  # 入库流程不可省
 | 层 | 工具 | 阻塞条件 |
 |---|---|---|
 | 1. 代码合规 | `validate_model(cls)` FAIL 级 | 8 metadata + factor_deps≥1 + predict 重载 任一 FAIL |
-| 1. 代码合规 | `validate_model_warnings(cls)` WARN 级 | M2 D5: WARN 不阻塞但需用户 AskUserQuestion 确认; schema 1.1.0+: 升 FAIL |
+| 1. 代码合规 | `validate_model_warnings(cls)` WARN 级 | 不阻塞但需 AskUserQuestion 确认 |
 | 2. 业务对齐 | `ALIGN_REPORT.md` 状态 | 任一类别 FAIL |
 | 2. 业务对齐 | source_factors 版本固定到 standard | 引用 research factor 直接 FAIL |
 

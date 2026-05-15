@@ -1,10 +1,10 @@
 """ModelResult — ModelRunner 输出 (类比 FactorResult).
 
 新增字段 (相对 FactorResult):
-- source_factor_values: 训练 / 预测用的 source factor 值, 供 D6 评估卡片复算 peer 增量 IC
-- peer_delta_ic_top3: 相对 source factors top-3 的 IC 增量 (M2 D5 占位 NaN, D6 接入)
+- source_factor_values: 训练 / 预测用的 source factor 值, 供 model-evaluate 复算 peer 增量 IC
+- peer_delta_ic_top3: 相对 source factors top-3 的 IC 增量
 
-beta — 接口未稳定 (model/README.md).
+beta — 接口未稳定 (见 model/README.md).
 """
 
 from __future__ import annotations

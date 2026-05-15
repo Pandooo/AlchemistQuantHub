@@ -2,12 +2,12 @@
 
 校验返回 (is_valid: bool, errors: list[str]).
 
-FAIL 级 (M2 D5, 阻塞 standard 入库):
+FAIL 级 (阻塞 standard 入库):
 - 8 个 metadata 字段非空 (model_code/model_name/author/version/category/market/frequency/description)
 - factor_dependencies 至少 1 个 (model 必须依赖至少 1 个 factor)
 - predict 已重载 (非 BaseModel.predict 默认实现)
-- **D1 业务语义 4 字段全部非空** (theme / sub_logic / variable_classes / factor_structure)
-  — 用户 2026-05-15 review 决策: D1 是 model 域独有强约束, 不下沉到 factor; model 入库 hard gate.
+- **业务语义 4 字段全部非空** (theme / sub_logic / variable_classes / factor_structure)
+  — model 域独有 hard gate, factor 域不引入.
 
 WARN 级 (不阻塞):
 - hyperparameters 为空 dict (允许, 但提醒训练 skill 应回写)
@@ -52,17 +52,17 @@ def validate_model(model_class: type[BaseModel]) -> tuple[bool, list[str]]:
             f"收到 {type(model_class.factor_dependencies).__name__}"
         )
 
-    # D1 业务语义 — model 域独有强制 (factor 域不要求, 见 model/README.md "已知耦合问题")
+    # 业务语义 — model 域独有强制 (factor 域不引入)
     for field in ("theme", "sub_logic", "factor_structure"):
         if not getattr(model_class, field, ""):
             errors.append(
-                f"{cls_name}.{field} 必填 (D1 业务语义 — model 独有强约束, "
+                f"{cls_name}.{field} 必填 (业务语义 — model 独有强约束, "
                 f"用于约束 model 探索过程 + 经验前视检索)"
             )
     if not model_class.variable_classes:
         errors.append(
             f"{cls_name}.variable_classes 必填且非空 tuple "
-            f"(D1 业务语义 — 标注 model 消费的变量类别, e.g. ('price', 'volume'))"
+            f"(业务语义 — 标注 model 消费的变量类别, e.g. ('price', 'volume'))"
         )
 
     return (not errors), errors

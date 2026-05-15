@@ -1,12 +1,12 @@
-# agent/skills/model — model 域 skill 集合 (M2 D5 起步切片, beta)
+# agent/skills/model — model 域 skill 集合 (beta)
 
-> **beta 试验产品**, 接口未稳定不承诺向回兼容. 详见 `model/README.md` 与 `CLAUDE.md` "beta 试验产品" 段.
+> beta — 接口未稳定不承诺向回兼容. 详见 `model/README.md`.
 
 ## skill 矩阵 (与 factor / strategy 同构)
 
 | Phase | skill | 落点 | 与 quant_core.model 对齐 |
 |---|---|---|---|
-| 1 | spec | `model/research/{user}/{name}/SPEC.md` | BaseModel 8 metadata + factor_dependencies + D1 4 字段 |
+| 1 | spec | `model/research/{user}/{name}/SPEC.md` | BaseModel 8 metadata + factor_dependencies + 业务语义 4 字段 |
 | 2 | construct | `model/research/{user}/{name}/exploration/model.py` | render_default_template + validate_model |
 | 3 | train | `model/research/{user}/{name}/rounds/r{N}/TRAIN_REPORT.md` + 回写 hyperparameters | quant_core.search.SearchRunner + quant_core.scorer.{Linear,Tree,NN}Scorer |
 | 4 | evaluate | `rounds/r{N}/EVAL_REPORT.md` | ModelRunner.run() + peer_delta_ic_top3 计算 |

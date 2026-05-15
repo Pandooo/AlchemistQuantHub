@@ -23,10 +23,10 @@ skip-allowed: false
 
 | 评估指标 | 计算 | 来源 |
 |---|---|---|
-| `ic[h]` | `quant_core.scorer.ic_score(model.scores, returns_h)` (D6 接入) | scorer.ic_scorer |
+| `ic[h]` | `quant_core.scorer.ic_score(model.scores, returns_h)` | scorer.ic_scorer |
 | `ir[h]` / `annualized_icir[h]` | `quant_core.scorer.ir_score(ic_series_h)` | scorer.ir_scorer |
-| `peer_delta_ic_top3[h]` | model.ic[h].ic_mean − mean(top3 source factor.ic[h].ic_mean) | **本 skill 自定义** (D6 接入) |
-| `coverage_series` | model.scores.notna().mean(axis=1) | ModelRunner._evaluate (D6) |
+| `peer_delta_ic_top3[h]` | model.ic[h].ic_mean − mean(top3 source factor.ic[h].ic_mean) | **本 skill 自定义** |
+| `coverage_series` | model.scores.notna().mean(axis=1) | ModelRunner._evaluate |
 
 **peer_delta_ic_top3 算法** (model 入 standard 的硬指标):
 ```
@@ -43,7 +43,7 @@ skip-allowed: false
 
 1. **加载 model_class + SPEC + train 产物 (hyperparameters)**: `load_model_class` + Read SPEC + Read hyperparameters.json
 2. **跑 ModelRunner.run(eval_start, eval_end, horizons)** → ModelResult
-3. **算 peer_delta_ic_top3** (D6 接入; D5 placeholder 返回 NaN)
+3. **算 peer_delta_ic_top3**
 4. **落 EVAL_REPORT.md + eval_metrics.json**:
    ```
    EVAL_REPORT.md
@@ -54,20 +54,14 @@ skip-allowed: false
    └── 与 SPEC §4.3 锚点对比 (差距百分比, 用于 align skill)
    ```
 
-## §2 D5 状态
-
-- ModelRunner.run() 4 stage 骨架就位; predict stage 完整 (走 model.predict)
-- materialize / normalize / evaluate stage 当前 placeholder, 待 D6 接入
-- D5 evaluate skill 可走通 "加载 / 跑 placeholder runner / 落 EVAL_REPORT 骨架 (NaN)", D6 起出真实数值
-
-## §3 反模式
+## §2 反模式
 
 - ❌ 评估窗与训练窗交叉 — 前视风险, train skill 应已防住, evaluate 再校验一次
 - ❌ peer_delta_ic_top3 不算 — model 入 standard 的核心指标缺失
 - ❌ horizons 与 SPEC §4 不一致 — 锚点对账失效
 - ❌ EVAL_REPORT 不落原始 ic_source 拆解 — peer_delta 不可复算, align 不能审计
 
-## §4 输出
+## §3 输出
 
 - `rounds/r{N}/EVAL_REPORT.md`
 - `rounds/r{N}/results/eval_metrics.json`

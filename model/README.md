@@ -1,12 +1,11 @@
-# ⑦ model 模块 (model/) — beta 试验产品
+# ⑦ model 模块 (model/) — beta
 
-> **status**: M2 起步切片 — D5 顶层域 + quant_core/model + auto-model plugin 落地中
-> **接口未稳定 / 不承诺向回兼容**, beta 模块的 P0/P1 改动需额外问号询问用户
+> beta — 接口未稳定, 不承诺向回兼容. 任何 P0/P1 改动需额外询问用户.
 
 ## 用途
 
 model 是 **因子组合层** — 把多个 BaseFactor (来自 `factor/standard/`) 通过线性 / 树 / NN /
-搜索算法组合成"资产打分器", 输出 `T×N` score matrix 供 strategy 消费。
+搜索算法组合成 "资产打分器", 输出 `T×N` score matrix 供 strategy 消费.
 
 ```
 factor/standard/ ──N──→  model/  ──1──→  strategy/ (用 score 替代单因子排序)
@@ -66,7 +65,7 @@ model/
 ## research/<user>/<name>/ 内部结构 (强制)
 
 与 factor/research, strategy/research 完全同构 (SPEC + rounds + exploration), 便于
-agent 复用脚手架。 不同点: rounds 内 `BACKTEST_REPORT.md` 改名 `TRAIN_REPORT.md` +
+agent 复用脚手架. 不同点: rounds 内 `BACKTEST_REPORT.md` 改名 `TRAIN_REPORT.md` +
 新增 `EVAL_REPORT.md` (含 peer 增量 IC).
 
 ## standard/<cat>/<name>/v{N}/ 结构 (强制)
@@ -86,8 +85,15 @@ agent 复用脚手架。 不同点: rounds 内 `BACKTEST_REPORT.md` 改名 `TRAI
 | 模型类型定义 | `quant_core.model.legacy.BaseModel` (类属性 + ModelDependency + predict(data)) |
 | 模型计算 | `quant_core.model.runner.ModelRunner.run(start, end, horizons)` |
 | 模型注册 | `quant_core.model.registry.ModelRegistry` |
-| 搜索空间生成 | `quant_core.search.SearchSpace.from_catalog(operators=...)` (D4) |
+| 搜索空间生成 | `quant_core.search.SearchSpace.from_catalog(operators=...)` |
 | 评估 | `quant_core.scorer` (复用) + `quant_core.model.runner` 提供 peer 增量 IC |
+
+## 业务语义 (model 域独有强约束)
+
+`BaseModel` 4 字段 (`theme` / `sub_logic` / `variable_classes` / `factor_structure`)
+由 `validate_model` **FAIL 级** 强制非空, 用于约束 model 探索过程 + 经验前视检索
+(相同主题去重 / peer 增量 IC baseline 对比). **factor 域不引入** 此 4 字段; factor
+SPEC header 仅一行 "风格预分类" 自由填写元信息.
 
 ## ★ 反模式
 
@@ -95,20 +101,4 @@ agent 复用脚手架。 不同点: rounds 内 `BACKTEST_REPORT.md` 改名 `TRAI
 - ❌ 把 model 当 strategy 写选股逻辑 (model 只输出 score, 不做 weight allocation)
 - ❌ 跳过 align 直接 standard (与 factor/strategy 一致, hard gate)
 - ❌ standard 入库不补 source_factors 列表 (做不到与 factor pool 联动)
-
-## D1 业务语义边界 (已 review, 2026-05-15)
-
-D1 业务语义 4 字段 (theme / sub_logic / variable_classes / factor_structure) 已划定为
-**model 域独有强约束**, factor 域不引入:
-
-- ✅ **model 域**: `BaseModel` 4 字段 + `validate_model` FAIL 级阻塞 (hard gate, model
-  standard 入库前必填非空) — 用于约束 model 探索过程 + 经验前视检索 (相同主题去重 /
-  peer 增量 IC baseline 对比)
-- ❌ **factor 域**: 不引入 D1 字段; `factor/SPEC.md` header 可选填一行"风格预分类"
-  作为元信息 (不校验不词表, 见 `agent/skills/factor/spec/templates/spec_header.md`),
-  与 model 域 D1 强语义解耦
-
-历史: D1 初次落地 (commit 2b4d88a) 同时入侵 factor-spec / BaseFactor / factor-standard,
-经用户 review 判定越界, 已 revert (commit f05a391). 同期撤回的还有 D3 算子参数化层
-(commit 4fd4c2f → revert c7b33aa), 因参数空间搜索是 model 域独有 (放 model-train
-+ quant_core/search), factor 算子按 SPEC 配置确定参数即可.
+- ❌ 把业务语义 4 字段 / 参数空间搜索能力下沉到 factor 域 (model 独有边界)

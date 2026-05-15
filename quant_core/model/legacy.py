@@ -1,4 +1,4 @@
-"""BaseModel — AQH model 唯一声明范式 (M2 D5 起步切片, beta).
+"""BaseModel — AQH model 唯一声明范式 (beta).
 
 风格:
     class MyModel(BaseModel):
@@ -16,8 +16,6 @@
 
 P1: model.py 内只声明 + 实现 predict, **不在 model.py 内做训练**. 训练参数估计
 由 model-train skill 编排, 训完回写 hyperparameters 类属性, 再由 predict 消费.
-
-beta — 接口未稳定, 详见 model/README.md "已知耦合问题".
 """
 
 from __future__ import annotations
@@ -59,7 +57,7 @@ class ModelMetadata:
     description: str
     origin: str = "factor_combo"  # factor_combo | hybrid (含 raw matrix 直接消费)
     scorer_hint: str = "custom"   # 提示 scorer 类型: linear/tree/nn/combine/custom
-    # D1 业务语义 (model 在 standard 入库时强制非空, 与 factor schema 1.1.0+ 同步)
+    # 业务语义 (model 域独有强约束 — validate_model FAIL 级强制非空)
     theme: str = ""
     sub_logic: str = ""
     variable_classes: tuple[str, ...] = ()
@@ -83,7 +81,7 @@ class BaseModel:
     origin: str = "factor_combo"
     scorer_hint: str = "custom"
 
-    # D1 语义
+    # 业务语义 (model 域独有, validate_model FAIL 级强制)
     theme: str = ""
     sub_logic: str = ""
     variable_classes: tuple[str, ...] = ()
@@ -118,7 +116,7 @@ class BaseModel:
 
     @classmethod
     def semantics_signature(cls) -> tuple[str, str, frozenset[str], str]:
-        """与 BaseFactor.semantics_signature() 形态一致, 供 D6 model-evaluate 按主题取 peer."""
+        """4 字段签名 — 供 model-evaluate 按主题取 peer / model-experience 前视检索."""
         return (
             cls.theme,
             cls.sub_logic,

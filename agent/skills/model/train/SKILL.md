@@ -32,15 +32,15 @@ agent 只编排 (选 scorer / 划分窗口 / 跑 SearchRunner), 不直接做拟�
 | §3 scorer_hint=nn | `quant_core.scorer.NNScorer` | MLP / Transformer |
 | §3 scorer_hint=combine | `quant_core.scorer.CombineScorer` | 多 scorer 融合 |
 | §3 scorer_hint=custom | (model.py predict 内置, train 仅扫超参) | 不调 scorer |
-| §3 超参搜索空间 | `quant_core.search.SearchSpace` (D4) + `GridSearch.iterate` | grid / (D6+ random/bayes) 笛卡尔枚举 |
-| §4 训练窗 | `ModelRunner._materialize_factors(start, end)` (D6 接入) | 限定 train 段 factor_values |
+| §3 超参搜索空间 | `quant_core.search.SearchSpace` + `GridSearch.iterate` | 笛卡尔枚举 (后续可扩 random / bayes) |
+| §4 训练窗 | `ModelRunner._materialize_factors(start, end)` | 限定 train 段 factor_values |
 
 ## §1 流程 (5 步)
 
 1. **加载 model_class + SPEC**: `load_model_class(...)` + Read `SPEC.md`
 2. **划分训练窗 / 评估窗**: 按 SPEC §4 划分; 严格不交叉防前视
-3. **加载 source factors (训练窗段)**: D5 占位; D6 接 `FactorRegistry.load(dep.factor_code).run(train_start, train_end)`
-4. **跑 scorer fit + 超参搜索** (D5 占位, D6 接入):
+3. **加载 source factors (训练窗段)**: 调 `FactorRegistry.load(dep.factor_code).run(train_start, train_end)`
+4. **跑 scorer fit + 超参搜索**:
    ```python
    from quant_core.scorer import LinearScorer  # 或 Tree/NN/Combine
    from quant_core.search import SearchSpace, GridSearch, SearchRunner
@@ -56,20 +56,14 @@ agent 只编排 (选 scorer / 划分窗口 / 跑 SearchRunner), 不直接做拟�
    + 落 `rounds/r{N}/TRAIN_REPORT.md` (训练日志 + best 参数 + 训练窗 IC) +
    `rounds/r{N}/results/hyperparameters.json`
 
-## §2 D5 状态
-
-- 框架就位: SearchSpace (D4) + ModelRunner placeholder (D5) 已可冒烟
-- **scorer 真实 fit 待 D6 接入** (依赖 pandas / 真实因子矩阵)
-- 当前 train skill 可走通 "加载 / 校验 / 划分 / 占位 fit / 落 TRAIN_REPORT 骨架", 不输出真实参数
-
-## §3 反模式
+## §2 反模式
 
 - ❌ 训练窗 ⊋ 评估窗 — 前视风险
 - ❌ 在 model.py 内做训练 — 必须放本 skill, 训完回写 hyperparameters
 - ❌ scorer 选择与 SPEC §3 scorer_hint 不一致 — SPEC 是合约文件
 - ❌ 不落 TRAIN_REPORT — backward 飞轮 (experience skill) 无据可循
 
-## §4 输出
+## §3 输出
 
 - `rounds/r{N}/TRAIN_REPORT.md`
 - `rounds/r{N}/results/hyperparameters.json`

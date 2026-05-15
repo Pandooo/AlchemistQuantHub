@@ -28,7 +28,7 @@ class {class_name}(BaseModel):
     origin = "{origin}"
     scorer_hint = "{scorer_hint}"
 
-    # D1 业务语义 (model 入 standard 时强制非空)
+    # 业务语义 (model 入 standard 时强制非空)
     theme = "{theme}"
     sub_logic = "{sub_logic}"
     variable_classes = ()

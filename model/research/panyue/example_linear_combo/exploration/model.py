@@ -1,4 +1,4 @@
-"""example_linear_combo — D5 端到端示例 model (不入 standard).
+"""example_linear_combo — 示例 model.
 
 origin: factor_combo
 scorer_hint: linear
@@ -19,11 +19,11 @@ class ExampleLinearCombo(BaseModel):
     category = "equity_alpha"
     market = "cn_eq"
     frequency = "daily"
-    description = "D5 端到端示例 — MOM_20 + (-VOL_60) 等权 linear"
+    description = "示例 — MOM_20 + (-VOL_60) 等权 linear"
     origin = "factor_combo"
     scorer_hint = "linear"
 
-    # D1 业务语义
+    # 业务语义
     theme = "momentum_x_volatility"
     sub_logic = "cross_factor_combo"
     variable_classes = ("price",)

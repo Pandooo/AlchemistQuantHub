@@ -22,7 +22,7 @@ skip-allowed: false
 | SPEC 字段 | render_default_template kwarg | model.py 输出 |
 |---|---|---|
 | §2.1 header 8 字段 | `model_code / model_name / author / version / category / market / frequency / description` | 类属性 |
-| §2.2 D1 语义 | `theme / sub_logic / factor_structure` (variable_classes 由 agent 读 SPEC §2.2 转 tuple) | 类属性 |
+| §2.2 业务语义 | `theme / sub_logic / factor_structure` (variable_classes 由 agent 读 SPEC §2.2 转 tuple) | 类属性 |
 | §3 因子集 | (template 内 `factor_dependencies = (...)` 块 — 必须 agent 据 SPEC §3 改写) | tuple[ModelFactorDep] |
 | §3 scorer_hint | `scorer_hint` | 类属性 |
 | §3 组合规则 (custom) | (predict 函数体 — agent 据 SPEC §3 公式改写) | predict() 实现 |

@@ -1,4 +1,4 @@
-"""quant_core.model — model 计算 + 编排核心 (M2 D5 起步切片, beta).
+"""quant_core.model — model 计算 + 编排核心 (beta).
 
 P1: 唯一计算落点 (LLM 不直接做 model 训练 / 评估).
 P5: research / standard 两层分离.
@@ -11,7 +11,7 @@ P5: research / standard 两层分离.
 - validate_model / validate_model_warnings: 静态合规校验 (FAIL + WARN 级)
 - DEFAULT_MODEL_TEMPLATE / render_default_template: model-construct skill 渲染 model.py 用
 
-beta — 接口未稳定. 详见 quant_core/model/README.md, model/README.md, CLAUDE.md beta 段.
+beta — 接口未稳定. 详见 quant_core/model/README.md, model/README.md.
 """
 
 from quant_core.model.legacy import BaseModel, ModelFactorDep, ModelMetadata

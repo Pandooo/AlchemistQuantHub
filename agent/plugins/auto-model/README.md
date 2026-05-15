@@ -1,7 +1,6 @@
-# Plugin: auto-model (M2 D5 起步切片, beta)
+# Plugin: auto-model (beta)
 
-> **beta 试验产品**, 接口未稳定不承诺向回兼容. 详见 `model/README.md` 与 `CLAUDE.md` "beta 试验产品" 段.
-> beta 模块的任何 P0/P1 改动需额外加问号询问用户, 不自动推 forward.
+> beta — 接口未稳定, 不承诺向回兼容. 任何 P0/P1 改动需额外询问用户.
 
 ## 用途
 
@@ -20,7 +19,7 @@ auto-model/
 
 | Phase | skill | 说明 |
 |---|---|---|
-| 1 | spec | SPEC.md ↔ BaseModel 字段 + D1 4 字段强对齐 |
+| 1 | spec | SPEC.md ↔ BaseModel 字段 + 业务语义 4 字段强对齐 |
 | 2 | construct | render_default_template + validate_model FAIL/WARN |
 | 3 | train | quant_core.scorer + quant_core.search SearchRunner 估超参 |
 | 4 | evaluate | ModelRunner.run + peer_delta_ic_top3 (核心硬指标) |
@@ -37,6 +36,8 @@ auto-model/
 | 训练 | 无 | 无 | **有** (model-train skill) |
 | 主评估 | IC + IR | nav + sharpe + drawdown | **peer_delta_ic_top3** |
 | ops skill | 有 | 无 | 无 (用 quant_core.scorer) |
+| 业务语义 4 字段 | 无 (SPEC header 一行自由填写) | 无 | **强制** (validate_model FAIL) |
+| 参数空间搜索 | 无 | 无 | **独有** (model-train + quant_core/search) |
 
 ## 三步飞轮
 
@@ -46,18 +47,3 @@ spec → construct → train → evaluate ─┐
                                       ↓                        ↓
                                   experience ←─── pool 增量反馈
 ```
-
-## 状态
-
-M2 D5 起步切片:
-- ✅ quant_core/model 核心骨架
-- ✅ agent/skills/model 7 skill 文档
-- ✅ 1 个端到端示例 (model/research/panyue/example_linear_combo)
-- ⏳ ModelRunner 4 stage 中 3 stage placeholder, 待 D6 接入 FactorRunner / scorer.ic_score
-
-## D1 业务语义边界 (已 review, 2026-05-15)
-
-D1 4 字段 (theme / sub_logic / variable_classes / factor_structure) 已划定为
-**model 域独有强约束** (`validate_model` FAIL 级 hard gate). factor 域不引入 —
-factor SPEC header 仅保留一行"风格预分类" 自由填写元信息. 详见 `model/README.md`
-"D1 业务语义边界" 段.
