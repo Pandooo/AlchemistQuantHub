@@ -27,6 +27,20 @@ skip-allowed: false
 | §3 scorer_hint | `scorer_hint` | 类属性 |
 | §3 组合规则 (custom) | (predict 函数体 — agent 据 SPEC §3 公式改写) | predict() 实现 |
 
+## §0.5 经验辅助 (CP 失败时调)
+
+CP0/CP1/CP2 失败 (尤其 CP2 predict 5-bar smoke) 时, 优先扫同主题 model 的失败经验:
+
+```bash
+PYTHONPATH=. .venv/bin/python3 agent/skills/model/experience/scripts/retrieve_experience.py \
+    --phase construct \
+    --theme {SPEC §2.2 theme} \
+    --keywords "{当前 CP 失败关键词}, predict_error / shape_mismatch / ..." \
+    --top-k 3
+```
+
+命中 → 应用历史教训; 未命中 → AskUser 决策.
+
 ## §1 流程 (2 步, 走 CLI)
 
 **Step 1 — 渲染 model.py** (`scripts/scaffold_model.py`):

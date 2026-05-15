@@ -18,6 +18,23 @@ skip-allowed: false  # standard 入库 hard gate
 
 逐项对照 SPEC.md 与 model.py / TRAIN_REPORT / EVAL_REPORT, 任一 FAIL 阻塞 standard.
 
+## §-2 经验后视检索 (align 之后, standard 之前)
+
+align hard gate PASS (或 FAIL 后准备重训) 时, 扫同主题 peer 增量 IC 经验, 帮助:
+- PASS 时: 与 peer 对比, 评估本 model 在主题分位中的位置
+- FAIL 时: 查 peer 的成功路径, 借鉴超参 / 因子集 / scorer 选择
+
+```bash
+PYTHONPATH=. .venv/bin/python3 agent/skills/model/experience/scripts/retrieve_experience.py \
+    --phase align \
+    --theme {SPEC §2.2 theme} \
+    --sub-logic {SPEC §2.2 sub_logic} \
+    --keywords "peer_delta_ic_top3, {scorer_hint}, {actual peer_delta 值附近}" \
+    --top-k 5
+```
+
+将结果摘要写入 ALIGN_REPORT.md 末尾 (run_align.py 当前不自动追加, 后续可集成).
+
 ## §-1 执行入口 (一键)
 
 ```bash

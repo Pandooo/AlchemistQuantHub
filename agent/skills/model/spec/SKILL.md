@@ -22,6 +22,27 @@ skip-allowed: false
 - 训练窗 + 评估窗
 - 业务语义 4 字段 (model 入 standard 时强制非空)
 
+## §-2 历史经验前视检索 (写 SPEC 前调)
+
+在 SPEC §2.2 业务语义 (theme / sub_logic) 初步确定后, **强制**先扫一遍同主题已有 model
+经验, 防重复造 / 借鉴历史教训:
+
+```bash
+PYTHONPATH=. .venv/bin/python3 agent/skills/model/experience/scripts/retrieve_experience.py \
+    --phase spec \
+    --theme {momentum/value/...} \
+    --sub-logic {trend/cross_factor_combo/...} \
+    --keywords "{候选 source factor codes}, {scorer_hint}" \
+    --top-k 5
+```
+
+处理:
+- 命中 (n_hits > 0) → 阅读 top hits 的 excerpt, 把"成功经验 / 失败经验 / 警示" 同步到 SPEC §1 经济逻辑或 §3.2 反面声明
+- 未命中 → 注明 "无历史经验" 即可, 继续写 SPEC
+
+底座: `quant_core.experience.ExperienceRetriever(domain='model')` — 跨 user 检索
+`.data/experience/model/*/entries/` 与 `.data/experience/model/*/models/` 下经验笔记.
+
 ## §-1 模板 + 词表 + 校验工具
 
 | 资产 | 位置 | 用途 |
