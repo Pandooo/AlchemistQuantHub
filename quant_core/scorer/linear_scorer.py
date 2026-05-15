@@ -74,3 +74,57 @@ class LinearScorer:
         names = self._factor_names
         x = pd.concat([factors_at_t[n] for n in names], axis=1, keys=names)
         return x.dot(self._last_coef.reindex(names).fillna(0))
+
+    def score_panel(
+        self,
+        factors: dict[str, pd.DataFrame],
+        *,
+        coef_mode: str = "last",
+    ) -> pd.DataFrame:
+        """T×N 面板打分, 供 model 域 ModelRunner / 评估卡片复用.
+
+        coef_mode:
+        - "last": 用 self._last_coef (训练后最新一组 coef) 静态打分
+        - "walk_forward": 每日 t 用 coef_history.shift(1)[t] (t 前一日 coef) 打分,
+          避免未来信息 (推荐评估窗使用)
+
+        返回 T×N DataFrame, index = factors 各值共同 index, columns 共同 columns.
+        """
+        if self._last_coef is None:
+            raise RuntimeError("LinearScorer 未 fit, 无法 score_panel")
+        names = self._factor_names
+        common_idx: pd.Index | None = None
+        common_cols: pd.Index | None = None
+        for n in names:
+            df = factors[n]
+            common_idx = df.index if common_idx is None else common_idx.intersection(df.index)
+            common_cols = df.columns if common_cols is None else common_cols.intersection(df.columns)
+        common_idx = common_idx if common_idx is not None else pd.Index([])
+        common_cols = common_cols if common_cols is not None else pd.Index([])
+
+        if coef_mode == "last":
+            coef = self._last_coef.reindex(names).fillna(0.0)
+            score = pd.DataFrame(0.0, index=common_idx, columns=common_cols)
+            for n in names:
+                c = float(coef[n])
+                if c == 0.0:
+                    continue
+                score = score.add(
+                    factors[n].reindex(index=common_idx, columns=common_cols) * c,
+                    fill_value=0.0,
+                )
+            return score
+
+        if coef_mode == "walk_forward":
+            coef_lag = self.coef_history.reindex(common_idx).shift(1).ffill()
+            score = pd.DataFrame(0.0, index=common_idx, columns=common_cols)
+            for n in names:
+                if n not in coef_lag.columns:
+                    continue
+                weighted = factors[n].reindex(index=common_idx, columns=common_cols).mul(
+                    coef_lag[n].fillna(0.0), axis=0
+                )
+                score = score.add(weighted, fill_value=0.0)
+            return score
+
+        raise ValueError(f"coef_mode={coef_mode!r} 不支持, 用 'last' 或 'walk_forward'")

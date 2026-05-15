@@ -14,6 +14,7 @@ P5: research / standard 两层分离.
 beta — 接口未稳定. 详见 quant_core/model/README.md, model/README.md.
 """
 
+from quant_core.model.hyperparameters import read_hyperparameters, write_hyperparameters
 from quant_core.model.legacy import BaseModel, ModelFactorDep, ModelMetadata
 from quant_core.model.registry import ModelEntry, ModelRegistry, load_model_class
 from quant_core.model.result import ModelResult
@@ -38,4 +39,7 @@ __all__ = [
     "validate_model_warnings",
     "DEFAULT_MODEL_TEMPLATE",
     "render_default_template",
+    # hyperparameters 改写工具 (AST)
+    "read_hyperparameters",
+    "write_hyperparameters",
 ]

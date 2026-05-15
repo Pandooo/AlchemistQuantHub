@@ -1,23 +1,26 @@
-# 示例 search space — model-train 超参枚举
+# 示例 search space — model-train scorer 超参枚举
 #
-# 约定: 每个 axis.operator = factor_code, axis.param = 'weight', values = 该 factor
-# 在 model 中的候选权重. 笛卡尔积 = 全部权重组合.
+# 约定 (与 quant_core.search.ParameterAxis 对齐):
+#   operator = scorer 类名 (LinearScorer / TreeScorer / NNScorer / CombineScorer)
+#   param    = scorer 超参名
+#   values   = 候选值列表
+#   笛卡尔积 = 全部超参组合
 #
-# 用法:
+# 用法 (linear scorer 训练):
 #   python3 agent/skills/model/train/scripts/run_train.py <model.py> \
 #       --search-space agent/skills/model/train/scripts/example_space.yaml \
-#       --train-start ... --train-end ... --output-dir ...
+#       --train-start ... --train-end ... --output-dir ... --scorer linear
 
 axes:
-  - operator: MOM_20
-    param: weight
-    values: [0.3, 0.5, 0.7]
-    default: 0.5
+  - operator: LinearScorer
+    param: ridge_alpha
+    values: [1.0e-6, 1.0e-4, 1.0e-2]
+    default: 1.0e-6
     type_hint: float
-    rationale: 短期动量加权范围
-  - operator: VOL_60
-    param: weight
-    values: [-0.7, -0.5, -0.3]
-    default: -0.5
-    type_hint: float
-    rationale: 反向波动率加权范围 (负号 = 低波偏好)
+    rationale: 共线性 fallback Ridge 正则强度 (小 → 接近 OLS, 大 → 强正则)
+  - operator: LinearScorer
+    param: use_ridge_on_collinear
+    values: [true, false]
+    default: true
+    type_hint: bool
+    rationale: 多重共线性时是否 fallback 到 Ridge

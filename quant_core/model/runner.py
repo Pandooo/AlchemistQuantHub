@@ -109,14 +109,16 @@ class ModelRunner:
     ) -> dict[str, Any]:
         if not factor_values:
             return {}
+        try:
+            from quant_core.scorer.transform import transform  # 走子模块直接 import, 避开 __init__.py numpy 依赖
+        except ImportError:
+            return factor_values  # pandas/scorer 缺失场景透传, evaluate stage 会标 unavailable
         dep_by_code = {dep.factor_code: dep for dep in model.factor_dependencies}
         out: dict[str, Any] = {}
         for code, df in factor_values.items():
             dep = dep_by_code.get(code)
-            if dep is None:
-                out[code] = df
-                continue
-            out[code] = _normalize_df(df, dep.normalize)
+            mode = dep.normalize if dep is not None else "raw"
+            out[code] = transform(df, mode)
         return out
 
     # ── stage 4: 评估 ──────────────────────────────────────────────────────
@@ -182,38 +184,26 @@ class ModelRunner:
         )
 
     def _load_returns(self, start: str, end: str, scores: Any) -> Any:
-        """从 close_field 自动加载 returns. 失败返 None."""
+        """从 close_field 自动加载 returns. 失败返 None.
+
+        走 quant_core.factor.forward_returns.compute_single_period_return —
+        与 FactorRunner / ic_score 内部使用同款 PIT 安全算法.
+        """
         try:
             from quant_core.data.adapter import MatrixAdapter
+            from quant_core.factor.forward_returns import compute_single_period_return
         except ImportError:
             return None
         try:
             close = MatrixAdapter().get_matrix(
                 self.close_field, start=start, end=end
             )
-            return close.pct_change().shift(-1)  # T+1 单期收益 (对齐 factor_t 后第一日的 ret)
+            return compute_single_period_return(close)
         except Exception:  # noqa: BLE001
             return None
 
 
 # ── helpers ─────────────────────────────────────────────────────────────────
-
-
-def _normalize_df(df: Any, mode: str) -> Any:
-    """zscore / rank / raw 截面归一化. mode='raw' 透传; 其他依赖 pandas."""
-    if mode == "raw":
-        return df
-    try:
-        import pandas as pd  # noqa: F401
-    except ImportError:
-        return df
-    if mode == "rank":
-        return df.rank(axis=1, pct=True)
-    if mode == "zscore":
-        mean = df.mean(axis=1, skipna=True)
-        std = df.std(axis=1, ddof=0, skipna=True)
-        return df.sub(mean, axis=0).div(std.replace(0, float("nan")), axis=0)
-    raise ValueError(f"未知 normalize 模式: {mode!r}")
 
 
 def _compute_peer_delta(
