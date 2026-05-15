@@ -29,7 +29,7 @@ bin/start.sh web       # 启动 Web 旁路由 (前端 :5173 + 后端 :8100)
 
 1. **探索 vs 复用** — research 层放任 agent 探索 (失败也无所谓), standard 层只保留通过审计的成熟产物
 2. **算子封装 vs 公式自由** — 算子库不是函数包, 是 markdown 公式描述; agent 看公式自己写 pandas/numpy, 数据飞轮 = 增量描述新公式
-3. **agent 自动 vs 人监督** — LLM 只判断与路由, 所有 deterministic 计算 (因子值 / IC / 优化 / 归因 / 打包) 由 quant_core runner 执行, 产物落 `.data/cache/<user>_<module>_<name>/` 可追溯
+3. **agent 自动 vs 人监督** — LLM 只判断与路由, 所有 deterministic 计算 (因子值 / IC / 优化 / 归因 / 打包) 由 quant_core runner 执行, 产物落 `.data/cache/` 下由 `settings.yaml` 派生的子目录, 可追溯
 
 > 设计目标: 研究员从"手写每根 pipeline"中解放, 把精力投到"决策与审核"; agent 在严格的目录纪律 + SPEC 对齐 + 三步飞轮约束下, 长流程自跑而不失控。
 
@@ -52,14 +52,14 @@ bin/start.sh web       # 启动 Web 旁路由 (前端 :5173 + 后端 :8100)
 .data/
 ├── raw/<source>/...                       第 1 层: 原生路径, 不可直接消费
 ├── matrix/<unique_name>.parquet + .md     第 2 层: 唯一消费入口, 5 形态强约束
-└── cache/<user>_<module>_<name>/          第 3 层: 子目录式多指标, 自由使用
+└── cache/<module-or-user-scope>/<name>/   第 3 层: 子目录式多指标, 路径由 settings/runner 派生
 ```
 
 | 层 | 命名 | 谁能写 | 谁能读 |
 |----|------|-------|-------|
 | raw | 按数据源原生路径 | data/pipeline/<source>/ 接入脚本 | 仅 adapter |
 | matrix | `<src>_<region>_<asset>_<cat>_<dt>_<ind>.parquet` + 同名 `.md` (4 节强制) | quant_core.data.adapter.raw_to_matrix | 因子 / 策略 / Web / agent |
-| cache | `<user>_<module>_<name>/<indicator>.parquet` + `meta.md` | quant_core.data.adapter.cache_writer | 全模块 |
+| cache | standard 默认 `<module>/<style>/<name>/<indicator>.parquet`; research/临时运行可用 `<user>_<module>_<name>/<indicator>.parquet` + `meta.md` | quant_core runner / CacheWriter | 全模块 |
 
 > raw 不可被因子/策略/Web 直接消费; 所有消费必经 matrix 层 (统一格式 + 时间切分防未来信息)。
 

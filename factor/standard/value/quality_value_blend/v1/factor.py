@@ -4,25 +4,31 @@ import pandas as pd
 from quant_core.factor.legacy import BaseFactor, Dependency
 
 
+MAT_CLOSE = "gild_cn_eq_stock_quote_1d_close_price"
+MAT_TURNOVER = "ricequant_cn_eq_stock_turnover_1d_today"
+MAT_ASHARE_MV = "ricequant_cn_eq_stock_valuation_1d_a_share_market_val"
+
+
 class Factor(BaseFactor):
     factor_code = "QUALITY_VALUE_BLEND"
     factor_name = "行情融合示例因子"
     author = "lty"
-    version = "0.3.0"
+    version = "0.4.0"
     category = "VALUE"
     market = "CN_STOCK"
     frequency = "D"
-    description = "用动量、换手率和自由流通市值构造的市场风格示例因子。"
+    origin = "matrix_derived"
+    description = "用动量、换手率和流通市值构造的市场风格示例因子。"
     dependencies = (
-        Dependency("close", window=21),
-        Dependency("turnover_d", window=20),
-        Dependency("free_float_mkt_cap", window=1),
+        Dependency(MAT_CLOSE, window=21),
+        Dependency(MAT_TURNOVER, window=20),
+        Dependency(MAT_ASHARE_MV, window=1),
     )
 
     def calc(self, data):
-        close = data["close"].ffill()
-        turnover = data["turnover_d"].iloc[-20:]
-        free_float_mkt_cap = data["free_float_mkt_cap"].iloc[-1].replace(0, np.nan)
+        close = data[MAT_CLOSE].ffill()
+        turnover = data[MAT_TURNOVER].iloc[-20:]
+        free_float_mkt_cap = data[MAT_ASHARE_MV].iloc[-1].replace(0, np.nan)
 
         momentum = close.pct_change(periods=20, fill_method=None).iloc[-1]
         turnover_valid = turnover.notna().sum(axis=0)

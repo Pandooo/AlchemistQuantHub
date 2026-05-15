@@ -2,8 +2,8 @@
 
 支持 cache → 因子 → cache 多层依赖, 但禁止循环 (自己输入依赖自己输出)。
 
-合约: 任何 factor skill 在 SKILL.md frontmatter 声明 data_env (含 matrix_inputs / cache_inputs / cache_outputs);
-auto_factor plugin 在 forward 前用本模块构图 + DFS cycle 检测 + 拓扑排序。
+合约: standard 因子以 MANIFEST.json 的 matrix_inputs / upstream_factor_codes
+作为依赖事实源; 历史 SPEC.md data_env 仅作为 legacy fallback.
 
 接口:
     g = FactorDependencyGraph()
@@ -16,6 +16,8 @@ auto_factor plugin 在 forward 前用本模块构图 + DFS cycle 检测 + 拓扑
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import json
+from pathlib import Path
 from typing import Iterable
 
 
@@ -48,6 +50,7 @@ class CacheRef:
 @dataclass
 class FactorNode:
     factor_code: str
+    factor_inputs: list[str] = field(default_factory=list)
     cache_inputs: list[CacheRef] = field(default_factory=list)
     cache_outputs: list[CacheRef] = field(default_factory=list)
     matrix_inputs: list[str] = field(default_factory=list)  # field_code list
@@ -81,6 +84,7 @@ class FactorDependencyGraph:
             raise FactorDAGError(f"factor {factor_code} 已注册")
         node = FactorNode(
             factor_code=factor_code,
+            factor_inputs=[],
             cache_inputs=[CacheRef.from_tuple(t) for t in (cache_inputs or [])],
             cache_outputs=[CacheRef.from_tuple(t) for t in (cache_outputs or [])],
             matrix_inputs=list(matrix_inputs or []),
@@ -110,6 +114,7 @@ class FactorDependencyGraph:
             return []
         node = self.nodes[factor_code]
         deps: list[str] = []
+        deps.extend(node.factor_inputs)
         for in_path in node.all_input_paths():
             owner = self._path_owner.get(in_path)
             if owner and owner != factor_code:
@@ -235,6 +240,56 @@ def parse_factor_spec_data_env(spec_md_path: str) -> dict:
         return {}
 
 
+def parse_factor_manifest_data_env(manifest_path: str | Path) -> dict:
+    """从当前 standard MANIFEST.json 读取依赖声明。
+
+    当前结构只要求 factor.py + MANIFEST.json; matrix_inputs / upstream_factor_codes
+    是 standard 侧依赖图事实源。cache_inputs/cache_outputs 若历史 manifest 存在则兼容读取。
+    """
+    path = Path(manifest_path)
+    try:
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return {
+        "matrix_inputs": manifest.get("matrix_inputs") or [],
+        "factor_inputs": manifest.get("upstream_factor_codes") or [],
+        "cache_inputs": manifest.get("cache_inputs") or [],
+        "cache_outputs": manifest.get("cache_outputs") or [],
+        "origin": manifest.get("origin", "matrix_derived"),
+    }
+
+
+def _normalize_matrix_inputs(items: list) -> list[str]:
+    """兼容 str、{"field": "..."} 与历史单键 dict 写法."""
+    fields: list[str] = []
+    for item in items or []:
+        field = None
+        if isinstance(item, str):
+            field = item
+        elif isinstance(item, dict):
+            field = item.get("field")
+            if field is None and item:
+                field = next(iter(item.keys()))
+        if field:
+            fields.append(str(field))
+    return list(dict.fromkeys(fields))
+
+
+def _normalize_factor_inputs(items: list) -> list[str]:
+    codes: list[str] = []
+    for item in items or []:
+        if isinstance(item, str):
+            code = item
+        elif isinstance(item, dict):
+            code = item.get("factor_code") or item.get("code") or item.get("name")
+        else:
+            code = None
+        if code:
+            codes.append(str(code).upper())
+    return list(dict.fromkeys(codes))
+
+
 def _cache_paths_to_refs(paths: list, default_user: str = "lty") -> list[CacheRef]:
     """把 SPEC.md 里的字符串路径 'user_factor_name/indicator.parquet' 转 CacheRef。
 
@@ -258,38 +313,81 @@ def _cache_paths_to_refs(paths: list, default_user: str = "lty") -> list[CacheRe
     return refs
 
 
+def _cache_dicts_to_refs(items: list, default_user: str = "system") -> list[CacheRef]:
+    refs: list[CacheRef] = []
+    for item in items or []:
+        if not isinstance(item, dict):
+            continue
+        factor_name = item.get("factor_name") or item.get("name")
+        indicator = item.get("indicator") or "score"
+        if not factor_name:
+            continue
+        refs.append(CacheRef(
+            user=str(item.get("user") or default_user),
+            factor_name=str(factor_name),
+            indicator=str(indicator),
+        ))
+    return refs
+
+
+def _cache_refs_from_any(items: list, default_user: str = "system") -> list[CacheRef]:
+    refs = _cache_paths_to_refs([x for x in (items or []) if not isinstance(x, dict)], default_user=default_user)
+    refs.extend(_cache_dicts_to_refs([x for x in (items or []) if isinstance(x, dict)], default_user=default_user))
+    return refs
+
+
+def _version_tuple(version: str) -> tuple[int, ...]:
+    raw = str(version or "").removeprefix("v")
+    parts: list[int] = []
+    for piece in raw.replace("-", ".").split("."):
+        if piece.isdigit():
+            parts.append(int(piece))
+        else:
+            break
+    return tuple(parts or [0])
+
+
 def build_graph_from_registry(registry) -> FactorDependencyGraph:
-    """扫 FactorRegistry 里所有 standard 因子的 SPEC.md, 构建完整依赖图。
+    """扫 FactorRegistry 里所有 standard 因子的 MANIFEST.json, 构建完整依赖图。
 
     align skill 用本函数; 跑前 assert_no_cycle() + topological_order() 决定计算顺序。
     """
-    from pathlib import Path
-
     graph = FactorDependencyGraph()
+    latest_by_code: dict[str, object] = {}
     for entry in registry:
         if entry.source != "standard":
             continue
-        spec_path = Path(entry.path).parent / "SPEC.md"
-        data_env: dict = {}
+        current = latest_by_code.get(entry.factor_code)
+        if current is None or _version_tuple(entry.version) > _version_tuple(current.version):
+            latest_by_code[entry.factor_code] = entry
+
+    for entry in latest_by_code.values():
+        if entry.source != "standard":
+            continue
+        package_dir = Path(entry.path).parent
+        manifest_path = package_dir / "MANIFEST.json"
+        spec_path = package_dir / "SPEC.md"
+        data_env = parse_factor_manifest_data_env(manifest_path) if manifest_path.exists() else {}
         if spec_path.exists():
-            data_env = parse_factor_spec_data_env(str(spec_path))
-        matrix_inputs = list(data_env.get("matrix_inputs") or [])
-        # 兼容 '- field_code:' 这种嵌套 dict 模板
-        matrix_inputs = [
-            (item if isinstance(item, str) else (next(iter(item.keys())) if isinstance(item, dict) and item else None))
-            for item in matrix_inputs
-        ]
-        matrix_inputs = [m for m in matrix_inputs if m]
-        cache_inputs = _cache_paths_to_refs(data_env.get("cache_inputs") or [])
-        cache_outputs = _cache_paths_to_refs(data_env.get("cache_outputs") or [])
+            legacy_env = parse_factor_spec_data_env(str(spec_path))
+            for key in ("matrix_inputs", "cache_inputs", "cache_outputs", "origin"):
+                if not data_env.get(key) and legacy_env.get(key):
+                    data_env[key] = legacy_env[key]
+        matrix_inputs = _normalize_matrix_inputs(list(data_env.get("matrix_inputs") or []))
+        factor_inputs = _normalize_factor_inputs(list(data_env.get("factor_inputs") or []))
+        cache_inputs = _cache_refs_from_any(data_env.get("cache_inputs") or [])
+        cache_outputs = _cache_refs_from_any(data_env.get("cache_outputs") or [])
+        if not cache_outputs:
+            cache_outputs = [CacheRef(entry.category, entry.factor_code.lower(), "score")]
         try:
-            graph.add_factor(
+            node = graph.add_factor(
                 entry.factor_code,
                 cache_inputs=cache_inputs,
                 cache_outputs=cache_outputs,
                 matrix_inputs=matrix_inputs,
                 origin=data_env.get("origin", "matrix_derived"),
             )
+            node.factor_inputs = factor_inputs
         except FactorDAGError:
             # 重复注册: 跳过 (registry 已去重, 这里防御)
             continue

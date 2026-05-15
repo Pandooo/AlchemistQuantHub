@@ -212,8 +212,96 @@ def verify_manifest(staging: Path) -> dict | None:
 # =============================================================================
 # 5. 安装
 # =============================================================================
-def install(staging: Path, cache_dir: Path):
-    """将合并后的 parquet 文件安装到 .data/raw/gild/。"""
+def _detect_pk_cols(df, date_col: str | None = None) -> list[str]:
+    """主键推断 — 与 gild_merge_incr._detect_pk_cols 保持一致 (修复 main_oper_income 类 bug)。
+
+    实体码 + 日期 + 调整标志 + 序号 + 分项维度 (Classification/Project/StatementType 等).
+    """
+    import re
+    cols = list(df.columns)
+    pk = []
+    _exclude = {"id", "innercode", "companycode", "orgcode", "oid", "jsid"}
+    for c in cols:
+        cl = c.lower().replace("_", "")
+        if cl.endswith("code") and cl not in _exclude:
+            pk.append(c)
+    if date_col and date_col in cols and date_col not in pk:
+        pk.append(date_col)
+    for c in cols:
+        cl = c.lower().replace("_", "")
+        if cl in ("ifadjusted", "ifmerged", "accountingstandards",
+                   "enterprisetype", "periodmark", "mark"):
+            pk.append(c)
+    for c in cols:
+        cl = c.lower().replace("_", "")
+        if cl in ("serialnumber", "sequencenumber", "shserial", "shno",
+                   "investtype"):
+            pk.append(c)
+    for c in cols:
+        cl = c.lower().replace("_", "")
+        if cl in ("statistype", "forecastyear", "statisperiod",
+                   "caldate", "forecastobject", "infotypecode"):
+            pk.append(c)
+    for c in cols:
+        cl = c.lower().replace("_", "")
+        if cl in ("classification", "project", "relationtype",
+                   "statementtype", "itemcode", "subjectcode",
+                   "industrycode", "areacode"):
+            pk.append(c)
+    return pk
+
+
+def _dedup_parquet_safe(pf: Path, safety_threshold: float = 0.5) -> tuple[int, int]:
+    """对单个 parquet 做基于 PK 的去重 (写回原文件), 50% 安全阈值。
+
+    返回 (before_rows, after_rows). 若去重后保留率 < safety_threshold, 跳过 (不修改原文件)。
+    """
+    import pyarrow.parquet as pq
+    import pandas as pd
+
+    df = pd.read_parquet(pf)
+    before = len(df)
+    if before == 0:
+        return 0, 0
+
+    # 自动猜 date_col (找以 date/enddate/conditondate 等结尾的列)
+    date_col = None
+    for c in df.columns:
+        cl = c.lower().replace("_", "")
+        if cl in ("enddate", "infopubldate", "tradingday", "tradedate",
+                   "date", "publishdate", "condate", "createdate"):
+            date_col = c
+            break
+
+    pk = _detect_pk_cols(df, date_col)
+    valid_pk = [c for c in pk if c in df.columns]
+    if not valid_pk:
+        return before, before  # 无 PK 跳过
+
+    deduped = df.drop_duplicates(subset=valid_pk, keep="last")
+    after = len(deduped)
+    if after == before:
+        return before, after  # 无重复
+
+    keep_ratio = after / before
+    if keep_ratio < safety_threshold:
+        # 安全检查: 异常去重 → 跳过, 不修改文件, 打印警告
+        print(f"    ⚠ {pf.name}: PK({','.join(valid_pk)}) 去重保留率 {keep_ratio:.1%} < {safety_threshold:.0%}, 疑似漏识分项, 跳过去重")
+        return before, before
+
+    # 安全, 写回
+    import pyarrow as pa
+    pq.write_table(pa.Table.from_pandas(deduped, preserve_index=False), pf, compression="zstd")
+    return before, after
+
+
+def install(staging: Path, cache_dir: Path, dedup: bool = False):
+    """将合并后的 parquet 文件安装到 .data/raw/gild/。
+
+    Args:
+        dedup: 启用 install 后基于 PK 的去重 pass (50% 安全阈值)。
+               默认 False 以兼容历史行为; 推荐 True 以清除源端 JOIN 残留重复。
+    """
     cache_dir.mkdir(parents=True, exist_ok=True)
 
     parquet_files = sorted(staging.rglob("*.parquet"))
@@ -221,15 +309,16 @@ def install(staging: Path, cache_dir: Path):
         print("ERROR: 未找到 parquet 文件")
         return
 
-    print(f"\n[安装] {len(parquet_files)} 个 parquet → {cache_dir}")
+    print(f"\n[安装] {len(parquet_files)} 个 parquet → {cache_dir}" + (" (含 PK 去重)" if dedup else ""))
 
     installed = 0
+    dedup_stats = []
     for pf in parquet_files:
         rel = pf.relative_to(staging)
         dest = cache_dir / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
 
-        # 已存在则覆盖 (删除旧 bak 逻辑，直接替换)
+        # 已存在则覆盖
         if dest.exists():
             dest.unlink()
 
@@ -238,12 +327,22 @@ def install(staging: Path, cache_dir: Path):
         print(f"  {rel} ({size_mb:.1f} MB)")
         installed += 1
 
-    # 清理 manifest.json (不需要安装)
+        # 可选: install 后 PK 去重 pass (含安全阈值)
+        if dedup and dest.suffix == ".parquet" and dest.name != "manifest.json":
+            before, after = _dedup_parquet_safe(dest)
+            if before != after:
+                dedup_stats.append((rel, before, after))
+
+    # 清理 manifest.json
     manifest_dest = cache_dir / "manifest.json"
     if manifest_dest.exists():
         manifest_dest.unlink()
 
     print(f"\n[完成] {installed} 个文件 → {cache_dir}")
+    if dedup_stats:
+        print(f"[去重] 处理了 {len(dedup_stats)} 个含重复文件:")
+        for rel, b, a in dedup_stats:
+            print(f"  {rel}: {b:,} → {a:,} (-{b-a:,})")
 
 
 # =============================================================================
@@ -258,6 +357,8 @@ def main():
                         help="仅验证不安装")
     parser.add_argument("--keep-temp", action="store_true",
                         help="保留临时解压目录")
+    parser.add_argument("--dedup", action="store_true",
+                        help="install 后基于推断 PK 去重 (50%% 安全阈值保护)")
     args = parser.parse_args()
 
     input_path = Path(args.input).resolve()
@@ -283,7 +384,7 @@ def main():
             return
 
         # 安装
-        install(staging, args.cache_dir)
+        install(staging, args.cache_dir, dedup=args.dedup)
 
     finally:
         if not args.keep_temp:

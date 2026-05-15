@@ -21,11 +21,11 @@ P4: 跨模块只通过 standard 包 + matrix 引用, 不串内部。
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 import types
 import warnings
 from dataclasses import dataclass, field
-from datetime import datetime
 from pathlib import Path
 from typing import Iterator
 
@@ -37,6 +37,27 @@ from quant_core.factor.legacy import BaseFactor
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_STANDARD_ROOT = REPO_ROOT / "factor" / "standard"
 DEFAULT_RESEARCH_ROOT = REPO_ROOT / "factor" / "research"
+
+
+def _factor_cache_root() -> Path:
+    """从 config/settings.yaml 读取 factor cache 根路径, 默认 .data/cache/factor."""
+    settings_path = REPO_ROOT / "config" / "settings.yaml"
+    if settings_path.exists():
+        cfg = yaml.safe_load(settings_path.read_text(encoding="utf-8")) or {}
+        factor_cache = cfg.get("paths", {}).get("cache", {}).get("factor")
+        if factor_cache:
+            return REPO_ROOT / factor_cache
+    return REPO_ROOT / ".data" / "cache" / "factor"
+
+
+def _infer_user_from_manifest(manifest: dict) -> str:
+    source_path = manifest.get("source_path") or manifest.get("source_research_path") or ""
+    parts = str(source_path).split("/")
+    if "research" in parts:
+        idx = parts.index("research")
+        if idx + 1 < len(parts):
+            return parts[idx + 1]
+    return "system"
 
 
 @dataclass(frozen=True)
@@ -67,16 +88,15 @@ class FactorEntry:
 
     @property
     def cache_dir(self) -> Path:
-        """标准化后的 cache 路径 (.data/cache/<category>/<factor_code_lower>/), v2 2 层规范.
+        """标准化后的 cache 路径 (.data/cache/factor/<category>/<factor_code_lower>/).
 
         ★ 由 FactorRunner data_loader 用于解析 Dependency("<factor_code>") 的存储位置.
+        路径由 config/settings.yaml paths.cache.factor 配置, 默认 .data/cache/factor.
 
         路径计算策略:
         - category: standard entries 优先用 standard 目录的 cat (从 path 推断); research entries 用 cls.category
         - factor_code: lowercase 避免 macOS APFS case 冲突
         """
-        # standard 路径模式: factor/standard/<cat>/<...>/factor.py
-        # research 路径模式: factor/research/<user>/<name>/exploration/factor.py
         path_parts = Path(self.path).parts
         cat = self.category  # fallback
         try:
@@ -84,15 +104,8 @@ class FactorEntry:
             if std_idx + 1 < len(path_parts):
                 cat = path_parts[std_idx + 1]
         except ValueError:
-            try:
-                res_idx = path_parts.index("research")
-                # research: factor/research/<user>/<name>/.../factor.py
-                # cache dir 用 cls.category (此 entry 还未 standard 入库)
-                cat = self.category
-            except ValueError:
-                pass
-        # lowercase factor_code
-        return Path(".data/cache") / cat / self.factor_code.lower()
+            pass
+        return _factor_cache_root() / cat / self.factor_code.lower()
 
 
 def load_factor_module(file_path: str | Path) -> types.ModuleType:
@@ -285,7 +298,13 @@ class FactorRegistry:
             )
         if len(candidates) > 1:
             # 多个版本时优先 standard + 最大 version
-            candidates.sort(key=lambda e: (e.source != "standard", e.version), reverse=False)
+            candidates.sort(
+                key=lambda e: (
+                    e.source != "standard",
+                    _version_sort_key(e.version),
+                ),
+                reverse=False,
+            )
         return candidates[0]
 
     def get_class(
@@ -304,16 +323,45 @@ class FactorRegistry:
         return _entry_from_class(cls, path=absolute, source="adhoc", user=str(cls.author or "unknown"))
 
     def rebuild_catalog(self, *, catalog_path: str | Path | None = None) -> Path:
-        """把 standard 索引写回 factor/standard/catalog.yaml (派生索引, 不手改原则)。"""
+        """把 standard 索引写回 factor/standard/catalog.yaml (从 MANIFEST 派生, 不手改原则)。"""
         self._ensure_discovered()
         target = Path(catalog_path) if catalog_path else (self.standard_root / "catalog.yaml")
         standard_entries = [e for e in self._entries if e.source == "standard"]
+        factors: list[dict] = []
+        for entry in standard_entries:
+            factor_py = Path(entry.path)
+            package_dir = factor_py.parent
+            manifest_path = package_dir / "MANIFEST.json"
+            manifest: dict = {}
+            if manifest_path.exists():
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            rel_parts = package_dir.relative_to(self.standard_root).parts
+            if len(rel_parts) >= 2:
+                style = rel_parts[0]
+                package_version = rel_parts[2] if len(rel_parts) >= 3 else "v1"
+            else:
+                style = entry.category
+                package_version = entry.version
+            factors.append({
+                "factor_code": manifest.get("factor_code", entry.factor_code),
+                "name": str(manifest.get("factor_code", entry.factor_code)).lower(),
+                "category": manifest.get("category", entry.category),
+                "style": manifest.get("style", style),
+                "version": manifest.get("version", entry.version),
+                "package_version": package_version,
+                "standard_path": str(package_dir.relative_to(REPO_ROOT)),
+                "origin": manifest.get("origin", entry.origin),
+                "user": manifest.get("user") or _infer_user_from_manifest(manifest),
+                "audit_status": manifest.get("audit_status", "pending"),
+                "audited_at": (
+                    manifest.get("migrated_at", "").split("T")[0]
+                    if "T" in manifest.get("migrated_at", "")
+                    else None
+                ),
+            })
         payload = {
-            "factors": [e.to_catalog_dict() for e in sorted(
-                standard_entries, key=lambda x: (x.category, x.factor_code, x.version)
-            )],
-            "last_update": datetime.now().isoformat(timespec="seconds"),
-            "schema_version": "1.0",
+            "schema_version": "1.0.0",
+            "factors": sorted(factors, key=lambda x: (x["category"], x["name"], x["version"])),
         }
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(
@@ -329,29 +377,22 @@ class FactorRegistry:
             self.discover()
 
     def _scan_standard(self, root: Path) -> list[FactorEntry]:
-        """factor/standard/<category>/<FACTOR_CODE>/factor.py (v2 2 层)
+        """扫描当前 standard 结构: factor/standard/<category>/<name>/v{N}/factor.py.
 
-        兼容性: 也扫 v1 路径 <category>/<name>/v{N}/factor.py (3 层), 加 warning 提示迁移.
+        兼容旧扁平结构 <category>/<name>/factor.py, 但不提示迁移。
         """
         entries: list[FactorEntry] = []
         for factor_py in sorted(root.rglob("factor.py")):
             try:
                 rel = factor_py.relative_to(root)
                 parts = rel.parts
-                # v2 期望: (<category>, <FACTOR_CODE>, "factor.py") = 3 段
-                # v1 兼容: (<category>, <name>, v{N}, "factor.py") = 4 段
-                if len(parts) == 3:
+                if len(parts) == 4:
+                    category, name_or_code, version, _ = parts
+                    is_flat_legacy = False
+                elif len(parts) == 3:
                     category, name_or_code, _ = parts
                     version = "v1"  # v2 路径无 version 子目录
-                    is_v2 = True
-                elif len(parts) == 4:
-                    category, name_or_code, version, _ = parts
-                    is_v2 = False
-                    warnings.warn(
-                        f"[FactorRegistry] standard 路径 {factor_py} 是 v1 (3 层); "
-                        f"v2 期望 <cat>/<FACTOR_CODE>/factor.py, 待迁移",
-                        stacklevel=2,
-                    )
+                    is_flat_legacy = True
                 else:
                     continue
                 # 多因子加载 (v2 支持单 factor.py 多 class, 但 standard 入库应拆散)
@@ -359,17 +400,17 @@ class FactorRegistry:
                     classes = load_factor_classes(factor_py)
                 except Exception:
                     classes = [load_factor_class(factor_py)]
-                if is_v2 and len(classes) > 1:
+                if is_flat_legacy and len(classes) > 1:
                     warnings.warn(
-                        f"[FactorRegistry] standard v2 路径 {factor_py} 含 {len(classes)} 个 Factor 类; "
-                        f"v2 应拆散为多个 <cat>/<FACTOR_CODE>/ 独立目录",
+                        f"[FactorRegistry] standard 扁平路径 {factor_py} 含 {len(classes)} 个 Factor 类; "
+                        f"新增标准包应使用 <cat>/<factor_code>/v{{N}}/ 独立目录",
                         stacklevel=2,
                     )
                 for cls in classes:
                     md = cls.metadata()
                     entries.append(
                         FactorEntry(
-                            factor_code=cls.factor_code or (name_or_code.upper() if is_v2 else name_or_code.upper()),
+                            factor_code=cls.factor_code or name_or_code.upper(),
                             factor_name=cls.factor_name or name_or_code,
                             category=cls.category or category,
                             version=version,
@@ -443,3 +484,11 @@ def _entry_from_class(
         path=str(path),
         factor_cls=cls,
     )
+
+
+def _version_sort_key(version: str) -> tuple[int, int, int, str]:
+    """把 vN / semver-ish version 转成可排序 key; 数字越大越新."""
+    import re
+    nums = [int(n) for n in re.findall(r"\d+", str(version))]
+    nums = (nums + [0, 0, 0])[:3]
+    return (-nums[0], -nums[1], -nums[2], str(version))

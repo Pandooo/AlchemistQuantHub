@@ -14,8 +14,8 @@ import subprocess
 from pathlib import Path
 
 
-ROOT = Path(__file__).resolve().parents[3]
-EXP_DIR = ROOT / ".experience"
+ROOT = Path(__file__).resolve().parents[5]
+EXP_DIR = ROOT / ".data" / "experience"
 
 
 def parse_fm(text: str) -> tuple[dict, str]:

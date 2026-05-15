@@ -11,8 +11,8 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 
-ROOT = Path(__file__).resolve().parents[3]
-CITATIONS_PATH = ROOT / ".experience" / "citations.jsonl"
+ROOT = Path(__file__).resolve().parents[5]
+CITATIONS_PATH = ROOT / ".data" / "experience" / "citations.jsonl"
 
 
 def load_citations() -> list[dict]:

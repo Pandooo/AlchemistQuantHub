@@ -15,7 +15,7 @@ validate_spec 校验结构合规 (章节齐, 字段齐); 本脚本校验内容�
   8. (废弃 — 流程状态由 /auto-factor command 维护 factor/research/catalog.yaml)
 
 用法:
-    .venv/bin/python3 agent/plugins/auto-factor/skills/spec/scripts/post_spec_check.py \\
+    .venv/bin/python3 agent/skills/factor/spec/scripts/post_spec_check.py \\
         factor/research/{user}/{name}/SPEC.md
 
 退出码: 0=PASS / 1=路径错 / 2=FAIL / 3=PASS_WITH_WARN

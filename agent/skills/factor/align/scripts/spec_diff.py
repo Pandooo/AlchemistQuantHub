@@ -398,8 +398,15 @@ def main() -> None:
                 print(f"  ✅ 读 Phase A 产物: {source}")
 
         if actual is None:
-            # fallback: re-run FactorRunner
-            print(f"  ⚠️  Phase A 产物缺失或强制 --re-run → re-run FactorRunner")
+            if not args.re_run:
+                print(
+                    f"  ❌ Phase A 产物缺失: factors/{cls.factor_code}/factor_quick_check.json 不存在.\n"
+                    f"     请先跑: /auto-factor:backtest --round {round_dir.name}\n"
+                    f"     (显式 --re-run 可强制重算, 但不会写入 cache)",
+                    file=sys.stderr,
+                )
+                sys.exit(2)
+            print(f"  ⚠️  --re-run 显式指定 → re-run FactorRunner (不写 cache)")
             if runner is None:
                 runner = FactorRunner()
             try:
@@ -410,7 +417,7 @@ def main() -> None:
                     universe=args.universe,
                     horizons=tuple(args.horizons),
                     n_groups=args.n_groups,
-                    save_cache=True,
+                    save_cache=False,
                     caller="spec_diff_rerun",
                 )
             except Exception as e:

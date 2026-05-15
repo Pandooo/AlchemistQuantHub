@@ -47,7 +47,7 @@ quant_core 自迭代的统一入口, 路由到 3 个 skill, 编排三步飞轮 (
 
 | 入口 | 用途 | 落地 |
 |---|---|---|
-| `/auto-quant-core:archive --bump <X> --topic <t>` | 主入口: bump + distill + emit-record | `quant_core/version/{current,compatibility}.yaml` + `.data/experience/core/` + `.data/cache/<user>_<module>_<name>/ |
+| `/auto-quant-core:archive --bump <X> --topic <t>` | 主入口: bump + distill + emit-record | `quant_core/version/{current,compatibility}.yaml` + `.data/experience/core/` + settings 派生结果 cache |
 | `/auto-quant-core:archive bump-version --bump <X>` | 仅 bump version | `quant_core/version/current.yaml` |
 | `/auto-quant-core:archive distill --topic <t>` | 仅经验沉淀 | `.data/experience/core/<t>__YYYY-MM-DD.md` |
 
@@ -107,7 +107,7 @@ skill (improve / align / archive)
 跑 pytest quant_core/ + factor/standard/<>/tests/test_contract.py
 读/写 quant_core/version/{current,compatibility}.yaml
    ↓
-quant_core/ + .data/experience/core/ + .platform/scaffold_reports/ + .data/cache/<user>_<module>_<name>/
+quant_core/ + .data/experience/core/ + .platform/scaffold_reports/ + settings 派生结果 cache
 ```
 
 ## 状态

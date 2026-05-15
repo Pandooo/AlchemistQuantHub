@@ -21,7 +21,7 @@ round 顶层:
   - strategies/_summary.csv (多策略横向汇总)
 
 用法:
-    .venv/bin/python3 agent/plugins/auto-factor/skills/backtest/scripts/validate_strategy_artifacts.py \\
+    .venv/bin/python3 agent/skills/factor/backtest/scripts/validate_strategy_artifacts.py \\
         factor/research/{user}/{name}/rounds/r{N} \\
         [--strict] [--skip-if-no-strategy-py]
 
@@ -163,13 +163,15 @@ def check_round_dir(
     phase = meta.get("phases", {}).get("backtest_strategies")
     has_strategy_py = (round_dir / "strategy.py").exists()
 
-    # 三种合法情况:
+    # 三种情况:
     # 1. phase = "skipped" + 无 strategy.py → 跳过 (合法)
     # 2. phase = "done" + 有 strategy.py + strategies/ 齐 → 校验
-    # 3. phase = "skipped" + 有 strategy.py → WARN
+    # 3. phase = "skipped" + 有 strategy.py → FAIL (Phase B 不应被跳过)
     if phase == "skipped":
         if has_strategy_py and not skip_if_no_strategy_py:
-            warns.append("phase=skipped 但 strategy.py 存在, 应跑 Phase B 或显式删除 strategy.py")
+            fails.append("phase=skipped 但 strategy.py 存在, 应跑 Phase B 或显式删除 strategy.py")
+        elif has_strategy_py:
+            warns.append("phase=skipped 且 strategy.py 存在, 因 --skip-if-no-strategy-py 显式跳过")
         print("[validate_strategy_artifacts] phase=skipped, 跳过 Phase B 产物校验")
         return fails, warns
 

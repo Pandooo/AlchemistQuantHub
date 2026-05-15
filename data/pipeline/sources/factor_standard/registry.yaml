@@ -1,428 +1,609 @@
+schema_version: 1.0.0
+source_catalog: factor/standard/catalog.yaml
 factors:
-- factor_code: ANALYST_FORECAST_BIAS
-  name: analyst_forecast_bias
-  style: sentiment
-  standard_path: factor/standard/sentiment/analyst_forecast_bias/v1
-  user: panyue
-  cache_dir: .data/cache/sentiment/analyst_forecast_bias/
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs: []
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: sentiment
-  registered_at: '2026-05-12'
 - factor_code: NP_TTM_YOY
   name: np_ttm_yoy
   style: growth
   standard_path: factor/standard/growth/np_ttm_yoy/v1
-  user: lty
-  cache_dir: .data/cache/growth/np_ttm_yoy/
+  user: system
   indicators:
   - score
   - ic
   - groups
   matrix_inputs:
-  - field: np_ttm_yoy
+  - field: ricequant_cn_eq_stock_profitability_1d_inc_net_profit_ttm
     window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
   cache_inputs: []
   incremental_ready: true
   schedule: 0 21 * * *
   origin: matrix_derived
   category: growth
-  registered_at: '2026-05-12'
 - factor_code: OP_TTM_YOY
   name: op_ttm_yoy
   style: growth
   standard_path: factor/standard/growth/op_ttm_yoy/v1
-  user: lty
-  cache_dir: .data/cache/growth/op_ttm_yoy/
+  user: system
   indicators:
   - score
   - ic
   - groups
   matrix_inputs:
-  - field: op_ttm_yoy
+  - field: ricequant_cn_eq_stock_profitability_1d_inc_revenue_ttm
     window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
   cache_inputs: []
   incremental_ready: true
   schedule: 0 21 * * *
   origin: matrix_derived
   category: growth
-  registered_at: '2026-05-12'
 - factor_code: ROE_TTM_YOY
   name: roe_ttm_yoy
   style: growth
   standard_path: factor/standard/growth/roe_ttm_yoy/v1
-  user: lty
-  cache_dir: .data/cache/growth/roe_ttm_yoy/
+  user: system
   indicators:
   - score
   - ic
   - groups
   matrix_inputs:
-  - field: roe_ttm_yoy
-    window: 1
+  - field: ricequant_cn_eq_stock_profitability_1d_return_on_equity_ttm
+    window: 253
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
   cache_inputs: []
   incremental_ready: true
   schedule: 0 21 * * *
   origin: matrix_derived
   category: growth
-  registered_at: '2026-05-12'
 - factor_code: TURNOVER_1M
   name: turnover_1m
   style: liquidity
   standard_path: factor/standard/liquidity/turnover_1m/v1
-  user: lty
-  cache_dir: .data/cache/liquidity/turnover_1m/
+  user: system
   indicators:
   - score
   - ic
   - groups
   matrix_inputs:
-  - field: turnover_d
+  - field: ricequant_cn_eq_stock_turnover_1d_today
     window: 20
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
   cache_inputs: []
   incremental_ready: true
   schedule: 0 21 * * *
   origin: matrix_derived
   category: liquidity
-  registered_at: '2026-05-12'
 - factor_code: TURNOVER_2M
   name: turnover_2m
   style: liquidity
   standard_path: factor/standard/liquidity/turnover_2m/v1
-  user: lty
-  cache_dir: .data/cache/liquidity/turnover_2m/
+  user: system
   indicators:
   - score
   - ic
   - groups
   matrix_inputs:
-  - field: turnover_d
+  - field: ricequant_cn_eq_stock_turnover_1d_today
     window: 40
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
   cache_inputs: []
   incremental_ready: true
   schedule: 0 21 * * *
   origin: matrix_derived
   category: liquidity
-  registered_at: '2026-05-12'
 - factor_code: TURNOVER_MA20
   name: turnover_ma20
   style: liquidity
   standard_path: factor/standard/liquidity/turnover_ma20/v1
-  user: lty
-  cache_dir: .data/cache/liquidity/turnover_ma20/
+  user: system
   indicators:
   - score
   - ic
   - groups
   matrix_inputs:
-  - field: turnover_d
+  - field: ricequant_cn_eq_stock_turnover_1d_today
     window: 20
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
   cache_inputs: []
   incremental_ready: true
   schedule: 0 21 * * *
   origin: matrix_derived
   category: liquidity
-  registered_at: '2026-05-12'
 - factor_code: MOMENTUM_1M
   name: momentum_1m
   style: momentum
   standard_path: factor/standard/momentum/momentum_1m/v1
-  user: lty
-  cache_dir: .data/cache/momentum/momentum_1m/
+  user: system
   indicators:
   - score
   - ic
   - groups
   matrix_inputs:
-  - field: close
+  - field: gild_cn_eq_stock_quote_1d_close_price
     window: 21
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
   cache_inputs: []
   incremental_ready: true
   schedule: 0 21 * * *
   origin: matrix_derived
   category: momentum
-  registered_at: '2026-05-12'
-- factor_code: MOMENTUM_TURNOVER
-  name: momentum_turnover
-  style: other
-  standard_path: factor/standard/other/momentum_turnover/v1
-  user: lty
-  cache_dir: .data/cache/other/momentum_turnover/
+- factor_code: ANALYST_FORECAST_BIAS
+  name: analyst_forecast_bias
+  style: sentiment
+  standard_path: factor/standard/sentiment/analyst_forecast_bias/v1
+  user: system
   indicators:
   - score
   - ic
   - groups
   matrix_inputs:
-  - field: close
-    window: 20
-  - field: turnover_d
-    window: 20
+  - field: wind_cn_eq_stock_consensus_eps_avg_fy1_90d
+    window: 1764
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: true
+    intraday_1min: false
+  - field: wind_cn_eq_stock_consensus_eps_avg_fy2_90d
+    window: 1764
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: true
+    intraday_1min: false
+  - field: wind_cn_eq_stock_consensus_eps_dev_fy1_90d
+    window: 1764
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: true
+    intraday_1min: false
+  - field: gild_cn_eq_stock_fininfo_is_q_npparentcompanyowners
+    window: 1764
+    pit_anchor: gild_cn_eq_stock_fininfo_is_q_infopubldate_days
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_valuation_1d_totalmv
+    window: 1764
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_fininfo_is_mrq_basiceps_annual
+    window: 1764
+    pit_anchor: gild_cn_eq_stock_fininfo_is_mrq_infopubldate_days_annual
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_industry_zx1_firstindustrycode
+    window: 21
+    pit_anchor: null
+    as_industry_dummy: true
+    sparse_ffill: false
+    intraday_1min: false
   cache_inputs: []
   incremental_ready: true
   schedule: 0 21 * * *
   origin: matrix_derived
   category: other
-  registered_at: '2026-05-12'
+- factor_code: ANALYST_FORECAST_BIAS_TS
+  name: analyst_forecast_bias_ts
+  style: sentiment
+  standard_path: factor/standard/sentiment/analyst_forecast_bias_ts/v1
+  user: system
+  indicators:
+  - score
+  - ic
+  - groups
+  matrix_inputs:
+  - field: wind_cn_eq_stock_consensus_eps_avg_fy1_90d
+    window: 1764
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: true
+    intraday_1min: false
+  - field: gild_cn_eq_stock_fininfo_is_mrq_basiceps_annual
+    window: 1764
+    pit_anchor: gild_cn_eq_stock_fininfo_is_mrq_infopubldate_days_annual
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_valuation_1d_totalmv
+    window: 1764
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_industry_zx1_firstindustrycode
+    window: 21
+    pit_anchor: null
+    as_industry_dummy: true
+    sparse_ffill: false
+    intraday_1min: false
+  cache_inputs: []
+  incremental_ready: true
+  schedule: 0 21 * * *
+  origin: matrix_derived
+  category: other
+- factor_code: MOMENTUM_TURNOVER
+  name: momentum_turnover
+  style: other
+  standard_path: factor/standard/other/momentum_turnover/v1
+  user: system
+  indicators:
+  - score
+  - ic
+  - groups
+  matrix_inputs:
+  - field: gild_cn_eq_stock_quote_1d_close_price
+    window: 20
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: ricequant_cn_eq_stock_turnover_1d_today
+    window: 20
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  cache_inputs: []
+  incremental_ready: true
+  schedule: 0 21 * * *
+  origin: matrix_derived
+  category: other
 - factor_code: GPM_TTM
   name: gpm_ttm
   style: profit
   standard_path: factor/standard/profit/gpm_ttm/v1
-  user: lty
-  cache_dir: .data/cache/profit/gpm_ttm/
+  user: system
   indicators:
   - score
   - ic
   - groups
   matrix_inputs:
-  - field: gpm_ttm
+  - field: ricequant_cn_eq_stock_profitability_1d_gross_profit_margin_ttm
     window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
   cache_inputs: []
   incremental_ready: true
   schedule: 0 21 * * *
   origin: matrix_derived
   category: profit
-  registered_at: '2026-05-12'
 - factor_code: NPM_TTM
   name: npm_ttm
   style: profit
   standard_path: factor/standard/profit/npm_ttm/v1
-  user: lty
-  cache_dir: .data/cache/profit/npm_ttm/
+  user: system
   indicators:
   - score
   - ic
   - groups
   matrix_inputs:
-  - field: npm_ttm
+  - field: ricequant_cn_eq_stock_profitability_1d_net_profit_margin_ttm
     window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
   cache_inputs: []
   incremental_ready: true
   schedule: 0 21 * * *
   origin: matrix_derived
   category: profit
-  registered_at: '2026-05-12'
 - factor_code: QUALITY_SCORE
   name: quality_score
   style: profit
   standard_path: factor/standard/profit/quality_score/v1
-  user: lty
-  cache_dir: .data/cache/profit/quality_score/
+  user: system
   indicators:
   - score
   - ic
   - groups
   matrix_inputs:
-  - field: roe_ttm
+  - field: ricequant_cn_eq_stock_profitability_1d_return_on_equity_ttm
     window: 1
-  - field: gpm_ttm
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: ricequant_cn_eq_stock_profitability_1d_gross_profit_margin_ttm
     window: 1
-  - field: npm_ttm
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: ricequant_cn_eq_stock_profitability_1d_net_profit_margin_ttm
     window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
   cache_inputs: []
   incremental_ready: true
   schedule: 0 21 * * *
   origin: matrix_derived
   category: profit
-  registered_at: '2026-05-12'
 - factor_code: ROA_TTM
   name: roa_ttm
   style: profit
   standard_path: factor/standard/profit/roa_ttm/v1
-  user: lty
-  cache_dir: .data/cache/profit/roa_ttm/
+  user: system
   indicators:
   - score
   - ic
   - groups
   matrix_inputs:
-  - field: roa_ttm
+  - field: ricequant_cn_eq_stock_profitability_1d_return_on_asset_net_profit_ttm
     window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
   cache_inputs: []
   incremental_ready: true
   schedule: 0 21 * * *
   origin: matrix_derived
   category: profit
-  registered_at: '2026-05-12'
 - factor_code: ROE_TTM
   name: roe_ttm
   style: profit
   standard_path: factor/standard/profit/roe_ttm/v1
-  user: lty
-  cache_dir: .data/cache/profit/roe_ttm/
+  user: system
   indicators:
   - score
   - ic
   - groups
   matrix_inputs:
-  - field: roe_ttm
+  - field: ricequant_cn_eq_stock_profitability_1d_return_on_equity_ttm
     window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
   cache_inputs: []
   incremental_ready: true
   schedule: 0 21 * * *
   origin: matrix_derived
   category: profit
-  registered_at: '2026-05-12'
 - factor_code: BP_MRQ
   name: bp_mrq
   style: value
   standard_path: factor/standard/value/bp_mrq/v1
-  user: lty
-  cache_dir: .data/cache/value/bp_mrq/
+  user: system
   indicators:
   - score
   - ic
   - groups
   matrix_inputs:
-  - field: bp_mrq
+  - field: ricequant_cn_eq_stock_valuation_1d_pb_ratio_lyr
     window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
   cache_inputs: []
   incremental_ready: true
   schedule: 0 21 * * *
   origin: matrix_derived
   category: value
-  registered_at: '2026-05-12'
 - factor_code: DIVIDEND_RATE
   name: dividend_rate
   style: value
   standard_path: factor/standard/value/dividend_rate/v1
-  user: lty
-  cache_dir: .data/cache/value/dividend_rate/
+  user: system
   indicators:
   - score
   - ic
   - groups
   matrix_inputs:
-  - field: dividend_rate
+  - field: ricequant_cn_eq_stock_valuation_1d_dividend_yield_ttm
     window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
   cache_inputs: []
   incremental_ready: true
   schedule: 0 21 * * *
   origin: matrix_derived
   category: value
-  registered_at: '2026-05-12'
 - factor_code: EP_TTM
   name: ep_ttm
   style: value
   standard_path: factor/standard/value/ep_ttm/v1
-  user: lty
-  cache_dir: .data/cache/value/ep_ttm/
+  user: system
   indicators:
   - score
   - ic
   - groups
   matrix_inputs:
-  - field: ep_ttm
+  - field: ricequant_cn_eq_stock_valuation_1d_pe_ratio_ttm
     window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
   cache_inputs: []
   incremental_ready: true
   schedule: 0 21 * * *
   origin: matrix_derived
   category: value
-  registered_at: '2026-05-12'
 - factor_code: KLINE_CSP_PROXY
   name: kline_csp_proxy
   style: value
   standard_path: factor/standard/value/kline_csp_proxy/v1
-  user: lty
-  cache_dir: .data/cache/value/kline_csp_proxy/
+  user: system
   indicators:
   - score
   - ic
   - groups
   matrix_inputs:
-  - field: open
+  - field: gild_cn_eq_stock_quote_1d_open_price
     window: 60
-  - field: high
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_quote_1d_high_price
     window: 60
-  - field: low
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_quote_1d_low_price
     window: 60
-  - field: close
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_quote_1d_close_price
     window: 60
-  - field: prev_close
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_quote_1d_prev_close
     window: 60
-  - field: amount
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_quote_1d_turnover_value
     window: 60
-  - field: float_mkt_cap
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: ricequant_cn_eq_stock_valuation_1d_a_share_market_val
     window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
   cache_inputs: []
   incremental_ready: true
   schedule: 0 21 * * *
   origin: matrix_derived
   category: value
-  registered_at: '2026-05-12'
 - factor_code: OVERNIGHT_CORR_COMBINED
   name: overnight_corr_combined
   style: value
   standard_path: factor/standard/value/overnight_corr_combined/v1
-  user: lty
-  cache_dir: .data/cache/value/overnight_corr_combined/
+  user: system
   indicators:
   - score
   - ic
   - groups
   matrix_inputs:
-  - field: close
+  - field: gild_cn_eq_stock_quote_1d_close_price
     window: 60
-  - field: open
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_quote_1d_open_price
     window: 60
-  - field: prev_close
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_quote_1d_prev_close
     window: 60
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
   cache_inputs: []
   incremental_ready: true
   schedule: 0 21 * * *
   origin: matrix_derived
   category: value
-  registered_at: '2026-05-12'
 - factor_code: QUALITY_VALUE_BLEND
   name: quality_value_blend
   style: value
   standard_path: factor/standard/value/quality_value_blend/v1
-  user: lty
-  cache_dir: .data/cache/value/quality_value_blend/
+  user: system
   indicators:
   - score
   - ic
   - groups
   matrix_inputs:
-  - field: close
+  - field: gild_cn_eq_stock_quote_1d_close_price
     window: 21
-  - field: turnover_d
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: ricequant_cn_eq_stock_turnover_1d_today
     window: 20
-  - field: free_float_mkt_cap
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: ricequant_cn_eq_stock_valuation_1d_a_share_market_val
     window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
   cache_inputs: []
   incremental_ready: true
   schedule: 0 21 * * *
   origin: matrix_derived
   category: value
-  registered_at: '2026-05-12'
 - factor_code: VALUE_BLEND
   name: value_blend
   style: value
   standard_path: factor/standard/value/value_blend/v1
-  user: lty
-  cache_dir: .data/cache/value/value_blend/
+  user: system
   indicators:
   - score
   - ic
   - groups
   matrix_inputs:
-  - field: ep_ttm
+  - field: ricequant_cn_eq_stock_valuation_1d_pe_ratio_ttm
     window: 1
-  - field: bp_mrq
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: ricequant_cn_eq_stock_valuation_1d_pb_ratio_lyr
     window: 1
-  - field: dividend_rate
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: ricequant_cn_eq_stock_valuation_1d_dividend_yield_ttm
     window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
   cache_inputs: []
   incremental_ready: true
   schedule: 0 21 * * *
   origin: matrix_derived
   category: value
-  registered_at: '2026-05-12'

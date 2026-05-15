@@ -45,9 +45,9 @@
 
 | 层 | 路径 | 命名 | 消费规则 | ★ 运维入口 (agent 必走) |
 |----|------|------|---------|-------|
-| raw | `.data/raw/<source>/...` | 按数据源原生路径 | **不可直接消费** (任何场景, 包括因子/策略/web) | **`auto-data` plugin** (`agent/plugins/auto-data/skills/<source>/`) + **`data/pipeline/`** 运维脚本; agent 不在 plugin 外自写 raw 拉取 / 转 parquet 脚本 |
+| raw | `.data/raw/<source>/...` | 按数据源原生路径 | **不可直接消费** (任何场景, 包括因子/策略/web) | **`auto-data` plugin 路由 + `agent/skills/data/<source>/` skill + `data/pipeline/` 运维脚本**; agent 不在 skill/pipeline 外自写 raw 拉取 / 转 parquet 脚本 |
 | matrix | `.data/matrix/<unique_name>.parquet` + 同名 `.md` (4 节强制) | `<src>_<region>_<asset>_<cat>_<dt>_<ind>` | 所有消费的唯一入口 | **`quant_core.data.adapter.MatrixAdapter`** (查询) + **`raw_to_matrix.convert()`** (构建, 走 form_handlers + md_generator) + **`MatrixUpdater`** (增量/全量更新); agent 不绕过这些 API 直接 `df.to_parquet` 或手写 .md |
-| cache | `.data/cache/<user>_<module>_<name>/<indicator>.parquet` | 子目录式, 多指标 | 自由读 / 由 CacheWriter 写 | **`quant_core.factor.FactorRunner`** + **`quant_core.strategy.RQAlphaPlusRunner`** 自动写 (save_cache=True) / **`CacheWriter`** 手动写; agent 不在 factor/strategy 外自写 cache 路径管理 |
+| cache | 由 `config/settings.yaml` 的 `paths.cache.*` 派生; standard 因子示例: `.data/cache/factor/<style>/<name>/<indicator>.parquet`; research/临时运行可保留 `<user>_<module>_<name>` 子目录 | 子目录式, 多指标 | 自由读 / 由 runner 或 CacheWriter 写 | **`quant_core.factor.FactorRunner`** + **`quant_core.strategy.RQAlphaPlusRunner`** 自动写 / **`CacheWriter`** 手动写; agent 不手写 cache 路径管理 |
 
 > **★ 反模式 (脱离 skill/plugin 自造轮子, 一律禁止)**:
 > - ❌ 在 plugin 外自写 raw 拉取脚本 (用 `auto-data:<source>` skill)
@@ -65,51 +65,20 @@
 5. 三层都没 → 探索数据源 → data/pipeline/ 落 raw → 再转 matrix
 ```
 
-### ★ raw 字段判断硬约束 (P3 通用规则, 6 数据源共享)
+### ★ 数据层消费纪律 (raw + matrix 对称约束)
 
-**任何"某 raw 源是否有 X 字段"的判断, 必须先扫该源的顶层全字段索引** (`.data/raw/<source>/FIELD_INDEX.md`)**, 不允许只读单表 README 外推**:
+**先读元数据, 再做判断/消费** — 两层各有一个"不读就不许动"的前置文档:
 
-| 反模式 | 后果 | 正确做法 |
-|---|---|---|
-| `ls .data/raw/<source>/ \| head` 看到主表名就下结论"没有 X" | 字段在衍生表里被漏 | `grep -i "<关键词>\|<中文同义词>" .data/raw/<source>/FIELD_INDEX.md` |
-| 只读 `consensus/README.md` 没看到 std 就说 "gogoal 没有标准差" | 标准差在 `sentiment_con_dev` 衍生表 | 先扫 FIELD_INDEX, 命中后再读单表 README |
+| 层 | 前置阅读 | 规则 | 反模式 |
+|---|---|---|---|
+| raw | `.data/raw/<source>/FIELD_INDEX.md` | 判断"某源有没有 X 字段"前, 必须 `grep FIELD_INDEX.md`, 不允许只读单表 README 外推 (单表无 ≠ 全库无) | 只看 `ls \| head` 或单表 README 就下结论 |
+| matrix | `.data/matrix/<name>.md` (4 节强制) | 消费任何 matrix 前, 必须先读同名 `.md`, 了解分区方式 / 时间覆盖 / 使用限制 / 字段语义 | 只看 matrix 名就写入 SPEC §5 或 Dependency, 不知约束 |
 
-理由 — raw 数据源常用 **"主表 (中心趋势, mean) + 衍生统计表 (离散度 std/dev/count)" 分立设计** (gogoal/wind/ricequant 都这样). 单表无 ≠ 全库无.
+> 历史教训: raw 层 — 曾因只读 gogoal/consensus/README.md 错判"无 EPS 标准差", 实际在 sentiment_con_dev 衍生表. matrix 层 — 曾因不读 1min matrix .md 而漏掉"按年分块 / 每日 241 根 / 跨午间断点"约束, 导致 SPEC 数据合约错配.
 
-**标准动作** (任何字段判断前):
-```bash
-# 1. 关键词搜全库 (语义 + 中英文都试)
-grep -n -i -E "<keyword>|<中文同义词>" .data/raw/<source>/FIELD_INDEX.md
-# 2. 命中后回该表 README 看语义/枚举值/沿用逻辑
-cat .data/raw/<source>/<table>/README.md
-```
+### ★ 数据治理执行模型 (P10)
 
-只看 `ls | head` 截断结果 / 只看一张表 README → 必须视为**未完成判断**.
-
-历史教训: 曾因只读 `gogoal/consensus/README.md` 错判"gogoal 没有 EPS 标准差", 实际 `sentiment_con_dev.eps_std_75d` 就是该字段, 导致 SPEC v1.1~v1.3 数据合约错配 + 后续 align 阶段才发现 (`factor/research/panyue/analyst_forecast_bias/ALIGN_REPORT.md`).
-
-### ★ 数据治理执行模型 (P10 — 主 agent 默认 + subagent 可选)
-
-**主 agent 是数据运维的默认执行人**, 直接读 `agent/skills/data/matrix-build/SKILL.md` + import `quant_core.data.adapter` 干活. `auto-data-ops` subagent 仅做 **read-only 大批量盘点**, 不做执行.
-
-| 操作类型 | 默认路径 (主 agent) | 可选委派 (subagent) |
-|---|---|---|
-| 单字段 inspect / search / get | **主 agent 直接** import `MatrixCatalog.suggest/get_by_field` + `MatrixAdapter.get_matrix` | ✗ 不委派 |
-| build (raw→matrix 转换) | **主 agent 直接** 读 matrix-build SKILL.md + 调 `quant_core.data.adapter.raw_to_matrix.convert` | ✗ subagent 不做 build |
-| update (matrix 增量更新) | **主 agent 直接** 调 `MatrixUpdater.detect_stale + update` | ✗ subagent 不做 update |
-| fetch (源 raw 拉取) | **主 agent 直接** 读 `agent/skills/data/<source>/SKILL.md` + 调 fetcher 脚本 | ✗ subagent 不做 fetch |
-| 大批量盘点 (≥ 6 数据需求 / SPEC §5 多源混合) | 主 agent 默认仍可直接做 | ✅ **可委派 auto-data-ops** 做 read-only 盘点, 返结构化 HIT/MISS 列表; 主 agent 据此执行 |
-
-**auto-data-ops 边界 (硬约束)**:
-- ✅ 工具仅 `Read / Glob / Grep / Bash` (无 Write / Edit / Agent)
-- ✅ 仅做 Task A read-only 盘点, 返 HIT/PARTIAL/MISS + 路由建议
-- ❌ 不执行 fetch / build / transform / write — 越权时回复 "out of scope"
-- ❌ 不依赖 subagent 才能干数据活 — 主 agent 必须能兜底 (尤其 non-Claude harness 场景)
-
-**主 agent 反模式 (禁止)**:
-- ❌ 把 build/fetch 等执行任务委派给 auto-data-ops (违反 read-only 边界)
-- ❌ 单字段 inspect 也委派 subagent (浪费上下文)
-- ❌ 依赖 subagent 完成数据合约确认 — subagent 给清单, 主 agent 决策 + 执行
+**主 agent 是数据运维的默认执行人** (直接调 `quant_core.data.adapter`), `auto-data-ops` subagent 仅做 read-only 盘点 (≥ 6 项需求时可委派). subagent 不执行 fetch / build / write — 越权时回复 "out of scope".
 
 详细规范见 `agent/subagents/auto-data-ops.md` 与 `agent/skills/data/matrix-build/SKILL.md`.
 
@@ -159,7 +128,7 @@ cat .data/raw/<source>/<table>/README.md
 
 **P4 — 模块内闭环, 模块间引用**: 跨模块只通过 standard 包 + matrix 引用, 不串内部细节。
 
-**P5 — research / standard 两层分离**: research 服务 agent 探索, 不达标也无所谓; standard 是不可变成熟产物库, 严格审核才能入。
+**P5 — research / standard 两层分离 + standalone 铁律**: research 服务 agent 探索, 不达标也无所谓; standard 是不可变成熟产物库, 严格审核才能入。**★ standard factor.py 必须 standalone** — 禁止 `from factor.research...import` / `import factor.research` / 任何对 `factor/research/` 的运行时依赖。standard 在 research 目录不存在时仍必须能独立 import + 运行。违反此条的 standard 包视为无效, 必须用 `quant_core.factor.ast_extractor` 重新拆散。
 
 **P6 — Web 是协作中心, 不替代 IDE/终端**: Web 上收 配置/触发/监控/查看/轻编辑; 深度对话 / 代码深度调试 / 本地 IDE 工作流不上 Web。
 
@@ -227,7 +196,7 @@ cat .data/raw/<source>/<table>/README.md
 - 慎重添加新方法 (先检查是否已有功能相近的方法)
 - 删除不用的代码 (重构后立即清理, 不留注释残留)
 - 施工遵循 plan (有活跃 plan 时, 变更必须对应 plan 中的任务)
-- standard 包 (factor/standard, strategy/standard) 入库前必须审计完整性: SPEC + tags + metrics + MANIFEST 缺一不可
+- standard 包入库前必须按各模块当前结构审计完整性: factor standard 为 `factor.py + MANIFEST.json`; strategy standard 仍按 strategy skill 契约检查 `strategy.py + SPEC.md + tags.yaml + metrics.json + MANIFEST.json`
 
 ### Skill / Plugin 工程纪律
 

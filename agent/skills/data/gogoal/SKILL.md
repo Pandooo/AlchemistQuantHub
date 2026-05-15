@@ -58,27 +58,27 @@ MKT 中的 `cn_eq_stock_forecast` 将逐步废弃，由本 skill 的 `cn_eq_cons
 
 ```bash
 # 枚举分类树 (4个一级, 13个二级, 141个表)
-.venv/bin/python3 agent/plugins/auto-data/skills/gogoal/scripts/browse_gogoal.py explore
+.venv/bin/python3 agent/skills/data/gogoal/scripts/browse_gogoal.py explore
 
 # 查看某分类下的表列表
-.venv/bin/python3 agent/plugins/auto-data/skills/gogoal/scripts/browse_gogoal.py tables --group "一致预期"
+.venv/bin/python3 agent/skills/data/gogoal/scripts/browse_gogoal.py tables --group "一致预期"
 
 # 查看表的字段详情 (用真实DB表名)
-.venv/bin/python3 agent/plugins/auto-data/skills/gogoal/scripts/browse_gogoal.py columns --table con_forecast_stk
+.venv/bin/python3 agent/skills/data/gogoal/scripts/browse_gogoal.py columns --table con_forecast_stk
 
 # 关键词搜索
-.venv/bin/python3 agent/plugins/auto-data/skills/gogoal/scripts/browse_gogoal.py search --keyword "评级"
+.venv/bin/python3 agent/skills/data/gogoal/scripts/browse_gogoal.py search --keyword "评级"
 ```
 
 ### Phase 3: 数据搬运
 
 #### 全量导出 (远端 Oracle 环境执行)
 
-脚本位置: `agent/plugins/auto-data/skills/gogoal/scripts/gogoal_export.py` (自包含, 43KB)。在 AQH 本机可以跑 `--list / --dry-run` 看清单 (oracledb 已改条件 import)。
+脚本位置: `agent/skills/data/gogoal/scripts/gogoal_export.py` (自包含, 43KB)。在 AQH 本机可以跑 `--list / --dry-run` 看清单 (oracledb 已改条件 import)。
 
 ```bash
 # 在远端 Oracle 服务器:
-cp <AQH>/agent/plugins/auto-data/skills/gogoal/scripts/gogoal_export.py ~/gogoal_workspace/
+cp <AQH>/agent/skills/data/gogoal/scripts/gogoal_export.py ~/gogoal_workspace/
 cd ~/gogoal_workspace/
 
 # 查看可导出的数据集 (108 个)
@@ -98,7 +98,7 @@ python3 gogoal_export.py --dry-run --only consensus
 
 **本机预览** (远端执行前在 AQH 本机检查清单):
 ```bash
-.venv/bin/python3 agent/plugins/auto-data/skills/gogoal/scripts/gogoal_export.py --list
+.venv/bin/python3 agent/skills/data/gogoal/scripts/gogoal_export.py --list
 ```
 
 #### ★ 汇报约定: 引导用户复制脚本到远端
@@ -107,7 +107,7 @@ python3 gogoal_export.py --dry-run --only consensus
 
 ```bash
 # gogoal_export.py 文件本身 → macOS 剪贴板 (粘出文件而非文本)
-osascript -e 'tell app "Finder" to set the clipboard to (POSIX file "/Users/panyue/Projects/AlchemistQuantHub/agent/plugins/auto-data/skills/gogoal/scripts/gogoal_export.py")'
+osascript -e 'tell app "Finder" to set the clipboard to (POSIX file "/Users/panyue/Projects/AlchemistQuantHub/agent/skills/data/gogoal/scripts/gogoal_export.py")'
 ```
 
 **汇报模板** (agent 决定需要远端 export 时按此输出):
@@ -131,10 +131,10 @@ osascript -e 'tell app "Finder" to set the clipboard to (POSIX file "/Users/pany
 
 ```bash
 # 标准导入
-.venv/bin/python3 agent/plugins/auto-data/skills/gogoal/scripts/gogoal_import.py /path/to/received/
+.venv/bin/python3 agent/skills/data/gogoal/scripts/gogoal_import.py /path/to/received/
 
 # 仅验证不安装
-.venv/bin/python3 agent/plugins/auto-data/skills/gogoal/scripts/gogoal_import.py /path/to/received/ --verify-only
+.venv/bin/python3 agent/skills/data/gogoal/scripts/gogoal_import.py /path/to/received/ --verify-only
 ```
 
 ### Phase 4: 增量更新
@@ -144,20 +144,20 @@ osascript -e 'tell app "Finder" to set the clipboard to (POSIX file "/Users/pany
 python3 gogoal_export.py -i 30 --only consensus_roll
 
 # 本地: 导入增量包
-.venv/bin/python3 agent/plugins/auto-data/skills/gogoal/scripts/gogoal_import.py /path/to/incr/
+.venv/bin/python3 agent/skills/data/gogoal/scripts/gogoal_import.py /path/to/incr/
 
 # 本地: 合并增量到年度文件
-.venv/bin/python3 agent/plugins/auto-data/skills/gogoal/scripts/gogoal_merge_incr.py /path/to/staged/
+.venv/bin/python3 agent/skills/data/gogoal/scripts/gogoal_merge_incr.py /path/to/staged/
 ```
 
 ### Phase 5: 验证收尾
 
 ```bash
 # 验证导入完整性
-.venv/bin/python3 agent/plugins/auto-data/skills/gogoal/scripts/validate_import.py --all
+.venv/bin/python3 agent/skills/data/gogoal/scripts/validate_import.py --all
 
 # 验证单个数据集
-.venv/bin/python3 agent/plugins/auto-data/skills/gogoal/scripts/validate_import.py cn_eq_consensus/
+.venv/bin/python3 agent/skills/data/gogoal/scripts/validate_import.py cn_eq_consensus/
 ```
 
 ## 公共字段约定

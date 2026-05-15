@@ -45,7 +45,7 @@ DISALLOWED_IMPORTS = {
 
 DISALLOWED_CALLS = {"system", "popen"}
 
-# origin 合法取值 (与 MANIFEST/tags/registry 同步).
+# origin 合法取值 (与 MANIFEST.json / registry.yaml 同步).
 # matrix_derived: matrix 字段直接公式衍生 (默认)
 # research_replication: 研报/论文复现
 # self_built: 自研因子 (有明确创新点, 不来自他人研究)

@@ -1,19 +1,48 @@
 """web.backend.main — FastAPI app 入口
 
 启动: uvicorn web.backend.main:app --reload --port 8000
-M0 占位; M3 实现完整路由挂载。
 """
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from web.backend.routers import execution, data, factor, strategy, runs, experience, ops
+from web.backend.routers import execute as execute_router, charts as charts_router
+from web.backend.routers.content import make_content_router
+
 app = FastAPI(title="AlchemistQuantHub", version="2.0.0a0")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(execution.router, prefix="/api/execution", tags=["execution"])
+app.include_router(data.router, prefix="/api/data", tags=["data"])
+app.include_router(factor.router, prefix="/api/factor", tags=["factor"])
+app.include_router(strategy.router, prefix="/api/strategy", tags=["strategy"])
+app.include_router(runs.router, prefix="/api/runs", tags=["runs"])
+app.include_router(experience.router, prefix="/api/experience", tags=["experience"])
+app.include_router(ops.router, prefix="/api/ops", tags=["ops"])
+app.include_router(execute_router.router, prefix="/api/execute")
+app.include_router(charts_router.router, prefix="/api/charts")
+app.include_router(make_content_router("framework"), prefix="/api/frameworks")
+app.include_router(make_content_router("ppt"), prefix="/api/ppts")
 
 
 @app.get("/")
 async def root():
-    return {"name": "AlchemistQuantHub", "status": "M0 骨架, web 待 M3 实现"}
+    return {"name": "AlchemistQuantHub", "status": "M3-Phase1"}
 
 
-# M3: include 7 routers
-# from web.backend.routers import execution, data, factor, strategy, runs, experience, ops
-# app.include_router(execution.router, prefix="/api/execution")
-# app.include_router(data.router, prefix="/api/data")
-# ...
+@app.get("/api/search")
+async def search(q: str = "", type: str = "all", page: int = 1):
+    """统一搜索端点 — Phase 1 占位, 返回空列表"""
+    return {"items": [], "total": 0, "page": page, "query": q, "type": type}
+
+
+@app.get("/api/notifications")
+async def notifications(limit: int = 80):
+    """系统通知端点 — Phase 1 占位"""
+    return []

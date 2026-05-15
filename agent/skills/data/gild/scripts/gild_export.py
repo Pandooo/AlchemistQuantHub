@@ -2925,6 +2925,8 @@ ORDER BY sm.SecuCode, t.EndDate, t.InfoPublDate"""
 def _sql_stib_top10_shareholders():
     """科创板前十大股东 (LC_STIBMainSHList)。
     字段差异: SHNo→SHSN, SHList→SHName, PCTOfFloatShares→PCTOfAFloatShares (别名对齐)。
+    LC_STIBMainSHList DDL 缺主表的 SHTypeCode/SHType (2025 实测), concat 时主表对应行有值, STIB 行为 NaN。
+    缺 t.SHSerial (主表 t.SHSerial 在 STIB 表也不存在, 实测 DDL 无此列)。
     """
     return f"""
 SELECT
@@ -2933,12 +2935,10 @@ SELECT
     t.EndDate, t.InfoPublDate,
     t.InfoTypeCode,
     t.SHSN AS SHNo,
-    t.SHSerial,
     t.SHName AS SHList,
     t.SHAttribute,
     t.SHID AS SHKindCode,
     t.SHKind,
-    t.SHTypeCode, t.SHType,
     t.HoldSum,
     t.RestrainedTShare, t.UnstintedTShare,
     t.HoldChangeType, t.HoldSumChange, t.HoldSumChangeRate,
@@ -2957,22 +2957,17 @@ ORDER BY sm.SecuCode, t.EndDate, t.InfoTypeCode, t.SHSN"""
 
 
 def _sql_stib_holder_num():
-    """科创板股东户数 (LC_STIBSHNumber, 2019至今)。"""
+    """科创板股东户数 (LC_STIBSHNumber, 2019至今)。
+    LC_STIBSHNumber DDL 仅含基础户数字段, 主表 LC_SHNumber 的 AF*/HoldProportion*/GRQuarter/GRHalfAYear 等扩展列 STIB 表均不存在。
+    concat 时 STIB 行这些列为 NaN, 主表行保留原值。
+    """
     return f"""
 SELECT
     sm.SecuCode,
     CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' END AS exchange,
     t.EndDate, t.InfoPublDate,
-    t.NumApproxiMark,
-    t.SHNum, t.AverageHoldSum, t.HoldProportionPAccount, t.ProportionChange,
-    t.AvgHoldSumGRQuarter, t.ProportionGRQuarter,
-    t.AvgHoldSumGRHalfAYear, t.ProportionGRHalfAYear,
-    t.ASHNum, t.AAverageHoldSum, t.AHoldProportionPAccount, t.AProportionChange,
-    t.AAvgHoldSumGRQuarter, t.AProportionGRQuarter,
-    t.AAvgHoldSumGRHalfAYear, t.AProportionGRHalfAYear,
-    t.AFAverageHoldSum, t.AFHoldProportionPAccount, t.AFProportionChange,
-    t.AFAvgHoldSumGRQuarter, t.AFProportionGRQuarter,
-    t.AFAvgHoldSumGRHalfAYear, t.AFProportionGRHalfAYear,
+    t.SHNum, t.AverageHoldSum,
+    t.ASHNum, t.AAverageHoldSum,
     t.StaffSHNum
 FROM {T('LC_STIBSHNumber')} t
 JOIN {T('SecuMain')} sm ON t.CompanyCode = sm.CompanyCode
@@ -3387,7 +3382,8 @@ DATASETS = {
         "type": "snapshot",
         "sql_fn": _sql_leader_position,
         "path": "cn_eq_stock_leader_position/all",
-        "since_col": "t.XGRQ",  # LC_LeaderPosition 行更新时间
+        # LC_LeaderPosition DDL 无 XGRQ, 用 UPDATETIME (NOT NULL)
+        "since_col": "t.UpdateTime",
     },
     "top10_shareholders": {
         "desc": "前十大股东名单 (LC_MainSHListNew + LC_STIBMainSHList, 1992至今)",
@@ -3424,7 +3420,9 @@ DATASETS = {
         "type": "snapshot",
         "sql_fn": _sql_supp_cust,
         "path": "cn_eq_stock_suppcust/all",
-        "since_col": "t.XGRQ",  # LC_SuppCustDetail 行更新时间
+        # LC_SuppCustDetail DDL: 无 XGRQ, 用 UPDATETIME (NOT NULL)
+        # 行更新时间; InfoPublDate 可能 NULL, 用 UpdateTime 更稳
+        "since_col": "t.UpdateTime",
     },
     "fund_nav": {
         "desc": "基金净值+复权因子 (MF_NetValue LEFT JOIN MF_AdjustingFactor, 1998至今)",

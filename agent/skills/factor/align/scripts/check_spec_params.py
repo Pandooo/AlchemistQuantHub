@@ -1,9 +1,9 @@
 """
-agent/plugins/auto-factor/skills/align/scripts/check_spec_params.py
+agent/skills/factor/align/scripts/check_spec_params.py
 
 从 SPEC.md 中提取参数词汇表为结构化 JSON, 方便 Layer 1 对齐检查.
 用法:
-    python agent/plugins/auto-factor/skills/align/scripts/check_spec_params.py \\
+    python agent/skills/factor/align/scripts/check_spec_params.py \\
         factor/research/{user}/{name}/SPEC.md [--json]
 """
 from __future__ import annotations

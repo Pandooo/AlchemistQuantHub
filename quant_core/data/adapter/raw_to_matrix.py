@@ -100,6 +100,44 @@ def convert(
     if isinstance(parquet_paths, Path):
         parquet_paths = [parquet_paths]
 
+    # ★ A1: OHLC 价格字段自动产出复权版 (_adj 后缀)
+    # 检测 matrix_name 是否含 open/high/low/close (不含 vol/amount/adj_factor)
+    _PRICE_INDICATORS = {"open", "high", "low", "close"}
+    indicator_part = matrix_name.rsplit("_", 1)[-1].lower() if "_" in matrix_name else ""
+    adj_matrix_field = fields_spec.get("adj_factor_matrix")
+    if indicator_part in _PRICE_INDICATORS and adj_matrix_field is None:
+        # 尝试自动发现同源 adj_factor matrix
+        # 命名规约: 同前缀 + _adj_factor (e.g. gild_cn_eq_stock_quote_1d_close → gild_cn_eq_stock_quote_1d_adj_factor)
+        prefix = matrix_name.rsplit("_", 1)[0]
+        adj_candidate = f"{prefix}_adj_factor"
+        adj_path = Path(matrix_root) / f"{adj_candidate}.parquet"
+        if adj_path.exists():
+            adj_matrix_field = adj_candidate
+    if indicator_part in _PRICE_INDICATORS and adj_matrix_field:
+        try:
+            adj_df = pd.read_parquet(Path(matrix_root) / f"{adj_matrix_field}.parquet")
+            for pp in parquet_paths:
+                price_df = pd.read_parquet(pp)
+                # 对齐 adj_factor 到 price_df index (ffill 处理缺失日)
+                adj_aligned = adj_df.reindex(price_df.index, method="ffill")
+                # 列对齐 (取交集)
+                common_cols = price_df.columns.intersection(adj_aligned.columns)
+                if len(common_cols) > 0:
+                    adj_price = price_df[common_cols] * adj_aligned[common_cols]
+                    adj_name = pp.stem + "_adj"
+                    adj_out = pp.parent / f"{adj_name}.parquet"
+                    adj_price.to_parquet(adj_out)
+                    parquet_paths.append(adj_out)
+                    # 复权版 .md
+                    adj_md_meta = {
+                        **md_meta,
+                        "adjusted": f"前复权 (adj_factor: {adj_matrix_field})",
+                        "matrix_source": md_meta.get("matrix_source", "") + f" + adj_factor({adj_matrix_field})",
+                    }
+                    # md 落地在后续循环中自动处理 (adj_out 在 parquet_paths 中)
+        except Exception:
+            pass  # adj_factor 加载失败不阻塞原始 matrix 产出
+
     md_root = Path(matrix_root)
     md_root.mkdir(parents=True, exist_ok=True)
     for parquet_path in parquet_paths:

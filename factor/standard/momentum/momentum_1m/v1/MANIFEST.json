@@ -1,12 +1,17 @@
 {
   "factor_code": "MOMENTUM_1M",
-  "factor_name": "\u4e00\u4e2a\u6708\u52a8\u91cf",
+  "factor_name": "一个月动量",
   "category": "momentum",
-  "version": "v1",
+  "version": "0.2.0",
   "core_version": "1.0.0a3",
   "origin": "matrix_derived",
   "source_type": "physical_migration_from_cq",
   "source_path": "CyberQuant/factors/d/cn_stock/momentum/momentum_1m.py",
   "audit_status": "pending",
-  "migrated_at": "2026-05-09T13:21:44.472411+00:00"
+  "migrated_at": "2026-05-09T13:21:44.472411+00:00",
+  "matrix_inputs": [
+    "gild_cn_eq_stock_quote_1d_close_price"
+  ],
+  "upstream_factor_codes": [],
+  "updated_at": "2026-05-13T11:26:43"
 }

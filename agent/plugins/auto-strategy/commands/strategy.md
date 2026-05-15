@@ -50,8 +50,8 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 | `has_spec` | SPEC.md 存在 + 通过 validate_spec / post_spec_check |
 | `has_code` | exploration/strategy.py + exploration/run.py 存在 + 可加载 |
 | `has_construct_log` | rounds/r{N}/CONSTRUCT_LOG.md + 总体 PASS |
-| `has_backtest` | rounds/r{N}/BACKTEST_REPORT.md + phases.backtest = passed |
-| `has_align` | rounds/r{N}/ALIGN_REPORT.md + phases.align = passed |
+| `has_backtest` | rounds/r{N}/BACKTEST_REPORT.md + phases.backtest = done |
+| `has_align` | rounds/r{N}/ALIGN_REPORT.md + phases.align = done |
 | `has_standard` | strategy/standard/<cat>/<name>/latest 存在 |
 | `origin` | SPEC.md `## 来源类型`: research_replication / self_designed / tool_framework |
 | `has_source_report` | SPEC.md 含 `## 来源` (研报标题/作者/地址) |

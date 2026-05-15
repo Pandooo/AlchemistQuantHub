@@ -7,6 +7,7 @@
   research_replication 路径:
     .venv/bin/python3 agent/skills/factor/standard/scripts/standardize.py {factor_name} \\
         --origin research_replication --user $(git config user.name)
+  self_built 路径同 research_replication, 但 MANIFEST.origin = self_built.
 
   matrix_derived 路径:
     .venv/bin/python3 agent/skills/factor/standard/scripts/standardize.py {factor_name} \\
@@ -20,28 +21,33 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import shutil
 import subprocess
 import sys
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 import yaml
 
 ROOT = Path(__file__).resolve().parents[5]
 SCRIPTS_DIR = Path(__file__).parent
-RESEARCH_INDEX = ROOT / "factor" / "research" / "_path_index.yaml"
 STANDARD_ROOT = ROOT / "factor" / "standard"
 
-REQUIRED_TAG_KEYS = ("category", "style", "horizon", "capacity", "freshness", "origin")
-VALID_CATEGORIES = ("value", "profit", "momentum", "liquidity", "growth", "other")
-
-
-def sha256_of(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+VALID_CATEGORIES = (
+    "size",
+    "beta",
+    "momentum",
+    "reversal",
+    "volatility",
+    "value",
+    "liquidity",
+    "growth",
+    "profit",
+    "sentiment",
+    "other",
+)
 
 
 def alloc_version(category: str, name: str) -> int:
@@ -119,99 +125,99 @@ def find_main_round(research_dir: Path) -> Path:
     return main
 
 
-def extract_metrics_research(round_dir: Path) -> dict:
-    """从 rounds/r{N}/factor_quick_check.json 复用 8 字段."""
-    qc = round_dir / "factor_quick_check.json"
-    if qc.exists():
-        return json.loads(qc.read_text(encoding="utf-8"))
-    return {
-        "ok": False,
-        "metadata": {},
-        "params": {},
-        "summary": {"warning": "factor_quick_check.json 不存在, 重跑 backtest 后再标准化"},
-        "statistics": {},
-        "ic": {},
-        "returns": {},
-        "performance": {},
-        "checks": {},
-    }
+def validate_round_gate(round_dir: Path, *, origin: str) -> None:
+    """入库前校验 backtest/align gate, 防止绕过三步飞轮."""
+    meta_path = round_dir / "_metadata.json"
+    if not meta_path.exists():
+        raise RuntimeError(f"缺 _metadata.json: {meta_path}")
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    phases = meta.get("phases") or {}
+
+    backtest_ok = (
+        phases.get("backtest_factors") == "done"
+        or phases.get("backtest") in {"done", "passed"}
+    )
+    if not backtest_ok:
+        raise RuntimeError(
+            "backtest gate 未通过: 需要 phases.backtest_factors='done' "
+            "(legacy 可为 phases.backtest='passed')"
+        )
+    if meta.get("backtest_suspect"):
+        raise RuntimeError("backtest_suspect=True, 需先修复或走用户授权覆盖流程")
+
+    if origin == "research_replication":
+        align_ok = (
+            phases.get("align_full") in {"done", "passed"}
+            or phases.get("align") in {"done", "passed"}
+        )
+        align_report_exists = (
+            (round_dir / "ALIGN_REPORT.md").exists()
+            or (round_dir.parent.parent / "ALIGN_REPORT.md").exists()
+        )
+        if not align_ok or not align_report_exists:
+            raise RuntimeError(
+                "align gate 未通过: research_replication 需要 align_full done/passed "
+                "且存在 ALIGN_REPORT.md"
+            )
 
 
-def extract_metrics_derived(factor_py: Path, *, eval_start: str, eval_end: str) -> dict:
-    """matrix_derived 路径: 现场跑 scorer (M2 简化, 实际逻辑由 quant_core.scorer 提供)."""
-    return {
-        "ok": True,
-        "metadata": {"origin": "matrix_derived"},
-        "params": {"start_date": eval_start, "end_date": eval_end},
-        "summary": {"note": "matrix_derived 路径, 由 standardize.py 跑 scorer 后填"},
-        "statistics": {},
-        "ic": {},
-        "checks": {"sub_factors_consistent": True},
-    }
+def matrix_inputs_from_factor(factor_py: Path) -> list[str]:
+    """从 factor.py 的 BaseFactor dependencies 读取 matrix/factor 输入字段."""
+    try:
+        from quant_core.factor import load_factor_classes
+        fields: list[str] = []
+        for cls in load_factor_classes(factor_py):
+            for dep in cls.definition().dependencies:
+                if dep.field not in fields:
+                    fields.append(dep.field)
+        return fields
+    except Exception:
+        return []
 
 
-def gen_tags(category: str, factor_code: str, factor_name: str, origin: str,
-             style: str = "value", horizon: str = "short",
-             capacity: str = "medium", freshness: str = "t+1") -> dict:
+def manifest_attrs(category: str, origin: str, style: str | None = None) -> dict:
     return {
         "origin": origin,
         "category": category,
-        "factor_code": factor_code,
-        "factor_name": factor_name,
-        "asset_class": "cn_stock",
-        "frequency": "1d",
-        "horizon": horizon,
-        "capacity": capacity,
-        "freshness": freshness,
-        "style": style,
+        "style": style or category,
     }
 
 
-def write_files(target: Path, *, factor_py_src: Path, spec_md_src: Path | None,
-                metrics: dict, tags: dict, factor_code: str, factor_name: str,
-                origin: str, source_path: str, sub_factor_srcs: list[Path],
+def write_files(target: Path, *, factor_py_src: Path, attrs: dict,
+                factor_code: str, factor_name: str,
+                origin: str, source_path: str,
                 user: str = "agent",
                 core_version: str = "1.0.0a6") -> dict:
     target.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(factor_py_src, target / "factor.py")
-    if spec_md_src and spec_md_src.exists():
-        shutil.copy2(spec_md_src, target / "SPEC.md")
+    from quant_core.factor import load_factor_classes
+    classes = load_factor_classes(factor_py_src)
+    if len(classes) > 1:
+        try:
+            from quant_core.factor.ast_extractor import extract_single_factor_class
+            source_code = factor_py_src.read_text(encoding="utf-8")
+            extracted = extract_single_factor_class(source_code, factor_code, rename_to="Factor")
+            (target / "factor.py").write_text(extracted, encoding="utf-8")
+        except Exception as exc:
+            import warnings
+            warnings.warn(f"AST 拆散失败 ({exc}), 回退为整体复制 factor.py", stacklevel=2)
+            shutil.copy2(factor_py_src, target / "factor.py")
     else:
-        (target / "SPEC.md").write_text(
-            f"# {factor_name} (matrix_derived 简化 SPEC)\n\n"
-            f"## 用途\n\n{factor_name}, 基于 matrix 字段直接公式衍生.\n\n"
-            f"## 公式\n\n(待补 — 由用户 / agent 在 standardize 时填入)\n\n"
-            f"## 数据合约\n\n(由 factor.py.dependencies 解析)\n\n"
-            f"## 输出\n\n`.data/cache/{{user}}_factor_{factor_name}/score.parquet`\n\n"
-            f"## 局限\n\n- matrix_derived 路径不含研报对齐, 未做前视偏差深度检验\n",
-            encoding="utf-8",
+        shutil.copy2(factor_py_src, target / "factor.py")
+
+    written = (target / "factor.py").read_text(encoding="utf-8")
+    if "from factor.research" in written or "import factor.research" in written:
+        raise RuntimeError(
+            f"★ P0 违规: 生成的 standard factor.py 引用了 research 代码. "
+            f"standard 必须 standalone. 请确保 ast_extractor 正确拆散, "
+            f"或手工将 research 代码完整复制到 standard factor.py 中"
         )
 
-    (target / "tags.yaml").write_text(
-        yaml.safe_dump(tags, allow_unicode=True, sort_keys=False),
-        encoding="utf-8",
-    )
-    (target / "metrics.json").write_text(
-        json.dumps(metrics, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
-
-    # 子因子整体复制
-    if sub_factor_srcs:
-        sub_target = target / "sub_factors"
-        sub_target.mkdir(exist_ok=True)
-        for src in sub_factor_srcs:
-            shutil.copytree(src, sub_target / src.name, dirs_exist_ok=True)
-
-    # MANIFEST.json (含 sha256)
-    files_dict: dict[str, str] = {}
-    for p in target.rglob("*"):
-        if p.is_file() and p.name != "MANIFEST.json":
-            rel = p.relative_to(target).as_posix()
-            files_dict[rel] = sha256_of(p)
+    matrix_inputs = matrix_inputs_from_factor(factor_py_src)
     manifest = {
         "factor_code": factor_code,
         "factor_name": factor_name,
+        "category": attrs.get("category") or target.parent.parent.name,
+        "style": attrs.get("style") or target.parent.parent.name,
         "version": target.name,
         "core_version": core_version,
         "origin": origin,
@@ -219,53 +225,15 @@ def write_files(target: Path, *, factor_py_src: Path, spec_md_src: Path | None,
         "user": user,
         "audit_status": "pending",
         "migrated_at": datetime.now(timezone.utc).isoformat(),
-        "files": files_dict,
-        "sub_factors": [p.name for p in sub_factor_srcs],
+        "matrix_inputs": matrix_inputs,
+        "upstream_factor_codes": [],
+        "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
     (target / "MANIFEST.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
-    # MANIFEST 自身的 sha 在最后补 (避免循环)
     return manifest
-
-
-def write_contract_test(target: Path, factor_code: str) -> None:
-    """生成 tests/test_contract.py — 校验 Factor 类签名 / dependencies / cache_outputs 不变."""
-    tests_dir = target / "tests"
-    tests_dir.mkdir(exist_ok=True)
-    test_path = tests_dir / "test_contract.py"
-    test_path.write_text(
-        f'''"""契约测试 — 标准化因子签名稳定性. 由 standardize.py 生成, 禁止手改."""
-from __future__ import annotations
-
-import importlib.util
-from pathlib import Path
-
-THIS_DIR = Path(__file__).parent.parent  # v{{N}}/
-FACTOR_PY = THIS_DIR / "factor.py"
-
-
-def _load_factor():
-    spec = importlib.util.spec_from_file_location("std_factor", FACTOR_PY)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod.Factor
-
-
-def test_factor_class_signature():
-    Factor = _load_factor()
-    assert Factor.factor_code == "{factor_code}"
-    assert hasattr(Factor, "dependencies")
-    assert hasattr(Factor, "calc")
-
-
-def test_factor_dependencies_non_empty():
-    Factor = _load_factor()
-    assert len(Factor.dependencies) > 0, "Factor.dependencies 不能为空"
-''',
-        encoding="utf-8",
-    )
 
 
 def update_latest_symlink(target: Path) -> None:
@@ -277,7 +245,7 @@ def update_latest_symlink(target: Path) -> None:
 
 
 def call_verify(target: Path) -> bool:
-    """调 verify_standard.py 跑 7 项校验."""
+    """调 verify_standard.py 跑标准包契约校验."""
     cmd = [sys.executable, str(SCRIPTS_DIR / "verify_standard.py"), str(target)]
     result = subprocess.run(cmd, capture_output=True, text=True)
     print(result.stdout, end="")
@@ -287,13 +255,16 @@ def call_verify(target: Path) -> bool:
     return True
 
 
-def call_register(target: Path, user: str) -> None:
-    cmd = [sys.executable, str(SCRIPTS_DIR / "register_pipeline.py"), str(target), "--user", user]
+def call_rebuild_pipeline_registry() -> bool:
+    """从 factor/standard/catalog.yaml 派生 registry.yaml."""
+    print("\n=== 调 rebuild_pipeline_registry.py 派生 factor_standard registry.yaml ===")
+    cmd = [sys.executable, str(SCRIPTS_DIR / "rebuild_pipeline_registry.py")]
     result = subprocess.run(cmd, capture_output=True, text=True)
     print(result.stdout, end="")
     if result.returncode != 0:
         print(result.stderr, file=sys.stderr)
-        raise RuntimeError("register_pipeline 失败")
+        return False
+    return True
 
 
 def call_pipeline_init(factor_code: str, eval_start: str | None = None, eval_end: str | None = None) -> dict:
@@ -337,10 +308,11 @@ def call_build_catalog() -> bool:
 
 
 def standardize_research(args: argparse.Namespace) -> int:
+    origin = args.origin
     research_dir = find_research_factor(args.factor_name)
-    main_round = find_main_round(research_dir)
+    round_dir = find_main_round(research_dir)
+    validate_round_gate(round_dir, origin=origin)
     factor_py_src = research_dir / "exploration" / "factor.py"
-    spec_src = research_dir / "SPEC.md"
     if not factor_py_src.exists():
         raise FileNotFoundError(f"factor.py 不存在: {factor_py_src}")
 
@@ -350,7 +322,7 @@ def standardize_research(args: argparse.Namespace) -> int:
         if not ok:
             raise RuntimeError(f"子因子一致性校验失败: {msg}")
         print(f"📦 检测到 {len(sub_factor_srcs)} 个子因子: {[p.name for p in sub_factor_srcs]}")
-        print("    → 将随主因子一起打包到 v{N}/sub_factors/. 详见 SKILL §5.")
+        print("    → 当前 standard 包仅保留 factor.py + MANIFEST.json; 子因子关系写入 factor.py/cache 依赖链.")
 
     # factor_code / category 从 factor.py 解析
     text = factor_py_src.read_text(encoding="utf-8")
@@ -365,11 +337,7 @@ def standardize_research(args: argparse.Namespace) -> int:
     v_n = alloc_version(category, factor_name)
     target = STANDARD_ROOT / category / factor_name / f"v{v_n}"
 
-    metrics = extract_metrics_research(main_round)
-    tags = gen_tags(
-        category=category, factor_code=code, factor_name=factor_name,
-        origin="research_replication",
-    )
+    attrs = manifest_attrs(category=category, origin=origin)
 
     if args.dry_run:
         print(f"DRY-RUN: 将标准化到 {target}")
@@ -377,19 +345,20 @@ def standardize_research(args: argparse.Namespace) -> int:
 
     print(f"📁 标准包目标: {target}")
     write_files(
-        target=target, factor_py_src=factor_py_src, spec_md_src=spec_src,
-        metrics=metrics, tags=tags, factor_code=code, factor_name=factor_name,
-        origin="research_replication",
+        target=target, factor_py_src=factor_py_src,
+        attrs=attrs, factor_code=code, factor_name=factor_name,
+        origin=origin,
         source_path=str(research_dir.relative_to(ROOT)),
-        sub_factor_srcs=sub_factor_srcs,
         user=args.user,
     )
-    write_contract_test(target, factor_code=code)
-
-    # 先注册 + pipeline init + build_catalog, 最后 verify (verify 含 cache + catalog 检查)
-    call_register(target, user=args.user)
-    pipeline_result = call_pipeline_init(code)
+    # catalog 是注册源; registry 从 catalog 派生, pipeline 读 registry 落 cache, 最后 verify.
     catalog_ok = call_build_catalog()
+    registry_ok = call_rebuild_pipeline_registry()
+    if not catalog_ok or not registry_ok:
+        print("❌ catalog/registry 派生失败, 回滚标准包...", file=sys.stderr)
+        shutil.rmtree(target)
+        return 1
+    pipeline_result = call_pipeline_init(code)
 
     if not call_verify(target):
         print("❌ 校验失败, 回滚标准包 + cache + registry...", file=sys.stderr)
@@ -409,17 +378,23 @@ def _emit_standardize_report(factor_code: str, v_n: int, target: Path,
     pipeline_emoji = {"done": "✅", "skipped": "⏭", "failed": "❌"}.get(pipeline_status, "⚠️")
     catalog_emoji = "✅" if catalog_ok else "❌"
 
-    cache_dir = ROOT / ".data" / "cache" / f"{user}_factor_{factor_code.lower()}"
+    settings_path = ROOT / "config" / "settings.yaml"
+    if settings_path.exists():
+        cfg = yaml.safe_load(settings_path.read_text(encoding="utf-8")) or {}
+        cache_root = ROOT / (cfg.get("paths", {}).get("cache", {}).get("factor") or ".data/cache/factor")
+    else:
+        cache_root = ROOT / ".data" / "cache" / "factor"
+    cache_dir = cache_root / target.parent.parent.name / factor_code.lower()
     print(f"""
 ╔══════════════════════════════════════════════════════════════════════╗
 ║ ✅ {factor_code} 标准化完成 v{v_n}
 ╠══════════════════════════════════════════════════════════════════════╣
 ║ 产物清单:
 ║   ✅ factor/standard/{target.parent.parent.name}/{target.parent.name}/v{v_n}/
-║       (factor.py + SPEC.md + tags.yaml + metrics.json + MANIFEST.json + tests/)
+║       (factor.py + MANIFEST.json)
 ║   {pipeline_emoji} {cache_dir.relative_to(ROOT)}
 ║       (score.parquet + ic.parquet + groups.parquet + meta.md + _registry.json)
-║   ✅ data/pipeline/sources/factor_standard/registry.yaml  (注册 entry)
+║   ✅ data/pipeline/sources/factor_standard/registry.yaml  (管线投影)
 ║   {catalog_emoji} factor/standard/catalog.yaml  (派生索引追加)
 ╠══════════════════════════════════════════════════════════════════════╣
 ║ 当前 M2 限制 (待 M3+ gateway 落地):
@@ -446,28 +421,31 @@ def standardize_derived(args: argparse.Namespace) -> int:
         raise ValueError(f"category {args.category!r} 非法 (允许 {VALID_CATEGORIES})")
 
     factor_name = args.factor_name
-    factor_code = factor_name.upper().replace("-", "_")
     print(f"⚠️ matrix_derived 路径需要 factor.py 已存在 (建议 agent 在调本脚本前先生成).")
     factor_py_src = ROOT / "factor" / "research" / args.user / factor_name / "exploration" / "factor.py"
     if not factor_py_src.exists():
         raise FileNotFoundError(
             f"factor.py 不存在: {factor_py_src} — 请先调 agent 生成 (按 SKILL §4.2 Step 3)"
         )
-
-    sub_factor_srcs = collect_sub_factors(factor_py_src.parent.parent)
+    from quant_core.factor import load_factor_classes
+    classes = load_factor_classes(factor_py_src)
+    if len(classes) != 1:
+        raise ValueError(
+            f"matrix_derived 简化分支要求单 Factor 类, 实际 {len(classes)} 个; "
+            "多因子请走 research_replication/完整标准化拆散流程"
+        )
+    factor_code = classes[0].factor_code
+    expected_name = factor_code.lower()
+    if factor_name != expected_name:
+        raise ValueError(
+            f"matrix_derived factor_name={factor_name!r} 与 Factor.factor_code={factor_code!r} 不一致; "
+            f"请把 research 目录/命令名改为 {expected_name!r}, 或先修 factor.py.factor_code"
+        )
 
     v_n = alloc_version(args.category, factor_name)
     target = STANDARD_ROOT / args.category / factor_name / f"v{v_n}"
 
-    metrics = extract_metrics_derived(
-        factor_py_src,
-        eval_start=args.eval_start or "2014-01-01",
-        eval_end=args.eval_end or date.today().isoformat(),
-    )
-    tags = gen_tags(
-        category=args.category, factor_code=factor_code, factor_name=factor_name,
-        origin="matrix_derived",
-    )
+    attrs = manifest_attrs(category=args.category, origin="matrix_derived")
 
     if args.dry_run:
         print(f"DRY-RUN: 将标准化到 {target}")
@@ -475,46 +453,53 @@ def standardize_derived(args: argparse.Namespace) -> int:
 
     print(f"📁 标准包目标: {target}")
     write_files(
-        target=target, factor_py_src=factor_py_src, spec_md_src=None,
-        metrics=metrics, tags=tags, factor_code=factor_code, factor_name=factor_name,
+        target=target, factor_py_src=factor_py_src,
+        attrs=attrs, factor_code=factor_code, factor_name=factor_name,
         origin="matrix_derived",
         source_path=str(factor_py_src.parent.parent.relative_to(ROOT)),
-        sub_factor_srcs=sub_factor_srcs,
         user=args.user,
     )
-    write_contract_test(target, factor_code=factor_code)
+    catalog_ok = call_build_catalog()
+    registry_ok = call_rebuild_pipeline_registry()
+    if not catalog_ok or not registry_ok:
+        print("❌ catalog/registry 派生失败, 回滚标准包...", file=sys.stderr)
+        shutil.rmtree(target)
+        return 1
+    pipeline_result = call_pipeline_init(
+        factor_code,
+        eval_start=args.eval_start,
+        eval_end=args.eval_end,
+    )
 
     if not call_verify(target):
         print("❌ 校验失败, 回滚标准包...", file=sys.stderr)
         shutil.rmtree(target)
         return 1
 
-    call_register(target, user=args.user)
     update_latest_symlink(target)
-    print(f"\n✅ {factor_code} 标准化完成 v{v_n}")
+    _emit_standardize_report(factor_code, v_n, target, pipeline_result, catalog_ok, args.user)
     return 0
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="因子标准化主入口")
     parser.add_argument("factor_name")
-    parser.add_argument("--origin", choices=("research_replication", "matrix_derived"), required=True)
+    parser.add_argument("--origin", choices=("research_replication", "matrix_derived", "self_built"), required=True)
     parser.add_argument("--user", required=True)
     parser.add_argument("--bump", choices=("major", "minor", "patch"), default="minor")
     parser.add_argument("--dry-run", action="store_true")
     # matrix_derived 专属
     parser.add_argument("--formula", help="公式描述 (matrix_derived 必需)")
     parser.add_argument("--matrix-fields", help="逗号分隔字段名 (matrix_derived 必需)")
-    parser.add_argument("--category", help="value/profit/momentum/liquidity/growth/other (matrix_derived 必需)")
+    parser.add_argument("--category", help=f"Barra 风格目录名, 允许 {','.join(VALID_CATEGORIES)} (matrix_derived 必需)")
     parser.add_argument("--eval-start")
     parser.add_argument("--eval-end")
     args = parser.parse_args()
 
     try:
-        if args.origin == "research_replication":
+        if args.origin in {"research_replication", "self_built"}:
             return standardize_research(args)
-        else:
-            return standardize_derived(args)
+        return standardize_derived(args)
     except (FileNotFoundError, KeyError, ValueError, RuntimeError) as e:
         print(f"❌ 标准化失败: {e}", file=sys.stderr)
         return 1

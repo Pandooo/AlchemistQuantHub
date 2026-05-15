@@ -1,6 +1,6 @@
 # agent/gateway — 调度网关
 
-> M2 实化. 独立 daemon 启动, cron 触发 factor/strategy 标准包增量跑批 + 文档审计.
+> 独立 daemon 启动, cron 触发 factor/strategy 标准包增量跑批 + 文档审计.
 
 ## 用途
 
@@ -69,17 +69,14 @@ gateway:
 每个增量任务以 **subprocess** 形式启动:
 
 ```bash
-.venv/bin/python3 strategy/standard/<cat>/<n>/v{N}/strategy.py
-# 传入环境变量:
-AQH_STRATEGY_EVAL_START=2026-05-09
-AQH_STRATEGY_EVAL_END=2026-05-10
-AQH_STRATEGY_START_YEAR=2026
-AQH_STRATEGY_END_YEAR=2026
+.venv/bin/python3 -m agent.gateway.tasks.strategy_increment --only <strategy>
+# task wrapper 从 registry + config/settings.yaml 解析 runner 参数:
+# start_date=2026-05-09, end_date=2026-05-10, cache_root={paths.cache.strategy}
 ```
 
 - **隔离安全**: 任一标准包代码 bug 不会拖垮调度器主进程
-- **失败处理**: subprocess 退出码 ≠ 0 → notifier 通知 + 结果对象 落 `.data/cache/<user>_<module>_<name>/
-- **增量窗口推断**: 读 `.data/cache/<user>_<kind>_<n>/nav.parquet` 末日, EVAL_START = (last + 1), EVAL_END = today
+- **失败处理**: subprocess 退出码 ≠ 0 → notifier 通知 + 结果对象落 settings 派生 cache 子目录
+- **增量窗口推断**: 读 `{paths.cache.strategy}/{style}/{name}/nav.parquet` 末日, `start_date = last + 1`, `end_date = today`
 
 ## 与因子/策略流水线协同
 
@@ -88,13 +85,28 @@ AQH_STRATEGY_END_YEAR=2026
 | `factor/standard` | `standardize.py` Step 10 调 `register_pipeline.py` 写入 `factor_standard/registry.yaml`, gateway 自动接管增量 |
 | `strategy/standard` | 同款, 写入 `strategy_standard/registry.yaml` |
 
+## 占位与待实现
+
+以下组件已设计但尚未实现, 在后续迭代中逐步落地:
+
+| 组件 | 当前状态 | 待实现 | 优先级 |
+|---|---|---|---|
+| registry.yaml 变更检测 | 手动触发 | hook: registry.yaml mtime 变化 → 自动 init_factor | 高 |
+| matrix 更新级联 | 无 | hook: matrix 落地 → 级联触发依赖该 matrix 的所有 factor 增量 | 高 |
+| cache 路径迁移 | 无 | settings.yaml `paths.cache.factor` 变更后自动迁移已有 cache | 中 |
+| Web API 状态查询 | CLI `status` | HTTP endpoint `/api/gateway/status` (web 模块就绪后启用) | 中 |
+| 任务队列 | file-based (subprocess) | Redis queue + 优先级 | 低 |
+| 跨 worker 分布式 | 单机 asyncio | worker pool + 优先级抢占 | 低 |
+
+> registry.yaml 的 `schedule` 字段当前仅作为占位声明 (由 standardize.py 写入), 由 gateway daemon 实际消费. 若 gateway 未启动, 增量更新需手动 CLI 触发.
+
 ## 路线图
 
 | 阶段 | 内容 |
 |---|---|
-| **M2 (当前)** | cron 调度 + factor/strategy 增量 + 文档审计 + 心跳框架 |
-| M3+ | web API 状态查询 / hook 事件触发 (matrix 落 → factor 增量) / 任务队列 (Redis) |
-| M4+ | 跨 worker 分布式执行 / 优先级抢占 / 资源 quota |
+| **当前** | cron 调度 + factor/strategy 增量 + 文档审计 + 心跳框架 |
+| 下一步 | web API 状态查询 / hook 事件触发 (matrix 落 → factor 增量) / 任务队列 (Redis) |
+| 远期 | 跨 worker 分布式执行 / 优先级抢占 / 资源 quota |
 
 ## 禁忌
 

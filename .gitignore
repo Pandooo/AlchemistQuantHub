@@ -23,6 +23,10 @@ dist/
 *.swo
 .DS_Store
 
+# Web 前端
+web/frontend/node_modules/
+web/frontend/dist/
+
 # 配置 (本地, gitignored; example 入库)
 config/settings.yaml
 config/secrets.yaml
@@ -71,3 +75,4 @@ htmlcov/
 factor/research/*
 # hf_tech_factor 研究目录 (本地保留, 不入 git)
 factor/research/panyue/hf_tech_factor/
+.web_cache/

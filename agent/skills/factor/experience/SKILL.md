@@ -50,7 +50,7 @@ Action 路由:
 - 完整路径形如 `.data/experience/{domain}/{user}/...`
 - 每位用户每个 domain 的经验存放在 `.data/experience/{domain}/{user}/` 下 (含 entries/、factors/ 子目录), 互不干扰
 - `.data/experience/INDEX.md` 为团队总索引, 各用户 `SUMMARY.md` 统计独立维护
-- 详见 `.data/experience/DOMAIN_GUIDE.md` (M2+ 待补)
+- 详见 `.data/experience/DOMAIN_GUIDE.md` (后续补充)
 
 ### domain 路由规则
 
@@ -63,13 +63,13 @@ Action 路由:
 
 ## 前置条件
 
-- `factor/research/_path_index.yaml` 中存在该因子, 或 `factor/standard/{cat}/{name}/v{N}/` 已落 (任一即可)
+- `FactorRegistry().discover()` 能发现该因子, 或 `factor/standard/{cat}/{name}/v{N}/` 已落 (任一即可)
 - 当前因子已有可读的研究轮次报告或标准化材料
 - 至少能读到以下材料中的两类:
   - `factor/research/{user}/{name}/SPEC.md`
   - 最新 `BACKTEST_REPORT.md`
   - 最新 `ALIGN_REPORT.md`
-  - 标准化版本目录 `factor/standard/{cat}/{name}/v{N}/` 内的 `MANIFEST.json` / `tags.yaml`
+  - 标准化版本目录 `factor/standard/{cat}/{name}/v{N}/` 内的 `MANIFEST.json`
 
 ## 经验分类规则
 
@@ -109,6 +109,7 @@ Action 路由:
 - 哪类 alpha 逻辑在什么数据频率上更容易失效
 - 哪类因子适合做日频，哪类更适合低频截面
 - 研究过程中应该先对齐什么，再对齐什么
+- 框架选择的适用性判断：什么类型的因子适合 single_stage、什么适合 matrix_derived 多阶段，框架误判的代价和识别信号
 
 **写法要求**:
 - 必须抽象到"下一篇研报也能复用"
@@ -143,12 +144,13 @@ USER_NAME=$(git config user.name 2>/dev/null || echo "$USER")
 
 1. `factor/research/{user}/{name}/SPEC.md`
 2. 最新轮次报告（BACKTEST/ALIGN）
-3. 当前标准化版本目录 `factor/standard/{cat}/{name}/v{N}/` 内的 `MANIFEST.json` / `tags.yaml`
+3. 当前标准化版本目录 `factor/standard/{cat}/{name}/v{N}/` 内的 `MANIFEST.json`
 
-目标不是重写报告，而是回答三个问题:
+目标不是重写报告，而是回答四个问题:
 - 这次**哪些改进**真正让结果更可信或更接近目标？
 - 这次**哪些尝试/假设**被证明不成立？
 - 这次能抽象出哪些**跨因子可复用原则**？
+- 本次**框架选择**是否恰当？如果重来一次，应该在什么时刻做出不同的架构决策？
 
 ### Step 3: 更新单因子经验笔记
 
@@ -410,4 +412,4 @@ USER_NAME=$(git config user.name 2>/dev/null || echo "$USER")
 | `scripts/patch_keywords.py` | 批量补全 keywords frontmatter (审计后的修复操作) |
 | `references/retrieval_protocol.md` | 经验检索 subagent 调用协议 (`phase=spec/construct/align/...` + `concern` 关键词) — 跨 skill 引用 (spec / construct / align 在 retrieval 时 Read 本文件) |
 
-所有脚本路径前缀: `agent/plugins/auto-factor/skills/experience/`.
+所有脚本路径前缀: `agent/skills/factor/experience/`.

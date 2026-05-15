@@ -18,7 +18,7 @@ P1 (LLM 不直接做计算) + P3 (cache 子目录式 + parquet) + P5 (research /
 
 | 文件 | 角色 | 关键导出 |
 |---|---|---|
-| `legacy.py` | 因子基类 (命令式, 唯一范式) | `BaseFactor` / `Dependency` / `FactorMetadata` / `FactorDefinition` |
+| `legacy.py` | 因子基类 (命令式, 唯一范式) | `BaseFactor` / `Dependency` / `PostProcess` / `FactorMetadata` / `FactorDefinition` |
 | `execute.py` | 求值底层 (逐日回放 + frequency 语义) | `execute_factor` |
 | `runner.py` | **标准计算器** (端到端装配, Runner 子类) | `FactorRunner` / `FactorResult` |
 | `registry.py` | **因子注册器** (扫盘 + catalog) | `FactorRegistry` / `FactorEntry` / `load_factor_class` / `load_factor_classes` / `load_factor_module` |
@@ -37,21 +37,21 @@ P1 (LLM 不直接做计算) + P3 (cache 子目录式 + parquet) + P5 (research /
 
 | Skill | Phase | 入口组件 | 结束边界 | 不做 |
 |---|---|---|---|---|
-| **factor-construct** | Phase 2 | `execute_factor(MyFactor, start, end, data_loader)` | 跑通 → 拿 `DataFrame[date×symbol]` + 写 `CONSTRUCT_SUMMARY.md` (shape/coverage smoke) | 不算 IC, 不写 `.data/cache/`, 不进 standard |
-| **factor-backtest** | Phase 3 | **`FactorRunner.run(factor, ...)`** | BACKTEST_REPORT.md (含业务嗅探节: 单调性/极端 IC/Sharpe SUSPECT) + `.data/cache/<user>_factor_<name>/` 全套 (score/ic/groups_*/coverage/meta) | 不重算 / 不对比 SPEC |
+| **factor-construct** | Phase 2 | `execute_factor(MyFactor, start, end, data_loader)` | 跑通 → 写 `exploration/_checkpoints.json` + `rounds/rN/_metadata.json` (shape/coverage smoke) | 不算 IC, 不写 `.data/cache/`, 不进 standard |
+| **factor-backtest** | Phase 3 | **`FactorRunner.run(factor, ...)`** | `rounds/r{N}/factors/<FACTOR_CODE>/` 全套产物 + 顶层 BACKTEST_REPORT.md; 有 `strategy.py` 时 Phase B 走 `RQAlphaPlusRunner` 落 `strategies/` | 不对比 SPEC |
 | **factor-align** | 条件触发 | 读 backtest 产出的 cache (不调 FactorRunner) | ALIGN_REPORT.md (七层对比: 参数/实现/拟合/结果/引擎/经验) | 不算因子值, 不重跑 |
-| **factor-standard** | 入库 | FactorRegistry + manifest | `factor/standard/<cat>/<name>/v{N}/` 5 文件包 + catalog.yaml 重建 | 不重跑 backtest |
+| **factor-standard** | 入库 | FactorRegistry + MANIFEST | `factor/standard/<cat>/<name>/v{N}/` 当前包 (`factor.py + MANIFEST.json`) + catalog.yaml/registry.yaml 派生 | 不手写 cache 路径 |
 
 调用层级:
 
 ```
 factor-construct  →  execute_factor()                     ← 函数级, 算因子值
-factor-backtest   →  FactorRunner.run()                   ← runner 级, 含 execute + scorer + cache + meta
+factor-backtest   →  FactorRunner.run()                   ← runner 级, 含 execute + scorer + round 产物
 factor-align      →  pd.read_parquet(cache/*.parquet)     ← 只读 cache, 不重算
 factor-standard   →  FactorRegistry.rebuild_catalog()     ← 入库时调
 ```
 
-> **历史包袱提示**: `agent/skills/factor/backtest/SKILL.md` 描述了"基于 RQAlphaPlusRunner 三阶段流水线", 这是 strategy 域 runner 不是 factor.FactorRunner — 当前 backtest skill 设计与本模块脱节, 未来应升级为 `FactorRunner.run()` 作为执行内核 (RQAlphaPlus 仅在需要 NAV / 交易摩擦时调用).
+> **边界提示**: factor-backtest 的硬任务是 `FactorRunner` 因子值/IC/分组; 仅当 round 下存在 `strategy.py` 时, Phase B 才调用 strategy 域的 `RQAlphaPlusRunner` 做配套策略复现。
 
 ---
 
@@ -60,10 +60,7 @@ factor-standard   →  FactorRegistry.rebuild_catalog()     ← 入库时调
 ```
 factor/standard/<cat>/<name>/v{N}/             ← 因子源 (research 同构)
 ├── factor.py        BaseFactor 子类
-├── SPEC.md          含第 4 节 yaml data_env (matrix_inputs / cache_inputs / cache_outputs)
-├── tags.yaml        category / origin / style / horizon / capacity / freshness
-├── MANIFEST.json    core_version + origin + source
-└── metrics.json     IC / IR / turnover (由 align skill 填)
+└── MANIFEST.json    factor_code + origin + category/style + matrix_inputs + audit_status
         ↓
 quant_core.factor.FactorRegistry           ← 扫盘 + 索引 + catalog.yaml 重建 (派生不手改)
         ↓
@@ -78,7 +75,7 @@ quant_core.factor.FactorRunner (Runner 子类)
 ├── scorer.grouping_test                   ← 分组净值 + 多空 spread + 单调性
 └── scorer.ir_score                        ← IC 序列 IR
         ↓
-.data/cache/<user>_factor_<name>/           ← P3 子目录式 cache (parquet)
+{paths.cache.factor}/{style}/{factor_name}/ ← standard P3 子目录式 cache (parquet)
 ├── score.parquet                因子值矩阵 (date × symbol)
 ├── ic.parquet                   IC 时序 (各 horizon 一列)
 ├── groups_<h>d.parquet          各 horizon 分组净值
@@ -145,12 +142,13 @@ BaseFactor (factor/legacy.py)
 
 ```
 .data/cache/
-├── <user>_factor_<name>/               ← 用户视角 cache (子目录式, 多 indicator)
+├── factor/<style>/<factor_name>/       ← standard 用户视角 cache (子目录式, 多 indicator)
 │   ├── score.parquet
 │   ├── ic.parquet
 │   ├── groups_<h>d.parquet
 │   ├── meta.json
 │   └── meta.md
+├── <user>_factor_<name>/               ← research/ad-hoc legacy cache
 └── _replay/                            ← 全局 sha-hash KV cache (跨用户复用)
     ├── <sha256>.parquet                  factor_values 单矩阵
     └── <sha256>.json                     meta (factor_path / pool / horizon / data_source)
@@ -169,8 +167,8 @@ BaseFactor (factor/legacy.py)
 | 层级 | 函数 | 用途 |
 |---|---|---|
 | 轻量 (per-run) | `assert_factor_no_self_loop(user, factor_name, cache_inputs, cache_outputs)` | FactorRunner 启动时跑, 检 cache_inputs ∩ cache_outputs == ∅ |
-| 单因子 | `parse_factor_spec_data_env(spec_md_path)` | 抽 SPEC.md 第 4 节 yaml 代码块, 返 `{matrix_inputs, cache_inputs, cache_outputs, ...}` |
-| 完整 (audit) | `build_graph_from_registry(registry)` | 扫所有 standard SPEC.md 建完整图; 跑 `assert_no_cycle()` + `topological_order()`; **align skill 用** |
+| 单因子 | `parse_factor_spec_data_env(spec_md_path)` | 抽 research SPEC.md 第 4 节 yaml 代码块, 返 `{matrix_inputs, cache_inputs, cache_outputs, ...}` |
+| 完整 (audit) | `build_graph_from_registry(registry)` | 扫所有 standard `MANIFEST.json` 建完整图, 历史 `SPEC.md` 仅 fallback; 跑 `assert_no_cycle()` + `topological_order()`; **align skill 用** |
 
 ---
 
@@ -202,7 +200,6 @@ result = runner.run(
     start="2024-01-02", end="2024-08-30",
     universe=Universe.custom(["000001.SZ", "600000.SH", ...]),
     horizons=(1, 5, 20),
-    spec_md_path=entry.path.replace("factor.py", "SPEC.md"),  # 自环检测
 )
 # result.factor_values / result.ic / result.ir / result.groups / result.coverage_series / result.cache_paths / result.from_cache
 ```
@@ -222,7 +219,7 @@ result3 = runner.run(..., force=True)
 
 ```python
 reg.rebuild_catalog()
-# → factor/standard/catalog.yaml (按 category/code/version 排序, 含 last_update)
+# → factor/standard/catalog.yaml (按 category/code/version 排序, 从 MANIFEST 派生)
 ```
 
 ### 4. 完整依赖图审计 (align skill 用)
@@ -288,9 +285,9 @@ classes = load_factor_classes(path)
 ## 操作规范
 
 1. **deterministic 计算走 runner** (P1) — LLM 不直接做计算; FactorRunner 端到端装配
-2. **cache 必须 parquet, 子目录式** (P3) — 别再用 pickle; 路径走 `runtime.cache_dir.factor_cache_dir(user, name)`
+2. **cache 必须 parquet, 子目录式** (P3) — standard cache root 从 `config/settings.yaml` 的 `paths.cache.factor` 派生; research/ad-hoc cache 才使用 `runtime.cache_dir.factor_cache_dir(user, name)`
 3. **算子写公式不写代码** (P8) — 新算子在 `ops/operators/` 加 markdown + catalog.yaml 同步
-4. **standard 入库必经 align hard gate** (P5) — `metrics.json` 不能留 `status: pending_align`
+4. **standard 入库必经 align hard gate** (P5) — 审计状态写入 `MANIFEST.json`
 5. **跨 plugin 不直接调** — factor 的输出对外只通过 standard 包 + matrix 引用
 6. **BaseFactor 是唯一因子范式** — 不要再设计 / 引入 DAG / Node / OpNode 等结构
 
@@ -300,7 +297,7 @@ classes = load_factor_classes(path)
 
 - ❌ 跳过 FactorRunner 直接读 cache 当成"计算"
 - ❌ ReplayCache 用 pickle 落盘
-- ❌ standard 因子 SPEC.md 无 data_env 第 4 节
+- ❌ standard 因子 MANIFEST.json 缺 matrix_inputs / upstream_factor_codes / audit_status
 - ❌ 算子写成 Python class (必须是 markdown 公式)
 - ❌ 在 quant_core.factor 写具体因子业务 (那是 factor/standard/ 的事)
 - ❌ 重新引入 DAG / Node / 算子重载 — 单一范式优先简单性
@@ -314,6 +311,6 @@ classes = load_factor_classes(path)
 - ✅ QUALITY_SCORE 复合因子入 standard + dependency_graph 三层接口
 - ✅ 严格逐 bar 物理切片 (前视攻击面零) + validators AST 检测 `.shift(<负数>)`
 - ⬜ 标准池成员 matrix 落地 (gild_cn_eq_index_static_member_weight_{hs300,csi500,csi1000}) + Universe 按日切片激活
-- ⬜ metrics.json 全量填实 (align skill 跑 standard 20 因子, 真实 IC/IR/turnover/coverage)
+- ⬜ standard cache 第三层全量刷新 (factor_standard pipeline 跑 standard 因子, 真实 score/IC/groups/coverage)
 - ⬜ research → standard promote 自动化 (factor-standard skill)
 - ⬜ 并行逐 bar (multiprocessing/ThreadPool) — 性能优化, 语义不变 / 攻击面不变, 按需启用

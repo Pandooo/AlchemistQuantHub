@@ -2,11 +2,18 @@
   "factor_code": "QUALITY_SCORE",
   "factor_name": "质量得分",
   "category": "profit",
-  "version": "v1",
+  "version": "0.2.0",
   "core_version": "1.0.0a3",
   "origin": "matrix_derived",
   "source_type": "composite_from_standard_factors",
   "source_path": "CyberQuant/src/factor_runtime/data_fields/items/quality_score.py",
   "audit_status": "pending",
-  "migrated_at": "2026-05-11T00:00:00+00:00"
+  "migrated_at": "2026-05-11T00:00:00+00:00",
+  "matrix_inputs": [
+    "ricequant_cn_eq_stock_profitability_1d_return_on_equity_ttm",
+    "ricequant_cn_eq_stock_profitability_1d_gross_profit_margin_ttm",
+    "ricequant_cn_eq_stock_profitability_1d_net_profit_margin_ttm"
+  ],
+  "upstream_factor_codes": [],
+  "updated_at": "2026-05-13T11:26:43"
 }

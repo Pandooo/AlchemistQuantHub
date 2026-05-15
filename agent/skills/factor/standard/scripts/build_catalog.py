@@ -10,7 +10,6 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from datetime import date
 from pathlib import Path
 
 import yaml
@@ -20,35 +19,43 @@ STANDARD_ROOT = ROOT / "factor" / "standard"
 CATALOG_PATH = STANDARD_ROOT / "catalog.yaml"
 
 
+def infer_user_from_manifest(manifest: dict) -> str:
+    source_path = manifest.get("source_path") or manifest.get("source_research_path") or ""
+    parts = str(source_path).split("/")
+    if "research" in parts:
+        idx = parts.index("research")
+        if idx + 1 < len(parts):
+            return parts[idx + 1]
+    return "system"
+
+
 def collect_factors() -> list[dict]:
     factors = []
-    for v_dir in STANDARD_ROOT.rglob("v*"):
-        if not v_dir.is_dir() or not v_dir.name.startswith("v") or not v_dir.name[1:].isdigit():
+    for manifest_path in sorted(STANDARD_ROOT.rglob("MANIFEST.json")):
+        v_dir = manifest_path.parent
+        if not (v_dir / "factor.py").exists():
             continue
-        manifest_path = v_dir / "MANIFEST.json"
-        tags_path = v_dir / "tags.yaml"
-        metrics_path = v_dir / "metrics.json"
+        rel_parts = v_dir.relative_to(STANDARD_ROOT).parts
+        if len(rel_parts) < 2:
+            continue
+        style = rel_parts[0]
+        version = v_dir.name if v_dir.name.startswith("v") else manifest_path.parent.name
         if not manifest_path.exists():
             continue
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        tags = yaml.safe_load(tags_path.read_text(encoding="utf-8")) if tags_path.exists() else {}
-        metrics = json.loads(metrics_path.read_text(encoding="utf-8")) if metrics_path.exists() else {}
 
-        summary = metrics.get("summary", {}) if isinstance(metrics, dict) else {}
         entry = {
             "factor_code": manifest.get("factor_code", ""),
-            "name": v_dir.parent.name,
-            "category": tags.get("category", v_dir.parent.parent.name),
-            "version": v_dir.name,
+            "name": manifest.get("factor_code", v_dir.parent.name).lower(),
+            "category": manifest.get("category", style),
+            "style": manifest.get("style", style),
+            "version": manifest.get("version", version),
+            "package_version": version,
             "standard_path": str(v_dir.relative_to(ROOT)),
-            "origin": tags.get("origin", "unknown"),
-            "user": manifest.get("source_path", "").split("/")[-2] if "research" in manifest.get("source_path", "") else "system",
+            "origin": manifest.get("origin", "unknown"),
+            "user": manifest.get("user") or infer_user_from_manifest(manifest),
             "audit_status": manifest.get("audit_status", "pending"),
             "audited_at": manifest.get("migrated_at", "").split("T")[0] if "T" in manifest.get("migrated_at", "") else None,
-            "metrics_summary": {
-                k: v for k, v in summary.items()
-                if k in ("avg_window_ic", "annualized_icir", "long_short_total_return", "sharpe", "max_drawdown")
-            },
         }
         factors.append(entry)
     return sorted(factors, key=lambda f: (f["category"], f["name"], f["version"]))
@@ -63,7 +70,6 @@ def main() -> int:
     factors = collect_factors()
     new_catalog = {
         "schema_version": "1.0.0",
-        "generated_at": date.today().isoformat(),
         "factors": factors,
     }
 

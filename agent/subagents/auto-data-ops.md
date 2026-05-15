@@ -25,7 +25,7 @@ CLAUDE.md P3: raw (不可消费) → matrix (统一入口) → cache (自由读)
 
 | 层 | 路径 | 优先级 | 探索方式 |
 |---|---|---|---|
-| **L3 cache** | `.data/cache/<user>_<module>_<name>/<indicator>.parquet` | 1️⃣ | `ls .data/cache/` → Read 子目录 README/manifest → 确认覆盖 |
+| **L3 cache** | `.data/cache/factor/<style>/<name>/<indicator>.parquet` / `.data/cache/strategy/<style>/<name>/<indicator>.parquet` / legacy `<user>_<module>_<name>` | 1️⃣ | `ls .data/cache/` → Read 子目录 README/manifest → 确认覆盖 |
 | **L2 matrix** | `.data/matrix/<name>.parquet` + 同名 `.md` (4 节强制) | 2️⃣ | Read `.data/matrix/catalog.md` → 命中后 Read `.md` 4 节; 语义模糊时 `MatrixCatalog.suggest/search_md/get_by_field` 二次检索 |
 | **L1 raw** | `.data/raw/<source>/...` | 3️⃣ | Read `.data/raw/README.md` + `.data/raw/FIELD_INDEX.md` + 数据集 README |
 | **外部源** | `/auto-data:<source>` | 4️⃣ | 三层都缺时建议主 agent 路由 (你不拉) |
@@ -70,15 +70,18 @@ CLAUDE.md P3: raw (不可消费) → matrix (统一入口) → cache (自由读)
    (mkt 缺失时特别标注: 需用户给 DDL)
 ```
 
-**输出格式** (精简清单, 不贴 README/catalog 正文):
+**输出格式** (结构化表格, 不贴 README/catalog 正文):
 
 | 字段 | 说明 |
 |---|---|
 | 状态 | HIT / PARTIAL / MISS |
 | 命中层 | L3 / L2 / L1 / 无 |
 | 命中位置 | cache 子目录 / matrix 名 / raw 路径 |
+| 元数据文档 | 对应 `.md` / `README.md` / manifest 路径 (主 agent 据此了解数据约束) |
 | 关键字段+覆盖 | 简要说明 |
 | 推荐下一步 | 直接消费 (L3) / MatrixAdapter (L2) / matrix-build (L1) / /auto-data:<source> (MISS) |
+
+> **元数据文档列必填**: L2 HIT 填 `.data/matrix/<name>.md`; L1 HIT 填 `.data/raw/<source>/<dataset>/README.md`; L3 HIT 填 cache manifest 路径. 主 agent 拿到后应 Read 文档了解约束, 不能只知道"数据在那里"而不知道"数据长什么样".
 
 ---
 
