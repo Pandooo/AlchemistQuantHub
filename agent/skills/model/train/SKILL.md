@@ -67,6 +67,35 @@ PYTHONPATH=. .venv/bin/python3 agent/skills/model/train/scripts/run_train.py \
 - ❌ scorer 选择与 SPEC §3 scorer_hint 不一致 — SPEC 是合约文件
 - ❌ 不落 TRAIN_REPORT — backward 飞轮 (experience skill) 无据可循
 
+## §2 Rolling 滚动训练
+
+单窗训练 (`run_train.py`) 的扩展版 — 把训练窗切成 N 个滑动子窗, 每窗一次 SearchRunner +
+LinearScorer.fit, 输出 `rolling_weights = {window_end_date: weights}` 字典.
+
+```bash
+PYTHONPATH=. .venv/bin/python3 agent/skills/model/train/scripts/run_rolling_train.py \
+    model/research/<user>/<name>/exploration/model.py \
+    --train-start 2018-01-01 --train-end 2024-12-31 \
+    --window-months 36 --step-months 3 \
+    --search-space agent/skills/model/train/scripts/example_space.yaml \
+    --output-dir model/research/<user>/<name>/rounds/r{N}/
+```
+
+回写 (走 `quant_core.model.write_hyperparameters` AST 改写):
+- `hyperparameters['rolling_weights'] = {window_end_date: weights_dict}` — 完整滚动序列
+- `hyperparameters['weights']` = 最后一窗 coef (向后兼容 predict 默认行为)
+
+产物:
+- `rounds/r{N}/ROLLING_TRAIN_REPORT.md` — 每窗 best ic + weights 表
+- `rounds/r{N}/results/rolling_search_log.json` — 完整搜索日志
+- `rounds/r{N}/results/rolling_weights.json` — 单独的 rolling dict
+
+predict 时可改 `model.predict` 内 weights 来源:
+- 默认: `self.hyperparameters['weights']` (最新一窗)
+- Walk-forward: `self.hyperparameters['rolling_weights'][lookup_window(t)]` — 按 t 找最近窗的 weights
+
+退出码: 0 ≥1 窗有效 / 1 加载失败 / 2 依赖缺失 / 3 全部窗 IC NaN
+
 ## §3 输出
 
 - `rounds/r{N}/TRAIN_REPORT.md`
