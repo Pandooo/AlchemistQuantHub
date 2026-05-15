@@ -1,6 +1,6 @@
 ---
 name: scaffold
-description: 全局脚手架 + 治理总入口. 路由到 build (forward) / audit (align) / evolve (backward). 触发词：/scaffold、新建 skill、新建 plugin、全局审计、索引重建、孤儿清理
+description: 全局脚手架 + 治理总入口. 路由到 build (forward) / audit + plugin-audit (align) / evolve (backward). 触发词：/scaffold、新建 skill、新建 plugin、全局审计、插件审计、索引重建、孤儿清理
 argument-hint: [<subcommand> args...]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 ---
@@ -9,7 +9,7 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 
 ## 用途
 
-全局脚手架 + 治理的统一入口, 路由到 3 个 skill, 编排三步飞轮 (forward → align → backward)。
+全局脚手架 + 治理的统一入口, 路由到 4 个 skill, 编排三步飞轮 (forward → align → backward)。
 
 ## 触发
 
@@ -44,6 +44,14 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 | `/auto-scaffold:audit --check cache` | cache 孤儿 | 同上 |
 | `/auto-scaffold:audit --check all --strict` | 严格模式 (FAIL 退出 1, CI 用) | 同上 |
 
+### align — plugin-audit (插件工作流审计)
+
+| 入口 | 用途 | 报告 |
+|---|---|---|
+| `/auto-scaffold:plugin-audit --plugin <name>` | 14 维度工作流审计 (quant_core 耦合 / 脚本扩展 / 语义冲突 / 飞轮覆盖 / 经验闭环 / 门控协议 / 产物链 / 跨 plugin 边界 / 成熟度等) | `logs/plugin_audit_report/<plugin>_audit_<date>.html` |
+| `/auto-scaffold:plugin-audit --plugin <name> --baseline auto-factor` | 指定基线对比 | 同上 |
+| `/auto-scaffold:plugin-audit --plugin <name> --open-dims D1,D3,D9` | 仅展开指定维度 | 同上 |
+
 ### backward — evolve (处置)
 
 | 入口 | 用途 | 落地 |
@@ -61,9 +69,10 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
   3. 自动路由 → /auto-scaffold:audit --check skills 校验 (skill 类型)
 
 [align]
-  4. /auto-scaffold:audit --check all (周期巡检 / pre-merge / build 后)
-  5. 报告落 .platform/scaffold_reports/
-  6. 有 FAIL 项 → AskUserQuestion: 修复 / 路由 evolve / 加白名单
+  4. /auto-scaffold:audit --check all (基础设施审计: 周期巡检 / pre-merge / build 后)
+  5. /auto-scaffold:plugin-audit --plugin <name> (工作流审计: plugin 里程碑 / 用户触发)
+  6. 报告落 .platform/scaffold_reports/ (audit) 或 logs/plugin_audit_report/ (plugin-audit)
+  7. 有 FAIL 项 → AskUserQuestion: 修复 / 路由 evolve / 加白名单
 
 [backward]
   7. /auto-scaffold:evolve rebuild-index (派生漂移)
@@ -77,6 +86,7 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 |---|---|
 | `/scaffold new-skill <name>` | `/auto-scaffold:build skill <name> ...` (需追加 --domain --plugin) |
 | `/scaffold audit` | `/auto-scaffold:audit --check all` |
+| `/scaffold plugin-audit <plugin>` | `/auto-scaffold:plugin-audit --plugin <plugin>` |
 | `/scaffold rebuild` | `/auto-scaffold:evolve rebuild-index --target all` |
 | `/scaffold cleanup` | `/auto-scaffold:evolve archive-orphans --target cache` |
 
@@ -95,7 +105,7 @@ agent 不直接拼 quant_core API, skill 内部调:
    ↓
 plugin (auto-scaffold) 路由
    ↓
-skill (build / audit / evolve)
+skill (build / audit / plugin-audit / evolve)
    ↓
 quant_core.data.adapter (MatrixCatalog.rebuild)
 quant_core.data.align (matrix audit)
@@ -106,5 +116,5 @@ agent/skills/ + agent/plugins/ + factor/research/ + strategy/research/ + .data/m
 
 ## 状态
 
-- ✅ M2: 3 skill 完整 (build/audit/evolve), 7 项 audit, 5 种 build target, 3 种 evolve action
+- ✅ M2: 4 skill 完整 (build/audit/plugin-audit/evolve), 7 项 audit + 14 维度 plugin-audit, 5 种 build target, 3 种 evolve action
 - ⬜ M3+: gateway 接入 cron 周期巡检 + standard 孤儿归档语义补全 + experience RAG 联动
