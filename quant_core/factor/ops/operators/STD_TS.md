@@ -1,13 +1,3 @@
-<!-- AQH-OPS-METADATA (D3 算子参数化层, schema 1.0.0) -->
-```yaml
-parameters:
-  n:
-    type: int
-    search_bounds: [10, 20, 60, 120, 252]
-    default: 60
-    rationale: "10/20 短期波动 (流动性紧张窗); 60 季度波动 (一般 baseline); 120/252 中长期波动 (年化窗). n<10 因样本不足 std 不稳, 不建议."
-```
-
 # STD_TS — 时序标准差
 
 ## 公式

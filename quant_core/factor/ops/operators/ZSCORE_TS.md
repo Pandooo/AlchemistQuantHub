@@ -1,13 +1,3 @@
-<!-- AQH-OPS-METADATA (D3 算子参数化层, schema 1.0.0) -->
-```yaml
-parameters:
-  n:
-    type: int
-    search_bounds: [5, 10, 20, 60, 120]
-    default: 20
-    rationale: "5/10 短期反转窗 (-z 取负做反转因子); 20 月度对齐; 60/120 中期波动归一化窗. 短期窗对应反转因子, 长期窗对应趋势归一化."
-```
-
 # ZSCORE_TS — 时序 zscore
 
 ## 公式
