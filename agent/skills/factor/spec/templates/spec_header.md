@@ -24,6 +24,30 @@
 > - **因子族**: `{family_id}`                         ← 可选; 同机构系列研报标注
 ```
 
+## D1 业务语义块 (机器可读, 紧随 header 之后)
+
+BaseFactor 8 字段块之后, **必须**追加 `semantics:` yaml frontmatter (受控枚举, 见 `references/semantics_vocab.md`):
+
+- **完整模板与示例**: `templates/semantics_block.md`
+- **强制性**: schema 1.0.0 为 WARN (老因子可暂不补齐), 1.1.0+ 升 FAIL 统一 migration
+- **字段**: `theme` (单选) / `sub_logic` (自由 snake_case) / `variable_classes` (多选 ≥1) / `factor_structure` (单选)
+- **落点**: 4 字段对应 `quant_core.factor.legacy.BaseFactor` 同名类字段, construct 阶段 scaffold 自动写入 factor.py
+- **下游消费**: D4 `factor-search` 按 `theme` 圈定搜索池; D6 `FactorCard.independence` 按 `theme` 取同主题 peer 算增量 IC
+
+最小示例 (复制 `semantics_block.md` 完整 yaml 块替换占位符):
+
+```yaml
+---
+semantics:
+  schema_version: "1.0.0"
+  theme: "momentum"
+  sub_logic: "cross_section_momentum"
+  variable_classes:
+    - "momentum_signal"
+  factor_structure: "single"
+---
+```
+
 ## 命名规则
 
 - `factor_name_snake` (目录名 + SPEC 文件名) 用 snake_case 全小写

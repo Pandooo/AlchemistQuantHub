@@ -30,6 +30,13 @@ class FactorMetadata:
     # ★ 2026-05-12: 因子来源 (与 MANIFEST.json / tags.yaml / registry.yaml 中 origin 字段对应).
     # 取值: 'research_replication' (研报复现) / 'matrix_derived' (matrix 字段直接公式衍生) / 'self_built' (自研).
     origin: str = "matrix_derived"
+    # ★ 2026-05-15: D1 业务语义层 (PPT §3 语义空间 / §4 变量映射 / §6 因子结构).
+    # 枚举值见 agent/skills/factor/spec/references/semantics_vocab.md (schema 1.0.0).
+    # 全部 optional, 默认空字符串/空 tuple — 老因子可暂不补齐.
+    theme: str = ""
+    sub_logic: str = ""
+    variable_classes: tuple[str, ...] = ()
+    factor_structure: str = ""
 
 
 @dataclass(frozen=True)
@@ -77,6 +84,13 @@ class BaseFactor:
     # research/standard 因子在 factor.py 内显式覆盖, 与 MANIFEST/tags/registry 中 origin 字段保持一致.
     # 取值: 'research_replication' / 'matrix_derived' / 'self_built'.
     origin: str = "matrix_derived"
+    # ★ 2026-05-15: D1 业务语义层类字段 (与 SPEC.md `semantics:` yaml frontmatter 一一对应).
+    # 枚举值受 agent/skills/factor/spec/references/semantics_vocab.md 控制 (schema 1.0.0).
+    # 老因子可保持默认空值, 1.1.0+ schema 升级时统一 migration.
+    theme: str = ""
+    sub_logic: str = ""
+    variable_classes: tuple[str, ...] = ()
+    factor_structure: str = ""
     dependencies: tuple[Dependency | str, ...] = ()
 
     @classmethod
@@ -91,6 +105,24 @@ class BaseFactor:
             frequency=cls.frequency,
             description=cls.description,
             origin=cls.origin,
+            theme=cls.theme,
+            sub_logic=cls.sub_logic,
+            variable_classes=tuple(cls.variable_classes),
+            factor_structure=cls.factor_structure,
+        )
+
+    @classmethod
+    def semantics_signature(cls) -> tuple[str, str, frozenset[str], str]:
+        """返回 (theme, sub_logic, frozenset(variable_classes), factor_structure) 元组.
+
+        供 D4 搜索引擎按主题过滤 + D6 评估卡片按主题取 peer factor 算增量 IC 用.
+        全部 4 项为空 → 视为"语义未声明" (老因子或未走 D1 流程).
+        """
+        return (
+            cls.theme,
+            cls.sub_logic,
+            frozenset(cls.variable_classes),
+            cls.factor_structure,
         )
 
     @classmethod

@@ -276,6 +276,33 @@ SPEC 中每个来自原文的参数值、公式、设计决策都必须标注出
 
 **为什么必填**: 数据源差异是 align 阶段差距归因最大变量, 提前列差异避免 backtest/align 时从头猜.
 
+### §2.10 D1 业务语义块声明 (强约束, 紧随 header 之后)
+
+**触发**: 所有 `origin = research_replication / self_built` 因子必填. `origin = matrix_derived` 中间产物可豁免 (validate_spec.check_semantics_block 自动跳过 matrix_derived).
+
+**模板**: `templates/semantics_block.md`. SPEC 苏格拉底环节末尾询问 4 字段:
+
+1. **theme** (单选, 6 枚举): "这个因子的核心投资逻辑属于 6 大主题中的哪一个? 如果同时涉及多个, 哪个是主导?" — 同时涉及多主题 → 拆为多因子, 不混用
+2. **sub_logic** (自由 snake_case): "在 {theme} 主题内, 这个因子更具体的子逻辑是什么?" — 应能在 SPEC §1 经济逻辑文字描述中找到对应
+3. **variable_classes** (多选, ≥ 1): "把这个因子用到的变量类全列出来" — 对照 `semantics_vocab.md §2` 枚举勾选
+4. **factor_structure** (单选, 5 枚举): "因子最终公式形态是单变量 / 比率 / 残差 / 条件分组 / 多因子合成中的哪一种?"
+
+**枚举源**: `references/semantics_vocab.md` (schema 1.0.0, D1 业务语义层基线词汇表). 不允许自由发明新枚举 — 用户提到未覆盖的语义时, 先 AskUserQuestion 确认是新枚举 (走词汇表增订流程) 还是某已有枚举的别名.
+
+**校验门 (validate_spec.check_semantics_block)**:
+- schema 1.0.0: 全部 WARN — 老因子可暂不补齐, 新因子鼓励填写
+- schema 1.1.0+ (后续升级): 升 FAIL — 届时统一 migration 老因子
+
+**与 BaseFactor 的强对齐**:
+- 4 字段对应 `quant_core.factor.legacy.BaseFactor` 同名类字段 (`theme / sub_logic / variable_classes / factor_structure`)
+- construct skill `scaffold.py` (M2 落地) 会从 SPEC yaml frontmatter 自动提取并写入生成的 factor.py
+- `BaseFactor.semantics_signature() -> (theme, sub_logic, frozenset(variable_classes), factor_structure)` — D4 搜索按 theme 圈池 / D6 评估卡按 theme 取 peer 算增量 IC
+
+**与下游 plan 的契约**:
+- D4 `factor-search` (M2): `--theme momentum` 圈定搜索池, 避免跨主题串味
+- D6 `FactorCard.independence` (M3): 增量 IC 只与同 theme peer 比, 不跨主题
+- `factor/standard/catalog.yaml` 派生: rebuild_catalog 自动写 `theme / factor_structure` 字段, 供 web 前端按主题筛选
+
 ## §3 对话引导 (SPEC 编写过程中)
 
 ### §3.1 代码方向 vs 库默认 显式声明 (强制)
