@@ -113,6 +113,7 @@ Codex 侧额外校验:
 - `plugins[].source.source == "local"` 且 `plugins[].source.path` 指向 `agent/plugins/<name>`
 - `plugins[].policy.installation` / `plugins[].policy.authentication` / `category` 字段齐
 - 每个 plugin 有 `.codex-plugin/plugin.json`, 且 `name/version/description/interface` 字段齐
+- Codex manifest 的 `skills` 必须指向真实目录 `./codex-skills/`, 且 wrapper 数量覆盖 plugin `marketplace.json#skills`
 
 ### 3.4 池索引 ↔ 目录
 

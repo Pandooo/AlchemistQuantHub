@@ -30,6 +30,7 @@ CLAUDE_PLUGIN_DIR = ROOT / ".claude-plugin"
 MARKETPLACE_PATH = CLAUDE_PLUGIN_DIR / "marketplace.json"
 CODEX_MARKETPLACE_DIR = ROOT / ".agents" / "plugins"
 CODEX_MARKETPLACE_PATH = CODEX_MARKETPLACE_DIR / "marketplace.json"
+CODEX_SKILLS_DIRNAME = "codex-skills"
 
 OWNER_NAME = "panyue"
 PROJECT_NAME = "alchemist-quant-hub"
@@ -148,6 +149,18 @@ def _write_json_if_changed(path: Path, payload: dict) -> str:
     return "created"
 
 
+def _write_text_if_changed(path: Path, text: str) -> str:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        old = path.read_text(encoding="utf-8")
+        if old == text:
+            return "unchanged"
+        path.write_text(text, encoding="utf-8")
+        return "updated"
+    path.write_text(text, encoding="utf-8")
+    return "created"
+
+
 def _iter_plugin_dirs() -> list[Path]:
     if not PLUGINS_SRC.exists():
         return []
@@ -190,6 +203,45 @@ def _resolve_skill_dir(plugin_name: str, skill_name: str) -> Path | None:
     return matches[0] if len(matches) == 1 else None
 
 
+def _extract_skill_description(skill_dir: Path, fallback: str) -> str:
+    skill_md = skill_dir / "SKILL.md"
+    try:
+        text = skill_md.read_text(encoding="utf-8")
+    except Exception:
+        return fallback
+    if not text.startswith("---"):
+        return fallback
+    parts = text.split("---", 2)
+    if len(parts) < 3:
+        return fallback
+    for line in parts[1].splitlines():
+        if line.startswith("description:"):
+            return line.split(":", 1)[1].strip().strip('"').strip("'") or fallback
+    return fallback
+
+
+def _render_codex_skill_wrapper(plugin_name: str, skill_name: str, skill_dir: Path) -> str:
+    rel_skill_md = skill_dir.relative_to(ROOT) / "SKILL.md"
+    description = _extract_skill_description(skill_dir, f"{plugin_name}:{skill_name} skill")
+    return (
+        "---\n"
+        f"name: {skill_name}\n"
+        f"description: {json.dumps(description, ensure_ascii=False)}\n"
+        "---\n\n"
+        f"# {plugin_name}:{skill_name}\n\n"
+        "这是 Codex 插件注册用的轻量 wrapper。AQH 的 skill 事实源仍在项目内 canonical 路径, "
+        "不要在本目录维护第二套业务逻辑。\n\n"
+        "## Canonical Source\n\n"
+        f"- `{rel_skill_md}`\n\n"
+        "## 使用规则\n\n"
+        "1. 先按 AGENTS.md 的目录纪律读取相关 README。\n"
+        f"2. 打开 `{rel_skill_md}` 并遵循其中完整流程。\n"
+        "3. 若 canonical skill 引用 `scripts/` / `templates/` / `references/`, "
+        "一律相对 canonical skill 目录解析, 不相对本 wrapper 目录解析。\n"
+        "4. 修改业务逻辑时只改 canonical skill 或对应业务模块; 本 wrapper 由 `bin/sync_agent_context.py` 再生成。\n"
+    )
+
+
 def sync_plugin_skill_links() -> dict[str, list[str]]:
     """根据 agent/plugins/*/marketplace.json#skills 同步 plugin/skills/ 软链。
 
@@ -223,6 +275,47 @@ def sync_plugin_skill_links() -> dict[str, list[str]]:
                 if existing.name in desired:
                     continue
                 if existing.is_symlink():
+                    _remove(existing)
+                    actions["removed"].append(f"{plugin_dir.name}/{existing.name}")
+
+    return actions
+
+
+def sync_codex_skill_wrappers() -> dict[str, list[str]]:
+    """生成真实目录的 Codex skill wrappers。
+
+    Codex 安装器不会可靠打包 plugin/skills 下的 symlink, 所以 manifest 指向
+    codex-skills/ 里的轻量 wrapper。业务事实源仍是 agent/skills/*/SKILL.md。
+    """
+    actions: dict[str, list[str]] = {
+        "created": [],
+        "updated": [],
+        "removed": [],
+        "unchanged": [],
+        "missing": [],
+    }
+    for plugin_dir in _iter_plugin_dirs():
+        meta = _read_plugin_meta(plugin_dir)
+        desired_names = [str(name) for name in meta.get("skills", [])]
+        wrappers_dir = plugin_dir / CODEX_SKILLS_DIRNAME
+        desired = set()
+
+        for skill_name in desired_names:
+            target = _resolve_skill_dir(plugin_dir.name, skill_name)
+            label = f"{plugin_dir.name}/{skill_name}"
+            if target is None:
+                actions["missing"].append(label)
+                continue
+            desired.add(skill_name)
+            result = _write_text_if_changed(
+                wrappers_dir / skill_name / "SKILL.md",
+                _render_codex_skill_wrapper(plugin_dir.name, skill_name, target),
+            )
+            actions[result].append(label)
+
+        if wrappers_dir.is_dir():
+            for existing in list(wrappers_dir.iterdir()):
+                if existing.name not in desired:
                     _remove(existing)
                     actions["removed"].append(f"{plugin_dir.name}/{existing.name}")
 
@@ -365,8 +458,8 @@ def _codex_plugin_manifest(plugin_dir: Path, meta: dict) -> dict:
             "brandColor": "#0F766E",
         },
     }
-    if (plugin_dir / "skills").is_dir():
-        payload["skills"] = "./skills/"
+    if (plugin_dir / CODEX_SKILLS_DIRNAME).is_dir():
+        payload["skills"] = f"./{CODEX_SKILLS_DIRNAME}/"
     return payload
 
 
@@ -416,7 +509,7 @@ def main() -> int:
     print(f"AQH agent context sync (root: {ROOT})")
     print()
 
-    print("[1/6] 同步 agent/plugins/*/skills 软链")
+    print("[1/7] 同步 agent/plugins/*/skills 软链")
     plugin_skill_actions = sync_plugin_skill_links()
     total = sum(len(v) for v in plugin_skill_actions.values())
     print(f"  共 {total} plugin skill link (created/updated/unchanged/removed/missing: "
@@ -427,14 +520,25 @@ def main() -> int:
         print(f"    ! 缺失: {', '.join(plugin_skill_actions['missing'])}")
 
     print()
-    print("[2/6] 同步 Claude plugin marketplace → .claude-plugin/marketplace.json")
+    print("[2/7] 同步 Codex skill wrappers → agent/plugins/*/codex-skills/")
+    wrapper_actions = sync_codex_skill_wrappers()
+    total = sum(len(v) for v in wrapper_actions.values())
+    print(f"  共 {total} wrapper (created/updated/unchanged/removed/missing: "
+          f"{len(wrapper_actions['created'])}/{len(wrapper_actions['updated'])}/"
+          f"{len(wrapper_actions['unchanged'])}/{len(wrapper_actions['removed'])}/"
+          f"{len(wrapper_actions['missing'])})")
+    if wrapper_actions["missing"]:
+        print(f"    ! 缺失: {', '.join(wrapper_actions['missing'])}")
+
+    print()
+    print("[3/7] 同步 Claude plugin marketplace → .claude-plugin/marketplace.json")
     payload = sync_plugin_marketplace()
     print(f"  注册 {len(payload['plugins'])} plugin:")
     for p in payload["plugins"]:
         print(f"    - {p['name']:20s} {p['source']:40s} v{p['version']}")
 
     print()
-    print("[3/6] 同步 Codex plugin manifest → agent/plugins/*/.codex-plugin/plugin.json")
+    print("[4/7] 同步 Codex plugin manifest → agent/plugins/*/.codex-plugin/plugin.json")
     manifest_actions = sync_codex_plugin_manifests()
     total = sum(len(v) for v in manifest_actions.values())
     print(f"  共 {total} manifest (created/updated/unchanged: "
@@ -442,14 +546,14 @@ def main() -> int:
           f"{len(manifest_actions['unchanged'])})")
 
     print()
-    print("[4/6] 同步 Codex marketplace → .agents/plugins/marketplace.json")
+    print("[5/7] 同步 Codex marketplace → .agents/plugins/marketplace.json")
     codex_payload = sync_codex_marketplace()
     print(f"  注册 {len(codex_payload['plugins'])} plugin:")
     for p in codex_payload["plugins"]:
         print(f"    - {p['name']:20s} {p['source']['path']:40s} {p['policy']['installation']}")
 
     print()
-    print("[5/6] 同步 agent/skills/* → .claude/skills/<skill>")
+    print("[6/7] 同步 agent/skills/* → .claude/skills/<skill>")
     skill_actions = sync_skills()
     total = sum(len(v) for v in skill_actions.values())
     print(f"  共 {total} skill (created/updated/unchanged/removed: "
@@ -461,7 +565,7 @@ def main() -> int:
         print(f"    - 移除: {', '.join(skill_actions['removed'])}")
 
     print()
-    print("[6/6] 同步 agent/subagents/*.md → .claude/agents/")
+    print("[7/7] 同步 agent/subagents/*.md → .claude/agents/")
     sub_actions = sync_subagents()
     total = sum(len(v) for v in sub_actions.values())
     print(f"  共 {total} subagent (created/updated/unchanged/removed: "
