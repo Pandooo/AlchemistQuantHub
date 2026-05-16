@@ -20,7 +20,9 @@
     "quant_core.factor",
     "quant_core.factor.dependency_graph",
     "quant_core.data.adapter",
+    "quant_core.data.universe",
     "quant_core.scorer",
+    "quant_core.experience",
     "quant_core.runtime"
   ],
   "two_origins": {

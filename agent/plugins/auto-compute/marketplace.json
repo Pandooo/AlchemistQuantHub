@@ -1,7 +1,7 @@
 {
   "name": "auto-compute",
   "version": "1.0.0",
-  "description": "云计算流程总控插件 — 1 skill (featurize); 把因子/策略代码 + 数据打包, 同步到 Featurize 云 GPU 平台远程执行, 回收结果. 触发: construct §2.3 Level 3 / debug §2.2 总耗时 > 2.5h 时路由到本插件",
+  "description": "云计算流程总控插件 — 1 skill (featurize); 把因子/策略代码 + 数据打包, 同步到 Featurize 云 GPU 平台远程执行, 回收结果. 触发: construct §2.3 Level 3 时路由到本插件",
   "commands_dir": "commands",
   "skills": [
     "featurize"

@@ -297,7 +297,7 @@ backtest 完成后:
 | 结果可接受 或 无研报 | 询问用户 → `/auto-strategy:standard` | 入库 `strategy/standard/<cat>/<name>/v{N}/` |
 
 > **完整流程**: spec → construct → backtest → align(条件) → standard.
-> **backtest 边界**: 跑 `RQAlphaPlusRunner` 落标准产物 + 业务嗅探. 不做数值对账 (归 align), 不再有独立 debug 阶段.
+> **backtest 边界**: 跑 `RQAlphaPlusRunner` 落标准产物 + 业务嗅探. 不做数值对账 (归 align), 无独立 debug 阶段.
 
 ---
 

@@ -1,0 +1,28 @@
+{
+  "name": "auto-model",
+  "version": "0.1.0a0",
+  "status": "beta",
+  "description": "model (因子组合层) 端到端流程编排 — 7 skill (spec/construct/train/evaluate/align/standard/experience). beta 试验产品, 接口未稳定不承诺向回兼容.",
+  "commands_dir": "commands",
+  "skills": [
+    "spec",
+    "construct",
+    "train",
+    "evaluate",
+    "align",
+    "standard",
+    "experience"
+  ],
+  "subagents": [],
+  "depends_on_quant_core": [
+    "quant_core.model",
+    "quant_core.scorer",
+    "quant_core.search",
+    "quant_core.factor",
+    "quant_core.runtime"
+  ],
+  "two_origins": {
+    "factor_combo": "纯因子线性 / 树 / NN 组合 — 走 spec→construct→train→evaluate→align→standard 完整 6 步",
+    "hybrid": "factor + 直接 raw matrix 字段混合 — 同 6 步, 但 SPEC §5 必须显式声明 matrix_dependencies"
+  }
+}

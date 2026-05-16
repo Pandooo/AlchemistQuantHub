@@ -1,0 +1,29 @@
+# 示例 search space — TreeScorer (sklearn_gbr 默认 backend)
+#
+# 笛卡尔积: max_depth (3) × n_estimators (3) × learning_rate (2) = 18 点
+# venv: pip install scikit-learn (通常已含); 可选 lightgbm/xgboost
+#
+# 用法:
+#   python3 agent/skills/model/train/scripts/run_train.py <model.py> \
+#       --search-space agent/skills/model/train/scripts/example_space_tree.yaml \
+#       --scorer tree --train-start ... --train-end ... --output-dir ...
+
+axes:
+  - operator: TreeScorer
+    param: max_depth
+    values: [3, 5, 7]
+    default: 5
+    type_hint: int
+    rationale: 树深度 (3 浅 / 5 适中 / 7 易过拟合, 与训练样本量配合)
+  - operator: TreeScorer
+    param: n_estimators
+    values: [50, 100, 200]
+    default: 100
+    type_hint: int
+    rationale: 弱学习器数量
+  - operator: TreeScorer
+    param: learning_rate
+    values: [0.03, 0.1]
+    default: 0.05
+    type_hint: float
+    rationale: 学习率 (小慢稳 / 大快但易震荡)

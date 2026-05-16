@@ -36,10 +36,19 @@
 |---|------|------|------------|
 | ① | 数据 | `data/` | 接入新数据源 / 维护 raw 字典 / 跑 raw→matrix adapter |
 | ② | 因子 | `factor/research/<user>/<name>/` 或 `factor/standard/<cat>/<name>/v{N}/` | 因子 SPEC + 探索 + IC 测试 / 标准化打包 |
-| ③ | 策略 | `strategy/research/<user>/<cat>/<name>/` 或 `strategy/standard/<cat>/<name>/v{N}/` | 策略 SPEC + construct + 回测 + align / 标准化打包 |
+| ③ | 策略 **(beta)** | `strategy/research/<user>/<cat>/<name>/` 或 `strategy/standard/<cat>/<name>/v{N}/` | 策略 SPEC + construct + 回测 + align / 标准化打包 |
 | ④ | Agent | `agent/skills/<domain>/<skill>/` | 维护 skill 源码 / SKILL.md / 脚本模板 |
 | ⑤ | Web | `web/{backend,frontend}/` | API 路由 / 前端组件 / 主题 |
 | ⑥ | quant_core | `quant_core/{factor,data,strategy,scorer,optimizer,attribution,runtime,spec,version}/` | 横向收束工具改进 (P1 计算落点) |
+| ⑦ | model **(beta)** | `model/research/<user>/<name>/` 或 `model/standard/<cat>/<name>/v{N}/` | model SPEC + 因子集 + train + evaluate / 标准化打包 (因子组合层) |
+
+> **beta 试验产品** (★ 接口未稳定 / 可能变更 / **不承诺向回兼容**):
+> - **strategy / auto-strategy**: 框架已可用但 standard 入库流程未完全冻结, 复杂回测场景可能补回归
+> - **model / auto-model**: model 是因子组合层 (因子集 → asset score), 与 factor / strategy 三足. `ModelRunner` 部分 stage 尚未接入真实评估计算
+> - **factor ↔ model 能力边界 (硬约束)**:
+>   - 业务语义 4 字段 (theme / sub_logic / variable_classes / factor_structure): **model 域独有** (`validate_model` FAIL 强约束); factor 域不引入, factor SPEC header 仅一行 "风格预分类" 自由填写元信息
+>   - 参数空间搜索: **model 域独有** (`model-train` skill + `quant_core/search`); factor 算子按 SPEC 配置确定参数, 无搜索空间
+> - beta 模块的任何 P0/P1 改动应额外加问号询问用户, 不自动推 forward
 
 ### 数据三层 (硬约束)
 

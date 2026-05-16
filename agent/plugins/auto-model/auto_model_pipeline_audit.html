@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Auto-Model Pipeline 全流程地图 + 差距审计 (v0)</title>
+<style>
+:root{--bg:#0d1117;--sf:#161b22;--bd:#30363d;--tx:#c9d1d9;--dim:#8b949e;--br:#f0f6fc;--ac:#58a6ff;--gn:#3fb950;--yl:#d29922;--rd:#f85149;--pr:#bc8cff;--or:#f0883e;--cy:#39d353;--pk:#f778ba}
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:var(--bg);color:var(--tx);font-family:-apple-system,'SF Pro Text','Helvetica Neue',sans-serif;line-height:1.6;padding:2rem}
+h1{color:var(--br);font-size:1.8rem;margin-bottom:.3rem}
+h2{color:var(--ac);font-size:1.35rem;margin:2.2rem 0 .8rem;border-bottom:1px solid var(--bd);padding-bottom:.4rem}
+h3{color:var(--pr);font-size:1.05rem;margin:1rem 0 .5rem}
+h4{color:var(--or);font-size:.92rem;margin:.7rem 0 .3rem}
+.sub{color:var(--dim);font-size:.85rem;margin-bottom:1.8rem}
+.ctn{max-width:1440px;margin:0 auto}
+.pipe{display:flex;gap:0;overflow-x:auto;padding:1rem 0 2rem;position:relative}
+.pipe::before{content:'';position:absolute;top:50%;left:0;right:0;height:3px;background:linear-gradient(90deg,var(--ac),var(--gn),var(--yl),var(--or),var(--rd),var(--pr),var(--cy));z-index:0}
+.pc{flex:0 0 150px;background:var(--sf);border:1px solid var(--bd);border-radius:12px;padding:.9rem;position:relative;z-index:1;text-align:center;transition:transform .2s,box-shadow .2s}
+.pc:hover{transform:translateY(-4px);box-shadow:0 8px 24px rgba(0,0,0,.4)}
+.pn{font-size:.65rem;color:var(--dim);text-transform:uppercase;letter-spacing:1px}
+.pm{font-size:1.05rem;font-weight:700;margin:.25rem 0}
+.pd{font-size:.72rem;color:var(--dim)}
+.pa{flex:0 0 32px;display:flex;align-items:center;justify-content:center;z-index:1;font-size:1.1rem;color:var(--dim)}
+.c1{border-color:var(--ac)}.c1 .pm{color:var(--ac)}
+.c2{border-color:var(--gn)}.c2 .pm{color:var(--gn)}
+.c3{border-color:var(--yl)}.c3 .pm{color:var(--yl)}
+.c4{border-color:var(--or)}.c4 .pm{color:var(--or)}
+.c5{border-color:var(--rd)}.c5 .pm{color:var(--rd)}
+.c6{border-color:var(--pr)}.c6 .pm{color:var(--pr)}
+.c7{border-color:var(--cy)}.c7 .pm{color:var(--cy)}
+.dim{opacity:.5}.dim2{opacity:.7}
+.sk{background:var(--sf);border:1px solid var(--bd);border-radius:12px;margin:1.2rem 0;overflow:hidden}
+.sh{padding:.9rem 1.3rem;cursor:pointer;display:flex;align-items:center;gap:.8rem;user-select:none}
+.sh:hover{background:rgba(88,166,255,.04)}
+.sb{display:inline-block;padding:.12rem .55rem;border-radius:20px;font-size:.68rem;font-weight:600;letter-spacing:.5px}
+.b1{background:rgba(88,166,255,.14);color:var(--ac)}.b2{background:rgba(63,185,80,.14);color:var(--gn)}.b3{background:rgba(210,153,34,.14);color:var(--yl)}.b4{background:rgba(240,136,62,.14);color:var(--or)}.b5{background:rgba(248,81,73,.14);color:var(--rd)}.b6{background:rgba(188,140,255,.14);color:var(--pr)}.b7{background:rgba(57,211,83,.14);color:var(--cy)}
+.st{font-size:1.1rem;font-weight:700;color:var(--br)}
+.sg{margin-left:auto;color:var(--dim);transition:transform .3s}
+.sd{padding:0 1.3rem 1.3rem;display:none}
+.sk.open .sd{display:block}.sk.open .sg{transform:rotate(180deg)}
+table{width:100%;border-collapse:collapse;margin:.7rem 0;font-size:.83rem}
+th{background:rgba(88,166,255,.07);color:var(--ac);text-align:left;padding:.45rem .7rem;border-bottom:2px solid var(--bd);font-weight:600;white-space:nowrap}
+td{padding:.4rem .7rem;border-bottom:1px solid var(--bd);vertical-align:top}
+tr:hover td{background:rgba(88,166,255,.02)}
+.mo{font-family:'SF Mono','Fira Code',monospace;font-size:.78rem;color:var(--pr)}
+.pa2{font-family:'SF Mono','Fira Code',monospace;font-size:.76rem;color:var(--gn);word-break:break-all}
+.tg{display:inline-block;padding:.08rem .45rem;border-radius:4px;font-size:.7rem;margin:.08rem}
+.ts{background:rgba(63,185,80,.14);color:var(--gn)}
+.tt{background:rgba(188,140,255,.14);color:var(--pr)}
+.tr{background:rgba(210,153,34,.14);color:var(--yl)}
+.tq{background:rgba(248,81,73,.14);color:var(--rd)}
+.tn{background:rgba(247,120,186,.14);color:var(--pk)}
+.tx{background:rgba(139,148,158,.14);color:var(--dim);text-decoration:line-through}
+.fl{background:rgba(88,166,255,.04);border:1px solid var(--bd);border-radius:8px;padding:.9rem;margin:.7rem 0;font-family:'SF Mono',monospace;font-size:.78rem;white-space:pre-wrap;line-height:1.9;overflow-x:auto}
+.al{padding:.7rem .9rem;border-radius:8px;margin:.7rem 0;font-size:.83rem}
+.aw{background:rgba(210,153,34,.08);border-left:3px solid var(--yl)}
+.ad{background:rgba(248,81,73,.08);border-left:3px solid var(--rd)}
+.ai{background:rgba(88,166,255,.08);border-left:3px solid var(--ac)}
+.ao{background:rgba(63,185,80,.08);border-left:3px solid var(--gn)}
+.ap{background:rgba(247,120,186,.08);border-left:3px solid var(--pk)}
+.sts{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:.7rem;margin:1rem 0}
+.sta{background:var(--sf);border:1px solid var(--bd);border-radius:8px;padding:.7rem;text-align:center}
+.sn{font-size:1.7rem;font-weight:700}
+.sl{font-size:.68rem;color:var(--dim);text-transform:uppercase;letter-spacing:.5px}
+.sx{font-size:.7rem;color:var(--dim);margin-top:.15rem}
+.col2{display:grid;grid-template-columns:1fr 1fr;gap:1rem}
+@media(max-width:900px){.col2{grid-template-columns:1fr}}
+.lg{display:flex;flex-wrap:wrap;gap:.7rem;margin:.8rem 0;font-size:.78rem}
+.li{display:flex;align-items:center;gap:.25rem}
+.ld{width:9px;height:9px;border-radius:50%}
+.miss{color:var(--rd);font-weight:600}
+.has{color:var(--gn);font-weight:600}
+.partial{color:var(--yl);font-weight:600}
+.audit-section{background:rgba(248,81,73,.04);border:1px solid var(--rd);border-radius:12px;padding:1.2rem;margin:1.5rem 0}
+.audit-section h2{color:var(--rd);border-bottom-color:var(--rd)}
+.kanban{display:grid;grid-template-columns:1fr 1fr 1fr;gap:1rem;margin:1rem 0}
+@media(max-width:900px){.kanban{grid-template-columns:1fr}}
+.kcol{background:var(--sf);border:1px solid var(--bd);border-radius:8px;padding:.9rem}
+.kcol h4{margin-top:0}
+.kcol ul{font-size:.8rem;padding-left:1.1rem;color:var(--tx);line-height:1.7}
+.k-now{border-left:3px solid var(--rd)}
+.k-mid{border-left:3px solid var(--yl)}
+.k-far{border-left:3px solid var(--gn)}
+</style>
+</head>
+<body>
+<div class="ctn">
+
+<h1>Auto-Model Pipeline 全流程地图 + 差距审计</h1>
+<p class="sub">v0 · 与 auto-factor (v2) 工作流对比, 标注实施现状 / 与 quant_core 联动缺失 / 提示增强清单</p>
+
+<div class="sts">
+  <div class="sta"><div class="sn" style="color:var(--ac)">7</div><div class="sl">Skills</div><div class="sx">vs factor 7 同 ✓</div></div>
+  <div class="sta"><div class="sn" style="color:var(--rd)">2</div><div class="sl">Skill 脚本</div><div class="sx">vs factor 34 (6%)</div></div>
+  <div class="sta"><div class="sn" style="color:var(--rd)">0</div><div class="sl">模板文件</div><div class="sx">vs factor 10</div></div>
+  <div class="sta"><div class="sn" style="color:var(--rd)">0</div><div class="sl">参考文档</div><div class="sx">vs factor 6</div></div>
+  <div class="sta"><div class="sn" style="color:var(--gn)">7</div><div class="sl">quant_core/model 文件</div><div class="sx">骨架完整</div></div>
+  <div class="sta"><div class="sn" style="color:var(--rd)">0</div><div class="sl">已入库 model</div><div class="sx">vs factor 22</div></div>
+  <div class="sta"><div class="sn" style="color:var(--yl)">1</div><div class="sl">派生索引 (空)</div><div class="sx">vs factor 3 实+1 ops</div></div>
+  <div class="sta"><div class="sn" style="color:var(--yl)">1</div><div class="sl">示例 model (research)</div><div class="sx">example_linear_combo</div></div>
+</div>
+
+<h2>Pipeline 主线 + 旁路由</h2>
+
+<div class="pipe">
+  <div class="pc c1"><div class="pn">Phase 1</div><div class="pm">SPEC</div><div class="pd">model 规约</div></div>
+  <div class="pa">&rarr;</div>
+  <div class="pc c2"><div class="pn">Phase 2</div><div class="pm">CONSTRUCT</div><div class="pd">model.py 渲染</div></div>
+  <div class="pa">&rarr;</div>
+  <div class="pc c3"><div class="pn">Phase 3</div><div class="pm">TRAIN</div><div class="pd">超参搜索<br>回写 weights</div></div>
+  <div class="pa">&rarr;</div>
+  <div class="pc c4"><div class="pn">Phase 4</div><div class="pm">EVALUATE</div><div class="pd">IC + peer<br>delta IC top3</div></div>
+  <div class="pa">&rarr;</div>
+  <div class="pc c5 dim2"><div class="pn">条件</div><div class="pm">ALIGN</div><div class="pd">锚点对账<br>(尚未脚本化)</div></div>
+  <div class="pa">&rarr;</div>
+  <div class="pc c6 dim2"><div class="pn">Phase 5</div><div class="pm">STANDARD</div><div class="pd">入库 + catalog<br>(尚未脚本化)</div></div>
+  <div class="pa">+</div>
+  <div class="pc c7 dim"><div class="pn">旁路由</div><div class="pm">EXP</div><div class="pd">经验沉淀<br>(尚未接入)</div></div>
+</div>
+
+<div class="lg">
+  <div class="li"><div class="ld" style="background:var(--ac)"></div> 主线必经</div>
+  <div class="li"><div class="ld" style="background:var(--or)"></div> 条件触发</div>
+  <div class="li"><div class="ld" style="background:var(--pr)"></div> 旁路由</div>
+  <div class="li" style="opacity:.6"><div class="ld" style="background:var(--dim)"></div> 仅文档 / 脚本尚未实现</div>
+</div>
+
+<div class="al ai"><strong>对比 auto-factor 主线</strong>: factor 没有独立 TRAIN 阶段 (因子按 SPEC 配置确定参数, 无搜索); model 多了 TRAIN 一段是 model 域独有 (参数空间搜索 + scorer fit). 反过来 model 当前**少**了 ops 旁路由 — 算子库 model 域不直接维护, 复用 factor 域 ops 即可.</div>
+<div class="al aw"><strong>状态</strong>: 主线 4 步 (SPEC/CONSTRUCT/TRAIN/EVALUATE) 与对应 SKILL.md 文档齐, 但仅 TRAIN + EVALUATE 有可执行脚本; SPEC/CONSTRUCT/ALIGN/STANDARD/EXP 仍处"文档定义 + 脚本待补"状态.</div>
+
+<!-- ========== SPEC ========== -->
+<div class="sk open" id="s1">
+<div class="sh" onclick="T('s1')"><span class="sb b1">PHASE 1</span><span class="st">/auto-model:spec &mdash; model 规约</span><span class="sg">&#9660;</span></div>
+<div class="sd">
+
+<div class="al ai"><strong>职责</strong>: 苏格拉底对话, model 想法/研报 &rarr; SPEC.md. header 8 字段 + factor_dependencies + <strong>业务语义 4 字段</strong>(model 域独有 FAIL 强制) 与 BaseModel 强对齐.</div>
+
+<h3>现状 vs auto-factor</h3>
+<table>
+<tr><th>对比项</th><th>auto-factor</th><th>auto-model 现状</th><th>差距</th></tr>
+<tr><td>SKILL.md 文档</td><td>3000+ 行 (§0-§4 完整)</td><td>~80 行</td><td class="partial">骨架够但缺苏格拉底 4 字段引导样例 / 因子集相关性追问 / ASK 触发点清单</td></tr>
+<tr><td>validate_spec 类脚本</td><td>validate_spec.py + post_spec_check.py 8 类深度回检</td><td><span class="miss">缺</span></td><td class="miss">FATAL — 无任何 SPEC 静态校验, 全靠 agent 自查</td></tr>
+<tr><td>SPEC 模板</td><td>6 个 (spec_header / source_block / multi_factor / matrix_derived / data_source_switch / formula_table)</td><td><span class="miss">0 (BaseModel 8 字段 + 业务语义 + factor_dependencies 模板均未提供)</span></td><td class="miss">FATAL — agent 每次写 SPEC 没参考</td></tr>
+<tr><td>参考文档</td><td>intermediate_anchors.md</td><td><span class="miss">缺 model_evaluation_protocol.md (peer_delta_ic_top3 判定语义) / semantics_vocab.md (业务语义词表)</span></td><td class="miss">FATAL</td></tr>
+<tr><td>历史经验前视检索</td><td>§1.4 ExperienceRetriever.retrieve(phase="spec")</td><td><span class="miss">未接入</span></td><td class="miss">同 theme/sub_logic 的历史 model 无法被检索, 容易重复造</td></tr>
+<tr><td>数据盘点</td><td>§1.5 auto-data-ops Task A 联动</td><td><span class="partial">间接 (通过 factor 已 standard)</span></td><td class="partial">model 用 raw matrix (hybrid origin) 时仍需 auto-data-ops, 文档没提</td></tr>
+</table>
+
+<h3>SPEC ↔ quant_core 对齐表</h3>
+<table>
+<tr><th>SPEC 字段</th><th>quant_core 落点</th><th>校验</th></tr>
+<tr><td>§2.1 header 8 字段</td><td>BaseModel.{model_code/...}</td><td>validate_model FAIL</td></tr>
+<tr><td>§2.2 业务语义 4 字段</td><td>BaseModel.{theme/sub_logic/variable_classes/factor_structure}</td><td><strong>validate_model FAIL</strong> (model 独有 hard gate)</td></tr>
+<tr><td>§3 因子集</td><td>BaseModel.factor_dependencies = tuple[ModelFactorDep, ...]</td><td>validate_model factor_dependencies 非空</td></tr>
+<tr><td>§4.3 锚点期望 peer_delta_ic_top3</td><td>ModelResult.peer_delta_ic_top3</td><td><span class="miss">无 spec_diff 脚本对账</span></td></tr>
+<tr><td>§5 matrix 依赖 (hybrid)</td><td>BaseModel.matrix_dependencies (类似 Dependency)</td><td><span class="miss">字段已声明但 validate 未强制 hybrid 场景非空</span></td></tr>
+</table>
+</div></div>
+
+<!-- ========== CONSTRUCT ========== -->
+<div class="sk" id="s2">
+<div class="sh" onclick="T('s2')"><span class="sb b2">PHASE 2</span><span class="st">/auto-model:construct &mdash; model 构建</span><span class="sg">&#9660;</span></div>
+<div class="sd">
+
+<div class="al ai"><strong>职责</strong>: SPEC &rarr; model.py 骨架 (走 render_default_template) + CheckPoint 协议 + rounds/r{N}/ 创建.</div>
+
+<h3>现状 vs auto-factor</h3>
+<table>
+<tr><th>对比项</th><th>auto-factor</th><th>auto-model 现状</th><th>差距</th></tr>
+<tr><td>scaffold 脚本</td><td>scaffold.py 渲染 factor.py</td><td><span class="miss">未脚本化</span> — quant_core.model.templates.render_default_template 已存在, agent 手动调</td><td class="partial">底层有, skill 入口缺</td></tr>
+<tr><td>CheckPoint 协议</td><td><strong>CP0 (AST) / CP1 (dry-load) / CP2 (5-bar smoke)</strong> + run_checkpoints.py</td><td><span class="miss">完全缺失</span></td><td class="miss">FATAL — 构建后无任何冒烟检查, 容易脏 model.py 流到 train</td></tr>
+<tr><td>round 管理</td><td>round_manager.py 创建 r{N}/ + _metadata.json</td><td><span class="partial">手动 mkdir, 无 round_manager 联动 (factor 已有, 应复用)</span></td><td class="partial">应直接调 <code>quant_core.utils.round_manager</code></td></tr>
+<tr><td>多 model 拆散</td><td>ast_extractor.py 多因子模式</td><td><span class="miss">未考虑</span> — model 本质是单类, 但同 model.py 多 BaseModel 子类 (e.g. baseline + variant) 场景未支持</td><td class="aw">非紧急</td></tr>
+<tr><td>P0 铁律</td><td>SKILL.md §3 写明 (单文件 / origin 显式 / 只读 data / factor_code 引用)</td><td><span class="partial">SKILL.md 提了但反模式不全</span></td><td class="partial">缺 "不在 model.py 内做训练" 的硬约束 reminder</td></tr>
+</table>
+
+<h3>建议的 CheckPoint 协议 (model 版)</h3>
+<table>
+<tr><th>CP</th><th>内容</th><th>PASS</th><th>FAIL</th></tr>
+<tr><td style="font-weight:700;color:var(--gn)">CP0</td><td>validate_model AST</td><td>8 metadata + 业务语义 4 + factor_dependencies ≥ 1 + predict 已重载</td><td>报告 + AskUser</td></tr>
+<tr><td style="font-weight:700;color:var(--yl)">CP1</td><td>factor_dependencies 解析</td><td>每个 factor_code 在 FactorRegistry.discover() 命中 (version 可选)</td><td>列出未命中 code → 询问入 standard 或换 code</td></tr>
+<tr><td style="font-weight:700;color:var(--or)">CP2</td><td>predict 5-bar smoke</td><td>stub factor_values (固定形状 5×N) 喂 model.predict, 返非空 + std≠0</td><td>经验辅助 → AskUser</td></tr>
+</table>
+</div></div>
+
+<!-- ========== TRAIN ========== -->
+<div class="sk" id="s3">
+<div class="sh" onclick="T('s3')"><span class="sb b3">PHASE 3</span><span class="st">/auto-model:train &mdash; 超参搜索 + scorer fit</span><span class="sg">&#9660;</span></div>
+<div class="sd">
+
+<div class="al ao"><strong>状态</strong>: 已有可执行脚本 <code>train/scripts/run_train.py</code> + <code>example_space.yaml</code>. 端到端: load_model_class → GridSearch.iterate → 每点算 score → ic_score → 选 best → 回写 hyperparameters.</div>
+
+<h3>现状 vs auto-factor</h3>
+<div class="al aw">factor 域**无独立 TRAIN 阶段** (因子按 SPEC 确定参数无搜索空间), 此处对比 quant_core.search + scorer 联动质量.</div>
+
+<table>
+<tr><th>能力</th><th>现状</th><th>评估</th></tr>
+<tr><td>SearchSpace + GridSearch 枚举</td><td>✅ 调 quant_core.search.SearchSpace + algorithms.grid.GridSearch</td><td class="has">联动到位</td></tr>
+<tr><td>scorer.fit 训练</td><td><span class="miss">❌ inline 写 <code>score = sum(weights[c] * normalized[c])</code></span></td><td class="miss"><strong>应调 quant_core.scorer.LinearScorer.fit()</strong> — LinearScorer/TreeScorer/NNScorer/CombineScorer 已存在但**全未使用</strong>!</td></tr>
+<tr><td>SearchRunner 编排循环</td><td><span class="miss">❌ for-loop in run_train.py</span></td><td class="miss"><strong>应调 quant_core.search.runner.SearchRunner</strong> (已存在), 把 evaluator 注入</td></tr>
+<tr><td>returns 矩阵加载</td><td><span class="miss">❌ inline <code>close.pct_change().shift(-1)</code></span></td><td class="miss">应复用 quant_core.factor.runner._compute_forward_returns / _load_close 同款逻辑</td></tr>
+<tr><td>hyperparameters 回写</td><td><span class="partial">⚠ 正则替换 <code>model.py</code> 字符串</span></td><td class="partial"><strong>应在 quant_core.model 加 write_hyperparameters() 工具函数</strong>, 包 AST 改写, 不靠正则</td></tr>
+<tr><td>TRAIN_REPORT.md 渲染</td><td>✅ inline 渲染</td><td class="partial">可以但应抽到 quant_core.runtime 或 quant_core.model.reporting 共享, 与 EVAL_REPORT 同套</td></tr>
+</table>
+
+<h3>quant_core 联动应改图</h3>
+<div class="fl">现状:
+  run_train.py:
+    for point in GridSearch().iterate(space):
+        for c, w in weights.items():
+            score = score.add(normalized[c].mul(w), fill_value=0)  ← inline
+        ic = ic_score(score, returns_loaded_inline, periods=(h,))
+        ...
+    正则替换 model.py "hyperparameters[weights]"  ← 脆弱
+
+应改:
+  run_train.py:
+    space = SearchSpace(axes=...)
+    def evaluator(point) -&gt; float:
+        scorer = LinearScorer(weights=point_to_weights(point))   ← <strong style="color:var(--pk)">用 quant_core.scorer.LinearScorer</strong>
+        scorer.fit(normalized, returns)
+        return scorer.score(normalized, returns)  # 训练窗 IC
+    results = SearchRunner(space, evaluator).run()                ← <strong style="color:var(--pk)">用 quant_core.search.SearchRunner</strong>
+    best = max(results, key=lambda r: r.value)
+    quant_core.model.write_hyperparameters(model_path, best)      ← <strong style="color:var(--pk)">新增 quant_core 工具</strong></div>
+</div></div>
+
+<!-- ========== EVALUATE ========== -->
+<div class="sk" id="s4">
+<div class="sh" onclick="T('s4')"><span class="sb b4">PHASE 4</span><span class="st">/auto-model:evaluate &mdash; IC + peer_delta_ic_top3</span><span class="sg">&#9660;</span></div>
+<div class="sd">
+
+<div class="al ao"><strong>状态</strong>: 已有可执行脚本 <code>evaluate/scripts/run_evaluate.py</code>. 端到端: ModelRunner.run() → ic_score + peer_delta_ic_top3 + coverage → EVAL_REPORT.md + eval_metrics.json.</div>
+
+<h3>现状 vs auto-factor backtest</h3>
+<table>
+<tr><th>对比项</th><th>auto-factor backtest</th><th>auto-model evaluate</th><th>差距</th></tr>
+<tr><td>Phase A 因子值</td><td>FactorRunner.run_many() 拓扑排序</td><td>ModelRunner._materialize_factors 单 model 多 factor</td><td class="has">联动 FactorRegistry + FactorRunner ✓</td></tr>
+<tr><td>归一化 _normalize</td><td>(无, factor 直接出值)</td><td><span class="miss">inline 写 zscore / rank / raw</span></td><td class="miss"><strong>应调 quant_core.scorer.transform</strong> (若不存在则**应建**, 这是缺失模块)</td></tr>
+<tr><td>predict / score</td><td>(无)</td><td>走 model.predict ✓</td><td class="has">P1 落点正确</td></tr>
+<tr><td>评估算子</td><td>ic_score + ir_score + grouping_test</td><td>ic_score ✓ + ir 复用 ic.ic_ir</td><td class="partial">grouping_test (分组测试) 未跑, model peer 增量可加分组维度</td></tr>
+<tr><td>Phase B 策略复现</td><td>RQAlphaPlusRunner.run() 跑策略 9 产物 + 4 图</td><td><span class="miss">缺</span></td><td class="miss"><strong>FATAL — model.score 不接 strategy, 无法验证组合实战表现</strong>. 应有 evaluate Phase B: score → RQAlphaPlusRunner</td></tr>
+<tr><td>业务嗅探 sanity_check</td><td>4 函数 6 阈值 SUSPECT 标注</td><td><span class="miss">缺</span></td><td class="miss">应有: score 集中度 / IC 时序稳定性 / <strong>peer_delta_ic_top3 ≤ 0 标 SUSPECT</strong> (model 不如单因子 baseline) / 训练-评估 IC 巨幅 degradation</td></tr>
+<tr><td>charts.py 6 图</td><td>nav / drawdown / IC / 分组 / 累计 / 覆盖</td><td><span class="miss">EVAL_REPORT 仅文字</span></td><td class="miss">应加 score 时序 / IC 时序 / peer_delta_ic_top3 多 horizon 柱状 / 与 source factors IC 对比柱状</td></tr>
+<tr><td>验证产物 validate_artifacts.py</td><td>✓</td><td><span class="miss">缺 validate_eval_artifacts.py</span></td><td class="partial">EVAL_REPORT 字段齐全度 / eval_metrics.json schema 校验</td></tr>
+</table>
+
+<h3>quant_core 联动应改图</h3>
+<div class="fl">现状 (ModelRunner.run):
+  _materialize_factors → FactorRegistry + FactorRunner  ✅
+  _normalize → inline zscore/rank                       ❌
+  predict → model.predict                                ✅
+  _evaluate → ic_score                                   ✅
+  _load_returns → inline close.pct_change.shift(-1)     ❌
+
+应改:
+  _normalize → <strong style="color:var(--pk)">quant_core.scorer.transform(df, mode)</strong> (新增模块, 与 LinearScorer 共用)
+  _load_returns → <strong style="color:var(--pk)">quant_core.factor.runner._compute_forward_returns()</strong> 抽公共
+  _evaluate → 增 quant_core.scorer.grouping_test 联动 (分组评估)
+  Phase B 接入 → <strong style="color:var(--pk)">quant_core.strategy.RQAlphaPlusRunner</strong>(model_score_as_signal)</div>
+</div></div>
+
+<!-- ========== ALIGN ========== -->
+<div class="sk" id="s5">
+<div class="sh" onclick="T('s5')"><span class="sb b5">条件</span><span class="st">/auto-model:align &mdash; 锚点对账 + 一致性审计</span><span class="sg">&#9660;</span></div>
+<div class="sd">
+
+<div class="al ad"><strong>触发</strong>: model SPEC §4.3 含 peer_delta_ic_top3 期望. 几乎所有 model 都触发 (与 factor 仅 research_replication 触发不同).</div>
+
+<h3>现状 vs auto-factor align</h3>
+<table>
+<tr><th>对比项</th><th>auto-factor</th><th>auto-model</th><th>差距</th></tr>
+<tr><td>spec_diff 锚点对账</td><td>spec_diff.py 读 quick_check.json 比对 §4 锚点, 缺产物 exit(2) 不 fallback</td><td><span class="miss">缺</span></td><td class="miss">FATAL — align skill 文档定义了 hard gate 但无对账脚本; agent 手动比对易错</td></tr>
+<tr><td>5 类对齐脚本</td><td>spec_diff / check_spec_params / check_impl_details / check_fitting_behavior / formula_diff</td><td><span class="miss">0</span></td><td class="miss">应有: model_spec_diff / check_factor_dependencies (version/standard 状态/cache 在不在) / check_train_eval_split / check_hyperparameters_writeback / check_peer_delta_threshold</td></tr>
+<tr><td>per-anchor 审计卡片</td><td>6 字段卡片 + [DATA]/[EXPLICIT]/[IMPLICIT]/[CODE] 归因</td><td><span class="miss">缺</span></td><td class="miss">peer_delta_ic_top3 各 horizon 偏差归因模板</td></tr>
+<tr><td>ALIGN_REPORT 模板</td><td>align_report.md 模板</td><td><span class="miss">缺</span></td><td class="miss">应建 model_align_report.md 模板</td></tr>
+<tr><td>经验启示 §6</td><td>ExperienceRetriever.retrieve(phase="align")</td><td><span class="miss">未接入</span></td><td class="miss">同主题 peer 增量 IC 经验无法被检索</td></tr>
+<tr><td>双模式 (spec-only / full)</td><td>✓</td><td><span class="partial">SKILL.md 提到但无脚本</span></td><td class="partial">model spec-only 用处不大 (无 source 研报对照), 单模式 (eval 后) 即可</td></tr>
+</table>
+</div></div>
+
+<!-- ========== STANDARD ========== -->
+<div class="sk" id="s6">
+<div class="sh" onclick="T('s6')"><span class="sb b6">PHASE 5</span><span class="st">/auto-model:standard &mdash; 标准化入库</span><span class="sg">&#9660;</span></div>
+<div class="sd">
+
+<div class="al ad"><strong>状态</strong>: SKILL.md 描述了 10 步原子事务 (类比 factor standardize), 但<strong>无任何脚本</strong>. 当前 model/standard/ 空, catalog.yaml 空骨架.</div>
+
+<h3>现状 vs auto-factor standard</h3>
+<table>
+<tr><th>对比项</th><th>auto-factor</th><th>auto-model</th><th>差距</th></tr>
+<tr><td>standardize.py 主入口</td><td>10 步原子事务</td><td><span class="miss">完全缺失</span></td><td class="miss">FATAL — model 无法入库, plugin 不可闭环</td></tr>
+<tr><td>verify_standard.py 契约</td><td>9 项 (含 cache 路径一致性)</td><td><span class="miss">缺</span></td><td class="miss">需 model 版 9 项: factor_dependencies 全 standard / hyperparameters 完整 / MANIFEST schema / cache 落点 / etc.</td></tr>
+<tr><td>build_catalog.py</td><td>FactorRegistry.rebuild_catalog()</td><td><span class="miss">ModelRegistry 无 rebuild_catalog 方法</span></td><td class="miss">应仿 factor 实现 + 派生 catalog.yaml</td></tr>
+<tr><td>rebuild_pipeline_registry</td><td>quant_core.factor.standard_register (NEW)</td><td><span class="miss">缺 quant_core.model.standard_register</span></td><td class="miss">model 入 cache pipeline 的注册逻辑没有 quant_core 落点</td></tr>
+<tr><td>Barra / 风格分类</td><td>classify_by_barra.py 自动归类 10 风格</td><td><span class="miss">缺 model 分类器</span> (按 scorer_hint? 按 theme? 按 horizon?)</td><td class="partial">设计待定 — 业务语义 theme 已可作天然分类</td></tr>
+<tr><td>cache 第三层</td><td>FactorStandardPipeline 自动落 cache</td><td><span class="miss">缺 ModelStandardPipeline</span></td><td class="miss">应仿 factor, model.score 也走第三层 cache (供 strategy 消费)</td></tr>
+<tr><td>派生链完整性</td><td>事实源 → catalog → registry → cache (4 层)</td><td><span class="miss">仅事实源</span></td><td class="miss">3 派生层 (catalog / registry / cache) 全部缺失</td></tr>
+</table>
+</div></div>
+
+<!-- ========== EXPERIENCE ========== -->
+<div class="sk" id="s7">
+<div class="sh" onclick="T('s7')"><span class="sb b7">旁路由</span><span class="st">/auto-model:experience &mdash; 经验沉淀</span><span class="sg">&#9660;</span></div>
+<div class="sd">
+
+<div class="al ai"><strong>P9 飞轮</strong>: factor 域已成熟 (quant_core.experience.ExperienceRetriever 在 spec/construct/align 三阶段贯穿). model 域**完全未接入**.</div>
+
+<h3>现状 vs auto-factor experience</h3>
+<table>
+<tr><th>对比项</th><th>auto-factor</th><th>auto-model</th><th>差距</th></tr>
+<tr><td>quant_core.experience 复用</td><td>核心 (ExperienceStore / Retriever / CitationLogger)</td><td><span class="miss">未调</span></td><td class="miss">无须新建, domain="model" 直接复用即可</td></tr>
+<tr><td>add 流程 6 步</td><td>bootstrap → 收证据 → factors/版本笔记 → entries → SUMMARY → events</td><td><span class="miss">SKILL.md 提到但无脚本</span></td><td class="miss">应仿 factor 抄一套, 改 .data/experience/factor/ → /model/</td></tr>
+<tr><td>读+写闭环</td><td>spec §1.4 / construct §4.5 / align §6 三阶段读经验</td><td><span class="miss">3 阶段全未接</span></td><td class="miss">主线 skill SKILL.md 加 §X.X 经验检索引导段</td></tr>
+<tr><td>审计 6 判据</td><td>A1-A6 (合并 / 降级 / 冲突 / 过期 / 僵尸 / 元数据)</td><td><span class="miss">缺</span></td><td class="partial">复用 factor 的 audit_experience.py + 改 domain</td></tr>
+</table>
+</div></div>
+
+<!-- ========== 跨 Skill 依赖矩阵 ========== -->
+<h2>跨 Skill 依赖矩阵 (quant_core 联动现状)</h2>
+
+<table>
+<tr>
+<th>quant_core 模块</th>
+<th style="color:var(--ac)">spec</th>
+<th style="color:var(--gn)">construct</th>
+<th style="color:var(--yl)">train</th>
+<th style="color:var(--or)">evaluate</th>
+<th style="color:var(--rd)">align</th>
+<th style="color:var(--pr)">standard</th>
+<th style="color:var(--cy)">exp</th>
+</tr>
+<tr><td class="mo">model.legacy (BaseModel)</td><td></td><td style="text-align:center">&bull;</td><td style="text-align:center">&bull;</td><td style="text-align:center">&bull;</td><td></td><td style="text-align:center">&bull;</td><td></td></tr>
+<tr><td class="mo">model.runner (ModelRunner)</td><td></td><td></td><td style="text-align:center">&bull;</td><td style="text-align:center">&bull;</td><td></td><td></td><td></td></tr>
+<tr><td class="mo">model.registry (ModelRegistry)</td><td style="text-align:center">&bull;</td><td style="text-align:center">&bull;</td><td style="text-align:center">&bull;</td><td style="text-align:center">&bull;</td><td style="text-align:center">&bull;</td><td style="text-align:center">&bull;</td><td></td></tr>
+<tr><td class="mo">model.validators</td><td></td><td style="text-align:center">&bull;</td><td></td><td></td><td></td><td></td><td></td></tr>
+<tr><td class="mo">model.templates</td><td></td><td style="text-align:center">&bull;</td><td></td><td></td><td></td><td></td><td></td></tr>
+<tr><td class="mo">factor.registry (FactorRegistry)</td><td style="text-align:center">&bull;</td><td style="text-align:center">&bull;</td><td style="text-align:center">&bull;</td><td style="text-align:center">&bull;</td><td style="text-align:center">&bull;</td><td style="text-align:center">&bull;</td><td></td></tr>
+<tr><td class="mo">factor.runner (FactorRunner)</td><td></td><td></td><td style="text-align:center">&bull;</td><td style="text-align:center">&bull;</td><td></td><td></td><td></td></tr>
+<tr><td class="mo">scorer.ic_score</td><td></td><td></td><td style="text-align:center">&bull;</td><td style="text-align:center">&bull;</td><td></td><td></td><td></td></tr>
+<tr style="background:rgba(248,81,73,.05)"><td class="mo" style="color:var(--rd)">scorer.{LinearScorer/TreeScorer/...}</td><td></td><td></td><td style="text-align:center;color:var(--rd)">✗</td><td></td><td></td><td></td><td></td></tr>
+<tr style="background:rgba(248,81,73,.05)"><td class="mo" style="color:var(--rd)">scorer.transform / normalize</td><td></td><td></td><td style="text-align:center;color:var(--rd)">✗</td><td style="text-align:center;color:var(--rd)">✗</td><td></td><td></td><td></td></tr>
+<tr style="background:rgba(248,81,73,.05)"><td class="mo" style="color:var(--rd)">scorer.grouping_test</td><td></td><td></td><td></td><td style="text-align:center;color:var(--rd)">✗</td><td></td><td></td><td></td></tr>
+<tr><td class="mo">search.SearchSpace / GridSearch</td><td></td><td></td><td style="text-align:center">&bull;</td><td></td><td></td><td></td><td></td></tr>
+<tr style="background:rgba(248,81,73,.05)"><td class="mo" style="color:var(--rd)">search.runner (SearchRunner)</td><td></td><td></td><td style="text-align:center;color:var(--rd)">✗</td><td></td><td></td><td></td><td></td></tr>
+<tr><td class="mo">data.adapter (MatrixAdapter)</td><td style="text-align:center">&bull;</td><td></td><td style="text-align:center">&bull;</td><td style="text-align:center">&bull;</td><td></td><td></td><td></td></tr>
+<tr style="background:rgba(248,81,73,.05)"><td class="mo" style="color:var(--rd)">strategy.RQAlphaPlusRunner</td><td></td><td></td><td></td><td style="text-align:center;color:var(--rd)">✗</td><td></td><td></td><td></td></tr>
+<tr style="background:rgba(248,81,73,.05)"><td class="mo" style="color:var(--rd)">experience.{Store/Retriever/Citation}</td><td style="text-align:center;color:var(--rd)">✗</td><td style="text-align:center;color:var(--rd)">✗</td><td></td><td></td><td style="text-align:center;color:var(--rd)">✗</td><td></td><td style="text-align:center;color:var(--rd)">✗</td></tr>
+<tr style="background:rgba(248,81,73,.05)"><td class="mo" style="color:var(--rd)">utils.round_manager</td><td></td><td style="text-align:center;color:var(--rd)">✗</td><td></td><td></td><td></td><td></td><td></td></tr>
+<tr style="background:rgba(247,120,186,.05)"><td class="mo" style="color:var(--pk)">model.standard_register <small>NEW</small></td><td></td><td></td><td></td><td></td><td></td><td style="text-align:center;color:var(--rd)">✗</td><td></td></tr>
+<tr style="background:rgba(247,120,186,.05)"><td class="mo" style="color:var(--pk)">model.write_hyperparameters <small>NEW</small></td><td></td><td></td><td style="text-align:center;color:var(--rd)">✗</td><td></td><td></td><td></td><td></td></tr>
+</table>
+<p style="font-size:.78rem;color:var(--dim)">&bull; 已联动 · <span style="color:var(--rd)">✗ 本应联动但未联动 / 缺失</span> · <span style="color:var(--pk)">新增建议</span></p>
+
+<!-- ============== AUDIT 主大 section ============== -->
+<div class="audit-section">
+<h2>⚠ 与 auto-factor 工作流差距 — 综合审计</h2>
+
+<h3>① 脚本严重缺失 (2/34 = 6%)</h3>
+<table>
+<tr><th>skill</th><th>factor 脚本</th><th>model 现状</th><th>缺失清单</th></tr>
+<tr><td><strong>spec</strong></td><td>validate_spec.py + post_spec_check.py</td><td><span class="miss">0</span></td><td class="miss">validate_model_spec.py / post_spec_check.py (8 类深度回检)</td></tr>
+<tr><td><strong>construct</strong></td><td>scaffold.py + scaffold_strategy.py + run_checkpoints.py</td><td><span class="miss">0</span></td><td class="miss">scaffold_model.py + run_checkpoints.py (CP0/CP1/CP2)</td></tr>
+<tr><td><strong>train</strong></td><td>(无, factor 无 train 阶段)</td><td><span class="has">run_train.py ✓</span></td><td class="partial">需改: 联动 LinearScorer + SearchRunner (而非 inline)</td></tr>
+<tr><td><strong>evaluate</strong></td><td>run_pipeline.py + sanity_check.py + charts.py + validate_artifacts.py + validate_strategy_artifacts.py</td><td><span class="partial">run_evaluate.py 一个</span></td><td class="miss">sanity_check_model.py / charts_model.py / validate_eval_artifacts.py / Phase B (RQAlphaPlus 接入)</td></tr>
+<tr><td><strong>align</strong></td><td>spec_diff.py + 4 check_*.py + formula_diff.py</td><td><span class="miss">0</span></td><td class="miss">model_spec_diff.py / check_factor_dependencies.py / check_train_eval_split.py / check_hyperparameters_writeback.py / check_peer_delta_threshold.py</td></tr>
+<tr><td><strong>standard</strong></td><td>standardize.py + verify_standard.py + build_catalog.py + classify_by_barra.py + rebuild_pipeline_registry.py + register_pipeline.py</td><td><span class="miss">0</span></td><td class="miss">standardize_model.py (10 步) + verify_model_standard.py + build_model_catalog.py + 分类器 + rebuild_pipeline_registry.py (model 版)</td></tr>
+<tr><td><strong>experience</strong></td><td>bootstrap + cite + citation_stats + audit + patch_keywords + 3 辅助</td><td><span class="miss">0</span></td><td class="miss">全部 (但可直接复用 factor 同款, domain="model" 参数化)</td></tr>
+</table>
+
+<h3>② 模板 (10 → 0) / 参考 (6 → 0) 完全缺失</h3>
+<div class="col2">
+<div>
+<h4>应建模板 (≥ 5 个)</h4>
+<ul style="padding-left:1.2rem;font-size:.83rem;line-height:1.8">
+<li><code>spec/templates/model_spec_header.md</code> — BaseModel 8 + 业务语义 4 + factor_dependencies + scorer_hint</li>
+<li><code>spec/templates/factor_set_block.md</code> — 因子集声明 (code/version/normalize/init_weight/rationale)</li>
+<li><code>spec/templates/training_window_block.md</code> — 训练 / 评估窗 + 滚动规则</li>
+<li><code>spec/templates/peer_delta_anchor_block.md</code> — §4.3 锚点期望表</li>
+<li><code>spec/templates/hybrid_matrix_block.md</code> — matrix_dependencies (hybrid origin 用)</li>
+<li><code>align/templates/model_align_report.md</code></li>
+</ul>
+</div>
+<div>
+<h4>应建参考文档 (≥ 3 个)</h4>
+<ul style="padding-left:1.2rem;font-size:.83rem;line-height:1.8">
+<li><code>spec/references/semantics_vocab.md</code> — 业务语义 4 字段受控枚举 (theme: momentum/value/quality/... × sub_logic × structure)</li>
+<li><code>spec/references/model_evaluation_protocol.md</code> — peer_delta_ic_top3 判定语义 (≤0 SUSPECT, &gt;0.005 OK, &gt;0.01 GOOD)</li>
+<li><code>train/references/hyperparameter_principles.md</code> — 训练窗 / 评估窗 / 滚动训练原则 + 过拟合避免</li>
+<li><code>align/references/factor_dependency_audit.md</code> — source factors version 锁定规则</li>
+</ul>
+</div>
+</div>
+
+<h3>③ quant_core 联动缺失 — 应调未调清单</h3>
+<table>
+<tr><th>#</th><th>位置</th><th>当前 (inline)</th><th>应调 quant_core</th><th>严重度</th></tr>
+<tr><td>1</td><td><code class="pa2">ModelRunner._normalize</code></td><td>inline zscore / rank / raw</td><td><code>quant_core.scorer.transform()</code> <em>(新建模块, 与 LinearScorer 共用 normalize 逻辑)</em></td><td class="miss">HIGH</td></tr>
+<tr><td>2</td><td><code class="pa2">ModelRunner._load_returns</code></td><td>inline close.pct_change().shift(-1)</td><td><code>quant_core.factor.runner._compute_forward_returns()</code> <em>(抽出公共函数)</em></td><td class="miss">HIGH</td></tr>
+<tr><td>3</td><td><code class="pa2">run_train.py</code> score 计算</td><td>inline <code>sum(w * normalized[c])</code></td><td><code>quant_core.scorer.LinearScorer.fit() + .predict()</code> <em>(已存在)</em></td><td class="miss">CRITICAL</td></tr>
+<tr><td>4</td><td><code class="pa2">run_train.py</code> 搜索循环</td><td>inline for-loop</td><td><code>quant_core.search.runner.SearchRunner</code> <em>(已存在 quant_core/search/runner.py)</em></td><td class="miss">CRITICAL</td></tr>
+<tr><td>5</td><td><code class="pa2">run_train.py</code> hyperparameters 回写</td><td>正则替换 model.py 文本</td><td><code>quant_core.model.write_hyperparameters()</code> <em>(待新建, 用 AST 改写)</em></td><td class="miss">MEDIUM</td></tr>
+<tr><td>6</td><td><code class="pa2">ModelRunner._evaluate</code></td><td>仅跑 ic_score</td><td>加 <code>quant_core.scorer.grouping_test</code> 分组评估</td><td class="partial">MEDIUM</td></tr>
+<tr><td>7</td><td>所有 skill (model.py 写)</td><td>无 round_manager</td><td><code>quant_core.utils.round_manager</code> <em>(factor 已用)</em></td><td class="partial">MEDIUM</td></tr>
+<tr><td>8</td><td>spec / construct / align skill</td><td>不调经验</td><td><code>quant_core.experience.ExperienceRetriever</code> + <code>CitationLogger</code></td><td class="miss">HIGH</td></tr>
+<tr><td>9</td><td>evaluate skill</td><td>缺 Phase B</td><td><code>quant_core.strategy.RQAlphaPlusRunner</code> 接 model.score</td><td class="miss">HIGH</td></tr>
+<tr><td>10</td><td>standard skill (尚未实现)</td><td>—</td><td><code>quant_core.model.standard_register</code> <em>(待新建, 仿 factor 同款)</em></td><td class="miss">CRITICAL</td></tr>
+</table>
+
+<h3>④ CheckPoint / 业务嗅探 / 派生链 缺失</h3>
+<table>
+<tr><th>能力</th><th>factor</th><th>model</th><th>建议</th></tr>
+<tr><td>CheckPoint 协议</td><td>CP0 (AST) / CP1 (dry-load) / CP2 (5-bar smoke)</td><td><span class="miss">0</span></td><td>仿 factor 加 model CP0/1/2 (见 construct section)</td></tr>
+<tr><td>业务嗅探 SUSPECT</td><td>sanity_check.py 4 函数 6 阈值</td><td><span class="miss">0</span></td><td>sanity_check_model.py: <strong>peer_delta_ic_top3 ≤ 0 SUSPECT</strong> / IC 时序断点 / train→eval IC 巨幅 degradation / score 集中度</td></tr>
+<tr><td>派生索引链</td><td>事实源 → catalog → registry → cache (4 层)</td><td><span class="miss">仅事实源</span></td><td>catalog (ModelRegistry.rebuild_catalog) + registry (model.standard_register) + cache (ModelStandardPipeline)</td></tr>
+<tr><td>charts 图表</td><td>backtest 6 图 + factor_report 模板</td><td><span class="miss">0</span></td><td>EVAL_REPORT 加: score 时序 / IC 时序 / multi-horizon peer_delta_ic_top3 柱状 / 与 source factors IC 并排对比</td></tr>
+</table>
+
+<h3>⑤ 提示 / SKILL.md 增强清单</h3>
+<table>
+<tr><th>skill</th><th>当前 SKILL.md 弱点</th><th>建议增强</th></tr>
+<tr><td>spec</td><td>苏格拉底引导样例稀薄</td><td>加 (a) 因子集选择追问 ("为什么这 N 个? 它们相关性? 是否同源?"); (b) 业务语义 4 字段词表参考 (建 semantics_vocab.md); (c) ASK 触发点清单</td></tr>
+<tr><td>construct</td><td>P0 铁律不全</td><td>加 "不在 model.py 内做训练" 硬约束 + 多 BaseModel 子类场景 (baseline + variant)</td></tr>
+<tr><td>train</td><td>scorer 选择无引导</td><td>加 scorer_hint vs scorer 类映射表 (linear → LinearScorer / tree → TreeScorer / nn → NNScorer); 搜索预算 vs 训练窗规模建议</td></tr>
+<tr><td>evaluate</td><td>peer_delta_ic_top3 判定语义模糊</td><td>引用 model_evaluation_protocol.md (≤0 SUSPECT, &gt;0.005 OK, &gt;0.01 GOOD) — <strong>peer_delta_ic_top3 ≤ 0 强提示 "model 不如单因子 baseline"</strong></td></tr>
+<tr><td>align</td><td>缺执行入口</td><td>每条 check 给可执行脚本 ref + per-anchor 卡片模板</td></tr>
+<tr><td>standard</td><td>10 步描述但无脚本</td><td>每步对应 standardize_model.py 函数 (类似 factor 的 _check_preconditions / _copy_code 等)</td></tr>
+<tr><td>experience</td><td>未引用 quant_core.experience</td><td>明确 "domain='model' 直接复用 factor 同款 ExperienceStore"</td></tr>
+</table>
+
+</div><!-- /audit-section -->
+
+<!-- ============== 数据流全景 ============== -->
+<h2>数据流全景 (含尚未接入标注)</h2>
+
+<div class="fl" style="font-size:.8rem;line-height:2.1">
+<strong style="color:var(--ac)">① SPEC</strong>
+  用户/研报 &rarr; 苏格拉底对话 &rarr; <span style="color:var(--rd)">[✗ ExperienceRetriever 未接]</span>
+  &rarr; auto-data-ops (hybrid origin 时) &rarr; <span style="color:var(--rd)">[✗ validate_model_spec.py 未建]</span> &rarr; <span style="color:var(--gn)">SPEC.md</span>
+
+<strong style="color:var(--gn)">② CONSTRUCT</strong>
+  SPEC.md &rarr; <span style="color:var(--yl)">[~ render_default_template 手动调]</span> &rarr; <span style="color:var(--gn)">model.py</span>
+  &rarr; <span style="color:var(--rd)">[✗ CP0/1/2 协议未建]</span> &rarr; <span style="color:var(--rd)">[✗ round_manager 未联动]</span> &rarr; <span style="color:var(--gn)">rounds/r{N}/</span>
+
+<strong style="color:var(--yl)">③ TRAIN</strong>
+  model.py + SPEC + search_space.yaml &rarr; run_train.py:
+    GridSearch.iterate ✅ &rarr; <span style="color:var(--rd)">[✗ inline score = sum(w·x), 应调 LinearScorer.fit]</span>
+    &rarr; ic_score ✅ &rarr; <span style="color:var(--rd)">[✗ inline 选 best, 应调 SearchRunner]</span>
+    &rarr; <span style="color:var(--yl)">[~ 正则改写 hyperparameters, 应 AST]</span>
+  产出: <span style="color:var(--gn)">TRAIN_REPORT.md + hyperparameters.json + search_log.json</span>
+
+<strong style="color:var(--or)">④ EVALUATE</strong>
+  model.py (with weights) &rarr; ModelRunner.run():
+    _materialize_factors ✅ &rarr; <span style="color:var(--rd)">[✗ _normalize inline, 应调 scorer.transform]</span>
+    &rarr; predict ✅ &rarr; <span style="color:var(--rd)">[✗ _load_returns inline, 应调 factor.runner.\_compute_forward_returns]</span>
+    &rarr; ic_score + peer_delta_ic_top3 ✅
+    &rarr; <span style="color:var(--rd)">[✗ sanity_check_model 未建, peer ≤ 0 SUSPECT 无标注]</span>
+    &rarr; <span style="color:var(--rd)">[✗ Phase B (RQAlphaPlus 接 model.score) 未建]</span>
+  产出: <span style="color:var(--gn)">EVAL_REPORT.md + eval_metrics.json</span>
+
+<strong style="color:var(--rd)">⑤ ALIGN</strong> (尚未脚本化, 全靠 agent 手动)
+  SPEC §4.3 锚点 + EVAL_REPORT.peer_delta_ic_top3 &rarr; <span style="color:var(--rd)">[✗ 无 model_spec_diff.py 自动对账]</span>
+
+<strong style="color:var(--pr)">⑥ STANDARD</strong> (完全未脚本化)
+  rounds/r{N}/ &rarr; <span style="color:var(--rd)">[✗ 无 standardize_model.py 10 步原子事务]</span>
+  &rarr; <span style="color:var(--rd)">[✗ model/standard/ + catalog/registry/cache 三派生层全空]</span>
+
+<strong style="color:var(--cy)">⑦ EXPERIENCE</strong> (旁路由, 完全未接)
+  <span style="color:var(--rd)">[✗ quant_core.experience.Store/Retriever 三阶段未调]</span>
+</div>
+
+<!-- ============== 路线图 ============== -->
+<h2>路线图建议 (优先级)</h2>
+
+<div class="kanban">
+<div class="kcol k-now">
+<h4 style="color:var(--rd)">🔴 立刻 (闭环可用)</h4>
+<ul>
+<li><strong>quant_core 联动重构</strong> — run_train 改 LinearScorer + SearchRunner; ModelRunner._normalize 改 scorer.transform; _load_returns 抽 quant_core.factor 公共函数</li>
+<li><strong>construct CheckPoint 协议</strong> — CP0/1/2 + run_checkpoints.py</li>
+<li><strong>spec 模板 5 个 + semantics_vocab.md</strong></li>
+<li><strong>spec validate 脚本</strong> — validate_model_spec.py</li>
+<li><strong>standard 最小 standardize.py</strong> — 10 步先实现 5 步 (preconditions / copy / manifest / catalog rebuild / verify)</li>
+<li><strong>evaluate sanity_check_model.py</strong> — peer_delta_ic_top3 ≤ 0 SUSPECT 强标</li>
+</ul>
+</div>
+<div class="kcol k-mid">
+<h4 style="color:var(--yl)">🟡 中期 (能力增强)</h4>
+<ul>
+<li><strong>align 5 脚本</strong> — model_spec_diff / check_factor_dependencies / check_train_eval_split / check_hyperparameters_writeback / check_peer_delta_threshold</li>
+<li><strong>standard 完整 10 步</strong> + verify_model_standard.py 9 项 + classify (按 theme)</li>
+<li><strong>quant_core.model 新增</strong>: standard_register + write_hyperparameters</li>
+<li><strong>evaluate Phase B</strong> — 接 RQAlphaPlusRunner 跑 model.score 策略复现</li>
+<li><strong>experience 接入</strong> — spec/construct/align 三阶段 retrieve + cite (domain="model")</li>
+<li><strong>charts</strong> — multi-horizon peer_delta_ic_top3 柱状 + 与 source factors IC 并排</li>
+</ul>
+</div>
+<div class="kcol k-far">
+<h4 style="color:var(--gn)">🟢 长期 (生态完善)</h4>
+<ul>
+<li><strong>auto-strategy 集成</strong> — strategy SPEC 支持 model_code 引用替代单 factor_code</li>
+<li><strong>model rolling train</strong> — 滚动训练 (训练窗滑动) 自动化</li>
+<li><strong>多 scorer 支持</strong> — TreeScorer / NNScorer / CombineScorer 真实接入 (当前 LinearScorer 也未接)</li>
+<li><strong>ModelStandardPipeline + cache 第三层</strong> — model.score 作为 strategy 消费的稳定输入</li>
+<li><strong>auto-model 总控 orchestrator</strong> — 类似 /auto-factor:factor, 扫状态自动路由</li>
+<li><strong>model audit subagent</strong> — 仿 auto-data-ops 做 read-only model 库盘点</li>
+</ul>
+</div>
+</div>
+
+<div class="al ai" style="margin-top:1.5rem"><strong>结论</strong>: auto-model 当前是<strong>骨架完整但脚本稀薄</strong>的状态 — quant_core/model 底层接口齐 (7 文件) + SKILL.md 文档齐 (7 skill), 但 skill 脚本仅 2 个 (6%) + quant_core 内已有的复用能力 (LinearScorer / SearchRunner / round_manager / experience / strategy) 多处未联动. 短期最高 ROI 是: ① 改造 run_train.py 联动 LinearScorer+SearchRunner ② 补 spec validate + 模板 ③ 实现 construct CP 协议 ④ 加 evaluate sanity_check ⑤ 最小 standardize_model.py — 这 5 项做完, auto-model 可以从"骨架"升到"可闭环 alpha".</div>
+
+</div><!-- /ctn -->
+<script>
+function T(id){document.getElementById(id).classList.toggle('open')}
+</script>
+</body>
+</html>

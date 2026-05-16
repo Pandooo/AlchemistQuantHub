@@ -325,15 +325,32 @@ def standardize_research(args: argparse.Namespace) -> int:
         print("    → 当前 standard 包仅保留 factor.py + MANIFEST.json; 子因子关系写入 factor.py/cache 依赖链.")
 
     # factor_code / category 从 factor.py 解析
+    # ★ multi-factor 支持: --factor-code 显式指定 (优先) / 默认取第一个
     text = factor_py_src.read_text(encoding="utf-8")
     import re
-    code = re.search(r"factor_code\s*=\s*[\"']([^\"']+)[\"']", text).group(1)
-    cat_m = re.search(r"category\s*=\s*[\"']([^\"']+)[\"']", text)
-    category = (cat_m.group(1) if cat_m else "other").lower()
+    requested_code = getattr(args, "factor_code", None)
+    if requested_code:
+        # 验证 factor.py 含该 factor_code
+        all_codes = re.findall(r"factor_code\s*=\s*[\"']([^\"']+)[\"']", text)
+        if requested_code not in all_codes:
+            raise ValueError(f"--factor-code {requested_code!r} 不在 factor.py 中 (含: {all_codes})")
+        code = requested_code
+        # 从 factor.py AST 找该 factor_code 所在类的 category
+        from quant_core.factor import load_factor_classes
+        classes = load_factor_classes(factor_py_src)
+        target_cls = next((c for c in classes if c.factor_code == code), None)
+        if target_cls is None:
+            raise ValueError(f"load_factor_classes 未找到 factor_code={code}")
+        category = (target_cls.category or "other").lower()
+    else:
+        code = re.search(r"factor_code\s*=\s*[\"']([^\"']+)[\"']", text).group(1)
+        cat_m = re.search(r"category\s*=\s*[\"']([^\"']+)[\"']", text)
+        category = (cat_m.group(1) if cat_m else "other").lower()
     if category not in VALID_CATEGORIES:
         raise ValueError(f"category {category!r} 非法 (允许 {VALID_CATEGORIES})")
 
-    factor_name = research_dir.name
+    # ★ target 目录用 factor_code_lower (避免多因子 dir 冲突), 不再用 research_dir.name
+    factor_name = code.lower()
     v_n = alloc_version(category, factor_name)
     target = STANDARD_ROOT / category / factor_name / f"v{v_n}"
 
@@ -358,7 +375,11 @@ def standardize_research(args: argparse.Namespace) -> int:
         print("❌ catalog/registry 派生失败, 回滚标准包...", file=sys.stderr)
         shutil.rmtree(target)
         return 1
-    pipeline_result = call_pipeline_init(code)
+    pipeline_result = call_pipeline_init(
+        code,
+        eval_start=getattr(args, "eval_start", None),
+        eval_end=getattr(args, "eval_end", None),
+    )
 
     if not call_verify(target):
         print("❌ 校验失败, 回滚标准包 + cache + registry...", file=sys.stderr)
@@ -494,6 +515,7 @@ def main() -> int:
     parser.add_argument("--category", help=f"Barra 风格目录名, 允许 {','.join(VALID_CATEGORIES)} (matrix_derived 必需)")
     parser.add_argument("--eval-start")
     parser.add_argument("--eval-end")
+    parser.add_argument("--factor-code", help="multi-factor 模式: 显式指定要入库的 factor_code (默认取 factor.py 第一个)")
     args = parser.parse_args()
 
     try:

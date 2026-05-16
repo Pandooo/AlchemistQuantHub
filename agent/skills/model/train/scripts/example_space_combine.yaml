@@ -1,0 +1,18 @@
+# 示例 search space — CombineScorer (无监督加权, 无 fit / 仅估 weights)
+#
+# 用法:
+#   python3 agent/skills/model/train/scripts/run_train.py <model.py> \
+#       --search-space agent/skills/model/train/scripts/example_space_combine.yaml \
+#       --scorer combine --train-start ... --train-end ... --output-dir ...
+
+axes:
+  - operator: CombineScorer
+    param: method
+    values:
+      - equal_weight
+      - ic_weighted
+      - absolute_ic_weighted
+      - risk_parity_weighted
+    default: equal_weight
+    type_hint: str
+    rationale: 加权策略 (等权 / IC 加权 / 绝对 IC / 风险平价)
