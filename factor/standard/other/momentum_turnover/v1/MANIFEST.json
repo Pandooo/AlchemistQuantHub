@@ -1,12 +1,18 @@
 {
   "factor_code": "MOMENTUM_TURNOVER",
-  "factor_name": "\u52a8\u91cf\u6362\u624b\u7387\u7ec4\u5408\u56e0\u5b50",
+  "factor_name": "动量换手率组合因子",
   "category": "other",
-  "version": "v1",
+  "version": "0.2.0",
   "core_version": "1.0.0a3",
   "origin": "matrix_derived",
   "source_type": "physical_migration_from_cq",
   "source_path": "CyberQuant/factors/d/cn_stock/other/momentum_turnover.py",
   "audit_status": "pending",
-  "migrated_at": "2026-05-09T13:21:44.473151+00:00"
+  "migrated_at": "2026-05-09T13:21:44.473151+00:00",
+  "matrix_inputs": [
+    "gild_cn_eq_stock_quote_1d_close_price",
+    "ricequant_cn_eq_stock_turnover_1d_today"
+  ],
+  "upstream_factor_codes": [],
+  "updated_at": "2026-05-13T11:26:43"
 }

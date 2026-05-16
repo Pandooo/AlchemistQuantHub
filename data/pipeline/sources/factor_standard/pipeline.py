@@ -2,7 +2,7 @@
 
 ★ 责任范围 (与 standard skill 责任分离):
     - standard skill (standardize.py): 复制 code/SPEC, 抽 metrics, 生成 tags/MANIFEST/tests, 注册 registry.yaml
-    - factor_standard pipeline (本模块): 读 registry → 跑 FactorRunner → 落 cache 第三层 (.data/cache/{user}_factor_{name}/)
+    - factor_standard pipeline (本模块): 读 registry → 跑 FactorRunner → 落 cache 第三层 (paths.cache.factor/{style}/{name}/)
 
 ★ 三个核心动作:
     - init_factor(factor_code): 首次落 cache (完整区间)
@@ -35,8 +35,21 @@ logger = logging.getLogger(__name__)
 _DIR = Path(__file__).resolve().parent
 _REGISTRY_PATH = _DIR / "registry.yaml"
 _PROJECT_ROOT = Path(__file__).resolve().parents[4]
-_CACHE_ROOT = _PROJECT_ROOT / ".data" / "cache"
 _STANDARD_ROOT = _PROJECT_ROOT / "factor" / "standard"
+
+
+def _load_factor_cache_root() -> Path:
+    """从 config/settings.yaml 读取 factor cache 根路径, 落 .data/cache/factor/."""
+    settings_path = _PROJECT_ROOT / "config" / "settings.yaml"
+    if settings_path.exists():
+        cfg = yaml.safe_load(settings_path.read_text(encoding="utf-8")) or {}
+        factor_cache = cfg.get("paths", {}).get("cache", {}).get("factor")
+        if factor_cache:
+            return _PROJECT_ROOT / factor_cache
+    return _PROJECT_ROOT / ".data" / "cache" / "factor"
+
+
+_FACTOR_CACHE_ROOT = _load_factor_cache_root()
 
 # 默认 horizons (与 backtest skill 一致)
 _DEFAULT_HORIZONS = (21, 63, 126)
@@ -66,7 +79,7 @@ class FactorStandardPipeline:
 
     def __init__(self, registry_path: Path | None = None, cache_root: Path | None = None):
         self.registry_path = registry_path or _REGISTRY_PATH
-        self.cache_root = cache_root or _CACHE_ROOT
+        self.cache_root = cache_root or _FACTOR_CACHE_ROOT
         self.cache_root.mkdir(parents=True, exist_ok=True)
 
     # ----- registry IO -----
@@ -88,6 +101,12 @@ class FactorStandardPipeline:
             if entry.get("factor_code") == factor_code:
                 return entry
         return None
+
+    def _cache_dir_for(self, entry: dict) -> Path:
+        """约定派生 cache 目录: paths.cache.factor/{category}/{factor_code_lower}/."""
+        category = entry.get("category") or entry.get("style") or "other"
+        name = str(entry.get("factor_code") or entry.get("name") or "").lower()
+        return self.cache_root / category / name
 
     # ----- 跨因子 DAG 检测 -----
 
@@ -167,14 +186,19 @@ class FactorStandardPipeline:
                     return "", ""
             if df is None or len(df) == 0:
                 return "", ""
-            starts.append(pd.Timestamp(df.index[0]))
-            ends.append(pd.Timestamp(df.index[-1]))
+            s = pd.Timestamp(df.index[0])
+            e = pd.Timestamp(df.index[-1])
+            if pd.isna(s) or pd.isna(e):
+                return "", ""
+            starts.append(s)
+            ends.append(e)
         if not starts:
             return "", ""
-        # 公共区间: 最晚 start, 最早 end
-        common_start = max(starts).strftime("%Y-%m-%d")
-        common_end = min(ends).strftime("%Y-%m-%d")
-        return common_start, common_end
+        common_start = max(starts)
+        common_end = min(ends)
+        if pd.isna(common_start) or pd.isna(common_end):
+            return "", ""
+        return common_start.strftime("%Y-%m-%d"), common_end.strftime("%Y-%m-%d")
 
     def init_factor(
         self,
@@ -207,7 +231,7 @@ class FactorStandardPipeline:
         except Exception as e:
             return {"status": "failed", "error": f"跨因子 DAG 环检测失败: {e}"}
 
-        cache_dir = self.cache_root / entry["cache_dir"].rstrip("/").replace(".data/cache/", "")
+        cache_dir = self._cache_dir_for(entry)
         if cache_dir.exists() and (cache_dir / "score.parquet").exists() and not force:
             logger.info(f"[init_factor] {factor_code} cache 已存在, 跳过 (--force 覆盖)")
             return {"status": "skipped", "cache_dir": str(cache_dir), "reason": "cache exists"}
@@ -273,7 +297,7 @@ class FactorStandardPipeline:
         if entry is None:
             return {"status": "failed", "error": f"factor_code={factor_code!r} 不在 registry"}
 
-        cache_dir = self.cache_root / entry["cache_dir"].rstrip("/").replace(".data/cache/", "")
+        cache_dir = self._cache_dir_for(entry)
         registry_file = cache_dir / "_registry.json"
         if not registry_file.exists():
             logger.warning(f"[update_factor] {factor_code} 无 _registry.json, 走 init_factor")
@@ -315,9 +339,10 @@ class FactorStandardPipeline:
         """
         registered_paths: set[str] = set()
         for entry in self.list_factors():
-            cd = entry.get("cache_dir", "").rstrip("/").replace(".data/cache/", "")
-            if cd:
-                registered_paths.add(cd)
+            try:
+                registered_paths.add(str(self._cache_dir_for(entry).relative_to(self.cache_root)))
+            except ValueError:
+                continue
 
         orphans = []
         # 扫一级 (老 panyue_factor_xxx 模式) + 二级 (新 style/name 模式)
@@ -366,7 +391,7 @@ class FactorStandardPipeline:
             if entry is None:
                 out[code] = {"status": "not_registered"}
                 continue
-            cache_dir = self.cache_root / entry["cache_dir"].rstrip("/").replace(".data/cache/", "")
+            cache_dir = self._cache_dir_for(entry)
             if not cache_dir.exists():
                 out[code] = {"status": "not_initialized"}
                 continue

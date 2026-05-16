@@ -28,6 +28,43 @@ def _setup_logging():
     )
 
 
+def _init_one(args_tuple):
+    """单个因子初始化 (进程池 worker). 日志收集到返回值, 不依赖 stdout."""
+    code, force, time_strategy = args_tuple
+    import time
+    t0 = time.time()
+    try:
+        from data.pipeline.sources.factor_standard.pipeline import FactorStandardPipeline
+        pipeline = FactorStandardPipeline()
+        result = pipeline.init_factor(code, force=force, time_strategy=time_strategy)
+        result["elapsed_s"] = round(time.time() - t0, 1)
+        return code, result
+    except Exception as e:
+        return code, {
+            "status": "failed",
+            "error": f"{type(e).__name__}: {e}",
+            "elapsed_s": round(time.time() - t0, 1),
+        }
+
+
+def _init_all_parallel(codes, *, force, time_strategy, n_workers):
+    """用进程池并行初始化多个因子, 主进程实时打印完成状态."""
+    from concurrent.futures import ProcessPoolExecutor, as_completed
+    tasks = [(code, force, time_strategy) for code in codes]
+    results = {}
+    with ProcessPoolExecutor(max_workers=n_workers) as pool:
+        futures = {pool.submit(_init_one, t): t[0] for t in tasks}
+        for future in as_completed(futures):
+            code, result = future.result()
+            results[code] = result
+            status = result.get("status", "unknown")
+            elapsed = result.get("elapsed_s", "?")
+            mark = {"done": "✅", "skipped": "⏭", "failed": "❌"}.get(status, "?")
+            err = f" — {result['error']}" if status == "failed" else ""
+            print(f"  {mark} {code} ({elapsed}s){err}", flush=True)
+    return results
+
+
 def main():
     _setup_logging()
     parser = argparse.ArgumentParser(description="factor_standard 运维管线 CLI")
@@ -49,6 +86,7 @@ def main():
     p_init_all.add_argument("--force", action="store_true")
     p_init_all.add_argument("--time-strategy", choices=["latest", "spec"], default="latest")
     p_init_all.add_argument("--continue-on-error", action="store_true", default=True)
+    p_init_all.add_argument("--parallel", "-j", type=int, default=1, help="并行进程数 (默认 1 串行)")
 
     p_upd = sub.add_parser("update", help="增量更新单因子")
     p_upd.add_argument("factor_code")
@@ -65,7 +103,10 @@ def main():
 
     if args.cmd == "list":
         for entry in pipeline.list_factors():
-            print(f"  {entry.get('factor_code')} ({entry.get('name')}) → {entry.get('cache_dir')} [origin={entry.get('origin')}]")
+            print(
+                f"  {entry.get('factor_code')} ({entry.get('name')}) → "
+                f"{pipeline._cache_dir_for(entry)} [origin={entry.get('origin')}]"
+            )
     elif args.cmd == "init":
         result = pipeline.init_factor(
             args.factor_code, start=args.start, end=args.end,
@@ -73,23 +114,35 @@ def main():
         )
         print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
     elif args.cmd == "init-all":
-        results = {}
-        for entry in pipeline.list_factors():
-            code = entry.get("factor_code")
-            try:
-                results[code] = pipeline.init_factor(
-                    code, force=args.force, time_strategy=args.time_strategy
-                )
-            except Exception as e:
-                results[code] = {"status": "failed", "error": f"{type(e).__name__}: {e}"}
-                if not args.continue_on_error:
-                    break
-        # 汇总
+        codes = [e["factor_code"] for e in pipeline.list_factors()]
+        if args.parallel > 1:
+            results = _init_all_parallel(
+                codes, force=args.force, time_strategy=args.time_strategy,
+                n_workers=args.parallel,
+            )
+        else:
+            results = {}
+            for code in codes:
+                try:
+                    results[code] = pipeline.init_factor(
+                        code, force=args.force, time_strategy=args.time_strategy
+                    )
+                except Exception as e:
+                    results[code] = {"status": "failed", "error": f"{type(e).__name__}: {e}"}
+                    if not args.continue_on_error:
+                        break
         done = sum(1 for r in results.values() if r.get("status") == "done")
         skipped = sum(1 for r in results.values() if r.get("status") == "skipped")
         failed = sum(1 for r in results.values() if r.get("status") == "failed")
         print(f"\n=== init-all summary: {done} done / {skipped} skipped / {failed} failed (total {len(results)}) ===\n")
-        print(json.dumps(results, ensure_ascii=False, indent=2, default=str))
+        for code, r in results.items():
+            mark = {"done": "✅", "skipped": "⏭", "failed": "❌"}.get(r.get("status"), "?")
+            print(f"  {mark} {code}")
+        if failed:
+            print("\n--- failures ---")
+            for code, r in results.items():
+                if r.get("status") == "failed":
+                    print(f"  {code}: {r.get('error', '')}")
     elif args.cmd == "update":
         result = pipeline.update_factor(args.factor_code)
         print(json.dumps(result, ensure_ascii=False, indent=2, default=str))

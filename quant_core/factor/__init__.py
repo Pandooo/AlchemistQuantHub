@@ -13,7 +13,15 @@ from quant_core.factor.cache import (
     ReplayCacheEntry,
 )
 from quant_core.factor.execute import execute_factor
-from quant_core.factor.legacy import BaseFactor, Dependency
+from quant_core.factor.legacy import (
+    BaseFactor,
+    Dependency,
+    NEUTRALIZE_INDUSTRY_DEMEAN,
+    NEUTRALIZE_SIZE_OLS,
+    PostProcess,
+    STANDARDIZE_RANK,
+    WINSORIZE_3SIGMA,
+)
 from quant_core.factor.registry import (
     FactorEntry,
     FactorRegistry,
@@ -29,12 +37,22 @@ from quant_core.factor.templates import (
     render_default_template,
     render_multi_factor_template,
 )
+from quant_core.factor.ast_extractor import extract_single_factor_class
+from quant_core.factor.standard_register import (
+    rebuild_pipeline_registry,
+    register_factor_to_pipeline,
+)
 from quant_core.factor.validators import validate_factor
 
 __all__ = [
     # 因子定义
     "BaseFactor",
     "Dependency",
+    "PostProcess",
+    "WINSORIZE_3SIGMA",
+    "NEUTRALIZE_INDUSTRY_DEMEAN",
+    "NEUTRALIZE_SIZE_OLS",
+    "STANDARDIZE_RANK",
     # 求值 / 计算器
     "execute_factor",
     "FactorRunner",
@@ -55,4 +73,9 @@ __all__ = [
     # cache
     "ReplayCache",
     "ReplayCacheEntry",
+    # 标准化注册
+    "register_factor_to_pipeline",
+    "rebuild_pipeline_registry",
+    # AST 拆散
+    "extract_single_factor_class",
 ]

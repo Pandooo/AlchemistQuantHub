@@ -1,37 +1,32 @@
-import numpy as np
-import pandas as pd
-
 from quant_core.factor.legacy import BaseFactor, Dependency
+
+MAT_PE = "ricequant_cn_eq_stock_valuation_1d_pe_ratio_ttm"
+MAT_PB = "ricequant_cn_eq_stock_valuation_1d_pb_ratio_lyr"
+MAT_DIV = "ricequant_cn_eq_stock_valuation_1d_dividend_yield_ttm"
 
 
 class Factor(BaseFactor):
     factor_code = "VALUE_BLEND"
-    factor_name = "价值融合因子"
+    factor_name = "价值综合评分"
     author = "lty"
     version = "0.2.0"
     category = "VALUE"
     market = "CN_STOCK"
     frequency = "D"
-    description = "用 EP、BP 和股息率构造的价值融合因子。"
+    origin = "matrix_derived"
+    description = "EP(1/PE) + BP(1/PB) + 股息率 截面 zscore 等权合成."
     dependencies = (
-        Dependency("ep_ttm", window=1),
-        Dependency("bp_mrq", window=1),
-        Dependency("dividend_rate", window=1),
+        Dependency(MAT_PE, window=1),
+        Dependency(MAT_PB, window=1),
+        Dependency(MAT_DIV, window=1),
     )
 
     def calc(self, data):
-        ep = data["ep_ttm"].iloc[-1]
-        bp = data["bp_mrq"].iloc[-1]
-        dividend = data["dividend_rate"].iloc[-1]
-        blend = pd.concat([ep, bp, dividend], axis=1).mean(axis=1)
-        return _cross_sectional_zscore(blend)
+        def _zscore(s):
+            mu, std = s.mean(), s.std()
+            return (s - mu) / std if std > 0 else s * 0
 
-
-def _cross_sectional_zscore(series: pd.Series) -> pd.Series:
-    valid = series.dropna()
-    if len(valid) < 2:
-        return pd.Series(np.nan, index=series.index, dtype=float)
-    std = valid.std(ddof=0)
-    if std == 0 or pd.isna(std):
-        return pd.Series(np.nan, index=series.index, dtype=float)
-    return (series - valid.mean()) / std
+        ep = _zscore(1.0 / data[MAT_PE].iloc[-1])
+        bp = _zscore(1.0 / data[MAT_PB].iloc[-1])
+        div = _zscore(data[MAT_DIV].iloc[-1])
+        return (ep + bp + div) / 3

@@ -10,6 +10,7 @@ Web 是**旁路由**, 不是工作平台。真正工作区是 IDE + cli.agent。
 web/
 ├── README.md                       本文档 (含操作规范 — 给人 + agent 共读)
 ├── backend/                        FastAPI
+│   ├── main.py                     应用入口 (CORS + 7 router + search/notifications)
 │   └── routers/
 │       ├── execution.py            白名单 skill/runner 触发 (SSE)
 │       ├── data.py                 数据看板
@@ -18,25 +19,57 @@ web/
 │       ├── runs.py                 结果对象 + lineage 血缘
 │       ├── experience.py           经验池 RAG
 │       └── ops.py                  脚手架 + 治理 + 池健康
-├── frontend/                       React + Ant Design
-│   ├── pages/{Data,Factor,Strategy,Runs,Experience,Ops}/
-│   ├── components/Layout/          ★ 三级菜单 (顶+侧+右, 参考 AAQ.web)
-│   ├── components/{Charts,Tables,Forms}/
-│   └── themes/                     ★ 多主题 (参考 CQ 三主题: 浅色/深色/紧凑)
+├── frontend/                       React 19 + Vite 8 + Ant Design 6 + Tailwind 4
+│   ├── src/
+│   │   ├── App.tsx                 路由根 (5 主菜单)
+│   │   ├── index.css               ★ 三主题 CSS 变量 (light/dark/cyberpunk)
+│   │   ├── components/
+│   │   │   ├── layout/             AppShell + Header + LeftSidebar + RightSidebar + AgentChatPanel
+│   │   │   ├── cards/              ProductCard + CardGrid + FactorMiniChart + StrategyMiniChart
+│   │   │   ├── charts/             chart-tokens (CSS变量→Highcharts桥接)
+│   │   │   └── common/             MarkdownRenderer / KpiPanel
+│   │   ├── pages/
+│   │   │   ├── Home/               首页 (搜索 + 卡片网格)
+│   │   │   ├── Platform/           平台 (图表/报告/PPT/框架)
+│   │   │   ├── Factor/             因子工作台 (Phase 2)
+│   │   │   ├── Strategy/           策略工作台 (Phase 2)
+│   │   │   └── Management/         管理 (数据/经验/治理/文献)
+│   │   ├── stores/                 Zustand: themeStore + layoutStore + chatStore
+│   │   └── hooks/                  useCardGrid (响应式卡片网格)
+│   └── themes/                     预留主题扩展
 └── monaco_optional/                Monaco 仅作页面工具 (改 SPEC/YAML/因子代码)
 ```
 
-## 三级菜单 (参考 AAQ.web)
+## 顶部导航 (5 主菜单)
 
-- **顶部**: 6 模块切换 (数据 / 因子 / 策略 / 运行 / 经验 / 运维)
-- **侧边**: 当前模块下子功能
-- **右侧**: 当前功能子菜单 / 详情面板
+- **首页**: 全平台搜索, 卡片列表 (响应式网格, 200-350px 宽度)
+- **平台**: 图表/报告/PPT/框架管理 (含 AI 封面生成)
+- **因子**: 因子研究、构建、回测、标准化 — Phase 2
+- **策略**: 策略研究、构建、回测、标准化 — Phase 2
+- **管理**: 数据管理 / 经验池 / 治理工具 / 文献管理
+
+## 三主题系统
+
+移植 CQ 三主题, 通过 CSS 变量 + `data-theme` 属性切换:
+- **light** (浅色, 默认) — 蓝色强调
+- **dark** (深色) — 银灰强调
+- **cyberpunk** (霓虹紫夜) — 紫色强调
+
+三套 token 同时桥接: Ant Design (ConfigProvider) + Tailwind (@theme) + Highcharts (chart-tokens.ts)
+
+## Agent Chat Panel
+
+右侧悬浮 Drawer, 支持与 Agent 对话:
+- Header 右侧 Robot 按钮触发
+- 消息列表 + 输入框
+- 后端 `POST /api/chat` SSE 流式响应
 
 ## Web 边界
 
 **上收 (统一管理协作中心的核心能力)**:
 - 模块导航 / 配置 / 白名单触发 / 监控 / 查看 / 轻编辑 (Monaco)
-- 多主题 (Ant Design token: 浅色 / 深色 / 紧凑)
+- 三主题 (CSS 变量: light / dark / cyberpunk)
+- Agent 对话面板
 
 **不上收 (留给原生工具)**:
 - 所有 Agent 深度对话 (终端 Claude Code / Codex)
@@ -53,14 +86,9 @@ web/
 
 ## 前端 page 路径约定
 
-`web/frontend/pages/<Module>/`:
-- `index.tsx` 模块入口 (含三级菜单)
-- `<sub_function>.tsx` 子功能页面
+`web/frontend/src/pages/<Module>/`:
+- `index.tsx` 模块入口
 - `_components/` 模块内私有组件
-
-## 主题切换
-
-参考 CQ 三主题, 用 Ant Design token: 浅色 (light) / 深色 (dark) / 紧凑 (compact)
 
 ## 操作规范 (给 agent / 自己)
 
@@ -79,5 +107,6 @@ web/
 ## 路线图
 
 - M0: 仅骨架 ✅
-- M3: 6 模块全可用, 三级菜单 + 多主题, SSE 触发
-- M4: 多主题完整, 协同优化
+- M3-Phase1: 脚手架 + 三主题 + 首页 + 平台 + 管理 + Agent Chat ✅
+- M3-Phase2: 因子工作台 + 策略工作台 (融合 AAQ + CQ)
+- M4: 多主题完善, 协同优化

@@ -1,21 +1,14 @@
-"""quant_core.experience — 经验沉淀检索 (factor + strategy + model 三域共用底座).
+"""经验管理公共工具箱。
 
-提供 ExperienceStore / ExperienceRetriever — 不破坏 factor / strategy 既有 skill 脚本
-(它们自包含读写 .data/experience/{domain}/), 新接入的 model 域直接走本模块.
-
-domain ∈ {"factor", "strategy", "model"}
+提供经验库的存储、检索、引用记录等核心 API, 供 agent skills 调用。
 """
 
-from quant_core.experience.store import (
-    EXPERIENCE_ROOT,
-    ExperienceEntry,
-    ExperienceRetriever,
-    ExperienceStore,
-)
+from quant_core.experience.citation import CitationLogger
+from quant_core.experience.retriever import ExperienceRetriever
+from quant_core.experience.store import ExperienceStore
 
 __all__ = [
-    "EXPERIENCE_ROOT",
-    "ExperienceEntry",
     "ExperienceStore",
     "ExperienceRetriever",
+    "CitationLogger",
 ]

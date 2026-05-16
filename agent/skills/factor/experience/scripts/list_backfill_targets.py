@@ -8,10 +8,10 @@ import json
 from pathlib import Path
 
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[5]
 ARCHIVE_DIR = ROOT / ".archive"
 INDEX_PATH = ARCHIVE_DIR / "index.yaml"
-EXP_DIR = ROOT / ".experience"
+EXP_DIR = ROOT / ".data" / "experience"
 
 
 def load_index() -> dict:

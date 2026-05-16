@@ -1,12 +1,17 @@
 {
   "factor_code": "OP_TTM_YOY",
-  "factor_name": "TTM\u8425\u4e1a\u6536\u5165\u540c\u6bd4\u589e\u901f",
+  "factor_name": "TTM营业收入同比增速",
   "category": "growth",
-  "version": "v1",
+  "version": "0.2.0",
   "core_version": "1.0.0a3",
   "origin": "matrix_derived",
   "source_type": "physical_migration_from_cq",
   "source_path": "CyberQuant/factors/d/cn_stock/growth/op_ttm_yoy.py",
   "audit_status": "pending",
-  "migrated_at": "2026-05-09T13:21:44.476355+00:00"
+  "migrated_at": "2026-05-09T13:21:44.476355+00:00",
+  "matrix_inputs": [
+    "ricequant_cn_eq_stock_profitability_1d_inc_revenue_ttm"
+  ],
+  "upstream_factor_codes": [],
+  "updated_at": "2026-05-13T11:26:43"
 }

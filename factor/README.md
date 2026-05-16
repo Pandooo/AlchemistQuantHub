@@ -22,13 +22,13 @@ factor/
 │           ├── notebook.ipynb         (可选)
 │           └── notes.md               (可选)
 ├── standard/                          第 2 层 (因子库)
-│   └── <category>/<name>/v{N}/
-│       ├── factor.py                  BaseFactor 子类 (从 research 收束)
-│       ├── SPEC.md
-│       ├── tags.yaml                  category/style/horizon/capacity (与 strategy 对齐)
-│       ├── metrics.json               IC/IR/换手 (来自 quant_core.scorer)
-│       └── MANIFEST.json              core_version + 来源 + 审核
-└── catalog.yaml                       standard 因子库目录 (派生)
+│   ├── _tags_schema.yaml              Barra 风格分类配置
+│   ├── catalog.yaml                   唯一注册源 (FactorRegistry 派生, 不手改)
+│   └── <style>/<factor_name>/         按 Barra 风格分类
+│       ├── v{N}/                      版本目录 (不可变)
+│       │   ├── factor.py              BaseFactor 子类 (单类, 从 research 拆散)
+│       │   └── MANIFEST.json          元信息 (origin/matrix_inputs/upstream_factor_codes/audit_status)
+│       └── latest -> v{N}             symlink 指向活跃版本
 ```
 
 ## 两层分离的原因
@@ -62,15 +62,16 @@ exploration/
   └── notes.md             (可选) 笔记
 ```
 
-## standard/<category>/<name>/v{N}/ 结构 (强制)
+## standard/<style>/<factor_name>/v{N}/ 结构 (强制 3 层 + latest)
 
 ```
-factor.py                  BaseFactor 子类 (calc 返 pd.Series, 严格逐 bar)
-SPEC.md                    与 research 一致, 强制冻结
-tags.yaml                  category/style/horizon/capacity/freshness
-metrics.json               IC/IR/换手/覆盖率
-MANIFEST.json              core_version + 来源 + 审核状态
+v{N}/
+├── factor.py              BaseFactor 子类 (单类, calc 返 pd.Series)
+└── MANIFEST.json           元信息 (origin/matrix_inputs/upstream_factor_codes/audit_status)
+latest -> v{N}             symlink 指向活跃版本
 ```
+
+多因子项目入库时拆散为多个独立目录, 按 Barra 风格分配, 不以报告名聚类。版本升级时新建 v{N+1}/, 旧版本保留不可变。
 
 ## 算子使用
 
@@ -78,30 +79,49 @@ MANIFEST.json              core_version + 来源 + 审核状态
 
 ## Cache 输出
 
-`factor/standard/<name>/v{N}/` 入库时, 走 FactorRunner 自动算并落 (子目录式 P3 cache, 全 parquet):
+入库时由 `data/pipeline/sources/factor_standard/` 管线自动跑 FactorRunner 落 cache:
+
 ```
-.data/cache/<user>_factor_<name>/
+.data/cache/factor/<style>/<factor_name>/
 ├── score.parquet           因子值矩阵 (date × symbol)
-├── ic.parquet              IC 时序 (各 horizon 一列)
-├── groups_<h>d.parquet     各 horizon 分组净值
-├── coverage.parquet        每日 coverage 序列
-├── meta.json               机读摘要
-└── meta.md                 人读 4 节 (元信息 / 数据规模 / 指标表 / 时间戳)
+├── ic.parquet              IC 时序
+├── groups.parquet          分组净值
+├── meta.md                 lineage + 指标
+└── _registry.json          cache 边界 (init_start/init_end/last_date)
 ```
+
+cache 路径与 standard 路径对齐 (都是 2 层 `<style>/<factor_name>/`)。
+
+## 注册与派生链
+
+```
+factor.py + MANIFEST.json (per-factor 事实源)
+  ↓ FactorRegistry.rebuild_catalog()
+catalog.yaml (唯一注册源, 聚合身份+状态)
+  ↓ rebuild_pipeline_registry()
+registry.yaml (管线配置, 派生 schedule/indicators/matrix_inputs; cache 路径从 settings 派生)
+```
+
+**触发时机**:
+1. `standardize.py` 入库最后一步 — 自动串联 rebuild_catalog → rebuild_pipeline_registry
+2. CLI 手动: `python -m data.pipeline.sources.factor_standard.cli rebuild`
+3. 两个派生文件均可随时重建, 丢了不怕
 
 ## 操作规范 (给 agent / 自己)
 
 1. **research / standard 严格分离**: 不能跨层混放代码或缓存
 2. **research 不缓存到 .data/cache/** — 只在 `factor/research/<user>/<name>/rounds/r{N}/results/` 沉淀
-3. **standard 入库前必须**: 通过 align (本轮 + 全局), MANIFEST 完整, tags.yaml 与 strategy 标签结构对齐
-4. **入 standard 即自动写 cache**: agent 调 `quant_core.scorer` 算 IC/分组/score 落 `.data/cache/<user>_factor_<name>/`
+3. **standard 入库前必须**: MANIFEST 完整; `research_replication` 需通过 align, `self_built` 需通过 backtest gate, `matrix_derived` 需确认 matrix 字段就绪
+4. **入 standard 即自动写 cache**: 管线读 registry → 跑 FactorRunner → 落 `.data/cache/factor/<style>/<factor_name>/`
+5. **catalog.yaml 是唯一注册源**: registry.yaml 从 catalog 派生, 不独立维护身份字段; cache 路径不进 registry
 
 ## 禁忌
 
 - 禁止 standard 层直接读 raw (必须经 matrix)
 - 禁止 research 跨用户 (`<user>/` 隔离)
 - 禁止跳过 align 直接 pack (factor-align hard gate)
-- 禁止 standard 包内文件残缺 (factor.py + SPEC + tags + metrics + MANIFEST 缺一不可)
+- 禁止 standard 包内文件残缺 (factor.py + MANIFEST.json 缺一不可)
+- 禁止手改 catalog.yaml / registry.yaml (派生文件, 由 rebuild 链重建)
 
 ## 上下游
 

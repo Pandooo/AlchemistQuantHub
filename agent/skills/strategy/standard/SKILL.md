@@ -8,7 +8,7 @@ phase: 5
 depends-on: ["align(full) 通过 (有研报) | backtest 通过 (自研)"]
 produces:
   - "strategy/standard/<cat>/<name>/v{N}/ (strategy.py + SPEC.md + tags.yaml + metrics.json + MANIFEST.json + tests/)"
-  - ".data/cache/<user>_strategy_<name>/ (nav / returns / positions / meta.md)"
+  - "{paths.cache.strategy}/{category}/{name}/ (nav / returns / positions / meta.md)"
   - "data/pipeline/sources/strategy_standard/registry.yaml (注册到管线)"
 next: /auto-strategy:experience  # 旁路由
 skip-allowed: false
@@ -16,10 +16,10 @@ data_env:
   matrix_inputs: []                 # 由 strategy.py.matrix_inputs 解析得来
   cache_inputs: []                  # 由 strategy.py.cache_inputs 解析 (引用因子 cache)
   cache_outputs:
-    - "{user}_strategy_{strategy_name}/nav.parquet"
-    - "{user}_strategy_{strategy_name}/returns.parquet"
-    - "{user}_strategy_{strategy_name}/positions.parquet"
-    - "{user}_strategy_{strategy_name}/meta.md"
+    - "{paths.cache.strategy}/{category}/{strategy_name}/nav.parquet"
+    - "{paths.cache.strategy}/{category}/{strategy_name}/returns.parquet"
+    - "{paths.cache.strategy}/{category}/{strategy_name}/positions.parquet"
+    - "{paths.cache.strategy}/{category}/{strategy_name}/meta.md"
   prevent_self_loop: true
   origin: any                       # research_replication | self_research
 ---
@@ -41,7 +41,7 @@ data_env:
 | 1 | **冻结代码 + 规约** | `strategy/standard/<cat>/<name>/v{N}/` 不可变包 (含 sha256 MANIFEST) |
 | 2 | **沉淀核心指标** | `metrics.json` (年化 / 夏普 / 最大回撤 / 月胜率 / 换手 / 容量等) |
 | 3 | **接入数据维护管线** | `data/pipeline/sources/strategy_standard/registry.yaml` 注册策略, 后续增量管线维护 NAV |
-| 4 | **进入 cache 第三层 + 定时跑批** | `.data/cache/{user}_strategy_{name}/` 落库 + cron 注册 (gateway 待补) |
+| 4 | **进入 cache 第三层 + 定时跑批** | `{paths.cache.strategy}/{category}/{name}/` 落库 + cron 注册 (gateway 待补) |
 
 ### 1.2 双路径适用性
 
@@ -58,15 +58,15 @@ data_env:
 
 ### 2.1 通用前置 (双路径都需)
 
-- ✅ `strategy/research/_path_index.yaml` 中存在该策略
+- ✅ 通过目录扫盘能发现 `strategy/research/{user}/{category}/{name}/SPEC.md`
 - ✅ `strategy.py` 实现了 `quant_core.strategy.strategy_base.StrategyBase` 子类 + 完整 RQAlphaPlus 生命周期 (`init` / `before_trading` / `handle_bar` / `after_trading`)
 - ✅ `matrix_inputs` + `cache_inputs` 数据就绪 (主 agent 调 `MatrixCatalog.get_by_field()` 自检 PASS; 大批量需求可委派 auto-data-ops 做 read-only 盘点)
 - ✅ `rounds/r{N}/CONSTRUCT_LOG.md` 存在 + 总体 PASS (CP1-3 全 PASS)
-- ✅ `rounds/r{N}/BACKTEST_REPORT.md` 存在 + `_metadata.json.phases.backtest = "passed"`
+- ✅ `rounds/r{N}/BACKTEST_REPORT.md` 存在 + `_metadata.json.phases.backtest = "done"`
 
 ### 2.2 research_replication 额外前置
 
-- ✅ `rounds/r{N}/ALIGN_REPORT.md` 存在 + `phases.align = "passed"` (差距 < 5%)
+- ✅ `rounds/r{N}/ALIGN_REPORT.md` 存在 + `phases.align = "done"` (差距 < 5%)
 
 ### 2.3 失败路由
 
@@ -128,7 +128,7 @@ Step 5: 抽 metrics (8 字段)
 Step 6: 生成 tags.yaml (origin = research_replication)
 Step 7: 算 sha256 + 写 MANIFEST.json
 Step 8: 生成 tests/test_contract.py
-Step 9: 落 .data/cache/{user}_strategy_{name}/ (nav/returns/positions/meta.md)
+Step 9: 落 {paths.cache.strategy}/{category}/{name}/ (nav/returns/positions/meta.md)
 Step 10: 注册 data/pipeline/sources/strategy_standard/registry.yaml
 Step 11: 跑 verify_standard.py (7/7 PASS 才继续)
 Step 12: 更新 latest -> v{N+1} symlink
@@ -223,7 +223,7 @@ strategies:
   - strategy_code: "MOMENTUM_HS300"
     standard_path: "strategy/standard/timing/momentum_hs300/v1/"
     user: "lty"
-    cache_dir: ".data/cache/lty_strategy_momentum_hs300/"
+    cache_root: ".data/cache/strategy/"   # 来自 config/settings.yaml paths.cache.strategy
     indicators: ["nav", "returns", "positions"]
     matrix_inputs:
       - field: "close"
@@ -240,22 +240,22 @@ strategies:
 
 ### 6.2 incremental_ready 判定
 
-`strategy.py` 必须支持 4 个时间环境变量:
+`strategy.py` 必须能通过 `RQAlphaPlusRunner.run(start_date=..., end_date=..., ...)` 参数化重跑任意区间:
 
 | 条件 | 判定方式 | incremental_ready |
 |------|---------|------------------|
-| 含 `AQH_STRATEGY_START_YEAR / END_YEAR / EVAL_START / EVAL_END` 4 环境变量 | grep `os.environ.get` | ✅ true |
-| 硬编码日期 | grep 不到 | ❌ false (拒绝标准化) |
+| 不在策略代码内硬编码 start/end, 由 standard pipeline 传参 | `verify_standard.py` 加载策略并检查 runner 调用契约 | ✅ true |
+| 策略代码内硬编码日期 / 资金 / benchmark 且无法覆盖 | 静态扫描 + dry-run 失败 | ❌ false (拒绝标准化) |
 
 ### 6.3 cache 第三层
 
 > **三层 cache 体系** (与 factor/standard §6.3 对齐):
 > - **第一层** — 临时计算缓存 (research/exploration 内部)
 > - **第二层** — backtest round 级中间产物 (`rounds/r{N}/`)
-> - **第三层** — 标准策略持续生产 NAV (`.data/cache/{user}_strategy_{name}/`, 全局共享)
+> - **第三层** — 标准策略持续生产 NAV (`{paths.cache.strategy}/{style}/{name}/`, 全局共享; `paths.cache.strategy` 来自 `config/settings.yaml`)
 
 ```
-.data/cache/lty_strategy_momentum_hs300/
+.data/cache/strategy/timing/momentum_hs300/
 ├── nav.parquet                  # 日度净值 + 累计收益
 ├── returns.parquet              # 日度收益
 ├── positions.parquet            # 持仓权重明细
@@ -277,11 +277,11 @@ gateway cron (每日 21:30, 在 factor cron 21:00 之后, 等因子 score 完整
   ↓
 对每个 incremental_ready=true 的策略:
   1. 检 cache 已有边界 (nav.parquet 最新日期)
-  2. 设置 EVAL_START = (last_date + 1), EVAL_END = T
-  3. 调 strategy.py main() (传入环境变量) 跑增量
+  2. 计算 start_date = (last_date + 1), end_date = T
+  3. 调 RQAlphaPlusRunner.run(strategy, start_date=..., end_date=...) 跑增量
   4. 增量结果 append 到 cache
   5. 重算 attribution (基于完整时间序列)
-  6. emit 结果对象 落 .data/cache/<user>_<module>_<name>/
+  6. emit 结果对象 落 `{paths.cache.strategy}/{style}/{name}/`
 ```
 
 ---

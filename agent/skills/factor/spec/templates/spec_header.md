@@ -1,6 +1,6 @@
 # SPEC.md 头部模板 (复制到因子 SPEC.md 第 1 块)
 
-> **使用**: 创建 `factor/research/{user}/{factor_name_snake}/SPEC.md` 时, 把以下块复制到文件开头, 替换 `{...}` 占位符. 8 字段与 `quant_core.factor.legacy.BaseFactor` 子类 class 字段强制一一对应, construct skill `scaffold.py` 直接从 header 提取生成 factor.py.
+> **使用**: 创建 `factor/research/{user}/{factor_name_snake}/SPEC.md` 时, 把以下块复制到文件开头, 替换 `{...}` 占位符. 8 字段与 `quant_core.factor.BaseFactor` 子类 class 字段强制一一对应, construct skill `scaffold.py` 直接从 header 提取生成 factor.py.
 
 ```markdown
 # SPEC — {factor_name_snake}
@@ -23,6 +23,8 @@
 > - **文献ID**: `{doc_id}`                            ← 研报复现必须; 从 prompt 透传, 用于 literature↔research 单向溯源
 > - **因子族**: `{family_id}`                         ← 可选; 同机构系列研报标注
 > - **风格预分类**: `{自由填写}`                      ← 可选元信息, **不校验不词表** (agent 用于经验前视检索 / web 弱过滤; model 域 4 字段强语义另走 quant_core.model)
+> - **架构路径**: `single_stage` / `multi_stage`        ← §1.3 框架选择决策; multi_stage = 含 matrix_derived 中间因子
+> - **架构依据**: `{计算拓扑描述 + 判定理由}`             ← §1.3 决策记录
 ```
 
 ## 命名规则

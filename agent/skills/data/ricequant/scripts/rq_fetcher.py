@@ -497,6 +497,12 @@ def generic_fetch_by_symbols(api_name: str, dataset: str, start_date: str,
                                            expected_dedup_keys=dedup_keys)
 
             df_bytes = df.memory_usage(deep=True).sum()
+            if date_col in df.columns:
+                nat_before = len(df)
+                df = df.dropna(subset=[date_col])
+                if len(df) < nat_before:
+                    print(f"  ⚠️ dropped {nat_before - len(df)} rows with NaT in {date_col}")
+
             if partition == "year" and date_col in df.columns:
                 _partition_by_year(df, date_col, dataset_dir, dedup_keys)
             else:

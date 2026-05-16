@@ -1,0 +1,61 @@
+{
+  "name": "alchemist-quant-hub",
+  "owner": {
+    "name": "panyue"
+  },
+  "metadata": {
+    "description": "AlchemistQuantHub — agent + 人共治的量化研究平台 2.0",
+    "version": "1.0.0a5",
+    "pluginRoot": "./agent/plugins"
+  },
+  "plugins": [
+    {
+      "name": "auto-compute",
+      "source": "./agent/plugins/auto-compute",
+      "description": "云计算流程总控插件 — 1 skill (featurize); 把因子/策略代码 + 数据打包, 同步到 Featurize 云 GPU 平台远程执行, 回收结果. 触发: construct §2.3 Level 3 / debug §2.2 总耗时 > 2.5h 时路由到本插件",
+      "version": "1.0.0"
+    },
+    {
+      "name": "auto-data",
+      "source": "./agent/plugins/auto-data",
+      "description": "数据模块编排插件 — 6 源 skill (gild/ricequant/ifind/wind/mysteel/gogoal) + 3 数据 skill (matrix-build/align/dq). matrix-build 是 matrix 层唯一总入口 (含转换/检索/提取/反查/形态视图/增量更新). 走 raw → matrix → align/dq 数据飞轮",
+      "version": "1.6.0"
+    },
+    {
+      "name": "auto-factor",
+      "source": "./agent/plugins/auto-factor",
+      "description": "因子模块编排插件 — 8 skill (spec/construct/debug/backtest/align/standard/ops/experience) + 2 subagent (auto-data-ops/quant-spec-auditor); 支持 cache→因子→cache 多层依赖 (FactorDependencyGraph 防循环). research_replication 走 spec→construct→debug→backtest→align→standard 6 步, matrix_derived 走 standard 简化分支 (跳过 spec/construct/debug/backtest/align)",
+      "version": "2.4.0"
+    },
+    {
+      "name": "auto-literature",
+      "source": "./agent/plugins/auto-literature",
+      "description": "文献运维编排插件 — 三池 (triage/research/discard) + 两 skill (literature-screen 清单筛选 / literature-review 粗读评估), 为中游因子/策略研究复现提供素材。数据落 .data/literature/, 共享代码在 agent/skills/shared/literature/.",
+      "version": "1.0.0"
+    },
+    {
+      "name": "auto-quant-core",
+      "source": "./agent/plugins/auto-quant-core",
+      "description": "quant_core 自迭代插件 — 3 skill (improve/align/archive) 三步飞轮闭环. improve 改 quant_core 子模块代码 (排除 ops markdown), align 跑全单测 + standard 契约 + cache 复算 + Public Interfaces 不变性, archive bump version + 沉淀经验. P11 + P8 双约束.",
+      "version": "1.0.0"
+    },
+    {
+      "name": "auto-scaffold",
+      "source": "./agent/plugins/auto-scaffold",
+      "description": "全局脚手架 + 治理插件 — 3 skill (build/audit/evolve), 三步飞轮闭环. build 统一新建 skill/plugin/factor/strategy/quant_core 子模块, audit 七项健康检查 (P11/SKILL.md/marketplace/池索引/matrix/standard/cache 孤儿), evolve 派生索引重建 + 孤儿归档 + 经验沉淀.",
+      "version": "1.0.0"
+    },
+    {
+      "name": "auto-web",
+      "source": "./agent/plugins/auto-web",
+      "description": "Web 可视化平台管理插件 — 2 skill (chart-build/framework-build). 图表 = 可配置产品 (source_code + visualization + controllers), 框架 = 多图表组合仪表盘. 沙箱执行 Python + 前端 evalVizCode(JS) 双阶段渲染. 预置因子测试框架.",
+      "version": "1.0.0"
+    },
+    {
+      "name": "auto-strategy",
+      "source": "./agent/plugins/auto-strategy",
+      "description": "策略模块编排插件 — 7 skill (spec/construct/debug/backtest/align/standard/experience) + 共享 subagent (auto-data-ops / quant-spec-auditor). 策略层走完整 RQAlphaPlus 风格 strategy.py (init/before_trading/handle_bar/after_trading), 与因子层 adapter 模式分离. research_replication 走完整 5 步, self_research 走 4 步 (跳过 align)",
+      "version": "2.0.0"
+    }
+  ]
+}

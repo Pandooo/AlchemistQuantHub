@@ -1,18 +1,20 @@
 from quant_core.factor.legacy import BaseFactor, Dependency
 
+MAT = "ricequant_cn_eq_stock_valuation_1d_pe_ratio_ttm"
+
 
 class Factor(BaseFactor):
     factor_code = "EP_TTM"
-    factor_name = "TTM市盈率倒数"
+    factor_name = "盈利收益率TTM"
     author = "lty"
-    version = "0.1.0"
+    version = "0.2.0"
     category = "VALUE"
     market = "CN_STOCK"
     frequency = "D"
-    description = "对 TTM 市盈率取倒数得到的价值信号。"
-    dependencies = (
-        Dependency("ep_ttm", window=1),
-    )
+    origin = "matrix_derived"
+    description = "PE 倒数 (1/PE_TTM), 基于米筐 pe_ratio_ttm."
+    dependencies = (Dependency(MAT, window=1),)
 
     def calc(self, data):
-        return data["ep_ttm"].iloc[-1]
+        pe = data[MAT].iloc[-1]
+        return 1.0 / pe

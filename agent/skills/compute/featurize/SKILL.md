@@ -348,7 +348,7 @@ gateway:
 | `data_deps` | .data/ 数据依赖 | `[".data/matrix/gild_cn_eq_stock_quote_1d_close.parquet"]` |
 | `code_deps` | 代码模块依赖 | `["quant_core", "common"]` |
 | `gpu_deps` | GPU Python 包 | `["torch>=2.6", "lightgbm>=4.6"]` |
-| `cache_dir` | 预计算缓存 | `.data/cache/{user}_factor_{name}/` |
+| `cache_dir` | 预计算缓存 | `{paths.cache.factor}/{style}/{name}/` 或 `{paths.cache.strategy}/{style}/{name}/` |
 | `result_files` | 回收文件模式 | `["score.parquet", "ic.parquet"]` |
 
 ## ASK 触发点

@@ -1,12 +1,17 @@
 {
   "factor_code": "NPM_TTM",
-  "factor_name": "TTM\u6263\u975e\u5f52\u6bcd\u51c0\u5229\u7387",
+  "factor_name": "TTM扣非归母净利率",
   "category": "profit",
-  "version": "v1",
+  "version": "0.2.0",
   "core_version": "1.0.0a3",
   "origin": "matrix_derived",
   "source_type": "physical_migration_from_cq",
   "source_path": "CyberQuant/factors/d/cn_stock/profit/npm_ttm.py",
   "audit_status": "pending",
-  "migrated_at": "2026-05-09T13:21:44.478485+00:00"
+  "migrated_at": "2026-05-09T13:21:44.478485+00:00",
+  "matrix_inputs": [
+    "ricequant_cn_eq_stock_profitability_1d_net_profit_margin_ttm"
+  ],
+  "upstream_factor_codes": [],
+  "updated_at": "2026-05-13T11:26:43"
 }

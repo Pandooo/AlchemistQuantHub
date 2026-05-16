@@ -30,6 +30,31 @@ import pandas as pd
 from quant_core.factor.legacy import BaseFactor, Dependency
 
 
+def _normalize_date_index(df: pd.DataFrame) -> pd.DataFrame:
+    """统一 DataFrame 日期 index 为 'YYYY-MM-DD' 字符串格式.
+
+    处理各种输入:
+    - DatetimeIndex → strftime
+    - 字符串 '2020-01-01 00:00:00' → 截取前 10 字符
+    - int index (静态快照) → 保持原样 (由 sparse_ffill broadcast 处理)
+    """
+    if isinstance(df.index, pd.DatetimeIndex):
+        df.index = pd.Index(df.index.strftime("%Y-%m-%d"), name="date")
+    else:
+        try:
+            df.index = pd.Index([str(d)[:10] for d in df.index], name="date")
+        except Exception:
+            df.index = pd.Index([str(d) for d in df.index], name="date")
+    return df
+
+
+def _normalize_symbol_columns(df: pd.DataFrame) -> pd.DataFrame:
+    """统一 DataFrame 列名为字符串格式."""
+    df.columns = pd.Index([str(c) for c in df.columns], name="symbol")
+    return df
+
+
+
 # ── frequency 语义化 ──────────────────────────────────────
 _FREQ_DAILY = {"", "d", "1d", "daily"}
 _FREQ_WEEKLY = {"w", "1w", "weekly"}
@@ -127,12 +152,13 @@ def _execute_basefactor(
     loader: Callable[[str], pd.DataFrame],
 ) -> pd.DataFrame:
     definition = factor_cls.definition()
-    # 分离 日频 / PIT / industry_dummy / sparse_ffill dependencies (四互斥, 通过字段 flag 路由)
+    # 分离 日频 / PIT / industry_dummy / sparse_ffill / intraday_1min dependencies (五互斥, 通过字段 flag 路由)
     daily_deps = [
         d for d in definition.dependencies
         if d.pit_anchor is None
         and not getattr(d, "as_industry_dummy", False)
         and not getattr(d, "sparse_ffill", False)
+        and not getattr(d, "intraday_1min", False)
     ]
     pit_deps = [d for d in definition.dependencies if d.pit_anchor is not None]
     industry_dummy_deps = [
@@ -141,6 +167,9 @@ def _execute_basefactor(
     sparse_ffill_deps = [
         d for d in definition.dependencies if getattr(d, "sparse_ffill", False)
     ]
+    intraday_1min_deps = [
+        d for d in definition.dependencies if getattr(d, "intraday_1min", False)
+    ]
     daily_fields = sorted({dep.field for dep in daily_deps})
 
     # 1a. 先加载所有日频字段
@@ -148,12 +177,63 @@ def _execute_basefactor(
     for field_name in daily_fields:
         df = loader(field_name)
         df = df.copy()
-        df.index = pd.Index([str(value) for value in df.index], name="date")
-        df.columns = pd.Index([str(value) for value in df.columns], name="symbol")
+        _normalize_date_index(df)
+        _normalize_symbol_columns(df)
         df = df.sort_index().sort_index(axis=1)
         if ids:
             df = df.reindex(columns=ids)
         full_data[field_name] = df
+
+    # 1a'. 加载 intraday_1min 字段 (全量 concat, 可按 intraday_year_range 限定年份防 OOM).
+    #   dep.field 必须是 glob pattern, e.g. "manual_cn_eq_stock_quote_1m_*_close"
+    #   full_data 存的 key 是 dep.field (含 *), value 是跨年 1min DataFrame.
+    if intraday_1min_deps:
+        from pathlib import Path as _Path
+        import re as _re
+        matrix_root = _Path(".data/matrix")
+        for dep in intraday_1min_deps:
+            pattern = dep.field
+            if "*" not in pattern:
+                raise ValueError(
+                    f"intraday_1min Dependency.field {pattern!r} 必须含 '*' glob 通配符 "
+                    f"(e.g. 'manual_cn_eq_stock_quote_1m_*_close'). 按年分块 matrix 需 glob 加载."
+                )
+            paths = sorted(matrix_root.glob(f"{pattern}.parquet"))
+            if not paths:
+                raise FileNotFoundError(
+                    f"intraday_1min Dependency.field {pattern!r} 无匹配 matrix in {matrix_root}"
+                )
+            # 按 start/end 自动推断需要加载哪些分块 (防 OOM: 只加载覆盖 start~end 的分块)
+            # 从文件名提取时间标识 (支持 _YYYY_ 年份 / _YYYYMMDD_ 日期 等通用分块)
+            if start or end:
+                yr_lo = int(str(start)[:4]) if start else 0
+                yr_hi = int(str(end)[:4]) if end else 9999
+                filtered = []
+                for p in paths:
+                    m = _re.search(r"_(\d{4})(?:_|\b)", p.stem)
+                    if m:
+                        file_year = int(m.group(1))
+                        if yr_lo <= file_year <= yr_hi:
+                            filtered.append(p)
+                    else:
+                        filtered.append(p)  # 无年份标识的文件始终加载
+                paths = filtered
+            frames = []
+            for p in paths:
+                df_y = pd.read_parquet(p)
+                if not isinstance(df_y.index, pd.DatetimeIndex):
+                    df_y.index = pd.to_datetime(df_y.index)
+                _normalize_symbol_columns(df_y)
+                frames.append(df_y)
+            if not frames:
+                raise FileNotFoundError(
+                    f"intraday_1min {pattern!r} year_range={intraday_year_range} 无匹配"
+                )
+            df_concat = pd.concat(frames, axis=0).sort_index()
+            df_concat = df_concat[~df_concat.index.duplicated(keep="last")]
+            if ids:
+                df_concat = df_concat.reindex(columns=ids)
+            full_data[pattern] = df_concat
 
     # 1b. PIT 字段需要先确定目标日历 (用第一个日频字段的 index 作为 target_calendar)
     if pit_deps or industry_dummy_deps or sparse_ffill_deps:
@@ -195,7 +275,7 @@ def _execute_basefactor(
         for dep in sparse_ffill_deps:
             values_df = loader(dep.field).copy()
             ffilled = _otv_sparse_ffill_to_calendar(values_df, target_calendar)
-            ffilled.columns = pd.Index([str(c) for c in ffilled.columns], name="symbol")
+            _normalize_symbol_columns(ffilled)
             if ids:
                 ffilled = ffilled.reindex(columns=ids)
             full_data[dep.field] = ffilled
@@ -206,9 +286,15 @@ def _execute_basefactor(
     # ★ available_dates 取所有字段 index 的交集 (而非第一个字段),
     #   配合 _build_window_data 严格切片, 避免跨字段日期 mismatch 抛 KeyError.
     #   字段间日期范围不齐时, 自动截到所有字段都有数据的日期.
+    #
+    #   intraday_1min dep 的 index 是 1min DatetimeIndex, 取 normalize().unique() 转为 daily date.
     common_idx = None
-    for df_ in full_data.values():
-        idx_set = set(str(d) for d in df_.index)
+    intraday_1min_fields = {dep.field for dep in intraday_1min_deps}
+    for field, df_ in full_data.items():
+        if field in intraday_1min_fields:
+            idx_set = set(pd.Timestamp(d).strftime("%Y-%m-%d") for d in df_.index.normalize().unique())
+        else:
+            idx_set = set(str(d)[:10] for d in df_.index)  # daily dep: normalize to YYYY-MM-DD
         common_idx = idx_set if common_idx is None else (common_idx & idx_set)
     available_dates = sorted(common_idx) if common_idx else []
     if not available_dates:
@@ -245,8 +331,8 @@ def _execute_basefactor(
         rows[current_date] = series.reindex(symbols)
 
     frame = pd.DataFrame(rows).T
-    frame.index = pd.Index([str(d) for d in frame.index], name="date")
-    frame.columns = pd.Index([str(c) for c in frame.columns], name="symbol")
+    _normalize_date_index(frame)
+    _normalize_symbol_columns(frame)
     return frame.astype(float, errors="ignore")
 
 
@@ -260,16 +346,35 @@ def _build_window_data(
 
     ★ 前视防御核心: 切片上界严格为 current_index + 1 (Python 切片 end-exclusive),
        即包含当天但不含任何 T+1 之后的日期。
+
+    intraday_1min dep 的切片语义: 取 current_date 及前 window-1 个交易日的**全部 1min 行**
+    (每日 ~241 行), 返回 (~window*241, N_symbols) DataFrame.
     """
     current_index = execution_dates.index(current_date)
     windows: dict[str, pd.DataFrame] = {}
+    _set_readonly = True  # calc 是只读的 (P0 铁律), 设 numpy writeable=False 运行时保护
     for dependency in dependencies:
         start_index = max(0, current_index - dependency.window + 1)
         dates = execution_dates[start_index: current_index + 1]
+        if getattr(dependency, "intraday_1min", False):
+            # intraday_1min: 取 dates 中所有交易日的全部 1min 行
+            df_full = full_data[dependency.field]
+            target_dates_ts = pd.to_datetime(dates)
+            mask = df_full.index.normalize().isin(target_dates_ts)
+            sliced = df_full.loc[mask]
+            if sliced.empty:
+                raise KeyError(
+                    f"_build_window_data: intraday_1min 字段 {dependency.field!r} 在 "
+                    f"{current_date} (含前 {dependency.window-1} 日) 无任何 1min 行."
+                )
+            windows[dependency.field] = sliced
+            continue
+        # 原 daily dep 切片 (含 pit_anchor / as_industry_dummy / sparse_ffill 已 reindex 到日历)
         # ★ 前视防御核心: 严格 .loc 切片, 缺失日期立即 KeyError 暴露.
         # 跨字段日期 mismatch 是数据层 (raw_to_matrix) 的责任, 框架不容忍.
+        # ★ 不做 .copy() — calc 是只读的 (P0 铁律), copy 开销在 intraday 因子中占 25%
         try:
-            windows[dependency.field] = full_data[dependency.field].loc[dates].copy()
+            windows[dependency.field] = full_data[dependency.field].loc[dates]
         except KeyError as e:
             raise KeyError(
                 f"_build_window_data: 字段 {dependency.field!r} 在 {current_date} 的窗口 "
@@ -278,6 +383,14 @@ def _build_window_data(
                 f"修复路径: 检查 {dependency.field} 的 matrix 是否含非交易日 / 缺交易日, "
                 f"或在 Dependency 上声明 pit_anchor 让 MatrixAdapter 先做 PIT 重采样."
             ) from e
+    # ★ 运行时只读保护: 设 numpy writeable=False, calc 若修改数据立即抛 ValueError
+    if _set_readonly:
+        for df in windows.values():
+            if hasattr(df, "values") and hasattr(df.values, "flags"):
+                try:
+                    df.values.flags.writeable = False
+                except ValueError:
+                    pass  # 部分 view 不支持 writeable 设置
     return windows
 
 

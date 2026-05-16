@@ -3,38 +3,55 @@
 DEFAULT_TEMPLATE 是 BaseFactor 风格的默认骨架, 用于 factor-construct / factor-standard skill
 新建研究因子时的初始代码.
 
+★ 字段定义实现详见 quant_core/factor/legacy.py (BaseFactor / Dependency / PostProcess).
+  factor.py 只通过 quant_core.factor 公开入口导入这些符号.
+
 P5: research 路径下骨架来自这里; standard 入库后骨架不再可见 (代码即事实)。
 """
 
 from __future__ import annotations
 
 
-DEFAULT_TEMPLATE = """from quant_core.factor import BaseFactor, Dependency
+DEFAULT_TEMPLATE = '''from quant_core.factor import BaseFactor, Dependency, PostProcess
+from quant_core.factor import WINSORIZE_3SIGMA, STANDARDIZE_RANK
 
 
 class Factor(BaseFactor):
-    factor_code = \"{factor_code}\"
-    factor_name = \"{factor_name}\"
-    author = \"{author}\"
-    version = \"{version}\"
-    category = \"{category}\"
-    market = \"{market}\"
-    frequency = \"{frequency}\"
-    description = \"{description}\"
-    origin = \"{origin}\"
+    factor_code = "{factor_code}"
+    factor_name = "{factor_name}"
+    author = "{author}"
+    version = "{version}"
+    category = "{category}"
+    market = "{market}"
+    frequency = "{frequency}"
+    description = "{description}"
+    origin = "{origin}"
+
     dependencies = (
-        Dependency(\"close\", window=20),
-        Dependency(\"turnover_d\", window=20),
+        Dependency("close", window=20),
+        Dependency("turnover_d", window=20),
+    )
+
+    # ★ 后处理管线 (可选, 由 FactorRunner 按 index 顺序执行, Web 前端可 toggle)
+    # calc() 只算原始因子值, 不做中性化/标准化.
+    # 空 tuple = 不做后处理.
+    # 预定义步骤: WINSORIZE_3SIGMA / NEUTRALIZE_INDUSTRY_DEMEAN(field) / NEUTRALIZE_SIZE_OLS(field) / STANDARDIZE_RANK
+    # 自定义: PostProcess(name, method, params, index)
+    post_processing = (
+        WINSORIZE_3SIGMA,                       # index=0: ±3σ 极值 drop
+        # NEUTRALIZE_INDUSTRY_DEMEAN("gild_cn_eq_stock_industry_zx1"),  # index=10: 行业 demean
+        # NEUTRALIZE_SIZE_OLS("gild_cn_eq_stock_valuation_1d_negotiablemv"),  # index=20: 市值 OLS
+        STANDARDIZE_RANK,                       # index=90: rank 百分位
     )
 
     def calc(self, data):
-        close = data[\"close\"]
-        turnover = data[\"turnover_d\"]
+        close = data["close"]
+        turnover = data["turnover_d"]
 
         momentum = close.iloc[-1] / close.iloc[0] - 1.0
         avg_turnover = turnover.iloc[-20:].mean()
         return momentum * avg_turnover
-"""
+'''
 
 
 def render_default_template(
@@ -65,7 +82,8 @@ def render_default_template(
 
 # ── 多因子模式 (单 factor.py 多 Factor 类) ──────────────────
 
-MULTI_FACTOR_HEADER = """from quant_core.factor import BaseFactor, Dependency
+MULTI_FACTOR_HEADER = """from quant_core.factor import BaseFactor, Dependency, PostProcess
+from quant_core.factor import WINSORIZE_3SIGMA, STANDARDIZE_RANK
 
 
 """
@@ -82,6 +100,9 @@ MULTI_FACTOR_CLASS_TEMPLATE = """class {class_name}(BaseFactor):
     origin = "{origin}"
     dependencies = (
         Dependency("close", window=20),
+    )
+    post_processing = (
+        WINSORIZE_3SIGMA,
     )
 
     def calc(self, data):
@@ -121,7 +142,6 @@ def render_multi_factor_template(
             f"(class_names: {[s.get('class_name') for s in factor_specs]})"
         )
 
-    # 主类排首, 其他按定义顺序
     ordered = sorted(factor_specs, key=lambda s: s.get("class_name") != "Factor")
 
     blocks = [MULTI_FACTOR_HEADER]

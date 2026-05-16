@@ -151,8 +151,8 @@ for p in glob.glob("strategy/research/*/*/*/SPEC.md") + glob.glob("strategy/stan
 
 | 工具 | 用途 | 用法 |
 |------|------|------|
-| `scripts/validate_spec.py` | 结构合规校验 9 类 (必填章节齐 + StrategyBase header 9 字段齐 + tags 4 必填取值合法 + 📖/[假设] 标注 + §4.3 锚点数 + §3 前视清单子段 ≥3 条 + §6 BacktestConstraints 子项齐 + §7 rqalpha 集成块齐 + matrix 引用存在) | `.venv/bin/python3 agent/plugins/auto-strategy/skills/spec/scripts/validate_spec.py strategy/research/{user}/{category}/{name}/SPEC.md` |
-| `scripts/post_spec_check.py` | §4.1 强制深度回检 10 类 (§0 摘录 + §2↔§3 参数跨章节 + §4 预期指标范围 + §4.3 锚点页码 + §5↔§3 数据合约一致 + §3 前视清单覆盖 + §0 暂停/废弃一致 + §5 Task C 语义验证 + §6 BacktestConstraints mode 深检 + §7 rqalpha API 合法性) | `.venv/bin/python3 agent/plugins/auto-strategy/skills/spec/scripts/post_spec_check.py strategy/research/{user}/{category}/{name}/SPEC.md` |
+| `scripts/validate_spec.py` | 结构合规校验 9 类 (必填章节齐 + StrategyBase header 9 字段齐 + tags 4 必填取值合法 + 📖/[假设] 标注 + §4.3 锚点数 + §3 前视清单子段 ≥3 条 + §6 BacktestConstraints 子项齐 + §7 rqalpha 集成块齐 + matrix 引用存在) | `.venv/bin/python3 agent/skills/strategy/spec/scripts/validate_spec.py strategy/research/{user}/{category}/{name}/SPEC.md` |
+| `scripts/post_spec_check.py` | §4.1 强制深度回检 10 类 (§0 摘录 + §2↔§3 参数跨章节 + §4 预期指标范围 + §4.3 锚点页码 + §5↔§3 数据合约一致 + §3 前视清单覆盖 + §0 暂停/废弃一致 + §5 Task C 语义验证 + §6 BacktestConstraints mode 深检 + §7 rqalpha API 合法性) | `.venv/bin/python3 agent/skills/strategy/spec/scripts/post_spec_check.py strategy/research/{user}/{category}/{name}/SPEC.md` |
 
 > 退出码: 0=PASS / 1=路径错 / 2=FAIL / 3=PASS_WITH_WARN. `--strict` 模式 WARN 也算失败.
 >
@@ -559,11 +559,11 @@ SPEC 初稿完成后, 生成确认摘要之前:
 **自动化回检 (必跑)**:
 ```bash
 # 1. 结构合规校验 (9 类)
-.venv/bin/python3 agent/plugins/auto-strategy/skills/spec/scripts/validate_spec.py \
+.venv/bin/python3 agent/skills/strategy/spec/scripts/validate_spec.py \
     strategy/research/{user}/{category}/{name}/SPEC.md
 
 # 2. 深度内容回检 (10 类)
-.venv/bin/python3 agent/plugins/auto-strategy/skills/spec/scripts/post_spec_check.py \
+.venv/bin/python3 agent/skills/strategy/spec/scripts/post_spec_check.py \
     strategy/research/{user}/{category}/{name}/SPEC.md
 ```
 

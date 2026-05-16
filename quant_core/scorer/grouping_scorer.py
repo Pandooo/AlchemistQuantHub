@@ -18,7 +18,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
-from quant_core.scorer.ic_scorer import _align_returns_to_factor
+from quant_core.scorer.ic_scorer import _align_returns_to_factor, compound_forward_return
 
 
 def grouping_test(
@@ -56,9 +56,9 @@ def grouping_test(
     f = factor_values[common_cols]
     r = returns[common_cols]
 
-    # forward_return_period 期累计收益 (rolling 累积 + shift -h 让 t 时点 = t→t+h 累计)
+    # forward_return_period 期复合累计收益, 与 FactorRunner.forward_returns 保存口径一致.
     h = max(int(forward_return_period), 1)
-    future_ret = r.rolling(window=h, min_periods=h).sum().shift(-h)
+    future_ret = compound_forward_return(r, h)
     # ★ backfill 向后对齐到 factor.index
     future_ret_aligned = _align_returns_to_factor(f, future_ret)
 

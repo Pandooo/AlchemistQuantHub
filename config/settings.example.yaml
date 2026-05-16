@@ -9,6 +9,9 @@ project:
 paths:
   data_root: .data             # 事实源根 (raw/matrix/cache/experience/web_cache)
   platform_root: .platform     # 派生索引层
+  cache:
+    factor: .data/cache/factor       # 标准因子 cache 根 ({cache.factor}/{style}/{name}/)
+    strategy: .data/cache/strategy   # 标准策略 cache 根 ({cache.strategy}/{style}/{name}/)
 
 # OSS 同步 (rclone)
 oss:

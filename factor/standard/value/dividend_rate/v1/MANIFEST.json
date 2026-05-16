@@ -1,12 +1,17 @@
 {
   "factor_code": "DIVIDEND_RATE",
-  "factor_name": "\u80a1\u606f\u7387",
+  "factor_name": "股息率",
   "category": "value",
-  "version": "v1",
+  "version": "0.2.0",
   "core_version": "1.0.0a3",
   "origin": "matrix_derived",
   "source_type": "physical_migration_from_cq",
   "source_path": "CyberQuant/factors/d/cn_stock/value/dividend_rate.py",
   "audit_status": "pending",
-  "migrated_at": "2026-05-09T13:21:44.474982+00:00"
+  "migrated_at": "2026-05-09T13:21:44.474982+00:00",
+  "matrix_inputs": [
+    "ricequant_cn_eq_stock_valuation_1d_dividend_yield_ttm"
+  ],
+  "upstream_factor_codes": [],
+  "updated_at": "2026-05-13T11:26:43"
 }

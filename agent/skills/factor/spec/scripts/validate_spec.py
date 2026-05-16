@@ -13,7 +13,7 @@
   7. 来源类型 / 文献ID 一致性 (research_replication 必须有文献ID)
 
 用法:
-    .venv/bin/python3 agent/plugins/auto-factor/skills/spec/scripts/validate_spec.py \\
+    .venv/bin/python3 agent/skills/factor/spec/scripts/validate_spec.py \\
         factor/research/{user}/{name}/SPEC.md \\
         [--strict]  # strict 模式: WARN 也算失败
 
@@ -134,6 +134,29 @@ def check_forward_bias_list(spec_md: str) -> list[tuple[str, str]]:
     return issues
 
 
+def check_architecture_decision(spec_md: str) -> list[tuple[str, str]]:
+    """§1.3 框架选择: 验证 SPEC header 包含架构路径决策."""
+    issues: list[tuple[str, str]] = []
+    m = re.search(
+        r"\*\*架构路径\*\*\s*[:：]\s*`?(multi_stage|single_stage)`?",
+        spec_md,
+    )
+    if not m:
+        issues.append((
+            "WARN",
+            "SPEC header 缺 '架构路径' 字段 (应由 §1.3 框架选择填写: single_stage / multi_stage)"
+        ))
+        return issues
+
+    arch = m.group(1)
+    if arch == "multi_stage":
+        if not re.search(r"^#{1,3}\s*(§\s*)?2\.7", spec_md, flags=re.MULTILINE):
+            issues.append(("FAIL", "架构路径 = multi_stage 但缺 §2.7 多因子声明"))
+        if not re.search(r"^#{1,3}\s*(§\s*)?2\.8", spec_md, flags=re.MULTILINE):
+            issues.append(("FAIL", "架构路径 = multi_stage 但缺 §2.8 matrix-derived 因子声明"))
+    return issues
+
+
 def check_matrix_derived_declaration(spec_md: str, spec_path: Path) -> list[tuple[str, str]]:
     """v2: §2.8 matrix-derived 因子声明条件触发校验.
 
@@ -250,6 +273,7 @@ def main() -> None:
     all_issues.extend(check_anchors_43(spec_md))
     all_issues.extend(check_forward_bias_list(spec_md))
     all_issues.extend(check_matrix_references(spec_md))
+    all_issues.extend(check_architecture_decision(spec_md))
     all_issues.extend(check_matrix_derived_declaration(spec_md, spec_path))
 
     fails = [i for i in all_issues if i[0] == "FAIL"]

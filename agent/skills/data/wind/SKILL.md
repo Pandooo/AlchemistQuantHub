@@ -104,7 +104,7 @@ Wind 在封闭网络中，数据通过邮件附件搬运（≤50MB/封）。
 #### 脚本架构
 
 ```
-agent/plugins/auto-data/skills/wind/scripts/
+agent/skills/data/wind/scripts/
 ├── browse_winddict.py          PDF 数据字典探索 (本地执行)
 ├── pdf_to_md.py                PDF → Markdown 转换 (本地执行)
 ├── convert_all.py              批量转换 (本地执行)
@@ -133,7 +133,7 @@ python3 wind_export.py --incremental -i 30 --only eod_prices bs is cf
 
 **本地清单预览** (远端执行前先在 AQH 本机检查):
 ```bash
-.venv/bin/python3 agent/plugins/auto-data/skills/wind/scripts/wind_export.py --list
+.venv/bin/python3 agent/skills/data/wind/scripts/wind_export.py --list
 ```
 
 ### ★ 汇报约定: 引导用户复制脚本到远端
@@ -142,7 +142,7 @@ python3 wind_export.py --incremental -i 30 --only eod_prices bs is cf
 
 ```bash
 # wind_export.py 文件本身 → macOS 剪贴板 (粘出文件而非文本)
-osascript -e 'tell app "Finder" to set the clipboard to (POSIX file "/Users/panyue/Projects/AlchemistQuantHub/agent/plugins/auto-data/skills/wind/scripts/wind_export.py")'
+osascript -e 'tell app "Finder" to set the clipboard to (POSIX file "/Users/panyue/Projects/AlchemistQuantHub/agent/skills/data/wind/scripts/wind_export.py")'
 ```
 
 **汇报模板** (agent 决定需要远端 export 时按此输出):
@@ -173,11 +173,11 @@ osascript -e 'tell app "Finder" to set the clipboard to (POSIX file "/Users/pany
 **导入（本地）**:
 ```bash
 # 将收到的所有分片放在同一目录下
-.venv/bin/python3 agent/plugins/auto-data/skills/wind/scripts/wind_import.py /path/to/received/
+.venv/bin/python3 agent/skills/data/wind/scripts/wind_import.py /path/to/received/
 # 自动: 拼接分片 → 解压 → MD5 校验 → 归档到 .data/raw/wind/
 
 # 增量场景: 旧+新两批分别导入后合并
-.venv/bin/python3 agent/plugins/auto-data/skills/wind/scripts/wind_merge_incr.py
+.venv/bin/python3 agent/skills/data/wind/scripts/wind_merge_incr.py
 ```
 
 **SQL 模板通用规则**:
@@ -194,7 +194,7 @@ osascript -e 'tell app "Finder" to set the clipboard to (POSIX file "/Users/pany
 导入完成后运行验证:
 
 ```bash
-.venv/bin/python3 agent/plugins/auto-data/skills/wind/scripts/validate_import.py --all
+.venv/bin/python3 agent/skills/data/wind/scripts/validate_import.py --all
 ```
 
 验证项：

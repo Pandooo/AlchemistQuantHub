@@ -48,12 +48,12 @@ agent/skills/core/{improve,align,archive}/scripts/*.py
 读/写 quant_core/<sub>/*.py
 读 quant_core/version/{current,compatibility}.yaml + 9 个子模块单测
 读 factor/standard + strategy/standard 契约测试
-读 .data/cache/<key>/ 复算
+读 settings 派生 cache 路径复算
    ↓
 写 quant_core/version/current.yaml (archive)
 写 .data/experience/core/ (archive)
 写 .platform/scaffold_reports/core_align__*.json (align)
-写 .data/cache/<user>_<module>_<name>/ (archive, M3+ gateway 接入后真正落)
+写 settings 派生结果 cache (archive, M3+ gateway 接入后真正落)
 ```
 
 ## 状态

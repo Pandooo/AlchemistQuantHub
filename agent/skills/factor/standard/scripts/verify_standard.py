@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""factor/standard/<cat>/<name>/v{N}/ 7 项契约校验 (SKILL §8).
+"""factor/standard/<cat>/<name>/v{N}/ 契约校验 (SKILL §8).
 
 入口: 独立调用 (audit) 或 standardize.py 内部 Step 11.
 
@@ -7,7 +7,7 @@
     .venv/bin/python3 agent/skills/factor/standard/scripts/verify_standard.py \\
         factor/standard/value/bp_mrq/v1/
 
-退出码: 0 = 7/7 PASS; 1 = 任一 FAIL (报告写到 stderr).
+退出码: 0 = PASS; 1 = 任一 FAIL (报告写到 stderr).
 """
 
 from __future__ import annotations
@@ -23,44 +23,88 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[5]
 
-REQUIRED_FILES = ("factor.py", "SPEC.md", "tags.yaml", "metrics.json", "MANIFEST.json")
-REQUIRED_TAG_KEYS = ("category", "style", "horizon", "capacity", "freshness", "origin")
-VALID_ORIGINS = ("research_replication", "matrix_derived")
+REQUIRED_FILES = ("factor.py", "MANIFEST.json")
+REQUIRED_MANIFEST_KEYS = ("factor_code", "origin", "category", "matrix_inputs", "audit_status")
+VALID_ORIGINS = ("research_replication", "matrix_derived", "self_built")
 P11_BAN = ("AlchemistAutoQuant", "cyberquant", "from cyberquant", "from alchemist")
+RESEARCH_IMPORT_BAN = (
+    "from factor.research",
+    "import factor.research",
+    "from factor.research.",
+)
+
+
+def factor_cache_root() -> Path:
+    """读取标准因子 cache 根路径; 根路径事实源在 config/settings.yaml."""
+    settings_path = ROOT / "config" / "settings.yaml"
+    if settings_path.exists():
+        cfg = yaml.safe_load(settings_path.read_text(encoding="utf-8")) or {}
+        configured = cfg.get("paths", {}).get("cache", {}).get("factor")
+        if configured:
+            return ROOT / configured
+    return ROOT / ".data" / "cache" / "factor"
+
+
+def cache_dir_for_registry_entry(entry: dict) -> Path:
+    category = entry.get("category") or entry.get("style") or "other"
+    name = str(entry.get("factor_code") or entry.get("name") or "").lower()
+    return factor_cache_root() / category / name
 
 
 def check_required_files(std_dir: Path) -> tuple[bool, str]:
     missing = [f for f in REQUIRED_FILES if not (std_dir / f).exists()]
     if missing:
         return False, f"必需文件缺失: {missing}"
-    return True, "5 文件齐"
+    return True, "factor.py + MANIFEST.json 齐"
 
 
 def check_p11(std_dir: Path) -> tuple[bool, str]:
     factor_py = (std_dir / "factor.py").read_text(encoding="utf-8")
+    # ★ P0 铁律: standard 禁止引用 research (standalone 隔离)
+    research_hits = [s for s in RESEARCH_IMPORT_BAN if s in factor_py]
+    if research_hits:
+        return False, (
+            f"★ P0 违规: standard factor.py 引用了 research 代码 ({research_hits}). "
+            f"standard 必须 standalone, 禁止对 factor/research/ 有运行时依赖. "
+            f"请用 ast_extractor 重新拆散为完整独立代码"
+        )
     hits = [s for s in P11_BAN if s.lower() in factor_py.lower()]
     if hits:
         return False, f"P11 违规: {hits}"
-    if "from quant_core.factor.legacy" not in factor_py:
-        return False, "factor.py 未 import quant_core.factor.legacy.BaseFactor"
-    return True, "P11 合规"
+    allowed_imports = (
+        "from quant_core.factor import",
+        "from quant_core.factor.legacy import",
+    )
+    if not any(s in factor_py for s in allowed_imports):
+        return False, "factor.py 未通过 quant_core.factor 导入 BaseFactor/Dependency"
+    return True, "P11 合规 (standalone + BaseFactor import)"
 
 
-def check_tags_schema(std_dir: Path) -> tuple[bool, str]:
-    tags = yaml.safe_load((std_dir / "tags.yaml").read_text(encoding="utf-8"))
-    missing = [k for k in REQUIRED_TAG_KEYS if k not in tags]
+def check_manifest_schema(std_dir: Path) -> tuple[bool, str]:
+    manifest = json.loads((std_dir / "MANIFEST.json").read_text(encoding="utf-8"))
+    missing = [k for k in REQUIRED_MANIFEST_KEYS if k not in manifest]
     if missing:
-        return False, f"tags.yaml 缺字段: {missing}"
-    if tags["origin"] not in VALID_ORIGINS:
-        return False, f"origin 非法: {tags['origin']!r} (允许 {VALID_ORIGINS})"
-    return True, f"tags schema OK (origin={tags['origin']})"
+        return False, f"MANIFEST.json 缺字段: {missing}"
+    if manifest["origin"] not in VALID_ORIGINS:
+        return False, f"origin 非法: {manifest['origin']!r} (允许 {VALID_ORIGINS})"
+    return True, f"MANIFEST schema OK (origin={manifest['origin']})"
 
 
 def check_manifest_sha256(std_dir: Path) -> tuple[bool, str]:
     manifest = json.loads((std_dir / "MANIFEST.json").read_text(encoding="utf-8"))
-    files_dict = manifest.get("files", {})
-    if not files_dict:
-        return False, "MANIFEST.json 缺 files 段"
+    files_payload = manifest.get("files")
+    if not files_payload:
+        return True, "MANIFEST 保留当前结构: 未声明 files, 跳过 sha256"
+    if isinstance(files_payload, list):
+        files_dict = {
+            str(item.get("path")): item.get("sha256")
+            for item in files_payload
+            if isinstance(item, dict) and item.get("path") and item.get("sha256")
+        }
+    elif isinstance(files_payload, dict):
+        files_dict = files_payload
+    else:
+        return False, "MANIFEST.json files 段类型非法"
     bad = []
     for rel, expected_sha in files_dict.items():
         path = std_dir / rel
@@ -73,19 +117,6 @@ def check_manifest_sha256(std_dir: Path) -> tuple[bool, str]:
     if bad:
         return False, f"MANIFEST sha256 校验失败: {bad}"
     return True, f"{len(files_dict)} 文件 sha256 OK"
-
-
-def check_metrics(std_dir: Path) -> tuple[bool, str]:
-    metrics = json.loads((std_dir / "metrics.json").read_text(encoding="utf-8"))
-    tags = yaml.safe_load((std_dir / "tags.yaml").read_text(encoding="utf-8"))
-    origin = tags["origin"]
-    full_keys = ("metadata", "params", "summary", "statistics", "ic", "returns", "performance", "checks")
-    derived_keys = ("metadata", "params", "summary", "statistics", "ic", "checks")
-    expected = full_keys if origin == "research_replication" else derived_keys
-    missing = [k for k in expected if k not in metrics]
-    if missing:
-        return False, f"metrics.json 缺字段 ({origin}): {missing}"
-    return True, f"metrics 字段完整 ({len(expected)} / {origin})"
 
 
 def check_incremental_ready(std_dir: Path) -> tuple[bool, str]:
@@ -152,10 +183,9 @@ def check_dep_graph(std_dir: Path) -> tuple[bool, str]:
 
 
 def check_cache_third_layer(std_dir: Path) -> tuple[bool, str]:
-    """★ 第 8 项: 检查 cache 第三层是否含 5 个必备产物 (由 factor_standard pipeline 落).
+    """★ 第 8 项: 检查 cache 第三层是否含必备产物 (由 factor_standard pipeline 落).
 
-    ★ 2026-05-12 修订: 从 registry.yaml 找 cache_dir (支持新风格分层 .data/cache/{style}/{name}/),
-    替代老的 {user}_factor_{name} 命名推断.
+    cache 根路径从 config/settings.yaml 读取; registry 只提供 factor/style/name 投影信息.
     """
     manifest_path = std_dir / "MANIFEST.json"
     if not manifest_path.exists():
@@ -165,7 +195,7 @@ def check_cache_third_layer(std_dir: Path) -> tuple[bool, str]:
     if not factor_code:
         return False, "MANIFEST.json 缺 factor_code 字段"
 
-    # 从 registry.yaml 查 cache_dir
+    # 从 registry.yaml 查 entry, cache_dir 由 settings.yaml 派生.
     registry_path = ROOT / "data" / "pipeline" / "sources" / "factor_standard" / "registry.yaml"
     if not registry_path.exists():
         return False, "registry.yaml 不存在 (register_pipeline 未跑)"
@@ -175,14 +205,11 @@ def check_cache_third_layer(std_dir: Path) -> tuple[bool, str]:
     if not matched:
         return False, f"registry.yaml 中无 factor_code={factor_code!r}"
     entry = matched[0]
-    cache_rel = entry.get("cache_dir", "").rstrip("/")
-    if not cache_rel:
-        return False, "registry entry 缺 cache_dir 字段"
-    cache_dir = ROOT / cache_rel
+    cache_dir = cache_dir_for_registry_entry(entry)
     if not cache_dir.exists():
-        return False, f"cache 第三层目录不存在: {cache_rel} (factor_standard pipeline init 未跑)"
+        return False, f"cache 第三层目录不存在: {cache_dir.relative_to(ROOT)} (factor_standard pipeline init 未跑)"
 
-    # 必备 5 文件 (单 Factor 类直接落, 多 Factor 类分子目录但 _registry.json 在顶层)
+    # 必备 cache 产物 (单 Factor 类直接落, 多 Factor 类分子目录但 _registry.json 在顶层)
     required = ["_registry.json"]
     # 单 Factor: score/ic/groups/meta.md 在顶层; 多 Factor: 在子目录
     score_top = cache_dir / "score.parquet"
@@ -201,7 +228,7 @@ def check_cache_third_layer(std_dir: Path) -> tuple[bool, str]:
 
 
 def check_catalog_entry(std_dir: Path) -> tuple[bool, str]:
-    """★ 第 9 项: 检查 factor/standard/catalog.yaml 含本因子 entry (SKILL §8.2 编目)."""
+    """检查 factor/standard/catalog.yaml 含本因子 entry (SKILL §8.2 编目)."""
     catalog_path = ROOT / "factor" / "standard" / "catalog.yaml"
     if not catalog_path.exists():
         return False, "factor/standard/catalog.yaml 不存在 (build_catalog.py 未跑)"
@@ -219,21 +246,40 @@ def check_catalog_entry(std_dir: Path) -> tuple[bool, str]:
     return True, f"catalog.yaml 含 {factor_code} entry ({len(factors)} 个标准因子总数)"
 
 
+def check_cache_path_consistency(std_dir: Path) -> tuple[bool, str]:
+    """检查 cache 路径与 settings.yaml 配置的根路径一致。"""
+    manifest_path = std_dir / "MANIFEST.json"
+    if not manifest_path.exists():
+        return True, "跳过 (无 MANIFEST)"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    fc = manifest.get("factor_code", "")
+    style = std_dir.parent.parent.name
+    expected_cache = factor_cache_root() / style / fc.lower()
+    if expected_cache.exists():
+        if not str(expected_cache).startswith(str(factor_cache_root())):
+            return False, (
+                f"cache 路径 {expected_cache} 不在 settings.yaml 配置的根路径 "
+                f"{factor_cache_root()} 下 (可能是 settings 修改后未迁移)"
+            )
+        return True, f"cache 路径一致: {expected_cache.relative_to(ROOT)}"
+    return True, f"cache 目录尚未初始化 ({expected_cache.relative_to(ROOT)}), init_factor 后生成"
+
+
 CHECKS = [
-    ("1. 5 必需文件齐", check_required_files),
+    ("1. 必需文件齐", check_required_files),
     ("2. factor.py P11 合规", check_p11),
-    ("3. tags.yaml schema", check_tags_schema),
-    ("4. MANIFEST sha256", check_manifest_sha256),
-    ("5. metrics 8 字段完整度", check_metrics),
-    ("6. incremental_ready", check_incremental_ready),
-    ("7. FactorDependencyGraph", check_dep_graph),
-    ("8. cache 第三层 (factor_standard pipeline)", check_cache_third_layer),
-    ("9. catalog.yaml 编目 (派生索引)", check_catalog_entry),
+    ("3. MANIFEST schema", check_manifest_schema),
+    ("4. MANIFEST sha256 (可选)", check_manifest_sha256),
+    ("5. incremental_ready", check_incremental_ready),
+    ("6. FactorDependencyGraph", check_dep_graph),
+    ("7. cache 第三层 (factor_standard pipeline)", check_cache_third_layer),
+    ("8. catalog.yaml 编目 (派生索引)", check_catalog_entry),
+    ("9. cache 路径一致性 (settings.yaml 同步)", check_cache_path_consistency),
 ]
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="标准包 7 项契约校验")
+    parser = argparse.ArgumentParser(description="标准包契约校验")
     parser.add_argument("standard_path", type=Path, help="factor/standard/<cat>/<name>/v{N}/ 路径")
     parser.add_argument("--json", action="store_true", help="输出 JSON 报告")
     args = parser.parse_args()

@@ -59,6 +59,18 @@ def _align_returns_to_factor(
     return aligned
 
 
+def compound_forward_return(returns: pd.DataFrame, horizon: int) -> pd.DataFrame:
+    """把单期收益转为 t→t+h 的复合累计收益, 与 FactorRunner.forward_returns 对齐."""
+    h = max(int(horizon), 1)
+    return (
+        (1.0 + returns)
+        .rolling(window=h, min_periods=h)
+        .apply(np.prod, raw=True)
+        .shift(-h)
+        - 1.0
+    )
+
+
 def ic_score(
     factor_values: pd.DataFrame,
     returns: pd.DataFrame,
@@ -84,8 +96,8 @@ def ic_score(
 
     result: dict[int, dict] = {}
     for h in periods:
-        # forward_ret[t] = sum(returns[t+1], ..., returns[t+h]) = (close[t+h]/close[t] - 1) 累乘近似
-        future_ret = r.rolling(window=h, min_periods=h).sum().shift(-h)
+        # forward_ret[t] = close[t+h] / close[t] - 1, 与 FactorRunner 保存口径一致.
+        future_ret = compound_forward_return(r, h)
         # ★ backfill 向后对齐: 每个 factor_t 取 future_ret 中 ≥ factor_t 的最近一个 trade_date 的值
         future_ret_aligned = _align_returns_to_factor(f, future_ret)
 

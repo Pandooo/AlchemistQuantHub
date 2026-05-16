@@ -1,15 +1,14 @@
 ---
 name: evolve
-description: 治理后处置工具 — 重建派生索引 (catalog/_path_index/CATALOG) + 孤儿数据归档清理 + 经验沉淀到 .data/experience/scaffold/. 触发词：/auto-scaffold:evolve、索引重建、孤儿清理、治理沉淀
+description: 治理后处置工具 — 重建派生索引 (catalog/CATALOG/registry 投影) + 孤儿数据归档清理 + 经验沉淀到 .data/experience/scaffold/. 触发词：/auto-scaffold:evolve、索引重建、孤儿清理、治理沉淀
 argument-hint: [--action rebuild-index|archive-orphans|distill] [--target factor|strategy|matrix|cache|all]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 # ── 流程编排 ──
 phase: backward
 depends-on: ["audit 完成 (有 FAIL 项需处置, 或周期治理)"]
 produces:
-  - "factor/research/_path_index.yaml (重建)"
-  - "strategy/research/_path_index.yaml (重建)"
   - "factor/standard/catalog.yaml (重建)"
+  - "data/pipeline/sources/factor_standard/registry.yaml (由 catalog 派生)"
   - "strategy/standard/catalog.yaml (重建)"
   - ".data/matrix/CATALOG.md (重建)"
   - ".data/archive/orphans/<key>__YYYY-MM-DD/ (孤儿归档)"
@@ -58,9 +57,10 @@ skip-allowed: true  # 周期巡检无 FAIL 时可跳过
 
 | 派生索引 | 事实源 | 重建逻辑 |
 |---------|--------|---------|
-| `factor/research/_path_index.yaml` | `factor/research/<user>/<name>/SPEC.md` 存在的目录 | walk + 抓 SPEC.md `name` / `created` 字段 |
-| `strategy/research/_path_index.yaml` | `strategy/research/<user>/<cat>/<name>/SPEC.md` | 同上 + cat |
+| factor research 发现索引 | `factor/research/<user>/<name>/SPEC.md` + `exploration/factor.py` | `FactorRegistry().discover()` 动态发现, 不持久化 `_path_index.yaml` |
+| strategy research 发现索引 | `strategy/research/<user>/<cat>/<name>/SPEC.md` | 目录扫盘动态发现, 不持久化 `_path_index.yaml` |
 | `factor/standard/catalog.yaml` | `factor/standard/<cat>/<name>/v{N}/MANIFEST.json` | walk + 抓 MANIFEST 字段 |
+| `data/pipeline/sources/factor_standard/registry.yaml` | `factor/standard/catalog.yaml` | `rebuild_pipeline_registry.py` 派生管线投影 |
 | `strategy/standard/catalog.yaml` | `strategy/standard/<cat>/<name>/v{N}/MANIFEST.json` | 同上 |
 | `.data/matrix/CATALOG.md` | `.data/matrix/<name>.parquet + .md` | 调 `quant_core.data.adapter.MatrixCatalog.rebuild()` |
 
@@ -147,7 +147,7 @@ Step 5: 更新 .data/archive/CATALOG.md (派生索引)
 
 | 条件 | 行为 |
 |------|------|
-| rebuild-index 发现"幽灵条目" (index 有但目录没) | AskUserQuestion: 删幽灵 / 保留 (异常) |
+| rebuild-index 发现"幽灵条目" (派生索引有但事实源目录没) | AskUserQuestion: 删幽灵 / 保留 (异常) |
 | archive-orphans 命中 | AskUserQuestion: 归档 / 跳过 / 删除 (慎用) |
 | distill 没指定 topic | AskUserQuestion: 输入 topic / 自动推断 / 跳过 |
 | 重建后与旧索引差异 > 30% | AskUserQuestion: 确认重建 / 取消 (可能是事实源被误清) |
@@ -157,7 +157,7 @@ Step 5: 更新 .data/archive/CATALOG.md (派生索引)
 ## §6 禁忌
 
 - ❌ **直接 `rm -rf` 孤儿** (必须归档到 `.data/archive/orphans/`)
-- ❌ **手工编辑派生索引** (`_path_index.yaml` / `catalog.yaml` / `CATALOG.md`)
+- ❌ **手工编辑派生索引** (`catalog.yaml` / `registry.yaml` 管线投影 / `CATALOG.md`; 历史 `_path_index.yaml` 不再作为事实源)
 - ❌ **跳过 audit 直接 evolve** (除非是周期巡检模式, 否则需要 audit 报告作为输入)
 - ❌ **distill 写到非 `.data/experience/scaffold/`** (经验池路径强约束)
 - ❌ **修改 `.data/archive/orphans/` 内容** (归档区不可变, 想恢复就 mv 出来)

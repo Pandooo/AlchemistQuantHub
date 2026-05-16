@@ -30,10 +30,10 @@ skip-allowed: false
 | 1 | **P11 独立性** | 项目内零外部仓库 import / sys.path / symlink | grep `from anyalpha\|from XX_AAQ\|sys.path.append.*\.\.\./` |
 | 2 | **SKILL.md 全覆盖** | 每个 `agent/skills/<domain>/<name>/` 都有 SKILL.md + frontmatter 必填字段齐 | yaml.safe_load + schema 校验 |
 | 3 | **marketplace.json schema** | 顶层 + 每 plugin 的 marketplace.json 字段齐 (name/version/description/commands_dir) | jsonschema |
-| 4 | **factor/strategy 池索引 ↔ 目录** | `factor/research/_path_index.yaml` / `strategy/research/_path_index.yaml` 中条目与实际目录一一对应 | os.scandir + yaml |
+| 4 | **factor/strategy 发现索引 ↔ 目录** | factor 走 `FactorRegistry().discover()`, strategy 走目录扫盘, 与实际 research/standard 目录一致 | os.scandir + registry API |
 | 5 | **matrix CATALOG ↔ 文件** | `.data/matrix/CATALOG.md` 列出的 matrix 与实际 `.parquet + .md` 一一对应, 且 .md 4 节强制 | shared/lineage 校验 |
-| 6 | **standard 包完整性** | `factor/standard/<cat>/<name>/v{N}/` 与 `strategy/standard/<cat>/<name>/v{N}/` 必备文件 (SPEC.md + tags.yaml + metrics.json + MANIFEST.json) 齐, sha256 与 MANIFEST 一致 | hashlib |
-| 7 | **cache 孤儿** | `.data/cache/<user>_<module>_<name>/` 必须能反查到对应的 standard 包 / research 池条目 | scan + match |
+| 6 | **standard 包完整性** | factor standard 必备 `factor.py + MANIFEST.json`; strategy standard 必备 `strategy.py + SPEC.md + tags.yaml + metrics.json + MANIFEST.json`; 如 MANIFEST 声明 sha256 则校验一致 | hashlib |
+| 7 | **cache 孤儿** | `.data/cache/factor/<style>/<name>/`、`.data/cache/strategy/<style>/<name>/` 与 legacy `<user>_<module>_<name>/` 必须能反查到对应 standard 包 / research 条目 | scan + match |
 
 ### 1.2 严格模式 (`--strict`)
 
@@ -111,20 +111,12 @@ PATTERNS = [
 
 ### 3.4 池索引 ↔ 目录
 
-`factor/research/_path_index.yaml` 形如:
-
-```yaml
-factors:
-  - name: bp_mrq
-    user: lty
-    path: factor/research/lty/bp_mrq/
-    created: "2026-04-12"
-```
+factor 侧以 `FactorRegistry().discover()` 为准; strategy 侧以目录扫盘为准。历史 `_path_index.yaml` 如存在仅作 legacy 参考, 不再作为事实源。
 
 校验:
-- 每条 `path` 对应目录存在
-- 反向: 每个 `factor/research/<user>/<name>/` 都在 index 中
-- 没有"幽灵条目" (index 有但目录没有) 也没有"野生因子" (目录有但 index 没有)
+- FactorRegistry 条目路径对应目录存在
+- 反向: 每个 `factor/research/<user>/<name>/SPEC.md` / standard `v{N}/factor.py` 均可被发现
+- 没有"幽灵条目" (registry 发现但目录没有) 也没有"野生因子" (目录有但发现不到)
 
 strategy 同.
 
@@ -141,19 +133,21 @@ strategy 同.
 
 `factor/standard/<cat>/<name>/v{N}/` 必备:
 - `factor.py` (Python 文件)
-- `SPEC.md` (规约)
-- `tags.yaml` (元数据)
-- `metrics.json` (8 字段)
-- `MANIFEST.json` (含 sha256 清单, 与文件实际 sha256 一致)
-- `tests/test_contract.py` (契约测试存在)
+- `MANIFEST.json` (当前结构: factor_code / origin / category / matrix_inputs / audit_status; `files` sha256 可选)
 
-strategy 同 (`strategy/standard/<cat>/<name>/v{N}/`).
+`strategy/standard/<cat>/<name>/v{N}/` 仍按 strategy-standard 契约检查:
+- `strategy.py`
+- `SPEC.md`
+- `tags.yaml`
+- `metrics.json`
+- `MANIFEST.json`
 
 ### 3.7 cache 孤儿
 
-`.data/cache/<key>/` 中, `<key>` 形如 `<user>_<module>_<name>`. 反查:
-- `<module>` ∈ {factor, strategy}
-- `<name>` 必须能在 `factor/standard/` 或 `factor/research/_path_index.yaml` (or strategy 对应) 找到对应条目
+cache 反查:
+- standard factor: `.data/cache/factor/<style>/<name>/` → `factor/standard/<style>/<name>/v{N}/`
+- standard strategy: `.data/cache/strategy/<style>/<name>/` → `strategy/standard/<style>/<name>/v{N}/`
+- legacy/research: `.data/cache/<user>_<module>_<name>/` → FactorRegistry 或 strategy research 目录
 
 否则标记为 **孤儿**, 进入 evolve 处置候选清单.
 

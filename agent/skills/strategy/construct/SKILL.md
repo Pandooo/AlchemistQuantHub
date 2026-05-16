@@ -29,7 +29,7 @@ skip-allowed: true
 | `MatrixDataSource` / `MatrixDataMod` | `quant_core.data.rqalpha_bridge` | rqalpha 数据适配 (matrix → AbstractDataSource); 通过 `lib` 字符串延迟加载 | runner 内部用, **strategy.py 不直接 import** |
 | `MatrixAdapter` / `MatrixCatalog` | `quant_core.data.adapter` | matrix 统一查询 / 反查; CP1 数据可用性盘点用 | `run_checkpoints.py` 内部用 |
 | `rqalpha.apis.*` (`order_target_percent / order_target_portfolio / order_value / order_shares / history_bars / get_position / scheduler / logger`) | `rqalpha.apis` (5.6.5) | rqalpha 约定 API; 策略代码内 `from rqalpha.apis import ...` 用 | `strategy.py` 内调用 |
-| `validate_spec.py / post_spec_check.py` | `agent/plugins/auto-strategy/skills/spec/scripts/` | SPEC 结构 + 深度合规 (前置) | §2.0 前置门控 |
+| `validate_spec.py / post_spec_check.py` | `agent/skills/strategy/spec/scripts/` | SPEC 结构 + 深度合规 (前置) | §2.0 前置门控 |
 
 **铁律**:
 - agent 在 `strategy.py` / `run.py` 中**只**从 `quant_core.strategy` 导入 StrategyBase + `quant_core.data.rqalpha_bridge` 导入 BacktestConstraints + `rqalpha.apis` 导入下单/数据 API
@@ -49,8 +49,8 @@ skip-allowed: true
 
 | 工具 | 用途 | 用法 |
 |------|------|------|
-| `scripts/scaffold.py` | 从 SPEC.md header + §7 + §8 渲染 `strategy.py` (StrategyBase 子类) + `run.py` (RQAlphaPlusRunner.run() 调用) 双骨架 | `.venv/bin/python3 agent/plugins/auto-strategy/skills/construct/scripts/scaffold.py strategy/research/{user}/{category}/{name}/SPEC.md` |
-| `scripts/run_checkpoints.py` | 走 RQAlphaPlusRunner 跑 CP1-3 (短区间空跑 → 完整区间跑通 → 结构合规) | `.venv/bin/python3 agent/plugins/auto-strategy/skills/construct/scripts/run_checkpoints.py strategy/research/{user}/{category}/{name}` |
+| `scripts/scaffold.py` | 从 SPEC.md header + §7 + §8 渲染 `strategy.py` (StrategyBase 子类) + `run.py` (RQAlphaPlusRunner.run() 调用) 双骨架 | `.venv/bin/python3 agent/skills/strategy/construct/scripts/scaffold.py strategy/research/{user}/{category}/{name}/SPEC.md` |
+| `scripts/run_checkpoints.py` | 走 RQAlphaPlusRunner 跑 CP1-3 (短区间空跑 → 完整区间跑通 → 结构合规) | `.venv/bin/python3 agent/skills/strategy/construct/scripts/run_checkpoints.py strategy/research/{user}/{category}/{name}` |
 
 ---
 

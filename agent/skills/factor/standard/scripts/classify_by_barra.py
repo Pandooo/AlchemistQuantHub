@@ -5,7 +5,7 @@
 reference 的月度截面 rank IC + OLS β + 暴露 zscore, 输出 暴露矩阵 + 分类建议.
 
 用法:
-    .venv/bin/python3 agent/plugins/auto-factor/skills/standard/scripts/classify_by_barra.py \\
+    .venv/bin/python3 agent/skills/factor/standard/scripts/classify_by_barra.py \\
         --factor-cache .data/cache/panyue_factor_analyst_forecast_bias \\
         [--sub-factor ANALYST_FORECAST_BIAS]    # 多 Factor 类时选一个
         [--start 2011-12-01] [--end 2018-09-30]
@@ -82,16 +82,22 @@ def compute_reference_score(style_key: str, style_cfg: dict, target_index: pd.In
 
 
 def _load_standard_factor_score(std_path: Path, target_index: pd.Index, target_cols: pd.Index) -> pd.DataFrame | None:
-    """从 standard 因子 path 找其 cache score (registry.yaml 查 cache_dir)."""
+    """从 standard 因子 path 找其 cache score (cache 根路径来自 settings.yaml)."""
     if not std_path.exists():
         return None
     manifest_path = std_path / "MANIFEST.json"
     if not manifest_path.exists():
         return None
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    user = manifest.get("user")
-    factor_name = std_path.parent.name
-    cache_score = ROOT / ".data" / "cache" / f"{user}_factor_{factor_name}" / "score.parquet"
+    settings_path = ROOT / "config" / "settings.yaml"
+    if settings_path.exists():
+        cfg = yaml.safe_load(settings_path.read_text(encoding="utf-8")) or {}
+        cache_root = ROOT / (cfg.get("paths", {}).get("cache", {}).get("factor") or ".data/cache/factor")
+    else:
+        cache_root = ROOT / ".data" / "cache" / "factor"
+    category = (manifest.get("category") or std_path.parent.parent.name).lower()
+    factor_code = str(manifest.get("factor_code") or std_path.parent.name).lower()
+    cache_score = cache_root / category / factor_code / "score.parquet"
     if cache_score.exists():
         df = pd.read_parquet(cache_score)
         df.index = pd.to_datetime(df.index)

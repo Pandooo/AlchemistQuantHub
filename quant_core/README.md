@@ -10,17 +10,23 @@
 quant_core/
 ├── README.md                     本文档 (含操作规范 — 给人 + agent 共读)
 ├── factor/                       ★ 因子注册 + 计算 + 回放 + 持久化完整脚手架 (BaseFactor 单一路径, 见 factor/README.md)
-│   ├── legacy.py                 BaseFactor (AQH 唯一因子范式, class-based 继承) + Dependency + FactorMetadata
-│   ├── execute.py                execute_factor (逐日回放 + frequency 语义 D/W/M/Q/Y + probe Series/DataFrame)
+│   ├── legacy.py                 BaseFactor (AQH 唯一因子范式) + Dependency + PostProcess + FactorMetadata
+│   ├── execute.py                execute_factor (逐日回放 + frequency 语义 D/W/M/Q/Y + calc 必返 Series)
 │   ├── runner.py                 ★ FactorRunner (Runner 子类) + FactorResult: 端到端装配 execute→IC→分组→cache→meta.md
 │   ├── registry.py               ★ FactorRegistry + FactorEntry: 扫盘 factor/standard + research, catalog.yaml 派生
 │   ├── validators.py             ★ validate_factor: AST 安全 + 元信息 + calc 签名 静态合规
 │   ├── templates.py              ★ DEFAULT_TEMPLATE + MULTI_FACTOR_* + render_default_template / render_multi_factor_template
 │   ├── cache.py                  ★ ReplayCache (sha-key, parquet, .data/cache/_replay/)
 │   ├── dependency_graph.py       ★ FactorDependencyGraph + parse_factor_spec_data_env + build_graph_from_registry
+│   ├── standard_register.py      ★ 标准因子注册 + 管线派生 (register_factor_to_pipeline / rebuild_pipeline_registry)
+│   ├── ast_extractor.py          ★ 多因子 AST 拆散 (extract_single_factor_class, 标准化入库时用)
 │   └── ops/                      ★ 纯公式文档库 (无代码封装, P8; agent 在 calc 内手写 pandas)
 │       ├── catalog.yaml          公式索引 + semantic_aliases + new_operator_proposals
 │       └── operators/*.md        34 个公式 markdown (4 节齐)
+├── experience/                   ★ 经验管理公共工具箱 (ExperienceStore / ExperienceRetriever / CitationLogger)
+│   ├── store.py                  经验库目录读写封装
+│   ├── retriever.py              main agent 经验检索 (替代旧版 subagent)
+│   └── citation.py               引用记录 (append-only citations.jsonl)
 ├── data/
 │   ├── adapter/                  ★ 集中: raw/matrix 转换 + 查询
 │   │   ├── raw_to_matrix.py
@@ -73,7 +79,7 @@ quant_core/
 │   └── visualizer.py
 ├── runtime/
 │   ├── runner_base.py            Runner ABC (deterministic 计算基类)
-│   └── cache_dir.py              通用 resolve(user, module, name)
+│   └── cache_dir.py              research/ad-hoc cache helper；standard root 走 settings
 ├── utils/                        ★ 场景专属辅助工具 (非核心计算; 不进公开 API)
 │   └── round_manager.py          rounds/r{N} 迭代目录管理 (factor/strategy research 流程专用)
 └── version/                      ★ 数据飞轮版本管理
@@ -97,7 +103,7 @@ quant_core ←─→ 各模块结果可比
   标准化数据 adapter (raw → matrix → 查询 + dq + align)
   ★ BacktestRunner (RQAlphaPlus 引擎)
   标准化归因器 (Brinson + Barra + multi_period)
-  标准化运行时 (Runner ABC + cache_dir)
+  标准化运行时 (Runner ABC + settings 派生 cache root)
   ★ raw 层抽象 (RawCatalog + RawLoader)                 M1.5a
   ★ matrix 反向检索 + dq + align + 形态视图 + PIT       M1.5a
 ```
@@ -112,7 +118,8 @@ quant_core ←─→ 各模块结果可比
 # 因子: 定义 / 执行 / 注册 / 校验 / 模板 / 缓存 (BaseFactor 单一路径)
 from quant_core.factor import (
     # 定义 (唯一范式)
-    BaseFactor, Dependency,
+    BaseFactor, Dependency, PostProcess,
+    WINSORIZE_3SIGMA, NEUTRALIZE_INDUSTRY_DEMEAN, NEUTRALIZE_SIZE_OLS, STANDARDIZE_RANK,
     # 执行
     execute_factor, FactorRunner, FactorResult,
     # 注册
@@ -178,14 +185,14 @@ from quant_core.runtime import (
 | scorer | 打分器 (统计 + 资产打分) | 不做特征工程 |
 | optimizer | 组合优化 | 不做信号生成 |
 | attribution | Brinson + Barra | 不做事前归因预测 |
-| runtime | Runner ABC + cache_dir | 不做调度 (gateway 的事) |
+| runtime | Runner ABC + cache helper (standard root 由 settings 提供) | 不做调度 (gateway 的事) |
 | version | 版本管理 + 兼容 | 不强制业务模块版本 |
 
 ## 数据飞轮 (P7 + P8 + 自迭代)
 
 任何 quant_core 改动:
 1. forward (core-improve): 写代码 + changelog + version bump 提议
-2. align (core-align): 跑 .data/cache/ + factor/standard/ + strategy/standard/ 验证不破坏
+2. align (core-align): 跑 settings 派生 cache + factor/standard/ + strategy/standard/ 验证不破坏
 3. backward (core-archive): 通过 → merge + version bump + compatibility 更新
 
 ## 操作规范 (给 agent / 自己)

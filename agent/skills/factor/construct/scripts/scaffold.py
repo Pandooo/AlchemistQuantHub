@@ -6,7 +6,7 @@ SPEC §2.1 强制 8 字段 (factor_code/factor_name/author/version/category/mark
 本脚本从 header 提取这 8 字段, 直接 render template, 输出 factor.py.
 
 用法:
-    .venv/bin/python3 agent/plugins/auto-factor/skills/construct/scripts/scaffold.py \\
+    .venv/bin/python3 agent/skills/factor/construct/scripts/scaffold.py \\
         factor/research/{user}/{name}/SPEC.md \\
         [--output factor/research/{user}/{name}/exploration/factor.py]
         [--dry-run]
@@ -36,6 +36,7 @@ REQUIRED_FIELDS = (
     "factor_code", "factor_name", "author", "version",
     "category", "market", "frequency", "description",
 )
+VALID_ORIGINS = {"research_replication", "matrix_derived", "self_built"}
 
 
 def extract_header_fields(spec_md: str) -> dict[str, str]:
@@ -62,10 +63,23 @@ def extract_header_fields(spec_md: str) -> dict[str, str]:
     return fields
 
 
-def extract_multi_factor_table(spec_md: str) -> list[dict]:
-    """从 SPEC §2.5 多因子声明表提取子因子清单 (空 list = 单因子模式).
+def extract_origin(spec_md: str) -> str:
+    """从 SPEC header 提取来源类型, 用于显式渲染 BaseFactor.origin."""
+    patterns = [
+        r"来源类型\*\*\s*[:：]\s*`?(?P<value>research_replication|matrix_derived|self_built)`?",
+        r"\*\*origin\*\*\s*[:：]\s*`?(?P<value>research_replication|matrix_derived|self_built)`?",
+    ]
+    for pat in patterns:
+        m = re.search(pat, spec_md)
+        if m:
+            return m.group("value")
+    return "matrix_derived"
 
-    匹配 markdown 表格 (在 §2.5 段内):
+
+def extract_multi_factor_table(spec_md: str) -> list[dict]:
+    """从 SPEC §2.7 多因子声明表提取子因子清单 (空 list = 单因子模式).
+
+    匹配 markdown 表格 (优先 §2.7; 兼容历史 §2.5):
         | 类名 (factor.py) | factor_code | factor_name | category | frequency | description |
         |---|---|---|---|---|---|
         | `Factor` (主) | `MOMENTUM_1M` | 1月动量 | momentum | M | 月末 21 日 收益率 |
@@ -73,12 +87,18 @@ def extract_multi_factor_table(spec_md: str) -> list[dict]:
 
     Returns: list of dict {class_name, factor_code, factor_name, category, frequency, description}
     """
-    # 找 §2.5 段
-    sec_re = re.compile(r"^#{2,4}\s*(§\s*)?2\.5\s*多因子声明", re.MULTILINE)
+    # 找 §2.7 段; 兼容历史 §2.5 写法.
+    section_no = "2.7"
+    sec_re = re.compile(r"^#{2,4}\s*(§\s*)?2\.7\s*多因子声明", re.MULTILINE)
     m_start = sec_re.search(spec_md)
     if not m_start:
+        section_no = "2.5"
+        sec_re = re.compile(r"^#{2,4}\s*(§\s*)?2\.5\s*多因子声明", re.MULTILINE)
+        m_start = sec_re.search(spec_md)
+    if not m_start:
         return []
-    m_end = re.search(r"^#{2,4}\s*(§\s*)?2\.6", spec_md[m_start.end():], re.MULTILINE)
+    next_no = "2.8" if section_no == "2.7" else "2.6"
+    m_end = re.search(rf"^#{{2,4}}\s*(§\s*)?{re.escape(next_no)}", spec_md[m_start.end():], re.MULTILINE)
     section = spec_md[m_start.end():m_start.end() + m_end.start()] if m_end else spec_md[m_start.end():]
 
     factors: list[dict] = []
@@ -151,6 +171,10 @@ def main() -> None:
 
     spec_md = spec_path.read_text(encoding="utf-8")
     fields = extract_header_fields(spec_md)
+    origin = extract_origin(spec_md)
+    if origin not in VALID_ORIGINS:
+        print(f"❌ 来源类型非法: {origin!r} (允许 {sorted(VALID_ORIGINS)})", file=sys.stderr)
+        sys.exit(2)
     errors = validate_fields(fields)
     if errors:
         print(f"=== SPEC header 校验失败 ({len(errors)} 错误) ===", file=sys.stderr)
@@ -159,16 +183,16 @@ def main() -> None:
         print(f"\n已提取字段 ({len(fields)}/8): {sorted(fields.keys())}", file=sys.stderr)
         sys.exit(2)
 
-    # ★ 检多因子模式: SPEC §2.5 多因子声明表
+    # ★ 检多因子模式: SPEC §2.7 多因子声明表
     multi_factors = extract_multi_factor_table(spec_md)
     if multi_factors:
         # 验证主类 Factor 与 header 的 factor_code 一致
         main = [f for f in multi_factors if f["class_name"] == "Factor"]
         if not main:
-            print(f"❌ SPEC §2.5 多因子表必须含主类 'Factor' (与 header 8 字段对应)", file=sys.stderr)
+            print(f"❌ SPEC §2.7 多因子表必须含主类 'Factor' (与 header 8 字段对应)", file=sys.stderr)
             sys.exit(2)
         if main[0]["factor_code"] != fields["factor_code"]:
-            print(f"❌ SPEC §2.5 主类 Factor.factor_code='{main[0]['factor_code']}' 与 header factor_code='{fields['factor_code']}' 不一致", file=sys.stderr)
+            print(f"❌ SPEC §2.7 主类 Factor.factor_code='{main[0]['factor_code']}' 与 header factor_code='{fields['factor_code']}' 不一致", file=sys.stderr)
             sys.exit(2)
         # render 多因子模板
         code = render_multi_factor_template(
@@ -176,6 +200,7 @@ def main() -> None:
             author=fields["author"],
             market=fields["market"],
             version=fields["version"],
+            origin=origin,
         )
         mode = f"多因子 ({len(multi_factors)} 类)"
     else:
@@ -189,6 +214,7 @@ def main() -> None:
             market=fields["market"],
             frequency=fields["frequency"],
             description=fields["description"],
+            origin=origin,
         )
         mode = "单因子"
 
@@ -203,6 +229,7 @@ def main() -> None:
     print(f"   factor_code: {fields['factor_code']}")
     print(f"   frequency:   {fields['frequency']}")
     print(f"   category:    {fields['category']}")
+    print(f"   origin:      {origin}")
     if multi_factors:
         print(f"   多因子清单:")
         for f in multi_factors:
@@ -241,7 +268,7 @@ def main() -> None:
         sys.exit(5)
 
     print(f"\n   下一步: 编辑各 Factor 类的 dependencies + calc 实现 SPEC §3 信号定义")
-    print(f"          编辑后跑 run_checkpoints.py 验证 CP1-4 + validate_factor 复检")
+    print(f"          编辑后跑 run_checkpoints.py 验证 CP0-2 + round metadata")
 
 
 if __name__ == "__main__":
