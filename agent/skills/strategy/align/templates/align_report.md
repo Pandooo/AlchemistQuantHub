@@ -64,7 +64,7 @@
 | 单期回归 R² (整体) | 0.14 (p15 表3) | {act} | {dev}% | {verdict} |
 | ΔEPS 系数 t 值 | 4.32 (p16) | {act} | {dev}% | {verdict} |
 
-> ⚠️ unmatched 锚点 → agent 在 strategy.py 暴露中间值后, 单跑 debug 脚本回填.
+> ⚠️ unmatched 锚点 → agent 在 strategy.py 暴露中间值后, 单跑验证脚本回填.
 
 ### §3.2 数据合约复审
 

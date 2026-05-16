@@ -1,6 +1,6 @@
 # 输出目录结构
 
-每次回测创建新轮次目录（debug/backtest/align 共享轮次号）。
+每次回测创建新轮次目录（backtest/align 共享轮次号）。
 **Web 仪表板依赖以下文件进行可视化**，按类别分为必选和条件必选：
 
 ```
@@ -117,5 +117,5 @@ rounds/r{N}/
 - 使用 `quant_core.utils.round_manager.next_round_dir()` 创建新轮次
 - 使用 `quant_core.utils.round_manager.get_current_round_dir()` 获取当前轮次
 - 使用 `quant_core.utils.round_manager.save_round_metadata()` 写入/更新元数据
-- 如果当前轮次已存在但还没有 BACKTEST_REPORT.md（例如本轮只跑了 debug），则复用当前轮次
+- 如果当前轮次已存在但还没有 BACKTEST_REPORT.md（例如本轮尚未完成 backtest），则复用当前轮次
 - 如果当前轮次已有 BACKTEST_REPORT.md，则创建新轮次

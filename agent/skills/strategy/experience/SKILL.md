@@ -56,7 +56,7 @@ Action 路由:
 
 | caller | 默认 domain | 可读 domain |
 |---|---|---|
-| auto-strategy 系列 skill (strategy/construct/debug/backtest/align/archive/factorize 等) | `quant` | `quant` + `shared` |
+| auto-strategy 系列 skill (strategy/construct/backtest/align/archive/factorize 等) | `quant` | `quant` + `shared` |
 | auto-strategy 系列 (M3+) skill (product-strategy/discover/assemble/backtest/archive/promote 等) | `product` | `product` + `shared` + `quant` 中 `cross_domain_eligible: true` 的条目 |
 
 显式 `--domain shared` 写入跨域共享经验; entry frontmatter 加 `cross_domain_eligible: true|false` 控制可见性.
