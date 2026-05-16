@@ -122,6 +122,22 @@ def run(repo_root: Path) -> dict:
             violations.append(
                 f"{plugin_dir.name}/.codex-plugin/plugin.json name={manifest.get('name')!r} 与目录名不一致"
             )
+        skills_path = manifest.get("skills")
+        if sub.get("skills"):
+            if skills_path != "./codex-skills/":
+                violations.append(
+                    f"{plugin_dir.name}/.codex-plugin/plugin.json skills 必须为 './codex-skills/'"
+                )
+            codex_skills_dir = plugin_dir / "codex-skills"
+            if not codex_skills_dir.is_dir():
+                violations.append(f"{plugin_dir.name}/codex-skills 缺失")
+            else:
+                for skill_name in sub.get("skills", []):
+                    wrapper = codex_skills_dir / str(skill_name) / "SKILL.md"
+                    if not wrapper.is_file():
+                        violations.append(
+                            f"{plugin_dir.name}/codex-skills/{skill_name}/SKILL.md 缺失"
+                        )
 
     return {
         "status": "PASS" if not violations else "FAIL",

@@ -29,7 +29,7 @@ skip-allowed: false
 | target 类型 | 触发场景 | 落地形态 |
 |-----------|---------|---------|
 | **skill** | 新增一个业务能力 (如 factor/derive 已删, 或新加 strategy/optimize) | `agent/skills/<domain>/<name>/SKILL.md + scripts/ + templates/` + plugin skills/ symlink + marketplace.json 注册 |
-| **plugin** | 新增一个业务编排 (实际不常发生 — 当前 8 个 plugin 已覆盖核心模块) | `agent/plugins/<plugin>/{commands,skills}/ + marketplace.json + README.md + .codex-plugin/plugin.json` + 顶层 `.claude-plugin/marketplace.json` / `.agents/plugins/marketplace.json` 注册 |
+| **plugin** | 新增一个业务编排 (实际不常发生 — 当前 8 个 plugin 已覆盖核心模块) | `agent/plugins/<plugin>/{commands,skills,codex-skills}/ + marketplace.json + README.md + .codex-plugin/plugin.json` + 顶层 `.claude-plugin/marketplace.json` / `.agents/plugins/marketplace.json` 注册 |
 | **factor** | 新建一个因子研究池条目 | `factor/research/<user>/<name>/SPEC.md + exploration/ + rounds/` + `_path_index.yaml` 注册 |
 | **strategy** | 新建一个策略研究池条目 | `strategy/research/<user>/<cat>/<name>/SPEC.md + exploration/ + rounds/` + `_path_index.yaml` 注册 |
 | **core** | 新建一个 quant_core 子模块 | `quant_core/<sub>/__init__.py + README.md + tests/` |
@@ -154,7 +154,7 @@ Step 3: 加载对应模板 (templates/<target>.*)
 Step 4: 替换占位变量 → 生成目标文件
 Step 5: 注册到 marketplace.json (skill 类型) / _path_index.yaml (factor/strategy) / .claude-plugin + .agents/plugins marketplace (plugin)
 Step 6: 创建 plugin/skills/ symlink (skill 类型)
-Step 7: 重跑 bin/sync_agent_context.py 生成 Codex manifest + 输出 build 报告 + 路由 audit
+Step 7: 重跑 bin/sync_agent_context.py 生成 Codex wrapper/manifest + 输出 build 报告 + 路由 audit
 ```
 
 ---

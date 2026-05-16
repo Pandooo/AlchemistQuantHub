@@ -59,6 +59,8 @@ agent/skills/<domain>/<skill-name>/
 agent/plugins/auto_<domain>/
 ├── commands/<cmd>.md       一个或多个入口指令
 ├── agents/                 (可选) 专属 subagent
+├── skills/                 Claude/本地阅读用 symlink → agent/skills/<domain>/<skill>
+├── codex-skills/           Codex 可打包 wrapper (由 sync 脚本生成, 指回 canonical skill)
 ├── .codex-plugin/plugin.json  Codex plugin manifest (由 sync 脚本生成)
 └── marketplace.json        Claude/Codex 自动发现
 ```
@@ -91,6 +93,7 @@ agent/plugins/auto_<domain>/
 4. **plugin 只编排不实现** — 实现在 skill 内, plugin 只组合
 5. **每个 skill 必须有 SKILL.md** — 含: 用途、入口指令、参数、输出、上下游
 6. **Codex 兼容不替换 Claude** — 新增 `.codex-plugin/plugin.json` / `.agents/plugins/marketplace.json` 时, 必须保留原 `commands/` 与 `marketplace.json`
+7. **Codex skill 不读 symlink** — Codex manifest 指向 `codex-skills/` 真实 wrapper; 业务事实源仍只在 `agent/skills/`
 
 ## 调用约定
 
