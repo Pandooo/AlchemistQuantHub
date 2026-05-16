@@ -337,21 +337,34 @@ class MyTestModel(BaseModel):
 
 
 def test_experience_store_and_retrieve(tmp_path):
+    """走 main API (与 factor 域 experience skill 共用底座):
+    ExperienceStore(root, domain).ensure_structure(user) +
+    ExperienceRetriever(store).retrieve(user, phase, concern, max_results, cross_user).
+    """
     from quant_core.experience import ExperienceStore, ExperienceRetriever
 
-    store = ExperienceStore(domain="model", user="t", root=tmp_path)
-    store.ensure_structure()
+    store = ExperienceStore(root=tmp_path, domain="model")
+    store.ensure_structure("t")
     assert (tmp_path / "model/t/entries").exists()
-    assert (tmp_path / "model/t/models").exists()
+    assert (tmp_path / "model/t/factors").exists()  # main API 默认子目录名
     assert (tmp_path / "model/t/SUMMARY.md").exists()
 
+    # 用 main 的 yaml frontmatter 格式 (search 按 tag + keywords 字段评分)
     entry = tmp_path / "model/t/entries/lesson1.md"
-    entry.write_text("# 经验 1\n\n**keywords**: momentum, linear\n\nLinearScorer 在 trend 主题表现好.",
-                     encoding="utf-8")
-    r = ExperienceRetriever(domain="model", user="*", root=tmp_path)
-    hits = r.retrieve(keywords=["momentum", "linear"], top_k=3)
-    assert len(hits) == 1
-    assert hits[0][1] > 0
+    entry.write_text(
+        "---\n"
+        "tag: momentum_linear\n"
+        "category: 成功经验\n"
+        "keywords: [momentum, linear, LinearScorer]\n"
+        "---\n\n"
+        "# 经验 1\n\nLinearScorer 在 trend 主题表现好.",
+        encoding="utf-8",
+    )
+    r = ExperienceRetriever(store=store)
+    hits = r.retrieve(user="t", phase="spec", concern="momentum linear", max_results=3)
+    assert len(hits) >= 1
+    assert hits[0]["tag"] == "momentum_linear"
+    assert hits[0]["title"] == "经验 1"
 
 
 # ── peer_delta_ic_top3 计算 ────────────────────────────────────────────────

@@ -30,18 +30,20 @@ skip-allowed: false
 ```bash
 PYTHONPATH=. .venv/bin/python3 agent/skills/model/experience/scripts/retrieve_experience.py \
     --phase spec \
+    --user {当前 model 作者} \
     --theme {momentum/value/...} \
     --sub-logic {trend/cross_factor_combo/...} \
     --keywords "{候选 source factor codes}, {scorer_hint}" \
-    --top-k 5
+    --max-results 5
 ```
 
 处理:
-- 命中 (n_hits > 0) → 阅读 top hits 的 excerpt, 把"成功经验 / 失败经验 / 警示" 同步到 SPEC §1 经济逻辑或 §3.2 反面声明
+- 命中 (n_hits > 0) → 阅读 top hits 的 title + tag, 把"成功经验 / 失败经验 / 警示" 同步到 SPEC §1 经济逻辑或 §3.2 反面声明
 - 未命中 → 注明 "无历史经验" 即可, 继续写 SPEC
 
-底座: `quant_core.experience.ExperienceRetriever(domain='model')` — 跨 user 检索
-`.data/experience/model/*/entries/` 与 `.data/experience/model/*/models/` 下经验笔记.
+底座: `quant_core.experience.ExperienceRetriever(store=ExperienceStore(domain='model'))`
+— 默认 cross_user=True, 跨 user 检索 `.data/experience/model/*/entries/`. 与 factor 域
+experience skill 共用底座 (CitationLogger / 引用统计 / 6 维审计同步可用).
 
 ## §-1 模板 + 词表 + 校验工具
 

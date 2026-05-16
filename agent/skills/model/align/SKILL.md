@@ -27,10 +27,11 @@ align hard gate PASS (或 FAIL 后准备重训) 时, 扫同主题 peer 增量 IC
 ```bash
 PYTHONPATH=. .venv/bin/python3 agent/skills/model/experience/scripts/retrieve_experience.py \
     --phase align \
+    --user {当前 model 作者} \
     --theme {SPEC §2.2 theme} \
     --sub-logic {SPEC §2.2 sub_logic} \
     --keywords "peer_delta_ic_top3, {scorer_hint}, {actual peer_delta 值附近}" \
-    --top-k 5
+    --max-results 5
 ```
 
 将结果摘要写入 ALIGN_REPORT.md 末尾 (run_align.py 当前不自动追加, 后续可集成).

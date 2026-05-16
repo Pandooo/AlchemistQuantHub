@@ -34,9 +34,10 @@ CP0/CP1/CP2 失败 (尤其 CP2 predict 5-bar smoke) 时, 优先扫同主题 mode
 ```bash
 PYTHONPATH=. .venv/bin/python3 agent/skills/model/experience/scripts/retrieve_experience.py \
     --phase construct \
+    --user {当前 model 作者} \
     --theme {SPEC §2.2 theme} \
     --keywords "{当前 CP 失败关键词}, predict_error / shape_mismatch / ..." \
-    --top-k 3
+    --max-results 3
 ```
 
 命中 → 应用历史教训; 未命中 → AskUser 决策.

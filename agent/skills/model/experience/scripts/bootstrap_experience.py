@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """bootstrap_experience.py — 初始化 .data/experience/model/{user}/ 三级结构.
 
-类比 agent/skills/factor/experience/scripts/bootstrap_experience.py — 走
-quant_core.experience.ExperienceStore.ensure_structure().
+走 quant_core.experience.ExperienceStore(domain='model').ensure_structure(user).
 
 用法:
     .venv/bin/python3 agent/skills/model/experience/scripts/bootstrap_experience.py \\
@@ -25,11 +24,11 @@ def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--user", default="default")
     args = p.parse_args()
-    store = ExperienceStore(domain="model", user=args.user)
-    store.ensure_structure()
+    store = ExperienceStore(domain="model")
+    store.ensure_structure(args.user)
     print(f"[OK] .data/experience/model/{args.user}/ 三级结构初始化")
     print(f"     - entries/")
-    print(f"     - models/")
+    print(f"     - factors/   (实际 model 版本笔记目录; main API 当前用 factors/ 兼容名)")
     print(f"     - SUMMARY.md")
     return 0
 
