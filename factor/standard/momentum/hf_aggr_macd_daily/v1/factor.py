@@ -1,68 +1,56 @@
-"""独立 standard factor — 不引用 research 路径."""
-
+"""
+Factor: HF_AGGR_MACD_DAILY
+Extracted from multi-factor source by ast_extractor.
+"""
 from __future__ import annotations
+
 import numpy as np
+
 import pandas as pd
-from quant_core.factor import BaseFactor, Dependency
 
+from quant_core.factor import BaseFactor, Dependency, WINSORIZE_3SIGMA
 
-_DEP_1M_CLOSE = Dependency("manual_cn_eq_stock_quote_1m_*_close", window=1, intraday_1min=True)
-_DEP_ADJ      = Dependency("gild_cn_eq_stock_quote_1d_adj_factor", sparse_ffill=True, window=1)
-_F_HIGH  = "manual_cn_eq_stock_quote_1m_*_high"
-_F_LOW   = "manual_cn_eq_stock_quote_1m_*_low"
-_F_OPEN  = "manual_cn_eq_stock_quote_1m_*_open"
-_F_CLOSE = "manual_cn_eq_stock_quote_1m_*_close"
-_F_VOL   = "manual_cn_eq_stock_quote_1m_*_vol"
-_F_ADJ   = "gild_cn_eq_stock_quote_1d_adj_factor"
+BARS_PER_DAY = 241
 
+_DEP_HIGH = Dependency('manual_cn_eq_stock_quote_1m_*_high', window=1, intraday_1min=True)
 
+_DEP_LOW = Dependency('manual_cn_eq_stock_quote_1m_*_low', window=1, intraday_1min=True)
 
-def _apply_adj_factor(data: dict, *fields: str) -> dict:
-    """对 1min OHLC 应用 adj_factor 前复权 (当日 adj_factor × 1min close/high/low/open).
+_DEP_CLOSE = Dependency('manual_cn_eq_stock_quote_1m_*_close', window=1, intraday_1min=True)
 
-    adj_factor 是日频 (sparse_ffill 后, 每个 bar_date 一行), 乘以当日所有 241 根 1min 价格.
-    成交量不复权 (原始手数不受除权影响).
-    ★ 优化: 使用 .values 做 numpy broadcast 避免 pandas DataFrame 运算开销 (~50% 加速)
+_FIELD_HIGH = 'manual_cn_eq_stock_quote_1m_*_high'
+
+_FIELD_CLOSE = 'manual_cn_eq_stock_quote_1m_*_close'
+
+def _bar_valid(data: dict) -> pd.Series:
+    """校验每个 symbol 当日 1min bar 数是否 == BARS_PER_DAY (241).
+
+    Returns: pd.Series (index=symbol, dtype=bool)
     """
-    adj = data.get(_F_ADJ)
-    if adj is None or adj.empty:
-        return data
-    adj_row = adj.iloc[-1] if len(adj) > 0 else None
-    if adj_row is None:
-        return data
-    out = dict(data)
-    for f in fields:
-        if f in out and f != _F_VOL:
-            df = out[f]
-            adj_aligned = adj_row.reindex(df.columns).fillna(1.0).values.astype(float)
-            out[f] = pd.DataFrame(df.values * adj_aligned, index=df.index, columns=df.columns)
-    return out
+    high = data[_FIELD_HIGH]
+    return high.notna().sum(axis=0) == BARS_PER_DAY
 
-
-
-class HfAggrMacdDaily(BaseFactor):
-    """MACD 日聚合 (SPEC §3.2.6)."""
-    factor_code = "HF_AGGR_MACD_DAILY"
-    factor_name = "MACD日聚合"
-    author = "panyue"
-    version = "0.2.0"
-    category = "momentum"
-    market = "CN_STOCK"
-    frequency = "D"
-    description = "分钟级 MACD(12,26,9) 日内均值"
-    origin = "matrix_derived"
-    dependencies = (_DEP_1M_CLOSE, _DEP_ADJ)
+class Factor(BaseFactor):
+    """MACD 日聚合 (📖 p5 §2.2.1.6 高频): 日内 MACD_m = 2(EMA12 - EMA26 - EMA(DIFF, 9)), 日内平均."""
+    factor_code = 'HF_AGGR_MACD_DAILY'
+    factor_name = '高频MACD日聚合'
+    author = 'panyue'
+    version = '0.1.0'
+    category = 'momentum'
+    market = 'CN_STOCK'
+    frequency = 'D'
+    description = '1min MACD 指数平滑均线日聚合'
+    origin = 'matrix_derived'
+    dependencies = (_DEP_HIGH, _DEP_LOW, _DEP_CLOSE)
+    post_processing = ()
 
     def calc(self, data: dict) -> pd.Series:
-        data = _apply_adj_factor(data, _F_HIGH, _F_LOW, _F_CLOSE, _F_OPEN)
-        c = data[_F_CLOSE]
-        ema12 = c.ewm(span=12, adjust=False, min_periods=12).mean()
-        ema26 = c.ewm(span=26, adjust=False, min_periods=26).mean()
+        valid = _bar_valid(data)
+        close = data[_FIELD_CLOSE]
+        ema12 = close.ewm(span=12, adjust=False, axis=0).mean()
+        ema26 = close.ewm(span=26, adjust=False, axis=0).mean()
         diff = ema12 - ema26
-        dea = diff.ewm(span=9, adjust=False, min_periods=9).mean()
-        macd = 2 * (diff - dea)
-        return pd.Series(np.nanmean(macd.values, axis=0), index=c.columns)
-
-
-
-Factor = HfAggrMacdDaily
+        dea = diff.ewm(span=9, adjust=False, axis=0).mean()
+        macd_m = 2.0 * (diff - dea)
+        macd = macd_m.mean(axis=0)
+        return macd.where(valid)

@@ -244,9 +244,13 @@ class FactorStandardPipeline:
 
         # 走 FactorRunner.run 跑因子值 (start/end 从 SPEC §2.1 解析或传入)
         from quant_core.factor import FactorRunner, load_factor_classes
+        from quant_core.factor.runner import make_loader
 
         classes = load_factor_classes(str(factor_py))
         runner = FactorRunner()
+        # ★ standard 模式 loader: 自动识别 factor_code (从 standard catalog) vs matrix 名
+        # 避免 default loader 把 factor_code 当 matrix 名导致 FileNotFoundError
+        loader = make_loader(stage="standard")
         cache_dir.mkdir(parents=True, exist_ok=True)
 
         all_results = {}
@@ -275,6 +279,7 @@ class FactorStandardPipeline:
                 spec_md_path=(
                     str(spec_md) if (time_strategy == "spec" and spec_md.exists()) else None
                 ),
+                data_loader=loader,  # ★ 注入 standard 模式 loader (识别 factor_code 跨依赖)
             )
             cls_cache_dir = cache_dir if len(classes) == 1 else cache_dir / cls.factor_code
             cls_cache_dir.mkdir(parents=True, exist_ok=True)
