@@ -1,0 +1,22 @@
+{
+  "factor_code": "HF_AGGR_MONEY_FLOW_DAILY",
+  "factor_name": "hf_tech_money_flow",
+  "category": "liquidity",
+  "style": "liquidity",
+  "version": "v1",
+  "core_version": "1.0.0a6",
+  "origin": "research_replication",
+  "source_path": "factor/research/panyue/hf_tech_money_flow",
+  "user": "panyue",
+  "audit_status": "pending",
+  "migrated_at": "2026-05-15T15:54:30.192643+00:00",
+  "matrix_inputs": [
+    "HF_AGGR_MONEY_FLOW_DAILY",
+    "manual_cn_eq_stock_quote_1m_*_high",
+    "manual_cn_eq_stock_quote_1m_*_low",
+    "manual_cn_eq_stock_quote_1m_*_close",
+    "manual_cn_eq_stock_quote_1m_*_vol"
+  ],
+  "upstream_factor_codes": [],
+  "updated_at": "2026-05-15T15:54:30+00:00"
+}
