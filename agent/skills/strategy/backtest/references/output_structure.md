@@ -117,5 +117,5 @@ rounds/r{N}/
 - 使用 `quant_core.utils.round_manager.next_round_dir()` 创建新轮次
 - 使用 `quant_core.utils.round_manager.get_current_round_dir()` 获取当前轮次
 - 使用 `quant_core.utils.round_manager.save_round_metadata()` 写入/更新元数据
-- 如果当前轮次已存在但还没有 BACKTEST_REPORT.md（例如本轮尚未完成 backtest），则复用当前轮次
+- 如果当前轮次已存在但还没有 BACKTEST_REPORT.md（例如本轮只写入了 checkpoint 快照），则复用当前轮次
 - 如果当前轮次已有 BACKTEST_REPORT.md，则创建新轮次

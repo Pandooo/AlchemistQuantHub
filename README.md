@@ -7,6 +7,7 @@ AI Agent 与研究员共同维护的端到端量化研究环境。**agent 主导
 ```bash
 bin/start.sh init      # 初始化环境 (uv sync + settings + agent 上下文)
 bin/start.sh claude    # 启动 Claude 终端 (自动加载全部 plugin)
+bin/start.sh codex     # 启动 Codex 终端 (同步 .agents/plugins marketplace)
 bin/start.sh web       # 启动 Web 旁路由 (前端 :5173 + 后端 :8100)
 ```
 
@@ -105,7 +106,7 @@ forward (执行) ── align (审计) ── backward (沉淀)
 | 数据 | data-fetch / matrix-build | data-align / dq | matrix-update / catalog-rebuild |
 | 因子 research | factor-research / factor-quick-test | factor-align (本轮+全局) | factor-experience |
 | 因子 standard | factor-standardize | factor-standard-audit | factor-pool-update |
-| 策略 research | strategy / construct / backtest / debug | align (7 层) | experience |
+| 策略 research | strategy / construct / backtest | align (7 层) | experience |
 | 策略 standard | strategy-standardize | strategy-standard-audit | strategy-pool-update |
 | quant_core 自身 | core-improve | core-align | core-archive |
 
@@ -117,7 +118,7 @@ forward (执行) ── align (审计) ── backward (沉淀)
 bin/start.sh web     # 前端 :5173 + 后端 :8100
 ```
 
-三级菜单 (顶部 6 模块 / 侧边子功能 / 右侧详情) + 多主题, 上收**配置 / 触发 / 监控 / 查看 / 轻编辑**, 深度对话和代码调试仍在 IDE + Claude 终端完成。
+三级菜单 (顶部 6 模块 / 侧边子功能 / 右侧详情) + 多主题, 上收**配置 / 触发 / 监控 / 查看 / 轻编辑**, 深度对话和代码调试仍在 IDE + Claude / Codex 终端完成。
 
 ---
 
@@ -136,6 +137,7 @@ bin/start.sh init                                      # 创建 .venv + 注册 a
 
 # 4. 启动
 bin/start.sh claude                                    # Claude 终端 (推荐)
+bin/start.sh codex                                     # Codex 终端 (代码介入模式)
 bin/start.sh web                                       # Web 平台 (后台研究 + 监控)
 ```
 
@@ -157,4 +159,4 @@ bin/start.sh web                                       # Web 平台 (后台研�
 | 数据源元数据 (机读) | `data/registry.yaml` |
 | matrix 元数据 | `.data/matrix/<name>.md` (4 节强制) + `.data/matrix/CATALOG.md` |
 | skill 入口文档 | `agent/skills/<domain>/<skill>/SKILL.md` |
-| 插件清单 | `.claude-plugin/marketplace.json` |
+| 插件清单 | Claude: `.claude-plugin/marketplace.json`; Codex: `.agents/plugins/marketplace.json` + `agent/plugins/*/.codex-plugin/plugin.json` |

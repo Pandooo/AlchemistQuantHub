@@ -10,7 +10,7 @@
 <user>/<cat>/<name>/
 ├── SPEC.md
 ├── ALIGN_REPORT.md
-├── rounds/r{N}/{BACKTEST,DEBUG,ALIGN}_REPORT.md + results + snapshots
+├── rounds/r{N}/{BACKTEST,ALIGN}_REPORT.md + results + snapshots
 └── exploration/
     ├── strategy.py
     ├── notebook.ipynb
@@ -23,7 +23,7 @@
 
 ## 三步飞轮
 
-- forward: strategy / construct / backtest / debug (设计参考 AAQ research.timing; 物理复制改造 P11)
+- forward: strategy / construct / backtest (debug 逻辑并入 backtest 业务嗅探与 align 归因)
 - align: align (7 层审计)
 - backward: experience
 

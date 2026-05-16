@@ -229,7 +229,7 @@
 - **venv**: `.venv/` at project root — 始终使用 `.venv/bin/python3` 跑脚本
 - **依赖管理**: `uv sync` (核心) / `uv sync --all-extras` (全量) / `uv add <pkg>` (新增)
 - **配置加载优先级**: 环境变量 `AQH__SECTION__KEY` > `config/settings.yaml` > `config/settings.example.yaml`
-- **统一启动**: `bin/start.sh init | web | claude`
+- **统一启动**: `bin/start.sh init | web | claude | codex`
 - **No test suite enforced globally**; 单测在 `tests/` (合成数据), 跑 `.venv/bin/pytest tests/`
 
 ---
@@ -243,4 +243,4 @@
 - matrix 元数据: `.data/matrix/<name>.md` (4 节强制) + `.data/matrix/CATALOG.md` (派生)
 - skill 入口: `agent/skills/<domain>/<skill>/SKILL.md`
 - subagent 规范: `agent/subagents/<name>.md` (含 `auto-data-ops` 三层数据盘点 / 获取统一入口)
-- 插件清单: `.claude-plugin/marketplace.json`
+- 插件清单: Claude 用 `.claude-plugin/marketplace.json`; Codex 用 `.agents/plugins/marketplace.json` + `agent/plugins/*/.codex-plugin/plugin.json`

@@ -1,0 +1,33 @@
+{
+  "name": "auto-strategy",
+  "version": "2.0.0",
+  "description": "策略模块编排插件 — 6 skill (spec/construct/backtest/align/standard/experience) + 共享 subagent (auto-data-ops / quant-spec-auditor). 策略层走完整 RQAlphaPlus 风格 strategy.py (init/before_trading/handle_bar/after_trading), 与因子层 adapter 模式分离. research_replication 走完整 5 步, self_research 走 4 步 (跳过 align)",
+  "author": {
+    "name": "panyue"
+  },
+  "license": "UNLICENSED",
+  "keywords": [
+    "aqh",
+    "quant",
+    "agent",
+    "auto-strategy"
+  ],
+  "interface": {
+    "displayName": "AQH Auto Strategy",
+    "shortDescription": "策略模块编排插件 — 6 skill (spec/construct/backtest/align/standard/experience) + 共享 subagent (auto-data-ops / quant-spec-auditor",
+    "longDescription": "策略模块编排插件 — 6 skill (spec/construct/backtest/align/standard/experience) + 共享 subagent (auto-data-ops / quant-spec-auditor). 策略层走完整 RQAlphaPlus 风格 strategy.py (init/before_trading/handle_bar/after_trading), 与因子层 adapter 模式分离. research_replication 走完整 5 步, self_research 走 4 步 (跳过 align)\n\nCodex 使用本 manifest 发现 AQH 插件; Claude 继续使用同目录 marketplace.json 与 commands/ 入口。",
+    "developerName": "panyue",
+    "category": "Productivity",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "启动一个策略研究的 spec 到回测流程",
+      "检查某个 strategy research 的下一步"
+    ],
+    "brandColor": "#0F766E"
+  },
+  "skills": "./skills/"
+}

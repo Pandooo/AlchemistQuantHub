@@ -26,8 +26,8 @@
     "quant_core.runtime"
   ],
   "two_origins": {
-    "research_replication": "走 spec→construct→backtest→align→standard 4 步 (来自研报, 含原文对齐审计)",
-    "self_research": "走 spec→construct→backtest→standard 3 步 (自研, 无研报对齐需求). origin 仅作为 tags.yaml 元数据标记"
+    "research_replication": "走 spec→construct→backtest→align→standard 5 步 (来自研报, 含原文对齐审计)",
+    "self_research": "走 spec→construct→backtest→standard 4 步 (自研, 无研报对齐需求). origin 仅作为 tags.yaml 元数据标记"
   },
   "differs_from_auto_factor": {
     "output": "strategy 输出 NavFrame (完整 NAV / 夏普 / 归因), factor 输出截面分数 + IC/分组",
