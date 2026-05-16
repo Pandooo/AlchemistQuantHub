@@ -670,7 +670,9 @@ datasets:
     backend: parquet
     cache_dir: gild/cn_eq_stock_fininfo/is/Q
     date_col: enddate
-    description: ''
+    description: '财报利润表季度 (OTIV 形态, date_col=enddate 为报告期末日, 非披露日);
+      防未来信息消费走 PIT anchor (gild_cn_eq_stock_fininfo_is_q_infopubldate_days)
+      按公告日 backward merge_asof 重采样'
     exchange: null
     fields: null
     partition_pattern: '{year}.parquet'
@@ -681,6 +683,14 @@ datasets:
     unique_key:
     - enddate
     - secucode
+    # ★ D2 PIT 合约 (Plan E M1, 2026-05-15 — 试点 dataset, 其余 60+ 后续批量回填)
+    disclosure_date_col: null  # 披露日不在本 dataset 内, 走 anchor (互斥)
+    pit_anchor_dataset: gild_cn_eq_stock_fininfo_is_q_infopubldate_days
+    availability_lag_days: 1  # 财报披露当日 T 收盘后入库, T+1 可用
+    pit_safe: true
+    pit_rationale: '披露日通过 OTV anchor (gild_cn_eq_stock_fininfo_is_q_infopubldate_days)
+      + FactorRunner.pit_resampler.asof_resample_to_daily backward merge_asof
+      已支持 PIT 消费; 任何 BaseFactor.Dependency 引用本 dataset 须配 pit_anchor 参数.'
   gild_cn_eq_stock_fininfo_is_q_yoy:
     asset_col: secucode
     backend: parquet

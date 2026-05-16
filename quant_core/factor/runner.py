@@ -289,15 +289,14 @@ class FactorRunner(Runner):
             if "final" in post_results and not post_results["final"].empty:
                 factor_values = post_results["final"]
 
-        # 3. 加载收盘价做未来收益矩阵
+        # 3. 加载收盘价做未来收益矩阵 (走公共函数 compute_forward_returns, 与 ModelRunner 共用)
+        from quant_core.factor.forward_returns import (
+            compute_forward_returns,
+            compute_single_period_return,
+        )
         close = self._load_close(data_loader, ids=resolved_ids, start=start, end=end)
-        single_period_return = close.pct_change(fill_method=None)
-
-        forward_returns: dict[int, pd.DataFrame] = {}
-        for horizon in horizons_t:
-            forward_returns[horizon] = (
-                close.pct_change(periods=horizon, fill_method=None).shift(-horizon)
-            )
+        single_period_return = compute_single_period_return(close)
+        forward_returns: dict[int, pd.DataFrame] = compute_forward_returns(close, horizons_t)
 
         # 4. IC + IR + 分组
         ic_results = ic_score(factor_values, single_period_return, periods=horizons_t)

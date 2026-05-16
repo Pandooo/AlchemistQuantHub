@@ -13,15 +13,17 @@
   (向量化对照路径; 不接 rqalpha real engine, 留着只会误导)
 """
 
+# 子模块依赖差异化: nav_frame / rqalpha_runner / backtest_constraints 需要 pandas + rqalpha,
+# strategy_base / model_signal_loader 是纯 Python. 用 try/except 让 package 顶层 import 在
+# 依赖部分缺失时仍可加载轻量子模块 (sandbox 友好).
 from quant_core.strategy.strategy_base import StrategyBase
-from quant_core.strategy.nav_frame import NavFrame
-from quant_core.strategy.backtest_runner import BacktestRunner
-from quant_core.strategy.rqalpha_runner import RQAlphaPlusRunner, BacktestResult
-
-# Convenience re-export — 用户写 run.py 时少敲一行 import.
-# 核心模块 (strategy_base / rqalpha_runner / backtest_runner / nav_frame) 仍不依赖数据层,
-# 数据耦合只发生在 __init__.py 的 facade 层 (晚于子模块加载, 不构成循环依赖).
-from quant_core.data.rqalpha_bridge import BacktestConstraints
+try:
+    from quant_core.strategy.nav_frame import NavFrame
+    from quant_core.strategy.backtest_runner import BacktestRunner
+    from quant_core.strategy.rqalpha_runner import RQAlphaPlusRunner, BacktestResult
+    from quant_core.data.rqalpha_bridge import BacktestConstraints
+except ImportError:  # pandas / rqalpha / 数据层缺失
+    pass
 
 __all__ = [
     "StrategyBase",
