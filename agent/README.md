@@ -9,7 +9,7 @@
 ```
 agent/
 ├── README.md                        本文档 (含操作规范 — 给人 + agent 共读)
-├── plugins/                         插件编排 (5 个核心)
+├── plugins/                         插件编排 (8 个核心)
 │   ├── auto-data/                   数据 forward/align/backward
 │   ├── auto-factor/                 因子两层
 │   ├── auto-strategy/               策略两层
@@ -22,6 +22,7 @@ agent/
 │   ├── core/                        improve / align / archive
 │   ├── scaffold/                    build / audit / evolve
 │   └── shared/                      experience / lineage / rag (cross-cutting)
+├── subagents/                       Claude/Codex 共用 subagent profile
 └── gateway/                         调度网关
     ├── scheduler.py
     └── task_queue.py                M3 升级
@@ -34,7 +35,7 @@ agent/
 | 数据 | data-fetch / matrix-build | data-align / dq | matrix-update / catalog-rebuild / data-pool-update |
 | 因子 research | factor-research / factor-quick-test | factor-align (本轮+全局) | factor-experience |
 | 因子 standard | factor-standardize | factor-standard-audit | factor-pool-update |
-| 策略 research | strategy / construct / backtest / debug | align (7 层) | experience |
+| 策略 research | strategy / construct / backtest | align (7 层) | experience |
 | 策略 standard | strategy-standardize | strategy-standard-audit | strategy-pool-update |
 | quant_core 自身 | core-improve | core-align | core-archive |
 | 全局脚手架 | scaffold-build | scaffold-audit | scaffold-evolve |
@@ -58,8 +59,13 @@ agent/skills/<domain>/<skill-name>/
 agent/plugins/auto_<domain>/
 ├── commands/<cmd>.md       一个或多个入口指令
 ├── agents/                 (可选) 专属 subagent
+├── .codex-plugin/plugin.json  Codex plugin manifest (由 sync 脚本生成)
 └── marketplace.json        Claude/Codex 自动发现
 ```
+
+顶层发现面:
+- Claude: `.claude-plugin/marketplace.json` + `.claude/skills/` + `.claude/agents/`
+- Codex: `.agents/plugins/marketplace.json` + `agent/plugins/*/.codex-plugin/plugin.json`
 
 ## 三步飞轮判断 (给 agent 自我检查)
 
@@ -84,6 +90,7 @@ agent/plugins/auto_<domain>/
 3. **跨 skill 共享逻辑** → 抽到 `agent/skills/shared/`, 不在多处重复
 4. **plugin 只编排不实现** — 实现在 skill 内, plugin 只组合
 5. **每个 skill 必须有 SKILL.md** — 含: 用途、入口指令、参数、输出、上下游
+6. **Codex 兼容不替换 Claude** — 新增 `.codex-plugin/plugin.json` / `.agents/plugins/marketplace.json` 时, 必须保留原 `commands/` 与 `marketplace.json`
 
 ## 调用约定
 

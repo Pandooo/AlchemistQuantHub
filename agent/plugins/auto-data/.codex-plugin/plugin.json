@@ -1,0 +1,33 @@
+{
+  "name": "auto-data",
+  "version": "1.6.0",
+  "description": "数据模块编排插件 — 6 源 skill (gild/ricequant/ifind/wind/mysteel/gogoal) + 3 数据 skill (matrix-build/align/dq). matrix-build 是 matrix 层唯一总入口 (含转换/检索/提取/反查/形态视图/增量更新). 走 raw → matrix → align/dq 数据飞轮",
+  "author": {
+    "name": "panyue"
+  },
+  "license": "UNLICENSED",
+  "keywords": [
+    "aqh",
+    "quant",
+    "agent",
+    "auto-data"
+  ],
+  "interface": {
+    "displayName": "AQH Auto Data",
+    "shortDescription": "数据模块编排插件 — 6 源 skill (gild/ricequant/ifind/wind/mysteel/gogoal) + 3 数据 skill (matrix-build/align/dq). matrix-build 是 mat",
+    "longDescription": "数据模块编排插件 — 6 源 skill (gild/ricequant/ifind/wind/mysteel/gogoal) + 3 数据 skill (matrix-build/align/dq). matrix-build 是 matrix 层唯一总入口 (含转换/检索/提取/反查/形态视图/增量更新). 走 raw → matrix → align/dq 数据飞轮\n\nCodex 使用本 manifest 发现 AQH 插件; Claude 继续使用同目录 marketplace.json 与 commands/ 入口。",
+    "developerName": "panyue",
+    "category": "Productivity",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "盘点一个数据需求的 cache/matrix/raw 命中情况",
+      "把已确认 raw 数据转换成 matrix"
+    ],
+    "brandColor": "#0F766E"
+  },
+  "skills": "./skills/"
+}

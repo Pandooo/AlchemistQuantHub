@@ -47,8 +47,8 @@ data_env:
 
 | 路径 | 适用场景 | 上游 |
 |------|---------|------|
-| **research_replication** | 研报复现策略, 走完整 5 步流水线 | spec → construct → debug → backtest → align (全 PASS) |
-| **self_research** | 自研策略 (无研报对齐需求), 走 4 步 | spec → construct → debug → backtest (跳过 align) |
+| **research_replication** | 研报复现策略, 走完整 5 步流水线 | spec → construct → backtest → align (全 PASS) |
+| **self_research** | 自研策略 (无研报对齐需求), 走 4 步 | spec → construct → backtest (跳过 align) |
 
 > 与 factor/standard 的 matrix_derived 不同 — 策略不存在"由 matrix 公式直接衍生"短路径, 任何策略都需要至少跑 backtest 验证 NAV.
 

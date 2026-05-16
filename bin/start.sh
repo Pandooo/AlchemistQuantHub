@@ -24,7 +24,7 @@ case "$CMD" in
       cp config/settings.example.yaml config/settings.yaml
       echo "  → 已创建 config/settings.yaml (从 example, 请按需修改)"
     fi
-    # Step 3: 注册 agent 上下文到 .claude / .claude-plugin
+    # Step 3: 注册 agent 上下文到 Claude / Codex 本地发现面
     echo ""
     .venv/bin/python3 bin/sync_agent_context.py
     echo ""
@@ -70,8 +70,7 @@ case "$CMD" in
 
   codex)
     echo "🤖 启动 Codex 终端"
-    # 同步本地 marketplace (M1 后启用)
-    # .venv/bin/python3 bin/sync_agent_context.py
+    .venv/bin/python3 bin/sync_agent_context.py
     codex
     ;;
 
@@ -79,7 +78,7 @@ case "$CMD" in
     cat <<EOF
 用法: bin/start.sh {init|sync|web|claude|codex}
 
-  init    — 环境初始化 (uv sync + 配置生成 + agent 注册到 .claude/.claude-plugin)
+  init    — 环境初始化 (uv sync + 配置生成 + agent 注册到 Claude/Codex)
   sync    — 仅重跑 agent 注册 (不重建 venv)
   web     — 启动 Web 平台 (M3+)
   claude  — 启动 Claude Code 终端

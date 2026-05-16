@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
 from datetime import date
 from pathlib import Path
@@ -32,6 +33,12 @@ def _atomic_write(path: Path, content: str) -> None:
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(content, encoding="utf-8")
     tmp.replace(path)
+
+
+def _sync_agent_context() -> None:
+    sync_script = REPO_ROOT / "bin" / "sync_agent_context.py"
+    if sync_script.exists():
+        subprocess.run([sys.executable, str(sync_script)], cwd=REPO_ROOT, check=False)
 
 
 def build_skill(args: argparse.Namespace) -> int:
@@ -60,6 +67,7 @@ def build_skill(args: argparse.Namespace) -> int:
         print(f"[dry-run] 将创建: {skill_dir}")
         print(f"[dry-run] 将注册: {plugin_dir}/marketplace.json#skills += [{args.name!r}]")
         print(f"[dry-run] 将软链: {plugin_dir}/skills/{args.name}")
+        print("[dry-run] 将同步 Claude/Codex agent context")
         return 0
 
     ctx = {
@@ -101,6 +109,7 @@ def build_skill(args: argparse.Namespace) -> int:
     print(f"[OK] skill 创建: {skill_dir}")
     print(f"[OK] 软链: {link_path} -> {os.readlink(link_path)}")
     print(f"[OK] 注册: {mp_path}#skills")
+    _sync_agent_context()
     print("[next] 跑 /auto-scaffold:audit --check skills 校验")
     return 0
 
@@ -121,7 +130,7 @@ def build_plugin(args: argparse.Namespace) -> int:
     stem = full_name[len("auto-") :]
     if args.dry_run:
         print(f"[dry-run] 将创建 plugin: {plugin_dir}")
-        print(f"[dry-run] 将注册顶层 .claude-plugin/marketplace.json")
+        print(f"[dry-run] 将注册顶层 .claude-plugin/marketplace.json 与 .agents/plugins/marketplace.json")
         return 0
 
     ctx = {
@@ -163,6 +172,7 @@ def build_plugin(args: argparse.Namespace) -> int:
 
     print(f"[OK] plugin 创建: {plugin_dir}")
     print(f"[OK] 顶层注册: {top_mp_path}#plugins")
+    _sync_agent_context()
     return 0
 
 

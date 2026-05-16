@@ -24,8 +24,8 @@
     {
       "name": "auto-factor",
       "source": "./agent/plugins/auto-factor",
-      "description": "因子模块编排插件 — 8 skill (spec/construct/debug/backtest/align/standard/ops/experience) + 2 subagent (auto-data-ops/quant-spec-auditor); 支持 cache→因子→cache 多层依赖 (FactorDependencyGraph 防循环). research_replication 走 spec→construct→debug→backtest→align→standard 6 步, matrix_derived 走 standard 简化分支 (跳过 spec/construct/debug/backtest/align)",
-      "version": "2.4.0"
+      "description": "因子模块编排插件 — 7 skill (spec/construct/backtest/align/standard/ops/experience) + 2 subagent (auto-data-ops/quant-spec-auditor); 支持 cache→因子→cache 多层依赖 (FactorDependencyGraph 防循环). research_replication 走 spec→construct→backtest→align→standard 5 步, matrix_derived 走 standard 简化分支 (跳过 spec/construct/backtest/align)",
+      "version": "2.5.0"
     },
     {
       "name": "auto-literature",
@@ -42,20 +42,20 @@
     {
       "name": "auto-scaffold",
       "source": "./agent/plugins/auto-scaffold",
-      "description": "全局脚手架 + 治理插件 — 3 skill (build/audit/evolve), 三步飞轮闭环. build 统一新建 skill/plugin/factor/strategy/quant_core 子模块, audit 七项健康检查 (P11/SKILL.md/marketplace/池索引/matrix/standard/cache 孤儿), evolve 派生索引重建 + 孤儿归档 + 经验沉淀.",
-      "version": "1.0.0"
-    },
-    {
-      "name": "auto-web",
-      "source": "./agent/plugins/auto-web",
-      "description": "Web 可视化平台管理插件 — 2 skill (chart-build/framework-build). 图表 = 可配置产品 (source_code + visualization + controllers), 框架 = 多图表组合仪表盘. 沙箱执行 Python + 前端 evalVizCode(JS) 双阶段渲染. 预置因子测试框架.",
+      "description": "全局脚手架 + 治理插件 — 4 skill (build/audit/plugin-audit/evolve), 三步飞轮闭环. build 统一新建 skill/plugin/factor/strategy/quant_core 子模块, audit 七项健康检查 (P11/SKILL.md/marketplace/池索引/matrix/standard/cache 孤儿), plugin-audit 14 维度插件工作流审计, evolve 派生索引重建 + 孤儿归档 + 经验沉淀.",
       "version": "1.0.0"
     },
     {
       "name": "auto-strategy",
       "source": "./agent/plugins/auto-strategy",
-      "description": "策略模块编排插件 — 7 skill (spec/construct/debug/backtest/align/standard/experience) + 共享 subagent (auto-data-ops / quant-spec-auditor). 策略层走完整 RQAlphaPlus 风格 strategy.py (init/before_trading/handle_bar/after_trading), 与因子层 adapter 模式分离. research_replication 走完整 5 步, self_research 走 4 步 (跳过 align)",
+      "description": "策略模块编排插件 — 6 skill (spec/construct/backtest/align/standard/experience) + 共享 subagent (auto-data-ops / quant-spec-auditor). 策略层走完整 RQAlphaPlus 风格 strategy.py (init/before_trading/handle_bar/after_trading), 与因子层 adapter 模式分离. research_replication 走完整 5 步, self_research 走 4 步 (跳过 align)",
       "version": "2.0.0"
+    },
+    {
+      "name": "auto-web",
+      "source": "./agent/plugins/auto-web",
+      "description": "Web 可视化平台管理 — 图表/框架构建、执行测试、内容管理",
+      "version": "1.0.0"
     }
   ]
 }

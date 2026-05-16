@@ -1,12 +1,11 @@
 {
   "name": "auto-strategy",
   "version": "2.0.0",
-  "description": "策略模块编排插件 — 7 skill (spec/construct/debug/backtest/align/standard/experience) + 共享 subagent (auto-data-ops / quant-spec-auditor). 策略层走完整 RQAlphaPlus 风格 strategy.py (init/before_trading/handle_bar/after_trading), 与因子层 adapter 模式分离. research_replication 走完整 5 步, self_research 走 4 步 (跳过 align)",
+  "description": "策略模块编排插件 — 6 skill (spec/construct/backtest/align/standard/experience) + 共享 subagent (auto-data-ops / quant-spec-auditor). 策略层走完整 RQAlphaPlus 风格 strategy.py (init/before_trading/handle_bar/after_trading), 与因子层 adapter 模式分离. research_replication 走完整 5 步, self_research 走 4 步 (跳过 align)",
   "commands_dir": "commands",
   "skills": [
     "spec",
     "construct",
-    "debug",
     "backtest",
     "align",
     "standard",
@@ -27,8 +26,8 @@
     "quant_core.runtime"
   ],
   "two_origins": {
-    "research_replication": "走 spec→construct→debug→backtest→align→standard 5 步 (来自研报, 含原文对齐审计)",
-    "self_research": "走 spec→construct→debug→backtest→standard 4 步 (自研, 无研报对齐需求). origin 仅作为 tags.yaml 元数据标记"
+    "research_replication": "走 spec→construct→backtest→align→standard 5 步 (来自研报, 含原文对齐审计)",
+    "self_research": "走 spec→construct→backtest→standard 4 步 (自研, 无研报对齐需求). origin 仅作为 tags.yaml 元数据标记"
   },
   "differs_from_auto_factor": {
     "output": "strategy 输出 NavFrame (完整 NAV / 夏普 / 归因), factor 输出截面分数 + IC/分组",

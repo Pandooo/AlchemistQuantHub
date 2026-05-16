@@ -11,6 +11,7 @@
 ├── README.md             本文档
 ├── commands/{{PLUGIN_STEM}}.md   主入口指令
 ├── skills/               (软链到 agent/skills/<domain>/)
+├── .codex-plugin/plugin.json  Codex manifest (由 sync_agent_context.py 生成)
 └── marketplace.json      Claude/Codex 自动发现
 ```
 

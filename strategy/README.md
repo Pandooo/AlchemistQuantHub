@@ -15,7 +15,7 @@ strategy/
 │   └── <user>/<cat>/<name>/             (cat: timing/rotation/enhancement/active...)
 │       ├── SPEC.md
 │       ├── ALIGN_REPORT.md
-│       ├── rounds/r{N}/{BACKTEST,DEBUG,ALIGN}_REPORT.md + results/ + snapshots/
+│       ├── rounds/r{N}/{BACKTEST,ALIGN}_REPORT.md + results/ + snapshots/
 │       └── exploration/
 │           ├── strategy.py
 │           ├── notebook.ipynb
@@ -38,7 +38,7 @@ strategy/
 
 ```
 SPEC.md  ALIGN_REPORT.md
-rounds/r{N}/{BACKTEST_REPORT, DEBUG_REPORT, ALIGN_REPORT}.md + results/ + snapshots/
+rounds/r{N}/{BACKTEST_REPORT, ALIGN_REPORT}.md + results/ + snapshots/
 exploration/{strategy.py, notebook.ipynb, notes.md}
 ```
 
@@ -56,7 +56,7 @@ MANIFEST.json      core_version + 引擎 (rqalpha) + 来源 + 审核
 
 | 步骤 | research | standard |
 |------|---------|---------|
-| forward | strategy / construct / backtest / debug | strategy-standardize |
+| forward | strategy / construct / backtest | strategy-standardize |
 | align | align (7 层审计) | strategy-standard-audit |
 | backward | experience | strategy-pool-update |
 

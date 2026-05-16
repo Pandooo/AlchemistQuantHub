@@ -1,0 +1,33 @@
+{
+  "name": "auto-web",
+  "version": "1.0.0",
+  "description": "Web 可视化平台管理 — 图表/框架构建、执行测试、内容管理",
+  "author": {
+    "name": "panyue"
+  },
+  "license": "UNLICENSED",
+  "keywords": [
+    "aqh",
+    "quant",
+    "agent",
+    "auto-web"
+  ],
+  "interface": {
+    "displayName": "AQH Auto Web",
+    "shortDescription": "Web 可视化平台管理 — 图表/框架构建、执行测试、内容管理",
+    "longDescription": "Web 可视化平台管理 — 图表/框架构建、执行测试、内容管理\n\nCodex 使用本 manifest 发现 AQH 插件; Claude 继续使用同目录 marketplace.json 与 commands/ 入口。",
+    "developerName": "panyue",
+    "category": "Productivity",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "创建一个 AQH Web 图表产品",
+      "组装一个可视化 dashboard 框架"
+    ],
+    "brandColor": "#0F766E"
+  },
+  "skills": "./skills/"
+}

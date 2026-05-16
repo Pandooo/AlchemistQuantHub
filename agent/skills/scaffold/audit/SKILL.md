@@ -29,7 +29,7 @@ skip-allowed: false
 |---|-------|---------|------|
 | 1 | **P11 独立性** | 项目内零外部仓库 import / sys.path / symlink | grep `from anyalpha\|from XX_AAQ\|sys.path.append.*\.\.\./` |
 | 2 | **SKILL.md 全覆盖** | 每个 `agent/skills/<domain>/<name>/` 都有 SKILL.md + frontmatter 必填字段齐 | yaml.safe_load + schema 校验 |
-| 3 | **marketplace.json schema** | 顶层 + 每 plugin 的 marketplace.json 字段齐 (name/version/description/commands_dir) | jsonschema |
+| 3 | **marketplace / manifest schema** | Claude 顶层 + 每 plugin 的 marketplace.json; Codex 顶层 + `.codex-plugin/plugin.json` 字段齐 | jsonschema |
 | 4 | **factor/strategy 发现索引 ↔ 目录** | factor 走 `FactorRegistry().discover()`, strategy 走目录扫盘, 与实际 research/standard 目录一致 | os.scandir + registry API |
 | 5 | **matrix CATALOG ↔ 文件** | `.data/matrix/CATALOG.md` 列出的 matrix 与实际 `.parquet + .md` 一一对应, 且 .md 4 节强制 | shared/lineage 校验 |
 | 6 | **standard 包完整性** | factor standard 必备 `factor.py + MANIFEST.json`; strategy standard 必备 `strategy.py + SPEC.md + tags.yaml + metrics.json + MANIFEST.json`; 如 MANIFEST 声明 sha256 则校验一致 | hashlib |
@@ -91,7 +91,7 @@ PATTERNS = [
 - frontmatter 必填: `name / description / argument-hint / allowed-tools / phase / depends-on / produces`
 - `produces` 必须为 list (不允许字符串)
 
-### 3.3 marketplace.json schema
+### 3.3 marketplace / manifest schema
 
 ```json
 {
@@ -108,6 +108,11 @@ PATTERNS = [
 ```
 
 顶层 `.claude-plugin/marketplace.json` 额外校验 `plugins[].source` 路径存在.
+Codex 侧额外校验:
+- 顶层 `.agents/plugins/marketplace.json` 存在
+- `plugins[].source.source == "local"` 且 `plugins[].source.path` 指向 `agent/plugins/<name>`
+- `plugins[].policy.installation` / `plugins[].policy.authentication` / `category` 字段齐
+- 每个 plugin 有 `.codex-plugin/plugin.json`, 且 `name/version/description/interface` 字段齐
 
 ### 3.4 池索引 ↔ 目录
 

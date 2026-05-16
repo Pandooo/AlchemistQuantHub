@@ -1,0 +1,33 @@
+{
+  "name": "auto-compute",
+  "version": "1.0.0",
+  "description": "云计算流程总控插件 — 1 skill (featurize); 把因子/策略代码 + 数据打包, 同步到 Featurize 云 GPU 平台远程执行, 回收结果. 触发: construct §2.3 Level 3 / debug §2.2 总耗时 > 2.5h 时路由到本插件",
+  "author": {
+    "name": "panyue"
+  },
+  "license": "UNLICENSED",
+  "keywords": [
+    "aqh",
+    "quant",
+    "agent",
+    "auto-compute"
+  ],
+  "interface": {
+    "displayName": "AQH Auto Compute",
+    "shortDescription": "云计算流程总控插件 — 1 skill (featurize); 把因子/策略代码 + 数据打包, 同步到 Featurize 云 GPU 平台远程执行, 回收结果. 触发: construct §2.3 Level 3 / debug §",
+    "longDescription": "云计算流程总控插件 — 1 skill (featurize); 把因子/策略代码 + 数据打包, 同步到 Featurize 云 GPU 平台远程执行, 回收结果. 触发: construct §2.3 Level 3 / debug §2.2 总耗时 > 2.5h 时路由到本插件\n\nCodex 使用本 manifest 发现 AQH 插件; Claude 继续使用同目录 marketplace.json 与 commands/ 入口。",
+    "developerName": "panyue",
+    "category": "Productivity",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "判断这次因子回测是否需要上云跑",
+      "打包当前研究任务到 Featurize"
+    ],
+    "brandColor": "#0F766E"
+  },
+  "skills": "./skills/"
+}
