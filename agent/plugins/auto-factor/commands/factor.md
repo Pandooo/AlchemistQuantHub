@@ -109,6 +109,18 @@ factors:
 
 ### Step 1: 扫描因子状态 (重建 catalog.yaml)
 
+**首选: 调脚本一键重建** (P2 派生原则, 不手维护 catalog.yaml):
+
+```bash
+.venv/bin/python3 agent/plugins/auto-factor/skills/factor/scripts/rebuild_catalog.py
+```
+
+脚本扫 `factor/research/*/SPEC.md` (header) + `rounds/r*/_metadata.json` 派生 catalog. 主 agent 仅在以下情况手工 Edit catalog.yaml:
+- 需要在 `data_readiness` / `known_gaps` / `spec_v0X_resolved` 等**派生外的人工注解字段**追加业务上下文
+- 派生失效时 (e.g. _metadata.json 缺字段), 用 Edit 临时补丁后修复 _metadata 再 rebuild
+
+**次选: 主 agent 自主扫盘** (脚本未覆盖场景):
+
 调 `quant_core.factor.FactorRegistry().discover(refresh=True).list_factors()` 获取所有因子 FactorEntry (含 factor_code / source / user / path / factor_cls), 然后对每个 research 因子检测以下产物 + 写入 `factor/research/catalog.yaml`:
 
 | 阶段 | 完成标志 | 说明 |

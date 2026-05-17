@@ -434,6 +434,54 @@ gateway cron (每日 21:00)
 
 ---
 
+## §7.5 matrix 事实回写 (★ standard 阶段专属步骤)
+
+### 7.5.1 为什么在 standard 时机做
+
+因子复现过程 (r1 → r{N}) 会通过 SPEC §5 数据合约 / ALIGN_REPORT [DATA] 归因 / Task C subagent 验证, **沉淀出可上升为 matrix 级的"通用事实"**:
+
+- 数据约定 (positive): bar 时间戳约定 / 字段单位 / 切片维度语义 (e.g. `con_year=base_year` 含义) / 复权口径
+- 数据限制 (negative): 不能跨午休 rolling / NaN 不参与 / 衍生字段精度损失 / 历史回填限制 / sparse_ffill 边界
+
+这些事实**在 r1 / r2 早期可能翻盘**, 但因子达 standard 时已被多轮 align 交叉验证, 适合此时上升为 matrix 元数据 (供后续因子复用)。
+
+### 7.5.2 执行步骤
+
+standardize.py 完稿、verify_standard.py PASS 后, 主 agent 显式做一次 **事实抽取 review** (脚本不自动做, 避免主观抽取错误):
+
+1. **来源材料** (主 agent 通读):
+   - `factor/research/{user}/{name}/SPEC.md` §5 数据合约 + §3.X 公式描述中的隐式语义
+   - 所有轮次的 `rounds/r*/ALIGN_REPORT.md` §3.2 数据合约复审 + [DATA] 归因
+   - 任何 Task C subagent 验证笔记 (如有)
+
+2. **抽取**: 主 agent 把"事实"分两类:
+
+   | 类型 | 抽取标准 | 沉淀目的 |
+   |------|---------|---------|
+   | **通用事实 (matrix-level)** | 不依赖本因子, 对该 matrix 任何消费者都成立 | 写入 matrix `.md` |
+   | **因子特定假设 (factor-level)** | 仅在本因子 SPEC 语境下成立 (e.g. 容忍 ±X% / 仅做 m=60 窗口测试) | 留 SPEC, 不上升 |
+
+3. **AskUser 确认**: 每条候选通用事实, 用 AskUserQuestion 询问是否上升为 matrix 级 (避免主观误判)。模板:
+
+   > "[matrix={matrix_name}] 候选事实: {one_line_fact}; 来源: {SPEC §X / ALIGN_REPORT r{N} §Y / Task C}。建议 (a) 上升为 matrix `.md` 的「已知约定/已知限制」章节 / (b) 留在 SPEC / (c) 跳过 (不重要)"
+
+4. **写入**: 用户选 (a) 后, Edit matrix `.md` (`.data/matrix/{matrix_name}.md`):
+   - 章节: `## 已知约定` (positive 语义) + `## 已知限制` (negative 提醒)
+   - 来源标注格式: `[来源: factor/standard/{cat}/{name}/v{N}, {date}]`
+   - 多因子贡献时**追加而非覆盖** (同一事实多次贡献 → 合并 + 标注多源)
+
+### 7.5.3 范围约束
+
+- ★ **只回写有"复用价值"的事实**: 即"下一个消费该 matrix 的因子会受益"
+- 不回写: 因子私有调参 / 单测假设 / 临时占位
+- 不回写: SPEC §0 (来源摘录) / SPEC §3 (公式实现) — 这些是因子领域而非 matrix 领域
+
+### 7.5.4 历史教训 (作为本步骤的反面验证)
+
+- UMR2.0 r3 阶段 Task C 验证了 `manual_cn_eq_stock_quote_1m_*` 的 bar 时间戳=开始时刻 + 上下午分段聚合, 这两条是**通用 matrix 事实**, 应在 standard 阶段写入该 matrix `.md` 供后续 1min 因子复用 — 否则下一个因子开发者会从零重新验证
+
+---
+
 ## §8 验证与编目 (verify_standard.py 契约检查)
 
 ```bash
@@ -488,12 +536,77 @@ factors:
 
 ---
 
+## §9.5 matrix 事实回写 (★ standard 阶段专有, 强制评估)
+
+### 9.5.1 时机
+
+`verify_standard.py` PASS 后、§10 路由询问前, 必须评估本次因子是否产生**通用 matrix 事实** (matrix 元数据级别的新约定/限制), 上升回写到 `.data/matrix/<matrix_name>.md` 而不是只留在因子 SPEC 局部.
+
+### 9.5.2 为什么 standard 阶段做 (而非 spec / construct / backtest)
+
+- **事实已稳定**: 因子已达复现极限, 经历 r1→r{N} 多轮交叉验证, 不会再翻盘
+- **agent 已综合**: 主 agent 已 review SPEC §5 数据合约 + 所有 ALIGN_REPORT [DATA] 归因 + Task C 验证结果, 能区分"通用事实 (matrix 语义)" 与 "因子特定假设 (留 SPEC)"
+- **避免污染**: spec/construct/backtest 阶段事实仍可能修正, 回写过早会污染 matrix 元数据 (下个因子被误导)
+
+### 9.5.3 候选事实抽取来源
+
+| 来源 | 抽取重点 |
+|---|---|
+| **Task C 验证结果** (subagent 派出过的) | 任何"matrix 字段语义" 级别的验证 (e.g. 1min bar=开始时刻 / 上下午分段 / NaN 处理约定) — 必上升 |
+| **SPEC §5 数据合约** 中的"切片字段"补充说明 (e.g. `con_year=base_year`) | 该字段语义是否多因子都会用到? 是 → 上升 |
+| **ALIGN_REPORT [DATA] 归因** (r1~r{N} 累计) | 数据源口径差异 (e.g. gild 大单阈值 30-100w vs wind 20-100w / ricequant symbol 后缀) — 应作"已知限制"上升 |
+| **factor.py 关键代码注释** | `# adj_factor 必复权 / # symbol strip suffix / # session split` 这种"踩坑后写的注释" — 应作"使用约束"上升 |
+
+### 9.5.4 写入位置
+
+修改 `.data/matrix/<matrix_name>.md` (4 节强制结构) 的第 4 节"使用限制"扩为两栏:
+
+```markdown
+## 4. 使用限制
+
+### 已知约定 (positive — 字段语义/数据组织约定)
+- [来源: factor/standard/other/umr_composite/v1, 2026-05-17] 1min bar 时间戳 = bar 开始时刻 (9:30 bar 覆盖 [9:30, 9:31))
+- [来源: ...] 9:30 bar 已合并集合竞价成交量, 总 bar 数 241/日 (9:30-11:30 共 121 + 13:01-15:00 共 120)
+- ...
+
+### 已知限制 (negative — 消费时不能做的事)
+- [来源: factor/standard/other/umr_composite/v1, 2026-05-17] 聚合 5min/10min 时不能直接 rolling 全天, 必须上下午分段 (午休 11:30-13:01 中断); 下午起算 13:01 (非 13:00)
+- [来源: ...] 该 matrix 按年分块, 跨年读取需手动拼接 (FactorRunner Dependency intraday_1min=True 自动处理 glob)
+- ...
+```
+
+**字段说明**:
+- 每条事实标 `[来源: factor/standard/<cat>/<name>/v{N}, YYYY-MM-DD]` — 可追溯
+- 多个因子贡献同一事实 → 追加来源不覆盖 (累加历史贡献者)
+- 后续因子若**否定**老事实 → 在该行追加 `[修正 by ...: 实际为 X]` 而非删除老条目
+
+### 9.5.5 执行协议
+
+主 agent 在 §9.5 评估时:
+
+1. **抽取候选事实清单** (从 4 个来源 grep + 综合, 输出 markdown 待选项列表)
+2. **AskUserQuestion 逐条裁决**: "本条事实是否上升为 matrix `<name>` 级? 是/否/降级到 SPEC"
+   - 是 → Edit 对应 matrix .md
+   - 否 → 留在 SPEC, 不动 matrix
+   - 降级 → 已在 SPEC, 无需操作
+3. **批量评估**: 若候选 ≥ 5 条, 走"一次性 AskUser 多选"减少打断
+4. **0 候选**: 跳过, 直接进 §10
+
+### 9.5.6 边界 (不做事)
+
+- 不写"因子特定假设" (e.g. UMR_COMPOSITE 自己用 d=10 / m=60) — 这只对本因子有意义
+- 不重写 matrix 的现有 1-3 节 (来源/字段表/分区方式) — 那是 matrix-build skill 维护的
+- 不主动修 matrix .md 的其他字段 — 仅 append 第 4 节"使用限制"两栏
+
+---
+
 ## §10 下一步路由 (旁路由并行触发)
 
-标准化完成 (`verify_standard.py` PASS) 后, 立即用 AskUserQuestion 询问:
+标准化完成 (`verify_standard.py` PASS) + §9.5 matrix 事实回写评估完后, 立即用 AskUserQuestion 询问:
 
 ```
 标准化完成. v{N} 已落 factor/standard/<cat>/<name>/.
+matrix 事实回写 (§9.5): N 条候选 → M 条已 append 到 matrix .md
 后续两条旁路由可并行进行:
 
 [1] 经验沉淀 — 把本次研究/标准化的成功/失败/理论经验写入 .data/experience/factor/{user}/
@@ -511,7 +624,7 @@ C) 选择性执行 (请指定)
 D) 全部跳过
 ```
 
-> **禁止**: standardize.py 完成后直接结束对话. 必须引导用户走两条旁路由.
+> **禁止**: standardize.py 完成后跳过 §9.5 matrix 事实回写直接路由 §10 旁路由. 必须评估并打印结果 (无候选也要打印 "§9.5: 0 候选, 跳过").
 
 ---
 
