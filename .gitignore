@@ -11,6 +11,7 @@ env/
 *.egg
 build/
 dist/
+tmp/
 
 # 例外: scaffold/build 是 skill 目录, 非 Python build 产物
 !agent/skills/scaffold/build/
@@ -76,3 +77,6 @@ factor/research/*
 # hf_tech_factor 研究目录 (本地保留, 不入 git)
 factor/research/panyue/hf_tech_factor/
 .web_cache/
+
+# CC Hooks 运行时状态文件 (不入 git, .gitkeep 保留目录)
+agent/gateway/cc_hooks/.state/*.json

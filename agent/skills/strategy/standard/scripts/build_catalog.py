@@ -20,8 +20,8 @@ STANDARD_ROOT = ROOT / "strategy" / "standard"
 CATALOG_PATH = STANDARD_ROOT / "catalog.yaml"
 
 
-def collect_factors() -> list[dict]:
-    factors = []
+def collect_strategies() -> list[dict]:
+    strategies = []
     for v_dir in STANDARD_ROOT.rglob("v*"):
         if not v_dir.is_dir() or not v_dir.name.startswith("v") or not v_dir.name[1:].isdigit():
             continue
@@ -36,7 +36,7 @@ def collect_factors() -> list[dict]:
 
         summary = metrics.get("summary", {}) if isinstance(metrics, dict) else {}
         entry = {
-            "factor_code": manifest.get("factor_code", ""),
+            "strategy_code": manifest.get("strategy_code", manifest.get("factor_code", "")),
             "name": v_dir.parent.name,
             "category": tags.get("category", v_dir.parent.parent.name),
             "version": v_dir.name,
@@ -47,11 +47,11 @@ def collect_factors() -> list[dict]:
             "audited_at": manifest.get("migrated_at", "").split("T")[0] if "T" in manifest.get("migrated_at", "") else None,
             "metrics_summary": {
                 k: v for k, v in summary.items()
-                if k in ("avg_window_ic", "annualized_icir", "long_short_total_return", "sharpe", "max_drawdown")
+                if k in ("annualized_return", "sharpe", "max_drawdown", "calmar", "win_rate_monthly")
             },
         }
-        factors.append(entry)
-    return sorted(factors, key=lambda f: (f["category"], f["name"], f["version"]))
+        strategies.append(entry)
+    return sorted(strategies, key=lambda s: (s["category"], s["name"], s["version"]))
 
 
 def main() -> int:
@@ -60,18 +60,18 @@ def main() -> int:
     parser.add_argument("--json", action="store_true", help="额外输出 JSON 摘要")
     args = parser.parse_args()
 
-    factors = collect_factors()
+    strategies = collect_strategies()
     new_catalog = {
         "schema_version": "1.0.0",
         "generated_at": date.today().isoformat(),
-        "factors": factors,
+        "strategies": strategies,
     }
 
     if args.check:
         if CATALOG_PATH.exists():
             old = yaml.safe_load(CATALOG_PATH.read_text(encoding="utf-8")) or {}
-            if old.get("factors") == factors:
-                print(f"✅ catalog.yaml 已最新 ({len(factors)} 因子)")
+            if old.get("strategies") == strategies:
+                print(f"✅ catalog.yaml 已最新 ({len(strategies)} 策略)")
                 return 0
             print(f"⚠️  catalog.yaml 与扫描结果不一致, 跑无 --check 重建")
             return 1
@@ -82,7 +82,7 @@ def main() -> int:
         yaml.safe_dump(new_catalog, allow_unicode=True, sort_keys=False),
         encoding="utf-8",
     )
-    print(f"✅ catalog.yaml 已重建 ({len(factors)} 因子)")
+    print(f"✅ catalog.yaml 已重建 ({len(strategies)} 策略)")
     if args.json:
         print(json.dumps(new_catalog, ensure_ascii=False, indent=2))
     return 0

@@ -298,6 +298,11 @@ def _run_sanity(result, qc: dict, factor_dir: Path, horizons: tuple[int, ...]) -
     md_text = render_markdown_section(report)
     qc["checks"]["suspect"] = report.get("has_suspect", False)
     qc["checks"]["suspect_breaches"] = report.get("suspect_breaches", [])
+    # 新增 hard/soft 拆分字段
+    qc["checks"]["has_hard_suspect"] = report.get("has_hard_suspect", False)
+    qc["checks"]["has_soft_suspect"] = report.get("has_soft_suspect", False)
+    qc["checks"]["hard_breaches"] = report.get("hard_breaches", [])
+    qc["checks"]["soft_breaches"] = report.get("soft_breaches", [])
     (factor_dir / "factor_quick_check.json").write_text(
         json.dumps(qc, ensure_ascii=False, indent=2, default=str)
     )
@@ -860,12 +865,26 @@ def _render_round_report(
         "## §3 业务嗅探",
         "",
     ]
-    if suspect_rows:
-        lines.append(f"- SUSPECT: {len(suspect_rows)} 个")
-        for row in suspect_rows:
-            lines.append(f"- {row['factor_code']}: {row.get('suspect_breaches', [])}")
+    hard_rows = [r for r in summaries if r.get("has_hard_suspect")]
+    soft_rows = [r for r in summaries if r.get("has_soft_suspect") and not r.get("has_hard_suspect")]
+    if hard_rows or soft_rows:
+        lines.append(f"- 共 {len(hard_rows)} 个 HARD (实质 bug 信号) / {len(soft_rows)} 个 SOFT (high-IC 因子常态)")
+        lines.append("")
+        if hard_rows:
+            lines.append("### 硬异常 (HARD) — 必须修代码或证伪")
+            lines.append("")
+            for row in hard_rows:
+                lines.append(f"- **{row['factor_code']}**: {row.get('hard_breaches') or row.get('suspect_breaches', [])}")
+            lines.append("")
+        if soft_rows:
+            lines.append("### 软提示 (SOFT) — 排查无实质 bug 后可 audit_status=suspect_overridden 覆盖")
+            lines.append("")
+            for row in soft_rows:
+                lines.append(f"- **{row['factor_code']}**: {row.get('soft_breaches') or row.get('suspect_breaches', [])}")
+            lines.append("")
     else:
         lines.append("- 未触发 SUSPECT")
+        lines.append("")
     lines += [
         "",
         "## §4 策略复现结果",
@@ -904,8 +923,10 @@ def _render_round_report(
         "## §5 下一步",
         "",
     ]
-    if suspect_rows:
-        lines.append("- 先排查 SUSPECT 因子，再进入 standard。")
+    if hard_rows:
+        lines.append("- 含硬异常 (HARD): 必须先修代码或证伪后再进入 align/standard。")
+    elif soft_rows:
+        lines.append("- 仅含软提示 (SOFT): 跑 align(full) 验证 IC 容忍 + 单调性 + 0 [CODE] bug 后, audit_status=suspect_overridden 可进 standard。")
     elif strategy_phase == "failed":
         lines.append("- Phase B 策略复现失败，先修 strategy.py 或 run 参数。")
     else:
@@ -918,8 +939,13 @@ def make_on_factor_done(
     round_dir: Path, horizons: tuple[int, ...],
     start: str, end: str, n_groups: int,
     summaries: list[dict],
+    progress_state: dict | None = None,
 ):
-    """构造 on_factor_done 闭包, 供 run_many 回调."""
+    """构造 on_factor_done 闭包, 供 run_many 回调.
+
+    progress_state: 若非 None, 应含 {file: Path, total: int, started_at: str};
+    每个因子完成后写入 file 一份 JSON 快照供主 agent polling.
+    """
 
     def on_factor_done(cls, result):
         fc = cls.factor_code
@@ -947,16 +973,53 @@ def make_on_factor_done(
             "ls_sharpe": s["long_short_sharpe"],
             "ls_max_dd": s["long_short_max_drawdown"],
             "suspect": qc["checks"]["suspect"],
+            "has_hard_suspect": qc["checks"].get("has_hard_suspect", False),
+            "has_soft_suspect": qc["checks"].get("has_soft_suspect", False),
+            "hard_breaches": qc["checks"].get("hard_breaches", []),
+            "soft_breaches": qc["checks"].get("soft_breaches", []),
             "suspect_breaches": qc["checks"]["suspect_breaches"],
         }
         summaries.append(row)
         elapsed = time.time() - t0
-        flag = "SUSPECT" if row["suspect"] else "OK"
+        if row["has_hard_suspect"]:
+            flag = "HARD"
+        elif row["has_soft_suspect"]:
+            flag = "SOFT"
+        else:
+            flag = "OK"
         _info(
             f"  {flag:7} {fc:35} "
             f"ic={row['ic_mean']:+.3f} icir={row['icir']:+.2f} "
             f"ls={row['ls_ann']:+.3f} (post {elapsed:.1f}s)"
         )
+
+        # 进度文件写入 (供主 agent polling)
+        if progress_state is not None and progress_state.get("file"):
+            progress_state["done"].append({
+                "factor_code": fc,
+                "flag": flag,
+                "ic_mean": row["ic_mean"],
+                "icir": row["icir"],
+                "ls_ann": row["ls_ann"],
+                "elapsed_sec": round(elapsed, 1),
+            })
+            snapshot = {
+                "started_at": progress_state["started_at"],
+                "updated_at": datetime.now().isoformat(timespec="seconds"),
+                "round_dir": str(round_dir),
+                "total": progress_state["total"],
+                "done_count": len(progress_state["done"]),
+                "remaining": progress_state["total"] - len(progress_state["done"]),
+                "horizons_main": horizons[0],
+                "done": progress_state["done"],
+                "finished": False,
+            }
+            try:
+                progress_state["file"].write_text(
+                    json.dumps(snapshot, ensure_ascii=False, indent=2)
+                )
+            except Exception as e:  # noqa: BLE001
+                _info(f"  progress 写入失败: {e}")
 
     return on_factor_done
 
@@ -980,6 +1043,7 @@ def main() -> int:
     ap.add_argument("--factor-name", default="", help="因子名 (空则从路径推断)")
     ap.add_argument("--stage", default="research", choices=["research", "standard"])
     ap.add_argument("--filter", default="", help="只跑 factor_code 含此子串的因子")
+    ap.add_argument("--progress-file", default="", help="进度 JSON 文件路径; 每完成一个 Factor 写一次, 主 agent 可 polling 该文件查询进度 (字段: started_at/total/done/current/finished/horizons_main_ic)")
     args = ap.parse_args()
 
     factor_py = Path(args.factor_py).resolve()
@@ -1025,7 +1089,25 @@ def main() -> int:
         _info(f"  - {cls.__name__:25s} code={cls.factor_code:35s} origin={getattr(cls, 'origin', '?')}")
 
     summaries: list[dict] = []
-    callback = make_on_factor_done(round_dir, horizons, start, end, args.n_groups, summaries)
+    progress_state = None
+    if args.progress_file:
+        progress_state = {
+            "file": Path(args.progress_file).resolve(),
+            "total": len(classes),
+            "started_at": datetime.now().isoformat(timespec="seconds"),
+            "done": [],
+        }
+        # 初始化进度文件 (factor agent 启动后就有内容)
+        progress_state["file"].parent.mkdir(parents=True, exist_ok=True)
+        progress_state["file"].write_text(json.dumps({
+            "started_at": progress_state["started_at"],
+            "total": len(classes),
+            "done_count": 0,
+            "remaining": len(classes),
+            "done": [],
+            "finished": False,
+        }, ensure_ascii=False, indent=2))
+    callback = make_on_factor_done(round_dir, horizons, start, end, args.n_groups, summaries, progress_state)
 
     runner = FactorRunner(user=user, factor_name=factor_name)
 
@@ -1078,6 +1160,30 @@ def main() -> int:
         suspect_breaches=[r["factor_code"] for r in summaries if r["suspect"]],
     )
     _info(f"已更新 _metadata.json (suspect: {suspect_count}/{len(summaries)})")
+
+    # 进度文件 finished=True 标记 (供主 agent 最终 poll 确认)
+    if progress_state is not None and progress_state.get("file"):
+        try:
+            final_snapshot = {
+                "started_at": progress_state["started_at"],
+                "finished_at": datetime.now().isoformat(timespec="seconds"),
+                "round_dir": str(round_dir),
+                "total": progress_state["total"],
+                "done_count": len(progress_state["done"]),
+                "remaining": 0,
+                "horizons_main": horizons[0],
+                "done": progress_state["done"],
+                "finished": True,
+                "strategy_phase": strategy_phase,
+                "suspect_count": suspect_count,
+                "exit_code": 1 if strategy_failed else 0,
+            }
+            progress_state["file"].write_text(
+                json.dumps(final_snapshot, ensure_ascii=False, indent=2)
+            )
+        except Exception as e:  # noqa: BLE001
+            _info(f"  progress 最终写入失败: {e}")
+
     _info(
         f"=== 完成: {len(results)} factors, {suspect_count} SUSPECT, "
         f"Phase B={strategy_phase} ==="

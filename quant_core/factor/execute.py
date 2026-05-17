@@ -253,8 +253,10 @@ def _execute_basefactor(
             values_df = loader(dep.field).copy()
             anchor_df = pit_adapter.get_matrix(dep.pit_anchor, warn_stale=False)
             resampled = asof_resample_to_daily(values_df, anchor_df, target_calendar)
+            # ★ index 必须截到 'YYYY-MM-DD' 10 字符与 daily deps (经 _normalize_date_index 处理) 一致;
+            # 否则 _build_window_data 用 10 字符 dates query 19 字符 index 会 KeyError.
             resampled.index = pd.Index(
-                [str(v) for v in resampled.index], name="date"
+                [str(v)[:10] for v in resampled.index], name="date"
             )
             resampled.columns = pd.Index(
                 [str(v) for v in resampled.columns], name="symbol"

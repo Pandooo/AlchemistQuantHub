@@ -46,6 +46,24 @@ skip-allowed: true                          # 无原始报告时自动跳过
 
 spec-only 模式按 SPEC 章节 §0-§6 拆分多个独立 `quant-spec-auditor` subagent **并行审计**, 主进程持研报 + SPEC + subagent 结果做综合复审. 协议详情见 `references/reinforced_audit_protocol.md`. full 模式不走 subagent 并行, 沿用线性工作流.
 
+### §2.2 full 模式 r{N>1} 上轮 ALIGN_REPORT 复制起步 (减重复写作)
+
+**触发**: full 模式启动时, 检测 `rounds/r{N-1}/ALIGN_REPORT.md` 是否存在.
+
+**协议**:
+1. **存在** → 自动 `cp rounds/r{N-1}/ALIGN_REPORT.md rounds/r{N}/ALIGN_REPORT.md` 作为起点 (不修改 r{N-1})
+2. 主 agent 进入"diff 模式" — 重点改写以下章节, 而非从零生成:
+   - §3.1 锚点对照表: 在已有表后追加"r{N} vs r{N-1}" 增量列
+   - §3.6 per-anchor 偏差审计: 对**变化的锚点**更新, 不变的保留
+   - §7 综合结论: 重写"3 轮收敛轨迹" (如 r{N-1} 已写) 或加 r{N} 行
+   - §8 下一步路由: 完全重写 (基于 r{N} 实际结果)
+3. **不存在** (r1 或首次 full) → 走完整模板 `templates/align_report.md` 生成
+4. **r{N-1} 是 spec-only 模式** (`factor/research/{user}/{name}/ALIGN_REPORT.md` 而非 rounds 内) → 仍走完整模板, spec-only 报告结构不同, 不复制
+
+**理由**: align(full) 报告通常 70-80% 结构稳定 (§4 SPEC 审计 / §5 引擎合规 / §6 经验启示), 只有 §3 数值锚点 + §7 结论 + §8 路由是 round-specific. 复制保留上轮 agent 的"思考结构", 改写时自然聚焦增量差异, 避免每轮从零重写浪费上下文。
+
+**警示**: 复制不是"懒人模式" — 主 agent 必须**逐章节通读**已复制的内容, 确认仍适用 r{N}; 不适用的章节明确删/改, 不能 silently 沿用。
+
 SPEC §2.8 (matrix-derived 因子声明, 条件触发) 存在时, 派发额外 subagent 审计:
 - §2.8 列出的 matrix_derived 因子是否在 factor.py 中存在 (factor_code 匹配)
 - 公式与原文吻合 (如有原文支撑)

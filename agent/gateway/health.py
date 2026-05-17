@@ -134,13 +134,42 @@ class HealthChecker:
         """获取所有已知终端的健康状态。"""
         return {tid: self.get_terminal_health(tid) for tid in self._last_activity}
 
+    def check_cc_state(self) -> dict:
+        """读取 cc_hooks/.state/ 获取 CC 会话状态汇总 (独立于 pty_manager)。"""
+        if not _HOOKS_STATE_DIR.exists():
+            return {"sessions": [], "waiting": 0, "stopped": 0}
+
+        sessions: list[dict] = []
+        waiting = 0
+        stopped = 0
+
+        for f in _HOOKS_STATE_DIR.glob("pid_*.json"):
+            try:
+                data = json.loads(f.read_text(encoding="utf-8"))
+                sessions.append(data)
+                if data.get("waiting_for_user"):
+                    waiting += 1
+            except Exception:
+                continue
+
+        for _ in _HOOKS_STATE_DIR.glob("stopped_*.json"):
+            stopped += 1
+
+        return {"sessions": sessions, "waiting": waiting, "stopped": stopped}
+
     def _get_hook_context(self, terminal_id: str) -> dict:
         """读取 CC Hooks 状态文件, 判断是否在等待用户输入。"""
-        state_file = _HOOKS_STATE_DIR / f"{terminal_id}.json"
-        if not state_file.exists():
+        if not _HOOKS_STATE_DIR.exists():
             return {}
-        try:
-            data = json.loads(state_file.read_text(encoding="utf-8"))
-            return data
-        except Exception:
-            return {}
+        # 扫描所有 pid_*.json, 找最近的 waiting_for_user 上下文
+        waiting_contexts: list[dict] = []
+        for f in _HOOKS_STATE_DIR.glob("pid_*.json"):
+            try:
+                data = json.loads(f.read_text(encoding="utf-8"))
+                if data.get("waiting_for_user"):
+                    waiting_contexts.append(data)
+            except Exception:
+                continue
+        if waiting_contexts:
+            return max(waiting_contexts, key=lambda c: c.get("updated_at", ""))
+        return {}

@@ -25,11 +25,11 @@ EXAMPLE_CONFIG = PROJECT_ROOT / "config" / "settings.example.yaml"
 
 
 def load_gateway_config() -> dict:
-    """从 config/settings.yaml 读 gateway 子节; 缺则用 example."""
+    """从 config/settings.yaml 读 agent.gateway 子节; 缺则用 example."""
     for cfg_path in (DEFAULT_CONFIG, EXAMPLE_CONFIG):
         if cfg_path.exists():
             data = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
-            return data.get("gateway", {})
+            return data.get("agent", {}).get("gateway", {})
     return {}
 
 

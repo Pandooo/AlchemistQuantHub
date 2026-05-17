@@ -51,12 +51,12 @@ from quant_core.factor import (
 # SPEC §4 预期表关键词 → metric 名映射 + 单位
 EXPECT_PATTERNS = [
     # (label_pattern, metric_key, value_extractor)
-    (r"预期\s*IC\s*均值", "ic_mean_pct", r"([+-]?\d+\.?\d*)\s*%?\s*[~～-]\s*([+-]?\d+\.?\d*)\s*%"),
+    (r"预期\s*IC(?![_\s]*IR)", "ic_mean_pct", r"([+-]?\d+\.?\d*)\s*%?\s*[~～-]\s*([+-]?\d+\.?\d*)\s*%"),
     (r"预期\s*IC[_\s]*IR", "ic_ir", r"([+-]?\d+\.?\d*)\s*[~～-]\s*([+-]?\d+\.?\d*)"),
-    (r"预期\s*多空\s*年化", "ls_ann_pct", r"([+-]?\d+\.?\d*)\s*%?\s*[~～-]\s*([+-]?\d+\.?\d*)\s*%"),
-    (r"预期\s*多空\s*Sharpe", "ls_sharpe", r"([+-]?\d+\.?\d*)\s*[~～-]\s*([+-]?\d+\.?\d*)"),
-    (r"预期\s*最大回撤", "max_dd_pct", r"([+-]?\d+\.?\d*)\s*%?\s*[~～-]\s*([+-]?\d+\.?\d*)\s*%"),
-    (r"预期\s*多头\s*年化超额", "long_excess_pct", r"([+-]?\d+\.?\d*)\s*%?\s*[~～-]\s*([+-]?\d+\.?\d*)\s*%"),
+    (r"多空\s*年化", "ls_ann_pct", r"([+-]?\d+\.?\d*)\s*%?\s*[~～-]\s*([+-]?\d+\.?\d*)\s*%"),
+    (r"Sharpe|夏普", "ls_sharpe", r"([+-]?\d+\.?\d*)\s*[~～-]\s*([+-]?\d+\.?\d*)"),
+    (r"最大回撤", "max_dd_pct", r"([+-]?\d+\.?\d*)\s*%?\s*[~～-]\s*([+-]?\d+\.?\d*)\s*%"),
+    (r"多头\s*超额", "long_excess_pct", r"([+-]?\d+\.?\d*)\s*%?\s*[~～-]\s*([+-]?\d+\.?\d*)\s*%"),
 ]
 
 # SPEC §4.3 锚点中文关键词 → 标准 metric key (用于自动对账)
@@ -64,6 +64,7 @@ ANCHOR_LABEL_MAP = {
     "IC 均值": "ic_mean_pct", "IC均值": "ic_mean_pct", "IC mean": "ic_mean_pct",
     "ICIR": "ic_ir", "IC_IR": "ic_ir", "IC IR": "ic_ir",
     "多空年化": "ls_ann_pct", "多空 年化": "ls_ann_pct",
+    "年化多空收益": "ls_ann_pct",
     "多空 Sharpe": "ls_sharpe", "多空Sharpe": "ls_sharpe",
     "最大回撤": "max_dd_pct", "Max DD": "max_dd_pct",
     "多头超额": "long_excess_pct", "多头年化超额": "long_excess_pct",
@@ -83,6 +84,11 @@ def extract_spec_expectations(spec_md: str) -> dict[str, tuple[float, float]]:
                         low, high = high, low
                     expects[key] = (low, high)
                     break
+    for line in spec_md.splitlines():
+        if "最大回撤" in line and "max_dd_pct" not in expects:
+            m = re.search(r"<\s*([+-]?\d+\.?\d*)\s*%", line)
+            if m:
+                expects["max_dd_pct"] = (-float(m.group(1)), 0.0)
     return expects
 
 
@@ -119,10 +125,16 @@ def extract_intermediate_anchors(spec_md: str) -> list[dict]:
         cells = [c.strip() for c in ln.strip().strip("|").split("|")]
         if len(cells) < 2 or cells[0].lower() in ("锚点", "anchor", "metric", "指标"):
             continue
-        label = cells[0]
-        value_str = cells[1] if len(cells) > 1 else ""
-        unit = cells[2] if len(cells) > 2 else ""
-        source = cells[3] if len(cells) > 3 else ""
+        if len(cells) >= 5 and cells[0].startswith("A"):
+            label = cells[2]
+            value_str = cells[3]
+            unit = cells[4]
+            source = cells[1]
+        else:
+            label = cells[0]
+            value_str = cells[1] if len(cells) > 1 else ""
+            unit = cells[2] if len(cells) > 2 else ""
+            source = cells[3] if len(cells) > 3 else ""
         # 尝试匹配到标准 metric
         matched = None
         for kw, mk in ANCHOR_LABEL_MAP.items():
@@ -164,10 +176,44 @@ def load_phase_a_metrics(round_dir: Path, factor_code: str) -> dict[str, float] 
     summary = qc.get("summary", {}) or {}
     perf = qc.get("performance", {}) or {}
 
+    def _first_metric(value, keys=("21d", "20d", "1d")) -> float:
+        if isinstance(value, dict):
+            for key in keys:
+                if key in value:
+                    return float(value[key])
+            if value:
+                return float(next(iter(value.values())))
+            return float("nan")
+        return float(value)
+
     if "avg_window_ic" in summary:
-        metrics["ic_mean_pct"] = float(summary["avg_window_ic"]) * 100
+        metrics["ic_mean_pct"] = _first_metric(summary["avg_window_ic"]) * 100
     if "annualized_icir" in summary:
-        metrics["ic_ir"] = float(summary["annualized_icir"])
+        metrics["ic_ir"] = _first_metric(summary["annualized_icir"])
+    elif "icir_window" in summary:
+        metrics["ic_ir"] = _first_metric(summary["icir_window"])
+    if "long_short_annualized_return" in summary:
+        metrics["ls_ann_pct"] = float(summary["long_short_annualized_return"]) * 100
+    if "long_short_sharpe" in summary:
+        metrics["ls_sharpe"] = float(summary["long_short_sharpe"])
+    if "long_short_max_drawdown" in summary:
+        metrics["max_dd_pct"] = float(summary["long_short_max_drawdown"]) * 100
+    if "long_annualized_excess" in summary:
+        metrics["long_excess_pct"] = float(summary["long_annualized_excess"]) * 100
+    if not np.isfinite(metrics.get("long_excess_pct", np.nan)):
+        gr_path = round_dir / "factors" / factor_code / "groups_21d_group_returns.parquet"
+        if gr_path.exists():
+            gr = pd.read_parquet(gr_path)
+            if 9 in gr.columns:
+                top = gr[9].dropna()
+            else:
+                top = gr.iloc[:, -1].dropna()
+            avg = gr.mean(axis=1).dropna()
+            excess = (top - avg).dropna()
+            if len(excess):
+                metrics["long_excess_pct"] = (
+                    (1 + excess).prod() ** ((252 / 21) / len(excess)) - 1
+                ) * 100
 
     # 从 performance.group_5 抽 top/bot 推 多空 年化 / Sharpe / max_dd
     g5 = perf.get("group_5") or []

@@ -13,6 +13,7 @@ const NAV_ITEMS = [
   { path: '/platform', label: '平台' },
   { path: '/factor', label: '因子' },
   { path: '/strategy', label: '策略' },
+  { path: '/alpha', label: 'Alpha' },
   { path: '/management', label: '管理' },
 ];
 

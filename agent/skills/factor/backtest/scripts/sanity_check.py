@@ -20,16 +20,30 @@ import numpy as np
 import pandas as pd
 
 
-# A股因子策略经验阈值 — 任一项超过 → SUSPECT (阻止 standard 入库)
-EXTREME_THRESHOLDS = {
-    "rank_ic_mean":   0.10,   # >10% 极少见, 典型好因子 3-8%
-    "rank_icir":      2.5,    # >2.5 除高频外几乎不可能
-    "ls_annual":      0.25,   # 多空年化 >25% 需警惕
+# A股因子策略经验阈值
+# 分两档: SOFT 软提示 (high-IC/sentiment/technical 因子常态超阈值, 可 audit_status=suspect_overridden)
+#         HARD 硬异常 (绝大多数情况下是 bug, 必须修代码或证伪后才能 overridde)
+# 经验: SOFT ≈ 3-4x 典型好因子上界; HARD ≈ 3x SOFT (即 ~10x 典型上界)
+SOFT_THRESHOLDS = {
+    "rank_ic_mean":   0.10,   # >10% 极少见, 典型好因子 3-8% (high-IC sentiment/technical 类常态)
+    "rank_icir":      2.5,    # >2.5 除高频外几乎不可能 (high-IC 因子常 4-6)
+    "ls_annual":      0.25,   # 多空年化 >25% 需警惕 (high-IC 反转因子常 30-40%)
     "ls_sharpe":      3.0,    # 多空 Sharpe >3.0
     "ls_calmar":      3.0,    # 多空 Calmar >3.0
     "long_annual":    0.30,   # 多头年化 >30%
     "ic_cumulative_slope": 0.50,  # 累计IC年化斜率 >0.50
 }
+HARD_THRESHOLDS = {
+    "rank_ic_mean":   0.30,   # >30% 几乎一定 bug
+    "rank_icir":      7.0,    # >7 即便 high-IC 复合也罕见
+    "ls_annual":      0.80,   # 多空年化 80% 极少见
+    "ls_sharpe":      6.0,    # Sharpe >6 几乎一定 bug
+    "ls_calmar":      8.0,    # Calmar >8
+    "long_annual":    0.60,   # 多头年化 >60%
+    "ic_cumulative_slope": 2.0,  # 累计IC年化斜率 >2.0
+}
+# backward-compat alias (旧 import 路径)
+EXTREME_THRESHOLDS = SOFT_THRESHOLDS
 
 
 def check_group_monotonicity(group_nav: pd.DataFrame) -> dict:
@@ -105,25 +119,47 @@ def check_ic_cumulative_slope(ic_series: pd.Series, freq_per_year: int = 12) -> 
 
 
 def check_extreme_metrics(metrics: dict) -> dict:
-    """极端指标 SUSPECT: 任一关键指标超阈值 → 触发, 阻止 standard 入库。"""
-    breaches = []
-    for key, threshold in EXTREME_THRESHOLDS.items():
+    """极端指标 SUSPECT: 分硬异常 (HARD, 实质 bug) 和软提示 (SOFT, high-IC 常态超出)。
+
+    - 任一项超 HARD → severity=HARD, 必须修代码或证伪
+    - 仅超 SOFT 未超 HARD → severity=SOFT, 可 audit_status=suspect_overridden 显式覆盖
+    """
+    hard_breaches = []
+    soft_breaches = []
+    for key, soft_thr in SOFT_THRESHOLDS.items():
         val = metrics.get(key)
         if val is None:
             continue
         val = abs(float(val))
-        if val > threshold:
-            breaches.append(f"{key}={val:.4f} 超过阈值 {threshold} (超出 {(val/threshold - 1)*100:.0f}%)")
-    passed = not breaches
+        hard_thr = HARD_THRESHOLDS.get(key, soft_thr * 3)
+        if val > hard_thr:
+            hard_breaches.append(f"{key}={val:.4f} 超过硬阈值 {hard_thr} (超出 {(val/hard_thr - 1)*100:.0f}%)")
+        elif val > soft_thr:
+            soft_breaches.append(f"{key}={val:.4f} 超过软阈值 {soft_thr} (超出 {(val/soft_thr - 1)*100:.0f}%)")
+    # 总 breaches 保 backward-compat
+    breaches = hard_breaches + soft_breaches
+    has_hard = bool(hard_breaches)
+    has_soft = bool(soft_breaches)
+    if has_hard:
+        severity = "HARD"
+        msg = f"发现 {len(hard_breaches)} 项硬异常 (实质 bug 信号):\n" + "\n".join(f"  - {b}" for b in hard_breaches)
+        if soft_breaches:
+            msg += f"\n另含 {len(soft_breaches)} 项软提示."
+    elif has_soft:
+        severity = "SOFT"
+        msg = f"发现 {len(soft_breaches)} 项软提示 (high-IC 常态超阈值, 可覆盖):\n" + "\n".join(f"  - {b}" for b in soft_breaches)
+    else:
+        severity = "OK"
+        msg = "所有指标在合理范围内"
     return {
         "check": "极端指标回检",
-        "passed": passed,
-        "severity": "OK" if passed else "SUSPECT",
+        "passed": not has_hard,  # SOFT 不算 failed
+        "severity": severity,
         "n_breaches": len(breaches),
         "breaches": breaches,
-        "message": "所有指标在合理范围内" if passed
-                   else f"发现 {len(breaches)} 项极端指标:\n"
-                        + "\n".join(f"  - {b}" for b in breaches),
+        "hard_breaches": hard_breaches,
+        "soft_breaches": soft_breaches,
+        "message": msg,
     }
 
 
@@ -142,41 +178,115 @@ def run_all_checks(
         ascending: 因子排序方向
 
     Returns:
-        {"results": [...], "has_suspect": bool, "suspect_breaches": [...]}
+        {
+          "results": [...],
+          "has_suspect": bool,              # has_hard OR has_soft (back-compat)
+          "has_hard_suspect": bool,         # 实质 bug 信号 (单调反向/紊乱/极端硬阈值)
+          "has_soft_suspect": bool,         # 软提示 (high-IC 因子常态)
+          "suspect_breaches": [...],        # 全部 (back-compat)
+          "hard_breaches": [...],
+          "soft_breaches": [...],
+        }
     """
     results = []
     if group_nav is not None and not group_nav.empty:
-        results.append(check_group_monotonicity(group_nav))
-        results.append(check_group_direction(group_nav, ascending=ascending))
+        # 单调性 / 方向 → 硬异常 (任一失败 = 实质 bug 信号)
+        mono = check_group_monotonicity(group_nav)
+        if not mono["passed"]:
+            mono["severity"] = "HARD"
+        results.append(mono)
+        direction = check_group_direction(group_nav, ascending=ascending)
+        if not direction["passed"]:
+            direction["severity"] = "HARD"
+        results.append(direction)
     if ic_series is not None and len(ic_series) > 0:
         slope_check = check_ic_cumulative_slope(ic_series)
+        # 累计 IC 斜率 → 软提示 (high-IC 因子常态超阈值)
+        if not slope_check["passed"]:
+            slope_check["severity"] = "SOFT"
         results.append(slope_check)
         # 补 ic_cumulative_slope 到 metrics 供极端检查
         if metrics is not None and slope_check.get("value") is not None:
             metrics = dict(metrics, ic_cumulative_slope=slope_check["value"])
     if metrics:
+        # check_extreme_metrics 内部已分 HARD/SOFT
         results.append(check_extreme_metrics(metrics))
 
-    has_suspect = any(r.get("severity") == "SUSPECT" for r in results)
-    suspect_breaches = []
+    has_hard = any(r.get("severity") == "HARD" for r in results)
+    has_soft = any(r.get("severity") == "SOFT" for r in results)
+    hard_breaches = []
+    soft_breaches = []
     for r in results:
-        if r.get("severity") == "SUSPECT":
-            suspect_breaches.extend(r.get("breaches", []))
+        sev = r.get("severity")
+        if sev == "HARD":
+            hard_breaches.extend(r.get("hard_breaches") or r.get("breaches", []))
+        elif sev == "SOFT":
+            soft_breaches.extend(r.get("soft_breaches") or r.get("breaches", []) or ([r["message"]] if r.get("message") else []))
 
-    return {"results": results, "has_suspect": has_suspect, "suspect_breaches": suspect_breaches}
+    suspect_breaches = hard_breaches + soft_breaches  # back-compat 统一列
+
+    return {
+        "results": results,
+        "has_suspect": has_hard or has_soft,  # back-compat
+        "has_hard_suspect": has_hard,
+        "has_soft_suspect": has_soft,
+        "suspect_breaches": suspect_breaches,
+        "hard_breaches": hard_breaches,
+        "soft_breaches": soft_breaches,
+    }
 
 
 def render_markdown_section(report: dict) -> str:
-    """把 run_all_checks 的结果渲染为 BACKTEST_REPORT.md 的"业务嗅探"节。"""
+    """把 run_all_checks 的结果渲染为 BACKTEST_REPORT.md 的"业务嗅探"节。
+
+    输出拆两栏:
+    - ## 硬异常 (HARD) — 实质 bug 信号: 单调反向 / 分组紊乱 / 指标极端 (3x soft 阈值)
+    - ## 软提示 (SOFT) — high-IC 因子常态超出: 可 audit_status=suspect_overridden 覆盖
+    """
+    has_hard = report.get("has_hard_suspect", False)
+    has_soft = report.get("has_soft_suspect", False)
     lines = ["## 业务嗅探 (post_backtest 自动)", ""]
-    if report["has_suspect"]:
-        lines.append(f"⚠️ **SUSPECT 触发** — {len(report['suspect_breaches'])} 项极端指标超阈值, 阻止 standard 入库.")
-        lines.append("")
-    for r in report["results"]:
-        status = "✅ PASS" if r["passed"] else ("⚠️ SUSPECT" if r.get("severity") == "SUSPECT" else "❌ WARN")
-        lines.append(f"- **{r['check']}** [{status}]: {r['message']}")
+
+    # 顶层判定
+    if has_hard:
+        lines.append(f"❌ **硬异常触发** — {len(report.get('hard_breaches', []))} 项实质 bug 信号, **必须**修代码或证伪后才能 override.")
+    elif has_soft:
+        lines.append(f"⚠️ **软提示触发** — {len(report.get('soft_breaches', []))} 项 high-IC 因子常态超阈值, 排查无实质 bug 后可 audit_status=suspect_overridden 覆盖入 standard.")
+    else:
+        lines.append("✅ 全部检查通过, 无异常.")
     lines.append("")
-    if report["has_suspect"]:
-        lines.append("> **gate**: BACKTEST_REPORT 含 SUSPECT 时 `factor-standard` skill 拒绝入库; 必须先排查上游 (quant_core.scorer / quant_core.strategy 实现) 是否引入偏差.")
+
+    # 硬异常栏
+    hard_results = [r for r in report["results"] if r.get("severity") == "HARD"]
+    if hard_results:
+        lines.append("### 硬异常 (HARD — 实质 bug 信号, 不可直接覆盖)")
         lines.append("")
+        for r in hard_results:
+            lines.append(f"- **{r['check']}**: {r['message']}")
+        lines.append("")
+
+    # 软提示栏
+    soft_results = [r for r in report["results"] if r.get("severity") == "SOFT"]
+    if soft_results:
+        lines.append("### 软提示 (SOFT — high-IC 因子常态, 可 audit_status=suspect_overridden 覆盖)")
+        lines.append("")
+        for r in soft_results:
+            lines.append(f"- **{r['check']}**: {r['message']}")
+        lines.append("")
+
+    # 通过的检查 (折叠展示)
+    ok_results = [r for r in report["results"] if r["passed"] and not r.get("severity") in ("HARD", "SOFT")]
+    if ok_results:
+        lines.append("### 通过检查")
+        lines.append("")
+        for r in ok_results:
+            lines.append(f"- ✅ **{r['check']}**: {r['message']}")
+        lines.append("")
+
+    # gate 说明
+    if has_hard:
+        lines.append("> **gate**: 含硬异常时 `factor-standard` 拒绝入库; 必须先排查代码 (calc / Dependency / 上游 quant_core) 是否引入偏差.")
+    elif has_soft:
+        lines.append("> **gate**: 仅含软提示时, 主 agent 可在 align(full) 验证 IC 与 SPEC 锚点容忍内 + 单调性正常 + 0 [CODE] bug 后, audit_status=suspect_overridden + 显式说明覆盖原因.")
+    lines.append("")
     return "\n".join(lines)

@@ -594,6 +594,61 @@ factors:
   user: system
   audit_status: pending
   audited_at: '2026-05-09'
+- factor_code: UMR_ABSO
+  name: umr_abso
+  category: other
+  style: other
+  version: v1
+  package_version: v1
+  standard_path: factor/standard/other/umr_abso/v1
+  origin: research_replication
+  user: panyue
+  audit_status: pending
+  audited_at: '2026-05-16'
+- factor_code: UMR_AVT
+  name: umr_avt
+  category: other
+  style: other
+  version: v1
+  package_version: v1
+  standard_path: factor/standard/other/umr_avt/v1
+  origin: research_replication
+  user: panyue
+  audit_status: pending
+  audited_at: '2026-05-16'
+- factor_code: UMR_TR
+  name: umr_tr
+  category: other
+  style: other
+  version: v1
+  package_version: v1
+  standard_path: factor/standard/other/umr_tr/v1
+  origin: research_replication
+  user: panyue
+  audit_status: pending
+  audited_at: '2026-05-16'
+- factor_code: UMR_TURN
+  name: umr_turn
+  category: other
+  style: other
+  version: v1
+  package_version: v1
+  standard_path: factor/standard/other/umr_turn/v1
+  origin: research_replication
+  user: panyue
+  audit_status: pending
+  audited_at: '2026-05-16'
+- factor_code: UMR_VWAP_DRIFT
+  name: umr_vwap_drift
+  category: other
+  style: other
+  version: v1
+  package_version: v1
+  standard_path: factor/standard/other/umr_vwap_drift/v1
+  origin: research_replication
+  user: panyue
+  audit_status: pending
+  audited_at: '2026-05-16'
 - factor_code: GPM_TTM
   name: gpm_ttm
   category: profit

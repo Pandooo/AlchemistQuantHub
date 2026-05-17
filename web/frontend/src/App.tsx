@@ -10,6 +10,7 @@ const HomePage = lazy(() => import('./pages/Home/index'));
 const PlatformPage = lazy(() => import('./pages/Platform/index'));
 const FactorPage = lazy(() => import('./pages/Factor/index'));
 const StrategyPage = lazy(() => import('./pages/Strategy/index'));
+const AlphaPage = lazy(() => import('./pages/Alpha/index'));
 const ManagementPage = lazy(() => import('./pages/Management/index'));
 const ChartViewPage = lazy(() => import('./pages/Chart/ChartViewPage'));
 const ChartEditPage = lazy(() => import('./pages/Chart/ChartEditPage'));
@@ -58,6 +59,7 @@ const App: React.FC = () => {
                 <Route path="/factor/*" element={<FactorPage />} />
                 <Route path="/strategy" element={<StrategyPage />} />
                 <Route path="/strategy/*" element={<StrategyPage />} />
+                <Route path="/alpha" element={<AlphaPage />} />
                 <Route path="/management/*" element={<ManagementPage />} />
                 <Route path="/chart/:id" element={<ChartViewPage />} />
                 <Route path="/chart/:id/edit" element={<ChartEditPage />} />
