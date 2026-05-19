@@ -214,8 +214,11 @@ def check_param_citations(spec_md: str) -> list[tuple[str, str]]:
     sec_end_re = re.compile(r"^#{1,3}\s*(§\s*)?3", re.MULTILINE)
     m_end = sec_end_re.search(spec_md, m_start.end())
     section_text = spec_md[m_start.start():m_end.start() if m_end else len(spec_md)]
+    # ★ 排除 §2.7+ 子节 (多策略声明等, 不需要 📖)
+    m27 = re.search(r"^#{1,4}\s*(§\s*)?2\.7", section_text, re.MULTILINE)
+    param_section = section_text[:m27.start()] if m27 else section_text
     # 找参数表行 (| `name` | ... |)
-    table_rows = re.findall(r"^\|\s*`[^`]+`\s*\|[^\n]+\|[^\n]*$", section_text, re.MULTILINE)
+    table_rows = re.findall(r"^\|\s*`[^`]+`\s*\|[^\n]+\|[^\n]*$", param_section, re.MULTILINE)
     rows_without_cite = [r for r in table_rows if "📖" not in r and "[假设]" not in r]
     if rows_without_cite:
         issues.append(("WARN",
@@ -327,6 +330,39 @@ def check_integration_section(spec_md: str) -> list[tuple[str, str]]:
     return issues
 
 
+def check_spec_dates(spec_md: str) -> list[tuple[str, str]]:
+    """SPEC §2 存在时, 检查 start/end 日期能否被机器解析 (FAIL if both missing)."""
+    issues: list[tuple[str, str]] = []
+    if not re.search(r"^#{1,3}\s*(§\s*)?2\s*[\.、]?\s*参数", spec_md, re.MULTILINE):
+        return issues
+
+    def _find(keys: list[str]) -> str | None:
+        for key in keys:
+            pat = rf"`{re.escape(key)}`[^\n]*?(\d{{4}}-\d{{2}}-\d{{2}})"
+            m = re.search(pat, spec_md)
+            if m:
+                return m.group(1)
+            pat2 = rf"{re.escape(key)}\s*[:：]\s*(\d{{4}}-\d{{2}}-\d{{2}})"
+            m = re.search(pat2, spec_md)
+            if m:
+                return m.group(1)
+            pat3 = rf"\*\*{re.escape(key)}\*\*\s*[:：]\s*(\d{{4}}-\d{{2}}-\d{{2}})"
+            m = re.search(pat3, spec_md)
+            if m:
+                return m.group(1)
+        return None
+
+    start = _find(["start_date", "start_date_repro", "复现起始", "复现开始", "回测起始"])
+    end = _find(["end_date", "end_date_repro", "复现截止", "复现结束", "回测截止"])
+    if start is None and end is None:
+        issues.append(("FAIL", "SPEC 无法解析 start/end 日期 — 需 `start_date`/`回测起始` 等机器可读字段"))
+    elif start is None:
+        issues.append(("FAIL", f"SPEC 无法解析 start 日期 (end={end})"))
+    elif end is None:
+        issues.append(("FAIL", f"SPEC 无法解析 end 日期 (start={start})"))
+    return issues
+
+
 def check_matrix_references(spec_md: str) -> list[tuple[str, str]]:
     """§5 数据合约引用的 matrix 名能在 MatrixCatalog 找到 (软警告)."""
     issues: list[tuple[str, str]] = []
@@ -382,6 +418,7 @@ def main() -> None:
         ("§3 前视清单子段 ≥3", check_forward_bias_list),
         ("§6 回测约束 8 子项 + mode 合法", check_constraints_section),
         ("§7 rqalpha 集成块完整", check_integration_section),
+        ("§2 日期可机器解析", check_spec_dates),
         ("§5 matrix 引用存在", check_matrix_references),
     ]
     print(f"\n=== 检查项 ({len(checks)} 类) ===")
