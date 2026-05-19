@@ -92,6 +92,9 @@ def extract_spec_expectations(spec_md: str) -> dict[str, tuple[float, float]]:
     return expects
 
 
+_POOL_HEADER_KEYWORDS = {"池", "pool", "universe", "样本池", "股票池"}
+
+
 def extract_intermediate_anchors(spec_md: str) -> list[dict]:
     """从 SPEC §4.3 中间锚点 markdown 表提取锚点 list.
 
@@ -100,14 +103,18 @@ def extract_intermediate_anchors(spec_md: str) -> list[dict]:
         |---|---|---|---|
         | 单期回归 β | -0.080 | (none) | p15 表3 |
 
-    Returns: [{"label": ..., "value_str": ..., "unit": ..., "source": ..., "matched_metric": ...|None}]
+    含"池"列时自动提取 pool 字段:
+        | 锚点 | 来源 | 指标 | 池 | 值 | 单位 |
+
+    Returns: [{"label": ..., "value_str": ..., "unit": ..., "source": ..., "matched_metric": ...|None, "pool": ...|None}]
     """
     anchors: list[dict] = []
     lines = spec_md.splitlines()
-    # 找 §4.3 段
     in_sec = False
     sec_start_re = re.compile(r"^#{2,4}\s*(§\s*)?4\.3\s*(中间.*锚点|锚点)", re.IGNORECASE)
     sec_end_re = re.compile(r"^#{2,4}\s*(§\s*)?[45]\.\d+\s")  # 下一个章节
+    pool_col_idx: int | None = None
+    header_parsed = False
     for i, ln in enumerate(lines):
         if sec_start_re.search(ln):
             in_sec = True
@@ -116,15 +123,23 @@ def extract_intermediate_anchors(spec_md: str) -> list[dict]:
             break
         if not in_sec:
             continue
-        # 跳过空行 / 表头分隔线 / 表头
         if not ln.strip().startswith("|"):
             continue
         if re.match(r"^\s*\|[\s|:-]+\|\s*$", ln):  # 分隔线
             continue
-        # 表数据行
         cells = [c.strip() for c in ln.strip().strip("|").split("|")]
-        if len(cells) < 2 or cells[0].lower() in ("锚点", "anchor", "metric", "指标"):
+        if len(cells) < 2:
             continue
+        # 检测表头行: 提取"池"列位置
+        if not header_parsed and cells[0].lower() in ("锚点", "anchor", "metric", "指标"):
+            for idx, cell in enumerate(cells):
+                if cell.lower() in _POOL_HEADER_KEYWORDS:
+                    pool_col_idx = idx
+                    break
+            header_parsed = True
+            continue
+        # 表数据行
+        pool = cells[pool_col_idx] if pool_col_idx is not None and pool_col_idx < len(cells) else None
         if len(cells) >= 5 and cells[0].startswith("A"):
             label = cells[2]
             value_str = cells[3]
@@ -144,6 +159,7 @@ def extract_intermediate_anchors(spec_md: str) -> list[dict]:
         anchors.append({
             "label": label, "value_str": value_str,
             "unit": unit, "source": source, "matched_metric": matched,
+            "pool": pool,
         })
     return anchors
 
@@ -362,6 +378,8 @@ def main() -> None:
     parser.add_argument("--horizons", type=int, nargs="+", default=[1, 5, 20])
     parser.add_argument("--n-groups", type=int, default=10)
     parser.add_argument("--universe", default=None)
+    parser.add_argument("--anchor-pool", default=None,
+                        help="仅对账指定池的锚点 (e.g. 全市场); 其他池标 pool_skip")
     args = parser.parse_args()
 
     factor_dir = Path(args.factor_dir)
@@ -380,13 +398,29 @@ def main() -> None:
     print(f"=== SPEC §4 预期区间 ({len(expects)} 项) ===")
     for k, (lo, hi) in expects.items():
         print(f"  {k}: [{lo}, {hi}]")
-    print(f"\n=== SPEC §4.3 中间锚点 ({len(anchors)} 项) ===")
-    for a in anchors:
+    # ★ pool 过滤: --anchor-pool 指定时, 非目标池锚点标 pool_skip
+    pool_filter = args.anchor_pool
+    pool_skipped: list[dict] = []
+    if pool_filter:
+        active_anchors = []
+        for a in anchors:
+            if a.get("pool") and a["pool"] != pool_filter:
+                pool_skipped.append(a)
+            else:
+                active_anchors.append(a)
+    else:
+        active_anchors = anchors
+
+    print(f"\n=== SPEC §4.3 中间锚点 ({len(active_anchors)} 项活跃, {len(pool_skipped)} 项池不匹配) ===")
+    for a in active_anchors:
         matched_str = f"→ {a['matched_metric']}" if a["matched_metric"] else "→ unmatched (手工)"
-        print(f"  {a['label']:<30} {a['value_str']:<15} {matched_str}")
+        pool_str = f" [{a['pool']}]" if a.get("pool") else ""
+        print(f"  {a['label']:<30} {a['value_str']:<15} {matched_str}{pool_str}")
+    for a in pool_skipped:
+        print(f"  {a['label']:<30} {a['value_str']:<15} → pool_skip [{a.get('pool')}]")
 
     # 把 §4.3 已匹配锚点也注入 expects (作为单值, 区间 = (val*0.9, val*1.1) 容差)
-    for a in anchors:
+    for a in active_anchors:
         if not a["matched_metric"]:
             continue
         val = parse_anchor_value(a["value_str"])
@@ -501,7 +535,13 @@ def main() -> None:
         n_flag_total += n_flag
 
         # 写 markdown 对账段 (Layer 4.0a + 4.0b)
-        md_section = render_markdown_anchor_table(rows, anchors)
+        md_section = render_markdown_anchor_table(rows, active_anchors)
+        if pool_skipped:
+            md_section += (
+                f"\n\n> ℹ️ {len(pool_skipped)} 个锚点属于其他样本池 ("
+                + ", ".join(sorted({a.get('pool', '?') for a in pool_skipped}))
+                + "), 未参与本次对账. 需分池 re-run (`--anchor-pool`) 以覆盖."
+            )
         md_path = round_dir / f"ALIGN_DIFF_{cls.factor_code}.md"
         md_path.parent.mkdir(parents=True, exist_ok=True)
         md_path.write_text(md_section, encoding="utf-8")
@@ -513,11 +553,13 @@ def main() -> None:
             "source": source,
             "actual_metrics": actual,
             "comparison": rows,
-            "intermediate_anchors": anchors,
+            "intermediate_anchors": active_anchors,
+            "pool_skipped_anchors": pool_skipped,
             "n_within": sum(1 for r in rows if r['verdict'] == 'within'),
             "n_below": n_below,
             "n_flag": n_flag,
-            "n_unmatched_intermediate": sum(1 for a in anchors if a["matched_metric"] is None),
+            "n_unmatched_intermediate": sum(1 for a in active_anchors if a["matched_metric"] is None),
+            "n_pool_skipped": len(pool_skipped),
         }
 
     # 汇总
@@ -526,9 +568,10 @@ def main() -> None:
         if "error" in d:
             print(f"  {code}: ❌ {d['error']}")
         else:
+            pool_info = f", {d['n_pool_skipped']} pool_skip" if d.get('n_pool_skipped') else ""
             print(f"  {code}: {d['n_within']}/{len(d['comparison'])} within, "
                   f"{d['n_below']} below, {d['n_flag']} flag, "
-                  f"{d['n_unmatched_intermediate']} unmatched (手工)")
+                  f"{d['n_unmatched_intermediate']} unmatched (手工){pool_info}")
 
     out_path = round_dir / "spec_diff_report.json"
     out_path.parent.mkdir(parents=True, exist_ok=True)

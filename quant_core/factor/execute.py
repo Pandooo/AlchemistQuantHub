@@ -319,6 +319,7 @@ def _execute_basefactor(
 
     # 3. 严格逐 bar 计算 (calc 必返 Series, 物理切片防前视)
     instance = factor_cls()
+    # symbols 以 dep[0] 列名为基准; matrix 列名已由 symbol_normalize 统一为 Wind 格式
     symbols = list(full_data[definition.dependencies[0].field].columns)
     rows: dict[str, pd.Series] = {}
     for current_date in output_dates:

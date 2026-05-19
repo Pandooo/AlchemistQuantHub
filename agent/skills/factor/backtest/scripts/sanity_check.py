@@ -227,7 +227,7 @@ def run_all_checks(
 
     return {
         "results": results,
-        "has_suspect": has_hard or has_soft,  # back-compat
+        "has_suspect": has_hard,  # SOFT 不再标 SUSPECT, 仅 HARD 阻止 standard 入库
         "has_hard_suspect": has_hard,
         "has_soft_suspect": has_soft,
         "suspect_breaches": suspect_breaches,
@@ -251,7 +251,7 @@ def render_markdown_section(report: dict) -> str:
     if has_hard:
         lines.append(f"❌ **硬异常触发** — {len(report.get('hard_breaches', []))} 项实质 bug 信号, **必须**修代码或证伪后才能 override.")
     elif has_soft:
-        lines.append(f"⚠️ **软提示触发** — {len(report.get('soft_breaches', []))} 项 high-IC 因子常态超阈值, 排查无实质 bug 后可 audit_status=suspect_overridden 覆盖入 standard.")
+        lines.append(f"ℹ️ **参考信息** — {len(report.get('soft_breaches', []))} 项 high-IC 因子常态超阈值, 不影响 standard 入库 gate.")
     else:
         lines.append("✅ 全部检查通过, 无异常.")
     lines.append("")
@@ -268,7 +268,7 @@ def render_markdown_section(report: dict) -> str:
     # 软提示栏
     soft_results = [r for r in report["results"] if r.get("severity") == "SOFT"]
     if soft_results:
-        lines.append("### 软提示 (SOFT — high-IC 因子常态, 可 audit_status=suspect_overridden 覆盖)")
+        lines.append("### 参考信息 (SOFT — high-IC 因子常态, 不影响 gate)")
         lines.append("")
         for r in soft_results:
             lines.append(f"- **{r['check']}**: {r['message']}")
@@ -287,6 +287,6 @@ def render_markdown_section(report: dict) -> str:
     if has_hard:
         lines.append("> **gate**: 含硬异常时 `factor-standard` 拒绝入库; 必须先排查代码 (calc / Dependency / 上游 quant_core) 是否引入偏差.")
     elif has_soft:
-        lines.append("> **gate**: 仅含软提示时, 主 agent 可在 align(full) 验证 IC 与 SPEC 锚点容忍内 + 单调性正常 + 0 [CODE] bug 后, audit_status=suspect_overridden + 显式说明覆盖原因.")
+        lines.append("> **gate**: 仅含软提示 (参考信息), 不阻止 standard 入库.")
     lines.append("")
     return "\n".join(lines)

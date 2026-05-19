@@ -69,6 +69,8 @@ class PostProcess:
 
 
 # 预定义常用后处理步骤 (因子作者直接引用, 不用每次手写 dict)
+# 推荐 index 区间: 0-9 winsorize / 10-29 neutralize / 90-99 standardize / 95-99 ts_standardize
+# 框架不强制此顺序, 偏离时建议在 SPEC §3 说明理由
 WINSORIZE_3SIGMA = PostProcess(
     "winsorize_3sigma", "winsorize", {"sigma": 3.0, "mode": "drop"}, index=0,
 )
@@ -84,6 +86,12 @@ NEUTRALIZE_SIZE_OLS = lambda matrix_field: PostProcess(
 )
 STANDARDIZE_RANK = PostProcess(
     "standardize_rank", "standardize", {"method": "rank_pct"}, index=90,
+)
+STANDARDIZE_TS_RANK = lambda window=None: PostProcess(
+    f"standardize_ts_rank{'_' + str(window) if window else ''}",
+    "ts_standardize",
+    {"method": "ts_rank_pct", "window": window},
+    index=95,
 )
 
 
@@ -104,6 +112,12 @@ class FactorMetadata:
 
 @dataclass(frozen=True)
 class Dependency:
+    """数据依赖声明.
+
+    数据源选择 (gild/ricequant/wind 等) 由因子作者决定, 框架不强制排序.
+    dependencies[0].field 的 columns 被 execute_factor 用作 symbols 对齐基准,
+    建议把覆盖最广的日频 matrix 字段放在首位.
+    """
     field: str
     window: int = 1
     # ★ PIT 重采样配套 matrix 名 (None=日频 matrix, 直接消费;

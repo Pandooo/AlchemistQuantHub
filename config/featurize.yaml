@@ -1,0 +1,15 @@
+# Featurize 云平台配置 (自动生成, gitignored)
+
+# API 凭证 (在实例内获取: cat /etc/featurize_token.txt, echo $FEATURIZE_USER_ID)
+api_token: "94ab60e8f66440928787015466fb1d85"
+user_id: "b8f0bd05-59b2-49a8-bd0e-8ec83fb68dc9"
+
+# 当前数据集 (featurize dataset download <uuid>)
+dataset_uuid: "3c8f7fab-a176-4c0b-9489-ac48d7b15c78"
+
+# SSH 连接 (动态, 每次开机从 Featurize 面板获取)
+ssh:
+  host: "workspace.featurize.cn"
+  port: 18257
+  user: "featurize"
+  password: "4e7cd58a"

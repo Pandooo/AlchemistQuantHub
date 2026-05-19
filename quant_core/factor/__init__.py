@@ -20,6 +20,7 @@ from quant_core.factor.legacy import (
     NEUTRALIZE_SIZE_OLS,
     PostProcess,
     STANDARDIZE_RANK,
+    STANDARDIZE_TS_RANK,
     WINSORIZE_3SIGMA,
 )
 from quant_core.factor.registry import (
@@ -53,6 +54,7 @@ __all__ = [
     "NEUTRALIZE_INDUSTRY_DEMEAN",
     "NEUTRALIZE_SIZE_OLS",
     "STANDARDIZE_RANK",
+    "STANDARDIZE_TS_RANK",
     # 求值 / 计算器
     "execute_factor",
     "FactorRunner",

@@ -110,6 +110,11 @@ def _parse_spec_dates(spec_md_path: str | Path) -> tuple[str | None, str | None]
             m = re.search(pat2, text)
             if m:
                 return m.group(1)
+            # markdown bold: **key**: YYYY-MM-DD / **key**：YYYY-MM-DD
+            pat3 = rf"\*\*{re.escape(key)}\*\*\s*[:：]\s*(\d{{4}}-\d{{2}}-\d{{2}})"
+            m = re.search(pat3, text)
+            if m:
+                return m.group(1)
         return None
 
     start = _find(["start_date_repro", "复现起始", "复现开始", "回测起始"])
@@ -274,6 +279,7 @@ class FactorRunner(Runner):
                                 pass
                 step_results = apply_post_processing(
                     raw_row, post_steps, bar_data_proxy, skip=skip_post,
+                    history=factor_values.loc[:date_str],
                 )
                 for name, series in step_results.items():
                     if name not in processed_rows:
