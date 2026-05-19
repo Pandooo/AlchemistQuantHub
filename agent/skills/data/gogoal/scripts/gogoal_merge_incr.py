@@ -10,7 +10,7 @@
 
 用法:
   .venv/bin/python3 skills/gogoal/scripts/gogoal_merge_incr.py /path/to/staged/
-  .venv/bin/python3 skills/gogoal/scripts/gogoal_merge_incr.py .data/raw/gogoal/cn_eq_consensus_roll/
+  .venv/bin/python3 skills/gogoal/scripts/gogoal_merge_incr.py .data/raw/gogoal/consensus_roll/
 """
 from __future__ import annotations
 

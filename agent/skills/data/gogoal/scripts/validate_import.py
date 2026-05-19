@@ -4,8 +4,8 @@
 
 用法:
   .venv/bin/python3 skills/gogoal/scripts/validate_import.py --all
-  .venv/bin/python3 skills/gogoal/scripts/validate_import.py cn_eq_consensus/
-  .venv/bin/python3 skills/gogoal/scripts/validate_import.py cn_eq_consensus_roll/ --verbose
+  .venv/bin/python3 skills/gogoal/scripts/validate_import.py consensus/
+  .venv/bin/python3 skills/gogoal/scripts/validate_import.py consensus_roll/ --verbose
 """
 from __future__ import annotations
 
@@ -81,7 +81,7 @@ def validate_dataset(dataset_path: Path, verbose: bool = False) -> tuple[int, in
 
 def main():
     parser = argparse.ArgumentParser(description="GoGoal 导入验证")
-    parser.add_argument("dataset", nargs="?", help="数据集目录名 (如 cn_eq_consensus/)")
+    parser.add_argument("dataset", nargs="?", help="数据集目录名 (如 consensus/)")
     parser.add_argument("--all", action="store_true", help="验证所有数据集")
     parser.add_argument("--verbose", "-v", action="store_true", help="显示每个文件详情")
     args = parser.parse_args()

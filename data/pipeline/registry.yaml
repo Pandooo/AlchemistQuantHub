@@ -2594,7 +2594,7 @@ rq_cn_macro_shibor:
 
 gogoal_consensus:
   backend: parquet
-  cache_dir: gogoal/consensus/cn_eq_consensus
+  cache_dir: gogoal/consensus
   date_col: con_date
   asset_col: stock_code
   unique_key: [stock_code, con_date, con_year]
@@ -2603,7 +2603,7 @@ gogoal_consensus:
 
 gogoal_consensus_rating:
   backend: parquet
-  cache_dir: gogoal/consensus_rating/cn_eq_consensus_rating
+  cache_dir: gogoal/consensus_rating
   date_col: con_date
   asset_col: stock_code
   unique_key: [stock_code, con_date, con_year]
@@ -2612,7 +2612,7 @@ gogoal_consensus_rating:
 
 gogoal_consensus_target_price:
   backend: parquet
-  cache_dir: gogoal/consensus_target_price/cn_eq_consensus_target_price
+  cache_dir: gogoal/consensus_target_price
   date_col: con_date
   asset_col: stock_code
   unique_key: [stock_code, con_date, con_year]
@@ -2630,7 +2630,7 @@ gogoal_stk_info:
 
 gogoal_stk_daily:
   backend: parquet
-  cache_dir: gogoal/stk_daily/cn_eq_stk_daily
+  cache_dir: gogoal/stk_daily
   date_col: trade_date
   asset_col: stock_code
   unique_key: [stock_code, trade_date]
@@ -2639,7 +2639,7 @@ gogoal_stk_daily:
 
 gogoal_perf_forecast:
   backend: parquet
-  cache_dir: gogoal/perf_forecast/cn_eq_perf_forecast
+  cache_dir: gogoal/perf_forecast
   date_col: declare_date
   asset_col: stock_code
   unique_key: [stock_code, declare_date, report_year, report_period, sequence]
@@ -2648,7 +2648,7 @@ gogoal_perf_forecast:
 
 gogoal_perf_express:
   backend: parquet
-  cache_dir: gogoal/perf_express/cn_eq_perf_express
+  cache_dir: gogoal/perf_express
   date_col: declare_date
   asset_col: stock_code
   unique_key: [stock_code, declare_date, report_year, report_period]
@@ -2657,7 +2657,7 @@ gogoal_perf_express:
 
 gogoal_fin_main:
   backend: parquet
-  cache_dir: gogoal/fin_main/cn_eq_fin_main
+  cache_dir: gogoal/fin_main
   date_col: declare_date
   asset_col: stock_code
   unique_key: [stock_code, report_year, report_quarter, report_type]
@@ -2666,7 +2666,7 @@ gogoal_fin_main:
 
 gogoal_idx_constituents:
   backend: parquet
-  cache_dir: gogoal/idx_constituents/cn_eq_idx_constituents
+  cache_dir: gogoal/idx_constituents
   date_col: into_date
   asset_col: stock_code
   unique_key: [stock_code, into_date, index_code]
@@ -2675,7 +2675,7 @@ gogoal_idx_constituents:
 
 gogoal_indus_constituents:
   backend: parquet
-  cache_dir: gogoal/indus_constituents/cn_eq_indus_constituents
+  cache_dir: gogoal/indus_constituents
   date_col: into_date
   asset_col: stock_code
   unique_key: [stock_code, into_date, industry_code, standard_code]
@@ -2684,7 +2684,7 @@ gogoal_indus_constituents:
 
 gogoal_cap_structure:
   backend: parquet
-  cache_dir: gogoal/cap_structure/cn_eq_cap_structure
+  cache_dir: gogoal/cap_structure
   date_col: declare_date
   asset_col: stock_code
   unique_key: [stock_code, chg_startdate, chg_type]
@@ -2693,7 +2693,7 @@ gogoal_cap_structure:
 
 gogoal_distribution:
   backend: parquet
-  cache_dir: gogoal/distribution/cn_eq_distribution
+  cache_dir: gogoal/distribution
   date_col: declare_date
   asset_col: stock_code
   unique_key: [stock_code, declare_date, distri_year, distridate_type, distri_type]
@@ -2702,7 +2702,7 @@ gogoal_distribution:
 
 gogoal_risk_perf:
   backend: parquet
-  cache_dir: gogoal/risk_perf/cn_eq_risk_perf
+  cache_dir: gogoal/risk_perf
   date_col: trade_date
   asset_col: stock_code
   unique_key: [stock_code, trade_date]
@@ -2711,7 +2711,7 @@ gogoal_risk_perf:
 
 gogoal_risk_mgmt:
   backend: parquet
-  cache_dir: gogoal/risk_mgmt/cn_eq_risk_mgmt
+  cache_dir: gogoal/risk_mgmt
   date_col: trade_date
   asset_col: stock_code
   unique_key: [stock_code, trade_date]
@@ -2720,7 +2720,7 @@ gogoal_risk_mgmt:
 
 gogoal_risk_ann:
   backend: parquet
-  cache_dir: gogoal/risk_ann/cn_eq_risk_ann
+  cache_dir: gogoal/risk_ann
   date_col: trade_date
   asset_col: stock_code
   unique_key: [stock_code, trade_date]
@@ -2729,7 +2729,7 @@ gogoal_risk_ann:
 
 gogoal_risk_dflt:
   backend: parquet
-  cache_dir: gogoal/risk_dflt/cn_eq_risk_dflt
+  cache_dir: gogoal/risk_dflt
   date_col: trade_date
   asset_col: stock_code
   unique_key: [stock_code, trade_date]
@@ -2738,7 +2738,7 @@ gogoal_risk_dflt:
 
 gogoal_risk_delisting:
   backend: parquet
-  cache_dir: gogoal/risk_delisting/cn_eq_risk_delisting
+  cache_dir: gogoal/risk_delisting
   date_col: trade_date
   asset_col: stock_code
   unique_key: [stock_code, trade_date]
@@ -2802,7 +2802,7 @@ gogoal_crystalball_author:
 
 gogoal_earnings_adjust:
   backend: parquet
-  cache_dir: gogoal/earnings_adjust/cn_eq_earnings_adjust
+  cache_dir: gogoal/earnings_adjust
   date_col: current_create_date
   asset_col: null
   unique_key: [report_id, report_year, previous_create_date]
@@ -2838,7 +2838,7 @@ gogoal_new_fortune_author:
 
 gogoal_organ_forecast:
   backend: parquet
-  cache_dir: gogoal/organ_forecast/cn_eq_organ_forecast
+  cache_dir: gogoal/organ_forecast
   date_col: con_date
   asset_col: null
   unique_key: [stock_code]
@@ -2856,7 +2856,7 @@ gogoal_organ_info:
 
 gogoal_prob_below:
   backend: parquet
-  cache_dir: gogoal/prob_below/cn_eq_prob_below
+  cache_dir: gogoal/prob_below
   date_col: declare_date
   asset_col: null
   unique_key: [stock_code]
@@ -2865,7 +2865,7 @@ gogoal_prob_below:
 
 gogoal_prob_excess:
   backend: parquet
-  cache_dir: gogoal/prob_excess/cn_eq_prob_excess
+  cache_dir: gogoal/prob_excess
   date_col: declare_date
   asset_col: null
   unique_key: [stock_code]
@@ -2874,7 +2874,7 @@ gogoal_prob_excess:
 
 gogoal_rating_adjust:
   backend: parquet
-  cache_dir: gogoal/rating_adjust/cn_eq_rating_adjust
+  cache_dir: gogoal/rating_adjust
   date_col: current_create_date
   asset_col: null
   unique_key: [report_id, previous_create_date]
@@ -2892,7 +2892,7 @@ gogoal_rating_compare:
 
 gogoal_report:
   backend: parquet
-  cache_dir: gogoal/report/cn_eq_report
+  cache_dir: gogoal/report
   date_col: create_date
   asset_col: null
   unique_key: [report_id, report_year, report_quarter]
@@ -2910,7 +2910,7 @@ gogoal_report_author:
 
 gogoal_report_capital:
   backend: parquet
-  cache_dir: gogoal/report_capital/cn_eq_report_capital
+  cache_dir: gogoal/report_capital
   date_col: create_date
   asset_col: null
   unique_key: [stock_code]
@@ -2919,7 +2919,7 @@ gogoal_report_capital:
 
 gogoal_report_event:
   backend: parquet
-  cache_dir: gogoal/report_event/cn_eq_report_event
+  cache_dir: gogoal/report_event
   date_col: create_date
   asset_col: null
   unique_key: [stock_code]
@@ -2946,7 +2946,7 @@ gogoal_report_type:
 
 gogoal_sentiment_adjust_speed_citic:
   backend: parquet
-  cache_dir: gogoal/sentiment_adjust_speed_citic/cn_indus_adjust_speed_citic
+  cache_dir: gogoal/sentiment_adjust_speed_citic
   date_col: con_date
   asset_col: null
   unique_key: [stock_code]
@@ -2955,7 +2955,7 @@ gogoal_sentiment_adjust_speed_citic:
 
 gogoal_sentiment_adjust_speed_idx:
   backend: parquet
-  cache_dir: gogoal/sentiment_adjust_speed_idx/cn_idx_adjust_speed
+  cache_dir: gogoal/sentiment_adjust_speed_idx
   date_col: con_date
   asset_col: null
   unique_key: [stock_code]
@@ -2964,7 +2964,7 @@ gogoal_sentiment_adjust_speed_idx:
 
 gogoal_sentiment_adjust_speed_sw:
   backend: parquet
-  cache_dir: gogoal/sentiment_adjust_speed_sw/cn_indus_adjust_speed_sw
+  cache_dir: gogoal/sentiment_adjust_speed_sw
   date_col: con_date
   asset_col: null
   unique_key: [stock_code]
@@ -2973,7 +2973,7 @@ gogoal_sentiment_adjust_speed_sw:
 
 gogoal_sentiment_con_dev:
   backend: parquet
-  cache_dir: gogoal/sentiment_con_dev/cn_eq_sentiment_con_dev
+  cache_dir: gogoal/sentiment_con_dev
   date_col: con_date
   asset_col: null
   unique_key: [stock_code]
@@ -2982,7 +2982,7 @@ gogoal_sentiment_con_dev:
 
 gogoal_sentiment_con_dev_citic:
   backend: parquet
-  cache_dir: gogoal/sentiment_con_dev_citic/cn_indus_con_dev_citic
+  cache_dir: gogoal/sentiment_con_dev_citic
   date_col: con_date
   asset_col: null
   unique_key: [stock_code]
@@ -2991,7 +2991,7 @@ gogoal_sentiment_con_dev_citic:
 
 gogoal_sentiment_con_dev_idx:
   backend: parquet
-  cache_dir: gogoal/sentiment_con_dev_idx/cn_idx_con_dev
+  cache_dir: gogoal/sentiment_con_dev_idx
   date_col: con_date
   asset_col: null
   unique_key: [stock_code]
@@ -3000,7 +3000,7 @@ gogoal_sentiment_con_dev_idx:
 
 gogoal_sentiment_con_dev_roll:
   backend: parquet
-  cache_dir: gogoal/sentiment_con_dev_roll/cn_eq_sentiment_con_dev_roll
+  cache_dir: gogoal/sentiment_con_dev_roll
   date_col: con_date
   asset_col: null
   unique_key: [stock_code]
@@ -3009,7 +3009,7 @@ gogoal_sentiment_con_dev_roll:
 
 gogoal_sentiment_con_dev_roll_citic:
   backend: parquet
-  cache_dir: gogoal/sentiment_con_dev_roll_citic/cn_indus_con_dev_roll_citic
+  cache_dir: gogoal/sentiment_con_dev_roll_citic
   date_col: con_date
   asset_col: null
   unique_key: [stock_code]
@@ -3018,7 +3018,7 @@ gogoal_sentiment_con_dev_roll_citic:
 
 gogoal_sentiment_con_dev_roll_idx:
   backend: parquet
-  cache_dir: gogoal/sentiment_con_dev_roll_idx/cn_idx_con_dev_roll
+  cache_dir: gogoal/sentiment_con_dev_roll_idx
   date_col: con_date
   asset_col: null
   unique_key: [stock_code]
@@ -3027,7 +3027,7 @@ gogoal_sentiment_con_dev_roll_idx:
 
 gogoal_sentiment_con_dev_roll_sw:
   backend: parquet
-  cache_dir: gogoal/sentiment_con_dev_roll_sw/cn_indus_con_dev_roll_sw
+  cache_dir: gogoal/sentiment_con_dev_roll_sw
   date_col: con_date
   asset_col: null
   unique_key: [stock_code]
@@ -3036,7 +3036,7 @@ gogoal_sentiment_con_dev_roll_sw:
 
 gogoal_sentiment_con_dev_sw:
   backend: parquet
-  cache_dir: gogoal/sentiment_con_dev_sw/cn_indus_con_dev_sw
+  cache_dir: gogoal/sentiment_con_dev_sw
   date_col: con_date
   asset_col: null
   unique_key: [stock_code]
@@ -3045,7 +3045,7 @@ gogoal_sentiment_con_dev_sw:
 
 gogoal_sentiment_conf:
   backend: parquet
-  cache_dir: gogoal/sentiment_conf/cn_eq_sentiment_conf
+  cache_dir: gogoal/sentiment_conf
   date_col: con_date
   asset_col: null
   unique_key: [stock_code]
@@ -3054,7 +3054,7 @@ gogoal_sentiment_conf:
 
 gogoal_sentiment_conf_citic:
   backend: parquet
-  cache_dir: gogoal/sentiment_conf_citic/cn_indus_conf_citic
+  cache_dir: gogoal/sentiment_conf_citic
   date_col: con_date
   asset_col: null
   unique_key: [stock_code]
@@ -3063,7 +3063,7 @@ gogoal_sentiment_conf_citic:
 
 gogoal_sentiment_conf_idx:
   backend: parquet
-  cache_dir: gogoal/sentiment_conf_idx/cn_idx_conf
+  cache_dir: gogoal/sentiment_conf_idx
   date_col: con_date
   asset_col: null
   unique_key: [stock_code]
@@ -3072,7 +3072,7 @@ gogoal_sentiment_conf_idx:
 
 gogoal_sentiment_conf_sw:
   backend: parquet
-  cache_dir: gogoal/sentiment_conf_sw/cn_indus_conf_sw
+  cache_dir: gogoal/sentiment_conf_sw
   date_col: con_date
   asset_col: null
   unique_key: [stock_code]
@@ -3081,7 +3081,7 @@ gogoal_sentiment_conf_sw:
 
 gogoal_sentiment_const_adjust_citic:
   backend: parquet
-  cache_dir: gogoal/sentiment_const_adjust_citic/cn_indus_const_adjust_citic
+  cache_dir: gogoal/sentiment_const_adjust_citic
   date_col: con_date
   asset_col: null
   unique_key: [stock_code]
@@ -3090,7 +3090,7 @@ gogoal_sentiment_const_adjust_citic:
 
 gogoal_sentiment_const_adjust_idx:
   backend: parquet
-  cache_dir: gogoal/sentiment_const_adjust_idx/cn_idx_const_adjust
+  cache_dir: gogoal/sentiment_const_adjust_idx
   date_col: con_date
   asset_col: null
   unique_key: [stock_code]
@@ -3099,7 +3099,7 @@ gogoal_sentiment_const_adjust_idx:
 
 gogoal_sentiment_const_adjust_sw:
   backend: parquet
-  cache_dir: gogoal/sentiment_const_adjust_sw/cn_indus_const_adjust_sw
+  cache_dir: gogoal/sentiment_const_adjust_sw
   date_col: con_date
   asset_col: null
   unique_key: [stock_code]
@@ -3108,7 +3108,7 @@ gogoal_sentiment_const_adjust_sw:
 
 gogoal_sentiment_diver:
   backend: parquet
-  cache_dir: gogoal/sentiment_diver/cn_eq_sentiment_diver
+  cache_dir: gogoal/sentiment_diver
   date_col: con_date
   asset_col: null
   unique_key: [stock_code]
@@ -3117,7 +3117,7 @@ gogoal_sentiment_diver:
 
 gogoal_sentiment_diver_citic:
   backend: parquet
-  cache_dir: gogoal/sentiment_diver_citic/cn_indus_diver_citic
+  cache_dir: gogoal/sentiment_diver_citic
   date_col: con_date
   asset_col: null
   unique_key: [stock_code]
@@ -3126,7 +3126,7 @@ gogoal_sentiment_diver_citic:
 
 gogoal_sentiment_diver_idx:
   backend: parquet
-  cache_dir: gogoal/sentiment_diver_idx/cn_idx_diver
+  cache_dir: gogoal/sentiment_diver_idx
   date_col: con_date
   asset_col: null
   unique_key: [stock_code]
@@ -3135,7 +3135,7 @@ gogoal_sentiment_diver_idx:
 
 gogoal_sentiment_diver_sw:
   backend: parquet
-  cache_dir: gogoal/sentiment_diver_sw/cn_indus_diver_sw
+  cache_dir: gogoal/sentiment_diver_sw
   date_col: con_date
   asset_col: null
   unique_key: [stock_code]
@@ -3144,7 +3144,7 @@ gogoal_sentiment_diver_sw:
 
 gogoal_sentiment_focus:
   backend: parquet
-  cache_dir: gogoal/sentiment_focus/cn_eq_sentiment_focus
+  cache_dir: gogoal/sentiment_focus
   date_col: con_date
   asset_col: null
   unique_key: [stock_code]
@@ -3153,7 +3153,7 @@ gogoal_sentiment_focus:
 
 gogoal_sentiment_focus_citic:
   backend: parquet
-  cache_dir: gogoal/sentiment_focus_citic/cn_indus_focus_citic
+  cache_dir: gogoal/sentiment_focus_citic
   date_col: con_date
   asset_col: null
   unique_key: [stock_code]
@@ -3162,7 +3162,7 @@ gogoal_sentiment_focus_citic:
 
 gogoal_sentiment_focus_idx:
   backend: parquet
-  cache_dir: gogoal/sentiment_focus_idx/cn_idx_focus
+  cache_dir: gogoal/sentiment_focus_idx
   date_col: con_date
   asset_col: null
   unique_key: [stock_code]
@@ -3171,7 +3171,7 @@ gogoal_sentiment_focus_idx:
 
 gogoal_sentiment_focus_sw:
   backend: parquet
-  cache_dir: gogoal/sentiment_focus_sw/cn_indus_focus_sw
+  cache_dir: gogoal/sentiment_focus_sw
   date_col: con_date
   asset_col: null
   unique_key: [stock_code]
@@ -3180,7 +3180,7 @@ gogoal_sentiment_focus_sw:
 
 gogoal_sentiment_organ_focus_citic:
   backend: parquet
-  cache_dir: gogoal/sentiment_organ_focus_citic/cn_indus_organ_focus_citic
+  cache_dir: gogoal/sentiment_organ_focus_citic
   date_col: con_date
   asset_col: null
   unique_key: [stock_code]
@@ -3189,7 +3189,7 @@ gogoal_sentiment_organ_focus_citic:
 
 gogoal_sentiment_organ_focus_idx:
   backend: parquet
-  cache_dir: gogoal/sentiment_organ_focus_idx/cn_idx_organ_focus
+  cache_dir: gogoal/sentiment_organ_focus_idx
   date_col: con_date
   asset_col: null
   unique_key: [stock_code]
@@ -3198,7 +3198,7 @@ gogoal_sentiment_organ_focus_idx:
 
 gogoal_sentiment_organ_focus_sw:
   backend: parquet
-  cache_dir: gogoal/sentiment_organ_focus_sw/cn_indus_organ_focus_sw
+  cache_dir: gogoal/sentiment_organ_focus_sw
   date_col: con_date
   asset_col: null
   unique_key: [stock_code]
@@ -3207,7 +3207,7 @@ gogoal_sentiment_organ_focus_sw:
 
 gogoal_sentiment_rating_strength_citic:
   backend: parquet
-  cache_dir: gogoal/sentiment_rating_strength_citic/cn_indus_rating_strength_citic
+  cache_dir: gogoal/sentiment_rating_strength_citic
   date_col: con_date
   asset_col: null
   unique_key: [stock_code]
@@ -3216,7 +3216,7 @@ gogoal_sentiment_rating_strength_citic:
 
 gogoal_sentiment_rating_strength_idx:
   backend: parquet
-  cache_dir: gogoal/sentiment_rating_strength_idx/cn_idx_rating_strength
+  cache_dir: gogoal/sentiment_rating_strength_idx
   date_col: con_date
   asset_col: null
   unique_key: [stock_code]
@@ -3225,7 +3225,7 @@ gogoal_sentiment_rating_strength_idx:
 
 gogoal_sentiment_rating_strength_sw:
   backend: parquet
-  cache_dir: gogoal/sentiment_rating_strength_sw/cn_indus_rating_strength_sw
+  cache_dir: gogoal/sentiment_rating_strength_sw
   date_col: con_date
   asset_col: null
   unique_key: [stock_code]
@@ -3234,7 +3234,7 @@ gogoal_sentiment_rating_strength_sw:
 
 gogoal_stat_forecast_adjust_num:
   backend: parquet
-  cache_dir: gogoal/stat_forecast_adjust_num/cn_eq_stat_forecast_adjust_num
+  cache_dir: gogoal/stat_forecast_adjust_num
   date_col: con_date
   asset_col: null
   unique_key: [stock_code]
@@ -3243,7 +3243,7 @@ gogoal_stat_forecast_adjust_num:
 
 gogoal_stat_forecast_rank:
   backend: parquet
-  cache_dir: gogoal/stat_forecast_rank/cn_eq_stat_forecast_rank
+  cache_dir: gogoal/stat_forecast_rank
   date_col: con_date
   asset_col: null
   unique_key: [stock_code]
@@ -3252,7 +3252,7 @@ gogoal_stat_forecast_rank:
 
 gogoal_stat_forecast_roll_rank:
   backend: parquet
-  cache_dir: gogoal/stat_forecast_roll_rank/cn_eq_stat_forecast_roll_rank
+  cache_dir: gogoal/stat_forecast_roll_rank
   date_col: con_date
   asset_col: null
   unique_key: [stock_code]
@@ -3261,7 +3261,7 @@ gogoal_stat_forecast_roll_rank:
 
 gogoal_stat_rating_adjust_num:
   backend: parquet
-  cache_dir: gogoal/stat_rating_adjust_num/cn_eq_stat_rating_adjust_num
+  cache_dir: gogoal/stat_rating_adjust_num
   date_col: con_date
   asset_col: null
   unique_key: [stock_code]
@@ -3270,7 +3270,7 @@ gogoal_stat_rating_adjust_num:
 
 gogoal_stat_rating_strength_rank:
   backend: parquet
-  cache_dir: gogoal/stat_rating_strength_rank/cn_eq_stat_rating_strength_rank
+  cache_dir: gogoal/stat_rating_strength_rank
   date_col: con_date
   asset_col: null
   unique_key: [stock_code]
@@ -3279,7 +3279,7 @@ gogoal_stat_rating_strength_rank:
 
 gogoal_stat_report_extre:
   backend: parquet
-  cache_dir: gogoal/stat_report_extre/cn_eq_stat_report_extre
+  cache_dir: gogoal/stat_report_extre
   date_col: con_date
   asset_col: null
   unique_key: [stock_code]
@@ -3288,7 +3288,7 @@ gogoal_stat_report_extre:
 
 gogoal_stat_report_num:
   backend: parquet
-  cache_dir: gogoal/stat_report_num/cn_eq_stat_report_num
+  cache_dir: gogoal/stat_report_num
   date_col: con_date
   asset_col: null
   unique_key: [stock_code]
@@ -3297,7 +3297,7 @@ gogoal_stat_report_num:
 
 gogoal_target_price_adjust:
   backend: parquet
-  cache_dir: gogoal/target_price_adjust/cn_eq_target_price_adjust
+  cache_dir: gogoal/target_price_adjust
   date_col: current_create_date
   asset_col: null
   unique_key: [stock_code]
