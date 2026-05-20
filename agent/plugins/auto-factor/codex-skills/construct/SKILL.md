@@ -1,6 +1,6 @@
 ---
 name: construct
-description: "因子构建工具。从 SPEC.md 生成 factor.py (BaseFactor) + 创建 rounds/r{N}/ 目录 + (条件) 写 strategy.py 复现骨架。仅做静态校验 + 数据 dry-load + 5-bar smoke. 触发词：/auto-factor:construct、构建因子、施工"
+description: "因子构建工具。从 SPEC.md 生成 factor.py (BaseFactor) + 创建 rounds/r{N}/ 目录。数据语义质检 + 静态校验 + 数据 dry-load + 5-bar smoke. 触发词：/auto-factor:construct、构建因子、施工"
 ---
 
 # auto-factor:construct

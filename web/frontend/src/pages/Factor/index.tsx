@@ -6,20 +6,17 @@ import {
   SearchOutlined,
   ExperimentOutlined,
   FunctionOutlined,
-  DatabaseOutlined,
 } from '@ant-design/icons';
 import Research from './Research';
 import FactorResearch from './FactorResearch';
 import FactorWorkbench from './FactorWorkbench';
 import Operators from './Operators';
-import Updates from './Updates';
 
 const SIDEBAR_ITEMS = [
   { key: '/factor/init', label: '初始化', icon: <PlusCircleOutlined /> },
   { key: '/factor/research', label: '研究', icon: <SearchOutlined /> },
   { key: '/factor/workbench', label: '因子', icon: <ExperimentOutlined /> },
   { key: '/factor/operators', label: '算子', icon: <FunctionOutlined /> },
-  { key: '/factor/data', label: '数据', icon: <DatabaseOutlined /> },
 ];
 
 const FactorPage: React.FC = () => {
@@ -54,7 +51,7 @@ const FactorPage: React.FC = () => {
           <Route path="research" element={<FactorResearch />} />
           <Route path="workbench" element={<FactorWorkbench />} />
           <Route path="operators" element={<Operators />} />
-          <Route path="data" element={<Updates />} />
+          <Route path="data" element={<Navigate to="/data/panel" replace />} />
         </Routes>
       </div>
     </div>

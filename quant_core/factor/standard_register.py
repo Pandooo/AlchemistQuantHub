@@ -73,6 +73,155 @@ def parse_factor_dependencies(factor_py: Path) -> list[dict]:
     return deps
 
 
+def _manifest_dep_to_dict(item: Any) -> dict | None:
+    """把 MANIFEST.matrix_inputs 条目规整成 Dependency-like dict.
+
+    历史 MANIFEST 里 matrix_inputs 同时出现过 str、{"field": ...}、
+    以及单键 dict。本函数只做结构兼容, 不判断它到底是 matrix 还是 factor_code。
+    """
+    if isinstance(item, str):
+        field = item
+        raw: dict[str, Any] = {}
+    elif isinstance(item, dict):
+        field = item.get("field")
+        raw = dict(item)
+        if field is None and item:
+            field = next(iter(item.keys()))
+    else:
+        return None
+    if not field:
+        return None
+    out = {"field": str(field)}
+    try:
+        out["window"] = int(raw.get("window", 1))
+    except (TypeError, ValueError):
+        out["window"] = 1
+    for key in ("pit_anchor", "as_industry_dummy", "sparse_ffill", "intraday_1min"):
+        if key in raw:
+            out[key] = raw[key]
+    return out
+
+
+def _normalize_factor_codes(items: list | tuple | None) -> list[str]:
+    codes: list[str] = []
+    for item in items or []:
+        if isinstance(item, str):
+            code = item
+        elif isinstance(item, dict):
+            code = item.get("factor_code") or item.get("code") or item.get("name") or item.get("field")
+        else:
+            code = None
+        if code:
+            codes.append(str(code).upper())
+    return list(dict.fromkeys(codes))
+
+
+def _is_factor_dependency_field(
+    field: str,
+    *,
+    factor_code: str | None,
+    known_factor_codes: set[str],
+    manifest_factor_codes: set[str],
+) -> bool:
+    code = str(field).upper()
+    if factor_code and code == str(factor_code).upper():
+        return True
+    if code in known_factor_codes:
+        return True
+    if code in manifest_factor_codes:
+        return True
+    return False
+
+
+def normalize_standard_dependency_spec(
+    factor_py: Path,
+    *,
+    manifest: dict | None = None,
+    factor_code: str | None = None,
+    known_factor_codes: set[str] | list[str] | tuple[str, ...] | None = None,
+) -> dict[str, Any]:
+    """标准化 standard 因子的依赖声明。
+
+    输出明确拆分:
+    - matrix_inputs: 真正由 matrix 层提供的数据字段, 保留 window/PIT/稀疏/日内标记
+    - upstream_factor_codes: 由其他 standard factor 产出的因子依赖
+
+    规则:
+    1. BaseFactor.dependencies 是首要事实源。
+    2. MANIFEST.matrix_inputs 仅在无法 import/解析 factor.py 时作为 legacy fallback;
+       当 factor.py 可解析时, 不再允许 MANIFEST 里的旧污染项覆盖真实依赖。
+    3. 已知 factor_code 或 MANIFEST.upstream_factor_codes 命中的字段归为 factor 依赖,
+       不再进入 matrix_inputs。
+    """
+    manifest = manifest or {}
+    known_codes = {str(c).upper() for c in (known_factor_codes or [])}
+    manifest_factor_codes = set(_normalize_factor_codes(
+        manifest.get("upstream_factor_codes") or manifest.get("factor_inputs") or []
+    ))
+    matrix_inputs: list[dict] = []
+    upstream_factor_codes: list[str] = []
+    warnings: list[str] = []
+
+    try:
+        parsed_deps = parse_factor_dependencies(factor_py)
+    except Exception as exc:  # noqa: BLE001
+        parsed_deps = []
+        warnings.append(f"factor.py dependencies 解析失败, 回退 MANIFEST.matrix_inputs: {type(exc).__name__}: {exc}")
+
+    def add_upstream(raw_field: str) -> None:
+        code = str(raw_field).upper()
+        if factor_code and code == str(factor_code).upper():
+            warnings.append(f"忽略自依赖字段 {code}")
+            return
+        if code not in upstream_factor_codes:
+            upstream_factor_codes.append(code)
+
+    seen_matrix_fields: set[str] = set()
+    for dep in parsed_deps:
+        field = str(dep.get("field") or "")
+        if not field:
+            continue
+        if _is_factor_dependency_field(
+            field,
+            factor_code=factor_code,
+            known_factor_codes=known_codes,
+            manifest_factor_codes=manifest_factor_codes,
+        ):
+            add_upstream(field)
+            continue
+        if field not in seen_matrix_fields:
+            matrix_inputs.append(dep)
+            seen_matrix_fields.add(field)
+
+    # factor.py 可解析时, MANIFEST.matrix_inputs 不再补充额外字段, 防止旧污染继续传播。
+    if not parsed_deps:
+        for item in manifest.get("matrix_inputs") or []:
+            dep = _manifest_dep_to_dict(item)
+            if not dep:
+                continue
+            field = dep["field"]
+            if _is_factor_dependency_field(
+                field,
+                factor_code=factor_code,
+                known_factor_codes=known_codes,
+                manifest_factor_codes=manifest_factor_codes,
+            ):
+                add_upstream(field)
+                continue
+            if field not in seen_matrix_fields:
+                matrix_inputs.append(dep)
+                seen_matrix_fields.add(field)
+
+    for code in manifest_factor_codes:
+        add_upstream(code)
+
+    return {
+        "matrix_inputs": matrix_inputs,
+        "upstream_factor_codes": upstream_factor_codes,
+        "warnings": warnings,
+    }
+
+
 def parse_cache_inputs(factor_py: Path) -> list[dict]:
     """从 factor.py 解析 CacheRef(...) 声明。"""
     text = factor_py.read_text(encoding="utf-8")
@@ -92,6 +241,7 @@ def register_factor_to_pipeline(
     *,
     dry_run: bool = False,
     registry_path: Path | None = None,
+    known_factor_codes: set[str] | list[str] | tuple[str, ...] | None = None,
 ) -> dict:
     """从 factor.py + MANIFEST.json 生成 registry entry 并写入 registry.yaml。
 
@@ -132,21 +282,19 @@ def register_factor_to_pipeline(
     if not factor_code:
         raise ValueError("无法从 MANIFEST / tags 确定 factor_code")
 
-    dependencies = parse_factor_dependencies(factor_py)
-    manifest_inputs = manifest.get("matrix_inputs") or []
-    if manifest_inputs:
-        by_field = {d["field"]: d for d in dependencies}
-        dependencies = []
-        for item in manifest_inputs:
-            field = item.get("field") if isinstance(item, dict) else str(item)
-            dep = dict(by_field.get(field, {"field": field, "window": 1}))
-            if isinstance(item, dict):
-                dep.update(item)
-            dependencies.append(dep)
+    dep_spec = normalize_standard_dependency_spec(
+        factor_py,
+        manifest=manifest,
+        factor_code=factor_code,
+        known_factor_codes=known_factor_codes,
+    )
+    dependencies = dep_spec["matrix_inputs"]
+    upstream_factor_codes = dep_spec["upstream_factor_codes"]
 
     cache_inputs = parse_cache_inputs(factor_py)
     incremental_ready = check_incremental_ready(factor_py)
-    style = standard_path.parent.parent.name
+    style = manifest.get("style") or tags.get("style") or standard_path.parent.parent.name
+    category = manifest.get("category") or tags.get("category") or style
 
     entry: dict[str, Any] = {
         "factor_code": factor_code,
@@ -156,12 +304,15 @@ def register_factor_to_pipeline(
         "user": user,
         "indicators": ["score", "ic", "groups"],
         "matrix_inputs": dependencies,
+        "upstream_factor_codes": upstream_factor_codes,
         "cache_inputs": cache_inputs,
         "incremental_ready": incremental_ready,
         "schedule": schedule if incremental_ready else None,
         "origin": manifest.get("origin") or tags.get("origin"),
-        "category": manifest.get("category") or tags.get("category") or style,
+        "category": category,
     }
+    if dep_spec["warnings"]:
+        entry["dependency_warnings"] = dep_spec["warnings"]
 
     if dry_run:
         return entry
@@ -193,8 +344,14 @@ def rebuild_pipeline_registry(
         raise FileNotFoundError(f"catalog.yaml 不存在: {cat_path}")
 
     catalog = yaml.safe_load(cat_path.read_text(encoding="utf-8")) or {}
+    catalog_factors = catalog.get("factors", [])
+    known_factor_codes = {
+        str(item.get("factor_code")).upper()
+        for item in catalog_factors
+        if item.get("factor_code")
+    }
     entries = []
-    for item in catalog.get("factors", []):
+    for item in catalog_factors:
         standard_path = item.get("standard_path") or item.get("path")
         if not standard_path:
             continue
@@ -204,7 +361,12 @@ def rebuild_pipeline_registry(
         if path.name == "factor.py":
             path = path.parent
         user = item.get("user") or "system"
-        entries.append(register_factor_to_pipeline(path, user=user, dry_run=True))
+        entries.append(register_factor_to_pipeline(
+            path,
+            user=user,
+            dry_run=True,
+            known_factor_codes=known_factor_codes,
+        ))
 
     registry = {
         "schema_version": "1.0.0",

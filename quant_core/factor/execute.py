@@ -285,6 +285,7 @@ def _execute_basefactor(
         for dep in industry_dummy_deps:
             values_df = loader(dep.field).copy()
             dummy_df = _otv_to_industry_dummy(values_df, target_calendar)
+            _normalize_date_index(dummy_df)
             dummy_df.index = pd.Index([str(v) for v in dummy_df.index], name="date")
             # ★ 不限制 columns — industry_dummy MultiIndex columns 不应被 ids reindex
             full_data[dep.field] = dummy_df
@@ -293,19 +294,35 @@ def _execute_basefactor(
         for dep in sparse_ffill_deps:
             values_df = loader(dep.field).copy()
             ffilled = _otv_sparse_ffill_to_calendar(values_df, target_calendar)
+            _normalize_date_index(ffilled)
             _normalize_symbol_columns(ffilled)
             if ids:
                 ffilled = ffilled.reindex(columns=ids)
             full_data[dep.field] = ffilled
 
+    # 1e. ★ CQ 模式: 非日频 field 统一 resample (ffill) 到日频日历
+    #   识别日频日历 (最长 index 且行数 > 200), 非日频 field reindex+ffill 到该日历.
+    #   这保证 _build_window_data 的 .loc[dates] 不会 KeyError.
+    intraday_1min_fields = {dep.field for dep in intraday_1min_deps}
+    daily_calendar = None
+    for field, df_ in full_data.items():
+        if field in intraday_1min_fields:
+            continue
+        if len(df_) > 200 and (daily_calendar is None or len(df_) > len(daily_calendar)):
+            daily_calendar = df_.index
+    if daily_calendar is not None:
+        for field in list(full_data):
+            if field in intraday_1min_fields:
+                continue
+            df_ = full_data[field]
+            if len(df_) <= 200:
+                resampled = df_.reindex(daily_calendar, method="ffill")
+                full_data[field] = resampled
+
     # 2. 确定 output_dates + execution_dates
     if not full_data:
         raise ValueError(f"factor {factor_cls.__name__} 没有声明 dependencies")
-    # ★ available_dates 由最长日频数据的 index 决定 (交易日历).
-    #   不做跨字段交集 — 混合频率 (日频 close + 季度 NP) 场景下,
-    #   output_dates 跟随日频日历, 季度数据在 _build_window_data 中按
-    #   bar 截止日期截断后整体传入 calc.
-    intraday_1min_fields = {dep.field for dep in intraday_1min_deps}
+    # ★ available_dates: resample 后全部日频, 取最长 field index.
     longest_idx: list[str] = []
     for field, df_ in full_data.items():
         if field in intraday_1min_fields:

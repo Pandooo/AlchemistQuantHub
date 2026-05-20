@@ -36,33 +36,67 @@ def _dir_size_mb(p: Path) -> float:
 
 
 def _parse_matrix_md(md_path: Path) -> dict:
-    """Extract key fields from a matrix .md (4-section format)."""
+    """Extract key fields from a matrix .md.
+
+    Supports two formats:
+    - Legacy: `matrix 来源:` / `来源 raw:` / `频率:` plain lines
+    - Obsidian wiki-link (current): `> 上游: [[raw/<source>/<dataset>/README|...]]`
+      with markdown table for 频率 / 时间范围 and `**来源**: <source>` bold pattern
+    """
     info: dict = {"source": "", "time_range": "", "frequency": "", "scope": "", "raw_path": ""}
     if not md_path.exists():
         return info
     text = md_path.read_text(encoding="utf-8")
 
-    m = re.search(r"matrix 来源:\s*(\S+)", text)
+    # ── new wiki-link 上游 → raw_path + source
+    m = re.search(r"\[\[raw/([^/]+)/([^/|\]]+)", text)
     if m:
+        info["source"] = m.group(1)
+        info["raw_path"] = f".data/raw/{m.group(1)}/{m.group(2)}/"
+
+    # ── matrix→matrix 上游 (derived 类 matrix 的 `> 上游: 同 [[matrix/<name>|alias]]`)
+    info["matrix_upstream"] = []
+    for mm in re.finditer(r"\[\[matrix/([^|\]]+)", text):
+        upstream = mm.group(1).strip()
+        if upstream and upstream not in info["matrix_upstream"]:
+            info["matrix_upstream"].append(upstream)
+
+    # ── new bold 来源
+    m = re.search(r"\*\*来源\*\*[:：]\s*(\S+)", text)
+    if m and not info["source"]:
         info["source"] = m.group(1).split(".")[0]
 
-    m = re.search(r"时间范围:\s*(.+)", text)
+    # ── legacy plain lines (兼容旧 .md)
+    m = re.search(r"matrix 来源[:：]\s*(\S+)", text)
+    if m and not info["source"]:
+        info["source"] = m.group(1).split(".")[0]
+
+    m = re.search(r"来源 raw[:：]\s*(.+)", text)
+    if m and not info["raw_path"]:
+        info["raw_path"] = m.group(1).strip()
+
+    # ── time_range / frequency: 优先新格式表格, 回退到 plain 行
+    m = re.search(r"\|\s*时间\s*\|\s*([^|]+?)\s*\|", text)
     if m:
         info["time_range"] = m.group(1).strip()
+    else:
+        m = re.search(r"时间范围[:：]\s*(.+)", text)
+        if m:
+            info["time_range"] = m.group(1).strip()
 
-    m = re.search(r"频率:\s*(\S+)", text)
+    m = re.search(r"\|\s*频率\s*\|\s*([^|]+?)\s*\|", text)
     if m:
         info["frequency"] = m.group(1).strip()
+    else:
+        m = re.search(r"频率[:：]\s*(\S+)", text)
+        if m:
+            info["frequency"] = m.group(1).strip()
 
-    m = re.search(r"适用范围:\s*(.+)", text)
+    m = re.search(r"适用范围[:：]\s*(.+)", text)
     if m:
         info["scope"] = m.group(1).strip()
 
-    m = re.search(r"来源 raw:\s*(.+)", text)
-    if m:
-        info["raw_path"] = m.group(1).strip()
-
-    m = re.search(r"更新时间:\s*(\S+)", text)
+    m = re.search(r"更新时间[:：]\s*(\S+)", text)
     if m:
         info["update_time"] = m.group(1).strip()
 
@@ -96,7 +130,18 @@ def _parse_cache_meta(meta_path: Path) -> dict:
 
     deps_section = re.search(r"## Dependencies\n\n(.+?)(?:\n##|\Z)", text, re.DOTALL)
     if deps_section:
-        info["deps"] = [l.strip() for l in deps_section.group(1).strip().splitlines() if l.strip() and not l.startswith("-")]
+        # deps 可能写成多行, 也可能一行用逗号分隔多个 matrix; 全部拆分扁平化
+        raw_lines = deps_section.group(1).strip().splitlines()
+        deps: list[str] = []
+        for line in raw_lines:
+            line = line.strip()
+            if not line or line.startswith("-") or line.startswith("#"):
+                continue
+            for piece in line.split(","):
+                p = piece.strip()
+                if p:
+                    deps.append(p)
+        info["deps"] = deps
 
     return info
 
@@ -179,6 +224,8 @@ async def matrices(q: str = Query("", description="search")):
             "time_range": md_info.get("time_range", ""),
             "frequency": md_info.get("frequency", ""),
             "scope": md_info.get("scope", ""),
+            "raw_path": md_info.get("raw_path", ""),
+            "matrix_upstream": md_info.get("matrix_upstream", []),
             "has_md": md_path.exists(),
             "update_time": md_info.get("update_time", ""),
         })

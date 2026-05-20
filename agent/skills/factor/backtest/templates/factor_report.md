@@ -52,18 +52,7 @@
 
 ---
 
-## §4 业务嗅探 (sanity check)
-
-> 渲染入口: `scripts/sanity_check.py:render_markdown_section(report)`
-
-{SANITY_CHECK_RENDERED_SECTION}
-
-- has_suspect: {has_suspect}
-- suspect_breaches: {suspect_breaches}
-
----
-
-## §5 原文锚点对账 (条件 — research_replication)
+## §4 原文锚点对账 (条件 — research_replication)
 
 > 来源类型 `research_replication` 时填; `matrix_derived` 类型省略本节.
 
@@ -73,7 +62,7 @@
 
 ---
 
-## §6 charts 索引
+## §5 charts 索引
 
 - ![cumulative_ic](charts/cumulative_ic.png) — 累计 IC
 - ![groups_nav](charts/groups_nav.png) — 10 分组净值
@@ -84,10 +73,9 @@
 
 ---
 
-## §7 下一步路由建议
+## §6 下一步路由建议
 
 | 条件 | 建议 |
 |---|---|
-| has_suspect = true | 修代码 / 排查 quant_core / 显式覆盖 — 阻 standard |
 | 有研报 + 任一锚点 WARN/FAIL | `/auto-factor:align --mode full` |
-| 全 PASS 且非 SUSPECT | `/auto-factor:standard` |
+| 全 PASS | `/auto-factor:standard` |

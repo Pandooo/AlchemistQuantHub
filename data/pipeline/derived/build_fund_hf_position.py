@@ -40,7 +40,7 @@ CITIC_L1_NAMES = [
 ]
 CITIC_INDEX_CODES = [f"CI005{i:03d}" for i in range(1, 31)]
 
-LASSO_ALPHA = 0.0001
+LASSO_ALPHA = 1e-5
 HALFLIFE = 120
 MIN_OBS = 60
 ROLLING_WINDOW = 250
@@ -81,7 +81,7 @@ def _load_active_funds() -> set:
 def _exp_weights(n: int, halflife: int) -> np.ndarray:
     lam = np.log(2) / halflife
     w = np.exp(-lam * np.arange(n)[::-1])
-    return w / w.sum()
+    return w / w.max()
 
 
 def _run_lasso_for_fund(

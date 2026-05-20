@@ -1,6 +1,6 @@
 ---
 name: construct
-description: 因子构建工具。从 SPEC.md 生成 factor.py (BaseFactor) + 创建 rounds/r{N}/ 目录 + (条件) 写 strategy.py 复现骨架。仅做静态校验 + 数据 dry-load + 5-bar smoke. 触发词：/auto-factor:construct、构建因子、施工
+description: 因子构建工具。从 SPEC.md 生成 factor.py (BaseFactor) + 创建 rounds/r{N}/ 目录。仅做静态校验 + 数据 dry-load + 5-bar smoke. 触发词：/auto-factor:construct、构建因子、施工
 argument-hint: [factor_name]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 # ── 流程编排 (详见 /auto-factor:factor) ──
@@ -9,7 +9,6 @@ depends-on: ["/auto-factor:spec → SPEC.md"]
 produces:
   - "factor/research/{user}/{name}/exploration/factor.py"
   - "factor/research/{user}/{name}/rounds/r{N}/"
-  - "factor/research/{user}/{name}/rounds/r{N}/strategy.py  ← 条件 (SPEC 声明配套策略时)"
 next: /auto-factor:backtest
 skip-allowed: true
 ---
@@ -21,7 +20,7 @@ skip-allowed: true
 
 > **★ 边界界定** (重要):
 > - construct **不跑** 完整 `FactorRunner.run()` (那是 backtest Phase A 的硬任务)
-> - construct **只做**: 代码静态校验 + 数据 dry-load + 5-bar smoke (验证 calc 跑通) + 写 strategy.py 复现骨架 (条件)
+> - construct **只做**: 代码静态校验 + 数据 dry-load + 5-bar smoke (验证 calc 跑通)
 > - 因子值 / IC / 分组 / 8 字段产物**全部归 backtest Phase A** (`/auto-factor:backtest` 在 rounds/r{N}/factors/ 下产出)
 
 ---
@@ -45,9 +44,8 @@ skip-allowed: true
 | `MULTI_FACTOR_CLASS_TEMPLATE` / `render_multi_factor_template` | `quant_core.factor.templates` | 多因子骨架 (单文件多 Factor 类) | scaffold.py render (SPEC §2.7 触发) |
 | `execute_factor` | `quant_core.factor` | 逐 bar 冒烟执行, 不算 IC/分组 | CP2 smoke |
 | `MatrixAdapter.get_matrix` / `make_loader` | `quant_core.data.adapter` / `quant_core.factor.runner` | matrix + 本文件上游 factor score 加载 | CP1/CP2 smoke |
-| `StrategyBase` | `quant_core.strategy` | 策略基类 (init + handle_bar / handle_tick) | rounds/r{N}/strategy.py 子类化 |
 
-**铁律**: factor.py 内**只**从 `quant_core.factor` 导入因子声明符号 (BaseFactor / Dependency / PostProcess / 预定义后处理步骤). 其他 quant_core 模块由 backtest 阶段的 FactorRunner / RQAlphaPlus 内部用, agent 不在 factor.py / strategy.py 内 import 内部模块.
+**铁律**: factor.py 内**只**从 `quant_core.factor` 导入因子声明符号 (BaseFactor / Dependency / PostProcess / 预定义后处理步骤). 其他 quant_core 模块由 backtest 阶段的 FactorRunner 内部用, agent 不在 factor.py 内 import 内部模块.
 
 ---
 
@@ -63,7 +61,6 @@ skip-allowed: true
 | 工具 | 用途 | 用法 |
 |------|------|------|
 | `scripts/scaffold.py` | 从 SPEC.md header 渲染 factor.py (走 `quant_core.factor.templates`) | `.venv/bin/python3 agent/skills/factor/construct/scripts/scaffold.py factor/research/{user}/{name}/SPEC.md` |
-| `scripts/scaffold_strategy.py` | 从 SPEC §0 配套策略段渲染最小可运行 strategy.py (走 `StrategyBase`, 消费 Phase A score) | `.venv/bin/python3 agent/skills/factor/construct/scripts/scaffold_strategy.py factor/research/{user}/{name} --round latest --strategies "TopK_Equal:30:M:top"` |
 | `scripts/run_checkpoints.py` | 跑 CP0-2 (validate / topology / execute_factor 5-bar smoke), 通过后创建/复用 rounds/rN 并写 `_metadata.json` | `.venv/bin/python3 agent/skills/factor/construct/scripts/run_checkpoints.py factor/research/{user}/{name}` |
 
 ---
@@ -86,6 +83,22 @@ skip-allowed: true
 4. 用户选源 → `/auto-data:{源}` 落 raw → `/auto-data:matrix-build` 转 matrix → 复验
 
 **输出格式**: `[x]` HIT / `[~]` PARTIAL / `[ ]` MISS — 需求描述 — 访问信息或缺失说明.
+
+### §2.1.1 数据语义质检
+
+数据可用性盘点确认 HIT 后, 对每个 HIT matrix 做抽样语义校验 (防止 "matrix 存在但内容不正确" 的隐蔽 bug):
+
+| 检查项 | 方法 | FAIL 条件 |
+|--------|------|----------|
+| NaN 率 | 抽样最近 1 行, 计算 NaN / total | > 80% (大面积缺失) |
+| 值域合理 | 对比 matrix .md §3 已知限制 / 常识 | 含明显异常 (e.g. ROE > 100 / 市值 < 0) |
+| index 类型 | 检查 nlevels / names | 非 MultiIndex(ann_date, biz_date) 的时序 matrix |
+| 频率一致 | 检查 biz_date 间隔 vs matrix .md 声明频率 | 声明 1d 但实际 1q / 反之 |
+| columns 交集 | 对同一 factor 的多个 Dependency matrix, 检查 columns 交集 | 交集 < 50% (跨源 stock code 格式不一致) |
+
+FAIL 任一 → AskUser 报告, 附 matrix 名 + 失败项 + 实际值. 不自动修复 (数据层问题需数据 skill 处理).
+
+> **设计理由**: pb_roe_residual r1/r2 两轮白费的根因是 ricequant NP_DED matrix 存在 4 个隐蔽 bug (PIT 滞后 485 天 / 60% NaN / YTD≠TTM / enddate 错位). 当时 CP1 只验 "能加载 + shape 非空", 未验语义正确性. 本质检用 5 项抽样检查拦截此类问题.
 
 ### §2.2 ops 算子检查
 
@@ -205,7 +218,7 @@ construct 在 CP0 静态校验之外, 新增拓扑校验:
 
 #### quant_core 接口复用
 
-factor.py 内只允许从 `quant_core.factor` 导入因子声明符号. 其他模块由 FactorRunner / RQAlphaPlus 内部用.
+factor.py 内只允许从 `quant_core.factor` 导入因子声明符号. 其他模块由 FactorRunner 内部用.
 
 ```python
 # ✅ Good
@@ -313,82 +326,11 @@ save_round_metadata(round_dir, phases={"construct": "done"}, factor_codes=[...])
   "created_by": "construct",
   "created_at": "2026-05-11T15:30:00",
   "factor_codes": ["MAIN_FACTOR", "SUB_A", "SUB_B"],
-  "has_strategy": true,
-  "strategy_codes": ["TopK_Equal", "QuintileSpread"],
   "phases": {"construct": "done"}
 }
 ```
 
-### §4.3 ★ 策略复现脚本 (rounds/r{N}/strategy.py — 条件生成)
-
-> **触发条件**: SPEC §0 来源章节 / §3 信号定义中明确描述了"基于因子的交易策略" (e.g. Top-K 等权 / Bottom-K 等权 / 月末调仓规则). 单纯因子值评估(只看 IC/分组)**不**生成 strategy.py.
->
-> **脚手架边界**: `scaffold_strategy.py` 只泛化生成 top/bottom 多头等权策略. 多空组合 / 行业内对冲 / Q5-Q1 spread 等含空头或约束的策略, agent 必须按 SPEC 手写 strategy.py 并确保 backtest Phase B 参数支持, 不允许把复杂声明静默降级成 Top-K.
-
-#### §4.3.1 判定流程
-
-施工前 agent 读 SPEC, 自检以下信号:
-
-| SPEC 信号 | 是否生成 strategy.py |
-|---|---|
-| 原报告含"策略回测结果"章节 (年化/Sharpe/回撤等) | ✅ 生成 |
-| 来源类型 = `research_replication` + SPEC §0 摘录提到具体仓位/调仓规则 | ✅ 生成 |
-| 来源类型 = `matrix_derived` | ✗ 不生成 (仅评估因子值) |
-| 来源类型 = `research_replication` 但原报告只看 IC/分组 | ✗ 不生成 |
-| SPEC §3 信号定义中含"持仓/调仓/对冲"等关键词 | ✅ 生成 |
-
-判定不确定 → AskUserQuestion: "SPEC 是否包含需要复现的配套策略? [是/否/不确定]"
-
-#### §4.3.2 strategy.py 最小可运行脚本 (走 quant_core.strategy.StrategyBase)
-
-```python
-# factor/research/{user}/{name}/rounds/r{N}/strategy.py
-"""
-Strategy: 因子 {factor_code} 的配套策略复现 (源自 SPEC §0 原报告)
-仅本轮回测使用, 不入 strategy/standard/.
-"""
-
-from __future__ import annotations
-import pandas as pd
-
-from quant_core.strategy import StrategyBase
-
-
-class TopKEqualWeightStrategy(StrategyBase):
-    """复现原报告 §X.X: 每月末取因子 Top-K, 等权持有."""
-    strategy_code = "FACTOR_BT_{factor_name}_TOPK_EQUAL"
-    tags = {"category": "factor_replication", "based_on_factor": "{factor_code}", "is_temporary": True}
-
-    def __init__(self, top_k: int = 30, rebalance: str = "M"):
-        self.top_k = top_k
-        self.rebalance = rebalance
-        self.long_side = "top"           # top / bottom
-        self._factor_score_dir = None    # 由 backtest Phase B 注入 rounds/rN/factors
-
-    def init(self, context):
-        # 从 rounds/rN/factors/<FACTOR_CODE>/score.parquet 读取因子值
-        self._scores = self._load_factor_scores()
-
-    def handle_bar(self, context, bar_dict):
-        # 到调仓 key 时取最近一期 score, 按 long_side 选 Top/Bottom-K, 调 order_target_percent
-        # 生成脚本必须无 NotImplementedError; SPEC 更复杂时 agent 在此基础上细化
-        return
-```
-
-#### §4.3.3 多策略约束
-
-| 项 | 约束 |
-|---|---|
-| 单文件 | 一个 strategy.py 含全部策略 class (类似 factor.py 多 Factor 模式) |
-| 主类命名 | 主策略类自由命名 (无 `Factor` 强制约束), 由 SPEC §0 决定 |
-| strategy_code 全局唯一 | 走 `FACTOR_BT_{factor_name}_{variant}` 命名模式, 全局 grep 不冲突 |
-| dependencies | 仅依赖 Phase A 的 factor cache + matrix 价格. **不依赖**其他策略 cache |
-| is_temporary | tags 必须含 `is_temporary: True`, 表示**不**入 strategy/standard/ |
-| 可运行性 | 生成脚本必须可 import、可实例化、`init/handle_bar` 不抛 NotImplementedError |
-| 泛化范围 | 脚手架仅支持 top/bottom 多头等权; long-short/spread/hedge 必须手写, 不静默降级 |
-| 中间脚本 | 草稿 / 探索 notebook 放 `exploration/` 不放 rounds/r{N}/ |
-
-### §4.4 Checkpoint 协议 (CP0-2, 仅 smoke 级)
+### §4.3 Checkpoint 协议 (CP0-2, 仅 smoke 级)
 
 > **★ 重大调整**: construct 不跑 FactorRunner.run() (那是 backtest Phase A). 只跑 3 个 smoke 级 CP — 验证代码合规 + 数据可加载 + calc 跑通 5 bar.
 
@@ -415,11 +357,11 @@ class TopKEqualWeightStrategy(StrategyBase):
 | **执行** | 按 `topological_layers()` 对每个 Factor 类跑 `execute_factor(..., data_loader=loader)` 短区间; 本文件内部上游 score 只写临时目录, 为下游 lookback 可多预热少量 bar |
 | **PASS** | factor_values 非空 + 横截面 std ≠ 0 (避免常数因子) + null_rate < 100% |
 | **不验** | ★ 数值是否对 / IC 是否高 / 分组是否单调 — 这些归 **backtest Phase A**, construct 不验 |
-| **FAIL** | calc 抛异常 → 经验辅助 (§4.5) + AskUser |
+| **FAIL** | calc 抛异常 → 经验辅助 (§4.4) + AskUser |
 
 > **设计**: 5-bar smoke 足以暴露 calc 实现 bug (column 错位 / index 不对齐 / dependency 取错), 同时避免拖慢 construct 阶段. 全区间因子值由 backtest Phase A 一次性算清.
 
-### §4.5 经验辅助 (CP 失败时触发)
+### §4.4 经验辅助 (CP 失败时触发)
 
 当 CP 自动修复 1 次仍失败时:
 
@@ -429,7 +371,7 @@ class TopKEqualWeightStrategy(StrategyBase):
 4. 仍失败 → AskUser, 附经验检索结果
 5. 记录: `CitationLogger.cite(phase="construct")`
 
-### §4.6 构建摘要
+### §4.5 构建摘要
 
 ```
 【构建摘要】 {factor_name}
@@ -441,34 +383,30 @@ CP2 (5-bar smoke):      PASS — factor_values 非空 + cs_std=0.45 + null_rate=
 生成文件:
   factor/research/{user}/{name}/exploration/factor.py            ← 主稳定本
   factor/research/{user}/{name}/rounds/r{N}/                     ← 轮次目录
-  factor/research/{user}/{name}/rounds/r{N}/strategy.py          ← 配套策略 (条件)
-  factor/research/{user}/{name}/rounds/r{N}/_metadata.json       ← {factor_codes, has_strategy, phases}
+  factor/research/{user}/{name}/rounds/r{N}/_metadata.json       ← {factor_codes, phases}
 
 下一步: /auto-factor:backtest factor/research/{user}/{name} --round r{N}
-  (Phase A: factors/ 因子值硬任务 + Phase B: strategies/ 策略复现 可选)
 ```
 
-### §4.7 ASK 触发点
+### §4.6 ASK 触发点
 
 | 触发条件 | 行为 |
 |---|---|
 | SPEC 实现方式有多种 → 影响结果 | 说明差异对表现的影响 |
 | CP1 数据 shape 与 SPEC 偏差 > 10% | 实际 vs 预期, 可能原因 |
 | ops 算子接口不完全匹配 | 改算子 markdown vs 因子内适配 |
-| §4.3 配套策略判定不确定 | "SPEC 是否含需复现的策略? [是/否/不确定]" |
-| 多策略命名/差异化不清晰 | 列出策略候选 + 字段定义请用户选 |
 | 预估总耗时 > 2 小时 (高频/全市场/ML) | 云端路由 vs 本地 (详见 §2.3) |
 
 ---
 
 ## §5 下一步路由
 
-construct 完成 (CP0-2 全 PASS + r{N} 创建 + strategy.py 条件生成) 后:
+construct 完成 (CP0-2 全 PASS + r{N} 创建) 后:
 
 | 下一步 | 条件 | 说明 |
 |---|---|---|
-| `/auto-factor:backtest` | 默认 | Phase A (硬, FactorRunner 跑所有 Factor 类 → factors/) + Phase B (可选, RQAlphaPlus 跑 strategy.py → strategies/) |
+| `/auto-factor:backtest` | 默认 | FactorRunner 跑所有 Factor 类 → factors/ |
 
 > **完整流程**: spec → construct → backtest → align → standard.
-> **construct 边界**: 静态合规 (CP0) + 数据可达 (CP1) + calc 可跑通 (CP2) + r{N} 创建 + strategy.py (条件). **不构成因子有效性判断**.
+> **construct 边界**: 静态合规 (CP0) + 数据可达 (CP1) + calc 可跑通 (CP2) + r{N} 创建. **不构成因子有效性判断**.
 > 数值对账归 align(full); 完整回测 + 业务嗅探归 backtest Phase A.

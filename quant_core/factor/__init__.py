@@ -40,6 +40,7 @@ from quant_core.factor.templates import (
 )
 from quant_core.factor.ast_extractor import extract_single_factor_class
 from quant_core.factor.standard_register import (
+    normalize_standard_dependency_spec,
     rebuild_pipeline_registry,
     register_factor_to_pipeline,
 )
@@ -76,6 +77,7 @@ __all__ = [
     "ReplayCache",
     "ReplayCacheEntry",
     # 标准化注册
+    "normalize_standard_dependency_spec",
     "register_factor_to_pipeline",
     "rebuild_pipeline_registry",
     # AST 拆散

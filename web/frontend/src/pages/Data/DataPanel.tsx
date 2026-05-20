@@ -1,141 +1,25 @@
 import React, { useState } from 'react';
-import { Typography, Tag, Table, Tabs, Input, Statistic, Card, Row, Col, Tooltip, Space } from 'antd';
+import { Typography, Tag, Table, Tabs, Input, Tooltip, Space } from 'antd';
 import {
-  CheckCircleOutlined, WarningOutlined, SyncOutlined,
-  DatabaseOutlined, HddOutlined, CloudServerOutlined,
+  CheckCircleOutlined, WarningOutlined,
   SearchOutlined, CloseCircleOutlined,
 } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '../../api/client';
+import OverviewCards, { useOverviewQuery } from './_components/OverviewCards';
+import {
+  type MatrixItem, type CacheFactorItem, type RawSourceItem, type RawDataset,
+  SOURCE_LABELS,
+} from './_components/types';
 
-const { Title, Text } = Typography;
-
-/* ── Types ── */
-
-interface DataOverview {
-  matrix_count: number;
-  raw_source_count: number;
-  raw_total_datasets: number;
-  cache_factor_count: number;
-  cache_styles: Record<string, number>;
-  pipeline_sources: string[];
-}
-
-interface MatrixItem {
-  name: string;
-  source: string;
-  rows: number;
-  cols: number;
-  size_mb: number;
-  mtime: string;
-  time_range: string;
-  frequency: string;
-  scope: string;
-  has_md: boolean;
-  update_time: string;
-}
-
-interface CacheFactorItem {
-  factor_name: string;
-  style: string;
-  factor_code: string;
-  display_name: string;
-  origin: string;
-  status: 'ok' | 'stale' | 'missing';
-  last_update: string;
-  last_date: string;
-  first_date: string;
-  shape: string;
-  gap_days: number;
-  deps: string[];
-  parquet_count: number;
-  size_mb: number;
-}
-
-interface RawDataset {
-  name: string;
-  file_count: number;
-  size_mb: number;
-  mtime: string;
-  has_readme: boolean;
-  title: string;
-}
-
-interface RawSourceItem {
-  source: string;
-  dataset_count: number;
-  has_readme: boolean;
-  has_field_index: boolean;
-  mtime: string;
-  datasets: RawDataset[];
-}
-
-/* ── Helpers ── */
+const { Text } = Typography;
 
 const statusTag = (status: string) => {
   if (status === 'ok') return <Tag icon={<CheckCircleOutlined />} color="success">正常</Tag>;
   if (status === 'stale') return <Tag icon={<WarningOutlined />} color="warning">滞后</Tag>;
   return <Tag icon={<CloseCircleOutlined />} color="error">缺失</Tag>;
 };
-
-const SOURCE_LABELS: Record<string, string> = {
-  gild: '聚源 JYDB', ricequant: '米筐 RQData', ifind: '同花顺 iFinD',
-  wind: 'Wind', mysteel: '钢联 Mysteel', gogoal: '朝阳永续',
-  manual: '手动导入', internal: '自建计算', mkt: '市场数据', dq_reports: 'DQ 报告',
-};
-
-/* ── Sub-components ── */
-
-const OverviewCards: React.FC<{ data?: DataOverview }> = ({ data }) => {
-  if (!data) return null;
-  return (
-    <Row gutter={16} style={{ marginBottom: 16 }}>
-      <Col span={6}>
-        <Card size="small" styles={{ body: { padding: '12px 16px' } }}>
-          <Statistic
-            title={<span><DatabaseOutlined /> Matrix</span>}
-            value={data.matrix_count}
-            suffix="个"
-            valueStyle={{ fontSize: 24 }}
-          />
-        </Card>
-      </Col>
-      <Col span={6}>
-        <Card size="small" styles={{ body: { padding: '12px 16px' } }}>
-          <Statistic
-            title={<span><HddOutlined /> Raw 数据源</span>}
-            value={data.raw_source_count}
-            suffix={<Text type="secondary" style={{ fontSize: 12 }}> / {data.raw_total_datasets} 数据集</Text>}
-            valueStyle={{ fontSize: 24 }}
-          />
-        </Card>
-      </Col>
-      <Col span={6}>
-        <Card size="small" styles={{ body: { padding: '12px 16px' } }}>
-          <Statistic
-            title={<span><SyncOutlined /> Cache 因子</span>}
-            value={data.cache_factor_count}
-            suffix="个"
-            valueStyle={{ fontSize: 24 }}
-          />
-        </Card>
-      </Col>
-      <Col span={6}>
-        <Card size="small" styles={{ body: { padding: '12px 16px' } }}>
-          <Statistic
-            title={<span><CloudServerOutlined /> Pipeline</span>}
-            value={data.pipeline_sources?.length || 0}
-            suffix="个源"
-            valueStyle={{ fontSize: 24 }}
-          />
-        </Card>
-      </Col>
-    </Row>
-  );
-};
-
-/* ── Factor Cache Tab ── */
 
 const cacheColumns: ColumnsType<CacheFactorItem> = [
   {
@@ -228,8 +112,6 @@ const cacheColumns: ColumnsType<CacheFactorItem> = [
   },
 ];
 
-/* ── Matrix Tab ── */
-
 const matrixColumns: ColumnsType<MatrixItem> = [
   {
     title: 'Matrix',
@@ -295,8 +177,6 @@ const matrixColumns: ColumnsType<MatrixItem> = [
     render: (v: boolean) => v ? <CheckCircleOutlined style={{ color: 'var(--success)' }} /> : <CloseCircleOutlined style={{ color: 'var(--muted)' }} />,
   },
 ];
-
-/* ── Raw Sources Tab ── */
 
 const datasetColumns: ColumnsType<RawDataset> = [
   {
@@ -389,16 +269,11 @@ const rawColumns: ColumnsType<RawSourceItem> = [
   },
 ];
 
-/* ── Main Component ── */
-
-const Updates: React.FC = () => {
+const DataPanel: React.FC = () => {
   const [search, setSearch] = useState('');
   const [activeTab, setActiveTab] = useState('cache');
 
-  const { data: overview } = useQuery({
-    queryKey: ['data-overview'],
-    queryFn: () => apiFetch<DataOverview>('/data/overview'),
-  });
+  const { data: overview } = useOverviewQuery();
 
   const { data: cacheData, isLoading: cacheLoading } = useQuery({
     queryKey: ['data-cache-factors'],
@@ -500,4 +375,4 @@ const Updates: React.FC = () => {
   );
 };
 
-export default Updates;
+export default DataPanel;

@@ -46,7 +46,7 @@ def factor_cache_root() -> Path:
 
 
 def cache_dir_for_registry_entry(entry: dict) -> Path:
-    category = entry.get("category") or entry.get("style") or "other"
+    category = entry.get("style") or entry.get("category") or "other"
     name = str(entry.get("factor_code") or entry.get("name") or "").lower()
     return factor_cache_root() / category / name
 
@@ -227,6 +227,62 @@ def check_cache_third_layer(std_dir: Path) -> tuple[bool, str]:
     return True, f"cache 第三层 OK ({cache_dir.relative_to(ROOT)})"
 
 
+def check_dependency_projection(std_dir: Path) -> tuple[bool, str]:
+    """检查 registry 里的依赖投影与 factor.py 标准化解析结果一致."""
+    manifest_path = std_dir / "MANIFEST.json"
+    if not manifest_path.exists():
+        return False, "MANIFEST.json 不存在"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    factor_code = manifest.get("factor_code", "")
+    if not factor_code:
+        return False, "MANIFEST.json 缺 factor_code 字段"
+
+    registry_path = ROOT / "data" / "pipeline" / "sources" / "factor_standard" / "registry.yaml"
+    if not registry_path.exists():
+        return False, "registry.yaml 不存在"
+    reg = yaml.safe_load(registry_path.read_text(encoding="utf-8")) or {}
+    factors = reg.get("factors", [])
+    matched = [e for e in factors if e.get("factor_code") == factor_code]
+    if not matched:
+        return False, f"registry.yaml 中无 factor_code={factor_code!r}"
+
+    try:
+        from quant_core.factor.standard_register import normalize_standard_dependency_spec
+        known_codes = {
+            str(e.get("factor_code")).upper()
+            for e in factors
+            if e.get("factor_code")
+        }
+        expected = normalize_standard_dependency_spec(
+            std_dir / "factor.py",
+            manifest=manifest,
+            factor_code=factor_code,
+            known_factor_codes=known_codes,
+        )
+    except Exception as exc:  # noqa: BLE001
+        return False, f"依赖标准化失败: {type(exc).__name__}: {exc}"
+
+    entry = matched[0]
+    actual_matrix = [
+        str(item.get("field"))
+        for item in (entry.get("matrix_inputs") or [])
+        if isinstance(item, dict) and item.get("field")
+    ]
+    expected_matrix = [str(item.get("field")) for item in expected["matrix_inputs"] if item.get("field")]
+    actual_upstream = [str(c).upper() for c in (entry.get("upstream_factor_codes") or [])]
+    expected_upstream = [str(c).upper() for c in (expected["upstream_factor_codes"] or [])]
+
+    if actual_matrix != expected_matrix or actual_upstream != expected_upstream:
+        return False, (
+            "registry 依赖投影与 factor.py 不一致: "
+            f"matrix {actual_matrix} != {expected_matrix}; "
+            f"upstream {actual_upstream} != {expected_upstream}"
+        )
+    return True, (
+        f"依赖投影 OK (matrix={len(actual_matrix)}, upstream_factor={len(actual_upstream)})"
+    )
+
+
 def check_catalog_entry(std_dir: Path) -> tuple[bool, str]:
     """检查 factor/standard/catalog.yaml 含本因子 entry (SKILL §8.2 编目)."""
     catalog_path = ROOT / "factor" / "standard" / "catalog.yaml"
@@ -272,9 +328,10 @@ CHECKS = [
     ("4. MANIFEST sha256 (可选)", check_manifest_sha256),
     ("5. incremental_ready", check_incremental_ready),
     ("6. FactorDependencyGraph", check_dep_graph),
-    ("7. cache 第三层 (factor_standard pipeline)", check_cache_third_layer),
-    ("8. catalog.yaml 编目 (派生索引)", check_catalog_entry),
-    ("9. cache 路径一致性 (settings.yaml 同步)", check_cache_path_consistency),
+    ("7. registry 依赖投影", check_dependency_projection),
+    ("8. cache 第三层 (factor_standard pipeline)", check_cache_third_layer),
+    ("9. catalog.yaml 编目 (派生索引)", check_catalog_entry),
+    ("10. cache 路径一致性 (settings.yaml 同步)", check_cache_path_consistency),
 ]
 
 

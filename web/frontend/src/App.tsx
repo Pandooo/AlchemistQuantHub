@@ -8,6 +8,7 @@ import { useThemeStore } from './stores/themeStore';
 
 const HomePage = lazy(() => import('./pages/Home/index'));
 const PlatformPage = lazy(() => import('./pages/Platform/index'));
+const DataPage = lazy(() => import('./pages/Data/index'));
 const FactorPage = lazy(() => import('./pages/Factor/index'));
 const StrategyPage = lazy(() => import('./pages/Strategy/index'));
 const AlphaPage = lazy(() => import('./pages/Alpha/index'));
@@ -55,6 +56,8 @@ const App: React.FC = () => {
               <Route element={<AppShell />}>
                 <Route path="/" element={<HomePage />} />
                 <Route path="/platform" element={<PlatformPage />} />
+                <Route path="/data" element={<DataPage />} />
+                <Route path="/data/*" element={<DataPage />} />
                 <Route path="/factor" element={<FactorPage />} />
                 <Route path="/factor/*" element={<FactorPage />} />
                 <Route path="/strategy" element={<StrategyPage />} />

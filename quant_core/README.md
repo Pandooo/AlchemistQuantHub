@@ -125,6 +125,7 @@ from quant_core.factor import (
     # 注册
     FactorRegistry, FactorEntry,
     load_factor_class, load_factor_classes, load_factor_module,
+    normalize_standard_dependency_spec, register_factor_to_pipeline, rebuild_pipeline_registry,
     # 校验 + 模板
     validate_factor,
     DEFAULT_TEMPLATE, MULTI_FACTOR_HEADER, MULTI_FACTOR_CLASS_TEMPLATE,

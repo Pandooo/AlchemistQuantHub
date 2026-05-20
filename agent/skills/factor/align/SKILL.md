@@ -29,7 +29,6 @@ skip-allowed: true                          # 无原始报告时自动跳过
    - `rounds/r{N}/_metadata.json.phases.backtest_factors = "done"` (Phase A 已完成)
    - `rounds/r{N}/factors/{FACTOR_CODE}/factor_quick_check.json` 至少 1 个存在 (锚点对齐源数据)
    - `rounds/r{N}/BACKTEST_REPORT.md` 存在 (round 顶层汇总)
-   - 可选: `rounds/r{N}/strategies/{STRATEGY_CODE}/statistic_all.csv` (Phase B 策略级锚点)
 
 ---
 
@@ -85,7 +84,6 @@ SPEC §2.8 (matrix-derived 因子声明, 条件触发) 存在时, 派发额外 s
 | SPEC §4.3 中间锚点 | 原文表格嵌入数值 (回归 β / R² / t 值 / 分组终端净值 / 累计 IC 关键点) | `spec_diff.py` 解析 markdown 表 |
 | Phase A `factor_quick_check.json` | 实际 8 字段产物 (summary / ic / returns / performance) | 直接读 JSON |
 | Phase A `groups_*.parquet` | 实际分组净值序列 | 直接读 parquet |
-| Phase B `statistics_*.csv` (可选) | 策略复现 NAV 指标 | 直接读 CSV |
 
 **判定枚举**: ✅ within / ⬆️ above / ⬇️ below / ❌ flag (方向反 / 严重偏差) / ⚠️ unmatched
 
@@ -142,6 +140,9 @@ SPEC §2.8.3 可显式声明严格容忍 (e.g. 原文给出 matrix_derived 中�
 | 3 | 时间范围与频率 | 起止时间 / 频率 / 缺失天数 |
 | 4 | 字段替代与映射 | 替代字段是否语义等价 (e.g. 总市值 vs 流通市值) |
 | 5 | 数据质量差异 | 缺失率 / 异常值分布 / 停牌处理 |
+| 6 | matrix 抽样审计 | 对 §3.1 偏差最大 top-3 锚点的上游 matrix, 各抽 1 个代表资产 (市值最大), 验证: (a) 实际值域 vs matrix .md 声明一致 (b) PIT 延迟天数 (ann_date - biz_date) 是否合理 (< 180 天财报 / = 0 行情) (c) 与官方数据字典字段语义一致 (检查单位 / 口径 / 累计 vs TTM) |
+
+> **设计理由**: pb_roe_residual 实战中, r1/r2 的差距归因停在 "数据源差异" 表面层; 用户提出 "先做数据自检" 后, 一查即发现 ricequant NP_DED 4 个隐蔽 bug. 本审计将 "数据语义穿透" 内置到 align 流程, 避免归因浮于表面.
 
 从 §3.1 锚点偏差最大的 top-3 项逆向推理是否由数据口径差异引起. 判定: 数据可解释 / 数据不相关 (进入 §3.3) / 需重新盘点 (AskUser).
 
@@ -275,8 +276,8 @@ SPEC §2.8.3 可显式声明严格容忍 (e.g. 原文给出 matrix_derived 中�
 
 **触发**: full 必跑; spec-only 可选.
 
-1. **静态扫描**: 扫 `rounds/r{N}/strategies/{STRATEGY_CODE}/*.py` 及 `rounds/r{N}/factors/*` 内代码, 检查是否走 `quant_core.strategy.RQAlphaPlusRunner`, 命中违规 (自写 NAV 累乘 / 自定义引擎旁路 / qlib import) 报告路径/行/类型
-2. **Parity Check** (可选): RQAlphaPlusRunner 重跑 vs round 内已存 `_nav.parquet`. PASS ≤ 1bp / WARN 1-100bp / FAIL > 100bp
+1. **静态扫描**: 扫 `rounds/r{N}/factors/*` 内代码, 检查是否走 `quant_core.factor.FactorRunner`, 命中违规 (自写 NAV 累乘 / 自定义引擎旁路 / qlib import) 报告路径/行/类型
+2. **Parity Check** (可选): FactorRunner 重跑 vs round 内已存因子产物. PASS ≤ 1bp / WARN 1-100bp / FAIL > 100bp
 
 > 由 align skill 主动校验, 不走 cc_hooks 拦截路线.
 
@@ -317,6 +318,10 @@ SPEC §2.8.3 可显式声明严格容忍 (e.g. 原文给出 matrix_derived 中�
 ## §8 输出格式
 
 严格按 `templates/align_report.md` 模板生成. ALIGN_REPORT.md 章节与本 SKILL 一一对应 (§3 结果差距审查 + per-anchor 审计意见 / §4 SPEC 审计 / §5 引擎合规 / §6 经验启示 / 下一步路由). spec-only 模式跳过 §3 / §5 / §6.
+
+**full 模式 r{N>1} 追加**: §7 综合结论必须包含 **轮次收敛轨迹表** — 逐 anchor 展示 r1 → r{N} 的 IC / ICIR / LS 变化 + ΔIC 列, 让改善趋势一目了然. 格式:
+
+| anchor | factor | r1 IC | r2 IC | ... | r{N} IC | Δ(r{N} vs r1) | SPEC 容忍 | 判定 |
 
 ---
 

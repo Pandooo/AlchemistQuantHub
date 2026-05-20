@@ -26,6 +26,7 @@ P1 (LLM 不直接做计算) + P3 (cache 子目录式 + parquet) + P5 (research /
 | `templates.py` | 新建因子骨架单一源 (单 / 多因子模式) | `DEFAULT_TEMPLATE` / `MULTI_FACTOR_*` / `render_default_template` / `render_multi_factor_template` |
 | `cache.py` | 回放缓存 (sha-key, parquet) | `ReplayCache` / `ReplayCacheEntry` |
 | `dependency_graph.py` | 依赖图 + SPEC.md 解析 + 循环检测 | `FactorDependencyGraph` / `CacheRef` / `parse_factor_spec_data_env` / `build_graph_from_registry` / `assert_factor_no_self_loop` |
+| `standard_register.py` | 标准包依赖规范化 + registry.yaml 管线投影 | `normalize_standard_dependency_spec` / `register_factor_to_pipeline` / `rebuild_pipeline_registry` |
 | `ops/` | **算子公式库** (34 个 markdown, 无代码封装, P8) | `ops/catalog.yaml` + `ops/operators/*.md` |
 | `__init__.py` | 统一导出 | 上述全部 |
 
@@ -64,7 +65,9 @@ factor/standard/<cat>/<name>/v{N}/             ← 因子源 (research 同构)
         ↓
 quant_core.factor.FactorRegistry           ← 扫盘 + 索引 + catalog.yaml 重建 (派生不手改)
         ↓
-quant_core.factor.dependency_graph         ← SPEC.md → graph → assert_no_cycle / topological_order
+quant_core.factor.standard_register        ← factor.py dependencies → matrix_inputs / upstream_factor_codes 分离
+        ↓
+quant_core.factor.dependency_graph         ← MANIFEST + factor.py → graph → assert_no_cycle / topological_order
         ↓
 quant_core.factor.FactorRunner (Runner 子类)
 ├── _validate_self_loop                    ← 轻量自环检测 (per-run, 不构图)

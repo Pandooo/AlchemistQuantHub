@@ -23,7 +23,9 @@ from __future__ import annotations
 import json
 import logging
 import sys
+from dataclasses import dataclass
 from datetime import date, datetime
+from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any
 
@@ -54,6 +56,20 @@ _FACTOR_CACHE_ROOT = _load_factor_cache_root()
 # 默认 horizons (与 backtest skill 一致)
 _DEFAULT_HORIZONS = (21, 63, 126)
 _DEFAULT_N_GROUPS = 10
+
+
+@dataclass(frozen=True)
+class FactorRunSpec:
+    """标准因子一次运维计算的调度说明."""
+
+    factor_code: str
+    mode: str
+    start: str
+    end: str
+    time_strategy: str = "latest"
+    merge_cache: bool = False
+    force: bool = False
+    reason: str = ""
 
 
 def _safe_json(o):
@@ -103,8 +119,8 @@ class FactorStandardPipeline:
         return None
 
     def _cache_dir_for(self, entry: dict) -> Path:
-        """约定派生 cache 目录: paths.cache.factor/{category}/{factor_code_lower}/."""
-        category = entry.get("category") or entry.get("style") or "other"
+        """约定派生 cache 目录: paths.cache.factor/{style}/{factor_code_lower}/."""
+        category = entry.get("style") or entry.get("category") or "other"
         name = str(entry.get("factor_code") or entry.get("name") or "").lower()
         return self.cache_root / category / name
 
@@ -138,13 +154,14 @@ class FactorStandardPipeline:
             indicators = entry.get("indicators") or ["score"]
             out_refs = [CacheRef(user=user, factor_name=name, indicator=ind) for ind in indicators]
             try:
-                graph.add_factor(
+                node = graph.add_factor(
                     code,
                     cache_inputs=in_refs,
                     cache_outputs=out_refs,
                     matrix_inputs=[m.get("field") for m in (entry.get("matrix_inputs") or []) if isinstance(m, dict)],
                     origin=entry.get("origin", "matrix_derived"),
                 )
+                node.factor_inputs = [str(c).upper() for c in (entry.get("upstream_factor_codes") or [])]
             except Exception as e:
                 logger.warning(f"[_build_graph] add_factor({code}) 失败: {e}")
         return graph
@@ -160,8 +177,108 @@ class FactorStandardPipeline:
         """列出 registry 中所有标准因子."""
         return self._load_registry().get("factors", [])
 
+    def _entry_by_code(self) -> dict[str, dict]:
+        return {
+            str(entry.get("factor_code")).upper(): entry
+            for entry in self.list_factors()
+            if entry.get("factor_code")
+        }
+
+    def dependency_layers(self, factor_codes: list[str] | None = None) -> list[list[str]]:
+        """按 upstream_factor_codes 返回拓扑分层; 同层之间可并行."""
+        entries = self._entry_by_code()
+        selected = {str(c).upper() for c in factor_codes} if factor_codes else set(entries)
+        unknown = selected - set(entries)
+        if unknown:
+            raise KeyError(f"未知 factor_code: {sorted(unknown)}")
+
+        order = [str(e.get("factor_code")).upper() for e in self.list_factors() if str(e.get("factor_code")).upper() in selected]
+        upstreams: dict[str, set[str]] = {}
+        children: dict[str, set[str]] = {code: set() for code in selected}
+        for code in selected:
+            entry = entries[code]
+            deps = {
+                str(dep).upper()
+                for dep in (entry.get("upstream_factor_codes") or [])
+                if str(dep).upper() in selected
+            }
+            upstreams[code] = deps
+            for dep in deps:
+                children.setdefault(dep, set()).add(code)
+
+        ready = [code for code in order if not upstreams[code]]
+        layers: list[list[str]] = []
+        visited: set[str] = set()
+        while ready:
+            layer = ready
+            layers.append(layer)
+            next_ready: list[str] = []
+            for code in layer:
+                visited.add(code)
+                for child in sorted(children.get(code, set()), key=order.index):
+                    upstreams[child].discard(code)
+                    if not upstreams[child] and child not in visited and child not in next_ready:
+                        next_ready.append(child)
+            ready = next_ready
+
+        if visited != selected:
+            unresolved = sorted(selected - visited)
+            raise RuntimeError(f"factor_standard 依赖图无法拓扑排序, 可能存在环: {unresolved}")
+        return layers
+
+    def dependency_index(self) -> dict:
+        """生成 matrix/factor 依赖反查索引."""
+        matrix_to_factors: dict[str, list[str]] = {}
+        factor_to_consumers: dict[str, list[str]] = {}
+        for entry in self.list_factors():
+            code = str(entry.get("factor_code") or "").upper()
+            if not code:
+                continue
+            for dep in entry.get("matrix_inputs") or []:
+                if not isinstance(dep, dict) or not dep.get("field"):
+                    continue
+                matrix_to_factors.setdefault(str(dep["field"]), []).append(code)
+            for upstream_code in entry.get("upstream_factor_codes") or []:
+                factor_to_consumers.setdefault(str(upstream_code).upper(), []).append(code)
+        return {
+            "matrix_to_factors": {k: sorted(set(v)) for k, v in matrix_to_factors.items()},
+            "factor_to_consumers": {k: sorted(set(v)) for k, v in factor_to_consumers.items()},
+        }
+
+    def affected_by_matrix(self, matrix_fields: list[str], *, include_transitive: bool = True) -> dict:
+        """反查 matrix 更新会影响哪些 standard factor.
+
+        matrix_fields 支持精确 matrix 名, 也支持与 Dependency.field 的 glob pattern 互相匹配。
+        """
+        index = self.dependency_index()
+        direct: set[str] = set()
+        for changed in matrix_fields:
+            changed_str = str(changed)
+            for dep_field, codes in index["matrix_to_factors"].items():
+                if dep_field == changed_str or fnmatch(changed_str, dep_field) or fnmatch(dep_field, changed_str):
+                    direct.update(codes)
+
+        affected = set(direct)
+        if include_transitive:
+            queue = list(direct)
+            consumers = index["factor_to_consumers"]
+            while queue:
+                code = queue.pop(0)
+                for child in consumers.get(code, []):
+                    if child not in affected:
+                        affected.add(child)
+                        queue.append(child)
+
+        topo = [code for layer in self.dependency_layers() for code in layer]
+        return {
+            "matrix_fields": matrix_fields,
+            "direct_factors": [code for code in topo if code in direct],
+            "affected_factors": [code for code in topo if code in affected],
+            "transitive": include_transitive,
+        }
+
     def _resolve_matrix_time_range(self, factor_cls) -> tuple[str, str]:
-        """从 factor.dependencies 字段在 matrix 中的实际覆盖范围算交集 start/end.
+        """从 factor.dependencies 字段在 matrix 中的实际覆盖范围算可执行 start/end.
 
         Returns: (start, end) — 所有 dependencies 字段都有数据的最大公共区间.
                  任一字段缺失返回 ("", "") → 调用方应 fallback 到 SPEC 区间或报错.
@@ -169,10 +286,34 @@ class FactorStandardPipeline:
         from quant_core.data.adapter import MatrixAdapter, MatrixCatalog
         adapter = MatrixAdapter()
         cat = MatrixCatalog()
+        entries_by_code = {
+            str(e.get("factor_code")).upper(): e
+            for e in self.list_factors()
+            if e.get("factor_code")
+        }
 
-        starts, ends = [], []
+        starts: list[pd.Timestamp] = []
+        all_ends: list[pd.Timestamp] = []
+        regular_ends: list[pd.Timestamp] = []
+        calendar_candidates: list[list[str]] = []
+        dependency_windows: list[tuple[str, int, set[str]]] = []
         for dep in factor_cls.dependencies:
             field = dep.field if hasattr(dep, "field") else str(dep)
+            field_code = str(field).upper()
+            if field_code in entries_by_code and field_code != factor_cls.factor_code:
+                df = self._load_cache_score_frame(entries_by_code[field_code])
+                if df is None or len(df) == 0:
+                    return "", ""
+                s, e = self._index_time_bounds(df.index)
+                if pd.isna(s) or pd.isna(e):
+                    return "", ""
+                idx_dates = self._normalized_index_dates(df.index)
+                starts.append(s)
+                all_ends.append(e)
+                regular_ends.append(e)
+                calendar_candidates.append(idx_dates)
+                dependency_windows.append((field, int(getattr(dep, "window", 1) or 1), set(idx_dates)))
+                continue
             try:
                 df = adapter.get_matrix(field)
             except FileNotFoundError:
@@ -186,19 +327,201 @@ class FactorStandardPipeline:
                     return "", ""
             if df is None or len(df) == 0:
                 return "", ""
-            s = pd.Timestamp(df.index[0])
-            e = pd.Timestamp(df.index[-1])
+            exec_df = self._as_execute_index_frame(df)
+            s, e = self._index_time_bounds(exec_df.index)
             if pd.isna(s) or pd.isna(e):
                 return "", ""
+            idx_dates = self._normalized_index_dates(exec_df.index)
             starts.append(s)
-            ends.append(e)
+            all_ends.append(e)
+            is_resampled_special = bool(
+                getattr(dep, "sparse_ffill", False) or getattr(dep, "as_industry_dummy", False)
+            )
+            if not is_resampled_special:
+                regular_ends.append(e)
+                calendar_candidates.append(idx_dates)
+                dependency_windows.append((field, int(getattr(dep, "window", 1) or 1), set(idx_dates)))
         if not starts:
             return "", ""
         common_start = max(starts)
-        common_end = min(ends)
+        # sparse_ffill / industry_dummy 会在 execute 中按目标交易日历 ffill,
+        # 因此它们的最后一个稀疏观测不应把生产 end 截断到季度/行业调整日。
+        common_end = min(regular_ends or all_ends)
         if pd.isna(common_start) or pd.isna(common_end):
             return "", ""
-        return common_start.strftime("%Y-%m-%d"), common_end.strftime("%Y-%m-%d")
+        if not calendar_candidates:
+            return common_start.strftime("%Y-%m-%d"), common_end.strftime("%Y-%m-%d")
+
+        available_dates = max(calendar_candidates, key=len)
+        executable_start = self._first_executable_date(
+            available_dates=available_dates,
+            common_start=common_start.strftime("%Y-%m-%d"),
+            common_end=common_end.strftime("%Y-%m-%d"),
+            dependency_windows=dependency_windows,
+            frequency=getattr(factor_cls, "frequency", None),
+        )
+        if not executable_start:
+            return "", ""
+        return executable_start, common_end.strftime("%Y-%m-%d")
+
+    def _cache_score_time_range(self, entry: dict) -> tuple[pd.Timestamp, pd.Timestamp]:
+        df = self._load_cache_score_frame(entry)
+        if df is not None and len(df):
+            return self._index_time_bounds(df.index)
+        return pd.NaT, pd.NaT
+
+    def _load_cache_score_frame(self, entry: dict) -> pd.DataFrame | None:
+        cache_dir = self._cache_dir_for(entry)
+        score = cache_dir / "score.parquet"
+        if score.exists():
+            df = pd.read_parquet(score)
+            if len(df):
+                return df
+        sub_ranges = []
+        if cache_dir.exists():
+            for sub in cache_dir.iterdir():
+                sub_score = sub / "score.parquet" if sub.is_dir() else None
+                if sub_score and sub_score.exists():
+                    df = pd.read_parquet(sub_score)
+                    if len(df):
+                        sub_ranges.append(df)
+        if not sub_ranges:
+            return None
+        starts = [self._index_time_bounds(df.index)[0] for df in sub_ranges]
+        ends = [self._index_time_bounds(df.index)[1] for df in sub_ranges]
+        common_start = max(starts)
+        common_end = min(ends)
+        if pd.isna(common_start) or pd.isna(common_end):
+            return None
+        # 仅用于调度边界, 不要求跨多 class cache 对齐列。
+        return pd.DataFrame(index=pd.date_range(common_start, common_end, freq="D"))
+
+    @staticmethod
+    def _as_execute_index_frame(df: pd.DataFrame) -> pd.DataFrame:
+        """按 execute.py 的日频依赖加载语义规整 index, 供调度做一致判断."""
+        out = df
+        if isinstance(out.index, pd.MultiIndex) and out.index.nlevels == 2:
+            ann_level = "ann_date" if "ann_date" in out.index.names else 0
+            out = out.reset_index(level=ann_level, drop=True)
+            out = out[~out.index.duplicated(keep="last")]
+        return out
+
+    @staticmethod
+    def _normalized_index_dates(index) -> list[str]:
+        if isinstance(index, pd.MultiIndex):
+            level_name = "biz_date" if "biz_date" in index.names else index.names[-1]
+            values = pd.to_datetime(index.get_level_values(level_name), errors="coerce")
+        else:
+            values = pd.to_datetime(index, errors="coerce")
+        values = values[~pd.isna(values)]
+        return sorted({pd.Timestamp(v).strftime("%Y-%m-%d") for v in values})
+
+    @staticmethod
+    def _first_executable_date(
+        *,
+        available_dates: list[str],
+        common_start: str,
+        common_end: str,
+        dependency_windows: list[tuple[str, int, set[str]]],
+        frequency: str | None,
+    ) -> str:
+        """找第一个所有依赖 window 都能完整 `.loc[dates]` 的调仓日."""
+        from quant_core.factor.execute import _filter_rebal_dates
+
+        dates = sorted({str(d)[:10] for d in available_dates})
+        candidates = [d for d in dates if common_start <= d <= common_end]
+        if not candidates:
+            return ""
+        candidates = _filter_rebal_dates(candidates, frequency)
+        pos = {d: i for i, d in enumerate(dates)}
+        for current in candidates:
+            current_pos = pos.get(current)
+            if current_pos is None:
+                continue
+            ok = True
+            for _field, window, dep_dates in dependency_windows:
+                window = max(int(window or 1), 1)
+                start_pos = max(0, current_pos - window + 1)
+                required = dates[start_pos: current_pos + 1]
+                if any(d not in dep_dates for d in required):
+                    ok = False
+                    break
+            if ok:
+                return current
+        return ""
+
+    @staticmethod
+    def _index_time_bounds(index) -> tuple[pd.Timestamp, pd.Timestamp]:
+        """从普通 Index / MultiIndex 中取时间覆盖边界."""
+        if isinstance(index, pd.MultiIndex):
+            level_name = "biz_date" if "biz_date" in index.names else index.names[-1]
+            values = pd.to_datetime(index.get_level_values(level_name), errors="coerce")
+        else:
+            values = pd.to_datetime(index, errors="coerce")
+        values = values[~pd.isna(values)]
+        if len(values) == 0:
+            return pd.NaT, pd.NaT
+        return pd.Timestamp(values.min()), pd.Timestamp(values.max())
+
+    def _load_standard_classes(self, entry: dict):
+        standard_path = _PROJECT_ROOT / entry["standard_path"]
+        factor_py = standard_path / "factor.py"
+        if not factor_py.exists():
+            raise FileNotFoundError(f"factor.py 不存在: {factor_py}")
+        from quant_core.factor import load_factor_classes
+
+        return load_factor_classes(str(factor_py))
+
+    def plan_update(self, factor_code: str) -> FactorRunSpec:
+        """根据 cache 边界和 matrix 水位生成增量调度计划."""
+        entry = self._find_entry(factor_code)
+        if entry is None:
+            return FactorRunSpec(factor_code, "failed", "", "", reason="not_registered")
+
+        cache_dir = self._cache_dir_for(entry)
+        registry_file = cache_dir / "_registry.json"
+        if not registry_file.exists():
+            classes = self._load_standard_classes(entry)
+            start, end = self._resolve_matrix_time_range(classes[0]) if classes else ("", "")
+            return FactorRunSpec(
+                factor_code,
+                "init",
+                start,
+                end,
+                force=False,
+                merge_cache=False,
+                reason="cache registry missing",
+            )
+
+        cache_reg = json.loads(registry_file.read_text(encoding="utf-8"))
+        last_date = cache_reg.get("last_date")
+        if not last_date:
+            classes = self._load_standard_classes(entry)
+            start, end = self._resolve_matrix_time_range(classes[0]) if classes else ("", "")
+            return FactorRunSpec(factor_code, "init", start, end, reason="cache last_date missing")
+
+        classes = self._load_standard_classes(entry)
+        _, dependency_end = self._resolve_matrix_time_range(classes[0]) if classes else ("", "")
+        if not dependency_end:
+            dependency_end = date.today().strftime("%Y-%m-%d")
+        start = (pd.Timestamp(last_date) + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
+        if pd.Timestamp(start) > pd.Timestamp(dependency_end):
+            return FactorRunSpec(
+                factor_code,
+                "skip",
+                start,
+                dependency_end,
+                reason=f"cache 已最新 ({last_date} >= dependency_end {dependency_end})",
+            )
+        return FactorRunSpec(
+            factor_code,
+            "update",
+            start,
+            dependency_end,
+            force=True,
+            merge_cache=True,
+            reason=f"cache {last_date} → dependency {dependency_end}",
+        )
 
     def init_factor(
         self,
@@ -207,6 +530,7 @@ class FactorStandardPipeline:
         start: str | None = None,
         end: str | None = None,
         force: bool = False,
+        merge: bool = False,
         time_strategy: str = "latest",
     ) -> dict:
         """首次初始化标准因子 cache 第三层.
@@ -232,7 +556,7 @@ class FactorStandardPipeline:
             return {"status": "failed", "error": f"跨因子 DAG 环检测失败: {e}"}
 
         cache_dir = self._cache_dir_for(entry)
-        if cache_dir.exists() and (cache_dir / "score.parquet").exists() and not force:
+        if cache_dir.exists() and (cache_dir / "score.parquet").exists() and not force and not merge:
             logger.info(f"[init_factor] {factor_code} cache 已存在, 跳过 (--force 覆盖)")
             return {"status": "skipped", "cache_dir": str(cache_dir), "reason": "cache exists"}
 
@@ -254,6 +578,8 @@ class FactorStandardPipeline:
         cache_dir.mkdir(parents=True, exist_ok=True)
 
         all_results = {}
+        run_starts: list[str] = []
+        run_ends: list[str] = []
         for cls in classes:
             # ★ 2026-05-12: time_strategy 解析 — 突破研报窗口跑 matrix 全量
             run_start, run_end = start or "", end or ""
@@ -281,9 +607,13 @@ class FactorStandardPipeline:
                 ),
                 data_loader=loader,  # ★ 注入 standard 模式 loader (识别 factor_code 跨依赖)
             )
+            if run_start:
+                run_starts.append(str(run_start))
+            if run_end:
+                run_ends.append(str(run_end))
             cls_cache_dir = cache_dir if len(classes) == 1 else cache_dir / cls.factor_code
             cls_cache_dir.mkdir(parents=True, exist_ok=True)
-            self._write_cache_artifacts(result, cls_cache_dir, cls, entry)
+            self._write_cache_artifacts(result, cls_cache_dir, cls, entry, merge=merge)
             all_results[cls.factor_code] = {
                 "shape": list(result.factor_values.shape),
                 "ic": {h: float(result.ic.get(h, {}).get("ic_mean") or float("nan"))
@@ -293,48 +623,115 @@ class FactorStandardPipeline:
             }
 
         # 写 cache 顶层 _registry.json (cache 边界 + lineage)
-        self._write_cache_registry(cache_dir, entry, all_results, start, end)
+        self._write_cache_registry(
+            cache_dir,
+            entry,
+            all_results,
+            min(run_starts) if run_starts else start,
+            max(run_ends) if run_ends else end,
+            mode="update" if merge else "init",
+        )
         return {"status": "done", "cache_dir": str(cache_dir), "factors": all_results}
 
     def update_factor(self, factor_code: str) -> dict:
         """增量更新单个因子 cache (取 cache 最新日期 → matrix 最新 enddate)."""
+        spec = self.plan_update(factor_code)
+        if spec.mode == "skip":
+            return {"status": "skipped", "reason": spec.reason, "run_spec": spec.__dict__}
+        if spec.mode == "init":
+            logger.warning(f"[update_factor] {factor_code} 未初始化, 走 init_factor")
+            return self.init_factor(factor_code, start=spec.start, end=spec.end)
+        if spec.mode != "update":
+            return {"status": "failed", "error": spec.reason or f"无法规划 {factor_code} 增量"}
+
+        logger.info(f"[update_factor] {factor_code} 增量 {spec.start} ~ {spec.end} ({spec.reason})")
+        result = self.init_factor(
+            factor_code,
+            start=spec.start,
+            end=spec.end,
+            force=spec.force,
+            merge=spec.merge_cache,
+        )
+        result["run_spec"] = spec.__dict__
+        return result
+
+    def repair_cache_registry(self, factor_code: str, *, force: bool = False) -> dict:
+        """用已有 score.parquet 轻量补齐 _registry.json, 不重算因子."""
         entry = self._find_entry(factor_code)
         if entry is None:
             return {"status": "failed", "error": f"factor_code={factor_code!r} 不在 registry"}
-
         cache_dir = self._cache_dir_for(entry)
         registry_file = cache_dir / "_registry.json"
-        if not registry_file.exists():
-            logger.warning(f"[update_factor] {factor_code} 无 _registry.json, 走 init_factor")
-            return self.init_factor(factor_code)
+        if registry_file.exists() and not force:
+            return {"status": "skipped", "reason": "_registry.json exists", "cache_dir": str(cache_dir)}
+        summaries = self._summarize_existing_score_files(cache_dir)
+        if not summaries:
+            return {"status": "failed", "error": f"cache 中没有可修复的 score.parquet: {cache_dir}"}
 
-        cache_reg = json.loads(registry_file.read_text(encoding="utf-8"))
-        last_date = cache_reg.get("last_date")
-        if not last_date:
-            return self.init_factor(factor_code)
+        starts = [pd.Timestamp(s["first_date"]) for s in summaries.values() if s.get("first_date")]
+        ends = [pd.Timestamp(s["last_date"]) for s in summaries.values() if s.get("last_date")]
+        start = min(starts).strftime("%Y-%m-%d") if starts else None
+        end = max(ends).strftime("%Y-%m-%d") if ends else None
+        self._write_cache_registry(
+            cache_dir,
+            entry,
+            summaries,
+            start,
+            end,
+            mode="repair",
+        )
+        return {
+            "status": "done",
+            "cache_dir": str(cache_dir),
+            "repaired": str(registry_file),
+            "factors": summaries,
+        }
 
-        # 增量起点 = last_date 之后一天 (近似 — 实际下次 FactorRunner 会按 lookback 取数)
-        start = (pd.Timestamp(last_date) + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
-        end = date.today().strftime("%Y-%m-%d")
-        if start > end:
-            return {"status": "skipped", "reason": f"cache 已最新 ({last_date})"}
+    def plan_all(self, factor_codes: list[str] | None = None) -> dict:
+        """批量生成拓扑分层调度计划 (不执行计算)."""
+        layers = self.dependency_layers(factor_codes)
+        specs: dict[str, dict] = {}
+        for layer in layers:
+            for code in layer:
+                try:
+                    specs[code] = self.plan_update(code).__dict__
+                except Exception as exc:  # noqa: BLE001
+                    specs[code] = {
+                        "factor_code": code,
+                        "mode": "failed",
+                        "start": "",
+                        "end": "",
+                        "reason": f"{type(exc).__name__}: {exc}",
+                    }
+        return {"layers": layers, "specs": specs}
 
-        logger.info(f"[update_factor] {factor_code} 增量 {start} ~ {end}")
-        # 增量先跑新区间, 后续 _write_cache_artifacts 内部 merge 到旧 score.parquet
-        return self.init_factor(factor_code, start=start, end=end, force=True)
-
-    def update_all(self) -> dict:
-        """批量增量更新所有 registry 中的因子."""
+    def update_all(self, factor_codes: list[str] | None = None) -> dict:
+        """按拓扑顺序批量增量更新 registry 中的因子."""
         results = {}
-        for entry in self.list_factors():
-            code = entry.get("factor_code")
-            if not code:
-                continue
-            try:
-                results[code] = self.update_factor(code)
-            except Exception as e:
-                results[code] = {"status": "failed", "error": str(e)}
-                logger.error(f"[update_all] {code} 失败: {e}")
+        blocked_or_failed: set[str] = set()
+        entries = self._entry_by_code()
+        for layer in self.dependency_layers(factor_codes):
+            for code in layer:
+                upstream_blockers = [
+                    upstream
+                    for upstream in (entries[code].get("upstream_factor_codes") or [])
+                    if str(upstream).upper() in blocked_or_failed
+                ]
+                if upstream_blockers:
+                    results[code] = {
+                        "status": "skipped",
+                        "reason": f"上游因子未成功更新: {sorted(set(upstream_blockers))}",
+                    }
+                    blocked_or_failed.add(code)
+                    continue
+                try:
+                    results[code] = self.update_factor(code)
+                    if results[code].get("status") == "failed":
+                        blocked_or_failed.add(code)
+                except Exception as e:
+                    results[code] = {"status": "failed", "error": str(e)}
+                    blocked_or_failed.add(code)
+                    logger.error(f"[update_all] {code} 失败: {e}")
         return results
 
     def detect_orphan_caches(self) -> list[Path]:
@@ -432,9 +829,139 @@ class FactorStandardPipeline:
                 }
         return out
 
+    def _summarize_existing_score_files(self, cache_dir: Path) -> dict:
+        summaries: dict[str, dict] = {}
+
+        def summarize(name: str, score_path: Path) -> None:
+            df = pd.read_parquet(score_path)
+            first, last = self._index_time_bounds(df.index) if len(df) else (pd.NaT, pd.NaT)
+            try:
+                source = str(score_path.relative_to(_PROJECT_ROOT))
+            except ValueError:
+                source = str(score_path)
+            summaries[name] = {
+                "shape": list(df.shape),
+                "first_date": None if pd.isna(first) else first.strftime("%Y-%m-%d"),
+                "last_date": None if pd.isna(last) else last.strftime("%Y-%m-%d"),
+                "source": source,
+            }
+
+        score = cache_dir / "score.parquet"
+        if score.exists():
+            summarize(cache_dir.name.upper(), score)
+            return summaries
+        if cache_dir.exists():
+            for sub in sorted(cache_dir.iterdir()):
+                sub_score = sub / "score.parquet" if sub.is_dir() else None
+                if sub_score and sub_score.exists():
+                    summarize(sub.name, sub_score)
+        return summaries
+
+    def factor_state(self, factor_code: str, _seen: set[str] | None = None) -> dict:
+        """生成 agent/Web 可消费的标准因子状态投影."""
+        seen = set(_seen or set())
+        if factor_code in seen:
+            return {
+                "factor_code": factor_code,
+                "lifecycle": "standard",
+                "cache_status": "cycle_guard",
+                "next_action": "inspect",
+            }
+        seen.add(factor_code)
+        entry = self._find_entry(factor_code)
+        if entry is None:
+            return {"factor_code": factor_code, "lifecycle": "unknown", "cache_status": "not_registered"}
+
+        status = self.status(factor_code, check_orphans=False).get(factor_code, {})
+        try:
+            spec = self.plan_update(factor_code)
+        except Exception as exc:  # noqa: BLE001
+            spec = FactorRunSpec(factor_code, "unknown", "", "", reason=f"{type(exc).__name__}: {exc}")
+        upstream_codes = [str(c).upper() for c in (entry.get("upstream_factor_codes") or [])]
+        upstream_blockers = []
+        for upstream_code in upstream_codes:
+            upstream_state = self.factor_state(upstream_code, _seen=seen)
+            upstream_action = upstream_state.get("next_action")
+            upstream_stale = bool((upstream_state.get("watermark") or {}).get("stale"))
+            upstream_cache_status = (upstream_state.get("cache") or {}).get("status")
+            if upstream_stale or upstream_action in {"init", "update", "inspect"} or upstream_cache_status in {"not_initialized", "partial"}:
+                upstream_blockers.append({
+                    "factor_code": upstream_code,
+                    "next_action": upstream_action,
+                    "cache_status": upstream_cache_status,
+                    "reason": (upstream_state.get("watermark") or {}).get("reason"),
+                })
+
+        last_date = status.get("last_date")
+        own_stale = spec.mode in {"init", "update"}
+        stale = own_stale or bool(upstream_blockers)
+        if status.get("status") in {"not_initialized", "partial"}:
+            next_action = "init"
+        elif spec.mode == "init":
+            next_action = "init"
+        elif upstream_blockers:
+            next_action = "update_upstream"
+        elif own_stale:
+            next_action = "update"
+        elif spec.mode == "skip":
+            next_action = "none"
+        else:
+            next_action = "inspect"
+        return {
+            "factor_code": factor_code,
+            "lifecycle": "standard",
+            "standard_path": entry.get("standard_path"),
+            "style": entry.get("style"),
+            "category": entry.get("category"),
+            "origin": entry.get("origin"),
+            "dependencies": {
+                "matrix_inputs": entry.get("matrix_inputs") or [],
+                "upstream_factor_codes": upstream_codes,
+                "cache_inputs": entry.get("cache_inputs") or [],
+            },
+            "cache": status,
+            "watermark": {
+                "cache_last_date": last_date,
+                "planned_start": spec.start,
+                "dependency_end_date": spec.end,
+                "matrix_end_date": spec.end,
+                "stale": stale,
+                "self_stale": own_stale,
+                "upstream_blockers": upstream_blockers,
+                "reason": spec.reason,
+            },
+            "next_action": next_action,
+        }
+
+    def states(self, factor_code: str | None = None) -> dict:
+        """生成单个或全部标准因子状态投影."""
+        if factor_code:
+            return {factor_code: self.factor_state(factor_code)}
+        return {
+            entry["factor_code"]: self.factor_state(entry["factor_code"])
+            for entry in self.list_factors()
+            if entry.get("factor_code")
+        }
+
+    def state_summary(self) -> dict:
+        """按 next_action 聚合标准因子状态, 供 Web/agent 快速看板使用."""
+        states = self.states()
+        by_action: dict[str, list[str]] = {}
+        stale_count = 0
+        for code, state in states.items():
+            action = str(state.get("next_action") or "unknown")
+            by_action.setdefault(action, []).append(code)
+            if (state.get("watermark") or {}).get("stale"):
+                stale_count += 1
+        return {
+            "total": len(states),
+            "stale": stale_count,
+            "by_next_action": {k: sorted(v) for k, v in sorted(by_action.items())},
+        }
+
     # ----- 内部: 写 cache 产物 -----
 
-    def _write_cache_artifacts(self, result, cache_dir: Path, cls, entry: dict) -> None:
+    def _write_cache_artifacts(self, result, cache_dir: Path, cls, entry: dict, *, merge: bool = False) -> None:
         """落单个 Factor 类的 cache 产物到 cache_dir.
 
         产物:
@@ -444,24 +971,38 @@ class FactorStandardPipeline:
             - meta.md (lineage)
         """
         # score.parquet
-        result.factor_values.to_parquet(cache_dir / "score.parquet")
+        self._write_frame(cache_dir / "score.parquet", result.factor_values, merge=merge)
 
         # ic.parquet (默认取 h=21d)
         h_default = _DEFAULT_HORIZONS[0]
         ic_data = result.ic.get(h_default, {})
         ic_series = ic_data.get("ic_series", pd.Series(dtype=float))
         if isinstance(ic_series, pd.Series) and len(ic_series) > 0:
-            ic_series.to_frame(f"ic_{h_default}d").to_parquet(cache_dir / "ic.parquet")
+            self._write_frame(cache_dir / "ic.parquet", ic_series.to_frame(f"ic_{h_default}d"), merge=merge)
 
         # groups.parquet (默认 h=21d 的 group_navs)
         g = result.groups.get(h_default, {})
         group_navs = g.get("group_navs")
         if isinstance(group_navs, pd.DataFrame) and len(group_navs):
-            group_navs.to_parquet(cache_dir / "groups.parquet")
+            self._write_frame(cache_dir / "groups.parquet", group_navs, merge=merge)
 
         # meta.md (lineage)
         meta = self._render_meta_md(cls, entry, result)
         (cache_dir / "meta.md").write_text(meta, encoding="utf-8")
+
+    @staticmethod
+    def _write_frame(path: Path, frame: pd.DataFrame, *, merge: bool = False) -> None:
+        """写 parquet; merge=True 时与旧数据按 index 去重合并."""
+        out = frame
+        if merge and path.exists():
+            old = pd.read_parquet(path)
+            out = pd.concat([old, frame])
+            out = out[~out.index.duplicated(keep="last")]
+            try:
+                out = out.sort_index()
+            except Exception:
+                pass
+        out.to_parquet(path)
 
     def _render_meta_md(self, cls, entry: dict, result) -> str:
         deps = ", ".join(d.field for d in cls.dependencies)
@@ -496,8 +1037,15 @@ cache 第三层由 `data/pipeline/sources/factor_standard/pipeline.py` 维护.
 """
 
     def _write_cache_registry(self, cache_dir: Path, entry: dict, all_results: dict,
-                              start: str | None, end: str | None) -> None:
+                              start: str | None, end: str | None, *, mode: str) -> None:
         """落 cache 顶层 _registry.json — cache 边界 + lineage."""
+        registry_path = cache_dir / "_registry.json"
+        previous = {}
+        if registry_path.exists():
+            try:
+                previous = json.loads(registry_path.read_text(encoding="utf-8"))
+            except Exception:
+                previous = {}
         # 取最新 last_date (跨所有 Factor 类)
         last_dates = []
         for sub in (cache_dir, *cache_dir.iterdir()):
@@ -517,13 +1065,18 @@ cache 第三层由 `data/pipeline/sources/factor_standard/pipeline.py` 维护.
             "user": entry.get("user"),
             "origin": entry.get("origin"),
             "category": entry.get("category"),
-            "init_start": start,
-            "init_end": end,
+            "style": entry.get("style"),
+            "init_start": previous.get("init_start") or start,
+            "init_end": previous.get("init_end") or end,
+            "last_run_mode": mode,
+            "last_run_start": start,
+            "last_run_end": end,
             "last_date": last_date,
             "factors_results": all_results,
+            "run_count": int(previous.get("run_count") or 0) + 1,
             "updated_at": datetime.now().isoformat(),
         }
-        (cache_dir / "_registry.json").write_text(
+        registry_path.write_text(
             json.dumps(reg, ensure_ascii=False, indent=2, default=_safe_json),
             encoding="utf-8",
         )

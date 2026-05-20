@@ -48,9 +48,9 @@ data_env:
 
 | 路径 | 适用场景 | 上游 |
 |------|---------|------|
-| **research_replication** | 研报复现因子, 走完整 4 步流水线 | spec → construct → backtest (无 SUSPECT) → align (全 PASS) |
+| **research_replication** | 研报复现因子, 走完整 4 步流水线 | spec → construct → backtest → align (全 PASS) |
 | **matrix_derived** | 基于 matrix 字段直接公式衍生, 无研报对齐需求 | matrix 字段就绪 (经 `auto-data:matrix-build`) |
-| **self_built** | 自研因子, 无外部研报锚点 | spec → construct → backtest (无 SUSPECT) |
+| **self_built** | 自研因子, 无外部研报锚点 | spec → construct → backtest |
 
 ---
 
@@ -66,7 +66,7 @@ data_env:
 ### 2.2 research_replication 额外前置
 
 - ✅ `rounds/r{N}/BACKTEST_REPORT.md` 存在 + `_metadata.json.phases.backtest_factors = "done"`
-- ✅ `rounds/r{N}/BACKTEST_REPORT.md` 业务嗅探节无 SUSPECT (或用户授权覆盖, 标注 `audit_status: suspect_overridden`)
+- ✅ `rounds/r{N}/BACKTEST_REPORT.md` 因子结果无严重异常
 - ✅ `rounds/r{N}/ALIGN_REPORT.md` 存在 (有研报来源时) + `phases.align_full = "done"` (差距 < 5%)
 
 ### 2.3 matrix_derived 额外前置
@@ -81,7 +81,7 @@ data_env:
 |------|------|
 | matrix 字段缺失 | `/auto-data:matrix-build` 先转换 |
 | backtest 未跑 (research_replication) | 拒绝标准化, 路由 `/auto-factor:backtest` |
-| backtest_suspect 触发 (research_replication) | AskUserQuestion: 修代码 / 排查 quant_core 上游 / 显式覆盖 (标注 audit_status: suspect_overridden) |
+| backtest 结果异常 (research_replication) | AskUserQuestion: 修代码 / 排查数据上游 / 用户确认接受 |
 | align 差距 > 5% (research_replication) | 拒绝, 路由 `/auto-factor:align(full)` 复审 |
 
 **★ 字段缺失判断硬约束**: 通用规则见 `CLAUDE.md` "数据使用流程 → ★ raw 字段判断硬约束". 在判定 "matrix 无法构建" 前**必须**先扫 `.data/raw/<source>/FIELD_INDEX.md`, 单表无 ≠ 全库无 (主表 mean + 衍生表 std/dev 分立设计).
@@ -172,7 +172,7 @@ standard 用户查 SPEC: 通过 catalog.yaml → research_path → SPEC.md 反�
   "source_path": "factor/research/<user>/<name>/",
   "upstream_factor_codes": ["<UPSTREAM_FC>"],
   "matrix_inputs": ["<matrix_name>"],
-  "audit_status": "passed | suspect_overridden",
+  "audit_status": "passed | below_anchor_overridden",
   "updated_at": "<ISO datetime>"
 }
 ```
@@ -531,7 +531,7 @@ factors:
 | `incremental_ready=false` (§6.2) | AskUser: 自动改 factor.py 加环境变量 vs 用户手工修 |
 | 已有同 factor_code 的 v{N} (升级场景) | AskUser: bump major (重大改动) / minor (公式微调) / patch (修 bug) |
 | category / style 推断不确定 | AskUser: 列候选让用户选 |
-| audit_status: suspect_overridden | 标注 + 提示 "业务嗅探 SUSPECT 已显式覆盖, 慎用" |
+| audit_status: below_anchor_overridden | 标注 + 提示 "锚点偏差已用户确认接受" |
 | FactorDependencyGraph 报循环 / 输出冲突 | 拒绝, 让用户重设计后重跑 |
 
 ---
@@ -654,6 +654,6 @@ D) 全部跳过
 - ❌ **factor_code 与 matrix 名冲突** (FactorRegistry.assert_no_matrix_collision 校验)
 - ❌ **同 source 内 factor_code 重复** (FactorRegistry.discover 校验)
 - ❌ **standard 目录放 SPEC.md / tags.yaml / metrics.json / tests/** (元信息统一收编到 MANIFEST.json, 详细产物落 cache)
-- ❌ **backtest_suspect 触发 + research_replication 路径强行标准化** (必须用户授权 audit_status: suspect_overridden)
+- ❌ **backtest 结果严重异常 + research_replication 路径强行标准化** (必须用户确认 audit_status: below_anchor_overridden)
 - ❌ **incremental_ready=false 因子无人工授权直接入管线** (会被 cron 反复跑空)
 - ❌ **跳过两条旁路由** (experience / ops 必须 AskUserQuestion 引导)

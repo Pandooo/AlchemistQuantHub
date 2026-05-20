@@ -37,22 +37,12 @@ spec (Phase 1) ←── 经验前视检索 (§0.5, 读 .data/experience/)
     └─ 无研报/用户跳过 ──→ construct (Phase 2)  ←── CP0-2 smoke 失败时经验辅助 (读 .data/experience/)
                               │   - factor.py (BaseFactor)
                               │   - rounds/r{N}/ 目录 (强制创建)
-                              │   - rounds/r{N}/strategy.py (条件 — SPEC 含配套策略时)
                               │
-                              └─ → backtest (Phase 3, 双阶段)
+                              └─ → backtest (Phase 3, FactorRunner)
                                               │
-                                              ├─ Phase A 因子值计算 (硬, FactorRunner)
+                                              ├─ 因子值计算 (FactorRunner)
                                               │   → rounds/r{N}/factors/{FACTOR_CODE}/  各 Factor 类一目录
                                               │   → score / ic / groups / 8 字段 / FACTOR_REPORT
-                                              │   → 业务嗅探 SUSPECT 检测
-                                              │
-                                              ├─ Phase B 策略复现 (可选, RQAlphaPlus)
-                                              │   仅当 rounds/r{N}/strategy.py 存在
-                                              │   → rounds/r{N}/strategies/{STRATEGY}/  各策略 class 一目录
-                                              │   → NAV / 统计 / BACKTEST_REPORT
-                                              │   → ★ 不入 strategy/standard/, 仅用于评估因子
-                                              │
-                                              ├─ 业务嗅探 SUSPECT → 询问用户 (修代码 / 排查 quant_core / 显式覆盖)
                                               │
                                               ├─ 有研报 + 差距 → 询问用户 → align (full, 七层检查)
                                               │                                 │
@@ -91,9 +81,8 @@ factors:
       spec: ✅ completed (2026-05-10)
       align_spec_only: ✅ completed (r1)
       matrix_build: ✅ completed
-      construct: ✅ completed (r1)                     # 含 r1/ 目录创建 + (条件) strategy.py
-      backtest_factors: ✅ completed (r1, no SUSPECT)  # Phase A: rounds/r1/factors/*
-      backtest_strategies: ✅ completed (r1)           # Phase B: rounds/r1/strategies/* (或 ⏭ skipped)
+      construct: ✅ completed (r1)
+      backtest: ✅ completed (r1)                      # rounds/r1/factors/*
       align_full: ✅ completed (r1)
       standardize: ⏳ pending
       experience: ⏳ pending
@@ -126,11 +115,10 @@ factors:
 | 阶段 | 完成标志 | 说明 |
 |------|----------|------|
 | Phase 1 (SPEC) | `factor/research/{path}/SPEC.md` 存在 | `{path}` = `{user}/{name}` |
-| Phase 2 (construct) | `factor/research/{path}/exploration/factor.py` + `rounds/r*/_metadata.json` 存在 | r{N} 由 construct 创建; strategy.py 条件存在 |
-| Phase 3-A (backtest factors) | `rounds/r*/factors/{FACTOR_CODE}/factor_quick_check.json` 存在 | 硬任务, 每个 Factor 类一目录 |
-| Phase 3-B (backtest strategies) | `rounds/r*/strategies/{STRATEGY}/_nav.parquet` 存在 (有 strategy.py 时) | 可选, 无 strategy.py → skipped |
-| Phase 3 顶层 | `rounds/r*/BACKTEST_REPORT.md` 存在 | 含 Phase A/B 汇总 + 业务嗅探节 |
-| Phase 4 (标准化) | `factor/standard/{cat}/{name}/v*/` 下有版本目录 | 入库 gate: backtest_suspect 必须解决 |
+| Phase 2 (construct) | `factor/research/{path}/exploration/factor.py` + `rounds/r*/_metadata.json` 存在 | r{N} 由 construct 创建 |
+| Phase 3 (backtest) | `rounds/r*/factors/{FACTOR_CODE}/factor_quick_check.json` 存在 | FactorRunner, 每个 Factor 类一目录 |
+| Phase 3 顶层 | `rounds/r*/BACKTEST_REPORT.md` 存在 | 因子核心结果汇总 |
+| Phase 4 (标准化) | `factor/standard/{cat}/{name}/v*/` 下有版本目录 | |
 | 经验 | `.data/experience/{user}/factors/{name}_{version}.md` 存在 | 旁路由 |
 | ops 组件 | `quant_core/factor/ops/operators/{name}.md` 存在 | 旁路由, 仅可提取的算子/形式 |
 
@@ -194,8 +182,7 @@ grep -r "文献ID.*{doc_id}" factor/research/*/SPEC.md
 | align(spec-only) 完成 | 有高优先级补充项 | `/auto-factor:spec` | **直接执行**（更新 SPEC） |
 | align(spec-only) 完成 | 无重大遗漏 | `/auto-factor:construct` | **直接执行** |
 | construct 中 | SPEC 引用了 ops 算子但 catalog 中不存在 | `/auto-factor:ops --action build` | **直接执行**（创建缺失算子后继续 construct） |
-| construct 完成 | — | `/auto-factor:backtest` | **直接执行**（先跑 Phase A factors/, 若 strategy.py 存在再跑 Phase B strategies/） |
-| backtest 完成 | `backtest_suspect=true` | 询问用户 | **询问**: "Phase A 业务嗅探触发 SUSPECT (单调性紊乱 / 极端 IC/Sharpe / 累计 IC 斜率), 需要修代码 / 排查 quant_core 上游 / 显式覆盖。详见 rounds/r{N}/factors/{FACTOR}/FACTOR_REPORT.md 业务嗅探节" |
+| construct 完成 | — | `/auto-factor:backtest` | **直接执行** (FactorRunner 跑所有 Factor 类 → factors/) |
 | backtest 完成 | `has_source_report=true` 且差距存在 | 询问用户 | **询问**: "回测结果与论文有显著差距，要做 `/auto-factor:align --mode full` 差距分析，还是直接接受结果？" |
 | backtest 完成 | 可接受 或 `has_source_report=false` | 询问用户 → `/auto-factor:standard` | **询问**: "回测可接受, 进入 standard 化入库?" |
 | align(full) 完成 | 有可执行优化 | 询问用户 | **询问**: "对齐分析给出了优化方向，要迭代优化还是接受当前结果？" — **若用户选迭代，必须遵守 `skills/factor/align/references/iteration_principles.md`** |
@@ -228,7 +215,7 @@ grep -r "文献ID.*{doc_id}" factor/research/*/SPEC.md
 | 跳步 | 场景 | 处理 |
 |------|------|------|
 | 跳过 Phase 2 | 用户已有现成代码, 直接 `/auto-factor:backtest` | 检查代码存在 |
-| 跳过 Phase 3 | 老因子已有回测结果, 直接 `/auto-factor:standard` | 检查 rounds/r*/factors/{FACTOR_CODE}/factor_quick_check.json 存在 + backtest_suspect 已解决 |
+| 跳过 Phase 3 | 老因子已有回测结果, 直接 `/auto-factor:standard` | 检查 rounds/r*/factors/{FACTOR_CODE}/factor_quick_check.json 存在 |
 | 跳过 align | 无原始研报, 或用户主动跳过 | 自动跳过 |
 
 ### 需确认的跳步 (使用 AskUserQuestion)
@@ -237,8 +224,6 @@ grep -r "文献ID.*{doc_id}" factor/research/*/SPEC.md
 |------|------|-----------|
 | 跳过 Phase 1 直接构建 | SPEC 不存在, 无法对齐逻辑 | "没有 SPEC, 要先跑 spec 还是基于代码反向生成?" |
 | 跳过 Phase 1+2 直接回测 | 无 SPEC 则无异常检测基线 | "没有 SPEC 预期, 无法判断回测异常, 是否先补 SPEC?" |
-| backtest_suspect 触发后强行 standard | 可能掩盖前视偏差或业务异常 | "业务嗅探触发 SUSPECT, 入库前必须排查或显式覆盖。详见 BACKTEST_REPORT.md 业务嗅探节" |
-
 ### 禁止跳步
 
 无回测结果直接标准化 → 拒绝（无产物可标准化）。
