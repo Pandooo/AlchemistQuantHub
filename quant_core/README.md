@@ -9,14 +9,13 @@
 ```
 quant_core/
 ├── README.md                     本文档 (含操作规范 — 给人 + agent 共读)
-├── factor/                       ★ 因子注册 + 计算 + 回放 + 持久化完整脚手架 (BaseFactor 单一路径, 见 factor/README.md)
-│   ├── legacy.py                 BaseFactor (AQH 唯一因子范式) + Dependency + PostProcess + FactorMetadata
-│   ├── execute.py                execute_factor (逐日回放 + frequency 语义 D/W/M/Q/Y + calc 必返 Series)
+├── factor/                       ★ 因子注册 + 计算 + 持久化完整脚手架 (BaseFactor 单一路径, 见 factor/README.md)
+│   ├── base.py                   BaseFactor (AQH 唯一因子范式) + Dependency + FieldMeta + PostProcess + FactorMetadata
+│   ├── execute.py                execute_factor (逐日回放 + frequency 语义 D/W/M/Q/Y + calc 必返 Series + FieldMeta 自动收集)
 │   ├── runner.py                 ★ FactorRunner (Runner 子类) + FactorResult: 端到端装配 execute→IC→分组→cache→meta.md
 │   ├── registry.py               ★ FactorRegistry + FactorEntry: 扫盘 factor/standard + research, catalog.yaml 派生
 │   ├── validators.py             ★ validate_factor: AST 安全 + 元信息 + calc 签名 静态合规
 │   ├── templates.py              ★ DEFAULT_TEMPLATE + MULTI_FACTOR_* + render_default_template / render_multi_factor_template
-│   ├── cache.py                  ★ ReplayCache (sha-key, parquet, .data/cache/_replay/)
 │   ├── dependency_graph.py       ★ FactorDependencyGraph + parse_factor_spec_data_env + build_graph_from_registry
 │   ├── standard_register.py      ★ 标准因子注册 + 管线派生 (register_factor_to_pipeline / rebuild_pipeline_registry)
 │   ├── ast_extractor.py          ★ 多因子 AST 拆散 (extract_single_factor_class, 标准化入库时用)
@@ -115,22 +114,21 @@ quant_core ←─→ 各模块结果可比
 ## Public Interfaces (冻结)
 
 ```python
-# 因子: 定义 / 执行 / 注册 / 校验 / 模板 / 缓存 (BaseFactor 单一路径)
+# 因子: 定义 / 执行 / 注册 / 校验 / 模板 (BaseFactor 单一路径)
 from quant_core.factor import (
     # 定义 (唯一范式)
-    BaseFactor, Dependency, PostProcess,
+    BaseFactor, Dependency, FieldMeta, PostProcess,
     WINSORIZE_3SIGMA, NEUTRALIZE_INDUSTRY_DEMEAN, NEUTRALIZE_SIZE_OLS, STANDARDIZE_RANK,
     # 执行
     execute_factor, FactorRunner, FactorResult,
     # 注册
     FactorRegistry, FactorEntry,
     load_factor_class, load_factor_classes, load_factor_module,
+    normalize_standard_dependency_spec, register_factor_to_pipeline, rebuild_pipeline_registry,
     # 校验 + 模板
     validate_factor,
     DEFAULT_TEMPLATE, MULTI_FACTOR_HEADER, MULTI_FACTOR_CLASS_TEMPLATE,
     render_default_template, render_multi_factor_template,
-    # 回放 / 缓存
-    ReplayCache, ReplayCacheEntry,
 )
 from quant_core.factor.dependency_graph import (
     FactorDependencyGraph, CacheRef, FactorDAGError,
@@ -167,7 +165,7 @@ from quant_core.attribution import performance_attribute, BrinsonBHB, BrinsonBF,
 
 from quant_core.runtime import (
     Runner,
-    factor_cache_dir, strategy_cache_dir, tmp_cache_dir, replay_cache_dir,
+    factor_cache_dir, strategy_cache_dir, tmp_cache_dir,
 )
 ```
 
@@ -175,7 +173,7 @@ from quant_core.runtime import (
 
 | 模块 | 职责 | 不做 |
 |------|------|------|
-| factor | BaseFactor 定义 (单一范式, 1.0.0a8 移除 DAG) + execute_factor 求值 + FactorRunner 标准计算器 + FactorRegistry 注册 + validators / templates / ReplayCache / dependency_graph | 不做因子研究本身 (在 factor/research/) |
+| factor | BaseFactor 定义 (单一范式, 1.0.0a8 移除 DAG) + execute_factor 求值 + FactorRunner 标准计算器 + FactorRegistry 注册 + validators / templates / dependency_graph | 不做因子研究本身 (在 factor/research/) |
 | data/adapter | raw → matrix → 查询 | 不做数据接入脚本 (在 data/pipeline/) |
 | data/raw_layer | raw 元数据 + 加载抽象 | 不实际拉数据 (在 data/pipeline/) |
 | data/dq | 数据质量检查 | 不修复数据 (生成报告) |

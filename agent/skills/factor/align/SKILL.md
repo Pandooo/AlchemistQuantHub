@@ -29,7 +29,6 @@ skip-allowed: true                          # 无原始报告时自动跳过
    - `rounds/r{N}/_metadata.json.phases.backtest_factors = "done"` (Phase A 已完成)
    - `rounds/r{N}/factors/{FACTOR_CODE}/factor_quick_check.json` 至少 1 个存在 (锚点对齐源数据)
    - `rounds/r{N}/BACKTEST_REPORT.md` 存在 (round 顶层汇总)
-   - 可选: `rounds/r{N}/strategies/{STRATEGY_CODE}/statistic_all.csv` (Phase B 策略级锚点)
 
 ---
 
@@ -45,6 +44,24 @@ skip-allowed: true                          # 无原始报告时自动跳过
 ### §2.1 spec-only 增强审计
 
 spec-only 模式按 SPEC 章节 §0-§6 拆分多个独立 `quant-spec-auditor` subagent **并行审计**, 主进程持研报 + SPEC + subagent 结果做综合复审. 协议详情见 `references/reinforced_audit_protocol.md`. full 模式不走 subagent 并行, 沿用线性工作流.
+
+### §2.2 full 模式 r{N>1} 上轮 ALIGN_REPORT 复制起步 (减重复写作)
+
+**触发**: full 模式启动时, 检测 `rounds/r{N-1}/ALIGN_REPORT.md` 是否存在.
+
+**协议**:
+1. **存在** → 自动 `cp rounds/r{N-1}/ALIGN_REPORT.md rounds/r{N}/ALIGN_REPORT.md` 作为起点 (不修改 r{N-1})
+2. 主 agent 进入"diff 模式" — 重点改写以下章节, 而非从零生成:
+   - §3.1 锚点对照表: 在已有表后追加"r{N} vs r{N-1}" 增量列
+   - §3.6 per-anchor 偏差审计: 对**变化的锚点**更新, 不变的保留
+   - §7 综合结论: 重写"3 轮收敛轨迹" (如 r{N-1} 已写) 或加 r{N} 行
+   - §8 下一步路由: 完全重写 (基于 r{N} 实际结果)
+3. **不存在** (r1 或首次 full) → 走完整模板 `templates/align_report.md` 生成
+4. **r{N-1} 是 spec-only 模式** (`factor/research/{user}/{name}/ALIGN_REPORT.md` 而非 rounds 内) → 仍走完整模板, spec-only 报告结构不同, 不复制
+
+**理由**: align(full) 报告通常 70-80% 结构稳定 (§4 SPEC 审计 / §5 引擎合规 / §6 经验启示), 只有 §3 数值锚点 + §7 结论 + §8 路由是 round-specific. 复制保留上轮 agent 的"思考结构", 改写时自然聚焦增量差异, 避免每轮从零重写浪费上下文。
+
+**警示**: 复制不是"懒人模式" — 主 agent 必须**逐章节通读**已复制的内容, 确认仍适用 r{N}; 不适用的章节明确删/改, 不能 silently 沿用。
 
 SPEC §2.8 (matrix-derived 因子声明, 条件触发) 存在时, 派发额外 subagent 审计:
 - §2.8 列出的 matrix_derived 因子是否在 factor.py 中存在 (factor_code 匹配)
@@ -67,7 +84,6 @@ SPEC §2.8 (matrix-derived 因子声明, 条件触发) 存在时, 派发额外 s
 | SPEC §4.3 中间锚点 | 原文表格嵌入数值 (回归 β / R² / t 值 / 分组终端净值 / 累计 IC 关键点) | `spec_diff.py` 解析 markdown 表 |
 | Phase A `factor_quick_check.json` | 实际 8 字段产物 (summary / ic / returns / performance) | 直接读 JSON |
 | Phase A `groups_*.parquet` | 实际分组净值序列 | 直接读 parquet |
-| Phase B `statistics_*.csv` (可选) | 策略复现 NAV 指标 | 直接读 CSV |
 
 **判定枚举**: ✅ within / ⬆️ above / ⬇️ below / ❌ flag (方向反 / 严重偏差) / ⚠️ unmatched
 
@@ -87,7 +103,7 @@ SPEC §2.8 (matrix-derived 因子声明, 条件触发) 存在时, 派发额外 s
 SPEC §4.3 列出的"单期回归 β / R² / t 值 / 因子构造中间量"等非标准 metric 锚点, 无法直接从 `factor_quick_check.json` 抽取. agent 手工:
 
 1. 读 SPEC §4.3 表格列出待对账锚点 + 原文值
-2. 从 factor.py 内部逻辑反推, 提取对应中间计算产物 (在 factor.py 暴露中间值 / 走 ReplayCache 中转量 / 单跑验证脚本)
+2. 从 factor.py 内部逻辑反推, 提取对应中间计算产物 (在 factor.py 暴露中间值 / 单跑验证脚本 / 写入 round-local debug artifact)
 3. 逐项填表
 
 **未匹配锚点处理**: SPEC §4.3 列出但无对应实现产物 → 标 ⚠️ unmatched, 不阻塞主流程; 在 §3.6 审计意见中标"需手工补全数据".
@@ -124,6 +140,9 @@ SPEC §2.8.3 可显式声明严格容忍 (e.g. 原文给出 matrix_derived 中�
 | 3 | 时间范围与频率 | 起止时间 / 频率 / 缺失天数 |
 | 4 | 字段替代与映射 | 替代字段是否语义等价 (e.g. 总市值 vs 流通市值) |
 | 5 | 数据质量差异 | 缺失率 / 异常值分布 / 停牌处理 |
+| 6 | matrix 抽样审计 | 对 §3.1 偏差最大 top-3 锚点的上游 matrix, 各抽 1 个代表资产 (市值最大), 验证: (a) 实际值域 vs matrix .md 声明一致 (b) PIT 延迟天数 (ann_date - biz_date) 是否合理 (< 180 天财报 / = 0 行情) (c) 与官方数据字典字段语义一致 (检查单位 / 口径 / 累计 vs TTM) |
+
+> **设计理由**: pb_roe_residual 实战中, r1/r2 的差距归因停在 "数据源差异" 表面层; 用户提出 "先做数据自检" 后, 一查即发现 ricequant NP_DED 4 个隐蔽 bug. 本审计将 "数据语义穿透" 内置到 align 流程, 避免归因浮于表面.
 
 从 §3.1 锚点偏差最大的 top-3 项逆向推理是否由数据口径差异引起. 判定: 数据可解释 / 数据不相关 (进入 §3.3) / 需重新盘点 (AskUser).
 
@@ -257,8 +276,8 @@ SPEC §2.8.3 可显式声明严格容忍 (e.g. 原文给出 matrix_derived 中�
 
 **触发**: full 必跑; spec-only 可选.
 
-1. **静态扫描**: 扫 `rounds/r{N}/strategies/{STRATEGY_CODE}/*.py` 及 `rounds/r{N}/factors/*` 内代码, 检查是否走 `quant_core.strategy.RQAlphaPlusRunner`, 命中违规 (自写 NAV 累乘 / 自定义引擎旁路 / qlib import) 报告路径/行/类型
-2. **Parity Check** (可选): RQAlphaPlusRunner 重跑 vs round 内已存 `_nav.parquet`. PASS ≤ 1bp / WARN 1-100bp / FAIL > 100bp
+1. **静态扫描**: 扫 `rounds/r{N}/factors/*` 内代码, 检查是否走 `quant_core.factor.FactorRunner`, 命中违规 (自写 NAV 累乘 / 自定义引擎旁路 / qlib import) 报告路径/行/类型
+2. **Parity Check** (可选): FactorRunner 重跑 vs round 内已存因子产物. PASS ≤ 1bp / WARN 1-100bp / FAIL > 100bp
 
 > 由 align skill 主动校验, 不走 cc_hooks 拦截路线.
 
@@ -299,6 +318,10 @@ SPEC §2.8.3 可显式声明严格容忍 (e.g. 原文给出 matrix_derived 中�
 ## §8 输出格式
 
 严格按 `templates/align_report.md` 模板生成. ALIGN_REPORT.md 章节与本 SKILL 一一对应 (§3 结果差距审查 + per-anchor 审计意见 / §4 SPEC 审计 / §5 引擎合规 / §6 经验启示 / 下一步路由). spec-only 模式跳过 §3 / §5 / §6.
+
+**full 模式 r{N>1} 追加**: §7 综合结论必须包含 **轮次收敛轨迹表** — 逐 anchor 展示 r1 → r{N} 的 IC / ICIR / LS 变化 + ΔIC 列, 让改善趋势一目了然. 格式:
+
+| anchor | factor | r1 IC | r2 IC | ... | r{N} IC | Δ(r{N} vs r1) | SPEC 容忍 | 判定 |
 
 ---
 

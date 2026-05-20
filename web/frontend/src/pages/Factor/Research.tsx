@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Tabs } from 'antd';
 import ReportResearch from './ReportResearch';
+import SelfBuiltResearch from './SelfBuiltResearch';
 
 const Research: React.FC = () => {
   const [activeTab, setActiveTab] = useState('report');
@@ -18,11 +19,7 @@ const Research: React.FC = () => {
       />
       <div style={{ flex: 1, overflow: 'auto' }}>
         {activeTab === 'report' && <ReportResearch />}
-        {activeTab === 'selfbuilt' && (
-          <div style={{ padding: '80px 24px', textAlign: 'center', color: 'var(--muted)' }}>
-            自建因子研究 — 待实现
-          </div>
-        )}
+        {activeTab === 'selfbuilt' && <SelfBuiltResearch />}
       </div>
     </div>
   );

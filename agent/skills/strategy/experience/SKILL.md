@@ -56,15 +56,15 @@ Action 路由:
 
 | caller | 默认 domain | 可读 domain |
 |---|---|---|
-| auto-strategy 系列 skill (strategy/construct/backtest/align/archive/factorize 等) | `quant` | `quant` + `shared` |
-| auto-strategy 系列 (M3+) skill (product-strategy/discover/assemble/backtest/archive/promote 等) | `product` | `product` + `shared` + `quant` 中 `cross_domain_eligible: true` 的条目 |
+| auto-strategy 系列 skill (strategy/spec/construct/backtest/align/standard/experience) | `strategy` | `strategy` + `shared` |
+| auto-factor 系列 skill (factor/spec/construct/backtest/align/standard/experience) | `factor` | `factor` + `shared` |
 
 显式 `--domain shared` 写入跨域共享经验; entry frontmatter 加 `cross_domain_eligible: true|false` 控制可见性.
 
 ## 前置条件
 
-- `archive/index.yaml` 中存在该策略及目标版本
-- 当前策略已有可读的归档材料和研究轮次报告
+- `strategy/standard/catalog.yaml` 中存在该策略 (已标准化入库)
+- 当前策略已有可读的标准化材料和研究轮次报告
 - 至少能读到以下材料中的两类:
   - `strategy/research/{user}/{name}/SPEC.md`
   - 最新 `CONSTRUCT_LOG.md`

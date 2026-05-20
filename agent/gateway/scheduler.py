@@ -1,9 +1,9 @@
-"""统一调度器 — AQH M2 简化版 (独立 daemon 启动 + cron + 心跳).
+"""统一调度器 — AQH M3 (独立 daemon + cron + hook 事件触发 + CC 状态感知).
 
 管理三类任务:
 1. cron 定时任务: factor 增量 / strategy 增量 / 文档审计 (auto-scaffold/audit)
-2. hook 触发任务: M2 默认无 (literature 与研究阶段已解耦, M3+ 视需要扩展)
-3. 心跳检查: PTY 终端活跃度监控 (M3+ web 模块就绪后启用)
+2. hook 触发任务: registry_change (新因子初始化) + matrix_cascade (数据级联)
+3. 心跳检查: CC 会话状态监控 + PTY 终端活跃度 (web 就绪后)
 
 启动方式:
     python -m agent.gateway daemon  # 独立 daemon (推荐)
@@ -14,7 +14,10 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import os
+import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -86,15 +89,151 @@ class GatewayScheduler:
         self._cron_task: asyncio.Task | None = None
         self._cron_tasks: list[CronTaskDef] = []
         self._running = False
+        self._config = config
         self._cron_config = config.get("cron_tasks", {})
 
     def register_hooks(self) -> None:
-        """注册默认的 hook (M2: 无 literature hook, M3+ 视需要补).
+        """注册 M3 事件触发 hook。"""
+        hooks_config = self._config.get("hooks") or {}
 
-        AQH M2 阶段 hook 留空 — literature 已与研究阶段解耦, 不在 gateway 自动派发研究.
-        若 M3+ 需要事件触发任务 (如 matrix 落 → factor 增量), 在此扩展.
-        """
-        logger.info("hook 注册: M2 阶段无默认 hook (literature 已解耦, 不自动派发研究)")
+        # 初始化 mtime 基线
+        self._init_registry_mtime()
+        self._init_matrix_mtimes()
+
+        # Hook 1: registry_change
+        rc_cfg = hooks_config.get("registry_change", {})
+        if rc_cfg.get("enabled", True):
+            self.hook_registry.register(
+                name="registry_change",
+                check=self._check_registry_change,
+                action=self._action_registry_change,
+                cooldown=rc_cfg.get("cooldown", 120),
+                description="registry.yaml mtime 变化 → 自动初始化新因子 cache",
+            )
+
+        # Hook 2: matrix_cascade
+        mc_cfg = hooks_config.get("matrix_cascade", {})
+        if mc_cfg.get("enabled", True):
+            self.hook_registry.register(
+                name="matrix_cascade",
+                check=self._check_matrix_cascade,
+                action=self._action_matrix_cascade,
+                cooldown=mc_cfg.get("cooldown", 600),
+                description="matrix parquet 更新 → 级联触发依赖因子增量",
+            )
+
+        logger.info(
+            "hook 注册完成: %d 个已激活",
+            len(self.hook_registry.list_hooks()),
+        )
+
+    # ── Hook: registry_change ────────────────────────────────────────────
+
+    def _init_registry_mtime(self) -> None:
+        self._factor_registry_mtime: float = 0
+        reg_path = PROJECT_ROOT / "data" / "pipeline" / "sources" / "factor_standard" / "registry.yaml"
+        if reg_path.exists():
+            self._factor_registry_mtime = reg_path.stat().st_mtime
+
+    def _check_registry_change(self) -> bool:
+        reg_path = PROJECT_ROOT / "data" / "pipeline" / "sources" / "factor_standard" / "registry.yaml"
+        if not reg_path.exists():
+            return False
+        current_mtime = reg_path.stat().st_mtime
+        if current_mtime > self._factor_registry_mtime:
+            self._factor_registry_mtime = current_mtime
+            return True
+        return False
+
+    async def _action_registry_change(self) -> None:
+        """找到新注册但无 cache 的因子, 触发初始化。"""
+        try:
+            from agent.gateway.tasks._increment_base import load_registry, run_incremental
+            reg = load_registry("factor")
+            items = reg.get("factors", []) or []
+            inited = []
+            for entry in items:
+                if not entry.get("incremental_ready"):
+                    continue
+                cache_dir = PROJECT_ROOT / entry.get("cache_dir", "").lstrip("./")
+                nav = cache_dir / "nav.parquet"
+                if not nav.exists():
+                    logger.info("registry_change: 新因子无 cache, 跑初始化: %s", entry.get("name"))
+                    run_incremental("factor", entry)
+                    inited.append(entry.get("name"))
+            if inited:
+                await self.notifier.send(
+                    f"registry_change: 初始化 {len(inited)} 个新因子 ({', '.join(inited[:5])})",
+                    level="info",
+                    context={"hook": "registry_change", "factors": inited},
+                )
+        except Exception as e:
+            logger.error("registry_change action 失败: %s", e, exc_info=True)
+
+    # ── Hook: matrix_cascade ─────────────────────────────────────────────
+
+    def _init_matrix_mtimes(self) -> None:
+        self._matrix_mtimes: dict[str, float] = {}
+        matrix_dir = PROJECT_ROOT / ".data" / "matrix"
+        if matrix_dir.exists():
+            for f in matrix_dir.glob("*.parquet"):
+                self._matrix_mtimes[f.name] = f.stat().st_mtime
+
+    def _check_matrix_cascade(self) -> bool:
+        matrix_dir = PROJECT_ROOT / ".data" / "matrix"
+        if not matrix_dir.exists():
+            return False
+        changed = False
+        for f in matrix_dir.glob("*.parquet"):
+            mtime = f.stat().st_mtime
+            prev = self._matrix_mtimes.get(f.name, 0)
+            if mtime > prev:
+                if prev > 0:
+                    changed = True
+                self._matrix_mtimes[f.name] = mtime
+        return changed
+
+    async def _action_matrix_cascade(self) -> None:
+        """找出依赖变更 matrix 的因子, 触发增量。"""
+        try:
+            from agent.gateway.tasks._increment_base import load_registry, run_incremental
+            reg = load_registry("factor")
+            items = reg.get("factors", []) or []
+
+            # 哪些 matrix 最近变更 (2 倍检查间隔内)
+            matrix_dir = PROJECT_ROOT / ".data" / "matrix"
+            now = time.time()
+            changed_matrices: set[str] = set()
+            for f in matrix_dir.glob("*.parquet"):
+                if now - f.stat().st_mtime < self._hook_interval * 2:
+                    changed_matrices.add(f.stem)
+
+            if not changed_matrices:
+                return
+
+            to_run: list[dict] = []
+            for entry in items:
+                if not entry.get("incremental_ready"):
+                    continue
+                deps = entry.get("matrix_inputs", []) or []
+                for dep in deps:
+                    field = dep.get("field", "")
+                    if field in changed_matrices:
+                        to_run.append(entry)
+                        break
+
+            if to_run:
+                names = [e.get("name") for e in to_run]
+                logger.info("matrix_cascade: %d 个因子需增量 (matrices: %s)", len(to_run), changed_matrices)
+                for entry in to_run:
+                    run_incremental("factor", entry)
+                await self.notifier.send(
+                    f"matrix 更新级联: 触发 {len(to_run)} 个因子增量 ({', '.join(names[:5])})",
+                    level="info",
+                    context={"hook": "matrix_cascade", "factors": names},
+                )
+        except Exception as e:
+            logger.error("matrix_cascade action 失败: %s", e, exc_info=True)
 
     def register_cron_tasks(self) -> None:
         """注册 cron 定时任务. M2 默认四类:
@@ -209,12 +348,41 @@ class GatewayScheduler:
             await asyncio.sleep(self._hook_interval)
 
     def _cleanup_stopped_terminals(self) -> None:
-        """[M3+ 待补] 读取 CC stop 标记文件清理 web 创建的上游终端.
+        """读取 CC stop 标记文件, 清理对应状态。"""
+        state_dir = Path(__file__).resolve().parent / "cc_hooks" / ".state"
+        if not state_dir.exists():
+            return
 
-        AAQ 该函数依赖 cc_hooks 状态文件 + web.backend.services.pty_manager,
-        AQH 不走 cc_hooks 路线 + web 模块尚未实化, 本函数留 noop 占位.
-        """
-        return  # M2 noop
+        # 处理 stopped_*.json 标记
+        for marker in list(state_dir.glob("stopped_*.json")):
+            try:
+                data = json.loads(marker.read_text(encoding="utf-8"))
+                pid_state = state_dir / f"pid_{data.get('cc_pid', 0)}.json"
+                pid_state.unlink(missing_ok=True)
+                marker.unlink(missing_ok=True)
+                logger.debug("已清理 stop 标记: cc_pid=%s", data.get("cc_pid"))
+            except Exception as e:
+                logger.warning("处理 stop 标记失败: %s: %s", marker.name, e)
+                marker.unlink(missing_ok=True)
+
+        # 清理无主 pid_*.json (进程已不存在 + 超 1 小时)
+        self._cleanup_stale_state(state_dir)
+
+    @staticmethod
+    def _cleanup_stale_state(state_dir: Path, max_age_hours: int = 1) -> None:
+        """移除进程已不存在的旧状态文件。"""
+        now = time.time()
+        for f in state_dir.glob("pid_*.json"):
+            try:
+                pid = int(f.stem.split("_")[1])
+                os.kill(pid, 0)
+            except (ValueError, ProcessLookupError, PermissionError):
+                age_hours = (now - f.stat().st_mtime) / 3600
+                if age_hours > max_age_hours:
+                    f.unlink(missing_ok=True)
+                    logger.debug("已清理过期状态文件: %s", f.name)
+            except OSError:
+                pass
 
     async def _health_loop(self) -> None:
         """周期性健康检查。"""
@@ -266,15 +434,19 @@ class GatewayScheduler:
             logger.error("Cron 任务 %s 执行失败: %s", task_def.name, e, exc_info=True)
 
     async def _do_health_check(self) -> None:
-        """执行一次健康检查。"""
+        """执行一次健康检查 — 优先 cc_hooks 状态, 可选 pty_manager。"""
+        # M3: 从 cc_hooks 状态文件获取 CC 会话信息
+        cc_state = self.health_checker.check_cc_state()
+        if cc_state["waiting"] > 0:
+            logger.debug("健康检查: %d 个 CC 会话等待用户输入", cc_state["waiting"])
+
+        # M3+: pty_manager 就绪后也检查终端活跃度
         try:
             from web.backend.services.pty_manager import pty_manager
             sessions = pty_manager.list_sessions()
-
             for s in sessions:
                 if s["state"] == "running" and s.get("subscriber_count", 0) > 0:
                     self.health_checker.update_activity(s["terminal_id"])
-
             alerts = await self.health_checker.check_all(sessions)
             if alerts:
                 logger.info("健康检查发现 %d 个异常终端", len(alerts))

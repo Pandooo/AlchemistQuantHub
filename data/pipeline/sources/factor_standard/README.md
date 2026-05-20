@@ -50,9 +50,20 @@ python -m data.pipeline.sources.factor_standard.cli init ANALYST_FORECAST_BIAS -
 
 # 增量更新单因子 (cache 最新日期 → matrix 最新 enddate)
 python -m data.pipeline.sources.factor_standard.cli update ANALYST_FORECAST_BIAS
+python -m data.pipeline.sources.factor_standard.cli repair-registry ANALYST_FORECAST_BIAS_TS
 
 # 批量增量更新全部
 python -m data.pipeline.sources.factor_standard.cli update-all
+python -m data.pipeline.sources.factor_standard.cli update-all -j 4  # 拓扑分层, 同层并行
+
+# 查看调度计划 / 标准化状态投影
+python -m data.pipeline.sources.factor_standard.cli plan ANALYST_FORECAST_BIAS
+python -m data.pipeline.sources.factor_standard.cli plan-all
+python -m data.pipeline.sources.factor_standard.cli state ANALYST_FORECAST_BIAS
+python -m data.pipeline.sources.factor_standard.cli state-summary
+
+# 反查 matrix 更新影响哪些因子 (含下游 factor 传递)
+python -m data.pipeline.sources.factor_standard.cli affected-by-matrix gild_cn_eq_stock_quote_1d_close_price
 
 # 看 cache 状态 (行数 / 日期 / 大小)
 python -m data.pipeline.sources.factor_standard.cli status
@@ -94,10 +105,10 @@ verify_standard.py 校验中:
 
 ## M2 限制 (待 M3+ gateway 完成)
 
-- ✅ M2 已实现: init_factor / update_factor / update_all / status (手动 CLI / standardize.py 自动调)
+- ✅ M2 已实现: init_factor / update_factor / update_all / status / state / state-summary / plan / plan-all / affected-by-matrix (手动 CLI / standardize.py 自动调)
 - ❌ M3+ 待补:
   - gateway hook (registry.yaml 变化 → 自动 init)
   - gateway cron (每日 matrix 更新后 → 自动 update_all)
   - /auto-data:align 补齐文档钩子
 
-注意: 当前 update_factor 的"增量起点 = cache 最新日期 + 1 天"是近似实现, M3+ 需对接 matrix 真实最新 enddate (走 MatrixCatalog) 决定精确边界。
+注意: 当前 update_factor 已按依赖覆盖水位 (matrix 字段 + 上游 factor cache) 规划 end date, 并将新区间结果 merge 回旧 cache; update-all 按 upstream_factor_codes 拓扑分层执行, `-j` 只在同一拓扑层内并行。交易日历精确增量窗口仍留给 M3+ gateway / calendar planner 细化。

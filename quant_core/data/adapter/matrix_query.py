@@ -17,6 +17,7 @@ import pandas as pd
 
 from quant_core.data.adapter.matrix_updater import MatrixUpdater
 from quant_core.data.adapter.raw_to_matrix import FormType, convert
+from quant_core.data.adapter.symbol_normalize import normalize_symbol, parse_asset_cat
 from quant_core.data.adapter.time_consistency import check
 
 
@@ -26,39 +27,28 @@ def _otv_sparse_ffill_to_calendar(
     """稀疏 OTV → 日历 dense ffill (不改列结构, 只 reindex+ffill).
 
     Args:
-        df: 稀疏 OTV matrix, index=任意 est_dt (字符串/Timestamp/int), columns=stock, value=numeric
+        df: 稀疏 OTV matrix, index=DatetimeIndex 或 int (OV 快照), columns=stock, value=numeric
         target_calendar: 目标日历
 
     Returns:
-        dense OTV: index=target_calendar 字符串, columns 与原 df 一致, value ffill.
-
-    ★ v0.2.1 修: normalize df.index + cal_idx 为 'YYYY-MM-DD' 格式, 解决:
-      - listeddate (int idx=[0]) 与 daily str 不兼容
-      - gild daily matrix index 带 '00:00:00' 后缀与 score.parquet 干净 date 不交
-      - 对单行静态快照 (listeddate), ffill 自动 broadcast 到全部日历
+        dense OTV: index=DatetimeIndex (日频), columns 与原 df 一致, value ffill.
     """
-    cal_idx = pd.Index([str(d)[:10] for d in target_calendar])
-    # normalize df.index 为 YYYY-MM-DD 字符串
-    try:
-        if isinstance(df.index, pd.DatetimeIndex):
-            norm_idx = df.index.strftime("%Y-%m-%d")
-        else:
-            norm_idx = pd.to_datetime(df.index).strftime("%Y-%m-%d")
-        df_norm = df.copy()
-        df_norm.index = pd.Index(norm_idx, name="date")
-    except Exception:
-        # 静态快照 (int idx=[0]) 等无法转日期: 取唯一行 broadcast 到全日历
-        if len(df) == 1:
-            broadcast = pd.DataFrame(
-                [df.iloc[0].values] * len(cal_idx),
-                index=cal_idx,
-                columns=df.columns,
-            )
-            broadcast.index.name = "date"
-            return broadcast
-        df_norm = df.copy()
-        df_norm.index = pd.Index([str(d)[:10] for d in df.index], name="date")
-    df_ff = df_norm.ffill()
+    cal_idx = pd.DatetimeIndex(pd.to_datetime(target_calendar), name="date")
+
+    # OV 静态快照 (int idx=[0]): broadcast 到全日历
+    if not isinstance(df.index, pd.DatetimeIndex):
+        try:
+            df = df.copy()
+            df.index = pd.DatetimeIndex(pd.to_datetime(df.index), name="date")
+        except Exception:
+            if len(df) == 1:
+                return pd.DataFrame(
+                    [df.iloc[0].values] * len(cal_idx),
+                    index=cal_idx, columns=df.columns,
+                )
+            raise
+
+    df_ff = df.ffill()
     df_daily = df_ff.reindex(cal_idx, method="ffill")
     df_daily.index.name = "date"
     return df_daily
@@ -70,17 +60,19 @@ def _otv_to_industry_dummy(
     """OTV industry membership → OOTV one-hot dummy.
 
     Args:
-        df: OTV matrix, index=调整日 (字符串/Timestamp), columns=stock_code,
-            value=industry_code (浮点/字符串). NaN 表示该 stock 当日无变更.
-        target_calendar: 目标交易日历 (字符串 list 或 DatetimeIndex)
+        df: OTV matrix, index=DatetimeIndex (调整日), columns=stock_code,
+            value=industry_code. NaN 表示该 stock 当日无变更.
+        target_calendar: 目标交易日历
 
     Returns:
-        OOTV DataFrame, index=target_calendar 字符串, columns=MultiIndex(industry, stock),
+        OOTV DataFrame, index=DatetimeIndex, columns=MultiIndex(industry, stock),
         value=1.0 表示 t 时刻 stock 属于 industry, NaN 表示不属于.
-
-    实现: ffill 传播初始 industry → reindex 到 target_calendar + ffill → stack/pivot 转 OOTV.
     """
-    cal_idx = pd.Index([str(d)[:10] for d in target_calendar])
+    cal_idx = pd.DatetimeIndex(pd.to_datetime(target_calendar), name="date")
+
+    if not isinstance(df.index, pd.DatetimeIndex):
+        df = df.copy()
+        df.index = pd.DatetimeIndex(pd.to_datetime(df.index), name="date")
 
     df_ff = df.ffill()
     df_daily = df_ff.reindex(cal_idx, method="ffill")
@@ -113,13 +105,14 @@ class MatrixAdapter:
         self,
         name: str,
         *,
+        T: str | pd.Timestamp | None = None,
         start: str | None = None,
         end: str | None = None,
         universe: list[str] | None = None,
         columns: list[str] | None = None,
         raw_paths: Iterable[str | Path] | None = None,
         warn_stale: bool = True,
-        # ★ PIT 重采样 (季度/年度 → 日频)
+        # ★ PIT 重采样 (季度/年度 → 日频) — deprecated, 双 index 架构下用 T 参数替代
         pit_anchor_matrix: str | None = None,
         target_calendar: list[str] | pd.DatetimeIndex | None = None,
         # ★ industry membership 转换 (sparse OTV → dense OOTV one-hot dummy)
@@ -168,7 +161,27 @@ class MatrixAdapter:
                 )
         df = pd.read_parquet(path)
 
-        # ★ PIT 重采样分支 (在 start/end 切之前做, 因为 enddate 与日频不同语义)
+        # ★ 双 index 架构: MultiIndex(ann_date, biz_date) → PIT 视图
+        if isinstance(df.index, pd.MultiIndex) and df.index.nlevels == 2:
+            if T is not None:
+                T_ts = pd.Timestamp(T)
+                ann_dates = df.index.get_level_values("ann_date")
+                df = df[ann_dates <= T_ts]
+            if not df.empty:
+                df = df.reset_index(level="ann_date", drop=True)
+                # 每个 biz_date 可能有多行 (不同 stock 在不同 ann_date 公告)
+                # 需要 per-column 取最新非空值, 而非 row-level last
+                df = df.groupby(level=0).apply(
+                    lambda g: g.ffill().iloc[-1] if len(g) > 1 else g.iloc[0]
+                )
+            # df 现在 index=biz_date, columns=symbol
+
+        # OV 快照: index=[0] → 替换为 parquet 文件 mtime 的日期 Timestamp
+        if len(df) == 1 and not isinstance(df.index, (pd.DatetimeIndex, pd.MultiIndex)):
+            mtime = pd.Timestamp.fromtimestamp(path.stat().st_mtime).normalize()
+            df.index = pd.DatetimeIndex([mtime], name="date")
+
+        # ★ PIT 重采样分支 (deprecated — 双 index 下用 T 参数; 保留兼容旧单 index matrix)
         if pit_anchor_matrix is not None:
             if target_calendar is None:
                 raise ValueError(
@@ -201,6 +214,8 @@ class MatrixAdapter:
             df = df.loc[df.index <= end]
         cols = columns or universe
         if cols:
+            asset_cat = parse_asset_cat(name)
+            cols = [normalize_symbol(c, asset_cat) for c in cols]
             df = df.reindex(columns=cols)
         return df
 

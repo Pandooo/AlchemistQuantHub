@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""初始化经验三级结构骨架 + 单策略经验笔记模板。
+"""初始化经验三级结构骨架 + 单因子经验笔记模板。
 
 三级结构:
-  .experience/INDEX.md                           — 团队总索引
-  .experience/{user}/SUMMARY.md                  — 用户经验概要
-  .experience/{user}/entries/                     — 单条经验详情
-  .experience/{user}/strategies/{name}_{ver}.md   — 策略版本经验笔记
+  .data/experience/INDEX.md                              — 团队总索引
+  .data/experience/factor/{user}/SUMMARY.md              — 用户经验概要
+  .data/experience/factor/{user}/entries/                 — 单条经验详情
+  .data/experience/factor/{user}/strategies/{name}_{ver}.md — 因子版本经验笔记
 """
 
 from __future__ import annotations
@@ -15,8 +15,9 @@ from datetime import datetime
 from pathlib import Path
 
 
-ROOT = Path(__file__).resolve().parents[3]
-ARCHIVE_DIR = ROOT / ".archive"
+ROOT = Path(__file__).resolve().parents[5]
+FACTOR_STANDARD_DIR = ROOT / "factor" / "standard"
+CATALOG_PATH = FACTOR_STANDARD_DIR / "catalog.yaml"
 EXP_DIR = ROOT / ".data" / "experience"
 
 
@@ -39,37 +40,35 @@ NOTE_TEMPLATE = """# EXPERIENCE NOTE — {strategy_name} / {version}
 """
 
 
-def load_archive_index() -> dict:
-    index_path = ARCHIVE_DIR / "index.yaml"
-    if not index_path.exists():
-        return {"strategies": []}
+def load_standard_catalog() -> dict:
+    """从 factor/standard/catalog.yaml 加载标准化因子索引."""
+    if not CATALOG_PATH.exists():
+        return {"factors": []}
     try:
         import yaml
     except Exception as exc:
-        raise RuntimeError("缺少 PyYAML，无法读取 .archive/index.yaml") from exc
-    data = yaml.safe_load(index_path.read_text(encoding="utf-8")) or {}
+        raise RuntimeError("缺少 PyYAML，无法读取 factor/standard/catalog.yaml") from exc
+    data = yaml.safe_load(CATALOG_PATH.read_text(encoding="utf-8")) or {}
     if isinstance(data, dict):
         return data
-    return {"strategies": []}
+    return {"factors": []}
 
 
-def find_strategy_entry(strategy_name: str) -> dict:
-    data = load_archive_index()
-    for entry in data.get("strategies", []):
-        if entry.get("name") == strategy_name:
+def find_factor_entry(factor_name: str) -> dict:
+    """在 catalog 中查找因子条目."""
+    data = load_standard_catalog()
+    for entry in data.get("factors", []):
+        if entry.get("name") == factor_name or entry.get("factor_code") == factor_name:
             return entry
-    raise FileNotFoundError(f".archive/index.yaml 中未找到策略: {strategy_name}")
+    raise FileNotFoundError(f"factor/standard/catalog.yaml 中未找到因子: {factor_name}")
 
 
-def detect_latest_version(strategy_name: str) -> str:
-    entry = find_strategy_entry(strategy_name)
-    latest = entry.get("latest_version")
-    if latest:
-        return str(latest)
-    versions = entry.get("versions") or []
-    if not versions:
-        raise FileNotFoundError(f"策略没有可用版本: {strategy_name}")
-    return str(versions[-1].get("version"))
+def detect_latest_version(factor_name: str) -> str:
+    entry = find_factor_entry(factor_name)
+    version = entry.get("version")
+    if version:
+        return str(version)
+    raise FileNotFoundError(f"因子没有可用版本: {factor_name}")
 
 
 VALID_DOMAINS = ("factor", "strategy", "shared")
@@ -87,7 +86,6 @@ def ensure_user_structure(user: str, domain: str = "factor") -> None:
     (user_dir / "entries").mkdir(parents=True, exist_ok=True)
     (user_dir / "strategies").mkdir(parents=True, exist_ok=True)
 
-    # 确保 SUMMARY.md 存在
     summary_path = user_dir / "SUMMARY.md"
     if not summary_path.exists():
         now = datetime.now().strftime("%Y-%m-%d")
@@ -107,7 +105,7 @@ last_updated: {now}
 
 ## 条目索引
 
-| 标签 | 类别 | 来源策略 | 文件 |
+| 标签 | 类别 | 来源因子 | 文件 |
 |------|------|---------|------|
 """,
             encoding="utf-8",
@@ -133,41 +131,71 @@ def ensure_index() -> bool:
     return True
 
 
-def ensure_note(strategy_name: str, version: str, user: str, domain: str = "factor") -> tuple[Path, bool]:
-    """确保策略经验笔记存在。"""
-    entry = find_strategy_entry(strategy_name)
-    versions = {str(v.get("version")) for v in entry.get("versions", []) if v.get("version")}
-    if version not in versions:
-        raise FileNotFoundError(f".archive/index.yaml 中未找到版本: {strategy_name} / {version}")
+def _has_research_dir(factor_name: str, user: str | None = None) -> bool:
+    """探测 factor/research/<user?>/<factor_name>/SPEC.md 是否存在."""
+    research_root = Path("factor/research")
+    if not research_root.exists():
+        return False
+    if user:
+        return (research_root / user / factor_name / "SPEC.md").exists()
+    # 全用户扫描
+    for user_dir in research_root.iterdir():
+        if user_dir.is_dir() and (user_dir / factor_name / "SPEC.md").exists():
+            return True
+    return False
 
-    strategies_dir = _domain_dir(domain) / user / "strategies"
-    strategies_dir.mkdir(parents=True, exist_ok=True)
-    note_path = strategies_dir / f"{strategy_name}_{version}.md"
+
+def ensure_note(factor_name: str, version: str, user: str, domain: str = "factor") -> tuple[Path, bool]:
+    """确保因子经验笔记存在。
+
+    查找顺序:
+    1. factor/standard/catalog.yaml (standard 已入库)
+    2. factor/research/<user>/<factor_name>/SPEC.md (research 阶段)
+    任一存在则允许创建; 均不存在则报错.
+    """
+    try:
+        find_factor_entry(factor_name)
+    except FileNotFoundError:
+        if not _has_research_dir(factor_name, user):
+            raise FileNotFoundError(
+                f"未在 factor/standard/catalog.yaml 找到 {factor_name}, "
+                f"且 factor/research/{user}/{factor_name}/SPEC.md 也不存在; "
+                f"请先 spec 或确认 factor_name 拼写"
+            )
+        # research 阶段, 静默通过, 走 research 路径创建 note
+
+    # 兼容老目录名: 优先 factors/ (新), 回退 strategies/ (老)
+    base_dir = _domain_dir(domain) / user
+    factors_dir = base_dir / "factors"
+    strategies_dir = base_dir / "strategies"
+    target_dir = factors_dir if factors_dir.exists() else strategies_dir
+    target_dir.mkdir(parents=True, exist_ok=True)
+    note_path = target_dir / f"{factor_name}_{version}.md"
 
     if note_path.exists():
         return note_path, False
 
     note_path.write_text(
-        NOTE_TEMPLATE.format(strategy_name=strategy_name, version=version),
+        NOTE_TEMPLATE.format(strategy_name=factor_name, version=version),
         encoding="utf-8",
     )
     return note_path, True
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="初始化经验三级结构骨架与策略经验笔记。")
-    parser.add_argument("--strategy", help="策略名")
-    parser.add_argument("--version", help="归档版本，如 v1_20260327")
+    parser = argparse.ArgumentParser(description="初始化经验三级结构骨架与因子经验笔记。")
+    parser.add_argument("--strategy", dest="factor_name", help="因子名 (历史命名, 建议用 --factor)")
+    parser.add_argument("--factor", dest="factor_name", help="因子名 (推荐, 与 --strategy 等价 alias)")
+    parser.add_argument("--version", help="标准化版本，如 v1; research 阶段可任填 (如 v0.3.0_draft)")
     parser.add_argument("--user", help="用户名（默认从 git config 获取）")
     parser.add_argument(
         "--domain",
         default="factor",
         choices=VALID_DOMAINS,
-        help="经验域 (factor=auto-factor 类, strategy=auto-strategy 类 (M3+), shared=跨域共享; 默认 factor)",
+        help="经验域 (factor=auto-factor 类, strategy=auto-strategy 类, shared=跨域共享; 默认 factor)",
     )
     args = parser.parse_args()
 
-    # 确定用户
     user = args.user
     if not user:
         import subprocess
@@ -179,7 +207,6 @@ def main() -> int:
             import os
             user = os.environ.get("USER", "unknown")
 
-    # 确保基础结构
     EXP_DIR.mkdir(parents=True, exist_ok=True)
     created_index = ensure_index()
     print(f"INDEX: {'created' if created_index else 'exists'} {EXP_DIR / 'INDEX.md'}")
@@ -187,11 +214,11 @@ def main() -> int:
     ensure_user_structure(user, args.domain)
     print(f"USER: {user} (domain={args.domain}) — structure ensured")
 
-    if not args.strategy:
+    if not args.factor_name:
         return 0
 
-    version = args.version or detect_latest_version(args.strategy)
-    note_path, created_note = ensure_note(args.strategy, version, user, args.domain)
+    version = args.version or detect_latest_version(args.factor_name)
+    note_path, created_note = ensure_note(args.factor_name, version, user, args.domain)
     print(f"NOTE: {'created' if created_note else 'exists'} {note_path}")
     return 0
 

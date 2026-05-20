@@ -17,6 +17,7 @@ factors:
     as_industry_dummy: false
     sparse_ffill: false
     intraday_1min: false
+  upstream_factor_codes: []
   cache_inputs: []
   incremental_ready: true
   schedule: 0 21 * * *
@@ -38,6 +39,7 @@ factors:
     as_industry_dummy: false
     sparse_ffill: false
     intraday_1min: false
+  upstream_factor_codes: []
   cache_inputs: []
   incremental_ready: true
   schedule: 0 21 * * *
@@ -59,847 +61,12 @@ factors:
     as_industry_dummy: false
     sparse_ffill: false
     intraday_1min: false
+  upstream_factor_codes: []
   cache_inputs: []
   incremental_ready: true
   schedule: 0 21 * * *
   origin: matrix_derived
   category: growth
-- factor_code: HF_AGGR_EOM_DAILY
-  name: hf_aggr_eom_daily
-  style: liquidity
-  standard_path: factor/standard/liquidity/hf_aggr_eom_daily/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: liquidity
-- factor_code: HF_AGGR_MFI_DAILY
-  name: hf_aggr_mfi_daily
-  style: liquidity
-  standard_path: factor/standard/liquidity/hf_aggr_mfi_daily/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: liquidity
-- factor_code: HF_AGGR_MONEY_FLOW_DAILY
-  name: hf_aggr_money_flow_daily
-  style: liquidity
-  standard_path: factor/standard/liquidity/hf_aggr_money_flow_daily/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: liquidity
-- factor_code: HF_AGGR_OBV_DAILY
-  name: hf_aggr_obv_daily
-  style: liquidity
-  standard_path: factor/standard/liquidity/hf_aggr_obv_daily/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: liquidity
-- factor_code: HF_AGGR_PVT_DAILY
-  name: hf_aggr_pvt_daily
-  style: liquidity
-  standard_path: factor/standard/liquidity/hf_aggr_pvt_daily/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: liquidity
-- factor_code: HF_TECH_EOM
-  name: hf_tech_eom
-  style: liquidity
-  standard_path: factor/standard/liquidity/hf_tech_eom/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 20
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: liquidity
-- factor_code: HF_TECH_MFI
-  name: hf_tech_mfi
-  style: liquidity
-  standard_path: factor/standard/liquidity/hf_tech_mfi/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 20
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: liquidity
-- factor_code: HF_TECH_MONEY_FLOW
-  name: hf_tech_money_flow
-  style: liquidity
-  standard_path: factor/standard/liquidity/hf_tech_money_flow/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 20
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: liquidity
-- factor_code: HF_TECH_OBV
-  name: hf_tech_obv
-  style: liquidity
-  standard_path: factor/standard/liquidity/hf_tech_obv/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 20
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: liquidity
-- factor_code: HF_TECH_PVT
-  name: hf_tech_pvt
-  style: liquidity
-  standard_path: factor/standard/liquidity/hf_tech_pvt/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 20
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: liquidity
 - factor_code: TURNOVER_1M
   name: turnover_1m
   style: liquidity
@@ -916,6 +83,7 @@ factors:
     as_industry_dummy: false
     sparse_ffill: false
     intraday_1min: false
+  upstream_factor_codes: []
   cache_inputs: []
   incremental_ready: true
   schedule: 0 21 * * *
@@ -937,6 +105,7 @@ factors:
     as_industry_dummy: false
     sparse_ffill: false
     intraday_1min: false
+  upstream_factor_codes: []
   cache_inputs: []
   incremental_ready: true
   schedule: 0 21 * * *
@@ -958,2803 +127,12 @@ factors:
     as_industry_dummy: false
     sparse_ffill: false
     intraday_1min: false
+  upstream_factor_codes: []
   cache_inputs: []
   incremental_ready: true
   schedule: 0 21 * * *
   origin: matrix_derived
   category: liquidity
-- factor_code: HF_AGGR_ACD_DAILY
-  name: hf_aggr_acd_daily
-  style: momentum
-  standard_path: factor/standard/momentum/hf_aggr_acd_daily/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: momentum
-- factor_code: HF_AGGR_AD_DAILY
-  name: hf_aggr_ad_daily
-  style: momentum
-  standard_path: factor/standard/momentum/hf_aggr_ad_daily/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: momentum
-- factor_code: HF_AGGR_ADTM_DAILY
-  name: hf_aggr_adtm_daily
-  style: momentum
-  standard_path: factor/standard/momentum/hf_aggr_adtm_daily/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: momentum
-- factor_code: HF_AGGR_AR_DAILY
-  name: hf_aggr_ar_daily
-  style: momentum
-  standard_path: factor/standard/momentum/hf_aggr_ar_daily/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: momentum
-- factor_code: HF_AGGR_AROON_DAILY
-  name: hf_aggr_aroon_daily
-  style: momentum
-  standard_path: factor/standard/momentum/hf_aggr_aroon_daily/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: momentum
-- factor_code: HF_AGGR_BR_DAILY
-  name: hf_aggr_br_daily
-  style: momentum
-  standard_path: factor/standard/momentum/hf_aggr_br_daily/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: momentum
-- factor_code: HF_AGGR_CMO_DAILY
-  name: hf_aggr_cmo_daily
-  style: momentum
-  standard_path: factor/standard/momentum/hf_aggr_cmo_daily/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: momentum
-- factor_code: HF_AGGR_COPPOCK_DAILY
-  name: hf_aggr_coppock_daily
-  style: momentum
-  standard_path: factor/standard/momentum/hf_aggr_coppock_daily/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: momentum
-- factor_code: HF_AGGR_CR_DAILY
-  name: hf_aggr_cr_daily
-  style: momentum
-  standard_path: factor/standard/momentum/hf_aggr_cr_daily/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: momentum
-- factor_code: HF_AGGR_DDI_DAILY
-  name: hf_aggr_ddi_daily
-  style: momentum
-  standard_path: factor/standard/momentum/hf_aggr_ddi_daily/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: momentum
-- factor_code: HF_AGGR_ELDER_DAILY
-  name: hf_aggr_elder_daily
-  style: momentum
-  standard_path: factor/standard/momentum/hf_aggr_elder_daily/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: momentum
-- factor_code: HF_AGGR_MACD_DAILY
-  name: hf_aggr_macd_daily
-  style: momentum
-  standard_path: factor/standard/momentum/hf_aggr_macd_daily/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: momentum
-- factor_code: HF_AGGR_MTM_MA_DAILY
-  name: hf_aggr_mtm_ma_daily
-  style: momentum
-  standard_path: factor/standard/momentum/hf_aggr_mtm_ma_daily/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: momentum
-- factor_code: HF_AGGR_PSY_DAILY
-  name: hf_aggr_psy_daily
-  style: momentum
-  standard_path: factor/standard/momentum/hf_aggr_psy_daily/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: momentum
-- factor_code: HF_AGGR_SRMI_DAILY
-  name: hf_aggr_srmi_daily
-  style: momentum
-  standard_path: factor/standard/momentum/hf_aggr_srmi_daily/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: momentum
-- factor_code: HF_AGGR_VR_DAILY
-  name: hf_aggr_vr_daily
-  style: momentum
-  standard_path: factor/standard/momentum/hf_aggr_vr_daily/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: momentum
-- factor_code: HF_TECH_ACD
-  name: hf_tech_acd
-  style: momentum
-  standard_path: factor/standard/momentum/hf_tech_acd/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 20
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: momentum
-- factor_code: HF_TECH_AD
-  name: hf_tech_ad
-  style: momentum
-  standard_path: factor/standard/momentum/hf_tech_ad/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 20
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: momentum
-- factor_code: HF_TECH_ADTM
-  name: hf_tech_adtm
-  style: momentum
-  standard_path: factor/standard/momentum/hf_tech_adtm/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 20
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: momentum
-- factor_code: HF_TECH_AR
-  name: hf_tech_ar
-  style: momentum
-  standard_path: factor/standard/momentum/hf_tech_ar/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 20
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: momentum
-- factor_code: HF_TECH_AROON
-  name: hf_tech_aroon
-  style: momentum
-  standard_path: factor/standard/momentum/hf_tech_aroon/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 20
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: momentum
-- factor_code: HF_TECH_BR
-  name: hf_tech_br
-  style: momentum
-  standard_path: factor/standard/momentum/hf_tech_br/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 20
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: momentum
-- factor_code: HF_TECH_CMO
-  name: hf_tech_cmo
-  style: momentum
-  standard_path: factor/standard/momentum/hf_tech_cmo/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 20
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: momentum
-- factor_code: HF_TECH_COPPOCK
-  name: hf_tech_coppock
-  style: momentum
-  standard_path: factor/standard/momentum/hf_tech_coppock/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 20
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: momentum
-- factor_code: HF_TECH_CR
-  name: hf_tech_cr
-  style: momentum
-  standard_path: factor/standard/momentum/hf_tech_cr/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 20
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: momentum
-- factor_code: HF_TECH_DDI
-  name: hf_tech_ddi
-  style: momentum
-  standard_path: factor/standard/momentum/hf_tech_ddi/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 20
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: momentum
-- factor_code: HF_TECH_ELDER
-  name: hf_tech_elder
-  style: momentum
-  standard_path: factor/standard/momentum/hf_tech_elder/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 20
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: momentum
-- factor_code: HF_TECH_MACD
-  name: hf_tech_macd
-  style: momentum
-  standard_path: factor/standard/momentum/hf_tech_macd/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 20
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: momentum
-- factor_code: HF_TECH_MTM_MA
-  name: hf_tech_mtm_ma
-  style: momentum
-  standard_path: factor/standard/momentum/hf_tech_mtm_ma/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 20
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: momentum
-- factor_code: HF_TECH_PSY
-  name: hf_tech_psy
-  style: momentum
-  standard_path: factor/standard/momentum/hf_tech_psy/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 20
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: momentum
-- factor_code: HF_TECH_SRMI
-  name: hf_tech_srmi
-  style: momentum
-  standard_path: factor/standard/momentum/hf_tech_srmi/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 20
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: momentum
-- factor_code: HF_TECH_VR
-  name: hf_tech_vr
-  style: momentum
-  standard_path: factor/standard/momentum/hf_tech_vr/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 20
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: momentum
 - factor_code: MOMENTUM_1M
   name: momentum_1m
   style: momentum
@@ -3771,6 +149,7 @@ factors:
     as_industry_dummy: false
     sparse_ffill: false
     intraday_1min: false
+  upstream_factor_codes: []
   cache_inputs: []
   incremental_ready: true
   schedule: 0 21 * * *
@@ -3828,6 +207,7 @@ factors:
     as_industry_dummy: true
     sparse_ffill: false
     intraday_1min: false
+  upstream_factor_codes: []
   cache_inputs: []
   incremental_ready: true
   schedule: 0 21 * * *
@@ -3867,184 +247,11 @@ factors:
     as_industry_dummy: true
     sparse_ffill: false
     intraday_1min: false
+  upstream_factor_codes: []
   cache_inputs: []
   incremental_ready: true
   schedule: 0 21 * * *
   origin: matrix_derived
-  category: other
-- factor_code: HF_AGGR_HURST_DAILY
-  name: hf_aggr_hurst_daily
-  style: other
-  standard_path: factor/standard/other/hf_aggr_hurst_daily/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: other
-- factor_code: HF_TECH_HURST
-  name: hf_tech_hurst
-  style: other
-  standard_path: factor/standard/other/hf_tech_hurst/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 20
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
   category: other
 - factor_code: MOMENTUM_TURNOVER
   name: momentum_turnover
@@ -4068,10 +275,463 @@ factors:
     as_industry_dummy: false
     sparse_ffill: false
     intraday_1min: false
+  upstream_factor_codes: []
   cache_inputs: []
   incremental_ready: true
   schedule: 0 21 * * *
   origin: matrix_derived
+  category: other
+- factor_code: UMR_ABSO
+  name: umr_abso
+  style: other
+  standard_path: factor/standard/other/umr_abso/v1
+  user: panyue
+  indicators:
+  - score
+  - ic
+  - groups
+  matrix_inputs:
+  - field: gild_cn_eq_stock_quote_1d_close_price
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_quote_1d_high_price
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_quote_1d_low_price
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_quote_1d_open_price
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_quote_1d_adj_factor
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_price_limit_down_limit
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_index_quote_zz_all_close
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_fininfo_is_q_infopubldate_days
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: true
+    intraday_1min: false
+  - field: ricequant_cn_eq_stock_valuation_1d_a_share_market_val
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_quote_1d_turnover_value
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_capflow_1d_buy_value_s
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_industry_zx1_firstindustrycode
+    window: 1
+    pit_anchor: null
+    as_industry_dummy: true
+    sparse_ffill: false
+    intraday_1min: false
+  upstream_factor_codes: []
+  cache_inputs: []
+  incremental_ready: true
+  schedule: 0 21 * * *
+  origin: research_replication
+  category: other
+- factor_code: UMR_AVT
+  name: umr_avt
+  style: other
+  standard_path: factor/standard/other/umr_avt/v1
+  user: panyue
+  indicators:
+  - score
+  - ic
+  - groups
+  matrix_inputs:
+  - field: gild_cn_eq_stock_quote_1d_close_price
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_quote_1d_high_price
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_quote_1d_low_price
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_quote_1d_open_price
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_quote_1d_turnover_volume
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_quote_1d_adj_factor
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_price_limit_down_limit
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_index_quote_zz_all_close
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_fininfo_is_q_infopubldate_days
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: true
+    intraday_1min: false
+  - field: ricequant_cn_eq_stock_valuation_1d_a_share_market_val
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_quote_1d_turnover_deals
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_industry_zx1_firstindustrycode
+    window: 1
+    pit_anchor: null
+    as_industry_dummy: true
+    sparse_ffill: false
+    intraday_1min: false
+  upstream_factor_codes: []
+  cache_inputs: []
+  incremental_ready: true
+  schedule: 0 21 * * *
+  origin: research_replication
+  category: other
+- factor_code: UMR_TR
+  name: umr_tr
+  style: other
+  standard_path: factor/standard/other/umr_tr/v1
+  user: panyue
+  indicators:
+  - score
+  - ic
+  - groups
+  matrix_inputs:
+  - field: gild_cn_eq_stock_quote_1d_close_price
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_quote_1d_high_price
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_quote_1d_low_price
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_quote_1d_prev_close
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_quote_1d_open_price
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_quote_1d_adj_factor
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_price_limit_down_limit
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_index_quote_zz_all_close
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_fininfo_is_q_infopubldate_days
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: true
+    intraday_1min: false
+  - field: ricequant_cn_eq_stock_valuation_1d_a_share_market_val
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_industry_zx1_firstindustrycode
+    window: 1
+    pit_anchor: null
+    as_industry_dummy: true
+    sparse_ffill: false
+    intraday_1min: false
+  upstream_factor_codes: []
+  cache_inputs: []
+  incremental_ready: true
+  schedule: 0 21 * * *
+  origin: research_replication
+  category: other
+- factor_code: UMR_TURN
+  name: umr_turn
+  style: other
+  standard_path: factor/standard/other/umr_turn/v1
+  user: panyue
+  indicators:
+  - score
+  - ic
+  - groups
+  matrix_inputs:
+  - field: gild_cn_eq_stock_quote_1d_close_price
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_quote_1d_high_price
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_quote_1d_low_price
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_quote_1d_open_price
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_quote_1d_turnover_volume
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_quote_1d_adj_factor
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_price_limit_down_limit
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_index_quote_zz_all_close
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_fininfo_is_q_infopubldate_days
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: true
+    intraday_1min: false
+  - field: ricequant_cn_eq_stock_valuation_1d_a_share_market_val
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_industry_zx1_firstindustrycode
+    window: 1
+    pit_anchor: null
+    as_industry_dummy: true
+    sparse_ffill: false
+    intraday_1min: false
+  upstream_factor_codes: []
+  cache_inputs: []
+  incremental_ready: true
+  schedule: 0 21 * * *
+  origin: research_replication
+  category: other
+- factor_code: UMR_VWAP_DRIFT
+  name: umr_vwap_drift
+  style: other
+  standard_path: factor/standard/other/umr_vwap_drift/v1
+  user: panyue
+  indicators:
+  - score
+  - ic
+  - groups
+  matrix_inputs:
+  - field: gild_cn_eq_stock_quote_1d_close_price
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_quote_1d_high_price
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_quote_1d_low_price
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_quote_1d_open_price
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_quote_1d_turnover_volume
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_quote_1d_adj_factor
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_price_limit_down_limit
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_index_quote_zz_all_close
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_fininfo_is_q_infopubldate_days
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: true
+    intraday_1min: false
+  - field: ricequant_cn_eq_stock_valuation_1d_a_share_market_val
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_quote_1d_turnover_value
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_capflow_1d_buy_value_xl
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_capflow_1d_buy_value_l
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_capflow_1d_buy_volume_xl
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_capflow_1d_buy_volume_l
+    window: 100
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_industry_zx1_firstindustrycode
+    window: 1
+    pit_anchor: null
+    as_industry_dummy: true
+    sparse_ffill: false
+    intraday_1min: false
+  upstream_factor_codes: []
+  cache_inputs: []
+  incremental_ready: true
+  schedule: 0 21 * * *
+  origin: research_replication
   category: other
 - factor_code: GPM_TTM
   name: gpm_ttm
@@ -4089,6 +749,7 @@ factors:
     as_industry_dummy: false
     sparse_ffill: false
     intraday_1min: false
+  upstream_factor_codes: []
   cache_inputs: []
   incremental_ready: true
   schedule: 0 21 * * *
@@ -4110,6 +771,7 @@ factors:
     as_industry_dummy: false
     sparse_ffill: false
     intraday_1min: false
+  upstream_factor_codes: []
   cache_inputs: []
   incremental_ready: true
   schedule: 0 21 * * *
@@ -4143,6 +805,7 @@ factors:
     as_industry_dummy: false
     sparse_ffill: false
     intraday_1min: false
+  upstream_factor_codes: []
   cache_inputs: []
   incremental_ready: true
   schedule: 0 21 * * *
@@ -4164,6 +827,7 @@ factors:
     as_industry_dummy: false
     sparse_ffill: false
     intraday_1min: false
+  upstream_factor_codes: []
   cache_inputs: []
   incremental_ready: true
   schedule: 0 21 * * *
@@ -4185,533 +849,12 @@ factors:
     as_industry_dummy: false
     sparse_ffill: false
     intraday_1min: false
+  upstream_factor_codes: []
   cache_inputs: []
   incremental_ready: true
   schedule: 0 21 * * *
   origin: matrix_derived
   category: profit
-- factor_code: HF_AGGR_BIAS_DAILY
-  name: hf_aggr_bias_daily
-  style: reversal
-  standard_path: factor/standard/reversal/hf_aggr_bias_daily/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: reversal
-- factor_code: HF_AGGR_CCI_DAILY
-  name: hf_aggr_cci_daily
-  style: reversal
-  standard_path: factor/standard/reversal/hf_aggr_cci_daily/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: reversal
-- factor_code: HF_AGGR_RSI_DAILY
-  name: hf_aggr_rsi_daily
-  style: reversal
-  standard_path: factor/standard/reversal/hf_aggr_rsi_daily/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: reversal
-- factor_code: HF_TECH_BIAS
-  name: hf_tech_bias
-  style: reversal
-  standard_path: factor/standard/reversal/hf_tech_bias/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 20
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: reversal
-- factor_code: HF_TECH_CCI
-  name: hf_tech_cci
-  style: reversal
-  standard_path: factor/standard/reversal/hf_tech_cci/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 20
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: reversal
-- factor_code: HF_TECH_RSI
-  name: hf_tech_rsi
-  style: reversal
-  standard_path: factor/standard/reversal/hf_tech_rsi/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 20
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: reversal
 - factor_code: BP_MRQ
   name: bp_mrq
   style: value
@@ -4728,6 +871,7 @@ factors:
     as_industry_dummy: false
     sparse_ffill: false
     intraday_1min: false
+  upstream_factor_codes: []
   cache_inputs: []
   incremental_ready: true
   schedule: 0 21 * * *
@@ -4749,6 +893,7 @@ factors:
     as_industry_dummy: false
     sparse_ffill: false
     intraday_1min: false
+  upstream_factor_codes: []
   cache_inputs: []
   incremental_ready: true
   schedule: 0 21 * * *
@@ -4770,6 +915,7 @@ factors:
     as_industry_dummy: false
     sparse_ffill: false
     intraday_1min: false
+  upstream_factor_codes: []
   cache_inputs: []
   incremental_ready: true
   schedule: 0 21 * * *
@@ -4827,6 +973,7 @@ factors:
     as_industry_dummy: false
     sparse_ffill: false
     intraday_1min: false
+  upstream_factor_codes: []
   cache_inputs: []
   incremental_ready: true
   schedule: 0 21 * * *
@@ -4860,6 +1007,7 @@ factors:
     as_industry_dummy: false
     sparse_ffill: false
     intraday_1min: false
+  upstream_factor_codes: []
   cache_inputs: []
   incremental_ready: true
   schedule: 0 21 * * *
@@ -4893,6 +1041,7 @@ factors:
     as_industry_dummy: false
     sparse_ffill: false
     intraday_1min: false
+  upstream_factor_codes: []
   cache_inputs: []
   incremental_ready: true
   schedule: 0 21 * * *
@@ -4926,356 +1075,9 @@ factors:
     as_industry_dummy: false
     sparse_ffill: false
     intraday_1min: false
+  upstream_factor_codes: []
   cache_inputs: []
   incremental_ready: true
   schedule: 0 21 * * *
   origin: matrix_derived
   category: value
-- factor_code: HF_AGGR_ATR_DAILY
-  name: hf_aggr_atr_daily
-  style: volatility
-  standard_path: factor/standard/volatility/hf_aggr_atr_daily/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: volatility
-- factor_code: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-  name: hf_aggr_mean_close_avedev_daily
-  style: volatility
-  standard_path: factor/standard/volatility/hf_aggr_mean_close_avedev_daily/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: true
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: volatility
-- factor_code: HF_TECH_ATR
-  name: hf_tech_atr
-  style: volatility
-  standard_path: factor/standard/volatility/hf_tech_atr/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 20
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 1
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: volatility
-- factor_code: HF_TECH_MEAN_CLOSE_AVEDEV
-  name: hf_tech_mean_close_avedev
-  style: volatility
-  standard_path: factor/standard/volatility/hf_tech_mean_close_avedev/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: HF_AGGR_MONEY_FLOW_DAILY
-    window: 1
-  - field: HF_AGGR_ACD_DAILY
-    window: 1
-  - field: HF_AGGR_AD_DAILY
-    window: 1
-  - field: HF_AGGR_ADTM_DAILY
-    window: 1
-  - field: HF_AGGR_AR_DAILY
-    window: 1
-  - field: HF_AGGR_AROON_DAILY
-    window: 1
-  - field: HF_AGGR_ATR_DAILY
-    window: 1
-  - field: HF_AGGR_BIAS_DAILY
-    window: 1
-  - field: HF_AGGR_BR_DAILY
-    window: 1
-  - field: HF_AGGR_CCI_DAILY
-    window: 1
-  - field: HF_AGGR_CMO_DAILY
-    window: 1
-  - field: HF_AGGR_COPPOCK_DAILY
-    window: 1
-  - field: HF_AGGR_CR_DAILY
-    window: 1
-  - field: HF_AGGR_DDI_DAILY
-    window: 1
-  - field: HF_AGGR_ELDER_DAILY
-    window: 1
-  - field: HF_AGGR_EOM_DAILY
-    window: 1
-  - field: HF_AGGR_HURST_DAILY
-    window: 1
-  - field: HF_AGGR_MACD_DAILY
-    window: 1
-  - field: HF_AGGR_MEAN_CLOSE_AVEDEV_DAILY
-    window: 20
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: HF_AGGR_MFI_DAILY
-    window: 1
-  - field: HF_AGGR_MTM_MA_DAILY
-    window: 1
-  - field: HF_AGGR_OBV_DAILY
-    window: 1
-  - field: HF_AGGR_PSY_DAILY
-    window: 1
-  - field: HF_AGGR_PVT_DAILY
-    window: 1
-  - field: HF_AGGR_RSI_DAILY
-    window: 1
-  - field: HF_AGGR_SRMI_DAILY
-    window: 1
-  - field: HF_AGGR_VR_DAILY
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_high
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_low
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_close
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_vol
-    window: 1
-  - field: manual_cn_eq_stock_quote_1m_*_open
-    window: 1
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: volatility

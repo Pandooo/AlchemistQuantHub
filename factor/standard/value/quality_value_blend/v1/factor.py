@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 
-from quant_core.factor.legacy import BaseFactor, Dependency
+from quant_core.factor import BaseFactor, Dependency
 
 
 MAT_CLOSE = "gild_cn_eq_stock_quote_1d_close_price"

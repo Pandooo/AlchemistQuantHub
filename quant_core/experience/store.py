@@ -131,3 +131,86 @@ class ExperienceStore:
             d.name for d in self.root.iterdir()
             if d.is_dir() and not d.name.startswith(".")
         )
+
+    # ── 跨用户全文搜索 (MCP server 用) ──
+
+    def search_fulltext(
+        self,
+        keywords: list[str],
+        *,
+        max_results: int = 5,
+        category: str | None = None,
+    ) -> list[dict]:
+        """跨用户全文搜索 — 匹配 frontmatter + body 正文。"""
+        kw_lower = [k.lower() for k in keywords if k.strip()]
+        if not kw_lower:
+            return []
+
+        scored: list[tuple[float, dict]] = []
+        for user in self.get_all_users():
+            entries_dir = self.root / user / "entries"
+            if not entries_dir.is_dir():
+                continue
+            for md in entries_dir.glob("*.md"):
+                text = md.read_text(encoding="utf-8")
+                fm = _parse_frontmatter(text)
+                if category and fm.get("category") != category:
+                    continue
+
+                fm["_file"] = md.name
+                fm["_path"] = str(md)
+                fm["_user"] = user
+
+                score = 0.0
+                entry_kws = [str(k).lower() for k in fm.get("keywords", [])]
+                tag = str(fm.get("tag", "")).lower()
+                body_lower = text.lower()
+
+                for kw in kw_lower:
+                    if any(kw in ek for ek in entry_kws):
+                        score += 3
+                    if kw in tag:
+                        score += 2
+                    # 标题匹配
+                    for line in text.splitlines():
+                        if line.startswith("# "):
+                            if kw in line.lower():
+                                score += 2
+                            break
+                    # body 全文
+                    if kw in body_lower:
+                        score += 1
+
+                if score > 0:
+                    scored.append((score, fm))
+
+        scored.sort(key=lambda x: x[0], reverse=True)
+        return [e for _, e in scored[:max_results]]
+
+    def list_all_entries(self, *, category: str | None = None) -> list[dict]:
+        """跨用户列出所有条目 (含 frontmatter)。"""
+        results = []
+        for user in self.get_all_users():
+            for entry in self.list_entries(user):
+                if category and entry.get("category") != category:
+                    continue
+                entry["_user"] = user
+                results.append(entry)
+        return results
+
+    def get_stats(self) -> dict:
+        """聚合统计: 总数/分类/用户分布。"""
+        all_entries = self.list_all_entries()
+        by_category: dict[str, int] = {}
+        by_user: dict[str, int] = {}
+        for e in all_entries:
+            cat = e.get("category", "未分类")
+            by_category[cat] = by_category.get(cat, 0) + 1
+            user = e.get("_user", "unknown")
+            by_user[user] = by_user.get(user, 0) + 1
+        return {
+            "total": len(all_entries),
+            "by_category": by_category,
+            "by_user": by_user,
+            "domain": self.domain,
+        }

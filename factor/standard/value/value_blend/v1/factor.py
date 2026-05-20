@@ -1,4 +1,4 @@
-from quant_core.factor.legacy import BaseFactor, Dependency
+from quant_core.factor import BaseFactor, Dependency
 
 MAT_PE = "ricequant_cn_eq_stock_valuation_1d_pe_ratio_ttm"
 MAT_PB = "ricequant_cn_eq_stock_valuation_1d_pb_ratio_lyr"

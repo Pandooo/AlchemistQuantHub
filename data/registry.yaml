@@ -1784,7 +1784,7 @@ datasets:
   gogoal_cap_structure:
     asset_col: stock_code
     backend: parquet
-    cache_dir: gogoal/cap_structure/cn_eq_cap_structure
+    cache_dir: gogoal/cap_structure
     date_col: declare_date
     description: ''
     exchange: null
@@ -1800,7 +1800,7 @@ datasets:
   gogoal_consensus:
     asset_col: stock_code
     backend: parquet
-    cache_dir: gogoal/consensus/cn_eq_consensus
+    cache_dir: gogoal/consensus
     date_col: con_date
     description: ''
     exchange: SSE
@@ -1817,7 +1817,7 @@ datasets:
   gogoal_consensus_rating:
     asset_col: stock_code
     backend: parquet
-    cache_dir: gogoal/consensus_rating/cn_eq_consensus_rating
+    cache_dir: gogoal/consensus_rating
     date_col: con_date
     description: ''
     exchange: SSE
@@ -1834,7 +1834,7 @@ datasets:
   gogoal_consensus_target_price:
     asset_col: stock_code
     backend: parquet
-    cache_dir: gogoal/consensus_target_price/cn_eq_consensus_target_price
+    cache_dir: gogoal/consensus_target_price
     date_col: con_date
     description: ''
     exchange: SSE
@@ -1879,7 +1879,7 @@ datasets:
   gogoal_distribution:
     asset_col: stock_code
     backend: parquet
-    cache_dir: gogoal/distribution/cn_eq_distribution
+    cache_dir: gogoal/distribution
     date_col: declare_date
     description: ''
     exchange: null
@@ -1897,7 +1897,7 @@ datasets:
   gogoal_earnings_adjust:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/earnings_adjust/cn_eq_earnings_adjust
+    cache_dir: gogoal/earnings_adjust
     date_col: current_create_date
     description: ''
     exchange: null
@@ -1913,7 +1913,7 @@ datasets:
   gogoal_fin_main:
     asset_col: stock_code
     backend: parquet
-    cache_dir: gogoal/fin_main/cn_eq_fin_main
+    cache_dir: gogoal/fin_main
     date_col: declare_date
     description: ''
     exchange: null
@@ -1944,7 +1944,7 @@ datasets:
   gogoal_idx_constituents:
     asset_col: stock_code
     backend: parquet
-    cache_dir: gogoal/idx_constituents/cn_eq_idx_constituents
+    cache_dir: gogoal/idx_constituents
     date_col: into_date
     description: ''
     exchange: null
@@ -1974,7 +1974,7 @@ datasets:
   gogoal_indus_constituents:
     asset_col: stock_code
     backend: parquet
-    cache_dir: gogoal/indus_constituents/cn_eq_indus_constituents
+    cache_dir: gogoal/indus_constituents
     date_col: into_date
     description: ''
     exchange: null
@@ -2019,7 +2019,7 @@ datasets:
   gogoal_perf_express:
     asset_col: stock_code
     backend: parquet
-    cache_dir: gogoal/perf_express/cn_eq_perf_express
+    cache_dir: gogoal/perf_express
     date_col: declare_date
     description: ''
     exchange: null
@@ -2036,7 +2036,7 @@ datasets:
   gogoal_prob_below:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/prob_below/cn_eq_prob_below
+    cache_dir: gogoal/prob_below
     date_col: declare_date
     description: ''
     exchange: null
@@ -2050,7 +2050,7 @@ datasets:
   gogoal_prob_excess:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/prob_excess/cn_eq_prob_excess
+    cache_dir: gogoal/prob_excess
     date_col: declare_date
     description: ''
     exchange: null
@@ -2064,7 +2064,7 @@ datasets:
   gogoal_rating_adjust:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/rating_adjust/cn_eq_rating_adjust
+    cache_dir: gogoal/rating_adjust
     date_col: current_create_date
     description: ''
     exchange: null
@@ -2093,7 +2093,7 @@ datasets:
   gogoal_report:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/report/cn_eq_report
+    cache_dir: gogoal/report
     date_col: create_date
     description: ''
     exchange: null
@@ -2125,7 +2125,7 @@ datasets:
   gogoal_report_capital:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/report_capital/cn_eq_report_capital
+    cache_dir: gogoal/report_capital
     date_col: create_date
     description: ''
     exchange: null
@@ -2140,7 +2140,7 @@ datasets:
   gogoal_report_event:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/report_event/cn_eq_report_event
+    cache_dir: gogoal/report_event
     date_col: create_date
     description: ''
     exchange: null
@@ -2185,7 +2185,7 @@ datasets:
   gogoal_risk_ann:
     asset_col: stock_code
     backend: parquet
-    cache_dir: gogoal/risk_ann/cn_eq_risk_ann
+    cache_dir: gogoal/risk_ann
     date_col: trade_date
     description: ''
     exchange: SSE
@@ -2200,7 +2200,7 @@ datasets:
   gogoal_risk_delisting:
     asset_col: stock_code
     backend: parquet
-    cache_dir: gogoal/risk_delisting/cn_eq_risk_delisting
+    cache_dir: gogoal/risk_delisting
     date_col: trade_date
     description: ''
     exchange: SSE
@@ -2215,7 +2215,7 @@ datasets:
   gogoal_risk_dflt:
     asset_col: stock_code
     backend: parquet
-    cache_dir: gogoal/risk_dflt/cn_eq_risk_dflt
+    cache_dir: gogoal/risk_dflt
     date_col: trade_date
     description: ''
     exchange: SSE
@@ -2230,7 +2230,7 @@ datasets:
   gogoal_risk_mgmt:
     asset_col: stock_code
     backend: parquet
-    cache_dir: gogoal/risk_mgmt/cn_eq_risk_mgmt
+    cache_dir: gogoal/risk_mgmt
     date_col: trade_date
     description: ''
     exchange: SSE
@@ -2245,7 +2245,7 @@ datasets:
   gogoal_risk_perf:
     asset_col: stock_code
     backend: parquet
-    cache_dir: gogoal/risk_perf/cn_eq_risk_perf
+    cache_dir: gogoal/risk_perf
     date_col: trade_date
     description: ''
     exchange: SSE
@@ -2260,7 +2260,7 @@ datasets:
   gogoal_sentiment_adjust_speed_citic:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/sentiment_adjust_speed_citic/cn_indus_adjust_speed_citic
+    cache_dir: gogoal/sentiment_adjust_speed_citic
     date_col: con_date
     description: ''
     exchange: SSE
@@ -2274,7 +2274,7 @@ datasets:
   gogoal_sentiment_adjust_speed_idx:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/sentiment_adjust_speed_idx/cn_idx_adjust_speed
+    cache_dir: gogoal/sentiment_adjust_speed_idx
     date_col: con_date
     description: ''
     exchange: SSE
@@ -2288,7 +2288,7 @@ datasets:
   gogoal_sentiment_adjust_speed_sw:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/sentiment_adjust_speed_sw/cn_indus_adjust_speed_sw
+    cache_dir: gogoal/sentiment_adjust_speed_sw
     date_col: con_date
     description: ''
     exchange: SSE
@@ -2302,7 +2302,7 @@ datasets:
   gogoal_sentiment_con_dev:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/sentiment_con_dev/cn_eq_sentiment_con_dev
+    cache_dir: gogoal/sentiment_con_dev
     date_col: con_date
     description: ''
     exchange: SSE
@@ -2316,7 +2316,7 @@ datasets:
   gogoal_sentiment_con_dev_citic:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/sentiment_con_dev_citic/cn_indus_con_dev_citic
+    cache_dir: gogoal/sentiment_con_dev_citic
     date_col: con_date
     description: ''
     exchange: SSE
@@ -2330,7 +2330,7 @@ datasets:
   gogoal_sentiment_con_dev_idx:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/sentiment_con_dev_idx/cn_idx_con_dev
+    cache_dir: gogoal/sentiment_con_dev_idx
     date_col: con_date
     description: ''
     exchange: SSE
@@ -2344,7 +2344,7 @@ datasets:
   gogoal_sentiment_con_dev_roll:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/sentiment_con_dev_roll/cn_eq_sentiment_con_dev_roll
+    cache_dir: gogoal/sentiment_con_dev_roll
     date_col: con_date
     description: ''
     exchange: SSE
@@ -2358,7 +2358,7 @@ datasets:
   gogoal_sentiment_con_dev_roll_citic:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/sentiment_con_dev_roll_citic/cn_indus_con_dev_roll_citic
+    cache_dir: gogoal/sentiment_con_dev_roll_citic
     date_col: con_date
     description: ''
     exchange: SSE
@@ -2372,7 +2372,7 @@ datasets:
   gogoal_sentiment_con_dev_roll_idx:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/sentiment_con_dev_roll_idx/cn_idx_con_dev_roll
+    cache_dir: gogoal/sentiment_con_dev_roll_idx
     date_col: con_date
     description: ''
     exchange: SSE
@@ -2386,7 +2386,7 @@ datasets:
   gogoal_sentiment_con_dev_roll_sw:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/sentiment_con_dev_roll_sw/cn_indus_con_dev_roll_sw
+    cache_dir: gogoal/sentiment_con_dev_roll_sw
     date_col: con_date
     description: ''
     exchange: SSE
@@ -2400,7 +2400,7 @@ datasets:
   gogoal_sentiment_con_dev_sw:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/sentiment_con_dev_sw/cn_indus_con_dev_sw
+    cache_dir: gogoal/sentiment_con_dev_sw
     date_col: con_date
     description: ''
     exchange: SSE
@@ -2414,7 +2414,7 @@ datasets:
   gogoal_sentiment_conf:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/sentiment_conf/cn_eq_sentiment_conf
+    cache_dir: gogoal/sentiment_conf
     date_col: con_date
     description: ''
     exchange: SSE
@@ -2428,7 +2428,7 @@ datasets:
   gogoal_sentiment_conf_citic:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/sentiment_conf_citic/cn_indus_conf_citic
+    cache_dir: gogoal/sentiment_conf_citic
     date_col: con_date
     description: ''
     exchange: SSE
@@ -2442,7 +2442,7 @@ datasets:
   gogoal_sentiment_conf_idx:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/sentiment_conf_idx/cn_idx_conf
+    cache_dir: gogoal/sentiment_conf_idx
     date_col: con_date
     description: ''
     exchange: SSE
@@ -2456,7 +2456,7 @@ datasets:
   gogoal_sentiment_conf_sw:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/sentiment_conf_sw/cn_indus_conf_sw
+    cache_dir: gogoal/sentiment_conf_sw
     date_col: con_date
     description: ''
     exchange: SSE
@@ -2470,7 +2470,7 @@ datasets:
   gogoal_sentiment_const_adjust_citic:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/sentiment_const_adjust_citic/cn_indus_const_adjust_citic
+    cache_dir: gogoal/sentiment_const_adjust_citic
     date_col: con_date
     description: ''
     exchange: SSE
@@ -2484,7 +2484,7 @@ datasets:
   gogoal_sentiment_const_adjust_idx:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/sentiment_const_adjust_idx/cn_idx_const_adjust
+    cache_dir: gogoal/sentiment_const_adjust_idx
     date_col: con_date
     description: ''
     exchange: SSE
@@ -2498,7 +2498,7 @@ datasets:
   gogoal_sentiment_const_adjust_sw:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/sentiment_const_adjust_sw/cn_indus_const_adjust_sw
+    cache_dir: gogoal/sentiment_const_adjust_sw
     date_col: con_date
     description: ''
     exchange: SSE
@@ -2512,7 +2512,7 @@ datasets:
   gogoal_sentiment_diver:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/sentiment_diver/cn_eq_sentiment_diver
+    cache_dir: gogoal/sentiment_diver
     date_col: con_date
     description: ''
     exchange: SSE
@@ -2526,7 +2526,7 @@ datasets:
   gogoal_sentiment_diver_citic:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/sentiment_diver_citic/cn_indus_diver_citic
+    cache_dir: gogoal/sentiment_diver_citic
     date_col: con_date
     description: ''
     exchange: SSE
@@ -2540,7 +2540,7 @@ datasets:
   gogoal_sentiment_diver_idx:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/sentiment_diver_idx/cn_idx_diver
+    cache_dir: gogoal/sentiment_diver_idx
     date_col: con_date
     description: ''
     exchange: SSE
@@ -2554,7 +2554,7 @@ datasets:
   gogoal_sentiment_diver_sw:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/sentiment_diver_sw/cn_indus_diver_sw
+    cache_dir: gogoal/sentiment_diver_sw
     date_col: con_date
     description: ''
     exchange: SSE
@@ -2568,7 +2568,7 @@ datasets:
   gogoal_sentiment_focus:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/sentiment_focus/cn_eq_sentiment_focus
+    cache_dir: gogoal/sentiment_focus
     date_col: con_date
     description: ''
     exchange: SSE
@@ -2582,7 +2582,7 @@ datasets:
   gogoal_sentiment_focus_citic:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/sentiment_focus_citic/cn_indus_focus_citic
+    cache_dir: gogoal/sentiment_focus_citic
     date_col: con_date
     description: ''
     exchange: SSE
@@ -2596,7 +2596,7 @@ datasets:
   gogoal_sentiment_focus_idx:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/sentiment_focus_idx/cn_idx_focus
+    cache_dir: gogoal/sentiment_focus_idx
     date_col: con_date
     description: ''
     exchange: SSE
@@ -2610,7 +2610,7 @@ datasets:
   gogoal_sentiment_focus_sw:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/sentiment_focus_sw/cn_indus_focus_sw
+    cache_dir: gogoal/sentiment_focus_sw
     date_col: con_date
     description: ''
     exchange: SSE
@@ -2624,7 +2624,7 @@ datasets:
   gogoal_sentiment_organ_focus_citic:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/sentiment_organ_focus_citic/cn_indus_organ_focus_citic
+    cache_dir: gogoal/sentiment_organ_focus_citic
     date_col: con_date
     description: ''
     exchange: SSE
@@ -2638,7 +2638,7 @@ datasets:
   gogoal_sentiment_organ_focus_idx:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/sentiment_organ_focus_idx/cn_idx_organ_focus
+    cache_dir: gogoal/sentiment_organ_focus_idx
     date_col: con_date
     description: ''
     exchange: SSE
@@ -2652,7 +2652,7 @@ datasets:
   gogoal_sentiment_organ_focus_sw:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/sentiment_organ_focus_sw/cn_indus_organ_focus_sw
+    cache_dir: gogoal/sentiment_organ_focus_sw
     date_col: con_date
     description: ''
     exchange: SSE
@@ -2666,7 +2666,7 @@ datasets:
   gogoal_sentiment_rating_strength_citic:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/sentiment_rating_strength_citic/cn_indus_rating_strength_citic
+    cache_dir: gogoal/sentiment_rating_strength_citic
     date_col: con_date
     description: ''
     exchange: SSE
@@ -2680,7 +2680,7 @@ datasets:
   gogoal_sentiment_rating_strength_idx:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/sentiment_rating_strength_idx/cn_idx_rating_strength
+    cache_dir: gogoal/sentiment_rating_strength_idx
     date_col: con_date
     description: ''
     exchange: SSE
@@ -2694,7 +2694,7 @@ datasets:
   gogoal_sentiment_rating_strength_sw:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/sentiment_rating_strength_sw/cn_indus_rating_strength_sw
+    cache_dir: gogoal/sentiment_rating_strength_sw
     date_col: con_date
     description: ''
     exchange: SSE
@@ -2708,7 +2708,7 @@ datasets:
   gogoal_stat_rating_adjust_num:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/stat_rating_adjust_num/cn_eq_stat_rating_adjust_num
+    cache_dir: gogoal/stat_rating_adjust_num
     date_col: con_date
     description: ''
     exchange: SSE
@@ -2722,7 +2722,7 @@ datasets:
   gogoal_stat_rating_strength_rank:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/stat_rating_strength_rank/cn_eq_stat_rating_strength_rank
+    cache_dir: gogoal/stat_rating_strength_rank
     date_col: con_date
     description: ''
     exchange: SSE
@@ -2736,7 +2736,7 @@ datasets:
   gogoal_stat_report_extre:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/stat_report_extre/cn_eq_stat_report_extre
+    cache_dir: gogoal/stat_report_extre
     date_col: con_date
     description: ''
     exchange: SSE
@@ -2751,7 +2751,7 @@ datasets:
   gogoal_stat_report_num:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/stat_report_num/cn_eq_stat_report_num
+    cache_dir: gogoal/stat_report_num
     date_col: con_date
     description: ''
     exchange: SSE
@@ -2766,7 +2766,7 @@ datasets:
   gogoal_stk_daily:
     asset_col: stock_code
     backend: parquet
-    cache_dir: gogoal/stk_daily/cn_eq_stk_daily
+    cache_dir: gogoal/stk_daily
     date_col: trade_date
     description: ''
     exchange: SSE
@@ -2796,7 +2796,7 @@ datasets:
   gogoal_target_price_adjust:
     asset_col: null
     backend: parquet
-    cache_dir: gogoal/target_price_adjust/cn_eq_target_price_adjust
+    cache_dir: gogoal/target_price_adjust
     date_col: current_create_date
     description: ''
     exchange: null

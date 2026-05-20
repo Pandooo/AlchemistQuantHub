@@ -31,7 +31,7 @@ from typing import Iterator
 
 import yaml
 
-from quant_core.factor.legacy import BaseFactor
+from quant_core.factor.base import BaseFactor
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]

@@ -152,23 +152,133 @@ def _sql_add_since_filter(sql: str, since_col: str, lookback_days: int) -> str:
 # SQL 定义
 # =============================================================================
 def _sql_stock_basic():
+    """A 股证券主表 + 公司概况 (主板/创业板/科创板/北交所统一).
+    主表: LC_StockArchives (sa, 55 列); 科创板独立表: LC_STIBStockArchives (sas, 36 列).
+    UNION ALL 合并; 字段以主表为准, STIB 独有列保留 (CreditCode/RegCapital/CurrencyUnit), 主表独有列在 STIB 行 NULL.
+    所有 LB 字段加 CT_SystemConst JOIN, 派生 *_name 列."""
     return f"""
-SELECT sm.SecuCode, sm.SecuAbbr,
-    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' END AS exchange,
-    sm.ListedDate, sm.ListedState, sm.ListedSector,
-    sa.*,
+WITH base AS (
+    -- 主板/创业板 (LC_StockArchives)
+    SELECT
+        sm.SecuCode AS secu_code,
+        sm.SecuAbbr AS secu_abbr,
+        CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' END AS exchange,
+        sm.ListedDate AS listed_date,
+        sm.ListedState AS listed_state,
+        sm.ListedSector AS listed_sector,
+        sa.CompanyCode AS company_code,
+        sa.ChiName AS chi_name,
+        sa.ExtendedAbbr AS extended_abbr,
+        sa.UnprofitableMark AS unprofitable_mark,
+        sa.SpecialVoteMark AS special_vote_mark,
+        sa.VIEMark AS vie_mark,
+        sa.RedChipMark AS red_chip_mark,
+        sa.State AS state,
+        sa.CityCode AS city_code,
+        sa.RegArea AS reg_area,
+        sa.SecretaryBD AS secretary_bd,
+        sa.SecretaryBDTel AS secretary_bd_tel,
+        sa.SecretaryBDEmail AS secretary_bd_email,
+        sa.SecuAffairsRepr AS secu_affairs_repr,
+        sa.ContactTel AS contact_tel,
+        sa.ContactFax AS contact_fax,
+        sa.ContactEmail AS contact_email,
+        sa.RegAddr AS reg_addr,
+        sa.OfficeAddr AS office_addr,
+        sa.Email AS email,
+        sa.Website AS website,
+        sa.DisclosureWebsites AS disclosure_websites,
+        sa.EstablishmentDate AS establishment_date,
+        sa.LegalRepr AS legal_repr,
+        sa.GeneralManager AS general_manager,
+        sa.LegalConsultant AS legal_consultant,
+        sa.AccountingFirm AS accounting_firm,
+        sa.InduCSRC AS indu_csrc,
+        sa.BusinessMajor AS business_major,
+        sa.AShareAbbr AS a_share_abbr,
+        sa.AStockCode AS a_stock_code,
+        sa.HShareAbbr AS h_share_abbr,
+        sa.HStockCode AS h_stock_code,
+        sa.BriefIntroText AS brief_intro_text,
+        sa.XGRQ AS xgrq,
+        -- STIB 独有列 — 主板行 NULL
+        CAST(NULL AS VARCHAR2(50)) AS credit_code,
+        CAST(NULL AS NUMBER(19,4)) AS reg_capital,
+        CAST(NULL AS NUMBER(10)) AS currency_unit
+    FROM {T('SecuMain')} sm
+    JOIN {T('LC_StockArchives')} sa ON sm.CompanyCode = sa.CompanyCode
+    WHERE sm.SecuCategory = 1 AND sm.SecuMarket IN (83, 90)
+
+    UNION ALL
+
+    -- 科创板 (LC_STIBStockArchives) — 字段名差异已映射对齐
+    SELECT
+        sm.SecuCode AS secu_code,
+        sm.SecuAbbr AS secu_abbr,
+        'SH' AS exchange,
+        sm.ListedDate AS listed_date,
+        sm.ListedState AS listed_state,
+        sm.ListedSector AS listed_sector,
+        sas.CompanyCode AS company_code,
+        sas.ChiName AS chi_name,
+        sas.AExtendedAbbr AS extended_abbr,
+        sas.UnprofitableMark AS unprofitable_mark,
+        sas.SpecialVoteMark AS special_vote_mark,
+        CAST(NULL AS VARCHAR2(10)) AS vie_mark,         -- STIB 无 VIEMark
+        sas.RedChipMark AS red_chip_mark,
+        sas.Province AS state,                          -- STIB: Province ↔ 主表 State
+        sas.City AS city_code,                          -- STIB: City ↔ 主表 CityCode
+        sas.RegArea AS reg_area,                        -- STIB 有 RegArea
+        sas.SecretaryBD AS secretary_bd,
+        sas.SecretaryBDTel AS secretary_bd_tel,
+        sas.SecretaryBDEmail AS secretary_bd_email,
+        CAST(NULL AS VARCHAR2(100)) AS secu_affairs_repr, -- STIB 无 SecuAffairsRepr
+        sas.ContactTel AS contact_tel,
+        sas.ContactFax AS contact_fax,
+        sas.Email AS contact_email,                     -- STIB: Email ↔ 主表 ContactEmail
+        sas.RegAddr AS reg_addr,
+        sas.OfficeAddr AS office_addr,
+        sas.Email AS email,
+        sas.Website AS website,
+        CAST(NULL AS VARCHAR2(200)) AS disclosure_websites, -- STIB 无 DisclosureWebsites
+        sas.EstablishmentDate AS establishment_date,
+        sas.LegalPersonRepr AS legal_repr,              -- STIB: LegalPersonRepr ↔ 主表 LegalRepr
+        sas.GeneralManager AS general_manager,
+        CAST(NULL AS VARCHAR2(100)) AS legal_consultant, -- STIB 无 LegalConsultant
+        CAST(NULL AS VARCHAR2(100)) AS accounting_firm, -- STIB 无 AccountingFirm
+        CAST(NULL AS NUMBER(10)) AS indu_csrc,          -- STIB 无 InduCSRC
+        TO_CLOB(NULL) AS business_major,                -- STIB 无 BusinessMajor (主表为 CLOB)
+        sas.AExtendedAbbr AS a_share_abbr,              -- STIB: AExtendedAbbr 即 A股简称
+        sm.SecuCode AS a_stock_code,                    -- STIB 无 AStockCode, 用 SecuMain.SecuCode
+        CAST(NULL AS VARCHAR2(20)) AS h_share_abbr,
+        CAST(NULL AS VARCHAR2(10)) AS h_stock_code,
+        sas.BriefIntroText AS brief_intro_text,
+        sas.UpdateTime AS xgrq,                         -- STIB: UpdateTime ↔ 主表 XGRQ
+        sas.CreditCode AS credit_code,
+        sas.RegCapital AS reg_capital,
+        sas.CurrencyUnit AS currency_unit
+    FROM {T('SecuMain')} sm
+    JOIN {T('LC_STIBStockArchives')} sas ON sm.CompanyCode = sas.CompanyCode
+    WHERE sm.SecuCategory = 1 AND sm.SecuMarket = 83
+)
+SELECT
+    b.*,
     ac1.AreaChiName AS state_name,
     ac2.AreaChiName AS city_name,
     ac3.AreaChiName AS reg_area_name,
-    ci.IndustryName AS industry_csrc_name
-FROM {T('SecuMain')} sm
-JOIN {T('LC_StockArchives')} sa ON sm.CompanyCode = sa.CompanyCode
-LEFT JOIN {T('LC_AreaCode')} ac1 ON sa.State = ac1.AreaInnerCode
-LEFT JOIN {T('LC_AreaCode')} ac2 ON sa.CityCode = ac2.AreaInnerCode
-LEFT JOIN {T('LC_AreaCode')} ac3 ON sa.RegArea = ac3.AreaInnerCode
-LEFT JOIN {T('CT_IndustryType')} ci ON sa.InduCSRC = ci.IndustryNum AND ci.Standard = 1
-WHERE sm.SecuCategory = 1 AND sm.SecuMarket IN (83, 90)
-ORDER BY sm.SecuCode"""
+    ci.IndustryName AS industry_csrc_name,
+    cst_lstst.MS AS listed_state_name,
+    cst_lstsec.MS AS listed_sector_name,
+    cst_cur.MS AS currency_unit_name
+FROM base b
+LEFT JOIN {T('LC_AreaCode')} ac1 ON b.state = ac1.AreaInnerCode
+LEFT JOIN {T('LC_AreaCode')} ac2 ON b.city_code = ac2.AreaInnerCode
+LEFT JOIN {T('LC_AreaCode')} ac3 ON b.reg_area = ac3.AreaInnerCode
+LEFT JOIN {T('CT_IndustryType')} ci ON b.indu_csrc = ci.IndustryNum AND ci.Standard = 1
+LEFT JOIN {T('CT_SystemConst')} cst_lstst  ON cst_lstst.DM = b.listed_state AND cst_lstst.LB = 1176
+LEFT JOIN {T('CT_SystemConst')} cst_lstsec ON cst_lstsec.DM = b.listed_sector AND cst_lstsec.LB = 207
+LEFT JOIN {T('CT_SystemConst')} cst_cur    ON cst_cur.DM = b.currency_unit AND cst_cur.LB = 1068
+ORDER BY b.secu_code"""
 
 
 def _sql_us_stock_basic():
@@ -247,54 +357,274 @@ WHERE sm.SecuCategory = 4
 ORDER BY sm.SecuCode"""
 
 
-def _sql_fininfo(table_name: str) -> str:
+def _sm_subquery_a_share(secu_market_in: str = "(83, 90)") -> str:
+    """子查询: 每 CompanyCode 锁定一个标准 6 位 SecuCode (避免 JOIN 膨胀).
+    用于 fininfo / derived / notes 等所有按 CompanyCode JOIN 的场景."""
+    return f"""(
+    SELECT CompanyCode, SecuCode, SecuMarket
+    FROM (
+        SELECT CompanyCode, SecuCode, SecuMarket,
+               ROW_NUMBER() OVER (
+                   PARTITION BY CompanyCode
+                   ORDER BY NVL(ListedDate, DATE '9999-12-31') ASC, SecuCode ASC
+               ) rn
+        FROM {T('SecuMain')}
+        WHERE SecuCategory = 1 AND SecuMarket IN {secu_market_in}
+          AND REGEXP_LIKE(SecuCode, '^(00|30|60|68|92)\\d{{4}}$')
+    ) WHERE rn = 1
+)"""
+
+
+def _sql_pit_fininfo(table_name: str, period_label: str = "pit") -> str:
+    """PIT_* 三大表通用 SQL — 直接消费聚源量化版 (PIT_BalanceSheet / PIT_IncomeState / PIT_CashFlowState).
+    境内 (沪深京) 上市企业全覆盖 (含科创板), 不需 STIB 单独合并.
+
+    口径过滤:
+    - IfMerged=1 (合并报表)
+    - IfAdjusted=2 (未调整, 原始公告)
+
+    枚举翻译 (派生 *_name 列):
+    - BulletinType (LB=1311): 10=预报, 20=定期报告, 60=新会计准则定期, 70=临时公告
+    - IfMerged (LB=1189): 1=合并, 2=母公司
+    - IfAdjusted (LB=1188): 1/2/4-8 多种调整状态
+    - IfComplete (LB=1444): 完整标志
+    - AccountingStandards (LB=1455): 1=新, 9=旧
+    - EnterpriseType (LB=1414): 99/13/31/33/35/...
+    - InfoSourceCode (LB=2181): 信息来源
+
+    业务唯一性: (CompanyCode, EndDate, InfoPublDate, BulletinType, AccountingStandards)
+    通过 IfMerged=1, IfAdjusted=2 过滤后简化为 5 元组."""
     return f"""
-SELECT sm.SecuCode, sm.SecuMarket, t.*,
+SELECT sm.SecuCode AS secu_code, sm.SecuMarket AS secu_market, t.*,
+    cst_bul.MS AS bulletin_type_name,
+    cst_mrg.MS AS if_merged_name,
+    cst_adj.MS AS if_adjusted_name,
+    cst_cmp.MS AS if_complete_name,
+    cst_ent.MS AS enterprise_type_name,
+    cst_src.MS AS info_source_code_name
+FROM {T(table_name)} t
+JOIN {_sm_subquery_a_share()} sm ON t.CompanyCode = sm.CompanyCode
+LEFT JOIN {T('CT_SystemConst')} cst_bul ON cst_bul.DM = t.BulletinType        AND cst_bul.LB = 1311
+LEFT JOIN {T('CT_SystemConst')} cst_mrg ON cst_mrg.DM = t.IfMerged            AND cst_mrg.LB = 1189
+LEFT JOIN {T('CT_SystemConst')} cst_adj ON cst_adj.DM = t.IfAdjusted          AND cst_adj.LB = 1188
+LEFT JOIN {T('CT_SystemConst')} cst_cmp ON cst_cmp.DM = t.IfComplete          AND cst_cmp.LB = 1444
+LEFT JOIN {T('CT_SystemConst')} cst_ent ON cst_ent.DM = t.EnterpriseType      AND cst_ent.LB = 1414
+LEFT JOIN {T('CT_SystemConst')} cst_src ON cst_src.DM = t.InfoSourceCode      AND cst_src.LB = 2181
+WHERE t.IfMerged = 1 AND t.IfAdjusted = 2
+  AND EXTRACT(YEAR FROM t.EndDate) = :year
+ORDER BY sm.SecuCode, t.EndDate, t.InfoPublDate"""
+
+
+def _sql_pit_q(table_name: str) -> str:
+    """PIT_QIncomeState / PIT_QCashFlowState — 官方单季度版 (含科创板).
+    优先用公告披露的单季度值, 不可得则用累计差分计算, 通过 IfCalc 区分.
+    口径: IfMerged=1 (单季无 IfAdjusted 概念, 已固定为原始).
+    注: PIT_Q* 表无 BulletinType/InfoSourceCode/AccountingStandards 列."""
+    return f"""
+SELECT sm.SecuCode AS secu_code, sm.SecuMarket AS secu_market, t.*,
+    cst_mrg.MS AS if_merged_name,
     cst_ent.MS AS enterprise_type_name
 FROM {T(table_name)} t
-JOIN {T('SecuMain')} sm ON t.CompanyCode = sm.CompanyCode
-LEFT JOIN {T('CT_SystemConst')} cst_ent ON cst_ent.DM = t.EnterpriseType AND cst_ent.LB = 1414
-WHERE sm.SecuCategory = 1 AND sm.SecuMarket IN (83, 90)
-  AND t.IfMerged = 1 AND t.IfAdjusted = 2
+JOIN {_sm_subquery_a_share()} sm ON t.CompanyCode = sm.CompanyCode
+LEFT JOIN {T('CT_SystemConst')} cst_mrg ON cst_mrg.DM = t.IfMerged            AND cst_mrg.LB = 1189
+LEFT JOIN {T('CT_SystemConst')} cst_ent ON cst_ent.DM = t.EnterpriseType      AND cst_ent.LB = 1414
+WHERE t.IfMerged = 1
   AND EXTRACT(YEAR FROM t.EndDate) = :year
-ORDER BY sm.SecuCode, t.EndDate"""
+ORDER BY sm.SecuCode, t.EndDate, t.InfoPublDate"""
 
 
-def _sql_fin_derived():
-    """A股衍生报表数据 (LC_FSDerivedData) — 含 FCFF/FCFE/EBIT/EBITDA/营运资本 等。
-
-    主键: CompanyCode + EndDate + IfAdjusted + AccountingStandards。
-    与 Wind AShareFinancialderivative 字段完全对齐 (FCFF/FCFE 命名一致)。
-    口径: IfAdjusted=2 (未调整/原始) + AccountingStandards=1 (新会计准则) — 与 wind 默认口径对齐。
-    """
+def _sql_pit_ttm(table_name: str) -> str:
+    """PIT_IncomeStateTTM / PIT_CashFlowStateTTM — 官方 TTM 滚动版 (含科创板).
+    口径: IfMerged=1.
+    注: PIT_*TTM 表无 BulletinType/InfoSourceCode/AccountingStandards 列."""
     return f"""
-SELECT sm.SecuCode, sm.SecuMarket, t.*
-FROM {T('LC_FSDerivedData')} t
-JOIN {T('SecuMain')} sm ON t.CompanyCode = sm.CompanyCode
-WHERE sm.SecuCategory = 1 AND sm.SecuMarket IN (83, 90)
-  AND t.IfAdjusted = 2
+SELECT sm.SecuCode AS secu_code, sm.SecuMarket AS secu_market, t.*,
+    cst_mrg.MS AS if_merged_name,
+    cst_ent.MS AS enterprise_type_name
+FROM {T(table_name)} t
+JOIN {_sm_subquery_a_share()} sm ON t.CompanyCode = sm.CompanyCode
+LEFT JOIN {T('CT_SystemConst')} cst_mrg ON cst_mrg.DM = t.IfMerged            AND cst_mrg.LB = 1189
+LEFT JOIN {T('CT_SystemConst')} cst_ent ON cst_ent.DM = t.EnterpriseType      AND cst_ent.LB = 1414
+WHERE t.IfMerged = 1
   AND EXTRACT(YEAR FROM t.EndDate) = :year
-ORDER BY sm.SecuCode, t.EndDate, t.BulletinType"""
+ORDER BY sm.SecuCode, t.EndDate, t.InfoPublDate"""
 
+
+def _sql_derived_pit():
+    """财务衍生指标 PIT 版 (LC_FSDerivedData, 旧 fin_derived) — 含 FCFF/FCFE/EBIT/EBITDA/营运资本.
+    Type B 跨市场, 主表已含科创板.
+    口径: IfAdjusted=2 (未调整) + AccountingStandards=1 (新准则) — 与 Wind 一致.
+    业务键: (CompanyCode, EndDate, InfoPublDate, BulletinType)."""
+    return f"""
+SELECT sm.SecuCode AS secu_code, sm.SecuMarket AS secu_market, t.*,
+    cst_bul.MS AS bulletin_type_name,
+    cst_adj.MS AS if_adjusted_name,
+    cst_acc.MS AS accounting_standards_name
+FROM {T('LC_FSDerivedData')} t
+JOIN {_sm_subquery_a_share()} sm ON t.CompanyCode = sm.CompanyCode
+LEFT JOIN {T('CT_SystemConst')} cst_bul ON cst_bul.DM = t.BulletinType        AND cst_bul.LB = 1311
+LEFT JOIN {T('CT_SystemConst')} cst_adj ON cst_adj.DM = t.IfAdjusted          AND cst_adj.LB = 1188
+LEFT JOIN {T('CT_SystemConst')} cst_acc ON cst_acc.DM = t.AccountingStandards AND cst_acc.LB = 1455
+WHERE t.IfAdjusted = 2
+  AND EXTRACT(YEAR FROM t.EndDate) = :year
+ORDER BY sm.SecuCode, t.EndDate, t.InfoPublDate"""
+
+
+def _sql_derived_ttm():
+    """财务 TTM 衍生指标 (FIN_TTMDerivative, 新接入, 含科创板).
+    官方 TTM 计算: 最新报告期是年报则 TTM=年报值; 否则 TTM=本期+(上年年报-上年同期).
+    注: FIN_TTMDerivative 无 BulletinType/IfMerged/AccountingStandards, 仅有 MARK 区分."""
+    return f"""
+SELECT sm.SecuCode AS secu_code, sm.SecuMarket AS secu_market, t.*
+FROM {T('FIN_TTMDerivative')} t
+JOIN {_sm_subquery_a_share()} sm ON t.CompanyCode = sm.CompanyCode
+WHERE EXTRACT(YEAR FROM t.EndDate) = :year
+ORDER BY sm.SecuCode, t.EndDate, t.InfoPublDate"""
+
+
+# ============================ 财务报表附注 (8 目录 + STIB 合并) ============================
 
 def _sql_notes_bs():
+    """资产负债表附注 (LC_BalanceSheetPSCN + LC_STIBBalanceSheetPS).
+    主表 IfMerged: 1合并/2母公司;  STIB 表 IfMerged: 2合并/4母公司 (字典常量不同!).
+    SQL 内统一映射 STIB 2→1, 4→2 与主表对齐.
+    注: STIB 表无 InfoSource/CurrencyCode/ItemName/ItemCode, 用 NULL 或等价列替代."""
     return f"""
-SELECT sm.SecuCode, sm.SecuMarket, t.*
-FROM {T('LC_BalanceSheetPSCN')} t
-JOIN {T('SecuMain')} sm ON t.CompanyCode = sm.CompanyCode
-WHERE sm.SecuCategory = 1 AND sm.SecuMarket IN (83, 90)
-  AND EXTRACT(YEAR FROM t.EndDate) = :year
-ORDER BY sm.SecuCode, t.EndDate, t.ItemCode"""
+SELECT * FROM (
+    SELECT sm.SecuCode AS secu_code, sm.SecuMarket AS secu_market, t.*,
+        cst_src.MS AS info_source_code_name,
+        cst_cur.MS AS currency_code_name
+    FROM {T('LC_BalanceSheetPSCN')} t
+    JOIN {_sm_subquery_a_share()} sm ON t.CompanyCode = sm.CompanyCode
+    LEFT JOIN {T('CT_SystemConst')} cst_src ON cst_src.DM = t.InfoSourceCode AND cst_src.LB = 2181
+    LEFT JOIN {T('CT_SystemConst')} cst_cur ON cst_cur.DM = t.CurrencyCode   AND cst_cur.LB = 1068
+    WHERE EXTRACT(YEAR FROM t.EndDate) = :year
+
+    UNION ALL
+
+    SELECT sm.SecuCode AS secu_code, sm.SecuMarket AS secu_market,
+        ts.ID, ts.CompanyCode, ts.InfoPublDate, ts.EndDate,
+        CAST(NULL AS VARCHAR2(50)) AS InfoSource,
+        ts.InfoSourceCode,
+        CASE ts.IfMerged WHEN 2 THEN 1 WHEN 4 THEN 2 ELSE ts.IfMerged END AS IfMerged,
+        ts.ItemCategory,
+        ts.ProjectName AS ItemName,
+        ts.ItemType AS ItemCode,
+        CAST(NULL AS NUMBER(10)) AS CurrencyCode,
+        ts.OpeningBalance,
+        ts.CalculatingSumStart,
+        ts.CurrentIncrease, ts.IncreaseByMA, ts.IncreaseByWriteBack, ts.IncreaseByOtherWay,
+        ts.CurrentDecrease, ts.DecreaseByTraOut, ts.DecreaseByAmortization, ts.DecreaseByOtherWay,
+        ts.EndingBalance,
+        ts.CalculatingSumEnd,
+        ts.InsertTime, ts.UpdateTime, ts.JSID,
+        cst_src.MS AS info_source_code_name,
+        CAST(NULL AS VARCHAR2(100)) AS currency_code_name
+    FROM {T('LC_STIBBalanceSheetPS')} ts
+    JOIN {_sm_subquery_a_share()} sm ON ts.CompanyCode = sm.CompanyCode
+    LEFT JOIN {T('CT_SystemConst')} cst_src ON cst_src.DM = ts.InfoSourceCode AND cst_src.LB = 2181
+    WHERE EXTRACT(YEAR FROM ts.EndDate) = :year
+) ORDER BY secu_code, end_date, item_code"""
 
 
 def _sql_notes_is():
+    """利润表附注 (LC_IncomeStatementPSCN + LC_STIBIncomeStatePS).
+    STIB IfMerged 2/4 同样映射为主表 1/2."""
     return f"""
-SELECT sm.SecuCode, sm.SecuMarket, t.*
-FROM {T('LC_IncomeStatementPSCN')} t
-JOIN {T('SecuMain')} sm ON t.CompanyCode = sm.CompanyCode
-WHERE sm.SecuCategory = 1 AND sm.SecuMarket IN (83, 90)
-  AND EXTRACT(YEAR FROM t.EndDate) = :year
-ORDER BY sm.SecuCode, t.EndDate, t.ItemCode"""
+SELECT * FROM (
+    SELECT sm.SecuCode AS secu_code, sm.SecuMarket AS secu_market, t.*,
+        cst_dt.MS  AS date_type_name,
+        cst_src.MS AS info_source_code_name,
+        cst_cur.MS AS currency_code_name
+    FROM {T('LC_IncomeStatementPSCN')} t
+    JOIN {_sm_subquery_a_share()} sm ON t.CompanyCode = sm.CompanyCode
+    LEFT JOIN {T('CT_SystemConst')} cst_dt  ON cst_dt.DM  = t.DateType       AND cst_dt.LB  = 1074
+    LEFT JOIN {T('CT_SystemConst')} cst_src ON cst_src.DM = t.InfoSourceCode AND cst_src.LB = 2181
+    LEFT JOIN {T('CT_SystemConst')} cst_cur ON cst_cur.DM = t.CurrencyCode   AND cst_cur.LB = 1068
+    WHERE EXTRACT(YEAR FROM t.EndDate) = :year
+
+    UNION ALL
+
+    SELECT sm.SecuCode AS secu_code, sm.SecuMarket AS secu_market,
+        ts.ID, ts.CompanyCode, ts.InfoPublDate, ts.EndDate, ts.DateType,
+        CASE ts.IfMerged WHEN 2 THEN 1 WHEN 4 THEN 2 ELSE ts.IfMerged END AS IfMerged,
+        CAST(NULL AS VARCHAR2(50)) AS InfoSource, ts.InfoSourceCode,
+        ts.ItemCategory, ts.ItemType AS ItemCode, ts.ProjectName AS ItemName,
+        ts.AmountForCurrent, ts.AmountForLast, ts.AmountForRelations,
+        ts.LastSum, CAST(NULL AS NUMBER(10)) AS CurrencyCode,
+        ts.InsertTime, ts.JSID, ts.InsertTime, ts.UpdateTime,
+        cst_dt.MS  AS date_type_name,
+        cst_src.MS AS info_source_code_name,
+        CAST(NULL AS VARCHAR2(100)) AS currency_code_name
+    FROM {T('LC_STIBIncomeStatePS')} ts
+    JOIN {_sm_subquery_a_share()} sm ON ts.CompanyCode = sm.CompanyCode
+    LEFT JOIN {T('CT_SystemConst')} cst_dt  ON cst_dt.DM  = ts.DateType       AND cst_dt.LB  = 1074
+    LEFT JOIN {T('CT_SystemConst')} cst_src ON cst_src.DM = ts.InfoSourceCode AND cst_src.LB = 2181
+    WHERE EXTRACT(YEAR FROM ts.EndDate) = :year
+) ORDER BY secu_code, end_date, item_code"""
+
+
+def _sql_notes_fixed_assets():
+    """固定资产折旧附注 (LC_FixedAssetsDepreciation, 仅主板/创业板).
+    注: LC_STIBFixedIntAssets 不存在于当前库; 主表无 InfoSourceCode/CurrencyCode."""
+    return f"""
+SELECT sm.SecuCode AS secu_code, sm.SecuMarket AS secu_market, t.*
+FROM {T('LC_FixedAssetsDepreciation')} t
+JOIN {_sm_subquery_a_share()} sm ON t.CompanyCode = sm.CompanyCode
+WHERE EXTRACT(YEAR FROM t.EndDate) = :year
+ORDER BY sm.SecuCode, t.EndDate, t.Mark"""
+
+
+def _sql_notes_intangible_assets():
+    """无形资产描述表 (LC_IntangibleAsset) — 结构: SN/Type/Name/Ownership 等描述字段.
+    注: 此表无 EndDate/ItemCode/EndBalance 等附注结构, 按 InfoPublDate 年份分片."""
+    return f"""
+SELECT sm.SecuCode AS secu_code, sm.SecuMarket AS secu_market, t.*
+FROM {T('LC_IntangibleAsset')} t
+JOIN {_sm_subquery_a_share()} sm ON t.CompanyCode = sm.CompanyCode
+WHERE EXTRACT(YEAR FROM t.InfoPublDate) = :year
+ORDER BY sm.SecuCode, t.InfoPublDate, t.SN"""
+
+
+def _sql_notes_intangible_assets_new():
+    """无形资产明细 (新版) (LC_IntangibleAssetNew).
+    注: 保守查询, 不假设 InfoSourceCode/CurrencyCode 存在."""
+    return f"""
+SELECT sm.SecuCode AS secu_code, sm.SecuMarket AS secu_market, t.*
+FROM {T('LC_IntangibleAssetNew')} t
+JOIN {_sm_subquery_a_share()} sm ON t.CompanyCode = sm.CompanyCode
+WHERE EXTRACT(YEAR FROM t.EndDate) = :year
+ORDER BY sm.SecuCode, t.EndDate"""
+
+
+def _sql_notes_int_assets_detail():
+    """无形资产细项 (LC_IntAssetsDetail). 注: 表无 InfoSourceCode."""
+    return f"""
+SELECT sm.SecuCode AS secu_code, sm.SecuMarket AS secu_market, t.*
+FROM {T('LC_IntAssetsDetail')} t
+JOIN {_sm_subquery_a_share()} sm ON t.CompanyCode = sm.CompanyCode
+WHERE EXTRACT(YEAR FROM t.EndDate) = :year
+ORDER BY sm.SecuCode, t.EndDate"""
+
+
+def _sql_notes_other_assets():
+    """其他资产附注 (LC_OtherAssets). 注: 表无 InfoSourceCode/CurrencyCode."""
+    return f"""
+SELECT sm.SecuCode AS secu_code, sm.SecuMarket AS secu_market, t.*
+FROM {T('LC_OtherAssets')} t
+JOIN {_sm_subquery_a_share()} sm ON t.CompanyCode = sm.CompanyCode
+WHERE EXTRACT(YEAR FROM t.EndDate) = :year
+ORDER BY sm.SecuCode, t.EndDate"""
+
+
+def _sql_notes_financial_expense():
+    """财务费用附注 (LC_FinancialExpense). 注: 表无 InfoSourceCode/CurrencyCode."""
+    return f"""
+SELECT sm.SecuCode AS secu_code, sm.SecuMarket AS secu_market, t.*
+FROM {T('LC_FinancialExpense')} t
+JOIN {_sm_subquery_a_share()} sm ON t.CompanyCode = sm.CompanyCode
+WHERE EXTRACT(YEAR FROM t.EndDate) = :year
+ORDER BY sm.SecuCode, t.EndDate"""
 
 
 def _sql_fund_portfolio():
@@ -439,9 +769,11 @@ ORDER BY cw.EndDate, idx.SecuCode, stk.SecuCode"""
 
 
 def _sql_cpi():
+    """CPI (ED_ConsumerPriceIndex). 信息发布日字段在本表为 InfoPublDate.
+    补 CPIFishandSeaFood (水产品)."""
     return f"""
-SELECT EndDate, InfoPublDate, ReportPeriod, ReportArea, Province,
-    CPI, CPIFood, CPIGrain, CPIMeatPoultry, CPIEgg,
+SELECT EndDate, InfoPublDate, Sources, ReportPeriod, ReportArea, Province,
+    CPI, CPIFood, CPIGrain, CPIMeatPoultry, CPIEgg, CPIFishandSeaFood,
     CPIVegetable, CPIFruits, CPITobacco, CPICloth,
     CPIHousing, CPIMedicare, CPITrafficCommunication,
     CPIEntertainmentService, CPIFamilyEquipmentService, CPIEatOut
@@ -451,8 +783,10 @@ ORDER BY EndDate"""
 
 
 def _sql_ppi():
+    """PPI (ED_ProducerPIForMP). 该表只有 InfoSource (varchar), 无 InfoPublDate;
+    历史 SQL 误用 InfoPublDate 致 ORA-00904, 全表导出失败."""
     return f"""
-SELECT EndDate, InfoPublDate, ReportPeriod, ReportArea, Province,
+SELECT EndDate, InfoSource, ReportPeriod, ReportArea, Province,
     AdjustMark, IndexType, IndexName, IndexCode, IndexValue
 FROM {T('ED_ProducerPIForMP')}
 WHERE ReportArea = 1
@@ -570,7 +904,7 @@ FROM {T('C_ED_IndicatorMain')} im
 LEFT JOIN {T('C_ED_IDXSystemConst')} cat ON cat.DM = im.IndiCategory AND cat.LB = 1001
 LEFT JOIN {T('C_ED_IDXSystemConst')} unit ON unit.DM = im.UnitCode AND unit.LB = 17
 LEFT JOIN {T('C_ED_IDXSystemConst')} unit_rpt ON unit_rpt.DM = im.UnitCodeReport AND unit_rpt.LB = 17
-LEFT JOIN {T('C_ED_IDXSystemConst')} freq ON freq.DM = im.DisclosureFrequency AND freq.LB = 1002
+LEFT JOIN {T('C_ED_IDXSystemConst')} freq ON freq.DM = im.DisclosureFrequency AND freq.LB = 11
 WHERE im.IndiState = 1
 ORDER BY im.IndicatorCode"""
 
@@ -681,7 +1015,11 @@ def _sql_performance_forecast():
     """业绩预告 (LC_PerformanceForecast, 30列, 1998至今)。
     按 EndDate 年份分区。解码 ForcastType (LB=1158) 和 ForecastObject (LB=1505)。
     不导出 CLOB 字段 ForcastContent（内容描述过大）和废弃字段。
-    """
+
+    ⚠ CompanyCode → SecuMain 一对多: 同一 CompanyCode 在 SecuMain 可能有多个
+    SecuCategory=1 的 SecuCode (新三板/精选层 118xxx 临时码 / X-prefix / 99F
+    等), 直接 JOIN 会产生 1200+ 行 secucode 非标 (如 118013/X23041/99FA95).
+    用 ROW_NUMBER 取每 CompanyCode 最早上市的主代码作为代表."""
     return f"""
 SELECT
     sm.SecuCode,
@@ -699,11 +1037,22 @@ SELECT
     t.EProfitFloor, t.EProfitCeiling, t.LastProfit,
     t.EEPSFloor, t.EEPSCeiling, t.LastEPS
 FROM {T('LC_PerformanceForecast')} t
-JOIN {T('SecuMain')} sm ON t.CompanyCode = sm.CompanyCode
+JOIN (
+    SELECT CompanyCode, SecuCode, SecuMarket
+    FROM (
+        SELECT CompanyCode, SecuCode, SecuMarket,
+               ROW_NUMBER() OVER (
+                   PARTITION BY CompanyCode
+                   ORDER BY NVL(ListedDate, DATE '9999-12-31') ASC, SecuCode ASC
+               ) rn
+        FROM {T('SecuMain')}
+        WHERE SecuCategory = 1 AND SecuMarket IN (83, 90)
+          AND REGEXP_LIKE(SecuCode, '^(00|30|60|68|92)\\d{{4}}$')
+    ) WHERE rn = 1
+) sm ON t.CompanyCode = sm.CompanyCode
 LEFT JOIN {T('CT_SystemConst')} cst1 ON cst1.DM = t.ForcastType AND cst1.LB = 1158
 LEFT JOIN {T('CT_SystemConst')} cst2 ON cst2.DM = t.ForecastObject AND cst2.LB = 1505
-WHERE sm.SecuCategory = 1 AND sm.SecuMarket IN (83, 90)
-  AND EXTRACT(YEAR FROM t.EndDate) = :year
+WHERE EXTRACT(YEAR FROM t.EndDate) = :year
 ORDER BY sm.SecuCode, t.EndDate, t.InfoPublDate"""
 
 
@@ -971,7 +1320,11 @@ ORDER BY sm.SecuCode, t.EndDate"""
 def _sql_top10_shareholders():
     """前十大股东名单 (LC_MainSHListNew, 65列, 1992至今)。
     按 EndDate 年份分区。筛选 InfoTypeCode IN (1,2): 前十大股东 + 前十流通股东。
-    """
+
+    ⚠ CompanyCode → SecuMain 一对多陷阱: 同一家公司在 SecuMain 可能有多个
+    SecuCategory=1 的 SecuCode (e.g. 新三板/精选层 118xxx 转主板后, 旧代码与
+    新代码并存). 直接 JOIN 会导致 5x 行重复. 用 ROW_NUMBER 取每 CompanyCode
+    最早上市的主代码作为代表."""
     return f"""
 SELECT
     sm.SecuCode,
@@ -990,9 +1343,19 @@ SELECT
     t.PledgeInvolvedSum, t.FreezeInvolvedSum,
     t.ConnectionRelation
 FROM {T('LC_MainSHListNew')} t
-JOIN {T('SecuMain')} sm ON t.CompanyCode = sm.CompanyCode
-WHERE sm.SecuCategory = 1 AND sm.SecuMarket IN (83, 90)
-  AND t.InfoTypeCode IN (1, 2)
+JOIN (
+    SELECT CompanyCode, SecuCode, SecuMarket
+    FROM (
+        SELECT CompanyCode, SecuCode, SecuMarket,
+               ROW_NUMBER() OVER (
+                   PARTITION BY CompanyCode
+                   ORDER BY NVL(ListedDate, DATE '9999-12-31') ASC, SecuCode ASC
+               ) rn
+        FROM {T('SecuMain')}
+        WHERE SecuCategory = 1 AND SecuMarket IN (83, 90)
+    ) WHERE rn = 1
+) sm ON t.CompanyCode = sm.CompanyCode
+WHERE t.InfoTypeCode IN (1, 2)
   AND EXTRACT(YEAR FROM t.EndDate) = :year
 ORDER BY sm.SecuCode, t.EndDate, t.InfoTypeCode, t.SHNo"""
 
@@ -1417,22 +1780,9 @@ ORDER BY s.TradingDay"""
 
 
 def _sql_toplist_1d():
-    """龙虎榜营业部明细 (LC_7PercentChange, 分类 136, 1997至今)。
-
-    覆盖: A股全市场 (沪深京)，日频
-    字段: 营业部名称/编号/买卖金额/累计金额/成交占比 + 投资者类型/统计方式中文标签
-    按年分区, chunksize=500000 防 OOM (历史长, 早期年份数据少)
-
-    注意:
-      - SerialNum=0 为股票整体汇总行 (无营业部)，SerialNum=1-5 为各营业部席位
-      - AbnormalType 主表字段, 仅展示一种异动类型; 完整异动类型需 JOIN CS_StockFluctuAttach 从表取 TypeCode (2026-04-23: 从表聚源未采购, 暂不 JOIN; 已申请采购)
-      - StatType: 10=买卖金额 11=买入金额 13=卖出金额 (LB=1363)
-      - InvestorType: 1=自然人 4=机构 100=中小投资者 (LB=2127)
-      - 北交所 SecuMarket=81 (2021-11-15 后)
-      - 2026-04-23 校正: 实际主表 DDL 无 TYPECODE 列 (字典误导), 按实际 DDL 仅保留 AbnormalType
-
-    SPEC 用途: multidim_timing §5 龙虎榜信号 (dim2)
-    """
+    """龙虎榜营业部明细 (LC_7PercentChange, 分类 136, 1997至今).
+    已合并科创板增量字段 (LC_STIBOpTradInfo LEFT JOIN): abnormal_type_des/abnormal_value/net_buy_sum/total_buy_sum/total_sale_sum.
+    非科创板记录这些字段为 NULL."""
     return f"""
 SELECT
     sm.SecuCode                 AS secu_code,
@@ -1468,9 +1818,18 @@ SELECT
     t.StatType                  AS stat_type,
     cst_stat.MS                 AS stat_type_name,
     t.InvestorType              AS investor_type,
-    cst_inv.MS                  AS investor_type_name
+    cst_inv.MS                  AS investor_type_name,
+    stib.AbnormalTypeDes        AS abnormal_type_des,
+    stib.AbnormalValue          AS abnormal_value,
+    stib.NetBuySum              AS net_buy_sum,
+    stib.TotalBuySum            AS total_buy_sum,
+    stib.TotalSaleSum           AS total_sale_sum
 FROM {T('LC_7PercentChange')} t
 JOIN {T('SecuMain')} sm ON t.InnerCode = sm.InnerCode
+LEFT JOIN {T('LC_STIBOpTradInfo')} stib
+    ON stib.InnerCode = t.InnerCode
+    AND stib.TradingDay = t.TradingDay
+    AND stib.AbnormalType = t.AbnormalType
 LEFT JOIN {T('CT_SystemConst')} cst_stat
     ON cst_stat.DM = t.StatType AND cst_stat.LB = 1363
 LEFT JOIN {T('CT_SystemConst')} cst_inv
@@ -2858,13 +3217,17 @@ ORDER BY p.TradingDay, sm.SecuCode"""
 
 
 def _sql_stib_stock_adj_factor():
-    """科创板复权因子 (LC_STIBAdjustingFactor, 2019至今)。"""
+    """科创板复权因子 (LC_STIBAdjustingFactor, 2019至今)。
+    ⚠ 关键: STIB 表的 AdjustingFactor 是"精确复权因子" (单期常数),
+    主板 QT_StockAdjustFactor 的 AdjustingFactor 是"比例复权因子" (累计) — 同名异义.
+    为保证下游 close_price * adj_factor = 复权价 的口径与主板一致,
+    STIB 必须取 RatioAdjustingFactor (比例复权), 否则前后复权值会错乱."""
     return f"""
 SELECT
     sm.SecuCode AS secu_code,
     'SH' AS exchange,
     t.ExDiviDate AS ex_divi_date,
-    t.AdjustingFactor AS adj_factor
+    t.RatioAdjustingFactor AS adj_factor
 FROM {T('LC_STIBAdjustingFactor')} t
 JOIN {T('SecuMain')} sm ON t.InnerCode = sm.InnerCode
 ORDER BY sm.SecuCode, t.ExDiviDate"""
@@ -2898,28 +3261,10 @@ WHERE EXTRACT(YEAR FROM t.TradingDay) = :year
 ORDER BY sm.SecuCode, t.TradingDay"""
 
 
-def _sql_stib_fininfo(table_name: str) -> str:
-    """科创板三张财务报表通用 SQL。"""
-    return f"""
-SELECT sm.SecuCode, sm.SecuMarket, t.*
-FROM {T(table_name)} t
-JOIN {T('SecuMain')} sm ON t.CompanyCode = sm.CompanyCode
-WHERE sm.SecuMarket = 83
-  AND t.IfMerged = 1 AND t.IfAdjusted = 2
-  AND EXTRACT(YEAR FROM t.EndDate) = :year
-ORDER BY sm.SecuCode, t.EndDate"""
-
-
-def _sql_stib_fin_derived():
-    """科创板财务衍生报表 (LC_STIBDerivedData)。"""
-    return f"""
-SELECT sm.SecuCode, sm.SecuMarket, t.*
-FROM {T('LC_STIBDerivedData')} t
-JOIN {T('SecuMain')} sm ON t.CompanyCode = sm.CompanyCode
-WHERE sm.SecuMarket = 83
-  AND t.IfAdjusted = 2
-  AND EXTRACT(YEAR FROM t.EndDate) = :year
-ORDER BY sm.SecuCode, t.EndDate, t.InfoPublDate"""
+# NOTE: _sql_stib_fininfo / _sql_stib_fin_derived 已删除 (2026-05-18 重构):
+#   - fininfo (BS/IS/CF) 切换至 PIT_BalanceSheet/PIT_IncomeState/PIT_CashFlowState, 已含科创板
+#   - fin_derived → derived_pit, LC_FSDerivedData 为 Type B 跨市场表已含科创板
+# 详见 _sql_pit_fininfo / _sql_pit_q / _sql_pit_ttm / _sql_derived_pit / _sql_derived_ttm
 
 
 def _sql_stib_top10_shareholders():
@@ -2949,9 +3294,19 @@ SELECT
     t.PledgeInvolvedSum, t.FreezeInvolvedSum,
     t.ConnectionRelation
 FROM {T('LC_STIBMainSHList')} t
-JOIN {T('SecuMain')} sm ON t.CompanyCode = sm.CompanyCode
-WHERE sm.SecuMarket = 83
-  AND t.InfoTypeCode IN (1, 2)
+JOIN (
+    SELECT CompanyCode, SecuCode, SecuMarket
+    FROM (
+        SELECT CompanyCode, SecuCode, SecuMarket,
+               ROW_NUMBER() OVER (
+                   PARTITION BY CompanyCode
+                   ORDER BY NVL(ListedDate, DATE '9999-12-31') ASC, SecuCode ASC
+               ) rn
+        FROM {T('SecuMain')}
+        WHERE SecuMarket = 83
+    ) WHERE rn = 1
+) sm ON t.CompanyCode = sm.CompanyCode
+WHERE t.InfoTypeCode IN (1, 2)
   AND EXTRACT(YEAR FROM t.EndDate) = :year
 ORDER BY sm.SecuCode, t.EndDate, t.InfoTypeCode, t.SHSN"""
 
@@ -3134,12 +3489,12 @@ ORDER BY sm.SecuCode, t.EndDate, t.Classification, t.SerialNumber"""
 # =============================================================================
 DATASETS = {
     "stock_basic": {
-        "desc": "A股基本信息 (SecuMain + LC_StockArchives, 全量字段)",
+        "desc": "A股基本信息 (SecuMain + LC_StockArchives ∪ LC_STIBStockArchives, 主+科创板单一 parquet)",
         "type": "snapshot",
         "sql_fn": _sql_stock_basic,
         "path": "cn_eq_stock_basicinfo/all",
         "basicinfo": True,
-        "since_col": "sa.XGRQ",  # LC_StockArchives 行更新时间
+        "since_col": "b.xgrq",  # UNION 后 xgrq 列名 (主表 XGRQ + STIB UpdateTime 已对齐到 b.xgrq)
     },
     "fund_basic": {
         "desc": "公募基金基本信息 (MF_FundArchives, 全量字段)",
@@ -3155,44 +3510,82 @@ DATASETS = {
         "path": "cn_eq_index_basicinfo/all",
         "basicinfo": True,
     },
+    # ===== 财务报表 (PIT 量化版, 已含科创板, 替换 LC_*All 系列) =====
     "bs": {
-        "desc": "资产负债表 (LC_BalanceSheetAll + LC_STIBBalanceSheet, 239列)",
+        "desc": "资产负债表 PIT 量化版 (PIT_BalanceSheet, 224 列, 含科创板)",
         "type": "by_year",
-        "sql_fn": lambda: _sql_fininfo("LC_BalanceSheetAll"),
-        "stib_sql_fn": lambda: _sql_stib_fininfo("LC_STIBBalanceSheet"),
-        "path": "cn_eq_stock_fininfo/bs/MRQ/{year}",
+        "sql_fn": lambda: _sql_pit_fininfo("PIT_BalanceSheet"),
+        "path": "cn_eq_stock_fininfo/bs/pit/{year}",
         "fininfo": True,
-        "incr_pub_col": "t.InfoPublDate",  # 增量按披露日, 而非报告期 (含跨年披露)
+        "incr_pub_col": "t.InfoPublDate",
     },
     "is": {
-        "desc": "利润表 (LC_IncomeStatementAll + LC_STIBIncomeState, 175列)",
+        "desc": "利润表 PIT 量化版 (PIT_IncomeState, 123 列, 含科创板)",
         "type": "by_year",
-        "sql_fn": lambda: _sql_fininfo("LC_IncomeStatementAll"),
-        "stib_sql_fn": lambda: _sql_stib_fininfo("LC_STIBIncomeState"),
-        "path": "cn_eq_stock_fininfo/is/MRQ/{year}",
+        "sql_fn": lambda: _sql_pit_fininfo("PIT_IncomeState"),
+        "path": "cn_eq_stock_fininfo/is/pit/{year}",
         "fininfo": True,
         "incr_pub_col": "t.InfoPublDate",
     },
     "cf": {
-        "desc": "现金流量表 (LC_CashFlowStatementAll + LC_STIBCashFlowState, 182列)",
+        "desc": "现金流量表 PIT 量化版 (PIT_CashFlowState, 178 列, 含科创板)",
         "type": "by_year",
-        "sql_fn": lambda: _sql_fininfo("LC_CashFlowStatementAll"),
-        "stib_sql_fn": lambda: _sql_stib_fininfo("LC_STIBCashFlowState"),
-        "path": "cn_eq_stock_fininfo/cf/MRQ/{year}",
+        "sql_fn": lambda: _sql_pit_fininfo("PIT_CashFlowState"),
+        "path": "cn_eq_stock_fininfo/cf/pit/{year}",
         "fininfo": True,
         "incr_pub_col": "t.InfoPublDate",
     },
-    "fin_derived": {
-        "desc": "财务衍生报表数据 (LC_FSDerivedData + LC_STIBDerivedData, 59列)",
+    "is_q": {
+        "desc": "利润表 单季度 PIT 版 (PIT_QIncomeState, 120 列, 官方计算替代自算)",
         "type": "by_year",
-        "sql_fn": _sql_fin_derived,
-        "stib_sql_fn": _sql_stib_fin_derived,
-        "path": "cn_eq_stock_fininfo/fin_derived/{year}",
+        "sql_fn": lambda: _sql_pit_q("PIT_QIncomeState"),
+        "path": "cn_eq_stock_fininfo/is/q/{year}",
         "fininfo": True,
         "incr_pub_col": "t.InfoPublDate",
     },
+    "cf_q": {
+        "desc": "现金流量表 单季度 PIT 版 (PIT_QCashFlowState, 124 列, 官方计算)",
+        "type": "by_year",
+        "sql_fn": lambda: _sql_pit_q("PIT_QCashFlowState"),
+        "path": "cn_eq_stock_fininfo/cf/q/{year}",
+        "fininfo": True,
+        "incr_pub_col": "t.InfoPublDate",
+    },
+    "is_ttm": {
+        "desc": "利润表 TTM PIT 版 (PIT_IncomeStateTTM, 108 列, 官方计算)",
+        "type": "by_year",
+        "sql_fn": lambda: _sql_pit_ttm("PIT_IncomeStateTTM"),
+        "path": "cn_eq_stock_fininfo/is/ttm/{year}",
+        "fininfo": True,
+        "incr_pub_col": "t.InfoPublDate",
+    },
+    "cf_ttm": {
+        "desc": "现金流量表 TTM PIT 版 (PIT_CashFlowStateTTM, 119 列, 官方计算)",
+        "type": "by_year",
+        "sql_fn": lambda: _sql_pit_ttm("PIT_CashFlowStateTTM"),
+        "path": "cn_eq_stock_fininfo/cf/ttm/{year}",
+        "fininfo": True,
+        "incr_pub_col": "t.InfoPublDate",
+    },
+    "derived_pit": {
+        "desc": "财务衍生指标 PIT 版 (LC_FSDerivedData, FCFF/FCFE/EBIT/EBITDA, Type B 跨市场已含科创板)",
+        "type": "by_year",
+        "sql_fn": _sql_derived_pit,
+        "path": "cn_eq_stock_fininfo/derived/pit/{year}",
+        "fininfo": True,
+        "incr_pub_col": "t.InfoPublDate",
+    },
+    "derived_ttm": {
+        "desc": "财务 TTM 衍生指标 (FIN_TTMDerivative, 含科创板, 新接入)",
+        "type": "by_year",
+        "sql_fn": _sql_derived_ttm,
+        "path": "cn_eq_stock_fininfo/derived/ttm/{year}",
+        "fininfo": True,
+        "incr_pub_col": "t.InfoPublDate",
+    },
+    # ===== 财务报表附注 (8 表, 主+STIB 合并到本地单目录) =====
     "notes_bs": {
-        "desc": "资产负债表附注 (LC_BalanceSheetPSCN, 26列)",
+        "desc": "资产负债表附注 (LC_BalanceSheetPSCN + LC_STIBBalanceSheetPS)",
         "type": "by_year",
         "sql_fn": _sql_notes_bs,
         "path": "cn_eq_stock_fininfo/notes_bs/{year}",
@@ -3200,10 +3593,58 @@ DATASETS = {
         "incr_pub_col": "t.InfoPublDate",
     },
     "notes_is": {
-        "desc": "利润表附注 (LC_IncomeStatementPSCN, 17列)",
+        "desc": "利润表附注 (LC_IncomeStatementPSCN + LC_STIBIncomeStatePS)",
         "type": "by_year",
         "sql_fn": _sql_notes_is,
         "path": "cn_eq_stock_fininfo/notes_is/{year}",
+        "fininfo": True,
+        "incr_pub_col": "t.InfoPublDate",
+    },
+    "notes_fixed_assets": {
+        "desc": "固定资产折旧附注 (LC_FixedAssetsDepreciation + LC_STIBFixedIntAssets, 后者是固定+无形并表)",
+        "type": "by_year",
+        "sql_fn": _sql_notes_fixed_assets,
+        "path": "cn_eq_stock_fininfo/notes_fixed_assets/{year}",
+        "fininfo": True,
+        "incr_pub_col": "t.InfoPublDate",
+    },
+    "notes_intangible_assets": {
+        "desc": "无形资产附注 (LC_IntangibleAsset, STIB 已合并到 notes_fixed_assets)",
+        "type": "by_year",
+        "sql_fn": _sql_notes_intangible_assets,
+        "path": "cn_eq_stock_fininfo/notes_intangible_assets/{year}",
+        "fininfo": True,
+        "incr_pub_col": "t.InfoPublDate",
+    },
+    "notes_intangible_assets_new": {
+        "desc": "无形资产明细 新版 (LC_IntangibleAssetNew)",
+        "type": "by_year",
+        "sql_fn": _sql_notes_intangible_assets_new,
+        "path": "cn_eq_stock_fininfo/notes_intangible_assets_new/{year}",
+        "fininfo": True,
+        "incr_pub_col": "t.InfoPublDate",
+    },
+    "notes_int_assets_detail": {
+        "desc": "无形资产细项 (LC_IntAssetsDetail)",
+        "type": "by_year",
+        "sql_fn": _sql_notes_int_assets_detail,
+        "path": "cn_eq_stock_fininfo/notes_int_assets_detail/{year}",
+        "fininfo": True,
+        "incr_pub_col": "t.InfoPublDate",
+    },
+    "notes_other_assets": {
+        "desc": "其他资产附注 (LC_OtherAssets)",
+        "type": "by_year",
+        "sql_fn": _sql_notes_other_assets,
+        "path": "cn_eq_stock_fininfo/notes_other_assets/{year}",
+        "fininfo": True,
+        "incr_pub_col": "t.InfoPublDate",
+    },
+    "notes_financial_expense": {
+        "desc": "财务费用附注 (LC_FinancialExpense)",
+        "type": "by_year",
+        "sql_fn": _sql_notes_financial_expense,
+        "path": "cn_eq_stock_fininfo/notes_financial_expense/{year}",
         "fininfo": True,
         "incr_pub_col": "t.InfoPublDate",
     },
@@ -3713,30 +4154,23 @@ DATASETS = {
         "desc": "融资融券市场日度汇总 (MT_TradingStat, 全市场日度, 2010-03-31至今)",
         "type": "by_year",
         "sql_fn": _sql_margin_stat_1d,
-        "path": "cn_eq_margin_stat_1d/{year}",
+        "path": "cn_eq_stock_margin_stat_1d/{year}",
         "year_start": 2010,
     },
     "toplist_1d": {
         "desc": "龙虎榜营业部明细 (LC_7PercentChange, A股全市场, 日频, 1997至今)",
         "type": "by_year",
         "sql_fn": _sql_toplist_1d,
-        "path": "cn_eq_toplist_1d/{year}",
+        "path": "cn_eq_stock_toplist_1d/{year}",
         "year_start": 1997,
         "chunksize": 500000,
     },
-    "stib_toplist_1d": {
-        "desc": "科创板龙虎榜营业部明细 (LC_STIBOpTradInfo+Atta, 科创板 688xxx, 日频, 2019至今)",
-        "type": "by_year",
-        "sql_fn": _sql_stib_toplist_1d,
-        "path": "cn_eq_stib_toplist_1d/{year}",
-        "year_start": 2019,
-        "chunksize": 200000,
-    },
+    # stib_toplist_1d: 已合入 toplist_1d (LEFT JOIN LC_STIBOpTradInfo 增量字段)
     "blocktrade_1d": {
         "desc": "大宗交易成交明细 (LC_BlockTrading, A股全市场, 日频, 2002至今)",
         "type": "by_year",
         "sql_fn": _sql_blocktrade_1d,
-        "path": "cn_eq_blocktrade_1d/{year}",
+        "path": "cn_eq_stock_blocktrade_1d/{year}",
         "year_start": 2002,
     },
     # NOTE: toplist_attach (CS_StockFluctuAttach) PENDING — 表名未在 gild 字典 API 中定位

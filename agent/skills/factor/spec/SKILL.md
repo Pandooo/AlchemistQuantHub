@@ -31,10 +31,10 @@ SPEC.md 是 factor.py 的"合约文件" — **它的每个字段最终落地到 
 
 | SPEC 字段 | quant_core.factor 落点 | 校验脚本 |
 |---|---|---|
-| §2.1 header **factor_code / factor_name / author / version / category / market / frequency / description** | `BaseFactor.{factor_code/factor_name/...}` 8 个 class 字段 (`legacy.py`) | `validate_spec.py` 结构校验 + `validate_factor()` 代码校验 |
+| §2.1 header **factor_code / factor_name / author / version / category / market / frequency / description** | `BaseFactor.{factor_code/factor_name/...}` 8 个 class 字段 (`base.py`) | `validate_spec.py` 结构校验 + `validate_factor()` 代码校验 |
 | §2.6 周期参数 `BaseFactor.frequency` | `execute_factor` 内部 `_filter_rebal_dates` 自动过滤调仓日 (`execute.py`) | quant_core 内置 |
-| §5 数据合约的字段名 + matrix 名 | `Dependency(field, window)` (`legacy.py`) + `MatrixAdapter.get_matrix(matrix_name)` (`data.adapter`) | `validate_spec.py` matrix 引用存在性 |
-| §3 信号定义的公式 | `Factor.calc(self, data)` 实现 (calc 签名严格, `validators._validate_class` 检查) | `validate_factor()` |
+| §5 数据合约的字段名 + matrix 名 | `Dependency(field, window)` (`base.py`) + `MatrixAdapter.get_matrix(matrix_name)` (`data.adapter`) | `validate_spec.py` matrix 引用存在性 |
+| §3 信号定义的公式 | `Factor.calc(self, data)` 或 `calc(self, data, *, data_meta=None)` 实现 (签名由 `validators._validate_class` 检查; `data_meta` 含 `FieldMeta` resample 元信息) | `validate_factor()` |
 | §4 回测区间 + 预期 IC/IR/年化 | `FactorRunner.run(start, end, horizons, n_groups)` (`runner.py`) → `FactorResult` | `spec_diff.py` 与实测对比 |
 | §4.3 中间锚点 | `FactorResult.{ic, ir, groups, metrics}` 字段值 | **`align/scripts/spec_diff.py` 区间判定 (仅 align(full), construct 不验)** |
 | §6 前视清单 | `BaseFactor.calc` 内部 + `Dependency.window` lookback anchor 保证 | `validate_factor()` 代码合规 (AST 扫 .shift 负数 / bfill / merge) + backtest 业务嗅探 (单调性 / 极端 IC/Sharpe SUSPECT) |
@@ -164,7 +164,7 @@ SPEC 编写前, 必须判定因子的**架构路径**, 此判定决定 SPEC 结�
 - Task A: HIT → 写入 SPEC §5; PARTIAL → AskUser 确认补齐; MISS → AskUser 选源 → `/auto-data:{源}` 落数据 → 复验
 - Task C: ✅ → SPEC §5 末尾追加"语义验证记录"; ⚠️/❌ → AskUser: 改 SPEC §3 描述 vs 重 build matrix
 
-**Task C 历史教训**: analyst_forecast_bias 误把 gogoal `con_year=base_year` 当 FY0 (实际是 `con_year=con_date.year`), β 系数反向, 一直到 construct 才发现. 若 spec 阶段委派 Task C 抽 1 个 (stock, date) 样本对照, 一次即可定位.
+**Task C 价值**: 若 spec 阶段委派 Task C 抽 1 个 (stock, date) 样本对照字段语义, 可提前发现字段含义误读 (如 FY0/FY1 混淆、滚动窗口不一致), 避免到 construct/backtest 才暴露.
 
 **已知限制维护**: subagent 反馈某数据集缺预期字段/频率 → 在对应数据集 README "已知限制"章节追加一行.
 
@@ -322,7 +322,7 @@ SPEC §3 信号定义中, 凡涉及 "排序方向 / 分组顺序 / 取负号 / �
 - 收益对齐: T 月末信号 → T+1 月收益. 需 `returns.shift(-1)` 后 corr(signal, returns)
 ```
 
-**历史教训**: analyst_forecast_bias r1 SPEC §3.4 写 "组 0 = 因子最大", 实现用 pd.qcut 默认升序 → spread 算反 → 一直到 backtest 才发现。
+**注意**: SPEC 组方向声明必须在实现中显式处理, pd.qcut 默认升序与 "组 0 = 因子最大" 相反, 若不翻转会导致 spread 算反.
 
 ### §3.2 算子术语对齐 (强制)
 

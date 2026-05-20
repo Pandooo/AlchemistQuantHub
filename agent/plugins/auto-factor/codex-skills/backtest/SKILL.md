@@ -1,6 +1,6 @@
 ---
 name: backtest
-description: "因子回测工具。Phase A 因子值硬任务 (FactorRunner 跑 factor.py 所有 Factor 类 → rounds/r{N}/factors/) + Phase B 策略复现可选任务 (RQAlphaPlus 跑 strategy.py 所有策略 class → rounds/r{N}/strategies/). 触发词：/auto-factor:backtest、回测、跑因子"
+description: "因子回测工具。FactorRunner 跑 factor.py 所有 Factor 类 → rounds/r{N}/factors/ (score / ic / groups / 8 字段产物 + FACTOR_REPORT). 触发词：/auto-factor:backtest、回测、跑因子"
 ---
 
 # auto-factor:backtest

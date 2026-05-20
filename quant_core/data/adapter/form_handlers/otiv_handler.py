@@ -29,7 +29,7 @@ class OTIVHandler:
                 [date_col, symbol_col], keep="last"
             )
             wide = cleaned.pivot(index=date_col, columns=symbol_col, values=ind)
-            wide.index = pd.Index([str(v) for v in wide.index], name="date")
+            wide.index = pd.DatetimeIndex(pd.to_datetime(wide.index), name="date")
             wide.columns = pd.Index([str(v) for v in wide.columns], name="symbol")
             wide = wide.sort_index().sort_index(axis=1)
             out[ind] = wide.astype("float32")

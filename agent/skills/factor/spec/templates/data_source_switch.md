@@ -25,4 +25,4 @@
 
 切换数据源是 align 阶段差距归因的最大变量. 提前在 SPEC 显式列出差异, 让 backtest/align(full) 能直接 cross-reference, 不必从头猜测.
 
-历史案例: analyst_forecast_bias r1 切换 Wind→gogoal 时未填本表, align(full) 阶段才发现 75d ≠ 90d / 5/1 切换 ≠ 公告日切换 等差异, 多空年化与原文差 -62%.
+切换数据源时若不提前在 SPEC 列出差异, align(full) 阶段才会暴露窗口长度/切换时点等不一致, 导致结果与原文大幅偏离.

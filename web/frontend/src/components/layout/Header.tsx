@@ -11,8 +11,10 @@ const HEADER_HEIGHT = 48;
 const NAV_ITEMS = [
   { path: '/', label: '首页', exact: true },
   { path: '/platform', label: '平台' },
+  { path: '/data', label: '数据' },
   { path: '/factor', label: '因子' },
   { path: '/strategy', label: '策略' },
+  { path: '/alpha', label: 'Alpha' },
   { path: '/management', label: '管理' },
 ];
 

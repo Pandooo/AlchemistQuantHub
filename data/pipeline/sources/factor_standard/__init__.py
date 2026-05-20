@@ -6,6 +6,6 @@
 - 责任分离: standard skill 只管标准包文件 + 注册 registry; cache 第三层由 pipeline 落
 """
 
-from data.pipeline.sources.factor_standard.pipeline import FactorStandardPipeline
+from data.pipeline.sources.factor_standard.pipeline import FactorRunSpec, FactorStandardPipeline
 
-__all__ = ["FactorStandardPipeline"]
+__all__ = ["FactorRunSpec", "FactorStandardPipeline"]

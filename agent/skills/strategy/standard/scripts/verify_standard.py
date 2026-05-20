@@ -40,7 +40,7 @@ def check_p11(std_dir: Path) -> tuple[bool, str]:
     if hits:
         return False, f"P11 违规: {hits}"
     if "from quant_core.strategy" not in strategy_py:
-        return False, "strategy.py 未 import quant_core.strategy.* (StrategyBase / WeightFrame 等)"
+        return False, "strategy.py 未 import quant_core.strategy.* (StrategyBase 等)"
     return True, "P11 合规"
 
 

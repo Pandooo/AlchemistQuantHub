@@ -1,6 +1,6 @@
 import numpy as np
 
-from quant_core.factor.legacy import BaseFactor, Dependency
+from quant_core.factor import BaseFactor, Dependency
 
 MAT = "ricequant_cn_eq_stock_turnover_1d_today"
 

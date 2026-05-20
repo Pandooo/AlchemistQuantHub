@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""列出历史归档中需要补录 experience 的版本。"""
+"""列出 strategy/standard 中需要补录 experience 的版本。"""
 
 from __future__ import annotations
 
@@ -8,63 +8,62 @@ import json
 from pathlib import Path
 
 
-ROOT = Path(__file__).resolve().parents[3]
-ARCHIVE_DIR = ROOT / ".archive"
-INDEX_PATH = ARCHIVE_DIR / "index.yaml"
-EXP_DIR = ROOT / ".experience"
+ROOT = Path(__file__).resolve().parents[5]
+STRATEGY_STANDARD_DIR = ROOT / "strategy" / "standard"
+CATALOG_PATH = STRATEGY_STANDARD_DIR / "catalog.yaml"
+EXP_DIR = ROOT / ".data" / "experience"
 
 
-def load_index() -> dict:
+def load_catalog() -> dict:
     try:
         import yaml
     except Exception as exc:
         raise RuntimeError("缺少 PyYAML，无法读取 strategy/standard/catalog.yaml") from exc
 
-    if not INDEX_PATH.exists():
+    if not CATALOG_PATH.exists():
         return {"strategies": []}
 
-    data = yaml.safe_load(INDEX_PATH.read_text(encoding="utf-8")) or {}
+    data = yaml.safe_load(CATALOG_PATH.read_text(encoding="utf-8")) or {}
     if isinstance(data, dict):
         return data
     return {"strategies": []}
 
 
 def note_exists(strategy: str, version: str, user: str) -> bool:
-    """检查经验笔记是否存在（新结构路径）。"""
-    return (EXP_DIR / user / "strategies" / f"{strategy}_{version}.md").exists()
+    """检查经验笔记是否存在。"""
+    return (EXP_DIR / "strategy" / user / "strategies" / f"{strategy}_{version}.md").exists()
 
 
 def collect_targets(strategy_name: str | None, version: str | None, include_existing: bool, user: str = "panyue") -> list[dict]:
-    data = load_index()
+    data = load_catalog()
     items: list[dict] = []
     for entry in data.get("strategies", []):
         name = str(entry.get("name", ""))
         if strategy_name and name != strategy_name:
             continue
-        versions = entry.get("versions") or []
-        for v in versions:
-            ver = str(v.get("version", ""))
-            if not ver:
-                continue
-            if version and ver != version:
-                continue
-            exists = note_exists(name, ver, user)
-            if exists and not include_existing:
-                continue
-            items.append(
-                {
-                    "strategy": name,
-                    "version": ver,
-                    "status": "existing" if exists else "missing",
-                    "title": entry.get("title", ""),
-                    "archived_at": v.get("archived_at", ""),
-                }
-            )
+        ver = str(entry.get("version", ""))
+        if not ver:
+            continue
+        if version and ver != version:
+            continue
+        exists = note_exists(name, ver, user)
+        if exists and not include_existing:
+            continue
+        items.append(
+            {
+                "strategy": name,
+                "version": ver,
+                "status": "existing" if exists else "missing",
+                "strategy_code": entry.get("strategy_code", ""),
+                "category": entry.get("category", ""),
+                "standard_path": entry.get("standard_path", ""),
+            }
+        )
     return items
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="列出需要补录 experience 的归档版本。")
+    parser = argparse.ArgumentParser(description="列出需要补录 experience 的标准化策略版本。")
     parser.add_argument("--all", action="store_true", help="包含已有经验笔记的版本")
     parser.add_argument("--strategy", help="只查看指定策略")
     parser.add_argument("--version", help="只查看指定版本")
@@ -85,10 +84,10 @@ def main() -> int:
     print("=== experience 批量补录目标 ===\n")
     for item in targets:
         print(f"[{item['status']}] {item['strategy']} / {item['version']}")
-        if item["title"]:
-            print(f"  标题: {item['title']}")
-        if item["archived_at"]:
-            print(f"  归档日期: {item['archived_at']}")
+        if item["strategy_code"]:
+            print(f"  strategy_code: {item['strategy_code']}")
+        if item["standard_path"]:
+            print(f"  standard_path: {item['standard_path']}")
         print()
     return 0
 

@@ -182,7 +182,7 @@ def public_symbols(init_path: Path) -> set[str]:
 | `scripts/align.py` | 主入口 | §1 + §2 四项检查总编排 |
 | `scripts/check_tests.py` | align 内部 | §3.1 quant_core 单测 |
 | `scripts/check_standard_contracts.py` | align 内部 | §3.2 standard 契约测试 |
-| `scripts/check_cache_replay.py` | align 内部 | §3.3 cache 复算对比 |
+| `scripts/check_cache.py` | align 内部 | §3.3 cache 复算对比 |
 | `scripts/check_interfaces.py` | align 内部 | §3.4 Public Interfaces ast diff |
 
 ---

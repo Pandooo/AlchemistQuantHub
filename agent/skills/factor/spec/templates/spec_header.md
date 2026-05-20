@@ -31,7 +31,7 @@
 
 - `factor_name_snake` (目录名 + SPEC 文件名) 用 snake_case 全小写
 - `factor_code` (BaseFactor 字段) 用 UPPER_SNAKE_CASE — 二者派生关系: `factor_code = factor_name_snake.upper()`
-- 例: 目录 `factor/research/panyue/analyst_forecast_bias/` ↔ `factor_code = "ANALYST_FORECAST_BIAS"`
+- 例: 目录 `factor/research/panyue/my_factor/` ↔ `factor_code = "MY_FACTOR"`
 
 ## 单因子 vs 多因子
 

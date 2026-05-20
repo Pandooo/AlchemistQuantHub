@@ -48,9 +48,9 @@ data_env:
 
 | 路径 | 适用场景 | 上游 |
 |------|---------|------|
-| **research_replication** | 研报复现因子, 走完整 4 步流水线 | spec → construct → backtest (无 SUSPECT) → align (全 PASS) |
+| **research_replication** | 研报复现因子, 走完整 4 步流水线 | spec → construct → backtest → align (全 PASS) |
 | **matrix_derived** | 基于 matrix 字段直接公式衍生, 无研报对齐需求 | matrix 字段就绪 (经 `auto-data:matrix-build`) |
-| **self_built** | 自研因子, 无外部研报锚点 | spec → construct → backtest (无 SUSPECT) |
+| **self_built** | 自研因子, 无外部研报锚点 | spec → construct → backtest |
 
 ---
 
@@ -59,14 +59,14 @@ data_env:
 ### 2.1 通用前置 (双路径都需)
 
 - ✅ `FactorRegistry().discover()` 能动态发现该因子 (research_replication/self_built) 或用户提供因子简短意图 (matrix_derived)
-- ✅ `factor.py` 实现了 `quant_core.factor.BaseFactor` 子类 + `dependencies` 元组 + `calc(self, data)` 方法 (legacy 导入兼容旧包)
+- ✅ `factor.py` 实现了 `quant_core.factor.BaseFactor` 子类 + `dependencies` 元组 + `calc(self, data)` 或 `calc(self, data, *, data_meta=None)` 方法 (base 导入兼容旧包)
 - ✅ matrix 数据就绪 — 主 agent 调 `MatrixCatalog.get_by_field()` 验通过 (大批量需求可委派 auto-data-ops 做 read-only 盘点), 所有 `dependencies` 字段都能从 `MatrixAdapter` 加载
 - ✅ `quant_core.factor.dependency_graph.FactorDependencyGraph` 校验通过 (无自环 / 循环 / 输出冲突)
 
 ### 2.2 research_replication 额外前置
 
 - ✅ `rounds/r{N}/BACKTEST_REPORT.md` 存在 + `_metadata.json.phases.backtest_factors = "done"`
-- ✅ `rounds/r{N}/BACKTEST_REPORT.md` 业务嗅探节无 SUSPECT (或用户授权覆盖, 标注 `audit_status: suspect_overridden`)
+- ✅ `rounds/r{N}/BACKTEST_REPORT.md` 因子结果无严重异常
 - ✅ `rounds/r{N}/ALIGN_REPORT.md` 存在 (有研报来源时) + `phases.align_full = "done"` (差距 < 5%)
 
 ### 2.3 matrix_derived 额外前置
@@ -81,7 +81,7 @@ data_env:
 |------|------|
 | matrix 字段缺失 | `/auto-data:matrix-build` 先转换 |
 | backtest 未跑 (research_replication) | 拒绝标准化, 路由 `/auto-factor:backtest` |
-| backtest_suspect 触发 (research_replication) | AskUserQuestion: 修代码 / 排查 quant_core 上游 / 显式覆盖 (标注 audit_status: suspect_overridden) |
+| backtest 结果异常 (research_replication) | AskUserQuestion: 修代码 / 排查数据上游 / 用户确认接受 |
 | align 差距 > 5% (research_replication) | 拒绝, 路由 `/auto-factor:align(full)` 复审 |
 
 **★ 字段缺失判断硬约束**: 通用规则见 `CLAUDE.md` "数据使用流程 → ★ raw 字段判断硬约束". 在判定 "matrix 无法构建" 前**必须**先扫 `.data/raw/<source>/FIELD_INDEX.md`, 单表无 ≠ 全库无 (主表 mean + 衍生表 std/dev 分立设计).
@@ -94,7 +94,7 @@ standard 因子保留当前版本化结构: `factor/standard/<style>/<factor_cod
 
 **路径命名约定**:
 - `<style>`: Barra 风格 (见 §3.0), 全小写
-- `<factor_code_lower>`: factor_code 全小写 (避免 macOS APFS case-insensitive 冲突); factor_code 类属性仍是大写 (`ANALYST_FORECAST_BIAS`), 仅文件系统路径用小写 (`analyst_forecast_bias`)
+- `<factor_code_lower>`: factor_code 全小写 (避免 macOS APFS case-insensitive 冲突); factor_code 类属性仍是大写 (`MY_FACTOR`), 仅文件系统路径用小写 (`my_factor`)
 
 ### §3.0 ★ Barra 风格分类机制
 
@@ -105,7 +105,7 @@ standardize.py 自动调 `classify_by_barra.py` 计算因子在 10 个 Barra 风
 | 1 | 跑 FactorRunner 落 cache (`.data/cache/factor/<style>/<factor_code_lower>/score.parquet`) |
 | 2 | 对 `_tags_schema.yaml` 中每个 Barra 风格的 reference 计算 IC |
 | 3 | 主分类判定 (`primary_style_min_ic=0.15` 单一暴露; `multi_style_threshold=0.10` 多风格混合) |
-| 4 | 单一显著 → 自动归类 (e.g. analyst_forecast_bias IC sentiment=0.51 → sentiment) |
+| 4 | 单一显著 → 自动归类 (e.g. 某因子 IC sentiment=0.51 → sentiment) |
 | 5 | 多风格混合 / 无显著 → AskUser 结合经济学语义判断 |
 | 6 | **禁止默认 other** — only 当所有 \|IC\| < 0.05 且语义不属任一风格时 |
 
@@ -172,7 +172,7 @@ standard 用户查 SPEC: 通过 catalog.yaml → research_path → SPEC.md 反�
   "source_path": "factor/research/<user>/<name>/",
   "upstream_factor_codes": ["<UPSTREAM_FC>"],
   "matrix_inputs": ["<matrix_name>"],
-  "audit_status": "passed | suspect_overridden",
+  "audit_status": "passed | below_anchor_overridden",
   "updated_at": "<ISO datetime>"
 }
 ```
@@ -434,6 +434,54 @@ gateway cron (每日 21:00)
 
 ---
 
+## §7.5 matrix 事实回写 (★ standard 阶段专属步骤)
+
+### 7.5.1 为什么在 standard 时机做
+
+因子复现过程 (r1 → r{N}) 会通过 SPEC §5 数据合约 / ALIGN_REPORT [DATA] 归因 / Task C subagent 验证, **沉淀出可上升为 matrix 级的"通用事实"**:
+
+- 数据约定 (positive): bar 时间戳约定 / 字段单位 / 切片维度语义 (e.g. `con_year=base_year` 含义) / 复权口径
+- 数据限制 (negative): 不能跨午休 rolling / NaN 不参与 / 衍生字段精度损失 / 历史回填限制 / sparse_ffill 边界
+
+这些事实**在 r1 / r2 早期可能翻盘**, 但因子达 standard 时已被多轮 align 交叉验证, 适合此时上升为 matrix 元数据 (供后续因子复用)。
+
+### 7.5.2 执行步骤
+
+standardize.py 完稿、verify_standard.py PASS 后, 主 agent 显式做一次 **事实抽取 review** (脚本不自动做, 避免主观抽取错误):
+
+1. **来源材料** (主 agent 通读):
+   - `factor/research/{user}/{name}/SPEC.md` §5 数据合约 + §3.X 公式描述中的隐式语义
+   - 所有轮次的 `rounds/r*/ALIGN_REPORT.md` §3.2 数据合约复审 + [DATA] 归因
+   - 任何 Task C subagent 验证笔记 (如有)
+
+2. **抽取**: 主 agent 把"事实"分两类:
+
+   | 类型 | 抽取标准 | 沉淀目的 |
+   |------|---------|---------|
+   | **通用事实 (matrix-level)** | 不依赖本因子, 对该 matrix 任何消费者都成立 | 写入 matrix `.md` |
+   | **因子特定假设 (factor-level)** | 仅在本因子 SPEC 语境下成立 (e.g. 容忍 ±X% / 仅做 m=60 窗口测试) | 留 SPEC, 不上升 |
+
+3. **AskUser 确认**: 每条候选通用事实, 用 AskUserQuestion 询问是否上升为 matrix 级 (避免主观误判)。模板:
+
+   > "[matrix={matrix_name}] 候选事实: {one_line_fact}; 来源: {SPEC §X / ALIGN_REPORT r{N} §Y / Task C}。建议 (a) 上升为 matrix `.md` 的「已知约定/已知限制」章节 / (b) 留在 SPEC / (c) 跳过 (不重要)"
+
+4. **写入**: 用户选 (a) 后, Edit matrix `.md` (`.data/matrix/{matrix_name}.md`):
+   - 章节: `## 已知约定` (positive 语义) + `## 已知限制` (negative 提醒)
+   - 来源标注格式: `[来源: factor/standard/{cat}/{name}/v{N}, {date}]`
+   - 多因子贡献时**追加而非覆盖** (同一事实多次贡献 → 合并 + 标注多源)
+
+### 7.5.3 范围约束
+
+- ★ **只回写有"复用价值"的事实**: 即"下一个消费该 matrix 的因子会受益"
+- 不回写: 因子私有调参 / 单测假设 / 临时占位
+- 不回写: SPEC §0 (来源摘录) / SPEC §3 (公式实现) — 这些是因子领域而非 matrix 领域
+
+### 7.5.4 历史教训 (作为本步骤的反面验证)
+
+- UMR2.0 r3 阶段 Task C 验证了 `manual_cn_eq_stock_quote_1m_*` 的 bar 时间戳=开始时刻 + 上下午分段聚合, 这两条是**通用 matrix 事实**, 应在 standard 阶段写入该 matrix `.md` 供后续 1min 因子复用 — 否则下一个因子开发者会从零重新验证
+
+---
+
 ## §8 验证与编目 (verify_standard.py 契约检查)
 
 ```bash
@@ -443,7 +491,7 @@ gateway cron (每日 21:00)
 | # | 检查项 | PASS 标准 | FAIL 处理 |
 |---|--------|----------|---------|
 | 1 | 2 必需文件齐 | factor.py + MANIFEST.json | 拒绝标准化, 让 standardize.py 重跑 |
-| 2 | factor.py P11 合规 | import 通过 `quant_core.factor` / legacy 兼容入口 | grep 外部业务仓库字眼, 命中 raise |
+| 2 | factor.py P11 合规 | import 通过 `quant_core.factor` / `quant_core.factor.base` 兼容入口 | grep 外部业务仓库字眼, 命中 raise |
 | 3 | MANIFEST 结构完整 | 必含 factor_code / origin / category / matrix_inputs / audit_status | jsonschema 校验 |
 | 4 | MANIFEST sha256 (可选) | 当前 MANIFEST 无 files 时跳过; 若声明 files 则校验 sha256 | 修正 MANIFEST |
 | 5 | incremental_ready | BaseFactor 范式或老环境变量范式 | 修 factor.py |
@@ -483,17 +531,82 @@ factors:
 | `incremental_ready=false` (§6.2) | AskUser: 自动改 factor.py 加环境变量 vs 用户手工修 |
 | 已有同 factor_code 的 v{N} (升级场景) | AskUser: bump major (重大改动) / minor (公式微调) / patch (修 bug) |
 | category / style 推断不确定 | AskUser: 列候选让用户选 |
-| audit_status: suspect_overridden | 标注 + 提示 "业务嗅探 SUSPECT 已显式覆盖, 慎用" |
+| audit_status: below_anchor_overridden | 标注 + 提示 "锚点偏差已用户确认接受" |
 | FactorDependencyGraph 报循环 / 输出冲突 | 拒绝, 让用户重设计后重跑 |
+
+---
+
+## §9.5 matrix 事实回写 (★ standard 阶段专有, 强制评估)
+
+### 9.5.1 时机
+
+`verify_standard.py` PASS 后、§10 路由询问前, 必须评估本次因子是否产生**通用 matrix 事实** (matrix 元数据级别的新约定/限制), 上升回写到 `.data/matrix/<matrix_name>.md` 而不是只留在因子 SPEC 局部.
+
+### 9.5.2 为什么 standard 阶段做 (而非 spec / construct / backtest)
+
+- **事实已稳定**: 因子已达复现极限, 经历 r1→r{N} 多轮交叉验证, 不会再翻盘
+- **agent 已综合**: 主 agent 已 review SPEC §5 数据合约 + 所有 ALIGN_REPORT [DATA] 归因 + Task C 验证结果, 能区分"通用事实 (matrix 语义)" 与 "因子特定假设 (留 SPEC)"
+- **避免污染**: spec/construct/backtest 阶段事实仍可能修正, 回写过早会污染 matrix 元数据 (下个因子被误导)
+
+### 9.5.3 候选事实抽取来源
+
+| 来源 | 抽取重点 |
+|---|---|
+| **Task C 验证结果** (subagent 派出过的) | 任何"matrix 字段语义" 级别的验证 (e.g. 1min bar=开始时刻 / 上下午分段 / NaN 处理约定) — 必上升 |
+| **SPEC §5 数据合约** 中的"切片字段"补充说明 (e.g. `con_year=base_year`) | 该字段语义是否多因子都会用到? 是 → 上升 |
+| **ALIGN_REPORT [DATA] 归因** (r1~r{N} 累计) | 数据源口径差异 (e.g. gild 大单阈值 30-100w vs wind 20-100w / ricequant symbol 后缀) — 应作"已知限制"上升 |
+| **factor.py 关键代码注释** | `# adj_factor 必复权 / # symbol strip suffix / # session split` 这种"踩坑后写的注释" — 应作"使用约束"上升 |
+
+### 9.5.4 写入位置
+
+修改 `.data/matrix/<matrix_name>.md` (4 节强制结构) 的第 4 节"使用限制"扩为两栏:
+
+```markdown
+## 4. 使用限制
+
+### 已知约定 (positive — 字段语义/数据组织约定)
+- [来源: factor/standard/other/umr_composite/v1, 2026-05-17] 1min bar 时间戳 = bar 开始时刻 (9:30 bar 覆盖 [9:30, 9:31))
+- [来源: ...] 9:30 bar 已合并集合竞价成交量, 总 bar 数 241/日 (9:30-11:30 共 121 + 13:01-15:00 共 120)
+- ...
+
+### 已知限制 (negative — 消费时不能做的事)
+- [来源: factor/standard/other/umr_composite/v1, 2026-05-17] 聚合 5min/10min 时不能直接 rolling 全天, 必须上下午分段 (午休 11:30-13:01 中断); 下午起算 13:01 (非 13:00)
+- [来源: ...] 该 matrix 按年分块, 跨年读取需手动拼接 (FactorRunner Dependency intraday_1min=True 自动处理 glob)
+- ...
+```
+
+**字段说明**:
+- 每条事实标 `[来源: factor/standard/<cat>/<name>/v{N}, YYYY-MM-DD]` — 可追溯
+- 多个因子贡献同一事实 → 追加来源不覆盖 (累加历史贡献者)
+- 后续因子若**否定**老事实 → 在该行追加 `[修正 by ...: 实际为 X]` 而非删除老条目
+
+### 9.5.5 执行协议
+
+主 agent 在 §9.5 评估时:
+
+1. **抽取候选事实清单** (从 4 个来源 grep + 综合, 输出 markdown 待选项列表)
+2. **AskUserQuestion 逐条裁决**: "本条事实是否上升为 matrix `<name>` 级? 是/否/降级到 SPEC"
+   - 是 → Edit 对应 matrix .md
+   - 否 → 留在 SPEC, 不动 matrix
+   - 降级 → 已在 SPEC, 无需操作
+3. **批量评估**: 若候选 ≥ 5 条, 走"一次性 AskUser 多选"减少打断
+4. **0 候选**: 跳过, 直接进 §10
+
+### 9.5.6 边界 (不做事)
+
+- 不写"因子特定假设" (e.g. UMR_COMPOSITE 自己用 d=10 / m=60) — 这只对本因子有意义
+- 不重写 matrix 的现有 1-3 节 (来源/字段表/分区方式) — 那是 matrix-build skill 维护的
+- 不主动修 matrix .md 的其他字段 — 仅 append 第 4 节"使用限制"两栏
 
 ---
 
 ## §10 下一步路由 (旁路由并行触发)
 
-标准化完成 (`verify_standard.py` PASS) 后, 立即用 AskUserQuestion 询问:
+标准化完成 (`verify_standard.py` PASS) + §9.5 matrix 事实回写评估完后, 立即用 AskUserQuestion 询问:
 
 ```
 标准化完成. v{N} 已落 factor/standard/<cat>/<name>/.
+matrix 事实回写 (§9.5): N 条候选 → M 条已 append 到 matrix .md
 后续两条旁路由可并行进行:
 
 [1] 经验沉淀 — 把本次研究/标准化的成功/失败/理论经验写入 .data/experience/factor/{user}/
@@ -511,7 +624,7 @@ C) 选择性执行 (请指定)
 D) 全部跳过
 ```
 
-> **禁止**: standardize.py 完成后直接结束对话. 必须引导用户走两条旁路由.
+> **禁止**: standardize.py 完成后跳过 §9.5 matrix 事实回写直接路由 §10 旁路由. 必须评估并打印结果 (无候选也要打印 "§9.5: 0 候选, 跳过").
 
 ---
 
@@ -541,6 +654,6 @@ D) 全部跳过
 - ❌ **factor_code 与 matrix 名冲突** (FactorRegistry.assert_no_matrix_collision 校验)
 - ❌ **同 source 内 factor_code 重复** (FactorRegistry.discover 校验)
 - ❌ **standard 目录放 SPEC.md / tags.yaml / metrics.json / tests/** (元信息统一收编到 MANIFEST.json, 详细产物落 cache)
-- ❌ **backtest_suspect 触发 + research_replication 路径强行标准化** (必须用户授权 audit_status: suspect_overridden)
+- ❌ **backtest 结果严重异常 + research_replication 路径强行标准化** (必须用户确认 audit_status: below_anchor_overridden)
 - ❌ **incremental_ready=false 因子无人工授权直接入管线** (会被 cron 反复跑空)
 - ❌ **跳过两条旁路由** (experience / ops 必须 AskUserQuestion 引导)

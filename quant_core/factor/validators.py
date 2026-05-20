@@ -5,13 +5,14 @@
 - 禁用系统调用 (system / popen)
 - ★ AST 扫描禁止前视调用 (.shift(<负数>) — calc 内偷窥未来)
 - 元信息完整性 (factor_code / name / author / version / category / market / frequency / description)
-- calc 签名严格为 calc(self, data); 返回值必须是 pd.Series (运行期由 execute_factor 强制, 这里静态扫常见违规)
+- calc 签名: calc(self, data) 或 calc(self, data, *, data_meta=None); 返回值必须是 pd.Series (运行期由 execute_factor 强制, 这里静态扫常见违规)
 
 接入 factor-construct / factor-standard skill 的 AST 静态合规检查.
 
 ★ 安全模型补充 (1.0.0a10):
-- BaseFactor.calc(data) 必返 pd.Series. 返 DataFrame / 其他类型在 execute_factor 阶段抛 TypeError.
+- BaseFactor.calc(data, *, data_meta=None) 必返 pd.Series. 返 DataFrame / 其他类型在 execute_factor 阶段抛 TypeError.
 - calc(data) 拿到的 data[field] 是已切片到 [T-window+1, T] 的 DataFrame, 物理上不含未来数据.
+- data_meta (可选) 由 execute_factor 自动收集, 含各字段 resample 前的原始频率/index (FieldMeta).
 - 但若 calc 内部仍调 `.shift(-N)`, 在 window 长度 > N 时会把 window 内的"近端"值挪到"远端" — 这是误用而非前视, 但容易导致行为异常, 这里静态告警.
 """
 
@@ -20,7 +21,7 @@ from __future__ import annotations
 import ast
 import inspect
 
-from quant_core.factor.legacy import BaseFactor
+from quant_core.factor.base import BaseFactor
 
 
 REQUIRED_FIELDS = (
@@ -195,6 +196,6 @@ def _validate_class(factor_cls: type[BaseFactor]) -> list[str]:
         errors.append("缺少 calc() 方法")
     else:
         parameters = list(inspect.signature(calc).parameters)
-        if parameters != ["self", "data"]:
-            errors.append("calc() 必须定义为 calc(self, data)")
+        if parameters not in (["self", "data"], ["self", "data", "data_meta"]):
+            errors.append("calc() 必须定义为 calc(self, data) 或 calc(self, data, *, data_meta=None)")
     return errors

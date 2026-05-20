@@ -24,6 +24,7 @@ from quant_core.data.adapter.md_generator import (
     SourceInfo,
 )
 from quant_core.data.adapter.raw_to_matrix import convert as raw_to_matrix
+from quant_core.data.adapter.symbol_normalize import normalize_symbol
 from quant_core.data.adapter.time_consistency import ConsistencyReport, check as check_consistency
 
 __all__ = [
@@ -37,6 +38,7 @@ __all__ = [
     "Limits",
     "AlternativeRefs",
     "raw_to_matrix",
+    "normalize_symbol",
     "check_consistency",
     "ConsistencyReport",
     "rebuild_catalog",

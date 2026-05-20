@@ -1,10 +1,11 @@
 """factor router — 因子页 API
 
-读取真实平台数据: catalog.yaml + factor.py + operators/*.md + matrix/*.parquet
+读取真实平台数据: catalog.yaml + factor.py + operators/*.md + matrix/*.parquet + research/
 """
 from __future__ import annotations
 
 import re
+from datetime import datetime
 from pathlib import Path
 
 from fastapi import APIRouter
@@ -14,6 +15,7 @@ router = APIRouter(tags=["factor"])
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 STANDARD_DIR = PROJECT_ROOT / "factor" / "standard"
 CATALOG_PATH = STANDARD_DIR / "catalog.yaml"
+RESEARCH_DIR = PROJECT_ROOT / "factor" / "research"
 OPERATORS_DIR = PROJECT_ROOT / "quant_core" / "factor" / "ops" / "operators"
 MATRIX_DIR = PROJECT_ROOT / ".data" / "matrix"
 
@@ -138,6 +140,225 @@ async def test_config():
     if config_path.exists():
         return json.loads(config_path.read_text(encoding="utf-8"))
     return {"error": "config not found"}
+
+
+def _mtime_str(p: Path) -> str:
+    try:
+        return datetime.fromtimestamp(p.stat().st_mtime).strftime("%Y-%m-%d")
+    except OSError:
+        return ""
+
+
+def _parse_factor_spec_header(spec_path: Path) -> dict:
+    info: dict = {
+        "title": "", "factor_code": "", "factor_name": "",
+        "category": "", "style": "", "frequency": "", "source": "",
+    }
+    if not spec_path.exists():
+        return info
+    text = spec_path.read_text(encoding="utf-8")
+
+    for key, pattern in [
+        ("title", r"^#\s+(.+?)(?:\n|$)"),
+        ("factor_code", r"\*\*factor_code\*\*:\s*`([^`]+)`"),
+        ("factor_name", r"\*\*factor_name\*\*:\s*`([^`]+)`"),
+        ("category", r"\*\*category\*\*:\s*`([^`]+)`"),
+        ("frequency", r"\*\*frequency\*\*:\s*`([^`]+)`"),
+        ("source", r"\*\*来源报告\*\*:\s*`([^`]+)`"),
+    ]:
+        m = re.search(pattern, text, re.MULTILINE)
+        if m:
+            info[key] = m.group(1).strip()
+
+    if not info["style"]:
+        info["style"] = info["category"]
+
+    return info
+
+
+def _scan_research_factors() -> list[dict]:
+    items = []
+    if not RESEARCH_DIR.exists():
+        return items
+
+    for user_dir in sorted(RESEARCH_DIR.iterdir()):
+        if not user_dir.is_dir() or user_dir.name.startswith("."):
+            continue
+        user = user_dir.name
+        for factor_dir in sorted(user_dir.iterdir()):
+            if not factor_dir.is_dir() or factor_dir.name.startswith("."):
+                continue
+            name = factor_dir.name
+            spec_path = factor_dir / "SPEC.md"
+            align_path = factor_dir / "ALIGN_REPORT.md"
+            factor_py = factor_dir / "exploration" / "factor.py"
+
+            spec_info = _parse_factor_spec_header(spec_path)
+
+            rounds_dir = factor_dir / "rounds"
+            round_count = 0
+            if rounds_dir.exists():
+                round_count = sum(1 for rd in rounds_dir.iterdir() if rd.is_dir() and rd.name.startswith("r"))
+
+            phase = "spec"
+            if round_count > 0:
+                phase = "backtest"
+            elif factor_py.exists():
+                phase = "construct"
+            if align_path.exists():
+                phase = "align"
+
+            merged = {**spec_info}
+            merged.update({
+                "name": name,
+                "user": user,
+                "path": str(factor_dir.relative_to(PROJECT_ROOT)),
+                "has_spec": spec_path.exists(),
+                "has_align": align_path.exists(),
+                "has_code": factor_py.exists(),
+                "phase": phase,
+                "round_count": round_count,
+                "mtime": _mtime_str(factor_dir),
+            })
+            items.append(merged)
+
+    return items
+
+
+@router.get("/research")
+async def research():
+    """Scan factor/research/ for all research factors."""
+    items = _scan_research_factors()
+    return {"items": items, "total": len(items)}
+
+
+@router.get("/research-detail/{factor_name}")
+async def research_detail(factor_name: str):
+    """Return research factor detail: SPEC + code + align."""
+    items = _scan_research_factors()
+    match = next((f for f in items if f["name"] == factor_name), None)
+    if not match:
+        return {"error": "not found", "factor_name": factor_name}
+
+    factor_path = PROJECT_ROOT / match["path"]
+    spec = ""
+    code = ""
+    align = ""
+    spec_path = factor_path / "SPEC.md"
+    if spec_path.exists():
+        spec = spec_path.read_text(encoding="utf-8")
+    code_path = factor_path / "exploration" / "factor.py"
+    if code_path.exists():
+        code = code_path.read_text(encoding="utf-8")
+    align_path = factor_path / "ALIGN_REPORT.md"
+    if align_path.exists():
+        align = align_path.read_text(encoding="utf-8")
+
+    return {**match, "spec": spec, "code": code, "align": align}
+
+
+@router.get("/research-rounds/{factor_name}")
+async def research_rounds(factor_name: str):
+    """List rounds for a research factor with directory tree."""
+    items = _scan_research_factors()
+    match = next((f for f in items if f["name"] == factor_name), None)
+    if not match:
+        return {"error": "not found", "rounds": []}
+
+    rounds_dir = PROJECT_ROOT / match["path"] / "rounds"
+    if not rounds_dir.exists():
+        return {"rounds": [], "total": 0}
+
+    rounds = []
+    for rd in sorted(rounds_dir.iterdir(), key=lambda p: p.name):
+        if not rd.is_dir() or not rd.name.startswith("r"):
+            continue
+        tree = _build_dir_tree(rd, rd)
+        rounds.append({
+            "round": rd.name,
+            "files": tree,
+        })
+
+    return {"rounds": rounds, "total": len(rounds)}
+
+
+@router.get("/research-file/{factor_name}")
+async def research_file(factor_name: str, path: str = ""):
+    """Read a file from a research factor's rounds directory."""
+    items = _scan_research_factors()
+    match = next((f for f in items if f["name"] == factor_name), None)
+    if not match or not path:
+        return {"error": "not found"}
+
+    file_path = PROJECT_ROOT / match["path"] / path
+
+    if not file_path.exists() or not file_path.is_file():
+        return {"error": "file not found", "path": path}
+
+    resolved = file_path.resolve()
+    base = (PROJECT_ROOT / match["path"]).resolve()
+    if not str(resolved).startswith(str(base)):
+        return {"error": "access denied"}
+
+    return _read_file_preview(file_path, path)
+
+
+_TREE_ALLOWED_SUFFIXES = {".md", ".py", ".csv", ".png", ".json", ".yaml", ".yml", ".txt"}
+
+
+def _build_dir_tree(root: Path, current: Path) -> list[dict]:
+    items = []
+    for entry in sorted(current.iterdir(), key=lambda p: (not p.is_dir(), p.name)):
+        if entry.name.startswith(".") or entry.name == "__pycache__":
+            continue
+        rel = str(entry.relative_to(root))
+        if entry.is_dir():
+            children = _build_dir_tree(root, entry)
+            if children:
+                items.append({"name": entry.name, "type": "dir", "path": rel, "children": children})
+        else:
+            if entry.suffix.lower() not in _TREE_ALLOWED_SUFFIXES:
+                continue
+            size_kb = round(entry.stat().st_size / 1024, 1)
+            items.append({"name": entry.name, "type": "file", "path": rel, "size_kb": size_kb})
+    return items
+
+
+def _read_file_preview(file_path: Path, rel_path: str) -> dict:
+    suffix = file_path.suffix.lower()
+    size_kb = round(file_path.stat().st_size / 1024, 1)
+    base = {"name": file_path.name, "path": rel_path, "size_kb": size_kb, "suffix": suffix}
+
+    if suffix in (".md", ".txt", ".yaml", ".yml"):
+        content = file_path.read_text(encoding="utf-8", errors="replace")
+        return {**base, "content_type": "text", "content": content}
+
+    if suffix == ".json":
+        content = file_path.read_text(encoding="utf-8", errors="replace")
+        return {**base, "content_type": "json", "content": content}
+
+    if suffix == ".csv":
+        lines = file_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        preview = "\n".join(lines[:50])
+        return {**base, "content_type": "csv", "content": preview, "total_lines": len(lines)}
+
+    if suffix == ".parquet":
+        try:
+            import pyarrow.parquet as pq
+            meta = pq.read_metadata(file_path)
+            return {
+                **base, "content_type": "parquet",
+                "rows": meta.num_rows, "cols": meta.num_columns,
+                "content": f"Parquet: {meta.num_rows} rows × {meta.num_columns} cols\nSize: {size_kb} KB",
+            }
+        except Exception as e:
+            return {**base, "content_type": "parquet", "content": f"无法读取: {e}"}
+
+    if suffix in (".py",):
+        content = file_path.read_text(encoding="utf-8", errors="replace")
+        return {**base, "content_type": "code", "content": content}
+
+    return {**base, "content_type": "binary", "content": f"二进制文件 ({size_kb} KB)"}
 
 
 @router.get("/operators")

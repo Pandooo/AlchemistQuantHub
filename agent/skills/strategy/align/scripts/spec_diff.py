@@ -103,34 +103,86 @@ def extract_spec_expectations(spec_md: str) -> dict[str, tuple[float, float]]:
     return expects
 
 
+_POOL_HEADER_KEYWORDS = {"池", "pool", "universe", "样本池", "股票池"}
+
+# 标准汇总表表头 (align/templates/intermediate_anchors.md 定义)
+_STD_HEADER = ("锚点id", "指标", "池", "日期", "值", "单位", "出处")
+
+
+def _is_standard_header(cells: list[str]) -> bool:
+    """检测表头是否匹配标准列序 (大小写不敏感, 容忍空格)."""
+    if len(cells) < len(_STD_HEADER):
+        return False
+    normalized = [c.strip().lower().replace(" ", "") for c in cells[:len(_STD_HEADER)]]
+    return tuple(normalized) == _STD_HEADER
+
+
 def extract_intermediate_anchors(spec_md: str) -> list[dict]:
     """从 SPEC §4.3 中间锚点 markdown 表提取锚点 list.
 
-    期望表头至少含: 锚点(label) / 原文值(value_str) / [可选 单位/来源].
+    优先匹配标准汇总表 (固定列序 | 锚点ID | 指标 | 池 | 日期 | 值 | 单位 | 出处 |),
+    按位置确定性提取. 未匹配时 fallback 到关键词启发式解析 (兼容旧 SPEC).
     """
     anchors: list[dict] = []
     lines = spec_md.splitlines()
     in_sec = False
     sec_start_re = re.compile(r"^#{2,4}\s*(§\s*)?4\.3", re.IGNORECASE)
     sec_end_re = re.compile(r"^#{2,4}\s*(§\s*)?(5|4\.\d|6)")
+    pool_col_idx: int | None = None
+    header_parsed = False
+    use_standard = False
     for ln in lines:
         if sec_start_re.search(ln):
             in_sec = True
             continue
         if in_sec and sec_end_re.search(ln):
             break
-        if not in_sec or not ln.strip().startswith("|"):
+        if not in_sec:
+            continue
+        if not ln.strip().startswith("|"):
+            header_parsed = False
+            use_standard = False
+            pool_col_idx = None
             continue
         if re.match(r"^\s*\|[\s|:\-]+\|\s*$", ln):
             continue
         cells = [c.strip() for c in ln.strip().strip("|").split("|")]
-        if len(cells) < 2 or cells[0].lower() in ("锚点", "anchor", "metric", "指标"):
+        if len(cells) < 2:
             continue
-        label = cells[0]
-        value_str = cells[1] if len(cells) > 1 else ""
-        unit = cells[2] if len(cells) > 2 else ""
-        source = cells[3] if len(cells) > 3 else ""
-        # 自动映射到标准 metric (按子串包含)
+        # 表头行检测
+        if not header_parsed:
+            if _is_standard_header(cells):
+                use_standard = True
+                header_parsed = True
+                continue
+            if cells[0].lower() in ("锚点", "anchor", "metric", "指标", "锚点id"):
+                for idx, cell in enumerate(cells):
+                    if cell.lower() in _POOL_HEADER_KEYWORDS:
+                        pool_col_idx = idx
+                        break
+                header_parsed = True
+                continue
+        # 数据行
+        if use_standard:
+            anchor_id = cells[0] if len(cells) > 0 else ""
+            label = cells[1] if len(cells) > 1 else ""
+            pool = cells[2] if len(cells) > 2 else None
+            date_str = cells[3] if len(cells) > 3 else None
+            value_str = cells[4] if len(cells) > 4 else ""
+            unit = cells[5] if len(cells) > 5 else ""
+            source = cells[6] if len(cells) > 6 else ""
+            if pool == "—" or pool == "-":
+                pool = None
+            if date_str == "—" or date_str == "-":
+                date_str = None
+        else:
+            anchor_id = None
+            pool = cells[pool_col_idx] if pool_col_idx is not None and pool_col_idx < len(cells) else None
+            date_str = None
+            label = cells[0]
+            value_str = cells[1] if len(cells) > 1 else ""
+            unit = cells[2] if len(cells) > 2 else ""
+            source = cells[3] if len(cells) > 3 else ""
         matched = None
         for kw, m_key in ANCHOR_LABEL_MAP.items():
             if kw in label:
@@ -138,7 +190,7 @@ def extract_intermediate_anchors(spec_md: str) -> list[dict]:
                 break
         anchors.append({
             "label": label, "value_str": value_str, "unit": unit, "source": source,
-            "matched_metric": matched,
+            "matched_metric": matched, "pool": pool, "date": date_str, "anchor_id": anchor_id,
         })
     return anchors
 
@@ -246,6 +298,8 @@ def main() -> int:
     parser.add_argument("strategy_dir", help="strategy/research/{user}/{cat}/{name}")
     parser.add_argument("--round", dest="round_name", required=True, help="r1 / r2 / ...")
     parser.add_argument("--re-run", action="store_true", help="强制 re-run RQAlphaPlusRunner")
+    parser.add_argument("--anchor-pool", default=None,
+                        help="仅对账指定池的锚点 (e.g. 全市场); 其他池标 pool_skip")
     args = parser.parse_args()
 
     sdir = Path(args.strategy_dir)
@@ -265,9 +319,22 @@ def main() -> int:
     expects = extract_spec_expectations(spec_md)
     anchors = extract_intermediate_anchors(spec_md)
 
+    # ★ pool 过滤: --anchor-pool 指定时, 非目标池锚点标 pool_skip
+    pool_filter = args.anchor_pool
+    pool_skipped: list[dict] = []
+    if pool_filter:
+        active_anchors = []
+        for a in anchors:
+            if a.get("pool") and a["pool"] != pool_filter:
+                pool_skipped.append(a)
+            else:
+                active_anchors.append(a)
+    else:
+        active_anchors = anchors
+
     print(f"=== spec_diff — {sdir.name} / {args.round_name} ===")
     print(f"SPEC §4 预期区间: {len(expects)} 项")
-    print(f"SPEC §4.3 中间锚点: {len(anchors)} 项 (其中 {sum(1 for a in anchors if a['matched_metric'])} 项可自动对账)")
+    print(f"SPEC §4.3 中间锚点: {len(active_anchors)} 项活跃 (其中 {sum(1 for a in active_anchors if a['matched_metric'])} 项可自动对账), {len(pool_skipped)} 项池不匹配")
     print()
 
     # 遍历每个 strategy 子目录
@@ -292,7 +359,7 @@ def main() -> int:
 
         # §3.1.2 中间锚点 (自动对账 + 未匹配)
         intermediate_rows = []
-        for a in anchors:
+        for a in active_anchors:
             if a["matched_metric"]:
                 key = a["matched_metric"]
                 interval = parse_anchor_value(a["value_str"])
@@ -383,7 +450,14 @@ def main() -> int:
                       f"- ⬇️ below: {agg['below']}",
                       f"- ❌ flag: {agg['flag']}",
                       f"- ⚠️ unmatched: {agg['unmatched']}"])
-        (round_dir / f"ALIGN_DIFF_{strategy_code}.md").write_text("\n".join(lines), encoding="utf-8")
+        md_content = "\n".join(lines)
+        if pool_skipped:
+            md_content += (
+                f"\n\n> ℹ️ {len(pool_skipped)} 个锚点属于其他样本池 ("
+                + ", ".join(sorted({a.get('pool', '?') for a in pool_skipped}))
+                + "), 未参与本次对账. 需分池 re-run (`--anchor-pool`) 以覆盖."
+            )
+        (round_dir / f"ALIGN_DIFF_{strategy_code}.md").write_text(md_content, encoding="utf-8")
 
     # 顶层 JSON
     (round_dir / "spec_diff_report.json").write_text(

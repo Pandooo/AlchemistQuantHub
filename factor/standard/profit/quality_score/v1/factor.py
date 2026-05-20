@@ -1,4 +1,4 @@
-from quant_core.factor.legacy import BaseFactor, Dependency
+from quant_core.factor import BaseFactor, Dependency
 
 MAT_ROE = "ricequant_cn_eq_stock_profitability_1d_return_on_equity_ttm"
 MAT_GPM = "ricequant_cn_eq_stock_profitability_1d_gross_profit_margin_ttm"

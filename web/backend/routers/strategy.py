@@ -1,12 +1,349 @@
-"""strategy router — M3 实现
+"""strategy router — 策略页 API
 
-详见 web/README.md 7 模块设计。
+读取真实平台数据: strategy/standard/catalog.yaml + strategy/research/ + pipeline/strategy_standard/
 """
+from __future__ import annotations
+
+import re
+from datetime import datetime, date as dt_date
+from pathlib import Path
+
 from fastapi import APIRouter
 
 router = APIRouter(tags=["strategy"])
 
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+STANDARD_DIR = PROJECT_ROOT / "strategy" / "standard"
+CATALOG_PATH = STANDARD_DIR / "catalog.yaml"
+RESEARCH_DIR = PROJECT_ROOT / "strategy" / "research"
+PIPELINE_DIR = PROJECT_ROOT / "data" / "pipeline" / "sources" / "strategy_standard"
+REGISTRY_PATH = PIPELINE_DIR / "registry.yaml"
+CACHE_DIR = PROJECT_ROOT / ".data" / "cache" / "strategy"
+TAGS_SCHEMA_PATH = STANDARD_DIR / "_tags_schema.yaml"
+
+
+def _mtime_str(p: Path) -> str:
+    try:
+        return datetime.fromtimestamp(p.stat().st_mtime).strftime("%Y-%m-%d")
+    except OSError:
+        return ""
+
+
+def _parse_catalog() -> list[dict]:
+    if not CATALOG_PATH.exists():
+        return []
+    import yaml
+    data = yaml.safe_load(CATALOG_PATH.read_text(encoding="utf-8"))
+    return data.get("strategies", []) if data else []
+
+
+def _parse_spec_header(spec_path: Path) -> dict:
+    """Extract key metadata from SPEC.md header section."""
+    info: dict = {
+        "title": "", "source": "", "category": "", "horizon": "",
+        "asset": "", "turnover": "", "strategy_code": "", "strategy_name": "", "version": "",
+    }
+    if not spec_path.exists():
+        return info
+    text = spec_path.read_text(encoding="utf-8")
+
+    for key, pattern in [
+        ("title", r"^#\s+(.+?)(?:\n|$)"),
+        ("strategy_code", r"\*\*strategy_code\*\*:\s*`([^`]+)`"),
+        ("strategy_name", r"\*\*strategy_name\*\*:\s*`([^`]+)`"),
+        ("source", r"\*\*来源报告\*\*:\s*`([^`]+)`"),
+        ("category", r"\*\*category\*\*:\s*`([^`]+)`"),
+        ("horizon", r"\*\*horizon\*\*:\s*`([^`]+)`"),
+        ("asset", r"\*\*asset\*\*:\s*`([^`]+)`"),
+        ("turnover", r"\*\*turnover\*\*:\s*`([^`]+)`"),
+    ]:
+        m = re.search(pattern, text, re.MULTILINE)
+        if m:
+            info[key] = m.group(1).strip()
+
+    if not info["title"]:
+        first_line = text.strip().split("\n")[0] if text.strip() else ""
+        if first_line.startswith("# "):
+            info["title"] = first_line[2:].strip()
+
+    return info
+
+
+def _scan_research_strategies() -> list[dict]:
+    """Scan strategy/research/ for all research strategies."""
+    items = []
+    if not RESEARCH_DIR.exists():
+        return items
+
+    for user_dir in sorted(RESEARCH_DIR.iterdir()):
+        if not user_dir.is_dir() or user_dir.name.startswith("."):
+            continue
+        user = user_dir.name
+        for cat_dir in sorted(user_dir.iterdir()):
+            if not cat_dir.is_dir() or cat_dir.name.startswith("."):
+                continue
+            category = cat_dir.name
+            for strat_dir in sorted(cat_dir.iterdir()):
+                if not strat_dir.is_dir() or strat_dir.name.startswith("."):
+                    continue
+                name = strat_dir.name
+                spec_path = strat_dir / "SPEC.md"
+                align_path = strat_dir / "ALIGN_REPORT.md"
+                strategy_py = strat_dir / "exploration" / "strategy.py"
+
+                spec_info = _parse_spec_header(spec_path)
+
+                rounds_dir = strat_dir / "rounds"
+                rounds = []
+                if rounds_dir.exists():
+                    for rd in sorted(rounds_dir.iterdir()):
+                        if rd.is_dir() and rd.name.startswith("r"):
+                            has_report = (rd / "BACKTEST_REPORT.md").exists()
+                            has_results = (rd / "results").is_dir()
+                            rounds.append({
+                                "round": rd.name,
+                                "has_report": has_report,
+                                "has_results": has_results,
+                            })
+
+                phase = "spec"
+                if rounds:
+                    phase = "backtest"
+                elif strategy_py.exists():
+                    phase = "construct"
+                if align_path.exists():
+                    phase = "align"
+
+                merged = {**spec_info}
+                merged.update({
+                    "name": name,
+                    "user": user,
+                    "category": category or spec_info.get("category", ""),
+                    "path": str(strat_dir.relative_to(PROJECT_ROOT)),
+                    "has_spec": spec_path.exists(),
+                    "has_align": align_path.exists(),
+                    "has_code": strategy_py.exists(),
+                    "phase": phase,
+                    "rounds": rounds,
+                    "mtime": _mtime_str(strat_dir),
+                })
+                items.append(merged)
+
+    return items
+
+
+def _scan_cache() -> list[dict]:
+    """Scan .data/cache/strategy/ for cached strategy results."""
+    items = []
+    if not CACHE_DIR.exists():
+        return items
+
+    for cat_dir in sorted(CACHE_DIR.iterdir()):
+        if not cat_dir.is_dir() or cat_dir.name.startswith("."):
+            continue
+        category = cat_dir.name
+        for strat_dir in sorted(cat_dir.iterdir()):
+            if not strat_dir.is_dir() or strat_dir.name.startswith("."):
+                continue
+            parquets = list(strat_dir.glob("*.parquet"))
+            total_size = sum(p.stat().st_size for p in parquets)
+            meta_path = strat_dir / "meta.md"
+            has_meta = meta_path.exists()
+
+            items.append({
+                "name": strat_dir.name,
+                "category": category,
+                "parquet_count": len(parquets),
+                "size_mb": round(total_size / 1024 ** 2, 1),
+                "has_meta": has_meta,
+                "mtime": _mtime_str(strat_dir),
+            })
+
+    return items
+
 
 @router.get("/")
 async def index():
-    return {"router": "strategy", "status": "M0 骨架, M3 实现"}
+    return {"router": "strategy", "status": "active"}
+
+
+@router.get("/catalog")
+async def catalog():
+    """Standard strategies from catalog.yaml."""
+    strategies = _parse_catalog()
+    return {"strategies": strategies, "total": len(strategies)}
+
+
+@router.get("/research")
+async def research():
+    """Scan strategy/research/ for all research strategies."""
+    items = _scan_research_strategies()
+    return {"items": items, "total": len(items)}
+
+
+@router.get("/detail/{strategy_name}")
+async def detail(strategy_name: str):
+    """Return strategy detail: SPEC content + code if available."""
+    research_items = _scan_research_strategies()
+    match = next((s for s in research_items if s["name"] == strategy_name), None)
+
+    if not match:
+        standard = _parse_catalog()
+        match = next(
+            (s for s in standard if s.get("name", "") == strategy_name
+             or s.get("strategy_code", "").lower() == strategy_name.lower()),
+            None,
+        )
+        if match:
+            sp = match.get("standard_path", "")
+            code = ""
+            spec = ""
+            if sp:
+                code_path = PROJECT_ROOT / sp / "strategy.py"
+                spec_path = PROJECT_ROOT / sp / "SPEC.md"
+                if code_path.exists():
+                    code = code_path.read_text(encoding="utf-8")
+                if spec_path.exists():
+                    spec = spec_path.read_text(encoding="utf-8")
+            return {**match, "code": code, "spec": spec, "layer": "standard"}
+
+        return {"error": "not found", "strategy_name": strategy_name}
+
+    strat_path = PROJECT_ROOT / match["path"]
+    spec_content = ""
+    code_content = ""
+    align_content = ""
+
+    spec_path = strat_path / "SPEC.md"
+    if spec_path.exists():
+        spec_content = spec_path.read_text(encoding="utf-8")
+
+    code_path = strat_path / "exploration" / "strategy.py"
+    if code_path.exists():
+        code_content = code_path.read_text(encoding="utf-8")
+
+    align_path = strat_path / "ALIGN_REPORT.md"
+    if align_path.exists():
+        align_content = align_path.read_text(encoding="utf-8")
+
+    return {
+        **match,
+        "spec": spec_content,
+        "code": code_content,
+        "align": align_content,
+        "layer": "research",
+    }
+
+
+@router.get("/research-rounds/{strategy_name}")
+async def research_rounds(strategy_name: str):
+    """List rounds for a research strategy with directory tree."""
+    items = _scan_research_strategies()
+    match = next((s for s in items if s["name"] == strategy_name), None)
+    if not match:
+        return {"error": "not found", "rounds": []}
+
+    rounds_dir = PROJECT_ROOT / match["path"] / "rounds"
+    if not rounds_dir.exists():
+        return {"rounds": [], "total": 0}
+
+    rounds = []
+    for rd in sorted(rounds_dir.iterdir(), key=lambda p: p.name):
+        if not rd.is_dir() or not rd.name.startswith("r"):
+            continue
+        tree = _build_dir_tree(rd, rd)
+        rounds.append({"round": rd.name, "files": tree})
+
+    return {"rounds": rounds, "total": len(rounds)}
+
+
+@router.get("/research-file/{strategy_name}")
+async def research_file(strategy_name: str, path: str = ""):
+    """Read a file from a research strategy's directory."""
+    items = _scan_research_strategies()
+    match = next((s for s in items if s["name"] == strategy_name), None)
+    if not match or not path:
+        return {"error": "not found"}
+
+    file_path = PROJECT_ROOT / match["path"] / path
+    if not file_path.exists() or not file_path.is_file():
+        return {"error": "file not found", "path": path}
+
+    resolved = file_path.resolve()
+    base = (PROJECT_ROOT / match["path"]).resolve()
+    if not str(resolved).startswith(str(base)):
+        return {"error": "access denied"}
+
+    return _read_file_preview(file_path, path)
+
+
+_TREE_ALLOWED_SUFFIXES = {".md", ".py", ".csv", ".png", ".json", ".yaml", ".yml", ".txt"}
+
+
+def _build_dir_tree(root: Path, current: Path) -> list[dict]:
+    items = []
+    for entry in sorted(current.iterdir(), key=lambda p: (not p.is_dir(), p.name)):
+        if entry.name.startswith(".") or entry.name == "__pycache__":
+            continue
+        rel = str(entry.relative_to(root))
+        if entry.is_dir():
+            children = _build_dir_tree(root, entry)
+            if children:
+                items.append({"name": entry.name, "type": "dir", "path": rel, "children": children})
+        else:
+            if entry.suffix.lower() not in _TREE_ALLOWED_SUFFIXES:
+                continue
+            size_kb = round(entry.stat().st_size / 1024, 1)
+            items.append({"name": entry.name, "type": "file", "path": rel, "size_kb": size_kb})
+    return items
+
+
+def _read_file_preview(file_path: Path, rel_path: str) -> dict:
+    suffix = file_path.suffix.lower()
+    size_kb = round(file_path.stat().st_size / 1024, 1)
+    base = {"name": file_path.name, "path": rel_path, "size_kb": size_kb, "suffix": suffix}
+
+    if suffix in (".md", ".txt", ".yaml", ".yml"):
+        content = file_path.read_text(encoding="utf-8", errors="replace")
+        return {**base, "content_type": "text", "content": content}
+    if suffix == ".json":
+        content = file_path.read_text(encoding="utf-8", errors="replace")
+        return {**base, "content_type": "json", "content": content}
+    if suffix == ".csv":
+        lines = file_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        return {**base, "content_type": "csv", "content": "\n".join(lines[:50]), "total_lines": len(lines)}
+    if suffix == ".parquet":
+        try:
+            import pyarrow.parquet as pq
+            meta = pq.read_metadata(file_path)
+            return {**base, "content_type": "parquet", "rows": meta.num_rows, "cols": meta.num_columns,
+                    "content": f"Parquet: {meta.num_rows} rows × {meta.num_columns} cols\nSize: {size_kb} KB"}
+        except Exception as e:
+            return {**base, "content_type": "parquet", "content": f"无法读取: {e}"}
+    if suffix == ".py":
+        content = file_path.read_text(encoding="utf-8", errors="replace")
+        return {**base, "content_type": "code", "content": content}
+    return {**base, "content_type": "binary", "content": f"二进制文件 ({size_kb} KB)"}
+
+
+@router.get("/pipeline")
+async def pipeline():
+    """Pipeline registry + cache overview."""
+    import yaml
+
+    registry: dict = {}
+    if REGISTRY_PATH.exists():
+        registry = yaml.safe_load(REGISTRY_PATH.read_text(encoding="utf-8")) or {}
+
+    cache_items = _scan_cache()
+
+    tags_schema: dict = {}
+    if TAGS_SCHEMA_PATH.exists():
+        tags_schema = yaml.safe_load(TAGS_SCHEMA_PATH.read_text(encoding="utf-8")) or {}
+
+    return {
+        "registry": registry,
+        "cache_items": cache_items,
+        "cache_total": len(cache_items),
+        "tags_schema": tags_schema,
+    }

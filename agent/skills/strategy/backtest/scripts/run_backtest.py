@@ -162,47 +162,8 @@ def save_strategy_artifacts(result, strat_dir: Path) -> dict[str, Any]:
 
 
 def render_charts(result, strat_dir: Path) -> None:
-    try:
-        import matplotlib
-        matplotlib.use("Agg")
-        import matplotlib.pyplot as plt
-    except ImportError:
-        return
-    charts = strat_dir / "charts"
-    charts.mkdir(exist_ok=True)
-    nav = result.nav.nav
-    if not len(nav):
-        return
-
-    fig, ax = plt.subplots(figsize=(10, 5))
-    ax.plot(nav.index, nav.values, label="strategy", color="C0")
-    if result.nav.benchmark_nav is not None and len(result.nav.benchmark_nav):
-        bnav = result.nav.benchmark_nav
-        ax.plot(bnav.index, bnav.values, label="benchmark", color="gray", alpha=0.7)
-    ax.set_title("NAV"); ax.legend(); ax.grid(alpha=0.3)
-    fig.savefig(charts / "nav.png", dpi=100, bbox_inches="tight")
-    plt.close(fig)
-
-    dd = nav / nav.cummax() - 1
-    fig, ax = plt.subplots(figsize=(10, 4))
-    ax.fill_between(dd.index, dd.values, 0, color="red", alpha=0.4)
-    ax.set_title("Drawdown"); ax.grid(alpha=0.3)
-    fig.savefig(charts / "drawdown.png", dpi=100, bbox_inches="tight")
-    plt.close(fig)
-
-    if len(nav) >= 30:
-        try:
-            monthly = nav.resample("ME").last().pct_change().fillna(0.0)
-            heat = monthly.groupby([monthly.index.year, monthly.index.month]).first().unstack()
-            fig, ax = plt.subplots(figsize=(10, max(2, len(heat) * 0.4)))
-            im = ax.imshow(heat.values, cmap="RdYlGn", aspect="auto", vmin=-0.1, vmax=0.1)
-            ax.set_xticks(range(12)); ax.set_xticklabels(range(1, 13))
-            ax.set_yticks(range(len(heat))); ax.set_yticklabels(heat.index)
-            ax.set_title("Monthly Returns Heatmap"); fig.colorbar(im, ax=ax)
-            fig.savefig(charts / "annual_heatmap.png", dpi=100, bbox_inches="tight")
-            plt.close(fig)
-        except Exception:
-            pass
+    from agent.skills.strategy.backtest.scripts.charts import render_charts as _render
+    _render(result, strat_dir)
 
 
 def write_single_report(strategy_code: str, stat_all: dict, sanity_report: dict, strat_dir: Path) -> None:

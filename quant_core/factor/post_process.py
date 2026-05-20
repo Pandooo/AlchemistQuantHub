@@ -1,6 +1,7 @@
-"""PostProcessing 执行引擎 — 逐 bar 截面后处理 (winsorize / neutralize / standardize).
+"""PostProcessing 执行引擎 — 逐 bar 截面后处理 (winsorize / neutralize / standardize / ts_standardize).
 
 由 FactorRunner 在 calc() 之后、scorer 之前调用. 每步在当前 bar 截面内执行, 不跨期, 保持逐 bar 前视安全.
+ts_standardize 例外: 需要历史因子值上下文 (由 FactorRunner 传入 history 参数).
 
 用法:
     from quant_core.factor.post_process import apply_post_processing
@@ -15,7 +16,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from quant_core.factor.legacy import PostProcess
+from quant_core.factor.base import PostProcess
 
 
 def apply_post_processing(
@@ -24,6 +25,7 @@ def apply_post_processing(
     bar_data: dict[str, pd.DataFrame],
     *,
     skip: set[str] | None = None,
+    history: pd.DataFrame | None = None,
 ) -> dict[str, pd.Series]:
     """按 index 顺序逐步执行后处理, 返回每步中间结果.
 
@@ -32,6 +34,7 @@ def apply_post_processing(
         steps: BaseFactor.post_processing 声明的步骤
         bar_data: 当前 bar 的全部 dependency 数据 (由 _build_window_data 切好)
         skip: 跳过的步骤 name 集合 (Web 前端控制)
+        history: 截至当前 bar 的因子值 DataFrame (date x symbol), 仅 ts_standardize 需要
 
     Returns:
         dict[step_name → pd.Series]: "raw" + 每个执行的步骤名 → 该步骤后的因子值
@@ -51,7 +54,7 @@ def apply_post_processing(
                 f"PostProcess method {step.method!r} 未注册. "
                 f"支持: {list(_HANDLERS)}"
             )
-        current = handler(current, step.params, bar_data)
+        current = handler(current, step.params, bar_data, history=history)
         results[step.name] = current
 
     results["final"] = current
@@ -60,7 +63,7 @@ def apply_post_processing(
 
 # ─── Method handlers ─────────────────────────────────────────────────────────
 
-def _winsorize(series: pd.Series, params: dict, bar_data: dict) -> pd.Series:
+def _winsorize(series: pd.Series, params: dict, bar_data: dict, **kwargs) -> pd.Series:
     """截面 winsorize: ±Nσ drop 或 clip."""
     sigma = params.get("sigma", 3.0)
     mode = params.get("mode", "drop")
@@ -80,7 +83,7 @@ def _winsorize(series: pd.Series, params: dict, bar_data: dict) -> pd.Series:
     return s[(s >= lo) & (s <= hi)]
 
 
-def _neutralize(series: pd.Series, params: dict, bar_data: dict) -> pd.Series:
+def _neutralize(series: pd.Series, params: dict, bar_data: dict, **kwargs) -> pd.Series:
     """截面中性化: demean (组内减均值) 或 ols_residual (OLS 取残差)."""
     field = params.get("field", "")
     method = params.get("method", "demean")
@@ -133,7 +136,7 @@ def _neutralize(series: pd.Series, params: dict, bar_data: dict) -> pd.Series:
     return pd.Series(residual, index=common)
 
 
-def _standardize(series: pd.Series, params: dict, bar_data: dict) -> pd.Series:
+def _standardize(series: pd.Series, params: dict, bar_data: dict, **kwargs) -> pd.Series:
     """截面标准化: rank_pct / zscore / minmax."""
     method = params.get("method", "rank_pct")
     s = series.dropna()
@@ -152,8 +155,42 @@ def _standardize(series: pd.Series, params: dict, bar_data: dict) -> pd.Series:
         raise ValueError(f"standardize method {method!r} 未知, 支持: rank_pct / zscore / minmax")
 
 
+def _ts_standardize(series: pd.Series, params: dict, bar_data: dict, *, history: pd.DataFrame | None = None, **kwargs) -> pd.Series:
+    """时序标准化: ts_rank_pct / ts_zscore (需 history 上下文)."""
+    if history is None or history.empty:
+        raise ValueError(
+            "ts_standardize 需要 history (factor_values), "
+            "请确保 PostProcess.method='ts_standardize' 仅在 FactorRunner 管线中使用"
+        )
+    method = params.get("method", "ts_rank_pct")
+    window = params.get("window")
+
+    s = series.dropna()
+    if len(s) < 2:
+        return s
+
+    common = s.index.intersection(history.columns)
+    if len(common) < 10:
+        return s
+
+    hist = history[common]
+    if window is not None and len(hist) > window:
+        hist = hist.iloc[-window:]
+
+    if method == "ts_rank_pct":
+        ranked = hist.rank(axis=0, pct=True)
+        return ranked.iloc[-1].reindex(s.index)
+    elif method == "ts_zscore":
+        mu = hist.mean(axis=0)
+        std = hist.std(axis=0)
+        return ((hist.iloc[-1] - mu) / std.replace(0, float("nan"))).reindex(s.index)
+    else:
+        raise ValueError(f"ts_standardize method {method!r} 未知, 支持: ts_rank_pct / ts_zscore")
+
+
 _HANDLERS: dict[str, Any] = {
     "winsorize": _winsorize,
     "neutralize": _neutralize,
     "standardize": _standardize,
+    "ts_standardize": _ts_standardize,
 }

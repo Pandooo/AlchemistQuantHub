@@ -47,6 +47,24 @@ def _init_one(args_tuple):
         }
 
 
+def _update_one(code):
+    """单个因子增量更新 (进程池 worker)."""
+    import time
+    t0 = time.time()
+    try:
+        from data.pipeline.sources.factor_standard.pipeline import FactorStandardPipeline
+        pipeline = FactorStandardPipeline()
+        result = pipeline.update_factor(code)
+        result["elapsed_s"] = round(time.time() - t0, 1)
+        return code, result
+    except Exception as e:
+        return code, {
+            "status": "failed",
+            "error": f"{type(e).__name__}: {e}",
+            "elapsed_s": round(time.time() - t0, 1),
+        }
+
+
 def _init_all_parallel(codes, *, force, time_strategy, n_workers):
     """用进程池并行初始化多个因子, 主进程实时打印完成状态."""
     from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -54,6 +72,23 @@ def _init_all_parallel(codes, *, force, time_strategy, n_workers):
     results = {}
     with ProcessPoolExecutor(max_workers=n_workers) as pool:
         futures = {pool.submit(_init_one, t): t[0] for t in tasks}
+        for future in as_completed(futures):
+            code, result = future.result()
+            results[code] = result
+            status = result.get("status", "unknown")
+            elapsed = result.get("elapsed_s", "?")
+            mark = {"done": "✅", "skipped": "⏭", "failed": "❌"}.get(status, "?")
+            err = f" — {result['error']}" if status == "failed" else ""
+            print(f"  {mark} {code} ({elapsed}s){err}", flush=True)
+    return results
+
+
+def _update_layer_parallel(codes, *, n_workers):
+    """用进程池并行增量更新同一拓扑层内的多个因子."""
+    from concurrent.futures import ProcessPoolExecutor, as_completed
+    results = {}
+    with ProcessPoolExecutor(max_workers=n_workers) as pool:
+        futures = {pool.submit(_update_one, code): code for code in codes}
         for future in as_completed(futures):
             code, result = future.result()
             results[code] = result
@@ -91,10 +126,29 @@ def main():
     p_upd = sub.add_parser("update", help="增量更新单因子")
     p_upd.add_argument("factor_code")
 
-    sub.add_parser("update-all", help="批量增量更新全部因子")
+    p_repair = sub.add_parser("repair-registry", help="用已有 score.parquet 补齐单因子 _registry.json")
+    p_repair.add_argument("factor_code")
+    p_repair.add_argument("--force", action="store_true", help="_registry.json 已存在时也重写")
+
+    p_upd_all = sub.add_parser("update-all", help="批量增量更新全部因子")
+    p_upd_all.add_argument("--parallel", "-j", type=int, default=1, help="并行进程数 (默认 1 串行)")
+
+    p_plan = sub.add_parser("plan", help="查看单因子下一次 init/update 调度计划")
+    p_plan.add_argument("factor_code")
+
+    sub.add_parser("plan-all", help="查看全部因子的拓扑分层调度计划")
+
+    p_affected = sub.add_parser("affected-by-matrix", help="反查 matrix 更新影响哪些因子")
+    p_affected.add_argument("matrix_fields", nargs="+")
+    p_affected.add_argument("--direct-only", action="store_true", help="只看直接依赖, 不展开下游 factor")
 
     p_stat = sub.add_parser("status", help="查看 cache 状态")
     p_stat.add_argument("factor_code", nargs="?")
+
+    p_state = sub.add_parser("state", help="查看标准化状态投影 (供 agent/Web 消费)")
+    p_state.add_argument("factor_code", nargs="?")
+
+    sub.add_parser("state-summary", help="按 next_action 聚合标准因子状态")
 
     args = parser.parse_args()
 
@@ -146,11 +200,60 @@ def main():
     elif args.cmd == "update":
         result = pipeline.update_factor(args.factor_code)
         print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
+    elif args.cmd == "repair-registry":
+        result = pipeline.repair_cache_registry(args.factor_code, force=args.force)
+        print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
     elif args.cmd == "update-all":
-        result = pipeline.update_all()
+        if args.parallel > 1:
+            result = {}
+            plan = pipeline.plan_all()
+            entries = pipeline._entry_by_code()
+            blocked_or_failed = set()
+            for idx, layer in enumerate(plan["layers"], start=1):
+                print(f"\n=== topo layer {idx}/{len(plan['layers'])}: {len(layer)} factor(s) ===", flush=True)
+                runnable = []
+                for code in layer:
+                    upstream_blockers = [
+                        upstream
+                        for upstream in (entries[code].get("upstream_factor_codes") or [])
+                        if str(upstream).upper() in blocked_or_failed
+                    ]
+                    if upstream_blockers:
+                        result[code] = {
+                            "status": "skipped",
+                            "reason": f"上游因子未成功更新: {sorted(set(upstream_blockers))}",
+                        }
+                        blocked_or_failed.add(code)
+                    else:
+                        runnable.append(code)
+                layer_result = _update_layer_parallel(runnable, n_workers=args.parallel) if runnable else {}
+                for code, payload in layer_result.items():
+                    if payload.get("status") == "failed":
+                        blocked_or_failed.add(code)
+                result.update(layer_result)
+        else:
+            result = pipeline.update_all()
+        print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
+    elif args.cmd == "plan":
+        result = pipeline.plan_update(args.factor_code).__dict__
+        print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
+    elif args.cmd == "plan-all":
+        result = pipeline.plan_all()
+        print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
+    elif args.cmd == "affected-by-matrix":
+        result = pipeline.affected_by_matrix(
+            args.matrix_fields,
+            include_transitive=not args.direct_only,
+        )
         print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
     elif args.cmd == "status":
         result = pipeline.status(args.factor_code)
+        print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
+    elif args.cmd == "state":
+        result = pipeline.states(args.factor_code)
+        print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
+    elif args.cmd == "state-summary":
+        result = pipeline.state_summary()
         print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
 
 

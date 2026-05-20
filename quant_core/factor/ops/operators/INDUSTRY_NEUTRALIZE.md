@@ -52,7 +52,7 @@ industry_one_hot = long.pivot_table(index="stock", columns="industry", values="d
 
 **PIT 安全**: `_otv_sparse_ffill_to_calendar` 内部 `ffill()` 严格在原 OTV 时序内传播 (t 时点取最近的 ≤ t 行业归属), 不引入 t+1 后调整事件。但**行业代码追溯调整**仍是潜在前视风险 — 若 raw 数据被回填 (如某次历史行业误分类被纠正), ffill 后的"PIT 历史行业"实际是后来视角。这个风险在数据源层面规避, 算子层假设 raw 真实 PIT。
 
-**实战教训**: 详见 `.data/experience/factor/panyue/entries/sparse_otv_consumption.md` (analyst_forecast_bias v1 修复).
+**注意**: 稀疏 OTV (如每月一条行业归属) 需 ffill 到交易日历才能参与截面中性化, 否则 join 后大面积 NaN.
 
 ## 类型签名
 
@@ -77,4 +77,4 @@ INDUSTRY_NEUTRALIZE(factor: Factor, *, industry: str = 'sw_l1') -> Factor
 
 - v0.1 (M0): 初始 (借鉴米筐 RQFactor 同名)
 - M1+: 时变行业归属支持
-- 2026-05-12: 增补稀疏 OTV 处理章节 (as_industry_dummy / sparse_ffill Dependency 路径) — 实战 sources: analyst_forecast_bias v1; 关联实验经验 `entries/sparse_otv_consumption.md`
+- 2026-05-12: 增补稀疏 OTV 处理章节 (as_industry_dummy / sparse_ffill Dependency 路径)

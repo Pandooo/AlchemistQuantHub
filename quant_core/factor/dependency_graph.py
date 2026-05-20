@@ -361,13 +361,31 @@ def build_graph_from_registry(registry) -> FactorDependencyGraph:
         if current is None or _version_tuple(entry.version) > _version_tuple(current.version):
             latest_by_code[entry.factor_code] = entry
 
+    known_factor_codes = set(latest_by_code.keys())
     for entry in latest_by_code.values():
         if entry.source != "standard":
             continue
-        package_dir = Path(entry.path).parent
+        factor_py = Path(entry.path)
+        package_dir = factor_py.parent
         manifest_path = package_dir / "MANIFEST.json"
         spec_path = package_dir / "SPEC.md"
         data_env = parse_factor_manifest_data_env(manifest_path) if manifest_path.exists() else {}
+        if manifest_path.exists():
+            try:
+                from quant_core.factor.standard_register import normalize_standard_dependency_spec
+
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                dep_spec = normalize_standard_dependency_spec(
+                    factor_py,
+                    manifest=manifest,
+                    factor_code=entry.factor_code,
+                    known_factor_codes=known_factor_codes,
+                )
+                data_env["matrix_inputs"] = dep_spec["matrix_inputs"]
+                data_env["factor_inputs"] = dep_spec["upstream_factor_codes"]
+            except Exception:
+                # legacy fallback 保持原 MANIFEST/SPEC 解析路径
+                pass
         if spec_path.exists():
             legacy_env = parse_factor_spec_data_env(str(spec_path))
             for key in ("matrix_inputs", "cache_inputs", "cache_outputs", "origin"):
@@ -378,7 +396,15 @@ def build_graph_from_registry(registry) -> FactorDependencyGraph:
         cache_inputs = _cache_refs_from_any(data_env.get("cache_inputs") or [])
         cache_outputs = _cache_refs_from_any(data_env.get("cache_outputs") or [])
         if not cache_outputs:
-            cache_outputs = [CacheRef(entry.category, entry.factor_code.lower(), "score")]
+            style = entry.category
+            path_parts = Path(entry.path).parts
+            try:
+                std_idx = path_parts.index("standard")
+                if std_idx + 1 < len(path_parts):
+                    style = path_parts[std_idx + 1]
+            except ValueError:
+                pass
+            cache_outputs = [CacheRef(style, entry.factor_code.lower(), "score")]
         try:
             node = graph.add_factor(
                 entry.factor_code,

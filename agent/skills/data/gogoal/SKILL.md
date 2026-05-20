@@ -24,7 +24,7 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 
 MKT 库 (`/auto-data:shennan-mkt`) 包含朝阳永续的一个子集：仅 TTM 滚动一致预期 (`con_forecast_roll_stk`)。
 本 skill 直连朝阳永续独立库，提供完整数据产品线 (141表, 4大类)。
-MKT 中的 `cn_eq_stock_forecast` 将逐步废弃，由本 skill 的 `cn_eq_consensus_roll` 替代。
+MKT 中的 `cn_eq_stock_forecast` 将逐步废弃，由本 skill 的 `consensus_roll` 替代。
 
 ## 数据库信息
 
@@ -157,7 +157,7 @@ python3 gogoal_export.py -i 30 --only consensus_roll
 .venv/bin/python3 agent/skills/data/gogoal/scripts/validate_import.py --all
 
 # 验证单个数据集
-.venv/bin/python3 agent/skills/data/gogoal/scripts/validate_import.py cn_eq_consensus/
+.venv/bin/python3 agent/skills/data/gogoal/scripts/validate_import.py consensus/
 ```
 
 ## 公共字段约定
@@ -180,15 +180,17 @@ GoGoal 所有表均有 `tmstamp` 字段 (自增 bigint)，支持两种增量模�
 
 ```
 .data/raw/gogoal/
-├── cn_eq_consensus/            个股一致预期 (by_year)
-├── cn_eq_consensus_roll/       个股一致预期滚动 (by_year)
-├── cn_eq_consensus_rating/     个股一致预期评级 (by_year)
-├── cn_eq_report/               卖方预测数据 (by_year)
-├── cn_eq_rating_adjust/        评级调整 (by_year)
-├── cn_eq_stk_info/             股票基础信息 (snapshot)
-├── cn_eq_factor_*/             因子库 (by_year)
+├── consensus/                  个股一致预期 (by_year)
+├── consensus_roll/             个股一致预期滚动 (by_year)
+├── consensus_rating/           个股一致预期评级 (by_year)
+├── report/                     卖方预测数据 (by_year)
+├── rating_adjust/              评级调整 (by_year)
+├── stk_info/                   股票基础信息 (snapshot)
+├── factor_*/                   因子库 (by_year)
 └── ...
 ```
+
+目录名 = DATASETS dict 的 key (如 `report`, `consensus`)，文件为 `{year}.parquet` (by_year) 或 `all.parquet` (snapshot)。
 
 ## 数据集 README 编写规范（强制）
 
@@ -206,7 +208,7 @@ GoGoal 所有表均有 `tmstamp` 字段 (自增 bigint)，支持两种增量模�
 
 **README 格式示例:**
 ```markdown
-# cn_eq_consensus (个股一致预期数据)
+# consensus (个股一致预期数据)
 
 源表: con_forecast_stk | 类型: by_year | 主键: (stock_code, con_date, con_year)
 

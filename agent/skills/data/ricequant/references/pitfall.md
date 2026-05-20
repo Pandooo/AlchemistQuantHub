@@ -59,7 +59,7 @@ grep -n -i -E "<关键词>|<中文同义词>" .data/raw/ricequant/FIELD_INDEX.md
 # 命中后回该表 README 看语义/枚举值
 ```
 
-历史教训 (`factor/research/panyue/analyst_forecast_bias/ALIGN_REPORT.md`): 曾因只读 `gogoal/consensus/README.md` 错判 "gogoal 无 EPS 标准差", 实际在 `sentiment_con_dev.eps_std_75d` 衍生表。米筐同样存在 "主表 + 衍生统计表" 分立设计 (如 `get_pit_financials_ex` 主表 vs `consensus.get_comp_indicators` 衍生预期)。
+注意: 判断某数据源"有没有 X 字段"时, 必须扫全字段索引 (FIELD_INDEX.md), 不能只看单表 README 就下结论 (单表无 ≠ 全库无). 米筐存在 "主表 + 衍生统计表" 分立设计 (如 `get_pit_financials_ex` 主表 vs `consensus.get_comp_indicators` 衍生预期).
 
 ---
 

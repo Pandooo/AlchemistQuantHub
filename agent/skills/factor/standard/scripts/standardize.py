@@ -175,6 +175,18 @@ def matrix_inputs_from_factor(factor_py: Path) -> list[str]:
         return []
 
 
+def _known_standard_factor_codes() -> set[str]:
+    catalog_path = STANDARD_ROOT / "catalog.yaml"
+    if not catalog_path.exists():
+        return set()
+    catalog = yaml.safe_load(catalog_path.read_text(encoding="utf-8")) or {}
+    return {
+        str(item.get("factor_code")).upper()
+        for item in catalog.get("factors", [])
+        if item.get("factor_code")
+    }
+
+
 def manifest_attrs(category: str, origin: str, style: str | None = None) -> dict:
     return {
         "origin": origin,
@@ -212,7 +224,14 @@ def write_files(target: Path, *, factor_py_src: Path, attrs: dict,
             f"或手工将 research 代码完整复制到 standard factor.py 中"
         )
 
-    matrix_inputs = matrix_inputs_from_factor(factor_py_src)
+    from quant_core.factor.standard_register import normalize_standard_dependency_spec
+
+    dependency_spec = normalize_standard_dependency_spec(
+        target / "factor.py",
+        manifest={},
+        factor_code=factor_code,
+        known_factor_codes=_known_standard_factor_codes() | {factor_code.upper()},
+    )
     manifest = {
         "factor_code": factor_code,
         "factor_name": factor_name,
@@ -225,8 +244,8 @@ def write_files(target: Path, *, factor_py_src: Path, attrs: dict,
         "user": user,
         "audit_status": "pending",
         "migrated_at": datetime.now(timezone.utc).isoformat(),
-        "matrix_inputs": matrix_inputs,
-        "upstream_factor_codes": [],
+        "matrix_inputs": dependency_spec["matrix_inputs"],
+        "upstream_factor_codes": dependency_spec["upstream_factor_codes"],
         "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
     (target / "MANIFEST.json").write_text(
@@ -287,12 +306,23 @@ def call_pipeline_init(factor_code: str, eval_start: str | None = None, eval_end
         print(result.stderr, file=sys.stderr)
         return {"status": "failed", "stderr": result.stderr[-500:]}
     try:
-        # 取 stdout 最后一段 JSON
-        import re
-        json_blocks = re.findall(r"\{[^{}]*\"status\"[^{}]*\}", result.stdout, re.DOTALL)
-        return json.loads(json_blocks[-1]) if json_blocks else {"status": "done"}
+        return _extract_last_json_object(result.stdout) or {"status": "done"}
     except Exception:
         return {"status": "done"}
+
+
+def _extract_last_json_object(text: str) -> dict | None:
+    decoder = json.JSONDecoder()
+    for idx in range(len(text) - 1, -1, -1):
+        if text[idx] != "{":
+            continue
+        try:
+            obj, end = decoder.raw_decode(text[idx:])
+        except json.JSONDecodeError:
+            continue
+        if isinstance(obj, dict) and text[idx + end:].strip() == "":
+            return obj
+    return None
 
 
 def call_build_catalog() -> bool:
@@ -305,6 +335,124 @@ def call_build_catalog() -> bool:
         print(result.stderr, file=sys.stderr)
         return False
     return True
+
+
+def _factor_cache_root() -> Path:
+    settings_path = ROOT / "config" / "settings.yaml"
+    if settings_path.exists():
+        cfg = yaml.safe_load(settings_path.read_text(encoding="utf-8")) or {}
+        configured = cfg.get("paths", {}).get("cache", {}).get("factor")
+        if configured:
+            return ROOT / configured
+    return ROOT / ".data" / "cache" / "factor"
+
+
+class StandardizeTransaction:
+    """标准包 + 派生索引 + cache 第三层的轻量可恢复事务."""
+
+    def __init__(self, *, target: Path, factor_code: str) -> None:
+        self.target = target
+        self.factor_code = factor_code
+        self.catalog_path = STANDARD_ROOT / "catalog.yaml"
+        self.registry_path = ROOT / "data" / "pipeline" / "sources" / "factor_standard" / "registry.yaml"
+        self.cache_dir = _factor_cache_root() / target.parent.parent.name / factor_code.lower()
+        self.cache_backup: Path | None = None
+        self.index_snapshots: dict[Path, str | None] = {}
+        self.latest = target.parent / "latest"
+        self.latest_snapshot: tuple[bool, bool, str | None] = (False, False, None)
+
+    def begin(self) -> None:
+        for path in (self.catalog_path, self.registry_path):
+            self.index_snapshots[path] = path.read_text(encoding="utf-8") if path.exists() else None
+        if self.latest.exists() or self.latest.is_symlink():
+            self.latest_snapshot = (
+                True,
+                self.latest.is_symlink(),
+                os.readlink(self.latest) if self.latest.is_symlink() else self.latest.read_text(encoding="utf-8"),
+            )
+        if self.cache_dir.exists():
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S%f")
+            self.cache_backup = self.cache_dir.with_name(f".{self.cache_dir.name}.rollback.{stamp}")
+            if self.cache_backup.exists():
+                shutil.rmtree(self.cache_backup)
+            shutil.move(str(self.cache_dir), str(self.cache_backup))
+
+    def rollback(self) -> None:
+        if self.target.exists():
+            shutil.rmtree(self.target)
+        for path, content in self.index_snapshots.items():
+            if content is None:
+                if path.exists():
+                    path.unlink()
+            else:
+                path.write_text(content, encoding="utf-8")
+        if self.cache_dir.exists():
+            shutil.rmtree(self.cache_dir)
+        if self.cache_backup and self.cache_backup.exists():
+            shutil.move(str(self.cache_backup), str(self.cache_dir))
+        existed, was_symlink, payload = self.latest_snapshot
+        if self.latest.exists() or self.latest.is_symlink():
+            self.latest.unlink()
+        if existed and payload is not None:
+            if was_symlink:
+                self.latest.symlink_to(payload)
+            else:
+                self.latest.write_text(payload, encoding="utf-8")
+
+    def commit(self) -> None:
+        if self.cache_backup and self.cache_backup.exists():
+            shutil.rmtree(self.cache_backup)
+
+
+def _run_standardize_transaction(
+    *,
+    target: Path,
+    factor_py_src: Path,
+    attrs: dict,
+    factor_code: str,
+    factor_name: str,
+    origin: str,
+    source_path: str,
+    user: str,
+    eval_start: str | None,
+    eval_end: str | None,
+) -> tuple[int, dict, bool]:
+    tx = StandardizeTransaction(target=target, factor_code=factor_code)
+    try:
+        tx.begin()
+        write_files(
+            target=target,
+            factor_py_src=factor_py_src,
+            attrs=attrs,
+            factor_code=factor_code,
+            factor_name=factor_name,
+            origin=origin,
+            source_path=source_path,
+            user=user,
+        )
+        catalog_ok = call_build_catalog()
+        registry_ok = call_rebuild_pipeline_registry()
+        if not catalog_ok or not registry_ok:
+            raise RuntimeError("catalog/registry 派生失败")
+
+        pipeline_result = call_pipeline_init(
+            factor_code,
+            eval_start=eval_start,
+            eval_end=eval_end,
+        )
+        if pipeline_result.get("status") == "failed":
+            raise RuntimeError(f"pipeline init 失败: {pipeline_result.get('error') or pipeline_result.get('stderr')}")
+
+        if not call_verify(target):
+            raise RuntimeError("标准包契约校验失败")
+
+        update_latest_symlink(target)
+        tx.commit()
+        return 0, pipeline_result, catalog_ok
+    except Exception as exc:  # noqa: BLE001
+        print(f"❌ 标准化事务失败, 回滚标准包 + cache + registry: {exc}", file=sys.stderr)
+        tx.rollback()
+        return 1, {"status": "failed", "error": str(exc)}, False
 
 
 def standardize_research(args: argparse.Namespace) -> int:
@@ -361,33 +509,20 @@ def standardize_research(args: argparse.Namespace) -> int:
         return 0
 
     print(f"📁 标准包目标: {target}")
-    write_files(
-        target=target, factor_py_src=factor_py_src,
-        attrs=attrs, factor_code=code, factor_name=factor_name,
+    status_code, pipeline_result, catalog_ok = _run_standardize_transaction(
+        target=target,
+        factor_py_src=factor_py_src,
+        attrs=attrs,
+        factor_code=code,
+        factor_name=factor_name,
         origin=origin,
         source_path=str(research_dir.relative_to(ROOT)),
         user=args.user,
-    )
-    # catalog 是注册源; registry 从 catalog 派生, pipeline 读 registry 落 cache, 最后 verify.
-    catalog_ok = call_build_catalog()
-    registry_ok = call_rebuild_pipeline_registry()
-    if not catalog_ok or not registry_ok:
-        print("❌ catalog/registry 派生失败, 回滚标准包...", file=sys.stderr)
-        shutil.rmtree(target)
-        return 1
-    pipeline_result = call_pipeline_init(
-        code,
         eval_start=getattr(args, "eval_start", None),
         eval_end=getattr(args, "eval_end", None),
     )
-
-    if not call_verify(target):
-        print("❌ 校验失败, 回滚标准包 + cache + registry...", file=sys.stderr)
-        shutil.rmtree(target)
-        # 回滚 cache + registry 留作 follow-up — 当前回滚标准包目录足够
-        return 1
-
-    update_latest_symlink(target)
+    if status_code != 0:
+        return status_code
     _emit_standardize_report(code, v_n, target, pipeline_result, catalog_ok, args.user)
     return 0
 
@@ -473,31 +608,20 @@ def standardize_derived(args: argparse.Namespace) -> int:
         return 0
 
     print(f"📁 标准包目标: {target}")
-    write_files(
-        target=target, factor_py_src=factor_py_src,
-        attrs=attrs, factor_code=factor_code, factor_name=factor_name,
+    status_code, pipeline_result, catalog_ok = _run_standardize_transaction(
+        target=target,
+        factor_py_src=factor_py_src,
+        attrs=attrs,
+        factor_code=factor_code,
+        factor_name=factor_name,
         origin="matrix_derived",
         source_path=str(factor_py_src.parent.parent.relative_to(ROOT)),
         user=args.user,
-    )
-    catalog_ok = call_build_catalog()
-    registry_ok = call_rebuild_pipeline_registry()
-    if not catalog_ok or not registry_ok:
-        print("❌ catalog/registry 派生失败, 回滚标准包...", file=sys.stderr)
-        shutil.rmtree(target)
-        return 1
-    pipeline_result = call_pipeline_init(
-        factor_code,
         eval_start=args.eval_start,
         eval_end=args.eval_end,
     )
-
-    if not call_verify(target):
-        print("❌ 校验失败, 回滚标准包...", file=sys.stderr)
-        shutil.rmtree(target)
-        return 1
-
-    update_latest_symlink(target)
+    if status_code != 0:
+        return status_code
     _emit_standardize_report(factor_code, v_n, target, pipeline_result, catalog_ok, args.user)
     return 0
 
