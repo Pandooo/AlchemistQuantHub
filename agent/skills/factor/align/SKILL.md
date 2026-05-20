@@ -103,7 +103,7 @@ SPEC §2.8 (matrix-derived 因子声明, 条件触发) 存在时, 派发额外 s
 SPEC §4.3 列出的"单期回归 β / R² / t 值 / 因子构造中间量"等非标准 metric 锚点, 无法直接从 `factor_quick_check.json` 抽取. agent 手工:
 
 1. 读 SPEC §4.3 表格列出待对账锚点 + 原文值
-2. 从 factor.py 内部逻辑反推, 提取对应中间计算产物 (在 factor.py 暴露中间值 / 走 ReplayCache 中转量 / 单跑验证脚本)
+2. 从 factor.py 内部逻辑反推, 提取对应中间计算产物 (在 factor.py 暴露中间值 / 单跑验证脚本 / 写入 round-local debug artifact)
 3. 逐项填表
 
 **未匹配锚点处理**: SPEC §4.3 列出但无对应实现产物 → 标 ⚠️ unmatched, 不阻塞主流程; 在 §3.6 审计意见中标"需手工补全数据".

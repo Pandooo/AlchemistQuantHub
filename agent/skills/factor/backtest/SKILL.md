@@ -122,11 +122,10 @@ result = runner.run(
     horizons=(21, 63, 126),
     n_groups=10,
     data_loader=...,                     # run_many 注入的 loader (自动识别 factor_code vs matrix)
-    replay_cache=ReplayCache(root=factor_dir / "_replay"),
 )
 ```
 
-每个 factor 跑完后, score 落 `score_dir/<FACTOR_CODE>/score.parquet`. 后续 factor 的 Dependency("<UPSTREAM_FC>") 通过 data_loader 自动读取.
+每个 factor 跑完后, score 落 `score_dir/<FACTOR_CODE>/score.parquet`. 后续 factor 的 Dependency("<UPSTREAM_FC>") 通过 data_loader 自动读取. FactorRunner 不再维护独立 ReplayCache, research round 内的 `score.parquet` 和 standard pipeline 的官方 factor cache 才是因子值事实源。
 
 ### §2.4 产物清单与图表 (见 templates/artifacts_spec.md)
 

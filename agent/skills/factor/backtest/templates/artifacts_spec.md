@@ -21,7 +21,6 @@
 | `coverage_series` | pd.Series | `coverage_series.parquet` | 每日 universe 覆盖率 |
 | `metrics` | dict[str, Any] | 嵌入 `factor_quick_check.json.summary` / `performance` | 综合 metrics dump |
 | `cache_paths` | dict[str, str] | 嵌入 `_metadata.json.cache_paths` | cache 路径回写 |
-| `from_cache` | bool | 嵌入 `_metadata.json` | 本次是否命中 ReplayCache |
 | `run_id` | str | 嵌入 `_metadata.json` | RunRecord 关联 ID |
 | `duration_ms` | int | 嵌入 `_metadata.json` | 性能监控 |
 
@@ -46,7 +45,6 @@ rounds/r{N}/factors/<FACTOR_CODE>/
 │   ├── annual_heatmap.png
 │   ├── factor_distribution.png
 │   └── coverage_series.png
-└── _replay/                                   # ReplayCache 暂存 (parquet, hash 命中跳过)
 ```
 
 ### 1.3 多 Factor 横向汇总 (`factors/_summary.csv`)

@@ -94,7 +94,7 @@ standard 因子保留当前版本化结构: `factor/standard/<style>/<factor_cod
 
 **路径命名约定**:
 - `<style>`: Barra 风格 (见 §3.0), 全小写
-- `<factor_code_lower>`: factor_code 全小写 (避免 macOS APFS case-insensitive 冲突); factor_code 类属性仍是大写 (`ANALYST_FORECAST_BIAS`), 仅文件系统路径用小写 (`analyst_forecast_bias`)
+- `<factor_code_lower>`: factor_code 全小写 (避免 macOS APFS case-insensitive 冲突); factor_code 类属性仍是大写 (`MY_FACTOR`), 仅文件系统路径用小写 (`my_factor`)
 
 ### §3.0 ★ Barra 风格分类机制
 
@@ -105,7 +105,7 @@ standardize.py 自动调 `classify_by_barra.py` 计算因子在 10 个 Barra 风
 | 1 | 跑 FactorRunner 落 cache (`.data/cache/factor/<style>/<factor_code_lower>/score.parquet`) |
 | 2 | 对 `_tags_schema.yaml` 中每个 Barra 风格的 reference 计算 IC |
 | 3 | 主分类判定 (`primary_style_min_ic=0.15` 单一暴露; `multi_style_threshold=0.10` 多风格混合) |
-| 4 | 单一显著 → 自动归类 (e.g. analyst_forecast_bias IC sentiment=0.51 → sentiment) |
+| 4 | 单一显著 → 自动归类 (e.g. 某因子 IC sentiment=0.51 → sentiment) |
 | 5 | 多风格混合 / 无显著 → AskUser 结合经济学语义判断 |
 | 6 | **禁止默认 other** — only 当所有 \|IC\| < 0.05 且语义不属任一风格时 |
 

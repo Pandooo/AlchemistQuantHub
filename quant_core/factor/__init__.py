@@ -1,17 +1,12 @@
-"""quant_core.factor — Factor 注册 + 计算 + 回放 + 持久化脚手架 (BaseFactor 单一路径)
+"""quant_core.factor — Factor 注册 + 计算 + 持久化脚手架 (BaseFactor 单一路径)
 
 公开接口:
 - 因子定义: BaseFactor (类属性元信息 + Dependency + FieldMeta + calc(data, *, data_meta=None))
 - 执行: execute_factor (底层求值, 逐日回放), FactorRunner / FactorResult (标准计算器)
 - 注册: FactorRegistry, FactorEntry, load_factor_class, load_factor_classes (多因子), load_factor_module
 - 校验 + 模板: validate_factor, DEFAULT_TEMPLATE, render_default_template, MULTI_FACTOR_*
-- 回放/缓存: ReplayCache (parquet, .data/cache/_replay/)
 """
 
-from quant_core.factor.cache import (
-    ReplayCache,
-    ReplayCacheEntry,
-)
 from quant_core.factor.execute import execute_factor
 from quant_core.factor.base import (
     BaseFactor,
@@ -75,9 +70,6 @@ __all__ = [
     "MULTI_FACTOR_HEADER",
     "MULTI_FACTOR_CLASS_TEMPLATE",
     "render_multi_factor_template",
-    # cache
-    "ReplayCache",
-    "ReplayCacheEntry",
     # 标准化注册
     "normalize_standard_dependency_spec",
     "register_factor_to_pipeline",

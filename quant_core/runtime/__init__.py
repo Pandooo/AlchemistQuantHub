@@ -8,7 +8,6 @@ from quant_core.runtime.cache_dir import (
     CACHE_ROOT,
     factor_cache_dir,
     materialization_cache_dir,
-    replay_cache_dir,
     resolve as resolve_cache_dir,
     strategy_cache_dir,
     tmp_cache_dir,
@@ -22,6 +21,5 @@ __all__ = [
     "factor_cache_dir",
     "strategy_cache_dir",
     "tmp_cache_dir",
-    "replay_cache_dir",
     "materialization_cache_dir",
 ]

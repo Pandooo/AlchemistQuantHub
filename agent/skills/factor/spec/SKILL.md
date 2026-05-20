@@ -164,7 +164,7 @@ SPEC 编写前, 必须判定因子的**架构路径**, 此判定决定 SPEC 结�
 - Task A: HIT → 写入 SPEC §5; PARTIAL → AskUser 确认补齐; MISS → AskUser 选源 → `/auto-data:{源}` 落数据 → 复验
 - Task C: ✅ → SPEC §5 末尾追加"语义验证记录"; ⚠️/❌ → AskUser: 改 SPEC §3 描述 vs 重 build matrix
 
-**Task C 历史教训**: analyst_forecast_bias 误把 gogoal `con_year=base_year` 当 FY0 (实际是 `con_year=con_date.year`), β 系数反向, 一直到 construct 才发现. 若 spec 阶段委派 Task C 抽 1 个 (stock, date) 样本对照, 一次即可定位.
+**Task C 价值**: 若 spec 阶段委派 Task C 抽 1 个 (stock, date) 样本对照字段语义, 可提前发现字段含义误读 (如 FY0/FY1 混淆、滚动窗口不一致), 避免到 construct/backtest 才暴露.
 
 **已知限制维护**: subagent 反馈某数据集缺预期字段/频率 → 在对应数据集 README "已知限制"章节追加一行.
 
@@ -322,7 +322,7 @@ SPEC §3 信号定义中, 凡涉及 "排序方向 / 分组顺序 / 取负号 / �
 - 收益对齐: T 月末信号 → T+1 月收益. 需 `returns.shift(-1)` 后 corr(signal, returns)
 ```
 
-**历史教训**: analyst_forecast_bias r1 SPEC §3.4 写 "组 0 = 因子最大", 实现用 pd.qcut 默认升序 → spread 算反 → 一直到 backtest 才发现。
+**注意**: SPEC 组方向声明必须在实现中显式处理, pd.qcut 默认升序与 "组 0 = 因子最大" 相反, 若不翻转会导致 spread 算反.
 
 ### §3.2 算子术语对齐 (强制)
 

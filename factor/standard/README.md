@@ -54,10 +54,10 @@ factor/standard/<风格>/<因子名>/
 - 因子名用 lowercase (macOS APFS case-insensitive 兼容), factor_code 类属性仍可大写
 - 旧版本目录保留不可变, 新版本入新 v{N+1}/ 目录
 
-**示例**: 研究项目 `hf_tech_factor` 含 108 个因子 → 入库时拆为独立目录, 按风格分散:
+**示例**: 研究项目含多个因子 → 入库时拆为独立目录, 按风格分散:
 ```
-factor/standard/momentum/hf_tech_money_flow_hf_decay/v1/factor.py
-factor/standard/momentum/hf_tech_money_flow_hf_decay/latest -> v1
+factor/standard/momentum/my_momentum_factor/v1/factor.py
+factor/standard/momentum/my_momentum_factor/latest -> v1
 ```
 
 ---

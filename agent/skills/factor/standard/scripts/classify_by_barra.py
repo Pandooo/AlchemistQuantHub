@@ -6,8 +6,8 @@ reference 的月度截面 rank IC + OLS β + 暴露 zscore, 输出 暴露矩阵 
 
 用法:
     .venv/bin/python3 agent/skills/factor/standard/scripts/classify_by_barra.py \\
-        --factor-cache .data/cache/panyue_factor_analyst_forecast_bias \\
-        [--sub-factor ANALYST_FORECAST_BIAS]    # 多 Factor 类时选一个
+        --factor-cache .data/cache/factor/<style>/<factor_name> \\
+        [--sub-factor FACTOR_CODE]    # 多 Factor 类时选一个
         [--start 2011-12-01] [--end 2018-09-30]
 
 输出:

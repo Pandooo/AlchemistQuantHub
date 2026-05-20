@@ -73,9 +73,9 @@ spec (Phase 1) ←── 经验前视检索 (§0.5, 读 .data/experience/)
 # 派生索引, 由 /auto-factor 重建, 不手改
 generated_at: 2026-05-11T15:30:00
 factors:
-  - factor_code: ANALYST_FORECAST_BIAS
+  - factor_code: EXAMPLE_FACTOR
     user: panyue
-    path: factor/research/panyue/analyst_forecast_bias/
+    path: factor/research/panyue/example_factor/
     spec_version: v1.5
     phases:
       spec: ✅ completed (2026-05-10)

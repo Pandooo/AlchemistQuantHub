@@ -8,13 +8,11 @@ P3: cache 落 .data/cache/<user>_factor_<name>/<indicator>.parquet (子目录式
 P7: forward (此 runner) → align (auto-factor:align skill) → backward (experience 沉淀)。
 
 核心能力: 逐日计算 + 多 horizon IC + 分组净值 + 绩效统计 + Universe 路由
-        + ReplayCache 命中短路 + meta.md 4 节落地。
+        + meta.md 4 节落地。
 """
 
 from __future__ import annotations
 
-import hashlib
-import inspect
 import json
 import time
 import uuid
@@ -26,7 +24,6 @@ from typing import Any, Callable, Iterable
 import pandas as pd
 
 from quant_core.data.universe import Universe
-from quant_core.factor.cache import ReplayCache
 from quant_core.factor.dependency_graph import (
     FactorDAGError,
     assert_factor_no_self_loop,
@@ -53,7 +50,6 @@ class FactorResult:
     metrics: dict[str, Any]
     cache_paths: dict[str, str] = field(default_factory=dict)
     post_processing_results: dict[str, pd.DataFrame] = field(default_factory=dict)
-    from_cache: bool = False
     run_id: str = ""
     duration_ms: int = 0
 
@@ -128,7 +124,7 @@ class FactorRunner(Runner):
     用法:
         runner = FactorRunner(user="lty", factor_name="momentum_1m")
         result = runner.run(factor=MomentumFactor, start="2020-01-01", end="2024-12-31")
-        # result.factor_values / result.ic / result.ir / result.cache_paths / result.from_cache
+        # result.factor_values / result.ic / result.ir / result.cache_paths
     """
 
     runner_name = "factor_runner"
@@ -171,14 +167,17 @@ class FactorRunner(Runner):
         n_groups: int = 10,
         save_cache: bool = False,  # ★ 2026-05-12 改默认 False (责任分离: cache 第三层由 factor_standard pipeline 负责落, FactorRunner 不再顺手落避免孤儿 cache 污染)
         data_loader: Callable[[str], pd.DataFrame] | None = None,
-        replay: bool = True,
-        replay_cache: ReplayCache | None = None,
-        replay_data_source: str | dict | None = None,
-        force: bool = False,
         spec_md_path: str | Path | None = None,
         skip_post: set[str] | None = None,
-        **_: Any,
+        **extra: Any,
     ) -> FactorResult:
+        replay_args = {"replay", "replay_cache", "replay_data_source", "force"} & set(extra)
+        if replay_args:
+            names = ", ".join(sorted(replay_args))
+            raise TypeError(
+                f"FactorRunner.run 已废弃 ReplayCache, 不再接受参数: {names}. "
+                "标准因子值缓存请走 data/pipeline/sources/factor_standard 官方 cache。"
+            )
         if factor is None:
             raise ValueError("FactorRunner.run 需要 factor 参数 (BaseFactor 子类)")
         if not (isinstance(factor, type) and issubclass(factor, BaseFactor)):
@@ -208,47 +207,15 @@ class FactorRunner(Runner):
         run_id = uuid.uuid4().hex
         start_ts = time.perf_counter()
 
-        # ReplayCache 命中短路
-        cache_obj = replay_cache if replay_cache is not None else (ReplayCache() if replay else None)
-        cache_entry = None
-        if cache_obj is not None:
-            cache_entry = cache_obj.resolve_entry(
-                factor_path=factor_code,
-                factor_source=json.dumps(self._serialize_factor(factor), ensure_ascii=False, sort_keys=True),
-                pool=universe_obj.pool if universe_obj else ("ids" if resolved_ids else "ALL"),
-                start_date=start,
-                end_date=end,
-                horizon=int(horizons_t[0]),
-                data_source=replay_data_source,
-            )
-
-        cached_values: pd.DataFrame | None = None
-        if cache_obj is not None and cache_entry is not None and not force:
-            cached_values = cache_obj.load(cache_entry)
-
-        # 1. 计算或复用因子值
-        if cached_values is not None:
-            factor_values = cached_values
-            from_cache = True
-        else:
-            factor_values = execute_factor(
-                factor,
-                ids=resolved_ids,
-                start=start,
-                end=end,
-                data_loader=data_loader,
-            )
-            from_cache = False
-            if cache_obj is not None and cache_entry is not None:
-                cache_obj.save(
-                    cache_entry,
-                    factor_values,
-                    factor_path=factor_code,
-                    pool=universe_obj.pool if universe_obj else ("ids" if resolved_ids else "ALL"),
-                    start_date=start,
-                    end_date=end,
-                    horizon=int(horizons_t[0]),
-                )
+        # 1. 计算因子值。官方 factor cache 由 factor_standard pipeline 管理,
+        # FactorRunner 不再维护独立 replay cache, 避免双事实源。
+        factor_values = execute_factor(
+            factor,
+            ids=resolved_ids,
+            start=start,
+            end=end,
+            data_loader=data_loader,
+        )
 
         # 2. PostProcessing 管线 (逐 bar 截面后处理)
         post_steps = getattr(factor, "post_processing", ())
@@ -328,7 +295,6 @@ class FactorRunner(Runner):
             "horizons": list(horizons_t),
             "n_groups": int(n_groups),
             "universe": universe_obj.pool if universe_obj else None,
-            "from_replay_cache": from_cache,
         }
         result = FactorResult(
             factor_values=factor_values,
@@ -340,7 +306,6 @@ class FactorRunner(Runner):
             coverage_series=coverage_series,
             metrics=metrics,
             post_processing_results=post_results or {},
-            from_cache=from_cache,
             run_id=run_id,
             duration_ms=duration_ms,
         )
@@ -367,8 +332,6 @@ class FactorRunner(Runner):
         horizons: Iterable[int] = (1, 5, 20),
         n_groups: int = 10,
         spec_md_path: str | Path | None = None,
-        replay: bool = True,
-        force: bool = False,
         registry: FactorRegistry | None = None,
         on_factor_done: Callable[[type[BaseFactor], FactorResult], None] | None = None,
     ) -> dict[str, FactorResult]:
@@ -414,7 +377,6 @@ class FactorRunner(Runner):
                     horizons=horizons, n_groups=n_groups,
                     save_cache=False,                  # cache 由调用方决定 (score_dir 自行落)
                     data_loader=loader,                 # ★ v2 loader
-                    replay=replay, force=force,
                     spec_md_path=spec_md_path,
                 )
                 # 落 score 到 score_dir/<FC>/score.parquet
@@ -428,33 +390,6 @@ class FactorRunner(Runner):
 
     def _resolve_factor_code(self, factor: type[BaseFactor]) -> str:
         return factor.factor_code or factor.__name__
-
-    def _serialize_factor(self, factor: type[BaseFactor]) -> dict[str, Any]:
-        meta = factor.metadata()
-        definition = factor.definition()
-        try:
-            calc_source = inspect.getsource(factor.calc)
-            class_source = inspect.getsource(factor)
-        except (OSError, TypeError):
-            calc_source = ""
-            class_source = ""
-        return {
-            "type": "basefactor",
-            "metadata": meta.__dict__,
-            "dependencies": [
-                {
-                    "field": d.field,
-                    "window": d.window,
-                    "pit_anchor": d.pit_anchor,
-                    "as_industry_dummy": d.as_industry_dummy,
-                    "sparse_ffill": d.sparse_ffill,
-                    "intraday_1min": d.intraday_1min,
-                }
-                for d in definition.dependencies
-            ],
-            "class_source_sha256": hashlib.sha256(class_source.encode("utf-8")).hexdigest(),
-            "calc_source_sha256": hashlib.sha256(calc_source.encode("utf-8")).hexdigest(),
-        }
 
     def _validate_self_loop(
         self,
@@ -633,7 +568,6 @@ class FactorRunner(Runner):
             "factor_code": factor_code,
             "user": self.user,
             "factor_name": self.factor_name or factor_code,
-            "from_replay_cache": result.from_cache,
             "summary": result.to_summary(),
         }
         meta_json_path = out_dir / "meta.json"
@@ -668,7 +602,6 @@ class FactorRunner(Runner):
         lines.append(f"- user: `{self.user}`")
         lines.append(f"- factor_name: `{self.factor_name or factor_code}`")
         lines.append(f"- runner: `factor_runner` v{self.version}")
-        lines.append(f"- from_replay_cache: `{result.from_cache}`")
         lines.append("")
         lines.append("## 2. 数据规模")
         lines.append("")

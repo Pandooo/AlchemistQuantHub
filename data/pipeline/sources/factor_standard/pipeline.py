@@ -601,7 +601,6 @@ class FactorStandardPipeline:
                 horizons=_DEFAULT_HORIZONS,
                 n_groups=_DEFAULT_N_GROUPS,
                 save_cache=False,  # 自己落 cache 第三层, 不走 runner 内部 cache
-                replay=False,      # ★ 强制重算 (避免 cache hit 旧 calc)
                 spec_md_path=(
                     str(spec_md) if (time_strategy == "spec" and spec_md.exists()) else None
                 ),

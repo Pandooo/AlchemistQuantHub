@@ -1,12 +1,11 @@
-# quant_core.factor — 因子注册 + 计算 + 回放 + 持久化脚手架
+# quant_core.factor — 因子注册 + 计算 + 持久化脚手架
 
 > 完整的因子研究运行时 (BaseFactor 单一范式, 严格逐 bar):
 > 1. 定义 (BaseFactor + Dependency + calc(data) -> Series)
 > 2. 注册 (FactorRegistry 扫盘 + catalog 派生)
 > 3. 计算 (execute_factor 逐日回放 + FactorRunner 端到端装配)
-> 4. 回放 (ReplayCache sha-key 短路)
-> 5. 持久化 (.data/cache 子目录式 parquet + meta.md 4 节)
-> 6. 审计 (dependency_graph 循环检测 + validators 合规闸门)
+> 4. 持久化 (.data/cache 子目录式 parquet + meta.md 4 节)
+> 5. 审计 (dependency_graph 循环检测 + validators 合规闸门)
 
 P1 (LLM 不直接做计算) + P3 (cache 子目录式 + parquet) + P5 (research / standard 分层) + P8 (算子=公式) 的因子侧落地。
 
@@ -24,7 +23,6 @@ P1 (LLM 不直接做计算) + P3 (cache 子目录式 + parquet) + P5 (research /
 | `registry.py` | **因子注册器** (扫盘 + catalog) | `FactorRegistry` / `FactorEntry` / `load_factor_class` / `load_factor_classes` / `load_factor_module` |
 | `validators.py` | 合规校验 (AST 安全 + 元信息 + 签名) | `validate_factor` |
 | `templates.py` | 新建因子骨架单一源 (单 / 多因子模式) | `DEFAULT_TEMPLATE` / `MULTI_FACTOR_*` / `render_default_template` / `render_multi_factor_template` |
-| `cache.py` | 回放缓存 (sha-key, parquet) | `ReplayCache` / `ReplayCacheEntry` |
 | `dependency_graph.py` | 依赖图 + SPEC.md 解析 + 循环检测 | `FactorDependencyGraph` / `CacheRef` / `parse_factor_spec_data_env` / `build_graph_from_registry` / `assert_factor_no_self_loop` |
 | `standard_register.py` | 标准包依赖规范化 + registry.yaml 管线投影 | `normalize_standard_dependency_spec` / `register_factor_to_pipeline` / `rebuild_pipeline_registry` |
 | `ops/` | **算子公式库** (34 个 markdown, 无代码封装, P8) | `ops/catalog.yaml` + `ops/operators/*.md` |
@@ -71,7 +69,6 @@ quant_core.factor.dependency_graph         ← MANIFEST + factor.py → graph �
         ↓
 quant_core.factor.FactorRunner (Runner 子类)
 ├── _validate_self_loop                    ← 轻量自环检测 (per-run, 不构图)
-├── ReplayCache (sha-key)                  ← 命中短路 → status=CACHED
 ├── execute_factor                         ← BaseFactor 严格逐 bar (物理切片 [T-window+1, T])
 │   └── data_loader (MatrixAdapter 默认走 spec.matrix_name)
 ├── scorer.ic_score                        ← spearman IC (多 horizon)
@@ -82,7 +79,7 @@ quant_core.factor.FactorRunner (Runner 子类)
 ├── score.parquet                因子值矩阵 (date × symbol)
 ├── ic.parquet                   IC 时序 (各 horizon 一列)
 ├── groups_<h>d.parquet          各 horizon 分组净值
-├── meta.json                    机读摘要 (summary / from_cache / shape / ic_mean / ir / spread)
+├── meta.json                    机读摘要 (summary / shape / ic_mean / ir / spread)
 └── meta.md                      人读 4 节 (元信息 / 数据规模 / 指标表 / 时间戳)
 ```
 
@@ -184,7 +181,7 @@ def calc(self, data, *, data_meta=None):
 
 ---
 
-## ReplayCache 两层语义
+## cache 事实源
 
 ```
 .data/cache/
@@ -194,15 +191,11 @@ def calc(self, data, *, data_meta=None):
 │   ├── groups_<h>d.parquet
 │   ├── meta.json
 │   └── meta.md
-├── <user>_factor_<name>/               ← research/ad-hoc legacy cache
-└── _replay/                            ← 全局 sha-hash KV cache (跨用户复用)
-    ├── <sha256>.parquet                  factor_values 单矩阵
-    └── <sha256>.json                     meta (factor_path / pool / horizon / data_source)
+└── <user>_factor_<name>/               ← research/ad-hoc legacy cache
 ```
 
-- `force=True` 跳过 _replay 命中 → 强重跑
-- 清前者不影响后者 (跨次复用)
-- key 输入: factor 源码 sha + factor_path + pool + start_date + end_date + horizon + data_source
+standard 因子值以 `factor_standard` pipeline 产出的第三层 cache 为唯一事实源。
+`FactorRunner` 不维护独立 replay cache, 避免同一因子值出现双事实源和双重失效逻辑。
 
 ---
 
@@ -247,28 +240,17 @@ result = runner.run(
     universe=Universe.custom(["000001.SZ", "600000.SH", ...]),
     horizons=(1, 5, 20),
 )
-# result.factor_values / result.ic / result.ir / result.groups / result.coverage_series / result.cache_paths / result.from_cache
+# result.factor_values / result.ic / result.ir / result.groups / result.coverage_series / result.cache_paths
 ```
 
-### 2. 命中 ReplayCache 短路
-
-```python
-# 同一组参数第二次跑 → 自动命中
-result2 = runner.run(factor=entry.factor_cls, start=..., end=..., universe=...)
-assert result2.from_cache is True  # 跳过 execute + scorer 重算
-
-# 强重跑
-result3 = runner.run(..., force=True)
-```
-
-### 3. catalog.yaml 重建 (派生不手改)
+### 2. catalog.yaml 重建 (派生不手改)
 
 ```python
 reg.rebuild_catalog()
 # → factor/standard/catalog.yaml (按 category/code/version 排序, 从 MANIFEST 派生)
 ```
 
-### 4. 完整依赖图审计 (align skill 用)
+### 3. 完整依赖图审计 (align skill 用)
 
 ```python
 from quant_core.factor.dependency_graph import build_graph_from_registry
@@ -278,7 +260,7 @@ graph.assert_no_cycle()           # 抛 FactorDAGError 若有循环
 order = graph.topological_order() # 拓扑序: 上游因子在前
 ```
 
-### 5. 新建因子骨架 (factor-construct skill 用)
+### 4. 新建因子骨架 (factor-construct skill 用)
 
 ```python
 from quant_core.factor import render_default_template, validate_factor
@@ -295,7 +277,7 @@ errors = validate_factor(source, cls)  # AST 安全 + 元信息 + 签名
 assert not errors, errors
 ```
 
-### 6. 多因子模式 (单 factor.py 多 Factor 类)
+### 5. 多因子模式 (单 factor.py 多 Factor 类)
 
 ```python
 from quant_core.factor import render_multi_factor_template, load_factor_classes
@@ -317,10 +299,9 @@ classes = load_factor_classes(path)
 
 | 模块 | 职责 |
 |---|---|
-| `runner.FactorRunner` | 端到端因子执行: 逐日 calc + 多 horizon IC + 分组 + ReplayCache + 8 字段产物 |
+| `runner.FactorRunner` | 端到端因子执行: 逐日 calc + 多 horizon IC + 分组 + 标准结果对象 |
 | `execute.execute_factor` | BaseFactor 严格逐 bar 物理切片, calc 必返 Series; 自动收集 FieldMeta (resample 元信息) 传递 data_meta |
 | `data.adapter.MatrixAdapter` (loader) | matrix-only 数据访问入口 (含 PIT 重采样能力, 2026-05-12 后) |
-| `cache.ReplayCache` | 内容寻址 parquet cache, 落点 `_replay/*.parquet` (P3) |
 | `registry.load_factor_module` / `load_factor_class` | 动态 import factor.py, 不污染 sys.modules |
 | `data.materialization.materialize` | matrix 物化为热 parquet 缓存 |
 | `data.universe.Universe.members_for_date(s)` | matrix-only 股票池, 成员 matrix 落地后激活 |
@@ -343,7 +324,7 @@ classes = load_factor_classes(path)
 ## 禁忌
 
 - ❌ 跳过 FactorRunner 直接读 cache 当成"计算"
-- ❌ ReplayCache 用 pickle 落盘
+- ❌ 重新维护 `_replay` / ReplayCache 作为独立因子值事实源
 - ❌ standard 因子 MANIFEST.json 缺 matrix_inputs / upstream_factor_codes / audit_status
 - ❌ 算子写成 Python class (必须是 markdown 公式)
 - ❌ 在 quant_core.factor 写具体因子业务 (那是 factor/standard/ 的事)
@@ -354,7 +335,7 @@ classes = load_factor_classes(path)
 ## 路线图 (factor 侧)
 
 - ✅ 持久化全切 parquet (cache + materialization) + validators / templates + FactorRunner 装配
-- ✅ 逐日回放 + Universe 接 matrix + 注册器 + ReplayCache 短路 + meta.md 4 节
+- ✅ 逐日回放 + Universe 接 matrix + 注册器 + 官方 factor cache + meta.md 4 节
 - ✅ QUALITY_SCORE 复合因子入 standard + dependency_graph 三层接口
 - ✅ 严格逐 bar 物理切片 (前视攻击面零) + validators AST 检测 `.shift(<负数>)`
 - ⬜ 标准池成员 matrix 落地 (gild_cn_eq_index_static_member_weight_{hs300,csi500,csi1000}) + Universe 按日切片激活

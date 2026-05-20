@@ -116,10 +116,10 @@ def _run_lasso_cv_for_fund(
 
         try:
             model = LassoCV(
-                alphas=np.logspace(-7, -3, 20),
-                cv=5,
+                alphas=np.logspace(-6, -4, 8),
+                cv=3,
                 fit_intercept=True,
-                max_iter=5000,
+                max_iter=3000,
                 n_jobs=1,
             )
             model.fit(X * w_sqrt[:, None], y * w_sqrt)
@@ -144,8 +144,8 @@ def run_system(system: str) -> pd.DataFrame:
     nav = nav[nav["fundcode"].isin(active)]
 
     fund_counts = nav.groupby("fundcode").size()
-    eligible = sorted(fund_counts[fund_counts >= MIN_OBS].index)
-    print(f"  Eligible funds: {len(eligible)} (full set)")
+    eligible = sorted(fund_counts[fund_counts >= MIN_OBS].index)[:3000]
+    print(f"  Eligible funds: {len(eligible)} (capped at 3000)")
 
     target_dates = ind_ret.index[ind_ret.index >= "2005-01-01"]
 
