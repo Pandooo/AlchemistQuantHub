@@ -65,13 +65,13 @@ PYTHONPATH=. .venv/bin/python3 agent/skills/model/spec/scripts/validate_model_sp
 
 | SPEC 字段 | quant_core.model 落点 | 校验 |
 |---|---|---|
-| §2.1 header **model_code / model_name / author / version / category / market / frequency / description** | `BaseModel` 8 个 class 字段 (`legacy.py`) | `validate_model` FAIL 级 |
+| §2.1 header **model_code / model_name / author / version / category / market / frequency / description** | `BaseModel` 8 个 class 字段 (`base.py`) | `validate_model` FAIL 级 |
 | §2.2 业务语义 (theme / sub_logic / variable_classes / factor_structure) | `BaseModel.{theme/sub_logic/variable_classes/factor_structure}` | **`validate_model` FAIL** (model 域独有 hard gate; factor 域不要求) |
 | §3 因子集 (source_factors 列表 + normalize 规则) | `BaseModel.factor_dependencies` (`tuple[ModelFactorDep]`) | `validate_model` 至少 1 个 |
 | §3 组合算法 (scorer_hint) | `BaseModel.scorer_hint` (linear/tree/nn/combine/custom) | 元数据, train skill 选 scorer |
 | §4 训练窗 + 评估窗 | `ModelRunner.run(start, end, horizons)` 参数 | train skill / evaluate skill 消费 |
 | §4.3 中间锚点 (peer_delta_ic_top3 期望) | `ModelResult.peer_delta_ic_top3` | **align skill 比对 (FAIL 级)** |
-| §5 raw matrix 依赖 (hybrid model 用) | `BaseModel.matrix_dependencies` (`tuple[Dependency]`) | 复用 `quant_core.factor.legacy.Dependency` |
+| §5 raw matrix 依赖 (hybrid model 用) | `BaseModel.matrix_dependencies` (`tuple[Dependency]`) | 复用 `quant_core.factor.base.Dependency` |
 | §6 前视清单 | predict() 内部 + 训练窗严格 < 评估窗 | train skill 校验时间窗不交叉 |
 
 **铁律**: SPEC 写完 → `validate_model(load_model_class(...))` FAIL/WARN 全过 → 才能进 construct.

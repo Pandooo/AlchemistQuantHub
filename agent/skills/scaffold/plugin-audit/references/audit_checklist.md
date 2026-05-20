@@ -66,7 +66,7 @@
 ### quant_core 关键模块清单 (审计时逐个确认)
 | 模块 | 核心能力 | 常见消费方 |
 |------|---------|-----------|
-| `factor.legacy` | BaseFactor, Dependency | factor/model construct |
+| `factor.base` | BaseFactor, Dependency, FieldMeta | factor/model construct |
 | `factor.runner` | FactorRunner | backtest/evaluate |
 | `factor.registry` | FactorRegistry.discover() | spec/construct/standard |
 | `factor.validators` | validate_factor() | construct CP0 |

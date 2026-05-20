@@ -36,7 +36,7 @@ agent/skills/model/<skill>/  ──编排──→  quant_core.model  ──委�
 
 - **P1**: LLM 不直接做训练 / IC 计算, 必走 ModelRunner. model.py 内只声明 + 实现 predict.
 - **P5**: research model 走 `model/research/<user>/<name>/`, standard model 必经 align hard gate 入 `model/standard/<cat>/<name>/v{N}/`.
-- **P11**: 零外部仓库依赖 — 仅依赖 `quant_core.factor.legacy.Dependency` (本仓库内).
+- **P11**: 零外部仓库依赖 — 仅依赖 `quant_core.factor.base.Dependency` (本仓库内).
 
 ## 业务语义 (model 域独有强约束)
 
