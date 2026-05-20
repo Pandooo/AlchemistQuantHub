@@ -3,7 +3,7 @@
 DEFAULT_TEMPLATE 是 BaseFactor 风格的默认骨架, 用于 factor-construct / factor-standard skill
 新建研究因子时的初始代码.
 
-★ 字段定义实现详见 quant_core/factor/legacy.py (BaseFactor / Dependency / PostProcess).
+★ 字段定义实现详见 quant_core/factor/base.py (BaseFactor / Dependency / FieldMeta / PostProcess).
   factor.py 只通过 quant_core.factor 公开入口导入这些符号.
 
 P5: research 路径下骨架来自这里; standard 入库后骨架不再可见 (代码即事实)。

@@ -21,7 +21,7 @@ from __future__ import annotations
 import ast
 import inspect
 
-from quant_core.factor.legacy import BaseFactor
+from quant_core.factor.base import BaseFactor
 
 
 REQUIRED_FIELDS = (

@@ -59,7 +59,7 @@ data_env:
 ### 2.1 通用前置 (双路径都需)
 
 - ✅ `FactorRegistry().discover()` 能动态发现该因子 (research_replication/self_built) 或用户提供因子简短意图 (matrix_derived)
-- ✅ `factor.py` 实现了 `quant_core.factor.BaseFactor` 子类 + `dependencies` 元组 + `calc(self, data)` 或 `calc(self, data, *, data_meta=None)` 方法 (legacy 导入兼容旧包)
+- ✅ `factor.py` 实现了 `quant_core.factor.BaseFactor` 子类 + `dependencies` 元组 + `calc(self, data)` 或 `calc(self, data, *, data_meta=None)` 方法 (base 导入兼容旧包)
 - ✅ matrix 数据就绪 — 主 agent 调 `MatrixCatalog.get_by_field()` 验通过 (大批量需求可委派 auto-data-ops 做 read-only 盘点), 所有 `dependencies` 字段都能从 `MatrixAdapter` 加载
 - ✅ `quant_core.factor.dependency_graph.FactorDependencyGraph` 校验通过 (无自环 / 循环 / 输出冲突)
 
@@ -491,7 +491,7 @@ standardize.py 完稿、verify_standard.py PASS 后, 主 agent 显式做一次 *
 | # | 检查项 | PASS 标准 | FAIL 处理 |
 |---|--------|----------|---------|
 | 1 | 2 必需文件齐 | factor.py + MANIFEST.json | 拒绝标准化, 让 standardize.py 重跑 |
-| 2 | factor.py P11 合规 | import 通过 `quant_core.factor` / legacy 兼容入口 | grep 外部业务仓库字眼, 命中 raise |
+| 2 | factor.py P11 合规 | import 通过 `quant_core.factor` / `quant_core.factor.base` 兼容入口 | grep 外部业务仓库字眼, 命中 raise |
 | 3 | MANIFEST 结构完整 | 必含 factor_code / origin / category / matrix_inputs / audit_status | jsonschema 校验 |
 | 4 | MANIFEST sha256 (可选) | 当前 MANIFEST 无 files 时跳过; 若声明 files 则校验 sha256 | 修正 MANIFEST |
 | 5 | incremental_ready | BaseFactor 范式或老环境变量范式 | 修 factor.py |

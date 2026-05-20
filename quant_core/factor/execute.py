@@ -28,7 +28,7 @@ from typing import Any, Callable
 
 import pandas as pd
 
-from quant_core.factor.legacy import BaseFactor, Dependency, FieldMeta
+from quant_core.factor.base import BaseFactor, Dependency, FieldMeta
 
 
 def _normalize_date_index(df: pd.DataFrame) -> pd.DataFrame:

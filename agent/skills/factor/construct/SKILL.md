@@ -28,7 +28,7 @@ skip-allowed: true
 ## §0 可用 quant_core API (本 skill 强制依赖)
 
 > **★ factor.py 公开入口**: 研究因子只 import `quant_core.factor`.
-> `legacy.py` 是底层实现文件, 但不是 factor.py 的直接依赖面; BaseFactor / Dependency / PostProcess 和常用后处理步骤均由 `quant_core.factor` 公开导出.
+> `base.py` 是底层实现文件, 但不是 factor.py 的直接依赖面; BaseFactor / Dependency / FieldMeta / PostProcess 和常用后处理步骤均由 `quant_core.factor` 公开导出.
 > **construct 写 factor.py 时**: 用 templates.py 渲染骨架 → 按 SPEC 填充 calc + dependencies + post_processing → 用 run_checkpoints.py 做 execute_factor 级 smoke.
 
 | API | 模块 | 用途 | 本 skill 落点 |

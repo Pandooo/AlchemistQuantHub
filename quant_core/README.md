@@ -10,7 +10,7 @@
 quant_core/
 ├── README.md                     本文档 (含操作规范 — 给人 + agent 共读)
 ├── factor/                       ★ 因子注册 + 计算 + 回放 + 持久化完整脚手架 (BaseFactor 单一路径, 见 factor/README.md)
-│   ├── legacy.py                 BaseFactor (AQH 唯一因子范式) + Dependency + FieldMeta + PostProcess + FactorMetadata
+│   ├── base.py                   BaseFactor (AQH 唯一因子范式) + Dependency + FieldMeta + PostProcess + FactorMetadata
 │   ├── execute.py                execute_factor (逐日回放 + frequency 语义 D/W/M/Q/Y + calc 必返 Series + FieldMeta 自动收集)
 │   ├── runner.py                 ★ FactorRunner (Runner 子类) + FactorResult: 端到端装配 execute→IC→分组→cache→meta.md
 │   ├── registry.py               ★ FactorRegistry + FactorEntry: 扫盘 factor/standard + research, catalog.yaml 派生

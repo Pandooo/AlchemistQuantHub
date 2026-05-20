@@ -73,7 +73,7 @@ def check_p11(std_dir: Path) -> tuple[bool, str]:
         return False, f"P11 违规: {hits}"
     allowed_imports = (
         "from quant_core.factor import",
-        "from quant_core.factor.legacy import",
+        "from quant_core.factor.base import",
     )
     if not any(s in factor_py for s in allowed_imports):
         return False, "factor.py 未通过 quant_core.factor 导入 BaseFactor/Dependency"

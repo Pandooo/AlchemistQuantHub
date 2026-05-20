@@ -33,7 +33,7 @@ from quant_core.factor.dependency_graph import (
     parse_factor_spec_data_env,
 )
 from quant_core.factor.execute import execute_factor
-from quant_core.factor.legacy import BaseFactor
+from quant_core.factor.base import BaseFactor
 from quant_core.factor.registry import FactorRegistry
 from quant_core.runtime import Runner, factor_cache_dir
 from quant_core.scorer import grouping_test, ic_score

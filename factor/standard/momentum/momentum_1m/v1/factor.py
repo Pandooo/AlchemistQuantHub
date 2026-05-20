@@ -1,4 +1,4 @@
-from quant_core.factor.legacy import BaseFactor, Dependency
+from quant_core.factor.base import BaseFactor, Dependency
 
 MAT = "gild_cn_eq_stock_quote_1d_close_price"
 

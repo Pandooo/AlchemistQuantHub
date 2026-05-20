@@ -13,7 +13,7 @@ from quant_core.factor.cache import (
     ReplayCacheEntry,
 )
 from quant_core.factor.execute import execute_factor
-from quant_core.factor.legacy import (
+from quant_core.factor.base import (
     BaseFactor,
     Dependency,
     FieldMeta,

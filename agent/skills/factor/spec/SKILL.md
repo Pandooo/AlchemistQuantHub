@@ -31,9 +31,9 @@ SPEC.md 是 factor.py 的"合约文件" — **它的每个字段最终落地到 
 
 | SPEC 字段 | quant_core.factor 落点 | 校验脚本 |
 |---|---|---|
-| §2.1 header **factor_code / factor_name / author / version / category / market / frequency / description** | `BaseFactor.{factor_code/factor_name/...}` 8 个 class 字段 (`legacy.py`) | `validate_spec.py` 结构校验 + `validate_factor()` 代码校验 |
+| §2.1 header **factor_code / factor_name / author / version / category / market / frequency / description** | `BaseFactor.{factor_code/factor_name/...}` 8 个 class 字段 (`base.py`) | `validate_spec.py` 结构校验 + `validate_factor()` 代码校验 |
 | §2.6 周期参数 `BaseFactor.frequency` | `execute_factor` 内部 `_filter_rebal_dates` 自动过滤调仓日 (`execute.py`) | quant_core 内置 |
-| §5 数据合约的字段名 + matrix 名 | `Dependency(field, window)` (`legacy.py`) + `MatrixAdapter.get_matrix(matrix_name)` (`data.adapter`) | `validate_spec.py` matrix 引用存在性 |
+| §5 数据合约的字段名 + matrix 名 | `Dependency(field, window)` (`base.py`) + `MatrixAdapter.get_matrix(matrix_name)` (`data.adapter`) | `validate_spec.py` matrix 引用存在性 |
 | §3 信号定义的公式 | `Factor.calc(self, data)` 或 `calc(self, data, *, data_meta=None)` 实现 (签名由 `validators._validate_class` 检查; `data_meta` 含 `FieldMeta` resample 元信息) | `validate_factor()` |
 | §4 回测区间 + 预期 IC/IR/年化 | `FactorRunner.run(start, end, horizons, n_groups)` (`runner.py`) → `FactorResult` | `spec_diff.py` 与实测对比 |
 | §4.3 中间锚点 | `FactorResult.{ic, ir, groups, metrics}` 字段值 | **`align/scripts/spec_diff.py` 区间判定 (仅 align(full), construct 不验)** |

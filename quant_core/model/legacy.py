@@ -25,8 +25,8 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     # 仅类型注解, 运行时不触发 quant_core.factor package init (避免 pandas 链路).
-    # 用户 model.py 实际声明 matrix_dependencies 时再 from quant_core.factor.legacy import Dependency.
-    from quant_core.factor.legacy import Dependency
+    # 用户 model.py 实际声明 matrix_dependencies 时再 from quant_core.factor.base import Dependency.
+    from quant_core.factor.base import Dependency
 
 
 @dataclass(frozen=True)
@@ -89,7 +89,7 @@ class BaseModel:
 
     # 因子依赖 (强制 — model 至少消费 1 个 factor)
     factor_dependencies: tuple[ModelFactorDep, ...] = ()
-    # raw matrix 依赖 (可选, hybrid model 用; 复用 quant_core.factor.legacy.Dependency)
+    # raw matrix 依赖 (可选, hybrid model 用; 复用 quant_core.factor.base.Dependency)
     matrix_dependencies: tuple[Dependency, ...] = ()
 
     # 训练超参 (子类覆盖; model-train skill 训完回写)

@@ -18,7 +18,7 @@ P1 (LLM 不直接做计算) + P3 (cache 子目录式 + parquet) + P5 (research /
 
 | 文件 | 角色 | 关键导出 |
 |---|---|---|
-| `legacy.py` | 因子基类 (命令式, 唯一范式) | `BaseFactor` / `Dependency` / `FieldMeta` / `PostProcess` / `FactorMetadata` / `FactorDefinition` |
+| `base.py` | 因子基类 (命令式, 唯一范式) | `BaseFactor` / `Dependency` / `FieldMeta` / `PostProcess` / `FactorMetadata` / `FactorDefinition` |
 | `execute.py` | 求值底层 (逐日回放 + frequency 语义) | `execute_factor` |
 | `runner.py` | **标准计算器** (端到端装配, Runner 子类) | `FactorRunner` / `FactorResult` |
 | `registry.py` | **因子注册器** (扫盘 + catalog) | `FactorRegistry` / `FactorEntry` / `load_factor_class` / `load_factor_classes` / `load_factor_module` |
@@ -97,7 +97,7 @@ quant_core.runtime.Runner (ABC)
                 ├── run(factor: type[BaseFactor], *, start, end, ids, universe, horizons, n_groups, ...) -> FactorResult
                 └── last_result -> FactorResult
 
-BaseFactor (factor/legacy.py)
+BaseFactor (factor/base.py)
         ├── factor_code / name / author / version / category / market / frequency / description  ← 类属性元信息
         ├── dependencies = (Dependency(field, window), ...)
         └── calc(data, *, data_meta=None) -> Series  ← 必返 pd.Series; data_meta: dict[str, FieldMeta] (可选, resample 元信息)
@@ -122,7 +122,7 @@ BaseFactor (factor/legacy.py)
 
 `execute_factor` 在数据准备阶段自动收集各字段的 resample 元信息, 通过 `data_meta: dict[str, FieldMeta]` 传递给 calc。**向后兼容**: 旧签名 `calc(self, data)` 不受影响, 框架通过 `inspect.signature` 自动检测是否传递。
 
-**FieldMeta** (frozen dataclass, `quant_core.factor.legacy`):
+**FieldMeta** (frozen dataclass, `quant_core.factor.base`):
 
 | 字段 | 类型 | 含义 |
 |---|---|---|

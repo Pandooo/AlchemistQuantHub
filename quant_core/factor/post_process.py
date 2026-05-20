@@ -16,7 +16,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from quant_core.factor.legacy import PostProcess
+from quant_core.factor.base import PostProcess
 
 
 def apply_post_processing(

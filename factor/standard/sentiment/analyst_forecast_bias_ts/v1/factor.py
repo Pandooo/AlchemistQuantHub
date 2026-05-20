@@ -17,7 +17,7 @@ SPEC: factor/research/panyue/analyst_forecast_bias/SPEC.md (v0.1.0)
 from __future__ import annotations
 import numpy as np
 import pandas as pd
-from quant_core.factor.legacy import BaseFactor, Dependency
+from quant_core.factor.base import BaseFactor, Dependency
 LOOKBACK_DAYS = 252 * 7
 TRADING_DAYS_PER_YEAR = 252
 WINSORIZE_Q = 0.01
