@@ -3,7 +3,6 @@
 用途:
   1. raw_to_matrix.convert() 自动调用 (缺 header 硬报错 + 修复模板)
   2. 独立运行: .venv/bin/python3 -m quant_core.data.adapter.validate_raw_header <readme_path>
-  3. 存量批量校验: bin/migrate_raw_headers.py 内部调用
 """
 
 from __future__ import annotations
