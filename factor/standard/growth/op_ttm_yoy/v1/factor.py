@@ -1,4 +1,4 @@
-from quant_core.factor.base import BaseFactor, Dependency
+from quant_core.factor import BaseFactor, Dependency
 
 MAT = "ricequant_cn_eq_stock_profitability_1d_inc_revenue_ttm"
 

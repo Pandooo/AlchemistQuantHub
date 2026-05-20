@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 
-from quant_core.factor.base import BaseFactor, Dependency
+from quant_core.factor import BaseFactor, Dependency
 
 
 LOOKBACKS = (21, 60)
