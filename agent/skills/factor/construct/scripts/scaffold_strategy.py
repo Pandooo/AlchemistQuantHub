@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# TODO(auto-strategy): 待 auto-strategy 从 beta 毕业后迁移至 auto-strategy 插件
 """scaffold_strategy.py — 从 SPEC 配套策略声明渲染 rounds/r{N}/strategy.py 骨架
 
 ★ 触发条件 (construct §4.3): SPEC §0 来源章节 / §3 信号定义中明确描述了"基于因子的交易策略"

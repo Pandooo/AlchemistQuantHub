@@ -7,54 +7,61 @@
 from __future__ import annotations
 
 import json
-from collections import Counter, defaultdict
+from collections import defaultdict
 from pathlib import Path
+
+from quant_core.experience import CitationLogger
 
 
 ROOT = Path(__file__).resolve().parents[5]
 CITATIONS_PATH = ROOT / ".data" / "experience" / "citations.jsonl"
 
 
-def load_citations() -> list[dict]:
+def load_records() -> list[dict]:
+    """加载原始引用记录 (增强统计需要 phase/strategy 维度)。"""
     if not CITATIONS_PATH.exists():
         return []
     records = []
     for line in CITATIONS_PATH.read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if line:
-            records.append(json.loads(line))
+            try:
+                records.append(json.loads(line))
+            except json.JSONDecodeError:
+                continue
     return records
 
 
 def main() -> int:
-    records = load_citations()
-    if not records:
+    logger = CitationLogger()
+    entry_counts = logger.stats()
+
+    if not entry_counts:
         print("暂无引用记录。")
         return 0
 
-    # 按 entry 聚合
-    entry_counts: Counter[str] = Counter()
+    records = load_records()
     entry_tags: dict[str, str] = {}
     entry_phases: dict[str, list[str]] = defaultdict(list)
-    entry_strategies: dict[str, set[str]] = defaultdict(set)
+    entry_factors: dict[str, set[str]] = defaultdict(set)
 
     for r in records:
-        key = r["entry_file"]
-        entry_counts[key] += 1
+        key = r.get("entry_file", "unknown")
         entry_tags[key] = r.get("tag", key)
         entry_phases[key].append(r.get("phase", "?"))
-        entry_strategies[key].add(r.get("cited_by_strategy", "?"))
+        cited_by = r.get("cited_by_factor") or r.get("cited_by_strategy", "?")
+        entry_factors[key].add(cited_by)
 
-    # 排序输出
-    print(f"=== 经验引用统计 ({len(records)} 条记录, {len(entry_counts)} 个条目) ===\n")
+    total_records = sum(entry_counts.values())
+    print(f"=== 经验引用统计 ({total_records} 条记录, {len(entry_counts)} 个条目) ===\n")
 
     promotion_candidates: list[str] = []
     strong_candidates: list[str] = []
 
-    for entry, count in entry_counts.most_common():
-        tag = entry_tags[entry]
-        strategies = ", ".join(sorted(entry_strategies[entry]))
-        phases = ", ".join(sorted(set(entry_phases[entry])))
+    for entry, count in sorted(entry_counts.items(), key=lambda x: -x[1]):
+        tag = entry_tags.get(entry, entry)
+        factors = ", ".join(sorted(entry_factors.get(entry, set())))
+        phases = ", ".join(sorted(set(entry_phases.get(entry, []))))
         marker = ""
         if count >= 5:
             marker = " ⚠️  强烈建议固化为 SKILL.md 检查项"
@@ -64,7 +71,7 @@ def main() -> int:
             promotion_candidates.append(f"[{tag}] ({count} 次引用)")
 
         print(f"  [{tag}] × {count}{marker}")
-        print(f"    策略: {strategies}")
+        print(f"    因子: {factors}")
         print(f"    阶段: {phases}")
         print()
 

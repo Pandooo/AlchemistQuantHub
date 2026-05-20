@@ -2,7 +2,7 @@
 name: construct
 description: 因子构建工具。从 SPEC.md 生成 factor.py (BaseFactor) + 创建 rounds/r{N}/ 目录。仅做静态校验 + 数据 dry-load + 5-bar smoke. 触发词：/auto-factor:construct、构建因子、施工
 argument-hint: [factor_name]
-allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
+allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion, Agent]
 # ── 流程编排 (详见 /auto-factor:factor) ──
 phase: 2
 depends-on: ["/auto-factor:spec → SPEC.md"]

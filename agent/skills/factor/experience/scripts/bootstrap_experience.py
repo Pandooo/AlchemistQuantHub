@@ -5,7 +5,7 @@
   .data/experience/INDEX.md                              — 团队总索引
   .data/experience/factor/{user}/SUMMARY.md              — 用户经验概要
   .data/experience/factor/{user}/entries/                 — 单条经验详情
-  .data/experience/factor/{user}/strategies/{name}_{ver}.md — 因子版本经验笔记
+  .data/experience/factor/{user}/factors/{name}_{ver}.md  — 因子版本经验笔记
 """
 
 from __future__ import annotations
@@ -14,6 +14,8 @@ import argparse
 from datetime import datetime
 from pathlib import Path
 
+from quant_core.experience import ExperienceStore
+
 
 ROOT = Path(__file__).resolve().parents[5]
 FACTOR_STANDARD_DIR = ROOT / "factor" / "standard"
@@ -21,7 +23,7 @@ CATALOG_PATH = FACTOR_STANDARD_DIR / "catalog.yaml"
 EXP_DIR = ROOT / ".data" / "experience"
 
 
-NOTE_TEMPLATE = """# EXPERIENCE NOTE — {strategy_name} / {version}
+NOTE_TEMPLATE = """# EXPERIENCE NOTE — {factor_name} / {version}
 
 > 本文件记录该因子版本在复现完成后的经验沉淀。
 > 由 `/auto-factor:experience` 维护，摘要同步到 `SUMMARY.md` 和 `entries/`。
@@ -71,47 +73,6 @@ def detect_latest_version(factor_name: str) -> str:
     raise FileNotFoundError(f"因子没有可用版本: {factor_name}")
 
 
-VALID_DOMAINS = ("factor", "strategy", "shared")
-
-
-def _domain_dir(domain: str) -> Path:
-    if domain not in VALID_DOMAINS:
-        raise ValueError(f"无效 domain: {domain} (允许: {VALID_DOMAINS})")
-    return EXP_DIR / domain
-
-
-def ensure_user_structure(user: str, domain: str = "factor") -> None:
-    """确保 (domain, user) 目录和子目录存在。"""
-    user_dir = _domain_dir(domain) / user
-    (user_dir / "entries").mkdir(parents=True, exist_ok=True)
-    (user_dir / "strategies").mkdir(parents=True, exist_ok=True)
-
-    summary_path = user_dir / "SUMMARY.md"
-    if not summary_path.exists():
-        now = datetime.now().strftime("%Y-%m-%d")
-        summary_path.write_text(
-            f"""---
-user: {user}
-total: 0
-success: 0
-failure: 0
-theory: 0
-last_updated: {now}
----
-
-# {user} — 经验概要
-
-> 共 0 条经验 | 成功 0 | 失败 0 | 理论 0
-
-## 条目索引
-
-| 标签 | 类别 | 来源因子 | 文件 |
-|------|------|---------|------|
-""",
-            encoding="utf-8",
-        )
-
-
 def ensure_index() -> bool:
     """确保 INDEX.md 存在。"""
     index_path = EXP_DIR / "INDEX.md"
@@ -138,7 +99,6 @@ def _has_research_dir(factor_name: str, user: str | None = None) -> bool:
         return False
     if user:
         return (research_root / user / factor_name / "SPEC.md").exists()
-    # 全用户扫描
     for user_dir in research_root.iterdir():
         if user_dir.is_dir() and (user_dir / factor_name / "SPEC.md").exists():
             return True
@@ -146,13 +106,7 @@ def _has_research_dir(factor_name: str, user: str | None = None) -> bool:
 
 
 def ensure_note(factor_name: str, version: str, user: str, domain: str = "factor") -> tuple[Path, bool]:
-    """确保因子经验笔记存在。
-
-    查找顺序:
-    1. factor/standard/catalog.yaml (standard 已入库)
-    2. factor/research/<user>/<factor_name>/SPEC.md (research 阶段)
-    任一存在则允许创建; 均不存在则报错.
-    """
+    """确保因子经验笔记存在。"""
     try:
         find_factor_entry(factor_name)
     except FileNotFoundError:
@@ -162,10 +116,8 @@ def ensure_note(factor_name: str, version: str, user: str, domain: str = "factor
                 f"且 factor/research/{user}/{factor_name}/SPEC.md 也不存在; "
                 f"请先 spec 或确认 factor_name 拼写"
             )
-        # research 阶段, 静默通过, 走 research 路径创建 note
 
-    # 兼容老目录名: 优先 factors/ (新), 回退 strategies/ (老)
-    base_dir = _domain_dir(domain) / user
+    base_dir = EXP_DIR / domain / user
     factors_dir = base_dir / "factors"
     strategies_dir = base_dir / "strategies"
     target_dir = factors_dir if factors_dir.exists() else strategies_dir
@@ -176,7 +128,7 @@ def ensure_note(factor_name: str, version: str, user: str, domain: str = "factor
         return note_path, False
 
     note_path.write_text(
-        NOTE_TEMPLATE.format(strategy_name=factor_name, version=version),
+        NOTE_TEMPLATE.format(factor_name=factor_name, version=version),
         encoding="utf-8",
     )
     return note_path, True
@@ -191,7 +143,7 @@ def main() -> int:
     parser.add_argument(
         "--domain",
         default="factor",
-        choices=VALID_DOMAINS,
+        choices=("factor", "strategy", "shared"),
         help="经验域 (factor=auto-factor 类, strategy=auto-strategy 类, shared=跨域共享; 默认 factor)",
     )
     args = parser.parse_args()
@@ -211,7 +163,8 @@ def main() -> int:
     created_index = ensure_index()
     print(f"INDEX: {'created' if created_index else 'exists'} {EXP_DIR / 'INDEX.md'}")
 
-    ensure_user_structure(user, args.domain)
+    store = ExperienceStore(domain=args.domain)
+    store.ensure_structure(user)
     print(f"USER: {user} (domain={args.domain}) — structure ensured")
 
     if not args.factor_name:
