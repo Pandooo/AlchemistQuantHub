@@ -152,15 +152,7 @@ def _execute_basefactor(
     loader: Callable[[str], pd.DataFrame],
 ) -> pd.DataFrame:
     definition = factor_cls.definition()
-    # 分离 日频 / PIT / industry_dummy / sparse_ffill / intraday_1min dependencies (五互斥, 通过字段 flag 路由)
-    daily_deps = [
-        d for d in definition.dependencies
-        if d.pit_anchor is None
-        and not getattr(d, "as_industry_dummy", False)
-        and not getattr(d, "sparse_ffill", False)
-        and not getattr(d, "intraday_1min", False)
-    ]
-    pit_deps = [d for d in definition.dependencies if d.pit_anchor is not None]
+    # 分离依赖类型 (保留 industry_dummy / sparse_ffill / intraday_1min 特殊路由)
     industry_dummy_deps = [
         d for d in definition.dependencies if getattr(d, "as_industry_dummy", False)
     ]
@@ -170,13 +162,28 @@ def _execute_basefactor(
     intraday_1min_deps = [
         d for d in definition.dependencies if getattr(d, "intraday_1min", False)
     ]
+    # ★ 标准依赖 = 非特殊路由的所有 dep (不再区分 daily/PIT)
+    standard_deps = [
+        d for d in definition.dependencies
+        if not getattr(d, "as_industry_dummy", False)
+        and not getattr(d, "sparse_ffill", False)
+        and not getattr(d, "intraday_1min", False)
+    ]
+    # ★ deprecated: pit_anchor 声明仍兼容, 但双 index matrix 不再需要
+    pit_deps = [d for d in standard_deps if d.pit_anchor is not None]
+    daily_deps = [d for d in standard_deps if d.pit_anchor is None]
     daily_fields = sorted({dep.field for dep in daily_deps})
 
-    # 1a. 先加载所有日频字段
+    # 1a. 加载标准依赖 (★ 双 index matrix 自动扁平化为单 index)
     full_data: dict[str, pd.DataFrame] = {}
-    for field_name in daily_fields:
+    for field_name in sorted({dep.field for dep in standard_deps}):
         df = loader(field_name)
         df = df.copy()
+        # ★ 双 index 处理: MultiIndex(ann_date, biz_date) → 扁平化
+        if isinstance(df.index, pd.MultiIndex) and df.index.nlevels == 2:
+            # 取最新公告视图 (全量, 不按 T 切 — 逐 bar 切片在 _build_window_data 中做)
+            df = df.reset_index(level="ann_date", drop=True)
+            df = df[~df.index.duplicated(keep="last")]
         _normalize_date_index(df)
         _normalize_symbol_columns(df)
         df = df.sort_index().sort_index(axis=1)
@@ -235,11 +242,11 @@ def _execute_basefactor(
                 df_concat = df_concat.reindex(columns=ids)
             full_data[pattern] = df_concat
 
-    # 1b. PIT 字段需要先确定目标日历 (用第一个日频字段的 index 作为 target_calendar)
+    # 1b. 特殊依赖处理 (industry_dummy / sparse_ffill / deprecated pit_anchor)
     if pit_deps or industry_dummy_deps or sparse_ffill_deps:
         if not full_data:
             raise ValueError(
-                f"factor {factor_cls.__name__} 含 PIT/industry_dummy/sparse_ffill 依赖但缺日频依赖 — 无法推 target_calendar"
+                f"factor {factor_cls.__name__} 含 industry_dummy/sparse_ffill 依赖但缺标准依赖 — 无法推 target_calendar"
             )
         target_calendar = next(iter(full_data.values())).index.tolist()
         from quant_core.data.adapter.matrix_query import (
@@ -247,23 +254,32 @@ def _execute_basefactor(
             _otv_sparse_ffill_to_calendar,
             _otv_to_industry_dummy,
         )
-        from quant_core.data.adapter.pit_resampler import asof_resample_to_daily
-        pit_adapter = MatrixAdapter()
-        for dep in pit_deps:
-            values_df = loader(dep.field).copy()
-            anchor_df = pit_adapter.get_matrix(dep.pit_anchor, warn_stale=False)
-            resampled = asof_resample_to_daily(values_df, anchor_df, target_calendar)
-            # ★ index 必须截到 'YYYY-MM-DD' 10 字符与 daily deps (经 _normalize_date_index 处理) 一致;
-            # 否则 _build_window_data 用 10 字符 dates query 19 字符 index 会 KeyError.
-            resampled.index = pd.Index(
-                [str(v)[:10] for v in resampled.index], name="date"
+        # ★ deprecated: pit_anchor 兼容路径 (双 index matrix 不再需要此分支)
+        if pit_deps:
+            import warnings as _w
+            _w.warn(
+                "Dependency.pit_anchor deprecated — 双 index matrix 架构下 PIT 已自动处理. "
+                "请移除 pit_anchor 声明.",
+                DeprecationWarning, stacklevel=3,
             )
-            resampled.columns = pd.Index(
-                [str(v) for v in resampled.columns], name="symbol"
-            )
-            if ids:
-                resampled = resampled.reindex(columns=ids)
-            full_data[dep.field] = resampled
+            # 如果 field 已在 full_data 中 (双 index 已扁平化), 跳过旧 PIT 重采样
+            unloaded_pit = [d for d in pit_deps if d.field not in full_data]
+            if unloaded_pit:
+                from quant_core.data.adapter.pit_resampler import asof_resample_to_daily
+                pit_adapter = MatrixAdapter()
+                for dep in unloaded_pit:
+                    values_df = loader(dep.field).copy()
+                    anchor_df = pit_adapter.get_matrix(dep.pit_anchor, warn_stale=False)
+                    resampled = asof_resample_to_daily(values_df, anchor_df, target_calendar)
+                    resampled.index = pd.Index(
+                        [str(v)[:10] for v in resampled.index], name="date"
+                    )
+                    resampled.columns = pd.Index(
+                        [str(v) for v in resampled.columns], name="symbol"
+                    )
+                    if ids:
+                        resampled = resampled.reindex(columns=ids)
+                    full_data[dep.field] = resampled
 
         # 1c. industry_dummy 字段 (OTV → OOTV one-hot dummy + reindex+ffill)
         for dep in industry_dummy_deps:
@@ -282,23 +298,23 @@ def _execute_basefactor(
                 ffilled = ffilled.reindex(columns=ids)
             full_data[dep.field] = ffilled
 
-    # 2. 确定 output_dates (用户期望的日期范围) + execution_dates (含 lookback)
+    # 2. 确定 output_dates + execution_dates
     if not full_data:
         raise ValueError(f"factor {factor_cls.__name__} 没有声明 dependencies")
-    # ★ available_dates 取所有字段 index 的交集 (而非第一个字段),
-    #   配合 _build_window_data 严格切片, 避免跨字段日期 mismatch 抛 KeyError.
-    #   字段间日期范围不齐时, 自动截到所有字段都有数据的日期.
-    #
-    #   intraday_1min dep 的 index 是 1min DatetimeIndex, 取 normalize().unique() 转为 daily date.
-    common_idx = None
+    # ★ available_dates 由最长日频数据的 index 决定 (交易日历).
+    #   不做跨字段交集 — 混合频率 (日频 close + 季度 NP) 场景下,
+    #   output_dates 跟随日频日历, 季度数据在 _build_window_data 中按
+    #   bar 截止日期截断后整体传入 calc.
     intraday_1min_fields = {dep.field for dep in intraday_1min_deps}
+    longest_idx: list[str] = []
     for field, df_ in full_data.items():
         if field in intraday_1min_fields:
-            idx_set = set(pd.Timestamp(d).strftime("%Y-%m-%d") for d in df_.index.normalize().unique())
+            idx = sorted(set(pd.Timestamp(d).strftime("%Y-%m-%d") for d in df_.index.normalize().unique()))
         else:
-            idx_set = set(str(d)[:10] for d in df_.index)  # daily dep: normalize to YYYY-MM-DD
-        common_idx = idx_set if common_idx is None else (common_idx & idx_set)
-    available_dates = sorted(common_idx) if common_idx else []
+            idx = sorted(set(str(d)[:10] for d in df_.index))
+        if len(idx) > len(longest_idx):
+            longest_idx = idx
+    available_dates = longest_idx
     if not available_dates:
         raise ValueError("数据源中没有可用交易日")
     output_dates = [

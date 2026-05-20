@@ -1,0 +1,216 @@
+import React, { useState } from 'react';
+import { Typography, Tag, Empty, Spin, Input, Tabs, Tooltip } from 'antd';
+import {
+  SearchOutlined, FileTextOutlined, CodeOutlined,
+  CheckCircleOutlined, ExperimentOutlined, AimOutlined,
+} from '@ant-design/icons';
+import { useQuery } from '@tanstack/react-query';
+import { apiFetch } from '../../api/client';
+import RoundsViewer from '../../components/shared/RoundsViewer';
+import DocPreview from '../../components/shared/DocPreview';
+
+const { Text } = Typography;
+
+interface ResearchStrategy {
+  name: string;
+  user: string;
+  category: string;
+  path: string;
+  has_spec: boolean;
+  has_align: boolean;
+  has_code: boolean;
+  phase: string;
+  rounds: { round: string; has_report: boolean; has_results: boolean }[];
+  mtime: string;
+  title: string;
+  source: string;
+  strategy_code: string;
+  strategy_name: string;
+  horizon: string;
+  asset: string;
+  turnover: string;
+}
+
+interface StrategyDetail extends ResearchStrategy {
+  spec: string;
+  code: string;
+  align: string;
+  layer: string;
+}
+
+const CATEGORY_COLORS: Record<string, string> = {
+  active: 'blue', rotation: 'orange', timing: 'purple',
+  enhancement: 'green', arbitrage: 'cyan', cta: 'red',
+};
+
+const PHASE_CONFIG: Record<string, { label: string; color: string; icon: React.ReactNode }> = {
+  spec: { label: 'SPEC', color: 'default', icon: <FileTextOutlined /> },
+  construct: { label: '构建', color: 'processing', icon: <CodeOutlined /> },
+  backtest: { label: '回测', color: 'warning', icon: <ExperimentOutlined /> },
+  align: { label: '对齐', color: 'success', icon: <CheckCircleOutlined /> },
+};
+
+const StrategyResearch: React.FC = () => {
+  const [search, setSearch] = useState('');
+  const [selectedName, setSelectedName] = useState<string>('');
+  const [detailTab, setDetailTab] = useState('spec');
+
+  const { data, isLoading } = useQuery({
+    queryKey: ['strategy-research'],
+    queryFn: () => apiFetch<{ items: ResearchStrategy[]; total: number }>('/strategy/research'),
+  });
+
+  const { data: detailData } = useQuery({
+    queryKey: ['strategy-detail', selectedName],
+    queryFn: () => apiFetch<StrategyDetail>(`/strategy/detail/${selectedName}`),
+    enabled: !!selectedName,
+  });
+
+  const items = data?.items || [];
+  const filtered = items.filter((s) => {
+    if (!search) return true;
+    const q = search.toLowerCase();
+    return s.name.includes(q) || (s.strategy_name || '').includes(q) || (s.category || '').includes(q);
+  });
+
+  const byCategory = filtered.reduce<Record<string, ResearchStrategy[]>>((acc, s) => {
+    const c = s.category || 'other';
+    (acc[c] ||= []).push(s);
+    return acc;
+  }, {});
+
+  if (isLoading) {
+    return <div style={{ flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'center' }}><Spin /></div>;
+  }
+
+  return (
+    <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
+      {/* 策略列表 */}
+      <div style={{
+        width: 280, minWidth: 280, background: 'var(--bg-sidebar)',
+        borderRight: '1px solid var(--line)', display: 'flex', flexDirection: 'column',
+      }}>
+        <div style={{ padding: '12px 12px 8px', display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+          <Input
+            prefix={<SearchOutlined />}
+            placeholder="搜索研究策略..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            size="small"
+            style={{ flex: 1 }}
+          />
+          <Text type="secondary" style={{ fontSize: 11, whiteSpace: 'nowrap' }}>{filtered.length}</Text>
+        </div>
+        <div style={{ flex: 1, overflow: 'auto', padding: '0 4px', minHeight: 0 }}>
+          {filtered.length === 0 ? (
+            <Empty description="暂无研究策略" style={{ marginTop: 40 }} />
+          ) : (
+            Object.entries(byCategory).map(([cat, strategies]) => (
+              <div key={cat}>
+                <div style={{ padding: '8px 8px 4px', fontSize: 11, fontWeight: 600, color: 'var(--muted)', textTransform: 'uppercase' }}>
+                  {cat} ({strategies.length})
+                </div>
+                {strategies.map((s) => {
+                  const phaseConf = PHASE_CONFIG[s.phase] || PHASE_CONFIG.spec;
+                  return (
+                    <div
+                      key={s.name}
+                      onClick={() => { setSelectedName(s.name); setDetailTab('spec'); }}
+                      style={{
+                        padding: '6px 8px', borderRadius: 4, cursor: 'pointer',
+                        background: selectedName === s.name ? 'var(--accent-soft)' : 'transparent',
+                        marginBottom: 1,
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 4, flex: 1, minWidth: 0 }}>
+                          <Tooltip title={phaseConf.label}>
+                            <span style={{ fontSize: 10, color: 'var(--muted)' }}>{phaseConf.icon}</span>
+                          </Tooltip>
+                          <Text strong style={{ fontSize: 12 }} ellipsis>{s.strategy_name || s.name}</Text>
+                        </div>
+                        <Tag color={CATEGORY_COLORS[s.category] || 'default'} style={{ fontSize: 10, lineHeight: '16px', padding: '0 4px', margin: 0 }}>
+                          {s.category}
+                        </Tag>
+                      </div>
+                      <div style={{ display: 'flex', gap: 4, marginTop: 2 }}>
+                        <Text type="secondary" style={{ fontSize: 11, fontFamily: 'var(--font-mono)' }}>{s.strategy_code || s.name}</Text>
+                        {s.horizon && <Text type="secondary" style={{ fontSize: 11 }}>· {s.horizon}</Text>}
+                        <Text type="secondary" style={{ fontSize: 11 }}>· {s.user}</Text>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+
+      {/* 详情区 */}
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minHeight: 0 }}>
+        {!selectedName ? (
+          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12 }}>
+            <AimOutlined style={{ fontSize: 40, color: 'var(--muted)' }} />
+            <Text type="secondary">从左侧选择一个研究策略查看详情</Text>
+          </div>
+        ) : !detailData ? (
+          <div style={{ flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'center' }}><Spin /></div>
+        ) : (
+          <>
+            <div style={{ padding: '4px 16px 0', borderBottom: '1px solid var(--line)', flexShrink: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                <Text strong style={{ fontSize: 14 }}>{detailData.strategy_name || detailData.name}</Text>
+                {detailData.category && <Tag color={CATEGORY_COLORS[detailData.category]}>{detailData.category}</Tag>}
+                {detailData.horizon && <Tag>{detailData.horizon}</Tag>}
+                {detailData.asset && <Tag>{detailData.asset}</Tag>}
+                <Tag color={PHASE_CONFIG[detailData.phase]?.color}>{PHASE_CONFIG[detailData.phase]?.label}</Tag>
+              </div>
+              <Tabs
+                activeKey={detailTab}
+                onChange={setDetailTab}
+                size="small"
+                items={[
+                  { key: 'spec', label: 'SPEC' },
+                  { key: 'code', label: '代码' },
+                  ...(detailData.align ? [{ key: 'align', label: '对齐报告' }] : []),
+                  ...(detailData.rounds && detailData.rounds.length > 0 ? [{ key: 'rounds', label: `轮次 (${detailData.rounds.length})` }] : []),
+                ]}
+                style={{ marginBottom: 0 }}
+              />
+            </div>
+            {detailTab === 'rounds' ? (
+              <RoundsViewer itemName={selectedName} apiPrefix="/strategy" />
+            ) : (
+              <div style={{ flex: 1, overflow: 'auto', padding: 16, minHeight: 0 }}>
+                {detailTab === 'spec' && (
+                  <DocPreview
+                    content={detailData.spec}
+                    kind="markdown"
+                    empty="无 SPEC 内容"
+                  />
+                )}
+                {detailTab === 'code' && (
+                  <DocPreview
+                    content={detailData.code}
+                    kind="code"
+                    empty="无代码 — 使用 /auto-strategy:construct 构建"
+                  />
+                )}
+                {detailTab === 'align' && (
+                  <DocPreview
+                    content={detailData.align}
+                    kind="markdown"
+                    empty="无对齐报告"
+                  />
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export default StrategyResearch;

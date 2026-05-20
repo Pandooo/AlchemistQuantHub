@@ -28,7 +28,7 @@ class OOTVHandler:
             [date_col, level0, level1], keep="last"
         )
         wide = cleaned.pivot(index=date_col, columns=[level0, level1], values=field)
-        wide.index = pd.Index([str(v) for v in wide.index], name="date")
+        wide.index = pd.DatetimeIndex(pd.to_datetime(wide.index), name="date")
         wide = wide.sort_index().sort_index(axis=1)
         return wide.astype("float32")
 

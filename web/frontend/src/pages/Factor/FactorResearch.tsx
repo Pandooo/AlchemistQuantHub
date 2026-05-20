@@ -1,0 +1,215 @@
+import React, { useState } from 'react';
+import { Typography, Tag, Empty, Spin, Input, Card, Drawer, Button, Tabs, Tooltip } from 'antd';
+import {
+  SearchOutlined, FileTextOutlined, CodeOutlined,
+  CheckCircleOutlined, ExperimentOutlined, AimOutlined,
+} from '@ant-design/icons';
+import { useQuery } from '@tanstack/react-query';
+import { apiFetch } from '../../api/client';
+import RoundsViewer from '../../components/shared/RoundsViewer';
+import DocPreview from '../../components/shared/DocPreview';
+
+const { Text } = Typography;
+
+interface ResearchFactor {
+  name: string;
+  user: string;
+  path: string;
+  has_spec: boolean;
+  has_align: boolean;
+  has_code: boolean;
+  phase: string;
+  round_count: number;
+  mtime: string;
+  title: string;
+  factor_code: string;
+  factor_name: string;
+  category: string;
+  style: string;
+  frequency: string;
+  source: string;
+}
+
+interface FactorDetail extends ResearchFactor {
+  spec: string;
+  code: string;
+  align: string;
+}
+
+const STYLE_COLORS: Record<string, string> = {
+  value: 'blue', momentum: 'orange', volatility: 'red', quality: 'green',
+  growth: 'purple', liquidity: 'cyan', profit: 'green', sentiment: 'magenta',
+  size: 'geekblue', reversal: 'volcano', other: 'default',
+};
+
+const PHASE_CONFIG: Record<string, { label: string; color: string; icon: React.ReactNode }> = {
+  spec: { label: 'SPEC', color: 'default', icon: <FileTextOutlined /> },
+  construct: { label: '构建', color: 'processing', icon: <CodeOutlined /> },
+  backtest: { label: '回测', color: 'warning', icon: <ExperimentOutlined /> },
+  align: { label: '对齐', color: 'success', icon: <CheckCircleOutlined /> },
+};
+
+const FactorResearch: React.FC = () => {
+  const [search, setSearch] = useState('');
+  const [selectedName, setSelectedName] = useState<string>('');
+  const [detailTab, setDetailTab] = useState('spec');
+
+  const { data, isLoading } = useQuery({
+    queryKey: ['factor-research'],
+    queryFn: () => apiFetch<{ items: ResearchFactor[]; total: number }>('/factor/research'),
+  });
+
+  const { data: detailData } = useQuery({
+    queryKey: ['factor-research-detail', selectedName],
+    queryFn: () => apiFetch<FactorDetail>(`/factor/research-detail/${selectedName}`),
+    enabled: !!selectedName,
+  });
+
+  const items = data?.items || [];
+  const filtered = items.filter((f) => {
+    if (!search) return true;
+    const q = search.toLowerCase();
+    return f.name.includes(q) || (f.factor_name || '').includes(q) || (f.style || '').includes(q);
+  });
+
+  const byStyle = filtered.reduce<Record<string, ResearchFactor[]>>((acc, f) => {
+    const s = f.style || f.category || 'other';
+    (acc[s] ||= []).push(f);
+    return acc;
+  }, {});
+
+  if (isLoading) {
+    return <div style={{ flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'center' }}><Spin /></div>;
+  }
+
+  return (
+    <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
+      {/* 因子列表 */}
+      <div style={{
+        width: 280, minWidth: 280, background: 'var(--bg-sidebar)',
+        borderRight: '1px solid var(--line)', display: 'flex', flexDirection: 'column',
+      }}>
+        <div style={{ padding: '12px 12px 8px', display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+          <Input
+            prefix={<SearchOutlined />}
+            placeholder="搜索研究因子..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            size="small"
+            style={{ flex: 1 }}
+          />
+          <Text type="secondary" style={{ fontSize: 11, whiteSpace: 'nowrap' }}>{filtered.length}</Text>
+        </div>
+        <div style={{ flex: 1, overflow: 'auto', padding: '0 4px', minHeight: 0 }}>
+          {filtered.length === 0 ? (
+            <Empty description="暂无研究因子" style={{ marginTop: 40 }} />
+          ) : (
+            Object.entries(byStyle).map(([style, factors]) => (
+              <div key={style}>
+                <div style={{ padding: '8px 8px 4px', fontSize: 11, fontWeight: 600, color: 'var(--muted)', textTransform: 'uppercase' }}>
+                  {style} ({factors.length})
+                </div>
+                {factors.map((f) => {
+                  const phaseConf = PHASE_CONFIG[f.phase] || PHASE_CONFIG.spec;
+                  return (
+                    <div
+                      key={f.name}
+                      onClick={() => { setSelectedName(f.name); setDetailTab('spec'); }}
+                      style={{
+                        padding: '6px 8px', borderRadius: 4, cursor: 'pointer',
+                        background: selectedName === f.name ? 'var(--accent-soft)' : 'transparent',
+                        marginBottom: 1,
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 4, flex: 1, minWidth: 0 }}>
+                          <Tooltip title={phaseConf.label}>
+                            <span style={{ fontSize: 10, color: 'var(--muted)' }}>{phaseConf.icon}</span>
+                          </Tooltip>
+                          <Text strong style={{ fontSize: 12 }} ellipsis>{f.factor_name || f.name}</Text>
+                        </div>
+                        <Tag color={STYLE_COLORS[f.style] || 'default'} style={{ fontSize: 10, lineHeight: '16px', padding: '0 4px', margin: 0 }}>
+                          {f.style || f.category}
+                        </Tag>
+                      </div>
+                      <div style={{ display: 'flex', gap: 4, marginTop: 2 }}>
+                        <Text type="secondary" style={{ fontSize: 11, fontFamily: 'var(--font-mono)' }}>{f.factor_code || f.name}</Text>
+                        {f.round_count > 0 && <Text type="secondary" style={{ fontSize: 11 }}>· R{f.round_count}</Text>}
+                        <Text type="secondary" style={{ fontSize: 11 }}>· {f.user}</Text>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+
+      {/* 详情区 */}
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minHeight: 0 }}>
+        {!selectedName ? (
+          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12 }}>
+            <AimOutlined style={{ fontSize: 40, color: 'var(--muted)' }} />
+            <Text type="secondary">从左侧选择一个研究因子查看详情</Text>
+          </div>
+        ) : !detailData ? (
+          <div style={{ flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'center' }}><Spin /></div>
+        ) : (
+          <>
+            <div style={{ padding: '4px 16px 0', borderBottom: '1px solid var(--line)', flexShrink: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                <Text strong style={{ fontSize: 14 }}>{detailData.factor_name || detailData.name}</Text>
+                {detailData.style && <Tag color={STYLE_COLORS[detailData.style]}>{detailData.style}</Tag>}
+                {detailData.frequency && <Tag>{detailData.frequency}</Tag>}
+                <Tag color={PHASE_CONFIG[detailData.phase]?.color}>{PHASE_CONFIG[detailData.phase]?.label}</Tag>
+                {detailData.round_count > 0 && <Tag color="orange">R{detailData.round_count}</Tag>}
+              </div>
+              <Tabs
+                activeKey={detailTab}
+                onChange={setDetailTab}
+                size="small"
+                items={[
+                  { key: 'spec', label: 'SPEC' },
+                  { key: 'code', label: '代码' },
+                  ...(detailData.align ? [{ key: 'align', label: '对齐报告' }] : []),
+                  ...(detailData.round_count > 0 ? [{ key: 'rounds', label: `轮次 (${detailData.round_count})` }] : []),
+                ]}
+                style={{ marginBottom: 0 }}
+              />
+            </div>
+            {detailTab === 'rounds' ? (
+              <RoundsViewer itemName={selectedName} apiPrefix="/factor" />
+            ) : (
+              <div style={{ flex: 1, overflow: 'auto', padding: 16, minHeight: 0 }}>
+                {detailTab === 'spec' && (
+                  <DocPreview
+                    content={detailData.spec}
+                    kind="markdown"
+                    empty="无 SPEC 内容"
+                  />
+                )}
+                {detailTab === 'code' && (
+                  <DocPreview
+                    content={detailData.code}
+                    kind="code"
+                    empty="无代码 — 使用 /auto-factor:construct 构建"
+                  />
+                )}
+                {detailTab === 'align' && (
+                  <DocPreview
+                    content={detailData.align}
+                    kind="markdown"
+                    empty="无对齐报告"
+                  />
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export default FactorResearch;

@@ -105,12 +105,23 @@ def extract_spec_expectations(spec_md: str) -> dict[str, tuple[float, float]]:
 
 _POOL_HEADER_KEYWORDS = {"池", "pool", "universe", "样本池", "股票池"}
 
+# 标准汇总表表头 (align/templates/intermediate_anchors.md 定义)
+_STD_HEADER = ("锚点id", "指标", "池", "日期", "值", "单位", "出处")
+
+
+def _is_standard_header(cells: list[str]) -> bool:
+    """检测表头是否匹配标准列序 (大小写不敏感, 容忍空格)."""
+    if len(cells) < len(_STD_HEADER):
+        return False
+    normalized = [c.strip().lower().replace(" ", "") for c in cells[:len(_STD_HEADER)]]
+    return tuple(normalized) == _STD_HEADER
+
 
 def extract_intermediate_anchors(spec_md: str) -> list[dict]:
     """从 SPEC §4.3 中间锚点 markdown 表提取锚点 list.
 
-    期望表头至少含: 锚点(label) / 原文值(value_str) / [可选 单位/来源].
-    含"池"列时自动提取 pool 字段.
+    优先匹配标准汇总表 (固定列序 | 锚点ID | 指标 | 池 | 日期 | 值 | 单位 | 出处 |),
+    按位置确定性提取. 未匹配时 fallback 到关键词启发式解析 (兼容旧 SPEC).
     """
     anchors: list[dict] = []
     lines = spec_md.splitlines()
@@ -119,34 +130,59 @@ def extract_intermediate_anchors(spec_md: str) -> list[dict]:
     sec_end_re = re.compile(r"^#{2,4}\s*(§\s*)?(5|4\.\d|6)")
     pool_col_idx: int | None = None
     header_parsed = False
+    use_standard = False
     for ln in lines:
         if sec_start_re.search(ln):
             in_sec = True
             continue
         if in_sec and sec_end_re.search(ln):
             break
-        if not in_sec or not ln.strip().startswith("|"):
+        if not in_sec:
+            continue
+        if not ln.strip().startswith("|"):
+            header_parsed = False
+            use_standard = False
+            pool_col_idx = None
             continue
         if re.match(r"^\s*\|[\s|:\-]+\|\s*$", ln):
             continue
         cells = [c.strip() for c in ln.strip().strip("|").split("|")]
         if len(cells) < 2:
             continue
-        # 检测表头行: 提取"池"列位置
-        if not header_parsed and cells[0].lower() in ("锚点", "anchor", "metric", "指标"):
-            for idx, cell in enumerate(cells):
-                if cell.lower() in _POOL_HEADER_KEYWORDS:
-                    pool_col_idx = idx
-                    break
-            header_parsed = True
-            continue
-        # 表数据行
-        pool = cells[pool_col_idx] if pool_col_idx is not None and pool_col_idx < len(cells) else None
-        label = cells[0]
-        value_str = cells[1] if len(cells) > 1 else ""
-        unit = cells[2] if len(cells) > 2 else ""
-        source = cells[3] if len(cells) > 3 else ""
-        # 自动映射到标准 metric (按子串包含)
+        # 表头行检测
+        if not header_parsed:
+            if _is_standard_header(cells):
+                use_standard = True
+                header_parsed = True
+                continue
+            if cells[0].lower() in ("锚点", "anchor", "metric", "指标", "锚点id"):
+                for idx, cell in enumerate(cells):
+                    if cell.lower() in _POOL_HEADER_KEYWORDS:
+                        pool_col_idx = idx
+                        break
+                header_parsed = True
+                continue
+        # 数据行
+        if use_standard:
+            anchor_id = cells[0] if len(cells) > 0 else ""
+            label = cells[1] if len(cells) > 1 else ""
+            pool = cells[2] if len(cells) > 2 else None
+            date_str = cells[3] if len(cells) > 3 else None
+            value_str = cells[4] if len(cells) > 4 else ""
+            unit = cells[5] if len(cells) > 5 else ""
+            source = cells[6] if len(cells) > 6 else ""
+            if pool == "—" or pool == "-":
+                pool = None
+            if date_str == "—" or date_str == "-":
+                date_str = None
+        else:
+            anchor_id = None
+            pool = cells[pool_col_idx] if pool_col_idx is not None and pool_col_idx < len(cells) else None
+            date_str = None
+            label = cells[0]
+            value_str = cells[1] if len(cells) > 1 else ""
+            unit = cells[2] if len(cells) > 2 else ""
+            source = cells[3] if len(cells) > 3 else ""
         matched = None
         for kw, m_key in ANCHOR_LABEL_MAP.items():
             if kw in label:
@@ -154,7 +190,7 @@ def extract_intermediate_anchors(spec_md: str) -> list[dict]:
                 break
         anchors.append({
             "label": label, "value_str": value_str, "unit": unit, "source": source,
-            "matched_metric": matched, "pool": pool,
+            "matched_metric": matched, "pool": pool, "date": date_str, "anchor_id": anchor_id,
         })
     return anchors
 

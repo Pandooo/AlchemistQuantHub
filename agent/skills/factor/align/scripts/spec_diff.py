@@ -94,27 +94,35 @@ def extract_spec_expectations(spec_md: str) -> dict[str, tuple[float, float]]:
 
 _POOL_HEADER_KEYWORDS = {"池", "pool", "universe", "样本池", "股票池"}
 
+# 标准汇总表表头 (align/templates/intermediate_anchors.md 定义)
+_STD_HEADER = ("锚点id", "指标", "池", "日期", "值", "单位", "出处")
+
+
+def _is_standard_header(cells: list[str]) -> bool:
+    """检测表头是否匹配标准列序 (大小写不敏感, 容忍空格)."""
+    if len(cells) < len(_STD_HEADER):
+        return False
+    normalized = [c.strip().lower().replace(" ", "") for c in cells[:len(_STD_HEADER)]]
+    return tuple(normalized) == _STD_HEADER
+
 
 def extract_intermediate_anchors(spec_md: str) -> list[dict]:
     """从 SPEC §4.3 中间锚点 markdown 表提取锚点 list.
 
-    期望格式 (灵活, 至少 3 列):
-        | 锚点 | 原文值 | 单位 | 来源 |
-        |---|---|---|---|
-        | 单期回归 β | -0.080 | (none) | p15 表3 |
+    优先匹配标准汇总表 (固定列序 | 锚点ID | 指标 | 池 | 日期 | 值 | 单位 | 出处 |),
+    按位置确定性提取. 未匹配时 fallback 到关键词启发式解析 (兼容旧 SPEC).
 
-    含"池"列时自动提取 pool 字段:
-        | 锚点 | 来源 | 指标 | 池 | 值 | 单位 |
-
-    Returns: [{"label": ..., "value_str": ..., "unit": ..., "source": ..., "matched_metric": ...|None, "pool": ...|None}]
+    Returns: [{"label": ..., "value_str": ..., "unit": ..., "source": ...,
+               "matched_metric": ...|None, "pool": ...|None, "date": ...|None, "anchor_id": ...|None}]
     """
     anchors: list[dict] = []
     lines = spec_md.splitlines()
     in_sec = False
     sec_start_re = re.compile(r"^#{2,4}\s*(§\s*)?4\.3\s*(中间.*锚点|锚点)", re.IGNORECASE)
-    sec_end_re = re.compile(r"^#{2,4}\s*(§\s*)?[45]\.\d+\s")  # 下一个章节
+    sec_end_re = re.compile(r"^#{2,4}\s*(§\s*)?[45]\.\d+\s")
     pool_col_idx: int | None = None
     header_parsed = False
+    use_standard = False
     for i, ln in enumerate(lines):
         if sec_start_re.search(ln):
             in_sec = True
@@ -124,33 +132,58 @@ def extract_intermediate_anchors(spec_md: str) -> list[dict]:
         if not in_sec:
             continue
         if not ln.strip().startswith("|"):
+            header_parsed = False
+            use_standard = False
+            pool_col_idx = None
             continue
-        if re.match(r"^\s*\|[\s|:-]+\|\s*$", ln):  # 分隔线
+        if re.match(r"^\s*\|[\s|:-]+\|\s*$", ln):
             continue
         cells = [c.strip() for c in ln.strip().strip("|").split("|")]
         if len(cells) < 2:
             continue
-        # 检测表头行: 提取"池"列位置
-        if not header_parsed and cells[0].lower() in ("锚点", "anchor", "metric", "指标"):
-            for idx, cell in enumerate(cells):
-                if cell.lower() in _POOL_HEADER_KEYWORDS:
-                    pool_col_idx = idx
-                    break
-            header_parsed = True
-            continue
-        # 表数据行
-        pool = cells[pool_col_idx] if pool_col_idx is not None and pool_col_idx < len(cells) else None
-        if len(cells) >= 5 and cells[0].startswith("A"):
-            label = cells[2]
-            value_str = cells[3]
-            unit = cells[4]
-            source = cells[1]
+        # 表头行检测
+        if not header_parsed:
+            if _is_standard_header(cells):
+                use_standard = True
+                header_parsed = True
+                continue
+            if cells[0].lower() in ("锚点", "anchor", "metric", "指标", "锚点id"):
+                for idx, cell in enumerate(cells):
+                    if cell.lower() in _POOL_HEADER_KEYWORDS:
+                        pool_col_idx = idx
+                        break
+                header_parsed = True
+                continue
+        # 数据行
+        if use_standard:
+            # 标准列序: 锚点ID(0) | 指标(1) | 池(2) | 日期(3) | 值(4) | 单位(5) | 出处(6)
+            anchor_id = cells[0] if len(cells) > 0 else ""
+            label = cells[1] if len(cells) > 1 else ""
+            pool = cells[2] if len(cells) > 2 else None
+            date_str = cells[3] if len(cells) > 3 else None
+            value_str = cells[4] if len(cells) > 4 else ""
+            unit = cells[5] if len(cells) > 5 else ""
+            source = cells[6] if len(cells) > 6 else ""
+            if pool == "—" or pool == "-":
+                pool = None
+            if date_str == "—" or date_str == "-":
+                date_str = None
         else:
-            label = cells[0]
-            value_str = cells[1] if len(cells) > 1 else ""
-            unit = cells[2] if len(cells) > 2 else ""
-            source = cells[3] if len(cells) > 3 else ""
-        # 尝试匹配到标准 metric
+            # fallback: 启发式解析
+            anchor_id = None
+            pool = cells[pool_col_idx] if pool_col_idx is not None and pool_col_idx < len(cells) else None
+            date_str = None
+            if len(cells) >= 5 and cells[0].startswith("A"):
+                label = cells[2]
+                value_str = cells[3]
+                unit = cells[4]
+                source = cells[1]
+                anchor_id = cells[0]
+            else:
+                label = cells[0]
+                value_str = cells[1] if len(cells) > 1 else ""
+                unit = cells[2] if len(cells) > 2 else ""
+                source = cells[3] if len(cells) > 3 else ""
         matched = None
         for kw, mk in ANCHOR_LABEL_MAP.items():
             if kw in label:
@@ -159,7 +192,7 @@ def extract_intermediate_anchors(spec_md: str) -> list[dict]:
         anchors.append({
             "label": label, "value_str": value_str,
             "unit": unit, "source": source, "matched_metric": matched,
-            "pool": pool,
+            "pool": pool, "date": date_str, "anchor_id": anchor_id,
         })
     return anchors
 

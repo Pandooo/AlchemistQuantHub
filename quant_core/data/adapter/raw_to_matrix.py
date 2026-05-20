@@ -24,6 +24,12 @@ from typing import Any, Literal
 import pandas as pd
 
 from quant_core.data.adapter.form_handlers import HANDLERS
+from quant_core.data.adapter.symbol_normalize import (
+    normalize_columns,
+    normalize_dict_columns,
+    parse_asset_cat,
+)
+from quant_core.data.adapter.validate_raw_header import find_readme, parse_header
 from quant_core.data.adapter.md_generator import (
     AlternativeRefs,
     Limits,
@@ -93,7 +99,33 @@ def convert(
             md_meta = {**md_meta, "time_range": actual_time_range}
         except Exception:
             pass  # date_col 解析失败时尊重用户传入值
+    # ★ 双 index 架构: 从 raw README header 注入 ann_date_col / biz_date_col (若 fields_spec 未显式声明)
+    if form != "OV" and "ann_date_col" not in fields_spec:
+        raw_path = md_meta.get("raw_path", "")
+        readme = find_readme(raw_path) if raw_path else None
+        schema = parse_header(readme) if readme else None
+        if schema and schema.ann_date_col:
+            fields_spec = {**fields_spec}
+            fields_spec.setdefault("ann_date_col", schema.ann_date_col)
+            fields_spec.setdefault("biz_date_col", schema.biz_date_col)
+            fields_spec.setdefault("symbol_col", schema.symbol_col)
+            if schema.biz_date_is_year:
+                fields_spec["biz_date_is_year"] = True
+        elif form in ("OTV", "OOTV", "OTIV"):
+            # 无 header + 无显式声明 → 默认 ann==biz==date_col (行情兼容)
+            fields_spec = {**fields_spec}
+            fields_spec.setdefault("ann_date_col", fields_spec.get("date_col", "date"))
+            fields_spec.setdefault("biz_date_col", fields_spec.get("date_col", "date"))
+
     fitted = handler.fit(raw_df, fields_spec)
+
+    # ★ 资产代码标准化: 统一为 Wind 格式 (XXXXXX.XX), 确保跨源可 join
+    asset_cat = parse_asset_cat(matrix_name)
+    if isinstance(fitted, dict):
+        fitted = normalize_dict_columns(fitted, asset_cat)
+    else:
+        fitted = normalize_columns(fitted, asset_cat)
+
     handler.validate(fitted)
 
     parquet_paths = handler.write(fitted, matrix_name, matrix_root)

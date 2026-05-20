@@ -55,7 +55,7 @@
 | 层 | 路径 | 命名 | 消费规则 | ★ 运维入口 (agent 必走) |
 |----|------|------|---------|-------|
 | raw | `.data/raw/<source>/...` | 按数据源原生路径 | **不可直接消费** (任何场景, 包括因子/策略/web) | **`auto-data` plugin 路由 + `agent/skills/data/<source>/` skill + `data/pipeline/` 运维脚本**; agent 不在 skill/pipeline 外自写 raw 拉取 / 转 parquet 脚本 |
-| matrix | `.data/matrix/<unique_name>.parquet` + 同名 `.md` (4 节强制) | `<src>_<region>_<asset>_<cat>_<dt>_<ind>` | 所有消费的唯一入口 | **`quant_core.data.adapter.MatrixAdapter`** (查询) + **`raw_to_matrix.convert()`** (构建, 走 form_handlers + md_generator) + **`MatrixUpdater`** (增量/全量更新); agent 不绕过这些 API 直接 `df.to_parquet` 或手写 .md |
+| matrix | `.data/matrix/<unique_name>.parquet` + 同名 `.md` (4 节强制) | `<src>_<region>_<asset>_<cat>_<dt>_<ind>` | 所有消费的唯一入口 | **`quant_core.data.adapter.MatrixAdapter`** (查询, 支持 `T=截面日期` PIT 切片) + **`raw_to_matrix.convert()`** (构建, 走 form_handlers + md_generator) + **`MatrixUpdater`** (增量/全量更新); agent 不绕过这些 API 直接 `df.to_parquet` 或手写 .md |
 | cache | 由 `config/settings.yaml` 的 `paths.cache.*` 派生; standard 因子示例: `.data/cache/factor/<style>/<name>/<indicator>.parquet`; research/临时运行可保留 `<user>_<module>_<name>` 子目录 | 子目录式, 多指标 | 自由读 / 由 runner 或 CacheWriter 写 | **`quant_core.factor.FactorRunner`** + **`quant_core.strategy.RQAlphaPlusRunner`** 自动写 / **`CacheWriter`** 手动写; agent 不手写 cache 路径管理 |
 
 > **★ 反模式 (脱离 skill/plugin 自造轮子, 一律禁止)**:
@@ -63,6 +63,8 @@
 > - ❌ 自调 `df.to_parquet('.data/matrix/xxx.parquet')` 跳过 `raw_to_matrix.convert` (导致 .md 缺失、catalog 不同步、form 信息丢失)
 > - ❌ 手写 cache parquet 路径 (用 FactorRunner.save_cache=True 或 CacheWriter)
 > - ❌ 在 factor.py 内 import `MatrixAdapter` 直接绕过 `Dependency` 取数 (违反 P0 铁律: factor.py 只从 `quant_core.factor` 导入)
+>
+> **★ 双 index 架构 (2026-05-19)**: 所有时序 matrix 使用 `MultiIndex(ann_date, biz_date)` — ann_date (公告/可见日) + biz_date (业务/报告期)。行情等 ann==biz 的数据两层值相同。消费端 `MatrixAdapter.get_matrix(name, T=截面日期)` 自动做 PIT 切片 (ann_date <= T + groupby biz_date.last)，factor calc 天然拿到 PIT 安全 + 保留 biz_date 的数据。raw README.md 必须含 `matrix_schema` YAML header 声明 ann/biz 列映射 (参考 `quant_core/data/adapter/references/matrix_schema_spec.md`)。`Dependency.pit_anchor` 已 deprecated。
 
 ### 数据使用流程 (你做任何需要数据的事都跑这个流程)
 
@@ -220,6 +222,31 @@
 - **HTTP 请求头**: 含中文 JSON 时, `Content-Type: application/json; charset=utf-8`
 - **Bash heredoc 中的中文**: 避免在 Bash heredoc 直接拼接中文字符串, 改用 Python 脚本发送 API 请求
 - **图表 / 内容创建**: 通过 API 创建含中文标题的图表时, 用 Python `urllib.request` 而非 `curl`, 确保编码正确
+
+### 数据文档 Obsidian (Always Available)
+
+`.data/` 整体作为 Obsidian vault, 通过 MCP server `data-obsidian` 在所有对话中始终可用。
+覆盖: 经验池 (`experience/`)、raw 数据字典 (`raw/`)、matrix 元数据 (`matrix/`)、文献 (`literature/`) 等全部 `.md` 文档。
+Obsidian 已过滤 `.parquet`/`.jsonl`/`.json`/`.csv` 等数据文件, 只暴露文档。
+
+**文档 wiki-link 规范 (硬约束)** — `.data/` 下任何 `.md` 文档的生成 / 修改, 必须遵循 Obsidian 关联关系格式:
+- **跨文档引用一律用 `[[wiki-link]]`**: 引用同 vault 内其他文档时使用 `[[path/to/file|显示文本]]`, 不用 markdown `[text](url)` 链接
+- **新文档不做孤岛**: 每个新建 `.md` 至少包含 1 个 `[[上游链接]]` (指向父级 README / 数据源 / MOC) + 1 个 `[[下游链接]]` (指向子集 / 衍生 matrix / 相关经验), 使其在 Obsidian graph view 中可达
+- **导航行**: raw 数据集 README 顶部需有 `> 导航: [[source-README|← 数据源]] · [[FIELD_INDEX|字段索引]]`; matrix `.md` 需有 `> 上游: [[raw-README|raw 数据集]]`
+- **FIELD_INDEX 章节标题**: 各数据集章节标题中数据集名用 `[[dataset-README|name]]` 链接
+- **禁止纯文本引用其他 .data/ 文档路径** — 写了路径就要做成 `[[link]]`
+
+**工具选择纪律 (grep 优先, MCP 补位)** — 数据字段查找 / 单文档读取场景, `grep` + `Read` 完胜 MCP (更快、更精准、无噪音、不依赖 Obsidian 运行):
+- **字段查找**: `grep -r "关键词" .data/raw/*/FIELD_INDEX.md` — 直接定位字段名 + 中文释义, 0.x 秒出结果
+- **matrix 元数据**: `Read .data/matrix/<name>.md` 或 `grep -r "关键词" .data/matrix/*.md`
+- **经验检索**: `grep -r "关键词" .data/experience/`
+
+**仅在以下场景使用 `data-obsidian` MCP** (需要 Obsidian 图谱 / 跨文档关联能力时):
+- wiki-link 图谱遍历 (查某文档的上下游关联网络)
+- tag 聚合检索 (`tag_list` + `search_query`)
+- 模糊探索性搜索 (不确定关键词、需要 Obsidian 排序打分时)
+
+> 历史教训: MCP `search_simple("净利润")` 返回 6700+ 行噪音, 需 subagent 48 秒过滤; 同等任务 `grep FIELD_INDEX.md` 一步到位
 
 ---
 

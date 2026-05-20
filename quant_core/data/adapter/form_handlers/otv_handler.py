@@ -1,6 +1,13 @@
-"""OTV — 标准时序 (例: 收盘价)。
+"""OTV — 标准时序 (例: 收盘价, PIT 财务数据, 一致预期)。
 
-matrix 设计: index=[date], columns=[symbol], value=field, dtype=float32
+matrix 设计: index=MultiIndex(ann_date, biz_date), columns=[symbol], value=field, dtype=float32
+
+★ 双 index 架构:
+  - ann_date: 数据可见/公告日期 (用于 PIT 切片: ann_date <= T)
+  - biz_date: 数据业务/报告期日期 (用于业务逻辑: 季度识别, 年度聚合)
+  - 行情等 ann==biz 的数据两层值相同 (架构统一性优先)
+
+消费端: MatrixAdapter.get_matrix(name, T=截面日期) 自动完成 PIT 切片 + groupby.
 """
 
 from __future__ import annotations
@@ -18,26 +25,51 @@ class OTVHandler:
 
     def fit(self, raw_df: pd.DataFrame, spec: dict[str, Any]) -> pd.DataFrame:
         date_col = spec.get("date_col", "date")
+        ann_date_col = spec.get("ann_date_col", date_col)
+        biz_date_col = spec.get("biz_date_col", date_col)
         symbol_col = spec.get("symbol_col", "symbol")
         field = spec["field"]
-        for col in (date_col, symbol_col, field):
+
+        for col in (ann_date_col, biz_date_col, symbol_col, field):
             if col not in raw_df.columns:
-                raise ValueError(f"OTV.fit: raw_df 必须含 {col}")
-        # 去重 (date, symbol) 取最后值
-        cleaned = raw_df[[date_col, symbol_col, field]].drop_duplicates(
-            [date_col, symbol_col], keep="last"
+                raise ValueError(f"OTV.fit: raw_df 必须含 {col!r}, 实际列: {list(raw_df.columns)[:10]}")
+
+        need_cols = list(dict.fromkeys([ann_date_col, biz_date_col, symbol_col, field]))
+        cleaned = raw_df[need_cols].copy()
+        cleaned["_ann"] = pd.to_datetime(cleaned[ann_date_col])
+        cleaned["_biz"] = pd.to_datetime(cleaned[biz_date_col])
+        cleaned = cleaned.drop_duplicates(
+            ["_ann", "_biz", symbol_col], keep="last"
         )
-        wide = cleaned.pivot(index=date_col, columns=symbol_col, values=field)
-        wide.index = pd.Index([str(v) for v in wide.index], name="date")
+
+        wide = cleaned.pivot(
+            index=["_ann", "_biz"],
+            columns=symbol_col,
+            values=field,
+        )
+        wide.index = pd.MultiIndex.from_arrays(
+            [wide.index.get_level_values(0), wide.index.get_level_values(1)],
+            names=["ann_date", "biz_date"],
+        )
         wide.columns = pd.Index([str(v) for v in wide.columns], name="symbol")
         wide = wide.sort_index().sort_index(axis=1)
         return wide.astype("float32")
 
     def validate(self, matrix_df: pd.DataFrame) -> None:
-        if matrix_df.index.is_monotonic_increasing is False:
-            raise ValueError("OTV index 必须单调递增 (按日期排序)")
-        if matrix_df.index.has_duplicates:
-            raise ValueError("OTV index 不允许重复日期")
+        if not isinstance(matrix_df.index, pd.MultiIndex):
+            raise ValueError(
+                "OTV index 必须是 MultiIndex(ann_date, biz_date)。"
+                "如果是旧单 index matrix, 请用 bin/rebuild_all_matrices.py 迁移。"
+            )
+        if matrix_df.index.nlevels != 2:
+            raise ValueError(
+                f"OTV index 必须正好 2 levels, 收到 {matrix_df.index.nlevels}"
+            )
+        if list(matrix_df.index.names) != ["ann_date", "biz_date"]:
+            raise ValueError(
+                f"OTV index names 必须是 ['ann_date', 'biz_date'], "
+                f"收到 {list(matrix_df.index.names)}"
+            )
 
     def write(
         self, matrix_df: pd.DataFrame, name: str, root: str | Path = ".data/matrix"

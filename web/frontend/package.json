@@ -17,6 +17,8 @@
     "antd": "^6.3.3",
     "clsx": "^2.1.1",
     "dayjs": "^1.11.20",
+    "echarts": "^6.0.0",
+    "echarts-for-react": "^3.0.6",
     "highcharts": "^12.5.0",
     "highcharts-react-official": "^3.2.3",
     "katex": "^0.16.46",

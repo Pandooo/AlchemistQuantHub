@@ -120,11 +120,10 @@ class Dependency:
     """
     field: str
     window: int = 1
-    # ★ PIT 重采样配套 matrix 名 (None=日频 matrix, 直接消费;
-    #   非空=季度/年度 matrix, FactorRunner 调 pit_resampler.asof_resample_to_daily
-    #   按公告日 backward merge_asof 重采样到目标日历再传入 calc).
-    # 典型: Dependency("gild_cn_eq_stock_fininfo_is_q_npparentcompanyowners", window=21,
-    #       pit_anchor="gild_cn_eq_stock_fininfo_is_q_infopubldate_days")
+    # ★ DEPRECATED (双 index 架构下不再需要):
+    #   双 index matrix MultiIndex(ann_date, biz_date) 天然包含 PIT 信息,
+    #   execute_factor 加载时自动扁平化. 新因子不应再声明 pit_anchor.
+    #   保留仅为兼容旧单 index matrix (如 gild 旧格式).
     pit_anchor: str | None = None
     # ★ industry membership 按需展开 (True 时 execute_factor 调 MatrixAdapter
     #   _otv_to_industry_dummy, 把稀疏 OTV (调整事件存储, 节省资源) 展开为 dense

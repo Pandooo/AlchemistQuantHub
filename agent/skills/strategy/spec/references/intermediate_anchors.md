@@ -29,6 +29,8 @@
 
 ## SPEC §4.3 格式
 
+每个锚点一个详情子段 (自由格式):
+
 ```markdown
 ### 4.3 中间验证锚点
 
@@ -44,6 +46,13 @@
 
 **对比方法**: {如何用代码产物与该表对比}
 ```
+
+### ★ 汇总表 (固定列序, parser 确定性解析)
+
+在详情子段之后, **必须追加一张汇总表**, 列序固定为 `| 锚点ID | 指标 | 池 | 日期 | 值 | 单位 | 出处 |`.
+`align/scripts/spec_diff.py` 优先匹配此表头做位置提取, 未匹配时 fallback 到启发式解析.
+
+完整模板和列定义见: `agent/skills/strategy/align/templates/intermediate_anchors.md`
 
 ## 历史教训
 

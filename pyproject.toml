@@ -39,6 +39,8 @@ dependencies = [
   "setuptools<80",
   "rqdatac>=3.5.1.1",
   "pdfplumber>=0.11.9",
+  "ddddocr>=1.6.1",
+  "mcp[cli]>=1.0",
 ]
 
 [project.optional-dependencies]

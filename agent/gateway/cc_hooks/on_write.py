@@ -36,6 +36,32 @@ def main():
     with open(LOG, "a", encoding="utf-8") as f:
         f.write(json.dumps(record, ensure_ascii=False) + "\n")
 
+    # matrix 命名校验
+    if file_path and ".data/matrix/" in file_path:
+        try:
+            from matrix_naming_validator import validate
+            result = validate(file_path, ROOT)
+            if not result.is_valid:
+                violation_record = {
+                    "event": "matrix_naming_violation",
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "file": file_path,
+                    "violations": result.violations,
+                }
+                with open(LOG, "a", encoding="utf-8") as f:
+                    f.write(json.dumps(violation_record, ensure_ascii=False) + "\n")
+                msg = "; ".join(result.violations)
+                print(
+                    f"⚠ MATRIX NAMING VIOLATION: {msg}. "
+                    f"Matrix 文件必须遵循 <src>_<region>_<asset>_<cat>_<dt>_<ind> 命名规范。"
+                    f"请使用 quant_core.data.adapter.raw_to_matrix.convert() 而非直接写入。"
+                )
+            elif result.warnings:
+                for w in result.warnings:
+                    print(f"⚠ MATRIX WARNING: {w}")
+        except Exception:
+            pass
+
 
 if __name__ == "__main__":
     main()

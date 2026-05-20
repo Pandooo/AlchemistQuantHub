@@ -235,6 +235,97 @@ async def detail(strategy_name: str):
     }
 
 
+@router.get("/research-rounds/{strategy_name}")
+async def research_rounds(strategy_name: str):
+    """List rounds for a research strategy with directory tree."""
+    items = _scan_research_strategies()
+    match = next((s for s in items if s["name"] == strategy_name), None)
+    if not match:
+        return {"error": "not found", "rounds": []}
+
+    rounds_dir = PROJECT_ROOT / match["path"] / "rounds"
+    if not rounds_dir.exists():
+        return {"rounds": [], "total": 0}
+
+    rounds = []
+    for rd in sorted(rounds_dir.iterdir(), key=lambda p: p.name):
+        if not rd.is_dir() or not rd.name.startswith("r"):
+            continue
+        tree = _build_dir_tree(rd, rd)
+        rounds.append({"round": rd.name, "files": tree})
+
+    return {"rounds": rounds, "total": len(rounds)}
+
+
+@router.get("/research-file/{strategy_name}")
+async def research_file(strategy_name: str, path: str = ""):
+    """Read a file from a research strategy's directory."""
+    items = _scan_research_strategies()
+    match = next((s for s in items if s["name"] == strategy_name), None)
+    if not match or not path:
+        return {"error": "not found"}
+
+    file_path = PROJECT_ROOT / match["path"] / path
+    if not file_path.exists() or not file_path.is_file():
+        return {"error": "file not found", "path": path}
+
+    resolved = file_path.resolve()
+    base = (PROJECT_ROOT / match["path"]).resolve()
+    if not str(resolved).startswith(str(base)):
+        return {"error": "access denied"}
+
+    return _read_file_preview(file_path, path)
+
+
+_TREE_ALLOWED_SUFFIXES = {".md", ".py", ".csv", ".png", ".json", ".yaml", ".yml", ".txt"}
+
+
+def _build_dir_tree(root: Path, current: Path) -> list[dict]:
+    items = []
+    for entry in sorted(current.iterdir(), key=lambda p: (not p.is_dir(), p.name)):
+        if entry.name.startswith(".") or entry.name == "__pycache__":
+            continue
+        rel = str(entry.relative_to(root))
+        if entry.is_dir():
+            children = _build_dir_tree(root, entry)
+            if children:
+                items.append({"name": entry.name, "type": "dir", "path": rel, "children": children})
+        else:
+            if entry.suffix.lower() not in _TREE_ALLOWED_SUFFIXES:
+                continue
+            size_kb = round(entry.stat().st_size / 1024, 1)
+            items.append({"name": entry.name, "type": "file", "path": rel, "size_kb": size_kb})
+    return items
+
+
+def _read_file_preview(file_path: Path, rel_path: str) -> dict:
+    suffix = file_path.suffix.lower()
+    size_kb = round(file_path.stat().st_size / 1024, 1)
+    base = {"name": file_path.name, "path": rel_path, "size_kb": size_kb, "suffix": suffix}
+
+    if suffix in (".md", ".txt", ".yaml", ".yml"):
+        content = file_path.read_text(encoding="utf-8", errors="replace")
+        return {**base, "content_type": "text", "content": content}
+    if suffix == ".json":
+        content = file_path.read_text(encoding="utf-8", errors="replace")
+        return {**base, "content_type": "json", "content": content}
+    if suffix == ".csv":
+        lines = file_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        return {**base, "content_type": "csv", "content": "\n".join(lines[:50]), "total_lines": len(lines)}
+    if suffix == ".parquet":
+        try:
+            import pyarrow.parquet as pq
+            meta = pq.read_metadata(file_path)
+            return {**base, "content_type": "parquet", "rows": meta.num_rows, "cols": meta.num_columns,
+                    "content": f"Parquet: {meta.num_rows} rows × {meta.num_columns} cols\nSize: {size_kb} KB"}
+        except Exception as e:
+            return {**base, "content_type": "parquet", "content": f"无法读取: {e}"}
+    if suffix == ".py":
+        content = file_path.read_text(encoding="utf-8", errors="replace")
+        return {**base, "content_type": "code", "content": content}
+    return {**base, "content_type": "binary", "content": f"二进制文件 ({size_kb} KB)"}
+
+
 @router.get("/pipeline")
 async def pipeline():
     """Pipeline registry + cache overview."""

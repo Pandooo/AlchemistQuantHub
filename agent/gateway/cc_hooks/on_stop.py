@@ -82,6 +82,11 @@ def main():
     with open(NOTIFY_LOG, "a", encoding="utf-8") as f:
         f.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
+    # 清理 parquet read guard 状态文件
+    md_state = STATE_DIR / f"md_reads_{parent_pid}.json"
+    if md_state.exists():
+        md_state.unlink(missing_ok=True)
+
     # 外部通知
     try:
         sys.path.insert(0, str(Path(__file__).parent))

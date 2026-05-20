@@ -94,3 +94,48 @@ class ExperienceRetriever:
                 "relevance": f"keywords matched for phase={phase}",
             })
         return formatted
+
+    def retrieve_general(
+        self,
+        query: str,
+        *,
+        domain: str | None = None,
+        category: str | None = None,
+        max_results: int = 5,
+    ) -> list[dict]:
+        """通用检索 — 脱离 phase, 支持跨域。MCP server 主力接口。"""
+        keywords = query.split()
+        if not keywords:
+            return []
+
+        domains = [domain] if domain else ["factor", "strategy", "shared", "core"]
+        all_results: list[dict] = []
+
+        for d in domains:
+            store = ExperienceStore(domain=d)
+            matches = store.search_fulltext(
+                keywords, max_results=max_results, category=category
+            )
+            for entry in matches:
+                title_line = ""
+                path = entry.get("_path", "")
+                if path:
+                    try:
+                        from pathlib import Path as _P
+                        text = _P(path).read_text(encoding="utf-8")
+                        for line in text.splitlines():
+                            if line.startswith("# "):
+                                title_line = line[2:].strip()
+                                break
+                    except Exception:
+                        pass
+                all_results.append({
+                    "entry_file": entry.get("_file", ""),
+                    "tag": entry.get("tag", ""),
+                    "category": entry.get("category", ""),
+                    "title": title_line,
+                    "domain": d,
+                    "user": entry.get("_user", ""),
+                })
+
+        return all_results[:max_results]
