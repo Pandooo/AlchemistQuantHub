@@ -5,6 +5,7 @@
 核心组件:
     BaseFactor      因子基类 (8 metadata + dependencies + post_processing + calc)
     Dependency      数据依赖声明 (matrix 字段 / 上游 factor_code / PIT / OTV sparse_ffill / 1min intraday)
+    FieldMeta       数据字段 resample 元信息 (was_resampled / resample_method / original_index)
     PostProcess     后处理步骤声明 (winsorize / neutralize / standardize)
 
 风格:
@@ -12,11 +13,12 @@
         factor_code = "MOM_20"
         dependencies = (Dependency("close", window=21),)
         post_processing = (WINSORIZE_3SIGMA, STANDARDIZE_RANK)
-        def calc(self, data):
+        def calc(self, data):                           # 旧签名, 向后兼容
             return data["close"].pct_change(20).iloc[-1]
+        # 或: def calc(self, data, *, data_meta=None)   # 新签名, 可获取 FieldMeta
 
 执行流程:
-    1. execute_factor 逐 bar 调 calc(data) → 原始因子值 (前视安全, 物理切片)
+    1. execute_factor 逐 bar 调 calc(data) 或 calc(data, data_meta=field_meta_map) → 原始因子值 (前视安全, 物理切片)
     2. FactorRunner 按 post_processing 声明逐步执行后处理 (winsorize → neutralize → standardize)
        每步产出中间产物, Web 前端可 toggle on/off (通过 skip_post 参数)
     3. scorer 对最终 (或指定步骤的) 因子值算 IC / 分组
@@ -33,6 +35,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Any
+
+import pandas as pd
 
 
 # ─── PostProcessing Pipeline ─────────────────────────────────────────────────
@@ -93,6 +97,22 @@ STANDARDIZE_TS_RANK = lambda window=None: PostProcess(
     {"method": "ts_rank_pct", "window": window},
     index=95,
 )
+
+
+@dataclass(frozen=True)
+class FieldMeta:
+    """单个数据字段的元信息 (由 execute_factor 在数据准备阶段自动收集).
+
+    用途: calc 中按需还原 resample 前的数据频率, 或获取数据侧属性.
+
+    Attributes:
+        was_resampled: 该字段是否经过频率变换 (非日频 → 日频)
+        resample_method: 变换方式 — "cq_ffill" / "sparse_ffill" / "industry_dummy" / "pit_asof" / ""
+        original_index: resample 前的原始 index (仅 was_resampled=True 时非空)
+    """
+    was_resampled: bool = False
+    resample_method: str = ""
+    original_index: pd.Index | None = None
 
 
 @dataclass(frozen=True)
@@ -202,7 +222,7 @@ class BaseFactor:
                 normalized.append(Dependency(field=str(item), window=1))
         return FactorDefinition(dependencies=tuple(normalized))
 
-    def calc(self, data: Any) -> Any:
+    def calc(self, data: Any, *, data_meta: dict[str, FieldMeta] | None = None) -> Any:
         raise NotImplementedError(
             f"{self.__class__.__name__} 必须实现 calc(self, data)"
         )

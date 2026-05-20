@@ -59,7 +59,7 @@ data_env:
 ### 2.1 通用前置 (双路径都需)
 
 - ✅ `FactorRegistry().discover()` 能动态发现该因子 (research_replication/self_built) 或用户提供因子简短意图 (matrix_derived)
-- ✅ `factor.py` 实现了 `quant_core.factor.BaseFactor` 子类 + `dependencies` 元组 + `calc(self, data)` 方法 (legacy 导入兼容旧包)
+- ✅ `factor.py` 实现了 `quant_core.factor.BaseFactor` 子类 + `dependencies` 元组 + `calc(self, data)` 或 `calc(self, data, *, data_meta=None)` 方法 (legacy 导入兼容旧包)
 - ✅ matrix 数据就绪 — 主 agent 调 `MatrixCatalog.get_by_field()` 验通过 (大批量需求可委派 auto-data-ops 做 read-only 盘点), 所有 `dependencies` 字段都能从 `MatrixAdapter` 加载
 - ✅ `quant_core.factor.dependency_graph.FactorDependencyGraph` 校验通过 (无自环 / 循环 / 输出冲突)
 

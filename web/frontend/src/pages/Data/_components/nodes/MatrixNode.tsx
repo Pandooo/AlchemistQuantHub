@@ -9,7 +9,7 @@ interface Props extends NodeProps {
 }
 
 const MatrixNode: React.FC<Props> = ({ data, selected }) => {
-  const accent = '#2563eb';
+  const accent = '#0d9488';
   const shortName = data.label.length > 28 ? data.label.slice(0, 26) + '…' : data.label;
 
   return (

@@ -1,7 +1,7 @@
 """quant_core.factor — Factor 注册 + 计算 + 回放 + 持久化脚手架 (BaseFactor 单一路径)
 
 公开接口:
-- 因子定义: BaseFactor (类属性元信息 + Dependency + calc(data))
+- 因子定义: BaseFactor (类属性元信息 + Dependency + FieldMeta + calc(data, *, data_meta=None))
 - 执行: execute_factor (底层求值, 逐日回放), FactorRunner / FactorResult (标准计算器)
 - 注册: FactorRegistry, FactorEntry, load_factor_class, load_factor_classes (多因子), load_factor_module
 - 校验 + 模板: validate_factor, DEFAULT_TEMPLATE, render_default_template, MULTI_FACTOR_*
@@ -16,6 +16,7 @@ from quant_core.factor.execute import execute_factor
 from quant_core.factor.legacy import (
     BaseFactor,
     Dependency,
+    FieldMeta,
     NEUTRALIZE_INDUSTRY_DEMEAN,
     NEUTRALIZE_SIZE_OLS,
     PostProcess,
@@ -50,6 +51,7 @@ __all__ = [
     # 因子定义
     "BaseFactor",
     "Dependency",
+    "FieldMeta",
     "PostProcess",
     "WINSORIZE_3SIGMA",
     "NEUTRALIZE_INDUSTRY_DEMEAN",

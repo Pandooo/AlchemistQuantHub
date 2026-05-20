@@ -576,6 +576,10 @@ class FactorRunner(Runner):
             # ★ field_registry 已弃用: close_field 直接是 matrix 全名
             df = MatrixAdapter().get_matrix(self.close_field, warn_stale=False)
         df = df.copy()
+        # ★ 双 index 处理: MultiIndex(ann_date, biz_date) → 扁平化
+        if isinstance(df.index, pd.MultiIndex) and df.index.nlevels == 2:
+            df = df.reset_index(level="ann_date", drop=True)
+            df = df[~df.index.duplicated(keep="last")]
         from quant_core.factor.execute import _normalize_date_index, _normalize_symbol_columns
         _normalize_date_index(df)
         _normalize_symbol_columns(df)

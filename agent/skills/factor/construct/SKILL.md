@@ -35,9 +35,10 @@ skip-allowed: true
 |---|---|---|---|
 | `BaseFactor` | `quant_core.factor` | 因子基类 (8 metadata + dependencies + post_processing + calc) | factor.py 子类化 |
 | `Dependency(field, window)` | `quant_core.factor` | matrix 字段依赖 + lookback | factor.py Factor.dependencies |
+| `FieldMeta` | `quant_core.factor` | 数据字段 resample 元信息 (was_resampled / resample_method / original_index); calc(data_meta=...) 接收 | 新签名 calc 按需使用 |
 | `PostProcess(name, method, params, index)` | `quant_core.factor` | 后处理步骤声明 (winsorize / neutralize / standardize) | factor.py Factor.post_processing |
 | `WINSORIZE_3SIGMA` / `NEUTRALIZE_INDUSTRY_DEMEAN(field)` / `STANDARDIZE_RANK` | `quant_core.factor` | 预定义常用后处理步骤 (直接引用) | factor.py post_processing tuple |
-| `validate_factor(source, cls)` | `quant_core.factor.validators` | ★ AST 静态扫描 (DISALLOWED_IMPORTS / 8 字段 / calc 签名 / `.shift` 负数 / bfill / merge) | scaffold.py 渲染后 + CP0 |
+| `validate_factor(source, cls)` | `quant_core.factor.validators` | ★ AST 静态扫描 (DISALLOWED_IMPORTS / 8 字段 / calc 签名 `(self, data)` 或 `(self, data, *, data_meta=None)` / `.shift` 负数 / bfill / merge) | scaffold.py 渲染后 + CP0 |
 | `load_factor_class` / `load_factor_classes` / `load_factor_module` | `quant_core.factor.registry` | factor.py 标准加载入口 | scaffold.py / smoke 加载 |
 | `FactorRegistry` | `quant_core.factor.registry` | 因子动态发现 (替代 `_path_index.yaml`) | 路径定位 |
 | `DEFAULT_TEMPLATE` / `render_default_template` | `quant_core.factor.templates` | factor.py 骨架模板 | scaffold.py render |
@@ -133,7 +134,7 @@ SPEC 引用 `quant_core.factor.ops` 共享算子时 (P8: 算子是公式文档, 
 
 #### ★ Factor 类是"逐 bar 构建"模型 — 写法决定前视风险
 
-**核心概念**: `Factor.calc(data)` 在每个 bar 单独调用, 计算**当期 bar** 的因子值. `data` 字典中每个 DataFrame 由调用方 (`execute_factor`) **预切片到 bar 之前**.
+**核心概念**: `Factor.calc(data)` (或 `calc(data, *, data_meta=None)`) 在每个 bar 单独调用, 计算**当期 bar** 的因子值. `data` 字典中每个 DataFrame 由调用方 (`execute_factor`) **预切片到 bar 之前**. `data_meta` (可选) 含各字段 resample 前的原始频率/index (`FieldMeta`).
 
 > 只要 Factor.calc **只读 data 字典传入的内容**、**不读未来日**、**不引外部全局 frame**, 因子计算自然规避前视风险.
 
@@ -147,6 +148,17 @@ class Factor(BaseFactor):
         # data["close"] 已是 (21, N) 切片, 含 bar_date 及之前 20 天
         # 直接用 .iloc[-1] / .pct_change(20) 即可, 无须 PIT / shift 防前视
         return data["close"].pct_change(20).iloc[-1]
+```
+
+**需要数据元信息时** (如还原被 resample 的非日频数据):
+
+```python
+    def calc(self, data, *, data_meta=None):
+        eps = data["quarterly_eps"]  # 已被 cq_ffill 到日频
+        if data_meta and data_meta["quarterly_eps"].was_resampled:
+            real_mask = eps.index.isin(data_meta["quarterly_eps"].original_index)
+            eps_original = eps.loc[real_mask]  # 还原季度原始行
+        return eps.iloc[-1]
 ```
 
 **P0 铁律仅 2 条**:
@@ -234,7 +246,7 @@ from quant_core.scorer import ic_score             # 仅 runner 内部用
 
 | 规范 | 说明 |
 |------|------|
-| factor.py 输出 | `Factor.calc(data)` 必须返回 pd.Series (当 bar 截面); 整段 DataFrame 由 runner/回测阶段管理 |
+| factor.py 输出 | `Factor.calc(data)` 或 `calc(data, *, data_meta=None)` 必须返回 pd.Series (当 bar 截面); 整段 DataFrame 由 runner/回测阶段管理 |
 | SPEC 同步更新 | 代码改动涉及公式/参数时立即更新 SPEC |
 | 参数命名一致性 | SPEC §2 词汇表的参数, 代码必须用该名称 |
 | 跨因子共享逻辑 | TTM / 行业中性 / WINSORIZE 等走 `quant_core.factor.ops/operators/*.md` 公式 |
@@ -279,6 +291,7 @@ class Factor(BaseFactor):
     )
 
     def calc(self, data: dict) -> pd.Series:
+        # 签名也可用 calc(self, data, *, data_meta=None) 获取 FieldMeta 元信息
         close = data["close"]                              # (21, N_symbols)
         momentum = close.iloc[-1] / close.iloc[0] - 1      # 当 bar 截面 Series
         return momentum.rank(pct=True)

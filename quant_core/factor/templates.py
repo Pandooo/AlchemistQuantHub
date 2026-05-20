@@ -45,6 +45,7 @@ class Factor(BaseFactor):
     )
 
     def calc(self, data):
+        # 若需 resample 元信息, 签名改为 calc(self, data, *, data_meta=None)
         close = data["close"]
         turnover = data["turnover_d"]
 
@@ -106,6 +107,7 @@ MULTI_FACTOR_CLASS_TEMPLATE = """class {class_name}(BaseFactor):
     )
 
     def calc(self, data):
+        # 若需 resample 元信息, 签名改为 calc(self, data, *, data_meta=None)
         close = data["close"]
         # TODO: 实现 {factor_code} 计算逻辑
         return close.iloc[-1] / close.iloc[0] - 1.0

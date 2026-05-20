@@ -18,7 +18,7 @@ P1 (LLM 不直接做计算) + P3 (cache 子目录式 + parquet) + P5 (research /
 
 | 文件 | 角色 | 关键导出 |
 |---|---|---|
-| `legacy.py` | 因子基类 (命令式, 唯一范式) | `BaseFactor` / `Dependency` / `PostProcess` / `FactorMetadata` / `FactorDefinition` |
+| `legacy.py` | 因子基类 (命令式, 唯一范式) | `BaseFactor` / `Dependency` / `FieldMeta` / `PostProcess` / `FactorMetadata` / `FactorDefinition` |
 | `execute.py` | 求值底层 (逐日回放 + frequency 语义) | `execute_factor` |
 | `runner.py` | **标准计算器** (端到端装配, Runner 子类) | `FactorRunner` / `FactorResult` |
 | `registry.py` | **因子注册器** (扫盘 + catalog) | `FactorRegistry` / `FactorEntry` / `load_factor_class` / `load_factor_classes` / `load_factor_module` |
@@ -100,7 +100,7 @@ quant_core.runtime.Runner (ABC)
 BaseFactor (factor/legacy.py)
         ├── factor_code / name / author / version / category / market / frequency / description  ← 类属性元信息
         ├── dependencies = (Dependency(field, window), ...)
-        └── calc(data: dict[field, DataFrame]) -> Series  ← 必返 pd.Series (截面 symbol→因子值)
+        └── calc(data, *, data_meta=None) -> Series  ← 必返 pd.Series; data_meta: dict[str, FieldMeta] (可选, resample 元信息)
 ```
 
 ---
@@ -109,11 +109,54 @@ BaseFactor (factor/legacy.py)
 
 **calc 必须返回 `pd.Series`** (该日截面: index=symbol, values=因子值)。返 DataFrame 或其他类型 → `TypeError` 拒绝执行。
 
+**签名**: `calc(self, data)` 或 `calc(self, data, *, data_meta=None)` — 二者均合法, `validate_factor` 同时接受。
+
 | 形态 | 示例 | 说明 |
 |---|---|---|
 | ✅ 推荐: `.iloc[-1]` 取截面 | `return data["close"].iloc[-1] / data["close"].iloc[0] - 1` | 算窗口尾日 / 窗口首日 - 1 |
 | ✅ 向量化中间步骤后 `.iloc[-1]` | `return data["close"].pct_change(20).iloc[-1]` | 内部可用向量化, 输出仍是截面 Series |
+| ✅ 需要 resample 元信息 | `def calc(self, data, *, data_meta=None)` | data_meta 含各字段原始频率/index (详见下文) |
 | ❌ 返 DataFrame | `return data["close"].pct_change(20)` | TypeError; 让 AQH 逐 bar 调 calc, 不是 calc 自己生成所有日期 |
+
+### data_meta — 数据侧属性 (★ 2026-05-20)
+
+`execute_factor` 在数据准备阶段自动收集各字段的 resample 元信息, 通过 `data_meta: dict[str, FieldMeta]` 传递给 calc。**向后兼容**: 旧签名 `calc(self, data)` 不受影响, 框架通过 `inspect.signature` 自动检测是否传递。
+
+**FieldMeta** (frozen dataclass, `quant_core.factor.legacy`):
+
+| 字段 | 类型 | 含义 |
+|---|---|---|
+| `was_resampled` | `bool` | 是否经过频率变换 (非日频 → 日频) |
+| `resample_method` | `str` | 变换方式: `"cq_ffill"` / `"sparse_ffill"` / `"industry_dummy"` / `"pit_asof"` / `""` |
+| `original_index` | `pd.Index \| None` | resample 前的原始 index (仅 was_resampled=True 时非空) |
+
+**resample_method 值说明**:
+
+| 值 | 来源 | 场景 |
+|---|---|---|
+| `cq_ffill` | execute.py CQ 模式 (len ≤ 200 自动识别非日频) | 季度/年度 matrix → ffill 到日频日历 |
+| `sparse_ffill` | Dependency(sparse_ffill=True) | 稀疏 OTV → 日历 dense ffill |
+| `industry_dummy` | Dependency(as_industry_dummy=True) | OTV → OOTV one-hot + reindex |
+| `pit_asof` | Dependency(pit_anchor=...) (deprecated) | 季度/年度 → asof 日频 |
+| `""` | 未 resample | 日频原生字段 |
+
+**典型用法**: calc 内按需还原非日频数据的原始频率:
+
+```python
+def calc(self, data, *, data_meta=None):
+    close = data["close"]          # 日频, 未 resample
+    eps = data["quarterly_eps"]    # 被 cq_ffill 到日频
+
+    if data_meta:
+        eps_meta = data_meta.get("quarterly_eps")
+        if eps_meta and eps_meta.was_resampled:
+            # 还原原始季度 index, 只取真实观测值
+            real_mask = eps.index.isin(eps_meta.original_index)
+            eps_original = eps.loc[real_mask]
+            # ... 在原始频率上做季度增长率计算 ...
+
+    return close.iloc[-1] / close.iloc[0] - 1
+```
 
 ### 前视防御
 
@@ -275,7 +318,7 @@ classes = load_factor_classes(path)
 | 模块 | 职责 |
 |---|---|
 | `runner.FactorRunner` | 端到端因子执行: 逐日 calc + 多 horizon IC + 分组 + ReplayCache + 8 字段产物 |
-| `execute.execute_factor` | BaseFactor 严格逐 bar 物理切片, calc 必返 Series |
+| `execute.execute_factor` | BaseFactor 严格逐 bar 物理切片, calc 必返 Series; 自动收集 FieldMeta (resample 元信息) 传递 data_meta |
 | `data.adapter.MatrixAdapter` (loader) | matrix-only 数据访问入口 (含 PIT 重采样能力, 2026-05-12 后) |
 | `cache.ReplayCache` | 内容寻址 parquet cache, 落点 `_replay/*.parquet` (P3) |
 | `registry.load_factor_module` / `load_factor_class` | 动态 import factor.py, 不污染 sys.modules |
@@ -293,6 +336,7 @@ classes = load_factor_classes(path)
 4. **standard 入库必经 align hard gate** (P5) — 审计状态写入 `MANIFEST.json`
 5. **跨 plugin 不直接调** — factor 的输出对外只通过 standard 包 + matrix 引用
 6. **BaseFactor 是唯一因子范式** — 不要再设计 / 引入 DAG / Node / OpNode 等结构
+7. **calc 签名向后兼容** — `calc(self, data)` 和 `calc(self, data, *, data_meta=None)` 均合法; 框架自动检测并传递 data_meta
 
 ---
 

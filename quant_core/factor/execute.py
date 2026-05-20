@@ -4,7 +4,8 @@
 
 ★ 安全模型 (P1 前视防御):
 - 每个 output_date T 仅切片到 [T-window+1, T], calc 物理上看不到 T+1 及以后的数据
-- calc(data) 接收 dict[field -> DataFrame[window × symbols]], 必须返回 pd.Series (该日截面)
+- calc(data) 或 calc(data, *, data_meta=None) 接收 dict[field -> DataFrame[window × symbols]], 必须返回 pd.Series (该日截面)
+- data_meta: dict[str, FieldMeta] — 各字段 resample 前的原始频率/index (自动收集, 向后兼容)
 - 返回 DataFrame / 其他类型 → TypeError, 拒绝执行
 - 严格物理切片设计, 不留前视攻击面
 
@@ -27,7 +28,7 @@ from typing import Any, Callable
 
 import pandas as pd
 
-from quant_core.factor.legacy import BaseFactor, Dependency
+from quant_core.factor.legacy import BaseFactor, Dependency, FieldMeta
 
 
 def _normalize_date_index(df: pd.DataFrame) -> pd.DataFrame:
@@ -242,6 +243,11 @@ def _execute_basefactor(
                 df_concat = df_concat.reindex(columns=ids)
             full_data[pattern] = df_concat
 
+    # ★ field_meta_map: 收集每个字段的元信息 (resample 状态 / 原始 index), 供 calc(data_meta=...) 消费
+    field_meta_map: dict[str, FieldMeta] = {}
+    for field_name in full_data:
+        field_meta_map[field_name] = FieldMeta()
+
     # 1b. 特殊依赖处理 (industry_dummy / sparse_ffill / deprecated pit_anchor)
     if pit_deps or industry_dummy_deps or sparse_ffill_deps:
         if not full_data:
@@ -279,25 +285,39 @@ def _execute_basefactor(
                     )
                     if ids:
                         resampled = resampled.reindex(columns=ids)
+                    field_meta_map[dep.field] = FieldMeta(
+                        was_resampled=True, resample_method="pit_asof",
+                        original_index=values_df.index.copy(),
+                    )
                     full_data[dep.field] = resampled
 
         # 1c. industry_dummy 字段 (OTV → OOTV one-hot dummy + reindex+ffill)
         for dep in industry_dummy_deps:
             values_df = loader(dep.field).copy()
+            orig_idx = values_df.index.copy()
             dummy_df = _otv_to_industry_dummy(values_df, target_calendar)
             _normalize_date_index(dummy_df)
             dummy_df.index = pd.Index([str(v) for v in dummy_df.index], name="date")
             # ★ 不限制 columns — industry_dummy MultiIndex columns 不应被 ids reindex
+            field_meta_map[dep.field] = FieldMeta(
+                was_resampled=True, resample_method="industry_dummy",
+                original_index=orig_idx,
+            )
             full_data[dep.field] = dummy_df
 
         # 1d. sparse_ffill 字段 (稀疏 OTV → 日历 dense ffill, 不改列结构)
         for dep in sparse_ffill_deps:
             values_df = loader(dep.field).copy()
+            orig_idx = values_df.index.copy()
             ffilled = _otv_sparse_ffill_to_calendar(values_df, target_calendar)
             _normalize_date_index(ffilled)
             _normalize_symbol_columns(ffilled)
             if ids:
                 ffilled = ffilled.reindex(columns=ids)
+            field_meta_map[dep.field] = FieldMeta(
+                was_resampled=True, resample_method="sparse_ffill",
+                original_index=orig_idx,
+            )
             full_data[dep.field] = ffilled
 
     # 1e. ★ CQ 模式: 非日频 field 统一 resample (ffill) 到日频日历
@@ -316,8 +336,13 @@ def _execute_basefactor(
                 continue
             df_ = full_data[field]
             if len(df_) <= 200:
+                orig_idx = df_.index.copy()
                 resampled = df_.reindex(daily_calendar, method="ffill")
                 full_data[field] = resampled
+                field_meta_map[field] = FieldMeta(
+                    was_resampled=True, resample_method="cq_ffill",
+                    original_index=orig_idx,
+                )
 
     # 2. 确定 output_dates + execution_dates
     if not full_data:
@@ -352,12 +377,18 @@ def _execute_basefactor(
 
     # 3. 严格逐 bar 计算 (calc 必返 Series, 物理切片防前视)
     instance = factor_cls()
+    # ★ 向后兼容: 检测 calc 是否接受 data_meta 参数 (旧因子 calc(self, data) 不受影响)
+    import inspect as _inspect
+    _calc_accepts_meta = "data_meta" in _inspect.signature(instance.calc).parameters
     # symbols 以 dep[0] 列名为基准; matrix 列名已由 symbol_normalize 统一为 Wind 格式
     symbols = list(full_data[definition.dependencies[0].field].columns)
     rows: dict[str, pd.Series] = {}
     for current_date in output_dates:
         window_data = _build_window_data(full_data, definition.dependencies, execution_dates, current_date)
-        series = instance.calc(window_data)
+        if _calc_accepts_meta:
+            series = instance.calc(window_data, data_meta=field_meta_map)
+        else:
+            series = instance.calc(window_data)
         if not isinstance(series, pd.Series):
             raise TypeError(
                 f"factor {factor_cls.__name__}.calc 在 {current_date} 返回 {type(series).__name__}, "

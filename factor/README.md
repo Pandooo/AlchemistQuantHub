@@ -66,7 +66,7 @@ exploration/
 
 ```
 v{N}/
-├── factor.py              BaseFactor 子类 (单类, calc 返 pd.Series)
+├── factor.py              BaseFactor 子类 (单类, calc(data) 或 calc(data, *, data_meta=None) 返 pd.Series)
 └── MANIFEST.json           元信息 (origin/matrix_inputs/upstream_factor_codes/audit_status)
 latest -> v{N}             symlink 指向活跃版本
 ```

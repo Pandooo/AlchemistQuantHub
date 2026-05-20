@@ -34,9 +34,9 @@ const OverviewCards: React.FC<Props> = ({ data }) => {
       <Col span={6}>
         <Card size="small" styles={{ body: { padding: '12px 16px' } }}>
           <Statistic
-            title={<span><DatabaseOutlined /> Matrix</span>}
-            value={data.matrix_count}
-            suffix="个"
+            title={<span><CloudServerOutlined /> Pipeline</span>}
+            value={data.pipeline_sources?.length || 0}
+            suffix="个源"
             valueStyle={{ fontSize: 24 }}
           />
         </Card>
@@ -54,8 +54,8 @@ const OverviewCards: React.FC<Props> = ({ data }) => {
       <Col span={6}>
         <Card size="small" styles={{ body: { padding: '12px 16px' } }}>
           <Statistic
-            title={<span><SyncOutlined /> Cache 因子</span>}
-            value={data.cache_factor_count}
+            title={<span><DatabaseOutlined /> Matrix</span>}
+            value={data.matrix_count}
             suffix="个"
             valueStyle={{ fontSize: 24 }}
           />
@@ -64,9 +64,9 @@ const OverviewCards: React.FC<Props> = ({ data }) => {
       <Col span={6}>
         <Card size="small" styles={{ body: { padding: '12px 16px' } }}>
           <Statistic
-            title={<span><CloudServerOutlined /> Pipeline</span>}
-            value={data.pipeline_sources?.length || 0}
-            suffix="个源"
+            title={<span><SyncOutlined /> Cache 因子</span>}
+            value={data.cache_factor_count}
+            suffix="个"
             valueStyle={{ fontSize: 24 }}
           />
         </Card>
