@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Select, Typography, Spin, Empty, Tag, Tree } from 'antd';
+import { Select, Typography, Spin, Empty, Tag, Tree, Tooltip } from 'antd';
 import type { DataNode } from 'antd/es/tree';
 import {
   FolderOutlined, FileTextOutlined, FileOutlined,
@@ -54,13 +54,30 @@ function fileIcon(name: string): React.ReactNode {
   return FILE_ICONS[ext] || <FileOutlined />;
 }
 
+// Tree 节点内文本省略式: 节点宽度受 antd Tree + 容器约束, 长名字会自动换行导致行高暴涨;
+// 用 flex 子元素 + min-width:0 + overflow:ellipsis 强制单行截断, hover Tooltip 还原全名.
+const TREE_TITLE_STYLE: React.CSSProperties = {
+  display: 'flex', alignItems: 'center', gap: 4,
+  minWidth: 0, width: '100%',
+};
+const TREE_NAME_STYLE: React.CSSProperties = {
+  flex: 1, minWidth: 0,
+  overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+};
+
 function toTreeData(nodes: FileNode[], roundPath: string): DataNode[] {
   return nodes.map((n) => {
     const fullPath = `rounds/${roundPath}/${n.path}`;
     if (n.type === 'dir') {
       return {
         key: fullPath,
-        title: n.name,
+        title: (
+          <Tooltip title={n.name} mouseEnterDelay={0.4}>
+            <div style={TREE_TITLE_STYLE}>
+              <span style={TREE_NAME_STYLE}>{n.name}</span>
+            </div>
+          </Tooltip>
+        ),
         icon: <FolderOutlined />,
         children: n.children ? toTreeData(n.children, roundPath) : [],
         selectable: false,
@@ -69,12 +86,14 @@ function toTreeData(nodes: FileNode[], roundPath: string): DataNode[] {
     return {
       key: fullPath,
       title: (
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-          {n.name}
-          {n.size_kb !== undefined && (
-            <Text type="secondary" style={{ fontSize: 10 }}>{n.size_kb}K</Text>
-          )}
-        </span>
+        <Tooltip title={n.name} mouseEnterDelay={0.4}>
+          <div style={TREE_TITLE_STYLE}>
+            <span style={TREE_NAME_STYLE}>{n.name}</span>
+            {n.size_kb !== undefined && (
+              <Text type="secondary" style={{ fontSize: 10, flexShrink: 0 }}>{n.size_kb}K</Text>
+            )}
+          </div>
+        </Tooltip>
       ),
       icon: fileIcon(n.name),
       isLeaf: true,
@@ -152,12 +171,14 @@ const RoundsViewer: React.FC<RoundsViewerProps> = ({ itemName, apiPrefix }) => {
           <Tree
             treeData={treeData}
             showIcon
+            blockNode
             defaultExpandAll
             onSelect={(keys) => {
               const key = keys[0] as string;
               if (key) setSelectedFile(key);
             }}
             selectedKeys={selectedFile ? [selectedFile] : []}
+            className="rounds-tree-ellipsis"
             style={{ background: 'transparent', fontSize: 12 }}
           />
         </div>
@@ -190,10 +211,30 @@ const RoundsViewer: React.FC<RoundsViewerProps> = ({ itemName, apiPrefix }) => {
               )}
             </div>
             <div style={{ flex: 1, overflow: 'auto', padding: 16, minHeight: 0 }}>
-              <DocPreview
-                content={fileData.content}
-                filename={fileData.name}
-              />
+              {fileData.content_type === 'image' ? (
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'center',
+                    alignItems: 'flex-start',
+                    background: 'var(--bg-panel)',
+                    border: '1px solid var(--line)',
+                    borderRadius: 8,
+                    padding: 12,
+                  }}
+                >
+                  <img
+                    src={`/api${apiPrefix}/research-image/${itemName}?path=${encodeURIComponent(selectedFile)}`}
+                    alt={fileData.name}
+                    style={{ maxWidth: '100%', height: 'auto', display: 'block' }}
+                  />
+                </div>
+              ) : (
+                <DocPreview
+                  content={fileData.content}
+                  filename={fileData.name}
+                />
+              )}
             </div>
           </>
         ) : null}

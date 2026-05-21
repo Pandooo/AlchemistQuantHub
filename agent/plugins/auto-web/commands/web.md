@@ -89,7 +89,7 @@ asyncio.run(test())
 ## 存储位置
 
 ```
-.web_cache/
+.data/web_cache/
 ├── charts/{chart_id}/         # meta.json + source_code.py + visualization.js + controllers.json
 ├── frameworks/{fw_id}/        # meta.json + tree.json
 └── factor_test_config.json    # 因子测试框架配置

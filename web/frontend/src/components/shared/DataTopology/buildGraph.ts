@@ -32,6 +32,7 @@ export interface CacheNodeData extends Record<string, unknown> {
   last_date: string;
   display_name?: string;
   cache: CacheFactorItem;
+  is_research?: boolean;
 }
 
 export interface MatrixGroupNodeData extends Record<string, unknown> {
@@ -461,6 +462,7 @@ export function buildGraph(input: BuildGraphInput): { nodes: GraphNode[]; edges:
           last_date: c.last_date,
           display_name: c.display_name,
           cache: c,
+          is_research: c.is_research,
         },
       });
       cacheY += CACHE_H + Y_GAP_TIGHT;

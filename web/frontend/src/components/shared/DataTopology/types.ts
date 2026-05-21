@@ -29,6 +29,8 @@ export interface CacheFactorItem {
   deps: string[];
   parquet_count: number;
   size_mb: number;
+  /** 调用方虚拟注入的研究因子节点 (非真实 cache); 渲染走研究专用样式 */
+  is_research?: boolean;
 }
 
 export interface RawDataset {

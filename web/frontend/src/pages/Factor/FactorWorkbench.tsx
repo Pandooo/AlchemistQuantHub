@@ -7,6 +7,7 @@ import { apiFetch } from '../../api/client';
 import FactorEditor from './_components/FactorEditor';
 import FactorQuickCheck from './_components/FactorQuickCheck';
 import FactorTopology from './_components/FactorTopology';
+import FactorDataTopology from './_components/FactorDataTopology';
 import GlobalTopology from './_components/GlobalTopology';
 
 const { Text } = Typography;
@@ -184,7 +185,8 @@ const FactorWorkbench: React.FC = () => {
             { key: 'editor', label: '编辑' },
             { key: 'data', label: '数据' },
             { key: 'quickcheck', label: '测试' },
-            { key: 'topology', label: '拓扑' },
+            { key: 'topology', label: '因子拓扑' },
+            { key: 'data-topology', label: '数据拓扑' },
             { key: 'global', label: '全局拓扑' },
           ]}
         />
@@ -200,6 +202,9 @@ const FactorWorkbench: React.FC = () => {
           )}
           {selected && activeTab === 'topology' && (
             <FactorTopology factorCode={selected.factor_code} factorName={selected.name} />
+          )}
+          {selected && activeTab === 'data-topology' && (
+            <FactorDataTopology factorName={selected.name} factorCode={selected.factor_code} />
           )}
           {activeTab === 'global' && (
             <GlobalTopology factors={topoFactors} selectedCode={selected?.factor_code || ''} />
