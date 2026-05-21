@@ -140,6 +140,7 @@ const FactorDataTopology: React.FC<Props> = ({
             loading={loading}
             initialAnchorId={anchorId}
             defaultFilterMode={!!anchorId}
+            lockedAnchorId={anchorId}
           />
         )}
       </div>
