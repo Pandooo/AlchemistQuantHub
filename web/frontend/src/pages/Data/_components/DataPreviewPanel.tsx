@@ -1,0 +1,356 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Select, Typography, Spin, Empty, Button, Space, Tag, Tooltip } from 'antd';
+import { CloseOutlined, ReloadOutlined, LineChartOutlined } from '@ant-design/icons';
+import { useQuery } from '@tanstack/react-query';
+import { apiFetch } from '../../../api/client';
+import { ChartRenderer } from '../../../components/chart/ChartRenderer';
+import type { Node } from '@xyflow/react';
+
+const { Text } = Typography;
+
+type Kind = 'raw_dataset' | 'matrix' | 'cache';
+
+interface Props {
+  node: Node | null;
+  onClose: () => void;
+}
+
+interface RawSchema {
+  source: string;
+  dataset: string;
+  columns: { name: string; dtype: string; kind: 'time' | 'key' | 'value' | 'other' }[];
+  time_candidates: string[];
+  key_candidates: string[];
+  value_candidates: string[];
+  files: string[];
+  sample_file: string;
+}
+
+interface DistinctResp { items: string[]; truncated: boolean }
+interface SeriesResp {
+  points: [number, number | null][];
+  count: number;
+  total?: number;
+  col?: string;
+  x_name?: string;
+}
+interface MatrixColsResp { items: string[]; total: number; truncated: boolean; index_cols: string[] }
+
+const VIZ_CODE = `
+return {
+  title: { text: result.title || '' },
+  series: [{
+    type: 'line',
+    name: result.seriesName || 'value',
+    data: result.points || [],
+    tooltip: { valueDecimals: 4 },
+  }],
+  xAxis: { type: 'datetime' },
+  yAxis: { title: { text: '' }, opposite: false },
+};
+`;
+
+// ─── Raw 预览 ───
+const RawDatasetPreview: React.FC<{ source: string; dataset: string }> = ({ source, dataset }) => {
+  const { data: schema, isLoading: schemaLoading } = useQuery({
+    queryKey: ['data-raw-schema', source, dataset],
+    queryFn: () => apiFetch<RawSchema>(`/data/raw/${source}/${encodeURIComponent(dataset)}/schema`),
+  });
+
+  const [tCol, setTCol] = useState<string>('');
+  const [vCol, setVCol] = useState<string>('');
+  const [oCol, setOCol] = useState<string>('');
+  const [oVal, setOVal] = useState<string>('');
+  const [iCol, setICol] = useState<string | undefined>(undefined);
+  const [iVal, setIVal] = useState<string | undefined>(undefined);
+
+  // 默认选择
+  useEffect(() => {
+    if (!schema) return;
+    setTCol((prev) => prev || schema.time_candidates[0] || '');
+    setVCol((prev) => prev || schema.value_candidates[0] || '');
+    setOCol((prev) => prev || schema.key_candidates[0] || '');
+    setOVal('');
+    setICol(undefined);
+    setIVal(undefined);
+  }, [schema]);
+
+  // O 列 distinct 候选
+  const { data: oOptions, isLoading: oLoading } = useQuery({
+    queryKey: ['data-raw-distinct', source, dataset, oCol],
+    queryFn: () => apiFetch<DistinctResp>(
+      `/data/raw/${source}/${encodeURIComponent(dataset)}/distinct?col=${encodeURIComponent(oCol)}&limit=500`,
+    ),
+    enabled: !!oCol,
+  });
+
+  // I 列 distinct (基于 O 选定后再筛, 避免笛卡尔)
+  const { data: iOptions, isLoading: iLoading } = useQuery({
+    queryKey: ['data-raw-distinct-i', source, dataset, iCol, oCol, oVal],
+    queryFn: () => apiFetch<DistinctResp>(
+      `/data/raw/${source}/${encodeURIComponent(dataset)}/distinct?col=${encodeURIComponent(iCol!)}`
+      + (oCol && oVal ? `&filter_col=${encodeURIComponent(oCol)}&filter_val=${encodeURIComponent(oVal)}` : '')
+      + '&limit=200',
+    ),
+    enabled: !!iCol,
+  });
+
+  const seriesEnabled = !!(tCol && vCol && oCol && oVal);
+  const seriesUrl = useMemo(() => {
+    if (!seriesEnabled) return '';
+    const p = new URLSearchParams({ t_col: tCol, v_col: vCol, o_col: oCol, o_val: oVal, max_points: '5000' });
+    if (iCol && iVal) { p.set('i_col', iCol); p.set('i_val', iVal); }
+    return `/data/raw/${source}/${encodeURIComponent(dataset)}/series?${p.toString()}`;
+  }, [source, dataset, tCol, vCol, oCol, oVal, iCol, iVal, seriesEnabled]);
+
+  const { data: series, isFetching: seriesFetching, refetch } = useQuery({
+    queryKey: ['data-raw-series', seriesUrl],
+    queryFn: () => apiFetch<SeriesResp>(seriesUrl),
+    enabled: !!seriesUrl,
+  });
+
+  const result = useMemo(() => {
+    if (!series) return null;
+    const title = `${dataset} · ${oCol}=${oVal}${iCol && iVal ? ` · ${iCol}=${iVal}` : ''}`;
+    return { title, seriesName: vCol, points: series.points };
+  }, [series, dataset, vCol, oCol, oVal, iCol, iVal]);
+
+  if (schemaLoading) return <div style={{ padding: 24, textAlign: 'center' }}><Spin /></div>;
+  if (!schema) return <Empty description="数据集 schema 读取失败" />;
+
+  return (
+    <div style={{ display: 'flex', height: '100%', overflow: 'hidden' }}>
+      {/* 左：控件 */}
+      <div style={{ width: 280, minWidth: 280, padding: 12, borderRight: '1px solid var(--line)', overflow: 'auto', background: 'var(--bg-sidebar)' }}>
+        <Text strong style={{ fontSize: 12, color: 'var(--muted)' }}>字段选择</Text>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 10 }}>
+          <FieldRow label="T (时间轴)">
+            <Select size="small" value={tCol} onChange={setTCol} style={{ width: '100%' }}
+                    options={[...schema.time_candidates, ...schema.key_candidates].map((c) => ({ value: c, label: c }))} />
+          </FieldRow>
+          <FieldRow label="V (数值列)">
+            <Select size="small" value={vCol} onChange={setVCol} style={{ width: '100%' }}
+                    options={schema.value_candidates.map((c) => ({ value: c, label: c }))} />
+          </FieldRow>
+          <FieldRow label="O 列 (主筛选)">
+            <Select size="small" value={oCol} onChange={(v) => { setOCol(v); setOVal(''); }} style={{ width: '100%' }}
+                    options={schema.key_candidates.map((c) => ({ value: c, label: c }))} />
+          </FieldRow>
+          <FieldRow label="O 值">
+            <Select
+              size="small"
+              value={oVal || undefined}
+              onChange={setOVal}
+              showSearch
+              placeholder={oLoading ? '加载...' : `选择 ${oCol}`}
+              style={{ width: '100%' }}
+              options={(oOptions?.items || []).map((v) => ({ value: v, label: v }))}
+              notFoundContent={oLoading ? <Spin size="small" /> : '无候选'}
+              optionFilterProp="label"
+            />
+            {oOptions?.truncated && <Text type="warning" style={{ fontSize: 10 }}>candidates ≤500 截断</Text>}
+          </FieldRow>
+          <FieldRow label="I 列 (次筛选, 可选)">
+            <Select
+              size="small"
+              allowClear
+              value={iCol}
+              onChange={(v) => { setICol(v); setIVal(undefined); }}
+              style={{ width: '100%' }}
+              placeholder="不限"
+              options={schema.key_candidates.filter((c) => c !== oCol).map((c) => ({ value: c, label: c }))}
+            />
+          </FieldRow>
+          {iCol && (
+            <FieldRow label="I 值">
+              <Select
+                size="small"
+                allowClear
+                value={iVal}
+                onChange={setIVal}
+                showSearch
+                placeholder={iLoading ? '加载...' : `选择 ${iCol}`}
+                style={{ width: '100%' }}
+                options={(iOptions?.items || []).map((v) => ({ value: v, label: v }))}
+                optionFilterProp="label"
+              />
+            </FieldRow>
+          )}
+        </div>
+        <div style={{ marginTop: 12, display: 'flex', gap: 6 }}>
+          <Button size="small" icon={<ReloadOutlined />} onClick={() => refetch()} disabled={!seriesEnabled} loading={seriesFetching}>
+            刷新
+          </Button>
+          {series && (
+            <Tag style={{ fontSize: 10 }}>{series.count}/{series.total ?? series.count} pts</Tag>
+          )}
+        </div>
+      </div>
+
+      {/* 右：图表 */}
+      <div style={{ flex: 1, minWidth: 0, padding: 4 }}>
+        {!seriesEnabled ? (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--muted)', fontSize: 12 }}>
+            选择 T / V / O / O 值 后自动加载
+          </div>
+        ) : seriesFetching && !series ? (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%' }}><Spin /></div>
+        ) : result ? (
+          <ChartRenderer vizCode={VIZ_CODE} renderType="highstock" result={result as unknown as Record<string, unknown>} />
+        ) : (
+          <Empty description="无数据" style={{ marginTop: 40 }} />
+        )}
+      </div>
+    </div>
+  );
+};
+
+// ─── Matrix 预览 ───
+const MatrixPreview: React.FC<{ name: string }> = ({ name }) => {
+  const [col, setCol] = useState<string>('');
+  const [searchQ, setSearchQ] = useState<string>('');
+
+  const { data: cols, isLoading: colsLoading } = useQuery({
+    queryKey: ['data-matrix-cols', name, searchQ],
+    queryFn: () => apiFetch<MatrixColsResp>(
+      `/data/matrix/${encodeURIComponent(name)}/columns?limit=500${searchQ ? `&q=${encodeURIComponent(searchQ)}` : ''}`,
+    ),
+  });
+
+  useEffect(() => {
+    if (cols && cols.items.length > 0 && !col) {
+      setCol(cols.items[0]);
+    }
+  }, [cols, col]);
+
+  const { data: series, isFetching, refetch } = useQuery({
+    queryKey: ['data-matrix-series', name, col],
+    queryFn: () => apiFetch<SeriesResp>(
+      `/data/matrix/${encodeURIComponent(name)}/series?col=${encodeURIComponent(col)}&max_points=5000`,
+    ),
+    enabled: !!col,
+  });
+
+  const result = useMemo(() => {
+    if (!series) return null;
+    return { title: `${name} · ${col}`, seriesName: col, points: series.points };
+  }, [series, name, col]);
+
+  return (
+    <div style={{ display: 'flex', height: '100%', overflow: 'hidden' }}>
+      {/* 左：控件 */}
+      <div style={{ width: 280, minWidth: 280, padding: 12, borderRight: '1px solid var(--line)', overflow: 'auto', background: 'var(--bg-sidebar)' }}>
+        <Text strong style={{ fontSize: 12, color: 'var(--muted)' }}>列选择 (column)</Text>
+        <div style={{ marginTop: 10 }}>
+          <Select
+            size="small"
+            showSearch
+            value={col || undefined}
+            onChange={setCol}
+            onSearch={setSearchQ}
+            filterOption={false}
+            style={{ width: '100%' }}
+            placeholder={colsLoading ? '加载...' : '搜索列名'}
+            options={(cols?.items || []).map((c) => ({ value: c, label: c }))}
+            notFoundContent={colsLoading ? <Spin size="small" /> : '无匹配'}
+          />
+          {cols?.truncated && (
+            <Text type="warning" style={{ fontSize: 10, display: 'block', marginTop: 4 }}>
+              candidates ≤500 截断, 用搜索精确定位
+            </Text>
+          )}
+        </div>
+        <div style={{ marginTop: 12, display: 'flex', gap: 6 }}>
+          <Button size="small" icon={<ReloadOutlined />} onClick={() => refetch()} disabled={!col} loading={isFetching}>
+            刷新
+          </Button>
+          {series && <Tag style={{ fontSize: 10 }}>{series.count}/{series.total ?? series.count} pts</Tag>}
+          {series?.x_name && <Tag style={{ fontSize: 10 }} color="blue">x={series.x_name}</Tag>}
+        </div>
+        <Tooltip title="matrix 时序读取使用 biz_date 作为 x 轴 (若为 MultiIndex)">
+          <Text type="secondary" style={{ fontSize: 10, marginTop: 8, display: 'block' }}>
+            提示：双 index matrix 默认取 biz_date
+          </Text>
+        </Tooltip>
+      </div>
+
+      {/* 右：图表 */}
+      <div style={{ flex: 1, minWidth: 0, padding: 4 }}>
+        {!col ? (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--muted)', fontSize: 12 }}>
+            选择列后自动加载
+          </div>
+        ) : isFetching && !series ? (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%' }}><Spin /></div>
+        ) : result ? (
+          <ChartRenderer vizCode={VIZ_CODE} renderType="highstock" result={result as unknown as Record<string, unknown>} />
+        ) : (
+          <Empty description="无数据" style={{ marginTop: 40 }} />
+        )}
+      </div>
+    </div>
+  );
+};
+
+// ─── Cache 占位 ───
+const CachePreview: React.FC<{ factorName: string }> = ({ factorName }) => (
+  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', flexDirection: 'column', gap: 8, color: 'var(--muted)' }}>
+    <LineChartOutlined style={{ fontSize: 32 }} />
+    <Text type="secondary">Cache 因子 <Tag>{factorName}</Tag> 高级图表 — TBD</Text>
+    <Text type="secondary" style={{ fontSize: 11 }}>
+      (后续接入分层净值 / IC / 覆盖率 / 多空 多 panel 联动)
+    </Text>
+  </div>
+);
+
+// 简洁的字段-控件行
+const FieldRow: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
+  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+    <Text type="secondary" style={{ fontSize: 11 }}>{label}</Text>
+    {children}
+  </div>
+);
+
+const DataPreviewPanel: React.FC<Props> = ({ node, onClose }) => {
+  if (!node) return null;
+  const data = node.data as { kind?: string; label?: string; source?: string; datasetName?: string; cache?: { factor_name: string } };
+  const kind = data.kind as Kind | undefined;
+
+  const supported = kind === 'raw_dataset' || kind === 'matrix' || kind === 'cache';
+  if (!supported) return null;
+
+  return (
+    <div style={{
+      // 绝对定位浮在 DataView 底部, z-index 高于 antd Drawer (默认 1000), 遮挡 Drawer 下边
+      position: 'absolute', left: 0, right: 0, bottom: 0,
+      borderTop: '2px solid var(--accent, #0958d9)',
+      background: 'var(--bg-panel)',
+      display: 'flex', flexDirection: 'column',
+      height: 380, minHeight: 380, maxHeight: '60%',
+      boxShadow: '0 -6px 24px rgba(0,0,0,0.15)',
+      zIndex: 1100,
+    }}>
+      <div style={{
+        padding: '6px 12px', borderBottom: '1px solid var(--line)',
+        display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0,
+      }}>
+        <LineChartOutlined style={{ color: 'var(--muted)' }} />
+        <Text strong style={{ fontSize: 13 }}>数据预览</Text>
+        <Tag style={{ fontSize: 10 }}>{kind}</Tag>
+        <Text style={{ fontSize: 12, fontFamily: 'var(--font-mono)' }}>{data.label}</Text>
+        <Space style={{ marginLeft: 'auto' }}>
+          <Button size="small" type="text" icon={<CloseOutlined />} onClick={onClose} />
+        </Space>
+      </div>
+      <div style={{ flex: 1, minHeight: 0 }}>
+        {kind === 'raw_dataset' && data.source && data.datasetName && (
+          <RawDatasetPreview source={data.source} dataset={data.datasetName} />
+        )}
+        {kind === 'matrix' && data.label && <MatrixPreview name={data.label} />}
+        {kind === 'cache' && data.cache && <CachePreview factorName={data.cache.factor_name} />}
+      </div>
+    </div>
+  );
+};
+
+export default DataPreviewPanel;

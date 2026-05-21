@@ -3,7 +3,7 @@ import { Drawer, Typography, Tag, Descriptions, Spin, Empty, Button, Space } fro
 import {
   HddOutlined, TableOutlined, ExperimentOutlined,
   CheckCircleOutlined, WarningOutlined, CloseCircleOutlined,
-  ExportOutlined,
+  ExportOutlined, LineChartOutlined,
 } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
@@ -18,7 +18,11 @@ const { Title, Text } = Typography;
 interface Props {
   node: Node | null;
   onClose: () => void;
+  onOpenPreview?: (node: Node) => void;
+  previewActive?: boolean;
 }
+
+const PREVIEWABLE_KINDS = new Set(['raw_dataset', 'matrix', 'cache']);
 
 const STATUS_TAG: Record<string, React.ReactNode> = {
   ok: <Tag icon={<CheckCircleOutlined />} color="success">正常</Tag>,
@@ -189,13 +193,14 @@ const TITLE_ICON: Record<string, React.ReactNode> = {
   cache: <ExperimentOutlined />,
 };
 
-const NodeDrawer: React.FC<Props> = ({ node, onClose }) => {
+const NodeDrawer: React.FC<Props> = ({ node, onClose, onOpenPreview, previewActive }) => {
   if (!node) {
     return <Drawer open={false} onClose={onClose} width={480} />;
   }
 
   const data = node.data as RawNodeData | MatrixNodeData | CacheNodeData;
   const kind = data.kind;
+  const canPreview = PREVIEWABLE_KINDS.has(kind);
 
   return (
     <Drawer
@@ -209,7 +214,41 @@ const NodeDrawer: React.FC<Props> = ({ node, onClose }) => {
         </span>
       }
       mask={false}
+      extra={
+        canPreview && onOpenPreview ? (
+          <Button
+            type={previewActive ? 'default' : 'primary'}
+            size="small"
+            icon={<LineChartOutlined />}
+            onClick={() => onOpenPreview(node)}
+          >
+            {previewActive ? '已开预览' : '数据预览'}
+          </Button>
+        ) : null
+      }
     >
+      {/* 操作区 */}
+      {canPreview && onOpenPreview && (
+        <div style={{
+          marginBottom: 12, padding: '8px 10px',
+          background: 'var(--bg-sidebar)', border: '1px solid var(--line)',
+          borderRadius: 4, display: 'flex', alignItems: 'center', gap: 8,
+        }}>
+          <Text type="secondary" style={{ fontSize: 12 }}>操作:</Text>
+          <Button
+            type={previewActive ? 'default' : 'primary'}
+            size="small"
+            icon={<LineChartOutlined />}
+            onClick={() => onOpenPreview(node)}
+          >
+            {previewActive ? '刷新预览' : '数据预览'}
+          </Button>
+          {previewActive && (
+            <Tag color="processing" style={{ fontSize: 10 }}>预览面板已展开</Tag>
+          )}
+        </div>
+      )}
+
       {kind === 'raw_source' && <RawSourcePanel data={data as RawNodeData} />}
       {kind === 'raw_dataset' && <RawDatasetPanel data={data as RawNodeData} />}
       {kind === 'matrix' && <MatrixPanel data={data as MatrixNodeData} />}

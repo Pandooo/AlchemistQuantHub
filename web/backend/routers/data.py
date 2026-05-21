@@ -8,9 +8,12 @@ import re
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query
 
 router = APIRouter(tags=["data"])
+
+_PREVIEW_MAX_POINTS = 5000
+_PREVIEW_DISTINCT_LIMIT = 500
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 MATRIX_DIR = PROJECT_ROOT / ".data" / "matrix"
@@ -417,6 +420,282 @@ async def cache_factors():
             })
 
     return {"items": items, "total": len(items)}
+
+
+def _safe_raw_dataset_dir(source: str, dataset: str) -> Path:
+    """Resolve and validate `.data/raw/<source>/<dataset>/`; 拒绝越界路径。"""
+    if not source or not dataset or "/" in source or "/" in dataset or ".." in source or ".." in dataset:
+        raise HTTPException(status_code=400, detail="非法 source/dataset")
+    ds_dir = (RAW_DIR / source / dataset).resolve()
+    raw_root = RAW_DIR.resolve()
+    if not str(ds_dir).startswith(str(raw_root)):
+        raise HTTPException(status_code=400, detail="路径越界")
+    if not ds_dir.exists() or not ds_dir.is_dir():
+        raise HTTPException(status_code=404, detail=f"raw 数据集不存在: {source}/{dataset}")
+    return ds_dir
+
+
+def _list_raw_data_files(ds_dir: Path) -> list[Path]:
+    files = sorted(list(ds_dir.glob("*.parquet")) + list(ds_dir.glob("*.csv")))
+    return [f for f in files if not f.name.startswith(".")]
+
+
+def _read_raw_file(path: Path):
+    import pandas as pd
+    if path.suffix == ".parquet":
+        return pd.read_parquet(str(path))
+    if path.suffix == ".csv":
+        return pd.read_csv(str(path))
+    raise HTTPException(status_code=400, detail=f"不支持的文件类型: {path.suffix}")
+
+
+def _classify_columns(df) -> dict:
+    """按 dtype + 启发分类: time / key / value / other."""
+    import pandas as pd
+    time_cols, key_cols, value_cols, other_cols = [], [], [], []
+    columns = []
+    for col in df.columns:
+        s = df[col]
+        kind = "other"
+        if pd.api.types.is_datetime64_any_dtype(s):
+            kind = "time"
+            time_cols.append(col)
+        elif pd.api.types.is_numeric_dtype(s) and not pd.api.types.is_bool_dtype(s):
+            kind = "value"
+            value_cols.append(col)
+        elif pd.api.types.is_bool_dtype(s):
+            kind = "other"
+            other_cols.append(col)
+        else:
+            # object/category → 看是否像日期字符串 (前 20 行抽样)
+            sample = s.dropna().head(20).astype(str).tolist()
+            looks_date = sample and all(re.match(r"^\d{4}[-/]\d{1,2}[-/]\d{1,2}", v) for v in sample)
+            if looks_date:
+                kind = "time"
+                time_cols.append(col)
+            else:
+                kind = "key"
+                key_cols.append(col)
+        columns.append({"name": col, "dtype": str(s.dtype), "kind": kind})
+    return {
+        "columns": columns,
+        "time_candidates": time_cols,
+        "key_candidates": key_cols,
+        "value_candidates": value_cols,
+        "other_candidates": other_cols,
+    }
+
+
+@router.get("/raw/{source}/{dataset}/schema")
+async def raw_dataset_schema(source: str, dataset: str):
+    """raw 数据集 schema — 字段分类 (time/key/value) + 文件清单."""
+    ds_dir = _safe_raw_dataset_dir(source, dataset)
+    files = _list_raw_data_files(ds_dir)
+    if not files:
+        raise HTTPException(status_code=404, detail="数据集中无 parquet/csv")
+    # 取体积最大的文件做 schema 推断 — 空 / 占位文件 (2027.parquet 全 NaN) 会让 dtype 退化为 float
+    sample = max(files, key=lambda f: f.stat().st_size)
+    df = _read_raw_file(sample).head(50)
+    info = _classify_columns(df)
+    return {
+        "source": source,
+        "dataset": dataset,
+        **info,
+        "files": [f.name for f in files],
+        "sample_file": sample.name,
+    }
+
+
+@router.get("/raw/{source}/{dataset}/distinct")
+async def raw_dataset_distinct(
+    source: str,
+    dataset: str,
+    col: str = Query(..., description="列名"),
+    filter_col: str | None = Query(None, description="二级筛选列名"),
+    filter_val: str | None = Query(None, description="二级筛选列值"),
+    limit: int = Query(_PREVIEW_DISTINCT_LIMIT, ge=1, le=2000),
+):
+    """枚举某列 distinct 值 (跨全部文件汇总, 截断); 可选用 filter_col=val 限定."""
+    import pandas as pd
+    ds_dir = _safe_raw_dataset_dir(source, dataset)
+    files = _list_raw_data_files(ds_dir)
+    if not files:
+        return {"items": []}
+
+    use_cols = [col]
+    if filter_col and filter_col != col:
+        use_cols.append(filter_col)
+
+    seen: set = set()
+    for f in reversed(files):  # 从最近年开始, 大概率覆盖大部分 distinct
+        try:
+            if f.suffix == ".parquet":
+                df = pd.read_parquet(str(f), columns=use_cols)
+            else:
+                df = pd.read_csv(str(f), usecols=use_cols)
+        except Exception:
+            continue
+        if col not in df.columns:
+            continue
+        if filter_col and filter_val is not None and filter_col in df.columns:
+            df = df[df[filter_col].astype(str) == filter_val]
+        for v in df[col].dropna().unique():
+            sv = str(v)
+            seen.add(sv)
+            if len(seen) >= limit:
+                break
+        if len(seen) >= limit:
+            break
+
+    items = sorted(seen, key=lambda x: (len(x), x))[:limit]
+    return {"items": items, "truncated": len(seen) >= limit}
+
+
+@router.get("/raw/{source}/{dataset}/series")
+async def raw_dataset_series(
+    source: str,
+    dataset: str,
+    t_col: str = Query(..., description="时间列"),
+    v_col: str = Query(..., description="数值列"),
+    o_col: str = Query(..., description="主筛选列 (O)"),
+    o_val: str = Query(..., description="O 值"),
+    i_col: str | None = Query(None, description="次筛选列 (I)"),
+    i_val: str | None = Query(None, description="I 值"),
+    max_points: int = Query(_PREVIEW_MAX_POINTS, ge=10, le=20000),
+):
+    """按 O[+I] 键值筛选, 返回 (T,V) 时间序列。"""
+    import pandas as pd
+    ds_dir = _safe_raw_dataset_dir(source, dataset)
+    files = _list_raw_data_files(ds_dir)
+    if not files:
+        return {"points": [], "count": 0}
+
+    use_cols = list({t_col, v_col, o_col})
+    if i_col and i_col != o_col:
+        use_cols.append(i_col)
+
+    frames: list = []
+    for f in files:
+        try:
+            if f.suffix == ".parquet":
+                df = pd.read_parquet(str(f), columns=use_cols)
+            else:
+                df = pd.read_csv(str(f), usecols=use_cols)
+        except Exception:
+            continue
+        missing = [c for c in use_cols if c not in df.columns]
+        if missing:
+            continue
+        mask = df[o_col].astype(str) == o_val
+        if i_col and i_val is not None:
+            mask &= df[i_col].astype(str) == i_val
+        sub = df.loc[mask, [t_col, v_col]]
+        if not sub.empty:
+            frames.append(sub)
+
+    if not frames:
+        return {"points": [], "count": 0, "o_col": o_col, "o_val": o_val, "v_col": v_col, "t_col": t_col}
+
+    out = pd.concat(frames, ignore_index=True)
+    out[t_col] = pd.to_datetime(out[t_col], errors="coerce")
+    out = out.dropna(subset=[t_col, v_col]).sort_values(t_col)
+
+    total = len(out)
+    if total > max_points:
+        step = max(1, total // max_points)
+        out = out.iloc[::step].head(max_points)
+
+    points = [
+        [int(ts.timestamp() * 1000), float(v) if pd.notna(v) else None]
+        for ts, v in zip(out[t_col], out[v_col])
+    ]
+    return {
+        "points": points,
+        "count": len(points),
+        "total": total,
+        "o_col": o_col, "o_val": o_val,
+        "i_col": i_col, "i_val": i_val,
+        "t_col": t_col, "v_col": v_col,
+    }
+
+
+@router.get("/matrix/{name}/columns")
+async def matrix_columns(name: str, q: str = "", limit: int = Query(_PREVIEW_DISTINCT_LIMIT, ge=1, le=20000)):
+    """枚举 matrix 列 (asset 代码 / 字段名); 支持前缀模糊."""
+    import pyarrow.parquet as pqlib
+    pq_path = MATRIX_DIR / f"{name}.parquet"
+    if not pq_path.exists():
+        raise HTTPException(status_code=404, detail=f"matrix 不存在: {name}")
+    schema = pqlib.read_schema(str(pq_path))
+    all_cols = [c for c in schema.names]
+    # 推测 index 字段, 排除掉; 优先用 pandas metadata
+    index_cols: set = set()
+    try:
+        meta = pqlib.read_metadata(str(pq_path)).metadata or {}
+        import json as _json
+        pd_meta_raw = meta.get(b"pandas")
+        if pd_meta_raw:
+            pd_meta = _json.loads(pd_meta_raw.decode("utf-8"))
+            for ic in pd_meta.get("index_columns", []):
+                if isinstance(ic, str):
+                    index_cols.add(ic)
+    except Exception:
+        pass
+    data_cols = [c for c in all_cols if c not in index_cols and not c.startswith("__")]
+    if q:
+        ql = q.lower()
+        data_cols = [c for c in data_cols if ql in c.lower()]
+    truncated = len(data_cols) > limit
+    return {"items": data_cols[:limit], "total": len(data_cols), "truncated": truncated, "index_cols": sorted(index_cols)}
+
+
+@router.get("/matrix/{name}/series")
+async def matrix_series(
+    name: str,
+    col: str = Query(..., description="列名 (asset code 或字段)"),
+    max_points: int = Query(_PREVIEW_MAX_POINTS, ge=10, le=20000),
+):
+    """按列取 matrix 时间序列 — 输出 (timestamp_ms, value)。"""
+    import pandas as pd
+    pq_path = MATRIX_DIR / f"{name}.parquet"
+    if not pq_path.exists():
+        raise HTTPException(status_code=404, detail=f"matrix 不存在: {name}")
+    try:
+        df = pd.read_parquet(str(pq_path), columns=[col])
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"读取列失败 {col}: {e}")
+    if col not in df.columns:
+        raise HTTPException(status_code=404, detail=f"列不存在: {col}")
+
+    s = df[col].dropna()
+    # MultiIndex (ann_date, biz_date) → 用 biz_date 做 x; 单 index 直接用
+    if isinstance(s.index, pd.MultiIndex):
+        names = list(s.index.names)
+        x_name = "biz_date" if "biz_date" in names else names[-1]
+        x_vals = s.index.get_level_values(x_name)
+    else:
+        x_name = s.index.name or "index"
+        x_vals = s.index
+
+    # 转 ts
+    try:
+        x_ts = pd.to_datetime(x_vals, errors="coerce")
+    except Exception:
+        x_ts = pd.Series(x_vals)
+
+    out = pd.DataFrame({"ts": x_ts, "v": s.values}).dropna(subset=["ts", "v"])
+    out = out.sort_values("ts")
+
+    total = len(out)
+    if total > max_points:
+        step = max(1, total // max_points)
+        out = out.iloc[::step].head(max_points)
+
+    points = [
+        [int(ts.timestamp() * 1000), float(v) if pd.notna(v) else None]
+        for ts, v in zip(out["ts"], out["v"])
+    ]
+    return {"points": points, "count": len(points), "total": total, "col": col, "x_name": x_name}
 
 
 @router.get("/factor-data-status")
