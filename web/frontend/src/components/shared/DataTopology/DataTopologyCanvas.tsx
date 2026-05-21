@@ -1,0 +1,450 @@
+/**
+ * DataTopologyCanvas — 通用三栏 raw/matrix/cache 拓扑画布
+ *
+ * 调用方负责提供三类数据 (rawItems / matrixItems / cacheItems) 与节点点击的副作用 (onNodeAction).
+ * 画布内部托管: 展开/折叠 / 搜索定位 / BFS 过滤 / 选中淡化 / MiniMap / 工具栏.
+ *
+ * 典型用法:
+ *   - 数据·视图 (Data/DAGCanvas): 不传 initialAnchorId, onNodeAction 打开 NodeDrawer/DataPreviewPanel
+ *   - 因子研究·数据拓扑 (Factor/FactorDataTopology): initialAnchorId 锚到当前因子的 cache 节点,
+ *     defaultFilterMode=true 仅显示 BFS 上下游, onNodeAction 留空 (只做选中淡化, 不弹框)
+ */
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ReactFlow, ReactFlowProvider, Background, Controls, MiniMap, useReactFlow,
+  type Node, type Edge, type NodeMouseHandler, MarkerType,
+} from '@xyflow/react';
+import '@xyflow/react/dist/style.css';
+import { Spin, Empty, Typography, Input, Button, Tooltip } from 'antd';
+import {
+  SearchOutlined, LeftOutlined, RightOutlined,
+  FilterOutlined, FilterFilled, ReloadOutlined, CloseOutlined,
+} from '@ant-design/icons';
+import RawNode from './nodes/RawNode';
+import MatrixNode from './nodes/MatrixNode';
+import MatrixGroupNode from './nodes/MatrixGroupNode';
+import CacheNode from './nodes/CacheNode';
+import { buildGraph, findRelatedNodes } from './buildGraph';
+import type { GraphFilter } from './buildGraph';
+import type { MatrixItem, CacheFactorItem, RawSourceItem } from './types';
+import { useThemeStore } from '../../../stores/themeStore';
+
+const { Text } = Typography;
+
+const INITIAL_VIEWPORT = { x: 80, y: 40, zoom: 0.7 };
+
+const NODE_TYPES = {
+  raw: RawNode,
+  matrix: MatrixNode,
+  matrix_group: MatrixGroupNode,
+  cache: CacheNode,
+};
+
+interface NodeData {
+  kind?: string;
+  label?: string;
+  source?: string;
+  style?: string;
+  display_name?: string;
+  sublabel?: string;
+}
+
+function nodeMatchesQuery(node: Node, q: string): boolean {
+  const d = node.data as NodeData;
+  if (!d || !d.kind) return false;
+  const fields = [d.label, d.source, d.style, d.display_name, d.sublabel];
+  return fields.some((s) => s && String(s).toLowerCase().includes(q));
+}
+
+export interface DataTopologyCanvasProps {
+  rawItems: RawSourceItem[];
+  matrixItems: MatrixItem[];
+  cacheItems: CacheFactorItem[];
+
+  loading?: boolean;
+
+  /**
+   * 节点点击后的副作用 (raw_source / matrix_group 自带展开行为, 不触发此回调).
+   * data/view 实现为打开 NodeDrawer; factor 研究页可不传, 此时只做选中淡化.
+   */
+  onNodeAction?: (node: Node) => void;
+
+  /** 顶部搜索 / 过滤 / 重置工具栏 (default true) */
+  showToolbar?: boolean;
+  /** 左上图例 (default true) */
+  showLegend?: boolean;
+  /** MiniMap (default true) */
+  showMiniMap?: boolean;
+
+  /** 初始选中节点 id — 同时作为过滤锚点 */
+  initialAnchorId?: string | null;
+  /** 初始是否开启 BFS 过滤 (要求 initialAnchorId 非空) */
+  defaultFilterMode?: boolean;
+  /** 初始视口 (默认 {x:80,y:40,zoom:0.7}) */
+  initialViewport?: { x: number; y: number; zoom: number };
+}
+
+const InnerCanvas: React.FC<DataTopologyCanvasProps> = ({
+  rawItems, matrixItems, cacheItems, loading,
+  onNodeAction,
+  showToolbar = true, showLegend = true, showMiniMap = true,
+  initialAnchorId = null, defaultFilterMode = false,
+  initialViewport = INITIAL_VIEWPORT,
+}) => {
+  const theme = useThemeStore((s) => s.theme);
+  const isDark = theme === 'dark' || theme === 'cyberpunk';
+  const { setCenter, setViewport } = useReactFlow();
+
+  const [expandedSources, setExpandedSources] = useState<Set<string>>(new Set());
+  const [expandedMatrixGroups, setExpandedMatrixGroups] = useState<Set<string>>(new Set());
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(initialAnchorId);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [matchIdx, setMatchIdx] = useState(0);
+  const [filterMode, setFilterMode] = useState(defaultFilterMode && !!initialAnchorId);
+
+  // 当 initialAnchorId 变化 (如切换因子) 时重置锚点/过滤
+  useEffect(() => {
+    setSelectedNodeId(initialAnchorId);
+    setFilterMode(defaultFilterMode && !!initialAnchorId);
+    setSearchQuery('');
+    setMatchIdx(0);
+    setExpandedSources(new Set());
+    setExpandedMatrixGroups(new Set());
+  }, [initialAnchorId, defaultFilterMode]);
+
+  const ready = rawItems && matrixItems && cacheItems;
+
+  // 所有 source 名 (用于 exhaustive 图全展开)
+  const allSourceNames = useMemo(() => new Set(rawItems.map((s) => s.source)), [rawItems]);
+
+  // exhaustive 全展开图: matrix 全部独立呈现, 用于 BFS / 搜索 — 保证关联完整
+  const exhaustiveGraph = useMemo(() => {
+    if (!ready) return { nodes: [] as Node[], edges: [] as Edge[] };
+    return buildGraph({
+      raw: rawItems,
+      matrices: matrixItems,
+      cache: cacheItems,
+      expandedSources,
+      expandedMatrixGroups: allSourceNames,
+    }) as { nodes: Node[]; edges: Edge[] };
+  }, [ready, rawItems, matrixItems, cacheItems, expandedSources, allSourceNames]);
+
+  // 视觉图: 按用户当前展开状态生成
+  const fullGraph = useMemo(() => {
+    if (!ready) return { nodes: [] as Node[], edges: [] as Edge[] };
+    return buildGraph({
+      raw: rawItems,
+      matrices: matrixItems,
+      cache: cacheItems,
+      expandedSources,
+      expandedMatrixGroups,
+    }) as { nodes: Node[]; edges: Edge[] };
+  }, [ready, rawItems, matrixItems, cacheItems, expandedSources, expandedMatrixGroups]);
+
+  const matchedIds = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return [] as string[];
+    return exhaustiveGraph.nodes
+      .filter((n) => n.type !== 'group' && nodeMatchesQuery(n, q))
+      .map((n) => n.id);
+  }, [searchQuery, exhaustiveGraph.nodes]);
+
+  useEffect(() => { setMatchIdx(0); }, [searchQuery]);
+
+  const searchFocusId = matchedIds[matchIdx] || null;
+  const filterAnchorId = searchFocusId || selectedNodeId;
+
+  // 搜索焦点居中
+  useEffect(() => {
+    if (!searchFocusId) return;
+    let node = fullGraph.nodes.find((n) => n.id === searchFocusId);
+    if (!node && searchFocusId.startsWith('matrix:')) {
+      const exNode = exhaustiveGraph.nodes.find((n) => n.id === searchFocusId);
+      const src = (exNode?.data as { source?: string } | undefined)?.source;
+      if (src) node = fullGraph.nodes.find((n) => n.id === `mgroup:${src}`);
+    }
+    if (!node) return;
+    let absX = node.position.x;
+    let absY = node.position.y;
+    const parentId = (node as Node & { parentId?: string }).parentId;
+    if (parentId) {
+      const p = fullGraph.nodes.find((n) => n.id === parentId);
+      if (p) { absX += p.position.x; absY += p.position.y; }
+    }
+    setCenter(absX + 110, absY + 30, { zoom: 1, duration: 400 });
+  }, [searchFocusId, fullGraph.nodes, exhaustiveGraph.nodes, setCenter]);
+
+  const filterSets = useMemo<GraphFilter | null>(() => {
+    if (!filterMode || !filterAnchorId) return null;
+    const bfsAnchor = filterAnchorId.startsWith('mgroup:')
+      ? `raw:${filterAnchorId.slice(7)}`
+      : filterAnchorId;
+    const { related } = findRelatedNodes(bfsAnchor, exhaustiveGraph.edges);
+    const rawSources = new Set<string>();
+    const rawDatasets = new Set<string>();
+    const matrices = new Set<string>();
+    const caches = new Set<string>();
+    related.forEach((id) => {
+      if (id.startsWith('raw_ds:')) {
+        const key = id.slice(7);
+        rawDatasets.add(key);
+        rawSources.add(key.split('/')[0]);
+      } else if (id.startsWith('raw:')) rawSources.add(id.slice(4));
+      else if (id.startsWith('matrix:')) matrices.add(id.slice(7));
+      else if (id.startsWith('cache:')) caches.add(id.slice(6));
+    });
+    return { rawSources, rawDatasets, matrices, caches };
+  }, [filterMode, filterAnchorId, exhaustiveGraph.edges]);
+
+  const compactGraph = useMemo(() => {
+    if (!filterSets || !ready) return null;
+    return buildGraph({
+      raw: rawItems,
+      matrices: matrixItems,
+      cache: cacheItems,
+      expandedSources,
+      expandedMatrixGroups,
+      filter: filterSets,
+    }) as { nodes: Node[]; edges: Edge[] };
+  }, [filterSets, ready, rawItems, matrixItems, cacheItems, expandedSources, expandedMatrixGroups]);
+
+  const { nodes, edges } = (filterMode && compactGraph) ? compactGraph : fullGraph;
+
+  const { displayNodes, displayEdges } = useMemo(() => {
+    const matchedSet = new Set(matchedIds);
+
+    let edgesActive: Set<string> | null = null;
+    if (selectedNodeId) {
+      const { relatedEdges } = findRelatedNodes(selectedNodeId, edges);
+      edgesActive = relatedEdges;
+    }
+    const relatedFromSelect = selectedNodeId
+      ? findRelatedNodes(selectedNodeId, edges).related
+      : null;
+
+    const dn = nodes.map((n) => {
+      const isMatch = matchedSet.has(n.id);
+      const isFocus = n.id === searchFocusId;
+      const dimmedBySelect = relatedFromSelect ? !relatedFromSelect.has(n.id) : false;
+      const extraStyle: React.CSSProperties = {
+        ...(n.style || {}),
+        opacity: dimmedBySelect ? 0.15 : 1,
+      };
+      if (isFocus) {
+        extraStyle.outline = '3px solid #f59e0b';
+        extraStyle.outlineOffset = '2px';
+        extraStyle.borderRadius = '4px';
+      } else if (isMatch) {
+        extraStyle.outline = '2px solid #fbbf24';
+        extraStyle.outlineOffset = '1px';
+        extraStyle.borderRadius = '4px';
+      }
+      return { ...n, style: extraStyle, selected: n.id === selectedNodeId };
+    });
+
+    const de = edges.map((e) => {
+      const isActive = edgesActive ? edgesActive.has(e.id) : false;
+      return {
+        ...e,
+        animated: isActive,
+        style: {
+          ...(e.style || {}),
+          opacity: selectedNodeId ? (isActive ? 1 : 0.08) : (e.style?.opacity ?? 0.85),
+          strokeWidth: isActive ? 2 : 1,
+        },
+        markerEnd: { type: MarkerType.ArrowClosed, color: isActive ? '#0d9488' : '#94a3b8' },
+      };
+    });
+
+    return { displayNodes: dn, displayEdges: de };
+  }, [nodes, edges, matchedIds, searchFocusId, selectedNodeId]);
+
+  const handleNodeClick: NodeMouseHandler = useCallback((_, node) => {
+    const data = node.data as NodeData;
+    if (data.kind === 'raw_source' && data.source) {
+      setExpandedSources((prev) => {
+        const next = new Set(prev);
+        if (next.has(data.source!)) next.delete(data.source!);
+        else next.add(data.source!);
+        return next;
+      });
+      return;
+    }
+    if (data.kind === 'matrix_group' && data.source) {
+      setExpandedMatrixGroups((prev) => {
+        const next = new Set(prev);
+        if (next.has(data.source!)) next.delete(data.source!);
+        else next.add(data.source!);
+        return next;
+      });
+      return;
+    }
+    setSelectedNodeId(node.id);
+    onNodeAction?.(node);
+  }, [onNodeAction]);
+
+  const handlePaneClick = useCallback(() => {
+    setSelectedNodeId(null);
+  }, []);
+
+  const goPrev = useCallback(() => {
+    if (matchedIds.length === 0) return;
+    setMatchIdx((i) => (i - 1 + matchedIds.length) % matchedIds.length);
+  }, [matchedIds.length]);
+  const goNext = useCallback(() => {
+    if (matchedIds.length === 0) return;
+    setMatchIdx((i) => (i + 1) % matchedIds.length);
+  }, [matchedIds.length]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      if (matchedIds.length === 0) return;
+      if (e.key === 'ArrowLeft') { e.preventDefault(); goPrev(); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); goNext(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [matchedIds.length, goPrev, goNext]);
+
+  const resetFilter = useCallback(() => {
+    setFilterMode(false);
+    setSelectedNodeId(null);
+    setSearchQuery('');
+    setMatchIdx(0);
+    setExpandedSources(new Set());
+    setExpandedMatrixGroups(new Set());
+    setViewport(initialViewport, { duration: 400 });
+  }, [setViewport, initialViewport]);
+
+  if (loading && !ready) {
+    return (
+      <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <Spin tip="加载数据拓扑..." size="large" />
+      </div>
+    );
+  }
+
+  if (!ready || nodes.length === 0) {
+    return <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Empty description="暂无数据" /></div>;
+  }
+
+  return (
+    <div style={{ flex: 1, position: 'relative', minHeight: 0 }}>
+      <ReactFlow
+        nodes={displayNodes}
+        edges={displayEdges}
+        nodeTypes={NODE_TYPES}
+        onNodeClick={handleNodeClick}
+        onPaneClick={handlePaneClick}
+        defaultViewport={initialViewport}
+        minZoom={0.15}
+        maxZoom={2}
+        proOptions={{ hideAttribution: true }}
+        nodesDraggable
+        nodesConnectable={false}
+        elementsSelectable
+      >
+        <Background gap={16} size={1} color={isDark ? '#1f2937' : '#e5e7eb'} />
+        <Controls showInteractive={false} />
+        {showMiniMap && (
+          <MiniMap
+            pannable
+            zoomable
+            nodeColor={(n) => {
+              if (n.type === 'group') return 'transparent';
+              const data = n.data as NodeData;
+              if (data.kind === 'raw_source' || data.kind === 'raw_dataset') return '#64748b';
+              if (data.kind === 'matrix') return '#0d9488';
+              if (data.kind === 'matrix_group') return '#0d9488';
+              if (data.kind === 'cache') return '#10b981';
+              return 'transparent';
+            }}
+            nodeStrokeColor={(n) => {
+              if (n.type === 'group') return 'transparent';
+              const data = n.data as NodeData;
+              if (data.kind === 'raw_source' || data.kind === 'raw_dataset') return '#475569';
+              if (data.kind === 'matrix' || data.kind === 'matrix_group') return '#0f766e';
+              if (data.kind === 'cache') return '#059669';
+              return 'transparent';
+            }}
+            nodeStrokeWidth={2}
+            maskColor={isDark ? 'rgba(0,0,0,0.6)' : 'rgba(255,255,255,0.55)'}
+            style={{ background: isDark ? '#0f1722' : '#f8fafc', border: '1px solid var(--line)' }}
+          />
+        )}
+      </ReactFlow>
+
+      {showToolbar && (
+        <div style={{
+          position: 'absolute', left: '50%', top: 12, transform: 'translateX(-50%)', zIndex: 20,
+          display: 'flex', alignItems: 'center', gap: 6,
+          background: 'var(--bg-panel)', border: '1px solid var(--line)',
+          borderRadius: 6, padding: '6px 8px',
+          boxShadow: '0 2px 8px rgba(0,0,0,0.08)',
+        }}>
+          <Input
+            prefix={<SearchOutlined style={{ color: 'var(--muted)' }} />}
+            suffix={searchQuery ? <CloseOutlined style={{ cursor: 'pointer', color: 'var(--muted)' }} onClick={() => setSearchQuery('')} /> : null}
+            placeholder="搜索节点 (名称 / source / style)"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            size="small"
+            style={{ width: 260 }}
+            allowClear={false}
+          />
+          <Text type="secondary" style={{ fontSize: 11, minWidth: 56, textAlign: 'center' }}>
+            {matchedIds.length === 0 ? '—' : `${matchIdx + 1} / ${matchedIds.length}`}
+          </Text>
+          <Tooltip title="上一个 (←)">
+            <Button size="small" icon={<LeftOutlined />} disabled={matchedIds.length === 0} onClick={goPrev} />
+          </Tooltip>
+          <Tooltip title="下一个 (→)">
+            <Button size="small" icon={<RightOutlined />} disabled={matchedIds.length === 0} onClick={goNext} />
+          </Tooltip>
+          <div style={{ width: 1, height: 18, background: 'var(--line)', margin: '0 4px' }} />
+          <Tooltip title={
+            filterMode ? '退出过滤' :
+            filterAnchorId ? '仅显示该节点及上下游' :
+            '先点击一个节点 / 搜索定位, 再过滤'
+          }>
+            <Button
+              size="small"
+              type={filterMode ? 'primary' : 'default'}
+              icon={filterMode ? <FilterFilled /> : <FilterOutlined />}
+              disabled={!filterAnchorId}
+              onClick={() => setFilterMode((v) => !v)}
+            >
+              {filterMode ? '已过滤' : '过滤'}
+            </Button>
+          </Tooltip>
+          <Tooltip title="重置 (清搜索 + 退过滤 + 取消选中)">
+            <Button size="small" icon={<ReloadOutlined />} onClick={resetFilter} />
+          </Tooltip>
+        </div>
+      )}
+
+      {showLegend && (
+        <div style={{
+          position: 'absolute', left: 12, top: 12, zIndex: 10,
+          background: 'var(--bg-panel)', border: '1px solid var(--line)',
+          borderRadius: 6, padding: '6px 10px', fontSize: 11, color: 'var(--muted)',
+          display: 'flex', alignItems: 'center', gap: 12, pointerEvents: 'none',
+        }}>
+          <span><span style={{ display: 'inline-block', width: 8, height: 8, background: '#64748b', borderRadius: 2, marginRight: 4 }} />Raw</span>
+          <span><span style={{ display: 'inline-block', width: 8, height: 8, background: '#0d9488', borderRadius: 2, marginRight: 4 }} />Matrix</span>
+          <span><span style={{ display: 'inline-block', width: 8, height: 8, background: '#10b981', borderRadius: 2, marginRight: 4 }} />Cache 因子</span>
+        </div>
+      )}
+    </div>
+  );
+};
+
+const DataTopologyCanvas: React.FC<DataTopologyCanvasProps> = (props) => (
+  <ReactFlowProvider>
+    <InnerCanvas {...props} />
+  </ReactFlowProvider>
+);
+
+export default DataTopologyCanvas;
