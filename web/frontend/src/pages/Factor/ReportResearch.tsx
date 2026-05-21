@@ -1,10 +1,16 @@
 import React, { useState } from 'react';
-import { Input, Tag, Typography, Button, Drawer, Form, Select, Empty, Spin, Space, Pagination } from 'antd';
-import { SearchOutlined, SendOutlined, CheckCircleOutlined, ClockCircleOutlined, FilterOutlined } from '@ant-design/icons';
+import {
+  Input, Tag, Typography, Button, Drawer, Form, Select, Empty, Spin,
+  Pagination, Alert, Modal, message,
+} from 'antd';
+import {
+  SearchOutlined, SendOutlined, CheckCircleOutlined, FilterOutlined,
+  ThunderboltOutlined, CopyOutlined, ReloadOutlined,
+} from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '../../api/client';
 
-const { Text, Title } = Typography;
+const { Text } = Typography;
 const { TextArea } = Input;
 
 interface LiteratureItem {
@@ -45,30 +51,39 @@ const STRATEGY_TYPE_LABELS: Record<string, string> = {
   hybrid: '混合',
 };
 
-const PROMPT_TEMPLATES = [
-  { value: 'factor_replication', label: '因子复现' },
-  { value: 'strategy_replication', label: '策略复现' },
-  { value: 'factor_exploration', label: '因子探索' },
-];
+const CLASSIFICATION_LABEL: Record<string, string> = {
+  factor: '因子复现',
+  strategy: '策略复现',
+  hybrid: '复合 (因子 + 策略)',
+};
 
-const DEFAULT_PROMPT = `## 研究任务
+const CLASSIFICATION_COLOR: Record<string, string> = {
+  factor: 'blue',
+  strategy: 'purple',
+  hybrid: 'magenta',
+};
 
-请基于以下研报/论文进行因子复现研究。
+interface ClassifyResponse {
+  doc_id: string;
+  title: string;
+  pdf_path: string;
+  type: 'factor' | 'strategy' | 'hybrid';
+  slug: string;
+  rationale: string;
+  default_prompt: string;
+  haiku_ok: boolean;
+}
 
-### 报告信息
-- 标题: {{title}}
-- 来源: {{institution}}
-- 作者: {{author}}
-
-### 研究要求
-1. 阅读报告原文，提取核心因子定义和构建逻辑
-2. 按照 AQH 因子研究规范，执行 /auto-factor:factor 流程
-3. 生成 SPEC.md → 构建 factor.py → 回测 → 对齐锚点
-
-### 注意事项
-- 严格遵循报告中的参数定义，不自行假设
-- 如有歧义，在 SPEC 中标注并询问
-`;
+interface DispatchResponse {
+  task_id: string;
+  pid: number;
+  session_id: string;
+  worktree: string;
+  branch: string;
+  log_file: string;
+  resume_command: string;
+  resume_hint: string;
+}
 
 const PAGE_SIZE = 30;
 
@@ -78,8 +93,11 @@ const ReportResearch: React.FC = () => {
   const [institution, setInstitution] = useState('');
   const [selectedItem, setSelectedItem] = useState<LiteratureItem | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [promptTemplate, setPromptTemplate] = useState('factor_replication');
   const [promptContent, setPromptContent] = useState('');
+  const [classifyState, setClassifyState] = useState<'idle' | 'loading' | 'ok' | 'error'>('idle');
+  const [classification, setClassification] = useState<ClassifyResponse | null>(null);
+  const [classifyError, setClassifyError] = useState<string>('');
+  const [dispatching, setDispatching] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [showFilters, setShowFilters] = useState(false);
 
@@ -104,20 +122,98 @@ const ReportResearch: React.FC = () => {
   const total = litData?.total || 0;
   const pagedItems = items.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
-  const handleSelectReport = (item: LiteratureItem) => {
-    setSelectedItem(item);
-    setPromptContent(
-      DEFAULT_PROMPT
-        .replace('{{title}}', item.title)
-        .replace('{{institution}}', item.institution || '-')
-        .replace('{{author}}', item.author || '-'),
-    );
-    setDrawerOpen(true);
+  const runClassify = async (item: LiteratureItem) => {
+    setClassifyState('loading');
+    setClassifyError('');
+    setClassification(null);
+    try {
+      const resp = await apiFetch<ClassifyResponse>('/literature/research-classify', {
+        method: 'POST',
+        body: JSON.stringify({ doc_id: item.doc_id }),
+      });
+      setClassification(resp);
+      setPromptContent(resp.default_prompt);
+      setClassifyState('ok');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setClassifyError(msg);
+      setClassifyState('error');
+    }
   };
 
-  const handleSubmit = () => {
-    if (!selectedItem) return;
-    console.log('Submit research:', { item: selectedItem, template: promptTemplate, prompt: promptContent });
+  const handleSelectReport = (item: LiteratureItem) => {
+    setSelectedItem(item);
+    setDrawerOpen(true);
+    setPromptContent('');
+    void runClassify(item);
+  };
+
+  const handleDispatch = async () => {
+    if (!selectedItem || !classification) return;
+    if (!promptContent.trim()) {
+      message.warning('Prompt 不能为空');
+      return;
+    }
+    setDispatching(true);
+    try {
+      const resp = await apiFetch<DispatchResponse>('/literature/research-dispatch', {
+        method: 'POST',
+        body: JSON.stringify({
+          doc_id: selectedItem.doc_id,
+          prompt: promptContent,
+          slug: classification.slug,
+        }),
+      });
+      setDrawerOpen(false);
+      Modal.success({
+        title: '研究任务已派发',
+        width: 640,
+        content: (
+          <div style={{ fontSize: 13, lineHeight: 1.7 }}>
+            <p style={{ marginBottom: 12 }}>
+              Claude Code 已在独立 worktree 中开始执行, 后续在
+              <Text strong> Claude Code 桌面 app </Text>
+              里 resume 该 session 即可监控/接管.
+              <br />
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                Web 端不再承载中间交互, 仅在子菜单收集最终产物.
+              </Text>
+            </p>
+            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 12, background: 'var(--surface-subtle)', padding: 12, borderRadius: 6 }}>
+              <div><Text type="secondary">task_id:</Text> {resp.task_id}</div>
+              <div><Text type="secondary">session_id:</Text> {resp.session_id}</div>
+              <div><Text type="secondary">branch:</Text> {resp.branch}</div>
+              <div style={{ wordBreak: 'break-all' }}><Text type="secondary">worktree:</Text> {resp.worktree}</div>
+              <div style={{ wordBreak: 'break-all' }}><Text type="secondary">log:</Text> {resp.log_file}</div>
+            </div>
+            <div style={{ marginTop: 12 }}>
+              <Text strong style={{ fontSize: 12 }}>接管命令</Text>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
+                <code style={{ flex: 1, padding: '6px 10px', background: 'var(--surface-subtle)', borderRadius: 4, fontSize: 12 }}>
+                  cd {resp.worktree} &amp;&amp; {resp.resume_command}
+                </code>
+                <Button
+                  size="small"
+                  icon={<CopyOutlined />}
+                  onClick={() => {
+                    navigator.clipboard.writeText(`cd ${resp.worktree} && ${resp.resume_command}`);
+                    message.success('已复制到剪贴板');
+                  }}
+                >复制</Button>
+              </div>
+              <Text type="secondary" style={{ fontSize: 11 }}>
+                也可直接在 app 中 /resume 后挑选匹配的 session.
+              </Text>
+            </div>
+          </div>
+        ),
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      Modal.error({ title: '派发失败', content: msg });
+    } finally {
+      setDispatching(false);
+    }
   };
 
   const replicationStatus = (item: LiteratureItem) => {
@@ -291,70 +387,170 @@ const ReportResearch: React.FC = () => {
 
       {/* Drawer */}
       <Drawer
-        title="提交研究任务"
+        title="派发研究任务"
         placement="right"
-        width={520}
+        width={560}
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
         extra={
-          <Button type="primary" icon={<SendOutlined />} onClick={handleSubmit}>
-            提交到 Claude Code
+          <Button
+            type="primary"
+            icon={<SendOutlined />}
+            loading={dispatching}
+            disabled={classifyState !== 'ok' || !promptContent.trim()}
+            onClick={handleDispatch}
+          >
+            派发到 Claude Code
           </Button>
         }
-        styles={{
-          body: { display: 'flex', flexDirection: 'column', gap: 16 },
-        }}
+        styles={{ body: { display: 'flex', flexDirection: 'column', gap: 12 } }}
       >
         {selectedItem && (
-          <Form layout="vertical" style={{ flex: 1 }}>
-            <Form.Item label="报告">
-              <div style={{ padding: '8px 12px', background: 'var(--surface-subtle)', borderRadius: 6 }}>
-                <Text strong>{selectedItem.title}</Text>
-                <br />
+          <>
+            {/* 顶部: 报告信息 */}
+            <div style={{ padding: '10px 12px', background: 'var(--surface-subtle)', borderRadius: 6 }}>
+              <Text strong style={{ fontSize: 13 }}>{selectedItem.title}</Text>
+              <div style={{ marginTop: 4 }}>
                 <Text type="secondary" style={{ fontSize: 12 }}>
-                  {selectedItem.institution} · {selectedItem.author} · {selectedItem.publish_date}
+                  {selectedItem.institution} · {selectedItem.author || '-'} · {selectedItem.publish_date}
+                  {selectedItem.report_pages ? ` · ${selectedItem.report_pages}p` : ''}
                 </Text>
-                {selectedItem.review_summary && (
-                  <>
-                    <br />
-                    <Text type="secondary" style={{ fontSize: 12, fontStyle: 'italic' }}>
-                      {selectedItem.review_summary}
-                    </Text>
-                  </>
-                )}
               </div>
-            </Form.Item>
+              {selectedItem.review_summary && (
+                <div style={{ marginTop: 4 }}>
+                  <Text type="secondary" style={{ fontSize: 12, fontStyle: 'italic' }}>
+                    {selectedItem.review_summary}
+                  </Text>
+                </div>
+              )}
+              {(selectedItem.factor_match || selectedItem.strategy_match) && (
+                <div style={{ marginTop: 6, display: 'flex', gap: 4 }}>
+                  {selectedItem.factor_match && <Tag icon={<CheckCircleOutlined />} color="success" style={{ fontSize: 11 }}>因子已复现</Tag>}
+                  {selectedItem.strategy_match && <Tag icon={<CheckCircleOutlined />} color="success" style={{ fontSize: 11 }}>策略已复现</Tag>}
+                </div>
+              )}
+            </div>
 
-            <Form.Item label="Prompt 模板">
-              <Select
-                value={promptTemplate}
-                onChange={(v) => setPromptTemplate(v)}
-                options={PROMPT_TEMPLATES}
-                style={{ width: '100%' }}
-              />
-            </Form.Item>
+            {/* 中部: 初始化状态 (haiku 分类 + 路径建议) */}
+            <div style={{
+              border: '1px solid var(--line)', borderRadius: 6, padding: '10px 12px',
+              background: 'var(--bg-panel)',
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+                <ThunderboltOutlined style={{ color: 'var(--accent)' }} />
+                <Text strong style={{ fontSize: 12 }}>初始化状态</Text>
+                <div style={{ marginLeft: 'auto' }}>
+                  {classifyState === 'loading' && <Tag color="processing">分析中…</Tag>}
+                  {classifyState === 'ok' && classification && (
+                    <Tag color={CLASSIFICATION_COLOR[classification.type]}>
+                      {CLASSIFICATION_LABEL[classification.type] || classification.type}
+                    </Tag>
+                  )}
+                  {classifyState === 'error' && <Tag color="error">失败</Tag>}
+                </div>
+              </div>
 
-            <Form.Item label="研究 Prompt" style={{ flex: 1 }}>
-              <TextArea
-                value={promptContent}
-                onChange={(e) => setPromptContent(e.target.value)}
-                autoSize={{ minRows: 12, maxRows: 24 }}
-                style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}
-              />
-            </Form.Item>
+              {classifyState === 'loading' && (
+                <div style={{ padding: '12px 0', textAlign: 'center' }}>
+                  <Spin size="small" />
+                  <Text type="secondary" style={{ marginLeft: 8, fontSize: 12 }}>
+                    haiku 正在判断类型与建议复现路径...
+                  </Text>
+                </div>
+              )}
 
-            <Form.Item label="目标模块">
-              <Select
-                defaultValue="factor"
-                options={[
-                  { value: 'factor', label: '因子研究 (factor/research/)' },
-                  { value: 'strategy', label: '策略研究 (strategy/research/)' },
-                  { value: 'both', label: '因子 + 策略' },
-                ]}
-                style={{ width: '100%' }}
-              />
-            </Form.Item>
-          </Form>
+              {classifyState === 'ok' && classification && (
+                <div style={{ fontSize: 12, lineHeight: 1.6 }}>
+                  <div>
+                    <Text type="secondary">slug:</Text>{' '}
+                    <Text code style={{ fontSize: 11 }}>{classification.slug}</Text>
+                  </div>
+                  <div style={{ marginTop: 2 }}>
+                    <Text type="secondary">复现路径:</Text>{' '}
+                    <Text code style={{ fontSize: 11 }}>
+                      {classification.type === 'factor' && `factor/research/panyue/${classification.slug}/`}
+                      {classification.type === 'strategy' && `strategy/research/panyue/<cat>/${classification.slug}/`}
+                      {classification.type === 'hybrid' && `factor + strategy 双目录`}
+                    </Text>
+                  </div>
+                  {classification.pdf_path && (
+                    <div style={{ marginTop: 2 }}>
+                      <Text type="secondary">本地 PDF:</Text>{' '}
+                      <Text style={{ fontSize: 11, fontFamily: 'var(--font-mono)', wordBreak: 'break-all' }}>
+                        {classification.pdf_path}
+                      </Text>
+                    </div>
+                  )}
+                  {classification.rationale && (
+                    <div style={{ marginTop: 4 }}>
+                      <Text type="secondary" style={{ fontSize: 11 }}>
+                        {classification.haiku_ok ? 'haiku: ' : '(回退) '}{classification.rationale}
+                      </Text>
+                    </div>
+                  )}
+                  {!classification.haiku_ok && (
+                    <Alert
+                      type="warning"
+                      showIcon
+                      style={{ marginTop: 6, padding: '4px 8px' }}
+                      message={<Text style={{ fontSize: 11 }}>haiku 不可用, 已按关键词回退分类, 请人工核对</Text>}
+                    />
+                  )}
+                  <div style={{ marginTop: 6 }}>
+                    <Button size="small" icon={<ReloadOutlined />} onClick={() => runClassify(selectedItem)}>
+                      重新分析
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {classifyState === 'error' && (
+                <div style={{ fontSize: 12 }}>
+                  <Alert type="error" showIcon message={classifyError || '调用失败'} style={{ marginBottom: 6 }} />
+                  <Button size="small" icon={<ReloadOutlined />} onClick={() => runClassify(selectedItem)}>
+                    重试
+                  </Button>
+                </div>
+              )}
+            </div>
+
+            {/* 下部: prompt 编辑框 */}
+            <Form layout="vertical" style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
+              <Form.Item
+                label={
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    研究 Prompt
+                    <Text type="secondary" style={{ fontSize: 11, fontWeight: 'normal' }}>
+                      (可在派发前自由编辑)
+                    </Text>
+                  </span>
+                }
+                style={{ flex: 1, marginBottom: 0 }}
+              >
+                <TextArea
+                  value={promptContent}
+                  onChange={(e) => setPromptContent(e.target.value)}
+                  disabled={classifyState !== 'ok'}
+                  autoSize={{ minRows: 14, maxRows: 28 }}
+                  placeholder={classifyState === 'loading' ? '等待初始化分析...' : '初始化失败 — 请重试'}
+                  style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}
+                />
+              </Form.Item>
+            </Form>
+
+            <Alert
+              type="info"
+              showIcon
+              style={{ padding: '6px 10px' }}
+              message={
+                <Text style={{ fontSize: 11 }}>
+                  派发后任务在独立 worktree + 新 Claude Code session 中后台执行, 在
+                  Claude Code 桌面 app 中 <Text code style={{ fontSize: 11 }}>/resume</Text> 接管.
+                  Web 端不参与中间交互, 仅在子菜单回收结果.
+                </Text>
+              }
+            />
+          </>
         )}
       </Drawer>
     </div>

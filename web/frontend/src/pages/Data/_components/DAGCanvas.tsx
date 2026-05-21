@@ -11,7 +11,7 @@ import type { Node } from '@xyflow/react';
 import { apiFetch } from '../../../api/client';
 import DataTopologyCanvas from '../../../components/shared/DataTopology/DataTopologyCanvas';
 import type { MatrixItem, CacheFactorItem, RawSourceItem } from '../../../components/shared/DataTopology/types';
-import NodeDrawer from './NodeDrawer';
+import NodeDrawer from '../../../components/shared/DataTopology/NodeDrawer';
 import DataPreviewPanel from './DataPreviewPanel';
 
 const DAGCanvas: React.FC = () => {

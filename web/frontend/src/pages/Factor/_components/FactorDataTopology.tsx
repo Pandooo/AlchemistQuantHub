@@ -16,11 +16,13 @@
  *
  * 隔离: 虚节点只在该因子的 tab 内存在; data/view 不传 research, 行为完全不变.
  */
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Spin, Empty, Typography } from 'antd';
 import { useQuery } from '@tanstack/react-query';
+import type { Node } from '@xyflow/react';
 import { apiFetch } from '../../../api/client';
 import DataTopologyCanvas from '../../../components/shared/DataTopology/DataTopologyCanvas';
+import NodeDrawer from '../../../components/shared/DataTopology/NodeDrawer';
 import type { MatrixItem, CacheFactorItem, RawSourceItem } from '../../../components/shared/DataTopology/types';
 
 const { Text } = Typography;
@@ -49,6 +51,8 @@ interface Props {
 const FactorDataTopology: React.FC<Props> = ({
   factorName, factorCode, matrixDeps = [], research = false, style = 'other',
 }) => {
+  const [drawerNode, setDrawerNode] = useState<Node | null>(null);
+
   const { data: rawData, isLoading: rawLoading } = useQuery({
     queryKey: ['data-raw'],
     queryFn: () => apiFetch<{ items: RawSourceItem[] }>('/data/raw'),
@@ -195,9 +199,15 @@ const FactorDataTopology: React.FC<Props> = ({
             initialAnchorId={lockedIds[0] ?? null}
             defaultFilterMode={lockedIds.length > 0}
             lockedAnchorIds={lockedIds}
+            onNodeAction={(n) => setDrawerNode(n)}
           />
         )}
       </div>
+
+      <NodeDrawer
+        node={drawerNode}
+        onClose={() => setDrawerNode(null)}
+      />
     </div>
   );
 };

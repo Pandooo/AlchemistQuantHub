@@ -115,8 +115,10 @@ const InnerCanvas: React.FC<DataTopologyCanvasProps> = ({
 
   const [expandedSources, setExpandedSources] = useState<Set<string>>(new Set());
   const [expandedMatrixGroups, setExpandedMatrixGroups] = useState<Set<string>>(new Set());
+  // 锁定模式下: selectedNodeId 不再预填 lockedIds[0], 留空表示"基线联合 BFS";
+  // 用户点选业务节点后, 它将成为二级 anchor, 在锁定子图基础上进一步缩小
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(
-    isLocked ? lockedIds[0] : initialAnchorId,
+    isLocked ? null : initialAnchorId,
   );
   const [searchQuery, setSearchQuery] = useState('');
   const [matchIdx, setMatchIdx] = useState(0);
@@ -124,10 +126,10 @@ const InnerCanvas: React.FC<DataTopologyCanvasProps> = ({
     isLocked ? true : defaultFilterMode && !!initialAnchorId,
   );
 
-  // 锁定模式: lockedAnchorIds 变化时同步选中第一个 (切换因子)
+  // 锁定模式: lockedAnchorIds 变化时回到基线 (切换因子)
   useEffect(() => {
     if (!isLocked) return;
-    setSelectedNodeId(lockedIds[0]);
+    setSelectedNodeId(null);
     setFilterMode(true);
     setSearchQuery('');
     setMatchIdx(0);
@@ -187,10 +189,11 @@ const InnerCanvas: React.FC<DataTopologyCanvasProps> = ({
   useEffect(() => { setMatchIdx(0); }, [searchQuery]);
 
   const searchFocusId = matchedIds[matchIdx] || null;
-  // 锁定模式: 过滤锚点固定为 lockedIds (多点 union BFS), 搜索焦点只做高亮+居中, 不改过滤集
-  // 非锁定: 单点锚点 (优先搜索焦点 > 用户选中)
+  // 锁定模式: 基线锚点 = lockedIds (多点 union BFS); 用户点选业务节点后, selectedNodeId
+  //   成为二级 anchor, 单点 BFS 在锁定子图基础上进一步缩小. 搜索焦点只做高亮+居中, 不改过滤集.
+  // 非锁定: 单点锚点 (优先搜索焦点 > 用户选中).
   const filterAnchorIds: string[] = isLocked
-    ? lockedIds
+    ? (selectedNodeId ? [selectedNodeId] : lockedIds)
     : (searchFocusId ? [searchFocusId] : (selectedNodeId ? [selectedNodeId] : []));
   const hasFilterAnchor = filterAnchorIds.length > 0;
 
@@ -261,9 +264,10 @@ const InnerCanvas: React.FC<DataTopologyCanvasProps> = ({
   const { displayNodes, displayEdges } = useMemo(() => {
     const matchedSet = new Set(matchedIds);
 
-    // 锁定模式: 整张子图已是 BFS 联合产物, 没有"单一焦点"语义; 不触发选中淡化/选中边框,
-    // 否则用户既无法点击空白取消, 又看不到其它虚节点的样式 (全被淡成 0.15).
-    const focusSelectId = isLocked ? null : selectedNodeId;
+    // 锁定模式 + 无二级 anchor: 子图为联合 BFS, 没有"单一焦点"语义, 不淡化.
+    // 锁定模式 + 二级 anchor (selectedNodeId 非空): 进一步聚焦该节点的相关子集.
+    // 非锁定: 选中节点正常高亮+淡化.
+    const focusSelectId = (isLocked && !selectedNodeId) ? null : selectedNodeId;
 
     let edgesActive: Set<string> | null = null;
     if (focusSelectId) {
@@ -331,15 +335,15 @@ const InnerCanvas: React.FC<DataTopologyCanvasProps> = ({
       });
       return;
     }
-    // 锁定模式: 业务节点点击不改选中 (anchor 固定); onNodeAction 仍可触发副作用
-    if (!isLocked) setSelectedNodeId(node.id);
+    // 锁定模式: 业务节点点击 -> 成为二级 anchor, 在锁定子图基础上进一步缩小过滤范围
+    setSelectedNodeId(node.id);
     onNodeAction?.(node);
-  }, [onNodeAction, isLocked]);
+  }, [onNodeAction]);
 
   const handlePaneClick = useCallback(() => {
-    if (isLocked) return;  // 锁定模式: 空白点击不能清掉 anchor
+    // 锁定模式: 空白点击仅清二级 anchor (回到锁定基线), 不破坏 lockedIds
     setSelectedNodeId(null);
-  }, [isLocked]);
+  }, []);
 
   const goPrev = useCallback(() => {
     if (matchedIds.length === 0) return;
@@ -363,10 +367,12 @@ const InnerCanvas: React.FC<DataTopologyCanvasProps> = ({
   }, [matchedIds.length, goPrev, goNext]);
 
   const resetFilter = useCallback(() => {
-    // 锁定模式: 仅清搜索 + 收起展开 + 复位视口; filterMode / anchor 保持不变
+    // 锁定模式: 清二级 anchor (回到 lockedIds 联合 BFS 基线) + 清搜索 + 收起展开 + 复位视口;
+    //   filterMode / lockedIds 不动, 永远停留在当前因子/研究的拓扑范围内.
+    // 非锁定: 退出过滤 + 清选中 + 清搜索 + 收起展开 + 复位视口.
+    setSelectedNodeId(null);
     if (!isLocked) {
       setFilterMode(false);
-      setSelectedNodeId(null);
     }
     setSearchQuery('');
     setMatchIdx(0);
@@ -462,10 +468,13 @@ const InnerCanvas: React.FC<DataTopologyCanvasProps> = ({
           </Tooltip>
           <div style={{ width: 1, height: 18, background: 'var(--line)', margin: '0 4px' }} />
           <Tooltip title={
-            isLocked ? `过滤范围已锁定 (${lockedIds.length} 个锚点), 不可切换` :
-            filterMode ? '退出过滤' :
-            hasFilterAnchor ? '仅显示该节点及上下游' :
-            '先点击一个节点 / 搜索定位, 再过滤'
+            isLocked
+              ? (selectedNodeId
+                ? `二级筛选已开启 (聚焦节点 BFS), 锁定基线: ${lockedIds.length} 个锚点`
+                : `当前拓扑已锁定 (${lockedIds.length} 个锚点), 点击节点可进一步筛选`)
+              : filterMode ? '退出过滤'
+              : hasFilterAnchor ? '仅显示该节点及上下游'
+              : '先点击一个节点 / 搜索定位, 再过滤'
           }>
             <Button
               size="small"
@@ -474,10 +483,16 @@ const InnerCanvas: React.FC<DataTopologyCanvasProps> = ({
               disabled={isLocked || !hasFilterAnchor}
               onClick={() => setFilterMode((v) => !v)}
             >
-              {isLocked ? '已锁定' : filterMode ? '已过滤' : '过滤'}
+              {isLocked
+                ? (selectedNodeId ? '二级筛选' : '已锁定')
+                : filterMode ? '已过滤' : '过滤'}
             </Button>
           </Tooltip>
-          <Tooltip title="重置 (清搜索 + 退过滤 + 取消选中)">
+          <Tooltip title={
+            isLocked
+              ? '恢复 (清二级筛选 / 搜索 / 展开, 回到当前因子拓扑)'
+              : '重置 (清搜索 + 退过滤 + 取消选中)'
+          }>
             <Button size="small" icon={<ReloadOutlined />} onClick={resetFilter} />
           </Tooltip>
         </div>
