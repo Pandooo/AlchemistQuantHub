@@ -8,7 +8,8 @@ import re
 from datetime import datetime, date as dt_date
 from pathlib import Path
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import FileResponse
 
 router = APIRouter(tags=["strategy"])
 
@@ -323,7 +324,35 @@ def _read_file_preview(file_path: Path, rel_path: str) -> dict:
     if suffix == ".py":
         content = file_path.read_text(encoding="utf-8", errors="replace")
         return {**base, "content_type": "code", "content": content}
+    if suffix in (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"):
+        return {**base, "content_type": "image", "content": ""}
     return {**base, "content_type": "binary", "content": f"二进制文件 ({size_kb} KB)"}
+
+
+def _resolve_research_strategy_file(strategy_name: str, path: str) -> Path:
+    items = _scan_research_strategies()
+    match = next((s for s in items if s["name"] == strategy_name), None)
+    if not match or not path:
+        raise HTTPException(status_code=404, detail="not found")
+    base = (PROJECT_ROOT / match["path"]).resolve()
+    fp = (PROJECT_ROOT / match["path"] / path).resolve()
+    if not str(fp).startswith(str(base)):
+        raise HTTPException(status_code=403, detail="access denied")
+    if not fp.exists() or not fp.is_file():
+        raise HTTPException(status_code=404, detail="file not found")
+    return fp
+
+
+@router.get("/research-image/{strategy_name}")
+async def research_image(strategy_name: str, path: str = ""):
+    """Return a raw image bytes from a research strategy's directory."""
+    fp = _resolve_research_strategy_file(strategy_name, path)
+    suffix = fp.suffix.lower()
+    media_type = {
+        ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+        ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml",
+    }.get(suffix, "application/octet-stream")
+    return FileResponse(fp, media_type=media_type)
 
 
 @router.get("/pipeline")

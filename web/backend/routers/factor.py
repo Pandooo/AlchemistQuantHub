@@ -8,9 +8,15 @@ import re
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
 
 router = APIRouter(tags=["factor"])
+
+
+class SaveCodePayload(BaseModel):
+    code: str
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 STANDARD_DIR = PROJECT_ROOT / "factor" / "standard"
@@ -113,6 +119,44 @@ async def detail(factor_code: str):
         return {"error": "not found", "factor_code": factor_code}
     deps = _parse_factor_deps(match.get("standard_path", ""))
     return {**match, **deps}
+
+
+def _resolve_standard_factor_py(factor_code: str) -> Path:
+    """Resolve and validate factor.py absolute path for a standard factor.
+
+    Guards against path traversal: standard_path must resolve under STANDARD_DIR.
+    """
+    factors = _parse_catalog()
+    match = next((f for f in factors if f.get("factor_code", "").upper() == factor_code.upper()), None)
+    if not match:
+        raise HTTPException(status_code=404, detail=f"factor not found: {factor_code}")
+    sp = match.get("standard_path", "")
+    if not sp:
+        raise HTTPException(status_code=400, detail="factor has no standard_path")
+    fp = (PROJECT_ROOT / sp / "factor.py").resolve()
+    if not str(fp).startswith(str(STANDARD_DIR.resolve())):
+        raise HTTPException(status_code=403, detail="path escapes standard dir")
+    return fp
+
+
+@router.post("/detail/{factor_code}/save")
+async def save_detail(factor_code: str, payload: SaveCodePayload):
+    """保存因子代码 — 覆写 standard_path/factor.py.
+
+    注: standard 因子修改后下游 cache 会自动失效 (mtime 变更).
+    用户需自行决定是否触发 backtest/standard 重新审计.
+    """
+    fp = _resolve_standard_factor_py(factor_code)
+    if not fp.parent.exists():
+        raise HTTPException(status_code=404, detail=f"factor dir missing: {fp.parent}")
+    fp.write_text(payload.code, encoding="utf-8")
+    return {
+        "ok": True,
+        "factor_code": factor_code,
+        "path": str(fp.relative_to(PROJECT_ROOT)),
+        "bytes": len(payload.code.encode("utf-8")),
+        "mtime": datetime.fromtimestamp(fp.stat().st_mtime).isoformat(timespec="seconds"),
+    }
 
 
 @router.get("/topology")
@@ -358,7 +402,37 @@ def _read_file_preview(file_path: Path, rel_path: str) -> dict:
         content = file_path.read_text(encoding="utf-8", errors="replace")
         return {**base, "content_type": "code", "content": content}
 
+    if suffix in (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"):
+        return {**base, "content_type": "image", "content": ""}
+
     return {**base, "content_type": "binary", "content": f"二进制文件 ({size_kb} KB)"}
+
+
+def _resolve_research_file(factor_name: str, path: str) -> Path:
+    """Resolve a file under a research factor's directory with traversal guard."""
+    items = _scan_research_factors()
+    match = next((f for f in items if f["name"] == factor_name), None)
+    if not match or not path:
+        raise HTTPException(status_code=404, detail="not found")
+    base = (PROJECT_ROOT / match["path"]).resolve()
+    fp = (PROJECT_ROOT / match["path"] / path).resolve()
+    if not str(fp).startswith(str(base)):
+        raise HTTPException(status_code=403, detail="access denied")
+    if not fp.exists() or not fp.is_file():
+        raise HTTPException(status_code=404, detail="file not found")
+    return fp
+
+
+@router.get("/research-image/{factor_name}")
+async def research_image(factor_name: str, path: str = ""):
+    """Return a raw image bytes from a research factor's directory (PNG/JPG/SVG/...)."""
+    fp = _resolve_research_file(factor_name, path)
+    suffix = fp.suffix.lower()
+    media_type = {
+        ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+        ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml",
+    }.get(suffix, "application/octet-stream")
+    return FileResponse(fp, media_type=media_type)
 
 
 @router.get("/operators")

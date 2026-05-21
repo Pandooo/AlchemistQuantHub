@@ -1,6 +1,7 @@
-import React, { lazy, Suspense, Component, type ReactNode } from 'react';
-import { Spin, Typography, Tag, Alert } from 'antd';
-import { useQuery } from '@tanstack/react-query';
+import React, { lazy, Suspense, Component, useEffect, useState, type ReactNode } from 'react';
+import { Spin, Typography, Tag, Alert, Button, Space, message } from 'antd';
+import { SaveOutlined, UndoOutlined } from '@ant-design/icons';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '../../../api/client';
 import { useThemeStore } from '../../../stores/themeStore';
 
@@ -26,17 +27,57 @@ class EditorErrorBoundary extends Component<{ children: ReactNode }, { error: Er
 
 const MONACO_THEMES: Record<string, string> = { light: 'light', dark: 'vs-dark', cyberpunk: 'vs-dark' };
 
+interface DetailResponse {
+  code: string;
+  factor_code: string;
+  error?: string;
+}
+
 const FactorEditor: React.FC<Props> = ({ factor }) => {
   const themeName = useThemeStore((s) => s.theme);
   const monacoTheme = MONACO_THEMES[themeName] || 'vs-dark';
+  const queryClient = useQueryClient();
 
   const { data, isLoading } = useQuery({
     queryKey: ['factor-detail', factor.name],
-    queryFn: () => apiFetch<{ code: string; factor_code: string }>(`/factor/detail/${factor.name}`),
+    queryFn: () => apiFetch<DetailResponse>(`/factor/detail/${factor.name}`),
     enabled: !!factor.name,
   });
 
-  const code = data?.code || `# 加载中: ${factor.name}`;
+  const serverCode = data?.code ?? '';
+  const [editing, setEditing] = useState<string>('');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setEditing(serverCode);
+  }, [serverCode, factor.name]);
+
+  const dirty = editing !== serverCode;
+
+  const handleSave = async () => {
+    if (!dirty || saving) return;
+    setSaving(true);
+    try {
+      const res = await apiFetch<{ ok?: boolean; path?: string; bytes?: number; error?: string }>(
+        `/factor/detail/${factor.name}/save`,
+        { method: 'POST', body: JSON.stringify({ code: editing }) },
+      );
+      if (res.ok) {
+        message.success(`已保存 → ${res.path}`);
+        await queryClient.invalidateQueries({ queryKey: ['factor-detail', factor.name] });
+      } else {
+        message.error(`保存失败: ${res.error || '未知错误'}`);
+      }
+    } catch (err) {
+      message.error(`保存失败: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleReset = () => {
+    setEditing(serverCode);
+  };
 
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
@@ -54,7 +95,28 @@ const FactorEditor: React.FC<Props> = ({ factor }) => {
       >
         <Text strong style={{ fontFamily: 'var(--font-mono)' }}>{factor.code}</Text>
         <Text type="secondary">{factor.path}/factor.py</Text>
-        <Tag style={{ marginLeft: 'auto', fontSize: 11 }}>{factor.style}</Tag>
+        {dirty && <Tag color="orange" style={{ fontSize: 10, margin: 0 }}>未保存</Tag>}
+        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
+          <Space.Compact size="small">
+            <Button
+              icon={<UndoOutlined />}
+              disabled={!dirty || saving}
+              onClick={handleReset}
+            >
+              重置
+            </Button>
+            <Button
+              type="primary"
+              icon={<SaveOutlined />}
+              loading={saving}
+              disabled={!dirty}
+              onClick={handleSave}
+            >
+              保存
+            </Button>
+          </Space.Compact>
+          <Tag style={{ fontSize: 11, margin: 0 }}>{factor.style}</Tag>
+        </div>
       </div>
 
       <div style={{ flex: 1, minHeight: 0 }}>
@@ -66,7 +128,8 @@ const FactorEditor: React.FC<Props> = ({ factor }) => {
               <MonacoEditor
                 key={factor.name}
                 defaultLanguage="python"
-                value={code}
+                value={editing}
+                onChange={(v) => setEditing(v ?? '')}
                 theme={monacoTheme}
                 options={{
                   minimap: { enabled: false },

@@ -190,10 +190,30 @@ const RoundsViewer: React.FC<RoundsViewerProps> = ({ itemName, apiPrefix }) => {
               )}
             </div>
             <div style={{ flex: 1, overflow: 'auto', padding: 16, minHeight: 0 }}>
-              <DocPreview
-                content={fileData.content}
-                filename={fileData.name}
-              />
+              {fileData.content_type === 'image' ? (
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'center',
+                    alignItems: 'flex-start',
+                    background: 'var(--bg-panel)',
+                    border: '1px solid var(--line)',
+                    borderRadius: 8,
+                    padding: 12,
+                  }}
+                >
+                  <img
+                    src={`/api${apiPrefix}/research-image/${itemName}?path=${encodeURIComponent(selectedFile)}`}
+                    alt={fileData.name}
+                    style={{ maxWidth: '100%', height: 'auto', display: 'block' }}
+                  />
+                </div>
+              ) : (
+                <DocPreview
+                  content={fileData.content}
+                  filename={fileData.name}
+                />
+              )}
             </div>
           </>
         ) : null}
