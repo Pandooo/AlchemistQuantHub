@@ -84,12 +84,16 @@ export interface DataTopologyCanvasProps {
   initialViewport?: { x: number; y: number; zoom: number };
 
   /**
-   * 锁定锚点 + 过滤: 非空时强制 filterMode=true 且 anchor=lockedAnchorId, 任何
-   * 用户交互 (节点选中 / pane 点击 / 过滤按钮 / 重置按钮) 都不能改变 anchor 或
-   * filterMode. 仅保留: raw_source / matrix_group 展开 / 搜索定位高亮 / 拖拽缩放.
+   * 锁定锚点集合 + 过滤: 非空时强制 filterMode=true, BFS 过滤起点为这些 id 的
+   * UNION (每个 id 各自上下游, 求并集); 任何用户交互 (节点选中 / pane 点击 /
+   * 过滤按钮 / 重置按钮) 都不能改变锚点集合或 filterMode. 仅保留: raw_source /
+   * matrix_group 展开 / 搜索定位高亮 / 拖拽缩放.
+   *
    * 适用因子页 "数据拓扑" tab — 范围始终限定在该因子的上下游, 防误操作扩散到全图.
+   * standard 因子: 单元素 [cache:<name>]; research 因子: 多元素 (每个 BaseFactor
+   * 子类一个虚节点 id).
    */
-  lockedAnchorId?: string | null;
+  lockedAnchorIds?: string[];
 }
 
 const InnerCanvas: React.FC<DataTopologyCanvasProps> = ({
@@ -98,45 +102,50 @@ const InnerCanvas: React.FC<DataTopologyCanvasProps> = ({
   showToolbar = true, showLegend = true, showMiniMap = true,
   initialAnchorId = null, defaultFilterMode = false,
   initialViewport = INITIAL_VIEWPORT,
-  lockedAnchorId = null,
+  lockedAnchorIds,
 }) => {
   const theme = useThemeStore((s) => s.theme);
   const isDark = theme === 'dark' || theme === 'cyberpunk';
   const { setCenter, setViewport } = useReactFlow();
 
-  const isLocked = lockedAnchorId != null;
+  const lockedIds = lockedAnchorIds ?? [];
+  const isLocked = lockedIds.length > 0;
+  // useEffect dep 用稳定 key (排序后逗号拼接) 避免每次 render 新数组引用导致 effect 无限重跑
+  const lockedKey = isLocked ? [...lockedIds].sort().join(',') : '';
 
   const [expandedSources, setExpandedSources] = useState<Set<string>>(new Set());
   const [expandedMatrixGroups, setExpandedMatrixGroups] = useState<Set<string>>(new Set());
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(lockedAnchorId ?? initialAnchorId);
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(
+    isLocked ? lockedIds[0] : initialAnchorId,
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const [matchIdx, setMatchIdx] = useState(0);
   const [filterMode, setFilterMode] = useState(
     isLocked ? true : defaultFilterMode && !!initialAnchorId,
   );
 
-  // 锁定模式: lockedAnchorId 变化时同步选中 (切换因子)
+  // 锁定模式: lockedAnchorIds 变化时同步选中第一个 (切换因子)
   useEffect(() => {
-    if (lockedAnchorId != null) {
-      setSelectedNodeId(lockedAnchorId);
-      setFilterMode(true);
-      setSearchQuery('');
-      setMatchIdx(0);
-      setExpandedSources(new Set());
-      setExpandedMatrixGroups(new Set());
-    }
-  }, [lockedAnchorId]);
+    if (!isLocked) return;
+    setSelectedNodeId(lockedIds[0]);
+    setFilterMode(true);
+    setSearchQuery('');
+    setMatchIdx(0);
+    setExpandedSources(new Set());
+    setExpandedMatrixGroups(new Set());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lockedKey]);
 
   // 非锁定: initialAnchorId 变化时重置 (切换因子, 用户仍可手动改)
   useEffect(() => {
-    if (lockedAnchorId != null) return;
+    if (isLocked) return;
     setSelectedNodeId(initialAnchorId);
     setFilterMode(defaultFilterMode && !!initialAnchorId);
     setSearchQuery('');
     setMatchIdx(0);
     setExpandedSources(new Set());
     setExpandedMatrixGroups(new Set());
-  }, [initialAnchorId, defaultFilterMode, lockedAnchorId]);
+  }, [initialAnchorId, defaultFilterMode, isLocked]);
 
   const ready = rawItems && matrixItems && cacheItems;
 
@@ -178,8 +187,12 @@ const InnerCanvas: React.FC<DataTopologyCanvasProps> = ({
   useEffect(() => { setMatchIdx(0); }, [searchQuery]);
 
   const searchFocusId = matchedIds[matchIdx] || null;
-  // 锁定模式: 过滤锚点固定为 lockedAnchorId, 搜索焦点只做高亮+居中, 不改过滤集
-  const filterAnchorId = isLocked ? lockedAnchorId : (searchFocusId || selectedNodeId);
+  // 锁定模式: 过滤锚点固定为 lockedIds (多点 union BFS), 搜索焦点只做高亮+居中, 不改过滤集
+  // 非锁定: 单点锚点 (优先搜索焦点 > 用户选中)
+  const filterAnchorIds: string[] = isLocked
+    ? lockedIds
+    : (searchFocusId ? [searchFocusId] : (selectedNodeId ? [selectedNodeId] : []));
+  const hasFilterAnchor = filterAnchorIds.length > 0;
 
   // 搜索焦点居中
   useEffect(() => {
@@ -202,11 +215,18 @@ const InnerCanvas: React.FC<DataTopologyCanvasProps> = ({
   }, [searchFocusId, fullGraph.nodes, exhaustiveGraph.nodes, setCenter]);
 
   const filterSets = useMemo<GraphFilter | null>(() => {
-    if (!filterMode || !filterAnchorId) return null;
-    const bfsAnchor = filterAnchorId.startsWith('mgroup:')
-      ? `raw:${filterAnchorId.slice(7)}`
-      : filterAnchorId;
-    const { related } = findRelatedNodes(bfsAnchor, exhaustiveGraph.edges);
+    if (!filterMode || !hasFilterAnchor) return null;
+    // 多锚点 union: 每个 anchor 各自 BFS, related 集求并; 锁定模式下也保证每个虚节点
+    // (即便它没有边连出) 自身始终在过滤集中, 避免孤岛锚点被过滤掉
+    const related = new Set<string>();
+    for (const anchorId of filterAnchorIds) {
+      related.add(anchorId);
+      const bfsAnchor = anchorId.startsWith('mgroup:')
+        ? `raw:${anchorId.slice(7)}`
+        : anchorId;
+      const { related: r } = findRelatedNodes(bfsAnchor, exhaustiveGraph.edges);
+      r.forEach((id) => related.add(id));
+    }
     const rawSources = new Set<string>();
     const rawDatasets = new Set<string>();
     const matrices = new Set<string>();
@@ -221,7 +241,8 @@ const InnerCanvas: React.FC<DataTopologyCanvasProps> = ({
       else if (id.startsWith('cache:')) caches.add(id.slice(6));
     });
     return { rawSources, rawDatasets, matrices, caches };
-  }, [filterMode, filterAnchorId, exhaustiveGraph.edges]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filterMode, hasFilterAnchor, filterAnchorIds.join(','), exhaustiveGraph.edges]);
 
   const compactGraph = useMemo(() => {
     if (!filterSets || !ready) return null;
@@ -437,16 +458,16 @@ const InnerCanvas: React.FC<DataTopologyCanvasProps> = ({
           </Tooltip>
           <div style={{ width: 1, height: 18, background: 'var(--line)', margin: '0 4px' }} />
           <Tooltip title={
-            isLocked ? '过滤范围已锁定到当前因子, 不可切换' :
+            isLocked ? `过滤范围已锁定 (${lockedIds.length} 个锚点), 不可切换` :
             filterMode ? '退出过滤' :
-            filterAnchorId ? '仅显示该节点及上下游' :
+            hasFilterAnchor ? '仅显示该节点及上下游' :
             '先点击一个节点 / 搜索定位, 再过滤'
           }>
             <Button
               size="small"
               type={(isLocked || filterMode) ? 'primary' : 'default'}
               icon={(isLocked || filterMode) ? <FilterFilled /> : <FilterOutlined />}
-              disabled={isLocked || !filterAnchorId}
+              disabled={isLocked || !hasFilterAnchor}
               onClick={() => setFilterMode((v) => !v)}
             >
               {isLocked ? '已锁定' : filterMode ? '已过滤' : '过滤'}

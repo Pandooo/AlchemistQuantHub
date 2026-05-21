@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import ast
 import re
 from datetime import datetime
 from pathlib import Path
@@ -440,3 +441,123 @@ async def operators():
     """返回算子列表 (从 operators/*.md 解析)."""
     ops = _parse_operators()
     return {"operators": ops, "total": len(ops)}
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Research factor.py AST 解析 — 多 BaseFactor 子类 + 每类 matrix 依赖
+# 用于因子研究页 "数据拓扑" tab: 每个 class 注入为一个虚拟 cache 节点
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+def _eval_deps(node: ast.AST, top: dict[str, ast.AST], visiting: frozenset[str] = frozenset()) -> list[str]:
+    """求值 expr → matrix 名字符串列表.
+
+    支持: Constant(str) / Tuple / List / BinOp(+) 元组拼接 / Name 顶层引用 /
+    Call(Dependency(arg0, ...)) — arg0 为字符串字面量或顶层 Name. 其他形式返回 [].
+    visiting 防止循环引用. 静态求值, 无副作用 (不 import 模块).
+    """
+    if node is None:
+        return []
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return [node.value]
+    if isinstance(node, (ast.Tuple, ast.List)):
+        out: list[str] = []
+        for el in node.elts:
+            out.extend(_eval_deps(el, top, visiting))
+        return out
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        return _eval_deps(node.left, top, visiting) + _eval_deps(node.right, top, visiting)
+    if isinstance(node, ast.Name):
+        if node.id in visiting:
+            return []
+        if node.id in top:
+            return _eval_deps(top[node.id], top, visiting | {node.id})
+        return []
+    if isinstance(node, ast.Call):
+        fn = node.func
+        is_dep = (isinstance(fn, ast.Name) and fn.id == "Dependency") or \
+                 (isinstance(fn, ast.Attribute) and fn.attr == "Dependency")
+        if is_dep and node.args:
+            return _eval_deps(node.args[0], top, visiting)
+        return []
+    return []
+
+
+def _is_basefactor_subclass(cls: ast.ClassDef) -> bool:
+    for b in cls.bases:
+        if isinstance(b, ast.Name) and b.id == "BaseFactor":
+            return True
+        if isinstance(b, ast.Attribute) and b.attr == "BaseFactor":
+            return True
+    return False
+
+
+def _str_attr(value: ast.AST | None, default: str = "") -> str:
+    if isinstance(value, ast.Constant) and isinstance(value.value, str):
+        return value.value
+    return default
+
+
+def _parse_research_factor_classes(factor_py: Path) -> list[dict]:
+    """AST 解析 research factor.py → 所有 BaseFactor 子类列表 + 每类的 matrix 依赖."""
+    if not factor_py.exists():
+        return []
+    try:
+        tree = ast.parse(factor_py.read_text(encoding="utf-8"))
+    except SyntaxError:
+        return []
+
+    # 顶层 Name → 表达式 (用于 _GROWTH_DEPS / F_CLOSE 等引用解析)
+    top: dict[str, ast.AST] = {}
+    for stmt in tree.body:
+        if isinstance(stmt, ast.Assign):
+            for target in stmt.targets:
+                if isinstance(target, ast.Name):
+                    top[target.id] = stmt.value
+
+    factors: list[dict] = []
+    for cls in tree.body:
+        if not isinstance(cls, ast.ClassDef) or not _is_basefactor_subclass(cls):
+            continue
+        # 收集类体顶层赋值 (含分号连写: a = 1; b = 2 也展开为两条 Assign)
+        attrs: dict[str, ast.AST] = {}
+        for s in cls.body:
+            if isinstance(s, ast.Assign):
+                for t in s.targets:
+                    if isinstance(t, ast.Name):
+                        attrs[t.id] = s.value
+
+        deps = _eval_deps(attrs.get("dependencies"), top)
+        seen: set[str] = set()
+        deps_unique: list[str] = []
+        for d in deps:
+            if d not in seen:
+                seen.add(d)
+                deps_unique.append(d)
+
+        factors.append({
+            "class_name": cls.name,
+            "factor_code": _str_attr(attrs.get("factor_code"), cls.name),
+            "factor_name": _str_attr(attrs.get("factor_name"), cls.name),
+            "category": _str_attr(attrs.get("category"), "other"),
+            "frequency": _str_attr(attrs.get("frequency")),
+            "description": _str_attr(attrs.get("description")),
+            "deps": deps_unique,
+        })
+
+    return factors
+
+
+@router.get("/research-factors/{factor_name}")
+async def research_factors(factor_name: str):
+    """解析 research 因子目录 exploration/factor.py 的所有 BaseFactor 子类 + 每类的 matrix 依赖.
+
+    供因子研究页 "数据拓扑" tab 注入多虚 cache 节点 + 多锚点 BFS 使用.
+    """
+    items = _scan_research_factors()
+    match = next((f for f in items if f["name"] == factor_name), None)
+    if not match:
+        return {"error": "not found", "factors": [], "total": 0}
+    factor_py = PROJECT_ROOT / match["path"] / "exploration" / "factor.py"
+    classes = _parse_research_factor_classes(factor_py)
+    return {"name": factor_name, "factors": classes, "total": len(classes)}
