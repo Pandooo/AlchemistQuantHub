@@ -198,5 +198,23 @@
 .markdown-body img { max-width: 100%; height: auto; }
 
 /* RoundsViewer 文件树: 长文件名省略式 (含 blockNode + 内部 flex/min-width:0 配合) */
-.rounds-tree-ellipsis .ant-tree-node-content-wrapper { min-width: 0; flex: 1; }
-.rounds-tree-ellipsis .ant-tree-title { display: block; min-width: 0; overflow: hidden; }
+.rounds-tree-ellipsis .ant-tree-treenode {
+  align-items: flex-start;
+  width: 100%;
+}
+.rounds-tree-ellipsis .ant-tree-node-content-wrapper {
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+  flex: 1;
+  white-space: nowrap;
+}
+.rounds-tree-ellipsis .ant-tree-iconEle {
+  flex: 0 0 24px;
+}
+.rounds-tree-ellipsis .ant-tree-title {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
