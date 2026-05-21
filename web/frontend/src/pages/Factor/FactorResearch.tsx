@@ -206,6 +206,8 @@ const FactorResearch: React.FC = () => {
                 factorName={detailData.name}
                 factorCode={detailData.factor_code || detailData.name}
                 matrixDeps={extractMatrixDeps(detailData.code)}
+                research
+                style={detailData.style || detailData.category}
               />
             ) : (
               <div style={{ flex: 1, overflow: 'auto', padding: 16, minHeight: 0 }}>

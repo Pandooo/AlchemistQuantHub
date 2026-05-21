@@ -1,14 +1,20 @@
 /**
  * FactorDataTopology — 因子"数据拓扑"子菜单 (FactorWorkbench / FactorResearch 共用)
  *
- * 复用 shared/DataTopology/DataTopologyCanvas (与 data·视图 同款), 锚定到当前因子并自动开启
- * BFS 过滤, 只显示与该因子有依赖关系的 raw / matrix / cache 节点. 不接 NodeDrawer —
- * 节点只做选中淡化, 不弹框 (按用户预期: 因子页只看上下游关系, 不需要在画布上做数据预览).
+ * Standard 模式 (FactorWorkbench): cache:<name> 节点已存在于 /data/cache/factors 返回中,
+ *   直接以其为锚点 BFS 过滤.
  *
- * 锚点解析优先级:
- *   1. cache:<factorName>            — standard 入库后的因子
- *   2. matrix:<matrixDeps[0]>        — research 未入库的因子, 用其 matrix 依赖第一个作锚点
- *   3. null                          — 展示全图 + 警告
+ * Research 模式 (FactorResearch, research=true): research 因子不在 cache 注册表中, 也不是
+ *   matrix. 调用方传入 matrixDeps (factor.py 里 Dependency(...) 解析所得), 本组件在前端
+ *   合成一个伪 CacheFactorItem (is_research: true) 注入到 cacheItems, 让 buildGraph 把
+ *   研究因子绘成一个虚线轮廓的 cache 节点并与上游 matrix 自然连边. 锚点 cache:<name>,
+ *   BFS 上溯到 matrix → raw + 下行到所有"共享 matrix"的 standard cache 因子 (兄弟),
+ *   形成"以该研究因子为中心"的子图.
+ *
+ * 这种方案的好处:
+ *   - 完全不需要后端改注册信息或新增 endpoint
+ *   - data/view 不传 research 标志, 行为完全不变
+ *   - 虚节点只在该研究因子的 tab 内存在, 不污染 standard cache 数据
  */
 import React, { useMemo } from 'react';
 import { Spin, Empty, Typography } from 'antd';
@@ -20,13 +26,19 @@ import type { MatrixItem, CacheFactorItem, RawSourceItem } from '../../../compon
 const { Text } = Typography;
 
 interface Props {
-  factorName: string;       // lower-case name (= cache 目录名)
+  factorName: string;       // lower-case name (= cache 目录名 / 研究因子目录名)
   factorCode: string;       // 大写 code, 仅展示
-  /** research 因子未入库时的 fallback: 传 matrix 名列表, 命中第一个存在的即作锚点 */
+  /** factor.py 里 Dependency(...) 解析出的 matrix 名列表 (research 模式必需) */
   matrixDeps?: string[];
+  /** 研究模式: 把因子虚拟注入 cacheItems 作为锚点; 默认 false (standard 模式) */
+  research?: boolean;
+  /** 研究模式下用于上色 + 显示 (standard 模式忽略, 走 cache 真实数据) */
+  style?: string;
 }
 
-const FactorDataTopology: React.FC<Props> = ({ factorName, factorCode, matrixDeps = [] }) => {
+const FactorDataTopology: React.FC<Props> = ({
+  factorName, factorCode, matrixDeps = [], research = false, style = 'other',
+}) => {
   const { data: rawData, isLoading: rawLoading } = useQuery({
     queryKey: ['data-raw'],
     queryFn: () => apiFetch<{ items: RawSourceItem[] }>('/data/raw'),
@@ -43,15 +55,45 @@ const FactorDataTopology: React.FC<Props> = ({ factorName, factorCode, matrixDep
   const loading = rawLoading || matrixLoading || cacheLoading;
   const ready = rawData && matrixData && cacheData;
 
+  // research 模式: 合成虚节点 + 注入 (仅当真 cache 里没同名才注入, 避免重复)
+  const effectiveCacheItems = useMemo<CacheFactorItem[]>(() => {
+    if (!ready) return [];
+    const items = cacheData!.items;
+    if (!research) return items;
+    if (items.some((c) => c.factor_name === factorName)) return items;
+    const matrixNameSet = new Set(matrixData!.items.map((m) => m.name));
+    const validDeps = matrixDeps.filter((d) => matrixNameSet.has(d));
+    if (validDeps.length === 0) return items;  // 无可连接的 matrix, 注入了也是孤岛
+    const phantom: CacheFactorItem = {
+      factor_name: factorName,
+      style: style || 'other',
+      factor_code: factorCode || factorName.toUpperCase(),
+      display_name: factorCode || factorName,
+      origin: 'research',
+      status: 'ok',
+      last_update: '',
+      last_date: '',
+      first_date: '',
+      shape: '',
+      gap_days: 0,
+      deps: validDeps,
+      parquet_count: 0,
+      size_mb: 0,
+      is_research: true,
+    };
+    return [phantom, ...items];
+  }, [ready, cacheData, matrixData, research, factorName, factorCode, style, matrixDeps]);
+
   const { anchorId, anchorKind } = useMemo(() => {
     if (!ready) return { anchorId: null as string | null, anchorKind: '' };
-    const cacheHit = cacheData!.items.some((c) => c.factor_name === factorName);
-    if (cacheHit) return { anchorId: `cache:${factorName}`, anchorKind: 'cache' };
+    if (effectiveCacheItems.some((c) => c.factor_name === factorName)) {
+      return { anchorId: `cache:${factorName}`, anchorKind: research ? 'research' : 'cache' };
+    }
     const matrixNames = new Set(matrixData!.items.map((m) => m.name));
     const m = matrixDeps.find((n) => matrixNames.has(n));
     if (m) return { anchorId: `matrix:${m}`, anchorKind: 'matrix' };
     return { anchorId: null, anchorKind: 'none' };
-  }, [ready, cacheData, matrixData, factorName, matrixDeps]);
+  }, [ready, effectiveCacheItems, matrixData, factorName, matrixDeps, research]);
 
   if (loading && !ready) {
     return (
@@ -69,9 +111,14 @@ const FactorDataTopology: React.FC<Props> = ({ factorName, factorCode, matrixDep
       }}>
         <Text strong>{factorCode}</Text>
         <Text type="secondary">数据拓扑 (raw → matrix → cache)</Text>
+        {anchorKind === 'research' && (
+          <Text type="secondary" style={{ marginLeft: 'auto', fontSize: 11 }}>
+            研究因子: 虚节点已注入, 锚定到自身
+          </Text>
+        )}
         {anchorKind === 'matrix' && (
           <Text type="secondary" style={{ marginLeft: 'auto', fontSize: 11 }}>
-            cache 未入库, 锚定到 matrix 依赖
+            cache 未入库且无可连 matrix, 锚定到 matrix 依赖
           </Text>
         )}
         {anchorKind === 'none' && (
@@ -89,7 +136,7 @@ const FactorDataTopology: React.FC<Props> = ({ factorName, factorCode, matrixDep
           <DataTopologyCanvas
             rawItems={rawData?.items || []}
             matrixItems={matrixData?.items || []}
-            cacheItems={cacheData?.items || []}
+            cacheItems={effectiveCacheItems}
             loading={loading}
             initialAnchorId={anchorId}
             defaultFilterMode={!!anchorId}
