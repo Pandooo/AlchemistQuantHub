@@ -425,16 +425,42 @@ def _scan_research_factors() -> list[dict]:
 
             rounds_dir = factor_dir / "rounds"
             round_count = 0
+            latest_round = 0
             if rounds_dir.exists():
-                round_count = sum(1 for rd in rounds_dir.iterdir() if rd.is_dir() and rd.name.startswith("r"))
+                round_dirs = [
+                    rd for rd in rounds_dir.iterdir()
+                    if rd.is_dir() and rd.name.startswith("r") and rd.name[1:].isdigit()
+                ]
+                round_count = len(round_dirs)
+                latest_round = max((int(rd.name[1:]) for rd in round_dirs), default=0)
 
+            # has_standard: 扫 factor/standard 看是否有同名因子目录 (任何 category 下)
+            has_standard = False
+            standard_dir = PROJECT_ROOT / "factor" / "standard"
+            if standard_dir.exists():
+                for cat_dir in standard_dir.iterdir():
+                    if cat_dir.is_dir() and (cat_dir / name).is_dir():
+                        has_standard = True
+                        break
+
+            # align_kind: 对齐报告基于 rounds (r{N}) 还是 spec-only
+            align_kind = ""
+            if align_path.exists():
+                if round_count > 0:
+                    align_kind = f"r{latest_round}"
+                else:
+                    align_kind = "spec-only"
+
+            # phase 顺序: spec → construct → backtest → align → standard (取最末段)
             phase = "spec"
+            if factor_py.exists():
+                phase = "construct"
             if round_count > 0:
                 phase = "backtest"
-            elif factor_py.exists():
-                phase = "construct"
             if align_path.exists():
                 phase = "align"
+            if has_standard:
+                phase = "standard"
 
             merged = {**spec_info}
             merged.update({
@@ -444,8 +470,11 @@ def _scan_research_factors() -> list[dict]:
                 "has_spec": spec_path.exists(),
                 "has_align": align_path.exists(),
                 "has_code": factor_py.exists(),
+                "has_standard": has_standard,
                 "phase": phase,
                 "round_count": round_count,
+                "latest_round": latest_round,
+                "align_kind": align_kind,
                 "mtime": _mtime_str(factor_dir),
             })
             items.append(merged)
@@ -774,3 +803,123 @@ async def research_factors(factor_name: str):
     factor_py = PROJECT_ROOT / match["path"] / "exploration" / "factor.py"
     classes = _parse_research_factor_classes(factor_py)
     return {"name": factor_name, "factors": classes, "total": len(classes)}
+
+
+# ─────────────────────────────────────────────────────────────────────────
+# 因子研究经验池 — .data/experience/factor/<user>/factors/<factor_name>/*.md
+# ─────────────────────────────────────────────────────────────────────────
+
+EXPERIENCE_ROOT = PROJECT_ROOT / ".data" / "experience" / "factor"
+
+
+def _experience_dir(factor_name: str) -> tuple[Path, str]:
+    """定位指定 research factor 的经验池目录, 返回 (绝对路径, user).
+
+    路径约定: .data/experience/factor/<user>/factors/<factor_name>/
+    """
+    items = _scan_research_factors()
+    match = next((f for f in items if f["name"] == factor_name), None)
+    if not match:
+        raise HTTPException(status_code=404, detail=f"research factor not found: {factor_name}")
+    user = match["user"]
+    exp_dir = EXPERIENCE_ROOT / user / "factors" / factor_name
+    return exp_dir, user
+
+
+def _safe_experience_file(factor_name: str, fname: str) -> Path:
+    """解析经验文件路径, 拦截 path traversal."""
+    if "/" in fname or ".." in fname or fname.startswith("."):
+        raise HTTPException(status_code=400, detail="非法文件名")
+    exp_dir, _ = _experience_dir(factor_name)
+    fp = (exp_dir / fname).resolve()
+    if not str(fp).startswith(str(exp_dir.resolve())):
+        raise HTTPException(status_code=403, detail="path escapes experience dir")
+    return fp
+
+
+@router.get("/research-experience/{factor_name}")
+async def list_research_experience(factor_name: str):
+    """列出指定研究因子的所有 markdown 经验文件."""
+    exp_dir, user = _experience_dir(factor_name)
+    files: list[dict] = []
+    if exp_dir.exists():
+        for f in sorted(exp_dir.iterdir()):
+            if not f.is_file() or not f.name.endswith(".md") or f.name.startswith("."):
+                continue
+            stat = f.stat()
+            files.append({
+                "name": f.name,
+                "size_bytes": stat.st_size,
+                "mtime": datetime.fromtimestamp(stat.st_mtime).isoformat(timespec="seconds"),
+            })
+    return {
+        "factor_name": factor_name,
+        "user": user,
+        "dir": str(exp_dir.relative_to(PROJECT_ROOT)),
+        "exists": exp_dir.exists(),
+        "files": files,
+    }
+
+
+@router.get("/research-experience/{factor_name}/file/{fname}")
+async def get_research_experience(factor_name: str, fname: str):
+    """读取单个经验文件全文."""
+    fp = _safe_experience_file(factor_name, fname)
+    if not fp.exists():
+        raise HTTPException(status_code=404, detail=f"experience file not found: {fname}")
+    return {
+        "name": fname,
+        "content": fp.read_text(encoding="utf-8"),
+        "mtime": datetime.fromtimestamp(fp.stat().st_mtime).isoformat(timespec="seconds"),
+    }
+
+
+class ExperienceSavePayload(BaseModel):
+    content: str
+
+
+@router.post("/research-experience/{factor_name}/file/{fname}")
+async def save_research_experience(factor_name: str, fname: str, payload: ExperienceSavePayload):
+    """保存经验文件 (覆盖写入). 文件不存在时会新建."""
+    if not fname.endswith(".md"):
+        raise HTTPException(status_code=400, detail="经验文件必须为 .md")
+    fp = _safe_experience_file(factor_name, fname)
+    fp.parent.mkdir(parents=True, exist_ok=True)
+    fp.write_text(payload.content, encoding="utf-8")
+    return {
+        "ok": True,
+        "name": fname,
+        "path": str(fp.relative_to(PROJECT_ROOT)),
+        "bytes": len(payload.content.encode("utf-8")),
+        "mtime": datetime.fromtimestamp(fp.stat().st_mtime).isoformat(timespec="seconds"),
+    }
+
+
+@router.delete("/research-experience/{factor_name}/file/{fname}")
+async def delete_research_experience(factor_name: str, fname: str):
+    """删除经验文件."""
+    fp = _safe_experience_file(factor_name, fname)
+    if not fp.exists():
+        raise HTTPException(status_code=404, detail=f"file not found: {fname}")
+    fp.unlink()
+    return {"ok": True, "deleted": fname}
+
+
+class ExperienceRenamePayload(BaseModel):
+    new_name: str
+
+
+@router.post("/research-experience/{factor_name}/file/{fname}/rename")
+async def rename_research_experience(factor_name: str, fname: str, payload: ExperienceRenamePayload):
+    """改名经验文件 (同目录内)."""
+    new_name = payload.new_name.strip()
+    if not new_name.endswith(".md"):
+        raise HTTPException(status_code=400, detail="新文件名必须以 .md 结尾")
+    src = _safe_experience_file(factor_name, fname)
+    dst = _safe_experience_file(factor_name, new_name)
+    if not src.exists():
+        raise HTTPException(status_code=404, detail=f"file not found: {fname}")
+    if dst.exists():
+        raise HTTPException(status_code=409, detail=f"目标已存在: {new_name}")
+    src.rename(dst)
+    return {"ok": True, "from": fname, "to": new_name}

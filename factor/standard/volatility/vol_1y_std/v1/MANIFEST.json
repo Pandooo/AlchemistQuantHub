@@ -1,0 +1,33 @@
+{
+  "factor_code": "VOL_1Y_STD",
+  "factor_name": "vol_1y_std",
+  "category": "volatility",
+  "style": "volatility",
+  "version": "v1",
+  "core_version": "1.0.0a6",
+  "origin": "research_replication",
+  "source_path": "factor/research/panyue/low_vol_dividend_growth",
+  "user": "panyue",
+  "audit_status": "pending",
+  "migrated_at": "2026-05-21T07:02:27.861061+00:00",
+  "matrix_inputs": [
+    {
+      "field": "gild_cn_eq_stock_quote_1d_close_price",
+      "window": 253,
+      "pit_anchor": null,
+      "as_industry_dummy": false,
+      "sparse_ffill": false,
+      "intraday_1min": false
+    },
+    {
+      "field": "gild_cn_eq_stock_quote_1d_adj_factor",
+      "window": 253,
+      "pit_anchor": null,
+      "as_industry_dummy": false,
+      "sparse_ffill": false,
+      "intraday_1min": false
+    }
+  ],
+  "upstream_factor_codes": [],
+  "updated_at": "2026-05-21T07:02:27+00:00"
+}

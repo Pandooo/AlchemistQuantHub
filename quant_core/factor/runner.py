@@ -113,8 +113,8 @@ def _parse_spec_dates(spec_md_path: str | Path) -> tuple[str | None, str | None]
                 return m.group(1)
         return None
 
-    start = _find(["start_date_repro", "复现起始", "复现开始", "回测起始"])
-    end = _find(["end_date_repro", "复现截止", "复现结束", "回测截止"])
+    start = _find(["start_date_repro", "backtest_start", "复现起始", "复现开始", "回测起始"])
+    end = _find(["end_date_repro", "backtest_end", "复现截止", "复现结束", "回测截止"])
     return start, end
 
 
