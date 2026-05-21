@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import ast
+import json
 import re
 from datetime import datetime
 from pathlib import Path
@@ -12,6 +13,15 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
+
+# Factor 元数据同步: 主动注册 + 4 处被动注册的统一闭环, 由 quant_core 提供
+from quant_core.factor import (
+    META_KEYS,
+    check_factor_code_available,
+    detect_relocation,
+    extract_meta,
+    sync_meta,
+)
 
 router = APIRouter(tags=["factor"])
 
@@ -25,6 +35,8 @@ CATALOG_PATH = STANDARD_DIR / "catalog.yaml"
 RESEARCH_DIR = PROJECT_ROOT / "factor" / "research"
 OPERATORS_DIR = PROJECT_ROOT / "quant_core" / "factor" / "ops" / "operators"
 MATRIX_DIR = PROJECT_ROOT / ".data" / "matrix"
+REGISTRY_PATH = PROJECT_ROOT / "data" / "pipeline" / "sources" / "factor_standard" / "registry.yaml"
+CACHE_ROOT = PROJECT_ROOT / ".data" / "cache" / "factor"
 
 
 def _parse_catalog() -> list[dict]:
@@ -106,9 +118,26 @@ async def index():
 
 @router.get("/catalog")
 async def catalog():
-    """返回 factor/standard/catalog.yaml 的完整因子列表."""
+    """返回 factor/standard/catalog.yaml 的完整因子列表.
+
+    catalog.yaml 自身没有 factor_name (中文) 字段; 这里附加从 MANIFEST.json
+    读出来的 factor_name, 供前端列表显示用 (键值仍是 factor_code).
+    """
+    import json as _json
     factors = _parse_catalog()
-    return {"factors": factors, "total": len(factors)}
+    enriched: list[dict] = []
+    for f in factors:
+        sp = f.get("standard_path", "")
+        factor_name = ""
+        if sp:
+            mp = PROJECT_ROOT / sp / "MANIFEST.json"
+            if mp.exists():
+                try:
+                    factor_name = _json.loads(mp.read_text(encoding="utf-8")).get("factor_name", "") or ""
+                except _json.JSONDecodeError:
+                    factor_name = ""
+        enriched.append({**f, "factor_name": factor_name})
+    return {"factors": enriched, "total": len(enriched)}
 
 
 @router.get("/detail/{factor_code}")
@@ -140,24 +169,179 @@ def _resolve_standard_factor_py(factor_code: str) -> Path:
     return fp
 
 
-@router.post("/detail/{factor_code}/save")
-async def save_detail(factor_code: str, payload: SaveCodePayload):
-    """保存因子代码 — 覆写 standard_path/factor.py.
+# ─────────────────────────────────────────────────────────────────────────
+# Factor 元信息编辑 (form + 脚本 双入口, 共用 quant_core.factor.meta_sync)
+# ─────────────────────────────────────────────────────────────────────────
 
-    注: standard 因子修改后下游 cache 会自动失效 (mtime 变更).
-    用户需自行决定是否触发 backtest/standard 重新审计.
-    """
+
+class FactorMeta(BaseModel):
+    factor_code: str
+    factor_name: str
+    category: str
+    origin: str
+    author: str
+    description: str
+
+
+class FactorMetaPayload(FactorMeta):
+    """form 提交; confirm=True 表示用户已在弹窗确认 rename / 迁移."""
+    confirm: bool = False
+
+
+class SaveCodeConfirmPayload(SaveCodePayload):
+    """脚本提交; confirm=True 同上."""
+    confirm: bool = False
+
+
+def _validate_meta(meta: dict[str, str]) -> None:
+    for k in ("factor_code", "factor_name", "category"):
+        if not meta.get(k, "").strip():
+            raise HTTPException(status_code=400, detail=f"{k} 不能为空")
+
+
+def _handle_value_error(e: ValueError) -> "HTTPException":
+    """sync_meta 抛 ValueError = factor_code 唯一性冲突 / 重写语法错."""
+    msg = str(e)
+    if "已被占用" in msg or "conflicts" in msg:
+        return HTTPException(status_code=409, detail=msg)
+    return HTTPException(status_code=400, detail=msg)
+
+
+@router.get("/detail/{factor_code}/meta", response_model=FactorMeta)
+async def get_factor_meta(factor_code: str):
+    """读取 standard factor.py 的 class Factor 6 字段 (form 编辑面板的初始值)."""
     fp = _resolve_standard_factor_py(factor_code)
-    if not fp.parent.exists():
-        raise HTTPException(status_code=404, detail=f"factor dir missing: {fp.parent}")
-    fp.write_text(payload.code, encoding="utf-8")
+    if not fp.exists():
+        raise HTTPException(status_code=404, detail="factor.py not found")
+    return FactorMeta(**extract_meta(fp))
+
+
+@router.post("/detail/{factor_code}/meta")
+async def save_factor_meta(factor_code: str, payload: FactorMetaPayload):
+    """Form 同步入口 — 5 处注册自动同步; 触发 rename / category move 时需 confirm=true.
+
+    流程:
+      1. 字段必填校验
+      2. quant_core.sync_meta(allow_relocate=payload.confirm):
+         - 涉及目录搬迁但 confirm=false → 返回 {ok:false, needs_confirmation, plan} (不落盘)
+         - 否则: 唯一性预检 + factor.py 重写 + MANIFEST/catalog/registry/cache 同步 + 必要时 git mv
+      3. 返回详细 sync 报告
+    """
+    meta = payload.model_dump(exclude={"confirm"})
+    _validate_meta(meta)
+    try:
+        report = sync_meta(
+            factor_code,
+            meta,
+            rewrite_factor_py=True,
+            allow_relocate=payload.confirm,
+        )
+    except ValueError as e:
+        raise _handle_value_error(e) from e
+    except (KeyError, FileNotFoundError, FileExistsError) as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    # sync_meta 返回的 ok=False 表示 needs_confirmation, 透传给前端
+    return {"meta": meta, **report}
+
+
+@router.post("/detail/{factor_code}/save")
+async def save_detail(factor_code: str, payload: SaveCodeConfirmPayload):
+    """脚本同步入口 — 保存 factor.py, 反向同步 4 处被动注册.
+
+    流程:
+      1. AST 语法校验
+      2. 从新代码抽 meta + 必填校验
+      3. dry-run: 触发 rename / category move 但 confirm=false → 返回 needs_confirmation, 不写盘
+      4. 否则:
+         a. quant_core.sync_meta(rewrite_factor_py=False, allow_relocate=confirm)
+            — 含唯一性预检 + MANIFEST/catalog/registry/cache 更新 + 必要时 git mv 目录
+         b. 把 payload.code 写入新路径 (relocation 后的 factor.py)
+    """
+    # 1. 语法校验
+    try:
+        ast.parse(payload.code)
+    except SyntaxError as e:
+        raise HTTPException(status_code=400, detail=f"factor.py 语法错误: {e}")
+
+    # 2. 抽 meta
+    src_meta = extract_meta_from_source(payload.code)
+    _validate_meta(src_meta)
+
+    # 3+4. sync (含 dry-run 协议) — rewrite_factor_py=False, 由 caller 之后写 payload.code
+    try:
+        report = sync_meta(
+            factor_code,
+            src_meta,
+            rewrite_factor_py=False,
+            allow_relocate=payload.confirm,
+        )
+    except ValueError as e:
+        raise _handle_value_error(e) from e
+    except (KeyError, FileNotFoundError, FileExistsError) as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+    if not report.get("ok", True):
+        # 需 confirm, 不写代码
+        return {"meta": src_meta, **report}
+
+    # 5. 把 payload.code 写到当前 factor.py 路径 (relocation 之后 catalog 已更新)
+    final_fp = _resolve_standard_factor_py(src_meta["factor_code"])
+    final_fp.write_text(payload.code, encoding="utf-8")
     return {
         "ok": True,
-        "factor_code": factor_code,
-        "path": str(fp.relative_to(PROJECT_ROOT)),
+        "factor_code": src_meta["factor_code"],
+        "path": str(final_fp.relative_to(PROJECT_ROOT)),
         "bytes": len(payload.code.encode("utf-8")),
-        "mtime": datetime.fromtimestamp(fp.stat().st_mtime).isoformat(timespec="seconds"),
+        "mtime": datetime.fromtimestamp(final_fp.stat().st_mtime).isoformat(timespec="seconds"),
+        "meta": src_meta,
+        "sync": report,
     }
+
+
+def extract_meta_from_source(src: str) -> dict[str, str]:
+    """轻量包装: 从纯文本 src 抽 meta (quant_core.extract_meta 接 Path, 这里接 str)."""
+    import tempfile, os
+    fd, tmp = tempfile.mkstemp(suffix=".py", text=True)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(src)
+        return extract_meta(tmp)
+    finally:
+        try: os.unlink(tmp)
+        except OSError: pass
+
+
+@router.get("/check-code")
+async def check_code(new_code: str, current: str = ""):
+    """factor_code 唯一性预检.
+
+    Args:
+      new_code: 候选 factor_code
+      current: 当前正在编辑的 factor_code (排除自身)
+    """
+    if not new_code.strip():
+        raise HTTPException(status_code=400, detail="new_code 不能为空")
+    exclude = None
+    if current:
+        try:
+            exclude = _resolve_standard_factor_py(current)
+        except HTTPException:
+            exclude = None
+    return check_factor_code_available(new_code, exclude_path=exclude)
+
+
+@router.post("/detail/{factor_code}/preview-relocation")
+async def preview_relocation(factor_code: str, payload: FactorMeta):
+    """前端在编辑时预览是否触发目录搬迁 (不写盘)."""
+    meta = payload.model_dump()
+    _validate_meta(meta)
+    try:
+        plan = detect_relocation(factor_code, meta)
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    if plan is None:
+        return {"needs_relocation": False}
+    return {"needs_relocation": True, "plan": plan.to_dict()}
 
 
 @router.get("/topology")
@@ -242,16 +426,42 @@ def _scan_research_factors() -> list[dict]:
 
             rounds_dir = factor_dir / "rounds"
             round_count = 0
+            latest_round = 0
             if rounds_dir.exists():
-                round_count = sum(1 for rd in rounds_dir.iterdir() if rd.is_dir() and rd.name.startswith("r"))
+                round_dirs = [
+                    rd for rd in rounds_dir.iterdir()
+                    if rd.is_dir() and rd.name.startswith("r") and rd.name[1:].isdigit()
+                ]
+                round_count = len(round_dirs)
+                latest_round = max((int(rd.name[1:]) for rd in round_dirs), default=0)
 
+            # has_standard: 扫 factor/standard 看是否有同名因子目录 (任何 category 下)
+            has_standard = False
+            standard_dir = PROJECT_ROOT / "factor" / "standard"
+            if standard_dir.exists():
+                for cat_dir in standard_dir.iterdir():
+                    if cat_dir.is_dir() and (cat_dir / name).is_dir():
+                        has_standard = True
+                        break
+
+            # align_kind: 对齐报告基于 rounds (r{N}) 还是 spec-only
+            align_kind = ""
+            if align_path.exists():
+                if round_count > 0:
+                    align_kind = f"r{latest_round}"
+                else:
+                    align_kind = "spec-only"
+
+            # phase 顺序: spec → construct → backtest → align → standard (取最末段)
             phase = "spec"
+            if factor_py.exists():
+                phase = "construct"
             if round_count > 0:
                 phase = "backtest"
-            elif factor_py.exists():
-                phase = "construct"
             if align_path.exists():
                 phase = "align"
+            if has_standard:
+                phase = "standard"
 
             merged = {**spec_info}
             merged.update({
@@ -261,8 +471,11 @@ def _scan_research_factors() -> list[dict]:
                 "has_spec": spec_path.exists(),
                 "has_align": align_path.exists(),
                 "has_code": factor_py.exists(),
+                "has_standard": has_standard,
                 "phase": phase,
                 "round_count": round_count,
+                "latest_round": latest_round,
+                "align_kind": align_kind,
                 "mtime": _mtime_str(factor_dir),
             })
             items.append(merged)
@@ -591,3 +804,593 @@ async def research_factors(factor_name: str):
     factor_py = PROJECT_ROOT / match["path"] / "exploration" / "factor.py"
     classes = _parse_research_factor_classes(factor_py)
     return {"name": factor_name, "factors": classes, "total": len(classes)}
+
+
+# ─────────────────────────────────────────────────────────────────────────
+# 因子研究经验池 — .data/experience/factor/<user>/factors/<factor_name>/*.md
+# ─────────────────────────────────────────────────────────────────────────
+
+EXPERIENCE_ROOT = PROJECT_ROOT / ".data" / "experience" / "factor"
+
+
+def _experience_dir(factor_name: str) -> tuple[Path, str]:
+    """定位指定 research factor 的经验池目录, 返回 (绝对路径, user).
+
+    路径约定: .data/experience/factor/<user>/factors/<factor_name>/
+    """
+    items = _scan_research_factors()
+    match = next((f for f in items if f["name"] == factor_name), None)
+    if not match:
+        raise HTTPException(status_code=404, detail=f"research factor not found: {factor_name}")
+    user = match["user"]
+    exp_dir = EXPERIENCE_ROOT / user / "factors" / factor_name
+    return exp_dir, user
+
+
+def _safe_experience_file(factor_name: str, fname: str) -> Path:
+    """解析经验文件路径, 拦截 path traversal."""
+    if "/" in fname or ".." in fname or fname.startswith("."):
+        raise HTTPException(status_code=400, detail="非法文件名")
+    exp_dir, _ = _experience_dir(factor_name)
+    fp = (exp_dir / fname).resolve()
+    if not str(fp).startswith(str(exp_dir.resolve())):
+        raise HTTPException(status_code=403, detail="path escapes experience dir")
+    return fp
+
+
+@router.get("/research-experience/{factor_name}")
+async def list_research_experience(factor_name: str):
+    """列出指定研究因子的所有 markdown 经验文件."""
+    exp_dir, user = _experience_dir(factor_name)
+    files: list[dict] = []
+    if exp_dir.exists():
+        for f in sorted(exp_dir.iterdir()):
+            if not f.is_file() or not f.name.endswith(".md") or f.name.startswith("."):
+                continue
+            stat = f.stat()
+            files.append({
+                "name": f.name,
+                "size_bytes": stat.st_size,
+                "mtime": datetime.fromtimestamp(stat.st_mtime).isoformat(timespec="seconds"),
+            })
+    return {
+        "factor_name": factor_name,
+        "user": user,
+        "dir": str(exp_dir.relative_to(PROJECT_ROOT)),
+        "exists": exp_dir.exists(),
+        "files": files,
+    }
+
+
+@router.get("/research-experience/{factor_name}/file/{fname}")
+async def get_research_experience(factor_name: str, fname: str):
+    """读取单个经验文件全文."""
+    fp = _safe_experience_file(factor_name, fname)
+    if not fp.exists():
+        raise HTTPException(status_code=404, detail=f"experience file not found: {fname}")
+    return {
+        "name": fname,
+        "content": fp.read_text(encoding="utf-8"),
+        "mtime": datetime.fromtimestamp(fp.stat().st_mtime).isoformat(timespec="seconds"),
+    }
+
+
+class ExperienceSavePayload(BaseModel):
+    content: str
+
+
+@router.post("/research-experience/{factor_name}/file/{fname}")
+async def save_research_experience(factor_name: str, fname: str, payload: ExperienceSavePayload):
+    """保存经验文件 (覆盖写入). 文件不存在时会新建."""
+    if not fname.endswith(".md"):
+        raise HTTPException(status_code=400, detail="经验文件必须为 .md")
+    fp = _safe_experience_file(factor_name, fname)
+    fp.parent.mkdir(parents=True, exist_ok=True)
+    fp.write_text(payload.content, encoding="utf-8")
+    return {
+        "ok": True,
+        "name": fname,
+        "path": str(fp.relative_to(PROJECT_ROOT)),
+        "bytes": len(payload.content.encode("utf-8")),
+        "mtime": datetime.fromtimestamp(fp.stat().st_mtime).isoformat(timespec="seconds"),
+    }
+
+
+@router.delete("/research-experience/{factor_name}/file/{fname}")
+async def delete_research_experience(factor_name: str, fname: str):
+    """删除经验文件."""
+    fp = _safe_experience_file(factor_name, fname)
+    if not fp.exists():
+        raise HTTPException(status_code=404, detail=f"file not found: {fname}")
+    fp.unlink()
+    return {"ok": True, "deleted": fname}
+
+
+class ExperienceRenamePayload(BaseModel):
+    new_name: str
+
+
+@router.post("/research-experience/{factor_name}/file/{fname}/rename")
+async def rename_research_experience(factor_name: str, fname: str, payload: ExperienceRenamePayload):
+    """改名经验文件 (同目录内)."""
+    new_name = payload.new_name.strip()
+    if not new_name.endswith(".md"):
+        raise HTTPException(status_code=400, detail="新文件名必须以 .md 结尾")
+    src = _safe_experience_file(factor_name, fname)
+    dst = _safe_experience_file(factor_name, new_name)
+    if not src.exists():
+        raise HTTPException(status_code=404, detail=f"file not found: {fname}")
+    if dst.exists():
+        raise HTTPException(status_code=409, detail=f"目标已存在: {new_name}")
+    src.rename(dst)
+    return {"ok": True, "from": fname, "to": new_name}
+
+
+# ─────────────────────────────────────────────────────────────────────────
+# Factor Run — 派发 claude session 推进因子数据全链路更新, 进度通过 AQH_RUN_ID 收集
+# ─────────────────────────────────────────────────────────────────────────
+
+import os as _os
+import subprocess as _subprocess
+import textwrap as _textwrap
+import uuid as _uuid
+
+from quant_core.runtime import start_run, complete_run, get_progress as _get_progress
+
+CLAUDE_CLI = _os.environ.get("CLAUDE_CLI", "claude")
+WORKTREES_ROOT = PROJECT_ROOT / ".claude" / "worktrees"
+RUN_EXPECTED_STEPS = 6  # init_factor 单 class: start/dag/loaded/class_start/class_done/registry
+
+
+def _describe_factor_topology(factor_code: str) -> str:
+    """把当前因子的拓扑+数据状态串成文本, 喂给 claude prompt.
+
+    Returns:
+        多行 markdown 文本: 因子元 / matrix 依赖 / 每个 matrix 文件存在性与时间范围 / cache 现状
+    """
+    factors = _parse_catalog()
+    match = next((f for f in factors if f.get("factor_code", "").upper() == factor_code.upper()), None)
+    if not match:
+        return f"(因子 {factor_code} 不在 catalog.yaml)"
+    deps = _parse_factor_deps(match.get("standard_path", ""))
+    matrices = deps.get("matrices", []) or []
+
+    lines: list[str] = []
+    lines.append(f"## 因子 {match.get('factor_code')} ({match.get('name')})")
+    lines.append(f"- category: {match.get('category')}  origin: {match.get('origin')}")
+    lines.append(f"- standard_path: {match.get('standard_path')}")
+    lines.append(f"- factor.py: {match.get('standard_path')}/factor.py")
+    lines.append("")
+    lines.append(f"### Matrix 依赖 ({len(matrices)})")
+    if not matrices:
+        lines.append("- (无 Dependency, 纯计算因子)")
+    for m in matrices:
+        mname = m["matrix"]
+        mp = MATRIX_DIR / f"{mname}.parquet"
+        if mp.exists():
+            try:
+                size_mb = round(mp.stat().st_size / 1024 / 1024, 2)
+                mt = datetime.fromtimestamp(mp.stat().st_mtime).strftime("%Y-%m-%d %H:%M")
+            except OSError:
+                size_mb, mt = -1, "?"
+            lines.append(f"- [HIT] `{mname}` — {size_mb}MB, mtime={mt}")
+        else:
+            lines.append(f"- [MISS] `{mname}` — 需要从 raw 通过 raw_to_matrix 构建")
+    # cache 现状
+    cat = match.get("category") or match.get("style") or "other"
+    name = match.get("name") or str(match.get("factor_code", "")).lower()
+    cache_dir = PROJECT_ROOT / ".data" / "cache" / "factor" / cat / name
+    lines.append("")
+    lines.append("### Cache 状态")
+    cache_reg = cache_dir / "_registry.json"
+    if cache_reg.exists():
+        try:
+            r = json.loads(cache_reg.read_text(encoding="utf-8"))
+            lines.append(f"- _registry.json 存在: last_date={r.get('last_date', '?')}, "
+                         f"updated_at={r.get('updated_at', '?')}")
+        except Exception:  # noqa: BLE001
+            lines.append("- _registry.json 存在但解析失败")
+    else:
+        lines.append("- (无 _registry.json — cache 未初始化)")
+    return "\n".join(lines)
+
+
+def _render_run_prompt(*, factor_code: str, topology_md: str, run_id: str) -> str:
+    """组装派发给 claude --model sonnet 的 prompt.
+
+    重要: claude session 直接在 PROJECT_ROOT 跑, .data/ 写入立即对主仓库生效.
+    """
+    return _textwrap.dedent(
+        f"""\
+        # 任务: 因子 {factor_code} 全链路数据更新
+
+        你是 AlchemistQuantHub 平台的因子运维 agent. 请把因子 `{factor_code}` 的数据
+        从 raw → matrix → cache 全部推进到 **过去 10 年至最新交易日**.
+
+        > 本次 session 直接在主仓库根目录运行, `.data/` 写入立即对主仓库生效, 无需
+        > 任何搬运. 不要 git commit 代码 (run 的产物是 `.data/` 下的数据文件, 已经
+        > 被 .gitignore 排除; 通过 OSS 同步走云端).
+
+        ## 当前拓扑与状态
+
+        {topology_md}
+
+        ## 推进步骤 (按需执行, 已经满足的可跳过)
+
+        1. **数据源覆盖检查**: 对每个 [MISS] 的 matrix, 通过 `auto-data` 路由 (ricequant / gild / wind 等) 接入 raw, 然后调用
+           `quant_core.data.adapter.raw_to_matrix.convert()` 构建 matrix 文件. 对 [HIT] 但 mtime
+           老旧的 matrix, 通过 `MatrixUpdater` 增量更新.
+        2. **跑因子 pipeline (更新 cache 第三层)**: 使用平台标准命令, 务必带上 `AQH_RUN_ID` 环境变量, 否则进度无法回传到 Web 端:
+
+           ```bash
+           AQH_RUN_ID={run_id} .venv/bin/python -m data.pipeline.sources.factor_standard.cli init {factor_code} --force
+           ```
+
+           若需要增量更新, 使用 `update {factor_code}` 代替 `init {factor_code} --force`.
+        3. **收尾**: 任务结束前调用以下 Python 一行命令标记 run 完成 (无论成功失败):
+
+           ```bash
+           AQH_RUN_ID={run_id} .venv/bin/python -c "from quant_core.runtime import complete_run; complete_run('{run_id}', status='done', message='全链路完成')"
+           ```
+
+        ## 约束
+        - 严格遵守 P3 数据三规范: 不直接消费 raw, 必经 matrix.
+        - 不绕过 quant_core: 不要自写 `df.to_parquet('.data/matrix/xxx.parquet')`.
+        - 默认时间窗: end = 今天, start = end - 10y (除非 SPEC 显式约束更短).
+        - **不修改代码 / 不 git commit**: 本次 run 是数据运维任务, 只动 `.data/`. 若发现代码 bug 阻塞流程, 用 AskUserQuestion 报告.
+        - 遇到不确定问题, 优先使用 `AskUserQuestion` 而不是猜.
+
+        ## Run ID
+        `{run_id}` — 所有 pipeline 命令读 env `AQH_RUN_ID` 自动上报进度到 `.data/runs/{run_id}.json`.
+
+        开始吧.
+        """
+    )
+
+
+class RunDispatchRequest(BaseModel):
+    model: str = "sonnet"
+
+
+class RunDispatchResponse(BaseModel):
+    ok: bool
+    run_id: str
+    task_id: str
+    session_id: str
+    pid: int
+    cwd: str
+    log_file: str
+    dispatch_file: str
+    expected_steps: int
+    topology_preview: str
+
+
+@router.post("/detail/{factor_code}/run", response_model=RunDispatchResponse)
+async def run_factor(factor_code: str, body: RunDispatchRequest):
+    """派发一次因子全链路 run — claude sonnet session 直接在主仓库 PROJECT_ROOT 跑.
+
+    设计动机:
+      - run 的产物全部在 `.data/` 下 (已 .gitignore, 走 OSS 同步, 不入 git)
+      - 用 worktree 会让 `.data/` 双写隔离, run 完成后还要手工搬回主仓库才能恢复 → 易丢
+      - 直接在主仓库 cwd 运行, `.data/` 改动立即生效, 无搬运成本
+      - prompt 内强约束 claude 不修改代码, 不做 git commit
+
+    产物布局 (全在 .data/runs/<run_id>* 命名下):
+      - <run_id>.json             — quant_core.runtime 维护的进度
+      - <run_id>__dispatch.json   — 派发元数据 (factor_code/session_id/pid/...)
+      - <run_id>__session.log     — claude stdout/stderr
+    """
+    # 定位因子, 抽拓扑
+    fp = _resolve_standard_factor_py(factor_code)
+    if not fp.exists():
+        raise HTTPException(status_code=404, detail=f"factor.py 不存在: {factor_code}")
+    topology_md = _describe_factor_topology(factor_code)
+
+    # 注册 run (落 .data/runs/<run_id>.json)
+    run_id = start_run(
+        f"factor:{factor_code}:run",
+        expected_steps=RUN_EXPECTED_STEPS,
+        context={"factor_code": factor_code, "model": body.model},
+    )
+
+    ts = datetime.now().strftime("%Y%m%d-%H%M%S")
+    nonce = _uuid.uuid4().hex[:6]
+    task_id = f"factor-{factor_code.lower()}-{ts}-{nonce}"
+    session_id = str(_uuid.uuid4())
+
+    # 副产物落 .data/runs/, 与 progress.json 同级
+    runs_dir = PROJECT_ROOT / ".data" / "runs"
+    runs_dir.mkdir(parents=True, exist_ok=True)
+    log_file = runs_dir / f"{run_id}__session.log"
+    dispatch_file = runs_dir / f"{run_id}__dispatch.json"
+    log_fh = open(log_file, "w", encoding="utf-8")
+
+    # 子进程 env: AQH_RUN_ID 让 pipeline _emit_progress 上报
+    child_env = dict(_os.environ)
+    child_env["AQH_RUN_ID"] = run_id
+
+    prompt = _render_run_prompt(factor_code=factor_code, topology_md=topology_md, run_id=run_id)
+    cmd = [
+        CLAUDE_CLI,
+        "--model", body.model,
+        "--session-id", session_id,
+        "--permission-mode", "acceptEdits",
+        "-p", prompt,
+    ]
+    try:
+        proc = _subprocess.Popen(
+            cmd,
+            cwd=str(PROJECT_ROOT),         # ★ 直接在主仓库 cwd 跑, 不开 worktree
+            stdout=log_fh,
+            stderr=_subprocess.STDOUT,
+            stdin=_subprocess.DEVNULL,
+            env=child_env,
+            start_new_session=True,        # detach: 与 web 后端生命周期解耦
+        )
+    except FileNotFoundError:
+        log_fh.close()
+        complete_run(run_id, status="failed", message=f"claude CLI 未找到 ({CLAUDE_CLI})")
+        raise HTTPException(500, f"claude CLI 未找到 ({CLAUDE_CLI})")
+
+    # 落 dispatch metadata
+    try:
+        dispatch_file.write_text(
+            json.dumps({
+                "task_id": task_id,
+                "factor_code": factor_code,
+                "run_id": run_id,
+                "session_id": session_id,
+                "pid": proc.pid,
+                "model": body.model,
+                "cwd": str(PROJECT_ROOT),
+                "log_file": str(log_file),
+                "started_at": datetime.now().isoformat(timespec="seconds"),
+            }, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+    except OSError:
+        pass
+
+    return RunDispatchResponse(
+        ok=True,
+        run_id=run_id,
+        task_id=task_id,
+        session_id=session_id,
+        pid=proc.pid,
+        cwd=str(PROJECT_ROOT),
+        log_file=str(log_file),
+        dispatch_file=str(dispatch_file),
+        expected_steps=RUN_EXPECTED_STEPS,
+        topology_preview=topology_md,
+    )
+
+
+def _is_pid_alive(pid: int) -> bool:
+    """跨进程探活: signal 0 不杀进程, 只检查是否存在."""
+    if not pid or pid <= 0:
+        return False
+    try:
+        _os.kill(pid, 0)
+        return True
+    except (OSError, ProcessLookupError):
+        return False
+
+
+def _reconcile_run_state(state: dict) -> dict:
+    """检测 running 状态的孤魂 run — 派发 PID 已死 → 自动 complete_run(failed).
+
+    背景: claude session 的 complete_run 是 prompt 内嘱托 claude 自调; 若 claude
+    异常退出 / API 失败 / 用户 kill, .data/runs/<id>.json 会停留在 running.
+    本函数在每次读 run 时主动做一次 reconcile, 让前端不再卡在假 running.
+    """
+    if state.get("status") != "running":
+        return state
+    run_id = state.get("run_id")
+    if not run_id:
+        return state
+    dispatch_fp = PROJECT_ROOT / ".data" / "runs" / f"{run_id}__dispatch.json"
+    if not dispatch_fp.exists():
+        # 早期 worktree 模式遗留的 ghost 没 dispatch.json. 新机制必有, 因此无即视为 ghost.
+        # 加 5 分钟 mtime 缓冲, 避免极端竞态 (start_run 写完 progress 但 dispatch 还没写).
+        try:
+            mt = (PROJECT_ROOT / ".data" / "runs" / f"{run_id}.json").stat().st_mtime
+            if datetime.now().timestamp() - mt > 300:
+                complete_run(run_id, status="failed", message="无 dispatch 记录, 视为历史遗留 ghost")
+                return _get_progress(run_id) or state
+        except OSError:
+            pass
+        return state
+    try:
+        d = json.loads(dispatch_fp.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return state
+    pid = int(d.get("pid") or 0)
+    if not pid or _is_pid_alive(pid):
+        return state
+    # PID 已死, mark failed
+    complete_run(
+        run_id,
+        status="failed",
+        message=f"claude session PID {pid} 已退出但未调用 complete_run (可能崩溃或被 kill)",
+    )
+    refreshed = _get_progress(run_id)
+    return refreshed or state
+
+
+@router.get("/run-progress/{run_id}")
+async def run_progress(run_id: str):
+    """读取一个 run 的实时进度. running 状态会自动做 ghost reconcile."""
+    state = _get_progress(run_id)
+    if state is None:
+        raise HTTPException(status_code=404, detail=f"run_id not found: {run_id}")
+    return _reconcile_run_state(state)
+
+
+@router.get("/detail/{factor_code}/active-run")
+async def get_active_run(factor_code: str):
+    """返回该因子的活跃 / 最近一次 run 完整 state.
+
+    用于前端在切换因子 / 刷新页面时恢复进度条:
+      - 所有候选 running 先做 PID 探活 reconcile (ghost → failed)
+      - reconcile 后还有 running 的 → 取最新 started_at
+      - 否则取最近一次任意状态 run (done/failed) — 让用户能回看最后结果
+      - 都没有 → 返回 {"run_id": null}
+    """
+    from quant_core.runtime import list_runs
+    target = factor_code.upper()
+    candidates: list[dict] = []
+    for summary in list_runs(limit=500):
+        state = _get_progress(summary["run_id"])
+        if state is None:
+            continue
+        ctx = state.get("context") or {}
+        if str(ctx.get("factor_code", "")).upper() == target:
+            # 探活 reconcile
+            candidates.append(_reconcile_run_state(state))
+    if not candidates:
+        return {"run_id": None}
+    running = [c for c in candidates if c.get("status") == "running"]
+    pool = running if running else candidates
+    return max(pool, key=lambda s: s.get("started_at", ""))
+
+
+@router.get("/run-log/{run_id}")
+async def run_log(run_id: str, tail: int = 200):
+    """读 .data/runs/<run_id>__session.log 末尾 N 行, 供前端调试 claude session."""
+    log_fp = PROJECT_ROOT / ".data" / "runs" / f"{run_id}__session.log"
+    if not log_fp.exists():
+        raise HTTPException(status_code=404, detail=f"session log not found: {run_id}")
+    try:
+        text = log_fp.read_text(encoding="utf-8", errors="replace")
+    except OSError as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    lines = text.splitlines()
+    tail = max(1, min(int(tail), 5000))
+    return {
+        "run_id": run_id,
+        "path": str(log_fp.relative_to(PROJECT_ROOT)),
+        "size_bytes": log_fp.stat().st_size,
+        "total_lines": len(lines),
+        "tail": tail,
+        "content": "\n".join(lines[-tail:]) if lines else "",
+    }
+
+
+# ─────────────────────────────────────────────────────────────────────────
+# Research Progress — auto-factor 8 阶段进度, 优先读 factor/research/catalog.yaml
+# ─────────────────────────────────────────────────────────────────────────
+
+RESEARCH_CATALOG_PATH = PROJECT_ROOT / "factor" / "research" / "catalog.yaml"
+
+# auto-factor:factor 命令定义的阶段顺序 (主线 + 旁路)
+PROGRESS_PHASES = [
+    "spec",
+    "align_spec_only",
+    "construct",
+    "backtest_factors",
+    "backtest_strategies",
+    "align_full",
+    "standardize",
+    "experience",
+]
+
+
+def _load_research_catalog() -> dict[str, dict]:
+    """读取 factor/research/catalog.yaml, 返回 factor_code → entry 映射 (大写键)."""
+    if not RESEARCH_CATALOG_PATH.exists():
+        return {}
+    import yaml
+    try:
+        data = yaml.safe_load(RESEARCH_CATALOG_PATH.read_text(encoding="utf-8")) or {}
+    except Exception:  # noqa: BLE001
+        return {}
+    out: dict[str, dict] = {}
+    for entry in data.get("factors", []) or []:
+        fc = str(entry.get("factor_code", "")).upper()
+        if fc:
+            out[fc] = entry
+    return out
+
+
+def _derive_progress_from_scan(factor_item: dict) -> dict:
+    """catalog.yaml 未命中时, 从 _scan_research_factors 推导出 8 阶段状态.
+
+    与 catalog.yaml schema 对齐 (字符串值: completed / pending / skipped / in_progress / partial / failed).
+    """
+    has_align = factor_item.get("has_align", False)
+    has_code = factor_item.get("has_code", False)
+    has_standard = factor_item.get("has_standard", False)
+    round_count = int(factor_item.get("round_count", 0) or 0)
+    align_kind = factor_item.get("align_kind", "")
+
+    phases = {
+        "spec": "completed" if factor_item.get("has_spec") else "pending",
+        "align_spec_only": "completed" if (has_align and align_kind == "spec-only") else "pending",
+        "construct": "completed" if has_code else "pending",
+        "backtest_factors": "completed" if round_count > 0 else "pending",
+        "backtest_strategies": "skipped",
+        "align_full": "completed" if (has_align and align_kind and align_kind != "spec-only") else "pending",
+        "standardize": "completed" if has_standard else "pending",
+        "experience": "pending",  # 旁路, 不在 scan 范围
+    }
+    return phases
+
+
+@router.get("/research-progress/{factor_name}")
+async def research_progress(factor_name: str):
+    """返回单个研究因子的 8 阶段进度 + round/审计上下文.
+
+    数据源优先级: factor/research/catalog.yaml (auto-factor 维护的派生索引) → _scan_research_factors 推导.
+    """
+    items = _scan_research_factors()
+    match = next((f for f in items if f["name"] == factor_name), None)
+    if not match:
+        raise HTTPException(status_code=404, detail=f"research factor not found: {factor_name}")
+
+    factor_code = str(match.get("factor_code") or match["name"]).upper()
+    cat = _load_research_catalog()
+    catalog_entry = cat.get(factor_code)
+
+    if catalog_entry:
+        phases = dict(catalog_entry.get("phases") or {})
+        # 补齐缺失键 (旧 catalog 可能没列全)
+        for k in PROGRESS_PHASES:
+            phases.setdefault(k, "pending")
+        # standardize 真实值兜底: scan 检测到 standard 包就强制 completed (catalog 派生可能滞后)
+        if match.get("has_standard") and phases.get("standardize") == "pending":
+            phases["standardize"] = "completed"
+        return {
+            "factor_name": factor_name,
+            "factor_code": catalog_entry.get("factor_code", factor_code),
+            "source": "catalog",
+            "phases": phases,
+            "phase_order": PROGRESS_PHASES,
+            "latest_round": catalog_entry.get("latest_round") or (f"r{match['latest_round']}" if match.get("latest_round") else ""),
+            "round_count": match.get("round_count", 0),
+            "spec_version": catalog_entry.get("spec_version", ""),
+            "source_report": catalog_entry.get("source_report", ""),
+            "doc_id": catalog_entry.get("doc_id", ""),
+            "architecture": catalog_entry.get("architecture", ""),
+            "factor_classes_declared": catalog_entry.get("factor_classes_declared"),
+            "backtest_suspect_latest": catalog_entry.get("backtest_suspect_latest"),
+            "suspect_count": catalog_entry.get("suspect_count"),
+        }
+
+    # Fallback: scan-derived
+    phases = _derive_progress_from_scan(match)
+    return {
+        "factor_name": factor_name,
+        "factor_code": factor_code,
+        "source": "scan",
+        "phases": phases,
+        "phase_order": PROGRESS_PHASES,
+        "latest_round": f"r{match['latest_round']}" if match.get("latest_round") else "",
+        "round_count": match.get("round_count", 0),
+        "spec_version": "",
+        "source_report": "",
+        "doc_id": "",
+        "architecture": "",
+        "factor_classes_declared": None,
+        "backtest_suspect_latest": None,
+        "suspect_count": None,
+    }

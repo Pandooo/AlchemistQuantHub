@@ -3,6 +3,7 @@ import { Typography, Tag, Empty, Spin, Input, Card, Drawer, Button, Tabs, Toolti
 import {
   SearchOutlined, FileTextOutlined, CodeOutlined,
   CheckCircleOutlined, ExperimentOutlined, AimOutlined,
+  AppstoreAddOutlined,
 } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '../../api/client';
@@ -10,6 +11,8 @@ import RoundsViewer from '../../components/shared/RoundsViewer';
 import DocPreview from '../../components/shared/DocPreview';
 import CodeEditor from '../../components/shared/CodeEditor';
 import FactorDataTopology from './_components/FactorDataTopology';
+import ExperiencePool from './_components/ExperiencePool';
+import ResearchProgress from './_components/ResearchProgress';
 
 const { Text } = Typography;
 
@@ -20,8 +23,11 @@ interface ResearchFactor {
   has_spec: boolean;
   has_align: boolean;
   has_code: boolean;
+  has_standard: boolean;
   phase: string;
   round_count: number;
+  latest_round: number;
+  align_kind: string;       // "" | "spec-only" | "r{N}"
   mtime: string;
   title: string;
   factor_code: string;
@@ -49,7 +55,18 @@ const PHASE_CONFIG: Record<string, { label: string; color: string; icon: React.R
   construct: { label: '构建', color: 'processing', icon: <CodeOutlined /> },
   backtest: { label: '回测', color: 'warning', icon: <ExperimentOutlined /> },
   align: { label: '对齐', color: 'success', icon: <CheckCircleOutlined /> },
+  standard: { label: '标准化', color: 'gold', icon: <AppstoreAddOutlined /> },
 };
+
+/** 进度短标签: SPEC / 构建(r{N}) / 回测(r{N}) / 对齐(spec-only|r{N}) / 标准化 */
+function phaseShortLabel(f: ResearchFactor): string {
+  const base = PHASE_CONFIG[f.phase]?.label || f.phase;
+  if (f.phase === 'construct' && f.latest_round > 0) return `${base}(r${f.latest_round})`;
+  if (f.phase === 'construct') return base;
+  if (f.phase === 'backtest') return `${base}(r${f.latest_round || f.round_count || 1})`;
+  if (f.phase === 'align') return `${base}(${f.align_kind || 'spec-only'})`;
+  return base;
+}
 
 // 从 factor.py 代码文本里抽 Dependency("xxx", ...) 的第一个字符串参数 + VAR = "xxx" 间接引用
 function extractMatrixDeps(code: string): string[] {
@@ -161,13 +178,15 @@ const FactorResearch: React.FC = () => {
                           </Tooltip>
                           <Text strong style={{ fontSize: 12 }} ellipsis>{f.factor_name || f.name}</Text>
                         </div>
-                        <Tag color={STYLE_COLORS[f.style] || 'default'} style={{ fontSize: 10, lineHeight: '16px', padding: '0 4px', margin: 0 }}>
-                          {f.style || f.category}
-                        </Tag>
+                        <Tooltip title={`研究进度: ${phaseConf.label}`}>
+                          <Tag color={phaseConf.color} style={{ fontSize: 10, lineHeight: '16px', padding: '0 4px', margin: 0 }}>
+                            {phaseShortLabel(f)}
+                          </Tag>
+                        </Tooltip>
                       </div>
                       <div style={{ display: 'flex', gap: 4, marginTop: 2 }}>
                         <Text type="secondary" style={{ fontSize: 11, fontFamily: 'var(--font-mono)' }}>{f.factor_code || f.name}</Text>
-                        {f.round_count > 0 && <Text type="secondary" style={{ fontSize: 11 }}>· R{f.round_count}</Text>}
+                        <Text type="secondary" style={{ fontSize: 11 }}>· {f.style || f.category}</Text>
                         <Text type="secondary" style={{ fontSize: 11 }}>· {f.user}</Text>
                       </div>
                     </div>
@@ -190,14 +209,21 @@ const FactorResearch: React.FC = () => {
           <div style={{ flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'center' }}><Spin /></div>
         ) : (
           <>
-            <div style={{ padding: '4px 16px 0', borderBottom: '1px solid var(--line)', flexShrink: 0 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+            {/* 标题行 */}
+            <div style={{ padding: '8px 16px 4px', flexShrink: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Text strong style={{ fontSize: 14 }}>{detailData.factor_name || detailData.name}</Text>
                 {detailData.style && <Tag color={STYLE_COLORS[detailData.style]}>{detailData.style}</Tag>}
                 {detailData.frequency && <Tag>{detailData.frequency}</Tag>}
                 <Tag color={PHASE_CONFIG[detailData.phase]?.color}>{PHASE_CONFIG[detailData.phase]?.label}</Tag>
-                {detailData.round_count > 0 && <Tag color="orange">R{detailData.round_count}</Tag>}
               </div>
+            </div>
+
+            {/* 进度面板 (标题下方, tabs 上方) — antd Steps 替代 auto-factor:factor ASCII 表格 */}
+            <ResearchProgress factorName={selectedName} />
+
+            {/* Tab 切换 */}
+            <div style={{ padding: '4px 16px 0', borderBottom: '1px solid var(--line)', flexShrink: 0 }}>
               <Tabs
                 activeKey={detailTab}
                 onChange={setDetailTab}
@@ -208,6 +234,7 @@ const FactorResearch: React.FC = () => {
                   ...(detailData.align ? [{ key: 'align', label: '对齐报告' }] : []),
                   ...(detailData.round_count > 0 ? [{ key: 'rounds', label: `轮次 (${detailData.round_count})` }] : []),
                   { key: 'data-topology', label: '数据拓扑' },
+                  { key: 'experience', label: '经验池' },
                 ]}
                 style={{ marginBottom: 0 }}
               />
@@ -222,6 +249,8 @@ const FactorResearch: React.FC = () => {
                 research
                 style={detailData.style || detailData.category}
               />
+            ) : detailTab === 'experience' ? (
+              <ExperiencePool factorName={detailData.name} />
             ) : detailTab === 'code' ? (
               <CodeEditor
                 code={detailData.code}

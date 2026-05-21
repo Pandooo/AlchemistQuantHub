@@ -38,15 +38,31 @@ MAX_SINGLE = 0.30
 FUND_BOUNDS = {1101: (0.60, 0.95), 1103: (0.30, 0.80)}
 DEFAULT_BOUNDS = (0.40, 0.95)
 
+CITIC_L1 = [
+    "石油石化", "煤炭", "有色金属", "电力及公用事业", "钢铁", "基础化工",
+    "建筑", "建材", "轻工制造", "机械", "电力设备及新能源", "国防军工",
+    "汽车", "商贸零售", "消费者服务", "家电", "纺织服装", "医药",
+    "食品饮料", "农林牧渔", "银行", "非银行金融", "房地产", "交通运输",
+    "电子", "通信", "计算机", "传媒", "综合", "综合金融",
+]
+SW_L1 = [
+    "农林牧渔", "基础化工", "钢铁", "有色金属", "电子", "家用电器", "食品饮料", "纺织服饰",
+    "轻工制造", "医药生物", "公用事业", "交通运输", "房地产", "商贸零售", "社会服务", "综合",
+    "建筑材料", "建筑装饰", "电力设备", "国防军工", "计算机", "传媒", "通信", "银行",
+    "非银金融", "汽车", "机械设备",
+]
+# 申万行业分类标准号
+SW_STANDARD = 38
 
-def load_industry_pit() -> dict:
+
+def load_industry_pit(standard: int = 37) -> dict:
     """PIT 行业分类 {stock_wind: [(date, industry), ...]}. stockcode 已标准化."""
     df = pd.read_parquet(RAW_DIR / "cn_eq_stock_industry" / "classification.parquet")
-    zx1 = df[df["standard"] == 37][["secucode", "infopubldate", "firstindustryname"]].copy()
-    zx1["infopubldate"] = pd.to_datetime(zx1["infopubldate"])
-    zx1["secucode"] = zx1["secucode"].map(_normalize_stockcode)
+    sub = df[df["standard"] == standard][["secucode", "infopubldate", "firstindustryname"]].copy()
+    sub["infopubldate"] = pd.to_datetime(sub["infopubldate"])
+    sub["secucode"] = sub["secucode"].map(_normalize_stockcode)
     lookup = {}
-    for code, group in zx1.groupby("secucode"):
+    for code, group in sub.groupby("secucode"):
         entries = sorted(zip(group["infopubldate"].values, group["firstindustryname"].values), key=lambda x: x[0])
         lookup[code] = entries
     return lookup
@@ -258,19 +274,17 @@ def constrained_rescale(coefs, lb, ub, max_single):
     return c
 
 
-def load_industry_index_returns() -> pd.DataFrame:
+def load_industry_index_returns(system: str = "zx") -> pd.DataFrame:
     """行业指数日收益率, 用于填充子组合中无持股行业."""
-    close = pd.read_parquet(MATRIX_DIR / "gild_cn_eq_index_zx1_quote_1d_close.parquet")
-    close.index = close.index.droplevel("ann_date")
-    NAMES = [
-        "石油石化", "煤炭", "有色金属", "电力及公用事业", "钢铁", "基础化工",
-        "建筑", "建材", "轻工制造", "机械", "电力设备及新能源", "国防军工",
-        "汽车", "商贸零售", "消费者服务", "家电", "纺织服装", "医药",
-        "食品饮料", "农林牧渔", "银行", "非银行金融", "房地产", "交通运输",
-        "电子", "通信", "计算机", "传媒", "综合", "综合金融",
-    ]
-    close.columns = NAMES
-    return close.pct_change(fill_method=None)
+    if system == "zx":
+        close = pd.read_parquet(MATRIX_DIR / "gild_cn_eq_index_zx1_quote_1d_close.parquet")
+        close.index = close.index.droplevel("ann_date")
+        close.columns = CITIC_L1
+        return close.pct_change(fill_method=None)
+    else:
+        close = pd.read_parquet(MATRIX_DIR / "gild_cn_eq_index_sw1_quote_1d_close.parquet")
+        close.index = close.index.droplevel("ann_date")
+        return close.pct_change(fill_method=None)
 
 
 def run_lasso(
@@ -342,51 +356,31 @@ def run_lasso(
     return pd.DataFrame(all_results)
 
 
-def main():
-    INDUSTRIES = [
-        "石油石化", "煤炭", "有色金属", "电力及公用事业", "钢铁", "基础化工",
-        "建筑", "建材", "轻工制造", "机械", "电力设备及新能源", "国防军工",
-        "汽车", "商贸零售", "消费者服务", "家电", "纺织服装", "医药",
-        "食品饮料", "农林牧渔", "银行", "非银行金融", "房地产", "交通运输",
-        "电子", "通信", "计算机", "传媒", "综合", "综合金融",
-    ]
+def run_system(system: str, mock_filtered: dict, stock_ret: pd.DataFrame,
+               nav: pd.DataFrame, fund_types: dict):
+    """对一个行业体系跑完整 pipeline: 行业分类→子组合收益→Lasso→聚合."""
+    if system == "zx":
+        industries = CITIC_L1
+        standard = 37
+        suffix = "zx1"
+    else:
+        industries = SW_L1
+        standard = SW_STANDARD
+        suffix = "sw1"
 
-    print("=" * 60)
-    print("Lasso v4: 完整复现 (基金个性化子组合收益 + 约束)")
-    print("=" * 60)
+    print(f"\n{'='*40} {system.upper()} ({'='*40}")
 
-    print("\n[1/6] Loading industry PIT lookup...")
-    ind_lookup = load_industry_pit()
+    print(f"  Loading {system.upper()} industry PIT (standard={standard})...")
+    ind_lookup = load_industry_pit(standard)
     print(f"  {len(ind_lookup)} stocks")
 
-    print("\n[2/6] Loading stock daily returns...")
-    stock_ret = load_stock_returns()
-    print(f"  {stock_ret.shape}")
+    print(f"  Computing sub-portfolio returns ({system.upper()})...")
+    fund_subport = compute_subportfolio_returns(mock_filtered, stock_ret, ind_lookup, industries)
+    print(f"  {len(fund_subport)} funds")
 
-    print("\n[3/6] Building stock-level quarterly mock portfolios...")
-    top10 = load_top10()
-    full = load_full_holdings()
-    fund_types = load_fund_types()
-    active = set(fund_types.keys())
-    top10 = top10[top10["fundcode"].isin(active)]
-    full = full[full["fundcode"].isin(active)]
-    print(f"  top10: {len(top10)} rows, full: {len(full)} rows")
-
-    mock = build_stock_level_mock(top10, full, ind_lookup)
-    print(f"  Mock portfolios: {len(mock)} (fund × quarter)")
-
-    mock_funds = sorted(set(fc for fc, _ in mock.keys()))[:2000]
-    mock_filtered = {k: v for k, v in mock.items() if k[0] in mock_funds}
-    print(f"  Capped to {len(mock_funds)} funds, {len(mock_filtered)} entries")
-
-    print("\n[4/6] Computing fund-specific sub-portfolio daily returns...")
-    fund_subport = compute_subportfolio_returns(mock_filtered, stock_ret, ind_lookup, INDUSTRIES)
-    print(f"  {len(fund_subport)} funds with sub-portfolio returns")
-
-    print("\n[5/6] Running Lasso regression...")
-    nav = load_fund_nav()
-    index_ret = load_industry_index_returns()
-    result_df = run_lasso(fund_subport, nav, fund_types, INDUSTRIES, index_ret)
+    print(f"  Running Lasso ({system.upper()})...")
+    index_ret = load_industry_index_returns(system)
+    result_df = run_lasso(fund_subport, nav, fund_types, industries, index_ret)
     print(f"  {len(result_df)} fund-date records")
 
     if result_df.empty:
@@ -394,22 +388,50 @@ def main():
         return
 
     result_df["date"] = pd.to_datetime(result_df["date"])
-
-    print("\n[6/6] Aggregating...")
-    agg = result_df.groupby("date")[INDUSTRIES].mean()
+    agg = result_df.groupby("date")[industries].mean()
     agg.index = pd.MultiIndex.from_arrays([agg.index, agg.index], names=["ann_date", "biz_date"])
 
-    out_path = MATRIX_DIR / "derived_cn_fund_hf_position_zx1_v4_agg.parquet"
+    out_path = MATRIX_DIR / f"derived_cn_fund_hf_position_{suffix}_v4_agg.parquet"
     agg.to_parquet(out_path)
 
     nz = (agg.droplevel("ann_date") > 0.001).sum(axis=1)
     tw = agg.droplevel("ann_date").sum(axis=1)
     print(f"  → {out_path} ({agg.shape})")
-    print(f"  Non-zero: mean={nz.mean():.1f}")
-    print(f"  Total weight: mean={tw.mean():.3f}")
-    print(f"  Date range: {agg.index.get_level_values('biz_date').min().date()} ~ {agg.index.get_level_values('biz_date').max().date()}")
+    print(f"  Non-zero: mean={nz.mean():.1f}, Total weight: mean={tw.mean():.3f}")
 
-    print("\nDone.")
+
+def main():
+    print("=" * 60)
+    print("Lasso v4: 双体系 (ZX+SW) 基金个性化子组合 + 约束")
+    print("=" * 60)
+
+    print("\n[1/5] Loading shared data...")
+    stock_ret = load_stock_returns()
+    print(f"  Stock returns: {stock_ret.shape}")
+
+    top10 = load_top10()
+    full = load_full_holdings()
+    fund_types = load_fund_types()
+    active = set(fund_types.keys())
+    top10 = top10[top10["fundcode"].isin(active)]
+    full = full[full["fundcode"].isin(active)]
+    nav = load_fund_nav()
+    print(f"  top10: {len(top10)}, full: {len(full)}, nav: {len(nav)}")
+
+    print("\n[2/5] Building stock-level mock (ZX industry for grouping)...")
+    zx_lookup = load_industry_pit(37)
+    mock = build_stock_level_mock(top10, full, zx_lookup)
+    mock_funds = sorted(set(fc for fc, _ in mock.keys()))[:2000]
+    mock_filtered = {k: v for k, v in mock.items() if k[0] in mock_funds}
+    print(f"  {len(mock_funds)} funds, {len(mock_filtered)} entries")
+
+    print("\n[3/5] ZX system...")
+    run_system("zx", mock_filtered, stock_ret, nav, fund_types)
+
+    print("\n[4/5] SW system...")
+    run_system("sw", mock_filtered, stock_ret, nav, fund_types)
+
+    print("\n[5/5] Done.")
 
 
 if __name__ == "__main__":

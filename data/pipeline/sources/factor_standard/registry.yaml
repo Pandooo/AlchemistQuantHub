@@ -67,6 +67,40 @@ factors:
   schedule: 0 21 * * *
   origin: matrix_derived
   category: growth
+- factor_code: SINGLE_QTR_ROE_YOY_RATE
+  name: single_qtr_roe_yoy_rate
+  style: growth
+  standard_path: factor/standard/growth/single_qtr_roe_yoy_rate/v1
+  user: panyue
+  indicators:
+  - score
+  - ic
+  - groups
+  matrix_inputs:
+  - field: gild_cn_eq_stock_valuation_1d_totalmv
+    window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_fininfo_is_q_npparentcompanyowners
+    window: 500
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: true
+    intraday_1min: false
+  - field: gild_cn_eq_stock_fininfo_bs_pit_sewithoutmi
+    window: 500
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: true
+    intraday_1min: false
+  upstream_factor_codes: []
+  cache_inputs: []
+  incremental_ready: true
+  schedule: 0 21 * * *
+  origin: research_replication
+  category: growth
 - factor_code: TURNOVER_1M
   name: turnover_1m
   style: liquidity
@@ -155,104 +189,6 @@ factors:
   schedule: 0 21 * * *
   origin: matrix_derived
   category: momentum
-- factor_code: ANALYST_FORECAST_BIAS
-  name: analyst_forecast_bias
-  style: sentiment
-  standard_path: factor/standard/sentiment/analyst_forecast_bias/v1
-  user: system
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: wind_cn_eq_stock_consensus_eps_avg_fy1_90d
-    window: 1764
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: true
-    intraday_1min: false
-  - field: wind_cn_eq_stock_consensus_eps_avg_fy2_90d
-    window: 1764
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: true
-    intraday_1min: false
-  - field: wind_cn_eq_stock_consensus_eps_dev_fy1_90d
-    window: 1764
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: true
-    intraday_1min: false
-  - field: gild_cn_eq_stock_fininfo_is_q_npparentcompanyowners
-    window: 1764
-    pit_anchor: gild_cn_eq_stock_fininfo_is_q_infopubldate_days
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_valuation_1d_totalmv
-    window: 1764
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_fininfo_is_mrq_basiceps_annual
-    window: 1764
-    pit_anchor: gild_cn_eq_stock_fininfo_is_mrq_infopubldate_days_annual
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_industry_zx1_firstindustrycode
-    window: 21
-    pit_anchor: null
-    as_industry_dummy: true
-    sparse_ffill: false
-    intraday_1min: false
-  upstream_factor_codes: []
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: matrix_derived
-  category: other
-- factor_code: ANALYST_FORECAST_BIAS_TS
-  name: analyst_forecast_bias_ts
-  style: sentiment
-  standard_path: factor/standard/sentiment/analyst_forecast_bias_ts/v1
-  user: system
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: wind_cn_eq_stock_consensus_eps_avg_fy1_90d
-    window: 1764
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: true
-    intraday_1min: false
-  - field: gild_cn_eq_stock_fininfo_is_mrq_basiceps_annual
-    window: 1764
-    pit_anchor: gild_cn_eq_stock_fininfo_is_mrq_infopubldate_days_annual
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_valuation_1d_totalmv
-    window: 1764
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_industry_zx1_firstindustrycode
-    window: 21
-    pit_anchor: null
-    as_industry_dummy: true
-    sparse_ffill: false
-    intraday_1min: false
-  upstream_factor_codes: []
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: matrix_derived
-  category: other
 - factor_code: MOMENTUM_TURNOVER
   name: momentum_turnover
   style: other
@@ -280,458 +216,6 @@ factors:
   incremental_ready: true
   schedule: 0 21 * * *
   origin: matrix_derived
-  category: other
-- factor_code: UMR_ABSO
-  name: umr_abso
-  style: other
-  standard_path: factor/standard/other/umr_abso/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: gild_cn_eq_stock_quote_1d_close_price
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_quote_1d_high_price
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_quote_1d_low_price
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_quote_1d_open_price
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_quote_1d_adj_factor
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_price_limit_down_limit
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_index_quote_zz_all_close
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_fininfo_is_q_infopubldate_days
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: true
-    intraday_1min: false
-  - field: ricequant_cn_eq_stock_valuation_1d_a_share_market_val
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_quote_1d_turnover_value
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_capflow_1d_buy_value_s
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_industry_zx1_firstindustrycode
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: true
-    sparse_ffill: false
-    intraday_1min: false
-  upstream_factor_codes: []
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: other
-- factor_code: UMR_AVT
-  name: umr_avt
-  style: other
-  standard_path: factor/standard/other/umr_avt/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: gild_cn_eq_stock_quote_1d_close_price
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_quote_1d_high_price
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_quote_1d_low_price
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_quote_1d_open_price
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_quote_1d_turnover_volume
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_quote_1d_adj_factor
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_price_limit_down_limit
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_index_quote_zz_all_close
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_fininfo_is_q_infopubldate_days
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: true
-    intraday_1min: false
-  - field: ricequant_cn_eq_stock_valuation_1d_a_share_market_val
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_quote_1d_turnover_deals
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_industry_zx1_firstindustrycode
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: true
-    sparse_ffill: false
-    intraday_1min: false
-  upstream_factor_codes: []
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: other
-- factor_code: UMR_TR
-  name: umr_tr
-  style: other
-  standard_path: factor/standard/other/umr_tr/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: gild_cn_eq_stock_quote_1d_close_price
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_quote_1d_high_price
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_quote_1d_low_price
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_quote_1d_prev_close
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_quote_1d_open_price
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_quote_1d_adj_factor
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_price_limit_down_limit
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_index_quote_zz_all_close
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_fininfo_is_q_infopubldate_days
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: true
-    intraday_1min: false
-  - field: ricequant_cn_eq_stock_valuation_1d_a_share_market_val
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_industry_zx1_firstindustrycode
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: true
-    sparse_ffill: false
-    intraday_1min: false
-  upstream_factor_codes: []
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: other
-- factor_code: UMR_TURN
-  name: umr_turn
-  style: other
-  standard_path: factor/standard/other/umr_turn/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: gild_cn_eq_stock_quote_1d_close_price
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_quote_1d_high_price
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_quote_1d_low_price
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_quote_1d_open_price
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_quote_1d_turnover_volume
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_quote_1d_adj_factor
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_price_limit_down_limit
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_index_quote_zz_all_close
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_fininfo_is_q_infopubldate_days
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: true
-    intraday_1min: false
-  - field: ricequant_cn_eq_stock_valuation_1d_a_share_market_val
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_industry_zx1_firstindustrycode
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: true
-    sparse_ffill: false
-    intraday_1min: false
-  upstream_factor_codes: []
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
-  category: other
-- factor_code: UMR_VWAP_DRIFT
-  name: umr_vwap_drift
-  style: other
-  standard_path: factor/standard/other/umr_vwap_drift/v1
-  user: panyue
-  indicators:
-  - score
-  - ic
-  - groups
-  matrix_inputs:
-  - field: gild_cn_eq_stock_quote_1d_close_price
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_quote_1d_high_price
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_quote_1d_low_price
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_quote_1d_open_price
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_quote_1d_turnover_volume
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_quote_1d_adj_factor
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_price_limit_down_limit
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_index_quote_zz_all_close
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_fininfo_is_q_infopubldate_days
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: true
-    intraday_1min: false
-  - field: ricequant_cn_eq_stock_valuation_1d_a_share_market_val
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_quote_1d_turnover_value
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_capflow_1d_buy_value_xl
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_capflow_1d_buy_value_l
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_capflow_1d_buy_volume_xl
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_capflow_1d_buy_volume_l
-    window: 100
-    pit_anchor: null
-    as_industry_dummy: false
-    sparse_ffill: false
-    intraday_1min: false
-  - field: gild_cn_eq_stock_industry_zx1_firstindustrycode
-    window: 1
-    pit_anchor: null
-    as_industry_dummy: true
-    sparse_ffill: false
-    intraday_1min: false
-  upstream_factor_codes: []
-  cache_inputs: []
-  incremental_ready: true
-  schedule: 0 21 * * *
-  origin: research_replication
   category: other
 - factor_code: GPM_TTM
   name: gpm_ttm
@@ -921,6 +405,58 @@ factors:
   schedule: 0 21 * * *
   origin: matrix_derived
   category: value
+- factor_code: EXPECTED_DIVIDEND_YIELD
+  name: expected_dividend_yield
+  style: value
+  standard_path: factor/standard/value/expected_dividend_yield/v1
+  user: panyue
+  indicators:
+  - score
+  - ic
+  - groups
+  matrix_inputs:
+  - field: gogoal_cn_eq_stock_consensus_1d_con_np_fy0
+    window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: true
+    intraday_1min: false
+  - field: gild_cn_eq_stock_valuation_1d_totalmv
+    window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_fininfo_is_ttm_npparentcompanyowners
+    window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: true
+    intraday_1min: false
+  - field: wind_cn_eq_stock_fininfo_bs_mrq_undistributed_profit
+    window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: true
+    intraday_1min: false
+  - field: gild_cn_eq_stock_dividinfo_totalcashdivicomrmb
+    window: 1460
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: true
+    intraday_1min: false
+  - field: gild_cn_eq_stock_fininfo_is_y_npparentcompanyowners
+    window: 1460
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: true
+    intraday_1min: false
+  upstream_factor_codes: []
+  cache_inputs: []
+  incremental_ready: true
+  schedule: 0 21 * * *
+  origin: research_replication
+  category: value
 - factor_code: KLINE_CSP_PROXY
   name: kline_csp_proxy
   style: value
@@ -1081,3 +617,31 @@ factors:
   schedule: 0 21 * * *
   origin: matrix_derived
   category: value
+- factor_code: VOL_1Y_STD
+  name: vol_1y_std
+  style: volatility
+  standard_path: factor/standard/volatility/vol_1y_std/v1
+  user: panyue
+  indicators:
+  - score
+  - ic
+  - groups
+  matrix_inputs:
+  - field: gild_cn_eq_stock_quote_1d_close_price
+    window: 253
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_quote_1d_adj_factor
+    window: 253
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  upstream_factor_codes: []
+  cache_inputs: []
+  incremental_ready: true
+  schedule: 0 21 * * *
+  origin: research_replication
+  category: volatility

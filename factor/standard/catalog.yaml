@@ -33,6 +33,17 @@ factors:
   user: system
   audit_status: pending
   audited_at: '2026-05-09'
+- factor_code: SINGLE_QTR_ROE_YOY_RATE
+  name: single_qtr_roe_yoy_rate
+  category: growth
+  style: growth
+  version: v1
+  package_version: v1
+  standard_path: factor/standard/growth/single_qtr_roe_yoy_rate/v1
+  origin: research_replication
+  user: panyue
+  audit_status: pending
+  audited_at: '2026-05-21'
 - factor_code: TURNOVER_1M
   name: turnover_1m
   category: liquidity
@@ -176,6 +187,17 @@ factors:
   user: system
   audit_status: pending
   audited_at: '2026-05-09'
+- factor_code: EXPECTED_DIVIDEND_YIELD
+  name: expected_dividend_yield
+  category: value
+  style: value
+  version: v1
+  package_version: v1
+  standard_path: factor/standard/value/expected_dividend_yield/v1
+  origin: research_replication
+  user: panyue
+  audit_status: pending
+  audited_at: '2026-05-21'
 - factor_code: KLINE_CSP_PROXY
   name: kline_csp_proxy
   category: value
@@ -220,3 +242,14 @@ factors:
   user: system
   audit_status: pending
   audited_at: '2026-05-09'
+- factor_code: VOL_1Y_STD
+  name: vol_1y_std
+  category: volatility
+  style: volatility
+  version: v1
+  package_version: v1
+  standard_path: factor/standard/volatility/vol_1y_std/v1
+  origin: research_replication
+  user: panyue
+  audit_status: pending
+  audited_at: '2026-05-21'
