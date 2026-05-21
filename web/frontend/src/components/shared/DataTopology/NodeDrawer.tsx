@@ -8,10 +8,10 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { apiFetch } from '../../../api/client';
-import DocPreview from '../../../components/shared/DocPreview';
+import DocPreview from '../DocPreview';
 import type { Node } from '@xyflow/react';
-import type { RawNodeData, MatrixNodeData, CacheNodeData } from '../../../components/shared/DataTopology/buildGraph';
-import { SOURCE_LABELS, STYLE_COLORS } from '../../../components/shared/DataTopology/types';
+import type { RawNodeData, MatrixNodeData, CacheNodeData } from './buildGraph';
+import { SOURCE_LABELS, STYLE_COLORS } from './types';
 
 const { Title, Text } = Typography;
 
