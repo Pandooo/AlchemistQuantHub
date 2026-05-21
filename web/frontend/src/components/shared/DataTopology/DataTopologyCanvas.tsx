@@ -261,13 +261,17 @@ const InnerCanvas: React.FC<DataTopologyCanvasProps> = ({
   const { displayNodes, displayEdges } = useMemo(() => {
     const matchedSet = new Set(matchedIds);
 
+    // 锁定模式: 整张子图已是 BFS 联合产物, 没有"单一焦点"语义; 不触发选中淡化/选中边框,
+    // 否则用户既无法点击空白取消, 又看不到其它虚节点的样式 (全被淡成 0.15).
+    const focusSelectId = isLocked ? null : selectedNodeId;
+
     let edgesActive: Set<string> | null = null;
-    if (selectedNodeId) {
-      const { relatedEdges } = findRelatedNodes(selectedNodeId, edges);
+    if (focusSelectId) {
+      const { relatedEdges } = findRelatedNodes(focusSelectId, edges);
       edgesActive = relatedEdges;
     }
-    const relatedFromSelect = selectedNodeId
-      ? findRelatedNodes(selectedNodeId, edges).related
+    const relatedFromSelect = focusSelectId
+      ? findRelatedNodes(focusSelectId, edges).related
       : null;
 
     const dn = nodes.map((n) => {
@@ -287,7 +291,7 @@ const InnerCanvas: React.FC<DataTopologyCanvasProps> = ({
         extraStyle.outlineOffset = '1px';
         extraStyle.borderRadius = '4px';
       }
-      return { ...n, style: extraStyle, selected: n.id === selectedNodeId };
+      return { ...n, style: extraStyle, selected: focusSelectId != null && n.id === focusSelectId };
     });
 
     const de = edges.map((e) => {
@@ -297,7 +301,7 @@ const InnerCanvas: React.FC<DataTopologyCanvasProps> = ({
         animated: isActive,
         style: {
           ...(e.style || {}),
-          opacity: selectedNodeId ? (isActive ? 1 : 0.08) : (e.style?.opacity ?? 0.85),
+          opacity: focusSelectId ? (isActive ? 1 : 0.08) : (e.style?.opacity ?? 0.85),
           strokeWidth: isActive ? 2 : 1,
         },
         markerEnd: { type: MarkerType.ArrowClosed, color: isActive ? '#0d9488' : '#94a3b8' },
@@ -305,7 +309,7 @@ const InnerCanvas: React.FC<DataTopologyCanvasProps> = ({
     });
 
     return { displayNodes: dn, displayEdges: de };
-  }, [nodes, edges, matchedIds, searchFocusId, selectedNodeId]);
+  }, [nodes, edges, matchedIds, searchFocusId, selectedNodeId, isLocked]);
 
   const handleNodeClick: NodeMouseHandler = useCallback((_, node) => {
     const data = node.data as NodeData;
