@@ -3,7 +3,7 @@ import { Typography, Tag, Empty, Spin, Input, Card, Drawer, Button, Tabs, Toolti
 import {
   SearchOutlined, FileTextOutlined, CodeOutlined,
   CheckCircleOutlined, ExperimentOutlined, AimOutlined,
-  ToolOutlined, AppstoreAddOutlined,
+  AppstoreAddOutlined,
 } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '../../api/client';
@@ -11,6 +11,7 @@ import RoundsViewer from '../../components/shared/RoundsViewer';
 import DocPreview from '../../components/shared/DocPreview';
 import CodeEditor from '../../components/shared/CodeEditor';
 import FactorDataTopology from './_components/FactorDataTopology';
+import ExperiencePool from './_components/ExperiencePool';
 
 const { Text } = Typography;
 
@@ -225,6 +226,7 @@ const FactorResearch: React.FC = () => {
                   ...(detailData.align ? [{ key: 'align', label: '对齐报告' }] : []),
                   ...(detailData.round_count > 0 ? [{ key: 'rounds', label: `轮次 (${detailData.round_count})` }] : []),
                   { key: 'data-topology', label: '数据拓扑' },
+                  { key: 'experience', label: '经验池' },
                 ]}
                 style={{ marginBottom: 0 }}
               />
@@ -239,6 +241,8 @@ const FactorResearch: React.FC = () => {
                 research
                 style={detailData.style || detailData.category}
               />
+            ) : detailTab === 'experience' ? (
+              <ExperiencePool factorName={detailData.name} />
             ) : detailTab === 'code' ? (
               <CodeEditor
                 code={detailData.code}
