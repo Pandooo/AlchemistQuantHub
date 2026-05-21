@@ -619,9 +619,88 @@ async def raw_dataset_series(
     }
 
 
+# ── label 解析缓存 (instrument code → 中文名) ─────────
+_LABEL_CACHE: dict[str, dict[str, str]] = {}
+
+
+def _load_label_dict(kind: str) -> dict[str, str]:
+    """根据 kind ('cn_eq_stock'/'cn_cm_fut'/'cn_eq_index'/...) 加载 code→中文名 dict.
+
+    优先使用 ricequant 的 snapshot.parquet (列名固定 + .SZ/.SH 后缀), 回退到 gild basicinfo.
+    缓存到 _LABEL_CACHE.
+    """
+    import pandas as pd
+    if kind in _LABEL_CACHE:
+        return _LABEL_CACHE[kind]
+
+    table: dict[str, str] = {}
+    candidates: list[tuple[Path, str, str]] = []  # (path, code_col, label_col)
+
+    if kind == "cn_eq_stock":
+        candidates = [
+            (RAW_DIR / "ricequant" / "cn_cs_instrument" / "snapshot.parquet", "secu_code", "symbol"),
+            (RAW_DIR / "gild" / "cn_eq_stock_basicinfo" / "all.parquet", "secu_code", "secu_abbr"),
+        ]
+    elif kind == "cn_cm_fut":
+        candidates = [
+            (RAW_DIR / "ricequant" / "cn_fut_instrument" / "snapshot.parquet", "order_book_id", "symbol"),
+        ]
+    elif kind == "cn_eq_index":
+        candidates = [
+            (RAW_DIR / "ricequant" / "cn_eq_index_basicinfo" / "snapshot.parquet", "secu_code", "symbol"),
+            (RAW_DIR / "gild" / "cn_eq_index_basicinfo" / "all.parquet", "secucode", "secuabbr"),
+            (RAW_DIR / "gild" / "cn_eq_index_basicinfo" / "all.parquet", "secu_code", "secu_abbr"),
+        ]
+    elif kind == "cn_fund":
+        candidates = [
+            (RAW_DIR / "ricequant" / "cn_fund_instrument" / "snapshot.parquet", "order_book_id", "symbol"),
+            (RAW_DIR / "gild" / "cn_fund_basicinfo" / "all.parquet", "secu_code", "secu_abbr"),
+        ]
+    elif kind == "cn_bond_convert":
+        candidates = [
+            (RAW_DIR / "ricequant" / "cn_cb_instrument" / "snapshot.parquet", "order_book_id", "symbol"),
+        ]
+
+    import pyarrow.parquet as pqlib
+    for path, code_col, label_col in candidates:
+        if not path.exists():
+            continue
+        try:
+            # 列存在性预检, 跨 source 列名不一致时静默跳过
+            schema_cols = set(pqlib.read_schema(str(path)).names)
+            if code_col not in schema_cols or label_col not in schema_cols:
+                continue
+            df = pd.read_parquet(str(path), columns=[code_col, label_col])
+            for code, label in zip(df[code_col].astype(str), df[label_col].astype(str)):
+                if code and code != "nan" and label and label != "nan" and code not in table:
+                    table[code] = label
+        except Exception:
+            continue
+
+    _LABEL_CACHE[kind] = table
+    return table
+
+
+def _infer_label_kind(matrix_name: str) -> str | None:
+    """从 matrix 命名推断 instrument 类型. 名字一般是 <source>_<region>_<asset>_..."""
+    lname = matrix_name.lower()
+    # 顺序敏感: bond_convert 优先于 cn_bond, fund 优先于 cn_eq_stock 否则 fund 会被吃掉
+    if "_cn_bond_convert" in lname or "_cn_bond_cb" in lname:
+        return "cn_bond_convert"
+    if "_cn_cm_fut" in lname or "_cn_cmft_" in lname:
+        return "cn_cm_fut"
+    if "_cn_eq_index" in lname or "_cn_fi_index" in lname:
+        return "cn_eq_index"
+    if "_cn_fund" in lname:
+        return "cn_fund"
+    if "_cn_eq_stock" in lname:
+        return "cn_eq_stock"
+    return None
+
+
 @router.get("/matrix/{name}/columns")
 async def matrix_columns(name: str, q: str = "", limit: int = Query(_PREVIEW_DISTINCT_LIMIT, ge=1, le=20000)):
-    """枚举 matrix 列 (asset 代码 / 字段名); 支持前缀模糊."""
+    """枚举 matrix 列 (asset 代码 / 字段名); 支持前缀模糊; 附带中文 label (若可推断)."""
     import pyarrow.parquet as pqlib
     pq_path = MATRIX_DIR / f"{name}.parquet"
     if not pq_path.exists():
@@ -642,11 +721,34 @@ async def matrix_columns(name: str, q: str = "", limit: int = Query(_PREVIEW_DIS
     except Exception:
         pass
     data_cols = [c for c in all_cols if c not in index_cols and not c.startswith("__")]
+
+    # 中文 label 解析
+    kind = _infer_label_kind(name)
+    label_dict = _load_label_dict(kind) if kind else {}
+
+    def _label(code: str) -> str:
+        if not label_dict:
+            return ""
+        # 直接命中
+        if code in label_dict:
+            return label_dict[code]
+        # 去掉 .SZ/.SH 后缀再试 (gild basicinfo 的 secu_code 不带后缀)
+        stripped = code.split(".")[0]
+        return label_dict.get(stripped, "")
+
     if q:
         ql = q.lower()
-        data_cols = [c for c in data_cols if ql in c.lower()]
+        # 同时按 code 和 label 模糊匹配
+        data_cols = [c for c in data_cols if ql in c.lower() or (label_dict and ql in _label(c).lower())]
     truncated = len(data_cols) > limit
-    return {"items": data_cols[:limit], "total": len(data_cols), "truncated": truncated, "index_cols": sorted(index_cols)}
+    items = [{"code": c, "label": _label(c) or c} for c in data_cols[:limit]]
+    return {
+        "items": items,
+        "total": len(data_cols),
+        "truncated": truncated,
+        "index_cols": sorted(index_cols),
+        "label_kind": kind or "",
+    }
 
 
 @router.get("/matrix/{name}/series")

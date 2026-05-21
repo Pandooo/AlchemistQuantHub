@@ -34,11 +34,18 @@ interface SeriesResp {
   col?: string;
   x_name?: string;
 }
-interface MatrixColsResp { items: string[]; total: number; truncated: boolean; index_cols: string[] }
+interface MatrixColumnItem { code: string; label: string }
+interface MatrixColsResp { items: MatrixColumnItem[]; total: number; truncated: boolean; index_cols: string[]; label_kind: string }
 
+/** Select 下拉 / 浮层等 popup 元素的统一 zIndex — 必须高于 antd Drawer (默认 1000)
+ *  + 预览面板自身 (1100), 否则会被遮挡 */
+const POPUP_Z = 1500;
+
+/** 图表 viz: legend 浮动到 rangeSelector 同一行 (顶部右侧), 节省纵向空间 */
 const VIZ_CODE = `
 return {
-  title: { text: result.title || '' },
+  title: { text: result.title || '', margin: 0, style: { fontSize: '12px' } },
+  chart: { spacingTop: 4, marginTop: 36 },
   series: [{
     type: 'line',
     name: result.seriesName || 'value',
@@ -47,6 +54,26 @@ return {
   }],
   xAxis: { type: 'datetime' },
   yAxis: { title: { text: '' }, opposite: false },
+  legend: {
+    enabled: true,
+    floating: true,
+    align: 'right',
+    verticalAlign: 'top',
+    layout: 'horizontal',
+    x: -8,
+    y: -4,
+    backgroundColor: 'rgba(255,255,255,0.6)',
+    itemStyle: { fontSize: '11px' },
+    padding: 2,
+    margin: 0,
+  },
+  rangeSelector: {
+    inputEnabled: false,
+    buttonPosition: { align: 'left', y: 0 },
+    y: 0,
+    height: 24,
+  },
+  navigator: { enabled: true, height: 22, margin: 6 },
 };
 `;
 
@@ -126,14 +153,17 @@ const RawDatasetPreview: React.FC<{ source: string; dataset: string }> = ({ sour
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 10 }}>
           <FieldRow label="T (时间轴)">
             <Select size="small" value={tCol} onChange={setTCol} style={{ width: '100%' }}
+                    popupStyle={{ zIndex: POPUP_Z }}
                     options={[...schema.time_candidates, ...schema.key_candidates].map((c) => ({ value: c, label: c }))} />
           </FieldRow>
           <FieldRow label="V (数值列)">
             <Select size="small" value={vCol} onChange={setVCol} style={{ width: '100%' }}
+                    popupStyle={{ zIndex: POPUP_Z }}
                     options={schema.value_candidates.map((c) => ({ value: c, label: c }))} />
           </FieldRow>
           <FieldRow label="O 列 (主筛选)">
             <Select size="small" value={oCol} onChange={(v) => { setOCol(v); setOVal(''); }} style={{ width: '100%' }}
+                    popupStyle={{ zIndex: POPUP_Z }}
                     options={schema.key_candidates.map((c) => ({ value: c, label: c }))} />
           </FieldRow>
           <FieldRow label="O 值">
@@ -144,6 +174,7 @@ const RawDatasetPreview: React.FC<{ source: string; dataset: string }> = ({ sour
               showSearch
               placeholder={oLoading ? '加载...' : `选择 ${oCol}`}
               style={{ width: '100%' }}
+              popupStyle={{ zIndex: POPUP_Z }}
               options={(oOptions?.items || []).map((v) => ({ value: v, label: v }))}
               notFoundContent={oLoading ? <Spin size="small" /> : '无候选'}
               optionFilterProp="label"
@@ -157,6 +188,7 @@ const RawDatasetPreview: React.FC<{ source: string; dataset: string }> = ({ sour
               value={iCol}
               onChange={(v) => { setICol(v); setIVal(undefined); }}
               style={{ width: '100%' }}
+              popupStyle={{ zIndex: POPUP_Z }}
               placeholder="不限"
               options={schema.key_candidates.filter((c) => c !== oCol).map((c) => ({ value: c, label: c }))}
             />
@@ -171,6 +203,7 @@ const RawDatasetPreview: React.FC<{ source: string; dataset: string }> = ({ sour
                 showSearch
                 placeholder={iLoading ? '加载...' : `选择 ${iCol}`}
                 style={{ width: '100%' }}
+                popupStyle={{ zIndex: POPUP_Z }}
                 options={(iOptions?.items || []).map((v) => ({ value: v, label: v }))}
                 optionFilterProp="label"
               />
@@ -219,7 +252,7 @@ const MatrixPreview: React.FC<{ name: string }> = ({ name }) => {
 
   useEffect(() => {
     if (cols && cols.items.length > 0 && !col) {
-      setCol(cols.items[0]);
+      setCol(cols.items[0].code);
     }
   }, [cols, col]);
 
@@ -231,16 +264,25 @@ const MatrixPreview: React.FC<{ name: string }> = ({ name }) => {
     enabled: !!col,
   });
 
+  // 当前选中列的中文 label (如果存在)
+  const colLabel = useMemo(() => {
+    const hit = cols?.items.find((it) => it.code === col);
+    return hit?.label && hit.label !== hit.code ? hit.label : '';
+  }, [cols, col]);
+
   const result = useMemo(() => {
     if (!series) return null;
-    return { title: `${name} · ${col}`, seriesName: col, points: series.points };
-  }, [series, name, col]);
+    const display = colLabel ? `${col} ${colLabel}` : col;
+    return { title: `${name} · ${display}`, seriesName: display, points: series.points };
+  }, [series, name, col, colLabel]);
 
   return (
     <div style={{ display: 'flex', height: '100%', overflow: 'hidden' }}>
       {/* 左：控件 */}
       <div style={{ width: 280, minWidth: 280, padding: 12, borderRight: '1px solid var(--line)', overflow: 'auto', background: 'var(--bg-sidebar)' }}>
-        <Text strong style={{ fontSize: 12, color: 'var(--muted)' }}>列选择 (column)</Text>
+        <Text strong style={{ fontSize: 12, color: 'var(--muted)' }}>
+          列选择 {cols?.label_kind && <Tag style={{ fontSize: 9, marginLeft: 4 }} color="cyan">{cols.label_kind}</Tag>}
+        </Text>
         <div style={{ marginTop: 10 }}>
           <Select
             size="small"
@@ -250,8 +292,21 @@ const MatrixPreview: React.FC<{ name: string }> = ({ name }) => {
             onSearch={setSearchQ}
             filterOption={false}
             style={{ width: '100%' }}
-            placeholder={colsLoading ? '加载...' : '搜索列名'}
-            options={(cols?.items || []).map((c) => ({ value: c, label: c }))}
+            popupStyle={{ zIndex: POPUP_Z }}
+            placeholder={colsLoading ? '加载...' : '搜索代码 / 中文名'}
+            options={(cols?.items || []).map((it) => ({
+              value: it.code,
+              // antd Select 的 label 字段同时作为搜索过滤源 (虽然这里 filterOption=false, 走后端搜索)
+              // 用 React Node 排版: 主代码 + 灰色中文 (若有)
+              label: (
+                <span>
+                  <span style={{ fontFamily: 'var(--font-mono)' }}>{it.code}</span>
+                  {it.label && it.label !== it.code && (
+                    <span style={{ marginLeft: 6, color: 'var(--muted)' }}>{it.label}</span>
+                  )}
+                </span>
+              ),
+            }))}
             notFoundContent={colsLoading ? <Spin size="small" /> : '无匹配'}
           />
           {cols?.truncated && (
@@ -260,12 +315,13 @@ const MatrixPreview: React.FC<{ name: string }> = ({ name }) => {
             </Text>
           )}
         </div>
-        <div style={{ marginTop: 12, display: 'flex', gap: 6 }}>
+        <div style={{ marginTop: 12, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           <Button size="small" icon={<ReloadOutlined />} onClick={() => refetch()} disabled={!col} loading={isFetching}>
             刷新
           </Button>
           {series && <Tag style={{ fontSize: 10 }}>{series.count}/{series.total ?? series.count} pts</Tag>}
           {series?.x_name && <Tag style={{ fontSize: 10 }} color="blue">x={series.x_name}</Tag>}
+          {colLabel && <Tag style={{ fontSize: 10 }} color="purple">{colLabel}</Tag>}
         </div>
         <Tooltip title="matrix 时序读取使用 biz_date 作为 x 轴 (若为 MultiIndex)">
           <Text type="secondary" style={{ fontSize: 10, marginTop: 8, display: 'block' }}>
