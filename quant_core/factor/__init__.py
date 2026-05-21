@@ -36,6 +36,17 @@ from quant_core.factor.templates import (
     render_multi_factor_template,
 )
 from quant_core.factor.ast_extractor import extract_single_factor_class
+from quant_core.factor.meta_sync import (
+    META_KEYS,
+    RelocationPlan,
+    check_factor_code_available,
+    detect_relocation,
+    execute_relocation,
+    extract_meta,
+    plan_relocation,
+    rewrite_class_attrs,
+    sync_meta,
+)
 from quant_core.factor.standard_register import (
     normalize_standard_dependency_spec,
     rebuild_pipeline_registry,
@@ -78,4 +89,14 @@ __all__ = [
     "rebuild_pipeline_registry",
     # AST 拆散
     "extract_single_factor_class",
+    # 元数据同步 (Web/CLI 共用)
+    "META_KEYS",
+    "RelocationPlan",
+    "check_factor_code_available",
+    "detect_relocation",
+    "execute_relocation",
+    "extract_meta",
+    "plan_relocation",
+    "rewrite_class_attrs",
+    "sync_meta",
 ]

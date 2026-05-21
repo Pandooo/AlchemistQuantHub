@@ -11,7 +11,8 @@ const { Text } = Typography;
 
 export interface FactorMeta {
   factor_code: string;
-  name: string;
+  name: string;            // slug, 如 np_ttm_yoy (catalog.yaml)
+  factor_name?: string;    // 中文标签, 如 "净利润TTM同比" (MANIFEST.factor_name)
   category: string;
   style: string;
   version?: string;
@@ -85,7 +86,12 @@ const FactorWorkbench: React.FC = () => {
   const filtered = factors.filter((f) => {
     if (!search) return true;
     const q = search.toLowerCase();
-    return f.factor_code.toLowerCase().includes(q) || f.name.includes(q) || f.style.includes(q);
+    return (
+      f.factor_code.toLowerCase().includes(q)
+      || f.name.includes(q)
+      || (f.factor_name ?? '').toLowerCase().includes(q)
+      || f.style.includes(q)
+    );
   });
 
   const byStyle = filtered.reduce<Record<string, FactorMeta[]>>((acc, f) => {
@@ -148,13 +154,17 @@ const FactorWorkbench: React.FC = () => {
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 4, flex: 1, minWidth: 0 }}>
                         <DataStatusDot status={ds} />
-                        <Text strong style={{ fontSize: 12, fontFamily: 'var(--font-mono)' }} ellipsis>{f.name}</Text>
+                        <Text strong style={{ fontSize: 12 }} ellipsis>
+                          {f.factor_name || f.name}
+                        </Text>
                       </div>
                       <Tag color={STYLE_COLORS[f.style] || 'default'} style={{ fontSize: 10, lineHeight: '16px', padding: '0 4px', margin: 0 }}>
                         {f.style}
                       </Tag>
                     </div>
-                    <Text type="secondary" style={{ fontSize: 11 }}>{f.factor_code} · {f.package_version || 'v1'}</Text>
+                    <Text type="secondary" style={{ fontSize: 11, fontFamily: 'var(--font-mono)' }}>
+                      {f.factor_code} · {f.package_version || 'v1'}
+                    </Text>
                   </div>
                 );
               })}

@@ -13,6 +13,15 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
+# Factor 元数据同步: 主动注册 + 4 处被动注册的统一闭环, 由 quant_core 提供
+from quant_core.factor import (
+    META_KEYS,
+    check_factor_code_available,
+    detect_relocation,
+    extract_meta,
+    sync_meta,
+)
+
 router = APIRouter(tags=["factor"])
 
 
@@ -25,6 +34,8 @@ CATALOG_PATH = STANDARD_DIR / "catalog.yaml"
 RESEARCH_DIR = PROJECT_ROOT / "factor" / "research"
 OPERATORS_DIR = PROJECT_ROOT / "quant_core" / "factor" / "ops" / "operators"
 MATRIX_DIR = PROJECT_ROOT / ".data" / "matrix"
+REGISTRY_PATH = PROJECT_ROOT / "data" / "pipeline" / "sources" / "factor_standard" / "registry.yaml"
+CACHE_ROOT = PROJECT_ROOT / ".data" / "cache" / "factor"
 
 
 def _parse_catalog() -> list[dict]:
@@ -106,9 +117,26 @@ async def index():
 
 @router.get("/catalog")
 async def catalog():
-    """返回 factor/standard/catalog.yaml 的完整因子列表."""
+    """返回 factor/standard/catalog.yaml 的完整因子列表.
+
+    catalog.yaml 自身没有 factor_name (中文) 字段; 这里附加从 MANIFEST.json
+    读出来的 factor_name, 供前端列表显示用 (键值仍是 factor_code).
+    """
+    import json as _json
     factors = _parse_catalog()
-    return {"factors": factors, "total": len(factors)}
+    enriched: list[dict] = []
+    for f in factors:
+        sp = f.get("standard_path", "")
+        factor_name = ""
+        if sp:
+            mp = PROJECT_ROOT / sp / "MANIFEST.json"
+            if mp.exists():
+                try:
+                    factor_name = _json.loads(mp.read_text(encoding="utf-8")).get("factor_name", "") or ""
+                except _json.JSONDecodeError:
+                    factor_name = ""
+        enriched.append({**f, "factor_name": factor_name})
+    return {"factors": enriched, "total": len(enriched)}
 
 
 @router.get("/detail/{factor_code}")
@@ -140,24 +168,179 @@ def _resolve_standard_factor_py(factor_code: str) -> Path:
     return fp
 
 
-@router.post("/detail/{factor_code}/save")
-async def save_detail(factor_code: str, payload: SaveCodePayload):
-    """保存因子代码 — 覆写 standard_path/factor.py.
+# ─────────────────────────────────────────────────────────────────────────
+# Factor 元信息编辑 (form + 脚本 双入口, 共用 quant_core.factor.meta_sync)
+# ─────────────────────────────────────────────────────────────────────────
 
-    注: standard 因子修改后下游 cache 会自动失效 (mtime 变更).
-    用户需自行决定是否触发 backtest/standard 重新审计.
-    """
+
+class FactorMeta(BaseModel):
+    factor_code: str
+    factor_name: str
+    category: str
+    origin: str
+    author: str
+    description: str
+
+
+class FactorMetaPayload(FactorMeta):
+    """form 提交; confirm=True 表示用户已在弹窗确认 rename / 迁移."""
+    confirm: bool = False
+
+
+class SaveCodeConfirmPayload(SaveCodePayload):
+    """脚本提交; confirm=True 同上."""
+    confirm: bool = False
+
+
+def _validate_meta(meta: dict[str, str]) -> None:
+    for k in ("factor_code", "factor_name", "category"):
+        if not meta.get(k, "").strip():
+            raise HTTPException(status_code=400, detail=f"{k} 不能为空")
+
+
+def _handle_value_error(e: ValueError) -> "HTTPException":
+    """sync_meta 抛 ValueError = factor_code 唯一性冲突 / 重写语法错."""
+    msg = str(e)
+    if "已被占用" in msg or "conflicts" in msg:
+        return HTTPException(status_code=409, detail=msg)
+    return HTTPException(status_code=400, detail=msg)
+
+
+@router.get("/detail/{factor_code}/meta", response_model=FactorMeta)
+async def get_factor_meta(factor_code: str):
+    """读取 standard factor.py 的 class Factor 6 字段 (form 编辑面板的初始值)."""
     fp = _resolve_standard_factor_py(factor_code)
-    if not fp.parent.exists():
-        raise HTTPException(status_code=404, detail=f"factor dir missing: {fp.parent}")
-    fp.write_text(payload.code, encoding="utf-8")
+    if not fp.exists():
+        raise HTTPException(status_code=404, detail="factor.py not found")
+    return FactorMeta(**extract_meta(fp))
+
+
+@router.post("/detail/{factor_code}/meta")
+async def save_factor_meta(factor_code: str, payload: FactorMetaPayload):
+    """Form 同步入口 — 5 处注册自动同步; 触发 rename / category move 时需 confirm=true.
+
+    流程:
+      1. 字段必填校验
+      2. quant_core.sync_meta(allow_relocate=payload.confirm):
+         - 涉及目录搬迁但 confirm=false → 返回 {ok:false, needs_confirmation, plan} (不落盘)
+         - 否则: 唯一性预检 + factor.py 重写 + MANIFEST/catalog/registry/cache 同步 + 必要时 git mv
+      3. 返回详细 sync 报告
+    """
+    meta = payload.model_dump(exclude={"confirm"})
+    _validate_meta(meta)
+    try:
+        report = sync_meta(
+            factor_code,
+            meta,
+            rewrite_factor_py=True,
+            allow_relocate=payload.confirm,
+        )
+    except ValueError as e:
+        raise _handle_value_error(e) from e
+    except (KeyError, FileNotFoundError, FileExistsError) as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    # sync_meta 返回的 ok=False 表示 needs_confirmation, 透传给前端
+    return {"meta": meta, **report}
+
+
+@router.post("/detail/{factor_code}/save")
+async def save_detail(factor_code: str, payload: SaveCodeConfirmPayload):
+    """脚本同步入口 — 保存 factor.py, 反向同步 4 处被动注册.
+
+    流程:
+      1. AST 语法校验
+      2. 从新代码抽 meta + 必填校验
+      3. dry-run: 触发 rename / category move 但 confirm=false → 返回 needs_confirmation, 不写盘
+      4. 否则:
+         a. quant_core.sync_meta(rewrite_factor_py=False, allow_relocate=confirm)
+            — 含唯一性预检 + MANIFEST/catalog/registry/cache 更新 + 必要时 git mv 目录
+         b. 把 payload.code 写入新路径 (relocation 后的 factor.py)
+    """
+    # 1. 语法校验
+    try:
+        ast.parse(payload.code)
+    except SyntaxError as e:
+        raise HTTPException(status_code=400, detail=f"factor.py 语法错误: {e}")
+
+    # 2. 抽 meta
+    src_meta = extract_meta_from_source(payload.code)
+    _validate_meta(src_meta)
+
+    # 3+4. sync (含 dry-run 协议) — rewrite_factor_py=False, 由 caller 之后写 payload.code
+    try:
+        report = sync_meta(
+            factor_code,
+            src_meta,
+            rewrite_factor_py=False,
+            allow_relocate=payload.confirm,
+        )
+    except ValueError as e:
+        raise _handle_value_error(e) from e
+    except (KeyError, FileNotFoundError, FileExistsError) as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+    if not report.get("ok", True):
+        # 需 confirm, 不写代码
+        return {"meta": src_meta, **report}
+
+    # 5. 把 payload.code 写到当前 factor.py 路径 (relocation 之后 catalog 已更新)
+    final_fp = _resolve_standard_factor_py(src_meta["factor_code"])
+    final_fp.write_text(payload.code, encoding="utf-8")
     return {
         "ok": True,
-        "factor_code": factor_code,
-        "path": str(fp.relative_to(PROJECT_ROOT)),
+        "factor_code": src_meta["factor_code"],
+        "path": str(final_fp.relative_to(PROJECT_ROOT)),
         "bytes": len(payload.code.encode("utf-8")),
-        "mtime": datetime.fromtimestamp(fp.stat().st_mtime).isoformat(timespec="seconds"),
+        "mtime": datetime.fromtimestamp(final_fp.stat().st_mtime).isoformat(timespec="seconds"),
+        "meta": src_meta,
+        "sync": report,
     }
+
+
+def extract_meta_from_source(src: str) -> dict[str, str]:
+    """轻量包装: 从纯文本 src 抽 meta (quant_core.extract_meta 接 Path, 这里接 str)."""
+    import tempfile, os
+    fd, tmp = tempfile.mkstemp(suffix=".py", text=True)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(src)
+        return extract_meta(tmp)
+    finally:
+        try: os.unlink(tmp)
+        except OSError: pass
+
+
+@router.get("/check-code")
+async def check_code(new_code: str, current: str = ""):
+    """factor_code 唯一性预检.
+
+    Args:
+      new_code: 候选 factor_code
+      current: 当前正在编辑的 factor_code (排除自身)
+    """
+    if not new_code.strip():
+        raise HTTPException(status_code=400, detail="new_code 不能为空")
+    exclude = None
+    if current:
+        try:
+            exclude = _resolve_standard_factor_py(current)
+        except HTTPException:
+            exclude = None
+    return check_factor_code_available(new_code, exclude_path=exclude)
+
+
+@router.post("/detail/{factor_code}/preview-relocation")
+async def preview_relocation(factor_code: str, payload: FactorMeta):
+    """前端在编辑时预览是否触发目录搬迁 (不写盘)."""
+    meta = payload.model_dump()
+    _validate_meta(meta)
+    try:
+        plan = detect_relocation(factor_code, meta)
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    if plan is None:
+        return {"needs_relocation": False}
+    return {"needs_relocation": True, "plan": plan.to_dict()}
 
 
 @router.get("/topology")
