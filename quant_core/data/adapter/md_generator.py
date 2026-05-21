@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -86,6 +87,19 @@ class MatrixMd:
         alt = self.alternatives
 
         s = f"# {self.matrix_name}\n\n"
+
+        # ── > 上游: wiki-link header (web group 锚 / Obsidian graph 链接)
+        upstream_links: list[str] = []
+        raw_path = (ru.raw_path or "").strip()
+        m = re.match(r"\.data/raw/([^/]+)/([^/]+)/?", raw_path)
+        if m:
+            src_name, ds_name = m.group(1), m.group(2)
+            upstream_links.append(f"[[raw/{src_name}/{ds_name}/README|{ds_name}]]")
+        # 派生 matrix 可通过 ru.extract_snippet 之外的字段传 matrix_upstream
+        # (当前 dataclass 没有此字段, 用户可在 render 后手动补; 这里仅支持 raw 上游)
+        if upstream_links:
+            s += f"> 上游: {' · '.join(upstream_links)}\n\n"
+
         s += "## 1. 来源信息\n"
         s += f"- matrix 来源: {si.matrix_source}\n"
         s += f"- 数据变形描述: {si.transform_desc}\n"

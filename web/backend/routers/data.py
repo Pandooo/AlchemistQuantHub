@@ -51,18 +51,24 @@ def _parse_matrix_md(md_path: Path) -> dict:
         return info
     text = md_path.read_text(encoding="utf-8")
 
-    # ── new wiki-link 上游 → raw_path + source
-    m = re.search(r"\[\[raw/([^/]+)/([^/|\]]+)", text)
+    # ── 仅在 `> 上游:` 这一行内扫 wiki-link, 避免 §4 alternatives 的
+    #    `[[matrix/...]]` 被误识别为真正的 matrix→matrix 上游, 导致 web 拓扑分层错位
+    info["matrix_upstream"] = []
+    upstream_line_match = re.search(r"^>\s*上游[:：]\s*(.+)$", text, re.MULTILINE)
+    upstream_line = upstream_line_match.group(1) if upstream_line_match else ""
+
+    # raw_path + source 只从 `> 上游:` 行的 [[raw/<source>/<dataset>/README]] 提取
+    m = re.search(r"\[\[raw/([^/]+)/([^/|\]]+)", upstream_line) if upstream_line else None
     if m:
         info["source"] = m.group(1)
         info["raw_path"] = f".data/raw/{m.group(1)}/{m.group(2)}/"
 
-    # ── matrix→matrix 上游 (derived 类 matrix 的 `> 上游: 同 [[matrix/<name>|alias]]`)
-    info["matrix_upstream"] = []
-    for mm in re.finditer(r"\[\[matrix/([^|\]]+)", text):
-        upstream = mm.group(1).strip()
-        if upstream and upstream not in info["matrix_upstream"]:
-            info["matrix_upstream"].append(upstream)
+    # matrix→matrix 上游 也只从 `> 上游:` 行的 [[matrix/<name>]] 提取
+    if upstream_line:
+        for mm in re.finditer(r"\[\[matrix/([^|\]]+)", upstream_line):
+            upstream = mm.group(1).strip()
+            if upstream and upstream not in info["matrix_upstream"]:
+                info["matrix_upstream"].append(upstream)
 
     # ── new bold 来源
     m = re.search(r"\*\*来源\*\*[:：]\s*(\S+)", text)
