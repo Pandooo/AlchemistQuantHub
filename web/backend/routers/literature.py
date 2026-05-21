@@ -147,8 +147,15 @@ async def research(
     strategy_type: str = Query("", description="filter by strategy_type"),
     institution: str = Query("", description="filter by institution"),
 ):
-    """Return enriched research pool literature items."""
-    items = _load_research_pool()
+    """Return enriched research pool literature items.
+
+    已复现 (factor_match or strategy_match) 的报告在 web 端不再展示, 也不参与搜索/筛选.
+    判断完全基于 factor/research 与 strategy/research 目录的扫描结果, 不修改池子或 catalog.
+    """
+    items = [
+        it for it in _load_research_pool()
+        if not (it["factor_match"] or it["strategy_match"])
+    ]
 
     if q:
         ql = q.lower()
@@ -188,8 +195,14 @@ async def stats():
 
 @router.get("/filters")
 async def filters():
-    """Return available filter options (institutions, strategy_types)."""
-    items = _load_research_pool()
+    """Return available filter options (institutions, strategy_types).
+
+    与 /research 一致, 已复现报告不参与筛选选项的归集.
+    """
+    items = [
+        it for it in _load_research_pool()
+        if not (it["factor_match"] or it["strategy_match"])
+    ]
     institutions = sorted({it["institution"] for it in items if it["institution"]})
     strategy_types = sorted({it["strategy_type"] for it in items if it["strategy_type"]})
     return {"institutions": institutions, "strategy_types": strategy_types}
