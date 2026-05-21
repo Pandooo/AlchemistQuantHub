@@ -34,7 +34,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Callable
 
 import pandas as pd
 
@@ -171,8 +171,48 @@ class Dependency:
 
 
 @dataclass(frozen=True)
+class Mask:
+    """因子计算前的 dependency 数据过滤器 (★ "left-join right 项": 不改 dependency 的
+    index / columns 结构, 仅把命中规则的 (date, symbol) 位置改 NaN, calc 对此无感知).
+
+    生效位点: execute_factor 在 _build_window_data 之后、calc 之前注入. mask 字段本身
+    不会出现在 calc 接收的 data dict 里 — 它只是过滤器.
+
+    Attributes:
+        field: mask matrix 名 (与 Dependency.field 同一命名空间; 走 MatrixAdapter 加载,
+            复用双 index PIT / sparse_ffill / 日历对齐路径).
+        rule: 把 mask 矩阵转换为 bool 掩码的规则:
+            - str method: "eq" / "ne" / "gt" / "lt" / "ge" / "le" / "isin" / "notna" / "isna"
+              语义统一为 "True → 该 (date,symbol) 在 dep 中被 NaN 化".
+              例: rule="eq", value=1 → 当 mask[T,s]==1 时, dep[T,s] 改 NaN.
+            - Callable[[pd.DataFrame], pd.DataFrame]: 接收 mask 字段的 (window×symbols)
+              切片 DataFrame, 返回同形状 bool DataFrame (True = mask 掉).
+        value: rule 为 scalar method (eq/ne/gt/lt/ge/le) 时的比较值;
+            rule="isin" 时为 list/tuple/set; rule="notna"/"isna" / Callable 时忽略.
+        applies_to: 限定 mask 作用的 Dependency.field 集合; 空 tuple () = 全局 (默认),
+            即对 BaseFactor.dependencies 中所有字段生效 (mask 字段自身永远不被 mask).
+        name: 调试用名称, 默认取 field; 出现在错误信息和日志中.
+
+    作用窗口: mask 按 dep 的同 dates 窗口对齐 — Dependency.window=w 时, mask 也切到
+    [T-w+1, T] 窗口, 同 (date, symbol) 位置 NaN 化 dep. T-5 当天 ST 仅 mask 当天的
+    window 切片, 不影响 T-4..T (NaN 在 calc 内的 pct_change/rank 等会自然传播).
+
+    与 PostProcess 的区分:
+        - Mask 作用在 calc 输入 (二维 T×symbols DataFrame), 防脏数据进入计算.
+        - PostProcess 作用在 calc 输出 (一维截面 Series), 调整因子值分布.
+        - 二者职责正交, 可叠加.
+    """
+    field: str
+    rule: str | Callable[[pd.DataFrame], pd.DataFrame]
+    value: Any = None
+    applies_to: tuple[str, ...] = ()
+    name: str = ""
+
+
+@dataclass(frozen=True)
 class FactorDefinition:
     dependencies: tuple[Dependency, ...]
+    masks: tuple[Mask, ...] = ()
 
 
 class BaseFactor:
@@ -189,6 +229,11 @@ class BaseFactor:
     # 取值: 'research_replication' / 'matrix_derived' / 'self_built'.
     origin: str = "matrix_derived"
     dependencies: tuple[Dependency | str, ...] = ()
+    # ★ Mask 过滤器 (因子作者声明, execute_factor 在 calc 前注入).
+    # 把 ST / 停牌 / 涨跌停 等 (date, symbol) 在 dep 数据中 NaN 化, calc 内对此无感知.
+    # 默认 () = 不做 mask. mask 字段本身不出现在 calc 接收的 data dict 里.
+    # 详见 Mask dataclass 文档.
+    masks: tuple[Mask, ...] = ()
     # ★ 后处理管线 (因子作者声明, FactorRunner 按 index 顺序执行).
     # calc() 只算原始因子值; 后处理 (winsorize / neutralize / standardize) 在此声明.
     # 空 tuple = 不做后处理 (FactorRunner 直接用 calc 输出).
@@ -220,7 +265,8 @@ class BaseFactor:
                 normalized.append(item)
             else:
                 normalized.append(Dependency(field=str(item), window=1))
-        return FactorDefinition(dependencies=tuple(normalized))
+        masks = tuple(cls.masks) if cls.masks else ()
+        return FactorDefinition(dependencies=tuple(normalized), masks=masks)
 
     def calc(self, data: Any, *, data_meta: dict[str, FieldMeta] | None = None) -> Any:
         raise NotImplementedError(
