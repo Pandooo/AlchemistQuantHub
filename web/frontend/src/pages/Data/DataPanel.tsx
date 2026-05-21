@@ -11,7 +11,7 @@ import OverviewCards, { useOverviewQuery } from './_components/OverviewCards';
 import {
   type MatrixItem, type CacheFactorItem, type RawSourceItem, type RawDataset,
   SOURCE_LABELS,
-} from './_components/types';
+} from '../../components/shared/DataTopology/types';
 
 const { Text } = Typography;
 
