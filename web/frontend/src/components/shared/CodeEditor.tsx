@@ -44,11 +44,14 @@ export interface CodeEditorProps {
   emptyHint?: string;
   /** 整体加载态 (在 code 拉取期间, 父组件传 true 显示 Spin) */
   loading?: boolean;
+  /** header 与 编辑框之间的额外插槽 (eg. Run 进度条); 非空时占一行 */
+  progressSlot?: ReactNode;
 }
 
 const CodeEditor: React.FC<CodeEditorProps> = ({
   code, editorKey, language = 'python',
   title, rightExtra, onSave, readOnly = false, emptyHint, loading = false,
+  progressSlot,
 }) => {
   const themeName = useThemeStore((s) => s.theme);
   const monacoTheme = MONACO_THEMES[themeName] || 'vs-dark';
@@ -118,6 +121,8 @@ const CodeEditor: React.FC<CodeEditorProps> = ({
           {rightExtra}
         </div>
       </div>
+
+      {progressSlot}
 
       <div style={{ flex: 1, minHeight: 0 }}>
         {loading ? (

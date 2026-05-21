@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import sys
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -33,6 +34,19 @@ import pandas as pd
 import yaml
 
 logger = logging.getLogger(__name__)
+
+
+# Web Run 按钮触发的 pipeline 进度埋点 — 通过 env AQH_RUN_ID 单向透传, 不修改主流程签名.
+# 缺 env 或模块不可用时静默, 保持本管线在 CLI / cron 场景的纯净.
+def _emit_progress(step_key: str, message: str = "", *, payload: dict | None = None, increment: int = 1) -> None:
+    run_id = os.environ.get("AQH_RUN_ID")
+    if not run_id:
+        return
+    try:
+        from quant_core.runtime import checkpoint
+        checkpoint(run_id, step_key, message=message, payload=payload or {}, increment=increment)
+    except Exception:  # noqa: BLE001 — 进度上报失败不应影响主流程
+        pass
 
 _DIR = Path(__file__).resolve().parent
 _REGISTRY_PATH = _DIR / "registry.yaml"
@@ -545,6 +559,7 @@ class FactorStandardPipeline:
 
         Returns: {"status": "done"|"skipped"|"failed", "cache_dir": str, "shape": [..], "ic": {..}}
         """
+        _emit_progress("init_factor:start", f"init_factor {factor_code}", payload={"factor_code": factor_code})
         entry = self._find_entry(factor_code)
         if entry is None:
             return {"status": "failed", "error": f"factor_code={factor_code!r} 不在 registry.yaml"}
@@ -552,6 +567,7 @@ class FactorStandardPipeline:
         # ★ 2026-05-12: 跨因子 DAG 检测 (防 A→B→A 环)
         try:
             self.assert_no_cross_factor_cycle()
+            _emit_progress("init_factor:dag_ok", "跨因子 DAG 检测通过")
         except Exception as e:
             return {"status": "failed", "error": f"跨因子 DAG 环检测失败: {e}"}
 
@@ -571,6 +587,8 @@ class FactorStandardPipeline:
         from quant_core.factor.runner import make_loader
 
         classes = load_factor_classes(str(factor_py))
+        _emit_progress("init_factor:classes_loaded",
+                       f"加载 {len(classes)} 个 Factor 类", payload={"count": len(classes)})
         runner = FactorRunner()
         # ★ standard 模式 loader: 自动识别 factor_code (从 standard catalog) vs matrix 名
         # 避免 default loader 把 factor_code 当 matrix 名导致 FileNotFoundError
@@ -594,6 +612,10 @@ class FactorStandardPipeline:
                     )
                 # time_strategy == "spec" 走下面 spec_md_path fallback
             logger.info(f"[init_factor] 跑 {cls.factor_code} ({cls.__name__}) — {run_start} ~ {run_end}")
+            _emit_progress("init_factor:class_start",
+                           f"跑 {cls.factor_code} ({run_start} ~ {run_end})",
+                           payload={"class": cls.__name__, "factor_code": cls.factor_code,
+                                    "start": str(run_start), "end": str(run_end)})
             result = runner.run(
                 factor=cls,
                 start=run_start,
@@ -613,6 +635,10 @@ class FactorStandardPipeline:
             cls_cache_dir = cache_dir if len(classes) == 1 else cache_dir / cls.factor_code
             cls_cache_dir.mkdir(parents=True, exist_ok=True)
             self._write_cache_artifacts(result, cls_cache_dir, cls, entry, merge=merge)
+            _emit_progress("init_factor:class_done",
+                           f"{cls.factor_code} 完成 (shape={list(result.factor_values.shape)})",
+                           payload={"factor_code": cls.factor_code,
+                                    "shape": list(result.factor_values.shape)})
             all_results[cls.factor_code] = {
                 "shape": list(result.factor_values.shape),
                 "ic": {h: float(result.ic.get(h, {}).get("ic_mean") or float("nan"))
@@ -630,6 +656,8 @@ class FactorStandardPipeline:
             max(run_ends) if run_ends else end,
             mode="update" if merge else "init",
         )
+        _emit_progress("init_factor:cache_registry_written",
+                       f"_registry.json 写入完成", payload={"cache_dir": str(cache_dir)})
         return {"status": "done", "cache_dir": str(cache_dir), "factors": all_results}
 
     def update_factor(self, factor_code: str) -> dict:

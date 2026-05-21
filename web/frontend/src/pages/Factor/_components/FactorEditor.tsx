@@ -14,9 +14,12 @@
  *  - 协议: 后端默认 confirm=false, 触发上述场景时返回 needs_confirmation + plan, 不落盘;
  *    用户在弹窗里确认 → 重发 confirm=true 才真正执行
  */
-import React, { useEffect, useState } from 'react';
-import { Typography, Tag, Form, Input, Select, Button, Spin, Modal, message } from 'antd';
-import { SaveOutlined, ReloadOutlined, ExclamationCircleFilled } from '@ant-design/icons';
+import React, { useEffect, useRef, useState } from 'react';
+import { Typography, Tag, Form, Input, Select, Button, Spin, Modal, Progress, Tooltip, Space, message } from 'antd';
+import {
+  SaveOutlined, ReloadOutlined, ExclamationCircleFilled,
+  PlayCircleOutlined, StopOutlined,
+} from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, ApiError } from '../../../api/client';
 import CodeEditor from '../../../components/shared/CodeEditor';
@@ -41,6 +44,39 @@ interface FactorMeta {
   origin: string;
   author: string;
   description: string;
+}
+
+interface RunProgressEvent {
+  ts: string;
+  step_key: string;
+  message: string;
+  payload: Record<string, unknown>;
+}
+
+interface RunProgressState {
+  run_id: string;
+  label: string;
+  status: 'running' | 'done' | 'failed' | 'cancelled' | string;
+  started_at: string;
+  finished_at?: string;
+  expected_steps: number;
+  steps_done: number;
+  last_message: string;
+  context: Record<string, unknown>;
+  events: RunProgressEvent[];
+}
+
+interface RunDispatchResponse {
+  ok: boolean;
+  run_id: string;
+  task_id: string;
+  session_id: string;
+  pid: number;
+  worktree: string;
+  branch: string;
+  log_file: string;
+  expected_steps: number;
+  topology_preview: string;
 }
 
 interface RelocationPlan {
@@ -166,6 +202,31 @@ const FactorEditor: React.FC<Props> = ({ factor }) => {
   const [formDirty, setFormDirty] = useState(false);
   const [savingMeta, setSavingMeta] = useState(false);
 
+  // ── Run 状态 ──
+  const [runId, setRunId] = useState<string>('');
+  const [runMeta, setRunMeta] = useState<{
+    session_id: string;
+    worktree: string;
+    expected_steps: number;
+  } | null>(null);
+  const pollRef = useRef<number | null>(null);
+
+  const { data: runState } = useQuery({
+    queryKey: ['factor-run-progress', runId],
+    queryFn: () => apiFetch<RunProgressState>(`/factor/run-progress/${runId}`),
+    enabled: !!runId,
+    refetchInterval: (q) => {
+      const s = q.state.data?.status;
+      return s === 'running' ? 2000 : false;
+    },
+  });
+
+  useEffect(() => {
+    return () => {
+      if (pollRef.current) window.clearInterval(pollRef.current);
+    };
+  }, []);
+
   useEffect(() => {
     if (serverMeta) {
       form.setFieldsValue(serverMeta);
@@ -263,9 +324,59 @@ const FactorEditor: React.FC<Props> = ({ factor }) => {
     setFormDirty(false);
   };
 
+  const handleRun = async () => {
+    if (runState?.status === 'running') {
+      Modal.info({
+        title: '已有 run 在跑',
+        content: <Text>请等它完成, 或在 Claude Code app 中 /resume 接管处理.</Text>,
+      });
+      return;
+    }
+    try {
+      const res = await apiFetch<RunDispatchResponse>(
+        `/factor/detail/${factor.name}/run`,
+        { method: 'POST', body: JSON.stringify({ model: 'sonnet' }) },
+      );
+      setRunId(res.run_id);
+      setRunMeta({
+        session_id: res.session_id,
+        worktree: res.worktree,
+        expected_steps: res.expected_steps,
+      });
+      Modal.success({
+        title: '因子全链路 run 已派发',
+        width: 580,
+        content: (
+          <div style={{ fontSize: 13, lineHeight: 1.7 }}>
+            <p>Claude Code (sonnet) 已在独立 worktree 启动, 进度通过 AQH_RUN_ID 持续回传到 Web.</p>
+            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 12, background: 'var(--surface-subtle)', padding: 10, borderRadius: 6, marginTop: 8 }}>
+              <div>run_id: {res.run_id}</div>
+              <div>session_id: {res.session_id}</div>
+              <div style={{ wordBreak: 'break-all' }}>worktree: {res.worktree}</div>
+            </div>
+            <Text type="secondary" style={{ fontSize: 11 }}>
+              如需接管, 在 Claude Code app 中执行 `claude --resume {res.session_id}`
+            </Text>
+          </div>
+        ),
+      });
+    } catch (e) {
+      const msg = e instanceof ApiError ? e.message : e instanceof Error ? e.message : String(e);
+      message.error(`派发失败: ${msg}`);
+    }
+  };
+
+  const progressPercent = runState
+    ? Math.min(100, Math.round((runState.steps_done / Math.max(1, runState.expected_steps)) * 100))
+    : 0;
+  const progressStatus =
+    runState?.status === 'done' ? 'success' :
+    runState?.status === 'failed' ? 'exception' :
+    runState?.status === 'running' ? 'active' : 'normal';
+
   return (
     <div style={{ display: 'flex', flexDirection: 'row', height: '100%', minHeight: 0 }}>
-      {/* 左: 脚本编辑 */}
+      {/* 左: 脚本编辑 + Run 进度条 */}
       <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
         <CodeEditor
           code={detail?.code ?? ''}
@@ -277,8 +388,59 @@ const FactorEditor: React.FC<Props> = ({ factor }) => {
               <Text type="secondary">{factor.path}/factor.py</Text>
             </>
           }
-          rightExtra={<Tag style={{ fontSize: 11, margin: 0 }}>{factor.style}</Tag>}
+          rightExtra={
+            <Tooltip title={
+              runState?.status === 'running'
+                ? `正在跑 (${runState.steps_done}/${runState.expected_steps})`
+                : 'Run — 派发 claude sonnet session, 推进数据全链路至 10y 至今'
+            }>
+              <Button
+                size="small"
+                type="primary"
+                icon={runState?.status === 'running' ? <StopOutlined /> : <PlayCircleOutlined />}
+                onClick={handleRun}
+                loading={runState?.status === 'running'}
+              >
+                Run
+              </Button>
+            </Tooltip>
+          }
           onSave={handleSaveCode}
+          progressSlot={runState ? (
+            <div style={{
+              padding: '6px 16px 4px',
+              borderBottom: '1px solid var(--line)',
+              background: 'var(--bg-panel)',
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                <Text style={{ fontSize: 11, fontFamily: 'var(--font-mono)' }}>
+                  run {runState.run_id.slice(0, 8)}…
+                </Text>
+                <Text type="secondary" style={{ fontSize: 11 }}>
+                  · {runState.status} · 步骤 {runState.steps_done}/{runState.expected_steps}
+                </Text>
+                {runMeta && (
+                  <Text type="secondary" style={{ fontSize: 11 }}>
+                    · session {runMeta.session_id.slice(0, 8)}…
+                  </Text>
+                )}
+                <Tooltip title="关闭进度条 (任务仍在后台运行)">
+                  <Button size="small" type="text" onClick={() => setRunId('')} style={{ marginLeft: 'auto' }}>×</Button>
+                </Tooltip>
+              </div>
+              <Progress
+                percent={progressPercent}
+                size="small"
+                status={progressStatus as 'success' | 'exception' | 'active' | 'normal'}
+                showInfo
+              />
+              {runState.last_message && (
+                <Text type="secondary" style={{ fontSize: 11 }} ellipsis>
+                  {runState.last_message}
+                </Text>
+              )}
+            </div>
+          ) : null}
         />
       </div>
 
@@ -290,9 +452,33 @@ const FactorEditor: React.FC<Props> = ({ factor }) => {
       }}>
         <div style={{
           padding: '8px 16px', borderBottom: '1px solid var(--line)',
-          display: 'flex', flexDirection: 'column', gap: 2, flexShrink: 0,
+          display: 'flex', flexDirection: 'column', gap: 4, flexShrink: 0,
+          background: 'var(--bg-panel)',
         }}>
-          <Text strong style={{ fontSize: 13 }}>基础信息</Text>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Text strong style={{ fontSize: 13 }}>基础信息</Text>
+            {formDirty && <Tag color="orange" style={{ fontSize: 10, margin: 0 }}>未保存</Tag>}
+            <div style={{ marginLeft: 'auto' }}>
+              <Space.Compact size="small">
+                <Button
+                  icon={<ReloadOutlined />}
+                  disabled={!formDirty || metaLoading}
+                  onClick={handleResetMeta}
+                >
+                  重置
+                </Button>
+                <Button
+                  type="primary"
+                  icon={<SaveOutlined />}
+                  loading={savingMeta}
+                  disabled={!formDirty || metaLoading}
+                  onClick={handleSaveMeta}
+                >
+                  保存
+                </Button>
+              </Space.Compact>
+            </div>
+          </div>
           <Text type="secondary" style={{ fontSize: 11 }}>
             同步 factor.py · MANIFEST · catalog · registry · cache
           </Text>
@@ -348,29 +534,6 @@ const FactorEditor: React.FC<Props> = ({ factor }) => {
           )}
         </div>
 
-        <div style={{
-          padding: '8px 16px', borderTop: '1px solid var(--line)',
-          display: 'flex', justifyContent: 'flex-end', gap: 8, flexShrink: 0,
-        }}>
-          <Button
-            size="small"
-            icon={<ReloadOutlined />}
-            disabled={!formDirty || metaLoading}
-            onClick={handleResetMeta}
-          >
-            重置
-          </Button>
-          <Button
-            size="small"
-            type="primary"
-            icon={<SaveOutlined />}
-            loading={savingMeta}
-            disabled={!formDirty || metaLoading}
-            onClick={handleSaveMeta}
-          >
-            保存
-          </Button>
-        </div>
       </div>
     </div>
   );

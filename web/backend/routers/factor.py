@@ -923,3 +923,247 @@ async def rename_research_experience(factor_name: str, fname: str, payload: Expe
         raise HTTPException(status_code=409, detail=f"目标已存在: {new_name}")
     src.rename(dst)
     return {"ok": True, "from": fname, "to": new_name}
+
+
+# ─────────────────────────────────────────────────────────────────────────
+# Factor Run — 派发 claude session 推进因子数据全链路更新, 进度通过 AQH_RUN_ID 收集
+# ─────────────────────────────────────────────────────────────────────────
+
+import os as _os
+import subprocess as _subprocess
+import textwrap as _textwrap
+import uuid as _uuid
+
+from quant_core.runtime import start_run, get_progress as _get_progress
+
+CLAUDE_CLI = _os.environ.get("CLAUDE_CLI", "claude")
+WORKTREES_ROOT = PROJECT_ROOT / ".claude" / "worktrees"
+RUN_EXPECTED_STEPS = 6  # init_factor 单 class: start/dag/loaded/class_start/class_done/registry
+
+
+def _describe_factor_topology(factor_code: str) -> str:
+    """把当前因子的拓扑+数据状态串成文本, 喂给 claude prompt.
+
+    Returns:
+        多行 markdown 文本: 因子元 / matrix 依赖 / 每个 matrix 文件存在性与时间范围 / cache 现状
+    """
+    factors = _parse_catalog()
+    match = next((f for f in factors if f.get("factor_code", "").upper() == factor_code.upper()), None)
+    if not match:
+        return f"(因子 {factor_code} 不在 catalog.yaml)"
+    deps = _parse_factor_deps(match.get("standard_path", ""))
+    matrices = deps.get("matrices", []) or []
+
+    lines: list[str] = []
+    lines.append(f"## 因子 {match.get('factor_code')} ({match.get('name')})")
+    lines.append(f"- category: {match.get('category')}  origin: {match.get('origin')}")
+    lines.append(f"- standard_path: {match.get('standard_path')}")
+    lines.append(f"- factor.py: {match.get('standard_path')}/factor.py")
+    lines.append("")
+    lines.append(f"### Matrix 依赖 ({len(matrices)})")
+    if not matrices:
+        lines.append("- (无 Dependency, 纯计算因子)")
+    for m in matrices:
+        mname = m["matrix"]
+        mp = MATRIX_DIR / f"{mname}.parquet"
+        if mp.exists():
+            try:
+                size_mb = round(mp.stat().st_size / 1024 / 1024, 2)
+                mt = datetime.fromtimestamp(mp.stat().st_mtime).strftime("%Y-%m-%d %H:%M")
+            except OSError:
+                size_mb, mt = -1, "?"
+            lines.append(f"- [HIT] `{mname}` — {size_mb}MB, mtime={mt}")
+        else:
+            lines.append(f"- [MISS] `{mname}` — 需要从 raw 通过 raw_to_matrix 构建")
+    # cache 现状
+    cat = match.get("category") or match.get("style") or "other"
+    name = match.get("name") or str(match.get("factor_code", "")).lower()
+    cache_dir = PROJECT_ROOT / ".data" / "cache" / "factor" / cat / name
+    lines.append("")
+    lines.append("### Cache 状态")
+    cache_reg = cache_dir / "_registry.json"
+    if cache_reg.exists():
+        try:
+            r = json.loads(cache_reg.read_text(encoding="utf-8"))
+            lines.append(f"- _registry.json 存在: last_date={r.get('last_date', '?')}, "
+                         f"updated_at={r.get('updated_at', '?')}")
+        except Exception:  # noqa: BLE001
+            lines.append("- _registry.json 存在但解析失败")
+    else:
+        lines.append("- (无 _registry.json — cache 未初始化)")
+    return "\n".join(lines)
+
+
+def _render_run_prompt(*, factor_code: str, topology_md: str, run_id: str) -> str:
+    """组装派发给 claude --model sonnet 的 prompt."""
+    return _textwrap.dedent(
+        f"""\
+        # 任务: 因子 {factor_code} 全链路数据更新
+
+        你是 AlchemistQuantHub 平台的因子运维 agent. 请把因子 `{factor_code}` 的数据
+        从 raw → matrix → cache 全部推进到 **过去 10 年至最新交易日**.
+
+        ## 当前拓扑与状态
+
+        {topology_md}
+
+        ## 推进步骤 (按需执行, 已经满足的可跳过)
+
+        1. **数据源覆盖检查**: 对每个 [MISS] 的 matrix, 通过 `auto-data` 路由 (ricequant / gild / wind 等) 接入 raw, 然后调用
+           `quant_core.data.adapter.raw_to_matrix.convert()` 构建 matrix 文件. 对 [HIT] 但 mtime
+           老旧的 matrix, 通过 `MatrixUpdater` 增量更新.
+        2. **跑因子 pipeline (更新 cache 第三层)**: 使用平台标准命令, 务必带上 `AQH_RUN_ID` 环境变量, 否则进度无法回传到 Web 端:
+
+           ```bash
+           AQH_RUN_ID={run_id} PYTHONPATH={PROJECT_ROOT} \\
+             .venv/bin/python -m data.pipeline.sources.factor_standard.cli init {factor_code} --force
+           ```
+
+           若需要增量更新, 使用 `update {factor_code}` 代替 `init {factor_code} --force`.
+        3. **收尾**: 任务结束前调用以下 Python 一行命令标记 run 完成 (无论成功失败):
+
+           ```bash
+           AQH_RUN_ID={run_id} PYTHONPATH={PROJECT_ROOT} \\
+             .venv/bin/python -c "from quant_core.runtime import complete_run; \\
+                                  complete_run('{run_id}', status='done', message='全链路完成')"
+           ```
+
+        ## 约束
+        - 严格遵守 P3 数据三规范: 不直接消费 raw, 必经 matrix.
+        - 不绕过 quant_core: 不要自写 `df.to_parquet('.data/matrix/xxx.parquet')`.
+        - 默认时间窗: end = 今天, start = end - 10y (除非 SPEC 显式约束更短).
+        - 遇到不确定问题, 优先使用 `AskUserQuestion` 而不是猜.
+
+        ## Run ID
+        `{run_id}` — 所有 pipeline 命令读 env `AQH_RUN_ID` 自动上报进度到 `.data/runs/{run_id}.json`.
+
+        开始吧.
+        """
+    )
+
+
+class RunDispatchRequest(BaseModel):
+    model: str = "sonnet"
+    base_branch: str = "main"
+
+
+class RunDispatchResponse(BaseModel):
+    ok: bool
+    run_id: str
+    task_id: str
+    session_id: str
+    pid: int
+    worktree: str
+    branch: str
+    log_file: str
+    expected_steps: int
+    topology_preview: str
+
+
+@router.post("/detail/{factor_code}/run", response_model=RunDispatchResponse)
+async def run_factor(factor_code: str, body: RunDispatchRequest):
+    """派发一次因子全链路 run — claude sonnet session + 独立 worktree, 进度由 AQH_RUN_ID 回收."""
+    # 定位因子, 抽拓扑
+    fp = _resolve_standard_factor_py(factor_code)
+    if not fp.exists():
+        raise HTTPException(status_code=404, detail=f"factor.py 不存在: {factor_code}")
+    topology_md = _describe_factor_topology(factor_code)
+
+    # 注册 run (start_run 在 quant_core 落 .data/runs/<run_id>.json)
+    run_id = start_run(
+        f"factor:{factor_code}:run",
+        expected_steps=RUN_EXPECTED_STEPS,
+        context={"factor_code": factor_code, "model": body.model},
+    )
+
+    # worktree + session
+    ts = datetime.now().strftime("%Y%m%d-%H%M%S")
+    task_id = f"factor-{factor_code.lower()}-{ts}"
+    branch = f"claude/{task_id}"
+    worktree_path = WORKTREES_ROOT / task_id
+    session_id = str(_uuid.uuid4())
+    WORKTREES_ROOT.mkdir(parents=True, exist_ok=True)
+
+    # git worktree add
+    try:
+        _subprocess.run(
+            ["git", "-C", str(PROJECT_ROOT), "worktree", "add", "-b", branch,
+             str(worktree_path), body.base_branch],
+            check=True, capture_output=True, text=True,
+        )
+    except _subprocess.CalledProcessError as e:
+        try:
+            _subprocess.run(
+                ["git", "-C", str(PROJECT_ROOT), "worktree", "add", "-b", branch,
+                 str(worktree_path), "HEAD"],
+                check=True, capture_output=True, text=True,
+            )
+        except _subprocess.CalledProcessError as e2:
+            raise HTTPException(
+                500, f"git worktree add failed: {e2.stderr or e.stderr or 'unknown'}",
+            )
+
+    prompt = _render_run_prompt(factor_code=factor_code, topology_md=topology_md, run_id=run_id)
+    log_file = worktree_path / ".claude-session.log"
+    log_fh = open(log_file, "w", encoding="utf-8")
+
+    # 子进程 env: 注入 AQH_RUN_ID (pipeline 各阶段 _emit_progress 读这个)
+    child_env = dict(_os.environ)
+    child_env["AQH_RUN_ID"] = run_id
+
+    cmd = [
+        CLAUDE_CLI,
+        "--model", body.model,
+        "--session-id", session_id,
+        "--permission-mode", "acceptEdits",
+        "-p", prompt,
+    ]
+    try:
+        proc = _subprocess.Popen(
+            cmd,
+            cwd=str(worktree_path),
+            stdout=log_fh,
+            stderr=_subprocess.STDOUT,
+            stdin=_subprocess.DEVNULL,
+            env=child_env,
+            start_new_session=True,
+        )
+    except FileNotFoundError:
+        log_fh.close()
+        raise HTTPException(500, f"claude CLI 未找到 ({CLAUDE_CLI})")
+
+    # 落 dispatch metadata 到 worktree, 便于追溯
+    try:
+        (worktree_path / ".aqh-dispatch.json").write_text(
+            json.dumps({
+                "task_id": task_id, "factor_code": factor_code,
+                "run_id": run_id, "session_id": session_id, "pid": proc.pid,
+                "model": body.model, "branch": branch,
+                "started_at": datetime.now().isoformat(timespec="seconds"),
+            }, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+    except OSError:
+        pass
+
+    return RunDispatchResponse(
+        ok=True,
+        run_id=run_id,
+        task_id=task_id,
+        session_id=session_id,
+        pid=proc.pid,
+        worktree=str(worktree_path),
+        branch=branch,
+        log_file=str(log_file),
+        expected_steps=RUN_EXPECTED_STEPS,
+        topology_preview=topology_md,
+    )
+
+
+@router.get("/run-progress/{run_id}")
+async def run_progress(run_id: str):
+    """读取一个 run 的实时进度. 返回 quant_core.runtime.get_progress 的全量状态."""
+    state = _get_progress(run_id)
+    if state is None:
+        raise HTTPException(status_code=404, detail=f"run_id not found: {run_id}")
+    return state
