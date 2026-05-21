@@ -302,6 +302,36 @@ async def research_detail(factor_name: str):
     return {**match, "spec": spec, "code": code, "align": align}
 
 
+def _resolve_research_factor_py(factor_name: str) -> Path:
+    """Resolve and validate exploration/factor.py for a research factor (traversal guard)."""
+    items = _scan_research_factors()
+    match = next((f for f in items if f["name"] == factor_name), None)
+    if not match:
+        raise HTTPException(status_code=404, detail=f"research factor not found: {factor_name}")
+    fp = (PROJECT_ROOT / match["path"] / "exploration" / "factor.py").resolve()
+    if not str(fp).startswith(str(RESEARCH_DIR.resolve())):
+        raise HTTPException(status_code=403, detail="path escapes research dir")
+    return fp
+
+
+@router.post("/research-detail/{factor_name}/save")
+async def save_research_detail(factor_name: str, payload: SaveCodePayload):
+    """保存 research 因子代码 — 覆写 factor/research/<user>/<name>/exploration/factor.py.
+
+    若文件不存在则创建 (research 因子可能尚未 construct).
+    """
+    fp = _resolve_research_factor_py(factor_name)
+    fp.parent.mkdir(parents=True, exist_ok=True)
+    fp.write_text(payload.code, encoding="utf-8")
+    return {
+        "ok": True,
+        "factor_name": factor_name,
+        "path": str(fp.relative_to(PROJECT_ROOT)),
+        "bytes": len(payload.code.encode("utf-8")),
+        "mtime": datetime.fromtimestamp(fp.stat().st_mtime).isoformat(timespec="seconds"),
+    }
+
+
 @router.get("/research-rounds/{factor_name}")
 async def research_rounds(factor_name: str):
     """List rounds for a research factor with directory tree."""

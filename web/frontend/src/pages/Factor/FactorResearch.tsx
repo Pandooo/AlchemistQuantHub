@@ -4,10 +4,11 @@ import {
   SearchOutlined, FileTextOutlined, CodeOutlined,
   CheckCircleOutlined, ExperimentOutlined, AimOutlined,
 } from '@ant-design/icons';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '../../api/client';
 import RoundsViewer from '../../components/shared/RoundsViewer';
 import DocPreview from '../../components/shared/DocPreview';
+import CodeEditor from '../../components/shared/CodeEditor';
 import FactorDataTopology from './_components/FactorDataTopology';
 
 const { Text } = Typography;
@@ -73,6 +74,7 @@ const FactorResearch: React.FC = () => {
   const [search, setSearch] = useState('');
   const [selectedName, setSelectedName] = useState<string>('');
   const [detailTab, setDetailTab] = useState('spec');
+  const queryClient = useQueryClient();
 
   const { data, isLoading } = useQuery({
     queryKey: ['factor-research'],
@@ -84,6 +86,17 @@ const FactorResearch: React.FC = () => {
     queryFn: () => apiFetch<FactorDetail>(`/factor/research-detail/${selectedName}`),
     enabled: !!selectedName,
   });
+
+  const handleSaveCode = async (code: string) => {
+    const res = await apiFetch<{ ok?: boolean; path?: string; error?: string }>(
+      `/factor/research-detail/${selectedName}/save`,
+      { method: 'POST', body: JSON.stringify({ code }) },
+    );
+    if (!res.ok) throw new Error(res.error || '未知错误');
+    await queryClient.invalidateQueries({ queryKey: ['factor-research-detail', selectedName] });
+    // factor.py 改动会影响 research-factors AST 结果 → 数据拓扑也需刷新
+    await queryClient.invalidateQueries({ queryKey: ['factor-research-factors', selectedName] });
+  };
 
   const items = data?.items || [];
   const filtered = items.filter((f) => {
@@ -209,6 +222,21 @@ const FactorResearch: React.FC = () => {
                 research
                 style={detailData.style || detailData.category}
               />
+            ) : detailTab === 'code' ? (
+              <CodeEditor
+                code={detailData.code}
+                editorKey={selectedName}
+                title={
+                  <>
+                    <Text strong style={{ fontFamily: 'var(--font-mono)' }}>
+                      {detailData.factor_code || detailData.name}
+                    </Text>
+                    <Text type="secondary">{detailData.path}/exploration/factor.py</Text>
+                  </>
+                }
+                onSave={handleSaveCode}
+                emptyHint="无代码 — 使用 /auto-factor:construct 构建"
+              />
             ) : (
               <div style={{ flex: 1, overflow: 'auto', padding: 16, minHeight: 0 }}>
                 {detailTab === 'spec' && (
@@ -216,13 +244,6 @@ const FactorResearch: React.FC = () => {
                     content={detailData.spec}
                     kind="markdown"
                     empty="无 SPEC 内容"
-                  />
-                )}
-                {detailTab === 'code' && (
-                  <DocPreview
-                    content={detailData.code}
-                    kind="code"
-                    empty="无代码 — 使用 /auto-factor:construct 构建"
                   />
                 )}
                 {detailTab === 'align' && (
