@@ -12,6 +12,7 @@ import DocPreview from '../../components/shared/DocPreview';
 import CodeEditor from '../../components/shared/CodeEditor';
 import FactorDataTopology from './_components/FactorDataTopology';
 import ExperiencePool from './_components/ExperiencePool';
+import ResearchProgress from './_components/ResearchProgress';
 
 const { Text } = Typography;
 
@@ -208,14 +209,21 @@ const FactorResearch: React.FC = () => {
           <div style={{ flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'center' }}><Spin /></div>
         ) : (
           <>
-            <div style={{ padding: '4px 16px 0', borderBottom: '1px solid var(--line)', flexShrink: 0 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+            {/* 标题行 */}
+            <div style={{ padding: '8px 16px 4px', flexShrink: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Text strong style={{ fontSize: 14 }}>{detailData.factor_name || detailData.name}</Text>
                 {detailData.style && <Tag color={STYLE_COLORS[detailData.style]}>{detailData.style}</Tag>}
                 {detailData.frequency && <Tag>{detailData.frequency}</Tag>}
                 <Tag color={PHASE_CONFIG[detailData.phase]?.color}>{PHASE_CONFIG[detailData.phase]?.label}</Tag>
-                {detailData.round_count > 0 && <Tag color="orange">R{detailData.round_count}</Tag>}
               </div>
+            </div>
+
+            {/* 进度面板 (标题下方, tabs 上方) — antd Steps 替代 auto-factor:factor ASCII 表格 */}
+            <ResearchProgress factorName={selectedName} />
+
+            {/* Tab 切换 */}
+            <div style={{ padding: '4px 16px 0', borderBottom: '1px solid var(--line)', flexShrink: 0 }}>
               <Tabs
                 activeKey={detailTab}
                 onChange={setDetailTab}

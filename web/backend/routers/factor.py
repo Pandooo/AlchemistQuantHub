@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import ast
+import json
 import re
 from datetime import datetime
 from pathlib import Path
@@ -934,7 +935,7 @@ import subprocess as _subprocess
 import textwrap as _textwrap
 import uuid as _uuid
 
-from quant_core.runtime import start_run, get_progress as _get_progress
+from quant_core.runtime import start_run, complete_run, get_progress as _get_progress
 
 CLAUDE_CLI = _os.environ.get("CLAUDE_CLI", "claude")
 WORKTREES_ROOT = PROJECT_ROOT / ".claude" / "worktrees"
@@ -995,13 +996,20 @@ def _describe_factor_topology(factor_code: str) -> str:
 
 
 def _render_run_prompt(*, factor_code: str, topology_md: str, run_id: str) -> str:
-    """组装派发给 claude --model sonnet 的 prompt."""
+    """组装派发给 claude --model sonnet 的 prompt.
+
+    重要: claude session 直接在 PROJECT_ROOT 跑, .data/ 写入立即对主仓库生效.
+    """
     return _textwrap.dedent(
         f"""\
         # 任务: 因子 {factor_code} 全链路数据更新
 
         你是 AlchemistQuantHub 平台的因子运维 agent. 请把因子 `{factor_code}` 的数据
         从 raw → matrix → cache 全部推进到 **过去 10 年至最新交易日**.
+
+        > 本次 session 直接在主仓库根目录运行, `.data/` 写入立即对主仓库生效, 无需
+        > 任何搬运. 不要 git commit 代码 (run 的产物是 `.data/` 下的数据文件, 已经
+        > 被 .gitignore 排除; 通过 OSS 同步走云端).
 
         ## 当前拓扑与状态
 
@@ -1015,23 +1023,21 @@ def _render_run_prompt(*, factor_code: str, topology_md: str, run_id: str) -> st
         2. **跑因子 pipeline (更新 cache 第三层)**: 使用平台标准命令, 务必带上 `AQH_RUN_ID` 环境变量, 否则进度无法回传到 Web 端:
 
            ```bash
-           AQH_RUN_ID={run_id} PYTHONPATH={PROJECT_ROOT} \\
-             .venv/bin/python -m data.pipeline.sources.factor_standard.cli init {factor_code} --force
+           AQH_RUN_ID={run_id} .venv/bin/python -m data.pipeline.sources.factor_standard.cli init {factor_code} --force
            ```
 
            若需要增量更新, 使用 `update {factor_code}` 代替 `init {factor_code} --force`.
         3. **收尾**: 任务结束前调用以下 Python 一行命令标记 run 完成 (无论成功失败):
 
            ```bash
-           AQH_RUN_ID={run_id} PYTHONPATH={PROJECT_ROOT} \\
-             .venv/bin/python -c "from quant_core.runtime import complete_run; \\
-                                  complete_run('{run_id}', status='done', message='全链路完成')"
+           AQH_RUN_ID={run_id} .venv/bin/python -c "from quant_core.runtime import complete_run; complete_run('{run_id}', status='done', message='全链路完成')"
            ```
 
         ## 约束
         - 严格遵守 P3 数据三规范: 不直接消费 raw, 必经 matrix.
         - 不绕过 quant_core: 不要自写 `df.to_parquet('.data/matrix/xxx.parquet')`.
         - 默认时间窗: end = 今天, start = end - 10y (除非 SPEC 显式约束更短).
+        - **不修改代码 / 不 git commit**: 本次 run 是数据运维任务, 只动 `.data/`. 若发现代码 bug 阻塞流程, 用 AskUserQuestion 报告.
         - 遇到不确定问题, 优先使用 `AskUserQuestion` 而不是猜.
 
         ## Run ID
@@ -1044,7 +1050,6 @@ def _render_run_prompt(*, factor_code: str, topology_md: str, run_id: str) -> st
 
 class RunDispatchRequest(BaseModel):
     model: str = "sonnet"
-    base_branch: str = "main"
 
 
 class RunDispatchResponse(BaseModel):
@@ -1053,64 +1058,58 @@ class RunDispatchResponse(BaseModel):
     task_id: str
     session_id: str
     pid: int
-    worktree: str
-    branch: str
+    cwd: str
     log_file: str
+    dispatch_file: str
     expected_steps: int
     topology_preview: str
 
 
 @router.post("/detail/{factor_code}/run", response_model=RunDispatchResponse)
 async def run_factor(factor_code: str, body: RunDispatchRequest):
-    """派发一次因子全链路 run — claude sonnet session + 独立 worktree, 进度由 AQH_RUN_ID 回收."""
+    """派发一次因子全链路 run — claude sonnet session 直接在主仓库 PROJECT_ROOT 跑.
+
+    设计动机:
+      - run 的产物全部在 `.data/` 下 (已 .gitignore, 走 OSS 同步, 不入 git)
+      - 用 worktree 会让 `.data/` 双写隔离, run 完成后还要手工搬回主仓库才能恢复 → 易丢
+      - 直接在主仓库 cwd 运行, `.data/` 改动立即生效, 无搬运成本
+      - prompt 内强约束 claude 不修改代码, 不做 git commit
+
+    产物布局 (全在 .data/runs/<run_id>* 命名下):
+      - <run_id>.json             — quant_core.runtime 维护的进度
+      - <run_id>__dispatch.json   — 派发元数据 (factor_code/session_id/pid/...)
+      - <run_id>__session.log     — claude stdout/stderr
+    """
     # 定位因子, 抽拓扑
     fp = _resolve_standard_factor_py(factor_code)
     if not fp.exists():
         raise HTTPException(status_code=404, detail=f"factor.py 不存在: {factor_code}")
     topology_md = _describe_factor_topology(factor_code)
 
-    # 注册 run (start_run 在 quant_core 落 .data/runs/<run_id>.json)
+    # 注册 run (落 .data/runs/<run_id>.json)
     run_id = start_run(
         f"factor:{factor_code}:run",
         expected_steps=RUN_EXPECTED_STEPS,
         context={"factor_code": factor_code, "model": body.model},
     )
 
-    # worktree + session
     ts = datetime.now().strftime("%Y%m%d-%H%M%S")
-    task_id = f"factor-{factor_code.lower()}-{ts}"
-    branch = f"claude/{task_id}"
-    worktree_path = WORKTREES_ROOT / task_id
+    nonce = _uuid.uuid4().hex[:6]
+    task_id = f"factor-{factor_code.lower()}-{ts}-{nonce}"
     session_id = str(_uuid.uuid4())
-    WORKTREES_ROOT.mkdir(parents=True, exist_ok=True)
 
-    # git worktree add
-    try:
-        _subprocess.run(
-            ["git", "-C", str(PROJECT_ROOT), "worktree", "add", "-b", branch,
-             str(worktree_path), body.base_branch],
-            check=True, capture_output=True, text=True,
-        )
-    except _subprocess.CalledProcessError as e:
-        try:
-            _subprocess.run(
-                ["git", "-C", str(PROJECT_ROOT), "worktree", "add", "-b", branch,
-                 str(worktree_path), "HEAD"],
-                check=True, capture_output=True, text=True,
-            )
-        except _subprocess.CalledProcessError as e2:
-            raise HTTPException(
-                500, f"git worktree add failed: {e2.stderr or e.stderr or 'unknown'}",
-            )
-
-    prompt = _render_run_prompt(factor_code=factor_code, topology_md=topology_md, run_id=run_id)
-    log_file = worktree_path / ".claude-session.log"
+    # 副产物落 .data/runs/, 与 progress.json 同级
+    runs_dir = PROJECT_ROOT / ".data" / "runs"
+    runs_dir.mkdir(parents=True, exist_ok=True)
+    log_file = runs_dir / f"{run_id}__session.log"
+    dispatch_file = runs_dir / f"{run_id}__dispatch.json"
     log_fh = open(log_file, "w", encoding="utf-8")
 
-    # 子进程 env: 注入 AQH_RUN_ID (pipeline 各阶段 _emit_progress 读这个)
+    # 子进程 env: AQH_RUN_ID 让 pipeline _emit_progress 上报
     child_env = dict(_os.environ)
     child_env["AQH_RUN_ID"] = run_id
 
+    prompt = _render_run_prompt(factor_code=factor_code, topology_md=topology_md, run_id=run_id)
     cmd = [
         CLAUDE_CLI,
         "--model", body.model,
@@ -1121,24 +1120,30 @@ async def run_factor(factor_code: str, body: RunDispatchRequest):
     try:
         proc = _subprocess.Popen(
             cmd,
-            cwd=str(worktree_path),
+            cwd=str(PROJECT_ROOT),         # ★ 直接在主仓库 cwd 跑, 不开 worktree
             stdout=log_fh,
             stderr=_subprocess.STDOUT,
             stdin=_subprocess.DEVNULL,
             env=child_env,
-            start_new_session=True,
+            start_new_session=True,        # detach: 与 web 后端生命周期解耦
         )
     except FileNotFoundError:
         log_fh.close()
+        complete_run(run_id, status="failed", message=f"claude CLI 未找到 ({CLAUDE_CLI})")
         raise HTTPException(500, f"claude CLI 未找到 ({CLAUDE_CLI})")
 
-    # 落 dispatch metadata 到 worktree, 便于追溯
+    # 落 dispatch metadata
     try:
-        (worktree_path / ".aqh-dispatch.json").write_text(
+        dispatch_file.write_text(
             json.dumps({
-                "task_id": task_id, "factor_code": factor_code,
-                "run_id": run_id, "session_id": session_id, "pid": proc.pid,
-                "model": body.model, "branch": branch,
+                "task_id": task_id,
+                "factor_code": factor_code,
+                "run_id": run_id,
+                "session_id": session_id,
+                "pid": proc.pid,
+                "model": body.model,
+                "cwd": str(PROJECT_ROOT),
+                "log_file": str(log_file),
                 "started_at": datetime.now().isoformat(timespec="seconds"),
             }, ensure_ascii=False, indent=2),
             encoding="utf-8",
@@ -1152,18 +1157,240 @@ async def run_factor(factor_code: str, body: RunDispatchRequest):
         task_id=task_id,
         session_id=session_id,
         pid=proc.pid,
-        worktree=str(worktree_path),
-        branch=branch,
+        cwd=str(PROJECT_ROOT),
         log_file=str(log_file),
+        dispatch_file=str(dispatch_file),
         expected_steps=RUN_EXPECTED_STEPS,
         topology_preview=topology_md,
     )
 
 
+def _is_pid_alive(pid: int) -> bool:
+    """跨进程探活: signal 0 不杀进程, 只检查是否存在."""
+    if not pid or pid <= 0:
+        return False
+    try:
+        _os.kill(pid, 0)
+        return True
+    except (OSError, ProcessLookupError):
+        return False
+
+
+def _reconcile_run_state(state: dict) -> dict:
+    """检测 running 状态的孤魂 run — 派发 PID 已死 → 自动 complete_run(failed).
+
+    背景: claude session 的 complete_run 是 prompt 内嘱托 claude 自调; 若 claude
+    异常退出 / API 失败 / 用户 kill, .data/runs/<id>.json 会停留在 running.
+    本函数在每次读 run 时主动做一次 reconcile, 让前端不再卡在假 running.
+    """
+    if state.get("status") != "running":
+        return state
+    run_id = state.get("run_id")
+    if not run_id:
+        return state
+    dispatch_fp = PROJECT_ROOT / ".data" / "runs" / f"{run_id}__dispatch.json"
+    if not dispatch_fp.exists():
+        # 早期 worktree 模式遗留的 ghost 没 dispatch.json. 新机制必有, 因此无即视为 ghost.
+        # 加 5 分钟 mtime 缓冲, 避免极端竞态 (start_run 写完 progress 但 dispatch 还没写).
+        try:
+            mt = (PROJECT_ROOT / ".data" / "runs" / f"{run_id}.json").stat().st_mtime
+            if datetime.now().timestamp() - mt > 300:
+                complete_run(run_id, status="failed", message="无 dispatch 记录, 视为历史遗留 ghost")
+                return _get_progress(run_id) or state
+        except OSError:
+            pass
+        return state
+    try:
+        d = json.loads(dispatch_fp.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return state
+    pid = int(d.get("pid") or 0)
+    if not pid or _is_pid_alive(pid):
+        return state
+    # PID 已死, mark failed
+    complete_run(
+        run_id,
+        status="failed",
+        message=f"claude session PID {pid} 已退出但未调用 complete_run (可能崩溃或被 kill)",
+    )
+    refreshed = _get_progress(run_id)
+    return refreshed or state
+
+
 @router.get("/run-progress/{run_id}")
 async def run_progress(run_id: str):
-    """读取一个 run 的实时进度. 返回 quant_core.runtime.get_progress 的全量状态."""
+    """读取一个 run 的实时进度. running 状态会自动做 ghost reconcile."""
     state = _get_progress(run_id)
     if state is None:
         raise HTTPException(status_code=404, detail=f"run_id not found: {run_id}")
-    return state
+    return _reconcile_run_state(state)
+
+
+@router.get("/detail/{factor_code}/active-run")
+async def get_active_run(factor_code: str):
+    """返回该因子的活跃 / 最近一次 run 完整 state.
+
+    用于前端在切换因子 / 刷新页面时恢复进度条:
+      - 所有候选 running 先做 PID 探活 reconcile (ghost → failed)
+      - reconcile 后还有 running 的 → 取最新 started_at
+      - 否则取最近一次任意状态 run (done/failed) — 让用户能回看最后结果
+      - 都没有 → 返回 {"run_id": null}
+    """
+    from quant_core.runtime import list_runs
+    target = factor_code.upper()
+    candidates: list[dict] = []
+    for summary in list_runs(limit=500):
+        state = _get_progress(summary["run_id"])
+        if state is None:
+            continue
+        ctx = state.get("context") or {}
+        if str(ctx.get("factor_code", "")).upper() == target:
+            # 探活 reconcile
+            candidates.append(_reconcile_run_state(state))
+    if not candidates:
+        return {"run_id": None}
+    running = [c for c in candidates if c.get("status") == "running"]
+    pool = running if running else candidates
+    return max(pool, key=lambda s: s.get("started_at", ""))
+
+
+@router.get("/run-log/{run_id}")
+async def run_log(run_id: str, tail: int = 200):
+    """读 .data/runs/<run_id>__session.log 末尾 N 行, 供前端调试 claude session."""
+    log_fp = PROJECT_ROOT / ".data" / "runs" / f"{run_id}__session.log"
+    if not log_fp.exists():
+        raise HTTPException(status_code=404, detail=f"session log not found: {run_id}")
+    try:
+        text = log_fp.read_text(encoding="utf-8", errors="replace")
+    except OSError as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    lines = text.splitlines()
+    tail = max(1, min(int(tail), 5000))
+    return {
+        "run_id": run_id,
+        "path": str(log_fp.relative_to(PROJECT_ROOT)),
+        "size_bytes": log_fp.stat().st_size,
+        "total_lines": len(lines),
+        "tail": tail,
+        "content": "\n".join(lines[-tail:]) if lines else "",
+    }
+
+
+# ─────────────────────────────────────────────────────────────────────────
+# Research Progress — auto-factor 8 阶段进度, 优先读 factor/research/catalog.yaml
+# ─────────────────────────────────────────────────────────────────────────
+
+RESEARCH_CATALOG_PATH = PROJECT_ROOT / "factor" / "research" / "catalog.yaml"
+
+# auto-factor:factor 命令定义的阶段顺序 (主线 + 旁路)
+PROGRESS_PHASES = [
+    "spec",
+    "align_spec_only",
+    "construct",
+    "backtest_factors",
+    "backtest_strategies",
+    "align_full",
+    "standardize",
+    "experience",
+]
+
+
+def _load_research_catalog() -> dict[str, dict]:
+    """读取 factor/research/catalog.yaml, 返回 factor_code → entry 映射 (大写键)."""
+    if not RESEARCH_CATALOG_PATH.exists():
+        return {}
+    import yaml
+    try:
+        data = yaml.safe_load(RESEARCH_CATALOG_PATH.read_text(encoding="utf-8")) or {}
+    except Exception:  # noqa: BLE001
+        return {}
+    out: dict[str, dict] = {}
+    for entry in data.get("factors", []) or []:
+        fc = str(entry.get("factor_code", "")).upper()
+        if fc:
+            out[fc] = entry
+    return out
+
+
+def _derive_progress_from_scan(factor_item: dict) -> dict:
+    """catalog.yaml 未命中时, 从 _scan_research_factors 推导出 8 阶段状态.
+
+    与 catalog.yaml schema 对齐 (字符串值: completed / pending / skipped / in_progress / partial / failed).
+    """
+    has_align = factor_item.get("has_align", False)
+    has_code = factor_item.get("has_code", False)
+    has_standard = factor_item.get("has_standard", False)
+    round_count = int(factor_item.get("round_count", 0) or 0)
+    align_kind = factor_item.get("align_kind", "")
+
+    phases = {
+        "spec": "completed" if factor_item.get("has_spec") else "pending",
+        "align_spec_only": "completed" if (has_align and align_kind == "spec-only") else "pending",
+        "construct": "completed" if has_code else "pending",
+        "backtest_factors": "completed" if round_count > 0 else "pending",
+        "backtest_strategies": "skipped",
+        "align_full": "completed" if (has_align and align_kind and align_kind != "spec-only") else "pending",
+        "standardize": "completed" if has_standard else "pending",
+        "experience": "pending",  # 旁路, 不在 scan 范围
+    }
+    return phases
+
+
+@router.get("/research-progress/{factor_name}")
+async def research_progress(factor_name: str):
+    """返回单个研究因子的 8 阶段进度 + round/审计上下文.
+
+    数据源优先级: factor/research/catalog.yaml (auto-factor 维护的派生索引) → _scan_research_factors 推导.
+    """
+    items = _scan_research_factors()
+    match = next((f for f in items if f["name"] == factor_name), None)
+    if not match:
+        raise HTTPException(status_code=404, detail=f"research factor not found: {factor_name}")
+
+    factor_code = str(match.get("factor_code") or match["name"]).upper()
+    cat = _load_research_catalog()
+    catalog_entry = cat.get(factor_code)
+
+    if catalog_entry:
+        phases = dict(catalog_entry.get("phases") or {})
+        # 补齐缺失键 (旧 catalog 可能没列全)
+        for k in PROGRESS_PHASES:
+            phases.setdefault(k, "pending")
+        # standardize 真实值兜底: scan 检测到 standard 包就强制 completed (catalog 派生可能滞后)
+        if match.get("has_standard") and phases.get("standardize") == "pending":
+            phases["standardize"] = "completed"
+        return {
+            "factor_name": factor_name,
+            "factor_code": catalog_entry.get("factor_code", factor_code),
+            "source": "catalog",
+            "phases": phases,
+            "phase_order": PROGRESS_PHASES,
+            "latest_round": catalog_entry.get("latest_round") or (f"r{match['latest_round']}" if match.get("latest_round") else ""),
+            "round_count": match.get("round_count", 0),
+            "spec_version": catalog_entry.get("spec_version", ""),
+            "source_report": catalog_entry.get("source_report", ""),
+            "doc_id": catalog_entry.get("doc_id", ""),
+            "architecture": catalog_entry.get("architecture", ""),
+            "factor_classes_declared": catalog_entry.get("factor_classes_declared"),
+            "backtest_suspect_latest": catalog_entry.get("backtest_suspect_latest"),
+            "suspect_count": catalog_entry.get("suspect_count"),
+        }
+
+    # Fallback: scan-derived
+    phases = _derive_progress_from_scan(match)
+    return {
+        "factor_name": factor_name,
+        "factor_code": factor_code,
+        "source": "scan",
+        "phases": phases,
+        "phase_order": PROGRESS_PHASES,
+        "latest_round": f"r{match['latest_round']}" if match.get("latest_round") else "",
+        "round_count": match.get("round_count", 0),
+        "spec_version": "",
+        "source_report": "",
+        "doc_id": "",
+        "architecture": "",
+        "factor_classes_declared": None,
+        "backtest_suspect_latest": None,
+        "suspect_count": None,
+    }

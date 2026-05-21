@@ -14,11 +14,11 @@
  *  - 协议: 后端默认 confirm=false, 触发上述场景时返回 needs_confirmation + plan, 不落盘;
  *    用户在弹窗里确认 → 重发 confirm=true 才真正执行
  */
-import React, { useEffect, useRef, useState } from 'react';
-import { Typography, Tag, Form, Input, Select, Button, Spin, Modal, Progress, Tooltip, Space, message } from 'antd';
+import React, { useEffect, useState } from 'react';
+import { Typography, Tag, Form, Input, Select, Button, Spin, Modal, Progress, Tooltip, Space, Drawer, message } from 'antd';
 import {
   SaveOutlined, ReloadOutlined, ExclamationCircleFilled,
-  PlayCircleOutlined, StopOutlined,
+  PlayCircleOutlined, StopOutlined, FileSearchOutlined,
 } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, ApiError } from '../../../api/client';
@@ -72,9 +72,9 @@ interface RunDispatchResponse {
   task_id: string;
   session_id: string;
   pid: number;
-  worktree: string;
-  branch: string;
+  cwd: string;
   log_file: string;
+  dispatch_file: string;
   expected_steps: number;
   topology_preview: string;
 }
@@ -202,30 +202,41 @@ const FactorEditor: React.FC<Props> = ({ factor }) => {
   const [formDirty, setFormDirty] = useState(false);
   const [savingMeta, setSavingMeta] = useState(false);
 
-  // ── Run 状态 ──
-  const [runId, setRunId] = useState<string>('');
-  const [runMeta, setRunMeta] = useState<{
-    session_id: string;
-    worktree: string;
-    expected_steps: number;
-  } | null>(null);
-  const pollRef = useRef<number | null>(null);
-
-  const { data: runState } = useQuery({
-    queryKey: ['factor-run-progress', runId],
-    queryFn: () => apiFetch<RunProgressState>(`/factor/run-progress/${runId}`),
-    enabled: !!runId,
+  // ── Run 状态: 完全由后端 .data/runs/ 单一事实源驱动, 跨 factor / 跨页面切换都能恢复 ──
+  // - useQuery key 含 factor.name → 切因子自动换 query, 不会串状态
+  // - refetchInterval running 时 2s 轮询, 完成后停轮询但仍展示最后状态 (dismiss 后才隐藏)
+  type ActiveRunResp = RunProgressState | { run_id: null };
+  const { data: activeRunData } = useQuery<ActiveRunResp>({
+    queryKey: ['factor-active-run', factor.name],
+    queryFn: () => apiFetch<ActiveRunResp>(`/factor/detail/${factor.name}/active-run`),
+    enabled: !!factor.name,
     refetchInterval: (q) => {
-      const s = q.state.data?.status;
-      return s === 'running' ? 2000 : false;
+      const d = q.state.data;
+      if (d && 'status' in d && d.status === 'running') return 2000;
+      return false;
     },
   });
+  const runState: RunProgressState | null =
+    activeRunData && 'status' in activeRunData ? activeRunData : null;
 
-  useEffect(() => {
-    return () => {
-      if (pollRef.current) window.clearInterval(pollRef.current);
-    };
-  }, []);
+  // 用户手工关闭进度条 (仅按 run_id 隐藏当前那一次, 不阻塞同因子后续新 run)
+  const [dismissedRunId, setDismissedRunId] = useState<string>('');
+  const showRunPanel = !!runState && runState.run_id !== dismissedRunId;
+
+  // Session log drawer
+  const [logRunId, setLogRunId] = useState<string>('');
+  const { data: logData } = useQuery({
+    queryKey: ['factor-run-log', logRunId],
+    queryFn: () => apiFetch<{ content: string; total_lines: number; tail: number; path: string }>(
+      `/factor/run-log/${logRunId}?tail=500`,
+    ),
+    enabled: !!logRunId,
+    refetchInterval: (q) => {
+      // 关联的 run 还在 running 时, 持续刷新日志
+      if (!q.state.data) return false;
+      return runState?.status === 'running' && runState.run_id === logRunId ? 3000 : false;
+    },
+  });
 
   useEffect(() => {
     if (serverMeta) {
@@ -337,22 +348,24 @@ const FactorEditor: React.FC<Props> = ({ factor }) => {
         `/factor/detail/${factor.name}/run`,
         { method: 'POST', body: JSON.stringify({ model: 'sonnet' }) },
       );
-      setRunId(res.run_id);
-      setRunMeta({
-        session_id: res.session_id,
-        worktree: res.worktree,
-        expected_steps: res.expected_steps,
-      });
+      // 派发完立即让 active-run query 重拉 — 新 run_id 由后端返回, 不需要客户端保存
+      setDismissedRunId('');
+      qc.invalidateQueries({ queryKey: ['factor-active-run', factor.name] });
       Modal.success({
         title: '因子全链路 run 已派发',
-        width: 580,
+        width: 600,
         content: (
           <div style={{ fontSize: 13, lineHeight: 1.7 }}>
-            <p>Claude Code (sonnet) 已在独立 worktree 启动, 进度通过 AQH_RUN_ID 持续回传到 Web.</p>
+            <p>
+              Claude Code (sonnet) 已在<Text strong>主仓库</Text>后台启动,
+              <code style={{ fontSize: 12 }}> .data/ </code>
+              写入立即对主仓库生效, 不再走 worktree 拷贝, 无需手工搬运.
+            </p>
             <div style={{ fontFamily: 'var(--font-mono)', fontSize: 12, background: 'var(--surface-subtle)', padding: 10, borderRadius: 6, marginTop: 8 }}>
               <div>run_id: {res.run_id}</div>
               <div>session_id: {res.session_id}</div>
-              <div style={{ wordBreak: 'break-all' }}>worktree: {res.worktree}</div>
+              <div style={{ wordBreak: 'break-all' }}>cwd: {res.cwd}</div>
+              <div style={{ wordBreak: 'break-all' }}>log: {res.log_file}</div>
             </div>
             <Text type="secondary" style={{ fontSize: 11 }}>
               如需接管, 在 Claude Code app 中执行 `claude --resume {res.session_id}`
@@ -406,7 +419,7 @@ const FactorEditor: React.FC<Props> = ({ factor }) => {
             </Tooltip>
           }
           onSave={handleSaveCode}
-          progressSlot={runState ? (
+          progressSlot={showRunPanel && runState ? (
             <div style={{
               padding: '6px 16px 4px',
               borderBottom: '1px solid var(--line)',
@@ -419,14 +432,32 @@ const FactorEditor: React.FC<Props> = ({ factor }) => {
                 <Text type="secondary" style={{ fontSize: 11 }}>
                   · {runState.status} · 步骤 {runState.steps_done}/{runState.expected_steps}
                 </Text>
-                {runMeta && (
+                {runState.started_at && (
                   <Text type="secondary" style={{ fontSize: 11 }}>
-                    · session {runMeta.session_id.slice(0, 8)}…
+                    · 起 {runState.started_at.slice(5, 16).replace('T', ' ')}
                   </Text>
                 )}
-                <Tooltip title="关闭进度条 (任务仍在后台运行)">
-                  <Button size="small" type="text" onClick={() => setRunId('')} style={{ marginLeft: 'auto' }}>×</Button>
-                </Tooltip>
+                <div style={{ marginLeft: 'auto', display: 'flex', gap: 4 }}>
+                  <Tooltip title="查看 claude session 日志 (.data/runs/<id>__session.log)">
+                    <Button
+                      size="small"
+                      type="text"
+                      icon={<FileSearchOutlined />}
+                      onClick={() => setLogRunId(runState.run_id)}
+                    />
+                  </Tooltip>
+                  <Tooltip title={
+                    runState.status === 'running'
+                      ? '关闭进度条 (任务仍在后台运行, 切回因子可再次看到)'
+                      : '关闭历史进度条'
+                  }>
+                    <Button
+                      size="small"
+                      type="text"
+                      onClick={() => setDismissedRunId(runState.run_id)}
+                    >×</Button>
+                  </Tooltip>
+                </div>
               </div>
               <Progress
                 percent={progressPercent}
@@ -535,6 +566,37 @@ const FactorEditor: React.FC<Props> = ({ factor }) => {
         </div>
 
       </div>
+
+      {/* Session log Drawer */}
+      <Drawer
+        title={
+          <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <FileSearchOutlined />
+            <span>Session 日志</span>
+            {logData && (
+              <Text type="secondary" style={{ fontSize: 11, fontWeight: 'normal' }}>
+                {logData.path} · {logData.total_lines} 行 · 显示末 {logData.tail}
+              </Text>
+            )}
+          </span>
+        }
+        placement="bottom"
+        height="60vh"
+        open={!!logRunId}
+        onClose={() => setLogRunId('')}
+        styles={{
+          body: { padding: 0, background: 'var(--bg-panel)' },
+        }}
+      >
+        <pre style={{
+          margin: 0, padding: 16, height: '100%', overflow: 'auto',
+          fontFamily: 'var(--font-mono)', fontSize: 12, lineHeight: 1.5,
+          background: 'var(--surface-subtle)',
+          color: 'var(--fg)', whiteSpace: 'pre-wrap', wordBreak: 'break-word',
+        }}>
+          {logData?.content || (logRunId ? '加载中…' : '')}
+        </pre>
+      </Drawer>
     </div>
   );
 };
