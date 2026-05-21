@@ -2,7 +2,7 @@
 name: chart-build
 description: 图表构建工具。通过 web 存储层 API 创建/更新图表产品 (source_code + visualization + controllers)。触发词：/auto-web:chart-build、构建图表、新建图表
 allowed-tools: [Read, Bash, Write, Edit]
-produces: [".web_cache/charts/{chart_id}/"]
+produces: [".data/web_cache/charts/{chart_id}/"]
 ---
 
 # /auto-web:chart-build — 图表构建
@@ -17,7 +17,7 @@ produces: [".web_cache/charts/{chart_id}/"]
 ## 前置条件
 
 - Web 后端存储层可用 (`web.backend.storage.charts`)
-- `.web_cache/` 目录存在
+- `.data/web_cache/` 目录存在
 
 ## 执行方式
 

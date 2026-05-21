@@ -8,6 +8,7 @@ import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '../../api/client';
 import RoundsViewer from '../../components/shared/RoundsViewer';
 import DocPreview from '../../components/shared/DocPreview';
+import FactorDataTopology from './_components/FactorDataTopology';
 
 const { Text } = Typography;
 
@@ -48,6 +49,25 @@ const PHASE_CONFIG: Record<string, { label: string; color: string; icon: React.R
   backtest: { label: '回测', color: 'warning', icon: <ExperimentOutlined /> },
   align: { label: '对齐', color: 'success', icon: <CheckCircleOutlined /> },
 };
+
+// 从 factor.py 代码文本里抽 Dependency("xxx", ...) 的第一个字符串参数 + VAR = "xxx" 间接引用
+function extractMatrixDeps(code: string): string[] {
+  if (!code) return [];
+  const varMap: Record<string, string> = {};
+  for (const m of code.matchAll(/^([A-Za-z_]\w*)\s*=\s*"([^"]+)"/gm)) {
+    varMap[m[1]] = m[2];
+  }
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const m of code.matchAll(/Dependency\(\s*"([^"]+)"/g)) {
+    if (!seen.has(m[1])) { seen.add(m[1]); out.push(m[1]); }
+  }
+  for (const m of code.matchAll(/Dependency\(\s*([A-Za-z_]\w+)\s*[,)]/g)) {
+    const v = varMap[m[1]];
+    if (v && !seen.has(v)) { seen.add(v); out.push(v); }
+  }
+  return out;
+}
 
 const FactorResearch: React.FC = () => {
   const [search, setSearch] = useState('');
@@ -174,12 +194,19 @@ const FactorResearch: React.FC = () => {
                   { key: 'code', label: '代码' },
                   ...(detailData.align ? [{ key: 'align', label: '对齐报告' }] : []),
                   ...(detailData.round_count > 0 ? [{ key: 'rounds', label: `轮次 (${detailData.round_count})` }] : []),
+                  { key: 'data-topology', label: '数据拓扑' },
                 ]}
                 style={{ marginBottom: 0 }}
               />
             </div>
             {detailTab === 'rounds' ? (
               <RoundsViewer itemName={selectedName} apiPrefix="/factor" />
+            ) : detailTab === 'data-topology' ? (
+              <FactorDataTopology
+                factorName={detailData.name}
+                factorCode={detailData.factor_code || detailData.name}
+                matrixDeps={extractMatrixDeps(detailData.code)}
+              />
             ) : (
               <div style={{ flex: 1, overflow: 'auto', padding: 16, minHeight: 0 }}>
                 {detailTab === 'spec' && (

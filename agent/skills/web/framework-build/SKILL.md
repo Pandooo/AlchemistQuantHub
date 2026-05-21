@@ -2,8 +2,8 @@
 name: framework-build
 description: 框架构建工具。组合多张图表为可交互仪表盘 (共享 controllers + ctrl_links 映射)。触发词：/auto-web:framework-build、构建框架、组装仪表盘
 allowed-tools: [Read, Bash, Write, Edit]
-depends-on: ["/auto-web:chart-build → .web_cache/charts/{id}/"]
-produces: [".web_cache/frameworks/{fw_id}/"]
+depends-on: ["/auto-web:chart-build → .data/web_cache/charts/{id}/"]
+produces: [".data/web_cache/frameworks/{fw_id}/"]
 ---
 
 # /auto-web:framework-build — 框架构建

@@ -14,7 +14,7 @@ const FactorQuickCheck: React.FC<Props> = ({ factor }) => {
     apiFetch<{ factor_test_framework_id: string }>('/factor/test-config')
       .then((cfg) => setFrameworkId(cfg.factor_test_framework_id))
       .catch(() => {
-        fetch('/.web_cache/factor_test_config.json')
+        fetch('/.data/web_cache/factor_test_config.json')
           .then((r) => r.json())
           .then((cfg) => setFrameworkId(cfg.factor_test_framework_id))
           .catch(() => {});

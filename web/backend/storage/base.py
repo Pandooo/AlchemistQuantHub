@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
-WEB_CACHE_BASE = PROJECT_ROOT / ".web_cache"
+WEB_CACHE_BASE = PROJECT_ROOT / ".data" / "web_cache"
 
 
 def cache(path: str) -> Path:
