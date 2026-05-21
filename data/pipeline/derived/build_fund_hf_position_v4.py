@@ -258,11 +258,27 @@ def constrained_rescale(coefs, lb, ub, max_single):
     return c
 
 
+def load_industry_index_returns() -> pd.DataFrame:
+    """行业指数日收益率, 用于填充子组合中无持股行业."""
+    close = pd.read_parquet(MATRIX_DIR / "gild_cn_eq_index_zx1_quote_1d_close.parquet")
+    close.index = close.index.droplevel("ann_date")
+    NAMES = [
+        "石油石化", "煤炭", "有色金属", "电力及公用事业", "钢铁", "基础化工",
+        "建筑", "建材", "轻工制造", "机械", "电力设备及新能源", "国防军工",
+        "汽车", "商贸零售", "消费者服务", "家电", "纺织服装", "医药",
+        "食品饮料", "农林牧渔", "银行", "非银行金融", "房地产", "交通运输",
+        "电子", "通信", "计算机", "传媒", "综合", "综合金融",
+    ]
+    close.columns = NAMES
+    return close.pct_change(fill_method=None)
+
+
 def run_lasso(
     fund_subport_ret: dict,
     nav: pd.DataFrame,
     fund_types: dict,
     industries: list[str],
+    index_ret: pd.DataFrame,
 ) -> pd.DataFrame:
     K = len(industries)
     nav_indexed = {}
@@ -281,6 +297,7 @@ def run_lasso(
         lb, ub = fund_types.get(fcode, DEFAULT_BOUNDS)
         fund_ret = nav_indexed[fcode]
         subport = fund_subport_ret[fcode].reindex(columns=industries)
+        subport = subport.combine_first(index_ret.reindex(index=subport.index, columns=industries))
 
         common = fund_ret.index.intersection(subport.index).sort_values()
         target = common[common >= "2010-01-01"]
@@ -368,8 +385,8 @@ def main():
 
     print("\n[5/6] Running Lasso regression...")
     nav = load_fund_nav()
-    nav = nav[nav["fundcode"].isin(active)]
-    result_df = run_lasso(fund_subport, nav, fund_types, INDUSTRIES)
+    index_ret = load_industry_index_returns()
+    result_df = run_lasso(fund_subport, nav, fund_types, INDUSTRIES, index_ret)
     print(f"  {len(result_df)} fund-date records")
 
     if result_df.empty:

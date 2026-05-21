@@ -77,6 +77,63 @@ latest -> v{N}             symlink 指向活跃版本
 
 调 `quant_core/factor/` (BaseFactor)。算子是 markdown 公式描述, 不是封装函数 — agent 看公式自己写 pandas/numpy。完整算子目录: `quant_core/factor/ops/` (34 个公式 markdown)。
 
+## Mask 过滤器 (声明式数据过滤)
+
+★ **核心语义** — Mask 是 "left-join right 项": **只把 dep 数据里 (date, symbol) 位置改为 NaN, 不改 columns / index 结构**, calc 端对此完全无感知。mask 字段本身不进 calc 的 data dict.
+
+**生效位点**: `execute_factor` 在 `_build_window_data` 之后、calc 之前注入. 同 (date, symbol) 在 mask 矩阵中命中规则 → dep window 对应位置写 NaN. NaN 在 calc 内的 `pct_change` / `rank` / `mean` 等 NaN-aware 运算中自然传播.
+
+**与 PostProcess 的区分**: Mask 作用在 calc **输入** (二维 T×symbols DataFrame, 防脏数据进入计算); PostProcess 作用在 calc **输出** (一维截面 Series, 调整因子值分布). 两者职责正交, 可叠加.
+
+### 声明语法
+
+```python
+from quant_core.factor import BaseFactor, Dependency, Mask
+
+class MyFactor(BaseFactor):
+    factor_code = "MOM_20_CLEAN"
+    dependencies = (Dependency("close", window=21), Dependency("high", window=21))
+    masks = (
+        # 全局 mask: ST 股在所有 dep 中改 NaN
+        Mask(field="st_flag", rule="eq", value=1, name="st_excl"),
+        # 限定 mask: 仅 mask close, 不动 high
+        Mask(field="trade_status", rule="ne", value="trading", applies_to=("close",)),
+    )
+    def calc(self, data):
+        return data["close"].pct_change(20).iloc[-1]
+```
+
+### rule 清单
+
+| rule (str) | 含义 | value 类型 | 示例 |
+|---|---|---|---|
+| `"eq"` | mask == value → NaN | scalar | `Mask("st_flag", "eq", 1)` |
+| `"ne"` | mask != value → NaN | scalar | `Mask("trade_status", "ne", "trading")` |
+| `"gt"` / `"lt"` / `"ge"` / `"le"` | 比较 → NaN | scalar | `Mask("turnover", "lt", 1e6)` (流动性) |
+| `"isin"` | mask ∈ value → NaN | list/tuple/set | `Mask("special_type", "isin", ["ST", "*ST"])` |
+| `"notna"` / `"isna"` | 缺失性 → NaN | — | `Mask("suspend_event", "notna")` |
+| `Callable[[DataFrame], DataFrame]` | 自定义 bool 矩阵 | — | `Mask("st_flag", rule=lambda df: df > 0)` |
+
+### 设计约束
+
+- **mask 字段走 MatrixAdapter 加载**: 与 Dependency 同一命名空间, 自动复用双 index PIT 扁平化 + CQ 日历对齐 (OTV 风格 mask 如 ST 事件自动 ffill 到日历).
+- **mask 字段与 Dependency.field 不可重名**: 重名会让"是数据 vs 是过滤器"语义崩塌, 框架报 `ValueError`.
+- **`applies_to=()` 默认全局**: 对 `dependencies` 中所有字段生效 (不含 `intraday_1min` dep — 日频 mask 与 1min 索引不兼容, 当前版本跳过).
+- **mask 自动跟 dep window 对齐**: Dependency.window=w 时, mask 也切到 [T-w+1, T] 窗口, 同位置 NaN 化 dep (T-5 当天 ST 仅 NaN 化 T-5 切片, 不影响 T-4..T).
+- **NaN 缺失视为不 mask**: mask 矩阵有 NaN 时保守处理为 False (不过滤), 数据缺失不应反过来去掉因子值.
+
+### 推荐的常用 mask matrix (需数据层 build 后即用)
+
+| Mask 用途 | matrix 字段 (建议命名) | 数据来源 | 当前状态 |
+|---|---|---|---|
+| ST/退市 | `gild_cn_eq_stock_st_flag` (OTV→日历 ffill, value=1) | `raw/gild/cn_eq_stock_st` | **缺** matrix, 需 build |
+| 停牌 | `ricequant_cn_eq_stock_suspended_1d` (dense 0/1) | `raw/ricequant/cn_cs_suspended_1d` | **缺** matrix |
+| 跌停价 | `gild_cn_eq_stock_price_limit_down_limit` | gild | ✅ 已就绪 |
+| 涨停价 | `gild_cn_eq_stock_price_limit_up_limit` | gild | **缺** matrix |
+| 涨/跌停一字板 | callable rule (high==low & close==up_limit) | 派生 | 用 callable rule + 上述价格字段 |
+
+> 缺失的 mask matrix 需要按 `auto-data:matrix-build` 流程 build, 不在 factor 框架范围内.
+
 ## Cache 输出
 
 入库时由 `data/pipeline/sources/factor_standard/` 管线自动跑 FactorRunner 落 cache:

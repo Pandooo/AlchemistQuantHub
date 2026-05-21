@@ -9,6 +9,12 @@
 - 返回 DataFrame / 其他类型 → TypeError, 拒绝执行
 - 严格物理切片设计, 不留前视攻击面
 
+★ Mask 注入位点 (BaseFactor.masks 非空时生效):
+- _build_window_data 切完 dep window → _apply_masks 在同 (date, symbol) 位置把 dep 改 NaN → calc
+- mask 字段走 MatrixAdapter 加载 (复用双 index PIT / CQ 日历对齐), 但**不**出现在 calc data dict 中
+- "left-join right 项" 语义: 仅写值不改 columns/index 结构, calc 端对 mask 无感知
+- mask 字段与 Dependency.field 不可重名 (重名 → ValueError); 与 PostProcess 职责正交
+
 ★ 性能备忘 (P1 待办):
 - 当前单线程逐 bar; calc 是纯函数 → 可加并行 (multiprocessing/ThreadPool) 拿 n_jobs× 加速
 - 自动识别"窗口聚合 → 整段向量化"等价模式 (如 iloc[-1]/iloc[0]-1 ≡ pct_change) 是编译器优化级别工作, 暂不做
@@ -28,7 +34,7 @@ from typing import Any, Callable
 
 import pandas as pd
 
-from quant_core.factor.base import BaseFactor, Dependency, FieldMeta
+from quant_core.factor.base import BaseFactor, Dependency, FieldMeta, Mask
 
 
 def _normalize_date_index(df: pd.DataFrame) -> pd.DataFrame:
@@ -153,6 +159,14 @@ def _execute_basefactor(
     loader: Callable[[str], pd.DataFrame],
 ) -> pd.DataFrame:
     definition = factor_cls.definition()
+    # ★ Mask 字段名集合 (与 Dependency.field 严格不重合 — 同名会让语义崩塌)
+    dep_fields_set = {d.field for d in definition.dependencies}
+    for m in definition.masks:
+        if m.field in dep_fields_set:
+            raise ValueError(
+                f"factor {factor_cls.__name__}: mask.field {m.field!r} 与 Dependency.field 重名. "
+                f"mask 字段不可同时声明为 dependency (mask 是过滤器, 不传给 calc)."
+            )
     # 分离依赖类型 (保留 industry_dummy / sparse_ffill / intraday_1min 特殊路由)
     industry_dummy_deps = [
         d for d in definition.dependencies if getattr(d, "as_industry_dummy", False)
@@ -320,6 +334,24 @@ def _execute_basefactor(
             )
             full_data[dep.field] = ffilled
 
+    # 1d'. ★ 加载 mask 字段 (与 Dependency 走同一加载路径, 但单独放在 mask_full_data,
+    #   不会传给 calc; CQ 对齐阶段会一并对 mask 字段 ffill 到日历).
+    mask_full_data: dict[str, pd.DataFrame] = {}
+    if definition.masks:
+        for mask_field in sorted({m.field for m in definition.masks}):
+            df = loader(mask_field)
+            df = df.copy()
+            # 双 index PIT 扁平化 (与 standard_deps 同步)
+            if isinstance(df.index, pd.MultiIndex) and df.index.nlevels == 2:
+                df = df.reset_index(level="ann_date", drop=True)
+                df = df[~df.index.duplicated(keep="last")]
+            _normalize_date_index(df)
+            _normalize_symbol_columns(df)
+            df = df.sort_index().sort_index(axis=1)
+            if ids:
+                df = df.reindex(columns=ids)
+            mask_full_data[mask_field] = df
+
     # 1e. ★ CQ 模式: 非日频 field 统一 resample (ffill) 到日频日历
     #   识别日频日历 (最长 index 且行数 > 200), 非日频 field reindex+ffill 到该日历.
     #   这保证 _build_window_data 的 .loc[dates] 不会 KeyError.
@@ -343,6 +375,12 @@ def _execute_basefactor(
                     was_resampled=True, resample_method="cq_ffill",
                     original_index=orig_idx,
                 )
+        # ★ mask 字段也对齐到 daily_calendar — 稀疏 OTV 风格的 mask (e.g. ST 事件) 走 ffill
+        for mask_field in list(mask_full_data):
+            mdf = mask_full_data[mask_field]
+            if mdf.index.equals(daily_calendar):
+                continue
+            mask_full_data[mask_field] = mdf.reindex(daily_calendar, method="ffill")
 
     # 2. 确定 output_dates + execution_dates
     if not full_data:
@@ -385,6 +423,12 @@ def _execute_basefactor(
     rows: dict[str, pd.Series] = {}
     for current_date in output_dates:
         window_data = _build_window_data(full_data, definition.dependencies, execution_dates, current_date)
+        # ★ mask 注入位点: dep window 构造完, calc 调用前. mask 字段不会进入 window_data.
+        if definition.masks:
+            window_data = _apply_masks(
+                window_data, definition.masks, mask_full_data,
+                definition.dependencies, intraday_1min_fields,
+            )
         if _calc_accepts_meta:
             series = instance.calc(window_data, data_meta=field_meta_map)
         else:
@@ -401,6 +445,105 @@ def _execute_basefactor(
     _normalize_date_index(frame)
     _normalize_symbol_columns(frame)
     return frame.astype(float, errors="ignore")
+
+
+_VALID_MASK_RULES = {"eq", "ne", "gt", "lt", "ge", "le", "isin", "notna", "isna"}
+
+
+def _apply_masks(
+    window_data: dict[str, pd.DataFrame],
+    masks: tuple[Mask, ...],
+    mask_full_data: dict[str, pd.DataFrame],
+    dependencies: tuple[Dependency, ...],
+    intraday_1min_fields: set[str],
+) -> dict[str, pd.DataFrame]:
+    """把 masks 应用到 window_data, 同 (date, symbol) 位置 NaN 化命中位置.
+
+    ★ "left-join right 项" 语义: 仅写值不改结构 —
+        - 返回新 dict, 与传入 window_data 同 keys、同 columns、同 index, 仅值变 NaN
+        - mask 字段本身不进入返回 dict (calc 对此无感知)
+        - dep 端 ndarray 已 writeable=False, 用 .where() 返回新 DataFrame, 不破坏原 view
+
+    Args:
+        window_data: _build_window_data 输出的 dict[dep_field -> (window × symbols)]
+        masks: BaseFactor.masks 声明
+        mask_full_data: 已加载并对齐到 daily_calendar 的 mask 字段 dict
+        dependencies: 全部 Dependency (用于 applies_to=() 默认全局展开)
+        intraday_1min_fields: 跳过 1min dep (日频 mask 与 1min 索引不兼容, 当前版本不支持)
+
+    Raises:
+        KeyError: mask 字段在窗口区间内日期缺失
+        ValueError: rule 不是合法 method 也不是 Callable
+        TypeError: callable rule 返回值不是 DataFrame
+    """
+    result = dict(window_data)
+    for m in masks:
+        mask_full = mask_full_data[m.field]
+        # 目标字段集: applies_to 空 → 全局 (除 intraday_1min); 非空 → 显式限定
+        if m.applies_to:
+            target_fields = tuple(m.applies_to)
+        else:
+            target_fields = tuple(d.field for d in dependencies if d.field not in intraday_1min_fields)
+
+        for tgt in target_fields:
+            if tgt not in result:
+                continue  # 显式限定但字段不存在 → 静默跳过 (允许 mask 复用到不同因子)
+            if tgt in intraday_1min_fields:
+                # 日频 mask 不直接套到 1min dep — 行数索引尺度不同, 当前版本不支持
+                # (后续若需, 可在 1min dep 切片时按 date.normalize() 投射 mask)
+                continue
+            dep_win = result[tgt]
+            try:
+                mask_win = mask_full.loc[dep_win.index]
+            except KeyError as e:
+                raise KeyError(
+                    f"_apply_masks: mask {m.name or m.field!r} 字段 {m.field!r} 在窗口 "
+                    f"[{list(dep_win.index)[0]}, {list(dep_win.index)[-1]}] 缺日期: {e}. "
+                    f"数据层 mismatch — 检查 mask matrix 日历对齐."
+                ) from e
+            mask_win = mask_win.reindex(columns=dep_win.columns)
+
+            if callable(m.rule):
+                truth = m.rule(mask_win)
+                if not isinstance(truth, pd.DataFrame):
+                    raise TypeError(
+                        f"mask {m.name or m.field!r}: callable rule 必须返回 pd.DataFrame, "
+                        f"收到 {type(truth).__name__}"
+                    )
+            elif isinstance(m.rule, str) and m.rule in _VALID_MASK_RULES:
+                if m.rule == "eq":
+                    truth = mask_win == m.value
+                elif m.rule == "ne":
+                    truth = mask_win != m.value
+                elif m.rule == "gt":
+                    truth = mask_win > m.value
+                elif m.rule == "lt":
+                    truth = mask_win < m.value
+                elif m.rule == "ge":
+                    truth = mask_win >= m.value
+                elif m.rule == "le":
+                    truth = mask_win <= m.value
+                elif m.rule == "isin":
+                    if not hasattr(m.value, "__iter__"):
+                        raise ValueError(
+                            f"mask {m.name or m.field!r}: rule='isin' 需 value 为可迭代, 收到 {type(m.value).__name__}"
+                        )
+                    truth = mask_win.isin(list(m.value))
+                elif m.rule == "notna":
+                    truth = mask_win.notna()
+                else:  # isna
+                    truth = mask_win.isna()
+            else:
+                raise ValueError(
+                    f"mask {m.name or m.field!r}: 未知 rule {m.rule!r}; "
+                    f"支持 {sorted(_VALID_MASK_RULES)} 或 Callable[[DataFrame], DataFrame]"
+                )
+
+            # 对齐到 dep_win 形状, NaN 视为 "不 mask" (保守: 数据缺失不应过滤掉因子值)
+            truth = truth.reindex_like(dep_win).fillna(False).astype(bool)
+            # ★ .where(~truth) 返回新 DataFrame, 不修改 dep_win 原 view (windows 已只读)
+            result[tgt] = dep_win.where(~truth)
+    return result
 
 
 def _build_window_data(

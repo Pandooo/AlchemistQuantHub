@@ -33,6 +33,7 @@ SPEC.md 是 factor.py 的"合约文件" — **它的每个字段最终落地到 
 |---|---|---|
 | §2.1 header **factor_code / factor_name / author / version / category / market / frequency / description** | `BaseFactor.{factor_code/factor_name/...}` 8 个 class 字段 (`base.py`) | `validate_spec.py` 结构校验 + `validate_factor()` 代码校验 |
 | §2.6 周期参数 `BaseFactor.frequency` | `execute_factor` 内部 `_filter_rebal_dates` 自动过滤调仓日 (`execute.py`) | quant_core 内置 |
+| §2.10 mask 声明 (ST/停牌/涨跌停过滤) | `BaseFactor.masks = (Mask(field, rule, value, applies_to), ...)` (`base.py`); `execute_factor` 在 calc 前自动注入 (`execute.py`) | `validate_spec.py` matrix 引用存在性 + align skill 比对 SPEC ↔ factor.py |
 | §5 数据合约的字段名 + matrix 名 | `Dependency(field, window)` (`base.py`) + `MatrixAdapter.get_matrix(matrix_name)` (`data.adapter`) | `validate_spec.py` matrix 引用存在性 |
 | §3 信号定义的公式 | `Factor.calc(self, data)` 或 `calc(self, data, *, data_meta=None)` 实现 (签名由 `validators._validate_class` 检查; `data_meta` 含 `FieldMeta` resample 元信息) | `validate_factor()` |
 | §4 回测区间 + 预期 IC/IR/年化 | `FactorRunner.run(start, end, horizons, n_groups)` (`runner.py`) → `FactorResult` | `spec_diff.py` 与实测对比 |
@@ -189,6 +190,7 @@ SPEC header 必填 8 字段, 与 `quant_core.factor.BaseFactor` 子类的 8 个 
 | §4 回测区间与预期 | 起止日期、频率、预期 IC/IR/换手率范围 | **必须确认**, 范围即异常检测基线 |
 | §4.3 中间验证锚点 | 原文表格 → 中间产物对齐证据 | **研报复现必填**; 自研/衍生跳过; 详见 §2.6 |
 | §5 数据合约 | 每步 input shape → output shape | 用现有数据验证 shape 预期 |
+| §2.10 数据过滤 mask (可选) | ST/停牌/涨跌停等过滤声明 (mask 字段 + rule + applies_to) | **可选**, 落 `BaseFactor.masks`; 详见 §2.10 |
 | §6 前视偏差清单 | 逐项列举泄露点 | 基于信号定义自动生成 |
 
 ### §2.3 来源章节格式 (研报复现, SPEC §0)
@@ -299,6 +301,52 @@ SPEC 中每个来自原文的参数值、公式、设计决策都必须标注出
 **模板**: `templates/data_source_switch.md`. 触发时复制模板到 SPEC §5 子段 + 填写 (原字段 / 实际字段 / 语义差异 / 影响评估).
 
 **为什么必填**: 数据源差异是 align 阶段差距归因最大变量, 提前列差异避免 backtest/align 时从头猜.
+
+### §2.10 数据过滤 mask 声明 (条件触发, ST/停牌/涨跌停等过滤时必填)
+
+**触发**: 因子作者或原文要求在计算前过滤 ST / 停牌 / 涨跌停 / 一字板 / 流动性下限等异常状态.
+
+**与 §5 数据合约的关系**: §5 描述"需要哪些 dep 数据进 calc"; §2.10 描述"哪些 (date, symbol) 进入计算前要 NaN 化". mask 数据本身也是 matrix, 但**不**进 calc data dict — 仅作过滤器.
+
+**SPEC 写法**: 在 SPEC §2.10 列出每条 mask 声明:
+
+```markdown
+### §2.10 数据过滤 mask 声明
+
+| mask 名 | 用途 | matrix 字段 | rule | value | applies_to | 备注 |
+|---|---|---|---|---|---|---|
+| st_excl | 剔除 ST/退市 | `gild_cn_eq_stock_st_flag` | `eq` | `1` | `()` 全局 | OTV → 日历 ffill |
+| suspend | 剔除停牌 | `ricequant_cn_eq_stock_suspended_1d` | `eq` | `1` | `()` 全局 | 日频 dense |
+| limit_up_yz | 剔除涨停一字板 | (callable rule) | callable | — | `("close",)` | high==low & close==up_limit |
+```
+
+**落地映射** (写到 factor.py):
+
+```python
+masks = (
+    Mask(field="gild_cn_eq_stock_st_flag", rule="eq", value=1, name="st_excl"),
+    Mask(field="ricequant_cn_eq_stock_suspended_1d", rule="eq", value=1, name="suspend"),
+)
+```
+
+**rule 取值**: `eq` / `ne` / `gt` / `lt` / `ge` / `le` / `isin` / `notna` / `isna` / `Callable[[DataFrame], DataFrame]`.
+
+**applies_to 语义**: `()` 默认全局 (对所有 Dependency 字段生效, intraday_1min dep 当前版本跳过); `("close",)` 仅 mask 指定字段.
+
+**为什么独立列出**: (1) SPEC 直读看得到过滤策略, 不用钻代码; (2) align skill 可直接比对 SPEC §2.10 ↔ factor.py `BaseFactor.masks` 一致; (3) 数据缺口时 (mask matrix 未 build) 早预警, 不到 construct 才报错.
+
+**与 PostProcess 的区分**: mask 是 calc **输入**二维数据的"行/位置过滤器"; post_processing 是 calc **输出**截面的"分布调整器" (winsorize/neutralize/standardize). 两者职责正交, 都在 §3 信号定义之外独立声明.
+
+**常用 mask matrix 现状** (factor/README.md 同步维护):
+
+| mask 类型 | matrix 字段 | 当前状态 |
+|---|---|---|
+| ST | `gild_cn_eq_stock_st_flag` | **缺**, 需 `/auto-data:matrix-build` 由 raw/gild/cn_eq_stock_st build |
+| 停牌 | `ricequant_cn_eq_stock_suspended_1d` | **缺**, 需 build (raw 有) |
+| 跌停价 | `gild_cn_eq_stock_price_limit_down_limit` | ✅ 已就绪 |
+| 涨停价 | `gild_cn_eq_stock_price_limit_up_limit` | **缺**, 需 build (raw 有 up_limit 字段) |
+
+数据缺口不阻塞 SPEC 撰写, 但在 construct 阶段会因 `Dependency`/`Mask` 字段 dry-load 失败暴露 — SPEC §2.10 提前列出可让用户/agent 一次性把数据缺口补齐.
 
 ## §3 对话引导 (SPEC 编写过程中)
 
