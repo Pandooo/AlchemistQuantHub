@@ -24,10 +24,11 @@ from datetime import datetime, timezone
 from difflib import SequenceMatcher
 from pathlib import Path
 
+from quant_core.experience import CitationLogger
+
 
 ROOT = Path(__file__).resolve().parents[5]
 EXP_DIR = ROOT / ".data" / "experience"
-CITATIONS_PATH = EXP_DIR / "citations.jsonl"
 
 # A1 阈值
 SIMILARITY_THRESHOLD = 0.70
@@ -126,19 +127,7 @@ def load_entries(entries_dir: Path) -> list[dict]:
 
 
 def load_citation_counts() -> Counter:
-    counts: Counter = Counter()
-    if not CITATIONS_PATH.exists():
-        return counts
-    for line in CITATIONS_PATH.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            r = json.loads(line)
-        except Exception:
-            continue
-        counts[r.get("entry_file", "")] += 1
-    return counts
+    return Counter(CitationLogger().stats())
 
 
 def audit_a1_same_tag(entries: list[dict]) -> list[tuple[str, list[str]]]:

@@ -171,12 +171,14 @@ export function buildGraph(input: BuildGraphInput): { nodes: GraphNode[]; edges:
     const innerH = Math.max(RAW_GROUP_H, datasetTotalH);
     const groupH = GROUP_PAD_TOP + innerH + GROUP_PAD_BOTTOM;
 
-    // 1. group 容器 (虚线框)
+    // 1. group 容器 (虚线框) — width/height 显式声明, 否则 MiniMap 拿不到尺寸不渲染
     nodes.push({
       id: `rawgroup:${srcName}`,
       type: 'group',
       position: { x: RAW_X, y: rawY },
       data: {},
+      width: groupW,
+      height: groupH,
       style: {
         width: groupW,
         height: groupH,
@@ -196,6 +198,8 @@ export function buildGraph(input: BuildGraphInput): { nodes: GraphNode[]; edges:
       parentId: `rawgroup:${srcName}`,
       extent: 'parent',
       position: { x: GROUP_PAD_X, y: GROUP_PAD_TOP },
+      width: NODE_W,
+      height: RAW_GROUP_H,
       data: {
         kind: 'raw_source',
         source: srcName,
@@ -217,6 +221,8 @@ export function buildGraph(input: BuildGraphInput): { nodes: GraphNode[]; edges:
         parentId: `rawgroup:${srcName}`,
         extent: 'parent',
         position: { x: GROUP_PAD_X + DATASET_X_OFFSET, y: dsLocalY },
+        width: NODE_W,
+        height: RAW_DATASET_H,
         data: {
           kind: 'raw_dataset',
           source: srcName,
@@ -338,6 +344,8 @@ export function buildGraph(input: BuildGraphInput): { nodes: GraphNode[]; edges:
           id: `mgroup:${srcName}`,
           type: 'matrix_group',
           position: { x: layerX, y },
+          width: NODE_W,
+          height: MATRIX_H,
           data: {
             kind: 'matrix_group',
             label: srcName,
@@ -357,6 +365,8 @@ export function buildGraph(input: BuildGraphInput): { nodes: GraphNode[]; edges:
           id: `matrix:${m.name}`,
           type: 'matrix',
           position: { x: layerX, y },
+          width: NODE_W,
+          height: MATRIX_H,
           data: {
             kind: 'matrix',
             label: m.name,
@@ -441,6 +451,8 @@ export function buildGraph(input: BuildGraphInput): { nodes: GraphNode[]; edges:
         id: `cache:${c.factor_name}`,
         type: 'cache',
         position: { x: cacheX, y: cacheY },
+        width: NODE_W,
+        height: CACHE_H,
         data: {
           kind: 'cache',
           label: c.factor_name,
@@ -495,15 +507,22 @@ export function buildGraph(input: BuildGraphInput): { nodes: GraphNode[]; edges:
   // ─────────────────────────────────────
   const totalHeight = Math.max(rawY, matrixColMaxY, cacheY) + BG_PAD_Y;
 
+  const bgRawW = (maxGroupRight - RAW_X) + BG_PAD_X * 2;
+  const bgMatrixW = (matrixColRight - matrixX) + BG_PAD_X * 2;
+  const bgCacheW = NODE_W + BG_PAD_X * 2;
+  const bgH = totalHeight + BG_PAD_Y;
+
   const bgNodes: GraphNode[] = [
     {
       id: 'bg-raw',
       type: 'group',
       position: { x: RAW_X - BG_PAD_X, y: -BG_PAD_Y },
       data: {},
+      width: bgRawW,
+      height: bgH,
       style: {
-        width: (maxGroupRight - RAW_X) + BG_PAD_X * 2,
-        height: totalHeight + BG_PAD_Y,
+        width: bgRawW,
+        height: bgH,
         background: BG_COLORS.raw,
         border: 'none',
         borderRadius: 12,
@@ -519,9 +538,11 @@ export function buildGraph(input: BuildGraphInput): { nodes: GraphNode[]; edges:
       type: 'group',
       position: { x: matrixX - BG_PAD_X, y: -BG_PAD_Y },
       data: {},
+      width: bgMatrixW,
+      height: bgH,
       style: {
-        width: (matrixColRight - matrixX) + BG_PAD_X * 2,
-        height: totalHeight + BG_PAD_Y,
+        width: bgMatrixW,
+        height: bgH,
         background: BG_COLORS.matrix,
         border: 'none',
         borderRadius: 12,
@@ -537,9 +558,11 @@ export function buildGraph(input: BuildGraphInput): { nodes: GraphNode[]; edges:
       type: 'group',
       position: { x: cacheX - BG_PAD_X, y: -BG_PAD_Y },
       data: {},
+      width: bgCacheW,
+      height: bgH,
       style: {
-        width: NODE_W + BG_PAD_X * 2,
-        height: totalHeight + BG_PAD_Y,
+        width: bgCacheW,
+        height: bgH,
         background: BG_COLORS.cache,
         border: 'none',
         borderRadius: 12,

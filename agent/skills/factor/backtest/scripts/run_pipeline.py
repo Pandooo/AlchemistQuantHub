@@ -363,6 +363,7 @@ def _render_report(qc: dict, sanity_md: str, factor_dir: Path, horizons: tuple[i
 
 # ─────────────────────────────────────────────────────────────
 # Phase B: strategy.py → RQAlphaPlusRunner → strategies/<CODE>/
+# TODO(auto-strategy): Phase B 整段待 auto-strategy 从 beta 毕业后迁移至 auto-strategy 插件
 # ─────────────────────────────────────────────────────────────
 
 

@@ -16,6 +16,7 @@ import MatrixNode from './nodes/MatrixNode';
 import MatrixGroupNode from './nodes/MatrixGroupNode';
 import CacheNode from './nodes/CacheNode';
 import NodeDrawer from './NodeDrawer';
+import DataPreviewPanel from './DataPreviewPanel';
 import { buildGraph, findRelatedNodes } from './buildGraph';
 import { useThemeStore } from '../../../stores/themeStore';
 import type { MatrixItem, CacheFactorItem, RawSourceItem } from './types';
@@ -57,6 +58,7 @@ const InnerCanvas: React.FC = () => {
   const [expandedMatrixGroups, setExpandedMatrixGroups] = useState<Set<string>>(new Set());
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [drawerNode, setDrawerNode] = useState<Node | null>(null);
+  const [previewNode, setPreviewNode] = useState<Node | null>(null);
 
   // 搜索 / 过滤状态
   const [searchQuery, setSearchQuery] = useState('');
@@ -269,11 +271,13 @@ const InnerCanvas: React.FC = () => {
     }
     setSelectedNodeId(node.id);
     setDrawerNode(node);
+    // 不再自动开预览; 预览改由 NodeDrawer 操作区按钮显式触发
   }, []);
 
   const handlePaneClick = useCallback(() => {
     setSelectedNodeId(null);
     setDrawerNode(null);
+    // 预览面板保留, 由其自身关闭按钮关闭
   }, []);
 
   const goPrev = useCallback(() => {
@@ -302,6 +306,7 @@ const InnerCanvas: React.FC = () => {
     setFilterMode(false);
     setSelectedNodeId(null);
     setDrawerNode(null);
+    setPreviewNode(null);
     setSearchQuery('');
     setMatchIdx(0);
     setExpandedSources(new Set());
@@ -322,7 +327,8 @@ const InnerCanvas: React.FC = () => {
   }
 
   return (
-    <div style={{ flex: 1, position: 'relative', minHeight: 0 }}>
+    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, position: 'relative' }}>
+      <div style={{ flex: 1, position: 'relative', minHeight: 0 }}>
       <ReactFlow
         nodes={displayNodes}
         edges={displayEdges}
@@ -342,13 +348,27 @@ const InnerCanvas: React.FC = () => {
         <MiniMap
           pannable
           zoomable
+          // bg / group 类容器节点 (横向三列背景 + rawgroup 虚线框) 体积巨大,
+          // 不过滤会盖住所有业务节点导致缩略图变成一片纯色 / 空白
           nodeColor={(n) => {
+            if (n.type === 'group') return 'transparent';
             const data = n.data as NodeData;
             if (data.kind === 'raw_source' || data.kind === 'raw_dataset') return '#64748b';
             if (data.kind === 'matrix') return '#0d9488';
-            return '#10b981';
+            if (data.kind === 'matrix_group') return '#0d9488';
+            if (data.kind === 'cache') return '#10b981';
+            return 'transparent';
           }}
-          maskColor={isDark ? 'rgba(0,0,0,0.6)' : 'rgba(255,255,255,0.6)'}
+          nodeStrokeColor={(n) => {
+            if (n.type === 'group') return 'transparent';
+            const data = n.data as NodeData;
+            if (data.kind === 'raw_source' || data.kind === 'raw_dataset') return '#475569';
+            if (data.kind === 'matrix' || data.kind === 'matrix_group') return '#0f766e';
+            if (data.kind === 'cache') return '#059669';
+            return 'transparent';
+          }}
+          nodeStrokeWidth={2}
+          maskColor={isDark ? 'rgba(0,0,0,0.6)' : 'rgba(255,255,255,0.55)'}
           style={{ background: isDark ? '#0f1722' : '#f8fafc', border: '1px solid var(--line)' }}
         />
       </ReactFlow>
@@ -416,6 +436,14 @@ const InnerCanvas: React.FC = () => {
       <NodeDrawer
         node={drawerNode}
         onClose={() => { setDrawerNode(null); setSelectedNodeId(null); }}
+        onOpenPreview={(n) => setPreviewNode(n)}
+        previewActive={!!previewNode && previewNode.id === drawerNode?.id}
+      />
+      </div>
+
+      <DataPreviewPanel
+        node={previewNode}
+        onClose={() => setPreviewNode(null)}
       />
     </div>
   );

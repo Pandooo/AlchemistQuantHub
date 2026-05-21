@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# TODO(auto-strategy): 待 auto-strategy 从 beta 毕业后迁移至 auto-strategy 插件
 """validate_strategy_artifacts.py — backtest Phase B 产物强制回检
 
 与 validate_artifacts.py 配套, 校验 rounds/r{N}/strategies/{STRATEGY_CODE}/ 下产物.

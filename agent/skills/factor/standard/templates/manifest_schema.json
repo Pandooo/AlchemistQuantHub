@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Factor Standard MANIFEST.json",
+  "description": "因子标准包元信息 — factor/standard/<style>/<factor_name>/v{N}/MANIFEST.json",
+  "type": "object",
+  "required": [
+    "factor_code",
+    "origin",
+    "style",
+    "category",
+    "version",
+    "matrix_inputs",
+    "updated_at"
+  ],
+  "properties": {
+    "factor_code": {
+      "type": "string",
+      "description": "因子唯一标识 (UPPER_SNAKE_CASE)"
+    },
+    "origin": {
+      "type": "string",
+      "enum": ["research_replication", "matrix_derived", "self_built"],
+      "description": "来源路径"
+    },
+    "style": {
+      "type": "string",
+      "description": "Barra 风格分类 (sentiment / momentum / value / quality / growth / volatility / liquidity / other)"
+    },
+    "sub_style": {
+      "type": "string",
+      "description": "子风格 (可选)"
+    },
+    "category": {
+      "type": "string",
+      "description": "Factor 类的 category 属性值"
+    },
+    "version": {
+      "type": "string",
+      "description": "语义版本号 (如 v1 / v2)"
+    },
+    "horizon": {
+      "type": "string",
+      "description": "持仓周期/频率 (如 monthly / weekly / daily)"
+    },
+    "capacity": {
+      "type": "string",
+      "description": "预估资金容量"
+    },
+    "freshness": {
+      "type": "string",
+      "description": "数据新鲜度 (日延迟)"
+    },
+    "source_path": {
+      "type": "string",
+      "description": "research 源路径 (如 factor/research/panyue/xxx/)"
+    },
+    "upstream_factor_codes": {
+      "type": "array",
+      "items": {"type": "string"},
+      "description": "上游依赖的 standard 因子 factor_code 列表"
+    },
+    "matrix_inputs": {
+      "type": "array",
+      "items": {"type": "string"},
+      "description": "依赖的 matrix 名称列表"
+    },
+    "audit_status": {
+      "type": "string",
+      "enum": ["passed", "below_anchor_overridden"],
+      "description": "align 审计结果"
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "最后更新时间 (ISO 8601)"
+    }
+  },
+  "additionalProperties": false
+}

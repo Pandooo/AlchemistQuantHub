@@ -2,7 +2,7 @@
 name: spec
 description: 因子规约工具。将因子想法/研报转化为精确的 SPEC.md 规约文件。触发词：/auto-factor:spec、新因子、SPEC对齐、因子规约
 argument-hint: [factor_name]
-allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
+allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion, Agent]
 # ── 流程编排 (详见 /auto-factor:factor) ──
 phase: 1
 depends-on: []
