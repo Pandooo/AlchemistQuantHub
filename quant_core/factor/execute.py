@@ -9,6 +9,12 @@
 - 返回 DataFrame / 其他类型 → TypeError, 拒绝执行
 - 严格物理切片设计, 不留前视攻击面
 
+★ Mask 注入位点 (BaseFactor.masks 非空时生效):
+- _build_window_data 切完 dep window → _apply_masks 在同 (date, symbol) 位置把 dep 改 NaN → calc
+- mask 字段走 MatrixAdapter 加载 (复用双 index PIT / CQ 日历对齐), 但**不**出现在 calc data dict 中
+- "left-join right 项" 语义: 仅写值不改 columns/index 结构, calc 端对 mask 无感知
+- mask 字段与 Dependency.field 不可重名 (重名 → ValueError); 与 PostProcess 职责正交
+
 ★ 性能备忘 (P1 待办):
 - 当前单线程逐 bar; calc 是纯函数 → 可加并行 (multiprocessing/ThreadPool) 拿 n_jobs× 加速
 - 自动识别"窗口聚合 → 整段向量化"等价模式 (如 iloc[-1]/iloc[0]-1 ≡ pct_change) 是编译器优化级别工作, 暂不做

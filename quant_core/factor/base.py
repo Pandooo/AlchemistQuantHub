@@ -3,8 +3,9 @@
 ★ 本文件是因子结构定义的单一事实源. construct skill / templates.py 均引用本文件.
 
 核心组件:
-    BaseFactor      因子基类 (8 metadata + dependencies + post_processing + calc)
+    BaseFactor      因子基类 (8 metadata + dependencies + masks + post_processing + calc)
     Dependency      数据依赖声明 (matrix 字段 / 上游 factor_code / PIT / OTV sparse_ffill / 1min intraday)
+    Mask            数据过滤器 (calc 前注入, 把 ST/停牌/涨跌停等 (date,symbol) 在 dep 中 NaN 化)
     FieldMeta       数据字段 resample 元信息 (was_resampled / resample_method / original_index)
     PostProcess     后处理步骤声明 (winsorize / neutralize / standardize)
 
@@ -12,16 +13,25 @@
     class MyFactor(BaseFactor):
         factor_code = "MOM_20"
         dependencies = (Dependency("close", window=21),)
+        masks = (Mask("st_flag", rule="eq", value=1),)  # 可选: ST/停牌等过滤
         post_processing = (WINSORIZE_3SIGMA, STANDARDIZE_RANK)
         def calc(self, data):                           # 旧签名, 向后兼容
             return data["close"].pct_change(20).iloc[-1]
         # 或: def calc(self, data, *, data_meta=None)   # 新签名, 可获取 FieldMeta
 
 执行流程:
-    1. execute_factor 逐 bar 调 calc(data) 或 calc(data, data_meta=field_meta_map) → 原始因子值 (前视安全, 物理切片)
-    2. FactorRunner 按 post_processing 声明逐步执行后处理 (winsorize → neutralize → standardize)
+    1. execute_factor 逐 bar 取 dep window (前视安全, 物理切片)
+    2. ★ 若声明 masks, 在 calc 前把命中 (date, symbol) 在 dep window 中 NaN 化
+       (mask 字段本身不进 calc data dict — "left-join right 项" 仅写值不改结构)
+    3. 调 calc(data) 或 calc(data, data_meta=field_meta_map) → 原始因子值
+    4. FactorRunner 按 post_processing 声明逐步执行后处理 (winsorize → neutralize → standardize)
        每步产出中间产物, Web 前端可 toggle on/off (通过 skip_post 参数)
-    3. scorer 对最终 (或指定步骤的) 因子值算 IC / 分组
+    5. scorer 对最终 (或指定步骤的) 因子值算 IC / 分组
+
+Mask vs PostProcess 职责区分:
+    Mask         作用在 calc 输入 (二维 T×symbols DataFrame), 防脏数据进入计算.
+    PostProcess  作用在 calc 输出 (一维截面 Series), 调整因子值分布.
+    两者职责正交, 可叠加. Mask 详见 Mask dataclass 文档.
 
 后处理管线说明:
     calc() 只算原始因子值, 不做中性化/标准化.

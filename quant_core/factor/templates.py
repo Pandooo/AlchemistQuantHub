@@ -3,7 +3,7 @@
 DEFAULT_TEMPLATE 是 BaseFactor 风格的默认骨架, 用于 factor-construct / factor-standard skill
 新建研究因子时的初始代码.
 
-★ 字段定义实现详见 quant_core/factor/base.py (BaseFactor / Dependency / FieldMeta / PostProcess).
+★ 字段定义实现详见 quant_core/factor/base.py (BaseFactor / Dependency / Mask / FieldMeta / PostProcess).
   factor.py 只通过 quant_core.factor 公开入口导入这些符号.
 
 P5: research 路径下骨架来自这里; standard 入库后骨架不再可见 (代码即事实)。
@@ -12,7 +12,7 @@ P5: research 路径下骨架来自这里; standard 入库后骨架不再可见 (
 from __future__ import annotations
 
 
-DEFAULT_TEMPLATE = '''from quant_core.factor import BaseFactor, Dependency, PostProcess
+DEFAULT_TEMPLATE = '''from quant_core.factor import BaseFactor, Dependency, Mask, PostProcess
 from quant_core.factor import WINSORIZE_3SIGMA, STANDARDIZE_RANK
 
 
@@ -30,6 +30,16 @@ class Factor(BaseFactor):
     dependencies = (
         Dependency("close", window=20),
         Dependency("turnover_d", window=20),
+    )
+
+    # ★ Mask 过滤器 (可选, execute_factor 在 calc 前注入)
+    # 把 ST / 停牌 / 涨跌停等 (date, symbol) 在 dep 中 NaN 化, calc 端无感知.
+    # mask 字段不进 calc data dict, "left-join right 项" 仅写值不改 columns/index.
+    # 默认空 tuple = 不做 mask. rule 支持: eq/ne/gt/lt/ge/le/isin/notna/isna 或 Callable.
+    # applies_to=() = 全局; applies_to=("close",) = 仅 mask 该字段.
+    masks = (
+        # Mask(field="gild_cn_eq_stock_st_flag", rule="eq", value=1, name="st_excl"),
+        # Mask(field="ricequant_cn_eq_stock_suspended_1d", rule="eq", value=1, name="suspend"),
     )
 
     # ★ 后处理管线 (可选, 由 FactorRunner 按 index 顺序执行, Web 前端可 toggle)
@@ -102,6 +112,8 @@ MULTI_FACTOR_CLASS_TEMPLATE = """class {class_name}(BaseFactor):
     dependencies = (
         Dependency("close", window=20),
     )
+    # 如需 ST/停牌/涨跌停过滤, 在此声明 masks = (Mask(...), ...) — 见 base.py Mask dataclass.
+    # 启用时需 `from quant_core.factor import Mask` 加到本文件顶部 import.
     post_processing = (
         WINSORIZE_3SIGMA,
     )
