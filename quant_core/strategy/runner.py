@@ -126,7 +126,22 @@ class StrategyRunner:
         if universe is None:
             universe = spec_params.get("universe")
         if constraints is None:
-            constraints = _resolve_constraints(spec_params.get("constraints_mode"))
+            constraints = spec_params.get("constraints") or _resolve_constraints(
+                spec_params.get("constraints_mode")
+            )
+        if stock_fields is None:
+            stock_fields = spec_params.get("stock_fields")
+        if index_fields is None:
+            index_fields = spec_params.get("index_fields")
+        frequency = frequency if frequency != "1d" else spec_params.get("frequency", "1d")
+        matching_type = (
+            matching_type if matching_type != "current_bar"
+            else spec_params.get("matching_type", "current_bar")
+        )
+        if commission_multiplier == 1.0 and "commission_multiplier" in spec_params:
+            commission_multiplier = spec_params["commission_multiplier"]
+        if tax_multiplier == 1.0 and "tax_multiplier" in spec_params:
+            tax_multiplier = spec_params["tax_multiplier"]
 
         # 3. 实例化策略 + prepare()
         instance = strategy()
@@ -207,62 +222,244 @@ class StrategyRunner:
 # ---- SPEC 解析 (整合 scaffold.py 三个 extract 函数) ------------------
 
 
+_RQALPHA_STOCK_FIELDS = frozenset({
+    "open", "high", "low", "close", "volume",
+    "total_turnover", "prev_close", "adj_factor",
+})
+_RQALPHA_INDEX_FIELDS = frozenset({
+    "open", "high", "low", "close", "volume",
+    "total_turnover", "prev_close",
+})
+
+
 def _parse_spec_params(spec_path: Path) -> dict[str, Any]:
-    """从 SPEC.md 提取 §4 (回测区间) / §5 (数据合约/universe) / §6 (约束) 参数."""
+    """从 SPEC.md 提取 §4/§5/§6/§7 参数, 覆盖 run() 全部透传字段."""
     if not spec_path.exists():
         return {}
     txt = spec_path.read_text(encoding="utf-8")
     params: dict[str, Any] = {}
 
-    # §4 回测区间 + 资金 + 基准 (支持散文格式和 markdown 表格行)
+    # §4 回测区间 + 资金 + 基准 + frequency
     sec4 = _extract_section(txt, 4)
     if sec4:
+        # start_date: 多种格式 — "起止时间: A ~ B" / 表格行 "`start_date` | A" / "起始日期 | A"
         m = re.search(
             r"起止时间[:：\s]*(\d{4}-\d{2}-\d{2})\s*[~～到\-]+\s*(\d{4}-\d{2}-\d{2})",
             sec4,
         )
-        if not m:
-            ms = re.search(r"start_date`?\s*\|?\s*(\d{4}-\d{2}-\d{2})", sec4)
-            me = re.search(r"end_date`?\s*\|?\s*(\d{4}-\d{2}-\d{2})", sec4)
-            if ms:
-                params["start_date"] = ms.group(1)
-            if me:
-                params["end_date"] = me.group(1)
-        else:
+        if m:
             params["start_date"] = m.group(1)
             params["end_date"] = m.group(2)
+        else:
+            for pat in (
+                r"(?:`start_date`|起始日期|起始)\s*\|\s*(\d{4}-\d{2}-\d{2})",
+            ):
+                ms = re.search(pat, sec4)
+                if ms:
+                    params["start_date"] = ms.group(1)
+                    break
+            for pat in (
+                r"(?:`end_date`|结束日期|结束)\s*\|\s*(\d{4}-\d{2}-\d{2})",
+            ):
+                me = re.search(pat, sec4)
+                if me:
+                    params["end_date"] = me.group(1)
+                    break
 
-        m = re.search(r"初始资金[:：\s]*([\d,_]+)", sec4)
-        if not m:
-            m = re.search(r"initial_cash`?\s*\|?\s*([\d,_]+)", sec4)
+        # initial_cash
+        m = re.search(r"(?:初始资金|`initial_cash`)\s*[|:：]\s*([\d,_]+)", sec4)
         if m:
             params["initial_cash"] = int(m.group(1).replace(",", "").replace("_", ""))
 
-        m = re.search(r"(?:基准|benchmark)`?\s*[|:：\s]*\s*(\d{6}\.X(?:SHG|SHE))", sec4)
+        # benchmark: "基准: 000922.XSHG" / 表格行含 obid / 括号内 obid
+        m = re.search(r"(?:基准|`benchmark`)\s*[|:：]\s*[^|]*?(\d{6}\.[A-Z]{4,5})", sec4)
         if m:
             params["benchmark"] = m.group(1)
 
-    # §5 数据合约 — universe 仅在显式声明时提取
+        # frequency: "`frequency` | 1d" 或 "频率 | 1d"
+        m = re.search(r"(?:`frequency`|频率)\s*\|\s*`?(\w+)`?", sec4)
+        if m:
+            params["frequency"] = m.group(1)
+
+    # §5 数据合约: universe + stock_fields + index_fields
     sec5 = _extract_section(txt, 5)
     if sec5:
-        uni_m = re.search(
-            r"(?:universe|选股域|股票池)\s*[:：]\s*(.*?)(?:\n\n|\n#|\Z)",
-            sec5,
-            re.IGNORECASE | re.DOTALL,
-        )
-        if uni_m:
-            obids = re.findall(r"(\d{6}\.X(?:SHG|SHE))", uni_m.group(1))
-            if obids:
-                params["universe"] = sorted(set(obids))
+        universe = _parse_universe(sec5)
+        if universe:
+            params["universe"] = universe
+        stock_fields, index_fields = _parse_field_mapping_table(sec5)
+        if stock_fields:
+            params["stock_fields"] = stock_fields
+        if index_fields:
+            params["index_fields"] = index_fields
 
-    # §6 回测约束
+    # §6 回测约束: 完整 BacktestConstraints + commission/tax
     sec6 = _extract_section(txt, 6)
     if sec6:
-        m = re.search(r"目标模式[:：\s`]*([a-z]+)", sec6)
-        if m and m.group(1) in ("realistic", "optimistic", "strict"):
-            params["constraints_mode"] = m.group(1)
+        constraints = _parse_constraints_section(sec6)
+        if constraints is not None:
+            params["constraints"] = constraints
+        cm = re.search(r"commission_multiplier\s*[=:：]\s*`?([\d.]+)`?", sec6)
+        if cm:
+            params["commission_multiplier"] = float(cm.group(1))
+        tm = re.search(r"tax_multiplier\s*[=:：]\s*`?([\d.]+)`?", sec6)
+        if tm:
+            params["tax_multiplier"] = float(tm.group(1))
+
+    # §7 集成细节: frequency / matching_type / commission (补漏)
+    sec7 = _extract_section(txt, 7)
+    if sec7:
+        if "frequency" not in params:
+            m = re.search(r"frequency\s*[=:]\s*[\"'`](\w+)[\"'`]", sec7)
+            if m:
+                params["frequency"] = m.group(1)
+        if "matching_type" not in params:
+            m = re.search(r"matching_type\s*[=:]\s*[\"'`](\w+)[\"'`]", sec7)
+            if m:
+                params["matching_type"] = m.group(1)
+        if "commission_multiplier" not in params:
+            m = re.search(r"commission_multiplier\s*[=:]\s*`?([\d.]+)`?", sec7)
+            if m:
+                params["commission_multiplier"] = float(m.group(1))
 
     return params
+
+
+def _parse_universe(sec5_text: str) -> list[str] | None:
+    """从 §5 提取 universe obid 列表.
+
+    只在 §5.1 或 §5.4 的 universe 声明上下文中提取, 不盲扫全文避免把
+    benchmark / 字段映射表中的 obid 误当成 universe.
+    """
+    for line in sec5_text.splitlines():
+        low = line.lower()
+        if "universe" not in low and "股票池" not in line:
+            continue
+        if "沪深" in line and "a 股" in low or "a股" in line:
+            return None
+        if "全市场" in line:
+            return None
+        obids = re.findall(r"(\d{6}\.[A-Z]{4,5})", line)
+        if obids:
+            return sorted(set(obids))
+    return None
+
+
+def _parse_field_mapping_table(sec5_text: str) -> tuple[dict[str, str] | None, dict[str, str] | None]:
+    """从 §5 表格提取 rqalpha 字段 → matrix unique_name 映射."""
+    stock_fields: dict[str, str] = {}
+    index_fields: dict[str, str] = {}
+
+    for line in sec5_text.splitlines():
+        if "|" not in line or line.strip().startswith("|---"):
+            continue
+        cells = [c.strip() for c in line.split("|")]
+        cells = [c for c in cells if c]
+        if len(cells) < 3:
+            continue
+        usage = cells[0].lower()
+        rq_field_raw = cells[1]
+        matrix_raw = cells[2]
+
+        rq_field = re.sub(r"[`*]", "", rq_field_raw).strip()
+        matrix_name = re.sub(r"[`*]", "", matrix_raw).strip()
+        matrix_name = re.sub(r"\s*\(.*?\)\s*$", "", matrix_name).strip()
+
+        if not matrix_name or matrix_name.startswith("—") or "需确认" in matrix_name:
+            continue
+
+        is_index = "index" in usage or "indx" in usage or "基准" in usage or "benchmark" in usage
+        if is_index and rq_field in _RQALPHA_INDEX_FIELDS:
+            canonical = rq_field.split("_")[0] if "_index" in rq_field else rq_field
+            if canonical in _RQALPHA_INDEX_FIELDS:
+                index_fields[canonical] = matrix_name
+        elif rq_field in _RQALPHA_STOCK_FIELDS:
+            stock_fields[rq_field] = matrix_name
+
+    return stock_fields or None, index_fields or None
+
+
+def _parse_constraints_section(sec6_text: str) -> Any:
+    """从 §6 结构化 bullet 点构造 BacktestConstraints 实例.
+
+    按 §6.X 子节拆分, 每个约束在自己的子节内提取, 防止正则跨子节污染.
+    """
+    from quant_core.data.rqalpha_bridge.constraints import (
+        BacktestConstraints,
+        DelistConfig,
+        DividendConfig,
+        PriceLimitConfig,
+        SplitConfig,
+        STConfig,
+        SuspensionConfig,
+    )
+
+    def _val(pattern: str, text: str) -> str | None:
+        m = re.search(pattern, text)
+        return m.group(1).strip() if m else None
+
+    def _subsection(text: str, config_name: str) -> str:
+        """提取包含 config_name 的 §6.X 子节文本."""
+        pat = re.compile(
+            rf"^###\s*§6\.\d+\s*.*{re.escape(config_name)}.*$",
+            re.MULTILINE | re.IGNORECASE,
+        )
+        m = pat.search(text)
+        if not m:
+            return ""
+        rest = text[m.end():]
+        next_h = re.search(r"^###\s", rest, re.MULTILINE)
+        return rest[:next_h.start()] if next_h else rest
+
+    # §6.1 price_limit
+    pl_sub = _subsection(sec6_text, "PriceLimitConfig")
+    pl_mode = _val(r"mode:\s*`(\w+)`", pl_sub) or "off"
+    pl_kwargs: dict[str, Any] = {"mode": pl_mode}
+    if pl_mode == "matrix":
+        lhf = _val(r"limit_hit_field:\s*`([^`]+)`", pl_sub)
+        luf = _val(r"limit_up_field:\s*`([^`]+)`", pl_sub)
+        ldf = _val(r"limit_down_field:\s*`([^`]+)`", pl_sub)
+        if luf:
+            pl_kwargs["limit_up_field"] = luf
+        if ldf:
+            pl_kwargs["limit_down_field"] = ldf
+        if lhf and not luf and not ldf:
+            pl_kwargs["limit_up_field"] = lhf
+            pl_kwargs["limit_down_field"] = lhf
+
+    # §6.2 suspension + volume_limit + slippage
+    撮合_sub = _subsection(sec6_text, "SuspensionConfig")
+    sus_mode = _val(r"suspension[\.\s]*mode:\s*`(\w+)`", 撮合_sub) or "off"
+    sus_field = _val(r"suspension[\.\s]*field:\s*`([^`]+)`", 撮合_sub)
+    if sus_mode != "off" and not sus_field:
+        sus_field = _val(r"field:\s*`([^`]+)`", 撮合_sub)
+    vlp = _val(r"volume_limit_pct:\s*`?([\d.]+)`?", 撮合_sub)
+    slp = _val(r"slippage_bps:\s*`?([\d.]+)`?", 撮合_sub)
+
+    # §6.3 st + delist
+    filter_sub = _subsection(sec6_text, "STConfig")
+    st_mode = _val(r"st[\.\s]*mode:\s*`(\w+)`", filter_sub) or "off"
+    st_field = _val(r"st[\s\S]*?field:\s*`([^`]+)`", filter_sub) if st_mode != "off" else None
+    delist_mode = _val(r"delist[\.\s]*mode:\s*`(\w+)`", filter_sub) or "off"
+    delist_field = _val(r"delist[\s\S]*?field:\s*`([^`]+)`", filter_sub) if delist_mode != "off" else None
+
+    # §6.4 dividend + split
+    corp_sub = _subsection(sec6_text, "DividendConfig")
+    div_mode = _val(r"dividend[\.\s]*mode:\s*`(\w+)`", corp_sub) or "off"
+    div_matrix = _val(r"dividend[\s\S]*?matrix_name:\s*`([^`]+)`", corp_sub) if div_mode != "off" else None
+    split_mode = _val(r"split[\.\s]*mode:\s*`(\w+)`", corp_sub) or "off"
+    split_matrix = _val(r"split[\s\S]*?matrix_name:\s*`([^`]+)`", corp_sub) if split_mode != "off" else None
+
+    return BacktestConstraints(
+        price_limit=PriceLimitConfig(**pl_kwargs),
+        suspension=SuspensionConfig(mode=sus_mode, field=sus_field),
+        st=STConfig(mode=st_mode, field=st_field),
+        delist=DelistConfig(mode=delist_mode, field=delist_field),
+        dividend=DividendConfig(mode=div_mode, matrix_name=div_matrix),
+        split=SplitConfig(mode=split_mode, matrix_name=split_matrix),
+        volume_limit_pct=float(vlp) if vlp else None,
+        slippage_bps=float(slp) if slp else 0.0,
+    )
 
 
 def _extract_section(txt: str, section_num: int) -> str | None:
