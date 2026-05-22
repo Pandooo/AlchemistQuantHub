@@ -181,7 +181,7 @@ def rebuild(research_root: Path, out_path: Path, only_user: str | None = None) -
             if entry:
                 factors.append(entry)
     out = {
-        "_header": "派生索引, 由 agent/plugins/auto-factor/skills/factor/scripts/rebuild_catalog.py 重建; 不手改; 编辑 SPEC.md header 或 rounds/r*/_metadata.json",
+        "_header": "派生索引, 由 agent/plugins/auto-factor/scripts/rebuild_catalog.py 重建; 不手改; 编辑 SPEC.md header 或 rounds/r*/_metadata.json",
         "generated_at": datetime.datetime.now().isoformat(timespec="seconds"),
         "factors": factors,
     }

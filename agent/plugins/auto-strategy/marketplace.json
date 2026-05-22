@@ -1,7 +1,7 @@
 {
   "name": "auto-strategy",
-  "version": "2.1.0",
-  "description": "策略模块编排插件 — 6 skill (spec/construct/backtest/align/standard/experience) + 共享 subagent (auto-data-ops / quant-spec-auditor). 策略层走完整 RQAlphaPlus 风格 strategy.py (init/before_trading/handle_bar/after_trading), 与因子层 adapter 模式分离. research_replication 走完整 5 步, self_research 走 4 步 (跳过 align)",
+  "version": "2.2.0",
+  "description": "策略模块编排插件 — 6 skill (spec/construct/backtest/align/standard/experience) + 共享 subagent (auto-data-ops / quant-spec-auditor). 策略层走 StrategyRunner 编排: strategy.py 单文件 (StrategyBase + prepare() hook + handle_bar), construct 只产出 strategy.py (无 run.py). research_replication 走完整 5 步, self_research 走 4 步 (跳过 align)",
   "commands_dir": "commands",
   "skills": [
     "spec",
@@ -18,13 +18,18 @@
   "depends_on_quant_core": [
     "quant_core.strategy",
     "quant_core.strategy.strategy_base",
+    "quant_core.strategy.runner",
+    "quant_core.strategy.registry",
+    "quant_core.strategy.templates",
     "quant_core.strategy.rqalpha_runner",
     "quant_core.strategy.nav_frame",
     "quant_core.data.adapter",
     "quant_core.factor.ops",
+    "quant_core.experience"
+  ],
+  "planned_integrations": [
     "quant_core.optimizer",
     "quant_core.attribution",
-    "quant_core.experience",
     "quant_core.runtime"
   ],
   "two_origins": {
@@ -33,7 +38,7 @@
   },
   "differs_from_auto_factor": {
     "output": "strategy 输出 NavFrame (完整 NAV / 夏普 / 归因), factor 输出截面分数 + IC/分组",
-    "code_template": "strategy.py 走 RQAlphaPlus 风格 (init/handle_bar 等), factor 走 Factor.calc 逐 bar + 临时 strategy_for_factor.py adapter",
+    "code_template": "strategy.py 走 StrategyBase + prepare() hook (init/handle_bar 等), factor 走 Factor.calc 逐 bar + 临时 strategy_for_factor.py adapter",
     "cache_inputs": "strategy 可消费多个 factor/standard 因子 cache 作为信号输入"
   }
 }

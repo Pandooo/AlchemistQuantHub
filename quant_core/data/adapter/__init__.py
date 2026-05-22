@@ -42,4 +42,10 @@ __all__ = [
     "check_consistency",
     "ConsistencyReport",
     "rebuild_catalog",
+    # ★ 公共消费 API 的模块级便捷函数 (实际方法在 MatrixAdapter 实例上):
+    #   adapter = MatrixAdapter()
+    #   adapter.load_panel(name, ...)
+    #   adapter.load_state_panel(name, ..., calendar=...)
+    #   adapter.state_at(name, T)
+    #   adapter.load_raw_view(source, dataset, form, spec)
 ]

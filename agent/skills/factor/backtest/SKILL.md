@@ -1,13 +1,13 @@
 ---
 name: backtest
-description: 因子回测工具。Phase A 因子值硬任务 (FactorRunner 跑 factor.py 所有 Factor 类 → rounds/r{N}/factors/). 触发词：/auto-factor:backtest、回测、跑因子
+description: 因子回测工具。因子值硬任务 (FactorRunner 跑 factor.py 所有 Factor 类 → rounds/r{N}/factors/). 触发词：/auto-factor:backtest、回测、跑因子
 argument-hint: [factor_name] [--round rN]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 phase: 3
 depends-on:
   - "construct 已产出 factor.py + rounds/r{N}/ 目录"
 produces:
-  - "factor/research/{user}/{name}/rounds/r{N}/factors/{FACTOR_CODE}/   ← Phase A 硬产物"
+  - "factor/research/{user}/{name}/rounds/r{N}/factors/{FACTOR_CODE}/   ← 硬产物"
   - "factor/research/{user}/{name}/rounds/r{N}/BACKTEST_REPORT.md   ← round 顶层汇总"
 next: /auto-factor:align 或 /auto-factor:standard
 skip-allowed: false
@@ -18,7 +18,7 @@ skip-allowed: false
 > **流程位置**: Phase 3 — 上一步: `/auto-factor:construct` | 下一步: 条件路由 (§4)
 > **交互模式**: 自动流水线, 仅在 ASK 触发点中断.
 
-> **Phase A 因子值计算 (硬任务)** — `FactorRunner.run()` 跑 factor.py 所有 Factor 类 (主 + 子 + matrix 衍生), 输出 score / ic / groups / 8 字段产物. 每个 Factor 一个隔离目录.
+> **因子值计算 (硬任务)** — `FactorRunner.run()` 跑 factor.py 所有 Factor 类 (主 + 子 + matrix 衍生), 输出 score / ic / groups / 8 字段产物. 每个 Factor 一个隔离目录.
 
 > **前视防御**: 因子层由 `quant_core.factor.execute._build_window_data` 物理切片 + `validators.validate_factor` AST 检测共同保证, 不需独立 phase.
 
@@ -63,7 +63,7 @@ backtest **不创建新轮次**, 直接复用 construct 创建的 r{N}.
 
 ---
 
-## §2 Phase A — 因子值计算 (硬任务, FactorRunner)
+## §2 因子值计算 (硬任务, FactorRunner)
 
 ### §2.1 调度: 多因子按依赖拓扑跑
 
@@ -140,10 +140,10 @@ result = runner.run(
 
 ## §2.5 ★ 产物强制回检 (backtest 末尾必跑, 阻 align/standard)
 
-Phase A 完成后**必须**调 validate 脚本; 失败禁止进入 align/standard.
+因子值计算完成后**必须**调 validate 脚本; 失败禁止进入 align/standard.
 
 ```bash
-# Phase A — factor 产物校验 (硬任务, 一定跑)
+# 因子值计算 — factor 产物校验 (硬任务, 一定跑)
 .venv/bin/python3 agent/skills/factor/backtest/scripts/validate_artifacts.py \
     factor/research/{user}/{name}/rounds/r{N} \
     --horizons 21,63,126
@@ -168,17 +168,37 @@ Phase A 完成后**必须**调 validate 脚本; 失败禁止进入 align/standar
 
 ---
 
+## §2.6 因子交付门控 (量级异常检测)
+
+> 因子值计算产物完成后、生成 BACKTEST_REPORT.md 之前, 强制做量级异常检测.
+> 目的: 抓 PIT bug / 公式方向错误 / NaN 泄漏等灾难级问题, **不约束数据源差异导致的正常偏移**.
+
+| 指标 | 通过条件 | 说明 |
+|------|---------|------|
+| IC 方向 | 与 SPEC 预期同号 | 方向错 = 公式可能反了 |
+| IC 量级 | 有原文锚点时: `abs(IC_实测 - IC_预期) / abs(IC_预期) ≤ 0.20` | 同一数量级, 上下浮动不高于 ±20%; 无锚点时仅检查方向 |
+| LS 收益 | > 0 | 多空方向正确 |
+| 覆盖率 | > 30% 资产有值 | < 30% = 数据消费可能有 NaN 泄漏 |
+
+**不约束**: ICIR 阈值、分层形状、换手率
+
+**门控判定**:
+- 全部通过 → 正常进入 §3 汇总
+- 任一 FAIL → `AskUserQuestion` 报告异常指标 + 可能原因 (PIT 消费? 公式反了? 数据缺失?), 等用户决策是否继续
+
+---
+
 ## §3 round 顶层汇总 (`rounds/r{N}/BACKTEST_REPORT.md`)
 
-Phase A 完成后生成顶层报告:
+因子值计算完成后生成顶层报告:
 
 ```
 §1 概览
    - 因子列表 (factors/_summary.csv 横向表)
-§2 因子核心结果 (Phase A)
+§2 因子核心结果
    - 各 Factor 单独子节, 链接到 factors/{FACTOR_CODE}/FACTOR_REPORT.md
 §3 原文锚点对比 (来源类型 = research_replication)
-   - SPEC §4.3 中间锚点 vs 实际 factor_quick_check 数值
+   - `SPEC.8` 中间锚点 vs 实际 factor_quick_check 数值
    - 偏差汇总 → align(full) 时使用
 §4 下一步
    - 差距 → /auto-factor:align(full)
@@ -191,10 +211,10 @@ Phase A 完成后生成顶层报告:
 
 | 触发条件 | 行为 |
 |---|---|
-| Phase A 区间与 SPEC 不一致 | 停止, 报告偏差 |
-| Phase A 某 Factor 全 NaN / shape=0 | 停止, 排查 calc 或 dependencies |
-| Phase A IC 方向与 SPEC 经济逻辑相反 | 停止 (因子写反), 排查正负号 |
-| Phase A factor_quick_check 8 字段任一空 | 停止, 排查 scorer 输入对齐 |
+| 因子值计算区间与 SPEC 不一致 | 停止, 报告偏差 |
+| 因子值计算某 Factor 全 NaN / shape=0 | 停止, 排查 calc 或 dependencies |
+| 因子值计算IC 方向与 SPEC 经济逻辑相反 | 停止 (因子写反), 排查正负号 |
+| 因子值计算factor_quick_check 8 字段任一空 | 停止, 排查 scorer 输入对齐 |
 | 当前 r{N} 已有 factors 产物 | 覆盖当前 r{N} vs 新建 r{N+1} |
 
 ---
@@ -203,7 +223,7 @@ Phase A 完成后生成顶层报告:
 
 | 条件 | 路由 | 说明 |
 |---|---|---|
-| 有研报 + Phase A 显著差距 | 询问用户 → `/auto-factor:align --mode full` | 差距分析后可迭代 construct |
+| 有研报 + 因子值计算显著差距 | 询问用户 → `/auto-factor:align --mode full` | 差距分析后可迭代 construct |
 | 可接受 或 无研报 | 询问用户 → `/auto-factor:standard` | 入库 |
 
 > **完整流程**: spec → construct → backtest → align → standard.
@@ -214,15 +234,15 @@ Phase A 完成后生成顶层报告:
 
 | 工具 | 位置 | 用途 |
 |---|---|---|
-| ★ `run_pipeline.py` | `agent/skills/factor/backtest/scripts/run_pipeline.py` | **Phase A 标准入口** — 从 SPEC.md 解析参数, 对 factor.py 所有 BaseFactor 子类跑完整流水线 (FactorRunner → 产物落地 → factor_quick_check → FACTOR_REPORT → charts → _summary.csv → _metadata.json). CLI 见下方用法. |
-| `charts.py` | `agent/skills/factor/backtest/scripts/charts.py` | Phase A 图表渲染 (6 图: 累计 IC / 分组净值 / 多空净值 / 月度热力 / 因子分布 / 覆盖率); 入口 `render_factor_charts(round_dir, factor_code)`; CLI `python scripts/charts.py <round_dir> <FACTOR_CODE>`. 支持新 (ic_{h}d.parquet / groups_{h}d_group_navs.parquet) + 老 (ic.parquet / groups_10.parquet) 两种命名 |
-| `validate_artifacts.py` | `agent/skills/factor/backtest/scripts/validate_artifacts.py` | ★ **Phase A 产物强制回检** (§2.5) — 校验 round 顶层 (_metadata.json + BACKTEST_REPORT.md + _summary.csv) + 每个 factor 子目录 (score / coverage / forward_returns × N / ic × N / groups × N × 4 / factor_quick_check.json 8 字段 / FACTOR_REPORT.md / 6 图). FAIL 阻 align/standard. CLI `python scripts/validate_artifacts.py <round_dir> [--horizons 21,63,126] [--strict]` |
+| `run_pipeline.py` | `agent/skills/factor/backtest/scripts/run_pipeline.py` | **标准入口** — 从 SPEC.md 解析参数, 对 factor.py 所有 BaseFactor 子类跑完整流水线 (FactorRunner → 产物落地 → factor_quick_check → FACTOR_REPORT → charts → _summary.csv → _metadata.json). CLI 见下方用法. |
+| `charts.py` | `agent/skills/factor/backtest/scripts/charts.py` | 图表渲染 (6 图: 累计 IC / 分组净值 / 多空净值 / 月度热力 / 因子分布 / 覆盖率); 入口 `render_factor_charts(round_dir, factor_code)`; CLI `python scripts/charts.py <round_dir> <FACTOR_CODE>`. 支持新 (ic_{h}d.parquet / groups_{h}d_group_navs.parquet) + 老 (ic.parquet / groups_10.parquet) 两种命名 |
+| `validate_artifacts.py` | `agent/skills/factor/backtest/scripts/validate_artifacts.py` | ★ **产物强制回检** (§2.5) — 校验 round 顶层 (_metadata.json + BACKTEST_REPORT.md + _summary.csv) + 每个 factor 子目录 (score / coverage / forward_returns × N / ic × N / groups × N × 4 / factor_quick_check.json 8 字段 / FACTOR_REPORT.md / 6 图). FAIL 阻 align/standard. CLI `python scripts/validate_artifacts.py <round_dir> [--horizons 21,63,126] [--strict]` |
 | `templates/factor_report.md` | `agent/skills/factor/backtest/templates/factor_report.md` | FACTOR_REPORT 模板 (7 节, §2.6 详述), 由 backtest pipeline 自动填充 |
 | `references/data_format.md` | `agent/skills/factor/backtest/references/data_format.md` | 数据格式规范 (read-only 参考) |
-| `quant_core.factor.FactorRunner` | `quant_core/factor/runner.py` | Phase A 调度: 逐日 calc + 多 horizon IC + 分组 + 8 字段产物 |
+| `quant_core.factor.FactorRunner` | `quant_core/factor/runner.py` | 因子值计算调度: 逐日 calc + 多 horizon IC + 分组 + 8 字段产物 |
 | `quant_core.utils.round_manager` | `quant_core/utils/round_manager.py` | `save_round_metadata` (phases 增量 merge) / `next_round_dir` / `get_current_round_dir` |
 
-### §6.1 Phase A Pipeline 用法
+### §6.1 backtest Pipeline 用法
 
 ```bash
 # 标准调用 — start/end 从 SPEC.md §2.1 自动解析, user/factor_name 从路径推断

@@ -1,32 +1,49 @@
 """quant_core.strategy — 策略契约 + rqalpha 回测集成
 
-公共 API (M2):
+公共 API:
 - StrategyBase: class-based 策略基类, 方法签名对齐 rqalpha 约定函数
-- RQAlphaPlusRunner: 用 rqalpha 跑回测, 数据走 .data/matrix
-- BacktestResult: 回测产物 (nav / portfolio / summary / positions / trades / raw)
-- BacktestRunner: ABC
+- StrategyMetadata: 策略元数据快照
+- StrategyRunner: 策略回测调度器 (编排层, 对标 FactorRunner)
+- StrategyResult: 策略回测产物 (包装 BacktestResult + 扩展指标)
+- StrategyRegistry: 策略注册器 (发现 + 加载, 对标 FactorRegistry)
+- StrategyEntry: 策略索引条目
+- RQAlphaPlusRunner: 低级 rqalpha 回测引擎 (直接调用, 不经编排)
+- BacktestResult: rqalpha 原始回测产物 (nav / portfolio / summary / positions / trades)
 - NavFrame: 净值序列 + 派生指标 (sharpe / maxdd / calmar)
-- BacktestConstraints: 回测约束 (re-export from quant_core.data.rqalpha_bridge); 用户消费层便利 import
+- BacktestConstraints: 回测约束 (re-export from quant_core.data.rqalpha_bridge)
 
 已废弃 (M3 移除):
 - WeightFrame / signal_to_weight / _vectorized_engine.CostModel + vectorized_backtest
-  (向量化对照路径; 不接 rqalpha real engine, 留着只会误导)
 """
 
-# 子模块依赖差异化: nav_frame / rqalpha_runner / backtest_constraints 需要 pandas + rqalpha,
-# strategy_base / model_signal_loader 是纯 Python. 用 try/except 让 package 顶层 import 在
-# 依赖部分缺失时仍可加载轻量子模块 (sandbox 友好).
-from quant_core.strategy.strategy_base import StrategyBase
+from quant_core.strategy.strategy_base import StrategyBase, StrategyMetadata
+
 try:
     from quant_core.strategy.nav_frame import NavFrame
     from quant_core.strategy.backtest_runner import BacktestRunner
     from quant_core.strategy.rqalpha_runner import RQAlphaPlusRunner, BacktestResult
+    from quant_core.strategy.runner import StrategyRunner, StrategyResult
+    from quant_core.strategy.registry import (
+        StrategyRegistry,
+        StrategyEntry,
+        load_strategy_class,
+        load_strategy_classes,
+        load_strategy_module,
+    )
     from quant_core.data.rqalpha_bridge import BacktestConstraints
-except ImportError:  # pandas / rqalpha / 数据层缺失
+except ImportError:
     pass
 
 __all__ = [
     "StrategyBase",
+    "StrategyMetadata",
+    "StrategyRunner",
+    "StrategyResult",
+    "StrategyRegistry",
+    "StrategyEntry",
+    "load_strategy_class",
+    "load_strategy_classes",
+    "load_strategy_module",
     "NavFrame",
     "BacktestRunner",
     "RQAlphaPlusRunner",

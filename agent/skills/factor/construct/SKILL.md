@@ -35,7 +35,7 @@ skip-allowed: true
 |---|---|---|---|
 | `BaseFactor` | `quant_core.factor` | 因子基类 (8 metadata + dependencies + masks + post_processing + calc) | factor.py 子类化 |
 | `Dependency(field, window)` | `quant_core.factor` | matrix 字段依赖 + lookback | factor.py Factor.dependencies |
-| `Mask(field, rule, value, applies_to, name)` | `quant_core.factor` | 数据过滤器 (ST/停牌/涨跌停 → calc 前在 dep 中 NaN 化, "left-join right 项" 不改结构) | factor.py Factor.masks (SPEC §2.10 触发) |
+| `Mask(field, rule, value, applies_to, name)` | `quant_core.factor` | 数据过滤器 (ST/停牌/涨跌停 → calc 前在 dep 中 NaN 化, "left-join right 项" 不改结构) | factor.py Factor.masks (`SPEC.6` 触发) |
 | `FieldMeta` | `quant_core.factor` | 数据字段 resample 元信息 (was_resampled / resample_method / original_index); calc(data_meta=...) 接收 | 新签名 calc 按需使用 |
 | `PostProcess(name, method, params, index)` | `quant_core.factor` | 后处理步骤声明 (winsorize / neutralize / standardize) | factor.py Factor.post_processing |
 | `WINSORIZE_3SIGMA` / `NEUTRALIZE_INDUSTRY_DEMEAN(field)` / `STANDARDIZE_RANK` | `quant_core.factor` | 预定义常用后处理步骤 (直接引用) | factor.py post_processing tuple |
@@ -43,11 +43,19 @@ skip-allowed: true
 | `load_factor_class` / `load_factor_classes` / `load_factor_module` | `quant_core.factor.registry` | factor.py 标准加载入口 | scaffold.py / smoke 加载 |
 | `FactorRegistry` | `quant_core.factor.registry` | 因子动态发现 (替代 `_path_index.yaml`) | 路径定位 |
 | `DEFAULT_TEMPLATE` / `render_default_template` | `quant_core.factor.templates` | factor.py 骨架模板 | scaffold.py render |
-| `MULTI_FACTOR_CLASS_TEMPLATE` / `render_multi_factor_template` | `quant_core.factor.templates` | 多因子骨架 (单文件多 Factor 类) | scaffold.py render (SPEC §2.7 触发) |
+| `MULTI_FACTOR_CLASS_TEMPLATE` / `render_multi_factor_template` | `quant_core.factor.templates` | 多因子骨架 (单文件多 Factor 类) | scaffold.py render (`SPEC.7` 触发) |
 | `execute_factor` | `quant_core.factor` | 逐 bar 冒烟执行, 不算 IC/分组 | CP2 smoke |
 | `MatrixAdapter.get_matrix` / `make_loader` | `quant_core.data.adapter` / `quant_core.factor.runner` | matrix + 本文件上游 factor score 加载 | CP1/CP2 smoke |
+| `MatrixAdapter.load_panel` | `quant_core.data.adapter` | dense 日频 matrix 消费 (行情类, ann==biz) — 返回 date × symbol DataFrame | exploration 脚本 (非 factor.py) |
+| `MatrixAdapter.load_state_panel` | `quant_core.data.adapter` | 稀疏 PIT matrix → dense 日频 panel (财务/事件) — PIT 安全展开 | exploration 脚本 (非 factor.py) |
+| `MatrixAdapter.state_at` | `quant_core.data.adapter` | 单截面 PIT 查询 — 截至 T 每个 symbol 最新可见值 | exploration 脚本 (非 factor.py) |
 
 **铁律**: factor.py 内**只**从 `quant_core.factor` 导入因子声明符号 (BaseFactor / Dependency / Mask / PostProcess / 预定义后处理步骤). 其他 quant_core 模块由 backtest 阶段的 FactorRunner 内部用, agent 不在 factor.py 内 import 内部模块.
+
+> **★ 数据消费安全 (硬约束)**: 任何在 exploration 脚本或 CP smoke 中手动消费双 index matrix 的场景:
+> - ❌ 禁止 `df.groupby(level=0).last()` + `resample('D').ffill()` — 此模式对稀疏 PIT 数据丢失 >99% 覆盖率
+> - ✅ 正确方式: `MatrixAdapter().load_state_panel(name, calendar=...)` 或 `MatrixAdapter().state_at(name, T)`
+> - factor.py 内的数据由 Dependency 机制自动安全消费, 不受此约束
 
 ---
 
@@ -73,15 +81,15 @@ skip-allowed: true
 
 检查因子所需数据是否已在本地 matrix / cache 中可用. **数据结构随管线迭代频繁变化** — 主 agent 不得预设数据源清单、缓存路径结构、字段分区方式、源间分工规则.
 
-> **★ 包含 mask 字段**: 若 SPEC §2.10 声明了 mask, 把 mask 矩阵字段一起列入盘点 (与 Dependency 字段同等对待). mask matrix 走与 dep 字段完全一致的 MatrixAdapter 加载路径, 数据缺失会在 CP1 dry-load 阶段暴露 — 提前盘点避免到 CP1 才报错.
+> **★ 包含 mask 字段**: 若 `SPEC.6` 声明了 mask, 把 mask 矩阵字段一起列入盘点 (与 Dependency 字段同等对待). mask matrix 走与 dep 字段完全一致的 MatrixAdapter 加载路径, 数据缺失会在 CP1 dry-load 阶段暴露 — 提前盘点避免到 CP1 才报错.
 
 **默认路径 — 主 agent 直接调 matrix-build skill 盘点** (适合 ≤ 5 项数据需求):
 
 读 `agent/skills/data/matrix-build/SKILL.md` §4 search 章节, 直接 import `MatrixCatalog.suggest / search_md / get_by_field` 现场盘点.
 
-**可选: 委派 auto-data-ops subagent** (仅 SPEC §5 数据需求 ≥ 6 项 / 上下文压力大):
+**可选: 委派 auto-data-ops subagent** (仅 `SPEC.5` 数据需求 ≥ 6 项 / 上下文压力大):
 
-1. 从 SPEC §5 数据合约逐项提取需求 (资产 / 字段 / 频率 / 年份 / 特殊口径)
+1. 从 `SPEC.5` 数据合约逐项提取需求 (资产 / 字段 / 频率 / 年份 / 特殊口径)
 2. Agent 工具 + `subagent_type="auto-data-ops"` 发起 read-only 盘点 — subagent 只返 HIT/MISS 列表, 不执行 fetch/build
 3. HIT → 记 matrix 名; PARTIAL → AskUser; MISS → AskUser (照搬 subagent 建议源)
 4. 用户选源 → `/auto-data:{源}` 落 raw → `/auto-data:matrix-build` 转 matrix → 复验
@@ -116,7 +124,7 @@ SPEC 引用 `quant_core.factor.ops` 共享算子时 (P8: 算子是公式文档, 
 
 ### §2.3 计算性能 (★ 简化, agent 只写 calc)
 
-`Factor.calc` 由 `quant_core.factor.execute_factor` 逐 bar 调度 (frequency: D/W/M/Q/Y). 内部向量化优化, agent 写 calc 时**只需严格按 SPEC §3 信号定义实现**.
+`Factor.calc` 由 `quant_core.factor.execute_factor` 逐 bar 调度 (frequency: D/W/M/Q/Y). 内部向量化优化, agent 写 calc 时**只需严格按 `SPEC.4` 信号定义实现**.
 
 **严禁**: factor.py 内自跑 main() 循环 / 自实现 cumprod NAV / 自实现并行 — 这些**全部由 quant_core 接管**.
 
@@ -251,7 +259,7 @@ from quant_core.scorer import ic_score             # 仅 runner 内部用
 |------|------|
 | factor.py 输出 | `Factor.calc(data)` 或 `calc(data, *, data_meta=None)` 必须返回 pd.Series (当 bar 截面); 整段 DataFrame 由 runner/回测阶段管理 |
 | SPEC 同步更新 | 代码改动涉及公式/参数时立即更新 SPEC |
-| 参数命名一致性 | SPEC §2 词汇表的参数, 代码必须用该名称 |
+| 参数命名一致性 | `SPEC.3` 参数词汇表中的参数, 代码必须用该名称 |
 | 跨因子共享逻辑 | TTM / 行业中性 / WINSORIZE 等走 `quant_core.factor.ops/operators/*.md` 公式 |
 
 #### 时间参数化 (废弃 main() 范式)
@@ -275,7 +283,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from quant_core.factor import BaseFactor, Dependency, Mask  # Mask 仅 SPEC §2.10 触发时 import
+from quant_core.factor import BaseFactor, Dependency, Mask  # Mask 仅 SPEC.6 触发时 import
 
 
 class Factor(BaseFactor):
@@ -293,7 +301,7 @@ class Factor(BaseFactor):
         Dependency("bp_mrq", window=1),
     )
 
-    # ★ 仅 SPEC §2.10 声明数据过滤时填写, 否则保持空 tuple / 删除
+    # ★ 仅 SPEC.6 声明数据过滤时填写, 否则保持空 tuple / 删除
     masks = (
         # Mask(field="gild_cn_eq_stock_st_flag", rule="eq", value=1, name="st_excl"),
     )
@@ -313,7 +321,7 @@ class Factor(BaseFactor):
 
 适合一篇研报含多个子因子 / 同 SPEC 对照实验. 工作流:
 
-1. **SPEC §2.7 多因子声明** — 列每个 Factor 类的 metadata
+1. **`SPEC.7` 因子集声明** — 列每个 Factor 类的 metadata (含 matrix_derived 子段, 若有)
 2. **scaffold 渲染** — `scaffold.py` 解析 §2.7, 调 `render_multi_factor_template` 生成多类 factor.py
 3. **load_factor_classes 加载** — `load_factor_classes(path)` 取所有 BaseFactor 子类 (主类 `Factor` 排首位 + factor_code 全局唯一)
 4. **逐类 CP** — 每个 Factor 类独立跑 CP0-2
@@ -369,7 +377,7 @@ save_round_metadata(round_dir, phases={"construct": "done"}, factor_codes=[...])
 |------|------|
 | **执行** | `run_checkpoints.py` 用 `make_loader` 解析 leaf matrix / 外部 standard factor / 本文件上游 factor, 按 dependency.window / 本地拓扑 / frequency 推断短 smoke 窗口. **若 Factor.masks 非空, 同样 dry-load 每个 mask.field**, 验证 matrix 存在 + shape 非空 |
 | **PASS** | 字段能加载并让 `execute_factor` 产出非空 factor_values; universe 覆盖率可诊断; mask 字段加载成功 |
-| **FAIL** | dep 字段加载失败 → 主 agent 调 `MatrixCatalog.suggest()` 复核 matrix 名 (大批量盘点可委派 auto-data-ops); **mask 字段加载失败** → AskUser: 该 mask matrix 是否需要先 build (e.g. ST/停牌 OTV→日历 ffill) 还是改 SPEC §2.10 |
+| **FAIL** | dep 字段加载失败 → 主 agent 调 `MatrixCatalog.suggest()` 复核 matrix 名 (大批量盘点可委派 auto-data-ops); **mask 字段加载失败** → AskUser: 该 mask matrix 是否需要先 build (e.g. ST/停牌 OTV→日历 ffill) 还是改 `SPEC.6` |
 
 #### CP2: 5-bar smoke calc
 

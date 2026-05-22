@@ -219,6 +219,178 @@ class MatrixAdapter:
             df = df.reindex(columns=cols)
         return df
 
+    # ────────────────────────────────────────────────────────────────
+    # ★ 公共消费 API (load_panel / load_state_panel / state_at / load_raw_view)
+    #   与 get_matrix 并列为 public API, 提供安全的 matrix 消费路径.
+    # ────────────────────────────────────────────────────────────────
+
+    def load_panel(
+        self,
+        name: str,
+        *,
+        start: str | None = None,
+        end: str | None = None,
+        calendar: list[str] | pd.DatetimeIndex | None = None,
+        universe: list[str] | None = None,
+    ) -> pd.DataFrame:
+        """加载 dense 日频 matrix (行情类, ann==biz).
+
+        返回 date × symbol DataFrame, index=DatetimeIndex.
+        双 index matrix 直接 drop ann_date (行情数据 ann==biz 无 PIT 问题).
+        """
+        path = self.matrix_root / f"{name}.parquet"
+        if not path.exists():
+            raise FileNotFoundError(f"matrix {path} 不存在")
+        df = pd.read_parquet(path)
+        if isinstance(df.index, pd.MultiIndex) and df.index.nlevels == 2:
+            df = df.droplevel("ann_date")
+            df = df[~df.index.duplicated(keep="last")]
+        if not isinstance(df.index, pd.DatetimeIndex):
+            df.index = pd.DatetimeIndex(pd.to_datetime(df.index), name="date")
+        df = df.sort_index()
+        if start is not None:
+            df = df.loc[df.index >= pd.Timestamp(start)]
+        if end is not None:
+            df = df.loc[df.index <= pd.Timestamp(end)]
+        if calendar is not None:
+            cal = pd.DatetimeIndex(pd.to_datetime(calendar), name="date")
+            df = df.reindex(cal)
+        if universe:
+            asset_cat = parse_asset_cat(name)
+            cols = [normalize_symbol(c, asset_cat) for c in universe]
+            df = df.reindex(columns=cols)
+        return df
+
+    def load_state_panel(
+        self,
+        name: str,
+        *,
+        start: str | None = None,
+        end: str | None = None,
+        calendar: list[str] | pd.DatetimeIndex,
+        universe: list[str] | None = None,
+    ) -> pd.DataFrame:
+        """稀疏 PIT matrix → dense 日频 panel (财务/事件/一致预期).
+
+        对双 index (ann_date, biz_date) 数据做 PIT 安全展开:
+        每个日历日 T 只看 ann_date <= T 的数据, 取每个 symbol 的最新值.
+
+        算法: sort(ann_date, biz_date) → droplevel(biz_date) → ffill → dedup(ann_date, keep=last)
+              → reindex(calendar, method=ffill)
+
+        返回 date × symbol DataFrame, index=DatetimeIndex.
+        """
+        path = self.matrix_root / f"{name}.parquet"
+        if not path.exists():
+            raise FileNotFoundError(f"matrix {path} 不存在")
+        df = pd.read_parquet(path)
+        cal = pd.DatetimeIndex(pd.to_datetime(calendar), name="date")
+
+        if isinstance(df.index, pd.MultiIndex) and df.index.nlevels == 2:
+            df = df.sort_index()
+            flat = df.droplevel("biz_date")
+            flat = flat.ffill()
+            state_at_ann = flat[~flat.index.duplicated(keep="last")]
+            if not isinstance(state_at_ann.index, pd.DatetimeIndex):
+                state_at_ann.index = pd.DatetimeIndex(
+                    pd.to_datetime(state_at_ann.index), name="date"
+                )
+            panel = state_at_ann.reindex(cal, method="ffill")
+        else:
+            panel = _otv_sparse_ffill_to_calendar(df, cal)
+
+        if start is not None:
+            panel = panel.loc[panel.index >= pd.Timestamp(start)]
+        if end is not None:
+            panel = panel.loc[panel.index <= pd.Timestamp(end)]
+        if universe:
+            asset_cat = parse_asset_cat(name)
+            cols = [normalize_symbol(c, asset_cat) for c in universe]
+            panel = panel.reindex(columns=cols)
+        return panel
+
+    def state_at(
+        self,
+        name: str,
+        T: str | pd.Timestamp,
+        *,
+        universe: list[str] | None = None,
+    ) -> pd.Series:
+        """单截面 PIT 查询: 截至 T 每个 symbol 的最新可见值.
+
+        返回 symbol → value 的 Series.
+        """
+        path = self.matrix_root / f"{name}.parquet"
+        if not path.exists():
+            raise FileNotFoundError(f"matrix {path} 不存在")
+        df = pd.read_parquet(path)
+        T_ts = pd.Timestamp(T)
+
+        if isinstance(df.index, pd.MultiIndex) and df.index.nlevels == 2:
+            ann_dates = df.index.get_level_values("ann_date")
+            df = df[ann_dates <= T_ts]
+            if df.empty:
+                return pd.Series(dtype=float, name=str(T)[:10])
+            df = df.sort_index()
+            df = df.droplevel("biz_date")
+            df = df.ffill()
+            result = df.iloc[-1]
+        else:
+            if not isinstance(df.index, pd.DatetimeIndex):
+                df.index = pd.DatetimeIndex(pd.to_datetime(df.index), name="date")
+            df = df[df.index <= T_ts]
+            if df.empty:
+                return pd.Series(dtype=float, name=str(T)[:10])
+            df = df.ffill()
+            result = df.iloc[-1]
+
+        result.name = str(T)[:10]
+        if universe:
+            asset_cat = parse_asset_cat(name)
+            cols = [normalize_symbol(c, asset_cat) for c in universe]
+            result = result.reindex(cols)
+        return result
+
+    def load_raw_view(
+        self,
+        raw_source: str,
+        dataset: str,
+        form: FormType,
+        fields_spec: dict[str, Any],
+        *,
+        raw_root: str | Path = ".data/raw",
+        start: str | None = None,
+        end: str | None = None,
+    ) -> pd.DataFrame:
+        """Raw OOTV/OTV 非持久化 view — 与 matrix 同结构, 不落盘.
+
+        用于 raw 表过宽无法持久化为 matrix 的场景 (如一致预期全字段).
+        内部: load raw parquets → form_handler.fit() → DataFrame (不 write).
+        """
+        from quant_core.data.adapter.form_handlers import HANDLERS
+
+        raw_dir = Path(raw_root) / raw_source / dataset
+        if not raw_dir.exists():
+            raise FileNotFoundError(f"raw 目录 {raw_dir} 不存在")
+        pq_files = sorted(raw_dir.glob("*.parquet"))
+        if not pq_files:
+            raise FileNotFoundError(f"raw 目录 {raw_dir} 下无 .parquet 文件")
+        frames = [pd.read_parquet(f) for f in pq_files]
+        raw_df = pd.concat(frames, ignore_index=True)
+
+        handler_cls = HANDLERS.get(form)
+        if handler_cls is None:
+            raise ValueError(f"未知 form: {form}, 应为 {list(HANDLERS)}")
+        handler = handler_cls()
+        result = handler.fit(raw_df, fields_spec)
+
+        if isinstance(result, pd.DataFrame):
+            if start is not None:
+                result = result.loc[result.index >= start]
+            if end is not None:
+                result = result.loc[result.index <= end]
+        return result
+
     def raw_to_matrix(
         self,
         *,

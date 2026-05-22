@@ -4,7 +4,7 @@
 ★ 边界 (sync /auto-strategy:align SKILL §3.1.1):
   优先读 backtest 产物 (rounds/r{N}/strategies/{STRATEGY_CODE}/{summary.json, statistic_all.csv}),
   **不 re-run RQAlphaPlusRunner** (策略 NAV 由 backtest 一次性算清).
-  fallback: 产物不存在时 re-run (调 exploration/run.py 的 main).
+  fallback: 产物不存在时 re-run (调 StrategyRunner.run).
 
 对比维度:
   - SPEC §4 预期区间 (sharpe / max_drawdown / turnover / cum_return / annualized_return / calmar)

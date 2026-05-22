@@ -14,6 +14,8 @@ import argparse
 from datetime import datetime
 from pathlib import Path
 
+from quant_core.experience import ExperienceStore
+
 
 ROOT = Path(__file__).resolve().parents[5]
 STRATEGY_STANDARD_DIR = ROOT / "strategy" / "standard"
@@ -81,35 +83,11 @@ def _domain_dir(domain: str) -> Path:
 
 
 def ensure_user_structure(user: str, domain: str = "strategy") -> None:
-    """确保 (domain, user) 目录和子目录存在。"""
-    user_dir = _domain_dir(domain) / user
-    (user_dir / "entries").mkdir(parents=True, exist_ok=True)
-    (user_dir / "strategies").mkdir(parents=True, exist_ok=True)
-
-    summary_path = user_dir / "SUMMARY.md"
-    if not summary_path.exists():
-        now = datetime.now().strftime("%Y-%m-%d")
-        summary_path.write_text(
-            f"""---
-user: {user}
-total: 0
-success: 0
-failure: 0
-theory: 0
-last_updated: {now}
----
-
-# {user} — 经验概要
-
-> 共 0 条经验 | 成功 0 | 失败 0 | 理论 0
-
-## 条目索引
-
-| 标签 | 类别 | 来源策略 | 文件 |
-|------|------|---------|------|
-""",
-            encoding="utf-8",
-        )
+    """确保 (domain, user) 目录和子目录存在 (委托 ExperienceStore)。"""
+    store = ExperienceStore(domain=domain)
+    store.ensure_structure(user)
+    strategies_dir = store.root / user / "strategies"
+    strategies_dir.mkdir(parents=True, exist_ok=True)
 
 
 def ensure_index() -> bool:

@@ -8,7 +8,7 @@ CP3: 完整区间, SPEC §6 声明的目标模式 (verify 约束按数据可得�
 不验数值合理性 (sharpe/cum/单调) — 归 align.
 
 用法:
-    .venv/bin/python3 agent/plugins/auto-strategy/skills/construct/scripts/run_checkpoints.py \\
+    .venv/bin/python3 agent/skills/strategy/construct/scripts/run_checkpoints.py \\
         strategy/research/{user}/{category}/{name}
 
 退出码: 0=PASS / 1=路径错 / 2=策略加载失败 / 3=CP FAIL
@@ -17,7 +17,6 @@ CP3: 完整区间, SPEC §6 声明的目标模式 (verify 约束按数据可得�
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import re
 import sys
 import time
@@ -26,59 +25,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(ROOT))
-
-
-def load_strategy_class(strategy_py_path: Path):
-    """加载 exploration/strategy.py 内 StrategyBase 子类 (主类 Strategy)."""
-    from quant_core.strategy import StrategyBase
-
-    spec_loader = importlib.util.spec_from_file_location(
-        f"_scaffold_strategy_{strategy_py_path.parent.name}", strategy_py_path
-    )
-    if spec_loader is None or spec_loader.loader is None:
-        raise RuntimeError(f"加载 strategy.py 失败: {strategy_py_path}")
-    module = importlib.util.module_from_spec(spec_loader)
-    spec_loader.loader.exec_module(module)
-    cls = getattr(module, "Strategy", None)
-    if cls is None:
-        for n in dir(module):
-            obj = getattr(module, n)
-            if isinstance(obj, type) and issubclass(obj, StrategyBase) and obj is not StrategyBase:
-                cls = obj
-                break
-    if cls is None:
-        raise RuntimeError("strategy.py 内未找到 Strategy 类 (StrategyBase 子类)")
-    return cls
-
-
-def load_run_main(run_py_path: Path):
-    """加载 exploration/run.py 的 main() 函数. run.py 用相对 import .strategy, 用 __package__ 注入."""
-    # 给 strategy.py 一个模块身份, 让 run.py 的 `from .strategy import Strategy` 能解析
-    parent_pkg = f"_scaffold_pkg_{run_py_path.parent.name}"
-    strategy_py = run_py_path.parent / "strategy.py"
-
-    pkg_spec = importlib.machinery.ModuleSpec(parent_pkg, loader=None, is_package=True)
-    pkg_module = importlib.util.module_from_spec(pkg_spec)
-    pkg_module.__path__ = [str(run_py_path.parent)]
-    sys.modules[parent_pkg] = pkg_module
-
-    s_spec = importlib.util.spec_from_file_location(
-        f"{parent_pkg}.strategy", strategy_py
-    )
-    s_mod = importlib.util.module_from_spec(s_spec)
-    sys.modules[f"{parent_pkg}.strategy"] = s_mod
-    s_spec.loader.exec_module(s_mod)
-
-    r_spec = importlib.util.spec_from_file_location(
-        f"{parent_pkg}.run", run_py_path
-    )
-    r_mod = importlib.util.module_from_spec(r_spec)
-    sys.modules[f"{parent_pkg}.run"] = r_mod
-    r_spec.loader.exec_module(r_mod)
-
-    if not hasattr(r_mod, "main"):
-        raise RuntimeError("run.py 缺 main() 函数")
-    return r_mod.main
 
 
 def short_window(start: str, days: int = 5) -> str:
@@ -92,10 +38,10 @@ def extract_spec_window(spec_path: Path) -> tuple[str, str]:
     return (m.group(1), m.group(2)) if m else ("2020-01-01", "2024-12-31")
 
 
-def run_cp(label: str, run_main, **overrides) -> dict:
+def run_cp(label: str, runner, strategy_cls, **run_kwargs) -> dict:
     t0 = time.time()
     try:
-        result = run_main(**overrides)
+        result = runner.run(strategy_cls, **run_kwargs)
         return {
             "label": label,
             "status": "PASS",
@@ -119,7 +65,7 @@ def run_cp(label: str, run_main, **overrides) -> dict:
 def evaluate(cp1: dict, cp2: dict, cp3: dict) -> tuple[bool, list[str]]:
     issues: list[str] = []
     if cp1["status"] != "PASS" or cp1["portfolio_rows"] < 1:
-        issues.append(f"CP1: {cp1.get('error') or f'portfolio_rows={cp1[chr(34)+chr(112)+chr(111)+chr(114)+chr(116)+chr(102)+chr(111)+chr(108)+chr(105)+chr(111)+chr(95)+chr(114)+chr(111)+chr(119)+chr(115)+chr(34)]}'}")
+        issues.append(f"CP1: {cp1.get('error') or f'portfolio_rows={cp1["portfolio_rows"]}'}")
     if cp2["status"] != "PASS":
         issues.append(f"CP2: {cp2.get('error')}")
     elif cp2["nav_end"] != cp2["nav_end"]:
@@ -180,14 +126,15 @@ def main() -> int:
         return 1
     spec_path = sdir / "SPEC.md"
     strategy_py = sdir / "exploration" / "strategy.py"
-    run_py = sdir / "exploration" / "run.py"
-    if not spec_path.exists() or not run_py.exists() or not strategy_py.exists():
-        print(f"缺 SPEC.md 或 exploration/{{strategy,run}}.py: {sdir}", file=sys.stderr)
+    if not spec_path.exists() or not strategy_py.exists():
+        print(f"缺 SPEC.md 或 exploration/strategy.py: {sdir}", file=sys.stderr)
         return 1
+
+    from quant_core.strategy import BacktestConstraints, StrategyRunner
+    from quant_core.strategy.registry import load_strategy_class
 
     try:
         strat_cls = load_strategy_class(strategy_py)
-        run_main = load_run_main(run_py)
     except Exception as e:
         print(f"策略加载失败: {e}", file=sys.stderr)
         return 2
@@ -199,22 +146,26 @@ def main() -> int:
     print(f"SPEC §4 区间: {spec_start} ~ {spec_end}")
     print()
 
-    from quant_core.strategy import BacktestConstraints
+    runner = StrategyRunner()
 
     print("CP1: 短区间空跑 ...")
-    cp1 = run_cp("CP1", run_main,
+    cp1 = run_cp("CP1", runner, strat_cls,
+                 spec_md_path=spec_path,
                  start_date=spec_start, end_date=short_end,
                  constraints=BacktestConstraints.optimistic())
     print(f"  {cp1['status']}  portfolio_rows={cp1['portfolio_rows']}  trades={cp1['trades']}  {cp1['elapsed']:.2f}s")
 
     print("CP2: 完整区间 (optimistic) ...")
-    cp2 = run_cp("CP2", run_main,
+    cp2 = run_cp("CP2", runner, strat_cls,
+                 spec_md_path=spec_path,
                  start_date=spec_start, end_date=spec_end,
                  constraints=BacktestConstraints.optimistic())
     print(f"  {cp2['status']}  portfolio_rows={cp2['portfolio_rows']}  trades={cp2['trades']}  {cp2['elapsed']:.2f}s")
 
     print("CP3: 完整区间 (SPEC §6 约束) ...")
-    cp3 = run_cp("CP3", run_main, start_date=spec_start, end_date=spec_end)
+    cp3 = run_cp("CP3", runner, strat_cls,
+                 spec_md_path=spec_path,
+                 start_date=spec_start, end_date=spec_end)
     print(f"  {cp3['status']}  portfolio_rows={cp3['portfolio_rows']}  trades={cp3['trades']}  {cp3['elapsed']:.2f}s")
     print()
 

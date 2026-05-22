@@ -271,7 +271,6 @@ def _execute_basefactor(
         target_calendar = next(iter(full_data.values())).index.tolist()
         from quant_core.data.adapter.matrix_query import (
             MatrixAdapter,
-            _otv_sparse_ffill_to_calendar,
             _otv_to_industry_dummy,
         )
         # ★ deprecated: pit_anchor 兼容路径 (双 index matrix 不再需要此分支)
@@ -319,11 +318,16 @@ def _execute_basefactor(
             )
             full_data[dep.field] = dummy_df
 
-        # 1d. sparse_ffill 字段 (稀疏 OTV → 日历 dense ffill, 不改列结构)
+        # 1d. sparse_ffill 字段 — 复用 MatrixAdapter.load_state_panel 公共 API
+        #   处理双 index PIT 安全展开 + 单 index 稀疏 ffill 两种情况
+        if sparse_ffill_deps:
+            sfill_adapter = MatrixAdapter()
         for dep in sparse_ffill_deps:
-            values_df = loader(dep.field).copy()
-            orig_idx = values_df.index.copy()
-            ffilled = _otv_sparse_ffill_to_calendar(values_df, target_calendar)
+            orig_df = loader(dep.field)
+            orig_idx = orig_df.index.copy() if hasattr(orig_df.index, "copy") else None
+            ffilled = sfill_adapter.load_state_panel(
+                dep.field, calendar=target_calendar,
+            )
             _normalize_date_index(ffilled)
             _normalize_symbol_columns(ffilled)
             if ids:

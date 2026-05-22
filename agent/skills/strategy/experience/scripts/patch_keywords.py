@@ -20,9 +20,10 @@ import re
 import subprocess
 from pathlib import Path
 
+from quant_core.experience import ExperienceStore
 
-ROOT = Path(__file__).resolve().parents[3]
-EXP_DIR = ROOT / ".experience"
+
+ROOT = Path(__file__).resolve().parents[5]
 
 
 def render_keywords(kws: list[str]) -> str:
@@ -75,6 +76,8 @@ def apply_patch(entries_dir: Path, mapping: dict[str, list[str]], dry_run: bool)
 def main() -> int:
     parser = argparse.ArgumentParser(description="批量更新 entry keywords 字段")
     parser.add_argument("--user", help="用户名")
+    parser.add_argument("--domain", default="strategy", choices=("factor", "strategy", "shared"),
+                        help="经验域 (默认 strategy)")
     parser.add_argument("--patch", required=True, help="JSON 映射文件路径")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
@@ -89,7 +92,8 @@ def main() -> int:
             import os
             user = os.environ.get("USER", "unknown")
 
-    entries_dir = EXP_DIR / user / "entries"
+    store = ExperienceStore(domain=args.domain)
+    entries_dir = store.root / user / "entries"
     patch_path = Path(args.patch)
     if not patch_path.is_absolute():
         patch_path = ROOT / patch_path
