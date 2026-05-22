@@ -27,21 +27,35 @@ skip-allowed: true
 | `StrategyResult` | `quant_core.strategy` | 回测产物包装 (BacktestResult + metrics + run_id) | construct CP 验证目标 |
 | `BacktestConstraints` (+ `PriceLimitConfig / SuspensionConfig / STConfig / DelistConfig / DividendConfig / SplitConfig`) | `quant_core.data.rqalpha_bridge` | 回测约束配置, 数据驱动按需启用 (off/matrix/derived) | StrategyRunner 透传 |
 | `MatrixDataSource` / `MatrixDataMod` | `quant_core.data.rqalpha_bridge` | rqalpha 数据适配 (matrix → AbstractDataSource); 通过 `lib` 字符串延迟加载 | runner 内部用, **strategy.py 不直接 import** |
-| `MatrixAdapter` / `MatrixCatalog` | `quant_core.data.adapter` | matrix 统一查询 / 反查; CP1 数据可用性盘点用 | `run_checkpoints.py` 内部用 |
-| `MatrixAdapter.load_panel` | `quant_core.data.adapter` | dense 日频 matrix 消费 (行情类, ann==biz) | exploration 脚本数据验证 |
-| `MatrixAdapter.load_state_panel` | `quant_core.data.adapter` | 稀疏 PIT matrix → dense 日频 panel (财务/事件) — PIT 安全 | exploration 脚本数据验证 |
-| `MatrixAdapter.state_at` | `quant_core.data.adapter` | 单截面 PIT 查询 | exploration 脚本数据验证 |
+| `MatrixAdapter` / `MatrixCatalog` | `quant_core.data.adapter` | matrix 统一查询 / 反查 | **strategy.py `prepare()` 内 import + 实例化** (handle_bar 禁用); CP1 数据盘点 + exploration 脚本也用 |
+| `MatrixAdapter.load_panel` | `quant_core.data.adapter` | dense 日频 matrix 消费 (行情类, ann==biz) | **prepare() 预加载行情 panel → self._xxx** |
+| `MatrixAdapter.load_state_panel` | `quant_core.data.adapter` | 稀疏 PIT matrix → dense 日频 panel (财务/事件) — PIT 安全 | **prepare() 预加载 PIT panel → self._xxx**; handle_bar `self._xxx.loc[:context.now].iloc[-1]` 截面消费 |
+| `MatrixAdapter.state_at` | `quant_core.data.adapter` | 单截面 PIT 查询 | **prepare() 取静态截面**; 或调仓极稀疏时在 handle_bar 调仓分支内 `self._ma.state_at(name, T)` (仍 PIT 安全) |
+| `MatrixAdapter.get_matrix` | `quant_core.data.adapter` | 取整张 matrix (静态宽表 / 多 index 双层) | **prepare() 取静态信息** (e.g. listed_date 一行宽表) |
 | `MatrixAdapter.load_raw_view` | `quant_core.data.adapter` | raw OOTV 非持久化 view (过宽表不落盘) | exploration 脚本 |
 | `rqalpha.apis.*` (`order_target_percent / order_target_portfolio / order_value / order_shares / history_bars / get_position / scheduler / logger`) | `rqalpha.apis` (5.6.5) | rqalpha 约定 API; 策略代码内 `from rqalpha.apis import ...` 用 | `strategy.py` 内调用 |
 | `validate_spec.py / post_spec_check.py` | `agent/skills/strategy/spec/scripts/` | SPEC 结构 + 深度合规 (前置) | §2.0 前置门控 |
 
-**铁律**:
-- agent 在 `strategy.py` 中**只**从 `quant_core.strategy` 导入 StrategyBase + `rqalpha.apis` 导入下单/数据 API
-- ❌ 严禁自写 importlib / 自启动 event loop / 自实现订单撮合 / 自跑 cumprod NAV — 这些**全部由 StrategyRunner + RQAlphaPlusRunner + rqalpha 接管** (违 P1)
-- ❌ 严禁在 `strategy.py` 内 import `MatrixAdapter / MatrixDataSource / MatrixDataMod` (策略与数据源强隔离, 见 spec SKILL §0)
+**铁律 (按生命周期分层 — 不要把 prepare 当成 handle_bar 的延伸)**:
 
-> **★ 数据消费安全 (exploration 脚本 / DataFrame 回测路径硬约束)**:
-> 若策略走 DataFrame 回测路径 (非 rqalpha), 手动消费双 index matrix 时:
+- `strategy.py` 顶部 import 区允许:
+  - `from quant_core.strategy import StrategyBase`
+  - `from rqalpha.apis import order_target_percent, history_bars, ...` (下单/数据 API)
+  - `from quant_core.data.adapter import MatrixAdapter`  ← ★ **prepare() 内使用, 不在 handle_bar 内调用**
+- ❌ 严禁自写 importlib / 自启动 event loop / 自实现订单撮合 / 自跑 cumprod NAV — 这些**全部由 StrategyRunner + RQAlphaPlusRunner + rqalpha 接管** (违 P1)
+- ❌ 严禁 import `MatrixDataSource / MatrixDataMod` (rqalpha 内部 mod, runner 已挂)
+- ❌ 严禁 `pd.read_parquet('.data/matrix/...')` / `pd.read_parquet('.data/cache/...')` — 跳过 MatrixAdapter 的 PIT 切片 (违 P3)
+
+#### prepare() vs handle_bar 数据访问对照 (硬区分)
+
+| 生命周期 | 触发时机 | 允许的数据访问 | 禁用 | 前视安全保证 |
+|---|---|---|---|---|
+| `prepare(self, context)` | rqalpha event loop **启动前**, 由 StrategyRunner 调用一次 | ✅ `MatrixAdapter.load_panel(name, start, end)` (行情) / `load_state_panel(name, calendar)` (财务/事件 PIT) / `state_at(name, T)` / `get_matrix(name, T=)` → 存 `self._xxx` | ❌ `pd.read_parquet` / 自己 groupby+ffill 双 index matrix | adapter 自动按 ann_date≤T 切, panel 索引就是"截面 T 可见的最新信息" |
+| `handle_bar(self, context, bar_dict)` | 每根 bar 触发 | ✅ `history_bars(obid, N, "1d", ...)` / `bar_dict[obid]` / `context.portfolio` / `self._xxx.loc[context.now]` (prepare 预存 panel 的截面切片) | ❌ MatrixAdapter / pd.read_parquet / 任何 `self._panel.tail()` / `self._panel.sort_values()` 等不按 `context.now` 切片的全量访问 | rqalpha 物理切片 + panel.loc[context.now] PIT 切片 |
+
+> **历史教训**: 曾因把"strategy.py 不 import 数据层"理解成"prepare 也不能 import" → 转头 `pd.read_parquet` 绕过, 反而违反 P3 (跳过 matrix PIT 切片). 修正认知: **prepare 是 MatrixAdapter 的合法且唯一正确落点**; 禁的是"运行时事件回放中临时去读外部全量"而不是"启动前预加载".
+
+> **★ DataFrame 回测路径硬约束** (仅 exploration 探索脚本 — 不走 rqalpha, 走自跑 DataFrame 时):
 > - ❌ 禁止 `df.groupby(level=0).last()` + `resample('D').ffill()` — PIT 不安全, 覆盖率灾难
 > - ✅ 必须用 `MatrixAdapter().load_state_panel(name, calendar=...)` 或 `.state_at(name, T)`
 > - ✅ 行情类用 `MatrixAdapter().load_panel(name, start=..., end=...)`
@@ -172,8 +186,8 @@ class Strategy(StrategyBase):
 | 规则 | 原因 | Good Practice |
 |---|---|---|
 | ★ **单文件 strategy.py, 严禁单文件 DataFrame 风格** | rqalpha 事件驱动撮合 + 前视防御依赖 StrategyBase 子类解耦; 单文件 (signal.py / backtest.py / pipeline.py / *_pipeline.py) 走自跑 DataFrame → 失去 rqalpha 撮合 + universe 加载 + 前视防御 | strategy.py 放 StrategyBase 子类 + prepare() hook + 5 个生命周期方法; 回测由 StrategyRunner 编排 (解析 SPEC → prepare() → RQAlphaPlusRunner) |
-| ★ **strategy.py 不 import 数据层模块** | 数据层可能拿全量历史, 含未来 | 不 `from quant_core.data.adapter import ...`; 不 `pd.read_parquet`; 不 import MatrixDataSource |
-| ★ **handle_bar 只调 history_bars + bar_dict + context** | rqalpha 已物理切片防前视 | 想看任意历史就调 `history_bars(obid, N, "1d", fields)`, rqalpha 保证返回 bar 之前 |
+| ★ **handle_bar 不访问外部数据; prepare 必经 MatrixAdapter** | handle_bar 内读 matrix/parquet 会拿到未来日; 但 prepare 由 StrategyRunner 在 rqalpha event loop **启动前**调用一次, 是预加载 panel 的**唯一正确入口** | **prepare()**: `from quant_core.data.adapter import MatrixAdapter` → `load_panel / load_state_panel / state_at / get_matrix(T=)` → 存 `self._xxx`; **handle_bar()**: 只用 `history_bars / bar_dict / context / self._xxx.loc[context.now]`; **任何位置禁** `pd.read_parquet('.data/...')` |
+| ★ **handle_bar 只调 history_bars + bar_dict + context + self._xxx.loc[context.now]** | rqalpha 已物理切片防前视; prepare 预存 panel 也必须按 `context.now` 切而非全量排序 | 想看任意历史就调 `history_bars(obid, N, "1d", fields)`, rqalpha 保证返回 bar 之前; 想用 prepare 预算 panel 就 `self._panel.loc[:context.now]` 或 `.iloc` 找 ≤T 的最后一行 |
 | ★ **调仓时点用 `context.now` 自判, 不用未来日历** | scheduler 模式可用但要在 init 内 `context.scheduler.run_*` | handle_bar 内 `if context.now.month != context.last_rebal_month: ...` |
 
 > **★ DataFrame 风格反模式 (历史教训)**: 早期复现曾出现"signal.py 单文件直接消费 matrix → groupby/ffill → np.where 生成持仓 → cumprod NAV"的实现 (类似 AAQ/Quantopian DataFrame 风格). 表面跑通但 PIT 不安全 + 撮合假设缺失 + 与 quant_core.strategy 工具链脱节 + standardize 入库失败. 一律拒绝该模式, 重写为 strategy.py (StrategyBase 子类 + prepare() hook).
@@ -185,12 +199,15 @@ class Strategy(StrategyBase):
 ```python
 # ✅ Good — strategy.py 内允许的 import
 from quant_core.strategy import StrategyBase
+from quant_core.data.adapter import MatrixAdapter            # ★ 仅 prepare() 内调用 — 加载 panel 存 self._xxx; handle_bar 禁用
 from rqalpha.apis import order_target_percent, history_bars, order_target_portfolio
 from rqalpha.apis import get_position, get_positions
 
-# ❌ Bad — 策略层不 import 数据层 / 自实现引擎
-from quant_core.data.adapter import MatrixAdapter            # 数据耦合
-from quant_core.strategy.rqalpha_runner import RQAlphaPlusRunner  # strategy.py 内不需要
+# ❌ Bad — 跳过 PIT / 自实现引擎 / 用错入口
+import pandas as pd
+pd.read_parquet(".data/matrix/xxx.parquet")                  # 跳过 MatrixAdapter PIT 切片 (违 P3)
+from quant_core.data.rqalpha_bridge import MatrixDataSource  # rqalpha 内部 mod, runner 自己挂
+from quant_core.strategy.rqalpha_runner import RQAlphaPlusRunner  # strategy.py 不需要 (StrategyRunner 接管)
 from rqalpha.api import order                                # ★ rqalpha 5.x 已迁 rqalpha.apis
 ```
 
@@ -226,8 +243,10 @@ SPEC: (see SPEC.md)
 
 from __future__ import annotations
 
+import pandas as pd
 from rqalpha.apis import history_bars, order_target_percent, update_universe
 
+from quant_core.data.adapter import MatrixAdapter   # ★ 仅 prepare() 内调用; handle_bar 禁用
 from quant_core.strategy import StrategyBase
 
 
@@ -248,38 +267,70 @@ class Strategy(StrategyBase):
     }
 
     def prepare(self, context: dict) -> None:
-        """rqalpha 启动前的数据准备 (由 StrategyRunner 调用).
+        """rqalpha event loop **启动前** 由 StrategyRunner 调用一次.
 
-        在这里加载因子数据、预计算信号、构建 universe 等。
-        结果存到 self._xxx 属性, handle_bar 通过 self 访问。
+        ★ MatrixAdapter 的唯一合法落点 — 把所需 matrix 一次性加载到 self._xxx panel,
+          handle_bar 时按 self._xxx.loc[context.now] 切片消费 (PIT 安全).
 
-        ∂context["spec_params"] 含 SPEC 提取的 dates/cash/benchmark/universe 等。
+        context["spec_params"] 含 SPEC 提取的 dates / cash / benchmark / universe / constraints.
+        context.get("matrix_root") 缺省 ".data/matrix".
         """
-        # spec = context["spec_params"]
+        spec = context["spec_params"]
+        matrix_root = context.get("matrix_root") or ".data/matrix"
+        ma = MatrixAdapter(matrix_root)
+
+        # ── 行情类 (ann==biz, dense 日频) — load_panel ──
+        # self._close = ma.load_panel("rq_cn_eq_stock_quote_1d_close",
+        #                             start=spec.get("start_date"), end=spec.get("end_date"))
+        # self._adj   = ma.load_panel("rq_cn_eq_stock_quote_1d_adj_factor")
+
+        # ── 财务/事件类 (PIT 双 index, ann_date<=biz_date) — load_state_panel ──
+        # calendar = pd.bdate_range(spec.get("start_date"), spec.get("end_date"))
+        # self._np_ttm = ma.load_state_panel("rq_cn_eq_stock_fin_is_pit_net_profit_ttm",
+        #                                    calendar=calendar)
+        # — load_state_panel 自动 ann_date<=T groupby biz_date.last, panel 索引就是
+        #   "截面 T 时刻可见的最新信息", handle_bar 内 .loc[context.now] 直接拿即可
+
+        # ── 静态/单截面 — get_matrix / state_at ──
+        # self._listed = ma.get_matrix("rq_cn_cs_basicinfo_listed_date")  # 一行宽表
+        # 调仓极稀疏且 matrix 极大时, 可改在 handle_bar 调仓分支内调 ma.state_at(name, T)
+        # — 仍 PIT 安全 (只读截面 ≤T); 把 adapter 存 self._ma = ma 复用避免每根 bar 重建
+
+        # ── universe / 标量参数 ──
         # self._universe_obids = spec.get("universe", [])
         pass
 
     def init(self, context):
-        """rqalpha 初始化 (一次性)."""
-        context.universe_obid = [...]         # 来自 SPEC.5 universe
+        """rqalpha 初始化 (一次性, 禁访问外部数据 — 数据加载在 prepare)."""
+        context.universe_obid = getattr(self, "_universe_obids", [])
         context.lookback = {N}                # 来自 SPEC.3 参数
         context.top_n = {N}
         context.last_rebal_month = None
 
     def handle_bar(self, context, bar_dict):
-        """每根 bar 触发. 实现 SPEC §3 信号逻辑 + §7 集成."""
+        """每根 bar 触发. 实现 SPEC §3 信号逻辑 + §7 集成.
+
+        ★ 禁用 MatrixAdapter / pd.read_parquet — 历史窗口走 history_bars,
+          prepare 预存的 panel 走 self._xxx.loc[context.now] 截面切片.
+        """
         # 1. 调仓时点判断
         if context.now.month == context.last_rebal_month:
             return
         context.last_rebal_month = context.now.month
 
-        # 2. 信号计算 (history_bars 取历史窗口, rqalpha 物理切片防前视)
+        T = context.now
+
+        # 2A. 行情类 — history_bars (rqalpha 物理切片防前视)
         scores = {}
         for obid in context.universe_obid:
             prices = history_bars(obid, context.lookback + 1, "1d", "close")
             if prices is None or len(prices) < context.lookback + 1:
                 continue
             scores[obid] = prices[-1] / prices[0] - 1
+
+        # 2B. (可选) 财务/事件 — prepare 预存 panel 按 T 切片 (PIT)
+        # snapshot = self._np_ttm.loc[:T].iloc[-1]   # 截面 T 时刻可见的最新 TTM 净利润
+        # 再 reindex(context.universe_obid) 喂入打分逻辑 ...
 
         # 3. 排名 + 选 top_n
         ranked = sorted(scores.items(), key=lambda kv: -kv[1])
@@ -293,7 +344,14 @@ class Strategy(StrategyBase):
 
 > **★ strategy.py 只定义 Strategy 类, 严禁写 `if __name__ == "__main__"` 自跑!** 跑回测统一由 `StrategyRunner.run(Strategy, spec_md_path=...)` 调度.
 
-> **★ prepare() hook**: 加载 universe、预算因子值、构造参数全部移到 `prepare(self, context)`. context["spec_params"] 含 StrategyRunner 从 SPEC 自动提取的 dates/cash/benchmark/universe/constraints. 存储到 `self._xxx` 属性供 handle_bar 消费.
+> **★ prepare() hook = MatrixAdapter 的唯一合法落点** (按职责对号入座):
+> - **加载什么**: 行情/分钟 → `load_panel(name, start, end)`; 财务/事件 PIT → `load_state_panel(name, calendar=...)`; 静态宽表 → `get_matrix(name)`; 单截面 PIT → `state_at(name, T)` (留 handle_bar 调仓日)
+> - **存到哪里**: `self._xxx` 属性 (NOT `context.xxx` — context 不持久)
+> - **怎么消费 (handle_bar 内)**: `self._xxx.loc[context.now]` 或 `self._xxx.loc[:context.now].iloc[-1]` 做截面切片 — 等价于"截面 T 时刻可见的最新信息" (PIT 安全)
+> - **常见反模式**:
+>   - ❌ `pd.read_parquet('.data/matrix/xxx.parquet')` → 跳过 PIT 切片 (违 P3) → 应改 MatrixAdapter
+>   - ❌ prepare 里 `top_10 = panel.sort_values().tail(10)` → 没按 T 切, 全区间排名泄漏未来 → 排名必须放 handle_bar 按 context.now 切片后做
+>   - ❌ 把 prepare 当 init 的延伸 (只放 universe 参数 / 全空 pass) 然后在 handle_bar 临时去读 matrix → 低效又危险 → 该预加载就预加载
 
 #### ★ 多策略模式 (单 strategy.py 多 Strategy 类)
 

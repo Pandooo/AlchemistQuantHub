@@ -32,6 +32,9 @@ from quant_core.data.rqalpha_bridge.field_mapping import (
     default_listed_date_mapping,
     obid_to_secucode,
     secucode_to_obid,
+    to_obid,
+    to_obids,
+    to_std_code,
 )
 from quant_core.data.rqalpha_bridge.mod import MatrixDataMod, load_mod
 
@@ -51,4 +54,7 @@ __all__ = [
     "default_listed_date_mapping",
     "secucode_to_obid",
     "obid_to_secucode",
+    "to_obid",
+    "to_obids",
+    "to_std_code",
 ]
