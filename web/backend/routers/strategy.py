@@ -355,6 +355,146 @@ async def research_image(strategy_name: str, path: str = ""):
     return FileResponse(fp, media_type=media_type)
 
 
+# ─────────────────────────────────────────────────────────────────────────
+# Research Progress — auto-strategy 7 阶段进度, 优先读 strategy/research/catalog.yaml
+# ─────────────────────────────────────────────────────────────────────────
+
+RESEARCH_CATALOG_PATH = PROJECT_ROOT / "strategy" / "research" / "catalog.yaml"
+
+# auto-strategy:strategy 命令定义的阶段顺序 (主线 + 旁路)
+PROGRESS_PHASES = [
+    "spec",
+    "align_spec_only",
+    "construct",
+    "backtest",
+    "align_full",
+    "standardize",
+    "experience",
+]
+
+
+def _load_research_catalog() -> dict[str, dict]:
+    """读取 strategy/research/catalog.yaml, 返回 strategy_code → entry 映射 (大写键)."""
+    if not RESEARCH_CATALOG_PATH.exists():
+        return {}
+    import yaml
+    try:
+        data = yaml.safe_load(RESEARCH_CATALOG_PATH.read_text(encoding="utf-8")) or {}
+    except Exception:  # noqa: BLE001
+        return {}
+    out: dict[str, dict] = {}
+    for entry in data.get("strategies", []) or []:
+        sc = str(entry.get("strategy_code", "")).upper()
+        if sc:
+            out[sc] = entry
+    return out
+
+
+def _rounds_summary(strat_dir: Path) -> tuple[int, int, str]:
+    """扫描 rounds/r{N}/ 实际目录, 返回 (round_count, latest_round_num, align_kind).
+
+    align_kind: "" / "spec-only" / "r{N}" — 与 factor 行为对齐.
+      - 无 ALIGN_REPORT.md → ""
+      - 有 ALIGN_REPORT.md 但 round_count == 0 → "spec-only" (仅基于 SPEC 审计)
+      - 有 ALIGN_REPORT.md 且 round_count > 0 → "r{latest_round}"
+    """
+    align_path = strat_dir / "ALIGN_REPORT.md"
+    rounds_dir = strat_dir / "rounds"
+    round_dirs = []
+    if rounds_dir.exists():
+        round_dirs = [rd for rd in rounds_dir.iterdir() if rd.is_dir() and rd.name.startswith("r") and rd.name[1:].isdigit()]
+    round_count = len(round_dirs)
+    latest_round = max((int(rd.name[1:]) for rd in round_dirs), default=0)
+
+    if not align_path.exists():
+        return round_count, latest_round, ""
+    align_kind = "spec-only" if round_count == 0 else f"r{latest_round}"
+    return round_count, latest_round, align_kind
+
+
+def _derive_progress_from_scan(strat_item: dict, round_count: int, align_kind: str) -> dict:
+    """catalog.yaml 未命中时, 从扫描信息推导出 7 阶段状态."""
+    has_align = strat_item.get("has_align", False)
+    has_code = strat_item.get("has_code", False)
+    # standard 包是否存在: 由 catalog (_parse_catalog) 反向匹配 strategy_code
+    standard_codes = {str(s.get("strategy_code", "")).upper() for s in _parse_catalog()}
+    sc = str(strat_item.get("strategy_code") or strat_item.get("name", "")).upper()
+    has_standard = sc in standard_codes
+
+    phases = {
+        "spec": "completed" if strat_item.get("has_spec") else "pending",
+        "align_spec_only": "completed" if (has_align and align_kind == "spec-only") else "pending",
+        "construct": "completed" if has_code else "pending",
+        "backtest": "completed" if round_count > 0 else "pending",
+        "align_full": "completed" if (has_align and align_kind and align_kind != "spec-only") else "pending",
+        "standardize": "completed" if has_standard else "pending",
+        "experience": "pending",  # 旁路, 不在 scan 范围
+    }
+    return phases
+
+
+@router.get("/research-progress/{strategy_name}")
+async def research_progress(strategy_name: str):
+    """返回单个研究策略的 7 阶段进度 + round/审计上下文.
+
+    数据源优先级: strategy/research/catalog.yaml → _scan_research_strategies + rounds 派生.
+    """
+    items = _scan_research_strategies()
+    match = next((s for s in items if s["name"] == strategy_name), None)
+    if not match:
+        raise HTTPException(status_code=404, detail=f"research strategy not found: {strategy_name}")
+
+    strategy_code = str(match.get("strategy_code") or match["name"]).upper()
+    strat_dir = PROJECT_ROOT / match["path"]
+    round_count, latest_round, align_kind = _rounds_summary(strat_dir)
+
+    cat = _load_research_catalog()
+    catalog_entry = cat.get(strategy_code)
+
+    if catalog_entry:
+        phases = dict(catalog_entry.get("phases") or {})
+        for k in PROGRESS_PHASES:
+            phases.setdefault(k, "pending")
+        # P2 兜底: scan 真实状态优先于 catalog 派生 (catalog 可能滞后)
+        if round_count > 0 and phases.get("backtest") == "pending":
+            phases["backtest"] = "completed"
+        scan_latest_str = f"r{latest_round}" if latest_round else ""
+        return {
+            "strategy_name": strategy_name,
+            "strategy_code": catalog_entry.get("strategy_code", strategy_code),
+            "source": "catalog",
+            "phases": phases,
+            "phase_order": PROGRESS_PHASES,
+            "latest_round": scan_latest_str or catalog_entry.get("latest_round", ""),
+            "round_count": round_count,
+            "spec_version": catalog_entry.get("spec_version", ""),
+            "source_report": catalog_entry.get("source_report", ""),
+            "doc_id": catalog_entry.get("doc_id", ""),
+            "architecture": catalog_entry.get("architecture", ""),
+            "factor_classes_declared": None,
+            "backtest_suspect_latest": catalog_entry.get("backtest_suspect_latest"),
+            "suspect_count": catalog_entry.get("suspect_count"),
+        }
+
+    phases = _derive_progress_from_scan(match, round_count, align_kind)
+    return {
+        "strategy_name": strategy_name,
+        "strategy_code": strategy_code,
+        "source": "scan",
+        "phases": phases,
+        "phase_order": PROGRESS_PHASES,
+        "latest_round": f"r{latest_round}" if latest_round else "",
+        "round_count": round_count,
+        "spec_version": "",
+        "source_report": "",
+        "doc_id": "",
+        "architecture": "",
+        "factor_classes_declared": None,
+        "backtest_suspect_latest": None,
+        "suspect_count": None,
+    }
+
+
 @router.get("/pipeline")
 async def pipeline():
     """Pipeline registry + cache overview."""

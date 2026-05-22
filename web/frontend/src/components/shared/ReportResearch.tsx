@@ -1,13 +1,14 @@
 import React, { useState } from 'react';
 import {
   Input, Tag, Typography, Button, Drawer, Form, Select, Empty, Spin,
-  Pagination, Alert, Modal, message,
+  Pagination, Alert, Modal, message, Upload,
 } from 'antd';
+import type { UploadProps } from 'antd';
 import {
   SearchOutlined, SendOutlined, CheckCircleOutlined, FilterOutlined,
-  ThunderboltOutlined, CopyOutlined, ReloadOutlined,
+  ThunderboltOutlined, CopyOutlined, ReloadOutlined, UploadOutlined,
 } from '@ant-design/icons';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '../../api/client';
 
 const { Text } = Typography;
@@ -71,7 +72,8 @@ interface ClassifyResponse {
   slug: string;
   rationale: string;
   default_prompt: string;
-  haiku_ok: boolean;
+  llm_ok: boolean;
+  model: string;
 }
 
 interface DispatchResponse {
@@ -83,6 +85,15 @@ interface DispatchResponse {
   log_file: string;
   resume_command: string;
   resume_hint: string;
+}
+
+interface UploadResponse {
+  doc_id: string;
+  title: string;
+  file_path: string;
+  abs_path: string;
+  added_at: string;
+  duplicate: boolean;
 }
 
 const PAGE_SIZE = 30;
@@ -98,8 +109,11 @@ const ReportResearch: React.FC = () => {
   const [classification, setClassification] = useState<ClassifyResponse | null>(null);
   const [classifyError, setClassifyError] = useState<string>('');
   const [dispatching, setDispatching] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [showFilters, setShowFilters] = useState(false);
+  const [pendingUploadDocId, setPendingUploadDocId] = useState<string>('');
+  const queryClient = useQueryClient();
 
   const { data: litData, isLoading } = useQuery({
     queryKey: ['literature-research', searchText, strategyType, institution],
@@ -147,6 +161,52 @@ const ReportResearch: React.FC = () => {
     setPromptContent('');
     void runClassify(item);
   };
+
+  // 本地上传 → POST /literature/upload (multipart) → 落 .data/literature/docs/manual/
+  // 上传成功: 刷新列表, 自动选中新条目并打开 drawer 走 classify+dispatch
+  const handleUpload: UploadProps['customRequest'] = async ({ file, onSuccess, onError }) => {
+    const f = file as File;
+    setUploading(true);
+    try {
+      const formData = new FormData();
+      formData.append('file', f);
+      const res = await fetch('/api/literature/upload', { method: 'POST', body: formData });
+      if (!res.ok) {
+        const text = await res.text().catch(() => res.statusText);
+        throw new Error(text || `上传失败 (HTTP ${res.status})`);
+      }
+      const resp: UploadResponse = await res.json();
+      if (resp.duplicate) {
+        message.info(`同名文件已存在, 复用 doc_id: ${resp.doc_id}`);
+      } else {
+        message.success(`上传成功: ${resp.file_path}`);
+      }
+      // 触发列表刷新, 列表回填后 useEffect 会接管 (见下方 pendingUploadDocId)
+      setPendingUploadDocId(resp.doc_id);
+      await queryClient.invalidateQueries({ queryKey: ['literature-research'] });
+      await queryClient.invalidateQueries({ queryKey: ['literature-filters'] });
+      onSuccess?.(resp);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      message.error(`上传失败: ${msg}`);
+      onError?.(err as Error);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  // 上传完后等列表 invalidate → refetch → items 含新 doc_id → 自动选中并走 classify
+  React.useEffect(() => {
+    if (!pendingUploadDocId) return;
+    const hit = items.find((it) => it.doc_id === pendingUploadDocId);
+    if (hit) {
+      setPendingUploadDocId('');
+      handleSelectReport(hit);
+    }
+    // 若列表已加载但未命中 (例如反过滤误伤), 1 秒后清旁路
+    // (这种 case 罕见; 不阻塞 UI)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, pendingUploadDocId]);
 
   const handleDispatch = async () => {
     if (!selectedItem || !classification) return;
@@ -251,6 +311,17 @@ const ReportResearch: React.FC = () => {
           >
             筛选
           </Button>
+          <Upload
+            customRequest={handleUpload}
+            showUploadList={false}
+            accept=".pdf,.md,.txt,.docx"
+            multiple={false}
+            disabled={uploading}
+          >
+            <Button icon={<UploadOutlined />} loading={uploading}>
+              上传报告
+            </Button>
+          </Upload>
           <Text type="secondary" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
             {total} 篇
           </Text>
@@ -454,7 +525,7 @@ const ReportResearch: React.FC = () => {
                 <div style={{ padding: '12px 0', textAlign: 'center' }}>
                   <Spin size="small" />
                   <Text type="secondary" style={{ marginLeft: 8, fontSize: 12 }}>
-                    haiku 正在判断类型与建议复现路径...
+                    sonnet 正在判断类型与建议复现路径...
                   </Text>
                 </div>
               )}
@@ -484,16 +555,16 @@ const ReportResearch: React.FC = () => {
                   {classification.rationale && (
                     <div style={{ marginTop: 4 }}>
                       <Text type="secondary" style={{ fontSize: 11 }}>
-                        {classification.haiku_ok ? 'haiku: ' : '(回退) '}{classification.rationale}
+                        {classification.llm_ok ? `${classification.model || 'sonnet'}: ` : '(回退) '}{classification.rationale}
                       </Text>
                     </div>
                   )}
-                  {!classification.haiku_ok && (
+                  {!classification.llm_ok && (
                     <Alert
                       type="warning"
                       showIcon
                       style={{ marginTop: 6, padding: '4px 8px' }}
-                      message={<Text style={{ fontSize: 11 }}>haiku 不可用, 已按关键词回退分类, 请人工核对</Text>}
+                      message={<Text style={{ fontSize: 11 }}>sonnet 不可用, 已按关键词回退分类, 请人工核对</Text>}
                     />
                   )}
                   <div style={{ marginTop: 6 }}>

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Tabs } from 'antd';
-import ReportResearch from './ReportResearch';
+import ReportResearch from '../../components/shared/ReportResearch';
 import SelfBuiltResearch from './SelfBuiltResearch';
 
 const Research: React.FC = () => {

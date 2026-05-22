@@ -1,10 +1,12 @@
 """literature router — 文献研究页 API
 
 读取 .data/literature/ 下的 pools + catalog, 返回给前端。
-另含 /research-classify (haiku 初判) + /research-dispatch (派发 Claude Code 长跑 session).
+另含 /upload (本地 PDF 上传 + 自动注册 catalog + pool),
+    /research-classify (sonnet 粗读), /research-dispatch (派发 Claude Code 长跑 session).
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -16,7 +18,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel
 
 router = APIRouter(tags=["literature"])
@@ -33,23 +35,82 @@ WORKTREES_ROOT = PROJECT_ROOT / ".claude" / "worktrees"
 CLAUDE_CLI = os.environ.get("CLAUDE_CLI", "claude")
 
 
-def _scan_research_dirs() -> tuple[set[str], set[str]]:
-    """Scan factor/strategy research dirs, return sets of linked_strategy names found."""
+_SOURCE_REPORT_RE = re.compile(r"\*\*来源报告\*\*\s*[:：]\s*`([^`]+)`")
+_TITLE_CLEAN_RE = re.compile(r"[\s　\(\)（）\[\]【】《》「」<>·,，.。:：;；!！\?？\-—_/\\]+")
+
+
+def _clean_title(t: str) -> str:
+    """归一化标题用于模糊匹配: 小写 + 去掉所有空白/标点/括号."""
+    return _TITLE_CLEAN_RE.sub("", (t or "").strip().lower())
+
+
+def _extract_source_report(spec_path: Path) -> str:
+    """从 SPEC.md 抽取 `**来源报告**: \\`...\\`` 字段, 找不到返回空串."""
+    if not spec_path.exists():
+        return ""
+    try:
+        text = spec_path.read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    m = _SOURCE_REPORT_RE.search(text)
+    return m.group(1).strip() if m else ""
+
+
+def _scan_research_dirs() -> tuple[set[str], set[str], list[str], list[str]]:
+    """扫描 factor/strategy research 目录.
+
+    返回 (factor_slugs, strategy_slugs, factor_source_titles, strategy_source_titles):
+      - *_slugs: 目录名集合 (linked_strategy 字段精确匹配兜底)
+      - *_source_titles: 各 SPEC.md 的 `**来源报告**` 字段值, 用于按 catalog title 反向匹配
+    """
     factor_dirs: set[str] = set()
     strategy_dirs: set[str] = set()
-    for user_dir in FACTOR_RESEARCH.iterdir():
-        if user_dir.is_dir() and not user_dir.name.startswith("."):
+    factor_sources: list[str] = []
+    strategy_sources: list[str] = []
+    if FACTOR_RESEARCH.exists():
+        for user_dir in FACTOR_RESEARCH.iterdir():
+            if not (user_dir.is_dir() and not user_dir.name.startswith(".")):
+                continue
             for d in user_dir.iterdir():
-                if d.is_dir():
-                    factor_dirs.add(d.name)
-    for user_dir in STRATEGY_RESEARCH.iterdir():
-        if user_dir.is_dir() and not user_dir.name.startswith("."):
+                if not d.is_dir():
+                    continue
+                factor_dirs.add(d.name)
+                src = _extract_source_report(d / "SPEC.md")
+                if src:
+                    factor_sources.append(src)
+    if STRATEGY_RESEARCH.exists():
+        for user_dir in STRATEGY_RESEARCH.iterdir():
+            if not (user_dir.is_dir() and not user_dir.name.startswith(".")):
+                continue
             for d in user_dir.iterdir():
-                if d.is_dir():
-                    for dd in d.iterdir():
-                        if dd.is_dir():
-                            strategy_dirs.add(dd.name)
-    return factor_dirs, strategy_dirs
+                if not d.is_dir():
+                    continue
+                for dd in d.iterdir():
+                    if not dd.is_dir():
+                        continue
+                    strategy_dirs.add(dd.name)
+                    src = _extract_source_report(dd / "SPEC.md")
+                    if src:
+                        strategy_sources.append(src)
+    return factor_dirs, strategy_dirs, factor_sources, strategy_sources
+
+
+def _title_hits(catalog_title: str, source_titles: list[str]) -> bool:
+    """catalog title vs SPEC 来源报告 的双向模糊匹配 (清洗后任一方包含另一方).
+
+    SPEC 中往往携带括号机构后缀, 比如 catalog="行为金融学在量化选股中的应用",
+    SPEC="行为金融学在量化选股中的应用（中信建投）"; 单向 startswith 不够.
+    """
+    a = _clean_title(catalog_title)
+    if not a:
+        return False
+    for src in source_titles:
+        b = _clean_title(src)
+        if not b:
+            continue
+        if a in b or b in a:
+            return True
+    return False
 
 
 def _load_research_pool() -> list[dict]:
@@ -74,7 +135,7 @@ def _load_research_pool() -> list[dict]:
         existing = [c for c in enrich_cols if c in cat.columns]
         pool = pool.merge(cat[existing], on="doc_id", how="left")
 
-    factor_dirs, strategy_dirs = _scan_research_dirs()
+    factor_dirs, strategy_dirs, factor_sources, strategy_sources = _scan_research_dirs()
 
     records = []
     for _, row in pool.iterrows():
@@ -83,8 +144,11 @@ def _load_research_pool() -> list[dict]:
             linked = None
         linked = str(linked) if linked else None
 
-        factor_match = linked in factor_dirs if linked else False
-        strategy_match = linked in strategy_dirs if linked else False
+        title = row.get("title", "") or ""
+        # 优先级 1: linked_strategy 精确命中目录名
+        # 优先级 2: catalog title 与 SPEC.md `**来源报告**` 字段模糊匹配 (兜底, 容忍命名差异)
+        factor_match = (linked in factor_dirs if linked else False) or _title_hits(title, factor_sources)
+        strategy_match = (linked in strategy_dirs if linked else False) or _title_hits(title, strategy_sources)
 
         tags_raw = row.get("tags", "")
         if isinstance(tags_raw, float) or tags_raw is None:
@@ -331,13 +395,15 @@ class ClassifyResponse(BaseModel):
     slug: str
     rationale: str
     default_prompt: str
-    haiku_ok: bool      # haiku 调用是否成功 (失败时 fallback 到启发式分类)
+    llm_ok: bool        # 粗读模型 (sonnet) 调用是否成功; 失败时 fallback 到启发式分类
+    model: str = "sonnet"  # 实际使用的粗读模型, 便于前端展示
 
 
-def _haiku_classify(meta: dict) -> Optional[dict]:
-    """Invoke `claude --model haiku -p` to classify the report.
+def _sonnet_classify(meta: dict) -> Optional[dict]:
+    """Invoke `claude --model sonnet -p` to classify the report.
 
     Returns parsed dict or None on failure / timeout / unparseable output.
+    报告粗读用 sonnet 替代 haiku — 更稳健, 但成本稍高 (适合报告类长文档).
     """
     instruction = textwrap.dedent(
         f"""\
@@ -364,7 +430,7 @@ def _haiku_classify(meta: dict) -> Optional[dict]:
     try:
         proc = subprocess.run(
             [
-                CLAUDE_CLI, "--model", "haiku", "-p", instruction,
+                CLAUDE_CLI, "--model", "sonnet", "-p", instruction,
                 "--output-format", "json",
                 "--no-session-persistence",
                 "--permission-mode", "default",
@@ -416,19 +482,164 @@ def _heuristic_classify(meta: dict) -> dict:
     return {
         "type": cls,
         "slug": _slugify(meta.get("title") or meta.get("doc_id", "untitled")),
-        "rationale": "(haiku 不可用, 按关键词回退)",
+        "rationale": "(sonnet 不可用, 按关键词回退)",
     }
+
+
+class UploadResponse(BaseModel):
+    doc_id: str
+    title: str
+    file_path: str       # 相对 .data/literature/docs/, 同 catalog 列约定
+    abs_path: str        # 绝对路径, 便于前端展示
+    added_at: str
+    duplicate: bool      # 同名文件已存在 → 复用旧 doc_id
+
+
+_SAFE_NAME_RE = re.compile(r"[^\w一-龥\-\.()（）【】《》]")
+
+
+def _sanitize_filename(name: str) -> str:
+    name = name.replace("/", "_").replace("\\", "_").strip()
+    name = _SAFE_NAME_RE.sub("_", name)
+    return name[:200] or "upload.pdf"
+
+
+def _new_doc_id(filename: str) -> str:
+    ts = datetime.now().strftime("%Y%m%d")
+    h = hashlib.sha1(f"{filename}|{datetime.now().isoformat()}".encode()).hexdigest()[:6]
+    return f"manual_{ts}_{h}"
+
+
+@router.post("/upload", response_model=UploadResponse)
+async def upload_document(file: UploadFile = File(...)):
+    """本地 PDF 上传 → .data/literature/docs/manual/ + 自动注册 catalog + research pool.
+
+    幂等性: 同名文件已存在时不覆盖, 返回已有 doc_id (duplicate=True).
+    上传后 doc_id 立即出现在 /literature/research 列表, 可直接走 classify + dispatch.
+    """
+    if not file.filename:
+        raise HTTPException(400, "上传文件缺少 filename")
+    if file.filename.lower().endswith(tuple([".exe", ".sh", ".bat"])):
+        raise HTTPException(400, "禁止上传可执行文件")
+
+    safe_name = _sanitize_filename(file.filename)
+    target_dir = DOCS_ROOT / "manual"
+    target_dir.mkdir(parents=True, exist_ok=True)
+    target_path = target_dir / safe_name
+    rel_file = f"manual/{safe_name}"
+    now_iso = datetime.now().isoformat(timespec="seconds")
+
+    # 幂等: 同名文件存在 → 复用 catalog 内已存在的 doc_id
+    if target_path.exists():
+        existing_id = _find_doc_id_by_path(rel_file)
+        if existing_id:
+            return UploadResponse(
+                doc_id=existing_id, title=safe_name, file_path=rel_file,
+                abs_path=str(target_path), added_at=now_iso, duplicate=True,
+            )
+        # 文件在但 catalog 未登记 (孤儿) → 补登记
+    else:
+        content = await file.read()
+        if not content:
+            raise HTTPException(400, "上传内容为空")
+        if len(content) > 200 * 1024 * 1024:
+            raise HTTPException(413, "上传文件超过 200MB 限制")
+        target_path.write_bytes(content)
+
+    doc_id = _new_doc_id(safe_name)
+    title = Path(safe_name).stem
+    _append_catalog_row(
+        doc_id=doc_id,
+        title=title,
+        file_path=rel_file,
+        added_at=now_iso,
+    )
+    _append_research_pool_row(
+        doc_id=doc_id,
+        title=title,
+        promoted_at=now_iso,
+        review_summary="(用户上传, 待 sonnet 粗读初判)",
+    )
+    return UploadResponse(
+        doc_id=doc_id, title=title, file_path=rel_file,
+        abs_path=str(target_path), added_at=now_iso, duplicate=False,
+    )
+
+
+def _find_doc_id_by_path(rel_file: str) -> Optional[str]:
+    if not CATALOG_CSV.exists():
+        return None
+    import pandas as pd
+    df = pd.read_csv(CATALOG_CSV)
+    hit = df[df["file_path"] == rel_file]
+    if len(hit) == 0:
+        return None
+    return str(hit.iloc[0]["doc_id"])
+
+
+def _append_catalog_row(*, doc_id: str, title: str, file_path: str, added_at: str) -> None:
+    """追加一行到 catalog/manual/index.csv (保持 header 列顺序)."""
+    import pandas as pd
+    new_row = {
+        "doc_id": doc_id,
+        "title": title,
+        "author": "",
+        "institution": "",
+        "publish_date": "",
+        "file_path": file_path,
+        "source_url": "",
+        "tags": "",
+        "category": "",
+        "notes": "用户上传",
+        "added_at": added_at,
+        "added_by": "web_upload",
+        "status": "unread",
+        "linked_strategy": "",
+        "data_tags": "",
+        "strategy_type": "",
+        "report_pages": "",
+    }
+    if CATALOG_CSV.exists():
+        df = pd.read_csv(CATALOG_CSV)
+        df = pd.concat([df, pd.DataFrame([new_row])], ignore_index=True)
+    else:
+        CATALOG_CSV.parent.mkdir(parents=True, exist_ok=True)
+        df = pd.DataFrame([new_row])
+    df.to_csv(CATALOG_CSV, index=False)
+
+
+def _append_research_pool_row(
+    *, doc_id: str, title: str, promoted_at: str, review_summary: str,
+) -> None:
+    """追加一行到 pools/research.parquet (匹配现有 6 字段 schema)."""
+    import pandas as pd
+    new_row = {
+        "doc_id": doc_id,
+        "source": "catalog/manual/index.csv",
+        "title": title,
+        "promoted_at": promoted_at,
+        "promoted_by": "web_upload",
+        "review_summary": review_summary,
+    }
+    pool_path = POOLS_DIR / "research.parquet"
+    if pool_path.exists():
+        pool = pd.read_parquet(pool_path)
+        pool = pd.concat([pool, pd.DataFrame([new_row])], ignore_index=True)
+    else:
+        POOLS_DIR.mkdir(parents=True, exist_ok=True)
+        pool = pd.DataFrame([new_row])
+    pool.to_parquet(pool_path, index=False)
 
 
 @router.post("/research-classify", response_model=ClassifyResponse)
 async def research_classify(body: ClassifyRequest):
-    """调 haiku 对报告分类, 同时返回默认 prompt 模板 (前端可继续编辑)."""
+    """调 sonnet 对报告分类, 同时返回默认 prompt 模板 (前端可继续编辑)."""
     meta = _resolve_doc(body.doc_id)
     if meta is None:
         raise HTTPException(404, f"doc_id not found: {body.doc_id}")
 
-    parsed = _haiku_classify(meta)
-    haiku_ok = parsed is not None
+    parsed = _sonnet_classify(meta)
+    llm_ok = parsed is not None
     if parsed is None:
         parsed = _heuristic_classify(meta)
 
@@ -446,7 +657,8 @@ async def research_classify(body: ClassifyRequest):
         slug=parsed["slug"],
         rationale=parsed["rationale"],
         default_prompt=default_prompt,
-        haiku_ok=haiku_ok,
+        llm_ok=llm_ok,
+        model="sonnet",
     )
 
 

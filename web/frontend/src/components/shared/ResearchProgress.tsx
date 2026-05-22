@@ -1,14 +1,11 @@
 /**
- * ResearchProgress — auto-factor 主线 + 旁路 8 阶段进度的可视化卡片.
+ * ResearchProgress — auto-factor / auto-strategy 主线 + 旁路 8 阶段进度的可视化卡片.
  *
- * 用 antd Steps (无交互, 纯展示) 替代 auto-factor:factor 命令原有的 ASCII 表格.
- * 取数: GET /factor/research-progress/{factor_name} → 优先读 factor/research/catalog.yaml.
+ * 用 antd Steps (无交互, 纯展示) 替代命令行原有的 ASCII 表格.
+ * 取数: GET {apiPrefix}/research-progress/{itemName} → 优先读 research/catalog.yaml (派生索引)
+ *       兜底 _scan_research_<factor|strategy>s 实际目录派生.
  *
- * 阶段排列 (与 auto-factor:factor 命令一致):
- *   spec → align_spec_only → construct → backtest_factors → backtest_strategies
- *   → align_full → standardize → experience
- *
- * 顶部右侧用 Tag 优雅展示 round 信息: latest_round / round_count / suspect_count.
+ * 阶段顺序由后端 phase_order 返回, 与 plugin 对应命令保持一致.
  */
 import React from 'react';
 import { Steps, Tag, Typography, Tooltip, Spin, Alert } from 'antd';
@@ -17,17 +14,22 @@ import {
   BarChartOutlined, CheckCircleOutlined, AppstoreAddOutlined, BulbOutlined,
 } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { apiFetch } from '../../../api/client';
+import { apiFetch } from '../../api/client';
 
 const { Text } = Typography;
 
 interface Props {
-  factorName: string;
+  /** 因子 slug 或策略 slug, 由后端按目录扫描得出 */
+  itemName: string;
+  /** 后端路由前缀: '/factor' 或 '/strategy' */
+  apiPrefix: '/factor' | '/strategy';
 }
 
 interface ProgressResponse {
-  factor_name: string;
-  factor_code: string;
+  factor_name?: string;
+  strategy_name?: string;
+  factor_code?: string;
+  strategy_code?: string;
   source: 'catalog' | 'scan';
   phases: Record<string, string>;
   phase_order: string[];
@@ -44,19 +46,19 @@ interface ProgressResponse {
 
 type AntStepStatus = 'wait' | 'process' | 'finish' | 'error';
 
-// 阶段元数据: label / 简短 hint / icon. 顺序由后端 phase_order 控制.
 const PHASE_META: Record<string, { label: string; hint: string; icon: React.ReactNode }> = {
   spec:                  { label: 'SPEC',         hint: '规约',          icon: <FileTextOutlined /> },
   align_spec_only:       { label: '对齐(spec)',   hint: 'spec-only 审计', icon: <AimOutlined /> },
-  construct:             { label: '构建',          hint: 'factor.py',      icon: <CodeOutlined /> },
+  construct:             { label: '构建',          hint: '<*>.py',         icon: <CodeOutlined /> },
   backtest_factors:      { label: '回测(factor)', hint: 'FactorRunner',   icon: <ExperimentOutlined /> },
   backtest_strategies:   { label: '回测(strategy)', hint: '策略复现 (可选)', icon: <BarChartOutlined /> },
-  align_full:            { label: '对齐(full)',   hint: '七层差距审计',   icon: <CheckCircleOutlined /> },
+  backtest:              { label: '回测',          hint: 'StrategyRunner', icon: <ExperimentOutlined /> },
+  align_full:            { label: '对齐(full)',   hint: '差距审计',       icon: <CheckCircleOutlined /> },
+  align:                 { label: '对齐',          hint: '差距审计',       icon: <CheckCircleOutlined /> },
   standardize:           { label: '标准化',        hint: 'standard 入库',   icon: <AppstoreAddOutlined /> },
   experience:            { label: '经验沉淀',      hint: '旁路, 写经验池',   icon: <BulbOutlined /> },
 };
 
-/** 后端字符串状态 → antd Steps status */
 function mapStatus(raw: string | undefined): AntStepStatus {
   switch ((raw || '').toLowerCase()) {
     case 'completed':
@@ -73,7 +75,6 @@ function mapStatus(raw: string | undefined): AntStepStatus {
   }
 }
 
-/** 中文状态短语 (副标题用) */
 function statusZh(raw: string | undefined): string {
   switch ((raw || '').toLowerCase()) {
     case 'completed': return '完成';
@@ -86,11 +87,16 @@ function statusZh(raw: string | undefined): string {
   }
 }
 
-const ResearchProgress: React.FC<Props> = ({ factorName }) => {
+const REBUILD_HINT: Record<Props['apiPrefix'], string> = {
+  '/factor': 'agent/plugins/auto-factor/skills/factor/scripts/rebuild_catalog.py',
+  '/strategy': 'agent/plugins/auto-strategy/skills/strategy/scripts/rebuild_catalog.py',
+};
+
+const ResearchProgress: React.FC<Props> = ({ itemName, apiPrefix }) => {
   const { data, isLoading, error } = useQuery({
-    queryKey: ['factor-research-progress', factorName],
-    queryFn: () => apiFetch<ProgressResponse>(`/factor/research-progress/${factorName}`),
-    enabled: !!factorName,
+    queryKey: [`${apiPrefix.slice(1)}-research-progress`, itemName],
+    queryFn: () => apiFetch<ProgressResponse>(`${apiPrefix}/research-progress/${itemName}`),
+    enabled: !!itemName,
   });
 
   if (isLoading) {
@@ -106,12 +112,11 @@ const ResearchProgress: React.FC<Props> = ({ factorName }) => {
 
   const order = data.phase_order || Object.keys(PHASE_META);
   const completedCount = order.filter((k) => data.phases[k] === 'completed').length;
-  // current = 第一个 process 或 wait (不算 skipped)
   let current = order.findIndex((k) => {
     const s = (data.phases[k] || '').toLowerCase();
     return s === 'in_progress' || s === 'partial' || s === 'pending';
   });
-  if (current < 0) current = order.length;  // 全部完成
+  if (current < 0) current = order.length;
 
   const stepItems = order.map((key) => {
     const meta = PHASE_META[key] || { label: key, hint: '', icon: null };
@@ -128,13 +133,14 @@ const ResearchProgress: React.FC<Props> = ({ factorName }) => {
     };
   });
 
+  const declaredCls = data.factor_classes_declared;
+
   return (
     <div style={{
       padding: '8px 16px 6px',
       borderBottom: '1px solid var(--line)',
       background: 'var(--bg-panel)',
     }}>
-      {/* 顶部行: 进度概要 + round Tags */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6, fontSize: 11, flexWrap: 'wrap' }}>
         <Text strong style={{ fontSize: 12 }}>研究流程进度</Text>
         <Tag color="blue" style={{ margin: 0, fontSize: 10 }}>
@@ -148,9 +154,9 @@ const ResearchProgress: React.FC<Props> = ({ factorName }) => {
         {data.architecture && (
           <Tag style={{ margin: 0, fontSize: 10 }}>{data.architecture}</Tag>
         )}
-        {data.factor_classes_declared != null && (
-          <Tooltip title="SPEC 声明的 Factor 类数量">
-            <Tag style={{ margin: 0, fontSize: 10 }}>{data.factor_classes_declared} cls</Tag>
+        {declaredCls != null && (
+          <Tooltip title="SPEC 声明的类数量">
+            <Tag style={{ margin: 0, fontSize: 10 }}>{declaredCls} cls</Tag>
           </Tooltip>
         )}
         {data.spec_version && (
@@ -171,7 +177,6 @@ const ResearchProgress: React.FC<Props> = ({ factorName }) => {
         </Tag>
       </div>
 
-      {/* Steps: 无交互 (size=small, type=default; 不传 onChange) */}
       <Steps
         size="small"
         current={current}
@@ -179,7 +184,6 @@ const ResearchProgress: React.FC<Props> = ({ factorName }) => {
         style={{ marginTop: 4 }}
       />
 
-      {/* 若 scan-fallback, 提示用户跑 rebuild_catalog 拿更精确数据 */}
       {data.source === 'scan' && (
         <Alert
           type="info"
@@ -187,8 +191,8 @@ const ResearchProgress: React.FC<Props> = ({ factorName }) => {
           style={{ marginTop: 6, padding: '2px 8px', fontSize: 11 }}
           message={
             <Text style={{ fontSize: 11 }}>
-              进度由 factor.py / rounds/ 目录派生; 跑
-              <Text code style={{ fontSize: 11 }}> agent/plugins/auto-factor/skills/factor/scripts/rebuild_catalog.py </Text>
+              进度由实际目录扫描派生; 跑
+              <Text code style={{ fontSize: 11 }}> {REBUILD_HINT[apiPrefix]} </Text>
               可拿 catalog.yaml 精确状态.
             </Text>
           }

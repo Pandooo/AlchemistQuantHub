@@ -12,7 +12,7 @@ import DocPreview from '../../components/shared/DocPreview';
 import CodeEditor from '../../components/shared/CodeEditor';
 import FactorDataTopology from './_components/FactorDataTopology';
 import ExperiencePool from './_components/ExperiencePool';
-import ResearchProgress from './_components/ResearchProgress';
+import ResearchProgress from '../../components/shared/ResearchProgress';
 
 const { Text } = Typography;
 
@@ -220,7 +220,7 @@ const FactorResearch: React.FC = () => {
             </div>
 
             {/* 进度面板 (标题下方, tabs 上方) — antd Steps 替代 auto-factor:factor ASCII 表格 */}
-            <ResearchProgress factorName={selectedName} />
+            <ResearchProgress itemName={selectedName} apiPrefix="/factor" />
 
             {/* Tab 切换 */}
             <div style={{ padding: '4px 16px 0', borderBottom: '1px solid var(--line)', flexShrink: 0 }}>

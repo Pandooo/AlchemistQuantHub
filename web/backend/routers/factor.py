@@ -1361,13 +1361,19 @@ async def research_progress(factor_name: str):
         # standardize 真实值兜底: scan 检测到 standard 包就强制 completed (catalog 派生可能滞后)
         if match.get("has_standard") and phases.get("standardize") == "pending":
             phases["standardize"] = "completed"
+        # backtest_factors 兜底: scan 检测到任一 round 就视为已回测 (catalog 派生可能滞后)
+        if match.get("round_count", 0) > 0 and phases.get("backtest_factors") == "pending":
+            phases["backtest_factors"] = "completed"
+        # P2: 文件=事实源, catalog=派生; scan 真实 latest_round 优先, catalog 兜底
+        scan_latest = match.get("latest_round")
+        scan_latest_str = f"r{scan_latest}" if scan_latest else ""
         return {
             "factor_name": factor_name,
             "factor_code": catalog_entry.get("factor_code", factor_code),
             "source": "catalog",
             "phases": phases,
             "phase_order": PROGRESS_PHASES,
-            "latest_round": catalog_entry.get("latest_round") or (f"r{match['latest_round']}" if match.get("latest_round") else ""),
+            "latest_round": scan_latest_str or catalog_entry.get("latest_round", ""),
             "round_count": match.get("round_count", 0),
             "spec_version": catalog_entry.get("spec_version", ""),
             "source_report": catalog_entry.get("source_report", ""),
