@@ -26,7 +26,7 @@ produces:
 
 | # | 操作 | 业务场景 | 调用入口 |
 |---|------|--------|---------|
-| 1 | **build** ★ 主操作 | "把 ricequant 财报转 matrix" | `quant_core.data.adapter.raw_to_matrix.convert` |
+| 1 | **build** ★ 主操作 | "把 ricequant 财报转 matrix" | `raw_to_matrix(raw_df=..., ...)` (直接调用, 非 `.convert`) |
 | 2 | **search** | "找跟收盘价有关的 matrix" | `MatrixCatalog.suggest / search_md / get_by_field / list_by_form / list_by_source` |
 | 3 | **get** | "取 HS300 2024 年的收盘价" | `MatrixAdapter.get_matrix(name, start, end, universe)` |
 | 4 | **inspect** | "这个 matrix 还有别的源吗 / 看下血缘" | `MatrixCatalog.alternatives_of / inspect` |
@@ -73,7 +73,7 @@ produces:
    - 日内高频时点 / 一日多记录 (1min/5min/异动) → OTTV (单 DatetimeIndex)
    - 多 indicator (date+asset+多 fields, 财报场景) → OTIV
 3. agent 用 ParquetPartitionLoader 加载 raw 全量分区 (★ 不切回测区间)
-4. agent 调 quant_core.data.adapter.raw_to_matrix.convert(raw_df, ...)
+4. agent 调 raw_to_matrix(raw_df, ...) (★ 直接调用, 不是 raw_to_matrix.convert)
 5. quant_core 内部:
    - form_handler.fit(raw_df, fields_spec)
    - form_handler.validate(matrix_df)
@@ -143,6 +143,18 @@ raw_df 是否含 date_col?
                 ├─ (date, asset) + 多 field → OTIV (例: 财报多指标, 拆多 OTV)
                 └─ (date, level0, level1) → OOTV (例: 指数权重)
 ```
+
+### 3.2.1 ★ OTV 双 index 自动推断 (隐式行为, 必读)
+
+`raw_to_matrix()` 内部会读取 raw README.md 的 `matrix_schema` YAML header, 自动推断 `ann_date_col` / `biz_date_col`, 然后**要求 `raw_df` 必须包含这些列**。不包含 → 报 KeyError。
+
+| 场景 | raw README 声明 | raw_df 要求 | 推荐做法 |
+|------|----------------|-------------|---------|
+| 财报类 (ann≠biz) | `ann_date_col: info_date, biz_date_col: quarter` | raw_df 必须含 `info_date` + `quarter` | 子集选列时包含这两列 |
+| 日频行情 (ann==biz) | `ann_date_col: date, biz_date_col: date` 或未声明 | raw_df 含 `date` 即可 | 若 raw README 未声明, 在 `fields_spec` 中显式传 `"ann_date_col": "date", "biz_date_col": "date"` 跳过推断 |
+| 快照 OV (无时序) | 不适用 | 无双 index | — |
+
+> **反模式**: 只传 `[date, symbol, field]` 三列但 raw README 声明了 `announcement_date` 作为 `ann_date_col` → 内部推断找不到列 → 报错。必须先 `Read raw/README.md` 的 `matrix_schema` 块确认列名。
 
 ### 3.3 4 节 .md 强制
 
@@ -434,6 +446,7 @@ SPEC §5 数据需求:
 | `未知 form` | form 拼错 | 五选一 OV/OTV/OOTV/OTTV/OTIV |
 | `matrix 已存在 (build 前应先 search)` | 重复 build | 走 update (§7), 不重复 build |
 | `raw 切片 build (违反 §2 全量铁律)` | 用户/agent 切到回测区间 | rebuild 全量后再用 get 在读时切 |
+| `KeyError: 'announcement_date'` (双 index 列缺失) | raw_df 子集未包含 raw README 声明的 ann/biz date 列 | Read raw README `matrix_schema` 块确认列名, 在 raw_df 子集中包含; 或在 fields_spec 显式传 `ann_date_col`/`biz_date_col` 跳过推断 (见 §3.2.1) |
 
 ---
 
