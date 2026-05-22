@@ -214,31 +214,46 @@ def _parse_spec_params(spec_path: Path) -> dict[str, Any]:
     txt = spec_path.read_text(encoding="utf-8")
     params: dict[str, Any] = {}
 
-    # §4 回测区间 + 资金 + 基准
+    # §4 回测区间 + 资金 + 基准 (支持散文格式和 markdown 表格行)
     sec4 = _extract_section(txt, 4)
     if sec4:
         m = re.search(
             r"起止时间[:：\s]*(\d{4}-\d{2}-\d{2})\s*[~～到\-]+\s*(\d{4}-\d{2}-\d{2})",
             sec4,
         )
-        if m:
+        if not m:
+            ms = re.search(r"start_date`?\s*\|?\s*(\d{4}-\d{2}-\d{2})", sec4)
+            me = re.search(r"end_date`?\s*\|?\s*(\d{4}-\d{2}-\d{2})", sec4)
+            if ms:
+                params["start_date"] = ms.group(1)
+            if me:
+                params["end_date"] = me.group(1)
+        else:
             params["start_date"] = m.group(1)
             params["end_date"] = m.group(2)
 
         m = re.search(r"初始资金[:：\s]*([\d,_]+)", sec4)
+        if not m:
+            m = re.search(r"initial_cash`?\s*\|?\s*([\d,_]+)", sec4)
         if m:
             params["initial_cash"] = int(m.group(1).replace(",", "").replace("_", ""))
 
-        m = re.search(r"基准[:：\s]*[`]?(\d{6}\.[XB][SH][HEG])", sec4)
+        m = re.search(r"(?:基准|benchmark)`?\s*[|:：\s]*\s*(\d{6}\.X(?:SHG|SHE))", sec4)
         if m:
             params["benchmark"] = m.group(1)
 
-    # §5 数据合约 / universe
+    # §5 数据合约 — universe 仅在显式声明时提取
     sec5 = _extract_section(txt, 5)
     if sec5:
-        obids = re.findall(r"(\d{6}\.[XB][SH][HEG])", sec5)
-        if obids:
-            params["universe"] = sorted(set(obids))
+        uni_m = re.search(
+            r"(?:universe|选股域|股票池)\s*[:：]\s*(.*?)(?:\n\n|\n#|\Z)",
+            sec5,
+            re.IGNORECASE | re.DOTALL,
+        )
+        if uni_m:
+            obids = re.findall(r"(\d{6}\.X(?:SHG|SHE))", uni_m.group(1))
+            if obids:
+                params["universe"] = sorted(set(obids))
 
     # §6 回测约束
     sec6 = _extract_section(txt, 6)
