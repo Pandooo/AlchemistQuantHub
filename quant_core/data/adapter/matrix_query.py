@@ -5,6 +5,12 @@
 2. 调 time_consistency.check (传入 raw_paths 时)
 3. 不一致 → 抛警告 (M1) / 自动 update (M2 接 raw loader 后)
 4. 返回 matrix DataFrame (按 start/end/universe/columns 切片)
+
+★ 出口代码风格 (code_style)
+- matrix 物理列名永远 Wind (``.SH/.SZ/.BJ``), 由 raw_to_matrix + symbol_normalize 归一化
+- adapter 在数据出口按 ``code_style`` 翻译列名 / Series.index, 让下游消费者拿到的代码格式一致
+- 默认从 ``config/settings.yaml`` 的 ``data.code_style`` 读, 缺省 ``'ricequant'`` (对齐 rqalpha)
+- 同一 adapter 实例的所有出口都是一种格式; 跨格式 join 应构造多个 adapter 实例
 """
 
 from __future__ import annotations
@@ -15,6 +21,13 @@ from typing import Any, Iterable
 
 import pandas as pd
 
+from quant_core.data.adapter.code_style import (
+    CodeStyle,
+    resolve_code_style,
+    translate,
+    translate_columns,
+    translate_index,
+)
 from quant_core.data.adapter.matrix_updater import MatrixUpdater
 from quant_core.data.adapter.raw_to_matrix import FormType, convert
 from quant_core.data.adapter.symbol_normalize import normalize_symbol, parse_asset_cat
@@ -95,11 +108,26 @@ def _otv_to_industry_dummy(
 
 
 class MatrixAdapter:
-    """统一查询接口。"""
+    """统一查询接口。
 
-    def __init__(self, matrix_root: str | Path = ".data/matrix") -> None:
+    Parameters
+    ----------
+    matrix_root : str | Path
+        matrix 物理根目录, 默认 ``.data/matrix``.
+    code_style : {'wind', 'ricequant', 'secucode'} | None
+        出口代码风格. None 时读 ``config/settings.yaml`` 的 ``data.code_style``,
+        缺省 ``'ricequant'`` (与 rqalpha order_book_id + 策略主场景对齐).
+    """
+
+    def __init__(
+        self,
+        matrix_root: str | Path = ".data/matrix",
+        *,
+        code_style: CodeStyle | None = None,
+    ) -> None:
         self.matrix_root = Path(matrix_root)
         self.updater = MatrixUpdater(self.matrix_root)
+        self.code_style: CodeStyle = resolve_code_style(code_style)
 
     def get_matrix(
         self,
@@ -217,7 +245,8 @@ class MatrixAdapter:
             asset_cat = parse_asset_cat(name)
             cols = [normalize_symbol(c, asset_cat) for c in cols]
             df = df.reindex(columns=cols)
-        return df
+        # ★ 出口翻译: matrix 物理列 Wind → 配置的 code_style
+        return translate_columns(df, self.code_style)
 
     # ────────────────────────────────────────────────────────────────
     # ★ 公共消费 API (load_panel / load_state_panel / state_at / load_raw_view)
@@ -259,7 +288,7 @@ class MatrixAdapter:
             asset_cat = parse_asset_cat(name)
             cols = [normalize_symbol(c, asset_cat) for c in universe]
             df = df.reindex(columns=cols)
-        return df
+        return translate_columns(df, self.code_style)
 
     def load_state_panel(
         self,
@@ -307,7 +336,7 @@ class MatrixAdapter:
             asset_cat = parse_asset_cat(name)
             cols = [normalize_symbol(c, asset_cat) for c in universe]
             panel = panel.reindex(columns=cols)
-        return panel
+        return translate_columns(panel, self.code_style)
 
     def state_at(
         self,
@@ -349,7 +378,8 @@ class MatrixAdapter:
             asset_cat = parse_asset_cat(name)
             cols = [normalize_symbol(c, asset_cat) for c in universe]
             result = result.reindex(cols)
-        return result
+        # state_at 出口: Series.index 是 symbol, 翻译 index
+        return translate_index(result, self.code_style)
 
     def load_raw_view(
         self,
@@ -389,6 +419,7 @@ class MatrixAdapter:
                 result = result.loc[result.index >= start]
             if end is not None:
                 result = result.loc[result.index <= end]
+            result = translate_columns(result, self.code_style)
         return result
 
     def raw_to_matrix(

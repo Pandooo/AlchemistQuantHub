@@ -4,13 +4,16 @@
 - 统一走 quant_core.data.adapter.matrix_query.MatrixAdapter (与 factor.runner 一致)
 - 字段映射通过 mod_config 注入, 不写死 Python 常量
 
-★ 符号格式适配层 (重要)
-- matrix 物理列名 = 项目标准 Wind 格式 ``.SH/.SZ/.BJ`` (用户保持)
-- rqalpha 内部统一用 ``order_book_id`` ``.XSHG/.XSHE/.BJSE``
-- **本类在数据加载边界一次性把 secucode 宽表的列名翻译到 obid** (见 `_load_secucode_wide`);
-  内部所有 callsite 只用 obid 索引 ``df[obid]`` / ``obid in df.columns`` /
-  ``series.get(obid)``, 不再散落 ``obid_to_secucode`` + fallback 写法.
-- dividend / split 等事件流 (列=业务字段名) 走 `_load_matrix_by_name` raw 加载, 不翻译.
+★ 符号格式假设
+- matrix 物理列名 = 项目标准 Wind 格式 ``.SH/.SZ/.BJ``
+- **MatrixAdapter 出口已按 ``data.code_style='ricequant'`` 默认翻译到 obid**
+  (.XSHG/.XSHE/.BJSE), 故本类内部直接 ``df[obid]`` / ``obid in df.columns`` 即可,
+  不再做"内部翻译"双层兜底.
+- dividend / split 等事件流 (列=业务字段名而非 secucode) MatrixAdapter 的
+  ``translate_columns`` 对非 symbol 列名是幂等的 (translate 看出来不是 6 位数字+后缀
+  会原样返回), 故事件流走相同的 ``_load_matrix_by_name`` 入口安全.
+- 若使用方显式构造 ``MatrixAdapter(code_style='wind')``, 本类需要的"出口=obid" 假设
+  会被打破 — 这是配置错配, 不在本类兼容范围内.
 
 约束按需启用:
 - 通过 BacktestConstraints 配置每种约束 (off/matrix/derived); 用户给数据则该约束生效, 不给则降级
@@ -118,9 +121,7 @@ class MatrixDataSource(AbstractDataSource):
             {to_obid(s) for s in universe} if universe else None
         )
         self._field_cache: dict[tuple[str, str], pd.DataFrame] = {}
-        # 两个独立 cache: wide=secucode 宽表 (列名已归一化到 obid), raw=事件流原表
-        self._wide_matrix_cache: dict[str, pd.DataFrame] = {}
-        self._raw_matrix_cache: dict[str, pd.DataFrame] = {}
+        self._extra_matrix_cache: dict[str, pd.DataFrame] = {}
         self._trading_calendar: Optional[pd.DatetimeIndex] = None
         self._listed_dates: Optional[pd.Series] = None
         self._delist_dates: Optional[pd.Series] = None
@@ -128,33 +129,22 @@ class MatrixDataSource(AbstractDataSource):
         self._split_events: Optional[pd.DataFrame] = None
         self._instruments: dict[str, Instrument] = {}
 
-    # ---- 字段加载 (★ 符号格式适配层) -----------------------------
+    # ---- 字段加载 ------------------------------------------------
     def _load_matrix_by_name(self, matrix_name: str) -> Optional[pd.DataFrame]:
-        """raw 加载 — 列名不变. 供 dividend / split 等"列=业务字段名"的事件流使用."""
-        if matrix_name in self._raw_matrix_cache:
-            return self._raw_matrix_cache[matrix_name]
+        """从 MatrixAdapter 加载 matrix.
+
+        secucode 宽表 (close/listed_date/limit_up/...) 出口列名已是 obid
+        (MatrixAdapter 默认 code_style='ricequant'); 事件流 (dividend/split)
+        列名是业务字段名, translate_columns 对非 symbol 列名是幂等的, 不动.
+        """
+        if matrix_name in self._extra_matrix_cache:
+            return self._extra_matrix_cache[matrix_name]
         try:
             df = self.adapter.get_matrix(matrix_name, warn_stale=False)
         except FileNotFoundError:
             return None
         df.index = pd.to_datetime(df.index) if not isinstance(df.index, pd.RangeIndex) else df.index
-        self._raw_matrix_cache[matrix_name] = df
-        return df
-
-    def _load_secucode_wide(self, matrix_name: str) -> Optional[pd.DataFrame]:
-        """secucode 宽表加载 — 把 ``.SH/.SZ/.BJ`` 列名归一化到 rqalpha obid.
-
-        所有"列=secucode"的宽表 (close/open/volume/limit_up/listed_date/delist/
-        suspended/st/adj_factor/...) 走本入口, 内部消费方拿到的 df 列名一律是 obid.
-        ``to_obid`` 是幂等的: 已经是 obid 的列原样保留.
-        """
-        if matrix_name in self._wide_matrix_cache:
-            return self._wide_matrix_cache[matrix_name]
-        raw = self._load_matrix_by_name(matrix_name)
-        if raw is None:
-            return None
-        df = raw.rename(columns=to_obid)
-        self._wide_matrix_cache[matrix_name] = df
+        self._extra_matrix_cache[matrix_name] = df
         return df
 
     def _load_field(self, instrument_type: str, field: str) -> Optional[pd.DataFrame]:
@@ -165,7 +155,7 @@ class MatrixDataSource(AbstractDataSource):
         matrix_name = mapping.get(field)
         if not matrix_name:
             return None
-        df = self._load_secucode_wide(matrix_name)
+        df = self._load_matrix_by_name(matrix_name)
         if df is None:
             return None
         if instrument_type == "CS" and self._universe_obid is not None:
@@ -175,14 +165,14 @@ class MatrixDataSource(AbstractDataSource):
         return df
 
     def _load_listed_dates(self) -> pd.Series:
-        """上市日 Series, index = rqalpha obid (由 _load_secucode_wide 归一化)."""
+        """上市日 Series, index = rqalpha obid (由 MatrixAdapter 出口翻译)."""
         if self._listed_dates is not None:
             return self._listed_dates
         matrix_name = self._listed_cfg.get("matrix_name")
         if not matrix_name:
             self._listed_dates = pd.Series(dtype="datetime64[ns]")
             return self._listed_dates
-        df = self._load_secucode_wide(matrix_name)
+        df = self._load_matrix_by_name(matrix_name)
         if df is None or df.empty:
             self._listed_dates = pd.Series(dtype="datetime64[ns]")
             return self._listed_dates
@@ -207,7 +197,7 @@ class MatrixDataSource(AbstractDataSource):
         if cfg.mode == "off" or not cfg.field:
             self._delist_dates = pd.Series(dtype="datetime64[ns]")
             return self._delist_dates
-        df = self._load_secucode_wide(cfg.field)
+        df = self._load_matrix_by_name(cfg.field)
         if df is None or df.empty:
             self._delist_dates = pd.Series(dtype="datetime64[ns]")
             return self._delist_dates
@@ -243,8 +233,8 @@ class MatrixDataSource(AbstractDataSource):
         if cfg.mode == "off":
             return nan_arr(), nan_arr()
         if cfg.mode == "matrix":
-            up_df = self._load_secucode_wide(cfg.limit_up_field) if cfg.limit_up_field else None
-            down_df = self._load_secucode_wide(cfg.limit_down_field) if cfg.limit_down_field else None
+            up_df = self._load_matrix_by_name(cfg.limit_up_field) if cfg.limit_up_field else None
+            down_df = self._load_matrix_by_name(cfg.limit_down_field) if cfg.limit_down_field else None
             up = (
                 up_df[order_book_id].reindex(idx).to_numpy(dtype=float)
                 if (up_df is not None and order_book_id in up_df.columns) else nan_arr()
@@ -595,7 +585,7 @@ class MatrixDataSource(AbstractDataSource):
         if cfg.mode == "off":
             return [False] * n
         if cfg.mode == "matrix":
-            df = self._load_secucode_wide(cfg.field) if cfg.field else None
+            df = self._load_matrix_by_name(cfg.field) if cfg.field else None
             if df is None or order_book_id not in df.columns:
                 return [False] * n
             idx = pd.DatetimeIndex([pd.Timestamp(d) for d in date_list])
@@ -617,7 +607,7 @@ class MatrixDataSource(AbstractDataSource):
         if cfg.mode == "off":
             return [False] * n
         if cfg.mode == "matrix":
-            df = self._load_secucode_wide(cfg.field) if cfg.field else None
+            df = self._load_matrix_by_name(cfg.field) if cfg.field else None
             if df is None or order_book_id not in df.columns:
                 return [False] * n
             idx = pd.DatetimeIndex([pd.Timestamp(d) for d in date_list])
