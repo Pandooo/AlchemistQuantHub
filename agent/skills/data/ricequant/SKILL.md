@@ -72,7 +72,9 @@ AI 辅助的米筐 RQData 全品类数据运维工具。覆盖场景：
 **与项目标准编码的转换**：
 - 米筐 `000001.XSHE` ↔ 项目 `000001.SZ`
 - 米筐 `600000.XSHG` ↔ 项目 `600000.SH`
-- 转换函数：`scripts/rq_fetcher.py` 内的 `normalize_code()` / `to_rq_code()`
+- 转换函数:
+  - **正式 API** (回测/策略/quant_core 业务代码): `quant_core.data.rqalpha_bridge.to_obid / to_std_code / to_obids` — 优先调 `rqdatac.id_convert`, 未 init 时降级本地纯字符串规则; 覆盖股票/指数/北交所/期货/场外基金. `RQAlphaPlusRunner.run()` 已自动在前置位转换 universe/benchmark/init_positions
+  - **skill 局部** (取数管线 normalize secucode 列): `scripts/rq_fetcher.py` 内的 `normalize_code()` / `to_rq_code()`
 
 **认证方式**：通过 `config/settings.yaml` 的 `ricequant.license_key` 或 `ricequant.license_keys` (多账号接力) 配置；脚本内部 `rqdatac.init("license", key)` 初始化。
 
