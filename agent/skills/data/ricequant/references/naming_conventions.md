@@ -19,7 +19,14 @@
 | `.XSHE` | `.SZ` | Shenzhen Stock Exchange |
 | `.OF` | `.OF` | Off-exchange Fund |
 
-转换函数: `rq_fetcher.normalize_code()` / `rq_fetcher.to_rq_code()`
+转换函数 (按场景选):
+
+| 场景 | 入口 | 说明 |
+|------|------|------|
+| 项目核心 / 回测 / 策略 / quant_core | `quant_core.data.rqalpha_bridge.to_obid` / `to_std_code` / `to_obids` | **正式 API**, 优先调 `rqdatac.id_convert` (官方 SDK), 未 init 时降级本地规则; 覆盖股票 / 指数 / 北交所 / 期货 / 场外基金 |
+| ricequant skill 内部 (取数管线 normalize secucode 列) | `rq_fetcher.normalize_code()` / `rq_fetcher.to_rq_code()` | skill 局部纯字符串实现, 仅覆盖 .SH/.SZ ↔ .XSHG/.XSHE; 落地 raw 数据时用 |
+
+> RQAlphaPlusRunner 已在 `run()` 入口自动调 `to_obid` 标准化 `universe / benchmark / init_positions`, 策略代码无需手动转换。
 
 ---
 

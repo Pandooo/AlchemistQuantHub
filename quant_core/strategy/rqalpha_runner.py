@@ -210,9 +210,18 @@ class RQAlphaPlusRunner(BacktestRunner):
         if not accounts:
             accounts["stock"] = float(initial_cash)
 
-        universe_list = list(universe) if universe else None
-        if benchmark and universe_list is not None and benchmark not in universe_list:
+        # ★ 前置位代码标准化: 项目标准 .SZ/.SH → rqalpha .XSHE/.XSHG
+        # rqalpha 内部统一用 order_book_id, 但 user-facing 入口接受项目标准代码;
+        # 不做转换会触发 rqalpha 找不到 instrument (历史 bug 来源).
+        from quant_core.data.rqalpha_bridge.field_mapping import to_obid, to_obids
+
+        universe_list = to_obids(list(universe)) if universe else None
+        if benchmark:
+            benchmark = to_obid(benchmark)
+        if universe_list is not None and benchmark and benchmark not in universe_list:
             universe_list = [*universe_list, benchmark]
+        if init_positions:
+            init_positions = {to_obid(k): v for k, v in init_positions.items()}
 
         bc = _normalize_constraints(constraints)
         constraints_dict = bc.to_dict() if bc else None

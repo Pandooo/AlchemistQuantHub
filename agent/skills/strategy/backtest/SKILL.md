@@ -42,6 +42,10 @@ skip-allowed: false
 - ❌ 严禁在 `rounds/r{N}/` 内写 `pre_backtest.py` / `post_backtest.py` 等中间脚本 — `strategy.py` 已经够了, StrategyRunner 编排 prepare() + RQAlphaPlusRunner 直接产标准产物
 - ❌ 严禁手写 matplotlib 跑订单撮合 / 自算 NAV — 走 StrategyRunner 即可
 - ❌ 严禁修改 SPEC §4 区间凭直觉跑 — 唯一合法来源是 SPEC.md (StrategyRunner 自动解析)
+- ❌ 严禁在 strategy.py 用 `try/except Exception` 兜 `order_target_percent` 之类下单 API 的报错 (吞掉所有错误掩盖问题). selected/tradable universe 不一致是已知兼容场景 — 一律走 `self.filter_tradable(selected)`:
+  - 自动 `.SZ/.SH → .XSHE/.XSHG`
+  - 自动剔除 MatrixDataSource 行情 matrix 无列的标的 (退市 / 数据缺口)
+  - 调用方拿到的 obid 列表对 `order_target_percent` 是安全的, 不再需要异常兜底
 
 ---
 

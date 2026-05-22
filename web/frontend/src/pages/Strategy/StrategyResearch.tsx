@@ -8,6 +8,7 @@ import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '../../api/client';
 import RoundsViewer from '../../components/shared/RoundsViewer';
 import DocPreview from '../../components/shared/DocPreview';
+import ResearchProgress from '../../components/shared/ResearchProgress';
 
 const { Text } = Typography;
 
@@ -158,14 +159,22 @@ const StrategyResearch: React.FC = () => {
           <div style={{ flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'center' }}><Spin /></div>
         ) : (
           <>
-            <div style={{ padding: '4px 16px 0', borderBottom: '1px solid var(--line)', flexShrink: 0 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+            {/* 标题行 */}
+            <div style={{ padding: '8px 16px 4px', flexShrink: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Text strong style={{ fontSize: 14 }}>{detailData.strategy_name || detailData.name}</Text>
                 {detailData.category && <Tag color={CATEGORY_COLORS[detailData.category]}>{detailData.category}</Tag>}
                 {detailData.horizon && <Tag>{detailData.horizon}</Tag>}
                 {detailData.asset && <Tag>{detailData.asset}</Tag>}
                 <Tag color={PHASE_CONFIG[detailData.phase]?.color}>{PHASE_CONFIG[detailData.phase]?.label}</Tag>
               </div>
+            </div>
+
+            {/* 进度面板 (标题下方, tabs 上方) — antd Steps 替代 auto-strategy:strategy ASCII 表格 */}
+            <ResearchProgress itemName={selectedName} apiPrefix="/strategy" />
+
+            {/* Tab 切换 */}
+            <div style={{ padding: '4px 16px 0', borderBottom: '1px solid var(--line)', flexShrink: 0 }}>
               <Tabs
                 activeKey={detailTab}
                 onChange={setDetailTab}

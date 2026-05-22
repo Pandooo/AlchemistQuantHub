@@ -13,6 +13,13 @@ paths:
     factor: .data/cache/factor       # 标准因子 cache 根 ({cache.factor}/{style}/{name}/)
     strategy: .data/cache/strategy   # 标准策略 cache 根 ({cache.strategy}/{style}/{name}/)
 
+# 数据消费默认行为 (MatrixAdapter 出口翻译 + 全局默认)
+data:
+  # matrix 出口代码风格 — 物理列名永远 .SH/.SZ (Wind), 由 MatrixAdapter 在出口翻译
+  # 可选: 'ricequant' (000001.XSHE) / 'wind' (000001.SZ) / 'secucode' (000001)
+  # 默认 ricequant 与 rqalpha order_book_id + 策略主场景对齐
+  code_style: ricequant
+
 # OSS 同步 (rclone)
 oss:
   enabled: false               # M1 启用前保持 false

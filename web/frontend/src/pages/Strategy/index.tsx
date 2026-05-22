@@ -6,19 +6,16 @@ import {
   SearchOutlined,
   FundOutlined,
   ToolOutlined,
-  DatabaseOutlined,
 } from '@ant-design/icons';
 import Research from './Research';
 import StrategyResearch from './StrategyResearch';
 import StrategyWorkbench from './StrategyWorkbench';
-import Pipeline from './Pipeline';
 
 const SIDEBAR_ITEMS = [
   { key: '/strategy/init', label: '初始化', icon: <PlusCircleOutlined /> },
   { key: '/strategy/research', label: '研究', icon: <SearchOutlined /> },
   { key: '/strategy/workbench', label: '策略', icon: <FundOutlined /> },
   { key: '/strategy/engine', label: '引擎', icon: <ToolOutlined /> },
-  { key: '/strategy/data', label: '数据', icon: <DatabaseOutlined /> },
 ];
 
 const StrategyPage: React.FC = () => {
@@ -53,7 +50,6 @@ const StrategyPage: React.FC = () => {
           <Route path="research" element={<StrategyResearch />} />
           <Route path="workbench" element={<StrategyWorkbench />} />
           <Route path="engine" element={<EnginePlaceholder />} />
-          <Route path="data" element={<Pipeline />} />
         </Routes>
       </div>
     </div>
