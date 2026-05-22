@@ -41,6 +41,7 @@
 | ⑤ | Web | `web/{backend,frontend}/` | API 路由 / 前端组件 / 主题 |
 | ⑥ | quant_core | `quant_core/{factor,data,strategy,scorer,optimizer,attribution,runtime,spec,version}/` | 横向收束工具改进 (P1 计算落点) |
 | ⑦ | model **(beta)** | `model/research/<user>/<name>/` 或 `model/standard/<cat>/<name>/v{N}/` | model SPEC + 因子集 + train + evaluate / 标准化打包 (因子组合层) |
+| ⑧ | logs | `logs/` (gitignore) | 长跑任务运行态 (run progress + claude session log + dispatch 元数据) + 离线审计 HTML — **非持久化**, 仅本地排障; 任何代码不应假定旧 run 一直存在, 不入版本, 不走 OSS 同步. 落点统一在 `logs/runs/<run_id>{.json,__dispatch.json,__session.log}` |
 
 > **beta 试验产品** (★ 接口未稳定 / 可能变更 / **不承诺向回兼容**):
 > - **strategy / auto-strategy**: 框架已可用但 standard 入库流程未完全冻结, 复杂回测场景可能补回归

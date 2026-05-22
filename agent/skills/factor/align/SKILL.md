@@ -63,7 +63,7 @@ spec-only 模式按 SPEC 章节 §0-§6 拆分多个独立 `quant-spec-auditor` 
 
 **警示**: 复制不是"懒人模式" — 主 agent 必须**逐章节通读**已复制的内容, 确认仍适用 r{N}; 不适用的章节明确删/改, 不能 silently 沿用。
 
-SPEC §2.8 (matrix-derived 因子声明, 条件触发) 存在时, 派发额外 subagent 审计:
+`SPEC.7` 因子集声明含 matrix_derived 子段 (条件触发) 存在时, 派发额外 subagent 审计:
 - §2.8 列出的 matrix_derived 因子是否在 factor.py 中存在 (factor_code 匹配)
 - 公式与原文吻合 (如有原文支撑)
 - 锚点值无录入错误 (如有锚点)
@@ -80,8 +80,8 @@ SPEC §2.8 (matrix-derived 因子声明, 条件触发) 存在时, 派发额外 s
 
 | 来源 | 内容 | 解析方式 |
 |---|---|---|
-| SPEC §4 预期区间 | 终态指标区间 (IC mean / ICIR / 多空年化 / Sharpe / max_dd / 多头超额) | `spec_diff.py` 正则提取 |
-| SPEC §4.3 中间锚点 | 原文表格嵌入数值 (回归 β / R² / t 值 / 分组终端净值 / 累计 IC 关键点) | `spec_diff.py` 解析 markdown 表 |
+| `SPEC.8` 预期区间 | 终态指标区间 (IC mean / ICIR / 多空年化 / Sharpe / max_dd / 多头超额) | `spec_diff.py` 正则提取 |
+| `SPEC.8` 中间锚点 | 原文表格嵌入数值 (回归 β / R² / t 值 / 分组终端净值 / 累计 IC 关键点) | `spec_diff.py` 解析 markdown 表 |
 | Phase A `factor_quick_check.json` | 实际 8 字段产物 (summary / ic / returns / performance) | 直接读 JSON |
 | Phase A `groups_*.parquet` | 实际分组净值序列 | 直接读 parquet |
 
@@ -91,7 +91,7 @@ SPEC §2.8 (matrix-derived 因子声明, 条件触发) 存在时, 派发额外 s
 
 走 `agent/skills/factor/align/scripts/spec_diff.py --round r{N}`:
 
-1. 解析 SPEC §4 预期区间 + §4.3 中能映射到标准 metric 的锚点
+1. 解析 `SPEC.8` 预期区间 + 其中能映射到标准 metric 的中间锚点
 2. 读 `rounds/r{N}/factors/{FACTOR_CODE}/factor_quick_check.json` 的 summary / performance
 3. 逐项判定 within / above / below / flag + 偏差幅度 %
 4. 落 `rounds/r{N}/ALIGN_DIFF_{FACTOR_CODE}.md` (可直接拼入 ALIGN_REPORT.md)
@@ -100,22 +100,22 @@ SPEC §2.8 (matrix-derived 因子声明, 条件触发) 存在时, 派发额外 s
 
 #### §3.1.2 中间产物 (手工对账)
 
-SPEC §4.3 列出的"单期回归 β / R² / t 值 / 因子构造中间量"等非标准 metric 锚点, 无法直接从 `factor_quick_check.json` 抽取. agent 手工:
+`SPEC.8` 中间锚点列出的"单期回归 β / R² / t 值 / 因子构造中间量"等非标准 metric 锚点, 无法直接从 `factor_quick_check.json` 抽取. agent 手工:
 
-1. 读 SPEC §4.3 表格列出待对账锚点 + 原文值
+1. 读 `SPEC.8` 中间锚点表格列出待对账锚点 + 原文值
 2. 从 factor.py 内部逻辑反推, 提取对应中间计算产物 (在 factor.py 暴露中间值 / 单跑验证脚本 / 写入 round-local debug artifact)
 3. 逐项填表
 
-**未匹配锚点处理**: SPEC §4.3 列出但无对应实现产物 → 标 ⚠️ unmatched, 不阻塞主流程; 在 §3.6 审计意见中标"需手工补全数据".
+**未匹配锚点处理**: `SPEC.8` 中间锚点列出但无对应实现产物 → 标 ⚠️ unmatched, 不阻塞主流程; 在 §3.6 审计意见中标"需手工补全数据".
 
 **输出聚合**: total_anchors / n_within / n_above / n_below / n_flag / n_unmatched. 任一 `flag` → AskUser 中断让用户决策迭代方向.
 
-#### §3.1.3 matrix_derived 因子锚点 (SPEC §2.8)
+#### §3.1.3 matrix_derived 因子锚点 (SPEC.7 子段)
 
-SPEC §2.8 列出的 matrix_derived 因子若含锚点字段 (optional, 原文有则录) → 同时对账:
+`SPEC.7` 因子集声明中的 matrix_derived 类若含锚点字段 (optional, 原文有则录) → 同时对账:
 
 1. 读 `rounds/r{N}/factors/<FACTOR_CODE>/factor_quick_check.json` (与 research_replication 同路径)
-2. 对照 SPEC §2.8.2.X 锚点值, 标 ✅/⬆️/⬇️/❌
+2. 对照 `SPEC.7` matrix_derived 子段的锚点值, 标 ✅/⬆️/⬇️/❌
 3. 写入 ALIGN_REPORT §3.1 与 research_replication 锚点并列展示
 
 **容忍度差异化**:
@@ -125,9 +125,9 @@ SPEC §2.8 列出的 matrix_derived 因子若含锚点字段 (optional, 原文�
 | research_replication | IC ±0.5%, IR ±0.15, ls_ann ±2% (严格) | 终端因子, 需精确复现 |
 | matrix_derived | IC ±2%, IR ±0.5 (宽松) | 中间产物, 通常不直接做策略 |
 
-SPEC §2.8.3 可显式声明严格容忍 (e.g. 原文给出 matrix_derived 中间指标精确数值时).
+`SPEC.7` matrix_derived 子段的容忍度声明可显式覆盖默认 (e.g. 原文给出 matrix_derived 中间指标精确数值时).
 
-**无锚点处理**: SPEC §2.8 未给 matrix_derived 锚点值 → 仅跑 backtest, 不做对账 (本因子不是终端目标, 由下游 research_replication 锚点间接验证).
+**无锚点处理**: `SPEC.7` matrix_derived 子段未给锚点值 → 仅跑 backtest, 不做对账 (本因子不是终端目标, 由下游 research_replication 锚点间接验证).
 
 ### §3.2 数据合约复审
 
@@ -142,7 +142,7 @@ SPEC §2.8.3 可显式声明严格容忍 (e.g. 原文给出 matrix_derived 中�
 | 5 | 数据质量差异 | 缺失率 / 异常值分布 / 停牌处理 (若原文要求剔除而 `BaseFactor.masks` 未声明 → §4.3 #7) |
 | 6 | matrix 抽样审计 | 对 §3.1 偏差最大 top-3 锚点的上游 matrix, 各抽 1 个代表资产 (市值最大), 验证: (a) 实际值域 vs matrix .md 声明一致 (b) PIT 延迟天数 (ann_date - biz_date) 是否合理 (< 180 天财报 / = 0 行情) (c) 与官方数据字典字段语义一致 (检查单位 / 口径 / 累计 vs TTM) |
 
-> **设计理由**: pb_roe_residual 实战中, r1/r2 的差距归因停在 "数据源差异" 表面层; 用户提出 "先做数据自检" 后, 一查即发现 ricequant NP_DED 4 个隐蔽 bug. 本审计将 "数据语义穿透" 内置到 align 流程, 避免归因浮于表面.
+> **设计理由**: 历史复现中归因易停在"数据源差异"表面层 (实际多有具体字段口径 bug). 本审计将"数据语义穿透"内置到 align 流程, 避免归因浮于表面. 具体案例见 `.data/experience/`.
 
 从 §3.1 锚点偏差最大的 top-3 项逆向推理是否由数据口径差异引起. 判定: 数据可解释 / 数据不相关 (进入 §3.3) / 需重新盘点 (AskUser).
 
@@ -172,24 +172,30 @@ SPEC §2.8.3 可显式声明严格容忍 (e.g. 原文给出 matrix_derived 中�
 
 判定: ✅ 假设合理 / ⚠️ 存疑 (AskUser) / ❌ 错误 (修正 SPEC).
 
-### §3.5 构建代码偏差判定
+### §3.5 偏差判定与四类归因 (强制排查顺序)
 
-基于 §3.2-3.4 标记为 ⚠️ / ❌ 的项, **定向审查**对应代码段 (不做全量审计):
+基于 §3.2-3.4 标记为 ⚠️ / ❌ 的项, **定向审查**对应代码段 (不做全量审计). 代码是否与 SPEC / 原文在数学上等价; 是否存在实现 bug (off-by-one / axis 错误 / 缺少对齐).
 
-- 代码是否与 SPEC / 原文在数学上等价
-- 是否存在实现 bug (off-by-one / axis 错误 / 缺少对齐)
+**强制四类排查顺序** (禁止直接归因"数据源差异" — 必须先排除前两类才可标 `[DATA]`):
 
-**偏差类型**: SPEC 偏差 (修 SPEC → 改代码) / 原文偏差 (直接改代码) / 实现 bug (直接改代码).
+| 归因类 | 含义 | 排查优先级 | 因子域典型表现 (good practice: 抓量级断崖, 不固化形状) |
+|--------|------|-----------|--------------|
+| `[DATA_CONSUME]` | 数据消费方式错误 (PIT / ffill / 字段映射 / 单位) | **最先** | 双 index matrix 手动 groupby 导致覆盖率灾难; 字段名相似但语义不同 |
+| `[FACTOR_SPEC]` | 因子口径偏差 (公式差分 vs 比率 / TTM vs 单季 / 阈值) | **第二** | 比率公式分母接近 0 时爆炸; 双分支 vs 直接除覆盖率差异 |
+| `[CALC_LOGIC]` | calc 计算逻辑偏差 (窗口 / 排序方向 / 缺值处理) | **第三** | window 遗漏 lookback; ascending/descending 反向; mask 顺序错 |
+| `[EXEC_CONSTRAINT]` | 评价约束偏差 (回测区间 / 费率 / 基准口径) | **第四** | IC 区间与原文不一致; 分组数差异 |
+
+> 不在 SKILL 中固化具体案例细节 — 由 `.data/experience/` 沉淀实际遇到的失败案例.
 
 ### §3.6 per-anchor 偏差审计意见
 
-综合 §3.1 + §3.2-3.5, **对每个超界锚点** (§3.1 判定为 above / below / flag) 给出审计意见. 每项必含 6 字段:
+综合 §3.1 + §3.2-3.5 四类归因, **对每个超界锚点** (§3.1 判定为 above / below / flag) 给出审计意见. 每项必含 6 字段:
 
 | 字段 | 取值 |
 |---|---|
 | 锚点名 | 来自 §3.1.1 / §3.1.2 |
 | 偏差幅度 | 小 (±10%) / 中 (±10-30%) / 大 (±30%+) / 方向相反 |
-| 归因标签 | `[DATA]` / `[EXPLICIT]` / `[IMPLICIT]` / `[CODE]` / `[UNKNOWN]` |
+| 归因标签 | `[DATA_CONSUME]` / `[FACTOR_SPEC]` / `[CALC_LOGIC]` / `[EXEC_CONSTRAINT]` / `[DATA]` 兜底 / `[UNKNOWN]` |
 | 归因证据 | 引 §3.2-3.5 具体发现 (必填, 不能空) |
 | 建议方向 | 修代码 / 修 SPEC / 修数据 / 接受 / 慎重优化 |
 | 优先级 | [高] / [中] / [低/慎重] |
@@ -198,11 +204,11 @@ SPEC §2.8.3 可显式声明严格容忍 (e.g. 原文给出 matrix_derived 中�
 
 | 归因 + 偏差 | 建议 | 优先级 |
 |---|---|---|
-| `[CODE]` + 原文有支撑 | 修代码 | [高] |
-| `[EXPLICIT]` / `[IMPLICIT]` + 原文有支撑 | 先修 SPEC, 再修代码 | [高] |
-| `[DATA]` 系统性口径差异 (中/大) | 评估数据源可替换性; 不可换 → 接受 | [中] |
-| `[CODE]` / `[EXPLICIT]` + 原文无明确支撑 (小) | 接受 (原文模糊) | [低] |
-| `[UNKNOWN]` | 慎重优化 (过拟合风险, 不建议为凑指标调参) | [低/慎重] |
+| `[DATA_CONSUME]` / `[CALC_LOGIC]` + 原文有支撑 | 修代码 | [高] |
+| `[FACTOR_SPEC]` + 原文有支撑 | 先修 SPEC, 再修代码 | [高] |
+| `[DATA]` 系统性数据源差异 (中/大) | 评估数据源可替换性; 不可换 → 接受 | [中] |
+| `[EXEC_CONSTRAINT]` 小偏差 | 接受 (原文模糊) 或修 SPEC 对齐 | [低] |
+| `[UNKNOWN]` | 慎重优化 (过拟合风险, 不为凑指标调参) | [低/慎重] |
 | §4.4 命中拟合行为 (回填) | 基于统计差距调参类**默认下调** | [低/慎重] |
 
 **输出**: 逐锚点 6 字段卡片 + 优化建议汇总表 (按优先级聚合, 写入 ALIGN_REPORT.md §3.6). 完整格式见 `templates/align_report.md`.
@@ -247,11 +253,11 @@ SPEC §2.8.3 可显式声明严格容忍 (e.g. 原文给出 matrix_derived 中�
 | 4 | 调仓与执行 | 调仓频率 / 执行价格 / 滑点假设 / 再平衡周期 |
 | 5 | 资金管理 | 杠杆上限 / 风险预算 / 波动率目标 / 仓位约束与更新 |
 | 6 | 评价方式 | 年化基数 (252/365) / 费用假设 / 基准选择 / 统计区间 |
-| 7 | **数据过滤 mask** | SPEC §2.10 ↔ factor.py `BaseFactor.masks` 一致性: 字段集 / rule / value / applies_to 逐项对照; 原文若提"剔除 ST/停牌/一字板"但 SPEC §2.10 缺声明 → 实现细节遗漏 (高影响) |
+| 7 | **数据过滤 mask** | `SPEC.6` ↔ factor.py `BaseFactor.masks` 一致性: 字段集 / rule / value / applies_to 逐项对照; 原文若提"剔除 ST/停牌/一字板"但 `SPEC.6` 缺声明 → 实现细节遗漏 (高影响) |
 
 每个遗漏项评估影响: **高** (影响收益/风险) / **中** (影响精度) / **低** (仅影响展示).
 
-> **§4.3 #7 静态对账方法**: Read SPEC §2.10 mask 表格 + Read factor.py 提取 `BaseFactor.masks` (AST 即可). 逐条 mask 比对 5 字段 (field / rule / value / applies_to / name). 不一致 → 偏差归类: `[SPEC]` SPEC 描述错 / `[CODE]` 代码错 / `[EXPLICIT]` 原文未明确 SPEC 自行决策. 修复路径同 §3.5 (SPEC 偏差先修 SPEC 再改代码).
+> **§4.3 #7 静态对账方法**: Read `SPEC.6` mask 表格 + Read factor.py 提取 `BaseFactor.masks` (AST 即可). 逐条 mask 比对 5 字段 (field / rule / value / applies_to / name). 不一致 → 偏差归类参 §3.5.A 四类归因 (`[FACTOR_SPEC]` SPEC 描述错 / `[CALC_LOGIC]` 代码错 等). 修复路径同 §3.5 (SPEC 偏差先修 SPEC 再改代码).
 
 ### §4.4 参数拟合行为审计
 
@@ -332,11 +338,11 @@ SPEC §2.8.3 可显式声明严格容忍 (e.g. 原文给出 matrix_derived 中�
 
 | 工具 | 对应章节 | 说明 | 用法 |
 |------|---------|------|------|
-| `scripts/spec_diff.py` | §3.1.1 | 终态指标锚点对账 — 优先读 Phase A `factor_quick_check.json` (不 re-run FactorRunner); 解析 SPEC §4 区间 + §4.3 markdown 锚点表; 输出 ALIGN_DIFF_*.md + JSON | `python agent/skills/factor/align/scripts/spec_diff.py factor/research/{user}/{name} --round rN` |
+| `scripts/spec_diff.py` | §3.1.1 | 终态指标锚点对账 — 优先读 Phase A `factor_quick_check.json` (不 re-run FactorRunner); 解析 `SPEC.8` 区间 + 中间锚点 markdown 表; 输出 ALIGN_DIFF_*.md + JSON | `python agent/skills/factor/align/scripts/spec_diff.py factor/research/{user}/{name} --round rN` |
 | `scripts/check_spec_params.py` | §4 (spec-only Phase A.3) | SPEC.md 参数词汇表结构化 JSON 输出 + 来源信息 | `python agent/skills/factor/align/scripts/check_spec_params.py {SPEC.md} [--json]` |
 | `scripts/check_impl_details.py` | §4.3 (六维度实现细节) | 6 维度关键词扫描评估覆盖度 (数据预处理/参数优化/标的筛选/调仓与执行/资金管理/评价方式) | `python agent/skills/factor/align/scripts/check_impl_details.py {SPEC.md} [--json]` |
 | `scripts/check_fitting_behavior.py` | §4.4 (拟合行为审计) | 4 类扫描 SPEC 参数源/版本话术/扫描类 API/可疑文件名, 输出 §FIT subagent 候选材料 | `python agent/skills/factor/align/scripts/check_fitting_behavior.py {research_dir} [--round rN] [--json]` |
-| `scripts/formula_diff.py` | §4 (SPEC 审计辅助) | SPEC §3 公式 vs factor.py calc AST 对比 — 提取 factor_code / calc 函数调用 / 常数, 与 SPEC 参数匹配, 输出 MATCH/PARAM_MISMATCH 状态 | `python agent/skills/factor/align/scripts/formula_diff.py {SPEC.md} {factor.py} [--json]` |
+| `scripts/formula_diff.py` | §4 (SPEC 审计辅助) | `SPEC.4` 公式 vs factor.py calc AST 对比 — 提取 factor_code / calc 函数调用 / 常数, 与 SPEC 参数匹配, 输出 MATCH/PARAM_MISMATCH 状态 | `python agent/skills/factor/align/scripts/formula_diff.py {SPEC.md} {factor.py} [--json]` |
 | `templates/align_report.md` | §8 输出格式 | ALIGN_REPORT.md 模板 (含 §3 / §4 / §5 / §6 全 7 节) | full + spec-only 共用 |
 | `references/reinforced_audit_protocol.md` | §2.1 增强审计 | spec-only 模式 quant-spec-auditor subagent 调用协议 + 7 章节检查清单 | Read-only |
 | `references/iteration_principles.md` | §10.2 迭代原则 | 回 construct 迭代时禁止凑指标的硬约束 | Read-only |

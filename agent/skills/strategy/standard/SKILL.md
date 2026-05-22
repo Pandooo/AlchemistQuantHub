@@ -68,6 +68,18 @@ data_env:
 
 - ✅ `rounds/r{N}/ALIGN_REPORT.md` 存在 + `phases.align = "done"` (差距 < 5%)
 
+### 2.2.A 上游因子验证状态检查
+
+策略标准化前, 检查所有上游因子 (SPEC.5 cache_inputs 引用的 factor standard) 的验证状态:
+
+| 上游因子状态 | 策略入库行为 |
+|---|---|
+| `strategy_validated` / `accepted_with_residual` | ✅ 直接通过 |
+| `provisional_pass` | ⚠️ `AskUserQuestion`: "上游因子 {name} 仅 provisional_pass (无原文单因子锚点), 是否允许策略入库?" |
+| `pending` | ❌ 拒绝入库, 路由 `/auto-factor:backtest` 先验证上游因子 |
+
+**检查方式**: 读上游因子 `factor/standard/<style>/<name>/latest/MANIFEST.json` 的 `validation_status` 字段.
+
 ### 2.3 失败路由
 
 | 失败 | 路由 |
@@ -240,7 +252,7 @@ strategies:
 
 ### 6.2 incremental_ready 判定
 
-`strategy.py` 必须能通过 `RQAlphaPlusRunner.run(start_date=..., end_date=..., ...)` 参数化重跑任意区间:
+`strategy.py` 必须能通过 `StrategyRunner.run(strategy, start_date=..., end_date=..., ...)` 参数化重跑任意区间:
 
 | 条件 | 判定方式 | incremental_ready |
 |------|---------|------------------|
@@ -278,7 +290,7 @@ gateway cron (每日 21:30, 在 factor cron 21:00 之后, 等因子 score 完整
 对每个 incremental_ready=true 的策略:
   1. 检 cache 已有边界 (nav.parquet 最新日期)
   2. 计算 start_date = (last_date + 1), end_date = T
-  3. 调 RQAlphaPlusRunner.run(strategy, start_date=..., end_date=...) 跑增量
+  3. 调 StrategyRunner.run(strategy, start_date=..., end_date=...) 跑增量
   4. 增量结果 append 到 cache
   5. 重算 attribution (基于完整时间序列)
   6. emit 结果对象 落 `{paths.cache.strategy}/{style}/{name}/`

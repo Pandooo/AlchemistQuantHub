@@ -1041,7 +1041,7 @@ def _render_run_prompt(*, factor_code: str, topology_md: str, run_id: str) -> st
         - 遇到不确定问题, 优先使用 `AskUserQuestion` 而不是猜.
 
         ## Run ID
-        `{run_id}` — 所有 pipeline 命令读 env `AQH_RUN_ID` 自动上报进度到 `.data/runs/{run_id}.json`.
+        `{run_id}` — 所有 pipeline 命令读 env `AQH_RUN_ID` 自动上报进度到 `logs/runs/{run_id}.json` (运行态日志, 不入 git).
 
         开始吧.
         """
@@ -1070,15 +1070,17 @@ async def run_factor(factor_code: str, body: RunDispatchRequest):
     """派发一次因子全链路 run — claude sonnet session 直接在主仓库 PROJECT_ROOT 跑.
 
     设计动机:
-      - run 的产物全部在 `.data/` 下 (已 .gitignore, 走 OSS 同步, 不入 git)
+      - run 的业务产物全部在 `.data/` 下 (已 .gitignore, 走 OSS 同步, 不入 git)
       - 用 worktree 会让 `.data/` 双写隔离, run 完成后还要手工搬回主仓库才能恢复 → 易丢
       - 直接在主仓库 cwd 运行, `.data/` 改动立即生效, 无搬运成本
       - prompt 内强约束 claude 不修改代码, 不做 git commit
 
-    产物布局 (全在 .data/runs/<run_id>* 命名下):
-      - <run_id>.json             — quant_core.runtime 维护的进度
-      - <run_id>__dispatch.json   — 派发元数据 (factor_code/session_id/pid/...)
-      - <run_id>__session.log     — claude stdout/stderr
+    产物布局:
+      - **业务产物** 落 `.data/` (matrix/cache/...): 持久化, 走 OSS 同步
+      - **运行态日志** 落 `logs/runs/<run_id>*` (不持久化, gitignore):
+        - <run_id>.json             — quant_core.runtime 维护的进度
+        - <run_id>__dispatch.json   — 派发元数据 (factor_code/session_id/pid/...)
+        - <run_id>__session.log     — claude stdout/stderr
     """
     # 定位因子, 抽拓扑
     fp = _resolve_standard_factor_py(factor_code)
@@ -1086,7 +1088,7 @@ async def run_factor(factor_code: str, body: RunDispatchRequest):
         raise HTTPException(status_code=404, detail=f"factor.py 不存在: {factor_code}")
     topology_md = _describe_factor_topology(factor_code)
 
-    # 注册 run (落 .data/runs/<run_id>.json)
+    # 注册 run (落 logs/runs/<run_id>.json)
     run_id = start_run(
         f"factor:{factor_code}:run",
         expected_steps=RUN_EXPECTED_STEPS,
@@ -1098,8 +1100,8 @@ async def run_factor(factor_code: str, body: RunDispatchRequest):
     task_id = f"factor-{factor_code.lower()}-{ts}-{nonce}"
     session_id = str(_uuid.uuid4())
 
-    # 副产物落 .data/runs/, 与 progress.json 同级
-    runs_dir = PROJECT_ROOT / ".data" / "runs"
+    # 副产物落 logs/runs/, 与 progress.json 同级
+    runs_dir = PROJECT_ROOT / "logs" / "runs"
     runs_dir.mkdir(parents=True, exist_ok=True)
     log_file = runs_dir / f"{run_id}__session.log"
     dispatch_file = runs_dir / f"{run_id}__dispatch.json"
@@ -1180,7 +1182,7 @@ def _reconcile_run_state(state: dict) -> dict:
     """检测 running 状态的孤魂 run — 派发 PID 已死 → 自动 complete_run(failed).
 
     背景: claude session 的 complete_run 是 prompt 内嘱托 claude 自调; 若 claude
-    异常退出 / API 失败 / 用户 kill, .data/runs/<id>.json 会停留在 running.
+    异常退出 / API 失败 / 用户 kill, logs/runs/<id>.json 会停留在 running.
     本函数在每次读 run 时主动做一次 reconcile, 让前端不再卡在假 running.
     """
     if state.get("status") != "running":
@@ -1188,12 +1190,12 @@ def _reconcile_run_state(state: dict) -> dict:
     run_id = state.get("run_id")
     if not run_id:
         return state
-    dispatch_fp = PROJECT_ROOT / ".data" / "runs" / f"{run_id}__dispatch.json"
+    dispatch_fp = PROJECT_ROOT / "logs" / "runs" / f"{run_id}__dispatch.json"
     if not dispatch_fp.exists():
         # 早期 worktree 模式遗留的 ghost 没 dispatch.json. 新机制必有, 因此无即视为 ghost.
         # 加 5 分钟 mtime 缓冲, 避免极端竞态 (start_run 写完 progress 但 dispatch 还没写).
         try:
-            mt = (PROJECT_ROOT / ".data" / "runs" / f"{run_id}.json").stat().st_mtime
+            mt = (PROJECT_ROOT / "logs" / "runs" / f"{run_id}.json").stat().st_mtime
             if datetime.now().timestamp() - mt > 300:
                 complete_run(run_id, status="failed", message="无 dispatch 记录, 视为历史遗留 ghost")
                 return _get_progress(run_id) or state
@@ -1256,8 +1258,8 @@ async def get_active_run(factor_code: str):
 
 @router.get("/run-log/{run_id}")
 async def run_log(run_id: str, tail: int = 200):
-    """读 .data/runs/<run_id>__session.log 末尾 N 行, 供前端调试 claude session."""
-    log_fp = PROJECT_ROOT / ".data" / "runs" / f"{run_id}__session.log"
+    """读 logs/runs/<run_id>__session.log 末尾 N 行, 供前端调试 claude session."""
+    log_fp = PROJECT_ROOT / "logs" / "runs" / f"{run_id}__session.log"
     if not log_fp.exists():
         raise HTTPException(status_code=404, detail=f"session log not found: {run_id}")
     try:

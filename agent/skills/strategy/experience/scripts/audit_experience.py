@@ -24,10 +24,11 @@ from datetime import datetime, timezone
 from difflib import SequenceMatcher
 from pathlib import Path
 
+from quant_core.experience import CitationLogger, ExperienceStore
 
-ROOT = Path(__file__).resolve().parents[3]
-EXP_DIR = ROOT / ".experience"
-CITATIONS_PATH = EXP_DIR / "citations.jsonl"
+
+ROOT = Path(__file__).resolve().parents[5]
+EXP_DIR = ROOT / ".data" / "experience"
 
 # A1 阈值
 SIMILARITY_THRESHOLD = 0.70
@@ -126,19 +127,7 @@ def load_entries(entries_dir: Path) -> list[dict]:
 
 
 def load_citation_counts() -> Counter:
-    counts: Counter = Counter()
-    if not CITATIONS_PATH.exists():
-        return counts
-    for line in CITATIONS_PATH.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            r = json.loads(line)
-        except Exception:
-            continue
-        counts[r.get("entry_file", "")] += 1
-    return counts
+    return Counter(CitationLogger().stats())
 
 
 def audit_a1_same_tag(entries: list[dict]) -> list[tuple[str, list[str]]]:
@@ -412,11 +401,15 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="经验池健康审计")
     parser.add_argument("--user", help="用户名; 默认 git config user.name")
     parser.add_argument("--json", action="store_true", help="仅输出机器可读 JSON 汇总, 不写报告")
-    parser.add_argument("--all-users", action="store_true", help="遍历 .experience/ 下所有用户目录")
+    parser.add_argument("--all-users", action="store_true", help="遍历经验库下所有用户目录")
+    parser.add_argument("--domain", default="strategy", choices=("factor", "strategy", "shared"),
+                        help="经验域 (默认 strategy)")
     args = parser.parse_args()
 
+    store = ExperienceStore(domain=args.domain)
+
     if args.all_users:
-        users = [p.name for p in EXP_DIR.iterdir() if p.is_dir() and (p / "entries").exists()]
+        users = store.get_all_users()
     else:
         user = args.user
         if not user:
@@ -431,7 +424,7 @@ def main() -> int:
 
     summaries: list[dict] = []
     for user in users:
-        user_dir = EXP_DIR / user
+        user_dir = store.root / user
         entries_dir = user_dir / "entries"
         if not entries_dir.exists():
             summaries.append({"user": user, "error": "entries/ 不存在"})

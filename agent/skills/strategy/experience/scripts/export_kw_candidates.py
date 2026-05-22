@@ -13,9 +13,10 @@ import re
 import subprocess
 from pathlib import Path
 
+from quant_core.experience import ExperienceStore
 
-ROOT = Path(__file__).resolve().parents[3]
-EXP_DIR = ROOT / ".experience"
+
+ROOT = Path(__file__).resolve().parents[5]
 
 
 def parse_fm(text: str) -> tuple[dict, str]:
@@ -77,6 +78,8 @@ def needs_patch(meta: dict) -> str | None:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--user", help="用户名")
+    parser.add_argument("--domain", default="strategy", choices=("factor", "strategy", "shared"),
+                        help="经验域 (默认 strategy)")
     args = parser.parse_args()
 
     user = args.user
@@ -89,8 +92,9 @@ def main() -> int:
             import os
             user = os.environ.get("USER", "unknown")
 
-    entries_dir = EXP_DIR / user / "entries"
-    out_path = EXP_DIR / user / "kw_candidates.jsonl"
+    store = ExperienceStore(domain=args.domain)
+    entries_dir = store.root / user / "entries"
+    out_path = store.root / user / "kw_candidates.jsonl"
 
     count = 0
     with open(out_path, "w", encoding="utf-8") as f:

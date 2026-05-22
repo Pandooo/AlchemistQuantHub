@@ -52,13 +52,10 @@ spec (Phase 1) ←── 经验前视检索 (§0.5, 读 .data/experience/)
                                               │
                                               └─ 可接受/无研报 ─────询问用户──→ standard (Phase 4)
                                                                                     │
-                                                                     ┌──────────────┴──────────────┐
-                                                                     │                             │
-                                                                     ▼                             ▼
-                                                                 ops 提取                     经验蒸馏
-                                                              (询问用户→git)             (写 .data/experience/)
-                                                                     │                             │
-                                                                     └──────────────┬──────────────┘
+                                                                                    │
+                                                                                    ▼
+                                                                               经验蒸馏
+                                                                         (写 .data/experience/)
                                                                                     │
                                                                                     ▼
                                                                                流程结束
@@ -101,7 +98,7 @@ factors:
 **首选: 调脚本一键重建** (P2 派生原则, 不手维护 catalog.yaml):
 
 ```bash
-.venv/bin/python3 agent/plugins/auto-factor/skills/factor/scripts/rebuild_catalog.py
+.venv/bin/python3 agent/plugins/auto-factor/scripts/rebuild_catalog.py
 ```
 
 脚本扫 `factor/research/*/SPEC.md` (header) + `rounds/r*/_metadata.json` 派生 catalog. 主 agent 仅在以下情况手工 Edit catalog.yaml:
@@ -120,7 +117,6 @@ factors:
 | Phase 3 顶层 | `rounds/r*/BACKTEST_REPORT.md` 存在 | 因子核心结果汇总 |
 | Phase 4 (标准化) | `factor/standard/{cat}/{name}/v*/` 下有版本目录 | |
 | 经验 | `.data/experience/{user}/factors/{name}_{version}.md` 存在 | 旁路由 |
-| ops 组件 | `quant_core/factor/ops/operators/{name}.md` 存在 | 旁路由, 仅可提取的算子/形式 |
 
 > **路径查找**: 始终通过 `FactorRegistry().discover()` 动态扫盘获取 `FactorEntry.path` → `factor/research/{user}/{name}/exploration/factor.py` (research) 或 `factor/standard/{cat}/{name}/v{N}/factor.py` (standard). `_path_index.yaml` 范式已废弃.
 
@@ -136,19 +132,16 @@ factors:
 | `latest_round_phases` | 读取最新轮次 `_metadata.json` 中的 phases |
 | `backtest_gap_exists` | 最新 BACKTEST_REPORT.md 中指标与 SPEC 预期是否有显著偏差 |
 | `origin` | SPEC.md 的 `## 来源类型` 字段：`research_replication` 或 `matrix_derived` |
-| `has_ops_candidate` | 标准化扫描发现可提取的共享算子/公式 |
 
 ### Step 3: 输出状态仪表盘
 
 以表格形式展示所有因子及其当前阶段:
 
 ```
-| 因子名 | SPEC | 代码 | 验证 | 回测 | 标准 | 经验 | ops | 轮次 | 有研报 | 下一步 |
-|--------|------|------|------|------|------|------|-----|------|--------|--------|
-| xxx    | ✅   | ✅   | ✅   | ✅   | ✅   | ⬜   | ⬜  | r2   | 是     | 旁路由进行中 |
+| 因子名 | SPEC | 代码 | 验证 | 回测 | 标准 | 经验 | 轮次 | 有研报 | 下一步 |
+|--------|------|------|------|------|------|------|------|--------|--------|
+| xxx    | ✅   | ✅   | ✅   | ✅   | ✅   | ⬜   | r2   | 是     | 旁路由进行中 |
 ```
-
-> **ops 列**: 仅对存在可提取算子的因子显示 ✅/⬜，无候选显示 `—`。
 
 ### Step 4: 条件路由 → 自动执行
 
@@ -181,7 +174,6 @@ grep -r "文献ID.*{doc_id}" factor/research/*/SPEC.md
 | spec 完成 | `has_source_report=false` | `/auto-factor:construct` | **直接执行**（construct §2.1 会自动检查数据就绪状态，缺失数据时询问用户选择数据源后路由到 `/auto-data`） |
 | align(spec-only) 完成 | 有高优先级补充项 | `/auto-factor:spec` | **直接执行**（更新 SPEC） |
 | align(spec-only) 完成 | 无重大遗漏 | `/auto-factor:construct` | **直接执行** |
-| construct 中 | SPEC 引用了 ops 算子但 catalog 中不存在 | `/auto-factor:ops --action build` | **直接执行**（创建缺失算子后继续 construct） |
 | construct 完成 | — | `/auto-factor:backtest` | **直接执行** (FactorRunner 跑所有 Factor 类 → factors/) |
 | backtest 完成 | `has_source_report=true` 且差距存在 | 询问用户 | **询问**: "回测结果与论文有显著差距，要做 `/auto-factor:align --mode full` 差距分析，还是直接接受结果？" |
 | backtest 完成 | 可接受 或 `has_source_report=false` | 询问用户 → `/auto-factor:standard` | **询问**: "回测可接受, 进入 standard 化入库?" |
@@ -190,17 +182,15 @@ grep -r "文献ID.*{doc_id}" factor/research/*/SPEC.md
 
 > 迭代核心理念 (r2+ 迭代时必读): 详见 `skills/factor/align/references/iteration_principles.md`
 
-##### 旁路由 (standard 完成后并行触发)
+##### 旁路由 (standard 完成后)
 
-标准化完成后，以下两条旁路由**并行判断并依次执行**（非阻塞关系，各自独立完成）:
+标准化完成后，执行经验蒸馏:
 
 | 旁路由 | 条件 | 下一步 | AI 行为 |
 |--------|------|--------|---------|
-| ops 提取 | `standard 完成 + has_ops_candidate=true` | 询问用户 | **询问**: "标准化扫描发现可提取的共享算子，要通过 `/auto-factor:ops --action merge` 提取到 quant_core/factor/ops/，还是跳过？" → 用户确认后执行，提交 git |
-| ops 提取 | `standard 完成 + has_ops_candidate=false` | 跳过 | 无候选算子，自动跳过 |
 | 经验蒸馏 | `standard 完成` | `/auto-factor:experience` | **直接执行**（产物写入 `.data/experience/{user}/factors/` + `entries/`）|
 
-两条旁路由全部完成（含跳过）后，流程结束。
+经验蒸馏完成后，流程结束。
 
 > **matrix_derived 简化分支**: `origin=matrix_derived` 类因子 (基于 matrix 字段直接公式衍生, 无研报对齐需求) 不走主线 4 步, 直接调 `/auto-factor:standard --origin matrix_derived` 简化分支, 跳过 spec/construct/backtest/align。详见 `skills/factor/standard/SKILL.md` §双路径分支。
 

@@ -59,8 +59,8 @@ spec-only 模式按 SPEC 章节 §0-§7 拆分多个独立 `quant-spec-auditor` 
 
 | 来源 | 内容 | 解析方式 |
 |---|---|---|
-| SPEC §4 预期区间 | 终态指标区间 (sharpe / maxdd / turnover / cum_return / annualized_return) | `spec_diff.py` 正则提取 |
-| SPEC §4.3 中间锚点 | 原文表格嵌入数值 (关键年份累计收益 / 分年度 sharpe / 单期 maxdd / 调仓换手率) | `spec_diff.py` 解析 markdown 表 |
+| SPEC.9 预期区间 | 终态指标区间 (sharpe / maxdd / turnover / cum_return / annualized_return) | `spec_diff.py` 正则提取 |
+| SPEC.9 中间锚点 | 原文表格嵌入数值 (关键年份累计收益 / 分年度 sharpe / 单期 maxdd / 调仓换手率) | `spec_diff.py` 解析 markdown 表 |
 | `rounds/r{N}/strategies/{STRATEGY_CODE}/summary.json` | rqalpha sys_analyser 全字段 (33 项, 含 sharpe / max_drawdown / annualized_returns / turnover ...) | 直接读 JSON |
 | `rounds/r{N}/strategies/{STRATEGY_CODE}/statistic_all.csv` | NavFrame 派生 + 关键 summary 字段汇总 (cum_return / sharpe / calmar / annualized / maxdd / turnover / trades) | 直接读 CSV |
 | `rounds/r{N}/strategies/{STRATEGY_CODE}/statistic_by_year.csv` (可选) | 分年度 annual_return / volatility / sharpe / max_drawdown | 直接读 CSV |
@@ -71,7 +71,7 @@ spec-only 模式按 SPEC 章节 §0-§7 拆分多个独立 `quant-spec-auditor` 
 
 走 `agent/skills/strategy/align/scripts/spec_diff.py --round r{N}`:
 
-1. 解析 SPEC §4 预期区间 + §4.3 中能映射到标准 metric 的锚点
+1. 解析 SPEC.9 预期区间 + 中间锚点中能映射到标准 metric 的锚点
 2. 读 `rounds/r{N}/strategies/{STRATEGY_CODE}/statistic_all.csv` + `summary.json`
 3. 逐项判定 within / above / below / flag + 偏差幅度 %
 4. 落 `rounds/r{N}/ALIGN_DIFF_{STRATEGY_CODE}.md` (可直接拼入 ALIGN_REPORT.md)
@@ -80,13 +80,13 @@ spec-only 模式按 SPEC 章节 §0-§7 拆分多个独立 `quant-spec-auditor` 
 
 #### §3.1.2 中间产物 (手工对账)
 
-SPEC §4.3 列出的 "关键年份累计 / 分年度细分 / 特定调仓日仓位 / 月度峰值-谷值"等非标准 metric 锚点, 无法直接从 `statistic_all.csv` 抽取. agent 手工:
+SPEC.9 中间锚点 列出的 "关键年份累计 / 分年度细分 / 特定调仓日仓位 / 月度峰值-谷值"等非标准 metric 锚点, 无法直接从 `statistic_all.csv` 抽取. agent 手工:
 
-1. 读 SPEC §4.3 表格列出待对账锚点 + 原文值
+1. 读 SPEC.9 中间锚点 表格列出待对账锚点 + 原文值
 2. 从 `nav.csv` / `portfolio.parquet` / `trades.csv` 提取对应实际值 (按日期切片 / 按 obid 过滤 / 按月度 resample)
 3. 逐项填表
 
-**未匹配锚点处理**: SPEC §4.3 列出但无对应实现产物 → 标 ⚠️ unmatched, 不阻塞主流程; 在 §3.6 审计意见中标"需手工补全数据".
+**未匹配锚点处理**: SPEC.9 中间锚点 列出但无对应实现产物 → 标 ⚠️ unmatched, 不阻塞主流程; 在 §3.6 审计意见中标"需手工补全数据".
 
 **输出聚合**: total_anchors / n_within / n_above / n_below / n_flag / n_unmatched. 任一 `flag` → AskUser 中断让用户决策迭代方向.
 
@@ -106,7 +106,7 @@ SPEC §4.3 列出的 "关键年份累计 / 分年度细分 / 特定调仓日仓�
 
 ### §3.3 显性信息对比
 
-检查 SPEC 显式记录的处理流程与原文定义是否**数学等价** (与 §4.3 "原文有但 SPEC 遗漏" 不同, 这里关注"SPEC 有但与原文不等价").
+检查 SPEC 显式记录的处理流程与原文定义是否**数学等价** (与 §4.3 (实现细节对比) 中"原文有但 SPEC 遗漏" 不同, 这里关注"SPEC 有但与原文不等价").
 
 5 个等价性维度: 信号构造 (公式逐项核对) / 仓位管理 (权重计算 + 多空逻辑) / 调仓时点 (handle_bar 内自判 vs scheduler / 频率) / 撮合约束 (BacktestConstraints 子项 mode 选择) / 评价口径 (年化基数 + 费率 + 基准).
 
@@ -130,25 +130,33 @@ SPEC §4.3 列出的 "关键年份累计 / 分年度细分 / 特定调仓日仓�
 
 判定: ✅ 假设合理 / ⚠️ 存疑 (AskUser) / ❌ 错误 (修正 SPEC).
 
-### §3.5 构建代码偏差判定
+### §3.5 偏差判定与四类归因 (强制排查顺序)
 
 基于 §3.2-3.4 标记为 ⚠️ / ❌ 的项, **定向审查**对应代码段 (不做全量审计):
-
-- `strategy.py` (init / handle_bar / 自定义 _rebalance) 是否与 SPEC §3 信号定义 + §3.X 代码方向声明数学等价
-- `run.py` 的 RQAlphaPlusRunner.run() 参数是否与 SPEC §6 约束 + §7 集成一致
+- `strategy.py` (init / handle_bar / 自定义 _rebalance) 是否与 `SPEC.4` 信号定义 + 代码方向声明数学等价
+- `strategy.py` 的元数据 + prepare() 参数是否与 `SPEC §6` 约束 + `SPEC §7` 集成一致 (StrategyRunner 自动从 SPEC 解析)
 - 是否存在实现 bug (off-by-one / rank ascending 方向错 / order_target_percent 符号错 / context.now 月份判断 off-by-one)
 
-**偏差类型**: SPEC 偏差 (修 SPEC → 改代码) / 原文偏差 (直接改代码) / 实现 bug (直接改代码).
+**强制四类排查顺序** (禁止直接归因"数据源差异" — 必须先排除前两类才可标 `[DATA]`):
+
+| 归因类 | 含义 | 排查优先级 | 策略域典型表现 (good practice: 抓量级断崖, 不固化形状) |
+|--------|------|-----------|--------------|
+| `[DATA_CONSUME]` | 数据消费方式错误 (PIT / ffill / 字段映射 / 单位) | **最先** | 双 index matrix 手动消费导致 universe 覆盖率灾难; 字段名相似但语义不同 |
+| `[FACTOR_SPEC]` | 上游因子口径偏差 (差分 vs 比率 / TTM vs 单季 / 阈值) | **第二** | 比率公式分母接近 0 爆炸; 双分支 vs 直接除覆盖率差异 |
+| `[PORTFOLIO_LOGIC]` | 组合构建逻辑偏差 (漏斗步骤 / 加权方式 / 持仓数) | **第三** | 步骤顺序错; 等权 vs 市值加权; top_n 取反 |
+| `[EXEC_CONSTRAINT]` | 执行约束偏差 (涨跌停 / 滑点 / 基准 / 调仓频率) | **第四** | 基准选错; 涨跌停判定条件等价 |
+
+> 不在 SKILL 中固化具体案例细节 — 由 `.data/experience/` 沉淀实际遇到的失败案例.
 
 ### §3.6 per-anchor 偏差审计意见
 
-综合 §3.1 + §3.2-3.5, **对每个超界锚点** (§3.1 判定为 above / below / flag) 给出审计意见. 每项必含 6 字段:
+综合 §3.1 + §3.2-3.5 四类归因, **对每个超界锚点** (§3.1 判定为 above / below / flag) 给出审计意见. 每项必含 6 字段:
 
 | 字段 | 取值 |
 |---|---|
 | 锚点名 | 来自 §3.1.1 / §3.1.2 |
 | 偏差幅度 | 小 (±10%) / 中 (±10-30%) / 大 (±30%+) / 方向相反 |
-| 归因标签 | `[DATA]` / `[EXPLICIT]` / `[IMPLICIT]` / `[CODE]` / `[UNKNOWN]` |
+| 归因标签 | `[DATA_CONSUME]` / `[FACTOR_SPEC]` / `[PORTFOLIO_LOGIC]` / `[EXEC_CONSTRAINT]` / `[DATA]` 兜底 / `[UNKNOWN]` |
 | 归因证据 | 引 §3.2-3.5 具体发现 (必填, 不能空) |
 | 建议方向 | 修代码 / 修 SPEC / 修数据 / 接受 / 慎重优化 |
 | 优先级 | [高] / [中] / [低/慎重] |
@@ -157,11 +165,11 @@ SPEC §4.3 列出的 "关键年份累计 / 分年度细分 / 特定调仓日仓�
 
 | 归因 + 偏差 | 建议 | 优先级 |
 |---|---|---|
-| `[CODE]` + 原文有支撑 | 修代码 | [高] |
-| `[EXPLICIT]` / `[IMPLICIT]` + 原文有支撑 | 先修 SPEC, 再修代码 | [高] |
-| `[DATA]` 系统性口径差异 (中/大) | 评估数据源可替换性; 不可换 → 接受 | [中] |
-| `[CODE]` / `[EXPLICIT]` + 原文无明确支撑 (小) | 接受 (原文模糊) | [低] |
-| `[UNKNOWN]` | 慎重优化 (过拟合风险, 不建议为凑指标调参) | [低/慎重] |
+| `[DATA_CONSUME]` / `[PORTFOLIO_LOGIC]` + 原文有支撑 | 修代码 | [高] |
+| `[FACTOR_SPEC]` + 原文有支撑 | 先修 SPEC, 再修代码 | [高] |
+| `[DATA]` 系统性数据源差异 (中/大) | 评估数据源可替换性; 不可换 → 接受 | [中] |
+| `[EXEC_CONSTRAINT]` 小偏差 | 接受 (原文模糊) 或修 SPEC 对齐 | [低] |
+| `[UNKNOWN]` | 慎重优化 (过拟合风险, 不为凑指标调参) | [低/慎重] |
 | §4.4 命中拟合行为 (回填) | 基于统计差距调参类**默认下调** | [低/慎重] |
 
 **输出**: 逐锚点 6 字段卡片 + 优化建议汇总表 (按优先级聚合, 写入 ALIGN_REPORT.md §3.6). 完整格式见 `templates/align_report.md`.
@@ -189,7 +197,7 @@ SPEC §4.3 列出的 "关键年份累计 / 分年度细分 / 特定调仓日仓�
 
 逐项对比 SPEC 参数词汇表与原文:
 
-1. 回测区间三方一致性 (原文 vs SPEC vs `run.py` 默认 vs 实际 `summary.json`)
+1. 回测区间三方一致性 (原文 vs SPEC §4 vs 实际 `summary.json`; StrategyRunner 自动从 SPEC 解析)
 2. 每个参数的名称 / 数值 / 单位 / 语义精确匹配 (含 `initial_cash` / `benchmark` / `commission_multiplier`)
 3. 所有周期性操作 (品种筛选更新 / 波动率调整 / 资金再平衡 / 调仓时点) 的频率与生效时点
 4. 输出对齐表: ✅ 一致 / ⚠️ 偏差 / ❓ 原文模糊
@@ -203,7 +211,7 @@ SPEC §4.3 列出的 "关键年份累计 / 分年度细分 / 特定调仓日仓�
 | 1 | 数据预处理 | 缺失值处理 / 异常值剔除 / 复权方式 / 清洗规则 |
 | 2 | 参数优化 | 样本内/外划分 / 滚动窗口优化 / 网格搜索 / 过拟合防护 |
 | 3 | 标的筛选 | 流动性过滤 / 行业分布 / 上市门槛 / 池构成与更新周期 |
-| 4 | 调仓与执行 | 调仓频率 / 执行价格 / 滑点假设 / 再平衡周期 (映射 SPEC §6 约束 + §7 集成) |
+| 4 | 调仓与执行 | 调仓频率 / 执行价格 / 滑点假设 / 再平衡周期 (映射 SPEC.6 约束 + SPEC.7 集成) |
 | 5 | 资金管理 | 杠杆上限 / 风险预算 / 波动率目标 / 仓位约束与更新 |
 | 6 | 评价方式 | 年化基数 (252/365) / 费用假设 / 基准选择 / 统计区间 |
 
@@ -216,14 +224,14 @@ SPEC §4.3 列出的 "关键年份累计 / 分年度细分 / 特定调仓日仓�
 | # | 审计面 | 检查要点 | 高风险判定 |
 |---|--------|---------|-----------|
 | A | SPEC 参数来源可追溯性 | 每个参数有原文"来源页"标注 | 参数无出处 |
-| B | 代码参数来源一致性 | `strategy.py` / `run.py` 数值常量匹配 SPEC + 原文, 无魔数 | 未定义的硬编码常量 |
+| B | 代码参数来源一致性 | `strategy.py` 数值常量匹配 SPEC + 原文, 无魔数 | 未定义的硬编码常量 |
 | C | 扫描/拟合 API | `GridSearchCV` / `optuna` / 参数枚举 / 可疑文件名 | 原文未声明却出现扫描 |
 | D | 拟合意图话术 | 版本历史/注释中"调至 Sharpe X" / "假设" / "暂用" | 指标导向调整话术 |
 
 **步骤**:
 1. `scripts/check_fitting_behavior.py` 获取命中候选
 2. 每条命中结合原文判定: ✅ 合法 (原文授权) / ⚠️ 可疑 (AskUser) / ❌ 违规 (回退原文值)
-3. 交叉核对 SPEC 参数词汇表 × `strategy.py` / `run.py` 数值常量, 差集每项指向原文
+3. 交叉核对 SPEC 参数词汇表 × `strategy.py` 数值常量 (含 prepare() + handle_bar), 差集每项指向原文
 4. 系统性违规 → 记录经验库
 5. **full 模式回填**: 命中拟合行为时, 回头下调 §3.6 对应锚点优先级到 [低/慎重]
 
@@ -235,7 +243,7 @@ SPEC §4.3 列出的 "关键年份累计 / 分年度细分 / 特定调仓日仓�
 
 **触发**: full 必跑; spec-only 可选.
 
-1. **静态扫描**: 扫 `exploration/strategy.py` + `exploration/run.py` + `rounds/r{N}/strategies/` 内代码, 检查是否走 `quant_core.strategy.RQAlphaPlusRunner`, 命中违规 (自写 NAV 累乘 / 自定义引擎旁路 / qlib import / 旧 rqalpha.api 路径) 报告路径/行/类型
+1. **静态扫描**: 扫 `exploration/strategy.py` + `rounds/r{N}/strategies/` 内代码, 检查是否走 `quant_core.strategy.StrategyBase` + `StrategyRunner`, 命中违规 (自写 NAV 累乘 / 自定义引擎旁路 / qlib import / 旧 rqalpha.api 路径) 报告路径/行/类型
 2. **Parity Check** (可选): RQAlphaPlusRunner 重跑 vs round 内已存 `nav.csv`. PASS ≤ 1bp / WARN 1-100bp / FAIL > 100bp
 
 > 由 align skill 主动校验, 不走 cc_hooks 拦截路线.
@@ -284,7 +292,7 @@ SPEC §4.3 列出的 "关键年份累计 / 分年度细分 / 特定调仓日仓�
 
 | 脚本 | 对应章节 | 说明 | 用法 |
 |------|---------|------|------|
-| `spec_diff.py` | §3.1.1 | 终态指标锚点对账 — 优先读 backtest 产物 `strategies/{STRATEGY_CODE}/{summary.json, statistic_all.csv}` (不 re-run RQAlphaPlusRunner); 解析 SPEC §4 区间 + §4.3 markdown 锚点表; 输出 ALIGN_DIFF_*.md + JSON | `.venv/bin/python3 agent/skills/strategy/align/scripts/spec_diff.py strategy/research/{user}/{cat}/{name} --round rN` |
+| `spec_diff.py` | §3.1.1 | 终态指标锚点对账 — 优先读 backtest 产物 `strategies/{STRATEGY_CODE}/{summary.json, statistic_all.csv}` (不 re-run RQAlphaPlusRunner); 解析 SPEC.9 区间 + 中间锚点 markdown 表; 输出 ALIGN_DIFF_*.md + JSON | `.venv/bin/python3 agent/skills/strategy/align/scripts/spec_diff.py strategy/research/{user}/{cat}/{name} --round rN` |
 | `check_result_gaps.py` | §3.6 | BACKTEST_REPORT 指标偏差提取 + per-anchor 审计草稿 | `python scripts/... rounds/r{N}/BACKTEST_REPORT.md` |
 | `check_family_consistency.py` | §4.1 | 跨策略族一致性检查 | `python scripts/... strategy/research/{user}/{cat}/{name}` |
 | `check_spec_params.py` | §4.2 | 提取 SPEC 参数词汇表 → JSON | `python scripts/... strategy/research/{user}/{cat}/{name}/SPEC.md` |

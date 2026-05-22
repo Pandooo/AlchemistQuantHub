@@ -1,18 +1,16 @@
 #!/usr/bin/env python3
 """run_backtest.py — strategy.backtest 主入口.
 
-加载 exploration/strategy.py 所有 Strategy 类 → 调 RQAlphaPlusRunner →
+加载 exploration/strategy.py 所有 Strategy 类 → 调 StrategyRunner →
 落 rounds/r{N}/strategies/{STRATEGY_CODE}/ 标准产物 + sanity_check + 单策略 BACKTEST_REPORT.md.
 
 设计:
-- ★ **不在 rounds 内写 pre/post_backtest.py 中间脚本** — strategy.py + run.py 是 construct
-  阶段交付物, 这里直接调 RQAlphaPlusRunner 即可
-- 多 Strategy 类逐个跑 (run.main 是 dynamic-loaded module 内函数, pickle 困难; 单 Strategy
-  内部 rqalpha event loop 已是 deterministic, 跨 Strategy 并行收益小)
+- ★ StrategyRunner 编排 SPEC 参数解析 + prepare() + RQAlphaPlusRunner 执行
+- 多 Strategy 类逐个跑 (StrategyRunner.run 内部是同步事件循环, 跨 Strategy 并行收益小)
 - 单 Phase: 策略本身就是输出, 无 factor.backtest 那种 Phase B 策略复现层
 
 用法:
-    .venv/bin/python3 agent/plugins/auto-strategy/skills/backtest/scripts/run_backtest.py \\
+    .venv/bin/python3 agent/skills/strategy/backtest/scripts/run_backtest.py \\
         strategy/research/{user}/{cat}/{name} \\
         [--round rN]   # 默认用最新 r{N}; 显式指定时覆盖
 
@@ -22,9 +20,8 @@
 from __future__ import annotations
 
 import argparse
-import importlib.machinery
-import importlib.util
 import json
+import math
 import re
 import sys
 import time
@@ -36,68 +33,8 @@ ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(ROOT))
 
 
-# ---- 加载策略 + run.main ---------------------------------------------
-def load_strategy_classes(strategy_py_path: Path) -> list:
-    from quant_core.strategy import StrategyBase
-
-    parent_pkg = f"_backtest_pkg_{strategy_py_path.parent.parent.name}"
-    pkg_spec = importlib.machinery.ModuleSpec(parent_pkg, loader=None, is_package=True)
-    pkg_module = importlib.util.module_from_spec(pkg_spec)
-    pkg_module.__path__ = [str(strategy_py_path.parent)]
-    sys.modules[parent_pkg] = pkg_module
-
-    s_spec = importlib.util.spec_from_file_location(f"{parent_pkg}.strategy", strategy_py_path)
-    s_mod = importlib.util.module_from_spec(s_spec)
-    sys.modules[f"{parent_pkg}.strategy"] = s_mod
-    s_spec.loader.exec_module(s_mod)
-
-    classes: list = []
-    main_cls = getattr(s_mod, "Strategy", None)
-    if main_cls is not None and issubclass(main_cls, StrategyBase):
-        classes.append(main_cls)
-    for n in dir(s_mod):
-        obj = getattr(s_mod, n)
-        if (
-            isinstance(obj, type)
-            and issubclass(obj, StrategyBase)
-            and obj is not StrategyBase
-            and obj not in classes
-        ):
-            classes.append(obj)
-    if not classes:
-        raise RuntimeError(f"strategy.py 未找到 StrategyBase 子类: {strategy_py_path}")
-    return classes
-
-
-def load_run_main(run_py_path: Path):
-    parent_pkg = f"_backtest_pkg_{run_py_path.parent.parent.name}"
-    r_spec = importlib.util.spec_from_file_location(f"{parent_pkg}.run", run_py_path)
-    r_mod = importlib.util.module_from_spec(r_spec)
-    sys.modules[f"{parent_pkg}.run"] = r_mod
-    r_spec.loader.exec_module(r_mod)
-    if not hasattr(r_mod, "main"):
-        raise RuntimeError("run.py 缺 main() 函数")
-    return r_mod.main
-
-
-def extract_spec_window(spec_path: Path) -> dict[str, Any]:
-    txt = spec_path.read_text(encoding="utf-8")
-    out: dict[str, Any] = {"start_date": "2020-01-01", "end_date": "2024-12-31"}
-    sec_m = re.search(r"^#{1,3}\s*(§\s*)?4\s*[\.、]?\s*回测", txt, re.MULTILINE)
-    if not sec_m:
-        return out
-    rest = txt[sec_m.end():]
-    next_m = re.search(r"^#{1,3}\s*(§\s*)?5", rest, re.MULTILINE)
-    sec = rest[:next_m.start()] if next_m else rest
-    m = re.search(r"起止时间[:：\s]*(\d{4}-\d{2}-\d{2})\s*[~～到\-]+\s*(\d{4}-\d{2}-\d{2})", sec)
-    if m:
-        out["start_date"], out["end_date"] = m.group(1), m.group(2)
-    return out
-
-
 def save_strategy_artifacts(result, strat_dir: Path) -> dict[str, Any]:
     """落 nav.csv / portfolio.parquet / trades.csv / positions.parquet / summary.json / benchmark_nav.csv / statistic_*."""
-    import math
     import pandas as pd
 
     strat_dir.mkdir(parents=True, exist_ok=True)
@@ -208,14 +145,14 @@ def write_single_report(strategy_code: str, stat_all: dict, sanity_report: dict,
     (strat_dir / "BACKTEST_REPORT.md").write_text("\n".join(lines), encoding="utf-8")
 
 
-def run_single_strategy(strategy_cls, round_dir: Path, run_main, run_kwargs: dict) -> dict:
+def run_single_strategy(strategy_cls, round_dir: Path, runner, spec_path: Path) -> dict:
     from agent.skills.strategy.backtest.scripts.sanity_check import run_all_checks
 
     strat_dir = round_dir / "strategies" / strategy_cls.strategy_code
     strat_dir.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
     try:
-        result = run_main(**run_kwargs)
+        result = runner.run(strategy_cls, spec_md_path=spec_path)
         stat_all = save_strategy_artifacts(result, strat_dir)
         render_charts(result, strat_dir)
         sanity_report = run_all_checks(result)
@@ -338,9 +275,8 @@ def main() -> int:
         print(f"目录不存在: {sdir}", file=sys.stderr); return 1
     spec_path = sdir / "SPEC.md"
     strategy_py = sdir / "exploration" / "strategy.py"
-    run_py = sdir / "exploration" / "run.py"
-    if not spec_path.exists() or not strategy_py.exists() or not run_py.exists():
-        print(f"缺 SPEC.md 或 exploration/{{strategy,run}}.py: {sdir}", file=sys.stderr); return 1
+    if not spec_path.exists() or not strategy_py.exists():
+        print(f"缺 SPEC.md 或 exploration/strategy.py: {sdir}", file=sys.stderr); return 1
 
     rounds_dir = sdir / "rounds"
     if args.round_name:
@@ -354,24 +290,24 @@ def main() -> int:
     if not round_dir.exists():
         print(f"round 目录不存在: {round_dir}", file=sys.stderr); return 1
 
+    from quant_core.strategy import StrategyRunner
+    from quant_core.strategy.registry import load_strategy_classes
+
     try:
         strategy_classes = load_strategy_classes(strategy_py)
-        run_main = load_run_main(run_py)
     except Exception as e:
         print(f"策略加载失败: {e}", file=sys.stderr); return 2
 
-    spec_cfg = extract_spec_window(spec_path)
-    run_kwargs = dict(start_date=spec_cfg["start_date"], end_date=spec_cfg["end_date"])
+    runner = StrategyRunner()
 
     print(f"=== strategy.backtest — {round_dir.name} ===")
-    print(f"SPEC §4: {spec_cfg['start_date']} ~ {spec_cfg['end_date']}")
     print(f"strategies: {[c.strategy_code for c in strategy_classes]}")
     print()
 
     results = []
     for cls in strategy_classes:
         print(f"[{cls.strategy_code}] running ...")
-        r = run_single_strategy(cls, round_dir, run_main, run_kwargs)
+        r = run_single_strategy(cls, round_dir, runner, spec_path)
         print(f"  {r['status']}  elapsed={r['elapsed']:.2f}s  suspect={r['has_suspect']}  warn={r['has_warn']}")
         if r["status"] == "FAIL":
             print(f"  error: {r['error']}")

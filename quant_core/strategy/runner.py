@@ -1,0 +1,293 @@
+"""StrategyRunner — 策略回测调度器 (对标 FactorRunner)
+
+编排层: 解析 SPEC 参数 → 调 prepare() → 委托 RQAlphaPlusRunner → 包装 StrategyResult.
+
+层次:
+- StrategyRunner (本模块) — 编排, 对标 FactorRunner
+- RQAlphaPlusRunner (rqalpha_runner.py) — 低级引擎, 对标 execute_factor
+
+用法:
+    from quant_core.strategy import StrategyRunner
+    result = StrategyRunner().run(MyStrategy, spec_md_path="SPEC.md")
+"""
+
+from __future__ import annotations
+
+import re
+import time
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable
+
+import pandas as pd
+
+from quant_core.strategy.nav_frame import NavFrame
+from quant_core.strategy.rqalpha_runner import BacktestResult, RQAlphaPlusRunner
+from quant_core.strategy.strategy_base import StrategyBase
+
+
+@dataclass
+class StrategyResult:
+    """策略回测产物 — 包装 BacktestResult + 扩展指标."""
+
+    backtest_result: BacktestResult
+    strategy_code: str
+    metrics: dict[str, Any] = field(default_factory=dict)
+    run_id: str = ""
+    duration_ms: int = 0
+
+    @property
+    def nav(self) -> NavFrame:
+        return self.backtest_result.nav
+
+    @property
+    def portfolio(self) -> pd.DataFrame:
+        return self.backtest_result.portfolio
+
+    @property
+    def summary(self) -> dict[str, Any]:
+        return self.backtest_result.summary
+
+    @property
+    def positions(self) -> pd.DataFrame:
+        return self.backtest_result.positions
+
+    @property
+    def trades(self) -> pd.DataFrame:
+        return self.backtest_result.trades
+
+
+class StrategyRunner:
+    """策略回测调度器.
+
+    Flow:
+    1. _parse_spec_params(spec_md_path) → 填充 dates/cash/benchmark/universe/constraints
+    2. strategy_instance = strategy()
+    3. strategy_instance.prepare(context_dict)
+    4. RQAlphaPlusRunner().run(strategy_instance, ...)
+    5. 包装 StrategyResult + 扩展指标
+    """
+
+    runner_name = "strategy_runner"
+
+    def run(
+        self,
+        strategy: type[StrategyBase],
+        *,
+        spec_md_path: str | Path | None = None,
+        start_date: str = "",
+        end_date: str = "",
+        initial_cash: float = 0,
+        benchmark: str | None = None,
+        universe: list[str] | None = None,
+        constraints: Any = None,
+        # RQAlphaPlusRunner 透传
+        frequency: str = "1d",
+        matching_type: str = "current_bar",
+        slippage_model: str = "PriceRatioSlippage",
+        commission_multiplier: float = 1.0,
+        tax_multiplier: float = 1.0,
+        stock_t1: bool = True,
+        log_level: str = "error",
+        matrix_root: str | None = None,
+        stock_fields: dict | None = None,
+        index_fields: dict | None = None,
+        extra_config: dict | None = None,
+        extra_mods: dict | None = None,
+        **extra: Any,
+    ) -> StrategyResult:
+        """跑一次策略回测.
+
+        Parameters
+        ----------
+        strategy : type[StrategyBase]
+            策略类 (非实例). Runner 内部实例化并调用 prepare().
+        spec_md_path : 可选, SPEC.md 路径. 自动提取 §4/§5/§6 参数填充缺省值.
+        start_date / end_date : 回测区间 (空字符串时从 SPEC 提取).
+        initial_cash : 初始资金 (0 时从 SPEC 提取, 默认 1_000_000).
+        benchmark : 基准 obid.
+        universe : 限定加载的 obid 列表.
+        constraints : BacktestConstraints | dict | None.
+        """
+        run_id = uuid.uuid4().hex[:12]
+        t0 = time.time()
+
+        # 1. 解析 SPEC 参数
+        spec_params: dict[str, Any] = {}
+        if spec_md_path:
+            spec_params = _parse_spec_params(Path(spec_md_path))
+
+        # 2. 合并: 显式参数 > SPEC 参数 > 默认值
+        start_date = start_date or spec_params.get("start_date", "2020-01-01")
+        end_date = end_date or spec_params.get("end_date", "2024-12-31")
+        initial_cash = initial_cash or spec_params.get("initial_cash", 1_000_000)
+        benchmark = benchmark or spec_params.get("benchmark")
+        if universe is None:
+            universe = spec_params.get("universe")
+        if constraints is None:
+            constraints = _resolve_constraints(spec_params.get("constraints_mode"))
+
+        # 3. 实例化策略 + prepare()
+        instance = strategy()
+        prepare_context = {
+            "spec_params": {
+                "start_date": start_date,
+                "end_date": end_date,
+                "initial_cash": initial_cash,
+                "benchmark": benchmark,
+                "universe": universe,
+                "constraints": constraints,
+                **spec_params,
+            },
+            "matrix_root": matrix_root,
+        }
+        instance.prepare(prepare_context)
+
+        # prepare() 可能设置 universe
+        if universe is None and hasattr(instance, "_universe_obids"):
+            universe = instance._universe_obids
+
+        # 4. RQAlphaPlusRunner 执行
+        engine = RQAlphaPlusRunner()
+        backtest_result = engine.run(
+            instance,
+            start_date=start_date,
+            end_date=end_date,
+            initial_cash=float(initial_cash),
+            benchmark=benchmark,
+            universe=universe,
+            constraints=constraints,
+            frequency=frequency,
+            matching_type=matching_type,
+            slippage_model=slippage_model,
+            commission_multiplier=commission_multiplier,
+            tax_multiplier=tax_multiplier,
+            stock_t1=stock_t1,
+            log_level=log_level,
+            matrix_root=matrix_root,
+            stock_fields=stock_fields,
+            index_fields=index_fields,
+            extra_config=extra_config,
+            extra_mods=extra_mods,
+        )
+
+        # 5. 包装 StrategyResult
+        duration_ms = int((time.time() - t0) * 1000)
+        metrics = _compute_metrics(backtest_result)
+
+        return StrategyResult(
+            backtest_result=backtest_result,
+            strategy_code=instance.strategy_code,
+            metrics=metrics,
+            run_id=run_id,
+            duration_ms=duration_ms,
+        )
+
+    def run_many(
+        self,
+        strategies: list[type[StrategyBase]],
+        *,
+        strat_dir: Path,
+        spec_md_path: str | Path | None = None,
+        on_strategy_done: Callable[[type[StrategyBase], StrategyResult], None]
+        | None = None,
+        **kwargs: Any,
+    ) -> dict[str, StrategyResult]:
+        """顺序执行多个 Strategy 类, 每个完成后调 callback."""
+        results: dict[str, StrategyResult] = {}
+        for cls in strategies:
+            result = self.run(cls, spec_md_path=spec_md_path, **kwargs)
+            results[result.strategy_code] = result
+            if on_strategy_done is not None:
+                on_strategy_done(cls, result)
+        return results
+
+
+# ---- SPEC 解析 (整合 scaffold.py 三个 extract 函数) ------------------
+
+
+def _parse_spec_params(spec_path: Path) -> dict[str, Any]:
+    """从 SPEC.md 提取 §4 (回测区间) / §5 (数据合约/universe) / §6 (约束) 参数."""
+    if not spec_path.exists():
+        return {}
+    txt = spec_path.read_text(encoding="utf-8")
+    params: dict[str, Any] = {}
+
+    # §4 回测区间 + 资金 + 基准
+    sec4 = _extract_section(txt, 4)
+    if sec4:
+        m = re.search(
+            r"起止时间[:：\s]*(\d{4}-\d{2}-\d{2})\s*[~～到\-]+\s*(\d{4}-\d{2}-\d{2})",
+            sec4,
+        )
+        if m:
+            params["start_date"] = m.group(1)
+            params["end_date"] = m.group(2)
+
+        m = re.search(r"初始资金[:：\s]*([\d,_]+)", sec4)
+        if m:
+            params["initial_cash"] = int(m.group(1).replace(",", "").replace("_", ""))
+
+        m = re.search(r"基准[:：\s]*[`]?(\d{6}\.[XB][SH][HEG])", sec4)
+        if m:
+            params["benchmark"] = m.group(1)
+
+    # §5 数据合约 / universe
+    sec5 = _extract_section(txt, 5)
+    if sec5:
+        obids = re.findall(r"(\d{6}\.[XB][SH][HEG])", sec5)
+        if obids:
+            params["universe"] = sorted(set(obids))
+
+    # §6 回测约束
+    sec6 = _extract_section(txt, 6)
+    if sec6:
+        m = re.search(r"目标模式[:：\s`]*([a-z]+)", sec6)
+        if m and m.group(1) in ("realistic", "optimistic", "strict"):
+            params["constraints_mode"] = m.group(1)
+
+    return params
+
+
+def _extract_section(txt: str, section_num: int) -> str | None:
+    """提取 SPEC 中 §N 到 §(N+1) 之间的文本."""
+    pattern = rf"^#{{1,3}}\s*(§\s*)?{section_num}\s*[\.、]?"
+    sec_m = re.search(pattern, txt, re.MULTILINE)
+    if not sec_m:
+        return None
+    rest = txt[sec_m.end() :]
+    next_pattern = rf"^#{{1,3}}\s*(§\s*)?{section_num + 1}"
+    next_m = re.search(next_pattern, rest, re.MULTILINE)
+    return rest[: next_m.start()] if next_m else rest
+
+
+def _resolve_constraints(mode: str | None) -> Any:
+    """把 constraints_mode 字符串转为 BacktestConstraints 实例."""
+    if mode is None:
+        return None
+    try:
+        from quant_core.data.rqalpha_bridge import BacktestConstraints
+
+        factory = getattr(BacktestConstraints, mode, None)
+        if factory and callable(factory):
+            return factory()
+    except ImportError:
+        pass
+    return None
+
+
+def _compute_metrics(result: BacktestResult) -> dict[str, Any]:
+    """从 BacktestResult 提取扩展指标."""
+    metrics: dict[str, Any] = {}
+    try:
+        nav_summary = result.nav.summary()
+        metrics.update(nav_summary)
+    except Exception:  # noqa: BLE001
+        pass
+    metrics["trades_count"] = len(result.trades)
+    metrics["portfolio_rows"] = len(result.portfolio)
+    for k in ("annualized_returns", "total_returns", "turnover"):
+        if k in result.summary:
+            metrics[k] = result.summary[k]
+    return metrics

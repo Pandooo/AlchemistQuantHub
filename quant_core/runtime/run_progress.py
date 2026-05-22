@@ -4,7 +4,10 @@ Web 端 Run 按钮触发的后台 (claude session / pipeline) 通过 checkpoint(
 前端轮询 get_progress() 显示进度条与最新事件.
 
 存储:
-    .data/runs/<run_id>.json   — append-only 事件流 + 状态字段
+    logs/runs/<run_id>.json   — append-only 事件流 + 状态字段
+
+★ 落 logs/ 而不是 .data/: 这是运行态日志, **不持久化**, 不入 git (logs/ 整目录 gitignore),
+不走 OSS 同步. 任何代码不应假定历史 run 一直存在.
 
 run_id 由 start_run() 返回 (md5(label + isoformat + nonce)[:16]); caller 把
 该 id 传给 data/pipeline 各阶段的 checkpoint() 调用, 也传给前端用于轮询.
@@ -27,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-RUNS_DIR = REPO_ROOT / ".data" / "runs"
+RUNS_DIR = REPO_ROOT / "logs" / "runs"
 
 
 def _ensure_dir() -> None:

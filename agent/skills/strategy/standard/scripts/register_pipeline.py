@@ -133,6 +133,12 @@ def main() -> int:
         print(f"✅ 已注册 {entry['strategy_code']} → {REGISTRY_PATH}")
         if not entry["incremental_ready"]:
             print("⚠️  incremental_ready=false (strategy.py 未参数化时间), schedule 字段已跳过")
+        try:
+            from quant_core.strategy.registry import StrategyRegistry
+            catalog_path = StrategyRegistry().rebuild_catalog()
+            print(f"✅ catalog.yaml 已同步 → {catalog_path}")
+        except Exception as exc:
+            print(f"⚠️  catalog 同步失败 (不影响注册): {exc}", file=sys.stderr)
     return 0
 
 

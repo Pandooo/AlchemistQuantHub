@@ -3,14 +3,21 @@
 
 参考 AAQ/skills/product-strategy/scripts/spec_validator.py 范式; 迁移到 AQH spec skill.
 
-校验项:
-  1. 必填章节存在 (§0 来源 / §1 经济逻辑 / §2 参数 / §3 信号定义 / §4 预期 / §5 数据合约 / §6 前视清单)
+★ 编号体系 (2026-05-21 重构):
+  SPEC 模板章节使用**纯整数顶级编号** (无 § 前缀, 无 .X 子嵌套), 引用时写 `SPEC.N`.
+  本脚本同时兼容旧格式 (## §N) 和新格式 (## N. 标题 / ## SPEC.N 标题), 过渡期共存.
+
+校验项 (9 项):
+  1. 必填章节存在 (SPEC.1 来源 / SPEC.2 经济逻辑 / SPEC.3 参数 / SPEC.4 信号 /
+     SPEC.5 数据合约 / SPEC.8 回测预期 / SPEC.9 前视清单)
   2. BaseFactor 8 字段 header 完整 (factor_code/factor_name/author/version/category/market/frequency/description)
   3. 📖 标注完整性 (研报复现模式: 参数表每行需 📖 页码 或 [假设])
-  4. §4.3 中间锚点 (研报复现必填, 至少 3 条 锚点 with 原文页码)
-  5. §5 数据合约引用的 matrix 名能在 MatrixCatalog 找到 (matrix-build 已跑) — 软警告
-  6. §6 前视清单非空, 至少 3 条
+  4. SPEC.8 中间锚点 (研报复现必填, 至少 3 条 锚点 with 原文页码)
+  5. SPEC.5 数据合约引用的 matrix 名能在 MatrixCatalog 找到 — 软警告
+  6. SPEC.9 前视清单非空, 至少 3 条
   7. 来源类型 / 文献ID 一致性 (research_replication 必须有文献ID)
+  8. 架构路径决策 (header 必含 architecture_path; multi_stage 触发 SPEC.7 因子集声明)
+  9. SPEC.7 因子集声明 (factor.py 多 Factor 类 OR origin=matrix_derived → SPEC.7 必填)
 
 用法:
     .venv/bin/python3 agent/skills/factor/spec/scripts/validate_spec.py \\
@@ -29,22 +36,76 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[5]  # agent/skills/factor/<skill>/scripts/x.py → AQH root
 sys.path.insert(0, str(ROOT))
 
-# 复用 scaffold 的 header 提取与校验逻辑 (symlink: agent/plugins/.../construct/scripts → agent/skills/factor/construct/scripts)
+# 复用 scaffold 的 header 提取与校验逻辑
 sys.path.insert(0, str(ROOT / "agent/skills/factor/construct/scripts"))
 from scaffold import REQUIRED_FIELDS, extract_header_fields, validate_fields  # noqa: E402
 
-# 必填章节 (markdown 标题正则, 不区分 #/##/### 级别)
+
+# 新 SPEC 编号 (1-9) ↔ 旧 §N 编号映射 (因合并 + 重排, 非简单偏移):
+# 旧 SPEC 顺序: §0 来源 / §1 经济 / §2 参数 / §3 信号 / §4 回测 / §5 数据合约 / §6 前视
+# 新 SPEC 顺序: 1 来源 / 2 经济 / 3 参数 / 4 信号 / 5 数据合约 / 8 回测 / 9 前视
+_NEW_TO_OLD_NUM = {
+    1: "0",   # 来源
+    2: "1",   # 经济逻辑
+    3: "2",   # 参数词汇表
+    4: "3",   # 信号定义
+    5: "5",   # 数据合约 (编号巧合一致)
+    6: "2.10",  # 数据过滤 mask (旧为 §2 子节)
+    7: "2.7",   # 因子集声明 (旧 §2.7+§2.8 合并)
+    8: "4",   # 回测预期
+    9: "6",   # 前视清单
+}
+
+
+def section_pattern(num: int, title_keywords: str) -> str:
+    """构造兼容新旧编号的章节标题正则.
+
+    匹配:
+      - 新格式: ## 1. 来源 / ### SPEC.1 来源 / ## SPEC.1. 来源
+      - 旧格式: ## §N 来源 (按 _NEW_TO_OLD_NUM 映射, 因合并 + 重排非简单偏移)
+    """
+    old_num = _NEW_TO_OLD_NUM.get(num, str(num))
+    title_re = title_keywords
+    return (
+        rf"^#{{1,3}}\s*"
+        rf"(?:"
+        rf"(?:SPEC\.)?{num}\s*[\.、]?\s*{title_re}"            # 新: SPEC.N 或 N.
+        rf"|"
+        rf"§\s*{re.escape(old_num)}\s*[\.、]?\s*{title_re}"    # 旧: §N (按映射)
+        rf")"
+    )
+
+
+# 必填章节 — 新整数编号 (SPEC.1 ~ SPEC.9, 跳过条件触发的 SPEC.6/7)
 REQUIRED_SECTIONS = [
-    (r"^#{1,3}\s*(§\s*)?0\s*[\.、]?\s*来源", "§0 来源"),
-    (r"^#{1,3}\s*(§\s*)?1\s*[\.、]?\s*经济逻辑", "§1 经济逻辑"),
-    (r"^#{1,3}\s*(§\s*)?2\s*[\.、]?\s*参数", "§2 参数词汇表"),
-    (r"^#{1,3}\s*(§\s*)?3\s*[\.、]?\s*信号定义", "§3 信号定义"),
-    (r"^#{1,3}\s*(§\s*)?4\s*[\.、]?\s*回测", "§4 回测预期"),
-    (r"^#{1,3}\s*(§\s*)?5\s*[\.、]?\s*数据合约", "§5 数据合约"),
-    (r"^#{1,3}\s*(§\s*)?6\s*[\.、]?\s*前视", "§6 前视偏差清单"),
+    (section_pattern(1, "来源"), "SPEC.1 来源"),
+    (section_pattern(2, "经济逻辑"), "SPEC.2 经济逻辑"),
+    (section_pattern(3, "参数"), "SPEC.3 参数词汇表"),
+    (section_pattern(4, "信号定义"), "SPEC.4 信号定义"),
+    (section_pattern(5, "数据合约"), "SPEC.5 数据合约"),
+    (section_pattern(8, "回测"), "SPEC.8 回测区间与预期"),
+    (section_pattern(9, "前视"), "SPEC.9 前视偏差清单"),
 ]
 
-ANCHOR_SECTION = r"^#{1,4}\s*(§\s*)?4\.3\s*"  # §4.3 中间验证锚点
+# 中间验证锚点: 新 SPEC.8 子段 (旧 §4.3); 不强制写为独立 markdown 标题
+ANCHOR_SECTION_PATTERNS = [
+    r"^#{1,4}\s*(?:SPEC\.)?8\s*[\.、]\s*\d+\s*",   # 新: SPEC.8.X 或 8.X (若用户用嵌套)
+    r"^#{1,4}\s*§\s*4\.3\s*",                       # 旧: §4.3
+    r"中间(?:验证)?锚点",                            # 关键词兜底 — 锚点表可能在 SPEC.8 内部
+]
+
+
+def find_section_text(spec_md: str, section_num: int, title_keywords: str) -> tuple[int, int] | None:
+    """定位章节起止位置 [start, end). 返回 None 表示章节不存在."""
+    pat = re.compile(section_pattern(section_num, title_keywords), re.MULTILINE)
+    m_start = pat.search(spec_md)
+    if not m_start:
+        return None
+    # 找下一个同级或上级 markdown 标题 (## 或 #)
+    rest_start = m_start.end()
+    m_end = re.search(r"^#{1,2}\s+", spec_md[rest_start:], re.MULTILINE)
+    end = rest_start + m_end.start() if m_end else len(spec_md)
+    return (m_start.start(), end)
 
 
 def check_sections(spec_md: str) -> list[tuple[str, str]]:
@@ -80,65 +141,56 @@ def check_source_type_consistency(spec_md: str) -> list[tuple[str, str]]:
 
 
 def check_anchor_citations(spec_md: str) -> list[tuple[str, str]]:
-    """参数表 + 公式必须有 📖 页码 或 [假设] 标注 (研报复现模式)."""
+    """SPEC.3 参数表每行必须有 📖 页码 或 [假设] 标注 (研报复现模式)."""
     issues: list[tuple[str, str]] = []
-    # 提取 §2 参数表所在 section
-    sec_re = re.compile(r"^#{1,3}\s*(§\s*)?2\s*[\.、]?\s*参数", re.MULTILINE)
-    m_start = sec_re.search(spec_md)
-    if not m_start:
+    span = find_section_text(spec_md, 3, "参数")
+    if span is None:
         return issues
-    # 截到 §3 之前
-    sec_end_re = re.compile(r"^#{1,3}\s*(§\s*)?3", re.MULTILINE)
-    m_end = sec_end_re.search(spec_md, m_start.end())
-    section_text = spec_md[m_start.start():m_end.start() if m_end else len(spec_md)]
-    # ★ 排除 §2.7+ 子节 (多因子声明 / matrix-derived 声明, 不需要 📖)
-    m27 = re.search(r"^#{1,4}\s*(§\s*)?2\.7", section_text, re.MULTILINE)
-    param_section = section_text[:m27.start()] if m27 else section_text
-    # 找参数表 (| ... | ... |) 行
-    table_rows = re.findall(r"^\|\s*`[^`]+`\s*\|[^\n]+\|[^\n]*$", param_section, re.MULTILINE)
+    section_text = spec_md[span[0]:span[1]]
+    # 找参数表 (| `param` | ... | ... |) 行
+    table_rows = re.findall(r"^\|\s*`[^`]+`\s*\|[^\n]+\|[^\n]*$", section_text, re.MULTILINE)
     rows_without_cite = [r for r in table_rows if "📖" not in r and "[假设]" not in r]
     if rows_without_cite:
-        issues.append(("WARN", f"§2 参数表 {len(rows_without_cite)} 行缺 📖/[假设] 标注 (研报复现模式应每行标)"))
+        issues.append((
+            "WARN",
+            f"SPEC.3 参数表 {len(rows_without_cite)} 行缺 📖/[假设] 标注 (研报复现模式应每行标)",
+        ))
     return issues
 
 
-def check_anchors_43(spec_md: str) -> list[tuple[str, str]]:
-    """§4.3 中间锚点至少 3 条 with 原文页码."""
+def check_anchors_in_spec_8(spec_md: str) -> list[tuple[str, str]]:
+    """SPEC.8 中间锚点至少 3 条 with 原文页码 (find_section_text 已兼容旧 §4)."""
     issues: list[tuple[str, str]] = []
-    sec_re = re.compile(ANCHOR_SECTION, re.MULTILINE)
-    m_start = sec_re.search(spec_md)
-    if not m_start:
-        issues.append(("WARN", "缺 §4.3 中间验证锚点 (研报复现建议补)"))
-        return issues
-    # 截到 §5 之前
-    m_end = re.search(r"^#{1,3}\s*(§\s*)?5", spec_md[m_start.end():], re.MULTILINE)
-    end_pos = m_start.end() + m_end.start() if m_end else len(spec_md)
-    section_text = spec_md[m_start.start():end_pos]
-    # 找锚点行 (|A1|...|p3...| or similar)
+    span = find_section_text(spec_md, 8, "回测")
+    if span is None:
+        return issues  # 章节不存在, check_sections 已记
+    section_text = spec_md[span[0]:span[1]]
     anchors = re.findall(r"^\|\s*\*?\*?A\d+\*?\*?", section_text, re.MULTILINE)
-    if len(anchors) < 3:
-        issues.append(("WARN", f"§4.3 锚点仅 {len(anchors)} 条 (建议 ≥3)"))
+    if len(anchors) == 0:
+        issues.append(("WARN", "SPEC.8 缺中间验证锚点表 (研报复现建议补)"))
+    elif len(anchors) < 3:
+        issues.append(("WARN", f"SPEC.8 中间锚点仅 {len(anchors)} 条 (建议 ≥3)"))
     return issues
 
 
 def check_forward_bias_list(spec_md: str) -> list[tuple[str, str]]:
-    """§6 前视清单至少 3 条."""
+    """SPEC.9 前视清单至少 3 条."""
     issues: list[tuple[str, str]] = []
-    sec_re = re.compile(r"^#{1,3}\s*(§\s*)?6\s*[\.、]?\s*前视", re.MULTILINE)
-    m_start = sec_re.search(spec_md)
-    if not m_start:
+    span = find_section_text(spec_md, 9, "前视")
+    if span is None:
         return issues  # check_sections 已记
-    m_end = re.search(r"^#{1,3}\s*(§\s*)?7", spec_md[m_start.end():], re.MULTILINE)
-    end_pos = m_start.end() + m_end.start() if m_end else len(spec_md)
-    section_text = spec_md[m_start.start():end_pos]
+    section_text = spec_md[span[0]:span[1]]
     items = re.findall(r"^\s*-\s*\[", section_text, re.MULTILINE)
     if len(items) < 3:
-        issues.append(("FAIL", f"§6 前视清单仅 {len(items)} 条 (必填 ≥3)"))
+        issues.append(("FAIL", f"SPEC.9 前视清单仅 {len(items)} 条 (必填 ≥3)"))
     return issues
 
 
 def check_architecture_decision(spec_md: str) -> list[tuple[str, str]]:
-    """§1.3 框架选择: 验证 SPEC header 包含架构路径决策."""
+    """§1.3 框架选择: 验证 SPEC header 包含架构路径决策.
+
+    multi_stage 触发 SPEC.7 因子集声明 (含 matrix_derived 子段).
+    """
     issues: list[tuple[str, str]] = []
     m = re.search(
         r"\*\*架构路径\*\*\s*[:：]\s*`?(multi_stage|single_stage)`?",
@@ -147,24 +199,23 @@ def check_architecture_decision(spec_md: str) -> list[tuple[str, str]]:
     if not m:
         issues.append((
             "WARN",
-            "SPEC header 缺 '架构路径' 字段 (应由 §1.3 框架选择填写: single_stage / multi_stage)"
+            "SPEC header 缺 '架构路径' 字段 (应由 §1.3 框架选择填写: single_stage / multi_stage)",
         ))
         return issues
 
     arch = m.group(1)
     if arch == "multi_stage":
-        if not re.search(r"^#{1,3}\s*(§\s*)?2\.7", spec_md, flags=re.MULTILINE):
-            issues.append(("FAIL", "架构路径 = multi_stage 但缺 §2.7 多因子声明"))
-        if not re.search(r"^#{1,3}\s*(§\s*)?2\.8", spec_md, flags=re.MULTILINE):
-            issues.append(("FAIL", "架构路径 = multi_stage 但缺 §2.8 matrix-derived 因子声明"))
+        if find_section_text(spec_md, 7, "因子集") is None and \
+           not re.search(r"^#{1,3}\s*§\s*2\.[78]", spec_md, flags=re.MULTILINE):
+            issues.append(("FAIL", "架构路径 = multi_stage 但缺 SPEC.7 因子集声明 (含 matrix_derived 子段)"))
     return issues
 
 
-def check_matrix_derived_declaration(spec_md: str, spec_path: Path) -> list[tuple[str, str]]:
-    """v2: §2.8 matrix-derived 因子声明条件触发校验.
+def check_factor_set_declaration(spec_md: str, spec_path: Path) -> list[tuple[str, str]]:
+    """SPEC.7 因子集声明 (合并旧 §2.7 多因子 + §2.8 matrix_derived) 条件触发校验.
 
-    触发: factor.py 中存在 origin='matrix_derived' 的 Factor 类 →
-    强制 SPEC 必须有 §2.8 + 每个 matrix_derived 因子在 §2.8 中列出.
+    触发: factor.py 内 ≥ 2 个 Factor 类 OR 存在 origin='matrix_derived' 类
+    要求: SPEC.7 必填 + 每个 Factor 类在 SPEC.7 列出 + matrix_derived 类必须声明
     """
     issues: list[tuple[str, str]] = []
     # 找 factor.py (same dir / exploration/)
@@ -177,15 +228,14 @@ def check_matrix_derived_declaration(spec_md: str, spec_path: Path) -> list[tupl
         return []  # 无 factor.py, 不触发
 
     factor_src = factor_py.read_text(encoding="utf-8")
-    # AST 扫 matrix_derived 类
     try:
         import ast
         tree = ast.parse(factor_src)
     except SyntaxError:
-        issues.append(("WARN", f"factor.py 解析失败, 跳过 §2.8 校验"))
+        issues.append(("WARN", "factor.py 解析失败, 跳过 SPEC.7 校验"))
         return issues
 
-    matrix_derived_codes: list[str] = []
+    factor_classes: list[tuple[str, str]] = []  # [(factor_code, origin)]
     for node in ast.walk(tree):
         if not isinstance(node, ast.ClassDef):
             continue
@@ -201,39 +251,46 @@ def check_matrix_derived_declaration(spec_md: str, spec_path: Path) -> list[tupl
                     origin_val = stmt.value.value
                 elif stmt.targets[0].id == "factor_code":
                     factor_code_val = stmt.value.value
-        if origin_val == "matrix_derived" and factor_code_val:
-            matrix_derived_codes.append(factor_code_val)
+        if factor_code_val:
+            factor_classes.append((factor_code_val, origin_val or ""))
 
-    if not matrix_derived_codes:
-        return []  # 无 matrix_derived 类, 不触发
+    multi_factor = len(factor_classes) >= 2
+    matrix_derived_codes = [fc for fc, ori in factor_classes if ori == "matrix_derived"]
 
-    # 触发: 检查 SPEC §2.8 存在
-    has_section_28 = bool(re.search(r"^#{1,3}\s*(§\s*)?2\.8", spec_md, flags=re.MULTILINE))
-    if not has_section_28:
+    if not (multi_factor or matrix_derived_codes):
+        return []  # 单 Factor 类且非 matrix_derived, 不触发
+
+    # 触发: 检查 SPEC.7 存在
+    has_spec_7 = (find_section_text(spec_md, 7, "因子集") is not None) or \
+                 bool(re.search(r"^#{1,3}\s*§\s*2\.[78]", spec_md, flags=re.MULTILINE))
+    if not has_spec_7:
+        trigger_reason = []
+        if multi_factor:
+            trigger_reason.append(f"{len(factor_classes)} 个 Factor 类")
+        if matrix_derived_codes:
+            trigger_reason.append(f"{len(matrix_derived_codes)} 个 matrix_derived")
         issues.append((
             "FAIL",
-            f"factor.py 含 {len(matrix_derived_codes)} 个 origin='matrix_derived' 类 "
-            f"({matrix_derived_codes[:3]}{'...' if len(matrix_derived_codes) > 3 else ''}), "
-            f"必须在 SPEC §2.8 声明 (参 templates/matrix_derived_declaration.md)"
+            f"factor.py 触发 SPEC.7 因子集声明 ({', '.join(trigger_reason)}), 但 SPEC 未声明 SPEC.7. "
+            f"参 templates/multi_factor_declaration.md + templates/matrix_derived_declaration.md",
         ))
         return issues
 
-    # 检查每个 matrix_derived factor_code 是否在 §2.8 中列出
-    # 简化: 在 SPEC 全文中查 factor_code (大写)
-    missing = [c for c in matrix_derived_codes if c not in spec_md]
+    # 检查每个 factor_code 是否在 SPEC.7 中列出
+    missing = [fc for fc, _ in factor_classes if fc not in spec_md]
     if missing:
         issues.append((
             "FAIL",
-            f"§2.8 中缺以下 matrix_derived 因子声明: {missing[:5]}"
-            f"{'...' if len(missing) > 5 else ''}"
+            f"SPEC.7 中缺以下 factor_code 声明: {missing[:5]}{'...' if len(missing) > 5 else ''}",
         ))
     return issues
 
 
 def check_spec_dates(spec_md: str) -> list[tuple[str, str]]:
-    """SPEC §2 存在时, 检查 start/end 日期能否被机器解析 (FAIL if both missing)."""
+    """SPEC.3 / SPEC.8 存在时, 检查 start/end 日期能否被机器解析 (FAIL if both missing)."""
     issues: list[tuple[str, str]] = []
-    if not re.search(r"^#{1,3}\s*(§\s*)?2\s*[\.、]?\s*参数", spec_md, re.MULTILINE):
+    if find_section_text(spec_md, 3, "参数") is None and \
+       find_section_text(spec_md, 8, "回测") is None:
         return issues
 
     def _find(keys: list[str]) -> str | None:
@@ -264,7 +321,7 @@ def check_spec_dates(spec_md: str) -> list[tuple[str, str]]:
 
 
 def check_matrix_references(spec_md: str) -> list[tuple[str, str]]:
-    """§5 数据合约引用的 matrix 名能在 MatrixCatalog 找到 (软警告)."""
+    """SPEC.5 数据合约引用的 matrix 名能在 MatrixCatalog 找到 (软警告)."""
     issues: list[tuple[str, str]] = []
     try:
         from quant_core.data.adapter import MatrixCatalog
@@ -276,12 +333,15 @@ def check_matrix_references(spec_md: str) -> list[tuple[str, str]]:
         issues.append(("WARN", f"MatrixCatalog 不可用, 跳过 matrix 引用校验: {e}"))
         return issues
 
-    # 提取 §5 中所有 matrix 名 (形如 `gogoal_cn_eq_...` 等)
     matrix_pattern = re.compile(r"`(gild|gogoal|ricequant|wind|ifind|mysteel|manual)_[a-z0-9_]+`")
     refs = set(m.group(0).strip("`") for m in matrix_pattern.finditer(spec_md))
     missing = refs - existing
     if missing:
-        issues.append(("WARN", f"§5 引用 {len(missing)} 个 matrix 不在 catalog (matrix-build 未跑): {sorted(missing)[:3]}{'...' if len(missing) > 3 else ''}"))
+        issues.append((
+            "WARN",
+            f"SPEC.5 引用 {len(missing)} 个 matrix 不在 catalog (matrix-build 未跑): "
+            f"{sorted(missing)[:3]}{'...' if len(missing) > 3 else ''}",
+        ))
     return issues
 
 
@@ -299,19 +359,20 @@ def main() -> None:
         sys.exit(1)
 
     spec_md = spec_path.read_text(encoding="utf-8")
-    print(f"=== validate_spec — {spec_path.relative_to(ROOT) if spec_path.is_relative_to(ROOT) else spec_path} ===")
+    rel_path = spec_path.relative_to(ROOT) if spec_path.is_relative_to(ROOT) else spec_path
+    print(f"=== validate_spec — {rel_path} ===")
 
     all_issues: list[tuple[str, str]] = []
     all_issues.extend(check_sections(spec_md))
     all_issues.extend(check_header(spec_md))
     all_issues.extend(check_source_type_consistency(spec_md))
     all_issues.extend(check_anchor_citations(spec_md))
-    all_issues.extend(check_anchors_43(spec_md))
+    all_issues.extend(check_anchors_in_spec_8(spec_md))
     all_issues.extend(check_forward_bias_list(spec_md))
     all_issues.extend(check_spec_dates(spec_md))
     all_issues.extend(check_matrix_references(spec_md))
     all_issues.extend(check_architecture_decision(spec_md))
-    all_issues.extend(check_matrix_derived_declaration(spec_md, spec_path))
+    all_issues.extend(check_factor_set_declaration(spec_md, spec_path))
 
     fails = [i for i in all_issues if i[0] == "FAIL"]
     warns = [i for i in all_issues if i[0] == "WARN"]

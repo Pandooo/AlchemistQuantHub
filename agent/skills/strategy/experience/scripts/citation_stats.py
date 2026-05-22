@@ -8,21 +8,22 @@ from __future__ import annotations
 
 import json
 from collections import Counter, defaultdict
-from pathlib import Path
 
-
-ROOT = Path(__file__).resolve().parents[3]
-CITATIONS_PATH = ROOT / ".experience" / "citations.jsonl"
+from quant_core.experience import CitationLogger
 
 
 def load_citations() -> list[dict]:
-    if not CITATIONS_PATH.exists():
+    logger = CitationLogger()
+    if not logger.path.exists():
         return []
     records = []
-    for line in CITATIONS_PATH.read_text(encoding="utf-8").splitlines():
+    for line in logger.path.read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if line:
-            records.append(json.loads(line))
+            try:
+                records.append(json.loads(line))
+            except json.JSONDecodeError:
+                continue
     return records
 
 
@@ -32,7 +33,6 @@ def main() -> int:
         print("暂无引用记录。")
         return 0
 
-    # 按 entry 聚合
     entry_counts: Counter[str] = Counter()
     entry_tags: dict[str, str] = {}
     entry_phases: dict[str, list[str]] = defaultdict(list)
@@ -43,9 +43,10 @@ def main() -> int:
         entry_counts[key] += 1
         entry_tags[key] = r.get("tag", key)
         entry_phases[key].append(r.get("phase", "?"))
-        entry_strategies[key].add(r.get("cited_by_strategy", "?"))
+        entry_strategies[key].add(
+            r.get("cited_by_strategy") or r.get("cited_by_factor", "?")
+        )
 
-    # 排序输出
     print(f"=== 经验引用统计 ({len(records)} 条记录, {len(entry_counts)} 个条目) ===\n")
 
     promotion_candidates: list[str] = []

@@ -1,12 +1,12 @@
 ---
 name: backtest
-description: 策略回测工具. 走 RQAlphaPlusRunner 跑 strategy.py 所有 Strategy 类 → rounds/r{N}/strategies/{STRATEGY_CODE}/ 标准产物. 触发词：/auto-strategy:backtest、回测、跑策略
+description: 策略回测工具. 走 StrategyRunner 跑 strategy.py 所有 Strategy 类 → rounds/r{N}/strategies/{STRATEGY_CODE}/ 标准产物. 触发词：/auto-strategy:backtest、回测、跑策略
 argument-hint: [strategy_name] [--round rN]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 # ── 流程编排 (详见 /auto-strategy:strategy) ──
 phase: 3
 depends-on:
-  - "construct 已产出 strategy.py + run.py + rounds/r{N}/CONSTRUCT_LOG.md (CP1-3 PASS)"
+  - "construct 已产出 strategy.py + rounds/r{N}/CONSTRUCT_LOG.md (CP1-3 PASS)"
 produces:
   - "strategy/research/{user}/{cat}/{name}/rounds/r{N}/strategies/{STRATEGY_CODE}/  ← 单策略产物"
   - "strategy/research/{user}/{cat}/{name}/rounds/r{N}/BACKTEST_REPORT.md  ← round 顶层汇总"
@@ -18,11 +18,8 @@ skip-allowed: false
 
 > **流程位置**: Phase 3 — 上一步: `/auto-strategy:construct` | 下一步: 条件路由 (§5)
 > **交互模式**: 全自动单 Phase 流水线, 仅在 ASK 触发点中断.
-
-> **★ 单 Phase 设计** (与 factor.backtest 双 Phase 对照):
 >
-> - **factor.backtest**: Phase A 因子值 (硬) + Phase B 策略复现 (可选) — 因子是中间量, 需要配套策略评估
-> - **strategy.backtest**: 单 Phase, **策略本身就是输出** — RQAlphaPlusRunner 跑 strategy.py 所有 Strategy 类直接产 NAV / portfolio / trades / summary, 无中间评估层
+> - **strategy.backtest**: **策略本身就是输出** — StrategyRunner 跑 strategy.py 所有 Strategy 类 (SPEC 解析 → prepare() → RQAlphaPlusRunner) 直接产 NAV / portfolio / trades / summary, 无中间评估层
 >
 > **隔离原则**: 多策略类各自一个 `strategies/{STRATEGY_CODE}/` 隔离目录, 互不污染, 可单独重跑.
 
@@ -34,17 +31,17 @@ skip-allowed: false
 
 | API | 模块 | 用途 | 本 skill 落点 |
 |---|---|---|---|
-| `RQAlphaPlusRunner` | `quant_core.strategy` | 跑 strategy.py 单个 Strategy 类 → `BacktestResult` | `scripts/run_backtest.py` 调用 |
-| `BacktestResult` | `quant_core.strategy` | 回测产物 (nav / portfolio / summary / positions / trades / raw) | 产物落盘的源 |
+| `StrategyRunner` | `quant_core.strategy` | 策略编排调度器: 解析 SPEC → prepare() → 委托 RQAlphaPlusRunner → 包装 StrategyResult | `scripts/run_backtest.py` 主入口 |
+| `StrategyResult` | `quant_core.strategy` | 回测产物包装 (BacktestResult + metrics + run_id), 代理 .nav / .portfolio / .trades / .positions / .summary | 产物落盘的源 |
 | `BacktestConstraints` | `quant_core.strategy` (re-export from `data.rqalpha_bridge`) | 回测约束 (price_limit / suspension / ...) | SPEC §6 透传, 跟 construct CP3 一致 |
-| `NavFrame` | `quant_core.strategy` | 净值序列 + 派生指标 (sharpe / maxdd / calmar) | `BacktestResult.nav` |
+| `NavFrame` | `quant_core.strategy` | 净值序列 + 派生指标 (sharpe / maxdd / calmar) | `StrategyResult.nav` |
 | `common.parallel.pstarmap` | `common.parallel` | 多策略并行 (自动检测 free-threaded / 进程池) | `run_backtest.py` 多 Strategy 并行 |
 | `scripts/sanity_check.py` | (本 skill) | 业务嗅探 (sharpe/calmar/年化/maxdd/turnover 阈值 + 单日跳变) | 写入 BACKTEST_REPORT 末段 |
 
 **铁律**:
-- ❌ 严禁在 `rounds/r{N}/` 内写 `pre_backtest.py` / `post_backtest.py` 等中间脚本 — 策略代码 `strategy.py` + `run.py` 已经够了, RQAlphaPlusRunner 直接产标准产物
-- ❌ 严禁手写 matplotlib 跑订单撮合 / 自算 NAV — 走 RQAlphaPlusRunner 即可
-- ❌ 严禁修改 SPEC §4 区间凭直觉跑 — 唯一合法来源是 SPEC.md
+- ❌ 严禁在 `rounds/r{N}/` 内写 `pre_backtest.py` / `post_backtest.py` 等中间脚本 — `strategy.py` 已经够了, StrategyRunner 编排 prepare() + RQAlphaPlusRunner 直接产标准产物
+- ❌ 严禁手写 matplotlib 跑订单撮合 / 自算 NAV — 走 StrategyRunner 即可
+- ❌ 严禁修改 SPEC §4 区间凭直觉跑 — 唯一合法来源是 SPEC.md (StrategyRunner 自动解析)
 
 ---
 
@@ -53,7 +50,7 @@ skip-allowed: false
 ### §1.1 前置条件
 
 - `strategy/research/{user}/{cat}/{name}/SPEC.md` 存在 + 通过 `validate_spec.py` / `post_spec_check.py`
-- `exploration/strategy.py` + `exploration/run.py` 存在 + 通过 `/auto-strategy:construct` (CP1-3 全 PASS)
+- `exploration/strategy.py` 存在 + 通过 `/auto-strategy:construct` (CP1-3 全 PASS)
 - `rounds/r{N}/CONSTRUCT_LOG.md` 存在 + 总体 PASS
 
 ### §1.2 轮次复用 (沿用 construct 创建的 r{N})
@@ -82,11 +79,11 @@ backtest **不创建新轮次**, 直接复用 construct 在 `rounds/r{N}/` 已�
 ### §1.3 回测区间对齐 (不可跳过)
 
 1. Read SPEC.md §4 "回测区间与预期", 提取起止日期 + 初始资金 + benchmark
-2. 验证 `exploration/run.py` 的 `main()` 默认参数与 SPEC §4 一致
+2. StrategyRunner 从 SPEC.md 自动解析 §4/§5/§6 参数 (无需手动提取)
 3. 验证可用 matrix 数据覆盖 SPEC 区间 (允许预热略晚, 不得早于或缩短)
 4. 不一致 → **停止**, AskUserQuestion 报告偏差
 
-> **禁止凭臆想设定回测区间** — 唯一合法来源是 SPEC.md §4. run.py main() 已从 SPEC scaffold 渲染, 不应手动改默认值.
+> **禁止凭臆想设定回测区间** — 唯一合法来源是 SPEC.md §4. StrategyRunner 自动从 SPEC 解析参数.
 
 ---
 
@@ -118,51 +115,47 @@ rounds/r{N}/
 └── BACKTEST_REPORT.md              ★ round 顶层汇总
 ```
 
-**RQAlphaPlusRunner 调度** (每个 Strategy 类独立跑一次):
+**StrategyRunner 调度** (每个 Strategy 类独立跑一次):
 
 ```python
-from quant_core.strategy import RQAlphaPlusRunner
-import importlib.util
+from quant_core.strategy import StrategyRunner
+from quant_core.strategy.registry import load_strategy_classes
 
 # 加载 strategy.py 所有 StrategyBase 子类
 strategy_classes = load_strategy_classes("exploration/strategy.py")
-# → [(Strategy, MainStrategyClass), (VariantA, VariantAClass), ...]
+# → [Strategy, VariantA, VariantB, ...]  (Strategy 排首位)
 
-runner = RQAlphaPlusRunner()
-for strategy_code, strategy_cls in strategy_classes:
+runner = StrategyRunner()
+for strategy_cls in strategy_classes:
     strat_dir = round_dir / "strategies" / strategy_cls.strategy_code
     strat_dir.mkdir(parents=True, exist_ok=True)
-    result = runner.run(
-        strategy_cls(),
-        start_date=SPEC_START, end_date=SPEC_END,
-        initial_cash=SPEC_INITIAL_CASH,
-        benchmark=SPEC_BENCHMARK,
-        universe=SPEC_UNIVERSE,
-        constraints=SPEC_CONSTRAINTS,           # SPEC §6 目标模式
-        commission_multiplier=1.0,
-    )
+    # StrategyRunner 自动: 解析 SPEC → prepare() → RQAlphaPlusRunner → StrategyResult
+    result = runner.run(strategy_cls, spec_md_path=spec_path)
     save_strategy_artifacts(result, strat_dir)   # nav.csv / portfolio.parquet / trades.csv / ...
     run_sanity_check(result, strat_dir)          # 写入 BACKTEST_REPORT 末段
 ```
 
 ### §2.2 多策略并行
 
-多 Strategy 类时 (SPEC §2.10 声明子策略), 各 Strategy 计算彼此独立, **必须**并行:
+多 Strategy 类时 (SPEC.8 声明子策略), 各 Strategy 计算彼此独立, **必须**并行:
 
 ```python
-from common.parallel import pstarmap
+from quant_core.strategy import StrategyRunner
+from quant_core.strategy.registry import load_strategy_classes
 
-def run_single_strategy(strategy_cls, round_dir, run_kwargs):
+runner = StrategyRunner()
+
+def run_single_strategy(strategy_cls, round_dir, runner, spec_path):
     """单个 Strategy 类的完整 backtest 流水线."""
     strat_dir = round_dir / "strategies" / strategy_cls.strategy_code
     strat_dir.mkdir(parents=True, exist_ok=True)
-    result = RQAlphaPlusRunner().run(strategy_cls(), **run_kwargs)
+    result = runner.run(strategy_cls, spec_md_path=spec_path)
     save_strategy_artifacts(result, strat_dir)
     run_sanity_check(result, strat_dir)
     return strategy_cls.strategy_code, result.summary
 
-results = pstarmap(run_single_strategy,
-                    [(cls, round_dir, run_kwargs) for _, cls in strategy_classes])
+for cls in strategy_classes:
+    run_single_strategy(cls, round_dir, runner, spec_path)
 ```
 
 > `common.parallel` 自动检测 GIL 状态 (free-threaded Python 走线程 / 标准 Python 走进程), 单任务零开销. 函数必须模块级 (非 lambda/闭包) — pickle 序列化要求.
@@ -197,12 +190,12 @@ results = pstarmap(run_single_strategy,
 
 ```python
 from quant_core.strategy import (
-    RQAlphaPlusRunner,
-    BacktestResult,
+    StrategyRunner,
+    StrategyResult,
     BacktestConstraints,
     NavFrame,
 )
-from common.parallel import pstarmap
+from quant_core.strategy.registry import load_strategy_classes
 ```
 
 ### §2.5 业务嗅探 (写入 BACKTEST_REPORT.md 末段)
@@ -212,7 +205,7 @@ from common.parallel import pstarmap
 ```python
 from agent.skills.strategy.backtest.scripts.sanity_check import run_all_checks, render_markdown_section
 
-report = run_all_checks(result)  # 接 BacktestResult 整个对象
+report = run_all_checks(result)  # 接 StrategyResult (代理 BacktestResult 接口)
 
 # 写入 strategies/{STRATEGY_CODE}/BACKTEST_REPORT.md 末段
 report_md += render_markdown_section(report)
@@ -248,6 +241,27 @@ if report["has_suspect"]:
 
 ---
 
+## §2.A 策略交付门控 (量级异常检测)
+
+> backtest 完成后、生成 BACKTEST_REPORT 之前, 强制做量级异常检测.
+> 目的: 抓 PIT bug / universe 缺失 / 基准错位等灾难级问题, **不约束数据源差异导致的正常偏移**.
+
+| 指标 | 通过条件 | 说明 |
+|------|---------|------|
+| 年化收益 | 与原文同数量级 (不差 10x) | 量级断崖 (e.g. 4% vs 18%) = 必有 bug |
+| 最大回撤 | 不超原文 3x | 量级断崖 (e.g. -49% vs -17%) = 必有 bug |
+| 实际调仓期 | > 理论期 × 80% | 偏低 = universe / pool 大量为空 |
+
+**不约束**: IR 精确值 / 跟踪误差 / 换手率范围 / 分层形状 (这些是数据源差异导致正常偏移, 不抓)
+
+**门控判定**:
+- 全部通过 → 正常生成 BACKTEST_REPORT.md, 进入 §3 顶层汇总
+- 任一 FAIL → `AskUserQuestion` 报告异常指标 + 可能原因 (PIT 消费? 基准缺失? universe 不稳定?), 等用户决策是否继续
+
+> **与 §2.5 业务嗅探的关系**: §2.5 抓"好得离谱"的间接信号 (sharpe > 5 / maxdd 不合理小 等); §2.A 抓"量级断崖"的对锚点偏差 (实测 vs SPEC.9 锚点同数量级与否). 二者正交并行.
+
+---
+
 ## §3 round 顶层汇总 (rounds/r{N}/BACKTEST_REPORT.md)
 
 backtest 完成后生成顶层报告 (类似 factor.backtest §4 但单 Phase):
@@ -260,8 +274,8 @@ rounds/r{N}/BACKTEST_REPORT.md
 ├── §2 各策略详细结果
 │   - 每个 Strategy 单独子节, 链接到 strategies/{STRATEGY_CODE}/BACKTEST_REPORT.md
 ├── §3 原文锚点对比 (来源类型 = research_replication 时)
-│   - SPEC §4.3 中间锚点 vs 实际 NAV / 分年度指标
-│   - SPEC §4 预期区间 vs 实际指标
+│   - SPEC.9 中间锚点 中间锚点 vs 实际 NAV / 分年度指标
+│   - SPEC.9 预期区间 vs 实际指标
 │   - 偏差汇总 → /auto-strategy:align(full) 时使用
 └── §4 下一步
     - SUSPECT 触发 → 修代码 / 排查 quant_core / 显式覆盖
@@ -275,10 +289,10 @@ rounds/r{N}/BACKTEST_REPORT.md
 
 | 触发条件 | 行为 |
 |---|---|
-| 回测区间与 SPEC §4 不一致 | 停止, 报告偏差 |
+| 回测区间与 SPEC.9 不一致 | 停止, 报告偏差 |
 | 某 Strategy 全程零交易 / portfolio_rows = 0 | 停止, 排查 handle_bar 逻辑或 universe |
 | 业务嗅探 SUSPECT | 写入 BACKTEST_REPORT, 阻 standard |
-| 与 SPEC §4 预期反向 (e.g. 预期年化 +15%, 实际 -10%) | 停止 (策略写反), 排查代码方向 (SPEC §3.X 代码方向声明) |
+| 与 SPEC.9 预期反向 (e.g. 预期年化 +15%, 实际 -10%) | 停止 (策略写反), 排查代码方向 (SPEC.4 代码方向 代码方向声明) |
 | 单日 NAV 跳变 > 20% | 报告异常 + 排查 (数据穿越 / 撮合 bug / 涨跌停未限) |
 | 多策略中部分失败 | 单独失败的策略报告 + 让其他继续 vs 全部回滚 |
 | 当前 r{N} 已有 strategies/ 产物 | 覆盖当前 r{N} vs 新建 r{N+1} (回 construct) |
@@ -305,7 +319,7 @@ backtest 完成后:
 
 | 工具 | 用途 |
 |---|---|
-| `scripts/run_backtest.py` | ★ 主入口 (加载 strategy.py 所有 Strategy 类 → 并行调 RQAlphaPlusRunner → 落 strategies/) |
+| `scripts/run_backtest.py` | ★ 主入口 (加载 strategy.py 所有 Strategy 类 → 调 StrategyRunner → 落 strategies/) |
 | `scripts/sanity_check.py` | 业务嗅探 (5 函数 + 7 阈值, 写入 BACKTEST_REPORT 末段) |
 | `scripts/generate_report.py` | 顶层 BACKTEST_REPORT.md 生成 (汇集各策略子节 + 原文锚点对比) |
 
@@ -313,4 +327,4 @@ backtest 完成后:
 > 数据文件格式: `references/data_format.md`
 > 报告内容规范: `references/report_template.md`
 >
-> **设计**: 不在 rounds/r{N}/ 写 pre_backtest.py / post_backtest.py 等中间脚本. 策略代码 (`strategy.py` + `run.py`) 已是 construct 阶段交付物, backtest 直接调 `RQAlphaPlusRunner` 跑通即可, 无需二次脚手架.
+> **设计**: 不在 rounds/r{N}/ 写 pre_backtest.py / post_backtest.py 等中间脚本. 策略代码 (`strategy.py`) 已是 construct 阶段交付物, backtest 直接调 `StrategyRunner` (编排 SPEC 解析 + prepare() + RQAlphaPlusRunner) 跑通即可, 无需二次脚手架.
