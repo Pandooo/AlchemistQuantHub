@@ -144,13 +144,29 @@ rqdatac.options.get_contracts(
 
 ## 4. 项目标准代码 ↔ 米筐 order_book_id
 
-转换函数在 `scripts/rq_fetcher.py`:
+**正式 API (回测 / 策略 / quant_core 业务代码用)** — 在 `quant_core.data.rqalpha_bridge`:
 
 ```python
-from rq_fetcher import normalize_code, to_rq_code
+from quant_core.data.rqalpha_bridge import to_obid, to_std_code, to_obids
 
-to_rq_code('600519.SH')    # → '600519.XSHG'
-to_rq_code('000001.SZ')    # → '000001.XSHE'
+to_obid('600519.SH')          # → '600519.XSHG'
+to_obid('000001.SZ')          # → '000001.XSHE'
+to_obid('000001')             # → '000001.XSHE' (纯数字 secucode 也能识别)
+to_obid('IF2401')             # → 'IF2401' (期货不变)
+to_std_code('600519.XSHG')    # → '600519.SH'
+to_obids(['000001.SZ', '600519.SH'])  # → ['000001.XSHE', '600519.XSHG']
+```
+
+优先调 `rqdatac.id_convert` (官方 SDK, 含 instrument cache); rqdatac 未 init 时降级到本地纯字符串规则.
+
+> `RQAlphaPlusRunner.run()` 已在前置位自动转换 `universe / benchmark / init_positions`, 策略代码无需手工调 `to_obid`.
+
+**skill 局部 API (取数管线 normalize secucode 列用)** — 在 `scripts/rq_fetcher.py`:
+
+```python
+from rq_fetcher import normalize_code, to_rq_code  # 仅 skill 内部使用
+
+to_rq_code('600519.SH')        # → '600519.XSHG'
 normalize_code('600519.XSHG')  # → '600519.SH'
 ```
 
