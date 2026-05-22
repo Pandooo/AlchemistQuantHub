@@ -39,7 +39,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Iterable
 
 
 @dataclass(frozen=True)
@@ -126,6 +126,41 @@ class StrategyBase:
             description=cls.description,
             origin=cls.origin,
         )
+
+    # ---- 通用工具 (兼容性兜底, 不感知数据层) -----------------------
+    @staticmethod
+    def filter_tradable(symbols: Iterable[str]) -> list[str]:
+        """将策略 selected 列表标准化为 "rqalpha 当下可交易的 obid 列表".
+
+        做两件事 (避免策略代码再写 try/except 包 order_target_percent):
+        1. **代码标准化** — 项目 ``.SZ/.SH`` / 纯数字 secucode → rqalpha ``.XSHE/.XSHG``
+           (复用 ``quant_core.data.rqalpha_bridge.to_obid``, 优先 ``rqdatac.id_convert``)
+        2. **可交易筛选** — 调 ``rqalpha.apis.instruments(obid)``, ``None`` 即过滤掉
+
+        典型用法 (handle_bar 内):
+            selected = self.filter_tradable(selected)
+            if not selected:
+                return
+            w = 1.0 / len(selected)
+            for obid in selected:
+                order_target_percent(obid, w)
+
+        排除原因 (常见):
+        - secucode 在财务/股本 matrix 有数据但在行情 matrix (close) 无列
+        - 早于回测 calendar 起点退市 / 长期停牌 / 数据缺口
+
+        必须在 rqalpha 执行阶段 (before_trading / handle_bar 等) 调用 — 依赖 Environment.
+        """
+        from rqalpha.apis import instruments as _instruments  # type: ignore
+
+        from quant_core.data.rqalpha_bridge.field_mapping import to_obid
+
+        out: list[str] = []
+        for s in symbols:
+            obid = to_obid(s)
+            if obid and _instruments(obid) is not None:
+                out.append(obid)
+        return out
 
     # ---- 便捷入口 --------------------------------------------------
     def run(self, **kwargs):

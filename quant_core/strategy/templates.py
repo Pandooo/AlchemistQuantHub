@@ -81,6 +81,19 @@ class Strategy(StrategyBase):
 
         ★ 禁用 MatrixAdapter / pd.read_parquet — 历史窗口走 history_bars,
           prepare 预存的 panel 走 self._xxx.loc[context.now] 截面切片.
+
+        ★ universe 对齐 — 下单前一律走 self.filter_tradable(selected):
+          - 自动 .SZ/.SH → .XSHE/.XSHG (rqalpha order_book_id)
+          - 自动剔除 MatrixDataSource 行情 matrix 无列的标的 (退市/数据缺口)
+          省去对 order_target_percent 套 try/except 的兼容性补丁.
+
+          例:
+            selected = self.filter_tradable(selected)
+            if not selected:
+                return
+            w = 1.0 / len(selected)
+            for obid in selected:
+                order_target_percent(obid, w)
         """
         # TODO: implement signal computation + order execution
         pass

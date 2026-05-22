@@ -52,8 +52,13 @@ def default_listed_date_mapping() -> dict[str, Any]:
 
 # ---- secucode ↔ rqalpha order_book_id (A 股交易所规则) ------------------
 def secucode_to_obid(secucode: str, instrument_type: str = "CS") -> str:
-    """secucode (纯数字) → rqalpha order_book_id (含 .XSHE/.XSHG/.XBEI)."""
+    """secucode (纯数字 / 000001.SZ) → rqalpha order_book_id (含 .XSHE/.XSHG/.XBEI)."""
     if "." in secucode:
+        parts = secucode.rsplit(".", 1)
+        suffix = parts[1]
+        _suffix_map = {"SZ": "XSHE", "SH": "XSHG", "BJ": "BJSE"}
+        if suffix in _suffix_map:
+            return f"{parts[0]}.{_suffix_map[suffix]}"
         return secucode
     s = str(secucode).zfill(6)
     if instrument_type == "INDX":
@@ -72,6 +77,18 @@ def secucode_to_obid(secucode: str, instrument_type: str = "CS") -> str:
 
 def obid_to_secucode(order_book_id: str) -> str:
     return order_book_id.split(".")[0]
+
+
+def obid_to_matrix_col(order_book_id: str) -> str:
+    """rqalpha obid (000001.XSHE) → matrix 列名 (000001.SZ)."""
+    if "." not in order_book_id:
+        return order_book_id
+    parts = order_book_id.rsplit(".", 1)
+    _rq_to_std = {"XSHE": "SZ", "XSHG": "SH", "BJSE": "BJ", "XBEI": "BJ"}
+    suffix = _rq_to_std.get(parts[1])
+    if suffix:
+        return f"{parts[0]}.{suffix}"
+    return order_book_id
 
 
 # ---- 项目标准代码 ↔ rqalpha order_book_id (双向, 任意格式入口) ------------
