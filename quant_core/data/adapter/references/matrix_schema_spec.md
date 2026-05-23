@@ -93,7 +93,7 @@ matrix_schema:
 | 数据集 | ann_date_col | biz_date_col | symbol_col | ann==biz |
 |-------|-------------|-------------|-----------|---------|
 | cn_cs_quote_1d | date | date | secu_code | yes |
-| cn_cs_fin/{is,bs,cf}/MRQ | info_date | quarter (→enddate) | secu_code | no |
+| cn_cs_fin/{is,bs,cf}/ALL | info_date | quarter (→enddate) | secu_code | no |
 | cn_cs_adj_factor | announcement_date | ex_end_date | secu_code | no |
 | cn_cs_consensus_indicator | date | fiscal_year | secu_code | no (year) |
 | cn_cs_industry_sws | — | — | secu_code | OV |

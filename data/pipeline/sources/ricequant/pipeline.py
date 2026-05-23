@@ -44,7 +44,7 @@ class RqPipeline:
     用法:
         pipeline = RqPipeline()
         pipeline.run_dataset("cn_cs_quote_1d", years=[2025])
-        pipeline.run_dataset("cn_cs_fin/cf/MRQ", force=True, replace=True)  # 字段扩展
+        pipeline.run_dataset("cn_cs_fin/cf/ALL", force=True, replace=True)  # 字段扩展
         pipeline.run_phase(1)
         pipeline.run_all()
         pipeline.update_dataset("cn_cs_quote_1d")

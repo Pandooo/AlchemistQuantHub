@@ -45,8 +45,10 @@ import urllib.error
 from datetime import datetime
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[3]
-CACHE_DIR = ROOT / ".cache"
+ROOT = Path(__file__).resolve().parents[5]
+DATA_DIR = ROOT / ".data"
+MATRIX_DIR = DATA_DIR / "matrix"
+CACHE_DIR = DATA_DIR  # 上传整个 .data 目录 (含 matrix/)
 
 # Featurize API
 API_BASE = "https://featurize.cn/bus/api/v1"

@@ -1044,7 +1044,7 @@ def main() -> int:
     ap.add_argument("--factor-name", default="", help="因子名 (空则从路径推断)")
     ap.add_argument("--stage", default="research", choices=["research", "standard"])
     ap.add_argument("--filter", default="", help="只跑 factor_code 含此子串的因子")
-    ap.add_argument("--close-field", default="", help="close matrix 全名 (默认 rq_cn_eq_stock_quote_1d_close)")
+    ap.add_argument("--close-field", default="", help="close matrix 全名 (默认 ricequant_cn_eq_stock_quote_1d_close)")
     ap.add_argument("--progress-file", default="", help="进度 JSON 文件路径; 每完成一个 Factor 写一次, 主 agent 可 polling 该文件查询进度 (字段: started_at/total/done/current/finished/horizons_main_ic)")
     args = ap.parse_args()
 
@@ -1111,7 +1111,7 @@ def main() -> int:
         }, ensure_ascii=False, indent=2))
     callback = make_on_factor_done(round_dir, horizons, start, end, args.n_groups, summaries, progress_state)
 
-    close_field = args.close_field or "rq_cn_eq_stock_quote_1d_close"
+    close_field = args.close_field or "ricequant_cn_eq_stock_quote_1d_close"
     runner = FactorRunner(user=user, factor_name=factor_name, close_field=close_field)
 
     _info("=== run_many 启动 (拓扑顺序) ===")

@@ -45,6 +45,68 @@ factors:
   schedule: 0 21 * * *
   origin: matrix_derived
   category: growth
+- factor_code: RECON_DELTA_ROE
+  name: recon_delta_roe
+  style: growth
+  standard_path: factor/standard/growth/recon_delta_roe/v1
+  user: panyue
+  indicators:
+  - score
+  - ic
+  - groups
+  matrix_inputs:
+  - field: gild_cn_eq_stock_valuation_1d_totalmv
+    window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_fininfo_bs_pit_sewithoutmi
+    window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_fininfo_is_q_npparentcompanyowners
+    window: 300
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  upstream_factor_codes: []
+  cache_inputs: []
+  incremental_ready: true
+  schedule: 0 21 * * *
+  origin: research_replication
+  category: growth
+- factor_code: RECON_QUART_NP_YOY
+  name: recon_quart_np_yoy
+  style: growth
+  standard_path: factor/standard/growth/recon_quart_np_yoy/v1
+  user: panyue
+  indicators:
+  - score
+  - ic
+  - groups
+  matrix_inputs:
+  - field: gild_cn_eq_stock_valuation_1d_totalmv
+    window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_fininfo_is_q_npparentcompanyowners
+    window: 300
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  upstream_factor_codes: []
+  cache_inputs: []
+  incremental_ready: true
+  schedule: 0 21 * * *
+  origin: research_replication
+  category: growth
 - factor_code: ROE_TTM_YOY
   name: roe_ttm_yoy
   style: growth
@@ -294,6 +356,40 @@ factors:
   incremental_ready: true
   schedule: 0 21 * * *
   origin: matrix_derived
+  category: profit
+- factor_code: RECON_QUART_ROE
+  name: recon_quart_roe
+  style: profit
+  standard_path: factor/standard/profit/recon_quart_roe/v1
+  user: panyue
+  indicators:
+  - score
+  - ic
+  - groups
+  matrix_inputs:
+  - field: gild_cn_eq_stock_valuation_1d_totalmv
+    window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_fininfo_bs_pit_sewithoutmi
+    window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_fininfo_is_q_npparentcompanyowners
+    window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  upstream_factor_codes: []
+  cache_inputs: []
+  incremental_ready: true
+  schedule: 0 21 * * *
+  origin: research_replication
   category: profit
 - factor_code: ROA_TTM
   name: roa_ttm
@@ -582,6 +678,271 @@ factors:
   incremental_ready: true
   schedule: 0 21 * * *
   origin: matrix_derived
+  category: value
+- factor_code: RECON_BP
+  name: recon_bp
+  style: value
+  standard_path: factor/standard/value/recon_bp/v1
+  user: panyue
+  indicators:
+  - score
+  - ic
+  - groups
+  matrix_inputs:
+  - field: gild_cn_eq_stock_valuation_1d_totalmv
+    window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_fininfo_bs_pit_sewithoutmi
+    window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  upstream_factor_codes: []
+  cache_inputs: []
+  incremental_ready: true
+  schedule: 0 21 * * *
+  origin: research_replication
+  category: value
+- factor_code: RECON_CASH_VAL
+  name: recon_cash_val
+  style: value
+  standard_path: factor/standard/value/recon_cash_val/v1
+  user: panyue
+  indicators:
+  - score
+  - ic
+  - groups
+  matrix_inputs:
+  - field: gild_cn_eq_stock_valuation_1d_totalmv
+    window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_fininfo_bs_pit_cashequivalents
+    window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  upstream_factor_codes: []
+  cache_inputs: []
+  incremental_ready: true
+  schedule: 0 21 * * *
+  origin: research_replication
+  category: value
+- factor_code: RECON_CON_EP
+  name: recon_con_ep
+  style: value
+  standard_path: factor/standard/value/recon_con_ep/v1
+  user: panyue
+  indicators:
+  - score
+  - ic
+  - groups
+  matrix_inputs:
+  - field: gild_cn_eq_stock_valuation_1d_totalmv
+    window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gogoal_cn_eq_stock_consensus_1d_con_np_fy0
+    window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gogoal_cn_eq_stock_consensus_1d_con_np_fy1
+    window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  upstream_factor_codes: []
+  cache_inputs: []
+  incremental_ready: true
+  schedule: 0 21 * * *
+  origin: research_replication
+  category: value
+- factor_code: RECON_DIV_YIELD_TTM
+  name: recon_div_yield_ttm
+  style: value
+  standard_path: factor/standard/value/recon_div_yield_ttm/v1
+  user: panyue
+  indicators:
+  - score
+  - ic
+  - groups
+  matrix_inputs:
+  - field: gild_cn_eq_stock_valuation_1d_totalmv
+    window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_dividinfo_ttm_totalcashdivicomrmb
+    window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: true
+    intraday_1min: false
+  upstream_factor_codes: []
+  cache_inputs: []
+  incremental_ready: true
+  schedule: 0 21 * * *
+  origin: research_replication
+  category: value
+- factor_code: RECON_EPTTM
+  name: recon_epttm
+  style: value
+  standard_path: factor/standard/value/recon_epttm/v1
+  user: panyue
+  indicators:
+  - score
+  - ic
+  - groups
+  matrix_inputs:
+  - field: gild_cn_eq_stock_valuation_1d_totalmv
+    window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_fininfo_is_ttm_npparentcompanyowners
+    window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  upstream_factor_codes: []
+  cache_inputs: []
+  incremental_ready: true
+  schedule: 0 21 * * *
+  origin: research_replication
+  category: value
+- factor_code: RECON_EPTTM_ZSCORE
+  name: recon_epttm_zscore
+  style: value
+  standard_path: factor/standard/value/recon_epttm_zscore/v1
+  user: panyue
+  indicators:
+  - score
+  - ic
+  - groups
+  matrix_inputs: []
+  upstream_factor_codes:
+  - RECON_EPTTM
+  cache_inputs: []
+  incremental_ready: true
+  schedule: 0 21 * * *
+  origin: research_replication
+  category: value
+- factor_code: RECON_PB_ROE
+  name: recon_pb_roe
+  style: value
+  standard_path: factor/standard/value/recon_pb_roe/v1
+  user: panyue
+  indicators:
+  - score
+  - ic
+  - groups
+  matrix_inputs: []
+  upstream_factor_codes:
+  - RECON_BP
+  - RECON_QUART_ROE
+  cache_inputs: []
+  incremental_ready: true
+  schedule: 0 21 * * *
+  origin: research_replication
+  category: value
+- factor_code: RECON_QUART_CFP
+  name: recon_quart_cfp
+  style: value
+  standard_path: factor/standard/value/recon_quart_cfp/v1
+  user: panyue
+  indicators:
+  - score
+  - ic
+  - groups
+  matrix_inputs:
+  - field: gild_cn_eq_stock_valuation_1d_totalmv
+    window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_fininfo_cf_q_netoperatecashflow
+    window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  upstream_factor_codes: []
+  cache_inputs: []
+  incremental_ready: true
+  schedule: 0 21 * * *
+  origin: research_replication
+  category: value
+- factor_code: RECON_QUART_EP
+  name: recon_quart_ep
+  style: value
+  standard_path: factor/standard/value/recon_quart_ep/v1
+  user: panyue
+  indicators:
+  - score
+  - ic
+  - groups
+  matrix_inputs:
+  - field: gild_cn_eq_stock_valuation_1d_totalmv
+    window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_fininfo_is_q_npparentcompanyowners
+    window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  upstream_factor_codes: []
+  cache_inputs: []
+  incremental_ready: true
+  schedule: 0 21 * * *
+  origin: research_replication
+  category: value
+- factor_code: RECON_QUART_SP
+  name: recon_quart_sp
+  style: value
+  standard_path: factor/standard/value/recon_quart_sp/v1
+  user: panyue
+  indicators:
+  - score
+  - ic
+  - groups
+  matrix_inputs:
+  - field: gild_cn_eq_stock_valuation_1d_totalmv
+    window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_fininfo_is_q_totaloperatingrevenue
+    window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  upstream_factor_codes: []
+  cache_inputs: []
+  incremental_ready: true
+  schedule: 0 21 * * *
+  origin: research_replication
   category: value
 - factor_code: VALUE_BLEND
   name: value_blend

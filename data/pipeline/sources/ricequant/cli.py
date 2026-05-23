@@ -2,11 +2,11 @@
 
 用法:
     python cli.py ricequant run cn_cs_quote_1d --years 2025
-    python cli.py ricequant run "cn_cs_fin/cf/MRQ" --force --replace
+    python cli.py ricequant run "cn_cs_fin/cf/ALL" --force --replace
     python cli.py ricequant phase 1
     python cli.py ricequant update cn_cs_quote_1d
-    python cli.py ricequant clean cn_cs_fin/cf/MRQ -y 2020 2021
-    python cli.py ricequant verify cn_cs_fin/cf/MRQ
+    python cli.py ricequant clean cn_cs_fin/cf/ALL -y 2020 2021
+    python cli.py ricequant verify cn_cs_fin/cf/ALL
     python cli.py ricequant status --schema
 """
 

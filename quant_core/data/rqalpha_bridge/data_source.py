@@ -519,6 +519,9 @@ class MatrixDataSource(AbstractDataSource):
             self._dividend_events = pd.DataFrame()
             return self._dividend_events
         df = self._load_matrix_by_name(cfg.matrix_name)
+        if df is not None and not df.empty and "order_book_id" in df.columns:
+            df = df.copy()
+            df["order_book_id"] = df["order_book_id"].map(to_obid)
         self._dividend_events = df if df is not None else pd.DataFrame()
         return self._dividend_events
 
@@ -530,6 +533,9 @@ class MatrixDataSource(AbstractDataSource):
             self._split_events = pd.DataFrame()
             return self._split_events
         df = self._load_matrix_by_name(cfg.matrix_name)
+        if df is not None and not df.empty and "order_book_id" in df.columns:
+            df = df.copy()
+            df["order_book_id"] = df["order_book_id"].map(to_obid)
         self._split_events = df if df is not None else pd.DataFrame()
         return self._split_events
 
@@ -537,8 +543,7 @@ class MatrixDataSource(AbstractDataSource):
         df = self._load_dividend_events()
         if df.empty or "order_book_id" not in df.columns:
             return None
-        # 事件流 order_book_id 列可能存 .SZ/.SH 或 .XSHE/.XSHG, 比较前 normalize 到 obid
-        sub = df[df["order_book_id"].map(to_obid) == instrument.order_book_id]
+        sub = df[df["order_book_id"] == instrument.order_book_id]
         if sub.empty:
             return None
         arr = np.empty(len(sub), dtype=_DIVIDEND_DTYPE)
@@ -561,7 +566,7 @@ class MatrixDataSource(AbstractDataSource):
         df = self._load_split_events()
         if df.empty or "order_book_id" not in df.columns:
             return None
-        sub = df[df["order_book_id"].map(to_obid) == instrument.order_book_id]
+        sub = df[df["order_book_id"] == instrument.order_book_id]
         if sub.empty:
             return None
         dtype = np.dtype([("ex_date", np.uint64), ("split_factor", np.float64)])

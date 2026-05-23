@@ -163,7 +163,7 @@ datasets:
     batch_size: 50                            # 每批标的数
     dedup_keys: [secu_code, quarter, info_date]  # 写盘前去重键
     storage_subdir: cn_cs_fin/bs/ALL          # 落地子目录
-    inherit_fields_from: cn_cs_fin/bs/MRQ     # 字段继承 (避免重复定义 ~200 字段)
+    fields:                                   # 字段列表内联 (完整 ~200 字段定义在 config.yaml)
 ```
 
 ### Mode 设计 (fetcher.py)
@@ -206,7 +206,7 @@ Phase 3 — 宏观/风险因子/Alt-data
 .venv/bin/python3 data/pipeline/sources/ricequant/cli.py update "cn_cs_quote_1d"
 
 # schema 不一致时强制 replace (字段扩展场景)
-.venv/bin/python3 data/pipeline/sources/ricequant/cli.py run "cn_cs_fin/cf/MRQ" --force --replace
+.venv/bin/python3 data/pipeline/sources/ricequant/cli.py run "cn_cs_fin/cf/ALL" --force --replace
 
 # 状态盘点 (所有数据集)
 .venv/bin/python3 data/pipeline/sources/ricequant/cli.py status
@@ -368,7 +368,7 @@ grep -A 20 "^## {dataset}" .data/raw/ricequant/FIELD_INDEX.md
 .venv/bin/python3 data/pipeline/sources/ricequant/cli.py run "cn_cs_quote_1d" -y 2024 -y 2025
 
 # schema 不一致 / 字段扩展 → --replace 覆写
-.venv/bin/python3 data/pipeline/sources/ricequant/cli.py run "cn_cs_fin/bs/MRQ" --force --replace
+.venv/bin/python3 data/pipeline/sources/ricequant/cli.py run "cn_cs_fin/bs/ALL" --force --replace
 
 # 跑整个 phase
 .venv/bin/python3 data/pipeline/sources/ricequant/cli.py phase 1

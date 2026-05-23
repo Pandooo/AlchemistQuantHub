@@ -4068,36 +4068,6 @@ datasets:
     - secu_code
     - quarter
     - info_date
-  rq_cn_cs_fin_bs_mrq:
-    asset_col: secu_code
-    backend: parquet
-    cache_dir: ricequant/cn_cs_fin/bs/MRQ
-    date_col: quarter
-    description: ''
-    exchange: null
-    fields: null
-    partition_pattern: '{year}.parquet'
-    source: ricequant
-    table: rq_cn_cs_fin_bs_mrq
-    tags: []
-    unique_key:
-    - secu_code
-    - quarter
-  rq_cn_cs_fin_cf_mrq:
-    asset_col: secu_code
-    backend: parquet
-    cache_dir: ricequant/cn_cs_fin/cf/MRQ
-    date_col: quarter
-    description: ''
-    exchange: null
-    fields: null
-    partition_pattern: '{year}.parquet'
-    source: ricequant
-    table: rq_cn_cs_fin_cf_mrq
-    tags: []
-    unique_key:
-    - secu_code
-    - quarter
   rq_cn_cs_fin_is_all:
     asset_col: secu_code
     backend: parquet
@@ -4114,21 +4084,6 @@ datasets:
     - secu_code
     - quarter
     - info_date
-  rq_cn_cs_fin_is_mrq:
-    asset_col: secu_code
-    backend: parquet
-    cache_dir: ricequant/cn_cs_fin/is/MRQ
-    date_col: quarter
-    description: ''
-    exchange: null
-    fields: null
-    partition_pattern: '{year}.parquet'
-    source: ricequant
-    table: rq_cn_cs_fin_is_mrq
-    tags: []
-    unique_key:
-    - secu_code
-    - quarter
   rq_cn_cs_fin_cf_all:
     asset_col: secu_code
     backend: parquet
