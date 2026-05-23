@@ -1,0 +1,18 @@
+{
+  "backtest_period": "2010-01-04 ~ 2022-11-25",
+  "initial_cash": 100000000,
+  "annualized_return": 0.1173,
+  "sharpe": 0.521,
+  "max_drawdown": -0.4361,
+  "calmar": 0.269,
+  "annualized_vol": 0.2253,
+  "turnover": 48.37,
+  "trades": 9898,
+  "benchmark": "000922.XSHG",
+  "benchmark_annual_return": 0.0277,
+  "excess_annual_return": 0.0872,
+  "information_ratio": 1.08,
+  "tracking_error": 0.086,
+  "source_round": "r9",
+  "note": "r9 ricequant/gogoal数据源; r10 Wind混合方案年化11.47%但2020-2022不稳定"
+}

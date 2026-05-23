@@ -1,4 +1,16 @@
 # strategy/standard catalog (派生, 由 agent skill strategy-pool-update 维护)
-strategies: []
-last_update: null
+strategies:
+  - code: GARP_LOW_VOL_DIVIDEND_GROWTH_V1
+    name: 低波红利成长 GARP 组合
+    category: active
+    path: active/garp_low_vol_dividend_growth/v1
+    version: "1.0.0"
+    author: panyue
+    origin: research_replication
+    sharpe: 0.521
+    annual_return: 0.1173
+    max_drawdown: -0.4361
+    standardized_date: "2026-05-23"
+
+last_update: "2026-05-23"
 schema_version: "1.0"
