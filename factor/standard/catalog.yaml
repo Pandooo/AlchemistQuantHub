@@ -22,6 +22,28 @@ factors:
   user: system
   audit_status: pending
   audited_at: '2026-05-09'
+- factor_code: RECON_DELTA_ROE
+  name: recon_delta_roe
+  category: growth
+  style: growth
+  version: v1
+  package_version: v1
+  standard_path: factor/standard/growth/recon_delta_roe/v1
+  origin: research_replication
+  user: panyue
+  audit_status: pending
+  audited_at: '2026-05-23'
+- factor_code: RECON_QUART_NP_YOY
+  name: recon_quart_np_yoy
+  category: growth
+  style: growth
+  version: v1
+  package_version: v1
+  standard_path: factor/standard/growth/recon_quart_np_yoy/v1
+  origin: research_replication
+  user: panyue
+  audit_status: pending
+  audited_at: '2026-05-23'
 - factor_code: ROE_TTM_YOY
   name: roe_ttm_yoy
   category: growth
@@ -132,6 +154,17 @@ factors:
   user: system
   audit_status: pending
   audited_at: '2026-05-11'
+- factor_code: RECON_QUART_ROE
+  name: recon_quart_roe
+  category: profit
+  style: profit
+  version: v1
+  package_version: v1
+  standard_path: factor/standard/profit/recon_quart_roe/v1
+  origin: research_replication
+  user: panyue
+  audit_status: pending
+  audited_at: '2026-05-23'
 - factor_code: ROA_TTM
   name: roa_ttm
   category: profit
@@ -231,6 +264,116 @@ factors:
   user: system
   audit_status: pending
   audited_at: '2026-05-09'
+- factor_code: RECON_BP
+  name: recon_bp
+  category: value
+  style: value
+  version: v1
+  package_version: v1
+  standard_path: factor/standard/value/recon_bp/v1
+  origin: research_replication
+  user: panyue
+  audit_status: pending
+  audited_at: '2026-05-23'
+- factor_code: RECON_CASH_VAL
+  name: recon_cash_val
+  category: value
+  style: value
+  version: v1
+  package_version: v1
+  standard_path: factor/standard/value/recon_cash_val/v1
+  origin: research_replication
+  user: panyue
+  audit_status: pending
+  audited_at: '2026-05-23'
+- factor_code: RECON_CON_EP
+  name: recon_con_ep
+  category: value
+  style: value
+  version: v1
+  package_version: v1
+  standard_path: factor/standard/value/recon_con_ep/v1
+  origin: research_replication
+  user: panyue
+  audit_status: pending
+  audited_at: '2026-05-23'
+- factor_code: RECON_DIV_YIELD_TTM
+  name: recon_div_yield_ttm
+  category: value
+  style: value
+  version: v1
+  package_version: v1
+  standard_path: factor/standard/value/recon_div_yield_ttm/v1
+  origin: research_replication
+  user: panyue
+  audit_status: pending
+  audited_at: '2026-05-23'
+- factor_code: RECON_EPTTM
+  name: recon_epttm
+  category: value
+  style: value
+  version: v1
+  package_version: v1
+  standard_path: factor/standard/value/recon_epttm/v1
+  origin: research_replication
+  user: panyue
+  audit_status: pending
+  audited_at: '2026-05-23'
+- factor_code: RECON_EPTTM_ZSCORE
+  name: recon_epttm_zscore
+  category: value
+  style: value
+  version: v1
+  package_version: v1
+  standard_path: factor/standard/value/recon_epttm_zscore/v1
+  origin: research_replication
+  user: panyue
+  audit_status: pending
+  audited_at: '2026-05-23'
+- factor_code: RECON_PB_ROE
+  name: recon_pb_roe
+  category: value
+  style: value
+  version: v1
+  package_version: v1
+  standard_path: factor/standard/value/recon_pb_roe/v1
+  origin: research_replication
+  user: panyue
+  audit_status: pending
+  audited_at: '2026-05-23'
+- factor_code: RECON_QUART_CFP
+  name: recon_quart_cfp
+  category: value
+  style: value
+  version: v1
+  package_version: v1
+  standard_path: factor/standard/value/recon_quart_cfp/v1
+  origin: research_replication
+  user: panyue
+  audit_status: pending
+  audited_at: '2026-05-23'
+- factor_code: RECON_QUART_EP
+  name: recon_quart_ep
+  category: value
+  style: value
+  version: v1
+  package_version: v1
+  standard_path: factor/standard/value/recon_quart_ep/v1
+  origin: research_replication
+  user: panyue
+  audit_status: pending
+  audited_at: '2026-05-23'
+- factor_code: RECON_QUART_SP
+  name: recon_quart_sp
+  category: value
+  style: value
+  version: v1
+  package_version: v1
+  standard_path: factor/standard/value/recon_quart_sp/v1
+  origin: research_replication
+  user: panyue
+  audit_status: pending
+  audited_at: '2026-05-23'
 - factor_code: VALUE_BLEND
   name: value_blend
   category: value

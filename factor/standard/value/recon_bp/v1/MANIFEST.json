@@ -1,0 +1,33 @@
+{
+  "factor_code": "RECON_BP",
+  "factor_name": "recon_bp",
+  "category": "value",
+  "style": "value",
+  "version": "v1",
+  "core_version": "1.0.0a6",
+  "origin": "research_replication",
+  "source_path": "factor/research/panyue/fundamental_factor_recon",
+  "user": "panyue",
+  "audit_status": "pending",
+  "migrated_at": "2026-05-23T08:01:58.909252+00:00",
+  "matrix_inputs": [
+    {
+      "field": "gild_cn_eq_stock_valuation_1d_totalmv",
+      "window": 1,
+      "pit_anchor": null,
+      "as_industry_dummy": false,
+      "sparse_ffill": false,
+      "intraday_1min": false
+    },
+    {
+      "field": "gild_cn_eq_stock_fininfo_bs_pit_sewithoutmi",
+      "window": 1,
+      "pit_anchor": null,
+      "as_industry_dummy": false,
+      "sparse_ffill": false,
+      "intraday_1min": false
+    }
+  ],
+  "upstream_factor_codes": [],
+  "updated_at": "2026-05-23T08:01:58+00:00"
+}
