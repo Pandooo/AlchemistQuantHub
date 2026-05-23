@@ -359,6 +359,8 @@ SPEC.md 文档结构扁平化, 全部使用整数顶级章节. 触发条件汇�
 | 拆股 | `SplitConfig` | `off` / `matrix` | `matrix_name` (事件流) |
 | 单笔体量限制 | `BacktestConstraints.volume_limit_pct` (float / None) | None=关 / float | rqalpha 原生 |
 | 滑点 | `BacktestConstraints.slippage_bps` (float) | 0=关 / float | rqalpha 原生 |
+| 佣金乘数 | `commission_multiplier` (float) | 1.0=默认 / 自定义 | StrategyRunner 透传 rqalpha `stock_commission_multiplier` (仅缩放佣金, 不缩放印花税) |
+| extra_mods | `extra_mods` (dict) | Python dict literal | StrategyRunner 透传 rqalpha mod 覆盖, 如 `{"sys_transaction_cost": {"pit_tax": True}}` |
 
 **目标模式** (顶层选 1, 再覆盖单项): `realistic` (推荐生产) / `optimistic` (全关) / `strict` (要求全 matrix 数据).
 
@@ -367,6 +369,10 @@ SPEC.md 文档结构扁平化, 全部使用整数顶级章节. 触发条件汇�
 2. 选 matrix → 提供哪些 matrix unique_name?
 3. 选 derived → 关键参数 (板别 % / 阈值) 是否沿用默认?
 4. 约束**不开启时**的偏差方向 + 量级估计
+
+**§6.5 commission 设置**: 声明 `commission_multiplier` 值 (StrategyRunner 自动解析). rqalpha 基础佣金率 = 0.0008/side, multiplier 仅缩放佣金不缩放印花税. 例: multiplier=1.875 → 双边 40bps (千四). 需说明与报告目标费率的偏差方向.
+
+**§6.6 extra_mods (可选)**: 以 Python 代码块声明 `extra_mods = {...}`, StrategyRunner 用 `ast.literal_eval` 安全解析. 典型用例: `pit_tax=True` (印花税按政策时点适用).
 
 完整 markdown 模板与 `realistic` / `optimistic` / `strict` 默认值见 `templates/backtest_constraints.md`.
 

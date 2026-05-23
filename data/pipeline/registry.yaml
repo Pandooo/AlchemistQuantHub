@@ -1746,30 +1746,6 @@ rq_cn_cs_fin_pit:
   unique_key: [secu_code, quarter]
   exchange: null
 
-rq_cn_cs_fin_bs_mrq:
-  backend: parquet
-  cache_dir: ricequant/cn_cs_fin/bs/MRQ
-  date_col: quarter
-  asset_col: secu_code
-  unique_key: [secu_code, quarter]
-  exchange: null
-
-rq_cn_cs_fin_is_mrq:
-  backend: parquet
-  cache_dir: ricequant/cn_cs_fin/is/MRQ
-  date_col: quarter
-  asset_col: secu_code
-  unique_key: [secu_code, quarter]
-  exchange: null
-
-rq_cn_cs_fin_cf_mrq:
-  backend: parquet
-  cache_dir: ricequant/cn_cs_fin/cf/MRQ
-  date_col: quarter
-  asset_col: secu_code
-  unique_key: [secu_code, quarter]
-  exchange: null
-
 rq_cn_cs_fin_bs_all:
   backend: parquet
   cache_dir: ricequant/cn_cs_fin/bs/ALL

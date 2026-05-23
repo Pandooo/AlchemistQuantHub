@@ -35,9 +35,6 @@ phases:
     datasets:
       - cn_cs_quote_1d
       - cn_cs_adj_factor
-      - cn_cs_fin/bs/MRQ
-      - cn_cs_fin/is/MRQ
-      - cn_cs_fin/cf/MRQ
       - cn_cs_fin/bs/ALL
       - cn_cs_fin/is/ALL
       - cn_cs_fin/cf/ALL
@@ -298,45 +295,33 @@ datasets:
     api: get_ex_factor
     batch_size: 500
   # ══════════════════════════════════════════════════════════════
-  # 财务数据集群: cn_cs_fin/{bs,is,cf}/{MRQ,ALL}/
+  # 财务数据集群: cn_cs_fin/{bs,is,cf}/ALL/
   # ══════════════════════════════════════════════════════════════
   # 存储结构:
-  #   .cache/ricequant/cn_cs_fin/bs/MRQ/{year}.parquet   最终合并报表
-  #   .cache/ricequant/cn_cs_fin/is/MRQ/{year}.parquet
-  #   .cache/ricequant/cn_cs_fin/cf/MRQ/{year}.parquet
   #   .cache/ricequant/cn_cs_fin/bs/ALL/{year}.parquet   全版本(含修正前)
   #   .cache/ricequant/cn_cs_fin/is/ALL/{year}.parquet
   #   .cache/ricequant/cn_cs_fin/cf/ALL/{year}.parquet
   #
-  # 口径路由 (由 transform 管线从 MRQ 派生):
-  #   .cache/ricequant/cn_cs_fin/is/Q/{year}.parquet    单季 = MRQ差分
-  #   .cache/ricequant/cn_cs_fin/is/TTM/{year}.parquet  滚动12月 = 4季Q求和
-  #   .cache/ricequant/cn_cs_fin/cf/Q/{year}.parquet
-  #   .cache/ricequant/cn_cs_fin/cf/TTM/{year}.parquet
-  #
   # 对齐关系:
-  #   cn_cs_fin/bs/MRQ  ←→  gild cn_eq_stock_fininfo/bs/MRQ
-  #   cn_cs_fin/is/MRQ  ←→  gild cn_eq_stock_fininfo/is/MRQ
-  #   cn_cs_fin/is/Q    ←→  gild cn_eq_stock_fininfo/is/Q
-  #   cn_cs_fin/is/TTM  ←→  gild cn_eq_stock_fininfo/is/TTM
+  #   cn_cs_fin/bs/ALL  ←→  gild cn_eq_stock_fininfo/bs/MRQ (PIT 全版本)
+  #   cn_cs_fin/is/ALL  ←→  gild cn_eq_stock_fininfo/is/MRQ
   #
   # statements 参数:
-  #   MRQ 口径 → statements="latest" (每期仅最终修正值, 1行/期)
   #   ALL 口径 → statements="all" (保留所有修订版本, 含修正前)
   # ══════════════════════════════════════════════════════════════
 
   # cn_cs_fin_pit 已于 2026-05-12 删除 — 36 字段全部被 cn_cs_fin/{bs,is,cf}/ALL 覆盖
   # 历史进度文件 .quota/fetch_progress.json 中若有残留键, 可手动清除
 
-  # ── BS 资产负债表 (最终值) ─────────────────────────────────
+  # ── BS 资产负债表 (全版本, 含修正前) ────────────────────────
   # 字段名经 2026-05-06 实测验证 (API 错误返回的 394 字段权威列表)
-  cn_cs_fin/bs/MRQ:
+  cn_cs_fin/bs/ALL:
     mode: E
     api: get_pit_financials_ex
-    api_kwargs: {statements: "latest"}
-    batch_size: 80
-    dedup_keys: [secu_code, quarter]
-    storage_subdir: cn_cs_fin/bs/MRQ
+    api_kwargs: {statements: "all"}
+    batch_size: 50
+    dedup_keys: [secu_code, quarter, info_date]
+    storage_subdir: cn_cs_fin/bs/ALL
     fields:
       - accrued_expense
       - accrued_staff_costs
@@ -533,15 +518,15 @@ datasets:
       - wrappage
 
 
-  # ── IS 利润表 (最终值) ─────────────────────────────────────
+  # ── IS 利润表 (全版本, 含修正前) ────────────────────────────
   # 字段名经 2026-05-06 实测验证
-  cn_cs_fin/is/MRQ:
+  cn_cs_fin/is/ALL:
     mode: E
     api: get_pit_financials_ex
-    api_kwargs: {statements: "latest"}
-    batch_size: 80
-    dedup_keys: [secu_code, quarter]
-    storage_subdir: cn_cs_fin/is/MRQ
+    api_kwargs: {statements: "all"}
+    batch_size: 50
+    dedup_keys: [secu_code, quarter, info_date]
+    storage_subdir: cn_cs_fin/is/ALL
     fields:
       - adjust_asset_impairment
       - adjust_credit_asset_impairment
@@ -672,15 +657,15 @@ datasets:
       - unrealised_investment_loss
 
 
-  # ── CF 现金流量表 (最终值) ──────────────────────────────────
+  # ── CF 现金流量表 (全版本, 含修正前) ──────────────────────────
   # 字段名经 2026-05-06 实测验证
-  cn_cs_fin/cf/MRQ:
+  cn_cs_fin/cf/ALL:
     mode: E
     api: get_pit_financials_ex
-    api_kwargs: {statements: "latest"}
-    batch_size: 80
-    dedup_keys: [secu_code, quarter]
-    storage_subdir: cn_cs_fin/cf/MRQ
+    api_kwargs: {statements: "all"}
+    batch_size: 50
+    dedup_keys: [secu_code, quarter, info_date]
+    storage_subdir: cn_cs_fin/cf/ALL
     fields:
       - assets_depreciation_reserves
       - begin_period_cash_equivalent
@@ -757,36 +742,6 @@ datasets:
       - refunds_of_taxes
       - usufruct_asset_amortization
 
-
-  # ── BS 资产负债表 (全版本, 含修正前) ────────────────────────
-  cn_cs_fin/bs/ALL:
-    mode: E
-    api: get_pit_financials_ex
-    api_kwargs: {statements: "all"}
-    batch_size: 50
-    dedup_keys: [secu_code, quarter, info_date]
-    storage_subdir: cn_cs_fin/bs/ALL
-    inherit_fields_from: cn_cs_fin/bs/MRQ
-
-  # ── IS 利润表 (全版本, 含修正前) ────────────────────────────
-  cn_cs_fin/is/ALL:
-    mode: E
-    api: get_pit_financials_ex
-    api_kwargs: {statements: "all"}
-    batch_size: 50
-    dedup_keys: [secu_code, quarter, info_date]
-    storage_subdir: cn_cs_fin/is/ALL
-    inherit_fields_from: cn_cs_fin/is/MRQ
-
-  # ── CF 现金流量表 (全版本, 含修正前) ────────────────────────
-  cn_cs_fin/cf/ALL:
-    mode: E
-    api: get_pit_financials_ex
-    api_kwargs: {statements: "all"}
-    batch_size: 50
-    dedup_keys: [secu_code, quarter, info_date]
-    storage_subdir: cn_cs_fin/cf/ALL
-    inherit_fields_from: cn_cs_fin/cf/MRQ
 
   # ── 衍生财务因子 (日频, get_factor 提供) ────────────────────
   # 字段名经 2026-05-06 实测验证 (get_all_factor_names + get_factor 取值确认)

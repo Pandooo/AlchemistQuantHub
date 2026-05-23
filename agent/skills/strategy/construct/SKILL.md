@@ -280,19 +280,19 @@ class Strategy(StrategyBase):
         ma = MatrixAdapter(matrix_root)
 
         # ── 行情类 (ann==biz, dense 日频) — load_panel ──
-        # self._close = ma.load_panel("rq_cn_eq_stock_quote_1d_close",
+        # self._close = ma.load_panel("ricequant_cn_eq_stock_quote_1d_close",
         #                             start=spec.get("start_date"), end=spec.get("end_date"))
-        # self._adj   = ma.load_panel("rq_cn_eq_stock_quote_1d_adj_factor")
+        # self._adj   = ma.load_panel("ricequant_cn_eq_stock_quote_1d_adj_factor")
 
         # ── 财务/事件类 (PIT 双 index, ann_date<=biz_date) — load_state_panel ──
         # calendar = pd.bdate_range(spec.get("start_date"), spec.get("end_date"))
-        # self._np_ttm = ma.load_state_panel("rq_cn_eq_stock_fin_is_pit_net_profit_ttm",
+        # self._np_ttm = ma.load_state_panel("ricequant_cn_eq_stock_fin_is_pit_net_profit_ttm",
         #                                    calendar=calendar)
         # — load_state_panel 自动 ann_date<=T groupby biz_date.last, panel 索引就是
         #   "截面 T 时刻可见的最新信息", handle_bar 内 .loc[context.now] 直接拿即可
 
         # ── 静态/单截面 — get_matrix / state_at ──
-        # self._listed = ma.get_matrix("rq_cn_cs_basicinfo_listed_date")  # 一行宽表
+        # self._listed = ma.get_matrix("ricequant_cn_cs_basicinfo_listed_date")  # 一行宽表
         # 调仓极稀疏且 matrix 极大时, 可改在 handle_bar 调仓分支内调 ma.state_at(name, T)
         # — 仍 PIT 安全 (只读截面 ≤T); 把 adapter 存 self._ma = ma 复用避免每根 bar 重建
 

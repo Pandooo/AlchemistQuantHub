@@ -9,17 +9,13 @@
 │
 ├── cn_cs_fin/                      # 新版全量财务数据集群
 │   ├── bs/                         # 资产负债表
-│   │   ├── MRQ/                    # 最终合并报表 (statements=latest)
-│   │   │   └── {year}.parquet      # 每期1行, 修正后最终值
 │   │   └── ALL/                    # 全版本 (statements=all, 含修正前)
 │   │       └── {year}.parquet      # 每期可能多行 (原始+修正)
 │   ├── is/                         # 利润表
-│   │   ├── MRQ/                    # 累计值 (Q1=Q1, Q2=H1, Q3=三季, Q4=全年)
 │   │   ├── ALL/
-│   │   ├── Q/                      # [待建] 单季 = MRQ差分 (transform管线派生)
+│   │   ├── Q/                      # [待建] 单季 = ALL差分 (transform管线派生)
 │   │   └── TTM/                    # [待建] 滚动12月 (transform管线派生)
 │   └── cf/                         # 现金流量表
-│       ├── MRQ/
 │       ├── ALL/
 │       ├── Q/                      # [待建]
 │       └── TTM/                    # [待建]
@@ -37,19 +33,17 @@
 
 | 口径 | 路径 | 数据来源 | 说明 |
 |------|------|---------|------|
-| MRQ | `cn_cs_fin/{bs,is,cf}/MRQ/` | API statements=latest | 每期1行, 修正后最终值, 累计口径 |
 | ALL | `cn_cs_fin/{bs,is,cf}/ALL/` | API statements=all | 含修正前版本, 同一报告期可能多行 |
-| Q | `cn_cs_fin/{is,cf}/Q/` | transform 管线派生 | 单季 = 当期MRQ - 上期MRQ |
+| Q | `cn_cs_fin/{is,cf}/Q/` | transform 管线派生 | 单季 = 当期ALL差分 |
 | TTM | `cn_cs_fin/{is,cf}/TTM/` | transform 管线派生 | 滚动12月 = 最近4季Q求和 |
 
 注: BS (资产负债表) 是时点数据, 无需 Q/TTM 口径。
 
 ## 修正数据 (ALL 口径)
 
-- `statements="latest"`: 每个(股票, 季度)仅保留最终修正值 (1行)
 - `statements="all"`: 保留所有历史披露版本 (可能有 2-4 行/期)
 - `if_adjusted` 字段: 1=已被修正(不是原始值), 0=原始即最终
-- ALL 口径数据量约为 MRQ 的 1.5-3 倍
+- 截面分析需求可从 ALL 口径取每 (secu_code, quarter) 最后一行 info_date 得到最终值
 
 对比 gild/wind:
 - gild: `infopubldate` + `bulletintype` (10预报/20正式/30其他/70修正) — 最精确
@@ -70,10 +64,9 @@
 
 | ricequant | gild | wind |
 |-----------|------|------|
-| `cn_cs_fin/bs/MRQ` | `cn_eq_stock_fininfo/bs/MRQ` | `cn_eq_stock_fininfo/bs/MRQ` |
-| `cn_cs_fin/is/MRQ` | `cn_eq_stock_fininfo/is/MRQ` | `cn_eq_stock_fininfo/is/MRQ` |
-| `cn_cs_fin/cf/MRQ` | `cn_eq_stock_fininfo/cf/MRQ` | `cn_eq_stock_fininfo/cf/MRQ` |
-| `cn_cs_fin/bs/ALL` | (通过 bulletintype 多版本) | (通过 statement_type 多版本) |
+| `cn_cs_fin/bs/ALL` | `cn_eq_stock_fininfo/bs/MRQ` | `cn_eq_stock_fininfo/bs/MRQ` |
+| `cn_cs_fin/is/ALL` | `cn_eq_stock_fininfo/is/MRQ` | `cn_eq_stock_fininfo/is/MRQ` |
+| `cn_cs_fin/cf/ALL` | `cn_eq_stock_fininfo/cf/MRQ` | `cn_eq_stock_fininfo/cf/MRQ` |
 | `cn_cs_fin/is/Q` [待建] | `cn_eq_stock_fininfo/is/Q` | `cn_eq_stock_fininfo/is/Q` |
 | `cn_cs_fin/is/TTM` [待建] | `cn_eq_stock_fininfo/is/TTM` | `cn_eq_stock_fininfo/is/TTM` |
 | `cn_cs_factor_financial_1d` | `cn_eq_stock_fininfo/fin_derived` | `cn_eq_stock_finderiv` |

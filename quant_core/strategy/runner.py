@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import ast
 import re
 import time
 import uuid
@@ -133,6 +134,8 @@ class StrategyRunner:
             stock_fields = spec_params.get("stock_fields")
         if index_fields is None:
             index_fields = spec_params.get("index_fields")
+        if index_fields is None and benchmark:
+            index_fields = _auto_discover_index_fields(benchmark, matrix_root)
         frequency = frequency if frequency != "1d" else spec_params.get("frequency", "1d")
         matching_type = (
             matching_type if matching_type != "current_bar"
@@ -142,6 +145,13 @@ class StrategyRunner:
             commission_multiplier = spec_params["commission_multiplier"]
         if tax_multiplier == 1.0 and "tax_multiplier" in spec_params:
             tax_multiplier = spec_params["tax_multiplier"]
+        if extra_mods is None and "extra_mods" in spec_params:
+            extra_mods = spec_params["extra_mods"]
+        elif extra_mods is not None and "extra_mods" in spec_params:
+            merged = dict(spec_params["extra_mods"])
+            for k, v in extra_mods.items():
+                merged.setdefault(k, {}).update(v)
+            extra_mods = merged
 
         # 3. 实例化策略 + prepare()
         instance = strategy()
@@ -165,8 +175,7 @@ class StrategyRunner:
 
         # 4. RQAlphaPlusRunner 执行
         engine = RQAlphaPlusRunner()
-        backtest_result = engine.run(
-            instance,
+        run_kwargs = dict(
             start_date=start_date,
             end_date=end_date,
             initial_cash=float(initial_cash),
@@ -186,6 +195,21 @@ class StrategyRunner:
             extra_config=extra_config,
             extra_mods=extra_mods,
         )
+        try:
+            backtest_result = engine.run(instance, **run_kwargs)
+        except RuntimeError as e:
+            if benchmark and "benchmark" in str(e).lower():
+                import logging
+                logging.getLogger(__name__).warning(
+                    "Benchmark %s 不可用, 降级为 benchmark=None 重跑: %s",
+                    benchmark, e,
+                )
+                run_kwargs["benchmark"] = None
+                instance = strategy()
+                instance.prepare(prepare_context)
+                backtest_result = engine.run(instance, **run_kwargs)
+            else:
+                raise
 
         # 5. 包装 StrategyResult
         duration_ms = int((time.time() - t0) * 1000)
@@ -305,6 +329,9 @@ def _parse_spec_params(spec_path: Path) -> dict[str, Any]:
         tm = re.search(r"tax_multiplier\s*[=:：]\s*`?([\d.]+)`?", sec6)
         if tm:
             params["tax_multiplier"] = float(tm.group(1))
+        extra_mods = _parse_extra_mods(sec6)
+        if extra_mods:
+            params["extra_mods"] = extra_mods
 
     # §7 集成细节: frequency / matching_type / commission (补漏)
     sec7 = _extract_section(txt, 7)
@@ -460,6 +487,61 @@ def _parse_constraints_section(sec6_text: str) -> Any:
         volume_limit_pct=float(vlp) if vlp else None,
         slippage_bps=float(slp) if slp else 0.0,
     )
+
+
+def _auto_discover_index_fields(
+    benchmark_obid: str, matrix_root: str | None = None
+) -> dict[str, str] | None:
+    """根据 benchmark obid 自动搜索包含该指数的 close matrix."""
+    import logging
+
+    try:
+        from quant_core.data.adapter import MatrixAdapter
+        from quant_core.data.rqalpha_bridge.field_mapping import to_obid
+    except ImportError:
+        return None
+
+    obid = to_obid(benchmark_obid)
+    root = Path(matrix_root or ".data/matrix")
+    candidates = sorted(root.glob("*index*close*.parquet")) + sorted(
+        root.glob("*indx*close*.parquet")
+    )
+
+    adapter = MatrixAdapter()
+    for p in candidates:
+        name = p.stem
+        try:
+            df = adapter.get_matrix(name, warn_stale=False)
+            if obid in df.columns:
+                logging.getLogger(__name__).info(
+                    "Auto-discovered index close matrix for %s: %s", obid, name
+                )
+                return {"close": name}
+        except Exception:  # noqa: BLE001
+            continue
+    return None
+
+
+def _parse_extra_mods(sec_text: str) -> dict[str, dict[str, Any]] | None:
+    """从 §6 的 extra_mods 代码块提取 mod 覆盖配置.
+
+    Expects a Python code block containing ``extra_mods = { ... }``.
+    Uses ast.literal_eval for safe parsing (no exec).
+    """
+    m = re.search(
+        r"```python\s*\n\s*extra_mods\s*=\s*(\{.*?\})\s*\n```",
+        sec_text,
+        re.DOTALL,
+    )
+    if not m:
+        return None
+    try:
+        val = ast.literal_eval(m.group(1))
+        if isinstance(val, dict):
+            return val
+    except (ValueError, SyntaxError):
+        pass
+    return None
 
 
 def _extract_section(txt: str, section_num: int) -> str | None:

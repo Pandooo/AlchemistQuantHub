@@ -1,40 +1,103 @@
-# SPEC §5/§6 股票池与约束模板
+# SPEC §5/§6 数据合约与回测约束模板
 
-> **使用**: 填入 SPEC.md §5 股票池 + §6 约束章节. StrategyRunner 从这两个 section 提取 universe 和 constraints_mode.
+> **使用**: 填入 SPEC.md §5 数据合约 + §6 回测约束章节. StrategyRunner 从 §4-§7 自动提取全部参数.
 
-## §5 股票池模板
+## §5 数据合约模板
 
 ```markdown
-## §5 数据合约与股票池
+## §5 数据合约
 
-### 数据依赖
+### §5.1 universe + 数据源
 
-| 数据名 | matrix 名 | 字段 | 用途 | 时间覆盖 |
-|--------|----------|------|------|---------|
-| {数据描述} | {matrix_name} | {field} | {用途} | {start}~{end} |
+- **universe**: {沪深 A 股全市场 | HS300 | CSI500 | 自定义列表}
+- **数据源**: {ricequant | gild | ...}
 
-### 股票池
+### §5.2 字段映射 (matrix → rqalpha 字段 / 信号计算)
 
-- **pool**: `{HS300 | CSI500 | CSI1000 | ZZ800 | custom}`
-- **pool_source**: `{matrix_name 或 "指定列表"}`
-- **explicit_symbols**: `[]`   ← custom 模式填; 指数池留空
+| 用途 (步骤) | rqalpha/计算字段 | matrix unique_name | 状态 | 元数据要点 |
+|---|---|---|---|---|
+| 撮合 - open | `open` | `{source}_cn_eq_stock_quote_1d_open` | ✅/[缺] | {说明} |
+| 撮合 - high | `high` | `{source}_cn_eq_stock_quote_1d_high` | ✅/[缺] | |
+| 撮合 - low | `low` | `{source}_cn_eq_stock_quote_1d_low` | ✅/[缺] | |
+| 撮合 - close | `close` | `{source}_cn_eq_stock_quote_1d_close` | ✅/[缺] | |
+| 撮合 - volume | `volume` | `{source}_cn_eq_stock_quote_1d_volume` | ✅/[缺] | |
+| 撮合 - total_turnover | `total_turnover` | `{source}_cn_eq_stock_quote_1d_total_turnover` | ✅/[缺] | |
+| 撮合 - prev_close | `prev_close` | `{source}_cn_eq_stock_quote_1d_prev_close` | ✅/[缺] | |
+| 撮合 - adj_factor | `adj_factor` | `{source}_cn_eq_stock_quote_1d_adj_factor` | ✅/[缺] | |
+| 信号计算 - {step} | `{field}` | `{matrix_name}` | ✅/[缺] | {说明} |
+| benchmark {名称} | (StrategyRunner 自动发现) | `{source}_cn_eq_index_quote_1d_close_{index}` | ✅/[缺] | StrategyRunner 根据 §4.1 benchmark obid 自动搜索含该指数的 index close matrix |
 ```
 
-## §6 约束模式模板
+> **解析规则**: StrategyRunner 从表格中提取 rqalpha 标准字段 (open/high/low/close/volume/total_turnover/prev_close/adj_factor) → `stock_fields` dict. "用途"列含 "index"/"benchmark" 的行 → `index_fields` dict. benchmark 的 index_fields 也可由 StrategyRunner 根据 benchmark obid 自动发现.
+
+## §6 回测约束模板
 
 ```markdown
-## §6 约束与风控
+## §6 回测约束声明
 
-| 约束 | 值 | 说明 |
-|------|-----|------|
-| constraints_mode | `{realistic | simple | none}` | realistic=含换手/费率/涨跌停; simple=仅费率; none=无约束 |
-| max_weight | {max_weight} | 单只最大权重, 如 0.10 |
-| turnover_limit | {turnover_limit} | 单次调仓最大换手, 如 0.30 |
-| stamp_tax | {stamp_tax} | 印花税, 如 0.001 |
-| commission | {commission} | 佣金, 如 0.0003 |
+**目标模式**: `{realistic | optimistic | strict}`
+
+### §6.1 价格约束 (PriceLimitConfig)
+
+- mode: `{off | matrix | derived}`
+- {matrix 模式}: limit_up_field: `{matrix_name}` / limit_down_field: `{matrix_name}`
+- {derived 模式}: 按板别 prev_close × % 推算 (PriceLimitConfig 内置 board_pcts)
+- **偏差方向 (off 时)**: {说明}
+
+### §6.2 撮合约束 (SuspensionConfig + volume_limit_pct + slippage_bps)
+
+- suspension.mode: `{off | matrix | derived_zero_volume}`
+- suspension.field: `{matrix_name}`
+- volume_limit_pct: `{0.10 | None}`
+- slippage_bps: `{0 | 2}`
+- **偏差方向 (off 时)**: {说明}
+
+### §6.3 universe 过滤 (STConfig + DelistConfig)
+
+- st.mode: `{off | matrix}`
+- st.field: `{matrix_name}`
+- delist.mode: `{off | matrix}`
+- delist.field: `{matrix_name}`
+- **偏差方向 (off 时)**: {说明}
+
+### §6.4 分红 / 拆股 (DividendConfig + SplitConfig)
+
+- dividend.mode: `{off | matrix}`
+- dividend.matrix_name: `{matrix_name}`
+- split.mode: `{off | matrix}`
+- split.matrix_name: `{matrix_name}`
+
+### §6.5 commission 设置
+
+- commission_multiplier: `{1.0 | 自定义值}`
+- rqalpha 基础佣金率 = 0.0008/side, multiplier 仅缩放佣金不缩放印花税
+- 双边实际费率 = {计算说明}
+- 与报告目标费率的偏差: {说明}
+
+### §6.6 extra_mods (rqalpha mod 覆盖)
+
+{如无需覆盖则省略本节}
+
+extra_mods Python 代码块 (StrategyRunner 用 ast.literal_eval 安全解析):
+
+\`\`\`python
+extra_mods = {
+    "sys_transaction_cost": {"pit_tax": True},
+}
+\`\`\`
 ```
 
 ## StrategyRunner 提取规则
 
-- `universe`: 从 §5 的 pool 行提取指数名 → 映射到成分股列表
-- `constraints_mode`: 从 §6 的 constraints_mode 行提取 realistic/simple/none
+| 参数 | SPEC 来源 | 解析方式 |
+|---|---|---|
+| start_date / end_date | §4.1 "起止时间" 或表格行 | 正则提取日期 |
+| initial_cash | §4.1 "初始资金" | 正则提取数字 |
+| benchmark | §4.1 "基准" | 正则提取 obid |
+| frequency | §4.1 或 §7 "frequency" | 正则提取 |
+| stock_fields | §5.2 表格 (rqalpha 标准字段行) | 解析 markdown 表格 |
+| index_fields | §5.2 表格 (index/benchmark 行) 或自动发现 | 解析 markdown 表格 / glob+列匹配 |
+| constraints | §6.1-§6.4 子节 (按 ConfigName 定位) | `_parse_constraints_section()` |
+| commission_multiplier | §6.5 `commission_multiplier: \`值\`` | 正则提取 |
+| extra_mods | §6.6 Python 代码块 `extra_mods = {...}` | `ast.literal_eval` |
+| matching_type | §7 "matching_type" | 正则提取 |

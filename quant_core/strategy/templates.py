@@ -57,16 +57,16 @@ class Strategy(StrategyBase):
         ma = MatrixAdapter(matrix_root)
 
         # ── 行情类 (ann==biz, dense 日频) — load_panel ──
-        # self._close = ma.load_panel("rq_cn_eq_stock_quote_1d_close",
+        # self._close = ma.load_panel("ricequant_cn_eq_stock_quote_1d_close",
         #                             start=spec.get("start_date"), end=spec.get("end_date"))
 
         # ── 财务/事件类 (PIT 双 index) — load_state_panel 自动 ann_date<=T groupby biz_date.last ──
         # calendar = pd.bdate_range(spec.get("start_date"), spec.get("end_date"))
-        # self._np_ttm = ma.load_state_panel("rq_cn_eq_stock_fin_is_pit_net_profit_ttm",
+        # self._np_ttm = ma.load_state_panel("ricequant_cn_eq_stock_fin_is_pit_net_profit_ttm",
         #                                    calendar=calendar)
 
         # ── 静态宽表 — get_matrix ──
-        # self._listed = ma.get_matrix("rq_cn_cs_basicinfo_listed_date")
+        # self._listed = ma.get_matrix("ricequant_cn_cs_basicinfo_listed_date")
 
         # ── universe / 标量参数 ──
         # self._universe_obids = spec.get("universe", [])
