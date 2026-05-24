@@ -3,9 +3,14 @@
 
 参考 AAQ/skills/product-strategy/scripts/spec_validator.py 范式; 迁移到 AQH spec skill.
 
-★ 编号体系 (2026-05-21 重构):
-  SPEC 模板章节使用**纯整数顶级编号** (无 § 前缀, 无 .X 子嵌套), 引用时写 `SPEC.N`.
-  本脚本同时兼容旧格式 (## §N) 和新格式 (## N. 标题 / ## SPEC.N 标题), 过渡期共存.
+★ 编号体系 (2026-05-24 严格化):
+  SPEC.md 章节使用**纯整数顶级编号** (`## N` 或 `## N. <标题>`, N 从 1 起),
+  **无任何前缀** (无 `§`, 无 `SPEC.` 前缀). 引用时在 SKILL.md / 其他文档中写 `SPEC.N`,
+  但 SPEC.md 自身章节标题就是纯整数. 本脚本**只**认这种格式.
+
+  factor SPEC 9 章节 (规范见 factor/spec/SKILL.md §2.2):
+    1 来源 / 2 经济逻辑 / 3 参数词汇表 / 4 信号定义 / 5 数据合约 /
+    6 数据过滤 mask / 7 因子集声明 / 8 回测区间与预期 / 9 前视偏差清单
 
 校验项 (9 项):
   1. 必填章节存在 (SPEC.1 来源 / SPEC.2 经济逻辑 / SPEC.3 参数 / SPEC.4 信号 /
@@ -41,42 +46,12 @@ sys.path.insert(0, str(ROOT / "agent/skills/factor/construct/scripts"))
 from scaffold import REQUIRED_FIELDS, extract_header_fields, validate_fields  # noqa: E402
 
 
-# 新 SPEC 编号 (1-9) ↔ 旧 §N 编号映射 (因合并 + 重排, 非简单偏移):
-# 旧 SPEC 顺序: §0 来源 / §1 经济 / §2 参数 / §3 信号 / §4 回测 / §5 数据合约 / §6 前视
-# 新 SPEC 顺序: 1 来源 / 2 经济 / 3 参数 / 4 信号 / 5 数据合约 / 8 回测 / 9 前视
-_NEW_TO_OLD_NUM = {
-    1: "0",   # 来源
-    2: "1",   # 经济逻辑
-    3: "2",   # 参数词汇表
-    4: "3",   # 信号定义
-    5: "5",   # 数据合约 (编号巧合一致)
-    6: "2.10",  # 数据过滤 mask (旧为 §2 子节)
-    7: "2.7",   # 因子集声明 (旧 §2.7+§2.8 合并)
-    8: "4",   # 回测预期
-    9: "6",   # 前视清单
-}
+def section_pattern(num: int, title_re: str) -> str:
+    """构造章节标题正则 — 只认 SPEC.md 实际格式: `## N` 或 `## N. <title>` (纯整数顶级)."""
+    return rf"^#{{1,3}}\s*{num}\s*[\.、]?\s+{title_re}"
 
 
-def section_pattern(num: int, title_keywords: str) -> str:
-    """构造兼容新旧编号的章节标题正则.
-
-    匹配:
-      - 新格式: ## 1. 来源 / ### SPEC.1 来源 / ## SPEC.1. 来源
-      - 旧格式: ## §N 来源 (按 _NEW_TO_OLD_NUM 映射, 因合并 + 重排非简单偏移)
-    """
-    old_num = _NEW_TO_OLD_NUM.get(num, str(num))
-    title_re = title_keywords
-    return (
-        rf"^#{{1,3}}\s*"
-        rf"(?:"
-        rf"(?:SPEC\.)?{num}\s*[\.、]?\s*{title_re}"            # 新: SPEC.N 或 N.
-        rf"|"
-        rf"§\s*{re.escape(old_num)}\s*[\.、]?\s*{title_re}"    # 旧: §N (按映射)
-        rf")"
-    )
-
-
-# 必填章节 — 新整数编号 (SPEC.1 ~ SPEC.9, 跳过条件触发的 SPEC.6/7)
+# 必填章节
 REQUIRED_SECTIONS = [
     (section_pattern(1, "来源"), "SPEC.1 来源"),
     (section_pattern(2, "经济逻辑"), "SPEC.2 经济逻辑"),
@@ -87,17 +62,10 @@ REQUIRED_SECTIONS = [
     (section_pattern(9, "前视"), "SPEC.9 前视偏差清单"),
 ]
 
-# 中间验证锚点: 新 SPEC.8 子段 (旧 §4.3); 不强制写为独立 markdown 标题
-ANCHOR_SECTION_PATTERNS = [
-    r"^#{1,4}\s*(?:SPEC\.)?8\s*[\.、]\s*\d+\s*",   # 新: SPEC.8.X 或 8.X (若用户用嵌套)
-    r"^#{1,4}\s*§\s*4\.3\s*",                       # 旧: §4.3
-    r"中间(?:验证)?锚点",                            # 关键词兜底 — 锚点表可能在 SPEC.8 内部
-]
 
-
-def find_section_text(spec_md: str, section_num: int, title_keywords: str) -> tuple[int, int] | None:
+def find_section_text(spec_md: str, section_num: int, title_re: str) -> tuple[int, int] | None:
     """定位章节起止位置 [start, end). 返回 None 表示章节不存在."""
-    pat = re.compile(section_pattern(section_num, title_keywords), re.MULTILINE)
+    pat = re.compile(section_pattern(section_num, title_re), re.MULTILINE)
     m_start = pat.search(spec_md)
     if not m_start:
         return None
@@ -159,7 +127,7 @@ def check_anchor_citations(spec_md: str) -> list[tuple[str, str]]:
 
 
 def check_anchors_in_spec_8(spec_md: str) -> list[tuple[str, str]]:
-    """SPEC.8 中间锚点至少 3 条 with 原文页码 (find_section_text 已兼容旧 §4)."""
+    """SPEC.8 中间锚点至少 3 条 with 原文页码."""
     issues: list[tuple[str, str]] = []
     span = find_section_text(spec_md, 8, "回测")
     if span is None:
@@ -187,7 +155,7 @@ def check_forward_bias_list(spec_md: str) -> list[tuple[str, str]]:
 
 
 def check_architecture_decision(spec_md: str) -> list[tuple[str, str]]:
-    """§1.3 框架选择: 验证 SPEC header 包含架构路径决策.
+    """SKILL §1.3 框架选择: 验证 SPEC header 包含架构路径决策.
 
     multi_stage 触发 SPEC.7 因子集声明 (含 matrix_derived 子段).
     """
@@ -199,20 +167,19 @@ def check_architecture_decision(spec_md: str) -> list[tuple[str, str]]:
     if not m:
         issues.append((
             "WARN",
-            "SPEC header 缺 '架构路径' 字段 (应由 §1.3 框架选择填写: single_stage / multi_stage)",
+            "SPEC header 缺 '架构路径' 字段 (应由 SKILL §1.3 框架选择填写: single_stage / multi_stage)",
         ))
         return issues
 
     arch = m.group(1)
     if arch == "multi_stage":
-        if find_section_text(spec_md, 7, "因子集") is None and \
-           not re.search(r"^#{1,3}\s*§\s*2\.[78]", spec_md, flags=re.MULTILINE):
+        if find_section_text(spec_md, 7, "因子集") is None:
             issues.append(("FAIL", "架构路径 = multi_stage 但缺 SPEC.7 因子集声明 (含 matrix_derived 子段)"))
     return issues
 
 
 def check_factor_set_declaration(spec_md: str, spec_path: Path) -> list[tuple[str, str]]:
-    """SPEC.7 因子集声明 (合并旧 §2.7 多因子 + §2.8 matrix_derived) 条件触发校验.
+    """SPEC.7 因子集声明条件触发校验.
 
     触发: factor.py 内 ≥ 2 个 Factor 类 OR 存在 origin='matrix_derived' 类
     要求: SPEC.7 必填 + 每个 Factor 类在 SPEC.7 列出 + matrix_derived 类必须声明
@@ -261,8 +228,7 @@ def check_factor_set_declaration(spec_md: str, spec_path: Path) -> list[tuple[st
         return []  # 单 Factor 类且非 matrix_derived, 不触发
 
     # 触发: 检查 SPEC.7 存在
-    has_spec_7 = (find_section_text(spec_md, 7, "因子集") is not None) or \
-                 bool(re.search(r"^#{1,3}\s*§\s*2\.[78]", spec_md, flags=re.MULTILINE))
+    has_spec_7 = find_section_text(spec_md, 7, "因子集") is not None
     if not has_spec_7:
         trigger_reason = []
         if multi_factor:

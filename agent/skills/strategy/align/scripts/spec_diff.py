@@ -7,8 +7,8 @@
   fallback: 产物不存在时 re-run (调 StrategyRunner.run).
 
 对比维度:
-  - SPEC §4 预期区间 (sharpe / max_drawdown / turnover / cum_return / annualized_return / calmar)
-  - SPEC §4.3 中间锚点 markdown 表 (能映射到标准 metric 的自动对账, 其他 unmatched)
+  - SPEC.9 预期区间 (sharpe / max_drawdown / turnover / cum_return / annualized_return / calmar)
+  - SPEC.9.3 中间锚点 markdown 表 (能映射到标准 metric 的自动对账, 其他 unmatched)
 
 输出:
   - stdout: per-anchor 对账表 + 聚合统计
@@ -38,7 +38,7 @@ ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(ROOT))
 
 
-# SPEC §4 预期表关键词 → metric 名映射
+# SPEC.9 预期表关键词 → metric 名映射
 EXPECT_PATTERNS = [
     # (label_pattern, metric_key, value_extractor, is_percent)
     (r"预期\s*(?:Sharpe|夏普)", "sharpe",
@@ -55,7 +55,7 @@ EXPECT_PATTERNS = [
      r"([+-]?\d+\.?\d*)\s*%?\s*[~～\-到]+\s*([+-]?\d+\.?\d*)\s*%?", True),
 ]
 
-# SPEC §4.3 锚点中文关键词 → 标准 metric key
+# SPEC.9.3 锚点中文关键词 → 标准 metric key
 ANCHOR_LABEL_MAP = {
     "sharpe": "sharpe", "Sharpe": "sharpe", "夏普": "sharpe", "夏普比率": "sharpe",
     "calmar": "calmar", "Calmar": "calmar", "卡玛": "calmar",
@@ -80,13 +80,13 @@ def _to_decimal(val: float, is_percent: bool) -> float:
 
 
 def extract_spec_expectations(spec_md: str) -> dict[str, tuple[float, float]]:
-    """从 SPEC §4 预期表提取 metric 区间, 返回 {metric_key: (low, high)}."""
+    """从 SPEC.9 预期表提取 metric 区间, 返回 {metric_key: (low, high)}."""
     expects: dict[str, tuple[float, float]] = {}
-    sec_m = re.search(r"^#{1,3}\s*(§\s*)?4\s*[\.、]?\s*回测", spec_md, re.MULTILINE)
+    sec_m = re.search(r"^#{1,3}\s*9\s*[\.、]?\s*回测", spec_md, re.MULTILINE)
     if not sec_m:
         return expects
     rest = spec_md[sec_m.end():]
-    next_m = re.search(r"^#{1,3}\s*(§\s*)?5", rest, re.MULTILINE)
+    next_m = re.search(r"^#{1,3}\s*10\b", rest, re.MULTILINE)
     sec = rest[:next_m.start()] if next_m else rest
 
     for label_re, key, val_re, is_pct in EXPECT_PATTERNS:
@@ -118,7 +118,7 @@ def _is_standard_header(cells: list[str]) -> bool:
 
 
 def extract_intermediate_anchors(spec_md: str) -> list[dict]:
-    """从 SPEC §4.3 中间锚点 markdown 表提取锚点 list.
+    """从 SPEC.9.3 中间锚点 markdown 表提取锚点 list.
 
     优先匹配标准汇总表 (固定列序 | 锚点ID | 指标 | 池 | 日期 | 值 | 单位 | 出处 |),
     按位置确定性提取. 未匹配时 fallback 到关键词启发式解析 (兼容旧 SPEC).
@@ -126,8 +126,8 @@ def extract_intermediate_anchors(spec_md: str) -> list[dict]:
     anchors: list[dict] = []
     lines = spec_md.splitlines()
     in_sec = False
-    sec_start_re = re.compile(r"^#{2,4}\s*(§\s*)?4\.3", re.IGNORECASE)
-    sec_end_re = re.compile(r"^#{2,4}\s*(§\s*)?(5|4\.\d|6)")
+    sec_start_re = re.compile(r"^#{2,4}\s*9\.3", re.IGNORECASE)
+    sec_end_re = re.compile(r"^#{2,4}\s*(10\b|9\.\d)")
     pool_col_idx: int | None = None
     header_parsed = False
     use_standard = False
@@ -333,8 +333,8 @@ def main() -> int:
         active_anchors = anchors
 
     print(f"=== spec_diff — {sdir.name} / {args.round_name} ===")
-    print(f"SPEC §4 预期区间: {len(expects)} 项")
-    print(f"SPEC §4.3 中间锚点: {len(active_anchors)} 项活跃 (其中 {sum(1 for a in active_anchors if a['matched_metric'])} 项可自动对账), {len(pool_skipped)} 项池不匹配")
+    print(f"SPEC.9 预期区间: {len(expects)} 项")
+    print(f"SPEC.9.3 中间锚点: {len(active_anchors)} 项活跃 (其中 {sum(1 for a in active_anchors if a['matched_metric'])} 项可自动对账), {len(pool_skipped)} 项池不匹配")
     print()
 
     # 遍历每个 strategy 子目录
@@ -353,7 +353,7 @@ def main() -> int:
             act = actual.get(metric, float("nan"))
             verdict, dev = verdict_one(act, low, high)
             terminal_rows.append({
-                "anchor": f"§4 预期 {metric}", "low": low, "high": high,
+                "anchor": f"SPEC.9 预期 {metric}", "low": low, "high": high,
                 "actual": act, "verdict": verdict, "dev_pct": dev,
             })
 
@@ -418,7 +418,7 @@ def main() -> int:
         lines = [
             f"# ALIGN DIFF — {strategy_code}",
             "",
-            f"## §3.1.1 终态指标锚点 (SPEC §4 vs 实际)",
+            f"## §3.1.1 终态指标锚点 (SPEC.9 vs 实际)",
             "",
             "| 锚点 | 区间 | 实际 | 偏差 | 判定 |",
             "|---|---|---|---|---|",
@@ -431,7 +431,7 @@ def main() -> int:
                 f"{(str(round(r['dev_pct'], 1)) + '%') if r['dev_pct'] == r['dev_pct'] else '—'} | "
                 f"{emoji} {r['verdict']} |"
             )
-        lines.extend(["", f"## §3.1.2 中间产物锚点 (SPEC §4.3 vs 实际)", "",
+        lines.extend(["", f"## §3.1.2 中间产物锚点 (SPEC.9.3 vs 实际)", "",
                       "| 锚点 | 原文值 | 实际 | 偏差 | 判定 | 来源 |",
                       "|---|---|---|---|---|---|"])
         for r in intermediate_rows:

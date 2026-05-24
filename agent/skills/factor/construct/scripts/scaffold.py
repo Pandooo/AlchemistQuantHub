@@ -2,7 +2,7 @@
 """scaffold.py — 从 SPEC.md header 渲染 factor.py 骨架
 
 P1 落点: 走 quant_core.factor.templates.render_default_template, 不自拼字符串.
-SPEC §2.1 强制 8 字段 (factor_code/factor_name/author/version/category/market/frequency/description) 与 BaseFactor 一一对应,
+SPEC header 强制 8 字段 (factor_code/factor_name/author/version/category/market/frequency/description) 与 BaseFactor 一一对应,
 本脚本从 header 提取这 8 字段, 直接 render template, 输出 factor.py.
 
 用法:
@@ -42,7 +42,7 @@ VALID_ORIGINS = {"research_replication", "matrix_derived", "self_built"}
 def extract_header_fields(spec_md: str) -> dict[str, str]:
     """从 SPEC.md header 提取 BaseFactor 8 字段.
 
-    SPEC §2.1 规范的 header 格式 (markdown bullet):
+    SPEC header 规范格式 (markdown bullet):
         > - **factor_code**: `ANALYST_FORECAST_BIAS`
         > - **factor_name**: `分析师预期偏差`
         ...
@@ -77,9 +77,9 @@ def extract_origin(spec_md: str) -> str:
 
 
 def extract_multi_factor_table(spec_md: str) -> list[dict]:
-    """从 SPEC §2.7 多因子声明表提取子因子清单 (空 list = 单因子模式).
+    """从 SPEC.3.7 多因子声明表提取子因子清单 (空 list = 单因子模式).
 
-    匹配 markdown 表格 (优先 §2.7; 兼容历史 §2.5):
+    匹配 markdown 表格 (优先 3.7; 兼容历史 3.5 / 旧 §2.7):
         | 类名 (factor.py) | factor_code | factor_name | category | frequency | description |
         |---|---|---|---|---|---|
         | `Factor` (主) | `MOMENTUM_1M` | 1月动量 | momentum | M | 月末 21 日 收益率 |
@@ -87,18 +87,22 @@ def extract_multi_factor_table(spec_md: str) -> list[dict]:
 
     Returns: list of dict {class_name, factor_code, factor_name, category, frequency, description}
     """
-    # 找 §2.7 段; 兼容历史 §2.5 写法.
-    section_no = "2.7"
-    sec_re = re.compile(r"^#{2,4}\s*(§\s*)?2\.7\s*多因子声明", re.MULTILINE)
+    # 找 3.7 多因子声明段; 兼容旧 §2.7 / §2.5 格式
+    section_no = "3.7"
+    sec_re = re.compile(r"^#{2,4}\s*3\.7\s*多因子声明", re.MULTILINE)
     m_start = sec_re.search(spec_md)
     if not m_start:
-        section_no = "2.5"
-        sec_re = re.compile(r"^#{2,4}\s*(§\s*)?2\.5\s*多因子声明", re.MULTILINE)
+        sec_re = re.compile(r"^#{2,4}\s*2\.7\s*多因子声明", re.MULTILINE)
         m_start = sec_re.search(spec_md)
+        section_no = "2.7"
+    if not m_start:
+        sec_re = re.compile(r"^#{2,4}\s*2\.5\s*多因子声明", re.MULTILINE)
+        m_start = sec_re.search(spec_md)
+        section_no = "2.5"
     if not m_start:
         return []
-    next_no = "2.8" if section_no == "2.7" else "2.6"
-    m_end = re.search(rf"^#{{2,4}}\s*(§\s*)?{re.escape(next_no)}", spec_md[m_start.end():], re.MULTILINE)
+    next_no = {"3.7": "3.8", "2.7": "2.8", "2.5": "2.6"}[section_no]
+    m_end = re.search(rf"^#{{2,4}}\s*{re.escape(next_no)}", spec_md[m_start.end():], re.MULTILINE)
     section = spec_md[m_start.end():m_start.end() + m_end.start()] if m_end else spec_md[m_start.end():]
 
     factors: list[dict] = []
@@ -141,10 +145,12 @@ def validate_fields(fields: dict[str, str]) -> list[str]:
 
     if "frequency" in fields:
         freq = fields["frequency"].lower()
-        valid_freqs = {"d", "1d", "daily", "w", "1w", "weekly", "m", "1mo", "1m", "monthly",
+        valid_freqs = {"d", "1d", "daily", "w", "1w", "weekly",
+                       "2w", "biweekly", "10d",
+                       "m", "1mo", "1m", "monthly",
                        "q", "1q", "quarterly", "y", "1y", "yearly", ""}
         if freq not in valid_freqs:
-            errors.append(f"frequency 不规范: {fields['frequency']!r} (应 D/W/M/Q/Y 或别名)")
+            errors.append(f"frequency 不规范: {fields['frequency']!r} (应 D/W/2W/M/Q/Y 或别名)")
 
     if "category" in fields:
         cat = fields["category"].lower()

@@ -1,18 +1,18 @@
-# SPEC §5/§6 数据合约与回测约束模板
+# SPEC.5/SPEC.6 数据合约与回测约束模板
 
-> **使用**: 填入 SPEC.md §5 数据合约 + §6 回测约束章节. StrategyRunner 从 §4-§7 自动提取全部参数.
+> **使用**: 填入 SPEC.md 5 数据合约 + 6 回测约束章节. StrategyRunner 从 SPEC.5-SPEC.7 自动提取全部参数.
 
-## §5 数据合约模板
+## SPEC.5 数据合约模板
 
 ```markdown
-## §5 数据合约
+## 5 数据合约
 
-### §5.1 universe + 数据源
+### 5.1 universe + 数据源
 
 - **universe**: {沪深 A 股全市场 | HS300 | CSI500 | 自定义列表}
 - **数据源**: {ricequant | gild | ...}
 
-### §5.2 字段映射 (matrix → rqalpha 字段 / 信号计算)
+### 5.2 字段映射 (matrix → rqalpha 字段 / 信号计算)
 
 | 用途 (步骤) | rqalpha/计算字段 | matrix unique_name | 状态 | 元数据要点 |
 |---|---|---|---|---|
@@ -25,26 +25,26 @@
 | 撮合 - prev_close | `prev_close` | `{source}_cn_eq_stock_quote_1d_prev_close` | ✅/[缺] | |
 | 撮合 - adj_factor | `adj_factor` | `{source}_cn_eq_stock_quote_1d_adj_factor` | ✅/[缺] | |
 | 信号计算 - {step} | `{field}` | `{matrix_name}` | ✅/[缺] | {说明} |
-| benchmark {名称} | (StrategyRunner 自动发现) | `{source}_cn_eq_index_quote_1d_close_{index}` | ✅/[缺] | StrategyRunner 根据 §4.1 benchmark obid 自动搜索含该指数的 index close matrix |
+| benchmark {名称} | (StrategyRunner 自动发现) | `{source}_cn_eq_index_quote_1d_close_{index}` | ✅/[缺] | StrategyRunner 根据 SPEC.9 benchmark obid 自动搜索含该指数的 index close matrix |
 ```
 
 > **解析规则**: StrategyRunner 从表格中提取 rqalpha 标准字段 (open/high/low/close/volume/total_turnover/prev_close/adj_factor) → `stock_fields` dict. "用途"列含 "index"/"benchmark" 的行 → `index_fields` dict. benchmark 的 index_fields 也可由 StrategyRunner 根据 benchmark obid 自动发现.
 
-## §6 回测约束模板
+## SPEC.6 回测约束模板
 
 ```markdown
-## §6 回测约束声明
+## 6 回测约束声明
 
 **目标模式**: `{realistic | optimistic | strict}`
 
-### §6.1 价格约束 (PriceLimitConfig)
+### 6.1 价格约束 (PriceLimitConfig)
 
 - mode: `{off | matrix | derived}`
 - {matrix 模式}: limit_up_field: `{matrix_name}` / limit_down_field: `{matrix_name}`
 - {derived 模式}: 按板别 prev_close × % 推算 (PriceLimitConfig 内置 board_pcts)
 - **偏差方向 (off 时)**: {说明}
 
-### §6.2 撮合约束 (SuspensionConfig + volume_limit_pct + slippage_bps)
+### 6.2 撮合约束 (SuspensionConfig + volume_limit_pct + slippage_bps)
 
 - suspension.mode: `{off | matrix | derived_zero_volume}`
 - suspension.field: `{matrix_name}`
@@ -52,7 +52,7 @@
 - slippage_bps: `{0 | 2}`
 - **偏差方向 (off 时)**: {说明}
 
-### §6.3 universe 过滤 (STConfig + DelistConfig)
+### 6.3 universe 过滤 (STConfig + DelistConfig)
 
 - st.mode: `{off | matrix}`
 - st.field: `{matrix_name}`
@@ -60,21 +60,21 @@
 - delist.field: `{matrix_name}`
 - **偏差方向 (off 时)**: {说明}
 
-### §6.4 分红 / 拆股 (DividendConfig + SplitConfig)
+### 6.4 分红 / 拆股 (DividendConfig + SplitConfig)
 
 - dividend.mode: `{off | matrix}`
 - dividend.matrix_name: `{matrix_name}`
 - split.mode: `{off | matrix}`
 - split.matrix_name: `{matrix_name}`
 
-### §6.5 commission 设置
+### 6.5 commission 设置
 
 - commission_multiplier: `{1.0 | 自定义值}`
 - rqalpha 基础佣金率 = 0.0008/side, multiplier 仅缩放佣金不缩放印花税
 - 双边实际费率 = {计算说明}
 - 与报告目标费率的偏差: {说明}
 
-### §6.6 extra_mods (rqalpha mod 覆盖)
+### 6.6 extra_mods (rqalpha mod 覆盖)
 
 {如无需覆盖则省略本节}
 
@@ -91,13 +91,13 @@ extra_mods = {
 
 | 参数 | SPEC 来源 | 解析方式 |
 |---|---|---|
-| start_date / end_date | §4.1 "起止时间" 或表格行 | 正则提取日期 |
-| initial_cash | §4.1 "初始资金" | 正则提取数字 |
-| benchmark | §4.1 "基准" | 正则提取 obid |
-| frequency | §4.1 或 §7 "frequency" | 正则提取 |
-| stock_fields | §5.2 表格 (rqalpha 标准字段行) | 解析 markdown 表格 |
-| index_fields | §5.2 表格 (index/benchmark 行) 或自动发现 | 解析 markdown 表格 / glob+列匹配 |
-| constraints | §6.1-§6.4 子节 (按 ConfigName 定位) | `_parse_constraints_section()` |
-| commission_multiplier | §6.5 `commission_multiplier: \`值\`` | 正则提取 |
-| extra_mods | §6.6 Python 代码块 `extra_mods = {...}` | `ast.literal_eval` |
-| matching_type | §7 "matching_type" | 正则提取 |
+| start_date / end_date | SPEC.9 "起止时间" 或表格行 | 正则提取日期 |
+| initial_cash | SPEC.9 "初始资金" | 正则提取数字 |
+| benchmark | SPEC.9 "基准" | 正则提取 obid |
+| frequency | SPEC.9 或 SPEC.7 "frequency" | 正则提取 |
+| stock_fields | SPEC.5.2 表格 (rqalpha 标准字段行) | 解析 markdown 表格 |
+| index_fields | SPEC.5.2 表格 (index/benchmark 行) 或自动发现 | 解析 markdown 表格 / glob+列匹配 |
+| constraints | SPEC.6.1-6.4 子节 (按 ConfigName 定位) | `_parse_constraints_section()` |
+| commission_multiplier | SPEC.6.5 `commission_multiplier: \`值\`` | 正则提取 |
+| extra_mods | SPEC.6.6 Python 代码块 `extra_mods = {...}` | `ast.literal_eval` |
+| matching_type | SPEC.7 "matching_type" | 正则提取 |

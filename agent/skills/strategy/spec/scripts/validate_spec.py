@@ -5,24 +5,33 @@
 - header 9 字段对齐 StrategyBase (strategy_code/strategy_name/author/version/category/
   horizon/asset/turnover/description)
 - tags 取值合法性 (与 strategy/standard/_tags_schema.yaml 一致)
-- §7 BacktestConstraints 子项存在性
-- §8 rqalpha 集成块存在性
+- SPEC.6 BacktestConstraints 子项存在性
+- SPEC.7 rqalpha 集成块存在性
+
+★ 编号体系 (2026-05-24 严格化):
+  SPEC.md 章节使用**纯整数顶级编号** (`## N` 或 `## N. <标题>`, N 从 1 起),
+  **无任何前缀** (无 `§`, 无 `SPEC.` 前缀). 引用时在 SKILL.md / 其他文档中写 `SPEC.N`,
+  但 SPEC.md 自身章节标题就是纯整数. 本脚本**只**认这种格式.
+
+  strategy SPEC 10 章节 (规范见 strategy/spec/SKILL.md §2.3):
+    1 来源 / 2 策略逻辑 / 3 参数词汇表 / 4 信号定义+调仓 / 5 数据合约 /
+    6 回测约束 / 7 rqalpha 集成 / 8 策略集声明 (条件) /
+    9 回测区间与预期 / 10 前视偏差清单
 
 检查项 (10 类):
-  1. 必填章节 §0 来源 / §1 经济逻辑 / §2 参数 / §3 信号定义 / §4 回测 / §5 数据合约 /
-     §6 前视清单 / §7 回测约束声明 / §8 rqalpha 集成细节
+  1. 必填章节 SPEC.1 / SPEC.2 / SPEC.3 / SPEC.4 / SPEC.5 / SPEC.6 / SPEC.7 / SPEC.9 / SPEC.10
   2. StrategyBase header 9 字段齐 + 命名规则 (strategy_code UPPER_SNAKE / version SemVer)
   3. tags 4 必填取值合法 (category/horizon/asset/turnover)
   4. 来源类型一致性 (research_replication 必须有文献ID + 来源报告)
   5. 📖 标注完整性 (研报复现: 参数表每行需 📖 / [假设])
-  6. §4.3 中间锚点 (研报复现必填, 至少 3 条)
-  7. §6 前视清单 ≥ 3 条
-  8. §7 BacktestConstraints 6 子项 + volume_limit_pct + slippage_bps 至少声明
-  9. §8 rqalpha 集成块至少含 (handle_bar 频率 / 下单 API 选择 / run() 参数清单)
+  6. SPEC.9 中间锚点 (研报复现必填, 至少 3 条)
+  7. SPEC.10 前视清单 ≥ 3 条
+  8. SPEC.6 BacktestConstraints 6 子项 + volume_limit_pct + slippage_bps 至少声明
+  9. SPEC.7 rqalpha 集成块至少含 (handle_bar 频率 / 下单 API 选择 / run() 参数清单)
  10. matrix 引用校验 (软警告, 复用 MatrixCatalog)
 
 用法:
-    .venv/bin/python3 agent/plugins/auto-strategy/skills/spec/scripts/validate_spec.py \\
+    .venv/bin/python3 agent/skills/strategy/spec/scripts/validate_spec.py \\
         strategy/research/{user}/{category}/{name}/SPEC.md \\
         [--strict]  # WARN 也算失败
 
@@ -38,6 +47,23 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[5]  # 源位置 agent/skills/strategy/spec/scripts/x.py → AQH root (注: plugins 下是 symlink, resolve 跟随到源)
 sys.path.insert(0, str(ROOT))
+
+
+def section_pattern(num: int, title_re: str) -> str:
+    """构造章节标题正则 — 只认 SPEC.md 实际格式: `## N` 或 `## N. <title>` (纯整数顶级)."""
+    return rf"^#{{1,3}}\s*{num}\s*[\.、]?\s+{title_re}"
+
+
+def find_section_text(spec_md: str, section_num: int, title_re: str) -> tuple[int, int] | None:
+    """定位章节起止位置 [start, end). 返回 None 表示章节不存在."""
+    pat = re.compile(section_pattern(section_num, title_re), re.MULTILINE)
+    m_start = pat.search(spec_md)
+    if not m_start:
+        return None
+    rest_start = m_start.end()
+    m_end = re.search(r"^#{1,2}\s+", spec_md[rest_start:], re.MULTILINE)
+    end = rest_start + m_end.start() if m_end else len(spec_md)
+    return (m_start.start(), end)
 
 
 # ---- StrategyBase header 必填字段 -----------------------------------
@@ -63,20 +89,21 @@ TAG_ENUMS = {
 
 SOURCE_TYPES = {"research_replication", "self_designed", "tool_framework"}
 
-# 必填章节 (markdown 标题正则, 不区分 #/##/### 级别)
-# 注: SPEC §6 前视清单已并入 §3 信号定义末尾的子段, §7/§8 (约束/集成) 相应前移为 §6/§7
+# 必填章节 (markdown 标题, 纯整数顶级 N=1..10)
+# 注: SPEC.8 (策略集声明) 是条件触发, 不在必填清单
 REQUIRED_SECTIONS = [
-    (r"^#{1,3}\s*(§\s*)?0\s*[\.、]?\s*来源", "§0 来源"),
-    (r"^#{1,3}\s*(§\s*)?1\s*[\.、]?\s*经济逻辑", "§1 经济逻辑"),
-    (r"^#{1,3}\s*(§\s*)?2\s*[\.、]?\s*参数", "§2 参数词汇表"),
-    (r"^#{1,3}\s*(§\s*)?3\s*[\.、]?\s*信号定义", "§3 信号定义"),
-    (r"^#{1,3}\s*(§\s*)?4\s*[\.、]?\s*回测", "§4 回测预期"),
-    (r"^#{1,3}\s*(§\s*)?5\s*[\.、]?\s*数据合约", "§5 数据合约"),
-    (r"^#{1,3}\s*(§\s*)?6\s*[\.、]?\s*回测约束", "§6 回测约束声明"),
-    (r"^#{1,3}\s*(§\s*)?7\s*[\.、]?\s*rqalpha", "§7 rqalpha 集成细节"),
+    (section_pattern(1, "来源"), "SPEC.1 来源"),
+    (section_pattern(2, "(?:策略|经济)逻辑"), "SPEC.2 策略逻辑"),
+    (section_pattern(3, "参数"), "SPEC.3 参数词汇表"),
+    (section_pattern(4, "信号定义"), "SPEC.4 信号定义+调仓"),
+    (section_pattern(5, "数据合约"), "SPEC.5 数据合约"),
+    (section_pattern(6, "回测约束"), "SPEC.6 回测约束"),
+    (section_pattern(7, "rqalpha"), "SPEC.7 rqalpha 集成"),
+    (section_pattern(9, "回测(?:区间|预期)"), "SPEC.9 回测区间与预期"),
+    (section_pattern(10, "前视"), "SPEC.10 前视偏差清单"),
 ]
 
-# §7 必含子项 (BacktestConstraints 子配置 + 两个标量); 接受 snake_case 或 CamelCase 类名
+# SPEC.6 必含子项 (BacktestConstraints 子配置 + 两个标量); 接受 snake_case 或 CamelCase 类名
 CONSTRAINT_SUBITEMS = {
     "price_limit": ["price_limit", "PriceLimitConfig"],
     "suspension": ["suspension", "SuspensionConfig"],
@@ -99,12 +126,11 @@ CONSTRAINT_MODE_VALUES = {
 
 
 def _find_subitem_anchor(section_text: str, sub: str) -> int:
-    """找 sub 在 §7 段内的"合法锚点"位置 (作为子项声明, 不是误匹配).
+    """找 sub 在 SPEC.6 段内的"合法锚点"位置 (作为子项声明, 不是误匹配).
 
     规则: sub 前是 [行首/空格/* ( [ `], 后是 [. : 空格 ` 行尾 \\n 或 数字/字母不连接的字符]
     避免 'st' 匹配 'realistic' / 'list' 这种.
     """
-    # 用 word boundary + 紧邻 boundary 字符限定
     pat = re.compile(
         rf"(?:^|[\s\*\(\[`]){re.escape(sub)}(?=[\s\.,:：`\n]|$)",
         re.MULTILINE,
@@ -112,11 +138,12 @@ def _find_subitem_anchor(section_text: str, sub: str) -> int:
     m = pat.search(section_text)
     return m.start() if m else -1
 
-# §8 必含三块
+
+# SPEC.7 必含三块
 INTEGRATION_REQUIREMENTS = [
-    (r"handle_bar.*频率|frequency\s*[:：]", "§8 handle_bar 频率声明"),
-    (r"order_(percent|value|shares|target_percent|target_value|target_portfolio)", "§8 下单 API 选择"),
-    (r"start_date.*end_date|initial_cash|RQAlphaPlusRunner", "§8 run() 参数清单"),
+    (r"handle_bar.*频率|frequency\s*[:：]", "handle_bar 频率声明"),
+    (r"order_(percent|value|shares|target_percent|target_value|target_portfolio)", "下单 API 选择"),
+    (r"start_date.*end_date|initial_cash|RQAlphaPlusRunner", "run() 参数清单"),
 ]
 
 
@@ -202,86 +229,70 @@ def check_source_type_consistency(spec_md: str) -> list[tuple[str, str]]:
 
 
 def check_param_citations(spec_md: str) -> list[tuple[str, str]]:
-    """§2 参数表每行需 📖 / [假设] 标注 (研报复现)."""
+    """SPEC.3 参数表每行需 📖 / [假设] 标注 (研报复现)."""
     issues: list[tuple[str, str]] = []
     fields = extract_header_fields(spec_md)
     if fields.get("来源类型") != "research_replication":
         return issues
-    sec_re = re.compile(r"^#{1,3}\s*(§\s*)?2\s*[\.、]?\s*参数", re.MULTILINE)
-    m_start = sec_re.search(spec_md)
-    if not m_start:
+    span = find_section_text(spec_md, 3, "参数")
+    if span is None:
         return issues
-    sec_end_re = re.compile(r"^#{1,3}\s*(§\s*)?3", re.MULTILINE)
-    m_end = sec_end_re.search(spec_md, m_start.end())
-    section_text = spec_md[m_start.start():m_end.start() if m_end else len(spec_md)]
-    # ★ 排除 §2.7+ 子节 (多策略声明等, 不需要 📖)
-    m27 = re.search(r"^#{1,4}\s*(§\s*)?2\.7", section_text, re.MULTILINE)
-    param_section = section_text[:m27.start()] if m27 else section_text
+    section_text = spec_md[span[0]:span[1]]
+    # ★ 排除 SPEC.3.7+ 子节 (多策略声明等, 不需要 📖)
+    m_sub = re.search(r"^#{1,4}\s*3\.[78]", section_text, re.MULTILINE)
+    param_section = section_text[:m_sub.start()] if m_sub else section_text
     # 找参数表行 (| `name` | ... |)
     table_rows = re.findall(r"^\|\s*`[^`]+`\s*\|[^\n]+\|[^\n]*$", param_section, re.MULTILINE)
     rows_without_cite = [r for r in table_rows if "📖" not in r and "[假设]" not in r]
     if rows_without_cite:
         issues.append(("WARN",
-            f"§2 参数表 {len(rows_without_cite)} 行缺 📖/[假设] 标注 (研报复现模式应每行标)"
+            f"SPEC.3 参数表 {len(rows_without_cite)} 行缺 📖/[假设] 标注 (研报复现模式应每行标)"
         ))
     return issues
 
 
-def check_anchors_43(spec_md: str) -> list[tuple[str, str]]:
-    """§4.3 中间锚点 ≥ 3 (研报复现)."""
+def check_anchors_in_spec_9(spec_md: str) -> list[tuple[str, str]]:
+    """SPEC.9 中间锚点 ≥ 3 (研报复现)."""
     issues: list[tuple[str, str]] = []
     fields = extract_header_fields(spec_md)
     if fields.get("来源类型") != "research_replication":
         return issues
-    sec_re = re.compile(r"^#{1,4}\s*(§\s*)?4\.3", re.MULTILINE)
-    m_start = sec_re.search(spec_md)
-    if not m_start:
-        issues.append(("WARN", "缺 §4.3 中间验证锚点 (研报复现建议补)"))
+    span = find_section_text(spec_md, 9, "回测(?:区间|预期)")
+    if span is None:
+        issues.append(("WARN", "缺 SPEC.9 中间验证锚点章节 (研报复现建议补)"))
         return issues
-    m_end = re.search(r"^#{1,3}\s*(§\s*)?5", spec_md[m_start.end():], re.MULTILINE)
-    end_pos = m_start.end() + m_end.start() if m_end else len(spec_md)
-    section_text = spec_md[m_start.start():end_pos]
+    section_text = spec_md[span[0]:span[1]]
     anchors = re.findall(r"^\|\s*\*?\*?A\d+\*?\*?", section_text, re.MULTILINE)
     if len(anchors) < 3:
-        issues.append(("WARN", f"§4.3 锚点仅 {len(anchors)} 条 (建议 ≥3)"))
+        issues.append(("WARN", f"SPEC.9 中间锚点仅 {len(anchors)} 条 (建议 ≥3)"))
     return issues
 
 
 def check_forward_bias_list(spec_md: str) -> list[tuple[str, str]]:
-    """§3 信号定义末尾的"前视清单"子段 ≥ 3 条.
-
-    §6 独立前视章节已并入 §3 末尾, 在 §3 段内查找 "前视" 关键字子段 + ≥3 条 checklist.
-    """
+    """SPEC.10 前视清单 ≥ 3 条."""
     issues: list[tuple[str, str]] = []
-    sec_re = re.compile(r"^#{1,3}\s*(§\s*)?3\s*[\.、]?\s*信号定义", re.MULTILINE)
-    m_start = sec_re.search(spec_md)
-    if not m_start:
-        return issues
-    m_end = re.search(r"^#{1,3}\s*(§\s*)?4", spec_md[m_start.end():], re.MULTILINE)
-    end_pos = m_start.end() + m_end.start() if m_end else len(spec_md)
-    section_text = spec_md[m_start.start():end_pos]
-    # 查 "前视清单" 子段标题或关键词
-    fwd_re = re.compile(r"前视清?单|前视偏差|look.?ahead", re.IGNORECASE)
-    if not fwd_re.search(section_text):
-        issues.append(("FAIL", "§3 信号定义末尾未发现 '前视清单' 子段 (必填)"))
-        return issues
-    # 找 checklist 条目 (- [ ] / - [x])
+    span = find_section_text(spec_md, 10, "前视")
+    if span is None:
+        return issues  # check_sections 已记
+    section_text = spec_md[span[0]:span[1]]
+    # 找 checklist 条目 (- [ ] / - [x]) 或 markdown 表格行 (| N | ... |)
     items = re.findall(r"^\s*-\s*\[", section_text, re.MULTILINE)
+    if not items:
+        # 兜底: markdown 表格列出前视点 (跳过表头/分隔符)
+        table_rows = re.findall(r"^\|\s*\d+\s*\|", section_text, re.MULTILINE)
+        items = table_rows
     if len(items) < 3:
-        issues.append(("FAIL", f"§3 前视清单子段仅 {len(items)} 条 (必填 ≥3)"))
+        issues.append(("FAIL", f"SPEC.10 前视清单仅 {len(items)} 条 (必填 ≥3)"))
     return issues
 
 
 def check_constraints_section(spec_md: str) -> list[tuple[str, str]]:
-    """§6 BacktestConstraints 6 子项 + volume_limit_pct + slippage_bps 至少声明 mode."""
+    """SPEC.6 BacktestConstraints 6 子项 + volume_limit_pct + slippage_bps 至少声明 mode."""
     issues: list[tuple[str, str]] = []
-    sec_re = re.compile(r"^#{1,3}\s*(§\s*)?6\s*[\.、]?\s*回测约束", re.MULTILINE)
-    m_start = sec_re.search(spec_md)
-    if not m_start:
+    span = find_section_text(spec_md, 6, "回测约束")
+    if span is None:
         return issues  # check_sections 已记
-    m_end = re.search(r"^#{1,3}\s*(§\s*)?7", spec_md[m_start.end():], re.MULTILINE)
-    end_pos = m_start.end() + m_end.start() if m_end else len(spec_md)
-    section_text = spec_md[m_start.start():end_pos]
+    section_text = spec_md[span[0]:span[1]]
 
     # 6 个子配置 + 2 个标量 全部要出现 (允许是 mode: off; CamelCase 类名也算)
     missing_items: list[str] = []
@@ -295,7 +306,7 @@ def check_constraints_section(spec_md: str) -> list[tuple[str, str]]:
             missing_items.append(canonical)
     if missing_items:
         issues.append(("FAIL",
-            f"§6 缺约束子项: {missing_items} (BacktestConstraints 子项需全部声明, 即使是 mode: off)"
+            f"SPEC.6 缺约束子项: {missing_items} (BacktestConstraints 子项需全部声明, 即使是 mode: off)"
         ))
 
     # mode 取值合法性 (对 6 个子配置) — 用窗口取 sub 锚点附近 mode 值, 避免跨段误匹配
@@ -310,30 +321,29 @@ def check_constraints_section(spec_md: str) -> list[tuple[str, str]]:
         mode_val = mode_m.group(1).strip()
         if mode_val not in valid_modes:
             issues.append(("FAIL",
-                f"§6 {sub}.mode={mode_val!r} 不在合法集 {sorted(valid_modes)}"
+                f"SPEC.6 {sub}.mode={mode_val!r} 不在合法集 {sorted(valid_modes)}"
             ))
     return issues
 
 
 def check_integration_section(spec_md: str) -> list[tuple[str, str]]:
-    """§7 rqalpha 集成块必含 (handle_bar 频率 / 下单 API / run() 参数)."""
+    """SPEC.7 rqalpha 集成块必含 (handle_bar 频率 / 下单 API / run() 参数)."""
     issues: list[tuple[str, str]] = []
-    sec_re = re.compile(r"^#{1,3}\s*(§\s*)?7\s*[\.、]?\s*rqalpha", re.MULTILINE)
-    m_start = sec_re.search(spec_md)
-    if not m_start:
+    span = find_section_text(spec_md, 7, "rqalpha")
+    if span is None:
         return issues
-    # §7 是最后一节, 取到文件尾
-    section_text = spec_md[m_start.start():]
+    section_text = spec_md[span[0]:span[1]]
     for pat, name in INTEGRATION_REQUIREMENTS:
         if not re.search(pat, section_text, re.IGNORECASE):
-            issues.append(("FAIL", f"§7 缺 {name}"))
+            issues.append(("FAIL", f"SPEC.7 缺 {name}"))
     return issues
 
 
 def check_spec_dates(spec_md: str) -> list[tuple[str, str]]:
-    """SPEC §2 存在时, 检查 start/end 日期能否被机器解析 (FAIL if both missing)."""
+    """SPEC.3 / SPEC.9 存在时, 检查 start/end 日期能否被机器解析 (FAIL if both missing)."""
     issues: list[tuple[str, str]] = []
-    if not re.search(r"^#{1,3}\s*(§\s*)?2\s*[\.、]?\s*参数", spec_md, re.MULTILINE):
+    if find_section_text(spec_md, 3, "参数") is None and \
+       find_section_text(spec_md, 9, "回测(?:区间|预期)") is None:
         return issues
 
     def _find(keys: list[str]) -> str | None:
@@ -364,7 +374,7 @@ def check_spec_dates(spec_md: str) -> list[tuple[str, str]]:
 
 
 def check_matrix_references(spec_md: str) -> list[tuple[str, str]]:
-    """§5 数据合约引用的 matrix 名能在 MatrixCatalog 找到 (软警告)."""
+    """SPEC.5 数据合约引用的 matrix 名能在 MatrixCatalog 找到 (软警告)."""
     issues: list[tuple[str, str]] = []
     try:
         from quant_core.data.adapter import MatrixCatalog
@@ -384,7 +394,7 @@ def check_matrix_references(spec_md: str) -> list[tuple[str, str]]:
     missing = refs - existing
     if missing:
         issues.append(("WARN",
-            f"§5 引用 {len(missing)} 个 matrix 不在 catalog (matrix-build 未跑): "
+            f"SPEC.5 引用 {len(missing)} 个 matrix 不在 catalog (matrix-build 未跑): "
             f"{sorted(missing)[:3]}{'...' if len(missing) > 3 else ''}"
         ))
     return issues
@@ -413,13 +423,13 @@ def main() -> None:
         ("必填章节", check_sections),
         ("StrategyBase header 字段+命名+tags 取值", check_header),
         ("来源类型一致性", check_source_type_consistency),
-        ("§2 参数表 📖 标注", check_param_citations),
-        ("§4.3 锚点数量", check_anchors_43),
-        ("§3 前视清单子段 ≥3", check_forward_bias_list),
-        ("§6 回测约束 8 子项 + mode 合法", check_constraints_section),
-        ("§7 rqalpha 集成块完整", check_integration_section),
-        ("§2 日期可机器解析", check_spec_dates),
-        ("§5 matrix 引用存在", check_matrix_references),
+        ("SPEC.3 参数表 📖 标注", check_param_citations),
+        ("SPEC.9 中间锚点数量", check_anchors_in_spec_9),
+        ("SPEC.10 前视清单 ≥3", check_forward_bias_list),
+        ("SPEC.6 回测约束 8 子项 + mode 合法", check_constraints_section),
+        ("SPEC.7 rqalpha 集成块完整", check_integration_section),
+        ("SPEC.3/9 日期可机器解析", check_spec_dates),
+        ("SPEC.5 matrix 引用存在", check_matrix_references),
     ]
     print(f"\n=== 检查项 ({len(checks)} 类) ===")
     for name, fn in checks:
