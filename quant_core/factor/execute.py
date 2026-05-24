@@ -22,6 +22,7 @@
 频率支持 (★ BaseFactor.frequency 字段语义化):
 - "D" / "1d" / "" / None   → 日频: 每个交易日调 calc (默认)
 - "W" / "weekly" / "1w"    → 周频: 仅每周末交易日调 calc
+- "2W" / "biweekly" / "10d" → 双周频: 每 10 个交易日一次 (按 output_dates 内 enumerate 分桶, 每桶取 last)
 - "M" / "monthly" / "1mo"  → 月频: 仅每月末交易日调 calc
 - "Q" / "quarterly" / "1q" → 季频: 仅每季末交易日调 calc
 - "Y" / "yearly" / "1y"    → 年频: 仅每年末交易日调 calc
@@ -65,18 +66,24 @@ def _normalize_symbol_columns(df: pd.DataFrame) -> pd.DataFrame:
 # ── frequency 语义化 ──────────────────────────────────────
 _FREQ_DAILY = {"", "d", "1d", "daily"}
 _FREQ_WEEKLY = {"w", "1w", "weekly"}
+_FREQ_BIWEEKLY = {"2w", "biweekly", "10d"}
 _FREQ_MONTHLY = {"m", "1mo", "1m", "monthly"}
 _FREQ_QUARTERLY = {"q", "1q", "quarterly"}
 _FREQ_YEARLY = {"y", "1y", "yearly"}
 
 
 def _filter_rebal_dates(output_dates: list[str], frequency: str | None) -> list[str]:
-    """按 BaseFactor.frequency 过滤 output_dates 到调仓日 (每周/月/季/年末交易日)。"""
+    """按 BaseFactor.frequency 过滤 output_dates 到调仓日 (每周/双周/月/季/年末交易日)。"""
     if not output_dates:
         return output_dates
     freq = (frequency or "").lower().strip()
     if freq in _FREQ_DAILY:
         return output_dates  # 日频不过滤
+    # 双周频: 按交易日 enumerate // 10 分桶 (与日历周不对齐, 严格 10 交易日一次)
+    if freq in _FREQ_BIWEEKLY:
+        sorted_dates = sorted(output_dates)
+        df = pd.DataFrame({"date": sorted_dates, "period": [i // 10 for i in range(len(sorted_dates))]})
+        return df.groupby("period")["date"].last().sort_values().tolist()
     ts = pd.to_datetime(output_dates)
     if freq in _FREQ_WEEKLY:
         period = ts.to_period("W")
@@ -88,7 +95,7 @@ def _filter_rebal_dates(output_dates: list[str], frequency: str | None) -> list[
         period = ts.to_period("Y")
     else:
         raise ValueError(
-            f"未知 BaseFactor.frequency={frequency!r}, 支持: D/W/M/Q/Y (或 1d/1w/1mo/1q/1y/daily/weekly/...)"
+            f"未知 BaseFactor.frequency={frequency!r}, 支持: D/W/2W/M/Q/Y (或 1d/1w/2w/biweekly/10d/1mo/1q/1y/daily/weekly/...)"
         )
     df = pd.DataFrame({"date": output_dates, "period": period})
     # 每个 period 取最后一个交易日
