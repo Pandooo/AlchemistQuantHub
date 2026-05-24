@@ -90,8 +90,8 @@ quant_core.factor.FactorRunner (Runner 子类)
 ```
 quant_core.runtime.Runner (ABC)
         └── FactorRunner (factor/runner.py)
-                ├── 默认 user="default", factor_name=None, close_field="close"
-                ├── run(factor: type[BaseFactor], *, start, end, ids, universe, horizons, n_groups, ...) -> FactorResult
+                ├── 默认 user="default", factor_name=None, close_field="close", adj_factor_field=None
+                ├── run(factor: type[BaseFactor], *, start, end, ids, universe, horizons, n_groups, entry_lag, ...) -> FactorResult
                 └── last_result -> FactorResult
 
 BaseFactor (factor/base.py)
@@ -175,6 +175,7 @@ def calc(self, data, *, data_meta=None):
 |---|---|
 | `D` / `1d` / `daily` / `""` / `None` | 每个交易日 (默认) |
 | `W` / `1w` / `weekly` | 每周末交易日 |
+| `2W` / `biweekly` / `10d` | 每 10 个交易日 |
 | `M` / `1mo` / `monthly` | 每月末交易日 |
 | `Q` / `1q` / `quarterly` | 每季末交易日 |
 | `Y` / `1y` / `yearly` | 每年末交易日 |
@@ -196,6 +197,17 @@ def calc(self, data, *, data_meta=None):
 
 standard 因子值以 `factor_standard` pipeline 产出的第三层 cache 为唯一事实源。
 `FactorRunner` 不维护独立 replay cache, 避免同一因子值出现双事实源和双重失效逻辑。
+
+## 回测口径显式化 (★ 2026-05-24)
+
+`FactorRunner.run()` 不再提供泛用 `horizons` / `n_groups` 默认值。调用方必须从研究报告或 SPEC 显式传入:
+
+- `horizons`: 未来收益窗口。例如报告写 T+1 收盘到 T+11 收盘, 则传 `horizons=(10,)`
+- `entry_lag`: 建仓延迟。标准低频因子策略为 T 日得到因子, T+1 建仓, 因而 `entry_lag=1`
+- `n_groups`: 分层组数。例如用户裁决 20 组则传 `n_groups=20`
+- `adj_factor_field`: 若收益评价需要复权, 必须传入复权因子 matrix, 避免用未复权 close 计算收益
+
+这样做是为了避免把通用默认 `21/63/126` 或 `10` 组误用到研报复现, 造成 IC/分组净值口径偏差。
 
 ---
 

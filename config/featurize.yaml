@@ -6,6 +6,6 @@ dataset_uuid: "2cc677f1-c444-40b6-9929-c72567c0612a"
 
 ssh:
   host: "workspace.featurize.cn"
-  port: 57825
+  port: 59003
   user: "featurize"
-  password: "7f319b15"
+  password: "f8c534e8"

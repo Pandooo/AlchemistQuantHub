@@ -9,6 +9,10 @@
     2. 用的 forward_returns 起点 ≥ factor_t, 完全在 factor_t 之后, 无未来信息泄漏
     3. PIT 安全: factor_t 在评价 factor 之后的纯未来 h 期收益, 而非跨 factor_t 的混合收益
 
+★ 标准执行口径 (2026-05-24 修订):
+    默认 `entry_lag=1`, 即 T 日因子用 T+1 建仓后的未来收益评价。h=10 对应
+    T+1 收盘 → T+11 收盘, 不把策略构建日 T 当成可交易收益起点。
+
     bug 历史: 2026-05-12 前用 `factor_values.align(returns, join='inner')` — 月频 factor 月末日
     (周日) 与日频 returns (交易日) 严格交集后, returns 变稀疏, 后续 rolling(h).sum() 失真.
 """
@@ -59,14 +63,24 @@ def _align_returns_to_factor(
     return aligned
 
 
-def compound_forward_return(returns: pd.DataFrame, horizon: int) -> pd.DataFrame:
-    """把单期收益转为 t→t+h 的复合累计收益, 与 FactorRunner.forward_returns 对齐."""
+def compound_forward_return(
+    returns: pd.DataFrame,
+    horizon: int,
+    *,
+    entry_lag: int = 1,
+) -> pd.DataFrame:
+    """把单期收益转为 T+entry_lag → T+entry_lag+h 的复合累计收益。
+
+    `returns[t] = close[t] / close[t-1] - 1`; 因此 T+1 建仓并持有 h 日时,
+    应使用 T+2..T+1+h 这 h 个单期收益。
+    """
     h = max(int(horizon), 1)
+    lag = max(int(entry_lag), 0)
     return (
         (1.0 + returns)
         .rolling(window=h, min_periods=h)
         .apply(np.prod, raw=True)
-        .shift(-h)
+        .shift(-(lag + h))
         - 1.0
     )
 
@@ -77,6 +91,7 @@ def ic_score(
     periods: Iterable[int] = (1, 5, 20),
     *,
     annualizer: int = 252,
+    entry_lag: int = 1,
 ) -> dict[int, dict]:
     """因子值 vs 未来 horizon 日累计收益 的横截面 spearman IC。
 
@@ -85,6 +100,7 @@ def ic_score(
         returns: date × symbol 单期收益 DataFrame (index 必须是交易日)
         periods: 评估的未来期数 (按 returns index 单位计, e.g. 日频 returns + h=20 = 20 交易日)
         annualizer: 年化因子 (日频 252)
+        entry_lag: 建仓延迟; 默认 1 表示 T 日因子、T+1 建仓
     Returns:
         {period: {ic_series, ic_mean, ic_std, ic_ir, ic_t, ic_n}}
         ★ 2026-05-12 统一 key 名: 所有 IC payload 字段加 `ic_` 前缀消除歧义.
@@ -96,8 +112,9 @@ def ic_score(
 
     result: dict[int, dict] = {}
     for h in periods:
-        # forward_ret[t] = close[t+h] / close[t] - 1, 与 FactorRunner 保存口径一致.
-        future_ret = compound_forward_return(r, h)
+        # forward_ret[t] = close[t+entry_lag+h] / close[t+entry_lag] - 1,
+        # 与 FactorRunner 保存口径一致.
+        future_ret = compound_forward_return(r, h, entry_lag=entry_lag)
         # ★ backfill 向后对齐: 每个 factor_t 取 future_ret 中 ≥ factor_t 的最近一个 trade_date 的值
         future_ret_aligned = _align_returns_to_factor(f, future_ret)
 

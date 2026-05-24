@@ -173,6 +173,26 @@ class StrategyRunner:
         if universe is None and hasattr(instance, "_universe_obids"):
             universe = instance._universe_obids
 
+        # 3b. benchmark 可用性前置检查 — rqalpha 内部吞掉 benchmark 缺失异常导致空结果
+        if benchmark:
+            _bench_ok = False
+            if index_fields:
+                # 显式 index_fields → 检查 matrix 文件是否存在
+                _mr = Path(matrix_root or ".data/matrix")
+                _bench_ok = any((_mr / f"{v}.parquet").exists() for v in index_fields.values())
+            else:
+                # 无显式 index_fields → 依赖 auto_discover 结果
+                _discovered = _auto_discover_index_fields(benchmark, matrix_root)
+                _bench_ok = _discovered is not None
+                if _discovered:
+                    index_fields = _discovered
+            if not _bench_ok:
+                import logging as _lg
+                _lg.getLogger(__name__).warning(
+                    "Benchmark %s 对应的 index matrix 不可用, 降级为 benchmark=None", benchmark
+                )
+                benchmark = None
+
         # 4. RQAlphaPlusRunner 执行
         engine = RQAlphaPlusRunner()
         run_kwargs = dict(
@@ -283,14 +303,14 @@ def _parse_spec_params(spec_path: Path) -> dict[str, Any]:
             params["end_date"] = m.group(2)
         else:
             for pat in (
-                r"(?:`start_date`|起始日期|起始)\s*\|\s*(\d{4}-\d{2}-\d{2})",
+                r"(?:`?start_date`?|起始日期|起始)\s*[|:：]\s*(\d{4}-\d{2}-\d{2})",
             ):
                 ms = re.search(pat, sec9)
                 if ms:
                     params["start_date"] = ms.group(1)
                     break
             for pat in (
-                r"(?:`end_date`|结束日期|结束)\s*\|\s*(\d{4}-\d{2}-\d{2})",
+                r"(?:`?end_date`?|结束日期|结束)\s*[|:：]\s*(\d{4}-\d{2}-\d{2})",
             ):
                 me = re.search(pat, sec9)
                 if me:
@@ -298,12 +318,12 @@ def _parse_spec_params(spec_path: Path) -> dict[str, Any]:
                     break
 
         # initial_cash
-        m = re.search(r"(?:初始资金|`initial_cash`)\s*[|:：]\s*([\d,_]+)", sec9)
+        m = re.search(r"(?:初始资金|`?initial_cash`?)\s*[|:：]\s*([\d,_]+)", sec9)
         if m:
             params["initial_cash"] = int(m.group(1).replace(",", "").replace("_", ""))
 
-        # benchmark: "基准: 000922.XSHG" / 表格行含 obid / 括号内 obid
-        m = re.search(r"(?:基准|`benchmark`)\s*[|:：]\s*[^|]*?(\d{6}\.[A-Z]{4,5})", sec9)
+        # benchmark: "基准: 000922.XSHG" / 表格行含 obid / "benchmark: 000300.XSHG (desc)"
+        m = re.search(r"(?:基准|`?benchmark`?)\s*[|:：]\s*[^|\n]*?(\d{6}\.[A-Z]{4,5})", sec9)
         if m:
             params["benchmark"] = m.group(1)
 

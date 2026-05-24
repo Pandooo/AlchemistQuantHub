@@ -10,6 +10,11 @@
     bug 历史: 2026-05-12 前用 `factor_values.align(returns, join='inner')` + `r.shift(-1)` — 月频
     factor 月末日 (周日) 与日频 returns (交易日) 严格交集后, returns 变稀疏, 后续 shift(-1) 失真,
     分组收益基本 0 → Monotonicity / L-S Spread 全 0.
+
+★ 标准执行口径 (2026-05-24 修订):
+    默认 `entry_lag=1`, 即 T 日因子、T+1 建仓、T+1→T+1+h 归属到 T。
+    低频因子的 `factor_values` 应只包含调仓日, 因而 group_nav 是调仓事件净值,
+    不把策略构建起始日 T 的收益纳入组合。
 """
 
 from __future__ import annotations
@@ -27,6 +32,7 @@ def grouping_test(
     n_groups: int = 10,
     *,
     forward_return_period: int = 1,
+    entry_lag: int = 1,
 ) -> dict:
     """分组测试。
 
@@ -36,6 +42,7 @@ def grouping_test(
         n_groups: 分组数 (默认 10 分位)
         forward_return_period: 因子 t 配对未来 h 个 trade_date 累计收益. 月频 factor 配 horizon=21
             (1 个月 ≈ 21 个交易日), h=63 (3 个月), h=126 (6 个月).
+        entry_lag: 建仓延迟; 默认 1 表示 T 日因子、T+1 建仓。
     Returns:
         {
             'group_navs': DataFrame (date × group_id, 累计净值),
@@ -58,7 +65,7 @@ def grouping_test(
 
     # forward_return_period 期复合累计收益, 与 FactorRunner.forward_returns 保存口径一致.
     h = max(int(forward_return_period), 1)
-    future_ret = compound_forward_return(r, h)
+    future_ret = compound_forward_return(r, h, entry_lag=entry_lag)
     # ★ backfill 向后对齐到 factor.index
     future_ret_aligned = _align_returns_to_factor(f, future_ret)
 

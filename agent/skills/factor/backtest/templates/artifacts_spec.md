@@ -93,7 +93,9 @@ charts.py 兼容新命名 (`ic_{h}d.parquet`, `groups_{h}d_group_navs.parquet`) 
   },
   "params": {                            # ② 回测参数
     "pool": "HS300", "start_date": "2014-01-01", "end_date": "2024-12-31",
-    "horizons": [21, 63, 126], "n_groups": 10,
+    "horizons": [10], "entry_lag": 1, "n_groups": 20,
+    "close_field": "ricequant_cn_eq_stock_quote_1d_close",
+    "adj_factor_field": "ricequant_cn_eq_stock_quote_1d_adj_factor",
     "universe_size": 300, "date_count": 2671,
   },
   "summary": {                           # ③ 核心指标聚合 (★ standard 入库门槛)

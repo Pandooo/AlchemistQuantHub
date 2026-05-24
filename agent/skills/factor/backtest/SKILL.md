@@ -82,8 +82,9 @@ results = runner.run_many(
     stage="research",                  # "research" / "standard"
     start=spec_start, end=spec_end,
     universe=Universe.all_market(),
-    horizons=(21, 63, 126),
-    n_groups=10,
+    horizons=spec_cfg["horizons"],        # 必须来自 SPEC/研报, 不设默认值
+    n_groups=spec_cfg["n_groups"],        # 必须来自 SPEC/用户裁决
+    entry_lag=spec_cfg["entry_lag"],      # 常见 T+1 建仓 = 1
 )
 # results: dict[factor_code → FactorResult]
 ```
@@ -119,11 +120,17 @@ result = runner.run(
     factor=factor_cls,
     start=spec_cfg["start"], end=spec_cfg["end"],
     universe=spec_cfg["universe"],
-    horizons=(21, 63, 126),
-    n_groups=10,
+    horizons=spec_cfg["horizons"],
+    n_groups=spec_cfg["n_groups"],
+    entry_lag=spec_cfg["entry_lag"],
     data_loader=...,                     # run_many 注入的 loader (自动识别 factor_code vs matrix)
 )
 ```
+
+★ **回测口径硬约束 (2026-05-24)**:
+- `horizons` / `n_groups` / `entry_lag` 不允许使用 runner 或脚本默认值; 必须从 SPEC/研报显式推导, 或由用户裁决。
+- 低频因子策略标准口径为 **T 日收盘后得到因子, T+1 建仓, 持有到下一调仓/指定 horizon**; 报告写 `T+1→T+11` 时对应 `horizons=(10,), entry_lag=1`。
+- 分组净值只在因子调仓日序列上复利, 不能把策略构建起始日 T 的收益纳入组合。
 
 每个 factor 跑完后, score 落 `score_dir/<FACTOR_CODE>/score.parquet`. 后续 factor 的 Dependency("<UPSTREAM_FC>") 通过 data_loader 自动读取. FactorRunner 不再维护独立 ReplayCache, research round 内的 `score.parquet` 和 standard pipeline 的官方 factor cache 才是因子值事实源。
 
@@ -146,7 +153,7 @@ result = runner.run(
 # 因子值计算 — factor 产物校验 (硬任务, 一定跑)
 .venv/bin/python3 agent/skills/factor/backtest/scripts/validate_artifacts.py \
     factor/research/{user}/{name}/rounds/r{N} \
-    --horizons 21,63,126
+    --horizons <SPEC推导值, 如 10>
 ```
 
 退出码: 0=PASS / 2=FAIL (有 ❌, 必须修复) / 3=PASS_WITH_WARN (有 ⚠️).
@@ -236,7 +243,7 @@ result = runner.run(
 |---|---|---|
 | `run_pipeline.py` | `agent/skills/factor/backtest/scripts/run_pipeline.py` | **标准入口** — 从 SPEC.md 解析参数, 对 factor.py 所有 BaseFactor 子类跑完整流水线 (FactorRunner → 产物落地 → factor_quick_check → FACTOR_REPORT → charts → _summary.csv → _metadata.json). CLI 见下方用法. |
 | `charts.py` | `agent/skills/factor/backtest/scripts/charts.py` | 图表渲染 (6 图: 累计 IC / 分组净值 / 多空净值 / 月度热力 / 因子分布 / 覆盖率); 入口 `render_factor_charts(round_dir, factor_code)`; CLI `python scripts/charts.py <round_dir> <FACTOR_CODE>`. 支持新 (ic_{h}d.parquet / groups_{h}d_group_navs.parquet) + 老 (ic.parquet / groups_10.parquet) 两种命名 |
-| `validate_artifacts.py` | `agent/skills/factor/backtest/scripts/validate_artifacts.py` | ★ **产物强制回检** (§2.5) — 校验 round 顶层 (_metadata.json + BACKTEST_REPORT.md + _summary.csv) + 每个 factor 子目录 (score / coverage / forward_returns × N / ic × N / groups × N × 4 / factor_quick_check.json 8 字段 / FACTOR_REPORT.md / 6 图). FAIL 阻 align/standard. CLI `python scripts/validate_artifacts.py <round_dir> [--horizons 21,63,126] [--strict]` |
+| `validate_artifacts.py` | `agent/skills/factor/backtest/scripts/validate_artifacts.py` | ★ **产物强制回检** (§2.5) — 校验 round 顶层 (_metadata.json + BACKTEST_REPORT.md + _summary.csv) + 每个 factor 子目录 (score / coverage / forward_returns × N / ic × N / groups × N × 4 / factor_quick_check.json 8 字段 / FACTOR_REPORT.md / 6 图). FAIL 阻 align/standard. CLI `python scripts/validate_artifacts.py <round_dir> --horizons <SPEC推导值> [--strict]` |
 | `templates/factor_report.md` | `agent/skills/factor/backtest/templates/factor_report.md` | FACTOR_REPORT 模板 (7 节, §2.6 详述), 由 backtest pipeline 自动填充 |
 | `references/data_format.md` | `agent/skills/factor/backtest/references/data_format.md` | 数据格式规范 (read-only 参考) |
 | `quant_core.factor.FactorRunner` | `quant_core/factor/runner.py` | 因子值计算调度: 逐日 calc + 多 horizon IC + 分组 + 8 字段产物 |
@@ -257,7 +264,7 @@ result = runner.run(
     --round-dir factor/research/{user}/{name}/rounds/r{N} \
     --spec-md   factor/research/{user}/{name}/SPEC.md \
     --start 2010-01-01 --end 2023-12-31 \
-    --horizons 21,63,126 --n-groups 10 \
+    --horizons 10 --entry-lag 1 --n-groups 20 \
     --universe all_market \
     --user panyue --factor-name my_factor \
     --stage research

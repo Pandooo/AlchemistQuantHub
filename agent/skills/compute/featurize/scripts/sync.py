@@ -390,7 +390,11 @@ def do_collect(cfg: SSHConfig, target: str):
 
     print(result.stdout)
     print(f"\n下载结果到: {local_output.relative_to(ROOT)}")
-    scp_download(cfg, f"{results_remote}/", str(local_output))
+    _rsync_with_sshpass(
+        cfg,
+        f"{cfg.user}@{cfg.host}:{results_remote}/",
+        str(local_output).rstrip("/") + "/",
+    )
 
     # 同步预计算缓存
     cache_dir = deps.get("cache_dir")
@@ -404,7 +408,8 @@ def do_collect(cfg: SSHConfig, target: str):
             "-e", f"ssh -p {cfg.port} -o StrictHostKeyChecking=no",
             "--include", "*.parquet", "--include", "*.csv",
             "--include", "*.json", "--include", "*.pkl",
-            "--include", "*.pt", "--exclude", "*",
+            "--include", "*/", "--include", "*.pt", "--include", "*.pth",
+            "--exclude", "*",
             f"{cfg.user}@{cfg.host}:{remote_cache}/",
             str(local_cache) + "/",
         ]

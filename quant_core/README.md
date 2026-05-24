@@ -96,7 +96,7 @@ quant_core **横向**, 数据/因子/策略**纵向**:
 quant_core ←─→ 各模块结果可比
 
 提供:
-  标准化因子接口 (BaseFactor 单一范式, 严格逐 bar 物理切片)
+  标准化因子接口 (BaseFactor 单一范式, 严格逐 bar 物理切片, 回测口径显式化)
   ★ 资产打分器 (IC/IR/Grouping/Linear/NN/Tree/Combine)  广义化
   ★ 组合优化器 (MV/RP/TE/cvxpy/IndexEnh)                广义化
   标准化数据 adapter (raw → matrix → 查询 + dq + align)

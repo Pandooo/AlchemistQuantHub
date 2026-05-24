@@ -34,7 +34,7 @@ def short_window(start: str, days: int = 5) -> str:
 
 def extract_spec_window(spec_path: Path) -> tuple[str, str]:
     txt = spec_path.read_text(encoding="utf-8")
-    m = re.search(r"起止时间[:：\s]*(\d{4}-\d{2}-\d{2})\s*[~～到\-]+\s*(\d{4}-\d{2}-\d{2})", txt)
+    m = re.search(r"起止时间[*]*[:：\s]*(\d{4}-\d{2}-\d{2})\s*[~～到\-]+\s*(\d{4}-\d{2}-\d{2})", txt)
     return (m.group(1), m.group(2)) if m else ("2020-01-01", "2024-12-31")
 
 

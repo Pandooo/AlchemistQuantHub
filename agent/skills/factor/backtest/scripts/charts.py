@@ -256,7 +256,7 @@ def render_factor_charts(round_dir: str | Path, factor_code: str) -> dict[str, P
     # 1. 累计 IC — 优先 ic_{h}d.parquet (单 horizon 一文件), 兼容老 ic.parquet (长表)
     ic_series = None
     # 新命名: ic_21d.parquet / ic_20d.parquet (column = ic_{h}d 单列)
-    for h in (21, 20, 63, 5, 126):
+    for h in (10, 21, 20, 63, 5, 126):
         ic_pq = f_dir / f"ic_{h}d.parquet"
         if ic_pq.exists():
             ic_df = pd.read_parquet(ic_pq)
@@ -281,7 +281,7 @@ def render_factor_charts(round_dir: str | Path, factor_code: str) -> dict[str, P
     # 2-4. groups — 优先 groups_{h}d_group_navs.parquet (group_navs DataFrame),
     #      兼容老 groups_10.parquet
     groups_df = None
-    for h in (21, 20, 63, 5, 126):
+    for h in (10, 21, 20, 63, 5, 126):
         groups_pq = f_dir / f"groups_{h}d_group_navs.parquet"
         if groups_pq.exists():
             groups_df = pd.read_parquet(groups_pq)

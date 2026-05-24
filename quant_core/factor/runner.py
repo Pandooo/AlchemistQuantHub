@@ -7,7 +7,7 @@ P1: deterministic 计算落点; LLM 不直接做计算, 必走 runner。
 P3: cache 落 .data/cache/<user>_factor_<name>/<indicator>.parquet (子目录式)。
 P7: forward (此 runner) → align (auto-factor:align skill) → backward (experience 沉淀)。
 
-核心能力: 逐日计算 + 多 horizon IC + 分组净值 + 绩效统计 + Universe 路由
+核心能力: 逐日计算 + 显式 horizon IC + 分组净值 + 绩效统计 + Universe 路由
         + meta.md 4 节落地。
 """
 
@@ -136,18 +136,22 @@ class FactorRunner(Runner):
         user: str = "default",
         factor_name: str | None = None,
         close_field: str = "gild_cn_eq_stock_quote_1d_close_price",
+        adj_factor_field: str | None = None,
     ) -> None:
         """FactorRunner.
 
         Args:
             close_field: 用于计算 forward_returns 的 close matrix 全名
                 (field_registry 已弃用 2026-05-12, 直接传 matrix 名).
-                默认 gild 复权前收盘价; 复权场景注入自定义 data_loader 在 close
-                字段做 close_price * adj_factor.
+                默认 gild 复权前收盘价; 研究复现通常应显式传
+                adj_factor_field 生成复权收益。
+            adj_factor_field: 可选复权因子 matrix. 非空时 `_load_close`
+                返回 close * adj_factor, 用于评估收益。
         """
         self.user = user
         self.factor_name = factor_name
         self.close_field = close_field
+        self.adj_factor_field = adj_factor_field
         self._last_result: FactorResult | None = None
 
     @property
@@ -163,8 +167,9 @@ class FactorRunner(Runner):
         end: str = "",
         ids: list[str] | None = None,
         universe: Universe | str | None = None,
-        horizons: Iterable[int] = (1, 5, 20),
-        n_groups: int = 10,
+        horizons: Iterable[int] | None = None,
+        n_groups: int | None = None,
+        entry_lag: int = 1,
         save_cache: bool = False,  # ★ 2026-05-12 改默认 False (责任分离: cache 第三层由 factor_standard pipeline 负责落, FactorRunner 不再顺手落避免孤儿 cache 污染)
         data_loader: Callable[[str], pd.DataFrame] | None = None,
         spec_md_path: str | Path | None = None,
@@ -194,6 +199,17 @@ class FactorRunner(Runner):
                 f"FactorRunner.run 需要 start / end 日期; 当前 start={start!r} end={end!r}; "
                 f"spec_md_path={spec_md_path!r} 解析失败或缺 §2.1 start_date_repro/end_date_repro"
             )
+        if horizons is None:
+            raise ValueError(
+                "FactorRunner.run 需要显式 horizons; 请从研究报告/SPEC 推导后传入, "
+                "禁止使用泛用默认 horizon."
+            )
+        if n_groups is None:
+            raise ValueError(
+                "FactorRunner.run 需要显式 n_groups; 请从研究报告/SPEC 推导后传入, "
+                "禁止使用泛用默认分组数."
+            )
+        entry_lag = max(int(entry_lag), 0)
 
         factor_code = self._resolve_factor_code(factor)
         horizons_t = tuple(int(h) for h in horizons)
@@ -267,12 +283,18 @@ class FactorRunner(Runner):
             compute_forward_returns,
             compute_single_period_return,
         )
-        close = self._load_close(data_loader, ids=resolved_ids, start=start, end=end)
+        # 收益评价需要 end 之后的 T+entry_lag+h 价格。因子值本身由
+        # execute_factor 严格限制在 [start, end]，这里不能把 close 同步截到 end。
+        close = self._load_close(data_loader, ids=resolved_ids, start=start, end="")
         single_period_return = compute_single_period_return(close)
-        forward_returns: dict[int, pd.DataFrame] = compute_forward_returns(close, horizons_t)
+        forward_returns: dict[int, pd.DataFrame] = compute_forward_returns(
+            close, horizons_t, entry_lag=entry_lag
+        )
 
         # 4. IC + IR + 分组
-        ic_results = ic_score(factor_values, single_period_return, periods=horizons_t)
+        ic_results = ic_score(
+            factor_values, single_period_return, periods=horizons_t, entry_lag=entry_lag
+        )
         ir_dict = {h: float(ic_results[h]["ic_ir"]) for h in horizons_t}
         # annualized_icir 与 ir 同公式 (mean/std * sqrt(252/h)), 显式 alias 兼容传统命名
         annualized_icir = dict(ir_dict)
@@ -283,6 +305,7 @@ class FactorRunner(Runner):
                 single_period_return,
                 n_groups=n_groups,
                 forward_return_period=horizon,
+                entry_lag=entry_lag,
             )
 
         # 每日 coverage 序列 (有效非 NaN 比例, 以 close 提供的 universe 为分母)
@@ -294,7 +317,10 @@ class FactorRunner(Runner):
             "n_symbols": int(factor_values.shape[1]),
             "horizons": list(horizons_t),
             "n_groups": int(n_groups),
+            "entry_lag": int(entry_lag),
             "universe": universe_obj.pool if universe_obj else None,
+            "close_field": self.close_field,
+            "adj_factor_field": self.adj_factor_field,
         }
         result = FactorResult(
             factor_values=factor_values,
@@ -329,10 +355,12 @@ class FactorRunner(Runner):
         end: str = "",
         ids: list[str] | None = None,
         universe: Universe | str | None = None,
-        horizons: Iterable[int] = (1, 5, 20),
-        n_groups: int = 10,
+        horizons: Iterable[int] | None = None,
+        n_groups: int | None = None,
+        entry_lag: int = 1,
         spec_md_path: str | Path | None = None,
         registry: FactorRegistry | None = None,
+        on_factor_start: Callable[[type[BaseFactor]], None] | None = None,
         on_factor_done: Callable[[type[BaseFactor], FactorResult], None] | None = None,
     ) -> dict[str, FactorResult]:
         """★ v2: 多因子按依赖拓扑串行执行 (单进程, 进程级并行留后续 pstarmap 升级).
@@ -347,6 +375,7 @@ class FactorRunner(Runner):
             score_dir: 当前 round 的 factors 目录 (e.g. rounds/r2/factors/)
             stage: "research" (默认) / "standard" — 决定 fallback 路径
             其他: 同 run()
+            on_factor_start: 每个 factor 开始前的回调 (e.g. pipeline 写 current 进度)
             on_factor_done: 每个 factor 跑完的回调 (e.g. pipeline 写 quick_check / charts / sanity_check)
 
         Returns:
@@ -369,12 +398,15 @@ class FactorRunner(Runner):
         for layer_idx, layer in enumerate(layers):
             for cls in layer:
                 fc = cls.factor_code
+                if on_factor_start is not None:
+                    on_factor_start(cls)
                 # 跑单 factor
                 result = self.run(
                     factor=cls,
                     start=start, end=end,
                     ids=ids, universe=universe,
                     horizons=horizons, n_groups=n_groups,
+                    entry_lag=entry_lag,
                     save_cache=False,                  # cache 由调用方决定 (score_dir 自行落)
                     data_loader=loader,                 # ★ v2 loader
                     spec_md_path=spec_md_path,
@@ -525,6 +557,27 @@ class FactorRunner(Runner):
             df = df.loc[df.index >= str(start)]
         if end:
             df = df.loc[df.index <= str(end)]
+        if self.adj_factor_field:
+            if data_loader is not None:
+                adj = data_loader(self.adj_factor_field)
+            else:
+                from quant_core.data.adapter.matrix_query import MatrixAdapter
+                adj = MatrixAdapter().get_matrix(self.adj_factor_field, warn_stale=False)
+            adj = adj.copy()
+            if isinstance(adj.index, pd.MultiIndex) and adj.index.nlevels == 2:
+                adj = adj.reset_index(level="ann_date", drop=True)
+                adj = adj[~adj.index.duplicated(keep="last")]
+            _normalize_date_index(adj)
+            _normalize_symbol_columns(adj)
+            adj = adj.sort_index().sort_index(axis=1)
+            if ids:
+                adj = adj.reindex(columns=ids)
+            if start:
+                adj = adj.loc[adj.index >= str(start)]
+            if end:
+                adj = adj.loc[adj.index <= str(end)]
+            adj = adj.reindex(index=df.index, columns=df.columns).ffill()
+            df = df.astype(float).multiply(adj.astype(float))
         return df
 
     def _save_cache(
@@ -682,7 +735,12 @@ def make_loader(
                     f"上游 factor 应在拓扑顺序中先跑 (run_many 内部 bug)"
                 )
             return pd.read_parquet(round_path)
-        # 2. FactorRegistry (跨项目 factor)
+        # 2. research round 里已有的上游 factor 分数 (续跑/分段跑时使用)
+        if stage == "research" and score_dir is not None:
+            round_path = Path(score_dir) / field / "score.parquet"
+            if round_path.exists():
+                return pd.read_parquet(round_path)
+        # 3. FactorRegistry (跨项目 factor)
         try:
             entry = reg.get(field)
         except KeyError:
@@ -707,7 +765,7 @@ def make_loader(
                         f"factor {field!r} cache 不存在: {cache_path} (standard 阶段不读 rounds)"
                     )
                 return pd.read_parquet(cache_path)
-        # 3. 否则 MatrixCatalog
+        # 4. 否则 MatrixCatalog
         return adapter.get_matrix(field, warn_stale=False)
     return loader
 

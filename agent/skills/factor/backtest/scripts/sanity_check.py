@@ -46,24 +46,38 @@ HARD_THRESHOLDS = {
 EXTREME_THRESHOLDS = SOFT_THRESHOLDS
 
 
-def check_group_monotonicity(group_nav: pd.DataFrame) -> dict:
-    """分组净值单调性: 检测中间组紊乱 + G1-G2 跳跃异常。"""
+def check_group_monotonicity(group_nav: pd.DataFrame, ascending: bool = False) -> dict:
+    """分组净值单调性: 检测中间组紊乱 + 相邻组跳跃异常。
+
+    `group_nav` 的列顺序来自 `pd.qcut(..., labels=False)`: 第 0 列是低因子组,
+    最后一列是高因子组。`ascending=False` 表示高因子组应更优。
+    """
     n_groups = len(group_nav.columns)
     if n_groups < 3:
         return {"check": "分组单调性", "passed": True, "message": "分组数<3, 跳过"}
 
     terminal_vals = [float(group_nav.iloc[-1, i]) for i in range(n_groups)]
-    pairwise_correct = sum(1 for i in range(n_groups - 1) if terminal_vals[i] >= terminal_vals[i + 1])
+    if ascending:
+        is_correct_pair = lambda i: terminal_vals[i] >= terminal_vals[i + 1]
+    else:
+        is_correct_pair = lambda i: terminal_vals[i] <= terminal_vals[i + 1]
+    pairwise_correct = sum(1 for i in range(n_groups - 1) if is_correct_pair(i))
     pairwise_ratio = pairwise_correct / (n_groups - 1)
 
     if n_groups >= 5:
         middle = terminal_vals[1:-1]
-        mid_correct = sum(1 for i in range(len(middle) - 1) if middle[i] >= middle[i + 1])
+        if ascending:
+            mid_correct = sum(1 for i in range(len(middle) - 1) if middle[i] >= middle[i + 1])
+        else:
+            mid_correct = sum(1 for i in range(len(middle) - 1) if middle[i] <= middle[i + 1])
         middle_ratio = mid_correct / (len(middle) - 1) if len(middle) > 1 else 1.0
     else:
         middle_ratio = pairwise_ratio
 
-    gaps = [terminal_vals[i] - terminal_vals[i + 1] for i in range(n_groups - 1)]
+    if ascending:
+        gaps = [terminal_vals[i] - terminal_vals[i + 1] for i in range(n_groups - 1)]
+    else:
+        gaps = [terminal_vals[i + 1] - terminal_vals[i] for i in range(n_groups - 1)]
     g1_g2_gap = gaps[0]
     other_gaps = gaps[1:] if len(gaps) > 1 else [0]
     mean_other_gap = float(np.mean(other_gaps)) if other_gaps else 0
@@ -90,10 +104,10 @@ def check_group_monotonicity(group_nav: pd.DataFrame) -> dict:
 
 
 def check_group_direction(group_nav: pd.DataFrame, ascending: bool = False) -> dict:
-    """分组方向: G1 应该是最优组; 倒转可能是因子方向写反或前视。"""
+    """分组方向: 校验预期最优组是否跑赢另一端。"""
     g1 = float(group_nav.iloc[-1, 0])
     g_last = float(group_nav.iloc[-1, -1])
-    correct = (g1 <= g_last) if ascending else (g1 >= g_last)
+    correct = (g1 >= g_last) if ascending else (g1 <= g_last)
     return {
         "check": "分组方向",
         "passed": correct,
@@ -191,7 +205,7 @@ def run_all_checks(
     results = []
     if group_nav is not None and not group_nav.empty:
         # 单调性 / 方向 → 硬异常 (任一失败 = 实质 bug 信号)
-        mono = check_group_monotonicity(group_nav)
+        mono = check_group_monotonicity(group_nav, ascending=ascending)
         if not mono["passed"]:
             mono["severity"] = "HARD"
         results.append(mono)

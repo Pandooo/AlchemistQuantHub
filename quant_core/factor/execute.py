@@ -31,6 +31,8 @@
 
 from __future__ import annotations
 
+import os
+import time
 from typing import Any, Callable
 
 import pandas as pd
@@ -432,8 +434,25 @@ def _execute_basefactor(
     # symbols 以 dep[0] 列名为基准; matrix 列名已由 symbol_normalize 统一为 Wind 格式
     symbols = list(full_data[definition.dependencies[0].field].columns)
     rows: dict[str, pd.Series] = {}
-    for current_date in output_dates:
-        window_data = _build_window_data(full_data, definition.dependencies, execution_dates, current_date)
+    log_every = int(os.environ.get("AQH_FACTOR_EXECUTE_LOG_EVERY", "0") or "0")
+    started = time.perf_counter()
+    if log_every > 0:
+        print(
+            f"[execute_factor] {factor_cls.__name__}: "
+            f"output_dates={len(output_dates)} execution_dates={len(execution_dates)} "
+            f"deps={len(definition.dependencies)} max_window={max_window}",
+            flush=True,
+        )
+    date_pos = {d: i for i, d in enumerate(execution_dates)}
+    for idx_out, current_date in enumerate(output_dates, start=1):
+        current_index = date_pos[current_date]
+        window_data = _build_window_data(
+            full_data,
+            definition.dependencies,
+            execution_dates,
+            current_date,
+            current_index=current_index,
+        )
         # ★ mask 注入位点: dep window 构造完, calc 调用前. mask 字段不会进入 window_data.
         if definition.masks:
             window_data = _apply_masks(
@@ -451,6 +470,13 @@ def _execute_basefactor(
                 "若需向量化整段计算请显式在 calc 内 .iloc[-1] 取截面 (e.g. close.pct_change(20).iloc[-1])."
             )
         rows[current_date] = series.reindex(symbols)
+        if log_every > 0 and (idx_out == 1 or idx_out % log_every == 0 or idx_out == len(output_dates)):
+            print(
+                f"[execute_factor] {factor_cls.__name__}: "
+                f"{idx_out}/{len(output_dates)} date={current_date} "
+                f"elapsed={time.perf_counter() - started:.1f}s",
+                flush=True,
+            )
 
     frame = pd.DataFrame(rows).T
     _normalize_date_index(frame)
@@ -562,6 +588,8 @@ def _build_window_data(
     dependencies: tuple[Dependency, ...],
     execution_dates: list[str],
     current_date: str,
+    *,
+    current_index: int | None = None,
 ) -> dict[str, pd.DataFrame]:
     """切到 current_date (含) 的 window 数据, 长度 = dep.window。
 
@@ -571,7 +599,7 @@ def _build_window_data(
     intraday_1min dep 的切片语义: 取 current_date 及前 window-1 个交易日的**全部 1min 行**
     (每日 ~241 行), 返回 (~window*241, N_symbols) DataFrame.
     """
-    current_index = execution_dates.index(current_date)
+    current_index = execution_dates.index(current_date) if current_index is None else current_index
     windows: dict[str, pd.DataFrame] = {}
     _set_readonly = True  # calc 是只读的 (P0 铁律), 设 numpy writeable=False 运行时保护
     for dependency in dependencies:
@@ -594,8 +622,17 @@ def _build_window_data(
         # ★ 前视防御核心: 严格 .loc 切片, 缺失日期立即 KeyError 暴露.
         # 跨字段日期 mismatch 是数据层 (raw_to_matrix) 的责任, 框架不容忍.
         # ★ 不做 .copy() — calc 是只读的 (P0 铁律), copy 开销在 intraday 因子中占 25%
+        df_full = full_data[dependency.field]
         try:
-            windows[dependency.field] = full_data[dependency.field].loc[dates]
+            start_loc = df_full.index.get_loc(dates[0])
+            end_loc = df_full.index.get_loc(current_date)
+            if isinstance(start_loc, int) and isinstance(end_loc, int) and end_loc >= start_loc:
+                if end_loc - start_loc + 1 == len(dates):
+                    windows[dependency.field] = df_full.iloc[start_loc: end_loc + 1]
+                else:
+                    windows[dependency.field] = df_full.loc[dates]
+            else:
+                windows[dependency.field] = df_full.loc[dates]
         except KeyError as e:
             raise KeyError(
                 f"_build_window_data: 字段 {dependency.field!r} 在 {current_date} 的窗口 "
