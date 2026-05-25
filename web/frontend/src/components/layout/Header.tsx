@@ -79,7 +79,7 @@ const Header: React.FC = () => {
           </div>
           <div style={{ lineHeight: 1.2 }}>
             <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--text)' }}>
-              炼金术师量化枢纽
+              炼金术师量化平台
             </div>
             <div style={{ fontSize: 10, color: 'var(--muted)', marginTop: -2 }}>
               AlchemistQuantHub

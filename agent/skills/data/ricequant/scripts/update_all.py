@@ -298,13 +298,13 @@ def _classify(dataset: str) -> str:
 
 # ─── Update 单数据集 ─────────────────────────────────────────────────
 
-def _update_price(dataset: str, start: str, end: str, force: bool, batch_size: int):
+def _update_price(dataset: str, start: str, end: str, force: bool, batch_size: int) -> dict:
     cfg = PRICE_DATASETS[dataset]
     print(f"\n────── [price] {dataset} ──────")
     print(f"  asset_type={cfg['asset_type']}, frequency={cfg['frequency']}")
     print(f"  window: {start} ~ {end}")
     _reset_progress(dataset)
-    fetch_price_data(
+    return fetch_price_data(
         api_name="get_price",
         dataset=dataset,
         start_date=start,
@@ -319,7 +319,7 @@ def _update_price(dataset: str, start: str, end: str, force: bool, batch_size: i
 
 
 def _update_factor(dataset: str, start: str, end: str, force: bool,
-                   batch_size: int, meta: dict):
+                   batch_size: int, meta: dict) -> dict:
     # factors = 列名 - {date, secu_code, secu_codeolite}
     factors = [c for c in meta["columns"]
                if c not in ("date", "secu_code", "trading_date", "datetime")]
@@ -327,7 +327,7 @@ def _update_factor(dataset: str, start: str, end: str, force: bool,
     print(f"  factors ({len(factors)}): {factors}")
     print(f"  window: {start} ~ {end}")
     _reset_progress(dataset)
-    fetch_factor_data(
+    return fetch_factor_data(
         dataset=dataset,
         factors=factors,
         start_date=start,
@@ -340,7 +340,7 @@ def _update_factor(dataset: str, start: str, end: str, force: bool,
 
 
 def _update_financial(dataset: str, start: str, end: str, force: bool,
-                      batch_size: int, meta: dict):
+                      batch_size: int, meta: dict) -> dict:
     # 财务窗用 quarter, 不是日期. lookback 20d ≈ 0~1 个 quarter, 至少拉最新两个 quarter 兜底
     # 推断当前 quarter 和上一 quarter
     today = date.today()
@@ -363,7 +363,7 @@ def _update_financial(dataset: str, start: str, end: str, force: bool,
     print(f"  fields ({len(fields)}): {fields[:6]}...")
     print(f"  quarter window: {start_q} ~ {end_q}")
     _reset_progress(dataset)
-    fetch_financial_data(
+    return fetch_financial_data(
         dataset=dataset,
         fields=fields,
         start_quarter=start_q,
@@ -376,7 +376,7 @@ def _update_financial(dataset: str, start: str, end: str, force: bool,
 
 
 def _update_generic_by_symbols(dataset: str, start: str, end: str, force: bool,
-                                batch_size: int, meta: dict):
+                                batch_size: int, meta: dict) -> dict:
     cfg = GENERIC_BY_SYMBOLS[dataset]
     api = cfg["api"]
     codes_param = cfg.get("codes_param", "order_book_ids")
@@ -387,7 +387,7 @@ def _update_generic_by_symbols(dataset: str, start: str, end: str, force: bool,
     print(f"\n────── [generic_by_symbols] {dataset} → {api} ──────")
     print(f"  window: {start} ~ {end}, dedup_keys={dedup_keys}, date_col={date_col}")
     _reset_progress(dataset)
-    generic_fetch_by_symbols(
+    return generic_fetch_by_symbols(
         api_name=api,
         dataset=dataset,
         start_date=start,
@@ -405,7 +405,7 @@ def _update_generic_by_symbols(dataset: str, start: str, end: str, force: bool,
 
 
 def _update_generic_market_wide(dataset: str, start: str, end: str, force: bool,
-                                 meta: dict):
+                                 meta: dict) -> dict:
     cfg = GENERIC_MARKET_WIDE[dataset]
     api = cfg["api"]
     extra_kwargs = cfg.get("extra_kwargs", {})
@@ -415,7 +415,7 @@ def _update_generic_market_wide(dataset: str, start: str, end: str, force: bool,
     print(f"\n────── [generic_market_wide] {dataset} → {api} ──────")
     print(f"  window: {start} ~ {end}, extra={extra_kwargs}")
     _reset_progress(dataset)
-    generic_fetch_market_wide(
+    return generic_fetch_market_wide(
         api_name=api,
         dataset=dataset,
         start_date=start,
@@ -428,7 +428,7 @@ def _update_generic_market_wide(dataset: str, start: str, end: str, force: bool,
     )
 
 
-def _update_generic_per_symbol(dataset: str, force: bool, meta: dict):
+def _update_generic_per_symbol(dataset: str, force: bool, meta: dict) -> dict:
     cfg = GENERIC_PER_SYMBOL[dataset]
     api = cfg["api"]
     code_param = cfg.get("code_param", "order_book_id")
@@ -439,7 +439,7 @@ def _update_generic_per_symbol(dataset: str, force: bool, meta: dict):
     print(f"\n────── [generic_per_symbol] {dataset} → {api} ──────")
     print(f"  逐标的拉, dedup_keys={dedup_keys}")
     _reset_progress(dataset)
-    generic_fetch_per_symbol(
+    return generic_fetch_per_symbol(
         api_name=api,
         dataset=dataset,
         symbols=None,
@@ -453,14 +453,14 @@ def _update_generic_per_symbol(dataset: str, force: bool, meta: dict):
     )
 
 
-def _update_indx_weight_single(dataset: str, start: str, end: str, force: bool):
+def _update_indx_weight_single(dataset: str, start: str, end: str, force: bool) -> dict:
     """单个指数权重 (cn_indx_weight_ex_*)。"""
     rq = _init_rq()
     index_code = BY_DATE_INDEX_WEIGHT_DATASETS[dataset]
     print(f"\n────── [by_date.index_weight] {dataset} ──────")
     print(f"  index: {index_code}, window: {start} ~ {end}")
     _reset_progress(dataset)
-    fetch_by_date(
+    return fetch_by_date(
         api_func=rq.index_weights,
         dataset=dataset,
         start_date=start,
@@ -472,13 +472,15 @@ def _update_indx_weight_single(dataset: str, start: str, end: str, force: bool):
     )
 
 
-def _update_indx_weight_agg(dataset: str, start: str, end: str, force: bool):
+def _update_indx_weight_agg(dataset: str, start: str, end: str, force: bool) -> dict:
     """cn_indx_weight 聚合 — 从历史数据读 index_id 列表 (申万 + 国证等混合)。
 
     fetch_by_date 默认 Series 模式不会自动写 index_id 列, 但历史 cn_indx_weight 是
     多 index 聚合 (申万 + 国证 + 中证). 单纯 fetch_by_date 拉到的数据 index_id 列会缺失,
     污染历史 schema. 因此每个 index 我手动包一层, fetch 后写入并补齐 index_id.
     """
+    from rq_fetcher import _new_stats, _record_fail
+    stats = _new_stats()
     rq = _init_rq()
     ds_dir = CACHE_ROOT / dataset
 
@@ -486,11 +488,13 @@ def _update_indx_weight_agg(dataset: str, start: str, end: str, force: bool):
     files = sorted(ds_dir.glob("*.parquet"))
     if not files:
         print(f"  ⚠️ {dataset}: 无历史数据, 跳过 (无法推断 index 列表)")
-        return
+        _record_fail(stats, RuntimeError("无历史数据, 无法推断 index 列表"))
+        return stats
     hist = pd.read_parquet(files[-1])
     if "index_id" not in hist.columns:
         print(f"  ⚠️ {dataset}: 无 index_id 列, 跳过")
-        return
+        _record_fail(stats, RuntimeError("历史 parquet 无 index_id 列"))
+        return stats
     indices = hist["index_id"].dropna().unique().tolist()
     print(f"\n────── [by_date.index_weight_agg] {dataset} ──────")
     print(f"  从历史推断 {len(indices)} 个 index, window: {start} ~ {end}")
@@ -507,9 +511,11 @@ def _update_indx_weight_agg(dataset: str, start: str, end: str, force: bool):
     print(f"  交易日: {len(trading_dates)} 天")
 
     for idx_proj in indices:
+        stats["total"] += 1
         idx_rq = to_rq(idx_proj)
         # 逐日拉, 拼出 (secu_code, weight, index_id, date)
         all_rows = []
+        day_errors = 0
         for td in trading_dates:
             day_str = td.strftime("%Y-%m-%d")
             try:
@@ -527,12 +533,14 @@ def _update_indx_weight_agg(dataset: str, start: str, end: str, force: bool):
             except Exception as e:
                 if "quota" in str(e).lower() or "flow" in str(e).lower():
                     print(f"    🔴 {idx_proj} {day_str}: 配额超限")
-                    return
+                    _record_fail(stats, e)
+                    return stats
+                day_errors += 1
                 # 部分 index 可能在某些日期不存在, 静默跳过
-                pass
 
         if not all_rows:
             print(f"    {idx_proj}: 无新数据")
+            stats["empty"] += 1
             continue
         new_df = pd.concat(all_rows, ignore_index=True)
 
@@ -543,7 +551,12 @@ def _update_indx_weight_agg(dataset: str, start: str, end: str, force: bool):
                            dedup_keys=["secu_code", "index_id", "date"])
         _record_quota("index_weights_agg", dataset, len(new_df),
                       len(new_df), int(df_bytes))
+        stats["ok"] += 1
+        stats["rows_written"] += len(new_df)
         print(f"    ✓ {idx_proj}: {len(new_df)} 行")
+
+    print(f"  (stats: ok={stats['ok']}, failed={stats['failed']}, empty={stats['empty']})")
+    return stats
 
 
 # ─── 主流程 ──────────────────────────────────────────────────────────
@@ -607,7 +620,7 @@ def run_update(window: int = 20, tiers: set[str] | None = None,
             print("   所有账号已达 STOP 阈值, 等待明日配额重置")
             return
 
-    summary = {"OK": [], "FAIL": [], "QUOTA_STOP": [], "SKIPPED": []}
+    summary = {"OK": [], "PARTIAL": [], "FAIL": [], "QUOTA_STOP": [], "SKIPPED": []}
 
     # 按 tier 顺序执行
     tier_order = ["price", "factor", "financial",
@@ -622,32 +635,56 @@ def run_update(window: int = 20, tiers: set[str] | None = None,
         for it in items:
             ds = it["dataset"]
             meta = it["meta"]
+            stats = None
             try:
                 if tier == "price":
-                    _update_price(ds, start, end, force, batch_size)
+                    stats = _update_price(ds, start, end, force, batch_size)
                 elif tier == "factor":
                     if not meta:
                         print(f"  ⚠️ {ds}: 无 schema 可推断 factors, 跳过")
                         summary["SKIPPED"].append(ds)
                         continue
-                    _update_factor(ds, start, end, force, batch_size, meta)
+                    stats = _update_factor(ds, start, end, force, batch_size, meta)
                 elif tier == "financial":
                     if not meta:
                         print(f"  ⚠️ {ds}: 无 schema, 跳过")
                         summary["SKIPPED"].append(ds)
                         continue
-                    _update_financial(ds, start, end, force, batch_size, meta)
+                    stats = _update_financial(ds, start, end, force, batch_size, meta)
                 elif tier == "by_date_indx_weight":
-                    _update_indx_weight_single(ds, start, end, force)
+                    stats = _update_indx_weight_single(ds, start, end, force)
                 elif tier == "by_date_indx_weight_agg":
-                    _update_indx_weight_agg(ds, start, end, force)
+                    stats = _update_indx_weight_agg(ds, start, end, force)
                 elif tier == "generic_by_symbols":
-                    _update_generic_by_symbols(ds, start, end, force, batch_size, meta)
+                    stats = _update_generic_by_symbols(ds, start, end, force, batch_size, meta)
                 elif tier == "generic_market_wide":
-                    _update_generic_market_wide(ds, start, end, force, meta)
+                    stats = _update_generic_market_wide(ds, start, end, force, meta)
                 elif tier == "generic_per_symbol":
-                    _update_generic_per_symbol(ds, force, meta)
-                summary["OK"].append(ds)
+                    stats = _update_generic_per_symbol(ds, force, meta)
+
+                # 汇总口径: 仅当至少 1 batch 成功 (ok>0) 或 全是 empty (没有错误) 时计入 OK.
+                # 关键: total>0 且 ok==0 且 failed>0 → 全部 batch 失败, 归入 FAIL.
+                if stats is None:
+                    summary["OK"].append(ds)
+                elif stats.get("total", 0) > 0 and stats.get("ok", 0) == 0 \
+                        and stats.get("failed", 0) > 0:
+                    examples = "; ".join(stats.get("fail_examples", []))
+                    err_msg = (f"all {stats['total']} batches failed: {examples}"
+                               if examples else
+                               f"all {stats['total']} batches failed")
+                    print(f"  ❌ {ds}: 全部 {stats['total']} batch 失败 → 归入 FAIL")
+                    summary["FAIL"].append((ds, err_msg))
+                else:
+                    summary["OK"].append(ds)
+                    # 部分失败警告 (有数据落地但 batch 不完整)
+                    if stats.get("failed", 0) > 0:
+                        examples = "; ".join(stats.get("fail_examples", []))
+                        print(f"  ⚠️ {ds}: 部分 batch 失败 "
+                              f"({stats['failed']}/{stats['total']}): {examples}")
+                        summary["PARTIAL"].append(
+                            (ds, stats["failed"], stats["total"],
+                             stats.get("fail_examples", [])))
+
                 # 配额检查
                 if check_level() == "STOP":
                     avail = find_available_account()
@@ -665,6 +702,14 @@ def run_update(window: int = 20, tiers: set[str] | None = None,
 def _print_summary(summary: dict, by_tier: dict):
     print(f"\n{'═' * 60}\n  📊 update_all 汇总\n{'═' * 60}")
     print(f"  ✅ 成功: {len(summary['OK'])} ({summary['OK']})")
+    partial = summary.get("PARTIAL", [])
+    if partial:
+        print(f"  ⚠️ 部分 batch 失败 (但有数据落地): {len(partial)}")
+        for item in partial:
+            ds, failed, total = item[0], item[1], item[2]
+            examples = item[3] if len(item) > 3 else []
+            ex_str = f" | 样例: {examples[0]}" if examples else ""
+            print(f"     - {ds}: {failed}/{total} batch 失败{ex_str}")
     print(f"  ❌ 失败: {len(summary['FAIL'])}")
     for ds, err in summary["FAIL"]:
         print(f"     - {ds}: {err}")

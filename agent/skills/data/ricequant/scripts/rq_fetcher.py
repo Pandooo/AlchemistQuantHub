@@ -112,7 +112,7 @@ def to_rq_code(std_code: str) -> str:
 
 _DATE_COL_ALIASES = [
     "date", "trading_date", "trade_date", "tradedate", "datetime",
-    "ex_date", "effective_date", "announce_date",
+    "ex_date", "ex_dividend_date", "effective_date", "announce_date",
     "announcement_date", "declaration_announcement_date",
     "info_date", "report_date", "end_date", "publish_date",
     "change_date",
@@ -245,12 +245,25 @@ def _chunk_list(lst: list, size: int):
         yield lst[i:i + size]
 
 
+def _new_stats() -> dict:
+    """fetcher 统一 stats schema. total 只统计实际尝试执行 (非 skip 已完成) 的 batch."""
+    return {"total": 0, "ok": 0, "failed": 0, "empty": 0,
+            "skipped": 0, "fail_examples": [], "rows_written": 0}
+
+
+def _record_fail(stats: dict, err: Exception):
+    stats["failed"] += 1
+    if len(stats["fail_examples"]) < 3:
+        stats["fail_examples"].append(f"{type(err).__name__}: {str(err)[:200]}")
+
+
 def fetch_price_data(api_name: str, dataset: str, start_date: str, end_date: str,
                      frequency: str = "1d", batch_size: int = 100,
                      asset_type: str = "CS", symbols: list = None,
                      adjust_type: str = "none", force: bool = False,
-                     fields: list = None):
-    """通用行情取数，按标的分批。"""
+                     fields: list = None) -> dict:
+    """通用行情取数，按标的分批。返回 batch stats."""
+    stats = _new_stats()
     rq = _init_rq()
     dataset_dir = _ensure_dataset_dir(dataset)
     progress = _load_progress(dataset)
@@ -260,7 +273,7 @@ def fetch_price_data(api_name: str, dataset: str, start_date: str, end_date: str
     if level == "STOP" and not force:
         print(f"🔴 配额已达 STOP 阈值，剩余 {remaining // 1024 // 1024} MB。")
         print("使用 --force 强制继续。")
-        return
+        return stats
 
     if symbols is None:
         symbols = _get_all_stock_codes(rq, asset_type, end_date)
@@ -284,17 +297,19 @@ def fetch_price_data(api_name: str, dataset: str, start_date: str, end_date: str
         batch_id = f"batch_{i}_{batch_symbols[0]}_{batch_symbols[-1]}"
         if batch_id in completed:
             print(f"  [{i}/{total_batches}] 已完成，跳过")
+            stats["skipped"] += 1
             continue
 
         level, remaining = _check_quota_before()
         if level == "STOP" and not force:
             print(f"\n🔴 配额达到 STOP 阈值 (剩余 {remaining // 1024 // 1024} MB)，自动暂停。")
             print(f"  已完成 {i - 1}/{total_batches} 批次，下次运行自动续传。")
-            return
+            return stats
 
         if level == "WARN":
             print(f"  ⚠️ 配额警告 (剩余 {remaining // 1024 // 1024} MB)")
 
+        stats["total"] += 1
         try:
             kwargs = {
                 "order_book_ids": batch_symbols,
@@ -311,6 +326,7 @@ def fetch_price_data(api_name: str, dataset: str, start_date: str, end_date: str
 
             if df is None or df.empty:
                 print(f"  [{i}/{total_batches}] 空结果，跳过")
+                stats["empty"] += 1
                 completed.add(batch_id)
                 progress["completed_batches"] = list(completed)
                 _save_progress(dataset, progress)
@@ -330,6 +346,8 @@ def fetch_price_data(api_name: str, dataset: str, start_date: str, end_date: str
             progress["completed_batches"] = list(completed)
             _save_progress(dataset, progress)
 
+            stats["ok"] += 1
+            stats["rows_written"] += len(df)
             rows = len(df)
             mb = round(df_bytes / 1024 / 1024, 1)
             print(f"  [{i}/{total_batches}] ✅ {len(batch_symbols)} 标的, "
@@ -337,21 +355,25 @@ def fetch_price_data(api_name: str, dataset: str, start_date: str, end_date: str
 
         except Exception as e:
             print(f"  [{i}/{total_batches}] ❌ 错误: {e}")
+            _record_fail(stats, e)
             progress["completed_batches"] = list(completed)
             _save_progress(dataset, progress)
             if "quota" in str(e).lower() or "flow" in str(e).lower():
                 print("  🔴 疑似配额超限，自动暂停。")
-                return
+                return stats
 
-    print(f"\n✅ 取数完成! 共 {len(completed)}/{total_batches} 批次")
+    print(f"\n✅ 取数完成! 共 {len(completed)}/{total_batches} 批次 "
+          f"(stats: ok={stats['ok']}, failed={stats['failed']}, empty={stats['empty']})")
     progress["status"] = "completed"
     _save_progress(dataset, progress)
+    return stats
 
 
 def fetch_by_date(api_func, dataset: str, start_date: str, end_date: str,
                   date_col: str = "date", dedup_keys: list = None,
-                  force: bool = False, **api_kwargs):
-    """按日期逐日取数（适用于 index_weights 等按日期查询的 API）。"""
+                  force: bool = False, **api_kwargs) -> dict:
+    """按日期逐日取数（适用于 index_weights 等按日期查询的 API）。返回 batch stats."""
+    stats = _new_stats()
     rq = _init_rq()
     dataset_dir = _ensure_dataset_dir(dataset)
     progress = _load_progress(dataset)
@@ -366,16 +388,19 @@ def fetch_by_date(api_func, dataset: str, start_date: str, end_date: str,
     for i, td in enumerate(trading_dates, 1):
         day_str = td.strftime("%Y-%m-%d") if hasattr(td, "strftime") else str(td)
         if day_str in completed:
+            stats["skipped"] += 1
             continue
 
         level, remaining = _check_quota_before()
         if level == "STOP" and not force:
             print(f"\n🔴 配额 STOP (剩余 {remaining // 1024 // 1024} MB)，暂停。")
-            return
+            return stats
 
+        stats["total"] += 1
         try:
             df = api_func(date=day_str, **api_kwargs)
             if df is None or (hasattr(df, "empty") and df.empty):
+                stats["empty"] += 1
                 completed.add(day_str)
                 progress["completed_batches"] = list(completed)
                 _save_progress(dataset, progress)
@@ -398,7 +423,9 @@ def fetch_by_date(api_func, dataset: str, start_date: str, end_date: str,
                 df_bytes = df.memory_usage(deep=True).sum()
                 _partition_by_year(df, date_col, dataset_dir, dedup_keys)
                 _record_quota("by_date", dataset, len(df), len(df), int(df_bytes))
+                stats["rows_written"] += len(df)
 
+            stats["ok"] += 1
             completed.add(day_str)
             progress["completed_batches"] = list(completed)
             _save_progress(dataset, progress)
@@ -408,10 +435,13 @@ def fetch_by_date(api_func, dataset: str, start_date: str, end_date: str,
 
         except Exception as e:
             print(f"  [{i}/{total_days}] {day_str} 错误: {e}")
+            _record_fail(stats, e)
             progress["completed_batches"] = list(completed)
             _save_progress(dataset, progress)
 
-    print(f"\n✅ 完成! {len(completed)}/{total_days} 天")
+    print(f"\n✅ 完成! {len(completed)}/{total_days} 天 "
+          f"(stats: ok={stats['ok']}, failed={stats['failed']}, empty={stats['empty']})")
+    return stats
 
 
 def generic_fetch_by_symbols(api_name: str, dataset: str, start_date: str,
@@ -421,7 +451,7 @@ def generic_fetch_by_symbols(api_name: str, dataset: str, start_date: str,
                               force: bool = False,
                               codes_param: str = "order_book_ids",
                               extra_kwargs: dict = None,
-                              partition: str = "year"):
+                              partition: str = "year") -> dict:
     """通用按标的批量 fetcher — 覆盖大量米筐 (codes, start, end) 类 API.
 
     适用 API: get_ex_factor / get_dividend / get_shares / get_turnover_rate /
@@ -433,12 +463,16 @@ def generic_fetch_by_symbols(api_name: str, dataset: str, start_date: str,
         extra_kwargs: API 额外参数 (如 industry_source='sws')
         partition: 'year' 按年分区, 'flat' 单 data.parquet
         dedup_keys / date_col: 自动 fallback 到 schema 推断
+
+    返回: batch stats dict (含 total/ok/failed/empty/skipped/fail_examples/rows_written).
     """
+    stats = _new_stats()
     rq = _init_rq()
     api_func = getattr(rq, api_name, None)
     if api_func is None:
         print(f"❌ 米筐无 API: {api_name}")
-        return
+        _record_fail(stats, RuntimeError(f"米筐无 API: {api_name}"))
+        return stats
     dataset_dir = _ensure_dataset_dir(dataset)
     progress = _load_progress(dataset)
     completed = set(progress["completed_batches"])
@@ -447,7 +481,7 @@ def generic_fetch_by_symbols(api_name: str, dataset: str, start_date: str,
     level, remaining = _check_quota_before()
     if level == "STOP" and not force:
         print(f"🔴 配额 STOP, 剩余 {remaining // 1024 // 1024} MB")
-        return
+        return stats
 
     if symbols is None:
         symbols = _get_all_stock_codes(rq, asset_type, end_date)
@@ -461,13 +495,15 @@ def generic_fetch_by_symbols(api_name: str, dataset: str, start_date: str,
     for i, batch_symbols in enumerate(batches, 1):
         batch_id = f"gen_{i}_{batch_symbols[0]}_{batch_symbols[-1]}"
         if batch_id in completed:
+            stats["skipped"] += 1
             continue
 
         level, remaining = _check_quota_before()
         if level == "STOP" and not force:
             print(f"\n🔴 配额 STOP, 暂停于 {i - 1}/{total}")
-            return
+            return stats
 
+        stats["total"] += 1
         try:
             kw = {codes_param: batch_symbols,
                   "start_date": start_date,
@@ -476,6 +512,7 @@ def generic_fetch_by_symbols(api_name: str, dataset: str, start_date: str,
             df = api_func(**kw)
 
             if df is None or (hasattr(df, "empty") and df.empty):
+                stats["empty"] += 1
                 completed.add(batch_id)
                 progress["completed_batches"] = list(completed)
                 _save_progress(dataset, progress)
@@ -510,6 +547,8 @@ def generic_fetch_by_symbols(api_name: str, dataset: str, start_date: str,
 
             _record_quota(api_name, dataset, len(batch_symbols),
                           len(df), int(df_bytes))
+            stats["ok"] += 1
+            stats["rows_written"] += len(df)
             completed.add(batch_id)
             progress["completed_batches"] = list(completed)
             _save_progress(dataset, progress)
@@ -522,46 +561,53 @@ def generic_fetch_by_symbols(api_name: str, dataset: str, start_date: str,
 
         except Exception as e:
             print(f"  [{i}/{total}] ❌ {e}")
+            _record_fail(stats, e)
             progress["completed_batches"] = list(completed)
             _save_progress(dataset, progress)
             if "quota" in str(e).lower() or "flow" in str(e).lower():
                 print("  🔴 疑似配额超限, 暂停.")
-                return
+                return stats
 
-    print(f"\n✅ {api_name} 完成! {len(completed)}/{total} 批次")
+    print(f"\n✅ {api_name} 完成! {len(completed)}/{total} 批次 "
+          f"(stats: ok={stats['ok']}, failed={stats['failed']}, empty={stats['empty']})")
+    return stats
 
 
 def generic_fetch_market_wide(api_name: str, dataset: str, start_date: str,
                                end_date: str, dedup_keys: list = None,
                                date_col: str = "date", force: bool = False,
                                extra_kwargs: dict = None,
-                               partition: str = "year"):
-    """全市场单 API 取数 (无 codes 参数)。
+                               partition: str = "year") -> dict:
+    """全市场单 API 取数 (无 codes 参数)。返回 batch stats (单 batch).
 
     适用 API: get_stock_connect_quota / get_industry_change / st_warning /
     get_abnormal_stocks / get_symbol_change_info ...
     """
+    stats = _new_stats()
     rq = _init_rq()
     api_func = getattr(rq, api_name, None)
     if api_func is None:
         print(f"❌ 米筐无 API: {api_name}")
-        return
+        _record_fail(stats, RuntimeError(f"米筐无 API: {api_name}"))
+        return stats
     dataset_dir = _ensure_dataset_dir(dataset)
     extra = extra_kwargs or {}
 
     level, remaining = _check_quota_before()
     if level == "STOP" and not force:
         print(f"🔴 配额 STOP, 剩余 {remaining // 1024 // 1024} MB")
-        return
+        return stats
 
     print(f"\n📥 generic 全市场 [{api_name}]: {dataset}")
     print(f"  日期 {start_date} ~ {end_date}, 配额 {level}")
 
+    stats["total"] += 1
     try:
         df = api_func(start_date=start_date, end_date=end_date, **extra)
         if df is None or (hasattr(df, "empty") and df.empty):
             print("  空结果")
-            return
+            stats["empty"] += 1
+            return stats
 
         if isinstance(df, pd.Series):
             df = df.reset_index()
@@ -579,9 +625,13 @@ def generic_fetch_market_wide(api_name: str, dataset: str, start_date: str,
             _write_parquet(df, dataset_dir / "data.parquet", dedup_keys)
 
         _record_quota(api_name, dataset, 0, len(df), int(df_bytes))
+        stats["ok"] += 1
+        stats["rows_written"] += len(df)
         print(f"  ✅ {len(df):,} 行, {df_bytes / 1024 / 1024:.2f} MB")
     except Exception as e:
         print(f"  ❌ {e}")
+        _record_fail(stats, e)
+    return stats
 
 
 def generic_fetch_per_symbol(api_name: str, dataset: str,
@@ -590,17 +640,19 @@ def generic_fetch_per_symbol(api_name: str, dataset: str,
                               force: bool = False,
                               code_param: str = "order_book_id",
                               extra_kwargs: dict = None,
-                              partition: str = "year"):
-    """逐标的单 API 取数 (no start/end, 单 codes 入参)。
+                              partition: str = "year") -> dict:
+    """逐标的单 API 取数 (no start/end, 单 codes 入参)。返回 batch stats (按标的计).
 
     适用: performance_forecast(order_book_id), current_performance(order_book_id)
     这类 API 一次只能传一个标的, 逐个调用 + concat.
     """
+    stats = _new_stats()
     rq = _init_rq()
     api_func = getattr(rq, api_name, None)
     if api_func is None:
         print(f"❌ 米筐无 API: {api_name}")
-        return
+        _record_fail(stats, RuntimeError(f"米筐无 API: {api_name}"))
+        return stats
     dataset_dir = _ensure_dataset_dir(dataset)
     progress = _load_progress(dataset)
     completed = set(progress["completed_batches"])
@@ -616,15 +668,18 @@ def generic_fetch_per_symbol(api_name: str, dataset: str,
 
     for i, sym in enumerate(symbols, 1):
         if sym in completed:
+            stats["skipped"] += 1
             continue
         level, _ = _check_quota_before()
         if level == "STOP" and not force:
             print(f"\n🔴 配额 STOP, 暂停于 {i - 1}/{len(symbols)}")
             break
+        stats["total"] += 1
         try:
             kw = {code_param: sym, **extra}
             df = api_func(**kw)
             if df is None or (hasattr(df, "empty") and df.empty):
+                stats["empty"] += 1
                 completed.add(sym)
                 continue
             if isinstance(df, pd.DataFrame):
@@ -635,8 +690,10 @@ def generic_fetch_per_symbol(api_name: str, dataset: str,
                 df = align_to_expected_schema(df, expected_date_col=date_col,
                                                expected_dedup_keys=dedup_keys)
                 rows_buffer.append(df)
+            stats["ok"] += 1
             completed.add(sym)
         except Exception as e:
+            _record_fail(stats, e)
             if "quota" in str(e).lower() or "flow" in str(e).lower():
                 print(f"  🔴 配额超限于 {sym}")
                 break
@@ -652,12 +709,15 @@ def generic_fetch_per_symbol(api_name: str, dataset: str,
                     _write_parquet(merged, dataset_dir / "data.parquet", dedup_keys)
                 _record_quota(api_name, dataset, len(rows_buffer),
                               len(merged), int(df_bytes))
+                stats["rows_written"] += len(merged)
                 rows_buffer = []
                 progress["completed_batches"] = list(completed)
                 _save_progress(dataset, progress)
                 print(f"  [{i}/{len(symbols)}] flush {len(merged):,} 行")
 
-    print(f"\n✅ {api_name} 完成! {len(completed)}/{len(symbols)} 标的")
+    print(f"\n✅ {api_name} 完成! {len(completed)}/{len(symbols)} 标的 "
+          f"(stats: ok={stats['ok']}, failed={stats['failed']}, empty={stats['empty']})")
+    return stats
 
 
 def fetch_snapshot(api_func, dataset: str, dedup_keys: list = None, **api_kwargs):
@@ -688,8 +748,9 @@ def fetch_snapshot(api_func, dataset: str, dedup_keys: list = None, **api_kwargs
 
 def fetch_factor_data(dataset: str, factors: list, start_date: str, end_date: str,
                       batch_size: int = 100, symbols: list = None,
-                      asset_type: str = "CS", force: bool = False):
-    """因子数据取数，按标的分批。"""
+                      asset_type: str = "CS", force: bool = False) -> dict:
+    """因子数据取数，按标的分批。返回 batch stats."""
+    stats = _new_stats()
     rq = _init_rq()
     dataset_dir = _ensure_dataset_dir(dataset)
     progress = _load_progress(dataset)
@@ -709,18 +770,21 @@ def fetch_factor_data(dataset: str, factors: list, start_date: str, end_date: st
     for i, batch_symbols in enumerate(batches, 1):
         batch_id = f"fac_{i}_{batch_symbols[0]}"
         if batch_id in completed:
+            stats["skipped"] += 1
             continue
 
         level, remaining = _check_quota_before()
         if level == "STOP" and not force:
             print(f"\n🔴 配额 STOP，暂停。已完成 {i - 1}/{total_batches}")
-            return
+            return stats
 
+        stats["total"] += 1
         try:
             df = rq.get_factor(batch_symbols, factors,
                                start_date=start_date, end_date=end_date,
                                expect_df=True)
             if df is None or df.empty:
+                stats["empty"] += 1
                 completed.add(batch_id)
                 progress["completed_batches"] = list(completed)
                 _save_progress(dataset, progress)
@@ -739,6 +803,8 @@ def fetch_factor_data(dataset: str, factors: list, start_date: str, end_date: st
             _record_quota("get_factor", dataset, len(batch_symbols),
                           len(df), int(df_bytes))
 
+            stats["ok"] += 1
+            stats["rows_written"] += len(df)
             completed.add(batch_id)
             progress["completed_batches"] = list(completed)
             _save_progress(dataset, progress)
@@ -748,17 +814,20 @@ def fetch_factor_data(dataset: str, factors: list, start_date: str, end_date: st
 
         except Exception as e:
             print(f"  [{i}/{total_batches}] 报错 {e}")
+            _record_fail(stats, e)
             progress["completed_batches"] = list(completed)
             _save_progress(dataset, progress)
 
-    print(f"\n✅ 因子取数完成!")
+    print(f"\n✅ 因子取数完成! (stats: ok={stats['ok']}, failed={stats['failed']}, empty={stats['empty']})")
+    return stats
 
 
 def fetch_financial_data(dataset: str, fields: list, start_quarter: str,
                          end_quarter: str, batch_size: int = 100,
                          symbols: list = None, asset_type: str = "CS",
-                         force: bool = False):
-    """PIT 财务数据取数，按标的分批。"""
+                         force: bool = False) -> dict:
+    """PIT 财务数据取数，按标的分批。返回 batch stats."""
+    stats = _new_stats()
     rq = _init_rq()
     dataset_dir = _ensure_dataset_dir(dataset)
     progress = _load_progress(dataset)
@@ -778,19 +847,22 @@ def fetch_financial_data(dataset: str, fields: list, start_quarter: str,
     for i, batch_symbols in enumerate(batches, 1):
         batch_id = f"fin_{i}_{batch_symbols[0]}"
         if batch_id in completed:
+            stats["skipped"] += 1
             continue
 
         level, remaining = _check_quota_before()
         if level == "STOP" and not force:
             print(f"\n🔴 配额 STOP，暂停。")
-            return
+            return stats
 
+        stats["total"] += 1
         try:
             df = rq.get_pit_financials_ex(
                 batch_symbols, fields,
                 start_quarter=start_quarter, end_quarter=end_quarter)
 
             if df is None or df.empty:
+                stats["empty"] += 1
                 completed.add(batch_id)
                 progress["completed_batches"] = list(completed)
                 _save_progress(dataset, progress)
@@ -816,6 +888,8 @@ def fetch_financial_data(dataset: str, fields: list, start_quarter: str,
             _record_quota("get_pit_financials_ex", dataset,
                           len(batch_symbols), len(df), int(df_bytes))
 
+            stats["ok"] += 1
+            stats["rows_written"] += len(df)
             completed.add(batch_id)
             progress["completed_batches"] = list(completed)
             _save_progress(dataset, progress)
@@ -825,10 +899,12 @@ def fetch_financial_data(dataset: str, fields: list, start_quarter: str,
 
         except Exception as e:
             print(f"  [{i}/{total_batches}] ❌ {e}")
+            _record_fail(stats, e)
             progress["completed_batches"] = list(completed)
             _save_progress(dataset, progress)
 
-    print(f"\n✅ 财务数据取数完成!")
+    print(f"\n✅ 财务数据取数完成! (stats: ok={stats['ok']}, failed={stats['failed']}, empty={stats['empty']})")
+    return stats
 
 
 # ─── 验证与状态 ────────────────────────────────────────────────────

@@ -140,7 +140,7 @@ const HomePage: React.FC = () => {
                 marginBottom: 8,
               }}
             >
-              炼金术师量化枢纽
+              炼金术师量化平台
             </h1>
             <p style={{ fontSize: 14, color: 'var(--muted)' }}>
               搜索平台内容、因子和策略
