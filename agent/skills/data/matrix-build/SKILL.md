@@ -180,6 +180,29 @@ if existing:
     ...
 ```
 
+### 3.5 research 私有构建脚本迁移规则
+
+本节是 auto-factor/auto-strategy 的数据缺口补齐落点。若某个因子/策略需要从 raw 派生新 matrix, 有两条合法路径:
+
+| 路径 | 入口节点 | 产物语义 |
+|---|---|---|
+| **直接 data pipeline** | construct §2.1 数据可用性盘点时, 数据语义已明确 | 直接创建 `data/pipeline/sources/<group>/<dataset>/`, 并通过本 skill 转 matrix |
+| **research 临时草稿 → standard 迁移** | construct/backtest 阶段需要先探索特征工程 | 临时脚本可在 `exploration/`, 但 standard 前必须迁移到 data pipeline |
+
+若 research 阶段临时写了 `exploration/build*matrix*.py`、`build*matrices*.py` 等 raw→matrix 辅助脚本, 标准化前必须把实逻辑迁移到 `data/pipeline/sources/<group>/<dataset>/`:
+
+| 场景 | 推荐 group | 说明 |
+|---|---|---|
+| 外部数据源 raw → matrix | 对应源 (`ricequant` / `gild` / `wind` / `ifind` 等) | raw 有可追溯来源和 fetch/搬运流程 |
+| 内部计算 / 高成本派生 | `internal` | 例如 1min raw 压缩为日频 microstructure matrix |
+| manual 冻结快照上派生 | `internal` | manual raw 本身无 fetcher, 不在 `sources/manual` 建目录; 派生计算归 internal |
+
+迁移后:
+- research 旧脚本只能保留为 wrapper, 指向 data pipeline 入口
+- SPEC.md 必须记录 `data/pipeline/sources/.../*.py` provenance
+- `.data/matrix/<name>.md` 的 `extract_snippet` 应指向 pipeline 入口
+- factor/strategy standard 包只声明 matrix 依赖, 不携带 matrix 构建脚本
+
 ---
 
 ## §4 search — matrix 检索 (★ 数据使用流程第 1 步)

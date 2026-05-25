@@ -1,18 +1,15 @@
-# 版本兼容矩阵
-# 任何 standard 包的 MANIFEST.json.core_version 字段必须在此处声明兼容性
-
-core_version: "1.0.0a0"
-
+core_version: 1.1.0a0
 compatible_with:
-  factor_standard: ">=1.0.0a0"
-  strategy_standard: ">=1.0.0a0"
-  matrix_md_template: ">=1.0.0a0"
-
-# 历史版本到本版本的兼容关系 (M3+ 数据飞轮启用后维护)
+  factor_standard: '>=1.0.0a0'
+  strategy_standard: '>=1.0.0a0'
+  matrix_md_template: '>=1.0.0a0'
 compatible:
-  "1.0.0a0":
-    factor: ["1.0.0a0"]
-    strategy: ["1.0.0a0"]
-
-# breaking changes 历史
+  1.0.0a0:
+    factor: &id001
+    - 1.0.0a0
+    strategy: &id002
+    - 1.0.0a0
+  1.1.0a0:
+    factor: *id001
+    strategy: *id002
 breaking_changes: []

@@ -1,6 +1,6 @@
 ---
 name: backtest
-description: "因子回测工具。FactorRunner 跑 factor.py 所有 Factor 类 → rounds/r{N}/factors/ (score / ic / groups / 8 字段产物 + FACTOR_REPORT). 触发词：/auto-factor:backtest、回测、跑因子"
+description: "因子回测工具。因子值硬任务 (FactorRunner 跑 factor.py 所有 Factor 类 → rounds/r{N}/factors/). 触发词：/auto-factor:backtest、回测、跑因子"
 ---
 
 # auto-factor:backtest

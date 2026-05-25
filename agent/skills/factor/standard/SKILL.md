@@ -61,12 +61,16 @@ data_env:
 - ✅ `FactorRegistry().discover()` 能动态发现该因子 (research_replication/self_built) 或用户提供因子简短意图 (matrix_derived)
 - ✅ `factor.py` 实现了 `quant_core.factor.BaseFactor` 子类 + `dependencies` 元组 + `calc(self, data)` 或 `calc(self, data, *, data_meta=None)` 方法 (base 导入兼容旧包)
 - ✅ matrix 数据就绪 — 主 agent 调 `MatrixCatalog.get_by_field()` 验通过 (大批量需求可委派 auto-data-ops 做 read-only 盘点), 所有 `dependencies` 字段都能从 `MatrixAdapter` 加载
+- ✅ 上游 matrix 构建链路已沉淀到 data pipeline — 允许 construct/backtest 阶段先在 research/exploration 放临时 raw→matrix 草稿, 但进入 standard 前必须迁移到 `data/pipeline/sources/<group>/<dataset>/`, 并在 SPEC.md 记录该 pipeline 入口; exploration 旧脚本只能作为 wrapper
 - ✅ `quant_core.factor.dependency_graph.FactorDependencyGraph` 校验通过 (无自环 / 循环 / 输出冲突)
 
 ### §2.2 research_replication 额外前置
 
 - ✅ `rounds/r{N}/BACKTEST_REPORT.md` 存在 + `_metadata.json.phases.backtest_factors = "done"`
 - ✅ `rounds/r{N}/BACKTEST_REPORT.md` 因子结果无严重异常
+- ✅ 每个 `rounds/r{N}/factors/<FACTOR_CODE>/` 必须有 `leakage_audit.json` 且 `status != FAIL`
+- ✅ 每个 `factor_quick_check.json` 必须含 `standard_low_frequency` 与 `checks.leakage_audit_status`
+- ✅ 模型类因子若存在 `rounds/r{N}/checkpoints/`, 必须有 `checkpoint_registry.json`, 且无 missing seed/year
 - ✅ `rounds/r{N}/ALIGN_REPORT.md` 存在 (有研报来源时) + `phases.align_full = "done"` (差距 < 5%)
 
 ### §2.2.A 因子验证状态机
@@ -105,8 +109,11 @@ MANIFEST.json 中 `validation_status` 字段标识因子的验证程度:
 | 失败 | 路由 |
 |------|------|
 | matrix 字段缺失 | `/auto-data:matrix-build` 先转换 |
+| matrix 字段由 research 私有脚本生成 | 先执行“research 草稿 → data pipeline”迁移, 迁移后再跑 `standardize.py`; 脚本会拒绝未迁移状态 |
 | backtest 未跑 (research_replication) | 拒绝标准化, 路由 `/auto-factor:backtest` |
 | backtest 结果异常 (research_replication) | AskUserQuestion: 修代码 / 排查数据上游 / 用户确认接受 |
+| leakage_audit FAIL / 缺低频 T+1 标准产物 | 拒绝标准化, 路由 `/auto-factor:backtest` 重新补产物 |
+| 模型权重 registry 缺失或 seed/year 不全 | 拒绝标准化, 先运行 `register_checkpoints.py` 或补回权重 |
 | align 差距 > 5% (research_replication) | 拒绝, 路由 `/auto-factor:align(full)` 复审 |
 
 **★ 字段缺失判断硬约束**: 通用规则见 `CLAUDE.md` "数据使用流程 → ★ raw 字段判断硬约束". 在判定 "matrix 无法构建" 前**必须**先扫 `.data/raw/<source>/FIELD_INDEX.md`, 单表无 ≠ 全库无 (主表 mean + 衍生表 std/dev 分立设计).
@@ -232,18 +239,22 @@ standard 用户查 SPEC: 通过 catalog.yaml → research_path → SPEC.md 反�
 Step 1: 读 research/{user}/{name}/ + rounds/r{N}/ 主轮次产物
 Step 2: 检 factor.py 内 Factor 类数量 (单因子 = 1 个; 多因子 = N 个) — N 个则验证每个 factor_code 全局唯一
 Step 3: 分配 v{N+1} (扫 factor/standard/<cat>/<name>/ 取 max + 1)
-Step 4: 复制代码:
+Step 4: 校验并固化上游 matrix 构建链路:
+        - 路径 A: 已直接注册到 data/pipeline/sources/<group>/<dataset>/ → 检查 SPEC provenance 与文件存在
+        - 路径 B: research/exploration 存在临时 build*matrix*.py → 先迁移实逻辑到 data pipeline, 原脚本改 wrapper
+        - 若 exploration/build*matrix*.py 仍含 raw_to_matrix / .data/raw / .data/matrix 实逻辑, standardize.py 拒绝
+Step 5: 复制代码:
         - exploration/factor.py → v{N+1}/factor.py
-Step 5: 写 MANIFEST.json (当前结构; 不写 metrics.json / tags.yaml / tests)
-Step 6: 重建 factor/standard/catalog.yaml
-Step 7: 从 catalog 派生 data/pipeline/sources/factor_standard/registry.yaml
-Step 8: 调 factor_standard pipeline 落 cache 第三层:
+Step 6: 写 MANIFEST.json (当前结构; 不写 metrics.json / tags.yaml / tests)
+Step 7: 重建 factor/standard/catalog.yaml
+Step 8: 从 catalog 派生 data/pipeline/sources/factor_standard/registry.yaml
+Step 9: 调 factor_standard pipeline 落 cache 第三层:
         - score.parquet
         - ic.parquet / groups.parquet
         - meta.md / _registry.json
-Step 9: 校验 — verify_standard.py 跑契约检查 (详见 §8)
-Step 10: 更新 latest -> v{N+1} symlink
-Step 11: 输出标准化报告 + 路由旁路由 (experience / ops)
+Step 10: 校验 — verify_standard.py 跑契约检查 (详见 §8)
+Step 11: 更新 latest -> v{N+1} symlink
+Step 12: 输出标准化报告 + 路由旁路由 (experience / ops)
 ```
 
 ### §4.2 matrix_derived 路径 (简化分支)

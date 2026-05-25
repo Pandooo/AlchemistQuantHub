@@ -13,6 +13,9 @@ quant_core/
 │   ├── base.py                   BaseFactor (AQH 唯一因子范式) + Dependency + FieldMeta + PostProcess + FactorMetadata
 │   ├── execute.py                execute_factor (逐日回放 + frequency 语义 D/W/M/Q/Y + calc 必返 Series + FieldMeta 自动收集)
 │   ├── runner.py                 ★ FactorRunner (Runner 子类) + FactorResult: 端到端装配 execute→IC→分组→cache→meta.md
+│   ├── backtest_contract.py      ★ 研报/SPEC 回测参数契约解析 + 无默认值门禁
+│   ├── low_frequency_backtest.py ★ 低频 T+1 因子策略标准净值/回撤/分组收益
+│   ├── leakage_audit.py          ★ 因子产物时序/前视泄露审计 CLI + 报告对象
 │   ├── registry.py               ★ FactorRegistry + FactorEntry: 扫盘 factor/standard + research, catalog.yaml 派生
 │   ├── validators.py             ★ validate_factor: AST 安全 + 元信息 + calc 签名 静态合规
 │   ├── templates.py              ★ DEFAULT_TEMPLATE + MULTI_FACTOR_* + render_default_template / render_multi_factor_template
@@ -78,7 +81,9 @@ quant_core/
 │   └── visualizer.py
 ├── runtime/
 │   ├── runner_base.py            Runner ABC (deterministic 计算基类)
-│   └── cache_dir.py              research/ad-hoc cache helper；standard root 走 settings
+│   ├── cache_dir.py              research/ad-hoc cache helper；standard root 走 settings
+│   ├── checkpoint_registry.py    模型权重清单登记 (year/seed/manifest 覆盖检查)
+│   └── gpu_parallel.py           GPU 进程级并行规划器 (容量估算 + waves + slot env)
 ├── utils/                        ★ 场景专属辅助工具 (非核心计算; 不进公开 API)
 │   └── round_manager.py          rounds/r{N} 迭代目录管理 (factor/strategy research 流程专用)
 └── version/                      ★ 数据飞轮版本管理
@@ -96,13 +101,13 @@ quant_core **横向**, 数据/因子/策略**纵向**:
 quant_core ←─→ 各模块结果可比
 
 提供:
-  标准化因子接口 (BaseFactor 单一范式, 严格逐 bar 物理切片, 回测口径显式化)
+  标准化因子接口 (BaseFactor 单一范式, 严格逐 bar 物理切片, 回测口径显式化 + 前视审计)
   ★ 资产打分器 (IC/IR/Grouping/Linear/NN/Tree/Combine)  广义化
   ★ 组合优化器 (MV/RP/TE/cvxpy/IndexEnh)                广义化
   标准化数据 adapter (raw → matrix → 查询 + dq + align)
   ★ BacktestRunner (RQAlphaPlus 引擎)
   标准化归因器 (Brinson + Barra + multi_period)
-  标准化运行时 (Runner ABC + settings 派生 cache root)
+  标准化运行时 (Runner ABC + settings 派生 cache root + GPU 并行规划 + 模型权重登记)
   ★ raw 层抽象 (RawCatalog + RawLoader)                 M1.5a
   ★ matrix 反向检索 + dq + align + 形态视图 + PIT       M1.5a
 ```
@@ -121,6 +126,10 @@ from quant_core.factor import (
     WINSORIZE_3SIGMA, NEUTRALIZE_INDUSTRY_DEMEAN, NEUTRALIZE_SIZE_OLS, STANDARDIZE_RANK,
     # 执行
     execute_factor, FactorRunner, FactorResult,
+    # 回测契约 / 低频标准评价 / 前视审计
+    BacktestContractIssue, FactorBacktestContract, parse_factor_backtest_contract,
+    LowFrequencyBacktestResult, benchmark_returns_from_valid_scores, compute_low_frequency_backtest,
+    LeakageFinding, LeakageAuditReport, audit_factor_timing, audit_factor_artifacts,
     # 注册
     FactorRegistry, FactorEntry,
     load_factor_class, load_factor_classes, load_factor_module,
@@ -166,6 +175,10 @@ from quant_core.attribution import performance_attribute, BrinsonBHB, BrinsonBF,
 from quant_core.runtime import (
     Runner,
     factor_cache_dir, strategy_cache_dir, tmp_cache_dir,
+    ModelCheckpointRecord, MissingCheckpointSeed, CheckpointRegistryReport,
+    parse_checkpoint_filename, scan_checkpoint_dir, write_checkpoint_registry,
+    GPUDeviceSpec, GPUWorkloadSpec, GPUProcessSlot, GPUTaskAssignment, GPUParallelPlan,
+    detect_nvidia_smi, estimate_torch_sequence_vram_mb, plan_gpu_parallelism,
 )
 ```
 
@@ -173,7 +186,7 @@ from quant_core.runtime import (
 
 | 模块 | 职责 | 不做 |
 |------|------|------|
-| factor | BaseFactor 定义 (单一范式, 1.0.0a8 移除 DAG) + execute_factor 求值 + FactorRunner 标准计算器 + FactorRegistry 注册 + validators / templates / dependency_graph | 不做因子研究本身 (在 factor/research/) |
+| factor | BaseFactor 定义 (单一范式, 1.0.0a8 移除 DAG) + execute_factor 求值 + FactorRunner 标准计算器 + FactorRegistry 注册 + validators / templates / dependency_graph + 显式回测契约 + 低频 T+1 评价 + 前视审计 | 不做因子研究本身 (在 factor/research/) |
 | data/adapter | raw → matrix → 查询 | 不做数据接入脚本 (在 data/pipeline/) |
 | data/raw_layer | raw 元数据 + 加载抽象 | 不实际拉数据 (在 data/pipeline/) |
 | data/dq | 数据质量检查 | 不修复数据 (生成报告) |
@@ -183,7 +196,7 @@ from quant_core.runtime import (
 | scorer | 打分器 (统计 + 资产打分) | 不做特征工程 |
 | optimizer | 组合优化 | 不做信号生成 |
 | attribution | Brinson + Barra | 不做事前归因预测 |
-| runtime | Runner ABC + cache helper (standard root 由 settings 提供) | 不做调度 (gateway 的事) |
+| runtime | Runner ABC + cache helper (standard root 由 settings 提供) + GPU 进程级并行规划 + 模型权重 registry | 不做业务调度 / 不启动进程 (gateway / skill 的事) |
 | version | 版本管理 + 兼容 | 不强制业务模块版本 |
 
 ## 数据飞轮 (P7 + P8 + 自迭代)

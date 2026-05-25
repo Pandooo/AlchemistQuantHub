@@ -76,8 +76,9 @@ data_pipeline/
     │   └── edb_tree/               # EDB 指标树
     ├── gild/               # 聚源 JYDB 衍生 (1 个模块)
     │   └── cn_eq_stock_fininfo_x/  # A股财务衍生 (Q/TTM)
-    ├── internal/           # 内部计算 (1 个模块)
-    │   └── cn_eq_barra_cne6/       # BARRA CNE6 风险因子
+    ├── internal/           # 内部计算 (2+ 个模块)
+    │   ├── cn_eq_barra_cne6/       # BARRA CNE6 风险因子
+    │   └── cn_eq_stock_ms_1d/      # A股 1min → 日频微观结构 matrix
     └── gangtise/           # gangtise 开放平台 (1 个模块)
         └── cn_eq_brokerreport/     # A股券商研究报告
 ```

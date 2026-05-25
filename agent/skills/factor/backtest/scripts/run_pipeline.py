@@ -41,6 +41,9 @@ import pandas as pd
 PROJECT_ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(PROJECT_ROOT))
 
+from quant_core.factor.backtest_contract import parse_factor_backtest_contract
+from quant_core.factor.leakage_audit import audit_factor_artifacts
+from quant_core.factor.low_frequency_backtest import compute_low_frequency_backtest
 from quant_core.factor.runner import FactorRunner, _parse_spec_dates
 from quant_core.factor.registry import load_factor_classes
 from quant_core.data.universe import Universe
@@ -110,6 +113,21 @@ def _parse_spec_backtest_config(spec_md: Path) -> dict[str, Any]:
         return {}
 
     cfg: dict[str, Any] = {}
+    try:
+        contract = parse_factor_backtest_contract(spec_md)
+        if contract.horizons:
+            cfg["horizons"] = contract.horizons
+        if contract.n_groups:
+            cfg["n_groups"] = contract.n_groups
+        if contract.entry_lag is not None:
+            cfg["entry_lag"] = contract.entry_lag
+        if contract.close_field:
+            cfg["close_field"] = contract.close_field
+        if contract.adj_factor_field:
+            cfg["adj_factor_field"] = contract.adj_factor_field
+    except Exception as exc:  # noqa: BLE001
+        _info(f"SPEC 回测契约解析失败, 使用 legacy parser 兜底: {type(exc).__name__}: {exc}")
+
     compact = re.sub(r"\s+", "", text)
 
     if re.search(r"T\+1(?:->|→|~|～|至|到)T\+11", compact, flags=re.IGNORECASE):
@@ -199,6 +217,107 @@ def _save_artifacts(
             g["long_short_returns"].to_frame(name="long_short_returns").to_parquet(
                 factor_dir / f"groups_{h}d_long_short_returns.parquet"
             )
+
+
+def _write_low_frequency_artifacts(
+    result,
+    factor_dir: Path,
+    horizons: tuple[int, ...],
+    *,
+    entry_lag: int,
+    qc: dict,
+) -> None:
+    """Write standard event-based T+1 low-frequency factor metrics."""
+
+    metrics_by_horizon: dict[str, dict[str, Any]] = {}
+    for h in horizons:
+        group_returns = result.groups.get(h, {}).get("group_returns")
+        if group_returns is None or group_returns.empty:
+            continue
+        try:
+            low = compute_low_frequency_backtest(
+                group_returns,
+                horizon=h,
+                factor_values=result.factor_values,
+                forward_returns=result.forward_returns.get(h),
+                entry_lag=entry_lag,
+            )
+        except Exception as exc:  # noqa: BLE001
+            _info(f"  low_frequency 失败 h={h}: {type(exc).__name__}: {exc}")
+            continue
+        low.nav.to_parquet(factor_dir / f"low_frequency_nav_{h}d.parquet")
+        low.drawdown.to_parquet(factor_dir / f"low_frequency_drawdown_{h}d.parquet")
+        low.group_summary.to_csv(factor_dir / f"low_frequency_group_summary_{h}d.csv", index=False)
+        (factor_dir / f"low_frequency_metrics_{h}d.json").write_text(
+            json.dumps(low.metrics, ensure_ascii=False, indent=2, default=str),
+            encoding="utf-8",
+        )
+        metrics_by_horizon[f"{h}d"] = {
+            key: _safe_json_value(value) for key, value in low.metrics.items()
+        }
+
+    if not metrics_by_horizon:
+        return
+    qc["standard_low_frequency"] = metrics_by_horizon
+    h_main = f"{horizons[0]}d"
+    main_metrics = metrics_by_horizon.get(h_main)
+    if main_metrics:
+        qc["summary"]["long_annualized_return"] = main_metrics.get("long_annualized_return")
+        qc["summary"]["benchmark_annualized_return"] = main_metrics.get("benchmark_annualized_return")
+        qc["summary"]["long_annualized_excess"] = main_metrics.get("long_excess_annualized_return")
+        qc["summary"]["long_excess_max_drawdown"] = main_metrics.get("long_excess_max_drawdown")
+        qc["summary"]["long_short_annualized_return"] = main_metrics.get("long_short_annualized_return")
+        qc["summary"]["long_short_max_drawdown"] = main_metrics.get("long_short_max_drawdown")
+    (factor_dir / "factor_quick_check.json").write_text(
+        json.dumps(qc, ensure_ascii=False, indent=2, default=str),
+        encoding="utf-8",
+    )
+
+
+def _write_leakage_audit(
+    factor_dir: Path,
+    horizons: tuple[int, ...],
+    *,
+    entry_lag: int,
+    qc: dict,
+) -> None:
+    """Run standard timing/leakage audit and attach it to quick_check."""
+
+    try:
+        report = audit_factor_artifacts(factor_dir, horizons=horizons, entry_lag=entry_lag)
+        payload = report.to_dict()
+    except Exception as exc:  # noqa: BLE001
+        payload = {
+            "status": "FAIL",
+            "factor_dir": str(factor_dir),
+            "findings": [
+                {
+                    "check": "leakage_audit_runtime",
+                    "severity": "ERROR",
+                    "message": f"{type(exc).__name__}: {exc}",
+                }
+            ],
+            "metadata": {"entry_lag": entry_lag, "horizons": list(horizons)},
+        }
+
+    (factor_dir / "leakage_audit.json").write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2, default=str),
+        encoding="utf-8",
+    )
+    findings = payload.get("findings", [])
+    qc["checks"]["leakage_audit_status"] = payload.get("status")
+    qc["checks"]["leakage_findings"] = findings
+    if payload.get("status") == "FAIL":
+        qc["checks"]["suspect"] = True
+        qc["checks"]["has_hard_suspect"] = True
+        hard_breaches = qc["checks"].setdefault("hard_breaches", [])
+        hard_breaches.append({"check": "leakage_audit", "findings": findings})
+        suspect_breaches = qc["checks"].setdefault("suspect_breaches", [])
+        suspect_breaches.append({"check": "leakage_audit", "findings": findings})
+    (factor_dir / "factor_quick_check.json").write_text(
+        json.dumps(qc, ensure_ascii=False, indent=2, default=str),
+        encoding="utf-8",
+    )
 
 
 def _compute_summary(result, horizons: tuple[int, ...]) -> dict:
@@ -419,8 +538,32 @@ def _render_report(qc: dict, sanity_md: str, factor_dir: Path, horizons: tuple[i
     for h in horizons:
         m = qc["statistics"]["monotonicity"].get(f"{h}d", float("nan"))
         lines.append(f"| {h} | {m:+.4f} |")
-    lines += ["", "## §4 业务嗅探", "", sanity_md, "## §5 charts", ""]
-    for name in ("cumulative_ic", "groups_nav", "long_short_nav", "annual_heatmap", "factor_distribution", "coverage_series"):
+    leak_status = qc.get("checks", {}).get("leakage_audit_status", "unknown")
+    leak_findings = qc.get("checks", {}).get("leakage_findings", [])
+    lines += [
+        "",
+        "## §4 业务嗅探",
+        "",
+        sanity_md,
+        "",
+        "### 前视/时序审计",
+        "",
+        f"- leakage_audit: {leak_status}",
+        f"- findings: {len(leak_findings)}",
+        "",
+        "## §5 charts",
+        "",
+    ]
+    for name in (
+        "cumulative_ic",
+        "groups_nav",
+        "long_short_nav",
+        "long_benchmark_excess_nav",
+        "group_return_bar",
+        "annual_heatmap",
+        "factor_distribution",
+        "coverage_series",
+    ):
         lines.append(f"- charts/{name}.png")
     lines.append("")
     (factor_dir / "FACTOR_REPORT.md").write_text("\n".join(lines))
@@ -1003,7 +1146,7 @@ def _render_round_report(
 
 def make_on_factor_done(
     round_dir: Path, horizons: tuple[int, ...],
-    start: str, end: str, n_groups: int,
+    start: str, end: str, n_groups: int, entry_lag: int,
     summaries: list[dict],
     progress_state: dict | None = None,
 ):
@@ -1020,7 +1163,9 @@ def make_on_factor_done(
 
         _save_artifacts(result, factor_dir, round_dir, horizons)
         qc = _write_quick_check(result, cls, factor_dir, horizons, start, end, n_groups)
+        _write_low_frequency_artifacts(result, factor_dir, horizons, entry_lag=entry_lag, qc=qc)
         sanity_md = _run_sanity(result, qc, factor_dir, horizons)
+        _write_leakage_audit(factor_dir, horizons, entry_lag=entry_lag, qc=qc)
         _render_report(qc, sanity_md, factor_dir, horizons)
 
         try:
@@ -1256,7 +1401,7 @@ def main() -> int:
             "done": [],
             "finished": False,
         }, ensure_ascii=False, indent=2))
-    callback = make_on_factor_done(round_dir, horizons, start, end, n_groups, summaries, progress_state)
+    callback = make_on_factor_done(round_dir, horizons, start, end, n_groups, entry_lag, summaries, progress_state)
     start_callback = make_on_factor_start(round_dir, horizons, progress_state)
 
     close_field = args.close_field or spec_bt_cfg.get("close_field")

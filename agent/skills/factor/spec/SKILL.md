@@ -36,7 +36,7 @@ SPEC.md 是 factor.py 的"合约文件" — **它的每个字段最终落地到 
 | `SPEC.6` mask 声明 (ST/停牌/涨跌停过滤) | `BaseFactor.masks = (Mask(field, rule, value, applies_to), ...)` (`base.py`); `execute_factor` 在 calc 前自动注入 (`execute.py`) | `validate_spec.py` matrix 引用存在性 + align skill 比对 SPEC ↔ factor.py |
 | `SPEC.5` 数据合约的字段名 + matrix 名 | `Dependency(field, window)` (`base.py`) + `MatrixAdapter.get_matrix(matrix_name)` (`data.adapter`) | `validate_spec.py` matrix 引用存在性 |
 | `SPEC.4` 信号定义的公式 | `Factor.calc(self, data)` 或 `calc(self, data, *, data_meta=None)` 实现 (签名由 `validators._validate_class` 检查; `data_meta` 含 `FieldMeta` resample 元信息) | `validate_factor()` |
-| `SPEC.8` 回测区间 + 预期 IC/IR/年化 + 中间锚点 | `FactorRunner.run(start, end, horizons, n_groups)` (`runner.py`) → `FactorResult.{ic, ir, groups, metrics}` | **`align/scripts/spec_diff.py` 区间判定 (仅 align(full), construct 不验)** |
+| `SPEC.8` 回测区间 + 预期 IC/IR/年化 + 中间锚点 | `FactorRunner.run(start, end, horizons, n_groups, entry_lag)` (`runner.py`) → `FactorResult.{ic, ir, groups, metrics}` | **`align/scripts/spec_diff.py` 区间判定 (仅 align(full), construct 不验)** |
 | `SPEC.9` 前视清单 | `BaseFactor.calc` 内部 + `Dependency.window` lookback anchor 保证 | `validate_factor()` 代码合规 (AST 扫 .shift 负数 / bfill / merge) + backtest 业务嗅探 (单调性 / 极端 IC/Sharpe SUSPECT) |
 | factor.py 加载 | `load_factor_class(file_path)` (`registry.py`) | scaffold.py / run_checkpoints.py / spec_diff.py 入口 |
 | 因子发现 (research + standard) | `FactorRegistry().discover()` (`registry.py`) — research 走动态扫盘, standard 走 `factor/standard/catalog.yaml` | §1.2 因子族检测 + standard skill rebuild_catalog |
@@ -69,6 +69,16 @@ SPEC 创建前确认因子作者用户，据此确定目录位置：
    - 入池完成后将 `doc_id` 透传到 SPEC header 的 `文献ID` 字段
 
 > **literature 与研究阶段解耦**: 文献池只负责"这篇研报是否在研究队列里 (triage/research/discard 三态)", **不**记录"基于该研报的因子目前处于什么研究阶段 (researching/archived/paused 等)"。research 是否真正发生由 `factor/research/<name>/` 目录的存在性反映, 不在文献池冗余。
+
+**历史依赖报告闭包（研报复现必须）**:
+
+1. 通读主报告的前言/相关研究/模型设定/参数说明/脚注/参考文献, 搜索 "沿用" / "详见" / "参考" / "系列之" / "参数取自" 等依赖线索。
+2. 发现依赖报告后, 先检查依赖报告是否已入文献池；未入池则按上方流程补入。
+3. 读取依赖报告中与本策略有关的参数、数据处理、调仓口径、模型结构和历史实验结论；不能只记录标题。
+4. 在 `SPEC.1 来源` 增加"依赖报告"表, 至少包含: `doc_id / 标题 / 依赖内容 / 影响章节 / 已读状态`。
+5. 依赖报告给出的参数或历史结论必须流入 `SPEC.3` / `SPEC.4` / `SPEC.8` 或 `SPEC.9`; 若读后判定无关, 在表中写明"无直接参数影响"。
+
+> 目的: 避免只复现主报告而漏掉系列报告里的模型历史、参数默认值、消融设定和回测口径。缺依赖报告时 SPEC 只能标 `blocked_by_dependency_report`, 不进入 construct。
 
 ### §1.2 因子族检测 (走 FactorRegistry 动态发现)
 
@@ -198,7 +208,7 @@ SPEC.md 文档结构扁平化, 全部使用整数顶级章节. 触发条件汇�
 
 ### §2.3 SPEC.1 来源 (含溯源标注)
 
-研报复现因子 `SPEC.1` 必含: 报告标题 / 文献 ID / 作者 / 地址 / 复现起止 / 关键摘录 / 暂停 / 废弃状态. 自研 / matrix_derived 标 "自研" 或 "matrix 衍生".
+研报复现因子 `SPEC.1` 必含: 报告标题 / 文献 ID / 作者 / 地址 / 复现起止 / 关键摘录 / 依赖报告表 / 暂停 / 废弃状态. 自研 / matrix_derived 标 "自研" 或 "matrix 衍生".
 
 **模板**: `templates/source_block.md` — 含完整 markdown 块 + 暂停/废弃语义 + literature 解耦说明.
 

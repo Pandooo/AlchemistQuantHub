@@ -8,6 +8,11 @@
 """
 
 from quant_core.factor.execute import execute_factor
+from quant_core.factor.backtest_contract import (
+    BacktestContractIssue,
+    FactorBacktestContract,
+    parse_factor_backtest_contract,
+)
 from quant_core.factor.base import (
     BaseFactor,
     Dependency,
@@ -26,6 +31,17 @@ from quant_core.factor.registry import (
     load_factor_class,
     load_factor_classes,
     load_factor_module,
+)
+from quant_core.factor.leakage_audit import (
+    LeakageAuditReport,
+    LeakageFinding,
+    audit_factor_artifacts,
+    audit_factor_timing,
+)
+from quant_core.factor.low_frequency_backtest import (
+    LowFrequencyBacktestResult,
+    benchmark_returns_from_valid_scores,
+    compute_low_frequency_backtest,
 )
 from quant_core.factor.runner import FactorResult, FactorRunner
 from quant_core.factor.templates import (
@@ -70,6 +86,17 @@ __all__ = [
     "execute_factor",
     "FactorRunner",
     "FactorResult",
+    # 回测契约 / 标准低频评估 / 前视审计
+    "BacktestContractIssue",
+    "FactorBacktestContract",
+    "parse_factor_backtest_contract",
+    "LowFrequencyBacktestResult",
+    "benchmark_returns_from_valid_scores",
+    "compute_low_frequency_backtest",
+    "LeakageFinding",
+    "LeakageAuditReport",
+    "audit_factor_timing",
+    "audit_factor_artifacts",
     # 注册器
     "FactorRegistry",
     "FactorEntry",

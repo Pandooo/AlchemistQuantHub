@@ -38,11 +38,19 @@ class PriceLimitConfig:
     - mode='derived': 用 prev_close × board_pcts 推算 (依赖 prev_close matrix 字段, 已默认有)
 
     board_pcts 形态: {board_type: (up_pct, down_pct)}, 由 Instrument.board_type 选档.
+
+    buy_check / sell_check: 买/卖侧涨跌停是否分别生效.
+      - buy_check=True (默认): 买单在涨停时被拒 (limit_up 正常)
+      - sell_check=True (默认): 卖单在跌停时被拒 (limit_down 正常)
+      - sell_check=False: 卖单不受跌停限制 (limit_down 置 NaN → matcher 不拦)
+        典型场景: 研报复现中原始框架可自由卖出 (如 Wind/ricequant 内部回测器)
     """
 
     mode: str = "off"
     limit_up_field: str | None = None      # matrix unique_name (CS)
     limit_down_field: str | None = None
+    buy_check: bool = True                 # 买侧涨停是否生效
+    sell_check: bool = True                # 卖侧跌停是否生效
     board_pcts: dict[str, tuple[float, float]] = field(
         default_factory=lambda: {
             "MainBoard": (0.10, 0.10),

@@ -6,7 +6,7 @@
 
 ## 1. 单因子目录产物
 
-每个 `factors/<FACTOR_CODE>/` 含全套 12-16 个文件, 直接对应 `FactorResult` 字段:
+每个 `factors/<FACTOR_CODE>/` 含全套标准文件, 直接对应 `FactorResult` 字段与标准审计组件:
 
 ### 1.1 FactorResult 字段 → 落地文件映射
 
@@ -16,6 +16,8 @@
 | `forward_returns` | dict[horizon → DataFrame] | `forward_returns_{h}d.parquet` (each horizon) | 各 horizon 远期收益 |
 | `ic` | dict[horizon → {ic_series, ic_mean, ic_std, t_stat, n}] | `ic_{h}d.parquet` (each horizon) | IC 时序; align 终态锚点 |
 | `groups` | dict[horizon → {group_navs, group_returns, long_short_nav, long_short_returns, monotonicity, spread}] | `groups_{h}d_{group_navs,group_returns,long_short_nav,long_short_returns}.parquet` (each horizon × 4) | 分组净值; 业务嗅探 + align |
+| `low_frequency_backtest` | 标准 T+1 低频事件回测结果 | `low_frequency_nav_{h}d.parquet` / `low_frequency_drawdown_{h}d.parquet` / `low_frequency_group_summary_{h}d.csv` / `low_frequency_metrics_{h}d.json` | 多头/基准/超额/多空净值与回撤 |
+| `leakage_audit` | 时序/前视审计报告 | `leakage_audit.json` | entry_lag / forward_return 对齐 / 乱序风险 gate |
 | `ir` | dict[horizon → float] | 嵌入 `factor_quick_check.json.summary` | IR 各 horizon |
 | `annualized_icir` | dict[horizon → float] | 嵌入 `factor_quick_check.json.summary` | ICIR 年化各 horizon |
 | `coverage_series` | pd.Series | `coverage_series.parquet` | 每日 universe 覆盖率 |
@@ -29,19 +31,26 @@
 ```
 rounds/r{N}/factors/<FACTOR_CODE>/
 ├── score.parquet                              # FactorResult.factor_values
-├── forward_returns_{21,63,126}d.parquet       # FactorResult.forward_returns 各 horizon
-├── ic_{21,63,126}d.parquet                    # FactorResult.ic 各 horizon
-├── groups_{21,63,126}d_group_navs.parquet     # FactorResult.groups[h].group_navs
-├── groups_{21,63,126}d_group_returns.parquet
-├── groups_{21,63,126}d_long_short_nav.parquet
-├── groups_{21,63,126}d_long_short_returns.parquet
+├── forward_returns_{h}d.parquet               # FactorResult.forward_returns 各 horizon
+├── ic_{h}d.parquet                            # FactorResult.ic 各 horizon
+├── groups_{h}d_group_navs.parquet             # FactorResult.groups[h].group_navs
+├── groups_{h}d_group_returns.parquet
+├── groups_{h}d_long_short_nav.parquet
+├── groups_{h}d_long_short_returns.parquet
+├── low_frequency_nav_{h}d.parquet             # T+1 低频多头/基准/超额/多空净值
+├── low_frequency_drawdown_{h}d.parquet
+├── low_frequency_group_summary_{h}d.csv
+├── low_frequency_metrics_{h}d.json
+├── leakage_audit.json                         # 前视/时序审计
 ├── coverage_series.parquet                    # FactorResult.coverage_series
 ├── factor_quick_check.json                    # 8 段标准产物 (§3)
 ├── FACTOR_REPORT.md                           # 走 factor_report.md 模板
-├── charts/                                    # 6 图 (§2)
+├── charts/                                    # 8 图 (§2)
 │   ├── cumulative_ic.png
 │   ├── groups_nav.png
 │   ├── long_short_nav.png
+│   ├── long_benchmark_excess_nav.png
+│   ├── group_return_bar.png
 │   ├── annual_heatmap.png
 │   ├── factor_distribution.png
 │   └── coverage_series.png
@@ -61,13 +70,15 @@ rounds/r{N}/factors/<FACTOR_CODE>/
 
 ## 2. 图表渲染规则
 
-调 `scripts/charts.py:render_factor_charts(round_dir, factor_code)` 一次性生成全套 6 图. 仅依赖 matplotlib + pandas + numpy. 缺失上游产物的图静默跳过.
+调 `scripts/charts.py:render_factor_charts(round_dir, factor_code)` 一次性生成全套 8 图. 仅依赖 matplotlib + pandas + numpy. 缺失上游产物的图静默跳过.
 
 | 图表 | 文件 | 数据源 | 渲染函数 |
 |---|---|---|---|
 | 累计 IC | `charts/cumulative_ic.png` | `ic_{h}d.parquet` 累计 IC + mean IC / 年化 ICIR | `cumulative_ic_chart` |
 | N 分组净值 | `charts/groups_nav.png` | `groups_{h}d_group_navs.parquet` (RdYlGn 渐变 + G_top 回撤副图) | `groups_nav_chart` |
 | 多空净值 | `charts/long_short_nav.png` | `groups_{h}d_long_short_nav.parquet` (回撤右轴) | `long_short_nav_chart` |
+| 多头/基准/超额净值 | `charts/long_benchmark_excess_nav.png` | `low_frequency_nav_{h}d.parquet` + `low_frequency_drawdown_{h}d.parquet` | `low_frequency_nav_chart` |
+| 分组收益柱状图 | `charts/group_return_bar.png` | `low_frequency_group_summary_{h}d.csv` | `group_return_bar_chart` |
 | 年化热力 | `charts/annual_heatmap.png` | `groups_{h}d_group_navs.parquet` G_top 月度收益年×月矩阵 | `annual_heatmap_chart` |
 | 因子分布 | `charts/factor_distribution.png` | `score.parquet` 末截面 hist + 时序 mean/std | `factor_distribution_chart` |
 | 覆盖率 | `charts/coverage_series.png` | `coverage_series.parquet` 覆盖率 + 60% 阈值线 | `coverage_series_chart` |
@@ -78,9 +89,9 @@ charts.py 兼容新命名 (`ic_{h}d.parquet`, `groups_{h}d_group_navs.parquet`) 
 
 ---
 
-## 3. factor_quick_check.json — 8 段标准化产物
+## 3. factor_quick_check.json — 8 段标准化产物 + 低频扩展
 
-每个 `factors/<FACTOR_CODE>/factor_quick_check.json` 含 8 段, 供 align / standard 消费. 字段 `metadata.origin` 区分 research_replication / matrix_derived / self_built.
+每个 `factors/<FACTOR_CODE>/factor_quick_check.json` 含 8 段基础结构, 另含 `standard_low_frequency` 低频扩展, 供 align / standard 消费. 字段 `metadata.origin` 区分 research_replication / matrix_derived / self_built.
 
 ```python
 {
@@ -110,6 +121,18 @@ charts.py 兼容新命名 (`ic_{h}d.parquet`, `groups_{h}d_group_navs.parquet`) 
     "long_short_max_drawdown": -0.18,
     "long_short_calmar": 0.45,
     "long_annualized_excess": 0.067,
+    "long_annualized_return": 0.12,
+    "benchmark_annualized_return": 0.05,
+    "long_excess_max_drawdown": -0.10,
+  },
+  "standard_low_frequency": {             # 低频 T+1 标准评价
+    "10d": {
+      "horizon": 10, "entry_lag": 1, "n_periods": 132,
+      "long_annualized_return": 0.12,
+      "benchmark_annualized_return": 0.05,
+      "long_excess_annualized_return": 0.07,
+      "long_excess_max_drawdown": -0.10,
+    }
   },
   "statistics": {                        # ④ 因子值分布统计
     "histogram": {"bins": [...], "counts": [...]},
@@ -131,6 +154,8 @@ charts.py 兼容新命名 (`ic_{h}d.parquet`, `groups_{h}d_group_navs.parquet`) 
   "checks": {                            # ⑧ 校验 + suspect 标记
     "syntax": "passed", "template": "passed", "shape": "passed",
     "correlation_with_reference_value": null,
+    "leakage_audit_status": "PASS",
+    "leakage_findings": [],
     "suspect": false,
     "suspect_breaches": [],
   }

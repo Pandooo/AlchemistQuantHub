@@ -16,6 +16,7 @@
 | `gild_cn_eq_stock_fininfo_x` | 内部衍生 (聚源) | `.cache/gild/` | `sources/gild/cn_eq_stock_fininfo_x/` | active |
 | `gild_cn_eq_stock_fininfo_wind` | 内部衍生 (聚源→wind schema) | `.cache/gild/cn_eq_stock_fininfo_wind/` | `sources/gild/cn_eq_stock_fininfo_wind/` | active |
 | `cn_eq_barra_cne6` | 内部计算 (gild_wind, 日频) | `.cache/internal/` | `sources/internal/cn_eq_barra_cne6/` | active |
+| `cn_eq_stock_ms_1d` | 内部计算 (manual 1min → 日频微观结构) | `.data/matrix/` | `sources/internal/cn_eq_stock_ms_1d/` | active |
 | `cn_eq_brokerreport` | gangtise | `literature/catalog/gangtise/` | `sources/gangtise/cn_eq_brokerreport/` | active |
 | `mysteel (17 子目录)` | Mysteel Client API | `.cache/mysteel/cn_{spot|fut}_{variety}/{indicator}/` | skill 管理 (按需) | active |
 
@@ -63,6 +64,7 @@
 | gild_cn_eq_stock_fininfo_wind | 聚源→wind schema 视图 | bs/is/cf × MRQ/Q/TTM/MRQ_YOY/Q_YOY/TTM_YOY | 14 数据集 | gild 数据 + wind 字段名, 99.7%+ 一致率 |
 | gild_cn_eq_stock_fininfo_x | 聚源衍生 | is/cf: q, ttm, h, q_yoy, mrq_yoy, ttm_yoy, h_yoy; bs: mrq_yoy | 15 | 依赖 gild MRQ, 字段按 field_types.yaml 分流 |
 | cn_eq_barra_cne6 | 内部计算 (gild_wind) | 6 数据集 (20 风格因子暴露[日频]+收益+残差+R²+协方差+特质风险) | 22 | BARRA CNE6 风险模型, 算法对齐 barra_cne6_guojun v3 归档 |
+| cn_eq_stock_ms_1d | 内部计算 (manual 1min) | 22 个 `manual_cn_eq_stock_ms_1d_*` 日频 matrix | 3 | RNN 多频率因子上游 microstructure 特征, manual raw 无自动 fetch |
 | cn_eq_brokerreport | gangtise | metadata, docs | 6 | parquet + MD |
 
 ---

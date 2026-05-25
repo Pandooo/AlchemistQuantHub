@@ -23,6 +23,7 @@
   7. 来源类型 / 文献ID 一致性 (research_replication 必须有文献ID)
   8. 架构路径决策 (header 必含 architecture_path; multi_stage 触发 SPEC.7 因子集声明)
   9. SPEC.7 因子集声明 (factor.py 多 Factor 类 OR origin=matrix_derived → SPEC.7 必填)
+  10. 历史依赖报告闭包 (主报告出现沿用/详见/参考等线索时, SPEC.1 必须有依赖报告表)
 
 用法:
     .venv/bin/python3 agent/skills/factor/spec/scripts/validate_spec.py \\
@@ -105,6 +106,34 @@ def check_source_type_consistency(spec_md: str) -> list[tuple[str, str]]:
             issues.append(("FAIL", "research_replication 必须有 '文献ID' 字段"))
         if not re.search(r"\*\*来源报告\*\*\s*[:：]\s*`?(?!`)([^\s`{][^\n]+)", spec_md):
             issues.append(("FAIL", "research_replication 必须有 '来源报告' 字段"))
+    return issues
+
+
+def check_dependency_report_closure(spec_md: str) -> list[tuple[str, str]]:
+    """Research reports that cite prior work must record dependency closure."""
+
+    issues: list[tuple[str, str]] = []
+    m = re.search(r"\*\*来源类型\*\*\s*[:：]\s*`?([a-z_]+)", spec_md)
+    if not m or m.group(1).strip() != "research_replication":
+        return issues
+    dependency_hint = re.search(
+        r"(沿用|详见|参考|参见|系列之|参数取自|方法来自|模型沿用|依赖报告)",
+        spec_md,
+    )
+    if not dependency_hint:
+        return issues
+    span = find_section_text(spec_md, 1, "来源")
+    section_text = spec_md[span[0]:span[1]] if span else spec_md
+    if "blocked_by_dependency_report" in section_text:
+        issues.append(("FAIL", "SPEC 标记 blocked_by_dependency_report, 不可进入 construct"))
+        return issues
+    if "依赖报告" not in section_text:
+        issues.append(("FAIL", "检测到跨报告依赖线索, 但 SPEC.1 缺 '依赖报告' 表"))
+        return issues
+    if "doc_id" not in section_text and "文献ID" not in section_text:
+        issues.append(("WARN", "SPEC.1 依赖报告表缺 doc_id/文献ID 列, 建议补齐文献池关联"))
+    if "已读" not in section_text and "已读状态" not in section_text:
+        issues.append(("WARN", "SPEC.1 依赖报告表缺已读状态, 建议标明依赖报告是否完成学习"))
     return issues
 
 
@@ -332,6 +361,7 @@ def main() -> None:
     all_issues.extend(check_sections(spec_md))
     all_issues.extend(check_header(spec_md))
     all_issues.extend(check_source_type_consistency(spec_md))
+    all_issues.extend(check_dependency_report_closure(spec_md))
     all_issues.extend(check_anchor_citations(spec_md))
     all_issues.extend(check_anchors_in_spec_8(spec_md))
     all_issues.extend(check_forward_bias_list(spec_md))

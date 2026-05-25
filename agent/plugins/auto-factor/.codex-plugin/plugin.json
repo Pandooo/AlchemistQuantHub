@@ -1,7 +1,7 @@
 {
   "name": "auto-factor",
   "version": "2.5.0",
-  "description": "因子模块编排插件 — 7 skill (spec/construct/backtest/align/standard/ops/experience) + 2 subagent (auto-data-ops/quant-spec-auditor); 支持 cache→因子→cache 多层依赖 (FactorDependencyGraph 防循环). research_replication 走 spec→construct→backtest→align→standard 5 步, matrix_derived 走 standard 简化分支 (跳过 spec/construct/backtest/align)",
+  "description": "因子模块编排插件 — 6 skill (spec/construct/backtest/align/standard/experience) + 2 subagent (auto-data-ops/quant-spec-auditor); 支持 cache→因子→cache 多层依赖 (FactorDependencyGraph 防循环). research_replication 走 spec→construct→backtest→align→standard 5 步, matrix_derived 走 standard 简化分支",
   "author": {
     "name": "panyue"
   },
@@ -14,8 +14,8 @@
   ],
   "interface": {
     "displayName": "AQH Auto Factor",
-    "shortDescription": "因子模块编排插件 — 7 skill (spec/construct/backtest/align/standard/ops/experience) + 2 subagent (auto-data-ops/quant-spec-audito",
-    "longDescription": "因子模块编排插件 — 7 skill (spec/construct/backtest/align/standard/ops/experience) + 2 subagent (auto-data-ops/quant-spec-auditor); 支持 cache→因子→cache 多层依赖 (FactorDependencyGraph 防循环). research_replication 走 spec→construct→backtest→align→standard 5 步, matrix_derived 走 standard 简化分支 (跳过 spec/construct/backtest/align)\n\nCodex 使用本 manifest 发现 AQH 插件; Claude 继续使用同目录 marketplace.json 与 commands/ 入口。",
+    "shortDescription": "因子模块编排插件 — 6 skill (spec/construct/backtest/align/standard/experience) + 2 subagent (auto-data-ops/quant-spec-auditor); ",
+    "longDescription": "因子模块编排插件 — 6 skill (spec/construct/backtest/align/standard/experience) + 2 subagent (auto-data-ops/quant-spec-auditor); 支持 cache→因子→cache 多层依赖 (FactorDependencyGraph 防循环). research_replication 走 spec→construct→backtest→align→standard 5 步, matrix_derived 走 standard 简化分支\n\nCodex 使用本 manifest 发现 AQH 插件; Claude 继续使用同目录 marketplace.json 与 commands/ 入口。",
     "developerName": "panyue",
     "category": "Productivity",
     "capabilities": [

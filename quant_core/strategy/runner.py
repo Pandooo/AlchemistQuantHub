@@ -480,6 +480,13 @@ def _parse_constraints_section(sec6_text: str) -> Any:
         if lhf and not luf and not ldf:
             pl_kwargs["limit_up_field"] = lhf
             pl_kwargs["limit_down_field"] = lhf
+    # ★ buy_check / sell_check (非对称限价)
+    buy_chk = _val(r"buy_check:\s*`(\w+)`", pl_sub)
+    sell_chk = _val(r"sell_check:\s*`(\w+)`", pl_sub)
+    if buy_chk is not None:
+        pl_kwargs["buy_check"] = buy_chk.lower() not in ("false", "0", "no", "off")
+    if sell_chk is not None:
+        pl_kwargs["sell_check"] = sell_chk.lower() not in ("false", "0", "no", "off")
 
     # SPEC.6.2 suspension + volume_limit + slippage
     撮合_sub = _subsection(sec6_text, "SuspensionConfig")

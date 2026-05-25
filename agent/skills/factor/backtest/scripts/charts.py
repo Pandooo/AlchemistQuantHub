@@ -138,6 +138,59 @@ def long_short_nav_chart(equity_by_group: pd.DataFrame, out_path: Path,
     return out_path
 
 
+def low_frequency_nav_chart(nav: pd.DataFrame, drawdown: pd.DataFrame, out_path: Path,
+                            title: str = "多头 / 基准 / 超额净值") -> Path:
+    if nav.empty:
+        return out_path
+    fig, (ax_top, ax_bot) = plt.subplots(
+        2, 1, figsize=(16, 8), gridspec_kw={"height_ratios": [3, 1]}, sharex=True
+    )
+    for col, label, color in (
+        ("long_nav", "多头", "#1f77b4"),
+        ("benchmark_nav", "等权基准", "#7f8c8d"),
+        ("long_excess_nav", "多头超额", "#c0392b"),
+    ):
+        if col in nav:
+            ax_top.plot(nav.index, nav[col], linewidth=1.2, label=label, color=color)
+    ax_top.axhline(1.0, color="#bbb", linestyle=":", linewidth=0.7)
+    ax_top.set_title(title, fontsize=10, loc="left")
+    ax_top.set_ylabel("净值", fontsize=9)
+    ax_top.legend(fontsize=8)
+    ax_top.grid(True, alpha=0.15)
+    ax_top.tick_params(labelsize=7)
+    dd_col = "long_excess_drawdown" if "long_excess_drawdown" in drawdown else None
+    if dd_col:
+        dd = drawdown[dd_col].fillna(0)
+        ax_bot.fill_between(dd.index, dd.values, 0, color="#c0392b", alpha=0.25)
+        ax_bot.plot(dd.index, dd.values, color="#c0392b", linewidth=0.8)
+        ax_bot.yaxis.set_major_formatter(mticker.PercentFormatter(1.0, decimals=1))
+        ax_bot.set_ylabel("超额回撤", fontsize=9)
+        ax_bot.grid(True, alpha=0.12)
+        ax_bot.tick_params(labelsize=7)
+    fig.savefig(out_path, dpi=120, bbox_inches="tight")
+    plt.close(fig)
+    return out_path
+
+
+def group_return_bar_chart(summary: pd.DataFrame, out_path: Path,
+                           title: str = "分组累计收益") -> Path:
+    if summary.empty or "cumulative_return" not in summary:
+        return out_path
+    labels = summary["group"].astype(str).tolist() if "group" in summary else [str(i + 1) for i in range(len(summary))]
+    values = summary["cumulative_return"].astype(float).to_numpy()
+    colors = _group_colors(len(values))
+    fig, ax = plt.subplots(figsize=(14, 4))
+    ax.bar(labels, values, color=colors, edgecolor="#333", linewidth=0.3)
+    ax.axhline(0, color="#555", linewidth=0.7)
+    ax.yaxis.set_major_formatter(mticker.PercentFormatter(1.0, decimals=1))
+    ax.set_title(title, fontsize=10, loc="left")
+    ax.grid(axis="y", alpha=0.15)
+    ax.tick_params(labelsize=7)
+    fig.savefig(out_path, dpi=120, bbox_inches="tight")
+    plt.close(fig)
+    return out_path
+
+
 # ━━━━━━━━━━━━━━━━━━━━━━━━━ 4. 年度月度热力 ━━━━━━━━━━━━━━━━━━━━━━━━━
 
 
@@ -298,6 +351,28 @@ def render_factor_charts(round_dir: str | Path, factor_code: str) -> dict[str, P
             groups_df, out_dir / "long_short_nav.png")
         out["annual_heatmap"] = annual_heatmap_chart(
             groups_df, out_dir / "annual_heatmap.png")
+
+    low_nav = None
+    low_drawdown = None
+    low_summary = None
+    for h in (10, 21, 20, 63, 5, 126):
+        nav_pq = f_dir / f"low_frequency_nav_{h}d.parquet"
+        dd_pq = f_dir / f"low_frequency_drawdown_{h}d.parquet"
+        summary_csv = f_dir / f"low_frequency_group_summary_{h}d.csv"
+        if nav_pq.exists() and dd_pq.exists():
+            low_nav = pd.read_parquet(nav_pq)
+            low_nav.index = pd.to_datetime(low_nav.index)
+            low_drawdown = pd.read_parquet(dd_pq)
+            low_drawdown.index = pd.to_datetime(low_drawdown.index)
+            if summary_csv.exists():
+                low_summary = pd.read_csv(summary_csv)
+            break
+    if low_nav is not None and low_drawdown is not None and len(low_nav) >= 2:
+        out["long_benchmark_excess_nav"] = low_frequency_nav_chart(
+            low_nav, low_drawdown, out_dir / "long_benchmark_excess_nav.png")
+    if low_summary is not None and len(low_summary):
+        out["group_return_bar"] = group_return_bar_chart(
+            low_summary, out_dir / "group_return_bar.png")
 
     # 5. score.parquet
     score_pq = f_dir / "score.parquet"

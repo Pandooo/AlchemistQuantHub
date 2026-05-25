@@ -145,6 +145,39 @@ def validate_round_gate(round_dir: Path, *, origin: str) -> None:
     if meta.get("backtest_suspect"):
         raise RuntimeError("backtest_suspect=True, 需先修复或走用户授权覆盖流程")
 
+    factors_dir = round_dir / "factors"
+    if not factors_dir.exists():
+        raise RuntimeError(f"缺 factors/ 目录: {factors_dir}")
+    factor_dirs = sorted([p for p in factors_dir.iterdir() if p.is_dir()])
+    if not factor_dirs:
+        raise RuntimeError(f"factors/ 下无单因子产物: {factors_dir}")
+    for factor_dir in factor_dirs:
+        qc_path = factor_dir / "factor_quick_check.json"
+        leakage_path = factor_dir / "leakage_audit.json"
+        if not qc_path.exists():
+            raise RuntimeError(f"{factor_dir.name}: 缺 factor_quick_check.json")
+        if not leakage_path.exists():
+            raise RuntimeError(f"{factor_dir.name}: 缺 leakage_audit.json, 请先重跑/补跑 auto-factor:backtest")
+        qc = json.loads(qc_path.read_text(encoding="utf-8"))
+        checks = qc.get("checks") or {}
+        if checks.get("leakage_audit_status") == "FAIL":
+            raise RuntimeError(f"{factor_dir.name}: leakage_audit FAIL, 禁止入库")
+        if not checks.get("leakage_audit_status"):
+            raise RuntimeError(f"{factor_dir.name}: factor_quick_check 缺 leakage_audit_status")
+        if not qc.get("standard_low_frequency"):
+            raise RuntimeError(f"{factor_dir.name}: 缺 standard_low_frequency, 请先补低频 T+1 标准回测产物")
+
+    checkpoints_dir = round_dir / "checkpoints"
+    if checkpoints_dir.exists():
+        registry_path = checkpoints_dir / "checkpoint_registry.json"
+        if not registry_path.exists():
+            raise RuntimeError("模型类因子存在 checkpoints/ 但缺 checkpoint_registry.json")
+        registry = json.loads(registry_path.read_text(encoding="utf-8"))
+        if registry.get("status") == "FAIL":
+            raise RuntimeError("checkpoint_registry status=FAIL, 禁止入库")
+        if registry.get("missing"):
+            raise RuntimeError(f"checkpoint_registry 存在缺失 seed/year: {registry.get('missing')}")
+
     if origin == "research_replication":
         align_ok = (
             phases.get("align_full") in {"done", "passed"}
@@ -159,6 +192,59 @@ def validate_round_gate(round_dir: Path, *, origin: str) -> None:
                 "align gate 未通过: research_replication 需要 align_full done/passed "
                 "且存在 ALIGN_REPORT.md"
             )
+
+
+def validate_upstream_matrix_pipeline(research_dir: Path) -> None:
+    """防止 research 私有 raw→matrix 脚本在标准化时被静默丢弃."""
+    exploration = research_dir / "exploration"
+    if not exploration.exists():
+        return
+
+    candidates = sorted(
+        {
+            *exploration.glob("build*matrix*.py"),
+            *exploration.glob("build*matrices*.py"),
+            *exploration.glob("build_*matrix*.py"),
+            *exploration.glob("build_*matrices*.py"),
+        }
+    )
+    if not candidates:
+        return
+
+    spec_path = research_dir / "SPEC.md"
+    spec_text = spec_path.read_text(encoding="utf-8") if spec_path.exists() else ""
+    import re
+    pipeline_paths = sorted(set(re.findall(r"data/pipeline/sources/[A-Za-z0-9_./-]+\.py", spec_text)))
+    missing_pipeline_paths = [p for p in pipeline_paths if not (ROOT / p).exists()]
+
+    private_builders: list[str] = []
+    for path in candidates:
+        text = path.read_text(encoding="utf-8")
+        delegates_to_pipeline = "data.pipeline.sources." in text or "data/pipeline/sources/" in text
+        does_matrix_work = (
+            "raw_to_matrix" in text
+            or ".data/raw" in text
+            or "MatrixAdapter" in text
+            or ".data/matrix" in text
+        )
+        if does_matrix_work and not delegates_to_pipeline:
+            private_builders.append(str(path.relative_to(ROOT)))
+
+    if private_builders or not pipeline_paths or missing_pipeline_paths:
+        details = []
+        if private_builders:
+            details.append(f"research 私有 matrix-build 脚本: {private_builders}")
+        if not pipeline_paths:
+            details.append("SPEC.md 未记录 data/pipeline/sources/.../*.py 上游 matrix 构建入口")
+        if missing_pipeline_paths:
+            details.append(f"SPEC.md 记录的 pipeline 文件不存在: {missing_pipeline_paths}")
+        raise RuntimeError(
+            "上游 matrix 构建链路未接入 data pipeline, 禁止标准化。"
+            "标准包只保留 factor.py + MANIFEST.json, exploration helper 不会入库; "
+            "请先把 raw→matrix 逻辑迁移到 data/pipeline/sources/<group>/<dataset>/, "
+            "并将 exploration 旧脚本改为 wrapper。"
+            f" 详情: {'; '.join(details)}"
+        )
 
 
 def matrix_inputs_from_factor(factor_py: Path) -> list[str]:
@@ -460,6 +546,7 @@ def standardize_research(args: argparse.Namespace) -> int:
     research_dir = find_research_factor(args.factor_name)
     round_dir = find_main_round(research_dir)
     validate_round_gate(round_dir, origin=origin)
+    validate_upstream_matrix_pipeline(research_dir)
     factor_py_src = research_dir / "exploration" / "factor.py"
     if not factor_py_src.exists():
         raise FileNotFoundError(f"factor.py 不存在: {factor_py_src}")
