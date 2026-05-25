@@ -83,6 +83,7 @@ spec-only 模式按 SPEC 章节 §0-§6 拆分多个独立 `quant-spec-auditor` 
 | `SPEC.8` 预期区间 | 终态指标区间 (IC mean / ICIR / 多空年化 / Sharpe / max_dd / 多头超额) | `spec_diff.py` 正则提取 |
 | `SPEC.8` 中间锚点 | 原文表格嵌入数值 (回归 β / R² / t 值 / 分组终端净值 / 累计 IC 关键点) | `spec_diff.py` 解析 markdown 表 |
 | Phase A `factor_quick_check.json` | 实际 8 字段产物 (summary / ic / returns / performance) | 直接读 JSON |
+| Phase A `leakage_audit.json` | score / forward_returns / entry_lag 时序与前视审计 | 直接读 JSON; `FAIL` 先判 HARD, 不解释为 alpha 很强 |
 | Phase A `groups_*.parquet` | 实际分组净值序列 | 直接读 parquet |
 
 **判定枚举**: ✅ within / ⬆️ above / ⬇️ below / ❌ flag (方向反 / 严重偏差) / ⚠️ unmatched
@@ -176,10 +177,13 @@ spec-only 模式按 SPEC 章节 §0-§6 拆分多个独立 `quant-spec-auditor` 
 
 基于 §3.2-3.4 标记为 ⚠️ / ❌ 的项, **定向审查**对应代码段 (不做全量审计). 代码是否与 SPEC / 原文在数学上等价; 是否存在实现 bug (off-by-one / axis 错误 / 缺少对齐).
 
-**强制四类排查顺序** (禁止直接归因"数据源差异" — 必须先排除前两类才可标 `[DATA]`):
+**强制排查顺序** (禁止直接归因"数据源差异" — 必须先排除前视/乱序与前两类才可标 `[DATA]`):
+
+0. 先读每个 factor 的 `leakage_audit.json` 与 `factor_quick_check.checks.leakage_audit_status`。若 `FAIL`, 归因优先标 `[EXEC_LEAKAGE]`, 暂停锚点解释, 先修回测/推理时序。若指标异常强但 audit `PASS/WARN`, 再继续下表四类排查。
 
 | 归因类 | 含义 | 排查优先级 | 因子域典型表现 (good practice: 抓量级断崖, 不固化形状) |
 |--------|------|-----------|--------------|
+| `[EXEC_LEAKAGE]` | 评价或推理时序泄露 (同日收益 / forward return 错位 / 推理输入乱序含未来) | **最高** | 结果异常强、回撤异常小、entry_lag=0、score 日期晚于可见数据 |
 | `[DATA_CONSUME]` | 数据消费方式错误 (PIT / ffill / 字段映射 / 单位) | **最先** | 双 index matrix 手动 groupby 导致覆盖率灾难; 字段名相似但语义不同 |
 | `[FACTOR_SPEC]` | 因子口径偏差 (公式差分 vs 比率 / TTM vs 单季 / 阈值) | **第二** | 比率公式分母接近 0 时爆炸; 双分支 vs 直接除覆盖率差异 |
 | `[CALC_LOGIC]` | calc 计算逻辑偏差 (窗口 / 排序方向 / 缺值处理) | **第三** | window 遗漏 lookback; ascending/descending 反向; mask 顺序错 |
@@ -195,7 +199,7 @@ spec-only 模式按 SPEC 章节 §0-§6 拆分多个独立 `quant-spec-auditor` 
 |---|---|
 | 锚点名 | 来自 §3.1.1 / §3.1.2 |
 | 偏差幅度 | 小 (±10%) / 中 (±10-30%) / 大 (±30%+) / 方向相反 |
-| 归因标签 | `[DATA_CONSUME]` / `[FACTOR_SPEC]` / `[CALC_LOGIC]` / `[EXEC_CONSTRAINT]` / `[DATA]` 兜底 / `[UNKNOWN]` |
+| 归因标签 | `[EXEC_LEAKAGE]` / `[DATA_CONSUME]` / `[FACTOR_SPEC]` / `[CALC_LOGIC]` / `[EXEC_CONSTRAINT]` / `[DATA]` 兜底 / `[UNKNOWN]` |
 | 归因证据 | 引 §3.2-3.5 具体发现 (必填, 不能空) |
 | 建议方向 | 修代码 / 修 SPEC / 修数据 / 接受 / 慎重优化 |
 | 优先级 | [高] / [中] / [低/慎重] |
@@ -204,6 +208,7 @@ spec-only 模式按 SPEC 章节 §0-§6 拆分多个独立 `quant-spec-auditor` 
 
 | 归因 + 偏差 | 建议 | 优先级 |
 |---|---|---|
+| `[EXEC_LEAKAGE]` 任意偏差 | 修回测/推理时序, 重跑因子与全部图表 | [高] |
 | `[DATA_CONSUME]` / `[CALC_LOGIC]` + 原文有支撑 | 修代码 | [高] |
 | `[FACTOR_SPEC]` + 原文有支撑 | 先修 SPEC, 再修代码 | [高] |
 | `[DATA]` 系统性数据源差异 (中/大) | 评估数据源可替换性; 不可换 → 接受 | [中] |
@@ -239,7 +244,8 @@ spec-only 模式按 SPEC 章节 §0-§6 拆分多个独立 `quant-spec-auditor` 
 1. 回测区间三方一致性 (原文 vs SPEC vs 实际回测)
 2. 每个参数的名称 / 数值 / 单位 / 语义精确匹配
 3. 所有周期性操作 (品种筛选更新 / 波动率调整 / 资金再平衡) 的频率与生效时点
-4. 输出对齐表: ✅ 一致 / ⚠️ 偏差 / ❓ 原文模糊
+4. 依赖报告闭包: `SPEC.1` 的依赖报告表是否存在、是否已入文献池、是否已读、是否把相关参数/模型历史/消融结论传递到 `SPEC.3/4/8/9`
+5. 输出对齐表: ✅ 一致 / ⚠️ 偏差 / ❓ 原文模糊
 
 ### §4.3 实现细节对比
 

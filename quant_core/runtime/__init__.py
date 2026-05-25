@@ -12,6 +12,24 @@ from quant_core.runtime.cache_dir import (
     strategy_cache_dir,
     tmp_cache_dir,
 )
+from quant_core.runtime.checkpoint_registry import (
+    CheckpointRegistryReport,
+    MissingCheckpointSeed,
+    ModelCheckpointRecord,
+    parse_checkpoint_filename,
+    scan_checkpoint_dir,
+    write_checkpoint_registry,
+)
+from quant_core.runtime.gpu_parallel import (
+    GPUDeviceSpec,
+    GPUParallelPlan,
+    GPUProcessSlot,
+    GPUTaskAssignment,
+    GPUWorkloadSpec,
+    detect_nvidia_smi,
+    estimate_torch_sequence_vram_mb,
+    plan_gpu_parallelism,
+)
 from quant_core.runtime.run_progress import (
     checkpoint,
     complete_run,
@@ -29,6 +47,22 @@ __all__ = [
     "strategy_cache_dir",
     "tmp_cache_dir",
     "materialization_cache_dir",
+    # model checkpoint registry
+    "ModelCheckpointRecord",
+    "MissingCheckpointSeed",
+    "CheckpointRegistryReport",
+    "parse_checkpoint_filename",
+    "scan_checkpoint_dir",
+    "write_checkpoint_registry",
+    # gpu parallel planning
+    "GPUDeviceSpec",
+    "GPUWorkloadSpec",
+    "GPUProcessSlot",
+    "GPUTaskAssignment",
+    "GPUParallelPlan",
+    "detect_nvidia_smi",
+    "estimate_torch_sequence_vram_mb",
+    "plan_gpu_parallelism",
     # run progress
     "start_run",
     "checkpoint",

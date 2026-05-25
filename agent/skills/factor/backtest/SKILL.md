@@ -20,7 +20,7 @@ skip-allowed: false
 
 > **因子值计算 (硬任务)** — `FactorRunner.run()` 跑 factor.py 所有 Factor 类 (主 + 子 + matrix 衍生), 输出 score / ic / groups / 8 字段产物. 每个 Factor 一个隔离目录.
 
-> **前视防御**: 因子层由 `quant_core.factor.execute._build_window_data` 物理切片 + `validators.validate_factor` AST 检测共同保证, 不需独立 phase.
+> **前视防御**: 因子层由 `quant_core.factor.execute._build_window_data` 物理切片 + `validators.validate_factor` AST 检测共同保证；Phase A 还必须产出 `leakage_audit.json`, 对 score / forward_returns / entry_lag 时序做硬审计。
 
 ---
 
@@ -109,7 +109,7 @@ results = runner.run_many(
 | `rounds/r{N}/factors/<FACTOR_CODE>/` | 单因子隔离目录 (所有 origin 平等) | FactorRunner | align / standard |
 | `rounds/r{N}/factors/_summary.csv` | 多 Factor 横向 (含 origin 列) | backtest pipeline | 用户 + align |
 
-> 单因子目录的完整产物清单 (score / coverage / forward_returns × N / ic × N / groups × N × 4 / factor_quick_check.json / FACTOR_REPORT.md / 6 图) 详见 `templates/artifacts_spec.md`.
+> 单因子目录的完整产物清单 (score / coverage / forward_returns × N / ic × N / groups × N × 4 / low_frequency × N / leakage_audit.json / factor_quick_check.json / FACTOR_REPORT.md / 8 图) 详见 `templates/artifacts_spec.md`.
 
 ### §2.3 FactorRunner 调用细节
 
@@ -129,8 +129,10 @@ result = runner.run(
 
 ★ **回测口径硬约束 (2026-05-24)**:
 - `horizons` / `n_groups` / `entry_lag` 不允许使用 runner 或脚本默认值; 必须从 SPEC/研报显式推导, 或由用户裁决。
+- 参数解析统一走 `quant_core.factor.backtest_contract.parse_factor_backtest_contract`; 解析失败只能报错或要求补 SPEC, 不允许临时套用 `21/63/126`、10 组等泛用口径。
 - 低频因子策略标准口径为 **T 日收盘后得到因子, T+1 建仓, 持有到下一调仓/指定 horizon**; 报告写 `T+1→T+11` 时对应 `horizons=(10,), entry_lag=1`。
 - 分组净值只在因子调仓日序列上复利, 不能把策略构建起始日 T 的收益纳入组合。
+- 事件净值统一由 `quant_core.factor.low_frequency_backtest.compute_low_frequency_backtest` 生成，多头、等权基准、多头超额、多空收益与回撤都使用同一口径。
 
 每个 factor 跑完后, score 落 `score_dir/<FACTOR_CODE>/score.parquet`. 后续 factor 的 Dependency("<UPSTREAM_FC>") 通过 data_loader 自动读取. FactorRunner 不再维护独立 ReplayCache, research round 内的 `score.parquet` 和 standard pipeline 的官方 factor cache 才是因子值事实源。
 
@@ -167,9 +169,11 @@ result = runner.run(
 | `forward_returns_{h}d.parquet` (each horizon) | FactorResult.forward_returns |
 | `ic_{h}d.parquet` (each horizon) | FactorResult.ic |
 | `groups_{h}d_{group_navs/group_returns/long_short_nav/long_short_returns}.parquet` (each horizon × 4) | FactorResult.groups |
+| `low_frequency_nav_{h}d.parquet` + `low_frequency_drawdown_{h}d.parquet` + `low_frequency_group_summary_{h}d.csv` + `low_frequency_metrics_{h}d.json` | `quant_core.factor.low_frequency_backtest` |
+| `leakage_audit.json` | `quant_core.factor.leakage_audit` |
 | `factor_quick_check.json` (含 8 字段 + metadata 8 字段) | §2.4 8 字段产物 |
 | `FACTOR_REPORT.md` | §2.6 模板 |
-| `charts/cumulative_ic.png` + `groups_nav.png` + `long_short_nav.png` + `annual_heatmap.png` + `factor_distribution.png` + `coverage_series.png` (6 图) | §2.2 charts.py |
+| `charts/cumulative_ic.png` + `groups_nav.png` + `long_short_nav.png` + `long_benchmark_excess_nav.png` + `group_return_bar.png` + `annual_heatmap.png` + `factor_distribution.png` + `coverage_series.png` (8 图) | §2.2 charts.py |
 
 **round 顶层**: `_metadata.json` (含 `phases.backtest_factors`) + `BACKTEST_REPORT.md` 为必备 (缺失 FAIL); `factors/_summary.csv` 缺失 WARN.
 
@@ -222,6 +226,8 @@ result = runner.run(
 | 因子值计算某 Factor 全 NaN / shape=0 | 停止, 排查 calc 或 dependencies |
 | 因子值计算IC 方向与 SPEC 经济逻辑相反 | 停止 (因子写反), 排查正负号 |
 | 因子值计算factor_quick_check 8 字段任一空 | 停止, 排查 scorer 输入对齐 |
+| `leakage_audit.json.status = FAIL` | 停止, 作为 HARD suspect 排查前视/乱序/当日收益误用 |
+| 模型类因子缺 `checkpoint_registry.json` 或 year/seed 不全 | 停止回迁定版, 先补权重清单或解释缺失 |
 | 当前 r{N} 已有 factors 产物 | 覆盖当前 r{N} vs 新建 r{N+1} |
 
 ---
@@ -241,12 +247,17 @@ result = runner.run(
 
 | 工具 | 位置 | 用途 |
 |---|---|---|
-| `run_pipeline.py` | `agent/skills/factor/backtest/scripts/run_pipeline.py` | **标准入口** — 从 SPEC.md 解析参数, 对 factor.py 所有 BaseFactor 子类跑完整流水线 (FactorRunner → 产物落地 → factor_quick_check → FACTOR_REPORT → charts → _summary.csv → _metadata.json). CLI 见下方用法. |
-| `charts.py` | `agent/skills/factor/backtest/scripts/charts.py` | 图表渲染 (6 图: 累计 IC / 分组净值 / 多空净值 / 月度热力 / 因子分布 / 覆盖率); 入口 `render_factor_charts(round_dir, factor_code)`; CLI `python scripts/charts.py <round_dir> <FACTOR_CODE>`. 支持新 (ic_{h}d.parquet / groups_{h}d_group_navs.parquet) + 老 (ic.parquet / groups_10.parquet) 两种命名 |
-| `validate_artifacts.py` | `agent/skills/factor/backtest/scripts/validate_artifacts.py` | ★ **产物强制回检** (§2.5) — 校验 round 顶层 (_metadata.json + BACKTEST_REPORT.md + _summary.csv) + 每个 factor 子目录 (score / coverage / forward_returns × N / ic × N / groups × N × 4 / factor_quick_check.json 8 字段 / FACTOR_REPORT.md / 6 图). FAIL 阻 align/standard. CLI `python scripts/validate_artifacts.py <round_dir> --horizons <SPEC推导值> [--strict]` |
+| `run_pipeline.py` | `agent/skills/factor/backtest/scripts/run_pipeline.py` | **标准入口** — 从 SPEC.md 解析参数契约, 对 factor.py 所有 BaseFactor 子类跑完整流水线 (FactorRunner → 产物落地 → 低频 T+1 标准指标 → leakage audit → factor_quick_check → FACTOR_REPORT → charts → _summary.csv → _metadata.json). CLI 见下方用法. |
+| `charts.py` | `agent/skills/factor/backtest/scripts/charts.py` | 图表渲染 (8 图: 累计 IC / 分组净值 / 多空净值 / 多头-基准-超额净值回撤 / 分组收益柱状图 / 月度热力 / 因子分布 / 覆盖率); 入口 `render_factor_charts(round_dir, factor_code)`; CLI `python scripts/charts.py <round_dir> <FACTOR_CODE>`. 支持新 (ic_{h}d.parquet / groups_{h}d_group_navs.parquet / low_frequency_*) + 老 (ic.parquet / groups_10.parquet) 两种命名 |
+| `validate_artifacts.py` | `agent/skills/factor/backtest/scripts/validate_artifacts.py` | ★ **产物强制回检** (§2.5) — 校验 round 顶层 (_metadata.json + BACKTEST_REPORT.md + _summary.csv) + 每个 factor 子目录 (score / coverage / forward_returns × N / ic × N / groups × N × 4 / low_frequency × N / leakage_audit.json / factor_quick_check.json 8 字段 / FACTOR_REPORT.md / 8 图). FAIL 阻 align/standard. CLI `python scripts/validate_artifacts.py <round_dir> --horizons <SPEC推导值> [--strict]` |
+| `leakage_audit.py` | `agent/skills/factor/backtest/scripts/leakage_audit.py` | 单独审计已落地因子产物的时序/前视风险。CLI `python scripts/leakage_audit.py <factor_dir> --horizons 10 --entry-lag 1 --output leakage_audit.json` |
+| `register_checkpoints.py` | `agent/skills/factor/backtest/scripts/register_checkpoints.py` | 模型类因子权重清单登记。CLI `python scripts/register_checkpoints.py <checkpoint_root> --expected-seeds 3 --factor-code <FC>` 生成 `checkpoint_registry.json` |
 | `templates/factor_report.md` | `agent/skills/factor/backtest/templates/factor_report.md` | FACTOR_REPORT 模板 (7 节, §2.6 详述), 由 backtest pipeline 自动填充 |
 | `references/data_format.md` | `agent/skills/factor/backtest/references/data_format.md` | 数据格式规范 (read-only 参考) |
 | `quant_core.factor.FactorRunner` | `quant_core/factor/runner.py` | 因子值计算调度: 逐日 calc + 多 horizon IC + 分组 + 8 字段产物 |
+| `quant_core.factor.backtest_contract` | `quant_core/factor/backtest_contract.py` | SPEC/研报参数契约解析, 防止 runner 默认值误用 |
+| `quant_core.factor.low_frequency_backtest` | `quant_core/factor/low_frequency_backtest.py` | 低频 T+1 因子策略标准净值/回撤/分组收益 |
+| `quant_core.runtime.gpu_parallel` | `quant_core/runtime/gpu_parallel.py` | GPU 并行资源计算器: 根据显存/任务估算多 seed、多模型可并行进程数和 wave |
 | `quant_core.utils.round_manager` | `quant_core/utils/round_manager.py` | `save_round_metadata` (phases 增量 merge) / `next_round_dir` / `get_current_round_dir` |
 
 ### §6.1 backtest Pipeline 用法
@@ -280,6 +291,24 @@ nohup .venv/bin/python3 agent/skills/factor/backtest/scripts/run_pipeline.py \
     > factor/research/{user}/{name}/rounds/r{N}/backtest.log 2>&1 &
 ```
 
-Pipeline 单次执行覆盖 §2 完整产物链: FactorRunner.run() → 产物落地 (12-16 parquet) → factor_quick_check.json → FACTOR_REPORT.md → 6 图 → _summary.csv → _metadata.json.
+Pipeline 单次执行覆盖 §2 完整产物链: FactorRunner.run() → 产物落地 (score/IC/groups/forward_returns/low_frequency/leakage) → factor_quick_check.json → FACTOR_REPORT.md → 8 图 → _summary.csv → _metadata.json.
 
 > agent 跑 backtest 时应优先调用此 pipeline 脚本, 而非手动拼装 FactorRunner 调用.
+
+### §6.2 GPU 模型因子标准并行用法
+
+模型类因子若存在多个 seed / 数据集 / 模式, 必须先用 `quant_core.runtime.gpu_parallel` 或 featurize skill 的 `gpu_parallel_plan.py` 做资源规划:
+
+```bash
+.venv/bin/python3 agent/skills/compute/featurize/scripts/gpu_parallel_plan.py \
+    --tasks RNN_MS_MULTI:seed0,RNN_MS_MULTI:seed1,RNN_MS_MULTI:seed2 \
+    --memory-per-task-mb 9000 \
+    --reserve-memory-mb 2048 \
+    --target-memory-utilization 0.90
+```
+
+执行约束:
+- 并行单位优先为 **独立 seed / 独立模型进程**, 不是在同一进程里盲目放大 batch。
+- `parallel_tasks` 由显存预算、CPU 线程和 `max_parallel_tasks` 三者取最小; 不能只看显存空闲就硬开。
+- 每个子进程必须写独立 log/status/checkpoint, 并在总控进度文件里标识当前 factor / year / seed / epoch。
+- 训练回迁时必须运行 `register_checkpoints.py`, 把 checkpoint 覆盖写成 `checkpoint_registry.json`。

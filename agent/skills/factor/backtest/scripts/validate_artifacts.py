@@ -47,10 +47,13 @@ REQUIRED_HORIZON_PARQUETS = (
     "groups_{h}d_group_returns.parquet",
     "groups_{h}d_long_short_nav.parquet",
     "groups_{h}d_long_short_returns.parquet",
+    "low_frequency_nav_{h}d.parquet",
+    "low_frequency_drawdown_{h}d.parquet",
 )
 
 REQUIRED_OTHER_FILES = (
     "factor_quick_check.json",
+    "leakage_audit.json",
     "FACTOR_REPORT.md",
 )
 
@@ -58,6 +61,8 @@ REQUIRED_CHARTS = (
     "charts/cumulative_ic.png",
     "charts/groups_nav.png",
     "charts/long_short_nav.png",
+    "charts/long_benchmark_excess_nav.png",
+    "charts/group_return_bar.png",
     "charts/annual_heatmap.png",
     "charts/factor_distribution.png",
     "charts/coverage_series.png",
@@ -91,6 +96,9 @@ def check_factor_dir(factor_dir: Path, horizons: list[int]) -> tuple[list, list]
             f = factor_dir / p
             if not f.exists():
                 fails.append(f"[{factor_code}] 缺 {p} (horizon={h})")
+        for tpl in (f"low_frequency_group_summary_{h}d.csv", f"low_frequency_metrics_{h}d.json"):
+            if not (factor_dir / tpl).exists():
+                fails.append(f"[{factor_code}] 缺 {tpl} (horizon={h})")
 
     # 6-7. json + md
     for p in REQUIRED_OTHER_FILES:
@@ -128,8 +136,21 @@ def check_factor_dir(factor_dir: Path, horizons: list[int]) -> tuple[list, list]
                 warns.append(f"[{factor_code}] factor_quick_check.statistics 建议补 'monotonicity'")
             if "checks" in qc and qc["checks"].get("suspect"):
                 warns.append(f"[{factor_code}] suspect=True breaches={qc['checks'].get('suspect_breaches', [])}")
+            if "checks" in qc and not qc["checks"].get("leakage_audit_status"):
+                fails.append(f"[{factor_code}] factor_quick_check.checks 缺 leakage_audit_status")
+            if "standard_low_frequency" not in qc:
+                fails.append(f"[{factor_code}] factor_quick_check.json 缺 standard_low_frequency")
         except Exception as e:
             fails.append(f"[{factor_code}] factor_quick_check.json 解析失败: {e}")
+
+    leakage_path = factor_dir / "leakage_audit.json"
+    if leakage_path.exists():
+        try:
+            leakage = json.loads(leakage_path.read_text(encoding="utf-8"))
+            if leakage.get("status") == "FAIL":
+                fails.append(f"[{factor_code}] leakage_audit FAIL: {leakage.get('findings', [])}")
+        except Exception as e:
+            fails.append(f"[{factor_code}] leakage_audit.json 解析失败: {e}")
 
     return fails, warns
 

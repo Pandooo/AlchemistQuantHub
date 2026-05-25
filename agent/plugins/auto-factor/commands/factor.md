@@ -113,6 +113,7 @@ factors:
 |------|----------|------|
 | Phase 1 (SPEC) | `factor/research/{path}/SPEC.md` 存在 | `{path}` = `{user}/{name}` |
 | Phase 2 (construct) | `factor/research/{path}/exploration/factor.py` + `rounds/r*/_metadata.json` 存在 | r{N} 由 construct 创建 |
+| Phase 2 数据支线 | `data/pipeline/sources/<group>/<dataset>/` 或 research 临时 `exploration/build*matrix*.py` | raw→matrix 构建脚本属于数据缺口补齐, 不属于 construct 标准产物 |
 | Phase 3 (backtest) | `rounds/r*/factors/{FACTOR_CODE}/factor_quick_check.json` 存在 | FactorRunner, 每个 Factor 类一目录 |
 | Phase 3 顶层 | `rounds/r*/BACKTEST_REPORT.md` 存在 | 因子核心结果汇总 |
 | Phase 4 (标准化) | `factor/standard/{cat}/{name}/v*/` 下有版本目录 | |
@@ -179,6 +180,17 @@ grep -r "文献ID.*{doc_id}" factor/research/*/SPEC.md
 | backtest 完成 | 可接受 或 `has_source_report=false` | 询问用户 → `/auto-factor:standard` | **询问**: "回测可接受, 进入 standard 化入库?" |
 | align(full) 完成 | 有可执行优化 | 询问用户 | **询问**: "对齐分析给出了优化方向，要迭代优化还是接受当前结果？" — **若用户选迭代，必须遵守 `skills/factor/align/references/iteration_principles.md`** |
 | align(full) 完成 | 差距可接受 | `/auto-factor:standard` | **直接执行** |
+
+##### 数据缺口补齐子流程 (Phase 2 内嵌)
+
+当 construct §2.1 或 backtest dry-load 发现缺 matrix 时, 进入数据支线, 而不是在 factor.py 内绕过数据层:
+
+| 路径 | 条件 | AI 行为 |
+|---|---|---|
+| 直接注册到 data pipeline | matrix 语义明确、可复用、或原始数据转换稳定 | 调 `/auto-data:matrix-build`, 在 `data/pipeline/sources/<group>/<dataset>/` 建 README/CLI/脚本并落 matrix |
+| 先落 research 草稿 | 特征工程还在 r1 探索, 需要快速验证报告未披露细节 | 可临时写 `exploration/build*matrix*.py`, SPEC 标 `provisional_matrix_builder`; 进入 standard 前迁移到 data pipeline |
+
+standard 节点会校验: 若 research 私有脚本仍含 raw→matrix 实逻辑, 标准化拒绝。standard 包只保留因子定义与 matrix 依赖, 不携带 matrix 构建脚本。
 
 > 迭代核心理念 (r2+ 迭代时必读): 详见 `skills/factor/align/references/iteration_principles.md`
 

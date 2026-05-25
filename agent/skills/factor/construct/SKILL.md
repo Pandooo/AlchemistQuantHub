@@ -22,6 +22,7 @@ skip-allowed: true
 > - construct **不跑** 完整 `FactorRunner.run()` (那是 backtest Phase A 的硬任务)
 > - construct **只做**: 代码静态校验 + 数据 dry-load + 5-bar smoke (验证 calc 跑通)
 > - 因子值 / IC / 分组 / 8 字段产物**全部归 backtest Phase A** (`/auto-factor:backtest` 在 rounds/r{N}/factors/ 下产出)
+> - raw→matrix 构建脚本**不是 construct 标准产物**. 它属于数据缺口补齐子流程, 最终事实源必须在 `data/pipeline/sources/<group>/<dataset>/`; research/exploration 只允许作为临时草稿或 wrapper, standard 前必须迁移.
 
 ---
 
@@ -95,6 +96,17 @@ skip-allowed: true
 4. 用户选源 → `/auto-data:{源}` 落 raw → `/auto-data:matrix-build` 转 matrix → 复验
 
 **输出格式**: `[x]` HIT / `[~]` PARTIAL / `[ ]` MISS — 需求描述 — 访问信息或缺失说明.
+
+### §2.1.A matrix 构建脚本归属 (两条合法路径)
+
+`build_matrix.py` / `build_*_matrices.py` 只应在本节的数据缺口补齐过程中出现, 不属于 factor construct 的标准产物。agent 遇到“需要从 raw 派生新 matrix”时必须二选一:
+
+| 路径 | 何时使用 | 落点 | 后续要求 |
+|---|---|---|---|
+| **A. 直接注册到 data pipeline** | matrix 语义已清楚、会被多个因子/策略复用、或 raw→matrix 逻辑稳定 | `data/pipeline/sources/<group>/<dataset>/` + README/CLI/CATALOG | SPEC §5 直接记录 pipeline provenance; factor.py 只声明 `Dependency` |
+| **B. research 临时草稿 → standard 迁移** | 研报字段披露不足、特征清单仍在探索、需要先跑 r1 验证 | `factor/research/<user>/<name>/exploration/build*matrix*.py` | SPEC 必须标明 `provisional_matrix_builder`; 进入 `/auto-factor:standard` 前迁移到 data pipeline, research 旧脚本改 wrapper |
+
+**禁止**: r1 成功后直接把带有 raw→matrix 实逻辑的 `exploration/build*matrix*.py` 留在 research 中标准化。standard 包不会携带 exploration helper, 这样会丢失 matrix 可复现链路。
 
 ### §2.1.1 数据语义质检
 

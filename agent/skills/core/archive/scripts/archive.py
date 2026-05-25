@@ -79,7 +79,7 @@ def cmd_main(args: argparse.Namespace) -> int:
             bump_mod.read_version(REPO_ROOT), args.bump or "patch", args.status
         )
         print(f"[dry-run] 将 distill 经验 -> .data/experience/core/{args.topic or f'core-{new_version}'}__<date>.md")
-        print(f"[dry-run] 将 emit 结果对象 -> .data/cache/<user>_<module>_<name>/
+        print("[dry-run] 将 emit 结果对象 -> .data/cache/<user>_<module>_<name>/")
         return 0
 
     new_version = bump_mod.read_version(REPO_ROOT)

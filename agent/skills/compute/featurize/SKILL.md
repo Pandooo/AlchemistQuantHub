@@ -39,6 +39,54 @@ Phase 0 FAIL 时建议:
 | 本地多进程并行 (`common.parallel.pmap/pstarmap`) | 单机核多 + 内存够 |
 | 云端 CPU 多核实例 (非 GPU) | 本地核数/内存不足 |
 
+## ⚠️ Phase 0.5: GPU 并行资源规划 (不可跳过)
+
+**目标**: 上云后优先提升 GPU 计算效率, 避免单模型低显存占用 + 低利用率长时间空跑。任何 GPU 长跑在 `run` 前必须给出并行计划或明确说明不能并行。
+
+### 标准原则
+
+1. **先并行独立任务, 再考虑改 batch**: seed / mode / factor / 可独立年份模型优先做进程级并行; batch size 若是研报参数或等价于“每个交易日所有股”, 不得为了吃显存随意改。
+2. **并行维度必须无训练依赖**: 多 seed、不同子因子、年度冷启动模型通常可并行; 若某年度依赖上一年度权重 warm-start, 不可跨年并行。
+3. **先 smoke 测单进程峰值显存**: 有实测峰值就用实测; 无实测时才用 `estimate_torch_sequence_vram_mb` 估算, 并以 1 个进程 smoke 校正。
+4. **保留安全余量**: 默认 `target_util=0.90`, `reserve=2048 MiB`; 训练过程中若出现 OOM, 先降低 `max_parallel`, 不改研究参数。
+5. **输出必须留痕**: 并行计划、实际 GPU watcher、每个进程日志、checkpoint count 和 `checkpoint_registry.json` 都要随结果回收。
+
+### 标准工具
+
+核心计算落在 `quant_core.runtime.gpu_parallel`, skill 侧使用 wrapper:
+
+```bash
+# 已知单进程峰值显存时 (推荐)
+.venv/bin/python3 agent/skills/compute/featurize/scripts/gpu_parallel_plan.py \
+    --tasks 6 \
+    --task-names "ms_multi_seed0,ms_multi_seed1,ms_multi_seed2,ms_uni_seed0,ms_uni_seed1,ms_uni_seed2" \
+    --gpu-total-mb 24564 \
+    --gpu-used-mb 0 \
+    --per-process-mb 4096 \
+    --cpu-cores 16 \
+    --cpu-threads-per-task 2
+
+# 无实测峰值时, 用 RNN 形状做保守估算, 然后先跑 1 个进程 smoke 校正
+.venv/bin/python3 agent/skills/compute/featurize/scripts/gpu_parallel_plan.py \
+    --tasks 6 \
+    --gpu-total-mb 24564 \
+    --estimate-rnn \
+    --batch-size 4000 \
+    --seq-len 30 \
+    --input-dim 22 \
+    --hidden-dim 64 \
+    --num-layers 2 \
+    --output-dim 64
+```
+
+### 执行围栏
+
+- 若计划显示 `parallel_tasks=1` 且 GPU 利用率长期低于 40%, 必须重新审视瓶颈: DataLoader/CPU 预处理/I/O/模型太小/同步等待。
+- 若单进程显存占用低但 CPU 已满, 不继续加 GPU 进程; 优先优化数据预取、缓存和 numpy/pandas 预处理。
+- 若多进程并行会导致日志不可读, 必须拆分 `logs/{factor}_{mode}_seed{N}.log` 和 `status.json`, 不允许只写一个混杂日志。
+- 若用户要求“只跑后面 3 个因子 / 做完当前暂停”, run 脚本必须支持任务队列和 pause-after-current, 不靠人工猜进度。
+- 模型类因子回迁前必须运行 `agent/skills/factor/backtest/scripts/register_checkpoints.py <checkpoint_root> --expected-seeds <N>`, 生成权重清单；缺 seed/year 时不能假装训练完成。
+
 ## 两阶段模型: 离线准备 → 在线执行
 
 ```
@@ -48,7 +96,8 @@ Phase 0 FAIL 时建议:
 │  1. 上传 .data 数据集  → dataset_upload.py upload           │
 │     → 通知用户去 Web 端手动触发预解压                        │
 │  2. 等待预解压完成      → dataset_upload.py check --wait     │
-│  3. 打包代码            → pack.py pack {name}               │
+│  3. 规划 GPU 并行       → gpu_parallel_plan.py              │
+│  4. 打包代码            → pack.py pack {name}               │
 │                                                             │
 │  全部完成后才允许开机                                         │
 └─────────────────────────────────────────────────────────────┘
@@ -58,8 +107,9 @@ Phase 0 FAIL 时建议:
 │ 在线执行（开机，计费中）                                      │
 │                                                             │
 │  4. deploy 代码 + setup 环境（含自动 mount 数据集）            │
-│  5. run 执行                                                │
-│  6. collect 回收结果                                        │
+│  5. 复核 GPU 状态 + 并行计划                                  │
+│  6. run 执行                                                │
+│  7. collect 回收结果                                        │
 │                                                             │
 │  完成后立即关机                                              │
 └─────────────────────────────────────────────────────────────┘
@@ -84,6 +134,12 @@ Phase 0 FAIL 时建议:
 ```bash
 # 分析依赖
 .venv/bin/python3 agent/skills/compute/featurize/scripts/pack.py analyze {name}
+
+# GPU 并行计划 (有 GPU 长跑时必做)
+.venv/bin/python3 agent/skills/compute/featurize/scripts/gpu_parallel_plan.py \
+    --tasks {task_count} \
+    --gpu-total-mb {gpu_total_mb} \
+    --per-process-mb {measured_or_estimated_mb}
 
 # 打包
 .venv/bin/python3 agent/skills/compute/featurize/scripts/pack.py pack {name}
@@ -127,6 +183,21 @@ Phase 0 FAIL 时建议:
 ```bash
 .venv/bin/python3 agent/skills/compute/featurize/scripts/sync.py data-align \
     --target {name} [--dry-run]
+```
+
+### Step 4.6: GPU 状态复核 + 并行计划复核
+
+```bash
+# 远端查 GPU 总显存 / 已占用 / 利用率
+nvidia-smi --query-gpu=memory.total,memory.used,utilization.gpu --format=csv,noheader,nounits
+
+# 用实际 GPU used 修正并行计划
+.venv/bin/python3 agent/skills/compute/featurize/scripts/gpu_parallel_plan.py \
+    --tasks {task_count} \
+    --gpu-total-mb {gpu_total_mb} \
+    --gpu-used-mb {gpu_used_mb} \
+    --per-process-mb {measured_or_estimated_mb} \
+    --cpu-cores {cpu_cores}
 ```
 
 ### Step 5: 远程执行

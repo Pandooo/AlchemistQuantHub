@@ -20,6 +20,9 @@ P1 (LLM 不直接做计算) + P3 (cache 子目录式 + parquet) + P5 (research /
 | `base.py` | 因子基类 (命令式, 唯一范式) | `BaseFactor` / `Dependency` / `FieldMeta` / `PostProcess` / `FactorMetadata` / `FactorDefinition` |
 | `execute.py` | 求值底层 (逐日回放 + frequency 语义) | `execute_factor` |
 | `runner.py` | **标准计算器** (端到端装配, Runner 子类) | `FactorRunner` / `FactorResult` |
+| `backtest_contract.py` | **回测口径契约** (SPEC/研报显式参数解析, 禁止泛用默认) | `FactorBacktestContract` / `parse_factor_backtest_contract` |
+| `low_frequency_backtest.py` | **低频 T+1 标准评价** (多头/基准/超额/多空净值与回撤) | `compute_low_frequency_backtest` |
+| `leakage_audit.py` | **前视/时序审计** (score + forward_returns 产物检查) | `audit_factor_artifacts` / `audit_factor_timing` |
 | `registry.py` | **因子注册器** (扫盘 + catalog) | `FactorRegistry` / `FactorEntry` / `load_factor_class` / `load_factor_classes` / `load_factor_module` |
 | `validators.py` | 合规校验 (AST 安全 + 元信息 + 签名) | `validate_factor` |
 | `templates.py` | 新建因子骨架单一源 (单 / 多因子模式) | `DEFAULT_TEMPLATE` / `MULTI_FACTOR_*` / `render_default_template` / `render_multi_factor_template` |
@@ -74,6 +77,9 @@ quant_core.factor.FactorRunner (Runner 子类)
 ├── scorer.ic_score                        ← spearman IC (多 horizon)
 ├── scorer.grouping_test                   ← 分组净值 + 多空 spread + 单调性
 └── scorer.ir_score                        ← IC 序列 IR
+        ↓
+quant_core.factor.low_frequency_backtest   ← 低频 T+1 标准净值/回撤/分组收益
+quant_core.factor.leakage_audit            ← 前视/乱序/forward return 产物审计
         ↓
 {paths.cache.factor}/{style}/{factor_name}/ ← standard P3 子目录式 cache (parquet)
 ├── score.parquet                因子值矩阵 (date × symbol)
@@ -209,6 +215,16 @@ standard 因子值以 `factor_standard` pipeline 产出的第三层 cache 为唯
 
 这样做是为了避免把通用默认 `21/63/126` 或 `10` 组误用到研报复现, 造成 IC/分组净值口径偏差。
 
+回测流水线必须额外落地:
+
+- `low_frequency_nav_{h}d.parquet`: 多头 / 等权基准 / 多头超额 / 多空的事件净值
+- `low_frequency_drawdown_{h}d.parquet`: 上述净值对应回撤
+- `low_frequency_group_summary_{h}d.csv`: 各组累计与年化收益柱状图数据
+- `low_frequency_metrics_{h}d.json`: 低频标准指标
+- `leakage_audit.json`: 时序/前视泄露审计结果；`FAIL` 必须视作 HARD suspect
+
+模型类因子还必须在回迁结果时生成 `checkpoint_registry.json`, 记录每个数据集/模式/年度/seed 的权重文件和 manifest 覆盖，作为后续年度持续更新因子值的复现依据。
+
 ---
 
 ## dependency_graph 三层接口
@@ -251,6 +267,8 @@ result = runner.run(
     start="2024-01-02", end="2024-08-30",
     universe=Universe.custom(["000001.SZ", "600000.SH", ...]),
     horizons=(1, 5, 20),
+    n_groups=10,
+    entry_lag=1,
 )
 # result.factor_values / result.ic / result.ir / result.groups / result.coverage_series / result.cache_paths
 ```

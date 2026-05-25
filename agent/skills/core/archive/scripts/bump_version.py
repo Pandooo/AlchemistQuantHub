@@ -81,6 +81,7 @@ def _update_current_yaml(repo_root: Path, new_version: str, status: str | None) 
         data["released_at"] = today
         if status:
             data["status"] = status
+        data.pop("_proposed", None)
         path.write_text(
             "# quant_core 当前版本\n" + yaml.safe_dump(data, allow_unicode=True, sort_keys=False),
             encoding="utf-8",
