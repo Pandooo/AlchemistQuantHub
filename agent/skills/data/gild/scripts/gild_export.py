@@ -2,8 +2,8 @@
 """聚源数据库一键导出脚本（自包含，单文件部署）。
 
 > AQH 内置 (2026-05-12 从 AlchemistAutoQuant 物理迁移)
-> 配套位置: agent/plugins/auto-data/skills/gild/scripts/gild_export.py
-> 本机导入侧: agent/plugins/auto-data/skills/gild/scripts/{gild_import,gild_merge_incr,merge_adj_factor,validate_import}.py
+> 配套位置: agent/plugins/common/auto-data/skills/gild/scripts/gild_export.py
+> 本机导入侧: agent/plugins/common/auto-data/skills/gild/scripts/{gild_import,gild_merge_incr,merge_adj_factor,validate_import}.py
 > 远端导出 → 邮件搬运 tar.gz → AQH 本地 gild_import → .data/raw/gild/
 > STIB (科创板) 已合并到本主流程, 无需独立 backfill 脚本
 

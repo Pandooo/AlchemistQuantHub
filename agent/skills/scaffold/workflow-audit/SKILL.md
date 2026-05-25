@@ -67,14 +67,14 @@ skip-allowed: false
 
 ### §2.1 准备
 
-1. 确认目标 plugin 存在: 读 `agent/plugins/<plugin>/marketplace.json`
+1. 确认目标 plugin 存在: 读 `agent/plugins/common/<plugin>/marketplace.json` 或 `agent/plugins/private/<plugin>/marketplace.json`
 2. 提取 skill 列表: `marketplace.json.skills[]`
 3. 确认每个 skill 对应 `agent/skills/<domain>/<skill>/SKILL.md` 存在
 4. 读基线 plugin 的 `marketplace.json` 获取基线 skill 列表
 
 ```bash
 # 快速定位
-cat agent/plugins/<plugin>/marketplace.json
+cat agent/plugins/private/<plugin>/marketplace.json
 ls agent/skills/<domain>/*/SKILL.md
 ```
 

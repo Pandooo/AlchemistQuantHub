@@ -116,7 +116,7 @@
 
 ### Plugin 分层 (common / private)
 
-`agent/plugins/*/marketplace.json` 的 `tier` 是分层事实源:
+plugin 按物理目录分层: `agent/plugins/common/` 放公共平台能力, `agent/plugins/private/` 放私域研究范式。`marketplace.json#tier` 必须与所在目录一致:
 
 - **common plugin**: 提供公共 AI 能力, 例如数据运维、脚手架治理、文献池、Web、云计算
 - **private plugin**: 提供一套研究范式, 例如 `auto-factor-replicate`; 研究过程可开放, 但最终必须落 standard 产物
@@ -310,4 +310,4 @@ Obsidian 已过滤 `.parquet`/`.jsonl`/`.json`/`.csv` 等数据文件, 只暴露
 - matrix 元数据: `.data/matrix/<name>.md` (4 节强制) + `.data/matrix/CATALOG.md` (派生)
 - skill 入口: `agent/skills/<domain>/<skill>/SKILL.md`
 - subagent 规范: `agent/subagents/<name>.md` (含 `auto-data-ops` 三层数据盘点 / 获取统一入口)
-- 插件清单: Claude 用 `.claude-plugin/marketplace.json`; Codex 用 `.agents/plugins/marketplace.json` + `agent/plugins/*/.codex-plugin/plugin.json`
+- 插件清单: Claude 用 `.claude-plugin/marketplace.json`; Codex 用 `.agents/plugins/marketplace.json` + `agent/plugins/{common,private}/*/.codex-plugin/plugin.json`

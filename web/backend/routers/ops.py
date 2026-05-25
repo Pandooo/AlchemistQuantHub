@@ -25,7 +25,9 @@ async def list_plugins(tier: str | None = None, domain: str | None = None):
     items = []
     if not PLUGIN_ROOT.exists():
         return {"items": items, "total": 0}
-    for market_path in sorted(PLUGIN_ROOT.glob("*/marketplace.json")):
+    market_paths = sorted(PLUGIN_ROOT.glob("common/*/marketplace.json"))
+    market_paths += sorted(PLUGIN_ROOT.glob("private/*/marketplace.json"))
+    for market_path in market_paths:
         try:
             meta = json.loads(market_path.read_text(encoding="utf-8"))
         except Exception:  # noqa: BLE001

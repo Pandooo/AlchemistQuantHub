@@ -103,8 +103,7 @@ class SearchSpace:
         if not param_idx:
             raise ValueError(
                 f"catalog.yaml schema_version={catalog.get('schema_version')!r} "
-                f"无 parameter_index 顶层节; 需先跑 "
-                f"agent/skills/factor/ops/scripts/build_parameter_index.py --update"
+                f"无 parameter_index 顶层节; 请先由上层运维流程重建算子参数索引"
             )
         axes: list[ParameterAxis] = []
         missing: list[str] = []

@@ -88,8 +88,8 @@ function statusZh(raw: string | undefined): string {
 }
 
 const REBUILD_HINT: Record<Props['apiPrefix'], string> = {
-  '/factor': 'agent/plugins/auto-factor-replicate/scripts/rebuild_catalog.py',
-  '/strategy': 'agent/plugins/auto-strategy/skills/strategy/scripts/rebuild_catalog.py',
+  '/factor': 'agent/plugins/private/auto-factor-replicate/scripts/rebuild_catalog.py',
+  '/strategy': 'agent/plugins/private/auto-strategy/skills/strategy/scripts/rebuild_catalog.py',
 };
 
 const ResearchProgress: React.FC<Props> = ({ itemName, apiPrefix }) => {

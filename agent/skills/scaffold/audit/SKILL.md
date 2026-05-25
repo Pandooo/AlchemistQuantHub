@@ -136,7 +136,7 @@ PATTERNS = [
 顶层 `.claude-plugin/marketplace.json` 额外校验 `plugins[].source` 路径存在.
 Codex 侧额外校验:
 - 顶层 `.agents/plugins/marketplace.json` 存在
-- `plugins[].source.source == "local"` 且 `plugins[].source.path` 指向 `agent/plugins/<name>`
+- `plugins[].source.source == "local"` 且 `plugins[].source.path` 指向 `agent/plugins/common/<name>` 或 `agent/plugins/private/<name>`
 - `plugins[].policy.installation` / `plugins[].policy.authentication` / `category` 字段齐
 - 每个 plugin 有 `.codex-plugin/plugin.json`, 且 `name/version/description/interface` 字段齐
 - Codex manifest 的 `skills` 必须指向真实目录 `./codex-skills/`, 且 wrapper 数量覆盖 plugin `marketplace.json#skills`

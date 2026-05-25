@@ -1,0 +1,49 @@
+{
+  "name": "auto-factor",
+  "version": "2.6.0",
+  "description": "兼容别名 — auto-factor 已迁移为 auto-factor-replicate. 旧入口完整镜像 factor skills, 新能力与事实源只在 auto-factor-replicate 维护.",
+  "author": {
+    "name": "panyue"
+  },
+  "license": "UNLICENSED",
+  "keywords": [
+    "aqh",
+    "quant",
+    "agent",
+    "private",
+    "factor",
+    "auto-factor"
+  ],
+  "interface": {
+    "displayName": "AQH Auto Factor (Alias)",
+    "shortDescription": "兼容别名 — auto-factor 已迁移为 auto-factor-replicate. 旧入口完整镜像 factor skills, 新能力与事实源只在 auto-factor-replicate 维护.",
+    "longDescription": "兼容别名 — auto-factor 已迁移为 auto-factor-replicate. 旧入口完整镜像 factor skills, 新能力与事实源只在 auto-factor-replicate 维护.\n\nCodex 使用本 manifest 发现 AQH 插件; Claude 继续使用同目录 marketplace.json 与 commands/ 入口。",
+    "developerName": "panyue",
+    "category": "Productivity",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "auto-factor 已迁移为 auto-factor-replicate",
+      "打开新的因子复现流程入口"
+    ],
+    "brandColor": "#0F766E"
+  },
+  "skills": "./codex-skills/",
+  "tier": "private",
+  "alias_for": "auto-factor-replicate",
+  "research_domain": "factor",
+  "workflow_kind": "compat_alias",
+  "input_contracts": [],
+  "output_contracts": [],
+  "required_skills": [],
+  "research_catalog": "factor/research/catalog.yaml",
+  "web_monitor": {
+    "domain": "factor",
+    "menu": "研究插件",
+    "route_id": "factor.plugin.auto-factor",
+    "status": "alias"
+  }
+}

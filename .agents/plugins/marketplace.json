@@ -8,7 +8,7 @@
       "name": "auto-compute",
       "source": {
         "source": "local",
-        "path": "./agent/plugins/auto-compute"
+        "path": "./agent/plugins/common/auto-compute"
       },
       "policy": {
         "installation": "AVAILABLE",
@@ -29,7 +29,7 @@
       "name": "auto-data",
       "source": {
         "source": "local",
-        "path": "./agent/plugins/auto-data"
+        "path": "./agent/plugins/common/auto-data"
       },
       "policy": {
         "installation": "AVAILABLE",
@@ -47,10 +47,73 @@
       }
     },
     {
+      "name": "auto-literature",
+      "source": {
+        "source": "local",
+        "path": "./agent/plugins/common/auto-literature"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity",
+      "tier": "common",
+      "research_domain": null,
+      "workflow_kind": "platform_ops",
+      "web_monitor": {
+        "domain": "literature",
+        "menu": "文献池",
+        "route_id": "literature.plugin.auto-literature",
+        "status": "registered"
+      }
+    },
+    {
+      "name": "auto-scaffold",
+      "source": {
+        "source": "local",
+        "path": "./agent/plugins/common/auto-scaffold"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity",
+      "tier": "common",
+      "research_domain": null,
+      "workflow_kind": "platform_governance",
+      "web_monitor": {
+        "domain": "ops",
+        "menu": "治理工具",
+        "route_id": "ops.plugin.auto-scaffold",
+        "status": "registered"
+      }
+    },
+    {
+      "name": "auto-web",
+      "source": {
+        "source": "local",
+        "path": "./agent/plugins/common/auto-web"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity",
+      "tier": "common",
+      "research_domain": null,
+      "workflow_kind": "platform_ops",
+      "web_monitor": {
+        "domain": "platform",
+        "menu": "Web 产品",
+        "route_id": "platform.plugin.auto-web",
+        "status": "registered"
+      }
+    },
+    {
       "name": "auto-factor",
       "source": {
         "source": "local",
-        "path": "./agent/plugins/auto-factor"
+        "path": "./agent/plugins/private/auto-factor"
       },
       "policy": {
         "installation": "AVAILABLE",
@@ -72,7 +135,7 @@
       "name": "auto-factor-replicate",
       "source": {
         "source": "local",
-        "path": "./agent/plugins/auto-factor-replicate"
+        "path": "./agent/plugins/private/auto-factor-replicate"
       },
       "policy": {
         "installation": "AVAILABLE",
@@ -90,31 +153,10 @@
       }
     },
     {
-      "name": "auto-literature",
-      "source": {
-        "source": "local",
-        "path": "./agent/plugins/auto-literature"
-      },
-      "policy": {
-        "installation": "AVAILABLE",
-        "authentication": "ON_INSTALL"
-      },
-      "category": "Productivity",
-      "tier": "common",
-      "research_domain": null,
-      "workflow_kind": "platform_ops",
-      "web_monitor": {
-        "domain": "literature",
-        "menu": "文献池",
-        "route_id": "literature.plugin.auto-literature",
-        "status": "registered"
-      }
-    },
-    {
       "name": "auto-model",
       "source": {
         "source": "local",
-        "path": "./agent/plugins/auto-model"
+        "path": "./agent/plugins/private/auto-model"
       },
       "policy": {
         "installation": "AVAILABLE",
@@ -132,31 +174,10 @@
       }
     },
     {
-      "name": "auto-scaffold",
-      "source": {
-        "source": "local",
-        "path": "./agent/plugins/auto-scaffold"
-      },
-      "policy": {
-        "installation": "AVAILABLE",
-        "authentication": "ON_INSTALL"
-      },
-      "category": "Productivity",
-      "tier": "common",
-      "research_domain": null,
-      "workflow_kind": "platform_governance",
-      "web_monitor": {
-        "domain": "ops",
-        "menu": "治理工具",
-        "route_id": "ops.plugin.auto-scaffold",
-        "status": "registered"
-      }
-    },
-    {
       "name": "auto-strategy",
       "source": {
         "source": "local",
-        "path": "./agent/plugins/auto-strategy"
+        "path": "./agent/plugins/private/auto-strategy"
       },
       "policy": {
         "installation": "AVAILABLE",
@@ -170,27 +191,6 @@
         "domain": "strategy",
         "menu": "研究插件",
         "route_id": "strategy.plugin.auto-strategy",
-        "status": "registered"
-      }
-    },
-    {
-      "name": "auto-web",
-      "source": {
-        "source": "local",
-        "path": "./agent/plugins/auto-web"
-      },
-      "policy": {
-        "installation": "AVAILABLE",
-        "authentication": "ON_INSTALL"
-      },
-      "category": "Productivity",
-      "tier": "common",
-      "research_domain": null,
-      "workflow_kind": "platform_ops",
-      "web_monitor": {
-        "domain": "platform",
-        "menu": "Web 产品",
-        "route_id": "platform.plugin.auto-web",
         "status": "registered"
       }
     }

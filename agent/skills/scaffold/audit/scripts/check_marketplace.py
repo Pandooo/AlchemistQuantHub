@@ -41,6 +41,30 @@ PRIVATE_OUTPUT_BY_DOMAIN = {
 }
 
 
+def _iter_plugin_dirs(plugins_root: Path) -> list[Path]:
+    plugin_dirs: list[Path] = []
+    for tier_dir in (plugins_root / "common", plugins_root / "private"):
+        if not tier_dir.is_dir():
+            continue
+        plugin_dirs.extend(
+            plugin_dir
+            for plugin_dir in sorted(tier_dir.iterdir())
+            if plugin_dir.is_dir() and (plugin_dir / "marketplace.json").is_file()
+        )
+    plugin_dirs.extend(
+        plugin_dir
+        for plugin_dir in sorted(plugins_root.iterdir())
+        if plugin_dir.is_dir()
+        and plugin_dir.name not in {"common", "private"}
+        and (plugin_dir / "marketplace.json").is_file()
+    )
+    return sorted(plugin_dirs, key=lambda p: (p.parent.name, p.name))
+
+
+def _plugin_dir_by_name(plugins_root: Path) -> dict[str, Path]:
+    return {plugin_dir.name: plugin_dir for plugin_dir in _iter_plugin_dirs(plugins_root)}
+
+
 def run(repo_root: Path) -> dict:
     violations: list[str] = []
     top_path = repo_root / ".claude-plugin" / "marketplace.json"
@@ -57,6 +81,7 @@ def run(repo_root: Path) -> dict:
         violations.append("Claude 顶层 plugins 列表为空")
 
     plugins_root = repo_root / "agent" / "plugins"
+    plugin_dirs_by_name = _plugin_dir_by_name(plugins_root)
     declared_names = set()
 
     for entry in plugins:
@@ -106,9 +131,7 @@ def run(repo_root: Path) -> dict:
                 violations.append(f"Codex 顶层 {name} policy 缺字段 {sorted(missing_policy)}")
 
     # 反向: 物理 plugin 都在顶层 declared
-    for plugin_dir in sorted(plugins_root.iterdir()):
-        if not plugin_dir.is_dir():
-            continue
+    for plugin_dir in sorted(plugin_dirs_by_name.values(), key=lambda p: (p.parent.name, p.name)):
         if plugin_dir.name not in declared_names:
             violations.append(f"plugin {plugin_dir.name} 未在 Claude 顶层 marketplace 注册")
         if codex_path.exists() and plugin_dir.name not in codex_declared_names:
@@ -130,9 +153,19 @@ def run(repo_root: Path) -> dict:
             violations.append(
                 f"{plugin_dir.name}/marketplace.json name={sub.get('name')!r} 与目录名不一致"
             )
+        if plugin_dir.parent == plugins_root:
+            violations.append(
+                f"{plugin_dir.name} 必须位于 agent/plugins/common/ 或 agent/plugins/private/, "
+                "禁止继续放在 agent/plugins/ 根目录"
+            )
+        if plugin_dir.parent.name in VALID_TIERS and sub.get("tier") != plugin_dir.parent.name:
+            violations.append(
+                f"{plugin_dir.name}/marketplace.json tier={sub.get('tier')!r} "
+                f"与目录 agent/plugins/{plugin_dir.parent.name}/ 不一致"
+            )
         alias_for = sub.get("alias_for")
         if alias_for:
-            if not (plugins_root / str(alias_for)).is_dir():
+            if str(alias_for) not in plugin_dirs_by_name:
                 violations.append(f"{plugin_dir.name}/marketplace.json alias_for 不存在: {alias_for}")
         else:
             tier = sub.get("tier")

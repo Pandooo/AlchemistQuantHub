@@ -95,7 +95,7 @@ AlchemistQuantHub/
 
 ## Plugin 分层
 
-`agent/plugins/*/marketplace.json` 是 plugin 分层事实源:
+plugin 按物理目录分层: `agent/plugins/common/` 放公共平台能力, `agent/plugins/private/` 放私域研究范式。每个 plugin 的 `marketplace.json#tier` 必须与所在目录一致:
 
 - **common plugin**: 公共 AI 能力, 如 `auto-data` / `auto-scaffold` / `auto-literature` / `auto-compute` / `auto-web`
 - **private plugin**: 研究范式插件, 如 `auto-factor-replicate` / `auto-strategy`; 过程开放, 但输入只能来自 `.data/matrix` / `.data/cache` / standard 产物, 输出必须收敛到 standard factor / strategy / model
@@ -166,4 +166,4 @@ bin/start.sh web                                       # Web 平台 (后台研�
 | 数据源元数据 (机读) | `data/registry.yaml` |
 | matrix 元数据 | `.data/matrix/<name>.md` (4 节强制) + `.data/matrix/CATALOG.md` |
 | skill 入口文档 | `agent/skills/<domain>/<skill>/SKILL.md` |
-| 插件清单 | Claude: `.claude-plugin/marketplace.json`; Codex: `.agents/plugins/marketplace.json` + `agent/plugins/*/.codex-plugin/plugin.json` |
+| 插件清单 | Claude: `.claude-plugin/marketplace.json`; Codex: `.agents/plugins/marketplace.json` + `agent/plugins/{common,private}/*/.codex-plugin/plugin.json` |

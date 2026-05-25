@@ -22,7 +22,7 @@
 | `web/frontend/` | Web 前端组件 | web skill / 人 | 浏览器 | Yes | 同上 |
 | `quant_core/` | 标准化工具箱 | **仅人工审核后** | 所有 runner / skill / pipeline | **No** | P1: agent 不自动写; 需求记录后人审 |
 | `agent/skills/<domain>/<name>/` | skill 源码 | build skill / 人 | agent runtime | Yes | 每 skill 必有 SKILL.md |
-| `agent/plugins/<auto-*>/` | plugin 编排层 | build skill / 人 | agent runtime | Yes | marketplace.json + commands/ + skills/ (symlink) |
+| `agent/plugins/<common\|private>/<auto-*>/` | plugin 编排层 | build skill / 人 | agent runtime | Yes | marketplace.json + commands/ + skills/ (symlink) |
 | `agent/subagents/` | subagent 定义 | build skill / 人 | agent runtime (Agent tool) | Yes | 每 subagent 一个 .md 定义 |
 | `data/pipeline/` | 数据管线配置 | standard skill / data skill | pipeline runner | Yes | registry.yaml 等派生配置 |
 | `logs/` | 审计/运维报告 | 审计 skill | 人 | Yes | 富视觉报告 (HTML); 不存机读 JSON (那在 .platform/) |

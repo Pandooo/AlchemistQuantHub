@@ -60,7 +60,7 @@ model/
 | align | model-align (本轮 + 全局 SPEC 偏差) | model-standard 内置完整性审计 |
 | backward | model-experience (peer 增量 IC + 失败案例沉淀) | catalog.yaml rebuild |
 
-详见 `agent/plugins/auto-model/commands/model.md` 流程总控.
+详见 `agent/plugins/private/auto-model/commands/model.md` 流程总控.
 
 ## research/<user>/<name>/ 内部结构 (强制)
 

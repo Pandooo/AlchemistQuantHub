@@ -32,7 +32,7 @@ tools: Read, Glob, Grep, Bash
 调 orchestrator (read-only) 获取每 model 当前 phase:
 
 ```bash
-PYTHONPATH=. .venv/bin/python3 agent/plugins/auto-model/scripts/orchestrate.py --format json
+PYTHONPATH=. .venv/bin/python3 agent/plugins/private/auto-model/scripts/orchestrate.py --format json
 ```
 
 结构化每个 model: `{user, name, model_code, phase, latest_round, in_standard_catalog, next_action}`.

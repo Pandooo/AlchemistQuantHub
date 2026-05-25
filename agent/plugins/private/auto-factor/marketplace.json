@@ -1,0 +1,29 @@
+{
+  "name": "auto-factor",
+  "version": "2.6.0",
+  "tier": "private",
+  "alias_for": "auto-factor-replicate",
+  "research_domain": "factor",
+  "workflow_kind": "compat_alias",
+  "description": "兼容别名 — auto-factor 已迁移为 auto-factor-replicate. 旧入口完整镜像 factor skills, 新能力与事实源只在 auto-factor-replicate 维护.",
+  "commands_dir": "commands",
+  "skills": [
+    "spec",
+    "construct",
+    "backtest",
+    "align",
+    "standard",
+    "experience"
+  ],
+  "required_skills": [],
+  "input_contracts": [],
+  "output_contracts": [],
+  "research_catalog": "factor/research/catalog.yaml",
+  "web_monitor": {
+    "domain": "factor",
+    "menu": "研究插件",
+    "route_id": "factor.plugin.auto-factor",
+    "status": "alias"
+  },
+  "depends_on_quant_core": []
+}

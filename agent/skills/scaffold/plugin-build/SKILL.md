@@ -6,7 +6,7 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 phase: forward
 depends-on: ["plugin 名称与 tier 已确认"]
 produces:
-  - "agent/plugins/<name>/README.md + marketplace.json + commands/<cmd>.md"
+  - "agent/plugins/<common|private>/<name>/README.md + marketplace.json + commands/<cmd>.md"
   - "agent/skills/<domain>/<skill>/SKILL.md 模板清单"
   - "后续 sync 所需的 Codex/Claude 派生面"
 next: /auto-scaffold:plugin-contract-audit
@@ -73,7 +73,7 @@ private plugin 可自由组织中间步骤, 但必须满足:
 ## §3 目录模板
 
 ```
-agent/plugins/<name>/
+agent/plugins/<common|private>/<name>/
 ├── README.md
 ├── marketplace.json
 ├── commands/<cmd>.md
@@ -87,7 +87,7 @@ agent/skills/<domain>/<skill>/
 
 ## §4 后续动作
 
-1. 将 skill 名加入 `agent/plugins/<name>/marketplace.json#skills`
+1. 将 skill 名加入 `agent/plugins/<common|private>/<name>/marketplace.json#skills`
 2. 运行 `.venv/bin/python3 bin/sync_agent_context.py`
 3. 运行 `/auto-scaffold:plugin-contract-audit --plugin <name> --strict`
 4. 私域研究插件进入里程碑前, 再运行 `/auto-scaffold:workflow-audit --plugin <name>`
