@@ -260,7 +260,7 @@
 |---|---|---|
 | `/auto-strategy:standard` | §3.1 锚点 within ≥ 80% + 偏差 < 5% + 无重大 SPEC 修订 | 策略达标进入标准化 |
 | `/auto-strategy:experience` | §3-§6 命中可复用经验/陷阱 | 落 `.data/experience/` 教训库 |
-| `/auto-factor:ops` | §4.1 / §4.3 暴露算子缺失或语义偏差 | 算子库归 factor 模块共享 (P8); 增量更新 `quant_core/factor/ops/operators/*.md` |
+| `/auto-factor-replicate:ops` | §4.1 / §4.3 暴露算子缺失或语义偏差 | 算子库归 factor 模块共享 (P8); 增量更新 `quant_core/factor/ops/operators/*.md` |
 | `/auto-strategy:construct` | §3.1 锚点 below/flag + §3.6 [高] 优先级建议 | 回 construct 修代码/修 SPEC, 创建 r{N+1} |
 
 多路可并行. **禁止**为凑指标在 align 后跑无 SPEC 授权的参数微调.

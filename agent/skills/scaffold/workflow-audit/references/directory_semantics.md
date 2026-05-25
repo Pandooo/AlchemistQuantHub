@@ -1,6 +1,6 @@
 # 项目目录 I/O 语义速查
 
-> plugin-audit D6 维度的参考文档. agent 审计时按此表判断 plugin I/O 路径是否合理.
+> workflow-audit D6 维度的参考文档. agent 审计时按此表判断 plugin I/O 路径是否合理.
 
 ---
 

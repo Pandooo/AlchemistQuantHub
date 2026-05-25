@@ -1,20 +1,20 @@
 ---
 name: spec
-description: 因子规约工具。将因子想法/研报转化为精确的 SPEC.md 规约文件。触发词：/auto-factor:spec、新因子、SPEC对齐、因子规约
+description: 因子规约工具。将因子想法/研报转化为精确的 SPEC.md 规约文件。触发词：/auto-factor-replicate:spec、新因子、SPEC对齐、因子规约
 argument-hint: [factor_name]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion, Agent]
-# ── 流程编排 (详见 /auto-factor:factor) ──
+# ── 流程编排 (详见 /auto-factor-replicate:factor) ──
 phase: 1
 depends-on: []
 produces: ["factor/research/{user}/{name}/SPEC.md"]
-next: /auto-factor:align --mode spec-only 或 /auto-factor:construct  # 条件路由
+next: /auto-factor-replicate:align --mode spec-only 或 /auto-factor-replicate:construct  # 条件路由
 skip-allowed: false  # 入口阶段, 不可跳过
 ---
 
-# /auto-factor:spec — 因子规约 (Phase 1)
+# /auto-factor-replicate:spec — 因子规约 (Phase 1)
 
 > **流程位置**: Phase 1 — 入口 | 下一步: 条件路由（见 §4.3）
-> **流程总控**: `/auto-factor:factor` 查看全局流程和因子状态
+> **流程总控**: `/auto-factor-replicate:factor` 查看全局流程和因子状态
 
 ## 概述
 
@@ -381,8 +381,8 @@ SPEC.md 文档结构扁平化, 全部使用整数顶级章节. 触发条件汇�
 quant_core 维护一组共享算子 (markdown 公式描述, 见 `quant_core/factor/ops/operators/*.md` + `catalog.yaml` 的 semantic_aliases). `SPEC.4` 中每个金融指标必须与算子库语义对齐:
 
 1. 查 `quant_core/factor/ops/catalog.yaml` 的 `semantic_aliases` 找 canonical 算子名
-2. **匹配到** → 用 canonical 名 (e.g. `MA / REF / CSRANK / TTM`); 发现新别名 → 完成后 `/auto-factor:ops --action alias-update`
-3. **未匹配到** → 完成后 `/auto-factor:ops --action operator-add` 提议新算子
+2. **匹配到** → 用 canonical 名 (e.g. `MA / REF / CSRANK / TTM`); 发现新别名 → 完成后 `/auto-factor-replicate:ops --action alias-update`
+3. **未匹配到** → 完成后 `/auto-factor-replicate:ops --action operator-add` 提议新算子
 4. **禁止**同一指标用不同名称
 
 > P8 算子是公式文档不是 API: agent 看 markdown 公式自己生成 pandas/numpy 代码.

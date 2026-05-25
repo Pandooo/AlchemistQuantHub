@@ -1,6 +1,6 @@
 ---
 name: audit
-description: 全局健康治理审计工具 — 7 项检查 (P11 独立性 / SKILL.md 全覆盖 / marketplace.json schema / 池索引↔目录 / matrix CATALOG↔文件 / standard 包完整性 / cache 孤儿). 触发词：/auto-scaffold:audit、全局审计、治理巡检
+description: 全局健康治理审计工具 — 7 项检查 (P11 独立性 / SKILL.md 全覆盖 / marketplace.json + common/private plugin schema / 池索引↔目录 / matrix CATALOG↔文件 / standard 包完整性 / cache 孤儿). 触发词：/auto-scaffold:audit、全局审计、治理巡检
 argument-hint: [--check all|p11|skills|marketplace|pool|matrix|standard|cache] [--strict]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 # ── 流程编排 ──
@@ -29,7 +29,7 @@ skip-allowed: false
 |---|-------|---------|------|
 | 1 | **P11 独立性** | 项目内零外部仓库 import / sys.path / symlink | grep `from anyalpha\|from XX_AAQ\|sys.path.append.*\.\.\./` |
 | 2 | **SKILL.md 全覆盖** | 每个 `agent/skills/<domain>/<name>/` 都有 SKILL.md；frontmatter 必填字段齐；正文段落语义结构合规；引用脚本/文档用 wiki-link；页脚关联资源表完整 | yaml.safe_load + schema 校验 + 段落/wiki-link/footer 启发式扫描 |
-| 3 | **marketplace / manifest schema** | Claude 顶层 + 每 plugin 的 marketplace.json; Codex 顶层 + `.codex-plugin/plugin.json` 字段齐 | jsonschema |
+| 3 | **marketplace / manifest schema** | Claude 顶层 + 每 plugin 的 marketplace.json; common/private 契约字段; Codex 顶层 + `.codex-plugin/plugin.json` 字段齐 | jsonschema |
 | 4 | **factor/strategy 发现索引 ↔ 目录** | factor 走 `FactorRegistry().discover()`, strategy 走目录扫盘, 与实际 research/standard 目录一致 | os.scandir + registry API |
 | 5 | **matrix CATALOG ↔ 文件** | `.data/matrix/CATALOG.md` 列出的 matrix 与实际 `.parquet + .md` 一一对应, 且 .md 4 节强制 | shared/lineage 校验 |
 | 6 | **standard 包完整性** | factor standard 必备 `factor.py + MANIFEST.json`; strategy standard 必备 `strategy.py + SPEC.md + tags.yaml + metrics.json + MANIFEST.json`; 如 MANIFEST 声明 sha256 则校验一致 | hashlib |
@@ -113,16 +113,25 @@ PATTERNS = [
 ```json
 {
   "type": "object",
-  "required": ["name", "version", "description", "commands_dir"],
+  "required": ["name", "version", "tier", "research_domain", "workflow_kind", "description", "commands_dir", "input_contracts", "output_contracts", "required_skills", "web_monitor"],
   "properties": {
     "name": {"type": "string", "pattern": "^auto-[a-z-]+$"},
     "version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$"},
     "description": {"type": "string"},
     "commands_dir": {"type": "string"},
+    "tier": {"enum": ["common", "private"]},
+    "research_domain": {"type": ["string", "null"]},
+    "workflow_kind": {"type": "string"},
+    "input_contracts": {"type": "array"},
+    "output_contracts": {"type": "array"},
+    "required_skills": {"type": "array"},
+    "web_monitor": {"type": "object"},
     "skills": {"type": "array"}
   }
 }
 ```
+
+`alias_for` 兼容别名允许跳过 private 强契约, 但 `alias_for` 指向的目标 plugin 必须存在.
 
 顶层 `.claude-plugin/marketplace.json` 额外校验 `plugins[].source` 路径存在.
 Codex 侧额外校验:

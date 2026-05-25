@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""orchestrate.py — auto-model 总控 (类比 /auto-factor:factor 扫状态自动路由).
+"""orchestrate.py — auto-model 总控 (类比 /auto-factor-replicate:factor 扫状态自动路由).
 
 扫 model/research/<user>/<name>/, 状态机式判定每个 model 当前在哪个 phase, 给出下一步路由
 建议. 不自动执行, 输出表格 + 建议 CLI.

@@ -1,39 +1,39 @@
 ---
-name: plugin-audit
-description: 插件工作流审计工具 — 对指定 auto-* plugin 执行 14 维度深度审计 (quant_core 耦合 / 缺失集成 / 脚本扩展 / 语义冲突 / 技能边界 / I/O 结构 / P7 飞轮 / P9 经验 / 门控协议 / 产物链 / 跨插件边界 / 文档自洽 / 脚本成熟度 / subagent 职责), 生成富 HTML 审计报告. 触发词：/auto-scaffold:plugin-audit、插件审计、工作流审计、plugin审计
-argument-hint: --plugin <auto-factor|auto-data|auto-model|auto-strategy|...> [--baseline auto-factor] [--open-dims D1,D2,...|all]
+name: workflow-audit
+description: 插件工作流语义审计工具 — 对指定 auto-* plugin 执行 14 维度深度审计 (quant_core 耦合 / 缺失集成 / 脚本扩展 / 语义冲突 / 技能边界 / I/O 结构 / P7 飞轮 / P9 经验 / 门控协议 / 产物链 / 跨插件边界 / 文档自洽 / 脚本成熟度 / subagent 职责), 生成富 HTML 报告. 触发词：/auto-scaffold:workflow-audit、工作流审计、语义审计、plugin审计
+argument-hint: --plugin <auto-factor-replicate|auto-data|auto-model|auto-strategy|...> [--baseline auto-factor-replicate] [--open-dims D1,D2,...|all]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 # ── 流程编排 ──
 phase: align
 depends-on: ["目标 plugin 存在 + marketplace.json 已注册"]
 produces:
-  - "logs/plugin_audit_report/<plugin>_audit_<YYYY-MM-DD>.html (富 HTML 审计报告)"
+  - "logs/plugin_audit_report/<plugin>_workflow_audit_<YYYY-MM-DD>.html (富 HTML 审计报告)"
 next: /auto-scaffold:evolve
 skip-allowed: false
 ---
 
-# /auto-scaffold:plugin-audit — 插件工作流审计
+# /auto-scaffold:workflow-audit — 插件工作流语义审计
 
 > **核心定位**: 对指定 auto-* plugin 执行 **工作流级语义审计**, 产出与 `factor_pipeline_audit.html` / `auto_model_pipeline_audit.html` 同等质量的富 HTML 报告.
 >
 > **与 scaffold/audit 的关系**: 互补不重叠.
 > - `audit` = **基础设施级** (P11/SKILL.md/marketplace/池索引/matrix/standard/cache 7 项确定性检查)
-> - `plugin-audit` = **工作流级** (14 维度语义审计, 需 agent 理解设计意图和业务逻辑)
+> - `workflow-audit` = **工作流级** (14 维度语义审计, 需 agent 理解设计意图和业务逻辑)
 
 ---
 
 ## §0 调用入口
 
 ```
-/auto-scaffold:plugin-audit --plugin auto-model
-/auto-scaffold:plugin-audit --plugin auto-model --baseline auto-factor
-/auto-scaffold:plugin-audit --plugin auto-data --open-dims D1,D2,D6
+/auto-scaffold:workflow-audit --plugin auto-model
+/auto-scaffold:workflow-audit --plugin auto-model --baseline auto-factor-replicate
+/auto-scaffold:workflow-audit --plugin auto-data --open-dims D1,D2,D6
 ```
 
 | 参数 | 说明 | 默认 |
 |------|------|------|
 | `--plugin` | 目标 plugin 名 (如 `auto-model`) | 必填 |
-| `--baseline` | 对比基线 plugin | `auto-factor` |
+| `--baseline` | 对比基线 plugin | `auto-factor-replicate` |
 | `--open-dims` | 报告中默认展开的维度 | `all` (首次全展开) |
 
 ---
@@ -108,9 +108,9 @@ ls agent/skills/<domain>/<skill>/references/ 2>/dev/null
 
 ### §2.3 基线对比
 
-对基线 plugin (默认 auto-factor) 执行同样的信息收集, 构建对比表:
+对基线 plugin (默认 auto-factor-replicate) 执行同样的信息收集, 构建对比表:
 
-| 维度 | 基线 (auto-factor) | 目标 (auto-model) | 覆盖率 |
+| 维度 | 基线 (auto-factor-replicate) | 目标 (auto-model) | 覆盖率 |
 |------|----|----|-----|
 | skills 数 | 7 | 7 | 100% |
 | scripts 总数 | 34 | ? | ?% |
@@ -178,7 +178,7 @@ ls agent/skills/<domain>/<skill>/references/ 2>/dev/null
    - `{{DATA_FLOW_PANORAMA}}` → 数据流全景 (monospace 流程图)
    - `{{ROADMAP_KANBAN}}` → 路线图三栏看板
    - `{{CONCLUSION}}` → 结论性评价
-3. 写入 `logs/plugin_audit_report/<plugin>_audit_<YYYY-MM-DD>.html`
+3. 写入 `logs/plugin_audit_report/<plugin>_workflow_audit_<YYYY-MM-DD>.html`
 
 ```bash
 # 确保目录存在
@@ -276,12 +276,12 @@ mkdir -p logs/plugin_audit_report
 
 ## §7 上下游
 
-### 上游 (谁触发 plugin-audit)
-- 用户显式调用 `/auto-scaffold:plugin-audit --plugin <name>`
+### 上游 (谁触发 workflow-audit)
+- 用户显式调用 `/auto-scaffold:workflow-audit --plugin <name>`
 - build 新 plugin 后自动路由 (初始评估)
 - 周期复查 (plugin 达到新里程碑时)
 
-### 下游 (plugin-audit 之后)
+### 下游 (workflow-audit 之后)
 - 有 FAIL 项: 路由 `/auto-scaffold:evolve` 处置, 或由用户手动修复后重审
 - 全 PASS: 报告归档, 无进一步动作
 - 报告供研究员/开发者参考, 指导 plugin 迭代优先级

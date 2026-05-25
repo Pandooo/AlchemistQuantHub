@@ -199,6 +199,27 @@ def check_model_artifacts(std_dir: Path) -> tuple[bool, str]:
     )
 
 
+def check_model_update_policy(std_dir: Path) -> tuple[bool, str]:
+    manifest = json.loads((std_dir / "MANIFEST.json").read_text(encoding="utf-8"))
+    policy = manifest.get("model_update_policy")
+    if not policy:
+        return True, "无 model_update_policy, 跳过"
+    if not isinstance(policy, dict):
+        return False, "model_update_policy 必须是 object"
+    if policy.get("kind") not in {"annual_checkpoint"}:
+        return False, f"model_update_policy.kind 非法: {policy.get('kind')!r}"
+    if policy.get("inference_policy") not in {"exact_year", "latest_available_until_retrain_start"}:
+        return False, f"model_update_policy.inference_policy 非法: {policy.get('inference_policy')!r}"
+    entrypoint = policy.get("train_entrypoint")
+    if entrypoint:
+        rel = Path(str(entrypoint))
+        if rel.is_absolute() or ".." in rel.parts:
+            return False, "model_update_policy.train_entrypoint 必须是 standard 包内相对脚本"
+        if not (std_dir / rel).exists():
+            return False, f"model_update_policy.train_entrypoint 不存在: {entrypoint}"
+    return True, f"model_update_policy OK ({policy.get('inference_policy')})"
+
+
 def check_incremental_ready(std_dir: Path) -> tuple[bool, str]:
     """★ 2026-05-12 修订: BaseFactor 范式天生参数化时间 (FactorRunner.run(start, end) 接管), 跳过环境变量检查.
 
@@ -407,12 +428,13 @@ CHECKS = [
     ("3. MANIFEST schema", check_manifest_schema),
     ("4. MANIFEST sha256 (可选)", check_manifest_sha256),
     ("5. model_artifacts (可选)", check_model_artifacts),
-    ("6. incremental_ready", check_incremental_ready),
-    ("7. FactorDependencyGraph", check_dep_graph),
-    ("8. registry 依赖投影", check_dependency_projection),
-    ("9. cache 第三层 (factor_standard pipeline)", check_cache_third_layer),
-    ("10. catalog.yaml 编目 (派生索引)", check_catalog_entry),
-    ("11. cache 路径一致性 (settings.yaml 同步)", check_cache_path_consistency),
+    ("6. model_update_policy (可选)", check_model_update_policy),
+    ("7. incremental_ready", check_incremental_ready),
+    ("8. FactorDependencyGraph", check_dep_graph),
+    ("9. registry 依赖投影", check_dependency_projection),
+    ("10. cache 第三层 (factor_standard pipeline)", check_cache_third_layer),
+    ("11. catalog.yaml 编目 (派生索引)", check_catalog_entry),
+    ("12. cache 路径一致性 (settings.yaml 同步)", check_cache_path_consistency),
 ]
 
 

@@ -1,19 +1,19 @@
 ---
 name: experience
-description: 经验沉淀工具。在每次因子标准化或 align 出陷阱后，把本次研究过程中的成功经验、失败经验和理论经验沉淀到长期经验文档；也提供 audit 动作对经验池做健康审计（合并同类、剔除 corner case、发现冲突/过期）。触发词：/auto-factor:experience、经验沉淀、研究复盘、经验审计
+description: 经验沉淀工具。在每次因子标准化或 align 出陷阱后，把本次研究过程中的成功经验、失败经验和理论经验沉淀到长期经验文档；也提供 audit 动作对经验池做健康审计（合并同类、剔除 corner case、发现冲突/过期）。触发词：/auto-factor-replicate:experience、经验沉淀、研究复盘、经验审计
 argument-hint: [factor_name | --action audit] [--version vN]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
-# ── 流程编排 (详见 /auto-factor:factor) ──
+# ── 流程编排 (详见 /auto-factor-replicate:factor) ──
 phase: null  # 旁路由，非固定阶段
-depends-on: ["/auto-factor:align (中/大偏差) | /auto-factor:standard (标准化版本就绪)"]
+depends-on: ["/auto-factor-replicate:align (中/大偏差) | /auto-factor-replicate:standard (标准化版本就绪)"]
 produces: [".data/experience/{domain}/{user}/entries/{tag_slug}.md", ".data/experience/{domain}/{user}/factors/{name}_{version}.md", ".data/experience/events/{date}_{user}_{factor}_{version}.jsonl", ".data/experience/{domain}/{user}/AUDIT_REPORT.md (action=audit)"]
 next: null
 skip-allowed: false  # align/standard 后的经验沉淀不可跳过
 ---
 
-# /auto-factor:experience — 经验沉淀
+# /auto-factor-replicate:experience — 经验沉淀
 
-> **流程位置**: align/standard 旁路由 — 上一步: `/auto-factor:align` (命中陷阱时) 或 `/auto-factor:standard` (新版本就绪时)
+> **流程位置**: align/standard 旁路由 — 上一步: `/auto-factor-replicate:align` (命中陷阱时) 或 `/auto-factor-replicate:standard` (新版本就绪时)
 > **前置检查**: 当前因子必须有可读的 SPEC + 至少一份轮次报告 (BACKTEST/ALIGN)。
 
 ## §1 Action 分派
@@ -26,8 +26,8 @@ skip-allowed: false  # align/standard 后的经验沉淀不可跳过
 | `audit` | 经验池膨胀后做健康体检 | 生成 `.data/experience/{domain}/{user}/AUDIT_REPORT.md` + 人工决策清单 |
 
 Action 路由:
-- 命令形如 `/auto-factor:experience {factor_name}` → 走 **add** 流程 (Step 1 ~ Step 6)
-- 命令形如 `/auto-factor:experience --action audit` → 走 **audit 流程** (见文末"审计动作"一节)
+- 命令形如 `/auto-factor-replicate:experience {factor_name}` → 走 **add** 流程 (Step 1 ~ Step 6)
+- 命令形如 `/auto-factor-replicate:experience --action audit` → 走 **audit 流程** (见文末"审计动作"一节)
 - 触发词含"审计/audit/合并/精简"时优先识别为 audit
 
 ## §2 用途与产物布局
@@ -88,7 +88,7 @@ Action 路由:
 经验池按 **domain** + **user** 两级隔离, 避免跨域污染和多人协作交叉污染:
 
 - 用户标识: 优先 `git config user.name`, 回退到 `$USER`
-- domain 取值: `factor` (auto-factor 系列产物) / `strategy` (auto-strategy 系列产物, M3+) / `shared` (跨域可复用原则)
+- domain 取值: `factor` (auto-factor-replicate 系列产物) / `strategy` (auto-strategy 系列产物, M3+) / `shared` (跨域可复用原则)
 - 完整路径形如 `.data/experience/{domain}/{user}/...`
 - 每位用户每个 domain 的经验存放在 `.data/experience/{domain}/{user}/` 下 (含 entries/、factors/ 子目录), 互不干扰
 - `.data/experience/INDEX.md` 为团队总索引, 各用户 `SUMMARY.md` 统计独立维护
@@ -98,7 +98,7 @@ Action 路由:
 
 | caller | 默认 domain | 可读 domain |
 |---|---|---|
-| auto-factor 系列 skill (spec/construct/backtest/align/standard/ops 等) | `factor` | `factor` + `shared` |
+| auto-factor-replicate 系列 skill (spec/construct/backtest/align/standard/ops 等) | `factor` | `factor` + `shared` |
 | auto-strategy 系列 skill (M3+) | `strategy` | `strategy` + `shared` + `factor` 中 `cross_domain_eligible: true` 的条目 |
 
 显式 `--domain shared` 写入跨域共享经验; entry frontmatter 加 `cross_domain_eligible: true|false` 控制可见性.

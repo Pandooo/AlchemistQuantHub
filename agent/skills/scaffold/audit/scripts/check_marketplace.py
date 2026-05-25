@@ -8,11 +8,37 @@ from pathlib import Path
 PLUGIN_NAME_RE = re.compile(r"^auto-[a-z][a-z0-9-]*$")
 VERSION_RE = re.compile(r"^\d+\.\d+(\.\d+)?(a\d+|b\d+|rc\d+)?$")
 
-PLUGIN_REQUIRED = {"name", "version", "description", "commands_dir"}
+PLUGIN_REQUIRED = {
+    "name",
+    "version",
+    "tier",
+    "research_domain",
+    "workflow_kind",
+    "description",
+    "commands_dir",
+    "input_contracts",
+    "output_contracts",
+    "required_skills",
+    "web_monitor",
+}
 TOP_PLUGIN_REQUIRED = {"name", "source", "description", "version"}
 CODEX_PLUGIN_REQUIRED = {"name", "source", "policy", "category"}
 CODEX_POLICY_REQUIRED = {"installation", "authentication"}
 CODEX_MANIFEST_REQUIRED = {"name", "version", "description", "interface"}
+VALID_TIERS = {"common", "private"}
+VALID_PRIVATE_DOMAINS = {"factor", "strategy", "model"}
+PRIVATE_ALLOWED_INPUTS = {
+    "data.matrix",
+    "data.cache",
+    "factor.standard",
+    "strategy.standard",
+    "model.standard",
+}
+PRIVATE_OUTPUT_BY_DOMAIN = {
+    "factor": "factor.standard",
+    "strategy": "strategy.standard",
+    "model": "model.standard",
+}
 
 
 def run(repo_root: Path) -> dict:
@@ -104,6 +130,58 @@ def run(repo_root: Path) -> dict:
             violations.append(
                 f"{plugin_dir.name}/marketplace.json name={sub.get('name')!r} 与目录名不一致"
             )
+        alias_for = sub.get("alias_for")
+        if alias_for:
+            if not (plugins_root / str(alias_for)).is_dir():
+                violations.append(f"{plugin_dir.name}/marketplace.json alias_for 不存在: {alias_for}")
+        else:
+            tier = sub.get("tier")
+            if tier not in VALID_TIERS:
+                violations.append(f"{plugin_dir.name}/marketplace.json tier 必须为 common/private")
+            if not isinstance(sub.get("input_contracts"), list):
+                violations.append(f"{plugin_dir.name}/marketplace.json input_contracts 必须为数组")
+            if not isinstance(sub.get("output_contracts"), list):
+                violations.append(f"{plugin_dir.name}/marketplace.json output_contracts 必须为数组")
+            if not isinstance(sub.get("required_skills"), list):
+                violations.append(f"{plugin_dir.name}/marketplace.json required_skills 必须为数组")
+            if not isinstance(sub.get("web_monitor"), dict):
+                violations.append(f"{plugin_dir.name}/marketplace.json web_monitor 必须为对象")
+            else:
+                for web_field in ("domain", "menu", "route_id", "status"):
+                    if not sub["web_monitor"].get(web_field):
+                        violations.append(
+                            f"{plugin_dir.name}/marketplace.json web_monitor 缺字段 {web_field}"
+                        )
+            skills = set(sub.get("skills") or [])
+            required_skills = set(sub.get("required_skills") or [])
+            missing_required_skills = required_skills - skills
+            if missing_required_skills:
+                violations.append(
+                    f"{plugin_dir.name}/marketplace.json required_skills 未在 skills 中声明: "
+                    f"{sorted(missing_required_skills)}"
+                )
+            if tier == "common" and sub.get("research_domain") is not None:
+                violations.append(f"{plugin_dir.name}/marketplace.json common plugin research_domain 必须为 null")
+            if tier == "private":
+                domain = sub.get("research_domain")
+                if domain not in VALID_PRIVATE_DOMAINS:
+                    violations.append(
+                        f"{plugin_dir.name}/marketplace.json private plugin research_domain 必须为 factor/strategy/model"
+                    )
+                if "standard" not in skills:
+                    violations.append(f"{plugin_dir.name}/marketplace.json private plugin 必须包含 standard skill")
+                illegal_inputs = sorted(set(sub.get("input_contracts") or []) - PRIVATE_ALLOWED_INPUTS)
+                if illegal_inputs:
+                    violations.append(
+                        f"{plugin_dir.name}/marketplace.json private plugin 输入契约非法: {illegal_inputs}"
+                    )
+                expected_output = PRIVATE_OUTPUT_BY_DOMAIN.get(domain)
+                if expected_output and expected_output not in set(sub.get("output_contracts") or []):
+                    violations.append(
+                        f"{plugin_dir.name}/marketplace.json private plugin 输出契约必须包含 {expected_output}"
+                    )
+                if not sub.get("research_catalog"):
+                    violations.append(f"{plugin_dir.name}/marketplace.json private plugin 必须声明 research_catalog")
         codex_manifest = plugin_dir / ".codex-plugin" / "plugin.json"
         if not codex_manifest.exists():
             violations.append(f"{plugin_dir.name}/.codex-plugin/plugin.json 缺失")

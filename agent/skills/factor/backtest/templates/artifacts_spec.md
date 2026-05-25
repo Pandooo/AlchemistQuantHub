@@ -200,7 +200,7 @@ charts.py 兼容新命名 (`ic_{h}d.parquet`, `groups_{h}d_group_navs.parquet`) 
 
 **origin 差异化**: matrix_derived 因子可放宽 ls_annual / ls_sharpe 阈值 (通常不直接做策略, 高 spread 是预期的极端股票放大).
 
-**SUSPECT gate**: 任一 FACTOR_REPORT 含 SUSPECT → round `_metadata.json.backtest_suspect = true` → `/auto-factor:standard` 入库前必须排查或显式覆盖.
+**SUSPECT gate**: 任一 FACTOR_REPORT 含 SUSPECT → round `_metadata.json.backtest_suspect = true` → `/auto-factor-replicate:standard` 入库前必须排查或显式覆盖.
 
 ---
 

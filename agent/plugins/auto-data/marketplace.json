@@ -1,12 +1,33 @@
 {
   "name": "auto-data",
   "version": "1.6.0",
+  "tier": "common",
+  "research_domain": null,
+  "workflow_kind": "platform_ops",
   "description": "数据模块编排插件 — 7 源 skill (gild/ricequant/ifind/wind/mysteel/gogoal/mkt) + 3 数据 skill (matrix-build/align/dq). matrix-build 是 matrix 层唯一总入口 (含转换/检索/提取/反查/形态视图/增量更新). 走 raw → matrix → align/dq 数据飞轮",
   "commands_dir": "commands",
   "skills": [
     "gild", "ricequant", "ifind", "wind", "mysteel", "gogoal", "mkt",
     "matrix-build", "align", "dq"
   ],
+  "required_skills": [],
+  "input_contracts": [
+    "data.raw",
+    "data.matrix",
+    "data.cache"
+  ],
+  "output_contracts": [
+    "data.raw",
+    "data.matrix",
+    "data.cache"
+  ],
+  "research_catalog": null,
+  "web_monitor": {
+    "domain": "data",
+    "menu": "数据运维",
+    "route_id": "data.plugin.auto-data",
+    "status": "registered"
+  },
   "depends_on_quant_core": [
     "quant_core.data.adapter",
     "quant_core.data.raw_layer",

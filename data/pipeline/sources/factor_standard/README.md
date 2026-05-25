@@ -58,6 +58,7 @@ python -m data.pipeline.sources.factor_standard.cli update-all -j 4  # 拓扑分
 
 # 查看调度计划 / 标准化状态投影
 python -m data.pipeline.sources.factor_standard.cli plan ANALYST_FORECAST_BIAS
+python -m data.pipeline.sources.factor_standard.cli plan-model RNN_DAY_UNI --write
 python -m data.pipeline.sources.factor_standard.cli plan-all
 python -m data.pipeline.sources.factor_standard.cli state ANALYST_FORECAST_BIAS
 python -m data.pipeline.sources.factor_standard.cli state-summary
@@ -106,6 +107,7 @@ verify_standard.py 校验中:
 ## M2 限制 (待 M3+ gateway 完成)
 
 - ✅ M2 已实现: init_factor / update_factor / update_all / status / state / state-summary / plan / plan-all / affected-by-matrix (手动 CLI / standardize.py 自动调)
+- ✅ 模型类因子已实现: model_update_policy → ModelUpdatePlanner → requires_training/blocked/ready_to_infer 状态投影; 缺年度 checkpoint 时只写训练计划, 不静默训练
 - ❌ M3+ 待补:
   - gateway hook (registry.yaml 变化 → 自动 init)
   - gateway cron (每日 matrix 更新后 → 自动 update_all)

@@ -1,9 +1,9 @@
 ---
 name: align
-description: "因子对齐与锚点审计。对比 SPEC / 代码 / backtest Phase A 产物 与原始研究报告的差距 — 结果差距审查 (锚点对齐 + per-anchor 偏差审计意见) + SPEC 审计 (参数/实现/拟合) + 引擎合规 + 经验启示。触发词：/auto-factor:align、对齐对比、研报对比、锚点对齐"
+description: "因子对齐与锚点审计。对比 SPEC / 代码 / backtest Phase A 产物 与原始研究报告的差距 — 结果差距审查 (锚点对齐 + per-anchor 偏差审计意见) + SPEC 审计 (参数/实现/拟合) + 引擎合规 + 经验启示。触发词：/auto-factor-replicate:align、对齐对比、研报对比、锚点对齐"
 ---
 
-# auto-factor:align
+# auto-factor-replicate:align
 
 这是 Codex 插件注册用的轻量 wrapper。AQH 的 skill 事实源仍在项目内 canonical 路径, 不要在本目录维护第二套业务逻辑。
 

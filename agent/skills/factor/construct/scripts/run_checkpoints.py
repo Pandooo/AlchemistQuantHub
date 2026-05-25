@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """run_checkpoints.py — construct 阶段 CP0-2 smoke 校验
 
-★ 新边界 (sync /auto-factor:construct §4.4):
+★ 新边界 (sync /auto-factor-replicate:construct §4.4):
   construct 阶段**不跑**全区间 FactorRunner (那是 backtest Phase A 的硬任务).
   这里只跑 3 个 smoke 级 CP — 验证代码合规 + 数据可加载 + calc 跑通 5 bar.
 
@@ -378,7 +378,7 @@ def main() -> None:
             line += f" {mark:<7}"
         print(f"  {line}")
     print(f"\n总判定: {total_pass} PASS, {total_fail} FAIL, {total_warn} WARN (跨 {len(factor_classes)} 类)")
-    print(f"\n★ 注: 因子值 / IC / 分组 / 8 字段产物归 /auto-factor:backtest Phase A.")
+    print(f"\n★ 注: 因子值 / IC / 分组 / 8 字段产物归 /auto-factor-replicate:backtest Phase A.")
 
     # 落 _checkpoints.json
     out_path = factor_dir / "exploration" / "_checkpoints.json"

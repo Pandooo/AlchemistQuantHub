@@ -10,6 +10,8 @@
     "aqh",
     "quant",
     "agent",
+    "private",
+    "strategy",
     "auto-strategy"
   ],
   "interface": {
@@ -29,5 +31,27 @@
     ],
     "brandColor": "#0F766E"
   },
-  "skills": "./codex-skills/"
+  "skills": "./codex-skills/",
+  "tier": "private",
+  "research_domain": "strategy",
+  "workflow_kind": "replication",
+  "input_contracts": [
+    "data.matrix",
+    "data.cache",
+    "factor.standard"
+  ],
+  "output_contracts": [
+    "strategy.standard",
+    "data.cache.strategy"
+  ],
+  "required_skills": [
+    "standard"
+  ],
+  "research_catalog": "strategy/research/catalog.yaml",
+  "web_monitor": {
+    "domain": "strategy",
+    "menu": "研究插件",
+    "route_id": "strategy.plugin.auto-strategy",
+    "status": "registered"
+  }
 }

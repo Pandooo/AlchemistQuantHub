@@ -1,9 +1,9 @@
 ---
 name: standard
-description: "因子标准化入库工具 — 把研究产物按 factor/standard/<style>/<factor_name>/v{N}/ 当前标准包结构入库 (factor.py + MANIFEST.json), catalog.yaml 聚合索引 → registry.yaml 派生管线配置 → cache 第三层自动维护. 三来源 (research_replication / matrix_derived / self_built). 触发词：/auto-factor:standard、标准化、入库、定版"
+description: "因子标准化入库工具 — 把研究产物按 factor/standard/<style>/<factor_name>/v{N}/ 当前标准包结构入库 (factor.py + MANIFEST.json), catalog.yaml 聚合索引 → registry.yaml 派生管线配置 → cache 第三层自动维护. 三来源 (research_replication / matrix_derived / self_built). 触发词：/auto-factor-replicate:standard、标准化、入库、定版"
 ---
 
-# auto-factor:standard
+# auto-factor-replicate:standard
 
 这是 Codex 插件注册用的轻量 wrapper。AQH 的 skill 事实源仍在项目内 canonical 路径, 不要在本目录维护第二套业务逻辑。
 

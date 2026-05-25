@@ -1,7 +1,7 @@
 {
-  "name": "auto-factor",
-  "version": "2.5.0",
-  "description": "因子模块编排插件 — 6 skill (spec/construct/backtest/align/standard/experience) + 2 subagent (auto-data-ops/quant-spec-auditor); 支持 cache→因子→cache 多层依赖 (FactorDependencyGraph 防循环). research_replication 走 spec→construct→backtest→align→standard 5 步, matrix_derived 走 standard 简化分支",
+  "name": "auto-factor-replicate",
+  "version": "2.6.0",
+  "description": "因子复现私域插件 — 6 skill (spec/construct/backtest/align/standard/experience) + 2 subagent (auto-data-ops/quant-spec-auditor). 研究过程开放, 最终只落标准 factor 产物.",
   "author": {
     "name": "panyue"
   },
@@ -10,12 +10,14 @@
     "aqh",
     "quant",
     "agent",
-    "auto-factor"
+    "private",
+    "factor",
+    "auto-factor-replicate"
   ],
   "interface": {
-    "displayName": "AQH Auto Factor",
-    "shortDescription": "因子模块编排插件 — 6 skill (spec/construct/backtest/align/standard/experience) + 2 subagent (auto-data-ops/quant-spec-auditor); ",
-    "longDescription": "因子模块编排插件 — 6 skill (spec/construct/backtest/align/standard/experience) + 2 subagent (auto-data-ops/quant-spec-auditor); 支持 cache→因子→cache 多层依赖 (FactorDependencyGraph 防循环). research_replication 走 spec→construct→backtest→align→standard 5 步, matrix_derived 走 standard 简化分支\n\nCodex 使用本 manifest 发现 AQH 插件; Claude 继续使用同目录 marketplace.json 与 commands/ 入口。",
+    "displayName": "AQH Auto Factor Replicate",
+    "shortDescription": "因子复现私域插件 — 6 skill (spec/construct/backtest/align/standard/experience) + 2 subagent (auto-data-ops/quant-spec-auditor). ",
+    "longDescription": "因子复现私域插件 — 6 skill (spec/construct/backtest/align/standard/experience) + 2 subagent (auto-data-ops/quant-spec-auditor). 研究过程开放, 最终只落标准 factor 产物.\n\nCodex 使用本 manifest 发现 AQH 插件; Claude 继续使用同目录 marketplace.json 与 commands/ 入口。",
     "developerName": "panyue",
     "category": "Productivity",
     "capabilities": [
@@ -29,5 +31,28 @@
     ],
     "brandColor": "#0F766E"
   },
-  "skills": "./codex-skills/"
+  "skills": "./codex-skills/",
+  "tier": "private",
+  "research_domain": "factor",
+  "workflow_kind": "replication",
+  "input_contracts": [
+    "data.matrix",
+    "data.cache",
+    "factor.standard"
+  ],
+  "output_contracts": [
+    "factor.standard",
+    "data.pipeline.factor_standard",
+    "data.cache.factor"
+  ],
+  "required_skills": [
+    "standard"
+  ],
+  "research_catalog": "factor/research/catalog.yaml",
+  "web_monitor": {
+    "domain": "factor",
+    "menu": "研究插件",
+    "route_id": "factor.plugin.auto-factor-replicate",
+    "status": "registered"
+  }
 }

@@ -1030,7 +1030,7 @@ class FactorStandardPipeline:
                 })
 
         last_date = status.get("last_date")
-        own_stale = spec.mode in {"init", "update"}
+        own_stale = spec.mode in {"init", "update", "requires_training", "blocked"}
         stale = own_stale or bool(upstream_blockers)
         if status.get("status") in {"not_initialized", "partial"}:
             next_action = "init"
