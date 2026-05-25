@@ -8,6 +8,7 @@ phase: 4
 depends-on: ["align(full) 通过 (research_replication) | matrix 字段就绪 (matrix_derived)"]
 produces:
   - "factor/standard/<style>/<factor_name>/v{N}/ (factor.py + MANIFEST.json)"
+  - ".data/cache/factor/<style>/<factor_name>/artifacts/checkpoints/ (模型类因子可选权重资产)"
   - "factor/standard/catalog.yaml (唯一注册源, rebuild_catalog 派生)"
   - "data/pipeline/sources/factor_standard/registry.yaml (管线配置, 从 catalog 派生)"
   - "{paths.cache.factor}/<style>/<factor_name>/ (score / ic / groups / meta.md, 管线自动维护)"
@@ -143,7 +144,7 @@ standardize.py 自动调 `classify_by_barra.py` 计算因子在 10 个 Barra 风
 
 工具: [[agent/skills/factor/standard/scripts/classify_by_barra.py|classify_by_barra.py]]
 
-### §3.1 目录结构 (★ 极简)
+### §3.1 目录结构 (★ 极简; 数据资产在 cache)
 
 ```
 factor/standard/<style>/<factor_code_lower>/
@@ -154,6 +155,12 @@ factor/standard/<style>/<factor_code_lower>/
 
 # 配套 (由 factor_standard pipeline 落, 见 §6):
 {paths.cache.factor}/<style>/<factor_code_lower>/      # cache 第三层 (根路径来自 config/settings.yaml)
+├── score.parquet / ic.parquet / groups.parquet / meta.md / _registry.json
+└── artifacts/        # 可选: 模型类因子的可复算资产
+    ├── MODEL_ARTIFACTS.json
+    └── checkpoints/
+        ├── checkpoint_registry.json
+        └── <dataset>/<mode>/year_<YYYY>_seed_<i>.pt
 data/pipeline/sources/factor_standard/registry.yaml  # 管线投影 (不保存 cache_dir)
 factor/standard/catalog.yaml                    # 派生索引 (build_catalog.py 重建)
 ```
@@ -161,6 +168,8 @@ factor/standard/catalog.yaml                    # 派生索引 (build_catalog.py
 **精简原则**:
 - factor.py = 定义 (公式 + Dependency + calc)
 - MANIFEST.json = 当前元信息事实源 (不内嵌 metrics 摘要)
+- `.data/cache/factor/.../artifacts/checkpoints` = **仅模型类因子允许** 的标准化权重资产; 必须 cache 内相对路径, 禁止依赖 research/rounds 运行时路径. 未来增量计算当前年度 score 时优先加载该目录中的 checkpoint/scaler/symbol universe.
+- **Git 范围内只落脚本/元信息**: 二进制权重、scaler、symbol universe、运行日志等非脚本运行态不得放入 `factor/standard/`; 统一随 score 放入 `.data/cache/factor/<style>/<factor_name>/`.
 - 所有产物分指标 (score / ic / groups / coverage 等) 落 `.data/cache/factor/<style>/<factor_code_lower>/`
 - 不放 SPEC.md (research 侧唯一来源, 通过 `factor/research/catalog.yaml` 反查)
 - 不新增 tags.yaml / metrics.json (必要元信息只保留在 MANIFEST.json; 历史文件不主动迁移)
@@ -187,6 +196,7 @@ standard 用户查 SPEC: 通过 catalog.yaml → research_path → SPEC.md 反�
 |---|---|---|
 | `factor.py` | 单类 BaseFactor 子类 + 计算逻辑 | 多因子 research 项目入库时, 用 AST 拆散为单类 (§3.3) |
 | `MANIFEST.json` | 当前元信息: factor_code / origin / category / style / version / source_path / audit_status / upstream_factor_codes / matrix_inputs | `standardize.py` 自动 |
+| `.data/cache/factor/.../artifacts/checkpoints/` | 模型权重、scaler、symbol universe、ready_from、train/val span 等复算资产 | `standardize.py` 从 `rounds/r{N}/checkpoints/` 复制并改写为 cache 相对 registry |
 
 **MANIFEST.json 结构**:
 
@@ -205,6 +215,15 @@ standard 用户查 SPEC: 通过 catalog.yaml → research_path → SPEC.md 反�
   "upstream_factor_codes": ["<UPSTREAM_FC>"],
   "matrix_inputs": ["<matrix_name>"],
   "audit_status": "passed | below_anchor_overridden",
+  "validation_status": "strategy_validated | accepted_with_residual | ...",
+  "model_artifacts": {
+    "type": "torch_checkpoints | composite_factor",
+    "storage": "cache",
+    "cache_relative_path": "artifacts/checkpoints",
+    "registry": "artifacts/checkpoints/checkpoint_registry.json",
+    "years": [2017, 2018],
+    "seeds": [0, 1, 2]
+  },
   "updated_at": "<ISO datetime>"
 }
 ```
@@ -470,10 +489,11 @@ gateway cron (每日 21:00)
 | 2 | factor.py P11 合规 | import 通过 `quant_core.factor` / `quant_core.factor.base` 兼容入口 | grep 外部业务仓库字眼, 命中 raise |
 | 3 | MANIFEST 结构完整 | 必含 factor_code / origin / category / matrix_inputs / audit_status | jsonschema 校验 |
 | 4 | MANIFEST sha256 (可选) | 当前 MANIFEST 无 files 时跳过; 若声明 files 则校验 sha256 | 修正 MANIFEST |
-| 5 | incremental_ready | BaseFactor 范式或老环境变量范式 | 修 factor.py |
-| 6 | FactorDependencyGraph | 无自环 / 循环 / 输出冲突 | 修依赖声明 |
-| 7 | cache 第三层 | `{paths.cache.factor}/{style}/{factor_name}/` 存在并含必备产物 | 跑 factor_standard pipeline |
-| 8 | catalog.yaml 编目 | catalog.yaml 含本因子 entry | rebuild 链重建 |
+| 5 | model_artifacts (可选) | 若 MANIFEST 声明 torch_checkpoints, `.data/cache/factor/.../artifacts/checkpoints` 下 registry/seed/year 文件完整且路径全为 cache 相对路径 | 补齐/重建 checkpoints registry |
+| 6 | incremental_ready | BaseFactor 范式或老环境变量范式 | 修 factor.py |
+| 7 | FactorDependencyGraph | 无自环 / 循环 / 输出冲突 | 修依赖声明 |
+| 8 | cache 第三层 | `{paths.cache.factor}/{style}/{factor_name}/` 存在并含必备产物 | 跑 factor_standard pipeline |
+| 9 | catalog.yaml 编目 | catalog.yaml 含本因子 entry | rebuild 链重建 |
 
 ### §8.2 编目与派生 (catalog.yaml → registry.yaml)
 

@@ -214,18 +214,6 @@ const NodeDrawer: React.FC<Props> = ({ node, onClose, onOpenPreview, previewActi
         </span>
       }
       mask={false}
-      extra={
-        canPreview && onOpenPreview ? (
-          <Button
-            type={previewActive ? 'default' : 'primary'}
-            size="small"
-            icon={<LineChartOutlined />}
-            onClick={() => onOpenPreview(node)}
-          >
-            {previewActive ? '已开预览' : '数据预览'}
-          </Button>
-        ) : null
-      }
     >
       {/* 操作区 */}
       {canPreview && onOpenPreview && (

@@ -9,6 +9,8 @@ EXCHANGE_MAP = {"XSHG": "SH", "XSHE": "SZ"}
 
 def normalize_code(code: str) -> str:
     """000001.XSHE → 000001.SZ"""
+    if pd.isna(code):
+        return code
     if "." not in str(code):
         return code
     c, ex = str(code).rsplit(".", 1)
@@ -18,8 +20,16 @@ def normalize_code(code: str) -> str:
 def normalize_df(df: pd.DataFrame, code_col: str = "order_book_id") -> pd.DataFrame:
     """标准化 DataFrame 中的代码列。"""
     if code_col in df.columns:
-        df[code_col] = df[code_col].apply(normalize_code)
-        df = df.rename(columns={code_col: "secu_code"})
+        normalized = df[code_col].apply(normalize_code)
+        if "secu_code" in df.columns:
+            df["secu_code"] = df["secu_code"].where(df["secu_code"].notna(), normalized)
+            df["secu_code"] = df["secu_code"].apply(normalize_code)
+            df = df.drop(columns=[code_col])
+        else:
+            df[code_col] = normalized
+            df = df.rename(columns={code_col: "secu_code"})
+    elif "secu_code" in df.columns:
+        df["secu_code"] = df["secu_code"].apply(normalize_code)
     elif code_col in df.index.names:
         idx = df.index.get_level_values(code_col).map(normalize_code)
         df.index = df.index.set_levels(idx, level=code_col)
@@ -40,13 +50,22 @@ class RqStructurer:
     def __init__(self, code_col: str = "order_book_id"):
         self.code_col = code_col
 
-    def structure(self, df: pd.DataFrame | None) -> pd.DataFrame:
+    def structure(
+        self,
+        df: pd.DataFrame | None,
+        rename_columns: dict[str, str] | None = None,
+    ) -> pd.DataFrame:
         """标准化 API 返回的 DataFrame。"""
         if df is None or (hasattr(df, "empty") and df.empty):
             return pd.DataFrame()
 
         if df.index.names != [None]:
             df = df.reset_index()
+
+        if rename_columns:
+            pairs = {src: dst for src, dst in rename_columns.items() if src in df.columns and dst not in df.columns}
+            if pairs:
+                df = df.rename(columns=pairs)
 
         df = normalize_df(df, self.code_col)
         return df

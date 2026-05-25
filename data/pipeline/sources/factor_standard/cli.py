@@ -136,6 +136,10 @@ def main():
     p_plan = sub.add_parser("plan", help="查看单因子下一次 init/update 调度计划")
     p_plan.add_argument("factor_code")
 
+    p_plan_model = sub.add_parser("plan-model", help="查看/落地模型类因子的权重训练计划")
+    p_plan_model.add_argument("factor_code")
+    p_plan_model.add_argument("--write", action="store_true", help="把计划写入 cache artifacts/plans")
+
     sub.add_parser("plan-all", help="查看全部因子的拓扑分层调度计划")
 
     p_affected = sub.add_parser("affected-by-matrix", help="反查 matrix 更新影响哪些因子")
@@ -236,6 +240,17 @@ def main():
         print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
     elif args.cmd == "plan":
         result = pipeline.plan_update(args.factor_code).__dict__
+        print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
+    elif args.cmd == "plan-model":
+        spec = pipeline.plan_update(args.factor_code)
+        result = spec.model_plan or {
+            "factor_code": args.factor_code,
+            "status": "no_model_update_policy",
+            "reason": spec.reason,
+        }
+        if args.write and spec.model_plan:
+            path = pipeline.write_model_update_plan(args.factor_code, spec.model_plan)
+            result = {**result, "model_plan_path": str(path)}
         print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
     elif args.cmd == "plan-all":
         result = pipeline.plan_all()

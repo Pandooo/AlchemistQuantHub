@@ -5,7 +5,7 @@ factors:
   name: np_ttm_yoy
   style: growth
   standard_path: factor/standard/growth/np_ttm_yoy/v1
-  user: system
+  user: lty
   indicators:
   - score
   - ic
@@ -23,6 +23,7 @@ factors:
   schedule: 0 21 * * *
   origin: matrix_derived
   category: growth
+  validation_status: null
 - factor_code: OP_TTM_YOY
   name: op_ttm_yoy
   style: growth
@@ -45,6 +46,7 @@ factors:
   schedule: 0 21 * * *
   origin: matrix_derived
   category: growth
+  validation_status: null
 - factor_code: RECON_DELTA_ROE
   name: recon_delta_roe
   style: growth
@@ -79,6 +81,7 @@ factors:
   schedule: 0 21 * * *
   origin: research_replication
   category: growth
+  validation_status: null
 - factor_code: RECON_QUART_NP_YOY
   name: recon_quart_np_yoy
   style: growth
@@ -107,6 +110,7 @@ factors:
   schedule: 0 21 * * *
   origin: research_replication
   category: growth
+  validation_status: null
 - factor_code: ROE_TTM_YOY
   name: roe_ttm_yoy
   style: growth
@@ -129,6 +133,7 @@ factors:
   schedule: 0 21 * * *
   origin: matrix_derived
   category: growth
+  validation_status: null
 - factor_code: SINGLE_QTR_ROE_YOY_RATE
   name: single_qtr_roe_yoy_rate
   style: growth
@@ -163,6 +168,7 @@ factors:
   schedule: 0 21 * * *
   origin: research_replication
   category: growth
+  validation_status: null
 - factor_code: TURNOVER_1M
   name: turnover_1m
   style: liquidity
@@ -185,6 +191,7 @@ factors:
   schedule: 0 21 * * *
   origin: matrix_derived
   category: liquidity
+  validation_status: null
 - factor_code: TURNOVER_2M
   name: turnover_2m
   style: liquidity
@@ -207,6 +214,7 @@ factors:
   schedule: 0 21 * * *
   origin: matrix_derived
   category: liquidity
+  validation_status: null
 - factor_code: TURNOVER_MA20
   name: turnover_ma20
   style: liquidity
@@ -229,6 +237,7 @@ factors:
   schedule: 0 21 * * *
   origin: matrix_derived
   category: liquidity
+  validation_status: null
 - factor_code: MOMENTUM_1M
   name: momentum_1m
   style: momentum
@@ -251,6 +260,7 @@ factors:
   schedule: 0 21 * * *
   origin: matrix_derived
   category: momentum
+  validation_status: null
 - factor_code: MOMENTUM_TURNOVER
   name: momentum_turnover
   style: other
@@ -279,6 +289,639 @@ factors:
   schedule: 0 21 * * *
   origin: matrix_derived
   category: other
+  validation_status: null
+- factor_code: RNN_DAY_MULTI
+  name: rnn_day_multi
+  style: other
+  standard_path: factor/standard/other/rnn_day_multi/v1
+  user: panyue
+  indicators:
+  - score
+  - ic
+  - groups
+  matrix_inputs:
+  - field: ricequant_cn_eq_stock_quote_1d_open
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: ricequant_cn_eq_stock_quote_1d_high
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: ricequant_cn_eq_stock_quote_1d_low
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: ricequant_cn_eq_stock_quote_1d_close
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: ricequant_cn_eq_stock_quote_1d_volume
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: ricequant_cn_eq_stock_vwap_1d_vwap
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: ricequant_cn_eq_stock_quote_1d_adj_factor
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: ricequant_cn_eq_stock_valuation_1d_market_cap
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_industry_zx1_firstindustrycode
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: true
+    intraday_1min: false
+  upstream_factor_codes: []
+  cache_inputs: []
+  incremental_ready: true
+  schedule: 0 21 * * *
+  origin: research_replication
+  category: other
+  validation_status: accepted_with_residual
+  model_artifacts:
+    type: torch_checkpoints
+    registry: artifacts/checkpoints/checkpoint_registry.json
+    status: PASS
+    datasets:
+    - day
+    modes:
+    - multi
+    years:
+    - 2017
+    - 2018
+    - 2019
+    - 2020
+    - 2021
+    - 2022
+    - 2023
+    seeds:
+    - 0
+    - 1
+    - 2
+    expected_seed_count: 3
+    record_count: 21
+    file_count: 29
+    total_bytes: 5969582
+    source_round: factor/research/panyue/rnn_multifreq_factor/rounds/r1
+    storage: cache
+    cache_relative_path: artifacts/checkpoints
+    cache_dir: .data/cache/factor/other/rnn_day_multi
+- factor_code: RNN_DAY_UNI
+  name: rnn_day_uni
+  style: other
+  standard_path: factor/standard/other/rnn_day_uni/v1
+  user: panyue
+  indicators:
+  - score
+  - ic
+  - groups
+  matrix_inputs:
+  - field: ricequant_cn_eq_stock_quote_1d_open
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: ricequant_cn_eq_stock_quote_1d_high
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: ricequant_cn_eq_stock_quote_1d_low
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: ricequant_cn_eq_stock_quote_1d_close
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: ricequant_cn_eq_stock_quote_1d_volume
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: ricequant_cn_eq_stock_vwap_1d_vwap
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: ricequant_cn_eq_stock_quote_1d_adj_factor
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: ricequant_cn_eq_stock_valuation_1d_market_cap
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_industry_zx1_firstindustrycode
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: true
+    intraday_1min: false
+  upstream_factor_codes: []
+  cache_inputs: []
+  incremental_ready: true
+  schedule: 0 21 * * *
+  origin: research_replication
+  category: other
+  validation_status: accepted_with_residual
+  model_artifacts:
+    type: torch_checkpoints
+    registry: artifacts/checkpoints/checkpoint_registry.json
+    status: PASS
+    datasets:
+    - day
+    modes:
+    - uni
+    years:
+    - 2017
+    - 2018
+    - 2019
+    - 2020
+    - 2021
+    - 2022
+    - 2023
+    seeds:
+    - 0
+    - 1
+    - 2
+    expected_seed_count: 3
+    record_count: 21
+    file_count: 29
+    total_bytes: 5570544
+    source_round: factor/research/panyue/rnn_multifreq_factor/rounds/r1
+    storage: cache
+    cache_relative_path: artifacts/checkpoints
+    cache_dir: .data/cache/factor/other/rnn_day_uni
+- factor_code: RNN_MS_MULTI
+  name: rnn_ms_multi
+  style: other
+  standard_path: factor/standard/other/rnn_ms_multi/v1
+  user: panyue
+  indicators:
+  - score
+  - ic
+  - groups
+  matrix_inputs:
+  - field: manual_cn_eq_stock_ms_1d_ret_mean
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: manual_cn_eq_stock_ms_1d_ret_std
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: manual_cn_eq_stock_ms_1d_ret_skew
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: manual_cn_eq_stock_ms_1d_ret_kurt
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: manual_cn_eq_stock_ms_1d_intraday_ret
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: manual_cn_eq_stock_ms_1d_overnight_ret
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: manual_cn_eq_stock_ms_1d_high_low_range
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: manual_cn_eq_stock_ms_1d_upper_shadow
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: manual_cn_eq_stock_ms_1d_lower_shadow
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: manual_cn_eq_stock_ms_1d_body_pct
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: manual_cn_eq_stock_ms_1d_volume_mean
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: manual_cn_eq_stock_ms_1d_volume_std
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: manual_cn_eq_stock_ms_1d_volume_morning_pct
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: manual_cn_eq_stock_ms_1d_volume_close_pct
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: manual_cn_eq_stock_ms_1d_vwap_close_ratio
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: manual_cn_eq_stock_ms_1d_corr_ret_vol
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: manual_cn_eq_stock_ms_1d_corr_ret_dvol
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: manual_cn_eq_stock_ms_1d_up_vol_ratio
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: manual_cn_eq_stock_ms_1d_extreme_ret_sum
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: manual_cn_eq_stock_ms_1d_jump_count
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: manual_cn_eq_stock_ms_1d_sdvhhi
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: manual_cn_eq_stock_ms_1d_sdvvol
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: ricequant_cn_eq_stock_quote_1d_close
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: ricequant_cn_eq_stock_quote_1d_adj_factor
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: ricequant_cn_eq_stock_valuation_1d_market_cap
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_industry_zx1_firstindustrycode
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: true
+    intraday_1min: false
+  upstream_factor_codes: []
+  cache_inputs: []
+  incremental_ready: true
+  schedule: 0 21 * * *
+  origin: research_replication
+  category: other
+  validation_status: accepted_with_residual
+  model_artifacts:
+    type: torch_checkpoints
+    registry: artifacts/checkpoints/checkpoint_registry.json
+    status: PASS
+    datasets:
+    - ms
+    modes:
+    - multi
+    years:
+    - 2017
+    - 2018
+    - 2019
+    - 2020
+    - 2021
+    - 2022
+    - 2023
+    seeds:
+    - 0
+    - 1
+    - 2
+    expected_seed_count: 3
+    record_count: 21
+    file_count: 29
+    total_bytes: 6216772
+    source_round: factor/research/panyue/rnn_multifreq_factor/rounds/r1
+    storage: cache
+    cache_relative_path: artifacts/checkpoints
+    cache_dir: .data/cache/factor/other/rnn_ms_multi
+- factor_code: RNN_MS_UNI
+  name: rnn_ms_uni
+  style: other
+  standard_path: factor/standard/other/rnn_ms_uni/v1
+  user: panyue
+  indicators:
+  - score
+  - ic
+  - groups
+  matrix_inputs:
+  - field: manual_cn_eq_stock_ms_1d_ret_mean
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: manual_cn_eq_stock_ms_1d_ret_std
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: manual_cn_eq_stock_ms_1d_ret_skew
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: manual_cn_eq_stock_ms_1d_ret_kurt
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: manual_cn_eq_stock_ms_1d_intraday_ret
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: manual_cn_eq_stock_ms_1d_overnight_ret
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: manual_cn_eq_stock_ms_1d_high_low_range
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: manual_cn_eq_stock_ms_1d_upper_shadow
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: manual_cn_eq_stock_ms_1d_lower_shadow
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: manual_cn_eq_stock_ms_1d_body_pct
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: manual_cn_eq_stock_ms_1d_volume_mean
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: manual_cn_eq_stock_ms_1d_volume_std
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: manual_cn_eq_stock_ms_1d_volume_morning_pct
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: manual_cn_eq_stock_ms_1d_volume_close_pct
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: manual_cn_eq_stock_ms_1d_vwap_close_ratio
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: manual_cn_eq_stock_ms_1d_corr_ret_vol
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: manual_cn_eq_stock_ms_1d_corr_ret_dvol
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: manual_cn_eq_stock_ms_1d_up_vol_ratio
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: manual_cn_eq_stock_ms_1d_extreme_ret_sum
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: manual_cn_eq_stock_ms_1d_jump_count
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: manual_cn_eq_stock_ms_1d_sdvhhi
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: manual_cn_eq_stock_ms_1d_sdvvol
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: ricequant_cn_eq_stock_quote_1d_close
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: ricequant_cn_eq_stock_quote_1d_adj_factor
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: ricequant_cn_eq_stock_valuation_1d_market_cap
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_industry_zx1_firstindustrycode
+    window: 1700
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: true
+    intraday_1min: false
+  upstream_factor_codes: []
+  cache_inputs: []
+  incremental_ready: true
+  schedule: 0 21 * * *
+  origin: research_replication
+  category: other
+  validation_status: accepted_with_residual
+  model_artifacts:
+    type: torch_checkpoints
+    registry: artifacts/checkpoints/checkpoint_registry.json
+    status: PASS
+    datasets:
+    - ms
+    modes:
+    - uni
+    years:
+    - 2017
+    - 2018
+    - 2019
+    - 2020
+    - 2021
+    - 2022
+    - 2023
+    seeds:
+    - 0
+    - 1
+    - 2
+    expected_seed_count: 3
+    record_count: 21
+    file_count: 29
+    total_bytes: 5819079
+    source_round: factor/research/panyue/rnn_multifreq_factor/rounds/r1
+    storage: cache
+    cache_relative_path: artifacts/checkpoints
+    cache_dir: .data/cache/factor/other/rnn_ms_uni
+- factor_code: RNN_MULTIFREQ_AVG
+  name: rnn_multifreq_avg
+  style: other
+  standard_path: factor/standard/other/rnn_multifreq_avg/v1
+  user: panyue
+  indicators:
+  - score
+  - ic
+  - groups
+  matrix_inputs: []
+  upstream_factor_codes:
+  - RNN_DAY_UNI
+  - RNN_DAY_MULTI
+  - RNN_MS_UNI
+  - RNN_MS_MULTI
+  cache_inputs: []
+  incremental_ready: true
+  schedule: 0 21 * * *
+  origin: research_replication
+  category: other
+  validation_status: accepted_with_residual
+  model_artifacts:
+    type: composite_factor
+    requires_upstream_model_artifacts: true
+    upstream_factor_codes:
+    - RNN_DAY_UNI
+    - RNN_DAY_MULTI
+    - RNN_MS_UNI
+    - RNN_MS_MULTI
+    source_round: factor/research/panyue/rnn_multifreq_factor/rounds/r1
+    storage: cache
+    cache_relative_path: null
 - factor_code: GPM_TTM
   name: gpm_ttm
   style: profit
@@ -301,6 +944,7 @@ factors:
   schedule: 0 21 * * *
   origin: matrix_derived
   category: profit
+  validation_status: null
 - factor_code: NPM_TTM
   name: npm_ttm
   style: profit
@@ -323,6 +967,7 @@ factors:
   schedule: 0 21 * * *
   origin: matrix_derived
   category: profit
+  validation_status: null
 - factor_code: QUALITY_SCORE
   name: quality_score
   style: profit
@@ -357,6 +1002,7 @@ factors:
   schedule: 0 21 * * *
   origin: matrix_derived
   category: profit
+  validation_status: null
 - factor_code: RECON_QUART_ROE
   name: recon_quart_roe
   style: profit
@@ -391,6 +1037,7 @@ factors:
   schedule: 0 21 * * *
   origin: research_replication
   category: profit
+  validation_status: null
 - factor_code: ROA_TTM
   name: roa_ttm
   style: profit
@@ -413,6 +1060,7 @@ factors:
   schedule: 0 21 * * *
   origin: matrix_derived
   category: profit
+  validation_status: null
 - factor_code: ROE_TTM
   name: roe_ttm
   style: profit
@@ -435,6 +1083,7 @@ factors:
   schedule: 0 21 * * *
   origin: matrix_derived
   category: profit
+  validation_status: null
 - factor_code: BP_MRQ
   name: bp_mrq
   style: value
@@ -457,6 +1106,7 @@ factors:
   schedule: 0 21 * * *
   origin: matrix_derived
   category: value
+  validation_status: null
 - factor_code: DIVIDEND_RATE
   name: dividend_rate
   style: value
@@ -479,6 +1129,7 @@ factors:
   schedule: 0 21 * * *
   origin: matrix_derived
   category: value
+  validation_status: null
 - factor_code: EP_TTM
   name: ep_ttm
   style: value
@@ -501,6 +1152,7 @@ factors:
   schedule: 0 21 * * *
   origin: matrix_derived
   category: value
+  validation_status: null
 - factor_code: EXPECTED_DIVIDEND_YIELD
   name: expected_dividend_yield
   style: value
@@ -553,6 +1205,7 @@ factors:
   schedule: 0 21 * * *
   origin: research_replication
   category: value
+  validation_status: null
 - factor_code: KLINE_CSP_PROXY
   name: kline_csp_proxy
   style: value
@@ -611,6 +1264,7 @@ factors:
   schedule: 0 21 * * *
   origin: matrix_derived
   category: value
+  validation_status: null
 - factor_code: OVERNIGHT_CORR_COMBINED
   name: overnight_corr_combined
   style: value
@@ -645,6 +1299,7 @@ factors:
   schedule: 0 21 * * *
   origin: matrix_derived
   category: value
+  validation_status: null
 - factor_code: QUALITY_VALUE_BLEND
   name: quality_value_blend
   style: value
@@ -679,6 +1334,7 @@ factors:
   schedule: 0 21 * * *
   origin: matrix_derived
   category: value
+  validation_status: null
 - factor_code: RECON_BP
   name: recon_bp
   style: value
@@ -707,6 +1363,7 @@ factors:
   schedule: 0 21 * * *
   origin: research_replication
   category: value
+  validation_status: null
 - factor_code: RECON_CASH_VAL
   name: recon_cash_val
   style: value
@@ -735,6 +1392,7 @@ factors:
   schedule: 0 21 * * *
   origin: research_replication
   category: value
+  validation_status: null
 - factor_code: RECON_CON_EP
   name: recon_con_ep
   style: value
@@ -769,6 +1427,7 @@ factors:
   schedule: 0 21 * * *
   origin: research_replication
   category: value
+  validation_status: null
 - factor_code: RECON_DIV_YIELD_TTM
   name: recon_div_yield_ttm
   style: value
@@ -797,6 +1456,7 @@ factors:
   schedule: 0 21 * * *
   origin: research_replication
   category: value
+  validation_status: null
 - factor_code: RECON_EPTTM
   name: recon_epttm
   style: value
@@ -825,6 +1485,7 @@ factors:
   schedule: 0 21 * * *
   origin: research_replication
   category: value
+  validation_status: null
 - factor_code: RECON_EPTTM_ZSCORE
   name: recon_epttm_zscore
   style: value
@@ -842,6 +1503,7 @@ factors:
   schedule: 0 21 * * *
   origin: research_replication
   category: value
+  validation_status: null
 - factor_code: RECON_PB_ROE
   name: recon_pb_roe
   style: value
@@ -860,6 +1522,7 @@ factors:
   schedule: 0 21 * * *
   origin: research_replication
   category: value
+  validation_status: null
 - factor_code: RECON_QUART_CFP
   name: recon_quart_cfp
   style: value
@@ -888,6 +1551,7 @@ factors:
   schedule: 0 21 * * *
   origin: research_replication
   category: value
+  validation_status: null
 - factor_code: RECON_QUART_EP
   name: recon_quart_ep
   style: value
@@ -916,6 +1580,7 @@ factors:
   schedule: 0 21 * * *
   origin: research_replication
   category: value
+  validation_status: null
 - factor_code: RECON_QUART_SP
   name: recon_quart_sp
   style: value
@@ -944,6 +1609,7 @@ factors:
   schedule: 0 21 * * *
   origin: research_replication
   category: value
+  validation_status: null
 - factor_code: VALUE_BLEND
   name: value_blend
   style: value
@@ -978,6 +1644,7 @@ factors:
   schedule: 0 21 * * *
   origin: matrix_derived
   category: value
+  validation_status: null
 - factor_code: VOL_1Y_STD
   name: vol_1y_std
   style: volatility
@@ -1006,3 +1673,4 @@ factors:
   schedule: 0 21 * * *
   origin: research_replication
   category: volatility
+  validation_status: null

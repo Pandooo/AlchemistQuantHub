@@ -12,10 +12,10 @@
   5. groups_{h}d_group_navs.parquet + group_returns + long_short_nav + long_short_returns (each horizon)
   6. factor_quick_check.json (8 字段)
   7. FACTOR_REPORT.md
-  8. charts/cumulative_ic.png
-  9. charts/groups_nav.png
-  10. charts/long_short_nav.png
-  11. charts/annual_heatmap.png + factor_distribution.png + coverage_series.png
+  8. AAQ 对齐 charts/long_nav.png + short_nav.png + long_short_nav.png
+  9. AAQ 对齐 charts/funnel.png + annual_table_actual.png + annual_table_diff.png + annual_heatmap.png
+  10. 因子诊断 charts/cumulative_ic.png + groups_nav.png + groups_cum.png
+  11. legacy 兼容 charts/long_benchmark_excess_nav.png + group_return_bar.png + factor_distribution.png + coverage_series.png
 
 每个 horizon 独立校验. horizon 必须由调用方按报告/SPEC 显式传入.
 
@@ -58,12 +58,18 @@ REQUIRED_OTHER_FILES = (
 )
 
 REQUIRED_CHARTS = (
+    "charts/long_nav.png",
+    "charts/short_nav.png",
+    "charts/long_short_nav.png",
+    "charts/funnel.png",
+    "charts/annual_table_actual.png",
+    "charts/annual_table_diff.png",
+    "charts/annual_heatmap.png",
     "charts/cumulative_ic.png",
     "charts/groups_nav.png",
-    "charts/long_short_nav.png",
+    "charts/groups_cum.png",
     "charts/long_benchmark_excess_nav.png",
     "charts/group_return_bar.png",
-    "charts/annual_heatmap.png",
     "charts/factor_distribution.png",
     "charts/coverage_series.png",
 )
