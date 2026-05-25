@@ -104,6 +104,21 @@ grep -rE "^import (torch|cupy|tensorflow|jax|mlx)|^from (torch|cupy|tensorflow|j
 - 若用户要求"只跑后面 3 个因子 / 做完当前暂停", run 脚本必须支持任务队列和 pause-after-current, 不靠人工猜进度。
 - 模型类因子回迁前必须运行 [[agent/skills/factor/backtest/scripts/register_checkpoints.py|register_checkpoints.py]] `<checkpoint_root> --expected-seeds <N>`, 生成权重清单；缺 seed/year 时不能假装训练完成。
 
+### 3.4 standard 模型因子训练计划入口
+
+standard 模型因子不再由 `factor_standard update` 隐式冷启动训练。上云前必须先生成模型更新计划:
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 .venv/bin/python3 -m data.pipeline.sources.factor_standard.cli plan-model {FACTOR_CODE} --write
+```
+
+判定:
+- `status=ready_to_infer`: 不需要 Featurize, 直接跑 `factor_standard update {FACTOR_CODE}`。
+- `status=requires_training`: 读取 `model_plan_path`, 打包对应 standard factor 的 `train.py`、matrix、cache artifacts, 在远端执行 `train.py --plan <plan.json>`。
+- `status=blocked`: 不上云, 先修 MANIFEST/model_update_policy/checkpoint_registry。
+
+训练回收后必须把 checkpoint、year manifest、`checkpoint_registry.json`、logs/status 回收到 `.data/cache/factor/<style>/<factor>/artifacts/`, 再跑 `factor_standard update {FACTOR_CODE}` 生产 score。
+
 ## §4 两阶段模型: 离线准备 → 在线执行
 
 ```
