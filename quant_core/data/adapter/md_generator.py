@@ -18,6 +18,17 @@ from pathlib import Path
 from typing import Any
 
 
+def _raw_path_wikilink(raw_path: str) -> str:
+    """Render .data/raw path as an Obsidian wiki-link when possible."""
+    text = (raw_path or "").strip()
+    m = re.match(r"\.data/raw/([^/]+)/(.+?)/?$", text)
+    if not m:
+        return text
+    src_name, ds_path = m.group(1), m.group(2).strip("/")
+    label = ds_path.split("/")[-1] if ds_path else src_name
+    return f"[[raw/{src_name}/{ds_path}/README|{label}]]"
+
+
 @dataclass
 class SourceInfo:
     matrix_source: str  # 数据源 + 接口/表名
@@ -109,7 +120,7 @@ class MatrixMd:
         s += f"- 当前版本: {si.version} (更新原因: {si.update_reason})\n\n"
 
         s += "## 2. raw 使用描述\n"
-        s += f"- 来源 raw: {ru.raw_path}\n"
+        s += f"- 来源 raw: {_raw_path_wikilink(ru.raw_path)}\n"
         s += f"- raw 字段: {', '.join(ru.raw_fields)}\n"
         s += f"- 提取片段: {ru.extract_snippet or '(无)'}\n\n"
 

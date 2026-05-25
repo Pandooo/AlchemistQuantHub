@@ -289,11 +289,14 @@ datasets:
     mode: A
     api: get_price
     api_kwargs: {frequency: "1d", adjust_type: "none", expect_df: true}
+    start_year: 1990   # OHLCV 起点扩到 1990, 与 adj_factor 对齐 (避免 HISTORY_WINDOW≥3000 的窗口越界)
     batch_size: 200
   cn_cs_adj_factor:
     mode: A
     api: get_ex_factor
+    start_year: 1990
     batch_size: 500
+    rename_columns: {ex_date: date}
   # ══════════════════════════════════════════════════════════════
   # 财务数据集群: cn_cs_fin/{bs,is,cf}/ALL/
   # ══════════════════════════════════════════════════════════════
@@ -799,6 +802,7 @@ datasets:
       - market_cap
       - a_share_market_val
       - dividend_yield_ttm
+    start_year: 1990   # 同 quote_1d 对齐; 米筐 get_factor 实际可能受财报起点限制 (~2007), pipeline 会自动截断
     batch_size: 200
   cn_cs_factor_profitability_1d:
     mode: A
@@ -814,6 +818,7 @@ datasets:
       - inc_net_profit_ttm
       - inc_total_revenue_annual
       - inc_net_profit_annual
+    start_year: 1990   # 同上 (财报派生因子)
     batch_size: 200
   cn_cs_factor_technical_1d:
     mode: A
@@ -836,6 +841,7 @@ datasets:
       - DAVOL5
       - DAVOL10
       - DAVOL20
+    start_year: 1990   # 纯价格派生 → 应可与 quote_1d 同起点 2000
     batch_size: 200
   cn_cs_shares_1d:
     mode: A
@@ -843,6 +849,7 @@ datasets:
     api_kwargs:
       fields: [total, circulation_a, free_circulation]
       expect_df: true
+    start_year: 1990   # 股本数据, 米筐 get_shares 应可到 2000
     batch_size: 300
   cn_cs_dividend:
     mode: D
@@ -853,6 +860,7 @@ datasets:
   cn_cs_suspended_1d:
     mode: C
     api: is_suspended
+    start_year: 1990   # 停牌标记, 米筐 is_suspended 应可到 2000
     batch_size: 300
     dedup_keys: [secu_code, date]
   cn_cs_st:
@@ -866,6 +874,7 @@ datasets:
     api_kwargs:
       fields: [today, week, month, year]
       expect_df: true
+    start_year: 1990   # 与 quote_1d/adj_factor 对齐, 米筐实际下限 2000-01-04
     batch_size: 300
   cn_cs_industry:
     mode: B
@@ -1003,7 +1012,7 @@ datasets:
   cn_cs_vwap_1d:
     mode: A
     api: get_vwap
-    start_year: 2010
+    start_year: 2000
     batch_size: 100
   cn_cs_connect_holding:
     mode: A

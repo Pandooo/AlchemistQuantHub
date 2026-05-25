@@ -512,15 +512,15 @@ def _render_report(qc: dict, sanity_md: str, factor_dir: Path, horizons: tuple[i
         f"## §1 核心指标 (h={h_main}d)",
         "",
         "| 指标 | 值 |", "|---|---|",
-        f"| IC 均值 | {ic_main:+.4f} |",
-        f"| 年化 IC_IR | {icir_main:+.4f} |",
-        f"| 多空总收益 | {s['long_short_total_return']:+.4f} |",
-        f"| 多空年化 | {s['long_short_annualized_return']:+.4f} |",
-        f"| 多空 Sharpe | {s['long_short_sharpe']:+.4f} |",
-        f"| 多空最大回撤 | {s['long_short_max_drawdown']:.4f} |",
-        f"| 多空 Calmar | {s['long_short_calmar']:+.4f} |",
-        f"| 多头年化超额 | {s['long_annualized_excess']:+.4f} |",
-        f"| 覆盖率 | {s['coverage']:.4f} |",
+        f"| IC 均值 | {_fmt_report(ic_main)} |",
+        f"| 年化 IC_IR | {_fmt_report(icir_main)} |",
+        f"| 多空总收益 | {_fmt_report(s.get('long_short_total_return'))} |",
+        f"| 多空年化 | {_fmt_report(s.get('long_short_annualized_return'))} |",
+        f"| 多空 Sharpe | {_fmt_report(s.get('long_short_sharpe'))} |",
+        f"| 多空最大回撤 | {_fmt_report(s.get('long_short_max_drawdown'), signed=False)} |",
+        f"| 多空 Calmar | {_fmt_report(s.get('long_short_calmar'))} |",
+        f"| 多头年化超额 | {_fmt_report(s.get('long_annualized_excess'))} |",
+        f"| 覆盖率 | {_fmt_report(s.get('coverage'), signed=False)} |",
         "",
         "## §2 各 horizon IC",
         "",
@@ -530,14 +530,14 @@ def _render_report(qc: dict, sanity_md: str, factor_dir: Path, horizons: tuple[i
         mean = s["avg_window_ic"].get(f"{h}d", float("nan"))
         ir = s["icir_window"].get(f"{h}d", float("nan"))
         ann = s["annualized_icir"].get(f"{h}d", float("nan"))
-        lines.append(f"| {h} | {mean:+.4f} | {ir:+.4f} | {ann:+.4f} |")
+        lines.append(f"| {h} | {_fmt_report(mean)} | {_fmt_report(ir)} | {_fmt_report(ann)} |")
     lines += [
         "", "## §3 分组单调性", "",
         "| h | monotonicity |", "|---|---|",
     ]
     for h in horizons:
         m = qc["statistics"]["monotonicity"].get(f"{h}d", float("nan"))
-        lines.append(f"| {h} | {m:+.4f} |")
+        lines.append(f"| {h} | {_fmt_report(m)} |")
     leak_status = qc.get("checks", {}).get("leakage_audit_status", "unknown")
     leak_findings = qc.get("checks", {}).get("leakage_findings", [])
     lines += [
@@ -1022,14 +1022,14 @@ def _run_phase_b_strategies(  # 当前串行; 策略数 > 5 时考虑 ProcessPoo
     return phase, rows
 
 
-def _fmt_report(value) -> str:
+def _fmt_report(value, *, signed: bool = True) -> str:
     try:
         f = float(value)
     except (TypeError, ValueError):
         return "-"
-    if np.isnan(f):
+    if np.isnan(f) or np.isinf(f):
         return "-"
-    return f"{f:+.4f}"
+    return f"{f:+.4f}" if signed else f"{f:.4f}"
 
 
 def _render_round_report(

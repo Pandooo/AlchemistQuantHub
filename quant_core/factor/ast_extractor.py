@@ -71,7 +71,11 @@ def extract_single_factor_class(
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             imports.append(node)
         elif isinstance(node, ast.ClassDef):
-            class_defs.append(node)
+            if _find_factor_code(node):
+                class_defs.append(node)
+            else:
+                top_level_defs.append(node)
+                top_level_names[node.name] = node
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             top_level_defs.append(node)
             top_level_names[node.name] = node
@@ -80,6 +84,10 @@ def extract_single_factor_class(
             for target in node.targets:
                 if isinstance(target, ast.Name):
                     top_level_names[target.id] = node
+        elif isinstance(node, ast.AnnAssign):
+            top_level_defs.append(node)
+            if isinstance(node.target, ast.Name):
+                top_level_names[node.target.id] = node
 
     target_class: ast.ClassDef | None = None
     for cls in class_defs:

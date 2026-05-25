@@ -310,7 +310,12 @@ def register_factor_to_pipeline(
         "schedule": schedule if incremental_ready else None,
         "origin": manifest.get("origin") or tags.get("origin"),
         "category": category,
+        "validation_status": manifest.get("validation_status"),
     }
+    if manifest.get("model_artifacts"):
+        entry["model_artifacts"] = manifest["model_artifacts"]
+    if manifest.get("model_update_policy"):
+        entry["model_update_policy"] = manifest["model_update_policy"]
     if dep_spec["warnings"]:
         entry["dependency_warnings"] = dep_spec["warnings"]
 

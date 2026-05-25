@@ -24,6 +24,7 @@ import json
 import logging
 import os
 import sys
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime
 from fnmatch import fnmatch
@@ -84,6 +85,7 @@ class FactorRunSpec:
     merge_cache: bool = False
     force: bool = False
     reason: str = ""
+    model_plan: dict | None = None
 
 
 def _safe_json(o):
@@ -137,6 +139,69 @@ class FactorStandardPipeline:
         category = entry.get("style") or entry.get("category") or "other"
         name = str(entry.get("factor_code") or entry.get("name") or "").lower()
         return self.cache_root / category / name
+
+    def _model_artifact_env_for(self, entry: dict, *, model_plan: dict | None = None) -> dict[str, str]:
+        """把 cache 侧模型资产投影成因子运行环境变量."""
+        payload = entry.get("model_artifacts") or {}
+        if payload.get("type") != "torch_checkpoints":
+            return {}
+        if (payload.get("storage") or "package") != "cache":
+            return {}
+        rel = payload.get("cache_relative_path") or "artifacts/checkpoints"
+        checkpoint_dir = self._cache_dir_for(entry) / rel
+        env = {
+            "AQH_MODEL_ARTIFACT_DIR": str(checkpoint_dir.parent),
+            "AQH_RNN_CHECKPOINT_DIR": str(checkpoint_dir),
+            "AQH_RNN_REQUIRE_CHECKPOINTS": "1",
+            "AQH_RNN_RUNTIME_DIR": str(checkpoint_dir.parent / "logs"),
+        }
+        aliases = (model_plan or {}).get("model_year_aliases") or []
+        if aliases:
+            env["AQH_MODEL_YEAR_ALIAS"] = json.dumps(aliases, ensure_ascii=False)
+        return env
+
+    def _plan_model_update_for(self, entry: dict, start: str, end: str) -> dict | None:
+        """生成模型类因子的权重/训练调度计划."""
+        if not start or not end:
+            return None
+        from quant_core.runtime import plan_model_update
+
+        plan = plan_model_update(
+            factor_code=str(entry.get("factor_code") or ""),
+            entry=entry,
+            cache_dir=self._cache_dir_for(entry),
+            start=start,
+            end=end,
+        )
+        return plan.to_dict() if plan is not None else None
+
+    def write_model_update_plan(self, factor_code: str, plan: dict) -> Path:
+        """把模型调度计划落到 cache artifacts/plans, 供 Featurize/gateway 消费."""
+        entry = self._find_entry(factor_code)
+        if entry is None:
+            raise KeyError(f"factor_code={factor_code!r} 不在 registry.yaml")
+        plans_dir = self._cache_dir_for(entry) / "artifacts" / "plans"
+        plans_dir.mkdir(parents=True, exist_ok=True)
+        ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+        path = plans_dir / f"model_update_plan_{ts}.json"
+        path.write_text(json.dumps(plan, ensure_ascii=False, indent=2, default=_safe_json), encoding="utf-8")
+        return path
+
+    @contextmanager
+    def _temporary_env(self, updates: dict[str, str]):
+        if not updates:
+            yield
+            return
+        old = {key: os.environ.get(key) for key in updates}
+        os.environ.update(updates)
+        try:
+            yield
+        finally:
+            for key, value in old.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
 
     # ----- 跨因子 DAG 检测 -----
 
@@ -497,6 +562,16 @@ class FactorStandardPipeline:
         if not registry_file.exists():
             classes = self._load_standard_classes(entry)
             start, end = self._resolve_matrix_time_range(classes[0]) if classes else ("", "")
+            model_plan = self._plan_model_update_for(entry, start, end)
+            if model_plan and model_plan.get("status") in {"requires_training", "blocked"}:
+                return FactorRunSpec(
+                    factor_code,
+                    str(model_plan.get("status")),
+                    start,
+                    end,
+                    reason=f"model artifacts {model_plan.get('status')}",
+                    model_plan=model_plan,
+                )
             return FactorRunSpec(
                 factor_code,
                 "init",
@@ -505,6 +580,7 @@ class FactorStandardPipeline:
                 force=False,
                 merge_cache=False,
                 reason="cache registry missing",
+                model_plan=model_plan,
             )
 
         cache_reg = json.loads(registry_file.read_text(encoding="utf-8"))
@@ -512,7 +588,17 @@ class FactorStandardPipeline:
         if not last_date:
             classes = self._load_standard_classes(entry)
             start, end = self._resolve_matrix_time_range(classes[0]) if classes else ("", "")
-            return FactorRunSpec(factor_code, "init", start, end, reason="cache last_date missing")
+            model_plan = self._plan_model_update_for(entry, start, end)
+            if model_plan and model_plan.get("status") in {"requires_training", "blocked"}:
+                return FactorRunSpec(
+                    factor_code,
+                    str(model_plan.get("status")),
+                    start,
+                    end,
+                    reason=f"model artifacts {model_plan.get('status')}",
+                    model_plan=model_plan,
+                )
+            return FactorRunSpec(factor_code, "init", start, end, reason="cache last_date missing", model_plan=model_plan)
 
         classes = self._load_standard_classes(entry)
         _, dependency_end = self._resolve_matrix_time_range(classes[0]) if classes else ("", "")
@@ -527,6 +613,16 @@ class FactorStandardPipeline:
                 dependency_end,
                 reason=f"cache 已最新 ({last_date} >= dependency_end {dependency_end})",
             )
+        model_plan = self._plan_model_update_for(entry, start, dependency_end)
+        if model_plan and model_plan.get("status") in {"requires_training", "blocked"}:
+            return FactorRunSpec(
+                factor_code,
+                str(model_plan.get("status")),
+                start,
+                dependency_end,
+                reason=f"model artifacts {model_plan.get('status')}",
+                model_plan=model_plan,
+            )
         return FactorRunSpec(
             factor_code,
             "update",
@@ -535,6 +631,7 @@ class FactorStandardPipeline:
             force=True,
             merge_cache=True,
             reason=f"cache {last_date} → dependency {dependency_end}",
+            model_plan=model_plan,
         )
 
     def init_factor(
@@ -546,6 +643,7 @@ class FactorStandardPipeline:
         force: bool = False,
         merge: bool = False,
         time_strategy: str = "latest",
+        model_plan: dict | None = None,
     ) -> dict:
         """首次初始化标准因子 cache 第三层.
 
@@ -586,66 +684,68 @@ class FactorStandardPipeline:
         from quant_core.factor import FactorRunner, load_factor_classes
         from quant_core.factor.runner import make_loader
 
-        classes = load_factor_classes(str(factor_py))
-        _emit_progress("init_factor:classes_loaded",
-                       f"加载 {len(classes)} 个 Factor 类", payload={"count": len(classes)})
-        runner = FactorRunner()
-        # ★ standard 模式 loader: 自动识别 factor_code (从 standard catalog) vs matrix 名
-        # 避免 default loader 把 factor_code 当 matrix 名导致 FileNotFoundError
-        loader = make_loader(stage="standard")
-        cache_dir.mkdir(parents=True, exist_ok=True)
+        artifact_env = self._model_artifact_env_for(entry, model_plan=model_plan)
+        with self._temporary_env(artifact_env):
+            classes = load_factor_classes(str(factor_py))
+            _emit_progress("init_factor:classes_loaded",
+                           f"加载 {len(classes)} 个 Factor 类", payload={"count": len(classes)})
+            runner = FactorRunner()
+            # ★ standard 模式 loader: 自动识别 factor_code (从 standard catalog) vs matrix 名
+            # 避免 default loader 把 factor_code 当 matrix 名导致 FileNotFoundError
+            loader = make_loader(stage="standard")
+            cache_dir.mkdir(parents=True, exist_ok=True)
 
-        all_results = {}
-        run_starts: list[str] = []
-        run_ends: list[str] = []
-        for cls in classes:
-            # ★ 2026-05-12: time_strategy 解析 — 突破研报窗口跑 matrix 全量
-            run_start, run_end = start or "", end or ""
-            if not (run_start and run_end):
-                if time_strategy == "latest":
-                    auto_start, auto_end = self._resolve_matrix_time_range(cls)
-                    run_start = run_start or auto_start
-                    run_end = run_end or auto_end
-                    logger.info(
-                        f"[init_factor] {cls.factor_code} time_strategy=latest → "
-                        f"matrix 公共区间 {run_start} ~ {run_end}"
-                    )
-                # time_strategy == "spec" 走下面 spec_md_path fallback
-            logger.info(f"[init_factor] 跑 {cls.factor_code} ({cls.__name__}) — {run_start} ~ {run_end}")
-            _emit_progress("init_factor:class_start",
-                           f"跑 {cls.factor_code} ({run_start} ~ {run_end})",
-                           payload={"class": cls.__name__, "factor_code": cls.factor_code,
-                                    "start": str(run_start), "end": str(run_end)})
-            result = runner.run(
-                factor=cls,
-                start=run_start,
-                end=run_end,
-                horizons=_DEFAULT_HORIZONS,
-                n_groups=_DEFAULT_N_GROUPS,
-                save_cache=False,  # 自己落 cache 第三层, 不走 runner 内部 cache
-                spec_md_path=(
-                    str(spec_md) if (time_strategy == "spec" and spec_md.exists()) else None
-                ),
-                data_loader=loader,  # ★ 注入 standard 模式 loader (识别 factor_code 跨依赖)
-            )
-            if run_start:
-                run_starts.append(str(run_start))
-            if run_end:
-                run_ends.append(str(run_end))
-            cls_cache_dir = cache_dir if len(classes) == 1 else cache_dir / cls.factor_code
-            cls_cache_dir.mkdir(parents=True, exist_ok=True)
-            self._write_cache_artifacts(result, cls_cache_dir, cls, entry, merge=merge)
-            _emit_progress("init_factor:class_done",
-                           f"{cls.factor_code} 完成 (shape={list(result.factor_values.shape)})",
-                           payload={"factor_code": cls.factor_code,
-                                    "shape": list(result.factor_values.shape)})
-            all_results[cls.factor_code] = {
-                "shape": list(result.factor_values.shape),
-                "ic": {h: float(result.ic.get(h, {}).get("ic_mean") or float("nan"))
-                       for h in _DEFAULT_HORIZONS},
-                "monotonicity": {h: float(result.groups.get(h, {}).get("monotonicity") or float("nan"))
-                                 for h in _DEFAULT_HORIZONS},
-            }
+            all_results = {}
+            run_starts: list[str] = []
+            run_ends: list[str] = []
+            for cls in classes:
+                # ★ 2026-05-12: time_strategy 解析 — 突破研报窗口跑 matrix 全量
+                run_start, run_end = start or "", end or ""
+                if not (run_start and run_end):
+                    if time_strategy == "latest":
+                        auto_start, auto_end = self._resolve_matrix_time_range(cls)
+                        run_start = run_start or auto_start
+                        run_end = run_end or auto_end
+                        logger.info(
+                            f"[init_factor] {cls.factor_code} time_strategy=latest → "
+                            f"matrix 公共区间 {run_start} ~ {run_end}"
+                        )
+                    # time_strategy == "spec" 走下面 spec_md_path fallback
+                logger.info(f"[init_factor] 跑 {cls.factor_code} ({cls.__name__}) — {run_start} ~ {run_end}")
+                _emit_progress("init_factor:class_start",
+                               f"跑 {cls.factor_code} ({run_start} ~ {run_end})",
+                               payload={"class": cls.__name__, "factor_code": cls.factor_code,
+                                        "start": str(run_start), "end": str(run_end)})
+                result = runner.run(
+                    factor=cls,
+                    start=run_start,
+                    end=run_end,
+                    horizons=_DEFAULT_HORIZONS,
+                    n_groups=_DEFAULT_N_GROUPS,
+                    save_cache=False,  # 自己落 cache 第三层, 不走 runner 内部 cache
+                    spec_md_path=(
+                        str(spec_md) if (time_strategy == "spec" and spec_md.exists()) else None
+                    ),
+                    data_loader=loader,  # ★ 注入 standard 模式 loader (识别 factor_code 跨依赖)
+                )
+                if run_start:
+                    run_starts.append(str(run_start))
+                if run_end:
+                    run_ends.append(str(run_end))
+                cls_cache_dir = cache_dir if len(classes) == 1 else cache_dir / cls.factor_code
+                cls_cache_dir.mkdir(parents=True, exist_ok=True)
+                self._write_cache_artifacts(result, cls_cache_dir, cls, entry, merge=merge)
+                _emit_progress("init_factor:class_done",
+                               f"{cls.factor_code} 完成 (shape={list(result.factor_values.shape)})",
+                               payload={"factor_code": cls.factor_code,
+                                        "shape": list(result.factor_values.shape)})
+                all_results[cls.factor_code] = {
+                    "shape": list(result.factor_values.shape),
+                    "ic": {h: float(result.ic.get(h, {}).get("ic_mean") or float("nan"))
+                           for h in _DEFAULT_HORIZONS},
+                    "monotonicity": {h: float(result.groups.get(h, {}).get("monotonicity") or float("nan"))
+                                     for h in _DEFAULT_HORIZONS},
+                }
 
         # 写 cache 顶层 _registry.json (cache 边界 + lineage)
         self._write_cache_registry(
@@ -665,9 +765,18 @@ class FactorStandardPipeline:
         spec = self.plan_update(factor_code)
         if spec.mode == "skip":
             return {"status": "skipped", "reason": spec.reason, "run_spec": spec.__dict__}
+        if spec.mode in {"requires_training", "blocked"}:
+            plan_path = self.write_model_update_plan(factor_code, spec.model_plan or {})
+            return {
+                "status": spec.mode,
+                "reason": spec.reason,
+                "run_spec": spec.__dict__,
+                "model_plan_path": str(plan_path),
+                "model_plan": spec.model_plan,
+            }
         if spec.mode == "init":
             logger.warning(f"[update_factor] {factor_code} 未初始化, 走 init_factor")
-            return self.init_factor(factor_code, start=spec.start, end=spec.end)
+            return self.init_factor(factor_code, start=spec.start, end=spec.end, model_plan=spec.model_plan)
         if spec.mode != "update":
             return {"status": "failed", "error": spec.reason or f"无法规划 {factor_code} 增量"}
 
@@ -678,6 +787,7 @@ class FactorStandardPipeline:
             end=spec.end,
             force=spec.force,
             merge=spec.merge_cache,
+            model_plan=spec.model_plan,
         )
         result["run_spec"] = spec.__dict__
         return result
@@ -924,6 +1034,10 @@ class FactorStandardPipeline:
         stale = own_stale or bool(upstream_blockers)
         if status.get("status") in {"not_initialized", "partial"}:
             next_action = "init"
+        elif spec.mode == "requires_training":
+            next_action = "train_model"
+        elif spec.mode == "blocked":
+            next_action = "inspect_model"
         elif spec.mode == "init":
             next_action = "init"
         elif upstream_blockers:
@@ -957,6 +1071,7 @@ class FactorStandardPipeline:
                 "upstream_blockers": upstream_blockers,
                 "reason": spec.reason,
             },
+            "model_update": spec.model_plan,
             "next_action": next_action,
         }
 

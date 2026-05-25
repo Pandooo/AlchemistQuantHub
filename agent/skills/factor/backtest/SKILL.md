@@ -133,6 +133,7 @@ result = runner.run(
 - 低频因子策略标准口径为 **T 日收盘后得到因子, T+1 建仓, 持有到下一调仓/指定 horizon**; 报告写 `T+1→T+11` 时对应 `horizons=(10,), entry_lag=1`。
 - 分组净值只在因子调仓日序列上复利, 不能把策略构建起始日 T 的收益纳入组合。
 - 事件净值统一由 `quant_core.factor.low_frequency_backtest.compute_low_frequency_backtest` 生成，多头、等权基准、多头超额、多空收益与回撤都使用同一口径。
+- 图表净值必须展开到**日度交易日颗粒度**: `charts.py` 用 `score.parquet + close_field/adj_factor_field` 还原 T+1 建仓后持有到下一调仓日的逐日复权收益; 最后一段无下一调仓日时用 horizon 截尾。禁止直接用事件净值点画成净值曲线。
 
 每个 factor 跑完后, score 落 `score_dir/<FACTOR_CODE>/score.parquet`. 后续 factor 的 Dependency("<UPSTREAM_FC>") 通过 data_loader 自动读取. FactorRunner 不再维护独立 ReplayCache, research round 内的 `score.parquet` 和 standard pipeline 的官方 factor cache 才是因子值事实源。
 
@@ -140,7 +141,7 @@ result = runner.run(
 
 详细清单引到模板:
 - 单因子目录 12-16 个文件 (FactorResult 字段 → 落地映射)
-- 6 张图表 (cumulative_ic / groups_nav / long_short_nav / annual_heatmap / factor_distribution / coverage_series)
+- AAQ 对齐图表 + 因子诊断图 (long_nav / short_nav / long_short_nav / funnel / annual_table_actual / annual_table_diff / annual_heatmap / groups_nav / groups_cum / cumulative_ic / factor_distribution / coverage_series 等)
 - `factor_quick_check.json` 8 段标准结构 (metadata 含 origin / params / summary / statistics / ic / returns / performance / checks)
 
 完整规范见 `templates/artifacts_spec.md`.
@@ -173,7 +174,7 @@ result = runner.run(
 | `leakage_audit.json` | `quant_core.factor.leakage_audit` |
 | `factor_quick_check.json` (含 8 字段 + metadata 8 字段) | §2.4 8 字段产物 |
 | `FACTOR_REPORT.md` | §2.6 模板 |
-| `charts/cumulative_ic.png` + `groups_nav.png` + `long_short_nav.png` + `long_benchmark_excess_nav.png` + `group_return_bar.png` + `annual_heatmap.png` + `factor_distribution.png` + `coverage_series.png` (8 图) | §2.2 charts.py |
+| `charts/long_nav.png` + `short_nav.png` + `long_short_nav.png` + `funnel.png` + `annual_table_actual.png` + `annual_table_diff.png` + `annual_heatmap.png` + `groups_nav.png` + `groups_cum.png` + `cumulative_ic.png` + `long_benchmark_excess_nav.png` + `group_return_bar.png` + `factor_distribution.png` + `coverage_series.png` | §2.2 charts.py |
 
 **round 顶层**: `_metadata.json` (含 `phases.backtest_factors`) + `BACKTEST_REPORT.md` 为必备 (缺失 FAIL); `factors/_summary.csv` 缺失 WARN.
 
@@ -247,7 +248,7 @@ result = runner.run(
 |---|---|---|
 | 脚本 (本 skill) | [[agent/skills/factor/backtest/scripts/run_pipeline.py\|run_pipeline.py]] | **标准入口** — SPEC.md 契约解析 → FactorRunner → 全产物链 (§6.1 用法) |
 | 脚本 (本 skill) | [[agent/skills/factor/backtest/scripts/validate_artifacts.py\|validate_artifacts.py]] | ★ 产物强制回检, 阻 align/standard (§2.5) |
-| 脚本 (本 skill) | [[agent/skills/factor/backtest/scripts/charts.py\|charts.py]] | 8 图渲染 (§2.2 / §2.4) |
+| 脚本 (本 skill) | [[agent/skills/factor/backtest/scripts/charts.py\|charts.py]] | AAQ 对齐图表 + 因子诊断图渲染 (§2.2 / §2.4) |
 | 脚本 (本 skill) | [[agent/skills/factor/backtest/scripts/leakage_audit.py\|leakage_audit.py]] | 时序/前视审计 (§2.5 leakage_audit.json) |
 | 脚本 (本 skill) | [[agent/skills/factor/backtest/scripts/register_checkpoints.py\|register_checkpoints.py]] | 模型类因子权重清单 (§4 ASK / §6.2) |
 | 脚本 (跨 skill) | [[agent/skills/compute/featurize/scripts/gpu_parallel_plan.py\|gpu_parallel_plan.py]] | GPU 并行资源规划 (§6.2) |

@@ -419,7 +419,11 @@ def _create_setup_script(deps: TargetDeps, deploy_dir: Path):
         if import_name == "scikit_learn":
             import_name = "sklearn"
         gpu_import_checks.append(import_name)
-    dep_check_code = "; ".join(f"import {m}" for m in gpu_import_checks) if gpu_import_checks else "import torch"
+    import_checks = ["pandas", "numpy", "pyarrow", "yaml", "loguru", "matplotlib"]
+    for import_name in gpu_import_checks:
+        if import_name not in import_checks:
+            import_checks.append(import_name)
+    dep_check_code = "; ".join(f"import {m}" for m in import_checks)
 
     script = f"""\
 #!/bin/bash
@@ -431,10 +435,14 @@ WORK_DIR="/home/featurize/work/aqh"
 CODE_DIR="$WORK_DIR/code"
 DATA_DIR="$WORK_DIR/.data"
 RESULTS_DIR="$WORK_DIR/results"
+ENV_DIR="$WORK_DIR/envs"
+PERSISTENT_ENV="$ENV_DIR/aqh-system-site"
+PERSISTENT_PY="$PERSISTENT_ENV/bin/python"
+SYSTEM_PY="/environment/miniconda3/bin/python"
 DATASET_UUID="{dataset_uuid}"
 
 echo "=== [1/6] 创建目录结构 ==="
-mkdir -p "$CODE_DIR" "$RESULTS_DIR" "$DATA_DIR/matrix"
+mkdir -p "$CODE_DIR" "$RESULTS_DIR" "$DATA_DIR/matrix" "$ENV_DIR" "$WORK_DIR/archive"
 
 echo "=== [2/6] 恢复数据集快照 ==="
 NFS_DIR="/tmp/data_nfs"
@@ -503,53 +511,70 @@ else
     echo "[WARN] code.tar.gz 不存在，跳过解压"
 fi
 
-echo "=== [4/6] 安装 uv ==="
-if ! command -v uv &> /dev/null; then
-    curl -LsSf https://astral.sh/uv/install.sh | sh
-    export PATH="$HOME/.local/bin:$PATH"
-fi
-
-echo "=== [5/6] 创建 Python 虚拟环境 ==="
-cd "$CODE_DIR"
-if [ ! -d ".venv" ]; then
-    uv venv --python 3.13 .venv 2>/dev/null || uv venv .venv
-else
-    echo "  .venv 已存在，跳过创建"
-fi
-
-echo "=== [6/6] 安装依赖 ==="
+echo "=== [4/6] 复核系统 Python/PyTorch ==="
 MIRROR="--index-url https://mirrors.tuna.tsinghua.edu.cn/pypi/web/simple"
+RUN_PY=""
 
-if .venv/bin/python -c "{dep_check_code}" 2>/dev/null; then
-    echo "  依赖已安装，跳过"
+if [ -x "$SYSTEM_PY" ] && "$SYSTEM_PY" -c "{dep_check_code}" 2>/dev/null; then
+    RUN_PY="$SYSTEM_PY"
+    echo "  系统 Python 依赖已就绪: $RUN_PY"
 else
-    uv pip install --python .venv/bin/python $MIRROR {base_pkgs}
+    echo "  系统 Python 缺少部分依赖，使用持久 venv: $PERSISTENT_ENV"
+fi
+
+echo "=== [5/6] 准备持久 Python 环境 ==="
+if [ -z "$RUN_PY" ]; then
+    if [ ! -x "$PERSISTENT_PY" ]; then
+        if [ -x "$SYSTEM_PY" ]; then
+            "$SYSTEM_PY" -m venv --system-site-packages "$PERSISTENT_ENV"
+        else
+            python3 -m venv "$PERSISTENT_ENV"
+        fi
+    else
+        echo "  持久 venv 已存在，复用"
+    fi
+
+    "$PERSISTENT_PY" -m pip install $MIRROR {base_pkgs}
 """
     if torch_pkg:
         script += """\
 
-    echo "安装 PyTorch CUDA 版..."
-    uv pip install --python .venv/bin/python torch --index-url https://download.pytorch.org/whl/cu124
+    if ! "$PERSISTENT_PY" -c "import torch; raise SystemExit(0 if torch.cuda.is_available() else 1)" 2>/dev/null; then
+        echo "  [WARN] 系统 PyTorch/CUDA 不可用，才安装 PyTorch CUDA 版..."
+        "$PERSISTENT_PY" -m pip install torch --index-url https://download.pytorch.org/whl/cu124
+    fi
 """
     if extra_gpu_pkgs:
         script += f"""\
 
-    uv pip install --python .venv/bin/python $MIRROR {extra_gpu_pkgs}
+    "$PERSISTENT_PY" -m pip install $MIRROR {extra_gpu_pkgs}
 """
-    script += """\
+    script += f"""\
+    RUN_PY="$PERSISTENT_PY"
 fi
 
+echo "=== [6/6] 校验运行环境 ==="
+if ! "$RUN_PY" -c "{dep_check_code}" 2>/dev/null; then
+    echo "[ERROR] Python 环境依赖校验失败: $RUN_PY"
+    "$RUN_PY" -c "{dep_check_code}"
+    exit 1
+fi
+
+echo "$RUN_PY" > "$WORK_DIR/PY_BIN"
 echo ""
 echo "=== 环境初始化完成 ==="
-echo "Python: $(.venv/bin/python --version)"
-.venv/bin/python -c "
-import torch
-print(f'PyTorch {torch.__version__}, CUDA: {torch.cuda.is_available()}')
-if torch.cuda.is_available():
-    print(f'GPU: {torch.cuda.get_device_name(0)}')
+echo "Python: $RUN_PY ($("$RUN_PY" --version))"
+"$RUN_PY" -c "
+try:
+    import torch
+    print('PyTorch', torch.__version__, 'CUDA:', torch.cuda.is_available())
+    if torch.cuda.is_available():
+        print('GPU:', torch.cuda.get_device_name(0))
+except Exception as exc:
+    print('PyTorch: 未安装或不可用', exc)
 " 2>/dev/null || echo "PyTorch: 未安装"
 echo ""
-echo "执行: cd $CODE_DIR && bash run.sh"
+echo "执行: cd $WORK_DIR && PY_BIN=$RUN_PY bash run.sh"
 """
     (deploy_dir / "setup.sh").write_text(script)
     os.chmod(deploy_dir / "setup.sh", 0o755)
@@ -587,12 +612,30 @@ cd "$CODE_DIR"
 export PYTHONPATH="$CODE_DIR:$PYTHONPATH"
 export PYTHONUNBUFFERED=1
 
+if [ -z "${{PY_BIN:-}}" ] && [ -f "$WORK_DIR/PY_BIN" ]; then
+    PY_BIN="$(cat "$WORK_DIR/PY_BIN")"
+fi
+if [ -z "${{PY_BIN:-}}" ]; then
+    if [ -x "$WORK_DIR/envs/aqh-system-site/bin/python" ]; then
+        PY_BIN="$WORK_DIR/envs/aqh-system-site/bin/python"
+    elif [ -x "/environment/miniconda3/bin/python" ]; then
+        PY_BIN="/environment/miniconda3/bin/python"
+    elif [ -x "$CODE_DIR/.venv/bin/python3" ]; then
+        PY_BIN="$CODE_DIR/.venv/bin/python3"
+    elif [ -x "$CODE_DIR/.venv/bin/python" ]; then
+        PY_BIN="$CODE_DIR/.venv/bin/python"
+    else
+        PY_BIN="python3"
+    fi
+fi
+
 echo "=== 开始执行: {deps.name} ({deps.target_type}) ===" | tee "$LOG_FILE"
 echo "时间: $(date)" | tee -a "$LOG_FILE"
 echo "GPU: $(nvidia-smi --query-gpu=name,memory.total --format=csv,noheader 2>/dev/null || echo 'N/A')" | tee -a "$LOG_FILE"
+echo "Python: $PY_BIN" | tee -a "$LOG_FILE"
 echo "" | tee -a "$LOG_FILE"
 
-.venv/bin/python3 {entry_cmd} 2>&1 | tee -a "$LOG_FILE"
+"$PY_BIN" {entry_cmd} 2>&1 | tee -a "$LOG_FILE"
 
 echo "" | tee -a "$LOG_FILE"
 echo "=== 执行完成: $(date) ===" | tee -a "$LOG_FILE"

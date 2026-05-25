@@ -69,6 +69,32 @@
       "enum": ["passed", "below_anchor_overridden"],
       "description": "align 审计结果"
     },
+    "validation_status": {
+      "type": "string",
+      "enum": ["pending", "provisional_pass", "strategy_validated", "accepted_with_residual"],
+      "description": "标准化验证状态机"
+    },
+    "validation_scope": {
+      "type": ["string", "null"],
+      "description": "验证覆盖范围"
+    },
+    "residual_explanation": {
+      "type": ["string", "null"],
+      "description": "accepted_with_residual / below_anchor_overridden 的残差说明"
+    },
+    "suspect_accepted": {
+      "type": "boolean",
+      "description": "是否由用户授权接受 backtest_suspect 残差入库"
+    },
+    "suspect_breaches": {
+      "type": "array",
+      "items": {"type": "string"},
+      "description": "触发 backtest_suspect 的因子列表"
+    },
+    "model_artifacts": {
+      "type": "object",
+      "description": "模型类因子的标准化权重资产声明; 路径必须为包内相对路径"
+    },
     "updated_at": {
       "type": "string",
       "format": "date-time",

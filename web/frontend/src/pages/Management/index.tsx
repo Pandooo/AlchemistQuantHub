@@ -1,21 +1,15 @@
 import React from 'react';
 import { Link, Routes, Route, useLocation, Navigate } from 'react-router-dom';
 import {
-  DatabaseOutlined,
   BulbOutlined,
   SafetyCertificateOutlined,
-  BookOutlined,
 } from '@ant-design/icons';
-import DataDashboard from './DataDashboard';
 import ExperiencePool from './ExperiencePool';
 import Governance from './Governance';
-import Literature from './Literature';
 
 const SIDEBAR_ITEMS = [
-  { key: 'data', label: '数据管理', icon: <DatabaseOutlined />, path: '/management/data' },
   { key: 'experience', label: '经验池', icon: <BulbOutlined />, path: '/management/experience' },
   { key: 'governance', label: '治理工具', icon: <SafetyCertificateOutlined />, path: '/management/governance' },
-  { key: 'literature', label: '文献管理', icon: <BookOutlined />, path: '/management/literature' },
 ];
 
 const ManagementPage: React.FC = () => {
@@ -64,11 +58,9 @@ const ManagementPage: React.FC = () => {
       {/* 内容区 */}
       <div style={{ flex: 1, padding: '24px 32px', overflow: 'auto', background: 'var(--bg)' }}>
         <Routes>
-          <Route index element={<Navigate to="data" replace />} />
-          <Route path="data" element={<DataDashboard />} />
+          <Route index element={<Navigate to="experience" replace />} />
           <Route path="experience" element={<ExperiencePool />} />
           <Route path="governance" element={<Governance />} />
-          <Route path="literature" element={<Literature />} />
         </Routes>
       </div>
     </div>

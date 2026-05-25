@@ -13,6 +13,13 @@ type Kind = 'raw_dataset' | 'matrix' | 'cache';
 interface Props {
   node: Node | null;
   onClose: () => void;
+  /** AI 智能定位命中后预选的列 (matrix) / 主筛选值 (raw_dataset O 值);
+   *  由 caller 在 node 切换时一并设置, useEffect 注入到内部 state. */
+  initialColumn?: string;
+  /** raw_dataset 专用 — 主筛选列名 (O 列); 不传则保留 schema 默认 */
+  initialOCol?: string;
+  /** 节点切换识别 token — 同一 node 多次点击"应用"也要重新注入 initial 值 */
+  initialToken?: string;
 }
 
 interface RawSchema {
@@ -36,6 +43,32 @@ interface SeriesResp {
 }
 interface MatrixColumnItem { code: string; label: string }
 interface MatrixColsResp { items: MatrixColumnItem[]; total: number; truncated: boolean; index_cols: string[]; label_kind: string }
+
+/** A 股代码后缀风格归一: AI / 米筐 SDK 用 .XSHG/.XSHE, 标准化 / 聚源 / 万得用 .SH/.SZ,
+ *  雅虎用 .SS. 同一只股票 6 位核心一致, 把所有常见变体都生成出来, 让 matrix 列匹配
+ *  / raw distinct ensure 都能至少命中一种. 非 A 股代码 (6 位以外) 原样返回. */
+function normalizeAssetCodeCandidates(code: string): string[] {
+  if (!code) return [];
+  const out = new Set<string>([code]);
+  const m = code.match(/^(\d{6})(\..+)?$/);
+  if (m) {
+    const core = m[1];
+    out.add(core);
+    out.add(`${core}.SH`);
+    out.add(`${core}.SZ`);
+    out.add(`${core}.XSHG`);
+    out.add(`${core}.XSHE`);
+    out.add(`${core}.SS`);
+  }
+  return [...out];
+}
+
+/** 从代码中提取 6 位核心 (无后缀), 用于 matrix columns 接口的 q 搜索 (子串匹配),
+ *  比传整个 '600603.XSHG' 更稳 (后端不会因后缀不一致 miss). */
+function extractCoreCode(code: string): string {
+  const m = code.match(/^(\d{6})(\..+)?$/);
+  return m ? m[1] : code;
+}
 
 /** Select 下拉 / 浮层等 popup 元素的统一 zIndex — 必须高于 antd Drawer (默认 1000)
  *  + 预览面板自身 (1100), 否则会被遮挡 */
@@ -78,7 +111,13 @@ return {
 `;
 
 // ─── Raw 预览 ───
-const RawDatasetPreview: React.FC<{ source: string; dataset: string }> = ({ source, dataset }) => {
+const RawDatasetPreview: React.FC<{
+  source: string;
+  dataset: string;
+  initialOCol?: string;
+  initialOVal?: string;
+  initialToken?: string;
+}> = ({ source, dataset, initialOCol, initialOVal, initialToken }) => {
   const { data: schema, isLoading: schemaLoading } = useQuery({
     queryKey: ['data-raw-schema', source, dataset],
     queryFn: () => apiFetch<RawSchema>(`/data/raw/${source}/${encodeURIComponent(dataset)}/schema`),
@@ -102,14 +141,39 @@ const RawDatasetPreview: React.FC<{ source: string; dataset: string }> = ({ sour
     setIVal(undefined);
   }, [schema]);
 
-  // O 列 distinct 候选
+  // initialOVal 的多变体清单 — 不同 raw 源 secu_code 用 .SH/.SZ, AI 可能返回
+  // 米筐风格 .XSHG, 把所有变体作为 ensure 一起塞, 后端任一命中都会 prepend
+  const initialOValVariants = useMemo(
+    () => (initialOVal ? normalizeAssetCodeCandidates(initialOVal) : []),
+    [initialOVal],
+  );
+
+  // O 列 distinct 候选 — ensure 穿透 limit, 避免 AI 推荐值不在前 500 时 Select 空白
   const { data: oOptions, isLoading: oLoading } = useQuery({
-    queryKey: ['data-raw-distinct', source, dataset, oCol],
-    queryFn: () => apiFetch<DistinctResp>(
-      `/data/raw/${source}/${encodeURIComponent(dataset)}/distinct?col=${encodeURIComponent(oCol)}&limit=500`,
-    ),
+    queryKey: ['data-raw-distinct', source, dataset, oCol, initialOValVariants.join(',')],
+    queryFn: () => {
+      const p = new URLSearchParams({ col: oCol, limit: '500' });
+      if (initialOValVariants.length) p.set('ensure', initialOValVariants.join(','));
+      return apiFetch<DistinctResp>(
+        `/data/raw/${source}/${encodeURIComponent(dataset)}/distinct?${p.toString()}`,
+      );
+    },
     enabled: !!oCol,
   });
+
+  // AI 智能定位注入: schema 就绪后写 oCol; oVal 等 oOptions 到达后选第一个命中
+  // 的多变体 (后缀风格 .XSHG / .SH / .SZ ... 取决于 raw 源), oOptions 都不含
+  // 时回落到原始 initialOVal (Select 仍会通过 fallback prepend 显示)
+  useEffect(() => {
+    if (!schema) return;
+    if (initialOCol && schema.key_candidates.includes(initialOCol)) {
+      setOCol(initialOCol);
+    }
+    if (!initialOVal) return;
+    const items = oOptions?.items || [];
+    const hit = initialOValVariants.find((v) => items.includes(v)) ?? initialOVal;
+    setOVal(hit);
+  }, [schema, initialOCol, initialOVal, initialOValVariants, initialToken, oOptions]);
 
   // I 列 distinct (基于 O 选定后再筛, 避免笛卡尔)
   const { data: iOptions, isLoading: iLoading } = useQuery({
@@ -175,7 +239,14 @@ const RawDatasetPreview: React.FC<{ source: string; dataset: string }> = ({ sour
               placeholder={oLoading ? '加载...' : `选择 ${oCol}`}
               style={{ width: '100%' }}
               popupStyle={{ zIndex: POPUP_Z }}
-              options={(oOptions?.items || []).map((v) => ({ value: v, label: v }))}
+              options={(() => {
+                const items = oOptions?.items || [];
+                // 若当前 oVal 不在 options 里 (AI 注入 + ensure 未命中), 头部插占位让 Select 可显示
+                if (oVal && !items.includes(oVal)) {
+                  return [{ value: oVal, label: `${oVal} (AI 推荐)` }, ...items.map((v) => ({ value: v, label: v }))];
+                }
+                return items.map((v) => ({ value: v, label: v }));
+              })()}
               notFoundContent={oLoading ? <Spin size="small" /> : '无候选'}
               optionFilterProp="label"
             />
@@ -239,7 +310,11 @@ const RawDatasetPreview: React.FC<{ source: string; dataset: string }> = ({ sour
 };
 
 // ─── Matrix 预览 ───
-const MatrixPreview: React.FC<{ name: string }> = ({ name }) => {
+const MatrixPreview: React.FC<{
+  name: string;
+  initialCol?: string;
+  initialToken?: string;
+}> = ({ name, initialCol, initialToken }) => {
   const [col, setCol] = useState<string>('');
   const [searchQ, setSearchQ] = useState<string>('');
 
@@ -250,11 +325,31 @@ const MatrixPreview: React.FC<{ name: string }> = ({ name }) => {
     ),
   });
 
+  // 默认选首列 — 仅在无 initialCol (即非 AI 注入场景) 时生效, 避免抢跑导致
+  // 用户先看到首列被选一帧再切到 AI 目标列
   useEffect(() => {
+    if (initialCol) return;
     if (cols && cols.items.length > 0 && !col) {
       setCol(cols.items[0].code);
     }
-  }, [cols, col]);
+  }, [cols, col, initialCol]);
+
+  // AI 智能定位注入: 把 initialCol 按 A 股代码后缀风格生成多变体, 任一命中即切.
+  // 后缀风格 (.XSHG vs .SH) 在数据源间不一致, 直接相等匹配会漏.
+  // 未命中时用核心代码 (6 位无后缀) 触发后端 q 子串搜索, 比传完整带后缀 ID 更稳.
+  useEffect(() => {
+    if (!initialCol) return;
+    const variants = normalizeAssetCodeCandidates(initialCol);
+    const variantSet = new Set(variants);
+    const hit = cols?.items.find((it) => variantSet.has(it.code));
+    if (hit) {
+      setCol(hit.code);
+      return;
+    }
+    const core = extractCoreCode(initialCol);
+    if (searchQ !== core) setSearchQ(core);
+    // initialToken 变化即使 initialCol 不变也强制再走一次 (用户重复 apply)
+  }, [initialCol, initialToken, cols, searchQ]);
 
   const { data: series, isFetching, refetch } = useQuery({
     queryKey: ['data-matrix-series', name, col],
@@ -294,19 +389,31 @@ const MatrixPreview: React.FC<{ name: string }> = ({ name }) => {
             style={{ width: '100%' }}
             popupStyle={{ zIndex: POPUP_Z }}
             placeholder={colsLoading ? '加载...' : '搜索代码 / 中文名'}
-            options={(cols?.items || []).map((it) => ({
-              value: it.code,
-              // antd Select 的 label 字段同时作为搜索过滤源 (虽然这里 filterOption=false, 走后端搜索)
-              // 用 React Node 排版: 主代码 + 灰色中文 (若有)
-              label: (
-                <span>
-                  <span style={{ fontFamily: 'var(--font-mono)' }}>{it.code}</span>
-                  {it.label && it.label !== it.code && (
-                    <span style={{ marginLeft: 6, color: 'var(--muted)' }}>{it.label}</span>
-                  )}
-                </span>
-              ),
-            }))}
+            options={(() => {
+              const items = cols?.items || [];
+              const base = items.map((it) => ({
+                value: it.code,
+                label: (
+                  <span>
+                    <span style={{ fontFamily: 'var(--font-mono)' }}>{it.code}</span>
+                    {it.label && it.label !== it.code && (
+                      <span style={{ marginLeft: 6, color: 'var(--muted)' }}>{it.label}</span>
+                    )}
+                  </span>
+                ),
+              }));
+              // cols query 切换 / 加载中时, options 短暂为空, 给 col 加 fallback 显示
+              if (col && !items.find((it) => it.code === col)) {
+                return [
+                  {
+                    value: col,
+                    label: <span style={{ fontFamily: 'var(--font-mono)' }}>{col}{colsLoading ? ' …' : ''}</span>,
+                  },
+                  ...base,
+                ];
+              }
+              return base;
+            })()}
             notFoundContent={colsLoading ? <Spin size="small" /> : '无匹配'}
           />
           {cols?.truncated && (
@@ -367,7 +474,9 @@ const FieldRow: React.FC<{ label: string; children: React.ReactNode }> = ({ labe
   </div>
 );
 
-const DataPreviewPanel: React.FC<Props> = ({ node, onClose }) => {
+const DataPreviewPanel: React.FC<Props> = ({
+  node, onClose, initialColumn, initialOCol, initialToken,
+}) => {
   if (!node) return null;
   const data = node.data as { kind?: string; label?: string; source?: string; datasetName?: string; cache?: { factor_name: string } };
   const kind = data.kind as Kind | undefined;
@@ -400,9 +509,21 @@ const DataPreviewPanel: React.FC<Props> = ({ node, onClose }) => {
       </div>
       <div style={{ flex: 1, minHeight: 0 }}>
         {kind === 'raw_dataset' && data.source && data.datasetName && (
-          <RawDatasetPreview source={data.source} dataset={data.datasetName} />
+          <RawDatasetPreview
+            source={data.source}
+            dataset={data.datasetName}
+            initialOCol={initialOCol}
+            initialOVal={initialColumn}
+            initialToken={initialToken}
+          />
         )}
-        {kind === 'matrix' && data.label && <MatrixPreview name={data.label} />}
+        {kind === 'matrix' && data.label && (
+          <MatrixPreview
+            name={data.label}
+            initialCol={initialColumn}
+            initialToken={initialToken}
+          />
+        )}
         {kind === 'cache' && data.cache && <CachePreview factorName={data.cache.factor_name} />}
       </div>
     </div>

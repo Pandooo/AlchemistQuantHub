@@ -128,7 +128,8 @@ grep -rE "^import (torch|cupy|tensorflow|jax|mlx)|^from (torch|cupy|tensorflow|j
 │  7. run 执行                                                │
 │  8. collect 回收结果                                        │
 │                                                             │
-│  完成后立即关机                                              │
+│  关机前先确认产物在云盘 /home/featurize/work；                │
+│  若暂不 collect，也必须明确“可重开同 workspace 回收”           │
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -185,6 +186,28 @@ grep -rE "^import (torch|cupy|tensorflow|jax|mlx)|^from (torch|cupy|tensorflow|j
 
 ## §6 在线执行阶段
 
+### 6.0A 远端持久化与云盘纪律 (开机后第一步, 不可跳过)
+
+Featurize 的 `/home/featurize/work` 是云盘语义的持久目录。实例重置/归还会清理云盘以外的数据；官方文档要求重要模型或代码必须存储在 `/home/featurize/work` 或下载到本地。维护导致的关机一般等价于机器重启, 磁盘数据通常不受影响。结论:
+
+1. **所有 AQH 远端状态必须落在 `/home/featurize/work/aqh/`**: 代码、matrix、日志、结果、checkpoint、模型权重、checkpoint registry、持久 Python venv 都放这里。禁止把唯一副本放在 `/tmp`、`/root`、`/environment`、Notebook 临时目录或平台系统目录。
+2. **关机不等于清除**: 用户说“关机/明早再跑”时, 默认假设 `/home/featurize/work/aqh` 会保留；下一次开机后优先 probe 该目录并继续 collect/resume, 不重新训练。
+3. **主动清除才清除**: 只有用户明确说“清理远端 / 删除云盘 / 重置并丢弃 / 归还且不保留 / rm 远端结果”时, 才允许删除 `/home/featurize/work/aqh` 下的项目状态。删除前必须列出将删除的目录和不可恢复影响。
+4. **训练完成判定以产物为准, 不以 run.sh 退出码一票否决**: 若 `score.parquet`、checkpoint、status/log 已写出, 但报告渲染或汇总失败, 必须判定为“核心训练完成、收尾失败”, 立刻 collect 核心产物, 再本地修复报告。
+5. **关机前/失败后必须给出回收状态**: 汇报里要明确 `可立即 collect` / `可重开同 workspace collect` / `需要重训` 三选一, 并说明依据。
+
+开机后持久状态探测:
+
+```bash
+ssh -p {port} featurize@workspace.featurize.cn \
+  'test -d /home/featurize/work/aqh && find /home/featurize/work/aqh -maxdepth 3 -type f | sed "s#^#/##" | head -80'
+
+# 或使用标准脚本, 会同时检查 results/ 与 code/.../rounds 事实源
+.venv/bin/python3 agent/skills/compute/featurize/scripts/sync.py probe --target {name}
+```
+
+若发现上次 run 的 `rounds/rN/factors/*/score.parquet` 或 `rounds/rN/checkpoints/**` 已存在, 默认进入 `collect` 或断点续跑, 不得重新 deploy 覆盖旧产物。确需重新 deploy 时, 先把旧产物移动到 `/home/featurize/work/aqh/archive/<timestamp>/` 或本地回收后再覆盖。
+
 ### 6.0 远端既有 Python/PyTorch 环境复核 (开机后第一步, 不可跳过)
 
 Featurize workspace 通常已经带可用的系统 Python + PyTorch CUDA 环境。**不要在开机后默认重建 `.venv` 或重装 torch**；torch / cudnn / cublas 体积大, 在 NFS workdir 复制会严重浪费计费时间, 还可能留下半安装坏环境。
@@ -195,7 +218,8 @@ Featurize workspace 通常已经带可用的系统 Python + PyTorch CUDA 环境�
 |---|---|---|
 | `/environment/miniconda3/bin/python` | Featurize 预置 Python | **远端运行优先使用**; 若能 `import torch` 且 `torch.cuda.is_available()` 为 True, 直接跳过 PyTorch 安装 |
 | `/environment/miniconda3/envs/system/bin/python` | 平台系统服务环境 | 仅用于平台服务观测, 不作为训练默认入口 |
-| `/home/featurize/work/aqh/code/.venv/bin/python` | 项目自建 venv | 仅在预置 Python 不可用时创建; 若 `.venv` 目录存在但无 `bin/python`, 视为坏环境, 先改名留存再重建 |
+| `/home/featurize/work/aqh/envs/aqh-system-site/bin/python` | AQH 持久 venv | **小依赖缺失时优先创建/复用**; 使用 `--system-site-packages` 继承系统 PyTorch, 小依赖装这里, 关机后继续存在 |
+| `/home/featurize/work/aqh/code/.venv/bin/python` | 旧项目自建 venv | 仅兼容旧任务; 新任务不要把唯一环境放在会被 deploy 覆盖的 `code/.venv`; 若目录存在但无 `bin/python`, 视为坏环境, 先改名留存再重建 |
 
 开机后先执行只读探测:
 
@@ -206,9 +230,9 @@ ssh -p {port} featurize@workspace.featurize.cn \
 
 判定:
 - PASS: run 脚本必须显式使用 `PY_BIN=/environment/miniconda3/bin/python` 或默认优先该路径; **跳过** `sync.py setup` 中的 PyTorch 安装, 只做 deploy → data-align → run → collect.
-- PARTIAL: 若 PyTorch 可用但 AQH 基础依赖缺失, 只补缺失的小依赖包, **禁止顺手重装 torch**。本项目常见最小依赖为 `pyarrow scipy pyyaml loguru matplotlib`; 缺哪个装哪个。
+- PARTIAL: 若 PyTorch 可用但 AQH 基础依赖缺失, 创建/复用 `/home/featurize/work/aqh/envs/aqh-system-site` 持久 venv, 只补缺失的小依赖包, **禁止顺手重装 torch**。本项目常见最小依赖为 `pyarrow scipy pyyaml loguru matplotlib`; 缺哪个装哪个。
 - FAIL: 只有预置 Python 不可用或 PyTorch/CUDA 不可用时, 才允许进入 `sync.py setup`; setup 也必须先 mount 数据集和检查已有环境, 不能无条件安装 PyTorch.
-- 如果远端已有 `.venv` 但不可执行, 不要继续在坏 `.venv` 上 pip/uv 安装; 先 `mv .venv .venv.broken.<timestamp>` 留存, 再按需重建。
+- 如果远端已有 `.venv` 但不可执行, 不要继续在坏 `.venv` 上 pip/uv 安装; 先 `mv .venv .venv.broken.<timestamp>` 留存, 再按需重建。重建目标优先放 `/home/featurize/work/aqh/envs/`, 不放 `code/.venv`。
 
 基础依赖探测 / 最小补包:
 
@@ -216,9 +240,9 @@ ssh -p {port} featurize@workspace.featurize.cn \
 ssh -p {port} featurize@workspace.featurize.cn \
   'cd /home/featurize/work/aqh/code && PYTHONPATH=/home/featurize/work/aqh/code /environment/miniconda3/bin/python -c "import torch,pandas,pyarrow,scipy,yaml,loguru,matplotlib; from quant_core.scorer import grouping_test, ic_score; print(\"env_ok\", torch.__version__, torch.cuda.is_available())"'
 
-# 只在缺包时执行; 不包含 torch
+# 只在缺包时执行; 不包含 torch; 小依赖装到持久 venv
 ssh -p {port} featurize@workspace.featurize.cn \
-  '/environment/miniconda3/bin/python -m pip install -i https://mirrors.tuna.tsinghua.edu.cn/pypi/web/simple pyarrow scipy pyyaml loguru matplotlib'
+  'cd /home/featurize/work/aqh && /environment/miniconda3/bin/python -m venv --system-site-packages envs/aqh-system-site && envs/aqh-system-site/bin/python -m pip install -i https://mirrors.tuna.tsinghua.edu.cn/pypi/web/simple pyarrow scipy pyyaml loguru matplotlib'
 ```
 
 ### 6.1 部署 + 初始化
@@ -238,6 +262,13 @@ ssh -p {port} featurize@workspace.featurize.cn \
 .venv/bin/python3 agent/skills/compute/featurize/scripts/sync.py deploy --target {name}
 .venv/bin/python3 agent/skills/compute/featurize/scripts/sync.py data-align --target {name}
 PY_BIN=/environment/miniconda3/bin/python bash /home/featurize/work/aqh/run.sh
+```
+
+若 §6.0 为 PARTIAL 且创建了持久 venv, 运行入口必须改为:
+
+```bash
+PY_BIN=/home/featurize/work/aqh/envs/aqh-system-site/bin/python \
+  bash /home/featurize/work/aqh/run.sh
 ```
 
 入口脚本: [[agent/skills/compute/featurize/scripts/sync.py|sync.py]]。
@@ -278,6 +309,25 @@ nvidia-smi --query-gpu=memory.total,memory.used,utilization.gpu --format=csv,noh
     --target {name}
 ```
 
+collect 失败或 run 退出码非 0 时, 不得直接判断“白跑/需要重训”。必须先只读检查远端云盘:
+
+```bash
+ROUND=/home/featurize/work/aqh/code/factor/research/{user}/{name}/rounds/r{N}
+find "$ROUND/factors" -maxdepth 2 -name score.parquet -print
+find "$ROUND/checkpoints" -type f \( -name "*.pt" -o -name "*manifest.json" \) | wc -l
+find "$ROUND/logs" -maxdepth 1 -type f -print
+```
+
+若核心产物存在, 立即优先回收 `factors/`、`checkpoints/`、`logs/`、`progress*.json`、`*_status.json`；报告或汇总可本地修复后补跑。只有核心产物缺失且日志显示训练未完成/不可恢复时, 才允许建议重训。
+
+`sync.py collect` 必须同时尝试回收:
+- `/home/featurize/work/aqh/results/{name}/`
+- `/home/featurize/work/aqh/code/{round_dir}/`
+
+`sync.py full` / `sync.py handoff` 即使 `run.sh` 非 0, 也必须先执行 collect, 再以非 0 状态退出。
+
+用户已关机时, 不说“无法回收”作为结论；应说“同 workspace 重开后先 collect, 不重训”, 并列出需要回收的远端路径。只有用户确认实例/云盘已被主动清除, 才判定远端产物丢失。
+
 ## §7 一键 Handoff
 
 ```bash
@@ -301,8 +351,14 @@ nvidia-smi --query-gpu=memory.total,memory.used,utilization.gpu --format=csv,noh
 │   └── .data → ../.data       # symlink
 ├── .data/
 │   └── matrix/                # NFS mount 或 rsync 的 matrix 文件
+├── envs/
+│   └── aqh-system-site/        # 持久 venv, 继承系统 PyTorch + 小依赖
+├── archive/
+│   └── <timestamp>/            # 覆盖 deploy 前临时保留旧产物
 └── results/                   # 产出物 (collect 时拉回本地)
 ```
+
+`/home/featurize/work/aqh` 是远端事实源。关机、维护重启、短暂断连后, 先检查该目录再决定动作。不要把唯一产物依赖 `results/` 复制是否完成; `code/.../rounds/rN/` 内的 factor/checkpoint/log 也是必须回收的事实源。
 
 ## §9 配置文件
 
@@ -325,6 +381,8 @@ ssh:
 - 预检未通过 → "数据集尚未预解压完成"
 - 未提供 SSH → "请从 Featurize 面板复制 SSH 命令"
 - 无 GPU 代码 → "该任务无 GPU 需求，确认是否仍要云端执行？"
+- 用户要求关机/暂停但远端核心产物尚未 collect → 必须汇报远端产物是否已在 `/home/featurize/work/aqh` 持久落盘, 并提示“可重开同 workspace 回收 / 不需要重训”或“尚未完成, 不建议关机”
+- 用户要求清理远端状态 → 必须列出将删除的 `/home/featurize/work/aqh` 子目录和不可恢复影响后再执行
 
 ## §11 关联资源
 
