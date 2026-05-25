@@ -3,60 +3,77 @@ name: featurize
 description: 云GPU计算工具 (Featurize 平台)。将因子/策略代码+数据打包、同步到 Featurize 云平台、远程执行、回收结果。触发词：/auto-compute:featurize、云计算、GPU训练
 argument-hint: [name] [--ssh "ssh命令"]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
+# ── 流程编排 ──
+phase: forward
+depends-on:
+  - "factor/construct + factor/backtest 已就绪 (target=factor 时)"
+  - "strategy/construct + strategy/backtest 已就绪 (target=strategy 时)"
+  - "config/featurize.yaml 存在 (api_token / dataset_uuid / ssh)"
+  - "Featurize 平台数据集已预解压 (Web 端手动触发)"
+produces:
+  - "<target>/cloud_deploy/manifest.json (打包清单 + 依赖分析 + 入口命令)"
+  - "<target>/cloud_deploy/code.tar.gz (代码包, <1MB)"
+  - "<target>/cloud_deploy/setup.sh + run.sh (远端入口脚本)"
+  - "<target>/cloud_deploy/results/ (collect 后回收的远端产物)"
+  - "rounds/r{N}/factors/{FACTOR_CODE}/checkpoints/ + status.json + logs/ (训练阶段产物)"
+  - "rounds/r{N}/checkpoint_registry.json (模型类因子回迁清单)"
+skip-allowed: true
 ---
 
 # /auto-compute:featurize — 云GPU计算 (Featurize 平台)
 
 > **适用场景**: 因子/策略训练需要 GPU 加速（Transformer、LightGBM-GPU、Optuna 大搜索空间等），本地 CPU 无法在合理时间内完成。
+>
+> **核心原则: 开机就要能工作**。一切数据准备、数据集上传、预解压验证都必须在开机前完成。开机=计费，开机后只做 deploy→run→collect。
 
-> **核心原则: 开机就要能工作。** 一切数据准备、数据集上传、预解压验证都必须在开机前完成。开机=计费，开机后只做 deploy→run→collect。
-
-## 支持的目标类型
+## §1 支持的目标类型
 
 | 类型 | 搜索路径 | 入口脚本 | Runner |
 |------|---------|---------|--------|
 | factor | `factor/research/{user}/{name}/` | `exploration/factor.py` | `run_pipeline.py` |
 | strategy | `strategy/research/{user}/{style}/{name}/` | `exploration/strategy.py` | `run_backtest.py` |
 
-pack.py 自动检测目标类型，无需手动指定。
+[[agent/skills/compute/featurize/scripts/pack.py|pack.py]] 自动检测目标类型，无需手动指定。
 
-## ⚠️ Phase 0: GPU 必要性硬门槛 (不可跳过)
+## §2 前置硬门槛 A — GPU 必要性 (不可跳过)
 
 **pack/deploy/run 任何一步之前, 必须验证两条, 任一不满足 → ABORT + 建议本地并行**:
 
-1. **代码里有 GPU 调用**: grep `import torch|cupy|tensorflow|jax|mlx` — 必须存在
+1. **代码里有 GPU 调用**: `grep 'import torch|cupy|tensorflow|jax|mlx'` — 必须存在
 2. **瓶颈是 GPU 可加速的**: 纯 numpy/pandas 循环不会因 GPU 变快
 
 快速自检:
+
 ```bash
 TARGET_DIR="factor/research/{user}/{name}/exploration"   # 或 strategy/...
 grep -rE "^import (torch|cupy|tensorflow|jax|mlx)|^from (torch|cupy|tensorflow|jax|mlx)" "$TARGET_DIR" | head -3
 ```
 
-Phase 0 FAIL 时建议:
+门槛 A FAIL 时建议:
+
 | 方案 | 何时选择 |
 |------|---------|
 | 本地多进程并行 (`common.parallel.pmap/pstarmap`) | 单机核多 + 内存够 |
 | 云端 CPU 多核实例 (非 GPU) | 本地核数/内存不足 |
 
-## ⚠️ Phase 0.5: GPU 并行资源规划 (不可跳过)
+## §3 前置硬门槛 B — GPU 并行资源规划 (不可跳过)
 
 **目标**: 上云后优先提升 GPU 计算效率, 避免单模型低显存占用 + 低利用率长时间空跑。任何 GPU 长跑在 `run` 前必须给出并行计划或明确说明不能并行。
 
-### 标准原则
+### 3.1 标准原则
 
-1. **先并行独立任务, 再考虑改 batch**: seed / mode / factor / 可独立年份模型优先做进程级并行; batch size 若是研报参数或等价于“每个交易日所有股”, 不得为了吃显存随意改。
+1. **先并行独立任务, 再考虑改 batch**: seed / mode / factor / 可独立年份模型优先做进程级并行; batch size 若是研报参数或等价于"每个交易日所有股"，不得为了吃显存随意改。
 2. **并行维度必须无训练依赖**: 多 seed、不同子因子、年度冷启动模型通常可并行; 若某年度依赖上一年度权重 warm-start, 不可跨年并行。
 3. **先 smoke 测单进程峰值显存**: 有实测峰值就用实测; 无实测时才用 `estimate_torch_sequence_vram_mb` 估算, 并以 1 个进程 smoke 校正。
 4. **保留安全余量**: 默认 `target_util=0.90`, `reserve=2048 MiB`; 训练过程中若出现 OOM, 先降低 `max_parallel`, 不改研究参数。
 5. **输出必须留痕**: 并行计划、实际 GPU watcher、每个进程日志、checkpoint count 和 `checkpoint_registry.json` 都要随结果回收。
 
-### 标准工具
+### 3.2 标准工具
 
-核心计算落在 `quant_core.runtime.gpu_parallel`, skill 侧使用 wrapper:
+核心计算落在 `quant_core.runtime.gpu_parallel`, skill 侧 wrapper 为 [[agent/skills/compute/featurize/scripts/gpu_parallel_plan.py|gpu_parallel_plan.py]]:
 
 ```bash
-# 已知单进程峰值显存时 (推荐)
+# 模式 A: 已知单进程峰值显存 (推荐)
 .venv/bin/python3 agent/skills/compute/featurize/scripts/gpu_parallel_plan.py \
     --tasks 6 \
     --task-names "ms_multi_seed0,ms_multi_seed1,ms_multi_seed2,ms_uni_seed0,ms_uni_seed1,ms_uni_seed2" \
@@ -66,7 +83,7 @@ Phase 0 FAIL 时建议:
     --cpu-cores 16 \
     --cpu-threads-per-task 2
 
-# 无实测峰值时, 用 RNN 形状做保守估算, 然后先跑 1 个进程 smoke 校正
+# 模式 B: 无实测峰值时, 用 RNN 形状做保守估算, 然后先跑 1 个进程 smoke 校正
 .venv/bin/python3 agent/skills/compute/featurize/scripts/gpu_parallel_plan.py \
     --tasks 6 \
     --gpu-total-mb 24564 \
@@ -79,15 +96,15 @@ Phase 0 FAIL 时建议:
     --output-dim 64
 ```
 
-### 执行围栏
+### 3.3 执行围栏
 
 - 若计划显示 `parallel_tasks=1` 且 GPU 利用率长期低于 40%, 必须重新审视瓶颈: DataLoader/CPU 预处理/I/O/模型太小/同步等待。
 - 若单进程显存占用低但 CPU 已满, 不继续加 GPU 进程; 优先优化数据预取、缓存和 numpy/pandas 预处理。
 - 若多进程并行会导致日志不可读, 必须拆分 `logs/{factor}_{mode}_seed{N}.log` 和 `status.json`, 不允许只写一个混杂日志。
-- 若用户要求“只跑后面 3 个因子 / 做完当前暂停”, run 脚本必须支持任务队列和 pause-after-current, 不靠人工猜进度。
-- 模型类因子回迁前必须运行 `agent/skills/factor/backtest/scripts/register_checkpoints.py <checkpoint_root> --expected-seeds <N>`, 生成权重清单；缺 seed/year 时不能假装训练完成。
+- 若用户要求"只跑后面 3 个因子 / 做完当前暂停", run 脚本必须支持任务队列和 pause-after-current, 不靠人工猜进度。
+- 模型类因子回迁前必须运行 [[agent/skills/factor/backtest/scripts/register_checkpoints.py|register_checkpoints.py]] `<checkpoint_root> --expected-seeds <N>`, 生成权重清单；缺 seed/year 时不能假装训练完成。
 
-## 两阶段模型: 离线准备 → 在线执行
+## §4 两阶段模型: 离线准备 → 在线执行
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
@@ -106,40 +123,39 @@ Phase 0 FAIL 时建议:
 ┌─────────────────────────────────────────────────────────────┐
 │ 在线执行（开机，计费中）                                      │
 │                                                             │
-│  4. deploy 代码 + setup 环境（含自动 mount 数据集）            │
-│  5. 复核 GPU 状态 + 并行计划                                  │
-│  6. run 执行                                                │
-│  7. collect 回收结果                                        │
+│  5. deploy 代码 + setup 环境（含自动 mount 数据集）            │
+│  6. 复核 GPU 状态 + 并行计划                                  │
+│  7. run 执行                                                │
+│  8. collect 回收结果                                        │
 │                                                             │
 │  完成后立即关机                                              │
 └─────────────────────────────────────────────────────────────┘
 ```
 
-## 离线准备阶段
+## §5 离线准备阶段
 
-### Step 1: 上传 .data 数据集
+### 5.1 上传 .data 数据集
 
 ```bash
 .venv/bin/python3 agent/skills/compute/featurize/scripts/dataset_upload.py upload
 ```
 
-### Step 2: 预检 (手动触发预解压后)
+入口脚本: [[agent/skills/compute/featurize/scripts/dataset_upload.py|dataset_upload.py]]。
+
+### 5.2 预检 (手动触发预解压后)
 
 ```bash
 .venv/bin/python3 agent/skills/compute/featurize/scripts/dataset_upload.py check --wait
 ```
 
-### Step 3: 打包代码
+### 5.3 打包代码
 
 ```bash
 # 分析依赖
 .venv/bin/python3 agent/skills/compute/featurize/scripts/pack.py analyze {name}
 
-# GPU 并行计划 (有 GPU 长跑时必做)
-.venv/bin/python3 agent/skills/compute/featurize/scripts/gpu_parallel_plan.py \
-    --tasks {task_count} \
-    --gpu-total-mb {gpu_total_mb} \
-    --per-process-mb {measured_or_estimated_mb}
+# GPU 并行计划 (有 GPU 长跑时必做; 用法详见 §3.2 模式 A/B)
+.venv/bin/python3 agent/skills/compute/featurize/scripts/gpu_parallel_plan.py --tasks {n} --gpu-total-mb {total} --per-process-mb {peak}
 
 # 打包
 .venv/bin/python3 agent/skills/compute/featurize/scripts/pack.py pack {name}
@@ -148,7 +164,8 @@ Phase 0 FAIL 时建议:
 .venv/bin/python3 agent/skills/compute/featurize/scripts/pack.py pack {name} --include-cache
 ```
 
-产物:
+产物结构:
+
 ```
 {target_dir}/cloud_deploy/
 ├── manifest.json    # 打包清单 (含依赖分析、入口命令)
@@ -158,16 +175,53 @@ Phase 0 FAIL 时建议:
 └── data/matrix/     # matrix 数据符号链接
 ```
 
-**pack.py 自动检测:**
+[[agent/skills/compute/featurize/scripts/pack.py|pack.py]] 自动检测:
+
 - 目标类型 (factor/strategy) 和用户
 - GPU 依赖 (torch/lightgbm/etc.)
 - Matrix 数据依赖 (从 `Dependency("name")` 和 `get_matrix("name")` 扫描)
-- 入口命令 (factor → run_pipeline.py, strategy → run_backtest.py)
+- 入口命令 (factor → `run_pipeline.py`, strategy → `run_backtest.py`)
 - 下一个 round 目录
 
-## 在线执行阶段
+## §6 在线执行阶段
 
-### Step 4: 部署 + 初始化
+### 6.0 远端既有 Python/PyTorch 环境复核 (开机后第一步, 不可跳过)
+
+Featurize workspace 通常已经带可用的系统 Python + PyTorch CUDA 环境。**不要在开机后默认重建 `.venv` 或重装 torch**；torch / cudnn / cublas 体积大, 在 NFS workdir 复制会严重浪费计费时间, 还可能留下半安装坏环境。
+
+当前已验证的优先路径:
+
+| 路径 | 用途 | 规则 |
+|---|---|---|
+| `/environment/miniconda3/bin/python` | Featurize 预置 Python | **远端运行优先使用**; 若能 `import torch` 且 `torch.cuda.is_available()` 为 True, 直接跳过 PyTorch 安装 |
+| `/environment/miniconda3/envs/system/bin/python` | 平台系统服务环境 | 仅用于平台服务观测, 不作为训练默认入口 |
+| `/home/featurize/work/aqh/code/.venv/bin/python` | 项目自建 venv | 仅在预置 Python 不可用时创建; 若 `.venv` 目录存在但无 `bin/python`, 视为坏环境, 先改名留存再重建 |
+
+开机后先执行只读探测:
+
+```bash
+ssh -p {port} featurize@workspace.featurize.cn \
+  '/environment/miniconda3/bin/python -c "import sys, torch; print(sys.executable); print(torch.__version__); print(torch.cuda.is_available()); print(torch.cuda.get_device_name(0) if torch.cuda.is_available() else \"NO_CUDA\")"'
+```
+
+判定:
+- PASS: run 脚本必须显式使用 `PY_BIN=/environment/miniconda3/bin/python` 或默认优先该路径; **跳过** `sync.py setup` 中的 PyTorch 安装, 只做 deploy → data-align → run → collect.
+- PARTIAL: 若 PyTorch 可用但 AQH 基础依赖缺失, 只补缺失的小依赖包, **禁止顺手重装 torch**。本项目常见最小依赖为 `pyarrow scipy pyyaml loguru matplotlib`; 缺哪个装哪个。
+- FAIL: 只有预置 Python 不可用或 PyTorch/CUDA 不可用时, 才允许进入 `sync.py setup`; setup 也必须先 mount 数据集和检查已有环境, 不能无条件安装 PyTorch.
+- 如果远端已有 `.venv` 但不可执行, 不要继续在坏 `.venv` 上 pip/uv 安装; 先 `mv .venv .venv.broken.<timestamp>` 留存, 再按需重建。
+
+基础依赖探测 / 最小补包:
+
+```bash
+ssh -p {port} featurize@workspace.featurize.cn \
+  'cd /home/featurize/work/aqh/code && PYTHONPATH=/home/featurize/work/aqh/code /environment/miniconda3/bin/python -c "import torch,pandas,pyarrow,scipy,yaml,loguru,matplotlib; from quant_core.scorer import grouping_test, ic_score; print(\"env_ok\", torch.__version__, torch.cuda.is_available())"'
+
+# 只在缺包时执行; 不包含 torch
+ssh -p {port} featurize@workspace.featurize.cn \
+  '/environment/miniconda3/bin/python -m pip install -i https://mirrors.tuna.tsinghua.edu.cn/pypi/web/simple pyarrow scipy pyyaml loguru matplotlib'
+```
+
+### 6.1 部署 + 初始化
 
 ```bash
 .venv/bin/python3 agent/skills/compute/featurize/scripts/sync.py deploy \
@@ -178,20 +232,30 @@ Phase 0 FAIL 时建议:
     --ssh "ssh -p {port} {user}@{host}"
 ```
 
-### Step 4.5: 数据对齐 (可选)
+`setup` 不是必跑步骤: 只有 §6.0 探测失败、数据集未挂载、或依赖确实缺失时才执行。若 §6.0 PASS, 在线路径应改为:
+
+```bash
+.venv/bin/python3 agent/skills/compute/featurize/scripts/sync.py deploy --target {name}
+.venv/bin/python3 agent/skills/compute/featurize/scripts/sync.py data-align --target {name}
+PY_BIN=/environment/miniconda3/bin/python bash /home/featurize/work/aqh/run.sh
+```
+
+入口脚本: [[agent/skills/compute/featurize/scripts/sync.py|sync.py]]。
+
+### 6.2 数据对齐 (可选)
 
 ```bash
 .venv/bin/python3 agent/skills/compute/featurize/scripts/sync.py data-align \
     --target {name} [--dry-run]
 ```
 
-### Step 4.6: GPU 状态复核 + 并行计划复核
+### 6.3 GPU 状态复核 + 并行计划复核
 
 ```bash
 # 远端查 GPU 总显存 / 已占用 / 利用率
 nvidia-smi --query-gpu=memory.total,memory.used,utilization.gpu --format=csv,noheader,nounits
 
-# 用实际 GPU used 修正并行计划
+# 用实际 GPU used 修正并行计划 (注意 --gpu-used-mb 实测值, 区别于 §3.2 模式 A 的 0)
 .venv/bin/python3 agent/skills/compute/featurize/scripts/gpu_parallel_plan.py \
     --tasks {task_count} \
     --gpu-total-mb {gpu_total_mb} \
@@ -200,30 +264,32 @@ nvidia-smi --query-gpu=memory.total,memory.used,utilization.gpu --format=csv,noh
     --cpu-cores {cpu_cores}
 ```
 
-### Step 5: 远程执行
+### 6.4 远程执行
 
 ```bash
 .venv/bin/python3 agent/skills/compute/featurize/scripts/sync.py run \
     --target {name}
 ```
 
-### Step 6: 回收结果
+### 6.5 回收结果
 
 ```bash
 .venv/bin/python3 agent/skills/compute/featurize/scripts/sync.py collect \
     --target {name}
 ```
 
-## 一键 Handoff
+## §7 一键 Handoff
 
 ```bash
 .venv/bin/python3 agent/skills/compute/featurize/scripts/sync.py handoff \
     --target {name}
 ```
 
-自动: 打包(含_cache) → deploy → setup(mount数据集) → upload-cache → data-align → run → collect。
+自动: 打包(含 _cache) → deploy → setup(mount 数据集) → upload-cache → data-align → run → collect。
 
-## 远端目录结构
+中途断点续传/缓存刷新见 [[agent/skills/compute/featurize/scripts/cache_refresh.py|cache_refresh.py]]。
+
+## §8 远端目录结构
 
 ```
 /home/featurize/work/aqh/
@@ -238,9 +304,10 @@ nvidia-smi --query-gpu=memory.total,memory.used,utilization.gpu --format=csv,noh
 └── results/                   # 产出物 (collect 时拉回本地)
 ```
 
-## 配置文件
+## §9 配置文件
 
 `config/featurize.yaml` (gitignored):
+
 ```yaml
 api_token: "xxx"
 user_id: "xxx"
@@ -252,9 +319,30 @@ ssh:
   password: "xxx"
 ```
 
-## ASK 触发点
+## §10 ASK 触发点
 
 - 数据集上传完成 → "请在 Web 端触发预解压"
 - 预检未通过 → "数据集尚未预解压完成"
 - 未提供 SSH → "请从 Featurize 面板复制 SSH 命令"
 - 无 GPU 代码 → "该任务无 GPU 需求，确认是否仍要云端执行？"
+
+## §11 关联资源
+
+| 类型 | 资源 | 用途 |
+|------|------|------|
+| 脚本 (本 skill) | [[agent/skills/compute/featurize/scripts/dataset_upload.py\|dataset_upload.py]] | 数据集上传 + 预解压预检 (§5.1 / §5.2) |
+| 脚本 (本 skill) | [[agent/skills/compute/featurize/scripts/gpu_parallel_plan.py\|gpu_parallel_plan.py]] | GPU 并行资源规划 (§3.2 / §5.3 / §6.3) |
+| 脚本 (本 skill) | [[agent/skills/compute/featurize/scripts/pack.py\|pack.py]] | 代码打包 + 目标类型/依赖自动检测 (§1 / §5.3) |
+| 脚本 (本 skill) | [[agent/skills/compute/featurize/scripts/sync.py\|sync.py]] | deploy / setup / data-align / run / collect / handoff (§6 / §7) |
+| 脚本 (本 skill) | [[agent/skills/compute/featurize/scripts/cache_refresh.py\|cache_refresh.py]] | 远端缓存刷新 / 断点续传辅助 (§7) |
+| 脚本 (跨 skill) | [[agent/skills/factor/backtest/scripts/register_checkpoints.py\|register_checkpoints.py]] | 模型类因子回迁前注册 checkpoint 清单 (§3.3 围栏) |
+| Python 模块 | `quant_core.runtime.gpu_parallel` | gpu_parallel_plan.py 的核心计算后端 (§3.2) |
+| Python 工具 | `common.parallel.pmap / pstarmap` | 门槛 A FAIL 时的本地多进程备选 (§2) |
+| 配置文件 | `config/featurize.yaml` | api_token / dataset_uuid / ssh (gitignored, §9) |
+| 派生产物 | `<target>/cloud_deploy/manifest.json` | 打包清单 + 依赖分析 + 入口命令 (§5.3) |
+| 派生产物 | `<target>/cloud_deploy/code.tar.gz` | 代码包 (§5.3) |
+| 派生产物 | `<target>/cloud_deploy/setup.sh + run.sh` | 远端入口脚本 (§5.3) |
+| 派生产物 | `<target>/cloud_deploy/results/` | collect 后回收 (§6.5) |
+| 派生产物 | `rounds/r{N}/factors/{FACTOR_CODE}/checkpoints/ + status.json + logs/` | 训练阶段产物 (§3.3 围栏要求拆分日志) |
+| 派生产物 | `rounds/r{N}/checkpoint_registry.json` | 模型类因子回迁清单 (§3.3 围栏) |
+| 远端目录 | `/home/featurize/work/aqh/{code,.data,results}/` | 部署+执行+产物布局 (§8) |
