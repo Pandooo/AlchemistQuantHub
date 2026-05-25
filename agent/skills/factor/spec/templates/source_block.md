@@ -37,7 +37,7 @@
 若整篇研报判定为"无价值不再追", 单独调:
 
 ```python
-from agent.skills.shared.literature.pool_manager import PoolManager
+from agent.skills.literature.literature.pool_manager import PoolManager
 PoolManager().discard_from_any(doc_id, reason="...")
 ```
 

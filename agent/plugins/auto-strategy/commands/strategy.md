@@ -3,20 +3,25 @@ name: strategy
 description: 策略模块主路由 — 4 步主线 (spec→construct→backtest→standard) + align 条件触发 + experience 旁路由. 触发词：/auto-strategy:strategy、新策略、策略研究
 argument-hint: [strategy_name]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
+# ── 流程编排 (command 自身仅做路由, 实际产物由下游 skill 落) ──
+phase: orchestrator
+depends-on: []
+produces:
+  - "本 command 仅编排, 实际产物由下游 skill 产出: SPEC.md → strategy.py → BACKTEST_REPORT.md → [ALIGN_REPORT.md] → strategy/standard/<cat>/<name>/v{N}/"
+next: 条件路由 — spec / construct / backtest / align / standard / experience 之一  # 详见 §3
+skip-allowed: true
 ---
 
 # /auto-strategy:strategy — 策略主路由
 
-## 用途
+## §1 用途
 
 策略模块的总入口编排器. 根据策略当前阶段路由到对应 skill, 直到流程完成或命中用户决策点.
 
 - **输入**: 策略名 / 研报 PDF / 自由意图
-- **输出**: 完整流水线产物 (SPEC.md → strategy.py + run.py → BACKTEST_REPORT.md → [ALIGN_REPORT.md] → strategy/standard/<cat>/<name>/v{N}/)
+- **输出**: 完整流水线产物 (SPEC.md → strategy.py → BACKTEST_REPORT.md → [ALIGN_REPORT.md] → strategy/standard/<cat>/<name>/v{N}/)
 
----
-
-## §1 流水线总览
+## §2 流水线总览
 
 ```
 [入口/strategy {name}]
@@ -24,7 +29,7 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
     ├─ Phase 1: spec        → strategy/research/{user}/{cat}/{name}/SPEC.md
     │   └─ AskUser: 有研报来源? → /auto-strategy:align(spec-only) | /auto-strategy:construct
     │
-    ├─ Phase 2: construct   → exploration/{strategy.py, run.py} + rounds/r{N}/CONSTRUCT_LOG.md
+    ├─ Phase 2: construct   → exploration/strategy.py + rounds/r{N}/CONSTRUCT_LOG.md
     │   └─ CP1-3 PASS (代码可跑 + 约束按需启用); 不验数值 (归 align)
     │
     ├─ Phase 3: backtest    → rounds/r{N}/BACKTEST_REPORT.md (NAV / 夏普 / 业务嗅探)
@@ -39,16 +44,16 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 
 > **设计**: 无独立 debug 阶段. 前视防御由 rqalpha event loop + history_bars 物理切片 + StrategyBase 0 数据耦合保证; 数值偏离归 align 4 层归因. 跟 auto-factor 同款 (factor 也无 debug).
 
----
+## §3 路由表
 
-## §2 Step 1: 检测策略当前阶段
+### 3.1 检测策略当前阶段 (扫盘)
 
-扫描 `strategy/research/{user}/{name}/`:
+扫描 `strategy/research/{user}/{cat}/{name}/`:
 
 | 检测项 | 方法 |
 |------|------|
-| `has_spec` | SPEC.md 存在 + 通过 validate_spec / post_spec_check |
-| `has_code` | exploration/strategy.py + exploration/run.py 存在 + 可加载 |
+| `has_spec` | SPEC.md 存在 + 通过 [[agent/skills/strategy/spec/scripts/validate_spec.py\|validate_spec.py]] / [[agent/skills/strategy/spec/scripts/post_spec_check.py\|post_spec_check.py]] |
+| `has_code` | exploration/strategy.py 存在 + 可加载 (StrategyBase 子类 + prepare() hook) |
 | `has_construct_log` | rounds/r{N}/CONSTRUCT_LOG.md + 总体 PASS |
 | `has_backtest` | rounds/r{N}/BACKTEST_REPORT.md + phases.backtest = done |
 | `has_align` | rounds/r{N}/ALIGN_REPORT.md + phases.align = done |
@@ -56,35 +61,27 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 | `origin` | SPEC.md `## 来源类型`: research_replication / self_designed / tool_framework |
 | `has_source_report` | SPEC.md 含 `## 来源` (研报标题/作者/地址) |
 
----
+### 3.2 主线路由 (Phase 1 → Phase 4)
 
-## §3 Step 2: 路由表
+| 当前状态 | 条件 | 下一步 |
+|---------|------|--------|
+| 无任何产物 | — | [[agent/skills/strategy/spec/SKILL.md\|spec]] |
+| spec 完成 | `has_source_report=true` | **询问**: "SPEC 基于研报, 要先做 [[agent/skills/strategy/align/SKILL.md\|align]] `--mode spec-only` 对齐, 还是直接 [[agent/skills/strategy/construct/SKILL.md\|construct]]?" |
+| spec 完成 | `has_source_report=false` | [[agent/skills/strategy/construct/SKILL.md\|construct]] |
+| align(spec-only) 完成 | 有重大遗漏 | [[agent/skills/strategy/spec/SKILL.md\|spec]] (更新 SPEC) |
+| align(spec-only) 完成 | 无重大遗漏 | [[agent/skills/strategy/construct/SKILL.md\|construct]] |
+| construct 完成 | — | [[agent/skills/strategy/backtest/SKILL.md\|backtest]] |
+| backtest 完成 | `has_source_report=true` 且差距存在 | **询问**: "回测与论文有显著差距, [[agent/skills/strategy/align/SKILL.md\|align]] `--mode full` 差距分析 vs 接受结果?" |
+| backtest 完成 | 异常 (Sharpe / 年化超 SPEC 预期 2×+) | [[agent/skills/strategy/align/SKILL.md\|align]] `--mode full` (异常走 4 层归因) |
+| backtest 完成 | 可接受 / 自研 | **询问**: "回测可接受, 进入 [[agent/skills/strategy/standard/SKILL.md\|standard]] 化入库?" |
+| align(full) 完成 | 有可执行优化 | **询问**: "align 给出优化方向, 迭代 [[agent/skills/strategy/construct/SKILL.md\|construct]] vs 接受?" |
+| align(full) 完成 | 差距可接受 | [[agent/skills/strategy/standard/SKILL.md\|standard]] |
 
-按当前状态 + 上下文属性, 直接调对应 skill 执行下一步:
+### 3.3 旁路由 (standard 完成后)
 
-##### 主线 (Phase 1 → Phase 4)
-
-| 当前状态 | 条件 | 下一步 | AI 行为 |
-|---------|------|--------|---------|
-| 无任何产物 | — | `/auto-strategy:spec` | **直接执行** |
-| spec 完成 | `has_source_report=true` | 询问用户 | **询问**: "SPEC 基于研报, 要先做 align(spec-only) 对齐, 还是直接 construct?" |
-| spec 完成 | `has_source_report=false` | `/auto-strategy:construct` | **直接执行** |
-| align(spec-only) 完成 | 有重大遗漏 | `/auto-strategy:spec` | **直接执行** (更新 SPEC) |
-| align(spec-only) 完成 | 无重大遗漏 | `/auto-strategy:construct` | **直接执行** |
-| construct 完成 | — | `/auto-strategy:backtest` | **直接执行** |
-| backtest 完成 | `has_source_report=true` 且差距存在 | 询问用户 | **询问**: "回测与论文有显著差距, align(full) 差距分析 vs 接受结果?" |
-| backtest 完成 | 异常 (Sharpe / 年化超 SPEC 预期 2×+) | `/auto-strategy:align --mode full` | **直接执行** (异常走 align 4 层归因) |
-| backtest 完成 | 可接受 / 自研 | 询问用户 → `/auto-strategy:standard` | **询问**: "回测可接受, 进入 standard 化入库?" |
-| align(full) 完成 | 有可执行优化 | 询问用户 | **询问**: "align 给出优化方向, 迭代优化 vs 接受?" |
-| align(full) 完成 | 差距可接受 | `/auto-strategy:standard` | **直接执行** |
-
-##### 旁路由 (standard 完成后)
-
-| 旁路由 | 条件 | 下一步 | AI 行为 |
-|--------|------|--------|---------|
-| 经验蒸馏 | `standard 完成` | `/auto-strategy:experience` | **直接执行** (产物写入 .data/experience/strategy/{user}/) |
-
----
+| 旁路由 | 条件 | 下一步 |
+|--------|------|--------|
+| 经验蒸馏 | standard 完成 | [[agent/skills/strategy/experience/SKILL.md\|experience]] — 产物写入 `.data/experience/strategy/{user}/` |
 
 ## §4 用户决策点 (AskUserQuestion 触发)
 
@@ -96,19 +93,15 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 - align(full) 完成有优化方向 → 迭代 vs 接受
 - 异常 / 失败 → 报告并等指示
 
----
-
 ## §5 与 auto-factor 路径区别
 
 | 维度 | auto-factor | auto-strategy |
 |------|------------|---------------|
-| 流水线步数 | 5/6 步 (含 derive 简化分支) | 4 步主线 (spec → construct → backtest → standard) + align 条件触发 + experience 旁路由 |
+| 流水线步数 | 5/6 步 (含 matrix_derived 简化分支) | 4 步主线 (spec → construct → backtest → standard) + align 条件触发 + experience 旁路由 |
 | 输出 | 因子值 / IC / 分组 | NAV / 夏普 / 归因 |
-| 代码模板 | `factor.py` (Factor.calc 逐 bar) + 临时 strategy_for_factor.py adapter | `strategy.py` 完整 RQAlphaPlus (init/handle_bar 等) |
-| origin | research_replication / matrix_derived | research_replication / self_research |
+| 代码模板 | `factor.py` (Factor.calc 逐 bar) | `strategy.py` 完整 StrategyBase (init / prepare / handle_bar 等) |
+| origin | research_replication / matrix_derived | research_replication / self_designed / tool_framework |
 | sub units | sub_factors (中间量) | sub_strategies (策略组合 / 多空对冲) |
-
----
 
 ## §6 调用方式
 
@@ -121,8 +114,27 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 /auto-strategy:construct momentum_hs300
 /auto-strategy:backtest momentum_hs300
 /auto-strategy:align momentum_hs300 [--mode spec-only|full]
-/auto-strategy:standard momentum_hs300 [--origin research_replication|self_research]
+/auto-strategy:standard momentum_hs300 [--origin research_replication|self_designed]
 
 # 旁路由
 /auto-strategy:experience momentum_hs300
 ```
+
+## §7 关联资源
+
+| 类型 | 资源 | 用途 |
+|------|------|------|
+| skill (主线) | [[agent/skills/strategy/spec/SKILL.md\|spec]] | Phase 1 SPEC 生成 |
+| skill (主线) | [[agent/skills/strategy/construct/SKILL.md\|construct]] | Phase 2 strategy.py 渲染 + CP1-3 smoke |
+| skill (主线) | [[agent/skills/strategy/backtest/SKILL.md\|backtest]] | Phase 3 StrategyRunner 跑全区间 + 业务嗅探 |
+| skill (主线) | [[agent/skills/strategy/align/SKILL.md\|align]] | spec-only / full 对齐审计 (条件触发) |
+| skill (主线) | [[agent/skills/strategy/standard/SKILL.md\|standard]] | Phase 4 标准化入库 |
+| skill (旁路由) | [[agent/skills/strategy/experience/SKILL.md\|experience]] | 经验蒸馏 (standard 后强制) |
+| skill (跨插件) | [[agent/skills/data/matrix-build/SKILL.md\|matrix-build]] | 数据缺口补齐 |
+| skill (跨插件) | [[agent/skills/factor/standard/SKILL.md\|factor/standard]] | 上游因子入库 (策略 cache_inputs 引用) |
+| 派生产物 | `strategy/research/{user}/{cat}/{name}/SPEC.md` | Phase 1 输出 |
+| 派生产物 | `strategy/research/{user}/{cat}/{name}/exploration/strategy.py` | Phase 2 输出 |
+| 派生产物 | `rounds/r{N}/strategies/{STRATEGY_CODE}/` | Phase 3 单策略产物目录 |
+| 派生产物 | `rounds/r{N}/BACKTEST_REPORT.md` + `ALIGN_REPORT.md` | 顶层汇总 |
+| 派生产物 | `strategy/standard/<cat>/<name>/v{N}/` | Phase 4 标准包 |
+| 经验落点 | `.data/experience/strategy/{user}/` | standard 后旁路由写入 |

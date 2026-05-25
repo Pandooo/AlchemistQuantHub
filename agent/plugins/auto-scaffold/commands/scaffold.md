@@ -1,6 +1,6 @@
 ---
 name: scaffold
-description: 全局脚手架 + 治理总入口. 路由到 build (forward) / audit + plugin-audit (align) / evolve (backward). 触发词：/scaffold、新建 skill、新建 plugin、全局审计、插件审计、索引重建、孤儿清理
+description: 全局治理总入口. 路由到 audit / plugin-audit (align) / evolve (backward). 新建对象由开发者手工编写 + bin/sync_agent_context.py 派生注册, 不再走插件 forward. 触发词：/scaffold、全局审计、插件审计、索引重建、孤儿清理
 argument-hint: [<subcommand> args...]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 ---
@@ -9,7 +9,9 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 
 ## 用途
 
-全局脚手架 + 治理的统一入口, 路由到 4 个 skill, 编排三步飞轮 (forward → align → backward)。
+全局治理的统一入口, 路由到 3 个 skill (audit / plugin-audit / evolve), 编排治理闭环 (align + backward).
+
+新建对象 (skill / plugin / factor 池条目 / strategy 池条目 / quant_core 子模块) 由开发者**手工编写 + `bin/sync_agent_context.py`** 完成 — 不再走插件 forward (旧 `build` skill 已于 2026-05-25 移除, 实际工程从未通过它创建任何对象).
 
 ## 触发
 
@@ -20,17 +22,21 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 
 ## skill 路由表
 
-### forward — build (新建)
+### forward — 不在本插件 (开发者手工)
 
-| 入口 | 用途 | 落地 |
-|---|---|---|
-| `/auto-scaffold:build skill <name> --domain <d> --plugin <p>` | 新建 skill | `agent/skills/<d>/<name>/` + plugin 软链 + marketplace.json 注册 |
-| `/auto-scaffold:build plugin <stem>` | 新建 plugin (慎用, 当前 7 plugin 已覆盖) | `agent/plugins/auto-<stem>/` + 顶层 marketplace 注册 |
-| `/auto-scaffold:build factor <name> --user <u>` | 新建 factor 研究池条目 | `factor/research/<u>/<name>/SPEC.md + exploration/ + rounds/` |
-| `/auto-scaffold:build strategy <name> --user <u> --category <c>` | 新建 strategy 研究池条目 | `strategy/research/<u>/<c>/<name>/SPEC.md + ...` |
-| `/auto-scaffold:build core <sub>` | 新建 quant_core 子模块 | `quant_core/<sub>/__init__.py + README.md + tests/` |
+新建对象走标准工程流程:
 
-### align — audit (审计)
+| 类型 | 落地步骤 |
+|---|---|
+| skill | (1) 手工建 `agent/skills/<domain>/<name>/SKILL.md + scripts/ + templates/`; (2) 把 `<name>` 加到挂载 plugin 的 `marketplace.json#skills`; (3) 跑 `.venv/bin/python3 bin/sync_agent_context.py` 重建 Claude/Codex 派生面 (软链 + codex wrapper + 顶层 marketplace) |
+| plugin | (1) 手工建 `agent/plugins/auto-<stem>/{README.md, marketplace.json, commands/<stem>.md, .codex-plugin/plugin.json}`; (2) 同 sync 重建 |
+| factor 池条目 | 手工建 `factor/research/<user>/<name>/SPEC.md + exploration/ + rounds/` (FactorRegistry 扫盘发现, 无需注册) |
+| strategy 池条目 | 手工建 `strategy/research/<user>/<cat>/<name>/SPEC.md + exploration/ + rounds/` |
+| quant_core 子模块 | 手工建 `quant_core/<sub>/__init__.py + README.md + tests/` |
+
+建完后**必须**路由到 `/auto-scaffold:audit` 校验完整性.
+
+### align — audit (基础设施审计)
 
 | 入口 | 用途 | 报告 |
 |---|---|---|
@@ -63,28 +69,28 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 ## 三步飞轮 (P7) — 完整链路
 
 ```
-[forward]
-  1. 用户意图: 新建 X → /auto-scaffold:build <X>
-  2. build.py 模板化生成 + 注册 marketplace + 软链
-  3. 自动路由 → /auto-scaffold:audit --check skills 校验 (skill 类型)
+[forward]  (开发者负责, 不在本插件)
+  1. 手工建 agent/skills/<domain>/<name>/ 或 agent/plugins/auto-<stem>/ 等
+  2. 更新挂载 plugin 的 marketplace.json#skills
+  3. 跑 .venv/bin/python3 bin/sync_agent_context.py 重建派生面
+  4. 路由 → /auto-scaffold:audit --check skills 校验
 
 [align]
-  4. /auto-scaffold:audit --check all (基础设施审计: 周期巡检 / pre-merge / build 后)
-  5. /auto-scaffold:plugin-audit --plugin <name> (工作流审计: plugin 里程碑 / 用户触发)
-  6. 报告落 .platform/scaffold_reports/ (audit) 或 logs/plugin_audit_report/ (plugin-audit)
-  7. 有 FAIL 项 → AskUserQuestion: 修复 / 路由 evolve / 加白名单
+  5. /auto-scaffold:audit --check all (基础设施审计: 周期巡检 / pre-merge / 新建后)
+  6. /auto-scaffold:plugin-audit --plugin <name> (工作流审计: plugin 里程碑 / 用户触发)
+  7. 报告落 .platform/scaffold_reports/ (audit) 或 logs/plugin_audit_report/ (plugin-audit)
+  8. 有 FAIL 项 → AskUserQuestion: 修复 / 路由 evolve / 加白名单
 
 [backward]
-  7. /auto-scaffold:evolve rebuild-index (派生漂移)
-  8. /auto-scaffold:evolve archive-orphans (孤儿归档)
-  9. /auto-scaffold:evolve distill (经验沉淀, 写 .data/experience/scaffold/)
+  9.  /auto-scaffold:evolve rebuild-index (派生漂移)
+  10. /auto-scaffold:evolve archive-orphans (孤儿归档)
+  11. /auto-scaffold:evolve distill (经验沉淀, 写 .data/experience/scaffold/)
 ```
 
 ## subcommand 别名 (常用)
 
 | 别名 | 等价 |
 |---|---|
-| `/scaffold new-skill <name>` | `/auto-scaffold:build skill <name> ...` (需追加 --domain --plugin) |
 | `/scaffold audit` | `/auto-scaffold:audit --check all` |
 | `/scaffold plugin-audit <plugin>` | `/auto-scaffold:plugin-audit --plugin <plugin>` |
 | `/scaffold rebuild` | `/auto-scaffold:evolve rebuild-index --target all` |
@@ -92,20 +98,19 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 
 ## 与其他 plugin 的协同
 
-- 任何 plugin 想新增 skill, 走 `/auto-scaffold:build skill --plugin <auto-X>` (避免散落手抄)
-- factor/strategy 的 spec skill 检测到需要新建池条目, 回调 `/auto-scaffold:build factor|strategy`
-- pre-merge git hook (M3+) 自动跑 `/auto-scaffold:audit --check all --strict`
+- **跨模块完整性巡检** → 调 `/auto-scaffold:audit`, 周期 cron 触发 (M3+ gateway)
+- **某 plugin 重大改动后** → 调 `/auto-scaffold:plugin-audit --plugin <name>` 做 14 维度深审
+- **派生索引漂移修复** → 调 `/auto-scaffold:evolve rebuild-index`
+- **pre-merge git hook** (M3+) 自动跑 `/auto-scaffold:audit --check all --strict`
 
 ## 与 quant_core 的关系
-
-agent 不直接拼 quant_core API, skill 内部调:
 
 ```
 用户意图
    ↓
 plugin (auto-scaffold) 路由
    ↓
-skill (build / audit / plugin-audit / evolve)
+skill (audit / plugin-audit / evolve)
    ↓
 quant_core.data.adapter (MatrixCatalog.rebuild)
 quant_core.data.align (matrix audit)
@@ -116,5 +121,6 @@ agent/skills/ + agent/plugins/ + factor/research/ + strategy/research/ + .data/m
 
 ## 状态
 
-- ✅ M2: 4 skill 完整 (build/audit/plugin-audit/evolve), 7 项 audit + 14 维度 plugin-audit, 5 种 build target, 3 种 evolve action
+- ✅ M2: 3 skill (audit / plugin-audit / evolve), 7 项 audit + 14 维度 plugin-audit, 3 种 evolve action
+- ✅ 2026-05-25: 移除 `build` skill (零调用 + 与"手工编写 + sync"工作流脱节), forward 责权下放
 - ⬜ M3+: gateway 接入 cron 周期巡检 + standard 孤儿归档语义补全 + experience RAG 联动

@@ -3,6 +3,13 @@ name: literature-review
 description: 文献粗读评估工具。下载报告正文、快速评估研究价值、分流到研究池/废弃池。触发词：/auto-literature:literature-review
 argument-hint: [--doc-id ID] [--batch N]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, WebFetch]
+phase: forward
+depends-on:
+  - "/auto-literature:literature-screen 已分流出 triage 池"
+  - ".data/literature/config.yaml 已配置 (review.max_batch_size 等)"
+produces:
+  - ".data/literature/research/<doc_id>/ (入研究池)"
+  - ".data/literature/discard/<doc_id>/ (入废弃池)"
 ---
 
 # /auto-literature:literature-review — 粗读评估
@@ -27,7 +34,7 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, WebFetch]
 ### Step 1: 获取待评估列表
 
 ```python
-from agent.skills.shared.literature import PoolManager
+from agent.skills.literature.literature import PoolManager
 
 pm = PoolManager()
 queue = pm.get_triage_queue()

@@ -1,6 +1,6 @@
 ---
 name: spec
-description: "因子规约工具。将因子想法/研报转化为精确的 SPEC.md 规约文件。触发词：/auto-factor:spec、新因子、SPEC对齐、因子规约"
+description: "model 规约工具。将 model (因子组合层) 想法 / 研报转化为精确的 SPEC.md。触发词：/auto-model:spec、新 model、model 规约"
 ---
 
 # auto-model:spec
@@ -9,11 +9,11 @@ description: "因子规约工具。将因子想法/研报转化为精确的 SPEC
 
 ## Canonical Source
 
-- `agent/skills/factor/spec/SKILL.md`
+- `agent/skills/model/spec/SKILL.md`
 
 ## 使用规则
 
 1. 先按 AGENTS.md 的目录纪律读取相关 README。
-2. 打开 `agent/skills/factor/spec/SKILL.md` 并遵循其中完整流程。
+2. 打开 `agent/skills/model/spec/SKILL.md` 并遵循其中完整流程。
 3. 若 canonical skill 引用 `scripts/` / `templates/` / `references/`, 一律相对 canonical skill 目录解析, 不相对本 wrapper 目录解析。
 4. 修改业务逻辑时只改 canonical skill 或对应业务模块; 本 wrapper 由 `bin/sync_agent_context.py` 再生成。

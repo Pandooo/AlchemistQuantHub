@@ -7,7 +7,7 @@
 - strategy_type — 标题规则分类 (仅明确关键字)
 
 用法:
-    .venv/bin/python3 -m agent.skills.shared.literature.catalog.enrich [--dry-run]
+    .venv/bin/python3 -m agent.skills.literature.literature.catalog.enrich [--dry-run]
 
 输出:
 - 原地更新 index.csv
@@ -25,7 +25,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-# AQH 项目根: agent/skills/shared/literature/catalog/enrich.py → parents[5]
+# AQH 项目根: agent/skills/literature/literature/catalog/enrich.py → parents[5]
 ROOT = Path(__file__).resolve().parents[5]
 CSV_PATH = ROOT / ".data" / "literature" / "catalog" / "manual" / "index.csv"
 DOCS_DIR = ROOT / ".data" / "literature" / "docs"

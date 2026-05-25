@@ -6,7 +6,7 @@
 性能优化: gangtise parquet 在 pandas 层面先过滤再转 dict, 避免逐行创建 Python 对象。
 
 路径布局 (AQH):
-- 代码: agent/skills/shared/literature/catalog/unified_view.py
+- 代码: agent/skills/literature/literature/catalog/unified_view.py
 - 数据: .data/literature/catalog/{gangtise,manual}/
 """
 
@@ -20,7 +20,7 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-# AQH 项目根: agent/skills/shared/literature/catalog/unified_view.py → parents[5]
+# AQH 项目根: agent/skills/literature/literature/catalog/unified_view.py → parents[5]
 _PROJECT_ROOT = Path(__file__).resolve().parents[5]
 _CATALOG_DIR = _PROJECT_ROOT / ".data" / "literature" / "catalog"
 

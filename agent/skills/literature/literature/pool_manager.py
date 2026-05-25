@@ -17,7 +17,7 @@ factor/research/<n> 与 strategy/research/<n> 目录的存在性自然反映,
 不再在本池内冗余记录。
 
 路径布局 (AQH):
-- 代码: agent/skills/shared/literature/pool_manager.py
+- 代码: agent/skills/literature/literature/pool_manager.py
 - 数据: .data/literature/pools/
 """
 
@@ -32,7 +32,7 @@ import pandas as pd
 
 logger = logging.getLogger(__name__)
 
-# AQH 项目根: agent/skills/shared/literature/pool_manager.py → parents[4]
+# AQH 项目根: agent/skills/literature/literature/pool_manager.py → parents[4]
 _PROJECT_ROOT = Path(__file__).resolve().parents[4]
 _LITERATURE_ROOT = _PROJECT_ROOT / ".data" / "literature"
 _POOLS_DIR = _LITERATURE_ROOT / "pools"

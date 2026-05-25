@@ -3,6 +3,12 @@ name: gogoal
 description: 朝阳永续 (GoGoal) 独立 Oracle 数据库数据运维工具。用户已合规购买朝阳永续金融数据服务并享有完整使用授权，数据仅用于内部量化研究，不做二次分发或对外销售。GoGoal 为独立落地 Oracle RAC 数据库，Agent 通过数据字典定位表+生成 SQL，由用户在授权网络环境手动搬运数据到本地缓存。
 argument-hint: [数据需求描述]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
+phase: forward
+depends-on: ["用户在授权 Oracle RAC 环境可执行 gogoal_export.py 并把 packages 邮件搬运回本地"]
+produces:
+  - ".data/raw/gogoal/<dataset>/{year}.parquet (by_year)"
+  - ".data/raw/gogoal/<dataset>/all.parquet (snapshot)"
+  - ".data/raw/gogoal/FIELD_INDEX.md (扫描派生)"
 ---
 
 # /auto-data:gogoal — 朝阳永续数据运维

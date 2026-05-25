@@ -2,7 +2,7 @@
 
 ## 用途
 
-数据模块的统一入口, 路由到 6 源 skill + 4 数据 skill, 编排 forward / align / backward 三步飞轮。
+数据模块的统一入口, 路由到 6 源 skill + 3 数据 skill, 编排 forward / align / backward 三步飞轮。
 
 ## 触发
 
@@ -28,8 +28,7 @@
 
 | 入口 | 用途 | 阶段 |
 |---|---|---|
-| `/auto-data:matrix-build` | raw → matrix 转换 (5 形态) | forward |
-| `/auto-data:matrix` | matrix 检索/提取/更新/反查/视图 (6 类操作) | forward / lookup |
+| `/auto-data:matrix-build` | matrix 层唯一总入口 — 6 类操作 (build/search/get/inspect/view/update) | forward / lookup |
 | `/auto-data:align` | 五方一致性审计 (registry/raw/parquet/.md/CATALOG) | align |
 | `/auto-data:dq` | 数据质量检查 (full/incremental) | align |
 
@@ -37,10 +36,10 @@
 
 ```
 [forward]
-  1. 用户描述数据需求 → /auto-data:matrix 检索
-  2. 若 matrix 不存在 → /auto-data:matrix 路由到 matrix-build
+  1. 用户描述数据需求 → /auto-data:matrix-build (search 操作) 检索
+  2. 若 matrix 不存在 → /auto-data:matrix-build (build 操作) 转换
   3. 若 raw 也不存在 → 调对应源 skill (gild/ricequant/...) 拉数据
-  4. raw 拉好 → /auto-data:matrix-build 转换 → matrix + .md 4 节
+  4. raw 拉好 → /auto-data:matrix-build (build) → matrix + .md 4 节
   5. agent 调 quant_core 算法落 cache (因子/策略 skill 完成)
 
 [align]
@@ -57,10 +56,10 @@
 
 ```
 任何数据需求:
-1. 优先查 matrix → /auto-data:matrix 检索
+1. 优先查 matrix → /auto-data:matrix-build (search 操作)
 2. 查 cache → 看 `config/settings.yaml` 的 `paths.cache.*` 派生目录 (standard factor/strategy)；research/临时产物再查 legacy `<user>_<module>_<name>/`
 3. 都没 → 到 raw 检索, 找候选给用户判断
-4. 用户同意 → /auto-data:matrix-build 转换
+4. 用户同意 → /auto-data:matrix-build (build 操作) 转换
 5. 三层都没 → 调源 skill 落 raw → 转 matrix
 ```
 
@@ -68,8 +67,8 @@
 
 | 别名 | 等价 |
 |---|---|
-| `/data ls` | `/auto-data:matrix list` |
-| `/data find <query>` | `/auto-data:matrix suggest "<query>"` |
+| `/data ls` | `/auto-data:matrix-build` (search 操作: `MatrixCatalog.list_by_*`) |
+| `/data find <query>` | `/auto-data:matrix-build` (search 操作: `MatrixCatalog.suggest`) |
 | `/data check <name>` | `/auto-data:dq full <name>` |
 | `/data audit` | `/auto-data:align` |
 
@@ -82,7 +81,7 @@ agent 不直接拼 quant_core API, 而是调 skill, skill 内部调 quant_core:
    ↓
 plugin (auto-data) 路由
    ↓
-skill (matrix / matrix-build / align / dq / 6 源)
+skill (matrix-build / align / dq / 6 源)
    ↓
 quant_core (.data.adapter / .raw_layer / .dq / .align / .views / .field_registry)
    ↓
@@ -91,6 +90,6 @@ quant_core (.data.adapter / .raw_layer / .dq / .align / .views / .field_registry
 
 ## 状态
 
-- M1.5b: 4 数据 skill + 6 源 skill 物理迁移 + P11 改造完成 ★
+- M1.5b: 3 数据 skill + 6 源 skill 物理迁移 + P11 改造完成 ★ (matrix 与 matrix-build 已合并为 matrix-build, 见 §1 6 类操作)
 - M2: skill 内部脚本完整化 + 跨 plugin 联动 (与 auto-factor / auto-strategy)
 - M3+: gateway 接入 (异步任务队列 + 优先级抢占)

@@ -3,6 +3,14 @@ name: mysteel
 description: 上海钢联 Mysteel 数据运维工具。用户已合规订阅钢联 Mysteel 商品数据服务并享有完整使用授权，数据仅用于内部量化研究，不做二次分发或对外销售。由于当前开发机网络环境无法直接访问钢联官方 Web 终端，我们在授权账号范围内复用其官方 App 的同一套 Client API 协议，实现指标搜索+树形浏览+指标获取+最新值抓取。触发词：/auto-data:mysteel
 argument-hint: [数据需求描述]
 allowed-tools: [Read, Glob, Grep, Bash, Edit, Write, AskUserQuestion]
+phase: forward
+depends-on:
+  - "钢联 App 已登录 (明文 token 写入 ~/mySteel/liteshareinfo.json)"
+  - "加密 token 已刷新 (~/mySteel/encrypted_token.txt, 数小时有效)"
+produces:
+  - ".data/raw/mysteel/cn_{spot|fut}_<variety>/<indicator_type>/data.parquet (长表)"
+  - ".data/raw/mysteel/_catalog/ (MDS API 指标目录索引)"
+  - ".data/raw/mysteel/FIELD_INDEX.md (扫描派生)"
 ---
 
 # /auto-data:mysteel — 上海钢联 Mysteel 数据运维
@@ -73,7 +81,7 @@ allowed-tools: [Read, Glob, Grep, Bash, Edit, Write, AskUserQuestion]
 **加密 token 获取**:
 ```bash
 # 一键刷新 (自动退出/启动 App + 抓包 + 提取, 约 30 秒)
-sudo .venv/bin/python3 skills/mysteel/scripts/refresh_encrypted_token.py
+sudo .venv/bin/python3 agent/skills/data/mysteel/scripts/refresh_encrypted_token.py
 
 # 首次运行前置:
 brew install wireshark                      # tshark CLI
@@ -86,8 +94,8 @@ launchctl setenv SSLKEYLOGFILE /tmp/mysteel_sslkeys.log   # 一次性
 
 **验证两把 token**:
 ```bash
-.venv/bin/python3 skills/mysteel/scripts/probe_client_api.py --all   # L1/L2
-.venv/bin/python3 skills/mysteel/scripts/fetch_data.py --codes ID00337161 --verify  # L3
+.venv/bin/python3 agent/skills/data/mysteel/scripts/probe_client_api.py --all   # L1/L2
+.venv/bin/python3 agent/skills/data/mysteel/scripts/fetch_data.py --codes ID00337161 --verify  # L3
 ```
 
 ---
@@ -125,7 +133,7 @@ launchctl setenv SSLKEYLOGFILE /tmp/mysteel_sslkeys.log   # 一次性
 #### 搜索引擎 A: 框架搜索 (主引擎，优先使用)
 
 ```bash
-.venv/bin/python3 skills/mysteel/scripts/search_indicators.py --keyword "螺纹钢 上海 现货价"
+.venv/bin/python3 agent/skills/data/mysteel/scripts/search_indicators.py --keyword "螺纹钢 上海 现货价"
 ```
 
 **原理**: 调用 `listFrameByCnName(query)` 做中文模糊匹配，返回框架路径 + frameIds。
@@ -136,24 +144,24 @@ launchctl setenv SSLKEYLOGFILE /tmp/mysteel_sslkeys.log   # 一次性
 搜索命中后，用 `--indicators` 获取指标:
 ```bash
 # 方式 1: 手动拿指标
-.venv/bin/python3 skills/mysteel/scripts/search_indicators.py --indicators {frameId}
+.venv/bin/python3 agent/skills/data/mysteel/scripts/search_indicators.py --indicators {frameId}
 
 # 方式 2: 自动展开到指标 (搜索 + 展开一步完成)
-.venv/bin/python3 skills/mysteel/scripts/search_indicators.py --keyword "焦炭 价格" --deep
+.venv/bin/python3 agent/skills/data/mysteel/scripts/search_indicators.py --keyword "焦炭 价格" --deep
 ```
 
 #### 搜索引擎 B: 分类树浏览 (兜底引擎)
 
 ```bash
 # Step 1: 从根节点开始
-.venv/bin/python3 skills/mysteel/scripts/search_indicators.py --roots
+.venv/bin/python3 agent/skills/data/mysteel/scripts/search_indicators.py --roots
 
 # Step 2: 逐层展开
-.venv/bin/python3 skills/mysteel/scripts/search_indicators.py --tree 286819      # 黑色
-.venv/bin/python3 skills/mysteel/scripts/search_indicators.py --tree 463243      # 螺纹钢>价格
+.venv/bin/python3 agent/skills/data/mysteel/scripts/search_indicators.py --tree 286819      # 黑色
+.venv/bin/python3 agent/skills/data/mysteel/scripts/search_indicators.py --tree 463243      # 螺纹钢>价格
 
 # Step 3: 找到 hasIndex=true 的节点后获取指标
-.venv/bin/python3 skills/mysteel/scripts/search_indicators.py --indicators 463381
+.venv/bin/python3 agent/skills/data/mysteel/scripts/search_indicators.py --indicators 463381
 ```
 
 **适用场景**: 框架搜索无结果 / 需要系统性枚举某品种的所有数据类型
@@ -231,7 +239,7 @@ launchctl setenv SSLKEYLOGFILE /tmp/mysteel_sslkeys.log   # 一次性
 调 listValue 前**先确认**加密 token 可用:
 ```bash
 ls -la ~/mySteel/encrypted_token.txt || \
-  sudo .venv/bin/python3 skills/mysteel/scripts/refresh_encrypted_token.py
+  sudo .venv/bin/python3 agent/skills/data/mysteel/scripts/refresh_encrypted_token.py
 ```
 
 如果上一次刷新超过 4 小时或 fetch_data 报 401/授权错, 重跑刷新脚本。
@@ -239,7 +247,7 @@ ls -la ~/mySteel/encrypted_token.txt || \
 ### Phase 7: 直接拉取 → .cache
 
 ```bash
-.venv/bin/python3 skills/mysteel/scripts/fetch_data.py \
+.venv/bin/python3 agent/skills/data/mysteel/scripts/fetch_data.py \
     --codes ID00337161,ID00337164,ID00337152 \
     --output .data/raw/mysteel/cn_{spot|fut}_{variety}/{indicator}/data.parquet
 # 例: 螺纹钢出口价 → .data/raw/mysteel/cn_spot_rb/price/data.parquet

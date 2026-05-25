@@ -1,7 +1,7 @@
 {
   "name": "auto-scaffold",
-  "version": "1.0.0",
-  "description": "全局脚手架 + 治理插件 — 4 skill (build/audit/plugin-audit/evolve), 三步飞轮闭环. build 统一新建 skill/plugin/factor/strategy/quant_core 子模块, audit 七项健康检查 (P11/SKILL.md/marketplace/池索引/matrix/standard/cache 孤儿), plugin-audit 14 维度插件工作流审计, evolve 派生索引重建 + 孤儿归档 + 经验沉淀.",
+  "version": "1.1.0",
+  "description": "全局脚手架治理插件 — 3 skill (audit/plugin-audit/evolve). 新建对象 (skill/plugin/factor/strategy/quant_core 子模块) 由开发者手工编写 + bin/sync_agent_context.py 派生注册; audit 七项健康检查 (P11/SKILL.md/marketplace/池索引/matrix/standard/cache 孤儿), plugin-audit 14 维度插件工作流审计, evolve 派生索引重建 + 孤儿归档 + 经验沉淀.",
   "author": {
     "name": "panyue"
   },
@@ -14,8 +14,8 @@
   ],
   "interface": {
     "displayName": "AQH Auto Scaffold",
-    "shortDescription": "全局脚手架 + 治理插件 — 4 skill (build/audit/plugin-audit/evolve), 三步飞轮闭环. build 统一新建 skill/plugin/factor/strategy/quant_core 子模块",
-    "longDescription": "全局脚手架 + 治理插件 — 4 skill (build/audit/plugin-audit/evolve), 三步飞轮闭环. build 统一新建 skill/plugin/factor/strategy/quant_core 子模块, audit 七项健康检查 (P11/SKILL.md/marketplace/池索引/matrix/standard/cache 孤儿), plugin-audit 14 维度插件工作流审计, evolve 派生索引重建 + 孤儿归档 + 经验沉淀.\n\nCodex 使用本 manifest 发现 AQH 插件; Claude 继续使用同目录 marketplace.json 与 commands/ 入口。",
+    "shortDescription": "全局脚手架治理插件 — 3 skill (audit/plugin-audit/evolve). 新建对象 (skill/plugin/factor/strategy/quant_core 子模块) 由开发者手工编写 + bin/sync_",
+    "longDescription": "全局脚手架治理插件 — 3 skill (audit/plugin-audit/evolve). 新建对象 (skill/plugin/factor/strategy/quant_core 子模块) 由开发者手工编写 + bin/sync_agent_context.py 派生注册; audit 七项健康检查 (P11/SKILL.md/marketplace/池索引/matrix/standard/cache 孤儿), plugin-audit 14 维度插件工作流审计, evolve 派生索引重建 + 孤儿归档 + 经验沉淀.\n\nCodex 使用本 manifest 发现 AQH 插件; Claude 继续使用同目录 marketplace.json 与 commands/ 入口。",
     "developerName": "panyue",
     "category": "Productivity",
     "capabilities": [

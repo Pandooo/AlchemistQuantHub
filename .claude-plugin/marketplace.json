@@ -30,7 +30,7 @@
     {
       "name": "auto-literature",
       "source": "./agent/plugins/auto-literature",
-      "description": "文献运维编排插件 — 三池 (triage/research/discard) + 两 skill (literature-screen 清单筛选 / literature-review 粗读评估), 为中游因子/策略研究复现提供素材。数据落 .data/literature/, 共享代码在 agent/skills/shared/literature/.",
+      "description": "文献运维编排插件 — 三池 (triage/research/discard) + 两 skill (literature-screen 清单筛选 / literature-review 粗读评估), 为中游因子/策略研究复现提供素材。数据落 .data/literature/, 共享代码在 agent/skills/literature/literature/.",
       "version": "1.0.0"
     },
     {
@@ -40,16 +40,10 @@
       "version": "0.1.0a0"
     },
     {
-      "name": "auto-quant-core",
-      "source": "./agent/plugins/auto-quant-core",
-      "description": "quant_core 自迭代插件 — 3 skill (improve/align/archive) 三步飞轮闭环. improve 改 quant_core 子模块代码 (排除 ops markdown), align 跑全单测 + standard 契约 + cache 复算 + Public Interfaces 不变性, archive bump version + 沉淀经验. P11 + P8 双约束.",
-      "version": "1.0.0"
-    },
-    {
       "name": "auto-scaffold",
       "source": "./agent/plugins/auto-scaffold",
-      "description": "全局脚手架 + 治理插件 — 4 skill (build/audit/plugin-audit/evolve), 三步飞轮闭环. build 统一新建 skill/plugin/factor/strategy/quant_core 子模块, audit 七项健康检查 (P11/SKILL.md/marketplace/池索引/matrix/standard/cache 孤儿), plugin-audit 14 维度插件工作流审计, evolve 派生索引重建 + 孤儿归档 + 经验沉淀.",
-      "version": "1.0.0"
+      "description": "全局脚手架治理插件 — 3 skill (audit/plugin-audit/evolve). 新建对象 (skill/plugin/factor/strategy/quant_core 子模块) 由开发者手工编写 + bin/sync_agent_context.py 派生注册; audit 七项健康检查 (P11/SKILL.md/marketplace/池索引/matrix/standard/cache 孤儿), plugin-audit 14 维度插件工作流审计, evolve 派生索引重建 + 孤儿归档 + 经验沉淀.",
+      "version": "1.1.0"
     },
     {
       "name": "auto-strategy",

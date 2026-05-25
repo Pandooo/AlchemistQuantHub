@@ -145,11 +145,11 @@ result = runner.run(
 
 完整规范见 `templates/artifacts_spec.md`.
 
----
-
-## §2.5 ★ 产物强制回检 (backtest 末尾必跑, 阻 align/standard)
+### §2.5 ★ 产物强制回检 (backtest 末尾必跑, 阻 align/standard)
 
 因子值计算完成后**必须**调 validate 脚本; 失败禁止进入 align/standard.
+
+入口脚本 [[agent/skills/factor/backtest/scripts/validate_artifacts.py|validate_artifacts.py]]:
 
 ```bash
 # 因子值计算 — factor 产物校验 (硬任务, 一定跑)
@@ -177,9 +177,7 @@ result = runner.run(
 
 **round 顶层**: `_metadata.json` (含 `phases.backtest_factors`) + `BACKTEST_REPORT.md` 为必备 (缺失 FAIL); `factors/_summary.csv` 缺失 WARN.
 
----
-
-## §2.6 因子交付门控 (量级异常检测)
+### §2.6 因子交付门控 (量级异常检测)
 
 > 因子值计算产物完成后、生成 BACKTEST_REPORT.md 之前, 强制做量级异常检测.
 > 目的: 抓 PIT bug / 公式方向错误 / NaN 泄漏等灾难级问题, **不约束数据源差异导致的正常偏移**.
@@ -236,29 +234,41 @@ result = runner.run(
 
 | 条件 | 路由 | 说明 |
 |---|---|---|
-| 有研报 + 因子值计算显著差距 | 询问用户 → `/auto-factor:align --mode full` | 差距分析后可迭代 construct |
-| 可接受 或 无研报 | 询问用户 → `/auto-factor:standard` | 入库 |
+| 有研报 + 因子值计算显著差距 | 询问用户 → [[agent/skills/factor/align/SKILL.md\|align]] `--mode full` | 差距分析后可迭代 construct |
+| 可接受 或 无研报 | 询问用户 → [[agent/skills/factor/standard/SKILL.md\|standard]] | 入库 |
 
 > **完整流程**: spec → construct → backtest → align → standard.
 
 ---
 
-## §6 配套工具
+## §6 关联资源
 
-| 工具 | 位置 | 用途 |
+| 类型 | 资源 | 用途 |
 |---|---|---|
-| `run_pipeline.py` | `agent/skills/factor/backtest/scripts/run_pipeline.py` | **标准入口** — 从 SPEC.md 解析参数契约, 对 factor.py 所有 BaseFactor 子类跑完整流水线 (FactorRunner → 产物落地 → 低频 T+1 标准指标 → leakage audit → factor_quick_check → FACTOR_REPORT → charts → _summary.csv → _metadata.json). CLI 见下方用法. |
-| `charts.py` | `agent/skills/factor/backtest/scripts/charts.py` | 图表渲染 (8 图: 累计 IC / 分组净值 / 多空净值 / 多头-基准-超额净值回撤 / 分组收益柱状图 / 月度热力 / 因子分布 / 覆盖率); 入口 `render_factor_charts(round_dir, factor_code)`; CLI `python scripts/charts.py <round_dir> <FACTOR_CODE>`. 支持新 (ic_{h}d.parquet / groups_{h}d_group_navs.parquet / low_frequency_*) + 老 (ic.parquet / groups_10.parquet) 两种命名 |
-| `validate_artifacts.py` | `agent/skills/factor/backtest/scripts/validate_artifacts.py` | ★ **产物强制回检** (§2.5) — 校验 round 顶层 (_metadata.json + BACKTEST_REPORT.md + _summary.csv) + 每个 factor 子目录 (score / coverage / forward_returns × N / ic × N / groups × N × 4 / low_frequency × N / leakage_audit.json / factor_quick_check.json 8 字段 / FACTOR_REPORT.md / 8 图). FAIL 阻 align/standard. CLI `python scripts/validate_artifacts.py <round_dir> --horizons <SPEC推导值> [--strict]` |
-| `leakage_audit.py` | `agent/skills/factor/backtest/scripts/leakage_audit.py` | 单独审计已落地因子产物的时序/前视风险。CLI `python scripts/leakage_audit.py <factor_dir> --horizons 10 --entry-lag 1 --output leakage_audit.json` |
-| `register_checkpoints.py` | `agent/skills/factor/backtest/scripts/register_checkpoints.py` | 模型类因子权重清单登记。CLI `python scripts/register_checkpoints.py <checkpoint_root> --expected-seeds 3 --factor-code <FC>` 生成 `checkpoint_registry.json` |
-| `templates/factor_report.md` | `agent/skills/factor/backtest/templates/factor_report.md` | FACTOR_REPORT 模板 (7 节, §2.6 详述), 由 backtest pipeline 自动填充 |
-| `references/data_format.md` | `agent/skills/factor/backtest/references/data_format.md` | 数据格式规范 (read-only 参考) |
-| `quant_core.factor.FactorRunner` | `quant_core/factor/runner.py` | 因子值计算调度: 逐日 calc + 多 horizon IC + 分组 + 8 字段产物 |
-| `quant_core.factor.backtest_contract` | `quant_core/factor/backtest_contract.py` | SPEC/研报参数契约解析, 防止 runner 默认值误用 |
-| `quant_core.factor.low_frequency_backtest` | `quant_core/factor/low_frequency_backtest.py` | 低频 T+1 因子策略标准净值/回撤/分组收益 |
-| `quant_core.runtime.gpu_parallel` | `quant_core/runtime/gpu_parallel.py` | GPU 并行资源计算器: 根据显存/任务估算多 seed、多模型可并行进程数和 wave |
-| `quant_core.utils.round_manager` | `quant_core/utils/round_manager.py` | `save_round_metadata` (phases 增量 merge) / `next_round_dir` / `get_current_round_dir` |
+| 脚本 (本 skill) | [[agent/skills/factor/backtest/scripts/run_pipeline.py\|run_pipeline.py]] | **标准入口** — SPEC.md 契约解析 → FactorRunner → 全产物链 (§6.1 用法) |
+| 脚本 (本 skill) | [[agent/skills/factor/backtest/scripts/validate_artifacts.py\|validate_artifacts.py]] | ★ 产物强制回检, 阻 align/standard (§2.5) |
+| 脚本 (本 skill) | [[agent/skills/factor/backtest/scripts/charts.py\|charts.py]] | 8 图渲染 (§2.2 / §2.4) |
+| 脚本 (本 skill) | [[agent/skills/factor/backtest/scripts/leakage_audit.py\|leakage_audit.py]] | 时序/前视审计 (§2.5 leakage_audit.json) |
+| 脚本 (本 skill) | [[agent/skills/factor/backtest/scripts/register_checkpoints.py\|register_checkpoints.py]] | 模型类因子权重清单 (§4 ASK / §6.2) |
+| 脚本 (跨 skill) | [[agent/skills/compute/featurize/scripts/gpu_parallel_plan.py\|gpu_parallel_plan.py]] | GPU 并行资源规划 (§6.2) |
+| 模板 | `templates/factor_report.md` (本 skill) | FACTOR_REPORT 7 节模板 (§2.5 必产物) |
+| reference | `references/data_format.md` (本 skill) | 数据格式规范 (read-only) |
+| skill (上游) | [[agent/skills/factor/spec/SKILL.md\|spec]] | SPEC.md 契约源 (§2.3 horizons/n_groups/entry_lag 来源) |
+| skill (上游) | [[agent/skills/factor/construct/SKILL.md\|construct]] | factor.py + rounds/r{N}/ 创建 (§1.1) |
+| skill (下游) | [[agent/skills/factor/align/SKILL.md\|align]] | full 模式锚点对齐 (§5) |
+| skill (下游) | [[agent/skills/factor/standard/SKILL.md\|standard]] | 因子入库 (§5) |
+| skill (跨插件) | [[agent/skills/compute/featurize/SKILL.md\|featurize]] | 云 GPU 训练 (§6.2 模型类因子) |
+| Python API | `quant_core.factor.FactorRunner` | 因子值计算调度: 逐日 calc + 多 horizon IC + 分组 + 8 字段产物 (§2.1) |
+| Python API | `quant_core.factor.backtest_contract.parse_factor_backtest_contract` | SPEC/研报参数契约解析, 防 runner 默认值误用 (§2.3 硬约束) |
+| Python API | `quant_core.factor.low_frequency_backtest.compute_low_frequency_backtest` | 低频 T+1 标准净值/回撤/分组收益 (§2.3) |
+| Python API | `quant_core.factor.leakage_audit` | 前视审计落 leakage_audit.json (§2.5) |
+| Python API | `quant_core.factor.registry.load_factor_classes` | factor.py 多类加载 (§2.1) |
+| Python API | `quant_core.runtime.gpu_parallel` | GPU 并行资源计算器 (§6.2) |
+| Python API | `quant_core.utils.round_manager` (save_round_metadata / next_round_dir / get_current_round_dir) | rounds/r{N} phases 维护 (§1.2) |
+| 派生产物 | `rounds/r{N}/factors/{FACTOR_CODE}/` | 单因子隔离目录 (12-16 文件, §2.2) |
+| 派生产物 | `rounds/r{N}/BACKTEST_REPORT.md` | round 顶层汇总 (§3) |
+| 派生产物 | `rounds/r{N}/factors/_summary.csv` | 多 Factor 横向 (§2.2) |
+| 派生产物 | `rounds/r{N}/checkpoints/checkpoint_registry.json` | 模型类因子权重清单 (§4 ASK) |
 
 ### §6.1 backtest Pipeline 用法
 

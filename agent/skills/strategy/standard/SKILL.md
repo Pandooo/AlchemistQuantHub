@@ -34,7 +34,7 @@ data_env:
 
 ## §1 用途与适用
 
-### 1.1 标准化的四个目的
+### §1.1 标准化的四个目的
 
 | # | 目的 | 落地形态 |
 |---|------|---------|
@@ -43,7 +43,7 @@ data_env:
 | 3 | **接入数据维护管线** | `data/pipeline/sources/strategy_standard/registry.yaml` 注册策略, 后续增量管线维护 NAV |
 | 4 | **进入 cache 第三层 + 定时跑批** | `{paths.cache.strategy}/{category}/{name}/` 落库 + cron 注册 (gateway 待补) |
 
-### 1.2 双路径适用性
+### §1.2 双路径适用性
 
 | 路径 | 适用场景 | 上游 |
 |------|---------|------|
@@ -56,7 +56,7 @@ data_env:
 
 ## §2 前置条件
 
-### 2.1 通用前置 (双路径都需)
+### §2.1 通用前置 (双路径都需)
 
 - ✅ 通过目录扫盘能发现 `strategy/research/{user}/{category}/{name}/SPEC.md`
 - ✅ `strategy.py` 实现了 `quant_core.strategy.strategy_base.StrategyBase` 子类 + 完整 RQAlphaPlus 生命周期 (`init` / `before_trading` / `handle_bar` / `after_trading`)
@@ -64,11 +64,11 @@ data_env:
 - ✅ `rounds/r{N}/CONSTRUCT_LOG.md` 存在 + 总体 PASS (CP1-3 全 PASS)
 - ✅ `rounds/r{N}/BACKTEST_REPORT.md` 存在 + `_metadata.json.phases.backtest = "done"`
 
-### 2.2 research_replication 额外前置
+### §2.2 research_replication 额外前置
 
 - ✅ `rounds/r{N}/ALIGN_REPORT.md` 存在 + `phases.align = "done"` (差距 < 5%)
 
-### 2.2.A 上游因子验证状态检查
+### §2.2.A 上游因子验证状态检查
 
 策略标准化前, 检查所有上游因子 (SPEC.5 cache_inputs 引用的 factor standard) 的验证状态:
 
@@ -80,14 +80,14 @@ data_env:
 
 **检查方式**: 读上游因子 `factor/standard/<style>/<name>/latest/MANIFEST.json` 的 `validation_status` 字段.
 
-### 2.3 失败路由
+### §2.3 失败路由
 
 | 失败 | 路由 |
 |------|------|
-| matrix / 因子 cache 缺失 | 路由 `/auto-data:matrix-build` 或 `/auto-factor:standard` 先准备 |
-| backtest 未跑 | 拒绝标准化, 路由 `/auto-strategy:backtest` |
+| matrix / 因子 cache 缺失 | 路由 [[agent/skills/data/matrix-build/SKILL.md\|matrix-build]] 或 [[agent/skills/factor/standard/SKILL.md\|factor/standard]] 先准备 |
+| backtest 未跑 | 拒绝标准化, 路由 [[agent/skills/strategy/backtest/SKILL.md\|backtest]] |
 | construct CP 未通过 | AskUserQuestion: 修复 vs 跳过 (标注 audit_status: construct_skipped) |
-| align 差距 > 5% (research_replication) | 拒绝, 路由 `/auto-strategy:align(full)` 复审 |
+| align 差距 > 5% (research_replication) | 拒绝, 路由 [[agent/skills/strategy/align/SKILL.md\|align]] `(full)` 复审 |
 
 ---
 
@@ -110,7 +110,7 @@ strategy/standard/<category>/<name>/
         └── test_contract.py        # 契约测试 (verify_standard.py 自动生成)
 ```
 
-### 3.1 各文件职责
+### §3.1 各文件职责
 
 | 文件 | 职责 | 生成方式 |
 |------|------|---------|
@@ -125,7 +125,7 @@ strategy/standard/<category>/<name>/
 
 ## §4 双路径分支
 
-### 4.1 research_replication 路径 (主线)
+### §4.1 research_replication 路径 (主线)
 
 **触发**: align(full) 通过 + 用户确认.
 
@@ -147,7 +147,7 @@ Step 12: 更新 latest -> v{N+1} symlink
 Step 13: 输出标准化报告 + 路由 experience 旁路由
 ```
 
-### 4.2 self_research 路径 (简化分支)
+### §4.2 self_research 路径 (简化分支)
 
 **触发**: 自研策略, 无研报对齐需求.
 
@@ -156,7 +156,7 @@ Step 13: 输出标准化报告 + 路由 experience 旁路由
 - tags.origin = self_research
 - SPEC.md 无需含原文锚点段
 
-### 4.3 双路径对比
+### §4.3 双路径对比
 
 | 维度 | research_replication | self_research |
 |------|---------------------|----------------|
@@ -174,7 +174,7 @@ Step 13: 输出标准化报告 + 路由 experience 旁路由
 
 > **触发**: 主策略的 `cache_inputs` 引用了子策略 cache (策略组合 / 多空对冲), 或 `sub_strategies/` 目录存在.
 
-### 5.1 子策略识别 (强约束 — 必须脚本检测)
+### §5.1 子策略识别 (强约束 — 必须脚本检测)
 
 `standardize.py` **强制**扫描:
 
@@ -182,7 +182,7 @@ Step 13: 输出标准化报告 + 路由 experience 旁路由
 2. `strategy.py` 中的 `cache_inputs` 中的子策略 CacheRef
 3. 二者必须**完全一致** — 不一致 raise SubStrategyMismatchError
 
-### 5.2 子策略的标准化处理
+### §5.2 子策略的标准化处理
 
 **核心规则**: 子策略**不**独立成 standard 包, 随主策略一起入主包的 `sub_strategies/` 子目录:
 
@@ -199,7 +199,7 @@ strategy/standard/<cat>/<main_name>/v{N}/
         └── SPEC.md
 ```
 
-### 5.3 子策略 vs 因子层 sub_factors 区别
+### §5.3 子策略 vs 因子层 sub_factors 区别
 
 | 维度 | factor/standard sub_factors | strategy/standard sub_strategies |
 |------|---------------------------|----------------------------------|
@@ -208,7 +208,7 @@ strategy/standard/<cat>/<main_name>/v{N}/
 | 升级语义 | 子改动 → 主因子 v+1 | 子改动 → 主策略 v+1 |
 | 复合用途 | 主因子的中间量 | 多空对冲 / 风险平价组合的腿 |
 
-### 5.4 标准化时的子策略专项提示
+### §5.4 标准化时的子策略专项提示
 
 `standardize.py` Step 2 后必须 AskUserQuestion:
 
@@ -225,9 +225,9 @@ strategy/standard/<cat>/<main_name>/v{N}/
 
 ## §6 接入数据维护管线 (cache 第三层 + 定时跑批)
 
-### 6.1 数据管线注册
+### §6.1 数据管线注册
 
-`standardize.py` Step 10 调用 `register_pipeline.py`:
+[[agent/skills/strategy/standard/scripts/standardize.py|standardize.py]] Step 10 调用 [[agent/skills/strategy/standard/scripts/register_pipeline.py|register_pipeline.py]]:
 
 ```yaml
 # data/pipeline/sources/strategy_standard/registry.yaml
@@ -250,7 +250,7 @@ strategies:
     registered_at: "2026-05-10"
 ```
 
-### 6.2 incremental_ready 判定
+### §6.2 incremental_ready 判定
 
 `strategy.py` 必须能通过 `StrategyRunner.run(strategy, start_date=..., end_date=..., ...)` 参数化重跑任意区间:
 
@@ -259,7 +259,7 @@ strategies:
 | 不在策略代码内硬编码 start/end, 由 standard pipeline 传参 | `verify_standard.py` 加载策略并检查 runner 调用契约 | ✅ true |
 | 策略代码内硬编码日期 / 资金 / benchmark 且无法覆盖 | 静态扫描 + dry-run 失败 | ❌ false (拒绝标准化) |
 
-### 6.3 cache 第三层
+### §6.3 cache 第三层
 
 > **三层 cache 体系** (与 factor/standard §6.3 对齐):
 > - **第一层** — 临时计算缓存 (research/exploration 内部)
@@ -276,7 +276,7 @@ strategies:
 └── _registry.json               # 标准化元数据
 ```
 
-### 6.4 定时跑批 (gateway 待补)
+### §6.4 定时跑批 (gateway 待补)
 
 > ⚠️ **当前状态**: gateway 调度功能尚未建好. 标准化时仅在 registry.yaml 注册 schedule, 实际 cron 触发由 gateway 落地后启用.
 
@@ -300,9 +300,9 @@ gateway cron (每日 21:30, 在 factor cron 21:00 之后, 等因子 score 完整
 
 ## §7 standardize.py 强约束流程
 
-> **铁律**: 标准化**不允许 agent 手工 cp/mv/Edit**. 必须走 `standardize.py` 入口.
+> **铁律**: 标准化**不允许 agent 手工 cp/mv/Edit**. 必须走 [[agent/skills/strategy/standard/scripts/standardize.py|standardize.py]] 入口.
 
-### 7.1 入口脚本
+### §7.1 入口脚本
 
 ```bash
 # research_replication 路径
@@ -323,7 +323,7 @@ gateway cron (每日 21:30, 在 factor cron 21:00 之后, 等因子 score 完整
 .venv/bin/python3 agent/skills/strategy/standard/scripts/verify_standard.py strategy/standard/timing/momentum_hs300/v1/
 ```
 
-### 7.2 13 步原子事务
+### §7.2 13 步原子事务
 
 | 步骤 | 调用脚本 / 函数 | 职责 |
 |------|---------------|------|
@@ -336,8 +336,8 @@ gateway cron (每日 21:30, 在 factor cron 21:00 之后, 等因子 score 完整
 | 7 | `_gen_manifest()` | sha256 + MANIFEST.json |
 | 8 | `_gen_tests()` | 生成 tests/test_contract.py |
 | 9 | `_write_cache()` | 落 .data/cache/ |
-| 10 | `register_pipeline.py` | 注册 registry.yaml |
-| 11 | `verify_standard.py` | §8 7 项验证 |
+| 10 | [[agent/skills/strategy/standard/scripts/register_pipeline.py\|register_pipeline.py]] | 注册 registry.yaml |
+| 11 | [[agent/skills/strategy/standard/scripts/verify_standard.py\|verify_standard.py]] | §8 7 项验证 |
 | 12 | `_bump_latest_symlink()` | 更新 latest -> v{N+1} |
 | 13 | `_emit_report()` | 输出报告 + 路由 experience |
 
@@ -361,9 +361,9 @@ gateway cron (每日 21:30, 在 factor cron 21:00 之后, 等因子 score 完整
 | 6 | incremental_ready | strategy.py 含 4 个时间环境变量 |
 | 7 | StrategyBase 接口 | 含 init/handle_bar (before_trading/after_trading 可选) |
 
-### 8.2 编目 (catalog.yaml)
+### §8.2 编目 (catalog.yaml)
 
-`build_catalog.py` 重建 `strategy/standard/catalog.yaml`:
+[[agent/skills/strategy/standard/scripts/build_catalog.py|build_catalog.py]] 重建 `strategy/standard/catalog.yaml`:
 
 ```yaml
 strategies:
@@ -415,20 +415,7 @@ strategies:
 
 ---
 
-## §11 配套脚本 (强约束入口)
-
-| 脚本 | 入口 | 职责 |
-|------|------|------|
-| `scripts/standardize.py` | 主入口 | §7 双路径 13 步原子事务 |
-| `scripts/register_pipeline.py` | standardize 内部调用 | §6.1 注册 registry.yaml |
-| `scripts/verify_standard.py` | 独立 + standardize 调 | §8 7 项检查 |
-| `scripts/build_catalog.py` | 标准化后 / 手动 | §8.2 重建 catalog.yaml |
-
-所有脚本路径前缀: `agent/skills/strategy/standard/scripts/`.
-
----
-
-## §12 禁忌
+## §11 禁忌
 
 - ❌ **手工 cp / mv / Edit 文件** 完成标准化 (必须走 standardize.py)
 - ❌ **跳过 verify_standard.py** 直接发布
@@ -437,3 +424,30 @@ strategies:
 - ❌ **incremental_ready=false 策略无人工授权直接入管线**
 - ❌ **修改已发布 v{N}** (必须 bump v{N+1}, 历史版本不可变)
 - ❌ **跳过 experience 旁路由**
+
+---
+
+## §12 关联资源
+
+> 本表是页脚汇总, 覆盖正文 wiki-link 引用的全部资源 + 上下游 skill + Python API + 派生产物. 脚本类资源附调用入口 (script-driven 强约束: 标准化必须走脚本, 详见 §7).
+
+| 类型 | 资源 | 用途 (对应章节) | 调用入口 |
+|------|------|----------------|----------|
+| 脚本 (本 skill) | [[agent/skills/strategy/standard/scripts/standardize.py\|standardize.py]] | 标准化主入口 — 双路径 13 步原子事务 (§7) | 主入口 (CLI) |
+| 脚本 (本 skill) | [[agent/skills/strategy/standard/scripts/register_pipeline.py\|register_pipeline.py]] | 注册 registry.yaml (§6.1) | standardize 内部 Step 10 |
+| 脚本 (本 skill) | [[agent/skills/strategy/standard/scripts/verify_standard.py\|verify_standard.py]] | 7 项契约检查 (§8) | 独立 CLI + standardize 内部 Step 11 |
+| 脚本 (本 skill) | [[agent/skills/strategy/standard/scripts/build_catalog.py\|build_catalog.py]] | 重建 catalog.yaml (§8.2) | 标准化后 / 手动 |
+| skill (上游) | [[agent/skills/strategy/spec/SKILL.md\|spec]] | SPEC.md 契约源 (§2.1) | — |
+| skill (上游) | [[agent/skills/strategy/construct/SKILL.md\|construct]] | strategy.py + CONSTRUCT_LOG (§2.1) | — |
+| skill (上游) | [[agent/skills/strategy/backtest/SKILL.md\|backtest]] | rounds/r{N}/ + BACKTEST_REPORT (§2.1) | — |
+| skill (上游) | [[agent/skills/strategy/align/SKILL.md\|align]] | research_replication 路径 align(full) 通过 (§2.2) | — |
+| skill (上游) | [[agent/skills/data/matrix-build/SKILL.md\|matrix-build]] | matrix 数据就绪 (§2.1 / §2.3 失败路由) | — |
+| skill (上游) | [[agent/skills/factor/standard/SKILL.md\|factor/standard]] | 上游因子入库 (cache_inputs 引用, §2.2.A) | — |
+| skill (下游) | [[agent/skills/strategy/experience/SKILL.md\|experience]] | 旁路由经验沉淀 (§10) | — |
+| Python API | `quant_core.strategy.StrategyBase` | strategy.py 唯一允许的基类 (§2.1 / §8) | — |
+| Python API | `quant_core.strategy.StrategyRunner.run(strategy, start_date=..., end_date=..., ...)` | 增量管线参数化重跑入口 (§6.2 incremental_ready) | — |
+| 派生产物 | `strategy/standard/<cat>/<name>/v{N}/{strategy.py + SPEC.md + tags.yaml + metrics.json + MANIFEST.json + tests/ + sub_strategies/}` | 标准包 (§3) | — |
+| 派生产物 | `strategy/standard/catalog.yaml` | 全局索引 (§8.2) | — |
+| 派生产物 | `data/pipeline/sources/strategy_standard/registry.yaml` | 管线注册 (§6.1) | — |
+| 派生产物 | `{paths.cache.strategy}/{category}/{name}/{nav,returns,positions,attribution,meta.md,_registry.json}` | cache 第三层 (§6.3) | — |
+| 派生产物 | `strategy/standard/<cat>/<name>/latest -> v{N}` symlink | 当前活跃版本指针 (§3) | — |

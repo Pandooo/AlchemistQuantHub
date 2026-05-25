@@ -9,19 +9,24 @@
 ```
 agent/
 ├── README.md                        本文档 (含操作规范 — 给人 + agent 共读)
-├── plugins/                         插件编排 (8 个核心)
+├── plugins/                         插件编排
 │   ├── auto-data/                   数据 forward/align/backward
 │   ├── auto-factor/                 因子两层
 │   ├── auto-strategy/               策略两层
-│   ├── auto-quant-core/             quant_core 自迭代
+│   ├── auto-model/                  model (因子组合层) 两层 (beta)
+│   ├── auto-compute/                云 GPU 计算
+│   ├── auto-literature/             文献筛选 / 粗读
+│   ├── auto-web/                    Web 图表 / 框架管理
 │   └── auto-scaffold/               全局脚手架 + 治理
 ├── skills/                          skill 源码 (按业务分组)
 │   ├── data/
 │   ├── factor/
 │   ├── strategy/
-│   ├── core/                        improve / align / archive
+│   ├── model/
+│   ├── compute/
+│   ├── web/
 │   ├── scaffold/                    build / audit / evolve
-│   └── shared/                      experience / lineage / rag (cross-cutting)
+│   └── literature/                  文献筛选 / 粗读 + 三池 PoolManager (literature domain)
 ├── subagents/                       Claude/Codex 共用 subagent profile
 └── gateway/                         调度网关
     ├── scheduler.py
@@ -37,10 +42,9 @@ agent/
 | 因子 standard | factor-standardize | factor-standard-audit | factor-pool-update |
 | 策略 research | strategy / construct / backtest | align (7 层) | experience |
 | 策略 standard | strategy-standardize | strategy-standard-audit | strategy-pool-update |
-| quant_core 自身 | core-improve | core-align | core-archive |
 | 全局脚手架 | scaffold-build | scaffold-audit | scaffold-evolve |
 
-总 skill 数 ≈ 60 (45 业务 + 6 脚手架 + 9 shared)
+总 skill 数 ≈ 27 (含 literature 2 + data 9 + factor 7 + strategy 6 + model 7 + web 2 + compute 1 + scaffold 3)
 
 ## skill 路径约定
 
@@ -51,7 +55,7 @@ agent/skills/<domain>/<skill-name>/
 └── templates/              (可选) 文档模板
 ```
 
-`<domain>` ∈ data / factor / strategy / core / scaffold / shared
+`<domain>` ∈ data / factor / strategy / model / compute / web / scaffold / literature
 
 ## plugin 路径约定
 
@@ -89,7 +93,7 @@ agent/plugins/auto_<domain>/
 
 1. **任何流程必须三步飞轮** (forward/align/backward), 缺一不可
 2. **LLM 不直接做计算** (P1) — 所有 deterministic 计算必须通过 quant_core runner
-3. **跨 skill 共享逻辑** → 抽到 `agent/skills/shared/`, 不在多处重复
+3. **跨 skill 共享逻辑** → 真正跨域复用下沉 `quant_core/`; 某业务域内部共享 (如 `agent/skills/literature/literature/` 的 PoolManager) 放该 domain 的 Python lib 子包, 不在多处重复
 4. **plugin 只编排不实现** — 实现在 skill 内, plugin 只组合
 5. **每个 skill 必须有 SKILL.md** — 含: 用途、入口指令、参数、输出、上下游
 6. **Codex 兼容不替换 Claude** — 新增 `.codex-plugin/plugin.json` / `.agents/plugins/marketplace.json` 时, 必须保留原 `commands/` 与 `marketplace.json`

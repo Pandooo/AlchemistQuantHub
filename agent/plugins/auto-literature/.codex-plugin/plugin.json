@@ -1,7 +1,7 @@
 {
   "name": "auto-literature",
   "version": "1.0.0",
-  "description": "文献运维编排插件 — 三池 (triage/research/discard) + 两 skill (literature-screen 清单筛选 / literature-review 粗读评估), 为中游因子/策略研究复现提供素材。数据落 .data/literature/, 共享代码在 agent/skills/shared/literature/.",
+  "description": "文献运维编排插件 — 三池 (triage/research/discard) + 两 skill (literature-screen 清单筛选 / literature-review 粗读评估), 为中游因子/策略研究复现提供素材。数据落 .data/literature/, 共享代码在 agent/skills/literature/literature/.",
   "author": {
     "name": "panyue"
   },
@@ -15,7 +15,7 @@
   "interface": {
     "displayName": "AQH Auto Literature",
     "shortDescription": "文献运维编排插件 — 三池 (triage/research/discard) + 两 skill (literature-screen 清单筛选 / literature-review 粗读评估), 为中游因子/策略研究复现提供素材。数据",
-    "longDescription": "文献运维编排插件 — 三池 (triage/research/discard) + 两 skill (literature-screen 清单筛选 / literature-review 粗读评估), 为中游因子/策略研究复现提供素材。数据落 .data/literature/, 共享代码在 agent/skills/shared/literature/.\n\nCodex 使用本 manifest 发现 AQH 插件; Claude 继续使用同目录 marketplace.json 与 commands/ 入口。",
+    "longDescription": "文献运维编排插件 — 三池 (triage/research/discard) + 两 skill (literature-screen 清单筛选 / literature-review 粗读评估), 为中游因子/策略研究复现提供素材。数据落 .data/literature/, 共享代码在 agent/skills/literature/literature/.\n\nCodex 使用本 manifest 发现 AQH 插件; Claude 继续使用同目录 marketplace.json 与 commands/ 入口。",
     "developerName": "panyue",
     "category": "Productivity",
     "capabilities": [

@@ -108,7 +108,6 @@
 | "把这个因子加进库 / 标准化" | `auto-factor` → `factor-standard` (research → standard, 必经 backtest 无 SUSPECT + align hard gate) |
 | "复现某篇论文/研报" | `auto-factor` → spec → construct → backtest → align → experience; `auto-strategy` → spec → construct → backtest → align → experience |
 | "回测一个策略" | `auto-strategy` plugin → `strategy / construct / backtest / align / standard / experience` (主线 4 步 + align 条件 + experience 旁路) |
-| "改 quant_core 算子或公式" | `auto-quant-core` → `core-improve` → `core-align` → `core-archive` |
 | "审计 / 跑脚手架" | `auto-scaffold` |
 | "管文献 / 找参考" | `auto-literature` |
 | "上云跑 GPU" | `auto-compute` (featurize) |
@@ -213,7 +212,7 @@
 ### Skill / Plugin 工程纪律
 
 - **每个 skill 必须有 SKILL.md** — 含: 用途、入口指令、参数、输出、上下游
-- **跨 skill 共享逻辑 → `agent/skills/shared/`**, 不在多处重复
+- **跨 skill 共享逻辑** → 真正跨域复用的工具下沉到 `quant_core/<sub>/`；某个业务域内部共享 (如 literature 的 PoolManager) 放在该 domain 根目录的 Python lib 子包 (如 `agent/skills/literature/literature/`), 不在多处重复
 - **plugin 只编排不实现** — 实现在 skill 内, plugin 只组合
 - **跨 plugin 不直接调用** — 走用户指令路由层
 

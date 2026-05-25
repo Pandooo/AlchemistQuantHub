@@ -3,17 +3,26 @@ name: compute
 description: 云计算流程总控。将因子/策略部署到云 GPU 平台执行，回收结果。触发词：/auto-compute:compute、云计算、GPU训练
 argument-hint: [factor_name | strategy_name]
 allowed-tools: [Read, Glob, Grep, Bash, AskUserQuestion]
+# ── 流程编排 ──
+phase: forward
+depends-on:
+  - "factor/construct 完成 + 因子代码含 GPU 调用 (target=factor 时)"
+  - "strategy/construct 完成 + 策略代码含 GPU 调用 (target=strategy 时)"
+  - "config/featurize.yaml 已配置 (api_token / dataset_uuid / ssh)"
+  - "Featurize SSH 信息可获取 (开机后)"
+produces:
+  - "本 command 仅编排, 实际产物由 [[agent/skills/compute/featurize/SKILL.md|featurize]] skill 产出 (cloud_deploy/ + rounds/r{N}/ 训练产物)"
 ---
 
 # /auto-compute:compute — 云计算总控
 
-## 用途
+## §1 用途
 
-将需要 GPU 加速的因子或策略部署到云计算平台（Featurize），远程执行训练，回收结果到本地。
+将需要 GPU 加速的因子或策略部署到云计算平台 ([[agent/skills/compute/featurize/SKILL.md|featurize]])，远程执行训练，回收结果到本地。本 command 仅做编排和门槛检查，实际打包/部署/执行/回收委托给 [[agent/skills/compute/featurize/SKILL.md|featurize]] skill。
 
-## ⚠️ Phase 0: GPU 必要性硬门槛 (不可跳过 — 开机即计费)
+## §2 前置硬门槛 — GPU 必要性 (不可跳过 — 开机即计费)
 
-**执行任何 pack/deploy/run 之前, 必须先跑 `pack.py analyze` 并验证两条:**
+执行任何 pack/deploy/run 之前, 必须先跑 [[agent/skills/compute/featurize/scripts/pack.py|pack.py]] `analyze` 并验证两条:
 
 1. **代码中存在 GPU 调用**: grep 因子/策略代码是否 import `torch` / `cupy` / `tensorflow` / `jax` / `mlx`
 2. **瓶颈确实是 GPU 可加速的**: 纯 `numpy/scipy/pandas` 的 Python 循环 (如 GP 进化里逐日 `spearmanr`) **换成 GPU 毫无用处**, 真正瓶颈是 CPU 并行度
@@ -25,15 +34,17 @@ allowed-tools: [Read, Glob, Grep, Bash, AskUserQuestion]
 | 本地多进程并行 (`common.parallel.pmap/pstarmap`, nproc-2 workers) | CPU 瓶颈, 单机内存够 (每进程含 LRU 缓存峰值 ~2-4 GB) |
 | 云端开 **CPU 多核实例** (非 GPU) | 本地单机核数不足或内存不足, 成本远低于 GPU 实例 |
 
-**事故记录 (引入 Phase 0 的原因)**: 历史上有 AI 看到"378h 训练"就想当然走云 GPU, 实际代码纯 numpy, RTX 4090 GPU 利用率 2%, 单核 CPU 满载, 白付 GPU 费用。Phase 0 硬门槛因此引入。
+> **事故记录 (引入本门槛的原因)**: 历史上有 AI 看到"378h 训练"就想当然走云 GPU, 实际代码纯 numpy, RTX 4090 GPU 利用率 2%, 单核 CPU 满载, 白付 GPU 费用。本硬门槛因此引入。
 
-## 执行流程
+详细分级原则与 GPU 并行资源规划见 [[agent/skills/compute/featurize/SKILL.md|featurize SKILL]] §2 / §3。
+
+## §3 执行流程
 
 ```
 [入口/compute]
     │
     ▼
-Phase 0: GPU 必要性预检 ← 硬门槛
+§2 前置硬门槛: GPU 必要性预检
     │
     ├─ 无 torch/cupy import → ABORT + 给出本地并行 / CPU 实例建议
     │
@@ -44,24 +55,24 @@ Phase 0: GPU 必要性预检 ← 硬门槛
                         └─ 有 SSH → deploy → setup → data → run → collect
                                                                     │
                                                                     └─ 结果已在本地因子/策略目录
-                                                                       → 可继续 /auto-factor:backtest
+                                                                       → 可继续 [[agent/skills/factor/backtest/SKILL.md|/auto-factor:backtest]]
 ```
 
-## 使用方式
+## §4 使用方式
 
-### 1. 分析因子/策略
+### 4.1 分析因子/策略 (Phase 0 门槛检查)
 
 ```bash
 .venv/bin/python3 agent/skills/compute/featurize/scripts/pack.py analyze {name}
 ```
 
-### 2. 打包部署
+### 4.2 打包
 
 ```bash
 .venv/bin/python3 agent/skills/compute/featurize/scripts/pack.py pack {name}
 ```
 
-### 3. 全流程执行（需 SSH）
+### 4.3 全流程执行 (需 SSH)
 
 ```bash
 .venv/bin/python3 agent/skills/compute/featurize/scripts/sync.py full \
@@ -70,23 +81,38 @@ Phase 0: GPU 必要性预检 ← 硬门槛
     --step model
 ```
 
-### 4. 查看远端状态
+### 4.4 查看远端状态
 
 ```bash
 .venv/bin/python3 agent/skills/compute/featurize/scripts/sync.py status \
     --ssh "ssh -p PORT root@HOST"
 ```
 
-## 支持的云平台
+## §5 支持的云平台
 
 | 平台 | Skill | 状态 |
 |------|-------|------|
-| Featurize | featurize | ✓ 已实现 |
+| Featurize | [[agent/skills/compute/featurize/SKILL.md\|featurize]] | ✓ 已实现 |
 | AutoDL | autodl | 预留 (M3+) |
 | 恒源云 | gpushare | 预留 (M3+) |
 
-## 路由规则
+## §6 路由规则
 
-- 训练完成 + 结果可用 → 建议 `/auto-factor:backtest`
-- 远端执行失败 → 检查日志，调整参数后重试
-- 数据不完整 → 建议 `/auto-data:*` 补充数据后重新打包
+| 触发条件 | 下一步 |
+|---------|--------|
+| 训练完成 + 结果可用 | 建议 [[agent/skills/factor/backtest/SKILL.md\|/auto-factor:backtest]] |
+| 远端执行失败 | 检查日志，调整参数后重试 |
+| 数据不完整 | 建议 [[agent/skills/data/matrix-build/SKILL.md\|/auto-data:matrix-build]] (或对应数据源 skill) 补充数据后重新打包 |
+
+## §7 关联资源
+
+| 类型 | 资源 | 用途 |
+|------|------|------|
+| skill (主体实现) | [[agent/skills/compute/featurize/SKILL.md\|featurize]] | Featurize 平台完整打包/部署/执行/回收 (§1 / §3 / §4) |
+| 脚本 | [[agent/skills/compute/featurize/scripts/pack.py\|pack.py]] | analyze (Phase 0 检查) + pack (打包) (§2 / §4.1 / §4.2) |
+| 脚本 | [[agent/skills/compute/featurize/scripts/sync.py\|sync.py]] | full (全流程) + status (远端状态) (§4.3 / §4.4) |
+| skill (下游) | [[agent/skills/factor/backtest/SKILL.md\|/auto-factor:backtest]] | 训练完成后回测路由 (§3 / §6) |
+| skill (上游补数) | [[agent/skills/data/matrix-build/SKILL.md\|/auto-data:matrix-build]] | 数据不完整时补 matrix (§6) |
+| Python 工具 | `common.parallel.pmap / pstarmap` | Phase 0 ABORT 时本地多进程备选 (§2) |
+| 配置文件 | `config/featurize.yaml` | api_token / dataset_uuid / ssh (gitignored) |
+| 派生产物 | `<target>/cloud_deploy/` + `rounds/r{N}/` | 实际由 [[agent/skills/compute/featurize/SKILL.md\|featurize]] §11 列出 |

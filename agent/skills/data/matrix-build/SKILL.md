@@ -3,6 +3,7 @@ name: matrix-build
 description: matrix 层唯一总入口 — 包装 quant_core.data.adapter 全套 (raw_to_matrix / matrix_query / matrix_catalog / matrix_updater + form views + PIT). 主 agent 默认直接调本 skill, 复杂盘点可选委派 auto-data-ops 做 read-only 探索. 触发词：/auto-data:matrix-build、构建/检索/提取/反查/视图 matrix。插件：auto-data
 argument-hint: [操作: build | search | get | inspect | view | update]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
+phase: forward
 depends-on:
   - "raw 数据已落地 (build 操作前调对应源 skill 拉过)"
   - "quant_core.data.adapter (raw_to_matrix / matrix_query / matrix_catalog / matrix_updater)"

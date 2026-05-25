@@ -113,7 +113,7 @@ MANIFEST.json 中 `validation_status` 字段标识因子的验证程度:
 | backtest 未跑 (research_replication) | 拒绝标准化, 路由 `/auto-factor:backtest` |
 | backtest 结果异常 (research_replication) | AskUserQuestion: 修代码 / 排查数据上游 / 用户确认接受 |
 | leakage_audit FAIL / 缺低频 T+1 标准产物 | 拒绝标准化, 路由 `/auto-factor:backtest` 重新补产物 |
-| 模型权重 registry 缺失或 seed/year 不全 | 拒绝标准化, 先运行 `register_checkpoints.py` 或补回权重 |
+| 模型权重 registry 缺失或 seed/year 不全 | 拒绝标准化, 先运行 [[agent/skills/factor/backtest/scripts/register_checkpoints.py\|register_checkpoints.py]] 或补回权重 |
 | align 差距 > 5% (research_replication) | 拒绝, 路由 `/auto-factor:align(full)` 复审 |
 
 **★ 字段缺失判断硬约束**: 通用规则见 `CLAUDE.md` "数据使用流程 → ★ raw 字段判断硬约束". 在判定 "matrix 无法构建" 前**必须**先扫 `.data/raw/<source>/FIELD_INDEX.md`, 单表无 ≠ 全库无 (主表 mean + 衍生表 std/dev 分立设计).
@@ -141,7 +141,7 @@ standardize.py 自动调 `classify_by_barra.py` 计算因子在 10 个 Barra 风
 | 5 | 多风格混合 / 无显著 → AskUser 结合经济学语义判断 |
 | 6 | **禁止默认 other** — only 当所有 \|IC\| < 0.05 且语义不属任一风格时 |
 
-工具: `agent/skills/factor/standard/scripts/classify_by_barra.py`
+工具: [[agent/skills/factor/standard/scripts/classify_by_barra.py|classify_by_barra.py]]
 
 ### §3.1 目录结构 (★ 极简)
 
@@ -288,7 +288,6 @@ Step 7: 同 4.1 Step 6-11 (catalog → registry → cache → verify)
 
 ---
 
-
 ## §6 注册与派生链 (★ catalog 唯一注册源)
 
 > **架构 (2026-05-13 定稿)**: MANIFEST.json 是 per-factor 事实源, catalog.yaml 是唯一注册源 (聚合), registry.yaml 从 catalog 派生管线配置. cache 第三层由管线自动维护.
@@ -340,13 +339,20 @@ cache 目录不是 registry 字段, 由 `config/settings.yaml` 的 `paths.cache.
 
 ### §6.2 cache 第三层路径 (按 Barra 风格分层)
 
+> **三层 cache 体系**:
+> - **第一层** — 临时计算缓存 (research/exploration 内部, 不入库)
+> - **第二层** — backtest round 级中间产物 (`rounds/r{N}/intermediates/`, 单轮一致性, 多因子各类的中间值各自归档)
+> - **第三层** — 标准因子持续生产数据 (`.data/cache/factor/{style}/{factor_name}/`, 全局共享, 增量维护)
+
+标准化后落第三层:
+
 ```
-.data/cache/factor/{style}/{factor_name}/
-├── score.parquet         # date × symbol 因子值 (单 Factor) 或子目录 (多 Factor)
+.data/cache/factor/{style}/{factor_name}/        # 示例: .data/cache/factor/value/bp_mrq/
+├── score.parquet         # date × symbol 因子值 (单 Factor) 或子目录 (多 Factor); 增量 append
 ├── ic.parquet            # IC 时序 (默认 h=21d)
 ├── groups.parquet        # 分组净值 (默认 n_groups=10)
-├── meta.md               # lineage (factor_code / dependencies / shape / coverage)
-├── _registry.json        # cache 边界 + lineage 汇总
+├── meta.md               # lineage (factor_code / dependencies / shape / coverage, CacheWriter ↔ 结果对象 联动落)
+├── _registry.json        # 标准化元数据 (factor_code / version / origin / 增量边界 / lineage 汇总)
 └── barra_exposure.json   # Barra 风格暴露矩阵 (classify_by_barra.py 落)
 ```
 
@@ -366,25 +372,7 @@ cache 目录不是 registry 字段, 由 `config/settings.yaml` 的 `paths.cache.
 
 > **注意**: 老 main() 范式仅兼容已入库的存量因子。新因子 (construct 后入库) 严禁 main() 范式 (参见 construct §3.2 "废弃 main() 范式")。
 
-### §6.3 cache 第三层
-
-> **三层 cache 体系**:
-> - **第一层** — 临时计算缓存 (research/exploration 内部, 不入库)
-> - **第二层** — backtest round 级中间产物 (`rounds/r{N}/intermediates/`, 单轮一致性, 多因子各类的中间值各自归档)
-> - **第三层** — 标准因子持续生产数据 (`.data/cache/factor/{style}/{factor_name}/`, 全局共享, 增量维护)
-
-标准化后落 `.data/cache/factor/{style}/{factor_name}/`:
-
-```
-.data/cache/factor/value/bp_mrq/
-├── score.parquet                # date × symbol 因子值 (最新 + 历史)
-├── ic.parquet                   # IC 时序
-├── groups.parquet               # 分组净值
-├── meta.md                      # lineage (CacheWriter ↔ 结果对象 联动落)
-└── _registry.json               # 标准化元数据 (factor_code / version / origin / 增量边界)
-```
-
-### §6.4 定时跑批 (gateway 待补)
+### §6.3 定时跑批 (gateway 待补)
 
 > ⚠️ **当前状态**: gateway 调度功能尚未建好, 本节描述的是**目标态** — 标准化时仅在 registry.yaml 中注册 schedule 字段, 实际 cron 触发等 gateway 落地后启用.
 
@@ -409,7 +397,7 @@ gateway cron (每日 21:00)
 - standardize.py 已串联 build_catalog → rebuild_pipeline_registry → init_factor
 - cron 实际触发由 gateway 落地后接入 (待 web 模块就绪)
 
-### §6.5 跨 skill 协同变更
+### §6.4 跨 skill 协同变更
 
 | skill | 变更 | 说明 |
 |-------|------|------|
@@ -524,19 +512,19 @@ factors:
 
 ---
 
-## §9.5 matrix 事实回写 (★ standard 阶段专有, 强制评估)
+## §10 matrix 事实回写 (★ standard 阶段专有, 强制评估)
 
-### §9.5.1 时机
+### §10.1 时机
 
-`verify_standard.py` PASS 后、§10 路由询问前, 必须评估本次因子是否产生**通用 matrix 事实** (matrix 元数据级别的新约定/限制), 上升回写到 `.data/matrix/<matrix_name>.md` 而不是只留在因子 SPEC 局部.
+`verify_standard.py` PASS 后、§11 路由询问前, 必须评估本次因子是否产生**通用 matrix 事实** (matrix 元数据级别的新约定/限制), 上升回写到 `.data/matrix/<matrix_name>.md` 而不是只留在因子 SPEC 局部.
 
-### §9.5.2 为什么 standard 阶段做 (而非 spec / construct / backtest)
+### §10.2 为什么 standard 阶段做 (而非 spec / construct / backtest)
 
 - **事实已稳定**: 因子已达复现极限, 经历 r1→r{N} 多轮交叉验证, 不会再翻盘
 - **agent 已综合**: 主 agent 已 review `SPEC.5` 数据合约 + 所有 ALIGN_REPORT [DATA_CONSUME] 归因 + Task C 验证结果, 能区分"通用事实 (matrix 语义)" 与 "因子特定假设 (留 SPEC)"
 - **避免污染**: spec/construct/backtest 阶段事实仍可能修正, 回写过早会污染 matrix 元数据 (下个因子被误导)
 
-### §9.5.3 候选事实抽取来源
+### §10.3 候选事实抽取来源
 
 | 来源 | 抽取重点 |
 |---|---|
@@ -545,7 +533,7 @@ factors:
 | **ALIGN_REPORT [DATA_CONSUME] 归因** (r1~r{N} 累计) | 数据源口径差异 — 应作"已知限制"上升 |
 | **factor.py 关键代码注释** | "踩坑后写的注释" (复权 / symbol 后缀 / session 切分等) — 应作"使用约束"上升 |
 
-### §9.5.4 写入位置
+### §10.4 写入位置
 
 修改 `.data/matrix/<matrix_name>.md` (4 节强制结构) 的第 4 节"使用限制"扩为两栏:
 
@@ -565,9 +553,9 @@ factors:
 - 后续因子若**否定**老事实 → 在该行追加 `[修正 by ...: 实际为 X]` 而非删除老条目
 - 具体案例由 `.data/experience/` 沉淀, SKILL 不固化
 
-### §9.5.5 执行协议
+### §10.5 执行协议
 
-主 agent 在 §9.5 评估时:
+主 agent 在 §10 评估时:
 
 1. **抽取候选事实清单** (从 4 个来源 grep + 综合, 输出 markdown 待选项列表)
 2. **AskUserQuestion 逐条裁决**: "本条事实是否上升为 matrix `<name>` 级? 是/否/降级到 SPEC"
@@ -575,9 +563,9 @@ factors:
    - 否 → 留在 SPEC, 不动 matrix
    - 降级 → 已在 SPEC, 无需操作
 3. **批量评估**: 若候选 ≥ 5 条, 走"一次性 AskUser 多选"减少打断
-4. **0 候选**: 跳过, 直接进 §10
+4. **0 候选**: 跳过, 直接进 §11
 
-### §9.5.6 边界 (不做事)
+### §10.6 边界 (不做事)
 
 - 不写"因子特定假设" (本因子私有调参 / 单测假设 / 临时占位) — 这只对本因子有意义
 - 不写 `SPEC.1` (来源摘录) / `SPEC.4` (公式实现) — 这些是因子领域而非 matrix 领域
@@ -586,13 +574,13 @@ factors:
 
 ---
 
-## §10 下一步路由 (旁路由并行触发)
+## §11 下一步路由 (旁路由并行触发)
 
-标准化完成 (`verify_standard.py` PASS) + §9.5 matrix 事实回写评估完后, 立即用 AskUserQuestion 询问:
+标准化完成 (`verify_standard.py` PASS) + §10 matrix 事实回写评估完后, 立即用 AskUserQuestion 询问:
 
 ```
 标准化完成. v{N} 已落 factor/standard/<cat>/<name>/.
-matrix 事实回写 (§9.5): N 条候选 → M 条已 append 到 matrix .md
+matrix 事实回写 (§10): N 条候选 → M 条已 append 到 matrix .md
 后续两条旁路由可并行进行:
 
 [1] 经验沉淀 — 把本次研究/标准化的成功/失败/理论经验写入 .data/experience/factor/{user}/
@@ -610,23 +598,7 @@ C) 选择性执行 (请指定)
 D) 全部跳过
 ```
 
-> **禁止**: standardize.py 完成后跳过 §9.5 matrix 事实回写直接路由 §10 旁路由. 必须评估并打印结果 (无候选也要打印 "§9.5: 0 候选, 跳过").
-
----
-
-## §11 配套脚本 (强约束入口)
-
-| 脚本 | 入口 | 职责 |
-|------|------|------|
-| `scripts/standardize.py` | 主入口 | §7.1 三来源执行 |
-| `scripts/verify_standard.py` | 独立 + standardize 调 | §8 检查 |
-| `scripts/build_catalog.py` | standardize 内部 / CLI rebuild | §8.2 重建 catalog.yaml (唯一注册源) |
-| `scripts/rebuild_pipeline_registry.py` | build_catalog 后自动链式 / CLI rebuild | §6.0 从 catalog 派生 registry.yaml |
-| `scripts/classify_by_barra.py` | standardize 内部 | §3.0 Barra 风格分类 |
-
-所有脚本路径前缀: `agent/skills/factor/standard/scripts/`.
-
-> 旧 `scripts/register_pipeline.py` 已被 `rebuild_pipeline_registry.py` 替代 — 不再单独注册, 改为从 catalog 整体派生。
+> **禁止**: standardize.py 完成后跳过 §10 matrix 事实回写直接路由 §11 旁路由. 必须评估并打印结果 (无候选也要打印 "§10: 0 候选, 跳过").
 
 ---
 
@@ -643,3 +615,36 @@ D) 全部跳过
 - ❌ **backtest 结果严重异常 + research_replication 路径强行标准化** (必须用户确认 audit_status: below_anchor_overridden)
 - ❌ **incremental_ready=false 因子无人工授权直接入管线** (会被 cron 反复跑空)
 - ❌ **跳过两条旁路由** (experience / ops 必须 AskUserQuestion 引导)
+
+---
+
+## §13 关联资源
+
+> 本表是页脚汇总, 覆盖正文 wiki-link 引用的全部资源 + 上下游 skill + Python API + 派生产物. 脚本类资源附调用入口 (script-driven 强约束: 标准化必须走脚本, 详见 §7).
+
+| 类型 | 资源 | 用途 (对应章节) | 调用入口 |
+|------|------|----------------|----------|
+| 脚本 (本 skill) | [[agent/skills/factor/standard/scripts/standardize.py\|standardize.py]] | 标准化主入口 — 三来源执行 (§7) | 主入口 (CLI) |
+| 脚本 (本 skill) | [[agent/skills/factor/standard/scripts/verify_standard.py\|verify_standard.py]] | 8 项契约检查 (§8) | 独立 CLI + standardize 内部调 |
+| 脚本 (本 skill) | [[agent/skills/factor/standard/scripts/build_catalog.py\|build_catalog.py]] | 扫 MANIFEST 重建 catalog.yaml — 唯一注册源 (§8.2) | standardize 内部 / CLI rebuild |
+| 脚本 (本 skill) | [[agent/skills/factor/standard/scripts/rebuild_pipeline_registry.py\|rebuild_pipeline_registry.py]] | 从 catalog 派生 registry.yaml (§6.0) | build_catalog 后自动链式 / CLI rebuild |
+| 脚本 (本 skill) | [[agent/skills/factor/standard/scripts/classify_by_barra.py\|classify_by_barra.py]] | Barra 风格分类 (§3.0) | standardize 内部 |
+| 脚本 (跨 skill) | [[agent/skills/factor/backtest/scripts/register_checkpoints.py\|register_checkpoints.py]] | 模型类因子权重清单 (§2.4 / §2.2) | CLI (回迁前) |
+| skill (上游) | [[agent/skills/factor/backtest/SKILL.md\|backtest]] | research_replication 路径 Phase A 产物 (§2.2) | — |
+| skill (上游) | [[agent/skills/factor/align/SKILL.md\|align]] | research_replication 路径 align(full) 通过 (§2.2) | — |
+| skill (上游) | [[agent/skills/data/matrix-build/SKILL.md\|matrix-build]] | matrix_derived 路径 matrix 就绪 (§2.3 / §2.4) | — |
+| skill (下游) | [[agent/skills/factor/experience/SKILL.md\|experience]] | 旁路由经验沉淀 (§11) | — |
+| skill (下游) | [[agent/skills/factor/ops/SKILL.md\|ops]] | 旁路由算子提取 (§11) | — |
+| Python API | `quant_core.factor.BaseFactor` / `Dependency` / `Mask` / `PostProcess` | standard factor.py 唯一允许的导入面 (§2.1 / §12) | — |
+| Python API | `quant_core.factor.FactorRegistry.rebuild_catalog()` | catalog.yaml 唯一注册源重建 (§6.0 / §8.2) | — |
+| Python API | `quant_core.factor.dependency_graph.FactorDependencyGraph` | 自环/循环/输出冲突校验 (§2.1) | — |
+| Python API | `quant_core.factor.ast_extractor` | 多因子 AST 拆散为单类 (§3.3 / §12) | — |
+| Python API | `FactorStandardPipeline.init_factor` / `update_factor` | cache 第三层落库 + 增量维护 (§6.1 / §6.3) | — |
+| 派生产物 | `factor/standard/<style>/<factor_code_lower>/v{N}/factor.py + MANIFEST.json` | 标准包 (§3.1) | — |
+| 派生产物 | `factor/standard/catalog.yaml` | 唯一注册源 (§6 / §8.2) | — |
+| 派生产物 | `data/pipeline/sources/factor_standard/registry.yaml` | 管线投影 (§6.0 / §8.2) | — |
+| 派生产物 | `.data/cache/factor/<style>/<factor_name>/` (score / ic / groups / meta.md / _registry.json / barra_exposure.json) | cache 第三层 (§6.2) | — |
+| 派生产物 | `factor/research/catalog.yaml` | research ↔ standard 反查 (§3.1) | — |
+| 派生产物 (matrix 回写) | `.data/matrix/<matrix_name>.md` 第 4 节 "使用限制" 两栏 | matrix 事实回写 (§10) | — |
+
+> 所有本 skill 脚本路径前缀: `agent/skills/factor/standard/scripts/`. 旧 `scripts/register_pipeline.py` 已被 `rebuild_pipeline_registry.py` 替代 — 不再单独注册, 改为从 catalog 整体派生.

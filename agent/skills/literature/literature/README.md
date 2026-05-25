@@ -30,7 +30,7 @@ literature/
 ## 调用约定
 
 ```python
-from agent.skills.shared.literature import PoolManager, UnifiedCatalog
+from agent.skills.literature.literature import PoolManager, UnifiedCatalog
 
 pm = PoolManager()
 pm.add_to_triage(doc_id="...", source="...", title="...")
@@ -41,7 +41,7 @@ entries = cat.list_all(source="gangtise", date_start="20260101")
 
 ## 设计要点
 
-- **代码/数据分离**: 代码在 `agent/skills/shared/`, 数据在 `.data/literature/`
+- **代码/数据分离**: 代码在 `agent/skills/literature/`, 数据在 `.data/literature/`
 - **路径解析**: `pool_manager._PROJECT_ROOT = parents[4]` (skills/shared/literature → AQH 项目根)
 - **`unified_view._PROJECT_ROOT = parents[5]` (因多了 catalog 一层)
 - **零 OSS 依赖**: 与 AAQ 不同, AQH 当前未启用 OSS 同步, write 操作不再触发 sync_push (按 `feedback_oss_defer` 备忘)
@@ -50,7 +50,7 @@ entries = cat.list_all(source="gangtise", date_start="20260101")
 ## 运行 enrich (一次性)
 
 ```bash
-.venv/bin/python3 -m agent.skills.shared.literature.catalog.enrich --dry-run
+.venv/bin/python3 -m agent.skills.literature.literature.catalog.enrich --dry-run
 ```
 
 需要系统装好 `pdfinfo` / `pdftotext` (poppler)。

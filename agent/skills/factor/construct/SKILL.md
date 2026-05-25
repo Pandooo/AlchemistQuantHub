@@ -65,14 +65,14 @@ skip-allowed: true
 ### §1.1 前置条件
 
 - `factor/research/{user}/{factor_name}/SPEC.md` 存在 (通过 `FactorRegistry().discover()` 动态发现, `_path_index.yaml` 范式已废弃)
-- SPEC 已通过 `agent/skills/factor/spec/scripts/validate_spec.py` 校验
+- SPEC 已通过 [[agent/skills/factor/spec/scripts/validate_spec.py|validate_spec.py]] 校验
 
 ### §1.2 配套工具
 
 | 工具 | 用途 | 用法 |
 |------|------|------|
-| `scripts/scaffold.py` | 从 SPEC.md header 渲染 factor.py (走 `quant_core.factor.templates`) | `.venv/bin/python3 agent/skills/factor/construct/scripts/scaffold.py factor/research/{user}/{name}/SPEC.md` |
-| `scripts/run_checkpoints.py` | 跑 CP0-2 (validate / topology / execute_factor 5-bar smoke), 通过后创建/复用 rounds/rN 并写 `_metadata.json` | `.venv/bin/python3 agent/skills/factor/construct/scripts/run_checkpoints.py factor/research/{user}/{name}` |
+| [[agent/skills/factor/construct/scripts/scaffold.py\|scaffold.py]] | 从 SPEC.md header 渲染 factor.py (走 `quant_core.factor.templates`) | `.venv/bin/python3 agent/skills/factor/construct/scripts/scaffold.py factor/research/{user}/{name}/SPEC.md` |
+| [[agent/skills/factor/construct/scripts/run_checkpoints.py\|run_checkpoints.py]] | 跑 CP0-2 (validate / topology / execute_factor 5-bar smoke), 通过后创建/复用 rounds/rN 并写 `_metadata.json` | `.venv/bin/python3 agent/skills/factor/construct/scripts/run_checkpoints.py factor/research/{user}/{name}` |
 
 ---
 
@@ -407,7 +407,7 @@ save_round_metadata(round_dir, phases={"construct": "done"}, factor_codes=[...])
 当 CP 自动修复 1 次仍失败时:
 
 1. 触发条件: 首次自动修复后 re-run 仍 FAIL
-2. 执行: 按 `agent/skills/factor/experience/references/retrieval_protocol.md` 检索协议, 调 `ExperienceRetriever.retrieve(phase="construct", concern=...)`, concern 描述失败模式 (e.g. "CP2 calc shape mismatch")
+2. 执行: 按 [[agent/skills/factor/experience/references/retrieval_protocol.md|retrieval_protocol.md]] 检索协议, 调 `ExperienceRetriever.retrieve(phase="construct", concern=...)`, concern 描述失败模式 (e.g. "CP2 calc shape mismatch")
 3. 匹配 → 应用建议修复
 4. 仍失败 → AskUser, 附经验检索结果
 5. 记录: `CitationLogger.cite(phase="construct")`
@@ -446,8 +446,34 @@ construct 完成 (CP0-2 全 PASS + r{N} 创建) 后:
 
 | 下一步 | 条件 | 说明 |
 |---|---|---|
-| `/auto-factor:backtest` | 默认 | FactorRunner 跑所有 Factor 类 → factors/ |
+| [[agent/skills/factor/backtest/SKILL.md\|backtest]] | 默认 | FactorRunner 跑所有 Factor 类 → factors/ |
 
 > **完整流程**: spec → construct → backtest → align → standard.
 > **construct 边界**: 静态合规 (CP0) + 数据可达 (CP1) + calc 可跑通 (CP2) + r{N} 创建. **不构成因子有效性判断**.
 > 数值对账归 align(full); 完整回测 + 业务嗅探归 backtest Phase A.
+
+---
+
+## §6 关联资源
+
+| 类型 | 资源 | 用途 |
+|------|------|------|
+| 脚本 (本 skill) | [[agent/skills/factor/construct/scripts/scaffold.py\|scaffold.py]] | SPEC.md → factor.py 骨架渲染 (§1.2 / §4.1) |
+| 脚本 (本 skill) | [[agent/skills/factor/construct/scripts/run_checkpoints.py\|run_checkpoints.py]] | CP0-2 smoke + rounds/r{N} 创建 (§1.2 / §4.2 / §4.3) |
+| 脚本 (跨 skill) | [[agent/skills/factor/spec/scripts/validate_spec.py\|validate_spec.py]] | SPEC 结构合规前置 (§1.1) |
+| skill (上游) | [[agent/skills/factor/spec/SKILL.md\|spec]] | SPEC.md 来源 (Phase 1) |
+| skill (下游) | [[agent/skills/factor/backtest/SKILL.md\|backtest]] | 完整 FactorRunner + 8 字段产物 (§5) |
+| skill (跨插件) | [[agent/skills/data/matrix-build/SKILL.md\|matrix-build]] | 数据缺口补齐 (§2.1.A 路径 A) |
+| skill (跨插件) | [[agent/skills/compute/featurize/SKILL.md\|featurize]] | 云 GPU 路由 (§2.3, >2h 阈值) |
+| reference (跨 skill) | [[agent/skills/factor/experience/references/retrieval_protocol.md\|retrieval_protocol.md]] | CP 失败时经验辅助 (§4.4) |
+| Subagent | `auto-data-ops` | 大批量数据盘点 (§2.1) |
+| Python API | `quant_core.factor` (BaseFactor / Dependency / Mask / PostProcess / FieldMeta + 预定义后处理) | factor.py 唯一允许的导入面 (§0 / §3.2) |
+| Python API | `quant_core.factor.validators.validate_factor` | AST 静态扫描 (CP0, §4.3) |
+| Python API | `quant_core.factor.registry.load_factor_classes` / `FactorRegistry` | factor.py 加载 + 全局因子发现 (§0 / §3.1) |
+| Python API | `quant_core.factor.templates.render_default_template` / `render_multi_factor_template` | factor.py 骨架模板 (§0 / §4.1) |
+| Python API | `quant_core.factor.execute_factor` | 5-bar smoke 调度入口 (CP2, §4.3) |
+| Python API | `quant_core.factor.runner.topological_layers` | 拓扑校验 (§3.1) |
+| Python API | `quant_core.data.adapter.MatrixAdapter` (load_panel / load_state_panel / state_at) | exploration 脚本数据消费安全入口 (§0 数据消费硬约束) |
+| Python API | `quant_core.utils.round_manager` (next_round_dir / save_round_metadata) | rounds/r{N} 创建 (§4.2) |
+| 派生产物 | `factor/research/{user}/{name}/exploration/factor.py` | 主稳定本 (§4.5) |
+| 派生产物 | `factor/research/{user}/{name}/rounds/r{N}/_metadata.json` | round 级 phases 状态 (§4.2) |

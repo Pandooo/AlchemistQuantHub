@@ -3,8 +3,15 @@ name: ricequant
 description: 米筐 RQData 数据运维工具。通过 rqdatac Python API 获取 A股/期货/期权/基金/指数/可转债/宏观等全品类金融数据。支持动态 API 探索、分批取数即落盘、每日 1GB 配额管控、官方文档兜底查询。触发词：/data ricequant、米筐数据、rqdata、rqdatac。插件：auto-data。未来将替代 gild 成为核心数据源。
 argument-hint: [用户意图描述]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, WebFetch, WebSearch, AskUserQuestion]
-depends-on: []
-produces: [".data/raw/ricequant/"]
+phase: forward
+depends-on:
+  - "rqdatac SDK 已安装 + license 已配置 (config/settings.yaml: ricequant.license_key/license_keys)"
+  - "网络可达 www.ricequant.com (init/取数)"
+produces:
+  - ".data/raw/ricequant/<dataset>/{year}.parquet (按年分区)"
+  - ".data/raw/ricequant/FIELD_INDEX.md (扫描派生)"
+  - ".data/raw/ricequant/.quota/<date>.json (配额日志)"
+  - "data/pipeline/sources/ricequant/config.yaml (新数据集注册)"
 ---
 
 # /auto-data:ricequant — 米筐 RQData 数据运维

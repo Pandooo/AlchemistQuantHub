@@ -28,7 +28,7 @@ skip-allowed: false
 | # | 检查项 | 校验目标 | 工具 |
 |---|-------|---------|------|
 | 1 | **P11 独立性** | 项目内零外部仓库 import / sys.path / symlink | grep `from anyalpha\|from XX_AAQ\|sys.path.append.*\.\.\./` |
-| 2 | **SKILL.md 全覆盖** | 每个 `agent/skills/<domain>/<name>/` 都有 SKILL.md + frontmatter 必填字段齐 | yaml.safe_load + schema 校验 |
+| 2 | **SKILL.md 全覆盖** | 每个 `agent/skills/<domain>/<name>/` 都有 SKILL.md；frontmatter 必填字段齐；正文段落语义结构合规；引用脚本/文档用 wiki-link；页脚关联资源表完整 | yaml.safe_load + schema 校验 + 段落/wiki-link/footer 启发式扫描 |
 | 3 | **marketplace / manifest schema** | Claude 顶层 + 每 plugin 的 marketplace.json; Codex 顶层 + `.codex-plugin/plugin.json` 字段齐 | jsonschema |
 | 4 | **factor/strategy 发现索引 ↔ 目录** | factor 走 `FactorRegistry().discover()`, strategy 走目录扫盘, 与实际 research/standard 目录一致 | os.scandir + registry API |
 | 5 | **matrix CATALOG ↔ 文件** | `.data/matrix/CATALOG.md` 列出的 matrix 与实际 `.parquet + .md` 一一对应, 且 .md 4 节强制 | shared/lineage 校验 |
@@ -86,10 +86,27 @@ PATTERNS = [
 
 ### 3.2 SKILL.md 全覆盖
 
-**校验**:
+**A. 存在性 + frontmatter schema** (硬约束, FAIL 即失败):
 - 每 `agent/skills/<domain>/<name>/` 必须有 `SKILL.md`
 - frontmatter 必填: `name / description / argument-hint / allowed-tools / phase / depends-on / produces`
 - `produces` 必须为 list (不允许字符串)
+
+**B. 正文段落语义结构** (启发式, 失败标 `style_warning`):
+- 顶部以 `# /<plugin>:<skill>` 或 `# <skill> — <一句话定位>` 单行 H1 开头
+- 章节按 `## §N <名>` 顺序编号 (允许跳号但需单调递增), 子章节用 `### N.M`
+- **禁止重复段落**: 同义"用途 / 概述 / 介绍"出现 ≥ 2 次, 或同一脚本调用方式被列举 ≥ 2 次 → 提示合并
+- **禁止孤立指令段**: 凡出现 `bash` / `python` 代码块, 必须有所在章节归属 (不可裸贴在文末)
+
+**C. wiki-link 引用格式** (启发式, 失败标 `link_warning`):
+- 正文中任何对**项目内**脚本 / SKILL.md / reference 文档的引用, 必须用 `[[相对路径|显示文本]]` wiki-link, 不允许 markdown `[text](url)` 或裸路径
+- 检测正则: 若出现 `agent/skills/.*/SKILL\.md` / `agent/plugins/.*/scripts/.*\.py` / `agent/.*/references/.*\.md` 等路径**未被 `[[ ]]` 包裹** → 标 `missing_wiki_link`
+- 例外: 代码块 (```)、frontmatter、纯命令行示例中的路径不强制 wiki-link
+
+**D. 页脚关联资源表** (启发式, 失败标 `missing_footer_table`):
+- 最后一节须为 `## §N 关联资源` (或 `关联脚本 / 依赖物 / 上下游`), 内含 markdown table
+- 表头至少包含 `类型 | 资源 | 用途` (或同义列)
+- 表格条目须**覆盖正文中所有 wiki-link 引用**: 检测策略 — collect 正文所有 `[[path|label]]` 的 path, 与页脚 table 行做集合差; **缺失项 → 标 `footer_missing_ref`**, 反向多余项 → `footer_orphan_ref`
+- 派生产物 / 经验落点 等运行时路径也建议列入 (不强制)
 
 ### 3.3 marketplace / manifest schema
 
@@ -168,7 +185,18 @@ cache 反查:
   "audit_at": "2026-05-10T12:00:00",
   "checks": {
     "p11": {"status": "PASS|FAIL", "violations": [...]},
-    "skills": {"status": "...", "missing_skill_md": [...], "frontmatter_errors": [...]},
+    "skills": {
+      "status": "...",
+      "missing_skill_md": [...],
+      "frontmatter_errors": [...],
+      "style_warnings": [...],          // §3.2 B 段落结构 (重复段 / 孤立代码块 / 段号断裂)
+      "link_warnings": [...],           // §3.2 C 未 wiki-link 化的项目内路径
+      "footer_table": {
+        "missing": [...],               // 正文有 wiki-link 但页脚表缺
+        "orphan": [...],                // 页脚表列了但正文未引用
+        "table_absent": [...]           // 整段页脚关联资源表缺失的 SKILL.md
+      }
+    },
     "marketplace": {...},
     "pool": {"factor": {...}, "strategy": {...}},
     "matrix": {...},
@@ -195,6 +223,7 @@ cache 反查:
 | 池索引漂移 | AskUserQuestion: 重建 index (推荐) / 删野生条目 / 暂记 |
 | cache 孤儿 | AskUserQuestion: 归档 / 删除 / 暂记 evolve 候选 |
 | matrix .md 4 节缺失 | AskUserQuestion: 调 `regenerate_md_alternatives` / 手工补 / 暂记 |
+| SKILL.md style/link/footer warnings (§3.2 B/C/D) | AskUserQuestion: 一键修复 (按规则重排段落 + wiki-link 化路径 + 重建页脚表) / 标 `style_debt` 留待后续 / 写白名单豁免 |
 
 ---
 
@@ -213,7 +242,7 @@ cache 反查:
 |------|------|------|
 | `scripts/audit.py` | 主入口 | §1 + §2 七项检查总编排 |
 | `scripts/check_p11.py` | audit 内部 | §3.1 独立性扫描 |
-| `scripts/check_skills.py` | audit 内部 | §3.2 SKILL.md schema |
+| `scripts/check_skills.py` | audit 内部 | §3.2 A frontmatter schema + B 段落结构 + C wiki-link 引用 + D 页脚关联资源表 |
 | `scripts/check_marketplace.py` | audit 内部 | §3.3 marketplace.json schema |
 | `scripts/check_pool.py` | audit 内部 | §3.4 池索引 ↔ 目录 |
 | `scripts/check_matrix.py` | audit 内部 | §3.5 调 quant_core.data.align |

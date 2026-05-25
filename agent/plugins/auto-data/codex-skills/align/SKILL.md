@@ -1,6 +1,6 @@
 ---
 name: align
-description: "数据管线对齐检查工具。在数据源 skill（ifind/gild/ricequant）执行完毕后，系统化校验 pipeline 代码、缓存产物、文档注册是否满足 skill 规范。触发词：/auto-data:align、数据对齐、管线检查。插件：auto-data"
+description: "数据管线对齐检查工具。在数据源 skill (ifind/gild/ricequant/wind/mysteel/gogoal) 执行完毕后，系统化校验 pipeline 代码、缓存产物、文档注册是否满足 skill 规范。触发词：/auto-data:align、数据对齐、管线检查。插件：auto-data"
 ---
 
 # auto-data:align

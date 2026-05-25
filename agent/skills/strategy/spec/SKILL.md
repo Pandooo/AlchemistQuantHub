@@ -122,7 +122,7 @@ for p in glob.glob("strategy/research/*/*/*/SPEC.md") + glob.glob("strategy/stan
 **检索流程**:
 
 1. **提取策略特征**: 从用户输入/研报中提取 (策略类型 / 资产类型 / 调仓频率 / 关键技术手段 / 数据源)
-2. **执行检索**: 引用 `agent/skills/strategy/experience/references/retrieval_protocol.md` 中的 Subagent 调用模板, 传入 `phase="spec"` + `concern`: 策略特征关键词
+2. **执行检索**: 引用 [[agent/skills/strategy/experience/references/retrieval_protocol.md|retrieval_protocol.md]] 中的 Subagent 调用模板, 传入 `phase="spec"` + `concern`: 策略特征关键词
 3. **审阅结果**: 主进程过滤弱匹配
 4. **内联注入**: 将相关经验以 `[历史经验]` 标注注入 SPEC 对应章节:
    - 失败经验 → `SPEC.10` 前视清单 / `SPEC.6` 回测约束
@@ -151,8 +151,8 @@ for p in glob.glob("strategy/research/*/*/*/SPEC.md") + glob.glob("strategy/stan
 
 | 工具 | 用途 | 用法 |
 |------|------|------|
-| `scripts/validate_spec.py` | 结构合规校验 9 类 (必填章节齐 + StrategyBase header 9 字段齐 + tags 4 必填取值合法 + 📖/[假设] 标注 + §4.3 锚点数 + §3 前视清单子段 ≥3 条 + §6 BacktestConstraints 子项齐 + §7 rqalpha 集成块齐 + matrix 引用存在) | `.venv/bin/python3 agent/skills/strategy/spec/scripts/validate_spec.py strategy/research/{user}/{category}/{name}/SPEC.md` |
-| `scripts/post_spec_check.py` | §4.1 强制深度回检 10 类 (§0 摘录 + §2↔§3 参数跨章节 + §4 预期指标范围 + §4.3 锚点页码 + §5↔§3 数据合约一致 + §3 前视清单覆盖 + §0 暂停/废弃一致 + §5 Task C 语义验证 + §6 BacktestConstraints mode 深检 + §7 rqalpha API 合法性) | `.venv/bin/python3 agent/skills/strategy/spec/scripts/post_spec_check.py strategy/research/{user}/{category}/{name}/SPEC.md` |
+| [[agent/skills/strategy/spec/scripts/validate_spec.py\|validate_spec.py]] | 结构合规校验 9 类 (必填章节齐 + StrategyBase header 9 字段齐 + tags 4 必填取值合法 + 📖/[假设] 标注 + §4.3 锚点数 + §3 前视清单子段 ≥3 条 + §6 BacktestConstraints 子项齐 + §7 rqalpha 集成块齐 + matrix 引用存在) | `.venv/bin/python3 agent/skills/strategy/spec/scripts/validate_spec.py strategy/research/{user}/{category}/{name}/SPEC.md` |
+| [[agent/skills/strategy/spec/scripts/post_spec_check.py\|post_spec_check.py]] | §4.1 强制深度回检 10 类 (§0 摘录 + §2↔§3 参数跨章节 + §4 预期指标范围 + §4.3 锚点页码 + §5↔§3 数据合约一致 + §3 前视清单覆盖 + §0 暂停/废弃一致 + §5 Task C 语义验证 + §6 BacktestConstraints mode 深检 + §7 rqalpha API 合法性) | `.venv/bin/python3 agent/skills/strategy/spec/scripts/post_spec_check.py strategy/research/{user}/{category}/{name}/SPEC.md` |
 
 > 退出码: 0=PASS / 1=路径错 / 2=FAIL / 3=PASS_WITH_WARN. `--strict` 模式 WARN 也算失败.
 >
@@ -537,7 +537,7 @@ SPEC 初稿完成后, 生成确认摘要之前:
 
 **例外**: 整篇研报判定为"无价值不再追":
 ```python
-from agent.skills.shared.literature.pool_manager import PoolManager
+from agent.skills.literature.literature.pool_manager import PoolManager
 PoolManager().discard_from_any(doc_id, reason="...")
 ```
 
@@ -562,8 +562,38 @@ SPEC.10 前视清单: [N 项] ✓/✗
 
 ### §4.4 确认后路由
 
-- **有研报来源** (`research_replication`) → AskUserQuestion: "先做 `/auto-strategy:align --mode spec-only` 对齐, 还是直接 `/auto-strategy:construct`?"
-- **自研** (`self_designed`) → 推荐 `/auto-strategy:construct`
-- **工具策略** (`tool_framework`) → 推荐 `/auto-strategy:construct` (scaffold 时需指定 `--mode tool`)
+- **有研报来源** (`research_replication`) → AskUserQuestion: "先做 [[agent/skills/strategy/align/SKILL.md|align]] `--mode spec-only` 对齐, 还是直接 [[agent/skills/strategy/construct/SKILL.md|construct]]?"
+- **自研** (`self_designed`) → 推荐 [[agent/skills/strategy/construct/SKILL.md|construct]]
+- **工具策略** (`tool_framework`) → 推荐 [[agent/skills/strategy/construct/SKILL.md|construct]] (scaffold 时需指定 `--mode tool`)
 
 ---
+
+## §5 关联资源
+
+| 类型 | 资源 | 用途 |
+|------|------|------|
+| 脚本 (本 skill) | [[agent/skills/strategy/spec/scripts/validate_spec.py\|validate_spec.py]] | SPEC.md 结构合规校验 9 类 (§1.5 / §4.1) |
+| 脚本 (本 skill) | [[agent/skills/strategy/spec/scripts/post_spec_check.py\|post_spec_check.py]] | 10 类深度内容回检 (§1.5 / §4.1) |
+| 脚本 (跨 skill) | [[agent/skills/strategy/align/scripts/spec_diff.py\|spec_diff.py]] | align(full) 锚点对账 (§2.12) |
+| 模板 | `templates/source_block.md` | SPEC.1 来源 + 溯源标注 (§2.4) |
+| 模板 | `templates/backtest_constraints.md` | SPEC.6 BacktestConstraints 模板 + 3 套默认值 (§2.9) |
+| 模板 | `templates/strategy_class_skeleton.md` | SPEC.7 StrategyBase 类骨架 (§2.10) |
+| 模板 | `templates/order_api_table.md` | SPEC.7 下单 API 规范 (§2.10) |
+| 模板 | `templates/rqalpha_integration.md` | SPEC.7 rqalpha 集成完整骨架 (§2.10) |
+| 模板 | `templates/multi_strategy_declaration.md` | SPEC.8 多策略声明模板 (§2.11) |
+| fixture | `scripts/fixtures/spec_pass.md` / `spec_fail.md` | 校验脚本 fixture (§1.5) |
+| skill (下游) | [[agent/skills/strategy/construct/SKILL.md\|construct]] | 主线下一步 (§4.4) |
+| skill (下游) | [[agent/skills/strategy/align/SKILL.md\|align]] | spec-only 对齐 (§4.4) |
+| reference (跨 skill) | [[agent/skills/strategy/experience/references/retrieval_protocol.md\|retrieval_protocol.md]] | 经验前视检索协议 (§1.3) |
+| Subagent | `auto-data-ops` (Task A / Task C) | 数据盘点 / 字段语义验证 (§1.6) |
+| Subagent | `quant-spec-auditor` | spec-only 增强审计 (由 align §2.1 调度) |
+| Python API | `quant_core.strategy.StrategyBase` (含 8 元数据 + tags + prepare/init/handle_bar) | SPEC header → strategy.py 落点 (§0 / §2.1) |
+| Python API | `quant_core.strategy.RQAlphaPlusRunner` | SPEC §4/§5/§6/§7 → run() 参数化执行入口 (§0 / §2.10) |
+| Python API | `quant_core.data.rqalpha_bridge.BacktestConstraints` (+ 子配置) | SPEC §6 落点 (§2.9) |
+| Python API | `quant_core.data.adapter.MatrixCatalog` | 数据可用性盘点 (§1.6) |
+| Python API | `rqalpha.apis.*` (order_target_percent / history_bars / scheduler) | SPEC §7 引用 API 校验 (§3.2) |
+| Python API | `quant_core.factor.ops` + `operators/*.md` + `catalog.yaml` | 算子术语对齐 (§3.1) |
+| 派生产物 | `strategy/research/{user}/{category}/{name}/SPEC.md` | 本 skill 主输出 |
+| 派生产物 | `strategy/standard/catalog.yaml` | 策略族检测扫盘源 (§1.2) |
+| 文献池入口 | `.data/literature/catalog/manual/index.csv` + `.data/literature/docs/manual/` | 研报入池前置 (§1.1) |
+| 文献池工具 | `agent.skills.shared.literature.pool_manager.PoolManager` | triage → research promote / discard (§1.1 / §4.2)

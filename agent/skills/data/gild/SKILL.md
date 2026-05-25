@@ -3,6 +3,13 @@ name: gild
 description: 聚源数据库 (JYDB) 数据运维工具。用户已合规购买聚源金融数据服务并享有完整使用授权，数据仅用于内部量化研究，不做二次分发或对外销售。聚源为本地落地数据库（Oracle），Agent 通过数据字典定位表+生成 SQL，由用户在授权网络环境手动搬运数据到本地缓存。触发词：/auto-data:gild
 argument-hint: [数据需求描述]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
+phase: forward
+depends-on: ["用户在授权 Oracle 环境可执行 gild_export.py 并把 packages 邮件搬运回本地"]
+produces:
+  - ".data/raw/gild/<dataset>/{year}.parquet (by_year)"
+  - ".data/raw/gild/<dataset>/all.parquet (snapshot)"
+  - ".data/raw/gild/FIELD_INDEX.md (扫描派生)"
+  - "data/pipeline/registry.yaml (条目更新)"
 ---
 
 # /auto-data:gild — 聚源数据库 (JYDB) 数据运维
@@ -383,7 +390,7 @@ osascript -e 'tell app "Finder" to set the clipboard to (POSIX file "/Users/pany
 ## 知识体系
 
 ```
-skills/gild/references/
+agent/skills/data/gild/references/
 ├── data_dictionary_overview.md    # 聚源数据库总览（编码体系、分类、常量表）
 ├── join_dependencies.md           # 全表关联依赖汇总（remark 字段系统提取）
 ├── tables_stock.md                # A股: 基本信息 + 财务报表 + 附注

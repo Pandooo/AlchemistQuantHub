@@ -34,7 +34,7 @@ auto-web/
 
 - **auto-factor**: 因子测试框架 = 一个预置 framework 实例，通过 FrameworkViewer 嵌入因子工作台
 - **auto-data**: 图表 source_code 通过 `read_matrix()` / `read_cache()` 访问数据
-- **auto-quant-core**: 图表通过 `run_factor()` 调用 FactorRunner 执行因子计算
+- **quant_core**: 图表通过 `run_factor()` 调用 FactorRunner 执行因子计算
 
 ## 与 quant_core 的依赖
 

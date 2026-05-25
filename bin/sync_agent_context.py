@@ -40,8 +40,8 @@ PLUGIN_SKILL_DOMAINS = {
     "auto-compute": "compute",
     "auto-data": "data",
     "auto-factor": "factor",
-    "auto-literature": "shared",
-    "auto-quant-core": "core",
+    "auto-literature": "literature",
+    "auto-model": "model",
     "auto-scaffold": "scaffold",
     "auto-strategy": "strategy",
     "auto-web": "web",
@@ -52,7 +52,7 @@ PLUGIN_DISPLAY_NAMES = {
     "auto-data": "AQH Auto Data",
     "auto-factor": "AQH Auto Factor",
     "auto-literature": "AQH Auto Literature",
-    "auto-quant-core": "AQH Auto Quant Core",
+    "auto-model": "AQH Auto Model",
     "auto-scaffold": "AQH Auto Scaffold",
     "auto-strategy": "AQH Auto Strategy",
     "auto-web": "AQH Auto Web",
@@ -75,9 +75,9 @@ PLUGIN_DEFAULT_PROMPTS = {
         "筛选文献池里的新增研报",
         "粗读一个 triage 研报并判断是否入 research",
     ],
-    "auto-quant-core": [
-        "改进 quant_core 子模块并跑对齐检查",
-        "审计 quant_core 改动后的公共接口",
+    "auto-model": [
+        "新建一个 model (因子组合层) 的 SPEC",
+        "对照 SPEC 审计某个 model 实现",
     ],
     "auto-scaffold": [
         "运行全局治理审计",
@@ -99,7 +99,7 @@ CODEX_CODE_CAPABILITIES = {
     "auto-compute": ["Interactive", "Read", "Write"],
     "auto-factor": ["Interactive", "Read", "Write"],
     "auto-strategy": ["Interactive", "Read", "Write"],
-    "auto-quant-core": ["Interactive", "Read", "Write"],
+    "auto-model": ["Interactive", "Read", "Write"],
     "auto-scaffold": ["Interactive", "Read", "Write"],
     "auto-web": ["Interactive", "Read", "Write"],
 }

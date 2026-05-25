@@ -1,6 +1,6 @@
 """文献库共享模块 (skill 间复用)。
 
-代码: agent/skills/shared/literature/
+代码: agent/skills/literature/literature/
 数据: .data/literature/
 
 供 auto-literature 插件下的 literature-screen / literature-review skill

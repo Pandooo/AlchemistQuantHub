@@ -136,7 +136,7 @@ SPEC 编写前, 必须判定因子的**架构路径**, 此判定决定 SPEC 结�
 **检索流程**:
 
 1. **提取因子特征**: 从用户输入/研报中提取因子类型、资产类型、关键技术手段、数据源
-2. **执行检索**: 按 `agent/skills/factor/experience/references/retrieval_protocol.md` 检索协议，调 `quant_core.experience.ExperienceRetriever.retrieve(user, phase="spec", concern=...)`, concern 含因子特征关键词 **+ §1.3 架构路径关键词** (multi_stage 时加 `matrix_derived architecture` / `multi_stage` / `框架选择`)
+2. **执行检索**: 按 [[agent/skills/factor/experience/references/retrieval_protocol.md|retrieval_protocol.md]] 检索协议，调 `quant_core.experience.ExperienceRetriever.retrieve(user, phase="spec", concern=...)`, concern 含因子特征关键词 **+ §1.3 架构路径关键词** (multi_stage 时加 `matrix_derived architecture` / `multi_stage` / `框架选择`)
 3. **审阅结果**: 主进程过滤弱匹配
 4. **内联注入**: 将相关经验以 `[历史经验]` 标注注入 SPEC 对应章节:
    - 失败经验 → `SPEC.9` 前视偏差清单
@@ -150,8 +150,8 @@ SPEC 编写前, 必须判定因子的**架构路径**, 此判定决定 SPEC 结�
 
 | 工具 | 用途 | 用法 |
 |------|------|------|
-| `scripts/validate_spec.py` | 结构合规校验 (必填章节齐 + BaseFactor 8 字段齐 + 📖/[假设] 标注规范 + `SPEC.8` 锚点存在性 + 来源类型一致性 + 数据合约引用 matrix 校验) — 不验数值, 仅验结构 | `.venv/bin/python3 agent/skills/factor/spec/scripts/validate_spec.py factor/research/{user}/{name}/SPEC.md` |
-| `scripts/post_spec_check.py` | §4.1 强制回检 (8 类深度内容检查: 摘录页码 + 参数跨章节一致 + 预期数值范围 + 锚点页码 + 数据合约/信号一致 + 前视清单覆盖 + 暂停/废弃一致 + `SPEC.5` 字段语义 Task C 验证) | `.venv/bin/python3 agent/skills/factor/spec/scripts/post_spec_check.py factor/research/{user}/{name}/SPEC.md` |
+| [[agent/skills/factor/spec/scripts/validate_spec.py\|validate_spec.py]] | 结构合规校验 (必填章节齐 + BaseFactor 8 字段齐 + 📖/[假设] 标注规范 + `SPEC.8` 锚点存在性 + 来源类型一致性 + 数据合约引用 matrix 校验) — 不验数值, 仅验结构 | `.venv/bin/python3 agent/skills/factor/spec/scripts/validate_spec.py factor/research/{user}/{name}/SPEC.md` |
+| [[agent/skills/factor/spec/scripts/post_spec_check.py\|post_spec_check.py]] | §4.1 强制回检 (8 类深度内容检查: 摘录页码 + 参数跨章节一致 + 预期数值范围 + 锚点页码 + 数据合约/信号一致 + 前视清单覆盖 + 暂停/废弃一致 + `SPEC.5` 字段语义 Task C 验证) | `.venv/bin/python3 agent/skills/factor/spec/scripts/post_spec_check.py factor/research/{user}/{name}/SPEC.md` |
 
 > 退出码: 0=PASS / 1=路径错 / 2=FAIL / 3=PASS_WITH_WARN. `--strict` 模式 WARN 也算失败.
 
@@ -368,7 +368,7 @@ SPEC.md 文档结构扁平化, 全部使用整数顶级章节. 触发条件汇�
 
 **★ 锚点验证阶段归属**:
 - ❌ spec / construct skill **不验**锚点数值
-- ✅ align(full) skill **统一对账** — 走 `agent/skills/factor/align/scripts/spec_diff.py` 跑 FactorRunner 后与 `SPEC.8` 锚点 + 预期区间一并对比
+- ✅ align(full) skill **统一对账** — 走 [[agent/skills/factor/align/scripts/spec_diff.py|spec_diff.py]] 跑 FactorRunner 后与 `SPEC.8` 锚点 + 预期区间一并对比
 
 **为什么**: construct 不对结果数值负责. 若锚点在 construct 就 stop, 会因数据源差异 / 实现细节差异等非代码 bug 反复 abort. align(full) 一次性归因.
 
@@ -468,6 +468,34 @@ SPEC.9 前视清单: [N 项] ✓/✗
 
 ### §4.3 确认后路由
 
-- **有研报来源** (`research_replication`) → AskUserQuestion: "先做 `/auto-factor:align --mode spec-only` 对齐，还是直接 `/auto-factor:construct`？"
-- **自研** (`self_built`) → 推荐 `/auto-factor:construct`
-- **matrix 衍生** (`matrix_derived`) → 先生成/确认 BaseFactor `factor.py`, 再走 `/auto-factor:standard --origin matrix_derived` 简化分支 (跳过研报 align)
+- **有研报来源** (`research_replication`) → AskUserQuestion: "先做 [[agent/skills/factor/align/SKILL.md|align]] `--mode spec-only` 对齐，还是直接 [[agent/skills/factor/construct/SKILL.md|construct]]？"
+- **自研** (`self_built`) → 推荐 [[agent/skills/factor/construct/SKILL.md|construct]]
+- **matrix 衍生** (`matrix_derived`) → 先生成/确认 BaseFactor `factor.py`, 再走 [[agent/skills/factor/standard/SKILL.md|standard]] `--origin matrix_derived` 简化分支 (跳过研报 align)
+
+---
+
+## §5 关联资源
+
+| 类型 | 资源 | 用途 |
+|------|------|------|
+| 脚本 (本 skill) | [[agent/skills/factor/spec/scripts/validate_spec.py\|validate_spec.py]] | SPEC.md 结构合规校验 (§1.5 / §4.1) |
+| 脚本 (本 skill) | [[agent/skills/factor/spec/scripts/post_spec_check.py\|post_spec_check.py]] | 8 类深度内容回检 (§1.5 / §4.1) |
+| 脚本 (跨 skill) | [[agent/skills/factor/align/scripts/spec_diff.py\|spec_diff.py]] | align(full) 锚点对账 (§2.10) |
+| 模板 | `templates/spec_header.md` | SPEC header 8 字段模板 (§2.1) |
+| 模板 | `templates/source_block.md` | SPEC.1 来源 + 溯源标注模板 (§2.3) |
+| 模板 | `templates/data_source_switch.md` | SPEC.5 数据源切换对照模板 (§2.7) |
+| 模板 | `templates/multi_factor_declaration.md` | SPEC.7 多因子声明模板 (§2.9) |
+| 模板 | `templates/matrix_derived_declaration.md` | SPEC.7 matrix_derived 子段模板 (§2.9) |
+| skill (下游) | [[agent/skills/factor/construct/SKILL.md\|construct]] | 主线下一步 (§4.3) |
+| skill (下游) | [[agent/skills/factor/align/SKILL.md\|align]] | spec-only 对齐 (§4.3) |
+| skill (下游) | [[agent/skills/factor/standard/SKILL.md\|standard]] | matrix_derived 简化分支 (§4.3) |
+| reference (跨 skill) | [[agent/skills/factor/experience/references/retrieval_protocol.md\|retrieval_protocol.md]] | 经验前视检索协议 (§1.4) |
+| Subagent | `auto-data-ops` (Task A / Task C) | 数据盘点 / 字段语义验证 (§1.6) |
+| Subagent | `quant-spec-auditor` | spec-only 增强审计 (由 align §2.1 调度) |
+| Python API | `quant_core.factor.BaseFactor` 8 字段 | SPEC header → factor.py 落点 (§0) |
+| Python API | `quant_core.factor.FactorRegistry().discover()` | 因子族检测动态发现 (§1.2) |
+| Python API | `quant_core.factor.ops` + `operators/*.md` + `catalog.yaml` | 算子术语对齐 (§3.1) |
+| Python API | `quant_core.data.adapter.MatrixCatalog` | 数据可用性盘点 (§1.6) |
+| Python API | `quant_core.experience.ExperienceRetriever` | 经验前视检索 (§1.4) |
+| 派生产物 | `factor/research/{user}/{name}/SPEC.md` | 本 skill 主输出 |
+| 派生产物 | `factor/standard/catalog.yaml` | 因子族检测扫盘源 (§1.2) |

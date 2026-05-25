@@ -15,12 +15,12 @@ auto-literature/
 
 ## skill 清单 (2 个)
 
-skill 物理位置在 `agent/skills/shared/`:
+skill 物理位置在 `agent/skills/literature/`:
 
 - `literature-screen` — 清单筛选: 拉取增量 → 三层规则筛选 → 通过入 triage / 不通过入 discard
 - `literature-review` — 粗读评估: 从 triage 取条目 → 下载正文 → 评估 → 推荐入 research / 不推荐入 discard
 
-共享 Python 模块 (skill 间复用): `agent/skills/shared/literature/`
+共享 Python 模块 (skill 间复用): `agent/skills/literature/literature/`
 - `PoolManager` — 三池 CRUD (triage/research/discard); research 池只存候选, 不存研究状态
 - `UnifiedCatalog` — gangtise/manual 跨来源统一清单
 - `enrich` — manual CSV 字段批量补全 (PDF 元数据 + 规则分类)

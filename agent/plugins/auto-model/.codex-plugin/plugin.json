@@ -13,16 +13,19 @@
     "auto-model"
   ],
   "interface": {
-    "displayName": "Auto Model",
+    "displayName": "AQH Auto Model",
     "shortDescription": "model (因子组合层) 端到端流程编排 — 7 skill (spec/construct/train/evaluate/align/standard/experience). beta 试验产品, 接口未稳定不承诺向回兼容.",
     "longDescription": "model (因子组合层) 端到端流程编排 — 7 skill (spec/construct/train/evaluate/align/standard/experience). beta 试验产品, 接口未稳定不承诺向回兼容.\n\nCodex 使用本 manifest 发现 AQH 插件; Claude 继续使用同目录 marketplace.json 与 commands/ 入口。",
     "developerName": "panyue",
     "category": "Productivity",
     "capabilities": [
-      "Interactive"
+      "Interactive",
+      "Read",
+      "Write"
     ],
     "defaultPrompt": [
-      "model (因子组合层) 端到端流程编排 — 7 skill (spec/construct/train/evaluate/align/standard/experience). beta 试验产品, 接口未稳定不承诺向回兼容."
+      "新建一个 model (因子组合层) 的 SPEC",
+      "对照 SPEC 审计某个 model 实现"
     ],
     "brandColor": "#0F766E"
   },

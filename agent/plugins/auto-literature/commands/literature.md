@@ -58,7 +58,7 @@ screen (清单筛选) → [triage 非空?] → review (粗读评估) → [值得
 当命令为 `/literature` 或 `/literature status` 时:
 
 1. 读取 `.data/literature/pools/{triage,research,discard}.parquet`
-2. 调用 `agent.skills.shared.literature.PoolManager().get_stats()` 获取统计
+2. 调用 `agent.skills.literature.literature.PoolManager().get_stats()` 获取统计
 3. 输出摘要:
 
 ```
@@ -106,5 +106,5 @@ research 池有 X 条候选文献, 可派发到 auto-factor 或 auto-strategy pl
 
 - 配置: `.data/literature/config.yaml`
 - 三池: `.data/literature/pools/{triage,research,discard}.parquet`
-- 共享代码: `agent/skills/shared/literature/`
-- 子 skill: `agent/skills/shared/literature_{screen,review}/SKILL.md`
+- 共享代码: `agent/skills/literature/literature/`
+- 子 skill: `agent/skills/literature/literature_{screen,review}/SKILL.md`

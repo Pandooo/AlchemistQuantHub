@@ -3,6 +3,13 @@ name: literature-screen
 description: 文献清单筛选工具。更新清单、基于规则筛选、分流到初检池/废弃池。触发词：/auto-literature:literature-screen
 argument-hint: [--source gangtise|manual] [--since YYYY-MM-DD]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, WebFetch]
+phase: forward
+depends-on:
+  - ".data/literature/config.yaml 已配置筛选规则 + 数据源凭证"
+  - "数据源可达 (gangtise / manual 等)"
+produces:
+  - ".data/literature/triage/<doc_id>/ (入初检池)"
+  - ".data/literature/discard/<doc_id>/ (入废弃池)"
 ---
 
 # /auto-literature:literature-screen — 清单筛选
@@ -39,7 +46,7 @@ Read `.data/literature/config.yaml`, 获取:
 ### Step 2: 加载清单
 
 ```python
-from agent.skills.shared.literature import UnifiedCatalog
+from agent.skills.literature.literature import UnifiedCatalog
 
 catalog = UnifiedCatalog()
 entries = catalog.list_all(source=source, date_start=since)
@@ -50,7 +57,7 @@ entries = catalog.list_all(source=source, date_start=since)
 收集所有已在池中的 doc_id, 跳过已处理的条目:
 
 ```python
-from agent.skills.shared.literature import PoolManager
+from agent.skills.literature.literature import PoolManager
 
 pm = PoolManager()
 existing = set()
@@ -94,7 +101,7 @@ for pool_name in ("triage", "discard", "research"):
 ### Step 5: 写入池
 
 ```python
-from agent.skills.shared.literature import PoolManager
+from agent.skills.literature.literature import PoolManager
 
 pm = PoolManager()
 

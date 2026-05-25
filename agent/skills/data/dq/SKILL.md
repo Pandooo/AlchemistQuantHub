@@ -3,7 +3,8 @@ name: dq
 description: 数据质量检测工具。对本地缓存(parquet)和数据库执行通用质量检查：日历交叉检验、数据量趋势、资产/指标覆盖变化、重复检测、静默不变检测。触发词：/auto-data:dq、数据质检、质量检查。插件：auto-data
 argument-hint: [full|incremental] [--source SOURCE] [--stale]
 allowed-tools: [Read, Glob, Grep, Bash, AskUserQuestion]
-depends-on: []
+phase: align
+depends-on: ["raw / matrix 数据已落地 (任一数据源 skill + matrix-build 完成)"]
 produces: [".data/dq_reports/{mode}_{source}_{timestamp}.md"]
 ---
 
@@ -11,7 +12,7 @@ produces: [".data/dq_reports/{mode}_{source}_{timestamp}.md"]
 
 ## 用途
 
-对已有的本地数据缓存（parquet）和数据库表执行系统化的数据质量检查，生成可读的质检报告并持久化到 `.data/raw/dq_reports/`。
+对已有的本地数据缓存（parquet）和数据库表执行系统化的数据质量检查，生成可读的质检报告并持久化到 `.data/dq_reports/`。
 
 支持两种模式：
 
@@ -40,7 +41,7 @@ produces: [".data/dq_reports/{mode}_{source}_{timestamp}.md"]
 
 **背景**: a-f 只看"数据形状" (日历/行数/列数/重复/静默), 无法发现派生管道的计算错误。Transformer 代码若有 bug (schema 漂移、索引错位、除零、类型转换异常), 产出的派生 parquet **形状合规但数值错误**, 现有 dq 完全不可见.
 
-**实现**: `skills/data-dq/scripts/provenance_check.py` — 独立 verifier, 不走 transformer 路径, 直接从 upstream 原始 parquet 按公式重算, 与 derived 值对比.
+**实现**: `agent/skills/data/dq/scripts/provenance_check.py` — 独立 verifier, 不走 transformer 路径, 直接从 upstream 原始 parquet 按公式重算, 与 derived 值对比.
 
 **公式注册** (Python 函数 registry, 支持 PIT + 多上游 + 递归依赖):
 ```python
@@ -63,15 +64,15 @@ FORMULA_REGISTRY = {
 **用法**:
 ```bash
 # 单 dataset (快速验证)
-.venv/bin/python3 skills/data-dq/scripts/provenance_check.py \
+.venv/bin/python3 agent/skills/data/dq/scripts/provenance_check.py \
     --dataset gild_fininfo_is_ttm --year 2024 -n 10
 
 # 批量跑 fininfo_x 全部 11 个 + 落报告
-.venv/bin/python3 skills/data-dq/scripts/provenance_check.py \
+.venv/bin/python3 agent/skills/data/dq/scripts/provenance_check.py \
     --all-fininfo-x --year 2024 -n 10 --save-report
 ```
 
-**报告产出**: `.data/raw/dq_reports/provenance_{dataset}_{year}_{ts}.md`
+**报告产出**: `.data/dq_reports/provenance_{dataset}_{year}_{ts}.md`
 
 **扩展新派生管道**: 在 `FORMULA_REGISTRY` 加条目 + 实现 `recompute_fn(stmt, secu_code, end_date, col, infopubldate)` 即可. 其他派生管道 (fininfo_wind, barra_cne6, transform) 可复用本框架.
 
@@ -109,10 +110,10 @@ FORMULA_REGISTRY = {
 ### Step 2: 执行检查脚本
 
 ```bash
-.venv/bin/python3 skills/data-dq/scripts/dq_check.py {mode} [--source {source}] [--stale]
+.venv/bin/python3 agent/skills/data/dq/scripts/dq_check.py {mode} [--source {source}] [--stale]
 ```
 
-脚本按模式路由执行对应检查项，输出 Markdown 报告到 stdout，同时保存到 `.data/raw/dq_reports/`。
+脚本按模式路由执行对应检查项，输出 Markdown 报告到 stdout，同时保存到 `.data/dq_reports/`。
 
 ### Step 3: 解读报告与决策
 
@@ -151,7 +152,7 @@ FORMULA_REGISTRY = {
 
 ## 报告存储
 
-质检报告持久化到 `.data/raw/dq_reports/`，文件名格式：
+质检报告持久化到 `.data/dq_reports/`，文件名格式：
 
 ```
 {mode}_{source}_{YYYYMMDD_HHMMSS}.md
@@ -161,7 +162,7 @@ FORMULA_REGISTRY = {
 - `full_cn_eq_stock_mktinfo_1d_20260326_143000.md`
 - `incremental_all_20260326_150000.md`
 
-历史报告可通过 `ls .data/raw/dq_reports/` 查看，方便回溯对比。
+历史报告可通过 `ls .data/dq_reports/` 查看，方便回溯对比。
 
 ---
 
@@ -193,13 +194,13 @@ new_source_name:
 
 ```bash
 # 全量检查全部数据源
-.venv/bin/python3 skills/data-dq/scripts/dq_check.py full
+.venv/bin/python3 agent/skills/data/dq/scripts/dq_check.py full
 
 # 增量检查指定数据源
-.venv/bin/python3 skills/data-dq/scripts/dq_check.py incremental --source cn_eq_stock_mktinfo_1d
+.venv/bin/python3 agent/skills/data/dq/scripts/dq_check.py incremental --source cn_eq_stock_mktinfo_1d
 
 # 全量 + 静默不变检测
-.venv/bin/python3 skills/data-dq/scripts/dq_check.py full --stale
+.venv/bin/python3 agent/skills/data/dq/scripts/dq_check.py full --stale
 ```
 
 ---

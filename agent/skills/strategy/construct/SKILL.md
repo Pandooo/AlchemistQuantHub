@@ -34,7 +34,7 @@ skip-allowed: true
 | `MatrixAdapter.get_matrix` | `quant_core.data.adapter` | 取整张 matrix (静态宽表 / 多 index 双层) | **prepare() 取静态信息** (e.g. listed_date 一行宽表) |
 | `MatrixAdapter.load_raw_view` | `quant_core.data.adapter` | raw OOTV 非持久化 view (过宽表不落盘) | exploration 脚本 |
 | `rqalpha.apis.*` (`order_target_percent / order_target_portfolio / order_value / order_shares / history_bars / get_position / scheduler / logger`) | `rqalpha.apis` (5.6.5) | rqalpha 约定 API; 策略代码内 `from rqalpha.apis import ...` 用 | `strategy.py` 内调用 |
-| `validate_spec.py / post_spec_check.py` | `agent/skills/strategy/spec/scripts/` | SPEC 结构 + 深度合规 (前置) | §2.0 前置门控 |
+| [[agent/skills/strategy/spec/scripts/validate_spec.py\|validate_spec.py]] / [[agent/skills/strategy/spec/scripts/post_spec_check.py\|post_spec_check.py]] | `agent/skills/strategy/spec/scripts/` | SPEC 结构 + 深度合规 (前置) | §2.0 前置门控 |
 
 **铁律 (按生命周期分层 — 不要把 prepare 当成 handle_bar 的延伸)**:
 
@@ -67,14 +67,14 @@ skip-allowed: true
 ### §1.1 前置条件
 
 - `strategy/research/{user}/{category}/{name}/SPEC.md` 存在 (走目录扫盘动态发现; `_path_index.yaml` 范式已废弃)
-- SPEC 已通过 `validate_spec.py` (9 类) + `post_spec_check.py` (10 类) 校验 — 见 spec SKILL §1.5
+- SPEC 已通过 [[agent/skills/strategy/spec/scripts/validate_spec.py|validate_spec.py]] (9 类) + [[agent/skills/strategy/spec/scripts/post_spec_check.py|post_spec_check.py]] (10 类) 校验 — 见 spec SKILL §1.5
 
 ### §1.2 配套工具
 
 | 工具 | 用途 | 用法 |
 |------|------|------|
-| `scripts/scaffold.py` | 从 SPEC.md header 渲染 `strategy.py` (StrategyBase 子类, 含 prepare() hook + 8 元数据字段), 模板来自 `quant_core.strategy.templates` | `.venv/bin/python3 agent/skills/strategy/construct/scripts/scaffold.py strategy/research/{user}/{category}/{name}/SPEC.md` |
-| `scripts/run_checkpoints.py` | 走 StrategyRunner 跑 CP1-3 (短区间空跑 → 完整区间跑通 → 结构合规) | `.venv/bin/python3 agent/skills/strategy/construct/scripts/run_checkpoints.py strategy/research/{user}/{category}/{name}` |
+| [[agent/skills/strategy/construct/scripts/scaffold.py\|scaffold.py]] | 从 SPEC.md header 渲染 `strategy.py` (StrategyBase 子类, 含 prepare() hook + 8 元数据字段) | `.venv/bin/python3 agent/skills/strategy/construct/scripts/scaffold.py strategy/research/{user}/{category}/{name}/SPEC.md` |
+| [[agent/skills/strategy/construct/scripts/run_checkpoints.py\|run_checkpoints.py]] | 走 StrategyRunner 跑 CP1-3 (短区间空跑 → 完整区间跑通 → 约束模式跑通) | `.venv/bin/python3 agent/skills/strategy/construct/scripts/run_checkpoints.py strategy/research/{user}/{category}/{name}` |
 
 ---
 
@@ -90,7 +90,7 @@ skip-allowed: true
 
 **默认路径 — 主 agent 直接调 matrix-build skill 盘点** (适合 ≤ 5 项数据需求):
 
-读 `agent/skills/data/matrix-build/SKILL.md` §4 search 章节, 直接 import `MatrixCatalog.suggest / search_md / get_by_field` 现场盘点. 同时确认 SPEC.5 / §7 内的 `<source>_cn_eq_*` matrix unique_name 都能在 catalog 找到.
+读 [[agent/skills/data/matrix-build/SKILL.md|matrix-build SKILL]] §4 search 章节, 直接 import `MatrixCatalog.suggest / search_md / get_by_field` 现场盘点. 同时确认 SPEC.5 / §7 内的 `<source>_cn_eq_*` matrix unique_name 都能在 catalog 找到.
 
 **可选: 委派 auto-data-ops subagent** (仅 SPEC.5 数据需求 ≥ 6 项 / 多源混合 / 上下文压力大): 见 spec SKILL §1.6 调用模板, 模板内只要求 read-only, 不执行 fetch / build.
 
@@ -402,7 +402,7 @@ AQH 支持单文件多策略, 适合 SPEC.8 声明的对照实验 / 参数化变
 当 Checkpoint 自动修复 1 次仍失败时, 第二次修复前触发经验检索:
 
 1. **触发条件**: 首次自动修复后 re-run 仍 FAIL
-2. **执行检索**: 引用 `agent/skills/strategy/experience/references/retrieval_protocol.md` Subagent 调用模板, `phase="construct"`, `concern` 描述失败模式
+2. **执行检索**: 引用 [[agent/skills/strategy/experience/references/retrieval_protocol.md|retrieval_protocol.md]] Subagent 调用模板, `phase="construct"`, `concern` 描述失败模式
 3. **匹配到经验** → 应用建议修复
 4. **修复成功** → 摘要标注: `PASS (经验辅助: [标签] → 修复动作)`
 5. **仍失败** → AskUserQuestion, 附带经验检索结果
@@ -476,7 +476,32 @@ construct 完成 (CP 1-3 全 PASS) 后, 自动进入下一阶段:
 
 | 下一步 | 条件 | 说明 |
 |---|---|---|
-| `/auto-strategy:backtest` | 默认 | 完整回测 (Phase 3): 跑 SPEC.9 区间, 输出 sharpe / maxdd / turnover / 分年度 + 业务嗅探 |
-| `/auto-strategy:align --mode full` | 研报复现 (条件触发) | 数值对账: 跑 RQAlphaPlusRunner 后与 SPEC.9 预期 + §4.3 锚点对比, 4 层归因 |
+| [[agent/skills/strategy/backtest/SKILL.md\|backtest]] | 默认 | 完整回测 (Phase 3): 跑 SPEC.9 区间, 输出 sharpe / maxdd / turnover / 分年度 + 业务嗅探 |
+| [[agent/skills/strategy/align/SKILL.md\|align]] `--mode full` | 研报复现 (条件触发) | 数值对账: 跑 RQAlphaPlusRunner 后与 SPEC.9 预期 + §4.3 锚点对比, 4 层归因 |
 
 > **完整流程**: construct → backtest → align → standard. construct CP1-3 仅验代码可跑通 + BacktestResult 结构合规, **不构成策略有效性判断**. 前视防御由 rqalpha 事件驱动 + history_bars 物理切片 + StrategyBase 0 数据耦合保证. 数值对账归 align(full).
+
+---
+
+## §7 关联资源
+
+| 类型 | 资源 | 用途 (对应章节) |
+|------|------|----------------|
+| 脚本 (本 skill) | [[agent/skills/strategy/construct/scripts/scaffold.py\|scaffold.py]] | SPEC.md → strategy.py 骨架渲染 (含 prepare() + 8 元数据) (§1.2 / §4.1) |
+| 脚本 (本 skill) | [[agent/skills/strategy/construct/scripts/run_checkpoints.py\|run_checkpoints.py]] | 走 StrategyRunner 跑 CP1-3 (§1.2 / §4.2) |
+| 脚本 (跨 skill) | [[agent/skills/strategy/spec/scripts/validate_spec.py\|validate_spec.py]] / [[agent/skills/strategy/spec/scripts/post_spec_check.py\|post_spec_check.py]] | SPEC 结构 + 深度合规前置 (§1.1) |
+| skill (上游) | [[agent/skills/strategy/spec/SKILL.md\|spec]] | SPEC.md 来源 (Phase 1) |
+| skill (下游) | [[agent/skills/strategy/backtest/SKILL.md\|backtest]] | 完整回测 + 业务嗅探 (§6) |
+| skill (下游) | [[agent/skills/strategy/align/SKILL.md\|align]] | 数值对账 (§6) |
+| skill (跨插件) | [[agent/skills/data/matrix-build/SKILL.md\|matrix-build]] | 数据缺口补齐 (§2.1) |
+| skill (跨插件) | [[agent/skills/factor/ops/SKILL.md\|/auto-factor:ops]] | 算子库维护 (§2.3 算子术语对齐) |
+| reference (跨 skill) | [[agent/skills/strategy/experience/references/retrieval_protocol.md\|retrieval_protocol.md]] | CP 失败时经验辅助 (§4.3) |
+| Subagent | `auto-data-ops` | 大批量数据盘点 (§2.1) |
+| Python API | `quant_core.strategy` (StrategyBase / StrategyRunner / StrategyResult / BacktestConstraints) | 策略主类与调度入口 (§0 / §4) |
+| Python API | `quant_core.strategy.registry.load_strategy_classes` | strategy.py 多 Strategy 子类加载 (§0) |
+| Python API | `quant_core.data.adapter.MatrixAdapter` (load_panel / load_state_panel / state_at / get_matrix) | ★ prepare() 内合法落点 — 加载 panel 到 self._xxx (§0 / §3.1) |
+| Python API | `quant_core.data.rqalpha_bridge.BacktestConstraints` (+ PriceLimit/Suspension/ST/Delist/Dividend/Split Config) | 回测约束配置 (§2.2 / SPEC §6) |
+| Python API | `rqalpha.apis` (order_target_percent / history_bars / get_position / scheduler / logger) | handle_bar 内允许的下单 / 数据 API (§0) |
+| 派生产物 | `strategy/research/{user}/{cat}/{name}/exploration/strategy.py` | 单文件主产物 (§4.1) |
+| 派生产物 | `strategy/research/{user}/{cat}/{name}/rounds/r{N}/CONSTRUCT_LOG.md` | CP1-3 结果摘要 (§4.4) |
+| 派生产物 | `rounds/r{N}/_metadata.json.phases.construct` | round 状态 |

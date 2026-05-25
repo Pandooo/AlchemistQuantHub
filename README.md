@@ -72,8 +72,8 @@ AlchemistQuantHub/
 ├── factor/             ② 因子两层 (research + standard)
 ├── strategy/           ③ 策略两层 (research + standard)
 ├── agent/              ④ Agent 编排层
-│   ├── plugins/        7 个核心插件 (auto-data / auto-factor / auto-strategy / auto-quant-core / auto-compute / auto-literature / auto-scaffold)
-│   ├── skills/         skill 源码, 按 domain 分组 (data / factor / strategy / core / scaffold / shared / compute)
+│   ├── plugins/        核心插件 (auto-data / auto-factor / auto-strategy / auto-model / auto-compute / auto-literature / auto-scaffold / auto-web)
+│   ├── skills/         skill 源码, 按 domain 分组 (data / factor / strategy / model / scaffold / shared / compute / web)
 │   ├── subagents/      专属 subagent (quant-spec-auditor / auto-data-ops)
 │   └── gateway/        scheduler + task_queue
 ├── web/                ⑤ React + FastAPI 旁路由
@@ -108,7 +108,6 @@ forward (执行) ── align (审计) ── backward (沉淀)
 | 因子 standard | factor-standardize | factor-standard-audit | factor-pool-update |
 | 策略 research | strategy / construct / backtest | align (7 层) | experience |
 | 策略 standard | strategy-standardize | strategy-standard-audit | strategy-pool-update |
-| quant_core 自身 | core-improve | core-align | core-archive |
 
 > 任何 forward 必须有对应 align (审计闭环) — 不允许跳过。
 

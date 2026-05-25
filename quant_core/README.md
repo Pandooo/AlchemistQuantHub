@@ -201,17 +201,17 @@ from quant_core.runtime import (
 
 ## 数据飞轮 (P7 + P8 + 自迭代)
 
-任何 quant_core 改动:
-1. forward (core-improve): 写代码 + changelog + version bump 提议
-2. align (core-align): 跑 settings 派生 cache + factor/standard/ + strategy/standard/ 验证不破坏
-3. backward (core-archive): 通过 → merge + version bump + compatibility 更新
+任何 quant_core 改动遵循三步飞轮:
+1. forward: 写代码 + changelog + version bump 提议
+2. align: 跑 settings 派生 cache + factor/standard/ + strategy/standard/ 验证不破坏 (含 `pytest quant_core/`、Public Interfaces 不变性、cache 复算抽样)
+3. backward: 通过 → merge + version bump + compatibility 更新
 
 ## 操作规范 (给 agent / 自己)
 
 1. **横向标准化职责** — 提供给所有纵向模块统一接口, 不掺杂业务逻辑
 2. **算子是公式文档, 不是 API** (P8) — `factor/ops/operators/*.md` 只描述公式, agent 看完自己生成代码
 3. **版本管理强制** — 任何模块改动 → changelog 记录 → version bump
-4. **向后兼容是 hard gate** — core-align 不通过 → 强制 major version + 兼容层
+4. **向后兼容是 hard gate** — align 不通过 → 强制 major version + 兼容层
 
 ## 禁忌
 

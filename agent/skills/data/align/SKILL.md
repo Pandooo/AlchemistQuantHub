@@ -1,23 +1,25 @@
 ---
 name: align
-description: 数据管线对齐检查工具。在数据源 skill（ifind/gild/ricequant）执行完毕后，系统化校验 pipeline 代码、缓存产物、文档注册是否满足 skill 规范。触发词：/auto-data:align、数据对齐、管线检查。插件：auto-data
+description: 数据管线对齐检查工具。在数据源 skill (ifind/gild/ricequant/wind/mysteel/gogoal) 执行完毕后，系统化校验 pipeline 代码、缓存产物、文档注册是否满足 skill 规范。触发词：/auto-data:align、数据对齐、管线检查。插件：auto-data
 argument-hint: [source_name]
 allowed-tools: [Read, Glob, Grep, Bash, AskUserQuestion]
-depends-on: ["/auto-data:ifind 或 /auto-data:gild 或 /auto-data:ricequant 执行完毕"]
+phase: align
+depends-on: ["任一数据源 skill (ifind/gild/ricequant/wind/mysteel/gogoal) 执行完毕"]
 produces: [".data/dq_reports/align_{source}_{timestamp}.md"]
 ---
 
 # /auto-data:align — 数据管线对齐检查
 
-> **定位**: 数据源 skill 的验收关卡。在 ifind/gild/ricequant skill 执行完毕后，逐项核验产物是否满足 skill 规范。
+> **定位**: 数据源 skill 的验收关卡。在 ifind/gild/ricequant/wind/mysteel/gogoal skill 执行完毕后，逐项核验产物是否满足 skill 规范。
 > **触发**: **强制** — 任何数据源 skill 执行完毕后，由 `/data` 路由总控自动引导到本 skill。
 > **输入**: 刚完成的数据源名称（如 `cn_eq_stock`）
 
 ## 概述
 
-数据源 skill（ifind/gild/ricequant）定义了从代码生成到文档注册的完整规范。但执行过程中可能遗漏步骤、文档不完整、产物不合规。本 skill 作为"验收层"，逐一核对执行结果与 skill 规范的差距。
+数据源 skill 定义了从代码生成到文档注册的完整规范。但执行过程中可能遗漏步骤、文档不完整、产物不合规。本 skill 作为"验收层"，逐一核对执行结果与 skill 规范的差距。
 
-> **gild 特殊说明**: 聚源为落地数据库，无 pipeline 代码（维度 A 不适用），仅校验缓存产物 (B)、文档 (C/D) 和数据完整性。
+> **落地数据库类源 (gild/wind/gogoal/mysteel) 特殊说明**: 这类源为本地落地数据库 / Client API 模式，pipeline 代码层 (维度 A) 仅做轻量校验，重点在缓存产物 (B)、文档 (C/D) 与数据完整性。
+> **API 类源 (ifind/ricequant)**: 走完整 pipeline 框架 (`data/pipeline/sources/<source>/`)，维度 A 全套校验。
 
 检查分为 **5 个维度**，每个维度包含若干检查项：
 
@@ -33,10 +35,10 @@ produces: [".data/dq_reports/align_{source}_{timestamp}.md"]
 
 ## 前置条件
 
-1. 用户刚通过 `/auto-data:ifind`、`/auto-data:gild` 或 `/auto-data:ricequant` 完成了一个数据源的搭建
+1. 用户刚通过 `/auto-data:ifind` / `/auto-data:gild` / `/auto-data:ricequant` / `/auto-data:wind` / `/auto-data:mysteel` / `/auto-data:gogoal` 完成了一个数据源的搭建
 2. 需要提供数据源名称（pipeline 目录名，如 `cn_eq_stock`、`cn_fund`）
 
-**ASK**: 如果用户未指定 source_name → 扫描 `data/pipeline/sources/` 找到最近修改的目录，向用户确认
+**ASK**: 如果用户未指定 source_name → 扫描 `data/pipeline/sources/` (或源 skill 对应 raw 子目录) 找到最近修改的目录，向用户确认
 
 ---
 
@@ -44,9 +46,9 @@ produces: [".data/dq_reports/align_{source}_{timestamp}.md"]
 
 ### Step 0: 收集上下文
 
-1. **确定数据源 skill 类型**: 检查 `data/pipeline/sources/{source_name}/config.yaml` 中的数据源信息，判断使用的数据源 skill（ifind/gild/ricequant）
+1. **确定数据源 skill 类型**: 检查 `data/pipeline/sources/{source_name}/config.yaml` (API 类) 或 `.data/raw/{source}/README.md` (落地数据库类), 判断使用的数据源 skill (ifind/gild/ricequant/wind/mysteel/gogoal)
 2. **读取对应 skill 规范**: Read 对应 skill 的 SKILL.md
-3. **读取 pipeline 配置**: Read `data/pipeline/sources/{source_name}/config.yaml`
+3. **读取 pipeline 配置**: Read `data/pipeline/sources/{source_name}/config.yaml` (若适用)
 4. **读取 registry**: Read `data/pipeline/registry.yaml`
 
 ### Step 1: 检查维度 A — Pipeline 代码完整性
@@ -216,11 +218,14 @@ produces: [".data/dq_reports/align_{source}_{timestamp}.md"]
 
 ```
 /auto-data:ifind     ──┐
-/auto-data:gild      ──┼──→ /auto-data:align ──→ /auto-data:dq
-/auto-data:ricequant ──┘         (验收)            (质检)
+/auto-data:gild      ──┤
+/auto-data:ricequant ──┼──→ /auto-data:align ──→ /auto-data:dq
+/auto-data:wind      ──┤        (验收)            (质检)
+/auto-data:mysteel   ──┤
+/auto-data:gogoal    ──┘
 ```
 
-- **上游**: ifind / gild / ricequant skill 完成后触发
+- **上游**: 任一数据源 skill (ifind/gild/ricequant/wind/mysteel/gogoal) 完成后触发
 - **下游**: align 通过后，建议执行 dq 做数据质量检测
 - **区别于 dq**: dq 检查的是"数据本身的质量"（日历缺失、重复、趋势），align 检查的是"管线搭建是否合规"（代码/产物/文档是否满足 skill 规范）
 

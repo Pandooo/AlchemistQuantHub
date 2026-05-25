@@ -6,7 +6,7 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 # ── 流程编排 (详见 /auto-strategy:strategy) ──
 phase: null  # 旁路由，非固定阶段
 depends-on: ["/auto-strategy:standard → 归档版本"]
-produces: [".experience/{user}/entries/{tag_slug}.md", ".experience/{user}/strategies/{name}_{version}.md", ".experience/events/{date}_{user}_{strategy}_{version}.jsonl", ".experience/{user}/AUDIT_REPORT.md (action=audit)"]
+produces: [".data/experience/strategy/{user}/entries/{tag_slug}.md", ".data/experience/strategy/{user}/strategies/{name}_{version}.md", ".data/experience/events/{date}_{user}_{strategy}_{version}.jsonl", ".data/experience/strategy/{user}/AUDIT_REPORT.md (action=audit)"]
 next: null
 skip-allowed: false  # 归档后的经验沉淀不可跳过
 ---
@@ -16,32 +16,74 @@ skip-allowed: false  # 归档后的经验沉淀不可跳过
 > **流程位置**: 归档旁路由 — 上一步: `/auto-strategy:standard` | 与 quant_core/factor/ops/因子化(auto-factorize) 并行
 > **前置检查**: 当前策略必须已有归档版本。无归档版本则拒绝执行，建议先跑 `/auto-strategy:standard`。
 
-## Action 分派
+## §1 Action 分派
 
 本 skill 支持两种动作 (通过 `--action` 指定，默认 `add`):
 
 | action | 适用场景 | 产出 |
 |--------|---------|------|
 | `add` (默认) | 新归档后沉淀本次经验 | 更新 `entries/`、`SUMMARY.md`、`strategies/{name}_{ver}.md`、`events/` |
-| `audit` | 经验池膨胀后做健康体检 | 生成 `.experience/{user}/AUDIT_REPORT.md` + 人工决策清单 |
+| `audit` | 经验池膨胀后做健康体检 | 生成 `.data/experience/strategy/{user}/AUDIT_REPORT.md` + 人工决策清单 |
 
 Action 路由:
 - 命令形如 `/auto-strategy:experience {strategy_name}` → 走 **add** 流程 (Step 1 ~ Step 6)
 - 命令形如 `/auto-strategy:experience --action audit` → 走 **audit 流程** (见文末"审计动作"一节)
 - 触发词含"审计/audit/合并/精简"时优先识别为 audit
 
-## 用途
+## §2 用途与产物布局
 
 将单次策略研究过程中的有效做法、失败教训、可抽象复用的理论认识，沉淀成可跨策略复用的长期经验资产。
 
-- **单条经验详情**: `.experience/{user}/entries/{tag_slug}.md`（按用户隔离）
-- **用户经验概要**: `.experience/{user}/SUMMARY.md`（含 frontmatter 统计 + 条目索引）
-- **单策略版本笔记**: `.experience/{user}/strategies/{name}_{version}.md`（按用户隔离）
-- **事件日志**: `.experience/events/{YYYYMMDD}_{user}_{strategy}_{version}.jsonl`（追加写入，多人安全并发）
-- **引用日志**: `.experience/citations.jsonl`（append-only，程序化写入）
-- **团队总索引**: `.experience/INDEX.md`
+### §2.1 产物文件清单
 
-## 用户隔离 + 域 (domain) 隔离
+| 层级 | 文件 | 角色 |
+|------|------|------|
+| 团队总 (跨 user / 跨 domain) | `.data/experience/INDEX.md` | 总索引, 列各 `(user, domain)` 行 + 统计 + 链向 SUMMARY |
+| 用户概要 (per domain) | `.data/experience/strategy/{user}/SUMMARY.md` | 用户经验概要 (frontmatter 统计 + 条目索引表) |
+| 单条经验 | `.data/experience/strategy/{user}/entries/{tag_slug}.md` | 单条经验详情 (按用户隔离) |
+| 策略版本笔记 | `.data/experience/strategy/{user}/strategies/{name}_{version}.md` | 单策略版本笔记 (汇总该策略全部经验) |
+| 事件日志 | `.data/experience/events/{YYYYMMDD}_{user}_{strategy}_{version}.jsonl` | 追加写入, 多人安全并发 |
+| 引用日志 | `.data/experience/citations.jsonl` | append-only, 程序化写入 |
+
+### §2.2 ★ 总分关系 + wiki-link 关联拓扑 (硬约束)
+
+经验池是一个图: **总 (INDEX) → 分 (SUMMARY) → 细 (entries / strategies)**, 各层之间**必须用 wiki-link 双向关联**, 任何新生成或修改的文件必须保持图的连通性 (不允许出现孤儿条目 / 单向断链).
+
+```
+┌──────────────────────────────────────────────────────────────────┐
+│ INDEX.md (团队总索引)                                              │
+│   │  下行: 每行 (user, domain) 用 [[{domain}/{user}/SUMMARY|...]] │
+│   ▼                                                                │
+│ SUMMARY.md (per user/domain 概要)                                  │
+│   │  上行: 顶部导航 [[../../INDEX|经验总索引]]                       │
+│   │  下行: 条目索引表每行 [[entries/{tag_slug}|...]]                │
+│   │      策略版本表每行 [[strategies/{name}_{version}|...]]         │
+│   ▼                                                                │
+│ entries/*.md (单条经验)        strategies/*.md (策略版本笔记)       │
+│   │  上行: 顶部导航 [[../SUMMARY|← 经验摘要]]                       │
+│   │  横向: 兄弟条目 (同 tag / 同 strategy) [[sibling_entry|说明]]    │
+│   │  下行: strategy 笔记 → 引用 [[entries/{tag_slug}|...]]          │
+└──────────────────────────────────────────────────────────────────┘
+```
+
+**5 条强约束** (与 [[agent/skills/factor/experience/SKILL.md|factor/experience]] §2.2 同款):
+
+1. **INDEX → SUMMARY**: `INDEX.md` 中每行 (user, domain) 必须包含 `[[{domain}/{user}/SUMMARY|user 名]]` wiki-link, 不允许纯文本
+2. **SUMMARY → INDEX**: `SUMMARY.md` 顶部"导航"行必须含 `[[../../INDEX|经验总索引]]` 反向链
+3. **SUMMARY → entries / strategies**: SUMMARY 内的条目索引表 / 策略版本表每行必须用 `[[entries/{slug}|tag]]` / `[[strategies/{name}_{version}|name vN]]` wiki-link, 不允许纯文本文件名
+4. **entries / strategies → SUMMARY**: entry / strategy 笔记顶部必须有"导航"行含 `[[../SUMMARY|← 经验摘要]]` 反向链
+5. **entries 横向兄弟链**: 同 tag / 同 strategy 的兄弟 entry 必须互相 wiki-link, 防止形成多个互不连通的小簇
+
+**孤儿检测**:
+
+- entry 文件存在但未在 SUMMARY 表中 → SUMMARY 漏录, 必须补
+- SUMMARY 列出但 entry 文件不存在 → 死链, 必须删表行或恢复文件
+- strategies/ 笔记不引用任何 entry → 失败, 策略笔记应至少 link 1 条相关 entry
+- 非 `{domain}/{user}/` 路径下的 .md → 必须挂载到某个 SUMMARY 或 INDEX, 不允许游离
+
+**审计入口**: `--action audit` 启动时 (§9), [[agent/skills/strategy/experience/scripts/audit_experience.py|audit_experience.py]] 必须输出 "wiki-link 断链清单" 段.
+
+## §3 用户隔离 + 域 (domain) 隔离
 
 经验池按 **domain** + **user** 两级隔离, 避免跨域污染和多人协作交叉污染:
 
@@ -49,10 +91,10 @@ Action 路由:
 - domain 取值: `strategy` (auto-strategy 系列产物) / `factor` (auto-factor 系列产物) / `shared` (跨域可复用原则)
 - 完整路径形如 `.data/experience/{domain}/{user}/...`
 - 每位用户每个 domain 的经验存放在 `.data/experience/{domain}/{user}/` 下 (含 entries/、strategies/ 子目录), 互不干扰
-- `.experience/INDEX.md` 为团队总索引, 各用户 `SUMMARY.md` 统计独立维护
-- 详见 `.experience/DOMAIN_GUIDE.md`
+- `.data/experience/INDEX.md` 为团队总索引, 各用户 `SUMMARY.md` 统计独立维护
+- 详见 `.data/experience/DOMAIN_GUIDE.md`
 
-### domain 路由规则
+### §3.1 domain 路由规则
 
 | caller | 默认 domain | 可读 domain |
 |---|---|---|
@@ -61,7 +103,7 @@ Action 路由:
 
 显式 `--domain shared` 写入跨域共享经验; entry frontmatter 加 `cross_domain_eligible: true|false` 控制可见性.
 
-## 前置条件
+## §4 前置条件
 
 - `strategy/standard/catalog.yaml` 中存在该策略 (已标准化入库)
 - 当前策略已有可读的标准化材料和研究轮次报告
@@ -72,9 +114,9 @@ Action 路由:
   - 最新 `ALIGN_REPORT.md`
   - 归档版本目录中的 `REPORT.md` / `config.yaml`
 
-## 经验分类规则
+## §5 经验分类规则
 
-### 1. 成功经验
+### §5.1 成功经验
 
 记录本次研究中**明确提升了结果质量、稳定性、可复现性或执行效率**的做法。
 
@@ -88,7 +130,7 @@ Action 路由:
 - 说明"为什么有效"
 - 说明"适用于什么场景"
 
-### 2. 失败经验
+### §5.2 失败经验
 
 记录本次研究中**证伪了、踩坑了、代价较高但不值得复用**的做法。
 
@@ -102,7 +144,7 @@ Action 路由:
 - 说明"失败的根因"
 - 说明"以后如何规避"
 
-### 3. 理论经验
+### §5.3 理论经验
 
 抽象出可跨策略迁移的**策略思想、建模原则、研究方法论**，而不是仅复述本次实验细节。
 
@@ -116,7 +158,7 @@ Action 路由:
 - 尽量写成原则、判据、方法顺序
 - 避免只写具体参数值
 
-## 执行步骤
+## §6 执行步骤 (action=add)
 
 ### Step 1: 确定用户身份并初始化经验文档骨架
 
@@ -128,14 +170,16 @@ USER_NAME=$(git config user.name 2>/dev/null || echo "$USER")
 
 再运行初始化脚本:
 
+入口脚本 [[agent/skills/strategy/experience/scripts/bootstrap_experience.py|bootstrap_experience.py]]:
+
 ```bash
 .venv/bin/python3 agent/skills/strategy/experience/scripts/bootstrap_experience.py --strategy {name} --user "$USER_NAME" [--version vN]
 ```
 
 作用:
-- 确保 `.experience/INDEX.md` 存在
-- 确保用户目录结构存在: `.experience/{user}/entries/`、`.experience/{user}/strategies/`、`.experience/{user}/SUMMARY.md`
-- 为当前用户和策略版本创建经验笔记模板: `.experience/{user}/strategies/{name}_{version}.md`
+- 确保 `.data/experience/INDEX.md` 存在
+- 确保用户目录结构存在: `.data/experience/strategy/{user}/entries/`、`.data/experience/strategy/{user}/strategies/`、`.data/experience/strategy/{user}/SUMMARY.md`
+- 为当前用户和策略版本创建经验笔记模板: `.data/experience/strategy/{user}/strategies/{name}_{version}.md`
 - 自动推断最新归档版本（若未显式传 `--version`）
 
 ### Step 2: 收集本次研究证据
@@ -153,7 +197,7 @@ USER_NAME=$(git config user.name 2>/dev/null || echo "$USER")
 
 ### Step 3: 更新单策略经验笔记
 
-在 `.experience/{user}/strategies/{name}_{version}.md` 中补全三类内容:
+在 `.data/experience/strategy/{user}/strategies/{name}_{version}.md` 中补全三类内容:
 
 - `## 成功经验`
 - `## 失败经验`
@@ -166,7 +210,7 @@ USER_NAME=$(git config user.name 2>/dev/null || echo "$USER")
 
 ### Step 4: 写入 entries
 
-将当前策略版本中**新增且不重复**的经验，写入 `.experience/{user}/entries/{tag_slug}.md`:
+将当前策略版本中**新增且不重复**的经验，写入 `.data/experience/strategy/{user}/entries/{tag_slug}.md`:
 
 - 每条经验一个文件，文件名为标签的 slug（如 `buffer机制` → `buffer机制.md`）
 - 文件包含 frontmatter（tag、category、contributor、sources、keywords）
@@ -176,24 +220,24 @@ USER_NAME=$(git config user.name 2>/dev/null || echo "$USER")
 
 ### Step 4.5: 更新 SUMMARY.md
 
-更新 `.experience/{user}/SUMMARY.md`:
+更新 `.data/experience/strategy/{user}/SUMMARY.md`:
 - frontmatter 中的统计数字（total/success/failure/theory/last_updated）
 - 条目索引表追加新增 entry 行
 
 ### Step 4.6: 更新 INDEX.md
 
-更新 `.experience/INDEX.md` 中对应用户行的统计数字
+更新 `.data/experience/INDEX.md` 中对应用户行的统计数字
 
 ### Step 5: 写入事件日志
 
 将本次经验沉淀追加写入事件日志:
 
 ```bash
-echo '{"timestamp": "...", "user": "...", "strategy": "...", "version": "...", "action": "experience_added", "categories": {"success": N, "failure": N, "theory": N}}' >> .experience/events/{YYYYMMDD}_{user}_{strategy}_{version}.jsonl
+echo '{"timestamp": "...", "user": "...", "strategy": "...", "version": "...", "action": "experience_added", "categories": {"success": N, "failure": N, "theory": N}}' >> .data/experience/events/{YYYYMMDD}_{user}_{strategy}_{version}.jsonl
 ```
 
 事件日志规则:
-- 文件路径: `.experience/events/{YYYYMMDD}_{user}_{strategy}_{version}.jsonl`
+- 文件路径: `.data/experience/events/{YYYYMMDD}_{user}_{strategy}_{version}.jsonl`
 - 每行一条 JSON 记录，追加写入（append-only），确保多人并发安全
 - `timestamp` 使用 ISO 8601 格式
 - `categories` 记录本次各类经验的新增条数
@@ -207,6 +251,8 @@ keywords: [PIT面板, merge_asof, 财务数据, 前视偏差]
 ```
 
 ### Step 5.6: 运行引用统计
+
+入口脚本 [[agent/skills/strategy/experience/scripts/citation_stats.py|citation_stats.py]]:
 
 ```bash
 .venv/bin/python3 agent/skills/strategy/experience/scripts/citation_stats.py
@@ -226,17 +272,17 @@ keywords: [PIT面板, merge_asof, 财务数据, 前视偏差]
 理论经验: +N
 
 经验库已更新:
-- .experience/{user}/entries/ (新增/更新 N 个文件)
-- .experience/{user}/strategies/{name}_{version}.md
-- .experience/{user}/SUMMARY.md
-- .experience/INDEX.md
-- .experience/events/{YYYYMMDD}_{user}_{strategy}_{version}.jsonl
+- .data/experience/strategy/{user}/entries/ (新增/更新 N 个文件)
+- .data/experience/strategy/{user}/strategies/{name}_{version}.md
+- .data/experience/strategy/{user}/SUMMARY.md
+- .data/experience/INDEX.md
+- .data/experience/events/{YYYYMMDD}_{user}_{strategy}_{version}.jsonl
 ```
 
-## 经验库结构说明
+## §7 经验库结构说明
 
 ```
-.experience/
+.data/experience/strategy/
 ├── INDEX.md                          # 团队总索引
 ├── {user}/                           # 用户目录 (如 panyue/)
 │   ├── SUMMARY.md                    # 用户经验概要 + 条目索引 (含 frontmatter 统计)
@@ -250,7 +296,9 @@ keywords: [PIT面板, merge_asof, 财务数据, 前视偏差]
 └── events/                           # 事件日志 (保持不变)
 ```
 
-### entry 文件格式
+### §7.1 entry 文件格式 (含强制 wiki-link 导航行)
+
+每个 entry 顶部**必须**包含导航行 (向上指 SUMMARY + 横向兄弟链, 见 §2.2):
 
 ```markdown
 ---
@@ -268,7 +316,7 @@ keywords: [PIT面板, merge_asof, 财务数据, 前视偏差]
 - 适用: ...
 ```
 
-## AskUserQuestion 触发点
+## §8 AskUserQuestion 触发点
 
 仅在以下情况询问用户:
 
@@ -280,9 +328,9 @@ keywords: [PIT面板, merge_asof, 财务数据, 前视偏差]
 
 ---
 
-## 审计动作 (`--action audit`)
+## §9 审计动作 (`--action audit`)
 
-### 为何需要审计
+### §9.1 为何需要审计
 
 经验池随着策略数量线性增长，长期下会出现:
 
@@ -295,7 +343,7 @@ keywords: [PIT面板, merge_asof, 财务数据, 前视偏差]
 
 > 目标: 让经验池保持**高信噪比**，新策略读 entries/ 时拿到的是可直接套用的原则，而不是考古材料。
 
-### 审计判据 (6 条)
+### §9.2 审计判据 (6 条)
 
 | 编号 | 判据 | 触发阈值 | 处置动作 |
 |------|------|---------|---------|
@@ -306,9 +354,11 @@ keywords: [PIT面板, merge_asof, 财务数据, 前视偏差]
 | A5 | **僵尸条目** | 创建 ≥ 30 天、citations.jsonl 0 引用、且仅单策略来源 | 列入"候选淘汰"清单，由 AI + 用户二次确认 |
 | A6 | **元数据缺失** | `keywords` 为空或只含 tag 本身；frontmatter 字段缺失 | 补全 keywords (从标题和结论抽 3-5 个关键词) |
 
-### 审计执行步骤
+### §9.3 审计执行步骤
 
 #### Step A1: 运行审计脚本
+
+入口脚本 [[agent/skills/strategy/experience/scripts/audit_experience.py|audit_experience.py]]:
 
 ```bash
 USER_NAME=$(git config user.name 2>/dev/null || echo "$USER")
@@ -316,13 +366,13 @@ USER_NAME=$(git config user.name 2>/dev/null || echo "$USER")
 ```
 
 脚本作用:
-- 扫描 `.experience/{user}/entries/*.md`
+- 扫描 `.data/experience/strategy/{user}/entries/*.md`
 - 解析 frontmatter (tag / category / sources / keywords)
 - 按 tag 分组统计重复
 - 计算标题两两 fuzzy 相似度 (difflib SequenceMatcher, ≥0.7 视为高相似)
 - 读取 `citations.jsonl`，标出 0 引用 + 单策略来源的条目
 - 检查 keywords 是否缺失或过短
-- 输出 `.experience/{user}/AUDIT_REPORT.md`，内含:
+- 输出 `.data/experience/strategy/{user}/AUDIT_REPORT.md`，内含:
   - 汇总: 总数 / 候选合并组数 / 候选 corner case / 候选僵尸
   - 表格 1: 同 tag 多文件列表 (A1)
   - 表格 2: 高相似度对 (A1)
@@ -369,7 +419,7 @@ USER_NAME=$(git config user.name 2>/dev/null || echo "$USER")
  "merged": N, "demoted": N, "deprecated": N, "patched_keywords": N, "reviewed": total}
 ```
 
-事件文件: `.experience/events/{YYYYMMDD}_{user}_audit.jsonl`
+事件文件: `.data/experience/events/{YYYYMMDD}_{user}_audit.jsonl`
 
 #### Step A6: 输出审计摘要
 
@@ -385,11 +435,36 @@ USER_NAME=$(git config user.name 2>/dev/null || echo "$USER")
   - 保留 (0 引用但高价值): M5 条
 审后: N' 条 entry (净减 Δ)
 
-详细报告: .experience/{user}/AUDIT_REPORT.md
+详细报告: .data/experience/strategy/{user}/AUDIT_REPORT.md
 ```
 
-### 审计频率建议
+### §9.4 审计频率建议
 
 - 经验条目数突破 100 / 150 / 200 的整十位时，触发一次审计
 - 每 30 个新增 entry 或每季度人工跑一次
 - 当一个 tag 下文件数 ≥ 3 时立即审计该组 (由 add 流程 Step 4 触发提示)
+
+---
+
+## §10 关联资源
+
+| 类型 | 资源 | 用途 |
+|------|------|------|
+| 脚本 (本 skill) | [[agent/skills/strategy/experience/scripts/bootstrap_experience.py\|bootstrap_experience.py]] | 初始化用户经验库目录结构 (Step 1) |
+| 脚本 (本 skill) | [[agent/skills/strategy/experience/scripts/audit_experience.py\|audit_experience.py]] | 经验池审计 (Step A1) |
+| 脚本 (本 skill) | [[agent/skills/strategy/experience/scripts/citation_stats.py\|citation_stats.py]] | 引用热度统计 (Step 5.6) |
+| reference (本 skill) | [[agent/skills/strategy/experience/references/retrieval_protocol.md\|retrieval_protocol.md]] | 经验检索 subagent 调用协议 — 被 spec / construct / align 跨 skill 引用 |
+| skill (上游触发) | [[agent/skills/strategy/align/SKILL.md\|align]] | 命中陷阱时触发 add 流程 |
+| skill (上游触发) | [[agent/skills/strategy/standard/SKILL.md\|standard]] | 新版本就绪时触发 add 流程 |
+| skill (检索方) | [[agent/skills/strategy/spec/SKILL.md\|spec]] / [[agent/skills/strategy/construct/SKILL.md\|construct]] / [[agent/skills/strategy/align/SKILL.md\|align]] | 按 retrieval_protocol 检索经验 |
+| skill (跨域) | [[agent/skills/factor/experience/SKILL.md\|factor/experience]] | 因子域经验 (cross_domain_eligible 时可读) |
+| Python API | `quant_core.experience.ExperienceRetriever` | 经验检索后端 |
+| 派生产物 | `.data/experience/strategy/{user}/entries/{tag_slug}.md` | 单条经验详情 |
+| 派生产物 | `.data/experience/strategy/{user}/strategies/{name}_{version}.md` | 单策略版本笔记 |
+| 派生产物 | `.data/experience/strategy/{user}/SUMMARY.md` | 用户经验概要 + 条目索引 |
+| 派生产物 | `.data/experience/strategy/{user}/AUDIT_REPORT.md` | 审计报告 (action=audit) |
+| 派生产物 | `.data/experience/events/{YYYYMMDD}_{user}_{strategy}_{version}.jsonl` | 事件日志 (append-only) |
+| 派生产物 | `.data/experience/citations.jsonl` | 引用日志 (append-only) |
+| 派生产物 | `.data/experience/INDEX.md` | 团队总索引 |
+
+所有脚本路径前缀: `agent/skills/strategy/experience/`.

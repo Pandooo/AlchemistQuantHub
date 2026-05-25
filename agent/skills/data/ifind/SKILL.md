@@ -3,6 +3,13 @@ name: ifind
 description: 同花顺 iFinD 数据运维工具。禁止猜测指标名，必须通过探索脚本或 references/ 发现。触发词：/auto-data:ifind
 argument-hint: [数据需求描述]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
+phase: forward
+depends-on: ["iFinD 浏览器已登录 (BFF API 需要 session cookie)", "iFinD API token 已配置 (config/settings.yaml: ifind.token)"]
+produces:
+  - ".data/raw/ifind/<dataset>/ (parquet, snappy)"
+  - ".data/raw/ifind/FIELD_INDEX.md (扫描派生)"
+  - "data/pipeline/sources/ifind/<source_name>/ (config.yaml + fetcher/recognizer/structurer/storage/pipeline/cli)"
+  - "data/pipeline/CATALOG.md (条目更新)"
 ---
 
 # /auto-data:ifind — 同花顺 iFinD 数据运维
@@ -41,15 +48,15 @@ iFinD 指标命名不规则（如 `ths_tzlxsjfl_fund`、`ths_publish_org_index`�
 
 ```bash
 # 启动 Chrome (用户操作)
-.venv/bin/python3 skills/ifind/scripts/browse_ifind.py launch-chrome
+.venv/bin/python3 agent/skills/data/ifind/scripts/browse_ifind.py launch-chrome
 
 # 探索 EDB 指标 (关键词搜索，推荐)
-.venv/bin/python3 skills/ifind/scripts/search_edb.py CPI
-.venv/bin/python3 skills/ifind/scripts/search_edb.py 社会融资 --module 中国宏观
+.venv/bin/python3 agent/skills/data/ifind/scripts/search_edb.py CPI
+.venv/bin/python3 agent/skills/data/ifind/scripts/search_edb.py 社会融资 --module 中国宏观
 
 # 探索非 EDB 指标树 (agent 操作)
-.venv/bin/python3 skills/ifind/scripts/explore_indicators.py --type stk --depth 3
-.venv/bin/python3 skills/ifind/scripts/explore_indicators.py --type index --seq 660325 --depth 5 --output index_tree.json
+.venv/bin/python3 agent/skills/data/ifind/scripts/explore_indicators.py --type stk --depth 3
+.venv/bin/python3 agent/skills/data/ifind/scripts/explore_indicators.py --type index --seq 660325 --depth 5 --output index_tree.json
 ```
 
 根节点 seq: stk=599 fund=627107 index=660325 bond=646491 future=657455 option=661628 hk=655302
@@ -112,7 +119,7 @@ iFinD 指标命名不规则（如 `ths_tzlxsjfl_fund`、`ths_publish_org_index`�
 
 #### 步骤 1: 查 references/
 
-检查 `skills/ifind/references/indicators_{asset}_{data_type}.md` 是否已有所需指标映射。
+检查 `agent/skills/data/ifind/references/indicators_{asset}_{data_type}.md` 是否已有所需指标映射。
 **已有** → 跳过探索，直接 Phase 4。
 
 #### 步骤 2a: EDB 宏观指标 — 关键词搜索（树 API 限速时）
@@ -122,12 +129,12 @@ iFinD 指标命名不规则（如 `ths_tzlxsjfl_fund`、`ths_publish_org_index`�
 ```bash
 # 需要 Chrome 已登录 (BFF API 需要浏览器 session cookie)
 # 如未启动 → AskUserQuestion 请用户执行:
-#   .venv/bin/python3 skills/ifind/scripts/browse_ifind.py launch-chrome
+#   .venv/bin/python3 agent/skills/data/ifind/scripts/browse_ifind.py launch-chrome
 
 # EDB 关键词搜索 (agent 可直接运行)
-.venv/bin/python3 skills/ifind/scripts/search_edb.py <关键词>
-.venv/bin/python3 skills/ifind/scripts/search_edb.py <关键词> --module 中国宏观
-.venv/bin/python3 skills/ifind/scripts/search_edb.py <关键词> --json
+.venv/bin/python3 agent/skills/data/ifind/scripts/search_edb.py <关键词>
+.venv/bin/python3 agent/skills/data/ifind/scripts/search_edb.py <关键词> --module 中国宏观
+.venv/bin/python3 agent/skills/data/ifind/scripts/search_edb.py <关键词> --json
 ```
 
 返回结果直接包含 `displayid`（如 `M002826730`），可直接用于 `edb_service` API 拉取数据。
@@ -150,13 +157,13 @@ iFinD 指标命名不规则（如 `ths_tzlxsjfl_fund`、`ths_publish_org_index`�
 
 ```bash
 # 验证指标所属根分类
-.venv/bin/python3 skills/ifind/scripts/locate_edb.py M002826730
+.venv/bin/python3 agent/skills/data/ifind/scripts/locate_edb.py M002826730
 
 # 含完整树路径 (额外 API 调用, 注意限流)
-.venv/bin/python3 skills/ifind/scripts/locate_edb.py --with-path M002826730
+.venv/bin/python3 agent/skills/data/ifind/scripts/locate_edb.py --with-path M002826730
 
 # 验证 config.yaml 中所有指标分类正确
-.venv/bin/python3 skills/ifind/scripts/locate_edb.py --from-config
+.venv/bin/python3 agent/skills/data/ifind/scripts/locate_edb.py --from-config
 ```
 
 locate 工具用 search API 的 `module` 字段确认根分类，可选用 `parent_id` + `get_zb_node` 获取树路径。
@@ -166,10 +173,10 @@ locate 工具用 search API 的 `module` 字段确认根分类，可选用 `pare
 ```bash
 # 需要 Chrome 已登录 (BFF API 需要浏览器 session cookie)
 # 如未启动 → AskUserQuestion 请用户执行:
-#   .venv/bin/python3 skills/ifind/scripts/browse_ifind.py launch-chrome
+#   .venv/bin/python3 agent/skills/data/ifind/scripts/browse_ifind.py launch-chrome
 
 # 探索指标树 (agent 可直接运行)
-.venv/bin/python3 skills/ifind/scripts/explore_indicators.py \
+.venv/bin/python3 agent/skills/data/ifind/scripts/explore_indicators.py \
     --type {type} --seq {root_seq} --depth 4 --output {output.json}
 ```
 
@@ -280,7 +287,7 @@ resp = client.ths_hq(
 ### Phase 4: 额度检查
 
 ```bash
-.venv/bin/python3 skills/ifind/scripts/check_quota.py
+.venv/bin/python3 agent/skills/data/ifind/scripts/check_quota.py
 ```
 
 预估消耗 = 标的数 × 日期数 × 指标数。消耗 >10% 剩余 → AskUserQuestion 提醒，>50% → 强制确认。
@@ -378,7 +385,7 @@ pipeline run --fetch-dim by_date|by_code|auto
 ## 知识体系
 
 ```
-skills/ifind/references/
+agent/skills/data/ifind/references/
 ├── ths_api_catalog.md              # API 接口总览 (7核心 + 5辅助)
 ├── naming_conventions.md           # 命名约定
 ├── terminal_navigation.md          # ⭐ BFF API 全映射: 指标树/板块树/参数定义 (Phase 3 必读)

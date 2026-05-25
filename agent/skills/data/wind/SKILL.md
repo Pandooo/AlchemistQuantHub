@@ -3,6 +3,14 @@ name: wind
 description: Wind 金融终端数据运维工具。Wind 为落地数据库，非 API — 通过本地 PDF 数据字典定位表，人工搬运数据到本地缓存。触发词：/auto-data:wind
 argument-hint: [数据需求描述]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
+phase: forward
+depends-on:
+  - "用户在授权 Oracle 11.x 环境可执行 wind_export.py 并把 packages 邮件搬运回本地"
+  - "Wind PDF 数据字典已转换 (.source/Wind数据字典md-csv/)"
+produces:
+  - ".data/raw/wind/<dataset>/{year}.parquet (by_year)"
+  - ".data/raw/wind/<dataset>/all.parquet (snapshot)"
+  - ".data/raw/wind/FIELD_INDEX.md (扫描派生)"
 ---
 
 # /auto-data:wind — Wind 金融终端数据运维
@@ -73,16 +81,16 @@ Wind 使用 **WindCode** 作为全局主键，格式 `{证券代码}.{交易所}
 
 ```bash
 # 列出所有可用表
-.venv/bin/python3 skills/wind/scripts/browse_winddict.py list
+.venv/bin/python3 agent/skills/data/wind/scripts/browse_winddict.py list
 
 # 查看表概要
-.venv/bin/python3 skills/wind/scripts/browse_winddict.py overview --table AShareEODPrices
+.venv/bin/python3 agent/skills/data/wind/scripts/browse_winddict.py overview --table AShareEODPrices
 
 # 查看表全部字段
-.venv/bin/python3 skills/wind/scripts/browse_winddict.py columns --table AShareBalanceSheet
+.venv/bin/python3 agent/skills/data/wind/scripts/browse_winddict.py columns --table AShareBalanceSheet
 
 # 搜索字段
-.venv/bin/python3 skills/wind/scripts/browse_winddict.py search --keyword 净利润
+.venv/bin/python3 agent/skills/data/wind/scripts/browse_winddict.py search --keyword 净利润
 ```
 
 PDF 数据字典位置: `.source/Wind数据字典md-csv/`
@@ -214,7 +222,7 @@ osascript -e 'tell app "Finder" to set the clipboard to (POSIX file "/Users/pany
 ## 知识体系
 
 ```
-skills/wind/references/
+agent/skills/data/wind/references/
 ├── data_dictionary_overview.md    # Wind 编码体系、字段前缀、枚举约定
 ├── tables_stock.md                # A股: 基本信息 + 日历 + 行业 + 股本 + 分红
 ├── tables_stock_market.md         # A股: 日行情 + 衍生指标 + 资金流
