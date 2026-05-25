@@ -460,6 +460,7 @@ quant_core 维护共享算子库 (markdown 公式描述, 见 `quant_core/factor/
 - 同系列策略参数冲突 → 列差异请用户确认
 - `SPEC.6` 约束选项未声明 → 追问每项 mode (尤其 price_limit / suspension / volume_limit_pct)
 - `SPEC.7` 下单 API 未声明 → 追问 order_target_percent vs order_target_portfolio vs order_value
+- **跨报告方法/参数依赖**: 研报中明确提到某方法、模型、参数取值、数据处理流程等依赖于其他报告 (如 "详见 XX 报告" / "沿用 XX 的方法" / "参数取自 XX") → 停下来提醒用户该依赖关系, AskUserQuestion: (1) 列出被引用报告的标题/描述 (2) 询问是否需要将被引用报告关联到当前研究 (入文献池 + SPEC.1 追加引用) (3) 请用户提供被引用报告的 PDF 地址或文件路径. 目的: 避免方法/参数缺失上下文导致实现偏差
 
 ### §3.4 内部流程条件触发清单 (SPEC 章节是否触发的判定)
 

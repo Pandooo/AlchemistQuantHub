@@ -1,10 +1,10 @@
 # strategy SPEC 引用 model 作为 signal 模板
 
 > **使用**: strategy 不再限制 signal 来自单个 factor — 可以引用 model.score (model 是
-> 因子组合层的输出). 在 strategy SPEC.md §3 (signal 章节) 用本块.
+> 因子组合层的输出). 在 strategy SPEC.md 4 (signal 章节) 用本块.
 
 ```markdown
-## §3 信号来源
+## 4 信号来源
 
 - **signal_type**: `model_score`      ← 与 single_factor / multi_factor / raw_signal 并列
 - **model_code**: `EXAMPLE_LINEAR_COMBO`    ← model 唯一标识 (与 model/standard/ 或 research/ 一致)
@@ -14,7 +14,7 @@
 - **rebalance freq**: D / W / M        ← 调仓频率 (与 BaseModel.frequency 不必一致, 例如 daily model 周频用)
 - **top_k**: 50                        ← 选股数 (top_k 等权 / 或自定义 portfolio_optimize)
 
-### §3.1 signal 加载示例 (strategy.py 内)
+### 4.1 signal 加载示例 (strategy.py 内)
 
 \`\`\`python
 from quant_core.strategy.model_signal_loader import load_model_score

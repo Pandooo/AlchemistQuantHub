@@ -88,3 +88,54 @@ def test_factor_runner_rejects_removed_replay_args():
             end="2024-01-11",
             replay=True,
         )
+
+
+def test_factor_runner_requires_explicit_backtest_contract(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    frames = _frames()
+
+    def loader(field: str) -> pd.DataFrame:
+        return frames[field]
+
+    runner = FactorRunner(user="test", factor_name="counting", close_field="close")
+    with pytest.raises(ValueError, match="显式 horizons"):
+        runner.run(
+            factor=CountingFactor,
+            start="2024-01-02",
+            end="2024-01-11",
+            n_groups=2,
+            data_loader=loader,
+        )
+    with pytest.raises(ValueError, match="显式 n_groups"):
+        runner.run(
+            factor=CountingFactor,
+            start="2024-01-02",
+            end="2024-01-11",
+            horizons=(1,),
+            data_loader=loader,
+        )
+
+
+def test_factor_runner_forward_returns_use_t_plus_one_entry(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    frames = _frames()
+
+    def loader(field: str) -> pd.DataFrame:
+        return frames[field]
+
+    runner = FactorRunner(user="test", factor_name="counting", close_field="close")
+    result = runner.run(
+        factor=CountingFactor,
+        start="2024-01-02",
+        end="2024-01-11",
+        horizons=(2,),
+        n_groups=2,
+        entry_lag=1,
+        data_loader=loader,
+    )
+    expected = frames["close"].shift(-3) / frames["close"].shift(-1) - 1.0
+    pd.testing.assert_frame_equal(
+        result.forward_returns[2].reindex_like(expected),
+        expected,
+        check_names=False,
+    )

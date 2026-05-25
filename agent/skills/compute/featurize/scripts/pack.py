@@ -564,7 +564,7 @@ def _create_run_script(deps: TargetDeps, deploy_dir: Path):
 
     result_dirs = []
     if deps.target_type == "factor" and deps.round_dir:
-        result_dirs.append(f"{deps.round_dir}/factors")
+        result_dirs.append(deps.round_dir)
     elif deps.target_type == "strategy" and deps.round_dir:
         result_dirs.append(f"{deps.round_dir}/strategies")
     if deps.cache_dir:
@@ -603,11 +603,7 @@ echo "=== 执行完成: $(date) ===" | tee -a "$LOG_FILE"
         script += f"""\
 if [ -d "$CODE_DIR/{rd}" ]; then
     echo "收集: {rd} ..."
-    cp -v "$CODE_DIR/{rd}"/*.parquet "$RESULTS_DIR/" 2>/dev/null || true
-    cp -v "$CODE_DIR/{rd}"/*.csv "$RESULTS_DIR/" 2>/dev/null || true
-    cp -v "$CODE_DIR/{rd}"/*.json "$RESULTS_DIR/" 2>/dev/null || true
-    cp -v "$CODE_DIR/{rd}"/*.pt "$RESULTS_DIR/" 2>/dev/null || true
-    cp -v "$CODE_DIR/{rd}"/*.png "$RESULTS_DIR/" 2>/dev/null || true
+    cp -a "$CODE_DIR/{rd}/." "$RESULTS_DIR/"
 fi
 """
     script += f"""

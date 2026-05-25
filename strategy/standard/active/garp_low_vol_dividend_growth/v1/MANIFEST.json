@@ -1,0 +1,44 @@
+{
+  "strategy_code": "GARP_LOW_VOL_DIVIDEND_GROWTH_V1",
+  "strategy_name": "低波红利成长 GARP 组合",
+  "version": "1.0.0",
+  "core_version": "0.1.0",
+  "engine": "rqalpha",
+  "engine_version": "5.6.5",
+  "author": "panyue",
+  "origin": "research_replication",
+  "source_report": "低波红利成长组合构建 (国信证券, 2022-11-29)",
+  "source_literature_id": "manual_20260428_70772c",
+  "research_path": "strategy/research/panyue/active/garp_low_vol_dividend_growth",
+  "source_round": "r9",
+  "total_rounds": 10,
+  "standardized_date": "2026-05-23",
+  "reviewed_by": "panyue",
+  "data_dependencies": [
+    "ricequant_cn_cs_basicinfo_listed_date",
+    "ricequant_cn_cs_st",
+    "ricequant_cn_eq_stock_valuation_1d_a_share_market_val",
+    "ricequant_cn_eq_stock_quote_1d_total_turnover",
+    "ricequant_cn_eq_stock_quote_1d_close",
+    "ricequant_cn_eq_stock_quote_1d_adj_factor",
+    "ricequant_cn_eq_stock_dividend_y_sum",
+    "ricequant_cn_eq_stock_fin_is_pit_net_profit_ttm",
+    "ricequant_cn_eq_stock_fin_is_q_np_parent",
+    "ricequant_cn_eq_stock_fin_bs_pit_sewithoutmi",
+    "gogoal_cn_eq_stock_forecast_dps_fy1_med"
+  ],
+  "backtest_constraints": {
+    "price_limit": "matrix",
+    "suspension": "derived_zero_volume",
+    "st": "matrix",
+    "delist": "off",
+    "dividend": "matrix",
+    "split": "matrix"
+  },
+  "rqalpha_params": {
+    "commission_multiplier": 1.25,
+    "frequency": "1d",
+    "matching_type": "current_bar",
+    "stock_t1": true
+  }
+}

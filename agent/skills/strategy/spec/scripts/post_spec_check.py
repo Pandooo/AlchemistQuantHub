@@ -2,27 +2,30 @@
 """post_spec_check.py — 策略 SPEC.md §4.1 强制回检
 
 参考 agent/skills/factor/spec/scripts/post_spec_check.py 范式; 针对策略 SPEC 适配:
-- §4 预期指标改用策略口径 (sharpe / maxdd / turnover / annualized_return)
-- 前视清单覆盖检查改用策略场景 (T+1 持仓 / 调仓边界 / 未来收益), 查 §3 末尾子段
-- 新增 §6 BacktestConstraints mode 合法性深检
-- 新增 §7 rqalpha 集成 API 合法性 (现场 import rqalpha.apis 验证)
+- SPEC.9 预期指标改用策略口径 (sharpe / maxdd / turnover / annualized_return)
+- 前视清单覆盖检查改用策略场景 (T+1 持仓 / 调仓边界 / 未来收益), 走 SPEC.10
+- SPEC.6 BacktestConstraints mode 合法性深检
+- SPEC.7 rqalpha 集成 API 合法性 (现场 import rqalpha.apis 验证)
 
-注: SPEC §6 前视清单已并入 §3 信号定义末尾子段, 原 §7/§8 (约束/集成) 前移为 §6/§7.
+★ 编号体系 (2026-05-24 严格化):
+  SPEC.md 章节使用**纯整数顶级编号** (`## N` 或 `## N. <标题>`, N 从 1 起),
+  **无任何前缀** (无 `§`, 无 `SPEC.` 前缀). 引用时在 SKILL.md / 其他文档中写 `SPEC.N`,
+  但 SPEC.md 自身章节标题就是纯整数. 本脚本**只**认这种格式.
 
 检查项 (10 类):
-  1. §0 来源 关键章节摘录 (研报复现): 至少 3 条, 含页码
-  2. §2 参数表 vs §3 信号定义: 参数名跨章节一致
-  3. §4 预期指标范围 (sharpe / maxdd / turnover / annualized_return)
-  4. §4.3 中间锚点: 每条带原文页码
-  5. §5 数据合约 vs §3 信号定义: 引用的字段在 §5 全部列出
-  6. §3 末尾前视清单子段 ≥ 3 + 覆盖典型场景 (T+1 持仓 / 调仓时点 / 未来收益)
-  7. §0 暂停/废弃状态一致
-  8. §5 字段语义 Task C 验证 (含切片字段时)
-  9. §6 约束子项 mode 合法 + 选 matrix 模式时字段非空
- 10. §7 rqalpha API 合法性 (下单 API 现场 import 验证)
+  1. SPEC.1 来源 关键章节摘录 (研报复现): 至少 3 条, 含页码
+  2. SPEC.3 参数表 vs SPEC.4 信号定义: 参数名跨章节一致
+  3. SPEC.9 预期指标范围 (sharpe / maxdd / turnover / annualized_return)
+  4. SPEC.9 中间锚点: 每条带原文页码
+  5. SPEC.5 数据合约 vs SPEC.4 信号定义: 引用的字段在 SPEC.5 全部列出
+  6. SPEC.10 前视清单 ≥ 3 + 覆盖典型场景 (T+1 持仓 / 调仓时点 / 未来收益)
+  7. SPEC.1 暂停/废弃状态一致
+  8. SPEC.5 字段语义 Task C 验证 (含切片字段时)
+  9. SPEC.6 约束子项 mode 合法 + 选 matrix 模式时字段非空
+ 10. SPEC.7 rqalpha API 合法性 (下单 API 现场 import 验证)
 
 用法:
-    .venv/bin/python3 agent/plugins/auto-strategy/skills/spec/scripts/post_spec_check.py \\
+    .venv/bin/python3 agent/skills/strategy/spec/scripts/post_spec_check.py \\
         strategy/research/{user}/{category}/{name}/SPEC.md
 
 退出码: 0=PASS / 1=路径错 / 2=FAIL / 3=PASS_WITH_WARN
@@ -39,9 +42,14 @@ ROOT = Path(__file__).resolve().parents[5]  # 源位置 agent/skills/strategy/sp
 sys.path.insert(0, str(ROOT))
 
 
-def extract_section(spec_md: str, section_num: str) -> str | None:
-    """提取 §N 章节文本 (从 ## §N 到下一个同级或上级标题之前)."""
-    pattern = re.compile(rf"^#{{1,3}}\s*(§\s*)?{re.escape(section_num)}[\s\.、]", re.MULTILINE)
+def section_pattern(section_num: int, title_re: str) -> str:
+    """章节标题正则 — 只认 SPEC.md 实际格式: `## N` 或 `## N. <title>` (纯整数顶级)."""
+    return rf"^#{{1,3}}\s*{section_num}\s*[\.、]?\s+{title_re}"
+
+
+def extract_section(spec_md: str, section_num: int, title_re: str) -> str | None:
+    """提取章节文本 [start, end) — 到下一个同级 / 上级 markdown 标题之前."""
+    pattern = re.compile(section_pattern(section_num, title_re), re.MULTILINE)
     m_start = pattern.search(spec_md)
     if not m_start:
         return None
@@ -59,29 +67,29 @@ def get_source_type(spec_md: str) -> str:
     return m.group(1).strip() if m else ""
 
 
-# ---- check #1: §0 摘录 -----------------------------------------------
+# ---- check #1: SPEC.1 摘录 -----------------------------------------
 def check_source_excerpts(spec_md: str) -> list[tuple[str, str]]:
     issues: list[tuple[str, str]] = []
     if get_source_type(spec_md) != "research_replication":
         return issues
-    sec = extract_section(spec_md, "0")
+    sec = extract_section(spec_md, 1, "来源")
     if not sec:
-        return [("WARN", "§0 来源章节未提取")]
+        return [("WARN", "SPEC.1 来源章节未提取")]
     excerpts = re.findall(r"-\s*(?:第)?p?(\d+)\s*[页]?\s*[（\(](?:§|表|图)", sec, re.MULTILINE)
     if len(excerpts) < 3:
-        issues.append(("WARN", f"§0 关键章节摘录仅 {len(excerpts)} 条 (研报复现建议 ≥3)"))
+        issues.append(("WARN", f"SPEC.1 关键章节摘录仅 {len(excerpts)} 条 (研报复现建议 ≥3)"))
     return issues
 
 
-# ---- check #2: §2 ↔ §3 参数跨章节一致 --------------------------------
+# ---- check #2: SPEC.3 ↔ SPEC.4 参数跨章节一致 ----------------------
 def check_param_cross_consistency(spec_md: str) -> list[tuple[str, str]]:
     issues: list[tuple[str, str]] = []
-    sec_2 = extract_section(spec_md, "2")
-    sec_3 = extract_section(spec_md, "3")
-    if not sec_2 or not sec_3:
+    sec_3 = extract_section(spec_md, 3, "参数")
+    sec_4 = extract_section(spec_md, 4, "信号定义")
+    if not sec_3 or not sec_4:
         return issues
-    params_2 = set(re.findall(r"\|\s*`([a-zA-Z_][a-zA-Z0-9_]*)`\s*\|", sec_2))
-    params_3 = set(re.findall(r"`([a-zA-Z_][a-zA-Z0-9_]+)`", sec_3))
+    params_3 = set(re.findall(r"\|\s*`([a-zA-Z_][a-zA-Z0-9_]*)`\s*\|", sec_3))
+    params_4 = set(re.findall(r"`([a-zA-Z_][a-zA-Z0-9_]+)`", sec_4))
     # 过滤代码常见词 + rqalpha API + context 字段
     common_excludes = {
         "data", "self", "pd", "np", "context", "bar_dict",
@@ -91,22 +99,22 @@ def check_param_cross_consistency(spec_md: str) -> list[tuple[str, str]]:
         "before_trading", "after_trading", "handle_bar", "handle_tick", "open_auction",
         "scheduler", "logger", "init",
     }
-    undefined = params_3 - params_2 - common_excludes
+    undefined = params_4 - params_3 - common_excludes
     likely_params = {
         p for p in undefined
         if "_" in p and len(p) > 5
         and not p.startswith(("con_", "eps_", "order_"))
     }
-    if likely_params and len(params_2) >= 3:
-        issues.append(("WARN", f"§3 疑似引用 §2 未定义参数: {sorted(likely_params)[:5]}"))
+    if likely_params and len(params_3) >= 3:
+        issues.append(("WARN", f"SPEC.4 疑似引用 SPEC.3 未定义参数: {sorted(likely_params)[:5]}"))
     return issues
 
 
-# ---- check #3: §4 预期指标范围 ---------------------------------------
+# ---- check #3: SPEC.9 预期指标范围 ---------------------------------
 def check_expected_metrics(spec_md: str) -> list[tuple[str, str]]:
     """策略口径: sharpe [0,5] / maxdd [0,1] / turnover [0,20] / annualized_return [-0.5,1.0]."""
     issues: list[tuple[str, str]] = []
-    sec = extract_section(spec_md, "4")
+    sec = extract_section(spec_md, 9, "回测(?:区间|预期)")
     if not sec:
         return issues
 
@@ -114,9 +122,9 @@ def check_expected_metrics(spec_md: str) -> list[tuple[str, str]]:
     for m in re.finditer(r"(?:Sharpe|夏普)[^\n]*?(\d+\.?\d*)\s*[~～\-到]\s*(\d+\.?\d*)", sec):
         low, high = float(m.group(1)), float(m.group(2))
         if low > 5 or high > 5:
-            issues.append(("WARN", f"§4 Sharpe 区间 [{low}, {high}] 上界 >5 异常高"))
+            issues.append(("WARN", f"SPEC.9 Sharpe 区间 [{low}, {high}] 上界 >5 异常高"))
         if low < 0:
-            issues.append(("WARN", f"§4 Sharpe 下界 {low} <0 (策略一般不为负)"))
+            issues.append(("WARN", f"SPEC.9 Sharpe 下界 {low} <0 (策略一般不为负)"))
 
     # max drawdown / 最大回撤
     for m in re.finditer(
@@ -128,17 +136,17 @@ def check_expected_metrics(spec_md: str) -> list[tuple[str, str]]:
         if max(low, high) > 1.5:
             # 当作百分数 (>1.5 不可能是小数)
             if high > 80:
-                issues.append(("WARN", f"§4 最大回撤 [{low}, {high}]% 上界 >80% 极端"))
+                issues.append(("WARN", f"SPEC.9 最大回撤 [{low}, {high}]% 上界 >80% 极端"))
         else:
             # 当作小数
             if high > 0.8:
-                issues.append(("WARN", f"§4 最大回撤 [{low}, {high}] 上界 >0.8 极端"))
+                issues.append(("WARN", f"SPEC.9 最大回撤 [{low}, {high}] 上界 >0.8 极端"))
 
     # turnover / 换手率 (年化倍数; >20 极高)
     for m in re.finditer(r"(?:turnover|换手率?)[^\n]*?(\d+\.?\d*)\s*[~～\-到]\s*(\d+\.?\d*)", sec):
         low, high = float(m.group(1)), float(m.group(2))
         if high > 50:
-            issues.append(("WARN", f"§4 换手率 [{low}, {high}] 上界 >50 高于现实"))
+            issues.append(("WARN", f"SPEC.9 换手率 [{low}, {high}] 上界 >50 高于现实"))
 
     # 年化收益
     for m in re.finditer(
@@ -149,68 +157,63 @@ def check_expected_metrics(spec_md: str) -> list[tuple[str, str]]:
         # 百分数判断
         if max(abs(low), abs(high)) > 2.0:
             if high > 100:
-                issues.append(("WARN", f"§4 年化收益 [{low}, {high}]% 上界 >100% 不现实"))
+                issues.append(("WARN", f"SPEC.9 年化收益 [{low}, {high}]% 上界 >100% 不现实"))
         else:
             if high > 1.0:
-                issues.append(("WARN", f"§4 年化收益 [{low}, {high}] 上界 >1.0 不现实"))
+                issues.append(("WARN", f"SPEC.9 年化收益 [{low}, {high}] 上界 >1.0 不现实"))
     return issues
 
 
-# ---- check #4: §4.3 锚点带页码 ---------------------------------------
+# ---- check #4: SPEC.9 锚点带页码 -----------------------------------
 def check_anchors_have_page_ref(spec_md: str) -> list[tuple[str, str]]:
     issues: list[tuple[str, str]] = []
-    sec_re = re.compile(r"^#{1,4}\s*(§\s*)?4\.3", re.MULTILINE)
-    m_start = sec_re.search(spec_md)
-    if not m_start:
+    sec = extract_section(spec_md, 9, "回测(?:区间|预期)")
+    if not sec:
         return issues
-    m_end = re.search(r"^#{1,3}\s*(§\s*)?5", spec_md[m_start.end():], re.MULTILINE)
-    end_pos = m_start.end() + m_end.start() if m_end else len(spec_md)
-    section_text = spec_md[m_start.start():end_pos]
-    anchor_rows = re.findall(r"^\|\s*\*?\*?A\d+\*?\*?\s*\|([^\n]+)", section_text, re.MULTILINE)
+    anchor_rows = re.findall(r"^\|\s*\*?\*?A\d+\*?\*?\s*\|([^\n]+)", sec, re.MULTILINE)
     missing_page = [r for r in anchor_rows if not re.search(r"p\s*\d+|📖|表\s*\d+", r)]
     if missing_page:
-        issues.append(("WARN", f"§4.3 锚点 {len(missing_page)} 条缺原文页码/表号引用"))
+        issues.append(("WARN", f"SPEC.9 锚点 {len(missing_page)} 条缺原文页码/表号引用"))
     return issues
 
 
-# ---- check #5: §5 ↔ §3 数据合约一致 ----------------------------------
+# ---- check #5: SPEC.5 ↔ SPEC.4 数据合约一致 ------------------------
 def check_data_contract_vs_signal(spec_md: str) -> list[tuple[str, str]]:
     issues: list[tuple[str, str]] = []
-    sec_5 = extract_section(spec_md, "5")
-    sec_3 = extract_section(spec_md, "3")
-    if not sec_5 or not sec_3:
+    sec_5 = extract_section(spec_md, 5, "数据合约")
+    sec_4 = extract_section(spec_md, 4, "信号定义")
+    if not sec_5 or not sec_4:
         return issues
     matrix_5 = set(
         m.group(0).strip("`")
         for m in re.finditer(r"`(gild|gogoal|ricequant|wind|ifind|mysteel)_[a-z0-9_]+`", sec_5)
     )
-    matrix_3 = set(
+    matrix_4 = set(
         m.group(0).strip("`")
-        for m in re.finditer(r"`(gild|gogoal|ricequant|wind|ifind|mysteel)_[a-z0-9_]+`", sec_3)
+        for m in re.finditer(r"`(gild|gogoal|ricequant|wind|ifind|mysteel)_[a-z0-9_]+`", sec_4)
     )
-    declared_unused = matrix_5 - matrix_3
+    declared_unused = matrix_5 - matrix_4
     if declared_unused:
         issues.append(("WARN",
-            f"§5 声明的 {len(declared_unused)} 个 matrix 在 §3 信号定义未引用 (可能冗余): "
+            f"SPEC.5 声明的 {len(declared_unused)} 个 matrix 在 SPEC.4 信号定义未引用 (可能冗余): "
             f"{sorted(declared_unused)[:3]}"
         ))
     return issues
 
 
-# ---- check #6: §3 末尾前视清单子段覆盖 (策略口径) --------------------
+# ---- check #6: SPEC.10 前视清单覆盖 (策略口径) ---------------------
 def check_forward_bias_coverage(spec_md: str) -> list[tuple[str, str]]:
-    """SPEC §6 前视清单已并入 §3 信号定义末尾子段, 在 §3 内查清单 + 典型场景覆盖."""
     issues: list[tuple[str, str]] = []
-    sec = extract_section(spec_md, "3")
+    sec = extract_section(spec_md, 10, "前视")
     if not sec:
-        return issues
-    # 必须含 "前视" 关键词作为子段锚点
-    if not re.search(r"前视清?单|前视偏差|look.?ahead", sec, re.IGNORECASE):
-        issues.append(("FAIL", "§3 信号定义末尾未发现 '前视清单' 子段 (必填)"))
+        issues.append(("FAIL", "未发现 SPEC.10 前视偏差清单章节"))
         return issues
     items_count = len(re.findall(r"^\s*-\s*\[", sec, re.MULTILINE))
+    if not items_count:
+        # 兜底: markdown 表格列出前视点
+        items_count = len(re.findall(r"^\|\s*\d+\s*\|", sec, re.MULTILINE))
     if items_count < 3:
-        issues.append(("FAIL", f"§3 前视清单子段仅 {items_count} 条 (典型场景应 ≥3)"))
+        issues.append(("FAIL", f"SPEC.10 前视清单仅 {items_count} 条 (典型场景应 ≥3)"))
 
     expected_topics = {
         r"t\s*\+\s*1|T\+1|次日|持仓时序": "T+1 持仓时序",
@@ -222,11 +225,11 @@ def check_forward_bias_coverage(spec_md: str) -> list[tuple[str, str]]:
         if not re.search(pat, sec, re.IGNORECASE):
             missing_topics.append(topic)
     if missing_topics:
-        issues.append(("WARN", f"§3 前视清单未覆盖典型场景: {missing_topics}"))
+        issues.append(("WARN", f"SPEC.10 前视清单未覆盖典型场景: {missing_topics}"))
     return issues
 
 
-# ---- check #7: §0 暂停/废弃一致 -------------------------------------
+# ---- check #7: SPEC.1 暂停/废弃一致 -------------------------------
 def check_paused_abandoned_consistency(spec_md: str) -> list[tuple[str, str]]:
     issues: list[tuple[str, str]] = []
     paused = re.search(r"\*\*暂停推进\*\*[:：]\s*`?(是|否|yes|no)`?", spec_md, re.IGNORECASE)
@@ -241,10 +244,10 @@ def check_paused_abandoned_consistency(spec_md: str) -> list[tuple[str, str]]:
     return issues
 
 
-# ---- check #8: §5 切片字段 Task C 语义验证 ---------------------------
+# ---- check #8: SPEC.5 切片字段 Task C 语义验证 ---------------------
 def check_semantic_sample_verification(spec_md: str) -> list[tuple[str, str]]:
     issues: list[tuple[str, str]] = []
-    sec_5 = extract_section(spec_md, "5")
+    sec_5 = extract_section(spec_md, 5, "数据合约")
     if not sec_5:
         return issues
     slice_patterns = [
@@ -262,13 +265,13 @@ def check_semantic_sample_verification(spec_md: str) -> list[tuple[str, str]]:
     has_verification = any(kw in spec_md for kw in verification_keywords)
     if not has_verification:
         issues.append(("WARN",
-            "§5 数据合约含切片表达式但 SPEC 内未找到 Task C 语义验证记录. "
+            "SPEC.5 数据合约含切片表达式但 SPEC 内未找到 Task C 语义验证记录. "
             "建议委派 auto-data-ops Task C 抽样验证 (详见 spec SKILL §1.6)"
         ))
     return issues
 
 
-# ---- check #9: §6 BacktestConstraints mode 深检 ----------------------
+# ---- check #9: SPEC.6 BacktestConstraints mode 深检 ----------------
 CONSTRAINT_MODE_VALUES = {
     "price_limit": {"off", "matrix", "derived"},
     "suspension": {"off", "matrix", "derived_zero_volume"},
@@ -301,7 +304,7 @@ def _find_subitem_anchor(section_text: str, sub: str) -> int:
 
 def check_constraints_deep(spec_md: str) -> list[tuple[str, str]]:
     issues: list[tuple[str, str]] = []
-    sec = extract_section(spec_md, "6")
+    sec = extract_section(spec_md, 6, "回测约束")
     if not sec:
         return issues
     for sub, valid_modes in CONSTRAINT_MODE_VALUES.items():
@@ -315,7 +318,7 @@ def check_constraints_deep(spec_md: str) -> list[tuple[str, str]]:
         mode_val = mode_m.group(1).strip()
         if mode_val not in valid_modes:
             issues.append(("FAIL",
-                f"§6 {sub}.mode={mode_val!r} 不在合法集 {sorted(valid_modes)}"
+                f"SPEC.6 {sub}.mode={mode_val!r} 不在合法集 {sorted(valid_modes)}"
             ))
             continue
         if mode_val == "matrix":
@@ -325,15 +328,15 @@ def check_constraints_deep(spec_md: str) -> list[tuple[str, str]]:
                 after_mode = window[mode_m.end():mode_m.end() + 600]
                 if not re.search(rf"\b{re.escape(fld)}\b", after_mode):
                     issues.append(("WARN",
-                        f"§6 {sub}.mode=matrix 但未提供 {fld} 字段名"
+                        f"SPEC.6 {sub}.mode=matrix 但未提供 {fld} 字段名"
                     ))
     return issues
 
 
-# ---- check #10: §7 rqalpha API 合法性 --------------------------------
+# ---- check #10: SPEC.7 rqalpha API 合法性 --------------------------
 def check_rqalpha_apis(spec_md: str) -> list[tuple[str, str]]:
     issues: list[tuple[str, str]] = []
-    sec = extract_section(spec_md, "7")
+    sec = extract_section(spec_md, 7, "rqalpha")
     if not sec:
         return issues
     # 抓 SPEC 中提到的 rqalpha.apis 候选名 (下单 / 数据 / scheduler 子项 等)
@@ -348,7 +351,7 @@ def check_rqalpha_apis(spec_md: str) -> list[tuple[str, str]]:
         return issues
     invalid = [a for a in apis if not hasattr(_apis, a)]
     if invalid:
-        issues.append(("FAIL", f"§7 引用了不存在的 rqalpha.apis 名: {sorted(invalid)}"))
+        issues.append(("FAIL", f"SPEC.7 引用了不存在的 rqalpha.apis 名: {sorted(invalid)}"))
     return issues
 
 
@@ -372,16 +375,16 @@ def main() -> None:
 
     all_issues: list[tuple[str, str]] = []
     checks = [
-        ("§0 摘录数量+页码", check_source_excerpts),
-        ("§2↔§3 参数跨章节一致", check_param_cross_consistency),
-        ("§4 预期指标范围", check_expected_metrics),
-        ("§4.3 锚点页码", check_anchors_have_page_ref),
-        ("§5↔§3 数据合约一致", check_data_contract_vs_signal),
-        ("§3 末尾前视清单覆盖 (策略场景)", check_forward_bias_coverage),
-        ("§0 暂停/废弃一致", check_paused_abandoned_consistency),
-        ("§5 字段语义 Task C 验证", check_semantic_sample_verification),
-        ("§6 BacktestConstraints mode 深检", check_constraints_deep),
-        ("§7 rqalpha API 合法性", check_rqalpha_apis),
+        ("SPEC.1 摘录数量+页码", check_source_excerpts),
+        ("SPEC.3↔SPEC.4 参数跨章节一致", check_param_cross_consistency),
+        ("SPEC.9 预期指标范围", check_expected_metrics),
+        ("SPEC.9 锚点页码", check_anchors_have_page_ref),
+        ("SPEC.5↔SPEC.4 数据合约一致", check_data_contract_vs_signal),
+        ("SPEC.10 前视清单覆盖 (策略场景)", check_forward_bias_coverage),
+        ("SPEC.1 暂停/废弃一致", check_paused_abandoned_consistency),
+        ("SPEC.5 字段语义 Task C 验证", check_semantic_sample_verification),
+        ("SPEC.6 BacktestConstraints mode 深检", check_constraints_deep),
+        ("SPEC.7 rqalpha API 合法性", check_rqalpha_apis),
     ]
     print(f"\n=== 检查项 ({len(checks)} 类) ===")
     for name, fn in checks:

@@ -104,7 +104,7 @@ class StrategyRunner:
         ----------
         strategy : type[StrategyBase]
             策略类 (非实例). Runner 内部实例化并调用 prepare().
-        spec_md_path : 可选, SPEC.md 路径. 自动提取 §4/§5/§6 参数填充缺省值.
+        spec_md_path : 可选, SPEC.md 路径. 自动提取 SPEC.5/6/7/9 参数填充缺省值.
         start_date / end_date : 回测区间 (空字符串时从 SPEC 提取).
         initial_cash : 初始资金 (0 时从 SPEC 提取, 默认 1_000_000).
         benchmark : 基准 obid.
@@ -172,6 +172,26 @@ class StrategyRunner:
         # prepare() 可能设置 universe
         if universe is None and hasattr(instance, "_universe_obids"):
             universe = instance._universe_obids
+
+        # 3b. benchmark 可用性前置检查 — rqalpha 内部吞掉 benchmark 缺失异常导致空结果
+        if benchmark:
+            _bench_ok = False
+            if index_fields:
+                # 显式 index_fields → 检查 matrix 文件是否存在
+                _mr = Path(matrix_root or ".data/matrix")
+                _bench_ok = any((_mr / f"{v}.parquet").exists() for v in index_fields.values())
+            else:
+                # 无显式 index_fields → 依赖 auto_discover 结果
+                _discovered = _auto_discover_index_fields(benchmark, matrix_root)
+                _bench_ok = _discovered is not None
+                if _discovered:
+                    index_fields = _discovered
+            if not _bench_ok:
+                import logging as _lg
+                _lg.getLogger(__name__).warning(
+                    "Benchmark %s 对应的 index matrix 不可用, 降级为 benchmark=None", benchmark
+                )
+                benchmark = None
 
         # 4. RQAlphaPlusRunner 执行
         engine = RQAlphaPlusRunner()
@@ -257,55 +277,62 @@ _RQALPHA_INDEX_FIELDS = frozenset({
 
 
 def _parse_spec_params(spec_path: Path) -> dict[str, Any]:
-    """从 SPEC.md 提取 §4/§5/§6/§7 参数, 覆盖 run() 全部透传字段."""
+    """从 SPEC.md 提取 SPEC.5/6/7/9 参数, 覆盖 run() 全部透传字段.
+
+    SPEC 章节用纯整数顶级编号 (无前缀):
+      - SPEC.5 数据合约 — universe + 字段映射
+      - SPEC.6 回测约束 — BacktestConstraints + commission/tax/extra_mods
+      - SPEC.7 rqalpha 集成 — frequency / matching_type 兜底
+      - SPEC.9 回测区间与预期 — start/end/initial_cash/benchmark/frequency
+    """
     if not spec_path.exists():
         return {}
     txt = spec_path.read_text(encoding="utf-8")
     params: dict[str, Any] = {}
 
-    # §4 回测区间 + 资金 + 基准 + frequency
-    sec4 = _extract_section(txt, 4)
-    if sec4:
+    # SPEC.9 回测区间 + 资金 + 基准 + frequency
+    sec9 = _extract_section(txt, 9)
+    if sec9:
         # start_date: 多种格式 — "起止时间: A ~ B" / 表格行 "`start_date` | A" / "起始日期 | A"
         m = re.search(
             r"起止时间[:：\s]*(\d{4}-\d{2}-\d{2})\s*[~～到\-]+\s*(\d{4}-\d{2}-\d{2})",
-            sec4,
+            sec9,
         )
         if m:
             params["start_date"] = m.group(1)
             params["end_date"] = m.group(2)
         else:
             for pat in (
-                r"(?:`start_date`|起始日期|起始)\s*\|\s*(\d{4}-\d{2}-\d{2})",
+                r"(?:`?start_date`?|起始日期|起始)\s*[|:：]\s*(\d{4}-\d{2}-\d{2})",
             ):
-                ms = re.search(pat, sec4)
+                ms = re.search(pat, sec9)
                 if ms:
                     params["start_date"] = ms.group(1)
                     break
             for pat in (
-                r"(?:`end_date`|结束日期|结束)\s*\|\s*(\d{4}-\d{2}-\d{2})",
+                r"(?:`?end_date`?|结束日期|结束)\s*[|:：]\s*(\d{4}-\d{2}-\d{2})",
             ):
-                me = re.search(pat, sec4)
+                me = re.search(pat, sec9)
                 if me:
                     params["end_date"] = me.group(1)
                     break
 
         # initial_cash
-        m = re.search(r"(?:初始资金|`initial_cash`)\s*[|:：]\s*([\d,_]+)", sec4)
+        m = re.search(r"(?:初始资金|`?initial_cash`?)\s*[|:：]\s*([\d,_]+)", sec9)
         if m:
             params["initial_cash"] = int(m.group(1).replace(",", "").replace("_", ""))
 
-        # benchmark: "基准: 000922.XSHG" / 表格行含 obid / 括号内 obid
-        m = re.search(r"(?:基准|`benchmark`)\s*[|:：]\s*[^|]*?(\d{6}\.[A-Z]{4,5})", sec4)
+        # benchmark: "基准: 000922.XSHG" / 表格行含 obid / "benchmark: 000300.XSHG (desc)"
+        m = re.search(r"(?:基准|`?benchmark`?)\s*[|:：]\s*[^|\n]*?(\d{6}\.[A-Z]{4,5})", sec9)
         if m:
             params["benchmark"] = m.group(1)
 
         # frequency: "`frequency` | 1d" 或 "频率 | 1d"
-        m = re.search(r"(?:`frequency`|频率)\s*\|\s*`?(\w+)`?", sec4)
+        m = re.search(r"(?:`frequency`|频率)\s*\|\s*`?(\w+)`?", sec9)
         if m:
             params["frequency"] = m.group(1)
 
-    # §5 数据合约: universe + stock_fields + index_fields
+    # SPEC.5 数据合约: universe + stock_fields + index_fields
     sec5 = _extract_section(txt, 5)
     if sec5:
         universe = _parse_universe(sec5)
@@ -317,7 +344,7 @@ def _parse_spec_params(spec_path: Path) -> dict[str, Any]:
         if index_fields:
             params["index_fields"] = index_fields
 
-    # §6 回测约束: 完整 BacktestConstraints + commission/tax
+    # SPEC.6 回测约束: 完整 BacktestConstraints + commission/tax
     sec6 = _extract_section(txt, 6)
     if sec6:
         constraints = _parse_constraints_section(sec6)
@@ -333,7 +360,7 @@ def _parse_spec_params(spec_path: Path) -> dict[str, Any]:
         if extra_mods:
             params["extra_mods"] = extra_mods
 
-    # §7 集成细节: frequency / matching_type / commission (补漏)
+    # SPEC.7 集成细节: frequency / matching_type / commission (补漏)
     sec7 = _extract_section(txt, 7)
     if sec7:
         if "frequency" not in params:
@@ -353,9 +380,9 @@ def _parse_spec_params(spec_path: Path) -> dict[str, Any]:
 
 
 def _parse_universe(sec5_text: str) -> list[str] | None:
-    """从 §5 提取 universe obid 列表.
+    """从 SPEC.5 提取 universe obid 列表.
 
-    只在 §5.1 或 §5.4 的 universe 声明上下文中提取, 不盲扫全文避免把
+    只在 SPEC.5.1 或 SPEC.5.4 的 universe 声明上下文中提取, 不盲扫全文避免把
     benchmark / 字段映射表中的 obid 误当成 universe.
     """
     for line in sec5_text.splitlines():
@@ -373,7 +400,7 @@ def _parse_universe(sec5_text: str) -> list[str] | None:
 
 
 def _parse_field_mapping_table(sec5_text: str) -> tuple[dict[str, str] | None, dict[str, str] | None]:
-    """从 §5 表格提取 rqalpha 字段 → matrix unique_name 映射."""
+    """从 SPEC.5 表格提取 rqalpha 字段 → matrix unique_name 映射."""
     stock_fields: dict[str, str] = {}
     index_fields: dict[str, str] = {}
 
@@ -407,9 +434,9 @@ def _parse_field_mapping_table(sec5_text: str) -> tuple[dict[str, str] | None, d
 
 
 def _parse_constraints_section(sec6_text: str) -> Any:
-    """从 §6 结构化 bullet 点构造 BacktestConstraints 实例.
+    """从 SPEC.6 结构化 bullet 点构造 BacktestConstraints 实例.
 
-    按 §6.X 子节拆分, 每个约束在自己的子节内提取, 防止正则跨子节污染.
+    按 SPEC.6.X 子节拆分, 每个约束在自己的子节内提取, 防止正则跨子节污染.
     """
     from quant_core.data.rqalpha_bridge.constraints import (
         BacktestConstraints,
@@ -426,9 +453,9 @@ def _parse_constraints_section(sec6_text: str) -> Any:
         return m.group(1).strip() if m else None
 
     def _subsection(text: str, config_name: str) -> str:
-        """提取包含 config_name 的 §6.X 子节文本."""
+        """提取包含 config_name 的 SPEC.6.X 子节文本."""
         pat = re.compile(
-            rf"^###\s*§6\.\d+\s*.*{re.escape(config_name)}.*$",
+            rf"^###\s*6\.\d+\s*.*{re.escape(config_name)}.*$",
             re.MULTILINE | re.IGNORECASE,
         )
         m = pat.search(text)
@@ -438,7 +465,7 @@ def _parse_constraints_section(sec6_text: str) -> Any:
         next_h = re.search(r"^###\s", rest, re.MULTILINE)
         return rest[:next_h.start()] if next_h else rest
 
-    # §6.1 price_limit
+    # SPEC.6.1 price_limit
     pl_sub = _subsection(sec6_text, "PriceLimitConfig")
     pl_mode = _val(r"mode:\s*`(\w+)`", pl_sub) or "off"
     pl_kwargs: dict[str, Any] = {"mode": pl_mode}
@@ -454,7 +481,7 @@ def _parse_constraints_section(sec6_text: str) -> Any:
             pl_kwargs["limit_up_field"] = lhf
             pl_kwargs["limit_down_field"] = lhf
 
-    # §6.2 suspension + volume_limit + slippage
+    # SPEC.6.2 suspension + volume_limit + slippage
     撮合_sub = _subsection(sec6_text, "SuspensionConfig")
     sus_mode = _val(r"suspension[\.\s]*mode:\s*`(\w+)`", 撮合_sub) or "off"
     sus_field = _val(r"suspension[\.\s]*field:\s*`([^`]+)`", 撮合_sub)
@@ -463,14 +490,14 @@ def _parse_constraints_section(sec6_text: str) -> Any:
     vlp = _val(r"volume_limit_pct:\s*`?([\d.]+)`?", 撮合_sub)
     slp = _val(r"slippage_bps:\s*`?([\d.]+)`?", 撮合_sub)
 
-    # §6.3 st + delist
+    # SPEC.6.3 st + delist
     filter_sub = _subsection(sec6_text, "STConfig")
     st_mode = _val(r"st[\.\s]*mode:\s*`(\w+)`", filter_sub) or "off"
     st_field = _val(r"st[\s\S]*?field:\s*`([^`]+)`", filter_sub) if st_mode != "off" else None
     delist_mode = _val(r"delist[\.\s]*mode:\s*`(\w+)`", filter_sub) or "off"
     delist_field = _val(r"delist[\s\S]*?field:\s*`([^`]+)`", filter_sub) if delist_mode != "off" else None
 
-    # §6.4 dividend + split
+    # SPEC.6.4 dividend + split
     corp_sub = _subsection(sec6_text, "DividendConfig")
     div_mode = _val(r"dividend[\.\s]*mode:\s*`(\w+)`", corp_sub) or "off"
     div_matrix = _val(r"dividend[\s\S]*?matrix_name:\s*`([^`]+)`", corp_sub) if div_mode != "off" else None
@@ -523,7 +550,7 @@ def _auto_discover_index_fields(
 
 
 def _parse_extra_mods(sec_text: str) -> dict[str, dict[str, Any]] | None:
-    """从 §6 的 extra_mods 代码块提取 mod 覆盖配置.
+    """从 SPEC.6 的 extra_mods 代码块提取 mod 覆盖配置.
 
     Expects a Python code block containing ``extra_mods = { ... }``.
     Uses ast.literal_eval for safe parsing (no exec).
@@ -545,14 +572,13 @@ def _parse_extra_mods(sec_text: str) -> dict[str, dict[str, Any]] | None:
 
 
 def _extract_section(txt: str, section_num: int) -> str | None:
-    """提取 SPEC 中 §N 到 §(N+1) 之间的文本."""
-    pattern = rf"^#{{1,3}}\s*(§\s*)?{section_num}\s*[\.、]?"
+    """提取 SPEC.N (纯整数顶级编号) 到下一个 ## / # 之间的文本."""
+    pattern = rf"^#{{1,3}}\s*{section_num}\s*[\.、]?\s+"
     sec_m = re.search(pattern, txt, re.MULTILINE)
     if not sec_m:
         return None
-    rest = txt[sec_m.end() :]
-    next_pattern = rf"^#{{1,3}}\s*(§\s*)?{section_num + 1}"
-    next_m = re.search(next_pattern, rest, re.MULTILINE)
+    rest = txt[sec_m.end():]
+    next_m = re.search(r"^#{1,2}\s+", rest, re.MULTILINE)
     return rest[: next_m.start()] if next_m else rest
 
 

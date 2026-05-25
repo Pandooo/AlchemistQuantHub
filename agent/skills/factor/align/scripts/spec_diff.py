@@ -7,8 +7,8 @@
   fallback: 产物不存在时 re-run (兼容老流程).
 
 对比维度:
-  - SPEC §4 预期区间 (IC mean / ICIR / 多空年化 / Sharpe / max_dd / 多头超额)
-  - SPEC §4.3 中间锚点 markdown 表 (能映射到标准 metric 的自动对账, 其他 unmatched)
+  - SPEC.8 预期区间 (IC mean / ICIR / 多空年化 / Sharpe / max_dd / 多头超额)
+  - SPEC.8.3 中间锚点 markdown 表 (能映射到标准 metric 的自动对账, 其他 unmatched)
 
 输出:
   - stdout: per-anchor 对账表 + 聚合统计
@@ -48,7 +48,7 @@ from quant_core.factor import (
 )
 
 
-# SPEC §4 预期表关键词 → metric 名映射 + 单位
+# SPEC.8 预期表关键词 → metric 名映射 + 单位
 EXPECT_PATTERNS = [
     # (label_pattern, metric_key, value_extractor)
     (r"预期\s*IC(?![_\s]*IR)", "ic_mean_pct", r"([+-]?\d+\.?\d*)\s*%?\s*[~～-]\s*([+-]?\d+\.?\d*)\s*%"),
@@ -59,7 +59,7 @@ EXPECT_PATTERNS = [
     (r"多头\s*超额", "long_excess_pct", r"([+-]?\d+\.?\d*)\s*%?\s*[~～-]\s*([+-]?\d+\.?\d*)\s*%"),
 ]
 
-# SPEC §4.3 锚点中文关键词 → 标准 metric key (用于自动对账)
+# SPEC.8.3 锚点中文关键词 → 标准 metric key (用于自动对账)
 ANCHOR_LABEL_MAP = {
     "IC 均值": "ic_mean_pct", "IC均值": "ic_mean_pct", "IC mean": "ic_mean_pct",
     "ICIR": "ic_ir", "IC_IR": "ic_ir", "IC IR": "ic_ir",
@@ -72,7 +72,7 @@ ANCHOR_LABEL_MAP = {
 
 
 def extract_spec_expectations(spec_md: str) -> dict[str, tuple[float, float]]:
-    """从 SPEC §4 预期表提取 metric 区间, 返回 {metric_key: (low, high)}."""
+    """从 SPEC.8 预期表提取 metric 区间, 返回 {metric_key: (low, high)}."""
     expects: dict[str, tuple[float, float]] = {}
     for label_re, key, val_re in EXPECT_PATTERNS:
         for line in spec_md.splitlines():
@@ -107,7 +107,7 @@ def _is_standard_header(cells: list[str]) -> bool:
 
 
 def extract_intermediate_anchors(spec_md: str) -> list[dict]:
-    """从 SPEC §4.3 中间锚点 markdown 表提取锚点 list.
+    """从 SPEC.8.3 中间锚点 markdown 表提取锚点 list.
 
     优先匹配标准汇总表 (固定列序 | 锚点ID | 指标 | 池 | 日期 | 值 | 单位 | 出处 |),
     按位置确定性提取. 未匹配时 fallback 到关键词启发式解析 (兼容旧 SPEC).
@@ -118,8 +118,8 @@ def extract_intermediate_anchors(spec_md: str) -> list[dict]:
     anchors: list[dict] = []
     lines = spec_md.splitlines()
     in_sec = False
-    sec_start_re = re.compile(r"^#{2,4}\s*(§\s*)?4\.3\s*(中间.*锚点|锚点)", re.IGNORECASE)
-    sec_end_re = re.compile(r"^#{2,4}\s*(§\s*)?[45]\.\d+\s")
+    sec_start_re = re.compile(r"^#{2,4}\s*8\.3\s*(中间.*锚点|锚点)", re.IGNORECASE)
+    sec_end_re = re.compile(r"^#{2,4}\s*[89]\.\d+\s")
     pool_col_idx: int | None = None
     header_parsed = False
     use_standard = False
@@ -369,8 +369,8 @@ def deviation_pct(actual: float, low: float, high: float) -> float:
 def render_markdown_anchor_table(rows: list[dict], anchors: list[dict]) -> str:
     """渲染 markdown 对账表 (Layer 4.0a 终态 + 4.0b 中间未匹配占位).
 
-    rows: per-anchor 标准对账 (来自 SPEC §4 区间 + §4.3 已匹配)
-    anchors: 完整 §4.3 锚点 list (含 unmatched)
+    rows: per-anchor 标准对账 (来自 SPEC.8 区间 + SPEC.8.3 已匹配)
+    anchors: 完整 SPEC.8.3 锚点 list (含 unmatched)
     """
     md = ["### Layer 4.0a — 终态指标锚点对账",
           "",
@@ -395,7 +395,7 @@ def render_markdown_anchor_table(rows: list[dict], anchors: list[dict]) -> str:
                "|---|---|---|---|---|"]
         for a in unmatched:
             md.append(f"| {a['label']} | {a['value_str']} ({a['source']}) | [TODO 手工] | — | ⚠️ unmatched |")
-        md += ["", "> ⚠️ unmatched 锚点 = SPEC §4.3 列出但无标准 metric 对应. "
+        md += ["", "> ⚠️ unmatched 锚点 = SPEC.8.3 列出但无标准 metric 对应. "
                "agent 需从 factor.py 内部中间产物或单跑 debug 脚本补全实际值, 再回填本表."]
     return "\n".join(md)
 
@@ -406,7 +406,7 @@ def main() -> None:
     parser.add_argument("--round", default=None, help="round 名 (e.g. r1); 默认取最新 r{max}")
     parser.add_argument("--re-run", action="store_true",
                         help="强制 re-run FactorRunner (即使 Phase A 产物已存在)")
-    parser.add_argument("--start", default=None, help="re-run 模式: 区间起 (默认 SPEC §4)")
+    parser.add_argument("--start", default=None, help="re-run 模式: 区间起 (默认 SPEC.8)")
     parser.add_argument("--end", default=None, help="re-run 模式: 区间止")
     parser.add_argument("--horizons", type=int, nargs="+", default=[1, 5, 20])
     parser.add_argument("--n-groups", type=int, default=10)
@@ -428,7 +428,7 @@ def main() -> None:
     spec_md = spec_path.read_text(encoding="utf-8")
     expects = extract_spec_expectations(spec_md)
     anchors = extract_intermediate_anchors(spec_md)
-    print(f"=== SPEC §4 预期区间 ({len(expects)} 项) ===")
+    print(f"=== SPEC.8 预期区间 ({len(expects)} 项) ===")
     for k, (lo, hi) in expects.items():
         print(f"  {k}: [{lo}, {hi}]")
     # ★ pool 过滤: --anchor-pool 指定时, 非目标池锚点标 pool_skip
@@ -444,7 +444,7 @@ def main() -> None:
     else:
         active_anchors = anchors
 
-    print(f"\n=== SPEC §4.3 中间锚点 ({len(active_anchors)} 项活跃, {len(pool_skipped)} 项池不匹配) ===")
+    print(f"\n=== SPEC.8.3 中间锚点 ({len(active_anchors)} 项活跃, {len(pool_skipped)} 项池不匹配) ===")
     for a in active_anchors:
         matched_str = f"→ {a['matched_metric']}" if a["matched_metric"] else "→ unmatched (手工)"
         pool_str = f" [{a['pool']}]" if a.get("pool") else ""
@@ -452,7 +452,7 @@ def main() -> None:
     for a in pool_skipped:
         print(f"  {a['label']:<30} {a['value_str']:<15} → pool_skip [{a.get('pool')}]")
 
-    # 把 §4.3 已匹配锚点也注入 expects (作为单值, 区间 = (val*0.9, val*1.1) 容差)
+    # 把 SPEC.8.3 已匹配锚点也注入 expects (作为单值, 区间 = (val*0.9, val*1.1) 容差)
     for a in active_anchors:
         if not a["matched_metric"]:
             continue

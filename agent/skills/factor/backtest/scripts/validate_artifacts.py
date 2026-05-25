@@ -17,12 +17,12 @@
   10. charts/long_short_nav.png
   11. charts/annual_heatmap.png + factor_distribution.png + coverage_series.png
 
-每个 horizon 独立校验 (h=21/63/126 默认).
+每个 horizon 独立校验. horizon 必须由调用方按报告/SPEC 显式传入.
 
 用法:
     .venv/bin/python3 agent/skills/factor/backtest/scripts/validate_artifacts.py \\
         factor/research/{user}/{name}/rounds/r{N} \\
-        [--horizons 21,63,126] \\
+        --horizons 10 \\
         [--strict]
 
 退出码: 0=PASS / 1=路径错 / 2=FAIL (有 ❌) / 3=PASS_WITH_WARN (有 ⚠️)
@@ -183,8 +183,8 @@ def check_round_dir(round_dir: Path, horizons: list[int]) -> tuple[list, list]:
 def main() -> None:
     parser = argparse.ArgumentParser(description="backtest Phase A 产物强制回检")
     parser.add_argument("round_dir", help="round 目录 (rounds/r{N})")
-    parser.add_argument("--horizons", default="21,63,126",
-                        help="逗号分隔的 horizons (default: 21,63,126)")
+    parser.add_argument("--horizons", required=True,
+                        help="逗号分隔的 horizons; 必须按报告/SPEC 显式传入")
     parser.add_argument("--strict", action="store_true",
                         help="WARN 也算失败")
     args = parser.parse_args()

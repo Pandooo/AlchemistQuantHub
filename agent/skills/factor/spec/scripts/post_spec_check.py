@@ -4,9 +4,10 @@
 参考 AAQ/skills/product-strategy/scripts/spec_validator.py 范式; 比 validate_spec.py 更深入:
 validate_spec 校验结构合规 (章节齐, 字段齐); 本脚本校验内容深度 (锚点引用页码, 跨章节一致性, 原文摘录).
 
-★ 编号体系 (2026-05-21 重构):
-  SPEC 模板章节使用**纯整数顶级编号** (无 § 前缀, 无 .X 子嵌套), 引用时写 `SPEC.N`.
-  本脚本同时兼容旧格式 (## §N) 和新格式 (## N. 标题 / ## SPEC.N 标题).
+★ 编号体系 (2026-05-24 严格化):
+  SPEC.md 章节使用**纯整数顶级编号** (`## N` 或 `## N. <标题>`, N 从 1 起),
+  **无任何前缀** (无 `§`, 无 `SPEC.` 前缀). 引用时在 SKILL.md / 其他文档中写 `SPEC.N`,
+  但 SPEC.md 自身章节标题就是纯整数. 本脚本**只**认这种格式.
 
 检查项 (8 类):
   1. SPEC.1 来源 关键章节摘录 (研报复现): 至少 3 条, 含页码
@@ -34,38 +35,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[5]  # agent/skills/factor/<skill>/scripts/x.py → AQH root
 
 
-# 新 SPEC 编号 (1-9) ↔ 旧 §N 编号 (0-6) 映射:
-# 新 SPEC.1 = 旧 §0, 新 SPEC.2 = 旧 §1, 新 SPEC.3 = 旧 §2,
-# 新 SPEC.4 = 旧 §3, 新 SPEC.5 = 旧 §5, 新 SPEC.6 = 旧 §2.10,
-# 新 SPEC.7 = 旧 §2.7+§2.8 合并, 新 SPEC.8 = 旧 §4 (+§4.3 锚点),
-# 新 SPEC.9 = 旧 §6
-_OLD_NUM_FOR_NEW = {
-    1: "0",   # 来源
-    2: "1",   # 经济逻辑
-    3: "2",   # 参数词汇表
-    4: "3",   # 信号定义
-    5: "5",   # 数据合约
-    8: "4",   # 回测预期 (旧 §4)
-    9: "6",   # 前视清单
-}
+def section_pattern(section_num: int, title_re: str) -> str:
+    """章节标题正则 — 只认 SPEC.md 实际格式: `## N` 或 `## N. <title>` (纯整数顶级)."""
+    return rf"^#{{1,3}}\s*{section_num}\s*[\.、]?\s+{title_re}"
 
 
-def extract_section(spec_md: str, section_num: int, title_keywords: str) -> str | None:
-    """提取章节文本 (兼容新旧编号).
-
-    新格式: ## 1. 来源 / ### SPEC.1 来源 / ## SPEC.1. 来源
-    旧格式: ## §0 来源 (用 _OLD_NUM_FOR_NEW 映射)
-    """
-    old_num = _OLD_NUM_FOR_NEW.get(section_num, str(section_num))
-    pattern = re.compile(
-        rf"^#{{1,3}}\s*"
-        rf"(?:"
-        rf"(?:SPEC\.)?{section_num}\s*[\.、]?\s*{title_keywords}"  # 新格式
-        rf"|"
-        rf"§\s*{old_num}\s*[\.、]?\s*{title_keywords}"              # 旧格式
-        rf")",
-        re.MULTILINE,
-    )
+def extract_section(spec_md: str, section_num: int, title_re: str) -> str | None:
+    """提取章节文本 [start, end) — 到下一个同级 / 上级 markdown 标题之前."""
+    pattern = re.compile(section_pattern(section_num, title_re), re.MULTILINE)
     m_start = pattern.search(spec_md)
     if not m_start:
         return None

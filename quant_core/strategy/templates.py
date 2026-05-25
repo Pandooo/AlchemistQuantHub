@@ -77,7 +77,7 @@ class Strategy(StrategyBase):
         context.last_rebal_month = None
 
     def handle_bar(self, context, bar_dict):
-        """每根 K 线触发 — 实现 SPEC §3 信号逻辑 + §7 集成.
+        """每根 K 线触发 — 实现 SPEC.4 信号逻辑 + SPEC.7 集成.
 
         ★ 禁用 MatrixAdapter / pd.read_parquet — 历史窗口走 history_bars,
           prepare 预存的 panel 走 self._xxx.loc[context.now] 截面切片.

@@ -10,13 +10,14 @@
         --round-dir factor/research/{user}/{name}/rounds/r{N} \\
         --spec-md   factor/research/{user}/{name}/SPEC.md \\
         [--start 2010-01-01] [--end 2023-12-31] \\
-        [--horizons 21,63,126] [--n-groups 10] \\
+        [--horizons 10] [--entry-lag 1] [--n-groups 20] \\
         [--universe all_market] \\
         [--user panyue] [--factor-name my_factor] \\
         [--stage research] \\
         [--filter MAIN_FACTOR]
 
-    start/end 不传则从 SPEC.md §2.1 自动解析.
+    start/end/horizons/entry-lag/n-groups 不传则从 SPEC.md 自动解析.
+    horizons/n-groups 解析失败时直接报错, 禁止使用泛用默认值.
     user/factor-name 不传则从 factor-py 路径推断.
 """
 
@@ -93,6 +94,64 @@ def _coerce_universe(name: str) -> Universe:
     return factory()
 
 
+def _parse_spec_backtest_config(spec_md: Path) -> dict[str, Any]:
+    """从 SPEC.md 推导回测口径.
+
+    目标是让 backtest 使用研报/SPEC 的合理口径, 而不是 runner 泛用默认。
+    目前支持两类:
+    - `T+1 -> T+11` / `T+1 收盘 ~ T+11 收盘` → horizons=(10,), entry_lag=1
+    - 显式 `horizons: 10` / `n_groups: 20` / `20 组`
+    """
+    import re
+
+    try:
+        text = spec_md.read_text(encoding="utf-8")
+    except Exception:
+        return {}
+
+    cfg: dict[str, Any] = {}
+    compact = re.sub(r"\s+", "", text)
+
+    if re.search(r"T\+1(?:->|→|~|～|至|到)T\+11", compact, flags=re.IGNORECASE):
+        cfg["horizons"] = (10,)
+        cfg["entry_lag"] = 1
+
+    m = re.search(r"(?:horizons?|回测horizons?|评估horizons?)\s*[:：]\s*([0-9,\s]+)", text, flags=re.IGNORECASE)
+    if m:
+        vals = tuple(int(x) for x in re.findall(r"\d+", m.group(1)))
+        if vals:
+            cfg["horizons"] = vals
+
+    m = re.search(r"(?:entry_lag|建仓延迟)\s*[:：]\s*(\d+)", text, flags=re.IGNORECASE)
+    if m:
+        cfg["entry_lag"] = int(m.group(1))
+
+    m = re.search(r"(?:n_groups|分组数|分层数)\s*[:：]\s*(\d+)", text, flags=re.IGNORECASE)
+    if m:
+        cfg["n_groups"] = int(m.group(1))
+    else:
+        m = re.search(r"(\d+)\s*组", text)
+        if m:
+            # 只把常见 10/20 分组描述作为回测分组候选, 避免误读章节号.
+            val = int(m.group(1))
+            if val in {5, 10, 20}:
+                cfg["n_groups"] = val
+
+    if "ricequant_cn_eq_stock_quote_1d_close" in text:
+        cfg["close_field"] = "ricequant_cn_eq_stock_quote_1d_close"
+    if "ricequant_cn_eq_stock_quote_1d_adj_factor" in text:
+        cfg["adj_factor_field"] = "ricequant_cn_eq_stock_quote_1d_adj_factor"
+
+    return cfg
+
+
+def _parse_horizons_arg(value: str) -> tuple[int, ...] | None:
+    if not value.strip():
+        return None
+    vals = tuple(int(h.strip()) for h in value.split(",") if h.strip())
+    return vals or None
+
+
 # ─────────────────────────────────────────────────────────────
 # on_factor_done 回调: 产物落地 + quick_check + sanity + report + charts
 # ─────────────────────────────────────────────────────────────
@@ -109,15 +168,18 @@ def _save_artifacts(
         if h in result.forward_returns:
             shared = round_dir / f"_shared_forward_returns_{h}d.parquet"
             target = factor_dir / f"forward_returns_{h}d.parquet"
-            if not shared.exists():
+            if os.environ.get("AQH_DISABLE_SHARED_FORWARD_RETURNS"):
+                result.forward_returns[h].astype("float32").to_parquet(target)
+            elif not shared.exists():
                 result.forward_returns[h].astype("float32").to_parquet(shared)
-            if target.exists() or target.is_symlink():
-                target.unlink()
-            try:
-                os.link(shared, target)
-            except OSError:
-                import shutil
-                shutil.copy(shared, target)
+            if not os.environ.get("AQH_DISABLE_SHARED_FORWARD_RETURNS"):
+                if target.exists() or target.is_symlink():
+                    target.unlink()
+                try:
+                    os.link(shared, target)
+                except OSError:
+                    import shutil
+                    shutil.copy(shared, target)
         ic_payload = result.ic.get(h, {})
         ic_series = ic_payload.get("ic_series")
         if ic_series is not None:
@@ -263,6 +325,9 @@ def _write_quick_check(
         "params": {
             "pool": "all_market", "start_date": start, "end_date": end,
             "horizons": list(horizons), "n_groups": n_groups,
+            "entry_lag": result.metrics.get("entry_lag"),
+            "close_field": result.metrics.get("close_field"),
+            "adj_factor_field": result.metrics.get("adj_factor_field"),
             "universe_size": int(fv.shape[1]), "date_count": int(fv.shape[0]),
         },
         "summary": summary, "statistics": statistics,
@@ -1025,6 +1090,56 @@ def make_on_factor_done(
     return on_factor_done
 
 
+def make_on_factor_start(round_dir: Path, horizons: tuple[int, ...], progress_state: dict | None = None):
+    """构造 on_factor_start 闭包, 每个 factor 开始时刷新进度快照。"""
+
+    def on_factor_start(cls):
+        fc = cls.factor_code
+        _info(f"开始因子: {fc}")
+        if progress_state is None or not progress_state.get("file"):
+            return
+        progress_state["current"] = {
+            "factor_code": fc,
+            "factor_class": cls.__name__,
+            "started_at": datetime.now().isoformat(timespec="seconds"),
+        }
+        snapshot = {
+            "started_at": progress_state["started_at"],
+            "updated_at": datetime.now().isoformat(timespec="seconds"),
+            "round_dir": str(round_dir),
+            "total": progress_state["total"],
+            "done_count": len(progress_state["done"]),
+            "remaining": progress_state["total"] - len(progress_state["done"]),
+            "horizons_main": horizons[0],
+            "current": progress_state["current"],
+            "done": progress_state["done"],
+            "finished": False,
+        }
+        try:
+            progress_state["file"].write_text(
+                json.dumps(snapshot, ensure_ascii=False, indent=2)
+            )
+        except Exception as e:  # noqa: BLE001
+            _info(f"  progress current 写入失败: {e}")
+
+    return on_factor_start
+
+
+def _filter_factor_classes(classes: list[type], expr: str) -> list[type]:
+    if not expr:
+        return classes
+    tokens = [part.strip() for part in expr.split(",") if part.strip()]
+    if not tokens:
+        return classes
+    out = []
+    for cls in classes:
+        code = getattr(cls, "factor_code", "")
+        name = cls.__name__
+        if any(token == code or token == name or token in code or token in name for token in tokens):
+            out.append(cls)
+    return out
+
+
 # ─────────────────────────────────────────────────────────────
 # main
 # ─────────────────────────────────────────────────────────────
@@ -1037,21 +1152,46 @@ def main() -> int:
     ap.add_argument("--spec-md", required=True, help="SPEC.md 路径")
     ap.add_argument("--start", default="", help="回测起始 (空则从 SPEC 解析)")
     ap.add_argument("--end", default="", help="回测截止 (空则从 SPEC 解析)")
-    ap.add_argument("--horizons", default="21,63,126", help="IC horizons (逗号分隔)")
-    ap.add_argument("--n-groups", type=int, default=10)
+    ap.add_argument("--horizons", default="", help="IC/分组 horizon, 逗号分隔; 空则从 SPEC 推导")
+    ap.add_argument("--entry-lag", type=int, default=-1, help="建仓延迟; 空/负数则从 SPEC 推导")
+    ap.add_argument("--n-groups", type=int, default=0, help="分组数; 0 表示从 SPEC 推导")
     ap.add_argument("--universe", default="all_market")
     ap.add_argument("--user", default="", help="用户名 (空则从路径推断)")
     ap.add_argument("--factor-name", default="", help="因子名 (空则从路径推断)")
     ap.add_argument("--stage", default="research", choices=["research", "standard"])
-    ap.add_argument("--filter", default="", help="只跑 factor_code 含此子串的因子")
-    ap.add_argument("--close-field", default="", help="close matrix 全名 (默认 ricequant_cn_eq_stock_quote_1d_close)")
+    ap.add_argument("--filter", default="", help="只跑匹配的因子; 支持逗号分隔 factor_code/类名/子串")
+    ap.add_argument("--close-field", default="", help="close matrix 全名; 空则从 SPEC 推导")
+    ap.add_argument("--adj-factor-field", default="", help="复权因子 matrix 全名; 空则从 SPEC 推导, '-' 表示不复权")
     ap.add_argument("--progress-file", default="", help="进度 JSON 文件路径; 每完成一个 Factor 写一次, 主 agent 可 polling 该文件查询进度 (字段: started_at/total/done/current/finished/horizons_main_ic)")
+    ap.add_argument("--skip-round-summary", action="store_true", help="只写单因子 artifacts/progress, 跳过 round 汇总报告和 _metadata; 并行分段跑时使用")
     args = ap.parse_args()
 
     factor_py = Path(args.factor_py).resolve()
     round_dir = Path(args.round_dir).resolve()
     spec_md = Path(args.spec_md).resolve()
-    horizons = tuple(int(h) for h in args.horizons.split(","))
+    spec_bt_cfg = _parse_spec_backtest_config(spec_md)
+    horizons = _parse_horizons_arg(args.horizons) or spec_bt_cfg.get("horizons")
+    if not horizons:
+        print(
+            "ERROR: 无法确定回测 horizons. 请在 SPEC 写明报告评估口径 "
+            "(如 T+1->T+11) 或显式传 --horizons.",
+            file=sys.stderr,
+        )
+        return 1
+    n_groups = int(args.n_groups) if args.n_groups > 0 else spec_bt_cfg.get("n_groups")
+    if not n_groups:
+        print(
+            "ERROR: 无法确定 n_groups. 请在 SPEC 写明分组数或显式传 --n-groups.",
+            file=sys.stderr,
+        )
+        return 1
+    entry_lag = int(args.entry_lag) if args.entry_lag >= 0 else spec_bt_cfg.get("entry_lag")
+    if entry_lag is None:
+        print(
+            "ERROR: 无法确定 entry_lag. 请在 SPEC 写明 T+1 建仓口径或显式传 --entry-lag.",
+            file=sys.stderr,
+        )
+        return 1
 
     if args.user and args.factor_name:
         user, factor_name = args.user, args.factor_name
@@ -1073,9 +1213,13 @@ def main() -> int:
     universe = _coerce_universe(args.universe)
     score_dir = round_dir / "factors"
 
+    os.environ.setdefault("AQH_FACTOR_ROUND_DIR", str(round_dir))
+    os.environ.setdefault("AQH_RNN_CHECKPOINT_DIR", str(round_dir / "checkpoints"))
+    os.environ.setdefault("AQH_RNN_LOG_FILE", str(round_dir / "logs" / "rnn_train.log"))
+    os.environ.setdefault("AQH_RNN_STATUS_FILE", str(round_dir / "logs" / "rnn_train_status.json"))
+
     classes = load_factor_classes(str(factor_py))
-    if args.filter:
-        classes = [c for c in classes if args.filter in c.factor_code]
+    classes = _filter_factor_classes(classes, args.filter)
     if not classes:
         print("ERROR: 无匹配的 Factor 类", file=sys.stderr)
         return 1
@@ -1084,7 +1228,10 @@ def main() -> int:
     _info(f"factor.py : {factor_py}")
     _info(f"round_dir : {round_dir}")
     _info(f"区间      : {start} ~ {end}")
-    _info(f"horizons  : {horizons}  n_groups: {args.n_groups}  universe: {args.universe}")
+    _info(
+        f"horizons  : {horizons}  entry_lag: {entry_lag} "
+        f"n_groups: {n_groups}  universe: {args.universe}"
+    )
     _info(f"user      : {user}  factor_name: {factor_name}  stage: {args.stage}")
     _info(f"Factor 类 : {len(classes)}")
     for cls in classes:
@@ -1109,10 +1256,27 @@ def main() -> int:
             "done": [],
             "finished": False,
         }, ensure_ascii=False, indent=2))
-    callback = make_on_factor_done(round_dir, horizons, start, end, args.n_groups, summaries, progress_state)
+    callback = make_on_factor_done(round_dir, horizons, start, end, n_groups, summaries, progress_state)
+    start_callback = make_on_factor_start(round_dir, horizons, progress_state)
 
-    close_field = args.close_field or "ricequant_cn_eq_stock_quote_1d_close"
-    runner = FactorRunner(user=user, factor_name=factor_name, close_field=close_field)
+    close_field = args.close_field or spec_bt_cfg.get("close_field")
+    if not close_field:
+        print(
+            "ERROR: 无法确定 close_field. 请在 SPEC 写明收益评估价格字段或显式传 --close-field.",
+            file=sys.stderr,
+        )
+        return 1
+    if args.adj_factor_field == "-":
+        adj_factor_field = None
+    else:
+        adj_factor_field = args.adj_factor_field or spec_bt_cfg.get("adj_factor_field")
+    runner = FactorRunner(
+        user=user,
+        factor_name=factor_name,
+        close_field=close_field,
+        adj_factor_field=adj_factor_field,
+    )
+    _info(f"return px : close={close_field} adj={adj_factor_field or 'none'}")
 
     _info("=== run_many 启动 (拓扑顺序) ===")
     results = runner.run_many(
@@ -1122,47 +1286,54 @@ def main() -> int:
         start=start, end=end,
         universe=universe,
         horizons=horizons,
-        n_groups=args.n_groups,
+        n_groups=n_groups,
+        entry_lag=entry_lag,
         spec_md_path=str(spec_md),
+        on_factor_start=start_callback,
         on_factor_done=callback,
     )
 
-    # _summary.csv
-    if summaries:
-        pd.DataFrame(summaries).to_csv(score_dir / "_summary.csv", index=False)
-        _info("已写 factors/_summary.csv")
+    if args.skip_round_summary:
+        strategy_phase = "skipped"
+        suspect_count = sum(1 for r in summaries if r["suspect"])
+        _info("跳过 round 汇总与 _metadata 写入 (--skip-round-summary)")
+    else:
+        # _summary.csv
+        if summaries:
+            pd.DataFrame(summaries).to_csv(score_dir / "_summary.csv", index=False)
+            _info("已写 factors/_summary.csv")
 
-    # _metadata.json
-    suspect_count = sum(1 for r in summaries if r["suspect"])
-    has_strategy_py = (round_dir / "strategy.py").exists()
-    strategy_phase, strategy_summaries = _run_phase_b_strategies(
-        round_dir,
-        start=start,
-        end=end,
-        universe=universe,
-    )
-    _render_round_report(
-        round_dir,
-        summaries,
-        horizons,
-        has_strategy_py=has_strategy_py,
-        strategy_phase=strategy_phase,
-        strategy_summaries=strategy_summaries,
-    )
-    _info("已写 BACKTEST_REPORT.md")
+        # _metadata.json
+        suspect_count = sum(1 for r in summaries if r["suspect"])
+        has_strategy_py = (round_dir / "strategy.py").exists()
+        strategy_phase, strategy_summaries = _run_phase_b_strategies(
+            round_dir,
+            start=start,
+            end=end,
+            universe=universe,
+        )
+        _render_round_report(
+            round_dir,
+            summaries,
+            horizons,
+            has_strategy_py=has_strategy_py,
+            strategy_phase=strategy_phase,
+            strategy_summaries=strategy_summaries,
+        )
+        _info("已写 BACKTEST_REPORT.md")
+        save_round_metadata(
+            round_dir,
+            phases={"backtest_factors": "done", "backtest_strategies": strategy_phase},
+            factor_codes=[r["factor_code"] for r in summaries],
+            strategy_codes=[
+                r["strategy_code"] for r in strategy_summaries
+                if r.get("strategy_code") and r.get("status") == "PASS"
+            ],
+            backtest_suspect=suspect_count > 0,
+            suspect_breaches=[r["factor_code"] for r in summaries if r["suspect"]],
+        )
+        _info(f"已更新 _metadata.json (suspect: {suspect_count}/{len(summaries)})")
     strategy_failed = strategy_phase == "failed"
-    save_round_metadata(
-        round_dir,
-        phases={"backtest_factors": "done", "backtest_strategies": strategy_phase},
-        factor_codes=[r["factor_code"] for r in summaries],
-        strategy_codes=[
-            r["strategy_code"] for r in strategy_summaries
-            if r.get("strategy_code") and r.get("status") == "PASS"
-        ],
-        backtest_suspect=suspect_count > 0,
-        suspect_breaches=[r["factor_code"] for r in summaries if r["suspect"]],
-    )
-    _info(f"已更新 _metadata.json (suspect: {suspect_count}/{len(summaries)})")
 
     # 进度文件 finished=True 标记 (供主 agent 最终 poll 确认)
     if progress_state is not None and progress_state.get("file"):

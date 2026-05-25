@@ -12,17 +12,40 @@
 NN/Tree 在 M2 实现 (依赖 ml extras: torch / lightgbm / xgboost)
 """
 
-# 子模块依赖差异化: ic_score/ir_score/grouping/scorer 类需 numpy+scipy+sklearn, transform
-# 仅需 pandas. 用 try/except 让 package 顶层 import 在依赖部分缺失时仍可加载已可用子模块.
+# 子模块依赖差异化: 逐个导入, 避免 ML 类缺 sklearn 时吞掉基础统计函数.
 try:
     from quant_core.scorer.ic_scorer import ic_score
+except ImportError:
+    pass
+
+try:
     from quant_core.scorer.ir_scorer import ir_score
+except ImportError:
+    pass
+
+try:
     from quant_core.scorer.grouping_scorer import grouping_test
+except ImportError:
+    pass
+
+try:
     from quant_core.scorer.linear_scorer import LinearScorer
+except ImportError:
+    pass
+
+try:
     from quant_core.scorer.nn_scorer import NNScorer
+except ImportError:
+    pass
+
+try:
     from quant_core.scorer.tree_scorer import TreeScorer
+except ImportError:
+    pass
+
+try:
     from quant_core.scorer.combine_scorer import CombineScorer
-except ImportError:  # numpy/scipy/sklearn 缺失场景, 重 ML 类不可用但 transform 仍能用
+except ImportError:
     pass
 
 try:
