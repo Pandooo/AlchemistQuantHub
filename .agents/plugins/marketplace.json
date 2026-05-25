@@ -53,6 +53,18 @@
       "category": "Productivity"
     },
     {
+      "name": "auto-model",
+      "source": {
+        "source": "local",
+        "path": "./agent/plugins/auto-model"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    },
+    {
       "name": "auto-quant-core",
       "source": {
         "source": "local",

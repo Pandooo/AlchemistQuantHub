@@ -1,6 +1,6 @@
 ---
 name: construct
-description: "策略构建工具。从 SPEC.md 全自动生成策略代码 (strategy.py + run.py)，逐步验证 checkpoint，输出构建摘要。触发词：/auto-strategy:construct、构建策略、施工"
+description: "策略构建工具。从 SPEC.md 全自动生成 strategy.py (含 prepare() hook)，逐步验证 checkpoint，输出构建摘要。触发词：/auto-strategy:construct、构建策略、施工"
 ---
 
 # auto-strategy:construct

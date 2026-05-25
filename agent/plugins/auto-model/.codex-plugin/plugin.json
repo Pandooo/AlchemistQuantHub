@@ -1,0 +1,30 @@
+{
+  "name": "auto-model",
+  "version": "0.1.0a0",
+  "description": "model (因子组合层) 端到端流程编排 — 7 skill (spec/construct/train/evaluate/align/standard/experience). beta 试验产品, 接口未稳定不承诺向回兼容.",
+  "author": {
+    "name": "panyue"
+  },
+  "license": "UNLICENSED",
+  "keywords": [
+    "aqh",
+    "quant",
+    "agent",
+    "auto-model"
+  ],
+  "interface": {
+    "displayName": "Auto Model",
+    "shortDescription": "model (因子组合层) 端到端流程编排 — 7 skill (spec/construct/train/evaluate/align/standard/experience). beta 试验产品, 接口未稳定不承诺向回兼容.",
+    "longDescription": "model (因子组合层) 端到端流程编排 — 7 skill (spec/construct/train/evaluate/align/standard/experience). beta 试验产品, 接口未稳定不承诺向回兼容.\n\nCodex 使用本 manifest 发现 AQH 插件; Claude 继续使用同目录 marketplace.json 与 commands/ 入口。",
+    "developerName": "panyue",
+    "category": "Productivity",
+    "capabilities": [
+      "Interactive"
+    ],
+    "defaultPrompt": [
+      "model (因子组合层) 端到端流程编排 — 7 skill (spec/construct/train/evaluate/align/standard/experience). beta 试验产品, 接口未稳定不承诺向回兼容."
+    ],
+    "brandColor": "#0F766E"
+  },
+  "skills": "./codex-skills/"
+}

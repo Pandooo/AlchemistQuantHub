@@ -1,7 +1,7 @@
 {
   "name": "auto-compute",
   "version": "1.0.0",
-  "description": "云计算流程总控插件 — 1 skill (featurize); 把因子/策略代码 + 数据打包, 同步到 Featurize 云 GPU 平台远程执行, 回收结果. 触发: construct §2.3 Level 3 / debug §2.2 总耗时 > 2.5h 时路由到本插件",
+  "description": "云计算流程总控插件 — 1 skill (featurize); 把因子/策略代码 + 数据打包, 同步到 Featurize 云 GPU 平台远程执行, 回收结果. 触发: construct §2.3 Level 3 时路由到本插件",
   "author": {
     "name": "panyue"
   },
@@ -14,8 +14,8 @@
   ],
   "interface": {
     "displayName": "AQH Auto Compute",
-    "shortDescription": "云计算流程总控插件 — 1 skill (featurize); 把因子/策略代码 + 数据打包, 同步到 Featurize 云 GPU 平台远程执行, 回收结果. 触发: construct §2.3 Level 3 / debug §",
-    "longDescription": "云计算流程总控插件 — 1 skill (featurize); 把因子/策略代码 + 数据打包, 同步到 Featurize 云 GPU 平台远程执行, 回收结果. 触发: construct §2.3 Level 3 / debug §2.2 总耗时 > 2.5h 时路由到本插件\n\nCodex 使用本 manifest 发现 AQH 插件; Claude 继续使用同目录 marketplace.json 与 commands/ 入口。",
+    "shortDescription": "云计算流程总控插件 — 1 skill (featurize); 把因子/策略代码 + 数据打包, 同步到 Featurize 云 GPU 平台远程执行, 回收结果. 触发: construct §2.3 Level 3 时路由到本插件",
+    "longDescription": "云计算流程总控插件 — 1 skill (featurize); 把因子/策略代码 + 数据打包, 同步到 Featurize 云 GPU 平台远程执行, 回收结果. 触发: construct §2.3 Level 3 时路由到本插件\n\nCodex 使用本 manifest 发现 AQH 插件; Claude 继续使用同目录 marketplace.json 与 commands/ 入口。",
     "developerName": "panyue",
     "category": "Productivity",
     "capabilities": [

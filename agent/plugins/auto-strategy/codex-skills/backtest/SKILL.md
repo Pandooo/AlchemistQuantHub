@@ -1,6 +1,6 @@
 ---
 name: backtest
-description: "策略回测工具. 走 RQAlphaPlusRunner 跑 strategy.py 所有 Strategy 类 → rounds/r{N}/strategies/{STRATEGY_CODE}/ 标准产物. 触发词：/auto-strategy:backtest、回测、跑策略"
+description: "策略回测工具. 走 StrategyRunner 跑 strategy.py 所有 Strategy 类 → rounds/r{N}/strategies/{STRATEGY_CODE}/ 标准产物. 触发词：/auto-strategy:backtest、回测、跑策略"
 ---
 
 # auto-strategy:backtest

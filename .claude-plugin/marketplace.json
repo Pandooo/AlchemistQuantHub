@@ -12,7 +12,7 @@
     {
       "name": "auto-compute",
       "source": "./agent/plugins/auto-compute",
-      "description": "云计算流程总控插件 — 1 skill (featurize); 把因子/策略代码 + 数据打包, 同步到 Featurize 云 GPU 平台远程执行, 回收结果. 触发: construct §2.3 Level 3 / debug §2.2 总耗时 > 2.5h 时路由到本插件",
+      "description": "云计算流程总控插件 — 1 skill (featurize); 把因子/策略代码 + 数据打包, 同步到 Featurize 云 GPU 平台远程执行, 回收结果. 触发: construct §2.3 Level 3 时路由到本插件",
       "version": "1.0.0"
     },
     {
@@ -24,7 +24,7 @@
     {
       "name": "auto-factor",
       "source": "./agent/plugins/auto-factor",
-      "description": "因子模块编排插件 — 7 skill (spec/construct/backtest/align/standard/ops/experience) + 2 subagent (auto-data-ops/quant-spec-auditor); 支持 cache→因子→cache 多层依赖 (FactorDependencyGraph 防循环). research_replication 走 spec→construct→backtest→align→standard 5 步, matrix_derived 走 standard 简化分支 (跳过 spec/construct/backtest/align)",
+      "description": "因子模块编排插件 — 6 skill (spec/construct/backtest/align/standard/experience) + 2 subagent (auto-data-ops/quant-spec-auditor); 支持 cache→因子→cache 多层依赖 (FactorDependencyGraph 防循环). research_replication 走 spec→construct→backtest→align→standard 5 步, matrix_derived 走 standard 简化分支",
       "version": "2.5.0"
     },
     {
@@ -32,6 +32,12 @@
       "source": "./agent/plugins/auto-literature",
       "description": "文献运维编排插件 — 三池 (triage/research/discard) + 两 skill (literature-screen 清单筛选 / literature-review 粗读评估), 为中游因子/策略研究复现提供素材。数据落 .data/literature/, 共享代码在 agent/skills/shared/literature/.",
       "version": "1.0.0"
+    },
+    {
+      "name": "auto-model",
+      "source": "./agent/plugins/auto-model",
+      "description": "model (因子组合层) 端到端流程编排 — 7 skill (spec/construct/train/evaluate/align/standard/experience). beta 试验产品, 接口未稳定不承诺向回兼容.",
+      "version": "0.1.0a0"
     },
     {
       "name": "auto-quant-core",
@@ -48,8 +54,8 @@
     {
       "name": "auto-strategy",
       "source": "./agent/plugins/auto-strategy",
-      "description": "策略模块编排插件 — 6 skill (spec/construct/backtest/align/standard/experience) + 共享 subagent (auto-data-ops / quant-spec-auditor). 策略层走完整 RQAlphaPlus 风格 strategy.py (init/before_trading/handle_bar/after_trading), 与因子层 adapter 模式分离. research_replication 走完整 5 步, self_research 走 4 步 (跳过 align)",
-      "version": "2.0.0"
+      "description": "策略模块编排插件 — 6 skill (spec/construct/backtest/align/standard/experience) + 共享 subagent (auto-data-ops / quant-spec-auditor). 策略层走 StrategyRunner 编排: strategy.py 单文件 (StrategyBase + prepare() hook + handle_bar), construct 只产出 strategy.py (无 run.py). research_replication 走完整 5 步, self_research 走 4 步 (跳过 align)",
+      "version": "2.2.0"
     },
     {
       "name": "auto-web",

@@ -243,15 +243,22 @@ class MatrixDataSource(AbstractDataSource):
                 down_df[order_book_id].reindex(idx).to_numpy(dtype=float)
                 if (down_df is not None and order_book_id in down_df.columns) else nan_arr()
             )
-            return up, down
-        if cfg.mode == "derived":
+        elif cfg.mode == "derived":
             if prev_close is None:
                 return nan_arr(), nan_arr()
             board = infer_board_type(obid_to_secucode(order_book_id))
             up_pct, down_pct = cfg.board_pcts.get(board, (0.10, 0.10))
             pc = prev_close.reindex(idx).to_numpy(dtype=float)
-            return pc * (1 + up_pct), pc * (1 - down_pct)
-        raise ValueError(f"price_limit.mode 未知: {cfg.mode!r}")
+            up, down = pc * (1 + up_pct), pc * (1 - down_pct)
+        else:
+            raise ValueError(f"price_limit.mode 未知: {cfg.mode!r}")
+
+        # ★ 非对称限价: buy_check=False → limit_up 置 NaN; sell_check=False → limit_down 置 NaN
+        if not cfg.buy_check:
+            up = nan_arr()
+        if not cfg.sell_check:
+            down = nan_arr()
+        return up, down
 
     # ---- AbstractDataSource: instruments & calendar ---------------
     def get_trading_calendars(self) -> dict:
@@ -450,6 +457,7 @@ class MatrixDataSource(AbstractDataSource):
         return {
             "datetime": bar["datetime"],
             "open": float(bar["open"]),
+            "last": float(bar["open"]),       # ★ open_auction 阶段最新价 = 开盘价 (供 order API 内部 get_last_price 验证)
             "limit_up": limit_up,
             "limit_down": limit_down,
             "volume": float(bar["volume"]),
