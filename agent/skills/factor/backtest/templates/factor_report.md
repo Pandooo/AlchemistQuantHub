@@ -77,5 +77,5 @@
 
 | 条件 | 建议 |
 |---|---|
-| 有研报 + 任一锚点 WARN/FAIL | `/auto-factor:align --mode full` |
-| 全 PASS | `/auto-factor:standard` |
+| 有研报 + 任一锚点 WARN/FAIL | `/auto-factor-replicate:align --mode full` |
+| 全 PASS | `/auto-factor-replicate:standard` |

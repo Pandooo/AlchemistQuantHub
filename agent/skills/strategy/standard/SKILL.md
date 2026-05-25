@@ -76,7 +76,7 @@ data_env:
 |---|---|
 | `strategy_validated` / `accepted_with_residual` | ✅ 直接通过 |
 | `provisional_pass` | ⚠️ `AskUserQuestion`: "上游因子 {name} 仅 provisional_pass (无原文单因子锚点), 是否允许策略入库?" |
-| `pending` | ❌ 拒绝入库, 路由 `/auto-factor:backtest` 先验证上游因子 |
+| `pending` | ❌ 拒绝入库, 路由 `/auto-factor-replicate:backtest` 先验证上游因子 |
 
 **检查方式**: 读上游因子 `factor/standard/<style>/<name>/latest/MANIFEST.json` 的 `validation_status` 字段.
 

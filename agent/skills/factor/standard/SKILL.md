@@ -1,9 +1,9 @@
 ---
 name: standard
-description: 因子标准化入库工具 — 把研究产物按 factor/standard/<style>/<factor_name>/v{N}/ 当前标准包结构入库 (factor.py + MANIFEST.json), catalog.yaml 聚合索引 → registry.yaml 派生管线配置 → cache 第三层自动维护. 三来源 (research_replication / matrix_derived / self_built). 触发词：/auto-factor:standard、标准化、入库、定版
+description: 因子标准化入库工具 — 把研究产物按 factor/standard/<style>/<factor_name>/v{N}/ 当前标准包结构入库 (factor.py + MANIFEST.json), catalog.yaml 聚合索引 → registry.yaml 派生管线配置 → cache 第三层自动维护. 三来源 (research_replication / matrix_derived / self_built). 触发词：/auto-factor-replicate:standard、标准化、入库、定版
 argument-hint: [factor_name] [--origin research_replication|matrix_derived|self_built] [--bump major|minor|patch]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
-# ── 流程编排 (详见 /auto-factor:factor) ──
+# ── 流程编排 (详见 /auto-factor-replicate:factor) ──
 phase: 4
 depends-on: ["align(full) 通过 (research_replication) | matrix 字段就绪 (matrix_derived)"]
 produces:
@@ -12,7 +12,7 @@ produces:
   - "factor/standard/catalog.yaml (唯一注册源, rebuild_catalog 派生)"
   - "data/pipeline/sources/factor_standard/registry.yaml (管线配置, 从 catalog 派生)"
   - "{paths.cache.factor}/<style>/<factor_name>/ (score / ic / groups / meta.md, 管线自动维护)"
-next: /auto-factor:experience | /auto-factor:ops  # 旁路由 (并行触发)
+next: /auto-factor-replicate:experience | /auto-factor-replicate:ops  # 旁路由 (并行触发)
 skip-allowed: false
 data_env:
   matrix_inputs: []                 # 由 factor.py.dependencies 解析得来
@@ -26,7 +26,7 @@ data_env:
   origin: any                       # 三来源 (research_replication | matrix_derived | self_built)
 ---
 
-# /auto-factor:standard — 因子标准化入库 (Phase 4)
+# /auto-factor-replicate:standard — 因子标准化入库 (Phase 4)
 
 > **核心定位**: 把已通过验证的因子冻结为不可变 standard 版本 + 接入数据维护管线 + 进入 cache 第三层 + 注册定时跑批. **不是简单归档**, 是把因子真正"上架"为持续生产数据的资产.
 >
@@ -88,7 +88,7 @@ MANIFEST.json 中 `validation_status` 字段标识因子的验证程度:
 **入库门控**:
 - `strategy_validated` / `accepted_with_residual` → 直接入库
 - `provisional_pass` → 需用户显式批准 (`AskUserQuestion`: "该因子无原文单因子锚点, IC 方向正确但精度未验证, 是否入库?")
-- `pending` → 拒绝入库, 路由 `/auto-factor:backtest`
+- `pending` → 拒绝入库, 路由 `/auto-factor-replicate:backtest`
 
 **MANIFEST.json 新增字段**:
 ```json
@@ -111,11 +111,11 @@ MANIFEST.json 中 `validation_status` 字段标识因子的验证程度:
 |------|------|
 | matrix 字段缺失 | `/auto-data:matrix-build` 先转换 |
 | matrix 字段由 research 私有脚本生成 | 先执行“research 草稿 → data pipeline”迁移, 迁移后再跑 `standardize.py`; 脚本会拒绝未迁移状态 |
-| backtest 未跑 (research_replication) | 拒绝标准化, 路由 `/auto-factor:backtest` |
+| backtest 未跑 (research_replication) | 拒绝标准化, 路由 `/auto-factor-replicate:backtest` |
 | backtest 结果异常 (research_replication) | AskUserQuestion: 修代码 / 排查数据上游 / 用户确认接受 |
-| leakage_audit FAIL / 缺低频 T+1 标准产物 | 拒绝标准化, 路由 `/auto-factor:backtest` 重新补产物 |
+| leakage_audit FAIL / 缺低频 T+1 标准产物 | 拒绝标准化, 路由 `/auto-factor-replicate:backtest` 重新补产物 |
 | 模型权重 registry 缺失或 seed/year 不全 | 拒绝标准化, 先运行 [[agent/skills/factor/backtest/scripts/register_checkpoints.py\|register_checkpoints.py]] 或补回权重 |
-| align 差距 > 5% (research_replication) | 拒绝, 路由 `/auto-factor:align(full)` 复审 |
+| align 差距 > 5% (research_replication) | 拒绝, 路由 `/auto-factor-replicate:align(full)` 复审 |
 
 **★ 字段缺失判断硬约束**: 通用规则见 `CLAUDE.md` "数据使用流程 → ★ raw 字段判断硬约束". 在判定 "matrix 无法构建" 前**必须**先扫 `.data/raw/<source>/FIELD_INDEX.md`, 单表无 ≠ 全库无 (主表 mean + 衍生表 std/dev 分立设计).
 
@@ -333,6 +333,7 @@ registry.yaml (管线投影, 派生)
 | `schedule` | 默认 `0 21 * * *`; MANIFEST 可声明 override |
 | `incremental_ready` | 默认 `true`; MANIFEST 可声明 override |
 | `style` | MANIFEST.style; 无则用标准包一级目录 |
+| `model_artifacts` / `model_update_policy` | 模型类因子的 cache 权重资产与持续训练策略; 从 MANIFEST 原样投影 |
 
 cache 目录不是 registry 字段, 由 `config/settings.yaml` 的 `paths.cache.factor` + `{style}/{factor_name}` 派生。
 
@@ -354,6 +355,7 @@ cache 目录不是 registry 字段, 由 `config/settings.yaml` 的 `paths.cache.
 | 派生 registry.yaml | `rebuild_pipeline_registry()` | catalog rebuild 后自动链式 |
 | 初始化 cache (跑 FactorRunner) | `FactorStandardPipeline.init_factor` | standardize 内部 |
 | 增量更新 cache | `cli.py update {factor_code}` | 用户手动 (M3+ 自动) |
+| 规划模型权重更新 | `cli.py plan-model {factor_code}` | 复杂模型因子增量前 |
 | 查看 cache 状态 / 孤儿检测 | `cli.py status` | 用户手动 |
 
 ### §6.2 cache 第三层路径 (按 Barra 风格分层)
@@ -372,6 +374,7 @@ cache 目录不是 registry 字段, 由 `config/settings.yaml` 的 `paths.cache.
 ├── groups.parquet        # 分组净值 (默认 n_groups=10)
 ├── meta.md               # lineage (factor_code / dependencies / shape / coverage, CacheWriter ↔ 结果对象 联动落)
 ├── _registry.json        # 标准化元数据 (factor_code / version / origin / 增量边界 / lineage 汇总)
+├── artifacts/            # 模型类因子可选: checkpoints / plans / logs / status
 └── barra_exposure.json   # Barra 风格暴露矩阵 (classify_by_barra.py 落)
 ```
 
@@ -390,6 +393,30 @@ cache 目录不是 registry 字段, 由 `config/settings.yaml` 的 `paths.cache.
 不通过 → AskUserQuestion: 自动改 `factor.py` 加环境变量 vs 用户手工修.
 
 > **注意**: 老 main() 范式仅兼容已入库的存量因子。新因子 (construct 后入库) 严禁 main() 范式 (参见 construct §3.2 "废弃 main() 范式")。
+
+### §6.2.2 复杂模型因子的增量训练调度
+
+复杂模型因子 = score 依赖可增量训练的模型权重, 且训练可能需要非本地计算资源。此类因子必须在 MANIFEST 中声明 `model_update_policy`; 由 `quant_core.runtime.ModelUpdatePlanner` 决定下一步是直接推理还是先训练, pipeline 不允许静默冷启动训练。
+
+标准语义:
+- `factor/standard/<style>/<factor>/vN/` 只放 `factor.py` / `MANIFEST.json` / 可选 `train.py` 这类脚本。
+- `.data/cache/factor/<style>/<factor>/artifacts/checkpoints/` 放权重、scaler、symbol universe、checkpoint registry。
+- `.data/cache/factor/<style>/<factor>/artifacts/plans/` 放 `model_update_plan_*.json`, 供 Featurize/gateway 消费。
+- `FactorStandardPipeline.update_factor()` 若发现缺年度权重, 返回 `requires_training` 并写 plan; 不直接训练、不产出 NaN score。
+- 单因子 `train.py` 若存在, 必须接受 `--plan`, 并只把 checkpoint/status/log 写入 `.data/cache`.
+
+`model_update_policy` 最小结构:
+
+```json
+{
+  "kind": "annual_checkpoint",
+  "inference_policy": "latest_available_until_retrain_start",
+  "retrain_start_year": 2025,
+  "train_entrypoint": "train.py",
+  "execution": {"gpu_required": true, "preferred_backend": "featurize", "local_allowed": false},
+  "resource_profile": {"parallel_axes": ["dataset", "mode", "seed"], "expected_seed_count": 3}
+}
+```
 
 ### §6.3 定时跑批 (gateway 待补)
 
@@ -604,10 +631,10 @@ matrix 事实回写 (§10): N 条候选 → M 条已 append 到 matrix .md
 后续两条旁路由可并行进行:
 
 [1] 经验沉淀 — 把本次研究/标准化的成功/失败/理论经验写入 .data/experience/factor/{user}/
-    → /auto-factor:experience
+    → /auto-factor-replicate:experience
 
 [2] ops 算子提取 (可选) — 若标准化扫描发现可沉淀的公式/算子
-    → /auto-factor:ops --action build / merge
+    → /auto-factor-replicate:ops --action build / merge
     {如已检测到候选: "（检测到 N 个候选, 已列于报告末尾）"}
     {如无候选: "（无候选, 可跳过）"}
 

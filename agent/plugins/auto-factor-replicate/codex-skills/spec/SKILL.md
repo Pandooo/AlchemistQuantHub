@@ -1,9 +1,9 @@
 ---
 name: spec
-description: "因子规约工具。将因子想法/研报转化为精确的 SPEC.md 规约文件。触发词：/auto-factor:spec、新因子、SPEC对齐、因子规约"
+description: "因子规约工具。将因子想法/研报转化为精确的 SPEC.md 规约文件。触发词：/auto-factor-replicate:spec、新因子、SPEC对齐、因子规约"
 ---
 
-# auto-factor:spec
+# auto-factor-replicate:spec
 
 这是 Codex 插件注册用的轻量 wrapper。AQH 的 skill 事实源仍在项目内 canonical 路径, 不要在本目录维护第二套业务逻辑。
 

@@ -265,5 +265,30 @@
     "storage": "cache",
     "cache_relative_path": "artifacts/checkpoints",
     "cache_dir": ".data/cache/factor/other/rnn_ms_uni"
+  },
+  "model_update_policy": {
+    "kind": "annual_checkpoint",
+    "model_key": [
+      "dataset",
+      "mode",
+      "year",
+      "seed"
+    ],
+    "inference_policy": "latest_available_until_retrain_start",
+    "retrain_start_year": 2025,
+    "train_entrypoint": "train.py",
+    "execution": {
+      "gpu_required": true,
+      "preferred_backend": "featurize",
+      "local_allowed": false
+    },
+    "resource_profile": {
+      "parallel_axes": [
+        "dataset",
+        "mode",
+        "seed"
+      ],
+      "expected_seed_count": 3
+    }
   }
 }

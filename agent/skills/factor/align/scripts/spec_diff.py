@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """spec_diff.py — Layer 4.0a 终态指标锚点对账
 
-★ 新边界 (sync /auto-factor:align SKILL §Layer 4.0a):
+★ 新边界 (sync /auto-factor-replicate:align SKILL §Layer 4.0a):
   优先读 backtest Phase A 产物 (rounds/r{N}/factors/{FACTOR_CODE}/factor_quick_check.json),
   **不 re-run FactorRunner** (因子值由 backtest Phase A 一次性算清).
   fallback: 产物不存在时 re-run (兼容老流程).
@@ -514,7 +514,7 @@ def main() -> None:
             if not args.re_run:
                 print(
                     f"  ❌ Phase A 产物缺失: factors/{cls.factor_code}/factor_quick_check.json 不存在.\n"
-                    f"     请先跑: /auto-factor:backtest --round {round_dir.name}\n"
+                    f"     请先跑: /auto-factor-replicate:backtest --round {round_dir.name}\n"
                     f"     (显式 --re-run 可强制重算, 但不会写入 cache)",
                     file=sys.stderr,
                 )

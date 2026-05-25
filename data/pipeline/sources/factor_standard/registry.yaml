@@ -5,7 +5,7 @@ factors:
   name: np_ttm_yoy
   style: growth
   standard_path: factor/standard/growth/np_ttm_yoy/v1
-  user: lty
+  user: system
   indicators:
   - score
   - ic
@@ -389,6 +389,26 @@ factors:
     storage: cache
     cache_relative_path: artifacts/checkpoints
     cache_dir: .data/cache/factor/other/rnn_day_multi
+  model_update_policy:
+    kind: annual_checkpoint
+    model_key:
+    - dataset
+    - mode
+    - year
+    - seed
+    inference_policy: latest_available_until_retrain_start
+    retrain_start_year: 2025
+    train_entrypoint: train.py
+    execution:
+      gpu_required: true
+      preferred_backend: featurize
+      local_allowed: false
+    resource_profile:
+      parallel_axes:
+      - dataset
+      - mode
+      - seed
+      expected_seed_count: 3
 - factor_code: RNN_DAY_UNI
   name: rnn_day_uni
   style: other
@@ -488,6 +508,26 @@ factors:
     storage: cache
     cache_relative_path: artifacts/checkpoints
     cache_dir: .data/cache/factor/other/rnn_day_uni
+  model_update_policy:
+    kind: annual_checkpoint
+    model_key:
+    - dataset
+    - mode
+    - year
+    - seed
+    inference_policy: latest_available_until_retrain_start
+    retrain_start_year: 2025
+    train_entrypoint: train.py
+    execution:
+      gpu_required: true
+      preferred_backend: featurize
+      local_allowed: false
+    resource_profile:
+      parallel_axes:
+      - dataset
+      - mode
+      - seed
+      expected_seed_count: 3
 - factor_code: RNN_MS_MULTI
   name: rnn_ms_multi
   style: other
@@ -689,6 +729,26 @@ factors:
     storage: cache
     cache_relative_path: artifacts/checkpoints
     cache_dir: .data/cache/factor/other/rnn_ms_multi
+  model_update_policy:
+    kind: annual_checkpoint
+    model_key:
+    - dataset
+    - mode
+    - year
+    - seed
+    inference_policy: latest_available_until_retrain_start
+    retrain_start_year: 2025
+    train_entrypoint: train.py
+    execution:
+      gpu_required: true
+      preferred_backend: featurize
+      local_allowed: false
+    resource_profile:
+      parallel_axes:
+      - dataset
+      - mode
+      - seed
+      expected_seed_count: 3
 - factor_code: RNN_MS_UNI
   name: rnn_ms_uni
   style: other
@@ -890,6 +950,26 @@ factors:
     storage: cache
     cache_relative_path: artifacts/checkpoints
     cache_dir: .data/cache/factor/other/rnn_ms_uni
+  model_update_policy:
+    kind: annual_checkpoint
+    model_key:
+    - dataset
+    - mode
+    - year
+    - seed
+    inference_policy: latest_available_until_retrain_start
+    retrain_start_year: 2025
+    train_entrypoint: train.py
+    execution:
+      gpu_required: true
+      preferred_backend: featurize
+      local_allowed: false
+    resource_profile:
+      parallel_axes:
+      - dataset
+      - mode
+      - seed
+      expected_seed_count: 3
 - factor_code: RNN_MULTIFREQ_AVG
   name: rnn_multifreq_avg
   style: other

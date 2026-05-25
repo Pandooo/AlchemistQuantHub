@@ -34,6 +34,15 @@ strategy/
 
 策略研究非标性强, research 层允许探索性构建; standard 层统一为 RQAlphaPlus 接口便于跟踪。
 
+## Private Plugin 边界
+
+策略研究过程同样允许由 private plugin 承载。平台层只约束:
+
+- 输入只能来自 `.data/matrix` / `.data/cache` / 已入库 standard 因子或策略产物
+- 中间过程必须能被 `strategy/research/catalog.yaml` 发现
+- 最终入库必须走 `standard` skill, 落 `strategy/standard/` 与 `.data/cache/strategy/`
+- plugin 只能单向依赖 `quant_core`, 禁止 `quant_core` 反向依赖任意 plugin
+
 ## research 内部结构 (强制, 同 factor/research)
 
 ```

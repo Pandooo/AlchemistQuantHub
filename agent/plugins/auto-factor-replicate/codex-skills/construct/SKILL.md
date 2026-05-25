@@ -1,9 +1,9 @@
 ---
 name: construct
-description: "因子构建工具。从 SPEC.md 生成 factor.py (BaseFactor) + 创建 rounds/r{N}/ 目录。仅做静态校验 + 数据 dry-load + 5-bar smoke. 触发词：/auto-factor:construct、构建因子、施工"
+description: "因子构建工具。从 SPEC.md 生成 factor.py (BaseFactor) + 创建 rounds/r{N}/ 目录。仅做静态校验 + 数据 dry-load + 5-bar smoke. 触发词：/auto-factor-replicate:construct、构建因子、施工"
 ---
 
-# auto-factor:construct
+# auto-factor-replicate:construct
 
 这是 Codex 插件注册用的轻量 wrapper。AQH 的 skill 事实源仍在项目内 canonical 路径, 不要在本目录维护第二套业务逻辑。
 

@@ -10,6 +10,8 @@
     "aqh",
     "quant",
     "agent",
+    "private",
+    "model",
     "auto-model"
   ],
   "interface": {
@@ -29,5 +31,27 @@
     ],
     "brandColor": "#0F766E"
   },
-  "skills": "./codex-skills/"
+  "skills": "./codex-skills/",
+  "tier": "private",
+  "research_domain": "model",
+  "workflow_kind": "factor_combo",
+  "input_contracts": [
+    "data.matrix",
+    "data.cache",
+    "factor.standard"
+  ],
+  "output_contracts": [
+    "model.standard",
+    "data.cache.model"
+  ],
+  "required_skills": [
+    "standard"
+  ],
+  "research_catalog": "model/research/catalog.yaml",
+  "web_monitor": {
+    "domain": "model",
+    "menu": "研究插件",
+    "route_id": "model.plugin.auto-model",
+    "status": "registered"
+  }
 }

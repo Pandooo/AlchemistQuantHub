@@ -88,7 +88,7 @@ Action 路由:
 经验池按 **domain** + **user** 两级隔离, 避免跨域污染和多人协作交叉污染:
 
 - 用户标识: 优先 `git config user.name`, 回退到 `$USER`
-- domain 取值: `strategy` (auto-strategy 系列产物) / `factor` (auto-factor 系列产物) / `shared` (跨域可复用原则)
+- domain 取值: `strategy` (auto-strategy 系列产物) / `factor` (auto-factor-replicate 系列产物) / `shared` (跨域可复用原则)
 - 完整路径形如 `.data/experience/{domain}/{user}/...`
 - 每位用户每个 domain 的经验存放在 `.data/experience/{domain}/{user}/` 下 (含 entries/、strategies/ 子目录), 互不干扰
 - `.data/experience/INDEX.md` 为团队总索引, 各用户 `SUMMARY.md` 统计独立维护
@@ -99,7 +99,7 @@ Action 路由:
 | caller | 默认 domain | 可读 domain |
 |---|---|---|
 | auto-strategy 系列 skill (strategy/spec/construct/backtest/align/standard/experience) | `strategy` | `strategy` + `shared` |
-| auto-factor 系列 skill (factor/spec/construct/backtest/align/standard/experience) | `factor` | `factor` + `shared` |
+| auto-factor-replicate 系列 skill (factor/spec/construct/backtest/align/standard/experience) | `factor` | `factor` + `shared` |
 
 显式 `--domain shared` 写入跨域共享经验; entry frontmatter 加 `cross_domain_eligible: true|false` 控制可见性.
 

@@ -40,6 +40,7 @@ PLUGIN_SKILL_DOMAINS = {
     "auto-compute": "compute",
     "auto-data": "data",
     "auto-factor": "factor",
+    "auto-factor-replicate": "factor",
     "auto-literature": "literature",
     "auto-model": "model",
     "auto-scaffold": "scaffold",
@@ -50,7 +51,8 @@ PLUGIN_SKILL_DOMAINS = {
 PLUGIN_DISPLAY_NAMES = {
     "auto-compute": "AQH Auto Compute",
     "auto-data": "AQH Auto Data",
-    "auto-factor": "AQH Auto Factor",
+    "auto-factor": "AQH Auto Factor (Alias)",
+    "auto-factor-replicate": "AQH Auto Factor Replicate",
     "auto-literature": "AQH Auto Literature",
     "auto-model": "AQH Auto Model",
     "auto-scaffold": "AQH Auto Scaffold",
@@ -68,6 +70,10 @@ PLUGIN_DEFAULT_PROMPTS = {
         "把已确认 raw 数据转换成 matrix",
     ],
     "auto-factor": [
+        "auto-factor 已迁移为 auto-factor-replicate",
+        "打开新的因子复现流程入口",
+    ],
+    "auto-factor-replicate": [
         "启动一个因子研究的 spec 到回测流程",
         "检查某个 research 因子的下一步",
     ],
@@ -81,7 +87,8 @@ PLUGIN_DEFAULT_PROMPTS = {
     ],
     "auto-scaffold": [
         "运行全局治理审计",
-        "新建一个 AQH skill 脚手架",
+        "新建一个 common/private plugin 脚手架",
+        "审计一个 private plugin 的契约",
     ],
     "auto-strategy": [
         "启动一个策略研究的 spec 到回测流程",
@@ -98,6 +105,7 @@ CODEX_CODE_CAPABILITIES = {
     "auto-literature": ["Interactive", "Read", "Write"],
     "auto-compute": ["Interactive", "Read", "Write"],
     "auto-factor": ["Interactive", "Read", "Write"],
+    "auto-factor-replicate": ["Interactive", "Read", "Write"],
     "auto-strategy": ["Interactive", "Read", "Write"],
     "auto-model": ["Interactive", "Read", "Write"],
     "auto-scaffold": ["Interactive", "Read", "Write"],
@@ -409,14 +417,16 @@ def sync_plugin_marketplace() -> dict:
     plugins: list[dict] = []
     for plugin_dir in _iter_plugin_dirs():
         meta = _read_plugin_meta(plugin_dir)
-        plugins.append(
-            {
-                "name": meta.get("name", plugin_dir.name),
-                "source": f"./agent/plugins/{plugin_dir.name}",
-                "description": meta.get("description", f"{plugin_dir.name} plugin"),
-                "version": meta.get("version", "0.1.0"),
-            }
-        )
+        entry = {
+            "name": meta.get("name", plugin_dir.name),
+            "source": f"./agent/plugins/{plugin_dir.name}",
+            "description": meta.get("description", f"{plugin_dir.name} plugin"),
+            "version": meta.get("version", "0.1.0"),
+        }
+        for key in ("tier", "alias_for", "research_domain", "workflow_kind", "web_monitor"):
+            if key in meta:
+                entry[key] = meta[key]
+        plugins.append(entry)
     payload = {
         "name": PROJECT_NAME,
         "owner": {"name": OWNER_NAME},
@@ -442,7 +452,14 @@ def _codex_plugin_manifest(plugin_dir: Path, meta: dict) -> dict:
         "description": description,
         "author": {"name": OWNER_NAME},
         "license": "UNLICENSED",
-        "keywords": ["aqh", "quant", "agent", plugin_dir.name],
+        "keywords": [
+            "aqh",
+            "quant",
+            "agent",
+            str(meta.get("tier", "plugin")),
+            str(meta.get("research_domain") or "platform"),
+            plugin_dir.name,
+        ],
         "interface": {
             "displayName": display_name,
             "shortDescription": description[:120],
@@ -460,6 +477,19 @@ def _codex_plugin_manifest(plugin_dir: Path, meta: dict) -> dict:
     }
     if (plugin_dir / CODEX_SKILLS_DIRNAME).is_dir():
         payload["skills"] = f"./{CODEX_SKILLS_DIRNAME}/"
+    for key in (
+        "tier",
+        "alias_for",
+        "research_domain",
+        "workflow_kind",
+        "input_contracts",
+        "output_contracts",
+        "required_skills",
+        "research_catalog",
+        "web_monitor",
+    ):
+        if key in meta:
+            payload[key] = meta[key]
     return payload
 
 
@@ -482,20 +512,22 @@ def sync_codex_marketplace() -> dict:
     plugins: list[dict] = []
     for plugin_dir in _iter_plugin_dirs():
         meta = _read_plugin_meta(plugin_dir)
-        plugins.append(
-            {
-                "name": meta.get("name", plugin_dir.name),
-                "source": {
-                    "source": "local",
-                    "path": f"./agent/plugins/{plugin_dir.name}",
-                },
-                "policy": {
-                    "installation": "AVAILABLE",
-                    "authentication": "ON_INSTALL",
-                },
-                "category": "Productivity",
-            }
-        )
+        entry = {
+            "name": meta.get("name", plugin_dir.name),
+            "source": {
+                "source": "local",
+                "path": f"./agent/plugins/{plugin_dir.name}",
+            },
+            "policy": {
+                "installation": "AVAILABLE",
+                "authentication": "ON_INSTALL",
+            },
+            "category": "Productivity",
+        }
+        for key in ("tier", "alias_for", "research_domain", "workflow_kind", "web_monitor"):
+            if key in meta:
+                entry[key] = meta[key]
+        plugins.append(entry)
     payload = {
         "name": PROJECT_NAME,
         "interface": {"displayName": "AlchemistQuantHub"},

@@ -34,6 +34,7 @@ from quant_core.runtime.model_update import (
     ModelBlockedRange,
     ModelInferenceRange,
     ModelTrainingTask,
+    ModelUpdatePlanner,
     ModelUpdatePlan,
     ModelYearAlias,
     plan_model_update,
@@ -77,6 +78,7 @@ __all__ = [
     "ModelBlockedRange",
     "ModelYearAlias",
     "ModelUpdatePlan",
+    "ModelUpdatePlanner",
     "plan_model_update",
     # run progress
     "start_run",

@@ -178,4 +178,4 @@ Step 5: 更新 .data/archive/CATALOG.md (派生索引)
 ## §8 上下游
 
 - **上游**: `/auto-scaffold:audit` (主要) / 用户主动巡检 / cron 周期触发 (M3+)
-- **下游**: 终态. 沉淀的经验进入 `.data/experience/scaffold/`, 后续被 `/auto-factor:experience` 等同类经验沉淀 skill 跨 domain 引用 (P9 共读)
+- **下游**: 终态. 沉淀的经验进入 `.data/experience/scaffold/`, 后续被 `/auto-factor-replicate:experience` 等同类经验沉淀 skill 跨 domain 引用 (P9 共读)

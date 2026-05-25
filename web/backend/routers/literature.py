@@ -323,11 +323,11 @@ def _build_prompt(meta: dict, *, classification: str, slug: str, rationale: str)
 
             ## 流程 (硬约束)
             1. **粗读 PDF** → 摘出核心因子定义 / 参数 / 数据频率 / 测试样本
-            2. 走 `/auto-factor:spec` 写 SPEC.md (歧义点必须 AskUserQuestion, 不自行假设)
-            3. `/auto-factor:construct` 生成 factor.py (静态校验 + 5-bar smoke)
-            4. `/auto-factor:backtest` 跑 Phase A 因子值 → `rounds/r1/factors/`
-            5. `/auto-factor:align` 对照报告锚点 (IC / 分层 / 多空) 做差距审查
-            6. 全部 hard gate 通过后 `/auto-factor:standard` 入库
+            2. 走 `/auto-factor-replicate:spec` 写 SPEC.md (歧义点必须 AskUserQuestion, 不自行假设)
+            3. `/auto-factor-replicate:construct` 生成 factor.py (静态校验 + 5-bar smoke)
+            4. `/auto-factor-replicate:backtest` 跑 Phase A 因子值 → `rounds/r1/factors/`
+            5. `/auto-factor-replicate:align` 对照报告锚点 (IC / 分层 / 多空) 做差距审查
+            6. 全部 hard gate 通过后 `/auto-factor-replicate:standard` 入库
 
             ## 约束
             - factor.py 只能 `from quant_core.factor import ...` (P0)
@@ -368,7 +368,7 @@ def _build_prompt(meta: dict, *, classification: str, slug: str, rationale: str)
 
             ## 流程 (硬约束)
             1. **粗读 PDF** → 摘出因子定义 + 上层策略规则
-            2. `/auto-factor:factor` 主线先把核心因子复现到 standard 包
+            2. `/auto-factor-replicate:factor` 主线先把核心因子复现到 standard 包
             3. `/auto-strategy:strategy` 在复现好的 factor 之上构建策略
             4. align 时分别对齐: 因子锚点 (IC/分层) + 策略锚点 (净值/回撤)
             5. 两侧都通过门控后再依次 standard 入库

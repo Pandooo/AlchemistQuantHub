@@ -1,6 +1,6 @@
 ---
 name: backtest
-description: 因子回测工具。因子值硬任务 (FactorRunner 跑 factor.py 所有 Factor 类 → rounds/r{N}/factors/). 触发词：/auto-factor:backtest、回测、跑因子
+description: 因子回测工具。因子值硬任务 (FactorRunner 跑 factor.py 所有 Factor 类 → rounds/r{N}/factors/). 触发词：/auto-factor-replicate:backtest、回测、跑因子
 argument-hint: [factor_name] [--round rN]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 phase: 3
@@ -9,13 +9,13 @@ depends-on:
 produces:
   - "factor/research/{user}/{name}/rounds/r{N}/factors/{FACTOR_CODE}/   ← 硬产物"
   - "factor/research/{user}/{name}/rounds/r{N}/BACKTEST_REPORT.md   ← round 顶层汇总"
-next: /auto-factor:align 或 /auto-factor:standard
+next: /auto-factor-replicate:align 或 /auto-factor-replicate:standard
 skip-allowed: false
 ---
 
-# /auto-factor:backtest — 回测执行 (Phase 3)
+# /auto-factor-replicate:backtest — 回测执行 (Phase 3)
 
-> **流程位置**: Phase 3 — 上一步: `/auto-factor:construct` | 下一步: 条件路由 (§4)
+> **流程位置**: Phase 3 — 上一步: `/auto-factor-replicate:construct` | 下一步: 条件路由 (§4)
 > **交互模式**: 自动流水线, 仅在 ASK 触发点中断.
 
 > **因子值计算 (硬任务)** — `FactorRunner.run()` 跑 factor.py 所有 Factor 类 (主 + 子 + matrix 衍生), 输出 score / ic / groups / 8 字段产物. 每个 Factor 一个隔离目录.
@@ -211,8 +211,8 @@ result = runner.run(
    - `SPEC.8` 中间锚点 vs 实际 factor_quick_check 数值
    - 偏差汇总 → align(full) 时使用
 §4 下一步
-   - 差距 → /auto-factor:align(full)
-   - 可接受 → /auto-factor:standard
+   - 差距 → /auto-factor-replicate:align(full)
+   - 可接受 → /auto-factor-replicate:standard
 ```
 
 ---

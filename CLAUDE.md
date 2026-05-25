@@ -104,15 +104,24 @@
 |---------|------|
 | "查一下有没有 XX 数据 / 数据可用性盘点" | **`auto-data-ops` subagent (Task A)** → 返回 L3/L2/L1 HIT/MISS 清单 → 主 agent AskUserQuestion |
 | "拉一下 XX 数据 / 接入新数据源" | **`auto-data-ops` subagent (Task B)** 或 `auto-data` plugin → `agent/skills/data/<source>/` 接入 → `matrix-build` → `align` + `dq` |
-| "我想研究 XX 因子" | `auto-factor` plugin → `factor-spec` (写 SPEC) → `factor-construct` → `factor-backtest` (含业务嗅探) → `factor-align` (有研报时) → `factor-standard` |
-| "把这个因子加进库 / 标准化" | `auto-factor` → `factor-standard` (research → standard, 必经 backtest 无 SUSPECT + align hard gate) |
-| "复现某篇论文/研报" | `auto-factor` → spec → construct → backtest → align → experience; `auto-strategy` → spec → construct → backtest → align → experience |
+| "我想研究 XX 因子 / 复现 XX 因子" | `auto-factor-replicate` private plugin → `factor-spec` (写 SPEC) → `factor-construct` → `factor-backtest` (含业务嗅探) → `factor-align` (有研报时) → `factor-standard` |
+| "把这个因子加进库 / 标准化" | `auto-factor-replicate` → `factor-standard` (research → standard, 必经 backtest 无 SUSPECT + align hard gate) |
+| "复现某篇论文/研报" | `auto-factor-replicate` → spec → construct → backtest → align → experience; `auto-strategy` → spec → construct → backtest → align → experience |
 | "回测一个策略" | `auto-strategy` plugin → `strategy / construct / backtest / align / standard / experience` (主线 4 步 + align 条件 + experience 旁路) |
 | "审计 / 跑脚手架" | `auto-scaffold` |
 | "管文献 / 找参考" | `auto-literature` |
 | "上云跑 GPU" | `auto-compute` (featurize) |
 
 > **跨 plugin 不直接调用** — 由用户指令路由层决定; plugin 只编排, 不写业务逻辑 (业务逻辑在 skill 内)。
+
+### Plugin 分层 (common / private)
+
+`agent/plugins/*/marketplace.json` 的 `tier` 是分层事实源:
+
+- **common plugin**: 提供公共 AI 能力, 例如数据运维、脚手架治理、文献池、Web、云计算
+- **private plugin**: 提供一套研究范式, 例如 `auto-factor-replicate`; 研究过程可开放, 但最终必须落 standard 产物
+- **private 约束**: 输入只能是 `.data/matrix` / `.data/cache` / standard 产物; 输出必须包含 `factor.standard` / `strategy.standard` / `model.standard`; 必须有 `standard` skill; plugin 只能单向依赖 `quant_core`
+- **兼容别名**: `auto-factor` 是旧入口 alias, 新事实源为 `auto-factor-replicate`
 
 ### 三步飞轮自检
 

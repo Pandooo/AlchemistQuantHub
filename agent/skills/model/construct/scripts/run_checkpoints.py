@@ -142,7 +142,7 @@ def _cp1_check_factor_deps(cls) -> tuple[bool, list[str]]:
         except KeyError:
             errs.append(
                 f"factor_code={dep.factor_code!r} version={dep.factor_version!r} "
-                f"在 FactorRegistry 中未找到 — 需先 /auto-factor:standard 入库或换 factor_code"
+                f"在 FactorRegistry 中未找到 — 需先 /auto-factor-replicate:standard 入库或换 factor_code"
             )
     return not errs, errs
 

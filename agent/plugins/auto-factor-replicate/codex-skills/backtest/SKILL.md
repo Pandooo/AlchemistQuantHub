@@ -1,9 +1,9 @@
 ---
 name: backtest
-description: "因子回测工具。因子值硬任务 (FactorRunner 跑 factor.py 所有 Factor 类 → rounds/r{N}/factors/). 触发词：/auto-factor:backtest、回测、跑因子"
+description: "因子回测工具。因子值硬任务 (FactorRunner 跑 factor.py 所有 Factor 类 → rounds/r{N}/factors/). 触发词：/auto-factor-replicate:backtest、回测、跑因子"
 ---
 
-# auto-factor:backtest
+# auto-factor-replicate:backtest
 
 这是 Codex 插件注册用的轻量 wrapper。AQH 的 skill 事实源仍在项目内 canonical 路径, 不要在本目录维护第二套业务逻辑。
 

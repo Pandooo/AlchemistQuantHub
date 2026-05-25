@@ -1,5 +1,5 @@
 /**
- * ResearchProgress — auto-factor / auto-strategy 主线 + 旁路 8 阶段进度的可视化卡片.
+ * ResearchProgress — auto-factor-replicate / auto-strategy 主线 + 旁路 8 阶段进度的可视化卡片.
  *
  * 用 antd Steps (无交互, 纯展示) 替代命令行原有的 ASCII 表格.
  * 取数: GET {apiPrefix}/research-progress/{itemName} → 优先读 research/catalog.yaml (派生索引)
@@ -88,7 +88,7 @@ function statusZh(raw: string | undefined): string {
 }
 
 const REBUILD_HINT: Record<Props['apiPrefix'], string> = {
-  '/factor': 'agent/plugins/auto-factor/skills/factor/scripts/rebuild_catalog.py',
+  '/factor': 'agent/plugins/auto-factor-replicate/scripts/rebuild_catalog.py',
   '/strategy': 'agent/plugins/auto-strategy/skills/strategy/scripts/rebuild_catalog.py',
 };
 

@@ -38,6 +38,15 @@ factor/
 3. 关注点不同: research 关注"能不能用", standard 关注"标签和质量"
 4. agent 角色不同: research 主观参与, standard 客观执行
 
+## Private Plugin 边界
+
+因子研究过程不再由平台强行标准化。`auto-factor-replicate` 只是一个 private plugin, 负责“因子复现”这一套研究范式；未来可以并存其他因子研究 plugin。平台层只约束:
+
+- 输入只能来自 `.data/matrix` / `.data/cache` / 已入库 standard 产物
+- 中间过程必须能被 `factor/research/catalog.yaml` 发现
+- 最终入库必须走 `standard` skill, 落 `factor/standard/`、`data/pipeline/sources/factor_standard/` 与 `.data/cache/factor/`
+- plugin 只能单向依赖 `quant_core`, 禁止 `quant_core` 反向依赖任意 plugin
+
 ## 三步飞轮 (forward / align / backward)
 
 | 步骤 | research 层 | standard 层 |
@@ -144,7 +153,8 @@ class MyFactor(BaseFactor):
 ├── ic.parquet              IC 时序
 ├── groups.parquet          分组净值
 ├── meta.md                 lineage + 指标
-└── _registry.json          cache 边界 (init_start/init_end/last_date)
+├── _registry.json          cache 边界 (init_start/init_end/last_date)
+└── artifacts/              模型类因子可选: checkpoints / plans / logs / status
 ```
 
 cache 路径与 standard 路径对齐 (都是 2 层 `<style>/<factor_name>/`)。
@@ -171,6 +181,7 @@ registry.yaml (管线配置, 派生 schedule/indicators/matrix_inputs; cache 路
 3. **standard 入库前必须**: MANIFEST 完整; `research_replication` 需通过 align, `self_built` 需通过 backtest gate, `matrix_derived` 需确认 matrix 字段就绪
 4. **入 standard 即自动写 cache**: 管线读 registry → 跑 FactorRunner → 落 `.data/cache/factor/<style>/<factor_name>/`
 5. **catalog.yaml 是唯一注册源**: registry.yaml 从 catalog 派生, 不独立维护身份字段; cache 路径不进 registry
+6. **复杂模型因子先规划后更新**: `model_update_policy` 因子由 `ModelUpdatePlanner` 判断直接推理 / 需要训练 / 阻塞, 不允许 standard update 隐式冷启动训练
 
 ## 禁忌
 

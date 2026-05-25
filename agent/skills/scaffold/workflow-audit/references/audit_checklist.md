@@ -1,4 +1,4 @@
-# Plugin-Audit 14 维度审计清单
+# Workflow-Audit 14 维度审计清单
 
 > agent 逐维度执行, 每维度按 检查项 → 判据 → 信息源 顺序操作.
 > 判据等级: **PASS** (合格) / **WARN** (可接受但需改进) / **FAIL** (阻塞性缺陷).
@@ -58,7 +58,7 @@
 - 读: `quant_core/` 各子模块 `__init__.py`
 - 读: 目标 plugin 每个 skill 的 SKILL.md (§0 / §2 通常声明 quant_core 依赖)
 - 查: `grep -rn "quant_core\." agent/skills/<domain>/*/scripts/`
-- 比: 基线 plugin (auto-factor) 的 quant_core 联动矩阵
+- 比: 基线 plugin (auto-factor-replicate) 的 quant_core 联动矩阵
 
 ### 典型发现 (参考)
 - auto-model: `quant_core.scorer.{LinearScorer/TreeScorer/...}` 全未调用; `quant_core.search.runner.SearchRunner` 已存在但未联动; `quant_core.experience.*` 三阶段全未接; `quant_core.strategy.RQAlphaPlusRunner` 未接 model.score
@@ -98,7 +98,7 @@
 
 ### 检查项
 - [ ] 统计目标 plugin 每个 skill 的: scripts 数量 / templates 数量 / references 数量 / SKILL.md 行数
-- [ ] 统计基线 plugin (auto-factor) 对应功能 skill 的同类数据
+- [ ] 统计基线 plugin (auto-factor-replicate) 对应功能 skill 的同类数据
 - [ ] 计算覆盖率 = 目标 / 基线 (同类 skill 对比)
 - [ ] 对覆盖率 < 30% 的 skill 标注 FAIL; 30%-70% 标注 WARN
 - [ ] 列出具体缺失清单: 哪些 skill 应有但没有的 scripts / templates / references
@@ -270,7 +270,7 @@
 
 ### 典型发现 (参考)
 - auto-model construct: 零 CheckPoint, quant_core.model.templates.render_default_template 存在但 CP0/1/2 全缺
-- auto-factor construct: CP0 (validate_factor AST) + CP1 (make_loader dry-load) + CP2 (execute_factor 5-bar smoke) + run_checkpoints.py
+- auto-factor-replicate construct: CP0 (validate_factor AST) + CP1 (make_loader dry-load) + CP2 (execute_factor 5-bar smoke) + run_checkpoints.py
 
 ---
 
@@ -293,7 +293,7 @@
 ### 信息源
 - 读: standard skill SKILL.md + scripts/
 - 查: `grep -rn "catalog\|registry\|cache\|pipeline" agent/skills/<domain>/standard/`
-- 比: auto-factor standard: catalog.yaml + registry.yaml + FactorStandardPipeline + cache 第三层
+- 比: auto-factor-replicate standard: catalog.yaml + registry.yaml + FactorStandardPipeline + cache 第三层
 
 ### 典型发现 (参考)
 - auto-model: 仅事实源, 3 派生层 (catalog/registry/cache) 全空; ModelRegistry 无 rebuild_catalog; 缺 ModelStandardPipeline
@@ -347,7 +347,7 @@
 
 ### 检查项
 - [ ] 统计目标 plugin 总量: skills / scripts / templates / references / SKILL.md 总行数
-- [ ] 统计基线 plugin (auto-factor) 同类总量
+- [ ] 统计基线 plugin (auto-factor-replicate) 同类总量
 - [ ] 计算覆盖率百分比: 总量 / 基线总量
 - [ ] 逐 skill 对比 (按功能映射): 如 model.spec vs factor.spec, model.evaluate vs factor.backtest
 - [ ] 标注成熟度等级: Alpha (<20%) / Beta (20%-60%) / RC (60%-90%) / GA (>90%)
@@ -361,7 +361,7 @@
 
 ### 信息源
 - 同 D3 的文件统计
-- 比: auto-factor 基线数据 (7 skills, 34 scripts, 10 templates, 6 references)
+- 比: auto-factor-replicate 基线数据 (7 skills, 34 scripts, 10 templates, 6 references)
 
 ---
 

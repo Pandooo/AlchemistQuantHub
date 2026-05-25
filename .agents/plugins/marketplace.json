@@ -14,7 +14,16 @@
         "installation": "AVAILABLE",
         "authentication": "ON_INSTALL"
       },
-      "category": "Productivity"
+      "category": "Productivity",
+      "tier": "common",
+      "research_domain": null,
+      "workflow_kind": "platform_ops",
+      "web_monitor": {
+        "domain": "compute",
+        "menu": "云计算",
+        "route_id": "compute.plugin.auto-compute",
+        "status": "registered"
+      }
     },
     {
       "name": "auto-data",
@@ -26,7 +35,16 @@
         "installation": "AVAILABLE",
         "authentication": "ON_INSTALL"
       },
-      "category": "Productivity"
+      "category": "Productivity",
+      "tier": "common",
+      "research_domain": null,
+      "workflow_kind": "platform_ops",
+      "web_monitor": {
+        "domain": "data",
+        "menu": "数据运维",
+        "route_id": "data.plugin.auto-data",
+        "status": "registered"
+      }
     },
     {
       "name": "auto-factor",
@@ -38,7 +56,38 @@
         "installation": "AVAILABLE",
         "authentication": "ON_INSTALL"
       },
-      "category": "Productivity"
+      "category": "Productivity",
+      "tier": "private",
+      "alias_for": "auto-factor-replicate",
+      "research_domain": "factor",
+      "workflow_kind": "compat_alias",
+      "web_monitor": {
+        "domain": "factor",
+        "menu": "研究插件",
+        "route_id": "factor.plugin.auto-factor",
+        "status": "alias"
+      }
+    },
+    {
+      "name": "auto-factor-replicate",
+      "source": {
+        "source": "local",
+        "path": "./agent/plugins/auto-factor-replicate"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity",
+      "tier": "private",
+      "research_domain": "factor",
+      "workflow_kind": "replication",
+      "web_monitor": {
+        "domain": "factor",
+        "menu": "研究插件",
+        "route_id": "factor.plugin.auto-factor-replicate",
+        "status": "registered"
+      }
     },
     {
       "name": "auto-literature",
@@ -50,7 +99,16 @@
         "installation": "AVAILABLE",
         "authentication": "ON_INSTALL"
       },
-      "category": "Productivity"
+      "category": "Productivity",
+      "tier": "common",
+      "research_domain": null,
+      "workflow_kind": "platform_ops",
+      "web_monitor": {
+        "domain": "literature",
+        "menu": "文献池",
+        "route_id": "literature.plugin.auto-literature",
+        "status": "registered"
+      }
     },
     {
       "name": "auto-model",
@@ -62,7 +120,16 @@
         "installation": "AVAILABLE",
         "authentication": "ON_INSTALL"
       },
-      "category": "Productivity"
+      "category": "Productivity",
+      "tier": "private",
+      "research_domain": "model",
+      "workflow_kind": "factor_combo",
+      "web_monitor": {
+        "domain": "model",
+        "menu": "研究插件",
+        "route_id": "model.plugin.auto-model",
+        "status": "registered"
+      }
     },
     {
       "name": "auto-scaffold",
@@ -74,7 +141,16 @@
         "installation": "AVAILABLE",
         "authentication": "ON_INSTALL"
       },
-      "category": "Productivity"
+      "category": "Productivity",
+      "tier": "common",
+      "research_domain": null,
+      "workflow_kind": "platform_governance",
+      "web_monitor": {
+        "domain": "ops",
+        "menu": "治理工具",
+        "route_id": "ops.plugin.auto-scaffold",
+        "status": "registered"
+      }
     },
     {
       "name": "auto-strategy",
@@ -86,7 +162,16 @@
         "installation": "AVAILABLE",
         "authentication": "ON_INSTALL"
       },
-      "category": "Productivity"
+      "category": "Productivity",
+      "tier": "private",
+      "research_domain": "strategy",
+      "workflow_kind": "replication",
+      "web_monitor": {
+        "domain": "strategy",
+        "menu": "研究插件",
+        "route_id": "strategy.plugin.auto-strategy",
+        "status": "registered"
+      }
     },
     {
       "name": "auto-web",
@@ -98,7 +183,16 @@
         "installation": "AVAILABLE",
         "authentication": "ON_INSTALL"
       },
-      "category": "Productivity"
+      "category": "Productivity",
+      "tier": "common",
+      "research_domain": null,
+      "workflow_kind": "platform_ops",
+      "web_monitor": {
+        "domain": "platform",
+        "menu": "Web 产品",
+        "route_id": "platform.plugin.auto-web",
+        "status": "registered"
+      }
     }
   ]
 }

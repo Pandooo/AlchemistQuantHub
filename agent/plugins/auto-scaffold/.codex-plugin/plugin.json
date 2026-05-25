@@ -1,7 +1,7 @@
 {
   "name": "auto-scaffold",
-  "version": "1.1.0",
-  "description": "全局脚手架治理插件 — 3 skill (audit/plugin-audit/evolve). 新建对象 (skill/plugin/factor/strategy/quant_core 子模块) 由开发者手工编写 + bin/sync_agent_context.py 派生注册; audit 七项健康检查 (P11/SKILL.md/marketplace/池索引/matrix/standard/cache 孤儿), plugin-audit 14 维度插件工作流审计, evolve 派生索引重建 + 孤儿归档 + 经验沉淀.",
+  "version": "1.2.0",
+  "description": "全局脚手架治理插件 — plugin-build / audit / plugin-contract-audit / workflow-audit / evolve. 支持 common/private plugin 构建、契约审计、工作流语义审计与治理后处置.",
   "author": {
     "name": "panyue"
   },
@@ -10,12 +10,14 @@
     "aqh",
     "quant",
     "agent",
+    "common",
+    "platform",
     "auto-scaffold"
   ],
   "interface": {
     "displayName": "AQH Auto Scaffold",
-    "shortDescription": "全局脚手架治理插件 — 3 skill (audit/plugin-audit/evolve). 新建对象 (skill/plugin/factor/strategy/quant_core 子模块) 由开发者手工编写 + bin/sync_",
-    "longDescription": "全局脚手架治理插件 — 3 skill (audit/plugin-audit/evolve). 新建对象 (skill/plugin/factor/strategy/quant_core 子模块) 由开发者手工编写 + bin/sync_agent_context.py 派生注册; audit 七项健康检查 (P11/SKILL.md/marketplace/池索引/matrix/standard/cache 孤儿), plugin-audit 14 维度插件工作流审计, evolve 派生索引重建 + 孤儿归档 + 经验沉淀.\n\nCodex 使用本 manifest 发现 AQH 插件; Claude 继续使用同目录 marketplace.json 与 commands/ 入口。",
+    "shortDescription": "全局脚手架治理插件 — plugin-build / audit / plugin-contract-audit / workflow-audit / evolve. 支持 common/private plugin 构建、契约审计、工作流",
+    "longDescription": "全局脚手架治理插件 — plugin-build / audit / plugin-contract-audit / workflow-audit / evolve. 支持 common/private plugin 构建、契约审计、工作流语义审计与治理后处置.\n\nCodex 使用本 manifest 发现 AQH 插件; Claude 继续使用同目录 marketplace.json 与 commands/ 入口。",
     "developerName": "panyue",
     "category": "Productivity",
     "capabilities": [
@@ -25,9 +27,32 @@
     ],
     "defaultPrompt": [
       "运行全局治理审计",
-      "新建一个 AQH skill 脚手架"
+      "新建一个 common/private plugin 脚手架",
+      "审计一个 private plugin 的契约"
     ],
     "brandColor": "#0F766E"
   },
-  "skills": "./codex-skills/"
+  "skills": "./codex-skills/",
+  "tier": "common",
+  "research_domain": null,
+  "workflow_kind": "platform_governance",
+  "input_contracts": [
+    "agent.plugin",
+    "agent.skill",
+    "platform.index"
+  ],
+  "output_contracts": [
+    "agent.plugin",
+    "agent.skill",
+    "platform.audit_report",
+    "platform.index"
+  ],
+  "required_skills": [],
+  "research_catalog": null,
+  "web_monitor": {
+    "domain": "ops",
+    "menu": "治理工具",
+    "route_id": "ops.plugin.auto-scaffold",
+    "status": "registered"
+  }
 }

@@ -339,3 +339,21 @@ def plan_model_update(
         model_year_aliases=aliases,
         warnings=warnings,
     )
+
+
+class ModelUpdatePlanner:
+    """Thin object wrapper for callers that prefer a planner instance."""
+
+    def __init__(self, *, factor_code: str, entry: Mapping[str, Any], cache_dir: str | Path):
+        self.factor_code = factor_code
+        self.entry = entry
+        self.cache_dir = cache_dir
+
+    def plan(self, *, start: str, end: str) -> ModelUpdatePlan | None:
+        return plan_model_update(
+            factor_code=self.factor_code,
+            entry=self.entry,
+            cache_dir=self.cache_dir,
+            start=start,
+            end=end,
+        )

@@ -88,7 +88,7 @@ tr:hover td{background:rgba(88,166,255,.02)}
 <div class="ctn">
 
 <h1>Auto-Model Pipeline 全流程地图 + 差距审计</h1>
-<p class="sub">v0 · 与 auto-factor (v2) 工作流对比, 标注实施现状 / 与 quant_core 联动缺失 / 提示增强清单</p>
+<p class="sub">v0 · 与 auto-factor-replicate (v2) 工作流对比, 标注实施现状 / 与 quant_core 联动缺失 / 提示增强清单</p>
 
 <div class="sts">
   <div class="sta"><div class="sn" style="color:var(--ac)">7</div><div class="sl">Skills</div><div class="sx">vs factor 7 同 ✓</div></div>
@@ -126,7 +126,7 @@ tr:hover td{background:rgba(88,166,255,.02)}
   <div class="li" style="opacity:.6"><div class="ld" style="background:var(--dim)"></div> 仅文档 / 脚本尚未实现</div>
 </div>
 
-<div class="al ai"><strong>对比 auto-factor 主线</strong>: factor 没有独立 TRAIN 阶段 (因子按 SPEC 配置确定参数, 无搜索); model 多了 TRAIN 一段是 model 域独有 (参数空间搜索 + scorer fit). 反过来 model 当前**少**了 ops 旁路由 — 算子库 model 域不直接维护, 复用 factor 域 ops 即可.</div>
+<div class="al ai"><strong>对比 auto-factor-replicate 主线</strong>: factor 没有独立 TRAIN 阶段 (因子按 SPEC 配置确定参数, 无搜索); model 多了 TRAIN 一段是 model 域独有 (参数空间搜索 + scorer fit). 反过来 model 当前**少**了 ops 旁路由 — 算子库 model 域不直接维护, 复用 factor 域 ops 即可.</div>
 <div class="al aw"><strong>状态</strong>: 主线 4 步 (SPEC/CONSTRUCT/TRAIN/EVALUATE) 与对应 SKILL.md 文档齐, 但仅 TRAIN + EVALUATE 有可执行脚本; SPEC/CONSTRUCT/ALIGN/STANDARD/EXP 仍处"文档定义 + 脚本待补"状态.</div>
 
 <!-- ========== SPEC ========== -->
@@ -136,9 +136,9 @@ tr:hover td{background:rgba(88,166,255,.02)}
 
 <div class="al ai"><strong>职责</strong>: 苏格拉底对话, model 想法/研报 &rarr; SPEC.md. header 8 字段 + factor_dependencies + <strong>业务语义 4 字段</strong>(model 域独有 FAIL 强制) 与 BaseModel 强对齐.</div>
 
-<h3>现状 vs auto-factor</h3>
+<h3>现状 vs auto-factor-replicate</h3>
 <table>
-<tr><th>对比项</th><th>auto-factor</th><th>auto-model 现状</th><th>差距</th></tr>
+<tr><th>对比项</th><th>auto-factor-replicate</th><th>auto-model 现状</th><th>差距</th></tr>
 <tr><td>SKILL.md 文档</td><td>3000+ 行 (§0-§4 完整)</td><td>~80 行</td><td class="partial">骨架够但缺苏格拉底 4 字段引导样例 / 因子集相关性追问 / ASK 触发点清单</td></tr>
 <tr><td>validate_spec 类脚本</td><td>validate_spec.py + post_spec_check.py 8 类深度回检</td><td><span class="miss">缺</span></td><td class="miss">FATAL — 无任何 SPEC 静态校验, 全靠 agent 自查</td></tr>
 <tr><td>SPEC 模板</td><td>6 个 (spec_header / source_block / multi_factor / matrix_derived / data_source_switch / formula_table)</td><td><span class="miss">0 (BaseModel 8 字段 + 业务语义 + factor_dependencies 模板均未提供)</span></td><td class="miss">FATAL — agent 每次写 SPEC 没参考</td></tr>
@@ -165,9 +165,9 @@ tr:hover td{background:rgba(88,166,255,.02)}
 
 <div class="al ai"><strong>职责</strong>: SPEC &rarr; model.py 骨架 (走 render_default_template) + CheckPoint 协议 + rounds/r{N}/ 创建.</div>
 
-<h3>现状 vs auto-factor</h3>
+<h3>现状 vs auto-factor-replicate</h3>
 <table>
-<tr><th>对比项</th><th>auto-factor</th><th>auto-model 现状</th><th>差距</th></tr>
+<tr><th>对比项</th><th>auto-factor-replicate</th><th>auto-model 现状</th><th>差距</th></tr>
 <tr><td>scaffold 脚本</td><td>scaffold.py 渲染 factor.py</td><td><span class="miss">未脚本化</span> — quant_core.model.templates.render_default_template 已存在, agent 手动调</td><td class="partial">底层有, skill 入口缺</td></tr>
 <tr><td>CheckPoint 协议</td><td><strong>CP0 (AST) / CP1 (dry-load) / CP2 (5-bar smoke)</strong> + run_checkpoints.py</td><td><span class="miss">完全缺失</span></td><td class="miss">FATAL — 构建后无任何冒烟检查, 容易脏 model.py 流到 train</td></tr>
 <tr><td>round 管理</td><td>round_manager.py 创建 r{N}/ + _metadata.json</td><td><span class="partial">手动 mkdir, 无 round_manager 联动 (factor 已有, 应复用)</span></td><td class="partial">应直接调 <code>quant_core.utils.round_manager</code></td></tr>
@@ -191,7 +191,7 @@ tr:hover td{background:rgba(88,166,255,.02)}
 
 <div class="al ao"><strong>状态</strong>: 已有可执行脚本 <code>train/scripts/run_train.py</code> + <code>example_space.yaml</code>. 端到端: load_model_class → GridSearch.iterate → 每点算 score → ic_score → 选 best → 回写 hyperparameters.</div>
 
-<h3>现状 vs auto-factor</h3>
+<h3>现状 vs auto-factor-replicate</h3>
 <div class="al aw">factor 域**无独立 TRAIN 阶段** (因子按 SPEC 确定参数无搜索空间), 此处对比 quant_core.search + scorer 联动质量.</div>
 
 <table>
@@ -233,9 +233,9 @@ tr:hover td{background:rgba(88,166,255,.02)}
 
 <div class="al ao"><strong>状态</strong>: 已有可执行脚本 <code>evaluate/scripts/run_evaluate.py</code>. 端到端: ModelRunner.run() → ic_score + peer_delta_ic_top3 + coverage → EVAL_REPORT.md + eval_metrics.json.</div>
 
-<h3>现状 vs auto-factor backtest</h3>
+<h3>现状 vs auto-factor-replicate backtest</h3>
 <table>
-<tr><th>对比项</th><th>auto-factor backtest</th><th>auto-model evaluate</th><th>差距</th></tr>
+<tr><th>对比项</th><th>auto-factor-replicate backtest</th><th>auto-model evaluate</th><th>差距</th></tr>
 <tr><td>Phase A 因子值</td><td>FactorRunner.run_many() 拓扑排序</td><td>ModelRunner._materialize_factors 单 model 多 factor</td><td class="has">联动 FactorRegistry + FactorRunner ✓</td></tr>
 <tr><td>归一化 _normalize</td><td>(无, factor 直接出值)</td><td><span class="miss">inline 写 zscore / rank / raw</span></td><td class="miss"><strong>应调 quant_core.scorer.transform</strong> (若不存在则**应建**, 这是缺失模块)</td></tr>
 <tr><td>predict / score</td><td>(无)</td><td>走 model.predict ✓</td><td class="has">P1 落点正确</td></tr>
@@ -268,9 +268,9 @@ tr:hover td{background:rgba(88,166,255,.02)}
 
 <div class="al ad"><strong>触发</strong>: model SPEC §4.3 含 peer_delta_ic_top3 期望. 几乎所有 model 都触发 (与 factor 仅 research_replication 触发不同).</div>
 
-<h3>现状 vs auto-factor align</h3>
+<h3>现状 vs auto-factor-replicate align</h3>
 <table>
-<tr><th>对比项</th><th>auto-factor</th><th>auto-model</th><th>差距</th></tr>
+<tr><th>对比项</th><th>auto-factor-replicate</th><th>auto-model</th><th>差距</th></tr>
 <tr><td>spec_diff 锚点对账</td><td>spec_diff.py 读 quick_check.json 比对 §4 锚点, 缺产物 exit(2) 不 fallback</td><td><span class="miss">缺</span></td><td class="miss">FATAL — align skill 文档定义了 hard gate 但无对账脚本; agent 手动比对易错</td></tr>
 <tr><td>5 类对齐脚本</td><td>spec_diff / check_spec_params / check_impl_details / check_fitting_behavior / formula_diff</td><td><span class="miss">0</span></td><td class="miss">应有: model_spec_diff / check_factor_dependencies (version/standard 状态/cache 在不在) / check_train_eval_split / check_hyperparameters_writeback / check_peer_delta_threshold</td></tr>
 <tr><td>per-anchor 审计卡片</td><td>6 字段卡片 + [DATA]/[EXPLICIT]/[IMPLICIT]/[CODE] 归因</td><td><span class="miss">缺</span></td><td class="miss">peer_delta_ic_top3 各 horizon 偏差归因模板</td></tr>
@@ -287,9 +287,9 @@ tr:hover td{background:rgba(88,166,255,.02)}
 
 <div class="al ad"><strong>状态</strong>: SKILL.md 描述了 10 步原子事务 (类比 factor standardize), 但<strong>无任何脚本</strong>. 当前 model/standard/ 空, catalog.yaml 空骨架.</div>
 
-<h3>现状 vs auto-factor standard</h3>
+<h3>现状 vs auto-factor-replicate standard</h3>
 <table>
-<tr><th>对比项</th><th>auto-factor</th><th>auto-model</th><th>差距</th></tr>
+<tr><th>对比项</th><th>auto-factor-replicate</th><th>auto-model</th><th>差距</th></tr>
 <tr><td>standardize.py 主入口</td><td>10 步原子事务</td><td><span class="miss">完全缺失</span></td><td class="miss">FATAL — model 无法入库, plugin 不可闭环</td></tr>
 <tr><td>verify_standard.py 契约</td><td>9 项 (含 cache 路径一致性)</td><td><span class="miss">缺</span></td><td class="miss">需 model 版 9 项: factor_dependencies 全 standard / hyperparameters 完整 / MANIFEST schema / cache 落点 / etc.</td></tr>
 <tr><td>build_catalog.py</td><td>FactorRegistry.rebuild_catalog()</td><td><span class="miss">ModelRegistry 无 rebuild_catalog 方法</span></td><td class="miss">应仿 factor 实现 + 派生 catalog.yaml</td></tr>
@@ -307,9 +307,9 @@ tr:hover td{background:rgba(88,166,255,.02)}
 
 <div class="al ai"><strong>P9 飞轮</strong>: factor 域已成熟 (quant_core.experience.ExperienceRetriever 在 spec/construct/align 三阶段贯穿). model 域**完全未接入**.</div>
 
-<h3>现状 vs auto-factor experience</h3>
+<h3>现状 vs auto-factor-replicate experience</h3>
 <table>
-<tr><th>对比项</th><th>auto-factor</th><th>auto-model</th><th>差距</th></tr>
+<tr><th>对比项</th><th>auto-factor-replicate</th><th>auto-model</th><th>差距</th></tr>
 <tr><td>quant_core.experience 复用</td><td>核心 (ExperienceStore / Retriever / CitationLogger)</td><td><span class="miss">未调</span></td><td class="miss">无须新建, domain="model" 直接复用即可</td></tr>
 <tr><td>add 流程 6 步</td><td>bootstrap → 收证据 → factors/版本笔记 → entries → SUMMARY → events</td><td><span class="miss">SKILL.md 提到但无脚本</span></td><td class="miss">应仿 factor 抄一套, 改 .data/experience/factor/ → /model/</td></tr>
 <tr><td>读+写闭环</td><td>spec §1.4 / construct §4.5 / align §6 三阶段读经验</td><td><span class="miss">3 阶段全未接</span></td><td class="miss">主线 skill SKILL.md 加 §X.X 经验检索引导段</td></tr>
@@ -355,7 +355,7 @@ tr:hover td{background:rgba(88,166,255,.02)}
 
 <!-- ============== AUDIT 主大 section ============== -->
 <div class="audit-section">
-<h2>⚠ 与 auto-factor 工作流差距 — 综合审计</h2>
+<h2>⚠ 与 auto-factor-replicate 工作流差距 — 综合审计</h2>
 
 <h3>① 脚本严重缺失 (2/34 = 6%)</h3>
 <table>
@@ -503,7 +503,7 @@ tr:hover td{background:rgba(88,166,255,.02)}
 <li><strong>model rolling train</strong> — 滚动训练 (训练窗滑动) 自动化</li>
 <li><strong>多 scorer 支持</strong> — TreeScorer / NNScorer / CombineScorer 真实接入 (当前 LinearScorer 也未接)</li>
 <li><strong>ModelStandardPipeline + cache 第三层</strong> — model.score 作为 strategy 消费的稳定输入</li>
-<li><strong>auto-model 总控 orchestrator</strong> — 类似 /auto-factor:factor, 扫状态自动路由</li>
+<li><strong>auto-model 总控 orchestrator</strong> — 类似 /auto-factor-replicate:factor, 扫状态自动路由</li>
 <li><strong>model audit subagent</strong> — 仿 auto-data-ops 做 read-only model 库盘点</li>
 </ul>
 </div>

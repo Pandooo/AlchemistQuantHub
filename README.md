@@ -72,7 +72,7 @@ AlchemistQuantHub/
 ├── factor/             ② 因子两层 (research + standard)
 ├── strategy/           ③ 策略两层 (research + standard)
 ├── agent/              ④ Agent 编排层
-│   ├── plugins/        核心插件 (auto-data / auto-factor / auto-strategy / auto-model / auto-compute / auto-literature / auto-scaffold / auto-web)
+│   ├── plugins/        common + private 插件 (公共平台能力 + 私域研究范式)
 │   ├── skills/         skill 源码, 按 domain 分组 (data / factor / strategy / model / scaffold / shared / compute / web)
 │   ├── subagents/      专属 subagent (quant-spec-auditor / auto-data-ops)
 │   └── gateway/        scheduler + task_queue
@@ -92,6 +92,14 @@ AlchemistQuantHub/
 │   └── experience/     经验池 (每轮失败/成功记录)
 └── .platform/          平台级元数据 (迁移清单 / 全局索引)
 ```
+
+## Plugin 分层
+
+`agent/plugins/*/marketplace.json` 是 plugin 分层事实源:
+
+- **common plugin**: 公共 AI 能力, 如 `auto-data` / `auto-scaffold` / `auto-literature` / `auto-compute` / `auto-web`
+- **private plugin**: 研究范式插件, 如 `auto-factor-replicate` / `auto-strategy`; 过程开放, 但输入只能来自 `.data/matrix` / `.data/cache` / standard 产物, 输出必须收敛到 standard factor / strategy / model
+- **兼容 alias**: `auto-factor` 仅保留旧入口迁移提示, 新事实源为 `auto-factor-replicate`
 
 ## Agent 编排速查
 

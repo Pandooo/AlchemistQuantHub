@@ -163,7 +163,7 @@ def validate_round_gate(round_dir: Path, *, origin: str, allow_suspect: bool = F
         if not qc_path.exists():
             raise RuntimeError(f"{factor_dir.name}: 缺 factor_quick_check.json")
         if not leakage_path.exists():
-            raise RuntimeError(f"{factor_dir.name}: 缺 leakage_audit.json, 请先重跑/补跑 auto-factor:backtest")
+            raise RuntimeError(f"{factor_dir.name}: 缺 leakage_audit.json, 请先重跑/补跑 auto-factor-replicate:backtest")
         qc = json.loads(qc_path.read_text(encoding="utf-8"))
         checks = qc.get("checks") or {}
         if checks.get("leakage_audit_status") == "FAIL":
@@ -897,8 +897,8 @@ def _emit_standardize_report(factor_code: str, v_n: int, target: Path,
 ║   - 手动状态: python -m data.pipeline.sources.factor_standard.cli status {factor_code}
 ╠══════════════════════════════════════════════════════════════════════╣
 ║ 下一步路由 (旁路由, AskUser 引导):
-║   1. /auto-factor:experience — 沉淀本次研究经验
-║   2. /auto-factor:ops — 扫描可提取算子 (可选)
+║   1. /auto-factor-replicate:experience — 沉淀本次研究经验
+║   2. /auto-factor-replicate:ops — 扫描可提取算子 (可选)
 ╚══════════════════════════════════════════════════════════════════════╝
 """)
 
