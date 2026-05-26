@@ -2,8 +2,7 @@
 name: factor
 description: 因子复现流程总控。扫描所有因子状态、基于条件路由引导下一步操作。触发词：/auto-factor-replicate:factor、因子复现、因子流程、因子状态
 argument-hint: [factor_name]
-allowed-tools: [Read, Glob, Grep, Bash, AskUserQuestion]
-# ── 流程编排 (command 自身仅做路由, 实际产物由下游 skill 落) ──
+allowed-tools: [Read]
 phase: orchestrator
 depends-on: []
 produces:
@@ -15,7 +14,7 @@ skip-allowed: true  # 无新输入时本 command 仅做状态扫描
 
 # /auto-factor-replicate:factor — 因子复现流程总控
 
-## §1 用途与执行模式
+`auto-factor` 已降级为旧入口兼容别名。新的因子复现私域插件事实源是 `/auto-factor-replicate:factor`。
 
 扫描 `factor/research/` 下所有因子的流程状态，以仪表盘形式展示进度，并基于**条件路由**自动执行下一步：检测到下一步后直接调用对应 skill，不等待用户确认；每个 skill 执行完毕后自动重新扫描状态，继续路由，直到流程完成或遇到中断条件。
 

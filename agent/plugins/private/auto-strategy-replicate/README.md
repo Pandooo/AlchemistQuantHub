@@ -4,7 +4,7 @@
 
 auto-strategy-replicate 插件 — 详见 `commands/` 下的入口指令。
 
-## 结构
+## 迁移
 
 ```
 auto-strategy-replicate/
@@ -20,4 +20,4 @@ auto-strategy-replicate/
 
 ## 状态
 
-M0 骨架 — M2 完整实现。
+兼容期 alias。新增能力、审计和 Web 发现都应指向 `auto-factor-replicate`。
