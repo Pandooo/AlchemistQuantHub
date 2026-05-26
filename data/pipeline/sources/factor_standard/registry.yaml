@@ -122,7 +122,13 @@ factors:
   - groups
   matrix_inputs:
   - field: ricequant_cn_eq_stock_profitability_1d_return_on_equity_ttm
-    window: 253
+    window: 280
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_quote_1d_close_price
+    window: 1
     pit_anchor: null
     as_industry_dummy: false
     sparse_ffill: false

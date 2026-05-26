@@ -2,7 +2,7 @@
   "factor_code": "MOMENTUM_1M",
   "factor_name": "一个月动量",
   "category": "momentum",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "core_version": "1.0.0a3",
   "origin": "matrix_derived",
   "source_type": "physical_migration_from_cq",
@@ -13,5 +13,5 @@
     "gild_cn_eq_stock_quote_1d_close_price"
   ],
   "upstream_factor_codes": [],
-  "updated_at": "2026-05-13T11:26:43"
+  "updated_at": "2026-05-26T22:00:00"
 }
