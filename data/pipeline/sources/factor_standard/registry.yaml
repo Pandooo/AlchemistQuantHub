@@ -11,8 +11,8 @@ factors:
   - ic
   - groups
   matrix_inputs:
-  - field: ricequant_cn_eq_stock_profitability_1d_inc_net_profit_ttm
-    window: 1
+  - field: ricequant_cn_eq_stock_fin_is_pit_net_profit_ttm
+    window: 280
     pit_anchor: null
     as_industry_dummy: false
     sparse_ffill: false
@@ -261,6 +261,71 @@ factors:
   origin: matrix_derived
   category: momentum
   validation_status: null
+- factor_code: COMPOSITE_CSP
+  name: composite_csp
+  style: other
+  standard_path: factor/standard/other/composite_csp/v1
+  user: panyue
+  indicators:
+  - score
+  - ic
+  - groups
+  matrix_inputs:
+  - field: gild_cn_eq_stock_quote_1d_open_price
+    window: 850
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_quote_1d_high_price
+    window: 850
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_quote_1d_low_price
+    window: 850
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_quote_1d_close_price
+    window: 850
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_quote_1d_prev_close
+    window: 850
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_quote_1d_turnover_value
+    window: 850
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  - field: gild_cn_eq_stock_industry_zx1_firstindustrycode
+    window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: true
+    intraday_1min: false
+  - field: ricequant_cn_eq_stock_valuation_1d_a_share_market_val
+    window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
+  upstream_factor_codes: []
+  cache_inputs: []
+  incremental_ready: true
+  schedule: 0 21 * * *
+  origin: research_replication
+  category: other
+  validation_status: accepted_with_residual
 - factor_code: MOMENTUM_TURNOVER
   name: momentum_turnover
   style: other

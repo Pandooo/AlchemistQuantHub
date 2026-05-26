@@ -247,7 +247,7 @@ def load_phase_a_metrics(round_dir: Path, factor_code: str) -> dict[str, float] 
         metrics["ls_sharpe"] = float(summary["long_short_sharpe"])
     if "long_short_max_drawdown" in summary:
         metrics["max_dd_pct"] = float(summary["long_short_max_drawdown"]) * 100
-    if "long_annualized_excess" in summary:
+    if "long_annualized_excess" in summary and summary["long_annualized_excess"] is not None:
         metrics["long_excess_pct"] = float(summary["long_annualized_excess"]) * 100
     if not np.isfinite(metrics.get("long_excess_pct", np.nan)):
         gr_path = round_dir / "factors" / factor_code / "groups_21d_group_returns.parquet"
