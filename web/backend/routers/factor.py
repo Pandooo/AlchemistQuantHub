@@ -944,7 +944,16 @@ def _build_daily_backtest(score, adj_close, horizon: int, groups: int):
         group_parts.append(gdf)
 
     if not long_parts:
-        raise HTTPException(status_code=400, detail="无法从标准 score 构造日频组合收益")
+        valid_pct = score.notna().any(axis=1).mean() * 100
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"无法从标准 score 构造日频组合收益 — "
+                f"score 有效行占比 {valid_pct:.1f}%，"
+                f"共 {len(score_dates)} 个因子日期，"
+                f"需至少 {groups} 只股票有值才能分组"
+            ),
+        )
 
     def _merge_series(parts: list[pd.Series]) -> pd.Series:
         merged = pd.concat(parts).sort_index()
@@ -1040,6 +1049,17 @@ async def factor_backtest_report(
     score = _read_frame(cache_dir / "score.parquet")
     if score is None or score.empty:
         raise HTTPException(status_code=404, detail=f"{factor_code} 标准缓存 score.parquet 为空")
+
+    valid_rows = int(score.notna().any(axis=1).sum())
+    if valid_rows == 0:
+        raise HTTPException(
+            status_code=404,
+            detail=(
+                f"{factor_code} 的 score.parquet 存在但全为 NaN "
+                f"({score.shape[0]} 行 × {score.shape[1]} 列均无有效值)，"
+                f"请检查上游 matrix 数据是否完整，或重新运行因子初始化"
+            ),
+        )
 
     warnings: list[str] = []
     adj_close = _load_adjusted_close(meta, score.index, horizon)
