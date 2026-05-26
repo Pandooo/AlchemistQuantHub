@@ -1,27 +1,27 @@
 ---
 name: construct
-description: 因子构建工具。从 SPEC.md 生成 factor.py (BaseFactor) + 创建 rounds/r{N}/ 目录。仅做静态校验 + 数据 dry-load + 5-bar smoke. 触发词：/auto-factor:construct、构建因子、施工
+description: 因子构建工具。从 SPEC.md 生成 factor.py (BaseFactor) + 创建 rounds/r{N}/ 目录。仅做静态校验 + 数据 dry-load + 5-bar smoke. 触发词：/auto-factor-replicate:construct、构建因子、施工
 argument-hint: [factor_name]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion, Agent]
-# ── 流程编排 (详见 /auto-factor:factor) ──
+# ── 流程编排 (详见 /auto-factor-replicate:factor) ──
 phase: 2
-depends-on: ["/auto-factor:spec → SPEC.md"]
+depends-on: ["/auto-factor-replicate:spec → SPEC.md"]
 produces:
   - "factor/research/{user}/{name}/exploration/factor.py"
   - "factor/research/{user}/{name}/rounds/r{N}/"
-next: /auto-factor:backtest
+next: /auto-factor-replicate:backtest
 skip-allowed: true
 ---
 
-# /auto-factor:construct — 因子构建 (Phase 2)
+# /auto-factor-replicate:construct — 因子构建 (Phase 2)
 
-> **流程位置**: Phase 2 — 上一步: `/auto-factor:spec` | 下一步: `/auto-factor:backtest`
+> **流程位置**: Phase 2 — 上一步: `/auto-factor-replicate:spec` | 下一步: `/auto-factor-replicate:backtest`
 > **交互模式**: 全自动施工, 仅多次自动修复仍失败时才请用户决策.
 
 > **★ 边界界定** (重要):
 > - construct **不跑** 完整 `FactorRunner.run()` (那是 backtest Phase A 的硬任务)
 > - construct **只做**: 代码静态校验 + 数据 dry-load + 5-bar smoke (验证 calc 跑通)
-> - 因子值 / IC / 分组 / 8 字段产物**全部归 backtest Phase A** (`/auto-factor:backtest` 在 rounds/r{N}/factors/ 下产出)
+> - 因子值 / IC / 分组 / 8 字段产物**全部归 backtest Phase A** (`/auto-factor-replicate:backtest` 在 rounds/r{N}/factors/ 下产出)
 > - raw→matrix 构建脚本**不是 construct 标准产物**. 它属于数据缺口补齐子流程, 最终事实源必须在 `data/pipeline/sources/<group>/<dataset>/`; research/exploration 只允许作为临时草稿或 wrapper, standard 前必须迁移.
 
 ---
@@ -104,7 +104,7 @@ skip-allowed: true
 | 路径 | 何时使用 | 落点 | 后续要求 |
 |---|---|---|---|
 | **A. 直接注册到 data pipeline** | matrix 语义已清楚、会被多个因子/策略复用、或 raw→matrix 逻辑稳定 | `data/pipeline/sources/<group>/<dataset>/` + README/CLI/CATALOG | SPEC §5 直接记录 pipeline provenance; factor.py 只声明 `Dependency` |
-| **B. research 临时草稿 → standard 迁移** | 研报字段披露不足、特征清单仍在探索、需要先跑 r1 验证 | `factor/research/<user>/<name>/exploration/build*matrix*.py` | SPEC 必须标明 `provisional_matrix_builder`; 进入 `/auto-factor:standard` 前迁移到 data pipeline, research 旧脚本改 wrapper |
+| **B. research 临时草稿 → standard 迁移** | 研报字段披露不足、特征清单仍在探索、需要先跑 r1 验证 | `factor/research/<user>/<name>/exploration/build*matrix*.py` | SPEC 必须标明 `provisional_matrix_builder`; 进入 `/auto-factor-replicate:standard` 前迁移到 data pipeline, research 旧脚本改 wrapper |
 
 **禁止**: r1 成功后直接把带有 raw→matrix 实逻辑的 `exploration/build*matrix*.py` 留在 research 中标准化。standard 包不会携带 exploration helper, 这样会丢失 matrix 可复现链路。
 
@@ -130,7 +130,7 @@ SPEC 引用 `quant_core.factor.ops` 共享算子时 (P8: 算子是公式文档, 
 
 1. Read `quant_core/factor/ops/catalog.yaml` — 确认引用算子存在
 2. 验证算子语义与 SPEC 公式定义一致 (查 `operators/<NAME>.md` 公式 + 等价 pandas)
-3. 缺失 → `/auto-factor:ops --action build` 创建
+3. 缺失 → `/auto-factor-replicate:ops --action build` 创建
 4. 接口不匹配 → AskUserQuestion: 扩展算子 vs 因子内适配
 5. 输出: `[x]` 存在且匹配 / `[ ]` 缺失需创建
 
@@ -426,7 +426,7 @@ CP2 (5-bar smoke):      PASS — factor_values 非空 + cs_std=0.45 + null_rate=
   factor/research/{user}/{name}/rounds/r{N}/                     ← 轮次目录
   factor/research/{user}/{name}/rounds/r{N}/_metadata.json       ← {factor_codes, phases}
 
-下一步: /auto-factor:backtest factor/research/{user}/{name} --round r{N}
+下一步: /auto-factor-replicate:backtest factor/research/{user}/{name} --round r{N}
 ```
 
 ### §4.6 ASK 触发点

@@ -219,7 +219,7 @@ const FactorResearch: React.FC = () => {
               </div>
             </div>
 
-            {/* 进度面板 (标题下方, tabs 上方) — antd Steps 替代 auto-factor:factor ASCII 表格 */}
+            {/* 进度面板 (标题下方, tabs 上方) — antd Steps 替代 auto-factor-replicate:factor ASCII 表格 */}
             <ResearchProgress itemName={selectedName} apiPrefix="/factor" />
 
             {/* Tab 切换 */}
@@ -264,7 +264,7 @@ const FactorResearch: React.FC = () => {
                   </>
                 }
                 onSave={handleSaveCode}
-                emptyHint="无代码 — 使用 /auto-factor:construct 构建"
+                emptyHint="无代码 — 使用 /auto-factor-replicate:construct 构建"
               />
             ) : (
               <div style={{ flex: 1, overflow: 'auto', padding: 16, minHeight: 0 }}>

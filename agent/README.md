@@ -9,9 +9,10 @@
 ```
 agent/
 ├── README.md                        本文档 (含操作规范 — 给人 + agent 共读)
-├── plugins/                         插件编排
+├── plugins/                         插件编排 (common 公共能力 + private 私域研究范式)
 │   ├── auto-data/                   数据 forward/align/backward
-│   ├── auto-factor/                 因子两层
+│   ├── auto-factor/                 旧入口兼容 alias
+│   ├── auto-factor-replicate/       因子复现 private plugin
 │   ├── auto-strategy/               策略两层
 │   ├── auto-model/                  model (因子组合层) 两层 (beta)
 │   ├── auto-compute/                云 GPU 计算
@@ -25,7 +26,7 @@ agent/
 │   ├── model/
 │   ├── compute/
 │   ├── web/
-│   ├── scaffold/                    build / audit / evolve
+│   ├── scaffold/                    plugin-build / audit / contract-audit / workflow-audit / evolve
 │   └── literature/                  文献筛选 / 粗读 + 三池 PoolManager (literature domain)
 ├── subagents/                       Claude/Codex 共用 subagent profile
 └── gateway/                         调度网关
@@ -38,13 +39,13 @@ agent/
 | 模块 | forward | align | backward |
 |------|---------|-------|---------|
 | 数据 | data-fetch / matrix-build | data-align / dq | matrix-update / catalog-rebuild / data-pool-update |
-| 因子 research | factor-research / factor-quick-test | factor-align (本轮+全局) | factor-experience |
+| 因子 private | auto-factor-replicate: spec / construct / backtest | align / plugin-contract-audit / workflow-audit | experience |
 | 因子 standard | factor-standardize | factor-standard-audit | factor-pool-update |
 | 策略 research | strategy / construct / backtest | align (7 层) | experience |
 | 策略 standard | strategy-standardize | strategy-standard-audit | strategy-pool-update |
-| 全局脚手架 | scaffold-build | scaffold-audit | scaffold-evolve |
+| 全局脚手架 | plugin-build | audit / plugin-contract-audit / workflow-audit | evolve |
 
-总 skill 数 ≈ 27 (含 literature 2 + data 9 + factor 7 + strategy 6 + model 7 + web 2 + compute 1 + scaffold 3)
+总 skill 数 ≈ 29+ (含 literature 2 + data 10 + factor 7 + strategy 6 + model 7 + web 2 + compute 1 + scaffold 5)
 
 ## skill 路径约定
 
@@ -68,6 +69,8 @@ agent/plugins/auto_<domain>/
 ├── .codex-plugin/plugin.json  Codex plugin manifest (由 sync 脚本生成)
 └── marketplace.json        Claude/Codex 自动发现
 ```
+
+`marketplace.json` 是 plugin 分层事实源, 必须声明 `tier`, `research_domain`, `workflow_kind`, `input_contracts`, `output_contracts`, `required_skills`, `web_monitor`。private plugin 必须有 `standard` skill, 输入只允许 `.data/matrix` / `.data/cache` / standard 产物, 输出必须收敛到 standard factor / strategy / model。
 
 顶层发现面:
 - Claude: `.claude-plugin/marketplace.json` + `.claude/skills/` + `.claude/agents/`

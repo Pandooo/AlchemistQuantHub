@@ -10,6 +10,9 @@ factors:
   origin: matrix_derived
   user: system
   audit_status: pending
+  validation_status: pending
+  has_model_artifacts: false
+  has_model_update_policy: false
   audited_at: '2026-05-09'
 - factor_code: OP_TTM_YOY
   name: op_ttm_yoy
@@ -21,6 +24,9 @@ factors:
   origin: matrix_derived
   user: system
   audit_status: pending
+  validation_status: pending
+  has_model_artifacts: false
+  has_model_update_policy: false
   audited_at: '2026-05-09'
 - factor_code: RECON_DELTA_ROE
   name: recon_delta_roe
@@ -32,6 +38,9 @@ factors:
   origin: research_replication
   user: panyue
   audit_status: pending
+  validation_status: pending
+  has_model_artifacts: false
+  has_model_update_policy: false
   audited_at: '2026-05-23'
 - factor_code: RECON_QUART_NP_YOY
   name: recon_quart_np_yoy
@@ -43,6 +52,9 @@ factors:
   origin: research_replication
   user: panyue
   audit_status: pending
+  validation_status: pending
+  has_model_artifacts: false
+  has_model_update_policy: false
   audited_at: '2026-05-23'
 - factor_code: ROE_TTM_YOY
   name: roe_ttm_yoy
@@ -54,6 +66,9 @@ factors:
   origin: matrix_derived
   user: system
   audit_status: pending
+  validation_status: pending
+  has_model_artifacts: false
+  has_model_update_policy: false
   audited_at: '2026-05-09'
 - factor_code: SINGLE_QTR_ROE_YOY_RATE
   name: single_qtr_roe_yoy_rate
@@ -65,6 +80,9 @@ factors:
   origin: research_replication
   user: panyue
   audit_status: pending
+  validation_status: pending
+  has_model_artifacts: false
+  has_model_update_policy: false
   audited_at: '2026-05-21'
 - factor_code: TURNOVER_1M
   name: turnover_1m
@@ -76,6 +94,9 @@ factors:
   origin: matrix_derived
   user: system
   audit_status: pending
+  validation_status: pending
+  has_model_artifacts: false
+  has_model_update_policy: false
   audited_at: '2026-05-09'
 - factor_code: TURNOVER_2M
   name: turnover_2m
@@ -87,6 +108,9 @@ factors:
   origin: matrix_derived
   user: system
   audit_status: pending
+  validation_status: pending
+  has_model_artifacts: false
+  has_model_update_policy: false
   audited_at: '2026-05-09'
 - factor_code: TURNOVER_MA20
   name: turnover_ma20
@@ -98,6 +122,9 @@ factors:
   origin: matrix_derived
   user: system
   audit_status: pending
+  validation_status: pending
+  has_model_artifacts: false
+  has_model_update_policy: false
   audited_at: '2026-05-09'
 - factor_code: MOMENTUM_1M
   name: momentum_1m
@@ -109,6 +136,9 @@ factors:
   origin: matrix_derived
   user: system
   audit_status: pending
+  validation_status: pending
+  has_model_artifacts: false
+  has_model_update_policy: false
   audited_at: '2026-05-09'
 - factor_code: MOMENTUM_TURNOVER
   name: momentum_turnover
@@ -120,7 +150,80 @@ factors:
   origin: matrix_derived
   user: system
   audit_status: pending
+  validation_status: pending
+  has_model_artifacts: false
+  has_model_update_policy: false
   audited_at: '2026-05-09'
+- factor_code: RNN_DAY_MULTI
+  name: rnn_day_multi
+  category: other
+  style: other
+  version: v1
+  package_version: v1
+  standard_path: factor/standard/other/rnn_day_multi/v1
+  origin: research_replication
+  user: panyue
+  audit_status: below_anchor_overridden
+  validation_status: accepted_with_residual
+  has_model_artifacts: true
+  has_model_update_policy: true
+  audited_at: '2026-05-25'
+- factor_code: RNN_DAY_UNI
+  name: rnn_day_uni
+  category: other
+  style: other
+  version: v1
+  package_version: v1
+  standard_path: factor/standard/other/rnn_day_uni/v1
+  origin: research_replication
+  user: panyue
+  audit_status: below_anchor_overridden
+  validation_status: accepted_with_residual
+  has_model_artifacts: true
+  has_model_update_policy: true
+  audited_at: '2026-05-25'
+- factor_code: RNN_MS_MULTI
+  name: rnn_ms_multi
+  category: other
+  style: other
+  version: v1
+  package_version: v1
+  standard_path: factor/standard/other/rnn_ms_multi/v1
+  origin: research_replication
+  user: panyue
+  audit_status: below_anchor_overridden
+  validation_status: accepted_with_residual
+  has_model_artifacts: true
+  has_model_update_policy: true
+  audited_at: '2026-05-25'
+- factor_code: RNN_MS_UNI
+  name: rnn_ms_uni
+  category: other
+  style: other
+  version: v1
+  package_version: v1
+  standard_path: factor/standard/other/rnn_ms_uni/v1
+  origin: research_replication
+  user: panyue
+  audit_status: below_anchor_overridden
+  validation_status: accepted_with_residual
+  has_model_artifacts: true
+  has_model_update_policy: true
+  audited_at: '2026-05-25'
+- factor_code: RNN_MULTIFREQ_AVG
+  name: rnn_multifreq_avg
+  category: other
+  style: other
+  version: v1
+  package_version: v1
+  standard_path: factor/standard/other/rnn_multifreq_avg/v1
+  origin: research_replication
+  user: panyue
+  audit_status: below_anchor_overridden
+  validation_status: accepted_with_residual
+  has_model_artifacts: true
+  has_model_update_policy: false
+  audited_at: '2026-05-25'
 - factor_code: GPM_TTM
   name: gpm_ttm
   category: profit
@@ -131,6 +234,9 @@ factors:
   origin: matrix_derived
   user: system
   audit_status: pending
+  validation_status: pending
+  has_model_artifacts: false
+  has_model_update_policy: false
   audited_at: '2026-05-09'
 - factor_code: NPM_TTM
   name: npm_ttm
@@ -142,6 +248,9 @@ factors:
   origin: matrix_derived
   user: system
   audit_status: pending
+  validation_status: pending
+  has_model_artifacts: false
+  has_model_update_policy: false
   audited_at: '2026-05-09'
 - factor_code: QUALITY_SCORE
   name: quality_score
@@ -153,6 +262,9 @@ factors:
   origin: matrix_derived
   user: system
   audit_status: pending
+  validation_status: pending
+  has_model_artifacts: false
+  has_model_update_policy: false
   audited_at: '2026-05-11'
 - factor_code: RECON_QUART_ROE
   name: recon_quart_roe
@@ -164,6 +276,9 @@ factors:
   origin: research_replication
   user: panyue
   audit_status: pending
+  validation_status: pending
+  has_model_artifacts: false
+  has_model_update_policy: false
   audited_at: '2026-05-23'
 - factor_code: ROA_TTM
   name: roa_ttm
@@ -175,6 +290,9 @@ factors:
   origin: matrix_derived
   user: system
   audit_status: pending
+  validation_status: pending
+  has_model_artifacts: false
+  has_model_update_policy: false
   audited_at: '2026-05-09'
 - factor_code: ROE_TTM
   name: roe_ttm
@@ -186,6 +304,9 @@ factors:
   origin: matrix_derived
   user: system
   audit_status: pending
+  validation_status: pending
+  has_model_artifacts: false
+  has_model_update_policy: false
   audited_at: '2026-05-09'
 - factor_code: BP_MRQ
   name: bp_mrq
@@ -197,6 +318,9 @@ factors:
   origin: matrix_derived
   user: system
   audit_status: pending
+  validation_status: pending
+  has_model_artifacts: false
+  has_model_update_policy: false
   audited_at: '2026-05-09'
 - factor_code: DIVIDEND_RATE
   name: dividend_rate
@@ -208,6 +332,9 @@ factors:
   origin: matrix_derived
   user: system
   audit_status: pending
+  validation_status: pending
+  has_model_artifacts: false
+  has_model_update_policy: false
   audited_at: '2026-05-09'
 - factor_code: EP_TTM
   name: ep_ttm
@@ -219,6 +346,9 @@ factors:
   origin: matrix_derived
   user: system
   audit_status: pending
+  validation_status: pending
+  has_model_artifacts: false
+  has_model_update_policy: false
   audited_at: '2026-05-09'
 - factor_code: EXPECTED_DIVIDEND_YIELD
   name: expected_dividend_yield
@@ -230,6 +360,9 @@ factors:
   origin: research_replication
   user: panyue
   audit_status: pending
+  validation_status: pending
+  has_model_artifacts: false
+  has_model_update_policy: false
   audited_at: '2026-05-21'
 - factor_code: KLINE_CSP_PROXY
   name: kline_csp_proxy
@@ -241,6 +374,9 @@ factors:
   origin: matrix_derived
   user: system
   audit_status: pending
+  validation_status: pending
+  has_model_artifacts: false
+  has_model_update_policy: false
   audited_at: '2026-05-09'
 - factor_code: OVERNIGHT_CORR_COMBINED
   name: overnight_corr_combined
@@ -252,6 +388,9 @@ factors:
   origin: matrix_derived
   user: system
   audit_status: pending
+  validation_status: pending
+  has_model_artifacts: false
+  has_model_update_policy: false
   audited_at: '2026-05-09'
 - factor_code: QUALITY_VALUE_BLEND
   name: quality_value_blend
@@ -263,6 +402,9 @@ factors:
   origin: matrix_derived
   user: system
   audit_status: pending
+  validation_status: pending
+  has_model_artifacts: false
+  has_model_update_policy: false
   audited_at: '2026-05-09'
 - factor_code: RECON_BP
   name: recon_bp
@@ -274,6 +416,9 @@ factors:
   origin: research_replication
   user: panyue
   audit_status: pending
+  validation_status: pending
+  has_model_artifacts: false
+  has_model_update_policy: false
   audited_at: '2026-05-23'
 - factor_code: RECON_CASH_VAL
   name: recon_cash_val
@@ -285,6 +430,9 @@ factors:
   origin: research_replication
   user: panyue
   audit_status: pending
+  validation_status: pending
+  has_model_artifacts: false
+  has_model_update_policy: false
   audited_at: '2026-05-23'
 - factor_code: RECON_CON_EP
   name: recon_con_ep
@@ -296,6 +444,9 @@ factors:
   origin: research_replication
   user: panyue
   audit_status: pending
+  validation_status: pending
+  has_model_artifacts: false
+  has_model_update_policy: false
   audited_at: '2026-05-23'
 - factor_code: RECON_DIV_YIELD_TTM
   name: recon_div_yield_ttm
@@ -307,6 +458,9 @@ factors:
   origin: research_replication
   user: panyue
   audit_status: pending
+  validation_status: pending
+  has_model_artifacts: false
+  has_model_update_policy: false
   audited_at: '2026-05-23'
 - factor_code: RECON_EPTTM
   name: recon_epttm
@@ -318,6 +472,9 @@ factors:
   origin: research_replication
   user: panyue
   audit_status: pending
+  validation_status: pending
+  has_model_artifacts: false
+  has_model_update_policy: false
   audited_at: '2026-05-23'
 - factor_code: RECON_EPTTM_ZSCORE
   name: recon_epttm_zscore
@@ -329,6 +486,9 @@ factors:
   origin: research_replication
   user: panyue
   audit_status: pending
+  validation_status: pending
+  has_model_artifacts: false
+  has_model_update_policy: false
   audited_at: '2026-05-23'
 - factor_code: RECON_PB_ROE
   name: recon_pb_roe
@@ -340,6 +500,9 @@ factors:
   origin: research_replication
   user: panyue
   audit_status: pending
+  validation_status: pending
+  has_model_artifacts: false
+  has_model_update_policy: false
   audited_at: '2026-05-23'
 - factor_code: RECON_QUART_CFP
   name: recon_quart_cfp
@@ -351,6 +514,9 @@ factors:
   origin: research_replication
   user: panyue
   audit_status: pending
+  validation_status: pending
+  has_model_artifacts: false
+  has_model_update_policy: false
   audited_at: '2026-05-23'
 - factor_code: RECON_QUART_EP
   name: recon_quart_ep
@@ -362,6 +528,9 @@ factors:
   origin: research_replication
   user: panyue
   audit_status: pending
+  validation_status: pending
+  has_model_artifacts: false
+  has_model_update_policy: false
   audited_at: '2026-05-23'
 - factor_code: RECON_QUART_SP
   name: recon_quart_sp
@@ -373,6 +542,9 @@ factors:
   origin: research_replication
   user: panyue
   audit_status: pending
+  validation_status: pending
+  has_model_artifacts: false
+  has_model_update_policy: false
   audited_at: '2026-05-23'
 - factor_code: VALUE_BLEND
   name: value_blend
@@ -384,6 +556,9 @@ factors:
   origin: matrix_derived
   user: system
   audit_status: pending
+  validation_status: pending
+  has_model_artifacts: false
+  has_model_update_policy: false
   audited_at: '2026-05-09'
 - factor_code: VOL_1Y_STD
   name: vol_1y_std
@@ -395,4 +570,7 @@ factors:
   origin: research_replication
   user: panyue
   audit_status: pending
+  validation_status: pending
+  has_model_artifacts: false
+  has_model_update_policy: false
   audited_at: '2026-05-21'

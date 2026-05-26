@@ -2,7 +2,7 @@
 {module_description}
 
 此模块是 quant_core/factor/ops/ 的代码组件 (高门槛毕业算子, AQH 中极少).
-通过 /auto-factor:ops skill 维护. 默认形态是 operators/<NAME>.md 公式 markdown,
+通过 /auto-factor-replicate:ops skill 维护. 默认形态是 operators/<NAME>.md 公式 markdown,
 仅满足 SKILL §4.2 毕业条件 (≥5 因子重复 + 数值一致性 + 公式复杂 + 6mo 稳定)
 才进入本目录.
 """

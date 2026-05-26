@@ -1,6 +1,9 @@
 {
   "name": "auto-strategy",
   "version": "2.2.0",
+  "tier": "private",
+  "research_domain": "strategy",
+  "workflow_kind": "replication",
   "description": "策略模块编排插件 — 6 skill (spec/construct/backtest/align/standard/experience) + 共享 subagent (auto-data-ops / quant-spec-auditor). 策略层走 StrategyRunner 编排: strategy.py 单文件 (StrategyBase + prepare() hook + handle_bar), construct 只产出 strategy.py (无 run.py). research_replication 走完整 5 步, self_research 走 4 步 (跳过 align)",
   "commands_dir": "commands",
   "skills": [
@@ -10,6 +13,9 @@
     "align",
     "standard",
     "experience"
+  ],
+  "required_skills": [
+    "standard"
   ],
   "subagents": [
     "auto-data-ops",
@@ -27,6 +33,22 @@
     "quant_core.factor.ops",
     "quant_core.experience"
   ],
+  "input_contracts": [
+    "data.matrix",
+    "data.cache",
+    "factor.standard"
+  ],
+  "output_contracts": [
+    "strategy.standard",
+    "data.cache.strategy"
+  ],
+  "research_catalog": "strategy/research/catalog.yaml",
+  "web_monitor": {
+    "domain": "strategy",
+    "menu": "研究插件",
+    "route_id": "strategy.plugin.auto-strategy",
+    "status": "registered"
+  },
   "planned_integrations": [
     "quant_core.optimizer",
     "quant_core.attribution",

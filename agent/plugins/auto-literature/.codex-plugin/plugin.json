@@ -10,6 +10,8 @@
     "aqh",
     "quant",
     "agent",
+    "common",
+    "platform",
     "auto-literature"
   ],
   "interface": {
@@ -29,5 +31,23 @@
     ],
     "brandColor": "#0F766E"
   },
-  "skills": "./codex-skills/"
+  "skills": "./codex-skills/",
+  "tier": "common",
+  "research_domain": null,
+  "workflow_kind": "platform_ops",
+  "input_contracts": [
+    "literature.catalog",
+    "literature.pool"
+  ],
+  "output_contracts": [
+    "literature.pool"
+  ],
+  "required_skills": [],
+  "research_catalog": null,
+  "web_monitor": {
+    "domain": "literature",
+    "menu": "文献池",
+    "route_id": "literature.plugin.auto-literature",
+    "status": "registered"
+  }
 }

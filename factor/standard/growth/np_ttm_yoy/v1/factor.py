@@ -6,7 +6,7 @@ MAT = "ricequant_cn_eq_stock_fin_is_pit_net_profit_ttm"
 
 class Factor(BaseFactor):
     factor_code = "NP_TTM_YOY"
-    factor_name = "净利润TTM同比"
+    factor_name = "净利润TTM同比——tst"
     author = "lty"
     version = "0.3.0"
     category = "GROWTH"

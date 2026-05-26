@@ -55,6 +55,9 @@ def collect_factors() -> list[dict]:
             "origin": manifest.get("origin", "unknown"),
             "user": manifest.get("user") or infer_user_from_manifest(manifest),
             "audit_status": manifest.get("audit_status", "pending"),
+            "validation_status": manifest.get("validation_status", "pending"),
+            "has_model_artifacts": bool(manifest.get("model_artifacts")),
+            "has_model_update_policy": bool(manifest.get("model_update_policy")),
             "audited_at": manifest.get("migrated_at", "").split("T")[0] if "T" in manifest.get("migrated_at", "") else None,
         }
         factors.append(entry)

@@ -1279,12 +1279,12 @@ async def run_log(run_id: str, tail: int = 200):
 
 
 # ─────────────────────────────────────────────────────────────────────────
-# Research Progress — auto-factor 8 阶段进度, 优先读 factor/research/catalog.yaml
+# Research Progress — auto-factor-replicate 8 阶段进度, 优先读 factor/research/catalog.yaml
 # ─────────────────────────────────────────────────────────────────────────
 
 RESEARCH_CATALOG_PATH = PROJECT_ROOT / "factor" / "research" / "catalog.yaml"
 
-# auto-factor:factor 命令定义的阶段顺序 (主线 + 旁路)
+# auto-factor-replicate:factor 命令定义的阶段顺序 (主线 + 旁路)
 PROGRESS_PHASES = [
     "spec",
     "align_spec_only",
@@ -1342,7 +1342,7 @@ def _derive_progress_from_scan(factor_item: dict) -> dict:
 async def research_progress(factor_name: str):
     """返回单个研究因子的 8 阶段进度 + round/审计上下文.
 
-    数据源优先级: factor/research/catalog.yaml (auto-factor 维护的派生索引) → _scan_research_factors 推导.
+    数据源优先级: factor/research/catalog.yaml (auto-factor-replicate 维护的派生索引) → _scan_research_factors 推导.
     """
     items = _scan_research_factors()
     match = next((f for f in items if f["name"] == factor_name), None)

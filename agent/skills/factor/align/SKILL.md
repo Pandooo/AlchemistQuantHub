@@ -1,6 +1,6 @@
 ---
 name: align
-description: 因子对齐与锚点审计。对比 SPEC / 代码 / backtest Phase A 产物 与原始研究报告的差距 — 结果差距审查 (锚点对齐 + per-anchor 偏差审计意见) + SPEC 审计 (参数/实现/拟合) + 引擎合规 + 经验启示。触发词：/auto-factor:align、对齐对比、研报对比、锚点对齐
+description: 因子对齐与锚点审计。对比 SPEC / 代码 / backtest Phase A 产物 与原始研究报告的差距 — 结果差距审查 (锚点对齐 + per-anchor 偏差审计意见) + SPEC 审计 (参数/实现/拟合) + 引擎合规 + 经验启示。触发词：/auto-factor-replicate:align、对齐对比、研报对比、锚点对齐
 argument-hint: [factor_name] [--mode spec-only|full] [--round rN]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion, Agent]
 phase: null                                # 非固定阶段, 条件触发
@@ -8,11 +8,11 @@ depends-on:
   - "原始研究报告 (SPEC 含 ## 来源 章节)"
   - "full 模式额外: rounds/r{N}/factors/ 已由 backtest Phase A 产出"
 produces: ["ALIGN_REPORT.md (含锚点对账表 + per-anchor 审计意见)"]
-next: /auto-factor:standard | /auto-factor:experience | /auto-factor:ops | /auto-factor:construct
+next: /auto-factor-replicate:standard | /auto-factor-replicate:experience | /auto-factor-replicate:ops | /auto-factor-replicate:construct
 skip-allowed: true                          # 无原始报告时自动跳过
 ---
 
-# /auto-factor:align — 对齐对比与锚点审计
+# /auto-factor-replicate:align — 对齐对比与锚点审计
 
 > **定位**: 复现研报场景下, 把 SPEC / 代码 / Phase A 产物与原研报做系统化对齐, 产 per-anchor 偏差审计意见.
 > **适用**: SPEC 来源类型 = `research_replication` (含 `## 来源` 章节).

@@ -1,6 +1,6 @@
 ---
 name: ops
-description: 算子库维护工具 — 维护 quant_core/factor/ops/operators/*.md 公式 markdown + catalog.yaml 索引。算子=公式描述, 不是代码 wrapper (P8). 触发词：/auto-factor:ops、算子维护、公式新增
+description: 算子库维护工具 — 维护 quant_core/factor/ops/operators/*.md 公式 markdown + catalog.yaml 索引。算子=公式描述, 不是代码 wrapper (P8). 触发词：/auto-factor-replicate:ops、算子维护、公式新增
 argument-hint: [--action build|update|merge|delete|formula-add|formula-update|audit] [operator_name]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 # ── 流程编排 ──
@@ -11,7 +11,7 @@ next: null  # 返回调用方
 skip-allowed: false
 ---
 
-# /auto-factor:ops — 算子库维护
+# /auto-factor-replicate:ops — 算子库维护
 
 > **核心定位 (P8)**: 算子是**公式 markdown 文档**, agent 看公式自己生成 pandas/numpy 代码. 算子库不是 Python 代码组件库 — 这是 AQH 与传统 quant 平台的关键差异.
 >
@@ -298,18 +298,18 @@ python agent/skills/factor/ops/scripts/compat_check.py
 
 ```bash
 # 公式 markdown 操作 (绝大多数情况)
-/auto-factor:ops --action build ZSCORE_TS                       # 时序 z-score
-/auto-factor:ops --action update MA --add-alias "moving average"
-/auto-factor:ops --action delete deprecated_op
-/auto-factor:ops --action formula-add "Sharpe Ratio" --category financial
+/auto-factor-replicate:ops --action build ZSCORE_TS                       # 时序 z-score
+/auto-factor-replicate:ops --action update MA --add-alias "moving average"
+/auto-factor-replicate:ops --action delete deprecated_op
+/auto-factor-replicate:ops --action formula-add "Sharpe Ratio" --category financial
 
 # 代码组件操作 (高门槛, 只在毕业时使用)
-/auto-factor:ops --action update BRINSON_BHB --add-code-module quant_core/factor/ops/financial/brinson.py
+/auto-factor-replicate:ops --action update BRINSON_BHB --add-code-module quant_core/factor/ops/financial/brinson.py
 
 # 审计 (季度巡检)
-/auto-factor:ops --action audit                              # 全量
-/auto-factor:ops --action audit --scope zombie               # 仅查僵尸
-/auto-factor:ops --action audit --scope naive                # 仅查简单调参嫌疑
+/auto-factor-replicate:ops --action audit                              # 全量
+/auto-factor-replicate:ops --action audit --scope zombie               # 仅查僵尸
+/auto-factor-replicate:ops --action audit --scope naive                # 仅查简单调参嫌疑
 ```
 
 ---

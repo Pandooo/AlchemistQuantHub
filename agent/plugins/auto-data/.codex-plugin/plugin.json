@@ -10,6 +10,8 @@
     "aqh",
     "quant",
     "agent",
+    "common",
+    "platform",
     "auto-data"
   ],
   "interface": {
@@ -29,5 +31,26 @@
     ],
     "brandColor": "#0F766E"
   },
-  "skills": "./codex-skills/"
+  "skills": "./codex-skills/",
+  "tier": "common",
+  "research_domain": null,
+  "workflow_kind": "platform_ops",
+  "input_contracts": [
+    "data.raw",
+    "data.matrix",
+    "data.cache"
+  ],
+  "output_contracts": [
+    "data.raw",
+    "data.matrix",
+    "data.cache"
+  ],
+  "required_skills": [],
+  "research_catalog": null,
+  "web_monitor": {
+    "domain": "data",
+    "menu": "数据运维",
+    "route_id": "data.plugin.auto-data",
+    "status": "registered"
+  }
 }

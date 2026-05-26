@@ -45,15 +45,21 @@ rounds/r{N}/factors/<FACTOR_CODE>/
 ├── coverage_series.parquet                    # FactorResult.coverage_series
 ├── factor_quick_check.json                    # 8 段标准产物 (§3)
 ├── FACTOR_REPORT.md                           # 走 factor_report.md 模板
-├── charts/                                    # 8 图 (§2)
-│   ├── cumulative_ic.png
-│   ├── groups_nav.png
-│   ├── long_short_nav.png
-│   ├── long_benchmark_excess_nav.png
-│   ├── group_return_bar.png
-│   ├── annual_heatmap.png
-│   ├── factor_distribution.png
-│   └── coverage_series.png
+├── charts/                                    # AAQ 对齐图 + 因子诊断图 (§2)
+│   ├── long_nav.png                          # AAQ: 多头净值 + 基准 + 超额 + 回撤
+│   ├── short_nav.png                         # AAQ: 空头净值；无空头时输出占位
+│   ├── long_short_nav.png                    # AAQ: 多头 / 空头 / 多空 + 回撤
+│   ├── funnel.png                            # AAQ: 选股漏斗诊断
+│   ├── annual_table_actual.png               # AAQ: 年度实际业绩表
+│   ├── annual_table_diff.png                 # AAQ: 实际 vs SPEC 差距矩阵；无 SPEC 年表时展示实际列
+│   ├── annual_heatmap.png                    # AAQ: 多头月度收益热力图
+│   ├── groups_nav.png                        # 因子附加: 分组净值
+│   ├── groups_cum.png                        # 因子附加: 分组累计收益柱状图
+│   ├── cumulative_ic.png                     # 因子附加: 累计 IC
+│   ├── long_benchmark_excess_nav.png         # AQH legacy alias: 多头/基准/超额
+│   ├── group_return_bar.png                  # AQH legacy alias: 分组收益柱状图
+│   ├── factor_distribution.png               # AQH 诊断: 因子分布
+│   └── coverage_series.png                   # AQH 诊断: 覆盖率
 ```
 
 ### 1.3 多 Factor 横向汇总 (`factors/_summary.csv`)
@@ -70,16 +76,22 @@ rounds/r{N}/factors/<FACTOR_CODE>/
 
 ## 2. 图表渲染规则
 
-调 `scripts/charts.py:render_factor_charts(round_dir, factor_code)` 一次性生成全套 8 图. 仅依赖 matplotlib + pandas + numpy. 缺失上游产物的图静默跳过.
+调 `scripts/charts.py:render_factor_charts(round_dir, factor_code)` 一次性生成 AAQ 对齐图 + 因子诊断图. 仅依赖 matplotlib + pandas + numpy. 缺失上游产物的图静默跳过; standard gate 通过 `validate_artifacts.py` 保证必备图齐全.
 
 | 图表 | 文件 | 数据源 | 渲染函数 |
 |---|---|---|---|
+| 多头净值 | `charts/long_nav.png` | `score.parquet` + `close_field/adj_factor_field` 日频 matrix; T+1 建仓后持有到下一调仓日, 最后一段用 horizon 截尾 | `combined_nav_chart` |
+| 空头净值 | `charts/short_nav.png` | 同上, 底组空头逐日收益; 无数据输出占位 | `short_nav_chart` |
+| 多空对比 | `charts/long_short_nav.png` | 同上, 顶组多头 - 底组收益的日度多空净值 | `portfolio_long_short_nav_chart` |
+| 选股漏斗 | `charts/funnel.png` | `score.parquet` 覆盖数 + 分组数估算 | `funnel_chart` |
+| 年度实际业绩表 | `charts/annual_table_actual.png` | 日度多头净值派生年度统计 | `annual_table_actual_chart` |
+| 年度差距矩阵 | `charts/annual_table_diff.png` | 年度统计; 有 SPEC 年表时用于 actual vs SPEC | `annual_table_diff_chart` |
+| 月度收益热力 | `charts/annual_heatmap.png` | 日度多头净值收益率; fallback 分组顶组 | `annual_heatmap_from_returns` |
 | 累计 IC | `charts/cumulative_ic.png` | `ic_{h}d.parquet` 累计 IC + mean IC / 年化 ICIR | `cumulative_ic_chart` |
-| N 分组净值 | `charts/groups_nav.png` | `groups_{h}d_group_navs.parquet` (RdYlGn 渐变 + G_top 回撤副图) | `groups_nav_chart` |
-| 多空净值 | `charts/long_short_nav.png` | `groups_{h}d_long_short_nav.parquet` (回撤右轴) | `long_short_nav_chart` |
-| 多头/基准/超额净值 | `charts/long_benchmark_excess_nav.png` | `low_frequency_nav_{h}d.parquet` + `low_frequency_drawdown_{h}d.parquet` | `low_frequency_nav_chart` |
+| N 分组净值 | `charts/groups_nav.png` | 日度分组净值 (RdYlGn 渐变 + G_top 回撤副图) | `groups_nav_chart` |
+| 分组累计收益柱状图 | `charts/groups_cum.png` | 日度分组净值终值 - 1 | `groups_cumulative_bar` |
+| 多头/基准/超额净值 | `charts/long_benchmark_excess_nav.png` | 日度多头/等权基准/超额净值 | `combined_nav_chart` |
 | 分组收益柱状图 | `charts/group_return_bar.png` | `low_frequency_group_summary_{h}d.csv` | `group_return_bar_chart` |
-| 年化热力 | `charts/annual_heatmap.png` | `groups_{h}d_group_navs.parquet` G_top 月度收益年×月矩阵 | `annual_heatmap_chart` |
 | 因子分布 | `charts/factor_distribution.png` | `score.parquet` 末截面 hist + 时序 mean/std | `factor_distribution_chart` |
 | 覆盖率 | `charts/coverage_series.png` | `coverage_series.parquet` 覆盖率 + 60% 阈值线 | `coverage_series_chart` |
 
@@ -188,7 +200,7 @@ charts.py 兼容新命名 (`ic_{h}d.parquet`, `groups_{h}d_group_navs.parquet`) 
 
 **origin 差异化**: matrix_derived 因子可放宽 ls_annual / ls_sharpe 阈值 (通常不直接做策略, 高 spread 是预期的极端股票放大).
 
-**SUSPECT gate**: 任一 FACTOR_REPORT 含 SUSPECT → round `_metadata.json.backtest_suspect = true` → `/auto-factor:standard` 入库前必须排查或显式覆盖.
+**SUSPECT gate**: 任一 FACTOR_REPORT 含 SUSPECT → round `_metadata.json.backtest_suspect = true` → `/auto-factor-replicate:standard` 入库前必须排查或显式覆盖.
 
 ---
 

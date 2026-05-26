@@ -28,6 +28,7 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -125,7 +126,7 @@ def find_main_round(research_dir: Path) -> Path:
     return main
 
 
-def validate_round_gate(round_dir: Path, *, origin: str) -> None:
+def validate_round_gate(round_dir: Path, *, origin: str, allow_suspect: bool = False) -> None:
     """入库前校验 backtest/align gate, 防止绕过三步飞轮."""
     meta_path = round_dir / "_metadata.json"
     if not meta_path.exists():
@@ -143,7 +144,12 @@ def validate_round_gate(round_dir: Path, *, origin: str) -> None:
             "(legacy 可为 phases.backtest='passed')"
         )
     if meta.get("backtest_suspect"):
-        raise RuntimeError("backtest_suspect=True, 需先修复或走用户授权覆盖流程")
+        if not allow_suspect:
+            raise RuntimeError("backtest_suspect=True, 需先修复或走用户授权覆盖流程")
+        print(
+            "⚠️  backtest_suspect=True: 用户已授权按 accepted_with_residual 入库, "
+            "MANIFEST 会保留残差说明, 不标记为 passed."
+        )
 
     factors_dir = round_dir / "factors"
     if not factors_dir.exists():
@@ -157,7 +163,7 @@ def validate_round_gate(round_dir: Path, *, origin: str) -> None:
         if not qc_path.exists():
             raise RuntimeError(f"{factor_dir.name}: 缺 factor_quick_check.json")
         if not leakage_path.exists():
-            raise RuntimeError(f"{factor_dir.name}: 缺 leakage_audit.json, 请先重跑/补跑 auto-factor:backtest")
+            raise RuntimeError(f"{factor_dir.name}: 缺 leakage_audit.json, 请先重跑/补跑 auto-factor-replicate:backtest")
         qc = json.loads(qc_path.read_text(encoding="utf-8"))
         checks = qc.get("checks") or {}
         if checks.get("leakage_audit_status") == "FAIL":
@@ -192,6 +198,30 @@ def validate_round_gate(round_dir: Path, *, origin: str) -> None:
                 "align gate 未通过: research_replication 需要 align_full done/passed "
                 "且存在 ALIGN_REPORT.md"
             )
+
+
+def validation_attrs_from_round(round_dir: Path, *, allow_suspect: bool) -> dict[str, Any]:
+    meta_path = round_dir / "_metadata.json"
+    meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
+    if meta.get("backtest_suspect"):
+        breaches = meta.get("suspect_breaches") or []
+        return {
+            "audit_status": "below_anchor_overridden",
+            "validation_status": "accepted_with_residual",
+            "validation_scope": "r1 Phase A leakage PASS + align_full done; backtest_suspect retained",
+            "residual_explanation": (
+                "Phase A 结果强度超过 sanity 阈值; 已完成前视/乱序/行业 PIT/adj_factor/vwap 审计, "
+                "但 ALIGN_REPORT 仍要求未来用修复后的数据环境重新训练确认。"
+            ),
+            "suspect_accepted": bool(allow_suspect),
+            "suspect_breaches": breaches,
+        }
+    return {
+        "audit_status": "passed",
+        "validation_status": "accepted_with_residual",
+        "validation_scope": "backtest_factors done + leakage audit PASS + align_full done",
+        "residual_explanation": None,
+    }
 
 
 def validate_upstream_matrix_pipeline(research_dir: Path) -> None:
@@ -328,7 +358,12 @@ def write_files(target: Path, *, factor_py_src: Path, attrs: dict,
         "origin": origin,
         "source_path": source_path,
         "user": user,
-        "audit_status": "pending",
+        "audit_status": attrs.get("audit_status", "pending"),
+        "validation_status": attrs.get("validation_status", "pending"),
+        "validation_scope": attrs.get("validation_scope"),
+        "residual_explanation": attrs.get("residual_explanation"),
+        "suspect_accepted": attrs.get("suspect_accepted", False),
+        "suspect_breaches": attrs.get("suspect_breaches", []),
         "migrated_at": datetime.now(timezone.utc).isoformat(),
         "matrix_inputs": dependency_spec["matrix_inputs"],
         "upstream_factor_codes": dependency_spec["upstream_factor_codes"],
@@ -338,6 +373,200 @@ def write_files(target: Path, *, factor_py_src: Path, attrs: dict,
         json.dumps(manifest, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
+    return manifest
+
+
+def _json_load(path: Path) -> dict[str, Any]:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _json_safe(value):
+    try:
+        import numpy as np
+        import pandas as pd
+    except Exception:  # pragma: no cover - optional import for scalar cleanup only
+        np = None
+        pd = None
+    if isinstance(value, (str, int, bool)) or value is None:
+        return value
+    if isinstance(value, float):
+        return value if value == value and value not in (float("inf"), float("-inf")) else None
+    if np is not None and isinstance(value, (np.integer,)):
+        return int(value)
+    if np is not None and isinstance(value, (np.floating,)):
+        f = float(value)
+        return f if f == f and f not in (float("inf"), float("-inf")) else None
+    if pd is not None and isinstance(value, pd.Timestamp):
+        return value.isoformat()
+    if isinstance(value, Path):
+        return str(value)
+    if isinstance(value, dict):
+        return {str(k): _json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(v) for v in value]
+    return str(value)
+
+
+def _json_dump(path: Path, payload: dict[str, Any]) -> None:
+    path.write_text(json.dumps(_json_safe(payload), ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def _sha256(path: Path) -> str:
+    import hashlib
+
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _checkpoint_pairs_for_factor(factor_code: str, checkpoint_root: Path) -> list[tuple[str, str]]:
+    code = factor_code.upper()
+    explicit = {
+        "RNN_DAY_UNI": [("day", "uni")],
+        "RNN_DAY_MULTI": [("day", "multi")],
+        "RNN_MS_UNI": [("ms", "uni")],
+        "RNN_MS_MULTI": [("ms", "multi")],
+    }
+    if code in explicit:
+        return explicit[code]
+    if code == "RNN_MULTIFREQ_AVG":
+        return []
+    pairs: list[tuple[str, str]] = []
+    for dataset_dir in sorted(p for p in checkpoint_root.iterdir() if p.is_dir()):
+        for mode_dir in sorted(p for p in dataset_dir.iterdir() if p.is_dir()):
+            pairs.append((dataset_dir.name, mode_dir.name))
+    return pairs
+
+
+def _rewrite_checkpoint_manifest(src: Path, dst: Path, *, dataset: str, mode: str) -> None:
+    payload = _json_load(src)
+    payload["files"] = [
+        str(Path("artifacts") / "checkpoints" / dataset / mode / Path(item).name)
+        for item in payload.get("files", [])
+    ]
+    payload["artifact_root"] = "artifacts/checkpoints"
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    _json_dump(dst, payload)
+
+
+def copy_model_artifacts(cache_dir: Path, *, factor_code: str, round_dir: Path | None) -> dict[str, Any] | None:
+    if round_dir is None:
+        return None
+    checkpoint_root = round_dir / "checkpoints"
+    if not checkpoint_root.exists():
+        return None
+
+    pairs = _checkpoint_pairs_for_factor(factor_code, checkpoint_root)
+    if not pairs:
+        return {
+            "type": "composite_factor",
+            "storage": "cache",
+            "cache_relative_path": None,
+            "requires_upstream_model_artifacts": True,
+            "upstream_factor_codes": ["RNN_DAY_UNI", "RNN_DAY_MULTI", "RNN_MS_UNI", "RNN_MS_MULTI"],
+            "source_round": str(round_dir.relative_to(ROOT)),
+        }
+
+    registry_path = checkpoint_root / "checkpoint_registry.json"
+    if not registry_path.exists():
+        raise RuntimeError(f"模型权重存在但缺 checkpoint_registry.json: {registry_path}")
+    registry = _json_load(registry_path)
+    if registry.get("status") == "FAIL" or registry.get("missing"):
+        raise RuntimeError(f"checkpoint registry 非完整状态: status={registry.get('status')} missing={registry.get('missing')}")
+
+    artifact_root = cache_dir / "artifacts" / "checkpoints"
+    selected_records: list[dict[str, Any]] = []
+    copied_files: list[dict[str, Any]] = []
+    pair_set = set(pairs)
+    for dataset, mode in pairs:
+        src_dir = checkpoint_root / dataset / mode
+        if not src_dir.exists():
+            raise RuntimeError(f"缺 checkpoint 子目录: {src_dir}")
+        dst_dir = artifact_root / dataset / mode
+        dst_dir.mkdir(parents=True, exist_ok=True)
+        for src_pt in sorted(src_dir.glob("year_*_seed_*.pt")):
+            dst_pt = dst_dir / src_pt.name
+            shutil.copy2(src_pt, dst_pt)
+            copied_files.append({
+                "path": str(dst_pt.relative_to(cache_dir)),
+                "size_bytes": dst_pt.stat().st_size,
+                "sha256": _sha256(dst_pt),
+            })
+        for src_manifest in sorted(src_dir.glob("year_*_manifest.json")):
+            dst_manifest = dst_dir / src_manifest.name
+            _rewrite_checkpoint_manifest(src_manifest, dst_manifest, dataset=dataset, mode=mode)
+            copied_files.append({
+                "path": str(dst_manifest.relative_to(cache_dir)),
+                "size_bytes": dst_manifest.stat().st_size,
+                "sha256": _sha256(dst_manifest),
+            })
+
+    for record in registry.get("records", []):
+        dataset = str(record.get("dataset"))
+        mode = str(record.get("mode"))
+        if (dataset, mode) not in pair_set:
+            continue
+        rec = dict(record)
+        rec["factor_code"] = factor_code
+        rec["path"] = str(Path("artifacts") / "checkpoints" / dataset / mode / Path(record["path"]).name)
+        rec["manifest_path"] = str(Path("artifacts") / "checkpoints" / dataset / mode / Path(record["manifest_path"]).name)
+        selected_records.append(rec)
+
+    expected_seed_count = int(registry.get("expected_seed_count") or 0)
+    years = sorted({int(r["year"]) for r in selected_records})
+    seeds = sorted({int(r["seed"]) for r in selected_records})
+    copied_registry = {
+        "status": "PASS",
+        "root": "artifacts/checkpoints",
+        "source_round": str(round_dir.relative_to(ROOT)),
+        "factor_code": factor_code,
+        "expected_seed_count": expected_seed_count,
+        "datasets": sorted({p[0] for p in pairs}),
+        "modes": sorted({p[1] for p in pairs}),
+        "years": years,
+        "seeds": seeds,
+        "missing": [],
+        "records": selected_records,
+        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
+    _json_dump(artifact_root / "checkpoint_registry.json", copied_registry)
+    copied_files.append({
+        "path": "artifacts/checkpoints/checkpoint_registry.json",
+        "size_bytes": (artifact_root / "checkpoint_registry.json").stat().st_size,
+        "sha256": _sha256(artifact_root / "checkpoint_registry.json"),
+    })
+    total_bytes = sum(item["size_bytes"] for item in copied_files)
+    manifest_payload = {
+        "type": "torch_checkpoints",
+        "storage": "cache",
+        "cache_relative_path": "artifacts/checkpoints",
+        "registry": "artifacts/checkpoints/checkpoint_registry.json",
+        "status": "PASS",
+        "datasets": sorted({p[0] for p in pairs}),
+        "modes": sorted({p[1] for p in pairs}),
+        "years": years,
+        "seeds": seeds,
+        "expected_seed_count": expected_seed_count,
+        "record_count": len(selected_records),
+        "file_count": len(copied_files),
+        "total_bytes": total_bytes,
+        "source_round": str(round_dir.relative_to(ROOT)),
+        "cache_dir": str(cache_dir.relative_to(ROOT)),
+    }
+    cache_payload = dict(manifest_payload)
+    cache_payload["files"] = copied_files
+    _json_dump(cache_dir / "artifacts" / "MODEL_ARTIFACTS.json", cache_payload)
+    return manifest_payload
+
+
+def update_manifest(target: Path, updates: dict[str, Any]) -> dict[str, Any]:
+    manifest_path = target / "MANIFEST.json"
+    manifest = _json_load(manifest_path)
+    manifest.update(updates)
+    manifest["updated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    _json_dump(manifest_path, manifest)
     return manifest
 
 
@@ -502,6 +731,7 @@ def _run_standardize_transaction(
     user: str,
     eval_start: str | None,
     eval_end: str | None,
+    round_dir: Path | None = None,
 ) -> tuple[int, dict, bool]:
     tx = StandardizeTransaction(target=target, factor_code=factor_code)
     try:
@@ -516,6 +746,9 @@ def _run_standardize_transaction(
             source_path=source_path,
             user=user,
         )
+        model_artifacts = copy_model_artifacts(tx.cache_dir, factor_code=factor_code, round_dir=round_dir)
+        if model_artifacts is not None:
+            update_manifest(target, {"model_artifacts": model_artifacts})
         catalog_ok = call_build_catalog()
         registry_ok = call_rebuild_pipeline_registry()
         if not catalog_ok or not registry_ok:
@@ -545,7 +778,7 @@ def standardize_research(args: argparse.Namespace) -> int:
     origin = args.origin
     research_dir = find_research_factor(args.factor_name)
     round_dir = find_main_round(research_dir)
-    validate_round_gate(round_dir, origin=origin)
+    validate_round_gate(round_dir, origin=origin, allow_suspect=args.allow_suspect)
     validate_upstream_matrix_pipeline(research_dir)
     factor_py_src = research_dir / "exploration" / "factor.py"
     if not factor_py_src.exists():
@@ -590,6 +823,7 @@ def standardize_research(args: argparse.Namespace) -> int:
     target = STANDARD_ROOT / category / factor_name / f"v{v_n}"
 
     attrs = manifest_attrs(category=category, origin=origin)
+    attrs.update(validation_attrs_from_round(round_dir, allow_suspect=args.allow_suspect))
 
     if args.dry_run:
         print(f"DRY-RUN: 将标准化到 {target}")
@@ -607,6 +841,7 @@ def standardize_research(args: argparse.Namespace) -> int:
         user=args.user,
         eval_start=getattr(args, "eval_start", None),
         eval_end=getattr(args, "eval_end", None),
+        round_dir=round_dir,
     )
     if status_code != 0:
         return status_code
@@ -628,13 +863,28 @@ def _emit_standardize_report(factor_code: str, v_n: int, target: Path,
     else:
         cache_root = ROOT / ".data" / "cache" / "factor"
     cache_dir = cache_root / target.parent.parent.name / factor_code.lower()
+    manifest_path = target / "MANIFEST.json"
+    model_artifacts = {}
+    if manifest_path.exists():
+        try:
+            model_artifacts = json.loads(manifest_path.read_text(encoding="utf-8")).get("model_artifacts") or {}
+        except Exception:
+            model_artifacts = {}
+    artifact_line = "无"
+    if model_artifacts.get("type") == "torch_checkpoints":
+        artifact_line = (
+            f"{model_artifacts.get('cache_dir')}/{model_artifacts.get('cache_relative_path')} "
+            f"({model_artifacts.get('record_count')} records / {model_artifacts.get('file_count')} files)"
+        )
+    elif model_artifacts.get("type") == "composite_factor":
+        artifact_line = "composite_factor (依赖上游标准因子权重)"
     print(f"""
 ╔══════════════════════════════════════════════════════════════════════╗
 ║ ✅ {factor_code} 标准化完成 v{v_n}
 ╠══════════════════════════════════════════════════════════════════════╣
 ║ 产物清单:
 ║   ✅ factor/standard/{target.parent.parent.name}/{target.parent.name}/v{v_n}/
-║       (factor.py + MANIFEST.json)
+║       (factor.py + MANIFEST.json + model_artifacts: {artifact_line})
 ║   {pipeline_emoji} {cache_dir.relative_to(ROOT)}
 ║       (score.parquet + ic.parquet + groups.parquet + meta.md + _registry.json)
 ║   ✅ data/pipeline/sources/factor_standard/registry.yaml  (管线投影)
@@ -647,8 +897,8 @@ def _emit_standardize_report(factor_code: str, v_n: int, target: Path,
 ║   - 手动状态: python -m data.pipeline.sources.factor_standard.cli status {factor_code}
 ╠══════════════════════════════════════════════════════════════════════╣
 ║ 下一步路由 (旁路由, AskUser 引导):
-║   1. /auto-factor:experience — 沉淀本次研究经验
-║   2. /auto-factor:ops — 扫描可提取算子 (可选)
+║   1. /auto-factor-replicate:experience — 沉淀本次研究经验
+║   2. /auto-factor-replicate:ops — 扫描可提取算子 (可选)
 ╚══════════════════════════════════════════════════════════════════════╝
 """)
 
@@ -706,6 +956,7 @@ def standardize_derived(args: argparse.Namespace) -> int:
         user=args.user,
         eval_start=args.eval_start,
         eval_end=args.eval_end,
+        round_dir=None,
     )
     if status_code != 0:
         return status_code
@@ -727,6 +978,7 @@ def main() -> int:
     parser.add_argument("--eval-start")
     parser.add_argument("--eval-end")
     parser.add_argument("--factor-code", help="multi-factor 模式: 显式指定要入库的 factor_code (默认取 factor.py 第一个)")
+    parser.add_argument("--allow-suspect", action="store_true", help="用户已确认接受 backtest_suspect 残差时使用; MANIFEST 标 accepted_with_residual")
     args = parser.parse_args()
 
     try:

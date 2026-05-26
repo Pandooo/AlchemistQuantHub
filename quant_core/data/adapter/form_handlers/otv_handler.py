@@ -53,6 +53,26 @@ class OTVHandler:
         )
         wide.columns = pd.Index([str(v) for v in wide.columns], name="symbol")
         wide = wide.sort_index().sort_index(axis=1)
+
+        symbols = spec.get("symbols")
+        if symbols is not None:
+            wide = wide.reindex(columns=pd.Index([str(v) for v in symbols], name="symbol"))
+
+        calendar_dates = spec.get("calendar_dates")
+        if calendar_dates is not None:
+            calendar = pd.DatetimeIndex(pd.to_datetime(calendar_dates)).drop_duplicates().sort_values()
+            single_idx = wide.index.get_level_values("biz_date")
+            if not wide.index.get_level_values("ann_date").equals(single_idx):
+                raise ValueError("OTV.fit: calendar_dates 日度前填仅支持 ann_date == biz_date 的事件序列")
+            daily = wide.copy()
+            daily.index = pd.DatetimeIndex(single_idx)
+            full_index = daily.index.union(calendar).sort_values()
+            daily = daily.reindex(full_index).ffill().reindex(calendar)
+            if "fill_value" in spec:
+                daily = daily.fillna(spec["fill_value"])
+            daily.index = pd.MultiIndex.from_arrays([calendar, calendar], names=["ann_date", "biz_date"])
+            wide = daily
+
         return wide.astype("float32")
 
     def validate(self, matrix_df: pd.DataFrame) -> None:

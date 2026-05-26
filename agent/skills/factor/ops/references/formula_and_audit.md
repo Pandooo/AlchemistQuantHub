@@ -138,16 +138,16 @@ python agent/skills/factor/ops/scripts/audit.py
 
 | 发现类型 | 处理方式 |
 |---------|---------|
-| 算子高相似 (同语义) | `/auto-factor:ops --action update` 扩展保留其一 + `--action delete` 删冗余 |
-| 算子高相似 (语义不同但命名混淆) | `/auto-factor:ops --action update` 改名 + 更新 catalog.yaml 描述 |
-| 硬编码频率字面量 | `/auto-factor:ops --action update` 加 `bars_per_year` 参数 |
-| 缺失 `# version: N` 注释 | `/auto-factor:ops --action update` 补注释 |
+| 算子高相似 (同语义) | `/auto-factor-replicate:ops --action update` 扩展保留其一 + `--action delete` 删冗余 |
+| 算子高相似 (语义不同但命名混淆) | `/auto-factor-replicate:ops --action update` 改名 + 更新 catalog.yaml 描述 |
+| 硬编码频率字面量 | `/auto-factor-replicate:ops --action update` 加 `bars_per_year` 参数 |
+| 缺失 `# version: N` 注释 | `/auto-factor-replicate:ops --action update` 补注释 |
 | 函数依赖策略特定 token | 回退到因子代码或抽象为通用参数 (视情况 `update` 或 `delete`) |
-| canonical 冲突 / 别名重叠 | `/auto-factor:ops --action formula-update` 归一 |
-| 公式关联代码组件断链 | `/auto-factor:ops --action formula-update` 修正引用或标注"无" |
-| 变体过多且无决策锚 | `/auto-factor:ops --action formula-update` 补充 `**关键决策**` 段或拆分条目 |
-| ★ **简单 pandas 调参嫌疑** (pandas≤3 行 + sources 缺失) | `/auto-factor:ops --action delete` 删除, 让因子内直接写 |
-| ★ **僵尸算子** (6mo 0 引用) | `/auto-factor:ops --action delete` 候选淘汰, 保留 _deprecated/ 痕迹 |
+| canonical 冲突 / 别名重叠 | `/auto-factor-replicate:ops --action formula-update` 归一 |
+| 公式关联代码组件断链 | `/auto-factor-replicate:ops --action formula-update` 修正引用或标注"无" |
+| 变体过多且无决策锚 | `/auto-factor-replicate:ops --action formula-update` 补充 `**关键决策**` 段或拆分条目 |
+| ★ **简单 pandas 调参嫌疑** (pandas≤3 行 + sources 缺失) | `/auto-factor-replicate:ops --action delete` 删除, 让因子内直接写 |
+| ★ **僵尸算子** (6mo 0 引用) | `/auto-factor-replicate:ops --action delete` 候选淘汰, 保留 _deprecated/ 痕迹 |
 
 #### Step 4: 决策时主动询问
 

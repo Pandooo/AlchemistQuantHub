@@ -1,9 +1,29 @@
 {
   "name": "auto-web",
   "version": "1.0.0",
+  "tier": "common",
+  "research_domain": null,
+  "workflow_kind": "platform_ops",
   "description": "Web 可视化平台管理 — 图表/框架构建、执行测试、内容管理",
   "commands_dir": "commands",
   "skills": ["chart-build", "framework-build"],
+  "required_skills": [],
+  "input_contracts": [
+    "data.matrix",
+    "data.cache",
+    "content.framework"
+  ],
+  "output_contracts": [
+    "content.chart",
+    "content.framework"
+  ],
+  "research_catalog": null,
+  "web_monitor": {
+    "domain": "platform",
+    "menu": "Web 产品",
+    "route_id": "platform.plugin.auto-web",
+    "status": "registered"
+  },
   "depends_on_quant_core": [
     "quant_core.factor.runner.FactorRunner",
     "quant_core.data.adapter.MatrixAdapter"

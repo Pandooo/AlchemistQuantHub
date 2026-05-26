@@ -10,6 +10,8 @@
     "aqh",
     "quant",
     "agent",
+    "common",
+    "platform",
     "auto-web"
   ],
   "interface": {
@@ -29,5 +31,25 @@
     ],
     "brandColor": "#0F766E"
   },
-  "skills": "./codex-skills/"
+  "skills": "./codex-skills/",
+  "tier": "common",
+  "research_domain": null,
+  "workflow_kind": "platform_ops",
+  "input_contracts": [
+    "data.matrix",
+    "data.cache",
+    "content.framework"
+  ],
+  "output_contracts": [
+    "content.chart",
+    "content.framework"
+  ],
+  "required_skills": [],
+  "research_catalog": null,
+  "web_monitor": {
+    "domain": "platform",
+    "menu": "Web 产品",
+    "route_id": "platform.plugin.auto-web",
+    "status": "registered"
+  }
 }

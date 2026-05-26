@@ -104,15 +104,24 @@
 |---------|------|
 | "查一下有没有 XX 数据 / 数据可用性盘点" | **`auto-data-ops` subagent (Task A)** → 返回 L3/L2/L1 HIT/MISS 清单 → 主 agent AskUserQuestion |
 | "拉一下 XX 数据 / 接入新数据源" | **`auto-data-ops` subagent (Task B)** 或 `auto-data` plugin → `agent/skills/data/<source>/` 接入 → `matrix-build` → `align` + `dq` |
-| "我想研究 XX 因子" | `auto-factor` plugin → `factor-spec` (写 SPEC) → `factor-construct` → `factor-backtest` (含业务嗅探) → `factor-align` (有研报时) → `factor-standard` |
-| "把这个因子加进库 / 标准化" | `auto-factor` → `factor-standard` (research → standard, 必经 backtest 无 SUSPECT + align hard gate) |
-| "复现某篇论文/研报" | `auto-factor` → spec → construct → backtest → align → experience; `auto-strategy` → spec → construct → backtest → align → experience |
+| "我想研究 XX 因子 / 复现 XX 因子" | `auto-factor-replicate` private plugin → `factor-spec` (写 SPEC) → `factor-construct` → `factor-backtest` (含业务嗅探) → `factor-align` (有研报时) → `factor-standard` |
+| "把这个因子加进库 / 标准化" | `auto-factor-replicate` → `factor-standard` (research → standard, 必经 backtest 无 SUSPECT + align hard gate) |
+| "复现某篇论文/研报" | `auto-factor-replicate` → spec → construct → backtest → align → experience; `auto-strategy` → spec → construct → backtest → align → experience |
 | "回测一个策略" | `auto-strategy` plugin → `strategy / construct / backtest / align / standard / experience` (主线 4 步 + align 条件 + experience 旁路) |
 | "审计 / 跑脚手架" | `auto-scaffold` |
 | "管文献 / 找参考" | `auto-literature` |
 | "上云跑 GPU" | `auto-compute` (featurize) |
 
 > **跨 plugin 不直接调用** — 由用户指令路由层决定; plugin 只编排, 不写业务逻辑 (业务逻辑在 skill 内)。
+
+### Plugin 分层 (common / private)
+
+`agent/plugins/*/marketplace.json` 的 `tier` 是分层事实源:
+
+- **common plugin**: 提供公共 AI 能力, 例如数据运维、脚手架治理、文献池、Web、云计算
+- **private plugin**: 提供一套研究范式, 例如 `auto-factor-replicate`; 研究过程可开放, 但最终必须落 standard 产物
+- **private 约束**: 输入只能是 `.data/matrix` / `.data/cache` / standard 产物; 输出必须包含 `factor.standard` / `strategy.standard` / `model.standard`; 必须有 `standard` skill; plugin 只能单向依赖 `quant_core`
+- **兼容别名**: `auto-factor` 是旧入口 alias, 新事实源为 `auto-factor-replicate`
 
 ### 三步飞轮自检
 
@@ -200,6 +209,37 @@
 4. **确认后先改 SPEC** — 先更新 SPEC (含版本记录), 再动代码
 
 禁止: 以"实现细节"绕过检查 / 自行解释歧义 / 先改代码后补 SPEC。
+
+### 数据问题不得绕道改策略参数 (硬约束, 与 SPEC 强制对齐同级)
+
+任何因**数据缺失 / 起点截断 / 字段缺失 / matrix 越界**而产生的"妥协方案"——降参数 / 缩窗口 / 改频率 / 改字段 / 改区间——**一律禁止 agent 自行决定**, 无例外。
+
+**正确流程** (任何场景, 包括 cloud 训练越界 / smoke 报错 / dry-load FAIL):
+
+1. **立即停下**, 不动 SPEC 数值, 不动 factor.py 数值, 不动训练超参
+2. **AskUserQuestion** 必须包含:
+   - 数据问题的**具体范围** (matrix 名 / 起止日期 / 截断点 / 影响哪些 symbol)
+   - **对 SPEC 哪个参数有影响** (引用 SPEC §N 参数名)
+   - 至少 3 个可选方案:
+     - **(a) 修数据** — 路由到 `/auto-data:<source>` 重拉 + `matrix-build` 重建 (默认推荐)
+     - **(b) 改区间** — 缩 backtest_start, 不动训练超参
+     - **(c) 改参数** — 标 [数据妥协, 待修复]
+3. 用户选 (c) 才能改, 改完必须:
+   - bump SPEC version
+   - 在 `SPEC.3` 参数表对应行标 `[数据妥协]` + 注明"原 SPEC 值 X, 因 Y 数据问题改 Z, 待数据修复后改回"
+   - 在 `SPEC.1` 暂停推进字段或 ALIGN_REPORT 中显式记录 agent 妥协事件
+
+**历史教训**:
+
+- **abcm r1 上云时** (2026-05-25), vwap matrix 起点 2010 导致 `HISTORY_WINDOW=3000` 越界 (回溯到 2005 越界), agent **擅自** 把 HISTORY_WINDOW 改成 1700 (训练窗口 12 年→6.6 年, SPEC §3.2 训练 10 年口径被悄悄砍半), 改完没询问也没在 SPEC 标注。这与 r3 把"原始收益率"擅自中性化 (违背原文 p7-8) 是**同类错误** — 为工程便利篡改复现忠诚度。
+
+**判断信号** (任何一条命中 → 触发此流程):
+- 报错信息含 "matrix ... 不存在" / "...在 ... 的窗口 ... 内存在缺失日期"
+- dry-load FAIL / data-align 缺失
+- 远端训练越界 / panel shape 不足
+- 看到自己在写 "降 window / 缩 seq_len / 改 backtest_start / 跳过 NN 走 fallback" 类型的代码
+
+这条与 "SPEC 强制对齐" 同级硬约束, 违反即视为引入复现偏差 bug, 等同于 r3 C1 中性化错误。
 
 ### 代码纪律
 

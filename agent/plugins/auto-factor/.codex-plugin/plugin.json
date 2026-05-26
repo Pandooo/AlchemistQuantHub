@@ -1,7 +1,7 @@
 {
   "name": "auto-factor",
-  "version": "2.5.0",
-  "description": "因子模块编排插件 — 6 skill (spec/construct/backtest/align/standard/experience) + 2 subagent (auto-data-ops/quant-spec-auditor); 支持 cache→因子→cache 多层依赖 (FactorDependencyGraph 防循环). research_replication 走 spec→construct→backtest→align→standard 5 步, matrix_derived 走 standard 简化分支",
+  "version": "2.6.0",
+  "description": "兼容别名 — auto-factor 已迁移为 auto-factor-replicate. 新能力与事实源只在 auto-factor-replicate 维护.",
   "author": {
     "name": "panyue"
   },
@@ -10,12 +10,14 @@
     "aqh",
     "quant",
     "agent",
+    "private",
+    "factor",
     "auto-factor"
   ],
   "interface": {
-    "displayName": "AQH Auto Factor",
-    "shortDescription": "因子模块编排插件 — 6 skill (spec/construct/backtest/align/standard/experience) + 2 subagent (auto-data-ops/quant-spec-auditor); ",
-    "longDescription": "因子模块编排插件 — 6 skill (spec/construct/backtest/align/standard/experience) + 2 subagent (auto-data-ops/quant-spec-auditor); 支持 cache→因子→cache 多层依赖 (FactorDependencyGraph 防循环). research_replication 走 spec→construct→backtest→align→standard 5 步, matrix_derived 走 standard 简化分支\n\nCodex 使用本 manifest 发现 AQH 插件; Claude 继续使用同目录 marketplace.json 与 commands/ 入口。",
+    "displayName": "AQH Auto Factor (Alias)",
+    "shortDescription": "兼容别名 — auto-factor 已迁移为 auto-factor-replicate. 新能力与事实源只在 auto-factor-replicate 维护.",
+    "longDescription": "兼容别名 — auto-factor 已迁移为 auto-factor-replicate. 新能力与事实源只在 auto-factor-replicate 维护.\n\nCodex 使用本 manifest 发现 AQH 插件; Claude 继续使用同目录 marketplace.json 与 commands/ 入口。",
     "developerName": "panyue",
     "category": "Productivity",
     "capabilities": [
@@ -24,10 +26,23 @@
       "Write"
     ],
     "defaultPrompt": [
-      "启动一个因子研究的 spec 到回测流程",
-      "检查某个 research 因子的下一步"
+      "auto-factor 已迁移为 auto-factor-replicate",
+      "打开新的因子复现流程入口"
     ],
     "brandColor": "#0F766E"
   },
-  "skills": "./codex-skills/"
+  "tier": "private",
+  "alias_for": "auto-factor-replicate",
+  "research_domain": "factor",
+  "workflow_kind": "compat_alias",
+  "input_contracts": [],
+  "output_contracts": [],
+  "required_skills": [],
+  "research_catalog": "factor/research/catalog.yaml",
+  "web_monitor": {
+    "domain": "factor",
+    "menu": "研究插件",
+    "route_id": "factor.plugin.auto-factor",
+    "status": "alias"
+  }
 }

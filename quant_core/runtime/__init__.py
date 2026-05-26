@@ -30,6 +30,15 @@ from quant_core.runtime.gpu_parallel import (
     estimate_torch_sequence_vram_mb,
     plan_gpu_parallelism,
 )
+from quant_core.runtime.model_update import (
+    ModelBlockedRange,
+    ModelInferenceRange,
+    ModelTrainingTask,
+    ModelUpdatePlanner,
+    ModelUpdatePlan,
+    ModelYearAlias,
+    plan_model_update,
+)
 from quant_core.runtime.run_progress import (
     checkpoint,
     complete_run,
@@ -63,6 +72,14 @@ __all__ = [
     "detect_nvidia_smi",
     "estimate_torch_sequence_vram_mb",
     "plan_gpu_parallelism",
+    # model update planning
+    "ModelInferenceRange",
+    "ModelTrainingTask",
+    "ModelBlockedRange",
+    "ModelYearAlias",
+    "ModelUpdatePlan",
+    "ModelUpdatePlanner",
+    "plan_model_update",
     # run progress
     "start_run",
     "checkpoint",

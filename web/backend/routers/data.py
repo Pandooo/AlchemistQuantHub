@@ -1,16 +1,55 @@
 """data router — 数据三层状态 + pipeline 概览
 
 读取 .data/matrix/ .data/raw/ .data/cache/ data/pipeline/ 的真实文件系统状态。
+附加 /locate-hint: sonnet 协助把"自然语言数据问题"映射到具体节点+列, 驱动前端自动定位。
 """
 from __future__ import annotations
 
+import hashlib
+import json
+import os
 import re
+import subprocess
+import textwrap
+from collections import OrderedDict
 from datetime import datetime
 from pathlib import Path
+from threading import Lock
+from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel
 
 router = APIRouter(tags=["data"])
+
+CLAUDE_CLI = os.environ.get("CLAUDE_CLI", "claude")
+
+# locate-hint 进程内 LRU: key=md5(problem)[:12], value=完整 response dict.
+# 仅供 URL ?hint=<id> 刷新页面恢复用; web 后端重启后失效.
+_HINT_CACHE_MAX = 200
+_HINT_CACHE: "OrderedDict[str, dict]" = OrderedDict()
+_HINT_LOCK = Lock()
+
+
+def _hint_id(problem: str) -> str:
+    return hashlib.md5(problem.strip().encode("utf-8")).hexdigest()[:12]
+
+
+def _hint_cache_set(hint_id: str, payload: dict) -> None:
+    with _HINT_LOCK:
+        if hint_id in _HINT_CACHE:
+            _HINT_CACHE.move_to_end(hint_id)
+        _HINT_CACHE[hint_id] = payload
+        while len(_HINT_CACHE) > _HINT_CACHE_MAX:
+            _HINT_CACHE.popitem(last=False)
+
+
+def _hint_cache_get(hint_id: str) -> Optional[dict]:
+    with _HINT_LOCK:
+        if hint_id in _HINT_CACHE:
+            _HINT_CACHE.move_to_end(hint_id)
+            return _HINT_CACHE[hint_id]
+        return None
 
 _PREVIEW_MAX_POINTS = 5000
 _PREVIEW_DISTINCT_LIMIT = 500
@@ -519,20 +558,31 @@ async def raw_dataset_distinct(
     col: str = Query(..., description="列名"),
     filter_col: str | None = Query(None, description="二级筛选列名"),
     filter_val: str | None = Query(None, description="二级筛选列值"),
+    q: str = Query("", description="子串模糊筛 (大小写不敏感)"),
+    ensure: str = Query("", description="逗号分隔的必含值清单 (AI 推荐项, 即使在截断后也保留)"),
     limit: int = Query(_PREVIEW_DISTINCT_LIMIT, ge=1, le=2000),
 ):
-    """枚举某列 distinct 值 (跨全部文件汇总, 截断); 可选用 filter_col=val 限定."""
+    """枚举某列 distinct 值 (跨全部文件汇总, 截断); 可选用 filter_col=val 限定.
+
+    - q: 子串模糊匹配 (大小写不敏感), 用于前端搜索框驱动后端过滤
+    - ensure: 必须包含的值清单 (逗号分隔), 用于 AI 智能定位场景 — 即使被 limit
+      截断也保证目标值能出现在结果开头, 避免 Select 显示空白
+    """
     import pandas as pd
     ds_dir = _safe_raw_dataset_dir(source, dataset)
     files = _list_raw_data_files(ds_dir)
     if not files:
-        return {"items": []}
+        return {"items": [], "truncated": False}
 
     use_cols = [col]
     if filter_col and filter_col != col:
         use_cols.append(filter_col)
 
+    ensure_set = {v.strip() for v in ensure.split(",") if v.strip()}
+    must_seen: set = set()  # ensure 命中集 (穿透 limit)
     seen: set = set()
+    q_lower = q.strip().lower()
+
     for f in reversed(files):  # 从最近年开始, 大概率覆盖大部分 distinct
         try:
             if f.suffix == ".parquet":
@@ -547,13 +597,21 @@ async def raw_dataset_distinct(
             df = df[df[filter_col].astype(str) == filter_val]
         for v in df[col].dropna().unique():
             sv = str(v)
-            seen.add(sv)
-            if len(seen) >= limit:
-                break
-        if len(seen) >= limit:
+            if sv in ensure_set and sv not in must_seen:
+                must_seen.add(sv)
+            if q_lower and q_lower not in sv.lower():
+                continue
+            if sv in seen:
+                continue
+            if len(seen) < limit:
+                seen.add(sv)
+        if len(seen) >= limit and must_seen >= ensure_set:
             break
 
-    items = sorted(seen, key=lambda x: (len(x), x))[:limit]
+    items_sorted = sorted(seen, key=lambda x: (len(x), x))[:limit]
+    # ensure 命中项 prepend 到前面 (去重)
+    prefix = [v for v in ensure_set if v in must_seen and v not in items_sorted]
+    items = prefix + items_sorted
     return {"items": items, "truncated": len(seen) >= limit}
 
 
@@ -893,3 +951,192 @@ async def factor_data_status():
         })
 
     return {"items": items}
+
+
+# ---------------------------------------------------------------------------
+# /locate-hint — 自然语言数据问题 → 节点 + 列定位指令 (sonnet)
+# 流程: 前端把当前可见的 matrix / raw_dataset / cache 候选名传过来 (避免幻觉),
+# sonnet 读用户描述后返回严格 JSON, 前端拿到后驱动 lockedAnchorIds + 抽屉 + 预览面板.
+# ---------------------------------------------------------------------------
+
+
+class LocateHintCandidate(BaseModel):
+    kind: str  # 'matrix' | 'raw_dataset' | 'cache'
+    name: str  # matrix name 全称 / raw 'source/dataset' / cache factor_name
+
+
+class LocateHintRequest(BaseModel):
+    problem: str
+    candidates: list[LocateHintCandidate]
+
+
+class LocateHintResponse(BaseModel):
+    hint_id: str = ""                  # md5(problem)[:12], 前端写 URL ?hint=<id> 用于刷新恢复
+    problem: str = ""                  # 原始问题文本回显, GET 回放时供 Modal 重填
+    target_kind: Optional[str] = None  # 'matrix' | 'raw_dataset' | 'cache' | None
+    target_name: Optional[str] = None  # 命中候选 name; 未命中为 None
+    column: Optional[str] = None       # matrix 列代码 / raw 主筛选值 (asset code); 无则 None
+    asset_codes: list[str] = []        # 从问题中提取的资产代码列表 (供前端展示)
+    date_range: Optional[dict] = None  # {"from": "YYYY-MM-DD", "to": "YYYY-MM-DD"}
+    rationale: str = ""                # 一句中文说明
+    llm_ok: bool = True                # sonnet 调用是否成功; 失败时走 fallback 启发式
+    model: str = "sonnet"
+
+
+_TICKER_RE = re.compile(r"\b(\d{6})\.([A-Z]{1,5})\b")
+_DATE_RE = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
+
+
+def _heuristic_locate(problem: str, candidates: list[LocateHintCandidate]) -> dict:
+    """sonnet 不可用时的启发式回退: 关键词 score + ticker / 日期正则."""
+    tickers = _TICKER_RE.findall(problem)
+    asset_codes = [f"{a}.{b}" for a, b in tickers]
+    dates = _DATE_RE.findall(problem)
+    date_range = None
+    if dates:
+        date_range = {
+            "from": f"{dates[0][0]}-{dates[0][1]}-{dates[0][2]}",
+            "to": f"{dates[-1][0]}-{dates[-1][1]}-{dates[-1][2]}",
+        }
+    problem_lc = problem.lower()
+    best: tuple[int, LocateHintCandidate | None] = (0, None)
+    for c in candidates:
+        score = 0
+        if c.name.lower() in problem_lc:
+            score += 100
+        for tok in re.split(r"[_/\s]+", c.name.lower()):
+            if len(tok) >= 4 and tok in problem_lc:
+                score += 10
+        if score > best[0]:
+            best = (score, c)
+    target = best[1]
+    column = ""
+    if target and asset_codes:
+        ac = asset_codes[0]
+        if target.kind == "matrix":
+            column = ac.split(".")[0]
+        else:
+            column = ac
+    return {
+        "target_kind": target.kind if target else None,
+        "target_name": target.name if target else None,
+        "column": column or None,
+        "asset_codes": asset_codes,
+        "date_range": date_range,
+        "rationale": (
+            f"(sonnet 不可用, 回退关键词命中: 候选 \"{target.name}\")"
+            if target else "(sonnet 不可用, 未在候选清单中匹配到节点关键词)"
+        ),
+        "llm_ok": False,
+        "model": "fallback",
+    }
+
+
+def _sonnet_locate(problem: str, candidates: list[LocateHintCandidate]) -> Optional[dict]:
+    """调 claude --model sonnet -p 把 problem 映射到 (kind, name, column).
+
+    返回 dict (含 llm_ok=True) 或 None (调用失败/无法解析). 候选数量控制在
+    ~400 内 (前端通常发 ~200-300 项), 避免 prompt 超长.
+    """
+    cand_lines: list[str] = []
+    for c in candidates[:400]:
+        cand_lines.append(f"- [{c.kind}] {c.name}")
+    cand_text = "\n".join(cand_lines)
+    instruction = textwrap.dedent(
+        f"""\
+        你是 AQH 数据视图的"智能定位助手". 用户在拓扑图前输入了一段数据问题,
+        你的任务是从下列候选清单中挑出最相关的一个数据节点, 并给出该节点中
+        需要重点检视的列 (matrix 是列代码 / raw_dataset 是主筛选值 / cache 是字段),
+        让用户能立刻打开该节点的时序图查看现状.
+
+        候选清单 (格式: `- [kind] name`):
+        {cand_text}
+
+        用户问题原文:
+        ---
+        {problem}
+        ---
+
+        严格输出 JSON, 不要任何额外解释 / 代码块包裹, schema:
+        {{
+          "target_kind": "matrix" | "raw_dataset" | "cache" | null,
+          "target_name": "...",        // 必须完全等于候选清单中某个 name; 未命中填 null
+          "column": "...",              // matrix 列代码 (如 '600603' 或 '600603.SH') / raw 主筛选值; 无填 null
+          "asset_codes": ["..."],       // 用户问题中出现的全部股票/合约代码 (含交易所后缀)
+          "date_range": null | {{"from": "YYYY-MM-DD", "to": "YYYY-MM-DD"}},
+          "rationale": "一句中文说明你为什么选这个节点 + 这个列"
+        }}
+        """
+    )
+    try:
+        proc = subprocess.run(
+            [
+                CLAUDE_CLI, "--model", "sonnet", "-p", instruction,
+                "--output-format", "json",
+                "--no-session-persistence",
+                "--permission-mode", "default",
+            ],
+            cwd=str(PROJECT_ROOT),
+            capture_output=True, text=True, timeout=60,
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        return None
+    if proc.returncode != 0:
+        return None
+    try:
+        wrapper = json.loads(proc.stdout)
+        raw = wrapper.get("result", "")
+    except json.JSONDecodeError:
+        return None
+    m = re.search(r"\{[\s\S]*\}", raw)
+    if not m:
+        return None
+    try:
+        parsed = json.loads(m.group(0))
+    except json.JSONDecodeError:
+        return None
+    valid_kinds = {"matrix", "raw_dataset", "cache", None}
+    if parsed.get("target_kind") not in valid_kinds:
+        parsed["target_kind"] = None
+        parsed["target_name"] = None
+    if parsed.get("target_name"):
+        cand_names = {c.name for c in candidates}
+        if parsed["target_name"] not in cand_names:
+            parsed["target_kind"] = None
+            parsed["target_name"] = None
+    parsed["asset_codes"] = parsed.get("asset_codes") or []
+    parsed["llm_ok"] = True
+    parsed["model"] = "sonnet"
+    return parsed
+
+
+@router.post("/locate-hint", response_model=LocateHintResponse)
+async def locate_hint(body: LocateHintRequest):
+    """AI 辅助数据定位 — 用户用自然语言描述数据异常, sonnet 返回结构化指令.
+
+    成功后把完整 response 写入进程内 LRU (key=md5(problem)[:12]), 前端将该 id
+    挂到 URL ?hint=<id> 上, 刷新页面后通过 GET /locate-hint/{hint_id} 恢复.
+    """
+    if not body.problem.strip():
+        raise HTTPException(400, "problem 不能为空")
+    if not body.candidates:
+        raise HTTPException(400, "candidates 不能为空 (前端需把当前可见节点传过来防幻觉)")
+    parsed = _sonnet_locate(body.problem, body.candidates)
+    if parsed is None:
+        parsed = _heuristic_locate(body.problem, body.candidates)
+    hid = _hint_id(body.problem)
+    payload = {**parsed, "hint_id": hid, "problem": body.problem}
+    _hint_cache_set(hid, payload)
+    return LocateHintResponse(**payload)
+
+
+@router.get("/locate-hint/{hint_id}", response_model=LocateHintResponse)
+async def locate_hint_get(hint_id: str):
+    """按 hint_id 回放上次定位结果 — 用于 URL ?hint=<id> 刷新恢复.
+
+    LRU 未命中返回 404, 前端清掉 URL param 让用户重新发起.
+    """
+    payload = _hint_cache_get(hint_id)
+    if payload is None:
+        raise HTTPException(404, f"hint_id 未命中 (LRU 已淘汰或服务重启): {hint_id}")
+    return LocateHintResponse(**payload)
