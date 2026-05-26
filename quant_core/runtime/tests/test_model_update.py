@@ -67,7 +67,7 @@ def _write_registry(cache_dir: Path, years: list[int], *, missing_seed: int | No
     )
 
 
-def test_latest_available_policy_aliases_pre_retrain_year(tmp_path: Path) -> None:
+def test_latest_available_policy_requires_training_without_explicit_alias(tmp_path: Path) -> None:
     _write_registry(tmp_path, [2023])
 
     plan = plan_model_update(
@@ -79,7 +79,29 @@ def test_latest_available_policy_aliases_pre_retrain_year(tmp_path: Path) -> Non
     )
 
     assert plan is not None
+    assert plan.status == "requires_training"
+    assert plan.training_tasks[0].year == 2024
+    assert plan.training_tasks[0].missing_seeds == [0, 1, 2]
+    assert plan.model_year_aliases == []
+    assert "model year alias blocked" in plan.warnings[0]
+
+
+def test_latest_available_policy_aliases_only_when_explicitly_allowed(tmp_path: Path) -> None:
+    _write_registry(tmp_path, [2023])
+    entry = _entry()
+    entry["model_update_policy"]["allow_year_alias"] = True
+
+    plan = plan_model_update(
+        factor_code="RNN_DAY_UNI",
+        entry=entry,
+        cache_dir=tmp_path,
+        start="2024-01-01",
+        end="2024-12-31",
+    )
+
+    assert plan is not None
     assert plan.status == "ready_to_infer"
+    assert plan.allow_year_alias is True
     assert plan.inferable_ranges[0].score_year == 2024
     assert plan.inferable_ranges[0].model_year == 2023
     assert plan.model_year_aliases[0].model_year == 2023

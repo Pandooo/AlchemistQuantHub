@@ -2,8 +2,7 @@
 
 抽自 FactorRunner.run() 内部 forward_returns 计算, 供:
 - FactorRunner (原使用方)
-- ModelRunner (model 评估窗 returns 加载)
-- model-train / model-evaluate scripts
+- 其它需要 forward returns 的 scorer / 评估脚本
 共享同一份"PIT 安全" forward returns 算法.
 
 ★ 关键约定 (与 factor.runner / scorer.ic_score 对齐):

@@ -71,6 +71,7 @@ _FACTOR_CACHE_ROOT = _load_factor_cache_root()
 # 默认 horizons (与 backtest skill 一致)
 _DEFAULT_HORIZONS = (21, 63, 126)
 _DEFAULT_N_GROUPS = 10
+_DEFAULT_CLOSE_FIELD = "gild_cn_eq_stock_quote_1d_close_price"
 
 
 @dataclass(frozen=True)
@@ -104,6 +105,54 @@ def _safe_json(o):
     if isinstance(o, Path):
         return str(o)
     return str(o)
+
+
+def _field_names_from_entry(entry: dict) -> set[str]:
+    fields: set[str] = set()
+    for dep in entry.get("matrix_inputs") or []:
+        if isinstance(dep, dict) and dep.get("field"):
+            fields.add(str(dep["field"]))
+        elif isinstance(dep, str):
+            fields.add(dep)
+    return fields
+
+
+def _runner_price_fields_for_entry(entry: dict) -> dict[str, str]:
+    """Choose FactorRunner price inputs from the standard factor's own data contract.
+
+    FactorRunner has a legacy gild close default. Model factors may be built on
+    ricequant quote matrices only, so using the default can make training/update
+    fail after checkpoints are already produced.
+    """
+    fields = _field_names_from_entry(entry)
+    close_field = _DEFAULT_CLOSE_FIELD
+    close_candidates = (
+        "ricequant_cn_eq_stock_quote_1d_close",
+        "gild_cn_eq_stock_quote_1d_close_price",
+    )
+    for candidate in close_candidates:
+        if candidate in fields:
+            close_field = candidate
+            break
+    else:
+        suffix_matches = sorted(
+            field
+            for field in fields
+            if field.endswith("_close") or field.endswith("_close_price")
+        )
+        if suffix_matches:
+            close_field = suffix_matches[0]
+
+    out = {"close_field": close_field}
+    adj_candidates = (
+        "ricequant_cn_eq_stock_quote_1d_adj_factor",
+        "gild_cn_eq_stock_quote_1d_adj_factor",
+    )
+    for candidate in adj_candidates:
+        if candidate in fields:
+            out["adj_factor_field"] = candidate
+            break
+    return out
 
 
 class FactorStandardPipeline:
@@ -159,6 +208,74 @@ class FactorStandardPipeline:
         if aliases:
             env["AQH_MODEL_YEAR_ALIAS"] = json.dumps(aliases, ensure_ascii=False)
         return env
+
+    def _model_artifact_start_for(self, entry: dict) -> str | None:
+        """Return the first date all declared model artifact groups can serve.
+
+        Matrix coverage can begin years before a complex model has valid
+        checkpoints. For cache initialization we should not plan scores before
+        the model can legally infer; otherwise annual planners generate a large
+        backlog of unintended training tasks.
+        """
+        artifacts = entry.get("model_artifacts") or {}
+        if artifacts.get("type") != "torch_checkpoints":
+            return None
+        rel = artifacts.get("registry") or "artifacts/checkpoints/checkpoint_registry.json"
+        registry_path = self._cache_dir_for(entry) / rel
+        if not registry_path.exists():
+            return None
+        try:
+            payload = json.loads(registry_path.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            return None
+        records = [r for r in (payload.get("records") or []) if isinstance(r, dict)]
+        if not records:
+            return None
+
+        expected_seed_count = artifacts.get("expected_seed_count")
+        if expected_seed_count is None:
+            expected_seed_count = (entry.get("model_update_policy") or {}).get("resource_profile", {}).get(
+                "expected_seed_count"
+            )
+        seeds = artifacts.get("seeds") or list(range(int(expected_seed_count or 0)))
+        expected_seeds = {int(seed) for seed in seeds} if seeds else {0}
+        datasets = [str(x) for x in (artifacts.get("datasets") or []) if str(x)] or sorted(
+            {str(r.get("dataset") or "") for r in records}
+        )
+        modes = [str(x) for x in (artifacts.get("modes") or []) if str(x)] or sorted(
+            {str(r.get("mode") or "") for r in records}
+        )
+
+        starts: list[pd.Timestamp] = []
+        for dataset in datasets or [""]:
+            for mode in modes or [""]:
+                by_year: dict[int, list[dict]] = {}
+                for rec in records:
+                    if str(rec.get("dataset") or "") != dataset or str(rec.get("mode") or "") != mode:
+                        continue
+                    try:
+                        year = int(rec.get("year"))
+                        int(rec.get("seed"))
+                    except (TypeError, ValueError):
+                        continue
+                    by_year.setdefault(year, []).append(rec)
+                complete_years = []
+                for year, year_records in by_year.items():
+                    found_seeds = {int(r.get("seed")) for r in year_records}
+                    if expected_seeds.issubset(found_seeds):
+                        complete_years.append(year)
+                if not complete_years:
+                    return None
+                first_year = min(complete_years)
+                ready_values = []
+                for rec in by_year[first_year]:
+                    ready = (rec.get("metadata") or {}).get("ready_from")
+                    if ready:
+                        ready_values.append(pd.Timestamp(ready))
+                starts.append(max(ready_values) if ready_values else pd.Timestamp(f"{first_year}-01-01"))
+        if not starts:
+            return None
+        return max(starts).strftime("%Y-%m-%d")
 
     def _plan_model_update_for(self, entry: dict, start: str, end: str) -> dict | None:
         """生成模型类因子的权重/训练调度计划."""
@@ -562,6 +679,9 @@ class FactorStandardPipeline:
         if not registry_file.exists():
             classes = self._load_standard_classes(entry)
             start, end = self._resolve_matrix_time_range(classes[0]) if classes else ("", "")
+            model_start = self._model_artifact_start_for(entry)
+            if start and model_start:
+                start = max(pd.Timestamp(start), pd.Timestamp(model_start)).strftime("%Y-%m-%d")
             model_plan = self._plan_model_update_for(entry, start, end)
             if model_plan and model_plan.get("status") in {"requires_training", "blocked"}:
                 return FactorRunSpec(
@@ -588,6 +708,9 @@ class FactorStandardPipeline:
         if not last_date:
             classes = self._load_standard_classes(entry)
             start, end = self._resolve_matrix_time_range(classes[0]) if classes else ("", "")
+            model_start = self._model_artifact_start_for(entry)
+            if start and model_start:
+                start = max(pd.Timestamp(start), pd.Timestamp(model_start)).strftime("%Y-%m-%d")
             model_plan = self._plan_model_update_for(entry, start, end)
             if model_plan and model_plan.get("status") in {"requires_training", "blocked"}:
                 return FactorRunSpec(
@@ -689,7 +812,7 @@ class FactorStandardPipeline:
             classes = load_factor_classes(str(factor_py))
             _emit_progress("init_factor:classes_loaded",
                            f"加载 {len(classes)} 个 Factor 类", payload={"count": len(classes)})
-            runner = FactorRunner()
+            runner = FactorRunner(**_runner_price_fields_for_entry(entry))
             # ★ standard 模式 loader: 自动识别 factor_code (从 standard catalog) vs matrix 名
             # 避免 default loader 把 factor_code 当 matrix 名导致 FileNotFoundError
             loader = make_loader(stage="standard")

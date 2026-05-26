@@ -5,7 +5,8 @@
 from __future__ import annotations
 
 import json
-import re
+import subprocess
+import sys
 from datetime import date
 from pathlib import Path
 
@@ -29,57 +30,27 @@ def _atomic_write_yaml(path: Path, data: dict) -> None:
 
 
 def rebuild_factor_index(repo_root: Path) -> int:
-    root = repo_root / "factor" / "research"
-    if not root.exists():
+    script = repo_root / "agent" / "plugins" / "private" / "auto-factor-replicate" / "scripts" / "rebuild_catalog.py"
+    if not script.exists():
         return 0
-    factors = []
-    for user_dir in sorted(root.iterdir()):
-        if not user_dir.is_dir() or user_dir.name.startswith(("_", ".")):
-            continue
-        for f_dir in sorted(user_dir.iterdir()):
-            if f_dir.is_dir() and (f_dir / "SPEC.md").exists():
-                factors.append(
-                    {
-                        "name": f_dir.name,
-                        "user": user_dir.name,
-                        "path": f"factor/research/{user_dir.name}/{f_dir.name}",
-                    }
-                )
-    _atomic_write_yaml(
-        root / "_path_index.yaml",
-        {"factors": factors, "rebuilt_at": date.today().isoformat()},
-    )
-    print(f"[OK] factor 池索引重建: {len(factors)} 条")
-    return len(factors)
+    subprocess.run([sys.executable, str(script)], cwd=repo_root, check=True)
+    catalog = repo_root / "factor" / "research" / "catalog.yaml"
+    if yaml is None or not catalog.exists():
+        return 0
+    data = yaml.safe_load(catalog.read_text(encoding="utf-8")) or {}
+    return len(data.get("factors") or [])
 
 
 def rebuild_strategy_index(repo_root: Path) -> int:
-    root = repo_root / "strategy" / "research"
-    if not root.exists():
+    script = repo_root / "agent" / "plugins" / "private" / "auto-strategy-replicate" / "scripts" / "rebuild_catalog.py"
+    if not script.exists():
         return 0
-    strategies = []
-    for user_dir in sorted(root.iterdir()):
-        if not user_dir.is_dir() or user_dir.name.startswith(("_", ".")):
-            continue
-        for cat_dir in sorted(user_dir.iterdir()):
-            if not cat_dir.is_dir():
-                continue
-            for s_dir in sorted(cat_dir.iterdir()):
-                if s_dir.is_dir() and (s_dir / "SPEC.md").exists():
-                    strategies.append(
-                        {
-                            "name": s_dir.name,
-                            "user": user_dir.name,
-                            "category": cat_dir.name,
-                            "path": f"strategy/research/{user_dir.name}/{cat_dir.name}/{s_dir.name}",
-                        }
-                    )
-    _atomic_write_yaml(
-        root / "_path_index.yaml",
-        {"strategies": strategies, "rebuilt_at": date.today().isoformat()},
-    )
-    print(f"[OK] strategy 池索引重建: {len(strategies)} 条")
-    return len(strategies)
+    subprocess.run([sys.executable, str(script)], cwd=repo_root, check=True)
+    catalog = repo_root / "strategy" / "research" / "catalog.yaml"
+    if yaml is None or not catalog.exists():
+        return 0
+    data = yaml.safe_load(catalog.read_text(encoding="utf-8")) or {}
+    return len(data.get("strategies") or [])
 
 
 def _rebuild_standard_catalog(repo_root: Path, kind: str) -> int:

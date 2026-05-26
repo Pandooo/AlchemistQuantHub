@@ -2,8 +2,8 @@
 """Wind 金融数据库一键导出脚本（自包含，单文件部署）。
 
 > AQH 内置 (2026-05-12 从 AlchemistAutoQuant 物理迁移)
-> 配套位置: agent/plugins/auto-data/skills/wind/scripts/wind_export.py
-> 本机导入侧: agent/plugins/auto-data/skills/wind/scripts/wind_import.py + wind_merge_incr.py
+> 配套位置: agent/plugins/common/auto-data/skills/wind/scripts/wind_export.py
+> 本机导入侧: agent/plugins/common/auto-data/skills/wind/scripts/wind_import.py + wind_merge_incr.py
 > 远端导出 → 邮件搬运 tar.gz → AQH 本地 wind_import → .data/raw/wind/
 
 将此文件复制到 Wind 数据库 (Oracle 11.x) 可达的环境中执行 (非 AQH 本机)。

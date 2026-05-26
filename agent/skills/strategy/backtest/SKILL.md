@@ -1,22 +1,22 @@
 ---
 name: backtest
-description: 策略回测工具. 走 StrategyRunner 跑 strategy.py 所有 Strategy 类 → rounds/r{N}/strategies/{STRATEGY_CODE}/ 标准产物. 触发词：/auto-strategy:backtest、回测、跑策略
+description: 策略回测工具. 走 StrategyRunner 跑 strategy.py 所有 Strategy 类 → rounds/r{N}/strategies/{STRATEGY_CODE}/ 标准产物. 触发词：/auto-strategy-replicate:backtest、回测、跑策略
 argument-hint: [strategy_name] [--round rN]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
-# ── 流程编排 (详见 /auto-strategy:strategy) ──
+# ── 流程编排 (详见 /auto-strategy-replicate:strategy) ──
 phase: 3
 depends-on:
   - "construct 已产出 strategy.py + rounds/r{N}/CONSTRUCT_LOG.md (CP1-3 PASS)"
 produces:
   - "strategy/research/{user}/{cat}/{name}/rounds/r{N}/strategies/{STRATEGY_CODE}/  ← 单策略产物"
   - "strategy/research/{user}/{cat}/{name}/rounds/r{N}/BACKTEST_REPORT.md  ← round 顶层汇总"
-next: /auto-strategy:align 或 /auto-strategy:standard
+next: /auto-strategy-replicate:align 或 /auto-strategy-replicate:standard
 skip-allowed: false
 ---
 
-# /auto-strategy:backtest — 回测执行 (Phase 3)
+# /auto-strategy-replicate:backtest — 回测执行 (Phase 3)
 
-> **流程位置**: Phase 3 — 上一步: `/auto-strategy:construct` | 下一步: 条件路由 (§5)
+> **流程位置**: Phase 3 — 上一步: `/auto-strategy-replicate:construct` | 下一步: 条件路由 (§5)
 > **交互模式**: 全自动单 Phase 流水线, 仅在 ASK 触发点中断.
 >
 > - **strategy.backtest**: **策略本身就是输出** — StrategyRunner 跑 strategy.py 所有 Strategy 类 (SPEC 解析 → prepare() → RQAlphaPlusRunner) 直接产 NAV / portfolio / trades / summary, 无中间评估层
@@ -54,7 +54,7 @@ skip-allowed: false
 ### §1.1 前置条件
 
 - `strategy/research/{user}/{cat}/{name}/SPEC.md` 存在 + 通过 `validate_spec.py` / `post_spec_check.py`
-- `exploration/strategy.py` 存在 + 通过 `/auto-strategy:construct` (CP1-3 全 PASS)
+- `exploration/strategy.py` 存在 + 通过 `/auto-strategy-replicate:construct` (CP1-3 全 PASS)
 - `rounds/r{N}/CONSTRUCT_LOG.md` 存在 + 总体 PASS
 
 ### §1.2 轮次复用 (沿用 construct 创建的 r{N})
@@ -241,7 +241,7 @@ if report["has_suspect"]:
 | 单日 \|nav 收益率\| | > 0.20 | 个股单日涨跌停 ±10%, 整组合 >20% 几乎必是 bug |
 | 年化换手率 | > 50 | 月频策略典型 0.5-2, 周频 2-10 |
 
-**gate**: 任一 BACKTEST_REPORT 含 SUSPECT → round `_metadata.json.backtest_suspect = true` → `/auto-strategy:standard` 入库前必须排查上游或确认业务合理性.
+**gate**: 任一 BACKTEST_REPORT 含 SUSPECT → round `_metadata.json.backtest_suspect = true` → `/auto-strategy-replicate:standard` 入库前必须排查上游或确认业务合理性.
 
 ### §2.7 策略交付门控 (量级异常检测)
 
@@ -278,11 +278,11 @@ rounds/r{N}/BACKTEST_REPORT.md
 ├── §3 原文锚点对比 (来源类型 = research_replication 时)
 │   - SPEC.9 中间锚点 中间锚点 vs 实际 NAV / 分年度指标
 │   - SPEC.9 预期区间 vs 实际指标
-│   - 偏差汇总 → /auto-strategy:align(full) 时使用
+│   - 偏差汇总 → /auto-strategy-replicate:align(full) 时使用
 └── §4 下一步
     - SUSPECT 触发 → 修代码 / 排查 quant_core / 显式覆盖
-    - 有差距 → /auto-strategy:align(full)
-    - 可接受 → /auto-strategy:standard
+    - 有差距 → /auto-strategy-replicate:align(full)
+    - 可接受 → /auto-strategy-replicate:standard
 ```
 
 ---

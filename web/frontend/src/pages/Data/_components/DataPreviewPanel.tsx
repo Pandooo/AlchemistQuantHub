@@ -2,9 +2,22 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Select, Typography, Spin, Empty, Button, Space, Tag, Tooltip } from 'antd';
 import { CloseOutlined, ReloadOutlined, LineChartOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { apiFetch } from '../../../api/client';
+import { apiFetch, ApiError } from '../../../api/client';
 import { ChartRenderer } from '../../../components/chart/ChartRenderer';
 import type { Node } from '@xyflow/react';
+
+/** 从 ApiError.message (FastAPI 抛 {"detail": "..."} JSON 字符串) 中抓 detail.
+ *  非 JSON 或非 ApiError 时回落到原 message. 用于 react-query error 友好渲染. */
+function parseApiErrorDetail(err: unknown): string {
+  if (!(err instanceof Error)) return '请求失败';
+  if (err instanceof ApiError) {
+    try {
+      const obj = JSON.parse(err.message);
+      if (obj && typeof obj.detail === 'string') return obj.detail;
+    } catch { /* fallthrough */ }
+  }
+  return err.message || '请求失败';
+}
 
 const { Text } = Typography;
 
@@ -194,10 +207,11 @@ const RawDatasetPreview: React.FC<{
     return `/data/raw/${source}/${encodeURIComponent(dataset)}/series?${p.toString()}`;
   }, [source, dataset, tCol, vCol, oCol, oVal, iCol, iVal, seriesEnabled]);
 
-  const { data: series, isFetching: seriesFetching, refetch } = useQuery({
+  const { data: series, isFetching: seriesFetching, refetch, error: seriesError } = useQuery({
     queryKey: ['data-raw-series', seriesUrl],
     queryFn: () => apiFetch<SeriesResp>(seriesUrl),
     enabled: !!seriesUrl,
+    retry: false,
   });
 
   const result = useMemo(() => {
@@ -299,6 +313,15 @@ const RawDatasetPreview: React.FC<{
           </div>
         ) : seriesFetching && !series ? (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%' }}><Spin /></div>
+        ) : seriesError ? (
+          <Empty
+            description={
+              <span style={{ fontSize: 12, color: 'var(--muted)' }}>
+                {parseApiErrorDetail(seriesError)}
+              </span>
+            }
+            style={{ marginTop: 40 }}
+          />
         ) : result ? (
           <ChartRenderer vizCode={VIZ_CODE} renderType="highstock" result={result as unknown as Record<string, unknown>} />
         ) : (
@@ -351,12 +374,13 @@ const MatrixPreview: React.FC<{
     // initialToken 变化即使 initialCol 不变也强制再走一次 (用户重复 apply)
   }, [initialCol, initialToken, cols, searchQ]);
 
-  const { data: series, isFetching, refetch } = useQuery({
+  const { data: series, isFetching, refetch, error: seriesError } = useQuery({
     queryKey: ['data-matrix-series', name, col],
     queryFn: () => apiFetch<SeriesResp>(
       `/data/matrix/${encodeURIComponent(name)}/series?col=${encodeURIComponent(col)}&max_points=5000`,
     ),
     enabled: !!col,
+    retry: false,  // 404 (列不存在) / 400 (读取失败) 都是确定性错误, 重试无意义
   });
 
   // 当前选中列的中文 label (如果存在)
@@ -445,6 +469,15 @@ const MatrixPreview: React.FC<{
           </div>
         ) : isFetching && !series ? (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%' }}><Spin /></div>
+        ) : seriesError ? (
+          <Empty
+            description={
+              <span style={{ fontSize: 12, color: 'var(--muted)' }}>
+                {parseApiErrorDetail(seriesError)}
+              </span>
+            }
+            style={{ marginTop: 40 }}
+          />
         ) : result ? (
           <ChartRenderer vizCode={VIZ_CODE} renderType="highstock" result={result as unknown as Record<string, unknown>} />
         ) : (

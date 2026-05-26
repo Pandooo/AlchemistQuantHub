@@ -25,7 +25,7 @@ agent/skills/scaffold/<skill>/
 
 ## 与 plugin 的关系
 
-由 `agent/plugins/auto-scaffold/` 编排, 软链 `auto-scaffold/skills/<name>` → 本目录 `<name>/`.
+由 `agent/plugins/common/auto-scaffold/` 编排, 软链 `auto-scaffold/skills/<name>` → 本目录 `<name>/`.
 
 ## 三步飞轮闭环
 
@@ -33,4 +33,4 @@ agent/skills/scaffold/<skill>/
 plugin-build (forward) ──→ audit + plugin-contract-audit + workflow-audit (align) ──→ evolve (backward) ──→ 经验沉淀回流
 ```
 
-详见 agent/plugins/auto-scaffold/commands/scaffold.md.
+详见 agent/plugins/common/auto-scaffold/commands/scaffold.md.

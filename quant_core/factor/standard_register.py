@@ -1,7 +1,6 @@
 """标准因子注册与管线派生 — 公共 API。
 
-上收自 agent/skills/factor/standard/scripts/register_pipeline.py 和
-rebuild_pipeline_registry.py 的核心逻辑, 使 skill 脚本变薄壳。
+标准因子入库后的管线注册核心逻辑, 供上层运维流程调用。
 
 派生链:
   factor.py + MANIFEST.json (事实源)

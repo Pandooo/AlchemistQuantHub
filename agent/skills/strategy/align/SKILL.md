@@ -1,6 +1,6 @@
 ---
 name: align
-description: 策略对齐与锚点审计。对比 SPEC / 代码 / backtest 产物 与原始研究报告的差距 — 结果差距审查 (锚点对齐 + per-anchor 偏差审计意见) + SPEC 审计 (参数/实现/拟合) + 引擎合规 + 经验启示。触发词：/auto-strategy:align、对齐对比、研报对比、锚点对齐
+description: 策略对齐与锚点审计。对比 SPEC / 代码 / backtest 产物 与原始研究报告的差距 — 结果差距审查 (锚点对齐 + per-anchor 偏差审计意见) + SPEC 审计 (参数/实现/拟合) + 引擎合规 + 经验启示。触发词：/auto-strategy-replicate:align、对齐对比、研报对比、锚点对齐
 argument-hint: [strategy_name] [--mode spec-only|full] [--round rN]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion, Agent]
 phase: null                                # 非固定阶段, 条件触发
@@ -8,11 +8,11 @@ depends-on:
   - "原始研究报告 (SPEC 含 ## 来源 章节)"
   - "full 模式额外: rounds/r{N}/strategies/ 已由 backtest 产出"
 produces: ["ALIGN_REPORT.md (含锚点对账表 + per-anchor 审计意见)"]
-next: /auto-strategy:standard | /auto-strategy:experience | /auto-strategy:construct
+next: /auto-strategy-replicate:standard | /auto-strategy-replicate:experience | /auto-strategy-replicate:construct
 skip-allowed: true                          # 无原始报告时自动跳过
 ---
 
-# /auto-strategy:align — 对齐对比与锚点审计
+# /auto-strategy-replicate:align — 对齐对比与锚点审计
 
 > **定位**: 复现研报场景下, 把 SPEC / 代码 / backtest 产物与原研报做系统化对齐, 产 per-anchor 偏差审计意见.
 > **适用**: SPEC 来源类型 = `research_replication` (含 `## 来源` 章节).
@@ -295,7 +295,7 @@ SPEC.9 中间锚点 列出的 "关键年份累计 / 分年度细分 / 特定调�
 | 路由 | 触发条件 | 说明 |
 |------|---------|------|
 | [[agent/skills/strategy/standard/SKILL.md\|standard]] | §3.1 锚点 within ≥ 80% + 偏差 < 5% + 无重大 SPEC 修订 | 策略达标进入标准化打包 |
-| [[agent/skills/strategy/experience/SKILL.md\|experience]] | §3-§6 命中可复用经验/陷阱 | 落 `.data/experience/strategy/` 教训库 |
+| [[agent/skills/strategy/experience/SKILL.md\|experience]] | §3-§6 命中可复用经验/陷阱 | 落 `.data/experience/auto-strategy-replicate/` 教训库 |
 | [[agent/skills/strategy/construct/SKILL.md\|construct]] | §3.1 锚点 below/flag + §3.6 [高] 优先级建议 | 回 construct 修代码/修 SPEC, 创建 r{N+1} |
 
 多路可并行 (e.g. standard + experience 同时落).
@@ -337,4 +337,4 @@ SPEC.9 中间锚点 列出的 "关键年份累计 / 分年度细分 / 特定调�
 | 输出产物 | `rounds/r{N}/ALIGN_REPORT.md` (full) 或 `strategy/research/{user}/{cat}/{name}/ALIGN_REPORT.md` (spec-only) | 本 skill 主输出 (§2 / §8) | — |
 | 输出产物 | `rounds/r{N}/ALIGN_DIFF_{STRATEGY_CODE}.md` | spec_diff.py 中间产物 (§3.1.1) | — |
 
-> 策略路径走目录扫盘动态发现 (`_path_index.yaml` 范式已废弃). §3.2-§3.5 数据/显性/隐含/代码差距 由 agent 综合 Read / Grep / Bash 现场判定, 无独立脚本.
+> 策略路径优先走 `strategy/research/catalog.yaml` 发现, 必要时退化目录扫盘. §3.2-§3.5 数据/显性/隐含/代码差距 由 agent 综合 Read / Grep / Bash 现场判定, 无独立脚本.

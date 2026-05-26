@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """导出所有 A6 (keywords 缺失/过短) 候选条目的紧凑信息, 供 AI 批量生成 keywords。
 
-输出: .experience/{user}/kw_candidates.jsonl
+输出: .data/experience/{pipeline}/{user}/kw_candidates.jsonl
 每行: {"file": ..., "tag": ..., "category": ..., "title": ..., "conclusion": ...}
 """
 
@@ -77,6 +77,7 @@ def needs_patch(meta: dict) -> str | None:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--user", help="用户名")
+    parser.add_argument("--pipeline", default="auto-factor-replicate", help="经验管线名")
     args = parser.parse_args()
 
     user = args.user
@@ -89,8 +90,8 @@ def main() -> int:
             import os
             user = os.environ.get("USER", "unknown")
 
-    entries_dir = EXP_DIR / user / "entries"
-    out_path = EXP_DIR / user / "kw_candidates.jsonl"
+    entries_dir = EXP_DIR / args.pipeline / user / "entries"
+    out_path = EXP_DIR / args.pipeline / user / "kw_candidates.jsonl"
 
     count = 0
     with open(out_path, "w", encoding="utf-8") as f:

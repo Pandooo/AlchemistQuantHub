@@ -6,7 +6,7 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 # ── 流程编排 (详见 /auto-factor-replicate:factor) ──
 phase: null  # 旁路由，非固定阶段
 depends-on: ["/auto-factor-replicate:align (中/大偏差) | /auto-factor-replicate:standard (标准化版本就绪)"]
-produces: [".data/experience/{domain}/{user}/entries/{tag_slug}.md", ".data/experience/{domain}/{user}/factors/{name}_{version}.md", ".data/experience/events/{date}_{user}_{factor}_{version}.jsonl", ".data/experience/{domain}/{user}/AUDIT_REPORT.md (action=audit)"]
+produces: [".data/experience/{pipeline}/{user}/entries/{tag_slug}.md", ".data/experience/{pipeline}/{user}/factors/{name}_{version}.md", ".data/experience/{pipeline}/{user}/events/{date}_{factor}_{version}.jsonl", ".data/experience/{pipeline}/{user}/AUDIT_REPORT.md (action=audit)"]
 next: null
 skip-allowed: false  # align/standard 后的经验沉淀不可跳过
 ---
@@ -23,7 +23,7 @@ skip-allowed: false  # align/standard 后的经验沉淀不可跳过
 | action | 适用场景 | 产出 |
 |--------|---------|------|
 | `add` (默认) | align 命中陷阱 / standard 新版本后沉淀本次经验 | 更新 `entries/`、`SUMMARY.md`、`factors/{name}_{ver}.md`、`events/` |
-| `audit` | 经验池膨胀后做健康体检 | 生成 `.data/experience/{domain}/{user}/AUDIT_REPORT.md` + 人工决策清单 |
+| `audit` | 经验池膨胀后做健康体检 | 生成 `.data/experience/{pipeline}/{user}/AUDIT_REPORT.md` + 人工决策清单 |
 
 Action 路由:
 - 命令形如 `/auto-factor-replicate:experience {factor_name}` → 走 **add** 流程 (Step 1 ~ Step 6)
@@ -38,12 +38,12 @@ Action 路由:
 
 | 层级 | 文件 | 角色 |
 |------|------|------|
-| 团队总 (跨 user / 跨 domain) | `.data/experience/INDEX.md` | 总索引, 列各 `(user, domain)` 行 + 统计 + 链向 SUMMARY |
-| 用户概要 (per domain) | `.data/experience/{domain}/{user}/SUMMARY.md` | 用户经验概要 (frontmatter 统计 + 条目索引表) |
-| 单条经验 | `.data/experience/{domain}/{user}/entries/{tag_slug}.md` | 单条经验详情 (按用户隔离) |
-| 因子版本笔记 | `.data/experience/{domain}/{user}/factors/{name}_{version}.md` | 单因子版本笔记 (汇总该因子全部经验, 按用户隔离) |
-| 事件日志 | `.data/experience/events/{YYYYMMDD}_{user}_{factor}_{version}.jsonl` | 追加写入, 多人安全并发 |
-| 引用日志 | `.data/experience/citations.jsonl` | append-only, 程序化写入 |
+| 团队总 (跨 pipeline / 跨 user) | `.data/experience/INDEX.md` | 总索引, 列各 `(pipeline, user)` 行 + 统计 + 链向 SUMMARY |
+| 用户概要 (per pipeline) | `.data/experience/{pipeline}/{user}/SUMMARY.md` | 用户经验概要 (frontmatter 统计 + 条目索引表) |
+| 单条经验 | `.data/experience/{pipeline}/{user}/entries/{tag_slug}.md` | 单条经验详情 (按用户隔离) |
+| 因子版本笔记 | `.data/experience/{pipeline}/{user}/factors/{name}_{version}.md` | 单因子版本笔记 (汇总该因子全部经验, 按用户隔离) |
+| 事件日志 | `.data/experience/{pipeline}/{user}/events/{YYYYMMDD}_{factor}_{version}.jsonl` | 追加写入, 多人安全并发 |
+| 引用日志 | `.data/experience/{pipeline}/citations.jsonl` | append-only, 程序化写入 |
 
 ### 2.2 ★ 总分关系 + wiki-link 关联拓扑 (硬约束)
 
@@ -52,9 +52,9 @@ Action 路由:
 ```
 ┌──────────────────────────────────────────────────────────────────┐
 │ INDEX.md (团队总索引)                                              │
-│   │  下行: 每行 (user, domain) 用 [[{domain}/{user}/SUMMARY|...]] │
+│   │  下行: 每行 (pipeline, user) 用 [[{pipeline}/{user}/SUMMARY|...]] │
 │   ▼                                                                │
-│ SUMMARY.md (per user/domain 概要)                                  │
+│ SUMMARY.md (per user/pipeline 概要)                                │
 │   │  上行: 顶部导航 [[../../INDEX|经验总索引]]                       │
 │   │  下行: 条目索引表每行 [[entries/{tag_slug}|...]]                │
 │   │      因子版本表每行 [[factors/{name}_{version}|...]]            │
@@ -68,7 +68,7 @@ Action 路由:
 
 **5 条强约束**:
 
-1. **INDEX → SUMMARY**: `INDEX.md` 中每行 (user, domain) 必须包含 `[[{domain}/{user}/SUMMARY|user 名]]` wiki-link, 不允许纯文本
+1. **INDEX → SUMMARY**: `INDEX.md` 中每行 (pipeline, user) 必须包含 `[[{pipeline}/{user}/SUMMARY|user 名]]` wiki-link, 不允许纯文本
 2. **SUMMARY → INDEX**: `SUMMARY.md` 顶部"导航"行必须含 `[[../../INDEX|经验总索引]]` 反向链
 3. **SUMMARY → entries / factors**: SUMMARY 内的条目索引表 / 因子版本表每一行必须用 `[[entries/{slug}|tag]]` / `[[factors/{name}_{version}|name vN]]` wiki-link 引用, 不允许纯文本文件名
 4. **entries / factors → SUMMARY**: entry / factor 笔记顶部必须有"导航"行含 `[[../SUMMARY|← 经验摘要]]` 反向链
@@ -79,29 +79,30 @@ Action 路由:
 - entry 文件存在但未在 SUMMARY 表中 → SUMMARY 漏录, 必须补
 - SUMMARY 列出但 entry 文件不存在 → 死链, 必须删表行或恢复文件
 - factors/ 笔记不引用任何 entry → 失败, 因子笔记应至少 link 1 条相关 entry
-- core/ 或其他非 `{domain}/{user}/` 路径下的 .md → 必须挂载到某个 SUMMARY 或 INDEX, 不允许游离
+- 非 `{pipeline}/{user}/` 路径下的 .md → 必须挂载到某个 SUMMARY 或 INDEX, 不允许游离
 
 **审计入口**: `--action audit` 启动时 (§9), [[agent/skills/factor/experience/scripts/audit_experience.py|audit_experience.py]] 必须输出 "wiki-link 断链清单" 段, 含 INDEX/SUMMARY/entry 三向链接缺失统计.
 
-## §3 用户隔离 + 域 (domain) 隔离
+## §3 用户隔离 + 管线 (pipeline) 隔离
 
-经验池按 **domain** + **user** 两级隔离, 避免跨域污染和多人协作交叉污染:
+经验池按 **pipeline** + **user** 两级隔离, 避免不同研究范式和多人协作交叉污染:
 
 - 用户标识: 优先 `git config user.name`, 回退到 `$USER`
-- domain 取值: `factor` (auto-factor-replicate 系列产物) / `strategy` (auto-strategy 系列产物, M3+) / `shared` (跨域可复用原则)
-- 完整路径形如 `.data/experience/{domain}/{user}/...`
-- 每位用户每个 domain 的经验存放在 `.data/experience/{domain}/{user}/` 下 (含 entries/、factors/ 子目录), 互不干扰
+- pipeline 取值: `auto-factor-replicate` (默认因子复现管线) / 未来 `auto-factor-*` / `auto-strategy*` / `shared`
+- 完整路径形如 `.data/experience/{pipeline}/{user}/...`
+- 每位用户每个 pipeline 的经验存放在 `.data/experience/{pipeline}/{user}/` 下 (含 entries/、factors/ 子目录), 互不干扰
 - `.data/experience/INDEX.md` 为团队总索引, 各用户 `SUMMARY.md` 统计独立维护
-- 详见 `.data/experience/DOMAIN_GUIDE.md` (后续补充)
+- 旧 `domain=factor|strategy` 只作为脚本兼容别名, 事实源为 `pipeline`
 
-### 3.1 domain 路由规则
+### 3.1 pipeline 路由规则
 
-| caller | 默认 domain | 可读 domain |
+| caller | 默认 pipeline | 可读 pipeline |
 |---|---|---|
-| auto-factor-replicate 系列 skill (spec/construct/backtest/align/standard/ops 等) | `factor` | `factor` + `shared` |
-| auto-strategy 系列 skill (M3+) | `strategy` | `strategy` + `shared` + `factor` 中 `cross_domain_eligible: true` 的条目 |
+| auto-factor-replicate 系列 skill (spec/construct/backtest/align/standard/ops 等) | `auto-factor-replicate` | `auto-factor-replicate` + `shared` |
+| 未来 auto-factor-* private plugin | 插件名自身 | 自身 pipeline + `shared` + 用户显式授权的其他 pipeline |
+| auto-strategy-replicate 系列 skill | `auto-strategy-replicate` | `auto-strategy-replicate` + `shared` + `auto-factor-replicate` 中 `cross_domain_eligible: true` 的条目 |
 
-显式 `--domain shared` 写入跨域共享经验; entry frontmatter 加 `cross_domain_eligible: true|false` 控制可见性.
+显式 `--pipeline shared` 写入跨管线共享经验; entry frontmatter 加 `cross_domain_eligible: true|false` 控制可见性.
 
 ## §4 前置条件
 
@@ -178,8 +179,8 @@ USER_NAME=$(git config user.name 2>/dev/null || echo "$USER")
 
 作用:
 - 确保 `.data/experience/INDEX.md` 存在
-- 确保用户目录结构存在: `.data/experience/factor/{user}/entries/`、`.data/experience/factor/{user}/factors/`、`.data/experience/factor/{user}/SUMMARY.md`
-- 为当前用户和因子版本创建经验笔记模板: `.data/experience/factor/{user}/factors/{name}_{version}.md`
+- 确保用户目录结构存在: `.data/experience/auto-factor-replicate/{user}/entries/`、`.data/experience/auto-factor-replicate/{user}/factors/`、`.data/experience/auto-factor-replicate/{user}/SUMMARY.md`
+- 为当前用户和因子版本创建经验笔记模板: `.data/experience/auto-factor-replicate/{user}/factors/{name}_{version}.md`
 - 自动推断最新版本（若未显式传 `--version`，从 `factor/standard/{cat}/{name}/` 取 `latest` symlink 指向的 v{N}）
 
 ### Step 2: 收集本次研究证据
@@ -198,7 +199,7 @@ USER_NAME=$(git config user.name 2>/dev/null || echo "$USER")
 
 ### Step 3: 更新单因子经验笔记
 
-在 `.data/experience/factor/{user}/factors/{name}_{version}.md` 中补全三类内容:
+在 `.data/experience/auto-factor-replicate/{user}/factors/{name}_{version}.md` 中补全三类内容:
 
 - `## 成功经验`
 - `## 失败经验`
@@ -211,7 +212,7 @@ USER_NAME=$(git config user.name 2>/dev/null || echo "$USER")
 
 ### Step 4: 写入 entries
 
-将当前因子版本中**新增且不重复**的经验，写入 `.data/experience/factor/{user}/entries/{tag_slug}.md`:
+将当前因子版本中**新增且不重复**的经验，写入 `.data/experience/auto-factor-replicate/{user}/entries/{tag_slug}.md`:
 
 - 每条经验一个文件，文件名为标签的 slug（如 `buffer机制` → `buffer机制.md`）
 - 文件包含 frontmatter（tag、category、contributor、sources、keywords）
@@ -221,7 +222,7 @@ USER_NAME=$(git config user.name 2>/dev/null || echo "$USER")
 
 ### Step 4.5: 更新 SUMMARY.md
 
-更新 `.data/experience/factor/{user}/SUMMARY.md`:
+更新 `.data/experience/auto-factor-replicate/{user}/SUMMARY.md`:
 - frontmatter 中的统计数字（total/success/failure/theory/last_updated）
 - 条目索引表追加新增 entry 行
 
@@ -234,11 +235,11 @@ USER_NAME=$(git config user.name 2>/dev/null || echo "$USER")
 将本次经验沉淀追加写入事件日志:
 
 ```bash
-echo '{"timestamp": "...", "user": "...", "factor": "...", "version": "...", "action": "experience_added", "categories": {"success": N, "failure": N, "theory": N}}' >> .data/experience/events/{YYYYMMDD}_{user}_{factor}_{version}.jsonl
+echo '{"timestamp": "...", "user": "...", "factor": "...", "version": "...", "action": "experience_added", "categories": {"success": N, "failure": N, "theory": N}}' >> .data/experience/auto-factor-replicate/{user}/events/{YYYYMMDD}_{factor}_{version}.jsonl
 ```
 
 事件日志规则:
-- 文件路径: `.data/experience/events/{YYYYMMDD}_{user}_{factor}_{version}.jsonl`
+- 文件路径: `.data/experience/auto-factor-replicate/{user}/events/{YYYYMMDD}_{factor}_{version}.jsonl`
 - 每行一条 JSON 记录，追加写入（append-only），确保多人并发安全
 - `timestamp` 使用 ISO 8601 格式
 - `categories` 记录本次各类经验的新增条数
@@ -273,11 +274,11 @@ keywords: [PIT面板, merge_asof, 财务数据, 前视偏差]
 理论经验: +N
 
 经验库已更新:
-- .data/experience/factor/{user}/entries/ (新增/更新 N 个文件)
-- .data/experience/factor/{user}/factors/{name}_{version}.md
-- .data/experience/factor/{user}/SUMMARY.md
+- .data/experience/auto-factor-replicate/{user}/entries/ (新增/更新 N 个文件)
+- .data/experience/auto-factor-replicate/{user}/factors/{name}_{version}.md
+- .data/experience/auto-factor-replicate/{user}/SUMMARY.md
 - .data/experience/INDEX.md
-- .data/experience/events/{YYYYMMDD}_{user}_{factor}_{version}.jsonl
+- .data/experience/auto-factor-replicate/{user}/events/{YYYYMMDD}_{factor}_{version}.jsonl
 ```
 
 ## §7 经验库结构说明
@@ -285,17 +286,18 @@ keywords: [PIT面板, merge_asof, 财务数据, 前视偏差]
 ```
 .data/experience/
 ├── INDEX.md                          # 团队总索引
-├── {domain}/                         # factor / strategy / shared
+├── auto-factor-replicate/            # 当前默认因子复现管线; 未来可并列 auto-factor-*
+│   ├── citations.jsonl               # pipeline 引用日志 (append-only, 程序化写入)
 │   └── {user}/                       # 用户目录 (如 panyue/)
 │       ├── SUMMARY.md                # 用户经验概要 + 条目索引 (含 frontmatter 统计)
 │       ├── entries/                  # 单条经验详情 (per-entry markdown)
 │       │   ├── pit_panel_merge_asof.md
 │       │   └── buffer机制.md
-│       └── factors/                  # 因子版本详细经验笔记
-│           ├── porter_five_forces_v1.md
-│           └── momentum_1m_v1.md
-├── citations.jsonl                   # 引用日志 (append-only, 程序化写入)
-└── events/                           # 事件日志 (按日期+用户+因子分文件)
+│       ├── factors/                  # 因子版本详细经验笔记
+│       │   ├── porter_five_forces_v1.md
+│       │   └── momentum_1m_v1.md
+│       └── events/                   # 事件日志 (按日期+因子分文件)
+└── auto-strategy-replicate/          # 策略管线经验
 ```
 
 ### 7.1 entry 文件格式 (含强制 wiki-link 导航行)
@@ -324,6 +326,7 @@ keywords: [PIT面板, merge_asof, 财务数据, 前视偏差]
 
 ```markdown
 ---
+pipeline: auto-factor-replicate
 domain: factor
 user: panyue
 total: 7
@@ -410,17 +413,17 @@ last_updated: 2026-05-24
 
 ```bash
 USER_NAME=$(git config user.name 2>/dev/null || echo "$USER")
-.venv/bin/python3 agent/skills/factor/experience/scripts/audit_experience.py --user "$USER_NAME" --domain factor
+.venv/bin/python3 agent/skills/factor/experience/scripts/audit_experience.py --user "$USER_NAME" --pipeline auto-factor-replicate
 ```
 
 脚本作用:
-- 扫描 `.data/experience/factor/{user}/entries/*.md`
+- 扫描 `.data/experience/auto-factor-replicate/{user}/entries/*.md`
 - 解析 frontmatter (tag / category / sources / keywords)
 - 按 tag 分组统计重复
 - 计算标题两两 fuzzy 相似度 (difflib SequenceMatcher, ≥0.7 视为高相似)
-- 读取 `citations.jsonl`，标出 0 引用 + 单因子来源的条目
+- 读取 `.data/experience/auto-factor-replicate/citations.jsonl`，标出 0 引用 + 单因子来源的条目
 - 检查 keywords 是否缺失或过短
-- 输出 `.data/experience/factor/{user}/AUDIT_REPORT.md`，内含:
+- 输出 `.data/experience/auto-factor-replicate/{user}/AUDIT_REPORT.md`，内含:
   - 汇总: 总数 / 候选合并组数 / 候选 corner case / 候选僵尸
   - 表格 1: 同 tag 多文件列表 (A1)
   - 表格 2: 高相似度对 (A1)
@@ -467,7 +470,7 @@ USER_NAME=$(git config user.name 2>/dev/null || echo "$USER")
  "merged": N, "demoted": N, "deprecated": N, "patched_keywords": N, "reviewed": total}
 ```
 
-事件文件: `.data/experience/events/{YYYYMMDD}_{user}_audit.jsonl`
+事件文件: `.data/experience/auto-factor-replicate/{user}/events/{YYYYMMDD}_audit.jsonl`
 
 #### Step A6: 输出审计摘要
 
@@ -483,7 +486,7 @@ USER_NAME=$(git config user.name 2>/dev/null || echo "$USER")
   - 保留 (0 引用但高价值): M5 条
 审后: N' 条 entry (净减 Δ)
 
-详细报告: .data/experience/factor/{user}/AUDIT_REPORT.md
+详细报告: .data/experience/auto-factor-replicate/{user}/AUDIT_REPORT.md
 ```
 
 ### 9.4 审计频率建议
@@ -511,12 +514,12 @@ USER_NAME=$(git config user.name 2>/dev/null || echo "$USER")
 | skill (上游触发) | [[agent/skills/factor/standard/SKILL.md\|standard]] | 新版本就绪时触发 add 流程 |
 | skill (检索方) | [[agent/skills/factor/spec/SKILL.md\|spec]] / [[agent/skills/factor/construct/SKILL.md\|construct]] / [[agent/skills/factor/align/SKILL.md\|align]] | 按 retrieval_protocol 检索经验 |
 | Python API | `quant_core.experience.ExperienceRetriever` | 经验检索后端 (被 spec/construct/align 调用) |
-| 派生产物 | `.data/experience/{domain}/{user}/entries/{tag_slug}.md` | 单条经验详情 |
-| 派生产物 | `.data/experience/{domain}/{user}/factors/{name}_{version}.md` | 单因子版本笔记 |
-| 派生产物 | `.data/experience/{domain}/{user}/SUMMARY.md` | 用户经验概要 + 条目索引 |
-| 派生产物 | `.data/experience/{domain}/{user}/AUDIT_REPORT.md` | 审计报告 (action=audit) |
-| 派生产物 | `.data/experience/events/{YYYYMMDD}_{user}_{factor}_{version}.jsonl` | 事件日志 (append-only) |
-| 派生产物 | `.data/experience/citations.jsonl` | 引用日志 (append-only) |
+| 派生产物 | `.data/experience/auto-factor-replicate/{user}/entries/{tag_slug}.md` | 单条经验详情 |
+| 派生产物 | `.data/experience/auto-factor-replicate/{user}/factors/{name}_{version}.md` | 单因子版本笔记 |
+| 派生产物 | `.data/experience/auto-factor-replicate/{user}/SUMMARY.md` | 用户经验概要 + 条目索引 |
+| 派生产物 | `.data/experience/auto-factor-replicate/{user}/AUDIT_REPORT.md` | 审计报告 (action=audit) |
+| 派生产物 | `.data/experience/auto-factor-replicate/{user}/events/{YYYYMMDD}_{factor}_{version}.jsonl` | 事件日志 (append-only) |
+| 派生产物 | `.data/experience/auto-factor-replicate/citations.jsonl` | 引用日志 (append-only) |
 | 派生产物 | `.data/experience/INDEX.md` | 团队总索引 |
 
 所有脚本路径前缀: `agent/skills/factor/experience/`.

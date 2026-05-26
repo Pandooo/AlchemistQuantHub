@@ -1,6 +1,6 @@
 """quant_core.scorer.transform — 截面归一化 (zscore / rank / raw).
 
-为 model 域 _normalize stage 提供统一入口, 也供任何需要截面归一化的场景复用.
+为因子组合 _normalize stage 提供统一入口, 也供任何需要截面归一化的场景复用.
 
 contract:
     transform(df, mode) -> df

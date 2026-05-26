@@ -9,9 +9,10 @@
 main agent 直接调用 `quant_core.experience.ExperienceRetriever` 执行检索 (不委派 subagent):
 
 ```python
-from quant_core.experience import ExperienceRetriever
+from quant_core.experience import ExperienceRetriever, ExperienceStore
 
-retriever = ExperienceRetriever()
+store = ExperienceStore(pipeline=current_pipeline)
+retriever = ExperienceRetriever(store)
 matches = retriever.retrieve(
     user=current_user,
     phase="spec",           # spec / construct / align
@@ -84,7 +85,7 @@ main agent 审阅 matched 列表，过滤弱匹配。
 ```python
 from quant_core.experience import CitationLogger
 
-logger = CitationLogger()
+logger = CitationLogger(pipeline=current_pipeline)
 logger.cite(
     entry_file=match["entry_file"],
     tag=match["tag"],

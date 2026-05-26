@@ -1,5 +1,5 @@
 /**
- * ResearchProgress — auto-factor-replicate / auto-strategy 主线 + 旁路 8 阶段进度的可视化卡片.
+ * ResearchProgress — auto-factor-replicate / auto-strategy-replicate 主线 + 旁路 8 阶段进度的可视化卡片.
  *
  * 用 antd Steps (无交互, 纯展示) 替代命令行原有的 ASCII 表格.
  * 取数: GET {apiPrefix}/research-progress/{itemName} → 优先读 research/catalog.yaml (派生索引)
@@ -23,6 +23,8 @@ interface Props {
   itemName: string;
   /** 后端路由前缀: '/factor' 或 '/strategy' */
   apiPrefix: '/factor' | '/strategy';
+  /** 研究管线插件名, 用于标题显示 */
+  pluginName?: string;
 }
 
 interface ProgressResponse {
@@ -88,14 +90,14 @@ function statusZh(raw: string | undefined): string {
 }
 
 const REBUILD_HINT: Record<Props['apiPrefix'], string> = {
-  '/factor': 'agent/plugins/auto-factor-replicate/scripts/rebuild_catalog.py',
-  '/strategy': 'agent/plugins/auto-strategy/skills/strategy/scripts/rebuild_catalog.py',
+  '/factor': 'agent/plugins/private/auto-factor-replicate/scripts/rebuild_catalog.py',
+  '/strategy': 'agent/plugins/private/auto-strategy-replicate/scripts/rebuild_catalog.py',
 };
 
-const ResearchProgress: React.FC<Props> = ({ itemName, apiPrefix }) => {
+const ResearchProgress: React.FC<Props> = ({ itemName, apiPrefix, pluginName }) => {
   const { data, isLoading, error } = useQuery({
     queryKey: [`${apiPrefix.slice(1)}-research-progress`, itemName],
-    queryFn: () => apiFetch<ProgressResponse>(`${apiPrefix}/research-progress/${itemName}`),
+    queryFn: () => apiFetch<ProgressResponse>(`${apiPrefix}/research-progress/${encodeURIComponent(itemName)}`),
     enabled: !!itemName,
   });
 
@@ -142,7 +144,7 @@ const ResearchProgress: React.FC<Props> = ({ itemName, apiPrefix }) => {
       background: 'var(--bg-panel)',
     }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6, fontSize: 11, flexWrap: 'wrap' }}>
-        <Text strong style={{ fontSize: 12 }}>研究流程进度</Text>
+        <Text strong style={{ fontSize: 12 }}>{pluginName || '研究流程进度'}</Text>
         <Tag color="blue" style={{ margin: 0, fontSize: 10 }}>
           {completedCount}/{order.length} 阶段
         </Tag>

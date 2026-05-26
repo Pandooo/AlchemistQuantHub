@@ -1,16 +1,16 @@
 ---
 name: standard
-description: 策略标准化入库工具 — 把策略产物按 strategy/standard/<cat>/<name>/v{N}/ 标准包结构入库, 接入数据维护管线 (cache 第三层) + 注册定时跑批. 触发词：/auto-strategy:standard、标准化、入库、定版
+description: 策略标准化入库工具 — 把策略产物按 strategy/standard/<cat>/<name>/v{N}/ 标准包结构入库, 接入数据维护管线 (cache 第三层) + 注册定时跑批. 触发词：/auto-strategy-replicate:standard、标准化、入库、定版
 argument-hint: [strategy_name] [--bump major|minor|patch]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
-# ── 流程编排 (详见 /auto-strategy:strategy) ──
+# ── 流程编排 (详见 /auto-strategy-replicate:strategy) ──
 phase: 5
 depends-on: ["align(full) 通过 (有研报) | backtest 通过 (自研)"]
 produces:
   - "strategy/standard/<cat>/<name>/v{N}/ (strategy.py + SPEC.md + tags.yaml + metrics.json + MANIFEST.json + tests/)"
   - "{paths.cache.strategy}/{category}/{name}/ (nav / returns / positions / meta.md)"
   - "data/pipeline/sources/strategy_standard/registry.yaml (注册到管线)"
-next: /auto-strategy:experience  # 旁路由
+next: /auto-strategy-replicate:experience  # 旁路由
 skip-allowed: false
 data_env:
   matrix_inputs: []                 # 由 strategy.py.matrix_inputs 解析得来
@@ -24,7 +24,7 @@ data_env:
   origin: any                       # research_replication | self_research
 ---
 
-# /auto-strategy:standard — 策略标准化入库 (Phase 4)
+# /auto-strategy-replicate:standard — 策略标准化入库 (Phase 4)
 
 > **核心定位**: 把已通过验证的策略冻结为不可变 standard 版本 + 接入数据维护管线 + 进入 cache 第三层 + 注册定时跑批. **不是简单归档**, 是把策略真正"上架"为持续生产 NAV 的资产.
 >
@@ -58,7 +58,7 @@ data_env:
 
 ### §2.1 通用前置 (双路径都需)
 
-- ✅ 通过目录扫盘能发现 `strategy/research/{user}/{category}/{name}/SPEC.md`
+- ✅ `strategy/research/catalog.yaml` 能反查到 `strategy/research/{user}/{category}/{name}/SPEC.md`, 且对应 `manifest.json#pipeline_method` 完整
 - ✅ `strategy.py` 实现了 `quant_core.strategy.strategy_base.StrategyBase` 子类 + 完整 RQAlphaPlus 生命周期 (`init` / `before_trading` / `handle_bar` / `after_trading`)
 - ✅ `matrix_inputs` + `cache_inputs` 数据就绪 (主 agent 调 `MatrixCatalog.get_by_field()` 自检 PASS; 大批量需求可委派 auto-data-ops 做 read-only 盘点)
 - ✅ `rounds/r{N}/CONSTRUCT_LOG.md` 存在 + 总体 PASS (CP1-3 全 PASS)
@@ -403,8 +403,8 @@ strategies:
 ```
 策略标准化完成. v{N} 已落 strategy/standard/<cat>/<name>/.
 
-经验沉淀 — 把本次研究/标准化的成功/失败/理论经验写入 .data/experience/strategy/{user}/
-→ /auto-strategy:experience
+经验沉淀 — 把本次研究/标准化的成功/失败/理论经验写入 .data/experience/auto-strategy-replicate/{user}/
+→ /auto-strategy-replicate:experience
 
 是否执行?
 [A] 执行 (推荐)

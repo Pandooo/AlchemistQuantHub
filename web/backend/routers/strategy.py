@@ -8,11 +8,13 @@
 """
 from __future__ import annotations
 
+import csv
 import json
 import os
 import re
 import shlex
 import subprocess
+import textwrap
 import uuid
 from datetime import datetime, date as dt_date
 from pathlib import Path
@@ -21,7 +23,7 @@ from typing import Optional
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 router = APIRouter(tags=["strategy"])
 
@@ -37,6 +39,9 @@ TAGS_SCHEMA_PATH = STANDARD_DIR / "_tags_schema.yaml"
 FUND_BASIC_PARQUET = PROJECT_ROOT / ".data" / "raw" / "gild" / "cn_fund_basicinfo" / "all.parquet"
 WORKTREES_ROOT = PROJECT_ROOT / ".claude" / "worktrees"
 CLAUDE_CLI = os.environ.get("CLAUDE_CLI", "claude")
+PLUGIN_ROOT = PROJECT_ROOT / "agent" / "plugins"
+LITERATURE_CATALOG_ROOT = PROJECT_ROOT / ".data" / "literature" / "catalog"
+LITERATURE_DOCS_ROOT = PROJECT_ROOT / ".data" / "literature" / "docs"
 
 
 def _mtime_str(p: Path) -> str:
@@ -107,8 +112,16 @@ def _scan_research_strategies() -> list[dict]:
                 spec_path = strat_dir / "SPEC.md"
                 align_path = strat_dir / "ALIGN_REPORT.md"
                 strategy_py = strat_dir / "exploration" / "strategy.py"
+                manifest_path = strat_dir / "manifest.json"
 
                 spec_info = _parse_spec_header(spec_path)
+                pipeline_method: dict = {}
+                if manifest_path.exists():
+                    try:
+                        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                        pipeline_method = manifest.get("pipeline_method") or {}
+                    except Exception:  # noqa: BLE001
+                        pipeline_method = {}
 
                 rounds_dir = strat_dir / "rounds"
                 rounds = []
@@ -131,12 +144,17 @@ def _scan_research_strategies() -> list[dict]:
                 if align_path.exists():
                     phase = "align"
 
+                rel_path = str(strat_dir.relative_to(PROJECT_ROOT))
                 merged = {**spec_info}
                 merged.update({
                     "name": name,
+                    "research_key": rel_path.replace("/", "::"),
                     "user": user,
                     "category": category or spec_info.get("category", ""),
-                    "path": str(strat_dir.relative_to(PROJECT_ROOT)),
+                    "path": rel_path,
+                    "pipeline_method": pipeline_method,
+                    "plugin": pipeline_method.get("plugin", ""),
+                    "method": pipeline_method.get("method", ""),
                     "has_spec": spec_path.exists(),
                     "has_align": align_path.exists(),
                     "has_code": strategy_py.exists(),
@@ -147,6 +165,22 @@ def _scan_research_strategies() -> list[dict]:
                 items.append(merged)
 
     return items
+
+
+def _find_research_strategy(strategy_key: str) -> dict | None:
+    """按稳定 research_key / path / legacy name 定位 research 策略."""
+    normalized_path = strategy_key.replace("::", "/")
+    items = _scan_research_strategies()
+    return next(
+        (
+            s for s in items
+            if s.get("research_key") == strategy_key
+            or s.get("path") == normalized_path
+            or s.get("path") == strategy_key
+            or s.get("name") == strategy_key
+        ),
+        None,
+    )
 
 
 def _scan_cache() -> list[dict]:
@@ -201,8 +235,7 @@ async def research():
 @router.get("/detail/{strategy_name}")
 async def detail(strategy_name: str):
     """Return strategy detail: SPEC content + code if available."""
-    research_items = _scan_research_strategies()
-    match = next((s for s in research_items if s["name"] == strategy_name), None)
+    match = _find_research_strategy(strategy_name)
 
     if not match:
         standard = _parse_catalog()
@@ -255,8 +288,7 @@ async def detail(strategy_name: str):
 @router.get("/research-rounds/{strategy_name}")
 async def research_rounds(strategy_name: str):
     """List rounds for a research strategy with directory tree."""
-    items = _scan_research_strategies()
-    match = next((s for s in items if s["name"] == strategy_name), None)
+    match = _find_research_strategy(strategy_name)
     if not match:
         return {"error": "not found", "rounds": []}
 
@@ -277,8 +309,7 @@ async def research_rounds(strategy_name: str):
 @router.get("/research-file/{strategy_name}")
 async def research_file(strategy_name: str, path: str = ""):
     """Read a file from a research strategy's directory."""
-    items = _scan_research_strategies()
-    match = next((s for s in items if s["name"] == strategy_name), None)
+    match = _find_research_strategy(strategy_name)
     if not match or not path:
         return {"error": "not found"}
 
@@ -346,8 +377,7 @@ def _read_file_preview(file_path: Path, rel_path: str) -> dict:
 
 
 def _resolve_research_strategy_file(strategy_name: str, path: str) -> Path:
-    items = _scan_research_strategies()
-    match = next((s for s in items if s["name"] == strategy_name), None)
+    match = _find_research_strategy(strategy_name)
     if not match or not path:
         raise HTTPException(status_code=404, detail="not found")
     base = (PROJECT_ROOT / match["path"]).resolve()
@@ -372,12 +402,12 @@ async def research_image(strategy_name: str, path: str = ""):
 
 
 # ─────────────────────────────────────────────────────────────────────────
-# Research Progress — auto-strategy 7 阶段进度, 优先读 strategy/research/catalog.yaml
+# Research Progress — auto-strategy-replicate 7 阶段进度, 优先读 strategy/research/catalog.yaml
 # ─────────────────────────────────────────────────────────────────────────
 
 RESEARCH_CATALOG_PATH = PROJECT_ROOT / "strategy" / "research" / "catalog.yaml"
 
-# auto-strategy:strategy 命令定义的阶段顺序 (主线 + 旁路)
+# auto-strategy-replicate:strategy 命令定义的阶段顺序 (主线 + 旁路)
 PROGRESS_PHASES = [
     "spec",
     "align_spec_only",
@@ -390,7 +420,7 @@ PROGRESS_PHASES = [
 
 
 def _load_research_catalog() -> dict[str, dict]:
-    """读取 strategy/research/catalog.yaml, 返回 strategy_code → entry 映射 (大写键)."""
+    """读取 strategy/research/catalog.yaml, 返回 strategy_code/path/research_key → entry 映射."""
     if not RESEARCH_CATALOG_PATH.exists():
         return {}
     import yaml
@@ -403,6 +433,10 @@ def _load_research_catalog() -> dict[str, dict]:
         sc = str(entry.get("strategy_code", "")).upper()
         if sc:
             out[sc] = entry
+        path = str(entry.get("path", "")).rstrip("/")
+        if path:
+            out[path] = entry
+            out[path.replace("/", "::")] = entry
     return out
 
 
@@ -455,8 +489,7 @@ async def research_progress(strategy_name: str):
 
     数据源优先级: strategy/research/catalog.yaml → _scan_research_strategies + rounds 派生.
     """
-    items = _scan_research_strategies()
-    match = next((s for s in items if s["name"] == strategy_name), None)
+    match = _find_research_strategy(strategy_name)
     if not match:
         raise HTTPException(status_code=404, detail=f"research strategy not found: {strategy_name}")
 
@@ -465,7 +498,11 @@ async def research_progress(strategy_name: str):
     round_count, latest_round, align_kind = _rounds_summary(strat_dir)
 
     cat = _load_research_catalog()
-    catalog_entry = cat.get(strategy_code)
+    catalog_entry = (
+        cat.get(str(match.get("path", "")).rstrip("/"))
+        or cat.get(str(match.get("research_key", "")))
+        or cat.get(strategy_code)
+    )
 
     if catalog_entry:
         phases = dict(catalog_entry.get("phases") or {})
@@ -476,7 +513,8 @@ async def research_progress(strategy_name: str):
             phases["backtest"] = "completed"
         scan_latest_str = f"r{latest_round}" if latest_round else ""
         return {
-            "strategy_name": strategy_name,
+            "strategy_name": match["name"],
+            "research_key": match.get("research_key", ""),
             "strategy_code": catalog_entry.get("strategy_code", strategy_code),
             "source": "catalog",
             "phases": phases,
@@ -494,7 +532,8 @@ async def research_progress(strategy_name: str):
 
     phases = _derive_progress_from_scan(match, round_count, align_kind)
     return {
-        "strategy_name": strategy_name,
+        "strategy_name": match["name"],
+        "research_key": match.get("research_key", ""),
         "strategy_code": strategy_code,
         "source": "scan",
         "phases": phases,
@@ -680,6 +719,440 @@ def _slugify(s: str, fallback: str = "strategy") -> str:
     return s or fallback
 
 
+_RESEARCH_INIT_SLUG_RE = re.compile(r"[^a-z0-9_]+")
+
+
+def _slugify_research_init(value: str, max_len: int = 32) -> str:
+    slug = value.strip().lower().replace("-", "_").replace(" ", "_")
+    slug = _RESEARCH_INIT_SLUG_RE.sub("_", slug)
+    slug = re.sub(r"_+", "_", slug).strip("_")
+    return slug[:max_len] or "untitled"
+
+
+def _find_plugin_dir(plugin: str) -> Path | None:
+    if "/" in plugin or "\\" in plugin or plugin.startswith("."):
+        return None
+    for tier in ("private", "common"):
+        candidate = PLUGIN_ROOT / tier / plugin
+        if candidate.is_dir():
+            return candidate
+    return None
+
+
+def _resolve_literature_docs(doc_ids: list[str]) -> tuple[list[dict], list[str]]:
+    wanted = {doc_id for doc_id in doc_ids if doc_id}
+    if not wanted or not LITERATURE_CATALOG_ROOT.exists():
+        return [], sorted(wanted)
+
+    found: dict[str, dict] = {}
+    for csv_path in sorted(LITERATURE_CATALOG_ROOT.glob("**/*.csv")):
+        try:
+            with csv_path.open("r", encoding="utf-8", newline="") as fh:
+                for row in csv.DictReader(fh):
+                    doc_id = str(row.get("doc_id", "")).strip()
+                    if doc_id not in wanted or doc_id in found:
+                        continue
+                    rel_file = str(row.get("file_path", "")).strip()
+                    abs_path = (LITERATURE_DOCS_ROOT / rel_file).resolve() if rel_file else None
+                    found[doc_id] = {
+                        "doc_id": doc_id,
+                        "title": row.get("title", "") or "",
+                        "author": row.get("author", "") or "",
+                        "institution": row.get("institution", "") or "",
+                        "publish_date": row.get("publish_date", "") or "",
+                        "file_path": rel_file,
+                        "abs_path": str(abs_path) if abs_path and abs_path.exists() else "",
+                        "catalog": str(csv_path.relative_to(PROJECT_ROOT)),
+                    }
+        except OSError:
+            continue
+
+    missing = sorted(wanted - set(found))
+    ordered = [found[doc_id] for doc_id in doc_ids if doc_id in found]
+    return ordered, missing
+
+
+def _format_literature_source_context(docs: list[dict], missing: list[str]) -> str:
+    if not docs and not missing:
+        return ""
+    lines = ["## 后端解析的文献路径"]
+    for idx, doc in enumerate(docs, start=1):
+        lines.extend([
+            f"{idx}. {doc.get('title') or doc.get('doc_id')}",
+            f"   - doc_id: `{doc.get('doc_id', '')}`",
+            f"   - catalog: `{doc.get('catalog', '')}`",
+            f"   - file_path: `{doc.get('file_path', '')}`",
+            f"   - abs_path: `{doc.get('abs_path') or '(文件未找到)'}`",
+        ])
+    if missing:
+        lines.append(f"- 未在 catalog 中解析到的 doc_id: {', '.join(missing)}")
+    return "\n".join(lines)
+
+
+def _plugin_skill_flow(plugin_dir: Path, plugin_name: str) -> list[str]:
+    marketplace = plugin_dir / "marketplace.json"
+    if not marketplace.exists():
+        return [
+            f"/{plugin_name}:spec",
+            f"/{plugin_name}:construct",
+            f"/{plugin_name}:backtest",
+            f"/{plugin_name}:align",
+            f"/{plugin_name}:standard",
+            f"/{plugin_name}:experience",
+        ]
+    try:
+        meta = json.loads(marketplace.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return []
+    result = []
+    for skill in meta.get("skills") or []:
+        name = skill if isinstance(skill, str) else skill.get("name")
+        if name:
+            result.append(f"/{plugin_name}:{name}")
+    return result
+
+
+def _build_research_prompt_instruction(
+    *,
+    plugin: str,
+    plugin_dir: Path,
+    source_type: str,
+    docs: list[dict],
+    missing_docs: list[str],
+    report_description: str,
+    text_description: str,
+) -> str:
+    skill_flow = _plugin_skill_flow(plugin_dir, plugin)
+    source_context = _format_literature_source_context(docs, missing_docs)
+    if source_type == "upload" and report_description.strip():
+        source_context = f"{source_context}\n\n## 用户补充报告描述\n{report_description.strip()}".strip()
+    if source_type == "text":
+        source_context = f"## 用户文本描述\n{text_description.strip() or '(空)'}"
+
+    return textwrap.dedent(
+        f"""\
+        你是 AlchemistQuantHub (AQH) 的策略研究初始化助手。
+
+        现在需要为 Web `/strategy/init` 第三步生成一份"交给长流程 agent 执行"的 Prompt。
+        这份 Prompt 会被研究员人工审核/修改后, 再派发给 Claude Code worktree。
+
+        请根据材料动态生成, 不要复读模板。Prompt 必须具体、可执行、可追溯。
+
+        已选择的研究方法:
+        - plugin: `{plugin}`
+        - plugin_dir: `{plugin_dir.relative_to(PROJECT_ROOT)}`
+        - source_type: `{source_type}`
+        - 建议 skill 顺序: {", ".join(skill_flow) if skill_flow else "(按 plugin 文档判断)"}
+
+        来源材料:
+        {source_context or "(无结构化材料, 请基于用户描述生成)"}
+
+        生成要求:
+        1. 不要提前指定 strategy_name 或 category; 命名与分类应由 `{plugin}:spec` 基于材料提炼, 必要时 AskUserQuestion。
+        2. 明确要求研究目录写入 `manifest.json`, 且 `pipeline_method.plugin` = `{plugin}`。
+        3. 明确要求同步 `strategy/research/catalog.yaml`, 让 Web 进度可追踪。
+        4. 明确平台约束: 输入只能来自 `.data/matrix` / `.data/cache` / standard 产物; 最终只能落 `strategy.standard`。
+        5. 明确流程: spec → construct → backtest → align → standard → experience, 但表述要结合材料来源动态改写。
+        6. 对报告池/上传报告, 要要求先粗读报告并提炼交易规则、组合构建、调仓频率、成本假设、样本、基准和业绩锚点。
+        7. 对纯文本描述, 要要求先把文本转化为可审计 SPEC, 歧义点停止询问。
+        8. 只输出最终 Prompt 正文, 不要输出解释、不要 markdown 代码块。
+        """
+    )
+
+
+def _fallback_research_prompt(
+    *,
+    plugin: str,
+    plugin_dir: Path,
+    source_type: str,
+    docs: list[dict],
+    missing_docs: list[str],
+    report_description: str,
+    text_description: str,
+) -> str:
+    skill_flow = "\n".join(f"{idx + 1}. {cmd}" for idx, cmd in enumerate(_plugin_skill_flow(plugin_dir, plugin)))
+    source_context = _format_literature_source_context(docs, missing_docs)
+    if source_type == "upload" and report_description.strip():
+        source_context = f"{source_context}\n\n## 用户补充报告描述\n{report_description.strip()}".strip()
+    if source_type == "text":
+        source_context = f"## 用户文本描述\n{text_description.strip() or '(空)'}"
+    return textwrap.dedent(
+        f"""\
+        # 策略研究初始化
+
+        ## 研究方法
+        - plugin: `{plugin}`
+        - plugin_dir: `{plugin_dir.relative_to(PROJECT_ROOT)}`
+
+        ## 来源材料
+        {source_context or "(无结构化材料)"}
+
+        ## 执行要求
+        请按所选 plugin 推进策略研究, 策略命名与分类由 `{plugin}:spec` 基于材料提炼, 必要时先询问用户。
+
+        建议流程:
+        {skill_flow or f"1. /{plugin}:spec\n2. /{plugin}:construct\n3. /{plugin}:backtest\n4. /{plugin}:align\n5. /{plugin}:standard\n6. /{plugin}:experience"}
+
+        ## 平台约束
+        1. 研究目录必须写入 `manifest.json`, 并在 `pipeline_method.plugin` 记录 `{plugin}`。
+        2. 同步维护 `strategy/research/catalog.yaml`, 让 Web 研究列表能按 pipeline 展示进度。
+        3. 输入只能消费 `.data/matrix`、`.data/cache` 或已 standard 的平台产物。
+        4. 中间研究过程可以开放, 但最终产物只能是标准 `strategy.standard`。
+        5. 任何 SPEC 参数或报告复现歧义都先停下来询问用户, 不自行假设。
+        6. 完成 forward 后必须执行 align, 最后用 standard skill 入库, 并沉淀 experience。
+
+        开始执行。
+        """
+    )
+
+
+class StrategyPromptRequest(BaseModel):
+    plugin: str
+    source_type: str = "text"
+    doc_ids: list[str] = Field(default_factory=list)
+    report_description: str = ""
+    text_description: str = ""
+    model: str = "sonnet"
+
+
+class StrategyPromptResponse(BaseModel):
+    prompt: str
+    llm_ok: bool
+    model: str
+    fallback_reason: str = ""
+
+
+class StrategyInitDispatchRequest(BaseModel):
+    plugin: str
+    prompt: str
+    source_type: str = "text"
+    doc_ids: list[str] = Field(default_factory=list)
+    model: str = "opus"
+    base_branch: str = "main"
+
+
+class StrategyInitDispatchResponse(BaseModel):
+    task_id: str
+    pid: int
+    session_id: str
+    worktree: str
+    branch: str
+    log_file: str
+    resume_command: str
+    resume_hint: str
+
+
+def _validate_strategy_plugin(plugin: str) -> Path:
+    if not plugin:
+        raise HTTPException(400, "plugin 不能为空")
+    if not plugin.startswith("auto-strategy"):
+        raise HTTPException(400, "strategy init 只能选择 auto-strategy* 研究方法")
+    plugin_dir = _find_plugin_dir(plugin)
+    if plugin_dir is None:
+        raise HTTPException(404, f"plugin not found: {plugin}")
+    return plugin_dir
+
+
+@router.post("/research-init/build-prompt", response_model=StrategyPromptResponse)
+async def strategy_research_init_build_prompt(body: StrategyPromptRequest):
+    """Use agent to generate the editable strategy research prompt; fallback to static text."""
+    plugin = body.plugin.strip()
+    plugin_dir = _validate_strategy_plugin(plugin)
+    docs, missing_docs = _resolve_literature_docs(body.doc_ids)
+    fallback = _fallback_research_prompt(
+        plugin=plugin,
+        plugin_dir=plugin_dir,
+        source_type=body.source_type,
+        docs=docs,
+        missing_docs=missing_docs,
+        report_description=body.report_description,
+        text_description=body.text_description,
+    )
+    instruction = _build_research_prompt_instruction(
+        plugin=plugin,
+        plugin_dir=plugin_dir,
+        source_type=body.source_type,
+        docs=docs,
+        missing_docs=missing_docs,
+        report_description=body.report_description,
+        text_description=body.text_description,
+    )
+    try:
+        proc = subprocess.run(
+            [
+                CLAUDE_CLI, "--model", body.model, "-p", instruction,
+                "--output-format", "json",
+                "--no-session-persistence",
+                "--permission-mode", "default",
+            ],
+            cwd=str(PROJECT_ROOT),
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+    except FileNotFoundError:
+        return StrategyPromptResponse(
+            prompt=fallback,
+            llm_ok=False,
+            model=body.model,
+            fallback_reason=f"claude CLI 未找到 ({CLAUDE_CLI})",
+        )
+    except subprocess.TimeoutExpired:
+        return StrategyPromptResponse(
+            prompt=fallback,
+            llm_ok=False,
+            model=body.model,
+            fallback_reason="agent 生成 Prompt 超时, 已回退到保底 Prompt",
+        )
+
+    if proc.returncode != 0:
+        return StrategyPromptResponse(
+            prompt=fallback,
+            llm_ok=False,
+            model=body.model,
+            fallback_reason=proc.stderr.strip() or "agent 生成 Prompt 失败, 已回退到保底 Prompt",
+        )
+
+    try:
+        wrapper = json.loads(proc.stdout)
+        prompt = str(wrapper.get("result", "")).strip()
+    except json.JSONDecodeError:
+        prompt = proc.stdout.strip()
+    if not prompt:
+        return StrategyPromptResponse(
+            prompt=fallback,
+            llm_ok=False,
+            model=body.model,
+            fallback_reason="agent 返回空 Prompt, 已回退到保底 Prompt",
+        )
+    return StrategyPromptResponse(prompt=prompt, llm_ok=True, model=body.model)
+
+
+@router.post("/research-init/dispatch", response_model=StrategyInitDispatchResponse)
+async def strategy_research_init_dispatch(body: StrategyInitDispatchRequest):
+    """Dispatch strategy init prompt to a detached Claude Code worktree."""
+    plugin = body.plugin.strip()
+    plugin_dir = _validate_strategy_plugin(plugin)
+    if not body.prompt.strip():
+        raise HTTPException(400, "prompt 不能为空")
+
+    docs, missing_docs = _resolve_literature_docs(body.doc_ids)
+    source_context = _format_literature_source_context(docs, missing_docs)
+    task_slug = _slugify_research_init(plugin)
+    ts = datetime.now().strftime("%Y%m%d-%H%M%S")
+    nonce = uuid.uuid4().hex[:6]
+    task_id = f"strategy-init-{task_slug[:18]}-{ts}-{nonce}"
+    branch = f"claude/{task_id}"
+    worktree_path = WORKTREES_ROOT / task_id
+    session_id = str(uuid.uuid4())
+
+    WORKTREES_ROOT.mkdir(parents=True, exist_ok=True)
+    try:
+        subprocess.run(
+            ["git", "-C", str(PROJECT_ROOT), "worktree", "add", "-b", branch,
+             str(worktree_path), body.base_branch],
+            check=True, capture_output=True, text=True,
+        )
+    except subprocess.CalledProcessError as exc:
+        try:
+            subprocess.run(
+                ["git", "-C", str(PROJECT_ROOT), "worktree", "add", "-b", branch,
+                 str(worktree_path), "HEAD"],
+                check=True, capture_output=True, text=True,
+            )
+        except subprocess.CalledProcessError as fallback_exc:
+            raise HTTPException(
+                500,
+                f"git worktree add failed: {fallback_exc.stderr or exc.stderr or 'unknown'}",
+            ) from fallback_exc
+
+    full_prompt = textwrap.dedent(
+        f"""\
+        # AQH Web 策略初始化派发
+
+        - 入口: `/strategy/init`
+        - 研究方法 plugin: `{plugin}`
+        - plugin_dir: `{plugin_dir.relative_to(PROJECT_ROOT)}`
+        - source_type: `{body.source_type}`
+        - worktree: `{worktree_path}`
+
+        请在当前 worktree 内按用户确认的 Prompt 执行, 不要回写主仓库工作区。
+        若需要读取上传/报告池文件, 优先使用下方后端解析出的 `abs_path`。
+        策略名称与分类由 spec 阶段基于材料提炼, 必要时 AskUserQuestion。
+
+        {source_context}
+
+        ---
+
+        {body.prompt.strip()}
+        """
+    )
+    log_file = worktree_path / ".claude-session.log"
+    log_fh = open(log_file, "w", encoding="utf-8")
+    cmd = [
+        CLAUDE_CLI,
+        "--model", body.model,
+        "--session-id", session_id,
+        "--permission-mode", "acceptEdits",
+        "--output-format", "stream-json",
+        "--verbose",
+        "-p", full_prompt,
+    ]
+    try:
+        proc = subprocess.Popen(
+            cmd,
+            cwd=str(worktree_path),
+            stdout=log_fh,
+            stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except FileNotFoundError as exc:
+        log_fh.close()
+        raise HTTPException(500, f"claude CLI 未找到 ({CLAUDE_CLI})") from exc
+
+    try:
+        (worktree_path / ".aqh-dispatch.json").write_text(
+            json.dumps(
+                {
+                    "task_id": task_id,
+                    "plugin": plugin,
+                    "source_type": body.source_type,
+                    "doc_ids": body.doc_ids,
+                    "resolved_docs": docs,
+                    "missing_docs": missing_docs,
+                    "session_id": session_id,
+                    "pid": proc.pid,
+                    "model": body.model,
+                    "branch": branch,
+                    "started_at": datetime.now().isoformat(timespec="seconds"),
+                    "cmd": " ".join(shlex.quote(c) for c in cmd[:-1]) + " -p <prompt>",
+                },
+                ensure_ascii=False,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+    except OSError:
+        pass
+
+    resume_command = f"claude --resume {session_id}"
+    resume_hint = (
+        f"在 Claude Code 中: cd {worktree_path} && {resume_command}; "
+        f"或直接打开 app, /resume 后选择匹配的 session"
+    )
+    return StrategyInitDispatchResponse(
+        task_id=task_id,
+        pid=proc.pid,
+        session_id=session_id,
+        worktree=str(worktree_path),
+        branch=branch,
+        log_file=str(log_file),
+        resume_command=resume_command,
+        resume_hint=resume_hint,
+    )
+
+
 class StrategyDispatchRequest(BaseModel):
     name: str
     category: str
@@ -752,11 +1225,15 @@ async def strategy_research_dispatch(body: StrategyDispatchRequest):
         + body.prompt
     )
 
+    # 流式 NDJSON 输出: claude 把每条 message/tool 调用立刻写到 session.log,
+    # 否则默认 text 模式只在结束时一次性写, 运行中看不到任何进度.
     cmd = [
         CLAUDE_CLI,
         "--model", body.model,
         "--session-id", session_id,
         "--permission-mode", "acceptEdits",
+        "--output-format", "stream-json",
+        "--verbose",
         "-p", full_prompt,
     ]
     try:

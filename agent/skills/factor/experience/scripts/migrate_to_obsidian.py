@@ -18,7 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[5]
 EXP_ROOT = ROOT / ".data" / "experience"
 
-DOMAINS = ["factor", "strategy", "shared", "core"]
+PIPELINES = ["auto-factor-replicate", "auto-strategy-replicate", "auto-model", "auto-quant-core", "auto-scaffold", "shared"]
 
 
 def _parse_frontmatter(text: str) -> tuple[dict, str, str]:
@@ -104,8 +104,8 @@ def main():
     all_slugs: set[str] = set()
     entry_files: list[Path] = []
 
-    for domain in DOMAINS:
-        for user_dir in (EXP_ROOT / domain).glob("*/entries"):
+    for pipeline in PIPELINES:
+        for user_dir in (EXP_ROOT / pipeline).glob("*/entries"):
             if not user_dir.is_dir():
                 continue
             for md in user_dir.glob("*.md"):

@@ -40,6 +40,7 @@ interface ResearchClassInfo {
 interface Props {
   factorName: string;       // research: 因子目录名;  standard: cache 名 (= 目录名)
   factorCode: string;       // 大写 code, 仅展示 (header)
+  lookupKey?: string;       // research: 稳定 research_key, 避免不同 author/plugin 同名冲突
   /** factor.py 文本里 Dependency(...) 字符串列表 — 仅作 research-factors 不可用时的 fallback */
   matrixDeps?: string[];
   /** 研究模式: 拉 research-factors endpoint 注入多虚节点; 默认 false (standard 模式) */
@@ -49,9 +50,10 @@ interface Props {
 }
 
 const FactorDataTopology: React.FC<Props> = ({
-  factorName, factorCode, matrixDeps = [], research = false, style = 'other',
+  factorName, factorCode, lookupKey, matrixDeps = [], research = false, style = 'other',
 }) => {
   const [drawerNode, setDrawerNode] = useState<Node | null>(null);
+  const researchLookup = lookupKey || factorName;
 
   const { data: rawData, isLoading: rawLoading } = useQuery({
     queryKey: ['data-raw'],
@@ -67,11 +69,11 @@ const FactorDataTopology: React.FC<Props> = ({
   });
   // Research 专属: AST 解析的多 class 列表 (standard 模式不拉)
   const { data: rfData, isLoading: rfLoading } = useQuery({
-    queryKey: ['factor-research-factors', factorName],
+    queryKey: ['factor-research-factors', researchLookup],
     queryFn: () => apiFetch<{ factors: ResearchClassInfo[]; total: number }>(
-      `/factor/research-factors/${factorName}`,
+      `/factor/research-factors/${encodeURIComponent(researchLookup)}`,
     ),
-    enabled: research && !!factorName,
+    enabled: research && !!researchLookup,
   });
 
   const loading = rawLoading || matrixLoading || cacheLoading || (research && rfLoading);

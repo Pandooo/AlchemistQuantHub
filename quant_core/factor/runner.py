@@ -5,7 +5,7 @@ FactorResult(factor_values, forward_returns, ic, groups, ir, annualized_icir, co
 
 P1: deterministic 计算落点; LLM 不直接做计算, 必走 runner。
 P3: cache 落 .data/cache/<user>_factor_<name>/<indicator>.parquet (子目录式)。
-P7: forward (此 runner) → align (auto-factor:align skill) → backward (experience 沉淀)。
+P7: forward (此 runner) → align 阶段审计 → backward 经验沉淀。
 
 核心能力: 逐日计算 + 显式 horizon IC + 分组净值 + 绩效统计 + Universe 路由
         + meta.md 4 节落地。
@@ -278,7 +278,7 @@ class FactorRunner(Runner):
             if "final" in post_results and not post_results["final"].empty:
                 factor_values = post_results["final"]
 
-        # 3. 加载收盘价做未来收益矩阵 (走公共函数 compute_forward_returns, 与 ModelRunner 共用)
+        # 3. 加载收盘价做未来收益矩阵 (走公共函数 compute_forward_returns)
         from quant_core.factor.forward_returns import (
             compute_forward_returns,
             compute_single_period_return,

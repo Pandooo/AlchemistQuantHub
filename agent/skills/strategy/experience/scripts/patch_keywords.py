@@ -9,7 +9,7 @@
 用法:
   .venv/bin/python3 agent/skills/strategy/experience/scripts/patch_keywords.py \\
       --user panyue \\
-      --patch .experience/panyue/kw_patch.json
+      --patch .data/experience/auto-strategy-replicate/panyue/kw_patch.json
 """
 
 from __future__ import annotations
@@ -77,7 +77,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="批量更新 entry keywords 字段")
     parser.add_argument("--user", help="用户名")
     parser.add_argument("--domain", default="strategy", choices=("factor", "strategy", "shared"),
-                        help="经验域 (默认 strategy)")
+                        help="历史兼容参数: 经验域 (默认 strategy)")
+    parser.add_argument("--pipeline", default=None, help="经验管线名 (默认 auto-strategy-replicate)")
     parser.add_argument("--patch", required=True, help="JSON 映射文件路径")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
@@ -92,7 +93,8 @@ def main() -> int:
             import os
             user = os.environ.get("USER", "unknown")
 
-    store = ExperienceStore(domain=args.domain)
+    pipeline = args.pipeline or ExperienceStore.pipeline_for_domain(args.domain)
+    store = ExperienceStore(pipeline=pipeline)
     entries_dir = store.root / user / "entries"
     patch_path = Path(args.patch)
     if not patch_path.is_absolute():

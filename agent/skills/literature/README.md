@@ -4,7 +4,7 @@
 
 文献运维 domain — 跨 plugin 复用的文献池治理逻辑 + 两个具体 skill。所有"文献接入 / 筛选 / 粗读 / 入研究池"工作走本 domain。
 
-挂载在 [auto-literature](../../plugins/auto-literature/) plugin 下；factor / strategy SPEC skill 也会调本 domain 的共享 lib 反查文献溯源。
+挂载在 [auto-literature](../../plugins/common/auto-literature/) plugin 下；factor / strategy SPEC skill 也会调本 domain 的共享 lib 反查文献溯源。
 
 ## 内容清单
 

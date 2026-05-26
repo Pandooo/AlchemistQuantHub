@@ -1,0 +1,18 @@
+# Private plugins
+
+## 用途
+
+私域研究范式 plugin。这里的 plugin 可以由研究员定义具体流程, 但必须遵守平台输入输出契约。
+
+## 当前插件
+
+- `auto-factor-replicate` — 因子复现流程
+- `auto-strategy-replicate` — 策略复现流程
+
+## 约束
+
+- `marketplace.json#tier` 必须为 `private`
+- 必须声明 `research_domain` (`factor` / `strategy`)
+- 输入只能来自 `.data/matrix`, `.data/cache`, 或 standard 产物
+- 最终输出必须收敛到 standard factor / strategy
+- 必须有 `standard` skill

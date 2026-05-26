@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Typography, Tag, Empty, Spin, Input, Card, Drawer, Button, Tabs, Tooltip } from 'antd';
+import React, { useEffect, useState } from 'react';
+import { Typography, Tag, Empty, Spin, Input, Tabs, Tooltip } from 'antd';
 import {
   SearchOutlined, FileTextOutlined, CodeOutlined,
   CheckCircleOutlined, ExperimentOutlined, AimOutlined,
@@ -18,8 +18,11 @@ const { Text } = Typography;
 
 interface ResearchFactor {
   name: string;
+  research_key: string;
   user: string;
   path: string;
+  plugin: string;
+  method: string;
   has_spec: boolean;
   has_align: boolean;
   has_code: boolean;
@@ -68,6 +71,19 @@ function phaseShortLabel(f: ResearchFactor): string {
   return base;
 }
 
+function researchItemKey(f: ResearchFactor): string {
+  return f.research_key || f.path || f.name;
+}
+
+function latestStatusLabel(f: ResearchFactor): string {
+  if (f.has_standard) return '已标准化';
+  if (f.phase === 'align') return `已对齐 ${f.align_kind || ''}`.trim();
+  if (f.phase === 'backtest') return `已回测 r${f.latest_round || f.round_count || 1}`;
+  if (f.phase === 'construct') return f.latest_round > 0 ? `构建 r${f.latest_round}` : '已构建';
+  if (f.has_spec) return 'SPEC 就绪';
+  return '待启动';
+}
+
 // 从 factor.py 代码文本里抽 Dependency("xxx", ...) 的第一个字符串参数 + VAR = "xxx" 间接引用
 function extractMatrixDeps(code: string): string[] {
   if (!code) return [];
@@ -89,7 +105,7 @@ function extractMatrixDeps(code: string): string[] {
 
 const FactorResearch: React.FC = () => {
   const [search, setSearch] = useState('');
-  const [selectedName, setSelectedName] = useState<string>('');
+  const [selectedKey, setSelectedKey] = useState<string>('');
   const [detailTab, setDetailTab] = useState('spec');
   const queryClient = useQueryClient();
 
@@ -99,27 +115,33 @@ const FactorResearch: React.FC = () => {
   });
 
   const { data: detailData } = useQuery({
-    queryKey: ['factor-research-detail', selectedName],
-    queryFn: () => apiFetch<FactorDetail>(`/factor/research-detail/${selectedName}`),
-    enabled: !!selectedName,
+    queryKey: ['factor-research-detail', selectedKey],
+    queryFn: () => apiFetch<FactorDetail>(`/factor/research-detail/${encodeURIComponent(selectedKey)}`),
+    enabled: !!selectedKey,
   });
 
   const handleSaveCode = async (code: string) => {
     const res = await apiFetch<{ ok?: boolean; path?: string; error?: string }>(
-      `/factor/research-detail/${selectedName}/save`,
+      `/factor/research-detail/${encodeURIComponent(selectedKey)}/save`,
       { method: 'POST', body: JSON.stringify({ code }) },
     );
     if (!res.ok) throw new Error(res.error || '未知错误');
-    await queryClient.invalidateQueries({ queryKey: ['factor-research-detail', selectedName] });
+    await queryClient.invalidateQueries({ queryKey: ['factor-research-detail', selectedKey] });
     // factor.py 改动会影响 research-factors AST 结果 → 数据拓扑也需刷新
-    await queryClient.invalidateQueries({ queryKey: ['factor-research-factors', selectedName] });
+    await queryClient.invalidateQueries({ queryKey: ['factor-research-factors', selectedKey] });
   };
 
   const items = data?.items || [];
   const filtered = items.filter((f) => {
     if (!search) return true;
     const q = search.toLowerCase();
-    return f.name.includes(q) || (f.factor_name || '').includes(q) || (f.style || '').includes(q);
+    return f.name.includes(q)
+      || (f.factor_name || '').includes(q)
+      || (f.factor_code || '').toLowerCase().includes(q)
+      || (f.style || '').includes(q)
+      || (f.user || '').includes(q)
+      || (f.plugin || '').includes(q)
+      || (f.method || '').includes(q);
   });
 
   const byStyle = filtered.reduce<Record<string, ResearchFactor[]>>((acc, f) => {
@@ -127,6 +149,15 @@ const FactorResearch: React.FC = () => {
     (acc[s] ||= []).push(f);
     return acc;
   }, {});
+
+  useEffect(() => {
+    if (filtered.length === 0) return;
+    const selectedVisible = filtered.some((f) => researchItemKey(f) === selectedKey);
+    if (!selectedKey || !selectedVisible) {
+      setSelectedKey(researchItemKey(filtered[0]));
+      setDetailTab('spec');
+    }
+  }, [filtered, selectedKey]);
 
   if (isLoading) {
     return <div style={{ flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'center' }}><Spin /></div>;
@@ -161,33 +192,52 @@ const FactorResearch: React.FC = () => {
                 </div>
                 {factors.map((f) => {
                   const phaseConf = PHASE_CONFIG[f.phase] || PHASE_CONFIG.spec;
+                  const itemKey = researchItemKey(f);
+                  const statusLabel = latestStatusLabel(f);
+                  const phaseLabel = phaseShortLabel(f);
                   return (
                     <div
-                      key={f.name}
-                      onClick={() => { setSelectedName(f.name); setDetailTab('spec'); }}
+                      key={itemKey}
+                      onClick={() => { setSelectedKey(itemKey); setDetailTab('spec'); }}
                       style={{
                         padding: '6px 8px', borderRadius: 4, cursor: 'pointer',
-                        background: selectedName === f.name ? 'var(--accent-soft)' : 'transparent',
+                        background: selectedKey === itemKey ? 'var(--accent-soft)' : 'transparent',
                         marginBottom: 1,
                       }}
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 6 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 4, flex: 1, minWidth: 0 }}>
                           <Tooltip title={phaseConf.label}>
                             <span style={{ fontSize: 10, color: 'var(--muted)' }}>{phaseConf.icon}</span>
                           </Tooltip>
-                          <Text strong style={{ fontSize: 12 }} ellipsis>{f.factor_name || f.name}</Text>
+                          <Tooltip title={`factor_name: ${f.factor_name || f.name}`}>
+                            <Text strong style={{ fontSize: 12, minWidth: 0 }} ellipsis>
+                              {f.factor_name || f.name}
+                            </Text>
+                          </Tooltip>
                         </div>
-                        <Tooltip title={`研究进度: ${phaseConf.label}`}>
+                        <Tooltip title={`最新状态: ${statusLabel} · 阶段: ${phaseLabel}`}>
                           <Tag color={phaseConf.color} style={{ fontSize: 10, lineHeight: '16px', padding: '0 4px', margin: 0 }}>
-                            {phaseShortLabel(f)}
+                            {statusLabel}
                           </Tag>
                         </Tooltip>
                       </div>
-                      <div style={{ display: 'flex', gap: 4, marginTop: 2 }}>
-                        <Text type="secondary" style={{ fontSize: 11, fontFamily: 'var(--font-mono)' }}>{f.factor_code || f.name}</Text>
-                        <Text type="secondary" style={{ fontSize: 11 }}>· {f.style || f.category}</Text>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 4, flexWrap: 'wrap' }}>
+                        <Tooltip title={`factor_code: ${f.factor_code || f.name}`}>
+                          <Tag style={{ fontSize: 10, lineHeight: '16px', padding: '0 4px', margin: 0, fontFamily: 'var(--font-mono)' }}>
+                            {f.factor_code || f.name}
+                          </Tag>
+                        </Tooltip>
+                        <Tooltip title={`pipeline_method.plugin: ${f.plugin || 'unknown'}`}>
+                          <Tag color="geekblue" style={{ fontSize: 10, lineHeight: '16px', padding: '0 4px', margin: 0 }}>
+                            {f.plugin || 'unknown-plugin'}
+                          </Tag>
+                        </Tooltip>
+                        {f.style || f.category ? (
+                          <Text type="secondary" style={{ fontSize: 11 }}>{f.style || f.category}</Text>
+                        ) : null}
                         <Text type="secondary" style={{ fontSize: 11 }}>· {f.user}</Text>
+                        {f.method && <Text type="secondary" style={{ fontSize: 11 }}>· {f.method}</Text>}
                       </div>
                     </div>
                   );
@@ -200,7 +250,7 @@ const FactorResearch: React.FC = () => {
 
       {/* 详情区 */}
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minHeight: 0 }}>
-        {!selectedName ? (
+        {!selectedKey ? (
           <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12 }}>
             <AimOutlined style={{ fontSize: 40, color: 'var(--muted)' }} />
             <Text type="secondary">从左侧选择一个研究因子查看详情</Text>
@@ -220,7 +270,11 @@ const FactorResearch: React.FC = () => {
             </div>
 
             {/* 进度面板 (标题下方, tabs 上方) — antd Steps 替代 auto-factor-replicate:factor ASCII 表格 */}
-            <ResearchProgress itemName={selectedName} apiPrefix="/factor" />
+            <ResearchProgress
+              itemName={selectedKey}
+              apiPrefix="/factor"
+              pluginName={detailData.plugin || 'auto-factor-replicate'}
+            />
 
             {/* Tab 切换 */}
             <div style={{ padding: '4px 16px 0', borderBottom: '1px solid var(--line)', flexShrink: 0 }}>
@@ -240,21 +294,22 @@ const FactorResearch: React.FC = () => {
               />
             </div>
             {detailTab === 'rounds' ? (
-              <RoundsViewer itemName={selectedName} apiPrefix="/factor" />
+              <RoundsViewer itemName={selectedKey} apiPrefix="/factor" />
             ) : detailTab === 'data-topology' ? (
               <FactorDataTopology
                 factorName={detailData.name}
                 factorCode={detailData.factor_code || detailData.name}
+                lookupKey={selectedKey}
                 matrixDeps={extractMatrixDeps(detailData.code)}
                 research
                 style={detailData.style || detailData.category}
               />
             ) : detailTab === 'experience' ? (
-              <ExperiencePool factorName={detailData.name} />
+              <ExperiencePool factorName={detailData.name} lookupKey={selectedKey} />
             ) : detailTab === 'code' ? (
               <CodeEditor
                 code={detailData.code}
-                editorKey={selectedName}
+                editorKey={selectedKey}
                 title={
                   <>
                     <Text strong style={{ fontFamily: 'var(--font-mono)' }}>

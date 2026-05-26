@@ -60,7 +60,18 @@ class RqFetcher:
         self.structurer = structurer
 
     def _structure(self, df: pd.DataFrame | None, cfg: dict) -> pd.DataFrame:
-        return self.structurer.structure(df, rename_columns=cfg.get("rename_columns"))
+        structured = self.structurer.structure(df, rename_columns=cfg.get("rename_columns"))
+        if cfg.get("ensure_date_datetime_pair") and not structured.empty:
+            if "datetime" in structured.columns and "date" not in structured.columns:
+                structured["date"] = pd.to_datetime(structured["datetime"], errors="coerce")
+            if "date" in structured.columns and "datetime" not in structured.columns:
+                structured["datetime"] = pd.to_datetime(structured["date"], errors="coerce")
+            if {"date", "datetime"}.issubset(structured.columns):
+                dt = pd.to_datetime(structured["datetime"], errors="coerce")
+                date_dt = pd.to_datetime(structured["date"], errors="coerce")
+                structured["datetime"] = dt.where(dt.notna(), date_dt)
+                structured["date"] = date_dt.where(date_dt.notna(), structured["datetime"])
+        return structured
 
     def fetch(self, dataset: str, cfg: dict,
               years: list[int] | None = None,
@@ -109,7 +120,9 @@ class RqFetcher:
         batch_size = cfg.get("batch_size", 200)
         asset_type = cfg.get("asset_type", "CS")
         api_name = cfg["api"]
-        api_kwargs = cfg.get("api_kwargs", {})
+        api_kwargs = dict(cfg.get("api_kwargs", {}))
+        if api_name == "get_factor" and cfg.get("fields") and "factor" not in api_kwargs:
+            api_kwargs["factor"] = cfg["fields"]
 
         if years is None:
             years = list(range(start_year, end_year + 1))

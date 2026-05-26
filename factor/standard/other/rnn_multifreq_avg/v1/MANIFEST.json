@@ -1,6 +1,6 @@
 {
   "factor_code": "RNN_MULTIFREQ_AVG",
-  "factor_name": "rnn_multifreq_avg",
+  "factor_name": "RNN多频率等权合成",
   "category": "other",
   "style": "other",
   "version": "v1",

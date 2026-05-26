@@ -52,7 +52,7 @@ def cmd_distill(args: argparse.Namespace) -> int:
     if mod is None:
         print("[ERROR] distill_experience.py 未实现", file=sys.stderr)
         return 2
-    return mod.run(REPO_ROOT, topic=args.topic, audit_report=args.audit_report)
+    return mod.run(REPO_ROOT, topic=args.topic, audit_report=args.audit_report, user=args.user)
 
 
 def main() -> int:
@@ -76,6 +76,7 @@ def main() -> int:
     p_dt = sub.add_parser("distill", help="经验沉淀")
     p_dt.add_argument("--topic", required=True)
     p_dt.add_argument("--audit-report", help="audit 报告 ID 或路径")
+    p_dt.add_argument("--user", help="用户名; 默认 git config user.name")
     p_dt.set_defaults(func=cmd_distill)
 
     args = p.parse_args()

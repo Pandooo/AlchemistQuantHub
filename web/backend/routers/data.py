@@ -823,15 +823,30 @@ async def matrix_series(
 ):
     """按列取 matrix 时间序列 — 输出 (timestamp_ms, value)。"""
     import pandas as pd
+    import pyarrow.parquet as pqlib
     pq_path = MATRIX_DIR / f"{name}.parquet"
     if not pq_path.exists():
         raise HTTPException(status_code=404, detail=f"matrix 不存在: {name}")
+    # ★ 必须先用 schema 校验列存在性, 不能直接 pd.read_parquet(columns=[col]).
+    # A 股 symbol (000001.SZ) 含 '.' 会被 PyArrow 解释成嵌套字段路径
+    # FieldRef.Nested(000001, SZ), 列不存在时报 schema 错而非 KeyError,
+    # 导致下面 "if col not in df.columns" 的 404 分支永远走不到.
+    schema_names = set(pqlib.read_schema(str(pq_path)).names)
+    if col not in schema_names:
+        # 探测事件存在型稀疏存储 matrix, 给出语义提示而非泛 "列不存在".
+        # 不能用 "OTV" 单关键字 — "OTV: ..." 在 .md '数据变形描述' 中是通用前缀
+        # (One-To-Value 等), 不专指稀疏. 用明确的消费端约定关键字组合判定.
+        md_path = pq_path.with_suffix(".md")
+        hint = ""
+        if md_path.exists():
+            md_text = md_path.read_text(encoding="utf-8", errors="ignore")
+            if "事件存在型" in md_text or "fillna(0)" in md_text or "稀疏存储" in md_text:
+                hint = " (本 matrix 为事件存在型稀疏存储, 该资产可能从未发生过此事件)"
+        raise HTTPException(status_code=404, detail=f"列不存在: {col}{hint}")
     try:
         df = pd.read_parquet(str(pq_path), columns=[col])
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"读取列失败 {col}: {e}")
-    if col not in df.columns:
-        raise HTTPException(status_code=404, detail=f"列不存在: {col}")
 
     s = df[col].dropna()
     # MultiIndex (ann_date, biz_date) → 用 biz_date 做 x; 单 index 直接用

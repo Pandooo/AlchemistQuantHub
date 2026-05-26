@@ -91,6 +91,8 @@ class ExperienceRetriever:
                 "tag": entry.get("tag", ""),
                 "category": entry.get("category", ""),
                 "title": title_line,
+                "pipeline": self.store.pipeline,
+                "domain": self.store.domain,
                 "relevance": f"keywords matched for phase={phase}",
             })
         return formatted
@@ -99,20 +101,34 @@ class ExperienceRetriever:
         self,
         query: str,
         *,
+        pipeline: str | None = None,
         domain: str | None = None,
         category: str | None = None,
         max_results: int = 5,
     ) -> list[dict]:
-        """通用检索 — 脱离 phase, 支持跨域。MCP server 主力接口。"""
+        """通用检索 — 脱离 phase, 支持跨 pipeline。MCP server 主力接口。"""
         keywords = query.split()
         if not keywords:
             return []
 
-        domains = [domain] if domain else ["factor", "strategy", "shared", "core"]
+        pipelines = (
+            [pipeline]
+            if pipeline
+            else [ExperienceStore.pipeline_for_domain(domain)]
+            if domain
+            else [
+                "auto-factor-replicate",
+                "auto-strategy-replicate",
+                "auto-model",
+                "auto-quant-core",
+                "auto-scaffold",
+                "shared",
+            ]
+        )
         all_results: list[dict] = []
 
-        for d in domains:
-            store = ExperienceStore(domain=d)
+        for p in pipelines:
+            store = ExperienceStore(pipeline=p)
             matches = store.search_fulltext(
                 keywords, max_results=max_results, category=category
             )
@@ -134,7 +150,8 @@ class ExperienceRetriever:
                     "tag": entry.get("tag", ""),
                     "category": entry.get("category", ""),
                     "title": title_line,
-                    "domain": d,
+                    "pipeline": p,
+                    "domain": store.domain,
                     "user": entry.get("_user", ""),
                 })
 

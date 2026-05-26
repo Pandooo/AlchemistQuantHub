@@ -29,12 +29,23 @@ def load_catalog() -> dict:
     return {"factors": []}
 
 
-def note_exists(factor_name: str, version: str, user: str) -> bool:
+def note_exists(
+    factor_name: str,
+    version: str,
+    user: str,
+    pipeline: str = "auto-factor-replicate",
+) -> bool:
     """检查经验笔记是否存在。"""
-    return (EXP_DIR / "factor" / user / "strategies" / f"{factor_name}_{version}.md").exists()
+    return (EXP_DIR / pipeline / user / "factors" / f"{factor_name}_{version}.md").exists()
 
 
-def collect_targets(factor_name: str | None, version: str | None, include_existing: bool, user: str = "panyue") -> list[dict]:
+def collect_targets(
+    factor_name: str | None,
+    version: str | None,
+    include_existing: bool,
+    user: str = "panyue",
+    pipeline: str = "auto-factor-replicate",
+) -> list[dict]:
     data = load_catalog()
     items: list[dict] = []
     for entry in data.get("factors", []):
@@ -46,7 +57,7 @@ def collect_targets(factor_name: str | None, version: str | None, include_existi
             continue
         if version and ver != version:
             continue
-        exists = note_exists(name, ver, user)
+        exists = note_exists(name, ver, user, pipeline)
         if exists and not include_existing:
             continue
         items.append(
@@ -68,10 +79,17 @@ def main() -> int:
     parser.add_argument("--strategy", dest="factor_name", help="只查看指定因子")
     parser.add_argument("--version", help="只查看指定版本")
     parser.add_argument("--user", default="panyue", help="用户名")
+    parser.add_argument("--pipeline", default="auto-factor-replicate", help="经验管线名")
     parser.add_argument("--json", action="store_true", help="输出 JSON")
     args = parser.parse_args()
 
-    targets = collect_targets(args.factor_name, args.version, include_existing=args.all, user=args.user)
+    targets = collect_targets(
+        args.factor_name,
+        args.version,
+        include_existing=args.all,
+        user=args.user,
+        pipeline=args.pipeline,
+    )
 
     if args.json:
         print(json.dumps(targets, ensure_ascii=False, indent=2))

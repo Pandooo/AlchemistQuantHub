@@ -1,6 +1,6 @@
 """experience router — 经验池 list + detail
 
-扫 .data/experience/{domain}/{user}/entries/*.md 与 core/*.md, 解析 YAML
+扫 .data/experience/{pipeline}/{user}/entries/*.md, 解析 YAML
 frontmatter (兼容部分历史条目无 frontmatter / 字段拼写差异), 提供:
 - GET /entries: 过滤 + 排序后的元数据列表
 - GET /entry?rel=...: 单条 markdown 全文
@@ -18,6 +18,15 @@ router = APIRouter(tags=["experience"])
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 EXP_ROOT = PROJECT_ROOT / ".data" / "experience"
+DOMAIN_TO_PIPELINE = {
+    "factor": "auto-factor-replicate",
+    "strategy": "auto-strategy-replicate",
+    "model": "auto-model",
+    "core": "auto-quant-core",
+    "scaffold": "auto-scaffold",
+    "shared": "shared",
+}
+PIPELINE_TO_DOMAIN = {v: k for k, v in DOMAIN_TO_PIPELINE.items()}
 
 # 跳过的非 entry 文件 — INDEX/SUMMARY/MOC 是索引文档, .obsidian 是 vault 配置
 _SKIP_BASENAMES = {"INDEX.md", "SUMMARY.md", "MOC.md", "README.md"}
@@ -30,6 +39,18 @@ _FILENAME_DATE_RE = re.compile(r"__(\d{4}-\d{2}-\d{2})")
 _BODY_DATE_RE = re.compile(r"\*\*日期\*\*[:：]\s*(\d{4}-\d{2}-\d{2})")
 
 
+def _pipeline_to_domain(pipeline: str) -> str:
+    if pipeline in PIPELINE_TO_DOMAIN:
+        return PIPELINE_TO_DOMAIN[pipeline]
+    if pipeline.startswith("auto-factor-"):
+        return "factor"
+    if pipeline.startswith("auto-strategy-"):
+        return "strategy"
+    if pipeline.startswith("auto-model"):
+        return "model"
+    return pipeline
+
+
 def _parse_entry_meta(text: str, path: Path, rel: str) -> dict:
     """从 frontmatter + body 推导一条 entry 的元数据.
 
@@ -37,12 +58,11 @@ def _parse_entry_meta(text: str, path: Path, rel: str) -> dict:
     少量旧条目用 date 替代 created, core 条目可能完全无 frontmatter — 全部 fallback.
     """
     parts = rel.split("/")
-    if parts[0] == "core":
-        domain, user = "core", ""
-    elif len(parts) >= 2:
-        domain, user = parts[0], parts[1]
+    if len(parts) >= 2:
+        pipeline, user = parts[0], parts[1]
     else:
-        domain, user = "other", ""
+        pipeline, user = "other", ""
+    domain = _pipeline_to_domain(pipeline)
 
     meta = {
         "rel": rel,
@@ -54,6 +74,7 @@ def _parse_entry_meta(text: str, path: Path, rel: str) -> dict:
         "strategy": "",
         "source": "",
         "date": "",
+        "pipeline": pipeline,
         "domain": domain,
         "user": user,
     }
@@ -114,7 +135,8 @@ async def index():
 @router.get("/entries")
 async def entries(
     q: str = Query("", description="标题/标签/factor/strategy/正文 子串模糊匹配"),
-    domain: str = Query("", description="factor / strategy / core / 空=不限"),
+    pipeline: str = Query("", description="auto-factor-replicate / auto-strategy-replicate / 空=不限"),
+    domain: str = Query("", description="历史兼容: factor / strategy / core / 空=不限"),
     user: str = Query("", description="用户名过滤; 空=不限"),
     type_: str = Query("", alias="type", description="type 子串 (失败/成功/理论/方法...)"),
     limit: int = Query(500, ge=1, le=2000),
@@ -123,6 +145,7 @@ async def entries(
     if not EXP_ROOT.exists():
         return {"items": [], "total": 0, "warning": f"经验池目录不存在: {EXP_ROOT}"}
 
+    pipeline_filter = pipeline or DOMAIN_TO_PIPELINE.get(domain, "")
     items: list[dict] = []
     for p in EXP_ROOT.rglob("*.md"):
         if p.name in _SKIP_BASENAMES:
@@ -135,7 +158,9 @@ async def entries(
         except (OSError, ValueError):
             continue
         meta = _parse_entry_meta(text, p, rel)
-        if domain and meta["domain"] != domain:
+        if pipeline_filter and meta["pipeline"] != pipeline_filter:
+            continue
+        if domain and not pipeline and meta["domain"] != domain:
             continue
         if user and meta["user"] != user:
             continue
@@ -158,9 +183,10 @@ async def entries(
 
 @router.get("/filters")
 async def filters():
-    """聚合所有 entry 出现过的 domain / user / type / tags, 供前端 filter dropdown."""
+    """聚合所有 entry 出现过的 pipeline / domain / user / type / tags, 供前端 filter dropdown."""
     if not EXP_ROOT.exists():
-        return {"domains": [], "users": [], "types": [], "tags": []}
+        return {"pipelines": [], "domains": [], "users": [], "types": [], "tags": []}
+    pipelines: set[str] = set()
     domains: set[str] = set()
     users: set[str] = set()
     types: set[str] = set()
@@ -176,6 +202,8 @@ async def filters():
         except (OSError, ValueError):
             continue
         meta = _parse_entry_meta(text, p, rel)
+        if meta["pipeline"]:
+            pipelines.add(meta["pipeline"])
         if meta["domain"]:
             domains.add(meta["domain"])
         if meta["user"]:
@@ -185,6 +213,7 @@ async def filters():
         for t in meta["tags"]:
             tags.add(t)
     return {
+        "pipelines": sorted(pipelines),
         "domains": sorted(domains),
         "users": sorted(users),
         "types": sorted(types),

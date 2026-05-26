@@ -66,7 +66,10 @@ def main() -> int:
     if not classes:
         raise RuntimeError("No Factor class found in factor.py")
     cls = classes[0]
-    runner = FactorRunner()
+    runner = FactorRunner(
+        close_field="ricequant_cn_eq_stock_quote_1d_close",
+        adj_factor_field="ricequant_cn_eq_stock_quote_1d_adj_factor",
+    )
     loader = make_loader(stage="standard")
     results = []
     for task in tasks:

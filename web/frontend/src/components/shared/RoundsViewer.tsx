@@ -25,6 +25,7 @@ interface RoundInfo {
 }
 
 interface FilePreview {
+  error?: string;
   name: string;
   path: string;
   size_kb: number;
@@ -104,10 +105,11 @@ function toTreeData(nodes: FileNode[], roundPath: string): DataNode[] {
 const RoundsViewer: React.FC<RoundsViewerProps> = ({ itemName, apiPrefix }) => {
   const [selectedRound, setSelectedRound] = useState<string>('');
   const [selectedFile, setSelectedFile] = useState<string>('');
+  const itemKey = encodeURIComponent(itemName);
 
   const { data: roundsData, isLoading } = useQuery({
     queryKey: [`${apiPrefix}-research-rounds`, itemName],
-    queryFn: () => apiFetch<{ rounds: RoundInfo[]; total: number }>(`${apiPrefix}/research-rounds/${itemName}`),
+    queryFn: () => apiFetch<{ rounds: RoundInfo[]; total: number }>(`${apiPrefix}/research-rounds/${itemKey}`),
     enabled: !!itemName,
   });
 
@@ -123,7 +125,7 @@ const RoundsViewer: React.FC<RoundsViewerProps> = ({ itemName, apiPrefix }) => {
 
   const { data: fileData, isLoading: fileLoading } = useQuery({
     queryKey: [`${apiPrefix}-research-file`, itemName, selectedFile],
-    queryFn: () => apiFetch<FilePreview>(`${apiPrefix}/research-file/${itemName}?path=${encodeURIComponent(selectedFile)}`),
+    queryFn: () => apiFetch<FilePreview>(`${apiPrefix}/research-file/${itemKey}?path=${encodeURIComponent(selectedFile)}`),
     enabled: !!selectedFile && !!itemName,
   });
 
@@ -224,7 +226,7 @@ const RoundsViewer: React.FC<RoundsViewerProps> = ({ itemName, apiPrefix }) => {
                   }}
                 >
                   <img
-                    src={`/api${apiPrefix}/research-image/${itemName}?path=${encodeURIComponent(selectedFile)}`}
+                    src={`/api${apiPrefix}/research-image/${itemKey}?path=${encodeURIComponent(selectedFile)}`}
                     alt={fileData.name}
                     style={{ maxWidth: '100%', height: 'auto', display: 'block' }}
                   />

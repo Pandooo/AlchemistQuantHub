@@ -7,22 +7,18 @@
 from __future__ import annotations
 
 import json
+import argparse
 from collections import defaultdict
-from pathlib import Path
 
 from quant_core.experience import CitationLogger
 
 
-ROOT = Path(__file__).resolve().parents[5]
-CITATIONS_PATH = ROOT / ".data" / "experience" / "citations.jsonl"
-
-
-def load_records() -> list[dict]:
+def load_records(logger: CitationLogger) -> list[dict]:
     """加载原始引用记录 (增强统计需要 phase/strategy 维度)。"""
-    if not CITATIONS_PATH.exists():
+    if not logger.path.exists():
         return []
     records = []
-    for line in CITATIONS_PATH.read_text(encoding="utf-8").splitlines():
+    for line in logger.path.read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if line:
             try:
@@ -33,14 +29,18 @@ def load_records() -> list[dict]:
 
 
 def main() -> int:
-    logger = CitationLogger()
+    parser = argparse.ArgumentParser(description="经验引用统计")
+    parser.add_argument("--pipeline", default="auto-factor-replicate", help="经验管线名")
+    args = parser.parse_args()
+
+    logger = CitationLogger(pipeline=args.pipeline)
     entry_counts = logger.stats()
 
     if not entry_counts:
         print("暂无引用记录。")
         return 0
 
-    records = load_records()
+    records = load_records(logger)
     entry_tags: dict[str, str] = {}
     entry_phases: dict[str, list[str]] = defaultdict(list)
     entry_factors: dict[str, set[str]] = defaultdict(set)

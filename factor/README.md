@@ -13,6 +13,7 @@ factor/
 ├── README.md                          本文档 (含操作规范 — 给人 + agent 共读)
 ├── research/                          第 1 层
 │   └── <user>/<name>/                 每个因子一目录
+│       ├── manifest.json              研究项目机读元信息 (pipeline_method 等)
 │       ├── SPEC.md                    规约 (源/公式/锚点/IC 阈值)
 │       ├── ALIGN_REPORT.md            全局 SPEC 对齐审计
 │       ├── rounds/                    多轮迭代
@@ -43,7 +44,7 @@ factor/
 因子研究过程不再由平台强行标准化。`auto-factor-replicate` 只是一个 private plugin, 负责“因子复现”这一套研究范式；未来可以并存其他因子研究 plugin。平台层只约束:
 
 - 输入只能来自 `.data/matrix` / `.data/cache` / 已入库 standard 产物
-- 中间过程必须能被 `factor/research/catalog.yaml` 发现
+- 中间过程必须写入 `manifest.json#pipeline_method`, 并能被 `factor/research/catalog.yaml` 发现
 - 最终入库必须走 `standard` skill, 落 `factor/standard/`、`data/pipeline/sources/factor_standard/` 与 `.data/cache/factor/`
 - plugin 只能单向依赖 `quant_core`, 禁止 `quant_core` 反向依赖任意 plugin
 
@@ -59,6 +60,7 @@ factor/
 
 ```
 SPEC.md                   规约 (源/公式/锚点/IC 阈值)
+manifest.json             研究项目机读元信息 (domain / author / path / pipeline_method)
 ALIGN_REPORT.md           全局 SPEC 对齐 (跨 round)
 rounds/r{N}/
   ├── BACKTEST_REPORT.md   含业务嗅探节 (单调性 / 极端 IC/Sharpe SUSPECT, 阻 standard)
@@ -169,6 +171,27 @@ catalog.yaml (唯一注册源, 聚合身份+状态)
 registry.yaml (管线配置, 派生 schedule/indicators/matrix_inputs; cache 路径从 settings 派生)
 ```
 
+research 层的对应链路:
+
+```
+factor/research/<user>/<name>/manifest.json + SPEC.md + rounds/r*/_metadata.json
+  ↓ agent/plugins/private/auto-factor-replicate/scripts/rebuild_catalog.py
+factor/research/catalog.yaml (派生索引, 聚合 pipeline_method + 阶段状态)
+```
+
+`manifest.json#pipeline_method` 是 private plugin 多方法并存的路由事实源。当前默认:
+
+```json
+{
+  "plugin": "auto-factor-replicate",
+  "method": "research_replication",
+  "workflow_kind": "replication",
+  "entry_command": "/auto-factor-replicate:factor"
+}
+```
+
+未来新增 `auto-factor-*` plugin 时, 由对应 plugin 写入自己的 `pipeline_method`; catalog 只聚合, 不覆盖已有决策。
+
 **触发时机**:
 1. `standardize.py` 入库最后一步 — 自动串联 rebuild_catalog → rebuild_pipeline_registry
 2. CLI 手动: `python -m data.pipeline.sources.factor_standard.cli rebuild`
@@ -180,8 +203,9 @@ registry.yaml (管线配置, 派生 schedule/indicators/matrix_inputs; cache 路
 2. **research 不缓存到 .data/cache/** — 只在 `factor/research/<user>/<name>/rounds/r{N}/results/` 沉淀
 3. **standard 入库前必须**: MANIFEST 完整; `research_replication` 需通过 align, `self_built` 需通过 backtest gate, `matrix_derived` 需确认 matrix 字段就绪
 4. **入 standard 即自动写 cache**: 管线读 registry → 跑 FactorRunner → 落 `.data/cache/factor/<style>/<factor_name>/`
-5. **catalog.yaml 是唯一注册源**: registry.yaml 从 catalog 派生, 不独立维护身份字段; cache 路径不进 registry
-6. **复杂模型因子先规划后更新**: `model_update_policy` 因子由 `ModelUpdatePlanner` 判断直接推理 / 需要训练 / 阻塞, 不允许 standard update 隐式冷启动训练
+5. **standard catalog.yaml 是唯一注册源**: registry.yaml 从 catalog 派生, 不独立维护身份字段; cache 路径不进 registry
+6. **research manifest 是流程路由事实源**: `pipeline_method` 记录由哪个 private plugin / 哪套方法驱动; `factor/research/catalog.yaml` 从 manifest 派生
+7. **复杂模型因子先规划后更新**: `model_update_policy` 因子由 `ModelUpdatePlanner` 判断直接推理 / 需要训练 / 阻塞, 不允许 standard update 隐式冷启动训练
 
 ## 禁忌
 

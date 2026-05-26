@@ -1,6 +1,7 @@
 """ExperienceStore — 经验库读写封装。
 
-统一 `.data/experience/{domain}/{user}/` 的目录结构管理和文件读写。
+统一 `.data/experience/{pipeline}/{user}/` 的目录结构管理和文件读写。
+`domain` 仅保留为历史兼容别名, 新代码应显式传入 `pipeline`。
 """
 
 from __future__ import annotations
@@ -8,6 +9,27 @@ from __future__ import annotations
 import re
 from pathlib import Path
 from typing import Any
+
+
+DEFAULT_PIPELINE = "auto-factor-replicate"
+
+DOMAIN_TO_PIPELINE = {
+    "factor": "auto-factor-replicate",
+    "strategy": "auto-strategy-replicate",
+    "model": "auto-model",
+    "core": "auto-quant-core",
+    "scaffold": "auto-scaffold",
+    "shared": "shared",
+}
+
+PIPELINE_TO_DOMAIN = {
+    "auto-factor-replicate": "factor",
+    "auto-strategy-replicate": "strategy",
+    "auto-model": "model",
+    "auto-quant-core": "core",
+    "auto-scaffold": "scaffold",
+    "shared": "shared",
+}
 
 
 def _default_root() -> Path:
@@ -27,23 +49,77 @@ def _parse_frontmatter(text: str) -> dict[str, Any]:
     return yaml.safe_load(text[3:end]) or {}
 
 
+def normalize_pipeline(pipeline: str | None = None, domain: str | None = None) -> str:
+    """将旧 domain 或新 pipeline 归一为经验池一级目录名。"""
+    if pipeline:
+        return pipeline
+    if domain:
+        return DOMAIN_TO_PIPELINE.get(domain, domain)
+    return DEFAULT_PIPELINE
+
+
+def domain_for_pipeline(pipeline: str) -> str:
+    """从 pipeline 推导旧 domain 语义, 供 UI / 兼容输出使用。"""
+    if pipeline in PIPELINE_TO_DOMAIN:
+        return PIPELINE_TO_DOMAIN[pipeline]
+    if pipeline.startswith("auto-factor-"):
+        return "factor"
+    if pipeline.startswith("auto-strategy-"):
+        return "strategy"
+    if pipeline.startswith("auto-model"):
+        return "model"
+    return pipeline
+
+
+def artifact_dir_for_pipeline(pipeline: str, artifact_kind: str | None = None) -> str:
+    """返回 pipeline 下版本笔记目录名。"""
+    if artifact_kind:
+        return artifact_kind
+    if pipeline.startswith("auto-factor-"):
+        return "factors"
+    if pipeline.startswith("auto-strategy-"):
+        return "strategies"
+    if pipeline.startswith("auto-model"):
+        return "models"
+    return "entries"
+
+
 class ExperienceStore:
     """经验库存储层。"""
 
-    def __init__(self, root: Path | None = None, domain: str = "factor"):
-        self.root = (root or _default_root()) / domain
-        self.domain = domain
+    def __init__(
+        self,
+        root: Path | None = None,
+        domain: str | None = None,
+        *,
+        pipeline: str | None = None,
+        artifact_kind: str | None = None,
+    ):
+        self.base_root = root or _default_root()
+        self.pipeline = normalize_pipeline(pipeline=pipeline, domain=domain)
+        self.domain = domain_for_pipeline(self.pipeline)
+        self.artifact_kind = artifact_dir_for_pipeline(self.pipeline, artifact_kind)
+        self.root = self.base_root / self.pipeline
+
+    @staticmethod
+    def pipeline_for_domain(domain: str | None) -> str:
+        """兼容旧脚本的 domain -> pipeline 映射。"""
+        return normalize_pipeline(domain=domain)
 
     def ensure_structure(self, user: str) -> None:
         """初始化用户经验目录骨架。"""
         base = self.root / user
         (base / "entries").mkdir(parents=True, exist_ok=True)
-        (base / "factors").mkdir(parents=True, exist_ok=True)
+        if self.artifact_kind != "entries":
+            (base / self.artifact_kind).mkdir(parents=True, exist_ok=True)
+        (base / "events").mkdir(parents=True, exist_ok=True)
         summary = base / "SUMMARY.md"
         if not summary.exists():
             summary.write_text(
-                f"---\nuser: {user}\ntotal: 0\nsuccess: 0\nfailure: 0\n"
+                f"---\npipeline: {self.pipeline}\ndomain: {self.domain}\nuser: {user}\n"
+                f"total: 0\nsuccess: 0\nfailure: 0\n"
                 f"theory: 0\nlast_updated: null\n---\n\n# {user} 经验概要\n\n"
+                f"> 导航: [[../../INDEX|← 经验总索引]]\n\n"
                 "| 标签 | 类别 | 文件 |\n|---|---|---|\n",
                 encoding="utf-8",
             )
@@ -58,6 +134,8 @@ class ExperienceStore:
             fm = _parse_frontmatter(md.read_text(encoding="utf-8"))
             fm["_file"] = md.name
             fm["_path"] = str(md)
+            fm["_pipeline"] = self.pipeline
+            fm["_domain"] = self.domain
             results.append(fm)
         return results
 
@@ -76,10 +154,27 @@ class ExperienceStore:
             score = 0
             entry_kws = [str(k).lower() for k in entry.get("keywords", [])]
             tag = str(entry.get("tag", "")).lower()
+            body_lower = ""
+            title_lower = ""
+            path = entry.get("_path")
+            if path:
+                try:
+                    text = Path(path).read_text(encoding="utf-8")
+                    body_lower = text.lower()
+                    for line in text.splitlines():
+                        if line.startswith("# "):
+                            title_lower = line[2:].strip().lower()
+                            break
+                except OSError:
+                    pass
             for kw in kw_lower:
                 if any(kw in ek for ek in entry_kws):
-                    score += 2
+                    score += 3
                 if kw in tag:
+                    score += 2
+                if title_lower and kw in title_lower:
+                    score += 2
+                if body_lower and kw in body_lower:
                     score += 1
             if score > 0:
                 scored.append((score, entry))
@@ -116,9 +211,11 @@ class ExperienceStore:
 
         summary_path = self.root / user / "SUMMARY.md"
         summary_path.write_text(
-            f"---\nuser: {user}\ntotal: {len(entries)}\nsuccess: {n_success}\n"
+            f"---\npipeline: {self.pipeline}\ndomain: {self.domain}\nuser: {user}\n"
+            f"total: {len(entries)}\nsuccess: {n_success}\n"
             f"failure: {n_failure}\ntheory: {n_theory}\nlast_updated: {today}\n---\n\n"
-            f"# {user} 经验概要\n\n| 标签 | 类别 | 文件 |\n|---|---|---|\n{table}\n",
+            f"# {user} 经验概要\n\n> 导航: [[../../INDEX|← 经验总索引]]\n\n"
+            f"| 标签 | 类别 | 文件 |\n|---|---|---|\n{table}\n",
             encoding="utf-8",
         )
         return summary_path
@@ -160,6 +257,8 @@ class ExperienceStore:
                 fm["_file"] = md.name
                 fm["_path"] = str(md)
                 fm["_user"] = user
+                fm["_pipeline"] = self.pipeline
+                fm["_domain"] = self.domain
 
                 score = 0.0
                 entry_kws = [str(k).lower() for k in fm.get("keywords", [])]
@@ -212,5 +311,6 @@ class ExperienceStore:
             "total": len(all_entries),
             "by_category": by_category,
             "by_user": by_user,
+            "pipeline": self.pipeline,
             "domain": self.domain,
         }

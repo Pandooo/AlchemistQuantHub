@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """导出所有 A6 (keywords 缺失/过短) 候选条目的紧凑信息, 供 AI 批量生成 keywords。
 
-输出: .experience/{user}/kw_candidates.jsonl
+输出: .data/experience/{pipeline}/{user}/kw_candidates.jsonl
 每行: {"file": ..., "tag": ..., "category": ..., "title": ..., "conclusion": ...}
 """
 
@@ -79,7 +79,8 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--user", help="用户名")
     parser.add_argument("--domain", default="strategy", choices=("factor", "strategy", "shared"),
-                        help="经验域 (默认 strategy)")
+                        help="历史兼容参数: 经验域 (默认 strategy)")
+    parser.add_argument("--pipeline", default=None, help="经验管线名 (默认 auto-strategy-replicate)")
     args = parser.parse_args()
 
     user = args.user
@@ -92,7 +93,8 @@ def main() -> int:
             import os
             user = os.environ.get("USER", "unknown")
 
-    store = ExperienceStore(domain=args.domain)
+    pipeline = args.pipeline or ExperienceStore.pipeline_for_domain(args.domain)
+    store = ExperienceStore(pipeline=pipeline)
     entries_dir = store.root / user / "entries"
     out_path = store.root / user / "kw_candidates.jsonl"
 

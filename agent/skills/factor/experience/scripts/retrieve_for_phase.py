@@ -28,7 +28,9 @@ def main() -> int:
     parser.add_argument("--user", help="用户名 (默认从 git config 获取)")
     parser.add_argument("--domain", default="factor",
                         choices=("factor", "strategy", "shared"),
-                        help="经验域 (默认 factor)")
+                        help="历史兼容参数: 经验域 (默认 factor)")
+    parser.add_argument("--pipeline", default=None,
+                        help="经验管线名 (默认 auto-factor-replicate)")
     parser.add_argument("--max-results", type=int, default=5,
                         help="最大返回条数 (默认 5)")
     parser.add_argument("--no-cross-user", action="store_true",
@@ -50,7 +52,8 @@ def main() -> int:
             import os
             user = os.environ.get("USER", "unknown")
 
-    store = ExperienceStore(domain=args.domain)
+    pipeline = args.pipeline or ExperienceStore.pipeline_for_domain(args.domain)
+    store = ExperienceStore(pipeline=pipeline)
     retriever = ExperienceRetriever(store=store)
     results = retriever.retrieve(
         user=user,

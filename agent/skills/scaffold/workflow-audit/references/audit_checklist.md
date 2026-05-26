@@ -25,7 +25,7 @@
 - 比: quant_core 公共 API (参见 `quant_core/__init__.py` 及各子模块 `__init__.py`)
 
 ### 典型发现 (参考)
-- auto-model: `run_train.py` inline `score = sum(weights[c] * normalized[c])` 而非调 `LinearScorer.fit()` (CRITICAL); `run_train.py` inline for-loop 搜索而非调 `SearchRunner` (CRITICAL); `ModelRunner._normalize` inline zscore/rank 而非调 `scorer.transform` (HIGH)
+- 训练/打分类 skill 中, `run_train.py` inline `score = sum(weights[c] * normalized[c])` 而非调 `LinearScorer.fit()` (CRITICAL); 内嵌 for-loop 搜索而非调 `SearchRunner` (CRITICAL); inline zscore/rank 而非调 `scorer.transform` (HIGH)
 
 ### 常见 inline 重实现模式 (agent 重点关注)
 | 模式 | quant_core 等价 |
@@ -34,7 +34,6 @@
 | `sum(w * x)` / 手写线性组合 | `quant_core.scorer.LinearScorer.fit() + .predict()` |
 | `for point in space: evaluate(point)` | `quant_core.search.runner.SearchRunner` |
 | inline zscore / rank normalize | `quant_core.scorer.transform()` (若存在) 或应建议新增 |
-| 手写 AST 解析 + 正则替换代码文件 | `quant_core.model.write_hyperparameters()` (若存在) 或应建议新增 |
 | `os.makedirs(rounds/r{N})` 手动创建 | `quant_core.utils.round_manager` |
 
 ---
@@ -61,29 +60,24 @@
 - 比: 基线 plugin (auto-factor-replicate) 的 quant_core 联动矩阵
 
 ### 典型发现 (参考)
-- auto-model: `quant_core.scorer.{LinearScorer/TreeScorer/...}` 全未调用; `quant_core.search.runner.SearchRunner` 已存在但未联动; `quant_core.experience.*` 三阶段全未接; `quant_core.strategy.RQAlphaPlusRunner` 未接 model.score
+- 训练/打分类 skill: `quant_core.scorer.{LinearScorer/TreeScorer/...}` 全未调用; `quant_core.search.runner.SearchRunner` 已存在但未联动; `quant_core.experience.*` 三阶段全未接
 
 ### quant_core 关键模块清单 (审计时逐个确认)
 | 模块 | 核心能力 | 常见消费方 |
 |------|---------|-----------|
-| `factor.base` | BaseFactor, Dependency, FieldMeta | factor/model construct |
+| `factor.base` | BaseFactor, Dependency, FieldMeta | factor construct |
 | `factor.runner` | FactorRunner | backtest/evaluate |
 | `factor.registry` | FactorRegistry.discover() | spec/construct/standard |
 | `factor.validators` | validate_factor() | construct CP0 |
 | `factor.templates` | render_default_template() | construct |
 | `factor.standard_register` | rebuild_pipeline_registry() | standard |
 | `factor.ast_extractor` | extract_single_factor_class() | standard (多因子) |
-| `model.legacy` | BaseModel | model construct/train/evaluate |
-| `model.runner` | ModelRunner | model evaluate |
-| `model.registry` | ModelRegistry | model 各阶段 |
-| `model.validators` | validate_model() | model construct |
-| `model.templates` | render_default_template() | model construct |
 | `data.adapter` | MatrixAdapter, MatrixCatalog | spec 数据盘点 |
 | `data.adapter.raw_to_matrix` | convert() | data pipeline |
 | `scorer.ic_scorer` | ic_score() | backtest/evaluate |
-| `scorer.linear_scorer` | LinearScorer | model train |
+| `scorer.linear_scorer` | LinearScorer | 因子组合打分 |
 | `scorer.grouping_scorer` | grouping_test() | backtest/evaluate |
-| `search.runner` | SearchRunner | model train |
+| `search.runner` | SearchRunner | 参数搜索 |
 | `strategy.rqalpha_runner` | RQAlphaPlusRunner | backtest Phase B |
 | `experience.retriever` | ExperienceRetriever | spec/construct/align |
 | `experience.store` | ExperienceStore | experience skill |
@@ -115,7 +109,7 @@
 - 比: 基线 plugin 同类 skill 的文件清单
 
 ### 典型发现 (参考)
-- auto-model: 总脚本 2/34 = 6%; 模板 0/10; 参考文档 0/6; spec 0 validate 脚本; construct 0 checkpoint; align 0 对账脚本; standard 完全缺失
+- 早期 private plugin: 总脚本 2/34 = 6%; 模板 0/10; 参考文档 0/6; spec 0 validate 脚本; construct 0 checkpoint; align 0 对账脚本; standard 完全缺失
 
 ---
 
@@ -141,7 +135,7 @@
 - 查: 同一术语在多个 SKILL.md 中的定义
 
 ### 典型发现 (参考)
-- auto-model: SKILL.md spec 定义了 `peer_delta_ic_top3` 锚点期望, 但 evaluate 产出中的判定语义模糊 (无 ≤0 SUSPECT 强标注)
+- 早期 private plugin: SKILL.md spec 定义了某锚点期望 (如 `peer_delta_ic_top3`), 但下游 evaluate/align 产出中的判定语义模糊 (无 ≤0 SUSPECT 强标注)
 
 ---
 
@@ -165,7 +159,7 @@
 - 读: SKILL.md §2/§3 执行流程段
 
 ### 典型发现 (参考)
-- auto-model: train 和 evaluate 都做 IC 计算 (训练窗 IC vs 评估窗 IC, 非灰区但需区分); standard skill 10 步描述但无脚本 = 真空
+- 训练/评估拆分的 plugin: train 和 evaluate 都做 IC 计算 (训练窗 IC vs 评估窗 IC, 非灰区但需区分); standard skill 描述很全但脚本缺失 = 真空
 
 ---
 
@@ -216,7 +210,7 @@
 - 读: plugin commands/*.md 路由表
 
 ### 典型发现 (参考)
-- auto-model: ALIGN/STANDARD/EXPERIENCE 三个 skill 仅文档态 (脚本全缺), backward 断裂
+- 早期 private plugin: ALIGN/STANDARD/EXPERIENCE 三个 skill 仅文档态 (脚本全缺), backward 断裂
 
 ---
 
@@ -241,7 +235,7 @@
 - 读: experience skill 的 SKILL.md (如有)
 
 ### 典型发现 (参考)
-- auto-model: quant_core.experience 三阶段全未调, experience skill SKILL.md 提到但无脚本
+- 早期 private plugin: quant_core.experience 三阶段全未调, experience skill SKILL.md 提到但无脚本
 
 ---
 
@@ -269,7 +263,7 @@
 - 查: `grep -rn "validate_\|checkpoint\|CP0\|CP1\|CP2" agent/skills/<domain>/*/`
 
 ### 典型发现 (参考)
-- auto-model construct: 零 CheckPoint, quant_core.model.templates.render_default_template 存在但 CP0/1/2 全缺
+- 早期 private plugin construct: 零 CheckPoint, 即使模板 render 函数存在但 CP0/1/2 全缺
 - auto-factor-replicate construct: CP0 (validate_factor AST) + CP1 (make_loader dry-load) + CP2 (execute_factor 5-bar smoke) + run_checkpoints.py
 
 ---
@@ -296,7 +290,7 @@
 - 比: auto-factor-replicate standard: catalog.yaml + registry.yaml + FactorStandardPipeline + cache 第三层
 
 ### 典型发现 (参考)
-- auto-model: 仅事实源, 3 派生层 (catalog/registry/cache) 全空; ModelRegistry 无 rebuild_catalog; 缺 ModelStandardPipeline
+- 早期 private plugin: 仅事实源, 3 派生层 (catalog/registry/cache) 全空; Registry 无 rebuild_catalog; 缺 StandardPipeline
 
 ---
 

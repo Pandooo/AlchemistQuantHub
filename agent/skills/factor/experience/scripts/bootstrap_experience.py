@@ -3,9 +3,9 @@
 
 三级结构:
   .data/experience/INDEX.md                              — 团队总索引
-  .data/experience/factor/{user}/SUMMARY.md              — 用户经验概要
-  .data/experience/factor/{user}/entries/                 — 单条经验详情
-  .data/experience/factor/{user}/factors/{name}_{ver}.md  — 因子版本经验笔记
+  .data/experience/auto-factor-replicate/{user}/SUMMARY.md              — 用户经验概要
+  .data/experience/auto-factor-replicate/{user}/entries/                 — 单条经验详情
+  .data/experience/auto-factor-replicate/{user}/factors/{name}_{ver}.md  — 因子版本经验笔记
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[5]
 FACTOR_STANDARD_DIR = ROOT / "factor" / "standard"
 CATALOG_PATH = FACTOR_STANDARD_DIR / "catalog.yaml"
 EXP_DIR = ROOT / ".data" / "experience"
+DEFAULT_PIPELINE = "auto-factor-replicate"
 
 
 NOTE_TEMPLATE = """# EXPERIENCE NOTE — {factor_name} / {version}
@@ -84,8 +85,8 @@ def ensure_index() -> bool:
 
 > 团队共 0 条经验 | 最后更新: {now}
 
-| 用户 | 总数 | 成功 | 失败 | 理论 | 概要 |
-|------|------|------|------|------|------|
+| Pipeline | 用户 | 总数 | 成功 | 失败 | 理论 | 概要 |
+|---|---|---|---|---|---|---|
 """,
         encoding="utf-8",
     )
@@ -105,7 +106,12 @@ def _has_research_dir(factor_name: str, user: str | None = None) -> bool:
     return False
 
 
-def ensure_note(factor_name: str, version: str, user: str, domain: str = "factor") -> tuple[Path, bool]:
+def ensure_note(
+    factor_name: str,
+    version: str,
+    user: str,
+    pipeline: str = DEFAULT_PIPELINE,
+) -> tuple[Path, bool]:
     """确保因子经验笔记存在。"""
     try:
         find_factor_entry(factor_name)
@@ -117,10 +123,8 @@ def ensure_note(factor_name: str, version: str, user: str, domain: str = "factor
                 f"请先 spec 或确认 factor_name 拼写"
             )
 
-    base_dir = EXP_DIR / domain / user
-    factors_dir = base_dir / "factors"
-    strategies_dir = base_dir / "strategies"
-    target_dir = factors_dir if factors_dir.exists() else strategies_dir
+    base_dir = EXP_DIR / pipeline / user
+    target_dir = base_dir / "factors"
     target_dir.mkdir(parents=True, exist_ok=True)
     note_path = target_dir / f"{factor_name}_{version}.md"
 
@@ -142,9 +146,14 @@ def main() -> int:
     parser.add_argument("--user", help="用户名（默认从 git config 获取）")
     parser.add_argument(
         "--domain",
-        default="factor",
+        default=None,
         choices=("factor", "strategy", "shared"),
-        help="经验域 (factor=auto-factor-replicate 类, strategy=auto-strategy 类, shared=跨域共享; 默认 factor)",
+        help="历史兼容参数: factor/strategy/shared; 新代码请用 --pipeline",
+    )
+    parser.add_argument(
+        "--pipeline",
+        default=None,
+        help="经验管线名 (默认 auto-factor-replicate; 例如未来 auto-factor-by-artirx)",
     )
     args = parser.parse_args()
 
@@ -163,15 +172,16 @@ def main() -> int:
     created_index = ensure_index()
     print(f"INDEX: {'created' if created_index else 'exists'} {EXP_DIR / 'INDEX.md'}")
 
-    store = ExperienceStore(domain=args.domain)
+    pipeline = args.pipeline or ExperienceStore.pipeline_for_domain(args.domain)
+    store = ExperienceStore(pipeline=pipeline, artifact_kind="factors")
     store.ensure_structure(user)
-    print(f"USER: {user} (domain={args.domain}) — structure ensured")
+    print(f"USER: {user} (pipeline={pipeline}, domain={store.domain}) — structure ensured")
 
     if not args.factor_name:
         return 0
 
     version = args.version or detect_latest_version(args.factor_name)
-    note_path, created_note = ensure_note(args.factor_name, version, user, args.domain)
+    note_path, created_note = ensure_note(args.factor_name, version, user, pipeline)
     print(f"NOTE: {'created' if created_note else 'exists'} {note_path}")
     return 0
 

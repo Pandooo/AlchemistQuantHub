@@ -8,6 +8,7 @@
 
 ```
 <user>/<cat>/<name>/
+├── manifest.json
 ├── SPEC.md
 ├── ALIGN_REPORT.md
 ├── rounds/r{N}/{BACKTEST,ALIGN}_REPORT.md + results + snapshots
@@ -20,6 +21,21 @@
 ## 关注
 
 风险收益 + 换手率 + 资产比例 + 标签化 (与 standard 对齐, 便于晋升).
+
+## 流水线方法
+
+每个研究目录必须有 `manifest.json`, 其中 `pipeline_method` 记录驱动该研究的 private plugin 与方法。当前默认:
+
+```json
+{
+  "plugin": "auto-strategy-replicate",
+  "method": "research_replication",
+  "workflow_kind": "replication",
+  "entry_command": "/auto-strategy-replicate:strategy"
+}
+```
+
+`strategy/research/catalog.yaml` 是派生索引, 从 `manifest.json` + `SPEC.md` + `rounds/r*/_metadata.json` 重建。
 
 ## 三步飞轮
 

@@ -847,7 +847,6 @@ datasets:
     mode: A
     api: get_shares
     api_kwargs:
-      fields: [total, circulation_a, free_circulation]
       expect_df: true
     start_year: 1990   # 股本数据, 米筐 get_shares 应可到 2000
     batch_size: 300
@@ -872,8 +871,9 @@ datasets:
     mode: A
     api: get_turnover_rate
     api_kwargs:
-      fields: [today, week, month, year]
       expect_df: true
+    date_col: tradedate
+    dedup_keys: [secu_code, tradedate]
     start_year: 1990   # 与 quote_1d/adj_factor 对齐, 米筐实际下限 2000-01-04
     batch_size: 300
   cn_cs_industry:
@@ -960,6 +960,8 @@ datasets:
     mode: A
     api: get_stock_connect
     api_kwargs: {expect_df: true}
+    date_col: trading_date
+    dedup_keys: [secu_code, trading_date]
     start_year: 2014
     batch_size: 300
 
@@ -967,6 +969,8 @@ datasets:
   cn_cs_incentive_plan:
     mode: A
     api: get_incentive_plan
+    date_col: info_date
+    dedup_keys: [secu_code, info_date, first_info_date, effective_date, info_type, incentive_mode, shares_num, incentive_price]
   cn_cs_allotment:
     mode: A
     api: get_allotment
@@ -979,30 +983,46 @@ datasets:
   cn_cs_restricted_shares:
     mode: A
     api: get_restricted_shares
+    date_col: info_date
+    dedup_keys: [secu_code, info_date, relieve_date, shareholder_name, reason]
   cn_cs_leader_shares:
     mode: A
     api: get_leader_shares_change
+    date_col: change_date
+    dedup_keys: [secu_code, change_date, leader_name, position, change_reason, shares_change, current_shares, price_change]
   cn_cs_main_shareholder:
     mode: A
     api: get_main_shareholder
+    date_col: info_date
+    dedup_keys: [secu_code, info_date, end_date, rank, shareholder_name]
   cn_cs_holder_number:
     mode: A
     api: get_holder_number
+    date_col: info_date
+    dedup_keys: [secu_code, info_date, end_date]
   cn_cs_announcement:
     mode: A
     api: get_announcement
+    date_col: info_date
+    dedup_keys: [secu_code, info_date, announcement_link, title, info_type, create_tm]
   cn_cs_staff_count:
     mode: A
     api: get_staff_count
   cn_cs_block_trade:
     mode: A
     api: get_block_trade
+    date_col: trade_date
+    dedup_keys: [secu_code, trade_date, buyer, seller, price, volume, total_turnover]
   cn_cs_dividend_info:
     mode: A
     api: get_dividend_info
+    date_col: effective_date
+    dedup_keys: [secu_code, effective_date, sequence_num, dividend_type]
   cn_cs_investor_ra:
     mode: A
     api: get_investor_ra
+    date_col: info_date
+    dedup_keys: [secu_code, info_date, participant, institute, detail]
     start_year: 2012
   cn_cs_capital_flow_1d:
     mode: A
@@ -1115,6 +1135,8 @@ datasets:
   cn_cs_split:
     mode: A
     api: get_split
+    date_col: ex_dividend_date
+    dedup_keys: [secu_code, ex_dividend_date]
     batch_size: 300
   cn_cs_industry_change:
     mode: custom
@@ -1128,6 +1150,7 @@ datasets:
     mode: A
     api: get_open_auction_info
     start_year: 2015
+    ensure_date_datetime_pair: true
   cn_cs_close_auction:
     mode: A
     api: get_close_auction_info

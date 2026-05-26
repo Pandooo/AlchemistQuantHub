@@ -2,9 +2,9 @@
 """注册 agent/plugins + agent/subagents 到 Claude 与 Codex 的本地发现面。
 
 参考 AAQ bin/sync_agent_context.py 做法, AQH 简化版:
-- agent/plugins/*/marketplace.json → .claude-plugin/marketplace.json (Claude 注册)
-- agent/plugins/*/.codex-plugin/plugin.json → Codex plugin manifest
-- agent/plugins/* → .agents/plugins/marketplace.json (Codex repo-local marketplace)
+- agent/plugins/{common,private}/*/marketplace.json → .claude-plugin/marketplace.json (Claude 注册)
+- agent/plugins/{common,private}/*/.codex-plugin/plugin.json → Codex plugin manifest
+- agent/plugins/{common,private}/* → .agents/plugins/marketplace.json (Codex repo-local marketplace)
 - agent/skills/* 暴露给 Claude → .claude/skills/<skill> symlink (集中可发现)
 - agent/subagents/*.md → .claude/agents/<sub>.md symlink (Claude 自动按这个目录加载 subagent)
 
@@ -39,24 +39,20 @@ PROJECT_VERSION = "1.0.0a5"
 PLUGIN_SKILL_DOMAINS = {
     "auto-compute": "compute",
     "auto-data": "data",
-    "auto-factor": "factor",
     "auto-factor-replicate": "factor",
     "auto-literature": "literature",
-    "auto-model": "model",
     "auto-scaffold": "scaffold",
-    "auto-strategy": "strategy",
+    "auto-strategy-replicate": "strategy",
     "auto-web": "web",
 }
 
 PLUGIN_DISPLAY_NAMES = {
     "auto-compute": "AQH Auto Compute",
     "auto-data": "AQH Auto Data",
-    "auto-factor": "AQH Auto Factor (Alias)",
     "auto-factor-replicate": "AQH Auto Factor Replicate",
     "auto-literature": "AQH Auto Literature",
-    "auto-model": "AQH Auto Model",
     "auto-scaffold": "AQH Auto Scaffold",
-    "auto-strategy": "AQH Auto Strategy",
+    "auto-strategy-replicate": "AQH Auto Strategy",
     "auto-web": "AQH Auto Web",
 }
 
@@ -69,10 +65,6 @@ PLUGIN_DEFAULT_PROMPTS = {
         "盘点一个数据需求的 cache/matrix/raw 命中情况",
         "把已确认 raw 数据转换成 matrix",
     ],
-    "auto-factor": [
-        "auto-factor 已迁移为 auto-factor-replicate",
-        "打开新的因子复现流程入口",
-    ],
     "auto-factor-replicate": [
         "启动一个因子研究的 spec 到回测流程",
         "检查某个 research 因子的下一步",
@@ -81,16 +73,12 @@ PLUGIN_DEFAULT_PROMPTS = {
         "筛选文献池里的新增研报",
         "粗读一个 triage 研报并判断是否入 research",
     ],
-    "auto-model": [
-        "新建一个 model (因子组合层) 的 SPEC",
-        "对照 SPEC 审计某个 model 实现",
-    ],
     "auto-scaffold": [
         "运行全局治理审计",
         "新建一个 common/private plugin 脚手架",
         "审计一个 private plugin 的契约",
     ],
-    "auto-strategy": [
+    "auto-strategy-replicate": [
         "启动一个策略研究的 spec 到回测流程",
         "检查某个 strategy research 的下一步",
     ],
@@ -104,10 +92,8 @@ CODEX_CODE_CAPABILITIES = {
     "auto-data": ["Interactive", "Read", "Write"],
     "auto-literature": ["Interactive", "Read", "Write"],
     "auto-compute": ["Interactive", "Read", "Write"],
-    "auto-factor": ["Interactive", "Read", "Write"],
     "auto-factor-replicate": ["Interactive", "Read", "Write"],
-    "auto-strategy": ["Interactive", "Read", "Write"],
-    "auto-model": ["Interactive", "Read", "Write"],
+    "auto-strategy-replicate": ["Interactive", "Read", "Write"],
     "auto-scaffold": ["Interactive", "Read", "Write"],
     "auto-web": ["Interactive", "Read", "Write"],
 }
@@ -172,11 +158,20 @@ def _write_text_if_changed(path: Path, text: str) -> str:
 def _iter_plugin_dirs() -> list[Path]:
     if not PLUGINS_SRC.exists():
         return []
-    return [
-        plugin_dir
-        for plugin_dir in sorted(PLUGINS_SRC.iterdir())
-        if plugin_dir.is_dir() and (plugin_dir / "marketplace.json").is_file()
-    ]
+    plugin_dirs: list[Path] = []
+    for tier_dir in (PLUGINS_SRC / "common", PLUGINS_SRC / "private"):
+        if not tier_dir.is_dir():
+            continue
+        plugin_dirs.extend(
+            plugin_dir
+            for plugin_dir in sorted(tier_dir.iterdir())
+            if plugin_dir.is_dir() and (plugin_dir / "marketplace.json").is_file()
+        )
+    return sorted(plugin_dirs, key=lambda p: (p.parent.name, p.name))
+
+
+def _plugin_rel_path(plugin_dir: Path) -> str:
+    return f"./{plugin_dir.relative_to(ROOT).as_posix()}"
 
 
 def _read_plugin_meta(plugin_dir: Path) -> dict:
@@ -251,7 +246,7 @@ def _render_codex_skill_wrapper(plugin_name: str, skill_name: str, skill_dir: Pa
 
 
 def sync_plugin_skill_links() -> dict[str, list[str]]:
-    """根据 agent/plugins/*/marketplace.json#skills 同步 plugin/skills/ 软链。
+    """根据 plugin marketplace.json#skills 同步 plugin/skills/ 软链。
 
     这层是 Claude/Codex 共用的物理发现面: Claude 仍看原 commands/marketplace,
     Codex manifest 通过 ./skills/ 暴露同一批 SKILL.md。
@@ -331,13 +326,9 @@ def sync_codex_skill_wrappers() -> dict[str, list[str]]:
 
 
 def _collect_plugin_owned_skills() -> set[str]:
-    """收集 agent/plugins/*/skills/ 引用过的 skill 实际目标 (str-resolved)。"""
+    """收集 agent/plugins/{common,private}/*/skills/ 引用过的 skill 实际目标。"""
     owned: set[str] = set()
-    if not PLUGINS_SRC.exists():
-        return owned
-    for plugin_dir in sorted(PLUGINS_SRC.iterdir()):
-        if not plugin_dir.is_dir():
-            continue
+    for plugin_dir in _iter_plugin_dirs():
         if plugin_dir.name in CLAUDE_ROOT_COMPAT_PLUGINS:
             continue
         skills_subdir = plugin_dir / "skills"
@@ -412,14 +403,14 @@ def sync_subagents() -> dict[str, list[str]]:
 
 
 def sync_plugin_marketplace() -> dict:
-    """生成 .claude-plugin/marketplace.json, 列 agent/plugins/* 下的 plugin。"""
+    """生成 .claude-plugin/marketplace.json, 列 common/private plugin。"""
     CLAUDE_PLUGIN_DIR.mkdir(parents=True, exist_ok=True)
     plugins: list[dict] = []
     for plugin_dir in _iter_plugin_dirs():
         meta = _read_plugin_meta(plugin_dir)
         entry = {
             "name": meta.get("name", plugin_dir.name),
-            "source": f"./agent/plugins/{plugin_dir.name}",
+            "source": _plugin_rel_path(plugin_dir),
             "description": meta.get("description", f"{plugin_dir.name} plugin"),
             "version": meta.get("version", "0.1.0"),
         }
@@ -434,6 +425,7 @@ def sync_plugin_marketplace() -> dict:
             "description": "AlchemistQuantHub — agent + 人共治的量化研究平台 2.0",
             "version": PROJECT_VERSION,
             "pluginRoot": "./agent/plugins",
+            "pluginRoots": ["./agent/plugins/common", "./agent/plugins/private"],
         },
         "plugins": plugins,
     }
@@ -514,10 +506,10 @@ def sync_codex_marketplace() -> dict:
         meta = _read_plugin_meta(plugin_dir)
         entry = {
             "name": meta.get("name", plugin_dir.name),
-            "source": {
-                "source": "local",
-                "path": f"./agent/plugins/{plugin_dir.name}",
-            },
+                "source": {
+                    "source": "local",
+                    "path": _plugin_rel_path(plugin_dir),
+                },
             "policy": {
                 "installation": "AVAILABLE",
                 "authentication": "ON_INSTALL",
@@ -541,7 +533,7 @@ def main() -> int:
     print(f"AQH agent context sync (root: {ROOT})")
     print()
 
-    print("[1/7] 同步 agent/plugins/*/skills 软链")
+    print("[1/7] 同步 agent/plugins/{common,private}/*/skills 软链")
     plugin_skill_actions = sync_plugin_skill_links()
     total = sum(len(v) for v in plugin_skill_actions.values())
     print(f"  共 {total} plugin skill link (created/updated/unchanged/removed/missing: "
@@ -552,7 +544,7 @@ def main() -> int:
         print(f"    ! 缺失: {', '.join(plugin_skill_actions['missing'])}")
 
     print()
-    print("[2/7] 同步 Codex skill wrappers → agent/plugins/*/codex-skills/")
+    print("[2/7] 同步 Codex skill wrappers → agent/plugins/{common,private}/*/codex-skills/")
     wrapper_actions = sync_codex_skill_wrappers()
     total = sum(len(v) for v in wrapper_actions.values())
     print(f"  共 {total} wrapper (created/updated/unchanged/removed/missing: "
@@ -570,7 +562,7 @@ def main() -> int:
         print(f"    - {p['name']:20s} {p['source']:40s} v{p['version']}")
 
     print()
-    print("[4/7] 同步 Codex plugin manifest → agent/plugins/*/.codex-plugin/plugin.json")
+    print("[4/7] 同步 Codex plugin manifest → agent/plugins/{common,private}/*/.codex-plugin/plugin.json")
     manifest_actions = sync_codex_plugin_manifests()
     total = sum(len(v) for v in manifest_actions.values())
     print(f"  共 {total} manifest (created/updated/unchanged: "

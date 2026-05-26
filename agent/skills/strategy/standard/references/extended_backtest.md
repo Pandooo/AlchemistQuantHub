@@ -1,6 +1,6 @@
-# 延长回测模式 (`/auto-strategy:standard --extend`)
+# 延长回测模式 (`/auto-strategy-replicate:standard --extend`)
 
-> **触发**: `/auto-strategy:standard --extend {strategy_name}` 或 "延长回测"
+> **触发**: `/auto-strategy-replicate:standard --extend {strategy_name}` 或 "延长回测"
 > **用途**: 基于已冻结的代码和参数，将回测区间统一延长至标准周期（2005-01-01 至最新可用数据），结果写入同版本 `results_extended/` 目录。
 
 ## 为什么需要

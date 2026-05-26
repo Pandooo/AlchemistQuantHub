@@ -30,7 +30,7 @@ skip-allowed: false
 | 1 | **P11 独立性** | 项目内零外部仓库 import / sys.path / symlink | grep `from anyalpha\|from XX_AAQ\|sys.path.append.*\.\.\./` |
 | 2 | **SKILL.md 全覆盖** | 每个 `agent/skills/<domain>/<name>/` 都有 SKILL.md；frontmatter 必填字段齐；正文段落语义结构合规；引用脚本/文档用 wiki-link；页脚关联资源表完整 | yaml.safe_load + schema 校验 + 段落/wiki-link/footer 启发式扫描 |
 | 3 | **marketplace / manifest schema** | Claude 顶层 + 每 plugin 的 marketplace.json; common/private 契约字段; Codex 顶层 + `.codex-plugin/plugin.json` 字段齐 | jsonschema |
-| 4 | **factor/strategy 发现索引 ↔ 目录** | factor 走 `FactorRegistry().discover()`, strategy 走目录扫盘, 与实际 research/standard 目录一致 | os.scandir + registry API |
+| 4 | **research catalog / manifest ↔ 目录** | factor/strategy research catalog 与 per-project manifest、实际目录一致 | os.scandir + yaml/json |
 | 5 | **matrix CATALOG ↔ 文件** | `.data/matrix/CATALOG.md` 列出的 matrix 与实际 `.parquet + .md` 一一对应, 且 .md 4 节强制 | shared/lineage 校验 |
 | 6 | **standard 包完整性** | factor standard 必备 `factor.py + MANIFEST.json`; strategy standard 必备 `strategy.py + SPEC.md + tags.yaml + metrics.json + MANIFEST.json`; 如 MANIFEST 声明 sha256 则校验一致 | hashlib |
 | 7 | **cache 孤儿** | `.data/cache/factor/<style>/<name>/`、`.data/cache/strategy/<style>/<name>/` 与 legacy `<user>_<module>_<name>/` 必须能反查到对应 standard 包 / research 条目 | scan + match |
@@ -136,21 +136,21 @@ PATTERNS = [
 顶层 `.claude-plugin/marketplace.json` 额外校验 `plugins[].source` 路径存在.
 Codex 侧额外校验:
 - 顶层 `.agents/plugins/marketplace.json` 存在
-- `plugins[].source.source == "local"` 且 `plugins[].source.path` 指向 `agent/plugins/<name>`
+- `plugins[].source.source == "local"` 且 `plugins[].source.path` 指向 `agent/plugins/common/<name>` 或 `agent/plugins/private/<name>`
 - `plugins[].policy.installation` / `plugins[].policy.authentication` / `category` 字段齐
 - 每个 plugin 有 `.codex-plugin/plugin.json`, 且 `name/version/description/interface` 字段齐
 - Codex manifest 的 `skills` 必须指向真实目录 `./codex-skills/`, 且 wrapper 数量覆盖 plugin `marketplace.json#skills`
 
-### 3.4 池索引 ↔ 目录
+### 3.4 research catalog / manifest ↔ 目录
 
-factor 侧以 `FactorRegistry().discover()` 为准; strategy 侧以目录扫盘为准。历史 `_path_index.yaml` 如存在仅作 legacy 参考, 不再作为事实源。
+factor / strategy research 均以 per-project `manifest.json` 为流程路由事实源, `research/catalog.yaml` 为派生索引。历史 `_path_index.yaml` 如存在仅作 legacy 参考, 不再作为事实源。
 
 校验:
-- FactorRegistry 条目路径对应目录存在
-- 反向: 每个 `factor/research/<user>/<name>/SPEC.md` / standard `v{N}/factor.py` 均可被发现
-- 没有"幽灵条目" (registry 发现但目录没有) 也没有"野生因子" (目录有但发现不到)
-
-strategy 同.
+- `factor/research/catalog.yaml` / `strategy/research/catalog.yaml` 条目路径对应目录存在
+- 反向: 每个 `factor/research/<user>/<name>/SPEC.md` / `strategy/research/<user>/<cat>/<name>/SPEC.md` 均在 catalog 中
+- 每个 research 目录有 `manifest.json`, 且 `pipeline_method.plugin / method / workflow_kind / entry_command` 齐
+- catalog 条目聚合 `manifest_path` 与 `pipeline_method`
+- 没有"幽灵条目" (catalog 有但目录没有) 也没有"野生条目" (目录有但 catalog 无)
 
 ### 3.5 matrix CATALOG ↔ 文件
 

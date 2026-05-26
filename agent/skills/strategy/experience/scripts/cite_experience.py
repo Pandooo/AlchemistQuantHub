@@ -24,13 +24,15 @@ def main() -> int:
     parser.add_argument("--phase", required=True, choices=["spec", "construct", "align"],
                         help="引用发生的阶段")
     parser.add_argument("--user", required=True, help="当前用户")
+    parser.add_argument("--pipeline", default="auto-strategy-replicate", help="经验管线名")
     args = parser.parse_args()
 
-    logger = CitationLogger()
+    logger = CitationLogger(pipeline=args.pipeline)
     record = logger.cite(
         entry_file=args.entry,
         tag=args.tag,
-        factor_name=args.strategy_name,
+        target_name=args.strategy_name,
+        target_kind="strategy",
         phase=args.phase,
         user=args.user,
     )

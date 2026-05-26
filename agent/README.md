@@ -10,20 +10,19 @@
 agent/
 ├── README.md                        本文档 (含操作规范 — 给人 + agent 共读)
 ├── plugins/                         插件编排 (common 公共能力 + private 私域研究范式)
-│   ├── auto-data/                   数据 forward/align/backward
-│   ├── auto-factor/                 旧入口兼容 alias
-│   ├── auto-factor-replicate/       因子复现 private plugin
-│   ├── auto-strategy/               策略两层
-│   ├── auto-model/                  model (因子组合层) 两层 (beta)
-│   ├── auto-compute/                云 GPU 计算
-│   ├── auto-literature/             文献筛选 / 粗读
-│   ├── auto-web/                    Web 图表 / 框架管理
-│   └── auto-scaffold/               全局脚手架 + 治理
+│   ├── common/
+│   │   ├── auto-data/               数据 forward/align/backward
+│   │   ├── auto-compute/            云 GPU 计算
+│   │   ├── auto-literature/         文献筛选 / 粗读
+│   │   ├── auto-web/                Web 图表 / 框架管理
+│   │   └── auto-scaffold/           全局脚手架 + 治理
+│   └── private/
+│       ├── auto-factor-replicate/   因子复现 private plugin
+│       └── auto-strategy-replicate/ 策略复现 private plugin
 ├── skills/                          skill 源码 (按业务分组)
 │   ├── data/
 │   ├── factor/
 │   ├── strategy/
-│   ├── model/
 │   ├── compute/
 │   ├── web/
 │   ├── scaffold/                    plugin-build / audit / contract-audit / workflow-audit / evolve
@@ -61,7 +60,7 @@ agent/skills/<domain>/<skill-name>/
 ## plugin 路径约定
 
 ```
-agent/plugins/auto_<domain>/
+agent/plugins/<common|private>/auto-<stem>/
 ├── commands/<cmd>.md       一个或多个入口指令
 ├── agents/                 (可选) 专属 subagent
 ├── skills/                 Claude/本地阅读用 symlink → agent/skills/<domain>/<skill>
@@ -70,11 +69,11 @@ agent/plugins/auto_<domain>/
 └── marketplace.json        Claude/Codex 自动发现
 ```
 
-`marketplace.json` 是 plugin 分层事实源, 必须声明 `tier`, `research_domain`, `workflow_kind`, `input_contracts`, `output_contracts`, `required_skills`, `web_monitor`。private plugin 必须有 `standard` skill, 输入只允许 `.data/matrix` / `.data/cache` / standard 产物, 输出必须收敛到 standard factor / strategy / model。
+目录层级和 `marketplace.json#tier` 必须一致: common plugin 放 `agent/plugins/common/`, private plugin 放 `agent/plugins/private/`。`marketplace.json` 仍是机读事实源, 必须声明 `tier`, `research_domain`, `workflow_kind`, `input_contracts`, `output_contracts`, `required_skills`, `web_monitor`。private plugin 必须有 `standard` skill, 输入只允许 `.data/matrix` / `.data/cache` / standard 产物, 输出必须收敛到 standard factor / strategy / model。
 
 顶层发现面:
 - Claude: `.claude-plugin/marketplace.json` + `.claude/skills/` + `.claude/agents/`
-- Codex: `.agents/plugins/marketplace.json` + `agent/plugins/*/.codex-plugin/plugin.json`
+- Codex: `.agents/plugins/marketplace.json` + `agent/plugins/{common,private}/*/.codex-plugin/plugin.json`
 
 ## 三步飞轮判断 (给 agent 自我检查)
 

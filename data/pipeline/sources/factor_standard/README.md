@@ -6,13 +6,13 @@
 
 | 模块 | 职责 | 何时调用 |
 |---|---|---|
-| `agent/skills/factor/standard/` (skill) | 写入当前标准包结构 `factor.py + MANIFEST.json`, 重建 catalog 并派生 registry | 用户跑 `/auto-factor:standard` |
+| `agent/skills/factor/standard/` (skill) | 写入当前标准包结构 `factor.py + MANIFEST.json`, 重建 catalog 并派生 registry | 用户跑 `/auto-factor-replicate:standard` |
 | **`data/pipeline/sources/factor_standard/`** (本模块) | 读 registry → 跑 FactorRunner → 落 cache 第三层 (`{paths.cache.factor}/{style}/{factor_name}/`) | standardize.py 自动调; 后续 cli 手动 / gateway cron 触发 |
 
 ## 触发链 (M2 当前态)
 
 ```
-用户跑 /auto-factor:standard
+用户跑 /auto-factor-replicate:standard
   ↓
 standardize.py
   ↓ Step N: build_catalog.py

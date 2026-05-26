@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 REQUIRED_FILES = {
-    "factor": ("factor.py", "SPEC.md", "tags.yaml", "metrics.json", "MANIFEST.json"),
+    "factor": ("factor.py", "MANIFEST.json"),
     "strategy": ("strategy.py", "SPEC.md", "tags.yaml", "metrics.json", "MANIFEST.json"),
 }
 
@@ -24,7 +24,7 @@ def _check_pkg(pkg_dir: Path, kind: str) -> list[str]:
     required = REQUIRED_FILES[kind]
     for fname in required:
         if not (pkg_dir / fname).exists():
-            violations.append(f"{pkg_dir.name} 缺 {fname}")
+            violations.append(f"{pkg_dir.relative_to(pkg_dir.parents[3])} 缺 {fname}")
 
     manifest_path = pkg_dir / "MANIFEST.json"
     if not manifest_path.exists():
@@ -32,18 +32,18 @@ def _check_pkg(pkg_dir: Path, kind: str) -> list[str]:
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     except Exception as exc:  # noqa: BLE001
-        violations.append(f"{pkg_dir.name}/MANIFEST.json 解析失败: {exc}")
+        violations.append(f"{pkg_dir.relative_to(pkg_dir.parents[3])}/MANIFEST.json 解析失败: {exc}")
         return violations
     files = manifest.get("files", {})
     for fname, declared_sha in files.items():
         target = pkg_dir / fname
         if not target.exists():
-            violations.append(f"{pkg_dir.name}/MANIFEST.json 列出但缺文件: {fname}")
+            violations.append(f"{pkg_dir.relative_to(pkg_dir.parents[3])}/MANIFEST.json 列出但缺文件: {fname}")
             continue
         actual = _sha256(target)
         if actual != declared_sha:
             violations.append(
-                f"{pkg_dir.name}/{fname} sha256 不一致: 实 {actual[:12]} ≠ MANIFEST {str(declared_sha)[:12]}"
+                f"{pkg_dir.relative_to(pkg_dir.parents[3])}/{fname} sha256 不一致: 实 {actual[:12]} ≠ MANIFEST {str(declared_sha)[:12]}"
             )
     return violations
 

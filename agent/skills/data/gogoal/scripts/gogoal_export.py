@@ -2,8 +2,8 @@
 """朝阳永续 (GoGoal) 数据库一键导出脚本（自包含，单文件部署）。
 
 > AQH 内置 (2026-05-12 从 AlchemistAutoQuant 物理迁移)
-> 配套位置: agent/plugins/auto-data/skills/gogoal/scripts/gogoal_export.py
-> 本机导入侧: agent/plugins/auto-data/skills/gogoal/scripts/{gogoal_import,gogoal_merge_incr,validate_import}.py
+> 配套位置: agent/plugins/common/auto-data/skills/gogoal/scripts/gogoal_export.py
+> 本机导入侧: agent/plugins/common/auto-data/skills/gogoal/scripts/{gogoal_import,gogoal_merge_incr,validate_import}.py
 > 远端导出 → 邮件搬运 tar.gz → AQH 本地 gogoal_import → .data/raw/gogoal/
 
 将此文件复制到 GoGoal Oracle RAC (10.70.13.27-29) 可达的环境中执行 (非 AQH 本机)。

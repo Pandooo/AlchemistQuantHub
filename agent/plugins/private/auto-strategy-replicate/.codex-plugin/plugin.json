@@ -1,0 +1,57 @@
+{
+  "name": "auto-strategy-replicate",
+  "version": "2.2.0",
+  "description": "策略模块编排插件 — 6 skill (spec/construct/backtest/align/standard/experience) + 共享 subagent (auto-data-ops / quant-spec-auditor). 策略层走 StrategyRunner 编排: strategy.py 单文件 (StrategyBase + prepare() hook + handle_bar), construct 只产出 strategy.py (无 run.py). research_replication 走完整 5 步, self_research 走 4 步 (跳过 align)",
+  "author": {
+    "name": "panyue"
+  },
+  "license": "UNLICENSED",
+  "keywords": [
+    "aqh",
+    "quant",
+    "agent",
+    "private",
+    "strategy",
+    "auto-strategy-replicate"
+  ],
+  "interface": {
+    "displayName": "AQH Auto Strategy",
+    "shortDescription": "策略模块编排插件 — 6 skill (spec/construct/backtest/align/standard/experience) + 共享 subagent (auto-data-ops / quant-spec-auditor",
+    "longDescription": "策略模块编排插件 — 6 skill (spec/construct/backtest/align/standard/experience) + 共享 subagent (auto-data-ops / quant-spec-auditor). 策略层走 StrategyRunner 编排: strategy.py 单文件 (StrategyBase + prepare() hook + handle_bar), construct 只产出 strategy.py (无 run.py). research_replication 走完整 5 步, self_research 走 4 步 (跳过 align)\n\nCodex 使用本 manifest 发现 AQH 插件; Claude 继续使用同目录 marketplace.json 与 commands/ 入口。",
+    "developerName": "panyue",
+    "category": "Productivity",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "启动一个策略研究的 spec 到回测流程",
+      "检查某个 strategy research 的下一步"
+    ],
+    "brandColor": "#0F766E"
+  },
+  "skills": "./codex-skills/",
+  "tier": "private",
+  "research_domain": "strategy",
+  "workflow_kind": "replication",
+  "input_contracts": [
+    "data.matrix",
+    "data.cache",
+    "factor.standard"
+  ],
+  "output_contracts": [
+    "strategy.standard",
+    "data.cache.strategy"
+  ],
+  "required_skills": [
+    "standard"
+  ],
+  "research_catalog": "strategy/research/catalog.yaml",
+  "web_monitor": {
+    "domain": "strategy",
+    "menu": "研究插件",
+    "route_id": "strategy.plugin.auto-strategy-replicate",
+    "status": "registered"
+  }
+}

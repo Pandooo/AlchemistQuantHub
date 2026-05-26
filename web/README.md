@@ -44,8 +44,8 @@ web/
 
 - **首页**: 全平台搜索, 卡片列表 (响应式网格, 200-350px 宽度)
 - **平台**: 图表/报告/PPT/框架管理 (含 AI 封面生成)
-- **因子**: 因子研究、构建、回测、标准化 — Phase 2
-- **策略**: 策略研究、构建、回测、标准化 — Phase 2
+- **因子**: 因子初始化、研究插件监控、标准因子库、算子 — Phase 2
+- **策略**: 策略初始化、研究插件监控、标准策略库、引擎 — Phase 2
 - **管理**: 数据管理 / 经验池 / 治理工具 / 文献管理
 
 ## 三主题系统
@@ -96,6 +96,7 @@ web/
 2. **触发只走白名单** — `/api/execution/<skill_name>` 不开放任意 shell
 3. **Web 无事实源**: 数据来自 `.data/`, `.platform/`, 模块 `pool.yaml/catalog.yaml` 派生
 4. **Monaco 是组件, 不是中心** — 仅嵌在页面内做轻编辑 (SPEC/YAML/因子代码)
+5. **研究页按 plugin 组织** — factor / strategy research 详情使用 `research_key` 定位, 后续菜单按 `web_monitor.route_id → plugin → author → method → artifact` 派生, 避免多人/多方法同名冲突
 
 ## 禁忌
 
