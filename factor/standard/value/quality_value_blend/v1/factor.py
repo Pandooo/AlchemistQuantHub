@@ -30,7 +30,7 @@ class Factor(BaseFactor):
         turnover = data[MAT_TURNOVER].iloc[-20:]
         free_float_mkt_cap = data[MAT_ASHARE_MV].iloc[-1].replace(0, np.nan)
 
-        momentum = close.pct_change(periods=20, fill_method=None).iloc[-1]
+        momentum = close.pct_change(periods=20).iloc[-1]
         turnover_valid = turnover.notna().sum(axis=0)
         avg_turnover = turnover.mean(axis=0)
         avg_turnover[turnover_valid < 15] = np.nan

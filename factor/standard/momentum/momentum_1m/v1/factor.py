@@ -7,7 +7,7 @@ class Factor(BaseFactor):
     factor_code = "MOMENTUM_1M"
     factor_name = "一个月动量"
     author = "lty"
-    version = "0.2.0"
+    version = "0.3.0"
     category = "MOMENTUM"
     market = "CN_STOCK"
     frequency = "D"
@@ -17,4 +17,4 @@ class Factor(BaseFactor):
 
     def calc(self, data):
         close = data[MAT].ffill()
-        return close.pct_change(periods=20, fill_method=None).iloc[-1]
+        return close.pct_change(periods=20).iloc[-1]

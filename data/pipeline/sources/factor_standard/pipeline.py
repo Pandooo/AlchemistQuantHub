@@ -1259,8 +1259,18 @@ class FactorStandardPipeline:
     def _write_frame(path: Path, frame: pd.DataFrame, *, merge: bool = False) -> None:
         """写 parquet; merge=True 时与旧数据按 index 去重合并."""
         out = frame
+        if not isinstance(out.index, pd.DatetimeIndex):
+            try:
+                out.index = pd.to_datetime(out.index)
+            except Exception:
+                pass
         if merge and path.exists():
             old = pd.read_parquet(path)
+            if not isinstance(old.index, pd.DatetimeIndex):
+                try:
+                    old.index = pd.to_datetime(old.index)
+                except Exception:
+                    pass
             out = pd.concat([old, frame])
             out = out[~out.index.duplicated(keep="last")]
             try:

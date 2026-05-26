@@ -1,8 +1,8 @@
 {
   "factor_code": "NP_TTM_YOY",
-  "factor_name": "净利润TTM同比——tst",
+  "factor_name": "净利润TTM同比",
   "category": "growth",
-  "version": "0.3.0",
+  "version": "0.5.0",
   "core_version": "1.0.0a3",
   "origin": "matrix_derived",
   "source_type": "physical_migration_from_cq",
