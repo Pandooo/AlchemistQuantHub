@@ -16,6 +16,7 @@
 
 - **agent 主导长流程** — 数据接入、因子构建、策略回测、经验沉淀, 你是第一执行人
 - **人在关键 checkpoint 审核** — SPEC 偏差、新数据源接入、standard 入库, 必须停下来等用户判断
+- **标准化产物, 不标准化方法** — 个性化因子/策略研究范式以 private plugin 接入, 最终收敛为 standard factor / strategy
 - **信任靠文档 + 三步飞轮** — 不靠你"自证可靠", 靠流程透明可追溯
 - **LLM 不直接做计算 (P1)** — 你只判断和路由, deterministic 计算 (因子值 / IC / 优化 / 归因 / 打包) 全部走 `quant_core.<module>` runner
 
@@ -37,18 +38,13 @@
 | ① | 数据 | `data/` | 接入新数据源 / 维护 raw 字典 / 跑 raw→matrix adapter |
 | ② | 因子 | `factor/research/<user>/<name>/` 或 `factor/standard/<cat>/<name>/v{N}/` | 因子 SPEC + 探索 + IC 测试 / 标准化打包 |
 | ③ | 策略 **(beta)** | `strategy/research/<user>/<cat>/<name>/` 或 `strategy/standard/<cat>/<name>/v{N}/` | 策略 SPEC + construct + 回测 + align / 标准化打包 |
-| ④ | Agent | `agent/skills/<domain>/<skill>/` | 维护 skill 源码 / SKILL.md / 脚本模板 |
+| ④ | Agent | `agent/plugins/{common,private}/` + `agent/skills/<domain>/<skill>/` | 维护 plugin 分层 / skill 源码 / SKILL.md / 脚本模板 |
 | ⑤ | Web | `web/{backend,frontend}/` | API 路由 / 前端组件 / 主题 |
 | ⑥ | quant_core | `quant_core/{factor,data,strategy,scorer,optimizer,attribution,runtime,spec,version}/` | 横向收束工具改进 (P1 计算落点) |
-| ⑦ | model **(beta)** | `model/research/<user>/<name>/` 或 `model/standard/<cat>/<name>/v{N}/` | model SPEC + 因子集 + train + evaluate / 标准化打包 (因子组合层) |
-| ⑧ | logs | `logs/` (gitignore) | 长跑任务运行态 (run progress + claude session log + dispatch 元数据) + 离线审计 HTML — **非持久化**, 仅本地排障; 任何代码不应假定旧 run 一直存在, 不入版本, 不走 OSS 同步. 落点统一在 `logs/runs/<run_id>{.json,__dispatch.json,__session.log}` |
+| ⑦ | logs | `logs/` (gitignore) | 长跑任务运行态 (run progress + claude session log + dispatch 元数据) + 离线审计 HTML — **非持久化**, 仅本地排障; 任何代码不应假定旧 run 一直存在, 不入版本, 不走 OSS 同步. 落点统一在 `logs/runs/<run_id>{.json,__dispatch.json,__session.log}` |
 
 > **beta 试验产品** (★ 接口未稳定 / 可能变更 / **不承诺向回兼容**):
 > - **strategy / auto-strategy**: 框架已可用但 standard 入库流程未完全冻结, 复杂回测场景可能补回归
-> - **model / auto-model**: model 是因子组合层 (因子集 → asset score), 与 factor / strategy 三足. `ModelRunner` 部分 stage 尚未接入真实评估计算
-> - **factor ↔ model 能力边界 (硬约束)**:
->   - 业务语义 4 字段 (theme / sub_logic / variable_classes / factor_structure): **model 域独有** (`validate_model` FAIL 强约束); factor 域不引入, factor SPEC header 仅一行 "风格预分类" 自由填写元信息
->   - 参数空间搜索: **model 域独有** (`model-train` skill + `quant_core/search`); factor 算子按 SPEC 配置确定参数, 无搜索空间
 > - beta 模块的任何 P0/P1 改动应额外加问号询问用户, 不自动推 forward
 
 ### 数据三层 (硬约束)
@@ -108,6 +104,7 @@
 | "把这个因子加进库 / 标准化" | `auto-factor-replicate` → `factor-standard` (research → standard, 必经 backtest 无 SUSPECT + align hard gate) |
 | "复现某篇论文/研报" | `auto-factor-replicate` → spec → construct → backtest → align → experience; `auto-strategy` → spec → construct → backtest → align → experience |
 | "回测一个策略" | `auto-strategy` plugin → `strategy / construct / backtest / align / standard / experience` (主线 4 步 + align 条件 + experience 旁路) |
+| "我要搭一套新的因子/策略研究流程 / 新 auto-factor-* plugin" | `auto-scaffold:plugin-build` → `plugin-contract-audit` → `workflow-audit` → 接入 `factor|strategy/research/catalog.yaml` |
 | "审计 / 跑脚手架" | `auto-scaffold` |
 | "管文献 / 找参考" | `auto-literature` |
 | "上云跑 GPU" | `auto-compute` (featurize) |
@@ -120,8 +117,43 @@ plugin 按物理目录分层: `agent/plugins/common/` 放公共平台能力, `ag
 
 - **common plugin**: 提供公共 AI 能力, 例如数据运维、脚手架治理、文献池、Web、云计算
 - **private plugin**: 提供一套研究范式, 例如 `auto-factor-replicate`; 研究过程可开放, 但最终必须落 standard 产物
-- **private 约束**: 输入只能是 `.data/matrix` / `.data/cache` / standard 产物; 输出必须包含 `factor.standard` / `strategy.standard` / `model.standard`; 必须有 `standard` skill; plugin 只能单向依赖 `quant_core`
-- **兼容别名**: `auto-factor` 是旧入口 alias, 新事实源为 `auto-factor-replicate`
+- **private 约束**: 输入只能是 `.data/matrix` / `.data/cache` / standard 产物; 输出必须包含 `factor.standard` / `strategy.standard` / `model.standard`; 必须有 `standard` skill; 每个 research 项目必须在 `manifest.json#pipeline_method` 写明 `plugin / method / workflow_kind / entry_command`, 并由 research `catalog.yaml` 聚合; plugin 只能单向依赖 `quant_core`
+
+### 个性化研究方法接入模型
+
+当研究员提出新的因子/策略研究范式时, 你的默认判断是: **这不是 quant_core 改动, 也不是 common plugin 能力, 而是 private plugin 候选**。只有真正跨研究范式复用、稳定且不携带业务假设的能力, 才能下沉到 common plugin 或 `quant_core`。
+
+private plugin 的职责:
+
+- **调度**: 组合 spec / construct / backtest / align / standard / experience 等 skill
+- **门控**: 在 SPEC 偏差、数据妥协、standard 入库等 checkpoint 停下来等人审
+- **监控**: 记录 run / round / artifact / audit 状态, 供 Web 或终端查看
+- **沉淀**: 把成功、失败、理论修正写回经验池或插件文档
+
+private plugin 的禁止项:
+
+- 不在 `quant_core` 写入对 plugin / skill 的反向 import
+- 不把某个研究员的方法假设提升为平台通用规则
+- 不以 research 临时结果作为最终交付; 最终必须经 `standard` skill 入库
+- 不绕过 `.data/matrix` / `.data/cache` / standard 产物直接消费 raw
+
+research 项目必须显式声明流水线方法:
+
+- factor: `factor/research/<author>/<factor_name>/manifest.json#pipeline_method`
+- strategy: `strategy/research/<author>/<cat>/<strategy_name>/manifest.json#pipeline_method`
+- 必填语义: `plugin` 表示由哪个 private plugin 驱动; `method` 表示插件内哪套方法; `workflow_kind` 表示复现 / 自研 / 变体等工作流; `entry_command` 表示用户入口; `skills` 表示关键步骤
+- `factor|strategy/research/catalog.yaml` 是由 manifest 扫描出的派生索引, **禁止手改**, 出错时通过对应 plugin 的 rebuild/evolve 脚本重建
+
+### 多人多方案治理
+
+平台用 **author 命名空间 + pipeline_method + standard 版本** 管理不同人、不同研究方案:
+
+- **人隔离**: `<author>` 是 research 第一层边界; 不同研究员的 SPEC、rounds、align 报告和经验记录互不覆盖
+- **方法隔离**: 同一研究主题可以有多个 `pipeline_method.plugin/method`, 例如 `auto-factor-replicate` 与未来 `auto-factor-*` 并存
+- **成熟度隔离**: research 是探索事实源, 可以失败和分叉; standard 是审计后的稳定产物, 必须 standalone、版本不可变
+- **复用边界**: 跨研究员、跨策略、跨 Web 的复用只引用 standard 包、matrix 或 cache, 不引用他人的 research 内部细节
+- **治理入口**: `auto-scaffold:audit` 查目录 / manifest / catalog 一致性; `plugin-contract-audit` 查 private plugin 契约; `workflow-audit` 查研究流程语义
+- **Web 映射**: factor / strategy 的研究页按 plugin / author / method / artifact 组织监控; 深度代码执行仍走终端 plugin command + skill
 
 ### 三步飞轮自检
 
@@ -148,7 +180,7 @@ plugin 按物理目录分层: `agent/plugins/common/` 放公共平台能力, `ag
 
 **P4 — 模块内闭环, 模块间引用**: 跨模块只通过 standard 包 + matrix 引用, 不串内部细节。
 
-**P5 — research / standard 两层分离 + standalone 铁律**: research 服务 agent 探索, 不达标也无所谓; standard 是不可变成熟产物库, 严格审核才能入。**★ standard factor.py 必须 standalone** — 禁止 `from factor.research...import` / `import factor.research` / 任何对 `factor/research/` 的运行时依赖。standard 在 research 目录不存在时仍必须能独立 import + 运行。违反此条的 standard 包视为无效, 必须用 `quant_core.factor.ast_extractor` 重新拆散。
+**P5 — research / standard 两层分离 + standalone 铁律**: research 服务 agent 探索, 不达标也无所谓, 可承载不同研究员和 private plugin 的方法差异; standard 是不可变成熟产物库, 严格审核才能入。**★ standard factor.py 必须 standalone** — 禁止 `from factor.research...import` / `import factor.research` / 任何对 `factor/research/` 的运行时依赖。standard 在 research 目录不存在时仍必须能独立 import + 运行。违反此条的 standard 包视为无效, 必须用 `quant_core.factor.ast_extractor` 重新拆散。
 
 **P6 — Web 是协作中心, 不替代 IDE/终端**: Web 上收 配置/触发/监控/查看/轻编辑; 深度对话 / 代码深度调试 / 本地 IDE 工作流不上 Web。
 
@@ -201,7 +233,7 @@ plugin 按物理目录分层: `agent/plugins/common/` 放公共平台能力, `ag
 
 ### SPEC 强制对齐 (因子/策略代码专项, 最高优先级)
 
-任何 `factor/research/<name>/` 或 `strategy/research/<name>/` 代码修改前, **无例外**:
+任何 `factor/research/<author>/<factor_name>/` 或 `strategy/research/<author>/<cat>/<strategy_name>/` 代码修改前, **无例外**:
 
 1. **Read SPEC.md 全文** — 每次动代码前重新读
 2. **逐条比对** — 公式、参数值、流程顺序与 SPEC 对照

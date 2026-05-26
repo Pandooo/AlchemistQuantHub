@@ -68,6 +68,7 @@ class ModelUpdatePlan:
     end: str
     inference_policy: str
     retrain_start_year: int | None
+    allow_year_alias: bool
     cache_dir: str
     checkpoint_dir: str
     inferable_ranges: list[ModelInferenceRange] = field(default_factory=list)
@@ -91,6 +92,16 @@ class ModelUpdatePlan:
 
 def _date(value: str) -> date:
     return datetime.fromisoformat(str(value)[:10]).date()
+
+
+def _truthy(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value != 0
+    if isinstance(value, str):
+        return value.strip().lower() in {"1", "true", "yes", "y", "on"}
+    return False
 
 
 def _year_segments(start: str, end: str) -> list[tuple[int, str, str]]:
@@ -219,6 +230,7 @@ def plan_model_update(
     inference_policy = str(policy.get("inference_policy") or "exact_year")
     retrain_raw = policy.get("retrain_start_year")
     retrain_start_year = int(retrain_raw) if retrain_raw not in (None, "") else None
+    allow_year_alias = _truthy(policy.get("allow_year_alias"))
     train_entrypoint = policy.get("train_entrypoint")
     train_entrypoint_str = str(train_entrypoint) if train_entrypoint else None
 
@@ -247,8 +259,17 @@ def plan_model_update(
                 ):
                     candidates = [year for year in available_years if year <= score_year]
                     if candidates:
-                        model_year = max(candidates)
-                else:
+                        candidate_year = max(candidates)
+                        if candidate_year == score_year or allow_year_alias:
+                            model_year = candidate_year
+                        else:
+                            warnings.append(
+                                "model year alias blocked: "
+                                f"{factor_code} {dataset}/{mode} score_year={score_year} "
+                                f"candidate_model_year={candidate_year}; "
+                                "set model_update_policy.allow_year_alias=true to permit fallback"
+                            )
+                if model_year is None:
                     missing = _missing_seeds(
                         cov,
                         dataset=dataset,
@@ -331,6 +352,7 @@ def plan_model_update(
         end=end,
         inference_policy=inference_policy,
         retrain_start_year=retrain_start_year,
+        allow_year_alias=allow_year_alias,
         cache_dir=str(cache_path),
         checkpoint_dir=str(checkpoint_dir),
         inferable_ranges=inferable,

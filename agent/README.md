@@ -17,15 +17,12 @@ agent/
 │   │   ├── auto-web/                Web 图表 / 框架管理
 │   │   └── auto-scaffold/           全局脚手架 + 治理
 │   └── private/
-│       ├── auto-factor/             旧入口兼容 alias
 │       ├── auto-factor-replicate/   因子复现 private plugin
-│       ├── auto-strategy/           策略两层
-│       └── auto-model/              model (因子组合层) 两层 (beta)
+│       └── auto-strategy/           策略两层
 ├── skills/                          skill 源码 (按业务分组)
 │   ├── data/
 │   ├── factor/
 │   ├── strategy/
-│   ├── model/
 │   ├── compute/
 │   ├── web/
 │   ├── scaffold/                    plugin-build / audit / contract-audit / workflow-audit / evolve

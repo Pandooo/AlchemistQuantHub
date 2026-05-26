@@ -1,6 +1,6 @@
 ---
 name: evolve
-description: "治理后处置工具 — 重建派生索引 (catalog/CATALOG/registry 投影) + 孤儿数据归档清理 + 经验沉淀到 .data/experience/scaffold/. 触发词：/auto-scaffold:evolve、索引重建、孤儿清理、治理沉淀"
+description: "治理后处置工具 — 重建派生索引 (catalog/CATALOG/registry 投影) + 孤儿数据归档清理 + 经验沉淀到 .data/experience/auto-scaffold/{user}/entries/. 触发词：/auto-scaffold:evolve、索引重建、孤儿清理、治理沉淀"
 ---
 
 # auto-scaffold:evolve

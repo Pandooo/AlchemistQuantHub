@@ -1,6 +1,6 @@
 ---
 name: evolve
-description: 治理后处置工具 — 重建派生索引 (catalog/CATALOG/registry 投影) + 孤儿数据归档清理 + 经验沉淀到 .data/experience/scaffold/. 触发词：/auto-scaffold:evolve、索引重建、孤儿清理、治理沉淀
+description: 治理后处置工具 — 重建派生索引 (catalog/CATALOG/registry 投影) + 孤儿数据归档清理 + 经验沉淀到 .data/experience/auto-scaffold/{user}/. 触发词：/auto-scaffold:evolve、索引重建、孤儿清理、治理沉淀
 argument-hint: [--action rebuild-index|archive-orphans|distill] [--target factor|strategy|matrix|cache|all]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 # ── 流程编排 ──
@@ -12,7 +12,7 @@ produces:
   - "strategy/standard/catalog.yaml (重建)"
   - ".data/matrix/CATALOG.md (重建)"
   - ".data/archive/orphans/<key>__YYYY-MM-DD/ (孤儿归档)"
-  - ".data/experience/scaffold/<topic>__YYYY-MM-DD.md (治理经验)"
+  - ".data/experience/auto-scaffold/{user}/entries/<topic>__YYYY-MM-DD.md (治理经验)"
 next: null  # 终态
 skip-allowed: true  # 周期巡检无 FAIL 时可跳过
 ---
@@ -31,7 +31,7 @@ skip-allowed: true  # 周期巡检无 FAIL 时可跳过
 |--------|------|---------|
 | **rebuild-index** | 重建派生索引 (P2 — 索引是派生, 出错重建) | audit 暴露 pool/matrix/catalog 漂移 |
 | **archive-orphans** | 孤儿数据归档 (不删除, 移到 `.data/archive/orphans/`) | audit cache/standard 孤儿清单 |
-| **distill** | 把本轮治理动作沉淀为经验 (写 `.data/experience/scaffold/`) | 任意一次治理周期收尾 |
+| **distill** | 把本轮治理动作沉淀为经验 (写 `.data/experience/auto-scaffold/{user}/entries/`) | 任意一次治理周期收尾 |
 
 ### 1.1 入口
 
@@ -57,8 +57,8 @@ skip-allowed: true  # 周期巡检无 FAIL 时可跳过
 
 | 派生索引 | 事实源 | 重建逻辑 |
 |---------|--------|---------|
-| factor research 发现索引 | `factor/research/<user>/<name>/SPEC.md` + `exploration/factor.py` | `FactorRegistry().discover()` 动态发现, 不持久化 `_path_index.yaml` |
-| strategy research 发现索引 | `strategy/research/<user>/<cat>/<name>/SPEC.md` | 目录扫盘动态发现, 不持久化 `_path_index.yaml` |
+| `factor/research/catalog.yaml` | `factor/research/<user>/<name>/manifest.json` + `SPEC.md` + `rounds/r*/_metadata.json` | `auto-factor-replicate/scripts/rebuild_catalog.py` |
+| `strategy/research/catalog.yaml` | `strategy/research/<user>/<cat>/<name>/manifest.json` + `SPEC.md` + `rounds/r*/_metadata.json` | `auto-strategy/scripts/rebuild_catalog.py` |
 | `factor/standard/catalog.yaml` | `factor/standard/<cat>/<name>/v{N}/MANIFEST.json` | walk + 抓 MANIFEST 字段 |
 | `data/pipeline/sources/factor_standard/registry.yaml` | `factor/standard/catalog.yaml` | `rebuild_pipeline_registry.py` 派生管线投影 |
 | `strategy/standard/catalog.yaml` | `strategy/standard/<cat>/<name>/v{N}/MANIFEST.json` | 同上 |
@@ -105,7 +105,7 @@ Step 5: 更新 .data/archive/CATALOG.md (派生索引)
 ### 4.1 目标路径
 
 ```
-.data/experience/scaffold/<topic>__<YYYY-MM-DD>.md
+.data/experience/auto-scaffold/{user}/entries/<topic>__<YYYY-MM-DD>.md
 ```
 
 `<topic>` 由用户提供或从 audit 报告自动推断 (如 `p11-violation-fix` / `cache-orphan-cleanup`).
@@ -159,7 +159,7 @@ Step 5: 更新 .data/archive/CATALOG.md (派生索引)
 - ❌ **直接 `rm -rf` 孤儿** (必须归档到 `.data/archive/orphans/`)
 - ❌ **手工编辑派生索引** (`catalog.yaml` / `registry.yaml` 管线投影 / `CATALOG.md`; 历史 `_path_index.yaml` 不再作为事实源)
 - ❌ **跳过 audit 直接 evolve** (除非是周期巡检模式, 否则需要 audit 报告作为输入)
-- ❌ **distill 写到非 `.data/experience/scaffold/`** (经验池路径强约束)
+- ❌ **distill 写到非 `.data/experience/auto-scaffold/{user}/entries/`** (经验池路径强约束)
 - ❌ **修改 `.data/archive/orphans/` 内容** (归档区不可变, 想恢复就 mv 出来)
 
 ---
@@ -178,4 +178,4 @@ Step 5: 更新 .data/archive/CATALOG.md (派生索引)
 ## §8 上下游
 
 - **上游**: `/auto-scaffold:audit` (主要) / 用户主动巡检 / cron 周期触发 (M3+)
-- **下游**: 终态. 沉淀的经验进入 `.data/experience/scaffold/`, 后续被 `/auto-factor-replicate:experience` 等同类经验沉淀 skill 跨 domain 引用 (P9 共读)
+- **下游**: 终态. 沉淀的经验进入 `.data/experience/auto-scaffold/{user}/entries/`, 后续被 `/auto-factor-replicate:experience` 等同类经验沉淀 skill 跨 pipeline 引用 (P9 共读)

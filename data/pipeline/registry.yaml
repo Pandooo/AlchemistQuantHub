@@ -1845,9 +1845,9 @@ rq_cn_cs_st:
 rq_cn_cs_turnover_1d:
   backend: parquet
   cache_dir: ricequant/cn_cs_turnover_1d
-  date_col: date
+  date_col: tradedate
   asset_col: secu_code
-  unique_key: [secu_code, date]
+  unique_key: [secu_code, tradedate]
   exchange: null
 
 rq_cn_cs_industry:
@@ -1885,9 +1885,9 @@ rq_cn_cs_margin_1d:
 rq_cn_cs_connect_1d:
   backend: parquet
   cache_dir: ricequant/cn_cs_connect_1d
-  date_col: date
+  date_col: trading_date
   asset_col: secu_code
-  unique_key: [secu_code, date]
+  unique_key: [secu_code, trading_date]
   exchange: null
 
 # ── Phase 1b: A股公司行为/一致预期 ──
@@ -1895,9 +1895,9 @@ rq_cn_cs_connect_1d:
 rq_cn_cs_incentive_plan:
   backend: parquet
   cache_dir: ricequant/cn_cs_incentive_plan
-  date_col: date
+  date_col: info_date
   asset_col: secu_code
-  unique_key: [secu_code, date]
+  unique_key: [secu_code, info_date, first_info_date, effective_date, info_type, incentive_mode, shares_num, incentive_price]
   exchange: null
 
 rq_cn_cs_allotment:
@@ -1927,41 +1927,41 @@ rq_cn_cs_private_placement:
 rq_cn_cs_restricted_shares:
   backend: parquet
   cache_dir: ricequant/cn_cs_restricted_shares
-  date_col: date
+  date_col: info_date
   asset_col: secu_code
-  unique_key: [secu_code, date]
+  unique_key: [secu_code, info_date, relieve_date, shareholder_name, reason]
   exchange: null
 
 rq_cn_cs_leader_shares:
   backend: parquet
   cache_dir: ricequant/cn_cs_leader_shares
-  date_col: date
+  date_col: change_date
   asset_col: secu_code
-  unique_key: [secu_code, date]
+  unique_key: [secu_code, change_date, leader_name, position, change_reason, shares_change, current_shares, price_change]
   exchange: null
 
 rq_cn_cs_main_shareholder:
   backend: parquet
   cache_dir: ricequant/cn_cs_main_shareholder
-  date_col: date
+  date_col: info_date
   asset_col: secu_code
-  unique_key: [secu_code, date]
+  unique_key: [secu_code, info_date, end_date, rank, shareholder_name]
   exchange: null
 
 rq_cn_cs_holder_number:
   backend: parquet
   cache_dir: ricequant/cn_cs_holder_number
-  date_col: date
+  date_col: info_date
   asset_col: secu_code
-  unique_key: [secu_code, date]
+  unique_key: [secu_code, info_date, end_date]
   exchange: null
 
 rq_cn_cs_announcement:
   backend: parquet
   cache_dir: ricequant/cn_cs_announcement
-  date_col: date
+  date_col: info_date
   asset_col: secu_code
-  unique_key: [secu_code, date]
+  unique_key: [secu_code, info_date, announcement_link, title, info_type, create_tm]
   exchange: null
 
 rq_cn_cs_staff_count:
@@ -1975,25 +1975,25 @@ rq_cn_cs_staff_count:
 rq_cn_cs_block_trade:
   backend: parquet
   cache_dir: ricequant/cn_cs_block_trade
-  date_col: date
+  date_col: trade_date
   asset_col: secu_code
-  unique_key: [secu_code, date]
+  unique_key: [secu_code, trade_date, buyer, seller, price, volume, total_turnover]
   exchange: null
 
 rq_cn_cs_dividend_info:
   backend: parquet
   cache_dir: ricequant/cn_cs_dividend_info
-  date_col: date
+  date_col: effective_date
   asset_col: secu_code
-  unique_key: [secu_code, date]
+  unique_key: [secu_code, effective_date, sequence_num, dividend_type]
   exchange: null
 
 rq_cn_cs_investor_ra:
   backend: parquet
   cache_dir: ricequant/cn_cs_investor_ra
-  date_col: date
+  date_col: info_date
   asset_col: secu_code
-  unique_key: [secu_code, date]
+  unique_key: [secu_code, info_date, participant, institute, detail]
   exchange: null
 
 rq_cn_cs_capital_flow_1d:
@@ -2161,9 +2161,9 @@ rq_cn_cs_consensus_exceed:
 rq_cn_cs_split:
   backend: parquet
   cache_dir: ricequant/cn_cs_split
-  date_col: date
+  date_col: ex_dividend_date
   asset_col: secu_code
-  unique_key: [secu_code, date]
+  unique_key: [secu_code, ex_dividend_date]
   exchange: null
 
 rq_cn_cs_industry_change:

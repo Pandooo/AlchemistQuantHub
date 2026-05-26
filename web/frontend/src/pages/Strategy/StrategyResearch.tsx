@@ -14,9 +14,12 @@ const { Text } = Typography;
 
 interface ResearchStrategy {
   name: string;
+  research_key: string;
   user: string;
   category: string;
   path: string;
+  plugin: string;
+  method: string;
   has_spec: boolean;
   has_align: boolean;
   has_code: boolean;
@@ -53,7 +56,7 @@ const PHASE_CONFIG: Record<string, { label: string; color: string; icon: React.R
 
 const StrategyResearch: React.FC = () => {
   const [search, setSearch] = useState('');
-  const [selectedName, setSelectedName] = useState<string>('');
+  const [selectedKey, setSelectedKey] = useState<string>('');
   const [detailTab, setDetailTab] = useState('spec');
 
   const { data, isLoading } = useQuery({
@@ -62,16 +65,21 @@ const StrategyResearch: React.FC = () => {
   });
 
   const { data: detailData } = useQuery({
-    queryKey: ['strategy-detail', selectedName],
-    queryFn: () => apiFetch<StrategyDetail>(`/strategy/detail/${selectedName}`),
-    enabled: !!selectedName,
+    queryKey: ['strategy-detail', selectedKey],
+    queryFn: () => apiFetch<StrategyDetail>(`/strategy/detail/${encodeURIComponent(selectedKey)}`),
+    enabled: !!selectedKey,
   });
 
   const items = data?.items || [];
   const filtered = items.filter((s) => {
     if (!search) return true;
     const q = search.toLowerCase();
-    return s.name.includes(q) || (s.strategy_name || '').includes(q) || (s.category || '').includes(q);
+    return s.name.includes(q)
+      || (s.strategy_name || '').includes(q)
+      || (s.category || '').includes(q)
+      || (s.user || '').includes(q)
+      || (s.plugin || '').includes(q)
+      || (s.method || '').includes(q);
   });
 
   const byCategory = filtered.reduce<Record<string, ResearchStrategy[]>>((acc, s) => {
@@ -113,13 +121,14 @@ const StrategyResearch: React.FC = () => {
                 </div>
                 {strategies.map((s) => {
                   const phaseConf = PHASE_CONFIG[s.phase] || PHASE_CONFIG.spec;
+                  const itemKey = s.research_key || s.path || s.name;
                   return (
                     <div
-                      key={s.name}
-                      onClick={() => { setSelectedName(s.name); setDetailTab('spec'); }}
+                      key={itemKey}
+                      onClick={() => { setSelectedKey(itemKey); setDetailTab('spec'); }}
                       style={{
                         padding: '6px 8px', borderRadius: 4, cursor: 'pointer',
-                        background: selectedName === s.name ? 'var(--accent-soft)' : 'transparent',
+                        background: selectedKey === itemKey ? 'var(--accent-soft)' : 'transparent',
                         marginBottom: 1,
                       }}
                     >
@@ -138,6 +147,7 @@ const StrategyResearch: React.FC = () => {
                         <Text type="secondary" style={{ fontSize: 11, fontFamily: 'var(--font-mono)' }}>{s.strategy_code || s.name}</Text>
                         {s.horizon && <Text type="secondary" style={{ fontSize: 11 }}>· {s.horizon}</Text>}
                         <Text type="secondary" style={{ fontSize: 11 }}>· {s.user}</Text>
+                        {s.method && <Text type="secondary" style={{ fontSize: 11 }}>· {s.method}</Text>}
                       </div>
                     </div>
                   );
@@ -150,7 +160,7 @@ const StrategyResearch: React.FC = () => {
 
       {/* 详情区 */}
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minHeight: 0 }}>
-        {!selectedName ? (
+        {!selectedKey ? (
           <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12 }}>
             <AimOutlined style={{ fontSize: 40, color: 'var(--muted)' }} />
             <Text type="secondary">从左侧选择一个研究策略查看详情</Text>
@@ -171,7 +181,7 @@ const StrategyResearch: React.FC = () => {
             </div>
 
             {/* 进度面板 (标题下方, tabs 上方) — antd Steps 替代 auto-strategy:strategy ASCII 表格 */}
-            <ResearchProgress itemName={selectedName} apiPrefix="/strategy" />
+            <ResearchProgress itemName={selectedKey} apiPrefix="/strategy" />
 
             {/* Tab 切换 */}
             <div style={{ padding: '4px 16px 0', borderBottom: '1px solid var(--line)', flexShrink: 0 }}>
@@ -189,7 +199,7 @@ const StrategyResearch: React.FC = () => {
               />
             </div>
             {detailTab === 'rounds' ? (
-              <RoundsViewer itemName={selectedName} apiPrefix="/strategy" />
+              <RoundsViewer itemName={selectedKey} apiPrefix="/strategy" />
             ) : (
               <div style={{ flex: 1, overflow: 'auto', padding: 16, minHeight: 0 }}>
                 {detailTab === 'spec' && (

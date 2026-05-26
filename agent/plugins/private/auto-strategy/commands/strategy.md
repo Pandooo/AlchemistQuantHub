@@ -7,6 +7,8 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 phase: orchestrator
 depends-on: []
 produces:
+  - "strategy/research/<user>/<cat>/<name>/manifest.json (pipeline_method 事实源)"
+  - "strategy/research/catalog.yaml (派生索引)"
   - "本 command 仅编排, 实际产物由下游 skill 产出: SPEC.md → strategy.py → BACKTEST_REPORT.md → [ALIGN_REPORT.md] → strategy/standard/<cat>/<name>/v{N}/"
 next: 条件路由 — spec / construct / backtest / align / standard / experience 之一  # 详见 §3
 skip-allowed: true
@@ -20,6 +22,8 @@ skip-allowed: true
 
 - **输入**: 策略名 / 研报 PDF / 自由意图
 - **输出**: 完整流水线产物 (SPEC.md → strategy.py → BACKTEST_REPORT.md → [ALIGN_REPORT.md] → strategy/standard/<cat>/<name>/v{N}/)
+
+**流程事实源**: `strategy/research/<user>/<cat>/<name>/manifest.json` 记录 `pipeline_method` (哪个 private plugin / 哪套方法驱动)。当前默认是 `auto-strategy`; catalog 只聚合该字段。
 
 ## §2 流水线总览
 
@@ -60,6 +64,7 @@ skip-allowed: true
 | `has_standard` | strategy/standard/<cat>/<name>/latest 存在 |
 | `origin` | SPEC.md `## 来源类型`: research_replication / self_designed / tool_framework |
 | `has_source_report` | SPEC.md 含 `## 来源` (研报标题/作者/地址) |
+| `pipeline_method` | `manifest.json#pipeline_method`: `plugin / method / workflow_kind / entry_command` |
 
 ### 3.2 主线路由 (Phase 1 → Phase 4)
 
@@ -81,7 +86,7 @@ skip-allowed: true
 
 | 旁路由 | 条件 | 下一步 |
 |--------|------|--------|
-| 经验蒸馏 | standard 完成 | [[agent/skills/strategy/experience/SKILL.md\|experience]] — 产物写入 `.data/experience/strategy/{user}/` |
+| 经验蒸馏 | standard 完成 | [[agent/skills/strategy/experience/SKILL.md\|experience]] — 产物写入 `.data/experience/auto-strategy/{user}/` |
 
 ## §4 用户决策点 (AskUserQuestion 触发)
 
@@ -106,6 +111,9 @@ skip-allowed: true
 ## §6 调用方式
 
 ```bash
+# 重建 strategy research manifest + catalog
+.venv/bin/python3 agent/plugins/private/auto-strategy/scripts/rebuild_catalog.py
+
 # 全自动跑流水线 (从入口到 standard)
 /auto-strategy:strategy momentum_hs300
 
@@ -132,9 +140,12 @@ skip-allowed: true
 | skill (旁路由) | [[agent/skills/strategy/experience/SKILL.md\|experience]] | 经验蒸馏 (standard 后强制) |
 | skill (跨插件) | [[agent/skills/data/matrix-build/SKILL.md\|matrix-build]] | 数据缺口补齐 |
 | skill (跨插件) | [[agent/skills/factor/standard/SKILL.md\|factor/standard]] | 上游因子入库 (策略 cache_inputs 引用) |
+| 脚本 | [[agent/plugins/private/auto-strategy/scripts/rebuild_catalog.py\|rebuild_catalog.py]] | research manifest + catalog 派生重建 |
+| 派生产物 | `strategy/research/<user>/<cat>/<name>/manifest.json` | per-research 流水线方法事实源 |
+| 派生产物 | `strategy/research/catalog.yaml` | 全局状态仪表盘 |
 | 派生产物 | `strategy/research/{user}/{cat}/{name}/SPEC.md` | Phase 1 输出 |
 | 派生产物 | `strategy/research/{user}/{cat}/{name}/exploration/strategy.py` | Phase 2 输出 |
 | 派生产物 | `rounds/r{N}/strategies/{STRATEGY_CODE}/` | Phase 3 单策略产物目录 |
 | 派生产物 | `rounds/r{N}/BACKTEST_REPORT.md` + `ALIGN_REPORT.md` | 顶层汇总 |
 | 派生产物 | `strategy/standard/<cat>/<name>/v{N}/` | Phase 4 标准包 |
-| 经验落点 | `.data/experience/strategy/{user}/` | standard 后旁路由写入 |
+| 经验落点 | `.data/experience/auto-strategy/{user}/` | standard 后旁路由写入 |

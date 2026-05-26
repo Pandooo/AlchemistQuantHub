@@ -1,8 +1,8 @@
 """worktree → main 仓库非 git 重要产物迁移工具.
 
 git worktree (.claude/worktrees/<name>/) 是隔离工作副本, 但 .gitignore 排除的
-重要产物 (`.data/` / `factor/research/` / `strategy/research/` / `log/`) 不会随
-git merge 进 main. 本工具按 4 类硬编码 scope 把它们从 worktree 拷贝/移动到 main,
+重要产物 (`.data/` / `factor/research/` / `strategy/research/` / `model/research/` / `logs/`) 不会随
+git merge 进 main. 本工具按默认 scope 把它们从 worktree 拷贝/移动到 main,
 按 mtime 决定覆盖, 永不删除 main 多余文件 (merge-into 语义).
 
 CLI:
@@ -28,7 +28,8 @@ DEFAULT_SCOPES: tuple[str, ...] = (
     ".data",
     "factor/research",
     "strategy/research",
-    "log",
+    "model/research",
+    "logs",
 )
 MTIME_TOL_SEC = 1.0
 _SKIP_NAMES = {"__pycache__", ".DS_Store"}

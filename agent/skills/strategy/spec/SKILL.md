@@ -83,7 +83,7 @@ SPEC.md 是 `strategy.py` 的 **"合约文件"** — 它的每个字段最终落
    - 在 `index.csv` 追加记录 (补全 author/institution/tags 等元数据)
    - 入池完成后将 `doc_id` 透传到 SPEC header 的 `文献ID` 字段
 
-> **literature 与研究阶段解耦**: 文献池只负责"这篇研报是否在研究队列里 (triage/research/discard 三态)", **不**记录"基于该研报的策略目前处于什么研究阶段". research 是否真正发生由 `strategy/research/<name>/` 目录的存在性反映, 不在文献池冗余.
+> **literature 与研究阶段解耦**: 文献池只负责"这篇研报是否在研究队列里 (triage/research/discard 三态)", **不**记录"基于该研报的策略目前处于什么研究阶段". research 是否真正发生由 `strategy/research/<author>/<cat>/<strategy_name>/` 目录的存在性反映, 不在文献池冗余.
 
 ### §1.2 策略族检测 (扫盘动态发现)
 
@@ -113,7 +113,7 @@ for p in glob.glob("strategy/research/*/*/*/SPEC.md") + glob.glob("strategy/stan
 
 确认后在 SPEC header 标注 `> **策略族**: {family_id}`.
 
-> **派生索引维护**: `strategy/standard/catalog.yaml` 由 standard skill 完稿时调用 rebuild 自动维护. research 策略**无独立索引文件**.
+> **派生索引维护**: `strategy/standard/catalog.yaml` 由 standard skill 完稿时调用 rebuild 自动维护. research 策略有 `manifest.json` 记录 `pipeline_method`, `strategy/research/catalog.yaml` 由 `/auto-strategy:strategy` 重建；`_path_index.yaml` 范式已废弃.
 
 ### §1.3 历史经验检索 (不可跳过)
 
@@ -528,7 +528,7 @@ SPEC 初稿完成后, 生成确认摘要之前:
 
 **理由**:
 - 文献池只记录"研报本身在研究队列里的位置" (triage/research/discard 三态)
-- 策略是否真正存在由 `strategy/research/<name>/` 目录的存在性反映
+- 策略是否真正存在由 `strategy/research/<author>/<cat>/<strategy_name>/` 目录的存在性反映
 - 策略的研究阶段 (researching/standardized/paused/abandoned) 由 SPEC.md 头部 (`暂停推进` / `是否废弃`) + `strategy/standard/catalog.yaml` 记录
 
 **SPEC.md `文献ID` 字段的作用**:

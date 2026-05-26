@@ -295,7 +295,7 @@ SPEC.9 中间锚点 列出的 "关键年份累计 / 分年度细分 / 特定调�
 | 路由 | 触发条件 | 说明 |
 |------|---------|------|
 | [[agent/skills/strategy/standard/SKILL.md\|standard]] | §3.1 锚点 within ≥ 80% + 偏差 < 5% + 无重大 SPEC 修订 | 策略达标进入标准化打包 |
-| [[agent/skills/strategy/experience/SKILL.md\|experience]] | §3-§6 命中可复用经验/陷阱 | 落 `.data/experience/strategy/` 教训库 |
+| [[agent/skills/strategy/experience/SKILL.md\|experience]] | §3-§6 命中可复用经验/陷阱 | 落 `.data/experience/auto-strategy/` 教训库 |
 | [[agent/skills/strategy/construct/SKILL.md\|construct]] | §3.1 锚点 below/flag + §3.6 [高] 优先级建议 | 回 construct 修代码/修 SPEC, 创建 r{N+1} |
 
 多路可并行 (e.g. standard + experience 同时落).
@@ -337,4 +337,4 @@ SPEC.9 中间锚点 列出的 "关键年份累计 / 分年度细分 / 特定调�
 | 输出产物 | `rounds/r{N}/ALIGN_REPORT.md` (full) 或 `strategy/research/{user}/{cat}/{name}/ALIGN_REPORT.md` (spec-only) | 本 skill 主输出 (§2 / §8) | — |
 | 输出产物 | `rounds/r{N}/ALIGN_DIFF_{STRATEGY_CODE}.md` | spec_diff.py 中间产物 (§3.1.1) | — |
 
-> 策略路径走目录扫盘动态发现 (`_path_index.yaml` 范式已废弃). §3.2-§3.5 数据/显性/隐含/代码差距 由 agent 综合 Read / Grep / Bash 现场判定, 无独立脚本.
+> 策略路径优先走 `strategy/research/catalog.yaml` 发现, 必要时退化目录扫盘. §3.2-§3.5 数据/显性/隐含/代码差距 由 agent 综合 Read / Grep / Bash 现场判定, 无独立脚本.

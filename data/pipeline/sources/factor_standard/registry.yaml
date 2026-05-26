@@ -396,8 +396,8 @@ factors:
     - mode
     - year
     - seed
-    inference_policy: latest_available_until_retrain_start
-    retrain_start_year: 2025
+    inference_policy: exact_year
+    retrain_start_year: null
     train_entrypoint: train.py
     execution:
       gpu_required: true
@@ -515,8 +515,8 @@ factors:
     - mode
     - year
     - seed
-    inference_policy: latest_available_until_retrain_start
-    retrain_start_year: 2025
+    inference_policy: exact_year
+    retrain_start_year: null
     train_entrypoint: train.py
     execution:
       gpu_required: true
@@ -736,8 +736,8 @@ factors:
     - mode
     - year
     - seed
-    inference_policy: latest_available_until_retrain_start
-    retrain_start_year: 2025
+    inference_policy: exact_year
+    retrain_start_year: null
     train_entrypoint: train.py
     execution:
       gpu_required: true
@@ -957,8 +957,8 @@ factors:
     - mode
     - year
     - seed
-    inference_policy: latest_available_until_retrain_start
-    retrain_start_year: 2025
+    inference_policy: exact_year
+    retrain_start_year: null
     train_entrypoint: train.py
     execution:
       gpu_required: true

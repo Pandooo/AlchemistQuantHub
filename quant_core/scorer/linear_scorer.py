@@ -81,7 +81,7 @@ class LinearScorer:
         *,
         coef_mode: str = "last",
     ) -> pd.DataFrame:
-        """T×N 面板打分, 供 model 域 ModelRunner / 评估卡片复用.
+        """T×N 面板打分, 供因子打分 / 评估卡片复用.
 
         coef_mode:
         - "last": 用 self._last_coef (训练后最新一组 coef) 静态打分

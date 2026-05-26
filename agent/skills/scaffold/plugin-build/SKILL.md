@@ -69,6 +69,19 @@ private plugin 可自由组织中间步骤, 但必须满足:
 | 标准输入 | 输入只能来自 `.data/matrix`, `.data/cache`, 或已有 standard 产物 |
 | 可插拔 | plugin 只单向依赖 `quant_core`; `quant_core` 禁止 import plugin |
 | standard skill | 必须有 `standard` skill, 负责注册 standard、pipeline、cache |
+| 流水线方法 | 每个 research 项目必须写 `manifest.json#pipeline_method`, 并由对应 `research_catalog` 聚合 |
+
+private plugin 的 `pipeline_method` 建议最小结构:
+
+```json
+{
+  "plugin": "auto-factor-replicate",
+  "method": "research_replication",
+  "workflow_kind": "replication",
+  "entry_command": "/auto-factor-replicate:factor",
+  "skills": ["spec", "construct", "backtest", "align", "standard", "experience"]
+}
+```
 
 ## §3 目录模板
 

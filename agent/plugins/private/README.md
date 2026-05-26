@@ -6,15 +6,13 @@
 
 ## 当前插件
 
-- `auto-factor` — 旧入口兼容 alias
 - `auto-factor-replicate` — 因子复现流程
-- `auto-strategy`
-- `auto-model`
+- `auto-strategy` — 策略复现流程 (后续会更名为 `auto-strategy-replicate`)
 
 ## 约束
 
 - `marketplace.json#tier` 必须为 `private`
-- 必须声明 `research_domain`
+- 必须声明 `research_domain` (`factor` / `strategy`)
 - 输入只能来自 `.data/matrix`, `.data/cache`, 或 standard 产物
-- 最终输出必须收敛到 standard factor / strategy / model
-- 必须有 `standard` skill, 兼容 alias 除外
+- 最终输出必须收敛到 standard factor / strategy
+- 必须有 `standard` skill

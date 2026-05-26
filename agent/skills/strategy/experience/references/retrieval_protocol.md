@@ -4,68 +4,22 @@
 
 ---
 
-## 1. Subagent 调用模板
+## 1. Main Agent 检索流程
 
-使用 haiku subagent 执行经验检索，隔离上下文避免主进程膨胀。
+main agent 直接调用 `quant_core.experience.ExperienceRetriever` 执行检索, 经验路径按 pipeline 隔离:
 
-### 调用方式
+```python
+from quant_core.experience import ExperienceRetriever, ExperienceStore
 
-```
-Agent({
-  description: "经验检索",
-  model: "haiku",
-  prompt: `
-    你是经验库检索助手。请从以下经验库中找出与当前策略上下文最相关的经验条目。
-
-    ## 策略上下文
-    - 策略名称: ${strategy_name}
-    - 策略类别: ${category}  (因子/择时/工具)
-    - 资产类型: ${asset_type}
-    - 阶段: ${phase}  (spec/construct/align)
-    - 关注点: ${concern}  (具体问题描述，如"前视偏差检查"、"数据源替换"、"checkpoint 失败: shape mismatch")
-
-    ## 检索流程
-
-    1. 先 Read .experience/${user}/SUMMARY.md，扫描条目索引表的标签和类别列
-    2. 根据策略上下文的关键词匹配，找出可能相关的条目（标签、类别、来源策略的相似性）
-    3. 对命中的候选条目，Read 对应的 entries/{slug}.md 全文，确认相关性
-    4. 如果当前用户经验不足，扩展检索其他用户目录（Read .experience/INDEX.md 获取用户列表）
-    5. 按相关性排序，返回结构化 JSON
-
-    ## 输出格式 (严格 JSON)
-
-    \`\`\`json
-    {
-      "matched": [
-        {
-          "entry_file": "pit_panel_merge_asof",
-          "tag": "PIT面板",
-          "category": "成功经验",
-          "title": "merge_asof 是基本面因子防前视偏差的标准做法",
-          "relevance": "本策略使用财务数据，需要 PIT 对齐",
-          "suggestion": "使用 merge_asof(direction='backward') 构建 PIT 面板"
-        }
-      ],
-      "search_scope": "panyue (89 entries)",
-      "total_scanned": 89
-    }
-    \`\`\`
-
-    如果没有匹配，返回:
-    \`\`\`json
-    {
-      "matched": [],
-      "search_scope": "panyue (89 entries)",
-      "total_scanned": 89
-    }
-    \`\`\`
-
-    注意:
-    - 只返回真正相关的条目，不要为了凑数勉强匹配
-    - relevance 字段说明为什么这条经验对当前策略有用
-    - suggestion 字段给出具体建议动作
-  `
-})
+store = ExperienceStore(pipeline="auto-strategy")
+retriever = ExperienceRetriever(store)
+matches = retriever.retrieve(
+    user=current_user,
+    phase=phase,
+    concern=concern,
+    max_results=5,
+    cross_user=True,
+)
 ```
 
 ### 上下文变量说明
@@ -84,7 +38,7 @@ Agent({
 ## 2. 检索流程
 
 ```
-SUMMARY.md (索引扫描)
+.data/experience/auto-strategy/{user}/SUMMARY.md (索引扫描)
     │
     ├─ 关键词命中 → Read entries/*.md 确认
     │                    │
@@ -114,7 +68,7 @@ SUMMARY.md (索引扫描)
 
 ### Step 1: 审阅
 
-主进程收到 subagent 返回的 JSON 后，**人工审阅** matched 列表:
+main agent 收到检索结果后，**人工审阅** matched 列表:
 - 确认每条经验确实与当前场景相关
 - 过滤掉弱匹配（勉强沾边但实际无指导意义的条目）
 
@@ -134,7 +88,8 @@ SUMMARY.md (索引扫描)
 ```bash
 .venv/bin/python3 agent/skills/strategy/experience/scripts/cite_experience.py \
   --entry "{entry_file}" --tag "{tag}" \
-  --strategy "{current_strategy}" --phase "{phase}" --user "{user}"
+  --strategy "{current_strategy}" --phase "{phase}" --user "{user}" \
+  --pipeline auto-strategy
 ```
 
 ### Step 4: 整合
@@ -160,6 +115,6 @@ SUMMARY.md (索引扫描)
 
 ## 5. 性能考量
 
-- 当前经验库 ~89 条 (~44KB)，haiku subagent 单次检索耗时可忽略
+- 当前经验库可由 `ExperienceStore(pipeline="auto-strategy")` 直接检索
 - 经验库增长到 500+ 条时，考虑引入 SUMMARY.md 的 keywords 索引加速粗筛
-- subagent 隔离保证主进程上下文不会因经验库膨胀而溢出
+- 经验库增长到 500+ 条时，考虑在 `quant_core.experience` 增加关键词索引

@@ -14,7 +14,7 @@ const NAV_ITEMS = [
   { path: '/data', label: '数据' },
   { path: '/factor', label: '因子' },
   { path: '/strategy', label: '策略' },
-  { path: '/alpha', label: 'Alpha' },
+  { path: '/research', label: '研究方法' },
   { path: '/management', label: '管理' },
 ];
 

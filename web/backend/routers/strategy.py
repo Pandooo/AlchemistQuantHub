@@ -107,8 +107,16 @@ def _scan_research_strategies() -> list[dict]:
                 spec_path = strat_dir / "SPEC.md"
                 align_path = strat_dir / "ALIGN_REPORT.md"
                 strategy_py = strat_dir / "exploration" / "strategy.py"
+                manifest_path = strat_dir / "manifest.json"
 
                 spec_info = _parse_spec_header(spec_path)
+                pipeline_method: dict = {}
+                if manifest_path.exists():
+                    try:
+                        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                        pipeline_method = manifest.get("pipeline_method") or {}
+                    except Exception:  # noqa: BLE001
+                        pipeline_method = {}
 
                 rounds_dir = strat_dir / "rounds"
                 rounds = []
@@ -131,12 +139,17 @@ def _scan_research_strategies() -> list[dict]:
                 if align_path.exists():
                     phase = "align"
 
+                rel_path = str(strat_dir.relative_to(PROJECT_ROOT))
                 merged = {**spec_info}
                 merged.update({
                     "name": name,
+                    "research_key": rel_path.replace("/", "::"),
                     "user": user,
                     "category": category or spec_info.get("category", ""),
-                    "path": str(strat_dir.relative_to(PROJECT_ROOT)),
+                    "path": rel_path,
+                    "pipeline_method": pipeline_method,
+                    "plugin": pipeline_method.get("plugin", ""),
+                    "method": pipeline_method.get("method", ""),
                     "has_spec": spec_path.exists(),
                     "has_align": align_path.exists(),
                     "has_code": strategy_py.exists(),
@@ -147,6 +160,22 @@ def _scan_research_strategies() -> list[dict]:
                 items.append(merged)
 
     return items
+
+
+def _find_research_strategy(strategy_key: str) -> dict | None:
+    """按稳定 research_key / path / legacy name 定位 research 策略."""
+    normalized_path = strategy_key.replace("::", "/")
+    items = _scan_research_strategies()
+    return next(
+        (
+            s for s in items
+            if s.get("research_key") == strategy_key
+            or s.get("path") == normalized_path
+            or s.get("path") == strategy_key
+            or s.get("name") == strategy_key
+        ),
+        None,
+    )
 
 
 def _scan_cache() -> list[dict]:
@@ -201,8 +230,7 @@ async def research():
 @router.get("/detail/{strategy_name}")
 async def detail(strategy_name: str):
     """Return strategy detail: SPEC content + code if available."""
-    research_items = _scan_research_strategies()
-    match = next((s for s in research_items if s["name"] == strategy_name), None)
+    match = _find_research_strategy(strategy_name)
 
     if not match:
         standard = _parse_catalog()
@@ -255,8 +283,7 @@ async def detail(strategy_name: str):
 @router.get("/research-rounds/{strategy_name}")
 async def research_rounds(strategy_name: str):
     """List rounds for a research strategy with directory tree."""
-    items = _scan_research_strategies()
-    match = next((s for s in items if s["name"] == strategy_name), None)
+    match = _find_research_strategy(strategy_name)
     if not match:
         return {"error": "not found", "rounds": []}
 
@@ -277,8 +304,7 @@ async def research_rounds(strategy_name: str):
 @router.get("/research-file/{strategy_name}")
 async def research_file(strategy_name: str, path: str = ""):
     """Read a file from a research strategy's directory."""
-    items = _scan_research_strategies()
-    match = next((s for s in items if s["name"] == strategy_name), None)
+    match = _find_research_strategy(strategy_name)
     if not match or not path:
         return {"error": "not found"}
 
@@ -346,8 +372,7 @@ def _read_file_preview(file_path: Path, rel_path: str) -> dict:
 
 
 def _resolve_research_strategy_file(strategy_name: str, path: str) -> Path:
-    items = _scan_research_strategies()
-    match = next((s for s in items if s["name"] == strategy_name), None)
+    match = _find_research_strategy(strategy_name)
     if not match or not path:
         raise HTTPException(status_code=404, detail="not found")
     base = (PROJECT_ROOT / match["path"]).resolve()
@@ -390,7 +415,7 @@ PROGRESS_PHASES = [
 
 
 def _load_research_catalog() -> dict[str, dict]:
-    """读取 strategy/research/catalog.yaml, 返回 strategy_code → entry 映射 (大写键)."""
+    """读取 strategy/research/catalog.yaml, 返回 strategy_code/path/research_key → entry 映射."""
     if not RESEARCH_CATALOG_PATH.exists():
         return {}
     import yaml
@@ -403,6 +428,10 @@ def _load_research_catalog() -> dict[str, dict]:
         sc = str(entry.get("strategy_code", "")).upper()
         if sc:
             out[sc] = entry
+        path = str(entry.get("path", "")).rstrip("/")
+        if path:
+            out[path] = entry
+            out[path.replace("/", "::")] = entry
     return out
 
 
@@ -455,8 +484,7 @@ async def research_progress(strategy_name: str):
 
     数据源优先级: strategy/research/catalog.yaml → _scan_research_strategies + rounds 派生.
     """
-    items = _scan_research_strategies()
-    match = next((s for s in items if s["name"] == strategy_name), None)
+    match = _find_research_strategy(strategy_name)
     if not match:
         raise HTTPException(status_code=404, detail=f"research strategy not found: {strategy_name}")
 
@@ -465,7 +493,11 @@ async def research_progress(strategy_name: str):
     round_count, latest_round, align_kind = _rounds_summary(strat_dir)
 
     cat = _load_research_catalog()
-    catalog_entry = cat.get(strategy_code)
+    catalog_entry = (
+        cat.get(str(match.get("path", "")).rstrip("/"))
+        or cat.get(str(match.get("research_key", "")))
+        or cat.get(strategy_code)
+    )
 
     if catalog_entry:
         phases = dict(catalog_entry.get("phases") or {})
@@ -476,7 +508,8 @@ async def research_progress(strategy_name: str):
             phases["backtest"] = "completed"
         scan_latest_str = f"r{latest_round}" if latest_round else ""
         return {
-            "strategy_name": strategy_name,
+            "strategy_name": match["name"],
+            "research_key": match.get("research_key", ""),
             "strategy_code": catalog_entry.get("strategy_code", strategy_code),
             "source": "catalog",
             "phases": phases,
@@ -494,7 +527,8 @@ async def research_progress(strategy_name: str):
 
     phases = _derive_progress_from_scan(match, round_count, align_kind)
     return {
-        "strategy_name": strategy_name,
+        "strategy_name": match["name"],
+        "research_key": match.get("research_key", ""),
         "strategy_code": strategy_code,
         "source": "scan",
         "phases": phases,
@@ -752,11 +786,15 @@ async def strategy_research_dispatch(body: StrategyDispatchRequest):
         + body.prompt
     )
 
+    # 流式 NDJSON 输出: claude 把每条 message/tool 调用立刻写到 session.log,
+    # 否则默认 text 模式只在结束时一次性写, 运行中看不到任何进度.
     cmd = [
         CLAUDE_CLI,
         "--model", body.model,
         "--session-id", session_id,
         "--permission-mode", "acceptEdits",
+        "--output-format", "stream-json",
+        "--verbose",
         "-p", full_prompt,
     ]
     try:

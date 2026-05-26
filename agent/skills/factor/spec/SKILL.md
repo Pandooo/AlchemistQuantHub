@@ -68,7 +68,7 @@ SPEC 创建前确认因子作者用户，据此确定目录位置：
    - 在 `index.csv` 追加记录（补全 author/institution/tags 等元数据）
    - 入池完成后将 `doc_id` 透传到 SPEC header 的 `文献ID` 字段
 
-> **literature 与研究阶段解耦**: 文献池只负责"这篇研报是否在研究队列里 (triage/research/discard 三态)", **不**记录"基于该研报的因子目前处于什么研究阶段 (researching/archived/paused 等)"。research 是否真正发生由 `factor/research/<name>/` 目录的存在性反映, 不在文献池冗余。
+> **literature 与研究阶段解耦**: 文献池只负责"这篇研报是否在研究队列里 (triage/research/discard 三态)", **不**记录"基于该研报的因子目前处于什么研究阶段 (researching/archived/paused 等)"。research 是否真正发生由 `factor/research/<author>/<factor_name>/` 目录的存在性反映, 不在文献池冗余。
 
 **历史依赖报告闭包（研报复现必须）**:
 
@@ -105,7 +105,7 @@ existing = reg.list_factors()  # 返 [FactorEntry(factor_code, factor_name, cate
 
 确认后在 SPEC header 标注 `> **因子族**: {family_id}`。
 
-> **派生索引维护**: `factor/standard/catalog.yaml` 由 `FactorRegistry.rebuild_catalog()` 自动维护 (在 standard skill 完稿时调用). research 因子**无独立索引文件** — `_path_index.yaml` 范式已废弃, 走 `FactorRegistry.discover()` 动态扫盘.
+> **派生索引维护**: `factor/standard/catalog.yaml` 由 `FactorRegistry.rebuild_catalog()` 自动维护 (在 standard skill 完稿时调用). research 因子有 `manifest.json` 记录 `pipeline_method`, `factor/research/catalog.yaml` 由 `/auto-factor-replicate:factor` 重建；`_path_index.yaml` 范式已废弃, 路径定位仍可走 `FactorRegistry.discover()` 动态扫盘.
 
 ### §1.3 框架选择 — 不可跳过
 

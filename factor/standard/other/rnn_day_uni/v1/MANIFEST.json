@@ -1,6 +1,6 @@
 {
   "factor_code": "RNN_DAY_UNI",
-  "factor_name": "rnn_day_uni",
+  "factor_name": "RNN日线一元",
   "category": "other",
   "style": "other",
   "version": "v1",
@@ -138,8 +138,8 @@
       "year",
       "seed"
     ],
-    "inference_policy": "latest_available_until_retrain_start",
-    "retrain_start_year": 2025,
+    "inference_policy": "exact_year",
+    "retrain_start_year": null,
     "train_entrypoint": "train.py",
     "execution": {
       "gpu_required": true,

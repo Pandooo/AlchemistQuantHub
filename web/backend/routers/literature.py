@@ -724,11 +724,15 @@ async def research_dispatch(body: DispatchRequest):
     log_file = worktree_path / ".claude-session.log"
     log_fh = open(log_file, "w", encoding="utf-8")  # 句柄交由子进程持有 (start_new_session 后自然脱离)
 
+    # 流式 NDJSON 输出: claude 把每条 message/tool 调用立刻写到 session.log,
+    # 否则默认 text 模式只在结束时一次性写, 运行中看不到任何进度.
     cmd = [
         CLAUDE_CLI,
         "--model", body.model,
         "--session-id", session_id,
         "--permission-mode", "acceptEdits",
+        "--output-format", "stream-json",
+        "--verbose",
         "-p", body.prompt,
     ]
     try:

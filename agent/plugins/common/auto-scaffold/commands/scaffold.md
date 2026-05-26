@@ -70,9 +70,9 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 
 | 入口 | 用途 | 落地 |
 |---|---|---|
-| `/auto-scaffold:evolve rebuild-index --target all` | 重建所有派生索引 | `_path_index.yaml` / `catalog.yaml` / `CATALOG.md` |
+| `/auto-scaffold:evolve rebuild-index --target all` | 重建所有派生索引 | research/standard `catalog.yaml` / matrix `CATALOG.md` |
 | `/auto-scaffold:evolve archive-orphans --target cache` | 孤儿归档 | `.data/archive/orphans/` |
-| `/auto-scaffold:evolve distill --topic <t>` | 经验沉淀 | `.data/experience/scaffold/<t>__YYYY-MM-DD.md` |
+| `/auto-scaffold:evolve distill --topic <t>` | 经验沉淀 | `.data/experience/auto-scaffold/{user}/entries/<t>__YYYY-MM-DD.md` |
 
 ## 三步飞轮 (P7) — 完整链路
 
@@ -93,7 +93,7 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 [backward]
   9.  /auto-scaffold:evolve rebuild-index (派生漂移)
   10. /auto-scaffold:evolve archive-orphans (孤儿归档)
-  11. /auto-scaffold:evolve distill (经验沉淀, 写 .data/experience/scaffold/)
+  11. /auto-scaffold:evolve distill (经验沉淀, 写 .data/experience/auto-scaffold/{user}/entries/)
 ```
 
 ## subcommand 别名 (常用)

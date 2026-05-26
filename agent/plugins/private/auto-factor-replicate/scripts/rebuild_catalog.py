@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """rebuild_catalog.py — 重建 factor/research/catalog.yaml
 
-派生原则 (P2): catalog.yaml = factor/research/*/SPEC.md (header) + rounds/r*/_metadata.json 派生
+派生原则 (P2): catalog.yaml = factor/research/*/manifest.json + SPEC.md (header) + rounds/r*/_metadata.json 派生
 
 不再人工维护. 各 skill 完成自身阶段后调用本脚本重建.
 
 扫描规则:
 - 因子根目录: 任何含 SPEC.md 的子目录 (factor/research/<user>/<name>/)
+- manifest: factor/research/<user>/<name>/manifest.json, 缺失时补默认 pipeline_method
 - header 字段: factor_code / factor_name / author / version / category / market / frequency / source / 文献ID
 - rounds: 扫 rounds/r*/_metadata.json, 取 phases / factor_codes / suspect / align_summary
 - latest_round: max(r{N})
@@ -28,6 +29,15 @@ from pathlib import Path
 SPEC_HEADER_FIELDS = [
     "factor_code", "factor_name", "author", "version", "category", "market", "frequency",
 ]
+DEFAULT_PIPELINE_PLUGIN = "auto-factor-replicate"
+DEFAULT_PIPELINE_WORKFLOW_KIND = "replication"
+DEFAULT_PIPELINE_COMMAND = "/auto-factor-replicate:factor"
+DEFAULT_PIPELINE_SKILLS = ["spec", "construct", "backtest", "align", "standard", "experience"]
+
+
+class NoAliasDumper(yaml.SafeDumper):
+    def ignore_aliases(self, data):  # noqa: ANN001
+        return True
 
 
 def parse_spec_header(spec_md: Path) -> dict:
@@ -43,6 +53,10 @@ def parse_spec_header(spec_md: Path) -> dict:
     m = re.search(r"文献\s*ID\s*[:：]\s*([A-Za-z0-9_]+)", text)
     if m:
         out["doc_id"] = m.group(1)
+    # 来源类型 / origin
+    m = re.search(r">\s*-\s*\*\*来源类型\*\*\s*:\s*`?([^`\n]+?)`?\s*$", text, re.MULTILINE)
+    if m:
+        out["origin"] = m.group(1).strip()
     # source report — 优先 header 的 `来源报告` 字段, 次选 §0 报告标题
     m = re.search(r">\s*-\s*\*\*来源报告\*\*\s*:\s*`?([^`\n]+?)`?\s*$", text, re.MULTILINE)
     if m:
@@ -56,6 +70,63 @@ def parse_spec_header(spec_md: Path) -> dict:
     if m:
         out["architecture"] = m.group(1)
     return out
+
+
+def _load_manifest(path: Path) -> dict:
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _write_manifest_if_changed(path: Path, payload: dict) -> None:
+    text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+    if path.exists() and path.read_text(encoding="utf-8") == text:
+        return
+    path.write_text(text, encoding="utf-8")
+
+
+def default_pipeline_method(origin: str | None = None) -> dict:
+    return {
+        "plugin": DEFAULT_PIPELINE_PLUGIN,
+        "method": origin or "research_replication",
+        "workflow_kind": DEFAULT_PIPELINE_WORKFLOW_KIND,
+        "entry_command": DEFAULT_PIPELINE_COMMAND,
+        "skills": DEFAULT_PIPELINE_SKILLS,
+    }
+
+
+def ensure_research_manifest(factor_dir: Path, user: str, header: dict) -> dict:
+    """创建/刷新 per-factor research manifest, 但不覆盖已有 pipeline_method 决策。"""
+    path = factor_dir / "manifest.json"
+    existing = _load_manifest(path)
+    pipeline_method = {
+        **default_pipeline_method(header.get("origin")),
+        **(existing.get("pipeline_method") or {}),
+    }
+    payload = {
+        **existing,
+        "schema_version": existing.get("schema_version", "research_manifest.v1"),
+        "domain": "factor",
+        "author": existing.get("author", user),
+        "name": existing.get("name", factor_dir.name),
+        "factor_code": header.get("factor_code", existing.get("factor_code", factor_dir.name)),
+        "factor_name": header.get("factor_name", existing.get("factor_name", factor_dir.name)),
+        "path": str(factor_dir),
+        "spec_path": str(factor_dir / "SPEC.md"),
+        "pipeline_method": pipeline_method,
+    }
+    if header.get("origin"):
+        payload["origin"] = header["origin"]
+    if header.get("source_report_title"):
+        payload["source_report"] = header["source_report_title"]
+    if header.get("doc_id"):
+        payload["doc_id"] = header["doc_id"]
+    _write_manifest_if_changed(path, payload)
+    return payload
 
 
 def scan_rounds(factor_dir: Path) -> list[dict]:
@@ -115,6 +186,7 @@ def scan_factor_dir(factor_dir: Path, user: str) -> dict | None:
     if not spec.exists():
         return None
     header = parse_spec_header(spec)
+    manifest = ensure_research_manifest(factor_dir, user, header)
     rounds = scan_rounds(factor_dir)
     latest_round = rounds[-1]["round"] if rounds else None
     factor_code = header.get("factor_code", factor_dir.name)
@@ -131,8 +203,8 @@ def scan_factor_dir(factor_dir: Path, user: str) -> dict | None:
     std_dir = Path("factor/standard") / cat / factor_dir.name
     if std_dir.exists() and any(d.is_dir() and d.name.startswith("v") for d in std_dir.iterdir()):
         phases["standardize"] = "completed"
-    # experience: 看 .data/experience/factor/<user>/factors/<name>_v*.md
-    exp_dir = Path(".data/experience/factor") / user / "factors"
+    # experience: 看 .data/experience/auto-factor-replicate/<user>/factors/<name>_v*.md
+    exp_dir = Path(".data/experience/auto-factor-replicate") / user / "factors"
     if exp_dir.exists() and any(p.name.startswith(f"{factor_dir.name}_v") for p in exp_dir.iterdir()):
         phases["experience"] = "completed"
 
@@ -144,6 +216,9 @@ def scan_factor_dir(factor_dir: Path, user: str) -> dict | None:
         "source_report": header.get("source_report_title") or "(待解析)",
         "doc_id": header.get("doc_id"),
         "architecture": header.get("architecture", "single_stage"),
+        "origin": header.get("origin") or manifest.get("origin") or "research_replication",
+        "manifest_path": str(factor_dir / "manifest.json"),
+        "pipeline_method": manifest.get("pipeline_method") or default_pipeline_method(header.get("origin")),
         "factor_classes_declared": len(rounds[-1]["factor_codes"]) if rounds and rounds[-1]["factor_codes"] else None,
         "phases": phases,
         "latest_round": latest_round,
@@ -181,7 +256,7 @@ def rebuild(research_root: Path, out_path: Path, only_user: str | None = None) -
             if entry:
                 factors.append(entry)
     out = {
-        "_header": "派生索引, 由 agent/plugins/private/auto-factor-replicate/scripts/rebuild_catalog.py 重建; 不手改; 编辑 SPEC.md header 或 rounds/r*/_metadata.json",
+        "_header": "派生索引, 由 agent/plugins/private/auto-factor-replicate/scripts/rebuild_catalog.py 重建; 不手改; 编辑 SPEC.md header / manifest.json / rounds/r*/_metadata.json",
         "generated_at": datetime.datetime.now().isoformat(timespec="seconds"),
         "factors": factors,
     }
@@ -190,7 +265,14 @@ def rebuild(research_root: Path, out_path: Path, only_user: str | None = None) -
         # 自定义注释 header (yaml.dump 不直接支持顶层注释)
         f.write(f"# {out['_header']}\n")
         f.write(f"# generated_at: {out['generated_at']}\n")
-        yaml.dump({"factors": factors}, f, allow_unicode=True, sort_keys=False, default_flow_style=False)
+        yaml.dump(
+            {"factors": factors},
+            f,
+            Dumper=NoAliasDumper,
+            allow_unicode=True,
+            sort_keys=False,
+            default_flow_style=False,
+        )
     print(f"✅ catalog rebuilt: {out_path} (n_factors={len(factors)})")
     return 0
 

@@ -89,22 +89,6 @@
       }
     },
     {
-      "name": "auto-factor",
-      "source": "./agent/plugins/private/auto-factor",
-      "description": "兼容别名 — auto-factor 已迁移为 auto-factor-replicate. 旧入口完整镜像 factor skills, 新能力与事实源只在 auto-factor-replicate 维护.",
-      "version": "2.6.0",
-      "tier": "private",
-      "alias_for": "auto-factor-replicate",
-      "research_domain": "factor",
-      "workflow_kind": "compat_alias",
-      "web_monitor": {
-        "domain": "factor",
-        "menu": "研究插件",
-        "route_id": "factor.plugin.auto-factor",
-        "status": "alias"
-      }
-    },
-    {
       "name": "auto-factor-replicate",
       "source": "./agent/plugins/private/auto-factor-replicate",
       "description": "因子复现私域插件 — 6 skill (spec/construct/backtest/align/standard/experience) + 2 subagent (auto-data-ops/quant-spec-auditor). 研究过程开放, 最终只落标准 factor 产物.",
@@ -116,21 +100,6 @@
         "domain": "factor",
         "menu": "研究插件",
         "route_id": "factor.plugin.auto-factor-replicate",
-        "status": "registered"
-      }
-    },
-    {
-      "name": "auto-model",
-      "source": "./agent/plugins/private/auto-model",
-      "description": "model (因子组合层) 端到端流程编排 — 7 skill (spec/construct/train/evaluate/align/standard/experience). beta 试验产品, 接口未稳定不承诺向回兼容.",
-      "version": "0.1.0a0",
-      "tier": "private",
-      "research_domain": "model",
-      "workflow_kind": "factor_combo",
-      "web_monitor": {
-        "domain": "model",
-        "menu": "研究插件",
-        "route_id": "model.plugin.auto-model",
         "status": "registered"
       }
     },

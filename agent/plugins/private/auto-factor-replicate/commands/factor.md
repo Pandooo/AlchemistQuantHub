@@ -7,6 +7,7 @@ allowed-tools: [Read, Glob, Grep, Bash, AskUserQuestion]
 phase: orchestrator
 depends-on: []
 produces:
+  - "factor/research/<user>/<name>/manifest.json (pipeline_method 事实源)"
   - "factor/research/catalog.yaml (本 command 唯一维护的派生索引)"
 next: 条件路由 — spec / construct / backtest / align / standard / experience 之一  # 详见 §4.3
 skip-allowed: true  # 无新输入时本 command 仅做状态扫描
@@ -65,6 +66,8 @@ spec (Phase 1) ←── 经验前视检索 (§0.5, 读 .data/experience/)
 
 ## §3 状态仪表盘 (catalog.yaml)
 
+**流程事实源**: `factor/research/<user>/<name>/manifest.json` — 每个研究项目一份, 记录 `pipeline_method` (哪个 private plugin / 哪套方法驱动)。当前默认是 `auto-factor-replicate / research_replication`; 未来 `auto-factor-*` plugin 可写入自己的方法。
+
 **仪表盘文件**: `factor/research/catalog.yaml` — 派生索引，由本 command **唯一维护**，各 skill (spec/construct/...) 不直接写入，完成自身阶段后由本 command 重建。
 
 **重建脚本** (P2 派生原则，优先调脚本，不手维护):
@@ -73,7 +76,7 @@ spec (Phase 1) ←── 经验前视检索 (§0.5, 读 .data/experience/)
 .venv/bin/python3 agent/plugins/private/auto-factor-replicate/scripts/rebuild_catalog.py
 ```
 
-脚本扫 `factor/research/*/SPEC.md` (header) + `rounds/r*/_metadata.json` 派生 catalog。主 agent 仅在以下情况手工 Edit：
+脚本扫 `manifest.json` + `factor/research/*/SPEC.md` (header) + `rounds/r*/_metadata.json` 派生 catalog；manifest 缺失时会补默认 `pipeline_method`。主 agent 仅在以下情况手工 Edit：
 
 - 需要在 `data_readiness` / `known_gaps` / `spec_v0X_resolved` 等**派生外的人工注解字段**追加业务上下文
 - 派生失效时 (e.g. _metadata.json 缺字段)，用 Edit 临时补丁后修复 _metadata 再 rebuild
@@ -87,6 +90,12 @@ factors:
   - factor_code: EXAMPLE_FACTOR
     user: panyue
     path: factor/research/panyue/example_factor/
+    manifest_path: factor/research/panyue/example_factor/manifest.json
+    pipeline_method:
+      plugin: auto-factor-replicate
+      method: research_replication
+      workflow_kind: replication
+      entry_command: /auto-factor-replicate:factor
     spec_version: v1.5
     phases:
       spec: ✅ completed (2026-05-10)
@@ -103,7 +112,7 @@ factors:
 
 **状态枚举**: ⏳ pending / 🔄 in_progress / ✅ completed / ⚠️ partial / ❌ failed / ⏭ skipped
 
-> **禁止**: 任何 skill 创建独立 `PIPELINE_PLAN.md / progress.md / status.md`。全局进度只看 `factor/research/catalog.yaml`；跨 round 进度由 `rounds/r{N}/_metadata.json` 各自维护 (round 级)。
+> **禁止**: 任何 skill 创建独立 `PIPELINE_PLAN.md / progress.md / status.md`。全局进度只看 `factor/research/catalog.yaml`；流程方法只看 `manifest.json#pipeline_method`；跨 round 进度由 `rounds/r{N}/_metadata.json` 各自维护 (round 级)。
 
 ## §4 执行步骤
 
@@ -123,7 +132,7 @@ factors:
 | Phase 3 (backtest) | `rounds/r*/factors/{FACTOR_CODE}/factor_quick_check.json` 存在 | FactorRunner，每个 Factor 类一目录 |
 | Phase 3 顶层 | `rounds/r*/BACKTEST_REPORT.md` 存在 | 因子核心结果汇总 |
 | Phase 4 (标准化) | `factor/standard/{cat}/{name}/v*/` 下有版本目录 | |
-| 经验 | `.data/experience/{user}/factors/{name}_{version}.md` 存在 | 旁路由 |
+| 经验 | `.data/experience/auto-factor-replicate/{user}/factors/{name}_{version}.md` 存在 | 旁路由 |
 
 **目标因子上下文属性**:
 
@@ -135,6 +144,7 @@ factors:
 | `latest_round_phases` | 读取最新轮次 `_metadata.json` 中的 phases |
 | `backtest_gap_exists` | 最新 BACKTEST_REPORT.md 中指标与 SPEC 预期是否有显著偏差 |
 | `origin` | SPEC.md 的 `## 来源类型` 字段：`research_replication` 或 `matrix_derived` |
+| `pipeline_method` | `manifest.json#pipeline_method`: `plugin / method / workflow_kind / entry_command` |
 
 > **路径查找**: 始终通过 `FactorRegistry().discover()` 动态扫盘获取 `FactorEntry.path` → research 因子定位到 `factor/research/{user}/{name}/exploration/factor.py`，standard 因子定位到 `factor/standard/{cat}/{name}/v{N}/factor.py`。`_path_index.yaml` 范式已废弃。
 
@@ -200,7 +210,7 @@ standard 节点会校验: 若 research 私有脚本仍含 raw→matrix 实逻辑
 
 | 旁路由 | 条件 | 下一步 |
 |--------|------|--------|
-| 经验蒸馏 | standard 完成 | [[agent/skills/factor/experience/SKILL.md\|experience]] — 产物写入 `.data/experience/{user}/factors/` + `entries/` |
+| 经验蒸馏 | standard 完成 | [[agent/skills/factor/experience/SKILL.md\|experience]] — 产物写入 `.data/experience/auto-factor-replicate/{user}/factors/` + `entries/` |
 
 经验蒸馏完成后，流程结束。
 
@@ -249,6 +259,7 @@ standard 节点会校验: 若 research 私有脚本仍含 raw→matrix 实逻辑
 | 跨插件 skill | [[agent/skills/data/matrix-build/SKILL.md\|matrix-build]] (auto-data) | 数据缺口补齐 (§3.3) |
 | reference | [[agent/skills/factor/align/references/iteration_principles.md\|iteration_principles.md]] | r2+ 迭代核心理念 (align full 后必读) |
 | reference | [[agent/skills/factor/experience/references/retrieval_protocol.md\|retrieval_protocol.md]] | 经验读写闭环协议 |
+| 派生产物 | `factor/research/<user>/<name>/manifest.json` | per-research 流水线方法事实源 |
 | 派生产物 | `factor/research/catalog.yaml` | 全局状态仪表盘 (本 command 维护) |
 | 派生产物 | `rounds/r{N}/_metadata.json` | round 级阶段进度 |
-| 经验落点 | `.data/experience/{user}/factors/` | standard 后旁路由写入 |
+| 经验落点 | `.data/experience/auto-factor-replicate/{user}/factors/` | standard 后旁路由写入 |

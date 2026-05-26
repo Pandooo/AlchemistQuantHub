@@ -58,7 +58,7 @@ data_env:
 
 ### §2.1 通用前置 (双路径都需)
 
-- ✅ 通过目录扫盘能发现 `strategy/research/{user}/{category}/{name}/SPEC.md`
+- ✅ `strategy/research/catalog.yaml` 能反查到 `strategy/research/{user}/{category}/{name}/SPEC.md`, 且对应 `manifest.json#pipeline_method` 完整
 - ✅ `strategy.py` 实现了 `quant_core.strategy.strategy_base.StrategyBase` 子类 + 完整 RQAlphaPlus 生命周期 (`init` / `before_trading` / `handle_bar` / `after_trading`)
 - ✅ `matrix_inputs` + `cache_inputs` 数据就绪 (主 agent 调 `MatrixCatalog.get_by_field()` 自检 PASS; 大批量需求可委派 auto-data-ops 做 read-only 盘点)
 - ✅ `rounds/r{N}/CONSTRUCT_LOG.md` 存在 + 总体 PASS (CP1-3 全 PASS)
@@ -403,7 +403,7 @@ strategies:
 ```
 策略标准化完成. v{N} 已落 strategy/standard/<cat>/<name>/.
 
-经验沉淀 — 把本次研究/标准化的成功/失败/理论经验写入 .data/experience/strategy/{user}/
+经验沉淀 — 把本次研究/标准化的成功/失败/理论经验写入 .data/experience/auto-strategy/{user}/
 → /auto-strategy:experience
 
 是否执行?

@@ -32,11 +32,11 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[5]
 SCRIPTS_DIR = Path(__file__).parent
-STRATEGIES_INDEX = ROOT / "strategy" / "research" / "_path_index.yaml"
+STRATEGIES_CATALOG = ROOT / "strategy" / "research" / "catalog.yaml"
 STANDARD_ROOT = ROOT / "strategy" / "standard"
 
 REQUIRED_TAG_KEYS = ("category", "style", "horizon", "capacity", "freshness", "origin")
-VALID_CATEGORIES = ("value", "profit", "momentum", "liquidity", "growth", "other")
+VALID_CATEGORIES = ("active", "rotation", "enhancement", "timing", "arbitrage", "other")
 
 
 def sha256_of(path: Path) -> str:
@@ -52,14 +52,41 @@ def alloc_version(category: str, name: str) -> int:
 
 
 def find_research_strategy(strategy_name: str) -> Path:
-    """从 _path_index.yaml 找 strategy/research 路径."""
-    if not STRATEGIES_INDEX.exists():
-        raise FileNotFoundError(f"研究索引不存在: {STRATEGIES_INDEX}")
-    idx = yaml.safe_load(STRATEGIES_INDEX.read_text(encoding="utf-8")) or {}
-    entries = idx.get("strategies", idx.get("factors", {}))
-    if strategy_name not in entries:
-        raise KeyError(f"研究索引中无 {strategy_name}, 可选: {list(entries.keys())}")
-    return ROOT / entries[strategy_name]["path"]
+    """从 strategy/research/catalog.yaml 找 strategy/research 路径; 缺索引时退化扫盘."""
+    candidates: list[Path] = []
+    if STRATEGIES_CATALOG.exists():
+        idx = yaml.safe_load(STRATEGIES_CATALOG.read_text(encoding="utf-8")) or {}
+        entries = idx.get("strategies") or []
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            path = str(entry.get("path") or "")
+            code = str(entry.get("strategy_code") or "")
+            name = Path(path).name if path else ""
+            if strategy_name in {name, code, code.lower()}:
+                candidates.append(ROOT / path)
+    else:
+        subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "agent/plugins/private/auto-strategy/scripts/rebuild_catalog.py"),
+            ],
+            cwd=ROOT,
+            check=False,
+        )
+        if STRATEGIES_CATALOG.exists():
+            return find_research_strategy(strategy_name)
+
+    if not candidates:
+        for spec in (ROOT / "strategy" / "research").glob("*/*/*/SPEC.md"):
+            if spec.parent.name == strategy_name:
+                candidates.append(spec.parent)
+    candidates = [p for p in candidates if p.exists()]
+    if not candidates:
+        raise KeyError(f"strategy/research/catalog.yaml 中未找到 {strategy_name}")
+    if len(candidates) > 1:
+        raise ValueError(f"strategy_name={strategy_name!r} 匹配多个研究目录: {candidates}")
+    return candidates[0]
 
 
 def collect_sub_strategies(research_dir: Path) -> list[Path]:
@@ -84,7 +111,7 @@ def check_sub_strategy_consistency(strategy_py: Path, sub_strategy_dirs: list[Pa
         diff = declared_subs ^ sub_strategy_names
         return False, (f"strategy.py cache_inputs 与 sub_strategies/ 不一致: "
                        f"差集={diff}, declared={declared_subs}, dirs={sub_strategy_names}")
-    return True, f"{len(sub_strategy_names)} ��子策略一致"
+    return True, f"{len(sub_strategy_names)} 个子策略一致"
 
 
 def find_main_round(research_dir: Path) -> Path:
@@ -393,7 +420,7 @@ def standardize_derived(args: argparse.Namespace) -> int:
         print(f"DRY-RUN: 将标准化到 {target}")
         return 0
 
-    print(f"📁 ���准包目标: {target}")
+    print(f"📁 标准包目标: {target}")
     write_files(
         target=target, strategy_py_src=strategy_py_src, spec_md_src=None,
         metrics=metrics, tags=tags, strategy_code=strategy_code, strategy_name=strategy_name,
@@ -404,7 +431,7 @@ def standardize_derived(args: argparse.Namespace) -> int:
     write_contract_test(target, strategy_code=strategy_code)
 
     if not call_verify(target):
-        print("❌ 校验失��, 回滚标准包...", file=sys.stderr)
+        print("❌ 校验失败, 回滚标准包...", file=sys.stderr)
         shutil.rmtree(target)
         return 1
 
@@ -423,8 +450,8 @@ def main() -> int:
     parser.add_argument("--dry-run", action="store_true")
     # self_research 专属
     parser.add_argument("--formula", help="公式描述 (self_research 必需)")
-    parser.add_argument("--matrix-fields", help="逗号分隔字段名 (self_research 必���)")
-    parser.add_argument("--category", help="value/profit/momentum/liquidity/growth/other (self_research 必需)")
+    parser.add_argument("--matrix-fields", help="逗号分隔字段名 (self_research 必需)")
+    parser.add_argument("--category", help="active/rotation/enhancement/timing/arbitrage/other (self_research 必需)")
     parser.add_argument("--eval-start")
     parser.add_argument("--eval-end")
     args = parser.parse_args()

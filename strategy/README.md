@@ -13,6 +13,7 @@ strategy/
 ├── README.md                            本文档 (含操作规范 — 给人 + agent 共读)
 ├── research/                            第 1 层
 │   └── <user>/<cat>/<name>/             (cat: timing/rotation/enhancement/active...)
+│       ├── manifest.json
 │       ├── SPEC.md
 │       ├── ALIGN_REPORT.md
 │       ├── rounds/r{N}/{BACKTEST,ALIGN}_REPORT.md + results/ + snapshots/
@@ -39,16 +40,24 @@ strategy/
 策略研究过程同样允许由 private plugin 承载。平台层只约束:
 
 - 输入只能来自 `.data/matrix` / `.data/cache` / 已入库 standard 因子或策略产物
-- 中间过程必须能被 `strategy/research/catalog.yaml` 发现
+- 中间过程必须写入 `manifest.json#pipeline_method`, 并能被 `strategy/research/catalog.yaml` 发现
 - 最终入库必须走 `standard` skill, 落 `strategy/standard/` 与 `.data/cache/strategy/`
 - plugin 只能单向依赖 `quant_core`, 禁止 `quant_core` 反向依赖任意 plugin
 
 ## research 内部结构 (强制, 同 factor/research)
 
 ```
-SPEC.md  ALIGN_REPORT.md
+manifest.json  SPEC.md  ALIGN_REPORT.md
 rounds/r{N}/{BACKTEST_REPORT, ALIGN_REPORT}.md + results/ + snapshots/
 exploration/{strategy.py, notebook.ipynb, notes.md}
+```
+
+research 层的编目链路:
+
+```
+strategy/research/<user>/<cat>/<name>/manifest.json + SPEC.md + rounds/r*/_metadata.json
+  ↓ agent/plugins/private/auto-strategy/scripts/rebuild_catalog.py
+strategy/research/catalog.yaml (派生索引, 聚合 pipeline_method + 阶段状态)
 ```
 
 ## standard/<cat>/<name>/v{N}/ 结构
@@ -116,6 +125,7 @@ class SectorRotationStrategy(StrategyBase):
 4. **standard tags.yaml 必须符合 strategy-standard 自有标签结构** (不再绑定 factor/standard 的 MANIFEST-only 结构)
 5. **回测必须经 quant_core.strategy.BacktestRunner**, 不直接调底层引擎
 6. **standard 入库 → 自动写 `{paths.cache.strategy}/{category}/{name}/`**
+7. **research manifest 是流程路由事实源**: `pipeline_method` 记录由哪个 private plugin / 哪套方法驱动; `strategy/research/catalog.yaml` 从 manifest 派生
 
 ## 禁忌
 

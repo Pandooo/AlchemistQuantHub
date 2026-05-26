@@ -1,10 +1,14 @@
-"""distill_experience — 把本轮治理动作沉淀为 .data/experience/scaffold/<topic>__<date>.md."""
+"""distill_experience — 把本轮治理动作沉淀为 .data/experience/auto-scaffold/<user>/entries/<topic>__<date>.md."""
 from __future__ import annotations
 
+import os
+import subprocess
 from datetime import date
 from pathlib import Path
 
 TEMPLATE = """# 治理经验: {topic}
+
+> 导航: [[../SUMMARY|← auto-scaffold / {user} 摘要]] · [[../../../INDEX|经验总索引]]
 
 **日期**: {today}
 **触发**: {audit_report}
@@ -27,10 +31,32 @@ TEMPLATE = """# 治理经验: {topic}
 """
 
 
-def run(repo_root: Path, topic: str, audit_report: str | None = None) -> int:
+def _detect_user(repo_root: Path) -> str:
+    try:
+        return subprocess.check_output(
+            ["git", "config", "user.name"], text=True, cwd=repo_root
+        ).strip()
+    except Exception:
+        return os.environ.get("USER", "unknown")
+
+
+def run(repo_root: Path, topic: str, audit_report: str | None = None, user: str | None = None) -> int:
     today = date.today().isoformat()
-    target_dir = repo_root / ".data" / "experience" / "scaffold"
+    user = user or _detect_user(repo_root)
+    base_dir = repo_root / ".data" / "experience" / "auto-scaffold" / user
+    target_dir = base_dir / "entries"
     target_dir.mkdir(parents=True, exist_ok=True)
+    (base_dir / "events").mkdir(parents=True, exist_ok=True)
+    summary = base_dir / "SUMMARY.md"
+    if not summary.exists():
+        summary.write_text(
+            f"---\npipeline: auto-scaffold\ndomain: scaffold\nuser: {user}\n"
+            "total: 0\nsuccess: 0\nfailure: 0\ntheory: 0\nlast_updated: null\n---\n\n"
+            f"# {user} / auto-scaffold 经验池 — 摘要\n\n"
+            "> 导航: [[../../INDEX|← 经验总索引]]\n\n"
+            "| # | tag | category | 来源 | 文件 |\n|---|---|---|---|---|\n",
+            encoding="utf-8",
+        )
     target = target_dir / f"{topic}__{today}.md"
     i = 2
     while target.exists():
@@ -39,6 +65,7 @@ def run(repo_root: Path, topic: str, audit_report: str | None = None) -> int:
     target.write_text(
         TEMPLATE.format(
             topic=topic,
+            user=user,
             today=today,
             audit_report=audit_report or "(未指定)",
         ),

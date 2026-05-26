@@ -19,6 +19,7 @@ interface ExperienceEntry {
   strategy: string;
   source: string;
   date: string;
+  pipeline: string;
   domain: string;
   user: string;
 }
@@ -30,6 +31,7 @@ interface EntriesResponse {
 }
 
 interface FiltersResponse {
+  pipelines: string[];
   domains: string[];
   users: string[];
   types: string[];
@@ -51,15 +53,16 @@ const TYPE_COLOR: Record<string, string> = {
   方法论: 'cyan',
 };
 
-const DOMAIN_COLOR: Record<string, string> = {
-  factor: 'blue',
-  strategy: 'purple',
-  core: 'gold',
+const PIPELINE_COLOR: Record<string, string> = {
+  'auto-factor-replicate': 'blue',
+  'auto-strategy': 'purple',
+  'auto-quant-core': 'gold',
+  shared: 'cyan',
 };
 
 const ExperiencePool: React.FC = () => {
   const [q, setQ] = useState('');
-  const [domain, setDomain] = useState<string>('');
+  const [pipeline, setPipeline] = useState<string>('');
   const [user, setUser] = useState<string>('');
   const [type, setType] = useState<string>('');
   const [page, setPage] = useState(1);
@@ -71,11 +74,11 @@ const ExperiencePool: React.FC = () => {
   });
 
   const { data, isLoading } = useQuery({
-    queryKey: ['exp-entries', q, domain, user, type],
+    queryKey: ['exp-entries', q, pipeline, user, type],
     queryFn: () => {
       const p = new URLSearchParams();
       if (q) p.set('q', q);
-      if (domain) p.set('domain', domain);
+      if (pipeline) p.set('pipeline', pipeline);
       if (user) p.set('user', user);
       if (type) p.set('type', type);
       const qs = p.toString();
@@ -112,12 +115,12 @@ const ExperiencePool: React.FC = () => {
           allowClear
         />
         <Select
-          placeholder="domain"
-          value={domain || undefined}
-          onChange={(v) => { setDomain(v || ''); setPage(1); }}
+          placeholder="pipeline"
+          value={pipeline || undefined}
+          onChange={(v) => { setPipeline(v || ''); setPage(1); }}
           allowClear
-          style={{ width: 120 }}
-          options={(filters?.domains || []).map((d) => ({ value: d, label: d }))}
+          style={{ width: 190 }}
+          options={(filters?.pipelines || filters?.domains || []).map((p) => ({ value: p, label: p }))}
         />
         <Select
           placeholder="user"
@@ -183,9 +186,9 @@ const ExperiencePool: React.FC = () => {
                     )}
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                    {item.domain && (
-                      <Tag color={DOMAIN_COLOR[item.domain] || 'default'} style={{ fontSize: 10, margin: 0 }}>
-                        {item.domain}{item.user ? `/${item.user}` : ''}
+                    {item.pipeline && (
+                      <Tag color={PIPELINE_COLOR[item.pipeline] || 'default'} style={{ fontSize: 10, margin: 0 }}>
+                        {item.pipeline}{item.user ? `/${item.user}` : ''}
                       </Tag>
                     )}
                     {(item.factor || item.strategy) && (

@@ -2,7 +2,7 @@
  * ExperiencePool — 因子研究"经验池"子菜单组件
  *
  * 列表+详情布局:
- *   - 左侧: 文件列表 (.data/experience/factor/<user>/factors/<factor_name>/*.md)
+ *   - 左侧: 文件列表 (.data/experience/auto-factor-replicate/<user>/factors/<factor_name>/*.md)
  *   - 右侧: Markdown 编辑器 + 改名输入 + 删除按钮
  *
  * 支持的操作: 新建 / 读 / 写 / 改名 / 删除. 经验目录不存在时支持惰性创建.
@@ -21,6 +21,7 @@ const { TextArea } = Input;
 
 interface Props {
   factorName: string;
+  lookupKey?: string;
 }
 
 interface ExperienceFile {
@@ -43,8 +44,10 @@ interface FileContent {
   mtime: string;
 }
 
-const ExperiencePool: React.FC<Props> = ({ factorName }) => {
+const ExperiencePool: React.FC<Props> = ({ factorName, lookupKey }) => {
   const qc = useQueryClient();
+  const factorKey = lookupKey || factorName;
+  const encodedFactorKey = encodeURIComponent(factorKey);
   const [selectedFile, setSelectedFile] = useState<string>('');
   const [draftContent, setDraftContent] = useState<string>('');
   const [renameMode, setRenameMode] = useState(false);
@@ -52,17 +55,17 @@ const ExperiencePool: React.FC<Props> = ({ factorName }) => {
   const [saving, setSaving] = useState(false);
 
   const { data: listData, isLoading: listLoading } = useQuery({
-    queryKey: ['factor-experience-list', factorName],
-    queryFn: () => apiFetch<ListResponse>(`/factor/research-experience/${factorName}`),
-    enabled: !!factorName,
+    queryKey: ['factor-experience-list', factorKey],
+    queryFn: () => apiFetch<ListResponse>(`/factor/research-experience/${encodedFactorKey}`),
+    enabled: !!factorKey,
   });
 
   const { data: fileData, isLoading: fileLoading } = useQuery({
-    queryKey: ['factor-experience-file', factorName, selectedFile],
+    queryKey: ['factor-experience-file', factorKey, selectedFile],
     queryFn: () => apiFetch<FileContent>(
-      `/factor/research-experience/${factorName}/file/${encodeURIComponent(selectedFile)}`,
+      `/factor/research-experience/${encodedFactorKey}/file/${encodeURIComponent(selectedFile)}`,
     ),
-    enabled: !!factorName && !!selectedFile,
+    enabled: !!factorKey && !!selectedFile,
   });
 
   // 自动选中首个文件
@@ -83,15 +86,15 @@ const ExperiencePool: React.FC<Props> = ({ factorName }) => {
 
   const dirty = fileData ? fileData.content !== draftContent : false;
 
-  const invalidateList = () => qc.invalidateQueries({ queryKey: ['factor-experience-list', factorName] });
-  const invalidateFile = () => qc.invalidateQueries({ queryKey: ['factor-experience-file', factorName, selectedFile] });
+  const invalidateList = () => qc.invalidateQueries({ queryKey: ['factor-experience-list', factorKey] });
+  const invalidateFile = () => qc.invalidateQueries({ queryKey: ['factor-experience-file', factorKey, selectedFile] });
 
   const handleSave = async () => {
     if (!selectedFile) return;
     setSaving(true);
     try {
       await apiFetch(
-        `/factor/research-experience/${factorName}/file/${encodeURIComponent(selectedFile)}`,
+        `/factor/research-experience/${encodedFactorKey}/file/${encodeURIComponent(selectedFile)}`,
         { method: 'POST', body: JSON.stringify({ content: draftContent }) },
       );
       message.success(`已保存 ${selectedFile}`);
@@ -114,7 +117,7 @@ const ExperiencePool: React.FC<Props> = ({ factorName }) => {
       onOk: async () => {
         try {
           await apiFetch(
-            `/factor/research-experience/${factorName}/file/${encodeURIComponent(selectedFile)}`,
+            `/factor/research-experience/${encodedFactorKey}/file/${encodeURIComponent(selectedFile)}`,
             { method: 'DELETE' },
           );
           message.success(`已删除 ${selectedFile}`);
@@ -138,7 +141,7 @@ const ExperiencePool: React.FC<Props> = ({ factorName }) => {
     }
     try {
       await apiFetch(
-        `/factor/research-experience/${factorName}/file/${encodeURIComponent(selectedFile)}/rename`,
+        `/factor/research-experience/${encodedFactorKey}/file/${encodeURIComponent(selectedFile)}/rename`,
         { method: 'POST', body: JSON.stringify({ new_name: newName }) },
       );
       message.success(`改名 ${selectedFile} → ${newName}`);
@@ -172,7 +175,7 @@ const ExperiencePool: React.FC<Props> = ({ factorName }) => {
         const initialContent = `# ${fname.replace(/\.md$/, '')}\n\n> 经验类型: \n> 触发场景: \n> 因子: ${factorName}\n\n## 现象\n\n## 根因\n\n## 处置\n\n## 教训\n`;
         try {
           await apiFetch(
-            `/factor/research-experience/${factorName}/file/${encodeURIComponent(fname)}`,
+            `/factor/research-experience/${encodedFactorKey}/file/${encodeURIComponent(fname)}`,
             { method: 'POST', body: JSON.stringify({ content: initialContent }) },
           );
           message.success(`已创建 ${fname}`);

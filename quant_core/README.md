@@ -83,7 +83,7 @@ quant_core/
 │   ├── runner_base.py            Runner ABC (deterministic 计算基类)
 │   ├── cache_dir.py              research/ad-hoc cache helper；standard root 走 settings
 │   ├── checkpoint_registry.py    模型权重清单登记 (year/seed/manifest 覆盖检查)
-│   ├── model_update.py           模型类 standard factor 持续更新规划 (推理区间 / 缺失训练任务 / 年份 alias)
+│   ├── model_update.py           模型类 standard factor 持续更新规划 (推理区间 / 缺失训练任务 / 年份 alias; alias 默认禁用, 需 allow_year_alias=true)
 │   └── gpu_parallel.py           GPU 进程级并行规划器 (容量估算 + waves + slot env)
 ├── utils/                        ★ 场景专属辅助工具 (非核心计算; 不进公开 API)
 │   └── round_manager.py          rounds/r{N} 迭代目录管理 (factor/strategy research 流程专用)

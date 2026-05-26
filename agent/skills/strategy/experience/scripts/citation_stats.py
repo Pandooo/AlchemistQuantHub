@@ -7,13 +7,13 @@
 from __future__ import annotations
 
 import json
+import argparse
 from collections import Counter, defaultdict
 
 from quant_core.experience import CitationLogger
 
 
-def load_citations() -> list[dict]:
-    logger = CitationLogger()
+def load_citations(logger: CitationLogger) -> list[dict]:
     if not logger.path.exists():
         return []
     records = []
@@ -28,7 +28,12 @@ def load_citations() -> list[dict]:
 
 
 def main() -> int:
-    records = load_citations()
+    parser = argparse.ArgumentParser(description="经验引用统计")
+    parser.add_argument("--pipeline", default="auto-strategy", help="经验管线名")
+    args = parser.parse_args()
+
+    logger = CitationLogger(pipeline=args.pipeline)
+    records = load_citations(logger)
     if not records:
         print("暂无引用记录。")
         return 0

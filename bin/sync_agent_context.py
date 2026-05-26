@@ -39,10 +39,8 @@ PROJECT_VERSION = "1.0.0a5"
 PLUGIN_SKILL_DOMAINS = {
     "auto-compute": "compute",
     "auto-data": "data",
-    "auto-factor": "factor",
     "auto-factor-replicate": "factor",
     "auto-literature": "literature",
-    "auto-model": "model",
     "auto-scaffold": "scaffold",
     "auto-strategy": "strategy",
     "auto-web": "web",
@@ -51,10 +49,8 @@ PLUGIN_SKILL_DOMAINS = {
 PLUGIN_DISPLAY_NAMES = {
     "auto-compute": "AQH Auto Compute",
     "auto-data": "AQH Auto Data",
-    "auto-factor": "AQH Auto Factor (Alias)",
     "auto-factor-replicate": "AQH Auto Factor Replicate",
     "auto-literature": "AQH Auto Literature",
-    "auto-model": "AQH Auto Model",
     "auto-scaffold": "AQH Auto Scaffold",
     "auto-strategy": "AQH Auto Strategy",
     "auto-web": "AQH Auto Web",
@@ -69,10 +65,6 @@ PLUGIN_DEFAULT_PROMPTS = {
         "盘点一个数据需求的 cache/matrix/raw 命中情况",
         "把已确认 raw 数据转换成 matrix",
     ],
-    "auto-factor": [
-        "auto-factor 已迁移为 auto-factor-replicate",
-        "打开新的因子复现流程入口",
-    ],
     "auto-factor-replicate": [
         "启动一个因子研究的 spec 到回测流程",
         "检查某个 research 因子的下一步",
@@ -80,10 +72,6 @@ PLUGIN_DEFAULT_PROMPTS = {
     "auto-literature": [
         "筛选文献池里的新增研报",
         "粗读一个 triage 研报并判断是否入 research",
-    ],
-    "auto-model": [
-        "新建一个 model (因子组合层) 的 SPEC",
-        "对照 SPEC 审计某个 model 实现",
     ],
     "auto-scaffold": [
         "运行全局治理审计",
@@ -104,10 +92,8 @@ CODEX_CODE_CAPABILITIES = {
     "auto-data": ["Interactive", "Read", "Write"],
     "auto-literature": ["Interactive", "Read", "Write"],
     "auto-compute": ["Interactive", "Read", "Write"],
-    "auto-factor": ["Interactive", "Read", "Write"],
     "auto-factor-replicate": ["Interactive", "Read", "Write"],
     "auto-strategy": ["Interactive", "Read", "Write"],
-    "auto-model": ["Interactive", "Read", "Write"],
     "auto-scaffold": ["Interactive", "Read", "Write"],
     "auto-web": ["Interactive", "Read", "Write"],
 }

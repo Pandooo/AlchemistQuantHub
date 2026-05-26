@@ -96,6 +96,9 @@ EXCHANGE_MAP_REVERSE = {v: k for k, v in EXCHANGE_MAP.items()}
 
 def normalize_code(rq_code: str) -> str:
     """米筐代码 → 项目标准代码。000001.XSHE → 000001.SZ"""
+    if pd.isna(rq_code):
+        return rq_code
+    rq_code = str(rq_code)
     if "." not in rq_code:
         return rq_code
     code, exchange = rq_code.rsplit(".", 1)
@@ -137,8 +140,14 @@ def align_to_expected_schema(df: pd.DataFrame, expected_date_col: str = None,
 def normalize_codes_in_df(df: pd.DataFrame, code_col: str = "order_book_id") -> pd.DataFrame:
     """将 DataFrame 中的米筐代码列转为项目标准代码。"""
     if code_col in df.columns:
-        df[code_col] = df[code_col].map(normalize_code)
-        df = df.rename(columns={code_col: "secu_code"})
+        normalized = df[code_col].map(normalize_code)
+        if "secu_code" in df.columns:
+            df["secu_code"] = df["secu_code"].where(df["secu_code"].notna(), normalized)
+            df["secu_code"] = df["secu_code"].map(normalize_code)
+            df = df.drop(columns=[code_col])
+        else:
+            df[code_col] = normalized
+            df = df.rename(columns={code_col: "secu_code"})
     elif code_col in df.index.names:
         idx = df.index.get_level_values(code_col).map(normalize_code)
         df.index = df.index.set_levels(idx, level=code_col)

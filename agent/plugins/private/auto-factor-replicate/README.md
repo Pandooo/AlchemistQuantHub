@@ -20,4 +20,4 @@ auto-factor-replicate/
 
 ## 状态
 
-M2 完整实现。2026-05-25 从公共 `auto-factor` 迁移为 private `auto-factor-replicate`。
+M2 完整实现。2026-05-25 起作为因子复现 private plugin 的唯一事实源。

@@ -6,8 +6,12 @@ from __future__ import annotations
 
 import ast
 import json
+import math
 import re
-from datetime import datetime
+import signal
+import sys
+import time
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
@@ -46,6 +50,24 @@ def _parse_catalog() -> list[dict]:
     import yaml
     data = yaml.safe_load(CATALOG_PATH.read_text(encoding="utf-8"))
     return data.get("factors", []) if data else []
+
+
+def _parse_pipeline_registry() -> list[dict]:
+    """Parse factor_standard registry.yaml → list of pipeline factor entries."""
+    if not REGISTRY_PATH.exists():
+        return []
+    import yaml
+    data = yaml.safe_load(REGISTRY_PATH.read_text(encoding="utf-8"))
+    return data.get("factors", []) if data else []
+
+
+def _find_pipeline_entry(factor_code: str) -> dict | None:
+    target = factor_code.upper()
+    return next(
+        (entry for entry in _parse_pipeline_registry()
+         if str(entry.get("factor_code", "")).upper() == target),
+        None,
+    )
 
 
 def _parse_factor_deps(factor_path: str) -> dict:
@@ -122,12 +144,15 @@ async def catalog():
 
     catalog.yaml 自身没有 factor_name (中文) 字段; 这里附加从 MANIFEST.json
     读出来的 factor_name, 供前端列表显示用 (键值仍是 factor_code).
+    若 MANIFEST 仍是 slug, 回退解析 factor.py 的 class factor_name.
     """
     import json as _json
     factors = _parse_catalog()
     enriched: list[dict] = []
     for f in factors:
         sp = f.get("standard_path", "")
+        slug = str(f.get("name", ""))
+        code = str(f.get("factor_code", ""))
         factor_name = ""
         if sp:
             mp = PROJECT_ROOT / sp / "MANIFEST.json"
@@ -136,6 +161,26 @@ async def catalog():
                     factor_name = _json.loads(mp.read_text(encoding="utf-8")).get("factor_name", "") or ""
                 except _json.JSONDecodeError:
                     factor_name = ""
+            if not factor_name or factor_name in {slug, code, code.lower()}:
+                fp = PROJECT_ROOT / sp / "factor.py"
+                if fp.exists():
+                    try:
+                        tree = ast.parse(fp.read_text(encoding="utf-8"))
+                        for node in tree.body:
+                            if isinstance(node, ast.ClassDef):
+                                for stmt in node.body:
+                                    if (
+                                        isinstance(stmt, ast.Assign)
+                                        and any(isinstance(t, ast.Name) and t.id == "factor_name" for t in stmt.targets)
+                                        and isinstance(stmt.value, ast.Constant)
+                                        and isinstance(stmt.value.value, str)
+                                    ):
+                                        factor_name = stmt.value.value
+                                        raise StopIteration
+                    except StopIteration:
+                        pass
+                    except Exception:  # noqa: BLE001
+                        pass
         enriched.append({**f, "factor_name": factor_name})
     return {"factors": enriched, "total": len(enriched)}
 
@@ -421,8 +466,16 @@ def _scan_research_factors() -> list[dict]:
             spec_path = factor_dir / "SPEC.md"
             align_path = factor_dir / "ALIGN_REPORT.md"
             factor_py = factor_dir / "exploration" / "factor.py"
+            manifest_path = factor_dir / "manifest.json"
 
             spec_info = _parse_factor_spec_header(spec_path)
+            pipeline_method: dict = {}
+            if manifest_path.exists():
+                try:
+                    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                    pipeline_method = manifest.get("pipeline_method") or {}
+                except Exception:  # noqa: BLE001
+                    pipeline_method = {}
 
             rounds_dir = factor_dir / "rounds"
             round_count = 0
@@ -463,11 +516,16 @@ def _scan_research_factors() -> list[dict]:
             if has_standard:
                 phase = "standard"
 
+            rel_path = str(factor_dir.relative_to(PROJECT_ROOT))
             merged = {**spec_info}
             merged.update({
                 "name": name,
+                "research_key": rel_path.replace("/", "::"),
                 "user": user,
-                "path": str(factor_dir.relative_to(PROJECT_ROOT)),
+                "path": rel_path,
+                "pipeline_method": pipeline_method,
+                "plugin": pipeline_method.get("plugin", ""),
+                "method": pipeline_method.get("method", ""),
                 "has_spec": spec_path.exists(),
                 "has_align": align_path.exists(),
                 "has_code": factor_py.exists(),
@@ -483,6 +541,22 @@ def _scan_research_factors() -> list[dict]:
     return items
 
 
+def _find_research_factor(factor_key: str) -> dict | None:
+    """按稳定 research_key / path / legacy name 定位 research 因子."""
+    normalized_path = factor_key.replace("::", "/")
+    items = _scan_research_factors()
+    return next(
+        (
+            f for f in items
+            if f.get("research_key") == factor_key
+            or f.get("path") == normalized_path
+            or f.get("path") == factor_key
+            or f.get("name") == factor_key
+        ),
+        None,
+    )
+
+
 @router.get("/research")
 async def research():
     """Scan factor/research/ for all research factors."""
@@ -493,8 +567,7 @@ async def research():
 @router.get("/research-detail/{factor_name}")
 async def research_detail(factor_name: str):
     """Return research factor detail: SPEC + code + align."""
-    items = _scan_research_factors()
-    match = next((f for f in items if f["name"] == factor_name), None)
+    match = _find_research_factor(factor_name)
     if not match:
         return {"error": "not found", "factor_name": factor_name}
 
@@ -517,8 +590,7 @@ async def research_detail(factor_name: str):
 
 def _resolve_research_factor_py(factor_name: str) -> Path:
     """Resolve and validate exploration/factor.py for a research factor (traversal guard)."""
-    items = _scan_research_factors()
-    match = next((f for f in items if f["name"] == factor_name), None)
+    match = _find_research_factor(factor_name)
     if not match:
         raise HTTPException(status_code=404, detail=f"research factor not found: {factor_name}")
     fp = (PROJECT_ROOT / match["path"] / "exploration" / "factor.py").resolve()
@@ -548,8 +620,7 @@ async def save_research_detail(factor_name: str, payload: SaveCodePayload):
 @router.get("/research-rounds/{factor_name}")
 async def research_rounds(factor_name: str):
     """List rounds for a research factor with directory tree."""
-    items = _scan_research_factors()
-    match = next((f for f in items if f["name"] == factor_name), None)
+    match = _find_research_factor(factor_name)
     if not match:
         return {"error": "not found", "rounds": []}
 
@@ -573,8 +644,7 @@ async def research_rounds(factor_name: str):
 @router.get("/research-file/{factor_name}")
 async def research_file(factor_name: str, path: str = ""):
     """Read a file from a research factor's rounds directory."""
-    items = _scan_research_factors()
-    match = next((f for f in items if f["name"] == factor_name), None)
+    match = _find_research_factor(factor_name)
     if not match or not path:
         return {"error": "not found"}
 
@@ -654,8 +724,7 @@ def _read_file_preview(file_path: Path, rel_path: str) -> dict:
 
 def _resolve_research_file(factor_name: str, path: str) -> Path:
     """Resolve a file under a research factor's directory with traversal guard."""
-    items = _scan_research_factors()
-    match = next((f for f in items if f["name"] == factor_name), None)
+    match = _find_research_factor(factor_name)
     if not match or not path:
         raise HTTPException(status_code=404, detail="not found")
     base = (PROJECT_ROOT / match["path"]).resolve()
@@ -677,6 +746,386 @@ async def research_image(factor_name: str, path: str = ""):
         ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml",
     }.get(suffix, "application/octet-stream")
     return FileResponse(fp, media_type=media_type)
+
+
+def _standard_manifest_for(factor_code: str) -> tuple[dict, Path]:
+    factors = _parse_catalog()
+    target_code = factor_code.upper()
+    target_name = factor_code.lower()
+    match = next(
+        (
+            f for f in factors
+            if str(f.get("factor_code", "")).upper() == target_code
+            or str(f.get("name", "")).lower() == target_name
+        ),
+        None,
+    )
+    if not match:
+        raise HTTPException(status_code=404, detail=f"standard factor not found: {factor_code}")
+    sp = match.get("standard_path", "")
+    manifest_path = PROJECT_ROOT / sp / "MANIFEST.json"
+    manifest: dict = {}
+    if manifest_path.exists():
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            manifest = {}
+    return {**match, **manifest}, manifest_path
+
+
+def _finite(v):
+    try:
+        x = float(v)
+    except Exception:  # noqa: BLE001
+        return None
+    if not math.isfinite(x):
+        return None
+    return x
+
+
+def _read_frame(path: Path):
+    if not path.exists():
+        return None
+    import pandas as pd
+
+    df = pd.read_parquet(path)
+    if not isinstance(df.index, pd.DatetimeIndex):
+        df = df.copy()
+        df.index = pd.to_datetime(df.index)
+    df = df.sort_index()
+    return df
+
+
+def _slice_frame(df, start: str | None, end: str | None):
+    if df is None:
+        return None
+    if start:
+        df = df[df.index >= start]
+    if end:
+        df = df[df.index <= end]
+    return df
+
+
+def _series_from_frame(df, columns: list[str | int], names: dict[str | int, str] | None = None) -> list[dict]:
+    if df is None or df.empty:
+        return []
+    out = []
+    for col in columns:
+        if col not in df.columns:
+            continue
+        data = []
+        for dt, val in df[col].items():
+            y = _finite(val)
+            if y is not None:
+                data.append([int(dt.timestamp() * 1000), y])
+        out.append({"name": (names or {}).get(col, str(col)), "data": data})
+    return out
+
+
+def _standard_cache_dir_for(factor_code: str) -> tuple[Path, dict]:
+    meta, _manifest_path = _standard_manifest_for(factor_code)
+    name = str(meta.get("name") or factor_code.lower())
+    category = str(meta.get("category") or meta.get("style") or "other")
+    cache_dir = CACHE_ROOT / category / name
+    if not (cache_dir / "score.parquet").exists():
+        candidates = [
+            p for p in CACHE_ROOT.glob(f"*/{name}")
+            if (p / "score.parquet").exists()
+        ]
+        if candidates:
+            cache_dir = candidates[0]
+        else:
+            raise HTTPException(
+                status_code=404,
+                detail=f"{factor_code} 缺少标准缓存 score.parquet: {cache_dir.relative_to(PROJECT_ROOT)}",
+            )
+    return cache_dir, meta
+
+
+def _price_fields_for_standard(meta: dict) -> tuple[str, str | None]:
+    fields = [
+        str(item.get("field", ""))
+        for item in meta.get("matrix_inputs", [])
+        if isinstance(item, dict)
+    ]
+    close = next((f for f in fields if f.endswith("_close")), "")
+    adj = next((f for f in fields if f.endswith("_adj_factor")), None)
+    if not close:
+        close = "ricequant_cn_eq_stock_quote_1d_close"
+    if adj is None and "ricequant_cn_eq_stock_quote_1d_adj_factor" in fields:
+        adj = "ricequant_cn_eq_stock_quote_1d_adj_factor"
+    return close, adj
+
+
+def _load_adjusted_close(meta: dict, score_index, horizon: int):
+    import pandas as pd
+    from quant_core.data.adapter import MatrixAdapter
+
+    close_field, adj_field = _price_fields_for_standard(meta)
+    start = (score_index.min() - timedelta(days=10)).date().isoformat()
+    end = (score_index.max() + timedelta(days=max(45, int(horizon) * 4 + 20))).date().isoformat()
+    adapter = MatrixAdapter(matrix_root=PROJECT_ROOT / ".data" / "matrix")
+    close = adapter.get_matrix(close_field, start=start, end=end, warn_stale=False)
+    if not isinstance(close.index, pd.DatetimeIndex):
+        close.index = pd.to_datetime(close.index)
+    close = close.sort_index()
+    if adj_field:
+        adj = adapter.get_matrix(adj_field, start=start, end=end, warn_stale=False)
+        adj = adj.reindex(index=close.index, columns=close.columns)
+        return close.astype("float64") * adj.astype("float64")
+    return close.astype("float64")
+
+
+def _group_labels(row, groups: int):
+    import pandas as pd
+
+    valid = row.dropna()
+    if len(valid) < groups:
+        return pd.Series(dtype="float64")
+    ranks = valid.rank(method="first")
+    return pd.qcut(ranks, q=groups, labels=False).astype(int)
+
+
+def _build_daily_backtest(score, adj_close, horizon: int, groups: int):
+    import pandas as pd
+
+    common_cols = sorted(set(score.columns) & set(adj_close.columns))
+    if not common_cols:
+        raise HTTPException(status_code=400, detail="score 与行情 matrix 没有交集股票列")
+    score = score.loc[:, common_cols].sort_index()
+    adj_close = adj_close.loc[:, common_cols].sort_index()
+    daily_returns = adj_close.pct_change(fill_method=None)
+    trade_dates = pd.DatetimeIndex(adj_close.index)
+    score_dates = pd.DatetimeIndex(score.index)
+    score_dates = score_dates[(score_dates >= trade_dates.min()) & (score_dates <= trade_dates.max())]
+
+    long_parts: list[pd.Series] = []
+    bench_parts: list[pd.Series] = []
+    bottom_parts: list[pd.Series] = []
+    group_parts: list[pd.DataFrame] = []
+    warnings: list[str] = []
+
+    for i, factor_date in enumerate(score_dates):
+        row = score.loc[factor_date] if factor_date in score.index else None
+        if row is None:
+            continue
+        labels = _group_labels(row, groups)
+        if labels.empty:
+            continue
+        entry_pos = int(trade_dates.searchsorted(factor_date, side="right"))
+        if entry_pos + 1 >= len(trade_dates):
+            continue
+        next_entry_pos = len(trade_dates) - 1
+        if i + 1 < len(score_dates):
+            next_entry_pos = int(trade_dates.searchsorted(score_dates[i + 1], side="right"))
+        exit_pos = min(entry_pos + int(horizon), next_entry_pos)
+        if exit_pos <= entry_pos:
+            continue
+        period_index = trade_dates[entry_pos + 1: exit_pos + 1]
+        if len(period_index) == 0:
+            continue
+
+        period_ret = daily_returns.loc[period_index, labels.index]
+        top_id = int(labels.max())
+        bottom_id = int(labels.min())
+        top_cols = labels.index[labels == top_id].tolist()
+        bottom_cols = labels.index[labels == bottom_id].tolist()
+        long_parts.append(period_ret[top_cols].mean(axis=1))
+        bench_parts.append(period_ret.mean(axis=1))
+        bottom_parts.append(period_ret[bottom_cols].mean(axis=1))
+
+        gdf = pd.DataFrame(index=period_index)
+        for g in range(groups):
+            cols = labels.index[labels == g].tolist()
+            gdf[g] = period_ret[cols].mean(axis=1) if cols else pd.NA
+        group_parts.append(gdf)
+
+    if not long_parts:
+        raise HTTPException(status_code=400, detail="无法从标准 score 构造日频组合收益")
+
+    def _merge_series(parts: list[pd.Series]) -> pd.Series:
+        merged = pd.concat(parts).sort_index()
+        merged = merged[~merged.index.duplicated(keep="last")]
+        daily_index = trade_dates[(trade_dates >= merged.index.min()) & (trade_dates <= merged.index.max())]
+        return merged.reindex(daily_index).fillna(0.0)
+
+    long_ret = _merge_series(long_parts)
+    bench_ret = _merge_series(bench_parts)
+    bottom_ret = _merge_series(bottom_parts)
+    group_ret = pd.concat(group_parts).sort_index()
+    group_ret = group_ret[~group_ret.index.duplicated(keep="last")]
+    group_ret = group_ret.reindex(long_ret.index).fillna(0.0)
+
+    returns = pd.DataFrame({
+        "long": long_ret,
+        "benchmark": bench_ret.reindex(long_ret.index).fillna(0.0),
+        "excess": (long_ret - bench_ret.reindex(long_ret.index)).fillna(0.0),
+        "long_short": (long_ret - bottom_ret.reindex(long_ret.index)).fillna(0.0),
+    })
+    group_ret = group_ret.reindex(index=returns.index)
+
+    price_on_score = adj_close.reindex(score.index)
+    denom = price_on_score.notna().sum(axis=1).replace(0, pd.NA)
+    coverage = (score.notna().sum(axis=1) / denom).astype("float64").to_frame("coverage")
+
+    return returns, group_ret, coverage, warnings
+
+
+def _group_display_name(col) -> str:
+    try:
+        return f"G{int(col) + 1}"
+    except Exception:  # noqa: BLE001
+        return str(col)
+
+
+def _daily_ic_series(score, adj_close, horizon: int):
+    import pandas as pd
+    from quant_core.factor.forward_returns import compute_forward_returns
+
+    common_cols = sorted(set(score.columns) & set(adj_close.columns))
+    score = score.loc[:, common_cols].sort_index()
+    adj_close = adj_close.loc[:, common_cols].sort_index()
+    fwd = compute_forward_returns(adj_close, [horizon], entry_lag=1)[horizon]
+    score_daily = score.reindex(adj_close.index).ffill()
+    start = score.index.min()
+    end = score.index.max()
+    dates = adj_close.index[(adj_close.index >= start) & (adj_close.index <= end)]
+    values: list[float | None] = []
+    for dt in dates:
+        s = score_daily.loc[dt]
+        r = fwd.loc[dt]
+        valid = s.notna() & r.notna()
+        if valid.sum() < 10:
+            values.append(None)
+        else:
+            values.append(float(s[valid].corr(r[valid], method="spearman")))
+    return pd.DataFrame({f"ic_{horizon}d": values}, index=dates)
+
+
+def _nav_frame_from_returns(returns):
+    import pandas as pd
+
+    nav = pd.DataFrame(index=returns.index)
+    nav["long_nav"] = (1.0 + returns["long"].fillna(0.0)).cumprod()
+    nav["benchmark_nav"] = (1.0 + returns["benchmark"].fillna(0.0)).cumprod()
+    nav["excess_nav"] = (1.0 + returns["excess"].fillna(0.0)).cumprod()
+    nav["long_short_nav"] = (1.0 + returns["long_short"].fillna(0.0)).cumprod()
+    nav["long_drawdown"] = nav["long_nav"] / nav["long_nav"].cummax() - 1.0
+    nav["excess_drawdown"] = nav["excess_nav"] / nav["excess_nav"].cummax() - 1.0
+    return nav
+
+
+@router.get("/detail/{factor_code}/backtest-report")
+async def factor_backtest_report(
+    factor_code: str,
+    horizon: int = 10,
+    groups: int = 20,
+    start: str | None = None,
+    end: str | None = None,
+):
+    """Return standard factor report data from .data/cache + daily matrix.
+
+    这是标准化因子测试页接口: 事实源只允许 standard cache 与 matrix。
+    research rounds 下的图表只作为布局参考, 不作为页面数据源。
+    """
+    if horizon not in {5, 10, 20, 60}:
+        raise HTTPException(status_code=400, detail="horizon 仅支持 5/10/20/60")
+    if groups not in {10, 20}:
+        raise HTTPException(status_code=400, detail="groups 仅支持 10/20")
+
+    cache_dir, meta = _standard_cache_dir_for(factor_code)
+    score = _read_frame(cache_dir / "score.parquet")
+    if score is None or score.empty:
+        raise HTTPException(status_code=404, detail=f"{factor_code} 标准缓存 score.parquet 为空")
+
+    warnings: list[str] = []
+    adj_close = _load_adjusted_close(meta, score.index, horizon)
+    returns, group_returns, coverage_df, build_warnings = _build_daily_backtest(score, adj_close, horizon, groups)
+    warnings.extend(build_warnings)
+    ic_df = _daily_ic_series(score, adj_close, horizon)
+
+    returns = _slice_frame(returns, start, end)
+    group_returns = _slice_frame(group_returns, start, end)
+    ic_df = _slice_frame(ic_df, start, end)
+    coverage_df = _slice_frame(coverage_df, start, end)
+    if returns is None or returns.empty:
+        raise HTTPException(status_code=404, detail="所选区间无日频回测序列")
+    if group_returns is None:
+        group_returns = returns.iloc[:, :0]
+
+    long_df = _nav_frame_from_returns(returns)
+    group_navs = (1.0 + group_returns.fillna(0.0)).cumprod()
+
+    long_series = []
+    long_series = _series_from_frame(
+        long_df,
+        ["long_nav", "benchmark_nav", "excess_nav"],
+        {
+            "long_nav": "多头净值",
+            "benchmark_nav": "基准净值",
+            "excess_nav": "相对基准净值",
+        },
+    )
+    for col, name in [("long_drawdown", "多头回撤"), ("excess_drawdown", "相对基准回撤")]:
+        s = _series_from_frame(long_df, [col], {col: name})
+        for item in s:
+            item["yAxis"] = 1
+            item["type"] = "area"
+        long_series.extend(s)
+
+    group_cols = list(group_navs.columns) if group_navs is not None else []
+    group_series = _series_from_frame(group_navs, group_cols, {c: _group_display_name(c) for c in group_cols})
+    group_bar = []
+    if group_returns is not None and not group_returns.empty:
+        for col in group_returns.columns:
+            group_bar.append({
+                "name": _group_display_name(col),
+                "value": _finite(group_navs[col].iloc[-1] - 1.0) if col in group_navs.columns and not group_navs.empty else None,
+            })
+
+    ic_series = []
+    if ic_df is not None and not ic_df.empty:
+        ic_col = ic_df.columns[0]
+        ic_series = _series_from_frame(ic_df, [ic_col], {ic_col: f"IC({horizon}d)"})
+        csum = ic_df[ic_col].fillna(0).cumsum().to_frame("cum_ic")
+        csum.index = ic_df.index
+        cum = _series_from_frame(csum, ["cum_ic"], {"cum_ic": "累计IC"})
+        for item in cum:
+            item["yAxis"] = 1
+        ic_series.extend(cum)
+
+    coverage_series = []
+    if coverage_df is not None:
+        coverage_series = _series_from_frame(coverage_df, list(coverage_df.columns), {"coverage": "覆盖率"})
+
+    date_min = None
+    date_max = None
+    for df in (long_df, group_navs, ic_df, coverage_df):
+        if df is not None and not df.empty:
+            d0 = df.index.min().date().isoformat()
+            d1 = df.index.max().date().isoformat()
+            date_min = d0 if date_min is None else min(date_min, d0)
+            date_max = d1 if date_max is None else max(date_max, d1)
+
+    return {
+        "factor_code": str(meta.get("factor_code") or factor_code).upper(),
+        "factor_name": meta.get("factor_name") or meta.get("name") or factor_code,
+        "round": "standard_cache",
+        "result_path": str(cache_dir.relative_to(PROJECT_ROOT)),
+        "horizon": horizon,
+        "groups": groups,
+        "available_horizons": [5, 10, 20, 60],
+        "available_groups": [10, 20],
+        "date_range": {"start": date_min, "end": date_max},
+        "warnings": warnings,
+        "charts": {
+            "long_excess_drawdown": {"series": long_series},
+            "group_nav": {"series": group_series},
+            "group_bar": {"data": group_bar},
+            "ic": {"series": ic_series},
+            "coverage": {"series": coverage_series},
+        },
+    }
 
 
 @router.get("/operators")
@@ -797,33 +1246,31 @@ async def research_factors(factor_name: str):
 
     供因子研究页 "数据拓扑" tab 注入多虚 cache 节点 + 多锚点 BFS 使用.
     """
-    items = _scan_research_factors()
-    match = next((f for f in items if f["name"] == factor_name), None)
+    match = _find_research_factor(factor_name)
     if not match:
         return {"error": "not found", "factors": [], "total": 0}
     factor_py = PROJECT_ROOT / match["path"] / "exploration" / "factor.py"
     classes = _parse_research_factor_classes(factor_py)
-    return {"name": factor_name, "factors": classes, "total": len(classes)}
+    return {"name": match["name"], "research_key": match.get("research_key"), "factors": classes, "total": len(classes)}
 
 
 # ─────────────────────────────────────────────────────────────────────────
-# 因子研究经验池 — .data/experience/factor/<user>/factors/<factor_name>/*.md
+# 因子研究经验池 — .data/experience/auto-factor-replicate/<user>/factors/<factor_name>/*.md
 # ─────────────────────────────────────────────────────────────────────────
 
-EXPERIENCE_ROOT = PROJECT_ROOT / ".data" / "experience" / "factor"
+EXPERIENCE_ROOT = PROJECT_ROOT / ".data" / "experience" / "auto-factor-replicate"
 
 
 def _experience_dir(factor_name: str) -> tuple[Path, str]:
     """定位指定 research factor 的经验池目录, 返回 (绝对路径, user).
 
-    路径约定: .data/experience/factor/<user>/factors/<factor_name>/
+    路径约定: .data/experience/auto-factor-replicate/<user>/factors/<factor_name>/
     """
-    items = _scan_research_factors()
-    match = next((f for f in items if f["name"] == factor_name), None)
+    match = _find_research_factor(factor_name)
     if not match:
         raise HTTPException(status_code=404, detail=f"research factor not found: {factor_name}")
     user = match["user"]
-    exp_dir = EXPERIENCE_ROOT / user / "factors" / factor_name
+    exp_dir = EXPERIENCE_ROOT / user / "factors" / match["name"]
     return exp_dir, user
 
 
@@ -927,23 +1374,20 @@ async def rename_research_experience(factor_name: str, fname: str, payload: Expe
 
 
 # ─────────────────────────────────────────────────────────────────────────
-# Factor Run — 派发 claude session 推进因子数据全链路更新, 进度通过 AQH_RUN_ID 收集
+# Factor Run — 派发 deterministic factor_standard 增量更新, 进度通过 AQH_RUN_ID 收集
 # ─────────────────────────────────────────────────────────────────────────
 
 import os as _os
 import subprocess as _subprocess
-import textwrap as _textwrap
 import uuid as _uuid
 
 from quant_core.runtime import start_run, complete_run, get_progress as _get_progress
 
-CLAUDE_CLI = _os.environ.get("CLAUDE_CLI", "claude")
-WORKTREES_ROOT = PROJECT_ROOT / ".claude" / "worktrees"
-RUN_EXPECTED_STEPS = 6  # init_factor 单 class: start/dag/loaded/class_start/class_done/registry
+RUN_EXPECTED_STEPS = 4  # plan / model_plan / update / complete
 
 
 def _describe_factor_topology(factor_code: str) -> str:
-    """把当前因子的拓扑+数据状态串成文本, 喂给 claude prompt.
+    """把当前因子的拓扑+数据状态串成文本, 返回给 run 派发响应.
 
     Returns:
         多行 markdown 文本: 因子元 / matrix 依赖 / 每个 matrix 文件存在性与时间范围 / cache 现状
@@ -960,6 +1404,19 @@ def _describe_factor_topology(factor_code: str) -> str:
     lines.append(f"- category: {match.get('category')}  origin: {match.get('origin')}")
     lines.append(f"- standard_path: {match.get('standard_path')}")
     lines.append(f"- factor.py: {match.get('standard_path')}/factor.py")
+    pipeline_entry = _find_pipeline_entry(factor_code)
+    if pipeline_entry:
+        artifacts = pipeline_entry.get("model_artifacts") or {}
+        policy = pipeline_entry.get("model_update_policy") or {}
+        if artifacts or policy:
+            lines.append("")
+            lines.append("### 模型更新策略")
+            lines.append(f"- model_artifacts.type: {artifacts.get('type', '(none)')}")
+            lines.append(f"- model_artifacts.registry: {artifacts.get('registry', '(none)')}")
+            lines.append(f"- model_update_policy.kind: {policy.get('kind', '(none)')}")
+            lines.append(f"- inference_policy: {policy.get('inference_policy', '(none)')}")
+            lines.append(f"- allow_year_alias: {policy.get('allow_year_alias', False)}")
+            lines.append(f"- train_entrypoint: {policy.get('train_entrypoint', '(none)')}")
     lines.append("")
     lines.append(f"### Matrix 依赖 ({len(matrices)})")
     if not matrices:
@@ -995,59 +1452,6 @@ def _describe_factor_topology(factor_code: str) -> str:
     return "\n".join(lines)
 
 
-def _render_run_prompt(*, factor_code: str, topology_md: str, run_id: str) -> str:
-    """组装派发给 claude --model sonnet 的 prompt.
-
-    重要: claude session 直接在 PROJECT_ROOT 跑, .data/ 写入立即对主仓库生效.
-    """
-    return _textwrap.dedent(
-        f"""\
-        # 任务: 因子 {factor_code} 全链路数据更新
-
-        你是 AlchemistQuantHub 平台的因子运维 agent. 请把因子 `{factor_code}` 的数据
-        从 raw → matrix → cache 全部推进到 **过去 10 年至最新交易日**.
-
-        > 本次 session 直接在主仓库根目录运行, `.data/` 写入立即对主仓库生效, 无需
-        > 任何搬运. 不要 git commit 代码 (run 的产物是 `.data/` 下的数据文件, 已经
-        > 被 .gitignore 排除; 通过 OSS 同步走云端).
-
-        ## 当前拓扑与状态
-
-        {topology_md}
-
-        ## 推进步骤 (按需执行, 已经满足的可跳过)
-
-        1. **数据源覆盖检查**: 对每个 [MISS] 的 matrix, 通过 `auto-data` 路由 (ricequant / gild / wind 等) 接入 raw, 然后调用
-           `quant_core.data.adapter.raw_to_matrix.convert()` 构建 matrix 文件. 对 [HIT] 但 mtime
-           老旧的 matrix, 通过 `MatrixUpdater` 增量更新.
-        2. **跑因子 pipeline (更新 cache 第三层)**: 使用平台标准命令, 务必带上 `AQH_RUN_ID` 环境变量, 否则进度无法回传到 Web 端:
-
-           ```bash
-           AQH_RUN_ID={run_id} .venv/bin/python -m data.pipeline.sources.factor_standard.cli init {factor_code} --force
-           ```
-
-           若需要增量更新, 使用 `update {factor_code}` 代替 `init {factor_code} --force`.
-        3. **收尾**: 任务结束前调用以下 Python 一行命令标记 run 完成 (无论成功失败):
-
-           ```bash
-           AQH_RUN_ID={run_id} .venv/bin/python -c "from quant_core.runtime import complete_run; complete_run('{run_id}', status='done', message='全链路完成')"
-           ```
-
-        ## 约束
-        - 严格遵守 P3 数据三规范: 不直接消费 raw, 必经 matrix.
-        - 不绕过 quant_core: 不要自写 `df.to_parquet('.data/matrix/xxx.parquet')`.
-        - 默认时间窗: end = 今天, start = end - 10y (除非 SPEC 显式约束更短).
-        - **不修改代码 / 不 git commit**: 本次 run 是数据运维任务, 只动 `.data/`. 若发现代码 bug 阻塞流程, 用 AskUserQuestion 报告.
-        - 遇到不确定问题, 优先使用 `AskUserQuestion` 而不是猜.
-
-        ## Run ID
-        `{run_id}` — 所有 pipeline 命令读 env `AQH_RUN_ID` 自动上报进度到 `logs/runs/{run_id}.json` (运行态日志, 不入 git).
-
-        开始吧.
-        """
-    )
-
-
 class RunDispatchRequest(BaseModel):
     model: str = "sonnet"
 
@@ -1065,22 +1469,30 @@ class RunDispatchResponse(BaseModel):
     topology_preview: str
 
 
+class RunCancelResponse(BaseModel):
+    ok: bool
+    run_id: str
+    status: str
+    message: str
+    pid: int | None = None
+
+
 @router.post("/detail/{factor_code}/run", response_model=RunDispatchResponse)
 async def run_factor(factor_code: str, body: RunDispatchRequest):
-    """派发一次因子全链路 run — claude sonnet session 直接在主仓库 PROJECT_ROOT 跑.
+    """派发一次标准因子增量 run — 本地 deterministic runner 直接在主仓库跑.
 
     设计动机:
       - run 的业务产物全部在 `.data/` 下 (已 .gitignore, 走 OSS 同步, 不入 git)
-      - 用 worktree 会让 `.data/` 双写隔离, run 完成后还要手工搬回主仓库才能恢复 → 易丢
+      - 不用 worktree, 避免 `.data/` 双写隔离和回收遗漏
       - 直接在主仓库 cwd 运行, `.data/` 改动立即生效, 无搬运成本
-      - prompt 内强约束 claude 不修改代码, 不做 git commit
+      - 复杂模型因子只做 plan/update; 缺 checkpoint 时写清 plan 后停止, 不自动启动云训练
 
     产物布局:
       - **业务产物** 落 `.data/` (matrix/cache/...): 持久化, 走 OSS 同步
       - **运行态日志** 落 `logs/runs/<run_id>*` (不持久化, gitignore):
         - <run_id>.json             — quant_core.runtime 维护的进度
         - <run_id>__dispatch.json   — 派发元数据 (factor_code/session_id/pid/...)
-        - <run_id>__session.log     — claude stdout/stderr
+        - <run_id>__session.log     — factor_standard runner stdout/stderr
     """
     # 定位因子, 抽拓扑
     fp = _resolve_standard_factor_py(factor_code)
@@ -1111,13 +1523,14 @@ async def run_factor(factor_code: str, body: RunDispatchRequest):
     child_env = dict(_os.environ)
     child_env["AQH_RUN_ID"] = run_id
 
-    prompt = _render_run_prompt(factor_code=factor_code, topology_md=topology_md, run_id=run_id)
+    python_bin = PROJECT_ROOT / ".venv" / "bin" / "python3"
+    python_cmd = str(python_bin) if python_bin.exists() else sys.executable
     cmd = [
-        CLAUDE_CLI,
-        "--model", body.model,
-        "--session-id", session_id,
-        "--permission-mode", "acceptEdits",
-        "-p", prompt,
+        python_cmd,
+        "-u",
+        "-m",
+        "data.pipeline.sources.factor_standard.run_incremental",
+        factor_code,
     ]
     try:
         proc = _subprocess.Popen(
@@ -1131,8 +1544,8 @@ async def run_factor(factor_code: str, body: RunDispatchRequest):
         )
     except FileNotFoundError:
         log_fh.close()
-        complete_run(run_id, status="failed", message=f"claude CLI 未找到 ({CLAUDE_CLI})")
-        raise HTTPException(500, f"claude CLI 未找到 ({CLAUDE_CLI})")
+        complete_run(run_id, status="failed", message=f"Python 解释器未找到 ({python_cmd})")
+        raise HTTPException(500, f"Python 解释器未找到 ({python_cmd})")
 
     # 落 dispatch metadata
     try:
@@ -1144,6 +1557,8 @@ async def run_factor(factor_code: str, body: RunDispatchRequest):
                 "session_id": session_id,
                 "pid": proc.pid,
                 "model": body.model,
+                "runner": "factor_standard_incremental",
+                "command": cmd,
                 "cwd": str(PROJECT_ROOT),
                 "log_file": str(log_file),
                 "started_at": datetime.now().isoformat(timespec="seconds"),
@@ -1176,6 +1591,48 @@ def _is_pid_alive(pid: int) -> bool:
         return True
     except (OSError, ProcessLookupError):
         return False
+
+
+def _terminate_run_process(run_id: str) -> tuple[int | None, str]:
+    """Terminate only the local process group recorded in dispatch metadata."""
+    dispatch_fp = PROJECT_ROOT / "logs" / "runs" / f"{run_id}__dispatch.json"
+    if not dispatch_fp.exists():
+        return None, "无 dispatch 记录, 仅标记 cancelled"
+    try:
+        d = json.loads(dispatch_fp.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return None, "dispatch 解析失败, 仅标记 cancelled"
+    pid = int(d.get("pid") or 0)
+    if not pid:
+        return None, "dispatch 无 pid, 仅标记 cancelled"
+    if not _is_pid_alive(pid):
+        return pid, f"PID {pid} 已不存在, 标记 cancelled"
+
+    try:
+        pgid = _os.getpgid(pid)
+    except OSError:
+        pgid = pid
+    try:
+        _os.killpg(pgid, signal.SIGTERM)
+    except ProcessLookupError:
+        return pid, f"PID {pid} 已退出, 标记 cancelled"
+    except OSError:
+        try:
+            _os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
+
+    time.sleep(0.8)
+    if _is_pid_alive(pid):
+        try:
+            _os.killpg(pgid, signal.SIGKILL)
+        except OSError:
+            try:
+                _os.kill(pid, signal.SIGKILL)
+            except OSError:
+                pass
+        return pid, f"已向本地进程组 {pgid} 发送 SIGTERM/SIGKILL"
+    return pid, f"已向本地进程组 {pgid} 发送 SIGTERM"
 
 
 def _reconcile_run_state(state: dict) -> dict:
@@ -1217,6 +1674,28 @@ def _reconcile_run_state(state: dict) -> dict:
     )
     refreshed = _get_progress(run_id)
     return refreshed or state
+
+
+@router.post("/run-progress/{run_id}/cancel", response_model=RunCancelResponse)
+async def cancel_run(run_id: str):
+    """Cancel a Web-dispatched factor run.
+
+    Safety boundary: this endpoint only terminates the local process group stored
+    in logs/runs/<run_id>__dispatch.json. It never scans or kills remote GPU
+    processes.
+    """
+    state = _get_progress(run_id)
+    if state is None:
+        raise HTTPException(status_code=404, detail=f"run_id not found: {run_id}")
+    pid, msg = _terminate_run_process(run_id)
+    complete_run(run_id, status="cancelled", message=msg)
+    log_fp = PROJECT_ROOT / "logs" / "runs" / f"{run_id}__session.log"
+    try:
+        with log_fp.open("a", encoding="utf-8") as f:
+            f.write(f"\n[{datetime.now().isoformat(timespec='seconds')}] CANCEL: {msg}\n")
+    except OSError:
+        pass
+    return RunCancelResponse(ok=True, run_id=run_id, status="cancelled", message=msg, pid=pid)
 
 
 @router.get("/run-progress/{run_id}")
@@ -1298,7 +1777,7 @@ PROGRESS_PHASES = [
 
 
 def _load_research_catalog() -> dict[str, dict]:
-    """读取 factor/research/catalog.yaml, 返回 factor_code → entry 映射 (大写键)."""
+    """读取 factor/research/catalog.yaml, 返回 factor_code/path/research_key → entry 映射."""
     if not RESEARCH_CATALOG_PATH.exists():
         return {}
     import yaml
@@ -1311,6 +1790,10 @@ def _load_research_catalog() -> dict[str, dict]:
         fc = str(entry.get("factor_code", "")).upper()
         if fc:
             out[fc] = entry
+        path = str(entry.get("path", "")).rstrip("/")
+        if path:
+            out[path] = entry
+            out[path.replace("/", "::")] = entry
     return out
 
 
@@ -1344,14 +1827,17 @@ async def research_progress(factor_name: str):
 
     数据源优先级: factor/research/catalog.yaml (auto-factor-replicate 维护的派生索引) → _scan_research_factors 推导.
     """
-    items = _scan_research_factors()
-    match = next((f for f in items if f["name"] == factor_name), None)
+    match = _find_research_factor(factor_name)
     if not match:
         raise HTTPException(status_code=404, detail=f"research factor not found: {factor_name}")
 
     factor_code = str(match.get("factor_code") or match["name"]).upper()
     cat = _load_research_catalog()
-    catalog_entry = cat.get(factor_code)
+    catalog_entry = (
+        cat.get(str(match.get("path", "")).rstrip("/"))
+        or cat.get(str(match.get("research_key", "")))
+        or cat.get(factor_code)
+    )
 
     if catalog_entry:
         phases = dict(catalog_entry.get("phases") or {})
@@ -1368,7 +1854,8 @@ async def research_progress(factor_name: str):
         scan_latest = match.get("latest_round")
         scan_latest_str = f"r{scan_latest}" if scan_latest else ""
         return {
-            "factor_name": factor_name,
+            "factor_name": match["name"],
+            "research_key": match.get("research_key", ""),
             "factor_code": catalog_entry.get("factor_code", factor_code),
             "source": "catalog",
             "phases": phases,
@@ -1387,7 +1874,8 @@ async def research_progress(factor_name: str):
     # Fallback: scan-derived
     phases = _derive_progress_from_scan(match)
     return {
-        "factor_name": factor_name,
+        "factor_name": match["name"],
+        "research_key": match.get("research_key", ""),
         "factor_code": factor_code,
         "source": "scan",
         "phases": phases,

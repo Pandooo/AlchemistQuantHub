@@ -9,7 +9,7 @@
 用法:
   .venv/bin/python3 skills/experience/scripts/patch_keywords.py \\
       --user panyue \\
-      --patch .experience/panyue/kw_patch.json
+      --patch .data/experience/auto-factor-replicate/panyue/kw_patch.json
 """
 
 from __future__ import annotations
@@ -75,6 +75,7 @@ def apply_patch(entries_dir: Path, mapping: dict[str, list[str]], dry_run: bool)
 def main() -> int:
     parser = argparse.ArgumentParser(description="批量更新 entry keywords 字段")
     parser.add_argument("--user", help="用户名")
+    parser.add_argument("--pipeline", default="auto-factor-replicate", help="经验管线名")
     parser.add_argument("--patch", required=True, help="JSON 映射文件路径")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
@@ -89,7 +90,7 @@ def main() -> int:
             import os
             user = os.environ.get("USER", "unknown")
 
-    entries_dir = EXP_DIR / user / "entries"
+    entries_dir = EXP_DIR / args.pipeline / user / "entries"
     patch_path = Path(args.patch)
     if not patch_path.is_absolute():
         patch_path = ROOT / patch_path

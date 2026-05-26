@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """经验池审计脚本。
 
-对 .data/experience/{domain}/{user}/entries/*.md 扫描 6 类健康问题:
+对 .data/experience/{pipeline}/{user}/entries/*.md 扫描 6 类健康问题:
   A1 同 tag 多文件 / 高标题相似度 → 合并候选
   A2 单因子来源 + 结论含专名数值 → corner case 降级候选
   A3 冲突未标注 (基于关键词交叉启发式) → 冲突候选
@@ -9,7 +9,7 @@
   A5 0 引用 + 创建 ≥30 天 + 单因子来源 → 僵尸候选
   A6 keywords 缺失/过短 → 补全候选
 
-输出: .data/experience/{domain}/{user}/AUDIT_REPORT.md
+输出: .data/experience/{pipeline}/{user}/AUDIT_REPORT.md
 配套 SKILL.md 的 audit action 使用。
 """
 
@@ -24,7 +24,7 @@ from datetime import datetime, timezone
 from difflib import SequenceMatcher
 from pathlib import Path
 
-from quant_core.experience import CitationLogger
+from quant_core.experience import CitationLogger, ExperienceStore
 
 
 ROOT = Path(__file__).resolve().parents[5]
@@ -126,8 +126,8 @@ def load_entries(entries_dir: Path) -> list[dict]:
     return rows
 
 
-def load_citation_counts() -> Counter:
-    return Counter(CitationLogger().stats())
+def load_citation_counts(pipeline: str) -> Counter:
+    return Counter(CitationLogger(pipeline=pipeline).stats())
 
 
 def audit_a1_same_tag(entries: list[dict]) -> list[tuple[str, list[str]]]:
@@ -401,11 +401,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="经验池健康审计")
     parser.add_argument("--user", help="用户名; 默认 git config user.name")
     parser.add_argument("--json", action="store_true", help="仅输出机器可读 JSON 汇总, 不写报告")
-    parser.add_argument("--all-users", action="store_true", help="遍历 .data/experience/{domain}/ 下所有用户目录")
-    parser.add_argument("--domain", default="factor", help="经验域 (factor/strategy/shared, 默认 factor)")
+    parser.add_argument("--all-users", action="store_true", help="遍历 .data/experience/{pipeline}/ 下所有用户目录")
+    parser.add_argument("--domain", default="factor", help="历史兼容参数: 经验域 (factor/strategy/shared, 默认 factor)")
+    parser.add_argument("--pipeline", default=None, help="经验管线名 (默认 auto-factor-replicate)")
     args = parser.parse_args()
 
-    domain_dir = EXP_DIR / args.domain
+    pipeline = args.pipeline or ExperienceStore.pipeline_for_domain(args.domain)
+    store = ExperienceStore(pipeline=pipeline)
+    domain_dir = store.root
     if args.all_users:
         users = [p.name for p in domain_dir.iterdir() if p.is_dir() and (p / "entries").exists()] if domain_dir.exists() else []
     else:
@@ -433,7 +436,7 @@ def main() -> int:
             summaries.append({"user": user, "total": 0, "error": "entries/ 为空"})
             continue
 
-        citations = load_citation_counts()
+        citations = load_citation_counts(pipeline)
         now = datetime.now(tz=timezone.utc)
 
         a1_tag_groups = audit_a1_same_tag(entries)

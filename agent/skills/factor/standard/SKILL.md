@@ -410,13 +410,20 @@ cache 目录不是 registry 字段, 由 `config/settings.yaml` 的 `paths.cache.
 ```json
 {
   "kind": "annual_checkpoint",
-  "inference_policy": "latest_available_until_retrain_start",
-  "retrain_start_year": 2025,
+  "inference_policy": "exact_year",
+  "retrain_start_year": null,
   "train_entrypoint": "train.py",
   "execution": {"gpu_required": true, "preferred_backend": "featurize", "local_allowed": false},
   "resource_profile": {"parallel_axes": ["dataset", "mode", "seed"], "expected_seed_count": 3}
 }
 ```
+
+**年度 checkpoint 围栏 (硬约束)**:
+- 研报复现 / self_built 的年度滚动模型默认必须 `inference_policy="exact_year"`: score 年份 Y 只能使用 year=Y 的 checkpoint；year=Y 的 checkpoint 内部可按报告语义使用 Y-1 作为验证期, 但文件命名仍以“服务/打分年份”记录。
+- `latest_available_until_retrain_start` 只允许用于明确支持“模型跨年沿用”的生产因子, 且 MANIFEST 必须显式写 `allow_year_alias: true` 并在 SPEC/README 说明依据。否则 `ModelUpdatePlanner` 会把 alias 转为缺失年份训练任务或 blocked, 不得继续 update。
+- 每次 `cli.py plan-model {factor_code}` / `update {factor_code}` 后, agent 必须检查并汇报 `training_tasks`、`blocked_ranges`、`model_year_aliases`。`model_year_aliases` 非空不是普通 warning: 没有 `allow_year_alias: true` 时必须停止；即便允许, 也要在报告中说明 `score_year -> model_year` 的业务依据。
+- 不允许为了省 GPU 时间把缺失年份 checkpoint 静默映射到上一年; 如缺年, 正确动作是生成 plan、上云训练、回收 artifacts 后再推理。
+- 起始时间不套用普通因子的“近 10 年”默认值: cache 已存在时从 `_registry.json.last_date + 1` 增量补齐; cache 未初始化时从 matrix 可执行起点与最早完整 checkpoint `ready_from` 二者较晚者开始. 若模型训练资产更晚, 以模型可服务水位为准。
 
 ### §6.3 定时跑批 (gateway 待补)
 
@@ -630,7 +637,7 @@ factors:
 matrix 事实回写 (§10): N 条候选 → M 条已 append 到 matrix .md
 后续两条旁路由可并行进行:
 
-[1] 经验沉淀 — 把本次研究/标准化的成功/失败/理论经验写入 .data/experience/factor/{user}/
+[1] 经验沉淀 — 把本次研究/标准化的成功/失败/理论经验写入 .data/experience/auto-factor-replicate/{user}/
     → /auto-factor-replicate:experience
 
 [2] ops 算子提取 (可选) — 若标准化扫描发现可沉淀的公式/算子

@@ -2,7 +2,7 @@
 
 > agent + 人共治的量化研究平台
 
-AI Agent 与研究员共同维护的端到端量化研究环境。**agent 主导长流程, 人在关键 checkpoint 审核**, 通过模块化 plugin / skill 体系把"数据接入 → 因子构建 → 策略回测 → 经验沉淀"串成可追溯、可复用的飞轮。
+AI Agent 与研究员共同维护的端到端量化研究环境。**agent 主导长流程, 人在关键 checkpoint 审核**。平台标准化的是数据底座、runner、审计与最终因子/策略产物, 不强行标准化研究员的研究方法; 个性化因子/策略研究范式通过 private plugin 接入, 在开放研究过程中保留方法差异, 最终收敛成可追溯、可复用的 standard 产物。
 
 ```bash
 bin/start.sh init      # 初始化环境 (uv sync + settings + agent 上下文)
@@ -18,19 +18,20 @@ bin/start.sh web       # 启动 Web 旁路由 (前端 :5173 + 后端 :8100)
 一个把**量化研究流程交给 AI agent 长流程驱动**, 同时让研究员保留监督与决策权的项目工作台。它包含:
 
 - **三层数据底座** — raw / matrix / cache, 时间切分防未来信息, 命名 + 元数据强约束
-- **因子 / 策略两层** — research (探索, 任意风格) + standard (标准化, 不可变), 严格分离
+- **因子 / 策略两层** — research 保留研究员方法个性, standard 统一产物契约, 两层严格分离
 - **quant_core 横向收束** — BaseFactor 因子计算器 / 算子公式库 / 回测引擎 / 优化器 / 归因 / cache 全链路追溯
-- **agent 编排层** — 60+ skill 按 forward / align / backward 三步飞轮组织, 通过 plugin 暴露给 Claude / Codex 自动发现
+- **agent 编排层** — common / private plugin + 60+ skill 按 forward / align / backward 三步飞轮组织, 暴露给 Claude / Codex 自动发现
 - **Web 旁路由** — 监控 / 查看 / 配置 / 轻编辑, 不取代 IDE 与终端
 - **经验池** — 每轮 SPEC / 报告 / 失败教训沉淀, 跨用户跨会话 RAG 检索
 
 ## 为什么构建这个项目
 
-量化研究天然存在三对张力, 本项目用一致的工程化方案把它们逐一收敛:
+量化研究天然存在四对张力, 本项目用一致的工程化方案把它们逐一收敛:
 
 1. **探索 vs 复用** — research 层放任 agent 探索 (失败也无所谓), standard 层只保留通过审计的成熟产物
 2. **算子封装 vs 公式自由** — 算子库不是函数包, 是 markdown 公式描述; agent 看公式自己写 pandas/numpy, 数据飞轮 = 增量描述新公式
 3. **agent 自动 vs 人监督** — LLM 只判断与路由, 所有 deterministic 计算 (因子值 / IC / 优化 / 归因 / 打包) 由 quant_core runner 执行, 产物落 `.data/cache/` 下由 `settings.yaml` 派生的子目录, 可追溯
+4. **公共平台 vs 私域方法** — 公共能力沉淀为 common plugin / quant_core, 研究员自己的因子或策略研究范式沉淀为 private plugin; 平台统一管理输入、审计、产物与版本, 不吞掉方法差异
 
 > 设计目标: 研究员从"手写每根 pipeline"中解放, 把精力投到"决策与审核"; agent 在严格的目录纪律 + SPEC 对齐 + 三步飞轮约束下, 长流程自跑而不失控。
 
@@ -43,7 +44,7 @@ bin/start.sh web       # 启动 Web 旁路由 (前端 :5173 + 后端 :8100)
 | ① | 数据 | `data/` | 25+ 数据源接入脚本 (raw 维护); raw → matrix adapter 集中在 quant_core |
 | ② | 因子 | `factor/` | research (agent 驱动) + standard (标准化库) 两层 |
 | ③ | 策略 | `strategy/` | research + standard (RQAlphaPlus 风格 init+handle_bar) 两层 |
-| ④ | Agent | `agent/` | plugins + skills + gateway 集中管理, 60+ skill |
+| ④ | Agent | `agent/` | common/private plugins + skills + gateway 集中管理, 60+ skill |
 | ⑤ | Web | `web/` | 旁路由可视化 (三级菜单 + 多主题), 不替代 IDE |
 | ⑥ | quant_core | `quant_core/` | 横向标准化收束 (factor BaseFactor + 算子公式 / data adapter / strategy 引擎 / scorer / optimizer / attribution / runtime) |
 
@@ -73,7 +74,7 @@ AlchemistQuantHub/
 ├── strategy/           ③ 策略两层 (research + standard)
 ├── agent/              ④ Agent 编排层
 │   ├── plugins/        common + private 插件 (公共平台能力 + 私域研究范式)
-│   ├── skills/         skill 源码, 按 domain 分组 (data / factor / strategy / model / scaffold / shared / compute / web)
+│   ├── skills/         skill 源码, 按 domain 分组 (data / factor / strategy / scaffold / shared / compute / web)
 │   ├── subagents/      专属 subagent (quant-spec-auditor / auto-data-ops)
 │   └── gateway/        scheduler + task_queue
 ├── web/                ⑤ React + FastAPI 旁路由
@@ -98,8 +99,42 @@ AlchemistQuantHub/
 plugin 按物理目录分层: `agent/plugins/common/` 放公共平台能力, `agent/plugins/private/` 放私域研究范式。每个 plugin 的 `marketplace.json#tier` 必须与所在目录一致:
 
 - **common plugin**: 公共 AI 能力, 如 `auto-data` / `auto-scaffold` / `auto-literature` / `auto-compute` / `auto-web`
-- **private plugin**: 研究范式插件, 如 `auto-factor-replicate` / `auto-strategy`; 过程开放, 但输入只能来自 `.data/matrix` / `.data/cache` / standard 产物, 输出必须收敛到 standard factor / strategy / model
-- **兼容 alias**: `auto-factor` 仅保留旧入口迁移提示, 新事实源为 `auto-factor-replicate`
+- **private plugin**: 研究范式插件, 如 `auto-factor-replicate` / `auto-strategy`; 过程开放, 但输入只能来自 `.data/matrix` / `.data/cache` / standard 产物, 输出必须收敛到 standard factor / strategy
+- **research 流程路由**: private plugin 必须在 `factor|strategy/research/.../manifest.json#pipeline_method` 写明 `plugin / method / workflow_kind / entry_command`, 再由 research `catalog.yaml` 聚合
+
+## 个性化研究方法接入
+
+AQH 的核心边界是: **研究方法开放, 标准产物统一**。研究员可以把自己认可的因子/策略研究范式封装成 private plugin, 例如当前的 `auto-factor-replicate`, 以及未来可能出现的 `auto-factor-*` / `auto-strategy-*` 方法插件。
+
+private plugin 不直接把某个研究流派写死进平台内核, 也不替代 `quant_core` 做计算; 它只负责调度、门控、监控与经验沉淀, 实际任务由 skill 组织, deterministic 计算仍由 `quant_core` runner 执行。
+
+```
+研究员方法
+  -> private plugin (调度 / 门控 / 监控)
+  -> factor|strategy/research/<author>/.../manifest.json#pipeline_method
+  -> research/catalog.yaml 聚合
+  -> spec / construct / backtest / align / experience
+  -> standard skill
+  -> factor|strategy/standard/... + data/pipeline + .data/cache
+```
+
+落地约束:
+
+- **输入统一**: private plugin 只能消费 `.data/matrix` / `.data/cache` / standard 产物, 不直接消费 raw
+- **过程开放**: research 目录允许保留不同研究员、不同方法、不同轮次的探索痕迹
+- **路由可追溯**: 每个 research 项目的 `manifest.json#pipeline_method` 记录 `plugin / method / workflow_kind / entry_command / skills`
+- **出口统一**: 每个 private plugin 必须有 `standard` skill, 最终只能产出标准 factor / strategy
+- **依赖单向**: plugin / skill 可以依赖 `quant_core`, `quant_core` 不反向依赖任何 plugin / skill
+
+## 多人多方案治理
+
+平台用目录命名空间 + manifest + 派生 catalog 管理不同人、不同研究方案:
+
+- **不同人**: `factor/research/<author>/<factor_name>/` 与 `strategy/research/<author>/<cat>/<strategy_name>/` 以 `<author>` 隔离研究过程, 研究员可以保留自己的 SPEC、rounds、对齐报告与经验记录
+- **不同方法**: 同一个研究主题可以由不同 private plugin 或不同 `pipeline_method.method` 推进, 差异写入 manifest, 由 `catalog.yaml` 聚合展示
+- **不同成熟度**: research 是探索事实源; standard 是通过审计后的稳定产物库, 用不可变版本管理, 可被其他研究员、策略、Web 与数据管线复用
+- **不同视角**: `auto-scaffold:audit` 检查目录 / manifest / catalog 一致性, `plugin-contract-audit` 检查 private plugin 契约, `workflow-audit` 检查研究工作流语义
+- **不同入口**: Web 后续按 factor / strategy 下的研究插件二级菜单展示监控页; 终端仍通过 plugin command + skill 执行深度研究
 
 ## Agent 编排速查
 

@@ -3,9 +3,9 @@
 
 三级结构:
   .data/experience/INDEX.md                               — 团队总索引
-  .data/experience/strategy/{user}/SUMMARY.md             — 用户经验概要
-  .data/experience/strategy/{user}/entries/                — 单条经验详情
-  .data/experience/strategy/{user}/strategies/{name}_{ver}.md — 策略版本经验笔记
+  .data/experience/auto-strategy/{user}/SUMMARY.md             — 用户经验概要
+  .data/experience/auto-strategy/{user}/entries/                — 单条经验详情
+  .data/experience/auto-strategy/{user}/strategies/{name}_{ver}.md — 策略版本经验笔记
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[5]
 STRATEGY_STANDARD_DIR = ROOT / "strategy" / "standard"
 CATALOG_PATH = STRATEGY_STANDARD_DIR / "catalog.yaml"
 EXP_DIR = ROOT / ".data" / "experience"
+DEFAULT_PIPELINE = "auto-strategy"
 
 
 NOTE_TEMPLATE = """# EXPERIENCE NOTE — {strategy_name} / {version}
@@ -76,15 +77,9 @@ def detect_latest_version(strategy_name: str) -> str:
 VALID_DOMAINS = ("factor", "strategy", "shared")
 
 
-def _domain_dir(domain: str) -> Path:
-    if domain not in VALID_DOMAINS:
-        raise ValueError(f"无效 domain: {domain} (允许: {VALID_DOMAINS})")
-    return EXP_DIR / domain
-
-
-def ensure_user_structure(user: str, domain: str = "strategy") -> None:
-    """确保 (domain, user) 目录和子目录存在 (委托 ExperienceStore)。"""
-    store = ExperienceStore(domain=domain)
+def ensure_user_structure(user: str, pipeline: str = DEFAULT_PIPELINE) -> None:
+    """确保 (pipeline, user) 目录和子目录存在 (委托 ExperienceStore)。"""
+    store = ExperienceStore(pipeline=pipeline, artifact_kind="strategies")
     store.ensure_structure(user)
     strategies_dir = store.root / user / "strategies"
     strategies_dir.mkdir(parents=True, exist_ok=True)
@@ -101,19 +96,24 @@ def ensure_index() -> bool:
 
 > 团队共 0 条经验 | 最后更新: {now}
 
-| 用户 | 总数 | 成功 | 失败 | 理论 | 概要 |
-|------|------|------|------|------|------|
+| Pipeline | 用户 | 总数 | 成功 | 失败 | 理论 | 概要 |
+|---|---|---|---|---|---|---|
 """,
         encoding="utf-8",
     )
     return True
 
 
-def ensure_note(strategy_name: str, version: str, user: str, domain: str = "strategy") -> tuple[Path, bool]:
+def ensure_note(
+    strategy_name: str,
+    version: str,
+    user: str,
+    pipeline: str = DEFAULT_PIPELINE,
+) -> tuple[Path, bool]:
     """确保策略经验笔记存在。"""
     find_strategy_entry(strategy_name)
 
-    strategies_dir = _domain_dir(domain) / user / "strategies"
+    strategies_dir = EXP_DIR / pipeline / user / "strategies"
     strategies_dir.mkdir(parents=True, exist_ok=True)
     note_path = strategies_dir / f"{strategy_name}_{version}.md"
 
@@ -134,9 +134,14 @@ def main() -> int:
     parser.add_argument("--user", help="用户名（默认从 git config 获取）")
     parser.add_argument(
         "--domain",
-        default="strategy",
+        default=None,
         choices=VALID_DOMAINS,
-        help="经验域 (strategy=auto-strategy 类, factor=auto-factor-replicate 类, shared=跨域共享; 默认 strategy)",
+        help="历史兼容参数: strategy/factor/shared; 新代码请用 --pipeline",
+    )
+    parser.add_argument(
+        "--pipeline",
+        default=None,
+        help="经验管线名 (默认 auto-strategy; 例如未来 auto-strategy-*)",
     )
     args = parser.parse_args()
 
@@ -155,14 +160,15 @@ def main() -> int:
     created_index = ensure_index()
     print(f"INDEX: {'created' if created_index else 'exists'} {EXP_DIR / 'INDEX.md'}")
 
-    ensure_user_structure(user, args.domain)
-    print(f"USER: {user} (domain={args.domain}) — structure ensured")
+    pipeline = args.pipeline or ExperienceStore.pipeline_for_domain(args.domain or "strategy")
+    ensure_user_structure(user, pipeline)
+    print(f"USER: {user} (pipeline={pipeline}) — structure ensured")
 
     if not args.strategy:
         return 0
 
     version = args.version or detect_latest_version(args.strategy)
-    note_path, created_note = ensure_note(args.strategy, version, user, args.domain)
+    note_path, created_note = ensure_note(args.strategy, version, user, pipeline)
     print(f"NOTE: {'created' if created_note else 'exists'} {note_path}")
     return 0
 

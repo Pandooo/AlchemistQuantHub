@@ -5,10 +5,12 @@
 
 from quant_core.experience.citation import CitationLogger
 from quant_core.experience.retriever import ExperienceRetriever
-from quant_core.experience.store import ExperienceStore
+from quant_core.experience.store import ExperienceStore, domain_for_pipeline, normalize_pipeline
 
 __all__ = [
     "ExperienceStore",
     "ExperienceRetriever",
     "CitationLogger",
+    "normalize_pipeline",
+    "domain_for_pipeline",
 ]

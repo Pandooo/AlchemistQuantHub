@@ -79,6 +79,14 @@ interface RunDispatchResponse {
   topology_preview: string;
 }
 
+interface RunCancelResponse {
+  ok: boolean;
+  run_id: string;
+  status: string;
+  message: string;
+  pid?: number | null;
+}
+
 interface RelocationPlan {
   rename_dir: boolean;
   move_category: boolean;
@@ -337,10 +345,7 @@ const FactorEditor: React.FC<Props> = ({ factor }) => {
 
   const handleRun = async () => {
     if (runState?.status === 'running') {
-      Modal.info({
-        title: '已有 run 在跑',
-        content: <Text>请等它完成, 或在 Claude Code app 中 /resume 接管处理.</Text>,
-      });
+      handleCancelRun();
       return;
     }
     try {
@@ -352,30 +357,62 @@ const FactorEditor: React.FC<Props> = ({ factor }) => {
       setDismissedRunId('');
       qc.invalidateQueries({ queryKey: ['factor-active-run', factor.name] });
       Modal.success({
-        title: '因子全链路 run 已派发',
+        title: '因子增量 run 已启动',
         width: 600,
         content: (
           <div style={{ fontSize: 13, lineHeight: 1.7 }}>
             <p>
-              Claude Code (sonnet) 已在<Text strong>主仓库</Text>后台启动,
+              本地标准 pipeline 已在<Text strong>主仓库</Text>后台启动增量更新,
               <code style={{ fontSize: 12 }}> .data/ </code>
-              写入立即对主仓库生效, 不再走 worktree 拷贝, 无需手工搬运.
+              写入立即对主仓库生效。复杂模型因子会先检查 checkpoint,
+              缺权重时会直接停止并展示缺口, 不会自动启动云端训练.
             </p>
             <div style={{ fontFamily: 'var(--font-mono)', fontSize: 12, background: 'var(--surface-subtle)', padding: 10, borderRadius: 6, marginTop: 8 }}>
               <div>run_id: {res.run_id}</div>
-              <div>session_id: {res.session_id}</div>
+              <div>pid: {res.pid}</div>
               <div style={{ wordBreak: 'break-all' }}>cwd: {res.cwd}</div>
               <div style={{ wordBreak: 'break-all' }}>log: {res.log_file}</div>
             </div>
-            <Text type="secondary" style={{ fontSize: 11 }}>
-              如需接管, 在 Claude Code app 中执行 `claude --resume {res.session_id}`
-            </Text>
           </div>
         ),
       });
     } catch (e) {
       const msg = e instanceof ApiError ? e.message : e instanceof Error ? e.message : String(e);
       message.error(`派发失败: ${msg}`);
+    }
+  };
+
+  const handleCancelRun = async () => {
+    if (!runState || runState.status !== 'running') return;
+    const confirmed = await new Promise<boolean>((resolve) => {
+      Modal.confirm({
+        title: '终止当前 run',
+        icon: <ExclamationCircleFilled style={{ color: '#d97706' }} />,
+        content: (
+          <div style={{ fontSize: 13, lineHeight: 1.7 }}>
+            <p>将终止当前本地增量更新进程组，并把 run 标记为 cancelled。</p>
+            <Text code>{runState.run_id}</Text>
+          </div>
+        ),
+        okText: '终止',
+        okButtonProps: { danger: true },
+        cancelText: '取消',
+        onOk: () => resolve(true),
+        onCancel: () => resolve(false),
+      });
+    });
+    if (!confirmed) return;
+    try {
+      const res = await apiFetch<RunCancelResponse>(
+        `/factor/run-progress/${runState.run_id}/cancel`,
+        { method: 'POST' },
+      );
+      message.success(res.message || '已终止 run');
+      qc.invalidateQueries({ queryKey: ['factor-active-run', factor.name] });
+      qc.invalidateQueries({ queryKey: ['factor-run-log', runState.run_id] });
+    } catch (e) {
+      const msg = e instanceof ApiError ? e.message : e instanceof Error ? e.message : String(e);
+      message.error(`终止失败: ${msg}`);
     }
   };
 
@@ -404,17 +441,17 @@ const FactorEditor: React.FC<Props> = ({ factor }) => {
           rightExtra={
             <Tooltip title={
               runState?.status === 'running'
-                ? `正在跑 (${runState.steps_done}/${runState.expected_steps})`
-                : 'Run — 派发 claude sonnet session, 推进数据全链路至 10y 至今'
+                ? `终止当前 run (${runState.steps_done}/${runState.expected_steps})`
+                : 'Run — 规划并执行标准因子更新；复杂模型会先检查 checkpoint 训练计划'
             }>
               <Button
                 size="small"
-                type="primary"
+                type={runState?.status === 'running' ? 'default' : 'primary'}
+                danger={runState?.status === 'running'}
                 icon={runState?.status === 'running' ? <StopOutlined /> : <PlayCircleOutlined />}
                 onClick={handleRun}
-                loading={runState?.status === 'running'}
               >
-                Run
+                {runState?.status === 'running' ? '终止' : 'Run'}
               </Button>
             </Tooltip>
           }

@@ -110,28 +110,6 @@
       }
     },
     {
-      "name": "auto-factor",
-      "source": {
-        "source": "local",
-        "path": "./agent/plugins/private/auto-factor"
-      },
-      "policy": {
-        "installation": "AVAILABLE",
-        "authentication": "ON_INSTALL"
-      },
-      "category": "Productivity",
-      "tier": "private",
-      "alias_for": "auto-factor-replicate",
-      "research_domain": "factor",
-      "workflow_kind": "compat_alias",
-      "web_monitor": {
-        "domain": "factor",
-        "menu": "研究插件",
-        "route_id": "factor.plugin.auto-factor",
-        "status": "alias"
-      }
-    },
-    {
       "name": "auto-factor-replicate",
       "source": {
         "source": "local",
@@ -149,27 +127,6 @@
         "domain": "factor",
         "menu": "研究插件",
         "route_id": "factor.plugin.auto-factor-replicate",
-        "status": "registered"
-      }
-    },
-    {
-      "name": "auto-model",
-      "source": {
-        "source": "local",
-        "path": "./agent/plugins/private/auto-model"
-      },
-      "policy": {
-        "installation": "AVAILABLE",
-        "authentication": "ON_INSTALL"
-      },
-      "category": "Productivity",
-      "tier": "private",
-      "research_domain": "model",
-      "workflow_kind": "factor_combo",
-      "web_monitor": {
-        "domain": "model",
-        "menu": "研究插件",
-        "route_id": "model.plugin.auto-model",
         "status": "registered"
       }
     },

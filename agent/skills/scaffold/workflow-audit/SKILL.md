@@ -1,7 +1,7 @@
 ---
 name: workflow-audit
 description: 插件工作流语义审计工具 — 对指定 auto-* plugin 执行 14 维度深度审计 (quant_core 耦合 / 缺失集成 / 脚本扩展 / 语义冲突 / 技能边界 / I/O 结构 / P7 飞轮 / P9 经验 / 门控协议 / 产物链 / 跨插件边界 / 文档自洽 / 脚本成熟度 / subagent 职责), 生成富 HTML 报告. 触发词：/auto-scaffold:workflow-audit、工作流审计、语义审计、plugin审计
-argument-hint: --plugin <auto-factor-replicate|auto-data|auto-model|auto-strategy|...> [--baseline auto-factor-replicate] [--open-dims D1,D2,...|all]
+argument-hint: --plugin <auto-factor-replicate|auto-data|auto-strategy|...> [--baseline auto-factor-replicate] [--open-dims D1,D2,...|all]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 # ── 流程编排 ──
 phase: align
@@ -14,7 +14,7 @@ skip-allowed: false
 
 # /auto-scaffold:workflow-audit — 插件工作流语义审计
 
-> **核心定位**: 对指定 auto-* plugin 执行 **工作流级语义审计**, 产出与 `factor_pipeline_audit.html` / `auto_model_pipeline_audit.html` 同等质量的富 HTML 报告.
+> **核心定位**: 对指定 auto-* plugin 执行 **工作流级语义审计**, 产出与 `factor_pipeline_audit.html` 同等质量的富 HTML 报告.
 >
 > **与 scaffold/audit 的关系**: 互补不重叠.
 > - `audit` = **基础设施级** (P11/SKILL.md/marketplace/池索引/matrix/standard/cache 7 项确定性检查)
@@ -25,14 +25,14 @@ skip-allowed: false
 ## §0 调用入口
 
 ```
-/auto-scaffold:workflow-audit --plugin auto-model
-/auto-scaffold:workflow-audit --plugin auto-model --baseline auto-factor-replicate
+/auto-scaffold:workflow-audit --plugin auto-strategy
+/auto-scaffold:workflow-audit --plugin auto-strategy --baseline auto-factor-replicate
 /auto-scaffold:workflow-audit --plugin auto-data --open-dims D1,D2,D6
 ```
 
 | 参数 | 说明 | 默认 |
 |------|------|------|
-| `--plugin` | 目标 plugin 名 (如 `auto-model`) | 必填 |
+| `--plugin` | 目标 plugin 名 (如 `auto-strategy`) | 必填 |
 | `--baseline` | 对比基线 plugin | `auto-factor-replicate` |
 | `--open-dims` | 报告中默认展开的维度 | `all` (首次全展开) |
 
@@ -110,9 +110,9 @@ ls agent/skills/<domain>/<skill>/references/ 2>/dev/null
 
 对基线 plugin (默认 auto-factor-replicate) 执行同样的信息收集, 构建对比表:
 
-| 维度 | 基线 (auto-factor-replicate) | 目标 (auto-model) | 覆盖率 |
+| 维度 | 基线 (auto-factor-replicate) | 目标 (auto-strategy) | 覆盖率 |
 |------|----|----|-----|
-| skills 数 | 7 | 7 | 100% |
+| skills 数 | 7 | 6 | ~86% |
 | scripts 总数 | 34 | ? | ?% |
 | templates | 10 | ? | ?% |
 | references | 6 | ? | ?% |
@@ -120,13 +120,13 @@ ls agent/skills/<domain>/<skill>/references/ 2>/dev/null
 逐 skill 功能映射:
 | 功能 | 基线 skill | 目标 skill | 备注 |
 |------|-----------|-----------|------|
-| 规约 | factor:spec | model:spec | 相同职责 |
-| 构建 | factor:construct | model:construct | 相同职责 |
-| 计算 | factor:backtest | model:train + model:evaluate | model 拆分为两阶段 |
-| 对齐 | factor:align | model:align | 相同职责 |
-| 入库 | factor:standard | model:standard | 相同职责 |
-| 算子 | factor:ops | (无) | model 复用 factor ops |
-| 经验 | factor:experience | model:experience | 相同职责 |
+| 规约 | factor:spec | strategy:spec | 相同职责 |
+| 构建 | factor:construct | strategy:construct | 相同职责 |
+| 计算 | factor:backtest | strategy:backtest | 相同职责 |
+| 对齐 | factor:align | strategy:align | 相同职责 |
+| 入库 | factor:standard | strategy:standard | 相同职责 |
+| 算子 | factor:ops | (无) | strategy 复用 factor 算子 |
+| 经验 | factor:experience | strategy:experience | 相同职责 |
 
 ### §2.4 逐维度审计
 
@@ -185,7 +185,7 @@ ls agent/skills/<domain>/<skill>/references/ 2>/dev/null
 mkdir -p logs/plugin_audit_report
 ```
 
-**报告质量基准**: 参考 `logs/factor_pipeline_audit.html` 和 `logs/auto_model_pipeline_audit.html` 的信息密度和可视化质量. 每个维度 section 应包含:
+**报告质量基准**: 参考 `logs/factor_pipeline_audit.html` 的信息密度和可视化质量. 每个维度 section 应包含:
 - 判定提示框 (PASS=.ao / WARN=.aw / FAIL=.ad)
 - 发现详情表 (table)
 - 如有建议改进, 附 flow diagram (.fl) 展示"现状 vs 应改"
@@ -226,7 +226,7 @@ mkdir -p logs/plugin_audit_report
 
 ### 3.3 依赖矩阵
 
-行: quant_core 模块 (按域分组: factor / model / data / scorer / search / strategy / experience / utils / runtime)
+行: quant_core 模块 (按域分组: factor / data / scorer / search / strategy / experience / utils / runtime)
 列: 目标 plugin 的每个 skill
 标记: `●` 已联动 / `✗` 应联动未联动 (红色背景行) / NEW 建议新增 (粉色背景行)
 
@@ -255,7 +255,7 @@ mkdir -p logs/plugin_audit_report
 参见 `references/directory_semantics.md`. D6 维度审计时必须参照此表.
 
 核心规则:
-1. **factor/model/strategy/data** = 量化脚本、临时研究结果、数据运维脚本
+1. **factor/strategy/data** = 量化脚本、临时研究结果、数据运维脚本
 2. **.data** = 重数据, 通过 OSS 共享给团队
 3. **web** = 平台可视化旁路由
 4. **quant_core** = 标准化工具箱, 需严格人工审核, **不可接入自动化更新结果**

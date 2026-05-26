@@ -29,12 +29,23 @@ def load_catalog() -> dict:
     return {"strategies": []}
 
 
-def note_exists(strategy: str, version: str, user: str) -> bool:
+def note_exists(
+    strategy: str,
+    version: str,
+    user: str,
+    pipeline: str = "auto-strategy",
+) -> bool:
     """检查经验笔记是否存在。"""
-    return (EXP_DIR / "strategy" / user / "strategies" / f"{strategy}_{version}.md").exists()
+    return (EXP_DIR / pipeline / user / "strategies" / f"{strategy}_{version}.md").exists()
 
 
-def collect_targets(strategy_name: str | None, version: str | None, include_existing: bool, user: str = "panyue") -> list[dict]:
+def collect_targets(
+    strategy_name: str | None,
+    version: str | None,
+    include_existing: bool,
+    user: str = "panyue",
+    pipeline: str = "auto-strategy",
+) -> list[dict]:
     data = load_catalog()
     items: list[dict] = []
     for entry in data.get("strategies", []):
@@ -46,7 +57,7 @@ def collect_targets(strategy_name: str | None, version: str | None, include_exis
             continue
         if version and ver != version:
             continue
-        exists = note_exists(name, ver, user)
+        exists = note_exists(name, ver, user, pipeline)
         if exists and not include_existing:
             continue
         items.append(
@@ -68,10 +79,17 @@ def main() -> int:
     parser.add_argument("--strategy", help="只查看指定策略")
     parser.add_argument("--version", help="只查看指定版本")
     parser.add_argument("--user", default="panyue", help="用户名")
+    parser.add_argument("--pipeline", default="auto-strategy", help="经验管线名")
     parser.add_argument("--json", action="store_true", help="输出 JSON")
     args = parser.parse_args()
 
-    targets = collect_targets(args.strategy, args.version, include_existing=args.all, user=args.user)
+    targets = collect_targets(
+        args.strategy,
+        args.version,
+        include_existing=args.all,
+        user=args.user,
+        pipeline=args.pipeline,
+    )
 
     if args.json:
         print(json.dumps(targets, ensure_ascii=False, indent=2))
