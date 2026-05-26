@@ -1,0 +1,120 @@
+import json
+from pathlib import Path
+
+from quant_core.runtime.model_update import plan_model_update
+
+
+def _entry() -> dict:
+    return {
+        "factor_code": "RNN_DAY_UNI",
+        "model_artifacts": {
+            "type": "torch_checkpoints",
+            "storage": "cache",
+            "cache_relative_path": "artifacts/checkpoints",
+            "registry": "artifacts/checkpoints/checkpoint_registry.json",
+            "datasets": ["day"],
+            "modes": ["uni"],
+            "seeds": [0, 1, 2],
+            "expected_seed_count": 3,
+        },
+        "model_update_policy": {
+            "kind": "annual_checkpoint",
+            "inference_policy": "latest_available_until_retrain_start",
+            "retrain_start_year": 2025,
+            "train_entrypoint": "train.py",
+            "resource_profile": {"expected_seed_count": 3},
+        },
+    }
+
+
+def _write_registry(cache_dir: Path, years: list[int], *, missing_seed: int | None = None) -> None:
+    root = cache_dir / "artifacts" / "checkpoints"
+    root.mkdir(parents=True)
+    records = []
+    for year in years:
+        for seed in (0, 1, 2):
+            if missing_seed is not None and year == years[-1] and seed == missing_seed:
+                continue
+            rel = f"artifacts/checkpoints/day/uni/year_{year}_seed_{seed}.pt"
+            (cache_dir / rel).parent.mkdir(parents=True, exist_ok=True)
+            (cache_dir / rel).write_bytes(b"x")
+            records.append({
+                "factor_code": "RNN_DAY_UNI",
+                "dataset": "day",
+                "mode": "uni",
+                "year": year,
+                "seed": seed,
+                "path": rel,
+                "manifest_path": f"artifacts/checkpoints/day/uni/year_{year}_manifest.json",
+                "size_bytes": 1,
+                "mtime_iso": "2026-01-01T00:00:00+00:00",
+                "metadata": {},
+            })
+        (cache_dir / f"artifacts/checkpoints/day/uni/year_{year}_manifest.json").write_text(
+            "{}",
+            encoding="utf-8",
+        )
+    (root / "checkpoint_registry.json").write_text(
+        json.dumps({
+            "status": "PASS",
+            "root": str(root),
+            "expected_seed_count": 3,
+            "records": records,
+            "missing": [],
+            "generated_at": "2026-01-01T00:00:00+00:00",
+        }),
+        encoding="utf-8",
+    )
+
+
+def test_latest_available_policy_aliases_pre_retrain_year(tmp_path: Path) -> None:
+    _write_registry(tmp_path, [2023])
+
+    plan = plan_model_update(
+        factor_code="RNN_DAY_UNI",
+        entry=_entry(),
+        cache_dir=tmp_path,
+        start="2024-01-01",
+        end="2024-12-31",
+    )
+
+    assert plan is not None
+    assert plan.status == "ready_to_infer"
+    assert plan.inferable_ranges[0].score_year == 2024
+    assert plan.inferable_ranges[0].model_year == 2023
+    assert plan.model_year_aliases[0].model_year == 2023
+
+
+def test_retrain_year_requires_missing_checkpoint_task(tmp_path: Path) -> None:
+    _write_registry(tmp_path, [2023])
+
+    plan = plan_model_update(
+        factor_code="RNN_DAY_UNI",
+        entry=_entry(),
+        cache_dir=tmp_path,
+        start="2025-01-01",
+        end="2026-05-22",
+    )
+
+    assert plan is not None
+    assert plan.status == "requires_training"
+    assert [(task.year, task.missing_seeds) for task in plan.training_tasks] == [
+        (2025, [0, 1, 2]),
+        (2026, [0, 1, 2]),
+    ]
+
+
+def test_partial_seed_coverage_requires_only_missing_seed(tmp_path: Path) -> None:
+    _write_registry(tmp_path, [2025], missing_seed=1)
+
+    plan = plan_model_update(
+        factor_code="RNN_DAY_UNI",
+        entry=_entry(),
+        cache_dir=tmp_path,
+        start="2025-01-01",
+        end="2025-12-31",
+    )
+
+    assert plan is not None
+    assert plan.status == "requires_training"
+    assert plan.training_tasks[0].missing_seeds == [1]

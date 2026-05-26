@@ -124,7 +124,7 @@ members = universe.members_for_date("2024-12-31")
 策略 §3 信号定义引用了 `quant_core/factor/ops/operators/*.md` 共享算子时:
 1. Read `quant_core/factor/ops/catalog.yaml` — 确认引用的算子全部存在
 2. 按 P8: 算子是公式文档, agent 看 markdown 公式自己生成 pandas/numpy 代码, **不调用算子函数** (没有)
-3. 缺失 → `/auto-factor:ops --action operator-add` 创建后引用
+3. 缺失 → `/auto-factor-replicate:ops --action operator-add` 创建后引用
 
 ### §2.4 计算性能评估
 
@@ -494,7 +494,7 @@ construct 完成 (CP 1-3 全 PASS) 后, 自动进入下一阶段:
 | skill (下游) | [[agent/skills/strategy/backtest/SKILL.md\|backtest]] | 完整回测 + 业务嗅探 (§6) |
 | skill (下游) | [[agent/skills/strategy/align/SKILL.md\|align]] | 数值对账 (§6) |
 | skill (跨插件) | [[agent/skills/data/matrix-build/SKILL.md\|matrix-build]] | 数据缺口补齐 (§2.1) |
-| skill (跨插件) | [[agent/skills/factor/ops/SKILL.md\|/auto-factor:ops]] | 算子库维护 (§2.3 算子术语对齐) |
+| skill (跨插件) | [[agent/skills/factor/ops/SKILL.md\|/auto-factor-replicate:ops]] | 算子库维护 (§2.3 算子术语对齐) |
 | reference (跨 skill) | [[agent/skills/strategy/experience/references/retrieval_protocol.md\|retrieval_protocol.md]] | CP 失败时经验辅助 (§4.3) |
 | Subagent | `auto-data-ops` | 大批量数据盘点 (§2.1) |
 | Python API | `quant_core.strategy` (StrategyBase / StrategyRunner / StrategyResult / BacktestConstraints) | 策略主类与调度入口 (§0 / §4) |

@@ -94,6 +94,9 @@ export interface DataTopologyCanvasProps {
    * 子类一个虚节点 id).
    */
   lockedAnchorIds?: string[];
+
+  /** 工具栏末尾追加的自定义节点 (例如 data/view 的"智能定位"按钮) */
+  toolbarExtra?: React.ReactNode;
 }
 
 const InnerCanvas: React.FC<DataTopologyCanvasProps> = ({
@@ -103,6 +106,7 @@ const InnerCanvas: React.FC<DataTopologyCanvasProps> = ({
   initialAnchorId = null, defaultFilterMode = false,
   initialViewport = INITIAL_VIEWPORT,
   lockedAnchorIds,
+  toolbarExtra,
 }) => {
   const theme = useThemeStore((s) => s.theme);
   const isDark = theme === 'dark' || theme === 'cyberpunk';
@@ -495,6 +499,12 @@ const InnerCanvas: React.FC<DataTopologyCanvasProps> = ({
           }>
             <Button size="small" icon={<ReloadOutlined />} onClick={resetFilter} />
           </Tooltip>
+          {toolbarExtra && (
+            <>
+              <div style={{ width: 1, height: 18, background: 'var(--line)', margin: '0 4px' }} />
+              {toolbarExtra}
+            </>
+          )}
         </div>
       )}
 

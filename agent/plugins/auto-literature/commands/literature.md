@@ -92,7 +92,7 @@ screen (清单筛选) → [triage 非空?] → review (粗读评估) → [值得
 ---
 粗读完成: 评估 N 条, 通过 M 条 → research, 废弃 K 条 → discard
 
-research 池有 X 条候选文献, 可派发到 auto-factor 或 auto-strategy plugin
+research 池有 X 条候选文献, 可派发到 auto-factor-replicate 或 auto-strategy plugin
 启动研究复现 (走对应 plugin 的 spec → construct 流程); 已研究的条目无需在池中标记。
 ---
 ```
@@ -100,7 +100,7 @@ research 池有 X 条候选文献, 可派发到 auto-factor 或 auto-strategy pl
 ## 上下游
 
 - 上游: 用户指令 / web 文献库页面触发 / cron (定期 screen)
-- 下游: research 池条目 → `auto-factor` / `auto-strategy` 派发研究复现
+- 下游: research 池条目 → `auto-factor-replicate` / `auto-strategy` 派发研究复现
 
 ## 关键文件
 

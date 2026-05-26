@@ -1,15 +1,27 @@
 """strategy router — 策略页 API
 
 读取真实平台数据: strategy/standard/catalog.yaml + strategy/research/ + pipeline/strategy_standard/
+
+附加:
+- /funds/categories + /funds/search + /funds/{secucode}: gild cn_fund_basicinfo 二级搜索
+- /research-dispatch: 自建策略 fire-and-forget 派发到 claude (worktree 隔离)
 """
 from __future__ import annotations
 
+import json
+import os
 import re
+import shlex
+import subprocess
+import uuid
 from datetime import datetime, date as dt_date
 from pathlib import Path
+from threading import Lock
+from typing import Optional
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
+from pydantic import BaseModel
 
 router = APIRouter(tags=["strategy"])
 
@@ -21,6 +33,10 @@ PIPELINE_DIR = PROJECT_ROOT / "data" / "pipeline" / "sources" / "strategy_standa
 REGISTRY_PATH = PIPELINE_DIR / "registry.yaml"
 CACHE_DIR = PROJECT_ROOT / ".data" / "cache" / "strategy"
 TAGS_SCHEMA_PATH = STANDARD_DIR / "_tags_schema.yaml"
+
+FUND_BASIC_PARQUET = PROJECT_ROOT / ".data" / "raw" / "gild" / "cn_fund_basicinfo" / "all.parquet"
+WORKTREES_ROOT = PROJECT_ROOT / ".claude" / "worktrees"
+CLAUDE_CLI = os.environ.get("CLAUDE_CLI", "claude")
 
 
 def _mtime_str(p: Path) -> str:
@@ -516,3 +532,284 @@ async def pipeline():
         "cache_total": len(cache_items),
         "tags_schema": tags_schema,
     }
+
+
+# ---------------------------------------------------------------------------
+# Funds dropdown (gild cn_fund_basicinfo) — 自建策略 step3 基金二级搜索数据源
+# ---------------------------------------------------------------------------
+
+# 一行一只基金 (31k 行 / 81 列), 全量加载 ~14MB. 首次访问时进程级 cache,
+# 后续 query 走 pandas in-memory filter, 性能足够前端实时搜索.
+_FUND_DF_CACHE: dict = {"df": None, "mtime": 0.0}
+_FUND_LOCK = Lock()
+
+# fundtypecode -> 中文类别 (官方注10), 同步暴露给前端作为一级分类
+FUND_CATEGORY_LABELS: dict[int, str] = {
+    1101: "股票型",
+    1103: "混合型",
+    1105: "债券型",
+    1107: "保本型",
+    1109: "货币型",
+    1199: "其他型",
+    1200: "REITs",
+}
+
+
+def _load_fund_basic():
+    """Lazy-load 基金底表 (只保留 dropdown / 拆解需要的列)."""
+    if not FUND_BASIC_PARQUET.exists():
+        raise HTTPException(503, f"基金底表缺失: {FUND_BASIC_PARQUET}")
+    mtime = FUND_BASIC_PARQUET.stat().st_mtime
+    with _FUND_LOCK:
+        if _FUND_DF_CACHE["df"] is not None and _FUND_DF_CACHE["mtime"] == mtime:
+            return _FUND_DF_CACHE["df"]
+        import pandas as pd
+        cols = [
+            "secucode", "secuabbr", "fundtypecode", "fundtype",
+            "investmenttype", "investstyle", "performancebenchmark",
+            "riskreturncharacter", "investtarget", "investfield",
+            "briefintro", "establishmentdate", "enclearingdate", "expiredate",
+        ]
+        df = pd.read_parquet(FUND_BASIC_PARQUET, columns=cols)
+        # 过滤已清算: enclearingdate / expiredate 任一非空且已过期视为停止运作
+        today = pd.Timestamp(dt_date.today())
+        live_mask = df["enclearingdate"].isna() & (
+            df["expiredate"].isna() | (pd.to_datetime(df["expiredate"], errors="coerce") > today)
+        )
+        df = df[live_mask].copy()
+        df["fundtypecode"] = df["fundtypecode"].astype("Int64")
+        _FUND_DF_CACHE["df"] = df
+        _FUND_DF_CACHE["mtime"] = mtime
+        return df
+
+
+@router.get("/funds/categories")
+async def funds_categories():
+    """返回基金一级分类列表 (fundtypecode -> 中文 + 在用基金数)."""
+    try:
+        df = _load_fund_basic()
+    except HTTPException as exc:
+        if exc.status_code == 503:
+            return {"categories": [], "warning": exc.detail}
+        raise
+    counts = df.groupby("fundtypecode", dropna=False).size().to_dict()
+    out = []
+    for code, label in FUND_CATEGORY_LABELS.items():
+        out.append({"code": int(code), "label": label, "count": int(counts.get(code, 0))})
+    out.sort(key=lambda x: x["count"], reverse=True)
+    return {"categories": out, "total_live": int(len(df))}
+
+
+@router.get("/funds/search")
+async def funds_search(category: Optional[int] = None, q: str = "", limit: int = 50):
+    """二级搜索: 在指定 fundtypecode 下按代码/简称模糊匹配, 返回前 N 条.
+
+    - category 为空 → 不限分类
+    - q 为空 → 按 secucode 升序返回前 limit 条
+    - q 命中 secucode 前缀或 secuabbr 子串 (大小写不敏感)
+    """
+    df = _load_fund_basic()
+    if category is not None:
+        df = df[df["fundtypecode"] == category]
+    if q:
+        ql = q.strip().lower()
+        mask = (
+            df["secucode"].fillna("").str.lower().str.startswith(ql)
+            | df["secuabbr"].fillna("").str.lower().str.contains(ql, regex=False)
+        )
+        df = df[mask]
+    df = df.sort_values("secucode").head(max(1, min(limit, 200)))
+    items = [
+        {
+            "secucode": str(r.secucode or ""),
+            "secuabbr": str(r.secuabbr or ""),
+            "fundtypecode": (int(r.fundtypecode) if r.fundtypecode is not None else None),
+            "fundtype": str(r.fundtype or ""),
+            "establishmentdate": (
+                r.establishmentdate.strftime("%Y-%m-%d")
+                if hasattr(r.establishmentdate, "strftime")
+                else (str(r.establishmentdate) if r.establishmentdate else "")
+            ),
+        }
+        for r in df.itertuples(index=False)
+    ]
+    return {"items": items, "total": len(items)}
+
+
+@router.get("/funds/{secucode}")
+async def funds_detail(secucode: str):
+    """返回单只基金详情 — 含风险收益特征 / 业绩比较基准 / 基金简介, 供 agent 拆解."""
+    df = _load_fund_basic()
+    hit = df[df["secucode"].astype(str) == secucode]
+    if hit.empty:
+        raise HTTPException(404, f"基金不存在或已清算: {secucode}")
+    row = hit.iloc[0]
+    return {
+        "secucode": str(row.get("secucode") or ""),
+        "secuabbr": str(row.get("secuabbr") or ""),
+        "fundtypecode": (int(row["fundtypecode"]) if row["fundtypecode"] is not None else None),
+        "fundtype": str(row.get("fundtype") or ""),
+        "investmenttype": (
+            int(row["investmenttype"]) if row.get("investmenttype") is not None else None
+        ),
+        "investstyle": (
+            int(row["investstyle"]) if row.get("investstyle") is not None else None
+        ),
+        "performancebenchmark": str(row.get("performancebenchmark") or ""),
+        "riskreturncharacter": str(row.get("riskreturncharacter") or ""),
+        "investtarget": str(row.get("investtarget") or ""),
+        "investfield": str(row.get("investfield") or ""),
+        "briefintro": str(row.get("briefintro") or ""),
+        "establishmentdate": (
+            row["establishmentdate"].strftime("%Y-%m-%d")
+            if hasattr(row.get("establishmentdate"), "strftime")
+            else ""
+        ),
+    }
+
+
+# ---------------------------------------------------------------------------
+# 自建策略派发: web 提交 → 后端创建 worktree + 启动 detached claude 进程
+# ---------------------------------------------------------------------------
+
+_SLUG_RE = re.compile(r"[^a-z0-9]+")
+
+
+def _slugify(s: str, fallback: str = "strategy") -> str:
+    s = _SLUG_RE.sub("-", (s or "").lower()).strip("-")
+    return s or fallback
+
+
+class StrategyDispatchRequest(BaseModel):
+    name: str
+    category: str
+    prompt: str
+    agent: str = "claude"  # 目前仅 'claude'; 'codex' 暂未启用
+    model: str = "opus"
+    base_branch: str = "main"
+
+
+class StrategyDispatchResponse(BaseModel):
+    task_id: str
+    pid: int
+    session_id: str
+    worktree: str
+    branch: str
+    log_file: str
+    target_dir: str
+    resume_command: str
+    resume_hint: str
+
+
+@router.post("/research-dispatch", response_model=StrategyDispatchResponse)
+async def strategy_research_dispatch(body: StrategyDispatchRequest):
+    """Web 自建策略派发: 建 worktree + 启动 detached claude 进程, 产物落 strategy/research/panyue/<category>/<name>/.
+
+    - agent 仅支持 'claude'; 其它值 400, Codex 等待后续接入
+    - prompt 由前端按表单内容拼好, 后端不做内容改写, 只追加目标路径锚点
+    """
+    if body.agent != "claude":
+        raise HTTPException(400, f"暂不支持 agent={body.agent}, 当前仅 'claude' 可用")
+    if not body.prompt.strip():
+        raise HTTPException(400, "prompt 不能为空")
+    name_slug = _slugify(body.name)
+    cat_slug = _slugify(body.category, fallback="active")
+    target_rel = f"strategy/research/panyue/{cat_slug}/{name_slug}/"
+
+    ts = datetime.now().strftime("%Y%m%d-%H%M%S")
+    task_id = f"selfbuilt-{cat_slug}-{name_slug[:24]}-{ts}"
+    branch = f"claude/{task_id}"
+    worktree_path = WORKTREES_ROOT / task_id
+    session_id = str(uuid.uuid4())
+
+    WORKTREES_ROOT.mkdir(parents=True, exist_ok=True)
+
+    try:
+        subprocess.run(
+            ["git", "-C", str(PROJECT_ROOT), "worktree", "add", "-b", branch,
+             str(worktree_path), body.base_branch],
+            check=True, capture_output=True, text=True,
+        )
+    except subprocess.CalledProcessError as e:
+        try:
+            subprocess.run(
+                ["git", "-C", str(PROJECT_ROOT), "worktree", "add", "-b", branch,
+                 str(worktree_path), "HEAD"],
+                check=True, capture_output=True, text=True,
+            )
+        except subprocess.CalledProcessError as e2:
+            raise HTTPException(
+                500,
+                f"git worktree add failed: {e2.stderr or e.stderr or 'unknown'}",
+            )
+
+    log_file = worktree_path / ".claude-session.log"
+    log_fh = open(log_file, "w", encoding="utf-8")
+
+    # 在用户 prompt 顶部加固一行目标路径, 让 agent 不会跑偏
+    full_prompt = (
+        f"目标研究目录: `{target_rel}` (在新建 worktree 内创建该目录后生成 SPEC.md / strategy.py 等产物).\n\n"
+        + body.prompt
+    )
+
+    cmd = [
+        CLAUDE_CLI,
+        "--model", body.model,
+        "--session-id", session_id,
+        "--permission-mode", "acceptEdits",
+        "-p", full_prompt,
+    ]
+    try:
+        proc = subprocess.Popen(
+            cmd,
+            cwd=str(worktree_path),
+            stdout=log_fh,
+            stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except FileNotFoundError:
+        log_fh.close()
+        raise HTTPException(500, f"claude CLI 未找到 ({CLAUDE_CLI})")
+
+    resume_command = f"claude --resume {session_id}"
+    resume_hint = (
+        f"在 Claude Code 中: cd {worktree_path} && {resume_command}; "
+        f"或直接打开 app, /resume 后选择匹配的 session"
+    )
+    try:
+        (worktree_path / ".aqh-dispatch.json").write_text(
+            json.dumps(
+                {
+                    "task_id": task_id,
+                    "source": "web/strategy/selfbuilt",
+                    "name": body.name,
+                    "category": body.category,
+                    "target_dir": target_rel,
+                    "session_id": session_id,
+                    "pid": proc.pid,
+                    "model": body.model,
+                    "agent": body.agent,
+                    "branch": branch,
+                    "started_at": datetime.now().isoformat(timespec="seconds"),
+                    "cmd": " ".join(shlex.quote(c) for c in cmd[:-1]) + " -p <prompt>",
+                },
+                ensure_ascii=False,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+    except OSError:
+        pass
+
+    return StrategyDispatchResponse(
+        task_id=task_id,
+        pid=proc.pid,
+        session_id=session_id,
+        worktree=str(worktree_path),
+        branch=branch,
+        log_file=str(log_file),
+        target_dir=target_rel,
+        resume_command=resume_command,
+        resume_hint=resume_hint,
+    )

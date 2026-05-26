@@ -126,6 +126,32 @@ def convert(
     else:
         fitted = normalize_columns(fitted, asset_cat)
 
+    def _index_date_range(obj: pd.DataFrame | dict[str, pd.DataFrame]) -> str | None:
+        frames = obj.values() if isinstance(obj, dict) else [obj]
+        mins = []
+        maxs = []
+        for frame in frames:
+            idx = frame.index
+            if isinstance(idx, pd.MultiIndex):
+                level = "biz_date" if "biz_date" in idx.names else idx.names[-1]
+                vals = idx.get_level_values(level)
+            else:
+                vals = idx
+            try:
+                dates = pd.to_datetime(vals)
+            except Exception:
+                continue
+            if len(dates):
+                mins.append(dates.min())
+                maxs.append(dates.max())
+        if not mins:
+            return None
+        return f"{min(mins).date()} - {max(maxs).date()}"
+
+    matrix_time_range = _index_date_range(fitted)
+    if matrix_time_range:
+        md_meta = {**md_meta, "time_range": matrix_time_range}
+
     handler.validate(fitted)
 
     parquet_paths = handler.write(fitted, matrix_name, matrix_root)
@@ -148,7 +174,14 @@ def convert(
     if indicator_part in _PRICE_INDICATORS and adj_matrix_field:
         try:
             adj_df = pd.read_parquet(Path(matrix_root) / f"{adj_matrix_field}.parquet")
-            for pp in parquet_paths:
+            # ★ 仅基于本次 fit 出来的原始 base parquet 派生复权版, 不能 mutate-while-iterating
+            #   parquet_paths (否则 _adj 文件会被再次拿去乘 adj_factor → _adj_adj → 无限链式)
+            base_paths = list(parquet_paths)
+            adj_derived: list[Path] = []
+            for pp in base_paths:
+                # 跳过本身已是 _adj 后缀的派生 (防御性, 当前 base_paths 不应含此情况)
+                if pp.stem.endswith("_adj"):
+                    continue
                 price_df = pd.read_parquet(pp)
                 # 对齐 adj_factor 到 price_df index (ffill 处理缺失日)
                 adj_aligned = adj_df.reindex(price_df.index, method="ffill")
@@ -159,14 +192,8 @@ def convert(
                     adj_name = pp.stem + "_adj"
                     adj_out = pp.parent / f"{adj_name}.parquet"
                     adj_price.to_parquet(adj_out)
-                    parquet_paths.append(adj_out)
-                    # 复权版 .md
-                    adj_md_meta = {
-                        **md_meta,
-                        "adjusted": f"前复权 (adj_factor: {adj_matrix_field})",
-                        "matrix_source": md_meta.get("matrix_source", "") + f" + adj_factor({adj_matrix_field})",
-                    }
-                    # md 落地在后续循环中自动处理 (adj_out 在 parquet_paths 中)
+                    adj_derived.append(adj_out)
+            parquet_paths.extend(adj_derived)
         except Exception:
             pass  # adj_factor 加载失败不阻塞原始 matrix 产出
 

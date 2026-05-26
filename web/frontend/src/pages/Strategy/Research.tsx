@@ -4,7 +4,7 @@ import ReportResearch from '../../components/shared/ReportResearch';
 import SelfBuiltResearch from './SelfBuiltResearch';
 
 const Research: React.FC = () => {
-  const [activeTab, setActiveTab] = useState('report');
+  const [activeTab, setActiveTab] = useState('selfbuilt');
 
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
@@ -13,13 +13,13 @@ const Research: React.FC = () => {
         onChange={setActiveTab}
         style={{ padding: '0 24px' }}
         items={[
-          { key: 'report', label: '报告' },
           { key: 'selfbuilt', label: '自建' },
+          { key: 'report', label: '报告' },
         ]}
       />
       <div style={{ flex: 1, overflow: 'auto' }}>
-        {activeTab === 'report' && <ReportResearch />}
         {activeTab === 'selfbuilt' && <SelfBuiltResearch />}
+        {activeTab === 'report' && <ReportResearch />}
       </div>
     </div>
   );

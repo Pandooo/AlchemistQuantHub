@@ -59,6 +59,9 @@ class RqFetcher:
         self.quota = quota
         self.structurer = structurer
 
+    def _structure(self, df: pd.DataFrame | None, cfg: dict) -> pd.DataFrame:
+        return self.structurer.structure(df, rename_columns=cfg.get("rename_columns"))
+
     def fetch(self, dataset: str, cfg: dict,
               years: list[int] | None = None,
               skip_check=None,
@@ -141,7 +144,7 @@ class RqFetcher:
                     df = api_func(batch, start_date=sd, end_date=ed, **api_kwargs)
                     if df is None or (hasattr(df, "empty") and df.empty):
                         continue
-                    df = self.structurer.structure(df)
+                    df = self._structure(df, cfg)
                     if df.empty:
                         continue
                     df_bytes = df.memory_usage(deep=True).sum()
@@ -192,7 +195,7 @@ class RqFetcher:
             else:
                 df = api_func(**api_kwargs)
 
-            df = self.structurer.structure(df)
+            df = self._structure(df, cfg)
             if df.empty:
                 return
             df_bytes = df.memory_usage(deep=True).sum()
@@ -298,7 +301,7 @@ class RqFetcher:
             if len(batch_dfs) >= flush_every or i == len(codes) - 1:
                 if batch_dfs:
                     combined = pd.concat(batch_dfs, ignore_index=True)
-                    combined = self.structurer.structure(combined)
+                    combined = self._structure(combined, cfg)
                     df_bytes = combined.memory_usage(deep=True).sum()
                     self.quota.record(api_name, dataset, len(batch_dfs), len(combined), int(df_bytes))
                     yield FetchResult(df=combined, year=None, dataset=dataset,
@@ -309,7 +312,7 @@ class RqFetcher:
         # 配额中断或遍历结束后，flush 残留数据（防丢失）
         if batch_dfs:
             combined = pd.concat(batch_dfs, ignore_index=True)
-            combined = self.structurer.structure(combined)
+            combined = self._structure(combined, cfg)
             yield FetchResult(df=combined, year=None, dataset=dataset,
                               metadata={"rows": len(combined), "date_col": date_col, "tail_flush": True})
 
@@ -362,7 +365,7 @@ class RqFetcher:
                     if df is None or df.empty:
                         continue
                     validated = True
-                    df = self.structurer.structure(df)
+                    df = self._structure(df, cfg)
                     if df.empty:
                         continue
                     df_bytes = df.memory_usage(deep=True).sum()
@@ -466,7 +469,7 @@ class RqFetcher:
                     df = api_func(batch, start_q, end_q)
                     if df is None or df.empty:
                         continue
-                    df = self.structurer.structure(df)
+                    df = self._structure(df, cfg)
                     if df.empty:
                         continue
                     df_bytes = df.memory_usage(deep=True).sum()
@@ -596,7 +599,7 @@ class RqFetcher:
                     sd = f"{year}-01-01"
                 ed = _end_date_for_year(year)
                 df = api_func(start_date=sd, end_date=ed, **api_kwargs)
-                df = self.structurer.structure(df)
+                df = self._structure(df, cfg)
                 if df.empty:
                     yield FetchResult(df=pd.DataFrame(), year=year, dataset=dataset,
                                       metadata={"rows": 0, "empty_year": True})

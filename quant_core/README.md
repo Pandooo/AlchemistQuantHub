@@ -83,6 +83,7 @@ quant_core/
 │   ├── runner_base.py            Runner ABC (deterministic 计算基类)
 │   ├── cache_dir.py              research/ad-hoc cache helper；standard root 走 settings
 │   ├── checkpoint_registry.py    模型权重清单登记 (year/seed/manifest 覆盖检查)
+│   ├── model_update.py           模型类 standard factor 持续更新规划 (推理区间 / 缺失训练任务 / 年份 alias)
 │   └── gpu_parallel.py           GPU 进程级并行规划器 (容量估算 + waves + slot env)
 ├── utils/                        ★ 场景专属辅助工具 (非核心计算; 不进公开 API)
 │   └── round_manager.py          rounds/r{N} 迭代目录管理 (factor/strategy research 流程专用)
@@ -177,6 +178,8 @@ from quant_core.runtime import (
     factor_cache_dir, strategy_cache_dir, tmp_cache_dir,
     ModelCheckpointRecord, MissingCheckpointSeed, CheckpointRegistryReport,
     parse_checkpoint_filename, scan_checkpoint_dir, write_checkpoint_registry,
+    ModelInferenceRange, ModelTrainingTask, ModelBlockedRange, ModelYearAlias,
+    ModelUpdatePlan, ModelUpdatePlanner, plan_model_update,
     GPUDeviceSpec, GPUWorkloadSpec, GPUProcessSlot, GPUTaskAssignment, GPUParallelPlan,
     detect_nvidia_smi, estimate_torch_sequence_vram_mb, plan_gpu_parallelism,
 )

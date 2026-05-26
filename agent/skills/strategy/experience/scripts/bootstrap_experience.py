@@ -136,7 +136,7 @@ def main() -> int:
         "--domain",
         default="strategy",
         choices=VALID_DOMAINS,
-        help="经验域 (strategy=auto-strategy 类, factor=auto-factor 类, shared=跨域共享; 默认 strategy)",
+        help="经验域 (strategy=auto-strategy 类, factor=auto-factor-replicate 类, shared=跨域共享; 默认 strategy)",
     )
     args = parser.parse_args()
 

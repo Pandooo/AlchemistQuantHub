@@ -182,8 +182,16 @@ def get_ssh_config(ssh_str: str | None) -> SSHConfig:
 
 def _sshpass_prefix(cfg: SSHConfig) -> list[str]:
     if cfg.password and shutil.which("sshpass"):
-        return ["sshpass", "-p", cfg.password]
+        return ["sshpass", "-e"]
     return []
+
+
+def _ssh_env(cfg: SSHConfig) -> dict[str, str] | None:
+    if cfg.password and shutil.which("sshpass"):
+        env = os.environ.copy()
+        env["SSHPASS"] = cfg.password
+        return env
+    return None
 
 
 def ssh_exec(cfg: SSHConfig, cmd: str, check: bool = True,
@@ -196,8 +204,9 @@ def ssh_exec(cfg: SSHConfig, cmd: str, check: bool = True,
         cmd,
     ]
     if stream:
-        return subprocess.run(full_cmd, check=check)
-    return subprocess.run(full_cmd, capture_output=True, text=True, check=check)
+        return subprocess.run(full_cmd, check=check, env=_ssh_env(cfg))
+    return subprocess.run(full_cmd, capture_output=True, text=True, check=check,
+                          env=_ssh_env(cfg))
 
 
 def scp_upload(cfg: SSHConfig, local: str, remote: str):
@@ -209,7 +218,7 @@ def scp_upload(cfg: SSHConfig, local: str, remote: str):
         f"cat > {remote}",
     ]
     with open(local, "rb") as f:
-        subprocess.run(ssh_cmd, stdin=f, check=True)
+        subprocess.run(ssh_cmd, stdin=f, check=True, env=_ssh_env(cfg))
 
 
 def scp_download(cfg: SSHConfig, remote: str, local: str):
@@ -221,13 +230,14 @@ def scp_download(cfg: SSHConfig, remote: str, local: str):
         f"tar cf - -C $(dirname {remote}) $(basename {remote}) 2>/dev/null",
     ]
     os.makedirs(local, exist_ok=True)
-    result = subprocess.run(ssh_cmd, capture_output=True)
+    result = subprocess.run(ssh_cmd, capture_output=True, env=_ssh_env(cfg))
     if result.returncode == 0 and result.stdout:
         subprocess.run(["tar", "xf", "-", "-C", local],
                        input=result.stdout, check=True)
     else:
         ssh_cmd[-1] = f"cat {remote}"
-        result = subprocess.run(ssh_cmd, capture_output=True, check=True)
+        result = subprocess.run(ssh_cmd, capture_output=True, check=True,
+                                env=_ssh_env(cfg))
         local_path = Path(local)
         if local_path.is_dir():
             local_path = local_path / Path(remote).name
@@ -257,6 +267,26 @@ def ssh_ls(cfg: SSHConfig, remote_path: str) -> list[str]:
         return []
     return [line.strip() for line in result.stdout.strip().split("\n")
             if line.strip()]
+
+
+def remote_path_exists(cfg: SSHConfig, remote_path: str) -> bool:
+    result = ssh_exec(cfg, f"test -e {remote_path}", check=False, stream=False)
+    return result.returncode == 0
+
+
+def rsync_remote_dir_if_exists(cfg: SSHConfig, remote_dir: str, local_dir: Path,
+                               label: str) -> bool:
+    if not remote_path_exists(cfg, remote_dir):
+        print(f"[WARN] 远端不存在，跳过 {label}: {remote_dir}")
+        return False
+    local_dir.mkdir(parents=True, exist_ok=True)
+    print(f"\n同步 {label}: {remote_dir} -> {local_dir.relative_to(ROOT)}")
+    _rsync_with_sshpass(
+        cfg,
+        f"{cfg.user}@{cfg.host}:{remote_dir.rstrip('/')}/",
+        str(local_dir).rstrip("/") + "/",
+    )
+    return True
 
 
 # ── 目标发现 & manifest ────────────────────────────────────────────────
@@ -302,7 +332,7 @@ def do_deploy(cfg: SSHConfig, target: str):
     print(f"\n=== 部署代码: {target} ===\n")
 
     print("[1/4] 创建远端目录...")
-    ssh_exec(cfg, f"mkdir -p {REMOTE_BASE}/code {REMOTE_BASE}/.data/matrix {REMOTE_BASE}/results",
+    ssh_exec(cfg, f"mkdir -p {REMOTE_BASE}/code {REMOTE_BASE}/.data/matrix {REMOTE_BASE}/results {REMOTE_BASE}/envs {REMOTE_BASE}/archive",
              stream=False)
 
     print("[2/4] 上传代码包...")
@@ -355,9 +385,11 @@ def do_setup(cfg: SSHConfig):
     ssh_exec(cfg, f"cd {REMOTE_BASE} && bash setup.sh")
 
 
-def do_run(cfg: SSHConfig, target: str):
+def do_run(cfg: SSHConfig, target: str, check: bool = True) -> bool:
     print(f"\n=== 执行: {target} ===\n")
-    ssh_exec(cfg, f"cd {REMOTE_BASE} && bash run.sh")
+    result = ssh_exec(cfg, f"cd {REMOTE_BASE} && bash run.sh",
+                      check=check)
+    return result.returncode == 0
 
 
 def do_collect(cfg: SSHConfig, target: str):
@@ -384,17 +416,39 @@ def do_collect(cfg: SSHConfig, target: str):
     print("检查远端结果...")
     result = ssh_exec(cfg, f"ls -lh {results_remote}/ 2>/dev/null || echo 'NO_RESULTS'",
                       stream=False)
+    collected = False
     if "NO_RESULTS" in (result.stdout or ""):
-        print("[WARN] 远端无结果文件")
-        return
+        print("[WARN] results/ 下无结果文件，将检查 code/rounds 事实源")
+    else:
+        print(result.stdout)
+        print(f"\n下载 results 到: {local_output.relative_to(ROOT)}")
+        _rsync_with_sshpass(
+            cfg,
+            f"{cfg.user}@{cfg.host}:{results_remote}/",
+            str(local_output).rstrip("/") + "/",
+        )
+        collected = True
 
-    print(result.stdout)
-    print(f"\n下载结果到: {local_output.relative_to(ROOT)}")
-    _rsync_with_sshpass(
-        cfg,
-        f"{cfg.user}@{cfg.host}:{results_remote}/",
-        str(local_output).rstrip("/") + "/",
-    )
+    round_dir = deps.get("round_dir")
+    if round_dir:
+        remote_round = f"{REMOTE_BASE}/code/{round_dir}"
+        print("\n检查 code/rounds 核心产物...")
+        probe = ssh_exec(
+            cfg,
+            " && ".join([
+                f"echo 'round={remote_round}'",
+                f"find {remote_round}/factors -maxdepth 2 -name score.parquet -print 2>/dev/null || true",
+                f"find {remote_round}/checkpoints -type f \\( -name '*.pt' -o -name '*manifest.json' \\) 2>/dev/null | wc -l | xargs -I{{}} echo 'checkpoint_files={{}}'",
+                f"find {remote_round}/logs -maxdepth 1 -type f -print 2>/dev/null || true",
+            ]),
+            check=False,
+            stream=False,
+        )
+        if probe.stdout:
+            print(probe.stdout)
+        if rsync_remote_dir_if_exists(cfg, remote_round, local_output,
+                                      "code/rounds 核心产物"):
+            collected = True
 
     # 同步预计算缓存
     cache_dir = deps.get("cache_dir")
@@ -403,17 +457,31 @@ def do_collect(cfg: SSHConfig, target: str):
         local_cache.mkdir(parents=True, exist_ok=True)
         remote_cache = f"{REMOTE_BASE}/code/{cache_dir}"
         print(f"\n同步远端缓存: {remote_cache}")
-        cmd = [
-            "rsync", "-avz", "--progress",
-            "-e", f"ssh -p {cfg.port} -o StrictHostKeyChecking=no",
-            "--include", "*.parquet", "--include", "*.csv",
-            "--include", "*.json", "--include", "*.pkl",
-            "--include", "*/", "--include", "*.pt", "--include", "*.pth",
-            "--exclude", "*",
-            f"{cfg.user}@{cfg.host}:{remote_cache}/",
-            str(local_cache) + "/",
-        ]
-        subprocess.run(cmd, check=True)
+        if remote_path_exists(cfg, remote_cache):
+            cmd = [
+                "rsync", "-avz", "--progress",
+                "-e", f"ssh -p {cfg.port} -o StrictHostKeyChecking=no",
+                "--include", "*.parquet", "--include", "*.csv",
+                "--include", "*.json", "--include", "*.pkl",
+                "--include", "*/", "--include", "*.pt", "--include", "*.pth",
+                "--exclude", "*",
+                f"{cfg.user}@{cfg.host}:{remote_cache}/",
+                str(local_cache) + "/",
+            ]
+            if cfg.password and shutil.which("sshpass"):
+                cmd = ["sshpass", "-e"] + cmd
+                env = os.environ.copy()
+                env["SSHPASS"] = cfg.password
+            else:
+                env = None
+            subprocess.run(cmd, check=True, env=env)
+            collected = True
+        else:
+            print(f"[WARN] 远端缓存不存在: {remote_cache}")
+
+    if not collected:
+        print("[WARN] 未发现可回收产物。请先用 status --target 检查远端云盘状态。")
+        return
 
     print(f"\n结果回收完成: {local_output.relative_to(ROOT)}")
 
@@ -472,7 +540,7 @@ def do_data_align(cfg: SSHConfig, target: str, dry_run: bool = False):
     print(f"\n对齐完成: 已同步 {len(missing)} 个 matrix")
 
 
-def do_status(cfg: SSHConfig):
+def do_status(cfg: SSHConfig, target: str | None = None):
     print(f"\n=== 远端状态 ===\n")
     ssh_exec(cfg, f"""
 echo "--- GPU ---"
@@ -489,6 +557,37 @@ ls {REMOTE_BASE}/.data/matrix/*.parquet 2>/dev/null | wc -l | xargs -I{{}} echo 
 echo ""
 echo "--- 进程 ---"
 ps aux | grep python | grep -v grep || echo "无 Python 进程"
+""")
+
+    if not target:
+        return
+
+    manifest = load_manifest(target)
+    deps = manifest.get("deps", {})
+    round_dir = deps.get("round_dir", "")
+    remote_round = f"{REMOTE_BASE}/code/{round_dir}" if round_dir else ""
+    results_remote = f"{REMOTE_BASE}/results/{target}"
+
+    print(f"\n=== 目标持久状态: {target} ===\n")
+    if not remote_round:
+        print("[WARN] manifest 无 round_dir，无法检查 rounds 事实源")
+        return
+
+    ssh_exec(cfg, f"""
+echo "--- results/ ---"
+test -d {results_remote} && find {results_remote} -maxdepth 2 -type f | head -80 || echo "NO_RESULTS"
+echo ""
+echo "--- code round ---"
+test -d {remote_round} && find {remote_round} -maxdepth 3 -type f | head -120 || echo "NO_ROUND"
+echo ""
+echo "--- score.parquet ---"
+find {remote_round}/factors -maxdepth 2 -name score.parquet -print 2>/dev/null || true
+echo ""
+echo "--- checkpoints ---"
+find {remote_round}/checkpoints -type f \\( -name "*.pt" -o -name "*manifest.json" \\) 2>/dev/null | wc -l | xargs -I{{}} echo "{{}} checkpoint/model files"
+echo ""
+echo "--- logs/status ---"
+find {remote_round} -maxdepth 2 -type f \\( -name "*.log" -o -name "*status.json" -o -name "progress*.json" \\) -print 2>/dev/null | head -120 || true
 """)
 
 
@@ -587,8 +686,11 @@ def do_full(cfg: SSHConfig, target: str, include_cache: bool = False):
     if include_cache:
         do_upload_cache(cfg, target)
     do_data_align(cfg, target)
-    do_run(cfg, target)
+    run_ok = do_run(cfg, target, check=False)
     do_collect(cfg, target)
+    if not run_ok:
+        print("\n[WARN] 远端 run.sh 退出非 0；核心产物已尝试回收，请查看日志定位收尾/训练错误。")
+        sys.exit(1)
 
     print(f"\n{'='*60}")
     print(f"全流程完成!")
@@ -621,10 +723,13 @@ def do_handoff(cfg: SSHConfig, target: str,
     do_data_align(cfg, target)
 
     print(f"\n[Handoff 5/5] 远端执行...")
-    do_run(cfg, target)
+    run_ok = do_run(cfg, target, check=False)
 
     print("\n[Handoff] 回收结果...")
     do_collect(cfg, target)
+    if not run_ok:
+        print("\n[WARN] 远端 run.sh 退出非 0；核心产物已尝试回收，请查看日志定位收尾/训练错误。")
+        sys.exit(1)
 
     print(f"\n{'='*60}")
     print(f"Handoff 完成! 结果已回收到本地")
@@ -666,6 +771,11 @@ def main():
 
     p_status = sub.add_parser("status", help="查看远端状态")
     p_status.add_argument("--ssh", help=_ssh_help)
+    p_status.add_argument("--target", "-t", help="可选: 检查目标 rounds/results 持久状态")
+
+    p_probe = sub.add_parser("probe", help="检查远端云盘持久状态")
+    p_probe.add_argument("--ssh", help=_ssh_help)
+    p_probe.add_argument("--target", "-t", required=True)
 
     p_ucache = sub.add_parser("upload-cache", help="上传 _cache 中间产物")
     p_ucache.add_argument("--ssh", help=_ssh_help)
@@ -702,7 +812,9 @@ def main():
     elif args.command == "upload-cache":
         do_upload_cache(cfg, args.target, threshold_mb=args.threshold)
     elif args.command == "status":
-        do_status(cfg)
+        do_status(cfg, target=args.target)
+    elif args.command == "probe":
+        do_status(cfg, target=args.target)
     elif args.command == "full":
         do_full(cfg, args.target, include_cache=args.include_cache)
     elif args.command == "handoff":

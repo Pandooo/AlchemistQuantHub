@@ -586,7 +586,7 @@ def render_report(
                 lines.append(f"- A 参数: `{p['a_params']}`")
                 lines.append(f"- B 参数: `{p['b_params']}`")
                 lines.append("- **建议**: review 二者语义是否重复 — "
-                             "若等价或子集关系, 执行 `/auto-factor:ops --action update` 合并 + "
+                             "若等价或子集关系, 执行 `/auto-factor-replicate:ops --action update` 合并 + "
                              "`--action delete` 清理冗余; 若语义不同但命名近似, 考虑重命名。")
                 lines.append("")
 
@@ -609,7 +609,7 @@ def render_report(
                 for v in f["violations"]:
                     lines.append(f"- {v}")
                 lines.append("")
-                lines.append("**建议**: 按违规项逐条修复, 走 `/auto-factor:ops --action update` 做向后兼容扩展; "
+                lines.append("**建议**: 按违规项逐条修复, 走 `/auto-factor-replicate:ops --action update` 做向后兼容扩展; "
                              "如果语义根本性耦合策略, 考虑回退到策略代码。")
                 lines.append("")
 
@@ -658,7 +658,7 @@ def render_report(
                     lines.append(f"- **{f['location']}**")
                     for issue in f["issues"]:
                         lines.append(f"  - {issue}")
-                    lines.append(f"  - **建议**: 走 `/auto-factor:ops --action formula-update` 修复")
+                    lines.append(f"  - **建议**: 走 `/auto-factor-replicate:ops --action formula-update` 修复")
                 lines.append("")
 
     lines.extend([
@@ -670,9 +670,9 @@ def render_report(
         else "- ✅ 算子库状态良好, 无需操作。",
         "",
         "- 处理方式:",
-        "  - 算子合并/删除 → `/auto-factor:ops --action update|delete`",
-        "  - 语义不通用 → `/auto-factor:ops --action update` (向后兼容扩展)",
-        "  - 公式条目 → `/auto-factor:ops --action formula-update`",
+        "  - 算子合并/删除 → `/auto-factor-replicate:ops --action update|delete`",
+        "  - 语义不通用 → `/auto-factor-replicate:ops --action update` (向后兼容扩展)",
+        "  - 公式条目 → `/auto-factor-replicate:ops --action formula-update`",
         "",
         "- 审计本身**不修改任何代码**, 所有改造走正规 action 以保留变更轨迹。",
         "",

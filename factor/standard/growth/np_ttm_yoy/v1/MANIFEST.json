@@ -1,6 +1,6 @@
 {
   "factor_code": "NP_TTM_YOY",
-  "factor_name": "TTM扣非归母净利润同比增速",
+  "factor_name": "净利润TTM同比——tst",
   "category": "growth",
   "version": "0.2.0",
   "core_version": "1.0.0a3",
@@ -13,5 +13,5 @@
     "ricequant_cn_eq_stock_profitability_1d_inc_net_profit_ttm"
   ],
   "upstream_factor_codes": [],
-  "updated_at": "2026-05-13T11:26:43"
+  "updated_at": "2026-05-25T16:38:32"
 }

@@ -13,49 +13,137 @@
       "name": "auto-compute",
       "source": "./agent/plugins/auto-compute",
       "description": "云计算流程总控插件 — 1 skill (featurize); 把因子/策略代码 + 数据打包, 同步到 Featurize 云 GPU 平台远程执行, 回收结果. 触发: construct §2.3 Level 3 时路由到本插件",
-      "version": "1.0.0"
+      "version": "1.0.0",
+      "tier": "common",
+      "research_domain": null,
+      "workflow_kind": "platform_ops",
+      "web_monitor": {
+        "domain": "compute",
+        "menu": "云计算",
+        "route_id": "compute.plugin.auto-compute",
+        "status": "registered"
+      }
     },
     {
       "name": "auto-data",
       "source": "./agent/plugins/auto-data",
       "description": "数据模块编排插件 — 7 源 skill (gild/ricequant/ifind/wind/mysteel/gogoal/mkt) + 3 数据 skill (matrix-build/align/dq). matrix-build 是 matrix 层唯一总入口 (含转换/检索/提取/反查/形态视图/增量更新). 走 raw → matrix → align/dq 数据飞轮",
-      "version": "1.6.0"
+      "version": "1.6.0",
+      "tier": "common",
+      "research_domain": null,
+      "workflow_kind": "platform_ops",
+      "web_monitor": {
+        "domain": "data",
+        "menu": "数据运维",
+        "route_id": "data.plugin.auto-data",
+        "status": "registered"
+      }
     },
     {
       "name": "auto-factor",
       "source": "./agent/plugins/auto-factor",
-      "description": "因子模块编排插件 — 6 skill (spec/construct/backtest/align/standard/experience) + 2 subagent (auto-data-ops/quant-spec-auditor); 支持 cache→因子→cache 多层依赖 (FactorDependencyGraph 防循环). research_replication 走 spec→construct→backtest→align→standard 5 步, matrix_derived 走 standard 简化分支",
-      "version": "2.5.0"
+      "description": "兼容别名 — auto-factor 已迁移为 auto-factor-replicate. 新能力与事实源只在 auto-factor-replicate 维护.",
+      "version": "2.6.0",
+      "tier": "private",
+      "alias_for": "auto-factor-replicate",
+      "research_domain": "factor",
+      "workflow_kind": "compat_alias",
+      "web_monitor": {
+        "domain": "factor",
+        "menu": "研究插件",
+        "route_id": "factor.plugin.auto-factor",
+        "status": "alias"
+      }
+    },
+    {
+      "name": "auto-factor-replicate",
+      "source": "./agent/plugins/auto-factor-replicate",
+      "description": "因子复现私域插件 — 6 skill (spec/construct/backtest/align/standard/experience) + 2 subagent (auto-data-ops/quant-spec-auditor). 研究过程开放, 最终只落标准 factor 产物.",
+      "version": "2.6.0",
+      "tier": "private",
+      "research_domain": "factor",
+      "workflow_kind": "replication",
+      "web_monitor": {
+        "domain": "factor",
+        "menu": "研究插件",
+        "route_id": "factor.plugin.auto-factor-replicate",
+        "status": "registered"
+      }
     },
     {
       "name": "auto-literature",
       "source": "./agent/plugins/auto-literature",
       "description": "文献运维编排插件 — 三池 (triage/research/discard) + 两 skill (literature-screen 清单筛选 / literature-review 粗读评估), 为中游因子/策略研究复现提供素材。数据落 .data/literature/, 共享代码在 agent/skills/literature/literature/.",
-      "version": "1.0.0"
+      "version": "1.0.0",
+      "tier": "common",
+      "research_domain": null,
+      "workflow_kind": "platform_ops",
+      "web_monitor": {
+        "domain": "literature",
+        "menu": "文献池",
+        "route_id": "literature.plugin.auto-literature",
+        "status": "registered"
+      }
     },
     {
       "name": "auto-model",
       "source": "./agent/plugins/auto-model",
       "description": "model (因子组合层) 端到端流程编排 — 7 skill (spec/construct/train/evaluate/align/standard/experience). beta 试验产品, 接口未稳定不承诺向回兼容.",
-      "version": "0.1.0a0"
+      "version": "0.1.0a0",
+      "tier": "private",
+      "research_domain": "model",
+      "workflow_kind": "factor_combo",
+      "web_monitor": {
+        "domain": "model",
+        "menu": "研究插件",
+        "route_id": "model.plugin.auto-model",
+        "status": "registered"
+      }
     },
     {
       "name": "auto-scaffold",
       "source": "./agent/plugins/auto-scaffold",
-      "description": "全局脚手架治理插件 — 3 skill (audit/plugin-audit/evolve). 新建对象 (skill/plugin/factor/strategy/quant_core 子模块) 由开发者手工编写 + bin/sync_agent_context.py 派生注册; audit 七项健康检查 (P11/SKILL.md/marketplace/池索引/matrix/standard/cache 孤儿), plugin-audit 14 维度插件工作流审计, evolve 派生索引重建 + 孤儿归档 + 经验沉淀.",
-      "version": "1.1.0"
+      "description": "全局脚手架治理插件 — plugin-build / audit / plugin-contract-audit / workflow-audit / evolve. 支持 common/private plugin 构建、契约审计、工作流语义审计与治理后处置.",
+      "version": "1.2.0",
+      "tier": "common",
+      "research_domain": null,
+      "workflow_kind": "platform_governance",
+      "web_monitor": {
+        "domain": "ops",
+        "menu": "治理工具",
+        "route_id": "ops.plugin.auto-scaffold",
+        "status": "registered"
+      }
     },
     {
       "name": "auto-strategy",
       "source": "./agent/plugins/auto-strategy",
       "description": "策略模块编排插件 — 6 skill (spec/construct/backtest/align/standard/experience) + 共享 subagent (auto-data-ops / quant-spec-auditor). 策略层走 StrategyRunner 编排: strategy.py 单文件 (StrategyBase + prepare() hook + handle_bar), construct 只产出 strategy.py (无 run.py). research_replication 走完整 5 步, self_research 走 4 步 (跳过 align)",
-      "version": "2.2.0"
+      "version": "2.2.0",
+      "tier": "private",
+      "research_domain": "strategy",
+      "workflow_kind": "replication",
+      "web_monitor": {
+        "domain": "strategy",
+        "menu": "研究插件",
+        "route_id": "strategy.plugin.auto-strategy",
+        "status": "registered"
+      }
     },
     {
       "name": "auto-web",
       "source": "./agent/plugins/auto-web",
       "description": "Web 可视化平台管理 — 图表/框架构建、执行测试、内容管理",
-      "version": "1.0.0"
+      "version": "1.0.0",
+      "tier": "common",
+      "research_domain": null,
+      "workflow_kind": "platform_ops",
+      "web_monitor": {
+        "domain": "platform",
+        "menu": "Web 产品",
+        "route_id": "platform.plugin.auto-web",
+        "status": "registered"
+      }
     }
   ]
 }

@@ -40,7 +40,7 @@ const TEMPLATES: ResearchTemplate[] = [
 
 ### 研究要求
 1. 将因子灵感转化为 SPEC.md 规约
-2. 按照 AQH 因子研究规范，执行 /auto-factor:factor 流程
+2. 按照 AQH 因子研究规范，执行 /auto-factor-replicate:factor 流程
 3. 生成 SPEC.md → 构建 factor.py → 回测
 `,
   },
@@ -63,7 +63,7 @@ const TEMPLATES: ResearchTemplate[] = [
 
 ### 研究要求
 1. 定义因子公式、参数、股票池
-2. 执行 /auto-factor:spec → construct → backtest
+2. 执行 /auto-factor-replicate:spec → construct → backtest
 3. 检查 IC/IR/分组收益
 `,
   },
@@ -110,7 +110,7 @@ const TEMPLATES: ResearchTemplate[] = [
 ### 研究要求
 1. 明确数据频率和采样规则
 2. 定义聚合方式 (日内 → 日频)
-3. 执行 /auto-factor:spec → construct → backtest
+3. 执行 /auto-factor-replicate:spec → construct → backtest
 `,
   },
   {
@@ -130,7 +130,7 @@ const TEMPLATES: ResearchTemplate[] = [
 ### 研究要求
 1. 明确另类数据源和获取方式
 2. 定义因子构建逻辑
-3. 执行 /auto-factor:spec → construct → backtest
+3. 执行 /auto-factor-replicate:spec → construct → backtest
 4. 评估数据覆盖率和稳定性
 `,
   },
@@ -151,7 +151,7 @@ const TEMPLATES: ResearchTemplate[] = [
 ### 研究要求
 1. 明确子因子列表和权重方案
 2. 定义合成方法 (等权/IC加权/PCA等)
-3. 执行 /auto-factor:spec → construct → backtest
+3. 执行 /auto-factor-replicate:spec → construct → backtest
 4. 与子因子对比评估增量信息
 `,
   },

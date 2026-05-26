@@ -42,7 +42,7 @@ skip-allowed: true
         └─ 完成后 → /auto-strategy:experience (旁路由)
 ```
 
-> **设计**: 无独立 debug 阶段. 前视防御由 rqalpha event loop + history_bars 物理切片 + StrategyBase 0 数据耦合保证; 数值偏离归 align 4 层归因. 跟 auto-factor 同款 (factor 也无 debug).
+> **设计**: 无独立 debug 阶段. 前视防御由 rqalpha event loop + history_bars 物理切片 + StrategyBase 0 数据耦合保证; 数值偏离归 align 4 层归因. 跟 auto-factor-replicate 同款 (factor 也无 debug).
 
 ## §3 路由表
 
@@ -93,9 +93,9 @@ skip-allowed: true
 - align(full) 完成有优化方向 → 迭代 vs 接受
 - 异常 / 失败 → 报告并等指示
 
-## §5 与 auto-factor 路径区别
+## §5 与 auto-factor-replicate 路径区别
 
-| 维度 | auto-factor | auto-strategy |
+| 维度 | auto-factor-replicate | auto-strategy |
 |------|------------|---------------|
 | 流水线步数 | 5/6 步 (含 matrix_derived 简化分支) | 4 步主线 (spec → construct → backtest → standard) + align 条件触发 + experience 旁路由 |
 | 输出 | 因子值 / IC / 分组 | NAV / 夏普 / 归因 |

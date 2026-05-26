@@ -1,23 +1,14 @@
-# Plugin: auto-factor
+# Plugin: auto-factor (compat alias)
 
 ## 用途
 
-auto-factor 插件 — 详见 `commands/` 下的入口指令。
+`auto-factor` 是旧入口兼容别名。新的因子复现私域插件事实源为 `agent/plugins/auto-factor-replicate/`。
 
-## 结构
+## 迁移
 
-```
-auto-factor/
-├── README.md          本文档
-├── commands/<cmd>.md  入口指令路由
-├── agents/            (可选) 专属 subagent
-└── marketplace.json   Claude/Codex 自动发现
-```
-
-## 三步飞轮 (forward / align / backward) skill 矩阵
-
-详见 agent/README.md 总矩阵, 本插件只是入口编排, 实现在 agent/skills/。
+- 新入口: `/auto-factor-replicate:factor`
+- 旧入口: `/auto-factor:factor` 仅用于提醒迁移, 不继续维护研究流程事实源
 
 ## 状态
 
-M0 骨架 — M2 完整实现。
+兼容期 alias。新增能力、审计和 Web 发现都应指向 `auto-factor-replicate`。

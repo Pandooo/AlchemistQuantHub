@@ -1,12 +1,30 @@
 {
   "name": "auto-literature",
   "version": "1.0.0",
+  "tier": "common",
+  "research_domain": null,
+  "workflow_kind": "platform_ops",
   "description": "文献运维编排插件 — 三池 (triage/research/discard) + 两 skill (literature-screen 清单筛选 / literature-review 粗读评估), 为中游因子/策略研究复现提供素材。数据落 .data/literature/, 共享代码在 agent/skills/literature/literature/.",
   "commands_dir": "commands",
   "skills": [
     "literature-screen",
     "literature-review"
   ],
+  "required_skills": [],
+  "input_contracts": [
+    "literature.catalog",
+    "literature.pool"
+  ],
+  "output_contracts": [
+    "literature.pool"
+  ],
+  "research_catalog": null,
+  "web_monitor": {
+    "domain": "literature",
+    "menu": "文献池",
+    "route_id": "literature.plugin.auto-literature",
+    "status": "registered"
+  },
   "shared_modules": [
     "agent.skills.literature.literature"
   ],

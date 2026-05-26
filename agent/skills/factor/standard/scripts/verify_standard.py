@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parents[5]
 REQUIRED_FILES = ("factor.py", "MANIFEST.json")
 REQUIRED_MANIFEST_KEYS = ("factor_code", "origin", "category", "matrix_inputs", "audit_status")
 VALID_ORIGINS = ("research_replication", "matrix_derived", "self_built")
+VALID_VALIDATION_STATUSES = ("pending", "provisional_pass", "strategy_validated", "accepted_with_residual")
 P11_BAN = ("AlchemistAutoQuant", "cyberquant", "from cyberquant", "from alchemist")
 RESEARCH_IMPORT_BAN = (
     "from factor.research",
@@ -87,6 +88,11 @@ def check_manifest_schema(std_dir: Path) -> tuple[bool, str]:
         return False, f"MANIFEST.json 缺字段: {missing}"
     if manifest["origin"] not in VALID_ORIGINS:
         return False, f"origin 非法: {manifest['origin']!r} (允许 {VALID_ORIGINS})"
+    validation_status = manifest.get("validation_status")
+    if validation_status and validation_status not in VALID_VALIDATION_STATUSES:
+        return False, f"validation_status 非法: {validation_status!r}"
+    if manifest.get("audit_status") == "below_anchor_overridden" and not manifest.get("residual_explanation"):
+        return False, "audit_status=below_anchor_overridden 时必须写 residual_explanation"
     return True, f"MANIFEST schema OK (origin={manifest['origin']})"
 
 
@@ -117,6 +123,101 @@ def check_manifest_sha256(std_dir: Path) -> tuple[bool, str]:
     if bad:
         return False, f"MANIFEST sha256 校验失败: {bad}"
     return True, f"{len(files_dict)} 文件 sha256 OK"
+
+
+def check_model_artifacts(std_dir: Path) -> tuple[bool, str]:
+    manifest = json.loads((std_dir / "MANIFEST.json").read_text(encoding="utf-8"))
+    payload = manifest.get("model_artifacts")
+    if not payload:
+        return True, "无 model_artifacts, 跳过"
+    if not isinstance(payload, dict):
+        return False, "model_artifacts 必须是 object"
+    kind = payload.get("type")
+    if kind == "composite_factor":
+        upstream = payload.get("upstream_factor_codes") or []
+        if not upstream:
+            return False, "composite_factor model_artifacts 缺 upstream_factor_codes"
+        return True, f"composite_factor 依赖上游权重 ({len(upstream)} upstream)"
+    if kind != "torch_checkpoints":
+        return False, f"未知 model_artifacts.type={kind!r}"
+
+    storage = payload.get("storage") or "package"
+    if storage not in {"cache", "package"}:
+        return False, f"model_artifacts.storage 非法: {storage!r}"
+    rel_root = payload.get("cache_relative_path") if storage == "cache" else payload.get("relative_path")
+    registry_rel = payload.get("registry")
+    if not rel_root or not registry_rel:
+        return False, "torch_checkpoints 缺 cache_relative_path/relative_path 或 registry"
+    rel_root_path = Path(str(rel_root))
+    registry_path = Path(str(registry_rel))
+    if rel_root_path.is_absolute() or registry_path.is_absolute():
+        return False, "model_artifacts 路径必须为 package/cache 内相对路径, 禁止绝对路径"
+    if storage == "cache":
+        style = std_dir.parent.parent.name
+        name = std_dir.parent.name
+        artifact_base = factor_cache_root() / style / name
+    else:
+        artifact_base = std_dir
+    root = artifact_base / rel_root_path
+    registry = artifact_base / registry_path
+    if not root.exists():
+        return False, f"checkpoint 目录不存在: {rel_root}"
+    if not registry.exists():
+        return False, f"checkpoint registry 不存在: {registry_rel}"
+    reg = json.loads(registry.read_text(encoding="utf-8"))
+    if reg.get("status") != "PASS":
+        return False, f"checkpoint registry status != PASS: {reg.get('status')}"
+    if reg.get("missing"):
+        return False, f"checkpoint registry 存在 missing: {reg.get('missing')}"
+    records = reg.get("records") or []
+    if not records:
+        return False, "checkpoint registry records 为空"
+    missing_files = []
+    absolute_refs = []
+    for rec in records:
+        for key in ("path", "manifest_path"):
+            rel = Path(str(rec.get(key) or ""))
+            if rel.is_absolute():
+                absolute_refs.append(str(rel))
+                continue
+            if not (artifact_base / rel).exists():
+                missing_files.append(str(rel))
+    if absolute_refs:
+        return False, f"checkpoint registry 含绝对路径: {absolute_refs[:3]}"
+    if missing_files:
+        return False, f"checkpoint registry 引用文件缺失: {missing_files[:5]}"
+    expected = int(reg.get("expected_seed_count") or payload.get("expected_seed_count") or 0)
+    if expected:
+        from collections import Counter
+        counts = Counter((r.get("dataset"), r.get("mode"), r.get("year")) for r in records)
+        bad = [k for k, v in counts.items() if v != expected]
+        if bad:
+            return False, f"checkpoint seed 数不完整: {bad[:5]} expected={expected}"
+    return True, (
+        f"model_artifacts OK ({len(records)} records, "
+        f"{payload.get('file_count', '?')} files, {payload.get('total_bytes', '?')} bytes)"
+    )
+
+
+def check_model_update_policy(std_dir: Path) -> tuple[bool, str]:
+    manifest = json.loads((std_dir / "MANIFEST.json").read_text(encoding="utf-8"))
+    policy = manifest.get("model_update_policy")
+    if not policy:
+        return True, "无 model_update_policy, 跳过"
+    if not isinstance(policy, dict):
+        return False, "model_update_policy 必须是 object"
+    if policy.get("kind") not in {"annual_checkpoint"}:
+        return False, f"model_update_policy.kind 非法: {policy.get('kind')!r}"
+    if policy.get("inference_policy") not in {"exact_year", "latest_available_until_retrain_start"}:
+        return False, f"model_update_policy.inference_policy 非法: {policy.get('inference_policy')!r}"
+    entrypoint = policy.get("train_entrypoint")
+    if entrypoint:
+        rel = Path(str(entrypoint))
+        if rel.is_absolute() or ".." in rel.parts:
+            return False, "model_update_policy.train_entrypoint 必须是 standard 包内相对脚本"
+        if not (std_dir / rel).exists():
+            return False, f"model_update_policy.train_entrypoint 不存在: {entrypoint}"
+    return True, f"model_update_policy OK ({policy.get('inference_policy')})"
 
 
 def check_incremental_ready(std_dir: Path) -> tuple[bool, str]:
@@ -326,12 +427,14 @@ CHECKS = [
     ("2. factor.py P11 合规", check_p11),
     ("3. MANIFEST schema", check_manifest_schema),
     ("4. MANIFEST sha256 (可选)", check_manifest_sha256),
-    ("5. incremental_ready", check_incremental_ready),
-    ("6. FactorDependencyGraph", check_dep_graph),
-    ("7. registry 依赖投影", check_dependency_projection),
-    ("8. cache 第三层 (factor_standard pipeline)", check_cache_third_layer),
-    ("9. catalog.yaml 编目 (派生索引)", check_catalog_entry),
-    ("10. cache 路径一致性 (settings.yaml 同步)", check_cache_path_consistency),
+    ("5. model_artifacts (可选)", check_model_artifacts),
+    ("6. model_update_policy (可选)", check_model_update_policy),
+    ("7. incremental_ready", check_incremental_ready),
+    ("8. FactorDependencyGraph", check_dep_graph),
+    ("9. registry 依赖投影", check_dependency_projection),
+    ("10. cache 第三层 (factor_standard pipeline)", check_cache_third_layer),
+    ("11. catalog.yaml 编目 (派生索引)", check_catalog_entry),
+    ("12. cache 路径一致性 (settings.yaml 同步)", check_cache_path_consistency),
 ]
 
 
