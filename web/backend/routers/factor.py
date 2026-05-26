@@ -1881,6 +1881,14 @@ async def research_init_dispatch(body: ResearchInitDispatchRequest):
                 f"git worktree add failed: {fallback_exc.stderr or exc.stderr or 'unknown'}",
             ) from fallback_exc
 
+    # gitignore 共享资产 symlink — 与 .data/.venv 同理, 避免 session 结束后手动迁移
+    for shared_dir in ("factor/research", "strategy/research", "model/research"):
+        src = PROJECT_ROOT / shared_dir
+        dst = worktree_path / shared_dir
+        if src.exists() and not dst.exists():
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.symlink_to(src)
+
     full_prompt = textwrap.dedent(
         f"""\
         # AQH Web 因子初始化派发
