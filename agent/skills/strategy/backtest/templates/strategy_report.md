@@ -64,5 +64,5 @@
 
 | 条件 | 建议 |
 |---|---|
-| 有研报 + 任一锚点 WARN/FAIL | `/auto-strategy:align --mode full` |
-| 全 PASS | `/auto-strategy:standard` |
+| 有研报 + 任一锚点 WARN/FAIL | `/auto-strategy-replicate:align --mode full` |
+| 全 PASS | `/auto-strategy-replicate:standard` |

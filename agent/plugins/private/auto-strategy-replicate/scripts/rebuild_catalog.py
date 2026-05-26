@@ -33,9 +33,9 @@ SPEC_HEADER_FIELDS = [
     "asset",
     "turnover",
 ]
-DEFAULT_PIPELINE_PLUGIN = "auto-strategy"
+DEFAULT_PIPELINE_PLUGIN = "auto-strategy-replicate"
 DEFAULT_PIPELINE_WORKFLOW_KIND = "replication"
-DEFAULT_PIPELINE_COMMAND = "/auto-strategy:strategy"
+DEFAULT_PIPELINE_COMMAND = "/auto-strategy-replicate:strategy"
 DEFAULT_PIPELINE_SKILLS = ["spec", "construct", "backtest", "align", "standard", "experience"]
 
 
@@ -211,8 +211,8 @@ def scan_strategy_dir(strategy_dir: Path, user: str, category: str) -> dict | No
     std_dir = Path("strategy/standard") / category / strategy_dir.name
     if std_dir.exists() and any(d.is_dir() and d.name.startswith("v") for d in std_dir.iterdir()):
         phases["standardize"] = "completed"
-    # experience: 看 .data/experience/auto-strategy/<user>/strategies/<name>_v*.md
-    exp_dir = Path(".data/experience/auto-strategy") / user / "strategies"
+    # experience: 看 .data/experience/auto-strategy-replicate/<user>/strategies/<name>_v*.md
+    exp_dir = Path(".data/experience/auto-strategy-replicate") / user / "strategies"
     if exp_dir.exists() and any(p.name.startswith(f"{strategy_dir.name}_v") for p in exp_dir.iterdir()):
         phases["experience"] = "completed"
 
@@ -258,7 +258,7 @@ def rebuild(research_root: Path, out_path: Path, only_user: str | None = None) -
                 if entry:
                     strategies.append(entry)
     out = {
-        "_header": "派生索引, 由 agent/plugins/private/auto-strategy/scripts/rebuild_catalog.py 重建; 不手改; 编辑 SPEC.md header / manifest.json / rounds/r*/_metadata.json",
+        "_header": "派生索引, 由 agent/plugins/private/auto-strategy-replicate/scripts/rebuild_catalog.py 重建; 不手改; 编辑 SPEC.md header / manifest.json / rounds/r*/_metadata.json",
         "generated_at": datetime.datetime.now().isoformat(timespec="seconds"),
         "strategies": strategies,
     }

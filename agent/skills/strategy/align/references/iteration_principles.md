@@ -1,6 +1,6 @@
 # 迭代核心理念 (r2+ 迭代时必读)
 
-> 适用范围: `/auto-strategy:strategy` 流程在 `align(full) 完成 → construct 迭代` 决策点选择"迭代"时必须遵守。
+> 适用范围: `/auto-strategy-replicate:strategy` 流程在 `align(full) 完成 → construct 迭代` 决策点选择"迭代"时必须遵守。
 
 ## 总纲
 

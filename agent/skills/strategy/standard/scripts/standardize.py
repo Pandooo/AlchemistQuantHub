@@ -69,7 +69,7 @@ def find_research_strategy(strategy_name: str) -> Path:
         subprocess.run(
             [
                 sys.executable,
-                str(ROOT / "agent/plugins/private/auto-strategy/scripts/rebuild_catalog.py"),
+                str(ROOT / "agent/plugins/private/auto-strategy-replicate/scripts/rebuild_catalog.py"),
             ],
             cwd=ROOT,
             check=False,
@@ -378,7 +378,7 @@ def standardize_research(args: argparse.Namespace) -> int:
     call_register(target, user=args.user)
     update_latest_symlink(target)
     print(f"\n✅ {code} 标准化完成 v{v_n}")
-    print(f"   下一步路由: AskUser /auto-strategy:experience (旁路由)")
+    print(f"   下一步路由: AskUser /auto-strategy-replicate:experience (旁路由)")
     return 0
 
 

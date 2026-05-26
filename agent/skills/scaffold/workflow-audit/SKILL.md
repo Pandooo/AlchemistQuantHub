@@ -1,7 +1,7 @@
 ---
 name: workflow-audit
 description: 插件工作流语义审计工具 — 对指定 auto-* plugin 执行 14 维度深度审计 (quant_core 耦合 / 缺失集成 / 脚本扩展 / 语义冲突 / 技能边界 / I/O 结构 / P7 飞轮 / P9 经验 / 门控协议 / 产物链 / 跨插件边界 / 文档自洽 / 脚本成熟度 / subagent 职责), 生成富 HTML 报告. 触发词：/auto-scaffold:workflow-audit、工作流审计、语义审计、plugin审计
-argument-hint: --plugin <auto-factor-replicate|auto-data|auto-strategy|...> [--baseline auto-factor-replicate] [--open-dims D1,D2,...|all]
+argument-hint: --plugin <auto-factor-replicate|auto-data|auto-strategy-replicate|...> [--baseline auto-factor-replicate] [--open-dims D1,D2,...|all]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 # ── 流程编排 ──
 phase: align
@@ -25,14 +25,14 @@ skip-allowed: false
 ## §0 调用入口
 
 ```
-/auto-scaffold:workflow-audit --plugin auto-strategy
-/auto-scaffold:workflow-audit --plugin auto-strategy --baseline auto-factor-replicate
+/auto-scaffold:workflow-audit --plugin auto-strategy-replicate
+/auto-scaffold:workflow-audit --plugin auto-strategy-replicate --baseline auto-factor-replicate
 /auto-scaffold:workflow-audit --plugin auto-data --open-dims D1,D2,D6
 ```
 
 | 参数 | 说明 | 默认 |
 |------|------|------|
-| `--plugin` | 目标 plugin 名 (如 `auto-strategy`) | 必填 |
+| `--plugin` | 目标 plugin 名 (如 `auto-strategy-replicate`) | 必填 |
 | `--baseline` | 对比基线 plugin | `auto-factor-replicate` |
 | `--open-dims` | 报告中默认展开的维度 | `all` (首次全展开) |
 
@@ -110,7 +110,7 @@ ls agent/skills/<domain>/<skill>/references/ 2>/dev/null
 
 对基线 plugin (默认 auto-factor-replicate) 执行同样的信息收集, 构建对比表:
 
-| 维度 | 基线 (auto-factor-replicate) | 目标 (auto-strategy) | 覆盖率 |
+| 维度 | 基线 (auto-factor-replicate) | 目标 (auto-strategy-replicate) | 覆盖率 |
 |------|----|----|-----|
 | skills 数 | 7 | 6 | ~86% |
 | scripts 总数 | 34 | ? | ?% |

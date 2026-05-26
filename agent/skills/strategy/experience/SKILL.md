@@ -1,20 +1,20 @@
 ---
 name: experience
-description: 经验沉淀工具。在每次策略归档后，把本次研究过程中的成功经验、失败经验和理论经验沉淀到长期经验文档；也提供 audit 动作对经验池做健康审计（合并同类、剔除 corner case、发现冲突/过期）。触发词：/auto-strategy:experience、经验沉淀、研究复盘、经验审计
+description: 经验沉淀工具。在每次策略归档后，把本次研究过程中的成功经验、失败经验和理论经验沉淀到长期经验文档；也提供 audit 动作对经验池做健康审计（合并同类、剔除 corner case、发现冲突/过期）。触发词：/auto-strategy-replicate:experience、经验沉淀、研究复盘、经验审计
 argument-hint: [strategy_name | --action audit] [--version vN]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
-# ── 流程编排 (详见 /auto-strategy:strategy) ──
+# ── 流程编排 (详见 /auto-strategy-replicate:strategy) ──
 phase: null  # 旁路由，非固定阶段
-depends-on: ["/auto-strategy:standard → 归档版本"]
-produces: [".data/experience/auto-strategy/{user}/entries/{tag_slug}.md", ".data/experience/auto-strategy/{user}/strategies/{name}_{version}.md", ".data/experience/auto-strategy/{user}/events/{date}_{strategy}_{version}.jsonl", ".data/experience/auto-strategy/{user}/AUDIT_REPORT.md (action=audit)"]
+depends-on: ["/auto-strategy-replicate:standard → 归档版本"]
+produces: [".data/experience/auto-strategy-replicate/{user}/entries/{tag_slug}.md", ".data/experience/auto-strategy-replicate/{user}/strategies/{name}_{version}.md", ".data/experience/auto-strategy-replicate/{user}/events/{date}_{strategy}_{version}.jsonl", ".data/experience/auto-strategy-replicate/{user}/AUDIT_REPORT.md (action=audit)"]
 next: null
 skip-allowed: false  # 归档后的经验沉淀不可跳过
 ---
 
-# /auto-strategy:experience — 经验沉淀
+# /auto-strategy-replicate:experience — 经验沉淀
 
-> **流程位置**: 归档旁路由 — 上一步: `/auto-strategy:standard` | 与 quant_core/factor/ops/因子化(auto-factorize) 并行
-> **前置检查**: 当前策略必须已有归档版本。无归档版本则拒绝执行，建议先跑 `/auto-strategy:standard`。
+> **流程位置**: 归档旁路由 — 上一步: `/auto-strategy-replicate:standard` | 与 quant_core/factor/ops/因子化(auto-factorize) 并行
+> **前置检查**: 当前策略必须已有归档版本。无归档版本则拒绝执行，建议先跑 `/auto-strategy-replicate:standard`。
 
 ## §1 Action 分派
 
@@ -23,11 +23,11 @@ skip-allowed: false  # 归档后的经验沉淀不可跳过
 | action | 适用场景 | 产出 |
 |--------|---------|------|
 | `add` (默认) | 新归档后沉淀本次经验 | 更新 `entries/`、`SUMMARY.md`、`strategies/{name}_{ver}.md`、`events/` |
-| `audit` | 经验池膨胀后做健康体检 | 生成 `.data/experience/auto-strategy/{user}/AUDIT_REPORT.md` + 人工决策清单 |
+| `audit` | 经验池膨胀后做健康体检 | 生成 `.data/experience/auto-strategy-replicate/{user}/AUDIT_REPORT.md` + 人工决策清单 |
 
 Action 路由:
-- 命令形如 `/auto-strategy:experience {strategy_name}` → 走 **add** 流程 (Step 1 ~ Step 6)
-- 命令形如 `/auto-strategy:experience --action audit` → 走 **audit 流程** (见文末"审计动作"一节)
+- 命令形如 `/auto-strategy-replicate:experience {strategy_name}` → 走 **add** 流程 (Step 1 ~ Step 6)
+- 命令形如 `/auto-strategy-replicate:experience --action audit` → 走 **audit 流程** (见文末"审计动作"一节)
 - 触发词含"审计/audit/合并/精简"时优先识别为 audit
 
 ## §2 用途与产物布局
@@ -39,11 +39,11 @@ Action 路由:
 | 层级 | 文件 | 角色 |
 |------|------|------|
 | 团队总 (跨 pipeline / 跨 user) | `.data/experience/INDEX.md` | 总索引, 列各 `(pipeline, user)` 行 + 统计 + 链向 SUMMARY |
-| 用户概要 (per pipeline) | `.data/experience/auto-strategy/{user}/SUMMARY.md` | 用户经验概要 (frontmatter 统计 + 条目索引表) |
-| 单条经验 | `.data/experience/auto-strategy/{user}/entries/{tag_slug}.md` | 单条经验详情 (按用户隔离) |
-| 策略版本笔记 | `.data/experience/auto-strategy/{user}/strategies/{name}_{version}.md` | 单策略版本笔记 (汇总该策略全部经验) |
-| 事件日志 | `.data/experience/auto-strategy/{user}/events/{YYYYMMDD}_{strategy}_{version}.jsonl` | 追加写入, 多人安全并发 |
-| 引用日志 | `.data/experience/auto-strategy/citations.jsonl` | append-only, 程序化写入 |
+| 用户概要 (per pipeline) | `.data/experience/auto-strategy-replicate/{user}/SUMMARY.md` | 用户经验概要 (frontmatter 统计 + 条目索引表) |
+| 单条经验 | `.data/experience/auto-strategy-replicate/{user}/entries/{tag_slug}.md` | 单条经验详情 (按用户隔离) |
+| 策略版本笔记 | `.data/experience/auto-strategy-replicate/{user}/strategies/{name}_{version}.md` | 单策略版本笔记 (汇总该策略全部经验) |
+| 事件日志 | `.data/experience/auto-strategy-replicate/{user}/events/{YYYYMMDD}_{strategy}_{version}.jsonl` | 追加写入, 多人安全并发 |
+| 引用日志 | `.data/experience/auto-strategy-replicate/citations.jsonl` | append-only, 程序化写入 |
 
 ### §2.2 ★ 总分关系 + wiki-link 关联拓扑 (硬约束)
 
@@ -88,7 +88,7 @@ Action 路由:
 经验池按 **pipeline** + **user** 两级隔离, 避免不同研究范式和多人协作交叉污染:
 
 - 用户标识: 优先 `git config user.name`, 回退到 `$USER`
-- pipeline 取值: `auto-strategy` (默认策略管线) / 未来 `auto-strategy-*` / `auto-factor-*` / `shared`
+- pipeline 取值: `auto-strategy-replicate` (默认策略管线) / 未来 `auto-strategy-*` / `auto-factor-*` / `shared`
 - 完整路径形如 `.data/experience/{pipeline}/{user}/...`
 - 每位用户每个 pipeline 的经验存放在 `.data/experience/{pipeline}/{user}/` 下 (含 entries/、strategies/ 子目录), 互不干扰
 - `.data/experience/INDEX.md` 为团队总索引, 各用户 `SUMMARY.md` 统计独立维护
@@ -98,7 +98,7 @@ Action 路由:
 
 | caller | 默认 pipeline | 可读 pipeline |
 |---|---|---|
-| auto-strategy 系列 skill (strategy/spec/construct/backtest/align/standard/experience) | `auto-strategy` | `auto-strategy` + `shared` |
+| auto-strategy-replicate 系列 skill (strategy/spec/construct/backtest/align/standard/experience) | `auto-strategy-replicate` | `auto-strategy-replicate` + `shared` |
 | auto-factor-replicate 系列 skill | `auto-factor-replicate` | `auto-factor-replicate` + `shared` |
 
 显式 `--pipeline shared` 写入跨管线共享经验; entry frontmatter 加 `cross_domain_eligible: true|false` 控制可见性.
@@ -178,8 +178,8 @@ USER_NAME=$(git config user.name 2>/dev/null || echo "$USER")
 
 作用:
 - 确保 `.data/experience/INDEX.md` 存在
-- 确保用户目录结构存在: `.data/experience/auto-strategy/{user}/entries/`、`.data/experience/auto-strategy/{user}/strategies/`、`.data/experience/auto-strategy/{user}/SUMMARY.md`
-- 为当前用户和策略版本创建经验笔记模板: `.data/experience/auto-strategy/{user}/strategies/{name}_{version}.md`
+- 确保用户目录结构存在: `.data/experience/auto-strategy-replicate/{user}/entries/`、`.data/experience/auto-strategy-replicate/{user}/strategies/`、`.data/experience/auto-strategy-replicate/{user}/SUMMARY.md`
+- 为当前用户和策略版本创建经验笔记模板: `.data/experience/auto-strategy-replicate/{user}/strategies/{name}_{version}.md`
 - 自动推断最新归档版本（若未显式传 `--version`）
 
 ### Step 2: 收集本次研究证据
@@ -197,7 +197,7 @@ USER_NAME=$(git config user.name 2>/dev/null || echo "$USER")
 
 ### Step 3: 更新单策略经验笔记
 
-在 `.data/experience/auto-strategy/{user}/strategies/{name}_{version}.md` 中补全三类内容:
+在 `.data/experience/auto-strategy-replicate/{user}/strategies/{name}_{version}.md` 中补全三类内容:
 
 - `## 成功经验`
 - `## 失败经验`
@@ -210,7 +210,7 @@ USER_NAME=$(git config user.name 2>/dev/null || echo "$USER")
 
 ### Step 4: 写入 entries
 
-将当前策略版本中**新增且不重复**的经验，写入 `.data/experience/auto-strategy/{user}/entries/{tag_slug}.md`:
+将当前策略版本中**新增且不重复**的经验，写入 `.data/experience/auto-strategy-replicate/{user}/entries/{tag_slug}.md`:
 
 - 每条经验一个文件，文件名为标签的 slug（如 `buffer机制` → `buffer机制.md`）
 - 文件包含 frontmatter（tag、category、contributor、sources、keywords）
@@ -220,7 +220,7 @@ USER_NAME=$(git config user.name 2>/dev/null || echo "$USER")
 
 ### Step 4.5: 更新 SUMMARY.md
 
-更新 `.data/experience/auto-strategy/{user}/SUMMARY.md`:
+更新 `.data/experience/auto-strategy-replicate/{user}/SUMMARY.md`:
 - frontmatter 中的统计数字（total/success/failure/theory/last_updated）
 - 条目索引表追加新增 entry 行
 
@@ -233,11 +233,11 @@ USER_NAME=$(git config user.name 2>/dev/null || echo "$USER")
 将本次经验沉淀追加写入事件日志:
 
 ```bash
-echo '{"timestamp": "...", "user": "...", "strategy": "...", "version": "...", "action": "experience_added", "categories": {"success": N, "failure": N, "theory": N}}' >> .data/experience/auto-strategy/{user}/events/{YYYYMMDD}_{strategy}_{version}.jsonl
+echo '{"timestamp": "...", "user": "...", "strategy": "...", "version": "...", "action": "experience_added", "categories": {"success": N, "failure": N, "theory": N}}' >> .data/experience/auto-strategy-replicate/{user}/events/{YYYYMMDD}_{strategy}_{version}.jsonl
 ```
 
 事件日志规则:
-- 文件路径: `.data/experience/auto-strategy/{user}/events/{YYYYMMDD}_{strategy}_{version}.jsonl`
+- 文件路径: `.data/experience/auto-strategy-replicate/{user}/events/{YYYYMMDD}_{strategy}_{version}.jsonl`
 - 每行一条 JSON 记录，追加写入（append-only），确保多人并发安全
 - `timestamp` 使用 ISO 8601 格式
 - `categories` 记录本次各类经验的新增条数
@@ -272,11 +272,11 @@ keywords: [PIT面板, merge_asof, 财务数据, 前视偏差]
 理论经验: +N
 
 经验库已更新:
-- .data/experience/auto-strategy/{user}/entries/ (新增/更新 N 个文件)
-- .data/experience/auto-strategy/{user}/strategies/{name}_{version}.md
-- .data/experience/auto-strategy/{user}/SUMMARY.md
+- .data/experience/auto-strategy-replicate/{user}/entries/ (新增/更新 N 个文件)
+- .data/experience/auto-strategy-replicate/{user}/strategies/{name}_{version}.md
+- .data/experience/auto-strategy-replicate/{user}/SUMMARY.md
 - .data/experience/INDEX.md
-- .data/experience/auto-strategy/{user}/events/{YYYYMMDD}_{strategy}_{version}.jsonl
+- .data/experience/auto-strategy-replicate/{user}/events/{YYYYMMDD}_{strategy}_{version}.jsonl
 ```
 
 ## §7 经验库结构说明
@@ -284,7 +284,7 @@ keywords: [PIT面板, merge_asof, 财务数据, 前视偏差]
 ```
 .data/experience/
 ├── INDEX.md                          # 团队总索引
-├── auto-strategy/                    # 当前默认策略管线; 未来可并列 auto-strategy-*
+├── auto-strategy-replicate/          # 当前默认策略管线; 未来可并列 auto-strategy-*
 │   ├── citations.jsonl               # pipeline 引用日志 (append-only, 程序化写入)
 │   └── {user}/                       # 用户目录 (如 panyue/)
 │       ├── SUMMARY.md                # 用户经验概要 + 条目索引 (含 frontmatter 统计)
@@ -364,17 +364,17 @@ keywords: [PIT面板, merge_asof, 财务数据, 前视偏差]
 
 ```bash
 USER_NAME=$(git config user.name 2>/dev/null || echo "$USER")
-.venv/bin/python3 agent/skills/strategy/experience/scripts/audit_experience.py --user "$USER_NAME" --pipeline auto-strategy
+.venv/bin/python3 agent/skills/strategy/experience/scripts/audit_experience.py --user "$USER_NAME" --pipeline auto-strategy-replicate
 ```
 
 脚本作用:
-- 扫描 `.data/experience/auto-strategy/{user}/entries/*.md`
+- 扫描 `.data/experience/auto-strategy-replicate/{user}/entries/*.md`
 - 解析 frontmatter (tag / category / sources / keywords)
 - 按 tag 分组统计重复
 - 计算标题两两 fuzzy 相似度 (difflib SequenceMatcher, ≥0.7 视为高相似)
-- 读取 `.data/experience/auto-strategy/citations.jsonl`，标出 0 引用 + 单策略来源的条目
+- 读取 `.data/experience/auto-strategy-replicate/citations.jsonl`，标出 0 引用 + 单策略来源的条目
 - 检查 keywords 是否缺失或过短
-- 输出 `.data/experience/auto-strategy/{user}/AUDIT_REPORT.md`，内含:
+- 输出 `.data/experience/auto-strategy-replicate/{user}/AUDIT_REPORT.md`，内含:
   - 汇总: 总数 / 候选合并组数 / 候选 corner case / 候选僵尸
   - 表格 1: 同 tag 多文件列表 (A1)
   - 表格 2: 高相似度对 (A1)
@@ -421,7 +421,7 @@ USER_NAME=$(git config user.name 2>/dev/null || echo "$USER")
  "merged": N, "demoted": N, "deprecated": N, "patched_keywords": N, "reviewed": total}
 ```
 
-事件文件: `.data/experience/auto-strategy/{user}/events/{YYYYMMDD}_audit.jsonl`
+事件文件: `.data/experience/auto-strategy-replicate/{user}/events/{YYYYMMDD}_audit.jsonl`
 
 #### Step A6: 输出审计摘要
 
@@ -437,7 +437,7 @@ USER_NAME=$(git config user.name 2>/dev/null || echo "$USER")
   - 保留 (0 引用但高价值): M5 条
 审后: N' 条 entry (净减 Δ)
 
-详细报告: .data/experience/auto-strategy/{user}/AUDIT_REPORT.md
+详细报告: .data/experience/auto-strategy-replicate/{user}/AUDIT_REPORT.md
 ```
 
 ### §9.4 审计频率建议
@@ -461,12 +461,12 @@ USER_NAME=$(git config user.name 2>/dev/null || echo "$USER")
 | skill (检索方) | [[agent/skills/strategy/spec/SKILL.md\|spec]] / [[agent/skills/strategy/construct/SKILL.md\|construct]] / [[agent/skills/strategy/align/SKILL.md\|align]] | 按 retrieval_protocol 检索经验 |
 | skill (跨管线) | [[agent/skills/factor/experience/SKILL.md\|factor/experience]] | 因子复现管线经验 (cross_domain_eligible 时可读) |
 | Python API | `quant_core.experience.ExperienceRetriever` | 经验检索后端 |
-| 派生产物 | `.data/experience/auto-strategy/{user}/entries/{tag_slug}.md` | 单条经验详情 |
-| 派生产物 | `.data/experience/auto-strategy/{user}/strategies/{name}_{version}.md` | 单策略版本笔记 |
-| 派生产物 | `.data/experience/auto-strategy/{user}/SUMMARY.md` | 用户经验概要 + 条目索引 |
-| 派生产物 | `.data/experience/auto-strategy/{user}/AUDIT_REPORT.md` | 审计报告 (action=audit) |
-| 派生产物 | `.data/experience/auto-strategy/{user}/events/{YYYYMMDD}_{strategy}_{version}.jsonl` | 事件日志 (append-only) |
-| 派生产物 | `.data/experience/auto-strategy/citations.jsonl` | 引用日志 (append-only) |
+| 派生产物 | `.data/experience/auto-strategy-replicate/{user}/entries/{tag_slug}.md` | 单条经验详情 |
+| 派生产物 | `.data/experience/auto-strategy-replicate/{user}/strategies/{name}_{version}.md` | 单策略版本笔记 |
+| 派生产物 | `.data/experience/auto-strategy-replicate/{user}/SUMMARY.md` | 用户经验概要 + 条目索引 |
+| 派生产物 | `.data/experience/auto-strategy-replicate/{user}/AUDIT_REPORT.md` | 审计报告 (action=audit) |
+| 派生产物 | `.data/experience/auto-strategy-replicate/{user}/events/{YYYYMMDD}_{strategy}_{version}.jsonl` | 事件日志 (append-only) |
+| 派生产物 | `.data/experience/auto-strategy-replicate/citations.jsonl` | 引用日志 (append-only) |
 | 派生产物 | `.data/experience/INDEX.md` | 团队总索引 |
 
 所有脚本路径前缀: `agent/skills/strategy/experience/`.

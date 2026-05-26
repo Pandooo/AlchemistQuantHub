@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """spec_diff.py — §3.1 终态指标锚点对账 (strategy 版).
 
-★ 边界 (sync /auto-strategy:align SKILL §3.1.1):
+★ 边界 (sync /auto-strategy-replicate:align SKILL §3.1.1):
   优先读 backtest 产物 (rounds/r{N}/strategies/{STRATEGY_CODE}/{summary.json, statistic_all.csv}),
   **不 re-run RQAlphaPlusRunner** (策略 NAV 由 backtest 一次性算清).
   fallback: 产物不存在时 re-run (调 StrategyRunner.run).

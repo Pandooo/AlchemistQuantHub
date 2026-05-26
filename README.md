@@ -99,7 +99,7 @@ AlchemistQuantHub/
 plugin 按物理目录分层: `agent/plugins/common/` 放公共平台能力, `agent/plugins/private/` 放私域研究范式。每个 plugin 的 `marketplace.json#tier` 必须与所在目录一致:
 
 - **common plugin**: 公共 AI 能力, 如 `auto-data` / `auto-scaffold` / `auto-literature` / `auto-compute` / `auto-web`
-- **private plugin**: 研究范式插件, 如 `auto-factor-replicate` / `auto-strategy`; 过程开放, 但输入只能来自 `.data/matrix` / `.data/cache` / standard 产物, 输出必须收敛到 standard factor / strategy
+- **private plugin**: 研究范式插件, 如 `auto-factor-replicate` / `auto-strategy-replicate`; 过程开放, 但输入只能来自 `.data/matrix` / `.data/cache` / standard 产物, 输出必须收敛到 standard factor / strategy
 - **research 流程路由**: private plugin 必须在 `factor|strategy/research/.../manifest.json#pipeline_method` 写明 `plugin / method / workflow_kind / entry_command`, 再由 research `catalog.yaml` 聚合
 
 ## 个性化研究方法接入

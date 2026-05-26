@@ -20,7 +20,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 EXP_ROOT = PROJECT_ROOT / ".data" / "experience"
 DOMAIN_TO_PIPELINE = {
     "factor": "auto-factor-replicate",
-    "strategy": "auto-strategy",
+    "strategy": "auto-strategy-replicate",
     "model": "auto-model",
     "core": "auto-quant-core",
     "scaffold": "auto-scaffold",
@@ -44,7 +44,7 @@ def _pipeline_to_domain(pipeline: str) -> str:
         return PIPELINE_TO_DOMAIN[pipeline]
     if pipeline.startswith("auto-factor-"):
         return "factor"
-    if pipeline.startswith("auto-strategy"):
+    if pipeline.startswith("auto-strategy-"):
         return "strategy"
     if pipeline.startswith("auto-model"):
         return "model"
@@ -135,7 +135,7 @@ async def index():
 @router.get("/entries")
 async def entries(
     q: str = Query("", description="标题/标签/factor/strategy/正文 子串模糊匹配"),
-    pipeline: str = Query("", description="auto-factor-replicate / auto-strategy / 空=不限"),
+    pipeline: str = Query("", description="auto-factor-replicate / auto-strategy-replicate / 空=不限"),
     domain: str = Query("", description="历史兼容: factor / strategy / core / 空=不限"),
     user: str = Query("", description="用户名过滤; 空=不限"),
     type_: str = Query("", alias="type", description="type 子串 (失败/成功/理论/方法...)"),

@@ -18,7 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[5]
 EXP_ROOT = ROOT / ".data" / "experience"
 
-PIPELINES = ["auto-factor-replicate", "auto-strategy", "auto-model", "auto-quant-core", "auto-scaffold", "shared"]
+PIPELINES = ["auto-factor-replicate", "auto-strategy-replicate", "auto-model", "auto-quant-core", "auto-scaffold", "shared"]
 
 
 def _parse_frontmatter(text: str) -> tuple[dict, str, str]:

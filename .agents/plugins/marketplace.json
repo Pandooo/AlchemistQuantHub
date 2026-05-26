@@ -131,10 +131,10 @@
       }
     },
     {
-      "name": "auto-strategy",
+      "name": "auto-strategy-replicate",
       "source": {
         "source": "local",
-        "path": "./agent/plugins/private/auto-strategy"
+        "path": "./agent/plugins/private/auto-strategy-replicate"
       },
       "policy": {
         "installation": "AVAILABLE",
@@ -147,7 +147,7 @@
       "web_monitor": {
         "domain": "strategy",
         "menu": "研究插件",
-        "route_id": "strategy.plugin.auto-strategy",
+        "route_id": "strategy.plugin.auto-strategy-replicate",
         "status": "registered"
       }
     }

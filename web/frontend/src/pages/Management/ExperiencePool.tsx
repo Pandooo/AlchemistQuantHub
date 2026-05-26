@@ -55,7 +55,7 @@ const TYPE_COLOR: Record<string, string> = {
 
 const PIPELINE_COLOR: Record<string, string> = {
   'auto-factor-replicate': 'blue',
-  'auto-strategy': 'purple',
+  'auto-strategy-replicate': 'purple',
   'auto-quant-core': 'gold',
   shared: 'cyan',
 };

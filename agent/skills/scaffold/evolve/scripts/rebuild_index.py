@@ -42,7 +42,7 @@ def rebuild_factor_index(repo_root: Path) -> int:
 
 
 def rebuild_strategy_index(repo_root: Path) -> int:
-    script = repo_root / "agent" / "plugins" / "private" / "auto-strategy" / "scripts" / "rebuild_catalog.py"
+    script = repo_root / "agent" / "plugins" / "private" / "auto-strategy-replicate" / "scripts" / "rebuild_catalog.py"
     if not script.exists():
         return 0
     subprocess.run([sys.executable, str(script)], cwd=repo_root, check=True)

@@ -65,7 +65,7 @@ skill 物理位置在 `agent/skills/literature/`:
 | forward | `literature-screen` | 上游 → triage / discard |
 | forward | `literature-review` | triage → research / discard |
 | align | (隐式) | screen 三层规则 + review 评估口径在 SKILL.md 显式; agent 严格遵循, 不自行修改 config.yaml |
-| backward | (隐式) | research 池条目被 `auto-factor-replicate` / `auto-strategy` 派发后, 由对应 plugin 在 `factor/research/<n>` 或 `strategy/research/<n>` 留痕; 研究池本身不维护状态 |
+| backward | (隐式) | research 池条目被 `auto-factor-replicate` / `auto-strategy-replicate` 派发后, 由对应 plugin 在 `factor/research/<n>` 或 `strategy/research/<n>` 留痕; 研究池本身不维护状态 |
 
 ## 数据使用流程
 
@@ -73,7 +73,7 @@ skill 物理位置在 `agent/skills/literature/`:
 1. 用户 /literature 看仪表盘 → 三池统计
 2. /literature screen → 拉新增清单, 规则筛选 → triage 增量
 3. /literature review → triage 中条目逐条粗读, 推荐入 research
-4. research 池条目 → 由 auto-factor-replicate / auto-strategy plugin 派发 worker 复现
+4. research 池条目 → 由 auto-factor-replicate / auto-strategy-replicate plugin 派发 worker 复现
 ```
 
 ## 依赖
@@ -86,11 +86,11 @@ skill 物理位置在 `agent/skills/literature/`:
 
 - ✅ M2 物理迁移自 AAQ (auto-literature plugin + skills + literature/ Python 包) + P11 改造完成
 - ⬜ M2.5: gangtise client 接入 (下载正文)
-- ⬜ M3: web 文献库页面 + 三池仪表盘 + worker 派发联动 auto-factor-replicate / auto-strategy
+- ⬜ M3: web 文献库页面 + 三池仪表盘 + worker 派发联动 auto-factor-replicate / auto-strategy-replicate
 - ⬜ 后续: OSS 同步 (按 `feedback_oss_defer` 推迟到完整交付后再做)
 
 ## 与其他 plugin 的关系
 
-- `auto-factor-replicate` / `auto-strategy`: research 池条目派发到对应 plugin 的 spec/construct skill 启动复现
+- `auto-factor-replicate` / `auto-strategy-replicate`: research 池条目派发到对应 plugin 的 spec/construct skill 启动复现
 - `auto-data`: 评估时若发现需要新数据, 通知 auto-data 拉 raw + 转 matrix
 - `auto-scaffold`: 全局脚手架可统一查询 literature 池状态作为研究入口

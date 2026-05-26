@@ -1,19 +1,19 @@
 ---
 name: construct
-description: 策略构建工具。从 SPEC.md 全自动生成 strategy.py (含 prepare() hook)，逐步验证 checkpoint，输出构建摘要。触发词：/auto-strategy:construct、构建策略、施工
+description: 策略构建工具。从 SPEC.md 全自动生成 strategy.py (含 prepare() hook)，逐步验证 checkpoint，输出构建摘要。触发词：/auto-strategy-replicate:construct、构建策略、施工
 argument-hint: [strategy_name]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
-# ── 流程编排 (详见 /auto-strategy:strategy) ──
+# ── 流程编排 (详见 /auto-strategy-replicate:strategy) ──
 phase: 2
-depends-on: ["/auto-strategy:spec → SPEC.md"]
+depends-on: ["/auto-strategy-replicate:spec → SPEC.md"]
 produces: ["strategy/research/{user}/{category}/{name}/exploration/strategy.py"]
-next: /auto-strategy:backtest
+next: /auto-strategy-replicate:backtest
 skip-allowed: true
 ---
 
-# /auto-strategy:construct — 策略构建 (Phase 2)
+# /auto-strategy-replicate:construct — 策略构建 (Phase 2)
 
-> **流程位置**: Phase 2 — 上一步: `/auto-strategy:spec` | 下一步: `/auto-strategy:backtest`
+> **流程位置**: Phase 2 — 上一步: `/auto-strategy-replicate:spec` | 下一步: `/auto-strategy-replicate:backtest`
 > **交互模式**: 全自动施工, 用户触发后等结果. 仅多次自动修复仍失败时才请用户决策.
 
 ---
@@ -373,7 +373,7 @@ AQH 支持单文件多策略, 适合 SPEC.8 声明的对照实验 / 参数化变
 | **记录** | `StrategyResult.portfolio` 行数 / handle_bar 触发次数 (≥1) / 是否生成 1 笔以上 trade |
 | **PASS** | portfolio.shape[0] ≥ 1 (rqalpha event loop 跑通); 无异常; 数据加载无报错 |
 | **常见失败** | matrix 字段映射缺失 → 检查 SPEC.5 vs `default_mapping.yaml`; obid 不在 universe → 主 agent 调 `MatrixCatalog.suggest()`; benchmark 缺数据 → 替换或置 None |
-| **不验** | ★ NAV / sharpe / trades 数量是否合理 — 归 `/auto-strategy:align --mode full` |
+| **不验** | ★ NAV / sharpe / trades 数量是否合理 — 归 `/auto-strategy-replicate:align --mode full` |
 
 #### Checkpoint 2: 完整区间跑通 (代码通)
 

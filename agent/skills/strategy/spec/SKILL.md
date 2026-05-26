@@ -1,20 +1,20 @@
 ---
 name: strategy
-description: 策略规约工具。将策略想法/研报转化为精确的 SPEC.md 规约文件。触发词：/auto-strategy:spec、新策略、SPEC对齐、策略规约
+description: 策略规约工具。将策略想法/研报转化为精确的 SPEC.md 规约文件。触发词：/auto-strategy-replicate:spec、新策略、SPEC对齐、策略规约
 argument-hint: [strategy_name]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
-# ── 流程编排 (详见 /auto-strategy:strategy) ──
+# ── 流程编排 (详见 /auto-strategy-replicate:strategy) ──
 phase: 1
 depends-on: []
 produces: ["strategy/research/{user}/{name}/SPEC.md"]
-next: /auto-strategy:align 或 /auto-strategy:construct  # 条件路由
+next: /auto-strategy-replicate:align 或 /auto-strategy-replicate:construct  # 条件路由
 skip-allowed: false  # 入口阶段, 不可跳过
 ---
 
-# /auto-strategy:spec — 策略规约 (Phase 1)
+# /auto-strategy-replicate:spec — 策略规约 (Phase 1)
 
 > **流程位置**: Phase 1 — 入口 | 下一步: 条件路由（见 §4.4）
-> **流程总控**: `/auto-strategy:strategy` 查看全局流程和策略状态
+> **流程总控**: `/auto-strategy-replicate:strategy` 查看全局流程和策略状态
 
 ## 概述
 
@@ -113,7 +113,7 @@ for p in glob.glob("strategy/research/*/*/*/SPEC.md") + glob.glob("strategy/stan
 
 确认后在 SPEC header 标注 `> **策略族**: {family_id}`.
 
-> **派生索引维护**: `strategy/standard/catalog.yaml` 由 standard skill 完稿时调用 rebuild 自动维护. research 策略有 `manifest.json` 记录 `pipeline_method`, `strategy/research/catalog.yaml` 由 `/auto-strategy:strategy` 重建；`_path_index.yaml` 范式已废弃.
+> **派生索引维护**: `strategy/standard/catalog.yaml` 由 standard skill 完稿时调用 rebuild 自动维护. research 策略有 `manifest.json` 记录 `pipeline_method`, `strategy/research/catalog.yaml` 由 `/auto-strategy-replicate:strategy` 重建；`_path_index.yaml` 范式已废弃.
 
 ### §1.3 历史经验检索 (不可跳过)
 

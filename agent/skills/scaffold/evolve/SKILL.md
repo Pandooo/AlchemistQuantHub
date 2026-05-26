@@ -58,7 +58,7 @@ skip-allowed: true  # 周期巡检无 FAIL 时可跳过
 | 派生索引 | 事实源 | 重建逻辑 |
 |---------|--------|---------|
 | `factor/research/catalog.yaml` | `factor/research/<user>/<name>/manifest.json` + `SPEC.md` + `rounds/r*/_metadata.json` | `auto-factor-replicate/scripts/rebuild_catalog.py` |
-| `strategy/research/catalog.yaml` | `strategy/research/<user>/<cat>/<name>/manifest.json` + `SPEC.md` + `rounds/r*/_metadata.json` | `auto-strategy/scripts/rebuild_catalog.py` |
+| `strategy/research/catalog.yaml` | `strategy/research/<user>/<cat>/<name>/manifest.json` + `SPEC.md` + `rounds/r*/_metadata.json` | `auto-strategy-replicate/scripts/rebuild_catalog.py` |
 | `factor/standard/catalog.yaml` | `factor/standard/<cat>/<name>/v{N}/MANIFEST.json` | walk + 抓 MANIFEST 字段 |
 | `data/pipeline/sources/factor_standard/registry.yaml` | `factor/standard/catalog.yaml` | `rebuild_pipeline_registry.py` 派生管线投影 |
 | `strategy/standard/catalog.yaml` | `strategy/standard/<cat>/<name>/v{N}/MANIFEST.json` | 同上 |

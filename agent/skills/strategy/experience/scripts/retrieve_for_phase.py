@@ -30,7 +30,7 @@ def main() -> int:
                         choices=("factor", "strategy", "shared"),
                         help="历史兼容参数: 经验域 (默认 strategy)")
     parser.add_argument("--pipeline", default=None,
-                        help="经验管线名 (默认 auto-strategy)")
+                        help="经验管线名 (默认 auto-strategy-replicate)")
     parser.add_argument("--max-results", type=int, default=5,
                         help="最大返回条数 (默认 5)")
     parser.add_argument("--no-cross-user", action="store_true",

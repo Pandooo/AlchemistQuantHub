@@ -7,7 +7,7 @@
 ## 当前插件
 
 - `auto-factor-replicate` — 因子复现流程
-- `auto-strategy` — 策略复现流程 (后续会更名为 `auto-strategy-replicate`)
+- `auto-strategy-replicate` — 策略复现流程
 
 ## 约束
 

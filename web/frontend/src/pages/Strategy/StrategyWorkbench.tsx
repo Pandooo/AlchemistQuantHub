@@ -58,7 +58,7 @@ const StrategyWorkbench: React.FC = () => {
     return (
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 16 }}>
         <Empty description="暂无标准化策略" />
-        <Text type="secondary">策略通过 /auto-strategy:standard 标准化后出现在此处</Text>
+        <Text type="secondary">策略通过 /auto-strategy-replicate:standard 标准化后出现在此处</Text>
         <Button type="link" onClick={() => navigate('/strategy/research')}>查看研究策略 →</Button>
       </div>
     );

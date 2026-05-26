@@ -11,7 +11,7 @@ main agent 直接调用 `quant_core.experience.ExperienceRetriever` 执行检索
 ```python
 from quant_core.experience import ExperienceRetriever, ExperienceStore
 
-store = ExperienceStore(pipeline="auto-strategy")
+store = ExperienceStore(pipeline="auto-strategy-replicate")
 retriever = ExperienceRetriever(store)
 matches = retriever.retrieve(
     user=current_user,
@@ -38,7 +38,7 @@ matches = retriever.retrieve(
 ## 2. 检索流程
 
 ```
-.data/experience/auto-strategy/{user}/SUMMARY.md (索引扫描)
+.data/experience/auto-strategy-replicate/{user}/SUMMARY.md (索引扫描)
     │
     ├─ 关键词命中 → Read entries/*.md 确认
     │                    │
@@ -89,7 +89,7 @@ main agent 收到检索结果后，**人工审阅** matched 列表:
 .venv/bin/python3 agent/skills/strategy/experience/scripts/cite_experience.py \
   --entry "{entry_file}" --tag "{tag}" \
   --strategy "{current_strategy}" --phase "{phase}" --user "{user}" \
-  --pipeline auto-strategy
+  --pipeline auto-strategy-replicate
 ```
 
 ### Step 4: 整合
@@ -115,6 +115,6 @@ main agent 收到检索结果后，**人工审阅** matched 列表:
 
 ## 5. 性能考量
 
-- 当前经验库可由 `ExperienceStore(pipeline="auto-strategy")` 直接检索
+- 当前经验库可由 `ExperienceStore(pipeline="auto-strategy-replicate")` 直接检索
 - 经验库增长到 500+ 条时，考虑引入 SUMMARY.md 的 keywords 索引加速粗筛
 - 经验库增长到 500+ 条时，考虑在 `quant_core.experience` 增加关键词索引

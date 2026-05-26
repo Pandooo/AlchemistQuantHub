@@ -1,13 +1,13 @@
-# Plugin: auto-strategy
+# Plugin: auto-strategy-replicate
 
 ## 用途
 
-auto-strategy 插件 — 详见 `commands/` 下的入口指令。
+auto-strategy-replicate 插件 — 详见 `commands/` 下的入口指令。
 
 ## 结构
 
 ```
-auto-strategy/
+auto-strategy-replicate/
 ├── README.md          本文档
 ├── commands/<cmd>.md  入口指令路由
 ├── agents/            (可选) 专属 subagent

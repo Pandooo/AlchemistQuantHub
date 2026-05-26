@@ -2,16 +2,18 @@
  * ExperiencePool — 因子研究"经验池"子菜单组件
  *
  * 列表+详情布局:
- *   - 左侧: 文件列表 (.data/experience/auto-factor-replicate/<user>/factors/<factor_name>/*.md)
+ *   - 左侧: 文件列表 (.data/experience/auto-factor-replicate/<user>/entries/*.md, user 级平铺)
  *   - 右侧: Markdown 编辑器 + 改名输入 + 删除按钮
  *
+ * 经验池按 user 平铺所有条目, 关联当前因子的 (frontmatter factor: / 文件名前缀) 会排在最前并打 ★.
  * 支持的操作: 新建 / 读 / 写 / 改名 / 删除. 经验目录不存在时支持惰性创建.
  */
 import React, { useEffect, useState } from 'react';
-import { Button, Input, Empty, Spin, Modal, Typography, Tooltip, message } from 'antd';
+import { Button, Input, Empty, Spin, Modal, Switch, Typography, Tooltip, Tag, message } from 'antd';
 import {
   PlusOutlined, DeleteOutlined, SaveOutlined, EditOutlined,
-  FileTextOutlined, CheckOutlined, CloseOutlined,
+  FileTextOutlined, CheckOutlined, CloseOutlined, StarFilled,
+  ExclamationCircleOutlined,
 } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, ApiError } from '../../../api/client';
@@ -28,13 +30,29 @@ interface ExperienceFile {
   name: string;
   size_bytes: number;
   mtime: string;
+  type?: string | null;
+  phase?: string | null;
+  factor?: string | null;
+  strategy?: string | null;
+  tags?: string[] | null;
+  created?: string | null;
+  related_to_factor: boolean;
+  orphan: boolean;
 }
+
+const TYPE_COLOR: Record<string, string> = {
+  失败经验: 'red',
+  成功经验: 'green',
+  方法经验: 'blue',
+  理论经验: 'purple',
+};
 
 interface ListResponse {
   factor_name: string;
   user: string;
   dir: string;
   exists: boolean;
+  show_all: boolean;
   files: ExperienceFile[];
 }
 
@@ -53,10 +71,14 @@ const ExperiencePool: React.FC<Props> = ({ factorName, lookupKey }) => {
   const [renameMode, setRenameMode] = useState(false);
   const [renameValue, setRenameValue] = useState('');
   const [saving, setSaving] = useState(false);
+  const [showAll, setShowAll] = useState(false);
 
   const { data: listData, isLoading: listLoading } = useQuery({
-    queryKey: ['factor-experience-list', factorKey],
-    queryFn: () => apiFetch<ListResponse>(`/factor/research-experience/${encodedFactorKey}`),
+    queryKey: ['factor-experience-list', factorKey, showAll],
+    queryFn: () =>
+      apiFetch<ListResponse>(
+        `/factor/research-experience/${encodedFactorKey}${showAll ? '?show_all=true' : ''}`,
+      ),
     enabled: !!factorKey,
   });
 
@@ -86,7 +108,7 @@ const ExperiencePool: React.FC<Props> = ({ factorName, lookupKey }) => {
 
   const dirty = fileData ? fileData.content !== draftContent : false;
 
-  const invalidateList = () => qc.invalidateQueries({ queryKey: ['factor-experience-list', factorKey] });
+  const invalidateList = () => qc.invalidateQueries({ queryKey: ['factor-experience-list', factorKey, showAll] });
   const invalidateFile = () => qc.invalidateQueries({ queryKey: ['factor-experience-file', factorKey, selectedFile] });
 
   const handleSave = async () => {
@@ -203,6 +225,15 @@ const ExperiencePool: React.FC<Props> = ({ factorName, lookupKey }) => {
           <Text strong style={{ fontSize: 12, flex: 1 }}>
             经验文件 {listData ? `(${listData.files.length})` : ''}
           </Text>
+          <Tooltip title={showAll ? '当前显示 user 下全部经验 (含其它因子/策略)' : '当前仅显示与本因子相关的经验'}>
+            <Switch
+              size="small"
+              checked={showAll}
+              onChange={(v) => setShowAll(v)}
+              checkedChildren="全部"
+              unCheckedChildren="本因子"
+            />
+          </Tooltip>
           <Tooltip title="新建">
             <Button size="small" type="text" icon={<PlusOutlined />} onClick={handleCreate} />
           </Tooltip>
@@ -227,13 +258,48 @@ const ExperiencePool: React.FC<Props> = ({ factorName, lookupKey }) => {
                   background: selectedFile === f.name ? 'var(--accent-soft)' : 'transparent',
                   borderLeft: selectedFile === f.name ? '2px solid var(--accent)' : '2px solid transparent',
                   fontSize: 11,
+                  opacity: f.orphan ? 0.5 : f.related_to_factor ? 1 : 0.7,
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <FileTextOutlined style={{ fontSize: 10, color: 'var(--muted)' }} />
-                  <Text style={{ fontSize: 11, fontFamily: 'var(--font-mono)', flex: 1, minWidth: 0 }} ellipsis>
+                  {f.orphan ? (
+                    <Tooltip title={`孤儿经验: frontmatter 引用的 ${f.factor ? `factor:${f.factor}` : `strategy:${f.strategy}`} 在 research 目录已不存在`}>
+                      <ExclamationCircleOutlined style={{ fontSize: 10, color: '#d4380d' }} />
+                    </Tooltip>
+                  ) : f.related_to_factor ? (
+                    <Tooltip title="关联本因子">
+                      <StarFilled style={{ fontSize: 9, color: 'var(--accent, #faad14)' }} />
+                    </Tooltip>
+                  ) : (
+                    <FileTextOutlined style={{ fontSize: 10, color: 'var(--muted)' }} />
+                  )}
+                  <Text
+                    delete={f.orphan}
+                    style={{ fontSize: 11, fontFamily: 'var(--font-mono)', flex: 1, minWidth: 0 }}
+                    ellipsis
+                  >
                     {f.name}
                   </Text>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 2, flexWrap: 'wrap' }}>
+                  {f.orphan ? (
+                    <Tag color="volcano" style={{ fontSize: 9, lineHeight: '14px', margin: 0, padding: '0 4px' }}>
+                      孤儿
+                    </Tag>
+                  ) : null}
+                  {f.type ? (
+                    <Tag color={TYPE_COLOR[f.type] ?? 'default'} style={{ fontSize: 9, lineHeight: '14px', margin: 0, padding: '0 4px' }}>
+                      {f.type}
+                    </Tag>
+                  ) : null}
+                  {f.phase ? (
+                    <Tag style={{ fontSize: 9, lineHeight: '14px', margin: 0, padding: '0 4px' }}>{f.phase}</Tag>
+                  ) : null}
+                  {f.strategy && !f.factor ? (
+                    <Tag color="geekblue" style={{ fontSize: 9, lineHeight: '14px', margin: 0, padding: '0 4px' }}>
+                      strategy:{f.strategy}
+                    </Tag>
+                  ) : null}
                 </div>
                 <Text type="secondary" style={{ fontSize: 10 }}>
                   {(f.size_bytes / 1024).toFixed(1)}K · {f.mtime.slice(5, 16).replace('T', ' ')}

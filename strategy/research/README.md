@@ -28,10 +28,10 @@
 
 ```json
 {
-  "plugin": "auto-strategy",
+  "plugin": "auto-strategy-replicate",
   "method": "research_replication",
   "workflow_kind": "replication",
-  "entry_command": "/auto-strategy:strategy"
+  "entry_command": "/auto-strategy-replicate:strategy"
 }
 ```
 

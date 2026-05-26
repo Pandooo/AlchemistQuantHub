@@ -91,5 +91,5 @@ quant_core (.data.adapter / .raw_layer / .dq / .align / .views / .field_registry
 ## 状态
 
 - M1.5b: 3 数据 skill + 6 源 skill 物理迁移 + P11 改造完成 ★ (matrix 与 matrix-build 已合并为 matrix-build, 见 §1 6 类操作)
-- M2: skill 内部脚本完整化 + 跨 plugin 联动 (与 auto-factor-replicate / auto-strategy)
+- M2: skill 内部脚本完整化 + 跨 plugin 联动 (与 auto-factor-replicate / auto-strategy-replicate)
 - M3+: gateway 接入 (异步任务队列 + 优先级抢占)

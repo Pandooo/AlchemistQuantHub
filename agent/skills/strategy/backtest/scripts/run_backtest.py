@@ -240,7 +240,7 @@ def write_round_report(results: list[dict], round_dir: Path, spec_path: Path) ->
         "",
         ("- ❌ SUSPECT 触发 — 阻止 standard 入库, 路由排查 / 显式覆盖"
          if any_suspect else
-         "- ✅ 无 SUSPECT — 可询问用户进入 `/auto-strategy:align` (有研报) 或 `/auto-strategy:standard`"),
+         "- ✅ 无 SUSPECT — 可询问用户进入 `/auto-strategy-replicate:align` (有研报) 或 `/auto-strategy-replicate:standard`"),
     ])
     (round_dir / "BACKTEST_REPORT.md").write_text("\n".join(lines), encoding="utf-8")
 
@@ -285,7 +285,7 @@ def main() -> int:
         existing = sorted((p for p in rounds_dir.glob("r*") if p.is_dir()),
                           key=lambda p: int(re.sub(r"\D", "", p.name) or 0))
         if not existing:
-            print(f"无 rounds/r*: 先跑 /auto-strategy:construct 建立 r1", file=sys.stderr); return 1
+            print(f"无 rounds/r*: 先跑 /auto-strategy-replicate:construct 建立 r1", file=sys.stderr); return 1
         round_dir = existing[-1]
     if not round_dir.exists():
         print(f"round 目录不存在: {round_dir}", file=sys.stderr); return 1

@@ -1,5 +1,5 @@
 {
-  "name": "auto-strategy",
+  "name": "auto-strategy-replicate",
   "version": "2.2.0",
   "tier": "private",
   "research_domain": "strategy",
@@ -46,7 +46,7 @@
   "web_monitor": {
     "domain": "strategy",
     "menu": "研究插件",
-    "route_id": "strategy.plugin.auto-strategy",
+    "route_id": "strategy.plugin.auto-strategy-replicate",
     "status": "registered"
   },
   "planned_integrations": [

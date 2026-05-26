@@ -42,7 +42,7 @@ PLUGIN_SKILL_DOMAINS = {
     "auto-factor-replicate": "factor",
     "auto-literature": "literature",
     "auto-scaffold": "scaffold",
-    "auto-strategy": "strategy",
+    "auto-strategy-replicate": "strategy",
     "auto-web": "web",
 }
 
@@ -52,7 +52,7 @@ PLUGIN_DISPLAY_NAMES = {
     "auto-factor-replicate": "AQH Auto Factor Replicate",
     "auto-literature": "AQH Auto Literature",
     "auto-scaffold": "AQH Auto Scaffold",
-    "auto-strategy": "AQH Auto Strategy",
+    "auto-strategy-replicate": "AQH Auto Strategy",
     "auto-web": "AQH Auto Web",
 }
 
@@ -78,7 +78,7 @@ PLUGIN_DEFAULT_PROMPTS = {
         "新建一个 common/private plugin 脚手架",
         "审计一个 private plugin 的契约",
     ],
-    "auto-strategy": [
+    "auto-strategy-replicate": [
         "启动一个策略研究的 spec 到回测流程",
         "检查某个 strategy research 的下一步",
     ],
@@ -93,7 +93,7 @@ CODEX_CODE_CAPABILITIES = {
     "auto-literature": ["Interactive", "Read", "Write"],
     "auto-compute": ["Interactive", "Read", "Write"],
     "auto-factor-replicate": ["Interactive", "Read", "Write"],
-    "auto-strategy": ["Interactive", "Read", "Write"],
+    "auto-strategy-replicate": ["Interactive", "Read", "Write"],
     "auto-scaffold": ["Interactive", "Read", "Write"],
     "auto-web": ["Interactive", "Read", "Write"],
 }

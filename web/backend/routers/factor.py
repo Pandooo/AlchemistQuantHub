@@ -5,18 +5,21 @@
 from __future__ import annotations
 
 import ast
+import csv
 import json
 import math
 import re
 import signal
+import shlex
 import sys
+import textwrap
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 # Factor 元数据同步: 主动注册 + 4 处被动注册的统一闭环, 由 quant_core 提供
 from quant_core.factor import (
@@ -1255,56 +1258,168 @@ async def research_factors(factor_name: str):
 
 
 # ─────────────────────────────────────────────────────────────────────────
-# 因子研究经验池 — .data/experience/auto-factor-replicate/<user>/factors/<factor_name>/*.md
+# 因子研究经验池 — .data/experience/auto-factor-replicate/<user>/entries/*.md
+#   注: 经验池按 user 平铺所有 entries (跟 quant_core.experience.ExperienceStore
+#   约定一致), 不按 factor_name 分子目录. factor_name URL 参数仅用来反查 user,
+#   以及给前端高亮"与本因子相关"的条目 (按 frontmatter `factor:` 或文件名前缀).
 # ─────────────────────────────────────────────────────────────────────────
 
 EXPERIENCE_ROOT = PROJECT_ROOT / ".data" / "experience" / "auto-factor-replicate"
+_FRONTMATTER_RE = re.compile(r"^---\n(.*?)\n---\n", re.DOTALL)
 
 
-def _experience_dir(factor_name: str) -> tuple[Path, str]:
-    """定位指定 research factor 的经验池目录, 返回 (绝对路径, user).
+def _experience_dir(factor_name: str) -> tuple[Path, str, dict]:
+    """从 factor_name 反查 research factor entry, 返回 (<user>/entries 目录, user, match dict).
 
-    路径约定: .data/experience/auto-factor-replicate/<user>/factors/<factor_name>/
+    factor_name URL 参数可能是 research_key / path (含 user/) / 裸 name / 大写 factor_code 等多种形式;
+    _find_research_factor 内部已做兼容. 返回 match 给上层做精确 related 匹配 (用 match['name']).
     """
     match = _find_research_factor(factor_name)
     if not match:
+        # 兜底: 用大小写不敏感 + factor_code 比对
+        target = factor_name.lower()
+        for f in _scan_research_factors():
+            if (
+                str(f.get("name", "")).lower() == target
+                or str(f.get("factor_code", "")).lower() == target
+                or str(f.get("research_key", "")).lower() == target
+                or str(f.get("path", "")).lower() == target
+            ):
+                match = f
+                break
+    if not match:
         raise HTTPException(status_code=404, detail=f"research factor not found: {factor_name}")
     user = match["user"]
-    exp_dir = EXPERIENCE_ROOT / user / "factors" / match["name"]
-    return exp_dir, user
+    exp_dir = EXPERIENCE_ROOT / user / "entries"
+    return exp_dir, user, match
 
 
 def _safe_experience_file(factor_name: str, fname: str) -> Path:
     """解析经验文件路径, 拦截 path traversal."""
     if "/" in fname or ".." in fname or fname.startswith("."):
         raise HTTPException(status_code=400, detail="非法文件名")
-    exp_dir, _ = _experience_dir(factor_name)
+    exp_dir, _, _ = _experience_dir(factor_name)
     fp = (exp_dir / fname).resolve()
     if not str(fp).startswith(str(exp_dir.resolve())):
         raise HTTPException(status_code=403, detail="path escapes experience dir")
     return fp
 
 
+def _parse_entry_frontmatter(fp: Path) -> dict:
+    """解析 entries/*.md 顶部的 YAML frontmatter, 抓 type/phase/factor/strategy/tags/created."""
+    try:
+        head = fp.read_text(encoding="utf-8", errors="replace")[:2048]
+    except OSError:
+        return {}
+    m = _FRONTMATTER_RE.match(head)
+    if not m:
+        return {}
+    meta: dict = {}
+    for line in m.group(1).splitlines():
+        if ":" not in line:
+            continue
+        k, _, v = line.partition(":")
+        meta[k.strip()] = v.strip()
+    # tags 可能是 "[a, b, c]" 形态, 简单切一下
+    if "tags" in meta and meta["tags"].startswith("["):
+        meta["tags"] = [t.strip(" '\"") for t in meta["tags"][1:-1].split(",") if t.strip()]
+    return meta
+
+
+def _existing_research_factors(user: str) -> set[str]:
+    """user 名下当前仍存在的 factor research 目录名集合 (小写)."""
+    udir = RESEARCH_DIR / user
+    if not udir.is_dir():
+        return set()
+    return {d.name.lower() for d in udir.iterdir() if d.is_dir() and not d.name.startswith(".")}
+
+
+def _existing_research_strategies(user: str) -> set[str]:
+    """user 名下当前仍存在的 strategy research 目录名集合 (小写).
+    支持嵌套两层结构: strategy/research/<user>/<category>/<name>/.
+    """
+    sdir = PROJECT_ROOT / "strategy" / "research" / user
+    if not sdir.is_dir():
+        return set()
+    names: set[str] = set()
+    for cat in sdir.iterdir():
+        if not cat.is_dir() or cat.name.startswith("."):
+            continue
+        # 同时支持平铺 (无 category) 与嵌套
+        names.add(cat.name.lower())
+        for sub in cat.iterdir():
+            if sub.is_dir() and not sub.name.startswith("."):
+                names.add(sub.name.lower())
+    return names
+
+
 @router.get("/research-experience/{factor_name}")
-async def list_research_experience(factor_name: str):
-    """列出指定研究因子的所有 markdown 经验文件."""
-    exp_dir, user = _experience_dir(factor_name)
+async def list_research_experience(factor_name: str, show_all: bool = False):
+    """列出经验池条目, 默认只显示与本因子相关的.
+
+    related_to_factor = True 当满足任一:
+      - frontmatter `factor:` 命中 factor_name (大小写不敏感)
+      - 文件名以 `<factor_name>_` / `<factor_name>.` 开头 (容忍命名前缀)
+
+    注: frontmatter `strategy:` 字段不算"与因子相关" — 策略经验属于另一个域,
+    不应该混进因子经验列表 (即便经验文件物理上落在 user 平铺池里).
+
+    `show_all=true` 时返回 user 下所有 entries (含 strategy 经验等), 标注 related 字段.
+    """
+    exp_dir, user, match = _experience_dir(factor_name)
+    # related 匹配用 research 裸 name + factor_code 双 key (兼容 entries frontmatter 写法的多样性)
+    match_name = str(match.get("name", "")).lower()
+    match_code = str(match.get("factor_code", "")).lower()
+    factor_keys = {k for k in (match_name, match_code, factor_name.lower()) if k}
+    factors_alive = _existing_research_factors(user)
+    strategies_alive = _existing_research_strategies(user)
     files: list[dict] = []
     if exp_dir.exists():
         for f in sorted(exp_dir.iterdir()):
             if not f.is_file() or not f.name.endswith(".md") or f.name.startswith("."):
                 continue
             stat = f.stat()
+            meta = _parse_entry_frontmatter(f)
+            fm_factor = str(meta.get("factor", "")).lower()
+            fm_strategy = str(meta.get("strategy", "")).lower()
+            fname_lower = f.name.lower()
+            related = (
+                (bool(fm_factor) and fm_factor in factor_keys)
+                or any(
+                    fname_lower.startswith(f"{k}_") or fname_lower.startswith(f"{k}.")
+                    for k in factor_keys
+                )
+            )
+            if not show_all and not related:
+                continue
+            # 孤儿检测: frontmatter 指向的 factor/strategy 在 research 目录已不存在
+            if fm_factor:
+                orphan = fm_factor not in factors_alive
+            elif fm_strategy:
+                orphan = fm_strategy not in strategies_alive
+            else:
+                orphan = False  # 无关联字段, 视为通用经验, 不算孤儿
             files.append({
                 "name": f.name,
                 "size_bytes": stat.st_size,
                 "mtime": datetime.fromtimestamp(stat.st_mtime).isoformat(timespec="seconds"),
+                "type": meta.get("type"),
+                "phase": meta.get("phase"),
+                "factor": meta.get("factor"),
+                "strategy": meta.get("strategy"),
+                "tags": meta.get("tags") if isinstance(meta.get("tags"), list) else None,
+                "created": meta.get("created"),
+                "related_to_factor": related,
+                "orphan": orphan,
             })
+    # 关联本因子的排前面, 其它按 mtime 倒序
+    files.sort(key=lambda x: (not x["related_to_factor"], -datetime.fromisoformat(x["mtime"]).timestamp()))
     return {
         "factor_name": factor_name,
         "user": user,
         "dir": str(exp_dir.relative_to(PROJECT_ROOT)),
         "exists": exp_dir.exists(),
+        "show_all": show_all,
         "files": files,
     }
 
@@ -1384,6 +1499,456 @@ import uuid as _uuid
 from quant_core.runtime import start_run, complete_run, get_progress as _get_progress
 
 RUN_EXPECTED_STEPS = 4  # plan / model_plan / update / complete
+CLAUDE_CLI = _os.environ.get("CLAUDE_CLI", "claude")
+WORKTREES_ROOT = PROJECT_ROOT / ".claude" / "worktrees"
+PLUGIN_ROOT = PROJECT_ROOT / "agent" / "plugins"
+LITERATURE_CATALOG_ROOT = PROJECT_ROOT / ".data" / "literature" / "catalog"
+LITERATURE_DOCS_ROOT = PROJECT_ROOT / ".data" / "literature" / "docs"
+
+
+_RESEARCH_INIT_SLUG_RE = re.compile(r"[^a-z0-9_]+")
+
+
+def _slugify_research_init(value: str, max_len: int = 32) -> str:
+    slug = value.strip().lower().replace("-", "_").replace(" ", "_")
+    slug = _RESEARCH_INIT_SLUG_RE.sub("_", slug)
+    slug = re.sub(r"_+", "_", slug).strip("_")
+    return slug[:max_len] or "untitled"
+
+
+def _find_plugin_dir(plugin: str) -> Path | None:
+    if "/" in plugin or "\\" in plugin or plugin.startswith("."):
+        return None
+    for tier in ("private", "common"):
+        candidate = PLUGIN_ROOT / tier / plugin
+        if candidate.is_dir():
+            return candidate
+    return None
+
+
+def _resolve_literature_docs(doc_ids: list[str]) -> tuple[list[dict], list[str]]:
+    """Resolve literature doc_id to catalog metadata and absolute document paths."""
+    wanted = {doc_id for doc_id in doc_ids if doc_id}
+    if not wanted or not LITERATURE_CATALOG_ROOT.exists():
+        return [], sorted(wanted)
+
+    found: dict[str, dict] = {}
+    for csv_path in sorted(LITERATURE_CATALOG_ROOT.glob("**/*.csv")):
+        try:
+            with csv_path.open("r", encoding="utf-8", newline="") as fh:
+                for row in csv.DictReader(fh):
+                    doc_id = str(row.get("doc_id", "")).strip()
+                    if doc_id not in wanted or doc_id in found:
+                        continue
+                    rel_file = str(row.get("file_path", "")).strip()
+                    abs_path = (LITERATURE_DOCS_ROOT / rel_file).resolve() if rel_file else None
+                    found[doc_id] = {
+                        "doc_id": doc_id,
+                        "title": row.get("title", "") or "",
+                        "author": row.get("author", "") or "",
+                        "institution": row.get("institution", "") or "",
+                        "publish_date": row.get("publish_date", "") or "",
+                        "file_path": rel_file,
+                        "abs_path": str(abs_path) if abs_path and abs_path.exists() else "",
+                        "catalog": str(csv_path.relative_to(PROJECT_ROOT)),
+                    }
+        except OSError:
+            continue
+
+    missing = sorted(wanted - set(found))
+    ordered = [found[doc_id] for doc_id in doc_ids if doc_id in found]
+    return ordered, missing
+
+
+def _format_literature_source_context(docs: list[dict], missing: list[str]) -> str:
+    if not docs and not missing:
+        return ""
+    lines = ["## 后端解析的文献路径"]
+    for idx, doc in enumerate(docs, start=1):
+        lines.extend([
+            f"{idx}. {doc.get('title') or doc.get('doc_id')}",
+            f"   - doc_id: `{doc.get('doc_id', '')}`",
+            f"   - catalog: `{doc.get('catalog', '')}`",
+            f"   - file_path: `{doc.get('file_path', '')}`",
+            f"   - abs_path: `{doc.get('abs_path') or '(文件未找到)'}`",
+        ])
+    if missing:
+        lines.append(f"- 未在 catalog 中解析到的 doc_id: {', '.join(missing)}")
+    return "\n".join(lines)
+
+
+def _plugin_skill_flow(plugin_dir: Path, plugin_name: str) -> list[str]:
+    marketplace = plugin_dir / "marketplace.json"
+    if not marketplace.exists():
+        return [
+            f"/{plugin_name}:spec",
+            f"/{plugin_name}:construct",
+            f"/{plugin_name}:backtest",
+            f"/{plugin_name}:align",
+            f"/{plugin_name}:standard",
+            f"/{plugin_name}:experience",
+        ]
+    try:
+        meta = json.loads(marketplace.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return []
+    skills = meta.get("skills") or []
+    result = []
+    for skill in skills:
+        name = skill if isinstance(skill, str) else skill.get("name")
+        if name:
+            result.append(f"/{plugin_name}:{name}")
+    return result
+
+
+def _build_research_prompt_instruction(
+    *,
+    plugin: str,
+    plugin_dir: Path,
+    source_type: str,
+    docs: list[dict],
+    missing_docs: list[str],
+    report_description: str,
+    text_description: str,
+) -> str:
+    skill_flow = _plugin_skill_flow(plugin_dir, plugin)
+    source_context = _format_literature_source_context(docs, missing_docs)
+    if source_type == "upload" and report_description.strip():
+        source_context = f"{source_context}\n\n## 用户补充报告描述\n{report_description.strip()}".strip()
+    if source_type == "text":
+        source_context = f"## 用户文本描述\n{text_description.strip() or '(空)'}"
+
+    return textwrap.dedent(
+        f"""\
+        你是 AlchemistQuantHub (AQH) 的因子研究初始化助手。
+
+        现在需要为 Web `/factor/init` 第三步生成一份"交给长流程 agent 执行"的 Prompt。
+        这份 Prompt 会被研究员人工审核/修改后, 再派发给 Claude Code worktree。
+
+        请根据材料动态生成, 不要复读模板。Prompt 必须具体、可执行、可追溯。
+
+        已选择的研究方法:
+        - plugin: `{plugin}`
+        - plugin_dir: `{plugin_dir.relative_to(PROJECT_ROOT)}`
+        - source_type: `{source_type}`
+        - 建议 skill 顺序: {", ".join(skill_flow) if skill_flow else "(按 plugin 文档判断)"}
+
+        来源材料:
+        {source_context or "(无结构化材料, 请基于用户描述生成)"}
+
+        生成要求:
+        1. 不要提前指定 factor_name; 命名应由 `{plugin}:spec` 基于材料提炼, 必要时 AskUserQuestion。
+        2. 明确要求研究目录写入 `manifest.json`, 且 `pipeline_method.plugin` = `{plugin}`。
+        3. 明确要求同步 `factor/research/catalog.yaml`, 让 Web 进度可追踪。
+        4. 明确平台约束: 输入只能来自 `.data/matrix` / `.data/cache` / standard 产物; 最终只能落 `factor.standard`。
+        5. 明确流程: spec → construct → backtest → align → standard → experience, 但表述要结合材料来源动态改写。
+        6. 对报告池/上传报告, 要要求先粗读报告并提炼核心因子定义、参数、样本、评价锚点。
+        7. 对纯文本描述, 要要求先把文本转化为可审计 SPEC, 歧义点停止询问。
+        8. 只输出最终 Prompt 正文, 不要输出解释、不要 markdown 代码块。
+        """
+    )
+
+
+def _fallback_research_prompt(
+    *,
+    plugin: str,
+    plugin_dir: Path,
+    source_type: str,
+    docs: list[dict],
+    missing_docs: list[str],
+    report_description: str,
+    text_description: str,
+) -> str:
+    skill_flow = "\n".join(f"{idx + 1}. {cmd}" for idx, cmd in enumerate(_plugin_skill_flow(plugin_dir, plugin)))
+    source_context = _format_literature_source_context(docs, missing_docs)
+    if source_type == "upload" and report_description.strip():
+        source_context = f"{source_context}\n\n## 用户补充报告描述\n{report_description.strip()}".strip()
+    if source_type == "text":
+        source_context = f"## 用户文本描述\n{text_description.strip() or '(空)'}"
+    return textwrap.dedent(
+        f"""\
+        # 因子研究初始化
+
+        ## 研究方法
+        - plugin: `{plugin}`
+        - plugin_dir: `{plugin_dir.relative_to(PROJECT_ROOT)}`
+
+        ## 来源材料
+        {source_context or "(无结构化材料)"}
+
+        ## 执行要求
+        请按所选 plugin 推进因子研究, 因子命名由 `{plugin}:spec` 基于材料提炼, 必要时先询问用户。
+
+        建议流程:
+        {skill_flow or f"1. /{plugin}:spec\n2. /{plugin}:construct\n3. /{plugin}:backtest\n4. /{plugin}:align\n5. /{plugin}:standard\n6. /{plugin}:experience"}
+
+        ## 平台约束
+        1. 研究目录必须写入 `manifest.json`, 并在 `pipeline_method.plugin` 记录 `{plugin}`。
+        2. 同步维护 `factor/research/catalog.yaml`, 让 Web 研究列表能按 pipeline 展示进度。
+        3. 输入只能消费 `.data/matrix`、`.data/cache` 或已 standard 的平台产物。
+        4. 中间研究过程可以开放, 但最终产物只能是标准 `factor.standard`。
+        5. 任何 SPEC 参数或报告复现歧义都先停下来询问用户, 不自行假设。
+        6. 完成 forward 后必须执行 align, 最后用 standard skill 入库, 并沉淀 experience。
+
+        开始执行。
+        """
+    )
+
+
+class ResearchPromptRequest(BaseModel):
+    plugin: str
+    source_type: str = "text"
+    doc_ids: list[str] = Field(default_factory=list)
+    report_description: str = ""
+    text_description: str = ""
+    model: str = "sonnet"
+
+
+class ResearchPromptResponse(BaseModel):
+    prompt: str
+    llm_ok: bool
+    model: str
+    fallback_reason: str = ""
+
+
+class ResearchInitDispatchRequest(BaseModel):
+    plugin: str
+    prompt: str
+    source_type: str = "text"
+    factor_name: str | None = None
+    doc_ids: list[str] = Field(default_factory=list)
+    model: str = "opus"
+    base_branch: str = "main"
+
+
+class ResearchInitDispatchResponse(BaseModel):
+    task_id: str
+    pid: int
+    session_id: str
+    worktree: str
+    branch: str
+    log_file: str
+    resume_command: str
+    resume_hint: str
+
+
+@router.post("/research-init/build-prompt", response_model=ResearchPromptResponse)
+async def research_init_build_prompt(body: ResearchPromptRequest):
+    """Use agent to generate the editable factor research prompt; fallback to static text."""
+    plugin = body.plugin.strip()
+    if not plugin:
+        raise HTTPException(400, "plugin 不能为空")
+    if not plugin.startswith("auto-factor-"):
+        raise HTTPException(400, "factor init 只能选择 auto-factor-* 研究方法")
+    plugin_dir = _find_plugin_dir(plugin)
+    if plugin_dir is None:
+        raise HTTPException(404, f"plugin not found: {plugin}")
+
+    docs, missing_docs = _resolve_literature_docs(body.doc_ids)
+    fallback = _fallback_research_prompt(
+        plugin=plugin,
+        plugin_dir=plugin_dir,
+        source_type=body.source_type,
+        docs=docs,
+        missing_docs=missing_docs,
+        report_description=body.report_description,
+        text_description=body.text_description,
+    )
+    instruction = _build_research_prompt_instruction(
+        plugin=plugin,
+        plugin_dir=plugin_dir,
+        source_type=body.source_type,
+        docs=docs,
+        missing_docs=missing_docs,
+        report_description=body.report_description,
+        text_description=body.text_description,
+    )
+
+    try:
+        proc = _subprocess.run(
+            [
+                CLAUDE_CLI, "--model", body.model, "-p", instruction,
+                "--output-format", "json",
+                "--no-session-persistence",
+                "--permission-mode", "default",
+            ],
+            cwd=str(PROJECT_ROOT),
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+    except FileNotFoundError:
+        return ResearchPromptResponse(
+            prompt=fallback,
+            llm_ok=False,
+            model=body.model,
+            fallback_reason=f"claude CLI 未找到 ({CLAUDE_CLI})",
+        )
+    except _subprocess.TimeoutExpired:
+        return ResearchPromptResponse(
+            prompt=fallback,
+            llm_ok=False,
+            model=body.model,
+            fallback_reason="agent 生成 Prompt 超时, 已回退到保底 Prompt",
+        )
+
+    if proc.returncode != 0:
+        return ResearchPromptResponse(
+            prompt=fallback,
+            llm_ok=False,
+            model=body.model,
+            fallback_reason=proc.stderr.strip() or "agent 生成 Prompt 失败, 已回退到保底 Prompt",
+        )
+
+    try:
+        wrapper = json.loads(proc.stdout)
+        prompt = str(wrapper.get("result", "")).strip()
+    except json.JSONDecodeError:
+        prompt = proc.stdout.strip()
+
+    if not prompt:
+        return ResearchPromptResponse(
+            prompt=fallback,
+            llm_ok=False,
+            model=body.model,
+            fallback_reason="agent 返回空 Prompt, 已回退到保底 Prompt",
+        )
+    return ResearchPromptResponse(prompt=prompt, llm_ok=True, model=body.model)
+
+
+@router.post("/research-init/dispatch", response_model=ResearchInitDispatchResponse)
+async def research_init_dispatch(body: ResearchInitDispatchRequest):
+    """Dispatch factor research init prompt to a detached Claude Code worktree."""
+    plugin = body.plugin.strip()
+    if not plugin:
+        raise HTTPException(400, "plugin 不能为空")
+    if not plugin.startswith("auto-factor-"):
+        raise HTTPException(400, "factor init 只能选择 auto-factor-* 研究方法")
+    plugin_dir = _find_plugin_dir(plugin)
+    if plugin_dir is None:
+        raise HTTPException(404, f"plugin not found: {plugin}")
+    if not body.prompt.strip():
+        raise HTTPException(400, "prompt 不能为空")
+
+    docs, missing_docs = _resolve_literature_docs(body.doc_ids)
+    source_context = _format_literature_source_context(docs, missing_docs)
+    factor_slug = _slugify_research_init(body.factor_name or plugin)
+    ts = datetime.now().strftime("%Y%m%d-%H%M%S")
+    nonce = _uuid.uuid4().hex[:6]
+    task_id = f"factor-init-{factor_slug[:18]}-{ts}-{nonce}"
+    branch = f"claude/{task_id}"
+    worktree_path = WORKTREES_ROOT / task_id
+    session_id = str(_uuid.uuid4())
+
+    WORKTREES_ROOT.mkdir(parents=True, exist_ok=True)
+
+    try:
+        _subprocess.run(
+            ["git", "-C", str(PROJECT_ROOT), "worktree", "add", "-b", branch,
+             str(worktree_path), body.base_branch],
+            check=True, capture_output=True, text=True,
+        )
+    except _subprocess.CalledProcessError as exc:
+        try:
+            _subprocess.run(
+                ["git", "-C", str(PROJECT_ROOT), "worktree", "add", "-b", branch,
+                 str(worktree_path), "HEAD"],
+                check=True, capture_output=True, text=True,
+            )
+        except _subprocess.CalledProcessError as fallback_exc:
+            raise HTTPException(
+                500,
+                f"git worktree add failed: {fallback_exc.stderr or exc.stderr or 'unknown'}",
+            ) from fallback_exc
+
+    full_prompt = textwrap.dedent(
+        f"""\
+        # AQH Web 因子初始化派发
+
+        - 入口: `/factor/init`
+        - 研究方法 plugin: `{plugin}`
+        - plugin_dir: `{plugin_dir.relative_to(PROJECT_ROOT)}`
+        - source_type: `{body.source_type}`
+        - factor_name: `{body.factor_name or '(待研究过程命名)'}`
+        - worktree: `{worktree_path}`
+
+        请在当前 worktree 内按用户确认的 Prompt 执行, 不要回写主仓库工作区。
+        若需要读取上传/报告池文件, 优先使用下方后端解析出的 `abs_path`。
+
+        {source_context}
+
+        ---
+
+        {body.prompt.strip()}
+        """
+    )
+
+    log_file = worktree_path / ".claude-session.log"
+    log_fh = open(log_file, "w", encoding="utf-8")
+    cmd = [
+        CLAUDE_CLI,
+        "--model", body.model,
+        "--session-id", session_id,
+        "--permission-mode", "acceptEdits",
+        "--output-format", "stream-json",
+        "--verbose",
+        "-p", full_prompt,
+    ]
+    try:
+        proc = _subprocess.Popen(
+            cmd,
+            cwd=str(worktree_path),
+            stdout=log_fh,
+            stderr=_subprocess.STDOUT,
+            stdin=_subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except FileNotFoundError as exc:
+        log_fh.close()
+        raise HTTPException(500, f"claude CLI 未找到 ({CLAUDE_CLI})") from exc
+
+    dispatch_file = worktree_path / ".aqh-dispatch.json"
+    try:
+        dispatch_file.write_text(
+            json.dumps(
+                {
+                    "task_id": task_id,
+                    "plugin": plugin,
+                    "source_type": body.source_type,
+                    "factor_name": body.factor_name,
+                    "doc_ids": body.doc_ids,
+                    "resolved_docs": docs,
+                    "missing_docs": missing_docs,
+                    "session_id": session_id,
+                    "pid": proc.pid,
+                    "model": body.model,
+                    "branch": branch,
+                    "started_at": datetime.now().isoformat(timespec="seconds"),
+                    "cmd": " ".join(shlex.quote(c) for c in cmd[:-1]) + " -p <prompt>",
+                },
+                ensure_ascii=False,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+    except OSError:
+        pass
+
+    resume_command = f"claude --resume {session_id}"
+    resume_hint = (
+        f"在 Claude Code 中: cd {worktree_path} && {resume_command}; "
+        f"或直接打开 app, /resume 后选择匹配的 session"
+    )
+    return ResearchInitDispatchResponse(
+        task_id=task_id,
+        pid=proc.pid,
+        session_id=session_id,
+        worktree=str(worktree_path),
+        branch=branch,
+        log_file=str(log_file),
+        resume_command=resume_command,
+        resume_hint=resume_hint,
+    )
 
 
 def _describe_factor_topology(factor_code: str) -> str:

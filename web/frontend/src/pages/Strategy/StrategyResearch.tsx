@@ -180,7 +180,7 @@ const StrategyResearch: React.FC = () => {
               </div>
             </div>
 
-            {/* 进度面板 (标题下方, tabs 上方) — antd Steps 替代 auto-strategy:strategy ASCII 表格 */}
+            {/* 进度面板 (标题下方, tabs 上方) — antd Steps 替代 auto-strategy-replicate:strategy ASCII 表格 */}
             <ResearchProgress itemName={selectedKey} apiPrefix="/strategy" />
 
             {/* Tab 切换 */}
@@ -213,7 +213,7 @@ const StrategyResearch: React.FC = () => {
                   <DocPreview
                     content={detailData.code}
                     kind="code"
-                    empty="无代码 — 使用 /auto-strategy:construct 构建"
+                    empty="无代码 — 使用 /auto-strategy-replicate:construct 构建"
                   />
                 )}
                 {detailTab === 'align' && (

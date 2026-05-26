@@ -44,7 +44,7 @@
 | ⑦ | logs | `logs/` (gitignore) | 长跑任务运行态 (run progress + claude session log + dispatch 元数据) + 离线审计 HTML — **非持久化**, 仅本地排障; 任何代码不应假定旧 run 一直存在, 不入版本, 不走 OSS 同步. 落点统一在 `logs/runs/<run_id>{.json,__dispatch.json,__session.log}` |
 
 > **beta 试验产品** (★ 接口未稳定 / 可能变更 / **不承诺向回兼容**):
-> - **strategy / auto-strategy**: 框架已可用但 standard 入库流程未完全冻结, 复杂回测场景可能补回归
+> - **strategy / auto-strategy-replicate**: 框架已可用但 standard 入库流程未完全冻结, 复杂回测场景可能补回归
 > - beta 模块的任何 P0/P1 改动应额外加问号询问用户, 不自动推 forward
 
 ### 数据三层 (硬约束)
@@ -102,8 +102,8 @@
 | "拉一下 XX 数据 / 接入新数据源" | **`auto-data-ops` subagent (Task B)** 或 `auto-data` plugin → `agent/skills/data/<source>/` 接入 → `matrix-build` → `align` + `dq` |
 | "我想研究 XX 因子 / 复现 XX 因子" | `auto-factor-replicate` private plugin → `factor-spec` (写 SPEC) → `factor-construct` → `factor-backtest` (含业务嗅探) → `factor-align` (有研报时) → `factor-standard` |
 | "把这个因子加进库 / 标准化" | `auto-factor-replicate` → `factor-standard` (research → standard, 必经 backtest 无 SUSPECT + align hard gate) |
-| "复现某篇论文/研报" | `auto-factor-replicate` → spec → construct → backtest → align → experience; `auto-strategy` → spec → construct → backtest → align → experience |
-| "回测一个策略" | `auto-strategy` plugin → `strategy / construct / backtest / align / standard / experience` (主线 4 步 + align 条件 + experience 旁路) |
+| "复现某篇论文/研报" | `auto-factor-replicate` → spec → construct → backtest → align → experience; `auto-strategy-replicate` → spec → construct → backtest → align → experience |
+| "回测一个策略" | `auto-strategy-replicate` plugin → `strategy / construct / backtest / align / standard / experience` (主线 4 步 + align 条件 + experience 旁路) |
 | "我要搭一套新的因子/策略研究流程 / 新 auto-factor-* plugin" | `auto-scaffold:plugin-build` → `plugin-contract-audit` → `workflow-audit` → 接入 `factor|strategy/research/catalog.yaml` |
 | "审计 / 跑脚手架" | `auto-scaffold` |
 | "管文献 / 找参考" | `auto-literature` |

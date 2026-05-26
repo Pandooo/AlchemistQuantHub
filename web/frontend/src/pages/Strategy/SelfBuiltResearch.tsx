@@ -252,11 +252,11 @@ const SelfBuiltResearch: React.FC = () => {
       profileBlock,
       '',
       '### 研究要求',
-      '1. 在目标研究目录下生成 SPEC.md (参照 /auto-strategy:spec 规范), 填齐: 数据合约 / 信号生成 / 仓位构造 / 风控 / 评估口径',
-      '2. 调用 /auto-strategy:construct 生成 strategy.py (含 prepare() hook + RQAlphaPlusRunner 入口)',
-      '3. 调用 /auto-strategy:backtest 跑回测, 落 rounds/r1/strategies/*.{json,parquet}',
-      '4. 若有研报参考则跑 /auto-strategy:align, 没有则跳过',
-      '5. 完成后 /auto-strategy:experience 沉淀经验',
+      '1. 在目标研究目录下生成 SPEC.md (参照 /auto-strategy-replicate:spec 规范), 填齐: 数据合约 / 信号生成 / 仓位构造 / 风控 / 评估口径',
+      '2. 调用 /auto-strategy-replicate:construct 生成 strategy.py (含 prepare() hook + RQAlphaPlusRunner 入口)',
+      '3. 调用 /auto-strategy-replicate:backtest 跑回测, 落 rounds/r1/strategies/*.{json,parquet}',
+      '4. 若有研报参考则跑 /auto-strategy-replicate:align, 没有则跳过',
+      '5. 完成后 /auto-strategy-replicate:experience 沉淀经验',
     ].join('\n');
   };
 

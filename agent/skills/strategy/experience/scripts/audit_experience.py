@@ -404,7 +404,7 @@ def main() -> int:
     parser.add_argument("--all-users", action="store_true", help="遍历经验库下所有用户目录")
     parser.add_argument("--domain", default="strategy", choices=("factor", "strategy", "shared"),
                         help="历史兼容参数: 经验域 (默认 strategy)")
-    parser.add_argument("--pipeline", default=None, help="经验管线名 (默认 auto-strategy)")
+    parser.add_argument("--pipeline", default=None, help="经验管线名 (默认 auto-strategy-replicate)")
     args = parser.parse_args()
 
     pipeline = args.pipeline or ExperienceStore.pipeline_for_domain(args.domain)

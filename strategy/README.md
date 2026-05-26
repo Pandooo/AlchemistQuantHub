@@ -56,7 +56,7 @@ research 层的编目链路:
 
 ```
 strategy/research/<user>/<cat>/<name>/manifest.json + SPEC.md + rounds/r*/_metadata.json
-  ↓ agent/plugins/private/auto-strategy/scripts/rebuild_catalog.py
+  ↓ agent/plugins/private/auto-strategy-replicate/scripts/rebuild_catalog.py
 strategy/research/catalog.yaml (派生索引, 聚合 pipeline_method + 阶段状态)
 ```
 

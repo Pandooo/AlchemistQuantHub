@@ -118,7 +118,7 @@ class ExperienceRetriever:
             if domain
             else [
                 "auto-factor-replicate",
-                "auto-strategy",
+                "auto-strategy-replicate",
                 "auto-model",
                 "auto-quant-core",
                 "auto-scaffold",

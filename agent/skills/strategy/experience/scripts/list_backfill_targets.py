@@ -33,7 +33,7 @@ def note_exists(
     strategy: str,
     version: str,
     user: str,
-    pipeline: str = "auto-strategy",
+    pipeline: str = "auto-strategy-replicate",
 ) -> bool:
     """检查经验笔记是否存在。"""
     return (EXP_DIR / pipeline / user / "strategies" / f"{strategy}_{version}.md").exists()
@@ -44,7 +44,7 @@ def collect_targets(
     version: str | None,
     include_existing: bool,
     user: str = "panyue",
-    pipeline: str = "auto-strategy",
+    pipeline: str = "auto-strategy-replicate",
 ) -> list[dict]:
     data = load_catalog()
     items: list[dict] = []
@@ -79,7 +79,7 @@ def main() -> int:
     parser.add_argument("--strategy", help="只查看指定策略")
     parser.add_argument("--version", help="只查看指定版本")
     parser.add_argument("--user", default="panyue", help="用户名")
-    parser.add_argument("--pipeline", default="auto-strategy", help="经验管线名")
+    parser.add_argument("--pipeline", default="auto-strategy-replicate", help="经验管线名")
     parser.add_argument("--json", action="store_true", help="输出 JSON")
     args = parser.parse_args()
 

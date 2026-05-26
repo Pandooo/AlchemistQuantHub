@@ -18,7 +18,7 @@ agent/
 │   │   └── auto-scaffold/           全局脚手架 + 治理
 │   └── private/
 │       ├── auto-factor-replicate/   因子复现 private plugin
-│       └── auto-strategy/           策略两层
+│       └── auto-strategy-replicate/ 策略复现 private plugin
 ├── skills/                          skill 源码 (按业务分组)
 │   ├── data/
 │   ├── factor/

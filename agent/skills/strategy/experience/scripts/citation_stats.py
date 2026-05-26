@@ -29,7 +29,7 @@ def load_citations(logger: CitationLogger) -> list[dict]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="经验引用统计")
-    parser.add_argument("--pipeline", default="auto-strategy", help="经验管线名")
+    parser.add_argument("--pipeline", default="auto-strategy-replicate", help="经验管线名")
     args = parser.parse_args()
 
     logger = CitationLogger(pipeline=args.pipeline)

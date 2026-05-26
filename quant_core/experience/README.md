@@ -34,7 +34,7 @@ logger.cite(entry_file="pit_panel.md", tag="PIT面板", factor_name="my_factor",
 | domain | pipeline |
 |---|---|
 | `factor` | `auto-factor-replicate` |
-| `strategy` | `auto-strategy` |
+| `strategy` | `auto-strategy-replicate` |
 | `model` | `auto-model` |
 | `core` | `auto-quant-core` |
 

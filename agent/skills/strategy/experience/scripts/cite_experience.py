@@ -24,7 +24,7 @@ def main() -> int:
     parser.add_argument("--phase", required=True, choices=["spec", "construct", "align"],
                         help="引用发生的阶段")
     parser.add_argument("--user", required=True, help="当前用户")
-    parser.add_argument("--pipeline", default="auto-strategy", help="经验管线名")
+    parser.add_argument("--pipeline", default="auto-strategy-replicate", help="经验管线名")
     args = parser.parse_args()
 
     logger = CitationLogger(pipeline=args.pipeline)

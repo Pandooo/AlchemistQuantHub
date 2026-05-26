@@ -183,7 +183,7 @@ if existing:
 
 ### 3.5 research 私有构建脚本迁移规则
 
-本节是 auto-factor-replicate/auto-strategy 的数据缺口补齐落点。若某个因子/策略需要从 raw 派生新 matrix, 有两条合法路径:
+本节是 auto-factor-replicate/auto-strategy-replicate 的数据缺口补齐落点。若某个因子/策略需要从 raw 派生新 matrix, 有两条合法路径:
 
 | 路径 | 入口节点 | 产物语义 |
 |---|---|---|

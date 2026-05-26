@@ -9,7 +9,7 @@
 用法:
   .venv/bin/python3 agent/skills/strategy/experience/scripts/patch_keywords.py \\
       --user panyue \\
-      --patch .data/experience/auto-strategy/panyue/kw_patch.json
+      --patch .data/experience/auto-strategy-replicate/panyue/kw_patch.json
 """
 
 from __future__ import annotations
@@ -78,7 +78,7 @@ def main() -> int:
     parser.add_argument("--user", help="用户名")
     parser.add_argument("--domain", default="strategy", choices=("factor", "strategy", "shared"),
                         help="历史兼容参数: 经验域 (默认 strategy)")
-    parser.add_argument("--pipeline", default=None, help="经验管线名 (默认 auto-strategy)")
+    parser.add_argument("--pipeline", default=None, help="经验管线名 (默认 auto-strategy-replicate)")
     parser.add_argument("--patch", required=True, help="JSON 映射文件路径")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()

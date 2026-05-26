@@ -15,7 +15,7 @@ DEFAULT_PIPELINE = "auto-factor-replicate"
 
 DOMAIN_TO_PIPELINE = {
     "factor": "auto-factor-replicate",
-    "strategy": "auto-strategy",
+    "strategy": "auto-strategy-replicate",
     "model": "auto-model",
     "core": "auto-quant-core",
     "scaffold": "auto-scaffold",
@@ -24,7 +24,7 @@ DOMAIN_TO_PIPELINE = {
 
 PIPELINE_TO_DOMAIN = {
     "auto-factor-replicate": "factor",
-    "auto-strategy": "strategy",
+    "auto-strategy-replicate": "strategy",
     "auto-model": "model",
     "auto-quant-core": "core",
     "auto-scaffold": "scaffold",
@@ -64,7 +64,7 @@ def domain_for_pipeline(pipeline: str) -> str:
         return PIPELINE_TO_DOMAIN[pipeline]
     if pipeline.startswith("auto-factor-"):
         return "factor"
-    if pipeline.startswith("auto-strategy"):
+    if pipeline.startswith("auto-strategy-"):
         return "strategy"
     if pipeline.startswith("auto-model"):
         return "model"
@@ -77,7 +77,7 @@ def artifact_dir_for_pipeline(pipeline: str, artifact_kind: str | None = None) -
         return artifact_kind
     if pipeline.startswith("auto-factor-"):
         return "factors"
-    if pipeline.startswith("auto-strategy"):
+    if pipeline.startswith("auto-strategy-"):
         return "strategies"
     if pipeline.startswith("auto-model"):
         return "models"

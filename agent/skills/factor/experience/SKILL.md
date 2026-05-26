@@ -100,7 +100,7 @@ Action 路由:
 |---|---|---|
 | auto-factor-replicate 系列 skill (spec/construct/backtest/align/standard/ops 等) | `auto-factor-replicate` | `auto-factor-replicate` + `shared` |
 | 未来 auto-factor-* private plugin | 插件名自身 | 自身 pipeline + `shared` + 用户显式授权的其他 pipeline |
-| auto-strategy 系列 skill | `auto-strategy` | `auto-strategy` + `shared` + `auto-factor-replicate` 中 `cross_domain_eligible: true` 的条目 |
+| auto-strategy-replicate 系列 skill | `auto-strategy-replicate` | `auto-strategy-replicate` + `shared` + `auto-factor-replicate` 中 `cross_domain_eligible: true` 的条目 |
 
 显式 `--pipeline shared` 写入跨管线共享经验; entry frontmatter 加 `cross_domain_eligible: true|false` 控制可见性.
 
@@ -297,7 +297,7 @@ keywords: [PIT面板, merge_asof, 财务数据, 前视偏差]
 │       │   ├── porter_five_forces_v1.md
 │       │   └── momentum_1m_v1.md
 │       └── events/                   # 事件日志 (按日期+因子分文件)
-└── auto-strategy/                    # 策略管线经验
+└── auto-strategy-replicate/          # 策略管线经验
 ```
 
 ### 7.1 entry 文件格式 (含强制 wiki-link 导航行)

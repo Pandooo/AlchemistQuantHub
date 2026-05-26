@@ -2,7 +2,7 @@
 """generate_report.py — 顶层 BACKTEST_REPORT.md 重新生成 (兜底, 平时由 run_backtest 自动产出).
 
 用法:
-    .venv/bin/python3 agent/plugins/private/auto-strategy/skills/backtest/scripts/generate_report.py \\
+    .venv/bin/python3 agent/plugins/private/auto-strategy-replicate/skills/backtest/scripts/generate_report.py \\
         strategy/research/{user}/{cat}/{name}/rounds/r{N}
 
 行为: 读 strategies/_summary.csv + 各子 BACKTEST_REPORT.md, 重写顶层 BACKTEST_REPORT.md.

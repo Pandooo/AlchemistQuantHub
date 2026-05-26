@@ -346,11 +346,11 @@ def _build_prompt(meta: dict, *, classification: str, slug: str, rationale: str)
 
             ## 流程 (硬约束)
             1. **粗读 PDF** → 摘出交易规则 / 组合构建 / 调仓频率 / 业绩锚点
-            2. `/auto-strategy:spec` 写 SPEC.md
-            3. `/auto-strategy:construct` 生成 strategy.py + run.py
-            4. `/auto-strategy:backtest` 跑回测 → `rounds/r1/strategies/<CODE>/`
-            5. `/auto-strategy:align` 与报告净值 / 回撤 / 换手锚点对比
-            6. 通过门控后 `/auto-strategy:standard` 入库
+            2. `/auto-strategy-replicate:spec` 写 SPEC.md
+            3. `/auto-strategy-replicate:construct` 生成 strategy.py + run.py
+            4. `/auto-strategy-replicate:backtest` 跑回测 → `rounds/r1/strategies/<CODE>/`
+            5. `/auto-strategy-replicate:align` 与报告净值 / 回撤 / 换手锚点对比
+            6. 通过门控后 `/auto-strategy-replicate:standard` 入库
 
             ## 约束
             - 走 RQAlphaPlusRunner, 不自造引擎
@@ -369,7 +369,7 @@ def _build_prompt(meta: dict, *, classification: str, slug: str, rationale: str)
             ## 流程 (硬约束)
             1. **粗读 PDF** → 摘出因子定义 + 上层策略规则
             2. `/auto-factor-replicate:factor` 主线先把核心因子复现到 standard 包
-            3. `/auto-strategy:strategy` 在复现好的 factor 之上构建策略
+            3. `/auto-strategy-replicate:strategy` 在复现好的 factor 之上构建策略
             4. align 时分别对齐: 因子锚点 (IC/分层) + 策略锚点 (净值/回撤)
             5. 两侧都通过门控后再依次 standard 入库
 

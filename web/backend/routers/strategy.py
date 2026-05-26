@@ -397,12 +397,12 @@ async def research_image(strategy_name: str, path: str = ""):
 
 
 # ─────────────────────────────────────────────────────────────────────────
-# Research Progress — auto-strategy 7 阶段进度, 优先读 strategy/research/catalog.yaml
+# Research Progress — auto-strategy-replicate 7 阶段进度, 优先读 strategy/research/catalog.yaml
 # ─────────────────────────────────────────────────────────────────────────
 
 RESEARCH_CATALOG_PATH = PROJECT_ROOT / "strategy" / "research" / "catalog.yaml"
 
-# auto-strategy:strategy 命令定义的阶段顺序 (主线 + 旁路)
+# auto-strategy-replicate:strategy 命令定义的阶段顺序 (主线 + 旁路)
 PROGRESS_PHASES = [
     "spec",
     "align_spec_only",

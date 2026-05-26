@@ -3,9 +3,9 @@
 
 三级结构:
   .data/experience/INDEX.md                               — 团队总索引
-  .data/experience/auto-strategy/{user}/SUMMARY.md             — 用户经验概要
-  .data/experience/auto-strategy/{user}/entries/                — 单条经验详情
-  .data/experience/auto-strategy/{user}/strategies/{name}_{ver}.md — 策略版本经验笔记
+  .data/experience/auto-strategy-replicate/{user}/SUMMARY.md             — 用户经验概要
+  .data/experience/auto-strategy-replicate/{user}/entries/                — 单条经验详情
+  .data/experience/auto-strategy-replicate/{user}/strategies/{name}_{ver}.md — 策略版本经验笔记
 """
 
 from __future__ import annotations
@@ -21,13 +21,13 @@ ROOT = Path(__file__).resolve().parents[5]
 STRATEGY_STANDARD_DIR = ROOT / "strategy" / "standard"
 CATALOG_PATH = STRATEGY_STANDARD_DIR / "catalog.yaml"
 EXP_DIR = ROOT / ".data" / "experience"
-DEFAULT_PIPELINE = "auto-strategy"
+DEFAULT_PIPELINE = "auto-strategy-replicate"
 
 
 NOTE_TEMPLATE = """# EXPERIENCE NOTE — {strategy_name} / {version}
 
 > 本文件记录该策略版本在复现完成后的经验沉淀。
-> 由 `/auto-strategy:experience` 维护，摘要同步到 `SUMMARY.md` 和 `entries/`。
+> 由 `/auto-strategy-replicate:experience` 维护，摘要同步到 `SUMMARY.md` 和 `entries/`。
 
 ## 成功经验
 
@@ -141,7 +141,7 @@ def main() -> int:
     parser.add_argument(
         "--pipeline",
         default=None,
-        help="经验管线名 (默认 auto-strategy; 例如未来 auto-strategy-*)",
+        help="经验管线名 (默认 auto-strategy-replicate; 例如未来 auto-strategy-*)",
     )
     args = parser.parse_args()
 
