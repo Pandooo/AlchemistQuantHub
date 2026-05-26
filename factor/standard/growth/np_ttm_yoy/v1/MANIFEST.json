@@ -1,8 +1,8 @@
 {
   "factor_code": "NP_TTM_YOY",
-  "factor_name": "TTM扣非归母净利润同比增速",
+  "factor_name": "净利润TTM同比",
   "category": "growth",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "core_version": "1.0.0a3",
   "origin": "matrix_derived",
   "source_type": "physical_migration_from_cq",
@@ -10,8 +10,8 @@
   "audit_status": "pending",
   "migrated_at": "2026-05-09T13:21:44.477076+00:00",
   "matrix_inputs": [
-    "ricequant_cn_eq_stock_profitability_1d_inc_net_profit_ttm"
+    "ricequant_cn_eq_stock_fin_is_pit_net_profit_ttm"
   ],
   "upstream_factor_codes": [],
-  "updated_at": "2026-05-13T11:26:43"
+  "updated_at": "2026-05-26T15:30:00"
 }

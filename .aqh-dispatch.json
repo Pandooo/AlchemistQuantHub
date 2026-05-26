@@ -1,0 +1,28 @@
+{
+  "task_id": "factor-init-auto_factor_replic-20260526-145625-bb056f",
+  "plugin": "auto-factor-replicate",
+  "source_type": "pool",
+  "factor_name": null,
+  "doc_ids": [
+    "manual_20260328_7757c9"
+  ],
+  "resolved_docs": [
+    {
+      "doc_id": "manual_20260328_7757c9",
+      "title": "国盛证券量化专题报告：K线形态信息中的alpha",
+      "author": "",
+      "institution": "国盛证券",
+      "publish_date": "20240907.0",
+      "file_path": "manual/20240907-国盛证券-国盛证券量化专题报告：K线形态信息中的alpha.pdf",
+      "abs_path": "/Users/panyue/Projects/AlchemistQuantHub/.data/literature/docs/manual/20240907-国盛证券-国盛证券量化专题报告：K线形态信息中的alpha.pdf",
+      "catalog": ".data/literature/catalog/manual/index.csv"
+    }
+  ],
+  "missing_docs": [],
+  "session_id": "d120062a-20bb-4f32-8a4b-bd8b0223b1e7",
+  "pid": 55275,
+  "model": "opus",
+  "branch": "claude/factor-init-auto_factor_replic-20260526-145625-bb056f",
+  "started_at": "2026-05-26T14:56:25",
+  "cmd": "claude --model opus --session-id d120062a-20bb-4f32-8a4b-bd8b0223b1e7 --permission-mode acceptEdits --output-format stream-json --verbose -p -p <prompt>"
+}
