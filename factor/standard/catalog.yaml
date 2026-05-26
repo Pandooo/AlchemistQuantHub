@@ -4,7 +4,7 @@ factors:
   name: np_ttm_yoy
   category: growth
   style: growth
-  version: 0.2.0
+  version: 0.4.0
   package_version: v1
   standard_path: factor/standard/growth/np_ttm_yoy/v1
   origin: matrix_derived
@@ -140,6 +140,20 @@ factors:
   has_model_artifacts: false
   has_model_update_policy: false
   audited_at: '2026-05-09'
+- factor_code: COMPOSITE_CSP
+  name: composite_csp
+  category: other
+  style: other
+  version: v1
+  package_version: v1
+  standard_path: factor/standard/other/composite_csp/v1
+  origin: research_replication
+  user: panyue
+  audit_status: passed
+  validation_status: accepted_with_residual
+  has_model_artifacts: false
+  has_model_update_policy: false
+  audited_at: '2026-05-26'
 - factor_code: MOMENTUM_TURNOVER
   name: momentum_turnover
   category: other
