@@ -7,7 +7,7 @@
   research_replication 路径:
     .venv/bin/python3 agent/skills/factor/standard/scripts/standardize.py {factor_name} \\
         --origin research_replication --user $(git config user.name)
-  self_built 路径同 research_replication, 但 MANIFEST.origin = self_built.
+  self_built 路径同 research_replication, 但 factor.py origin = self_built.
 
   matrix_derived 路径:
     .venv/bin/python3 agent/skills/factor/standard/scripts/standardize.py {factor_name} \\
@@ -148,7 +148,7 @@ def validate_round_gate(round_dir: Path, *, origin: str, allow_suspect: bool = F
             raise RuntimeError("backtest_suspect=True, 需先修复或走用户授权覆盖流程")
         print(
             "⚠️  backtest_suspect=True: 用户已授权按 accepted_with_residual 入库, "
-            "MANIFEST 会保留残差说明, 不标记为 passed."
+            "StateIndex 会保留残差说明, 不标记为 passed."
         )
 
     factors_dir = round_dir / "factors"
@@ -270,7 +270,7 @@ def validate_upstream_matrix_pipeline(research_dir: Path) -> None:
             details.append(f"SPEC.md 记录的 pipeline 文件不存在: {missing_pipeline_paths}")
         raise RuntimeError(
             "上游 matrix 构建链路未接入 data pipeline, 禁止标准化。"
-            "标准包只保留 factor.py + MANIFEST.json, exploration helper 不会入库; "
+            "标准包只保留 factor.py, exploration helper 不会入库; "
             "请先把 raw→matrix 逻辑迁移到 data/pipeline/sources/<group>/<dataset>/, "
             "并将 exploration 旧脚本改为 wrapper。"
             f" 详情: {'; '.join(details)}"
@@ -292,18 +292,16 @@ def matrix_inputs_from_factor(factor_py: Path) -> list[str]:
 
 
 def _known_standard_factor_codes() -> set[str]:
-    catalog_path = STANDARD_ROOT / "catalog.yaml"
-    if not catalog_path.exists():
+    """从 StateIndex 获取已注册的标准因子代码."""
+    try:
+        from quant_core.state_index import query
+        entities = query.list_entities("factor_standard")
+        return {e["entity_code"].upper() for e in entities}
+    except Exception:
         return set()
-    catalog = yaml.safe_load(catalog_path.read_text(encoding="utf-8")) or {}
-    return {
-        str(item.get("factor_code")).upper()
-        for item in catalog.get("factors", [])
-        if item.get("factor_code")
-    }
 
 
-def manifest_attrs(category: str, origin: str, style: str | None = None) -> dict:
+def standard_attrs(category: str, origin: str, style: str | None = None) -> dict:
     return {
         "origin": origin,
         "category": category,
@@ -344,36 +342,24 @@ def write_files(target: Path, *, factor_py_src: Path, attrs: dict,
 
     dependency_spec = normalize_standard_dependency_spec(
         target / "factor.py",
-        manifest={},
         factor_code=factor_code,
         known_factor_codes=_known_standard_factor_codes() | {factor_code.upper()},
     )
-    manifest = {
+    # 注册到 StateIndex (scan factor.py → SQLite)
+    try:
+        from quant_core.state_index.scanner import scan_factor_standard
+        scan_factor_standard()
+    except Exception:
+        pass
+
+    return {
         "factor_code": factor_code,
         "factor_name": factor_name,
         "category": attrs.get("category") or target.parent.parent.name,
-        "style": attrs.get("style") or target.parent.parent.name,
-        "version": target.name,
-        "core_version": core_version,
         "origin": origin,
-        "source_path": source_path,
-        "user": user,
-        "audit_status": attrs.get("audit_status", "pending"),
-        "validation_status": attrs.get("validation_status", "pending"),
-        "validation_scope": attrs.get("validation_scope"),
-        "residual_explanation": attrs.get("residual_explanation"),
-        "suspect_accepted": attrs.get("suspect_accepted", False),
-        "suspect_breaches": attrs.get("suspect_breaches", []),
-        "migrated_at": datetime.now(timezone.utc).isoformat(),
         "matrix_inputs": dependency_spec["matrix_inputs"],
         "upstream_factor_codes": dependency_spec["upstream_factor_codes"],
-        "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
-    (target / "MANIFEST.json").write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
-    return manifest
 
 
 def _json_load(path: Path) -> dict[str, Any]:
@@ -517,6 +503,19 @@ def copy_model_artifacts(cache_dir: Path, *, factor_code: str, round_dir: Path |
     expected_seed_count = int(registry.get("expected_seed_count") or 0)
     years = sorted({int(r["year"]) for r in selected_records})
     seeds = sorted({int(r["seed"]) for r in selected_records})
+    record_metadata = [
+        r.get("metadata") for r in selected_records
+        if isinstance(r.get("metadata"), dict)
+    ]
+    checkpoint_versions = sorted({
+        int(m["checkpoint_version"])
+        for m in record_metadata
+        if m.get("checkpoint_version") not in (None, "")
+    })
+    required_metadata_keys = [
+        key for key in ("symbol_universe_asof", "eligibility_policy", "universe_policy")
+        if record_metadata and all(m.get(key) not in (None, "") for m in record_metadata)
+    ]
     copied_registry = {
         "status": "PASS",
         "root": "artifacts/checkpoints",
@@ -555,6 +554,10 @@ def copy_model_artifacts(cache_dir: Path, *, factor_code: str, round_dir: Path |
         "source_round": str(round_dir.relative_to(ROOT)),
         "cache_dir": str(cache_dir.relative_to(ROOT)),
     }
+    if len(checkpoint_versions) == 1:
+        manifest_payload["required_checkpoint_version"] = checkpoint_versions[0]
+    if required_metadata_keys:
+        manifest_payload["required_metadata_keys"] = required_metadata_keys
     cache_payload = dict(manifest_payload)
     cache_payload["files"] = copied_files
     _json_dump(cache_dir / "artifacts" / "MODEL_ARTIFACTS.json", cache_payload)
@@ -642,8 +645,8 @@ def main() -> int:
             factor=cls,
             start=start,
             end=end,
-            horizons=(21,),
-            n_groups=10,
+            horizons=(10,),
+            n_groups=20,
             save_cache=False,
             data_loader=loader,
         )
@@ -706,13 +709,42 @@ def write_model_train_entrypoint(target: Path, model_artifacts: dict[str, Any]) 
     train_path.chmod(0o755)
 
 
-def update_manifest(target: Path, updates: dict[str, Any]) -> dict[str, Any]:
-    manifest_path = target / "MANIFEST.json"
-    manifest = _json_load(manifest_path)
-    manifest.update(updates)
-    manifest["updated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    _json_dump(manifest_path, manifest)
-    return manifest
+def update_state_metadata(target: Path, updates: dict[str, Any]) -> dict[str, Any]:
+    """更新 StateIndex 中的实体元数据."""
+    import ast
+    factor_code = ""
+    factor_py = target / "factor.py"
+    if factor_py.exists():
+        try:
+            tree = ast.parse(factor_py.read_text(encoding="utf-8"))
+            for node in tree.body:
+                if isinstance(node, ast.ClassDef):
+                    for stmt in node.body:
+                        if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
+                            t = stmt.targets[0]
+                            if isinstance(t, ast.Name) and t.id == "factor_code":
+                                factor_code = ast.literal_eval(stmt.value)
+        except Exception:
+            pass
+    if factor_code:
+        try:
+            from quant_core.state_index.actions import register_entity, set_model_policy
+            passthrough = {
+                key: val for key, val in updates.items()
+                if key not in {"model_artifacts", "model_update_policy"}
+            }
+            if passthrough:
+                register_entity("factor_standard", factor_code, **passthrough)
+            if "model_artifacts" in updates or "model_update_policy" in updates:
+                set_model_policy(
+                    "factor_standard",
+                    factor_code,
+                    model_artifacts=updates.get("model_artifacts"),
+                    model_update_policy=updates.get("model_update_policy"),
+                )
+        except Exception:
+            pass
+    return updates
 
 
 def update_latest_symlink(target: Path) -> None:
@@ -734,22 +766,23 @@ def call_verify(target: Path) -> bool:
     return True
 
 
-def call_rebuild_pipeline_registry() -> bool:
-    """从 factor/standard/catalog.yaml 派生 registry.yaml."""
-    print("\n=== 调 rebuild_pipeline_registry.py 派生 factor_standard registry.yaml ===")
-    cmd = [sys.executable, str(SCRIPTS_DIR / "rebuild_pipeline_registry.py")]
-    result = subprocess.run(cmd, capture_output=True, text=True)
-    print(result.stdout, end="")
-    if result.returncode != 0:
-        print(result.stderr, file=sys.stderr)
+def call_state_index_scan() -> bool:
+    """触发 StateIndex 全量扫描."""
+    print("\n=== 触发 StateIndex scan_factor_standard ===")
+    try:
+        from quant_core.state_index.scanner import scan_factor_standard
+        count = scan_factor_standard()
+        print(f"StateIndex: {count} factor_standard 实体已更新")
+        return True
+    except Exception as exc:
+        print(f"StateIndex scan 失败: {exc}", file=sys.stderr)
         return False
-    return True
 
 
 def call_pipeline_init(factor_code: str, eval_start: str | None = None, eval_end: str | None = None) -> dict:
     """调 factor_standard pipeline init_factor — 落 cache 第三层.
 
-    与 standard skill 责任分离: skill 注册 registry, pipeline 跑 FactorRunner 落 cache.
+    与 standard skill 责任分离: skill 注册 StateIndex, pipeline 跑 FactorRunner 落 cache.
     """
     print(f"\n=== 调 factor_standard pipeline init_factor({factor_code}) ===")
     cmd = [sys.executable, "-m", "data.pipeline.sources.factor_standard.cli",
@@ -785,18 +818,6 @@ def _extract_last_json_object(text: str) -> dict | None:
     return None
 
 
-def call_build_catalog() -> bool:
-    """调 build_catalog.py 重建 factor/standard/catalog.yaml — SKILL §8.2."""
-    print("\n=== 调 build_catalog.py 重建 factor/standard/catalog.yaml ===")
-    cmd = [sys.executable, str(SCRIPTS_DIR / "build_catalog.py")]
-    result = subprocess.run(cmd, capture_output=True, text=True)
-    print(result.stdout, end="")
-    if result.returncode != 0:
-        print(result.stderr, file=sys.stderr)
-        return False
-    return True
-
-
 def _factor_cache_root() -> Path:
     settings_path = ROOT / "config" / "settings.yaml"
     if settings_path.exists():
@@ -813,17 +834,12 @@ class StandardizeTransaction:
     def __init__(self, *, target: Path, factor_code: str) -> None:
         self.target = target
         self.factor_code = factor_code
-        self.catalog_path = STANDARD_ROOT / "catalog.yaml"
-        self.registry_path = ROOT / "data" / "pipeline" / "sources" / "factor_standard" / "registry.yaml"
         self.cache_dir = _factor_cache_root() / target.parent.parent.name / factor_code.lower()
         self.cache_backup: Path | None = None
-        self.index_snapshots: dict[Path, str | None] = {}
         self.latest = target.parent / "latest"
         self.latest_snapshot: tuple[bool, bool, str | None] = (False, False, None)
 
     def begin(self) -> None:
-        for path in (self.catalog_path, self.registry_path):
-            self.index_snapshots[path] = path.read_text(encoding="utf-8") if path.exists() else None
         if self.latest.exists() or self.latest.is_symlink():
             self.latest_snapshot = (
                 True,
@@ -840,12 +856,6 @@ class StandardizeTransaction:
     def rollback(self) -> None:
         if self.target.exists():
             shutil.rmtree(self.target)
-        for path, content in self.index_snapshots.items():
-            if content is None:
-                if path.exists():
-                    path.unlink()
-            else:
-                path.write_text(content, encoding="utf-8")
         if self.cache_dir.exists():
             shutil.rmtree(self.cache_dir)
         if self.cache_backup and self.cache_backup.exists():
@@ -893,16 +903,15 @@ def _run_standardize_transaction(
         )
         model_artifacts = copy_model_artifacts(tx.cache_dir, factor_code=factor_code, round_dir=round_dir)
         if model_artifacts is not None:
-            manifest_updates: dict[str, Any] = {"model_artifacts": model_artifacts}
+            state_updates: dict[str, Any] = {"model_artifacts": model_artifacts}
             model_policy = model_update_policy_from_artifacts(model_artifacts)
             if model_policy is not None:
-                manifest_updates["model_update_policy"] = model_policy
+                state_updates["model_update_policy"] = model_policy
                 write_model_train_entrypoint(target, model_artifacts)
-            update_manifest(target, manifest_updates)
-        catalog_ok = call_build_catalog()
-        registry_ok = call_rebuild_pipeline_registry()
-        if not catalog_ok or not registry_ok:
-            raise RuntimeError("catalog/registry 派生失败")
+            update_state_metadata(target, state_updates)
+        state_ok = call_state_index_scan()
+        if not state_ok:
+            raise RuntimeError("StateIndex 扫描失败")
 
         pipeline_result = call_pipeline_init(
             factor_code,
@@ -917,9 +926,9 @@ def _run_standardize_transaction(
 
         update_latest_symlink(target)
         tx.commit()
-        return 0, pipeline_result, catalog_ok
+        return 0, pipeline_result, state_ok
     except Exception as exc:  # noqa: BLE001
-        print(f"❌ 标准化事务失败, 回滚标准包 + cache + registry: {exc}", file=sys.stderr)
+        print(f"❌ 标准化事务失败, 回滚标准包 + cache: {exc}", file=sys.stderr)
         tx.rollback()
         return 1, {"status": "failed", "error": str(exc)}, False
 
@@ -940,7 +949,7 @@ def standardize_research(args: argparse.Namespace) -> int:
         if not ok:
             raise RuntimeError(f"子因子一致性校验失败: {msg}")
         print(f"📦 检测到 {len(sub_factor_srcs)} 个子因子: {[p.name for p in sub_factor_srcs]}")
-        print("    → 当前 standard 包仅保留 factor.py + MANIFEST.json; 子因子关系写入 factor.py/cache 依赖链.")
+        print("    → 当前 standard 包仅保留 factor.py; 子因子关系写入 factor.py/cache 依赖链.")
 
     # factor_code / category 从 factor.py 解析
     # ★ multi-factor 支持: --factor-code 显式指定 (优先) / 默认取第一个
@@ -972,7 +981,7 @@ def standardize_research(args: argparse.Namespace) -> int:
     v_n = alloc_version(category, factor_name)
     target = STANDARD_ROOT / category / factor_name / f"v{v_n}"
 
-    attrs = manifest_attrs(category=category, origin=origin)
+    attrs = standard_attrs(category=category, origin=origin)
     attrs.update(validation_attrs_from_round(round_dir, allow_suspect=args.allow_suspect))
 
     if args.dry_run:
@@ -980,7 +989,7 @@ def standardize_research(args: argparse.Namespace) -> int:
         return 0
 
     print(f"📁 标准包目标: {target}")
-    status_code, pipeline_result, catalog_ok = _run_standardize_transaction(
+    status_code, pipeline_result, state_ok = _run_standardize_transaction(
         target=target,
         factor_py_src=factor_py_src,
         attrs=attrs,
@@ -995,16 +1004,16 @@ def standardize_research(args: argparse.Namespace) -> int:
     )
     if status_code != 0:
         return status_code
-    _emit_standardize_report(code, v_n, target, pipeline_result, catalog_ok, args.user)
+    _emit_standardize_report(code, v_n, target, pipeline_result, state_ok, args.user)
     return 0
 
 
 def _emit_standardize_report(factor_code: str, v_n: int, target: Path,
-                             pipeline_result: dict, catalog_ok: bool, user: str) -> None:
+                             pipeline_result: dict, state_ok: bool, user: str) -> None:
     """输出标准化报告 — 产物清单表 (替代旧 1 行报告)."""
     pipeline_status = pipeline_result.get("status", "unknown")
     pipeline_emoji = {"done": "✅", "skipped": "⏭", "failed": "❌"}.get(pipeline_status, "⚠️")
-    catalog_emoji = "✅" if catalog_ok else "❌"
+    state_emoji = "✅" if state_ok else "❌"
 
     settings_path = ROOT / "config" / "settings.yaml"
     if settings_path.exists():
@@ -1013,13 +1022,15 @@ def _emit_standardize_report(factor_code: str, v_n: int, target: Path,
     else:
         cache_root = ROOT / ".data" / "cache" / "factor"
     cache_dir = cache_root / target.parent.parent.name / factor_code.lower()
-    manifest_path = target / "MANIFEST.json"
     model_artifacts = {}
-    if manifest_path.exists():
-        try:
-            model_artifacts = json.loads(manifest_path.read_text(encoding="utf-8")).get("model_artifacts") or {}
-        except Exception:
-            model_artifacts = {}
+    try:
+        from quant_core.state_index import query
+        entity = query.get_entity("factor_standard", factor_code)
+        if entity and entity.get("model_artifacts"):
+            raw = entity["model_artifacts"]
+            model_artifacts = json.loads(raw) if isinstance(raw, str) else raw
+    except Exception:
+        pass
     artifact_line = "无"
     if model_artifacts.get("type") == "torch_checkpoints":
         artifact_line = (
@@ -1034,14 +1045,13 @@ def _emit_standardize_report(factor_code: str, v_n: int, target: Path,
 ╠══════════════════════════════════════════════════════════════════════╣
 ║ 产物清单:
 ║   ✅ factor/standard/{target.parent.parent.name}/{target.parent.name}/v{v_n}/
-║       (factor.py + MANIFEST.json + model_artifacts: {artifact_line})
+║       (factor.py + model_artifacts: {artifact_line})
 ║   {pipeline_emoji} {cache_dir.relative_to(ROOT)}
-║       (score.parquet + ic.parquet + groups.parquet + meta.md + _registry.json)
-║   ✅ data/pipeline/sources/factor_standard/registry.yaml  (管线投影)
-║   {catalog_emoji} factor/standard/catalog.yaml  (派生索引追加)
+║       (score.parquet + ic.parquet + groups.parquet + meta.md)
+║   {state_emoji} StateIndex (factor_standard 实体已注册)
 ╠══════════════════════════════════════════════════════════════════════╣
 ║ 当前 M2 限制 (待 M3+ gateway 落地):
-║   ⚠️  gateway hook 未接入 — registry.yaml 变化不自动 init
+║   ⚠️  gateway hook 未接入 — StateIndex 变化不自动 init
 ║   ⚠️  gateway cron 未接入 — 每日增量需手动 cli 跑 update-all
 ║   - 手动增量: python -m data.pipeline.sources.factor_standard.cli update {factor_code}
 ║   - 手动状态: python -m data.pipeline.sources.factor_standard.cli status {factor_code}
@@ -1088,14 +1098,14 @@ def standardize_derived(args: argparse.Namespace) -> int:
     v_n = alloc_version(args.category, factor_name)
     target = STANDARD_ROOT / args.category / factor_name / f"v{v_n}"
 
-    attrs = manifest_attrs(category=args.category, origin="matrix_derived")
+    attrs = standard_attrs(category=args.category, origin="matrix_derived")
 
     if args.dry_run:
         print(f"DRY-RUN: 将标准化到 {target}")
         return 0
 
     print(f"📁 标准包目标: {target}")
-    status_code, pipeline_result, catalog_ok = _run_standardize_transaction(
+    status_code, pipeline_result, state_ok = _run_standardize_transaction(
         target=target,
         factor_py_src=factor_py_src,
         attrs=attrs,
@@ -1110,7 +1120,7 @@ def standardize_derived(args: argparse.Namespace) -> int:
     )
     if status_code != 0:
         return status_code
-    _emit_standardize_report(factor_code, v_n, target, pipeline_result, catalog_ok, args.user)
+    _emit_standardize_report(factor_code, v_n, target, pipeline_result, state_ok, args.user)
     return 0
 
 
@@ -1128,7 +1138,7 @@ def main() -> int:
     parser.add_argument("--eval-start")
     parser.add_argument("--eval-end")
     parser.add_argument("--factor-code", help="multi-factor 模式: 显式指定要入库的 factor_code (默认取 factor.py 第一个)")
-    parser.add_argument("--allow-suspect", action="store_true", help="用户已确认接受 backtest_suspect 残差时使用; MANIFEST 标 accepted_with_residual")
+    parser.add_argument("--allow-suspect", action="store_true", help="用户已确认接受 backtest_suspect 残差时使用; StateIndex 标 accepted_with_residual")
     args = parser.parse_args()
 
     try:

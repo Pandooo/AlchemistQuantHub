@@ -47,7 +47,7 @@
   "required_skills": [
     "standard"
   ],
-  "research_catalog": "strategy/research/catalog.yaml",
+  "research_catalog": "state_index:strategy_research",
   "web_monitor": {
     "domain": "strategy",
     "menu": "研究插件",

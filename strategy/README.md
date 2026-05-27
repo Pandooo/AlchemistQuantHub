@@ -26,9 +26,7 @@ strategy/
 │       ├── strategy.py                  Class (init + handle_bar, 继承 quant_core.strategy.StrategyBase)
 │       ├── SPEC.md
 │       ├── tags.yaml                    strategy 自有标签 schema
-│       ├── metrics.json
-│       └── MANIFEST.json
-└── catalog.yaml                         standard 策略库目录 (派生)
+│       └── metrics.json
 ```
 
 ## 两层分离的原因
@@ -40,7 +38,7 @@ strategy/
 策略研究过程同样允许由 private plugin 承载。平台层只约束:
 
 - 输入只能来自 `.data/matrix` / `.data/cache` / 已入库 standard 因子或策略产物
-- 中间过程必须写入 `manifest.json#pipeline_method`, 并能被 `strategy/research/catalog.yaml` 发现
+- 中间过程必须写入 `manifest.json#pipeline_method`, 并能被 StateIndex 扫描发现
 - 最终入库必须走 `standard` skill, 落 `strategy/standard/` 与 `.data/cache/strategy/`
 - plugin 只能单向依赖 `quant_core`, 禁止 `quant_core` 反向依赖任意 plugin
 
@@ -52,12 +50,12 @@ rounds/r{N}/{BACKTEST_REPORT, ALIGN_REPORT}.md + results/ + snapshots/
 exploration/{strategy.py, notebook.ipynb, notes.md}
 ```
 
-research 层的编目链路:
+research 层的状态管理:
 
 ```
 strategy/research/<user>/<cat>/<name>/manifest.json + SPEC.md + rounds/r*/_metadata.json
-  ↓ agent/plugins/private/auto-strategy-replicate/scripts/rebuild_catalog.py
-strategy/research/catalog.yaml (派生索引, 聚合 pipeline_method + 阶段状态)
+  ↓ quant_core.state_index.scanner.scan_research()
+.data/state_index.sqlite (StateIndex 统一聚合 pipeline_method + 阶段状态)
 ```
 
 ## standard/<cat>/<name>/v{N}/ 结构
@@ -67,7 +65,6 @@ strategy.py        Class 继承 StrategyBase (init + handle_bar)
 SPEC.md            与 research 一致
 tags.yaml          category/horizon/asset/turnover (strategy 自有标签 schema)
 metrics.json       sharpe/maxdd/turnover/return
-MANIFEST.json      core_version + 引擎 (rqalpha) + 来源 + 审核
 ```
 
 ## 三步飞轮
@@ -125,7 +122,7 @@ class SectorRotationStrategy(StrategyBase):
 4. **standard tags.yaml 必须符合 strategy-standard 自有标签结构** (不再绑定 factor/standard 的 MANIFEST-only 结构)
 5. **回测必须经 quant_core.strategy.BacktestRunner**, 不直接调底层引擎
 6. **standard 入库 → 自动写 `{paths.cache.strategy}/{category}/{name}/`**
-7. **research manifest 是流程路由事实源**: `pipeline_method` 记录由哪个 private plugin / 哪套方法驱动; `strategy/research/catalog.yaml` 从 manifest 派生
+7. **research manifest 是流程路由事实源**: `pipeline_method` 记录由哪个 private plugin / 哪套方法驱动; StateIndex 从 manifest 扫描聚合
 
 ## 禁忌
 

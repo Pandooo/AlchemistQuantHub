@@ -48,7 +48,7 @@
   "required_skills": [
     "standard"
   ],
-  "research_catalog": "factor/research/catalog.yaml",
+  "research_catalog": "state_index:factor_research",
   "web_monitor": {
     "domain": "factor",
     "menu": "研究插件",

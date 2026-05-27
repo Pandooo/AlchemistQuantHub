@@ -13,7 +13,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import re
 import sys
@@ -23,8 +22,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[5]
 
-REQUIRED_FILES = ("factor.py", "MANIFEST.json")
-REQUIRED_MANIFEST_KEYS = ("factor_code", "origin", "category", "matrix_inputs", "audit_status")
+REQUIRED_FILES = ("factor.py",)
 VALID_ORIGINS = ("research_replication", "matrix_derived", "self_built")
 VALID_VALIDATION_STATUSES = ("pending", "provisional_pass", "strategy_validated", "accepted_with_residual")
 P11_BAN = ("AlchemistAutoQuant", "cyberquant", "from cyberquant", "from alchemist")
@@ -52,11 +50,33 @@ def cache_dir_for_registry_entry(entry: dict) -> Path:
     return factor_cache_root() / category / name
 
 
+def _extract_factor_code(std_dir: Path) -> str:
+    """从 factor.py AST 提取 factor_code 类属性."""
+    import ast
+    src = (std_dir / "factor.py").read_text(encoding="utf-8")
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:
+        return ""
+    for node in tree.body:
+        if not isinstance(node, ast.ClassDef):
+            continue
+        for stmt in node.body:
+            if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
+                t = stmt.targets[0]
+                if isinstance(t, ast.Name) and t.id == "factor_code":
+                    try:
+                        return ast.literal_eval(stmt.value)
+                    except (ValueError, TypeError):
+                        pass
+    return ""
+
+
 def check_required_files(std_dir: Path) -> tuple[bool, str]:
     missing = [f for f in REQUIRED_FILES if not (std_dir / f).exists()]
     if missing:
         return False, f"必需文件缺失: {missing}"
-    return True, "factor.py + MANIFEST.json 齐"
+    return True, "factor.py 齐"
 
 
 def check_p11(std_dir: Path) -> tuple[bool, str]:
@@ -81,53 +101,46 @@ def check_p11(std_dir: Path) -> tuple[bool, str]:
     return True, "P11 合规 (standalone + BaseFactor import)"
 
 
-def check_manifest_schema(std_dir: Path) -> tuple[bool, str]:
-    manifest = json.loads((std_dir / "MANIFEST.json").read_text(encoding="utf-8"))
-    missing = [k for k in REQUIRED_MANIFEST_KEYS if k not in manifest]
-    if missing:
-        return False, f"MANIFEST.json 缺字段: {missing}"
-    if manifest["origin"] not in VALID_ORIGINS:
-        return False, f"origin 非法: {manifest['origin']!r} (允许 {VALID_ORIGINS})"
-    validation_status = manifest.get("validation_status")
-    if validation_status and validation_status not in VALID_VALIDATION_STATUSES:
-        return False, f"validation_status 非法: {validation_status!r}"
-    if manifest.get("audit_status") == "below_anchor_overridden" and not manifest.get("residual_explanation"):
-        return False, "audit_status=below_anchor_overridden 时必须写 residual_explanation"
-    return True, f"MANIFEST schema OK (origin={manifest['origin']})"
-
-
-def check_manifest_sha256(std_dir: Path) -> tuple[bool, str]:
-    manifest = json.loads((std_dir / "MANIFEST.json").read_text(encoding="utf-8"))
-    files_payload = manifest.get("files")
-    if not files_payload:
-        return True, "MANIFEST 保留当前结构: 未声明 files, 跳过 sha256"
-    if isinstance(files_payload, list):
-        files_dict = {
-            str(item.get("path")): item.get("sha256")
-            for item in files_payload
-            if isinstance(item, dict) and item.get("path") and item.get("sha256")
-        }
-    elif isinstance(files_payload, dict):
-        files_dict = files_payload
-    else:
-        return False, "MANIFEST.json files 段类型非法"
-    bad = []
-    for rel, expected_sha in files_dict.items():
-        path = std_dir / rel
-        if not path.exists():
-            bad.append(f"{rel}: 文件不存在")
+def check_entity_meta(std_dir: Path) -> tuple[bool, str]:
+    """检查 factor.py 类属性中的必要元数据 + StateIndex 一致性."""
+    factor_code = _extract_factor_code(std_dir)
+    if not factor_code:
+        return False, "factor.py 中无 factor_code 类属性"
+    import ast
+    src = (std_dir / "factor.py").read_text(encoding="utf-8")
+    tree = ast.parse(src)
+    attrs: dict[str, str] = {}
+    for node in tree.body:
+        if not isinstance(node, ast.ClassDef):
             continue
-        actual = hashlib.sha256(path.read_bytes()).hexdigest()
-        if actual != expected_sha:
-            bad.append(f"{rel}: sha256 不一致")
-    if bad:
-        return False, f"MANIFEST sha256 校验失败: {bad}"
-    return True, f"{len(files_dict)} 文件 sha256 OK"
+        for stmt in node.body:
+            if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
+                t = stmt.targets[0]
+                if isinstance(t, ast.Name):
+                    try:
+                        attrs[t.id] = ast.literal_eval(stmt.value)
+                    except (ValueError, TypeError):
+                        pass
+    origin = attrs.get("origin", "")
+    if origin and origin not in VALID_ORIGINS:
+        return False, f"origin 非法: {origin!r} (允许 {VALID_ORIGINS})"
+    if not attrs.get("category"):
+        return False, "factor.py 缺 category 类属性"
+    return True, f"factor.py 元数据 OK (origin={origin or 'matrix_derived'})"
 
 
 def check_model_artifacts(std_dir: Path) -> tuple[bool, str]:
-    manifest = json.loads((std_dir / "MANIFEST.json").read_text(encoding="utf-8"))
-    payload = manifest.get("model_artifacts")
+    factor_code = _extract_factor_code(std_dir)
+    if not factor_code:
+        return True, "无 factor_code, 跳过"
+    payload = None
+    try:
+        from quant_core.state_index import query
+        entity = query.get_entity("factor_standard", factor_code)
+        if entity and entity.get("model_artifacts"):
+            payload = json.loads(entity["model_artifacts"]) if isinstance(entity["model_artifacts"], str) else entity["model_artifacts"]
+    except Exception:
+        pass
     if not payload:
         return True, "无 model_artifacts, 跳过"
     if not isinstance(payload, dict):
@@ -172,6 +185,33 @@ def check_model_artifacts(std_dir: Path) -> tuple[bool, str]:
     records = reg.get("records") or []
     if not records:
         return False, "checkpoint registry records 为空"
+    required_version = payload.get("required_checkpoint_version")
+    if required_version not in (None, ""):
+        stale = []
+        for rec in records:
+            metadata = rec.get("metadata") or {}
+            if metadata.get("checkpoint_version") != required_version:
+                stale.append(f"{rec.get('dataset')}/{rec.get('mode')} year={rec.get('year')} seed={rec.get('seed')}")
+        if stale:
+            return False, (
+                f"checkpoint_version 不满足 required_checkpoint_version={required_version}: "
+                f"{stale[:5]}{' ...' if len(stale) > 5 else ''}"
+            )
+    required_metadata_keys = payload.get("required_metadata_keys") or []
+    if required_metadata_keys:
+        missing_meta = []
+        for rec in records:
+            metadata = rec.get("metadata") or {}
+            absent = [key for key in required_metadata_keys if metadata.get(key) in (None, "")]
+            if absent:
+                missing_meta.append(
+                    f"{rec.get('dataset')}/{rec.get('mode')} year={rec.get('year')} seed={rec.get('seed')} missing={absent}"
+                )
+        if missing_meta:
+            return False, (
+                f"checkpoint metadata 不满足 required_metadata_keys={required_metadata_keys}: "
+                f"{missing_meta[:5]}{' ...' if len(missing_meta) > 5 else ''}"
+            )
     missing_files = []
     absolute_refs = []
     for rec in records:
@@ -200,8 +240,17 @@ def check_model_artifacts(std_dir: Path) -> tuple[bool, str]:
 
 
 def check_model_update_policy(std_dir: Path) -> tuple[bool, str]:
-    manifest = json.loads((std_dir / "MANIFEST.json").read_text(encoding="utf-8"))
-    policy = manifest.get("model_update_policy")
+    factor_code = _extract_factor_code(std_dir)
+    if not factor_code:
+        return True, "无 factor_code, 跳过"
+    policy = None
+    try:
+        from quant_core.state_index import query
+        entity = query.get_entity("factor_standard", factor_code)
+        if entity and entity.get("model_update_policy"):
+            policy = json.loads(entity["model_update_policy"]) if isinstance(entity["model_update_policy"], str) else entity["model_update_policy"]
+    except Exception:
+        pass
     if not policy:
         return True, "无 model_update_policy, 跳过"
     if not isinstance(policy, dict):
@@ -286,41 +335,35 @@ def check_dep_graph(std_dir: Path) -> tuple[bool, str]:
 def check_cache_third_layer(std_dir: Path) -> tuple[bool, str]:
     """★ 第 8 项: 检查 cache 第三层是否含必备产物 (由 factor_standard pipeline 落).
 
-    cache 根路径从 config/settings.yaml 读取; registry 只提供 factor/style/name 投影信息.
+    cache 根路径从 config/settings.yaml 读取; 实体信息从 StateIndex 查询.
     """
-    manifest_path = std_dir / "MANIFEST.json"
-    if not manifest_path.exists():
-        return False, "MANIFEST.json 不存在"
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    factor_code = manifest.get("factor_code", "")
+    factor_code = _extract_factor_code(std_dir)
     if not factor_code:
-        return False, "MANIFEST.json 缺 factor_code 字段"
+        return False, "factor.py 中无 factor_code 类属性"
 
-    # 从 registry.yaml 查 entry, cache_dir 由 settings.yaml 派生.
-    registry_path = ROOT / "data" / "pipeline" / "sources" / "factor_standard" / "registry.yaml"
-    if not registry_path.exists():
-        return False, "registry.yaml 不存在 (register_pipeline 未跑)"
-    import yaml as _yaml
-    reg = _yaml.safe_load(registry_path.read_text(encoding="utf-8")) or {}
-    matched = [e for e in reg.get("factors", []) if e.get("factor_code") == factor_code]
-    if not matched:
-        return False, f"registry.yaml 中无 factor_code={factor_code!r}"
-    entry = matched[0]
+    entry: dict | None = None
+    try:
+        from quant_core.state_index import query
+        e = query.get_entity("factor_standard", factor_code)
+        if e:
+            entry = {"factor_code": factor_code, "style": e.get("category", ""), "category": e.get("category", "")}
+    except Exception:  # noqa: BLE001
+        pass
+
+    if not entry:
+        return False, f"StateIndex 中无 factor_code={factor_code!r}"
     cache_dir = cache_dir_for_registry_entry(entry)
     if not cache_dir.exists():
         return False, f"cache 第三层目录不存在: {cache_dir.relative_to(ROOT)} (factor_standard pipeline init 未跑)"
 
-    # 必备 cache 产物 (单 Factor 类直接落, 多 Factor 类分子目录但 _registry.json 在顶层)
-    required = ["_registry.json"]
-    # 单 Factor: score/ic/groups/meta.md 在顶层; 多 Factor: 在子目录
     score_top = cache_dir / "score.parquet"
     if score_top.exists():
-        required += ["score.parquet", "meta.md"]
+        required = ["score.parquet", "meta.md"]
     else:
-        # 多 Factor 模式 — 至少 1 个子目录含 score
         subs = [p for p in cache_dir.iterdir() if p.is_dir() and (p / "score.parquet").exists()]
         if not subs:
             return False, f"cache 既无顶层 score.parquet 也无子目录 score (factor_standard init 未完成)"
+        required = []
 
     missing = [f for f in required if not (cache_dir / f).exists()]
     if missing:
@@ -329,34 +372,31 @@ def check_cache_third_layer(std_dir: Path) -> tuple[bool, str]:
 
 
 def check_dependency_projection(std_dir: Path) -> tuple[bool, str]:
-    """检查 registry 里的依赖投影与 factor.py 标准化解析结果一致."""
-    manifest_path = std_dir / "MANIFEST.json"
-    if not manifest_path.exists():
-        return False, "MANIFEST.json 不存在"
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    factor_code = manifest.get("factor_code", "")
+    """检查 StateIndex 里的依赖投影与 factor.py 标准化解析结果一致."""
+    factor_code = _extract_factor_code(std_dir)
     if not factor_code:
-        return False, "MANIFEST.json 缺 factor_code 字段"
+        return False, "factor.py 中无 factor_code 类属性"
 
-    registry_path = ROOT / "data" / "pipeline" / "sources" / "factor_standard" / "registry.yaml"
-    if not registry_path.exists():
-        return False, "registry.yaml 不存在"
-    reg = yaml.safe_load(registry_path.read_text(encoding="utf-8")) or {}
-    factors = reg.get("factors", [])
-    matched = [e for e in factors if e.get("factor_code") == factor_code]
+    try:
+        from quant_core.state_index import query
+        all_entities = query.list_entities("factor_standard", with_deps=True)
+    except Exception:
+        return False, "StateIndex 不可用"
+
+    matched = [e for e in all_entities if e.get("entity_code", e.get("factor_code", "")) == factor_code]
     if not matched:
-        return False, f"registry.yaml 中无 factor_code={factor_code!r}"
+        return False, f"StateIndex 中无 factor_code={factor_code!r}"
+
+    known_codes = {
+        str(e.get("entity_code", e.get("factor_code", ""))).upper()
+        for e in all_entities
+        if e.get("entity_code") or e.get("factor_code")
+    }
 
     try:
         from quant_core.factor.standard_register import normalize_standard_dependency_spec
-        known_codes = {
-            str(e.get("factor_code")).upper()
-            for e in factors
-            if e.get("factor_code")
-        }
         expected = normalize_standard_dependency_spec(
             std_dir / "factor.py",
-            manifest=manifest,
             factor_code=factor_code,
             known_factor_codes=known_codes,
         )
@@ -364,18 +404,26 @@ def check_dependency_projection(std_dir: Path) -> tuple[bool, str]:
         return False, f"依赖标准化失败: {type(exc).__name__}: {exc}"
 
     entry = matched[0]
-    actual_matrix = [
-        str(item.get("field"))
-        for item in (entry.get("matrix_inputs") or [])
-        if isinstance(item, dict) and item.get("field")
-    ]
+    deps = entry.get("dependencies", entry.get("matrix_inputs", []))
+    actual_matrix = []
+    actual_upstream = []
+    for d in (deps or []):
+        if isinstance(d, dict):
+            dep_type = d.get("dep_type", "matrix")
+            if dep_type == "matrix" and d.get("dep_code", d.get("field")):
+                actual_matrix.append(str(d.get("dep_code", d.get("field"))))
+            elif dep_type == "factor" and d.get("dep_code"):
+                actual_upstream.append(str(d["dep_code"]).upper())
+
+    if not actual_upstream:
+        actual_upstream = [str(c).upper() for c in (entry.get("upstream_factor_codes") or [])]
+
     expected_matrix = [str(item.get("field")) for item in expected["matrix_inputs"] if item.get("field")]
-    actual_upstream = [str(c).upper() for c in (entry.get("upstream_factor_codes") or [])]
     expected_upstream = [str(c).upper() for c in (expected["upstream_factor_codes"] or [])]
 
     if actual_matrix != expected_matrix or actual_upstream != expected_upstream:
         return False, (
-            "registry 依赖投影与 factor.py 不一致: "
+            "StateIndex 依赖投影与 factor.py 不一致: "
             f"matrix {actual_matrix} != {expected_matrix}; "
             f"upstream {actual_upstream} != {expected_upstream}"
         )
@@ -385,31 +433,27 @@ def check_dependency_projection(std_dir: Path) -> tuple[bool, str]:
 
 
 def check_catalog_entry(std_dir: Path) -> tuple[bool, str]:
-    """检查 factor/standard/catalog.yaml 含本因子 entry (SKILL §8.2 编目)."""
-    catalog_path = ROOT / "factor" / "standard" / "catalog.yaml"
-    if not catalog_path.exists():
-        return False, "factor/standard/catalog.yaml 不存在 (build_catalog.py 未跑)"
-    manifest = json.loads((std_dir / "MANIFEST.json").read_text(encoding="utf-8"))
-    factor_code = manifest.get("factor_code", "")
+    """检查 StateIndex 含本因子 entry."""
+    factor_code = _extract_factor_code(std_dir)
     if not factor_code:
-        return False, "MANIFEST.json 缺 factor_code"
+        return False, "factor.py 中无 factor_code"
 
-    import yaml as _yaml
-    catalog = _yaml.safe_load(catalog_path.read_text(encoding="utf-8")) or {}
-    factors = catalog.get("factors", [])
-    matched = [f for f in factors if f.get("factor_code") == factor_code]
-    if not matched:
-        return False, f"catalog.yaml 中未找到 factor_code={factor_code!r} (build_catalog.py 未刷新)"
-    return True, f"catalog.yaml 含 {factor_code} entry ({len(factors)} 个标准因子总数)"
+    try:
+        from quant_core.state_index import query
+        entity = query.get_entity("factor_standard", factor_code)
+        if not entity:
+            return False, f"StateIndex 中未找到 factor_code={factor_code!r} (scan 未刷新)"
+        total = len(query.list_entities("factor_standard"))
+        return True, f"StateIndex 含 {factor_code} entity ({total} 个标准因子总数)"
+    except Exception:
+        return False, "StateIndex 不可用"
 
 
 def check_cache_path_consistency(std_dir: Path) -> tuple[bool, str]:
     """检查 cache 路径与 settings.yaml 配置的根路径一致。"""
-    manifest_path = std_dir / "MANIFEST.json"
-    if not manifest_path.exists():
-        return True, "跳过 (无 MANIFEST)"
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    fc = manifest.get("factor_code", "")
+    fc = _extract_factor_code(std_dir)
+    if not fc:
+        return True, "无 factor_code, 跳过"
     style = std_dir.parent.parent.name
     expected_cache = factor_cache_root() / style / fc.lower()
     if expected_cache.exists():
@@ -425,16 +469,15 @@ def check_cache_path_consistency(std_dir: Path) -> tuple[bool, str]:
 CHECKS = [
     ("1. 必需文件齐", check_required_files),
     ("2. factor.py P11 合规", check_p11),
-    ("3. MANIFEST schema", check_manifest_schema),
-    ("4. MANIFEST sha256 (可选)", check_manifest_sha256),
-    ("5. model_artifacts (可选)", check_model_artifacts),
-    ("6. model_update_policy (可选)", check_model_update_policy),
-    ("7. incremental_ready", check_incremental_ready),
-    ("8. FactorDependencyGraph", check_dep_graph),
-    ("9. registry 依赖投影", check_dependency_projection),
-    ("10. cache 第三层 (factor_standard pipeline)", check_cache_third_layer),
-    ("11. catalog.yaml 编目 (派生索引)", check_catalog_entry),
-    ("12. cache 路径一致性 (settings.yaml 同步)", check_cache_path_consistency),
+    ("3. factor.py 元数据", check_entity_meta),
+    ("4. model_artifacts (可选)", check_model_artifacts),
+    ("5. model_update_policy (可选)", check_model_update_policy),
+    ("6. incremental_ready", check_incremental_ready),
+    ("7. FactorDependencyGraph", check_dep_graph),
+    ("8. StateIndex 依赖投影", check_dependency_projection),
+    ("9. cache 第三层 (factor_standard pipeline)", check_cache_third_layer),
+    ("10. StateIndex 编目", check_catalog_entry),
+    ("11. cache 路径一致性 (settings.yaml 同步)", check_cache_path_consistency),
 ]
 
 

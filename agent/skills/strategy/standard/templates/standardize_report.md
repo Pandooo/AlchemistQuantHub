@@ -9,8 +9,7 @@ strategy/standard/{{CATEGORY}}/{{STRATEGY_CODE_LOWER}}/v{{VERSION}}/
 ├── strategy.py
 ├── SPEC.md
 ├── tags.yaml
-├── metrics.json
-└── MANIFEST.json
+└── metrics.json
 ```
 
 ## 前置条件检查
@@ -25,15 +24,14 @@ strategy/standard/{{CATEGORY}}/{{STRATEGY_CODE_LOWER}}/v{{VERSION}}/
 
 | # | 检查项 | 状态 |
 |---|--------|------|
-| 1 | 必需文件 (strategy.py + SPEC.md + tags.yaml + metrics.json + MANIFEST.json) | {{V1}} |
+| 1 | 必需文件 (strategy.py + SPEC.md + tags.yaml + metrics.json) | {{V1}} |
 | 2 | P11 合规 (无外部仓库依赖) | {{V2}} |
-| 3 | MANIFEST schema 完整性 | {{V3}} |
+| 3 | strategy_code 一致性 | {{V3}} |
 | 4 | strategy.py import quant_core.strategy | {{V4}} |
 | 5 | StrategyBase 子类存在 | {{V5}} |
 | 6 | P5 standalone (无 research 依赖) | {{V6}} |
 
 ## 派生链更新
 
-- [ ] catalog.yaml 已重建 (register_pipeline.py 自动触发)
-- [ ] registry.yaml 已更新
+- [ ] StateIndex 已扫描更新
 - [ ] cache 第三层已初始化

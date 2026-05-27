@@ -37,7 +37,7 @@ from typing import Any, Callable
 
 import pandas as pd
 
-from quant_core.factor.base import BaseFactor, Dependency, FieldMeta, Mask
+from quant_core.factor.base import BaseFactor, Dependency, FieldMeta, Mask, MODEL_UNIVERSE_FIELD
 
 
 def _normalize_date_index(df: pd.DataFrame) -> pd.DataFrame:
@@ -157,7 +157,7 @@ def execute_factor(
         raise TypeError(
             f"factor 必须是 BaseFactor 子类, 收到 {type(factor).__name__}"
         )
-    return _execute_basefactor(factor, ids, start, end, loader)
+    return _execute_basefactor(factor, ids, start, end, loader, universe=universe)
 
 
 def _execute_basefactor(
@@ -166,6 +166,8 @@ def _execute_basefactor(
     start: str | None,
     end: str | None,
     loader: Callable[[str], pd.DataFrame],
+    *,
+    universe: Any = None,
 ) -> pd.DataFrame:
     definition = factor_cls.definition()
     # ★ Mask 字段名集合 (与 Dependency.field 严格不重合 — 同名会让语义崩塌)
@@ -369,15 +371,35 @@ def _execute_basefactor(
     #   识别日频日历 (最长 index 且行数 > 200), 非日频 field reindex+ffill 到该日历.
     #   这保证 _build_window_data 的 .loc[dates] 不会 KeyError.
     intraday_1min_fields = {dep.field for dep in intraday_1min_deps}
+    calendar_fill_deps = [dep for dep in definition.dependencies if getattr(dep, "calendar_fill_value", None) is not None]
+    calendar_fill_fields = {dep.field for dep in calendar_fill_deps}
     daily_calendar = None
+    daily_calendar_reason = ""
     for field, df_ in full_data.items():
         if field in intraday_1min_fields:
             continue
         if len(df_) > 200 and (daily_calendar is None or len(df_) > len(daily_calendar)):
             daily_calendar = df_.index
+            daily_calendar_reason = "cq"
+    if daily_calendar is None and calendar_fill_fields:
+        for field, df_ in full_data.items():
+            if field in intraday_1min_fields or field in calendar_fill_fields:
+                continue
+            if daily_calendar is None or len(df_) > len(daily_calendar):
+                daily_calendar = df_.index
+                daily_calendar_reason = "calendar_fill"
+        if daily_calendar is None:
+            for field, df_ in full_data.items():
+                if field in intraday_1min_fields:
+                    continue
+                if daily_calendar is None or len(df_) > len(daily_calendar):
+                    daily_calendar = df_.index
+                    daily_calendar_reason = "calendar_fill"
     if daily_calendar is not None:
         for field in list(full_data):
             if field in intraday_1min_fields:
+                continue
+            if daily_calendar_reason != "cq" or field in calendar_fill_fields:
                 continue
             df_ = full_data[field]
             if len(df_) <= 200:
@@ -394,6 +416,23 @@ def _execute_basefactor(
             if mdf.index.equals(daily_calendar):
                 continue
             mask_full_data[mask_field] = mdf.reindex(daily_calendar, method="ffill")
+
+        # ★ 日频状态矩阵补齐: ST / 停牌等字段常见语义是“命中=1, 缺失=0”。
+        # 这些字段不能走 sparse_ffill, 否则一次 ST/停牌会被错误延续到未来。
+        for dep in calendar_fill_deps:
+            fill_value = getattr(dep, "calendar_fill_value", None)
+            if fill_value is None or dep.field not in full_data:
+                continue
+            if dep.field in intraday_1min_fields:
+                continue
+            df_ = full_data[dep.field]
+            full_data[dep.field] = df_.reindex(daily_calendar).fillna(fill_value)
+            meta = field_meta_map.get(dep.field, FieldMeta())
+            field_meta_map[dep.field] = FieldMeta(
+                was_resampled=True,
+                resample_method="calendar_fill",
+                original_index=meta.original_index if meta.original_index is not None else df_.index.copy(),
+            )
 
     # 2. 确定 output_dates + execution_dates
     if not full_data:
@@ -433,6 +472,9 @@ def _execute_basefactor(
     _calc_accepts_meta = "data_meta" in _inspect.signature(instance.calc).parameters
     # symbols 以 dep[0] 列名为基准; matrix 列名已由 symbol_normalize 统一为 Wind 格式
     symbols = list(full_data[definition.dependencies[0].field].columns)
+    universe_context = None
+    if getattr(factor_cls, "inject_universe", False):
+        universe_context = _build_universe_context(factor_cls, universe, execution_dates, symbols)
     rows: dict[str, pd.Series] = {}
     log_every = int(os.environ.get("AQH_FACTOR_EXECUTE_LOG_EVERY", "0") or "0")
     started = time.perf_counter()
@@ -459,6 +501,17 @@ def _execute_basefactor(
                 window_data, definition.masks, mask_full_data,
                 definition.dependencies, intraday_1min_fields,
             )
+        if universe_context is not None:
+            start_index = max(0, current_index - max_window + 1)
+            dates = execution_dates[start_index: current_index + 1]
+            window_data = dict(window_data)
+            universe_window = universe_context.loc[dates]
+            if hasattr(universe_window, "values") and hasattr(universe_window.values, "flags"):
+                try:
+                    universe_window.values.flags.writeable = False
+                except ValueError:
+                    pass
+            window_data[MODEL_UNIVERSE_FIELD] = universe_window
         if _calc_accepts_meta:
             series = instance.calc(window_data, data_meta=field_meta_map)
         else:
@@ -482,6 +535,42 @@ def _execute_basefactor(
     _normalize_date_index(frame)
     _normalize_symbol_columns(frame)
     return frame.astype(float, errors="ignore")
+
+
+def _build_universe_context(
+    factor_cls: type[BaseFactor],
+    universe: Any,
+    execution_dates: list[str],
+    symbols: list[str],
+) -> pd.DataFrame:
+    """Build an in-memory date × symbol membership panel for opt-in factors.
+
+    The panel is a runtime context object, not a matrix dependency. It lets
+    complex model factors consume interval-membership views such as gild index
+    members without materializing a dense members matrix under .data/matrix.
+    """
+    if universe is None:
+        raise ValueError(
+            f"factor {factor_cls.__name__} inject_universe=True, "
+            "但 execute_factor 未收到 universe. 请在 FactorRunner.run 传 universe，"
+            "或在因子类上声明 universe='csi_all' / 'index:<code>'."
+        )
+
+    index = pd.Index(execution_dates, name="date")
+    columns = pd.Index(symbols, name="symbol")
+    if getattr(universe, "pool", None) == "all_market":
+        return pd.DataFrame(True, index=index, columns=columns)
+
+    try:
+        members_by_date = universe.members_for_dates(execution_dates, strict=True)
+    except TypeError:
+        members_by_date = universe.members_for_dates(execution_dates)
+
+    rows = []
+    for date in execution_dates:
+        members = {str(symbol) for symbol in members_by_date.get(str(date), [])}
+        rows.append(columns.isin(members))
+    return pd.DataFrame(rows, index=index, columns=columns, dtype=bool)
 
 
 _VALID_MASK_RULES = {"eq", "ne", "gt", "lt", "ge", "le", "isin", "notna", "isna"}

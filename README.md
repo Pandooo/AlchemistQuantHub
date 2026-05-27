@@ -100,7 +100,7 @@ plugin 按物理目录分层: `agent/plugins/common/` 放公共平台能力, `ag
 
 - **common plugin**: 公共 AI 能力, 如 `auto-data` / `auto-scaffold` / `auto-literature` / `auto-compute` / `auto-web`
 - **private plugin**: 研究范式插件, 如 `auto-factor-replicate` / `auto-strategy-replicate`; 过程开放, 但输入只能来自 `.data/matrix` / `.data/cache` / standard 产物, 输出必须收敛到 standard factor / strategy
-- **research 流程路由**: private plugin 必须在 `factor|strategy/research/.../manifest.json#pipeline_method` 写明 `plugin / method / workflow_kind / entry_command`, 再由 research `catalog.yaml` 聚合
+- **research 流程路由**: private plugin 必须在 `factor|strategy/research/.../manifest.json#pipeline_method` 写明 `plugin / method / workflow_kind / entry_command`, 再由 StateIndex 聚合
 
 ## 个性化研究方法接入
 
@@ -112,7 +112,7 @@ private plugin 不直接把某个研究流派写死进平台内核, 也不替代
 研究员方法
   -> private plugin (调度 / 门控 / 监控)
   -> factor|strategy/research/<author>/.../manifest.json#pipeline_method
-  -> research/catalog.yaml 聚合
+  -> StateIndex 聚合 (quant_core.state_index)
   -> spec / construct / backtest / align / experience
   -> standard skill
   -> factor|strategy/standard/... + data/pipeline + .data/cache
@@ -128,12 +128,12 @@ private plugin 不直接把某个研究流派写死进平台内核, 也不替代
 
 ## 多人多方案治理
 
-平台用目录命名空间 + manifest + 派生 catalog 管理不同人、不同研究方案:
+平台用目录命名空间 + manifest + StateIndex 管理不同人、不同研究方案:
 
 - **不同人**: `factor/research/<author>/<factor_name>/` 与 `strategy/research/<author>/<cat>/<strategy_name>/` 以 `<author>` 隔离研究过程, 研究员可以保留自己的 SPEC、rounds、对齐报告与经验记录
-- **不同方法**: 同一个研究主题可以由不同 private plugin 或不同 `pipeline_method.method` 推进, 差异写入 manifest, 由 `catalog.yaml` 聚合展示
+- **不同方法**: 同一个研究主题可以由不同 private plugin 或不同 `pipeline_method.method` 推进, 差异写入 manifest, 由 StateIndex 聚合展示
 - **不同成熟度**: research 是探索事实源; standard 是通过审计后的稳定产物库, 用不可变版本管理, 可被其他研究员、策略、Web 与数据管线复用
-- **不同视角**: `auto-scaffold:audit` 检查目录 / manifest / catalog 一致性, `plugin-contract-audit` 检查 private plugin 契约, `workflow-audit` 检查研究工作流语义
+- **不同视角**: `auto-scaffold:audit` 检查目录 / manifest / StateIndex 一致性, `plugin-contract-audit` 检查 private plugin 契约, `workflow-audit` 检查研究工作流语义
 - **不同入口**: Web 后续按 factor / strategy 下的研究插件二级菜单展示监控页; 终端仍通过 plugin command + skill 执行深度研究
 
 ## Agent 编排速查

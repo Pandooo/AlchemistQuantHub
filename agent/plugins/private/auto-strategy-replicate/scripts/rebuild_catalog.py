@@ -1,26 +1,17 @@
 #!/usr/bin/env python3
-"""rebuild_catalog.py — 重建 strategy/research/catalog.yaml。
+"""rebuild_catalog.py — 刷新 strategy/research StateIndex 索引
 
-派生原则 (P2): catalog.yaml = strategy/research/*/*/manifest.json + SPEC.md (header) + rounds/r*/_metadata.json 派生。
-
-扫描规则:
-- 策略根目录: 任何含 SPEC.md 的子目录 (strategy/research/<user>/<cat>/<name>/)
-- manifest: strategy/research/<user>/<cat>/<name>/manifest.json, 缺失时补默认 pipeline_method
-- header 字段: strategy_code / strategy_name / author / version / category / horizon / asset / turnover / source / 文献ID
-- rounds: 扫 rounds/r*/_metadata.json, 取 phases / strategy_codes / suspect
-- latest_round: max(r{N})
+扫描 strategy/research/ 下所有 research 项目, 确保 manifest.json 存在且字段完整,
+然后触发 StateIndex scan_strategy_research() 写入 SQLite.
 """
 
 from __future__ import annotations
 
 import argparse
-import datetime
 import json
 import re
 import sys
 from pathlib import Path
-
-import yaml
 
 
 SPEC_HEADER_FIELDS = [
@@ -37,11 +28,6 @@ DEFAULT_PIPELINE_PLUGIN = "auto-strategy-replicate"
 DEFAULT_PIPELINE_WORKFLOW_KIND = "replication"
 DEFAULT_PIPELINE_COMMAND = "/auto-strategy-replicate:strategy"
 DEFAULT_PIPELINE_SKILLS = ["spec", "construct", "backtest", "align", "standard", "experience"]
-
-
-class NoAliasDumper(yaml.SafeDumper):
-    def ignore_aliases(self, data):  # noqa: ANN001
-        return True
 
 
 def parse_spec_header(spec_md: Path) -> dict:
@@ -238,11 +224,11 @@ def scan_strategy_dir(strategy_dir: Path, user: str, category: str) -> dict | No
     return entry
 
 
-def rebuild(research_root: Path, out_path: Path, only_user: str | None = None) -> int:
+def rebuild(research_root: Path, only_user: str | None = None) -> int:
     if not research_root.exists():
         print(f"ERROR: 研究根目录不存在: {research_root}", file=sys.stderr)
         return 2
-    strategies = []
+    count = 0
     for user_dir in sorted(research_root.iterdir()):
         if not user_dir.is_dir() or user_dir.name.startswith(("_", ".")):
             continue
@@ -256,43 +242,30 @@ def rebuild(research_root: Path, out_path: Path, only_user: str | None = None) -
                     continue
                 entry = scan_strategy_dir(strategy_dir, user_dir.name, category_dir.name)
                 if entry:
-                    strategies.append(entry)
-    out = {
-        "_header": "派生索引, 由 agent/plugins/private/auto-strategy-replicate/scripts/rebuild_catalog.py 重建; 不手改; 编辑 SPEC.md header / manifest.json / rounds/r*/_metadata.json",
-        "generated_at": datetime.datetime.now().isoformat(timespec="seconds"),
-        "strategies": strategies,
-    }
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    with out_path.open("w", encoding="utf-8") as f:
-        f.write(f"# {out['_header']}\n")
-        f.write(f"# generated_at: {out['generated_at']}\n")
-        yaml.dump(
-            {"strategies": strategies},
-            f,
-            Dumper=NoAliasDumper,
-            allow_unicode=True,
-            sort_keys=False,
-            default_flow_style=False,
-        )
-    print(f"✅ catalog rebuilt: {out_path} (n_strategies={len(strategies)})")
+                    count += 1
+    print(f"✅ manifest 刷新完成 (n_strategies={count})")
     return 0
 
 
+def _sync_state_index() -> None:
+    """刷新 StateIndex."""
+    try:
+        from quant_core.state_index.scanner import scan_strategy_research
+        scan_strategy_research()
+        print("✅ StateIndex strategy_research 已同步")
+    except Exception as exc:
+        print(f"⚠️  StateIndex 同步失败: {exc}")
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(description="刷新 strategy/research manifest + StateIndex")
     parser.add_argument("--root", default="strategy/research", help="research 根目录 (默认 strategy/research)")
-    parser.add_argument("--out", default="strategy/research/catalog.yaml", help="输出 catalog.yaml 路径")
     parser.add_argument("--user", default=None, help="只重建某 user 的策略 (默认全用户)")
-    parser.add_argument("--dry-run", action="store_true", help="只打印不写盘")
     args = parser.parse_args()
-    if args.dry_run:
-        out = Path("/tmp/strategy_catalog.yaml.dryrun")
-        rc = rebuild(Path(args.root), out, args.user)
-        if rc == 0:
-            print("---preview---")
-            print(out.read_text(encoding="utf-8")[:2000])
-        return rc
-    return rebuild(Path(args.root), Path(args.out), args.user)
+    rc = rebuild(Path(args.root), args.user)
+    if rc == 0:
+        _sync_state_index()
+    return rc
 
 
 if __name__ == "__main__":

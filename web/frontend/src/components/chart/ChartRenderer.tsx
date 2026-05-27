@@ -1,9 +1,37 @@
-import React, { useState, useEffect, useRef, useImperativeHandle, forwardRef } from "react";
+import React, { Component, useState, useEffect, useRef, useImperativeHandle, forwardRef, type ReactNode } from "react";
 import Highcharts from "highcharts/highstock";
 import { HighchartsReact } from "highcharts-react-official";
 import { mergeWithDefaults, CHART_COLORS, highstockDefaults, type RenderType } from "./highstock-defaults";
 import { Table } from "antd";
 import type { ColumnsType } from "antd/es/table";
+
+/* ── ErrorBoundary: 防止 Highcharts 渲染异常导致整个页面崩溃 ── */
+class ChartErrorBoundary extends Component<
+  { children: ReactNode },
+  { error: Error | null }
+> {
+  state: { error: Error | null } = { error: null };
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+  componentDidCatch(error: Error) {
+    console.error("[ChartErrorBoundary]", error);
+  }
+  render() {
+    if (this.state.error) {
+      return (
+        <div style={{
+          width: "100%", height: "100%",
+          display: "flex", alignItems: "center", justifyContent: "center",
+          color: "var(--muted)", fontSize: 12, padding: 16, textAlign: "center",
+        }}>
+          图表渲染异常: {this.state.error.message}
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 Highcharts.setOptions({
   colors: CHART_COLORS,
@@ -92,14 +120,16 @@ export const ChartRenderer = forwardRef<ChartRendererHandle, Props>(
       const columns = (cfg.columns ?? []) as ColumnsType<Record<string, unknown>>;
       const dataSource = (cfg.dataSource ?? cfg.data_source ?? cfg.data ?? []) as Record<string, unknown>[];
       return (
-        <div ref={containerRef} style={{ width: "100%", height: "100%", overflow: "auto" }}>
-          <Table
-            columns={columns}
-            dataSource={dataSource.map((r, i) => ({ ...r, key: i }))}
-            pagination={{ pageSize: 15 }}
-            size="small"
-          />
-        </div>
+        <ChartErrorBoundary>
+          <div ref={containerRef} style={{ width: "100%", height: "100%", overflow: "auto" }}>
+            <Table
+              columns={columns}
+              dataSource={dataSource.map((r, i) => ({ ...r, key: i }))}
+              pagination={{ pageSize: 15 }}
+              size="small"
+            />
+          </div>
+        </ChartErrorBoundary>
       );
     }
 
@@ -117,28 +147,30 @@ export const ChartRenderer = forwardRef<ChartRendererHandle, Props>(
     );
 
     return (
-      <AutoSize>
-        {(w, h) => {
-          const hcOptions: Highcharts.Options = {
-            ...baseOptions,
-            chart: { ...baseOptions.chart, width: w, height: h, ...(readonly ? { animation: false } : {}) },
-            ...(readonly ? { plotOptions: { ...baseOptions.plotOptions, series: { ...baseOptions.plotOptions?.series, animation: false } } } : {}),
-          };
-          return (
-            <div
-              style={{ width: "100%", height: "100%" }}
-              data-hide-inactive-legends={styleOverrides?.hideInactiveLegends ? "" : undefined}
-            >
-              <HighchartsReact
-                highcharts={Highcharts}
-                constructorType={renderType === "highstock" ? "stockChart" : "chart"}
-                options={hcOptions}
-                ref={hcRef}
-              />
-            </div>
-          );
-        }}
-      </AutoSize>
+      <ChartErrorBoundary>
+        <AutoSize>
+          {(w, h) => {
+            const hcOptions: Highcharts.Options = {
+              ...baseOptions,
+              chart: { ...baseOptions.chart, width: w, height: h, ...(readonly ? { animation: false } : {}) },
+              ...(readonly ? { plotOptions: { ...baseOptions.plotOptions, series: { ...baseOptions.plotOptions?.series, animation: false } } } : {}),
+            };
+            return (
+              <div
+                style={{ width: "100%", height: "100%" }}
+                data-hide-inactive-legends={styleOverrides?.hideInactiveLegends ? "" : undefined}
+              >
+                <HighchartsReact
+                  highcharts={Highcharts}
+                  constructorType={renderType === "highstock" ? "stockChart" : "chart"}
+                  options={hcOptions}
+                  ref={hcRef}
+                />
+              </div>
+            );
+          }}
+        </AutoSize>
+      </ChartErrorBoundary>
     );
   }
 );

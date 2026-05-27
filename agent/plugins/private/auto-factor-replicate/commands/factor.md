@@ -7,7 +7,7 @@ phase: orchestrator
 depends-on: []
 produces:
   - "factor/research/<user>/<name>/manifest.json (pipeline_method 事实源)"
-  - "factor/research/catalog.yaml (本 command 唯一维护的派生索引)"
+  - "StateIndex factor_research 实体 (本 command 唯一维护)"
 next: 条件路由 — spec / construct / backtest / align / standard / experience 之一  # 详见 §4.3
 skip-allowed: true  # 无新输入时本 command 仅做状态扫描
 ---
@@ -63,11 +63,11 @@ spec (Phase 1) ←── 经验前视检索 (§0.5, 读 .data/experience/)
                                                                                流程结束
 ```
 
-## §3 状态仪表盘 (catalog.yaml)
+## §3 状态仪表盘 (StateIndex)
 
 **流程事实源**: `factor/research/<user>/<name>/manifest.json` — 每个研究项目一份, 记录 `pipeline_method` (哪个 private plugin / 哪套方法驱动)。当前默认是 `auto-factor-replicate / research_replication`; 未来 `auto-factor-*` plugin 可写入自己的方法。
 
-**仪表盘文件**: `factor/research/catalog.yaml` — 派生索引，由本 command **唯一维护**，各 skill (spec/construct/...) 不直接写入，完成自身阶段后由本 command 重建。
+**仪表盘**: StateIndex (entity 表 + pipeline_run 表) — 由本 command **唯一维护**，各 skill (spec/construct/...) 不直接写入，完成自身阶段后由本 command 触发 StateIndex 扫描更新。
 
 **重建脚本** (P2 派生原则，优先调脚本，不手维护):
 
@@ -75,51 +75,32 @@ spec (Phase 1) ←── 经验前视检索 (§0.5, 读 .data/experience/)
 .venv/bin/python3 agent/plugins/private/auto-factor-replicate/scripts/rebuild_catalog.py
 ```
 
-脚本扫 `manifest.json` + `factor/research/*/SPEC.md` (header) + `rounds/r*/_metadata.json` 派生 catalog；manifest 缺失时会补默认 `pipeline_method`。主 agent 仅在以下情况手工 Edit：
+脚本刷新 `manifest.json` 并触发 StateIndex 扫描；manifest 缺失时会补默认 `pipeline_method`。
 
-- 需要在 `data_readiness` / `known_gaps` / `spec_v0X_resolved` 等**派生外的人工注解字段**追加业务上下文
-- 派生失效时 (e.g. _metadata.json 缺字段)，用 Edit 临时补丁后修复 _metadata 再 rebuild
+**StateIndex 查询示例**:
 
-**schema 示例**:
+```python
+from quant_core.state_index import query
 
-```yaml
-# 派生索引, 由 /auto-factor-replicate 重建, 不手改
-generated_at: 2026-05-11T15:30:00
-factors:
-  - factor_code: EXAMPLE_FACTOR
-    user: panyue
-    path: factor/research/panyue/example_factor/
-    manifest_path: factor/research/panyue/example_factor/manifest.json
-    pipeline_method:
-      plugin: auto-factor-replicate
-      method: research_replication
-      workflow_kind: replication
-      entry_command: /auto-factor-replicate:factor
-    spec_version: v1.5
-    phases:
-      spec: ✅ completed (2026-05-10)
-      align_spec_only: ✅ completed (r1)
-      matrix_build: ✅ completed
-      construct: ✅ completed (r1)
-      backtest: ✅ completed (r1)                      # rounds/r1/factors/*
-      align_full: ✅ completed (r1)
-      standardize: ⏳ pending
-      experience: ⏳ pending
-    latest_round: r2
-    audit_status: passed_with_partial
+# 列出所有 factor_research 实体
+entities = query.list_entities("factor_research")
+# 返回等价信息: factor_code, user, path, pipeline_method, phases, latest_round, audit_status 等
+
+# 查询单个实体
+entity = query.get_entity("factor_research", "EXAMPLE_FACTOR")
 ```
 
 **状态枚举**: ⏳ pending / 🔄 in_progress / ✅ completed / ⚠️ partial / ❌ failed / ⏭ skipped
 
-> **禁止**: 任何 skill 创建独立 `PIPELINE_PLAN.md / progress.md / status.md`。全局进度只看 `factor/research/catalog.yaml`；流程方法只看 `manifest.json#pipeline_method`；跨 round 进度由 `rounds/r{N}/_metadata.json` 各自维护 (round 级)。
+> **禁止**: 任何 skill 创建独立 `PIPELINE_PLAN.md / progress.md / status.md`。全局进度只看 StateIndex 和 `manifest.json`；流程方法只看 `manifest.json#pipeline_method`；跨 round 进度由 `rounds/r{N}/_metadata.json` 各自维护 (round 级)。
 
 ## §4 执行步骤
 
 ### Step 1: 扫描因子状态 + 上下文检测
 
-**首选**: 调 [[agent/plugins/private/auto-factor-replicate/scripts/rebuild_catalog.py|rebuild_catalog.py]] 一键重建 catalog.yaml。
+**首选**: 调 [[agent/plugins/private/auto-factor-replicate/scripts/rebuild_catalog.py|rebuild_catalog.py]] 刷新 manifest 并触发 StateIndex 扫描。
 
-**次选**: 主 agent 自主扫盘 — 调 `quant_core.factor.FactorRegistry().discover(refresh=True).list_factors()` 获取所有因子 FactorEntry (含 factor_code / source / user / path / factor_cls)，然后对每个 research 因子检测产物并写入 catalog.yaml。
+**次选**: 主 agent 自主扫盘 — 调 `quant_core.state_index.query.list_entities("factor_research")` 获取所有因子实体状态，或调 `quant_core.factor.FactorRegistry().discover(refresh=True).list_factors()` 获取所有因子 FactorEntry (含 factor_code / source / user / path / factor_cls)。
 
 **阶段完成标志**:
 
@@ -247,7 +228,7 @@ standard 节点会校验: 若 research 私有脚本仍含 raw→matrix 实逻辑
 
 | 类型 | 资源 | 用途 |
 |------|------|------|
-| 脚本 | [[agent/plugins/private/auto-factor-replicate/scripts/rebuild_catalog.py\|rebuild_catalog.py]] | catalog.yaml 派生重建 (§3 首选入口) |
+| 脚本 | [[agent/plugins/private/auto-factor-replicate/scripts/rebuild_catalog.py\|rebuild_catalog.py]] | manifest 刷新 + StateIndex 扫描 (§3 首选入口) |
 | Python API | `quant_core.factor.FactorRegistry().discover()` | 扫盘获取 FactorEntry (§4 Step 1 次选) |
 | skill (主线) | [[agent/skills/factor/spec/SKILL.md\|spec]] | Phase 1 SPEC 生成 |
 | skill (主线) | [[agent/skills/factor/construct/SKILL.md\|construct]] | Phase 2 factor.py 渲染 |
@@ -259,6 +240,6 @@ standard 节点会校验: 若 research 私有脚本仍含 raw→matrix 实逻辑
 | reference | [[agent/skills/factor/align/references/iteration_principles.md\|iteration_principles.md]] | r2+ 迭代核心理念 (align full 后必读) |
 | reference | [[agent/skills/factor/experience/references/retrieval_protocol.md\|retrieval_protocol.md]] | 经验读写闭环协议 |
 | 派生产物 | `factor/research/<user>/<name>/manifest.json` | per-research 流水线方法事实源 |
-| 派生产物 | `factor/research/catalog.yaml` | 全局状态仪表盘 (本 command 维护) |
+| 派生产物 | StateIndex (`query.list_entities("factor_research")`) | 全局状态仪表盘 (本 command 维护) |
 | 派生产物 | `rounds/r{N}/_metadata.json` | round 级阶段进度 |
 | 经验落点 | `.data/experience/auto-factor-replicate/{user}/factors/` | standard 后旁路由写入 |

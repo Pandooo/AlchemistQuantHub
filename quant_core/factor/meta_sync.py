@@ -1,14 +1,11 @@
-"""Factor 元数据同步工具 — 1 主动 + 4 被动 五处注册的统一闭环.
+"""Factor 元数据同步工具 — factor.py 类属性重写 + StateIndex 刷新.
 
-五处注册 (factor_code/factor_name/category/origin/author/description):
-  1. factor.py 中 ``class Factor(BaseFactor)`` 的类属性 (主动注册, 事实源)
-  2. factor/standard/<cat>/<name>/v{N}/MANIFEST.json
-  3. factor/standard/catalog.yaml
-  4. data/pipeline/sources/factor_standard/registry.yaml
-  5. .data/cache/factor/<cat>/<name>/_registry.json
+事实源:
+  - factor.py 中 ``class Factor(BaseFactor)`` 的类属性 (代码事实源)
+  - StateIndex SQLite (状态事实源, 由 scanner 从 factor.py 扫入)
 
 支持场景:
-  - 仅修改 description/author/origin/factor_name → 不动目录, 同步 5 处文本
+  - 仅修改 description/author/origin/factor_name → 不动目录, 改 factor.py + scan
   - factor_code 变化 → 跨 source 唯一性校验, leaf 目录 rename, cache 目录 rename
   - category 变化 → 因子目录整体搬到新 category 下, cache 目录同步搬迁
 
@@ -35,8 +32,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-import yaml
-
 from quant_core.factor.registry import (
     DEFAULT_STANDARD_ROOT,
     FactorRegistry,
@@ -47,12 +42,6 @@ from quant_core.factor.registry import (
 META_KEYS: tuple[str, ...] = (
     "factor_code", "factor_name", "category", "origin", "author", "description",
 )
-
-CATALOG_PATH = REPO_ROOT / "factor" / "standard" / "catalog.yaml"
-REGISTRY_PATH = (
-    REPO_ROOT / "data" / "pipeline" / "sources" / "factor_standard" / "registry.yaml"
-)
-
 
 # ─────────────────────────────────────────────────────────────────────────
 # 抽取 + 重写 factor.py
@@ -300,97 +289,8 @@ def execute_relocation(plan: RelocationPlan) -> dict:
 
 
 # ─────────────────────────────────────────────────────────────────────────
-# 五处更新底层
+# StateIndex 更新
 # ─────────────────────────────────────────────────────────────────────────
-
-
-def _yaml_load(path: Path) -> Any:
-    if not path.exists():
-        return None
-    return yaml.safe_load(path.read_text(encoding="utf-8"))
-
-
-def _yaml_dump(path: Path, data: Any) -> None:
-    path.write_text(
-        yaml.safe_dump(data, allow_unicode=True, sort_keys=False, default_flow_style=False),
-        encoding="utf-8",
-    )
-
-
-def _update_manifest(manifest_path: Path, meta: dict[str, str]) -> bool:
-    if not manifest_path.exists():
-        return False
-    try:
-        m = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
-        return False
-    m["factor_code"] = meta["factor_code"]
-    m["factor_name"] = meta["factor_name"]
-    m["category"] = meta["category"].lower()
-    m["origin"] = meta["origin"]
-    m["updated_at"] = datetime.now().isoformat(timespec="seconds")
-    manifest_path.write_text(
-        json.dumps(m, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
-    return True
-
-
-def _update_yaml_entry(
-    path: Path,
-    locator_factor_code: str,
-    meta: dict[str, str],
-    new_standard_path: str | None,
-) -> bool:
-    """更新 catalog.yaml / registry.yaml 中匹配 locator_factor_code 的 entry."""
-    data = _yaml_load(path)
-    if not data or "factors" not in data:
-        return False
-    target = locator_factor_code.upper()
-    hit = False
-    for f in data["factors"]:
-        if f.get("factor_code", "").upper() == target:
-            f["factor_code"] = meta["factor_code"]
-            f["category"] = meta["category"].lower()
-            if "style" in f and f.get("style") == f.get("category", "").lower():
-                # 旧约定 style ≈ category; 同步
-                f["style"] = meta["category"].lower()
-            f["origin"] = meta["origin"]
-            if meta["author"]:
-                f["user"] = meta["author"]
-            if new_standard_path is not None:
-                f["standard_path"] = new_standard_path
-                # name (slug) 跟随 factor_code 改
-                f["name"] = _slug_from_code(meta["factor_code"])
-            hit = True
-            break
-    if hit:
-        _yaml_dump(path, data)
-    return hit
-
-
-def _update_cache_registry(
-    cache_dir: Path,
-    meta: dict[str, str],
-    new_standard_path: str | None,
-) -> str | None:
-    reg_path = cache_dir / "_registry.json"
-    if not reg_path.exists():
-        return None
-    try:
-        r = json.loads(reg_path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
-        return None
-    r["factor_code"] = meta["factor_code"]
-    r["category"] = meta["category"].lower()
-    r["origin"] = meta["origin"]
-    if meta["author"]:
-        r["user"] = meta["author"]
-    if new_standard_path is not None:
-        r["standard_path"] = new_standard_path
-        r["name"] = _slug_from_code(meta["factor_code"])
-    r["updated_at"] = datetime.now().isoformat(timespec="seconds")
-    reg_path.write_text(json.dumps(r, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    return str(reg_path.relative_to(REPO_ROOT))
 
 
 # ─────────────────────────────────────────────────────────────────────────
@@ -437,16 +337,15 @@ def sync_meta(
     rewrite_factor_py: bool = True,
     allow_relocate: bool = False,
 ) -> dict:
-    """高层入口 — 元字段同步到 5 处, 必要时执行目录搬迁.
+    """高层入口 — 元字段同步到 factor.py + StateIndex, 必要时执行目录搬迁.
 
     1. 定位 standard factor
     2. 探测是否需 relocate (factor_code 改名 / category 变更)
     3. 若需 relocate 但 allow_relocate=False → 返回 {ok:False, needs_confirmation:True, plan}
     4. 改名 → factor_code 唯一性校验 (排除自身)
     5. 重写 factor.py (rewrite_factor_py=True)
-    6. 更新 MANIFEST (原路径下)
     7. 执行 relocation
-    8. 更新 catalog / registry / cache _registry (含 new standard_path)
+    8. 触发 StateIndex 全量扫描
 
     Returns:
       详细的 sync 报告.
@@ -493,11 +392,11 @@ def sync_meta(
     report: dict[str, Any] = {"ok": True, "moved": False}
     missing: list[str] = []
 
-    # 1. factor.py
+    # 1. factor.py (代码事实源)
     if rewrite_factor_py:
         src = factor_py.read_text(encoding="utf-8")
         py_attrs = dict(new_meta)
-        py_attrs["category"] = new_meta["category"].upper()  # class 沿用大写
+        py_attrs["category"] = new_meta["category"].upper()
         new_src, missing = rewrite_class_attrs(src, py_attrs)
         if new_src != src:
             factor_py.write_text(new_src, encoding="utf-8")
@@ -507,49 +406,18 @@ def sync_meta(
             "missing_attrs": missing,
         }
 
-    # 2. MANIFEST (原位置 — 搬迁后路径变, 但内容已写)
-    manifest_old = factor_py.parent / "MANIFEST.json"
-    report["manifest"] = {
-        "path": str(manifest_old.relative_to(REPO_ROOT)),
-        "updated": _update_manifest(manifest_old, new_meta),
-    }
-
-    # 3. 执行 relocation
-    new_standard_path_rel: str | None = None
+    # 2. 执行 relocation
     if needs_relocate:
         relo_report = execute_relocation(plan)
         report["relocation"] = relo_report
         report["moved"] = True
-        new_standard_path_rel = str(plan.new_standard_path.relative_to(REPO_ROOT))
 
-    locator = current_factor_code
-
-    # 4. catalog
-    report["catalog"] = {
-        "path": str(CATALOG_PATH.relative_to(REPO_ROOT)),
-        "updated": _update_yaml_entry(CATALOG_PATH, locator, new_meta, new_standard_path_rel),
-    }
-
-    # 5. registry
-    report["registry"] = {
-        "path": str(REGISTRY_PATH.relative_to(REPO_ROOT)) if REGISTRY_PATH.exists() else None,
-        "updated": (
-            _update_yaml_entry(REGISTRY_PATH, locator, new_meta, new_standard_path_rel)
-            if REGISTRY_PATH.exists()
-            else False
-        ),
-    }
-
-    # 6. cache _registry
-    new_cache_dir = (
-        plan.new_cache_dir
-        if needs_relocate
-        else plan.old_cache_dir  # plan.old_* 在 noop 场景也填充正确
-    )
-    cache_reg_relpath = _update_cache_registry(new_cache_dir, new_meta, new_standard_path_rel)
-    report["cache_registry"] = {
-        "path": cache_reg_relpath,
-        "updated": cache_reg_relpath is not None,
-    }
+    # 3. 触发 StateIndex 刷新
+    try:
+        from quant_core.state_index.scanner import scan_factor_standard
+        scan_factor_standard()
+        report["state_index"] = {"scanned": True}
+    except Exception as exc:  # noqa: BLE001
+        report["state_index"] = {"scanned": False, "error": str(exc)}
 
     return report

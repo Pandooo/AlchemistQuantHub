@@ -143,16 +143,53 @@ def _records_from_registry(registry_path: Path) -> list[dict[str, Any]]:
     return [rec for rec in (records or []) if isinstance(rec, dict)]
 
 
-def _coverage(records: Sequence[Mapping[str, Any]]) -> dict[tuple[str, str, int], set[int]]:
+def _record_metadata_ok(
+    rec: Mapping[str, Any],
+    *,
+    required_checkpoint_version: int | None,
+    required_metadata_keys: Sequence[str],
+) -> tuple[bool, str]:
+    metadata = rec.get("metadata") if isinstance(rec.get("metadata"), Mapping) else {}
+    if required_checkpoint_version is not None:
+        try:
+            version = int(metadata.get("checkpoint_version"))
+        except (TypeError, ValueError):
+            return False, "missing checkpoint_version"
+        if version != int(required_checkpoint_version):
+            return False, f"checkpoint_version={version} required={required_checkpoint_version}"
+    for key in required_metadata_keys:
+        if key not in metadata or metadata.get(key) in (None, ""):
+            return False, f"missing metadata.{key}"
+    return True, ""
+
+
+def _coverage(
+    records: Sequence[Mapping[str, Any]],
+    *,
+    required_checkpoint_version: int | None = None,
+    required_metadata_keys: Sequence[str] = (),
+) -> tuple[dict[tuple[str, str, int], set[int]], list[str]]:
     out: dict[tuple[str, str, int], set[int]] = {}
+    warnings: list[str] = []
     for rec in records:
+        ok, reason = _record_metadata_ok(
+            rec,
+            required_checkpoint_version=required_checkpoint_version,
+            required_metadata_keys=required_metadata_keys,
+        )
+        if not ok:
+            warnings.append(
+                "checkpoint ignored: "
+                f"{rec.get('dataset')}/{rec.get('mode')} year={rec.get('year')} seed={rec.get('seed')}: {reason}"
+            )
+            continue
         try:
             key = (str(rec.get("dataset") or ""), str(rec.get("mode") or ""), int(rec.get("year")))
             seed = int(rec.get("seed"))
         except (TypeError, ValueError):
             continue
         out.setdefault(key, set()).add(seed)
-    return out
+    return out, warnings
 
 
 def _available_complete_years(
@@ -233,13 +270,27 @@ def plan_model_update(
     allow_year_alias = _truthy(policy.get("allow_year_alias"))
     train_entrypoint = policy.get("train_entrypoint")
     train_entrypoint_str = str(train_entrypoint) if train_entrypoint else None
+    required_version_raw = artifacts.get("required_checkpoint_version", policy.get("required_checkpoint_version"))
+    try:
+        required_checkpoint_version = int(required_version_raw) if required_version_raw not in (None, "") else None
+    except (TypeError, ValueError):
+        required_checkpoint_version = None
+    required_metadata_keys = [
+        str(key)
+        for key in (artifacts.get("required_metadata_keys") or policy.get("required_metadata_keys") or [])
+        if str(key)
+    ]
 
-    cov = _coverage(records)
+    cov, metadata_warnings = _coverage(
+        records,
+        required_checkpoint_version=required_checkpoint_version,
+        required_metadata_keys=required_metadata_keys,
+    )
     inferable: list[ModelInferenceRange] = []
     tasks_by_key: dict[tuple[str, str, int], ModelTrainingTask] = {}
     blocked: list[ModelBlockedRange] = []
     aliases: list[ModelYearAlias] = []
-    warnings: list[str] = []
+    warnings: list[str] = metadata_warnings
 
     if policy.get("kind") not in (None, "", "annual_checkpoint"):
         warnings.append(f"unsupported model_update_policy.kind={policy.get('kind')!r}")

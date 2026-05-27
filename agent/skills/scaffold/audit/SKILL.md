@@ -30,9 +30,9 @@ skip-allowed: false
 | 1 | **P11 独立性** | 项目内零外部仓库 import / sys.path / symlink | grep `from anyalpha\|from XX_AAQ\|sys.path.append.*\.\.\./` |
 | 2 | **SKILL.md 全覆盖** | 每个 `agent/skills/<domain>/<name>/` 都有 SKILL.md；frontmatter 必填字段齐；正文段落语义结构合规；引用脚本/文档用 wiki-link；页脚关联资源表完整 | yaml.safe_load + schema 校验 + 段落/wiki-link/footer 启发式扫描 |
 | 3 | **marketplace / manifest schema** | Claude 顶层 + 每 plugin 的 marketplace.json; common/private 契约字段; Codex 顶层 + `.codex-plugin/plugin.json` 字段齐 | jsonschema |
-| 4 | **research catalog / manifest ↔ 目录** | factor/strategy research catalog 与 per-project manifest、实际目录一致 | os.scandir + yaml/json |
+| 4 | **research manifest ↔ 目录** | factor/strategy research per-project manifest 与实际目录一致; StateIndex 实体与文件系统对账 | os.scandir + StateIndex query |
 | 5 | **matrix CATALOG ↔ 文件** | `.data/matrix/CATALOG.md` 列出的 matrix 与实际 `.parquet + .md` 一一对应, 且 .md 4 节强制 | shared/lineage 校验 |
-| 6 | **standard 包完整性** | factor standard 必备 `factor.py + MANIFEST.json`; strategy standard 必备 `strategy.py + SPEC.md + tags.yaml + metrics.json + MANIFEST.json`; 如 MANIFEST 声明 sha256 则校验一致 | hashlib |
+| 6 | **standard 包完整性** | factor standard 必备 `factor.py`; strategy standard 必备 `strategy.py + SPEC.md + tags.yaml + metrics.json` | StateIndex drift 检测 |
 | 7 | **cache 孤儿** | `.data/cache/factor/<style>/<name>/`、`.data/cache/strategy/<style>/<name>/` 与 legacy `<user>_<module>_<name>/` 必须能反查到对应 standard 包 / research 条目 | scan + match |
 
 ### 1.2 严格模式 (`--strict`)
@@ -143,14 +143,14 @@ Codex 侧额外校验:
 
 ### 3.4 research catalog / manifest ↔ 目录
 
-factor / strategy research 均以 per-project `manifest.json` 为流程路由事实源, `research/catalog.yaml` 为派生索引。历史 `_path_index.yaml` 如存在仅作 legacy 参考, 不再作为事实源。
+factor / strategy research 均以 per-project `manifest.json` 为流程路由事实源, StateIndex 为统一状态索引。历史 `_path_index.yaml` 如存在仅作 legacy 参考, 不再作为事实源。
 
 校验:
-- `factor/research/catalog.yaml` / `strategy/research/catalog.yaml` 条目路径对应目录存在
-- 反向: 每个 `factor/research/<user>/<name>/SPEC.md` / `strategy/research/<user>/<cat>/<name>/SPEC.md` 均在 catalog 中
+- StateIndex 中 research 实体路径对应目录存在
+- 反向: 每个 `factor/research/<user>/<name>/SPEC.md` / `strategy/research/<user>/<cat>/<name>/SPEC.md` 均在 StateIndex 中
 - 每个 research 目录有 `manifest.json`, 且 `pipeline_method.plugin / method / workflow_kind / entry_command` 齐
-- catalog 条目聚合 `manifest_path` 与 `pipeline_method`
-- 没有"幽灵条目" (catalog 有但目录没有) 也没有"野生条目" (目录有但 catalog 无)
+- StateIndex 聚合 `manifest_path` 与 `pipeline_method`
+- 没有"幽灵条目" (StateIndex 有但目录没有) 也没有"野生条目" (目录有但 StateIndex 无)
 
 ### 3.5 matrix CATALOG ↔ 文件
 
@@ -164,15 +164,13 @@ factor / strategy research 均以 per-project `manifest.json` 为流程路由事
 ### 3.6 standard 包完整性
 
 `factor/standard/<cat>/<name>/v{N}/` 必备:
-- `factor.py` (Python 文件)
-- `MANIFEST.json` (当前结构: factor_code / origin / category / matrix_inputs / audit_status; `files` sha256 可选)
+- `factor.py` (Python 文件, 代码事实源, 类属性包含 factor_code / origin / category 等元信息)
 
 `strategy/standard/<cat>/<name>/v{N}/` 仍按 strategy-standard 契约检查:
 - `strategy.py`
 - `SPEC.md`
 - `tags.yaml`
 - `metrics.json`
-- `MANIFEST.json`
 
 ### 3.7 cache 孤儿
 

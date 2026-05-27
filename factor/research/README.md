@@ -37,7 +37,7 @@ IC + 简单因子策略化回测; 不缓存到 .data/cache/.
 }
 ```
 
-`factor/research/catalog.yaml` 是派生索引, 从 `manifest.json` + `SPEC.md` + `rounds/r*/_metadata.json` 重建。当前默认由 `auto-factor-replicate` 维护; 后续 `auto-factor-*` plugin 只需要写自己的 `pipeline_method`。
+research 项目状态由 StateIndex 聚合 (`scanner.scan_research()`), 从 `manifest.json` + `SPEC.md` + `rounds/r*/_metadata.json` 扫描写入。当前默认由 `auto-factor-replicate` 维护; 后续 `auto-factor-*` plugin 只需要写自己的 `pipeline_method`。
 
 ## 三步飞轮
 

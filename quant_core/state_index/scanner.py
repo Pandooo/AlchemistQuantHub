@@ -1,0 +1,885 @@
+"""统一文件系统扫描器 — 按 entity_type 扫描文件系统, 写入 entity 表."""
+
+from __future__ import annotations
+
+import ast
+import json
+import logging
+import os
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from quant_core.state_index.db import ensure_db, get_session
+from quant_core.state_index.models import (
+    CacheSnapshot, Entity, EntityArtifact, EntityDependency,
+)
+from quant_core.state_index.type_registry import get_type, instantiate_artifacts, list_types
+
+logger = logging.getLogger(__name__)
+
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
+_NOW = lambda: datetime.now(timezone.utc).isoformat()
+
+
+# ── public API ─────────────────────────────────────────────────────────────
+
+
+def scan_all(*, full: bool = False) -> dict[str, int]:
+    """全量扫描所有实体类型. 返回 {type: upsert_count}."""
+    ensure_db()
+    results: dict[str, int] = {}
+    scanners = {
+        "factor_standard": scan_factor_standard,
+        "factor_research": scan_factor_research,
+        "strategy_standard": scan_strategy_standard,
+        "strategy_research": scan_strategy_research,
+        "matrix": scan_matrix,
+        "raw_dataset": scan_raw,
+    }
+    for type_name in list_types():
+        fn = scanners.get(type_name, _scan_stub)
+        try:
+            count = fn()
+            results[type_name] = count
+        except Exception:
+            logger.exception("scan %s failed", type_name)
+            results[type_name] = -1
+
+    # cache scan
+    try:
+        results["cache"] = scan_cache()
+    except Exception:
+        logger.exception("scan_cache failed")
+        results["cache"] = -1
+
+    # rebuild path index
+    try:
+        from quant_core.state_index.path_index import rebuild_path_index
+        rebuild_path_index()
+    except Exception:
+        logger.exception("rebuild_path_index failed")
+
+    # drift detection
+    try:
+        from quant_core.state_index.drift import detect_all
+        drift_events = detect_all()
+        results["drift_new"] = len(drift_events)
+    except Exception:
+        logger.exception("drift detection failed")
+        results["drift_new"] = -1
+
+    return results
+
+
+def scan_entity(entity_code: str) -> None:
+    """扫描单个实体, 更新其在 SQLite 中的记录."""
+    ensure_db()
+    session = get_session()
+    try:
+        row = session.query(Entity).filter_by(entity_code=entity_code).first()
+        if row and row.source_path:
+            code_path = _PROJECT_ROOT / row.source_path / "factor.py"
+            if code_path.exists():
+                meta = _extract_factor_meta(code_path)
+                _upsert_factor_entity(session, row.entity_type, meta, code_path)
+                session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+
+
+# ── factor_standard scanner ────────────────────────────────────────────────
+
+
+def scan_factor_standard() -> int:
+    """扫描 factor/standard/ 下所有 factor.py, 写入 entity + entity_artifact + entity_dependency."""
+    standard_root = _PROJECT_ROOT / "factor" / "standard"
+    if not standard_root.exists():
+        return 0
+
+    session = get_session()
+    count = 0
+    try:
+        for factor_py in _iter_active_standard_factor_files(standard_root):
+            try:
+                meta = _extract_factor_meta(factor_py)
+                if not meta.get("factor_code"):
+                    continue
+                _upsert_factor_entity(session, "factor_standard", meta, factor_py)
+                count += 1
+            except Exception:
+                logger.exception("scan factor %s failed", factor_py)
+
+        # prune entities whose files no longer exist
+        _prune_missing(session, "factor_standard", standard_root)
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+
+    return count
+
+
+def _iter_active_standard_factor_files(standard_root: Path) -> list[Path]:
+    """Return only the active standard factor.py per factor directory.
+
+    factor/standard keeps historical vN directories. StateIndex is an execution
+    registry, so scanning every historical version can let an older vN overwrite
+    the active package depending on filesystem traversal order. Prefer the
+    latest symlink; if absent, use the highest numeric vN directory.
+    """
+    files: list[Path] = []
+    for category_dir in sorted(p for p in standard_root.iterdir() if p.is_dir()):
+        for factor_dir in sorted(p for p in category_dir.iterdir() if p.is_dir()):
+            active_dir: Path | None = None
+            latest = factor_dir / "latest"
+            if latest.exists() or latest.is_symlink():
+                try:
+                    active_dir = latest.resolve()
+                except OSError:
+                    active_dir = None
+            if active_dir is None:
+                versions = []
+                for child in factor_dir.iterdir():
+                    if not child.is_dir() or not child.name.startswith("v"):
+                        continue
+                    try:
+                        versions.append((int(child.name[1:]), child))
+                    except ValueError:
+                        continue
+                if versions:
+                    active_dir = sorted(versions)[-1][1]
+            if active_dir is None:
+                continue
+            factor_py = active_dir / "factor.py"
+            if factor_py.exists():
+                files.append(factor_py)
+    return files
+
+
+def _extract_factor_meta(factor_py: Path) -> dict[str, Any]:
+    """从 factor.py 用 AST 提取类属性 + dependencies."""
+    src = factor_py.read_text(encoding="utf-8")
+    meta: dict[str, Any] = {}
+    deps: list[dict] = []
+
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:
+        return meta
+
+    # collect module-level constants (e.g. MAT = "ricequant_cn_eq_...")
+    module_consts: dict[str, Any] = {}
+    module_dependency_consts: dict[str, list[dict]] = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            t = node.targets[0]
+            if isinstance(t, ast.Name):
+                val = _eval_literal(node.value)
+                if val is not None:
+                    module_consts[t.id] = val
+                parsed_deps = _parse_dependencies_ast(node.value, module_consts)
+                if parsed_deps:
+                    module_dependency_consts[t.id] = parsed_deps
+
+    for node in tree.body:
+        if not isinstance(node, ast.ClassDef):
+            continue
+        is_factor = node.name == "Factor" or any(
+            (isinstance(b, ast.Name) and b.id == "BaseFactor")
+            or (isinstance(b, ast.Attribute) and b.attr == "BaseFactor")
+            for b in node.bases
+        )
+        if not is_factor:
+            continue
+
+        for stmt in node.body:
+            if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
+                target = stmt.targets[0]
+                if isinstance(target, ast.Name):
+                    name = target.id
+                    value = _eval_literal(stmt.value)
+                    if name == "dependencies":
+                        if isinstance(stmt.value, ast.Name) and stmt.value.id in module_dependency_consts:
+                            deps = module_dependency_consts[stmt.value.id]
+                        else:
+                            deps = _parse_dependencies_ast(stmt.value, module_consts)
+                    elif value is not None:
+                        meta[name] = value
+
+    meta["_dependencies"] = deps
+    return meta
+
+
+def _eval_literal(node: ast.expr) -> Any:
+    """安全提取 AST 字面量值."""
+    try:
+        return ast.literal_eval(node)
+    except (ValueError, TypeError):
+        return None
+
+
+def _parse_dependencies_ast(node: ast.expr, module_consts: dict | None = None) -> list[dict]:
+    """从 AST 解析 dependencies tuple 中的 Dependency(...)."""
+    deps = []
+    items = []
+    if isinstance(node, ast.Tuple):
+        items = node.elts
+    elif isinstance(node, ast.List):
+        items = node.elts
+
+    for item in items:
+        if isinstance(item, ast.Call):
+            dep = _parse_single_dependency(item, module_consts or {})
+            if dep:
+                deps.append(dep)
+    return deps
+
+
+def _parse_single_dependency(call: ast.Call, module_consts: dict) -> dict | None:
+    """解析单个 Dependency(...) 调用."""
+    dep: dict[str, Any] = {}
+    if call.args:
+        val = _eval_literal(call.args[0])
+        if val is None and isinstance(call.args[0], ast.Name):
+            val = module_consts.get(call.args[0].id)
+        if val:
+            dep["field"] = val
+    for kw in call.keywords:
+        if kw.arg:
+            val = _eval_literal(kw.value)
+            if val is None and isinstance(kw.value, ast.Name):
+                val = module_consts.get(kw.value.id)
+            if val is not None:
+                dep[kw.arg] = val
+    if "field" not in dep:
+        return None
+    return dep
+
+
+def _upsert_factor_entity(
+    session: Session,
+    entity_type: str,
+    meta: dict[str, Any],
+    factor_py: Path,
+) -> Entity:
+    """Upsert entity + artifacts + dependencies."""
+    code = meta.get("factor_code", "")
+    now = _NOW()
+    stat = factor_py.stat()
+
+    # relative source_path (directory, not file)
+    rel_dir = str(factor_py.parent.relative_to(_PROJECT_ROOT))
+
+    # upsert entity
+    entity = session.query(Entity).filter_by(
+        entity_type=entity_type, entity_code=code,
+    ).first()
+
+    if entity is None:
+        entity = Entity(
+            entity_type=entity_type,
+            entity_code=code,
+            registered_at=now,
+            scanned_at=now,
+        )
+        session.add(entity)
+
+    # update fields from factor.py class attributes
+    entity.display_name = meta.get("factor_name", "")
+    entity.category = meta.get("category", "")
+    entity.version = meta.get("version", "")
+    entity.source_path = rel_dir
+    entity.author = meta.get("author", "")
+    entity.origin = meta.get("origin", "matrix_derived")
+    if "audit_status" in meta:
+        entity.audit_status = meta.get("audit_status")
+    if "validation_status" in meta:
+        entity.validation_status = meta.get("validation_status")
+    if "model_artifacts" in meta and isinstance(meta.get("model_artifacts"), dict):
+        entity.model_artifacts = json.dumps(meta["model_artifacts"], ensure_ascii=False)
+        entity.has_model_artifacts = 1
+    if "model_update_policy" in meta and isinstance(meta.get("model_update_policy"), dict):
+        entity.model_update_policy = json.dumps(meta["model_update_policy"], ensure_ascii=False)
+        entity.has_model_update_policy = 1
+    entity.schedule = meta.get("schedule", "0 21 * * *")
+    entity.incremental_ready = 1 if meta.get("incremental_ready", True) else 0
+    indicators = meta.get("indicators")
+    if indicators:
+        entity.indicators = json.dumps(list(indicators), ensure_ascii=False)
+    else:
+        entity.indicators = json.dumps(["score", "ic", "groups"])
+    entity.code_file_mtime = stat.st_mtime
+    entity.scanned_at = now
+
+    session.flush()  # get entity.id
+
+    # rebuild artifacts
+    session.query(EntityArtifact).filter_by(entity_id=entity.id).delete()
+
+    # code source artifact
+    code_rel = str(factor_py.relative_to(_PROJECT_ROOT))
+    session.add(EntityArtifact(
+        entity_id=entity.id,
+        artifact_type="code_source",
+        path_pattern=code_rel,
+        file_mtime=stat.st_mtime,
+        file_exists=1,
+        scanned_at=now,
+    ))
+
+    # type-defined artifacts
+    category = meta.get("category", "")
+    name_lower = code.lower()
+    try:
+        arts = instantiate_artifacts(
+            entity_type, category=category, name=name_lower,
+            version=factor_py.parent.name,  # v1, v2, ...
+        )
+        for art_type, art_path in arts.items():
+            full_path = _PROJECT_ROOT / art_path
+            exists = full_path.exists()
+            mtime = full_path.stat().st_mtime if exists else None
+            session.add(EntityArtifact(
+                entity_id=entity.id,
+                artifact_type=art_type,
+                path_pattern=art_path,
+                file_mtime=mtime,
+                file_exists=1 if exists else 0,
+                scanned_at=now,
+            ))
+    except Exception:
+        pass
+
+    # rebuild dependencies
+    session.query(EntityDependency).filter_by(entity_id=entity.id).delete()
+    seen_deps: set[tuple[str, str]] = set()
+    for dep in meta.get("_dependencies", []):
+        field = str(dep.get("field", ""))
+        dep_type = _standard_dependency_type(field)
+        seen_deps.add((dep_type, field))
+        session.add(EntityDependency(
+            entity_id=entity.id,
+            dep_type=dep_type,
+            dep_code=field,
+            window=dep.get("window"),
+            pit_anchor=dep.get("pit_anchor"),
+            as_industry_dummy=1 if dep.get("as_industry_dummy") else 0,
+            sparse_ffill=1 if dep.get("sparse_ffill") else 0,
+            intraday_1min=1 if dep.get("intraday_1min") else 0,
+        ))
+    for upstream in meta.get("upstream_factor_codes") or []:
+        dep_code = str(upstream).upper()
+        key = ("factor", dep_code)
+        if dep_code and key not in seen_deps:
+            session.add(EntityDependency(
+                entity_id=entity.id,
+                dep_type="factor",
+                dep_code=dep_code,
+            ))
+            seen_deps.add(key)
+
+    return entity
+
+
+def _standard_dependency_type(field: str) -> str:
+    """Classify standard factor dependencies for DAG scheduling.
+
+    Matrix unique names are lowercase snake-case in AQH. Standard factor codes
+    are uppercase codes (e.g. RNN_DAY_UNI).  The scanner cannot import each
+    factor at query time, so this lightweight convention keeps composite
+    factors connected without a MANIFEST/catalog side channel.
+    """
+    if field and field == field.upper() and any(ch.isalpha() for ch in field):
+        return "factor"
+    return "matrix"
+
+
+def _prune_missing(session: Session, entity_type: str, root: Path) -> int:
+    """删除 entity 表中文件已不存在的记录."""
+    pruned = 0
+    entities = session.query(Entity).filter_by(entity_type=entity_type).all()
+    for ent in entities:
+        if ent.source_path:
+            code_file = _PROJECT_ROOT / ent.source_path / "factor.py"
+            if not code_file.exists():
+                session.delete(ent)
+                pruned += 1
+    return pruned
+
+
+# ── cache scanner ──────────────────────────────────────────────────────────
+
+
+def scan_cache() -> int:
+    """扫描 .data/cache/factor/ 下的缓存状态, 更新 entity 运行时字段 + cache_snapshot."""
+    cache_root = _PROJECT_ROOT / ".data" / "cache" / "factor"
+    if not cache_root.exists():
+        return 0
+
+    session = get_session()
+    count = 0
+    now = _NOW()
+
+    try:
+        for category_dir in cache_root.iterdir():
+            if not category_dir.is_dir():
+                continue
+            for factor_dir in category_dir.iterdir():
+                if not factor_dir.is_dir():
+                    continue
+                try:
+                    _scan_single_cache(session, factor_dir, now)
+                    count += 1
+                except Exception:
+                    logger.exception("scan cache %s failed", factor_dir)
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+
+    return count
+
+
+def _scan_single_cache(session: Session, factor_dir: Path, now: str) -> None:
+    """扫描单个因子的 cache 目录, 更新 entity 运行时状态 + cache_snapshot."""
+    # try to find matching entity by directory structure
+    # cache path: .data/cache/factor/<category>/<name>/
+    parts = factor_dir.relative_to(_PROJECT_ROOT / ".data" / "cache" / "factor").parts
+    if len(parts) < 2:
+        return
+
+    factor_name = parts[-1].upper()
+
+    # find entity by code (try uppercase name)
+    entity = session.query(Entity).filter(
+        Entity.entity_type == "factor_standard",
+        Entity.entity_code == factor_name,
+    ).first()
+
+    # try finding by category + name directory match
+    if entity is None:
+        entities = session.query(Entity).filter_by(entity_type="factor_standard").all()
+        for e in entities:
+            if e.entity_code and e.entity_code.lower() == parts[-1]:
+                entity = e
+                break
+
+    if entity is None:
+        return
+
+    # scan parquet indicators
+    session.query(CacheSnapshot).filter_by(entity_id=entity.id).delete()
+
+    today = datetime.now().strftime("%Y-%m-%d")
+    for parquet_file in factor_dir.glob("*.parquet"):
+        indicator = parquet_file.stem  # score, ic, groups
+        stat = parquet_file.stat()
+
+        # compute gap_days from entity.last_date
+        gap = None
+        if entity.last_date:
+            try:
+                ld = str(entity.last_date).split(" ")[0]
+                from datetime import date
+                last = date.fromisoformat(ld)
+                gap = (date.fromisoformat(today) - last).days
+            except (ValueError, TypeError):
+                pass
+
+        session.add(CacheSnapshot(
+            entity_id=entity.id,
+            indicator=indicator,
+            file_size_bytes=stat.st_size,
+            file_mtime=stat.st_mtime,
+            gap_days=gap,
+            scanned_at=now,
+        ))
+
+    entity.scanned_at = now
+
+
+# ── factor_research scanner ───────────────────────────────────────────────
+
+
+def scan_factor_research() -> int:
+    """扫描 factor/research/<author>/<name>/manifest.json."""
+    root = _PROJECT_ROOT / "factor" / "research"
+    if not root.exists():
+        return 0
+
+    session = get_session()
+    count = 0
+    now = _NOW()
+    try:
+        for manifest in root.rglob("manifest.json"):
+            parts = manifest.relative_to(root).parts
+            if len(parts) < 3:
+                continue
+            try:
+                data = json.loads(manifest.read_text(encoding="utf-8"))
+                code = data.get("factor_code", "")
+                if not code:
+                    continue
+                rel_dir = str(manifest.parent.relative_to(_PROJECT_ROOT))
+                entity = session.query(Entity).filter_by(
+                    entity_type="factor_research", entity_code=code,
+                ).first()
+                if entity is None:
+                    entity = Entity(
+                        entity_type="factor_research",
+                        entity_code=code,
+                        registered_at=now,
+                        scanned_at=now,
+                    )
+                    session.add(entity)
+                entity.display_name = data.get("factor_name", "")
+                entity.author = data.get("author", parts[0])
+                entity.source_path = rel_dir
+                entity.origin = "research"
+                pm = data.get("pipeline_method")
+                if pm:
+                    entity.pipeline_method = json.dumps(pm, ensure_ascii=False)
+                entity.spec_version = data.get("spec_version")
+                entity.scanned_at = now
+                count += 1
+            except Exception:
+                logger.exception("scan factor research %s failed", manifest)
+
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+    return count
+
+
+# ── strategy_standard scanner ─────────────────────────────────────────────
+
+
+def _extract_strategy_meta(strategy_py: Path) -> dict[str, Any]:
+    """从 strategy.py 用 AST 提取类属性 + matrix 依赖 (模块级字符串常量)."""
+    src = strategy_py.read_text(encoding="utf-8")
+    meta: dict[str, Any] = {}
+    matrix_deps: list[str] = []
+
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:
+        return meta
+
+    module_consts: dict[str, Any] = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            t = node.targets[0]
+            if isinstance(t, ast.Name):
+                val = _eval_literal(node.value)
+                if val is not None:
+                    module_consts[t.id] = val
+                    if isinstance(val, str) and val.count("_") >= 3:
+                        matrix_deps.append(val)
+
+    for node in tree.body:
+        if not isinstance(node, ast.ClassDef):
+            continue
+        is_strategy = node.name == "Strategy" or any(
+            (isinstance(b, ast.Name) and b.id in ("StrategyBase", "BaseStrategy"))
+            or (isinstance(b, ast.Attribute) and b.attr in ("StrategyBase", "BaseStrategy"))
+            for b in node.bases
+        )
+        if not is_strategy:
+            continue
+        for stmt in node.body:
+            if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
+                target = stmt.targets[0]
+                if isinstance(target, ast.Name):
+                    val = _eval_literal(stmt.value)
+                    if val is not None:
+                        meta[target.id] = val
+
+    meta["_matrix_deps"] = matrix_deps
+    return meta
+
+
+def scan_strategy_standard() -> int:
+    """扫描 strategy/standard/<cat>/<name>/v<N>/strategy.py 类属性."""
+    root = _PROJECT_ROOT / "strategy" / "standard"
+    if not root.exists():
+        return 0
+
+    session = get_session()
+    count = 0
+    now = _NOW()
+    try:
+        for strategy_py in root.rglob("strategy.py"):
+            parts = strategy_py.relative_to(root).parts
+            if len(parts) < 4:
+                continue
+            try:
+                meta = _extract_strategy_meta(strategy_py)
+                code = meta.get("strategy_code", "")
+                if not code:
+                    continue
+                rel_dir = str(strategy_py.parent.relative_to(_PROJECT_ROOT))
+                stat = strategy_py.stat()
+
+                entity = session.query(Entity).filter_by(
+                    entity_type="strategy_standard", entity_code=code,
+                ).first()
+                if entity is None:
+                    entity = Entity(
+                        entity_type="strategy_standard",
+                        entity_code=code,
+                        registered_at=now,
+                        scanned_at=now,
+                    )
+                    session.add(entity)
+
+                entity.display_name = meta.get("strategy_name", "")
+                entity.category = meta.get("category", parts[0])
+                entity.version = meta.get("version", parts[-2])
+                entity.source_path = rel_dir
+                entity.author = meta.get("author", "")
+                entity.origin = meta.get("origin", "")
+                entity.engine = "rqalpha"
+                entity.code_file_mtime = stat.st_mtime
+                entity.scanned_at = now
+
+                # tags.yaml 补充字段
+                tags_path = strategy_py.parent / "tags.yaml"
+                if tags_path.exists():
+                    try:
+                        import yaml
+                        tags = yaml.safe_load(tags_path.read_text(encoding="utf-8")) or {}
+                        entity.source_report = tags.get("source", "")
+                    except Exception:
+                        pass
+
+                # matrix 依赖: 从模块级字符串常量提取
+                session.flush()
+                session.query(EntityDependency).filter_by(entity_id=entity.id).delete()
+                for dep_name in meta.get("_matrix_deps", []):
+                    session.add(EntityDependency(
+                        entity_id=entity.id,
+                        dep_type="matrix",
+                        dep_code=dep_name,
+                    ))
+
+                count += 1
+            except Exception:
+                logger.exception("scan strategy standard %s failed", strategy_py)
+
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+    return count
+
+
+# ── strategy_research scanner ─────────────────────────────────────────────
+
+
+def scan_strategy_research() -> int:
+    """扫描 strategy/research/<author>/<cat>/<name>/manifest.json."""
+    root = _PROJECT_ROOT / "strategy" / "research"
+    if not root.exists():
+        return 0
+
+    session = get_session()
+    count = 0
+    now = _NOW()
+    try:
+        for manifest in root.rglob("manifest.json"):
+            parts = manifest.relative_to(root).parts
+            if len(parts) < 4:
+                continue
+            try:
+                data = json.loads(manifest.read_text(encoding="utf-8"))
+                code = data.get("strategy_code", "")
+                if not code:
+                    continue
+                rel_dir = str(manifest.parent.relative_to(_PROJECT_ROOT))
+                entity = session.query(Entity).filter_by(
+                    entity_type="strategy_research", entity_code=code,
+                ).first()
+                if entity is None:
+                    entity = Entity(
+                        entity_type="strategy_research",
+                        entity_code=code,
+                        registered_at=now,
+                        scanned_at=now,
+                    )
+                    session.add(entity)
+                entity.display_name = data.get("strategy_name", "")
+                entity.author = data.get("author", parts[0])
+                entity.category = data.get("category", parts[1] if len(parts) > 1 else "")
+                entity.source_path = rel_dir
+                entity.origin = "research"
+                pm = data.get("pipeline_method")
+                if pm:
+                    entity.pipeline_method = json.dumps(pm, ensure_ascii=False)
+                entity.scanned_at = now
+                count += 1
+            except Exception:
+                logger.exception("scan strategy research %s failed", manifest)
+
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+    return count
+
+
+# ── matrix scanner ────────────────────────────────────────────────────────
+
+
+def scan_matrix() -> int:
+    """扫描 .data/matrix/*.parquet, 注册 matrix 实体."""
+    matrix_root = _PROJECT_ROOT / ".data" / "matrix"
+    if not matrix_root.exists():
+        return 0
+
+    session = get_session()
+    count = 0
+    now = _NOW()
+    try:
+        for pq in matrix_root.glob("*.parquet"):
+            name = pq.stem
+            try:
+                entity = session.query(Entity).filter_by(
+                    entity_type="matrix", entity_code=name,
+                ).first()
+                if entity is None:
+                    entity = Entity(
+                        entity_type="matrix",
+                        entity_code=name,
+                        registered_at=now,
+                        scanned_at=now,
+                    )
+                    session.add(entity)
+
+                entity.display_name = name
+                entity.source_path = f".data/matrix/{pq.name}"
+                entity.code_file_mtime = pq.stat().st_mtime
+                entity.scanned_at = now
+
+                session.flush()
+                session.query(EntityArtifact).filter_by(
+                    entity_id=entity.id, artifact_type="data",
+                ).delete()
+                session.add(EntityArtifact(
+                    entity_id=entity.id,
+                    artifact_type="data",
+                    path_pattern=f".data/matrix/{pq.name}",
+                    file_mtime=pq.stat().st_mtime,
+                    file_exists=1,
+                    scanned_at=now,
+                ))
+                md_path = pq.with_suffix(".md")
+                session.query(EntityArtifact).filter_by(
+                    entity_id=entity.id, artifact_type="metadata",
+                ).delete()
+                session.add(EntityArtifact(
+                    entity_id=entity.id,
+                    artifact_type="metadata",
+                    path_pattern=f".data/matrix/{md_path.name}",
+                    file_mtime=md_path.stat().st_mtime if md_path.exists() else None,
+                    file_exists=1 if md_path.exists() else 0,
+                    scanned_at=now,
+                ))
+
+                count += 1
+            except Exception:
+                logger.exception("scan matrix %s failed", pq)
+
+        _prune_missing_type(session, "matrix", matrix_root, ".parquet")
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+    return count
+
+
+# ── raw_dataset scanner ──────────────────────────────────────────────────
+
+
+def scan_raw() -> int:
+    """扫描 .data/raw/<source>/<dataset>/ 目录."""
+    raw_root = _PROJECT_ROOT / ".data" / "raw"
+    if not raw_root.exists():
+        return 0
+
+    session = get_session()
+    count = 0
+    now = _NOW()
+    try:
+        for source_dir in raw_root.iterdir():
+            if not source_dir.is_dir() or source_dir.name.startswith("."):
+                continue
+            for dataset_dir in source_dir.iterdir():
+                if not dataset_dir.is_dir() or dataset_dir.name.startswith("."):
+                    continue
+                code = f"{source_dir.name}/{dataset_dir.name}"
+                try:
+                    entity = session.query(Entity).filter_by(
+                        entity_type="raw_dataset", entity_code=code,
+                    ).first()
+                    if entity is None:
+                        entity = Entity(
+                            entity_type="raw_dataset",
+                            entity_code=code,
+                            registered_at=now,
+                            scanned_at=now,
+                        )
+                        session.add(entity)
+                    entity.display_name = dataset_dir.name
+                    entity.category = source_dir.name
+                    entity.source_path = str(dataset_dir.relative_to(_PROJECT_ROOT))
+                    entity.scanned_at = now
+                    count += 1
+                except Exception:
+                    logger.exception("scan raw %s failed", dataset_dir)
+
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+    return count
+
+
+def _prune_missing_type(session, entity_type: str, root: Path, suffix: str) -> int:
+    """删除文件已不存在的实体."""
+    pruned = 0
+    entities = session.query(Entity).filter_by(entity_type=entity_type).all()
+    for ent in entities:
+        if ent.source_path:
+            full = _PROJECT_ROOT / ent.source_path
+            if not full.exists():
+                session.delete(ent)
+                pruned += 1
+    return pruned
+
+
+# ── stub (fallback) ──────────────────────────────────────────────────────
+
+
+def _scan_stub() -> int:
+    return 0

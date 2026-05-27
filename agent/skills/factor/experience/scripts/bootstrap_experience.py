@@ -18,8 +18,6 @@ from quant_core.experience import ExperienceStore
 
 
 ROOT = Path(__file__).resolve().parents[5]
-FACTOR_STANDARD_DIR = ROOT / "factor" / "standard"
-CATALOG_PATH = FACTOR_STANDARD_DIR / "catalog.yaml"
 EXP_DIR = ROOT / ".data" / "experience"
 DEFAULT_PIPELINE = "auto-factor-replicate"
 
@@ -44,26 +42,30 @@ NOTE_TEMPLATE = """# EXPERIENCE NOTE — {factor_name} / {version}
 
 
 def load_standard_catalog() -> dict:
-    """从 factor/standard/catalog.yaml 加载标准化因子索引."""
-    if not CATALOG_PATH.exists():
-        return {"factors": []}
-    try:
-        import yaml
-    except Exception as exc:
-        raise RuntimeError("缺少 PyYAML，无法读取 factor/standard/catalog.yaml") from exc
-    data = yaml.safe_load(CATALOG_PATH.read_text(encoding="utf-8")) or {}
-    if isinstance(data, dict):
-        return data
-    return {"factors": []}
+    """从 StateIndex 加载标准化因子索引."""
+    from quant_core.state_index import query
+    entities = query.list_entities("factor_standard")
+    factors = [
+        {
+            "factor_code": e.get("entity_code", ""),
+            "name": e.get("entity_code", "").lower(),
+            "category": e.get("category", ""),
+            "version": e.get("version", ""),
+            "standard_path": e.get("source_path", ""),
+            "origin": e.get("origin", ""),
+        }
+        for e in entities
+    ]
+    return {"factors": factors}
 
 
 def find_factor_entry(factor_name: str) -> dict:
-    """在 catalog 中查找因子条目."""
+    """在 StateIndex / catalog 中查找因子条目."""
     data = load_standard_catalog()
     for entry in data.get("factors", []):
         if entry.get("name") == factor_name or entry.get("factor_code") == factor_name:
             return entry
-    raise FileNotFoundError(f"factor/standard/catalog.yaml 中未找到因子: {factor_name}")
+    raise FileNotFoundError(f"StateIndex 中未找到因子: {factor_name}")
 
 
 def detect_latest_version(factor_name: str) -> str:
@@ -118,7 +120,7 @@ def ensure_note(
     except FileNotFoundError:
         if not _has_research_dir(factor_name, user):
             raise FileNotFoundError(
-                f"未在 factor/standard/catalog.yaml 找到 {factor_name}, "
+                f"未在 StateIndex 找到 {factor_name}, "
                 f"且 factor/research/{user}/{factor_name}/SPEC.md 也不存在; "
                 f"请先 spec 或确认 factor_name 拼写"
             )

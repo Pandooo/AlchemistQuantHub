@@ -1,16 +1,8 @@
 #!/usr/bin/env python3
-"""rebuild_catalog.py — 重建 factor/research/catalog.yaml
+"""rebuild_catalog.py — 刷新 factor/research StateIndex 索引
 
-派生原则 (P2): catalog.yaml = factor/research/*/manifest.json + SPEC.md (header) + rounds/r*/_metadata.json 派生
-
-不再人工维护. 各 skill 完成自身阶段后调用本脚本重建.
-
-扫描规则:
-- 因子根目录: 任何含 SPEC.md 的子目录 (factor/research/<user>/<name>/)
-- manifest: factor/research/<user>/<name>/manifest.json, 缺失时补默认 pipeline_method
-- header 字段: factor_code / factor_name / author / version / category / market / frequency / source / 文献ID
-- rounds: 扫 rounds/r*/_metadata.json, 取 phases / factor_codes / suspect / align_summary
-- latest_round: max(r{N})
+扫描 factor/research/ 下所有 research 项目, 确保 manifest.json 存在且字段完整,
+然后触发 StateIndex scan_factor_research() 写入 SQLite.
 
 退出码: 0=成功, 2=路径错误
 """
@@ -18,11 +10,9 @@
 from __future__ import annotations
 
 import argparse
-import datetime
 import json
 import re
 import sys
-import yaml
 from pathlib import Path
 
 
@@ -33,11 +23,6 @@ DEFAULT_PIPELINE_PLUGIN = "auto-factor-replicate"
 DEFAULT_PIPELINE_WORKFLOW_KIND = "replication"
 DEFAULT_PIPELINE_COMMAND = "/auto-factor-replicate:factor"
 DEFAULT_PIPELINE_SKILLS = ["spec", "construct", "backtest", "align", "standard", "experience"]
-
-
-class NoAliasDumper(yaml.SafeDumper):
-    def ignore_aliases(self, data):  # noqa: ANN001
-        return True
 
 
 def parse_spec_header(spec_md: Path) -> dict:
@@ -238,11 +223,11 @@ def scan_factor_dir(factor_dir: Path, user: str) -> dict | None:
     return entry
 
 
-def rebuild(research_root: Path, out_path: Path, only_user: str | None = None) -> int:
+def rebuild(research_root: Path, only_user: str | None = None) -> int:
     if not research_root.exists():
         print(f"ERROR: 研究根目录不存在: {research_root}", file=sys.stderr)
         return 2
-    factors = []
+    count = 0
     for user_dir in sorted(research_root.iterdir()):
         if not user_dir.is_dir() or user_dir.name.startswith("_") or user_dir.name.startswith("."):
             continue
@@ -254,45 +239,30 @@ def rebuild(research_root: Path, out_path: Path, only_user: str | None = None) -
                 continue
             entry = scan_factor_dir(factor_dir, user)
             if entry:
-                factors.append(entry)
-    out = {
-        "_header": "派生索引, 由 agent/plugins/private/auto-factor-replicate/scripts/rebuild_catalog.py 重建; 不手改; 编辑 SPEC.md header / manifest.json / rounds/r*/_metadata.json",
-        "generated_at": datetime.datetime.now().isoformat(timespec="seconds"),
-        "factors": factors,
-    }
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    with out_path.open("w", encoding="utf-8") as f:
-        # 自定义注释 header (yaml.dump 不直接支持顶层注释)
-        f.write(f"# {out['_header']}\n")
-        f.write(f"# generated_at: {out['generated_at']}\n")
-        yaml.dump(
-            {"factors": factors},
-            f,
-            Dumper=NoAliasDumper,
-            allow_unicode=True,
-            sort_keys=False,
-            default_flow_style=False,
-        )
-    print(f"✅ catalog rebuilt: {out_path} (n_factors={len(factors)})")
+                count += 1
+    print(f"✅ manifest 刷新完成 (n_factors={count})")
     return 0
 
 
+def _sync_state_index() -> None:
+    """刷新 StateIndex."""
+    try:
+        from quant_core.state_index.scanner import scan_factor_research
+        scan_factor_research()
+        print("✅ StateIndex factor_research 已同步")
+    except Exception as exc:
+        print(f"⚠️  StateIndex 同步失败: {exc}")
+
+
 def main() -> int:
-    p = argparse.ArgumentParser()
+    p = argparse.ArgumentParser(description="刷新 factor/research manifest + StateIndex")
     p.add_argument("--root", default="factor/research", help="research 根目录 (默认 factor/research)")
-    p.add_argument("--out", default="factor/research/catalog.yaml", help="输出 catalog.yaml 路径")
     p.add_argument("--user", default=None, help="只重建某 user 的因子 (默认全用户)")
-    p.add_argument("--dry-run", action="store_true", help="只打印不写盘")
     args = p.parse_args()
-    if args.dry_run:
-        # 临时输出到 /tmp
-        out = Path("/tmp/catalog.yaml.dryrun")
-        rc = rebuild(Path(args.root), out, args.user)
-        if rc == 0:
-            print("---preview---")
-            print(out.read_text()[:2000])
-        return rc
-    return rebuild(Path(args.root), Path(args.out), args.user)
+    rc = rebuild(Path(args.root), args.user)
+    if rc == 0:
+        _sync_state_index()
+    return rc
 
 
 if __name__ == "__main__":

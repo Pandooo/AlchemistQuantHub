@@ -1,16 +1,15 @@
 ---
 name: standard
-description: 因子标准化入库工具 — 把研究产物按 factor/standard/<style>/<factor_name>/v{N}/ 当前标准包结构入库 (factor.py + MANIFEST.json), catalog.yaml 聚合索引 → registry.yaml 派生管线配置 → cache 第三层自动维护. 三来源 (research_replication / matrix_derived / self_built). 触发词：/auto-factor-replicate:standard、标准化、入库、定版
+description: 因子标准化入库工具 — 把研究产物按 factor/standard/<style>/<factor_name>/v{N}/ 当前标准包结构入库 (factor.py, 类属性声明元信息), StateIndex 统一状态管理 → cache 第三层自动维护. 三来源 (research_replication / matrix_derived / self_built). 触发词：/auto-factor-replicate:standard、标准化、入库、定版
 argument-hint: [factor_name] [--origin research_replication|matrix_derived|self_built] [--bump major|minor|patch]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 # ── 流程编排 (详见 /auto-factor-replicate:factor) ──
 phase: 4
 depends-on: ["align(full) 通过 (research_replication) | matrix 字段就绪 (matrix_derived)"]
 produces:
-  - "factor/standard/<style>/<factor_name>/v{N}/ (factor.py + MANIFEST.json)"
+  - "factor/standard/<style>/<factor_name>/v{N}/ (factor.py, 类属性声明元信息)"
   - ".data/cache/factor/<style>/<factor_name>/artifacts/checkpoints/ (模型类因子可选权重资产)"
-  - "factor/standard/catalog.yaml (唯一注册源, rebuild_catalog 派生)"
-  - "data/pipeline/sources/factor_standard/registry.yaml (管线配置, 从 catalog 派生)"
+  - ".data/state_index.sqlite (StateIndex 统一状态索引)"
   - "{paths.cache.factor}/<style>/<factor_name>/ (score / ic / groups / meta.md, 管线自动维护)"
 next: /auto-factor-replicate:experience | /auto-factor-replicate:ops  # 旁路由 (并行触发)
 skip-allowed: false
@@ -40,9 +39,9 @@ data_env:
 
 | # | 目的 | 落地形态 |
 |---|------|---------|
-| 1 | **冻结代码 + 元信息** | `factor/standard/<cat>/<name>/v{N}/` 不可变包 (`factor.py + MANIFEST.json`) |
-| 2 | **维护聚合索引** | `factor/standard/catalog.yaml` 从 MANIFEST 扫描派生 |
-| 3 | **接入数据维护管线** | `data/pipeline/sources/factor_standard/registry.yaml` 从 catalog 派生 |
+| 1 | **冻结代码** | `factor/standard/<cat>/<name>/v{N}/factor.py` 不可变包 (类属性声明元信息) |
+| 2 | **注册到 StateIndex** | `quant_core.state_index.scanner` 扫描 factor.py 写入 `.data/state_index.sqlite` |
+| 3 | **接入数据维护管线** | StateIndex 驱动 FactorRunner 跑批 |
 | 4 | **进入 cache 第三层 + 定时跑批** | `{paths.cache.factor}/{style}/{factor_name}/` 落库 + cron 注册 (gateway 待补) |
 
 ### §1.2 双路径适用性
@@ -76,7 +75,7 @@ data_env:
 
 ### §2.2.A 因子验证状态机
 
-MANIFEST.json 中 `validation_status` 字段标识因子的验证程度:
+factor.py 类属性或 StateIndex 中 `validation_status` 字段标识因子的验证程度:
 
 | 状态 | 含义 | 进入条件 |
 |------|------|---------|
@@ -90,13 +89,12 @@ MANIFEST.json 中 `validation_status` 字段标识因子的验证程度:
 - `provisional_pass` → 需用户显式批准 (`AskUserQuestion`: "该因子无原文单因子锚点, IC 方向正确但精度未验证, 是否入库?")
 - `pending` → 拒绝入库, 路由 `/auto-factor-replicate:backtest`
 
-**MANIFEST.json 新增字段**:
-```json
-{
-  "validation_status": "strategy_validated",
-  "validation_scope": "strategy align r1 偏差 < 5%",
-  "residual_explanation": null
-}
+**factor.py 类属性 / StateIndex 新增字段**:
+```python
+class MyFactor(BaseFactor):
+    validation_status = "strategy_validated"
+    validation_scope = "strategy align r1 偏差 < 5%"
+    residual_explanation = None
 ```
 
 ### §2.3 matrix_derived 额外前置
@@ -149,83 +147,75 @@ standardize.py 自动调 `classify_by_barra.py` 计算因子在 10 个 Barra 风
 ```
 factor/standard/<style>/<factor_code_lower>/
 ├── v1/
-│   ├── factor.py        # 单类 BaseFactor 子类
-│   └── MANIFEST.json    # 当前 MANIFEST 结构 (origin / style / source_path / upstream_factor_codes / matrix_inputs / audit_status)
+│   └── factor.py        # 单类 BaseFactor 子类 (类属性声明元信息: origin / style / source_path / upstream_factor_codes / matrix_inputs / audit_status)
 └── latest -> v1
 
 # 配套 (由 factor_standard pipeline 落, 见 §6):
 {paths.cache.factor}/<style>/<factor_code_lower>/      # cache 第三层 (根路径来自 config/settings.yaml)
-├── score.parquet / ic.parquet / groups.parquet / meta.md / _registry.json
+├── score.parquet / ic.parquet / groups.parquet / meta.md
 └── artifacts/        # 可选: 模型类因子的可复算资产
     ├── MODEL_ARTIFACTS.json
     └── checkpoints/
         ├── checkpoint_registry.json
         └── <dataset>/<mode>/year_<YYYY>_seed_<i>.pt
-data/pipeline/sources/factor_standard/registry.yaml  # 管线投影 (不保存 cache_dir)
-factor/standard/catalog.yaml                    # 派生索引 (build_catalog.py 重建)
+.data/state_index.sqlite                        # StateIndex 统一状态索引
 ```
 
 **精简原则**:
 - factor.py = 定义 (公式 + Dependency + calc)
-- MANIFEST.json = 当前元信息事实源 (不内嵌 metrics 摘要)
+- factor.py 类属性 = 当前元信息事实源 (不内嵌 metrics 摘要), StateIndex 扫描类属性聚合
 - `.data/cache/factor/.../artifacts/checkpoints` = **仅模型类因子允许** 的标准化权重资产; 必须 cache 内相对路径, 禁止依赖 research/rounds 运行时路径. 未来增量计算当前年度 score 时优先加载该目录中的 checkpoint/scaler/symbol universe.
-- **Git 范围内只落脚本/元信息**: 二进制权重、scaler、symbol universe、运行日志等非脚本运行态不得放入 `factor/standard/`; 统一随 score 放入 `.data/cache/factor/<style>/<factor_name>/`.
+- **Git 范围内只落脚本**: 二进制权重、scaler、symbol universe、运行日志等非脚本运行态不得放入 `factor/standard/`; 统一随 score 放入 `.data/cache/factor/<style>/<factor_name>/`.
 - 所有产物分指标 (score / ic / groups / coverage 等) 落 `.data/cache/factor/<style>/<factor_code_lower>/`
-- 不放 SPEC.md (research 侧唯一来源, 通过 `factor/research/catalog.yaml` 反查)
-- 不新增 tags.yaml / metrics.json (必要元信息只保留在 MANIFEST.json; 历史文件不主动迁移)
+- 不放 SPEC.md (research 侧唯一来源, 通过 StateIndex `source_path` 反查)
+- 不新增 tags.yaml / metrics.json (必要元信息只保留在 factor.py 类属性; 历史文件不主动迁移)
 - 不放 tests/ (契约由 FactorRegistry 全局校验, 不需要 per-factor 测试)
 
-**research → standard 关系**: `factor/research/catalog.yaml` 集中记录:
+**research → standard 关系**: StateIndex 记录 research_path → standard_factors 映射:
 
-```yaml
-factors:
-  - research_project: hf_tech_factor
-    research_path: factor/research/panyue/hf_tech_factor/
-    spec_md: factor/research/panyue/hf_tech_factor/SPEC.md  # SPEC 唯一在 research 侧
-    standard_factors:
-      - HF_TECH_MONEY_FLOW_HF_DECAY
-      - HF_AGGR_MONEY_FLOW_DAILY
-      - NEUT_MONEY_FLOW_HF_DECAY
+```
+query.get_entity("hf_tech_factor") → {
+    research_path: "factor/research/panyue/hf_tech_factor/",
+    spec_md: "factor/research/panyue/hf_tech_factor/SPEC.md",
+    standard_factors: ["HF_TECH_MONEY_FLOW_HF_DECAY", ...]
+}
 ```
 
-standard 用户查 SPEC: 通过 catalog.yaml → research_path → SPEC.md 反向查找.
+standard 用户查 SPEC: 通过 StateIndex `source_path` → research_path → SPEC.md 反向查找.
 
 ### §3.2 各文件职责
 
 | 文件 | 职责 | 生成方式 |
 |---|---|---|
-| `factor.py` | 单类 BaseFactor 子类 + 计算逻辑 | 多因子 research 项目入库时, 用 AST 拆散为单类 (§3.3) |
-| `MANIFEST.json` | 当前元信息: factor_code / origin / category / style / version / source_path / audit_status / upstream_factor_codes / matrix_inputs | `standardize.py` 自动 |
+| `factor.py` | 单类 BaseFactor 子类 + 计算逻辑 + 类属性声明元信息 (factor_code / origin / style / source_path / upstream_factor_codes / matrix_inputs / audit_status) | 多因子 research 项目入库时, 用 AST 拆散为单类 (§3.3) |
 | `.data/cache/factor/.../artifacts/checkpoints/` | 模型权重、scaler、symbol universe、ready_from、train/val span 等复算资产 | `standardize.py` 从 `rounds/r{N}/checkpoints/` 复制并改写为 cache 相对 registry |
 
-**MANIFEST.json 结构**:
+**factor.py 类属性元信息结构** (由 StateIndex scanner 扫描聚合):
 
-```json
-{
-  "factor_code": "<FC>",
-  "origin": "research_replication | matrix_derived | self_built",
-  "style": "sentiment | momentum | value | ...",
-  "sub_style": "...",
-  "category": "<cls.category>",
-  "version": "<cls.version>",
-  "horizon": "<freq>",
-  "capacity": "<estimated>",
-  "freshness": "<日延迟>",
-  "source_path": "factor/research/<user>/<name>/",
-  "upstream_factor_codes": ["<UPSTREAM_FC>"],
-  "matrix_inputs": ["<matrix_name>"],
-  "audit_status": "passed | below_anchor_overridden",
-  "validation_status": "strategy_validated | accepted_with_residual | ...",
-  "model_artifacts": {
-    "type": "torch_checkpoints | composite_factor",
-    "storage": "cache",
-    "cache_relative_path": "artifacts/checkpoints",
-    "registry": "artifacts/checkpoints/checkpoint_registry.json",
-    "years": [2017, 2018],
-    "seeds": [0, 1, 2]
-  },
-  "updated_at": "<ISO datetime>"
-}
+```python
+class Factor(BaseFactor):
+    factor_code = "<FC>"
+    origin = "research_replication"  # | matrix_derived | self_built
+    style = "sentiment"             # | momentum | value | ...
+    sub_style = "..."
+    category = "<cls.category>"
+    version = "<cls.version>"
+    horizon = "<freq>"
+    capacity = "<estimated>"
+    freshness = "<日延迟>"
+    source_path = "factor/research/<user>/<name>/"
+    upstream_factor_codes = ["<UPSTREAM_FC>"]
+    matrix_inputs = ["<matrix_name>"]
+    audit_status = "passed"         # | below_anchor_overridden
+    validation_status = "strategy_validated"
+    model_artifacts = {
+        "type": "torch_checkpoints",
+        "storage": "cache",
+        "cache_relative_path": "artifacts/checkpoints",
+        "registry": "artifacts/checkpoints/checkpoint_registry.json",
+        "years": [2017, 2018],
+        "seeds": [0, 1, 2],
+    }
 ```
 
 ### §3.3 多因子拆散入库
@@ -235,14 +225,12 @@ standard 用户查 SPEC: 通过 catalog.yaml → research_path → SPEC.md 反�
 **拆散流程**:
 1. 对每个 Factor 类 (按 factor_code):
    - 创建 `factor/standard/<style>/<factor_code_lower>/v{N}/` 目录
-   - **factor.py**: AST 提取该 Factor 类 + 共享 imports / module-level helpers, 主类重命名为 `Factor`
-   - **MANIFEST.json**: 含 origin / source_research_path / upstream_factor_codes / matrix_inputs / version
+   - **factor.py**: AST 提取该 Factor 类 + 共享 imports / module-level helpers, 主类重命名为 `Factor`, 类属性声明完整元信息
    - **cache**: `.data/cache/factor/<style>/<factor_code_lower>/` 含 score / ic / groups / coverage / quick_check / meta
-2. 更新 `factor/research/catalog.yaml` 记录 standard_factors 列表
-3. `FactorRegistry.rebuild_catalog()` 更新 standard catalog
-4. 入库 gate (§8 verify_standard.py): MANIFEST + import + dependency + cache/catalog 契约校验
+2. StateIndex `scanner.scan_factors()` 更新实体注册
+3. 入库 gate (§8 verify_standard.py): factor.py 类属性 + import + dependency + cache 契约校验
 
-**所有 origin 一视同仁** — research_replication / matrix_derived / self_built 走同一拆散流程, 用 `MANIFEST.origin` 区分.
+**所有 origin 一视同仁** — research_replication / matrix_derived / self_built 走同一拆散流程, 用 factor.py 类属性 `origin` 区分.
 
 ---
 
@@ -263,17 +251,15 @@ Step 4: 校验并固化上游 matrix 构建链路:
         - 路径 B: research/exploration 存在临时 build*matrix*.py → 先迁移实逻辑到 data pipeline, 原脚本改 wrapper
         - 若 exploration/build*matrix*.py 仍含 raw_to_matrix / .data/raw / .data/matrix 实逻辑, standardize.py 拒绝
 Step 5: 复制代码:
-        - exploration/factor.py → v{N+1}/factor.py
-Step 6: 写 MANIFEST.json (当前结构; 不写 metrics.json / tags.yaml / tests)
-Step 7: 重建 factor/standard/catalog.yaml
-Step 8: 从 catalog 派生 data/pipeline/sources/factor_standard/registry.yaml
-Step 9: 调 factor_standard pipeline 落 cache 第三层:
+        - exploration/factor.py → v{N+1}/factor.py (确保类属性声明完整元信息)
+Step 6: scanner.scan_factors() 更新 StateIndex
+Step 7: 调 factor_standard pipeline 落 cache 第三层:
         - score.parquet
         - ic.parquet / groups.parquet
-        - meta.md / _registry.json
-Step 10: 校验 — verify_standard.py 跑契约检查 (详见 §8)
-Step 11: 更新 latest -> v{N+1} symlink
-Step 12: 输出标准化报告 + 路由旁路由 (experience / ops)
+        - meta.md
+Step 8: 校验 — verify_standard.py 跑契约检查 (详见 §8)
+Step 9: 更新 latest -> v{N+1} symlink
+Step 10: 输出标准化报告 + 路由旁路由 (experience / ops)
 ```
 
 ### §4.2 matrix_derived 路径 (简化分支)
@@ -284,13 +270,13 @@ Step 12: 输出标准化报告 + 路由旁路由 (experience / ops)
 
 ```
 Step 1: 用户提供因子简短意图 + 公式 + matrix 字段清单
-Step 2: agent 检 data/registry.yaml + field_registry, 确认 matrix 就绪
+Step 2: agent 检 StateIndex + MatrixCatalog, 确认 matrix 就绪
         缺 → 主 agent 调 source skill 拉 raw + matrix-build skill 转 matrix (大批量盘点可先委派 auto-data-ops 做 read-only 盘点确认缺哪层, 但执行由主 agent 完成)
 Step 3: agent 写 factor.py (BaseFactor 子类) + 简化 SPEC.md (5 节: 来源 / 公式 / 数据合约 / 输出 / 局限)
 Step 4: FactorDependencyGraph 校验 (cache_outputs 不冲突, 不引用自己)
 Step 5: 分配 v{N+1} 同 4.1
-Step 6: 写 MANIFEST.json (origin = matrix_derived)
-Step 7: 同 4.1 Step 6-11 (catalog → registry → cache → verify)
+Step 6: scanner.scan_factors() 更新 StateIndex (origin = matrix_derived)
+Step 7: 同 4.1 Step 6-10 (StateIndex → cache → verify)
 ```
 
 ### §4.3 双路径对比
@@ -301,58 +287,55 @@ Step 7: 同 4.1 Step 6-11 (catalog → registry → cache → verify)
 | SPEC 强度 | 完整 (含 §0-§7 + 锚点) | 简化 (5 节) |
 | 是否走 align | ✅ (有研报时) | ✗ |
 | 标准包路径 | `factor/standard/<cat>/<name>/v{N}/` (扁平, 不分子目录) | 同 |
-| origin 记录 | MANIFEST.origin = research_replication | MANIFEST.origin = matrix_derived |
+| origin 记录 | factor.py 类属性 origin = research_replication | factor.py 类属性 origin = matrix_derived |
 
-> **共用入库路径**: 双路径都进 `factor/standard/<cat>/<name>/v{N}/` (扁平 by category, 不再有 from_research/ from_matrix_derive/ 子目录). origin 仅作为 MANIFEST 字段, 不影响目录结构.
+> **共用入库路径**: 双路径都进 `factor/standard/<cat>/<name>/v{N}/` (扁平 by category, 不再有 from_research/ from_matrix_derive/ 子目录). origin 仅作为 factor.py 类属性, 不影响目录结构.
 
 ---
 
-## §6 注册与派生链 (★ catalog 唯一注册源)
+## §6 注册与状态管理 (★ StateIndex 统一索引)
 
-> **架构 (2026-05-13 定稿)**: MANIFEST.json 是 per-factor 事实源, catalog.yaml 是唯一注册源 (聚合), registry.yaml 从 catalog 派生管线配置. cache 第三层由管线自动维护.
+> **架构 (2026-05 定稿)**: factor.py 类属性是 per-factor 代码事实源, StateIndex (`.data/state_index.sqlite`) 是统一状态索引 (聚合身份+状态+产物位置). cache 第三层由管线自动维护.
 
-### §6.0 ★ 派生链
+### §6.0 ★ 状态链
 
 ```
-factor.py + MANIFEST.json (per-factor 事实源, 人写+tool写)
-  ↓ FactorRegistry.rebuild_catalog()   扫 MANIFEST + factor.py → 聚合
-catalog.yaml (唯一注册源, 身份+状态)
-  ↓ rebuild_pipeline_registry()        读 catalog + MANIFEST.matrix_inputs → 管线配置
-registry.yaml (管线投影, 派生)
-  ↓ FactorStandardPipeline             读 registry → 跑 FactorRunner → 落 cache
+factor.py 类属性 (per-factor 代码事实源)
+  ↓ quant_core.state_index.scanner.scan_factors()   扫 factor.py 类属性 → 聚合
+.data/state_index.sqlite (StateIndex 统一状态索引)
+  ↓ FactorStandardPipeline             读 StateIndex → 跑 FactorRunner → 落 cache
 .data/cache/factor/<style>/<factor_name>/     (自动维护)
 ```
 
-**registry.yaml 独有字段的派生规则**:
+**StateIndex 聚合的关键字段**:
 
-| 字段 | 派生来源 |
+| 字段 | 来源 |
 |---|---|
 | `indicators` | 固定: `[score, ic, groups]` |
-| `matrix_inputs` | MANIFEST.json 已有 → 直接取; 无 → introspect factor.py dependencies |
-| `cache_inputs` | MANIFEST.json `upstream_factor_codes` |
-| `schedule` | 默认 `0 21 * * *`; MANIFEST 可声明 override |
-| `incremental_ready` | 默认 `true`; MANIFEST 可声明 override |
-| `style` | MANIFEST.style; 无则用标准包一级目录 |
-| `model_artifacts` / `model_update_policy` | 模型类因子的 cache 权重资产与持续训练策略; 从 MANIFEST 原样投影 |
+| `matrix_inputs` | factor.py 类属性已有 → 直接取; 无 → introspect factor.py dependencies |
+| `cache_inputs` | factor.py 类属性 `upstream_factor_codes` |
+| `schedule` | 默认 `0 21 * * *`; 类属性可声明 override |
+| `incremental_ready` | 默认 `true`; 类属性可声明 override |
+| `style` | factor.py 类属性 style; 无则用标准包一级目录 |
+| `model_artifacts` / `model_update_policy` | 模型类因子的 cache 权重资产与持续训练策略; 由 standardize.py 写入 StateIndex |
 
-cache 目录不是 registry 字段, 由 `config/settings.yaml` 的 `paths.cache.factor` + `{style}/{factor_name}` 派生。
+cache 目录不是 StateIndex 字段, 由 `config/settings.yaml` 的 `paths.cache.factor` + `{style}/{factor_name}` 派生。
 
-**★ 触发时机** (rebuild 链何时跑):
+**★ 触发时机** (scanner 何时跑):
 
 | 触发场景 | 入口 | 动作 |
 |---|---|---|
-| standardize.py 入库最后一步 | 自动串联 | rebuild_catalog → rebuild_pipeline_registry → init_factor |
-| CLI 手动重建 | `python -m data.pipeline.sources.factor_standard.cli rebuild` | rebuild_catalog → rebuild_pipeline_registry |
-| FactorRegistry 修复 / 因子删除后 | `FactorRegistry().discover().rebuild_catalog()` + `rebuild_pipeline_registry()` | 同上 |
+| standardize.py 入库最后一步 | 自动串联 | `scanner.scan_factors()` → init_factor |
+| CLI 手动重建 | `python -m quant_core.state_index rebuild` | 全量扫描重建 |
+| 因子删除 / 修复后 | `scanner.scan_factors()` | 重新扫描 |
 
-两个派生文件均可随时重建, 丢了不怕 — 事实源是 factor.py + MANIFEST.json.
+StateIndex 可随时从文件系统重建, 丢了不怕 — 事实源是 factor.py 类属性.
 
 ### §6.1 关键接口 (供 agent 参考, 实际由 standardize.py 自动调)
 
 | 操作 | 入口 | 何时调 |
 |---|---|---|
-| 重建 catalog.yaml | `FactorRegistry.rebuild_catalog()` | standardize 内部 / CLI rebuild |
-| 派生 registry.yaml | `rebuild_pipeline_registry()` | catalog rebuild 后自动链式 |
+| 扫描更新 StateIndex | `scanner.scan_factors()` | standardize 内部 / CLI rebuild |
 | 初始化 cache (跑 FactorRunner) | `FactorStandardPipeline.init_factor` | standardize 内部 |
 | 增量更新 cache | `cli.py update {factor_code}` | 用户手动 (M3+ 自动) |
 | 规划模型权重更新 | `cli.py plan-model {factor_code}` | 复杂模型因子增量前 |
@@ -373,7 +356,6 @@ cache 目录不是 registry 字段, 由 `config/settings.yaml` 的 `paths.cache.
 ├── ic.parquet            # IC 时序 (默认 h=21d)
 ├── groups.parquet        # 分组净值 (默认 n_groups=10)
 ├── meta.md               # lineage (factor_code / dependencies / shape / coverage, CacheWriter ↔ 结果对象 联动落)
-├── _registry.json        # 标准化元数据 (factor_code / version / origin / 增量边界 / lineage 汇总)
 ├── artifacts/            # 模型类因子可选: checkpoints / plans / logs / status
 └── barra_exposure.json   # Barra 风格暴露矩阵 (classify_by_barra.py 落)
 ```
@@ -396,10 +378,10 @@ cache 目录不是 registry 字段, 由 `config/settings.yaml` 的 `paths.cache.
 
 ### §6.2.2 复杂模型因子的增量训练调度
 
-复杂模型因子 = score 依赖可增量训练的模型权重, 且训练可能需要非本地计算资源。此类因子必须在 MANIFEST 中声明 `model_update_policy`; 由 `quant_core.runtime.ModelUpdatePlanner` 决定下一步是直接推理还是先训练, pipeline 不允许静默冷启动训练。
+复杂模型因子 = score 依赖可增量训练的模型权重, 且训练可能需要非本地计算资源。此类因子必须在 StateIndex 中登记 `model_update_policy`; 由 `quant_core.runtime.ModelUpdatePlanner` 决定下一步是直接推理还是先训练, pipeline 不允许静默冷启动训练。
 
 标准语义:
-- `factor/standard/<style>/<factor>/vN/` 只放 `factor.py` / `MANIFEST.json` / 可选 `train.py` 这类脚本。
+- `factor/standard/<style>/<factor>/vN/` 只放 `factor.py` / 可选 `train.py` 这类脚本。
 - `.data/cache/factor/<style>/<factor>/artifacts/checkpoints/` 放权重、scaler、symbol universe、checkpoint registry。
 - `.data/cache/factor/<style>/<factor>/artifacts/plans/` 放 `model_update_plan_*.json`, 供 Featurize/gateway 消费。
 - `FactorStandardPipeline.update_factor()` 若发现缺年度权重, 返回 `requires_training` 并写 plan; 不直接训练、不产出 NaN score。
@@ -420,21 +402,21 @@ cache 目录不是 registry 字段, 由 `config/settings.yaml` 的 `paths.cache.
 
 **年度 checkpoint 围栏 (硬约束)**:
 - 研报复现 / self_built 的年度滚动模型默认必须 `inference_policy="exact_year"`: score 年份 Y 只能使用 year=Y 的 checkpoint；year=Y 的 checkpoint 内部可按报告语义使用 Y-1 作为验证期, 但文件命名仍以“服务/打分年份”记录。
-- `latest_available_until_retrain_start` 只允许用于明确支持“模型跨年沿用”的生产因子, 且 MANIFEST 必须显式写 `allow_year_alias: true` 并在 SPEC/README 说明依据。否则 `ModelUpdatePlanner` 会把 alias 转为缺失年份训练任务或 blocked, 不得继续 update。
+- `latest_available_until_retrain_start` 只允许用于明确支持”模型跨年沿用”的生产因子, 且 factor.py 类属性必须显式写 `allow_year_alias = True` 并在 SPEC/README 说明依据。否则 `ModelUpdatePlanner` 会把 alias 转为缺失年份训练任务或 blocked, 不得继续 update。
 - 每次 `cli.py plan-model {factor_code}` / `update {factor_code}` 后, agent 必须检查并汇报 `training_tasks`、`blocked_ranges`、`model_year_aliases`。`model_year_aliases` 非空不是普通 warning: 没有 `allow_year_alias: true` 时必须停止；即便允许, 也要在报告中说明 `score_year -> model_year` 的业务依据。
 - 不允许为了省 GPU 时间把缺失年份 checkpoint 静默映射到上一年; 如缺年, 正确动作是生成 plan、上云训练、回收 artifacts 后再推理。
-- 起始时间不套用普通因子的“近 10 年”默认值: cache 已存在时从 `_registry.json.last_date + 1` 增量补齐; cache 未初始化时从 matrix 可执行起点与最早完整 checkpoint `ready_from` 二者较晚者开始. 若模型训练资产更晚, 以模型可服务水位为准。
+- 起始时间不套用普通因子的”近 10 年”默认值: cache 已存在时从 StateIndex 记录的 `last_date + 1` 增量补齐; cache 未初始化时从 matrix 可执行起点与最早完整 checkpoint `ready_from` 二者较晚者开始. 若模型训练资产更晚, 以模型可服务水位为准。
 
 ### §6.3 定时跑批 (gateway 待补)
 
-> ⚠️ **当前状态**: gateway 调度功能尚未建好, 本节描述的是**目标态** — 标准化时仅在 registry.yaml 中注册 schedule 字段, 实际 cron 触发等 gateway 落地后启用.
+> ⚠️ **当前状态**: gateway 调度功能尚未建好, 本节描述的是**目标态** — 标准化时仅在 StateIndex 中注册 schedule 字段, 实际 cron 触发等 gateway 落地后启用.
 
 **目标态执行链路**:
 
 ```
 gateway cron (每日 21:00)
   ↓
-读 data/pipeline/sources/factor_standard/registry.yaml
+读 StateIndex (quant_core.state_index.query)
   ↓
 对每个 incremental_ready=true 的因子:
   1. 检 cache 已有边界 (score.parquet 最新日期)
@@ -447,7 +429,7 @@ gateway cron (每日 21:00)
 ```
 
 **当前态**:
-- standardize.py 已串联 build_catalog → rebuild_pipeline_registry → init_factor
+- standardize.py 已串联 `scanner.scan_factors()` → init_factor
 - cron 实际触发由 gateway 落地后接入 (待 web 模块就绪)
 
 ### §6.4 跨 skill 协同变更
@@ -455,7 +437,7 @@ gateway cron (每日 21:00)
 | skill | 变更 | 说明 |
 |-------|------|------|
 | **construct** | factor.py 模板含 `START_YEAR / END_YEAR / EVAL_START / EVAL_END` 环境变量 | 已有 (construct §3.2) |
-| **standard** | build_catalog + rebuild_pipeline_registry + incremental_ready 校验 | 本文档 |
+| **standard** | StateIndex scanner + incremental_ready 校验 | 本文档 |
 | **gateway** (M3+) | cron 触发 + 因子增量 + cache 累加 | 待补 |
 
 ---
@@ -496,12 +478,11 @@ gateway cron (每日 21:00)
 | 2 | `_check_multi_factor_classes()` | 扫 factor.py 内 Factor 类数量, 拆散验证 factor_code 全局唯一 |
 | 3 | `_copy_code()` | 复制 factor.py (多因子 AST 拆散为单类) |
 | 4 | `classify_by_barra.py` | Barra 风格分类 → 确定目标 `<style>/` 目录 |
-| 5 | `_gen_manifest()` | 写 MANIFEST.json (当前结构: matrix_inputs / audit_status / origin 等) |
-| 6 | `build_catalog.py` | 扫 MANIFEST → catalog.yaml |
-| 7 | `rebuild_pipeline_registry.py` | 从 catalog 派生 → registry.yaml (管线配置) |
-| 8 | `FactorStandardPipeline.init_factor` | 读 registry → 跑 FactorRunner → 落 cache |
-| 9 | `verify_standard.py` | §8 检查 |
-| 10 | `_emit_report()` | 输出标准化报告 + 路由旁路由 |
+| 5 | `_ensure_class_attrs()` | 确保 factor.py 类属性声明完整元信息 (matrix_inputs / audit_status / origin 等) |
+| 6 | `scanner.scan_factors()` | 扫描 factor.py 类属性 → 写入 StateIndex |
+| 7 | `FactorStandardPipeline.init_factor` | 读 StateIndex → 跑 FactorRunner → 落 cache |
+| 8 | `verify_standard.py` | §8 检查 |
+| 9 | `_emit_report()` | 输出标准化报告 + 路由旁路由 |
 
 ### §7.3 失败处理
 
@@ -519,37 +500,37 @@ gateway cron (每日 21:00)
 
 | # | 检查项 | PASS 标准 | FAIL 处理 |
 |---|--------|----------|---------|
-| 1 | 2 必需文件齐 | factor.py + MANIFEST.json | 拒绝标准化, 让 standardize.py 重跑 |
+| 1 | factor.py 存在 | factor.py 必须存在 | 拒绝标准化, 让 standardize.py 重跑 |
 | 2 | factor.py P11 合规 | import 通过 `quant_core.factor` / `quant_core.factor.base` 兼容入口 | grep 外部业务仓库字眼, 命中 raise |
-| 3 | MANIFEST 结构完整 | 必含 factor_code / origin / category / matrix_inputs / audit_status | jsonschema 校验 |
-| 4 | MANIFEST sha256 (可选) | 当前 MANIFEST 无 files 时跳过; 若声明 files 则校验 sha256 | 修正 MANIFEST |
-| 5 | model_artifacts (可选) | 若 MANIFEST 声明 torch_checkpoints, `.data/cache/factor/.../artifacts/checkpoints` 下 registry/seed/year 文件完整且路径全为 cache 相对路径 | 补齐/重建 checkpoints registry |
-| 6 | incremental_ready | BaseFactor 范式或老环境变量范式 | 修 factor.py |
-| 7 | FactorDependencyGraph | 无自环 / 循环 / 输出冲突 | 修依赖声明 |
-| 8 | cache 第三层 | `{paths.cache.factor}/{style}/{factor_name}/` 存在并含必备产物 | 跑 factor_standard pipeline |
-| 9 | catalog.yaml 编目 | catalog.yaml 含本因子 entry | rebuild 链重建 |
+| 3 | 类属性完整 | 必含 factor_code / origin / category / matrix_inputs / audit_status | 补全类属性 |
+| 4 | model_artifacts (可选) | 若类属性声明 torch_checkpoints, `.data/cache/factor/.../artifacts/checkpoints` 下 registry/seed/year 文件完整且路径全为 cache 相对路径 | 补齐/重建 checkpoints registry |
+| 5 | incremental_ready | BaseFactor 范式或老环境变量范式 | 修 factor.py |
+| 6 | FactorDependencyGraph | 无自环 / 循环 / 输出冲突 | 修依赖声明 |
+| 7 | cache 第三层 | `{paths.cache.factor}/{style}/{factor_name}/` 存在并含必备产物 | 跑 factor_standard pipeline |
+| 8 | StateIndex 编目 | StateIndex 含本因子 entry | `scanner.scan_factors()` 重建 |
 
-### §8.2 编目与派生 (catalog.yaml → registry.yaml)
+### §8.2 StateIndex 注册
 
-`standardize.py` 完成后自动执行 rebuild 链:
+`standardize.py` 完成后自动执行:
 
-1. `FactorRegistry.rebuild_catalog()` → 扫全部 MANIFEST.json + factor.py → 重写 `factor/standard/catalog.yaml`
-2. `rebuild_pipeline_registry(catalog_path)` → 读 catalog + MANIFEST.matrix_inputs → 重写 `data/pipeline/sources/factor_standard/registry.yaml`
+1. `scanner.scan_factors()` → 扫全部 factor.py 类属性 → 写入 `.data/state_index.sqlite`
 
-**catalog.yaml 是唯一注册源** — 聚合身份 + 审计状态:
+**StateIndex 是唯一状态索引** — 聚合身份 + 审计状态:
 
-```yaml
-factors:
-  - factor_code: "BP_MRQ"
-    name: "bp_mrq"
-    category: value
-    standard_path: "factor/standard/value/bp_mrq/"
-    origin: matrix_derived
-    user: "lty"
-    audit_status: pending
+```python
+query.get_entity("BP_MRQ") → {
+    factor_code: "BP_MRQ",
+    name: "bp_mrq",
+    category: "value",
+    standard_path: "factor/standard/value/bp_mrq/",
+    origin: "matrix_derived",
+    user: "lty",
+    audit_status: "pending",
+    ...
+}
 ```
 
-**registry.yaml 是管线投影** — 从 catalog 派生, 补充 schedule / indicators / matrix_inputs 等运维字段 (派生规则见 §6.0)。cache_dir 从 settings 派生, 不写入 registry。不手改 — rebuild 会覆盖。
+StateIndex 可随时从文件系统重建 (`python -m quant_core.state_index rebuild`), 丢了不怕。
 
 ---
 
@@ -665,7 +646,7 @@ D) 全部跳过
 - ❌ **多 Factor 类项目不拆散** (必须拆为多个 `<style>/<factor_code_lower>/` 独立目录)
 - ❌ **factor_code 与 matrix 名冲突** (FactorRegistry.assert_no_matrix_collision 校验)
 - ❌ **同 source 内 factor_code 重复** (FactorRegistry.discover 校验)
-- ❌ **standard 目录放 SPEC.md / tags.yaml / metrics.json / tests/** (元信息统一收编到 MANIFEST.json, 详细产物落 cache)
+- ❌ **standard 目录放 SPEC.md / tags.yaml / metrics.json / tests/** (实体属性与状态统一收编到 StateIndex, 详细产物落 cache)
 - ❌ **backtest 结果严重异常 + research_replication 路径强行标准化** (必须用户确认 audit_status: below_anchor_overridden)
 - ❌ **incremental_ready=false 因子无人工授权直接入管线** (会被 cron 反复跑空)
 - ❌ **跳过两条旁路由** (experience / ops 必须 AskUserQuestion 引导)
@@ -680,8 +661,7 @@ D) 全部跳过
 |------|------|----------------|----------|
 | 脚本 (本 skill) | [[agent/skills/factor/standard/scripts/standardize.py\|standardize.py]] | 标准化主入口 — 三来源执行 (§7) | 主入口 (CLI) |
 | 脚本 (本 skill) | [[agent/skills/factor/standard/scripts/verify_standard.py\|verify_standard.py]] | 8 项契约检查 (§8) | 独立 CLI + standardize 内部调 |
-| 脚本 (本 skill) | [[agent/skills/factor/standard/scripts/build_catalog.py\|build_catalog.py]] | 扫 MANIFEST 重建 catalog.yaml — 唯一注册源 (§8.2) | standardize 内部 / CLI rebuild |
-| 脚本 (本 skill) | [[agent/skills/factor/standard/scripts/rebuild_pipeline_registry.py\|rebuild_pipeline_registry.py]] | 从 catalog 派生 registry.yaml (§6.0) | build_catalog 后自动链式 / CLI rebuild |
+| Python API | `quant_core.state_index.scanner.scan_factors()` | 扫描 factor.py 类属性写入 StateIndex (§6 / §8.2) | standardize 内部 / CLI rebuild |
 | 脚本 (本 skill) | [[agent/skills/factor/standard/scripts/classify_by_barra.py\|classify_by_barra.py]] | Barra 风格分类 (§3.0) | standardize 内部 |
 | 脚本 (跨 skill) | [[agent/skills/factor/backtest/scripts/register_checkpoints.py\|register_checkpoints.py]] | 模型类因子权重清单 (§2.4 / §2.2) | CLI (回迁前) |
 | skill (上游) | [[agent/skills/factor/backtest/SKILL.md\|backtest]] | research_replication 路径 Phase A 产物 (§2.2) | — |
@@ -690,15 +670,13 @@ D) 全部跳过
 | skill (下游) | [[agent/skills/factor/experience/SKILL.md\|experience]] | 旁路由经验沉淀 (§11) | — |
 | skill (下游) | [[agent/skills/factor/ops/SKILL.md\|ops]] | 旁路由算子提取 (§11) | — |
 | Python API | `quant_core.factor.BaseFactor` / `Dependency` / `Mask` / `PostProcess` | standard factor.py 唯一允许的导入面 (§2.1 / §12) | — |
-| Python API | `quant_core.factor.FactorRegistry.rebuild_catalog()` | catalog.yaml 唯一注册源重建 (§6.0 / §8.2) | — |
+| Python API | `quant_core.state_index.query` | StateIndex 实体查询 (§6.0 / §8.2) | — |
 | Python API | `quant_core.factor.dependency_graph.FactorDependencyGraph` | 自环/循环/输出冲突校验 (§2.1) | — |
 | Python API | `quant_core.factor.ast_extractor` | 多因子 AST 拆散为单类 (§3.3 / §12) | — |
 | Python API | `FactorStandardPipeline.init_factor` / `update_factor` | cache 第三层落库 + 增量维护 (§6.1 / §6.3) | — |
-| 派生产物 | `factor/standard/<style>/<factor_code_lower>/v{N}/factor.py + MANIFEST.json` | 标准包 (§3.1) | — |
-| 派生产物 | `factor/standard/catalog.yaml` | 唯一注册源 (§6 / §8.2) | — |
-| 派生产物 | `data/pipeline/sources/factor_standard/registry.yaml` | 管线投影 (§6.0 / §8.2) | — |
-| 派生产物 | `.data/cache/factor/<style>/<factor_name>/` (score / ic / groups / meta.md / _registry.json / barra_exposure.json) | cache 第三层 (§6.2) | — |
-| 派生产物 | `factor/research/catalog.yaml` | research ↔ standard 反查 (§3.1) | — |
+| 派生产物 | `factor/standard/<style>/<factor_code_lower>/v{N}/factor.py` | 标准包 (§3.1) | — |
+| 派生产物 | `.data/state_index.sqlite` | StateIndex 统一状态索引 (§6 / §8.2) | — |
+| 派生产物 | `.data/cache/factor/<style>/<factor_name>/` (score / ic / groups / meta.md / barra_exposure.json) | cache 第三层 (§6.2) | — |
 | 派生产物 (matrix 回写) | `.data/matrix/<matrix_name>.md` 第 4 节 "使用限制" 两栏 | matrix 事实回写 (§10) | — |
 
-> 所有本 skill 脚本路径前缀: `agent/skills/factor/standard/scripts/`. 旧 `scripts/register_pipeline.py` 已被 `rebuild_pipeline_registry.py` 替代 — 不再单独注册, 改为从 catalog 整体派生.
+> 所有本 skill 脚本路径前缀: `agent/skills/factor/standard/scripts/`. 状态注册统一走 StateIndex (`scanner.scan_factors()`).

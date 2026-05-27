@@ -1,8 +1,8 @@
 """factor_standard 运维管线 — 基于 quant_core.factor.FactorRunner 的标准因子运维.
 
 ★ 责任范围 (与 standard skill 责任分离):
-    - standard skill (standardize.py): 复制 code/SPEC, 抽 metrics, 生成 tags/MANIFEST/tests, 注册 registry.yaml
-    - factor_standard pipeline (本模块): 读 registry → 跑 FactorRunner → 落 cache 第三层 (paths.cache.factor/{style}/{name}/)
+    - standard skill (standardize.py): 固化 factor.py / 模型资产, 注册 StateIndex
+    - factor_standard pipeline (本模块): 读 StateIndex → 跑 FactorRunner → 落 cache 第三层 (paths.cache.factor/{style}/{name}/)
 
 ★ 三个核心动作:
     - init_factor(factor_code): 首次落 cache (完整区间)
@@ -10,11 +10,11 @@
     - update_all(): 批量增量
 
 ★ 触发方式 (M2 当前态):
-    - standardize.py 完成注册 registry 后**自动**调 init_factor()
+    - standardize.py 完成注册 StateIndex 后**自动**调 init_factor()
     - 用户手动调 cli.py 跑 update_factor / update_all
 
 ★ 触发方式 (M3+ 目标态, gateway 落地后):
-    - gateway hook on registry.yaml 变化 → init_factor
+    - gateway hook on StateIndex 变化 → init_factor
     - gateway cron 每日 matrix 更新后 → update_all
 """
 
@@ -50,7 +50,6 @@ def _emit_progress(step_key: str, message: str = "", *, payload: dict | None = N
         pass
 
 _DIR = Path(__file__).resolve().parent
-_REGISTRY_PATH = _DIR / "registry.yaml"
 _PROJECT_ROOT = Path(__file__).resolve().parents[4]
 _STANDARD_ROOT = _PROJECT_ROOT / "factor" / "standard"
 
@@ -117,6 +116,18 @@ def _field_names_from_entry(entry: dict) -> set[str]:
     return fields
 
 
+def _json_dict(value: Any) -> dict:
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str) and value:
+        try:
+            parsed = json.loads(value)
+        except json.JSONDecodeError:
+            return {}
+        return parsed if isinstance(parsed, dict) else {}
+    return {}
+
+
 def _runner_price_fields_for_entry(entry: dict) -> dict[str, str]:
     """Choose FactorRunner price inputs from the standard factor's own data contract.
 
@@ -158,41 +169,87 @@ def _runner_price_fields_for_entry(entry: dict) -> dict[str, str]:
 class FactorStandardPipeline:
     """标准因子运维管线."""
 
-    def __init__(self, registry_path: Path | None = None, cache_root: Path | None = None):
-        self.registry_path = registry_path or _REGISTRY_PATH
+    def __init__(self, cache_root: Path | None = None):
         self.cache_root = cache_root or _FACTOR_CACHE_ROOT
         self.cache_root.mkdir(parents=True, exist_ok=True)
 
-    # ----- registry IO -----
+    # ----- registry IO (StateIndex) -----
 
     def _load_registry(self) -> dict:
-        if not self.registry_path.exists():
-            return {"factors": []}
-        return yaml.safe_load(self.registry_path.read_text(encoding="utf-8")) or {"factors": []}
+        """从 StateIndex 读取标准因子注册表."""
+        from quant_core.state_index import query
+        entities = query.list_entities("factor_standard", with_deps=True)
+        factors = []
+        for e in entities:
+            dependencies = e.get("dependencies", [])
+            matrix_inputs = [
+                {"field": d["dep_code"], "window": d.get("window")}
+                for d in dependencies
+                if d.get("dep_type") == "matrix"
+            ]
+            upstream_factor_codes = [
+                str(d["dep_code"]).upper()
+                for d in dependencies
+                if d.get("dep_type") == "factor"
+            ]
+            factors.append({
+                "factor_code": e["entity_code"],
+                "name": e["entity_code"].lower(),
+                "category": (e.get("category") or "").lower(),
+                "style": (e.get("category") or "").lower(),
+                "origin": e.get("origin", ""),
+                "standard_path": e.get("source_path", ""),
+                "user": e.get("author", ""),
+                "schedule": e.get("schedule", "0 21 * * *"),
+                "incremental_ready": e.get("incremental_ready", True),
+                "indicators": e.get("indicators", ["score", "ic", "groups"]),
+                "matrix_inputs": matrix_inputs,
+                "upstream_factor_codes": upstream_factor_codes,
+                "model_artifacts": _json_dict(e.get("model_artifacts")),
+                "model_update_policy": _json_dict(e.get("model_update_policy")),
+                "audit_status": e.get("audit_status"),
+                "validation_status": e.get("validation_status"),
+            })
+        return {"factors": factors}
 
     def _save_registry(self, reg: dict) -> None:
-        self.registry_path.write_text(
-            yaml.safe_dump(reg, allow_unicode=True, sort_keys=False),
-            encoding="utf-8",
-        )
+        pass
 
     def _find_entry(self, factor_code: str) -> dict | None:
-        reg = self._load_registry()
-        matches = [
-            entry
-            for entry in reg.get("factors", [])
-            if str(entry.get("factor_code") or "").upper() == str(factor_code).upper()
-        ]
-        if not matches:
+        from quant_core.state_index import query
+        entity = query.get_entity("factor_standard", factor_code.upper())
+        if entity is None:
             return None
-
-        def version_num(entry: dict) -> int:
-            raw = Path(str(entry.get("standard_path") or "")).name
-            if raw.startswith("v") and raw[1:].isdigit():
-                return int(raw[1:])
-            return -1
-
-        return max(matches, key=version_num)
+        dependencies = entity.get("dependencies", [])
+        matrix_inputs = [
+            {"field": d["dep_code"], "window": d.get("window")}
+            for d in dependencies
+            if d.get("dep_type") == "matrix"
+        ]
+        upstream_factor_codes = [
+            str(d["dep_code"]).upper()
+            for d in dependencies
+            if d.get("dep_type") == "factor"
+        ]
+        entry = {
+            "factor_code": entity["entity_code"],
+            "name": entity["entity_code"].lower(),
+            "category": (entity.get("category") or "").lower(),
+            "style": (entity.get("category") or "").lower(),
+            "origin": entity.get("origin", ""),
+            "standard_path": entity.get("source_path", ""),
+            "user": entity.get("author", ""),
+            "schedule": entity.get("schedule", "0 21 * * *"),
+            "incremental_ready": entity.get("incremental_ready", True),
+            "indicators": entity.get("indicators", ["score", "ic", "groups"]),
+            "matrix_inputs": matrix_inputs,
+            "upstream_factor_codes": upstream_factor_codes,
+            "model_artifacts": _json_dict(entity.get("model_artifacts")),
+            "model_update_policy": _json_dict(entity.get("model_update_policy")),
+            "audit_status": entity.get("audit_status"),
+            "validation_status": entity.get("validation_status"),
+        }
+        return entry
 
     def _cache_dir_for(self, entry: dict) -> Path:
         """约定派生 cache 目录: paths.cache.factor/{style}/{factor_code_lower}/."""
@@ -288,6 +345,99 @@ class FactorStandardPipeline:
             return None
         return max(starts).strftime("%Y-%m-%d")
 
+    @staticmethod
+    def _model_artifacts_have_version_gate(entry: dict) -> bool:
+        """Whether model artifacts declare metadata/version gates for cache validity."""
+        artifacts = entry.get("model_artifacts") or {}
+        policy = entry.get("model_update_policy") or {}
+        if artifacts.get("type") != "torch_checkpoints":
+            return False
+        return bool(
+            artifacts.get("required_checkpoint_version")
+            or artifacts.get("required_metadata_keys")
+            or policy.get("required_checkpoint_version")
+            or policy.get("required_metadata_keys")
+        )
+
+    @staticmethod
+    def _model_artifact_declared_start_for(entry: dict) -> str | None:
+        """Return the first declared serving year for a model factor.
+
+        This is intentionally based on the package contract (StateIndex model_artifacts years),
+        not on the existing checkpoint registry.  When checkpoint metadata
+        gates change, old registries may be invalid and must not define the
+        refresh boundary.
+        """
+        artifacts = entry.get("model_artifacts") or {}
+        if artifacts.get("type") != "torch_checkpoints":
+            return None
+        years: list[int] = []
+        for raw in artifacts.get("years") or []:
+            try:
+                years.append(int(raw))
+            except (TypeError, ValueError):
+                continue
+        if not years:
+            return None
+        return f"{min(years)}-01-01"
+
+    @staticmethod
+    def _plan_item_years(items: list[dict]) -> set[int]:
+        years: set[int] = set()
+        for item in items or []:
+            if not isinstance(item, dict):
+                continue
+            raw = item.get("year", item.get("score_year"))
+            try:
+                years.add(int(raw))
+            except (TypeError, ValueError):
+                continue
+        return years
+
+    def _stale_model_artifact_refresh_plan(
+        self,
+        entry: dict,
+        factor_cls: type,
+        *,
+        dependency_end: str,
+        last_date: str,
+    ) -> tuple[str, dict] | None:
+        """Plan a full model refresh when existing cache depends on stale artifacts.
+
+        Normal incremental updates start at `last_date + 1`.  That is wrong
+        when the standard package has raised its checkpoint metadata contract
+        (for example a new universe policy) because the already cached score
+        was produced by old weights.  In that case the model planner must look
+        from the declared first model year and, if any missing/invalid model
+        year overlaps the cached score period, block inference until those
+        checkpoints are retrained.
+        """
+        if not self._model_artifacts_have_version_gate(entry):
+            return None
+        declared_start = self._model_artifact_declared_start_for(entry)
+        if not declared_start or not dependency_end or not last_date:
+            return None
+
+        matrix_start, _ = self._resolve_matrix_time_range(factor_cls)
+        full_start = declared_start
+        if matrix_start:
+            full_start = max(pd.Timestamp(matrix_start), pd.Timestamp(declared_start)).strftime("%Y-%m-%d")
+
+        plan = self._plan_model_update_for(entry, full_start, dependency_end)
+        if not plan or plan.get("status") not in {"requires_training", "blocked"}:
+            return None
+
+        try:
+            cached_year = pd.Timestamp(last_date).year
+        except Exception:  # noqa: BLE001
+            return full_start, plan
+
+        training_years = self._plan_item_years(plan.get("training_tasks") or [])
+        blocked_years = self._plan_item_years(plan.get("blocked_ranges") or [])
+        if any(year <= cached_year for year in training_years | blocked_years):
+            return full_start, plan
+        return None
+
     def _plan_model_update_for(self, entry: dict, start: str, end: str) -> dict | None:
         """生成模型类因子的权重/训练调度计划."""
         if not start or not end:
@@ -307,7 +457,7 @@ class FactorStandardPipeline:
         """把模型调度计划落到 cache artifacts/plans, 供 Featurize/gateway 消费."""
         entry = self._find_entry(factor_code)
         if entry is None:
-            raise KeyError(f"factor_code={factor_code!r} 不在 registry.yaml")
+            raise KeyError(f"factor_code={factor_code!r} 不在 StateIndex")
         plans_dir = self._cache_dir_for(entry) / "artifacts" / "plans"
         plans_dir.mkdir(parents=True, exist_ok=True)
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -334,12 +484,12 @@ class FactorStandardPipeline:
     # ----- 跨因子 DAG 检测 -----
 
     def _build_graph(self):
-        """从 registry.yaml 的 cache_inputs/cache_outputs 字段构跨因子 DAG.
+        """从 StateIndex 的 cache_inputs/cache_outputs 字段构跨因子 DAG.
 
         ★ 2026-05-12: 接入 quant_core.factor.dependency_graph 防"因子 A 的 cache
         是因子 B 的 input, 跨因子环"; init_factor 前自动跑.
 
-        registry.yaml 中字段约定:
+        字段约定:
             cache_inputs:  [{user: str, factor_name: str, indicator: str}, ...]
             cache_outputs: 默认从 indicators 字段推 ({user, name, ind} for ind in indicators)
         """
@@ -679,15 +829,42 @@ class FactorStandardPipeline:
 
         return load_factor_classes(str(factor_py))
 
-    def plan_update(self, factor_code: str) -> FactorRunSpec:
+    def plan_update(self, factor_code: str, _seen: set[str] | None = None) -> FactorRunSpec:
         """根据 cache 边界和 matrix 水位生成增量调度计划."""
         entry = self._find_entry(factor_code)
         if entry is None:
             return FactorRunSpec(factor_code, "failed", "", "", reason="not_registered")
+        seen = set(_seen or set())
+        code_upper = str(entry.get("factor_code") or factor_code).upper()
+        if code_upper in seen:
+            return FactorRunSpec(factor_code, "failed", "", "", reason=f"upstream cycle detected at {code_upper}")
+        seen.add(code_upper)
+
+        upstream_blockers: list[str] = []
+        for upstream in entry.get("upstream_factor_codes") or []:
+            upstream_code = str(upstream).upper()
+            if upstream_code == code_upper:
+                continue
+            upstream_spec = self.plan_update(upstream_code, _seen=seen)
+            if upstream_spec.mode != "skip":
+                upstream_blockers.append(f"{upstream_code}:{upstream_spec.mode}")
+        if upstream_blockers:
+            return FactorRunSpec(
+                factor_code,
+                "blocked",
+                "",
+                "",
+                reason=f"上游因子需先更新或补训练: {sorted(upstream_blockers)}",
+            )
 
         cache_dir = self._cache_dir_for(entry)
-        registry_file = cache_dir / "_registry.json"
-        if not registry_file.exists():
+
+        # 从 StateIndex 读取运行状态
+        from quant_core.state_index import query as sq
+        si_entity = sq.get_entity("factor_standard", factor_code.upper())
+        si_last_date = si_entity.get("last_date") if si_entity else None
+
+        if not si_last_date:
             classes = self._load_standard_classes(entry)
             start, end = self._resolve_matrix_time_range(classes[0]) if classes else ("", "")
             model_start = self._model_artifact_start_for(entry)
@@ -710,12 +887,11 @@ class FactorStandardPipeline:
                 end,
                 force=False,
                 merge_cache=False,
-                reason="cache registry missing",
+                reason="cache not initialized",
                 model_plan=model_plan,
             )
 
-        cache_reg = json.loads(registry_file.read_text(encoding="utf-8"))
-        last_date = cache_reg.get("last_date")
+        last_date = si_last_date
         if not last_date:
             classes = self._load_standard_classes(entry)
             start, end = self._resolve_matrix_time_range(classes[0]) if classes else ("", "")
@@ -738,6 +914,26 @@ class FactorStandardPipeline:
         _, dependency_end = self._resolve_matrix_time_range(classes[0]) if classes else ("", "")
         if not dependency_end:
             dependency_end = date.today().strftime("%Y-%m-%d")
+        refresh_plan = (
+            self._stale_model_artifact_refresh_plan(
+                entry,
+                classes[0],
+                dependency_end=dependency_end,
+                last_date=str(last_date),
+            )
+            if classes
+            else None
+        )
+        if refresh_plan:
+            refresh_start, model_plan = refresh_plan
+            return FactorRunSpec(
+                factor_code,
+                str(model_plan.get("status")),
+                refresh_start,
+                dependency_end,
+                reason=f"model artifacts require full refresh ({model_plan.get('status')})",
+                model_plan=model_plan,
+            )
         start = (pd.Timestamp(last_date) + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
         if pd.Timestamp(start) > pd.Timestamp(dependency_end):
             return FactorRunSpec(
@@ -794,7 +990,7 @@ class FactorStandardPipeline:
         _emit_progress("init_factor:start", f"init_factor {factor_code}", payload={"factor_code": factor_code})
         entry = self._find_entry(factor_code)
         if entry is None:
-            return {"status": "failed", "error": f"factor_code={factor_code!r} 不在 registry.yaml"}
+            return {"status": "failed", "error": f"factor_code={factor_code!r} 不在 StateIndex"}
 
         # ★ 2026-05-12: 跨因子 DAG 检测 (防 A→B→A 环)
         try:
@@ -881,7 +1077,7 @@ class FactorStandardPipeline:
                                      for h in _DEFAULT_HORIZONS},
                 }
 
-        # 写 cache 顶层 _registry.json (cache 边界 + lineage)
+        # 记录运行结果到 StateIndex (cache 边界 + lineage)
         self._write_cache_registry(
             cache_dir,
             entry,
@@ -891,7 +1087,7 @@ class FactorStandardPipeline:
             mode="update" if merge else "init",
         )
         _emit_progress("init_factor:cache_registry_written",
-                       f"_registry.json 写入完成", payload={"cache_dir": str(cache_dir)})
+                       "StateIndex 运行记录写入完成", payload={"cache_dir": str(cache_dir)})
         return {"status": "done", "cache_dir": str(cache_dir), "factors": all_results}
 
     def update_factor(self, factor_code: str) -> dict:
@@ -900,14 +1096,16 @@ class FactorStandardPipeline:
         if spec.mode == "skip":
             return {"status": "skipped", "reason": spec.reason, "run_spec": spec.__dict__}
         if spec.mode in {"requires_training", "blocked"}:
-            plan_path = self.write_model_update_plan(factor_code, spec.model_plan or {})
-            return {
+            result = {
                 "status": spec.mode,
                 "reason": spec.reason,
                 "run_spec": spec.__dict__,
-                "model_plan_path": str(plan_path),
                 "model_plan": spec.model_plan,
             }
+            if spec.model_plan:
+                plan_path = self.write_model_update_plan(factor_code, spec.model_plan)
+                result["model_plan_path"] = str(plan_path)
+            return result
         if spec.mode == "init":
             logger.warning(f"[update_factor] {factor_code} 未初始化, 走 init_factor")
             return self.init_factor(factor_code, start=spec.start, end=spec.end, model_plan=spec.model_plan)
@@ -927,14 +1125,15 @@ class FactorStandardPipeline:
         return result
 
     def repair_cache_registry(self, factor_code: str, *, force: bool = False) -> dict:
-        """用已有 score.parquet 轻量补齐 _registry.json, 不重算因子."""
+        """用已有 score.parquet 轻量补齐 StateIndex 运行记录, 不重算因子."""
         entry = self._find_entry(factor_code)
         if entry is None:
             return {"status": "failed", "error": f"factor_code={factor_code!r} 不在 registry"}
         cache_dir = self._cache_dir_for(entry)
-        registry_file = cache_dir / "_registry.json"
-        if registry_file.exists() and not force:
-            return {"status": "skipped", "reason": "_registry.json exists", "cache_dir": str(cache_dir)}
+        from quant_core.state_index import query as sq
+        si_entity = sq.get_entity("factor_standard", factor_code.upper())
+        if si_entity and si_entity.get("last_date") and not force:
+            return {"status": "skipped", "reason": "StateIndex already has run data", "cache_dir": str(cache_dir)}
         summaries = self._summarize_existing_score_files(cache_dir)
         if not summaries:
             return {"status": "failed", "error": f"cache 中没有可修复的 score.parquet: {cache_dir}"}
@@ -954,7 +1153,6 @@ class FactorStandardPipeline:
         return {
             "status": "done",
             "cache_dir": str(cache_dir),
-            "repaired": str(registry_file),
             "factors": summaries,
         }
 
@@ -997,7 +1195,7 @@ class FactorStandardPipeline:
                     continue
                 try:
                     results[code] = self.update_factor(code)
-                    if results[code].get("status") == "failed":
+                    if results[code].get("status") in {"failed", "requires_training", "blocked"}:
                         blocked_or_failed.add(code)
                 except Exception as e:
                     results[code] = {"status": "failed", "error": str(e)}
@@ -1324,14 +1522,9 @@ cache 第三层由 `data/pipeline/sources/factor_standard/pipeline.py` 维护.
 
     def _write_cache_registry(self, cache_dir: Path, entry: dict, all_results: dict,
                               start: str | None, end: str | None, *, mode: str) -> None:
-        """落 cache 顶层 _registry.json — cache 边界 + lineage."""
-        registry_path = cache_dir / "_registry.json"
-        previous = {}
-        if registry_path.exists():
-            try:
-                previous = json.loads(registry_path.read_text(encoding="utf-8"))
-            except Exception:
-                previous = {}
+        """记录运行结果到 StateIndex."""
+        factor_code = str(entry.get("factor_code") or "")
+
         # 取最新 last_date (跨所有 Factor 类)
         last_dates = []
         for sub in (cache_dir, *cache_dir.iterdir()):
@@ -1344,25 +1537,19 @@ cache 第三层由 `data/pipeline/sources/factor_standard/pipeline.py` 维护.
                     last_dates.append(str(df.index[-1]))
         last_date = max(last_dates) if last_dates else None
 
-        reg = {
-            "factor_code": entry.get("factor_code"),
-            "name": entry.get("name"),
-            "standard_path": entry.get("standard_path"),
-            "user": entry.get("user"),
-            "origin": entry.get("origin"),
-            "category": entry.get("category"),
-            "style": entry.get("style"),
-            "init_start": previous.get("init_start") or start,
-            "init_end": previous.get("init_end") or end,
-            "last_run_mode": mode,
-            "last_run_start": start,
-            "last_run_end": end,
-            "last_date": last_date,
-            "factors_results": all_results,
-            "run_count": int(previous.get("run_count") or 0) + 1,
-            "updated_at": datetime.now().isoformat(),
-        }
-        registry_path.write_text(
-            json.dumps(reg, ensure_ascii=False, indent=2, default=_safe_json),
-            encoding="utf-8",
+        from quant_core.state_index import actions as si_actions
+        si_actions.record_pipeline_run(
+            "factor_standard", factor_code,
+            run_mode=mode,
+            start_date=start or "",
+            end_date=last_date or end or "",
+            status="success",
+            detail={"factors_results": all_results} if all_results else None,
         )
+
+        # 触发 cache 扫描更新缓存快照
+        try:
+            from quant_core.state_index.scanner import scan_cache
+            scan_cache()
+        except Exception:
+            pass

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""把标准化策略注册到 data/pipeline/sources/strategy_standard/registry.yaml (SKILL §6.1).
+"""把标准化策略注册到 StateIndex (SKILL §6.1).
 
 调用方: standardize.py 内部 Step 10.
 
@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from datetime import date
 from pathlib import Path
@@ -21,18 +22,6 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[5]
-REGISTRY_PATH = ROOT / "data" / "pipeline" / "sources" / "strategy_standard" / "registry.yaml"
-
-
-def load_registry() -> dict:
-    if not REGISTRY_PATH.exists():
-        return {"strategies": []}
-    return yaml.safe_load(REGISTRY_PATH.read_text(encoding="utf-8")) or {"strategies": []}
-
-
-def save_registry(reg: dict) -> None:
-    REGISTRY_PATH.parent.mkdir(parents=True, exist_ok=True)
-    REGISTRY_PATH.write_text(yaml.safe_dump(reg, allow_unicode=True, sort_keys=False), encoding="utf-8")
 
 
 def check_incremental_ready(strategy_py_path: Path) -> bool:
@@ -66,19 +55,24 @@ def parse_cache_inputs(strategy_py_path: Path) -> list[dict]:
             for m in pattern.finditer(text)]
 
 
+def _parse_strategy_code_from_py(strategy_py: Path) -> str | None:
+    """从 strategy.py AST 提取 Strategy.strategy_code 属性值."""
+    text = strategy_py.read_text(encoding="utf-8")
+    m = re.search(r"strategy_code\s*=\s*[\"']([^\"']+)[\"']", text)
+    return m.group(1) if m else None
+
+
 def register(standard_path: Path, user: str, schedule: str = "30 21 * * *", *, dry_run: bool = False) -> dict:
     strategy_py = standard_path / "strategy.py"
     tags_path = standard_path / "tags.yaml"
-    manifest_path = standard_path / "MANIFEST.json"
-    if not all(p.exists() for p in (strategy_py, tags_path, manifest_path)):
-        raise FileNotFoundError(f"标准包不完整 (缺 strategy.py / tags.yaml / MANIFEST.json): {standard_path}")
+    if not all(p.exists() for p in (strategy_py, tags_path)):
+        raise FileNotFoundError(f"标准包不完整 (缺 strategy.py / tags.yaml): {standard_path}")
 
     tags = yaml.safe_load(tags_path.read_text(encoding="utf-8"))
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 
-    strategy_code = manifest.get("strategy_code") or tags.get("strategy_code")
+    strategy_code = tags.get("strategy_code") or _parse_strategy_code_from_py(strategy_py)
     if not strategy_code:
-        raise ValueError("无法从 MANIFEST / tags 确定 strategy_code")
+        raise ValueError("无法从 tags.yaml / strategy.py 确定 strategy_code")
 
     matrix_inputs = parse_matrix_inputs(strategy_py)
     cache_inputs = parse_cache_inputs(strategy_py)
@@ -107,11 +101,8 @@ def register(standard_path: Path, user: str, schedule: str = "30 21 * * *", *, d
     if dry_run:
         return entry
 
-    reg = load_registry()
-    strategies = reg.setdefault("strategies", [])
-    strategies[:] = [s for s in strategies if s.get("strategy_code") != strategy_code]
-    strategies.append(entry)
-    save_registry(reg)
+    from quant_core.state_index.scanner import scan_strategy_standard
+    scan_strategy_standard()
     return entry
 
 
@@ -130,15 +121,9 @@ def main() -> int:
     if args.dry_run:
         print(json.dumps(entry, ensure_ascii=False, indent=2))
     else:
-        print(f"✅ 已注册 {entry['strategy_code']} → {REGISTRY_PATH}")
+        print(f"✅ 已注册 {entry['strategy_code']} → StateIndex")
         if not entry["incremental_ready"]:
             print("⚠️  incremental_ready=false (strategy.py 未参数化时间), schedule 字段已跳过")
-        try:
-            from quant_core.strategy.registry import StrategyRegistry
-            catalog_path = StrategyRegistry().rebuild_catalog()
-            print(f"✅ catalog.yaml 已同步 → {catalog_path}")
-        except Exception as exc:
-            print(f"⚠️  catalog 同步失败 (不影响注册): {exc}", file=sys.stderr)
     return 0
 
 

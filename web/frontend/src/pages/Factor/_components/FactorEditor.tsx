@@ -6,7 +6,7 @@
  *  - 右: 基础信息表单 (factor_code/factor_name/category/origin/author/description)
  *
  * 两侧任一保存都会触发后端同步:
- *  factor.py (class Factor 属性) ↔ MANIFEST.json ↔ catalog.yaml ↔ registry.yaml ↔ cache _registry.json
+ *  factor.py (class Factor 属性) ↔ StateIndex SQLite (统一状态事实源)
  *
  * 安全机制:
  *  - factor_code 改名 → 后端先做跨 source 唯一性预检 (FactorRegistry); 同时弹窗确认
@@ -115,11 +115,8 @@ interface SyncReport {
   meta?: FactorMeta;
   moved?: boolean;
   factor_py?: { path: string; changed: boolean; missing_attrs: string[] };
-  manifest?: { path: string; updated: boolean };
-  catalog?: { path: string; updated: boolean };
-  registry?: { path?: string | null; updated: boolean };
-  cache_registry?: { path?: string | null; updated: boolean };
   relocation?: { moved: boolean; from?: string; to?: string; cache_moved?: boolean };
+  state_index?: { scanned: boolean };
 }
 
 type MetaResponse = (SyncReport & { meta: FactorMeta }) | NeedsConfirmation;
@@ -548,7 +545,7 @@ const FactorEditor: React.FC<Props> = ({ factor }) => {
             </div>
           </div>
           <Text type="secondary" style={{ fontSize: 11 }}>
-            同步 factor.py · MANIFEST · catalog · registry · cache
+            同步 factor.py · StateIndex
           </Text>
         </div>
 

@@ -23,20 +23,6 @@ def _write_factor(path: Path, *, code: str, version: str) -> None:
     )
 
 
-def _write_manifest(path: Path, *, code: str, version: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        (
-            "{\n"
-            f"  \"factor_code\": \"{code}\",\n"
-            f"  \"version\": \"{version}\",\n"
-            "  \"style\": \"other\",\n"
-            "  \"origin\": \"self_built\"\n"
-            "}\n"
-        ),
-        encoding="utf-8",
-    )
-
 
 def test_registry_defaults_to_latest_standard_and_shadows_research(tmp_path: Path) -> None:
     standard = tmp_path / "factor" / "standard"
@@ -45,7 +31,6 @@ def test_registry_defaults_to_latest_standard_and_shadows_research(tmp_path: Pat
 
     for version in ("v1", "v2"):
         _write_factor(package / version / "factor.py", code="RNN_TEST", version=version)
-        _write_manifest(package / version / "MANIFEST.json", code="RNN_TEST", version=version)
     (package / "latest").symlink_to("v2")
 
     _write_factor(
@@ -70,7 +55,6 @@ def test_registry_can_include_inactive_versions_and_shadowed_research(tmp_path: 
 
     for version in ("v1", "v2"):
         _write_factor(package / version / "factor.py", code="RNN_TEST", version=version)
-        _write_manifest(package / version / "MANIFEST.json", code="RNN_TEST", version=version)
     (package / "latest").symlink_to("v2")
 
     _write_factor(

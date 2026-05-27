@@ -66,7 +66,7 @@ skip-allowed: true
 
 ### §1.1 前置条件
 
-- `strategy/research/{user}/{category}/{name}/SPEC.md` 存在, 且 `strategy/research/catalog.yaml` 可发现对应条目
+- `strategy/research/{user}/{category}/{name}/SPEC.md` 存在, 且 StateIndex 可发现对应条目
 - SPEC 已通过 [[agent/skills/strategy/spec/scripts/validate_spec.py|validate_spec.py]] (9 类) + [[agent/skills/strategy/spec/scripts/post_spec_check.py|post_spec_check.py]] (10 类) 校验 — 见 spec SKILL §1.5
 
 ### §1.2 配套工具

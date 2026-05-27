@@ -40,7 +40,7 @@
 | ③ | 策略 **(beta)** | `strategy/research/<user>/<cat>/<name>/` 或 `strategy/standard/<cat>/<name>/v{N}/` | 策略 SPEC + construct + 回测 + align / 标准化打包 |
 | ④ | Agent | `agent/plugins/{common,private}/` + `agent/skills/<domain>/<skill>/` | 维护 plugin 分层 / skill 源码 / SKILL.md / 脚本模板 |
 | ⑤ | Web | `web/{backend,frontend}/` | API 路由 / 前端组件 / 主题 |
-| ⑥ | quant_core | `quant_core/{factor,data,strategy,scorer,optimizer,attribution,runtime,spec,version}/` | 横向收束工具改进 (P1 计算落点) |
+| ⑥ | quant_core | `quant_core/{factor,data,strategy,scorer,optimizer,attribution,runtime,spec,version,state_index}/` | 横向收束工具改进 (P1 计算落点) + StateIndex 统一状态管理 (P12) |
 | ⑦ | logs | `logs/` (gitignore) | 长跑任务运行态 (run progress + claude session log + dispatch 元数据) + 离线审计 HTML — **非持久化**, 仅本地排障; 任何代码不应假定旧 run 一直存在, 不入版本, 不走 OSS 同步. 落点统一在 `logs/runs/<run_id>{.json,__dispatch.json,__session.log}` |
 
 > **beta 试验产品** (★ 接口未稳定 / 可能变更 / **不承诺向回兼容**):
@@ -104,7 +104,7 @@
 | "把这个因子加进库 / 标准化" | `auto-factor-replicate` → `factor-standard` (research → standard, 必经 backtest 无 SUSPECT + align hard gate) |
 | "复现某篇论文/研报" | `auto-factor-replicate` → spec → construct → backtest → align → experience; `auto-strategy-replicate` → spec → construct → backtest → align → experience |
 | "回测一个策略" | `auto-strategy-replicate` plugin → `strategy / construct / backtest / align / standard / experience` (主线 4 步 + align 条件 + experience 旁路) |
-| "我要搭一套新的因子/策略研究流程 / 新 auto-factor-* plugin" | `auto-scaffold:plugin-build` → `plugin-contract-audit` → `workflow-audit` → 接入 `factor|strategy/research/catalog.yaml` |
+| "我要搭一套新的因子/策略研究流程 / 新 auto-factor-* plugin" | `auto-scaffold:plugin-build` → `plugin-contract-audit` → `workflow-audit` → 接入 StateIndex 实体注册 |
 | "审计 / 跑脚手架" | `auto-scaffold` |
 | "管文献 / 找参考" | `auto-literature` |
 | "上云跑 GPU" | `auto-compute` (featurize) |
@@ -117,7 +117,7 @@ plugin 按物理目录分层: `agent/plugins/common/` 放公共平台能力, `ag
 
 - **common plugin**: 提供公共 AI 能力, 例如数据运维、脚手架治理、文献池、Web、云计算
 - **private plugin**: 提供一套研究范式, 例如 `auto-factor-replicate`; 研究过程可开放, 但最终必须落 standard 产物
-- **private 约束**: 输入只能是 `.data/matrix` / `.data/cache` / standard 产物; 输出必须包含 `factor.standard` / `strategy.standard` / `model.standard`; 必须有 `standard` skill; 每个 research 项目必须在 `manifest.json#pipeline_method` 写明 `plugin / method / workflow_kind / entry_command`, 并由 research `catalog.yaml` 聚合; plugin 只能单向依赖 `quant_core`
+- **private 约束**: 输入只能是 `.data/matrix` / `.data/cache` / standard 产物; 输出必须包含 `factor.standard` / `strategy.standard` / `model.standard`; 必须有 `standard` skill; 每个 research 项目必须在 `manifest.json#pipeline_method` 写明 `plugin / method / workflow_kind / entry_command`, 并由 StateIndex 聚合; plugin 只能单向依赖 `quant_core`
 
 ### 个性化研究方法接入模型
 
@@ -142,7 +142,7 @@ research 项目必须显式声明流水线方法:
 - factor: `factor/research/<author>/<factor_name>/manifest.json#pipeline_method`
 - strategy: `strategy/research/<author>/<cat>/<strategy_name>/manifest.json#pipeline_method`
 - 必填语义: `plugin` 表示由哪个 private plugin 驱动; `method` 表示插件内哪套方法; `workflow_kind` 表示复现 / 自研 / 变体等工作流; `entry_command` 表示用户入口; `skills` 表示关键步骤
-- `factor|strategy/research/catalog.yaml` 是由 manifest 扫描出的派生索引, **禁止手改**, 出错时通过对应 plugin 的 rebuild/evolve 脚本重建
+- research 项目状态由 StateIndex 聚合 (`scanner.scan_research()`), 出错时 `python -m quant_core.state_index rebuild` 重建
 
 ### 多人多方案治理
 
@@ -152,7 +152,7 @@ research 项目必须显式声明流水线方法:
 - **方法隔离**: 同一研究主题可以有多个 `pipeline_method.plugin/method`, 例如 `auto-factor-replicate` 与未来 `auto-factor-*` 并存
 - **成熟度隔离**: research 是探索事实源, 可以失败和分叉; standard 是审计后的稳定产物, 必须 standalone、版本不可变
 - **复用边界**: 跨研究员、跨策略、跨 Web 的复用只引用 standard 包、matrix 或 cache, 不引用他人的 research 内部细节
-- **治理入口**: `auto-scaffold:audit` 查目录 / manifest / catalog 一致性; `plugin-contract-audit` 查 private plugin 契约; `workflow-audit` 查研究流程语义
+- **治理入口**: `auto-scaffold:audit` 查目录 / manifest / StateIndex 一致性; `plugin-contract-audit` 查 private plugin 契约; `workflow-audit` 查研究流程语义
 - **Web 映射**: factor / strategy 的研究页按 plugin / author / method / artifact 组织监控; 深度代码执行仍走终端 plugin command + skill
 
 ### 三步飞轮自检
@@ -171,7 +171,7 @@ research 项目必须显式声明流水线方法:
 
 **P1 — Agent / Runner 严格分离**: LLM 只判断和路由, deterministic 计算 (因子值/IC/优化/归因/打包) 由 `quant_core` runner 执行。
 
-**P2 — 文件 = 事实源, 索引 = 派生**: `.data/raw/ matrix/ cache/ experience/` 是唯一事实源 (无 archive); `catalog.md` / `pool.yaml` / `lineage_index.yaml` 是扫描派生, 出错重建, 不手改。
+**P2 — 两个事实源**: 代码文件 (factor.py / strategy.py) = "怎么算" (代码事实源); `.data/state_index.sqlite` = "有什么、状态如何、产物在哪" (状态事实源, 由 `quant_core.state_index.scanner` 扫描代码/产物写入, 出错可从文件系统重建)。`.data/raw/ matrix/ cache/ experience/` 是数据事实源。读取实体状态统一走 `quant_core.state_index.query`。
 
 **P3 — 数据使用三规范**:
 - raw 不可直接消费 (任何场景包括因子/策略/web)
@@ -193,6 +193,14 @@ research 项目必须显式声明流水线方法:
 **P10 — 数据由 agent 驱动, 人监督**: agent 完成接入/转换/缓存, 人监督质量与边界 case。
 
 **P11 — 项目独立性 (零外部仓库依赖)**: AQH 是独立项目, 运行时**零依赖外部仓库**。
+
+**P12 — StateIndex 统一状态管理**: 实体状态的唯一读写入口是 `quant_core/state_index/` (SQLite at `.data/state_index.sqlite`, WAL mode, gitignored, 可重建)。
+- **读取**: 统一用 `query.list_entities()` / `query.get_entity()` 获取实体列表或状态
+- **写入**: 不直接改 SQLite, 状态变更走 `scanner.scan_*()` (从文件系统扫描) 或 `actions.*()` (程序化操作)
+- **漂移检测**: `drift.detect_all()` 比对 SQLite 与文件系统, 发现代码/产物变更自动记录 drift_event
+- **CLI**: `python -m quant_core.state_index {list,search,drift,rebuild,summary}`
+- **Web**: `/api/state/summary` + `/api/state/entities` + `/api/state/types` + `/api/state/drift`
+- **钩子**: on_write.py (Write/Edit) + on_bash_entity_check.py (Bash) 自动提醒实体文件变更
 
 绝对禁止:
 - ❌ 任何 Python `import` / `from` 引用项目根目录之外的业务模块
@@ -279,7 +287,7 @@ research 项目必须显式声明流水线方法:
 - 慎重添加新方法 (先检查是否已有功能相近的方法)
 - 删除不用的代码 (重构后立即清理, 不留注释残留)
 - 施工遵循 plan (有活跃 plan 时, 变更必须对应 plan 中的任务)
-- standard 包入库前必须按各模块当前结构审计完整性: factor standard 为 `factor.py + MANIFEST.json`; strategy standard 仍按 strategy skill 契约检查 `strategy.py + SPEC.md + tags.yaml + metrics.json + MANIFEST.json`
+- standard 包入库前必须按各模块当前结构审计完整性: factor standard 为 `factor.py` (类属性 + StateIndex); strategy standard 仍按 strategy skill 契约检查 `strategy.py + SPEC.md + tags.yaml + metrics.json`
 
 ### Skill / Plugin 工程纪律
 

@@ -6,8 +6,7 @@
 
 ```
 factor/standard/{{STYLE}}/{{FACTOR_CODE_LOWER}}/v{{VERSION}}/
-├── factor.py
-└── MANIFEST.json
+└── factor.py
 ```
 
 ## 前置条件检查
@@ -26,23 +25,21 @@ factor/standard/{{STYLE}}/{{FACTOR_CODE_LOWER}}/v{{VERSION}}/
 | 拆散后独立包数 | {{STANDARD_PACKAGE_COUNT}} |
 | 共享 imports 保留 | {{SHARED_IMPORTS}} |
 
-## verify_standard 8 项检查
+## verify_standard 检查
 
 | # | 检查项 | 状态 |
 |---|--------|------|
-| 1 | 必需文件 (factor.py + MANIFEST.json) | {{V1}} |
+| 1 | 必需文件 (factor.py) | {{V1}} |
 | 2 | P11 合规 (无外部仓库依赖) | {{V2}} |
-| 3 | MANIFEST schema 完整性 | {{V3}} |
-| 4 | sha256 校验 | {{V4}} |
-| 5 | incremental_ready | {{V5}} |
-| 6 | DepGraph 无循环 | {{V6}} |
-| 7 | cache 产物就绪 | {{V7}} |
-| 8 | catalog.yaml 已更新 | {{V8}} |
+| 3 | 实体元数据完整性 | {{V3}} |
+| 4 | incremental_ready | {{V4}} |
+| 5 | DepGraph 无循环 | {{V5}} |
+| 6 | cache 产物就绪 | {{V6}} |
+| 7 | StateIndex 已更新 | {{V7}} |
 
 ## 派生链更新
 
-- [ ] catalog.yaml 已重建
-- [ ] registry.yaml 已重建
+- [ ] StateIndex 已扫描更新
 - [ ] cache 第三层已初始化
 
 ## Barra 风格分类

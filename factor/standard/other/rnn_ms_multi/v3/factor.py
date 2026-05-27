@@ -28,7 +28,7 @@ import torch
 
 from torch import nn
 
-from quant_core.factor import BaseFactor, Dependency
+from quant_core.factor import BaseFactor, Dependency, MODEL_UNIVERSE_FIELD
 
 SEQ_LEN = 30
 
@@ -108,7 +108,7 @@ STATUS_FILE = Path(os.environ.get('AQH_RNN_STATUS_FILE', str(RUNTIME_DIR / 'rnn_
 
 METRICS_FILE = Path(os.environ.get('AQH_RNN_METRICS_FILE', str(RUNTIME_DIR / 'rnn_train_metrics.jsonl')))
 
-CHECKPOINT_VERSION = 1
+CHECKPOINT_VERSION = 3
 
 _CACHE_ARTIFACT_DIR = _standard_cache_artifact_dir()
 
@@ -134,11 +134,25 @@ MARKET_CAP = 'ricequant_cn_eq_stock_valuation_1d_market_cap'
 
 INDUSTRY = 'gild_cn_eq_stock_industry_zx1_firstindustrycode'
 
+ST_FLAG = 'ricequant_cn_cs_st'
+
+SUSPENDED = 'ricequant_cn_eq_stock_quote_1d_suspended'
+
+LISTED_DATE = 'ricequant_cn_cs_basicinfo_listed_date'
+
+MIN_LISTED_DAYS = int(os.environ.get('AQH_RNN_MIN_LISTED_DAYS', '60'))
+
+ELIGIBILITY_POLICY = {'close_adj_available': True, 'exclude_st': ST_FLAG, 'exclude_suspended': SUSPENDED, 'listed_date': LISTED_DATE, 'min_listed_days': MIN_LISTED_DAYS}
+
+MODEL_UNIVERSE_CODE = os.environ.get('AQH_RNN_UNIVERSE', 'csi_all')
+
+UNIVERSE_POLICY = {'universe': MODEL_UNIVERSE_CODE, 'source': 'gild_cn_eq_index_members', 'resolver': 'quant_core.data.Universe interval view', 'interval_rule': 'indate <= T and (outdate is null or outdate > T)', 'no_stock_embedding': True, 'dense_matrix': False}
+
 MS_FEATURES = ('ret_mean', 'ret_std', 'ret_skew', 'ret_kurt', 'intraday_ret', 'overnight_ret', 'high_low_range', 'upper_shadow', 'lower_shadow', 'body_pct', 'volume_mean', 'volume_std', 'volume_morning_pct', 'volume_close_pct', 'vwap_close_ratio', 'corr_ret_vol', 'corr_ret_dvol', 'up_vol_ratio', 'extreme_ret_sum', 'jump_count', 'sdvhhi', 'sdvvol')
 
 MS_FIELDS = tuple((f'manual_cn_eq_stock_ms_1d_{name}' for name in MS_FEATURES))
 
-MS_DEPS = (Dependency('manual_cn_eq_stock_ms_1d_ret_mean', window=HISTORY_WINDOW), Dependency('manual_cn_eq_stock_ms_1d_ret_std', window=HISTORY_WINDOW), Dependency('manual_cn_eq_stock_ms_1d_ret_skew', window=HISTORY_WINDOW), Dependency('manual_cn_eq_stock_ms_1d_ret_kurt', window=HISTORY_WINDOW), Dependency('manual_cn_eq_stock_ms_1d_intraday_ret', window=HISTORY_WINDOW), Dependency('manual_cn_eq_stock_ms_1d_overnight_ret', window=HISTORY_WINDOW), Dependency('manual_cn_eq_stock_ms_1d_high_low_range', window=HISTORY_WINDOW), Dependency('manual_cn_eq_stock_ms_1d_upper_shadow', window=HISTORY_WINDOW), Dependency('manual_cn_eq_stock_ms_1d_lower_shadow', window=HISTORY_WINDOW), Dependency('manual_cn_eq_stock_ms_1d_body_pct', window=HISTORY_WINDOW), Dependency('manual_cn_eq_stock_ms_1d_volume_mean', window=HISTORY_WINDOW), Dependency('manual_cn_eq_stock_ms_1d_volume_std', window=HISTORY_WINDOW), Dependency('manual_cn_eq_stock_ms_1d_volume_morning_pct', window=HISTORY_WINDOW), Dependency('manual_cn_eq_stock_ms_1d_volume_close_pct', window=HISTORY_WINDOW), Dependency('manual_cn_eq_stock_ms_1d_vwap_close_ratio', window=HISTORY_WINDOW), Dependency('manual_cn_eq_stock_ms_1d_corr_ret_vol', window=HISTORY_WINDOW), Dependency('manual_cn_eq_stock_ms_1d_corr_ret_dvol', window=HISTORY_WINDOW), Dependency('manual_cn_eq_stock_ms_1d_up_vol_ratio', window=HISTORY_WINDOW), Dependency('manual_cn_eq_stock_ms_1d_extreme_ret_sum', window=HISTORY_WINDOW), Dependency('manual_cn_eq_stock_ms_1d_jump_count', window=HISTORY_WINDOW), Dependency('manual_cn_eq_stock_ms_1d_sdvhhi', window=HISTORY_WINDOW), Dependency('manual_cn_eq_stock_ms_1d_sdvvol', window=HISTORY_WINDOW), Dependency('ricequant_cn_eq_stock_quote_1d_close', window=HISTORY_WINDOW), Dependency('ricequant_cn_eq_stock_quote_1d_adj_factor', window=HISTORY_WINDOW), Dependency('ricequant_cn_eq_stock_valuation_1d_market_cap', window=HISTORY_WINDOW), Dependency(INDUSTRY, window=HISTORY_WINDOW, sparse_ffill=True))
+MS_DEPS = (Dependency('manual_cn_eq_stock_ms_1d_ret_mean', window=HISTORY_WINDOW), Dependency('manual_cn_eq_stock_ms_1d_ret_std', window=HISTORY_WINDOW), Dependency('manual_cn_eq_stock_ms_1d_ret_skew', window=HISTORY_WINDOW), Dependency('manual_cn_eq_stock_ms_1d_ret_kurt', window=HISTORY_WINDOW), Dependency('manual_cn_eq_stock_ms_1d_intraday_ret', window=HISTORY_WINDOW), Dependency('manual_cn_eq_stock_ms_1d_overnight_ret', window=HISTORY_WINDOW), Dependency('manual_cn_eq_stock_ms_1d_high_low_range', window=HISTORY_WINDOW), Dependency('manual_cn_eq_stock_ms_1d_upper_shadow', window=HISTORY_WINDOW), Dependency('manual_cn_eq_stock_ms_1d_lower_shadow', window=HISTORY_WINDOW), Dependency('manual_cn_eq_stock_ms_1d_body_pct', window=HISTORY_WINDOW), Dependency('manual_cn_eq_stock_ms_1d_volume_mean', window=HISTORY_WINDOW), Dependency('manual_cn_eq_stock_ms_1d_volume_std', window=HISTORY_WINDOW), Dependency('manual_cn_eq_stock_ms_1d_volume_morning_pct', window=HISTORY_WINDOW), Dependency('manual_cn_eq_stock_ms_1d_volume_close_pct', window=HISTORY_WINDOW), Dependency('manual_cn_eq_stock_ms_1d_vwap_close_ratio', window=HISTORY_WINDOW), Dependency('manual_cn_eq_stock_ms_1d_corr_ret_vol', window=HISTORY_WINDOW), Dependency('manual_cn_eq_stock_ms_1d_corr_ret_dvol', window=HISTORY_WINDOW), Dependency('manual_cn_eq_stock_ms_1d_up_vol_ratio', window=HISTORY_WINDOW), Dependency('manual_cn_eq_stock_ms_1d_extreme_ret_sum', window=HISTORY_WINDOW), Dependency('manual_cn_eq_stock_ms_1d_jump_count', window=HISTORY_WINDOW), Dependency('manual_cn_eq_stock_ms_1d_sdvhhi', window=HISTORY_WINDOW), Dependency('manual_cn_eq_stock_ms_1d_sdvvol', window=HISTORY_WINDOW), Dependency('ricequant_cn_eq_stock_quote_1d_close', window=HISTORY_WINDOW), Dependency('ricequant_cn_eq_stock_quote_1d_adj_factor', window=HISTORY_WINDOW), Dependency('ricequant_cn_eq_stock_valuation_1d_market_cap', window=HISTORY_WINDOW), Dependency(INDUSTRY, window=HISTORY_WINDOW, sparse_ffill=True), Dependency(ST_FLAG, window=HISTORY_WINDOW, calendar_fill_value=0.0), Dependency(SUSPENDED, window=HISTORY_WINDOW, calendar_fill_value=0.0), Dependency(LISTED_DATE, window=HISTORY_WINDOW, sparse_ffill=True))
 
 _MODEL_CACHE: dict[tuple[str, str, int, int], list[nn.Module]] = {}
 
@@ -148,7 +162,7 @@ _MODEL_SERVING_END: dict[tuple[str, str, int, int], pd.Timestamp] = {}
 
 _SCALER_CACHE: dict[tuple[str, int, int], tuple[dict[str, np.ndarray], list[str]]] = {}
 
-_PANEL_CACHE: dict[tuple[str, int, str, str, str, int], tuple[np.ndarray, pd.Index, list[str], pd.DataFrame, pd.DataFrame, pd.DataFrame, dict[str, np.ndarray], dict[int, np.ndarray]]] = {}
+_PANEL_CACHE: dict[tuple[str, int, str, str, str, int], tuple[np.ndarray, pd.Index, list[str], pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame, dict[str, np.ndarray], dict[int, np.ndarray]]] = {}
 
 def _log(msg: str) -> None:
     line = f"[RNN] {time.strftime('%H:%M:%S')} {msg}"
@@ -237,6 +251,62 @@ def _build_ms_frames(data: dict[str, pd.DataFrame]) -> tuple[list[pd.DataFrame],
     close_adj = _as_float(data[CLOSE]) * _as_float(data[ADJ])
     return (frames, close_adj, _as_float(data[MARKET_CAP]), data[INDUSTRY])
 
+def _tradeable_frame(data: dict[str, pd.DataFrame], close_adj: pd.DataFrame) -> pd.DataFrame:
+    symbols = close_adj.columns
+    dates = pd.DatetimeIndex(close_adj.index)
+    mask = close_adj.notna()
+    if ST_FLAG in data:
+        st = _as_float(data[ST_FLAG]).reindex(index=dates, columns=symbols).fillna(0.0)
+        mask &= ~st.ne(0.0)
+    if SUSPENDED in data:
+        suspended = _as_float(data[SUSPENDED]).reindex(index=dates, columns=symbols).fillna(0.0)
+        mask &= ~suspended.ne(0.0)
+    if LISTED_DATE in data:
+        listed = data[LISTED_DATE].reindex(columns=symbols)
+        if not listed.empty:
+            listed_row = listed.iloc[-1]
+            listed_dates = pd.to_datetime(listed_row, errors='coerce').to_numpy(dtype='datetime64[D]')
+            date_values = dates.to_numpy(dtype='datetime64[D]')
+            days = (date_values[:, None] - listed_dates[None, :]).astype('timedelta64[D]').astype('float64')
+            listed_ok = np.isnat(listed_dates)[None, :] | (days >= float(MIN_LISTED_DAYS))
+            mask &= pd.DataFrame(listed_ok, index=dates, columns=symbols)
+    return mask.fillna(False).astype(bool)
+
+def _model_universe_frame(data: dict[str, pd.DataFrame], close_adj: pd.DataFrame) -> pd.DataFrame:
+    """Broad PIT candidate universe; daily tradeability is handled separately."""
+    symbols = close_adj.columns
+    dates = pd.DatetimeIndex(close_adj.index)
+    if MODEL_UNIVERSE_FIELD in data:
+        context = data[MODEL_UNIVERSE_FIELD].copy()
+        context.index = pd.DatetimeIndex(context.index)
+        context.columns = pd.Index([str(col) for col in context.columns], name='symbol')
+        universe = context.reindex(index=dates, columns=symbols).fillna(False).astype(bool)
+    else:
+        _log(f'model universe context {MODEL_UNIVERSE_FIELD!r} missing; fallback to listed/had-price universe. Standard runs should inject Universe.csi_all().')
+        universe = close_adj.notna().cummax().fillna(False).astype(bool)
+    if LISTED_DATE not in data:
+        return universe.fillna(False).astype(bool)
+    listed = data[LISTED_DATE].reindex(columns=symbols)
+    if listed.empty:
+        return universe.fillna(False).astype(bool)
+    listed_row = listed.iloc[-1]
+    listed_dates = pd.to_datetime(listed_row, errors='coerce').to_numpy(dtype='datetime64[D]')
+    date_values = dates.to_numpy(dtype='datetime64[D]')
+    listed_ok = np.isnat(listed_dates)[None, :] | (date_values[:, None] >= listed_dates[None, :])
+    listed_universe = pd.DataFrame(listed_ok, index=dates, columns=symbols)
+    return (universe & listed_universe).fillna(False).astype(bool)
+
+def _select_universe_symbols(symbols: list[str], universe: pd.DataFrame, dates: pd.Index, universe_asof: pd.Timestamp | None) -> list[str]:
+    if universe.empty:
+        return []
+    date_index = pd.DatetimeIndex(dates)
+    cutoff = pd.Timestamp(universe_asof) if universe_asof is not None else pd.Timestamp(date_index[-1])
+    asof_dates = date_index[date_index <= cutoff]
+    if len(asof_dates) == 0:
+        return []
+    asof_row = universe.loc[asof_dates[-1]].reindex(symbols).fillna(False).astype(bool)
+    return asof_row[asof_row].index.tolist()
+
 def _fit_panel_scaler(panel: np.ndarray, dates: pd.Index, *, fit_asof: pd.Timestamp | None=None) -> dict[str, np.ndarray]:
     arr = panel.astype(np.float32, copy=False)
     date_index = pd.to_datetime(dates)
@@ -278,18 +348,37 @@ def _standardize_panel(panel: np.ndarray, dates: pd.Index, *, fit_asof: pd.Times
     scaler = _fit_panel_scaler(panel, dates, fit_asof=fit_asof)
     return (_apply_panel_scaler(panel, scaler), scaler)
 
-def _make_panel(feature_frames: list[pd.DataFrame], close_adj: pd.DataFrame, market_cap: pd.DataFrame, industry: pd.DataFrame, *, scaler_fit_asof: pd.Timestamp | None=None) -> tuple[np.ndarray, pd.Index, list[str], pd.DataFrame, pd.DataFrame, pd.DataFrame, dict[str, np.ndarray]]:
-    symbols = _common_symbols(feature_frames + [close_adj, market_cap, industry])
+def _make_panel(feature_frames: list[pd.DataFrame], close_adj: pd.DataFrame, market_cap: pd.DataFrame, industry: pd.DataFrame, *, eligibility: pd.DataFrame | None=None, universe: pd.DataFrame | None=None, scaler_fit_asof: pd.Timestamp | None=None) -> tuple[np.ndarray, pd.Index, list[str], pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame, dict[str, np.ndarray]]:
+    symbol_frames = feature_frames + [close_adj, market_cap, industry]
+    if eligibility is not None:
+        symbol_frames.append(eligibility)
+    if universe is not None:
+        symbol_frames.append(universe)
+    symbols = _common_symbols(symbol_frames)
     dates = feature_frames[0].index
-    for frame in feature_frames[1:] + [close_adj, market_cap, industry]:
+    date_frames = feature_frames[1:] + [close_adj, market_cap, industry]
+    if eligibility is not None:
+        date_frames.append(eligibility)
+    if universe is not None:
+        date_frames.append(universe)
+    for frame in date_frames:
         dates = dates.intersection(frame.index)
+    eligibility_aligned = eligibility.loc[dates, symbols].fillna(False).astype(bool) if eligibility is not None else pd.DataFrame(True, index=dates, columns=symbols)
+    universe_aligned = universe.loc[dates, symbols].fillna(False).astype(bool) if universe is not None else eligibility_aligned
+    symbols = _select_universe_symbols(symbols, universe_aligned, dates, scaler_fit_asof)
+    if not symbols:
+        empty = np.empty((len(dates), 0, len(feature_frames)), dtype=np.float32)
+        scaler = {'med': np.ones(len(feature_frames), dtype=np.float32), 'mad': np.ones(len(feature_frames), dtype=np.float32), 'mean': np.zeros(len(feature_frames), dtype=np.float32), 'std': np.ones(len(feature_frames), dtype=np.float32)}
+        empty_frame = pd.DataFrame(index=dates)
+        return (empty, dates, [], empty_frame, empty_frame, empty_frame, empty_frame.astype(bool), scaler)
     feature_frames = [frame.loc[dates, symbols] for frame in feature_frames]
     close_adj = _as_float(close_adj.loc[dates, symbols])
     market_cap = _as_float(market_cap.loc[dates, symbols])
     industry = industry.loc[dates, symbols]
+    eligibility_aligned = eligibility_aligned.loc[dates, symbols]
     raw_panel = np.stack([_frame_values(frame, symbols) for frame in feature_frames], axis=-1)
     panel, scaler = _standardize_panel(raw_panel, dates, fit_asof=scaler_fit_asof)
-    return (panel, dates, symbols, close_adj, market_cap, industry, scaler)
+    return (panel, dates, symbols, close_adj, market_cap, industry, eligibility_aligned, scaler)
 
 def _make_recent_panel(feature_frames: list[pd.DataFrame], symbols: list[str], scaler: dict[str, np.ndarray]) -> np.ndarray:
     dates = feature_frames[0].index
@@ -300,14 +389,15 @@ def _make_recent_panel(feature_frames: list[pd.DataFrame], symbols: list[str], s
     raw_panel = np.stack([_frame_values(frame, symbols) for frame in frames], axis=-1)
     return _apply_panel_scaler(raw_panel, scaler)
 
-def _labels_for_idx(idx: int, close_adj: pd.DataFrame, market_cap: pd.DataFrame, industry: pd.DataFrame) -> np.ndarray:
+def _labels_for_idx(idx: int, close_adj: pd.DataFrame, market_cap: pd.DataFrame, industry: pd.DataFrame, eligibility: pd.DataFrame) -> np.ndarray:
     if idx + 11 >= len(close_adj):
         return np.full(close_adj.shape[1], np.nan, dtype=np.float32)
     y = close_adj.iloc[idx + 11] / close_adj.iloc[idx + 1].replace(0, np.nan) - 1.0
     y = y.replace([np.inf, -np.inf], np.nan).astype(float)
     ind = industry.iloc[idx]
     mv = np.log(market_cap.iloc[idx].replace(0, np.nan)).replace([np.inf, -np.inf], np.nan)
-    valid = y.notna() & mv.notna()
+    tradable = eligibility.iloc[idx].reindex(y.index).fillna(False).astype(bool)
+    valid = y.notna() & mv.notna() & tradable
     if ind.notna().any():
         valid = valid & ind.notna()
     if valid.sum() > 20:
@@ -331,9 +421,9 @@ def _labels_for_idx(idx: int, close_adj: pd.DataFrame, market_cap: pd.DataFrame,
             pass
     return _cs_zscore(y).to_numpy(dtype=np.float32)
 
-def _labels_for_idx_cached(idx: int, close_adj: pd.DataFrame, market_cap: pd.DataFrame, industry: pd.DataFrame, label_cache: dict[int, np.ndarray]) -> np.ndarray:
+def _labels_for_idx_cached(idx: int, close_adj: pd.DataFrame, market_cap: pd.DataFrame, industry: pd.DataFrame, eligibility: pd.DataFrame, label_cache: dict[int, np.ndarray]) -> np.ndarray:
     if idx not in label_cache:
-        label_cache[idx] = _labels_for_idx(idx, close_adj, market_cap, industry)
+        label_cache[idx] = _labels_for_idx(idx, close_adj, market_cap, industry, eligibility)
     return label_cache[idx]
 
 def _serving_start_for_year(model_year: int) -> pd.Timestamp:
@@ -408,7 +498,7 @@ class _RnnAlphaNet(nn.Module):
         assert self.c_bn is not None
         return (self.c_bn(c)[:, 0], z)
 
-def _train_one_model(seed: int, dataset: str, mode: str, model_year: int, output_dim: int, panel: np.ndarray, dates: pd.Index, close_adj: pd.DataFrame, market_cap: pd.DataFrame, industry: pd.DataFrame, train_idxs: list[int], val_idxs: list[int], label_cache: dict[int, np.ndarray]) -> tuple[nn.Module, dict[str, float | int]]:
+def _train_one_model(seed: int, dataset: str, mode: str, model_year: int, output_dim: int, panel: np.ndarray, dates: pd.Index, close_adj: pd.DataFrame, market_cap: pd.DataFrame, industry: pd.DataFrame, eligibility: pd.DataFrame, train_idxs: list[int], val_idxs: list[int], label_cache: dict[int, np.ndarray]) -> tuple[nn.Module, dict[str, float | int]]:
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
@@ -440,7 +530,7 @@ def _train_one_model(seed: int, dataset: str, mode: str, model_year: int, output
             epoch_idxs = np.asarray(train_idxs)
         rng.shuffle(epoch_idxs)
         for idx in epoch_idxs:
-            y = _labels_for_idx_cached(int(idx), close_adj, market_cap, industry, label_cache)
+            y = _labels_for_idx_cached(int(idx), close_adj, market_cap, industry, eligibility, label_cache)
             valid = np.flatnonzero(np.isfinite(y))
             if len(valid) < 64:
                 continue
@@ -467,7 +557,7 @@ def _train_one_model(seed: int, dataset: str, mode: str, model_year: int, output
                 orth_sum += orth_loss.detach()
             train_batches += 1
             train_obs += int(len(valid))
-        val_ic = _eval_model(model, panel, close_adj, market_cap, industry, val_idxs, label_cache, panel_t=panel_t)
+        val_ic = _eval_model(model, panel, close_adj, market_cap, industry, eligibility, val_idxs, label_cache, panel_t=panel_t)
         denom = max(train_batches, 1)
         train_loss_mean = float((loss_sum / denom).detach().cpu())
         mse_mean = float((mse_sum / denom).detach().cpu())
@@ -497,7 +587,7 @@ def _train_one_model(seed: int, dataset: str, mode: str, model_year: int, output
     _write_status('seed_done', dataset=dataset, mode=mode, model_year=model_year, **stats)
     return (model.cpu(), stats)
 
-def _eval_model(model: nn.Module, panel: np.ndarray, close_adj: pd.DataFrame, market_cap: pd.DataFrame, industry: pd.DataFrame, val_idxs: list[int], label_cache: dict[int, np.ndarray], *, panel_t: torch.Tensor | None=None) -> float:
+def _eval_model(model: nn.Module, panel: np.ndarray, close_adj: pd.DataFrame, market_cap: pd.DataFrame, industry: pd.DataFrame, eligibility: pd.DataFrame, val_idxs: list[int], label_cache: dict[int, np.ndarray], *, panel_t: torch.Tensor | None=None) -> float:
     if not val_idxs:
         return np.nan
     model.eval()
@@ -505,7 +595,7 @@ def _eval_model(model: nn.Module, panel: np.ndarray, close_adj: pd.DataFrame, ma
     ics: list[float] = []
     with torch.no_grad():
         for idx in picks:
-            y = _labels_for_idx_cached(int(idx), close_adj, market_cap, industry, label_cache)
+            y = _labels_for_idx_cached(int(idx), close_adj, market_cap, industry, eligibility, label_cache)
             valid = np.flatnonzero(np.isfinite(y))
             if len(valid) < 64:
                 continue
@@ -530,18 +620,18 @@ def _date_span(dates: pd.Index, idxs: list[int]) -> dict[str, str | int | None]:
         return {'count': 0, 'start': None, 'end': None}
     return {'count': int(len(idxs)), 'start': str(pd.Timestamp(dates[idxs[0]]).date()), 'end': str(pd.Timestamp(dates[idxs[-1]]).date())}
 
-def _save_model_checkpoint(*, dataset: str, mode: str, model_year: int, seed: int, model: nn.Module, feature_dim: int, symbols: list[str], scaler: dict[str, np.ndarray], train_asof: pd.Timestamp, label_cutoff: pd.Timestamp, serving_start: pd.Timestamp, serving_end: pd.Timestamp, trained_at_bar: pd.Timestamp, dates: pd.Index, train_idxs: list[int], val_idxs: list[int], train_stats: dict[str, float | int]) -> None:
+def _save_model_checkpoint(*, dataset: str, mode: str, model_year: int, seed: int, model: nn.Module, feature_dim: int, symbols: list[str], scaler: dict[str, np.ndarray], train_asof: pd.Timestamp, symbol_universe_asof: pd.Timestamp, label_cutoff: pd.Timestamp, serving_start: pd.Timestamp, serving_end: pd.Timestamp, trained_at_bar: pd.Timestamp, dates: pd.Index, train_idxs: list[int], val_idxs: list[int], train_stats: dict[str, float | int]) -> None:
     path = _checkpoint_path(dataset, mode, model_year, seed)
     path.parent.mkdir(parents=True, exist_ok=True)
-    payload = {'checkpoint_version': CHECKPOINT_VERSION, 'dataset': dataset, 'mode': mode, 'model_year': int(model_year), 'seed': int(seed), 'feature_dim': int(feature_dim), 'output_dim': 1 if mode == 'uni' else MULTI_K, 'seq_len': SEQ_LEN, 'hidden_dim': HIDDEN_DIM, 'dropout': DROPOUT, 'lambda_orth': LAMBDA_ORTH, 'learning_rate': LEARNING_RATE, 'early_stop': EARLY_STOP, 'max_epochs': MAX_EPOCHS, 'ready_from': serving_start.isoformat(), 'train_asof': train_asof.isoformat(), 'label_cutoff': label_cutoff.isoformat(), 'serving_start': serving_start.isoformat(), 'serving_end': serving_end.isoformat(), 'trained_at_bar': trained_at_bar.isoformat(), 'symbols': list(symbols), 'scaler': {k: np.asarray(v, dtype=np.float32) for k, v in scaler.items()}, 'state_dict': {k: v.detach().cpu() for k, v in model.state_dict().items()}, 'train_span': _date_span(dates, train_idxs), 'val_span': _date_span(dates, val_idxs), 'train_stats': dict(train_stats), 'created_at': datetime.now().isoformat(timespec='seconds')}
+    payload = {'checkpoint_version': CHECKPOINT_VERSION, 'dataset': dataset, 'mode': mode, 'model_year': int(model_year), 'seed': int(seed), 'feature_dim': int(feature_dim), 'output_dim': 1 if mode == 'uni' else MULTI_K, 'seq_len': SEQ_LEN, 'hidden_dim': HIDDEN_DIM, 'dropout': DROPOUT, 'lambda_orth': LAMBDA_ORTH, 'learning_rate': LEARNING_RATE, 'early_stop': EARLY_STOP, 'max_epochs': MAX_EPOCHS, 'ready_from': serving_start.isoformat(), 'train_asof': train_asof.isoformat(), 'symbol_universe_asof': symbol_universe_asof.isoformat(), 'eligibility_policy': dict(ELIGIBILITY_POLICY), 'universe_policy': dict(UNIVERSE_POLICY), 'symbol_count': int(len(symbols)), 'label_cutoff': label_cutoff.isoformat(), 'serving_start': serving_start.isoformat(), 'serving_end': serving_end.isoformat(), 'trained_at_bar': trained_at_bar.isoformat(), 'symbols': list(symbols), 'scaler': {k: np.asarray(v, dtype=np.float32) for k, v in scaler.items()}, 'state_dict': {k: v.detach().cpu() for k, v in model.state_dict().items()}, 'train_span': _date_span(dates, train_idxs), 'val_span': _date_span(dates, val_idxs), 'train_stats': dict(train_stats), 'created_at': datetime.now().isoformat(timespec='seconds')}
     tmp_path = path.with_name(path.name + '.tmp')
     torch.save(payload, tmp_path)
     tmp_path.replace(path)
     _log(f'checkpoint saved {dataset}/{mode}/{model_year} seed={seed}: {path} ({path.stat().st_size / (1024 * 1024):.1f} MB)')
 
-def _write_checkpoint_manifest(*, dataset: str, mode: str, model_year: int, feature_dim: int, train_asof: pd.Timestamp, label_cutoff: pd.Timestamp, serving_start: pd.Timestamp, serving_end: pd.Timestamp, trained_at_bar: pd.Timestamp, train_idxs: list[int], val_idxs: list[int], dates: pd.Index, seed_stats: list[dict[str, float | int]]) -> None:
+def _write_checkpoint_manifest(*, dataset: str, mode: str, model_year: int, feature_dim: int, train_asof: pd.Timestamp, symbol_universe_asof: pd.Timestamp, label_cutoff: pd.Timestamp, serving_start: pd.Timestamp, serving_end: pd.Timestamp, trained_at_bar: pd.Timestamp, symbol_count: int, train_idxs: list[int], val_idxs: list[int], dates: pd.Index, seed_stats: list[dict[str, float | int]]) -> None:
     path = _checkpoint_manifest_path(dataset, mode, model_year)
-    payload = {'checkpoint_version': CHECKPOINT_VERSION, 'dataset': dataset, 'mode': mode, 'model_year': int(model_year), 'feature_dim': int(feature_dim), 'ready_from': serving_start.isoformat(), 'train_asof': train_asof.isoformat(), 'label_cutoff': label_cutoff.isoformat(), 'serving_start': serving_start.isoformat(), 'serving_end': serving_end.isoformat(), 'trained_at_bar': trained_at_bar.isoformat(), 'seeds': list(SEEDS), 'files': [str(_checkpoint_path(dataset, mode, model_year, seed)) for seed in SEEDS], 'train_span': _date_span(dates, train_idxs), 'val_span': _date_span(dates, val_idxs), 'seed_stats': seed_stats, 'updated_at': datetime.now().isoformat(timespec='seconds')}
+    payload = {'checkpoint_version': CHECKPOINT_VERSION, 'dataset': dataset, 'mode': mode, 'model_year': int(model_year), 'feature_dim': int(feature_dim), 'ready_from': serving_start.isoformat(), 'train_asof': train_asof.isoformat(), 'symbol_universe_asof': symbol_universe_asof.isoformat(), 'eligibility_policy': dict(ELIGIBILITY_POLICY), 'universe_policy': dict(UNIVERSE_POLICY), 'symbol_count': int(symbol_count), 'label_cutoff': label_cutoff.isoformat(), 'serving_start': serving_start.isoformat(), 'serving_end': serving_end.isoformat(), 'trained_at_bar': trained_at_bar.isoformat(), 'seeds': list(SEEDS), 'files': [str(_checkpoint_path(dataset, mode, model_year, seed)) for seed in SEEDS], 'train_span': _date_span(dates, train_idxs), 'val_span': _date_span(dates, val_idxs), 'seed_stats': seed_stats, 'updated_at': datetime.now().isoformat(timespec='seconds')}
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(_json_safe(payload), ensure_ascii=False, indent=2), encoding='utf-8')
 
@@ -566,6 +656,13 @@ def _load_models_from_checkpoints(dataset: str, mode: str, model_year: int, feat
             payload = _torch_load(path)
         except Exception as exc:
             _log(f'checkpoint load failed {path}: {exc}')
+            return None
+        payload_version = int(payload.get('checkpoint_version', -1))
+        if payload_version != CHECKPOINT_VERSION:
+            _log(f'checkpoint bypass {dataset}/{mode}/{model_year} seed={seed}: checkpoint_version={payload_version} required={CHECKPOINT_VERSION}')
+            return None
+        if not payload.get('symbol_universe_asof') or not payload.get('eligibility_policy') or (not payload.get('universe_policy')):
+            _log(f'checkpoint bypass {dataset}/{mode}/{model_year} seed={seed}: missing symbol_universe_asof/eligibility_policy/universe_policy')
             return None
         if int(payload.get('feature_dim', -1)) != int(feature_dim):
             _log(f"checkpoint bypass {dataset}/{mode}/{model_year} seed={seed}: feature_dim={payload.get('feature_dim')} current={feature_dim}")
@@ -597,7 +694,7 @@ def _load_models_from_checkpoints(dataset: str, mode: str, model_year: int, feat
     _write_status('checkpoint_loaded', dataset=dataset, mode=mode, model_year=model_year, feature_dim=feature_dim, serving_start=str(max(serving_starts).date()), serving_end=str(min(serving_ends).date()), n_models=len(models))
     return models
 
-def _models_for_year(dataset: str, mode: str, model_year: int, panel: np.ndarray, dates: pd.Index, symbols: list[str], close_adj: pd.DataFrame, market_cap: pd.DataFrame, industry: pd.DataFrame, scaler: dict[str, np.ndarray], label_cache: dict[int, np.ndarray]) -> list[nn.Module] | None:
+def _models_for_year(dataset: str, mode: str, model_year: int, panel: np.ndarray, dates: pd.Index, symbols: list[str], close_adj: pd.DataFrame, market_cap: pd.DataFrame, industry: pd.DataFrame, eligibility: pd.DataFrame, scaler: dict[str, np.ndarray], label_cache: dict[int, np.ndarray]) -> list[nn.Module] | None:
     output_dim = 1 if mode == 'uni' else MULTI_K
     key = (dataset, mode, model_year, panel.shape[-1])
     current_t = pd.Timestamp(dates[-1])
@@ -628,15 +725,15 @@ def _models_for_year(dataset: str, mode: str, model_year: int, panel: np.ndarray
         return None
     started = time.perf_counter()
     _log(f"train {dataset}/{mode}/{model_year}: train_dates={len(train_idxs)} val_dates={len(val_idxs)} symbols={panel.shape[1]} dim={panel.shape[2]} device={DEVICE} epochs={MAX_EPOCHS} early_stop={EARLY_STOP} date_cap={('all' if MAX_DATES_PER_EPOCH <= 0 else MAX_DATES_PER_EPOCH)} stock_cap={('all' if MAX_TRAIN_STOCKS <= 0 else MAX_TRAIN_STOCKS)}")
-    _write_status('train_year_start', dataset=dataset, mode=mode, model_year=model_year, train_dates=len(train_idxs), val_dates=len(val_idxs), symbols=panel.shape[1], feature_dim=panel.shape[2], device=str(DEVICE), max_epochs=MAX_EPOCHS, early_stop=EARLY_STOP, seed_parallel=SEED_PARALLEL, train_asof=str(train_asof.date()), serving_start=str(serving_start.date()), serving_end=str(serving_end.date()))
+    _write_status('train_year_start', dataset=dataset, mode=mode, model_year=model_year, train_dates=len(train_idxs), val_dates=len(val_idxs), symbols=panel.shape[1], symbol_universe_asof=str(train_asof.date()), eligibility_policy=ELIGIBILITY_POLICY, universe_policy=UNIVERSE_POLICY, feature_dim=panel.shape[2], device=str(DEVICE), max_epochs=MAX_EPOCHS, early_stop=EARLY_STOP, seed_parallel=SEED_PARALLEL, train_asof=str(train_asof.date()), serving_start=str(serving_start.date()), serving_end=str(serving_end.date()))
     label_started = time.perf_counter()
     label_idxs = sorted(set(train_idxs) | set(val_idxs))
     for idx in label_idxs:
-        _labels_for_idx_cached(int(idx), close_adj, market_cap, industry, label_cache)
+        _labels_for_idx_cached(int(idx), close_adj, market_cap, industry, eligibility, label_cache)
     _log(f'labels ready {dataset}/{mode}/{model_year}: n={len(label_cache)} elapsed={time.perf_counter() - label_started:.1f}s')
 
     def train_seed(seed: int) -> tuple[int, nn.Module, dict[str, float | int]]:
-        model, stats = _train_one_model(seed, dataset, mode, model_year, output_dim, panel, dates, close_adj, market_cap, industry, train_idxs, val_idxs, label_cache)
+        model, stats = _train_one_model(seed, dataset, mode, model_year, output_dim, panel, dates, close_adj, market_cap, industry, eligibility, train_idxs, val_idxs, label_cache)
         return (seed, model, stats)
     trained: dict[int, tuple[nn.Module, dict[str, float | int]]] = {}
     if SEED_PARALLEL > 1 and len(SEEDS) > 1 and (DEVICE.type == 'cuda'):
@@ -657,8 +754,8 @@ def _models_for_year(dataset: str, mode: str, model_year: int, panel: np.ndarray
         model, stats = trained[seed]
         models.append(model)
         seed_stats.append(stats)
-        _save_model_checkpoint(dataset=dataset, mode=mode, model_year=model_year, seed=seed, model=model, feature_dim=panel.shape[-1], symbols=symbols, scaler=scaler, train_asof=train_asof, label_cutoff=label_cutoff, serving_start=serving_start, serving_end=serving_end, trained_at_bar=current_t, dates=dates, train_idxs=train_idxs, val_idxs=val_idxs, train_stats=stats)
-    _write_checkpoint_manifest(dataset=dataset, mode=mode, model_year=model_year, feature_dim=panel.shape[-1], train_asof=train_asof, label_cutoff=label_cutoff, serving_start=serving_start, serving_end=serving_end, trained_at_bar=current_t, train_idxs=train_idxs, val_idxs=val_idxs, dates=dates, seed_stats=seed_stats)
+        _save_model_checkpoint(dataset=dataset, mode=mode, model_year=model_year, seed=seed, model=model, feature_dim=panel.shape[-1], symbols=symbols, scaler=scaler, train_asof=train_asof, symbol_universe_asof=train_asof, label_cutoff=label_cutoff, serving_start=serving_start, serving_end=serving_end, trained_at_bar=current_t, dates=dates, train_idxs=train_idxs, val_idxs=val_idxs, train_stats=stats)
+    _write_checkpoint_manifest(dataset=dataset, mode=mode, model_year=model_year, feature_dim=panel.shape[-1], train_asof=train_asof, symbol_universe_asof=train_asof, label_cutoff=label_cutoff, serving_start=serving_start, serving_end=serving_end, trained_at_bar=current_t, symbol_count=len(symbols), train_idxs=train_idxs, val_idxs=val_idxs, dates=dates, seed_stats=seed_stats)
     _MODEL_CACHE[key] = models
     _MODEL_READY_FROM[key] = serving_start
     _MODEL_SERVING_END[key] = serving_end
@@ -694,25 +791,48 @@ def _build_feature_bundle(data: dict[str, pd.DataFrame], dataset: str) -> tuple[
         return _build_day_frames(data)
     return _build_ms_frames(data)
 
-def _panel_for_training(data: dict[str, pd.DataFrame], dataset: str, model_year: int, *, scaler_fit_asof: pd.Timestamp | None=None) -> tuple[np.ndarray, pd.Index, list[str], pd.DataFrame, pd.DataFrame, pd.DataFrame, dict[str, np.ndarray], dict[int, np.ndarray]]:
+def _inference_symbols(data: dict[str, pd.DataFrame], dataset: str, fallback_symbols: list[str]) -> list[str]:
+    feature_frames, close_adj, _, _ = _build_feature_bundle(data, dataset)
+    eligibility = _tradeable_frame(data, close_adj)
+    universe = _model_universe_frame(data, close_adj)
+    symbol_frames = feature_frames + [close_adj, eligibility, universe]
+    symbols = _common_symbols(symbol_frames)
+    if not symbols:
+        symbols = list(fallback_symbols)
+    dates = feature_frames[0].index
+    for frame in feature_frames[1:] + [close_adj, eligibility, universe]:
+        dates = dates.intersection(frame.index)
+    if len(dates) == 0:
+        return []
+    selected = _select_universe_symbols(symbols, universe, dates, pd.Timestamp(dates[-1]))
+    if not selected:
+        selected = [symbol for symbol in fallback_symbols if symbol in close_adj.columns]
+    if not selected or eligibility.empty:
+        return []
+    current_tradeable = eligibility.iloc[-1].reindex(selected).fillna(False).astype(bool)
+    return current_tradeable[current_tradeable].index.tolist()
+
+def _panel_for_training(data: dict[str, pd.DataFrame], dataset: str, model_year: int, *, scaler_fit_asof: pd.Timestamp | None=None) -> tuple[np.ndarray, pd.Index, list[str], pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame, dict[str, np.ndarray], dict[int, np.ndarray]]:
     first = data[next(iter(data))]
     start_key = str(first.index[0])[:10]
     end_key = str(first.index[-1])[:10]
     fit_key = str(pd.Timestamp(scaler_fit_asof).date()) if scaler_fit_asof is not None else ''
     feature_dim = _dataset_feature_dim(dataset)
-    cache_key = (dataset, model_year, start_key, end_key, fit_key, feature_dim)
+    cache_key = (dataset, model_year, start_key, end_key, fit_key, feature_dim, CHECKPOINT_VERSION, MODEL_UNIVERSE_CODE)
     if cache_key in _PANEL_CACHE:
         _log(f'panel cache hit {dataset}/{model_year}: {start_key}..{end_key}')
         return _PANEL_CACHE[cache_key]
     started = time.perf_counter()
     _log(f'panel build {dataset}/{model_year}: {start_key}..{end_key}')
     feature_frames, close_adj, market_cap, industry = _build_feature_bundle(data, dataset)
-    panel, dates, symbols, close_adj, market_cap, industry, scaler = _make_panel(feature_frames, close_adj, market_cap, industry, scaler_fit_asof=scaler_fit_asof)
+    eligibility = _tradeable_frame(data, close_adj)
+    universe = _model_universe_frame(data, close_adj)
+    panel, dates, symbols, close_adj, market_cap, industry, eligibility, scaler = _make_panel(feature_frames, close_adj, market_cap, industry, eligibility=eligibility, universe=universe, scaler_fit_asof=scaler_fit_asof)
     label_cache: dict[int, np.ndarray] = {}
-    payload = (panel, dates, symbols, close_adj, market_cap, industry, scaler, label_cache)
+    payload = (panel, dates, symbols, close_adj, market_cap, industry, eligibility, scaler, label_cache)
     _PANEL_CACHE[cache_key] = payload
     _SCALER_CACHE[dataset, model_year, feature_dim] = (scaler, symbols)
-    _log(f'panel ready {dataset}/{model_year}: dates={len(dates)} symbols={len(symbols)} dim={panel.shape[-1]} elapsed={time.perf_counter() - started:.1f}s')
+    _log(f"panel ready {dataset}/{model_year}: dates={len(dates)} symbols={len(symbols)} universe_asof={fit_key or 'latest'} dim={panel.shape[-1]} elapsed={time.perf_counter() - started:.1f}s")
     return payload
 
 def _predict_cached(data: dict[str, pd.DataFrame], dataset: str, mode: str, model_year: int) -> pd.Series | None:
@@ -733,10 +853,13 @@ def _predict_cached(data: dict[str, pd.DataFrame], dataset: str, mode: str, mode
     tail_rows = SEQ_LEN + 1 if dataset == 'day' else SEQ_LEN
     recent_data = {field: frame.tail(tail_rows) for field, frame in data.items()}
     feature_frames, _, _, _ = _build_feature_bundle(recent_data, dataset)
-    recent_panel = _make_recent_panel(feature_frames, symbols, scaler)
+    infer_symbols = _inference_symbols(data, dataset, symbols)
+    if not infer_symbols:
+        return None
+    recent_panel = _make_recent_panel(feature_frames, infer_symbols, scaler)
     if recent_panel.shape[0] < SEQ_LEN:
         return None
-    out = _predict(_MODEL_CACHE[model_key], recent_panel, symbols)
+    out = _predict(_MODEL_CACHE[model_key], recent_panel, infer_symbols)
     _log(f'predict cache {dataset}/{mode}/{model_year}: elapsed={time.perf_counter() - started:.2f}s')
     return out
 
@@ -755,10 +878,10 @@ def _calc_rnn(data: dict[str, pd.DataFrame], dataset: str, mode: str) -> pd.Seri
         _log(f'checkpoint unavailable for pure inference {dataset}/{mode}/{model_year}: current={current_t.date()}')
         return pd.Series(np.nan, index=data[next(iter(data))].columns)
     train_asof = _train_asof_for_year(data[next(iter(data))].index, model_year)
-    panel, dates, symbols, close_adj, market_cap, industry, scaler, label_cache = _panel_for_training(data, dataset, model_year, scaler_fit_asof=train_asof)
+    panel, dates, symbols, close_adj, market_cap, industry, eligibility, scaler, label_cache = _panel_for_training(data, dataset, model_year, scaler_fit_asof=train_asof)
     if len(dates) < SEQ_LEN + 12 or not symbols:
         return pd.Series(np.nan, index=data[next(iter(data))].columns)
-    models = _models_for_year(dataset, mode, model_year, panel, dates, symbols, close_adj, market_cap, industry, scaler, label_cache)
+    models = _models_for_year(dataset, mode, model_year, panel, dates, symbols, close_adj, market_cap, industry, eligibility, scaler, label_cache)
     if models is None:
         return pd.Series(np.nan, index=data[next(iter(data))].columns)
     trained = _predict_cached(data, dataset, mode, model_year)
@@ -770,7 +893,7 @@ class Factor(BaseFactor):
     factor_code = 'RNN_MS_MULTI'
     factor_name = 'RNN分钟多元'
     author = 'panyue'
-    version = '0.1.0'
+    version = '0.2.0'
     category = 'other'
     market = 'CN_STOCK'
     frequency = '2W'
@@ -778,6 +901,8 @@ class Factor(BaseFactor):
     origin = 'research_replication'
     dependencies = MS_DEPS
     post_processing = ()
+    inject_universe = True
+    universe = MODEL_UNIVERSE_CODE
 
     def calc(self, data):
         return _calc_rnn(data, 'ms', 'multi')

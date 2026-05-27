@@ -1,6 +1,6 @@
 # factor/standard — 标准化因子库
 
-成熟标准化因子, 入库后不可变。三种来源 (origin), 通过 MANIFEST.json 的 `origin` 字段区分:
+成熟标准化因子, 入库后不可变。三种来源 (origin), 通过 factor.py 的 `origin` 类属性区分:
 
 | origin | 流程 | 典型用例 |
 |---|---|---|
@@ -39,11 +39,9 @@ standard 因子按 **Barra 风格分类**, 不按研报标题聚类。风格目�
 ```
 factor/standard/<风格>/<因子名>/
 ├── v1/
-│   ├── factor.py          继承 BaseFactor, calc 必返 pd.Series
-│   └── MANIFEST.json      因子元信息 (origin / category / dependencies / audit_status)
+│   └── factor.py          继承 BaseFactor, calc 必返 pd.Series (类属性声明元信息)
 ├── v2/                    (版本升级时新增, v1 保留不可变)
-│   ├── factor.py
-│   └── MANIFEST.json
+│   └── factor.py
 └── latest -> v1           symlink 指向当前活跃版本
 ```
 
@@ -66,31 +64,29 @@ factor/standard/momentum/my_momentum_factor/latest -> v1
 
 | 文件 | 内容 | 写入方 |
 |---|---|---|
-| `factor.py` | 单类 BaseFactor 子类 (必须显式声明 origin) | factor-standard skill 入库时从 research 拆散 |
-| `MANIFEST.json` | 元信息: factor_code / origin / category / version / source_path / audit_status / upstream factor_codes / matrix_inputs | 同上 |
+| `factor.py` | 单类 BaseFactor 子类 (必须显式声明 origin; 类属性包含 factor_code / origin / category / version / audit_status / dependencies / upstream_factor_codes / matrix_inputs 等元信息) | factor-standard skill 入库时从 research 拆散 |
 
-`catalog.yaml` 由 `FactorRegistry.rebuild_catalog()` 派生重建, **不手改**。
+元信息由 `quant_core.state_index.scanner.scan_factors()` 扫描 factor.py 类属性写入 StateIndex, **不手改索引**。
 
 ---
 
 ## 入库注册
 
-因子入库时需写入两个列表配置文件:
+因子入库时, 元信息通过 factor.py 类属性声明, 由 StateIndex 统一管理:
 
-| 配置文件 | 用途 | 消费方 |
+| 注册入口 | 用途 | 消费方 |
 |---|---|---|
-| `factor/standard/catalog.yaml` | standard 因子全量索引 (派生, FactorRegistry 重建) | 全局查询 / web 展示 |
-| `data/pipeline/sources/factor_standard/registry.yaml` | 运维管线投影 (factor_code / standard_path / indicators / schedule / matrix_inputs) | `FactorStandardPipeline` 读取 → 跑 FactorRunner → 落 cache |
+| `quant_core.state_index.scanner.scan_factors()` | 扫描 factor.py 类属性 → 写入 StateIndex 实体表 | 全局查询 / web 展示 / 依赖图构建 |
+| `quant_core.state_index.query.list_entities()` | 查询因子列表、状态、依赖关系 | FactorRunner / 管线调度 / align 校验 |
 
-`.data/cache/` 第三层产物由管线自动维护, 根路径从 `config/settings.yaml` 的 `paths.cache.factor` 读取, 不写入 `registry.yaml`, 不手动管理:
+`.data/cache/` 第三层产物由管线自动维护, 根路径从 `config/settings.yaml` 的 `paths.cache.factor` 读取, 不手动管理:
 
 ```
 .data/cache/factor/<风格>/<因子名>/
 ├── score.parquet          factor_values (date × symbol)
 ├── ic.parquet             IC 时序
 ├── groups.parquet         分组净值
-├── meta.md                lineage + 指标
-└── _registry.json         cache 边界 (init_start/init_end/last_date)
+└── meta.md                lineage + 指标
 ```
 
 运维 CLI: `python -m data.pipeline.sources.factor_standard.cli {list|init|update|update-all|status}`
@@ -117,7 +113,7 @@ matrix_derived 因子基于 matrix 字段公式衍生, 是因子库的基础设�
 **运行边界**:
 - **Lazy 初始化**: `FactorRegistry()` 构造时不扫盘, 首次 `discover()` 或 `get()` 时触发
 - **进程内缓存**: 扫盘结果缓存在实例内 (`_discovered` 标志), 同实例不重复扫; `refresh=True` 强制重扫
-- **不持久化**: registry 是内存索引, 不写文件; `catalog.yaml` 是独立的派生操作 (`rebuild_catalog()`)
+- **不持久化**: registry 是内存索引, 不写文件; 持久化状态由 StateIndex 管理
 - **调用时机**: FactorRunner 跑因子时 / 依赖图构建时 / standard 入库时 / align 校验时
 
 **核心接口**:
@@ -131,7 +127,6 @@ print(len(reg))                           # 当前因子数
 entry = reg.get("BP_MRQ", source="standard")
 factor_cls = entry.factor_cls             # → BaseFactor 子类
 
-reg.rebuild_catalog()                     # → factor/standard/catalog.yaml
 reg.assert_no_matrix_collision()          # factor_code 不与 matrix 名冲突
 ```
 

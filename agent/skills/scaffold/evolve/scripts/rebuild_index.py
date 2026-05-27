@@ -4,16 +4,9 @@
 """
 from __future__ import annotations
 
-import json
-import subprocess
 import sys
 from datetime import date
 from pathlib import Path
-
-try:
-    import yaml  # type: ignore
-except ImportError:
-    yaml = None  # type: ignore
 
 
 def _atomic_write_text(path: Path, content: str) -> None:
@@ -23,72 +16,62 @@ def _atomic_write_text(path: Path, content: str) -> None:
     tmp.replace(path)
 
 
-def _atomic_write_yaml(path: Path, data: dict) -> None:
-    if yaml is None:
-        raise RuntimeError("yaml 未安装")
-    _atomic_write_text(path, yaml.safe_dump(data, allow_unicode=True, sort_keys=False))
-
-
 def rebuild_factor_index(repo_root: Path) -> int:
-    script = repo_root / "agent" / "plugins" / "private" / "auto-factor-replicate" / "scripts" / "rebuild_catalog.py"
-    if not script.exists():
+    """重建 factor research 索引 — 走 StateIndex scanner."""
+    try:
+        sys.path.insert(0, str(repo_root))
+        from quant_core.state_index.scanner import scan_factor_research
+        count = scan_factor_research()
+        print(f"[OK] factor research StateIndex 重建: {count} 条")
+        return count
+    except Exception as exc:
+        print(f"[WARN] factor research StateIndex 扫描失败: {exc}")
         return 0
-    subprocess.run([sys.executable, str(script)], cwd=repo_root, check=True)
-    catalog = repo_root / "factor" / "research" / "catalog.yaml"
-    if yaml is None or not catalog.exists():
-        return 0
-    data = yaml.safe_load(catalog.read_text(encoding="utf-8")) or {}
-    return len(data.get("factors") or [])
+    finally:
+        try:
+            sys.path.remove(str(repo_root))
+        except ValueError:
+            pass
 
 
 def rebuild_strategy_index(repo_root: Path) -> int:
-    script = repo_root / "agent" / "plugins" / "private" / "auto-strategy-replicate" / "scripts" / "rebuild_catalog.py"
-    if not script.exists():
+    """重建 strategy research 索引 — 走 StateIndex scanner."""
+    try:
+        sys.path.insert(0, str(repo_root))
+        from quant_core.state_index.scanner import scan_strategy_research
+        count = scan_strategy_research()
+        print(f"[OK] strategy research StateIndex 重建: {count} 条")
+        return count
+    except Exception as exc:
+        print(f"[WARN] strategy research StateIndex 扫描失败: {exc}")
         return 0
-    subprocess.run([sys.executable, str(script)], cwd=repo_root, check=True)
-    catalog = repo_root / "strategy" / "research" / "catalog.yaml"
-    if yaml is None or not catalog.exists():
-        return 0
-    data = yaml.safe_load(catalog.read_text(encoding="utf-8")) or {}
-    return len(data.get("strategies") or [])
+    finally:
+        try:
+            sys.path.remove(str(repo_root))
+        except ValueError:
+            pass
 
 
-def _rebuild_standard_catalog(repo_root: Path, kind: str) -> int:
-    std_root = repo_root / kind / "standard"
-    if not std_root.exists():
+def _rebuild_standard_index(repo_root: Path, kind: str) -> int:
+    """重建 standard 索引 — 走 StateIndex scanner."""
+    try:
+        sys.path.insert(0, str(repo_root))
+        if kind == "factor":
+            from quant_core.state_index.scanner import scan_factor_standard
+            count = scan_factor_standard()
+        else:
+            from quant_core.state_index.scanner import scan_strategy_standard
+            count = scan_strategy_standard()
+        print(f"[OK] {kind}/standard StateIndex 重建: {count} 条")
+        return count
+    except Exception as exc:
+        print(f"[WARN] {kind}/standard StateIndex 扫描失败: {exc}")
         return 0
-    items = []
-    for cat_dir in sorted(std_root.iterdir()):
-        if not cat_dir.is_dir() or cat_dir.name.startswith(("_", ".")):
-            continue
-        for name_dir in sorted(cat_dir.iterdir()):
-            if not name_dir.is_dir():
-                continue
-            for v_dir in sorted(name_dir.iterdir()):
-                if not v_dir.is_dir() or not v_dir.name.startswith("v") or v_dir.is_symlink():
-                    continue
-                manifest = v_dir / "MANIFEST.json"
-                meta = {}
-                if manifest.exists():
-                    try:
-                        meta = json.loads(manifest.read_text(encoding="utf-8"))
-                    except Exception:
-                        pass
-                items.append(
-                    {
-                        "name": name_dir.name,
-                        "category": cat_dir.name,
-                        "version": v_dir.name,
-                        "path": f"{kind}/standard/{cat_dir.name}/{name_dir.name}/{v_dir.name}",
-                        "factor_code": meta.get("factor_code") or meta.get("strategy_code"),
-                    }
-                )
-    _atomic_write_yaml(
-        std_root / "catalog.yaml",
-        {f"{kind}s": items, "rebuilt_at": date.today().isoformat()},
-    )
-    print(f"[OK] {kind}/standard catalog 重建: {len(items)} 条")
-    return len(items)
+    finally:
+        try:
+            sys.path.remove(str(repo_root))
+        except ValueError:
+            pass
 
 
 def rebuild_matrix_catalog(repo_root: Path) -> int:
@@ -132,9 +115,9 @@ def run(repo_root: Path, target: str = "all") -> int:
     if target in ("all", "strategy"):
         rebuild_strategy_index(repo_root)
     if target in ("all", "factor-standard"):
-        _rebuild_standard_catalog(repo_root, "factor")
+        _rebuild_standard_index(repo_root, "factor")
     if target in ("all", "strategy-standard"):
-        _rebuild_standard_catalog(repo_root, "strategy")
+        _rebuild_standard_index(repo_root, "strategy")
     if target in ("all", "matrix"):
         rebuild_matrix_catalog(repo_root)
     return 0

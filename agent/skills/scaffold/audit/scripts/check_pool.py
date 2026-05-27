@@ -1,13 +1,9 @@
-"""check_pool — factor/strategy research catalog + manifest ↔ 实际目录一致."""
+"""check_pool — factor/strategy research StateIndex ↔ 实际目录一致."""
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
-
-try:
-    import yaml  # type: ignore
-except ImportError:
-    yaml = None  # type: ignore
 
 
 def _scan_factor_dirs(repo_root: Path) -> set[str]:
@@ -43,19 +39,24 @@ def _scan_strategy_dirs(repo_root: Path) -> set[str]:
     return found
 
 
-def _read_catalog(path: Path, key: str) -> list[dict]:
-    if not path.exists() or yaml is None:
-        return []
+def _query_state_index(repo_root: Path, entity_type: str) -> list[dict]:
+    """从 StateIndex 查询指定类型的所有实体."""
     try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        if str(repo_root) not in sys.path:
+            sys.path.insert(0, str(repo_root))
+        from quant_core.state_index.query import list_entities
+        return list_entities(entity_type)
     except Exception:
         return []
-    items = data.get(key, []) or []
-    return [it for it in items if isinstance(it, dict)]
 
 
-def _paths_from_catalog(items: list[dict]) -> set[str]:
-    return {str(it.get("path", "")).rstrip("/") for it in items if it.get("path")}
+def _paths_from_state_index(entities: list[dict]) -> set[str]:
+    """从 StateIndex 实体列表提取 source_path 集合."""
+    return {
+        str(e.get("source_path", "")).rstrip("/")
+        for e in entities
+        if e.get("source_path")
+    }
 
 
 def _validate_manifest(repo_root: Path, research_path: str, domain: str) -> list[str]:
@@ -81,63 +82,50 @@ def _validate_manifest(repo_root: Path, research_path: str, domain: str) -> list
     return violations
 
 
-def _validate_catalog_items(repo_root: Path, items: list[dict], domain: str) -> list[str]:
+def _validate_state_index_entities(repo_root: Path, entities: list[dict], domain: str) -> list[str]:
+    """校验 StateIndex 中注册的实体: 目录存在性 + manifest 存在性."""
     violations: list[str] = []
-    for item in items:
-        path = str(item.get("path", "")).rstrip("/")
+    for entity in entities:
+        path = str(entity.get("source_path", "")).rstrip("/")
         if not path:
-            violations.append(f"{domain} catalog 条目缺 path")
+            violations.append(f"{domain} StateIndex 条目缺 source_path: {entity.get('entity_code')}")
             continue
         if not (repo_root / path).is_dir():
-            violations.append(f"{domain} catalog 指向不存在目录: {path}")
-        manifest_path = item.get("manifest_path")
-        if not manifest_path:
-            violations.append(f"{domain} catalog 条目缺 manifest_path: {path}")
-        elif not (repo_root / str(manifest_path)).exists():
-            violations.append(f"{domain} catalog manifest_path 不存在: {manifest_path}")
-        pipeline_method = item.get("pipeline_method")
-        if not isinstance(pipeline_method, dict):
-            violations.append(f"{domain} catalog 条目缺 pipeline_method: {path}")
-        else:
-            for field in ("plugin", "method", "workflow_kind", "entry_command"):
-                if not pipeline_method.get(field):
-                    violations.append(f"{domain} catalog pipeline_method 缺字段 {field}: {path}")
+            violations.append(f"{domain} StateIndex 指向不存在目录: {path}")
+        manifest_path = repo_root / path / "manifest.json"
+        if not manifest_path.exists():
+            violations.append(f"{domain} StateIndex 条目缺 manifest.json: {path}")
     return violations
 
 
 def run(repo_root: Path) -> dict:
-    if yaml is None:
-        return {"status": "SKIP", "reason": "yaml 未安装"}
-
     violations: list[str] = []
 
-    # factor
-    factor_idx = repo_root / "factor" / "research" / "catalog.yaml"
+    # factor: 对比 StateIndex 注册 vs 文件系统实际目录
     factor_dirs = _scan_factor_dirs(repo_root)
-    factor_items = _read_catalog(factor_idx, "factors")
-    factor_declared = _paths_from_catalog(factor_items)
+    factor_entities = _query_state_index(repo_root, "factor_research")
+    factor_declared = _paths_from_state_index(factor_entities)
     ghosts = factor_declared - factor_dirs
     wild = factor_dirs - factor_declared
     for g in sorted(ghosts):
-        violations.append(f"factor catalog 幽灵 (catalog 有但目录无): {g}")
+        violations.append(f"factor StateIndex 幽灵 (StateIndex 有但目录无): {g}")
     for w in sorted(wild):
-        violations.append(f"factor 野生条目 (目录有但 catalog 无): {w}")
-    violations.extend(_validate_catalog_items(repo_root, factor_items, "factor"))
+        violations.append(f"factor 野生条目 (目录有但 StateIndex 无): {w}")
+    violations.extend(_validate_state_index_entities(repo_root, factor_entities, "factor"))
     for path in sorted(factor_dirs):
         violations.extend(_validate_manifest(repo_root, path, "factor"))
 
-    # strategy
-    strategy_idx = repo_root / "strategy" / "research" / "catalog.yaml"
+    # strategy: 对比 StateIndex 注册 vs 文件系统实际目录
     strategy_dirs = _scan_strategy_dirs(repo_root)
-    strategy_items = _read_catalog(strategy_idx, "strategies")
-    strategy_declared = _paths_from_catalog(strategy_items)
+    strategy_entities = _query_state_index(repo_root, "strategy_research")
+    strategy_declared = _paths_from_state_index(strategy_entities)
     ghosts_s = strategy_declared - strategy_dirs
     wild_s = strategy_dirs - strategy_declared
     for g in sorted(ghosts_s):
-        violations.append(f"strategy catalog 幽灵: {g}")
+        violations.append(f"strategy StateIndex 幽灵: {g}")
     for w in sorted(wild_s):
-        violations.append(f"strategy 野生条目 (目录有但 catalog 无): {w}")
-    violations.extend(_validate_catalog_items(repo_root, strategy_items, "strategy"))
+        violations.append(f"strategy 野生条目 (目录有但 StateIndex 无): {w}")
+    violations.extend(_validate_state_index_entities(repo_root, strategy_entities, "strategy"))
     for path in sorted(strategy_dirs):
         violations.extend(_validate_manifest(repo_root, path, "strategy"))
 
@@ -146,6 +134,6 @@ def run(repo_root: Path) -> dict:
         "violations": violations,
         "factor_dir_count": len(factor_dirs),
         "strategy_dir_count": len(strategy_dirs),
-        "factor_catalog_count": len(factor_declared),
-        "strategy_catalog_count": len(strategy_declared),
+        "factor_index_count": len(factor_declared),
+        "strategy_index_count": len(strategy_declared),
     }
