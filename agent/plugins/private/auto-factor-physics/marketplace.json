@@ -1,0 +1,55 @@
+{
+  "name": "auto-factor-physics",
+  "version": "1.0.0",
+  "tier": "private",
+  "research_domain": "factor",
+  "workflow_kind": "physics_research",
+  "description": "物理因子研究私域插件 — 5 专属 skill (arxiv-fetch/physics-extract/physics-construct/physics-improve/physics-align) + 3 共享 skill (backtest/standard/experience). 从物理学视角 (布朗运动/热力学/波动方程/多重分形/排列熵) 构建因子, 最终只落标准 factor 产物.",
+  "commands_dir": "commands",
+  "skills": [
+    "arxiv-fetch",
+    "physics-extract",
+    "physics-construct",
+    "backtest",
+    "physics-improve",
+    "physics-align",
+    "standard",
+    "experience"
+  ],
+  "required_skills": [
+    "standard"
+  ],
+  "subagents": [
+    "auto-data-ops"
+  ],
+  "input_contracts": [
+    "data.matrix",
+    "data.cache",
+    "factor.standard"
+  ],
+  "output_contracts": [
+    "factor.standard",
+    "data.pipeline.factor_standard",
+    "data.cache.factor"
+  ],
+  "research_catalog": "state_index:factor_research",
+  "web_monitor": {
+    "domain": "factor",
+    "menu": "研究插件",
+    "route_id": "factor.plugin.auto-factor-physics",
+    "status": "registered"
+  },
+  "depends_on_quant_core": [
+    "quant_core.factor",
+    "quant_core.factor.dependency_graph",
+    "quant_core.data.adapter",
+    "quant_core.data.universe",
+    "quant_core.scorer",
+    "quant_core.experience",
+    "quant_core.runtime"
+  ],
+  "origins": {
+    "physics_paper": "走 arxiv-fetch→physics-extract→physics-construct→backtest→physics-improve(条件)→physics-align→standard 7 步 (来自物理/数学论文, 含理论对齐审计)",
+    "physics_theory": "走 physics-extract→physics-construct→backtest→physics-improve(条件)→standard 5 步 (基于物理理论直推, 无特定论文对标, 跳过 arxiv-fetch + physics-align)"
+  }
+}

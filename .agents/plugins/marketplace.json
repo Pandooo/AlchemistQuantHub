@@ -110,6 +110,27 @@
       }
     },
     {
+      "name": "auto-factor-physics",
+      "source": {
+        "source": "local",
+        "path": "./agent/plugins/private/auto-factor-physics"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity",
+      "tier": "private",
+      "research_domain": "factor",
+      "workflow_kind": "physics_research",
+      "web_monitor": {
+        "domain": "factor",
+        "menu": "研究插件",
+        "route_id": "factor.plugin.auto-factor-physics",
+        "status": "registered"
+      }
+    },
+    {
       "name": "auto-factor-replicate",
       "source": {
         "source": "local",

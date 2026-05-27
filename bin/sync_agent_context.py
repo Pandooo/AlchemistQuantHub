@@ -39,6 +39,7 @@ PROJECT_VERSION = "1.0.0a5"
 PLUGIN_SKILL_DOMAINS = {
     "auto-compute": "compute",
     "auto-data": "data",
+    "auto-factor-physics": "factor",
     "auto-factor-replicate": "factor",
     "auto-literature": "literature",
     "auto-scaffold": "scaffold",
@@ -49,6 +50,7 @@ PLUGIN_SKILL_DOMAINS = {
 PLUGIN_DISPLAY_NAMES = {
     "auto-compute": "AQH Auto Compute",
     "auto-data": "AQH Auto Data",
+    "auto-factor-physics": "AQH Auto Factor Physics",
     "auto-factor-replicate": "AQH Auto Factor Replicate",
     "auto-literature": "AQH Auto Literature",
     "auto-scaffold": "AQH Auto Scaffold",
@@ -64,6 +66,10 @@ PLUGIN_DEFAULT_PROMPTS = {
     "auto-data": [
         "盘点一个数据需求的 cache/matrix/raw 命中情况",
         "把已确认 raw 数据转换成 matrix",
+    ],
+    "auto-factor-physics": [
+        "从一篇物理论文提取量化因子信号",
+        "改进一个物理因子的瓶颈指标",
     ],
     "auto-factor-replicate": [
         "启动一个因子研究的 spec 到回测流程",
@@ -92,6 +98,7 @@ CODEX_CODE_CAPABILITIES = {
     "auto-data": ["Interactive", "Read", "Write"],
     "auto-literature": ["Interactive", "Read", "Write"],
     "auto-compute": ["Interactive", "Read", "Write"],
+    "auto-factor-physics": ["Interactive", "Read", "Write"],
     "auto-factor-replicate": ["Interactive", "Read", "Write"],
     "auto-strategy-replicate": ["Interactive", "Read", "Write"],
     "auto-scaffold": ["Interactive", "Read", "Write"],
