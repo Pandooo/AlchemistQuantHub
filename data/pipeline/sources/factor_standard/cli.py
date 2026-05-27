@@ -126,9 +126,9 @@ def main():
     p_upd = sub.add_parser("update", help="增量更新单因子")
     p_upd.add_argument("factor_code")
 
-    p_repair = sub.add_parser("repair-registry", help="用已有 score.parquet 补齐单因子 _registry.json")
+    p_repair = sub.add_parser("repair-registry", help="用已有 score.parquet 补齐单因子 StateIndex 运行记录")
     p_repair.add_argument("factor_code")
-    p_repair.add_argument("--force", action="store_true", help="_registry.json 已存在时也重写")
+    p_repair.add_argument("--force", action="store_true", help="StateIndex 已有记录时也重写")
 
     p_upd_all = sub.add_parser("update-all", help="批量增量更新全部因子")
     p_upd_all.add_argument("--parallel", "-j", type=int, default=1, help="并行进程数 (默认 1 串行)")
@@ -232,7 +232,7 @@ def main():
                         runnable.append(code)
                 layer_result = _update_layer_parallel(runnable, n_workers=args.parallel) if runnable else {}
                 for code, payload in layer_result.items():
-                    if payload.get("status") == "failed":
+                    if payload.get("status") in {"failed", "requires_training", "blocked"}:
                         blocked_or_failed.add(code)
                 result.update(layer_result)
         else:

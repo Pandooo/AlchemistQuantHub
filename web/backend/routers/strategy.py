@@ -1,6 +1,6 @@
 """strategy router — 策略页 API
 
-读取真实平台数据: strategy/standard/catalog.yaml + strategy/research/ + pipeline/strategy_standard/
+读取真实平台数据: StateIndex + strategy/research/ + pipeline/strategy_standard/
 
 附加:
 - /funds/categories + /funds/search + /funds/{secucode}: gild cn_fund_basicinfo 二级搜索
@@ -29,10 +29,8 @@ router = APIRouter(tags=["strategy"])
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 STANDARD_DIR = PROJECT_ROOT / "strategy" / "standard"
-CATALOG_PATH = STANDARD_DIR / "catalog.yaml"
 RESEARCH_DIR = PROJECT_ROOT / "strategy" / "research"
 PIPELINE_DIR = PROJECT_ROOT / "data" / "pipeline" / "sources" / "strategy_standard"
-REGISTRY_PATH = PIPELINE_DIR / "registry.yaml"
 CACHE_DIR = PROJECT_ROOT / ".data" / "cache" / "strategy"
 TAGS_SCHEMA_PATH = STANDARD_DIR / "_tags_schema.yaml"
 
@@ -52,11 +50,20 @@ def _mtime_str(p: Path) -> str:
 
 
 def _parse_catalog() -> list[dict]:
-    if not CATALOG_PATH.exists():
-        return []
-    import yaml
-    data = yaml.safe_load(CATALOG_PATH.read_text(encoding="utf-8"))
-    return data.get("strategies", []) if data else []
+    from quant_core.state_index import query
+    entities = query.list_entities("strategy_standard")
+    return [
+        {
+            "strategy_code": e.get("entity_code", ""),
+            "name": e.get("display_name") or e.get("entity_code", "").lower(),
+            "category": e.get("category", ""),
+            "standard_path": e.get("source_path", ""),
+            "origin": e.get("origin", ""),
+            "version": e.get("version", ""),
+            "user": e.get("author", ""),
+        }
+        for e in entities
+    ]
 
 
 def _parse_spec_header(spec_path: Path) -> dict:
@@ -220,7 +227,7 @@ async def index():
 
 @router.get("/catalog")
 async def catalog():
-    """Standard strategies from catalog.yaml."""
+    """Standard strategies from StateIndex."""
     strategies = _parse_catalog()
     return {"strategies": strategies, "total": len(strategies)}
 
@@ -402,12 +409,9 @@ async def research_image(strategy_name: str, path: str = ""):
 
 
 # ─────────────────────────────────────────────────────────────────────────
-# Research Progress — auto-strategy-replicate 7 阶段进度, 优先读 strategy/research/catalog.yaml
+# Research Progress — auto-strategy-replicate 7 阶段进度, 从 StateIndex 读取
 # ─────────────────────────────────────────────────────────────────────────
 
-RESEARCH_CATALOG_PATH = PROJECT_ROOT / "strategy" / "research" / "catalog.yaml"
-
-# auto-strategy-replicate:strategy 命令定义的阶段顺序 (主线 + 旁路)
 PROGRESS_PHASES = [
     "spec",
     "align_spec_only",
@@ -420,16 +424,20 @@ PROGRESS_PHASES = [
 
 
 def _load_research_catalog() -> dict[str, dict]:
-    """读取 strategy/research/catalog.yaml, 返回 strategy_code/path/research_key → entry 映射."""
-    if not RESEARCH_CATALOG_PATH.exists():
-        return {}
-    import yaml
-    try:
-        data = yaml.safe_load(RESEARCH_CATALOG_PATH.read_text(encoding="utf-8")) or {}
-    except Exception:  # noqa: BLE001
-        return {}
+    """从 StateIndex 读取 strategy_research 实体, 返回 strategy_code/path/research_key → entry 映射."""
+    from quant_core.state_index import query
     out: dict[str, dict] = {}
-    for entry in data.get("strategies", []) or []:
+    entities = query.list_entities("strategy_research")
+    for e in entities:
+        entry = {
+            "strategy_code": e.get("entity_code", ""),
+            "path": e.get("source_path", ""),
+            "source_report": e.get("source_report", ""),
+            "doc_id": e.get("literature_id", ""),
+            "spec_version": e.get("spec_version", ""),
+            "origin": e.get("origin", ""),
+            "author": e.get("author", ""),
+        }
         sc = str(entry.get("strategy_code", "")).upper()
         if sc:
             out[sc] = entry
@@ -463,7 +471,7 @@ def _rounds_summary(strat_dir: Path) -> tuple[int, int, str]:
 
 
 def _derive_progress_from_scan(strat_item: dict, round_count: int, align_kind: str) -> dict:
-    """catalog.yaml 未命中时, 从扫描信息推导出 7 阶段状态."""
+    """StateIndex 未命中时, 从扫描信息推导出 7 阶段状态."""
     has_align = strat_item.get("has_align", False)
     has_code = strat_item.get("has_code", False)
     # standard 包是否存在: 由 catalog (_parse_catalog) 反向匹配 strategy_code
@@ -487,7 +495,7 @@ def _derive_progress_from_scan(strat_item: dict, round_count: int, align_kind: s
 async def research_progress(strategy_name: str):
     """返回单个研究策略的 7 阶段进度 + round/审计上下文.
 
-    数据源优先级: strategy/research/catalog.yaml → _scan_research_strategies + rounds 派生.
+    数据源优先级: StateIndex (strategy_research 实体) → _scan_research_strategies + rounds 派生.
     """
     match = _find_research_strategy(strategy_name)
     if not match:
@@ -556,8 +564,12 @@ async def pipeline():
     import yaml
 
     registry: dict = {}
-    if REGISTRY_PATH.exists():
-        registry = yaml.safe_load(REGISTRY_PATH.read_text(encoding="utf-8")) or {}
+    try:
+        from quant_core.state_index import query
+        entities = query.list_entities("strategy_standard", with_deps=True)
+        registry = {"factors": entities}
+    except Exception:  # noqa: BLE001
+        pass
 
     cache_items = _scan_cache()
 
@@ -850,7 +862,7 @@ def _build_research_prompt_instruction(
         生成要求:
         1. 不要提前指定 strategy_name 或 category; 命名与分类应由 `{plugin}:spec` 基于材料提炼, 必要时 AskUserQuestion。
         2. 明确要求研究目录写入 `manifest.json`, 且 `pipeline_method.plugin` = `{plugin}`。
-        3. 明确要求同步 `strategy/research/catalog.yaml`, 让 Web 进度可追踪。
+        3. 研究进度通过 StateIndex 自动追踪, 无需手动同步索引文件。
         4. 明确平台约束: 输入只能来自 `.data/matrix` / `.data/cache` / standard 产物; 最终只能落 `strategy.standard`。
         5. 明确流程: spec → construct → backtest → align → standard → experience, 但表述要结合材料来源动态改写。
         6. 对报告池/上传报告, 要要求先粗读报告并提炼交易规则、组合构建、调仓频率、成本假设、样本、基准和业绩锚点。
@@ -895,7 +907,7 @@ def _fallback_research_prompt(
 
         ## 平台约束
         1. 研究目录必须写入 `manifest.json`, 并在 `pipeline_method.plugin` 记录 `{plugin}`。
-        2. 同步维护 `strategy/research/catalog.yaml`, 让 Web 研究列表能按 pipeline 展示进度。
+        2. 研究进度通过 StateIndex 自动追踪, Web 研究列表按 pipeline 展示进度。
         3. 输入只能消费 `.data/matrix`、`.data/cache` 或已 standard 的平台产物。
         4. 中间研究过程可以开放, 但最终产物只能是标准 `strategy.standard`。
         5. 任何 SPEC 参数或报告复现歧义都先停下来询问用户, 不自行假设。

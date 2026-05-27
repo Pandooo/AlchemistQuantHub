@@ -2,7 +2,7 @@
 
 管理三类任务:
 1. cron 定时任务: factor 增量 / strategy 增量 / 文档审计 (auto-scaffold/audit)
-2. hook 触发任务: registry_change (新因子初始化) + matrix_cascade (数据级联)
+2. hook 触发任务: state_index_change (新因子初始化) + matrix_cascade (数据级联)
 3. 心跳检查: CC 会话状态监控 + PTY 终端活跃度 (web 就绪后)
 
 启动方式:
@@ -108,7 +108,7 @@ class GatewayScheduler:
                 check=self._check_registry_change,
                 action=self._action_registry_change,
                 cooldown=rc_cfg.get("cooldown", 120),
-                description="registry.yaml mtime 变化 → 自动初始化新因子 cache",
+                description="StateIndex mtime 变化 → 自动初始化新因子 cache",
             )
 
         # Hook 2: matrix_cascade
@@ -131,15 +131,15 @@ class GatewayScheduler:
 
     def _init_registry_mtime(self) -> None:
         self._factor_registry_mtime: float = 0
-        reg_path = PROJECT_ROOT / "data" / "pipeline" / "sources" / "factor_standard" / "registry.yaml"
-        if reg_path.exists():
-            self._factor_registry_mtime = reg_path.stat().st_mtime
+        db_path = PROJECT_ROOT / ".data" / "state_index.sqlite"
+        if db_path.exists():
+            self._factor_registry_mtime = db_path.stat().st_mtime
 
     def _check_registry_change(self) -> bool:
-        reg_path = PROJECT_ROOT / "data" / "pipeline" / "sources" / "factor_standard" / "registry.yaml"
-        if not reg_path.exists():
+        db_path = PROJECT_ROOT / ".data" / "state_index.sqlite"
+        if not db_path.exists():
             return False
-        current_mtime = reg_path.stat().st_mtime
+        current_mtime = db_path.stat().st_mtime
         if current_mtime > self._factor_registry_mtime:
             self._factor_registry_mtime = current_mtime
             return True
@@ -238,8 +238,8 @@ class GatewayScheduler:
     def register_cron_tasks(self) -> None:
         """注册 cron 定时任务. M2 默认四类:
 
-        1. factor_increment — 21:00 因子增量跑批 (扫 factor_standard/registry.yaml)
-        2. strategy_increment — 21:30 策略增量跑批 (扫 strategy_standard/registry.yaml, 在 factor 之后)
+        1. factor_increment — 21:00 因子增量跑批 (扫 StateIndex)
+        2. strategy_increment — 21:30 策略增量跑批 (扫 StateIndex, 在 factor 之后)
         3. scaffold_audit — 10:00 文档审计 (auto-scaffold/audit)
         4. cache_refresh — 周日 00:30 Featurize 数据集刷新
 
@@ -256,7 +256,7 @@ class GatewayScheduler:
                 command=[
                     venv_python, "-m", "agent.gateway.tasks.factor_increment",
                 ],
-                description="因子标准包增量跑批 (扫 factor_standard/registry.yaml)",
+                description="因子标准包增量跑批 (扫 StateIndex)",
                 notify_on_red=fi_config.get("notify_on_red", True),
             ))
             logger.info("已注册 cron 任务: factor_increment (%s)", fi_config.get("schedule", "0 21 * * *"))
@@ -270,7 +270,7 @@ class GatewayScheduler:
                 command=[
                     venv_python, "-m", "agent.gateway.tasks.strategy_increment",
                 ],
-                description="策略标准包增量跑批 (扫 strategy_standard/registry.yaml)",
+                description="策略标准包增量跑批 (扫 StateIndex)",
                 notify_on_red=si_config.get("notify_on_red", True),
             ))
             logger.info("已注册 cron 任务: strategy_increment (%s)", si_config.get("schedule", "30 21 * * *"))

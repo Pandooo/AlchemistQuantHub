@@ -9,24 +9,24 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[5]
-FACTOR_STANDARD_DIR = ROOT / "factor" / "standard"
-CATALOG_PATH = FACTOR_STANDARD_DIR / "catalog.yaml"
 EXP_DIR = ROOT / ".data" / "experience"
 
 
 def load_catalog() -> dict:
-    try:
-        import yaml
-    except Exception as exc:
-        raise RuntimeError("缺少 PyYAML，无法读取 factor/standard/catalog.yaml") from exc
-
-    if not CATALOG_PATH.exists():
-        return {"factors": []}
-
-    data = yaml.safe_load(CATALOG_PATH.read_text(encoding="utf-8")) or {}
-    if isinstance(data, dict):
-        return data
-    return {"factors": []}
+    """从 StateIndex 加载标准化因子索引."""
+    from quant_core.state_index import query
+    entities = query.list_entities("factor_standard")
+    factors = [
+        {
+            "factor_code": e.get("entity_code", ""),
+            "name": e.get("entity_code", "").lower(),
+            "category": e.get("category", ""),
+            "version": e.get("version", ""),
+            "standard_path": e.get("source_path", ""),
+        }
+        for e in entities
+    ]
+    return {"factors": factors}
 
 
 def note_exists(

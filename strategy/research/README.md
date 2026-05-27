@@ -35,7 +35,7 @@
 }
 ```
 
-`strategy/research/catalog.yaml` 是派生索引, 从 `manifest.json` + `SPEC.md` + `rounds/r*/_metadata.json` 重建。
+research 项目状态由 StateIndex 聚合 (`scanner.scan_research()`), 从 `manifest.json` + `SPEC.md` + `rounds/r*/_metadata.json` 扫描写入。
 
 ## 三步飞轮
 

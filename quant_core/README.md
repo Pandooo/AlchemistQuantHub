@@ -16,11 +16,11 @@ quant_core/
 │   ├── backtest_contract.py      ★ 研报/SPEC 回测参数契约解析 + 无默认值门禁
 │   ├── low_frequency_backtest.py ★ 低频 T+1 因子策略标准净值/回撤/分组收益
 │   ├── leakage_audit.py          ★ 因子产物时序/前视泄露审计 CLI + 报告对象
-│   ├── registry.py               ★ FactorRegistry + FactorEntry: 扫盘 factor/standard + research, catalog.yaml 派生
+│   ├── registry.py               ★ FactorRegistry + FactorEntry: 扫盘 factor/standard + research, StateIndex 派生
 │   ├── validators.py             ★ validate_factor: AST 安全 + 元信息 + calc 签名 静态合规
 │   ├── templates.py              ★ DEFAULT_TEMPLATE + MULTI_FACTOR_* + render_default_template / render_multi_factor_template
 │   ├── dependency_graph.py       ★ FactorDependencyGraph + parse_factor_spec_data_env + build_graph_from_registry
-│   ├── standard_register.py      ★ 标准因子注册 + 管线派生 (register_factor_to_pipeline / rebuild_pipeline_registry)
+│   ├── standard_register.py      ★ 标准因子注册 + StateIndex 写入 (register_factor_to_state_index)
 │   ├── ast_extractor.py          ★ 多因子 AST 拆散 (extract_single_factor_class, 标准化入库时用)
 │   └── ops/                      ★ 纯公式文档库 (无代码封装, P8; agent 在 calc 内手写 pandas)
 │       ├── catalog.yaml          公式索引 + semantic_aliases + new_operator_proposals
@@ -44,7 +44,7 @@ quant_core/
 │   ├── dq/                       ★ M1.5a: DataQuality 检查器
 │   ├── align/                    ★ M1.5a: 五方一致性审计
 │   ├── views/                    ★ M1.5a: OOTVView / OTTVView / OTIVView / PointInTimeView
-│   ├── universe.py               ★ Universe + members_for_date(s) (matrix 缺失时降级 + strict 模式)
+│   ├── universe.py               ★ Universe + members_for_date(s) (gild interval view 优先, matrix 兼容 fallback)
 │   ├── materialization.py        ★ 切 parquet (P3 cache 三规范), aqh_materialized_v2
 │   ├── source_adapters/          DataAdapter Protocol
 │   └── rqalpha_bridge/           ★ 数据 → rqalpha 引擎桥接 (单向依赖 data + rqalpha, 不被 strategy 反向 import)
@@ -89,7 +89,7 @@ quant_core/
 │   └── round_manager.py          rounds/r{N} 迭代目录管理 (factor/strategy research 流程专用)
 └── version/                      ★ 数据飞轮版本管理
     ├── current.yaml              当前 core_version
-    └── compatibility.yaml        跨版本兼容矩阵 (factor/strategy MANIFEST.json 通过 core_version 比对)
+    └── compatibility.yaml        跨版本兼容矩阵 (StateIndex entity 的 core_version 字段比对)
     # 历史叙事由 git log 提供, 不维护单独 changelog.md (alpha 阶段)
 ```
 
@@ -123,7 +123,7 @@ quant_core ←─→ 各模块结果可比
 # 因子: 定义 / 执行 / 注册 / 校验 / 模板 (BaseFactor 单一路径)
 from quant_core.factor import (
     # 定义 (唯一范式)
-    BaseFactor, Dependency, FieldMeta, PostProcess,
+    BaseFactor, Dependency, FieldMeta, MODEL_UNIVERSE_FIELD, PostProcess,
     WINSORIZE_3SIGMA, NEUTRALIZE_INDUSTRY_DEMEAN, NEUTRALIZE_SIZE_OLS, STANDARDIZE_RANK,
     # 执行
     execute_factor, FactorRunner, FactorResult,

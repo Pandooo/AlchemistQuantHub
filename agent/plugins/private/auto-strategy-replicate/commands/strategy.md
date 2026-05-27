@@ -8,7 +8,7 @@ phase: orchestrator
 depends-on: []
 produces:
   - "strategy/research/<user>/<cat>/<name>/manifest.json (pipeline_method 事实源)"
-  - "strategy/research/catalog.yaml (派生索引)"
+  - "StateIndex strategy_research 实体 (本 command 唯一维护)"
   - "本 command 仅编排, 实际产物由下游 skill 产出: SPEC.md → strategy.py → BACKTEST_REPORT.md → [ALIGN_REPORT.md] → strategy/standard/<cat>/<name>/v{N}/"
 next: 条件路由 — spec / construct / backtest / align / standard / experience 之一  # 详见 §3
 skip-allowed: true
@@ -23,7 +23,7 @@ skip-allowed: true
 - **输入**: 策略名 / 研报 PDF / 自由意图
 - **输出**: 完整流水线产物 (SPEC.md → strategy.py → BACKTEST_REPORT.md → [ALIGN_REPORT.md] → strategy/standard/<cat>/<name>/v{N}/)
 
-**流程事实源**: `strategy/research/<user>/<cat>/<name>/manifest.json` 记录 `pipeline_method` (哪个 private plugin / 哪套方法驱动)。当前默认是 `auto-strategy-replicate`; catalog 只聚合该字段。
+**流程事实源**: `strategy/research/<user>/<cat>/<name>/manifest.json` 记录 `pipeline_method` (哪个 private plugin / 哪套方法驱动)。当前默认是 `auto-strategy-replicate`; StateIndex 统一管理实体状态。
 
 ## §2 流水线总览
 
@@ -111,7 +111,7 @@ skip-allowed: true
 ## §6 调用方式
 
 ```bash
-# 重建 strategy research manifest + catalog
+# 刷新 strategy research manifest + 触发 StateIndex 扫描
 .venv/bin/python3 agent/plugins/private/auto-strategy-replicate/scripts/rebuild_catalog.py
 
 # 全自动跑流水线 (从入口到 standard)
@@ -140,9 +140,9 @@ skip-allowed: true
 | skill (旁路由) | [[agent/skills/strategy/experience/SKILL.md\|experience]] | 经验蒸馏 (standard 后强制) |
 | skill (跨插件) | [[agent/skills/data/matrix-build/SKILL.md\|matrix-build]] | 数据缺口补齐 |
 | skill (跨插件) | [[agent/skills/factor/standard/SKILL.md\|factor/standard]] | 上游因子入库 (策略 cache_inputs 引用) |
-| 脚本 | [[agent/plugins/private/auto-strategy-replicate/scripts/rebuild_catalog.py\|rebuild_catalog.py]] | research manifest + catalog 派生重建 |
+| 脚本 | [[agent/plugins/private/auto-strategy-replicate/scripts/rebuild_catalog.py\|rebuild_catalog.py]] | manifest 刷新 + StateIndex 扫描 |
 | 派生产物 | `strategy/research/<user>/<cat>/<name>/manifest.json` | per-research 流水线方法事实源 |
-| 派生产物 | `strategy/research/catalog.yaml` | 全局状态仪表盘 |
+| 派生产物 | StateIndex (`query.list_entities("strategy_research")`) | 全局状态仪表盘 |
 | 派生产物 | `strategy/research/{user}/{cat}/{name}/SPEC.md` | Phase 1 输出 |
 | 派生产物 | `strategy/research/{user}/{cat}/{name}/exploration/strategy.py` | Phase 2 输出 |
 | 派生产物 | `rounds/r{N}/strategies/{STRATEGY_CODE}/` | Phase 3 单策略产物目录 |

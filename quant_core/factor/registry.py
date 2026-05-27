@@ -1,4 +1,4 @@
-"""FactorRegistry — 因子注册器 + catalog 索引
+"""FactorRegistry — 因子注册器 + StateIndex 索引
 
 扫描两条路径加载 Factor 类:
 - standard: factor/standard/<category>/<name>/latest/factor.py (默认只取活跃版本)
@@ -10,12 +10,12 @@
 - list_factors(): 返回 FactorEntry 列表
 - get(factor_code, version=None, source=None): 取出 BaseFactor 子类
 - load_from_path(path): 单文件动态加载
-- rebuild_catalog(): 把 standard 索引刷到 factor/standard/catalog.yaml
+- rebuild_catalog(): 触发 StateIndex 全量扫描
 
-P2: 文件 = 事实源, catalog.yaml = 派生 (扫描重建)。
+P2: 文件 = 事实源, StateIndex = 派生 (扫描重建)。
 P4: 跨模块只通过 standard 包 + matrix 引用, 不串内部。
 
-核心能力: 动态 import factor.py + 按目录扫盘 + 双源 (research + standard) + catalog 重建。
+核心能力: 动态 import factor.py + 按目录扫盘 + 双源 (research + standard) + StateIndex 重建。
 默认语义: standard 活跃版本优先; 已入库的同名 research 因子被 standard 覆盖, 不进入默认注册表。
 """
 
@@ -356,53 +356,10 @@ class FactorRegistry:
         cls = load_factor_class(absolute)
         return _entry_from_class(cls, path=absolute, source="adhoc", user=str(cls.author or "unknown"))
 
-    def rebuild_catalog(self, *, catalog_path: str | Path | None = None) -> Path:
-        """把 standard 索引写回 factor/standard/catalog.yaml (从 MANIFEST 派生, 不手改原则)。"""
-        self._ensure_discovered()
-        target = Path(catalog_path) if catalog_path else (self.standard_root / "catalog.yaml")
-        standard_entries = [e for e in self._entries if e.source == "standard"]
-        factors: list[dict] = []
-        for entry in standard_entries:
-            factor_py = Path(entry.path)
-            package_dir = factor_py.parent
-            manifest_path = package_dir / "MANIFEST.json"
-            manifest: dict = {}
-            if manifest_path.exists():
-                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            rel_parts = package_dir.relative_to(self.standard_root).parts
-            if len(rel_parts) >= 2:
-                style = rel_parts[0]
-                package_version = rel_parts[2] if len(rel_parts) >= 3 else "v1"
-            else:
-                style = entry.category
-                package_version = entry.version
-            factors.append({
-                "factor_code": manifest.get("factor_code", entry.factor_code),
-                "name": str(manifest.get("factor_code", entry.factor_code)).lower(),
-                "category": manifest.get("category", entry.category),
-                "style": manifest.get("style", style),
-                "version": manifest.get("version", entry.version),
-                "package_version": package_version,
-                "standard_path": str(package_dir.relative_to(REPO_ROOT)),
-                "origin": manifest.get("origin", entry.origin),
-                "user": manifest.get("user") or _infer_user_from_manifest(manifest),
-                "audit_status": manifest.get("audit_status", "pending"),
-                "audited_at": (
-                    manifest.get("migrated_at", "").split("T")[0]
-                    if "T" in manifest.get("migrated_at", "")
-                    else None
-                ),
-            })
-        payload = {
-            "schema_version": "1.0.0",
-            "factors": sorted(factors, key=lambda x: (x["category"], x["name"], x["version"])),
-        }
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(
-            yaml.safe_dump(payload, allow_unicode=True, sort_keys=False),
-            encoding="utf-8",
-        )
-        return target
+    def rebuild_catalog(self) -> None:
+        """触发 StateIndex 全量扫描."""
+        from quant_core.state_index.scanner import scan_factor_standard
+        scan_factor_standard()
 
     # ----- 内部 -----
 

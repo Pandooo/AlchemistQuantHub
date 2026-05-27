@@ -1,7 +1,7 @@
 """factor_increment / strategy_increment 共用底座.
 
-读 data/pipeline/sources/<kind>_standard/registry.yaml, 对每个 incremental_ready=true
-的条目, subprocess 跑 standard_path 下的 main() 入口, 传入 4 个时间环境变量.
+从 StateIndex 读取 incremental_ready=true 的实体, subprocess 跑 standard_path 下的
+main() 入口, 传入 4 个时间环境变量.
 
 模块名 _increment_base.py 下划线开头, 防止误被 `python -m agent.gateway.tasks._increment_base` 当任务跑.
 """
@@ -16,8 +16,6 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-import yaml
-
 logger = logging.getLogger(__name__)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -25,15 +23,33 @@ RUN_RECORDS_DIR = PROJECT_ROOT / ".platform" / "run_records"
 
 
 def load_registry(kind: str) -> dict:
-    """读 data/pipeline/sources/<kind>_standard/registry.yaml.
+    """从 StateIndex 读取 incremental_ready 的实体列表.
 
     kind: "factor" | "strategy"
     """
-    path = PROJECT_ROOT / "data" / "pipeline" / "sources" / f"{kind}_standard" / "registry.yaml"
-    if not path.exists():
-        logger.warning("registry 不存在: %s", path)
+    entity_type = f"{kind}_standard"
+    try:
+        from quant_core.state_index import query
+        entities = query.list_entities(entity_type, with_deps=True)
+        items = []
+        for e in entities:
+            entry = {
+                "name": e.get("entity_code", "").lower(),
+                f"{kind}_code": e.get("entity_code", ""),
+                "standard_path": e.get("source_path", ""),
+                "incremental_ready": bool(e.get("incremental_ready")),
+                "schedule": e.get("schedule", ""),
+                "matrix_inputs": [
+                    {"field": d["dep_code"], "window": d.get("window")}
+                    for d in e.get("dependencies", [])
+                    if d.get("dep_type") == "matrix"
+                ],
+            }
+            items.append(entry)
+        return {f"{kind}s": items}
+    except Exception as exc:
+        logger.warning("StateIndex 不可用: %s", exc)
         return {f"{kind}s": []}
-    return yaml.safe_load(path.read_text(encoding="utf-8")) or {f"{kind}s": []}
 
 
 def detect_incremental_window(cache_dir: Path, indicator: str = "nav") -> tuple[str, str]:

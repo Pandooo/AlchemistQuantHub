@@ -2,7 +2,7 @@
  * ResearchProgress — auto-factor-replicate / auto-strategy-replicate 主线 + 旁路 8 阶段进度的可视化卡片.
  *
  * 用 antd Steps (无交互, 纯展示) 替代命令行原有的 ASCII 表格.
- * 取数: GET {apiPrefix}/research-progress/{itemName} → 优先读 research/catalog.yaml (派生索引)
+ * 取数: GET {apiPrefix}/research-progress/{itemName} → 优先读 StateIndex
  *       兜底 _scan_research_<factor|strategy>s 实际目录派生.
  *
  * 阶段顺序由后端 phase_order 返回, 与 plugin 对应命令保持一致.
@@ -175,7 +175,7 @@ const ResearchProgress: React.FC<Props> = ({ itemName, apiPrefix, pluginName }) 
           style={{ margin: 0, fontSize: 10, marginLeft: 'auto' }}
           color={data.source === 'catalog' ? 'green' : 'default'}
         >
-          数据源: {data.source === 'catalog' ? 'catalog.yaml' : 'scan-fallback'}
+          数据源: {data.source === 'catalog' ? 'StateIndex' : 'scan-fallback'}
         </Tag>
       </div>
 
@@ -195,7 +195,7 @@ const ResearchProgress: React.FC<Props> = ({ itemName, apiPrefix, pluginName }) 
             <Text style={{ fontSize: 11 }}>
               进度由实际目录扫描派生; 跑
               <Text code style={{ fontSize: 11 }}> {REBUILD_HINT[apiPrefix]} </Text>
-              可拿 catalog.yaml 精确状态.
+              可拿 StateIndex 精确状态.
             </Text>
           }
         />

@@ -71,7 +71,7 @@ def compute_reference_score(style_key: str, style_cfg: dict, target_index: pd.In
     if ref_type == "standard" and ref.get("path"):
         # 引用已有标准因子的 cache score
         std_path = ROOT / ref["path"]
-        # 从 standard_path 找对应 cache 目录 (registry.yaml)
+        # 从 standard_path 找对应 cache 目录
         return _load_standard_factor_score(std_path, target_index, target_cols)
 
     if ref_type == "matrix_derived" or (ref_type == "standard" and ref.get("fallback")):
@@ -85,18 +85,17 @@ def _load_standard_factor_score(std_path: Path, target_index: pd.Index, target_c
     """从 standard 因子 path 找其 cache score (cache 根路径来自 settings.yaml)."""
     if not std_path.exists():
         return None
-    manifest_path = std_path / "MANIFEST.json"
-    if not manifest_path.exists():
+    factor_py = std_path / "factor.py"
+    if not factor_py.exists():
         return None
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     settings_path = ROOT / "config" / "settings.yaml"
     if settings_path.exists():
         cfg = yaml.safe_load(settings_path.read_text(encoding="utf-8")) or {}
         cache_root = ROOT / (cfg.get("paths", {}).get("cache", {}).get("factor") or ".data/cache/factor")
     else:
         cache_root = ROOT / ".data" / "cache" / "factor"
-    category = (manifest.get("category") or std_path.parent.parent.name).lower()
-    factor_code = str(manifest.get("factor_code") or std_path.parent.name).lower()
+    category = std_path.parent.parent.name.lower()
+    factor_code = std_path.parent.name.lower()
     cache_score = cache_root / category / factor_code / "score.parquet"
     if cache_score.exists():
         df = pd.read_parquet(cache_score)

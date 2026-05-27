@@ -36,6 +36,10 @@ def main():
     with open(LOG, "a", encoding="utf-8") as f:
         f.write(json.dumps(record, ensure_ascii=False) + "\n")
 
+    # entity awareness check
+    if file_path:
+        _check_entity_awareness(file_path)
+
     # matrix 命名校验
     if file_path and ".data/matrix/" in file_path:
         try:
@@ -61,6 +65,33 @@ def main():
                     print(f"⚠ MATRIX WARNING: {w}")
         except Exception:
             pass
+
+
+def _check_entity_awareness(file_path: str):
+    """反查路径索引, 如果文件属于某个实体则提醒 agent."""
+    index_file = ROOT / ".data" / ".entity_path_index.json"
+    if not index_file.exists():
+        return
+    try:
+        index = json.loads(index_file.read_text(encoding="utf-8"))
+    except Exception:
+        return
+
+    try:
+        rel = str(Path(file_path).resolve().relative_to(ROOT))
+    except (ValueError, OSError):
+        return
+
+    rel_lower = rel.lower()
+    for prefix, info in index.items():
+        if rel_lower.startswith(prefix.lower()):
+            print(
+                f"⚠ ENTITY AWARE: 此文件属于 {info['entity_type']} "
+                f"实体 [{info['entity_code']}] ({info.get('display', '')}). "
+                f"如果修改了实体的代码或产物, 请确保状态一致 — "
+                f"运行 scan_entity('{info['entity_code']}') 或等待下次定时扫描."
+            )
+            return
 
 
 if __name__ == "__main__":

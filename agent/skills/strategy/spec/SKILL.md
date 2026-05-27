@@ -41,7 +41,7 @@ SPEC.md 是 `strategy.py` 的 **"合约文件"** — 它的每个字段最终落
 | §6 回测约束声明 ⭐新增 | `BacktestConstraints(price_limit / suspension / st / delist / dividend / split / volume_limit_pct / slippage_bps)` 各子配置 | `quant_core/data/rqalpha_bridge/constraints.py` |
 | §7 rqalpha 集成细节 ⭐新增 | `RQAlphaPlusRunner.run()` 完整参数清单 (frequency / commission_multiplier / extra_mods / log_level / plot / ...) | `quant_core/strategy/rqalpha_runner.py` |
 | strategy.py 加载 | rqalpha 通过 `run_func(init=..., handle_bar=...)` 收 class 方法绑定的闭包 (主类必须命名 `Strategy`, 与 factor 的 `Factor` 同款) | `quant_core/strategy/rqalpha_runner.py:_bind` |
-| 策略发现 (research + standard) | 扫盘 `strategy/research/<user>/<cat>/<name>/strategy.py` + `strategy/standard/<cat>/<name>/v{N}/strategy.py` (标准 catalog.yaml 由 standard skill 维护) | (未来) `StrategyRegistry`, 当前手工 |
+| 策略发现 (research + standard) | 扫盘 `strategy/research/<user>/<cat>/<name>/strategy.py` + `strategy/standard/<cat>/<name>/v{N}/strategy.py` (StateIndex 统一管理) | (未来) `StrategyRegistry`, 当前手工 |
 
 **铁律**: SPEC 写完 ≠ 写完, 必须满足:
 1. 结构合规 (必填章节齐 + tags 4 必填齐 + 📖/[假设] 标注规范) — 见 §1.5 配套工具
@@ -113,7 +113,7 @@ for p in glob.glob("strategy/research/*/*/*/SPEC.md") + glob.glob("strategy/stan
 
 确认后在 SPEC header 标注 `> **策略族**: {family_id}`.
 
-> **派生索引维护**: `strategy/standard/catalog.yaml` 由 standard skill 完稿时调用 rebuild 自动维护. research 策略有 `manifest.json` 记录 `pipeline_method`, `strategy/research/catalog.yaml` 由 `/auto-strategy-replicate:strategy` 重建；`_path_index.yaml` 范式已废弃.
+> **状态管理**: 所有策略状态由 StateIndex (SQLite) 统一管理, `scanner.scan_strategies()` / `scanner.scan_research()` 从文件系统扫入. research 策略有 `manifest.json` 记录 `pipeline_method`.
 
 ### §1.3 历史经验检索 (不可跳过)
 
@@ -222,7 +222,7 @@ SPEC header 必填字段, 与 `quant_core.strategy.StrategyBase` 子类的 `stra
 
 ### §2.2 研究类型 (research_type)
 
-研究类型决定该策略归档后的下游用途. archive skill 会将其同步到 `strategy/standard/catalog.yaml`, 供 auto-product:product-promote 检索时按 role 过滤.
+研究类型决定该策略归档后的下游用途. archive skill 会将其同步到 StateIndex, 供 auto-product:product-promote 检索时按 role 过滤.
 
 | research_type | 用途 | 下游 product_role | 启动方式 |
 |---|---|---|---|
@@ -529,7 +529,7 @@ SPEC 初稿完成后, 生成确认摘要之前:
 **理由**:
 - 文献池只记录"研报本身在研究队列里的位置" (triage/research/discard 三态)
 - 策略是否真正存在由 `strategy/research/<author>/<cat>/<strategy_name>/` 目录的存在性反映
-- 策略的研究阶段 (researching/standardized/paused/abandoned) 由 SPEC.md 头部 (`暂停推进` / `是否废弃`) + `strategy/standard/catalog.yaml` 记录
+- 策略的研究阶段 (researching/standardized/paused/abandoned) 由 SPEC.md 头部 (`暂停推进` / `是否废弃`) + StateIndex 记录
 
 **SPEC.md `文献ID` 字段的作用**:
 - 仅作为**单向引用** — 策略知道自己源于哪篇研报
@@ -594,6 +594,6 @@ SPEC.10 前视清单: [N 项] ✓/✗
 | Python API | `rqalpha.apis.*` (order_target_percent / history_bars / scheduler) | SPEC §7 引用 API 校验 (§3.2) |
 | Python API | `quant_core.factor.ops` + `operators/*.md` + `catalog.yaml` | 算子术语对齐 (§3.1) |
 | 派生产物 | `strategy/research/{user}/{category}/{name}/SPEC.md` | 本 skill 主输出 |
-| 派生产物 | `strategy/standard/catalog.yaml` | 策略族检测扫盘源 (§1.2) |
+| 派生产物 | `.data/state_index.sqlite` | 策略族检测 StateIndex 扫盘源 (§1.2) |
 | 文献池入口 | `.data/literature/catalog/manual/index.csv` + `.data/literature/docs/manual/` | 研报入池前置 (§1.1) |
 | 文献池工具 | `agent.skills.shared.literature.pool_manager.PoolManager` | triage → research promote / discard (§1.1 / §4.2)

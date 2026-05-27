@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""把标准化因子注册到 data/pipeline/sources/factor_standard/registry.yaml.
+"""把标准化因子注册到 StateIndex.
 
-CLI 薄壳 — 核心逻辑已上收到 quant_core.factor.standard_register。
+CLI 薄壳 — 核心逻辑在 quant_core.factor.standard_register。
 
 用法:
     .venv/bin/python3 agent/skills/factor/standard/scripts/register_pipeline.py \\

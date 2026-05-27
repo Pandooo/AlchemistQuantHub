@@ -27,7 +27,14 @@ def _entry() -> dict:
     }
 
 
-def _write_registry(cache_dir: Path, years: list[int], *, missing_seed: int | None = None) -> None:
+def _write_registry(
+    cache_dir: Path,
+    years: list[int],
+    *,
+    missing_seed: int | None = None,
+    checkpoint_version: int | None = None,
+    extra_metadata: dict | None = None,
+) -> None:
     root = cache_dir / "artifacts" / "checkpoints"
     root.mkdir(parents=True)
     records = []
@@ -48,7 +55,10 @@ def _write_registry(cache_dir: Path, years: list[int], *, missing_seed: int | No
                 "manifest_path": f"artifacts/checkpoints/day/uni/year_{year}_manifest.json",
                 "size_bytes": 1,
                 "mtime_iso": "2026-01-01T00:00:00+00:00",
-                "metadata": {},
+                "metadata": {
+                    **({"checkpoint_version": checkpoint_version} if checkpoint_version is not None else {}),
+                    **(extra_metadata or {}),
+                },
             })
         (cache_dir / f"artifacts/checkpoints/day/uni/year_{year}_manifest.json").write_text(
             "{}",
@@ -140,3 +150,23 @@ def test_partial_seed_coverage_requires_only_missing_seed(tmp_path: Path) -> Non
     assert plan is not None
     assert plan.status == "requires_training"
     assert plan.training_tasks[0].missing_seeds == [1]
+
+
+def test_required_checkpoint_metadata_marks_old_artifacts_missing(tmp_path: Path) -> None:
+    _write_registry(tmp_path, [2025], checkpoint_version=1)
+    entry = _entry()
+    entry["model_artifacts"]["required_checkpoint_version"] = 2
+    entry["model_artifacts"]["required_metadata_keys"] = ["symbol_universe_asof", "eligibility_policy"]
+
+    plan = plan_model_update(
+        factor_code="RNN_DAY_UNI",
+        entry=entry,
+        cache_dir=tmp_path,
+        start="2025-01-01",
+        end="2025-12-31",
+    )
+
+    assert plan is not None
+    assert plan.status == "requires_training"
+    assert plan.training_tasks[0].missing_seeds == [0, 1, 2]
+    assert "checkpoint ignored" in plan.warnings[0]

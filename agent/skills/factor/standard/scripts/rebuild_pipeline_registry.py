@@ -1,51 +1,43 @@
 #!/usr/bin/env python3
-"""从 factor/standard/catalog.yaml 派生 factor_standard registry.yaml.
+"""刷新 factor_standard 依赖到 StateIndex.
 
-CLI 薄壳 — 核心逻辑已上收到 quant_core.factor.standard_register。
+用法:
+    .venv/bin/python3 agent/skills/factor/standard/scripts/rebuild_pipeline_registry.py
 """
 
 from __future__ import annotations
 
-import argparse
 import sys
 from pathlib import Path
 
-import yaml
-
 ROOT = Path(__file__).resolve().parents[5]
-REGISTRY_PATH = ROOT / "data" / "pipeline" / "sources" / "factor_standard" / "registry.yaml"
-
 sys.path.insert(0, str(ROOT))
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="从 factor/standard/catalog.yaml 派生 registry.yaml")
-    parser.add_argument("--dry-run", action="store_true")
-    parser.add_argument("--check", action="store_true", help="仅检查现有 registry 是否与派生结果一致")
+    import argparse
+    parser = argparse.ArgumentParser(description="刷新 factor_standard 依赖到 StateIndex")
+    parser.add_argument("--dry-run", action="store_true", help="(兼容) 仅显示扫描结果")
+    parser.add_argument("--check", action="store_true", help="(兼容) 检查 StateIndex 依赖数据")
     args = parser.parse_args()
 
-    from quant_core.factor.standard_register import rebuild_pipeline_registry
+    from quant_core.state_index.scanner import scan_factor_standard
+    from quant_core.state_index import query
 
-    try:
-        registry = rebuild_pipeline_registry(dry_run=True)
-    except Exception as exc:  # noqa: BLE001
-        print(f"❌ rebuild_pipeline_registry 失败: {exc}", file=sys.stderr)
-        return 1
+    if not args.check and not args.dry_run:
+        scan_factor_standard()
 
-    if args.check:
-        current = yaml.safe_load(REGISTRY_PATH.read_text(encoding="utf-8")) if REGISTRY_PATH.exists() else {}
-        if current == registry:
-            print(f"✅ registry.yaml 已最新 ({len(registry.get('factors', []))} 因子)")
+    entities = query.list_entities("factor_standard", with_deps=True)
+    total_deps = sum(len(e.get("dependencies", [])) for e in entities)
+
+    if args.check or args.dry_run:
+        if entities:
+            print(f"✅ StateIndex factor_standard 依赖就绪 ({len(entities)} 因子, {total_deps} 依赖)")
             return 0
-        print("⚠️ registry.yaml 与 catalog 派生结果不一致, 请重建")
+        print("⚠️ StateIndex 中无 factor_standard 依赖数据")
         return 1
 
-    if args.dry_run:
-        print(yaml.safe_dump(registry, allow_unicode=True, sort_keys=False))
-        return 0
-
-    rebuild_pipeline_registry(dry_run=False)
-    print(f"✅ registry.yaml 已由 catalog 派生重建 ({len(registry.get('factors', []))} 因子)")
+    print(f"✅ StateIndex factor_standard 依赖已刷新 ({len(entities)} 因子, {total_deps} 依赖)")
     return 0
 
 

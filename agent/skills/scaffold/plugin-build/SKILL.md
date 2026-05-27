@@ -57,7 +57,7 @@ skip-allowed: false
   "required_skills": ["standard"],
   "input_contracts": ["data.matrix", "data.cache"],
   "output_contracts": ["factor.standard"],
-  "research_catalog": "factor/research/catalog.yaml"
+  "state_index": ".data/state_index.sqlite"
 }
 ```
 

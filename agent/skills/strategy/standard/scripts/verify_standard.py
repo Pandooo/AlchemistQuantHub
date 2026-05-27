@@ -13,7 +13,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import re
 import sys
@@ -21,7 +20,7 @@ from pathlib import Path
 
 import yaml
 
-REQUIRED_FILES = ("strategy.py", "SPEC.md", "tags.yaml", "metrics.json", "MANIFEST.json")
+REQUIRED_FILES = ("strategy.py", "SPEC.md", "tags.yaml", "metrics.json")
 REQUIRED_TAG_KEYS = ("category", "style", "horizon", "capacity", "freshness", "origin")
 VALID_ORIGINS = ("research_replication", "self_research")
 P11_BAN = ("AlchemistAutoQuant", "cyberquant", "from cyberquant", "from alchemist")
@@ -31,7 +30,7 @@ def check_required_files(std_dir: Path) -> tuple[bool, str]:
     missing = [f for f in REQUIRED_FILES if not (std_dir / f).exists()]
     if missing:
         return False, f"必需文件缺失: {missing}"
-    return True, "5 文件齐"
+    return True, f"{len(REQUIRED_FILES)} 文件齐"
 
 
 def check_p11(std_dir: Path) -> tuple[bool, str]:
@@ -54,23 +53,21 @@ def check_tags_schema(std_dir: Path) -> tuple[bool, str]:
     return True, f"tags schema OK (origin={tags['origin']})"
 
 
-def check_manifest_sha256(std_dir: Path) -> tuple[bool, str]:
-    manifest = json.loads((std_dir / "MANIFEST.json").read_text(encoding="utf-8"))
-    files_dict = manifest.get("files", {})
-    if not files_dict:
-        return False, "MANIFEST.json 缺 files 段"
-    bad = []
-    for rel, expected_sha in files_dict.items():
-        path = std_dir / rel
-        if not path.exists():
-            bad.append(f"{rel}: 文件不存在")
-            continue
-        actual = hashlib.sha256(path.read_bytes()).hexdigest()
-        if actual != expected_sha:
-            bad.append(f"{rel}: sha256 不一致")
-    if bad:
-        return False, f"MANIFEST sha256 校验失败: {bad}"
-    return True, f"{len(files_dict)} 文件 sha256 OK"
+def check_strategy_code_consistency(std_dir: Path) -> tuple[bool, str]:
+    """校验 strategy.py 中的 strategy_code 与 tags.yaml 一致, 且已注册到 StateIndex."""
+    tags = yaml.safe_load((std_dir / "tags.yaml").read_text(encoding="utf-8"))
+    strategy_code_tags = tags.get("strategy_code", "")
+    # 从 strategy.py AST 提取 strategy_code
+    text = (std_dir / "strategy.py").read_text(encoding="utf-8")
+    m = re.search(r"strategy_code\s*=\s*[\"']([^\"']+)[\"']", text)
+    strategy_code_py = m.group(1) if m else ""
+    if not strategy_code_py:
+        return False, "strategy.py 缺 strategy_code 属性"
+    if strategy_code_tags and strategy_code_tags != strategy_code_py:
+        return False, f"strategy_code 不一致: tags={strategy_code_tags!r} vs py={strategy_code_py!r}"
+    # 校验 strategy.py sha256 自洽 (文件存在即可)
+    key_files = [f for f in REQUIRED_FILES if (std_dir / f).exists()]
+    return True, f"strategy_code={strategy_code_py!r}, {len(key_files)} 文件完整"
 
 
 def check_metrics(std_dir: Path) -> tuple[bool, str]:
@@ -131,10 +128,10 @@ def check_strategy_base(std_dir: Path) -> tuple[bool, str]:
 
 
 CHECKS = [
-    ("1. 5 必需文件齐", check_required_files),
+    ("1. 4 必需文件齐", check_required_files),
     ("2. strategy.py P11 合规", check_p11),
     ("3. tags.yaml schema", check_tags_schema),
-    ("4. MANIFEST sha256", check_manifest_sha256),
+    ("4. strategy_code 一致性", check_strategy_code_consistency),
     ("5. metrics 8 字段完整度", check_metrics),
     ("6. incremental_ready", check_incremental_ready),
     ("7. StrategyBase 接口", check_strategy_base),

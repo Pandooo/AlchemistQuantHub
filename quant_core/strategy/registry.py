@@ -1,4 +1,4 @@
-"""StrategyRegistry — 策略注册器 + catalog 索引
+"""StrategyRegistry — 策略注册器 + StateIndex 索引
 
 扫描两条路径加载 Strategy 类:
 - standard: strategy/standard/<category>/<name>/v{N}/strategy.py
@@ -9,9 +9,9 @@
 - list_strategies(): 返回 StrategyEntry 列表
 - get(strategy_code, version=None, source=None): 取出 StrategyBase 子类
 - load_from_path(path): 单文件动态加载
-- rebuild_catalog(): 把 standard 索引刷到 strategy/standard/catalog.yaml
+- rebuild_catalog(): 触发 StateIndex 全量扫描
 
-P2: 文件 = 事实源, catalog.yaml = 派生 (扫描重建)。
+P2: 文件 = 事实源, StateIndex = 派生 (扫描重建)。
 """
 
 from __future__ import annotations
@@ -249,49 +249,10 @@ class StrategyRegistry:
             cls, path=absolute, source="adhoc", user=str(cls.author or "unknown")
         )
 
-    def rebuild_catalog(self, *, catalog_path: str | Path | None = None) -> Path:
-        """把 standard 索引写回 strategy/standard/catalog.yaml."""
-        import yaml
-
-        self._ensure_discovered()
-        target = Path(catalog_path) if catalog_path else (self.standard_root / "catalog.yaml")
-        standard_entries = [e for e in self._entries if e.source == "standard"]
-        strategies: list[dict] = []
-        for entry in standard_entries:
-            strategy_py = Path(entry.path)
-            package_dir = strategy_py.parent
-            manifest_path = package_dir / "MANIFEST.json"
-            manifest: dict = {}
-            if manifest_path.exists():
-                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            rel_parts = package_dir.relative_to(self.standard_root).parts
-            package_version = rel_parts[2] if len(rel_parts) >= 3 else "v1"
-            strategies.append(
-                {
-                    "strategy_code": manifest.get("strategy_code", entry.strategy_code),
-                    "name": str(
-                        manifest.get("strategy_code", entry.strategy_code)
-                    ).lower(),
-                    "category": manifest.get("category", entry.category),
-                    "version": manifest.get("version", entry.version),
-                    "package_version": package_version,
-                    "standard_path": str(package_dir.relative_to(REPO_ROOT)),
-                    "origin": manifest.get("origin", entry.origin),
-                    "user": manifest.get("user", entry.user),
-                }
-            )
-        payload = {
-            "schema_version": "1.0.0",
-            "strategies": sorted(
-                strategies, key=lambda x: (x["category"], x["name"], x["version"])
-            ),
-        }
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(
-            yaml.safe_dump(payload, allow_unicode=True, sort_keys=False),
-            encoding="utf-8",
-        )
-        return target
+    def rebuild_catalog(self) -> None:
+        """触发 StateIndex 全量扫描."""
+        from quant_core.state_index.scanner import scan_strategy_standard
+        scan_strategy_standard()
 
     # ----- 内部 -----
 

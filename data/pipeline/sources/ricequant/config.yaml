@@ -885,7 +885,7 @@ datasets:
   cn_indx_component:
     mode: F
     api: index_components
-    sample_freq: monthly
+    sample_freq: daily
     dedup_keys: [secu_code, index_id, date]
     indices: all
   cn_indx_weight:
@@ -893,63 +893,7 @@ datasets:
     api: index_weights
     sample_freq: monthly
     dedup_keys: [secu_code, index_id, date]
-    indices:
-      # 宽基
-      - "000300.XSHG"
-      - "000905.XSHG"
-      - "000852.XSHG"
-      - "000016.XSHG"
-      - "399006.XSHE"
-      - "000001.XSHG"
-      - "399001.XSHE"
-      - "000906.XSHG"
-      - "000985.XSHG"
-      - "000903.XSHG"
-      - "000922.XSHG"
-      - "000010.XSHG"
-      - "000015.XSHG"
-      - "000688.XSHG"
-      - "399673.XSHE"
-      - "399303.XSHE"
-      - "399330.XSHE"
-      - "000009.XSHG"
-      # 全指行业
-      - "000990.XSHG"
-      - "000991.XSHG"
-      - "000993.XSHG"
-      # 申万一级行业
-      - "801010.INDX"
-      - "801020.INDX"
-      - "801030.INDX"
-      - "801040.INDX"
-      - "801050.INDX"
-      - "801080.INDX"
-      - "801110.INDX"
-      - "801120.INDX"
-      - "801130.INDX"
-      - "801140.INDX"
-      - "801150.INDX"
-      - "801160.INDX"
-      - "801170.INDX"
-      - "801180.INDX"
-      - "801200.INDX"
-      - "801210.INDX"
-      - "801230.INDX"
-      - "801710.INDX"
-      - "801720.INDX"
-      - "801730.INDX"
-      - "801740.INDX"
-      - "801750.INDX"
-      - "801760.INDX"
-      - "801770.INDX"
-      - "801780.INDX"
-      - "801790.INDX"
-      - "801880.INDX"
-      - "801070.INDX"
-      # 申万风格
-      - "801811.INDX"
-      - "801812.INDX"
-      - "801813.INDX"
+    indices: all
   cn_cs_margin_1d:
     mode: A
     api: get_securities_margin

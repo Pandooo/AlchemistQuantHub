@@ -271,26 +271,26 @@
 ## D10 — 产物链完整性
 
 ### 检查项
-- [ ] 识别 plugin 的事实源 (不可自动重建的核心产物): SPEC.md / factor.py / model.py / MANIFEST.json 等
-- [ ] 识别派生索引 (可重建): catalog.yaml / registry.yaml / CATALOG.md 等
+- [ ] 识别 plugin 的事实源 (不可自动重建的核心产物): SPEC.md / factor.py / model.py 等
+- [ ] 识别 StateIndex 实体 (scanner 可重建): 通过 `python -m quant_core.state_index summary` 查看
 - [ ] 识别 cache 产物: .data/cache/ 下的对应目录
-- [ ] 检查链路完整性: 事实源 → 派生索引是否有 rebuild 脚本; 派生索引 → cache 是否有 pipeline
-- [ ] 检查 standard skill 是否包含: rebuild_catalog + rebuild_registry + cache init
+- [ ] 检查链路完整性: 事实源 → StateIndex 是否有 scanner; StateIndex → cache 是否有 pipeline
+- [ ] 检查 standard skill 是否包含: StateIndex scanner + cache init pipeline
 
 ### 判据
 | 等级 | 条件 |
 |------|------|
-| PASS | 事实源 → 派生索引 → cache 三层均有脚本/pipeline 覆盖 |
-| WARN | 派生索引有 rebuild 但 cache pipeline 缺 (或反之) |
-| FAIL | 派生层 (catalog/registry/cache) 全部缺失, 仅有事实源 |
+| PASS | 事实源 → StateIndex → cache 三层均有 scanner/pipeline 覆盖 |
+| WARN | StateIndex scanner 有但 cache pipeline 缺 (或反之) |
+| FAIL | StateIndex 和 cache 均无覆盖, 仅有事实源文件 |
 
 ### 信息源
 - 读: standard skill SKILL.md + scripts/
-- 查: `grep -rn "catalog\|registry\|cache\|pipeline" agent/skills/<domain>/standard/`
-- 比: auto-factor-replicate standard: catalog.yaml + registry.yaml + FactorStandardPipeline + cache 第三层
+- 查: `python -m quant_core.state_index drift` + `grep -rn "scanner\|pipeline" agent/skills/<domain>/standard/`
+- 比: auto-factor-replicate standard: StateIndex scanner + FactorStandardPipeline + cache 第三层
 
 ### 典型发现 (参考)
-- 早期 private plugin: 仅事实源, 3 派生层 (catalog/registry/cache) 全空; Registry 无 rebuild_catalog; 缺 StandardPipeline
+- 早期 private plugin: 仅事实源, StateIndex + cache 均空; 缺 StandardPipeline
 
 ---
 

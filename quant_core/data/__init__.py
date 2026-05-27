@@ -8,6 +8,6 @@
 Dependency.field 直接传 matrix 全名, 不再走短名→matrix 映射.
 """
 
-from quant_core.data.universe import Universe
+from quant_core.data.universe import Universe, UniverseMembershipNotAvailable
 
-__all__ = ["Universe"]
+__all__ = ["Universe", "UniverseMembershipNotAvailable"]

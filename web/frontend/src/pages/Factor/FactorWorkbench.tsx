@@ -11,8 +11,8 @@ const { Text } = Typography;
 
 export interface FactorMeta {
   factor_code: string;
-  name: string;            // slug, 如 np_ttm_yoy (catalog.yaml)
-  factor_name?: string;    // 中文标签, 如 "净利润TTM同比" (MANIFEST.factor_name)
+  name: string;            // slug, 如 np_ttm_yoy
+  factor_name?: string;    // 中文标签, 如 "净利润TTM同比"
   category: string;
   style: string;
   version?: string;
@@ -181,7 +181,7 @@ const FactorWorkbench: React.FC = () => {
           style={{ padding: '0 16px', marginBottom: 0, flexShrink: 0 }}
           items={[
             { key: 'editor', label: '编辑' },
-            { key: 'quickcheck', label: '测试' },
+            { key: 'quickcheck', label: '回测' },
             { key: 'data-topology', label: '数据拓扑' },
           ]}
         />

@@ -4,7 +4,7 @@
 
 ## 用途
 
-把 `factor/standard/` 和 `strategy/standard/` 注册到 `data/pipeline/sources/{factor,strategy}_standard/registry.yaml` 里的 cron 表达式真正驱动起来. **没有 gateway 的话, 标准化只是冻结了一个版本, 数据不会随行情自动延展.**
+把 `factor/standard/` 和 `strategy/standard/` 在 StateIndex 中注册的 cron 表达式真正驱动起来. **没有 gateway 的话, 标准化只是冻结了一个版本, 数据不会随行情自动延展.**
 
 ## 目录结构
 
@@ -82,8 +82,8 @@ gateway:
 
 | skill | 何时把任务交给 gateway |
 |---|---|
-| `factor/standard` | `standardize.py` Step 10 调 `register_pipeline.py` 写入 `factor_standard/registry.yaml`, gateway 自动接管增量 |
-| `strategy/standard` | 同款, 写入 `strategy_standard/registry.yaml` |
+| `factor/standard` | `standardize.py` 触发 `scan_factor_standard()` 写入 StateIndex, gateway 自动接管增量 |
+| `strategy/standard` | 同款, 触发 `scan_strategy_standard()` 写入 StateIndex |
 
 ## 占位与待实现
 
@@ -91,14 +91,14 @@ gateway:
 
 | 组件 | 当前状态 | 待实现 | 优先级 |
 |---|---|---|---|
-| registry.yaml 变更检测 | 手动触发 | hook: registry.yaml mtime 变化 → 自动 init_factor | 高 |
+| StateIndex 变更检测 | 手动触发 | hook: StateIndex entity 新增/变更 → 自动 init_factor | 高 |
 | matrix 更新级联 | 无 | hook: matrix 落地 → 级联触发依赖该 matrix 的所有 factor 增量 | 高 |
 | cache 路径迁移 | 无 | settings.yaml `paths.cache.factor` 变更后自动迁移已有 cache | 中 |
 | Web API 状态查询 | CLI `status` | HTTP endpoint `/api/gateway/status` (web 模块就绪后启用) | 中 |
 | 任务队列 | file-based (subprocess) | Redis queue + 优先级 | 低 |
 | 跨 worker 分布式 | 单机 asyncio | worker pool + 优先级抢占 | 低 |
 
-> registry.yaml 的 `schedule` 字段当前仅作为占位声明 (由 standardize.py 写入), 由 gateway daemon 实际消费. 若 gateway 未启动, 增量更新需手动 CLI 触发.
+> StateIndex entity 表的 `schedule` 字段当前仅作为占位声明 (由 scanner 从 factor.py 扫入), 由 gateway daemon 实际消费. 若 gateway 未启动, 增量更新需手动 CLI 触发.
 
 ## 路线图
 

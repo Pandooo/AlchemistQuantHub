@@ -70,7 +70,7 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 
 | 入口 | 用途 | 落地 |
 |---|---|---|
-| `/auto-scaffold:evolve rebuild-index --target all` | 重建所有派生索引 | research/standard `catalog.yaml` / matrix `CATALOG.md` |
+| `/auto-scaffold:evolve rebuild-index --target all` | 重建所有派生索引 | StateIndex scan_all + matrix `CATALOG.md` |
 | `/auto-scaffold:evolve archive-orphans --target cache` | 孤儿归档 | `.data/archive/orphans/` |
 | `/auto-scaffold:evolve distill --topic <t>` | 经验沉淀 | `.data/experience/auto-scaffold/{user}/entries/<t>__YYYY-MM-DD.md` |
 

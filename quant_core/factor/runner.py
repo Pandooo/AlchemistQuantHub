@@ -216,8 +216,11 @@ class FactorRunner(Runner):
 
         factor_code = self._resolve_factor_code(factor)
         horizons_t = tuple(int(h) for h in horizons)
-        universe_obj = self._coerce_universe(universe)
-        resolved_ids = self._resolve_ids(ids, universe_obj, start, end)
+        if ids and universe is not None:
+            raise ValueError("ids 与 universe 二选一, 不能同时给")
+        universe_spec = universe if universe is not None else getattr(factor, "universe", None)
+        universe_obj = self._coerce_universe(universe_spec)
+        resolved_ids = self._resolve_ids(ids, None if ids else universe_obj, start, end)
 
         # 依赖自环检测 (轻量, 单因子): 从 SPEC.md 读 data_env, 检 cache_inputs ∩ cache_outputs
         self._validate_self_loop(factor, factor_code, spec_md_path)
@@ -232,6 +235,7 @@ class FactorRunner(Runner):
             ids=resolved_ids,
             start=start,
             end=end,
+            universe=universe_obj,
             data_loader=data_loader,
         )
 
@@ -474,14 +478,20 @@ class FactorRunner(Runner):
         pool = str(universe).lower()
         if pool in {"hs300", "csi300"}:
             return Universe.hs300()
+        if pool in {"csi_all", "csi_total", "zzqz", "csi985", "csi_985"}:
+            return Universe.csi_all()
         if pool in {"csi500"}:
             return Universe.csi500()
         if pool in {"csi1000"}:
             return Universe.csi1000()
         if pool in {"all", "all_market", "all_data"}:
             return Universe.all_market()
+        if pool.startswith(("index:", "gild_index:")):
+            _, code = pool.split(":", 1)
+            return Universe.index_members(code)
         raise ValueError(
-            f"未知 universe 关键字: {universe!r}; 支持 hs300 / csi500 / csi1000 / all_market 或传 Universe 实例"
+            f"未知 universe 关键字: {universe!r}; 支持 csi_all / hs300 / csi500 / csi1000 / "
+            "all_market / index:<code> 或传 Universe 实例"
         )
 
     def _resolve_ids(

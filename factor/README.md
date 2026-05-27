@@ -24,11 +24,9 @@ factor/
 │           └── notes.md               (可选)
 ├── standard/                          第 2 层 (因子库)
 │   ├── _tags_schema.yaml              Barra 风格分类配置
-│   ├── catalog.yaml                   唯一注册源 (FactorRegistry 派生, 不手改)
 │   └── <style>/<factor_name>/         按 Barra 风格分类
 │       ├── v{N}/                      版本目录 (不可变)
-│       │   ├── factor.py              BaseFactor 子类 (单类, 从 research 拆散)
-│       │   └── MANIFEST.json          元信息 (origin/matrix_inputs/upstream_factor_codes/audit_status)
+│       │   └── factor.py              BaseFactor 子类 (单类, 类属性声明元信息, 从 research 拆散)
 │       └── latest -> v{N}             symlink 指向活跃版本
 ```
 
@@ -44,7 +42,7 @@ factor/
 因子研究过程不再由平台强行标准化。`auto-factor-replicate` 只是一个 private plugin, 负责“因子复现”这一套研究范式；未来可以并存其他因子研究 plugin。平台层只约束:
 
 - 输入只能来自 `.data/matrix` / `.data/cache` / 已入库 standard 产物
-- 中间过程必须写入 `manifest.json#pipeline_method`, 并能被 `factor/research/catalog.yaml` 发现
+- 中间过程必须写入 `manifest.json#pipeline_method`, 并能被 StateIndex (`scanner.scan_research()`) 发现
 - 最终入库必须走 `standard` skill, 落 `factor/standard/`、`data/pipeline/sources/factor_standard/` 与 `.data/cache/factor/`
 - plugin 只能单向依赖 `quant_core`, 禁止 `quant_core` 反向依赖任意 plugin
 
@@ -77,10 +75,11 @@ exploration/
 
 ```
 v{N}/
-├── factor.py              BaseFactor 子类 (单类, calc(data) 或 calc(data, *, data_meta=None) 返 pd.Series)
-└── MANIFEST.json           元信息 (origin/matrix_inputs/upstream_factor_codes/audit_status)
+└── factor.py              BaseFactor 子类 (单类, calc(data) 或 calc(data, *, data_meta=None) 返 pd.Series; 类属性声明元信息)
 latest -> v{N}             symlink 指向活跃版本
 ```
+
+元信息 (origin / matrix_inputs / upstream_factor_codes / audit_status) 通过 factor.py 类属性声明, 由 StateIndex scanner 扫描写入 `.data/state_index.sqlite`。
 
 多因子项目入库时拆散为多个独立目录, 按 Barra 风格分配, 不以报告名聚类。版本升级时新建 v{N+1}/, 旧版本保留不可变。
 
@@ -155,28 +154,25 @@ class MyFactor(BaseFactor):
 ├── ic.parquet              IC 时序
 ├── groups.parquet          分组净值
 ├── meta.md                 lineage + 指标
-├── _registry.json          cache 边界 (init_start/init_end/last_date)
 └── artifacts/              模型类因子可选: checkpoints / plans / logs / status
 ```
 
-cache 路径与 standard 路径对齐 (都是 2 层 `<style>/<factor_name>/`)。
+cache 路径与 standard 路径对齐 (都是 2 层 `<style>/<factor_name>/`)。cache 边界信息 (init_start/init_end/last_date) 由 StateIndex 管理。
 
-## 注册与派生链
+## 注册与状态管理
 
 ```
-factor.py + MANIFEST.json (per-factor 事实源)
-  ↓ FactorRegistry.rebuild_catalog()
-catalog.yaml (唯一注册源, 聚合身份+状态)
-  ↓ rebuild_pipeline_registry()
-registry.yaml (管线配置, 派生 schedule/indicators/matrix_inputs; cache 路径从 settings 派生)
+factor.py 类属性 (per-factor 代码事实源)
+  ↓ quant_core.state_index.scanner.scan_factors()
+.data/state_index.sqlite (统一状态索引, 聚合身份+状态+产物位置)
 ```
 
-research 层的对应链路:
+research 层:
 
 ```
 factor/research/<user>/<name>/manifest.json + SPEC.md + rounds/r*/_metadata.json
-  ↓ agent/plugins/private/auto-factor-replicate/scripts/rebuild_catalog.py
-factor/research/catalog.yaml (派生索引, 聚合 pipeline_method + 阶段状态)
+  ↓ quant_core.state_index.scanner.scan_research()
+.data/state_index.sqlite (research 实体同样纳入 StateIndex)
 ```
 
 `manifest.json#pipeline_method` 是 private plugin 多方法并存的路由事实源。当前默认:
@@ -190,21 +186,21 @@ factor/research/catalog.yaml (派生索引, 聚合 pipeline_method + 阶段状�
 }
 ```
 
-未来新增 `auto-factor-*` plugin 时, 由对应 plugin 写入自己的 `pipeline_method`; catalog 只聚合, 不覆盖已有决策。
+未来新增 `auto-factor-*` plugin 时, 由对应 plugin 写入自己的 `pipeline_method`; StateIndex 只聚合, 不覆盖已有决策。
 
 **触发时机**:
-1. `standardize.py` 入库最后一步 — 自动串联 rebuild_catalog → rebuild_pipeline_registry
-2. CLI 手动: `python -m data.pipeline.sources.factor_standard.cli rebuild`
-3. 两个派生文件均可随时重建, 丢了不怕
+1. `standardize.py` 入库最后一步 — 自动触发 `scanner.scan_factors()`
+2. CLI 手动: `python -m quant_core.state_index rebuild`
+3. StateIndex 可随时从文件系统重建, 丢了不怕
 
 ## 操作规范 (给 agent / 自己)
 
 1. **research / standard 严格分离**: 不能跨层混放代码或缓存
 2. **research 不缓存到 .data/cache/** — 只在 `factor/research/<user>/<name>/rounds/r{N}/results/` 沉淀
-3. **standard 入库前必须**: MANIFEST 完整; `research_replication` 需通过 align, `self_built` 需通过 backtest gate, `matrix_derived` 需确认 matrix 字段就绪
-4. **入 standard 即自动写 cache**: 管线读 registry → 跑 FactorRunner → 落 `.data/cache/factor/<style>/<factor_name>/`
-5. **standard catalog.yaml 是唯一注册源**: registry.yaml 从 catalog 派生, 不独立维护身份字段; cache 路径不进 registry
-6. **research manifest 是流程路由事实源**: `pipeline_method` 记录由哪个 private plugin / 哪套方法驱动; `factor/research/catalog.yaml` 从 manifest 派生
+3. **standard 入库前必须**: factor.py 类属性完整; `research_replication` 需通过 align, `self_built` 需通过 backtest gate, `matrix_derived` 需确认 matrix 字段就绪
+4. **入 standard 即自动写 cache**: StateIndex 驱动 FactorRunner → 落 `.data/cache/factor/<style>/<factor_name>/`
+5. **StateIndex 是唯一状态索引**: 实体注册、状态查询统一走 `quant_core.state_index`
+6. **research manifest 是流程路由事实源**: `pipeline_method` 记录由哪个 private plugin / 哪套方法驱动; StateIndex 从 manifest 扫描聚合
 7. **复杂模型因子先规划后更新**: `model_update_policy` 因子由 `ModelUpdatePlanner` 判断直接推理 / 需要训练 / 阻塞, 不允许 standard update 隐式冷启动训练
 
 ## 禁忌
@@ -212,8 +208,8 @@ factor/research/catalog.yaml (派生索引, 聚合 pipeline_method + 阶段状�
 - 禁止 standard 层直接读 raw (必须经 matrix)
 - 禁止 research 跨用户 (`<user>/` 隔离)
 - 禁止跳过 align 直接 pack (factor-align hard gate)
-- 禁止 standard 包内文件残缺 (factor.py + MANIFEST.json 缺一不可)
-- 禁止手改 catalog.yaml / registry.yaml (派生文件, 由 rebuild 链重建)
+- 禁止 standard 包内 factor.py 残缺 (类属性声明元信息, 不可省略)
+- 禁止直接改 `.data/state_index.sqlite` (由 scanner 扫描写入, 可从文件系统重建)
 
 ## 上下游
 

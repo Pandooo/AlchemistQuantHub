@@ -59,7 +59,6 @@ MATRIX_DIR = PROJECT_ROOT / ".data" / "matrix"
 RAW_DIR = PROJECT_ROOT / ".data" / "raw"
 CACHE_DIR = PROJECT_ROOT / ".data" / "cache"
 PIPELINE_DIR = PROJECT_ROOT / "data" / "pipeline" / "sources"
-CATALOG_YAML = PROJECT_ROOT / "factor" / "standard" / "catalog.yaml"
 
 # ---------------------------------------------------------------------------
 # matrix 频率 → cache stale 阈值 (天)
@@ -374,24 +373,23 @@ async def matrix_detail(name: str):
 def _find_matrix_consumers(matrix_name: str) -> list[dict]:
     """Find which standard factors depend on a given matrix."""
     consumers = []
-    if not CATALOG_YAML.exists():
+    try:
+        from quant_core.state_index import query
+        entities = query.list_entities("factor_standard", with_deps=True)
+        for e in entities:
+            deps = e.get("dependencies", [])
+            for dep in deps:
+                if dep.get("dep_code") == matrix_name:
+                    consumers.append({
+                        "factor_code": e.get("entity_code", ""),
+                        "name": e.get("entity_code", "").lower(),
+                        "style": e.get("category", ""),
+                    })
+                    break
         return consumers
-    import yaml
-    data = yaml.safe_load(CATALOG_YAML.read_text(encoding="utf-8"))
-    factors = data.get("factors", []) if data else []
+    except Exception:  # noqa: BLE001
+        pass
 
-    for f in factors:
-        sp = f.get("standard_path", "")
-        fp = PROJECT_ROOT / sp / "factor.py" if sp else None
-        if not fp or not fp.exists():
-            continue
-        code = fp.read_text(encoding="utf-8")
-        if matrix_name in code:
-            consumers.append({
-                "factor_code": f.get("factor_code", ""),
-                "name": f.get("name", ""),
-                "style": f.get("style", ""),
-            })
     return consumers
 
 
@@ -933,39 +931,23 @@ async def matrix_series(
 @router.get("/factor-data-status")
 async def factor_data_status():
     """For each standard factor: its matrix deps + cache status (compact, for factor list view)."""
-    import yaml
-
-    if not CATALOG_YAML.exists():
+    try:
+        from quant_core.state_index import query
+        entities = query.list_entities("factor_standard", with_deps=True, with_cache=True)
+    except Exception:  # noqa: BLE001
         return {"items": []}
 
-    data = yaml.safe_load(CATALOG_YAML.read_text(encoding="utf-8"))
-    factors = data.get("factors", []) if data else []
-
     factor_cache = CACHE_DIR / "factor"
-
     items = []
-    for f in factors:
-        fc = f.get("factor_code", "")
-        style = f.get("style", "")
-        sp = f.get("standard_path", "")
+    for e in entities:
+        fc = e.get("entity_code", "")
+        style = e.get("category", "")
 
-        # Parse matrix deps from factor.py
-        matrix_deps: list[str] = []
-        fp = PROJECT_ROOT / sp / "factor.py" if sp else None
-        if fp and fp.exists():
-            code = fp.read_text(encoding="utf-8")
-            var_map: dict[str, str] = {}
-            for m in re.finditer(r'^([A-Za-z_]\w*)\s*=\s*"([^"]+)"', code, re.MULTILINE):
-                var_map[m.group(1)] = m.group(2)
-            for m in re.finditer(r'Dependency\(\s*"([^"]+)"', code):
-                if m.group(1) not in matrix_deps:
-                    matrix_deps.append(m.group(1))
-            for m in re.finditer(r'Dependency\(\s*([A-Za-z_]\w+)\s*[,)]', code):
-                val = var_map.get(m.group(1), "")
-                if val and val not in matrix_deps:
-                    matrix_deps.append(val)
+        matrix_deps: list[str] = [
+            d["dep_code"] for d in e.get("dependencies", [])
+            if d.get("dep_type") == "matrix"
+        ]
 
-        # Matrix availability
         matrix_status: list[dict] = []
         for dep in matrix_deps:
             pq = MATRIX_DIR / f"{dep}.parquet"
@@ -975,7 +957,6 @@ async def factor_data_status():
 
         all_matrix_ok = all(ms["exists"] for ms in matrix_status) if matrix_status else False
 
-        # Cache availability
         cache_status = "missing"
         cache_last_date = ""
         cache_gap = -1
@@ -1007,7 +988,7 @@ async def factor_data_status():
 
         items.append({
             "factor_code": fc,
-            "name": f.get("name", ""),
+            "name": fc.lower(),
             "style": style,
             "matrix_deps": matrix_status,
             "all_matrix_ok": all_matrix_ok,

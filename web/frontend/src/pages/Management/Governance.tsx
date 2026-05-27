@@ -6,7 +6,7 @@ const { Title, Text } = Typography;
 
 const HEALTH_CHECKS = [
   { name: '因子池完整性', status: 'ok', detail: '12/12 标准因子通过' },
-  { name: '策略池完整性', status: 'warning', detail: '3/5 标准策略通过, 2 缺少 MANIFEST' },
+  { name: '策略池完整性', status: 'warning', detail: '3/5 标准策略通过, 2 未注册' },
   { name: 'Matrix 时效性', status: 'ok', detail: '所有 matrix 数据在 7 天内更新' },
   { name: 'Cache 一致性', status: 'ok', detail: '无孤儿 cache 条目' },
 ];
@@ -38,7 +38,7 @@ const Governance: React.FC = () => (
     <div style={{ marginTop: 24 }}>
       <Title level={5} style={{ color: 'var(--text)', marginBottom: 12 }}>脚手架工具</Title>
       <div style={{ display: 'flex', gap: 12 }}>
-        <Button>重建 Catalog 索引</Button>
+        <Button>重建 StateIndex</Button>
         <Button>扫描孤儿 Cache</Button>
         <Button>校验 SPEC 一致性</Button>
       </div>

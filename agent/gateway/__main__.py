@@ -90,23 +90,29 @@ def cmd_run_now(args: argparse.Namespace) -> int:
 def cmd_status(args: argparse.Namespace) -> int:
     """查询 gateway 状态 (M3+ 通过 web API; 当前 noop 提示)."""
     print("⚠️ status 子命令需要 daemon 运行 + web API (M3+ 待补)")
-    print("   当前 M2: 仅展示 registry.yaml 配置摘要")
+    print("   当前 M2: 仅展示 StateIndex 配置摘要")
     print()
-    for kind in ("factor", "strategy"):
-        reg_path = PROJECT_ROOT / "data" / "pipeline" / "sources" / f"{kind}_standard" / "registry.yaml"
-        print(f"=== {kind}_standard registry ===")
-        if not reg_path.exists():
-            print(f"  (无 {reg_path})")
-            continue
-        data = yaml.safe_load(reg_path.read_text(encoding="utf-8")) or {}
-        items = data.get(f"{kind}s", []) or []
-        print(f"  {len(items)} 个 {kind} 已注册:")
-        for it in items[:10]:
-            ready = "✅" if it.get("incremental_ready") else "⊘"
-            print(f"  {ready} {it.get('name', '?')} (schedule={it.get('schedule', '-')})")
-        if len(items) > 10:
-            print(f"  ... +{len(items) - 10} more")
-        print()
+    try:
+        from quant_core.state_index import query
+        for kind in ("factor", "strategy"):
+            entity_type = f"{kind}_standard"
+            print(f"=== {entity_type} ===")
+            try:
+                entities = query.list_entities(entity_type)
+            except Exception as exc:
+                print(f"  (StateIndex 查询失败: {exc})")
+                continue
+            print(f"  {len(entities)} 个 {kind} 已注册:")
+            for e in entities[:10]:
+                code = e.get("entity_code", "?")
+                schedule = e.get("schedule", "-")
+                ready = "✅" if e.get("incremental_ready", True) else "⊘"
+                print(f"  {ready} {code} (schedule={schedule})")
+            if len(entities) > 10:
+                print(f"  ... +{len(entities) - 10} more")
+            print()
+    except ImportError:
+        print("  (quant_core.state_index 不可用)")
     return 0
 
 

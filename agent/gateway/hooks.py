@@ -7,7 +7,7 @@ cooldown 机制避免重复触发。
   - (无)
 
 设计中 hook (优先级从高到低):
-  1. registry_change   — registry.yaml mtime 变化 → 自动 init_factor (新标准化因子立即初始化 cache)
+  1. state_index_change — StateIndex mtime 变化 → 自动 init_factor (新标准化因子立即初始化 cache)
   2. matrix_cascade    — matrix parquet 落地 → 级联触发依赖该 matrix 的所有 factor 增量
   3. cache_migrate     — settings.yaml paths.cache.factor 变更 → 自动迁移已有 cache 到新路径
 """

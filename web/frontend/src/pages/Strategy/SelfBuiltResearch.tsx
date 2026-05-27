@@ -418,7 +418,7 @@ const SelfBuiltResearch: React.FC = () => {
 
             <Form.Item
               label="候选因子 (standard 库)"
-              tooltip="从 factor/standard/catalog.yaml 拉取, 支持多选; 留空则由 agent 在 SPEC 阶段补全"
+              tooltip="从 StateIndex 标准因子库拉取, 支持多选; 留空则由 agent 在 SPEC 阶段补全"
             >
               <Select
                 mode="multiple"

@@ -7,9 +7,9 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 phase: 5
 depends-on: ["align(full) 通过 (有研报) | backtest 通过 (自研)"]
 produces:
-  - "strategy/standard/<cat>/<name>/v{N}/ (strategy.py + SPEC.md + tags.yaml + metrics.json + MANIFEST.json + tests/)"
+  - "strategy/standard/<cat>/<name>/v{N}/ (strategy.py + SPEC.md + tags.yaml + metrics.json + tests/)"
   - "{paths.cache.strategy}/{category}/{name}/ (nav / returns / positions / meta.md)"
-  - "data/pipeline/sources/strategy_standard/registry.yaml (注册到管线)"
+  - "StateIndex (注册到管线)"
 next: /auto-strategy-replicate:experience  # 旁路由
 skip-allowed: false
 data_env:
@@ -38,9 +38,9 @@ data_env:
 
 | # | 目的 | 落地形态 |
 |---|------|---------|
-| 1 | **冻结代码 + 规约** | `strategy/standard/<cat>/<name>/v{N}/` 不可变包 (含 sha256 MANIFEST) |
+| 1 | **冻结代码 + 规约** | `strategy/standard/<cat>/<name>/v{N}/` 不可变包 (StateIndex drift 检测) |
 | 2 | **沉淀核心指标** | `metrics.json` (年化 / 夏普 / 最大回撤 / 月胜率 / 换手 / 容量等) |
-| 3 | **接入数据维护管线** | `data/pipeline/sources/strategy_standard/registry.yaml` 注册策略, 后续增量管线维护 NAV |
+| 3 | **接入数据维护管线** | StateIndex 注册策略, 后续增量管线维护 NAV |
 | 4 | **进入 cache 第三层 + 定时跑批** | `{paths.cache.strategy}/{category}/{name}/` 落库 + cron 注册 (gateway 待补) |
 
 ### §1.2 双路径适用性
@@ -58,7 +58,7 @@ data_env:
 
 ### §2.1 通用前置 (双路径都需)
 
-- ✅ `strategy/research/catalog.yaml` 能反查到 `strategy/research/{user}/{category}/{name}/SPEC.md`, 且对应 `manifest.json#pipeline_method` 完整
+- ✅ StateIndex 能反查到 `strategy/research/{user}/{category}/{name}/SPEC.md`, 且对应 `manifest.json#pipeline_method` 完整
 - ✅ `strategy.py` 实现了 `quant_core.strategy.strategy_base.StrategyBase` 子类 + 完整 RQAlphaPlus 生命周期 (`init` / `before_trading` / `handle_bar` / `after_trading`)
 - ✅ `matrix_inputs` + `cache_inputs` 数据就绪 (主 agent 调 `MatrixCatalog.get_by_field()` 自检 PASS; 大批量需求可委派 auto-data-ops 做 read-only 盘点)
 - ✅ `rounds/r{N}/CONSTRUCT_LOG.md` 存在 + 总体 PASS (CP1-3 全 PASS)
@@ -78,7 +78,7 @@ data_env:
 | `provisional_pass` | ⚠️ `AskUserQuestion`: "上游因子 {name} 仅 provisional_pass (无原文单因子锚点), 是否允许策略入库?" |
 | `pending` | ❌ 拒绝入库, 路由 `/auto-factor-replicate:backtest` 先验证上游因子 |
 
-**检查方式**: 读上游因子 `factor/standard/<style>/<name>/latest/MANIFEST.json` 的 `validation_status` 字段.
+**检查方式**: 通过 StateIndex `query.get_entity()` 查询上游因子的 `validation_status` 字段.
 
 ### §2.3 失败路由
 
@@ -101,7 +101,6 @@ strategy/standard/<category>/<name>/
     ├── SPEC.md                     # 规约 (research_replication 完整 / self_research 同)
     ├── tags.yaml                   # 元数据 (origin / category / market / frequency / capacity / horizon)
     ├── metrics.json                # 年化 / 夏普 / 最大回撤 / 月胜率 / 换手 / 容量 / 归因等
-    ├── MANIFEST.json               # 文件清单 + sha256 + audit_status
     ├── sub_strategies/             # ★ 子策略 (有则随主策略打包, 见 §5)
     │   └── <sub_name>/
     │       ├── strategy.py
@@ -118,7 +117,6 @@ strategy/standard/<category>/<name>/
 | `SPEC.md` | 公式 + 数据合约 + 锚点 + 局限 | 复制自 research/SPEC.md |
 | `tags.yaml` | origin + category + market + frequency + capacity + horizon | `standardize.py` 生成 |
 | `metrics.json` | 8 字段 (metadata/params/summary/statistics/nav/returns/performance/attribution) | 复用 backtest 产物 / 重跑 quant_core.scorer + quant_core.attribution |
-| `MANIFEST.json` | strategy_code / origin / source_path / files+sha256 / audit_status | `standardize.py` 自动 |
 | `tests/test_contract.py` | 契约测试 | `verify_standard.py` 模板生成 |
 
 ---
@@ -138,10 +136,10 @@ Step 3: 分配 v{N+1}
 Step 4: 复制 strategy.py + SPEC.md (+ 子策略)
 Step 5: 抽 metrics (8 字段)
 Step 6: 生成 tags.yaml (origin = research_replication)
-Step 7: 算 sha256 + 写 MANIFEST.json
+Step 7: 注册 StateIndex (entity + audit_status)
 Step 8: 生成 tests/test_contract.py
 Step 9: 落 {paths.cache.strategy}/{category}/{name}/ (nav/returns/positions/meta.md)
-Step 10: 注册 data/pipeline/sources/strategy_standard/registry.yaml
+Step 10: 注册 StateIndex 管线配置
 Step 11: 跑 verify_standard.py (7/7 PASS 才继续)
 Step 12: 更新 latest -> v{N+1} symlink
 Step 13: 输出标准化报告 + 路由 experience 旁路由
@@ -192,7 +190,6 @@ strategy/standard/<cat>/<main_name>/v{N}/
 ├── SPEC.md                       # 主策略 SPEC (含 §3 子策略清单)
 ├── tags.yaml                     # 含 sub_strategies: [name_1, name_2] 字段
 ├── metrics.json                  # 主策略 metrics
-├── MANIFEST.json                 # 含 sub_strategies 段, 每个子策略 sha256
 └── sub_strategies/               # ★ 子策略整体复制 (无独立 v{N})
     └── {sub_name}/
         ├── strategy.py
@@ -227,27 +224,21 @@ strategy/standard/<cat>/<main_name>/v{N}/
 
 ### §6.1 数据管线注册
 
-[[agent/skills/strategy/standard/scripts/standardize.py|standardize.py]] Step 10 调用 [[agent/skills/strategy/standard/scripts/register_pipeline.py|register_pipeline.py]]:
+[[agent/skills/strategy/standard/scripts/standardize.py|standardize.py]] Step 10 调用 [[agent/skills/strategy/standard/scripts/register_pipeline.py|register_pipeline.py]] → 注册 StateIndex:
 
-```yaml
-# data/pipeline/sources/strategy_standard/registry.yaml
-strategies:
-  - strategy_code: "MOMENTUM_HS300"
-    standard_path: "strategy/standard/timing/momentum_hs300/v1/"
-    user: "lty"
-    cache_root: ".data/cache/strategy/"   # 来自 config/settings.yaml paths.cache.strategy
-    indicators: ["nav", "returns", "positions"]
-    matrix_inputs:
-      - field: "close"
-        matrix_name: "gild_cn_eq_index_quote_1d_close"
-    cache_inputs:
-      - factor_code: "MOMENTUM_1M"
-        user: "lty"
-        indicator: "score"
-    incremental_ready: true
-    schedule: "30 21 * * *"          # 每日 21:30 跑批 (gateway 待补)
-    origin: research_replication
-    registered_at: "2026-05-10"
+```python
+# StateIndex entity 注册 (register_pipeline.py 内部调用)
+# quant_core.state_index.actions.register_entity(
+#     entity_type="strategy_standard",
+#     entity_code="MOMENTUM_HS300",
+#     standard_path="strategy/standard/timing/momentum_hs300/v1/",
+#     user="lty",
+#     matrix_inputs=[...],
+#     cache_inputs=[...],
+#     incremental_ready=True,
+#     schedule="30 21 * * *",
+#     origin="research_replication",
+# )
 ```
 
 ### §6.2 incremental_ready 判定
@@ -272,20 +263,19 @@ strategies:
 ├── returns.parquet              # 日度收益
 ├── positions.parquet            # 持仓权重明细
 ├── attribution.parquet          # 归因结果 (Brinson / Barra, M2+ 待补)
-├── meta.md                      # lineage
-└── _registry.json               # 标准化元数据
+└── meta.md                      # lineage
 ```
 
 ### §6.4 定时跑批 (gateway 待补)
 
-> ⚠️ **当前状态**: gateway 调度功能尚未建好. 标准化时仅在 registry.yaml 注册 schedule, 实际 cron 触发由 gateway 落地后启用.
+> ⚠️ **当前状态**: gateway 调度功能尚未建好. 标准化时仅在 StateIndex 注册 schedule, 实际 cron 触发由 gateway 落地后启用.
 
 **目标态执行链路** (与 factor/standard §6.4 同构, strategy 在 factor 之后跑):
 
 ```
 gateway cron (每日 21:30, 在 factor cron 21:00 之后, 等因子 score 完整)
   ↓
-读 data/pipeline/sources/strategy_standard/registry.yaml
+读 StateIndex (query.list_entities type=strategy_standard)
   ↓
 对每个 incremental_ready=true 的策略:
   1. 检 cache 已有边界 (nav.parquet 最新日期)
@@ -333,10 +323,10 @@ gateway cron (每日 21:30, 在 factor cron 21:00 之后, 等因子 score 完整
 | 4 | `_copy_code()` | 复制 strategy.py + SPEC.md (+ 子策略) |
 | 5 | `_extract_metrics()` | 抽 8 字段 metrics |
 | 6 | `_gen_tags()` | 生成 tags.yaml |
-| 7 | `_gen_manifest()` | sha256 + MANIFEST.json |
+| 7 | `_register_state_index()` | 注册 StateIndex entity + audit_status |
 | 8 | `_gen_tests()` | 生成 tests/test_contract.py |
 | 9 | `_write_cache()` | 落 .data/cache/ |
-| 10 | [[agent/skills/strategy/standard/scripts/register_pipeline.py\|register_pipeline.py]] | 注册 registry.yaml |
+| 10 | [[agent/skills/strategy/standard/scripts/register_pipeline.py\|register_pipeline.py]] | 注册 StateIndex 管线配置 |
 | 11 | [[agent/skills/strategy/standard/scripts/verify_standard.py\|verify_standard.py]] | §8 7 项验证 |
 | 12 | `_bump_latest_symlink()` | 更新 latest -> v{N+1} |
 | 13 | `_emit_report()` | 输出报告 + 路由 experience |
@@ -353,32 +343,23 @@ gateway cron (每日 21:30, 在 factor cron 21:00 之后, 等因子 score 完整
 
 | # | 检查项 | PASS 标准 |
 |---|--------|----------|
-| 1 | 5 必需文件齐 | strategy.py / SPEC.md / tags.yaml / metrics.json / MANIFEST.json |
+| 1 | 4 必需文件齐 | strategy.py / SPEC.md / tags.yaml / metrics.json |
 | 2 | strategy.py P11 合规 | import 仅 quant_core.* / 标准库 / numpy / pandas |
 | 3 | tags.yaml schema | origin / category / market / frequency / capacity / horizon |
-| 4 | MANIFEST sha256 | 文件清单 sha256 与实际一致 |
+| 4 | StateIndex 注册完整 | entity 已注册 + audit_status 有效 |
 | 5 | metrics 8 字段完整度 | metadata/params/summary/statistics/nav/returns/performance/attribution |
 | 6 | incremental_ready | strategy.py 含 4 个时间环境变量 |
 | 7 | StrategyBase 接口 | 含 init/handle_bar (before_trading/after_trading 可选) |
 
-### §8.2 编目 (catalog.yaml)
+### §8.2 编目 (StateIndex)
 
-[[agent/skills/strategy/standard/scripts/build_catalog.py|build_catalog.py]] 重建 `strategy/standard/catalog.yaml`:
+策略编目由 StateIndex 统一管理, 通过 `quant_core.state_index.query.list_entities(type="strategy_standard")` 查询:
 
-```yaml
-strategies:
-  - strategy_code: "MOMENTUM_HS300"
-    name: momentum_hs300
-    category: timing
-    standard_path: "strategy/standard/timing/momentum_hs300/v1/"
-    origin: research_replication
-    user: lty
-    audit_status: pending
-    metrics_summary:
-      annualized_return: 0.18
-      sharpe: 1.5
-      max_drawdown: -0.12
-      win_rate_monthly: 0.62
+```python
+# 查询示例
+from quant_core.state_index import query
+entities = query.list_entities(entity_type="strategy_standard")
+# 返回: strategy_code, name, category, standard_path, origin, user, audit_status, metrics_summary 等
 ```
 
 ---
@@ -434,9 +415,9 @@ strategies:
 | 类型 | 资源 | 用途 (对应章节) | 调用入口 |
 |------|------|----------------|----------|
 | 脚本 (本 skill) | [[agent/skills/strategy/standard/scripts/standardize.py\|standardize.py]] | 标准化主入口 — 双路径 13 步原子事务 (§7) | 主入口 (CLI) |
-| 脚本 (本 skill) | [[agent/skills/strategy/standard/scripts/register_pipeline.py\|register_pipeline.py]] | 注册 registry.yaml (§6.1) | standardize 内部 Step 10 |
+| 脚本 (本 skill) | [[agent/skills/strategy/standard/scripts/register_pipeline.py\|register_pipeline.py]] | 注册 StateIndex (§6.1) | standardize 内部 Step 10 |
 | 脚本 (本 skill) | [[agent/skills/strategy/standard/scripts/verify_standard.py\|verify_standard.py]] | 7 项契约检查 (§8) | 独立 CLI + standardize 内部 Step 11 |
-| 脚本 (本 skill) | [[agent/skills/strategy/standard/scripts/build_catalog.py\|build_catalog.py]] | 重建 catalog.yaml (§8.2) | 标准化后 / 手动 |
+| 脚本 (本 skill) | [[agent/skills/strategy/standard/scripts/build_catalog.py\|build_catalog.py]] | 重建 StateIndex 编目 (§8.2) | 标准化后 / 手动 |
 | skill (上游) | [[agent/skills/strategy/spec/SKILL.md\|spec]] | SPEC.md 契约源 (§2.1) | — |
 | skill (上游) | [[agent/skills/strategy/construct/SKILL.md\|construct]] | strategy.py + CONSTRUCT_LOG (§2.1) | — |
 | skill (上游) | [[agent/skills/strategy/backtest/SKILL.md\|backtest]] | rounds/r{N}/ + BACKTEST_REPORT (§2.1) | — |
@@ -446,8 +427,7 @@ strategies:
 | skill (下游) | [[agent/skills/strategy/experience/SKILL.md\|experience]] | 旁路由经验沉淀 (§10) | — |
 | Python API | `quant_core.strategy.StrategyBase` | strategy.py 唯一允许的基类 (§2.1 / §8) | — |
 | Python API | `quant_core.strategy.StrategyRunner.run(strategy, start_date=..., end_date=..., ...)` | 增量管线参数化重跑入口 (§6.2 incremental_ready) | — |
-| 派生产物 | `strategy/standard/<cat>/<name>/v{N}/{strategy.py + SPEC.md + tags.yaml + metrics.json + MANIFEST.json + tests/ + sub_strategies/}` | 标准包 (§3) | — |
-| 派生产物 | `strategy/standard/catalog.yaml` | 全局索引 (§8.2) | — |
-| 派生产物 | `data/pipeline/sources/strategy_standard/registry.yaml` | 管线注册 (§6.1) | — |
-| 派生产物 | `{paths.cache.strategy}/{category}/{name}/{nav,returns,positions,attribution,meta.md,_registry.json}` | cache 第三层 (§6.3) | — |
+| 派生产物 | `strategy/standard/<cat>/<name>/v{N}/{strategy.py + SPEC.md + tags.yaml + metrics.json + tests/ + sub_strategies/}` | 标准包 (§3) | — |
+| 派生产物 | StateIndex (`strategy_standard` entity) | 全局索引 + 管线注册 (§6.1 / §8.2) | — |
+| 派生产物 | `{paths.cache.strategy}/{category}/{name}/{nav,returns,positions,attribution,meta.md}` | cache 第三层 (§6.3); 边界信息由 StateIndex 管理 | — |
 | 派生产物 | `strategy/standard/<cat>/<name>/latest -> v{N}` symlink | 当前活跃版本指针 (§3) | — |

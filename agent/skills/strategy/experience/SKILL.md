@@ -105,7 +105,7 @@ Action 路由:
 
 ## §4 前置条件
 
-- `strategy/standard/catalog.yaml` 中存在该策略 (已标准化入库)
+- StateIndex 中存在该策略 (已标准化入库)
 - 当前策略已有可读的标准化材料和研究轮次报告
 - 至少能读到以下材料中的两类:
   - `strategy/research/{user}/{name}/SPEC.md`

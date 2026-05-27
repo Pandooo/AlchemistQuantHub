@@ -9,24 +9,24 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[5]
-STRATEGY_STANDARD_DIR = ROOT / "strategy" / "standard"
-CATALOG_PATH = STRATEGY_STANDARD_DIR / "catalog.yaml"
 EXP_DIR = ROOT / ".data" / "experience"
 
 
 def load_catalog() -> dict:
-    try:
-        import yaml
-    except Exception as exc:
-        raise RuntimeError("缺少 PyYAML，无法读取 strategy/standard/catalog.yaml") from exc
-
-    if not CATALOG_PATH.exists():
-        return {"strategies": []}
-
-    data = yaml.safe_load(CATALOG_PATH.read_text(encoding="utf-8")) or {}
-    if isinstance(data, dict):
-        return data
-    return {"strategies": []}
+    """从 StateIndex 加载标准化策略索引."""
+    from quant_core.state_index import query
+    entities = query.list_entities("strategy_standard")
+    strategies = [
+        {
+            "strategy_code": e.get("entity_code", ""),
+            "name": e.get("entity_code", "").lower(),
+            "category": e.get("category", ""),
+            "version": e.get("version", ""),
+            "standard_path": e.get("source_path", ""),
+        }
+        for e in entities
+    ]
+    return {"strategies": strategies}
 
 
 def note_exists(

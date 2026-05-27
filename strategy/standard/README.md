@@ -11,8 +11,7 @@
 ├── strategy.py                   Class (init + handle_bar, 继承 quant_core.strategy.StrategyBase)
 ├── SPEC.md
 ├── tags.yaml                     ★ category/horizon/asset/turnover (strategy 自有标签 schema)
-├── metrics.json                  sharpe/maxdd/turnover/return
-└── MANIFEST.json                 core_version + 引擎 (rqalpha) + 来源 + 审核
+└── metrics.json                  sharpe/maxdd/turnover/return
 ```
 
 ## 示例

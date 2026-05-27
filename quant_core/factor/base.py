@@ -49,6 +49,15 @@ from typing import Any, Callable
 import pandas as pd
 
 
+MODEL_UNIVERSE_FIELD = "__model_universe__"
+"""Optional calc(data) context key injected by execute_factor when a factor opts in.
+
+It is an in-memory date × symbol boolean panel derived from a Universe view
+(for example gild index members interval data). It is not a matrix dependency
+and is not persisted as a dense membership matrix.
+"""
+
+
 # ─── PostProcessing Pipeline ─────────────────────────────────────────────────
 # 因子后处理管线: 声明式配置, 由 FactorRunner 按 index 顺序逐步执行.
 # calc() 只算原始因子值, 后处理 (winsorize / neutralize / standardize) 在管线中完成.
@@ -117,7 +126,8 @@ class FieldMeta:
 
     Attributes:
         was_resampled: 该字段是否经过频率变换 (非日频 → 日频)
-        resample_method: 变换方式 — "cq_ffill" / "sparse_ffill" / "industry_dummy" / "pit_asof" / ""
+        resample_method: 变换方式 — "cq_ffill" / "sparse_ffill" / "calendar_fill" /
+            "industry_dummy" / "pit_asof" / ""
         original_index: resample 前的原始 index (仅 was_resampled=True 时非空)
     """
     was_resampled: bool = False
@@ -135,7 +145,7 @@ class FactorMetadata:
     market: str
     frequency: str
     description: str
-    # ★ 2026-05-12: 因子来源 (与 MANIFEST.json / registry.yaml 中 origin 字段对应).
+    # ★ 2026-05-12: 因子来源 (与 StateIndex 中 origin 字段对应).
     # 取值: 'research_replication' (研报复现) / 'matrix_derived' (matrix 字段直接公式衍生) / 'self_built' (自研).
     origin: str = "matrix_derived"
 
@@ -178,6 +188,12 @@ class Dependency:
     # 典型: Dependency("manual_cn_eq_stock_quote_1m_*_close", window=1, intraday_1min=True)
     # 与 pit_anchor / as_industry_dummy / sparse_ffill 互斥.
     intraday_1min: bool = False
+    # ★ 日历补齐填充值。用于日频状态矩阵: 原始矩阵只在命中状态处有值,
+    #   缺失日期/股票表示未命中 (如 ST=1 / suspended=1), 消费端需要按主
+    #   交易日历 reindex 后用 0 补齐, 而不是 ffill。
+    # 典型: Dependency("ricequant_cn_cs_st", window=1, calendar_fill_value=0.0)
+    # 与 sparse_ffill 的“状态持续到下一次公告/事件”不同, 此处表示“缺失即默认值”。
+    calendar_fill_value: float | int | str | None = None
 
 
 @dataclass(frozen=True)
@@ -235,7 +251,7 @@ class BaseFactor:
     frequency: str = ""
     description: str = ""
     # ★ 2026-05-12: 因子来源 (类属性, 默认 'matrix_derived').
-    # research/standard 因子在 factor.py 内显式覆盖, 与 MANIFEST/registry 中 origin 字段保持一致.
+    # research/standard 因子在 factor.py 内显式覆盖, 与 StateIndex 中 origin 字段保持一致.
     # 取值: 'research_replication' / 'matrix_derived' / 'self_built'.
     origin: str = "matrix_derived"
     dependencies: tuple[Dependency | str, ...] = ()
@@ -249,6 +265,8 @@ class BaseFactor:
     # 空 tuple = 不做后处理 (FactorRunner 直接用 calc 输出).
     # Web 前端可 toggle 每步 on/off (通过 FactorRunner skip_post 参数).
     post_processing: tuple[PostProcess, ...] = ()
+    inject_universe: bool = False
+    universe: str | None = None
 
     @classmethod
     def metadata(cls) -> FactorMetadata:

@@ -2,8 +2,7 @@
 
 支持 cache → 因子 → cache 多层依赖, 但禁止循环 (自己输入依赖自己输出)。
 
-合约: standard 因子以 MANIFEST.json 的 matrix_inputs / upstream_factor_codes
-作为依赖事实源; 历史 SPEC.md data_env 仅作为 legacy fallback.
+合约: standard 因子以 factor.py 的 BaseFactor.dependencies 作为依赖事实源.
 
 接口:
     g = FactorDependencyGraph()
@@ -16,7 +15,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-import json
 from pathlib import Path
 from typing import Iterable
 
@@ -240,25 +238,6 @@ def parse_factor_spec_data_env(spec_md_path: str) -> dict:
         return {}
 
 
-def parse_factor_manifest_data_env(manifest_path: str | Path) -> dict:
-    """从当前 standard MANIFEST.json 读取依赖声明。
-
-    当前结构只要求 factor.py + MANIFEST.json; matrix_inputs / upstream_factor_codes
-    是 standard 侧依赖图事实源。cache_inputs/cache_outputs 若历史 manifest 存在则兼容读取。
-    """
-    path = Path(manifest_path)
-    try:
-        manifest = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return {}
-    return {
-        "matrix_inputs": manifest.get("matrix_inputs") or [],
-        "factor_inputs": manifest.get("upstream_factor_codes") or [],
-        "cache_inputs": manifest.get("cache_inputs") or [],
-        "cache_outputs": manifest.get("cache_outputs") or [],
-        "origin": manifest.get("origin", "matrix_derived"),
-    }
-
 
 def _normalize_matrix_inputs(items: list) -> list[str]:
     """兼容 str、{"field": "..."} 与历史单键 dict 写法."""
@@ -348,10 +327,15 @@ def _version_tuple(version: str) -> tuple[int, ...]:
 
 
 def build_graph_from_registry(registry) -> FactorDependencyGraph:
-    """扫 FactorRegistry 里所有 standard 因子的 MANIFEST.json, 构建完整依赖图。
+    """扫 FactorRegistry 里所有 standard 因子, 从 factor.py 提取依赖构建完整依赖图。
 
     align skill 用本函数; 跑前 assert_no_cycle() + topological_order() 决定计算顺序。
     """
+    from quant_core.factor.standard_register import (
+        normalize_standard_dependency_spec,
+        parse_cache_inputs,
+    )
+
     graph = FactorDependencyGraph()
     latest_by_code: dict[str, object] = {}
     for entry in registry:
@@ -363,34 +347,35 @@ def build_graph_from_registry(registry) -> FactorDependencyGraph:
 
     known_factor_codes = set(latest_by_code.keys())
     for entry in latest_by_code.values():
-        if entry.source != "standard":
-            continue
         factor_py = Path(entry.path)
         package_dir = factor_py.parent
-        manifest_path = package_dir / "MANIFEST.json"
         spec_path = package_dir / "SPEC.md"
-        data_env = parse_factor_manifest_data_env(manifest_path) if manifest_path.exists() else {}
-        if manifest_path.exists():
-            try:
-                from quant_core.factor.standard_register import normalize_standard_dependency_spec
 
-                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-                dep_spec = normalize_standard_dependency_spec(
-                    factor_py,
-                    manifest=manifest,
-                    factor_code=entry.factor_code,
-                    known_factor_codes=known_factor_codes,
-                )
-                data_env["matrix_inputs"] = dep_spec["matrix_inputs"]
-                data_env["factor_inputs"] = dep_spec["upstream_factor_codes"]
-            except Exception:
-                # legacy fallback 保持原 MANIFEST/SPEC 解析路径
-                pass
+        data_env: dict = {}
+        try:
+            dep_spec = normalize_standard_dependency_spec(
+                factor_py,
+                factor_code=entry.factor_code,
+                known_factor_codes=known_factor_codes,
+            )
+            data_env["matrix_inputs"] = dep_spec["matrix_inputs"]
+            data_env["factor_inputs"] = dep_spec["upstream_factor_codes"]
+        except Exception:
+            pass
+
+        try:
+            cache_input_dicts = parse_cache_inputs(factor_py)
+            if cache_input_dicts:
+                data_env["cache_inputs"] = cache_input_dicts
+        except Exception:
+            pass
+
         if spec_path.exists():
-            legacy_env = parse_factor_spec_data_env(str(spec_path))
+            spec_env = parse_factor_spec_data_env(str(spec_path))
             for key in ("matrix_inputs", "cache_inputs", "cache_outputs", "origin"):
-                if not data_env.get(key) and legacy_env.get(key):
-                    data_env[key] = legacy_env[key]
+                if not data_env.get(key) and spec_env.get(key):
+                    data_env[key] = spec_env[key]
+
         matrix_inputs = _normalize_matrix_inputs(list(data_env.get("matrix_inputs") or []))
         factor_inputs = _normalize_factor_inputs(list(data_env.get("factor_inputs") or []))
         cache_inputs = _cache_refs_from_any(data_env.get("cache_inputs") or [])
@@ -415,7 +400,6 @@ def build_graph_from_registry(registry) -> FactorDependencyGraph:
             )
             node.factor_inputs = factor_inputs
         except FactorDAGError:
-            # 重复注册: 跳过 (registry 已去重, 这里防御)
             continue
     return graph
 

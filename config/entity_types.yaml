@@ -1,0 +1,64 @@
+schema_version: "1.0.0"
+
+entity_types:
+
+  factor_standard:
+    display: "标准因子"
+    code_source: "factor/standard/{category}/{name}/v{version}/factor.py"
+    artifacts:
+      cache: ".data/cache/factor/{category}/{name}/"
+      checkpoint: ".data/cache/factor/{category}/{name}/artifacts/"
+    dependencies: [matrix, factor_standard]
+    lifecycle: [registered, computing, ready, stale, drift]
+    scanner: "scan_factor_standard"
+
+  factor_research:
+    display: "研究因子"
+    code_source: "factor/research/{author}/{name}/"
+    artifacts:
+      rounds: "factor/research/{author}/{name}/rounds/"
+      spec: "factor/research/{author}/{name}/SPEC.md"
+      manifest: "factor/research/{author}/{name}/manifest.json"
+    dependencies: [matrix, factor_standard]
+    lifecycle: [spec, construct, backtest, align, standard_done]
+    scanner: "scan_factor_research"
+
+  strategy_standard:
+    display: "标准策略"
+    code_source: "strategy/standard/{category}/{name}/v{version}/strategy.py"
+    artifacts:
+      cache: ".data/cache/strategy/{category}/{name}/"
+    dependencies: [factor_standard, matrix]
+    lifecycle: [registered, computing, ready, stale, drift]
+    scanner: "scan_strategy_standard"
+
+  strategy_research:
+    display: "研究策略"
+    code_source: "strategy/research/{author}/{category}/{name}/"
+    artifacts:
+      rounds: "strategy/research/{author}/{category}/{name}/rounds/"
+      spec: "strategy/research/{author}/{category}/{name}/SPEC.md"
+      manifest: "strategy/research/{author}/{category}/{name}/manifest.json"
+    dependencies: [factor_standard, matrix]
+    lifecycle: [spec, construct, backtest, align, standard_done]
+    scanner: "scan_strategy_research"
+
+  matrix:
+    display: "Matrix 数据"
+    code_source: null
+    artifacts:
+      data: ".data/matrix/{name}.parquet"
+      metadata: ".data/matrix/{name}.md"
+    dependencies: [raw_dataset]
+    lifecycle: [registered, ready, stale, orphan]
+    scanner: "scan_matrix"
+
+  raw_dataset:
+    display: "Raw 数据集"
+    code_source: null
+    artifacts:
+      data: ".data/raw/{source}/{dataset}/"
+      metadata: ".data/raw/{source}/{dataset}/README.md"
+    dependencies: []
+    lifecycle: [registered, ready, stale]
+    scanner: "scan_raw"

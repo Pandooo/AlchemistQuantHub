@@ -39,7 +39,7 @@ SPEC.md 是 factor.py 的"合约文件" — **它的每个字段最终落地到 
 | `SPEC.8` 回测区间 + 预期 IC/IR/年化 + 中间锚点 | `FactorRunner.run(start, end, horizons, n_groups, entry_lag)` (`runner.py`) → `FactorResult.{ic, ir, groups, metrics}` | **`align/scripts/spec_diff.py` 区间判定 (仅 align(full), construct 不验)** |
 | `SPEC.9` 前视清单 | `BaseFactor.calc` 内部 + `Dependency.window` lookback anchor 保证 | `validate_factor()` 代码合规 (AST 扫 .shift 负数 / bfill / merge) + backtest 业务嗅探 (单调性 / 极端 IC/Sharpe SUSPECT) |
 | factor.py 加载 | `load_factor_class(file_path)` (`registry.py`) | scaffold.py / run_checkpoints.py / spec_diff.py 入口 |
-| 因子发现 (research + standard) | `FactorRegistry().discover()` (`registry.py`) — research 走动态扫盘, standard 走 `factor/standard/catalog.yaml` | §1.2 因子族检测 + standard skill rebuild_catalog |
+| 因子发现 (research + standard) | `FactorRegistry().discover()` (`registry.py`) — research + standard 均走动态扫盘; 持久化状态在 StateIndex | §1.2 因子族检测 |
 | factor.py 模板 | `DEFAULT_TEMPLATE / render_default_template` (`templates.py`) | scaffold.py 渲染 |
 
 **铁律**: SPEC 写完 ≠ 写完, 必须能通过 `validate_spec.py` (SPEC 文档合规) + `validate_factor.py` 风格的 quant_core 代码合规, 后续 scaffold 渲染的 factor.py 才合规.
@@ -105,7 +105,7 @@ existing = reg.list_factors()  # 返 [FactorEntry(factor_code, factor_name, cate
 
 确认后在 SPEC header 标注 `> **因子族**: {family_id}`。
 
-> **派生索引维护**: `factor/standard/catalog.yaml` 由 `FactorRegistry.rebuild_catalog()` 自动维护 (在 standard skill 完稿时调用). research 因子有 `manifest.json` 记录 `pipeline_method`, `factor/research/catalog.yaml` 由 `/auto-factor-replicate:factor` 重建；`_path_index.yaml` 范式已废弃, 路径定位仍可走 `FactorRegistry.discover()` 动态扫盘.
+> **状态管理**: 所有因子状态由 StateIndex (SQLite) 统一管理, scanner 从 factor.py 类属性扫入。research 因子有 `manifest.json` 记录 `pipeline_method`; 路径定位走 `FactorRegistry.discover()` 动态扫盘.
 
 ### §1.3 框架选择 — 不可跳过
 
@@ -498,4 +498,4 @@ SPEC.9 前视清单: [N 项] ✓/✗
 | Python API | `quant_core.data.adapter.MatrixCatalog` | 数据可用性盘点 (§1.6) |
 | Python API | `quant_core.experience.ExperienceRetriever` | 经验前视检索 (§1.4) |
 | 派生产物 | `factor/research/{user}/{name}/SPEC.md` | 本 skill 主输出 |
-| 派生产物 | `factor/standard/catalog.yaml` | 因子族检测扫盘源 (§1.2) |
+| 派生产物 | StateIndex `factor_standard` 实体 | 因子族检测扫盘源 (§1.2) |

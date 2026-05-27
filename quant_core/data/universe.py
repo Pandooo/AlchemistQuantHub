@@ -1,12 +1,12 @@
 """Universe — 股票池抽象。
 
-支持 HS300 / CSI500 / CSI1000 / custom + ST/停牌过滤。
+支持 CSI 全指 / HS300 / CSI500 / CSI1000 / custom + ST/停牌过滤。
 
 按日成分股 (members_for_date / members_for_dates):
 - custom: 静态成员
-- 标准池: 走 MatrixAdapter, 优先按日成分矩阵; matrix 不存在时回退静态 + 警告
-  - bool / 0-1 矩阵 (date × symbol): 按日切 True 的 symbols
-  - OOTV (columns=MultiIndex[index, symbol]): level1 是成员, 各日合并
+- 标准指数池: 优先走 gild interval raw/form view, 不落 dense membership matrix
+  - gild_cn_eq_index_members: indate <= T < outdate, outdate=NULL 表示当前仍在指数
+  - bool / 0-1 matrix / OOTV matrix 仅作为兼容旧产物的 fallback
 """
 
 from __future__ import annotations
@@ -18,9 +18,23 @@ from typing import Iterable
 
 import pandas as pd
 
+from quant_core.data.adapter.code_style import default_code_style, translate
+from quant_core.data.adapter.symbol_normalize import normalize_symbol
+
 
 class UniverseMembershipNotAvailable(LookupError):
-    """指定池的成员 matrix 缺失。"""
+    """指定池的成员 view / matrix 缺失。"""
+
+
+INDEX_CODE_BY_POOL = {
+    "csi_all": "000985",
+    "csi_total": "000985",
+    "zzqz": "000985",
+    "hs300": "000300",
+    "csi300": "000300",
+    "csi500": "000905",
+    "csi1000": "000852",
+}
 
 
 @dataclass
@@ -30,18 +44,44 @@ class Universe:
     st_filter: bool = True
     listed_days_gt: int = 60
     suspended_filter: bool = True
+    index_code: str | None = None
+    member_dataset: str = "gild_cn_eq_index_members"
+
+    @classmethod
+    def csi_all(cls, *, st_filter: bool = True, suspended_filter: bool = True) -> "Universe":
+        return cls(
+            pool="csi_all",
+            st_filter=st_filter,
+            suspended_filter=suspended_filter,
+            index_code="000985",
+        )
 
     @classmethod
     def hs300(cls, *, st_filter: bool = True, suspended_filter: bool = True) -> "Universe":
-        return cls(pool="hs300", st_filter=st_filter, suspended_filter=suspended_filter)
+        return cls(
+            pool="hs300",
+            st_filter=st_filter,
+            suspended_filter=suspended_filter,
+            index_code="000300",
+        )
 
     @classmethod
     def csi500(cls, *, st_filter: bool = True, suspended_filter: bool = True) -> "Universe":
-        return cls(pool="csi500", st_filter=st_filter, suspended_filter=suspended_filter)
+        return cls(
+            pool="csi500",
+            st_filter=st_filter,
+            suspended_filter=suspended_filter,
+            index_code="000905",
+        )
 
     @classmethod
     def csi1000(cls, *, st_filter: bool = True, suspended_filter: bool = True) -> "Universe":
-        return cls(pool="csi1000", st_filter=st_filter, suspended_filter=suspended_filter)
+        return cls(
+            pool="csi1000",
+            st_filter=st_filter,
+            suspended_filter=suspended_filter,
+            index_code="000852",
+        )
 
     @classmethod
     def all_market(cls) -> "Universe":
@@ -51,6 +91,23 @@ class Universe:
     @classmethod
     def custom(cls, codes: list[str]) -> "Universe":
         return cls(pool="custom", members=list(codes), st_filter=False, suspended_filter=False)
+
+    @classmethod
+    def index_members(
+        cls,
+        index_code: str,
+        *,
+        pool: str | None = None,
+        st_filter: bool = True,
+        suspended_filter: bool = True,
+    ) -> "Universe":
+        code = str(index_code).split(".")[0].zfill(6)
+        return cls(
+            pool=pool or f"index:{code}",
+            st_filter=st_filter,
+            suspended_filter=suspended_filter,
+            index_code=code,
+        )
 
     def matrix_name_for_membership(self) -> str:
         """对应 matrix 命名 (HS300/CSI500/CSI1000); custom/all_market 不走 matrix。"""
@@ -66,7 +123,7 @@ class Universe:
 
         - custom: 静态 members
         - all_market: 空列表 (上层 ids=None 表示全市场)
-        - 标准池: 走 matrix, 缺失时 strict 抛错, 否则警告 + 返回静态 fallback
+        - 标准池: 走 gild interval view; view 不可用时兼容旧 matrix; 都缺失时 strict 抛错
         """
         return self.members_for_dates([target], strict=strict).get(self._normalize_date(target), [])
 
@@ -83,10 +140,18 @@ class Universe:
         if self.pool == "all_market":
             return {d: [] for d in normalized}
 
+        view_error: Exception | None = None
+        if self._index_code():
+            try:
+                return self._members_from_index_view(normalized)
+            except (FileNotFoundError, KeyError, ValueError) as exc:
+                view_error = exc
+
         try:
             df = self._load_membership_matrix()
         except FileNotFoundError as exc:
-            msg = f"[Universe] {self.pool} 成员 matrix 缺失: {exc}"
+            details = f"view={view_error}; matrix={exc}" if view_error else str(exc)
+            msg = f"[Universe] {self.pool} 成员 view/matrix 缺失: {details}"
             if strict:
                 raise UniverseMembershipNotAvailable(msg) from exc
             warnings.warn(msg + " — 降级返回静态 members (可能为空)", stacklevel=2)
@@ -111,6 +176,56 @@ class Universe:
 
         adapter = MatrixAdapter()
         return adapter.get_matrix(self.matrix_name_for_membership(), warn_stale=False)
+
+    def _index_code(self) -> str | None:
+        if self.index_code:
+            return str(self.index_code).split(".")[0].zfill(6)
+        return INDEX_CODE_BY_POOL.get(self.pool)
+
+    def _members_from_index_view(self, targets: list[str]) -> dict[str, list[str]]:
+        from quant_core.data.raw_layer import ParquetPartitionLoader, RawCatalog
+
+        index_code = self._index_code()
+        if not index_code:
+            raise ValueError(f"universe {self.pool!r} 没有 index_code")
+        if not targets:
+            return {}
+
+        catalog = RawCatalog()
+        spec = catalog.get(self.member_dataset)
+        loader = ParquetPartitionLoader()
+        end = pd.Timestamp(max(targets)).strftime("%Y-%m-%d 23:59:59")
+        raw = loader.load_range(spec, end=end)
+        return self._extract_interval_members(raw, targets, index_code)
+
+    @staticmethod
+    def _extract_interval_members(
+        raw: pd.DataFrame,
+        targets: list[str],
+        index_code: str,
+    ) -> dict[str, list[str]]:
+        required = {"indexcode", "stockcode", "indate", "outdate"}
+        missing = required - set(raw.columns)
+        if missing:
+            raise ValueError(f"index members raw 缺字段: {sorted(missing)}")
+
+        frame = raw.loc[:, ["indexcode", "stockcode", "indate", "outdate"]].copy()
+        frame["indexcode"] = frame["indexcode"].astype(str).str.split(".").str[0].str.zfill(6)
+        frame = frame[frame["indexcode"] == str(index_code).split(".")[0].zfill(6)]
+        if frame.empty:
+            return {d: [] for d in targets}
+
+        frame["indate"] = pd.to_datetime(frame["indate"], errors="coerce")
+        frame["outdate"] = pd.to_datetime(frame["outdate"], errors="coerce")
+        frame = frame.dropna(subset=["indate", "stockcode"])
+        code_style = default_code_style()
+        result: dict[str, list[str]] = {}
+        for target in targets:
+            t = pd.Timestamp(target)
+            active = frame[(frame["indate"] <= t) & (frame["outdate"].isna() | (frame["outdate"] > t))]
+            wind_codes = sorted({normalize_symbol(str(code), "stock") for code in active["stockcode"]})
+            result[target] = [translate(code, code_style) for code in wind_codes]
+        return result
 
     @staticmethod
     def _normalize_date(value: str | date | pd.Timestamp) -> str:

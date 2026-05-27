@@ -28,7 +28,7 @@ import torch
 
 from torch import nn
 
-from quant_core.factor import BaseFactor, Dependency
+from quant_core.factor import BaseFactor, Dependency, MODEL_UNIVERSE_FIELD
 
 AVG_DEPS = (Dependency('RNN_DAY_UNI', window=1), Dependency('RNN_DAY_MULTI', window=1), Dependency('RNN_MS_UNI', window=1), Dependency('RNN_MS_MULTI', window=1))
 
@@ -43,7 +43,7 @@ class Factor(BaseFactor):
     factor_code = 'RNN_MULTIFREQ_AVG'
     factor_name = 'RNN多频率等权合成'
     author = 'panyue'
-    version = '0.1.0'
+    version = '0.2.0'
     category = 'other'
     market = 'CN_STOCK'
     frequency = 'D'

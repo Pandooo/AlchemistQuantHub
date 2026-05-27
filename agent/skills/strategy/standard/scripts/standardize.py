@@ -20,27 +20,21 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import shutil
 import subprocess
 import sys
-from datetime import date, datetime, timezone
+from datetime import date
 from pathlib import Path
 
 import yaml
 
 ROOT = Path(__file__).resolve().parents[5]
 SCRIPTS_DIR = Path(__file__).parent
-STRATEGIES_CATALOG = ROOT / "strategy" / "research" / "catalog.yaml"
 STANDARD_ROOT = ROOT / "strategy" / "standard"
 
 REQUIRED_TAG_KEYS = ("category", "style", "horizon", "capacity", "freshness", "origin")
 VALID_CATEGORIES = ("active", "rotation", "enhancement", "timing", "arbitrage", "other")
-
-
-def sha256_of(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def alloc_version(category: str, name: str) -> int:
@@ -52,38 +46,32 @@ def alloc_version(category: str, name: str) -> int:
 
 
 def find_research_strategy(strategy_name: str) -> Path:
-    """从 strategy/research/catalog.yaml 找 strategy/research 路径; 缺索引时退化扫盘."""
+    """从 StateIndex 查 strategy_research 实体; 缺索引时退化扫盘."""
     candidates: list[Path] = []
-    if STRATEGIES_CATALOG.exists():
-        idx = yaml.safe_load(STRATEGIES_CATALOG.read_text(encoding="utf-8")) or {}
-        entries = idx.get("strategies") or []
-        for entry in entries:
-            if not isinstance(entry, dict):
-                continue
-            path = str(entry.get("path") or "")
-            code = str(entry.get("strategy_code") or "")
-            name = Path(path).name if path else ""
-            if strategy_name in {name, code, code.lower()}:
-                candidates.append(ROOT / path)
-    else:
-        subprocess.run(
-            [
-                sys.executable,
-                str(ROOT / "agent/plugins/private/auto-strategy-replicate/scripts/rebuild_catalog.py"),
-            ],
-            cwd=ROOT,
-            check=False,
-        )
-        if STRATEGIES_CATALOG.exists():
-            return find_research_strategy(strategy_name)
 
+    # 优先从 StateIndex 查询
+    try:
+        if str(ROOT) not in sys.path:
+            sys.path.insert(0, str(ROOT))
+        from quant_core.state_index.query import list_entities
+        entities = list_entities("strategy_research")
+        for entity in entities:
+            code = str(entity.get("entity_code") or "")
+            source_path = str(entity.get("source_path") or "")
+            name = Path(source_path).name if source_path else ""
+            if strategy_name in {name, code, code.lower()}:
+                candidates.append(ROOT / source_path)
+    except Exception:
+        pass
+
+    # 退化: 文件系统扫盘
     if not candidates:
         for spec in (ROOT / "strategy" / "research").glob("*/*/*/SPEC.md"):
             if spec.parent.name == strategy_name:
                 candidates.append(spec.parent)
     candidates = [p for p in candidates if p.exists()]
     if not candidates:
-        raise KeyError(f"strategy/research/catalog.yaml 中未找到 {strategy_name}")
+        raise KeyError(f"StateIndex strategy_research 中未找到 {strategy_name}")
     if len(candidates) > 1:
         raise ValueError(f"strategy_name={strategy_name!r} 匹配多个研究目录: {candidates}")
     return candidates[0]
@@ -227,29 +215,14 @@ def write_files(target: Path, *, strategy_py_src: Path, spec_md_src: Path | None
         for src in sub_strategy_srcs:
             shutil.copytree(src, sub_target / src.name, dirs_exist_ok=True)
 
-    # MANIFEST.json (含 sha256)
-    files_dict: dict[str, str] = {}
-    for p in target.rglob("*"):
-        if p.is_file() and p.name != "MANIFEST.json":
-            rel = p.relative_to(target).as_posix()
-            files_dict[rel] = sha256_of(p)
-    manifest = {
+    return {
         "strategy_code": strategy_code,
         "strategy_name": strategy_name,
         "version": target.name,
-        "core_version": core_version,
         "origin": origin,
         "source_path": source_path,
-        "audit_status": "pending",
-        "migrated_at": datetime.now(timezone.utc).isoformat(),
-        "files": files_dict,
         "sub_strategies": [p.name for p in sub_strategy_srcs],
     }
-    (target / "MANIFEST.json").write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
-    return manifest
 
 
 def write_contract_test(target: Path, strategy_code: str) -> None:

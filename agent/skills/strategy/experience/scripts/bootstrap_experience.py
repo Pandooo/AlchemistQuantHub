@@ -18,8 +18,6 @@ from quant_core.experience import ExperienceStore
 
 
 ROOT = Path(__file__).resolve().parents[5]
-STRATEGY_STANDARD_DIR = ROOT / "strategy" / "standard"
-CATALOG_PATH = STRATEGY_STANDARD_DIR / "catalog.yaml"
 EXP_DIR = ROOT / ".data" / "experience"
 DEFAULT_PIPELINE = "auto-strategy-replicate"
 
@@ -44,26 +42,29 @@ NOTE_TEMPLATE = """# EXPERIENCE NOTE — {strategy_name} / {version}
 
 
 def load_standard_catalog() -> dict:
-    """从 strategy/standard/catalog.yaml 加载标准化策略索引."""
-    if not CATALOG_PATH.exists():
-        return {"strategies": []}
-    try:
-        import yaml
-    except Exception as exc:
-        raise RuntimeError("缺少 PyYAML，无法读取 strategy/standard/catalog.yaml") from exc
-    data = yaml.safe_load(CATALOG_PATH.read_text(encoding="utf-8")) or {}
-    if isinstance(data, dict):
-        return data
-    return {"strategies": []}
+    """从 StateIndex 加载标准化策略索引."""
+    from quant_core.state_index import query
+    entities = query.list_entities("strategy_standard")
+    strategies = [
+        {
+            "strategy_code": e.get("entity_code", ""),
+            "name": e.get("entity_code", "").lower(),
+            "category": e.get("category", ""),
+            "version": e.get("version", ""),
+            "standard_path": e.get("source_path", ""),
+        }
+        for e in entities
+    ]
+    return {"strategies": strategies}
 
 
 def find_strategy_entry(strategy_name: str) -> dict:
-    """在 catalog 中查找策略条目."""
+    """在 StateIndex 中查找策略条目."""
     data = load_standard_catalog()
     for entry in data.get("strategies", []):
         if entry.get("name") == strategy_name or entry.get("strategy_code") == strategy_name:
             return entry
-    raise FileNotFoundError(f"strategy/standard/catalog.yaml 中未找到策略: {strategy_name}")
+    raise FileNotFoundError(f"StateIndex 中未找到策略: {strategy_name}")
 
 
 def detect_latest_version(strategy_name: str) -> str:

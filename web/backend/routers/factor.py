@@ -1,6 +1,6 @@
 """factor router — 因子页 API
 
-读取真实平台数据: catalog.yaml + factor.py + operators/*.md + matrix/*.parquet + research/
+读取真实平台数据: StateIndex + factor.py + operators/*.md + matrix/*.parquet + research/
 """
 from __future__ import annotations
 
@@ -38,39 +38,59 @@ class SaveCodePayload(BaseModel):
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 STANDARD_DIR = PROJECT_ROOT / "factor" / "standard"
-CATALOG_PATH = STANDARD_DIR / "catalog.yaml"
 RESEARCH_DIR = PROJECT_ROOT / "factor" / "research"
 OPERATORS_DIR = PROJECT_ROOT / "quant_core" / "factor" / "ops" / "operators"
 MATRIX_DIR = PROJECT_ROOT / ".data" / "matrix"
-REGISTRY_PATH = PROJECT_ROOT / "data" / "pipeline" / "sources" / "factor_standard" / "registry.yaml"
 CACHE_ROOT = PROJECT_ROOT / ".data" / "cache" / "factor"
 
 
-def _parse_catalog() -> list[dict]:
-    """Parse factor/standard/catalog.yaml → list of factor dicts."""
-    if not CATALOG_PATH.exists():
-        return []
-    import yaml
-    data = yaml.safe_load(CATALOG_PATH.read_text(encoding="utf-8"))
-    return data.get("factors", []) if data else []
+def _list_standard_factors() -> list[dict]:
+    """从 StateIndex 读取 factor_standard 实体列表."""
+    from quant_core.state_index import query
+    entities = query.list_entities("factor_standard", with_deps=True)
+    factors = []
+    for e in entities:
+        factors.append({
+            "factor_code": e["entity_code"],
+            "name": e["entity_code"].lower(),
+            "factor_name": e.get("display_name", ""),
+            "category": (e.get("category") or "").lower(),
+            "style": (e.get("category") or "").lower(),
+            "version": e.get("version", ""),
+            "package_version": (e.get("source_path") or "").rsplit("/", 1)[-1] if e.get("source_path") else "",
+            "standard_path": e.get("source_path", ""),
+            "origin": e.get("origin", ""),
+            "user": e.get("author", ""),
+            "audit_status": e.get("lifecycle_state", "registered"),
+            "validation_status": "",
+            "has_model_artifacts": False,
+            "has_model_update_policy": False,
+        })
+    return factors
 
-
-def _parse_pipeline_registry() -> list[dict]:
-    """Parse factor_standard registry.yaml → list of pipeline factor entries."""
-    if not REGISTRY_PATH.exists():
-        return []
-    import yaml
-    data = yaml.safe_load(REGISTRY_PATH.read_text(encoding="utf-8"))
-    return data.get("factors", []) if data else []
 
 
 def _find_pipeline_entry(factor_code: str) -> dict | None:
-    target = factor_code.upper()
-    return next(
-        (entry for entry in _parse_pipeline_registry()
-         if str(entry.get("factor_code", "")).upper() == target),
-        None,
-    )
+    """从 StateIndex 查找单个 factor_standard 实体."""
+    from quant_core.state_index import query
+    entity = query.get_entity("factor_standard", factor_code.upper())
+    if entity is None:
+        return None
+    return {
+        "factor_code": entity["entity_code"],
+        "name": entity["entity_code"].lower(),
+        "category": (entity.get("category") or "").lower(),
+        "origin": entity.get("origin", ""),
+        "schedule": entity.get("schedule", "0 21 * * *"),
+        "incremental_ready": entity.get("incremental_ready", True),
+        "indicators": entity.get("indicators", ["score", "ic", "groups"]),
+        "standard_path": entity.get("source_path", ""),
+        "matrix_inputs": [
+            {"field": d["dep_code"], "window": d.get("window")}
+            for d in entity.get("dependencies", [])
+            if d.get("dep_type") == "matrix"
+        ],
+    }
 
 
 def _parse_factor_deps(factor_path: str) -> dict:
@@ -121,8 +141,6 @@ def _parse_operators() -> list[dict]:
         return []
     ops = []
     for md in sorted(OPERATORS_DIR.glob("*.md")):
-        if md.name == "catalog.yaml":
-            continue
         text = md.read_text(encoding="utf-8")
         name = md.stem
         title_match = re.search(r"^# .+ — (.+)", text)
@@ -143,55 +161,15 @@ async def index():
 
 @router.get("/catalog")
 async def catalog():
-    """返回 factor/standard/catalog.yaml 的完整因子列表.
-
-    catalog.yaml 自身没有 factor_name (中文) 字段; 这里附加从 MANIFEST.json
-    读出来的 factor_name, 供前端列表显示用 (键值仍是 factor_code).
-    若 MANIFEST 仍是 slug, 回退解析 factor.py 的 class factor_name.
-    """
-    import json as _json
-    factors = _parse_catalog()
-    enriched: list[dict] = []
-    for f in factors:
-        sp = f.get("standard_path", "")
-        slug = str(f.get("name", ""))
-        code = str(f.get("factor_code", ""))
-        factor_name = ""
-        if sp:
-            mp = PROJECT_ROOT / sp / "MANIFEST.json"
-            if mp.exists():
-                try:
-                    factor_name = _json.loads(mp.read_text(encoding="utf-8")).get("factor_name", "") or ""
-                except _json.JSONDecodeError:
-                    factor_name = ""
-            if not factor_name or factor_name in {slug, code, code.lower()}:
-                fp = PROJECT_ROOT / sp / "factor.py"
-                if fp.exists():
-                    try:
-                        tree = ast.parse(fp.read_text(encoding="utf-8"))
-                        for node in tree.body:
-                            if isinstance(node, ast.ClassDef):
-                                for stmt in node.body:
-                                    if (
-                                        isinstance(stmt, ast.Assign)
-                                        and any(isinstance(t, ast.Name) and t.id == "factor_name" for t in stmt.targets)
-                                        and isinstance(stmt.value, ast.Constant)
-                                        and isinstance(stmt.value.value, str)
-                                    ):
-                                        factor_name = stmt.value.value
-                                        raise StopIteration
-                    except StopIteration:
-                        pass
-                    except Exception:  # noqa: BLE001
-                        pass
-        enriched.append({**f, "factor_name": factor_name})
-    return {"factors": enriched, "total": len(enriched)}
+    """返回标准因子列表 (从 StateIndex 读取)."""
+    factors = _list_standard_factors()
+    return {"factors": factors, "total": len(factors)}
 
 
 @router.get("/detail/{factor_code}")
 async def detail(factor_code: str):
     """返回单个因子的详情: 代码 + matrix 依赖."""
-    factors = _parse_catalog()
+    factors = _list_standard_factors()
     match = next((f for f in factors if f.get("factor_code", "").upper() == factor_code.upper()), None)
     if not match:
         return {"error": "not found", "factor_code": factor_code}
@@ -204,7 +182,7 @@ def _resolve_standard_factor_py(factor_code: str) -> Path:
 
     Guards against path traversal: standard_path must resolve under STANDARD_DIR.
     """
-    factors = _parse_catalog()
+    factors = _list_standard_factors()
     match = next((f for f in factors if f.get("factor_code", "").upper() == factor_code.upper()), None)
     if not match:
         raise HTTPException(status_code=404, detail=f"factor not found: {factor_code}")
@@ -272,7 +250,7 @@ async def save_factor_meta(factor_code: str, payload: FactorMetaPayload):
       1. 字段必填校验
       2. quant_core.sync_meta(allow_relocate=payload.confirm):
          - 涉及目录搬迁但 confirm=false → 返回 {ok:false, needs_confirmation, plan} (不落盘)
-         - 否则: 唯一性预检 + factor.py 重写 + MANIFEST/catalog/registry/cache 同步 + 必要时 git mv
+         - 否则: 唯一性预检 + factor.py 重写 + StateIndex/cache 同步 + 必要时 git mv
       3. 返回详细 sync 报告
     """
     meta = payload.model_dump(exclude={"confirm"})
@@ -302,7 +280,7 @@ async def save_detail(factor_code: str, payload: SaveCodeConfirmPayload):
       3. dry-run: 触发 rename / category move 但 confirm=false → 返回 needs_confirmation, 不写盘
       4. 否则:
          a. quant_core.sync_meta(rewrite_factor_py=False, allow_relocate=confirm)
-            — 含唯一性预检 + MANIFEST/catalog/registry/cache 更新 + 必要时 git mv 目录
+            — 含唯一性预检 + StateIndex/cache 更新 + 必要时 git mv 目录
          b. 把 payload.code 写入新路径 (relocation 后的 factor.py)
     """
     # 1. 语法校验
@@ -395,7 +373,7 @@ async def preview_relocation(factor_code: str, payload: FactorMeta):
 @router.get("/topology")
 async def topology():
     """返回全局拓扑: 每个因子的 matrix 依赖, 用于前端构建拓扑网."""
-    factors = _parse_catalog()
+    factors = _list_standard_factors()
     nodes = []
     for f in factors:
         deps = _parse_factor_deps(f.get("standard_path", ""))
@@ -751,29 +729,28 @@ async def research_image(factor_name: str, path: str = ""):
     return FileResponse(fp, media_type=media_type)
 
 
-def _standard_manifest_for(factor_code: str) -> tuple[dict, Path]:
-    factors = _parse_catalog()
-    target_code = factor_code.upper()
-    target_name = factor_code.lower()
-    match = next(
-        (
-            f for f in factors
-            if str(f.get("factor_code", "")).upper() == target_code
-            or str(f.get("name", "")).lower() == target_name
-        ),
-        None,
-    )
-    if not match:
+def _standard_entity_for(factor_code: str) -> dict:
+    """从 StateIndex 获取标准因子完整信息."""
+    from quant_core.state_index import query
+    entity = query.get_entity("factor_standard", factor_code.upper())
+    if entity is None:
+        entity = query.get_entity("factor_standard", factor_code.lower())
+    if entity is None:
         raise HTTPException(status_code=404, detail=f"standard factor not found: {factor_code}")
-    sp = match.get("standard_path", "")
-    manifest_path = PROJECT_ROOT / sp / "MANIFEST.json"
-    manifest: dict = {}
-    if manifest_path.exists():
-        try:
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
-            manifest = {}
-    return {**match, **manifest}, manifest_path
+    sp = entity.get("source_path", "")
+    result = {
+        "factor_code": entity["entity_code"],
+        "factor_name": entity.get("display_name", ""),
+        "name": entity["entity_code"].lower(),
+        "category": (entity.get("category") or "").lower(),
+        "style": (entity.get("category") or "").lower(),
+        "version": entity.get("version", ""),
+        "standard_path": sp,
+        "origin": entity.get("origin", ""),
+        "author": entity.get("author", ""),
+        "source_report": entity.get("source_report") if hasattr(entity, "source_report") else "",
+    }
+    return result
 
 
 def _finite(v):
@@ -794,7 +771,7 @@ def _read_frame(path: Path):
     df = pd.read_parquet(path)
     if not isinstance(df.index, pd.DatetimeIndex):
         df = df.copy()
-        df.index = pd.to_datetime(df.index)
+        df.index = pd.to_datetime(df.index, format="mixed")
     df = df.sort_index()
     return df
 
@@ -826,7 +803,7 @@ def _series_from_frame(df, columns: list[str | int], names: dict[str | int, str]
 
 
 def _standard_cache_dir_for(factor_code: str) -> tuple[Path, dict]:
-    meta, _manifest_path = _standard_manifest_for(factor_code)
+    meta = _standard_entity_for(factor_code)
     name = str(meta.get("name") or factor_code.lower())
     category = str(meta.get("category") or meta.get("style") or "other")
     cache_dir = CACHE_ROOT / category / name
@@ -879,6 +856,57 @@ def _load_adjusted_close(meta: dict, score_index, horizon: int):
     return close.astype("float64")
 
 
+def _load_backtest_filters(adj_close):
+    import pandas as pd
+    from quant_core.data.adapter import MatrixAdapter
+
+    adapter = MatrixAdapter(matrix_root=PROJECT_ROOT / ".data" / "matrix")
+    start = adj_close.index.min().date().isoformat()
+    end = adj_close.index.max().date().isoformat()
+    filters: dict[str, pd.DataFrame] = {}
+    optional = {
+        "st": "ricequant_cn_cs_st",
+        "suspended": "ricequant_cn_eq_stock_quote_1d_suspended",
+        "listed_date": "ricequant_cn_cs_basicinfo_listed_date",
+    }
+    for key, field in optional.items():
+        try:
+            if key == "listed_date":
+                df = adapter.get_matrix(field, warn_stale=False)
+            else:
+                df = adapter.get_matrix(field, start=start, end=end, warn_stale=False)
+            if not isinstance(df.index, pd.DatetimeIndex):
+                df.index = pd.to_datetime(df.index)
+            filters[key] = df.sort_index()
+        except FileNotFoundError:
+            continue
+    return filters
+
+
+def _tradeable_mask(adj_close, filters: dict, *, min_listed_days: int = 60):
+    import numpy as np
+    import pandas as pd
+
+    mask = adj_close.notna()
+    st = filters.get("st")
+    if st is not None and not st.empty:
+        st_flag = st.reindex(index=adj_close.index, columns=adj_close.columns).fillna(0.0).astype("float64")
+        mask &= ~st_flag.ne(0.0)
+    suspended = filters.get("suspended")
+    if suspended is not None and not suspended.empty:
+        suspended_flag = suspended.reindex(index=adj_close.index, columns=adj_close.columns).fillna(0.0).astype("float64")
+        mask &= ~suspended_flag.ne(0.0)
+    listed = filters.get("listed_date")
+    if listed is not None and not listed.empty:
+        listed_row = listed.iloc[-1].reindex(adj_close.columns)
+        listed_dates = pd.to_datetime(listed_row, errors="coerce").to_numpy(dtype="datetime64[D]")
+        date_values = adj_close.index.to_numpy(dtype="datetime64[D]")
+        days = (date_values[:, None] - listed_dates[None, :]).astype("timedelta64[D]").astype("float64")
+        listed_ok = np.isnat(listed_dates)[None, :] | (days >= float(min_listed_days))
+        mask &= pd.DataFrame(listed_ok, index=adj_close.index, columns=adj_close.columns)
+    return mask.fillna(False)
+
+
 def _group_labels(row, groups: int):
     import pandas as pd
 
@@ -889,7 +917,8 @@ def _group_labels(row, groups: int):
     return pd.qcut(ranks, q=groups, labels=False).astype(int)
 
 
-def _build_daily_backtest(score, adj_close, horizon: int, groups: int):
+def _build_daily_backtest(score, adj_close, horizon: int, groups: int, tradeable):
+    import numpy as np
     import pandas as pd
 
     common_cols = sorted(set(score.columns) & set(adj_close.columns))
@@ -897,7 +926,8 @@ def _build_daily_backtest(score, adj_close, horizon: int, groups: int):
         raise HTTPException(status_code=400, detail="score 与行情 matrix 没有交集股票列")
     score = score.loc[:, common_cols].sort_index()
     adj_close = adj_close.loc[:, common_cols].sort_index()
-    daily_returns = adj_close.pct_change(fill_method=None)
+    tradeable = tradeable.reindex(index=adj_close.index, columns=common_cols).fillna(False).astype(bool)
+    daily_returns = adj_close.pct_change(fill_method=None).replace([np.inf, -np.inf], np.nan)
     trade_dates = pd.DatetimeIndex(adj_close.index)
     score_dates = pd.DatetimeIndex(score.index)
     score_dates = score_dates[(score_dates >= trade_dates.min()) & (score_dates <= trade_dates.max())]
@@ -912,11 +942,16 @@ def _build_daily_backtest(score, adj_close, horizon: int, groups: int):
         row = score.loc[factor_date] if factor_date in score.index else None
         if row is None:
             continue
-        labels = _group_labels(row, groups)
-        if labels.empty:
-            continue
         entry_pos = int(trade_dates.searchsorted(factor_date, side="right"))
         if entry_pos + 1 >= len(trade_dates):
+            continue
+        entry_date = trade_dates[entry_pos]
+        if factor_date not in tradeable.index or entry_date not in tradeable.index:
+            continue
+        eligible = tradeable.loc[factor_date].reindex(row.index).fillna(False)
+        eligible &= tradeable.loc[entry_date].reindex(row.index).fillna(False)
+        labels = _group_labels(row.where(eligible), groups)
+        if labels.empty:
             continue
         next_entry_pos = len(trade_dates) - 1
         if i + 1 < len(score_dates):
@@ -976,9 +1011,9 @@ def _build_daily_backtest(score, adj_close, horizon: int, groups: int):
     })
     group_ret = group_ret.reindex(index=returns.index)
 
-    price_on_score = adj_close.reindex(score.index)
-    denom = price_on_score.notna().sum(axis=1).replace(0, 1)
-    numer = (score.notna() & price_on_score.notna()).sum(axis=1)
+    tradeable_on_score = tradeable.reindex(index=score.index, columns=score.columns).fillna(False)
+    denom = tradeable_on_score.sum(axis=1).replace(0, 1)
+    numer = (score.notna() & tradeable_on_score).sum(axis=1)
     coverage = (numer / denom).fillna(0.0).clip(0, 1).astype("float64").to_frame("coverage")
 
     return returns, group_ret, coverage, warnings
@@ -991,13 +1026,15 @@ def _group_display_name(col) -> str:
         return str(col)
 
 
-def _daily_ic_series(score, adj_close, horizon: int):
+def _daily_ic_series(score, adj_close, horizon: int, tradeable=None):
     import pandas as pd
     from quant_core.factor.forward_returns import compute_forward_returns
 
     common_cols = sorted(set(score.columns) & set(adj_close.columns))
     score = score.loc[:, common_cols].sort_index()
     adj_close = adj_close.loc[:, common_cols].sort_index()
+    if tradeable is not None:
+        tradeable = tradeable.reindex(index=adj_close.index, columns=common_cols).fillna(False).astype(bool)
     fwd = compute_forward_returns(adj_close, [horizon], entry_lag=1)[horizon]
     score_daily = score.reindex(adj_close.index).ffill()
     start = score.index.min()
@@ -1008,6 +1045,11 @@ def _daily_ic_series(score, adj_close, horizon: int):
         s = score_daily.loc[dt]
         r = fwd.loc[dt]
         valid = s.notna() & r.notna()
+        if tradeable is not None and dt in tradeable.index:
+            valid &= tradeable.loc[dt]
+            entry_pos = int(adj_close.index.searchsorted(dt, side="right"))
+            if entry_pos < len(adj_close.index):
+                valid &= tradeable.loc[adj_close.index[entry_pos]]
         if valid.sum() < 10:
             values.append(None)
         else:
@@ -1064,9 +1106,11 @@ async def factor_backtest_report(
 
     warnings: list[str] = []
     adj_close = _load_adjusted_close(meta, score.index, horizon)
-    returns, group_returns, coverage_df, build_warnings = _build_daily_backtest(score, adj_close, horizon, groups)
+    filters = _load_backtest_filters(adj_close)
+    tradeable = _tradeable_mask(adj_close, filters)
+    returns, group_returns, coverage_df, build_warnings = _build_daily_backtest(score, adj_close, horizon, groups, tradeable)
     warnings.extend(build_warnings)
-    ic_df = _daily_ic_series(score, adj_close, horizon)
+    ic_df = _daily_ic_series(score, adj_close, horizon, tradeable)
 
     returns = _slice_frame(returns, start, end)
     group_returns = _slice_frame(group_returns, start, end)
@@ -1661,7 +1705,7 @@ def _build_research_prompt_instruction(
         生成要求:
         1. 不要提前指定 factor_name; 命名应由 `{plugin}:spec` 基于材料提炼, 必要时 AskUserQuestion。
         2. 明确要求研究目录写入 `manifest.json`, 且 `pipeline_method.plugin` = `{plugin}`。
-        3. 明确要求同步 `factor/research/catalog.yaml`, 让 Web 进度可追踪。
+        3. 研究进度通过 StateIndex 自动追踪, 无需手动同步索引文件。
         4. 明确平台约束: 输入只能来自 `.data/matrix` / `.data/cache` / standard 产物; 最终只能落 `factor.standard`。
         5. 明确流程: spec → construct → backtest → align → standard → experience, 但表述要结合材料来源动态改写。
         6. 对报告池/上传报告, 要要求先粗读报告并提炼核心因子定义、参数、样本、评价锚点。
@@ -1706,7 +1750,7 @@ def _fallback_research_prompt(
 
         ## 平台约束
         1. 研究目录必须写入 `manifest.json`, 并在 `pipeline_method.plugin` 记录 `{plugin}`。
-        2. 同步维护 `factor/research/catalog.yaml`, 让 Web 研究列表能按 pipeline 展示进度。
+        2. 研究进度通过 StateIndex 自动追踪, Web 研究列表按 pipeline 展示进度。
         3. 输入只能消费 `.data/matrix`、`.data/cache` 或已 standard 的平台产物。
         4. 中间研究过程可以开放, 但最终产物只能是标准 `factor.standard`。
         5. 任何 SPEC 参数或报告复现歧义都先停下来询问用户, 不自行假设。
@@ -1987,10 +2031,10 @@ def _describe_factor_topology(factor_code: str) -> str:
     Returns:
         多行 markdown 文本: 因子元 / matrix 依赖 / 每个 matrix 文件存在性与时间范围 / cache 现状
     """
-    factors = _parse_catalog()
+    factors = _list_standard_factors()
     match = next((f for f in factors if f.get("factor_code", "").upper() == factor_code.upper()), None)
     if not match:
-        return f"(因子 {factor_code} 不在 catalog.yaml)"
+        return f"(因子 {factor_code} 不在 StateIndex)"
     deps = _parse_factor_deps(match.get("standard_path", ""))
     matrices = deps.get("matrices", []) or []
 
@@ -2034,16 +2078,14 @@ def _describe_factor_topology(factor_code: str) -> str:
     cache_dir = PROJECT_ROOT / ".data" / "cache" / "factor" / cat / name
     lines.append("")
     lines.append("### Cache 状态")
-    cache_reg = cache_dir / "_registry.json"
-    if cache_reg.exists():
-        try:
-            r = json.loads(cache_reg.read_text(encoding="utf-8"))
-            lines.append(f"- _registry.json 存在: last_date={r.get('last_date', '?')}, "
-                         f"updated_at={r.get('updated_at', '?')}")
-        except Exception:  # noqa: BLE001
-            lines.append("- _registry.json 存在但解析失败")
+    from quant_core.state_index import query as sq
+    cache_entity = sq.get_entity("factor_standard", match.get("factor_code", "").upper())
+    if cache_entity and cache_entity.get("last_date"):
+        lines.append(f"- StateIndex: last_date={cache_entity['last_date']}, "
+                     f"last_run_mode={cache_entity.get('last_run_mode', '?')}, "
+                     f"run_count={cache_entity.get('run_count', 0)}")
     else:
-        lines.append("- (无 _registry.json — cache 未初始化)")
+        lines.append("- (StateIndex 无运行记录 — cache 未初始化)")
     return "\n".join(lines)
 
 
@@ -2368,10 +2410,8 @@ async def run_log(run_id: str, tail: int = 200):
 
 
 # ─────────────────────────────────────────────────────────────────────────
-# Research Progress — auto-factor-replicate 8 阶段进度, 优先读 factor/research/catalog.yaml
+# Research Progress — auto-factor-replicate 8 阶段进度, 从 StateIndex 读取
 # ─────────────────────────────────────────────────────────────────────────
-
-RESEARCH_CATALOG_PATH = PROJECT_ROOT / "factor" / "research" / "catalog.yaml"
 
 # auto-factor-replicate:factor 命令定义的阶段顺序 (主线 + 旁路)
 PROGRESS_PHASES = [
@@ -2387,20 +2427,20 @@ PROGRESS_PHASES = [
 
 
 def _load_research_catalog() -> dict[str, dict]:
-    """读取 factor/research/catalog.yaml, 返回 factor_code/path/research_key → entry 映射."""
-    if not RESEARCH_CATALOG_PATH.exists():
-        return {}
-    import yaml
-    try:
-        data = yaml.safe_load(RESEARCH_CATALOG_PATH.read_text(encoding="utf-8")) or {}
-    except Exception:  # noqa: BLE001
-        return {}
+    """从 StateIndex 读取 factor_research 实体."""
+    from quant_core.state_index import query
+    entities = query.list_entities("factor_research")
     out: dict[str, dict] = {}
-    for entry in data.get("factors", []) or []:
-        fc = str(entry.get("factor_code", "")).upper()
-        if fc:
-            out[fc] = entry
-        path = str(entry.get("path", "")).rstrip("/")
+    for e in entities:
+        fc = e["entity_code"].upper()
+        entry = {
+            "factor_code": e["entity_code"],
+            "factor_name": e.get("display_name", ""),
+            "author": e.get("author", ""),
+            "path": e.get("source_path", ""),
+        }
+        out[fc] = entry
+        path = (e.get("source_path") or "").rstrip("/")
         if path:
             out[path] = entry
             out[path.replace("/", "::")] = entry
@@ -2408,9 +2448,9 @@ def _load_research_catalog() -> dict[str, dict]:
 
 
 def _derive_progress_from_scan(factor_item: dict) -> dict:
-    """catalog.yaml 未命中时, 从 _scan_research_factors 推导出 8 阶段状态.
+    """StateIndex 未命中时, 从 _scan_research_factors 推导出 8 阶段状态.
 
-    与 catalog.yaml schema 对齐 (字符串值: completed / pending / skipped / in_progress / partial / failed).
+    字符串值: completed / pending / skipped / in_progress / partial / failed.
     """
     has_align = factor_item.get("has_align", False)
     has_code = factor_item.get("has_code", False)
@@ -2435,7 +2475,7 @@ def _derive_progress_from_scan(factor_item: dict) -> dict:
 async def research_progress(factor_name: str):
     """返回单个研究因子的 8 阶段进度 + round/审计上下文.
 
-    数据源优先级: factor/research/catalog.yaml (auto-factor-replicate 维护的派生索引) → _scan_research_factors 推导.
+    数据源优先级: StateIndex (factor_research 实体) → _scan_research_factors 推导.
     """
     match = _find_research_factor(factor_name)
     if not match:

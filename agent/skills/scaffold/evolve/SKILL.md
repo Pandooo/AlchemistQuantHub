@@ -1,15 +1,13 @@
 ---
 name: evolve
-description: 治理后处置工具 — 重建派生索引 (catalog/CATALOG/registry 投影) + 孤儿数据归档清理 + 经验沉淀到 .data/experience/auto-scaffold/{user}/. 触发词：/auto-scaffold:evolve、索引重建、孤儿清理、治理沉淀
+description: 治理后处置工具 — 重建 StateIndex + matrix CATALOG.md + 孤儿数据归档清理 + 经验沉淀到 .data/experience/auto-scaffold/{user}/. 触发词：/auto-scaffold:evolve、索引重建、孤儿清理、治理沉淀
 argument-hint: [--action rebuild-index|archive-orphans|distill] [--target factor|strategy|matrix|cache|all]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 # ── 流程编排 ──
 phase: backward
 depends-on: ["audit 完成 (有 FAIL 项需处置, 或周期治理)"]
 produces:
-  - "factor/standard/catalog.yaml (重建)"
-  - "data/pipeline/sources/factor_standard/registry.yaml (由 catalog 派生)"
-  - "strategy/standard/catalog.yaml (重建)"
+  - ".data/state_index.sqlite (StateIndex 重建)"
   - ".data/matrix/CATALOG.md (重建)"
   - ".data/archive/orphans/<key>__YYYY-MM-DD/ (孤儿归档)"
   - ".data/experience/auto-scaffold/{user}/entries/<topic>__YYYY-MM-DD.md (治理经验)"
@@ -57,11 +55,10 @@ skip-allowed: true  # 周期巡检无 FAIL 时可跳过
 
 | 派生索引 | 事实源 | 重建逻辑 |
 |---------|--------|---------|
-| `factor/research/catalog.yaml` | `factor/research/<user>/<name>/manifest.json` + `SPEC.md` + `rounds/r*/_metadata.json` | `auto-factor-replicate/scripts/rebuild_catalog.py` |
-| `strategy/research/catalog.yaml` | `strategy/research/<user>/<cat>/<name>/manifest.json` + `SPEC.md` + `rounds/r*/_metadata.json` | `auto-strategy-replicate/scripts/rebuild_catalog.py` |
-| `factor/standard/catalog.yaml` | `factor/standard/<cat>/<name>/v{N}/MANIFEST.json` | walk + 抓 MANIFEST 字段 |
-| `data/pipeline/sources/factor_standard/registry.yaml` | `factor/standard/catalog.yaml` | `rebuild_pipeline_registry.py` 派生管线投影 |
-| `strategy/standard/catalog.yaml` | `strategy/standard/<cat>/<name>/v{N}/MANIFEST.json` | 同上 |
+| StateIndex `factor_research` | `factor/research/<user>/<name>/manifest.json` + `SPEC.md` + `rounds/r*/_metadata.json` | `scanner.scan_factor_research()` |
+| StateIndex `strategy_research` | `strategy/research/<user>/<cat>/<name>/manifest.json` + `SPEC.md` + `rounds/r*/_metadata.json` | `scanner.scan_strategy_research()` |
+| StateIndex `factor_standard` | `factor/standard/<cat>/<name>/v{N}/factor.py` 类属性 | `scanner.scan_factor_standard()` |
+| StateIndex `strategy_standard` | `strategy/standard/<cat>/<name>/v{N}/strategy.py` + `tags.yaml` | `scanner.scan_strategy_standard()` |
 | `.data/matrix/CATALOG.md` | `.data/matrix/<name>.parquet + .md` | 调 `quant_core.data.adapter.MatrixCatalog.rebuild()` |
 
 ### 2.2 重建原则
@@ -157,7 +154,7 @@ Step 5: 更新 .data/archive/CATALOG.md (派生索引)
 ## §6 禁忌
 
 - ❌ **直接 `rm -rf` 孤儿** (必须归档到 `.data/archive/orphans/`)
-- ❌ **手工编辑派生索引** (`catalog.yaml` / `registry.yaml` 管线投影 / `CATALOG.md`; 历史 `_path_index.yaml` 不再作为事实源)
+- ❌ **手工编辑 StateIndex SQLite** (状态变更走 scanner / actions API); 不手改 `CATALOG.md` (派生索引由 rebuild 重建)
 - ❌ **跳过 audit 直接 evolve** (除非是周期巡检模式, 否则需要 audit 报告作为输入)
 - ❌ **distill 写到非 `.data/experience/auto-scaffold/{user}/entries/`** (经验池路径强约束)
 - ❌ **修改 `.data/archive/orphans/` 内容** (归档区不可变, 想恢复就 mv 出来)
