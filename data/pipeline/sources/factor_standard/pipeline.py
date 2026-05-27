@@ -178,10 +178,21 @@ class FactorStandardPipeline:
 
     def _find_entry(self, factor_code: str) -> dict | None:
         reg = self._load_registry()
-        for entry in reg.get("factors", []):
-            if entry.get("factor_code") == factor_code:
-                return entry
-        return None
+        matches = [
+            entry
+            for entry in reg.get("factors", [])
+            if str(entry.get("factor_code") or "").upper() == str(factor_code).upper()
+        ]
+        if not matches:
+            return None
+
+        def version_num(entry: dict) -> int:
+            raw = Path(str(entry.get("standard_path") or "")).name
+            if raw.startswith("v") and raw[1:].isdigit():
+                return int(raw[1:])
+            return -1
+
+        return max(matches, key=version_num)
 
     def _cache_dir_for(self, entry: dict) -> Path:
         """约定派生 cache 目录: paths.cache.factor/{style}/{factor_code_lower}/."""

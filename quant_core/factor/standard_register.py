@@ -354,8 +354,26 @@ def rebuild_pipeline_registry(
         for item in catalog_factors
         if item.get("factor_code")
     }
-    entries = []
+    def _version_num(item: dict) -> int:
+        raw = item.get("package_version") or item.get("version") or ""
+        if not raw and item.get("standard_path"):
+            raw = Path(str(item["standard_path"])).name
+        raw = str(raw)
+        if raw.startswith("v") and raw[1:].isdigit():
+            return int(raw[1:])
+        return -1
+
+    latest_by_code: dict[str, dict] = {}
     for item in catalog_factors:
+        code = str(item.get("factor_code") or "").upper()
+        if not code:
+            continue
+        current = latest_by_code.get(code)
+        if current is None or _version_num(item) >= _version_num(current):
+            latest_by_code[code] = item
+
+    entries = []
+    for item in latest_by_code.values():
         standard_path = item.get("standard_path") or item.get("path")
         if not standard_path:
             continue

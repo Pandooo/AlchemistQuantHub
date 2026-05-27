@@ -938,6 +938,146 @@ def coverage_series_chart(coverage: pd.Series, out_path: Path,
     return out_path
 
 
+# ━━━━━━━━━━━━━━━━━━━━━━━━━ 7. 机器学习训练过程 ━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
+def _load_training_metrics(round_dir: Path) -> pd.DataFrame:
+    metrics_path = round_dir / "logs" / "rnn_train_metrics.jsonl"
+    if not metrics_path.exists():
+        return pd.DataFrame()
+    rows = []
+    with metrics_path.open("r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if row.get("event") == "epoch":
+                rows.append(row)
+    if not rows:
+        return pd.DataFrame()
+    df = pd.DataFrame(rows)
+    for col in ("model_year", "seed", "epoch", "train_batches", "train_obs"):
+        if col in df.columns:
+            df[col] = pd.to_numeric(df[col], errors="coerce")
+    for col in ("train_loss_mean", "mse_mean", "orth_mean", "loss_delta", "val_ic", "best_ic", "lr"):
+        if col in df.columns:
+            df[col] = pd.to_numeric(df[col], errors="coerce")
+    return df
+
+
+def _training_filter_for_factor(factor_code: str) -> tuple[str, str] | None:
+    mapping = {
+        "RNN_DAY_UNI": ("day", "uni"),
+        "RNN_DAY_MULTI": ("day", "multi"),
+        "RNN_MS_UNI": ("ms", "uni"),
+        "RNN_MS_MULTI": ("ms", "multi"),
+    }
+    return mapping.get(factor_code)
+
+
+def training_loss_chart(metrics: pd.DataFrame, out_path: Path,
+                        factor_code: str = "") -> Path:
+    if metrics.empty:
+        return out_path
+    required = {"dataset", "mode", "model_year", "seed", "epoch", "train_loss_mean"}
+    if not required.issubset(metrics.columns):
+        return out_path
+    spec = _training_filter_for_factor(factor_code)
+    if spec is not None:
+        dataset, mode = spec
+        metrics = metrics[(metrics["dataset"] == dataset) & (metrics["mode"] == mode)]
+    if metrics.empty:
+        return out_path
+    metrics = metrics.dropna(subset=["model_year", "epoch", "train_loss_mean"]).copy()
+    if metrics.empty:
+        return out_path
+    metrics["model_year"] = metrics["model_year"].astype(int)
+    metrics["epoch"] = metrics["epoch"].astype(int)
+    keys = ["dataset", "mode", "model_year", "epoch"]
+    agg_cols = {
+        "train_loss_mean": "mean",
+        "mse_mean": "mean",
+        "orth_mean": "mean",
+        "val_ic": "mean",
+        "train_obs": "sum",
+    }
+    available = {k: v for k, v in agg_cols.items() if k in metrics.columns}
+    plot_df = metrics.groupby(keys, dropna=False).agg(available).reset_index().sort_values(keys)
+
+    fig, (ax_loss, ax_ic) = plt.subplots(
+        2, 1, figsize=(16, 8), sharex=False,
+        gridspec_kw={"height_ratios": [2.2, 1.0]},
+    )
+    series_keys = list(plot_df[["dataset", "mode", "model_year"]].drop_duplicates().itertuples(index=False, name=None))
+    cmap = plt.get_cmap("tab20", max(len(series_keys), 1))
+    for i, (dataset, mode, year) in enumerate(series_keys):
+        sub = plot_df[
+            (plot_df["dataset"] == dataset)
+            & (plot_df["mode"] == mode)
+            & (plot_df["model_year"] == year)
+        ].sort_values("epoch")
+        if sub.empty:
+            continue
+        label = f"{dataset}/{mode}/{int(year)}"
+        color = cmap(i)
+        ax_loss.plot(
+            sub["epoch"],
+            sub["train_loss_mean"],
+            linewidth=1.2,
+            alpha=0.9,
+            color=color,
+            label=label,
+        )
+        if "val_ic" in sub and sub["val_ic"].notna().any():
+            ax_ic.plot(
+                sub["epoch"],
+                sub["val_ic"],
+                linewidth=1.0,
+                alpha=0.85,
+                color=color,
+                label=label,
+            )
+
+    title_scope = factor_code or "RNN"
+    ax_loss.set_title(f"{title_scope} 训练 loss 下降轨迹 (seed 均值)", fontsize=11, loc="left")
+    ax_loss.set_ylabel("train_loss_mean")
+    ax_loss.grid(True, alpha=0.15)
+    ax_loss.tick_params(labelsize=8)
+    if len(series_keys) <= 14:
+        ax_loss.legend(fontsize=7, ncol=2)
+    else:
+        ax_loss.legend(fontsize=6, ncol=4)
+
+    ax_ic.axhline(0, color="#555", linewidth=0.6)
+    ax_ic.set_title("验证 RankIC", fontsize=9, loc="left")
+    ax_ic.set_xlabel("epoch")
+    ax_ic.set_ylabel("val_ic")
+    ax_ic.grid(True, alpha=0.15)
+    ax_ic.tick_params(labelsize=8)
+
+    note = []
+    if "mse_mean" in metrics.columns:
+        note.append("MSE")
+    if "orth_mean" in metrics.columns and metrics["orth_mean"].fillna(0).abs().sum() > 0:
+        note.append("orth")
+    if note:
+        ax_loss.text(
+            0.01, 0.02,
+            "loss = " + " + ".join(note) + "; lines are averaged across seeds",
+            transform=ax_loss.transAxes,
+            fontsize=8,
+            color="#555",
+        )
+    plt.tight_layout()
+    fig.savefig(out_path, dpi=120, bbox_inches="tight")
+    plt.close(fig)
+    return out_path
+
+
 # ━━━━━━━━━━━━━━━━━━━━━━━━━ 入口 ━━━━━━━━━━━━━━━━━━━━━━━━━
 
 
@@ -952,6 +1092,13 @@ def render_factor_charts(round_dir: str | Path, factor_code: str) -> dict[str, P
     out_dir.mkdir(parents=True, exist_ok=True)
     out: dict[str, Path] = {}
     horizon_order = (10, 21, 20, 63, 5, 126)
+
+    metrics = _load_training_metrics(round_dir)
+    if not metrics.empty:
+        loss_path = out_dir / "training_loss.png"
+        rendered = training_loss_chart(metrics, loss_path, factor_code=factor_code)
+        if rendered.exists():
+            out["training_loss"] = rendered
 
     # 1. 累计 IC — 优先 ic_{h}d.parquet (单 horizon 一文件), 兼容老 ic.parquet (长表)
     ic_series = None

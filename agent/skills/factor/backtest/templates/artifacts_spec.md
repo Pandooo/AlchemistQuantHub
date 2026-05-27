@@ -58,6 +58,7 @@ rounds/r{N}/factors/<FACTOR_CODE>/
 │   ├── cumulative_ic.png                     # 因子附加: 累计 IC
 │   ├── long_benchmark_excess_nav.png         # AQH legacy alias: 多头/基准/超额
 │   ├── group_return_bar.png                  # AQH legacy alias: 分组收益柱状图
+│   ├── training_loss.png                     # ML 因子附加: 训练 loss / 验证 IC
 │   ├── factor_distribution.png               # AQH 诊断: 因子分布
 │   └── coverage_series.png                   # AQH 诊断: 覆盖率
 ```
@@ -92,6 +93,7 @@ rounds/r{N}/factors/<FACTOR_CODE>/
 | 分组累计收益柱状图 | `charts/groups_cum.png` | 日度分组净值终值 - 1 | `groups_cumulative_bar` |
 | 多头/基准/超额净值 | `charts/long_benchmark_excess_nav.png` | 日度多头/等权基准/超额净值 | `combined_nav_chart` |
 | 分组收益柱状图 | `charts/group_return_bar.png` | `low_frequency_group_summary_{h}d.csv` | `group_return_bar_chart` |
+| 训练 loss 曲线 | `charts/training_loss.png` | `logs/rnn_train_metrics.jsonl`; 按 factor_code 过滤 dataset/mode, seed 均值后绘制 train_loss_mean + val_ic | `training_loss_chart` |
 | 因子分布 | `charts/factor_distribution.png` | `score.parquet` 末截面 hist + 时序 mean/std | `factor_distribution_chart` |
 | 覆盖率 | `charts/coverage_series.png` | `coverage_series.parquet` 覆盖率 + 60% 阈值线 | `coverage_series_chart` |
 

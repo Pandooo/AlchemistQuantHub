@@ -4,7 +4,7 @@
 参考 SPEC validate_spec.py 范式. 对照 SKILL.md §2.1 路径合约速查表 + §2.2 产物详细清单,
 强制校验 rounds/r{N}/factors/{FACTOR_CODE}/ 下必须存在的产物.
 
-校验项 (11 类):
+校验项 (12 类):
   1. score.parquet (factor_values)
   2. coverage_series.parquet
   3. forward_returns_{h}d.parquet (each horizon)
@@ -16,6 +16,7 @@
   9. AAQ 对齐 charts/funnel.png + annual_table_actual.png + annual_table_diff.png + annual_heatmap.png
   10. 因子诊断 charts/cumulative_ic.png + groups_nav.png + groups_cum.png
   11. legacy 兼容 charts/long_benchmark_excess_nav.png + group_return_bar.png + factor_distribution.png + coverage_series.png
+  12. ML 因子可选: 若 round/logs/rnn_train_metrics.jsonl 存在, 必须有 charts/training_loss.png
 
 每个 horizon 独立校验. horizon 必须由调用方按报告/SPEC 显式传入.
 
@@ -121,6 +122,9 @@ def check_factor_dir(factor_dir: Path, horizons: list[int]) -> tuple[list, list]
             f = factor_dir / p
             if not f.exists():
                 fails.append(f"[{factor_code}] 缺 {p}")
+        metrics_path = factor_dir.parent.parent / "logs" / "rnn_train_metrics.jsonl"
+        if metrics_path.exists() and not (factor_dir / "charts/training_loss.png").exists():
+            fails.append(f"[{factor_code}] 缺 charts/training_loss.png (存在训练 metrics)")
 
     # factor_quick_check.json 8 字段深度校验
     qc_path = factor_dir / "factor_quick_check.json"

@@ -977,8 +977,9 @@ def _build_daily_backtest(score, adj_close, horizon: int, groups: int):
     group_ret = group_ret.reindex(index=returns.index)
 
     price_on_score = adj_close.reindex(score.index)
-    denom = price_on_score.notna().sum(axis=1).replace(0, pd.NA)
-    coverage = (score.notna().sum(axis=1) / denom).astype("float64").to_frame("coverage")
+    denom = price_on_score.notna().sum(axis=1).replace(0, 1)
+    numer = (score.notna() & price_on_score.notna()).sum(axis=1)
+    coverage = (numer / denom).fillna(0.0).clip(0, 1).astype("float64").to_frame("coverage")
 
     return returns, group_ret, coverage, warnings
 
@@ -1519,6 +1520,7 @@ import uuid as _uuid
 from quant_core.runtime import start_run, complete_run, get_progress as _get_progress
 
 RUN_EXPECTED_STEPS = 4  # plan / model_plan / update / complete
+RUN_TERMINAL_VISIBLE_SECONDS = 30 * 60
 CLAUDE_CLI = _os.environ.get("CLAUDE_CLI", "claude")
 WORKTREES_ROOT = PROJECT_ROOT / ".claude" / "worktrees"
 PLUGIN_ROOT = PROJECT_ROOT / "agent" / "plugins"
@@ -2269,6 +2271,18 @@ def _reconcile_run_state(state: dict) -> dict:
     return refreshed or state
 
 
+def _run_terminal_visible(state: dict) -> bool:
+    """终态 run 只作为短时回执展示, 避免旧失败状态冒充当前事实."""
+    ts = state.get("finished_at") or state.get("started_at") or ""
+    if not ts:
+        return True
+    try:
+        dt = datetime.fromisoformat(ts)
+    except ValueError:
+        return True
+    return (datetime.now() - dt).total_seconds() <= RUN_TERMINAL_VISIBLE_SECONDS
+
+
 @router.post("/run-progress/{run_id}/cancel", response_model=RunCancelResponse)
 async def cancel_run(run_id: str):
     """Cancel a Web-dispatched factor run.
@@ -2302,12 +2316,12 @@ async def run_progress(run_id: str):
 
 @router.get("/detail/{factor_code}/active-run")
 async def get_active_run(factor_code: str):
-    """返回该因子的活跃 / 最近一次 run 完整 state.
+    """返回该因子的活跃 / 最近短时终态 run 完整 state.
 
     用于前端在切换因子 / 刷新页面时恢复进度条:
       - 所有候选 running 先做 PID 探活 reconcile (ghost → failed)
       - reconcile 后还有 running 的 → 取最新 started_at
-      - 否则取最近一次任意状态 run (done/failed) — 让用户能回看最后结果
+      - 否则只短时展示最近终态 run, 避免旧失败状态长期误导
       - 都没有 → 返回 {"run_id": null}
     """
     from quant_core.runtime import list_runs
@@ -2324,7 +2338,10 @@ async def get_active_run(factor_code: str):
     if not candidates:
         return {"run_id": None}
     running = [c for c in candidates if c.get("status") == "running"]
-    pool = running if running else candidates
+    terminal = [c for c in candidates if c.get("status") != "running" and _run_terminal_visible(c)]
+    pool = running if running else terminal
+    if not pool:
+        return {"run_id": None}
     return max(pool, key=lambda s: s.get("started_at", ""))
 
 

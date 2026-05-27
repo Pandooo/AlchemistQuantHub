@@ -554,7 +554,7 @@ def _render_report(qc: dict, sanity_md: str, factor_dir: Path, horizons: tuple[i
         "## §5 charts",
         "",
     ]
-    for name in (
+    chart_names = [
         "cumulative_ic",
         "groups_nav",
         "long_short_nav",
@@ -563,7 +563,11 @@ def _render_report(qc: dict, sanity_md: str, factor_dir: Path, horizons: tuple[i
         "annual_heatmap",
         "factor_distribution",
         "coverage_series",
-    ):
+    ]
+    metrics_path = factor_dir.parent.parent / "logs" / "rnn_train_metrics.jsonl"
+    if metrics_path.exists():
+        chart_names.insert(5, "training_loss")
+    for name in chart_names:
         lines.append(f"- charts/{name}.png")
     lines.append("")
     (factor_dir / "FACTOR_REPORT.md").write_text("\n".join(lines))
@@ -1362,6 +1366,7 @@ def main() -> int:
     os.environ.setdefault("AQH_RNN_CHECKPOINT_DIR", str(round_dir / "checkpoints"))
     os.environ.setdefault("AQH_RNN_LOG_FILE", str(round_dir / "logs" / "rnn_train.log"))
     os.environ.setdefault("AQH_RNN_STATUS_FILE", str(round_dir / "logs" / "rnn_train_status.json"))
+    os.environ.setdefault("AQH_RNN_METRICS_FILE", str(round_dir / "logs" / "rnn_train_metrics.jsonl"))
 
     classes = load_factor_classes(str(factor_py))
     classes = _filter_factor_classes(classes, args.filter)

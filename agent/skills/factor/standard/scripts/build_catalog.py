@@ -19,6 +19,14 @@ STANDARD_ROOT = ROOT / "factor" / "standard"
 CATALOG_PATH = STANDARD_ROOT / "catalog.yaml"
 
 
+def version_sort_key(raw: str) -> tuple[int, int, int, str]:
+    import re
+    nums = [int(n) for n in re.findall(r"\d+", str(raw))]
+    nums = (nums + [0, 0, 0])[:3]
+    # 与 FactorRegistry 保持一致: 数字越大越靠前。
+    return (-nums[0], -nums[1], -nums[2], str(raw))
+
+
 def infer_user_from_manifest(manifest: dict) -> str:
     source_path = manifest.get("source_path") or manifest.get("source_research_path") or ""
     parts = str(source_path).split("/")
@@ -29,12 +37,49 @@ def infer_user_from_manifest(manifest: dict) -> str:
     return "system"
 
 
+def iter_standard_packages() -> list[tuple[Path, list[str]]]:
+    """返回每个 standard 包的活跃版本目录与可用历史版本列表。"""
+    packages: list[tuple[Path, list[str]]] = []
+    for style_dir in sorted(STANDARD_ROOT.iterdir()):
+        if not style_dir.is_dir() or style_dir.name.startswith("_"):
+            continue
+        for package_dir in sorted(style_dir.iterdir()):
+            if not package_dir.is_dir() or package_dir.name.startswith("_"):
+                continue
+
+            legacy_factor = package_dir / "factor.py"
+            if legacy_factor.exists() and (package_dir / "MANIFEST.json").exists():
+                packages.append((package_dir, ["v1"]))
+                continue
+
+            version_dirs = sorted(
+                [
+                    p for p in package_dir.iterdir()
+                    if p.is_dir()
+                    and p.name.startswith("v")
+                    and (p / "factor.py").exists()
+                    and (p / "MANIFEST.json").exists()
+                ],
+                key=lambda p: version_sort_key(p.name),
+            )
+            if not version_dirs:
+                continue
+            latest = package_dir / "latest"
+            if latest.is_symlink() or latest.exists():
+                active_dir = latest.resolve()
+                if not (active_dir / "factor.py").exists() or not (active_dir / "MANIFEST.json").exists():
+                    active_dir = version_dirs[0]
+            else:
+                active_dir = version_dirs[0]
+            packages.append((active_dir, [p.name for p in version_dirs]))
+    return packages
+
+
 def collect_factors() -> list[dict]:
     factors = []
-    for manifest_path in sorted(STANDARD_ROOT.rglob("MANIFEST.json")):
+    for v_dir, available_versions in iter_standard_packages():
+        manifest_path = v_dir / "MANIFEST.json"
         v_dir = manifest_path.parent
-        if not (v_dir / "factor.py").exists():
-            continue
         rel_parts = v_dir.relative_to(STANDARD_ROOT).parts
         if len(rel_parts) < 2:
             continue
@@ -58,6 +103,7 @@ def collect_factors() -> list[dict]:
             "validation_status": manifest.get("validation_status", "pending"),
             "has_model_artifacts": bool(manifest.get("model_artifacts")),
             "has_model_update_policy": bool(manifest.get("model_update_policy")),
+            "available_versions": available_versions,
             "audited_at": manifest.get("migrated_at", "").split("T")[0] if "T" in manifest.get("migrated_at", "") else None,
         }
         factors.append(entry)

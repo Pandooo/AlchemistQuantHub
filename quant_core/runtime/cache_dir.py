@@ -1,7 +1,7 @@
 """cache_dir — run 产物缓存目录约定
 
-约定 (cache 子目录式):
-- 因子缓存: .data/cache/<user>_factor_<name>/<indicator>.parquet + meta.md
+约定:
+- 因子缓存: .data/cache/factor/<style>/<name>/ (由 factor_standard pipeline 管理, 不经此模块)
 - 策略缓存: .data/cache/<user>_strategy_<name>/<indicator>.parquet + meta.md
 - 系统缓存 (materialization): .data/cache/_system_materialization/
 - 临时缓存: .data/cache/_tmp/<runner>/<run_id>/
@@ -19,10 +19,6 @@ def resolve(user: str, module: str, name: str) -> Path:
     if not user or not module or not name:
         raise ValueError("user / module / name 都不能为空")
     return CACHE_ROOT / f"{user}_{module}_{name}"
-
-
-def factor_cache_dir(user: str, name: str) -> Path:
-    return resolve(user, "factor", name)
 
 
 def strategy_cache_dir(user: str, name: str) -> Path:
