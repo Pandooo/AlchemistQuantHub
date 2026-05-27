@@ -17,6 +17,12 @@ factors:
     as_industry_dummy: false
     sparse_ffill: false
     intraday_1min: false
+  - field: gild_cn_eq_stock_quote_1d_close_price
+    window: 1
+    pit_anchor: null
+    as_industry_dummy: false
+    sparse_ffill: false
+    intraday_1min: false
   upstream_factor_codes: []
   cache_inputs: []
   incremental_ready: true
@@ -364,7 +370,7 @@ factors:
 - factor_code: RNN_DAY_MULTI
   name: rnn_day_multi
   style: other
-  standard_path: factor/standard/other/rnn_day_multi/v1
+  standard_path: factor/standard/other/rnn_day_multi/v4
   user: panyue
   indicators:
   - score
@@ -434,6 +440,8 @@ factors:
   validation_status: accepted_with_residual
   model_artifacts:
     type: torch_checkpoints
+    storage: cache
+    cache_relative_path: artifacts/checkpoints
     registry: artifacts/checkpoints/checkpoint_registry.json
     status: PASS
     datasets:
@@ -448,18 +456,20 @@ factors:
     - 2021
     - 2022
     - 2023
+    - 2024
+    - 2025
+    - 2026
     seeds:
     - 0
     - 1
     - 2
     expected_seed_count: 3
-    record_count: 21
-    file_count: 29
-    total_bytes: 5969582
-    source_round: factor/research/panyue/rnn_multifreq_factor/rounds/r1
-    storage: cache
-    cache_relative_path: artifacts/checkpoints
+    record_count: 30
+    file_count: 41
+    total_bytes: 8555625
+    source_round: factor/research/panyue/rnn_multifreq_factor/rounds/r2
     cache_dir: .data/cache/factor/other/rnn_day_multi
+    registry_generated_at: '2026-05-26T22:44:08+00:00'
   model_update_policy:
     kind: annual_checkpoint
     model_key:
@@ -469,6 +479,7 @@ factors:
     - seed
     inference_policy: exact_year
     retrain_start_year: null
+    allow_year_alias: false
     train_entrypoint: train.py
     execution:
       gpu_required: true
@@ -483,7 +494,7 @@ factors:
 - factor_code: RNN_DAY_UNI
   name: rnn_day_uni
   style: other
-  standard_path: factor/standard/other/rnn_day_uni/v1
+  standard_path: factor/standard/other/rnn_day_uni/v4
   user: panyue
   indicators:
   - score
@@ -553,6 +564,8 @@ factors:
   validation_status: accepted_with_residual
   model_artifacts:
     type: torch_checkpoints
+    storage: cache
+    cache_relative_path: artifacts/checkpoints
     registry: artifacts/checkpoints/checkpoint_registry.json
     status: PASS
     datasets:
@@ -567,18 +580,20 @@ factors:
     - 2021
     - 2022
     - 2023
+    - 2024
+    - 2025
+    - 2026
     seeds:
     - 0
     - 1
     - 2
     expected_seed_count: 3
-    record_count: 21
-    file_count: 29
-    total_bytes: 5570544
-    source_round: factor/research/panyue/rnn_multifreq_factor/rounds/r1
-    storage: cache
-    cache_relative_path: artifacts/checkpoints
+    record_count: 30
+    file_count: 41
+    total_bytes: 7992296
+    source_round: factor/research/panyue/rnn_multifreq_factor/rounds/r2
     cache_dir: .data/cache/factor/other/rnn_day_uni
+    registry_generated_at: '2026-05-26T22:44:08+00:00'
   model_update_policy:
     kind: annual_checkpoint
     model_key:
@@ -588,6 +603,7 @@ factors:
     - seed
     inference_policy: exact_year
     retrain_start_year: null
+    allow_year_alias: false
     train_entrypoint: train.py
     execution:
       gpu_required: true
@@ -602,7 +618,7 @@ factors:
 - factor_code: RNN_MS_MULTI
   name: rnn_ms_multi
   style: other
-  standard_path: factor/standard/other/rnn_ms_multi/v1
+  standard_path: factor/standard/other/rnn_ms_multi/v3
   user: panyue
   indicators:
   - score
@@ -774,6 +790,8 @@ factors:
   validation_status: accepted_with_residual
   model_artifacts:
     type: torch_checkpoints
+    storage: cache
+    cache_relative_path: artifacts/checkpoints
     registry: artifacts/checkpoints/checkpoint_registry.json
     status: PASS
     datasets:
@@ -788,18 +806,20 @@ factors:
     - 2021
     - 2022
     - 2023
+    - 2024
+    - 2025
+    - 2026
     seeds:
     - 0
     - 1
     - 2
     expected_seed_count: 3
-    record_count: 21
-    file_count: 29
-    total_bytes: 6216772
-    source_round: factor/research/panyue/rnn_multifreq_factor/rounds/r1
-    storage: cache
-    cache_relative_path: artifacts/checkpoints
+    record_count: 30
+    file_count: 41
+    total_bytes: 8914172
+    source_round: factor/research/panyue/rnn_multifreq_factor/rounds/r2
     cache_dir: .data/cache/factor/other/rnn_ms_multi
+    registry_generated_at: '2026-05-26T22:44:08+00:00'
   model_update_policy:
     kind: annual_checkpoint
     model_key:
@@ -809,6 +829,7 @@ factors:
     - seed
     inference_policy: exact_year
     retrain_start_year: null
+    allow_year_alias: false
     train_entrypoint: train.py
     execution:
       gpu_required: true
@@ -823,7 +844,7 @@ factors:
 - factor_code: RNN_MS_UNI
   name: rnn_ms_uni
   style: other
-  standard_path: factor/standard/other/rnn_ms_uni/v1
+  standard_path: factor/standard/other/rnn_ms_uni/v3
   user: panyue
   indicators:
   - score
@@ -995,6 +1016,8 @@ factors:
   validation_status: accepted_with_residual
   model_artifacts:
     type: torch_checkpoints
+    storage: cache
+    cache_relative_path: artifacts/checkpoints
     registry: artifacts/checkpoints/checkpoint_registry.json
     status: PASS
     datasets:
@@ -1009,18 +1032,20 @@ factors:
     - 2021
     - 2022
     - 2023
+    - 2024
+    - 2025
+    - 2026
     seeds:
     - 0
     - 1
     - 2
     expected_seed_count: 3
-    record_count: 21
-    file_count: 29
-    total_bytes: 5819079
-    source_round: factor/research/panyue/rnn_multifreq_factor/rounds/r1
-    storage: cache
-    cache_relative_path: artifacts/checkpoints
+    record_count: 30
+    file_count: 41
+    total_bytes: 8345352
+    source_round: factor/research/panyue/rnn_multifreq_factor/rounds/r2
     cache_dir: .data/cache/factor/other/rnn_ms_uni
+    registry_generated_at: '2026-05-26T22:44:08+00:00'
   model_update_policy:
     kind: annual_checkpoint
     model_key:
@@ -1030,6 +1055,7 @@ factors:
     - seed
     inference_policy: exact_year
     retrain_start_year: null
+    allow_year_alias: false
     train_entrypoint: train.py
     execution:
       gpu_required: true
@@ -1044,7 +1070,7 @@ factors:
 - factor_code: RNN_MULTIFREQ_AVG
   name: rnn_multifreq_avg
   style: other
-  standard_path: factor/standard/other/rnn_multifreq_avg/v1
+  standard_path: factor/standard/other/rnn_multifreq_avg/v3
   user: panyue
   indicators:
   - score
@@ -1064,15 +1090,15 @@ factors:
   validation_status: accepted_with_residual
   model_artifacts:
     type: composite_factor
+    storage: cache
+    cache_relative_path: null
     requires_upstream_model_artifacts: true
     upstream_factor_codes:
     - RNN_DAY_UNI
     - RNN_DAY_MULTI
     - RNN_MS_UNI
     - RNN_MS_MULTI
-    source_round: factor/research/panyue/rnn_multifreq_factor/rounds/r1
-    storage: cache
-    cache_relative_path: null
+    source_round: factor/research/panyue/rnn_multifreq_factor/rounds/r2
 - factor_code: GPM_TTM
   name: gpm_ttm
   style: profit

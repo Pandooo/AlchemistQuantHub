@@ -67,6 +67,7 @@
 - ![cumulative_ic](charts/cumulative_ic.png) — 累计 IC
 - ![groups_nav](charts/groups_nav.png) — 10 分组净值
 - ![long_short_nav](charts/long_short_nav.png) — G_N-G_1 多空 + 回撤
+- ![training_loss](charts/training_loss.png) — 机器学习因子训练 loss / 验证 IC
 - ![annual_heatmap](charts/annual_heatmap.png) — G_top 月度热力
 - ![factor_distribution](charts/factor_distribution.png) — 因子值分布
 - ![coverage_series](charts/coverage_series.png) — 覆盖率时序

@@ -212,7 +212,7 @@ const FactorEditor: React.FC<Props> = ({ factor }) => {
 
   // ── Run 状态: 完全由后端 .data/runs/ 单一事实源驱动, 跨 factor / 跨页面切换都能恢复 ──
   // - useQuery key 含 factor.name → 切因子自动换 query, 不会串状态
-  // - refetchInterval running 时 2s 轮询, 完成后停轮询但仍展示最后状态 (dismiss 后才隐藏)
+  // - refetchInterval running 时 2s 轮询, 完成后短时展示终态回执 (后端会过滤陈旧 run)
   type ActiveRunResp = RunProgressState | { run_id: null };
   const { data: activeRunData } = useQuery<ActiveRunResp>({
     queryKey: ['factor-active-run', factor.name],

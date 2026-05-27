@@ -1,7 +1,7 @@
 """FactorRegistry — 因子注册器 + catalog 索引
 
 扫描两条路径加载 Factor 类:
-- standard: factor/standard/<category>/<name>/v{N}/factor.py
+- standard: factor/standard/<category>/<name>/latest/factor.py (默认只取活跃版本)
 - research: factor/research/<user>/<name>/exploration/factor.py
             或 factor/research/<user>/<name>/factor.py
 
@@ -16,6 +16,7 @@ P2: 文件 = 事实源, catalog.yaml = 派生 (扫描重建)。
 P4: 跨模块只通过 standard 包 + matrix 引用, 不串内部。
 
 核心能力: 动态 import factor.py + 按目录扫盘 + 双源 (research + standard) + catalog 重建。
+默认语义: standard 活跃版本优先; 已入库的同名 research 因子被 standard 覆盖, 不进入默认注册表。
 """
 
 from __future__ import annotations
@@ -189,25 +190,58 @@ class FactorRegistry:
         self,
         standard_root: str | Path | None = None,
         research_root: str | Path | None = None,
+        *,
+        include_inactive_standard_versions: bool = False,
+        include_shadowed_research: bool = False,
     ) -> None:
         self.standard_root = Path(standard_root) if standard_root else DEFAULT_STANDARD_ROOT
         self.research_root = Path(research_root) if research_root else DEFAULT_RESEARCH_ROOT
+        self.include_inactive_standard_versions = include_inactive_standard_versions
+        self.include_shadowed_research = include_shadowed_research
         self._entries: list[FactorEntry] = []
         self._discovered = False
 
-    def discover(self, *, refresh: bool = False, strict: bool = False) -> "FactorRegistry":
+    def discover(
+        self,
+        *,
+        refresh: bool = False,
+        strict: bool = False,
+        include_inactive_standard_versions: bool | None = None,
+        include_shadowed_research: bool | None = None,
+    ) -> "FactorRegistry":
         """扫盘建索引; refresh=True 强重扫.
 
         ★ v2 全局命名校验: factor_code 跨 source 必须唯一. strict=True 时重复直接 raise,
         否则 warning (允许 research → standard 升级时短暂同名).
         """
+        include_inactive = (
+            self.include_inactive_standard_versions
+            if include_inactive_standard_versions is None
+            else include_inactive_standard_versions
+        )
+        include_shadowed = (
+            self.include_shadowed_research
+            if include_shadowed_research is None
+            else include_shadowed_research
+        )
         if self._discovered and not refresh:
             return self
-        self._entries = []
+        standard_entries: list[FactorEntry] = []
+        research_entries: list[FactorEntry] = []
         if self.standard_root.exists():
-            self._entries.extend(self._scan_standard(self.standard_root))
+            standard_entries = self._scan_standard(
+                self.standard_root,
+                include_inactive_versions=include_inactive,
+            )
         if self.research_root.exists():
-            self._entries.extend(self._scan_research(self.research_root))
+            research_entries = self._scan_research(self.research_root)
+        if not include_shadowed:
+            standard_codes = {entry.factor_code for entry in standard_entries}
+            research_entries = [
+                entry for entry in research_entries
+                if entry.factor_code not in standard_codes
+            ]
+        self._entries = [*standard_entries, *research_entries]
         # 全局唯一性校验
         self._check_uniqueness(strict=strict)
         self._discovered = True
@@ -376,13 +410,26 @@ class FactorRegistry:
         if not self._discovered:
             self.discover()
 
-    def _scan_standard(self, root: Path) -> list[FactorEntry]:
+    def _scan_standard(
+        self,
+        root: Path,
+        *,
+        include_inactive_versions: bool = False,
+    ) -> list[FactorEntry]:
         """扫描当前 standard 结构: factor/standard/<category>/<name>/v{N}/factor.py.
 
+        默认只扫描每个包的 latest 活跃版本; 历史 v{N} 目录保留在文件系统中,
+        但不进入默认注册表, 避免同一 factor_code 在 standard source 内重复。
+        需要审计历史版本时可显式 include_inactive_versions=True。
         兼容旧扁平结构 <category>/<name>/factor.py, 但不提示迁移。
         """
         entries: list[FactorEntry] = []
-        for factor_py in sorted(root.rglob("factor.py")):
+        factor_paths = (
+            sorted(root.rglob("factor.py"))
+            if include_inactive_versions
+            else _active_standard_factor_paths(root)
+        )
+        for factor_py in factor_paths:
             try:
                 rel = factor_py.relative_to(root)
                 parts = rel.parts
@@ -484,6 +531,54 @@ def _entry_from_class(
         path=str(path),
         factor_cls=cls,
     )
+
+
+def _active_standard_factor_paths(root: Path) -> list[Path]:
+    """返回每个 standard 包的活跃 factor.py。
+
+    standard 包以 ``<style>/<factor_name>/latest`` 作为活跃版本指针; 若旧包
+    没有 latest, 则保守选择最大 ``v{N}``。历史版本目录仍保留, 但不参与默认
+    注册, 否则同一 factor_code 的多个版本会被误判为同 source 重复。
+    """
+    paths: list[Path] = []
+    seen: set[Path] = set()
+    for style_dir in sorted(root.iterdir()):
+        if not style_dir.is_dir() or style_dir.name.startswith("_"):
+            continue
+        for package_dir in sorted(style_dir.iterdir()):
+            if not package_dir.is_dir() or package_dir.name.startswith("_"):
+                continue
+
+            legacy_factor = package_dir / "factor.py"
+            if legacy_factor.exists():
+                resolved = legacy_factor.resolve()
+                if resolved not in seen:
+                    paths.append(legacy_factor)
+                    seen.add(resolved)
+                continue
+
+            latest = package_dir / "latest"
+            active_dir: Path | None = None
+            if latest.is_symlink() or latest.exists():
+                active_dir = latest.resolve()
+            else:
+                versions = [
+                    p for p in package_dir.iterdir()
+                    if p.is_dir() and p.name.startswith("v")
+                ]
+                if versions:
+                    active_dir = min(versions, key=lambda p: _version_sort_key(p.name))
+            if active_dir is None:
+                continue
+            factor_py = active_dir / "factor.py"
+            if not factor_py.exists():
+                continue
+            resolved = factor_py.resolve()
+            if resolved in seen:
+                continue
+            paths.append(factor_py)
+            seen.add(resolved)
+    return paths
 
 
 def _version_sort_key(version: str) -> tuple[int, int, int, str]:

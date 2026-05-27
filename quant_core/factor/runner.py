@@ -1,10 +1,10 @@
 """FactorRunner — 因子标准计算器 (端到端装配)
 
 把 execute_factor + ic_score + grouping_test + ir_score 串成一条流水线, 输出
-FactorResult(factor_values, forward_returns, ic, groups, ir, annualized_icir, coverage_series, metrics, cache_paths)。
+FactorResult(factor_values, forward_returns, ic, groups, ir, annualized_icir, coverage_series, metrics)。
 
 P1: deterministic 计算落点; LLM 不直接做计算, 必走 runner。
-P3: cache 落 .data/cache/<user>_factor_<name>/<indicator>.parquet (子目录式)。
+P3: cache 第三层由 factor_standard pipeline 落 .data/cache/factor/<style>/<name>/ (runner 不直接写 cache)。
 P7: forward (此 runner) → align 阶段审计 → backward 经验沉淀。
 
 核心能力: 逐日计算 + 显式 horizon IC + 分组净值 + 绩效统计 + Universe 路由
@@ -13,11 +13,9 @@ P7: forward (此 runner) → align 阶段审计 → backward 经验沉淀。
 
 from __future__ import annotations
 
-import json
 import time
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
@@ -32,7 +30,7 @@ from quant_core.factor.dependency_graph import (
 from quant_core.factor.execute import execute_factor
 from quant_core.factor.base import BaseFactor
 from quant_core.factor.registry import FactorRegistry
-from quant_core.runtime import Runner, factor_cache_dir
+from quant_core.runtime import Runner
 from quant_core.scorer import grouping_test, ic_score
 
 
@@ -124,7 +122,7 @@ class FactorRunner(Runner):
     用法:
         runner = FactorRunner(user="lty", factor_name="momentum_1m")
         result = runner.run(factor=MomentumFactor, start="2020-01-01", end="2024-12-31")
-        # result.factor_values / result.ic / result.ir / result.cache_paths
+        # result.factor_values / result.ic / result.ir
     """
 
     runner_name = "factor_runner"
@@ -170,12 +168,17 @@ class FactorRunner(Runner):
         horizons: Iterable[int] | None = None,
         n_groups: int | None = None,
         entry_lag: int = 1,
-        save_cache: bool = False,  # ★ 2026-05-12 改默认 False (责任分离: cache 第三层由 factor_standard pipeline 负责落, FactorRunner 不再顺手落避免孤儿 cache 污染)
+        save_cache: bool = False,  # ★ deprecated — cache 第三层由 factor_standard pipeline 负责, 传 True 会 raise
         data_loader: Callable[[str], pd.DataFrame] | None = None,
         spec_md_path: str | Path | None = None,
         skip_post: set[str] | None = None,
         **extra: Any,
     ) -> FactorResult:
+        if save_cache:
+            raise ValueError(
+                "save_cache=True 已废弃 — cache 第三层由 factor_standard pipeline 负责落 "
+                "(.data/cache/factor/<style>/<name>/), FactorRunner 不再直接写 cache 以避免孤儿产物。"
+            )
         replay_args = {"replay", "replay_cache", "replay_data_source", "force"} & set(extra)
         if replay_args:
             names = ", ".join(sorted(replay_args))
@@ -219,7 +222,6 @@ class FactorRunner(Runner):
         # 依赖自环检测 (轻量, 单因子): 从 SPEC.md 读 data_env, 检 cache_inputs ∩ cache_outputs
         self._validate_self_loop(factor, factor_code, spec_md_path)
 
-        outputs_dir = factor_cache_dir(self.user, self.factor_name or factor_code)
         run_id = uuid.uuid4().hex
         start_ts = time.perf_counter()
 
@@ -335,10 +337,6 @@ class FactorRunner(Runner):
             run_id=run_id,
             duration_ms=duration_ms,
         )
-
-        # 4. cache 持久化 (parquet, 子目录式) + meta.md
-        if save_cache:
-            result.cache_paths = self._save_cache(outputs_dir, result, factor_code)
 
         self._last_result = result
         return result
@@ -579,114 +577,6 @@ class FactorRunner(Runner):
             adj = adj.reindex(index=df.index, columns=df.columns).ffill()
             df = df.astype(float).multiply(adj.astype(float))
         return df
-
-    def _save_cache(
-        self,
-        out_dir: Path,
-        result: FactorResult,
-        factor_code: str,
-    ) -> dict[str, str]:
-        out_dir.mkdir(parents=True, exist_ok=True)
-        paths: dict[str, str] = {}
-
-        # 主结果
-        score_path = out_dir / "score.parquet"
-        result.factor_values.to_parquet(score_path)
-        paths["score"] = str(score_path)
-
-        # IC 序列 (按 horizon 合并)
-        ic_frame_data: dict[str, pd.Series] = {}
-        for horizon, payload in result.ic.items():
-            ic_frame_data[f"ic_{horizon}d"] = payload["ic_series"]
-        if ic_frame_data:
-            ic_path = out_dir / "ic.parquet"
-            pd.DataFrame(ic_frame_data).to_parquet(ic_path)
-            paths["ic"] = str(ic_path)
-
-        # 分组净值 (按 horizon 分文件)
-        for horizon, payload in result.groups.items():
-            navs: pd.DataFrame = payload["group_navs"]
-            group_path = out_dir / f"groups_{horizon}d.parquet"
-            navs.to_parquet(group_path)
-            paths[f"groups_{horizon}d"] = str(group_path)
-
-        # 每日 coverage 序列
-        if len(result.coverage_series):
-            cov_path = out_dir / "coverage.parquet"
-            result.coverage_series.to_frame().to_parquet(cov_path)
-            paths["coverage"] = str(cov_path)
-
-        # 机读 meta.json
-        meta_payload = {
-            "factor_code": factor_code,
-            "user": self.user,
-            "factor_name": self.factor_name or factor_code,
-            "summary": result.to_summary(),
-        }
-        meta_json_path = out_dir / "meta.json"
-        meta_json_path.write_text(
-            json.dumps(meta_payload, ensure_ascii=False, indent=2, default=str),
-            encoding="utf-8",
-        )
-        paths["meta"] = str(meta_json_path)
-
-        # 人读 meta.md (4 节: 元信息 / 数据 / 指标 / 时间戳)
-        meta_md_path = out_dir / "meta.md"
-        meta_md_path.write_text(self._render_meta_md(factor_code, result), encoding="utf-8")
-        paths["meta_md"] = str(meta_md_path)
-
-        return paths
-
-    def _render_meta_md(self, factor_code: str, result: FactorResult) -> str:
-        summary = result.to_summary()
-        rows, cols = summary["shape"]
-        deps = []
-        try:
-            # 从 factor_values 列推不出依赖, 这里只能由调用方在 metrics 注入; 留空
-            pass
-        except Exception:  # noqa: BLE001
-            pass
-        lines: list[str] = []
-        lines.append(f"# {self.user} · {self.factor_name or factor_code}")
-        lines.append("")
-        lines.append("## 1. 元信息")
-        lines.append("")
-        lines.append(f"- factor_code: `{factor_code}`")
-        lines.append(f"- user: `{self.user}`")
-        lines.append(f"- factor_name: `{self.factor_name or factor_code}`")
-        lines.append(f"- runner: `factor_runner` v{self.version}")
-        lines.append("")
-        lines.append("## 2. 数据规模")
-        lines.append("")
-        lines.append(f"- universe: `{summary['metrics'].get('universe')}`")
-        lines.append(f"- n_dates × n_symbols: `{rows} × {cols}`")
-        lines.append("")
-        lines.append("## 3. 指标摘要")
-        lines.append("")
-        lines.append(f"- coverage_mean: `{_fmt(summary.get('coverage_mean'))}`")
-        lines.append("")
-        lines.append("| horizon | IC mean | IC std | IR | annualized_icir | group spread | monotonicity |")
-        lines.append("|---|---|---|---|---|---|---|")
-        for h in summary["ic_mean"]:
-            lines.append(
-                f"| {h}d | {_fmt(summary['ic_mean'].get(h))} | {_fmt(summary['ic_std'].get(h))} | "
-                f"{_fmt(summary['ir'].get(h))} | {_fmt(summary['annualized_icir'].get(h))} | "
-                f"{_fmt(summary['group_spread'].get(h))} | {_fmt(summary['monotonicity'].get(h))} |"
-            )
-        lines.append("")
-        lines.append("## 4. 时间戳")
-        lines.append("")
-        lines.append(f"- saved_at: `{datetime.now().isoformat(timespec='seconds')}`")
-        lines.append(f"- run_id: `{result.run_id}`")
-        lines.append(f"- duration_ms: `{result.duration_ms}`")
-        lines.append("")
-        return "\n".join(lines)
-
-
-def _fmt(value: float | None) -> str:
-    if value is None:
-        return "-"
-    return f"{value:.4f}"
 
 
 # ───────────────────────────────────────────────────────────────

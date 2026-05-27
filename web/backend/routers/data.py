@@ -61,6 +61,57 @@ CACHE_DIR = PROJECT_ROOT / ".data" / "cache"
 PIPELINE_DIR = PROJECT_ROOT / "data" / "pipeline" / "sources"
 CATALOG_YAML = PROJECT_ROOT / "factor" / "standard" / "catalog.yaml"
 
+# ---------------------------------------------------------------------------
+# matrix 频率 → cache stale 阈值 (天)
+# ---------------------------------------------------------------------------
+_FREQ_STALE_MAP: dict[str, int] = {
+    "1d": 5,
+    "1m": 45,
+    "1q": 120,
+    "1y": 400,
+    "static": 9999,
+    "event": 9999,
+}
+_DEFAULT_STALE_DAYS = 5
+
+
+def _parse_matrix_freq(matrix_name: str) -> str:
+    """从 matrix .md 的 '- 频率: xxx' 行解析频率标签."""
+    md_path = MATRIX_DIR / f"{matrix_name}.md"
+    if not md_path.exists():
+        return ""
+    try:
+        for line in md_path.read_text(encoding="utf-8").splitlines():
+            if line.startswith("- 频率:"):
+                raw = line.split(":", 1)[1].strip().lower()
+                if "1d" in raw or "日频" in raw:
+                    return "1d"
+                if "1q" in raw or "季" in raw:
+                    return "1q"
+                if "1y" in raw or "年" in raw:
+                    return "1y"
+                if "1m" in raw or "月" in raw:
+                    return "1m"
+                if "static" in raw:
+                    return "static"
+                if "event" in raw:
+                    return "event"
+                return raw
+    except Exception:
+        pass
+    return ""
+
+
+def _factor_stale_days(matrix_deps: list[str]) -> int:
+    """取所有依赖 matrix 中最慢频率对应的 stale 天数."""
+    max_days = _DEFAULT_STALE_DAYS
+    for dep in matrix_deps:
+        freq = _parse_matrix_freq(dep)
+        days = _FREQ_STALE_MAP.get(freq, _DEFAULT_STALE_DAYS)
+        if days > max_days:
+            max_days = days
+    return max_days
+
 
 def _mtime_str(p: Path) -> str:
     try:
@@ -947,7 +998,8 @@ async def factor_data_status():
                         ld = dt_date.fromisoformat(cache_last_date)
                         td = dt_date.today()
                         cache_gap = (td - ld).days
-                        cache_status = "ok" if cache_gap <= 2 else "stale"
+                        stale_threshold = _factor_stale_days(matrix_deps)
+                        cache_status = "ok" if cache_gap <= stale_threshold else "stale"
                     except ValueError:
                         cache_status = "missing"
                 else:
@@ -963,6 +1015,7 @@ async def factor_data_status():
             "cache_status": cache_status,
             "cache_last_date": cache_last_date,
             "cache_gap_days": cache_gap,
+            "stale_threshold": _factor_stale_days(matrix_deps),
         })
 
     return {"items": items}

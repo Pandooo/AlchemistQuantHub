@@ -1,0 +1,163 @@
+{
+  "factor_code": "RNN_DAY_MULTI",
+  "factor_name": "rnn_day_multi",
+  "category": "other",
+  "style": "other",
+  "version": "v4",
+  "core_version": "1.0.0a6",
+  "origin": "research_replication",
+  "source_path": "factor/research/panyue/rnn_multifreq_factor",
+  "user": "panyue",
+  "audit_status": "below_anchor_overridden",
+  "validation_status": "accepted_with_residual",
+  "validation_scope": "r1 Phase A leakage PASS + align_full done; backtest_suspect retained",
+  "residual_explanation": "Phase A 结果强度超过 sanity 阈值; 已完成前视/乱序/行业 PIT/adj_factor/vwap 审计, 但 ALIGN_REPORT 仍要求未来用修复后的数据环境重新训练确认。",
+  "suspect_accepted": true,
+  "suspect_breaches": [
+    "RNN_DAY_MULTI",
+    "RNN_DAY_UNI",
+    "RNN_MS_MULTI",
+    "RNN_MS_UNI",
+    "RNN_MULTIFREQ_AVG"
+  ],
+  "migrated_at": "2026-05-26T16:14:14.116560+00:00",
+  "matrix_inputs": [
+    {
+      "field": "ricequant_cn_eq_stock_quote_1d_open",
+      "window": 1700,
+      "pit_anchor": null,
+      "as_industry_dummy": false,
+      "sparse_ffill": false,
+      "intraday_1min": false
+    },
+    {
+      "field": "ricequant_cn_eq_stock_quote_1d_high",
+      "window": 1700,
+      "pit_anchor": null,
+      "as_industry_dummy": false,
+      "sparse_ffill": false,
+      "intraday_1min": false
+    },
+    {
+      "field": "ricequant_cn_eq_stock_quote_1d_low",
+      "window": 1700,
+      "pit_anchor": null,
+      "as_industry_dummy": false,
+      "sparse_ffill": false,
+      "intraday_1min": false
+    },
+    {
+      "field": "ricequant_cn_eq_stock_quote_1d_close",
+      "window": 1700,
+      "pit_anchor": null,
+      "as_industry_dummy": false,
+      "sparse_ffill": false,
+      "intraday_1min": false
+    },
+    {
+      "field": "ricequant_cn_eq_stock_quote_1d_volume",
+      "window": 1700,
+      "pit_anchor": null,
+      "as_industry_dummy": false,
+      "sparse_ffill": false,
+      "intraday_1min": false
+    },
+    {
+      "field": "ricequant_cn_eq_stock_vwap_1d_vwap",
+      "window": 1700,
+      "pit_anchor": null,
+      "as_industry_dummy": false,
+      "sparse_ffill": false,
+      "intraday_1min": false
+    },
+    {
+      "field": "ricequant_cn_eq_stock_quote_1d_adj_factor",
+      "window": 1700,
+      "pit_anchor": null,
+      "as_industry_dummy": false,
+      "sparse_ffill": false,
+      "intraday_1min": false
+    },
+    {
+      "field": "ricequant_cn_eq_stock_valuation_1d_market_cap",
+      "window": 1700,
+      "pit_anchor": null,
+      "as_industry_dummy": false,
+      "sparse_ffill": false,
+      "intraday_1min": false
+    },
+    {
+      "field": "gild_cn_eq_stock_industry_zx1_firstindustrycode",
+      "window": 1700,
+      "pit_anchor": null,
+      "as_industry_dummy": false,
+      "sparse_ffill": true,
+      "intraday_1min": false
+    }
+  ],
+  "upstream_factor_codes": [],
+  "updated_at": "2026-05-26T22:44:29+00:00",
+  "model_artifacts": {
+    "type": "torch_checkpoints",
+    "storage": "cache",
+    "cache_relative_path": "artifacts/checkpoints",
+    "registry": "artifacts/checkpoints/checkpoint_registry.json",
+    "status": "PASS",
+    "datasets": [
+      "day"
+    ],
+    "modes": [
+      "multi"
+    ],
+    "years": [
+      2017,
+      2018,
+      2019,
+      2020,
+      2021,
+      2022,
+      2023,
+      2024,
+      2025,
+      2026
+    ],
+    "seeds": [
+      0,
+      1,
+      2
+    ],
+    "expected_seed_count": 3,
+    "record_count": 30,
+    "file_count": 41,
+    "total_bytes": 8555625,
+    "source_round": "factor/research/panyue/rnn_multifreq_factor/rounds/r2",
+    "cache_dir": ".data/cache/factor/other/rnn_day_multi",
+    "registry_generated_at": "2026-05-26T22:44:08+00:00"
+  },
+  "model_update_policy": {
+    "kind": "annual_checkpoint",
+    "model_key": [
+      "dataset",
+      "mode",
+      "year",
+      "seed"
+    ],
+    "inference_policy": "exact_year",
+    "retrain_start_year": null,
+    "allow_year_alias": false,
+    "train_entrypoint": "train.py",
+    "execution": {
+      "gpu_required": true,
+      "preferred_backend": "featurize",
+      "local_allowed": false
+    },
+    "resource_profile": {
+      "parallel_axes": [
+        "dataset",
+        "mode",
+        "seed"
+      ],
+      "expected_seed_count": 3
+    }
+  }
+}
