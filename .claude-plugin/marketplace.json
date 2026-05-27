@@ -89,6 +89,21 @@
       }
     },
     {
+      "name": "auto-factor-physics",
+      "source": "./agent/plugins/private/auto-factor-physics",
+      "description": "物理因子研究私域插件 — 5 专属 skill (arxiv-fetch/physics-extract/physics-construct/physics-improve/physics-align) + 3 共享 skill (backtest/standard/experience). 从物理学视角 (布朗运动/热力学/波动方程/多重分形/排列熵) 构建因子, 最终只落标准 factor 产物.",
+      "version": "1.0.0",
+      "tier": "private",
+      "research_domain": "factor",
+      "workflow_kind": "physics_research",
+      "web_monitor": {
+        "domain": "factor",
+        "menu": "研究插件",
+        "route_id": "factor.plugin.auto-factor-physics",
+        "status": "registered"
+      }
+    },
+    {
       "name": "auto-factor-replicate",
       "source": "./agent/plugins/private/auto-factor-replicate",
       "description": "因子复现私域插件 — 6 skill (spec/construct/backtest/align/standard/experience) + 2 subagent (auto-data-ops/quant-spec-auditor). 研究过程开放, 最终只落标准 factor 产物.",
