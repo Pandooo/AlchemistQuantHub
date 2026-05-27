@@ -223,6 +223,13 @@ def _as_float(frame: pd.DataFrame) -> pd.DataFrame:
         return frame.astype('float32', copy=False)
     return frame.apply(pd.to_numeric, errors='coerce').astype('float32', copy=False)
 
+def _with_datetime_index(frame: pd.DataFrame) -> pd.DataFrame:
+    if isinstance(frame.index, pd.DatetimeIndex):
+        return frame
+    out = frame.copy(deep=False)
+    out.index = pd.DatetimeIndex(out.index)
+    return out.sort_index()
+
 def _common_symbols(frames: list[pd.DataFrame]) -> list[str]:
     common = frames[0].columns
     for frame in frames[1:]:
@@ -244,25 +251,26 @@ def _build_day_frames(data: dict[str, pd.DataFrame]) -> tuple[list[pd.DataFrame]
     vwap_adj = _as_float(data[VWAP]) * adj
     volume = _as_float(data[VOLUME])
     frames = [open_adj, high_adj, low_adj, close_adj, volume, vwap_adj]
-    return (frames, close_adj, _as_float(data[MARKET_CAP]), data[INDUSTRY])
+    return ([_with_datetime_index(frame) for frame in frames], _with_datetime_index(close_adj), _with_datetime_index(_as_float(data[MARKET_CAP])), _with_datetime_index(data[INDUSTRY]))
 
 def _build_ms_frames(data: dict[str, pd.DataFrame]) -> tuple[list[pd.DataFrame], pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     frames = [_as_float(data[field]) for field in MS_FIELDS]
     close_adj = _as_float(data[CLOSE]) * _as_float(data[ADJ])
-    return (frames, close_adj, _as_float(data[MARKET_CAP]), data[INDUSTRY])
+    return ([_with_datetime_index(frame) for frame in frames], _with_datetime_index(close_adj), _with_datetime_index(_as_float(data[MARKET_CAP])), _with_datetime_index(data[INDUSTRY]))
 
 def _tradeable_frame(data: dict[str, pd.DataFrame], close_adj: pd.DataFrame) -> pd.DataFrame:
+    close_adj = _with_datetime_index(close_adj)
     symbols = close_adj.columns
     dates = pd.DatetimeIndex(close_adj.index)
     mask = close_adj.notna()
     if ST_FLAG in data:
-        st = _as_float(data[ST_FLAG]).reindex(index=dates, columns=symbols).fillna(0.0)
+        st = _as_float(_with_datetime_index(data[ST_FLAG])).reindex(index=dates, columns=symbols).fillna(0.0)
         mask &= ~st.ne(0.0)
     if SUSPENDED in data:
-        suspended = _as_float(data[SUSPENDED]).reindex(index=dates, columns=symbols).fillna(0.0)
+        suspended = _as_float(_with_datetime_index(data[SUSPENDED])).reindex(index=dates, columns=symbols).fillna(0.0)
         mask &= ~suspended.ne(0.0)
     if LISTED_DATE in data:
-        listed = data[LISTED_DATE].reindex(columns=symbols)
+        listed = _with_datetime_index(data[LISTED_DATE]).reindex(index=dates, columns=symbols)
         if not listed.empty:
             listed_row = listed.iloc[-1]
             listed_dates = pd.to_datetime(listed_row, errors='coerce').to_numpy(dtype='datetime64[D]')
@@ -274,6 +282,7 @@ def _tradeable_frame(data: dict[str, pd.DataFrame], close_adj: pd.DataFrame) -> 
 
 def _model_universe_frame(data: dict[str, pd.DataFrame], close_adj: pd.DataFrame) -> pd.DataFrame:
     """Broad PIT candidate universe; daily tradeability is handled separately."""
+    close_adj = _with_datetime_index(close_adj)
     symbols = close_adj.columns
     dates = pd.DatetimeIndex(close_adj.index)
     if MODEL_UNIVERSE_FIELD in data:
@@ -286,7 +295,7 @@ def _model_universe_frame(data: dict[str, pd.DataFrame], close_adj: pd.DataFrame
         universe = close_adj.notna().cummax().fillna(False).astype(bool)
     if LISTED_DATE not in data:
         return universe.fillna(False).astype(bool)
-    listed = data[LISTED_DATE].reindex(columns=symbols)
+    listed = _with_datetime_index(data[LISTED_DATE]).reindex(index=dates, columns=symbols)
     if listed.empty:
         return universe.fillna(False).astype(bool)
     listed_row = listed.iloc[-1]
@@ -349,6 +358,12 @@ def _standardize_panel(panel: np.ndarray, dates: pd.Index, *, fit_asof: pd.Times
     return (_apply_panel_scaler(panel, scaler), scaler)
 
 def _make_panel(feature_frames: list[pd.DataFrame], close_adj: pd.DataFrame, market_cap: pd.DataFrame, industry: pd.DataFrame, *, eligibility: pd.DataFrame | None=None, universe: pd.DataFrame | None=None, scaler_fit_asof: pd.Timestamp | None=None) -> tuple[np.ndarray, pd.Index, list[str], pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame, dict[str, np.ndarray]]:
+    feature_frames = [_with_datetime_index(frame) for frame in feature_frames]
+    close_adj = _with_datetime_index(close_adj)
+    market_cap = _with_datetime_index(market_cap)
+    industry = _with_datetime_index(industry)
+    eligibility = _with_datetime_index(eligibility) if eligibility is not None else None
+    universe = _with_datetime_index(universe) if universe is not None else None
     symbol_frames = feature_frames + [close_adj, market_cap, industry]
     if eligibility is not None:
         symbol_frames.append(eligibility)
@@ -381,6 +396,7 @@ def _make_panel(feature_frames: list[pd.DataFrame], close_adj: pd.DataFrame, mar
     return (panel, dates, symbols, close_adj, market_cap, industry, eligibility_aligned, scaler)
 
 def _make_recent_panel(feature_frames: list[pd.DataFrame], symbols: list[str], scaler: dict[str, np.ndarray]) -> np.ndarray:
+    feature_frames = [_with_datetime_index(frame) for frame in feature_frames]
     dates = feature_frames[0].index
     for frame in feature_frames[1:]:
         dates = dates.intersection(frame.index)
