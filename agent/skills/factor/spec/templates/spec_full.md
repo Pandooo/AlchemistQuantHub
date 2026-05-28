@@ -140,11 +140,19 @@ def calc(data, *, data_meta=None):
 | `entry_lag` | `1` | `1` | 建议显式 | 📖 pX / [假设] | 建仓延迟 | T+1 建仓=1 |
 | `n_groups` | `10` | `10` | 建议显式 | 📖 pX / [假设] | 分组数量 | 十分组=10 |
 | `direction` | `high` | `high` | 建议显式 | 📖 pX / [假设] | 多头方向 | 高分做多 |
-| `winsorize_sigma` | `3.0` | `3.0` | 建议显式 | [默认] | 截面极值处理 | `None` 表示不做 |
-| `standardize` | `rank_pct` | `rank_pct` | 建议显式 | [默认] | 截面标准化 | `rank_pct`/`zscore`/`minmax`/`none` |
+| `winsorize_sigma` | `3.0` / `None` | `3.0` | 必填 | [默认] / [显式不做] | 评价层截面极值处理 | `None` 表示 backtest 端显式不做 |
+| `standardize` | `rank_pct` / `none` | `rank_pct` | 必填 | [默认] / [显式不做] | 评价层截面标准化 | `none` 表示 backtest 端显式不做 |
 | `exclude_untradeable` | `true` | `true` | 建议显式 | [默认] | 不可交易剔除 | 数据合约见 SPEC.5 |
 | `close_field` | `ricequant_cn_eq_stock_quote_1d_close` | 同左 | 建议显式 | [默认] | 收益计算价格 | 数据合约见 SPEC.5 |
 | `adj_factor_field` | `ricequant_cn_eq_stock_quote_1d_adj_factor` | 同左 | 建议显式 | [默认] | 复权收益 | 数据合约见 SPEC.5 |
+
+### 7.2.1 截面处理阶段声明 (防重复处理)
+
+| 操作 | factor post_process 阶段 | backtest preprocess 阶段 | 处理域/样本池 | 是否重复 | 结论 |
+|---|---|---|---|---|---|
+| winsorize | `是/否: {step_name}` | `winsorize_sigma={值或None}` | `{domain}` | `否/是但域不同/风险重复` | `{定义因子 / 仅评价排序 / 显式不做}` |
+| standardize | `是/否: {step_name}` | `standardize={rank_pct/zscore/minmax/none}` | `{domain}` | `否/是但域不同/风险重复` | `{定义因子 / 仅评价排序 / 显式不做}` |
+| neutralize | `是/否: {step_name}` | `neutralize_industry={true/false}` | `{domain}` | `否/是但域不同/风险重复` | `{定义因子 / 仅评价排序 / 显式不做}` |
 
 ### 7.3 legacy 参数换算记录
 

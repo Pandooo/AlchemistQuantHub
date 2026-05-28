@@ -289,10 +289,15 @@ spec-only 模式按 SPEC.1-SPEC.9 拆分多个独立 `quant-spec-auditor` subage
    - `十分组` / `decile` → `n_groups=10`
    - `等权多空` / `高因子做多` / `低因子做多` → `direction` + group long/short 方向
    - `剔除 ST/停牌/未上市满 N 日/不可交易` → mask 或 backtest universe preprocess 参数
-5. 判断:
+5. 审计截面处理阶段:
+   - 读 factor.py `BaseFactor.post_processing`, 提取 winsorize / neutralize / standardize / ts_standardize 步骤。
+   - 读 `SPEC.7.2.1 截面处理阶段声明`, 确认每个操作属于 `factor_definition` 还是 `evaluation_only`。
+   - 若 factor post_process 已做同类处理, backtest 端又启用同类 preprocess, 必须有"处理域不同"解释 (如全市场定义因子 vs hs300 池内分组排序); 否则标 `[EXEC_CONSTRAINT]` 或 `[FACTOR_SPEC]`。
+   - 若原文未要求评价层标准化, `SPEC.7` 必须显式写 `standardize=none`; 缺失视为 hard fail, 不允许默认 `rank_pct`。
+6. 判断:
    - 原文明确但 SPEC.7 缺失或不同 → `[EXEC_CONSTRAINT]` 或 `[FACTOR_SPEC]`, 先修 SPEC.7
    - SPEC.7 与 `params.json` / `score_params.json` 不一致, 且无用户显式 CLI 覆盖记录 → `[EXEC_CONSTRAINT]`, 必须回 backtest 重跑
-   - 参数来自 runner 默认值但影响复现口径 (如 `entry_lag`, `rebalance_period`, `n_groups`, `benchmark`, `direction`, universe preprocess) → 要求补入 SPEC.7, 不允许仅依赖默认
+   - 参数来自 runner 默认值但影响复现口径 (如 `entry_lag`, `rebalance_period`, `n_groups`, `benchmark`, `direction`, `winsorize_sigma`, `standardize`, universe preprocess) → 要求补入 SPEC.7, 不允许仅依赖默认
    - 原文模糊 → 标 `[假设]` 或 `[用户确认]`, 进入 ASK
 
 **输出表**:
@@ -301,6 +306,7 @@ spec-only 模式按 SPEC.1-SPEC.9 拆分多个独立 `quant-spec-auditor` subage
 |---|---|---|---|---|---|---|---|
 | score | start/end/universe | {paper} | {spec} | `score_params.json` | 📖/[假设]/CLI | ✅/⚠️/❌/❓ | 接受/修 SPEC/重跑 backtest |
 | backtest | rebalance_period/entry_lag/... | {paper} | {spec} | `params.json` | 📖/[假设]/CLI | ✅/⚠️/❌/❓ | 接受/修 SPEC/重跑 backtest |
+| preprocess stage | winsorize/standardize/neutralize | {paper} | `SPEC.7.2.1` | factor.py + `params.json` | 📖/[假设]/CLI | ✅/⚠️/❌/❓ | 接受/修 SPEC/重跑 backtest |
 
 ### §4.4 实现细节对比
 

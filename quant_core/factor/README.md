@@ -222,6 +222,8 @@ standard 因子值以 `factor_standard` pipeline 产出的第三层 cache 为唯
 - `entry_lag`: 建仓延迟。标准低频因子策略为 T 日得到因子, T+1 建仓, 因而 `entry_lag=1`
 - `n_groups`: 分层组数。例如用户裁决 20 组则传 `n_groups=20`
 - `benchmark`: 默认名称为 `偏股混合基金指数`；若未提供 `benchmark_field` / `benchmark_close`, 标准回测会退化为测试池等权基准并写入 `warnings.json`。
+- `winsorize_sigma` / `standardize`: 评价层截面预处理, 必须由 SPEC 显式声明；若 `BaseFactor.post_processing` 已经定义最终因子值, 评价层可传 `winsorize_sigma=None` / `standardize="none"` 作为显式 no-op。
+- `neutralize_industry`: 评价层行业中性化。若 factor post_process 已经做中性化, 回测层再次启用必须说明处理域不同, 否则属于重复处理风险。
 - `industry_scheme`: 行业中性化体系别名, 支持 `sw` / `sws` / `申万`, `citic` / `zx` / `中信`, `csrc` / `证监会`, `gics`；`industry_field` 显式 matrix 名优先。
 - `close_field` / `adj_factor_field`: 默认使用米筐 `ricequant_cn_eq_stock_quote_1d_close` 和 `ricequant_cn_eq_stock_quote_1d_adj_factor`, 避免用未复权 close 计算收益。
 - `st_field` / `suspended_field` / `listed_date_field`: ST、停牌、IPO mask 默认指向米筐 matrix；缺失 matrix 的生成必须在 factor backtest skill / data skill 层走 `auto-data:ricequant` + `matrix-build`, 不在 `quant_core` 内直接拉 raw 或写 matrix。

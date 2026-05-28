@@ -84,7 +84,7 @@ class FactorScoreBacktestParams:
     suspended_field: str | None = _param(DEFAULT_RQ_SUSPENDED_FIELD, "停牌状态 matrix 名；exclude_suspended=True 且 suspended 未传入时使用。")
     listed_date_field: str | None = _param(DEFAULT_RQ_LISTED_DATE_FIELD, "上市日期 matrix 名；min_listing_days 非空且 listed_days 未传入时用它计算上市天数。")
     autocorr_lags: tuple[int, ...] = _param((1, 5, 20), "因子自相关统计的滞后期，单位为 score 行频。")
-    require_universe_preprocess: bool = _param(True, "设置 universe 时是否强制要求极值处理和标准化参数显式有效。")
+    require_universe_preprocess: bool = _param(True, "设置 universe 时是否强制要求评价层极值处理和标准化口径显式声明；None/none 可表示显式不做。")
 
     def normalized_horizons(self) -> tuple[int, ...]:
         if self.rebalance_period is None:
@@ -106,8 +106,6 @@ class FactorScoreBacktestParams:
         if self.standardize not in {"rank_pct", "zscore", "minmax", "none", ""}:
             raise ValueError("standardize must be one of rank_pct/zscore/minmax/none")
         if self.universe and self.require_universe_preprocess:
-            if self.winsorize_sigma is None:
-                raise ValueError("universe backtest requires explicit winsorize_sigma or require_universe_preprocess=False")
             if not self.standardize:
                 raise ValueError("universe backtest requires explicit standardize method")
         if self.neutralize_industry and not (self.industry_field or self.industry_scheme):

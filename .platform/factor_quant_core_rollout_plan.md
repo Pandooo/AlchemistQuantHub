@@ -90,7 +90,29 @@
   - [ ] 选一个 standard factor 跑 Web 回测
   - [ ] Web 结果与 CLI backtest 产物一致
 
-## 4. 可能遗漏的补齐项
+## 4. 全链路稳定后迁移 auto-factor-physics 与相关复现因子
+
+触发条件: §1-§3 的 golden cases、standard 数据流维护、Web 因子回测和基础审计全部通过后再启动。不要在主链路尚未稳定时同步改 physics 分支, 避免把问题来源混在一起。
+
+- [ ] 盘点 `auto-factor-physics` 当前依赖:
+  - [ ] canonical skill 与 Codex wrapper 是否仍引用旧 backtest / legacy `horizons`
+  - [ ] 相关复现因子是否依赖旧产物路径或旧回测字段
+  - [ ] 是否存在 physics 专属脚本自写 factor score / IC / NAV 逻辑
+- [ ] 更新 `auto-factor-physics`:
+  - [ ] SPEC / backtest / align 文档对齐 `SPEC.7` 和 `quant_core.factor`
+  - [ ] 回测入口统一走 `FactorRunner.run_many` + `run_score_backtest`
+  - [ ] 参数审计继承 `auto-factor-replicate:align` 的 Backtest 参数三方对齐规则
+- [ ] 更新相关复现因子:
+  - [ ] 将旧 SPEC 升级到 SPEC.1-SPEC.9
+  - [ ] 补齐 `SPEC.7 Backtest 参数表`
+  - [ ] 重新跑 construct / backtest / align
+  - [ ] 对比迁移前后关键锚点, 判断是正常口径变化还是迁移 bug
+- [ ] 收尾:
+  - [ ] 将 physics 迁移经验沉淀到 `.data/experience/`
+  - [ ] 更新 plugin-contract-audit / workflow-audit 对 physics 插件的检查项
+  - [ ] 确认 physics 相关 Web / standard / cache 消费路径无旧依赖
+
+## 5. 可能遗漏的补齐项
 
 - [ ] 同步插件上下文:
   - [ ] 运行 `bin/sync_agent_context.py`
@@ -120,10 +142,12 @@
   - [ ] auto-factor-replicate golden cases
   - [ ] standard factor cache 维护 dry-run
   - [ ] Web factor backtest smoke
+  - [ ] auto-factor-physics smoke (仅在 §4 迁移完成后)
 
-## 5. 建议执行顺序
+## 6. 建议执行顺序
 
 1. 先跑 `auto-factor-replicate` golden cases, 验证 spec / construct / backtest / align 新链路稳定。
 2. 再改 standard 数据流维护, 因为 standard 是 Web 和下游消费的稳定入口。
 3. 最后改 Web, 让 Web 直接消费已经稳定的 `quant_core.factor` 标准产物。
-4. 收尾跑 scaffold / workflow / plugin contract 审计, 清掉 legacy 调用和文档残留。
+4. 跑 scaffold / workflow / plugin contract 审计, 清掉 legacy 调用和文档残留。
+5. 一切妥当后再迁移 `auto-factor-physics` 和相关复现因子, 迁移后单独做 physics smoke 与锚点回归。

@@ -31,8 +31,8 @@
 | `start` | `YYYY-MM-DD` | `None` | 非默认时必填 | 📖 pX / [假设] | Backtest 起点 | 空则用 score 起点 |
 | `end` | `YYYY-MM-DD` | `None` | 非默认时必填 | 📖 pX / [假设] | Backtest 终点 | 空则用 score 终点 |
 | `fuzzy_rebalance_start` | `true` | `true` | 非默认时必填 | [假设] | 多起点 staggered 组合 | 关闭时只用首个起点 |
-| `winsorize_sigma` | `3.0` | `3.0` | 非默认时必填 | 📖 pX / [假设] | 截面极值处理 | `None` 表示不做 |
-| `standardize` | `rank_pct` | `rank_pct` | 非默认时必填 | 📖 pX / [假设] | 截面标准化 | `rank_pct`/`zscore`/`minmax`/`none` |
+| `winsorize_sigma` | `3.0` / `None` | `3.0` | 必填 | 📖 pX / [假设] | 评价层截面极值处理 | `None` 表示 backtest 端显式不做 |
+| `standardize` | `rank_pct` / `none` | `rank_pct` | 必填 | 📖 pX / [假设] | 评价层截面标准化 | `none` 表示 backtest 端显式不做 |
 | `neutralize_industry` | `false` | `false` | 非默认时必填 | 📖 pX / [假设] | 行业中性化 | true 时必须给 `industry_scheme` 或 `industry_field` |
 | `industry_scheme` | — | `None` | 非默认时必填 | 📖 pX / [假设] | 行业体系别名 | `sw`/`citic`/`csrc`/`gics` |
 | `industry_field` | — | `None` | 非默认时必填 | 📖 pX / [假设] | 行业 matrix | 显式 matrix 优先于 scheme |
@@ -47,7 +47,15 @@
 | `suspended_field` | `ricequant_cn_eq_stock_quote_1d_suspended` | 同左 | 非默认时必填 | [默认] | 停牌 mask | 数据缺口写 SPEC.5 |
 | `listed_date_field` | `ricequant_cn_cs_basicinfo_listed_date` | 同左 | 非默认时必填 | [默认] | 上市天数 | 数据缺口写 SPEC.5 |
 | `autocorr_lags` | `(1, 5, 20)` | `(1, 5, 20)` | 非默认时必填 | [默认] | 自相关诊断 | 单位为 score 行频 |
-| `require_universe_preprocess` | `true` | `true` | 非默认时必填 | [默认] | universe 回测预处理门控 | true 时 universe 需显式 winsorize/standardize |
+| `require_universe_preprocess` | `true` | `true` | 非默认时必填 | [默认] | universe 回测预处理门控 | true 时 universe 需显式声明 winsorize/standardize, 可为 no-op |
+
+### 7.2.1 截面处理阶段声明 (防重复处理)
+
+| 操作 | factor post_process 阶段 | backtest preprocess 阶段 | 处理域/样本池 | 是否重复 | 结论 |
+|---|---|---|---|---|---|
+| winsorize | `是/否: {step_name}` | `winsorize_sigma={值或None}` | `全市场 / hs300 / backtest universe` | `否/是但域不同/风险重复` | `{定义因子 / 仅评价排序 / 显式不做}` |
+| standardize | `是/否: {step_name}` | `standardize={rank_pct/zscore/minmax/none}` | `全市场 / hs300 / backtest universe` | `否/是但域不同/风险重复` | `{定义因子 / 仅评价排序 / 显式不做}` |
+| neutralize | `是/否: {step_name}` | `neutralize_industry={true/false}` | `全市场 / hs300 / backtest universe` | `否/是但域不同/风险重复` | `{定义因子 / 仅评价排序 / 显式不做}` |
 
 ### 7.3 legacy 参数换算记录
 
@@ -59,5 +67,7 @@
 ## 规则
 
 - `rebalance_period` 是 `run_score_backtest()` 必填参数；旧 `horizons` 只能作为来源或兼容说明。
+- `winsorize_sigma` / `standardize` 必须显式写当前值；若因子值已在 `BaseFactor.post_processing` 完成处理，backtest 端写 `None` / `none` 作为显式 no-op。
+- 同一类截面处理不得在 factor post_process 和 backtest preprocess 中无说明重复执行；若处理域不同，必须在 `7.2.1` 写清楚。
 - 只要偏离默认值，必须在表里写出当前值、来源和影响。
 - 即使采用默认值，`entry_lag` / `n_groups` / `direction` 也建议显式写出，避免回测口径被默认值静默决定。

@@ -83,6 +83,14 @@ def _spec7_values(spec_md: str, group: str = "backtest") -> dict[str, object]:
     return {name: item.get("value") for name, item in parsed.items()}
 
 
+def _spec7_has_explicit_value(spec_md: str, name: str, group: str = "backtest") -> bool:
+    parsed = parse_spec7_backtest_params(spec_md).get(group, {})
+    if name not in parsed:
+        return False
+    raw = str(parsed[name].get("raw_value", parsed[name].get("value", ""))).strip().strip("`").lower()
+    return raw not in {"", "-", "—", "null", "nan", "未设置", "n/a"}
+
+
 def find_section_text(spec_md: str, section_num: int, title_re: str) -> tuple[int, int] | None:
     """定位章节起止位置 [start, end). 返回 None 表示章节不存在."""
     pat = re.compile(section_pattern(section_num, title_re), re.MULTILINE)
@@ -222,6 +230,13 @@ def check_backtest_param_table(spec_md: str) -> list[tuple[str, str]]:
         issues.append(("FAIL", "SPEC.7 Backtest参数表必须用 markdown 表格结构化声明参数"))
     if not re.search(r"`?rebalance_period`?", section_text):
         issues.append(("FAIL", "SPEC.7 Backtest参数表缺 `rebalance_period` (run_score_backtest 必填, 替代 legacy horizons)"))
+    for name in ("winsorize_sigma", "standardize"):
+        if not _spec7_has_explicit_value(spec_md, name):
+            issues.append((
+                "FAIL",
+                f"SPEC.7 Backtest参数表缺 `{name}` 显式当前值; "
+                "若 factor post_process 已处理, backtest 端也要写 None/none 作为显式 no-op",
+            ))
     if re.search(r"`?horizons`?", section_text, re.IGNORECASE):
         if not re.search(r"legacy|兼容|换算|替代|来源", section_text, re.IGNORECASE):
             issues.append(("WARN", "SPEC.7 出现 legacy `horizons`; 应换算为 `rebalance_period`, horizons 只可作为来源说明"))

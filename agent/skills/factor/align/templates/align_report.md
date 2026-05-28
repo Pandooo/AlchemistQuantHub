@@ -196,7 +196,17 @@
 | universe preprocess | {paper_filters} | {spec} | {actual} | {source} | {verdict} | {action} |
 | winsorize_sigma / standardize / neutralize_industry | {paper_preprocess} | {spec} | {actual} | {source} | {verdict} | {action} |
 
-#### C. 参数一致性结论
+#### C. 截面处理阶段审计
+
+| 操作 | factor post_process | backtest preprocess | 处理域/样本池 | 是否重复 | 判定 | 处理 |
+|---|---|---|---|---|---|---|
+| winsorize | {step_or_none} | `winsorize_sigma={value}` | {domain} | 否/是但域不同/风险重复 | ✅/⚠️/❌ | 接受/修 SPEC.7/重跑 |
+| standardize | {step_or_none} | `standardize={value}` | {domain} | 否/是但域不同/风险重复 | ✅/⚠️/❌ | 接受/修 SPEC.7/重跑 |
+| neutralize | {step_or_none} | `neutralize_industry={value}` | {domain} | 否/是但域不同/风险重复 | ✅/⚠️/❌ | 接受/修 SPEC.7/重跑 |
+
+**阶段结论**: {factor post_process 定义因子 / backtest preprocess 仅评价排序 / 存在重复处理风险}.
+
+#### D. 参数一致性结论
 
 | 项 | 数量 |
 |---|---|

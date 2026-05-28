@@ -127,6 +127,21 @@ class FactorRunParams:
             errors.append(f"backtest.end must be a concrete YYYY-MM-DD date, got {self.backtest.end!r}")
         if self.backtest.universe and _looks_placeholder(self.backtest.universe):
             errors.append(f"backtest.universe must be concrete, got {self.backtest.universe!r}")
+        for name in ("winsorize_sigma", "standardize"):
+            source_key = f"backtest.{name}"
+            source = self.sources.get(source_key, "")
+            item = self.raw_spec.get("backtest", {}).get(name, {})
+            raw_value = item.get("raw_value", item.get("value"))
+            if not source:
+                errors.append(
+                    f"{source_key} must be explicit in SPEC.7 "
+                    "(use a concrete value or explicit no-op such as None/none)"
+                )
+            elif not source.startswith("CLI") and not _has_explicit_value(raw_value):
+                errors.append(
+                    f"{source_key} has no explicit current value in SPEC.7 "
+                    "(write rank_pct/zscore/minmax/none for standardize; sigma or None for winsorize_sigma)"
+                )
         return errors
 
     def require_valid(self) -> None:
@@ -202,6 +217,24 @@ def _parse_lags(value: Any) -> tuple[int, ...] | None:
     return values or None
 
 
+def _parse_standardize(value: Any) -> str | None:
+    if value is None:
+        return None
+    s = str(value).strip().strip("`").lower()
+    if s in {"none", "no", "false", "不做", "无", "关闭"}:
+        return "none"
+    if s in {"", "-", "—", "null", "nan", "未设置", "n/a"}:
+        return None
+    return s
+
+
+def _has_explicit_value(value: Any) -> bool:
+    if value is None:
+        return False
+    s = str(value).strip().strip("`").lower()
+    return s not in {"", "-", "—", "null", "nan", "未设置", "n/a"}
+
+
 def _parse_value(value: str) -> Any:
     value = _clean_cell(value)
     if _is_empty(value):
@@ -272,8 +305,15 @@ def parse_spec7_backtest_params(spec_md: str | Path) -> dict[str, dict[str, dict
         source_idx = headers.index("来源") if "来源" in headers else -1
         value = cells[value_idx] if value_idx < len(cells) else ""
         source = cells[source_idx] if source_idx >= 0 and source_idx < len(cells) else ""
+        raw_value = _clean_cell(value)
+        parsed_value = (
+            _parse_standardize(raw_value)
+            if current == "backtest" and name == "standardize"
+            else _parse_value(raw_value)
+        )
         parsed[current][name] = {
-            "value": _parse_value(value),
+            "value": parsed_value,
+            "raw_value": raw_value,
             "source": source or "SPEC.7",
         }
     return parsed
@@ -389,7 +429,14 @@ def build_factor_run_params_from_spec(
     resolved_fuzzy = _parse_bool(_override(bt_sources, "fuzzy_rebalance_start", bv("fuzzy_rebalance_start"), fuzzy_rebalance_start, "CLI:--fuzzy-rebalance-start"))
     winsor_specified = "winsorize_sigma" in bt_raw or winsorize_sigma is not None
     resolved_winsor = _parse_float(_override(bt_sources, "winsorize_sigma", bv("winsorize_sigma"), winsorize_sigma, "CLI:--winsorize-sigma"))
-    resolved_standardize = _override(bt_sources, "standardize", bv("standardize"), standardize, "CLI:--standardize")
+    if standardize is not None:
+        resolved_standardize = _parse_standardize(standardize)
+        bt_sources["standardize"] = "CLI:--standardize"
+    elif "standardize" in bt_raw:
+        _ = bv("standardize")
+        resolved_standardize = _parse_standardize(bt_raw["standardize"].get("raw_value", bt_raw["standardize"].get("value")))
+    else:
+        resolved_standardize = None
     resolved_neutralize = _parse_bool(_override(bt_sources, "neutralize_industry", bv("neutralize_industry"), neutralize_industry, "CLI:--neutralize-industry"))
     resolved_min_listing = _parse_int(_override(bt_sources, "min_listing_days", bv("min_listing_days"), min_listing_days, "CLI:--min-listing-days"))
     resolved_exclude_st = _parse_bool(_override(bt_sources, "exclude_st", bv("exclude_st"), exclude_st, "CLI:--exclude-st"))
@@ -424,7 +471,7 @@ def build_factor_run_params_from_spec(
         end=str(resolved_bt_end) if resolved_bt_end else None,
         fuzzy_rebalance_start=True if resolved_fuzzy is None else bool(resolved_fuzzy),
         winsorize_sigma=resolved_winsor if winsor_specified else 3.0,
-        standardize=str(resolved_standardize or "rank_pct"),
+        standardize=str(resolved_standardize if resolved_standardize is not None else "none"),
         neutralize_industry=bool(resolved_neutralize) if resolved_neutralize is not None else False,
         industry_scheme=_as_str_or_none(industry_scheme_value),
         industry_field=_as_str_or_none(industry_field_value),

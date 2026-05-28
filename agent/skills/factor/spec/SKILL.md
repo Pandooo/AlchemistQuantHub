@@ -392,6 +392,8 @@ SPEC.md 文档结构扁平化, 全部使用整数顶级章节. 触发条件汇�
 **规则**:
 - 不再把 `horizons` 写成主参数；旧报告写 `T+1 → T+11` 时，换算为 `rebalance_period=10, entry_lag=1`
 - `n_groups` / `entry_lag` / `direction` 即使采用默认值，也建议显式列出来源，避免复现口径被默认值悄悄改写
+- `winsorize_sigma` / `standardize` 必须显式写当前值。若因子值已在 `BaseFactor.post_processing` 完成对应处理, backtest 端写 `winsorize_sigma=None` / `standardize=none` 作为显式 no-op, 禁止依赖 runner 默认值。
+- `BaseFactor.post_processing` 定义"因子是什么"; `FactorScoreBacktestParams` 定义"如何评价/排序这个因子"。同一类 winsorize / neutralize / standardize 不得在两个阶段无说明重复执行；若处理域不同 (如全市场定义因子, hs300 池内 rank 分组), 必须在 `SPEC.7.2.1 截面处理阶段声明` 写清楚。
 - 行业中性、ST/停牌/上市天数剔除若被启用，必须同时在 `SPEC.5` 写对应 matrix 依赖或数据缺口
 - `SPEC.7` 只描述参数，不写预期 IC/IR/年化等结果判断；这些进入 `SPEC.8`
 
