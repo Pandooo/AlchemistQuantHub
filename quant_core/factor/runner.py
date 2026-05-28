@@ -511,10 +511,22 @@ class FactorRunner(Runner):
         if universe.pool == "custom":
             return list(universe.members)
         # 标准池: 取 [start, end] 内每日成员的并集 (后续按日做更细粒度)
+        # ★ 优先从 close matrix 提取实际交易日, 避免 freq="B" 包含中国节假日 weekday
+        dates: list[str] = []
         try:
-            dates = pd.date_range(start, end, freq="B").strftime("%Y-%m-%d").tolist()
+            from quant_core.data.adapter.matrix_query import MatrixAdapter
+            close_df = MatrixAdapter().get_matrix(self.close_field, warn_stale=False)
+            dates = sorted(
+                d for d in (str(v)[:10] for v in close_df.index)
+                if d >= start and d <= end
+            )
         except Exception:  # noqa: BLE001
-            dates = [start, end]
+            pass
+        if not dates:
+            try:
+                dates = pd.date_range(start, end, freq="B").strftime("%Y-%m-%d").tolist()
+            except Exception:  # noqa: BLE001
+                dates = [start, end]
         members_by_date = universe.members_for_dates(dates)
         union = sorted({s for syms in members_by_date.values() for s in syms})
         return union or None

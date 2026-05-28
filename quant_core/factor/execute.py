@@ -437,16 +437,25 @@ def _execute_basefactor(
     # 2. 确定 output_dates + execution_dates
     if not full_data:
         raise ValueError(f"factor {factor_cls.__name__} 没有声明 dependencies")
-    # ★ available_dates: resample 后全部日频, 取最长 field index.
+    # ★ available_dates: 取所有非 intraday 字段日期的交集, 避免跨数据源日历不一致
+    #   (如中国节假日 weekday 在某些 matrix 中存在、另一些中不存在 → _build_window_data KeyError).
+    #   CQ resample 后短字段已对齐到 daily_calendar, 交集实质是长字段间的共同日历.
+    all_date_sets: list[set[str]] = []
     longest_idx: list[str] = []
     for field, df_ in full_data.items():
         if field in intraday_1min_fields:
             idx = sorted(set(pd.Timestamp(d).strftime("%Y-%m-%d") for d in df_.index.normalize().unique()))
         else:
-            idx = sorted(set(str(d)[:10] for d in df_.index))
+            idx_set = set(str(d)[:10] for d in df_.index)
+            idx = sorted(idx_set)
+            all_date_sets.append(idx_set)
         if len(idx) > len(longest_idx):
             longest_idx = idx
-    available_dates = longest_idx
+    if all_date_sets:
+        common = set.intersection(*all_date_sets)
+        available_dates = sorted(common)
+    else:
+        available_dates = longest_idx
     if not available_dates:
         raise ValueError("数据源中没有可用交易日")
     output_dates = [
@@ -723,13 +732,25 @@ def _build_window_data(
             else:
                 windows[dependency.field] = df_full.loc[dates]
         except KeyError as e:
-            raise KeyError(
-                f"_build_window_data: 字段 {dependency.field!r} 在 {current_date} 的窗口 "
-                f"[{dates[0]}, {dates[-1]}] 内存在缺失日期: {e}. "
-                f"数据层 mismatch 不在框架容忍范围 (raw_to_matrix 应强制日历对齐). "
-                f"修复路径: 检查 {dependency.field} 的 matrix 是否含非交易日 / 缺交易日, "
-                f"或在 Dependency 上声明 pit_anchor 让 MatrixAdapter 先做 PIT 重采样."
-            ) from e
+            # ★ 防御性回退: 日历交集通常已在 _execute_basefactor 上层保证一致,
+            #   此处兜底处理残留不一致 (如中国节假日), 退化为可用日期子集.
+            df_index_set = set(df_full.index)
+            valid_dates = [d for d in dates if d in df_index_set]
+            if not valid_dates:
+                raise KeyError(
+                    f"_build_window_data: 字段 {dependency.field!r} 在 {current_date} 的窗口 "
+                    f"[{dates[0]}, {dates[-1]}] 内无任何可用日期. "
+                    f"数据层 mismatch — 检查 matrix 日历覆盖范围."
+                ) from e
+            import warnings
+            missing = sorted(set(dates) - df_index_set)
+            warnings.warn(
+                f"_build_window_data: 字段 {dependency.field!r} 在 {current_date} 窗口中 "
+                f"{len(missing)} 个日期不在 matrix 中 (如 {missing[0]}), 已跳过. "
+                f"原因: 中国节假日 / 跨数据源日历不一致.",
+                stacklevel=2,
+            )
+            windows[dependency.field] = df_full.loc[valid_dates]
     # ★ 运行时只读保护: 设 numpy writeable=False, calc 若修改数据立即抛 ValueError
     if _set_readonly:
         for df in windows.values():
