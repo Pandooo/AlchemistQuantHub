@@ -52,7 +52,7 @@ const PHASE_META: Record<string, { label: string; hint: string; icon: React.Reac
   spec:                  { label: 'SPEC',         hint: '规约',          icon: <FileTextOutlined /> },
   align_spec_only:       { label: '对齐(spec)',   hint: 'spec-only 审计', icon: <AimOutlined /> },
   construct:             { label: '构建',          hint: '<*>.py',         icon: <CodeOutlined /> },
-  backtest_factors:      { label: '回测(factor)', hint: 'FactorRunner',   icon: <ExperimentOutlined /> },
+  backtest_factors:      { label: '回测(factor)', hint: 'quant_core.factor', icon: <ExperimentOutlined /> },
   backtest_strategies:   { label: '回测(strategy)', hint: '策略复现 (可选)', icon: <BarChartOutlined /> },
   backtest:              { label: '回测',          hint: 'StrategyRunner', icon: <ExperimentOutlined /> },
   align_full:            { label: '对齐(full)',   hint: '差距审计',       icon: <CheckCircleOutlined /> },

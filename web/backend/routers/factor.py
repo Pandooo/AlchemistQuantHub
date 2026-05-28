@@ -14,7 +14,7 @@ import shlex
 import sys
 import textwrap
 import time
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
@@ -29,8 +29,6 @@ from quant_core.factor import (
     extract_meta,
     sync_meta,
 )
-from quant_core.factor.backtest import build_staggered_backtest, rank_ic_series
-from quant_core.factor.runner import infer_standard_factor_universe, load_target_universe_frame
 
 router = APIRouter(tags=["factor"])
 
@@ -820,10 +818,10 @@ def _standard_cache_dir_for(factor_code: str) -> tuple[Path, dict]:
     name = str(meta.get("name") or factor_code.lower())
     category = str(meta.get("category") or meta.get("style") or "other")
     cache_dir = CACHE_ROOT / category / name
-    if not (cache_dir / "score.parquet").exists():
+    if not ((cache_dir / "score.parquet").exists() or any(cache_dir.glob("*/score.parquet"))):
         candidates = [
             p for p in CACHE_ROOT.glob(f"*/{name}")
-            if (p / "score.parquet").exists()
+            if (p / "score.parquet").exists() or any(p.glob("*/score.parquet"))
         ]
         if candidates:
             cache_dir = candidates[0]
@@ -835,132 +833,54 @@ def _standard_cache_dir_for(factor_code: str) -> tuple[Path, dict]:
     return cache_dir, meta
 
 
-def _price_fields_for_standard(meta: dict) -> tuple[str, str | None]:
-    fields = [
-        str(item.get("field", ""))
-        for item in meta.get("matrix_inputs", [])
-        if isinstance(item, dict)
-    ]
-    close = next((f for f in fields if f.endswith("_close")), "")
-    adj = next((f for f in fields if f.endswith("_adj_factor")), None)
-    if not close:
-        close = "ricequant_cn_eq_stock_quote_1d_close"
-    if adj is None and "ricequant_cn_eq_stock_quote_1d_adj_factor" in fields:
-        adj = "ricequant_cn_eq_stock_quote_1d_adj_factor"
-    return close, adj
+def _score_cache_dir_for_report(cache_dir: Path, factor_code: str) -> Path:
+    if (cache_dir / "score.parquet").exists():
+        return cache_dir
+    candidate = cache_dir / factor_code.upper()
+    if (candidate / "score.parquet").exists():
+        return candidate
+    candidates = sorted(p for p in cache_dir.iterdir() if p.is_dir() and (p / "score.parquet").exists()) if cache_dir.exists() else []
+    if len(candidates) == 1:
+        return candidates[0]
+    raise HTTPException(
+        status_code=404,
+        detail=(
+            f"{factor_code} 缺少唯一的标准 score cache；请先通过 factor_standard pipeline 初始化，"
+            "多 Factor 类包需选择具体 factor_code。"
+        ),
+    )
 
 
-def _load_adjusted_close(meta: dict, score_index, horizon: int):
-    import pandas as pd
-    from quant_core.data.adapter import MatrixAdapter
-
-    close_field, adj_field = _price_fields_for_standard(meta)
-    start = (score_index.min() - timedelta(days=10)).date().isoformat()
-    end = (score_index.max() + timedelta(days=max(45, int(horizon) * 4 + 20))).date().isoformat()
-    adapter = MatrixAdapter(matrix_root=PROJECT_ROOT / ".data" / "matrix")
-    close = adapter.get_matrix(close_field, start=start, end=end, warn_stale=False)
-    if not isinstance(close.index, pd.DatetimeIndex):
-        close.index = pd.to_datetime(close.index)
-    close = close.sort_index()
-    if adj_field:
-        adj = adapter.get_matrix(adj_field, start=start, end=end, warn_stale=False)
-        adj = adj.reindex(index=close.index, columns=close.columns)
-        return close.astype("float64") * adj.astype("float64")
-    return close.astype("float64")
+def _analysis_dir_for_report(cache_dir: Path, horizon: int, groups: int) -> Path:
+    return cache_dir / f"analysis_{int(horizon)}d_{int(groups)}g"
 
 
-def _load_backtest_filters(adj_close):
-    import pandas as pd
-    from quant_core.data.adapter import MatrixAdapter
-
-    adapter = MatrixAdapter(matrix_root=PROJECT_ROOT / ".data" / "matrix")
-    start = adj_close.index.min().date().isoformat()
-    end = adj_close.index.max().date().isoformat()
-    filters: dict[str, pd.DataFrame] = {}
-    optional = {
-        "st": "ricequant_cn_cs_st",
-        "suspended": "ricequant_cn_eq_stock_quote_1d_suspended",
-        "listed_date": "ricequant_cn_cs_basicinfo_listed_date",
-    }
-    for key, field in optional.items():
-        try:
-            if key == "listed_date":
-                df = adapter.get_matrix(field, warn_stale=False)
-            else:
-                df = adapter.get_matrix(field, start=start, end=end, warn_stale=False)
-            if not isinstance(df.index, pd.DatetimeIndex):
-                df.index = pd.to_datetime(df.index)
-            filters[key] = df.sort_index()
-        except FileNotFoundError:
-            continue
-    return filters
-
-
-def _tradeable_mask(adj_close, filters: dict, *, min_listed_days: int = 60):
-    import numpy as np
-    import pandas as pd
-
-    mask = adj_close.notna()
-    st = filters.get("st")
-    if st is not None and not st.empty:
-        st_flag = st.reindex(index=adj_close.index, columns=adj_close.columns).fillna(0.0).astype("float64")
-        mask &= ~st_flag.ne(0.0)
-    suspended = filters.get("suspended")
-    if suspended is not None and not suspended.empty:
-        suspended_flag = suspended.reindex(index=adj_close.index, columns=adj_close.columns).fillna(0.0).astype("float64")
-        mask &= ~suspended_flag.ne(0.0)
-    listed = filters.get("listed_date")
-    if listed is not None and not listed.empty:
-        listed_row = listed.iloc[-1].reindex(adj_close.columns)
-        listed_dates = pd.to_datetime(listed_row, errors="coerce").to_numpy(dtype="datetime64[D]")
-        date_values = adj_close.index.to_numpy(dtype="datetime64[D]")
-        days = (date_values[:, None] - listed_dates[None, :]).astype("timedelta64[D]").astype("float64")
-        listed_ok = np.isnat(listed_dates)[None, :] | (days >= float(min_listed_days))
-        mask &= pd.DataFrame(listed_ok, index=adj_close.index, columns=adj_close.columns)
-    return mask.fillna(False)
-
-
-def _load_factor_target_universe(factor_code: str, score):
+def _read_json_file(path: Path, default):
+    if not path.exists():
+        return default
     try:
-        context = infer_standard_factor_universe(factor_code, project_root=PROJECT_ROOT)
-    except Exception as exc:  # noqa: BLE001
-        return None, None, [f"目标 universe 推断失败: {exc}"]
-    if context is None:
-        return None, None, []
-    try:
-        frame = load_target_universe_frame(
-            context,
-            score.index,
-            project_root=PROJECT_ROOT,
-            columns=score.columns,
-        )
-    except FileNotFoundError:
-        return context, None, [f"目标 universe matrix 缺失: {context.matrix_name}"]
-    except Exception as exc:  # noqa: BLE001
-        return context, None, [f"目标 universe 加载失败 ({context.matrix_name}): {exc}"]
-    return context, frame, [
-        f"识别目标 universe={context.pool} ({context.matrix_name})，覆盖率主线按目标 universe 计算"
-    ]
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return default
 
 
 def _group_display_name(col) -> str:
+    text = str(col)
+    if text.upper().startswith("G"):
+        return text.upper()
     try:
         return f"G{int(col) + 1}"
     except Exception:  # noqa: BLE001
         return str(col)
 
 
-def _nav_frame_from_returns(returns):
-    import pandas as pd
-
-    nav = pd.DataFrame(index=returns.index)
-    nav["long_nav"] = (1.0 + returns["long"].fillna(0.0)).cumprod()
-    nav["benchmark_nav"] = (1.0 + returns["benchmark"].fillna(0.0)).cumprod()
-    nav["excess_nav"] = (1.0 + returns["excess"].fillna(0.0)).cumprod()
-    nav["long_short_nav"] = (1.0 + returns["long_short"].fillna(0.0)).cumprod()
-    nav["long_drawdown"] = nav["long_nav"] / nav["long_nav"].cummax() - 1.0
-    nav["excess_drawdown"] = nav["excess_nav"] / nav["excess_nav"].cummax() - 1.0
-    return nav
+def _backtest_report_missing_detail(factor_code: str, out_dir: Path) -> str:
+    return (
+        f"{factor_code} 缺少标准回测产物: {out_dir.relative_to(PROJECT_ROOT)}。"
+        "Web 不在请求线程内实时计算因子/回测；请点击因子详情页 Run，"
+        "或运行 `python -m data.pipeline.sources.factor_standard.cli backtest "
+        f"{factor_code} --horizon <N> --groups <G>` 生成。"
+    )
 
 
 @router.get("/detail/{factor_code}/backtest-report")
@@ -971,85 +891,57 @@ async def factor_backtest_report(
     start: str | None = None,
     end: str | None = None,
 ):
-    """Return standard factor report data from .data/cache + daily matrix.
-
-    这是标准化因子测试页接口: 事实源只允许 standard cache 与 matrix。
-    research rounds 下的图表只作为布局参考, 不作为页面数据源。
-    """
+    """Return standard factor report data from factor_standard artifacts only."""
     if horizon not in {5, 10, 20, 60}:
         raise HTTPException(status_code=400, detail="horizon 仅支持 5/10/20/60")
     if groups not in {10, 20}:
         raise HTTPException(status_code=400, detail="groups 仅支持 10/20")
 
-    cache_dir, meta = _standard_cache_dir_for(factor_code)
-    score = _read_frame(cache_dir / "score.parquet")
-    if score is None or score.empty:
-        raise HTTPException(status_code=404, detail=f"{factor_code} 标准缓存 score.parquet 为空")
-
-    valid_rows = int(score.notna().any(axis=1).sum())
-    if valid_rows == 0:
+    root_cache_dir, meta = _standard_cache_dir_for(factor_code)
+    cache_dir = _score_cache_dir_for_report(root_cache_dir, factor_code)
+    out_dir = _analysis_dir_for_report(cache_dir, horizon, groups)
+    if not out_dir.exists():
         raise HTTPException(
             status_code=404,
-            detail=(
-                f"{factor_code} 的 score.parquet 存在但全为 NaN "
-                f"({score.shape[0]} 行 × {score.shape[1]} 列均无有效值)，"
-                f"请检查上游 matrix 数据是否完整，或重新运行因子初始化"
-            ),
+            detail=_backtest_report_missing_detail(factor_code, out_dir),
         )
 
-    warnings: list[str] = []
-    adj_close = _load_adjusted_close(meta, score.index, horizon)
-    filters = _load_backtest_filters(adj_close)
-    tradeable = _tradeable_mask(adj_close, filters)
-    universe_context, target_universe, universe_warnings = _load_factor_target_universe(factor_code, score)
-    warnings.extend(universe_warnings)
-    try:
-        backtest = build_staggered_backtest(
-            score,
-            adj_close,
-            horizon=horizon,
-            groups=groups,
-            tradeable=tradeable,
-            target_universe=target_universe,
+    required = ["long_nav.parquet", "group_nav.parquet", "ic_series.parquet", "coverage.parquet"]
+    missing = [name for name in required if not (out_dir / name).exists()]
+    if missing:
+        raise HTTPException(
+            status_code=404,
+            detail=f"{factor_code} 标准回测产物不完整: {missing}; 请重新派发 factor_standard run。",
         )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    returns = backtest.returns
-    group_returns = backtest.group_returns
-    coverage_df = backtest.coverage
-    warnings.extend(backtest.warnings)
-    ic_df = rank_ic_series(
-        score,
-        adj_close,
-        horizon=horizon,
-        tradeable=tradeable,
-        target_universe=target_universe,
-    )
 
-    returns = _slice_frame(returns, start, end)
-    group_returns = _slice_frame(group_returns, start, end)
-    ic_df = _slice_frame(ic_df, start, end)
-    coverage_df = _slice_frame(coverage_df, start, end)
-    if returns is None or returns.empty:
-        raise HTTPException(status_code=404, detail="所选区间无日频回测序列")
-    if group_returns is None:
-        group_returns = returns.iloc[:, :0]
+    long_df = _slice_frame(_read_frame(out_dir / "long_nav.parquet"), start, end)
+    drawdown_df = _slice_frame(_read_frame(out_dir / "drawdown.parquet"), start, end)
+    group_navs = _slice_frame(_read_frame(out_dir / "group_nav.parquet"), start, end)
+    group_summary = _read_frame(out_dir / "group_summary.parquet")
+    ic_df = _slice_frame(_read_frame(out_dir / "ic_series.parquet"), start, end)
+    cumulative_ic = _slice_frame(_read_frame(out_dir / "cumulative_ic.parquet"), start, end)
+    coverage_df = _slice_frame(_read_frame(out_dir / "coverage.parquet"), start, end)
+    warnings = _read_json_file(out_dir / "warnings.json", [])
+    summary_json = _read_json_file(out_dir / "summary.json", {})
+    params = _read_json_file(out_dir / "params.json", {})
 
-    long_df = _nav_frame_from_returns(returns)
-    group_navs = (1.0 + group_returns.fillna(0.0)).cumprod()
+    if long_df is None or long_df.empty:
+        raise HTTPException(status_code=404, detail="所选区间无标准回测净值序列")
 
-    long_series = []
     long_series = _series_from_frame(
         long_df,
-        ["long_nav", "benchmark_nav", "excess_nav"],
+        ["long_nav", "benchmark_nav", "long_relative_nav"],
         {
             "long_nav": "多头净值",
             "benchmark_nav": "基准净值",
-            "excess_nav": "相对基准净值",
+            "long_relative_nav": "相对基准净值",
         },
     )
-    for col, name in [("long_drawdown", "多头回撤"), ("excess_drawdown", "相对基准回撤")]:
-        s = _series_from_frame(long_df, [col], {col: name})
+    for col, name in [
+        ("long_drawdown", "多头回撤"),
+        ("long_relative_drawdown", "相对基准回撤"),
+    ]:
+        s = _series_from_frame(drawdown_df, [col], {col: name})
         for item in s:
             item["yAxis"] = 1
             item["type"] = "area"
@@ -1058,29 +950,39 @@ async def factor_backtest_report(
     group_cols = list(group_navs.columns) if group_navs is not None else []
     group_series = _series_from_frame(group_navs, group_cols, {c: _group_display_name(c) for c in group_cols})
     group_bar = []
-    if group_returns is not None and not group_returns.empty:
-        for col in group_returns.columns:
+    if group_summary is not None and not group_summary.empty and {"group", "cumulative_return"}.issubset(group_summary.columns):
+        for _, row in group_summary.iterrows():
+            group_bar.append({
+                "name": str(row.get("group")),
+                "value": _finite(row.get("cumulative_return")),
+            })
+    elif group_navs is not None and not group_navs.empty:
+        for col in group_navs.columns:
             group_bar.append({
                 "name": _group_display_name(col),
-                "value": _finite(group_navs[col].iloc[-1] - 1.0) if col in group_navs.columns and not group_navs.empty else None,
+                "value": _finite(group_navs[col].iloc[-1] - 1.0),
             })
 
     ic_series = []
     if ic_df is not None and not ic_df.empty:
-        ic_col = ic_df.columns[0]
+        ic_col = f"ic_{int(horizon)}d" if f"ic_{int(horizon)}d" in ic_df.columns else ic_df.columns[0]
         ic_series = _series_from_frame(ic_df, [ic_col], {ic_col: f"IC({horizon}d)"})
-        csum = ic_df[ic_col].fillna(0).cumsum().to_frame("cum_ic")
-        csum.index = ic_df.index
-        cum = _series_from_frame(csum, ["cum_ic"], {"cum_ic": "累计IC"})
+        cum_col = (
+            f"cum_ic_{int(horizon)}d"
+            if cumulative_ic is not None and f"cum_ic_{int(horizon)}d" in cumulative_ic.columns
+            else (cumulative_ic.columns[0] if cumulative_ic is not None and len(cumulative_ic.columns) else None)
+        )
+        cum = _series_from_frame(cumulative_ic, [cum_col], {cum_col: "累计IC"}) if cum_col is not None else []
         for item in cum:
             item["yAxis"] = 1
         ic_series.extend(cum)
 
     coverage_series = []
     if coverage_df is not None:
-        if universe_context is not None and "market_coverage" in coverage_df.columns:
+        target_universe = summary_json.get("target_universe")
+        if target_universe and "market_coverage" in coverage_df.columns:
             coverage_names = {
-                "target_coverage": f"目标 universe 覆盖率 ({universe_context.pool})",
+                "target_coverage": f"目标 universe 覆盖率 ({target_universe})",
                 "market_coverage": "全市场可交易覆盖率",
             }
         else:
@@ -1096,25 +998,36 @@ async def factor_backtest_report(
             date_min = d0 if date_min is None else min(date_min, d0)
             date_max = d1 if date_max is None else max(date_max, d1)
 
+    available_pairs = []
+    for path in sorted(cache_dir.glob("analysis_*d_*g")):
+        m = re.match(r"analysis_(\d+)d_(\d+)g$", path.name)
+        if m:
+            available_pairs.append((int(m.group(1)), int(m.group(2))))
+    available_horizons = sorted({h for h, _ in available_pairs}) or [horizon]
+    available_groups = sorted({g for _, g in available_pairs}, reverse=True) or [groups]
+    warnings = list(warnings or [])
+    warnings.append("Web 仅读取 factor_standard 标准产物；因子值计算与 score 回测由 quant_core.factor pipeline 调度完成。")
+
     return {
         "factor_code": str(meta.get("factor_code") or factor_code).upper(),
         "factor_name": meta.get("factor_name") or meta.get("name") or factor_code,
         "round": "standard_cache",
-        "result_path": str(cache_dir.relative_to(PROJECT_ROOT)),
+        "result_path": str(out_dir.relative_to(PROJECT_ROOT)),
         "horizon": horizon,
         "groups": groups,
-        "available_horizons": [5, 10, 20, 60],
-        "available_groups": [10, 20],
+        "available_horizons": available_horizons,
+        "available_groups": available_groups,
         "date_range": {"start": date_min, "end": date_max},
         "warnings": warnings,
         "coverage_meta": {
-            "target_universe": universe_context.pool if universe_context is not None else None,
-            "target_universe_matrix": universe_context.matrix_name if universe_context is not None else None,
-            "source_factor_codes": list(universe_context.source_factor_codes) if universe_context is not None else [],
-            "inferred_from": universe_context.inferred_from if universe_context is not None else "",
+            "target_universe": summary_json.get("target_universe"),
+            "target_universe_matrix": summary_json.get("target_universe_matrix"),
+            "source_factor_codes": [],
+            "inferred_from": "",
             "primary": "target_coverage",
             "diagnostic": "market_coverage" if coverage_df is not None and "market_coverage" in coverage_df.columns else None,
         },
+        "params": params,
         "charts": {
             "long_excess_drawdown": {"series": long_series},
             "group_nav": {"series": group_series},
