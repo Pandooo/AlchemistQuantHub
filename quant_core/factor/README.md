@@ -24,7 +24,7 @@ P1 (LLM 不直接做计算) + P3 (cache 子目录式 + parquet) + P5 (research /
 | `low_frequency_backtest.py` | **低频 T+1 标准评价** (多头/基准/超额/多空净值与回撤) | `compute_low_frequency_backtest` |
 | `staggered_backtest.py` | **日频 score + N 日调仓评价** (N 个起点子净值等权合成、RankIC、覆盖率) | `build_staggered_backtest` / `rank_ic_series` / `coverage_frame` |
 | `leakage_audit.py` | **前视/时序审计** (score + forward_returns 产物检查) | `audit_factor_artifacts` / `audit_factor_timing` |
-| `factor_class_registry.py` | **因子类发现/加载注册表** (扫盘 factor.py → BaseFactor class) | `FactorClassRegistry` / `FactorRegistry`(兼容别名) / `FactorEntry` / `load_factor_class` / `load_factor_classes` / `load_factor_module` |
+| `factor_class_registry.py` | **因子类发现/加载注册表** (扫盘 factor.py → BaseFactor class) | `FactorClassRegistry` / `FactorEntry` / `load_factor_class` / `load_factor_classes` / `load_factor_module` |
 | `validators.py` | 合规校验 (AST 安全 + 元信息 + 签名) | `validate_factor` |
 | `templates.py` | 新建因子骨架单一源 (单 / 多因子模式) | `DEFAULT_TEMPLATE` / `MULTI_FACTOR_*` / `render_default_template` / `render_multi_factor_template` |
 | `dependency_graph.py` | 泛化依赖图 + 循环检测原语 | `FactorDependencyGraph` / `CacheRef` / `FactorDAGError` |

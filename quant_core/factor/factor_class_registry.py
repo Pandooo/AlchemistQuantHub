@@ -548,8 +548,3 @@ def _version_sort_key(version: str) -> tuple[int, int, int, str]:
     nums = [int(n) for n in re.findall(r"\d+", str(version))]
     nums = (nums + [0, 0, 0])[:3]
     return (-nums[0], -nums[1], -nums[2], str(version))
-
-
-# Backward-compatible public alias. 新代码优先使用 FactorClassRegistry,
-# 旧调用方的 `from quant_core.factor import FactorRegistry` 保持可用。
-FactorRegistry = FactorClassRegistry

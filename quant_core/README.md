@@ -131,7 +131,7 @@ from quant_core.factor import (
     LowFrequencyBacktestResult, benchmark_returns_from_valid_scores, compute_low_frequency_backtest,
     LeakageFinding, LeakageAuditReport, audit_factor_timing, audit_factor_artifacts,
     # 因子类发现 / 加载
-    FactorClassRegistry, FactorRegistry, FactorEntry,
+    FactorClassRegistry, FactorEntry,
     load_factor_class, load_factor_classes, load_factor_module,
     normalize_standard_dependency_spec, register_factor_to_pipeline, rebuild_pipeline_registry,
     # 校验 + 模板

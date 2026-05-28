@@ -105,7 +105,7 @@ matrix_derived 因子基于 matrix 字段公式衍生, 是因子库的基础设�
 
 ## FactorClassRegistry (因子类注册表)
 
-`quant_core.factor.factor_class_registry.FactorClassRegistry` 是因子体系的动态类索引中枢。`FactorRegistry` 保留为兼容别名。
+`quant_core.factor.factor_class_registry.FactorClassRegistry` 是因子体系的动态类索引中枢。
 
 **注册什么**: BaseFactor 子类 — 通过扫盘 `factor/standard/` 和 `factor/research/` 两条路径, 动态 import factor.py, 为每个 Factor 类生成一个 FactorEntry (含 factor_code / category / origin / factor_cls 等)。
 

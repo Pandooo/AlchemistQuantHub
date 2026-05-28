@@ -3,7 +3,7 @@
 公开接口:
 - 因子定义: BaseFactor (类属性元信息 + Dependency + Mask + FieldMeta + calc(data, *, data_meta=None))
 - 执行: execute_factor (底层求值, 逐日回放; 自动在 calc 前注入 Mask), FactorRunner / FactorScoreResult (score 计算器)
-- 因子类发现: FactorClassRegistry, FactorRegistry(兼容别名), FactorEntry, load_factor_class, load_factor_classes (多因子), load_factor_module
+- 因子类发现: FactorClassRegistry, FactorEntry, load_factor_class, load_factor_classes (多因子), load_factor_module
 - 校验 + 模板: validate_factor, DEFAULT_TEMPLATE, render_default_template, MULTI_FACTOR_*
 """
 
@@ -24,7 +24,6 @@ from quant_core.factor.base import (
 from quant_core.factor.factor_class_registry import (
     FactorEntry,
     FactorClassRegistry,
-    FactorRegistry,
     load_factor_class,
     load_factor_classes,
     load_factor_module,
@@ -123,7 +122,6 @@ __all__ = [
     "audit_factor_artifacts",
     # 注册器
     "FactorClassRegistry",
-    "FactorRegistry",
     "FactorEntry",
     "load_factor_class",
     "load_factor_classes",
