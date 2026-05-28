@@ -81,10 +81,13 @@ def test_run_score_backtest_writes_standard_outputs(tmp_path: Path) -> None:
     assert "annualized_return" in output.group_summary.columns
 
     expected_charts = {
+        "long_excess_drawdown.png",
         "long_nav.png",
         "short_nav.png",
         "long_short_nav.png",
         "long_benchmark_excess_nav.png",
+        "group_nav_bar.png",
+        "coverage.png",
         "cumulative_ic.png",
         "groups_nav.png",
         "groups_cum.png",

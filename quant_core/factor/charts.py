@@ -1,26 +1,38 @@
 """Charts for standardized factor score backtest outputs.
 
 This module consumes the parquet/json files written by
-``quant_core.factor.backtest.run_score_backtest`` and renders png charts under
+``quant_core.factor.backtest.run_score_backtest`` and renders PNG charts under
 ``<backtest_dir>/charts``.  It intentionally has no dependency on agent skill
 scripts, so score backtest rendering can be reused by CLI, skill, and future Web
 jobs through the same core entry.
 """
 
+# ruff: noqa: E402,I001
 from __future__ import annotations
 
 import json
+import shutil
+import warnings
 from pathlib import Path
 from typing import Any
 
 import matplotlib
 
 matplotlib.use("Agg")
+import matplotlib.cm as cm
 import matplotlib.font_manager as fm
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
 import numpy as np
 import pandas as pd
+
+
+BLUE = "#1f77b4"
+RED = "#e31a1c"
+GRAY = "#6f6f6f"
+LIGHT_GRID = "#d9d9d9"
+GREEN = "#2ca25f"
+PURPLE = "#7b3294"
 
 
 def render_score_backtest_charts(
@@ -38,144 +50,183 @@ def render_score_backtest_charts(
         Mapping from chart key to png path. Missing source data is skipped.
     """
 
-    _setup_font()
+    _setup_plot_style()
     root = Path(backtest_dir)
     out_dir = Path(charts_dir) if charts_dir is not None else root / "charts"
     out_dir.mkdir(parents=True, exist_ok=True)
     out: dict[str, Path] = {}
 
+    params = _read_json(root / "params.json")
+    title_prefix = _title_prefix(root, params)
+    horizon = _int_or_none(params.get("rebalance_period"))
+    n_groups = _int_or_none(params.get("n_groups"))
+
     long_nav = _read_frame(root / "long_nav.parquet")
-    if long_nav is not None and len(long_nav) >= 2:
-        path = out_dir / "long_nav.png"
-        _plot_long_nav(long_nav, path)
-        out["long_nav"] = path
+    drawdown = _read_frame(root / "drawdown.parquet")
+    if long_nav is not None and len(long_nav.dropna(how="all")) >= 2:
+        path = out_dir / "long_excess_drawdown.png"
+        _plot_long_excess_drawdown(
+            long_nav,
+            drawdown,
+            path,
+            title=_nav_title(title_prefix, horizon, n_groups),
+        )
+        out["long_excess_drawdown"] = path
+        _copy_chart(path, out_dir / "long_nav.png", out, "long_nav")
+        _copy_chart(path, out_dir / "long_benchmark_excess_nav.png", out, "long_benchmark_excess_nav")
 
         if "short_nav" in long_nav:
             path = out_dir / "short_nav.png"
-            _plot_series(long_nav[["short_nav"]], path, title="空头净值", ylabel="净值")
+            _plot_nav_lines(
+                long_nav[["short_nav"]].dropna(how="all"),
+                path,
+                title=f"{title_prefix} Short NAV",
+                ylabel="NAV",
+                colors=[PURPLE],
+            )
             out["short_nav"] = path
-
-        cols = [c for c in ("long_nav", "benchmark_nav", "long_relative_nav") if c in long_nav.columns]
-        if cols:
-            path = out_dir / "long_benchmark_excess_nav.png"
-            _plot_series(long_nav[cols], path, title="多头 / 基准 / 相对净值", ylabel="净值")
-            out["long_benchmark_excess_nav"] = path
 
         if "long_short_nav" in long_nav:
             path = out_dir / "long_short_nav.png"
             cols = [c for c in ("long_nav", "short_nav", "long_short_nav") if c in long_nav.columns]
-            _plot_series(
+            _plot_long_short_nav(
                 long_nav[cols].dropna(how="all"),
                 path,
-                title="多头 / 空头 / 多空净值",
-                ylabel="净值",
+                title=f"{title_prefix} Long / Short / Long-Short NAV",
             )
             out["long_short_nav"] = path
 
         path = out_dir / "annual_heatmap.png"
-        if _plot_monthly_heatmap(long_nav.get("long_nav", pd.Series(dtype=float)), path):
+        if _plot_monthly_heatmap(long_nav.get("long_nav", pd.Series(dtype=float)), path, title_prefix):
             out["annual_heatmap"] = path
 
     group_nav = _read_frame(root / "group_nav.parquet")
-    if group_nav is not None and len(group_nav) >= 2:
-        path = out_dir / "groups_nav.png"
-        _plot_group_nav(group_nav, path)
-        out["groups_nav"] = path
-
-        path = out_dir / "group_return_bar.png"
-        _plot_group_return_bar(group_nav, path, title="分组累计收益")
-        out["group_return_bar"] = path
-
-        path = out_dir / "groups_cum.png"
-        _plot_group_return_bar(group_nav, path, title="分组累计收益")
-        out["groups_cum"] = path
+    if group_nav is not None and len(group_nav.dropna(how="all")) >= 2:
+        group_nav = _as_group_frame(group_nav)
+        path = out_dir / "group_nav_bar.png"
+        _plot_group_nav_bar(group_nav, path, title_prefix)
+        out["group_nav_bar"] = path
+        _copy_chart(path, out_dir / "groups_nav.png", out, "groups_nav")
+        _copy_chart(path, out_dir / "groups_cum.png", out, "groups_cum")
+        _copy_chart(path, out_dir / "group_return_bar.png", out, "group_return_bar")
 
     start_offset = _read_frame(root / "start_offset_long_nav.parquet")
-    if start_offset is not None and len(start_offset) >= 2:
+    if start_offset is not None and len(start_offset.dropna(how="all")) >= 2:
         cols = [c for c in start_offset.columns if str(c).endswith("_long_nav")]
         if cols:
             path = out_dir / "start_offset_long_nav.png"
-            _plot_series(start_offset[cols], path, title="不同调仓起点多头净值", ylabel="净值")
+            _plot_nav_lines(
+                start_offset[cols],
+                path,
+                title=f"{title_prefix} Staggered Start NAV",
+                ylabel="NAV",
+                colors=_line_palette(len(cols), cmap_name="viridis"),
+            )
             out["start_offset_long_nav"] = path
 
+    ic_series = _read_frame(root / "ic_series.parquet")
     cumulative_ic = _read_frame(root / "cumulative_ic.parquet")
-    if cumulative_ic is not None and len(cumulative_ic) >= 2:
+    if ic_series is not None and len(ic_series.dropna(how="all")) >= 2:
+        path = out_dir / "ic_cum_ic.png"
+        _plot_ic_cumulative_ic(
+            ic_series,
+            cumulative_ic,
+            path,
+            title=f"{title_prefix} IC and Cumulative IC",
+            horizon=horizon,
+        )
+        out["ic_cum_ic"] = path
+        _copy_chart(path, out_dir / "cumulative_ic.png", out, "cumulative_ic")
+    elif cumulative_ic is not None and len(cumulative_ic) >= 2:
         path = out_dir / "cumulative_ic.png"
-        _plot_series(cumulative_ic, path, title="累计 IC", ylabel="累计 IC", hline=0.0)
+        _plot_nav_lines(
+            cumulative_ic,
+            path,
+            title=f"{title_prefix} Cumulative IC",
+            ylabel="Cum IC",
+            colors=[RED, GRAY, BLUE],
+            hline=0.0,
+        )
         out["cumulative_ic"] = path
 
     coverage = _read_frame(root / "coverage.parquet")
-    if coverage is not None and len(coverage) >= 2:
-        path = out_dir / "coverage_series.png"
-        _plot_series(coverage, path, title="因子覆盖率", ylabel="覆盖率", ylim=(0.0, 1.05))
-        out["coverage_series"] = path
-
-    drawdown = _read_frame(root / "drawdown.parquet")
-    if drawdown is not None and len(drawdown) >= 2:
-        path = out_dir / "drawdown.png"
-        _plot_series(drawdown, path, title="回撤", ylabel="回撤", hline=0.0)
-        out["drawdown"] = path
+    if coverage is not None and len(coverage.dropna(how="all")) >= 2:
+        path = out_dir / "coverage.png"
+        _plot_coverage(coverage, path, title=f"{title_prefix} Factor Coverage")
+        out["coverage"] = path
+        _copy_chart(path, out_dir / "coverage_series.png", out, "coverage_series")
 
     summary_by_year = _read_frame(root / "summary_by_year.parquet")
     if summary_by_year is not None and not summary_by_year.empty:
         path = out_dir / "summary_by_year.png"
-        _plot_year_summary(summary_by_year, path)
+        _plot_year_summary(summary_by_year, path, title=f"{title_prefix} Yearly Summary")
         out["summary_by_year"] = path
-
-        path = out_dir / "annual_table_actual.png"
-        _plot_year_summary(summary_by_year, path)
-        out["annual_table_actual"] = path
+        _copy_chart(path, out_dir / "annual_table_actual.png", out, "annual_table_actual")
 
         path = out_dir / "annual_table_diff.png"
-        if _plot_year_relative(summary_by_year, path):
+        if _plot_year_relative(summary_by_year, path, title=f"{title_prefix} Yearly Relative Metrics"):
             out["annual_table_diff"] = path
 
     barra = _read_frame(root / "barra_correlation.parquet")
     if barra is not None and not barra.dropna(how="all").empty:
         path = out_dir / "barra_correlation.png"
-        _plot_mean_barra(barra, path)
+        _plot_mean_bar(barra, path, title=f"{title_prefix} Barra Correlation")
         out["barra_correlation"] = path
 
     autocorr = _read_frame(root / "autocorrelation.parquet")
     if autocorr is not None and not autocorr.dropna(how="all").empty:
         path = out_dir / "autocorrelation.png"
-        _plot_mean_barra(autocorr, path, title="因子自相关")
+        _plot_mean_bar(autocorr, path, title=f"{title_prefix} Factor Autocorrelation")
         out["autocorrelation"] = path
 
     score = _read_frame(root / "score.parquet")
     if score is not None and not score.dropna(how="all").empty:
         path = out_dir / "factor_distribution.png"
-        _plot_factor_distribution(score, path)
+        _plot_factor_distribution(score, path, title=f"{title_prefix} Score Distribution")
         out["factor_distribution"] = path
 
-    params = _read_json(root / "params.json")
-    if coverage is not None and not coverage.empty:
         path = out_dir / "funnel.png"
-        _plot_funnel(coverage, score, params, path)
-        out["funnel"] = path
+        if _plot_funnel(score, coverage, n_groups, path, title=f"{title_prefix} Selection Funnel"):
+            out["funnel"] = path
 
     return out
 
 
-def _setup_font() -> None:
+def _setup_plot_style() -> None:
     names = {font.name for font in fm.fontManager.ttflist}
-    for name in ("Heiti SC", "PingFang SC", "STHeiti", "SimHei", "WenQuanYi Micro Hei"):
+    for name in ("Arial Unicode MS", "PingFang SC", "Heiti SC", "STHeiti", "SimHei", "WenQuanYi Micro Hei"):
         if name in names:
             plt.rcParams["font.family"] = name
             break
-    plt.rcParams["axes.unicode_minus"] = False
+    plt.rcParams.update(
+        {
+            "axes.unicode_minus": False,
+            "axes.titlesize": 15,
+            "axes.labelsize": 11,
+            "legend.fontsize": 10,
+            "xtick.labelsize": 10,
+            "ytick.labelsize": 10,
+            "figure.facecolor": "white",
+            "axes.facecolor": "white",
+            "savefig.facecolor": "white",
+        }
+    )
 
 
 def _read_frame(path: Path) -> pd.DataFrame | None:
     if not path.exists():
         return None
     frame = pd.read_parquet(path)
+    if "date" in frame.columns and not isinstance(frame.index, pd.DatetimeIndex):
+        frame = frame.set_index("date")
     if not isinstance(frame.index, pd.DatetimeIndex):
         try:
-            frame.index = pd.to_datetime(frame.index)
+            frame.index = pd.to_datetime(frame.index, format="mixed")
         except Exception:
             pass
-    return frame.sort_index()
+    if isinstance(frame.index, pd.DatetimeIndex):
+        return frame.sort_index()
+    return frame
 
 
 def _read_json(path: Path) -> dict[str, Any]:
@@ -187,111 +238,316 @@ def _read_json(path: Path) -> dict[str, Any]:
         return {}
 
 
-def _mean_col(frame: pd.DataFrame, name: str) -> float:
-    if name in frame:
-        return float(frame[name].dropna().mean())
-    if frame.shape[1]:
-        return float(frame.iloc[:, 0].dropna().mean())
-    return float("nan")
+def _copy_chart(src: Path, dst: Path, out: dict[str, Path], key: str) -> None:
+    if src == dst:
+        out[key] = src
+        return
+    shutil.copyfile(src, dst)
+    out[key] = dst
 
 
-def _plot_series(
+def _title_prefix(root: Path, params: dict[str, Any]) -> str:
+    raw = (
+        params.get("factor_code")
+        or params.get("factor_name")
+        or params.get("name")
+        or root.name
+        or "Factor"
+    )
+    text = str(raw).replace("-", "_").replace(" ", "_")
+    return text.upper() if text and text.lower() == text else text
+
+
+def _nav_title(title_prefix: str, horizon: int | None, n_groups: int | None) -> str:
+    suffix: list[str] = []
+    if horizon:
+        suffix.append(f"{horizon}d")
+    if n_groups:
+        suffix.append(f"{n_groups} groups")
+    tail = f" ({', '.join(suffix)})" if suffix else ""
+    return f"{title_prefix} Long / Benchmark / Excess NAV{tail}"
+
+
+def _int_or_none(value: Any) -> int | None:
+    try:
+        if value in (None, ""):
+            return None
+        return int(value)
+    except Exception:
+        return None
+
+
+def _as_group_frame(frame: pd.DataFrame) -> pd.DataFrame:
+    out = frame.copy()
+    out.columns = [f"G{i + 1}" for i in range(len(out.columns))]
+    return out
+
+
+def _line_palette(n: int, *, cmap_name: str = "tab10") -> list[Any]:
+    cmap = plt.get_cmap(cmap_name)
+    if n <= 1:
+        return [cmap(0.5)]
+    return [cmap(x) for x in np.linspace(0.05, 0.95, n)]
+
+
+def _group_colors(n: int) -> list[Any]:
+    return [cm.RdYlGn(p) for p in np.linspace(0.05, 0.95, max(n, 1))]
+
+
+def _style_axis(ax: plt.Axes, *, percent_y: bool = False) -> None:
+    ax.grid(True, color=LIGHT_GRID, linewidth=0.8, alpha=0.55)
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+    ax.tick_params(axis="both", length=4, width=0.8)
+    if percent_y:
+        ax.yaxis.set_major_formatter(mticker.PercentFormatter(1.0, decimals=1))
+
+
+def _safe_tight_layout(fig: plt.Figure) -> None:
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "ignore",
+            message="This figure includes Axes that are not compatible with tight_layout.*",
+            category=UserWarning,
+        )
+        fig.tight_layout()
+
+
+def _plot_long_excess_drawdown(
+    nav: pd.DataFrame,
+    drawdown: pd.DataFrame | None,
+    path: Path,
+    *,
+    title: str,
+) -> None:
+    nav = nav.dropna(how="all").astype(float)
+    dd = _drawdown_source(nav, drawdown)
+    fig, (ax_nav, ax_dd) = plt.subplots(
+        2,
+        1,
+        figsize=(18, 9.5),
+        sharex=True,
+        gridspec_kw={"height_ratios": [3.15, 1.0], "hspace": 0.08},
+    )
+    series_spec = [
+        ("long_nav", "Long NAV", BLUE, 1.45),
+        ("benchmark_nav", "Benchmark NAV", GRAY, 1.25),
+        (_first_existing(nav, ("long_excess_nav", "long_relative_nav")), "Excess NAV", RED, 1.35),
+    ]
+    for col, label, color, width in series_spec:
+        if col and col in nav:
+            s = nav[col].dropna()
+            if len(s):
+                ax_nav.plot(s.index, s.values, color=color, linewidth=width, label=label)
+    ax_nav.set_title(title, pad=10)
+    ax_nav.set_ylabel("NAV")
+    ax_nav.legend(loc="upper left", frameon=False, ncol=3)
+    _style_axis(ax_nav)
+
+    dd_specs = [
+        (_first_existing(dd, ("long_drawdown", "long_nav")), "Long DD", BLUE),
+        (_first_existing(dd, ("long_relative_drawdown", "long_excess_drawdown", "long_relative_nav", "long_excess_nav")), "Excess DD", RED),
+    ]
+    min_dd = 0.0
+    for col, label, color in dd_specs:
+        if col and col in dd:
+            s = dd[col].dropna().astype(float)
+            if len(s):
+                min_dd = min(min_dd, float(s.min()))
+                ax_dd.fill_between(s.index, s.to_numpy(), 0.0, color=color, alpha=0.17, label=label)
+                ax_dd.plot(s.index, s.values, color=color, linewidth=0.9)
+    ax_dd.axhline(0.0, color="#9a9a9a", linewidth=0.8)
+    ax_dd.set_ylabel("Drawdown")
+    ax_dd.set_ylim(min(min_dd * 1.12, -0.02), 0.02)
+    ax_dd.legend(loc="lower left", frameon=False, ncol=2)
+    _style_axis(ax_dd, percent_y=True)
+
+    fig.autofmt_xdate()
+    _safe_tight_layout(fig)
+    fig.savefig(path, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+
+
+def _drawdown_source(nav: pd.DataFrame, drawdown: pd.DataFrame | None) -> pd.DataFrame:
+    if drawdown is not None and not drawdown.dropna(how="all").empty:
+        return drawdown.reindex(nav.index).astype(float)
+    out = pd.DataFrame(index=nav.index)
+    for col in nav.columns:
+        s = nav[col].dropna().astype(float)
+        if len(s):
+            out[col] = (s / s.cummax() - 1.0).reindex(nav.index)
+    return out
+
+
+def _plot_long_short_nav(frame: pd.DataFrame, path: Path, *, title: str) -> None:
+    frame = frame.dropna(how="all").astype(float)
+    fig, (ax_nav, ax_dd) = plt.subplots(
+        2,
+        1,
+        figsize=(18, 8.8),
+        sharex=True,
+        gridspec_kw={"height_ratios": [3, 1], "hspace": 0.08},
+    )
+    spec = [
+        ("long_nav", "Long NAV", BLUE),
+        ("short_nav", "Short NAV", PURPLE),
+        ("long_short_nav", "Long-Short NAV", RED),
+    ]
+    for col, label, color in spec:
+        if col in frame:
+            s = frame[col].dropna()
+            ax_nav.plot(s.index, s.values, color=color, linewidth=1.35, label=label)
+    ax_nav.set_title(title, pad=10)
+    ax_nav.set_ylabel("NAV")
+    ax_nav.legend(loc="upper left", frameon=False, ncol=3)
+    _style_axis(ax_nav)
+
+    dd_base = frame["long_short_nav"] if "long_short_nav" in frame else frame.iloc[:, 0]
+    dd = dd_base / dd_base.cummax() - 1.0
+    ax_dd.fill_between(dd.index, dd.to_numpy(), 0.0, color=RED, alpha=0.18, label="Long-Short DD")
+    ax_dd.plot(dd.index, dd.values, color=RED, linewidth=0.9)
+    ax_dd.axhline(0.0, color="#9a9a9a", linewidth=0.8)
+    ax_dd.set_ylabel("Drawdown")
+    ax_dd.legend(loc="lower left", frameon=False)
+    _style_axis(ax_dd, percent_y=True)
+    fig.autofmt_xdate()
+    _safe_tight_layout(fig)
+    fig.savefig(path, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+
+
+def _plot_nav_lines(
     frame: pd.DataFrame,
     path: Path,
     *,
     title: str,
     ylabel: str,
+    colors: list[Any],
     hline: float | None = None,
-    ylim: tuple[float, float] | None = None,
 ) -> None:
-    frame = frame.dropna(how="all")
-    fig, ax = plt.subplots(figsize=(10.8, 5.0))
-    for col in frame.columns:
+    frame = frame.dropna(how="all").astype(float)
+    fig, ax = plt.subplots(figsize=(18, 5.4))
+    for idx, col in enumerate(frame.columns):
         s = frame[col].dropna()
         if len(s):
-            ax.plot(s.index, s.values, linewidth=1.5, label=_label(col))
+            ax.plot(s.index, s.values, linewidth=1.2, label=_label(col), color=colors[idx % len(colors)])
     if hline is not None:
-        ax.axhline(hline, color="#666666", linewidth=0.8, alpha=0.6)
-    if ylim is not None:
-        ax.set_ylim(*ylim)
-    ax.set_title(title, loc="left", fontsize=13)
+        ax.axhline(hline, color="#9a9a9a", linewidth=0.8)
+    ax.set_title(title, pad=10)
     ax.set_ylabel(ylabel)
-    ax.grid(True, alpha=0.2)
     handles, labels = ax.get_legend_handles_labels()
     if handles:
-        ax.legend(handles, labels, loc="best", fontsize=8)
+        ax.legend(handles, labels, loc="upper left", frameon=False, ncol=min(4, len(handles)))
+    _style_axis(ax)
     fig.autofmt_xdate()
-    fig.tight_layout()
-    fig.savefig(path, dpi=140, bbox_inches="tight")
+    _safe_tight_layout(fig)
+    fig.savefig(path, dpi=150, bbox_inches="tight")
     plt.close(fig)
 
 
-def _plot_long_nav(nav: pd.DataFrame, path: Path) -> None:
-    cols = [
-        col
-        for col in ("long_nav", "benchmark_nav", "long_relative_nav", "long_short_nav")
-        if col in nav.columns
-    ]
-    _plot_series(nav[cols], path, title="多头净值", ylabel="净值")
-
-
-def _plot_group_nav(nav: pd.DataFrame, path: Path) -> None:
-    frame = nav.copy()
-    frame.columns = [f"G{i + 1}" for i in range(len(frame.columns))]
-    fig, ax = plt.subplots(figsize=(11.5, 5.4))
-    colors = plt.cm.RdYlGn(np.linspace(0.08, 0.92, len(frame.columns)))
-    for color, col in zip(colors, frame.columns, strict=False):
-        ax.plot(frame.index, frame[col], linewidth=1.2, color=color, label=col)
-    ax.set_title("分组净值", loc="left", fontsize=13)
-    ax.set_ylabel("净值")
-    ax.grid(True, alpha=0.2)
-    ax.legend(ncol=min(5, len(frame.columns)), fontsize=8)
-    fig.autofmt_xdate()
-    fig.tight_layout()
-    fig.savefig(path, dpi=140, bbox_inches="tight")
-    plt.close(fig)
-
-
-def _plot_group_return_bar(nav: pd.DataFrame, path: Path, *, title: str) -> None:
-    returns = nav.apply(_total_return)
-    labels = [f"G{i + 1}" for i in range(len(returns))]
-    colors = plt.cm.RdYlGn(np.linspace(0.08, 0.92, len(returns)))
-    fig, ax = plt.subplots(figsize=(9.5, 4.8))
-    ax.bar(labels, returns.values, color=colors)
-    ax.axhline(0, color="#666666", linewidth=0.8)
-    ax.set_title(title, loc="left", fontsize=13)
-    ax.set_ylabel("累计收益")
-    ax.yaxis.set_major_formatter(mticker.FuncFormatter(lambda x, _: f"{x:.0%}"))
-    ax.grid(axis="y", alpha=0.2)
-    fig.tight_layout()
-    fig.savefig(path, dpi=140, bbox_inches="tight")
-    plt.close(fig)
-
-
-def _plot_year_relative(frame: pd.DataFrame, path: Path) -> bool:
-    if "year" in frame.columns:
-        plot = frame.set_index("year")
+def _plot_ic_cumulative_ic(
+    ic: pd.DataFrame,
+    cumulative_ic: pd.DataFrame | None,
+    path: Path,
+    *,
+    title: str,
+    horizon: int | None,
+) -> None:
+    ic = ic.dropna(how="all").astype(float)
+    primary_col = _first_existing(ic, (f"ic_{horizon}d",)) if horizon else None
+    primary_col = primary_col or str(ic.columns[0])
+    primary = ic[primary_col].dropna()
+    if cumulative_ic is not None and not cumulative_ic.dropna(how="all").empty:
+        cum = cumulative_ic.astype(float)
+        cum_col = _first_existing(cum, (primary_col.replace("ic_", "cumulative_ic_"), str(cum.columns[0])))
+        cumulative = cum[cum_col].reindex(primary.index).ffill() if cum_col else primary.fillna(0.0).cumsum()
     else:
-        plot = frame.copy()
-    cols = [c for c in ("long_relative_return", "relative_max_drawdown", "ic") if c in plot]
-    if not cols:
-        return False
-    fig, ax = plt.subplots(figsize=(10.5, 4.8))
-    plot[cols].plot(kind="bar", ax=ax, width=0.78)
-    ax.axhline(0, color="#666666", linewidth=0.8)
-    ax.set_title("分年相对表现", loc="left", fontsize=13)
-    ax.set_xlabel("")
-    ax.set_ylabel("相对收益 / 回撤 / IC")
-    ax.yaxis.set_major_formatter(mticker.FuncFormatter(lambda x, _: f"{x:.0%}" if abs(x) <= 1.5 else f"{x:.2f}"))
-    ax.grid(axis="y", alpha=0.2)
-    ax.legend([_label(c) for c in cols], fontsize=8)
-    fig.tight_layout()
-    fig.savefig(path, dpi=140, bbox_inches="tight")
+        cumulative = primary.fillna(0.0).cumsum()
+
+    fig, ax_ic = plt.subplots(figsize=(18, 5.9))
+    for col in ic.columns:
+        s = ic[col].dropna()
+        if col == primary_col:
+            continue
+        ax_ic.plot(s.index, s.values, color="#b8b8b8", linewidth=0.85, alpha=0.7, label=_label(col))
+    label = f"IC({horizon}d)" if horizon else _label(primary_col)
+    ax_ic.plot(primary.index, primary.values, color=BLUE, linewidth=1.05, label=label)
+    ax_ic.axhline(0.0, color="#9a9a9a", linewidth=0.8)
+    ax_ic.set_title(title, pad=10)
+    ax_ic.set_ylabel("IC")
+    _style_axis(ax_ic)
+
+    ax_cum = ax_ic.twinx()
+    ax_cum.plot(cumulative.index, cumulative.values, color=RED, linewidth=1.55, label="Cumulative IC")
+    ax_cum.set_ylabel("Cum IC")
+    ax_cum.spines["top"].set_visible(False)
+
+    lines, labels = ax_ic.get_legend_handles_labels()
+    lines2, labels2 = ax_cum.get_legend_handles_labels()
+    ax_ic.legend(lines + lines2, labels + labels2, loc="upper left", frameon=False)
+    fig.autofmt_xdate()
+    _safe_tight_layout(fig)
+    fig.savefig(path, dpi=150, bbox_inches="tight")
     plt.close(fig)
-    return True
 
 
-def _plot_monthly_heatmap(nav: pd.Series, path: Path) -> bool:
+def _plot_group_nav_bar(group_nav: pd.DataFrame, path: Path, title_prefix: str) -> None:
+    group_nav = group_nav.dropna(how="all").astype(float)
+    colors = _group_colors(len(group_nav.columns))
+    fig, (ax_nav, ax_bar) = plt.subplots(
+        1,
+        2,
+        figsize=(19.1, 7.1),
+        gridspec_kw={"width_ratios": [2.35, 1.0], "wspace": 0.08},
+    )
+    for color, col in zip(colors, group_nav.columns, strict=False):
+        s = group_nav[col].dropna()
+        if len(s):
+            ax_nav.plot(s.index, s.values, linewidth=1.05, color=color, label=str(col))
+    ax_nav.set_title(f"{title_prefix} Group NAV", pad=8)
+    ax_nav.set_ylabel("NAV")
+    ax_nav.legend(loc="upper left", frameon=False, ncol=min(4, max(1, len(group_nav.columns) // 5 + 1)), fontsize=8)
+    _style_axis(ax_nav)
+
+    returns = group_nav.apply(_total_return)
+    labels = [str(x) for x in returns.index]
+    ax_bar.bar(labels, returns.values, color=colors, width=0.78)
+    ax_bar.axhline(0.0, color="#9a9a9a", linewidth=0.8)
+    ax_bar.set_title("Group Cumulative Return", pad=8)
+    ax_bar.yaxis.set_major_formatter(mticker.PercentFormatter(1.0, decimals=0))
+    ax_bar.grid(True, axis="y", color=LIGHT_GRID, linewidth=0.8, alpha=0.55)
+    ax_bar.spines["top"].set_visible(False)
+    ax_bar.spines["right"].set_visible(False)
+    plt.setp(ax_bar.get_xticklabels(), rotation=65, ha="right")
+
+    fig.autofmt_xdate()
+    _safe_tight_layout(fig)
+    fig.savefig(path, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+
+
+def _plot_coverage(coverage: pd.DataFrame, path: Path, *, title: str) -> None:
+    coverage = coverage.dropna(how="all").astype(float)
+    primary = _first_existing(coverage, ("target_coverage", "coverage", "score_coverage")) or str(coverage.columns[0])
+    fig, ax = plt.subplots(figsize=(18, 5.3))
+    for col in coverage.columns:
+        s = coverage[col].dropna()
+        if col == primary:
+            ax.plot(s.index, s.values, color="#2563eb", linewidth=1.35, label=_label(col))
+        else:
+            ax.plot(s.index, s.values, color=GRAY, linewidth=1.0, linestyle="--", alpha=0.8, label=_label(col))
+    ax.set_title(title, pad=10)
+    ax.set_ylim(0.0, 1.05)
+    ax.set_ylabel("Coverage")
+    ax.legend(loc="lower left", frameon=False)
+    _style_axis(ax, percent_y=True)
+    fig.autofmt_xdate()
+    _safe_tight_layout(fig)
+    fig.savefig(path, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+
+
+def _plot_monthly_heatmap(nav: pd.Series, path: Path, title_prefix: str) -> bool:
     s = nav.dropna().astype(float)
     if len(s) < 2:
         return False
@@ -302,9 +558,9 @@ def _plot_monthly_heatmap(nav: pd.Series, path: Path) -> bool:
     table["year"] = table.index.year
     table["month"] = table.index.month
     pivot = table.pivot(index="year", columns="month", values="ret").sort_index()
-    fig, ax = plt.subplots(figsize=(10.5, max(2.8, 0.36 * len(pivot) + 1.8)))
+    fig, ax = plt.subplots(figsize=(12.8, max(3.0, 0.38 * len(pivot) + 2.0)))
     im = ax.imshow(pivot.values, aspect="auto", cmap="RdYlGn", vmin=-0.15, vmax=0.15)
-    ax.set_title("月度收益热力", loc="left", fontsize=13)
+    ax.set_title(f"{title_prefix} Monthly Return Heatmap", pad=10)
     ax.set_xticks(range(12))
     ax.set_xticklabels([str(i) for i in range(1, 13)])
     ax.set_yticks(range(len(pivot.index)))
@@ -313,98 +569,150 @@ def _plot_monthly_heatmap(nav: pd.Series, path: Path) -> bool:
         for j in range(pivot.shape[1]):
             value = pivot.iloc[i, j]
             if pd.notna(value):
-                ax.text(j, i, f"{value:.1%}", ha="center", va="center", fontsize=7)
+                ax.text(j, i, f"{value:.1%}", ha="center", va="center", fontsize=7.5)
     fig.colorbar(im, ax=ax, fraction=0.025, pad=0.02, format=mticker.PercentFormatter(1.0))
-    fig.tight_layout()
-    fig.savefig(path, dpi=140, bbox_inches="tight")
+    _safe_tight_layout(fig)
+    fig.savefig(path, dpi=150, bbox_inches="tight")
     plt.close(fig)
     return True
 
 
-def _plot_factor_distribution(score: pd.DataFrame, path: Path) -> None:
+def _plot_year_summary(frame: pd.DataFrame, path: Path, *, title: str) -> None:
+    plot = frame.set_index("year") if "year" in frame.columns else frame.copy()
+    cols = [c for c in ("long_cumulative_return", "long_relative_return", "max_drawdown", "ic") if c in plot]
+    if not cols:
+        return
+    fig, ax = plt.subplots(figsize=(13.5, 5.6))
+    colors = [BLUE, RED, "#fdbf6f", GREEN][: len(cols)]
+    plot[cols].plot(kind="bar", ax=ax, width=0.78, color=colors)
+    ax.axhline(0.0, color="#9a9a9a", linewidth=0.8)
+    ax.set_title(title, pad=10)
+    ax.set_xlabel("")
+    ax.set_ylabel("Return / Drawdown / IC")
+    ax.yaxis.set_major_formatter(mticker.FuncFormatter(lambda x, _: f"{x:.0%}" if abs(x) <= 2 else f"{x:.2f}"))
+    ax.grid(True, axis="y", color=LIGHT_GRID, linewidth=0.8, alpha=0.55)
+    ax.legend([_label(c) for c in cols], frameon=False)
+    _safe_tight_layout(fig)
+    fig.savefig(path, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+
+
+def _plot_year_relative(frame: pd.DataFrame, path: Path, *, title: str) -> bool:
+    plot = frame.set_index("year") if "year" in frame.columns else frame.copy()
+    cols = [c for c in ("long_relative_return", "relative_max_drawdown", "ic", "icir") if c in plot]
+    if not cols:
+        return False
+    fig, ax = plt.subplots(figsize=(13.5, 5.6))
+    colors = [RED, "#fdbf6f", BLUE, GREEN][: len(cols)]
+    plot[cols].plot(kind="bar", ax=ax, width=0.78, color=colors)
+    ax.axhline(0.0, color="#9a9a9a", linewidth=0.8)
+    ax.set_title(title, pad=10)
+    ax.set_xlabel("")
+    ax.set_ylabel("Relative Metrics")
+    ax.yaxis.set_major_formatter(mticker.FuncFormatter(lambda x, _: f"{x:.0%}" if abs(x) <= 2 else f"{x:.2f}"))
+    ax.grid(True, axis="y", color=LIGHT_GRID, linewidth=0.8, alpha=0.55)
+    ax.legend([_label(c) for c in cols], frameon=False)
+    _safe_tight_layout(fig)
+    fig.savefig(path, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+    return True
+
+
+def _plot_mean_bar(frame: pd.DataFrame, path: Path, *, title: str) -> None:
+    means = frame.mean(skipna=True).dropna()
+    if means.empty:
+        return
+    colors = [RED if v > 0 else BLUE for v in means.values]
+    fig, ax = plt.subplots(figsize=(11.5, 5.2))
+    ax.bar([str(x) for x in means.index], means.values, color=colors, width=0.75)
+    ax.axhline(0.0, color="#9a9a9a", linewidth=0.8)
+    ax.set_title(title, pad=10)
+    ax.set_ylabel("Mean")
+    _style_axis(ax)
+    plt.setp(ax.get_xticklabels(), rotation=35, ha="right")
+    _safe_tight_layout(fig)
+    fig.savefig(path, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+
+
+def _plot_factor_distribution(score: pd.DataFrame, path: Path, *, title: str) -> None:
     values = score.to_numpy(dtype=float).ravel()
     values = values[np.isfinite(values)]
-    fig, ax = plt.subplots(figsize=(9.5, 4.8))
-    ax.hist(values, bins=50, color="#4c78a8", alpha=0.82)
-    ax.set_title("因子值分布", loc="left", fontsize=13)
-    ax.set_xlabel("score")
-    ax.set_ylabel("频数")
-    ax.grid(axis="y", alpha=0.2)
-    fig.tight_layout()
-    fig.savefig(path, dpi=140, bbox_inches="tight")
+    if len(values) == 0:
+        return
+    clipped = values
+    if len(values) > 1000:
+        lo, hi = np.nanpercentile(values, [0.5, 99.5])
+        clipped = values[(values >= lo) & (values <= hi)]
+    mean_ts = score.mean(axis=1, skipna=True)
+    std_ts = score.std(axis=1, skipna=True)
+
+    fig, (ax_hist, ax_ts) = plt.subplots(
+        1,
+        2,
+        figsize=(15.5, 5.2),
+        gridspec_kw={"width_ratios": [1.05, 1.35], "wspace": 0.16},
+    )
+    ax_hist.hist(clipped, bins=60, color=BLUE, alpha=0.82)
+    ax_hist.axvline(float(np.nanmean(values)), color=RED, linewidth=1.2, label="Mean")
+    ax_hist.set_title(title, pad=8)
+    ax_hist.set_xlabel("Score")
+    ax_hist.set_ylabel("Frequency")
+    ax_hist.legend(frameon=False)
+    _style_axis(ax_hist)
+
+    ax_ts.plot(mean_ts.index, mean_ts.values, color=BLUE, linewidth=1.0, label="Cross-sec mean")
+    ax_ts.plot(std_ts.index, std_ts.values, color=RED, linewidth=1.0, label="Cross-sec std")
+    ax_ts.axhline(0.0, color="#9a9a9a", linewidth=0.8)
+    ax_ts.set_title("Cross-Section Mean / Std", pad=8)
+    ax_ts.legend(frameon=False)
+    _style_axis(ax_ts)
+    fig.autofmt_xdate()
+    _safe_tight_layout(fig)
+    fig.savefig(path, dpi=150, bbox_inches="tight")
     plt.close(fig)
 
 
 def _plot_funnel(
-    coverage: pd.DataFrame,
-    score: pd.DataFrame | None,
-    params: dict[str, Any],
+    score: pd.DataFrame,
+    coverage: pd.DataFrame | None,
+    n_groups: int | None,
     path: Path,
-) -> None:
-    target_cov = _mean_col(coverage, "target_coverage")
-    score_cov = _mean_col(coverage, "score_coverage")
-    if score is not None:
-        valid_count = float(score.notna().sum(axis=1).mean())
+    *,
+    title: str,
+) -> bool:
+    valid = score.notna().sum(axis=1).astype(float)
+    if valid.dropna().empty:
+        return False
+    group_count = valid / max(int(n_groups or 1), 1)
+    fig, ax = plt.subplots(figsize=(18, 5.4))
+    ax.plot(valid.index, valid.values, color=BLUE, linewidth=1.2, label="Scored stocks")
+    ax.plot(group_count.index, group_count.values, color=RED, linewidth=1.1, label="Estimated stocks per group")
+    if coverage is not None and not coverage.empty:
+        primary = _first_existing(coverage, ("target_coverage", "coverage", "score_coverage"))
+        if primary:
+            ax_cov = ax.twinx()
+            cov = coverage[primary].dropna().astype(float)
+            ax_cov.plot(cov.index, cov.values, color=GREEN, linewidth=1.0, alpha=0.8, label=_label(primary))
+            ax_cov.set_ylim(0.0, 1.05)
+            ax_cov.yaxis.set_major_formatter(mticker.PercentFormatter(1.0, decimals=0))
+            ax_cov.set_ylabel("Coverage")
+            ax_cov.spines["top"].set_visible(False)
+            lines, labels = ax.get_legend_handles_labels()
+            lines2, labels2 = ax_cov.get_legend_handles_labels()
+            ax.legend(lines + lines2, labels + labels2, loc="upper left", frameon=False)
+        else:
+            ax.legend(loc="upper left", frameon=False)
     else:
-        valid_count = float("nan")
-    n_groups = params.get("n_groups")
-    labels = ["score覆盖率", "目标池覆盖率", "平均有效股票", "分组数"]
-    values = [
-        score_cov if np.isfinite(score_cov) else target_cov,
-        target_cov,
-        valid_count,
-        float(n_groups) if n_groups not in (None, "") else float("nan"),
-    ]
-    fig, ax = plt.subplots(figsize=(9.5, 4.8))
-    colors = ["#4c78a8", "#59a14f", "#f28e2b", "#b07aa1"]
-    ax.bar(labels, [0.0 if not np.isfinite(v) else v for v in values], color=colors)
-    ax.set_title("选股漏斗", loc="left", fontsize=13)
-    ax.grid(axis="y", alpha=0.2)
-    for idx, value in enumerate(values):
-        text = "-" if not np.isfinite(value) else (f"{value:.1%}" if idx < 2 else f"{value:.0f}")
-        ax.text(idx, 0.0 if not np.isfinite(value) else value, text, ha="center", va="bottom", fontsize=9)
-    fig.tight_layout()
-    fig.savefig(path, dpi=140, bbox_inches="tight")
+        ax.legend(loc="upper left", frameon=False)
+    ax.set_title(title, pad=10)
+    ax.set_ylabel("Stock Count")
+    _style_axis(ax)
+    fig.autofmt_xdate()
+    _safe_tight_layout(fig)
+    fig.savefig(path, dpi=150, bbox_inches="tight")
     plt.close(fig)
-
-
-def _plot_year_summary(frame: pd.DataFrame, path: Path) -> None:
-    if "year" in frame.columns:
-        plot = frame.set_index("year")
-    else:
-        plot = frame.copy()
-    cols = [c for c in ("long_cumulative_return", "long_relative_return", "max_drawdown") if c in plot]
-    if not cols:
-        return
-    fig, ax = plt.subplots(figsize=(10.5, 4.8))
-    plot[cols].plot(kind="bar", ax=ax, width=0.78)
-    ax.axhline(0, color="#666666", linewidth=0.8)
-    ax.set_title("分年统计", loc="left", fontsize=13)
-    ax.set_xlabel("")
-    ax.set_ylabel("收益 / 回撤")
-    ax.yaxis.set_major_formatter(mticker.FuncFormatter(lambda x, _: f"{x:.0%}"))
-    ax.grid(axis="y", alpha=0.2)
-    ax.legend([_label(c) for c in cols], fontsize=8)
-    fig.tight_layout()
-    fig.savefig(path, dpi=140, bbox_inches="tight")
-    plt.close(fig)
-
-
-def _plot_mean_barra(frame: pd.DataFrame, path: Path, *, title: str = "Barra 相关性") -> None:
-    means = frame.mean(skipna=True).dropna()
-    if means.empty:
-        return
-    fig, ax = plt.subplots(figsize=(9.5, 4.8))
-    colors = ["#d62728" if v > 0 else "#1f77b4" for v in means.values]
-    ax.bar([str(x) for x in means.index], means.values, color=colors)
-    ax.axhline(0, color="#666666", linewidth=0.8)
-    ax.set_title(title, loc="left", fontsize=13)
-    ax.set_ylabel("均值")
-    ax.grid(axis="y", alpha=0.2)
-    plt.setp(ax.get_xticklabels(), rotation=35, ha="right")
-    fig.tight_layout()
-    fig.savefig(path, dpi=140, bbox_inches="tight")
-    plt.close(fig)
+    return True
 
 
 def _total_return(series: pd.Series) -> float:
@@ -414,23 +722,40 @@ def _total_return(series: pd.Series) -> float:
     return float(s.iloc[-1] / s.iloc[0] - 1.0)
 
 
+def _first_existing(frame: pd.DataFrame, names: tuple[str | None, ...]) -> str | None:
+    for name in names:
+        if name and name in frame.columns:
+            return str(name)
+    return None
+
+
 def _label(value: Any) -> str:
     mapping = {
-        "long_nav": "多头",
-        "benchmark_nav": "基准",
-        "long_relative_nav": "多头相对",
-        "long_short_nav": "多空",
-        "short_nav": "空头",
-        "long_cumulative_return": "多头累计收益",
-        "long_relative_return": "多头相对收益",
-        "max_drawdown": "最大回撤",
-        "relative_max_drawdown": "相对最大回撤",
-        "long_relative_return": "多头相对收益",
-        "target_coverage": "目标池覆盖率",
-        "score_coverage": "score 覆盖率",
+        "long_nav": "Long NAV",
+        "benchmark_nav": "Benchmark NAV",
+        "long_relative_nav": "Excess NAV",
+        "long_excess_nav": "Excess NAV",
+        "long_short_nav": "Long-Short NAV",
+        "short_nav": "Short NAV",
+        "long_cumulative_return": "Long cumulative return",
+        "long_relative_return": "Excess return",
+        "long_annualized_return": "Long annualized return",
+        "long_relative_annualized_return": "Excess annualized return",
+        "max_drawdown": "Max drawdown",
+        "relative_max_drawdown": "Excess max drawdown",
+        "target_coverage": "Coverage",
+        "market_coverage": "Market coverage",
+        "score_coverage": "Score coverage",
+        "coverage": "Coverage",
         "ic": "IC",
+        "icir": "ICIR",
     }
-    return mapping.get(str(value), str(value))
+    text = str(value)
+    if text.startswith("ic_") and text.endswith("d"):
+        return f"IC({text.removeprefix('ic_')})"
+    if text.startswith("cumulative_ic_") and text.endswith("d"):
+        return f"Cumulative IC({text.removeprefix('cumulative_ic_')})"
+    return mapping.get(text, text)
 
 
 __all__ = ["render_score_backtest_charts"]
