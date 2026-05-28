@@ -116,7 +116,7 @@ physics_factors = [e for e in entities if e.get("pipeline_method", {}).get("plug
 
 **首选**: 调 [[agent/plugins/private/auto-factor-physics/scripts/rebuild_catalog.py|rebuild_catalog.py]] 刷新 manifest 并触发 StateIndex 扫描。
 
-**次选**: 调 `quant_core.state_index.query.list_entities("factor_research")` 获取所有因子实体状态，按 `pipeline_method.plugin == "auto-factor-physics"` 过滤。或调 `quant_core.factor.FactorRegistry().discover(refresh=True).list_factors()` 获取所有 FactorEntry。
+**次选**: 调 `quant_core.state_index.query.list_entities("factor_research")` 获取所有因子实体状态，按 `pipeline_method.plugin == "auto-factor-physics"` 过滤。或调 `quant_core.factor.FactorClassRegistry().discover(refresh=True).list_factors()` 获取所有 FactorEntry。
 
 **阶段完成标志**:
 

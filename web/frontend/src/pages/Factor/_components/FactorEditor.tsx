@@ -9,7 +9,7 @@
  *  factor.py (class Factor 属性) ↔ StateIndex SQLite (统一状态事实源)
  *
  * 安全机制:
- *  - factor_code 改名 → 后端先做跨 source 唯一性预检 (FactorRegistry); 同时弹窗确认
+ *  - factor_code 改名 → 后端先做跨 source 唯一性预检 (FactorClassRegistry); 同时弹窗确认
  *  - factor_code / category 变化 → 涉及 factor/standard + .data/cache 目录搬迁, 必须用户确认
  *  - 协议: 后端默认 confirm=false, 触发上述场景时返回 needs_confirmation + plan, 不落盘;
  *    用户在弹窗里确认 → 重发 confirm=true 才真正执行

@@ -47,7 +47,7 @@ factor/standard/<风格>/<因子名>/
 
 **硬约束**:
 - 路径深度 3 层: `standard/<风格>/<因子名>/v{N}/产物`
-- `latest` 软链指向活跃版本, 供人工/Web 快速定位; FactorRegistry 以 `v{N}/factor.py` 版本目录为事实源
+- `latest` 软链指向活跃版本, 供人工/Web 快速定位; FactorClassRegistry 以 `v{N}/factor.py` 版本目录为事实源
 - 即便一次复现了多个因子, 也必须打平并分配到各个风格类型中, 不以报告名作为聚类标签
 - 因子名用 lowercase (macOS APFS case-insensitive 兼容), factor_code 类属性仍可大写
 - 旧版本目录保留不可变, 新版本入新 v{N+1}/ 目录
@@ -99,18 +99,18 @@ matrix_derived 因子基于 matrix 字段公式衍生, 是因子库的基础设�
 - factor score **不进 `.data/matrix/`**, 走 cache 路径 (`.data/cache/factor/<风格>/<因子名>/score.parquet`)
 - 构建期: 作为 research_replication 因子的上游依赖, 先跑 matrix_derived → 注册 → 下游引用
 - 落库期: 与 research_replication **一视同仁**, 全局命名注册器防重
-- 因子间引用通过 `Dependency("<FACTOR_CODE>")`, FactorRunner 的 data_loader 自动识别 factor_code vs matrix 名 (FactorRegistry 优先 > MatrixCatalog)
+- 因子间引用通过 `Dependency("<FACTOR_CODE>")`, FactorRunner 的 data_loader 自动识别 factor_code vs matrix 名 (FactorClassRegistry 优先 > MatrixCatalog)
 
 ---
 
-## FactorRegistry (注册器)
+## FactorClassRegistry (因子类注册表)
 
-`quant_core.factor.registry.FactorRegistry` 是因子体系的动态索引中枢。
+`quant_core.factor.factor_class_registry.FactorClassRegistry` 是因子体系的动态类索引中枢。`FactorRegistry` 保留为兼容别名。
 
 **注册什么**: BaseFactor 子类 — 通过扫盘 `factor/standard/` 和 `factor/research/` 两条路径, 动态 import factor.py, 为每个 Factor 类生成一个 FactorEntry (含 factor_code / category / origin / factor_cls 等)。
 
 **运行边界**:
-- **Lazy 初始化**: `FactorRegistry()` 构造时不扫盘, 首次 `discover()` 或 `get()` 时触发
+- **Lazy 初始化**: `FactorClassRegistry()` 构造时不扫盘, 首次 `discover()` 或 `get()` 时触发
 - **进程内缓存**: 扫盘结果缓存在实例内 (`_discovered` 标志), 同实例不重复扫; `refresh=True` 强制重扫
 - **不持久化**: registry 是内存索引, 不写文件; 持久化状态由 StateIndex 管理
 - **调用时机**: FactorRunner 跑因子时 / 依赖图构建时 / standard 入库时 / align 校验时
@@ -118,9 +118,9 @@ matrix_derived 因子基于 matrix 字段公式衍生, 是因子库的基础设�
 **核心接口**:
 
 ```python
-from quant_core.factor import FactorRegistry
+from quant_core.factor import FactorClassRegistry
 
-reg = FactorRegistry().discover()
+reg = FactorClassRegistry().discover()
 print(len(reg))                           # 当前因子数
 
 entry = reg.get("BP_MRQ", source="standard")

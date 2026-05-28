@@ -1,6 +1,6 @@
 """Factor standard skill dependency-graph helpers.
 
-This script bridges FactorRegistry / factor.py / historical SPEC metadata into
+This script bridges FactorClassRegistry / factor.py / historical SPEC metadata into
 the generic quant_core.factor.dependency_graph primitives.  The bridge stays in
 the skill layer because it encodes standardization and audit workflow policy.
 """
@@ -61,7 +61,7 @@ def assert_factor_no_self_loop(
 
 
 def build_graph_from_registry(registry) -> FactorDependencyGraph:
-    """Build a full standard-factor dependency graph from FactorRegistry."""
+    """Build a full standard-factor dependency graph from FactorClassRegistry."""
 
     from quant_core.factor.standard_register import (
         normalize_standard_dependency_spec,

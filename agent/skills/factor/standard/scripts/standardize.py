@@ -60,11 +60,11 @@ def alloc_version(category: str, name: str) -> int:
 
 
 def find_research_factor(factor_name: str) -> Path:
-    """通过 FactorRegistry 动态发现 factor/research 路径 (_path_index.yaml 范式已废弃)."""
-    # 优先走 FactorRegistry 动态扫盘 (CLAUDE.md 强约束: research 因子不再维护 _path_index.yaml)
+    """通过 FactorClassRegistry 动态发现 factor/research 路径 (_path_index.yaml 范式已废弃)."""
+    # 优先走 FactorClassRegistry 动态扫盘 (CLAUDE.md 强约束: research 因子不再维护 _path_index.yaml)
     try:
-        from quant_core.factor import FactorRegistry
-        reg = FactorRegistry()
+        from quant_core.factor import FactorClassRegistry
+        reg = FactorClassRegistry()
         reg.discover(refresh=True)
         for entry in reg.list_factors():
             if entry.source != "research":
@@ -80,7 +80,7 @@ def find_research_factor(factor_name: str) -> Path:
     if candidates:
         return candidates[0]
     raise FileNotFoundError(
-        f"FactorRegistry + 路径扫盘均未找到 factor_name={factor_name!r}; "
+        f"FactorClassRegistry + 路径扫盘均未找到 factor_name={factor_name!r}; "
         f"确认 factor/research/<user>/{factor_name}/exploration/factor.py 含 Factor 类"
     )
 

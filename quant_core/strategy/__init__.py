@@ -5,7 +5,7 @@
 - StrategyMetadata: 策略元数据快照
 - StrategyRunner: 策略回测调度器 (编排层, 对标 FactorRunner)
 - StrategyResult: 策略回测产物 (包装 BacktestResult + 扩展指标)
-- StrategyRegistry: 策略注册器 (发现 + 加载, 对标 FactorRegistry)
+- StrategyRegistry: 策略注册器 (发现 + 加载, 对标 FactorClassRegistry)
 - StrategyEntry: 策略索引条目
 - RQAlphaPlusRunner: 低级 rqalpha 回测引擎 (直接调用, 不经编排)
 - BacktestResult: rqalpha 原始回测产物 (nav / portfolio / summary / positions / trades)

@@ -34,7 +34,7 @@ sys.path.insert(0, str(ROOT))
 
 from quant_core.factor import (
     BaseFactor,
-    FactorRegistry,
+    FactorClassRegistry,
     execute_factor,
     load_factor_classes,
     validate_factor,
@@ -237,7 +237,7 @@ def main() -> int:
     print(f"\n找到 {len(factor_classes)} 个 Factor 类: {[c.factor_code for c in factor_classes]}")
 
     # ── 拓扑排序 ──
-    registry = FactorRegistry().discover()
+    registry = FactorClassRegistry().discover()
     local_codes = {cls.factor_code for cls in factor_classes}
     layers = topological_layers(factor_classes, registry=registry)
 

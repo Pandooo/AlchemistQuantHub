@@ -67,7 +67,7 @@
 |------|---------|-----------|
 | `factor.base` | BaseFactor, Dependency, FieldMeta | factor construct |
 | `factor.runner` | FactorRunner | backtest/evaluate |
-| `factor.registry` | FactorRegistry.discover() | spec/construct/standard |
+| `factor.factor_class_registry` | FactorClassRegistry.discover() | spec/construct/standard |
 | `factor.validators` | validate_factor() | construct CP0 |
 | `factor.templates` | render_default_template() | construct |
 | `factor.standard_register` | rebuild_pipeline_registry() | standard |

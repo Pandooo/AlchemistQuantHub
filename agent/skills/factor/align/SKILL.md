@@ -237,7 +237,7 @@ spec-only 模式按 SPEC 章节 §0-§6 拆分多个独立 `quant-spec-auditor` 
 
 **触发**: SPEC 标注因子族 (e.g. `因子族: 国信选股`).
 
-通过 `FactorRegistry().discover()` 遍历同族因子, 对每个共享组件 (中性化方法 / winsorize 阈值 / TTM 算法 / 行业映射) 检查:
+通过 `FactorClassRegistry().discover()` 遍历同族因子, 对每个共享组件 (中性化方法 / winsorize 阈值 / TTM 算法 / 行业映射) 检查:
 - 是否使用 `quant_core.factor.ops` 公式
 - 参数值是否一致 (或有显式覆盖声明)
 - 命名是否一致
@@ -421,7 +421,7 @@ spec-only 模式按 SPEC 章节 §0-§6 拆分多个独立 `quant-spec-auditor` 
 | skill (下游) | [[agent/skills/factor/ops/SKILL.md\|ops]] | 算子增量更新 (§9.1) | — |
 | Subagent | `quant-spec-auditor` | spec-only 并行审计 A/B/C 组 — SPEC 章节 vs 单一主报告 (§2.1) | Agent tool + `subagent_type="quant-spec-auditor"` |
 | Subagent | **`dependency-report-auditor`** (2026-05-27 加) | spec-only 并行审计 D 组 — SPEC 全部 [假设]/[借鉴]/[经验值] 标注 vs 依赖报告链 + transitive 追溯 (§2.1 / §4.5) | Agent tool + `subagent_type="dependency-report-auditor"` |
-| Python API | `quant_core.factor.FactorRegistry().discover()` | 因子族遍历 / 路径动态发现 (§4.1) | — |
+| Python API | `quant_core.factor.FactorClassRegistry().discover()` | 因子族遍历 / 路径动态发现 (§4.1) | — |
 | Python API | `quant_core.experience.ExperienceRetriever.retrieve(phase="align", ...)` | 经验启示检索 (§6) | — |
 | 输入产物 | `rounds/r{N}/factors/{FACTOR_CODE}/factor_quick_check.json` | 锚点对账数据源 (§3.1) | — |
 | 输入产物 | `rounds/r{N}/factors/{FACTOR_CODE}/leakage_audit.json` | EXEC_LEAKAGE 排查 (§3.1 / §3.5) | — |

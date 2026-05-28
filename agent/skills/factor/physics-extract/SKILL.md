@@ -128,7 +128,7 @@ SPEC header 必须包含:
 
 ### §3.3 前置检查
 
-- 调 `FactorRegistry().discover()` 检查同名/近似因子
+- 调 `FactorClassRegistry().discover()` 检查同名/近似因子
 - 调 `retrieve_for_phase.py` (phase=physics-extract) 从 `.data/experience/auto-factor-physics/` 检索相似因子经验
 - 调 `validate_spec.py` 校验 SPEC 结构合规
 
@@ -151,4 +151,4 @@ SPEC header 必须包含:
 | 专属模板 | [[agent/skills/factor/physics-extract/templates/theory_template.md\|theory_template.md]] | THEORY.md 推导记录模板 |
 | 共享校验 | `validate_spec.py` (agent/skills/factor/spec/scripts/) | SPEC 结构校验 (复用) |
 | 经验检索 | `retrieve_for_phase.py` (agent/skills/factor/experience/scripts/) | 前视经验检索 |
-| quant_core | `FactorRegistry().discover()` | 因子族检测 |
+| quant_core | `FactorClassRegistry().discover()` | 因子族检测 |

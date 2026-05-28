@@ -106,7 +106,7 @@ Action 路由:
 
 ## §4 前置条件
 
-- `FactorRegistry().discover()` 能发现该因子, 或 `factor/standard/{cat}/{name}/v{N}/` 已落 (任一即可)
+- `FactorClassRegistry().discover()` 能发现该因子, 或 `factor/standard/{cat}/{name}/v{N}/` 已落 (任一即可)
 - 当前因子已有可读的研究轮次报告或标准化材料
 - 至少能读到以下材料中的两类:
   - `factor/research/{user}/{name}/SPEC.md`

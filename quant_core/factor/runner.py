@@ -31,7 +31,7 @@ from quant_core.factor.dependency_graph import (
 )
 from quant_core.factor.execute import execute_factor
 from quant_core.factor.base import BaseFactor
-from quant_core.factor.registry import FactorRegistry
+from quant_core.factor.factor_class_registry import FactorClassRegistry
 from quant_core.runtime import Runner
 
 
@@ -300,7 +300,7 @@ class FactorRunner(Runner):
         end: str = "",
         ids: list[str] | None = None,
         universe: Universe | str | None = None,
-        registry: FactorRegistry | None = None,
+        registry: FactorClassRegistry | None = None,
         on_factor_start: Callable[[type[BaseFactor]], None] | None = None,
         on_factor_done: Callable[[type[BaseFactor], FactorScoreResult], None] | None = None,
     ) -> dict[str, FactorScoreResult]:
@@ -325,7 +325,7 @@ class FactorRunner(Runner):
         score_dir = Path(score_dir)
         score_dir.mkdir(parents=True, exist_ok=True)
         if registry is None:
-            registry = FactorRegistry().discover()
+            registry = FactorClassRegistry().discover()
         # 拓扑分层
         layers = topological_layers(factors, registry=registry)
         # data_loader (复用同一个, 内部缓存 registry; local_factor_codes 含本次全部, 必走 score_dir)
@@ -585,7 +585,7 @@ def make_loader(
     *,
     stage: str = "research",
     score_dir: Path | None = None,
-    registry: FactorRegistry | None = None,
+    registry: FactorClassRegistry | None = None,
     local_factor_codes: set[str] | None = None,
 ) -> Callable[[str], pd.DataFrame]:
     """data_loader v2 — 自动识别 factor_code vs matrix 名.
@@ -594,16 +594,16 @@ def make_loader(
         stage: "research" — 优先读 score_dir/<FC>/score.parquet, fallback .data/cache/<cat>/<FC>/
                "standard" — 仅读 .data/cache/<cat>/<FC>/score.parquet
         score_dir: research 阶段的 rounds/r[N]/factors/ 路径 (research 必填, standard 忽略)
-        registry: 注入 FactorRegistry, 不传则自动 discover
+        registry: 注入 FactorClassRegistry, 不传则自动 discover
         local_factor_codes: 本次 run_many 内的 factor codes — 这些 factor 必然走 score_dir
-                            (不查 FactorRegistry, 也不读 cache; 因为本次正在跑, 未入 registry)
+                            (不查 FactorClassRegistry, 也不读 cache; 因为本次正在跑, 未入 registry)
 
-    Q6 优先级: local_factor_codes > FactorRegistry > MatrixCatalog (always);
+    Q6 优先级: local_factor_codes > FactorClassRegistry > MatrixCatalog (always);
               命中 factor_code 后, research 优先 rounds, standard 仅 cache.
     """
     from quant_core.data.adapter.matrix_query import MatrixAdapter
     if registry is None:
-        registry = FactorRegistry().discover()
+        registry = FactorClassRegistry().discover()
     reg = registry
     adapter = MatrixAdapter()
     local_codes = local_factor_codes or set()
@@ -627,7 +627,7 @@ def make_loader(
             round_path = Path(score_dir) / field / "score.parquet"
             if round_path.exists():
                 return pd.read_parquet(round_path)
-        # 3. FactorRegistry (跨项目 factor)
+        # 3. FactorClassRegistry (跨项目 factor)
         try:
             entry = reg.get(field)
         except KeyError:
@@ -660,7 +660,7 @@ def make_loader(
 def topological_layers(
     factors: list[type[BaseFactor]],
     *,
-    registry: FactorRegistry | None = None,
+    registry: FactorClassRegistry | None = None,
 ) -> list[list[type[BaseFactor]]]:
     """对 factor 列表按 Dependency 拓扑排序, 返回分层列表 (同层无依赖关系, 可并行).
 
@@ -673,7 +673,7 @@ def topological_layers(
     if not factors:
         return []
     if registry is None:
-        registry = FactorRegistry().discover()
+        registry = FactorClassRegistry().discover()
     code_to_cls = {f.factor_code: f for f in factors}
     # 检 factor_code 内部唯一
     if len(code_to_cls) != len(factors):
@@ -687,13 +687,13 @@ def topological_layers(
         defn = cls.definition()
         for dep in defn.dependencies:
             field = dep.field
-            # 是 factor 依赖 (本组内 or FactorRegistry 全局已注册) → 加边
+            # 是 factor 依赖 (本组内 or FactorClassRegistry 全局已注册) → 加边
             if field in code_to_cls:
                 if field == cls.factor_code:
                     raise FactorDAGError(f"{cls.factor_code} 自依赖")
                 edges[cls.factor_code].add(field)
             # 否则视为 matrix 依赖 (叶子), 不加边
-            # 注意: 如果 field 是 FactorRegistry 注册的但不在本组内 — 视为外部已就绪
+            # 注意: 如果 field 是 FactorClassRegistry 注册的但不在本组内 — 视为外部已就绪
             #       (research 期已有 cache, 或 standard 期已入库), 不阻塞本次跑
 
     # 拓扑排序 — Kahn 算法分层

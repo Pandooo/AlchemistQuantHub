@@ -7,7 +7,7 @@
 - 主 Factor 类**必须命名为 `Factor`** (BaseFactor 子类), SPEC header 8 字段对应主 Factor
 - 其他 Factor 子类**任意命名** (推荐 `FactorXxx` / `MomentumNeutralFactor` 等), 各自独立 factor_code / dependencies / calc
 - 各 Factor 类共享 author / market (允许独立 version / category / frequency / description)
-- **factor_code 全局唯一**: `FactorRegistry().discover()` 会 raise 冲突
+- **factor_code 全局唯一**: `FactorClassRegistry().discover()` 会 raise 冲突
 
 ## 复制到 SPEC.md 3.7 段
 

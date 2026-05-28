@@ -36,7 +36,7 @@ sys.path.insert(0, str(ROOT))
 # ★ 全部用 quant_core.factor 顶层 API, 不自写 importlib
 from quant_core.factor import (
     BaseFactor,
-    FactorRegistry,
+    FactorClassRegistry,
     execute_factor,
     load_factor_classes,
     validate_factor,
@@ -53,7 +53,7 @@ def _infer_smoke_window(
     factor_classes: list[type[BaseFactor]],
     spec_path: Path,
     smoke_bars: int,
-    registry: FactorRegistry,
+    registry: FactorClassRegistry,
 ) -> tuple[str, str]:
     """用 leaf dependencies 可用交易日推断短区间, 避免 construct 阶段跑完整 SPEC.
 
@@ -305,7 +305,7 @@ def main() -> None:
         sys.exit(2)
     print(f"  ✅ PASS (所有 {len(factor_classes)} 类无违规 import / 8 字段齐 / calc 签名规范)")
 
-    registry = FactorRegistry().discover()
+    registry = FactorClassRegistry().discover()
     try:
         layers = topological_layers(factor_classes, registry=registry)
     except Exception as e:

@@ -41,8 +41,8 @@ skip-allowed: true
 | `PostProcess(name, method, params, index)` | `quant_core.factor` | 后处理步骤声明 (winsorize / neutralize / standardize) | factor.py Factor.post_processing |
 | `WINSORIZE_3SIGMA` / `NEUTRALIZE_INDUSTRY_DEMEAN(field)` / `STANDARDIZE_RANK` | `quant_core.factor` | 预定义常用后处理步骤 (直接引用) | factor.py post_processing tuple |
 | `validate_factor(source, cls)` | `quant_core.factor.validators` | ★ AST 静态扫描 (DISALLOWED_IMPORTS / 8 字段 / calc 签名 `(self, data)` 或 `(self, data, *, data_meta=None)` / `.shift` 负数 / bfill / merge) | scaffold.py 渲染后 + CP0 |
-| `load_factor_class` / `load_factor_classes` / `load_factor_module` | `quant_core.factor.registry` | factor.py 标准加载入口 | scaffold.py / smoke 加载 |
-| `FactorRegistry` | `quant_core.factor.registry` | 因子动态发现 (替代 `_path_index.yaml`) | 路径定位 |
+| `load_factor_class` / `load_factor_classes` / `load_factor_module` | `quant_core.factor.factor_class_registry` | factor.py 标准加载入口 | scaffold.py / smoke 加载 |
+| `FactorClassRegistry` | `quant_core.factor.factor_class_registry` | 因子动态发现 (替代 `_path_index.yaml`) | 路径定位 |
 | `DEFAULT_TEMPLATE` / `render_default_template` | `quant_core.factor.templates` | factor.py 骨架模板 | scaffold.py render |
 | `MULTI_FACTOR_CLASS_TEMPLATE` / `render_multi_factor_template` | `quant_core.factor.templates` | 多因子骨架 (单文件多 Factor 类) | scaffold.py render (`SPEC.7` 触发) |
 | `execute_factor` | `quant_core.factor` | 逐 bar 冒烟执行, 不算 IC/分组 | CP2 smoke |
@@ -64,7 +64,7 @@ skip-allowed: true
 
 ### §1.1 前置条件
 
-- `factor/research/{user}/{factor_name}/SPEC.md` 存在 (通过 `FactorRegistry().discover()` 动态发现, `_path_index.yaml` 范式已废弃)
+- `factor/research/{user}/{factor_name}/SPEC.md` 存在 (通过 `FactorClassRegistry().discover()` 动态发现, `_path_index.yaml` 范式已废弃)
 - SPEC 已通过 [[agent/skills/factor/spec/scripts/validate_spec.py|validate_spec.py]] 校验
 
 ### §1.2 配套工具
@@ -230,7 +230,7 @@ class NeutMoneyFlowHfDecay(BaseFactor):
     )
 ```
 
-`data_loader` 解析优先级: 本次 run_many 内 factor > FactorRegistry (已 standard 入库) > MatrixCatalog. 详见 backtest skill §2.
+`data_loader` 解析优先级: 本次 run_many 内 factor > FactorClassRegistry (已 standard 入库) > MatrixCatalog. 详见 backtest skill §2.
 
 #### 拓扑校验 (CP0 之外的扩展检查)
 
@@ -239,11 +239,11 @@ construct 在 CP0 静态校验之外, 新增拓扑校验:
 1. `load_factor_classes(factor.py)` 加载全部 BaseFactor 子类
 2. 扫每个类的 `dependencies`, 解析 `Dependency.field`:
    - field 在本文件 factor_code 集合中 → factor 内部依赖
-   - field 在 FactorRegistry 全局集合中 → 外部 factor 依赖 (已 standard 入库)
+   - field 在 FactorClassRegistry 全局集合中 → 外部 factor 依赖 (已 standard 入库)
    - field 在 MatrixCatalog 中 → matrix 依赖 (叶子节点)
    - 都不命中 → 报错
 3. 调 `quant_core.factor.runner.topological_layers(factors)` 检环
-4. `FactorRegistry.discover` factor_code 全局唯一 + `assert_no_matrix_collision` factor_code ↔ matrix 名不冲突
+4. `FactorClassRegistry.discover` factor_code 全局唯一 + `assert_no_matrix_collision` factor_code ↔ matrix 名不冲突
 
 #### 财报数据特殊场景 (PIT 视图)
 
@@ -469,7 +469,7 @@ construct 完成 (CP0-2 全 PASS + r{N} 创建) 后:
 | Subagent | `auto-data-ops` | 大批量数据盘点 (§2.1) |
 | Python API | `quant_core.factor` (BaseFactor / Dependency / Mask / PostProcess / FieldMeta + 预定义后处理) | factor.py 唯一允许的导入面 (§0 / §3.2) |
 | Python API | `quant_core.factor.validators.validate_factor` | AST 静态扫描 (CP0, §4.3) |
-| Python API | `quant_core.factor.registry.load_factor_classes` / `FactorRegistry` | factor.py 加载 + 全局因子发现 (§0 / §3.1) |
+| Python API | `quant_core.factor.factor_class_registry.load_factor_classes` / `FactorClassRegistry` | factor.py 加载 + 全局因子发现 (§0 / §3.1) |
 | Python API | `quant_core.factor.templates.render_default_template` / `render_multi_factor_template` | factor.py 骨架模板 (§0 / §4.1) |
 | Python API | `quant_core.factor.execute_factor` | 5-bar smoke 调度入口 (CP2, §4.3) |
 | Python API | `quant_core.factor.runner.topological_layers` | 拓扑校验 (§3.1) |

@@ -31,7 +31,7 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 | common plugin | `/auto-scaffold:plugin-build --name auto-<stem> --tier common` 生成/指导 README、marketplace、commands、SKILL.md 模板 |
 | private plugin | `/auto-scaffold:plugin-build --name auto-<stem> --tier private --domain factor|strategy|model` 生成/指导 private 契约, 必须含 `standard` skill |
 | skill | 手工建 `agent/skills/<domain>/<name>/SKILL.md + scripts/ + templates/`; 把 `<name>` 加到挂载 plugin 的 `marketplace.json#skills`; 跑 sync 重建派生面 |
-| factor 池条目 | 手工建 `factor/research/<user>/<name>/SPEC.md + exploration/ + rounds/` (FactorRegistry 扫盘发现, 无需注册) |
+| factor 池条目 | 手工建 `factor/research/<user>/<name>/SPEC.md + exploration/ + rounds/` (FactorClassRegistry 扫盘发现, 无需注册) |
 | strategy 池条目 | 手工建 `strategy/research/<user>/<cat>/<name>/SPEC.md + exploration/ + rounds/` |
 | quant_core 子模块 | 手工建 `quant_core/<sub>/__init__.py + README.md + tests/` |
 

@@ -35,7 +35,7 @@ skip-allowed: true
 | `Mask(field, rule, value, applies_to, name)` | `quant_core.factor` | 数据过滤器 |
 | `PostProcess(name, method, params, index)` | `quant_core.factor` | 后处理步骤 |
 | `validate_factor(source, cls)` | `quant_core.factor.validators` | AST 静态校验 |
-| `load_factor_class` / `load_factor_classes` | `quant_core.factor.registry` | 加载入口 |
+| `load_factor_class` / `load_factor_classes` | `quant_core.factor.factor_class_registry` | 加载入口 |
 | `DEFAULT_TEMPLATE` / `render_default_template` | `quant_core.factor.templates` | 骨架模板 |
 | `execute_factor` | `quant_core.factor` | 冒烟执行 |
 | `MatrixAdapter` | `quant_core.data.adapter` | matrix 取数 |

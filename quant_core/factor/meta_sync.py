@@ -32,9 +32,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from quant_core.factor.registry import (
+from quant_core.factor.factor_class_registry import (
     DEFAULT_STANDARD_ROOT,
-    FactorRegistry,
+    FactorClassRegistry,
     REPO_ROOT,
     _factor_cache_root,
 )
@@ -147,7 +147,7 @@ def check_factor_code_available(
       {"available": bool, "conflicts": [{factor_code, source, category, version, path}, ...]}
     """
     excl = Path(exclude_path).resolve() if exclude_path else None
-    reg = FactorRegistry().discover(strict=False)
+    reg = FactorClassRegistry().discover(strict=False)
     conflicts: list[dict] = []
     target = new_code.strip().upper()
     if not target:
@@ -299,8 +299,8 @@ def execute_relocation(plan: RelocationPlan) -> dict:
 
 
 def _resolve_standard_factor(current_factor_code: str) -> tuple[Path, str, str]:
-    """通过 FactorRegistry 定位 standard factor → (factor_py, standard_path_rel, category)."""
-    reg = FactorRegistry().discover(strict=False)
+    """通过 FactorClassRegistry 定位 standard factor → (factor_py, standard_path_rel, category)."""
+    reg = FactorClassRegistry().discover(strict=False)
     target = current_factor_code.strip().upper()
     for e in reg:
         if e.factor_code.upper() == target and e.source == "standard":

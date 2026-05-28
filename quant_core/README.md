@@ -15,7 +15,7 @@ quant_core/
 │   ├── runner.py                 ★ FactorRunner (Runner 子类) + FactorResult: 端到端装配 execute→IC→分组→cache→meta.md
 │   ├── low_frequency_backtest.py ★ 低频 T+1 因子策略标准净值/回撤/分组收益
 │   ├── leakage_audit.py          ★ 因子产物时序/前视泄露审计 API + 报告对象
-│   ├── registry.py               ★ FactorRegistry + FactorEntry: 扫盘 factor/standard + research, StateIndex 派生
+│   ├── factor_class_registry.py  ★ FactorClassRegistry + FactorEntry: 扫盘 factor.py, 加载 BaseFactor class
 │   ├── validators.py             ★ validate_factor: AST 安全 + 元信息 + calc 签名 静态合规
 │   ├── templates.py              ★ DEFAULT_TEMPLATE + MULTI_FACTOR_* + render_default_template / render_multi_factor_template
 │   ├── dependency_graph.py       ★ FactorDependencyGraph / CacheRef / FactorDAGError 泛化依赖图原语
@@ -126,11 +126,12 @@ from quant_core.factor import (
     WINSORIZE_3SIGMA, NEUTRALIZE_INDUSTRY_DEMEAN, NEUTRALIZE_SIZE_OLS, STANDARDIZE_RANK,
     # 执行
     execute_factor, FactorRunner, FactorResult,
-    # 低频标准评价 / 前视审计
+    # score 后分析 / 低频标准评价 / 前视审计
+    FactorScoreBacktestParams, FactorScoreBacktestOutput, run_score_backtest,
     LowFrequencyBacktestResult, benchmark_returns_from_valid_scores, compute_low_frequency_backtest,
     LeakageFinding, LeakageAuditReport, audit_factor_timing, audit_factor_artifacts,
-    # 注册
-    FactorRegistry, FactorEntry,
+    # 因子类发现 / 加载
+    FactorClassRegistry, FactorRegistry, FactorEntry,
     load_factor_class, load_factor_classes, load_factor_module,
     normalize_standard_dependency_spec, register_factor_to_pipeline, rebuild_pipeline_registry,
     # 校验 + 模板
@@ -187,7 +188,7 @@ from quant_core.runtime import (
 
 | 模块 | 职责 | 不做 |
 |------|------|------|
-| factor | BaseFactor 定义 (单一范式, 1.0.0a8 移除 DAG) + execute_factor 求值 + FactorRunner 标准计算器 + FactorRegistry 注册 + validators / templates / dependency_graph + 低频 T+1 评价 + 前视审计 | 不做因子研究本身 (在 factor/research/) |
+| factor | BaseFactor 定义 (单一范式, 1.0.0a8 移除 DAG) + execute_factor 求值 + FactorRunner 标准计算器 + FactorClassRegistry 因子类发现 + validators / templates / dependency_graph + 低频 T+1 评价 + 前视审计 | 不做因子研究本身 (在 factor/research/) |
 | data/adapter | raw → matrix → 查询 | 不做数据接入脚本 (在 data/pipeline/) |
 | data/raw_layer | raw 元数据 + 加载抽象 | 不实际拉数据 (在 data/pipeline/) |
 | data/dq | 数据质量检查 | 不修复数据 (生成报告) |

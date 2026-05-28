@@ -101,7 +101,7 @@ entity = query.get_entity("factor_research", "EXAMPLE_FACTOR")
 
 **首选**: 调 [[agent/plugins/private/auto-factor-replicate/scripts/rebuild_catalog.py|rebuild_catalog.py]] 刷新 manifest 并触发 StateIndex 扫描。
 
-**次选**: 主 agent 自主扫盘 — 调 `quant_core.state_index.query.list_entities("factor_research")` 获取所有因子实体状态，或调 `quant_core.factor.FactorRegistry().discover(refresh=True).list_factors()` 获取所有因子 FactorEntry (含 factor_code / source / user / path / factor_cls)。
+**次选**: 主 agent 自主扫盘 — 调 `quant_core.state_index.query.list_entities("factor_research")` 获取所有因子实体状态，或调 `quant_core.factor.FactorClassRegistry().discover(refresh=True).list_factors()` 获取所有因子 FactorEntry (含 factor_code / source / user / path / factor_cls)。
 
 **阶段完成标志**:
 
@@ -127,7 +127,7 @@ entity = query.get_entity("factor_research", "EXAMPLE_FACTOR")
 | `origin` | SPEC.md 的 `## 来源类型` 字段：`research_replication` 或 `matrix_derived` |
 | `pipeline_method` | `manifest.json#pipeline_method`: `plugin / method / workflow_kind / entry_command` |
 
-> **路径查找**: 始终通过 `FactorRegistry().discover()` 动态扫盘获取 `FactorEntry.path` → research 因子定位到 `factor/research/{user}/{name}/exploration/factor.py`，standard 因子定位到 `factor/standard/{cat}/{name}/v{N}/factor.py`。`_path_index.yaml` 范式已废弃。
+> **路径查找**: 始终通过 `FactorClassRegistry().discover()` 动态扫盘获取 `FactorEntry.path` → research 因子定位到 `factor/research/{user}/{name}/exploration/factor.py`，standard 因子定位到 `factor/standard/{cat}/{name}/v{N}/factor.py`。`_path_index.yaml` 范式已废弃。
 
 ### Step 2: 输出状态仪表盘
 
@@ -230,7 +230,7 @@ standard 节点会校验: 若 research 私有脚本仍含 raw→matrix 实逻辑
 | 类型 | 资源 | 用途 |
 |------|------|------|
 | 脚本 | [[agent/plugins/private/auto-factor-replicate/scripts/rebuild_catalog.py\|rebuild_catalog.py]] | manifest 刷新 + StateIndex 扫描 (§3 首选入口) |
-| Python API | `quant_core.factor.FactorRegistry().discover()` | 扫盘获取 FactorEntry (§4 Step 1 次选) |
+| Python API | `quant_core.factor.FactorClassRegistry().discover()` | 扫盘获取 FactorEntry (§4 Step 1 次选) |
 | skill (主线) | [[agent/skills/factor/spec/SKILL.md\|spec]] | Phase 1 SPEC 生成 |
 | skill (主线) | [[agent/skills/factor/construct/SKILL.md\|construct]] | Phase 2 factor.py 渲染 |
 | skill (主线) | [[agent/skills/factor/backtest/SKILL.md\|backtest]] | Phase 3 FactorRunner 因子值计算 |

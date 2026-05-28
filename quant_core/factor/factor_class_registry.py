@@ -1,4 +1,4 @@
-"""FactorRegistry — 因子注册器 + StateIndex 索引
+"""FactorClassRegistry — 因子类发现与加载索引。
 
 扫描两条路径加载 Factor 类:
 - standard: factor/standard/<category>/<name>/latest/factor.py (默认只取活跃版本)
@@ -17,6 +17,10 @@ P4: 跨模块只通过 standard 包 + matrix 引用, 不串内部。
 
 核心能力: 动态 import factor.py + 按目录扫盘 + 双源 (research + standard) + StateIndex 重建。
 默认语义: standard 活跃版本优先; 已入库的同名 research 因子被 standard 覆盖, 不进入默认注册表。
+
+命名说明: 本模块只负责把 factor.py 发现/加载为 BaseFactor class, 不承担
+standard pipeline 注册或 StateIndex 实体写入; 后两者分别由
+standard_register.py 与 quant_core.state_index.scanner 负责。
 """
 
 from __future__ import annotations
@@ -183,8 +187,8 @@ def load_factor_classes(file_path: str | Path) -> list[type[BaseFactor]]:
     return classes
 
 
-class FactorRegistry:
-    """因子注册表 — 扫盘建索引, 按 code 取出 Factor 类。"""
+class FactorClassRegistry:
+    """因子类注册表 — 扫盘建索引, 按 code 取出 BaseFactor 子类。"""
 
     def __init__(
         self,
@@ -208,7 +212,7 @@ class FactorRegistry:
         strict: bool = False,
         include_inactive_standard_versions: bool | None = None,
         include_shadowed_research: bool | None = None,
-    ) -> "FactorRegistry":
+    ) -> "FactorClassRegistry":
         """扫盘建索引; refresh=True 强重扫.
 
         ★ v2 全局命名校验: factor_code 跨 source 必须唯一. strict=True 时重复直接 raise,
@@ -279,15 +283,15 @@ class FactorRegistry:
                     f"factor_code={code!r} 跨 source 同名 ({list(by_source)}); 升级期允许, 入库前需消解"
                 )
         if hard_errors:
-            msg = "FactorRegistry 全局命名冲突:\n  " + "\n  ".join(hard_errors)
+            msg = "FactorClassRegistry 全局命名冲突:\n  " + "\n  ".join(hard_errors)
             if strict:
                 raise ValueError(msg)
             warnings.warn(msg, stacklevel=3)
         for w in soft_warnings:
-            warnings.warn(f"[FactorRegistry] {w}", stacklevel=3)
+            warnings.warn(f"[FactorClassRegistry] {w}", stacklevel=3)
 
     def assert_no_matrix_collision(self) -> None:
-        """★ v2 Q6: 校验 factor_code 与已有 matrix 名不冲突 (loader 内 FactorRegistry > MatrixCatalog 优先, 但命名冲突会埋雷)."""
+        """★ v2 Q6: 校验 factor_code 与已有 matrix 名不冲突 (loader 内 FactorClassRegistry > MatrixCatalog 优先, 但命名冲突会埋雷)."""
         try:
             from quant_core.data.adapter.matrix_catalog import MatrixCatalog
             mat_names = set(MatrixCatalog().list())
@@ -406,7 +410,7 @@ class FactorRegistry:
                     classes = [load_factor_class(factor_py)]
                 if is_flat_legacy and len(classes) > 1:
                     warnings.warn(
-                        f"[FactorRegistry] standard 扁平路径 {factor_py} 含 {len(classes)} 个 Factor 类; "
+                        f"[FactorClassRegistry] standard 扁平路径 {factor_py} 含 {len(classes)} 个 Factor 类; "
                         f"新增标准包应使用 <cat>/<factor_code>/v{{N}}/ 独立目录",
                         stacklevel=2,
                     )
@@ -427,7 +431,7 @@ class FactorRegistry:
                     )
             except Exception as exc:  # noqa: BLE001
                 warnings.warn(
-                    f"[FactorRegistry] 跳过 standard {factor_py}: {type(exc).__name__}: {exc}",
+                    f"[FactorClassRegistry] 跳过 standard {factor_py}: {type(exc).__name__}: {exc}",
                     stacklevel=2,
                 )
         return entries
@@ -469,7 +473,7 @@ class FactorRegistry:
                     )
             except Exception as exc:  # noqa: BLE001
                 warnings.warn(
-                    f"[FactorRegistry] 跳过 research {factor_py}: {type(exc).__name__}: {exc}",
+                    f"[FactorClassRegistry] 跳过 research {factor_py}: {type(exc).__name__}: {exc}",
                     stacklevel=2,
                 )
         return entries
@@ -544,3 +548,8 @@ def _version_sort_key(version: str) -> tuple[int, int, int, str]:
     nums = [int(n) for n in re.findall(r"\d+", str(version))]
     nums = (nums + [0, 0, 0])[:3]
     return (-nums[0], -nums[1], -nums[2], str(version))
+
+
+# Backward-compatible public alias. 新代码优先使用 FactorClassRegistry,
+# 旧调用方的 `from quant_core.factor import FactorRegistry` 保持可用。
+FactorRegistry = FactorClassRegistry

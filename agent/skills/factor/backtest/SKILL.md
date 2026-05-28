@@ -28,7 +28,7 @@ skip-allowed: false
 
 ### §1.1 前置条件
 
-- `factor/research/{user}/{name}/SPEC.md` 存在 (经 `FactorRegistry().discover()` 动态发现)
+- `factor/research/{user}/{name}/SPEC.md` 存在 (经 `FactorClassRegistry().discover()` 动态发现)
 - `exploration/factor.py` 已通过 construct CP0-2 (validate / dry-load / 5-bar smoke)
 - `rounds/r{N}/` 已由 construct 创建 (含 `_metadata.json`, `phases.construct = "done"`)
 
@@ -71,7 +71,7 @@ backtest **不创建新轮次**, 直接复用 construct 创建的 r{N}.
 
 ```python
 from quant_core.factor.runner import FactorRunner
-from quant_core.factor.registry import load_factor_classes
+from quant_core.factor.factor_class_registry import load_factor_classes
 
 factor_classes = load_factor_classes("factor/research/{user}/{name}/exploration/factor.py")
 
@@ -101,7 +101,7 @@ for score_result in score_results.values():
 **data_loader 优先级** (内置, 自动):
 
 1. 本次 run_many 内 factor (本批 score_dir/<FC>/score.parquet)
-2. FactorRegistry (已 standard 入库, 走 `.data/cache/<cat>/<factor_code_lower>/score.parquet`)
+2. FactorClassRegistry (已 standard 入库, 走 `.data/cache/<cat>/<factor_code_lower>/score.parquet`)
 3. MatrixCatalog (matrix 名)
 
 **阶段感知路径**:
@@ -118,7 +118,7 @@ for score_result in score_results.values():
 | `rounds/r{N}/factors/<FACTOR_CODE>/` | 单因子隔离目录 (所有 origin 平等) | FactorRunner | align / standard |
 | `rounds/r{N}/factors/_summary.csv` | 多 Factor 横向 (含 origin 列) | backtest pipeline | 用户 + align |
 
-> 单因子目录的完整产物清单 (score / coverage / forward_returns × N / ic × N / groups × N × 4 / low_frequency × N / leakage_audit.json / factor_quick_check.json / FACTOR_REPORT.md / 8 图) 详见 `templates/artifacts_spec.md`.
+> 单因子目录的完整产物清单 (score / 标准 backtest DataFrame / coverage / forward_returns × N / ic × N / groups × N × 4 / low_frequency × N / leakage_audit.json / factor_quick_check.json / FACTOR_REPORT.md / 8 图) 详见 `templates/artifacts_spec.md`.
 
 ### §2.3 FactorRunner 调用细节
 
@@ -271,8 +271,9 @@ score_result = runner.run(
 | 脚本 (本 skill) | [[agent/skills/factor/backtest/scripts/run_params_from_spec.py\|run_params_from_spec.py]] | SPEC.md + CLI override → 标准 FactorRunner 参数集; 同时承接 SPEC cache 自环预检 |
 | 脚本 (本 skill) | [[agent/skills/factor/backtest/scripts/backtest_contract.py\|backtest_contract.py]] | SPEC/研报参数契约解析, 防 runner 默认值误用 (§2.3 硬约束) |
 | Python API | `quant_core.factor.low_frequency_backtest.compute_low_frequency_backtest` | 低频 T+1 标准净值/回撤/分组收益 (§2.3) |
+| Python API | `quant_core.factor.backtest.run_score_backtest` | score 文件/面板 → 标准 summary / 分年 summary / 净值 / IC / 覆盖率 / 回撤 / 相关性 DataFrame |
 | Python API | `quant_core.factor.leakage_audit` | 前视审计纯逻辑 API, 不承载 CLI (§2.5) |
-| Python API | `quant_core.factor.registry.load_factor_classes` | factor.py 多类加载 (§2.1) |
+| Python API | `quant_core.factor.factor_class_registry.load_factor_classes` | factor.py 多类加载 (§2.1) |
 | Python API | `quant_core.runtime.gpu_parallel` | GPU 并行资源计算器 (§6.2) |
 | Python API | `quant_core.utils.round_manager` (save_round_metadata / next_round_dir / get_current_round_dir) | rounds/r{N} phases 维护 (§1.2) |
 | 派生产物 | `rounds/r{N}/factors/{FACTOR_CODE}/` | 单因子隔离目录 (12-16 文件, §2.2) |
@@ -297,6 +298,8 @@ score_result = runner.run(
     --start 2010-01-01 --end 2023-12-31 \
     --horizons 10 --entry-lag 1 --n-groups 20 \
     --universe all_market \
+    --benchmark equal_weight --factor-direction high \
+    --standardize rank_pct --winsorize-sigma 3.0 \
     --user panyue --factor-name my_factor \
     --stage research
 

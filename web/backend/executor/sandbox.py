@@ -126,7 +126,7 @@ def _make_run_factor():
             return result
 
         # fallback: 直接跑 FactorRunner (不落 pipeline cache)
-        from quant_core.factor.registry import load_factor_classes
+        from quant_core.factor.factor_class_registry import load_factor_classes
         from quant_core.factor.runner import FactorRunner
         from quant_core.factor.backtest import analyze_factor_scores
 

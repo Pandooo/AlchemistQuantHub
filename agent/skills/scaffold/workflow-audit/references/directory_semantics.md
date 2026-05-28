@@ -9,7 +9,7 @@
 | 目录 | 语义 | 可写方 | 可读方 | 自动化写入? | 审计要点 |
 |------|------|--------|--------|------------|---------|
 | `factor/research/<user>/<name>/` | 因子研究 — 脚本 + SPEC + 探索产物 | agent (spec/construct/backtest) | agent + 人 | Yes | 临时研究产物, 不达标也无所谓 |
-| `factor/standard/<style>/<name>/v{N}/` | 因子成熟产物库 — 不可变版本包 | standardize.py (原子事务) | FactorRegistry / 所有消费方 | Yes (脚本化) | P5: 必须严格审核才能入; 禁止手动 cp/mv |
+| `factor/standard/<style>/<name>/v{N}/` | 因子成熟产物库 — 不可变版本包 | standardize.py (原子事务) | FactorClassRegistry / 所有消费方 | Yes (脚本化) | P5: 必须严格审核才能入; 禁止手动 cp/mv |
 | `strategy/research/<user>/<cat>/<name>/` | 策略研究 | agent (spec/construct/backtest) | agent + 人 | Yes | 同 factor/research |
 | `strategy/standard/<cat>/<name>/v{N}/` | 策略成熟产物库 | standardize 脚本 | StrategyRegistry | Yes | 同 factor/standard |
 | `.data/raw/<source>/` | 原始数据 (重, OSS 共享) | data plugin fetcher | raw_to_matrix | Yes | **不可直接消费**; 必须经 matrix 层转换 |

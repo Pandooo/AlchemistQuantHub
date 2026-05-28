@@ -56,7 +56,7 @@ data_env:
 
 ### §2.1 通用前置 (双路径都需)
 
-- ✅ `FactorRegistry().discover()` 能动态发现该因子 (research_replication/self_built) 或用户提供因子简短意图 (matrix_derived)
+- ✅ `FactorClassRegistry().discover()` 能动态发现该因子 (research_replication/self_built) 或用户提供因子简短意图 (matrix_derived)
 - ✅ `factor.py` 实现了 `quant_core.factor.BaseFactor` 子类 + `dependencies` 元组 + `calc(self, data)` 或 `calc(self, data, *, data_meta=None)` 方法 (base 导入兼容旧包)
 - ✅ matrix 数据就绪 — 主 agent 调 `MatrixCatalog.get_by_field()` 验通过 (大批量需求可委派 auto-data-ops 做 read-only 盘点), 所有 `dependencies` 字段都能从 `MatrixAdapter` 加载
 - ✅ 上游 matrix 构建链路已沉淀到 data pipeline — 允许 construct/backtest 阶段先在 research/exploration 放临时 raw→matrix 草稿, 但进入 standard 前必须迁移到 `data/pipeline/sources/<group>/<dataset>/`, 并在 SPEC.md 记录该 pipeline 入口; exploration 旧脚本只能作为 wrapper
@@ -168,7 +168,7 @@ factor/standard/<style>/<factor_code_lower>/
 - score 与 meta 落 `.data/cache/factor/<style>/<factor_code_lower>/`; IC / groups / coverage / 图表属于 `analysis_*` 可重复派生产物
 - 不放 SPEC.md (research 侧唯一来源, 通过 StateIndex `source_path` 反查)
 - 不新增 tags.yaml / metrics.json (必要元信息只保留在 factor.py 类属性; 历史文件不主动迁移)
-- 不放 tests/ (契约由 FactorRegistry 全局校验, 不需要 per-factor 测试)
+- 不放 tests/ (契约由 FactorClassRegistry 全局校验, 不需要 per-factor 测试)
 
 **research → standard 关系**: StateIndex 记录 research_path → standard_factors 映射:
 
@@ -642,8 +642,8 @@ D) 全部跳过
 - ❌ **跳过 verify_standard.py** 直接发布 (契约检查不通过禁止入库)
 - ❌ **新增 standard 包不走当前版本化结构** (必须 `<style>/<factor_code_lower>/v{N}/`; 不主动迁移历史包)
 - ❌ **多 Factor 类项目不拆散** (必须拆为多个 `<style>/<factor_code_lower>/` 独立目录)
-- ❌ **factor_code 与 matrix 名冲突** (FactorRegistry.assert_no_matrix_collision 校验)
-- ❌ **同 source 内 factor_code 重复** (FactorRegistry.discover 校验)
+- ❌ **factor_code 与 matrix 名冲突** (FactorClassRegistry.assert_no_matrix_collision 校验)
+- ❌ **同 source 内 factor_code 重复** (FactorClassRegistry.discover 校验)
 - ❌ **standard 目录放 SPEC.md / tags.yaml / metrics.json / tests/** (实体属性与状态统一收编到 StateIndex, 详细产物落 cache)
 - ❌ **backtest 结果严重异常 + research_replication 路径强行标准化** (必须用户确认 audit_status: below_anchor_overridden)
 - ❌ **incremental_ready=false 因子无人工授权直接入管线** (会被 cron 反复跑空)
@@ -659,7 +659,7 @@ D) 全部跳过
 |------|------|----------------|----------|
 | 脚本 (本 skill) | [[agent/skills/factor/standard/scripts/standardize.py\|standardize.py]] | 标准化主入口 — 三来源执行 (§7) | 主入口 (CLI) |
 | 脚本 (本 skill) | [[agent/skills/factor/standard/scripts/verify_standard.py\|verify_standard.py]] | 8 项契约检查 (§8) | 独立 CLI + standardize 内部调 |
-| 脚本 (本 skill) | [[agent/skills/factor/standard/scripts/dependency_graph_checks.py\|dependency_graph_checks.py]] | FactorRegistry / factor.py / 历史 SPEC → 泛化依赖图 (§2.1 / §8) | verify / align 审计 helper |
+| 脚本 (本 skill) | [[agent/skills/factor/standard/scripts/dependency_graph_checks.py\|dependency_graph_checks.py]] | FactorClassRegistry / factor.py / 历史 SPEC → 泛化依赖图 (§2.1 / §8) | verify / align 审计 helper |
 | Python API | `quant_core.state_index.scanner.scan_factors()` | 扫描 factor.py 类属性写入 StateIndex (§6 / §8.2) | standardize 内部 / CLI rebuild |
 | 脚本 (本 skill) | [[agent/skills/factor/standard/scripts/classify_by_barra.py\|classify_by_barra.py]] | Barra 风格分类 (§3.0) | standardize 内部 |
 | 脚本 (跨 skill) | [[agent/skills/factor/backtest/scripts/register_checkpoints.py\|register_checkpoints.py]] | 模型类因子权重清单 (§2.4 / §2.2) | CLI (回迁前) |

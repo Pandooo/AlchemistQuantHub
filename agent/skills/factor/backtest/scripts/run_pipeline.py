@@ -47,7 +47,7 @@ from quant_core.factor.leakage_audit import audit_factor_artifacts
 from quant_core.factor.low_frequency_backtest import compute_low_frequency_backtest
 from quant_core.factor.backtest import analyze_factor_scores
 from quant_core.factor.runner import FactorRunner
-from quant_core.factor.registry import load_factor_classes
+from quant_core.factor.factor_class_registry import load_factor_classes
 from quant_core.data.universe import Universe
 from quant_core.utils.round_manager import save_round_metadata
 

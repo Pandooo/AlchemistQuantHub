@@ -177,7 +177,7 @@ factor / strategy research 均以 per-project `manifest.json` 为流程路由事
 cache 反查:
 - standard factor: `.data/cache/factor/<style>/<name>/` → `factor/standard/<style>/<name>/v{N}/`
 - standard strategy: `.data/cache/strategy/<style>/<name>/` → `strategy/standard/<style>/<name>/v{N}/`
-- legacy/research: `.data/cache/<user>_<module>_<name>/` → FactorRegistry 或 strategy research 目录
+- legacy/research: `.data/cache/<user>_<module>_<name>/` → FactorClassRegistry 或 strategy research 目录
 
 否则标记为 **孤儿**, 进入 evolve 处置候选清单.
 
