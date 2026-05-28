@@ -28,15 +28,95 @@ def _setup_logging():
     )
 
 
+def _add_backtest_args(parser, *, include_skip: bool = True, legacy_names: bool = False) -> None:
+    if include_skip:
+        parser.add_argument("--skip-backtest", action="store_true", help="只落 score cache, 不刷新回测与图表")
+    period_name = "--horizon" if legacy_names else "--backtest-period"
+    groups_name = "--groups" if legacy_names else "--backtest-groups"
+    parser.add_argument(period_name, type=int, default=10, help="score 回测调仓/收益评价周期")
+    parser.add_argument(groups_name, type=int, default=20, help="score 回测分组数")
+    parser.add_argument("--entry-lag", type=int, default=1, help="建仓延迟, 单位为交易日")
+    parser.add_argument("--direction", choices=["high", "low", "ascending", "descending"], default="high")
+    parser.add_argument("--benchmark", default="偏股混合基金指数")
+    parser.add_argument("--benchmark-field")
+    parser.add_argument("--backtest-standardize", choices=["none", "rank_pct", "zscore", "minmax"], default="none")
+    parser.add_argument("--backtest-winsorize-sigma", type=float)
+    parser.add_argument("--neutralize-industry", action="store_true")
+    parser.add_argument("--industry-scheme")
+    parser.add_argument("--industry-field")
+    parser.add_argument("--min-listing-days", type=int)
+    parser.add_argument("--exclude-st", action="store_true")
+    parser.add_argument("--exclude-suspended", action="store_true")
+    parser.add_argument("--tradeable-field")
+    parser.add_argument("--st-field")
+    parser.add_argument("--suspended-field")
+    parser.add_argument("--listed-date-field")
+    parser.add_argument("--close-field")
+    parser.add_argument("--adj-factor-field")
+    parser.add_argument("--disable-adj-factor", action="store_true")
+    parser.add_argument("--no-png", action="store_true", help="不渲染 PNG 图表")
+    if include_skip:
+        parser.add_argument("--force-backtest", action="store_true", help="即使已有回测产物也重跑")
+    else:
+        parser.add_argument("--force", action="store_true", help="即使已有回测产物也重跑")
+
+
+def _make_backtest_spec(args):
+    from data.pipeline.sources.factor_standard.pipeline import FactorBacktestSpec
+
+    period = getattr(args, "backtest_period", None)
+    if period is None:
+        period = getattr(args, "horizon", 10)
+    groups = getattr(args, "backtest_groups", None)
+    if groups is None:
+        groups = getattr(args, "groups", 20)
+    force = getattr(args, "force_backtest", None)
+    if force is None:
+        force = getattr(args, "force", False)
+    adj_factor_field = getattr(args, "adj_factor_field", None)
+    if getattr(args, "disable_adj_factor", False):
+        adj_factor_field = ""
+    return FactorBacktestSpec(
+        rebalance_period=int(period),
+        n_groups=int(groups),
+        entry_lag=int(getattr(args, "entry_lag", 1)),
+        direction=getattr(args, "direction", "high"),
+        benchmark=getattr(args, "benchmark", "偏股混合基金指数"),
+        benchmark_field=getattr(args, "benchmark_field", None),
+        winsorize_sigma=getattr(args, "backtest_winsorize_sigma", None),
+        standardize=getattr(args, "backtest_standardize", "none"),
+        neutralize_industry=bool(getattr(args, "neutralize_industry", False)),
+        industry_scheme=getattr(args, "industry_scheme", None),
+        industry_field=getattr(args, "industry_field", None),
+        min_listing_days=getattr(args, "min_listing_days", None),
+        exclude_st=bool(getattr(args, "exclude_st", False)),
+        exclude_suspended=bool(getattr(args, "exclude_suspended", False)),
+        close_field=getattr(args, "close_field", None),
+        adj_factor_field=adj_factor_field,
+        tradeable_field=getattr(args, "tradeable_field", None),
+        st_field=getattr(args, "st_field", None),
+        suspended_field=getattr(args, "suspended_field", None),
+        listed_date_field=getattr(args, "listed_date_field", None),
+        render_charts=not bool(getattr(args, "no_png", False)),
+        force=bool(force),
+    )
+
+
 def _init_one(args_tuple):
     """单个因子初始化 (进程池 worker). 日志收集到返回值, 不依赖 stdout."""
-    code, force, time_strategy = args_tuple
+    code, force, time_strategy, run_backtest, backtest_spec = args_tuple
     import time
     t0 = time.time()
     try:
         from data.pipeline.sources.factor_standard.pipeline import FactorStandardPipeline
         pipeline = FactorStandardPipeline()
-        result = pipeline.init_factor(code, force=force, time_strategy=time_strategy)
+        result = pipeline.init_factor(
+            code,
+            force=force,
+            time_strategy=time_strategy,
+            run_backtest=run_backtest,
+            backtest_spec=backtest_spec,
+        )
         result["elapsed_s"] = round(time.time() - t0, 1)
         return code, result
     except Exception as e:
@@ -47,14 +127,19 @@ def _init_one(args_tuple):
         }
 
 
-def _update_one(code):
+def _update_one(args_tuple):
     """单个因子增量更新 (进程池 worker)."""
+    code, run_backtest, backtest_spec = args_tuple
     import time
     t0 = time.time()
     try:
         from data.pipeline.sources.factor_standard.pipeline import FactorStandardPipeline
         pipeline = FactorStandardPipeline()
-        result = pipeline.update_factor(code)
+        result = pipeline.update_factor(
+            code,
+            run_backtest=run_backtest,
+            backtest_spec=backtest_spec,
+        )
         result["elapsed_s"] = round(time.time() - t0, 1)
         return code, result
     except Exception as e:
@@ -65,10 +150,10 @@ def _update_one(code):
         }
 
 
-def _init_all_parallel(codes, *, force, time_strategy, n_workers):
+def _init_all_parallel(codes, *, force, time_strategy, run_backtest, backtest_spec, n_workers):
     """用进程池并行初始化多个因子, 主进程实时打印完成状态."""
     from concurrent.futures import ProcessPoolExecutor, as_completed
-    tasks = [(code, force, time_strategy) for code in codes]
+    tasks = [(code, force, time_strategy, run_backtest, backtest_spec) for code in codes]
     results = {}
     with ProcessPoolExecutor(max_workers=n_workers) as pool:
         futures = {pool.submit(_init_one, t): t[0] for t in tasks}
@@ -83,12 +168,13 @@ def _init_all_parallel(codes, *, force, time_strategy, n_workers):
     return results
 
 
-def _update_layer_parallel(codes, *, n_workers):
+def _update_layer_parallel(codes, *, run_backtest, backtest_spec, n_workers):
     """用进程池并行增量更新同一拓扑层内的多个因子."""
     from concurrent.futures import ProcessPoolExecutor, as_completed
     results = {}
     with ProcessPoolExecutor(max_workers=n_workers) as pool:
-        futures = {pool.submit(_update_one, code): code for code in codes}
+        tasks = [(code, run_backtest, backtest_spec) for code in codes]
+        futures = {pool.submit(_update_one, task): task[0] for task in tasks}
         for future in as_completed(futures):
             code, result = future.result()
             results[code] = result
@@ -116,15 +202,18 @@ def main():
         "--time-strategy", choices=["latest", "spec"], default="latest",
         help="latest=matrix 全量 (默认, 突破研报窗口); spec=SPEC §2.1 区间 (回测对齐)",
     )
+    _add_backtest_args(p_init)
 
     p_init_all = sub.add_parser("init-all", help="批量 init 全部未初始化因子")
     p_init_all.add_argument("--force", action="store_true")
     p_init_all.add_argument("--time-strategy", choices=["latest", "spec"], default="latest")
     p_init_all.add_argument("--continue-on-error", action="store_true", default=True)
     p_init_all.add_argument("--parallel", "-j", type=int, default=1, help="并行进程数 (默认 1 串行)")
+    _add_backtest_args(p_init_all)
 
     p_upd = sub.add_parser("update", help="增量更新单因子")
     p_upd.add_argument("factor_code")
+    _add_backtest_args(p_upd)
 
     p_repair = sub.add_parser("repair-registry", help="用已有 score.parquet 补齐单因子 StateIndex 运行记录")
     p_repair.add_argument("factor_code")
@@ -132,6 +221,7 @@ def main():
 
     p_upd_all = sub.add_parser("update-all", help="批量增量更新全部因子")
     p_upd_all.add_argument("--parallel", "-j", type=int, default=1, help="并行进程数 (默认 1 串行)")
+    _add_backtest_args(p_upd_all)
 
     p_plan = sub.add_parser("plan", help="查看单因子下一次 init/update 调度计划")
     p_plan.add_argument("factor_code")
@@ -154,12 +244,13 @@ def main():
 
     sub.add_parser("state-summary", help="按 next_action 聚合标准因子状态")
 
-    p_analysis = sub.add_parser("analysis", help="生成标准因子分析 parquet 与 PNG")
-    p_analysis.add_argument("factor_code")
-    p_analysis.add_argument("--horizon", type=int, default=10)
-    p_analysis.add_argument("--groups", type=int, default=20)
-    p_analysis.add_argument("--no-png", action="store_true")
-    p_analysis.add_argument("--force", action="store_true")
+    p_backtest = sub.add_parser(
+        "backtest",
+        aliases=["analysis"],
+        help="基于已落库 score 生成标准回测 parquet 与 PNG",
+    )
+    p_backtest.add_argument("factor_code")
+    _add_backtest_args(p_backtest, include_skip=False, legacy_names=True)
 
     args = parser.parse_args()
 
@@ -173,16 +264,24 @@ def main():
                 f"{pipeline._cache_dir_for(entry)} [origin={entry.get('origin')}]"
             )
     elif args.cmd == "init":
+        backtest_spec = _make_backtest_spec(args)
         result = pipeline.init_factor(
             args.factor_code, start=args.start, end=args.end,
             force=args.force, time_strategy=args.time_strategy,
+            run_backtest=not args.skip_backtest,
+            backtest_spec=backtest_spec,
         )
         print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
     elif args.cmd == "init-all":
+        backtest_spec = _make_backtest_spec(args)
         codes = [e["factor_code"] for e in pipeline.list_factors()]
         if args.parallel > 1:
             results = _init_all_parallel(
-                codes, force=args.force, time_strategy=args.time_strategy,
+                codes,
+                force=args.force,
+                time_strategy=args.time_strategy,
+                run_backtest=not args.skip_backtest,
+                backtest_spec=backtest_spec,
                 n_workers=args.parallel,
             )
         else:
@@ -190,7 +289,11 @@ def main():
             for code in codes:
                 try:
                     results[code] = pipeline.init_factor(
-                        code, force=args.force, time_strategy=args.time_strategy
+                        code,
+                        force=args.force,
+                        time_strategy=args.time_strategy,
+                        run_backtest=not args.skip_backtest,
+                        backtest_spec=backtest_spec,
                     )
                 except Exception as e:
                     results[code] = {"status": "failed", "error": f"{type(e).__name__}: {e}"}
@@ -209,18 +312,22 @@ def main():
                 if r.get("status") == "failed":
                     print(f"  {code}: {r.get('error', '')}")
     elif args.cmd == "update":
-        result = pipeline.update_factor(args.factor_code)
+        result = pipeline.update_factor(
+            args.factor_code,
+            run_backtest=not args.skip_backtest,
+            backtest_spec=_make_backtest_spec(args),
+        )
         print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
     elif args.cmd == "repair-registry":
         result = pipeline.repair_cache_registry(args.factor_code, force=args.force)
         print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
-    elif args.cmd == "analysis":
-        from data.pipeline.sources.factor_standard.analysis import run_factor_analysis
-        result = run_factor_analysis(
+    elif args.cmd in {"backtest", "analysis"}:
+        result = pipeline.run_factor_backtest(
             args.factor_code,
             horizon=args.horizon,
             groups=args.groups,
-            render_png=not args.no_png,
+            render_charts=not args.no_png,
+            backtest_spec=_make_backtest_spec(args),
             force=args.force,
         )
         print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
@@ -247,13 +354,25 @@ def main():
                         blocked_or_failed.add(code)
                     else:
                         runnable.append(code)
-                layer_result = _update_layer_parallel(runnable, n_workers=args.parallel) if runnable else {}
+                layer_result = (
+                    _update_layer_parallel(
+                        runnable,
+                        run_backtest=not args.skip_backtest,
+                        backtest_spec=_make_backtest_spec(args),
+                        n_workers=args.parallel,
+                    )
+                    if runnable
+                    else {}
+                )
                 for code, payload in layer_result.items():
                     if payload.get("status") in {"failed", "requires_training", "blocked"}:
                         blocked_or_failed.add(code)
                 result.update(layer_result)
         else:
-            result = pipeline.update_all()
+            result = pipeline.update_all(
+                run_backtest=not args.skip_backtest,
+                backtest_spec=_make_backtest_spec(args),
+            )
         print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
     elif args.cmd == "plan":
         result = pipeline.plan_update(args.factor_code).__dict__

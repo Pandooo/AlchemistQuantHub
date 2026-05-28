@@ -176,8 +176,10 @@ sharpe, calmar, coverage, suspect, preprocess_duplicate_check
 `rounds/r{N}/progress.jsonl` 由 `run_factor.py` 与 `run_backtest.py` 追加写入:
 
 ```json
+{"phase":"run_factor","event":"dependency_load_start","factor_code":"MAIN_FACTOR","field":"ricequant_cn_eq_stock_quote_1d_close"}
+{"phase":"run_factor","event":"execute_progress","factor_code":"MAIN_FACTOR","done":80,"total":2460,"current_date":"2013-04-22"}
 {"phase":"run_factor","event":"factor_start","factor_code":"MAIN_FACTOR"}
 {"phase":"run_backtest","event":"factor_done","factor_code":"MAIN_FACTOR","duplicate_check":"PASS"}
 ```
 
-长任务排障优先读这个文件, 再看终端日志。`validate_artifacts.py` 会把缺失的 `progress.jsonl` 视为失败。
+长任务排障优先读这个文件, 再看终端日志。`run_factor.py --progress-every N` 默认每 20 个 output date 记录一次单 factor 内部进度；超过 2 分钟没有新事件时, 应先确认进程状态或重跑降低 N, 不得基于因子类型猜测。`validate_artifacts.py` 会把缺失的 `progress.jsonl` 视为失败。

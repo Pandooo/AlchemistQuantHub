@@ -158,6 +158,8 @@ def execute_factor(
     *,
     universe: Any = None,
     data_loader: Callable[[str], pd.DataFrame] | None = None,
+    progress_callback: Callable[[dict[str, Any]], None] | None = None,
+    progress_every: int = 0,
 ) -> pd.DataFrame:
     """执行因子, 返回 date × symbol DataFrame。
 
@@ -167,6 +169,8 @@ def execute_factor(
         start / end: 期间 (含)
         universe: 股票池 (FactorRunner 负责解析为 ids), 与 ids 二选一
         data_loader: 自定义数据加载器 (单测用); 默认走 MatrixAdapter
+        progress_callback: 可选进度回调, 接收 JSON-safe dict
+        progress_every: 每 N 个 output date 触发一次逐 bar 进度; 0 表示不触发
 
     安全约束:
         每个 bar T 的 calc(data) 仅能看到 [T-window+1, T] 的数据, 物理切片防前视。
@@ -178,7 +182,16 @@ def execute_factor(
         raise TypeError(
             f"factor 必须是 BaseFactor 子类, 收到 {type(factor).__name__}"
         )
-    return _execute_basefactor(factor, ids, start, end, loader, universe=universe)
+    return _execute_basefactor(
+        factor,
+        ids,
+        start,
+        end,
+        loader,
+        universe=universe,
+        progress_callback=progress_callback,
+        progress_every=progress_every,
+    )
 
 
 def _execute_basefactor(
@@ -189,8 +202,21 @@ def _execute_basefactor(
     loader: Callable[[str], pd.DataFrame],
     *,
     universe: Any = None,
+    progress_callback: Callable[[dict[str, Any]], None] | None = None,
+    progress_every: int = 0,
 ) -> pd.DataFrame:
     definition = factor_cls.definition()
+    factor_code = getattr(factor_cls, "factor_code", "") or factor_cls.__name__
+
+    def emit_progress(payload: dict[str, Any]) -> None:
+        if progress_callback is None:
+            return
+        progress_callback({
+            "factor_code": factor_code,
+            "factor_class": factor_cls.__name__,
+            **payload,
+        })
+
     # ★ Mask 字段名集合 (与 Dependency.field 严格不重合 — 同名会让语义崩塌)
     dep_fields_set = {d.field for d in definition.dependencies}
     for m in definition.masks:
@@ -224,6 +250,8 @@ def _execute_basefactor(
     # 1a. 加载标准依赖 (★ 双 index matrix 自动扁平化为单 index)
     full_data: dict[str, pd.DataFrame] = {}
     for field_name in sorted({dep.field for dep in standard_deps}):
+        dep_started = time.perf_counter()
+        emit_progress({"event": "dependency_load_start", "field": field_name})
         df = loader(field_name)
         df = df.copy()
         # ★ 双 index 处理: MultiIndex(ann_date, biz_date) → 扁平化
@@ -237,6 +265,12 @@ def _execute_basefactor(
         if ids:
             df = df.reindex(columns=ids)
         full_data[field_name] = df
+        emit_progress({
+            "event": "dependency_load_done",
+            "field": field_name,
+            "shape": [int(df.shape[0]), int(df.shape[1])],
+            "elapsed_sec": round(time.perf_counter() - dep_started, 2),
+        })
 
     # 1a'. 加载 intraday_1min 字段 (全量 concat, 可按 intraday_year_range 限定年份防 OOM).
     #   dep.field 必须是 glob pattern, e.g. "manual_cn_eq_stock_quote_1m_*_close"
@@ -247,6 +281,8 @@ def _execute_basefactor(
         matrix_root = _Path(".data/matrix")
         for dep in intraday_1min_deps:
             pattern = dep.field
+            dep_started = time.perf_counter()
+            emit_progress({"event": "dependency_load_start", "field": pattern, "kind": "intraday_1min"})
             if "*" not in pattern:
                 raise ValueError(
                     f"intraday_1min Dependency.field {pattern!r} 必须含 '*' glob 通配符 "
@@ -288,6 +324,13 @@ def _execute_basefactor(
             if ids:
                 df_concat = df_concat.reindex(columns=ids)
             full_data[pattern] = df_concat
+            emit_progress({
+                "event": "dependency_load_done",
+                "field": pattern,
+                "kind": "intraday_1min",
+                "shape": [int(df_concat.shape[0]), int(df_concat.shape[1])],
+                "elapsed_sec": round(time.perf_counter() - dep_started, 2),
+            })
 
     # ★ field_meta_map: 收集每个字段的元信息 (resample 状态 / 原始 index), 供 calc(data_meta=...) 消费
     field_meta_map: dict[str, FieldMeta] = {}
@@ -494,6 +537,15 @@ def _execute_basefactor(
     max_window = max((dep.window for dep in definition.dependencies), default=1)
     lookback_anchor = _lookback_anchor(output_dates[0], available_dates, max_window - 1)
     execution_dates = [d for d in available_dates if lookback_anchor <= d <= output_dates[-1]]
+    emit_progress({
+        "event": "execute_start",
+        "output_dates": len(output_dates),
+        "execution_dates": len(execution_dates),
+        "dependencies": len(definition.dependencies),
+        "max_window": max_window,
+        "start": output_dates[0],
+        "end": output_dates[-1],
+    })
 
     # 3. 严格逐 bar 计算 (calc 必返 Series, 物理切片防前视)
     instance = factor_cls()
@@ -516,6 +568,7 @@ def _execute_basefactor(
         universe_context = symbol_context
     rows: dict[str, pd.Series] = {}
     log_every = int(os.environ.get("AQH_FACTOR_EXECUTE_LOG_EVERY", "0") or "0")
+    emit_every = max(int(progress_every or 0), 0)
     started = time.perf_counter()
     if log_every > 0:
         print(
@@ -567,6 +620,16 @@ def _execute_basefactor(
                 "若需向量化整段计算请显式在 calc 内 .iloc[-1] 取截面 (e.g. close.pct_change(20).iloc[-1])."
             )
         rows[current_date] = series.reindex(current_symbols)
+        if emit_every > 0 and (idx_out == 1 or idx_out % emit_every == 0 or idx_out == len(output_dates)):
+            elapsed = time.perf_counter() - started
+            emit_progress({
+                "event": "execute_progress",
+                "done": idx_out,
+                "total": len(output_dates),
+                "current_date": current_date,
+                "elapsed_sec": round(elapsed, 2),
+                "dates_per_sec": round(idx_out / elapsed, 4) if elapsed > 0 else None,
+            })
         if log_every > 0 and (idx_out == 1 or idx_out % log_every == 0 or idx_out == len(output_dates)):
             print(
                 f"[execute_factor] {factor_cls.__name__}: "
@@ -584,6 +647,11 @@ def _execute_basefactor(
         membership = membership.fillna(False).astype(bool)
         frame = frame.where(membership)
         frame.attrs["symbol_membership"] = membership
+    emit_progress({
+        "event": "execute_done",
+        "shape": [int(frame.shape[0]), int(frame.shape[1])],
+        "elapsed_sec": round(time.perf_counter() - started, 2),
+    })
     return frame
 
 

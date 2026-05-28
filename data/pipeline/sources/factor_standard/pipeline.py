@@ -1,12 +1,13 @@
-"""factor_standard 运维管线 — 基于 quant_core.factor.FactorRunner 的标准因子运维.
+"""factor_standard 运维管线 — 基于 quant_core.factor 的标准因子运维.
 
 ★ 责任范围 (与 standard skill 责任分离):
     - standard skill (standardize.py): 固化 factor.py / 模型资产, 注册 StateIndex
-    - factor_standard pipeline (本模块): 读 StateIndex → 跑 FactorRunner → 落 cache 第三层 (paths.cache.factor/{style}/{name}/)
+    - factor_standard pipeline (本模块): 扫 standard → 写 StateIndex → 跑 FactorRunner → 落 cache 第三层
+      → 跑 score backtest / charts
 
 ★ 三个核心动作:
-    - init_factor(factor_code): 首次落 cache (完整区间)
-    - update_factor(factor_code): 增量更新 cache (按 matrix 最新 enddate)
+    - init_factor(factor_code): 注册标准包 + 首次落 cache + 首次回测图表
+    - update_factor(factor_code): 增量更新 cache + 刷新回测图表
     - update_all(): 批量增量
 
 ★ 触发方式 (M2 当前态):
@@ -25,7 +26,7 @@ import logging
 import os
 import sys
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, fields, replace
 from datetime import date, datetime
 from fnmatch import fnmatch
 from pathlib import Path
@@ -83,6 +84,40 @@ class FactorRunSpec:
     force: bool = False
     reason: str = ""
     model_plan: dict | None = None
+
+
+@dataclass(frozen=True)
+class FactorBacktestSpec:
+    """标准因子 score 回测/图表落库参数.
+
+    这里描述的是评估层参数, 不参与因子值计算。默认显式不做 winsorize /
+    standardize / neutralize, 避免 factor.py 的 post_processing 与回测层重复处理。
+    """
+
+    rebalance_period: int = 10
+    n_groups: int = 20
+    entry_lag: int = 1
+    direction: str = "high"
+    benchmark: str = "偏股混合基金指数"
+    benchmark_field: str | None = None
+    winsorize_sigma: float | None = None
+    standardize: str = "none"
+    neutralize_industry: bool = False
+    industry_scheme: str | None = None
+    industry_field: str | None = None
+    min_listing_days: int | None = None
+    exclude_st: bool = False
+    exclude_suspended: bool = False
+    exclude_untradeable: bool = True
+    close_field: str | None = None
+    adj_factor_field: str | None = None
+    tradeable_field: str | None = None
+    st_field: str | None = None
+    suspended_field: str | None = None
+    listed_date_field: str | None = None
+    render_charts: bool = True
+    write_legacy: bool = True
+    force: bool = False
 
 
 def _safe_json(o):
@@ -169,6 +204,31 @@ class FactorStandardPipeline:
     def __init__(self, cache_root: Path | None = None):
         self.cache_root = cache_root or _FACTOR_CACHE_ROOT
         self.cache_root.mkdir(parents=True, exist_ok=True)
+
+    # ----- StateIndex init -----
+
+    def init_registry(self) -> dict:
+        """扫描 factor/standard 并把标准因子基本信息落入 StateIndex SQLite."""
+        from quant_core.state_index.scanner import scan_factor_standard
+
+        count = scan_factor_standard()
+        _emit_progress(
+            "init_factor:state_index_scanned",
+            "标准因子基本信息已同步到 StateIndex",
+            payload={"entity_count": count},
+        )
+        return {"status": "done", "entity_count": count}
+
+    @staticmethod
+    def _coerce_backtest_spec(spec: FactorBacktestSpec | dict | None) -> FactorBacktestSpec:
+        if spec is None:
+            return FactorBacktestSpec()
+        if isinstance(spec, FactorBacktestSpec):
+            return spec
+        if isinstance(spec, dict):
+            allowed = {item.name for item in fields(FactorBacktestSpec)}
+            return FactorBacktestSpec(**{k: v for k, v in spec.items() if k in allowed})
+        raise TypeError(f"unsupported backtest spec: {type(spec).__name__}")
 
     # ----- registry IO (StateIndex) -----
 
@@ -978,8 +1038,10 @@ class FactorStandardPipeline:
         merge: bool = False,
         time_strategy: str = "latest",
         model_plan: dict | None = None,
+        run_backtest: bool = True,
+        backtest_spec: FactorBacktestSpec | dict | None = None,
     ) -> dict:
-        """首次初始化标准因子 cache 第三层.
+        """初始化标准因子第三层产物.
 
         Args:
             factor_code: registry 中的 factor_code
@@ -989,12 +1051,17 @@ class FactorStandardPipeline:
                 - "latest" (默认): 用 matrix 数据实际覆盖范围 (突破研报窗口, 生产管线默认)
                 - "spec": 用 SPEC.md §2.1 start_date_repro/end_date_repro (回测对齐)
 
-        Returns: {"status": "done"|"skipped"|"failed", "cache_dir": str, "shape": [..], "ic": {..}}
+            run_backtest: 是否在 score 落库后刷新标准 score 回测与 charts
+            backtest_spec: score 回测参数, 默认走 FactorBacktestSpec
+
+        Returns: {"status": "done"|"skipped"|"failed", "cache_dir": str, "factors": {...}}
         """
         _emit_progress("init_factor:start", f"init_factor {factor_code}", payload={"factor_code": factor_code})
+        self.init_registry()
         entry = self._find_entry(factor_code)
         if entry is None:
             return {"status": "failed", "error": f"factor_code={factor_code!r} 不在 StateIndex"}
+        backtest_spec_obj = self._coerce_backtest_spec(backtest_spec)
 
         # ★ 2026-05-12: 跨因子 DAG 检测 (防 A→B→A 环)
         try:
@@ -1006,7 +1073,19 @@ class FactorStandardPipeline:
         cache_dir = self._cache_dir_for(entry)
         if cache_dir.exists() and (cache_dir / "score.parquet").exists() and not force and not merge:
             logger.info(f"[init_factor] {factor_code} cache 已存在, 跳过 (--force 覆盖)")
-            return {"status": "skipped", "cache_dir": str(cache_dir), "reason": "cache exists"}
+            backtest_result = None
+            if run_backtest:
+                backtest_result = self.run_factor_backtest(
+                    factor_code,
+                    backtest_spec=backtest_spec_obj,
+                    force=backtest_spec_obj.force,
+                )
+            return {
+                "status": "skipped",
+                "cache_dir": str(cache_dir),
+                "reason": "cache exists",
+                "backtest": backtest_result,
+            }
 
         standard_path = _PROJECT_ROOT / entry["standard_path"]
         factor_py = standard_path / "factor.py"
@@ -1037,6 +1116,7 @@ class FactorStandardPipeline:
             cache_dir.mkdir(parents=True, exist_ok=True)
 
             all_results = {}
+            backtest_results = {}
             run_starts: list[str] = []
             run_ends: list[str] = []
             for cls in classes:
@@ -1084,6 +1164,13 @@ class FactorStandardPipeline:
                 cls_cache_dir = cache_dir if len(classes) == 1 else cache_dir / cls.factor_code
                 cls_cache_dir.mkdir(parents=True, exist_ok=True)
                 self._write_cache_artifacts(result, cls_cache_dir, cls, entry, merge=merge)
+                if run_backtest:
+                    backtest_results[cls.factor_code] = self._run_score_backtest_for_cache(
+                        entry=entry,
+                        factor_code=cls.factor_code,
+                        cache_dir=cls_cache_dir,
+                        spec=replace(backtest_spec_obj, force=True),
+                    )
                 _emit_progress("init_factor:class_done",
                                f"{cls.factor_code} 完成 (shape={list(result.factor_values.shape)})",
                                payload={"factor_code": cls.factor_code,
@@ -1096,6 +1183,7 @@ class FactorStandardPipeline:
                         if result.universe_context is not None
                         else None
                     ),
+                    "backtest": backtest_results.get(cls.factor_code),
                 }
 
         # 记录运行结果到 StateIndex (cache 边界 + lineage)
@@ -1109,13 +1197,37 @@ class FactorStandardPipeline:
         )
         _emit_progress("init_factor:cache_registry_written",
                        "StateIndex 运行记录写入完成", payload={"cache_dir": str(cache_dir)})
-        return {"status": "done", "cache_dir": str(cache_dir), "factors": all_results}
+        return {
+            "status": "done",
+            "cache_dir": str(cache_dir),
+            "factors": all_results,
+            "backtest": backtest_results,
+        }
 
-    def update_factor(self, factor_code: str) -> dict:
+    def update_factor(
+        self,
+        factor_code: str,
+        *,
+        run_backtest: bool = True,
+        backtest_spec: FactorBacktestSpec | dict | None = None,
+    ) -> dict:
         """增量更新单个因子 cache (取 cache 最新日期 → matrix 最新 enddate)."""
+        backtest_spec_obj = self._coerce_backtest_spec(backtest_spec)
         spec = self.plan_update(factor_code)
         if spec.mode == "skip":
-            return {"status": "skipped", "reason": spec.reason, "run_spec": spec.__dict__}
+            backtest_result = None
+            if run_backtest:
+                backtest_result = self.run_factor_backtest(
+                    factor_code,
+                    backtest_spec=backtest_spec_obj,
+                    force=backtest_spec_obj.force,
+                )
+            return {
+                "status": "skipped",
+                "reason": spec.reason,
+                "run_spec": spec.__dict__,
+                "backtest": backtest_result,
+            }
         if spec.mode in {"requires_training", "blocked"}:
             result = {
                 "status": spec.mode,
@@ -1129,7 +1241,14 @@ class FactorStandardPipeline:
             return result
         if spec.mode == "init":
             logger.warning(f"[update_factor] {factor_code} 未初始化, 走 init_factor")
-            return self.init_factor(factor_code, start=spec.start, end=spec.end, model_plan=spec.model_plan)
+            return self.init_factor(
+                factor_code,
+                start=spec.start,
+                end=spec.end,
+                model_plan=spec.model_plan,
+                run_backtest=run_backtest,
+                backtest_spec=backtest_spec_obj,
+            )
         if spec.mode != "update":
             return {"status": "failed", "error": spec.reason or f"无法规划 {factor_code} 增量"}
 
@@ -1141,6 +1260,8 @@ class FactorStandardPipeline:
             force=spec.force,
             merge=spec.merge_cache,
             model_plan=spec.model_plan,
+            run_backtest=run_backtest,
+            backtest_spec=backtest_spec_obj,
         )
         result["run_spec"] = spec.__dict__
         return result
@@ -1195,11 +1316,18 @@ class FactorStandardPipeline:
                     }
         return {"layers": layers, "specs": specs}
 
-    def update_all(self, factor_codes: list[str] | None = None) -> dict:
+    def update_all(
+        self,
+        factor_codes: list[str] | None = None,
+        *,
+        run_backtest: bool = True,
+        backtest_spec: FactorBacktestSpec | dict | None = None,
+    ) -> dict:
         """按拓扑顺序批量增量更新 registry 中的因子."""
         results = {}
         blocked_or_failed: set[str] = set()
         entries = self._entry_by_code()
+        backtest_spec_obj = self._coerce_backtest_spec(backtest_spec)
         for layer in self.dependency_layers(factor_codes):
             for code in layer:
                 upstream_blockers = [
@@ -1215,7 +1343,11 @@ class FactorStandardPipeline:
                     blocked_or_failed.add(code)
                     continue
                 try:
-                    results[code] = self.update_factor(code)
+                    results[code] = self.update_factor(
+                        code,
+                        run_backtest=run_backtest,
+                        backtest_spec=backtest_spec_obj,
+                    )
                     if results[code].get("status") in {"failed", "requires_training", "blocked"}:
                         blocked_or_failed.add(code)
                 except Exception as e:
@@ -1223,6 +1355,288 @@ class FactorStandardPipeline:
                     blocked_or_failed.add(code)
                     logger.error(f"[update_all] {code} 失败: {e}")
         return results
+
+    # ----- 标准 score backtest / charts -----
+
+    def run_factor_backtest(
+        self,
+        factor_code: str,
+        *,
+        backtest_spec: FactorBacktestSpec | dict | None = None,
+        horizon: int | None = None,
+        groups: int | None = None,
+        render_charts: bool | None = None,
+        force: bool | None = None,
+    ) -> dict:
+        """对已落库的 standard factor score 运行标准回测与图表落库."""
+        spec = self._coerce_backtest_spec(backtest_spec)
+        if horizon is not None:
+            spec = replace(spec, rebalance_period=int(horizon))
+        if groups is not None:
+            spec = replace(spec, n_groups=int(groups))
+        if render_charts is not None:
+            spec = replace(spec, render_charts=bool(render_charts))
+        if force is not None:
+            spec = replace(spec, force=bool(force))
+
+        entry = self._find_entry(factor_code)
+        if entry is None:
+            self.init_registry()
+            entry = self._find_entry(factor_code)
+        if entry is None:
+            return {"status": "failed", "error": f"factor_code={factor_code!r} 不在 StateIndex"}
+
+        cache_dir = self._cache_dir_for(entry)
+        targets = self._score_cache_targets(cache_dir, fallback_code=str(entry.get("factor_code") or factor_code))
+        if not targets:
+            return {"status": "failed", "error": f"cache 中没有 score.parquet: {cache_dir}"}
+
+        results = {}
+        for code, cls_cache_dir in targets:
+            results[code] = self._run_score_backtest_for_cache(
+                entry=entry,
+                factor_code=code,
+                cache_dir=cls_cache_dir,
+                spec=spec,
+            )
+        statuses = {str(item.get("status")) for item in results.values()}
+        if statuses == {"skipped"}:
+            status = "skipped"
+        elif "failed" in statuses and len(statuses) == 1:
+            status = "failed"
+        elif "failed" in statuses:
+            status = "partial"
+        else:
+            status = "done"
+        return {
+            "status": status,
+            "cache_dir": str(cache_dir),
+            "factors": results,
+            "backtest_spec": self._backtest_spec_payload(spec),
+        }
+
+    @staticmethod
+    def _score_cache_targets(cache_dir: Path, *, fallback_code: str) -> list[tuple[str, Path]]:
+        score = cache_dir / "score.parquet"
+        if score.exists():
+            return [(str(fallback_code).upper(), cache_dir)]
+        targets: list[tuple[str, Path]] = []
+        if cache_dir.exists():
+            for sub in sorted(cache_dir.iterdir()):
+                if sub.is_dir() and (sub / "score.parquet").exists():
+                    targets.append((sub.name.upper(), sub))
+        return targets
+
+    @staticmethod
+    def _analysis_dir(cache_dir: Path, spec: FactorBacktestSpec) -> Path:
+        return cache_dir / f"analysis_{int(spec.rebalance_period)}d_{int(spec.n_groups)}g"
+
+    @staticmethod
+    def _backtest_spec_payload(spec: FactorBacktestSpec) -> dict:
+        return {item.name: getattr(spec, item.name) for item in fields(FactorBacktestSpec)}
+
+    def _score_backtest_params(
+        self,
+        entry: dict,
+        spec: FactorBacktestSpec,
+        *,
+        universe_context,
+        has_target_universe: bool,
+    ):
+        from quant_core.factor.backtest import FactorScoreBacktestParams
+
+        price_fields = _runner_price_fields_for_entry(entry)
+        close_field = spec.close_field or price_fields.get("close_field") or _DEFAULT_CLOSE_FIELD
+        if spec.adj_factor_field == "":
+            adj_factor_field = None
+        elif spec.adj_factor_field is not None:
+            adj_factor_field = spec.adj_factor_field
+        else:
+            adj_factor_field = price_fields.get("adj_factor_field")
+
+        return FactorScoreBacktestParams(
+            rebalance_period=int(spec.rebalance_period),
+            benchmark=spec.benchmark,
+            benchmark_field=spec.benchmark_field,
+            n_groups=int(spec.n_groups),
+            universe=universe_context.pool if (universe_context is not None and has_target_universe) else None,
+            entry_lag=int(spec.entry_lag),
+            direction=spec.direction,
+            winsorize_sigma=spec.winsorize_sigma,
+            standardize=spec.standardize or "none",
+            neutralize_industry=bool(spec.neutralize_industry),
+            industry_scheme=spec.industry_scheme,
+            industry_field=spec.industry_field,
+            min_listing_days=spec.min_listing_days,
+            exclude_st=bool(spec.exclude_st),
+            exclude_suspended=bool(spec.exclude_suspended),
+            exclude_untradeable=bool(spec.exclude_untradeable),
+            close_field=close_field,
+            adj_factor_field=adj_factor_field,
+            tradeable_field=spec.tradeable_field,
+            st_field=spec.st_field,
+            suspended_field=spec.suspended_field,
+            listed_date_field=spec.listed_date_field,
+            require_universe_preprocess=True,
+        )
+
+    def _run_score_backtest_for_cache(
+        self,
+        *,
+        entry: dict,
+        factor_code: str,
+        cache_dir: Path,
+        spec: FactorBacktestSpec,
+    ) -> dict:
+        score_path = cache_dir / "score.parquet"
+        if not score_path.exists():
+            return {"status": "failed", "error": f"score.parquet 不存在: {score_path}"}
+        out_dir = self._analysis_dir(cache_dir, spec)
+        summary_path = out_dir / "summary.parquet"
+        if summary_path.exists() and not spec.force:
+            return {
+                "status": "skipped",
+                "reason": "backtest exists",
+                "output_dir": str(out_dir),
+            }
+
+        score = pd.read_parquet(score_path)
+        if score.empty:
+            return {"status": "failed", "error": f"score.parquet 为空: {score_path}"}
+        if not isinstance(score.index, pd.DatetimeIndex):
+            score = score.copy()
+            score.index = pd.to_datetime(score.index, errors="coerce")
+        score = score[~score.index.isna()].sort_index()
+        if score.empty:
+            return {"status": "failed", "error": f"score.parquet 无有效日期索引: {score_path}"}
+
+        from quant_core.factor.backtest import run_score_backtest
+        from quant_core.factor.charts import render_score_backtest_charts
+        from quant_core.factor.runner import (
+            infer_standard_factor_universe,
+            load_target_universe_frame,
+        )
+
+        _emit_progress(
+            "factor_backtest:start",
+            f"{factor_code}: 运行 score backtest",
+            payload={
+                "factor_code": factor_code,
+                "cache_dir": str(cache_dir),
+                "period": int(spec.rebalance_period),
+                "groups": int(spec.n_groups),
+            },
+        )
+        universe_context = infer_standard_factor_universe(factor_code, project_root=_PROJECT_ROOT)
+        target_universe = (
+            load_target_universe_frame(
+                universe_context,
+                score.index,
+                project_root=_PROJECT_ROOT,
+                columns=list(score.columns),
+            )
+            if universe_context is not None
+            else None
+        )
+        params = self._score_backtest_params(
+            entry,
+            spec,
+            universe_context=universe_context,
+            has_target_universe=target_universe is not None,
+        )
+        output = run_score_backtest(
+            score,
+            out_dir,
+            params,
+            target_universe=target_universe,
+            write_legacy=bool(spec.write_legacy),
+            write_charts=False,
+        )
+        chart_paths = {}
+        if spec.render_charts:
+            chart_paths = {
+                key: str(path)
+                for key, path in render_score_backtest_charts(out_dir).items()
+            }
+        summary = self._write_backtest_summary_json(
+            factor_code=factor_code,
+            cache_dir=cache_dir,
+            out_dir=out_dir,
+            output=output,
+            chart_paths=chart_paths,
+            universe_context=universe_context,
+            target_universe_loaded=target_universe is not None,
+        )
+        _emit_progress(
+            "factor_backtest:done",
+            f"{factor_code}: score backtest 完成",
+            payload={"factor_code": factor_code, "output_dir": str(out_dir)},
+        )
+        return {
+            "status": "done",
+            "output_dir": str(out_dir),
+            "params": output.params.to_dict(),
+            "summary": summary,
+            "charts": chart_paths,
+            "warnings": output.warnings,
+        }
+
+    def _write_backtest_summary_json(
+        self,
+        *,
+        factor_code: str,
+        cache_dir: Path,
+        out_dir: Path,
+        output,
+        chart_paths: dict[str, str],
+        universe_context,
+        target_universe_loaded: bool,
+    ) -> dict:
+        summary_row = output.summary.iloc[0].to_dict() if not output.summary.empty else {}
+        payload = {
+            "factor_code": str(factor_code).upper(),
+            "horizon": int(output.params.main_horizon()),
+            "groups": int(output.params.n_groups),
+            "cache_dir": self._rel_path(cache_dir),
+            "output_dir": self._rel_path(out_dir),
+            "date_range": self._frame_date_range(output.long_nav),
+            "target_universe": universe_context.pool if universe_context is not None else None,
+            "target_universe_matrix": universe_context.matrix_name if universe_context is not None else None,
+            "target_universe_loaded": bool(target_universe_loaded),
+            "params": output.params.to_dict(),
+            "metrics": {key: _safe_json(value) for key, value in summary_row.items()},
+            "warnings": output.warnings,
+            "charts": {key: self._rel_path(Path(path)) for key, path in chart_paths.items()},
+            "standard_outputs": {
+                name: self._rel_path(Path(path))
+                for name, path in output.paths.items()
+            },
+        }
+        (out_dir / "summary.json").write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2, default=_safe_json),
+            encoding="utf-8",
+        )
+        return payload
+
+    @staticmethod
+    def _frame_date_range(frame: pd.DataFrame) -> dict[str, str | None]:
+        if frame is None or frame.empty:
+            return {"start": None, "end": None}
+        idx = pd.to_datetime(frame.index, errors="coerce")
+        idx = idx[~pd.isna(idx)]
+        if len(idx) == 0:
+            return {"start": None, "end": None}
+        return {
+            "start": pd.Timestamp(idx.min()).date().isoformat(),
+            "end": pd.Timestamp(idx.max()).date().isoformat(),
+        }
+
+    @staticmethod
+    def _rel_path(path: Path) -> str:
+        try:
+            return str(path.relative_to(_PROJECT_ROOT))
+        except ValueError:
+            return str(path)
 
     def detect_orphan_caches(self) -> list[Path]:
         """扫 .data/cache/ 找未注册的孤儿 cache 目录.

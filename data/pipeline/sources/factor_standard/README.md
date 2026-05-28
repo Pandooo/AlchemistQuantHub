@@ -1,13 +1,13 @@
 # factor_standard 运维管线
 
-> **定位**: 标准因子的运维入口. 与 `ricequant/` / `gild/` 等数据源 pipeline **责任相似但内容不同** — 数据源 pipeline 接入外部 raw, 本 pipeline 跑 quant_core.factor.FactorRunner 落 cache 第三层.
+> **定位**: 标准因子的运维入口. 与 `ricequant/` / `gild/` 等数据源 pipeline **责任相似但内容不同** — 数据源 pipeline 接入外部 raw, 本 pipeline 调度 `quant_core.factor` 完成标准因子注册、score cache、score backtest 与图表落库.
 
 ## 责任划分
 
 | 模块 | 职责 | 何时调用 |
 |---|---|---|
 | `agent/skills/factor/standard/` (skill) | 写入当前标准包结构 `factor.py` / 可选 `train.py`, 通过 StateIndex 维护实体属性与模型策略 | 用户跑 `/auto-factor-replicate:standard` |
-| **`data/pipeline/sources/factor_standard/`** (本模块) | 读 StateIndex → 跑 FactorRunner → 落 cache 第三层 (`{paths.cache.factor}/{style}/{factor_name}/`) | standardize.py 自动调; 后续 cli 手动 / gateway cron 触发 |
+| **`data/pipeline/sources/factor_standard/`** (本模块) | `scan_factor_standard()` 落 SQLite → 跑 `FactorRunner` 落 score cache → 跑 `run_score_backtest()` 落回测 parquet + charts | standardize.py 自动调; 后续 cli 手动 / gateway cron 触发 |
 
 ## 触发链 (M2 当前态)
 
@@ -20,8 +20,9 @@ standardize.py
   ↓ Step N+1: FactorStandardPipeline.init_factor(factor_code)
         ↓ 读 StateIndex + standard_path/factor.py
         ↓ FactorRunner.run(start, end) — 跑因子值
-        ↓ 落 .data/cache/factor/{style}/{factor_name}/{score,ic,groups}.parquet + meta.md
-  ↓ Step N+2: verify_standard.py 契约校验 (含 cache + StateIndex 检查)
+        ↓ 落 .data/cache/factor/{style}/{factor_name}/score.parquet + meta.md
+        ↓ run_score_backtest(score.parquet, analysis_{h}d_{g}g/) — 回测与图表
+  ↓ Step N+2: verify_standard.py 契约校验 (cache + StateIndex; backtest 产物由本 pipeline 维护)
 ```
 
 ## 触发链 (M3+ 目标态, gateway 接入后)
@@ -41,12 +42,13 @@ gateway cron 每日 matrix 更新后 (e.g. 21:00)
 # 列出 StateIndex 全部标准因子
 python -m data.pipeline.sources.factor_standard.cli list
 
-# 初始化单因子 cache (完整区间, 跑 FactorRunner)
+# 初始化单因子: SQLite 注册 + score cache + 回测/图表
 python -m data.pipeline.sources.factor_standard.cli init ANALYST_FORECAST_BIAS
 python -m data.pipeline.sources.factor_standard.cli init ANALYST_FORECAST_BIAS --start 2011-12-01 --end 2018-09-30
 python -m data.pipeline.sources.factor_standard.cli init ANALYST_FORECAST_BIAS --force  # cache 已存在时覆盖
+python -m data.pipeline.sources.factor_standard.cli init ANALYST_FORECAST_BIAS --skip-backtest
 
-# 增量更新单因子 (cache 最新日期 → matrix 最新 enddate)
+# 增量更新单因子 (cache 最新日期 → matrix 最新 enddate), 更新后自动刷新回测/图表
 python -m data.pipeline.sources.factor_standard.cli update ANALYST_FORECAST_BIAS
 python -m data.pipeline.sources.factor_standard.cli repair-registry ANALYST_FORECAST_BIAS_TS
 
@@ -61,9 +63,8 @@ python -m data.pipeline.sources.factor_standard.cli plan-all
 python -m data.pipeline.sources.factor_standard.cli state ANALYST_FORECAST_BIAS
 python -m data.pipeline.sources.factor_standard.cli state-summary
 
-# 生成标准因子分析派生产物 (parquet + PNG)
-python -m data.pipeline.sources.factor_standard.cli analysis RNN_MULTIFREQ_AVG --horizon 10 --groups 20 --force
-python -m data.pipeline.sources.factor_standard.analysis RNN_MULTIFREQ_AVG --horizon 10 --groups 20 --force
+# 基于已有 score cache 只刷新标准回测与图表 (不重算 score)
+python -m data.pipeline.sources.factor_standard.cli backtest RNN_MULTIFREQ_AVG --horizon 10 --groups 20 --force
 
 # 反查 matrix 更新影响哪些因子 (含下游 factor 传递)
 python -m data.pipeline.sources.factor_standard.cli affected-by-matrix gild_cn_eq_stock_quote_1d_close_price
@@ -79,13 +80,26 @@ python -m data.pipeline.sources.factor_standard.cli status ANALYST_FORECAST_BIAS
 
 | 文件 | 内容 | 写入方 |
 |---|---|---|
-| `score.parquet` | factor_values (date × symbol) | pipeline.init_factor() |
+| `score.parquet` | factor_values (date × symbol) | `FactorStandardPipeline.init_factor()` / `update_factor()` |
 | `meta.md` | lineage (factor_code / standard_path / dependencies / shape / coverage / 增量边界说明) | 同上 |
 
-`analysis_{h}d_{g}g/` 是可重复生成的派生目录: `returns.parquet` / `nav.parquet` /
-`group_returns.parquet` / `group_nav.parquet` / `ic_daily.parquet` /
-`coverage.parquet` / `summary.json` / `*.png`。其中覆盖率主线为目标 universe
-覆盖率；若识别到目标 universe，同时保留全市场可交易覆盖率作为诊断线。
+`analysis_{h}d_{g}g/` 是由 `quant_core.factor.backtest.run_score_backtest()` 生成的可重复派生目录:
+`summary.parquet` / `summary_by_year.parquet` / `group_nav.parquet` / `long_nav.parquet` /
+`long_short_returns.parquet` / `start_offset_long_nav.parquet` / `ic_series.parquet` /
+`cumulative_ic.parquet` / `coverage.parquet` / `drawdown.parquet` /
+`barra_correlation.parquet` / `autocorrelation.parquet` / `group_summary.parquet` /
+`params.json` / `warnings.json` / `summary.json` / `charts/*.png`。
+
+默认 backtest 参数显式不做 `winsorize` / `standardize` / `neutralize`，避免与 factor.py
+`post_processing` 重复处理；如需评估层处理, 通过 CLI 参数显式声明:
+
+```bash
+python -m data.pipeline.sources.factor_standard.cli backtest MY_FACTOR \
+  --horizon 10 --groups 20 \
+  --backtest-standardize rank_pct \
+  --backtest-winsorize-sigma 3 \
+  --neutralize-industry --industry-scheme sw
+```
 
 **多 Factor 类模式** (一 factor.py 含多个 Factor 类): 派生 cache 目录下分子目录 (一类一目录), 每子目录含上述文件。
 
@@ -98,8 +112,8 @@ standardize.py Step 流程中调用本 pipeline:
 from data.pipeline.sources.factor_standard.pipeline import FactorStandardPipeline
 
 pipeline = FactorStandardPipeline()
-# Step N: StateIndex scan_factor_standard()
-# Step N+1: 落 cache 第三层
+# Step N: init_factor 内部先 scan_factor_standard() 落 SQLite 基本信息
+# Step N+1: 落 score cache 第三层 + 标准 score backtest/charts
 init_result = pipeline.init_factor(factor_code, force=True)
 ```
 
@@ -109,7 +123,8 @@ verify_standard.py 校验中:
 
 ## M2 限制 (待 M3+ gateway 完成)
 
-- ✅ M2 已实现: init_factor / update_factor / update_all / status / state / state-summary / plan / plan-all / affected-by-matrix (手动 CLI / standardize.py 自动调)
+- ✅ M2 已实现: init_factor / update_factor / update_all / run_factor_backtest / status / state / state-summary / plan / plan-all / affected-by-matrix (手动 CLI / standardize.py 自动调)
+- ✅ M2 已收束: 删除独立 `analysis.py`; 所有 CLI 指令均由 `FactorStandardPipeline` 调度, 回测与图表统一走 `quant_core.factor.backtest` / `quant_core.factor.charts`
 - ✅ 模型类因子已实现: model_update_policy → ModelUpdatePlanner → requires_training/blocked/ready_to_infer 状态投影; 缺年度 checkpoint 时只写训练计划, 不静默训练；checkpoint manifest 会审计 `train_asof / symbol_universe_asof / label_cutoff / serving_start` 等 PIT 元数据，审计失败的权重会被视为不可用于推理
 - ❌ M3+ 待补:
   - gateway hook (StateIndex entity 变化 → 自动 init)

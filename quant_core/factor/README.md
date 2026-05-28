@@ -241,7 +241,7 @@ standard 因子值以 `factor_standard` pipeline 产出的第三层 cache 为唯
 - `leakage_audit.json`: 时序/前视泄露审计结果；`FAIL` 必须视作 HARD suspect
 - `runtime_inputs.json`: SPEC.7.4 runtime / checkpoint / artifact 输入落地, inference-only 模型因子必须有 artifact_inputs
 - `preprocess_lineage.json`: factor post_process 与 backtest preprocess 的两阶段谱系, 用于检查 winsorize / neutralize / standardize 是否重复处理
-- `progress.jsonl`: round 级进度事件, 长任务排障先读该文件再看终端日志
+- `progress.jsonl`: round 级进度事件, 包含 dependency load 与 `execute_factor` 逐 bar 心跳；长任务排障先读该文件再看终端日志, 不用经验猜测代替可观测状态
 
 模型类因子还必须在回迁结果时生成 `checkpoint_registry.json`, 记录每个数据集/模式/年度/seed 的权重文件和 manifest 覆盖，作为后续年度持续更新因子值的复现依据。
 

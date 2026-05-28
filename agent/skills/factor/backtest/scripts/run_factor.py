@@ -83,6 +83,7 @@ def main() -> int:
     parser.add_argument("--stage", default="research", choices=["research", "standard"])
     parser.add_argument("--filter", default="", help="Only run factor_code/class names containing this text")
     parser.add_argument("--progress-file", default="")
+    parser.add_argument("--progress-every", type=int, default=20, help="Emit intra-factor progress every N output dates; 0 disables")
     parser.add_argument("--overwrite", action="store_true")
     _add_common_overrides(parser)
     args = parser.parse_args()
@@ -119,6 +120,7 @@ def main() -> int:
         "done_count": 0,
         "remaining": len(classes),
         "current": None,
+        "current_detail": None,
         "done": [],
         "finished": False,
         "step": "run_factor",
@@ -145,6 +147,7 @@ def main() -> int:
     def on_start(cls) -> None:
         code = getattr(cls, "factor_code", cls.__name__)
         progress["current"] = code
+        progress["current_detail"] = None
         _write_progress(progress_file, progress)
         _append_progress_event(round_dir, {
             "phase": "run_factor",
@@ -152,6 +155,39 @@ def main() -> int:
             "factor_code": code,
         })
         _info(f"start {code}")
+
+    def on_progress(cls, payload: dict[str, Any]) -> None:
+        code = getattr(cls, "factor_code", cls.__name__)
+        event = str(payload.get("event", "progress"))
+        progress["current"] = code
+        progress["current_detail"] = payload
+        _write_progress(progress_file, progress)
+        event_payload = {
+            "phase": "run_factor",
+            **payload,
+            "event": event,
+            "factor_code": code,
+        }
+        _append_progress_event(round_dir, event_payload)
+        if event == "dependency_load_start":
+            _info(f"load {code} field={payload.get('field')}")
+        elif event == "dependency_load_done":
+            _info(
+                f"loaded {code} field={payload.get('field')} "
+                f"shape={payload.get('shape')} elapsed={payload.get('elapsed_sec')}s"
+            )
+        elif event == "execute_start":
+            _info(
+                f"execute {code} dates={payload.get('output_dates')} "
+                f"deps={payload.get('dependencies')} max_window={payload.get('max_window')}"
+            )
+        elif event == "execute_progress":
+            _info(
+                f"progress {code} {payload.get('done')}/{payload.get('total')} "
+                f"date={payload.get('current_date')} elapsed={payload.get('elapsed_sec')}s"
+            )
+        elif event == "execute_done":
+            _info(f"execute done {code} shape={payload.get('shape')} elapsed={payload.get('elapsed_sec')}s")
 
     def on_done(cls, result) -> None:
         code = getattr(cls, "factor_code", cls.__name__)
@@ -176,6 +212,7 @@ def main() -> int:
         progress["done_count"] = len(progress["done"])
         progress["remaining"] = progress["total"] - progress["done_count"]
         progress["current"] = None
+        progress["current_detail"] = None
         _write_progress(progress_file, progress)
         _append_progress_event(round_dir, {
             "phase": "run_factor",
@@ -194,6 +231,8 @@ def main() -> int:
         stage=args.stage,
         on_factor_start=on_start,
         on_factor_done=on_done,
+        on_factor_progress=on_progress,
+        progress_every=max(int(args.progress_every), 0),
         **score_params.to_runner_kwargs(),
     )
     progress["finished"] = True

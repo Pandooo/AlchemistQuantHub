@@ -146,13 +146,14 @@ class MyFactor(BaseFactor):
 
 ## Cache 输出
 
-入库时由 `data/pipeline/sources/factor_standard/` 管线自动跑 FactorRunner 落 cache:
+入库时由 `data/pipeline/sources/factor_standard/` 管线自动跑 `FactorRunner` 落 score cache,
+并调用 `quant_core.factor.backtest.run_score_backtest()` 刷新回测与图表:
 
 ```
 .data/cache/factor/<style>/<factor_name>/
 ├── score.parquet           因子值矩阵 (date × symbol)
 ├── meta.md                 lineage + shape + 覆盖率
-├── analysis_{h}d_{g}g/     可重复派生分析产物 (IC / 分组 / 覆盖率 / 图表)
+├── analysis_{h}d_{g}g/     标准 score backtest 产物 (parquet / params / warnings / charts)
 └── artifacts/              模型类因子可选: checkpoints / plans / logs / status
 ```
 

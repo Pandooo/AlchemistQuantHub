@@ -145,6 +145,8 @@ class FactorRunner(Runner):
         save_cache: bool = False,  # ★ deprecated — cache 第三层由 factor_standard pipeline 负责, 传 True 会 raise
         data_loader: Callable[[str], pd.DataFrame] | None = None,
         skip_post: set[str] | None = None,
+        progress_callback: Callable[[dict[str, Any]], None] | None = None,
+        progress_every: int = 0,
         **extra: Any,
     ) -> FactorScoreResult:
         if save_cache:
@@ -216,6 +218,8 @@ class FactorRunner(Runner):
             end=end,
             universe=execution_universe,
             data_loader=data_loader,
+            progress_callback=progress_callback,
+            progress_every=progress_every,
         )
         symbol_membership = factor_values.attrs.get("symbol_membership")
 
@@ -313,6 +317,8 @@ class FactorRunner(Runner):
         registry: FactorClassRegistry | None = None,
         on_factor_start: Callable[[type[BaseFactor]], None] | None = None,
         on_factor_done: Callable[[type[BaseFactor], FactorScoreResult], None] | None = None,
+        on_factor_progress: Callable[[type[BaseFactor], dict[str, Any]], None] | None = None,
+        progress_every: int = 0,
     ) -> dict[str, FactorScoreResult]:
         """★ v2: 多因子按依赖拓扑串行执行 (单进程, 进程级并行留后续 pstarmap 升级).
 
@@ -328,6 +334,8 @@ class FactorRunner(Runner):
             其他: 同 run()
             on_factor_start: 每个 factor 开始前的回调 (e.g. 写 current 进度)
             on_factor_done: 每个 factor 跑完的回调 (e.g. 写 score summary / progress)
+            on_factor_progress: 单 factor 内部依赖加载 / 逐 bar 进度回调
+            progress_every: 每 N 个 output date 触发一次逐 bar 进度; 0 表示不触发
 
         Returns:
             dict[factor_code → FactorResult]
@@ -359,6 +367,11 @@ class FactorRunner(Runner):
                     save_cache=False,                  # cache 由调用方决定 (score_dir 自行落)
                     data_loader=loader,                 # ★ v2 loader
                     skip_post=skip_post,
+                    progress_callback=(
+                        (lambda payload, cls=cls: on_factor_progress(cls, payload))
+                        if on_factor_progress is not None else None
+                    ),
+                    progress_every=progress_every,
                 )
                 # 落 score 到 score_dir/<FC>/score.parquet
                 fc_dir = score_dir / fc
