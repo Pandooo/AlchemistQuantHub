@@ -8,6 +8,7 @@
     Mask            数据过滤器 (calc 前注入, 把 ST/停牌/涨跌停等 (date,symbol) 在 dep 中 NaN 化)
     FieldMeta       数据字段 resample 元信息 (was_resampled / resample_method / original_index)
     PostProcess     后处理步骤声明 (winsorize / neutralize / standardize)
+    FactorArtifact  CLI 手工调度请求/响应 (可选 hook, 默认 no-op)
 
 风格:
     class MyFactor(BaseFactor):
@@ -43,6 +44,7 @@ Mask vs PostProcess 职责区分:
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -133,6 +135,112 @@ class FieldMeta:
     was_resampled: bool = False
     resample_method: str = ""
     original_index: pd.Index | None = None
+
+
+@dataclass(frozen=True)
+class FactorArtifactRequest:
+    """Manual artifact scheduling request passed from CLI/runner to factor.py.
+
+    The request is intentionally generic: each factor owns its accepted command
+    vocabulary (for example ``train:2020`` or ``infer:checkpoint``). Factors
+    that need manual scheduling should document accepted ``--artifact`` commands
+    in a top-of-file comment and override ``BaseFactor.handle_artifacts``.
+    """
+
+    commands: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    raw: tuple[str, ...] = ()
+    start: str | None = None
+    end: str | None = None
+    factor_code: str = ""
+    stage: str = ""
+    context: dict[str, Any] = field(default_factory=dict)
+    data_loader: Callable[[str], pd.DataFrame] | None = field(default=None, repr=False, compare=False)
+
+    def to_dict(self) -> dict[str, Any]:
+        """JSON-safe summary for logs and artifact_result.json."""
+
+        return {
+            "commands": {k: list(v) for k, v in self.commands.items()},
+            "raw": list(self.raw),
+            "start": self.start,
+            "end": self.end,
+            "factor_code": self.factor_code,
+            "stage": self.stage,
+            "context": {k: str(v) for k, v in self.context.items()},
+        }
+
+
+@dataclass(frozen=True)
+class FactorArtifactResponse:
+    """Result returned by ``BaseFactor.handle_artifacts``.
+
+    ``skip_score=True`` means the artifact command finished a script-level task
+    (for example training checkpoints) and the runner should not call
+    ``calc``/write score for this invocation.
+    """
+
+    skip_score: bool = False
+    message: str = ""
+    metrics: dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "skip_score": bool(self.skip_score),
+            "message": self.message,
+            "metrics": dict(self.metrics),
+        }
+
+
+def parse_factor_artifact_commands(
+    value: str | Iterable[str] | Mapping[str, Any] | None,
+) -> tuple[dict[str, tuple[str, ...]], tuple[str, ...]]:
+    """Normalize free-form ``--artifact COMMAND:VALUE`` inputs.
+
+    Repeated commands are preserved as ordered tuples. A mapping can be passed
+    by Python callers directly; CLI callers should pass one or more
+    ``COMMAND:VALUE`` strings.
+    """
+
+    if value is None:
+        return {}, ()
+    if isinstance(value, Mapping):
+        commands: dict[str, tuple[str, ...]] = {}
+        raw_items: list[str] = []
+        for key, raw_value in value.items():
+            command = str(key).strip()
+            if not command:
+                raise ValueError("artifact command 不能为空")
+            if raw_value is None:
+                values = ("",)
+            elif isinstance(raw_value, str):
+                values = (raw_value,)
+            elif isinstance(raw_value, Iterable):
+                values = tuple(str(item) for item in raw_value)
+            else:
+                values = (str(raw_value),)
+            commands[command] = tuple(str(item).strip() for item in values)
+            raw_items.extend(f"{command}:{item}" for item in commands[command])
+        return commands, tuple(raw_items)
+
+    if isinstance(value, str):
+        items = [value] if value.strip() else []
+    else:
+        items = [str(item) for item in value if str(item).strip()]
+
+    commands: dict[str, list[str]] = {}
+    raw_items = []
+    for item in items:
+        raw = str(item).strip()
+        if ":" not in raw:
+            raise ValueError(f"--artifact 必须使用 COMMAND:VALUE 格式, 收到 {raw!r}")
+        command, command_value = raw.split(":", 1)
+        command = command.strip()
+        command_value = command_value.strip()
+        if not command:
+            raise ValueError(f"--artifact command 不能为空: {raw!r}")
+        commands.setdefault(command, []).append(command_value)
+        raw_items.append(raw)
+    return {k: tuple(v) for k, v in commands.items()}, tuple(raw_items)
 
 
 @dataclass(frozen=True)
@@ -300,3 +408,16 @@ class BaseFactor:
         raise NotImplementedError(
             f"{self.__class__.__name__} 必须实现 calc(self, data)"
         )
+
+    def handle_artifacts(
+        self,
+        request: FactorArtifactRequest,
+    ) -> FactorArtifactResponse | dict[str, Any] | None:
+        """Optional manual scheduling hook for model/checkpoint/artifact work.
+
+        Default is no-op so ordinary factors are unaffected. A factor that
+        accepts artifact commands should override this method and document the
+        accepted ``--artifact COMMAND:VALUE`` vocabulary at the top of factor.py.
+        """
+
+        return None

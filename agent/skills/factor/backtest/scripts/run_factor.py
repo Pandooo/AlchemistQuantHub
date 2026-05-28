@@ -84,6 +84,13 @@ def main() -> int:
     parser.add_argument("--filter", default="", help="Only run factor_code/class names containing this text")
     parser.add_argument("--progress-file", default="")
     parser.add_argument("--progress-every", type=int, default=20, help="Emit intra-factor progress every N output dates; 0 disables")
+    parser.add_argument(
+        "--artifact", "----artifact",
+        action="append",
+        default=[],
+        metavar="COMMAND:VALUE",
+        help="Pass a manual artifact command to factor.py handle_artifacts; repeatable",
+    )
     parser.add_argument("--overwrite", action="store_true")
     _add_common_overrides(parser)
     args = parser.parse_args()
@@ -143,6 +150,8 @@ def main() -> int:
     _info(f"score 区间: {score_params.start} ~ {score_params.end}")
     _info(f"score universe: {score_params.universe or 'ids'} ids={len(score_params.ids)}")
     _info(f"Factor 类: {len(classes)}")
+    if args.artifact:
+        _info(f"artifact commands: {args.artifact}")
 
     def on_start(cls) -> None:
         code = getattr(cls, "factor_code", cls.__name__)
@@ -181,6 +190,15 @@ def main() -> int:
                 f"execute {code} dates={payload.get('output_dates')} "
                 f"deps={payload.get('dependencies')} max_window={payload.get('max_window')}"
             )
+        elif event == "artifact_start":
+            _info(f"artifact {code} commands={payload.get('commands')}")
+        elif event == "artifact_done":
+            _info(
+                f"artifact done {code} skip_score={payload.get('skip_score')} "
+                f"message={payload.get('message')}"
+            )
+        elif event == "artifact_only":
+            _info(f"artifact only {code}: {payload.get('message')}")
         elif event == "execute_progress":
             _info(
                 f"progress {code} {payload.get('done')}/{payload.get('total')} "
@@ -203,11 +221,18 @@ def main() -> int:
             json.dumps(result.to_summary(), ensure_ascii=False, indent=2, default=str),
             encoding="utf-8",
         )
+        artifact_payload = result.metrics.get("artifact")
+        if artifact_payload:
+            (factor_dir / "artifact_result.json").write_text(
+                json.dumps(artifact_payload, ensure_ascii=False, indent=2, default=str),
+                encoding="utf-8",
+            )
         progress["done"].append({
             "factor_code": code,
             "shape": list(result.factor_values.shape),
             "coverage_mean": float(result.coverage_series.mean()) if len(result.coverage_series) else None,
             "duration_ms": result.duration_ms,
+            "artifact_only": bool(result.metrics.get("artifact_only")),
         })
         progress["done_count"] = len(progress["done"])
         progress["remaining"] = progress["total"] - progress["done_count"]
@@ -221,6 +246,7 @@ def main() -> int:
             "shape": list(result.factor_values.shape),
             "coverage_mean": float(result.coverage_series.mean()) if len(result.coverage_series) else None,
             "duration_ms": result.duration_ms,
+            "artifact_only": bool(result.metrics.get("artifact_only")),
         })
         _info(f"done {code} shape={result.factor_values.shape} duration_ms={result.duration_ms}")
 
@@ -233,6 +259,15 @@ def main() -> int:
         on_factor_done=on_done,
         on_factor_progress=on_progress,
         progress_every=max(int(args.progress_every), 0),
+        artifact=args.artifact,
+        artifact_context={
+            "round_dir": str(round_dir),
+            "score_dir": str(score_dir),
+            "factor_py": str(factor_py),
+            "spec_md": str(args.spec_md),
+            "user": user,
+            "factor_name": factor_name,
+        },
         **score_params.to_runner_kwargs(),
     )
     progress["finished"] = True
@@ -245,13 +280,18 @@ def main() -> int:
         "elapsed_sec": progress["elapsed_sec"],
     })
 
+    factor_score_phase = (
+        "artifact_only"
+        if results and all(result.metrics.get("artifact_only") for result in results.values())
+        else "done"
+    )
     save_round_metadata(
         round_dir,
-        phases={"factor_scores": "done"},
+        phases={"factor_scores": factor_score_phase},
         factor_codes=sorted(results),
         factor_score_params=score_params.to_dict(),
     )
-    _info(f"完成 score 计算: {len(results)} factors")
+    _info(f"完成 factor 调度: {len(results)} factors phase={factor_score_phase}")
     return 0
 
 

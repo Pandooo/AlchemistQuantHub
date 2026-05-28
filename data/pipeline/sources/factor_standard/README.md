@@ -47,9 +47,11 @@ python -m data.pipeline.sources.factor_standard.cli init ANALYST_FORECAST_BIAS
 python -m data.pipeline.sources.factor_standard.cli init ANALYST_FORECAST_BIAS --start 2011-12-01 --end 2018-09-30
 python -m data.pipeline.sources.factor_standard.cli init ANALYST_FORECAST_BIAS --force  # cache 已存在时覆盖
 python -m data.pipeline.sources.factor_standard.cli init ANALYST_FORECAST_BIAS --skip-backtest
+python -m data.pipeline.sources.factor_standard.cli init RNN_DAY_UNI --artifact train:2020 --skip-backtest
 
 # 增量更新单因子 (cache 最新日期 → matrix 最新 enddate), 更新后自动刷新回测/图表
 python -m data.pipeline.sources.factor_standard.cli update ANALYST_FORECAST_BIAS
+python -m data.pipeline.sources.factor_standard.cli update RNN_DAY_UNI --artifact infer:2024
 python -m data.pipeline.sources.factor_standard.cli repair-registry ANALYST_FORECAST_BIAS_TS
 
 # 批量增量更新全部
@@ -102,6 +104,17 @@ python -m data.pipeline.sources.factor_standard.cli backtest MY_FACTOR \
 ```
 
 **多 Factor 类模式** (一 factor.py 含多个 Factor 类): 派生 cache 目录下分子目录 (一类一目录), 每子目录含上述文件。
+
+## 手工 artifact 调度
+
+`init` / `init-all` / `update` / `update-all` 支持重复传入 `--artifact COMMAND:VALUE`。该指令不会被 pipeline 解释, 只通过 `FactorRunner` 传给标准包 `factor.py` 的 `BaseFactor.handle_artifacts(request)`:
+
+- 普通因子无需处理, 默认 no-op。
+- 模型类因子可用它执行训练、补权重、只推理部分年份等脚本级任务。
+- 若 hook 返回 `skip_score=True`, pipeline 只写 `artifact_result.json` / `meta.md`, 不改写 `score.parquet`, 不刷新 backtest。
+- 任何接受 artifact 的标准包必须在 `factor.py` 顶部注释声明 command/value 语义、产物路径和是否跳过 score。
+
+artifact 上下文会包含 `cache_dir`、`artifact_root`、`standard_path`、`factor_py`、`factor_code`、`model_plan` 等字段, 供 factor.py 决定 checkpoint/manifest/log 的落点。
 
 ## 与 standard skill 的接口
 

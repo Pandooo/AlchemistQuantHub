@@ -132,14 +132,30 @@ CLI 覆盖只用于用户临时测试, 必须在命令行显式出现; 不允许
     --overwrite
 ```
 
+手工 artifact 调度示例:
+
+```bash
+.venv/bin/python3 agent/skills/factor/backtest/scripts/run_factor.py \
+    --factor-py factor/research/{user}/{name}/exploration/factor.py \
+    --round-dir factor/research/{user}/{name}/rounds/r{N} \
+    --spec-md factor/research/{user}/{name}/SPEC.md \
+    --artifact train:2020 \
+    --artifact infer:2021 \
+    --filter RNN_MAIN \
+    --progress-every 5
+```
+
+`--artifact COMMAND:VALUE` 是 FactorRunner 透传给 `factor.py` 的手工调度通道, 可重复。普通因子无需实现任何逻辑, 没有手工调度需求时不会报错；需要训练模型、只补某些年份 checkpoint、只推理等脚本级控制的复杂因子, 必须在 `factor.py` 顶部注释声明接受的 artifact 指令词汇, 并覆盖 `BaseFactor.handle_artifacts(request)` 消费。若 hook 返回 `FactorArtifactResponse(skip_score=True)` 或 `{"skip_score": true}`, `run_factor.py` 只写 `artifact_result.json` / 进度日志, 不写 `score.parquet`, 后续 `run_backtest.py` 不应继续执行。
+
 输出:
 
 - `rounds/r{N}/factors/<FACTOR_CODE>/score.parquet`
 - `coverage_series.parquet`
 - `score_params.json`
 - `score_summary.json`
+- `artifact_result.json` (仅当 `--artifact` 被 factor.py 消费或记录时)
 - `run_factor_progress.json` 与 round 顶层 `progress.jsonl`
-- `_metadata.json.phases.factor_scores = "done"`
+- `_metadata.json.phases.factor_scores = "done"`; 若本次所有 Factor 都是 `skip_score=True`, 则为 `"artifact_only"`
 
 `run_factor.py` 只算 score, 不写回测 summary, 不写 IC/收益判断。长因子必须可观测: `--progress-every N` 默认每 20 个 output date 写入 `progress.jsonl` 并打印终端进度；如果某 factor 长时间停在 `factor_start` 后没有 `dependency_load_*` / `execute_progress`, 视为进度链路异常, 不得用经验猜测代替日志。
 
@@ -220,6 +236,7 @@ CLI 覆盖只用于用户临时测试, 必须在命令行显式出现; 不允许
 | 当前 r{N} 已有 score/backtest 产物 | 覆盖当前 r{N} vs 用 `init_round.py` 新建 r{N+1} |
 | 因子值某 Factor 全 NaN / shape=0 | 停止, 排查 calc 或 dependencies |
 | 长任务超过 2 分钟无新的 `progress.jsonl` 事件 | 先查进程/日志/当前事件, 不得盲猜; 必要时降低 `--progress-every` 重跑 |
+| `--artifact` 指令未在 factor.py 顶部注释或 SPEC.7.4 中声明 | 停止, 先补 artifact 指令语义和预期产物 |
 | `leakage_audit.json.status = FAIL` | 停止, 作为 HARD suspect 排查前视/乱序/当日收益误用 |
 | `preprocess_lineage.json.duplicate_check != PASS` | 停止解释结果, 先确认 SPEC.7.2.1 是否证明处理域不同 |
 | IC 方向与 SPEC 经济逻辑相反 | 停止, 排查方向或公式 |

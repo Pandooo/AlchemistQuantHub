@@ -30,7 +30,11 @@ from quant_core.factor.dependency_graph import (
     FactorDAGError,
 )
 from quant_core.factor.execute import execute_factor
-from quant_core.factor.base import BaseFactor
+from quant_core.factor.base import (
+    BaseFactor,
+    FactorArtifactRequest,
+    parse_factor_artifact_commands,
+)
 from quant_core.factor.factor_class_registry import FactorClassRegistry
 from quant_core.runtime import Runner
 
@@ -144,6 +148,8 @@ class FactorRunner(Runner):
         universe: Universe | str | None = None,
         save_cache: bool = False,  # ★ deprecated — cache 第三层由 factor_standard pipeline 负责, 传 True 会 raise
         data_loader: Callable[[str], pd.DataFrame] | None = None,
+        artifact: str | list[str] | tuple[str, ...] | dict[str, Any] | None = None,
+        artifact_context: dict[str, Any] | None = None,
         skip_post: set[str] | None = None,
         progress_callback: Callable[[dict[str, Any]], None] | None = None,
         progress_every: int = 0,
@@ -208,6 +214,14 @@ class FactorRunner(Runner):
 
         run_id = uuid.uuid4().hex
         start_ts = time.perf_counter()
+        artifact_request = self._build_artifact_request(
+            artifact,
+            context=artifact_context,
+            factor_code=factor_code,
+            start=start,
+            end=end,
+            data_loader=data_loader,
+        )
 
         # 1. 计算因子值。官方 factor cache 由 factor_standard pipeline 管理,
         # FactorRunner 不再维护独立 replay cache, 避免双事实源。
@@ -218,15 +232,20 @@ class FactorRunner(Runner):
             end=end,
             universe=execution_universe,
             data_loader=data_loader,
+            artifact_request=artifact_request,
             progress_callback=progress_callback,
             progress_every=progress_every,
         )
         symbol_membership = factor_values.attrs.get("symbol_membership")
+        artifact_payload = factor_values.attrs.get("artifact_response")
+        artifact_only = bool(
+            isinstance(artifact_payload, dict) and artifact_payload.get("skip_score")
+        )
 
         # 2. PostProcessing 管线 (逐 bar 截面后处理)
         post_steps = getattr(factor, "post_processing", ())
         post_results: dict[str, pd.DataFrame] | None = None
-        if post_steps:
+        if post_steps and not artifact_only:
             from quant_core.factor.post_process import apply_post_processing
             # 对每个 bar (日期) 逐行应用后处理
             processed_rows: dict[str, dict[str, pd.Series]] = {}
@@ -288,6 +307,9 @@ class FactorRunner(Runner):
                 factor_values.attrs.get("symbol_membership"), pd.DataFrame,
             ),
         }
+        if isinstance(artifact_payload, dict):
+            metrics["artifact"] = artifact_payload
+            metrics["artifact_only"] = artifact_only
         result = FactorScoreResult(
             factor_values=factor_values,
             coverage_series=coverage_series,
@@ -314,6 +336,8 @@ class FactorRunner(Runner):
         ids: list[str] | None = None,
         universe: Universe | str | None = None,
         skip_post: set[str] | None = None,
+        artifact: str | list[str] | tuple[str, ...] | dict[str, Any] | None = None,
+        artifact_context: dict[str, Any] | None = None,
         registry: FactorClassRegistry | None = None,
         on_factor_start: Callable[[type[BaseFactor]], None] | None = None,
         on_factor_done: Callable[[type[BaseFactor], FactorScoreResult], None] | None = None,
@@ -359,6 +383,15 @@ class FactorRunner(Runner):
                 fc = cls.factor_code
                 if on_factor_start is not None:
                     on_factor_start(cls)
+                fc_dir = score_dir / fc
+                fc_dir.mkdir(parents=True, exist_ok=True)
+                factor_artifact_context = {
+                    **(artifact_context or {}),
+                    "stage": stage,
+                    "score_dir": str(score_dir),
+                    "factor_score_dir": str(fc_dir),
+                    "factor_code": fc,
+                }
                 # 跑单 factor
                 result = self.run(
                     factor=cls,
@@ -366,6 +399,8 @@ class FactorRunner(Runner):
                     ids=ids, universe=universe,
                     save_cache=False,                  # cache 由调用方决定 (score_dir 自行落)
                     data_loader=loader,                 # ★ v2 loader
+                    artifact=artifact,
+                    artifact_context=factor_artifact_context,
                     skip_post=skip_post,
                     progress_callback=(
                         (lambda payload, cls=cls: on_factor_progress(cls, payload))
@@ -374,9 +409,8 @@ class FactorRunner(Runner):
                     progress_every=progress_every,
                 )
                 # 落 score 到 score_dir/<FC>/score.parquet
-                fc_dir = score_dir / fc
-                fc_dir.mkdir(parents=True, exist_ok=True)
-                _parquet_safe_frame(result.factor_values).to_parquet(fc_dir / "score.parquet")
+                if not result.metrics.get("artifact_only"):
+                    _parquet_safe_frame(result.factor_values).to_parquet(fc_dir / "score.parquet")
                 results[fc] = result
                 if on_factor_done is not None:
                     on_factor_done(cls, result)
@@ -384,6 +418,36 @@ class FactorRunner(Runner):
 
     def _resolve_factor_code(self, factor: type[BaseFactor]) -> str:
         return factor.factor_code or factor.__name__
+
+    def _build_artifact_request(
+        self,
+        artifact: str | list[str] | tuple[str, ...] | dict[str, Any] | None,
+        *,
+        context: dict[str, Any] | None,
+        factor_code: str,
+        start: str,
+        end: str,
+        data_loader: Callable[[str], pd.DataFrame] | None,
+    ) -> FactorArtifactRequest | None:
+        commands, raw = parse_factor_artifact_commands(artifact)
+        if not commands:
+            return None
+        merged_context = {
+            "runner": self.runner_name,
+            "user": self.user,
+            "factor_name": self.factor_name or "",
+            **(context or {}),
+        }
+        return FactorArtifactRequest(
+            commands=commands,
+            raw=raw,
+            start=start,
+            end=end,
+            factor_code=factor_code,
+            stage=str(merged_context.get("stage") or ""),
+            context=merged_context,
+            data_loader=data_loader,
+        )
 
     def resolve_universe_context(
         self,

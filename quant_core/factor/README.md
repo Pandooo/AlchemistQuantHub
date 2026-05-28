@@ -214,6 +214,44 @@ def calc(self, data, *, data_meta=None):
 standard 因子值以 `factor_standard` pipeline 产出的第三层 cache 为唯一事实源。
 `FactorRunner` 不维护独立 replay cache, 避免同一因子值出现双事实源和双重失效逻辑。
 
+## artifact 手工调度通道
+
+复杂模型因子可以通过 runner 的 artifact 通道接受脚本级手工调度, 例如只训练 checkpoint、只补某些年份、训练后再推理:
+
+```bash
+.venv/bin/python3 agent/skills/factor/backtest/scripts/run_factor.py ... \
+  --artifact train:2020 \
+  --artifact infer:2021
+python -m data.pipeline.sources.factor_standard.cli init RNN_DAY_UNI \
+  --artifact train:2020 --skip-backtest
+```
+
+Python 侧等价入口:
+
+```python
+from quant_core.factor import BaseFactor, FactorArtifactResponse, FactorRunner
+
+class MyModelFactor(BaseFactor):
+    # Artifact commands:
+    #   --artifact train:<year>  只训练指定年份 checkpoint
+    #   --artifact infer:<year>  只推理指定年份 score
+    def handle_artifacts(self, request):
+        if "train" in request.commands:
+            # factor.py 自己负责训练、写 checkpoint/manifest/progress
+            return FactorArtifactResponse(skip_score=True, message="training done")
+        return None
+
+FactorRunner().run(MyModelFactor, start="2020-01-01", end="2020-12-31", artifact=["train:2020"])
+```
+
+约定:
+
+- `--artifact COMMAND:VALUE` 可重复; runner 保留重复值顺序并以 `FactorArtifactRequest.commands` 传给 `factor.py`。
+- 普通因子不需要覆盖 `handle_artifacts`; 没有手工调度需求时默认 no-op, 正常进入 score 计算。
+- 有手工调度需求的 `factor.py` 必须在文件顶部注释声明接受的 command、value 语义、写入产物和是否 `skip_score`。
+- hook 返回 `FactorArtifactResponse(skip_score=True)` 或 `{"skip_score": true}` 时, runner 不调用 `calc`, 调用方只记录 `artifact_result.json`, 不写新的 `score.parquet` / 不触发 backtest。
+- artifact 通道只负责显式调度, 不替代 SPEC.7.4 的 runtime/checkpoint 声明; inference-only 模型仍需声明 `artifact_inputs`。
+
 ## score / analysis 边界 (★ 2026-05-28)
 
 `FactorRunner.run()` 只负责 score 计算, 不接受 `rebalance_period` / `n_groups` / `entry_lag`。这些参数属于后续分析层, 调用方必须从研究报告或 SPEC 显式传给 `quant_core.factor.backtest.run_score_backtest()`:

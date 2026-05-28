@@ -33,11 +33,20 @@ from __future__ import annotations
 
 import os
 import time
+from dataclasses import replace as _dataclass_replace
 from typing import Any, Callable
 
 import pandas as pd
 
-from quant_core.factor.base import BaseFactor, Dependency, FieldMeta, Mask, MODEL_UNIVERSE_FIELD
+from quant_core.factor.base import (
+    BaseFactor,
+    Dependency,
+    FactorArtifactRequest,
+    FactorArtifactResponse,
+    FieldMeta,
+    Mask,
+    MODEL_UNIVERSE_FIELD,
+)
 
 ALL_MARKET_LISTED_DATE_FIELD = "ricequant_cn_cs_basicinfo_listed_date"
 ALL_MARKET_MEMBERSHIP_FIELD = "ricequant_cn_eq_stock_universe_1d_all_market_member"
@@ -158,6 +167,7 @@ def execute_factor(
     *,
     universe: Any = None,
     data_loader: Callable[[str], pd.DataFrame] | None = None,
+    artifact_request: FactorArtifactRequest | None = None,
     progress_callback: Callable[[dict[str, Any]], None] | None = None,
     progress_every: int = 0,
 ) -> pd.DataFrame:
@@ -169,6 +179,7 @@ def execute_factor(
         start / end: 期间 (含)
         universe: 股票池 (FactorRunner 负责解析为 ids), 与 ids 二选一
         data_loader: 自定义数据加载器 (单测用); 默认走 MatrixAdapter
+        artifact_request: 可选手工调度指令; factor.py 可通过 handle_artifacts 消费
         progress_callback: 可选进度回调, 接收 JSON-safe dict
         progress_every: 每 N 个 output date 触发一次逐 bar 进度; 0 表示不触发
 
@@ -177,6 +188,8 @@ def execute_factor(
         calc 必返 pd.Series (该日截面 symbol → 因子值); 返其他类型抛 TypeError。
     """
     loader = data_loader or _default_data_loader()
+    if artifact_request is not None and artifact_request.data_loader is None:
+        artifact_request = _dataclass_replace(artifact_request, data_loader=loader)
 
     if not (isinstance(factor, type) and issubclass(factor, BaseFactor)):
         raise TypeError(
@@ -189,6 +202,7 @@ def execute_factor(
         end,
         loader,
         universe=universe,
+        artifact_request=artifact_request,
         progress_callback=progress_callback,
         progress_every=progress_every,
     )
@@ -202,6 +216,7 @@ def _execute_basefactor(
     loader: Callable[[str], pd.DataFrame],
     *,
     universe: Any = None,
+    artifact_request: FactorArtifactRequest | None = None,
     progress_callback: Callable[[dict[str, Any]], None] | None = None,
     progress_every: int = 0,
 ) -> pd.DataFrame:
@@ -216,6 +231,30 @@ def _execute_basefactor(
             "factor_class": factor_cls.__name__,
             **payload,
         })
+
+    instance = factor_cls()
+    artifact_response_payload: dict[str, Any] | None = None
+    if artifact_request is not None and artifact_request.commands:
+        emit_progress({
+            "event": "artifact_start",
+            "commands": {k: list(v) for k, v in artifact_request.commands.items()},
+        })
+        response = _call_artifact_hook(instance, artifact_request)
+        emit_progress({
+            "event": "artifact_done",
+            "skip_score": bool(response.skip_score),
+            "message": response.message,
+            "metrics": response.metrics,
+        })
+        artifact_response_payload = response.to_dict()
+        if response.skip_score:
+            frame = pd.DataFrame()
+            frame.attrs["artifact_response"] = artifact_response_payload
+            emit_progress({
+                "event": "artifact_only",
+                "message": response.message or "artifact command completed; score calculation skipped",
+            })
+            return frame
 
     # ★ Mask 字段名集合 (与 Dependency.field 严格不重合 — 同名会让语义崩塌)
     dep_fields_set = {d.field for d in definition.dependencies}
@@ -548,7 +587,6 @@ def _execute_basefactor(
     })
 
     # 3. 严格逐 bar 计算 (calc 必返 Series, 物理切片防前视)
-    instance = factor_cls()
     # ★ 向后兼容: 检测 calc 是否接受 data_meta 参数 (旧因子 calc(self, data) 不受影响)
     import inspect as _inspect
     _calc_accepts_meta = "data_meta" in _inspect.signature(instance.calc).parameters
@@ -647,12 +685,59 @@ def _execute_basefactor(
         membership = membership.fillna(False).astype(bool)
         frame = frame.where(membership)
         frame.attrs["symbol_membership"] = membership
+    if artifact_response_payload:
+        frame.attrs["artifact_response"] = artifact_response_payload
     emit_progress({
         "event": "execute_done",
         "shape": [int(frame.shape[0]), int(frame.shape[1])],
         "elapsed_sec": round(time.perf_counter() - started, 2),
     })
     return frame
+
+
+def _call_artifact_hook(
+    instance: BaseFactor,
+    request: FactorArtifactRequest,
+) -> FactorArtifactResponse:
+    """Call BaseFactor.handle_artifacts and normalize the response."""
+
+    consumed = type(instance).handle_artifacts is not BaseFactor.handle_artifacts
+    result = instance.handle_artifacts(request)
+    if isinstance(result, FactorArtifactResponse):
+        response = result
+    elif result is None:
+        response = FactorArtifactResponse()
+    elif isinstance(result, dict):
+        metrics = dict(result.get("metrics") or {})
+        for key, value in result.items():
+            if key not in {"skip_score", "artifact_only", "message", "metrics"}:
+                metrics[key] = value
+        response = FactorArtifactResponse(
+            skip_score=bool(result.get("skip_score", result.get("artifact_only", False))),
+            message=str(result.get("message") or ""),
+            metrics=metrics,
+        )
+    elif isinstance(result, bool):
+        response = FactorArtifactResponse(skip_score=bool(result))
+    else:
+        raise TypeError(
+            f"{type(instance).__name__}.handle_artifacts 返回 {type(result).__name__}, "
+            "必须返回 FactorArtifactResponse / dict / bool / None"
+        )
+
+    metrics = dict(response.metrics)
+    metrics.setdefault("consumed", consumed)
+    metrics.setdefault("commands", {k: list(v) for k, v in request.commands.items()})
+    if not consumed and request.commands:
+        metrics.setdefault(
+            "warning",
+            "factor.py 未覆盖 handle_artifacts; artifact 指令按 no-op 处理并继续 score 计算",
+        )
+    return FactorArtifactResponse(
+        skip_score=response.skip_score,
+        message=response.message,
+        metrics=metrics,
+    )
 
 
 def _build_universe_context(

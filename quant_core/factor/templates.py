@@ -12,8 +12,18 @@ P5: research 路径下骨架来自这里; standard 入库后骨架不再可见 (
 from __future__ import annotations
 
 
-DEFAULT_TEMPLATE = '''from quant_core.factor import BaseFactor, Dependency, Mask, PostProcess
+# Artifact commands:
+#   None by default. If this factor accepts manual scheduling via
+#   `--artifact COMMAND:VALUE`, document every accepted command/value here and
+#   implement handle_artifacts() in the class below.
+
+DEFAULT_TEMPLATE = '''from quant_core.factor import BaseFactor, Dependency, FactorArtifactResponse, Mask, PostProcess
 from quant_core.factor import WINSORIZE_3SIGMA, STANDARDIZE_RANK
+
+# Artifact commands:
+#   None by default. If this factor accepts manual scheduling via
+#   `--artifact COMMAND:VALUE`, document every accepted command/value here and
+#   implement handle_artifacts() in the Factor class.
 
 
 class Factor(BaseFactor):
@@ -54,6 +64,21 @@ class Factor(BaseFactor):
         STANDARDIZE_RANK,                       # index=90: rank 百分位
     )
 
+    # ★ Artifact 手工调度 hook (可选)
+    # run_factor.py / factor_standard.cli 可传 `--artifact COMMAND:VALUE`.
+    # 普通因子不需要覆盖此方法; 有模型训练/权重补齐/只推理等需求时, 先在文件顶部
+    # Artifact commands 注释里声明 command/value 语义, 再取消注释并实现本 hook.
+    # def handle_artifacts(self, request):
+    #     if "train" in request.commands:
+    #         years = request.commands["train"]
+    #         # TODO: train checkpoints / write manifests / update progress logs
+    #         return FactorArtifactResponse(
+    #             skip_score=True,
+    #             message=f"training done: {{','.join(years)}}",
+    #             metrics={{"years": list(years)}},
+    #         )
+    #     return None
+
     def calc(self, data):
         # 若需 resample 元信息, 签名改为 calc(self, data, *, data_meta=None)
         close = data["close"]
@@ -93,8 +118,13 @@ def render_default_template(
 
 # ── 多因子模式 (单 factor.py 多 Factor 类) ──────────────────
 
-MULTI_FACTOR_HEADER = """from quant_core.factor import BaseFactor, Dependency, PostProcess
+MULTI_FACTOR_HEADER = """from quant_core.factor import BaseFactor, Dependency, FactorArtifactResponse, PostProcess
 from quant_core.factor import WINSORIZE_3SIGMA, STANDARDIZE_RANK
+
+# Artifact commands:
+#   None by default. If any class in this file accepts manual scheduling via
+#   `--artifact COMMAND:VALUE`, document every accepted command/value here and
+#   implement handle_artifacts() on that class.
 
 
 """
@@ -117,6 +147,14 @@ MULTI_FACTOR_CLASS_TEMPLATE = """class {class_name}(BaseFactor):
     post_processing = (
         WINSORIZE_3SIGMA,
     )
+
+    # Artifact 手工调度 hook (可选): 有训练/权重补齐/只推理需求时, 先在文件顶部
+    # Artifact commands 注释里声明 command/value 语义, 再实现 handle_artifacts().
+    # def handle_artifacts(self, request):
+    #     if "train" in request.commands:
+    #         values = request.commands["train"]
+    #         return FactorArtifactResponse(skip_score=True, message=f"artifact done: {{','.join(values)}}")
+    #     return None
 
     def calc(self, data):
         # 若需 resample 元信息, 签名改为 calc(self, data, *, data_meta=None)

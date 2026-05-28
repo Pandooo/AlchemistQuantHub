@@ -40,6 +40,7 @@ skip-allowed: true
 | `FieldMeta` | `quant_core.factor` | 数据字段 resample 元信息 (was_resampled / resample_method / original_index); calc(data_meta=...) 接收 | 新签名 calc 按需使用 |
 | `PostProcess(name, method, params, index)` | `quant_core.factor` | 后处理步骤声明 (winsorize / neutralize / standardize) | factor.py Factor.post_processing |
 | `WINSORIZE_3SIGMA` / `NEUTRALIZE_INDUSTRY_DEMEAN(field)` / `STANDARDIZE_RANK` | `quant_core.factor` | 预定义常用后处理步骤 (直接引用) | factor.py post_processing tuple |
+| `FactorArtifactRequest` / `FactorArtifactResponse` | `quant_core.factor` | `--artifact COMMAND:VALUE` 手工调度请求/响应; 默认 no-op | 模型类/复杂因子可选 `handle_artifacts()` |
 | `validate_factor(source, cls)` | `quant_core.factor.validators` | ★ AST 静态扫描 (DISALLOWED_IMPORTS / 8 字段 / calc 签名 `(self, data)` 或 `(self, data, *, data_meta=None)` / `.shift` 负数 / bfill / merge) | scaffold.py 渲染后 + CP0 |
 | `load_factor_class` / `load_factor_classes` / `load_factor_module` | `quant_core.factor.factor_class_registry` | factor.py 标准加载入口 | scaffold.py / smoke 加载 |
 | `FactorClassRegistry` | `quant_core.factor.factor_class_registry` | 因子动态发现 (替代 `_path_index.yaml`) | 路径定位 |
@@ -329,6 +330,16 @@ class Factor(BaseFactor):
 >
 > 跑 FactorRunner 走 backtest Phase A. construct 只做静态校验 + 5-bar smoke.
 
+#### Artifact 手工调度注释 (复杂因子可选)
+
+`templates.py` 生成的 factor.py 顶部会包含 `Artifact commands` 注释块。普通因子保持 `None by default` 即可; 若因子需要模型训练、权重补齐、只推理部分年份等脚本级调度, 必须:
+
+1. 在 factor.py 顶部注释中声明接受的 `--artifact COMMAND:VALUE` 词汇、value 语义、写入产物和是否跳过 score
+2. 在对应 Factor 类中实现 `handle_artifacts(self, request)`
+3. 需要只训练/补权重而不算 score 时返回 `FactorArtifactResponse(skip_score=True, ...)`
+
+construct 阶段不执行 artifact 训练; 完整调度由 backtest `run_factor.py --artifact ...` 或 `factor_standard.cli init/update --artifact ...` 发起。
+
 #### ★ 多因子模式 (单 factor.py 多 Factor 类)
 
 适合一篇研报含多个子因子 / 同 SPEC 对照实验. 工作流:
@@ -467,7 +478,7 @@ construct 完成 (CP0-2 全 PASS + r{N} 创建) 后:
 | skill (跨插件) | [[agent/skills/compute/featurize/SKILL.md\|featurize]] | 云 GPU 路由 (§2.3, >2h 阈值) |
 | reference (跨 skill) | [[agent/skills/factor/experience/references/retrieval_protocol.md\|retrieval_protocol.md]] | CP 失败时经验辅助 (§4.4) |
 | Subagent | `auto-data-ops` | 大批量数据盘点 (§2.1) |
-| Python API | `quant_core.factor` (BaseFactor / Dependency / Mask / PostProcess / FieldMeta + 预定义后处理) | factor.py 唯一允许的导入面 (§0 / §3.2) |
+| Python API | `quant_core.factor` (BaseFactor / Dependency / Mask / PostProcess / FieldMeta / FactorArtifactResponse + 预定义后处理) | factor.py 唯一允许的导入面 (§0 / §3.2) |
 | Python API | `quant_core.factor.validators.validate_factor` | AST 静态扫描 (CP0, §4.3) |
 | Python API | `quant_core.factor.factor_class_registry.load_factor_classes` / `FactorClassRegistry` | factor.py 加载 + 全局因子发现 (§0 / §3.1) |
 | Python API | `quant_core.factor.templates.render_default_template` / `render_multi_factor_template` | factor.py 骨架模板 (§0 / §4.1) |

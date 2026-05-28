@@ -61,6 +61,16 @@ def _add_backtest_args(parser, *, include_skip: bool = True, legacy_names: bool 
         parser.add_argument("--force", action="store_true", help="即使已有回测产物也重跑")
 
 
+def _add_artifact_args(parser) -> None:
+    parser.add_argument(
+        "--artifact", "----artifact",
+        action="append",
+        default=[],
+        metavar="COMMAND:VALUE",
+        help="传给 factor.py handle_artifacts 的手工调度指令; 可重复",
+    )
+
+
 def _make_backtest_spec(args):
     from data.pipeline.sources.factor_standard.pipeline import FactorBacktestSpec
 
@@ -104,7 +114,7 @@ def _make_backtest_spec(args):
 
 def _init_one(args_tuple):
     """单个因子初始化 (进程池 worker). 日志收集到返回值, 不依赖 stdout."""
-    code, force, time_strategy, run_backtest, backtest_spec = args_tuple
+    code, force, time_strategy, run_backtest, backtest_spec, artifacts = args_tuple
     import time
     t0 = time.time()
     try:
@@ -116,6 +126,7 @@ def _init_one(args_tuple):
             time_strategy=time_strategy,
             run_backtest=run_backtest,
             backtest_spec=backtest_spec,
+            artifacts=artifacts,
         )
         result["elapsed_s"] = round(time.time() - t0, 1)
         return code, result
@@ -129,7 +140,7 @@ def _init_one(args_tuple):
 
 def _update_one(args_tuple):
     """单个因子增量更新 (进程池 worker)."""
-    code, run_backtest, backtest_spec = args_tuple
+    code, run_backtest, backtest_spec, artifacts = args_tuple
     import time
     t0 = time.time()
     try:
@@ -139,6 +150,7 @@ def _update_one(args_tuple):
             code,
             run_backtest=run_backtest,
             backtest_spec=backtest_spec,
+            artifacts=artifacts,
         )
         result["elapsed_s"] = round(time.time() - t0, 1)
         return code, result
@@ -150,10 +162,10 @@ def _update_one(args_tuple):
         }
 
 
-def _init_all_parallel(codes, *, force, time_strategy, run_backtest, backtest_spec, n_workers):
+def _init_all_parallel(codes, *, force, time_strategy, run_backtest, backtest_spec, artifacts, n_workers):
     """用进程池并行初始化多个因子, 主进程实时打印完成状态."""
     from concurrent.futures import ProcessPoolExecutor, as_completed
-    tasks = [(code, force, time_strategy, run_backtest, backtest_spec) for code in codes]
+    tasks = [(code, force, time_strategy, run_backtest, backtest_spec, artifacts) for code in codes]
     results = {}
     with ProcessPoolExecutor(max_workers=n_workers) as pool:
         futures = {pool.submit(_init_one, t): t[0] for t in tasks}
@@ -168,12 +180,12 @@ def _init_all_parallel(codes, *, force, time_strategy, run_backtest, backtest_sp
     return results
 
 
-def _update_layer_parallel(codes, *, run_backtest, backtest_spec, n_workers):
+def _update_layer_parallel(codes, *, run_backtest, backtest_spec, artifacts, n_workers):
     """用进程池并行增量更新同一拓扑层内的多个因子."""
     from concurrent.futures import ProcessPoolExecutor, as_completed
     results = {}
     with ProcessPoolExecutor(max_workers=n_workers) as pool:
-        tasks = [(code, run_backtest, backtest_spec) for code in codes]
+        tasks = [(code, run_backtest, backtest_spec, artifacts) for code in codes]
         futures = {pool.submit(_update_one, task): task[0] for task in tasks}
         for future in as_completed(futures):
             code, result = future.result()
@@ -202,6 +214,7 @@ def main():
         "--time-strategy", choices=["latest", "spec"], default="latest",
         help="latest=matrix 全量 (默认, 突破研报窗口); spec=SPEC §2.1 区间 (回测对齐)",
     )
+    _add_artifact_args(p_init)
     _add_backtest_args(p_init)
 
     p_init_all = sub.add_parser("init-all", help="批量 init 全部未初始化因子")
@@ -209,10 +222,12 @@ def main():
     p_init_all.add_argument("--time-strategy", choices=["latest", "spec"], default="latest")
     p_init_all.add_argument("--continue-on-error", action="store_true", default=True)
     p_init_all.add_argument("--parallel", "-j", type=int, default=1, help="并行进程数 (默认 1 串行)")
+    _add_artifact_args(p_init_all)
     _add_backtest_args(p_init_all)
 
     p_upd = sub.add_parser("update", help="增量更新单因子")
     p_upd.add_argument("factor_code")
+    _add_artifact_args(p_upd)
     _add_backtest_args(p_upd)
 
     p_repair = sub.add_parser("repair-registry", help="用已有 score.parquet 补齐单因子 StateIndex 运行记录")
@@ -221,6 +236,7 @@ def main():
 
     p_upd_all = sub.add_parser("update-all", help="批量增量更新全部因子")
     p_upd_all.add_argument("--parallel", "-j", type=int, default=1, help="并行进程数 (默认 1 串行)")
+    _add_artifact_args(p_upd_all)
     _add_backtest_args(p_upd_all)
 
     p_plan = sub.add_parser("plan", help="查看单因子下一次 init/update 调度计划")
@@ -270,6 +286,7 @@ def main():
             force=args.force, time_strategy=args.time_strategy,
             run_backtest=not args.skip_backtest,
             backtest_spec=backtest_spec,
+            artifacts=args.artifact,
         )
         print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
     elif args.cmd == "init-all":
@@ -282,6 +299,7 @@ def main():
                 time_strategy=args.time_strategy,
                 run_backtest=not args.skip_backtest,
                 backtest_spec=backtest_spec,
+                artifacts=args.artifact,
                 n_workers=args.parallel,
             )
         else:
@@ -294,6 +312,7 @@ def main():
                         time_strategy=args.time_strategy,
                         run_backtest=not args.skip_backtest,
                         backtest_spec=backtest_spec,
+                        artifacts=args.artifact,
                     )
                 except Exception as e:
                     results[code] = {"status": "failed", "error": f"{type(e).__name__}: {e}"}
@@ -316,6 +335,7 @@ def main():
             args.factor_code,
             run_backtest=not args.skip_backtest,
             backtest_spec=_make_backtest_spec(args),
+            artifacts=args.artifact,
         )
         print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
     elif args.cmd == "repair-registry":
@@ -359,6 +379,7 @@ def main():
                         runnable,
                         run_backtest=not args.skip_backtest,
                         backtest_spec=_make_backtest_spec(args),
+                        artifacts=args.artifact,
                         n_workers=args.parallel,
                     )
                     if runnable
@@ -372,6 +393,7 @@ def main():
             result = pipeline.update_all(
                 run_backtest=not args.skip_backtest,
                 backtest_spec=_make_backtest_spec(args),
+                artifacts=args.artifact,
             )
         print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
     elif args.cmd == "plan":

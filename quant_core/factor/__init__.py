@@ -1,7 +1,7 @@
 """quant_core.factor — Factor 注册 + 计算 + 持久化脚手架 (BaseFactor 单一路径)
 
 公开接口:
-- 因子定义: BaseFactor (类属性元信息 + Dependency + Mask + FieldMeta + calc(data, *, data_meta=None))
+- 因子定义: BaseFactor (类属性元信息 + Dependency + Mask + FieldMeta + calc(data, *, data_meta=None) + optional handle_artifacts)
 - 执行: execute_factor (底层求值, 逐日回放; 自动在 calc 前注入 Mask), FactorRunner / FactorScoreResult (score 计算器)
 - 因子类发现: FactorClassRegistry, FactorEntry, load_factor_class, load_factor_classes (多因子), load_factor_module
 - 校验 + 模板: validate_factor, DEFAULT_TEMPLATE, render_default_template, MULTI_FACTOR_*
@@ -11,6 +11,8 @@ from quant_core.factor.execute import execute_factor
 from quant_core.factor.base import (
     BaseFactor,
     Dependency,
+    FactorArtifactRequest,
+    FactorArtifactResponse,
     FieldMeta,
     Mask,
     MODEL_UNIVERSE_FIELD,
@@ -20,6 +22,7 @@ from quant_core.factor.base import (
     STANDARDIZE_RANK,
     STANDARDIZE_TS_RANK,
     WINSORIZE_3SIGMA,
+    parse_factor_artifact_commands,
 )
 from quant_core.factor.factor_class_registry import (
     FactorEntry,
@@ -92,6 +95,8 @@ __all__ = [
     # 因子定义
     "BaseFactor",
     "Dependency",
+    "FactorArtifactRequest",
+    "FactorArtifactResponse",
     "FieldMeta",
     "Mask",
     "MODEL_UNIVERSE_FIELD",
@@ -101,6 +106,7 @@ __all__ = [
     "NEUTRALIZE_SIZE_OLS",
     "STANDARDIZE_RANK",
     "STANDARDIZE_TS_RANK",
+    "parse_factor_artifact_commands",
     # 求值 / 计算器
     "execute_factor",
     "FactorRunner",

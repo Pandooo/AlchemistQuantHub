@@ -4,6 +4,8 @@
 P1 落点: 走 quant_core.factor.templates.render_default_template, 不自拼字符串.
 SPEC header 强制 8 字段 (factor_code/factor_name/author/version/category/market/frequency/description) 与 BaseFactor 一一对应,
 本脚本从 header 提取这 8 字段, 直接 render template, 输出 factor.py.
+模板会生成 artifact 手工调度注释; 复杂模型因子如需 `--artifact COMMAND:VALUE`,
+必须先在 factor.py 顶部补 command 词汇表, 再实现 handle_artifacts().
 
 用法:
     .venv/bin/python3 agent/skills/factor/construct/scripts/scaffold.py \\
@@ -74,6 +76,27 @@ def extract_origin(spec_md: str) -> str:
         if m:
             return m.group("value")
     return "matrix_derived"
+
+
+def detect_artifact_runtime_need(spec_md: str) -> bool:
+    """Detect whether SPEC likely needs manual artifact/runtime scheduling."""
+
+    text = spec_md.lower()
+    keywords = (
+        "training_mode",
+        "runtime_env",
+        "artifact_inputs",
+        "checkpoint",
+        "artifact",
+        "inference_only",
+        "train_only",
+        "train_and_infer",
+        "模型",
+        "训练",
+        "推理",
+        "权重",
+    )
+    return any(k in text for k in keywords)
 
 
 def extract_multi_factor_table(spec_md: str) -> list[dict]:
@@ -236,6 +259,11 @@ def main() -> None:
     print(f"   frequency:   {fields['frequency']}")
     print(f"   category:    {fields['category']}")
     print(f"   origin:      {origin}")
+    artifact_hint = detect_artifact_runtime_need(spec_md)
+    if artifact_hint:
+        print("   artifact:    SPEC 检测到 runtime/artifact 语义; 请先补 factor.py 顶部 Artifact commands 注释并实现 handle_artifacts()")
+    else:
+        print("   artifact:    无手工调度需求时保持模板默认 no-op; 后续需要再补顶部注释 + handle_artifacts()")
     if multi_factors:
         print(f"   多因子清单:")
         for f in multi_factors:
@@ -274,6 +302,7 @@ def main() -> None:
         sys.exit(5)
 
     print(f"\n   下一步: 编辑各 Factor 类的 dependencies + calc 实现 SPEC §3 信号定义")
+    print(f"          若有 `--artifact COMMAND:VALUE` 手工调度需求, 先补顶部 Artifact commands 注释并实现 handle_artifacts()")
     print(f"          编辑后跑 run_checkpoints.py 验证 CP0-2 + round metadata")
 
 

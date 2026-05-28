@@ -1040,6 +1040,7 @@ class FactorStandardPipeline:
         model_plan: dict | None = None,
         run_backtest: bool = True,
         backtest_spec: FactorBacktestSpec | dict | None = None,
+        artifacts: str | list[str] | tuple[str, ...] | dict[str, Any] | None = None,
     ) -> dict:
         """初始化标准因子第三层产物.
 
@@ -1053,6 +1054,7 @@ class FactorStandardPipeline:
 
             run_backtest: 是否在 score 落库后刷新标准 score 回测与 charts
             backtest_spec: score 回测参数, 默认走 FactorBacktestSpec
+            artifacts: 可选 ``COMMAND:VALUE`` 手工调度指令, 传给 factor.py handle_artifacts
 
         Returns: {"status": "done"|"skipped"|"failed", "cache_dir": str, "factors": {...}}
         """
@@ -1062,6 +1064,9 @@ class FactorStandardPipeline:
         if entry is None:
             return {"status": "failed", "error": f"factor_code={factor_code!r} 不在 StateIndex"}
         backtest_spec_obj = self._coerce_backtest_spec(backtest_spec)
+        from quant_core.factor import parse_factor_artifact_commands
+        artifact_commands, artifact_raw = parse_factor_artifact_commands(artifacts)
+        has_artifacts = bool(artifact_commands)
 
         # ★ 2026-05-12: 跨因子 DAG 检测 (防 A→B→A 环)
         try:
@@ -1071,7 +1076,7 @@ class FactorStandardPipeline:
             return {"status": "failed", "error": f"跨因子 DAG 环检测失败: {e}"}
 
         cache_dir = self._cache_dir_for(entry)
-        if cache_dir.exists() and (cache_dir / "score.parquet").exists() and not force and not merge:
+        if cache_dir.exists() and (cache_dir / "score.parquet").exists() and not force and not merge and not has_artifacts:
             logger.info(f"[init_factor] {factor_code} cache 已存在, 跳过 (--force 覆盖)")
             backtest_result = None
             if run_backtest:
@@ -1150,31 +1155,49 @@ class FactorStandardPipeline:
                                f"跑 {cls.factor_code} ({run_start} ~ {run_end})",
                                payload={"class": cls.__name__, "factor_code": cls.factor_code,
                                         "start": str(run_start), "end": str(run_end)})
+                cls_cache_dir = cache_dir if len(classes) == 1 else cache_dir / cls.factor_code
+                cls_cache_dir.mkdir(parents=True, exist_ok=True)
                 result = runner.run(
                     factor=cls,
                     start=run_start,
                     end=run_end,
                     save_cache=False,  # 自己落 cache 第三层, 不走 runner 内部 cache
                     data_loader=loader,  # ★ 注入 standard 模式 loader (识别 factor_code 跨依赖)
+                    artifact=artifacts,
+                    artifact_context={
+                        "stage": "standard",
+                        "cache_dir": str(cls_cache_dir),
+                        "artifact_root": str(cls_cache_dir / "artifacts"),
+                        "standard_path": str(standard_path),
+                        "factor_py": str(factor_py),
+                        "requested_factor_code": str(factor_code).upper(),
+                        "factor_code": cls.factor_code,
+                        "model_plan": model_plan or {},
+                    },
                 )
                 if run_start:
                     run_starts.append(str(run_start))
                 if run_end:
                     run_ends.append(str(run_end))
-                cls_cache_dir = cache_dir if len(classes) == 1 else cache_dir / cls.factor_code
-                cls_cache_dir.mkdir(parents=True, exist_ok=True)
                 self._write_cache_artifacts(result, cls_cache_dir, cls, entry, merge=merge)
-                if run_backtest:
+                artifact_only = bool(result.metrics.get("artifact_only"))
+                if run_backtest and not artifact_only:
                     backtest_results[cls.factor_code] = self._run_score_backtest_for_cache(
                         entry=entry,
                         factor_code=cls.factor_code,
                         cache_dir=cls_cache_dir,
                         spec=replace(backtest_spec_obj, force=True),
                     )
+                elif run_backtest and artifact_only:
+                    backtest_results[cls.factor_code] = {
+                        "status": "skipped",
+                        "reason": "artifact_only",
+                    }
                 _emit_progress("init_factor:class_done",
                                f"{cls.factor_code} 完成 (shape={list(result.factor_values.shape)})",
                                payload={"factor_code": cls.factor_code,
-                                        "shape": list(result.factor_values.shape)})
+                                        "shape": list(result.factor_values.shape),
+                                        "artifact_only": artifact_only})
                 all_results[cls.factor_code] = {
                     "shape": list(result.factor_values.shape),
                     "coverage_mean": float(result.coverage_series.mean()) if len(result.coverage_series) else 0.0,
@@ -1184,6 +1207,8 @@ class FactorStandardPipeline:
                         else None
                     ),
                     "backtest": backtest_results.get(cls.factor_code),
+                    "artifact": result.metrics.get("artifact"),
+                    "artifact_only": artifact_only,
                 }
 
         # 记录运行结果到 StateIndex (cache 边界 + lineage)
@@ -1202,6 +1227,8 @@ class FactorStandardPipeline:
             "cache_dir": str(cache_dir),
             "factors": all_results,
             "backtest": backtest_results,
+            "artifact_commands": {k: list(v) for k, v in artifact_commands.items()} if has_artifacts else {},
+            "artifact_raw": list(artifact_raw) if has_artifacts else [],
         }
 
     def update_factor(
@@ -1210,10 +1237,26 @@ class FactorStandardPipeline:
         *,
         run_backtest: bool = True,
         backtest_spec: FactorBacktestSpec | dict | None = None,
+        artifacts: str | list[str] | tuple[str, ...] | dict[str, Any] | None = None,
     ) -> dict:
         """增量更新单个因子 cache (取 cache 最新日期 → matrix 最新 enddate)."""
         backtest_spec_obj = self._coerce_backtest_spec(backtest_spec)
+        from quant_core.factor import parse_factor_artifact_commands
+        artifact_commands, _artifact_raw = parse_factor_artifact_commands(artifacts)
+        has_artifacts = bool(artifact_commands)
         spec = self.plan_update(factor_code)
+        if spec.mode == "skip" and has_artifacts:
+            logger.info(f"[update_factor] {factor_code} cache 已最新, 但收到 artifact 指令, 执行手工调度 pass")
+            result = self.init_factor(
+                factor_code,
+                merge=True,
+                time_strategy="latest",
+                run_backtest=run_backtest,
+                backtest_spec=backtest_spec_obj,
+                artifacts=artifacts,
+            )
+            result["run_spec"] = spec.__dict__
+            return result
         if spec.mode == "skip":
             backtest_result = None
             if run_backtest:
@@ -1228,6 +1271,24 @@ class FactorStandardPipeline:
                 "run_spec": spec.__dict__,
                 "backtest": backtest_result,
             }
+        if spec.mode in {"requires_training", "blocked"} and has_artifacts:
+            logger.info(
+                f"[update_factor] {factor_code} 计划状态为 {spec.mode}, "
+                "但收到 artifact 指令, 交给 factor.py 手工调度"
+            )
+            result = self.init_factor(
+                factor_code,
+                start=spec.start or None,
+                end=spec.end or None,
+                force=spec.force,
+                merge=spec.merge_cache,
+                model_plan=spec.model_plan,
+                run_backtest=run_backtest,
+                backtest_spec=backtest_spec_obj,
+                artifacts=artifacts,
+            )
+            result["run_spec"] = spec.__dict__
+            return result
         if spec.mode in {"requires_training", "blocked"}:
             result = {
                 "status": spec.mode,
@@ -1248,6 +1309,7 @@ class FactorStandardPipeline:
                 model_plan=spec.model_plan,
                 run_backtest=run_backtest,
                 backtest_spec=backtest_spec_obj,
+                artifacts=artifacts,
             )
         if spec.mode != "update":
             return {"status": "failed", "error": spec.reason or f"无法规划 {factor_code} 增量"}
@@ -1262,6 +1324,7 @@ class FactorStandardPipeline:
             model_plan=spec.model_plan,
             run_backtest=run_backtest,
             backtest_spec=backtest_spec_obj,
+            artifacts=artifacts,
         )
         result["run_spec"] = spec.__dict__
         return result
@@ -1322,6 +1385,7 @@ class FactorStandardPipeline:
         *,
         run_backtest: bool = True,
         backtest_spec: FactorBacktestSpec | dict | None = None,
+        artifacts: str | list[str] | tuple[str, ...] | dict[str, Any] | None = None,
     ) -> dict:
         """按拓扑顺序批量增量更新 registry 中的因子."""
         results = {}
@@ -1347,6 +1411,7 @@ class FactorStandardPipeline:
                         code,
                         run_backtest=run_backtest,
                         backtest_spec=backtest_spec_obj,
+                        artifacts=artifacts,
                     )
                     if results[code].get("status") in {"failed", "requires_training", "blocked"}:
                         blocked_or_failed.add(code)
@@ -1875,10 +1940,20 @@ class FactorStandardPipeline:
 
         产物:
             - score.parquet (factor_values)
+            - artifact_result.json (可选手工调度结果)
             - meta.md (lineage)
         """
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        artifact_payload = result.metrics.get("artifact")
+        if artifact_payload:
+            (cache_dir / "artifact_result.json").write_text(
+                json.dumps(artifact_payload, ensure_ascii=False, indent=2, default=_safe_json),
+                encoding="utf-8",
+            )
+        artifact_only = bool(result.metrics.get("artifact_only"))
         # score.parquet
-        self._write_frame(cache_dir / "score.parquet", result.factor_values, merge=merge)
+        if not artifact_only:
+            self._write_frame(cache_dir / "score.parquet", result.factor_values, merge=merge)
 
         # meta.md (lineage)
         meta = self._render_meta_md(cls, entry, result)
@@ -1935,6 +2010,7 @@ class FactorStandardPipeline:
 - target_universe: {result.universe_context.pool if result.universe_context else "N/A"}
 - target_universe_matrix: {result.universe_context.matrix_name if result.universe_context else "N/A"}
 - duration_ms: {result.duration_ms}
+- artifact_only: {bool(result.metrics.get("artifact_only"))}
 
 ## 增量边界
 
