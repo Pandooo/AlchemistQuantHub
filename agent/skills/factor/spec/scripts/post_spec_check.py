@@ -12,7 +12,7 @@ validate_spec 校验结构合规 (章节齐, 字段齐); 本脚本校验内容�
 检查项 (9 类):
   1. SPEC.1 来源 关键章节摘录 (研报复现): 至少 3 条, 含页码
   2. SPEC.3 参数表 vs SPEC.4 因子定义: 参数名跨章节一致
-  3. SPEC.7 Backtest 参数表: rebalance_period 显式, legacy horizons 不作为主参数
+  3. SPEC.7 Backtest 参数表: rebalance_period、复权/预处理/runtime 口径显式, legacy horizons 不作为主参数
   4. SPEC.8 预期表 6 项 (IC/IR/年化/Sharpe/maxDD/超额): 数值在合理范围
   5. SPEC.8 中间锚点: 每条带原文页码 (📖 p? 或 p?表?)
   6. SPEC.5 数据合约 vs SPEC.4 因子定义: 引用的字段在 SPEC.5 全部列出
@@ -59,6 +59,18 @@ def _spec7_has_explicit_backtest_value(spec_md: str, name: str) -> bool:
     if name not in parsed:
         return False
     raw = str(parsed[name].get("raw_value", parsed[name].get("value", ""))).strip().strip("`").lower()
+    if " / " in raw or "..." in raw or "yyyy" in raw:
+        return False
+    return raw not in {"", "-", "—", "null", "nan", "未设置", "n/a"}
+
+
+def _spec7_has_explicit_value(spec_md: str, group: str, name: str) -> bool:
+    parsed = parse_spec7_backtest_params(spec_md).get(group, {})
+    if name not in parsed:
+        return False
+    raw = str(parsed[name].get("raw_value", parsed[name].get("value", ""))).strip().strip("`").lower()
+    if " / " in raw or "..." in raw or "yyyy" in raw:
+        return False
     return raw not in {"", "-", "—", "null", "nan", "未设置", "n/a"}
 
 
@@ -121,12 +133,25 @@ def check_backtest_param_table(spec_md: str) -> list[tuple[str, str]]:
         issues.append(("FAIL", "SPEC.7 Backtest参数表必须用 markdown 表格声明"))
     if not re.search(r"`?rebalance_period`?", sec):
         issues.append(("FAIL", "SPEC.7 缺 `rebalance_period`; backtest.py 不再接受 horizons 作为主参数"))
+    for group, name in (("score", "adj_factor_field"), ("backtest", "adj_factor_field")):
+        if not _spec7_has_explicit_value(spec_md, group, name):
+            issues.append((
+                "FAIL",
+                f"SPEC.7 缺 `{group}.{name}` 显式当前值; 按原文写 matrix 名或 None, 禁止静默默认复权",
+            ))
     for name in ("winsorize_sigma", "standardize"):
         if not _spec7_has_explicit_backtest_value(spec_md, name):
             issues.append((
                 "FAIL",
                 f"SPEC.7 缺 `{name}` 显式当前值; 若 factor post_process 已处理, backtest 端写 None/none 作为显式 no-op",
             ))
+    runtime = parse_spec7_backtest_params(spec_md).get("runtime", {})
+    mode = str(runtime.get("training_mode", {}).get("value") or "").lower()
+    if mode:
+        if mode not in {"none", "inference_only", "train_and_infer", "train_only"}:
+            issues.append(("FAIL", f"SPEC.7 runtime.training_mode 非法: {mode}"))
+        if mode == "inference_only" and not _spec7_has_explicit_value(spec_md, "runtime", "artifact_inputs"):
+            issues.append(("FAIL", "SPEC.7 runtime.training_mode=inference_only 时必须声明 artifact_inputs"))
     if re.search(r"`?horizons`?", sec, re.IGNORECASE) and not re.search(r"legacy|兼容|换算|替代|来源", sec, re.IGNORECASE):
         issues.append(("WARN", "SPEC.7 出现 `horizons` 但未说明 legacy/换算关系; 应改为 rebalance_period"))
     recommended = ["n_groups", "entry_lag", "direction"]

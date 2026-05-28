@@ -225,7 +225,7 @@ standard 因子值以 `factor_standard` pipeline 产出的第三层 cache 为唯
 - `winsorize_sigma` / `standardize`: 评价层截面预处理, 必须由 SPEC 显式声明；若 `BaseFactor.post_processing` 已经定义最终因子值, 评价层可传 `winsorize_sigma=None` / `standardize="none"` 作为显式 no-op。
 - `neutralize_industry`: 评价层行业中性化。若 factor post_process 已经做中性化, 回测层再次启用必须说明处理域不同, 否则属于重复处理风险。
 - `industry_scheme`: 行业中性化体系别名, 支持 `sw` / `sws` / `申万`, `citic` / `zx` / `中信`, `csrc` / `证监会`, `gics`；`industry_field` 显式 matrix 名优先。
-- `close_field` / `adj_factor_field`: 默认使用米筐 `ricequant_cn_eq_stock_quote_1d_close` 和 `ricequant_cn_eq_stock_quote_1d_adj_factor`, 避免用未复权 close 计算收益。
+- `close_field` / `adj_factor_field`: API 层保留米筐默认字段, 但 skill 层必须按 SPEC.7 显式声明；原文明确不复权时传 `adj_factor_field=None`, 不允许靠默认值决定收益口径。
 - `st_field` / `suspended_field` / `listed_date_field`: ST、停牌、IPO mask 默认指向米筐 matrix；缺失 matrix 的生成必须在 factor backtest skill / data skill 层走 `auto-data:ricequant` + `matrix-build`, 不在 `quant_core` 内直接拉 raw 或写 matrix。
 
 这样做是为了避免把 score 生成频率、RankIC 抽样频率、组合调仓频率和分组数混进同一个 runner 入口, 造成研报复现口径偏差。
@@ -239,6 +239,9 @@ standard 因子值以 `factor_standard` pipeline 产出的第三层 cache 为唯
 - `coverage.parquet` / `drawdown.parquet` / `barra_correlation.parquet` / `autocorrelation.parquet`: 覆盖率、回撤与相关性诊断
 - `charts/*.png`: 标准图表, 由 `run_score_backtest(..., write_charts=True)` 默认生成
 - `leakage_audit.json`: 时序/前视泄露审计结果；`FAIL` 必须视作 HARD suspect
+- `runtime_inputs.json`: SPEC.7.4 runtime / checkpoint / artifact 输入落地, inference-only 模型因子必须有 artifact_inputs
+- `preprocess_lineage.json`: factor post_process 与 backtest preprocess 的两阶段谱系, 用于检查 winsorize / neutralize / standardize 是否重复处理
+- `progress.jsonl`: round 级进度事件, 长任务排障先读该文件再看终端日志
 
 模型类因子还必须在回迁结果时生成 `checkpoint_registry.json`, 记录每个数据集/模式/年度/seed 的权重文件和 manifest 覆盖，作为后续年度持续更新因子值的复现依据。
 

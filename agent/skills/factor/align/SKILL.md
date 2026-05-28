@@ -266,9 +266,9 @@ spec-only 模式按 SPEC.1-SPEC.9 拆分多个独立 `quant-spec-auditor` subage
 | 来源 | 文件/章节 | 用途 |
 |---|---|---|
 | 原文/依赖报告 | 主报告 + `SPEC.1` 依赖报告链 | 持有期、调仓、样本区间、股票池、基准、分组数、执行时点、剔除规则 |
-| SPEC | `SPEC.7.1` score 参数 + `SPEC.7.2` `FactorScoreBacktestParams` 参数 | 声明应当如何运行 |
+| SPEC | `SPEC.7.1` score 参数 + `SPEC.7.2` `FactorScoreBacktestParams` 参数 + `SPEC.7.4` runtime inputs | 声明应当如何运行 |
 | 解析器 | `run_params_from_spec.py --require-valid` | 结构化展开 SPEC.7, 明确默认/假设/CLI 覆盖来源 |
-| 产物 | `score_params.json` + `params.json` + `warnings.json` | 实际运行参数与告警 |
+| 产物 | `score_params.json` + `params.json` + `runtime_inputs.json` + `preprocess_lineage.json` + `warnings.json` | 实际运行参数、runtime artifact、处理阶段谱系与告警 |
 | 报告 | `BACKTEST_REPORT.md` / `FACTOR_REPORT.md` | 人读摘要是否与参数文件一致 |
 
 **执行步骤**:
@@ -283,21 +283,24 @@ spec-only 模式按 SPEC.1-SPEC.9 拆分多个独立 `quant-spec-auditor` subage
 
 2. 对 score 参数做三方对齐: `start` / `end` / `universe` / `ids` / `skip_post` / `close_field` / `adj_factor_field`.
 3. 对 backtest 参数做三方对齐: `rebalance_period` / `entry_lag` / `n_groups` / `benchmark` / `benchmark_field` / `direction` / `universe` / `fuzzy_rebalance_start` / `winsorize_sigma` / `standardize` / `neutralize_industry` / `industry_scheme|industry_field` / `min_listing_days` / `exclude_st` / `exclude_suspended` / `exclude_untradeable` / `tradeable_field` / `st_field` / `suspended_field` / `listed_date_field` / `autocorr_lags` / `require_universe_preprocess`.
-4. 把原文旧口径映射到新参数名:
+4. 对 runtime / artifact 输入做三方对齐: `training_mode` / `runtime_env` / `artifact_inputs` / `required_env`; RNN/checkpoint 类因子若原文是 inference-only, `runtime_inputs.json` 必须能追溯到 SPEC.7.4 与权重清单。
+5. 把原文旧口径映射到新参数名:
    - `horizon` / `holding_period` / `调仓周期` / `持有期` → `rebalance_period`
    - `T+1 建仓` → `entry_lag=1`; `T 日收盘后形成信号、次日交易` 也等价为 `entry_lag=1`
    - `十分组` / `decile` → `n_groups=10`
    - `等权多空` / `高因子做多` / `低因子做多` → `direction` + group long/short 方向
    - `剔除 ST/停牌/未上市满 N 日/不可交易` → mask 或 backtest universe preprocess 参数
-5. 审计截面处理阶段:
+6. 审计截面处理阶段:
    - 读 factor.py `BaseFactor.post_processing`, 提取 winsorize / neutralize / standardize / ts_standardize 步骤。
    - 读 `SPEC.7.2.1 截面处理阶段声明`, 确认每个操作属于 `factor_definition` 还是 `evaluation_only`。
+   - 读 `preprocess_lineage.json`, 对照实际 factor_stage / backtest_stage；若 `duplicate_check != PASS`, 必须在 ALIGN_REPORT 中给出处理域解释或要求重跑。
    - 若 factor post_process 已做同类处理, backtest 端又启用同类 preprocess, 必须有"处理域不同"解释 (如全市场定义因子 vs hs300 池内分组排序); 否则标 `[EXEC_CONSTRAINT]` 或 `[FACTOR_SPEC]`。
    - 若原文未要求评价层标准化, `SPEC.7` 必须显式写 `standardize=none`; 缺失视为 hard fail, 不允许默认 `rank_pct`。
-6. 判断:
+7. 判断:
    - 原文明确但 SPEC.7 缺失或不同 → `[EXEC_CONSTRAINT]` 或 `[FACTOR_SPEC]`, 先修 SPEC.7
    - SPEC.7 与 `params.json` / `score_params.json` 不一致, 且无用户显式 CLI 覆盖记录 → `[EXEC_CONSTRAINT]`, 必须回 backtest 重跑
-   - 参数来自 runner 默认值但影响复现口径 (如 `entry_lag`, `rebalance_period`, `n_groups`, `benchmark`, `direction`, `winsorize_sigma`, `standardize`, universe preprocess) → 要求补入 SPEC.7, 不允许仅依赖默认
+   - `runtime_inputs.json` 与 SPEC.7.4 不一致, 或 inference-only 缺 artifact_inputs → `[EXEC_CONSTRAINT]`, 先补权重/manifest 后重跑
+   - 参数来自 runner 默认值但影响复现口径 (如 `entry_lag`, `rebalance_period`, `n_groups`, `benchmark`, `direction`, `adj_factor_field`, `winsorize_sigma`, `standardize`, universe preprocess) → 要求补入 SPEC.7, 不允许仅依赖默认
    - 原文模糊 → 标 `[假设]` 或 `[用户确认]`, 进入 ASK
 
 **输出表**:
@@ -306,7 +309,8 @@ spec-only 模式按 SPEC.1-SPEC.9 拆分多个独立 `quant-spec-auditor` subage
 |---|---|---|---|---|---|---|---|
 | score | start/end/universe | {paper} | {spec} | `score_params.json` | 📖/[假设]/CLI | ✅/⚠️/❌/❓ | 接受/修 SPEC/重跑 backtest |
 | backtest | rebalance_period/entry_lag/... | {paper} | {spec} | `params.json` | 📖/[假设]/CLI | ✅/⚠️/❌/❓ | 接受/修 SPEC/重跑 backtest |
-| preprocess stage | winsorize/standardize/neutralize | {paper} | `SPEC.7.2.1` | factor.py + `params.json` | 📖/[假设]/CLI | ✅/⚠️/❌/❓ | 接受/修 SPEC/重跑 backtest |
+| runtime | training_mode/artifact_inputs | {paper} | `SPEC.7.4` | `runtime_inputs.json` | 📖/[假设]/CLI | ✅/⚠️/❌/❓ | 接受/补权重/重跑 backtest |
+| preprocess stage | winsorize/standardize/neutralize | {paper} | `SPEC.7.2.1` | `preprocess_lineage.json` | 📖/[假设]/CLI | ✅/⚠️/❌/❓ | 接受/修 SPEC/重跑 backtest |
 
 ### §4.4 实现细节对比
 

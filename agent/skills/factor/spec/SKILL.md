@@ -373,27 +373,38 @@ SPEC.md 文档结构扁平化, 全部使用整数顶级章节. 触发条件汇�
 - align: 锚点对账容忍度差异化 (research_replication 严格 / matrix_derived 宽松)
 - standard: 入库后拆散为独立 `<cat>/<factor_code_lower>/` 目录
 
-### §2.9 SPEC.7 Backtest 参数表 (score 参数 + backtest.py 非默认参数)
+### §2.9 SPEC.7 Backtest 参数表 (score 参数 + backtest.py 参数 + runtime 输入)
 
-`SPEC.7` 是 backtest skill 的唯一参数契约。所有会传给 `FactorRunner.run_many(...)` 或 `FactorScoreBacktestParams(...)`、且不应使用默认值的参数，必须在这里用表格结构化声明并标注来源。
+`SPEC.7` 是 backtest skill 的唯一参数契约。所有会传给 `FactorRunner.run_many(...)` 或 `FactorScoreBacktestParams(...)`、以及模型类因子的 runtime artifact 输入，必须在这里用表格结构化声明并标注来源。
 
 **模板**: `templates/backtest_params.md`.
 
 **score 计算参数 (传给 `FactorRunner.run_many`)**:
 - `start` / `end`: score 计算起止日期，必须显式给出
 - `universe` 或 `ids`: 二选一；不得同时给
+- `close_field`: 建议显式写出，用于 score 阶段日期/标的对齐
+- `adj_factor_field`: 必填；按原文写复权 matrix，原文明确不复权写 `None`
 - `score_dir` / `stage`: 由 backtest skill 按 round 自动派生，通常无需写入 SPEC
 - `skip_post`: 仅做后处理消融时声明；常规复现不写
 
 **Backtest 参数 (传给 `FactorScoreBacktestParams`)**:
 - 必填: `rebalance_period`; 它是收益评价窗口/持有期，替代 legacy `horizons`
-- 非默认必填: `benchmark` / `benchmark_field` / `n_groups` / `universe` / `start` / `end` / `entry_lag` / `fuzzy_rebalance_start` / `direction` / `winsorize_sigma` / `standardize` / `neutralize_industry` / `industry_scheme` / `industry_field` / `min_listing_days` / `exclude_st` / `exclude_suspended` / `exclude_untradeable` / `close_field` / `adj_factor_field` / `tradeable_field` / `st_field` / `suspended_field` / `listed_date_field` / `autocorr_lags` / `require_universe_preprocess`
+- 必须显式: `adj_factor_field` / `winsorize_sigma` / `standardize`
+- 非默认必填: `benchmark` / `benchmark_field` / `n_groups` / `universe` / `start` / `end` / `entry_lag` / `fuzzy_rebalance_start` / `direction` / `neutralize_industry` / `industry_scheme` / `industry_field` / `min_listing_days` / `exclude_st` / `exclude_suspended` / `exclude_untradeable` / `close_field` / `tradeable_field` / `st_field` / `suspended_field` / `listed_date_field` / `autocorr_lags` / `require_universe_preprocess`
+
+**Runtime / artifact inputs (模型类因子, SPEC.7.4)**:
+- `training_mode`: `none` / `inference_only` / `train_and_infer` / `train_only`
+- `runtime_env`: `local` / `featurize` / 其他执行环境
+- `artifact_inputs`: checkpoint、权重、词表、registry key；`training_mode=inference_only` 时必填
+- `required_env`: 必需环境变量名；不得把 artifact 路径只藏在环境变量里
 
 **规则**:
 - 不再把 `horizons` 写成主参数；旧报告写 `T+1 → T+11` 时，换算为 `rebalance_period=10, entry_lag=1`
 - `n_groups` / `entry_lag` / `direction` 即使采用默认值，也建议显式列出来源，避免复现口径被默认值悄悄改写
+- `score.adj_factor_field` 与 `backtest.adj_factor_field` 必须显式写当前值。原文不复权写 `None`, 禁止依赖 runner 默认值。
 - `winsorize_sigma` / `standardize` 必须显式写当前值。若因子值已在 `BaseFactor.post_processing` 完成对应处理, backtest 端写 `winsorize_sigma=None` / `standardize=none` 作为显式 no-op, 禁止依赖 runner 默认值。
 - `BaseFactor.post_processing` 定义"因子是什么"; `FactorScoreBacktestParams` 定义"如何评价/排序这个因子"。同一类 winsorize / neutralize / standardize 不得在两个阶段无说明重复执行；若处理域不同 (如全市场定义因子, hs300 池内 rank 分组), 必须在 `SPEC.7.2.1 截面处理阶段声明` 写清楚。
+- 模型/checkpoint 因子必须在 SPEC.7.4 写 `training_mode` 与 `artifact_inputs`；运行产物会落 `runtime_inputs.json` 供 align 和 standard 审计。
 - 行业中性、ST/停牌/上市天数剔除若被启用，必须同时在 `SPEC.5` 写对应 matrix 依赖或数据缺口
 - `SPEC.7` 只描述参数，不写预期 IC/IR/年化等结果判断；这些进入 `SPEC.8`
 

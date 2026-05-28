@@ -1,6 +1,6 @@
 # SPEC.7 Backtest 参数集模板
 
-> **使用**: 复制到 SPEC.md `## 7 Backtest参数表` 章节。这里只写传给 `FactorRunner.run_many(...)` 和 `FactorScoreBacktestParams(...)` 的参数，不写预期结果；IC/IR/收益/锚点进入 SPEC.8。
+> **使用**: 复制到 SPEC.md `## 7 Backtest参数表` 章节。这里只写传给 `FactorRunner.run_many(...)`、`FactorScoreBacktestParams(...)` 以及 runtime artifact 的参数，不写预期结果；IC/IR/收益/锚点进入 SPEC.8。
 
 ## 复制到 SPEC.md 7 Backtest参数表段
 
@@ -16,6 +16,8 @@
 | `universe` | `all_market` / `hs300` / ... | 非默认时必填 | 📖 pX / [假设] | 股票池裁剪 | 与 `ids` 二选一 |
 | `ids` | — | 非默认时必填 | [假设] | 指定 symbol 列表 | 与 `universe` 二选一 |
 | `skip_post` | — | 非默认时必填 | [消融] | 跳过指定后处理步骤 | 仅后处理消融使用 |
+| `close_field` | `ricequant_cn_eq_stock_quote_1d_close` | 建议显式 | 📖 pX / [假设] | score 日期/标的对齐价格 | 数据合约见 SPEC.5 |
+| `adj_factor_field` | `ricequant_cn_eq_stock_quote_1d_adj_factor` / `None` | 必填 | 📖 pX / [假设] | score 阶段复权口径 | 原文不复权必须写 `None` |
 
 ### 7.2 标准 Backtest 参数 (FactorScoreBacktestParams)
 
@@ -41,7 +43,7 @@
 | `exclude_suspended` | `false` | `false` | 非默认时必填 | 📖 pX / [假设] | 停牌剔除 | 需 `suspended_field` matrix |
 | `exclude_untradeable` | `true` | `true` | 非默认时必填 | 📖 pX / [假设] | 不可交易剔除 | 需 `tradeable_field` |
 | `close_field` | `ricequant_cn_eq_stock_quote_1d_close` | 同左 | 非默认时必填 | 📖 pX / [假设] | 收益计算价格 | 默认米筐 close |
-| `adj_factor_field` | `ricequant_cn_eq_stock_quote_1d_adj_factor` | 同左 | 非默认时必填 | 📖 pX / [假设] | 复权收益 | `None` 表示不复权 |
+| `adj_factor_field` | `ricequant_cn_eq_stock_quote_1d_adj_factor` / `None` | 同左 | 必填 | 📖 pX / [假设] | 回测收益复权口径 | 原文不复权必须写 `None` |
 | `tradeable_field` | `ricequant_cn_eq_stock_universe_1d_all_market_member` | 同左 | 非默认时必填 | [默认] | 可交易 mask | 数据缺口写 SPEC.5 |
 | `st_field` | `ricequant_cn_cs_st` | 同左 | 非默认时必填 | [默认] | ST mask | 数据缺口写 SPEC.5 |
 | `suspended_field` | `ricequant_cn_eq_stock_quote_1d_suspended` | 同左 | 非默认时必填 | [默认] | 停牌 mask | 数据缺口写 SPEC.5 |
@@ -62,12 +64,24 @@
 | 原报告写法 | 换算为 Backtest 参数 | 依据 | 备注 |
 |---|---|---|---|
 | `T+1` 建仓, `T+1 -> T+11` 收益 | `entry_lag=1`, `rebalance_period=10` | 📖 pX | 不再把 `horizons=10` 作为主参数 |
+
+### 7.4 runtime / artifact inputs (模型类因子必填)
+
+| 参数 | 当前值 | 是否必填 | 来源 | 影响 | 备注 |
+|---|---:|---|---|---|---|
+| `training_mode` | `none` / `inference_only` / `train_and_infer` / `train_only` | 必填 | 📖 pX / [假设] | 是否训练/只推理 | RNN/checkpoint 类因子通常为 `inference_only` |
+| `runtime_env` | `local` / `featurize` / ... | 非默认时必填 | [假设] | 运行环境 | GPU/云端需写清 |
+| `artifact_inputs` | — | `inference_only` 时必填 | 📖 pX / [假设] | checkpoint/权重/词表等输入 | 用逗号分隔路径或 registry key |
+| `required_env` | — | 非默认时必填 | [假设] | 必需环境变量 | 不把权重路径藏在环境变量里 |
+| `notes` | — | 可选 | [记录] | 运行说明 | 写 inference-only 的来源和限制 |
 ```
 
 ## 规则
 
 - `rebalance_period` 是 `run_score_backtest()` 必填参数；旧 `horizons` 只能作为来源或兼容说明。
+- score 与 backtest 的 `adj_factor_field` 必须显式写当前值；原文明确不复权时写 `None`，禁止依赖米筐复权默认值。
 - `winsorize_sigma` / `standardize` 必须显式写当前值；若因子值已在 `BaseFactor.post_processing` 完成处理，backtest 端写 `None` / `none` 作为显式 no-op。
 - 同一类截面处理不得在 factor post_process 和 backtest preprocess 中无说明重复执行；若处理域不同，必须在 `7.2.1` 写清楚。
+- 模型/checkpoint 因子必须在 `7.4` 声明 `training_mode` 与 `artifact_inputs`；不得只靠环境变量或人工复制权重。
 - 只要偏离默认值，必须在表里写出当前值、来源和影响。
 - 即使采用默认值，`entry_lag` / `n_groups` / `direction` 也建议显式写出，避免回测口径被默认值静默决定。

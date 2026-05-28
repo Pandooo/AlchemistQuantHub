@@ -131,6 +131,10 @@ def calc(data, *, data_meta=None):
 | `start` | `YYYY-MM-DD` | 必填 | 📖 pX / [假设] | score 计算起点 | 与 SPEC.1 复现起止一致 |
 | `end` | `YYYY-MM-DD` | 必填 | 📖 pX / [假设] | score 计算终点 | 与 SPEC.1 复现起止一致 |
 | `universe` | `all_market` | 非默认时必填 | 📖 pX / [假设] | 股票池裁剪 | 与 `ids` 二选一 |
+| `ids` | — | 非默认时必填 | [假设] | 指定 symbol 列表 | 与 `universe` 二选一 |
+| `skip_post` | — | 非默认时必填 | [消融] | 跳过指定后处理步骤 | 仅后处理消融使用 |
+| `close_field` | `ricequant_cn_eq_stock_quote_1d_close` | 建议显式 | 📖 pX / [假设] | score 日期/标的对齐价格 | 数据合约见 SPEC.5 |
+| `adj_factor_field` | `ricequant_cn_eq_stock_quote_1d_adj_factor` / `None` | 必填 | 📖 pX / [假设] | score 阶段复权口径 | 原文不复权必须写 `None` |
 
 ### 7.2 标准 Backtest 参数 (FactorScoreBacktestParams)
 
@@ -144,7 +148,7 @@ def calc(data, *, data_meta=None):
 | `standardize` | `rank_pct` / `none` | `rank_pct` | 必填 | [默认] / [显式不做] | 评价层截面标准化 | `none` 表示 backtest 端显式不做 |
 | `exclude_untradeable` | `true` | `true` | 建议显式 | [默认] | 不可交易剔除 | 数据合约见 SPEC.5 |
 | `close_field` | `ricequant_cn_eq_stock_quote_1d_close` | 同左 | 建议显式 | [默认] | 收益计算价格 | 数据合约见 SPEC.5 |
-| `adj_factor_field` | `ricequant_cn_eq_stock_quote_1d_adj_factor` | 同左 | 建议显式 | [默认] | 复权收益 | 数据合约见 SPEC.5 |
+| `adj_factor_field` | `ricequant_cn_eq_stock_quote_1d_adj_factor` / `None` | 同左 | 必填 | 📖 pX / [假设] | 回测收益复权口径 | 原文不复权必须写 `None` |
 
 ### 7.2.1 截面处理阶段声明 (防重复处理)
 
@@ -159,6 +163,16 @@ def calc(data, *, data_meta=None):
 | 原报告写法 | 换算为 Backtest 参数 | 依据 | 备注 |
 |---|---|---|---|
 | — | — | — | — |
+
+### 7.4 runtime / artifact inputs (模型类因子必填)
+
+| 参数 | 当前值 | 是否必填 | 来源 | 影响 | 备注 |
+|---|---:|---|---|---|---|
+| `training_mode` | `none` / `inference_only` / `train_and_infer` / `train_only` | 必填 | 📖 pX / [假设] | 是否训练/只推理 | checkpoint 类因子通常为 `inference_only` |
+| `runtime_env` | `local` / `featurize` / ... | 非默认时必填 | [假设] | 运行环境 | GPU/云端需写清 |
+| `artifact_inputs` | — | `inference_only` 时必填 | 📖 pX / [假设] | checkpoint/权重/词表等输入 | 用逗号分隔路径或 registry key |
+| `required_env` | — | 非默认时必填 | [假设] | 必需环境变量 | 不把权重路径藏在环境变量里 |
+| `notes` | — | 可选 | [记录] | 运行说明 | 写 inference-only 的来源和限制 |
 
 ## 8 Backtest预期
 

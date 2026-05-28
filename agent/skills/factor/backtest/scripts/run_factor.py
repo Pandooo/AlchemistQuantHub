@@ -49,6 +49,16 @@ def _write_progress(path: Path | None, payload: dict[str, Any]) -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
 
 
+def _append_progress_event(round_dir: Path, payload: dict[str, Any]) -> None:
+    path = round_dir / "progress.jsonl"
+    payload = {
+        "ts": datetime.now().isoformat(timespec="seconds"),
+        **payload,
+    }
+    with path.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(payload, ensure_ascii=False, default=str) + "\n")
+
+
 def _preflight_existing_outputs(round_dir: Path, factor_codes: list[str], *, overwrite: bool) -> None:
     if overwrite:
         return
@@ -102,7 +112,7 @@ def main() -> int:
 
     score_dir = round_dir / "factors"
     score_dir.mkdir(parents=True, exist_ok=True)
-    progress_file = Path(args.progress_file) if args.progress_file else None
+    progress_file = Path(args.progress_file) if args.progress_file else round_dir / "run_factor_progress.json"
     progress = {
         "started_at": datetime.now().isoformat(timespec="seconds"),
         "total": len(classes),
@@ -114,6 +124,13 @@ def main() -> int:
         "step": "run_factor",
     }
     _write_progress(progress_file, progress)
+    _append_progress_event(round_dir, {
+        "phase": "run_factor",
+        "event": "start",
+        "total": len(classes),
+        "score_start": score_params.start,
+        "score_end": score_params.end,
+    })
 
     runner = FactorRunner(
         user=user,
@@ -129,12 +146,19 @@ def main() -> int:
         code = getattr(cls, "factor_code", cls.__name__)
         progress["current"] = code
         _write_progress(progress_file, progress)
+        _append_progress_event(round_dir, {
+            "phase": "run_factor",
+            "event": "factor_start",
+            "factor_code": code,
+        })
         _info(f"start {code}")
 
     def on_done(cls, result) -> None:
         code = getattr(cls, "factor_code", cls.__name__)
         factor_dir = score_dir / code
-        result.coverage_series.to_frame(name="coverage").to_parquet(factor_dir / "coverage_series.parquet")
+        coverage_frame = result.coverage_series.to_frame(name="coverage")
+        coverage_frame.attrs = {}
+        coverage_frame.to_parquet(factor_dir / "coverage_series.parquet")
         (factor_dir / "score_params.json").write_text(
             json.dumps(score_params.to_dict(), ensure_ascii=False, indent=2, default=str),
             encoding="utf-8",
@@ -153,6 +177,14 @@ def main() -> int:
         progress["remaining"] = progress["total"] - progress["done_count"]
         progress["current"] = None
         _write_progress(progress_file, progress)
+        _append_progress_event(round_dir, {
+            "phase": "run_factor",
+            "event": "factor_done",
+            "factor_code": code,
+            "shape": list(result.factor_values.shape),
+            "coverage_mean": float(result.coverage_series.mean()) if len(result.coverage_series) else None,
+            "duration_ms": result.duration_ms,
+        })
         _info(f"done {code} shape={result.factor_values.shape} duration_ms={result.duration_ms}")
 
     started = time.time()
@@ -167,6 +199,12 @@ def main() -> int:
     progress["finished"] = True
     progress["elapsed_sec"] = round(time.time() - started, 2)
     _write_progress(progress_file, progress)
+    _append_progress_event(round_dir, {
+        "phase": "run_factor",
+        "event": "done",
+        "total": len(results),
+        "elapsed_sec": progress["elapsed_sec"],
+    })
 
     save_round_metadata(
         round_dir,

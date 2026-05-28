@@ -24,7 +24,7 @@
   8. 架构路径决策 (header 必含 architecture_path; multi_stage 触发 SPEC.6 因子集声明)
   9. SPEC.6 因子集声明 (factor.py 多 Factor 类 OR origin=matrix_derived → SPEC.6 必填)
   10. 历史依赖报告闭包 (主报告出现沿用/详见/参考等线索时, SPEC.1 必须有依赖报告表)
-  11. SPEC.7 Backtest参数表包含 rebalance_period, 且不再把 horizons 当主参数
+  11. SPEC.7 Backtest参数表包含 rebalance_period、显式复权/预处理/runtime 口径, 且不再把 horizons 当主参数
 
 用法:
     .venv/bin/python3 agent/skills/factor/spec/scripts/validate_spec.py \\
@@ -88,6 +88,8 @@ def _spec7_has_explicit_value(spec_md: str, name: str, group: str = "backtest") 
     if name not in parsed:
         return False
     raw = str(parsed[name].get("raw_value", parsed[name].get("value", ""))).strip().strip("`").lower()
+    if " / " in raw or "..." in raw or "yyyy" in raw:
+        return False
     return raw not in {"", "-", "—", "null", "nan", "未设置", "n/a"}
 
 
@@ -230,6 +232,13 @@ def check_backtest_param_table(spec_md: str) -> list[tuple[str, str]]:
         issues.append(("FAIL", "SPEC.7 Backtest参数表必须用 markdown 表格结构化声明参数"))
     if not re.search(r"`?rebalance_period`?", section_text):
         issues.append(("FAIL", "SPEC.7 Backtest参数表缺 `rebalance_period` (run_score_backtest 必填, 替代 legacy horizons)"))
+    for group, name in (("score", "adj_factor_field"), ("backtest", "adj_factor_field")):
+        if not _spec7_has_explicit_value(spec_md, name, group=group):
+            issues.append((
+                "FAIL",
+                f"SPEC.7 `{group}.{name}` 必须显式写当前值; "
+                "按原文写 matrix 名, 原文明确不复权则写 None, 禁止依赖默认复权字段",
+            ))
     for name in ("winsorize_sigma", "standardize"):
         if not _spec7_has_explicit_value(spec_md, name):
             issues.append((
@@ -252,6 +261,13 @@ def check_backtest_param_table(spec_md: str) -> list[tuple[str, str]]:
             "WARN",
             "SPEC.7 Backtest参数表除 rebalance_period 外声明过少; 建议显式写 n_groups / entry_lag / direction 等口径来源",
         ))
+    runtime = parse_spec7_backtest_params(spec_md).get("runtime", {})
+    mode = str(runtime.get("training_mode", {}).get("value") or "").lower()
+    if mode:
+        if mode not in {"none", "inference_only", "train_and_infer", "train_only"}:
+            issues.append(("FAIL", f"SPEC.7 runtime.training_mode 非法: {mode}"))
+        if mode == "inference_only" and not _spec7_has_explicit_value(spec_md, "artifact_inputs", group="runtime"):
+            issues.append(("FAIL", "SPEC.7 runtime.training_mode=inference_only 时必须声明 artifact_inputs"))
     params = _spec7_values(spec_md)
     bt_param_names = set(FactorScoreBacktestParams.__dataclass_fields__)
     bt_params = {k: v for k, v in params.items() if k in bt_param_names}

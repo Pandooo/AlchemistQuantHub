@@ -117,6 +117,76 @@ def _factor_dirs(round_dir: Path, *, filter_text: str = "") -> list[Path]:
     return dirs
 
 
+def _append_progress_event(round_dir: Path, payload: dict[str, Any]) -> None:
+    path = round_dir / "progress.jsonl"
+    payload = {
+        "ts": datetime.now().isoformat(timespec="seconds"),
+        **payload,
+    }
+    with path.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(payload, ensure_ascii=False, default=str) + "\n")
+
+
+def _post_processing_lineage(cls: type | None) -> list[dict[str, Any]]:
+    if cls is None:
+        return []
+    rows: list[dict[str, Any]] = []
+    for step in sorted(getattr(cls, "post_processing", ()) or (), key=lambda p: getattr(p, "index", 0)):
+        rows.append({
+            "name": getattr(step, "name", ""),
+            "method": getattr(step, "method", ""),
+            "params": dict(getattr(step, "params", {}) or {}),
+            "index": int(getattr(step, "index", 0)),
+        })
+    return rows
+
+
+def _preprocess_lineage_payload(cls: type | None, params) -> dict[str, Any]:
+    factor_stage = _post_processing_lineage(cls)
+
+    def has_factor_stage(*keywords: str) -> bool:
+        for row in factor_stage:
+            haystack = f"{row.get('name', '')} {row.get('method', '')}".lower()
+            if any(keyword in haystack for keyword in keywords):
+                return True
+        return False
+
+    backtest_stage = {
+        "winsorize_sigma": params.winsorize_sigma,
+        "standardize": params.standardize or "none",
+        "neutralize_industry": bool(params.neutralize_industry),
+        "industry_scheme": params.industry_scheme,
+        "industry_field": params.industry_field,
+        "universe": params.universe,
+    }
+    active = {
+        "winsorize": (
+            params.winsorize_sigma is not None,
+            ("winsor", "clip", "mad", "iqr"),
+        ),
+        "standardize": (
+            (params.standardize or "none") not in {"", "none"},
+            ("standard", "zscore", "rank", "scale"),
+        ),
+        "neutralize": (
+            bool(params.neutralize_industry),
+            ("neutral", "orthogonal", "residual"),
+        ),
+    }
+    duplicates = [
+        name for name, (is_active, keywords) in active.items()
+        if is_active and has_factor_stage(*keywords)
+    ]
+    duplicate_check = "PASS" if not duplicates else "WARN_REVIEW_DOMAIN"
+    return {
+        "factor_stage": factor_stage,
+        "backtest_stage": backtest_stage,
+        "duplicates": duplicates,
+        "duplicate_check": duplicate_check,
+        "domain_note": "重复项需要在 SPEC.7.2.1 证明处理域不同; 否则视为重复处理风险。",
+    }
+
+
 def _target_universe_frame(
     runner: FactorRunner,
     *,
@@ -176,6 +246,9 @@ def _quick_check(code: str, cls: type | None, output, score: pd.DataFrame) -> di
             "universe": output.params.universe,
             "close_field": output.params.close_field,
             "adj_factor_field": output.params.adj_factor_field,
+            "winsorize_sigma": output.params.winsorize_sigma,
+            "standardize": output.params.standardize,
+            "neutralize_industry": output.params.neutralize_industry,
             "universe_size": int(score.shape[1]),
             "date_count": int(score.shape[0]),
         },
@@ -346,6 +419,7 @@ def main() -> int:
     run_params = params_from_args(args)
     run_params.require_valid()
     bt_params = run_params.backtest
+    runtime_params = run_params.runtime
     class_map = _classes_by_code(args.factor_py)
     runner = FactorRunner(
         user=args.user or "backtest",
@@ -357,10 +431,21 @@ def main() -> int:
     rows: list[dict[str, Any]] = []
     factor_dirs = _factor_dirs(round_dir, filter_text=args.filter)
     started = time.time()
+    _append_progress_event(round_dir, {
+        "phase": "run_backtest",
+        "event": "start",
+        "total": len(factor_dirs),
+        "rebalance_period": bt_params.rebalance_period,
+    })
     for factor_dir in factor_dirs:
         code = factor_dir.name
         cls = class_map.get(code)
         _info(f"backtest {code}")
+        _append_progress_event(round_dir, {
+            "phase": "run_backtest",
+            "event": "factor_start",
+            "factor_code": code,
+        })
         score = pd.read_parquet(factor_dir / "score.parquet")
         score.index = pd.to_datetime(score.index)
         target_universe = _target_universe_frame(
@@ -377,6 +462,17 @@ def main() -> int:
             target_universe=target_universe,
             write_legacy=False,
         )
+        runtime_payload = runtime_params.to_dict()
+        runtime_payload["factor_code"] = code
+        (factor_dir / "runtime_inputs.json").write_text(
+            json.dumps(runtime_payload, ensure_ascii=False, indent=2, default=str),
+            encoding="utf-8",
+        )
+        preprocess_lineage = _preprocess_lineage_payload(cls, bt_params)
+        (factor_dir / "preprocess_lineage.json").write_text(
+            json.dumps(preprocess_lineage, ensure_ascii=False, indent=2, default=str),
+            encoding="utf-8",
+        )
         _coverage_series(output).to_frame(name="coverage").to_parquet(factor_dir / "coverage_series.parquet")
         qc = _quick_check(code, cls, output, score)
         _attach_leakage(
@@ -386,6 +482,8 @@ def main() -> int:
             entry_lag=int(bt_params.entry_lag),
             rebalance_period=int(bt_params.rebalance_period),
         )
+        qc["checks"]["preprocess_duplicate_check"] = preprocess_lineage["duplicate_check"]
+        qc["checks"]["preprocess_duplicates"] = preprocess_lineage["duplicates"]
         diagnostics_md = (
             "- 标准 summary / summary_by_year / leakage_audit 已生成。\n"
             "- 结果锚点、业务解释和 SUSPECT 复核由 align/standard 基于标准产物执行。"
@@ -411,6 +509,13 @@ def main() -> int:
             "calmar": summary_row.get("calmar"),
             "coverage": summary_row.get("coverage"),
             "suspect": qc.get("checks", {}).get("suspect", False),
+            "preprocess_duplicate_check": preprocess_lineage["duplicate_check"],
+        })
+        _append_progress_event(round_dir, {
+            "phase": "run_backtest",
+            "event": "factor_done",
+            "factor_code": code,
+            "duplicate_check": preprocess_lineage["duplicate_check"],
         })
 
     summary_path = round_dir / "factors" / "_summary.csv"
@@ -423,8 +528,15 @@ def main() -> int:
         backtest_suspect=any(bool(row.get("suspect")) for row in rows),
         suspect_breaches=[],
         backtest_params=bt_params.to_dict(),
+        runtime_inputs=runtime_params.to_dict(),
         backtest_elapsed_sec=round(time.time() - started, 2),
     )
+    _append_progress_event(round_dir, {
+        "phase": "run_backtest",
+        "event": "done",
+        "total": len(rows),
+        "elapsed_sec": round(time.time() - started, 2),
+    })
     _info(f"完成标准回测: {len(rows)} factors")
     return 0
 

@@ -84,6 +84,15 @@ def _safe_float(value: Any) -> float | None:
         return None
 
 
+def _parquet_safe_frame(frame: pd.DataFrame) -> pd.DataFrame:
+    """Return a shallow frame copy whose attrs are safe for parquet metadata."""
+    if not frame.attrs:
+        return frame
+    out = frame.copy(deep=False)
+    out.attrs = {}
+    return out
+
+
 class FactorRunner(Runner):
     """因子 score 标准计算器 — Runner 子类。
 
@@ -354,7 +363,7 @@ class FactorRunner(Runner):
                 # 落 score 到 score_dir/<FC>/score.parquet
                 fc_dir = score_dir / fc
                 fc_dir.mkdir(parents=True, exist_ok=True)
-                result.factor_values.to_parquet(fc_dir / "score.parquet")
+                _parquet_safe_frame(result.factor_values).to_parquet(fc_dir / "score.parquet")
                 results[fc] = result
                 if on_factor_done is not None:
                     on_factor_done(cls, result)

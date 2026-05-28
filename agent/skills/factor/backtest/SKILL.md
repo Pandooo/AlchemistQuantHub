@@ -33,17 +33,25 @@ skip-allowed: false
 
 - `factor/research/{user}/{name}/SPEC.md` 存在, 且包含 `## 7 Backtest参数表`
 - `exploration/factor.py` 已通过 construct CP0-2 (validate / dry-load / smoke)
-- `rounds/r{N}/` 已由 construct 创建, 含 `_metadata.json`
+- `rounds/r{N}/` 已由 construct 创建, 或通过 `scripts/init_round.py` 基于现有 research 产物新建
 - SPEC.7 必须按 [[agent/skills/factor/spec/templates/backtest_params.md|backtest_params.md]] 模板声明 score 参数和标准 Backtest 参数
 
-### §1.2 轮次复用
+### §1.2 轮次管理
 
-backtest **不创建新轮次**, 直接复用 construct 创建的 r{N}。
+默认复用 construct 创建的 r{N}; 若研究需要新增回测轮次, 用 `init_round.py` 创建 r{N+1}, 不覆盖历史 round。
+
+```bash
+.venv/bin/python3 agent/skills/factor/backtest/scripts/init_round.py \
+    --spec-md factor/research/{user}/{name}/SPEC.md \
+    --from-round latest \
+    --purpose backtest_variant \
+    --print-path
+```
 
 | 当前 r{N}/ 状态 | 处理 |
 |---|---|
 | 无 factors/ 或无 score | 直接跑 `run_factor.py` |
-| 已有 score/backtest 产物 | AskUserQuestion: 覆盖当前 r{N} (`--overwrite`) vs 回到 construct 创建新 round |
+| 已有 score/backtest 产物 | AskUserQuestion: 覆盖当前 r{N} (`--overwrite`) vs 用 `init_round.py` 新建 r{N+1} |
 
 完成后用 `save_round_metadata()` 更新:
 
@@ -72,12 +80,13 @@ backtest **不创建新轮次**, 直接复用 construct 创建的 r{N}。
     --require-valid
 ```
 
-解析器输出两组参数:
+解析器输出三组参数:
 
 | 参数组 | 目标 API | 必须来自 |
 |---|---|---|
 | `score` | `FactorRunner.run_many(...)` | SPEC.7.1 + CLI 临时覆盖 |
 | `backtest` | `FactorScoreBacktestParams(...)` | SPEC.7.2 + CLI 临时覆盖 |
+| `runtime` | checkpoint / inference-only artifact 审计 | SPEC.7.4 |
 
 硬约束:
 
@@ -85,9 +94,11 @@ backtest **不创建新轮次**, 直接复用 construct 创建的 r{N}。
 - `rebalance_period` 是标准回测唯一收益评价窗口/持有期
 - `entry_lag` 表示 T 日 score 到建仓日的延迟, T+1 建仓即 `entry_lag=1`
 - `n_groups`、`direction`、`benchmark`、mask、中性化、标准化都属于 Backtest 参数
+- `score.adj_factor_field` 与 `backtest.adj_factor_field` 必须显式声明; 原文不复权写 `None`, 禁止静默沿用米筐复权默认值
 - `winsorize_sigma` / `standardize` 必须显式声明; 若因子值已在 `BaseFactor.post_processing` 完成处理, backtest 端写 `None` / `none` 作为显式 no-op
 - 若设置 backtest `universe`, 必须同步声明截面预处理口径: `winsorize_sigma` / `standardize`; 行业中性化还必须给 `industry_scheme` 或 `industry_field`
 - 同一类 winsorize / neutralize / standardize 不得在 factor post_process 与 backtest preprocess 中无说明重复执行; 处理域不同才允许重复, 并需写入 SPEC.7.2.1
+- 模型类因子必须在 SPEC.7.4 声明 `training_mode`、`runtime_env`、`artifact_inputs`; `training_mode=inference_only` 且缺 artifact 时直接失败
 - 缺 matrix 时停止, 路由 `auto-data:ricequant` 或 `auto-data:gild` + `matrix-build`; 不在 backtest skill 内绕过 matrix 写数据
 
 CLI 覆盖只用于用户临时测试, 必须在命令行显式出现; 不允许在脚本里悄悄补默认。
@@ -126,6 +137,7 @@ CLI 覆盖只用于用户临时测试, 必须在命令行显式出现; 不允许
 - `coverage_series.parquet`
 - `score_params.json`
 - `score_summary.json`
+- `run_factor_progress.json` 与 round 顶层 `progress.jsonl`
 - `_metadata.json.phases.factor_scores = "done"`
 
 `run_factor.py` 只算 score, 不写回测 summary, 不写 IC/收益判断。
@@ -166,8 +178,9 @@ CLI 覆盖只用于用户临时测试, 必须在命令行显式出现; 不允许
 2. 按 backtest `universe` 加载目标池 membership
 3. 调 `run_score_backtest(score_path, factor_dir, params, ...)` 写标准 DataFrame 与 `charts/*.png`
 4. 写 `factor_quick_check.json` / `leakage_audit.json` / `FACTOR_REPORT.md`
-5. 写 `factors/_summary.csv` 与 `BACKTEST_REPORT.md`
-6. 更新 `_metadata.json.phases.backtest_factors = "done"`
+5. 写 `runtime_inputs.json` / `preprocess_lineage.json`, 记录 runtime artifact 与 factor/backtest 两阶段处理谱系
+6. 写 `factors/_summary.csv` 与 `BACKTEST_REPORT.md`
+7. 更新 `_metadata.json.phases.backtest_factors = "done"` 与 round 顶层 `progress.jsonl`
 
 ---
 
@@ -180,7 +193,7 @@ CLI 覆盖只用于用户临时测试, 必须在命令行显式出现; 不允许
 - score 产物: `score.parquet`, `coverage_series.parquet`, `score_params.json`, `score_summary.json`
 - 标准回测 DataFrame: `summary.parquet`, `summary_by_year.parquet`, `group_nav.parquet`, `group_summary.parquet`, `long_nav.parquet`, `long_short_returns.parquet`, `start_offset_long_nav.parquet`, `ic_series.parquet`, `cumulative_ic.parquet`, `coverage.parquet`, `drawdown.parquet`, `barra_correlation.parquet`, `autocorrelation.parquet`
 - 参数与告警: `params.json`, `warnings.json`
-- 审计与报告: `leakage_audit.json`, `factor_quick_check.json`, `FACTOR_REPORT.md`
+- 审计与报告: `runtime_inputs.json`, `preprocess_lineage.json`, `leakage_audit.json`, `factor_quick_check.json`, `FACTOR_REPORT.md`
 - 图表: `charts/long_nav.png`, `short_nav.png`, `long_short_nav.png`, `long_benchmark_excess_nav.png`, `cumulative_ic.png`, `groups_nav.png`, `groups_cum.png`, `group_return_bar.png`, `annual_table_actual.png`, `annual_table_diff.png`, `annual_heatmap.png`, `funnel.png`, `factor_distribution.png`, `coverage_series.png`
 
 强制回检:
@@ -200,10 +213,13 @@ CLI 覆盖只用于用户临时测试, 必须在命令行显式出现; 不允许
 | 触发条件 | 行为 |
 |---|---|
 | SPEC.7 缺必填参数或解析失败 | 停止, 要求补 SPEC.7 |
+| SPEC.7 未显式声明 score/backtest `adj_factor_field` | 停止, 按原文补复权/不复权口径 |
+| SPEC.7.4 `training_mode=inference_only` 但缺 artifact_inputs | 停止, 补 checkpoint/权重 registry |
 | score 区间/股票池与 SPEC.7 不一致 | 停止, 报告偏差 |
-| 当前 r{N} 已有 score/backtest 产物 | 覆盖当前 r{N} vs 回 construct 新建 r{N+1} |
+| 当前 r{N} 已有 score/backtest 产物 | 覆盖当前 r{N} vs 用 `init_round.py` 新建 r{N+1} |
 | 因子值某 Factor 全 NaN / shape=0 | 停止, 排查 calc 或 dependencies |
 | `leakage_audit.json.status = FAIL` | 停止, 作为 HARD suspect 排查前视/乱序/当日收益误用 |
+| `preprocess_lineage.json.duplicate_check != PASS` | 停止解释结果, 先确认 SPEC.7.2.1 是否证明处理域不同 |
 | IC 方向与 SPEC 经济逻辑相反 | 停止, 排查方向或公式 |
 | 模型类因子缺 `checkpoint_registry.json` 或 year/seed 不全 | 停止回迁定版, 先补权重清单或解释缺失 |
 
@@ -222,7 +238,8 @@ CLI 覆盖只用于用户临时测试, 必须在命令行显式出现; 不允许
 
 | 类型 | 资源 | 用途 |
 |---|---|---|
-| 脚本 | [[agent/skills/factor/backtest/scripts/run_params_from_spec.py|run_params_from_spec.py]] | SPEC.7 + CLI override → score/backtest 参数集 |
+| 脚本 | [[agent/skills/factor/backtest/scripts/init_round.py|init_round.py]] | 基于已有 research 产物新建 backtest round |
+| 脚本 | [[agent/skills/factor/backtest/scripts/run_params_from_spec.py|run_params_from_spec.py]] | SPEC.7 + CLI override → score/backtest/runtime 参数集 |
 | 脚本 | [[agent/skills/factor/backtest/scripts/run_factor.py|run_factor.py]] | FactorRunner score 计算 |
 | 脚本 | [[agent/skills/factor/backtest/scripts/run_backtest.py|run_backtest.py]] | 标准 score backtest 与交付产物 |
 | 脚本 | [[agent/skills/factor/backtest/scripts/validate_artifacts.py|validate_artifacts.py]] | 产物强制回检 |

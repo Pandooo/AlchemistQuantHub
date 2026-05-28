@@ -14,6 +14,8 @@
 | `coverage_series.parquet` | `run_factor.py` / `run_backtest.py` | score 覆盖率诊断 |
 | `score_params.json` | `run_factor.py` | SPEC.7 score 参数落地 |
 | `score_summary.json` | `FactorScoreResult.to_summary()` | score 形状与覆盖率摘要 |
+| `runtime_inputs.json` | `run_backtest.py` | SPEC.7.4 运行时 / artifact 输入落地 |
+| `preprocess_lineage.json` | `run_backtest.py` | factor post_process 与 backtest preprocess 阶段谱系 |
 
 ### 1.2 标准 Backtest 产物
 
@@ -52,6 +54,8 @@ rounds/r{N}/factors/<FACTOR_CODE>/
 ├── coverage_series.parquet
 ├── score_params.json
 ├── score_summary.json
+├── runtime_inputs.json
+├── preprocess_lineage.json
 ├── summary.parquet
 ├── summary_by_year.parquet
 ├── group_nav.parquet
@@ -94,7 +98,7 @@ rounds/r{N}/factors/<FACTOR_CODE>/
 ```text
 factor_code, origin, ic, icir, long_cumulative_return, long_relative_return,
 long_annualized_return, long_relative_annualized_return, max_drawdown,
-sharpe, calmar, coverage, suspect
+sharpe, calmar, coverage, suspect, preprocess_duplicate_check
 ```
 
 ---
@@ -157,8 +161,23 @@ sharpe, calmar, coverage, suspect
   "performance": {...},
   "checks": {
     "leakage_audit_status": "PASS",
+    "preprocess_duplicate_check": "PASS",
+    "preprocess_duplicates": [],
     "suspect": false,
     "suspect_breaches": []
   }
 }
 ```
+
+---
+
+## 4. round 级进度产物
+
+`rounds/r{N}/progress.jsonl` 由 `run_factor.py` 与 `run_backtest.py` 追加写入:
+
+```json
+{"phase":"run_factor","event":"factor_start","factor_code":"MAIN_FACTOR"}
+{"phase":"run_backtest","event":"factor_done","factor_code":"MAIN_FACTOR","duplicate_check":"PASS"}
+```
+
+长任务排障优先读这个文件, 再看终端日志。`validate_artifacts.py` 会把缺失的 `progress.jsonl` 视为失败。

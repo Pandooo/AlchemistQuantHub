@@ -8,11 +8,13 @@
   1. score.parquet (factor_values)
   2. coverage_series.parquet
   3. 标准 score 回测 DataFrame 产物 (summary / group_nav / long_nav / IC / drawdown 等)
-  4. factor_quick_check.json (8 字段)
-  5. FACTOR_REPORT.md
-  6. AAQ 对齐 charts/long_nav.png + short_nav.png + long_short_nav.png
-  7. 因子诊断 charts/cumulative_ic.png + groups_nav.png + groups_cum.png
-  8. legacy alias charts/long_benchmark_excess_nav.png + group_return_bar.png + factor_distribution.png + coverage_series.png
+  4. runtime_inputs.json + preprocess_lineage.json (runtime 与处理阶段谱系)
+  5. factor_quick_check.json (8 字段 + preprocess check)
+  6. FACTOR_REPORT.md
+  7. round/progress.jsonl
+  8. AAQ 对齐 charts/long_nav.png + short_nav.png + long_short_nav.png
+  9. 因子诊断 charts/cumulative_ic.png + groups_nav.png + groups_cum.png
+ 10. legacy alias charts/long_benchmark_excess_nav.png + group_return_bar.png + factor_distribution.png + coverage_series.png
 
 rebalance_period 必须由调用方按 SPEC.7 显式传入, 用于回检 params.json 口径。
 
@@ -53,6 +55,8 @@ REQUIRED_PARQUETS = (
 REQUIRED_OTHER_FILES = (
     "factor_quick_check.json",
     "leakage_audit.json",
+    "runtime_inputs.json",
+    "preprocess_lineage.json",
     "FACTOR_REPORT.md",
     "params.json",
     "warnings.json",
@@ -158,6 +162,29 @@ def check_factor_dir(factor_dir: Path, rebalance_period: int) -> tuple[list, lis
         except Exception as e:
             fails.append(f"[{factor_code}] leakage_audit.json 解析失败: {e}")
 
+    runtime_path = factor_dir / "runtime_inputs.json"
+    if runtime_path.exists():
+        try:
+            runtime = json.loads(runtime_path.read_text(encoding="utf-8"))
+            mode = str(runtime.get("training_mode") or "none").lower()
+            if mode == "inference_only" and not runtime.get("artifact_inputs"):
+                fails.append(f"[{factor_code}] runtime_inputs.json training_mode=inference_only 但缺 artifact_inputs")
+        except Exception as e:
+            fails.append(f"[{factor_code}] runtime_inputs.json 解析失败: {e}")
+
+    lineage_path = factor_dir / "preprocess_lineage.json"
+    if lineage_path.exists():
+        try:
+            lineage = json.loads(lineage_path.read_text(encoding="utf-8"))
+            for key in ("factor_stage", "backtest_stage", "duplicate_check"):
+                if key not in lineage:
+                    fails.append(f"[{factor_code}] preprocess_lineage.json 缺 {key!r}")
+            duplicate_check = lineage.get("duplicate_check")
+            if duplicate_check and duplicate_check != "PASS":
+                warns.append(f"[{factor_code}] preprocess duplicate_check={duplicate_check}: {lineage.get('duplicates', [])}")
+        except Exception as e:
+            fails.append(f"[{factor_code}] preprocess_lineage.json 解析失败: {e}")
+
     return fails, warns
 
 
@@ -184,6 +211,8 @@ def check_round_dir(round_dir: Path, rebalance_period: int) -> tuple[list, list]
 
     if not (round_dir / "BACKTEST_REPORT.md").exists():
         fails.append("缺 round/BACKTEST_REPORT.md")
+    if not (round_dir / "progress.jsonl").exists():
+        fails.append("缺 round/progress.jsonl")
 
     # factors/ 目录
     factors_dir = round_dir / "factors"

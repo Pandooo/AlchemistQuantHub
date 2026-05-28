@@ -7,7 +7,7 @@ The backtest skill has two deterministic execution steps:
    DataFrame outputs.
 
 This module is the skill boundary that turns SPEC.7 plus CLI overrides into
-those two parameter sets. It intentionally reads the structured tables from
+score/backtest parameter sets plus runtime artifact inputs. It intentionally reads the structured tables from
 ``agent/skills/factor/spec/templates/backtest_params.md`` and does not infer
 legacy ``horizons`` style parameters.
 """
@@ -106,6 +106,7 @@ class FactorRunParams:
 
     score: ScoreRunParams
     backtest: FactorScoreBacktestParams
+    runtime: "RuntimeRunParams"
     raw_spec: dict[str, dict[str, Any]] = field(default_factory=dict)
     sources: dict[str, str] = field(default_factory=dict)
 
@@ -127,6 +128,21 @@ class FactorRunParams:
             errors.append(f"backtest.end must be a concrete YYYY-MM-DD date, got {self.backtest.end!r}")
         if self.backtest.universe and _looks_placeholder(self.backtest.universe):
             errors.append(f"backtest.universe must be concrete, got {self.backtest.universe!r}")
+        for group in ("score", "backtest"):
+            source_key = f"{group}.adj_factor_field"
+            source = self.sources.get(source_key, "")
+            item = self.raw_spec.get(group, {}).get("adj_factor_field", {})
+            raw_value = item.get("raw_value", item.get("value"))
+            if not source:
+                errors.append(
+                    f"{source_key} must be explicit in SPEC.7 "
+                    "(write a matrix name or None for no adjustment)"
+                )
+            elif not source.startswith("CLI") and not _has_explicit_value(raw_value):
+                errors.append(
+                    f"{source_key} has no explicit current value in SPEC.7 "
+                    "(write matrix name or None for no adjustment)"
+                )
         for name in ("winsorize_sigma", "standardize"):
             source_key = f"backtest.{name}"
             source = self.sources.get(source_key, "")
@@ -142,6 +158,7 @@ class FactorRunParams:
                     f"{source_key} has no explicit current value in SPEC.7 "
                     "(write rank_pct/zscore/minmax/none for standardize; sigma or None for winsorize_sigma)"
                 )
+        errors.extend(self.runtime.validate())
         return errors
 
     def require_valid(self) -> None:
@@ -153,6 +170,38 @@ class FactorRunParams:
         return {
             "score": self.score.to_dict(),
             "backtest": self.backtest.to_dict(),
+            "runtime": self.runtime.to_dict(),
+            "sources": dict(self.sources),
+        }
+
+
+@dataclass(frozen=True)
+class RuntimeRunParams:
+    """Runtime inputs declared by SPEC.7 for model/checkpoint factors."""
+
+    training_mode: str = "none"
+    runtime_env: str = "local"
+    artifact_inputs: tuple[str, ...] = ()
+    required_env: tuple[str, ...] = ()
+    notes: str = ""
+    sources: dict[str, str] = field(default_factory=dict)
+
+    def validate(self) -> list[str]:
+        errors: list[str] = []
+        mode = (self.training_mode or "none").lower()
+        if mode not in {"none", "inference_only", "train_and_infer", "train_only"}:
+            errors.append(f"runtime.training_mode invalid: {self.training_mode!r}")
+        if mode == "inference_only" and not self.artifact_inputs:
+            errors.append("runtime.artifact_inputs is required when training_mode=inference_only")
+        return errors
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "training_mode": self.training_mode,
+            "runtime_env": self.runtime_env,
+            "artifact_inputs": list(self.artifact_inputs),
+            "required_env": list(self.required_env),
+            "notes": self.notes,
             "sources": dict(self.sources),
         }
 
@@ -231,6 +280,8 @@ def _parse_standardize(value: Any) -> str | None:
 def _has_explicit_value(value: Any) -> bool:
     if value is None:
         return False
+    if _looks_placeholder(value):
+        return False
     s = str(value).strip().strip("`").lower()
     return s not in {"", "-", "—", "null", "nan", "未设置", "n/a"}
 
@@ -272,7 +323,7 @@ def parse_spec7_backtest_params(spec_md: str | Path) -> dict[str, dict[str, dict
     else:
         text = str(spec_md)
     section = _extract_spec7(text)
-    parsed: dict[str, dict[str, dict[str, Any]]] = {"score": {}, "backtest": {}}
+    parsed: dict[str, dict[str, dict[str, Any]]] = {"score": {}, "backtest": {}, "runtime": {}}
     current: str | None = None
     headers: list[str] = []
 
@@ -282,6 +333,8 @@ def parse_spec7_backtest_params(spec_md: str | Path) -> dict[str, dict[str, dict
             title = stripped.lower()
             if "backtest" in title or "factorscorebacktestparams" in title:
                 current = "backtest"
+            elif "runtime" in title or "运行时" in title or "artifact" in title or "checkpoint" in title:
+                current = "runtime"
             elif "score" in title or "factorrunner" in title:
                 current = "score"
             else:
@@ -366,6 +419,7 @@ def build_factor_run_params_from_spec(
     raw = parse_spec7_backtest_params(spec_md)
     score_raw = raw["score"]
     bt_raw = raw["backtest"]
+    runtime_raw = raw.get("runtime", {})
     sources: dict[str, str] = {}
 
     def sv(name: str) -> Any:
@@ -378,6 +432,12 @@ def build_factor_run_params_from_spec(
         item = bt_raw.get(name, {})
         if item.get("source"):
             sources[f"backtest.{name}"] = item["source"]
+        return item.get("value")
+
+    def rv(name: str) -> Any:
+        item = runtime_raw.get(name, {})
+        if item.get("source"):
+            sources[f"runtime.{name}"] = item["source"]
         return item.get("value")
 
     score_sources: dict[str, str] = {}
@@ -399,9 +459,6 @@ def build_factor_run_params_from_spec(
         score_sources["adj_factor_field"] = "CLI:--disable-adj-factor"
     else:
         score_adj = _override(score_sources, "adj_factor_field", score_adj, adj_factor_field, "CLI:--adj-factor-field")
-        if not score_adj:
-            score_adj = DEFAULT_RQ_ADJ_FACTOR_FIELD
-            score_sources["adj_factor_field"] = "default:ricequant"
 
     score_params = ScoreRunParams(
         start=str(score_start) if score_start else None,
@@ -449,8 +506,13 @@ def build_factor_run_params_from_spec(
     if disable_adj_factor:
         bt_adj = None
         bt_sources["adj_factor_field"] = "CLI:--disable-adj-factor"
+    elif adj_factor_field is not None:
+        bt_adj = adj_factor_field
+        bt_sources["adj_factor_field"] = "CLI:--adj-factor-field"
+    elif "adj_factor_field" in bt_raw:
+        bt_adj = bv("adj_factor_field")
     else:
-        bt_adj = _override(bt_sources, "adj_factor_field", bv("adj_factor_field") or score_params.adj_factor_field, adj_factor_field, "CLI:--adj-factor-field")
+        bt_adj = None
 
     industry_scheme_value = _override(bt_sources, "industry_scheme", bv("industry_scheme"), industry_scheme, "CLI:--industry-scheme")
     industry_field_value = _override(bt_sources, "industry_field", bv("industry_field"), industry_field, "CLI:--industry-field")
@@ -489,10 +551,23 @@ def build_factor_run_params_from_spec(
         require_universe_preprocess=True if resolved_require_pre is None else bool(resolved_require_pre),
     )
 
+    runtime_sources: dict[str, str] = {}
+    runtime_params = RuntimeRunParams(
+        training_mode=str(_override(runtime_sources, "training_mode", rv("training_mode") or "none", None, "") or "none"),
+        runtime_env=str(_override(runtime_sources, "runtime_env", rv("runtime_env") or "local", None, "") or "local"),
+        artifact_inputs=_split_csv(str(rv("artifact_inputs") or "")),
+        required_env=_split_csv(str(rv("required_env") or "")),
+        notes=str(rv("notes") or ""),
+        sources={k: runtime_sources.get(k, sources.get(f"runtime.{k}", "SPEC.7")) for k in (
+            "training_mode", "runtime_env", "artifact_inputs", "required_env", "notes"
+        )},
+    )
+
     merged_sources = dict(sources)
     merged_sources.update({f"score.{k}": v for k, v in score_params.sources.items()})
     merged_sources.update({f"backtest.{k}": v for k, v in bt_sources.items()})
-    return FactorRunParams(score=score_params, backtest=params, raw_spec=raw, sources=merged_sources)
+    merged_sources.update({f"runtime.{k}": v for k, v in runtime_params.sources.items()})
+    return FactorRunParams(score=score_params, backtest=params, runtime=runtime_params, raw_spec=raw, sources=merged_sources)
 
 
 def _add_common_overrides(parser: argparse.ArgumentParser) -> None:
