@@ -1,6 +1,6 @@
 from quant_core.factor import BaseFactor, Dependency
 
-MAT = "gild_cn_eq_stock_quote_1d_close_price"
+MAT = "ricequant_cn_eq_stock_quote_1d_close"
 
 
 class Factor(BaseFactor):

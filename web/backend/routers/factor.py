@@ -917,6 +917,43 @@ def _group_labels(row, groups: int):
     return pd.qcut(ranks, q=groups, labels=False).astype(int)
 
 
+def _factor_signal_date_sequences(score_dates, trade_dates, horizon: int):
+    """Split dense daily scores into horizon offset sequences for low-frequency use."""
+    import numpy as np
+    import pandas as pd
+
+    dates = pd.DatetimeIndex(score_dates).drop_duplicates().sort_values()
+    calendar = pd.DatetimeIndex(trade_dates).drop_duplicates().sort_values()
+    dates = dates[(dates >= calendar.min()) & (dates <= calendar.max())]
+    if len(dates) == 0:
+        return []
+    horizon = max(int(horizon), 1)
+    if horizon <= 1 or len(dates) < 2:
+        return [dates]
+
+    positions = np.array([int(calendar.searchsorted(dt, side="left")) for dt in dates], dtype=float)
+    gaps = np.diff(positions)
+    dense_daily = len(gaps) > 0 and float(np.nanmedian(gaps)) <= 1.5
+    if not dense_daily:
+        return [dates]
+
+    n_offsets = min(horizon, len(dates))
+    return [dates[offset::horizon] for offset in range(n_offsets) if len(dates[offset::horizon]) > 0]
+
+
+def _average_nav_frames(frames):
+    import pandas as pd
+
+    if not frames:
+        return pd.DataFrame()
+    union = frames[0].index
+    for frame in frames[1:]:
+        union = union.union(frame.index)
+    union = pd.DatetimeIndex(union).sort_values()
+    aligned = [frame.reindex(union).ffill().fillna(1.0) for frame in frames]
+    return sum(aligned) / len(aligned)
+
+
 def _build_daily_backtest(score, adj_close, horizon: int, groups: int, tradeable):
     import numpy as np
     import pandas as pd
@@ -929,56 +966,102 @@ def _build_daily_backtest(score, adj_close, horizon: int, groups: int, tradeable
     tradeable = tradeable.reindex(index=adj_close.index, columns=common_cols).fillna(False).astype(bool)
     daily_returns = adj_close.pct_change(fill_method=None).replace([np.inf, -np.inf], np.nan)
     trade_dates = pd.DatetimeIndex(adj_close.index)
-    score_dates = pd.DatetimeIndex(score.index)
+    score_dates = pd.DatetimeIndex(score.index[score.notna().any(axis=1)])
     score_dates = score_dates[(score_dates >= trade_dates.min()) & (score_dates <= trade_dates.max())]
 
-    long_parts: list[pd.Series] = []
-    bench_parts: list[pd.Series] = []
-    bottom_parts: list[pd.Series] = []
-    group_parts: list[pd.DataFrame] = []
     warnings: list[str] = []
+    signal_sequences = _factor_signal_date_sequences(score_dates, trade_dates, horizon)
+    if len(signal_sequences) > 1:
+        warnings.append(
+            f"日频 score 按 {len(signal_sequences)} 个起点构建 {int(horizon)} 日调仓策略，并对净值等权平均"
+        )
 
-    for i, factor_date in enumerate(score_dates):
-        row = score.loc[factor_date] if factor_date in score.index else None
-        if row is None:
-            continue
-        entry_pos = int(trade_dates.searchsorted(factor_date, side="right"))
-        if entry_pos + 1 >= len(trade_dates):
-            continue
-        entry_date = trade_dates[entry_pos]
-        if factor_date not in tradeable.index or entry_date not in tradeable.index:
-            continue
-        eligible = tradeable.loc[factor_date].reindex(row.index).fillna(False)
-        eligible &= tradeable.loc[entry_date].reindex(row.index).fillna(False)
-        labels = _group_labels(row.where(eligible), groups)
-        if labels.empty:
-            continue
-        next_entry_pos = len(trade_dates) - 1
-        if i + 1 < len(score_dates):
-            next_entry_pos = int(trade_dates.searchsorted(score_dates[i + 1], side="right"))
-        exit_pos = min(entry_pos + int(horizon), next_entry_pos)
-        if exit_pos <= entry_pos:
-            continue
-        period_index = trade_dates[entry_pos + 1: exit_pos + 1]
-        if len(period_index) == 0:
-            continue
+    def _build_single_start(sequence) -> tuple[pd.DataFrame, pd.DataFrame] | None:
+        long_parts: list[pd.Series] = []
+        bench_parts: list[pd.Series] = []
+        bottom_parts: list[pd.Series] = []
+        group_parts: list[pd.DataFrame] = []
 
-        period_ret = daily_returns.loc[period_index, labels.index]
-        top_id = int(labels.max())
-        bottom_id = int(labels.min())
-        top_cols = labels.index[labels == top_id].tolist()
-        bottom_cols = labels.index[labels == bottom_id].tolist()
-        long_parts.append(period_ret[top_cols].mean(axis=1))
-        bench_parts.append(period_ret.mean(axis=1))
-        bottom_parts.append(period_ret[bottom_cols].mean(axis=1))
+        for i, factor_date in enumerate(sequence):
+            row = score.loc[factor_date] if factor_date in score.index else None
+            if row is None:
+                continue
+            entry_pos = int(trade_dates.searchsorted(factor_date, side="right"))
+            if entry_pos + 1 >= len(trade_dates):
+                continue
+            entry_date = trade_dates[entry_pos]
+            if factor_date not in tradeable.index or entry_date not in tradeable.index:
+                continue
+            eligible = tradeable.loc[factor_date].reindex(row.index).fillna(False)
+            eligible &= tradeable.loc[entry_date].reindex(row.index).fillna(False)
+            labels = _group_labels(row.where(eligible), groups)
+            if labels.empty:
+                continue
+            next_entry_pos = len(trade_dates) - 1
+            if i + 1 < len(sequence):
+                next_entry_pos = int(trade_dates.searchsorted(sequence[i + 1], side="right"))
+            exit_pos = min(entry_pos + int(horizon), next_entry_pos)
+            if exit_pos <= entry_pos:
+                continue
+            period_index = trade_dates[entry_pos + 1: exit_pos + 1]
+            if len(period_index) == 0:
+                continue
 
-        gdf = pd.DataFrame(index=period_index)
-        for g in range(groups):
-            cols = labels.index[labels == g].tolist()
-            gdf[g] = period_ret[cols].mean(axis=1) if cols else pd.NA
-        group_parts.append(gdf)
+            period_ret = daily_returns.loc[period_index, labels.index]
+            top_id = int(labels.max())
+            bottom_id = int(labels.min())
+            top_cols = labels.index[labels == top_id].tolist()
+            bottom_cols = labels.index[labels == bottom_id].tolist()
+            long_parts.append(period_ret[top_cols].mean(axis=1))
+            bench_parts.append(period_ret.mean(axis=1))
+            bottom_parts.append(period_ret[bottom_cols].mean(axis=1))
 
-    if not long_parts:
+            gdf = pd.DataFrame(index=period_index)
+            for g in range(groups):
+                cols = labels.index[labels == g].tolist()
+                gdf[g] = period_ret[cols].mean(axis=1) if cols else pd.NA
+            group_parts.append(gdf)
+
+        if not long_parts:
+            return None
+
+        def _merge_series(parts: list[pd.Series]) -> pd.Series:
+            merged = pd.concat(parts).sort_index()
+            merged = merged[~merged.index.duplicated(keep="last")]
+            daily_index = trade_dates[(trade_dates >= merged.index.min()) & (trade_dates <= merged.index.max())]
+            return merged.reindex(daily_index).fillna(0.0)
+
+        long_ret = _merge_series(long_parts)
+        bench_ret = _merge_series(bench_parts)
+        bottom_ret = _merge_series(bottom_parts)
+        group_ret = pd.concat(group_parts).sort_index()
+        group_ret = group_ret[~group_ret.index.duplicated(keep="last")]
+        group_ret = group_ret.reindex(long_ret.index).fillna(0.0)
+
+        returns = pd.DataFrame({
+            "long": long_ret,
+            "benchmark": bench_ret.reindex(long_ret.index).fillna(0.0),
+            "excess": (long_ret - bench_ret.reindex(long_ret.index)).fillna(0.0),
+            "long_short": (long_ret - bottom_ret.reindex(long_ret.index)).fillna(0.0),
+        })
+        return returns, group_ret.reindex(index=returns.index)
+
+    nav_frames: list[pd.DataFrame] = []
+    group_nav_frames: list[pd.DataFrame] = []
+    for sequence in signal_sequences:
+        single = _build_single_start(sequence)
+        if single is None:
+            continue
+        single_returns, single_group_returns = single
+        single_nav = pd.DataFrame(index=single_returns.index)
+        single_nav["long_nav"] = (1.0 + single_returns["long"].fillna(0.0)).cumprod()
+        single_nav["benchmark_nav"] = (1.0 + single_returns["benchmark"].fillna(0.0)).cumprod()
+        single_nav["excess_nav"] = (1.0 + single_returns["excess"].fillna(0.0)).cumprod()
+        single_nav["long_short_nav"] = (1.0 + single_returns["long_short"].fillna(0.0)).cumprod()
+        nav_frames.append(single_nav)
+        group_nav_frames.append((1.0 + single_group_returns.fillna(0.0)).cumprod())
+
+    if not nav_frames:
         valid_pct = score.notna().any(axis=1).mean() * 100
         raise HTTPException(
             status_code=400,
@@ -990,26 +1073,15 @@ def _build_daily_backtest(score, adj_close, horizon: int, groups: int, tradeable
             ),
         )
 
-    def _merge_series(parts: list[pd.Series]) -> pd.Series:
-        merged = pd.concat(parts).sort_index()
-        merged = merged[~merged.index.duplicated(keep="last")]
-        daily_index = trade_dates[(trade_dates >= merged.index.min()) & (trade_dates <= merged.index.max())]
-        return merged.reindex(daily_index).fillna(0.0)
-
-    long_ret = _merge_series(long_parts)
-    bench_ret = _merge_series(bench_parts)
-    bottom_ret = _merge_series(bottom_parts)
-    group_ret = pd.concat(group_parts).sort_index()
-    group_ret = group_ret[~group_ret.index.duplicated(keep="last")]
-    group_ret = group_ret.reindex(long_ret.index).fillna(0.0)
-
+    avg_nav = _average_nav_frames(nav_frames)
     returns = pd.DataFrame({
-        "long": long_ret,
-        "benchmark": bench_ret.reindex(long_ret.index).fillna(0.0),
-        "excess": (long_ret - bench_ret.reindex(long_ret.index)).fillna(0.0),
-        "long_short": (long_ret - bottom_ret.reindex(long_ret.index)).fillna(0.0),
-    })
-    group_ret = group_ret.reindex(index=returns.index)
+        "long": avg_nav["long_nav"].pct_change(fill_method=None).fillna(0.0),
+        "benchmark": avg_nav["benchmark_nav"].pct_change(fill_method=None).fillna(0.0),
+        "excess": avg_nav["excess_nav"].pct_change(fill_method=None).fillna(0.0),
+        "long_short": avg_nav["long_short_nav"].pct_change(fill_method=None).fillna(0.0),
+    }, index=avg_nav.index)
+    avg_group_nav = _average_nav_frames(group_nav_frames)
+    group_ret = avg_group_nav.pct_change(fill_method=None).fillna(0.0).reindex(index=returns.index)
 
     tradeable_on_score = tradeable.reindex(index=score.index, columns=score.columns).fillna(False)
     denom = tradeable_on_score.sum(axis=1).replace(0, 1)

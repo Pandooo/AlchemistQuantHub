@@ -650,6 +650,7 @@ class FactorStandardPipeline:
         }
 
         starts: list[pd.Timestamp] = []
+        all_starts: list[pd.Timestamp] = []
         all_ends: list[pd.Timestamp] = []
         regular_ends: list[pd.Timestamp] = []
         calendar_candidates: list[list[str]] = []
@@ -665,6 +666,7 @@ class FactorStandardPipeline:
                 if pd.isna(s) or pd.isna(e):
                     return "", ""
                 idx_dates = self._normalized_index_dates(df.index)
+                all_starts.append(s)
                 starts.append(s)
                 all_ends.append(e)
                 regular_ends.append(e)
@@ -689,15 +691,20 @@ class FactorStandardPipeline:
             if pd.isna(s) or pd.isna(e):
                 return "", ""
             idx_dates = self._normalized_index_dates(exec_df.index)
-            starts.append(s)
+            all_starts.append(s)
             all_ends.append(e)
             is_resampled_special = bool(
-                getattr(dep, "sparse_ffill", False) or getattr(dep, "as_industry_dummy", False)
+                getattr(dep, "sparse_ffill", False)
+                or getattr(dep, "as_industry_dummy", False)
+                or getattr(dep, "calendar_fill_value", None) is not None
             )
             if not is_resampled_special:
+                starts.append(s)
                 regular_ends.append(e)
                 calendar_candidates.append(idx_dates)
                 dependency_windows.append((field, int(getattr(dep, "window", 1) or 1), set(idx_dates)))
+        if not starts:
+            starts = all_starts
         if not starts:
             return "", ""
         common_start = max(starts)
@@ -1034,6 +1041,15 @@ class FactorStandardPipeline:
                 if not (run_start and run_end):
                     if time_strategy == "latest":
                         auto_start, auto_end = self._resolve_matrix_time_range(cls)
+                        model_start = (
+                            self._model_artifact_start_for(entry)
+                            or self._model_artifact_declared_start_for(entry)
+                        )
+                        if auto_start and model_start:
+                            auto_start = max(
+                                pd.Timestamp(auto_start),
+                                pd.Timestamp(model_start),
+                            ).strftime("%Y-%m-%d")
                         run_start = run_start or auto_start
                         run_end = run_end or auto_end
                         logger.info(

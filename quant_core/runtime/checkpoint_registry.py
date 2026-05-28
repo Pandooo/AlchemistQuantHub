@@ -11,9 +11,9 @@ import argparse
 import json
 import re
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Mapping, Sequence
 
 CHECKPOINT_SUFFIXES = {".pt", ".pth", ".ckpt"}
 CHECKPOINT_RE = re.compile(
@@ -49,12 +49,24 @@ class MissingCheckpointSeed:
 
 
 @dataclass(frozen=True)
+class CheckpointAuditFinding:
+    severity: str
+    code: str
+    dataset: str
+    mode: str
+    year: int
+    message: str
+    seed: int | None = None
+
+
+@dataclass(frozen=True)
 class CheckpointRegistryReport:
     status: str
     root: str
     expected_seed_count: int | None
     records: list[ModelCheckpointRecord]
     missing: list[MissingCheckpointSeed] = field(default_factory=list)
+    findings: list[CheckpointAuditFinding] = field(default_factory=list)
     generated_at: str = ""
 
     def to_dict(self) -> dict[str, Any]:
@@ -64,6 +76,7 @@ class CheckpointRegistryReport:
             "expected_seed_count": self.expected_seed_count,
             "records": [asdict(record) for record in self.records],
             "missing": [asdict(item) for item in self.missing],
+            "findings": [asdict(item) for item in self.findings],
             "generated_at": self.generated_at,
         }
 
@@ -73,6 +86,133 @@ class CheckpointRegistryReport:
 
 def _utc_iso(ts: float) -> str:
     return datetime.fromtimestamp(ts, tz=timezone.utc).isoformat(timespec="seconds")
+
+
+def _manifest_date(value: Any) -> date | None:
+    if value in (None, ""):
+        return None
+    raw = str(value).strip()
+    if len(raw) < 10:
+        return None
+    try:
+        return date.fromisoformat(raw[:10])
+    except ValueError:
+        return None
+
+
+def _truthy(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value != 0
+    if isinstance(value, str):
+        return value.strip().lower() in {"1", "true", "yes", "y", "on"}
+    return False
+
+
+def audit_checkpoint_metadata(
+    dataset: str,
+    mode: str,
+    year: int,
+    metadata: Mapping[str, Any],
+) -> list[CheckpointAuditFinding]:
+    """Audit model checkpoint manifest metadata for PIT-safe reproducibility."""
+
+    findings: list[CheckpointAuditFinding] = []
+
+    def finding(severity: str, code: str, message: str) -> None:
+        findings.append(
+            CheckpointAuditFinding(
+                severity=severity,
+                code=code,
+                dataset=dataset,
+                mode=mode,
+                year=int(year),
+                message=message,
+            )
+        )
+
+    if not metadata:
+        finding("ERROR", "manifest_metadata_unreadable", "manifest is missing, empty, too large, or not valid JSON")
+        return findings
+
+    required_keys = (
+        "checkpoint_version",
+        "train_asof",
+        "symbol_universe_asof",
+        "label_cutoff",
+        "serving_start",
+        "serving_end",
+        "symbol_count",
+        "universe_policy",
+        "eligibility_policy",
+    )
+    for key in required_keys:
+        value = metadata.get(key)
+        if value in (None, "") or (isinstance(value, Mapping) and not value):
+            finding("ERROR", "missing_manifest_metadata", f"metadata.{key} is required")
+
+    try:
+        symbol_count = int(metadata.get("symbol_count"))
+    except (TypeError, ValueError):
+        symbol_count = 0
+    if symbol_count <= 0:
+        finding("ERROR", "invalid_symbol_count", f"symbol_count must be positive, got {metadata.get('symbol_count')!r}")
+
+    parsed_dates: dict[str, date] = {}
+    for key in ("train_asof", "symbol_universe_asof", "label_cutoff", "serving_start", "serving_end", "ready_from"):
+        if key not in metadata or metadata.get(key) in (None, ""):
+            continue
+        parsed = _manifest_date(metadata.get(key))
+        if parsed is None:
+            finding("ERROR", "invalid_manifest_date", f"metadata.{key} is not an ISO date: {metadata.get(key)!r}")
+        else:
+            parsed_dates[key] = parsed
+
+    score_start = date(int(year), 1, 1)
+    train_asof = parsed_dates.get("train_asof")
+    universe_asof = parsed_dates.get("symbol_universe_asof")
+    label_cutoff = parsed_dates.get("label_cutoff")
+    serving_start = parsed_dates.get("serving_start")
+    serving_end = parsed_dates.get("serving_end")
+
+    if train_asof and train_asof >= score_start:
+        finding("ERROR", "train_asof_after_score_start", f"train_asof={train_asof} must be before {score_start}")
+    if universe_asof and universe_asof >= score_start:
+        finding(
+            "ERROR",
+            "universe_asof_after_score_start",
+            f"symbol_universe_asof={universe_asof} must be before {score_start}",
+        )
+    if label_cutoff and label_cutoff >= score_start:
+        finding("ERROR", "label_cutoff_after_score_start", f"label_cutoff={label_cutoff} must be before {score_start}")
+    if train_asof and universe_asof and universe_asof > train_asof:
+        finding(
+            "ERROR",
+            "universe_asof_after_train_asof",
+            f"symbol_universe_asof={universe_asof} must not be after train_asof={train_asof}",
+        )
+    if train_asof and label_cutoff and label_cutoff > train_asof:
+        finding("ERROR", "label_cutoff_after_train_asof", f"label_cutoff={label_cutoff} must not exceed train_asof={train_asof}")
+    if serving_start and serving_start.year != int(year):
+        finding("WARN", "serving_start_year_mismatch", f"serving_start={serving_start} is not in checkpoint year {year}")
+    if serving_start and serving_end and serving_end < serving_start:
+        finding("ERROR", "serving_end_before_start", f"serving_end={serving_end} is before serving_start={serving_start}")
+
+    universe_policy = metadata.get("universe_policy")
+    if isinstance(universe_policy, Mapping):
+        if not universe_policy.get("source") and not universe_policy.get("code"):
+            finding("WARN", "universe_policy_without_source", "universe_policy should name a PIT membership source/code")
+        if _truthy(universe_policy.get("dense_matrix")):
+            finding("ERROR", "dense_universe_matrix_for_model", "model checkpoints must use PIT universe views, not dense all-history universe matrices")
+    elif universe_policy not in (None, ""):
+        finding("ERROR", "invalid_universe_policy", "universe_policy must be a JSON object")
+
+    eligibility_policy = metadata.get("eligibility_policy")
+    if eligibility_policy not in (None, "") and not isinstance(eligibility_policy, Mapping):
+        finding("ERROR", "invalid_eligibility_policy", "eligibility_policy must be a JSON object")
+
+    return findings
 
 
 def parse_checkpoint_filename(path: str | Path) -> dict[str, int | str] | None:
@@ -185,10 +325,29 @@ def scan_checkpoint_dir(
                 missing.append(
                     MissingCheckpointSeed(dataset=dataset, mode=mode, year=year, missing_seeds=miss)
                 )
+
+    findings: list[CheckpointAuditFinding] = []
+    for dataset, mode, year in sorted(set(seen) | set(manifests)):
+        manifest_path = manifests.get((dataset, mode, year))
+        if manifest_path:
+            findings.extend(audit_checkpoint_metadata(dataset, mode, year, _manifest_summary(manifest_path)))
+        elif (dataset, mode, year) in seen:
+            findings.append(
+                CheckpointAuditFinding(
+                    severity="ERROR",
+                    code="missing_year_manifest",
+                    dataset=dataset,
+                    mode=mode,
+                    year=year,
+                    message="checkpoint files exist but year manifest is missing",
+                )
+            )
+
     status = "PASS"
-    if missing:
+    has_errors = any(item.severity.upper() == "ERROR" for item in findings)
+    if missing or findings:
         status = "WARN"
-    if not records:
+    if not records or has_errors:
         status = "FAIL"
     return CheckpointRegistryReport(
         status=status,
@@ -196,6 +355,7 @@ def scan_checkpoint_dir(
         expected_seed_count=expected_seed_count,
         records=records,
         missing=missing,
+        findings=findings,
         generated_at=datetime.now(tz=timezone.utc).isoformat(timespec="seconds"),
     )
 

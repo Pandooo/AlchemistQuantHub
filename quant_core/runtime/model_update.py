@@ -13,6 +13,8 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
+from quant_core.runtime.checkpoint_registry import audit_checkpoint_metadata
+
 
 @dataclass(frozen=True)
 class ModelInferenceRange:
@@ -160,6 +162,21 @@ def _record_metadata_ok(
     for key in required_metadata_keys:
         if key not in metadata or metadata.get(key) in (None, ""):
             return False, f"missing metadata.{key}"
+    try:
+        year = int(rec.get("year"))
+    except (TypeError, ValueError):
+        return False, "invalid checkpoint year"
+    findings = audit_checkpoint_metadata(
+        str(rec.get("dataset") or ""),
+        str(rec.get("mode") or ""),
+        year,
+        metadata,
+    )
+    errors = [item for item in findings if item.severity.upper() == "ERROR"]
+    if errors:
+        sample = "; ".join(f"{item.code}: {item.message}" for item in errors[:3])
+        suffix = "" if len(errors) <= 3 else f"; +{len(errors) - 3} more"
+        return False, f"checkpoint metadata audit failed: {sample}{suffix}"
     return True, ""
 
 

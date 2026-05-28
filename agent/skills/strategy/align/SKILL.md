@@ -45,7 +45,13 @@ skip-allowed: true                          # 无原始报告时自动跳过
 
 ### §2.1 spec-only 增强审计
 
-spec-only 模式按 SPEC 章节 §0-§7 拆分多个独立 `quant-spec-auditor` subagent **并行审计**, 主进程持研报 + SPEC + subagent 结果做综合复审. 协议详情见 [[agent/skills/strategy/align/references/reinforced_audit_protocol.md|reinforced_audit_protocol.md]]. full 模式不走 subagent 并行, 沿用线性工作流.
+spec-only 模式按 SPEC 章节 §0-§7 + §FIT 拆分多个独立 `quant-spec-auditor` subagent + **`dependency-report-auditor` subagent (§DEP, 2026-05-27 加)** **并行审计**, 主进程持主报告 + 全部依赖报告 + SPEC + subagent 结果做综合复审. 协议详情见 [[agent/skills/strategy/align/references/reinforced_audit_protocol.md|reinforced_audit_protocol.md]]. full 模式不走 subagent 并行, 沿用线性工作流.
+
+**★ §DEP (2026-05-27 新增) — dependency-report-auditor 专属职责**:
+- 追溯 SPEC 每个参数/公式的依赖报告链, 检查是否在 SPEC §1 依赖报告中有原文支撑 (页码/表格/消融实验)
+- 特别捕捉错标场景: SPEC 标 `[假设]` / `[借鉴]` / `[经验值]`, **但依赖报告实际有明确消融实验或字面声明** (历史事件: `lambda_orth=1` 错标 [假设], 实际系列91 p12 表4 有 λ=0.1/1/10/100 消融, λ=1 最优)
+- 输出 ALIGN_REPORT §4.5 依赖报告链审计章节, 含参数依赖追溯表 + 漏报清单 + 高置信度依赖发现
+- 与 quant-spec-auditor 互补: 后者横向比对 SPEC 章节 vs 单一主报告; §DEP 纵向穿透 SPEC 参数 → 依赖报告链 → transitive 来源
 
 ---
 
@@ -324,14 +330,15 @@ SPEC.9 中间锚点 列出的 "关键年份累计 / 分年度细分 / 特定调�
 | 脚本 (本 skill) | [[agent/skills/strategy/align/scripts/check_fitting_behavior.py\|check_fitting_behavior.py]] | 拟合行为审计 4 类扫描 (§4.4) | `python agent/skills/strategy/align/scripts/check_fitting_behavior.py {research_dir} [--round rN] [--json]` |
 | 脚本 (本 skill) | [[agent/skills/strategy/align/scripts/check_backtest_engine_compliance.py\|check_backtest_engine_compliance.py]] | 引擎合规扫描 + parity check (§5) | `python agent/skills/strategy/align/scripts/check_backtest_engine_compliance.py --strategy-dir ... --round-dir ...` |
 | 模板 | [[agent/skills/strategy/align/templates/align_report.md\|align_report.md]] | ALIGN_REPORT.md 模板, full + spec-only 共用 (§8) | Read-only |
-| reference (本 skill) | [[agent/skills/strategy/align/references/reinforced_audit_protocol.md\|reinforced_audit_protocol.md]] | spec-only quant-spec-auditor subagent 调用协议 (§2.1) | Read-only |
+| reference (本 skill) | [[agent/skills/strategy/align/references/reinforced_audit_protocol.md\|reinforced_audit_protocol.md]] | spec-only 增强审计协议 — quant-spec-auditor (§0-§7+§FIT) + dependency-report-auditor (§DEP) 并行调用 + 综合复审 (§2.1 / §4.5) | Read-only |
 | reference (本 skill) | [[agent/skills/strategy/align/references/iteration_principles.md\|iteration_principles.md]] | r2+ 迭代核心理念 (§9.2) | Read-only |
 | skill (上游) | [[agent/skills/strategy/spec/SKILL.md\|spec]] | spec-only 模式触发源 + SPEC 输入 (§1 / §9.1) | — |
 | skill (上游) | [[agent/skills/strategy/backtest/SKILL.md\|backtest]] | full 模式产物输入 (§1 / §3.1) | — |
 | skill (下游) | [[agent/skills/strategy/construct/SKILL.md\|construct]] | 迭代修复 (§9.1) | — |
 | skill (下游) | [[agent/skills/strategy/standard/SKILL.md\|standard]] | 入库 (§9.1) | — |
 | skill (下游) | [[agent/skills/strategy/experience/SKILL.md\|experience]] | 经验沉淀 (§9.1) | — |
-| Subagent | `quant-spec-auditor` | spec-only 并行审计 (§2.1) | Agent tool + `subagent_type="quant-spec-auditor"` |
+| Subagent | `quant-spec-auditor` | spec-only 并行审计 — SPEC 章节 vs 单一主报告 (§2.1) | Agent tool + `subagent_type="quant-spec-auditor"` |
+| Subagent | **`dependency-report-auditor`** (2026-05-27 加) | spec-only 并行审计 §DEP — SPEC 全部 [假设]/[借鉴]/[经验值] 标注 vs 依赖报告链 + transitive 追溯 (§2.1) | Agent tool + `subagent_type="dependency-report-auditor"` |
 | Python API | `quant_core.experience.ExperienceRetriever.retrieve(phase="align", ...)` | 经验启示检索 (§6) | — |
 | 输入产物 | `rounds/r{N}/strategies/{STRATEGY_CODE}/{summary.json, statistic_all.csv, statistic_by_year.csv}` | 锚点对账数据源 (§3.1) | — |
 | 输出产物 | `rounds/r{N}/ALIGN_REPORT.md` (full) 或 `strategy/research/{user}/{cat}/{name}/ALIGN_REPORT.md` (spec-only) | 本 skill 主输出 (§2 / §8) | — |
