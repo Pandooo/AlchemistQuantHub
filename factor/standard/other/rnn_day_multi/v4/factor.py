@@ -912,7 +912,7 @@ class Factor(BaseFactor):
     version = '0.2.0'
     category = 'other'
     market = 'CN_STOCK'
-    frequency = '2W'
+    frequency = 'D'
     description = 'day 6特征 + 多元GRU(K=64, lambda=1)'
     origin = 'research_replication'
     dependencies = DAY_DEPS

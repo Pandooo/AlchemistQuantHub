@@ -198,6 +198,41 @@ def _event_positions(
     return positions
 
 
+def _signal_date_sequences(
+    signal_dates: pd.DatetimeIndex,
+    calendar: pd.DatetimeIndex,
+    *,
+    horizon: int,
+) -> list[pd.DatetimeIndex]:
+    """日频 score 拆成 horizon 个起点序列; 稀疏 score 保持单序列兼容旧产物."""
+    dates = pd.DatetimeIndex(signal_dates).drop_duplicates().sort_values()
+    calendar = pd.DatetimeIndex(calendar).drop_duplicates().sort_values()
+    dates = dates[(dates >= calendar.min()) & (dates <= calendar.max())]
+    if len(dates) == 0:
+        return []
+    horizon = max(int(horizon), 1)
+    if horizon <= 1 or len(dates) < 2:
+        return [dates]
+    positions = np.array([int(calendar.searchsorted(dt, side="left")) for dt in dates], dtype=float)
+    gaps = np.diff(positions)
+    dense_daily = len(gaps) > 0 and float(np.nanmedian(gaps)) <= 1.5
+    if not dense_daily:
+        return [dates]
+    n_offsets = min(horizon, len(dates))
+    return [dates[offset::horizon] for offset in range(n_offsets) if len(dates[offset::horizon]) > 0]
+
+
+def _average_nav_frames(frames: list[pd.DataFrame]) -> pd.DataFrame:
+    if not frames:
+        return pd.DataFrame()
+    union = frames[0].index
+    for frame in frames[1:]:
+        union = union.union(frame.index)
+    union = pd.DatetimeIndex(union).sort_values()
+    aligned = [frame.reindex(union).ffill().fillna(1.0) for frame in frames]
+    return sum(aligned) / len(aligned)
+
+
 def _window_buy_hold_returns(
     adjusted_close: pd.DataFrame,
     members: pd.Index,
@@ -218,7 +253,7 @@ def _window_buy_hold_returns(
     return returns
 
 
-def compute_daily_factor_navs(
+def _compute_daily_factor_navs_single_start(
     score: pd.DataFrame,
     adjusted_close: pd.DataFrame,
     *,
@@ -227,7 +262,7 @@ def compute_daily_factor_navs(
     n_groups: int,
     hold_until_next: bool = True,
 ) -> tuple[pd.DataFrame, pd.DataFrame] | None:
-    """用日频复权价把低频 T+1 调仓事件展开成日度净值曲线."""
+    """用一组起点的 T+1 调仓事件展开成日度净值曲线."""
     score = score.copy()
     score.index = pd.to_datetime(score.index)
     score = score.sort_index()
@@ -308,6 +343,46 @@ def compute_daily_factor_navs(
         axis=1,
     )
     return nav, group_navs
+
+
+def compute_daily_factor_navs(
+    score: pd.DataFrame,
+    adjusted_close: pd.DataFrame,
+    *,
+    horizon: int,
+    entry_lag: int,
+    n_groups: int,
+    hold_until_next: bool = True,
+) -> tuple[pd.DataFrame, pd.DataFrame] | None:
+    """用日频复权价把低频 T+1 调仓事件展开为多起点平均日度净值曲线."""
+    score = score.copy()
+    score.index = pd.to_datetime(score.index)
+    score = score.sort_index()
+    adjusted_close = adjusted_close.sort_index().reindex(columns=score.columns)
+    calendar = pd.DatetimeIndex(adjusted_close.index)
+    if score.empty or adjusted_close.empty or len(calendar) < 2:
+        return None
+    valid_signal_dates = pd.DatetimeIndex(score.index[score.notna().any(axis=1)])
+    sequences = _signal_date_sequences(valid_signal_dates, calendar, horizon=int(horizon))
+    nav_frames: list[pd.DataFrame] = []
+    group_frames: list[pd.DataFrame] = []
+    for sequence in sequences:
+        single = _compute_daily_factor_navs_single_start(
+            score.reindex(sequence),
+            adjusted_close,
+            horizon=horizon,
+            entry_lag=entry_lag,
+            n_groups=n_groups,
+            hold_until_next=hold_until_next,
+        )
+        if single is None:
+            continue
+        nav, group_navs = single
+        nav_frames.append(nav)
+        group_frames.append(group_navs)
+    if not nav_frames:
+        return None
+    return _average_nav_frames(nav_frames), _average_nav_frames(group_frames)
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━ AAQ 对齐图表积木 ━━━━━━━━━━━━━━━━━━━━━━━━━

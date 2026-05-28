@@ -176,7 +176,8 @@ from quant_core.attribution import performance_attribute, BrinsonBHB, BrinsonBF,
 from quant_core.runtime import (
     Runner,
     factor_cache_dir, strategy_cache_dir, tmp_cache_dir,
-    ModelCheckpointRecord, MissingCheckpointSeed, CheckpointRegistryReport,
+    ModelCheckpointRecord, MissingCheckpointSeed, CheckpointAuditFinding,
+    CheckpointRegistryReport, audit_checkpoint_metadata,
     parse_checkpoint_filename, scan_checkpoint_dir, write_checkpoint_registry,
     ModelInferenceRange, ModelTrainingTask, ModelBlockedRange, ModelYearAlias,
     ModelUpdatePlan, ModelUpdatePlanner, plan_model_update,
@@ -199,7 +200,7 @@ from quant_core.runtime import (
 | scorer | 打分器 (统计 + 资产打分) | 不做特征工程 |
 | optimizer | 组合优化 | 不做信号生成 |
 | attribution | Brinson + Barra | 不做事前归因预测 |
-| runtime | Runner ABC + cache helper (standard root 由 settings 提供) + GPU 进程级并行规划 + 模型权重 registry | 不做业务调度 / 不启动进程 (gateway / skill 的事) |
+| runtime | Runner ABC + cache helper (standard root 由 settings 提供) + GPU 进程级并行规划 + 模型权重 registry + 模型 manifest PIT 审计 | 不做业务调度 / 不启动进程 (gateway / skill 的事) |
 | version | 版本管理 + 兼容 | 不强制业务模块版本 |
 
 ## 数据飞轮 (P7 + P8 + 自迭代)

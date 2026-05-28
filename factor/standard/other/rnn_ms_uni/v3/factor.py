@@ -912,7 +912,7 @@ class Factor(BaseFactor):
     version = '0.2.0'
     category = 'other'
     market = 'CN_STOCK'
-    frequency = '2W'
+    frequency = 'D'
     description = 'manual 1min 派生22个ms特征 + 一元GRU'
     origin = 'research_replication'
     dependencies = MS_DEPS

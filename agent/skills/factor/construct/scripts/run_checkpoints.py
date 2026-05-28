@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -71,6 +72,8 @@ def _infer_smoke_window(
         for cls in factor_classes:
             for dep in cls.definition().dependencies:
                 if dep.field in local_codes or getattr(dep, "intraday_1min", False):
+                    continue
+                if getattr(dep, "sparse_ffill", False) or getattr(dep, "calendar_fill_value", None) is not None:
                     continue
                 df = None
                 try:
@@ -246,6 +249,10 @@ def main() -> None:
         print(f"❌ factor.py 不存在: {factor_py}", file=sys.stderr)
         sys.exit(1)
 
+    # construct smoke 模式: 让因子代码自动切换到缩短的 lookback window
+    os.environ.setdefault("AQH_SMOKE", "1")
+    os.environ.setdefault("AQH_RNN_SMOKE", "1")
+
     # ★ 多因子模式: load_factor_classes 取所有 BaseFactor 子类, 逐个跑
     try:
         factor_classes = load_factor_classes(factor_py)
@@ -319,12 +326,18 @@ def main() -> None:
                 deps = [d.field for d in cls.definition().dependencies]
                 print(f"  deps: {deps}")
                 try:
+                    universe_arg = None
+                    if getattr(cls, "inject_universe", False):
+                        from quant_core.data import Universe
+                        uni_code = getattr(cls, "universe", None) or "csi_all"
+                        universe_arg = Universe(uni_code)
                     factor_values = execute_factor(
                         cls,
                         ids=ids,
                         start=smoke_start,
                         end=smoke_end,
                         data_loader=loader,
+                        universe=universe_arg,
                     )
                     fc_dir = score_dir / cls.factor_code
                     fc_dir.mkdir(parents=True, exist_ok=True)

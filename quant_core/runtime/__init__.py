@@ -12,9 +12,11 @@ from quant_core.runtime.cache_dir import (
     tmp_cache_dir,
 )
 from quant_core.runtime.checkpoint_registry import (
+    CheckpointAuditFinding,
     CheckpointRegistryReport,
     MissingCheckpointSeed,
     ModelCheckpointRecord,
+    audit_checkpoint_metadata,
     parse_checkpoint_filename,
     scan_checkpoint_dir,
     write_checkpoint_registry,
@@ -57,7 +59,9 @@ __all__ = [
     # model checkpoint registry
     "ModelCheckpointRecord",
     "MissingCheckpointSeed",
+    "CheckpointAuditFinding",
     "CheckpointRegistryReport",
+    "audit_checkpoint_metadata",
     "parse_checkpoint_filename",
     "scan_checkpoint_dir",
     "write_checkpoint_registry",

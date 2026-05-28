@@ -201,7 +201,7 @@ factor/research/<user>/<name>/manifest.json + SPEC.md + rounds/r*/_metadata.json
 4. **入 standard 即自动写 cache**: StateIndex 驱动 FactorRunner → 落 `.data/cache/factor/<style>/<factor_name>/`
 5. **StateIndex 是唯一状态索引**: 实体注册、状态查询统一走 `quant_core.state_index`
 6. **research manifest 是流程路由事实源**: `pipeline_method` 记录由哪个 private plugin / 哪套方法驱动; StateIndex 从 manifest 扫描聚合
-7. **复杂模型因子先规划后更新**: `model_update_policy` 因子由 `ModelUpdatePlanner` 判断直接推理 / 需要训练 / 阻塞, 不允许 standard update 隐式冷启动训练
+7. **复杂模型因子先规划后更新**: `model_update_policy` 因子由 `ModelUpdatePlanner` 判断直接推理 / 需要训练 / 阻塞, 不允许 standard update 隐式冷启动训练；模型权重必须通过 checkpoint registry 的 PIT manifest 审计，缺 universe/label/serving 时间戳或时间穿越的 checkpoint 不能进入推理
 
 ## 禁忌
 
