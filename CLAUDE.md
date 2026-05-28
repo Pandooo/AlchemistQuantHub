@@ -303,6 +303,15 @@ research 项目必须显式声明流水线方法:
 - **Bash heredoc 中的中文**: 避免在 Bash heredoc 直接拼接中文字符串, 改用 Python 脚本发送 API 请求
 - **图表 / 内容创建**: 通过 API 创建含中文标题的图表时, 用 Python `urllib.request` 而非 `curl`, 确保编码正确
 
+### OSS 数据同步
+
+`.data/` 与 OSS 的数据同步一律走 `bin/oss_sync.sh`, 不直接手写 `rclone sync/copy/check/bisync` 命令。
+
+- **入口脚本**: `bin/oss_sync.sh {push|pull|bisync|status|dry-push|dry-pull}`
+- **项目级默认过滤**: `config/oss_sync.rclone-filter` — 所有默认 include / exclude 规则集中维护
+- **额外参数**: 限速 / dry-run / stats 等 rclone 运行参数通过脚本透传, 例如 `bin/oss_sync.sh push --bwlimit 5M`
+- **禁止绕过**: 不在 `.data/` 内维护 rclone ignore/filter 配置, 不在临时命令里复制一份排除清单
+
 ### 数据文档 Obsidian (Always Available)
 
 `.data/` 整体作为 Obsidian vault, 通过 MCP server `data-obsidian` 在所有对话中始终可用。
