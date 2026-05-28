@@ -4,9 +4,14 @@
 
 按日成分股 (members_for_date / members_for_dates):
 - custom: 静态成员
-- 标准指数池: 优先走 gild interval raw/form view, 不落 dense membership matrix
-  - gild_cn_eq_index_members: indate <= T < outdate, outdate=NULL 表示当前仍在指数
-  - bool / 0-1 matrix / OOTV matrix 仅作为兼容旧产物的 fallback
+- 标准指数池: 优先走单 universe 一个 OTV membership matrix
+  - gild_cn_eq_stock_universe_1d_{pool}_member: date × symbol 0/1
+  - matrix 缺失时再兜底 gild_cn_eq_index_members interval view
+    (indate <= T < outdate, outdate=NULL 表示当前仍在指数)
+  - 旧 OOTV member_weight matrix 仅作为兼容旧产物的 fallback
+- all_market: 不预先缩窄 ids; execute_factor 运行时优先用 all_market
+  membership matrix, 缺失时用 listed_date 构造全 A 历史上市 mask 并逐 bar 裁剪
+  symbol columns
 """
 
 from __future__ import annotations
@@ -34,6 +39,16 @@ INDEX_CODE_BY_POOL = {
     "csi300": "000300",
     "csi500": "000905",
     "csi1000": "000852",
+}
+
+INDEX_MEMBERSHIP_MATRIX_BY_POOL = {
+    "csi_all": "gild_cn_eq_stock_universe_1d_csi_all_member",
+    "csi_total": "gild_cn_eq_stock_universe_1d_csi_all_member",
+    "zzqz": "gild_cn_eq_stock_universe_1d_csi_all_member",
+    "hs300": "gild_cn_eq_stock_universe_1d_hs300_member",
+    "csi300": "gild_cn_eq_stock_universe_1d_hs300_member",
+    "csi500": "gild_cn_eq_stock_universe_1d_csi500_member",
+    "csi1000": "gild_cn_eq_stock_universe_1d_csi1000_member",
 }
 
 
@@ -85,7 +100,7 @@ class Universe:
 
     @classmethod
     def all_market(cls) -> "Universe":
-        """全市场 — 不做 universe 过滤; FactorRunner 应解释为 ids=None。"""
+        """全市场 — ids=None 全量加载, 执行期用 all_market matrix / listed_date 做逐 bar symbol PIT。"""
         return cls(pool="all_market", st_filter=False, suspended_filter=False)
 
     @classmethod
@@ -110,8 +125,15 @@ class Universe:
         )
 
     def matrix_name_for_membership(self) -> str:
-        """对应 matrix 命名 (HS300/CSI500/CSI1000); custom/all_market 不走 matrix。"""
-        return f"gild_cn_eq_index_static_member_weight_{self.pool}"
+        """对应的单 universe membership matrix 命名。"""
+        if self.pool == "all_market":
+            return "ricequant_cn_eq_stock_universe_1d_all_market_member"
+        if self.pool in INDEX_MEMBERSHIP_MATRIX_BY_POOL:
+            return INDEX_MEMBERSHIP_MATRIX_BY_POOL[self.pool]
+        code = self._index_code()
+        if code:
+            return f"gild_cn_eq_stock_universe_1d_index_{code}_member"
+        return f"gild_cn_eq_stock_universe_1d_{self.pool}_member"
 
     def members_for_date(
         self,
@@ -122,8 +144,9 @@ class Universe:
         """返回 target 日的 universe 成员列表。
 
         - custom: 静态 members
-        - all_market: 空列表 (上层 ids=None 表示全市场)
-        - 标准池: 走 gild interval view; view 不可用时兼容旧 matrix; 都缺失时 strict 抛错
+        - all_market: 空列表 (上层 ids=None 表示全量加载; execute_factor 另做 symbol PIT)
+        - 标准池: 优先走 per-universe membership matrix; matrix 不可用时兼容 interval view;
+          都缺失时 strict 抛错
         """
         return self.members_for_dates([target], strict=strict).get(self._normalize_date(target), [])
 
@@ -140,6 +163,17 @@ class Universe:
         if self.pool == "all_market":
             return {d: [] for d in normalized}
 
+        matrix_error: Exception | None = None
+        try:
+            df = self._load_membership_matrix()
+        except FileNotFoundError as exc:
+            matrix_error = exc
+        else:
+            df.index = pd.Index([str(value)[:10] for value in df.index], name="date")
+            if isinstance(df.columns, pd.MultiIndex):
+                return self._extract_ootv(df, normalized)
+            return self._extract_bool_matrix(df, normalized)
+
         view_error: Exception | None = None
         if self._index_code():
             try:
@@ -148,16 +182,16 @@ class Universe:
                 view_error = exc
 
         try:
-            df = self._load_membership_matrix()
+            df = self._load_legacy_membership_matrix()
         except FileNotFoundError as exc:
-            details = f"view={view_error}; matrix={exc}" if view_error else str(exc)
+            details = f"matrix={matrix_error}; view={view_error}; legacy={exc}"
             msg = f"[Universe] {self.pool} 成员 view/matrix 缺失: {details}"
             if strict:
                 raise UniverseMembershipNotAvailable(msg) from exc
             warnings.warn(msg + " — 降级返回静态 members (可能为空)", stacklevel=2)
             return {d: list(self.members) for d in normalized}
 
-        df.index = pd.Index([str(value) for value in df.index], name="date")
+        df.index = pd.Index([str(value)[:10] for value in df.index], name="date")
         if isinstance(df.columns, pd.MultiIndex):
             return self._extract_ootv(df, normalized)
         return self._extract_bool_matrix(df, normalized)
@@ -175,7 +209,16 @@ class Universe:
         from quant_core.data.adapter.matrix_query import MatrixAdapter
 
         adapter = MatrixAdapter()
-        return adapter.get_matrix(self.matrix_name_for_membership(), warn_stale=False)
+        return adapter.load_panel(self.matrix_name_for_membership())
+
+    def _load_legacy_membership_matrix(self) -> pd.DataFrame:
+        from quant_core.data.adapter.matrix_query import MatrixAdapter
+
+        adapter = MatrixAdapter()
+        return adapter.get_matrix(
+            f"gild_cn_eq_index_static_member_weight_{self.pool}",
+            warn_stale=False,
+        )
 
     def _index_code(self) -> str | None:
         if self.index_code:

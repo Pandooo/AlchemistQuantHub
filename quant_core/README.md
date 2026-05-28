@@ -44,7 +44,7 @@ quant_core/
 │   ├── dq/                       ★ M1.5a: DataQuality 检查器
 │   ├── align/                    ★ M1.5a: 五方一致性审计
 │   ├── views/                    ★ M1.5a: OOTVView / OTTVView / OTIVView / PointInTimeView
-│   ├── universe.py               ★ Universe + members_for_date(s) (gild interval view 优先, matrix 兼容 fallback)
+│   ├── universe.py               ★ Universe + members_for_date(s) (per-universe matrix 优先, gild interval view fallback)
 │   ├── materialization.py        ★ 切 parquet (P3 cache 三规范), aqh_materialized_v2
 │   ├── source_adapters/          DataAdapter Protocol
 │   └── rqalpha_bridge/           ★ 数据 → rqalpha 引擎桥接 (单向依赖 data + rqalpha, 不被 strategy 反向 import)

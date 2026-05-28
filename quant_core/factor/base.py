@@ -53,8 +53,8 @@ MODEL_UNIVERSE_FIELD = "__model_universe__"
 """Optional calc(data) context key injected by execute_factor when a factor opts in.
 
 It is an in-memory date × symbol boolean panel derived from a Universe view
-(for example gild index members interval data). It is not a matrix dependency
-and is not persisted as a dense membership matrix.
+(preferably a per-universe membership matrix; interval views are fallback).
+It is not a factor dependency and is only injected as current execution context.
 """
 
 

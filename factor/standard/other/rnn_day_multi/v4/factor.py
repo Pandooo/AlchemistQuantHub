@@ -146,7 +146,7 @@ ELIGIBILITY_POLICY = {'close_adj_available': True, 'exclude_st': ST_FLAG, 'exclu
 
 MODEL_UNIVERSE_CODE = os.environ.get('AQH_RNN_UNIVERSE', 'csi_all')
 
-UNIVERSE_POLICY = {'universe': MODEL_UNIVERSE_CODE, 'source': 'gild_cn_eq_index_members', 'resolver': 'quant_core.data.Universe interval view', 'interval_rule': 'indate <= T and (outdate is null or outdate > T)', 'no_stock_embedding': True, 'dense_matrix': False}
+UNIVERSE_POLICY = {'universe': MODEL_UNIVERSE_CODE, 'source': 'gild_cn_eq_stock_universe_1d_{pool}_member', 'resolver': 'quant_core.data.Universe per-universe matrix', 'fallback': 'gild_cn_eq_index_members interval view', 'interval_rule': 'indate <= T and (outdate is null or outdate > T)', 'one_matrix_per_universe': True, 'no_stock_embedding': True, 'dense_matrix': False}
 
 MS_FEATURES = ('ret_mean', 'ret_std', 'ret_skew', 'ret_kurt', 'intraday_ret', 'overnight_ret', 'high_low_range', 'upper_shadow', 'lower_shadow', 'body_pct', 'volume_mean', 'volume_std', 'volume_morning_pct', 'volume_close_pct', 'vwap_close_ratio', 'corr_ret_vol', 'corr_ret_dvol', 'up_vol_ratio', 'extreme_ret_sum', 'jump_count', 'sdvhhi', 'sdvvol')
 

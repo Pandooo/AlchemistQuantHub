@@ -238,6 +238,7 @@ class FactorRunner(Runner):
             universe=universe_obj,
             data_loader=data_loader,
         )
+        symbol_membership = factor_values.attrs.get("symbol_membership")
 
         # 2. PostProcessing 管线 (逐 bar 截面后处理)
         post_steps = getattr(factor, "post_processing", ())
@@ -283,6 +284,12 @@ class FactorRunner(Runner):
             # 最终因子值用 "final" 版本
             if "final" in post_results and not post_results["final"].empty:
                 factor_values = post_results["final"]
+            if isinstance(symbol_membership, pd.DataFrame):
+                aligned_membership = symbol_membership.reindex(
+                    index=factor_values.index, columns=factor_values.columns,
+                ).fillna(False).astype(bool)
+                factor_values = factor_values.where(aligned_membership)
+                factor_values.attrs["symbol_membership"] = aligned_membership
 
         # 3. 加载收盘价做未来收益矩阵 (走公共函数 compute_forward_returns)
         from quant_core.factor.forward_returns import (
@@ -325,6 +332,9 @@ class FactorRunner(Runner):
             "n_groups": int(n_groups),
             "entry_lag": int(entry_lag),
             "universe": universe_obj.pool if universe_obj else None,
+            "symbol_pit_mask": isinstance(
+                factor_values.attrs.get("symbol_membership"), pd.DataFrame,
+            ),
             "close_field": self.close_field,
             "adj_factor_field": self.adj_factor_field,
         }
@@ -541,6 +551,12 @@ class FactorRunner(Runner):
             return pd.Series(dtype=float, name="coverage")
         close_on_dates = close.reindex(index=factor_values.index, columns=factor_values.columns)
         universe_mask = close_on_dates.notna()
+        membership = factor_values.attrs.get("symbol_membership")
+        if isinstance(membership, pd.DataFrame):
+            membership = membership.reindex(
+                index=factor_values.index, columns=factor_values.columns,
+            ).fillna(False).astype(bool)
+            universe_mask = universe_mask & membership
         denominator = universe_mask.sum(axis=1).astype(float)
         valid = (factor_values.notna() & universe_mask).sum(axis=1).astype(float)
         coverage = valid.divide(denominator).where(denominator > 0).fillna(0.0)

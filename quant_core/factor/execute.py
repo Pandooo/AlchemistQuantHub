@@ -39,6 +39,9 @@ import pandas as pd
 
 from quant_core.factor.base import BaseFactor, Dependency, FieldMeta, Mask, MODEL_UNIVERSE_FIELD
 
+ALL_MARKET_LISTED_DATE_FIELD = "ricequant_cn_cs_basicinfo_listed_date"
+ALL_MARKET_MEMBERSHIP_FIELD = "ricequant_cn_eq_stock_universe_1d_all_market_member"
+
 
 def _normalize_date_index(df: pd.DataFrame) -> pd.DataFrame:
     """统一 DataFrame 日期 index 为 'YYYY-MM-DD' 字符串格式.
@@ -62,6 +65,24 @@ def _normalize_symbol_columns(df: pd.DataFrame) -> pd.DataFrame:
     """统一 DataFrame 列名为字符串格式."""
     df.columns = pd.Index([str(c) for c in df.columns], name="symbol")
     return df
+
+
+def _slice_symbol_columns(df: pd.DataFrame, symbols: list[str] | None) -> pd.DataFrame:
+    """按当前 bar 的 PIT symbol 集裁列, 不补未来列占位."""
+    if symbols is None:
+        return df
+    if not symbols:
+        return df.iloc[:, 0:0]
+    symbol_set = set(symbols)
+    if isinstance(df.columns, pd.MultiIndex):
+        level = "symbol" if "symbol" in df.columns.names else -1
+        keep = [
+            col for col, sym in zip(df.columns, df.columns.get_level_values(level))
+            if str(sym) in symbol_set
+        ]
+        return df.loc[:, keep]
+    keep = [symbol for symbol in symbols if symbol in df.columns]
+    return df.loc[:, keep]
 
 
 
@@ -481,9 +502,18 @@ def _execute_basefactor(
     _calc_accepts_meta = "data_meta" in _inspect.signature(instance.calc).parameters
     # symbols 以 dep[0] 列名为基准; matrix 列名已由 symbol_normalize 统一为 Wind 格式
     symbols = list(full_data[definition.dependencies[0].field].columns)
+    symbol_context = None
+    if universe is not None:
+        symbol_context = _build_universe_context(
+            factor_cls, universe, execution_dates, symbols, loader,
+        )
     universe_context = None
     if getattr(factor_cls, "inject_universe", False):
-        universe_context = _build_universe_context(factor_cls, universe, execution_dates, symbols)
+        if symbol_context is None:
+            symbol_context = _build_universe_context(
+                factor_cls, universe, execution_dates, symbols, loader,
+            )
+        universe_context = symbol_context
     rows: dict[str, pd.Series] = {}
     log_every = int(os.environ.get("AQH_FACTOR_EXECUTE_LOG_EVERY", "0") or "0")
     started = time.perf_counter()
@@ -497,12 +527,17 @@ def _execute_basefactor(
     date_pos = {d: i for i, d in enumerate(execution_dates)}
     for idx_out, current_date in enumerate(output_dates, start=1):
         current_index = date_pos[current_date]
+        current_symbols = symbols
+        if symbol_context is not None:
+            current_mask = symbol_context.loc[current_date].fillna(False).astype(bool)
+            current_symbols = current_mask[current_mask].index.tolist()
         window_data = _build_window_data(
             full_data,
             definition.dependencies,
             execution_dates,
             current_date,
             current_index=current_index,
+            symbols=current_symbols,
         )
         # ★ mask 注入位点: dep window 构造完, calc 调用前. mask 字段不会进入 window_data.
         if definition.masks:
@@ -514,7 +549,7 @@ def _execute_basefactor(
             start_index = max(0, current_index - max_window + 1)
             dates = execution_dates[start_index: current_index + 1]
             window_data = dict(window_data)
-            universe_window = universe_context.loc[dates]
+            universe_window = universe_context.loc[dates, current_symbols]
             if hasattr(universe_window, "values") and hasattr(universe_window.values, "flags"):
                 try:
                     universe_window.values.flags.writeable = False
@@ -531,7 +566,7 @@ def _execute_basefactor(
                 "BaseFactor.calc 必须返回 pd.Series (该日截面). "
                 "若需向量化整段计算请显式在 calc 内 .iloc[-1] 取截面 (e.g. close.pct_change(20).iloc[-1])."
             )
-        rows[current_date] = series.reindex(symbols)
+        rows[current_date] = series.reindex(current_symbols)
         if log_every > 0 and (idx_out == 1 or idx_out % log_every == 0 or idx_out == len(output_dates)):
             print(
                 f"[execute_factor] {factor_cls.__name__}: "
@@ -543,7 +578,13 @@ def _execute_basefactor(
     frame = pd.DataFrame(rows).T
     _normalize_date_index(frame)
     _normalize_symbol_columns(frame)
-    return frame.astype(float, errors="ignore")
+    frame = frame.astype(float, errors="ignore")
+    if symbol_context is not None:
+        membership = symbol_context.reindex(index=frame.index, columns=frame.columns)
+        membership = membership.fillna(False).astype(bool)
+        frame = frame.where(membership)
+        frame.attrs["symbol_membership"] = membership
+    return frame
 
 
 def _build_universe_context(
@@ -551,12 +592,13 @@ def _build_universe_context(
     universe: Any,
     execution_dates: list[str],
     symbols: list[str],
+    loader: Callable[[str], pd.DataFrame],
 ) -> pd.DataFrame:
     """Build an in-memory date × symbol membership panel for opt-in factors.
 
-    The panel is a runtime context object, not a matrix dependency. It lets
-    complex model factors consume interval-membership views such as gild index
-    members without materializing a dense members matrix under .data/matrix.
+    The panel is a runtime context object, not a factor dependency. Standard
+    index pools prefer per-universe membership matrices; interval views remain
+    as a fallback for custom or not-yet-built pools.
     """
     if universe is None:
         raise ValueError(
@@ -568,7 +610,7 @@ def _build_universe_context(
     index = pd.Index(execution_dates, name="date")
     columns = pd.Index(symbols, name="symbol")
     if getattr(universe, "pool", None) == "all_market":
-        return pd.DataFrame(True, index=index, columns=columns)
+        return _build_all_market_listed_context(loader, index, columns)
 
     try:
         members_by_date = universe.members_for_dates(execution_dates, strict=True)
@@ -579,6 +621,50 @@ def _build_universe_context(
     for date in execution_dates:
         members = {str(symbol) for symbol in members_by_date.get(str(date), [])}
         rows.append(columns.isin(members))
+    return pd.DataFrame(rows, index=index, columns=columns, dtype=bool)
+
+
+def _build_all_market_listed_context(
+    loader: Callable[[str], pd.DataFrame],
+    index: pd.Index,
+    columns: pd.Index,
+) -> pd.DataFrame:
+    """用全 A membership matrix 或 listed_date 构造历史成分 mask."""
+    try:
+        membership = loader(ALL_MARKET_MEMBERSHIP_FIELD).copy()
+    except Exception:  # noqa: BLE001
+        membership = None
+    if membership is not None:
+        if isinstance(membership.index, pd.MultiIndex) and membership.index.nlevels == 2:
+            membership = membership.reset_index(level="ann_date", drop=True)
+            membership = membership[~membership.index.duplicated(keep="last")]
+        _normalize_date_index(membership)
+        _normalize_symbol_columns(membership)
+        return (
+            membership.reindex(index=index, columns=columns)
+            .fillna(False)
+            .astype(bool)
+        )
+
+    try:
+        listed = loader(ALL_MARKET_LISTED_DATE_FIELD).copy()
+    except Exception as exc:  # noqa: BLE001
+        raise ValueError(
+            "Universe.all_market 需要 listed_date matrix 做 symbol PIT 裁剪: "
+            f"{ALL_MARKET_LISTED_DATE_FIELD}. 请先走 matrix-build 构建该 matrix。"
+        ) from exc
+    if isinstance(listed.index, pd.MultiIndex) and listed.index.nlevels == 2:
+        listed = listed.reset_index(level="ann_date", drop=True)
+        listed = listed[~listed.index.duplicated(keep="last")]
+    _normalize_symbol_columns(listed)
+    if listed.empty:
+        return pd.DataFrame(False, index=index, columns=columns, dtype=bool)
+    listed_row = listed.reindex(columns=columns).iloc[-1]
+    listed_dates = pd.to_datetime(listed_row, errors="coerce")
+    rows = []
+    for current_date in index:
+        current = pd.Timestamp(current_date)
+        rows.append((listed_dates.notna() & (listed_dates <= current)).to_numpy())
     return pd.DataFrame(rows, index=index, columns=columns, dtype=bool)
 
 
@@ -688,6 +774,7 @@ def _build_window_data(
     current_date: str,
     *,
     current_index: int | None = None,
+    symbols: list[str] | None = None,
 ) -> dict[str, pd.DataFrame]:
     """切到 current_date (含) 的 window 数据, 长度 = dep.window。
 
@@ -714,7 +801,7 @@ def _build_window_data(
                     f"_build_window_data: intraday_1min 字段 {dependency.field!r} 在 "
                     f"{current_date} (含前 {dependency.window-1} 日) 无任何 1min 行."
                 )
-            windows[dependency.field] = sliced
+            windows[dependency.field] = _slice_symbol_columns(sliced, symbols)
             continue
         # 原 daily dep 切片 (含 pit_anchor / as_industry_dummy / sparse_ffill 已 reindex 到日历)
         # ★ 前视防御核心: 严格 .loc 切片, 缺失日期立即 KeyError 暴露.
@@ -726,11 +813,12 @@ def _build_window_data(
             end_loc = df_full.index.get_loc(current_date)
             if isinstance(start_loc, int) and isinstance(end_loc, int) and end_loc >= start_loc:
                 if end_loc - start_loc + 1 == len(dates):
-                    windows[dependency.field] = df_full.iloc[start_loc: end_loc + 1]
+                    window = df_full.iloc[start_loc: end_loc + 1]
                 else:
-                    windows[dependency.field] = df_full.loc[dates]
+                    window = df_full.loc[dates]
             else:
-                windows[dependency.field] = df_full.loc[dates]
+                window = df_full.loc[dates]
+            windows[dependency.field] = _slice_symbol_columns(window, symbols)
         except KeyError as e:
             # ★ 防御性回退: 日历交集通常已在 _execute_basefactor 上层保证一致,
             #   此处兜底处理残留不一致 (如中国节假日), 退化为可用日期子集.
@@ -750,7 +838,7 @@ def _build_window_data(
                 f"原因: 中国节假日 / 跨数据源日历不一致.",
                 stacklevel=2,
             )
-            windows[dependency.field] = df_full.loc[valid_dates]
+            windows[dependency.field] = _slice_symbol_columns(df_full.loc[valid_dates], symbols)
     # ★ 运行时只读保护: 设 numpy writeable=False, calc 若修改数据立即抛 ValueError
     if _set_readonly:
         for df in windows.values():

@@ -1,0 +1,43 @@
+# cn_eq_universe_membership — A 股 universe 成分矩阵
+
+本目录是内部计算型 matrix 派生管线。它把历史股票池成分关系拆成“每个 universe 一个 matrix”的日频 0/1 面板，避免把稀疏 `index × symbol × interval` 关系转成 OOTV 后形成超宽 MultiIndex 列。
+
+## 使用
+
+```bash
+# 构建默认 universe: all_market / csi_all / hs300 / csi500 / csi1000
+.venv/bin/python3 -m data.pipeline.sources.internal.cn_eq_universe_membership.cli
+
+# 只构建指定指数池
+.venv/bin/python3 -m data.pipeline.sources.internal.cn_eq_universe_membership.cli --pools csi_all hs300
+
+# 覆盖已有 matrix
+.venv/bin/python3 -m data.pipeline.sources.internal.cn_eq_universe_membership.cli --force
+```
+
+## 输出
+
+```text
+ricequant_cn_eq_stock_universe_1d_all_market_member
+gild_cn_eq_stock_universe_1d_csi_all_member
+gild_cn_eq_stock_universe_1d_hs300_member
+gild_cn_eq_stock_universe_1d_csi500_member
+gild_cn_eq_stock_universe_1d_csi1000_member
+```
+
+每个 matrix 形态为 OTV dual-index，消费端经 `MatrixAdapter.load_panel()` 得到 `date × symbol` 日频 0/1 面板。
+
+## 上下游
+
+| 方向 | 内容 |
+|---|---|
+| 上游 raw | `.data/raw/gild/cn_eq_index_members/`、`.data/raw/ricequant/cn_cs_instrument/` |
+| 转换入口 | `build_universe_matrices.py` / `cli.py` |
+| 日历锚 | `.data/matrix/gild_cn_eq_stock_quote_1d_close_price.parquet` |
+| 下游消费 | `quant_core.data.Universe.members_for_dates()`、`quant_core.factor.execute_factor()` |
+
+## 限制
+
+- 指数池矩阵来源于聚源 `cn_eq_index_members`，区间规则是 `indate <= T < outdate`。
+- `all_market` 矩阵来源于米筐 A 股合约快照的 `listed_date` / `de_listed_date`，仍受该 raw 不含北交所的限制。
+- matrix 必须全量构建；短区间验证应在消费端用 `MatrixAdapter` 切片。

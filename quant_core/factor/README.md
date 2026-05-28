@@ -114,10 +114,19 @@ BaseFactor (factor/base.py)
 
 **签名**: `calc(self, data)` 或 `calc(self, data, *, data_meta=None)` — 二者均合法, `validate_factor` 同时接受。
 
-模型类因子若声明 `inject_universe=True`，`execute_factor` 会在 `data[MODEL_UNIVERSE_FIELD]`
-额外注入一个运行时 `date × symbol` 布尔面板。该面板由 `FactorRunner` 的 `Universe`
-解析器生成，优先来自 gild 指数成分区间 view，不落 `.data/matrix` dense members 文件。
-这只用于模型候选池管理；ST、停牌、新股等每日样本过滤仍应由因子自己的依赖和 mask 处理。
+`FactorRunner.run(..., universe=...)` 会把 universe 解析为运行时 `date × symbol`
+PIT membership 面板。执行器允许 runner 先用区间内成员并集加载 matrix，但每个
+bar T 调 `calc()` 前会按 T 日 membership **物理裁剪 columns**，未来才上市或未来才
+进入指数池的 symbol 不会出现在历史窗口形状里。标准指数池优先走
+`gild_cn_eq_stock_universe_1d_{pool}_member` 单池 membership matrix，缺失时才回退
+gild 指数成分区间 view；`Universe.all_market()` 优先走
+`ricequant_cn_eq_stock_universe_1d_all_market_member`，缺失时用
+`ricequant_cn_cs_basicinfo_listed_date` 构造全 A 历史上市 mask。
+
+模型类因子若声明 `inject_universe=True`，`execute_factor` 会在
+`data[MODEL_UNIVERSE_FIELD]` 额外注入同一份运行时 membership 面板的窗口切片。
+该面板只作为运行时上下文传给因子，不作为 `Dependency` 暴露；ST、停牌、上市满
+N 日等每日样本过滤仍应由因子自己的依赖和 mask 处理。
 
 | 形态 | 示例 | 说明 |
 |---|---|---|
@@ -375,7 +384,7 @@ classes = load_factor_classes(path)
 - ✅ 逐日回放 + Universe 接 matrix + 注册器 + 官方 factor cache + meta.md 4 节
 - ✅ QUALITY_SCORE 复合因子入 standard + dependency_graph 三层接口
 - ✅ 严格逐 bar 物理切片 (前视攻击面零) + validators AST 检测 `.shift(<负数>)`
-- ⬜ 标准池成员 matrix 落地 (gild_cn_eq_index_static_member_weight_{hs300,csi500,csi1000}) + Universe 按日切片激活
+- ✅ 标准池成员 matrix 落地 (gild_cn_eq_stock_universe_1d_{csi_all,hs300,csi500,csi1000}_member + ricequant_cn_eq_stock_universe_1d_all_market_member) + Universe 按日切片激活
 - ⬜ standard cache 第三层全量刷新 (factor_standard pipeline 跑 standard 因子, 真实 score/IC/groups/coverage)
 - ⬜ research → standard promote 自动化 (factor-standard skill)
 - ⬜ 并行逐 bar (multiprocessing/ThreadPool) — 性能优化, 语义不变 / 攻击面不变, 按需启用
