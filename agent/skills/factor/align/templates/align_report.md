@@ -43,9 +43,9 @@
 
 #### §3.1.1 终态指标锚点对账 (自动)
 
-> 数据来源: `rounds/{round}/factors/{FACTOR_CODE}/factor_quick_check.json` + SPEC §4 预期区间 + SPEC §4.3 markdown 锚点表 (能映射到标准 metric 的部分). 由 `agent/skills/factor/align/scripts/spec_diff.py --round {round}` 自动生成, 可直接 cp 自 `rounds/{round}/ALIGN_DIFF_{FACTOR_CODE}.md`.
+> 数据来源: `rounds/{round}/factors/{FACTOR_CODE}/factor_quick_check.json` + `summary.parquet` / `ic_series.parquet` / `group_nav.parquet` + SPEC.8 预期区间与中间锚点. 由 `agent/skills/factor/align/scripts/spec_diff.py --round {round}` 自动生成, 可直接 cp 自 `rounds/{round}/ALIGN_DIFF_{FACTOR_CODE}.md`.
 
-| 锚点 | 原文/SPEC 区间 | 实际 (Phase A) | 偏差 | 判定 |
+| 锚点 | 原文/SPEC 区间 | 实际 (backtest) | 偏差 | 判定 |
 |---|---|---|---|---|
 | IC mean (20d) | [{lo}, {hi}] | {act} | {dev}% | ✅ within / ⬆️ above / ⬇️ below / ❌ flag |
 | ICIR (20d) | [{lo}, {hi}] | {act} | {dev}% | {verdict} |
@@ -56,7 +56,7 @@
 
 #### §3.1.2 中间产物锚点对账 (手工)
 
-> 数据来源: SPEC §4.3 markdown 表中无标准 metric 对应的锚点 (单期回归 β / R² / t 值 / 因子构造中间量). agent 从 factor.py 内部中间产物提取实际值.
+> 数据来源: SPEC.8 中无标准 metric 对应的锚点 (单期回归 β / R² / t 值 / 因子构造中间量). agent 从 factor.py 内部中间产物提取实际值.
 
 | 锚点 | 原文值 (来源页) | 实际值 (中间产物) | 偏差 | 判定 |
 |---|---|---|---|---|
@@ -65,6 +65,14 @@
 | ΔEPS 系数 t 值 | 4.32 (p16) | {act} | {dev}% | {verdict} |
 
 > ⚠️ unmatched 锚点 → agent 在 factor.py 暴露中间值后, 单跑验证脚本回填.
+
+#### §3.1.3 matrix_derived 因子锚点对账 (条件)
+
+> 数据来源: SPEC.6 因子集声明中 matrix_derived 子段的锚点/容忍度 + 对应 `factor_quick_check.json`.
+
+| factor_code | 锚点 | 原文/SPEC 值 | 实际值 | 容忍度 | 判定 |
+|---|---|---|---|---|---|
+| {FACTOR_CODE} | {anchor} | {expected} | {actual} | {tolerance} | ✅/⬆️/⬇️/❌/⚠️ |
 
 ### §3.2 数据合约复审
 
@@ -100,13 +108,13 @@
 
 ### §3.6 per-anchor 偏差审计意见
 
-> 对每个 §3.1 超界锚点 (above/below/flag), 综合 §3.2-3.5 给出 6 字段审计卡片. **§4.4 命中拟合行为时, 在写本节前回头下调对应锚点优先级到 [低/慎重]**.
+> 对每个 §3.1 超界锚点 (above/below/flag), 综合 §3.2-3.5 给出 6 字段审计卡片. **§4.5 命中拟合行为时, 在写本节前回头下调对应锚点优先级到 [低/慎重]**.
 
 #### 锚点 1: {锚点名}
 
 - **偏差**: {dev_str} (原文 [{lo}, {hi}] / 实际 {act})
 - **偏差幅度**: 小 (±10%) / 中 (±10-30%) / 大 (±30%+) / 方向相反
-- **归因标签**: `[DATA]` / `[EXPLICIT]` / `[IMPLICIT]` / `[CODE]` / `[UNKNOWN]`
+- **归因标签**: `[EXEC_LEAKAGE]` / `[DATA_CONSUME]` / `[FACTOR_SPEC]` / `[CALC_LOGIC]` / `[EXEC_CONSTRAINT]` / `[DATA]` / `[UNKNOWN]`
 - **归因证据**:
   - §3.2 数据合约: {data 口径差异}
   - §3.3 显性对比: {SPEC 不等价证据}
@@ -133,11 +141,13 @@
 
 | 归因 + 偏差 | 建议 | 优先级 |
 |---|---|---|
-| `[CODE]` + 原文有支撑 | 修代码 | [高] |
-| `[EXPLICIT]` / `[IMPLICIT]` + 原文有支撑 | 修 SPEC + 修代码 | [高] |
+| `[EXEC_LEAKAGE]` 任意偏差 | 修回测/推理时序, 重跑因子与全部图表 | [高] |
+| `[DATA_CONSUME]` / `[CALC_LOGIC]` + 原文有支撑 | 修代码 | [高] |
+| `[FACTOR_SPEC]` + 原文有支撑 | 先修 SPEC, 再修代码 | [高] |
+| `[EXEC_CONSTRAINT]` 小偏差 | 接受 (原文模糊) 或修 SPEC.7 后重跑 backtest | [低/中] |
 | `[DATA]` 系统性 (中/大偏差) | 评估数据源可替换性; 不可换 → 接受 | [中] |
 | `[UNKNOWN]` | 慎重优化 (有过拟合风险) | [低/慎重] |
-| §4.4 命中拟合 (回填) | 基于统计调参类**默认下调** | [低/慎重] |
+| §4.5 命中拟合 (回填) | 基于统计调参类**默认下调** | [低/慎重] |
 
 ---
 
@@ -154,7 +164,7 @@
 | TTM 算法 | {family_value} | {factor_value} | 是/否 | ✅/⚠️/❌ |
 | 行业映射 | {family_value} | {factor_value} | 是/否 | ✅/⚠️/❌ |
 
-### §4.2 SPEC-报告参数对齐
+### §4.2 SPEC-报告因子参数对齐
 
 | 参数 | SPEC 值 | 原文值 | 原文位置 | 状态 | 备注 |
 |------|---------|--------|---------|------|------|
@@ -162,7 +172,42 @@
 
 **对齐结论**: X/Y 项完全一致, Z 项存在偏差.
 
-### §4.3 实现细节对比
+### §4.3 Backtest 参数与原文/产物对齐
+
+> 三方对齐: 原文/依赖报告 ↔ SPEC.7 ↔ `score_params.json` / `params.json`. `horizons` 等旧口径统一映射为 `rebalance_period`.
+
+#### A. score 参数 (`FactorRunner.run_many`)
+
+| 参数 | 原文口径 | SPEC.7 值 | 实际产物值 (`score_params.json`) | 来源标注 | 判定 | 处理 |
+|---|---|---|---|---|---|---|
+| start | {paper} | {spec} | {actual} | 📖/[假设]/CLI | ✅/⚠️/❌/❓ | 接受/修 SPEC.7/重跑 |
+| end | {paper} | {spec} | {actual} | {source} | {verdict} | {action} |
+| universe / ids | {paper} | {spec} | {actual} | {source} | {verdict} | {action} |
+| close_field / adj_factor_field | {paper} | {spec} | {actual} | {source} | {verdict} | {action} |
+
+#### B. Backtest 参数 (`FactorScoreBacktestParams`)
+
+| 参数 | 原文口径 | SPEC.7 值 | 实际产物值 (`params.json`) | 来源标注 | 判定 | 处理 |
+|---|---|---|---|---|---|---|
+| rebalance_period | {paper_holding_period} | {spec} | {actual} | 📖/[假设]/CLI | ✅/⚠️/❌/❓ | 接受/修 SPEC.7/重跑 |
+| entry_lag | {paper_execution_lag} | {spec} | {actual} | {source} | {verdict} | {action} |
+| n_groups / direction | {paper_grouping} | {spec} | {actual} | {source} | {verdict} | {action} |
+| benchmark / benchmark_field | {paper_benchmark} | {spec} | {actual} | {source} | {verdict} | {action} |
+| universe preprocess | {paper_filters} | {spec} | {actual} | {source} | {verdict} | {action} |
+| winsorize_sigma / standardize / neutralize_industry | {paper_preprocess} | {spec} | {actual} | {source} | {verdict} | {action} |
+
+#### C. 参数一致性结论
+
+| 项 | 数量 |
+|---|---|
+| ✅ 原文/SPEC/产物一致 | {n_pass} |
+| ⚠️ 原文模糊但 SPEC 已标假设 | {n_warn} |
+| ❌ SPEC.7 与原文冲突 | {n_spec_fail} |
+| ❌ 产物与 SPEC.7 冲突 | {n_artifact_fail} |
+
+**处理结论**: {无需重跑 / 需修 SPEC.7 / 需回 backtest 重跑 / 需用户确认}.
+
+### §4.4 实现细节对比
 
 | 维度 | 原文描述 | SPEC 覆盖情况 | 遗漏影响 |
 |------|---------|-------------|---------|
@@ -172,10 +217,11 @@
 | 调仓与执行 | {description} | {coverage} | {impact} |
 | 资金管理 | {description} | {coverage} | {impact} |
 | 评价方式 | {description} | {coverage} | {impact} |
+| 数据过滤 mask | {description} | SPEC.5 / SPEC.7 / factor.py 已覆盖或遗漏 | {impact} |
 
 **补充建议**: {建议补充到 SPEC 的条目}
 
-### §4.4 参数拟合行为审计
+### §4.5 参数拟合行为审计
 
 > spec-only 与 full 模式都必做. 脚本候选来自 `check_fitting_behavior.py`.
 
@@ -207,6 +253,14 @@
 
 **回填 §3.6**: {若命中拟合, 下调相应锚点优先级到 [低/慎重], 列出受影响锚点}
 
+### §4.6 依赖报告链审计
+
+| 参数/口径 | SPEC 标注 | 依赖报告证据 | 判定 | 修复建议 |
+|---|---|---|---|---|
+| {param_or_backtest_setting} | [假设]/[借鉴]/📖 | {doc p/table} | ✅/⚠️/❌ | 补页码/补依赖报告/保留假设 |
+
+**漏报清单**: {N} 项已修正, {M} 项需补全.
+
 ---
 
 ## §5 引擎合规 (full 必跑)
@@ -219,11 +273,12 @@
 | 自定义引擎旁路 | 是/否 | {file:line} | {action} |
 | qlib import 残留 | 是/否 | {file:line} | {action} |
 
-**Parity Check** (可选): RQAlphaPlusRunner 重跑 NAV vs round 内 `_nav.parquet`.
+**Parity Check** (可选): 用 `run_score_backtest` 在临时目录按 `params.json` 重跑标准 DataFrame 产物, 与 round 内产物做摘要级对比.
 
 | 度量 | 偏差 | 判定 |
 |---|---|---|
-| 终端净值 | {bps} bp | PASS (≤1bp) / WARN (1-100bp) / FAIL (>100bp) |
+| summary 指标 | {bps_or_pct} | PASS (≤1bp) / WARN (1-100bp) / FAIL (>100bp) |
+| IC mean | {diff} | {verdict} |
 | 最大日度差 | {bps} bp | {verdict} |
 
 ---
@@ -250,7 +305,7 @@
 
 ## §7 综合结论
 
-{整体对齐程度评估: 锚点 within 率 / 参数对齐率 / 细节覆盖率 / 数据合约一致性 / 隐含假设合理性 / 代码偏差数量 / 拟合行为风险}
+{整体对齐程度评估: 锚点 within 率 / 因子参数对齐率 / Backtest 参数对齐率 / 产物参数一致性 / 细节覆盖率 / 数据合约一致性 / 隐含假设合理性 / 代码偏差数量 / 拟合行为风险}
 
 ---
 
@@ -260,7 +315,7 @@
 |---|---|---|
 | `/auto-factor-replicate:standard` | §3.1 锚点 within ≥ 80% + 偏差 < 5% + 无重大 SPEC 修订 | 因子达标进入标准化 |
 | `/auto-factor-replicate:experience` | §3-§6 命中可复用经验/陷阱 | 落 `.data/experience/` 教训库 |
-| `/auto-factor-replicate:ops` | §4.1 / §4.3 暴露算子缺失或语义偏差 | 增量更新 `quant_core/factor/ops/operators/*.md` |
+| `/auto-factor-replicate:backtest` | §4.3 发现产物参数与 SPEC.7 不一致, 或 SPEC.7 修正后需重跑 | 不改 factor.py, 仅重算 score/backtest |
 | `/auto-factor-replicate:construct` | §3.1 锚点 below/flag + §3.6 [高] 优先级建议 | 回 construct 修代码/修 SPEC, 创建 r{N+1} |
 
 多路可并行. **禁止**为凑指标在 align 后跑无 SPEC 授权的参数微调.
