@@ -2,34 +2,208 @@
 
 `FactorRunner` is responsible for producing normalized factor scores.  This
 module consumes those scores plus price/tradeability inputs to compute IC,
-grouping, coverage, and staggered low-frequency return series.
+grouping, coverage, staggered returns, and standard backtest DataFrame outputs.
 """
 
 from __future__ import annotations
 
+import json
+import math
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
+from pathlib import Path
 from typing import Any, Iterable
 
+import numpy as np
 import pandas as pd
 
-from quant_core.factor.forward_returns import (
-    compute_forward_returns,
-    compute_single_period_return,
-)
-from quant_core.factor.staggered_backtest import (
-    StaggeredBacktestResult,
-    build_staggered_backtest,
-    coverage_frame,
-    rank_ic_series,
-)
 from quant_core.scorer import grouping_test, ic_score
+
+
+DEFAULT_BENCHMARK_NAME = "偏股混合基金指数"
+DEFAULT_RQ_CLOSE_FIELD = "ricequant_cn_eq_stock_quote_1d_close"
+DEFAULT_RQ_ADJ_FACTOR_FIELD = "ricequant_cn_eq_stock_quote_1d_adj_factor"
+DEFAULT_RQ_LISTED_DATE_FIELD = "ricequant_cn_cs_basicinfo_listed_date"
+DEFAULT_RQ_ST_FIELD = "ricequant_cn_cs_st"
+DEFAULT_RQ_SUSPENDED_FIELD = "ricequant_cn_eq_stock_quote_1d_suspended"
+DEFAULT_RQ_TRADEABLE_FIELD = "ricequant_cn_eq_stock_universe_1d_all_market_member"
+
+INDUSTRY_SCHEME_FIELD_ALIASES = {
+    "sw": "gild_cn_eq_stock_industry_sw1_firstindustrycode",
+    "sw1": "gild_cn_eq_stock_industry_sw1_firstindustrycode",
+    "sws": "gild_cn_eq_stock_industry_sw1_firstindustrycode",
+    "shenwan": "gild_cn_eq_stock_industry_sw1_firstindustrycode",
+    "申万": "gild_cn_eq_stock_industry_sw1_firstindustrycode",
+    "citic": "gild_cn_eq_stock_industry_zx1_firstindustrycode",
+    "zx": "gild_cn_eq_stock_industry_zx1_firstindustrycode",
+    "zx1": "gild_cn_eq_stock_industry_zx1_firstindustrycode",
+    "中信": "gild_cn_eq_stock_industry_zx1_firstindustrycode",
+    "csrc": "ricequant_cn_eq_stock_industry_csrc_firstindustrycode",
+    "证监会": "ricequant_cn_eq_stock_industry_csrc_firstindustrycode",
+    "gics": "ricequant_cn_eq_stock_industry_gics_firstindustrycode",
+}
+
+
+def _param(default: Any, help_text: str) -> Any:
+    return field(default=default, metadata={"help": help_text})
+
+
+@dataclass(frozen=True)
+class FactorScoreBacktestParams:
+    """Standard score-backtest contract.
+
+    The score calculation step remains owned by ``FactorRunner``.  This object
+    describes only the evaluation layer: target pool, rebalance cadence, return
+    horizon, ranking direction, and cross-sectional preprocessing.
+    """
+
+    rebalance_period: int | None = _param(None, "因子调仓周期/收益评价窗口，单位为交易日；例如 20 表示用 T 日 score 评价 T+entry_lag 起未来 20 个交易日收益。")
+    benchmark: str = _param(DEFAULT_BENCHMARK_NAME, "基准名称或基准矩阵列名；默认接受“偏股混合基金指数”，缺少基准数据时会退化为等权基准并写入 warnings。")
+    benchmark_field: str | None = _param(None, "基准收盘价 matrix 名；用于从 MatrixAdapter 自动加载指数/基金指数收盘价。")
+    n_groups: int = _param(10, "分组数量；10 表示十分组，最高/最低组由 direction 决定。")
+    universe: str | None = _param(None, "测试股票池；先按此池裁剪 score，再在池内做极值、中性化和标准化。")
+    start: str | None = _param(None, "回测起始日期，YYYY-MM-DD；为空则使用 score 起点。")
+    end: str | None = _param(None, "回测结束日期，YYYY-MM-DD；为空则使用 score 终点。")
+    entry_lag: int = _param(1, "建仓延迟，单位为交易日；1 表示 T 日信号在下一个交易日建仓。")
+    fuzzy_rebalance_start: bool = _param(True, "是否模糊调仓起点；True 会按调仓周期拆分不同起点并合并，False 只使用第一个起点。")
+    direction: str = _param("high", "因子排序方向；high 表示高分为多头，low/ascending 表示低分为多头。")
+    winsorize_sigma: float | None = _param(3.0, "截面极值处理 sigma；None 表示不做极值处理。")
+    standardize: str = _param("rank_pct", "截面标准化方法：rank_pct、zscore、minmax、none。")
+    neutralize_industry: bool = _param(False, "是否做行业中性化；为 True 时会按 industry_field 或 industry_scheme 加载行业分类。")
+    industry_scheme: str | None = _param(None, "行业分类体系别名，如 sw/sws/申万、citic/zx/中信、csrc/证监会、gics；industry_field 优先级更高。")
+    industry_field: str | None = _param(None, "行业分类 matrix 名；显式提供时覆盖 industry_scheme 的默认映射。")
+    min_listing_days: int | None = _param(None, "IPO 剔除阈值，单位为自然日；例如 60 表示上市未满 60 天的股票不参与回测。")
+    exclude_st: bool = _param(False, "是否剔除 ST 股票；默认读取米筐 ST matrix。")
+    exclude_suspended: bool = _param(False, "是否剔除停牌股票；默认读取米筐 suspended matrix。")
+    exclude_untradeable: bool = _param(True, "是否剔除不可交易股票；有 tradeable/universe matrix 时生效。")
+    close_field: str | None = _param(DEFAULT_RQ_CLOSE_FIELD, "股票收盘价 matrix 名；默认使用米筐日频 close。")
+    adj_factor_field: str | None = _param(DEFAULT_RQ_ADJ_FACTOR_FIELD, "复权因子 matrix 名；默认使用米筐日频 adj_factor，设为 None 表示不复权。")
+    tradeable_field: str | None = _param(DEFAULT_RQ_TRADEABLE_FIELD, "可交易/全市场成员 matrix 名；tradeable 未传入且需要 mask 时使用。")
+    st_field: str | None = _param(DEFAULT_RQ_ST_FIELD, "ST 状态 matrix 名；exclude_st=True 且 st 未传入时使用。")
+    suspended_field: str | None = _param(DEFAULT_RQ_SUSPENDED_FIELD, "停牌状态 matrix 名；exclude_suspended=True 且 suspended 未传入时使用。")
+    listed_date_field: str | None = _param(DEFAULT_RQ_LISTED_DATE_FIELD, "上市日期 matrix 名；min_listing_days 非空且 listed_days 未传入时用它计算上市天数。")
+    autocorr_lags: tuple[int, ...] = _param((1, 5, 20), "因子自相关统计的滞后期，单位为 score 行频。")
+    require_universe_preprocess: bool = _param(True, "设置 universe 时是否强制要求极值处理和标准化参数显式有效。")
+
+    def normalized_horizons(self) -> tuple[int, ...]:
+        if self.rebalance_period is None:
+            raise ValueError("rebalance_period must be explicit")
+        period = int(self.rebalance_period)
+        if period <= 0:
+            raise ValueError("rebalance_period must be positive")
+        return (period,)
+
+    def main_horizon(self) -> int:
+        return self.normalized_horizons()[0]
+
+    def validate(self) -> None:
+        self.normalized_horizons()
+        if int(self.n_groups) <= 1:
+            raise ValueError("n_groups must be > 1")
+        if int(self.entry_lag) < 0:
+            raise ValueError("entry_lag cannot be negative")
+        if self.standardize not in {"rank_pct", "zscore", "minmax", "none", ""}:
+            raise ValueError("standardize must be one of rank_pct/zscore/minmax/none")
+        if self.universe and self.require_universe_preprocess:
+            if self.winsorize_sigma is None:
+                raise ValueError("universe backtest requires explicit winsorize_sigma or require_universe_preprocess=False")
+            if not self.standardize:
+                raise ValueError("universe backtest requires explicit standardize method")
+        if self.neutralize_industry and not (self.industry_field or self.industry_scheme):
+            raise ValueError("neutralize_industry=True requires industry_field or industry_scheme")
+
+    @classmethod
+    def param_help(cls) -> dict[str, str]:
+        """Return user-facing help text for each parameter."""
+        return {item.name: str(item.metadata.get("help", "")) for item in fields(cls)}
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "rebalance_period": int(self.main_horizon()),
+            "benchmark": self.benchmark,
+            "benchmark_field": self.benchmark_field,
+            "n_groups": int(self.n_groups),
+            "universe": self.universe,
+            "start": self.start,
+            "end": self.end,
+            "entry_lag": int(self.entry_lag),
+            "fuzzy_rebalance_start": bool(self.fuzzy_rebalance_start),
+            "direction": self.direction,
+            "winsorize_sigma": self.winsorize_sigma,
+            "standardize": self.standardize or "none",
+            "neutralize_industry": bool(self.neutralize_industry),
+            "industry_scheme": self.industry_scheme,
+            "industry_field": self.industry_field,
+            "min_listing_days": self.min_listing_days,
+            "exclude_st": bool(self.exclude_st),
+            "exclude_suspended": bool(self.exclude_suspended),
+            "exclude_untradeable": bool(self.exclude_untradeable),
+            "close_field": self.close_field,
+            "adj_factor_field": self.adj_factor_field,
+            "tradeable_field": self.tradeable_field,
+            "st_field": self.st_field,
+            "suspended_field": self.suspended_field,
+            "listed_date_field": self.listed_date_field,
+            "autocorr_lags": list(self.autocorr_lags),
+            "require_universe_preprocess": bool(self.require_universe_preprocess),
+        }
+
+
+@dataclass
+class FactorScoreBacktestOutput:
+    """Standard dataframe outputs persisted by ``run_score_backtest``."""
+
+    summary: pd.DataFrame
+    summary_by_year: pd.DataFrame
+    group_nav: pd.DataFrame
+    long_nav: pd.DataFrame
+    long_short_returns: pd.DataFrame
+    start_offset_long_nav: pd.DataFrame
+    ic_series: pd.DataFrame
+    cumulative_ic: pd.DataFrame
+    coverage: pd.DataFrame
+    drawdown: pd.DataFrame
+    barra_correlation: pd.DataFrame
+    autocorrelation: pd.DataFrame
+    group_summary: pd.DataFrame
+    params: FactorScoreBacktestParams
+    paths: dict[str, str] = field(default_factory=dict)
+    warnings: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class StaggeredBacktestResult:
+    returns: pd.DataFrame
+    group_returns: pd.DataFrame
+    coverage: pd.DataFrame
+    warnings: list[str] = field(default_factory=list)
+
+
+def compute_forward_returns(
+    close: pd.DataFrame,
+    horizons: Iterable[int],
+    *,
+    entry_lag: int = 1,
+) -> dict[int, pd.DataFrame]:
+    """Compute forward buy-and-hold returns from a close matrix."""
+
+    lag = max(int(entry_lag), 0)
+    return {
+        int(h): close.shift(-(lag + int(h))).divide(close.shift(-lag)) - 1.0
+        for h in horizons
+    }
+
+
+def compute_single_period_return(close: pd.DataFrame) -> pd.DataFrame:
+    """Single-period return matrix used by legacy IC/grouping scorers."""
+
+    return close.pct_change(fill_method=None)
 
 
 @dataclass
 class FactorBacktestResult:
-    """Analysis result built from an already computed factor score frame."""
+    """Legacy analysis result built from an already computed factor score frame."""
 
     factor_values: pd.DataFrame
     forward_returns: dict[int, pd.DataFrame]
@@ -69,7 +243,12 @@ def analyze_factor_scores(
     close_field: str = "",
     adj_factor_field: str | None = None,
 ) -> FactorBacktestResult:
-    """Compute standard IC/grouping analysis from an existing score frame."""
+    """Legacy IC/grouping analysis from an existing score frame.
+
+    New score-based evaluation should use ``run_score_backtest``. This helper
+    remains for the historical Phase A artifacts that still persist
+    ``forward_returns_*``, ``ic_*`` and ``groups_*`` files.
+    """
 
     if factor_values is None or factor_values.empty:
         raise ValueError("factor_values is empty")
@@ -139,6 +318,244 @@ def analyze_factor_scores(
     )
 
 
+def run_score_backtest(
+    score_path: str | Path | pd.DataFrame,
+    output_dir: str | Path,
+    params: FactorScoreBacktestParams | dict[str, Any],
+    *,
+    close: pd.DataFrame | None = None,
+    benchmark_close: pd.Series | pd.DataFrame | None = None,
+    target_universe: pd.DataFrame | None = None,
+    tradeable: pd.DataFrame | None = None,
+    st: pd.DataFrame | None = None,
+    suspended: pd.DataFrame | None = None,
+    listed_days: pd.DataFrame | None = None,
+    industry: pd.DataFrame | None = None,
+    barra_factors: dict[str, pd.DataFrame] | None = None,
+    data_loader: Any | None = None,
+    write_legacy: bool = False,
+    write_charts: bool = True,
+) -> FactorScoreBacktestOutput:
+    """Run the standardized score-based factor backtest and persist dataframes.
+
+    Args:
+        score_path: Parquet score file or an in-memory score DataFrame.
+        output_dir: Directory receiving all standard outputs.
+        params: Standard evaluation parameters.  A plain dict is accepted for
+            CLI bridges and converted to ``FactorScoreBacktestParams``.
+        close: Adjusted close panel. If absent, ``params.close_field`` is used.
+        write_charts: Whether to render standard ``charts/*.png`` outputs from
+            the persisted DataFrame outputs.
+    """
+
+    params = _coerce_score_backtest_params(params)
+    params.validate()
+
+    out_dir = Path(output_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    score = _normalize_frame(_load_frame(score_path), "score")
+    warnings: list[str] = []
+    close = _load_close_frame(params, score, close=close, data_loader=data_loader)
+    benchmark_close = _normalize_benchmark_frame(
+        params,
+        benchmark_close,
+        score=score,
+        data_loader=data_loader,
+    )
+
+    score, close = _slice_window(score, close, params.start, params.end)
+    if score.empty:
+        raise ValueError("score is empty after start/end filtering")
+    if close.empty:
+        raise ValueError("close is empty after start/end filtering")
+    common_cols = sorted(set(score.columns) & set(close.columns))
+    if not common_cols:
+        raise ValueError("score and close have no common symbols")
+    score = score.loc[:, common_cols]
+    close = close.loc[:, common_cols]
+
+    target_universe = _normalize_optional_frame(target_universe, "target_universe")
+    if tradeable is None and params.exclude_untradeable and params.tradeable_field:
+        tradeable = _load_matrix_field(
+            params.tradeable_field,
+            score,
+            params,
+            data_loader=data_loader,
+            name="tradeable",
+            columns=score.columns,
+        )
+    tradeable = _normalize_optional_frame(tradeable, "tradeable")
+    if st is None and params.exclude_st and params.st_field:
+        st = _load_matrix_field(
+            params.st_field,
+            score,
+            params,
+            data_loader=data_loader,
+            name="st",
+            columns=score.columns,
+        )
+    st = _normalize_optional_frame(st, "st")
+    if suspended is None and params.exclude_suspended and params.suspended_field:
+        suspended = _load_matrix_field(
+            params.suspended_field,
+            score,
+            params,
+            data_loader=data_loader,
+            name="suspended",
+            columns=score.columns,
+        )
+    suspended = _normalize_optional_frame(suspended, "suspended")
+    if listed_days is None and params.min_listing_days is not None and params.listed_date_field:
+        listed_date = _load_matrix_field(
+            params.listed_date_field,
+            score,
+            params,
+            data_loader=data_loader,
+            name="listed_date",
+            columns=score.columns,
+        )
+        listed_days = _listed_days_from_dates(listed_date, close.index, score.columns)
+    listed_days = _normalize_optional_frame(listed_days, "listed_days")
+    if industry is None and params.neutralize_industry:
+        industry_field = _resolve_industry_field(params)
+        if industry_field:
+            industry = _load_matrix_field(
+                industry_field,
+                score,
+                params,
+                data_loader=data_loader,
+                name="industry",
+                columns=score.columns,
+                before_days=370,
+            )
+    industry = _normalize_optional_frame(industry, "industry")
+    barra_factors = {
+        name: _normalize_frame(frame, name)
+        for name, frame in (barra_factors or {}).items()
+        if frame is not None
+    }
+
+    if benchmark_close is None and str(params.benchmark or "").lower() not in {"", "equal_weight", "ew"}:
+        warnings.append(
+            f"benchmark {params.benchmark!r} has no benchmark_close/path/field; fallback to universe equal-weight benchmark"
+        )
+    eligibility = _build_eligibility_mask(
+        score,
+        close,
+        params=params,
+        target_universe=target_universe,
+        tradeable=tradeable,
+        st=st,
+        suspended=suspended,
+        listed_days=listed_days,
+    )
+    processed_score = _preprocess_scores(
+        score.where(eligibility.reindex(index=score.index, columns=score.columns).fillna(False)),
+        params=params,
+        industry=industry,
+        warnings=warnings,
+    )
+
+    main_h = params.main_horizon()
+    horizon_t = params.normalized_horizons()
+    tradeable_for_eval = eligibility.reindex(index=close.index, columns=close.columns).fillna(False)
+    coverage = coverage_frame(
+        processed_score,
+        tradeable_for_eval,
+        target_universe=target_universe,
+    )
+
+    combined = _build_daily_staggered_nav(
+        processed_score,
+        close,
+        params=params,
+        tradeable=tradeable_for_eval,
+        target_universe=target_universe,
+        benchmark_close=benchmark_close,
+    )
+    warnings.extend(combined["warnings"])
+
+    ic_series = _compute_ic_frame(
+        processed_score,
+        close,
+        horizons=horizon_t,
+        entry_lag=params.entry_lag,
+        tradeable=tradeable_for_eval,
+        target_universe=target_universe,
+    )
+    cumulative_ic = ic_series.cumsum()
+    cumulative_ic.columns = [c.replace("ic_", "cumulative_ic_") for c in cumulative_ic.columns]
+
+    long_nav = combined["long_nav"]
+    drawdown = _drawdown_frame(long_nav)
+    long_short_returns = combined["long_short_returns"]
+    group_nav = combined["group_nav"]
+    group_summary = _group_summary_frame(group_nav)
+    start_offset_long_nav = combined["start_offset_long_nav"]
+    barra_corr = _barra_correlation(processed_score, barra_factors)
+    autocorr = _autocorrelation(processed_score, params.autocorr_lags)
+
+    summary = _summary_frame(
+        long_nav,
+        long_short_returns,
+        ic_series,
+        coverage,
+        horizon=main_h,
+    )
+    summary_by_year = _summary_by_year_frame(
+        long_nav,
+        ic_series,
+        coverage,
+        horizon=main_h,
+    )
+
+    output = FactorScoreBacktestOutput(
+        summary=summary,
+        summary_by_year=summary_by_year,
+        group_nav=group_nav,
+        long_nav=long_nav,
+        long_short_returns=long_short_returns,
+        start_offset_long_nav=start_offset_long_nav,
+        ic_series=ic_series,
+        cumulative_ic=cumulative_ic,
+        coverage=coverage,
+        drawdown=drawdown,
+        barra_correlation=barra_corr,
+        autocorrelation=autocorr,
+        group_summary=group_summary,
+        params=params,
+        warnings=warnings,
+    )
+    _write_standard_outputs(output, out_dir)
+    if write_charts:
+        try:
+            from quant_core.factor.charts import render_score_backtest_charts
+
+            chart_paths = render_score_backtest_charts(out_dir)
+            output.paths.update({f"charts/{key}.png": str(path) for key, path in chart_paths.items()})
+        except Exception as exc:  # noqa: BLE001
+            output.warnings.append(f"chart rendering failed: {type(exc).__name__}: {exc}")
+            (out_dir / "warnings.json").write_text(
+                json.dumps(output.warnings, ensure_ascii=False, indent=2, default=str),
+                encoding="utf-8",
+            )
+
+    if write_legacy:
+        legacy_result = analyze_factor_scores(
+            processed_score,
+            close,
+            horizons=horizon_t,
+            n_groups=params.n_groups,
+            entry_lag=params.entry_lag,
+            target_universe=target_universe,
+            close_field=params.close_field or "",
+            adj_factor_field=params.adj_factor_field,
+        )
+        _write_legacy_outputs(legacy_result, out_dir, params=params)
+    return output
+
+
 def coverage_series_from_scores(
     factor_values: pd.DataFrame,
     close: pd.DataFrame | None = None,
@@ -174,6 +591,1122 @@ def coverage_series_from_scores(
     return coverage.round(4)
 
 
+def _load_frame(value: str | Path | pd.DataFrame) -> pd.DataFrame:
+    if isinstance(value, pd.DataFrame):
+        return value.copy()
+    path = Path(value)
+    if path.suffix.lower() in {".csv", ".txt"}:
+        return pd.read_csv(path, index_col=0)
+    return pd.read_parquet(path)
+
+
+def _normalize_frame(frame: pd.DataFrame, name: str = "frame") -> pd.DataFrame:
+    if frame is None:
+        raise ValueError(f"{name} is required")
+    out = frame.copy()
+    if isinstance(out.index, pd.MultiIndex) and out.index.nlevels == 2:
+        level_names = list(out.index.names)
+        drop_level = "ann_date" if "ann_date" in level_names else 0
+        out = out.reset_index(level=drop_level, drop=True)
+        out = out[~out.index.duplicated(keep="last")]
+    out.index = pd.to_datetime(out.index)
+    out = out.sort_index()
+    out.columns = pd.Index([str(c) for c in out.columns])
+    return out.sort_index(axis=1)
+
+
+def _normalize_optional_frame(frame: pd.DataFrame | None, name: str) -> pd.DataFrame | None:
+    if frame is None:
+        return None
+    return _normalize_frame(frame, name)
+
+
+def _coerce_score_backtest_params(params: FactorScoreBacktestParams | dict[str, Any]) -> FactorScoreBacktestParams:
+    if isinstance(params, FactorScoreBacktestParams):
+        return params
+    raw = dict(params)
+    legacy_horizons = raw.pop("horizons", None)
+    raw.pop("close_path", None)
+    raw.pop("benchmark_path", None)
+    if raw.get("rebalance_period") in (None, "") and legacy_horizons:
+        if isinstance(legacy_horizons, str):
+            values = [int(x) for x in legacy_horizons.replace("，", ",").split(",") if x.strip()]
+        else:
+            values = [int(x) for x in legacy_horizons]
+        if values:
+            raw["rebalance_period"] = values[0]
+    return FactorScoreBacktestParams(**raw)
+
+
+def _resolve_industry_field(params: FactorScoreBacktestParams) -> str | None:
+    if params.industry_field:
+        return params.industry_field
+    scheme = str(params.industry_scheme or "").strip()
+    if not scheme:
+        return None
+    return INDUSTRY_SCHEME_FIELD_ALIASES.get(scheme.lower(), scheme)
+
+
+def _load_matrix_field(
+    field_name: str,
+    score: pd.DataFrame,
+    params: FactorScoreBacktestParams,
+    *,
+    data_loader: Any | None,
+    name: str,
+    columns: Iterable[str] | pd.Index | None = None,
+    before_days: int = 10,
+    after_days: int | None = None,
+) -> pd.DataFrame:
+    if data_loader is not None:
+        return _normalize_frame(data_loader(field_name), name)
+
+    from quant_core.data.adapter.matrix_query import MatrixAdapter
+
+    adapter = MatrixAdapter()
+    if after_days is None:
+        after_days = max(30, params.main_horizon() * 3 + params.entry_lag + 10)
+    kwargs: dict[str, Any] = {
+        "start": _date_for_loader(score.index.min(), before_days=before_days),
+        "end": _date_for_loader(score.index.max(), after_days=after_days),
+        "warn_stale": False,
+    }
+    if columns is not None:
+        kwargs["columns"] = list(columns)
+    try:
+        loaded = adapter.get_matrix(field_name, **kwargs)
+    except FileNotFoundError as exc:
+        raise FileNotFoundError(_missing_matrix_hint(field_name, name)) from exc
+    return _normalize_frame(loaded, name)
+
+
+def _missing_matrix_hint(field_name: str, usage: str) -> str:
+    if field_name.startswith("ricequant_"):
+        source_hint = "请先走 /auto-data:ricequant 拉 raw, 再走 /auto-data:matrix-build 转 matrix"
+    elif field_name.startswith("gild_"):
+        source_hint = "请先走 /auto-data:gild 准备 raw/成分, 再走 /auto-data:matrix-build 转 matrix"
+    else:
+        source_hint = "请先走对应数据源 skill 准备 raw, 再走 /auto-data:matrix-build 转 matrix"
+    return (
+        f"score backtest 需要的 matrix {field_name!r} ({usage}) 不存在。"
+        f"{source_hint}; quant_core 不直接拉 raw 或写 matrix。"
+    )
+
+
+def _normalize_benchmark_frame(
+    params: FactorScoreBacktestParams,
+    benchmark_close: pd.Series | pd.DataFrame | None,
+    *,
+    score: pd.DataFrame,
+    data_loader: Any | None,
+) -> pd.Series | None:
+    if benchmark_close is None:
+        if params.benchmark_field:
+            raw = _load_matrix_field(
+                params.benchmark_field,
+                score,
+                params,
+                data_loader=data_loader,
+                name="benchmark_close",
+                columns=None,
+            )
+        else:
+            return None
+    elif isinstance(benchmark_close, pd.Series):
+        series = benchmark_close.copy()
+        series.index = pd.to_datetime(series.index)
+        return series.sort_index().astype(float)
+    else:
+        raw = benchmark_close
+    frame = _normalize_frame(raw, "benchmark_close")
+    if frame.empty:
+        return None
+    if params.benchmark and params.benchmark in frame.columns:
+        return frame[params.benchmark].astype(float)
+    return frame.iloc[:, 0].astype(float)
+
+
+def _listed_days_from_dates(
+    listed_date: pd.DataFrame,
+    index: pd.Index,
+    columns: pd.Index,
+) -> pd.DataFrame:
+    aligned = listed_date.reindex(index=index, columns=columns).ffill()
+    out = pd.DataFrame(np.nan, index=index, columns=columns, dtype=float)
+    for dt in out.index:
+        dates = pd.to_datetime(aligned.loc[dt], errors="coerce")
+        out.loc[dt] = (pd.Timestamp(dt) - dates).dt.days.astype(float)
+    return out
+
+
+def _load_close_frame(
+    params: FactorScoreBacktestParams,
+    score: pd.DataFrame,
+    *,
+    close: pd.DataFrame | None,
+    data_loader: Any | None,
+) -> pd.DataFrame:
+    if close is not None:
+        return _normalize_frame(close, "close")
+    if not params.close_field:
+        raise ValueError("close is required unless close_field is provided")
+    if data_loader is not None:
+        close_df = data_loader(params.close_field)
+    else:
+        from quant_core.data.adapter.matrix_query import MatrixAdapter
+
+        adapter = MatrixAdapter()
+        start = _date_for_loader(score.index.min(), before_days=10)
+        end = _date_for_loader(
+            score.index.max(),
+            after_days=max(30, params.main_horizon() * 3 + params.entry_lag + 10),
+        )
+        close_df = adapter.get_matrix(
+            params.close_field,
+            start=start,
+            end=end,
+            columns=list(score.columns),
+            warn_stale=False,
+        )
+    close_df = _normalize_frame(close_df, "close")
+    if params.adj_factor_field:
+        if data_loader is not None:
+            adj = data_loader(params.adj_factor_field)
+        else:
+            from quant_core.data.adapter.matrix_query import MatrixAdapter
+
+            adapter = MatrixAdapter()
+            adj = adapter.get_matrix(
+                params.adj_factor_field,
+                start=_date_for_loader(score.index.min(), before_days=10),
+                end=_date_for_loader(score.index.max(), after_days=max(30, params.main_horizon() * 3)),
+                columns=list(score.columns),
+                warn_stale=False,
+            )
+        adj = _normalize_frame(adj, "adj_factor")
+        adj = adj.reindex(index=close_df.index, columns=close_df.columns).ffill()
+        close_df = close_df.astype(float).multiply(adj.astype(float))
+    return close_df
+
+
+def _date_for_loader(value: Any, *, before_days: int = 0, after_days: int = 0) -> str:
+    ts = pd.Timestamp(value)
+    if before_days:
+        ts = ts - pd.Timedelta(days=int(before_days))
+    if after_days:
+        ts = ts + pd.Timedelta(days=int(after_days))
+    return ts.date().isoformat()
+
+
+def _slice_window(
+    score: pd.DataFrame,
+    close: pd.DataFrame,
+    start: str | None,
+    end: str | None,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    if start:
+        start_ts = pd.Timestamp(start)
+        score = score.loc[score.index >= start_ts]
+        close = close.loc[close.index >= start_ts]
+    if end:
+        end_ts = pd.Timestamp(end)
+        score = score.loc[score.index <= end_ts]
+        close = close.loc[close.index <= end_ts]
+    return score, close
+
+
+def _bool_frame(
+    frame: pd.DataFrame | None,
+    index: pd.Index,
+    columns: pd.Index,
+    *,
+    default: bool,
+) -> pd.DataFrame:
+    if frame is None:
+        return pd.DataFrame(default, index=index, columns=columns, dtype=bool)
+    aligned = frame.reindex(index=index, columns=columns)
+    values = np.where(aligned.notna().to_numpy(), aligned.to_numpy(), default)
+    return pd.DataFrame(values, index=index, columns=columns).astype(bool)
+
+
+def _numeric_frame(
+    frame: pd.DataFrame | None,
+    index: pd.Index,
+    columns: pd.Index,
+) -> pd.DataFrame | None:
+    if frame is None:
+        return None
+    return frame.reindex(index=index, columns=columns).astype(float)
+
+
+def _build_eligibility_mask(
+    score: pd.DataFrame,
+    close: pd.DataFrame,
+    *,
+    params: FactorScoreBacktestParams,
+    target_universe: pd.DataFrame | None,
+    tradeable: pd.DataFrame | None,
+    st: pd.DataFrame | None,
+    suspended: pd.DataFrame | None,
+    listed_days: pd.DataFrame | None,
+) -> pd.DataFrame:
+    index = close.index.union(score.index).sort_values()
+    columns = score.columns
+    mask = close.reindex(index=index, columns=columns).notna()
+    if target_universe is not None:
+        mask &= _bool_frame(target_universe, index, columns, default=False)
+    if params.exclude_untradeable and tradeable is not None:
+        mask &= _bool_frame(tradeable, index, columns, default=False)
+    if params.exclude_st and st is not None:
+        mask &= ~_bool_frame(st, index, columns, default=False)
+    if params.exclude_suspended and suspended is not None:
+        mask &= ~_bool_frame(suspended, index, columns, default=False)
+    listed = _numeric_frame(listed_days, index, columns)
+    if listed is not None and params.min_listing_days is not None:
+        mask &= listed >= float(params.min_listing_days)
+    return mask.astype(bool)
+
+
+def _mask_like(frame: pd.DataFrame | None, index: pd.Index, columns: pd.Index, default: bool) -> pd.DataFrame:
+    return _bool_frame(frame, index, columns, default=default)
+
+
+def coverage_frame(
+    score: pd.DataFrame,
+    tradeable: pd.DataFrame,
+    *,
+    target_universe: pd.DataFrame | None = None,
+) -> pd.DataFrame:
+    """Coverage over target universe plus optional full-market diagnostic."""
+
+    tradeable_on_score = _mask_like(tradeable, score.index, score.columns, default=False)
+    if target_universe is None:
+        target_mask = pd.DataFrame(True, index=score.index, columns=score.columns, dtype=bool)
+    else:
+        target_mask = _mask_like(target_universe, score.index, score.columns, default=False)
+
+    target_tradeable = tradeable_on_score & target_mask
+    market_denom = tradeable_on_score.sum(axis=1).replace(0, np.nan)
+    target_denom = target_tradeable.sum(axis=1).replace(0, np.nan)
+    market_numer = (score.notna() & tradeable_on_score).sum(axis=1)
+    target_numer = (score.notna() & target_tradeable).sum(axis=1)
+
+    data = {
+        "target_coverage": (target_numer / target_denom).fillna(0.0).clip(0, 1).astype("float64"),
+    }
+    if target_universe is not None:
+        data["market_coverage"] = (
+            (market_numer / market_denom).fillna(0.0).clip(0, 1).astype("float64")
+        )
+    return pd.DataFrame(data, index=score.index)
+
+
+def factor_signal_date_sequences(score_dates, trade_dates, horizon: int) -> list[pd.DatetimeIndex]:
+    """Split dense daily scores into horizon-spaced offset sequences."""
+
+    return _signal_date_sequences(score_dates, trade_dates, period=int(horizon), fuzzy=True)
+
+
+def average_nav_frames(frames: list[pd.DataFrame]) -> pd.DataFrame:
+    """Equal-weight NAV frames after forward-filling inactive sub-strategies."""
+
+    return _average_nav_frames(frames)
+
+
+def group_labels(row: pd.Series, groups: int) -> pd.Series:
+    """Group valid cross-section values into 0-based quantile labels."""
+
+    return _group_labels(row, int(groups))
+
+
+def build_staggered_backtest(
+    score: pd.DataFrame,
+    adj_close: pd.DataFrame,
+    *,
+    horizon: int,
+    groups: int,
+    tradeable: pd.DataFrame,
+    target_universe: pd.DataFrame | None = None,
+) -> StaggeredBacktestResult:
+    """Build N-offset daily NAVs for dense scores and N-day rebalance cadence."""
+
+    common_cols = sorted(set(score.columns) & set(adj_close.columns))
+    if not common_cols:
+        raise ValueError("score and adjusted close have no common symbols")
+    score = score.loc[:, common_cols].sort_index()
+    adj_close = adj_close.loc[:, common_cols].sort_index()
+    tradeable = _mask_like(tradeable, adj_close.index, pd.Index(common_cols), default=False)
+    target_mask = _mask_like(target_universe, adj_close.index, pd.Index(common_cols), default=True)
+
+    daily_returns = adj_close.pct_change(fill_method=None).replace([np.inf, -np.inf], np.nan)
+    trade_dates = pd.DatetimeIndex(adj_close.index)
+    score_dates = pd.DatetimeIndex(score.index[score.notna().any(axis=1)])
+    score_dates = score_dates[(score_dates >= trade_dates.min()) & (score_dates <= trade_dates.max())]
+
+    warnings: list[str] = []
+    signal_sequences = factor_signal_date_sequences(score_dates, trade_dates, horizon)
+    if len(signal_sequences) > 1:
+        warnings.append(
+            f"日频 score 按 {len(signal_sequences)} 个起点构建 {int(horizon)} 日调仓策略，并对净值等权平均"
+        )
+    if target_universe is not None:
+        warnings.append("覆盖率按目标 universe 计算；全市场可交易覆盖率仅作外推诊断")
+
+    def build_single_start(sequence: pd.DatetimeIndex) -> tuple[pd.DataFrame, pd.DataFrame] | None:
+        long_parts: list[pd.Series] = []
+        bench_parts: list[pd.Series] = []
+        bottom_parts: list[pd.Series] = []
+        group_parts: list[pd.DataFrame] = []
+
+        for i, factor_date in enumerate(sequence):
+            if factor_date not in score.index:
+                continue
+            row = score.loc[factor_date]
+            entry_pos = int(trade_dates.searchsorted(factor_date, side="right"))
+            if entry_pos + 1 >= len(trade_dates):
+                continue
+            entry_date = trade_dates[entry_pos]
+            if factor_date not in tradeable.index or entry_date not in tradeable.index:
+                continue
+            eligible = tradeable.loc[factor_date].reindex(row.index).fillna(False)
+            eligible &= tradeable.loc[entry_date].reindex(row.index).fillna(False)
+            eligible &= target_mask.loc[factor_date].reindex(row.index).fillna(False)
+            labels = group_labels(row.where(eligible), groups)
+            if labels.empty:
+                continue
+
+            next_entry_pos = len(trade_dates) - 1
+            if i + 1 < len(sequence):
+                next_entry_pos = int(trade_dates.searchsorted(sequence[i + 1], side="right"))
+            exit_pos = min(entry_pos + int(horizon), next_entry_pos)
+            if exit_pos <= entry_pos:
+                continue
+            period_index = trade_dates[entry_pos + 1 : exit_pos + 1]
+            if len(period_index) == 0:
+                continue
+
+            period_ret = daily_returns.loc[period_index, labels.index]
+            top_id = int(labels.max())
+            bottom_id = int(labels.min())
+            top_cols = labels.index[labels == top_id].tolist()
+            bottom_cols = labels.index[labels == bottom_id].tolist()
+            long_parts.append(period_ret[top_cols].mean(axis=1))
+            bench_parts.append(period_ret.mean(axis=1))
+            bottom_parts.append(period_ret[bottom_cols].mean(axis=1))
+
+            gdf = pd.DataFrame(index=period_index)
+            for g in range(groups):
+                cols = labels.index[labels == g].tolist()
+                gdf[g] = period_ret[cols].mean(axis=1) if cols else pd.NA
+            group_parts.append(gdf)
+
+        if not long_parts:
+            return None
+
+        def merge_series(parts: list[pd.Series]) -> pd.Series:
+            merged = pd.concat(parts).sort_index()
+            merged = merged[~merged.index.duplicated(keep="last")]
+            daily_index = trade_dates[(trade_dates >= merged.index.min()) & (trade_dates <= merged.index.max())]
+            return merged.reindex(daily_index).fillna(0.0)
+
+        long_ret = merge_series(long_parts)
+        bench_ret = merge_series(bench_parts)
+        bottom_ret = merge_series(bottom_parts)
+        group_ret = pd.concat(group_parts).sort_index()
+        group_ret = group_ret[~group_ret.index.duplicated(keep="last")]
+        group_ret = group_ret.reindex(long_ret.index).fillna(0.0)
+
+        returns = pd.DataFrame(
+            {
+                "long": long_ret,
+                "benchmark": bench_ret.reindex(long_ret.index).fillna(0.0),
+                "excess": (long_ret - bench_ret.reindex(long_ret.index)).fillna(0.0),
+                "long_short": (long_ret - bottom_ret.reindex(long_ret.index)).fillna(0.0),
+            }
+        )
+        return returns, group_ret.reindex(index=returns.index)
+
+    nav_frames: list[pd.DataFrame] = []
+    group_nav_frames: list[pd.DataFrame] = []
+    for sequence in signal_sequences:
+        single = build_single_start(sequence)
+        if single is None:
+            continue
+        single_returns, single_group_returns = single
+        single_nav = pd.DataFrame(index=single_returns.index)
+        single_nav["long_nav"] = (1.0 + single_returns["long"].fillna(0.0)).cumprod()
+        single_nav["benchmark_nav"] = (1.0 + single_returns["benchmark"].fillna(0.0)).cumprod()
+        single_nav["excess_nav"] = (1.0 + single_returns["excess"].fillna(0.0)).cumprod()
+        single_nav["long_short_nav"] = (1.0 + single_returns["long_short"].fillna(0.0)).cumprod()
+        nav_frames.append(single_nav)
+        group_nav_frames.append((1.0 + single_group_returns.fillna(0.0)).cumprod())
+
+    if not nav_frames:
+        valid_pct = score.notna().any(axis=1).mean() * 100
+        raise ValueError(
+            "cannot build staggered factor returns: "
+            f"valid score rows={valid_pct:.1f}%, signal_dates={len(score_dates)}, groups={groups}"
+        )
+
+    avg_nav = average_nav_frames(nav_frames)
+    returns = pd.DataFrame(
+        {
+            "long": avg_nav["long_nav"].pct_change(fill_method=None).fillna(0.0),
+            "benchmark": avg_nav["benchmark_nav"].pct_change(fill_method=None).fillna(0.0),
+            "excess": avg_nav["excess_nav"].pct_change(fill_method=None).fillna(0.0),
+            "long_short": avg_nav["long_short_nav"].pct_change(fill_method=None).fillna(0.0),
+        },
+        index=avg_nav.index,
+    )
+    avg_group_nav = average_nav_frames(group_nav_frames)
+    group_ret = avg_group_nav.pct_change(fill_method=None).fillna(0.0).reindex(index=returns.index)
+    coverage = coverage_frame(score, tradeable, target_universe=target_universe)
+    return StaggeredBacktestResult(returns=returns, group_returns=group_ret, coverage=coverage, warnings=warnings)
+
+
+def rank_ic_series(
+    score: pd.DataFrame,
+    adj_close: pd.DataFrame,
+    *,
+    horizon: int,
+    tradeable: pd.DataFrame | None = None,
+    target_universe: pd.DataFrame | None = None,
+    entry_lag: int = 1,
+) -> pd.DataFrame:
+    """RankIC series on score dates, filtered by target universe."""
+
+    common_cols = sorted(set(score.columns) & set(adj_close.columns))
+    score = score.loc[:, common_cols].sort_index()
+    adj_close = adj_close.loc[:, common_cols].sort_index()
+    tradeable_mask = _mask_like(tradeable, adj_close.index, pd.Index(common_cols), default=True)
+    target_mask = _mask_like(target_universe, adj_close.index, pd.Index(common_cols), default=True)
+    fwd = compute_forward_returns(adj_close, [horizon], entry_lag=entry_lag)[horizon]
+    dates = pd.DatetimeIndex(score.index[score.notna().any(axis=1)])
+    dates = dates[(dates >= adj_close.index.min()) & (dates <= adj_close.index.max())]
+    values: list[float | None] = []
+    for dt in dates:
+        s = score.loc[dt]
+        r = fwd.loc[dt] if dt in fwd.index else None
+        if r is None:
+            values.append(None)
+            continue
+        valid = s.notna() & r.notna()
+        if dt in tradeable_mask.index:
+            valid &= tradeable_mask.loc[dt]
+            entry_pos = int(adj_close.index.searchsorted(dt, side="right"))
+            if entry_pos < len(adj_close.index):
+                valid &= tradeable_mask.loc[adj_close.index[entry_pos]]
+        if dt in target_mask.index:
+            valid &= target_mask.loc[dt]
+        values.append(float(s[valid].corr(r[valid], method="spearman")) if valid.sum() >= 10 else None)
+    return pd.DataFrame({f"ic_{horizon}d": values}, index=dates)
+
+
+def _preprocess_scores(
+    score: pd.DataFrame,
+    *,
+    params: FactorScoreBacktestParams,
+    industry: pd.DataFrame | None,
+    warnings: list[str],
+) -> pd.DataFrame:
+    rows: list[pd.Series] = []
+    industry_aligned = None
+    if params.neutralize_industry:
+        if industry is None:
+            warnings.append("neutralize_industry=True but no industry frame was supplied; skipped")
+        else:
+            industry_aligned = (
+                industry.reindex(index=industry.index.union(score.index), columns=score.columns)
+                .sort_index()
+                .ffill()
+                .reindex(score.index)
+            )
+
+    for dt, row in score.iterrows():
+        s = row.dropna().astype(float)
+        if s.empty:
+            rows.append(pd.Series(dtype=float, name=dt).reindex(score.columns))
+            continue
+        if params.winsorize_sigma is not None and len(s) >= 10:
+            mu = s.mean()
+            std = s.std(ddof=1)
+            if std and not math.isnan(float(std)):
+                sigma = float(params.winsorize_sigma)
+                s = s.clip(mu - sigma * std, mu + sigma * std)
+        if industry_aligned is not None and len(s) >= 30:
+            ind = industry_aligned.loc[dt].reindex(s.index).dropna()
+            common = s.index.intersection(ind.index)
+            if len(common) >= 30:
+                s = s.loc[common] - s.loc[common].groupby(ind.loc[common]).transform("mean")
+        method = params.standardize or "none"
+        if method != "none" and len(s) >= 2:
+            if method == "rank_pct":
+                s = s.rank(method="first", pct=True)
+            elif method == "zscore":
+                std = s.std(ddof=1)
+                s = (s - s.mean()) / std if std and not math.isnan(float(std)) else s * 0.0
+            elif method == "minmax":
+                lo, hi = s.min(), s.max()
+                s = (s - lo) / (hi - lo) if hi > lo else s * 0.0
+        if str(params.direction).lower() in {"low", "ascending", "asc", "negative", "small"}:
+            s = -s
+        rows.append(s.reindex(score.columns).rename(dt))
+    out = pd.DataFrame(rows)
+    out.index = score.index
+    out.columns = score.columns
+    out.attrs.update(score.attrs)
+    return out
+
+
+def _signal_date_sequences(
+    score_dates: pd.Index,
+    trade_dates: pd.Index,
+    *,
+    period: int,
+    fuzzy: bool,
+) -> list[pd.DatetimeIndex]:
+    dates = pd.DatetimeIndex(score_dates).drop_duplicates().sort_values()
+    calendar = pd.DatetimeIndex(trade_dates).drop_duplicates().sort_values()
+    dates = dates[(dates >= calendar.min()) & (dates <= calendar.max())]
+    if len(dates) == 0:
+        return []
+    period = max(int(period), 1)
+    if period <= 1 or len(dates) < 2:
+        return [dates]
+    positions = np.array([int(calendar.searchsorted(dt, side="left")) for dt in dates], dtype=float)
+    gaps = np.diff(positions)
+    dense_daily = len(gaps) > 0 and float(np.nanmedian(gaps)) <= 1.5
+    if not dense_daily:
+        return [dates]
+    if not fuzzy:
+        return [dates[::period]]
+    n_offsets = min(period, len(dates))
+    return [dates[offset::period] for offset in range(n_offsets) if len(dates[offset::period]) > 0]
+
+
+def _group_labels(row: pd.Series, groups: int) -> pd.Series:
+    valid = row.dropna()
+    if len(valid) < groups:
+        return pd.Series(dtype="float64")
+    ranks = valid.rank(method="first")
+    return pd.qcut(ranks, q=groups, labels=False, duplicates="drop").astype(int)
+
+
+def _event_positions(
+    signal_dates: pd.DatetimeIndex,
+    calendar: pd.DatetimeIndex,
+    *,
+    horizon: int,
+    entry_lag: int,
+    hold_until_next: bool = True,
+) -> list[tuple[pd.Timestamp, int, int]]:
+    raw: list[tuple[pd.Timestamp, int]] = []
+    for dt in signal_dates:
+        base_pos = int(calendar.searchsorted(pd.Timestamp(dt), side="left"))
+        entry_pos = base_pos + max(int(entry_lag), 0)
+        if 0 <= entry_pos < len(calendar):
+            raw.append((pd.Timestamp(dt), entry_pos))
+    positions: list[tuple[pd.Timestamp, int, int]] = []
+    for i, (signal_dt, entry_pos) in enumerate(raw):
+        if hold_until_next and i + 1 < len(raw):
+            exit_pos = min(raw[i + 1][1], len(calendar) - 1)
+        else:
+            exit_pos = min(entry_pos + int(horizon), len(calendar) - 1)
+        if exit_pos > entry_pos:
+            positions.append((signal_dt, entry_pos, exit_pos))
+    return positions
+
+
+def _window_buy_hold_returns(
+    close: pd.DataFrame,
+    members: pd.Index,
+    *,
+    entry_pos: int,
+    exit_pos: int,
+) -> pd.Series:
+    window = close.iloc[entry_pos : exit_pos + 1].reindex(columns=members)
+    if window.empty:
+        return pd.Series(dtype=float)
+    base = window.iloc[0].replace(0, np.nan)
+    valid_members = base.dropna().index
+    if len(valid_members) == 0:
+        return pd.Series(0.0, index=window.index)
+    rel = window[valid_members].divide(base[valid_members], axis=1)
+    nav = rel.mean(axis=1, skipna=True).ffill().fillna(1.0)
+    return nav.pct_change(fill_method=None).fillna(0.0)
+
+
+def _benchmark_window_returns(
+    close: pd.DataFrame,
+    benchmark_close: pd.Series | None,
+    eligible: pd.Index,
+    *,
+    entry_pos: int,
+    exit_pos: int,
+) -> pd.Series:
+    if benchmark_close is None:
+        return _window_buy_hold_returns(close, eligible, entry_pos=entry_pos, exit_pos=exit_pos)
+    calendar = close.index
+    window_idx = calendar[entry_pos : exit_pos + 1]
+    series = benchmark_close.reindex(calendar).ffill()
+    window = series.iloc[entry_pos : exit_pos + 1]
+    if window.empty or pd.isna(window.iloc[0]) or float(window.iloc[0]) == 0.0:
+        return pd.Series(0.0, index=window_idx)
+    return window.divide(window.iloc[0]).pct_change(fill_method=None).fillna(0.0).reindex(window_idx).fillna(0.0)
+
+
+def _compute_single_start_daily_nav(
+    score: pd.DataFrame,
+    close: pd.DataFrame,
+    *,
+    params: FactorScoreBacktestParams,
+    tradeable: pd.DataFrame,
+    target_universe: pd.DataFrame | None,
+    benchmark_close: pd.Series | None,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame] | None:
+    calendar = pd.DatetimeIndex(close.index)
+    positions = _event_positions(
+        pd.DatetimeIndex(score.index),
+        calendar,
+        horizon=params.main_horizon(),
+        entry_lag=params.entry_lag,
+        hold_until_next=True,
+    )
+    if not positions:
+        return None
+    group_cols = [f"G{i + 1}" for i in range(int(params.n_groups))]
+    group_returns = pd.DataFrame(0.0, index=calendar, columns=group_cols)
+    returns = pd.DataFrame(
+        0.0,
+        index=calendar,
+        columns=[
+            "long_return",
+            "benchmark_return",
+            "long_relative_return",
+            "bottom_return",
+            "short_return",
+            "long_short_return",
+        ],
+    )
+    target_mask = _bool_frame(target_universe, close.index, close.columns, default=True)
+    used_any = False
+    for signal_dt, entry_pos, exit_pos in positions:
+        if signal_dt not in score.index:
+            continue
+        row = score.loc[signal_dt]
+        signal_eligible = tradeable.loc[signal_dt].reindex(row.index).fillna(False) if signal_dt in tradeable.index else pd.Series(False, index=row.index)
+        entry_dt = calendar[entry_pos]
+        entry_eligible = tradeable.loc[entry_dt].reindex(row.index).fillna(False)
+        universe_eligible = target_mask.loc[signal_dt].reindex(row.index).fillna(False) if signal_dt in target_mask.index else pd.Series(True, index=row.index)
+        eligible = signal_eligible & entry_eligible & universe_eligible
+        labels = _group_labels(row.where(eligible), int(params.n_groups))
+        if labels.empty:
+            continue
+        window_idx = calendar[entry_pos : exit_pos + 1]
+        if len(window_idx) < 2:
+            continue
+        top_label = int(labels.max())
+        bottom_label = int(labels.min())
+        top_members = labels.index[labels == top_label]
+        bottom_members = labels.index[labels == bottom_label]
+        all_members = labels.index
+        long_ret = _window_buy_hold_returns(close, top_members, entry_pos=entry_pos, exit_pos=exit_pos).reindex(window_idx).fillna(0.0)
+        bottom_ret = _window_buy_hold_returns(close, bottom_members, entry_pos=entry_pos, exit_pos=exit_pos).reindex(window_idx).fillna(0.0)
+        bench_ret = _benchmark_window_returns(
+            close,
+            benchmark_close,
+            pd.Index(all_members),
+            entry_pos=entry_pos,
+            exit_pos=exit_pos,
+        ).reindex(window_idx).fillna(0.0)
+        returns.loc[window_idx, "long_return"] = long_ret
+        returns.loc[window_idx, "benchmark_return"] = bench_ret
+        returns.loc[window_idx, "long_relative_return"] = long_ret - bench_ret
+        returns.loc[window_idx, "bottom_return"] = bottom_ret
+        returns.loc[window_idx, "short_return"] = -bottom_ret
+        returns.loc[window_idx, "long_short_return"] = long_ret - bottom_ret
+        for g in range(int(params.n_groups)):
+            members = labels.index[labels == g]
+            if len(members) == 0:
+                continue
+            group_returns.loc[window_idx, f"G{g + 1}"] = _window_buy_hold_returns(
+                close,
+                pd.Index(members),
+                entry_pos=entry_pos,
+                exit_pos=exit_pos,
+            ).reindex(window_idx).fillna(0.0)
+        used_any = True
+    if not used_any:
+        return None
+    nonzero = returns.abs().sum(axis=1) > 0
+    if not bool(nonzero.any()):
+        return None
+    start_idx = nonzero[nonzero].index.min()
+    end_idx = nonzero[nonzero].index.max()
+    returns = returns.loc[start_idx:end_idx].fillna(0.0)
+    group_returns = group_returns.loc[start_idx:end_idx].fillna(0.0)
+    group_nav = (1.0 + group_returns).cumprod()
+    nav = pd.DataFrame(index=returns.index)
+    nav["long_nav"] = (1.0 + returns["long_return"]).cumprod()
+    nav["benchmark_nav"] = (1.0 + returns["benchmark_return"]).cumprod()
+    nav["long_relative_nav"] = (1.0 + returns["long_relative_return"]).cumprod()
+    nav["long_excess_nav"] = nav["long_relative_nav"]
+    nav["short_nav"] = (1.0 + returns["short_return"]).cumprod()
+    nav["long_short_nav"] = (1.0 + returns["long_short_return"]).cumprod()
+    return nav, returns, group_nav
+
+
+def _average_nav_frames(frames: list[pd.DataFrame]) -> pd.DataFrame:
+    if not frames:
+        return pd.DataFrame()
+    union = frames[0].index
+    for frame in frames[1:]:
+        union = union.union(frame.index)
+    union = pd.DatetimeIndex(union).sort_values()
+    aligned = [frame.reindex(union).ffill().fillna(1.0) for frame in frames]
+    return sum(aligned) / len(aligned)
+
+
+def _build_daily_staggered_nav(
+    score: pd.DataFrame,
+    close: pd.DataFrame,
+    *,
+    params: FactorScoreBacktestParams,
+    tradeable: pd.DataFrame,
+    target_universe: pd.DataFrame | None,
+    benchmark_close: pd.Series | None,
+) -> dict[str, Any]:
+    signal_dates = pd.DatetimeIndex(score.index[score.notna().any(axis=1)])
+    sequences = _signal_date_sequences(
+        signal_dates,
+        close.index,
+        period=params.main_horizon(),
+        fuzzy=params.fuzzy_rebalance_start,
+    )
+    warnings: list[str] = []
+    if params.fuzzy_rebalance_start and len(sequences) > 1:
+        warnings.append(
+            f"daily score split into {len(sequences)} staggered start offsets for {params.main_horizon()}d rebalance"
+        )
+    nav_frames: list[pd.DataFrame] = []
+    return_frames: list[pd.DataFrame] = []
+    group_frames: list[pd.DataFrame] = []
+    offset_frames: list[pd.DataFrame] = []
+    for offset, sequence in enumerate(sequences):
+        single = _compute_single_start_daily_nav(
+            score.reindex(sequence),
+            close,
+            params=params,
+            tradeable=tradeable,
+            target_universe=target_universe,
+            benchmark_close=benchmark_close,
+        )
+        if single is None:
+            continue
+        nav, returns, group_nav = single
+        nav_frames.append(nav)
+        return_frames.append(returns)
+        group_frames.append(group_nav)
+        offset_frames.append(
+            nav[["long_nav", "long_relative_nav"]].rename(
+                columns={
+                    "long_nav": f"offset_{offset}_long_nav",
+                    "long_relative_nav": f"offset_{offset}_long_relative_nav",
+                }
+            )
+        )
+    if not nav_frames:
+        raise ValueError("cannot build score backtest nav: no valid rebalance window")
+    long_nav = _average_nav_frames(nav_frames)
+    group_nav = _average_nav_frames(group_frames)
+    returns = pd.DataFrame(index=long_nav.index)
+    for col in ["long_nav", "benchmark_nav", "long_relative_nav", "short_nav", "long_short_nav"]:
+        if col in long_nav:
+            ret_name = col.replace("_nav", "_return")
+            returns[ret_name] = long_nav[col].pct_change(fill_method=None).fillna(0.0)
+    if "long_short_return" not in returns and "long_short_nav" in long_nav:
+        returns["long_short_return"] = long_nav["long_short_nav"].pct_change(fill_method=None).fillna(0.0)
+    start_offset = pd.concat(offset_frames, axis=1).sort_index() if offset_frames else pd.DataFrame()
+    return {
+        "long_nav": long_nav,
+        "long_short_returns": returns[["long_short_return"]].copy() if "long_short_return" in returns else pd.DataFrame(index=long_nav.index),
+        "group_nav": group_nav,
+        "start_offset_long_nav": start_offset,
+        "warnings": warnings,
+    }
+
+
+def _compute_ic_frame(
+    score: pd.DataFrame,
+    close: pd.DataFrame,
+    *,
+    horizons: tuple[int, ...],
+    entry_lag: int,
+    tradeable: pd.DataFrame,
+    target_universe: pd.DataFrame | None,
+) -> pd.DataFrame:
+    frames: list[pd.DataFrame] = []
+    for horizon in horizons:
+        ic = rank_ic_series(
+            score,
+            close,
+            horizon=int(horizon),
+            tradeable=tradeable,
+            target_universe=target_universe,
+            entry_lag=entry_lag,
+        )
+        if not ic.empty:
+            frames.append(ic)
+    if not frames:
+        return pd.DataFrame()
+    return pd.concat(frames, axis=1).sort_index()
+
+
+def _drawdown_frame(nav: pd.DataFrame) -> pd.DataFrame:
+    out = pd.DataFrame(index=nav.index)
+    for src, dst in (
+        ("long_nav", "long_drawdown"),
+        ("long_relative_nav", "long_relative_drawdown"),
+        ("long_short_nav", "long_short_drawdown"),
+    ):
+        if src in nav:
+            out[dst] = nav[src] / nav[src].cummax() - 1.0
+    return out
+
+
+def _annualized_return(nav: pd.Series) -> float:
+    nav = nav.dropna()
+    if len(nav) < 2 or nav.iloc[0] == 0:
+        return float("nan")
+    total = float(nav.iloc[-1] / nav.iloc[0] - 1.0)
+    if total <= -1.0:
+        return float("nan")
+    periods = max(len(nav) - 1, 1)
+    return (1.0 + total) ** (252.0 / periods) - 1.0
+
+
+def _max_drawdown(nav: pd.Series) -> float:
+    nav = nav.dropna()
+    if nav.empty:
+        return float("nan")
+    return float((nav / nav.cummax() - 1.0).min())
+
+
+def _sharpe(returns: pd.Series) -> float:
+    ret = returns.dropna()
+    std = ret.std(ddof=1)
+    if ret.empty or not std or math.isnan(float(std)):
+        return float("nan")
+    return float(ret.mean() / std * math.sqrt(252.0))
+
+
+def _ic_stats(ic_series: pd.DataFrame, horizon: int) -> tuple[float, float]:
+    if ic_series.empty:
+        return float("nan"), float("nan")
+    col = f"ic_{int(horizon)}d"
+    if col not in ic_series:
+        col = ic_series.columns[0]
+    s = ic_series[col].dropna()
+    if s.empty:
+        return float("nan"), float("nan")
+    mean = float(s.mean())
+    std = float(s.std(ddof=1))
+    icir = mean / std * math.sqrt(252.0 / max(int(horizon), 1)) if std and not math.isnan(std) else float("nan")
+    return mean, icir
+
+
+def _group_summary_frame(group_nav: pd.DataFrame) -> pd.DataFrame:
+    if group_nav.empty:
+        return pd.DataFrame(columns=["group", "final_nav", "cumulative_return", "annualized_return"])
+    rows: list[dict[str, Any]] = []
+    for idx, col in enumerate(group_nav.columns):
+        nav = group_nav[col].dropna().astype(float)
+        rows.append(
+            {
+                "group": str(col) if str(col).startswith("G") else f"G{idx + 1}",
+                "final_nav": float(nav.iloc[-1]) if len(nav) else float("nan"),
+                "cumulative_return": (
+                    float(nav.iloc[-1] / nav.iloc[0] - 1.0)
+                    if len(nav) >= 2 and float(nav.iloc[0]) != 0.0
+                    else float("nan")
+                ),
+                "annualized_return": _annualized_return(nav),
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def _summary_frame(
+    long_nav: pd.DataFrame,
+    long_short_returns: pd.DataFrame,
+    ic_series: pd.DataFrame,
+    coverage: pd.DataFrame,
+    *,
+    horizon: int,
+) -> pd.DataFrame:
+    long = long_nav.get("long_nav", pd.Series(dtype=float)).dropna()
+    rel = long_nav.get("long_relative_nav", pd.Series(dtype=float)).dropna()
+    ls_ret = long_short_returns.get("long_short_return", pd.Series(dtype=float))
+    ic_mean, icir = _ic_stats(ic_series, horizon)
+    long_total = float(long.iloc[-1] / long.iloc[0] - 1.0) if len(long) >= 2 and long.iloc[0] else float("nan")
+    rel_total = float(rel.iloc[-1] / rel.iloc[0] - 1.0) if len(rel) >= 2 and rel.iloc[0] else float("nan")
+    long_ann = _annualized_return(long)
+    rel_ann = _annualized_return(rel)
+    mdd = _max_drawdown(long)
+    rel_mdd = _max_drawdown(rel)
+    row = {
+        "long_cumulative_return": long_total,
+        "long_relative_return": rel_total,
+        "long_annualized_return": long_ann,
+        "long_relative_annualized_return": rel_ann,
+        "max_drawdown": mdd,
+        "relative_max_drawdown": rel_mdd,
+        "sharpe": _sharpe(long.pct_change(fill_method=None).fillna(0.0)),
+        "calmar": long_ann / abs(mdd) if mdd and not math.isnan(mdd) and abs(mdd) > 1e-12 else float("nan"),
+        "long_short_cumulative_return": (
+            float((1.0 + ls_ret.fillna(0.0)).cumprod().iloc[-1] - 1.0)
+            if len(ls_ret)
+            else float("nan")
+        ),
+        "ic": ic_mean,
+        "icir": icir,
+        "coverage": float(coverage.iloc[:, 0].mean()) if not coverage.empty else float("nan"),
+        "n_periods": int(len(long_nav)),
+        "horizon": int(horizon),
+    }
+    return pd.DataFrame([row])
+
+
+def _summary_by_year_frame(
+    long_nav: pd.DataFrame,
+    ic_series: pd.DataFrame,
+    coverage: pd.DataFrame,
+    *,
+    horizon: int,
+) -> pd.DataFrame:
+    if long_nav.empty:
+        return pd.DataFrame()
+    rows: list[dict[str, Any]] = []
+    long = long_nav.get("long_nav")
+    rel = long_nav.get("long_relative_nav")
+    for year, idx in pd.Series(long_nav.index, index=long_nav.index).groupby(long_nav.index.year):
+        year_idx = pd.DatetimeIndex(idx.index)
+        long_y = long.reindex(year_idx).dropna() if long is not None else pd.Series(dtype=float)
+        rel_y = rel.reindex(year_idx).dropna() if rel is not None else pd.Series(dtype=float)
+        ic_y = ic_series.loc[ic_series.index.year == int(year)] if not ic_series.empty else pd.DataFrame()
+        cov_y = coverage.loc[coverage.index.year == int(year)] if not coverage.empty else pd.DataFrame()
+        ic_mean, icir = _ic_stats(ic_y, horizon)
+        rows.append(
+            {
+                "year": int(year),
+                "long_cumulative_return": (
+                    float(long_y.iloc[-1] / long_y.iloc[0] - 1.0)
+                    if len(long_y) >= 2 and long_y.iloc[0]
+                    else float("nan")
+                ),
+                "long_relative_return": (
+                    float(rel_y.iloc[-1] / rel_y.iloc[0] - 1.0)
+                    if len(rel_y) >= 2 and rel_y.iloc[0]
+                    else float("nan")
+                ),
+                "max_drawdown": _max_drawdown(long_y),
+                "relative_max_drawdown": _max_drawdown(rel_y),
+                "sharpe": _sharpe(long_y.pct_change(fill_method=None).fillna(0.0)),
+                "ic": ic_mean,
+                "icir": icir,
+                "coverage": float(cov_y.iloc[:, 0].mean()) if not cov_y.empty else float("nan"),
+                "n_periods": int(len(long_y)),
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def _barra_correlation(score: pd.DataFrame, barra_factors: dict[str, pd.DataFrame]) -> pd.DataFrame:
+    if not barra_factors:
+        return pd.DataFrame(index=score.index)
+    out = pd.DataFrame(index=score.index)
+    for name, exposure in barra_factors.items():
+        aligned = exposure.reindex(index=score.index, columns=score.columns)
+        vals: list[float] = []
+        for dt in score.index:
+            s = score.loc[dt]
+            x = aligned.loc[dt]
+            valid = s.notna() & x.notna()
+            vals.append(float(s[valid].corr(x[valid])) if valid.sum() >= 3 else float("nan"))
+        out[str(name)] = vals
+    return out
+
+
+def _autocorrelation(score: pd.DataFrame, lags: Iterable[int]) -> pd.DataFrame:
+    out = pd.DataFrame(index=score.index)
+    for lag in tuple(int(x) for x in lags if int(x) > 0):
+        shifted = score.shift(lag)
+        vals: list[float] = []
+        for dt in score.index:
+            s = score.loc[dt]
+            p = shifted.loc[dt]
+            valid = s.notna() & p.notna()
+            vals.append(float(s[valid].corr(p[valid])) if valid.sum() >= 3 else float("nan"))
+        out[f"autocorr_lag_{lag}"] = vals
+    return out
+
+
+def _write_standard_outputs(output: FactorScoreBacktestOutput, out_dir: Path) -> None:
+    frames = {
+        "summary.parquet": output.summary,
+        "summary_by_year.parquet": output.summary_by_year,
+        "group_nav.parquet": output.group_nav,
+        "long_nav.parquet": output.long_nav,
+        "long_short_returns.parquet": output.long_short_returns,
+        "start_offset_long_nav.parquet": output.start_offset_long_nav,
+        "ic_series.parquet": output.ic_series,
+        "cumulative_ic.parquet": output.cumulative_ic,
+        "coverage.parquet": output.coverage,
+        "drawdown.parquet": output.drawdown,
+        "barra_correlation.parquet": output.barra_correlation,
+        "autocorrelation.parquet": output.autocorrelation,
+        "group_summary.parquet": output.group_summary,
+    }
+    for name, frame in frames.items():
+        path = out_dir / name
+        frame.to_parquet(path)
+        output.paths[name] = str(path)
+    (out_dir / "params.json").write_text(
+        json.dumps(output.params.to_dict(), ensure_ascii=False, indent=2, default=str),
+        encoding="utf-8",
+    )
+    (out_dir / "warnings.json").write_text(
+        json.dumps(output.warnings, ensure_ascii=False, indent=2, default=str),
+        encoding="utf-8",
+    )
+
+
+def _write_legacy_outputs(
+    result: FactorBacktestResult,
+    out_dir: Path,
+    *,
+    params: FactorScoreBacktestParams,
+) -> None:
+    if not result.coverage_series.empty:
+        result.coverage_series.to_frame(name="coverage").to_parquet(out_dir / "coverage_series.parquet")
+    for horizon in params.normalized_horizons():
+        if horizon in result.forward_returns:
+            result.forward_returns[horizon].astype("float32").to_parquet(out_dir / f"forward_returns_{horizon}d.parquet")
+        ic_payload = result.ic.get(horizon, {})
+        ic_series = ic_payload.get("ic_series")
+        if ic_series is not None:
+            ic_series.to_frame(name=f"ic_{horizon}d").to_parquet(out_dir / f"ic_{horizon}d.parquet")
+        group_payload = result.groups.get(horizon, {})
+        if "group_navs" in group_payload:
+            group_payload["group_navs"].to_parquet(out_dir / f"groups_{horizon}d_group_navs.parquet")
+        if "group_returns" in group_payload:
+            group_payload["group_returns"].to_parquet(out_dir / f"groups_{horizon}d_group_returns.parquet")
+        if "long_short_nav" in group_payload:
+            group_payload["long_short_nav"].to_frame(name="long_short_nav").to_parquet(out_dir / f"groups_{horizon}d_long_short_nav.parquet")
+        if "long_short_returns" in group_payload:
+            group_payload["long_short_returns"].to_frame(name="long_short_returns").to_parquet(out_dir / f"groups_{horizon}d_long_short_returns.parquet")
+
+
 def _safe_float(value: Any) -> float | None:
     try:
         f = float(value)
@@ -185,10 +1718,26 @@ def _safe_float(value: Any) -> float | None:
 
 
 __all__ = [
+    "DEFAULT_BENCHMARK_NAME",
+    "DEFAULT_RQ_CLOSE_FIELD",
+    "DEFAULT_RQ_ADJ_FACTOR_FIELD",
+    "DEFAULT_RQ_LISTED_DATE_FIELD",
+    "DEFAULT_RQ_ST_FIELD",
+    "DEFAULT_RQ_SUSPENDED_FIELD",
+    "DEFAULT_RQ_TRADEABLE_FIELD",
+    "INDUSTRY_SCHEME_FIELD_ALIASES",
     "FactorBacktestResult",
+    "FactorScoreBacktestOutput",
+    "FactorScoreBacktestParams",
     "StaggeredBacktestResult",
     "analyze_factor_scores",
+    "run_score_backtest",
+    "compute_forward_returns",
+    "compute_single_period_return",
     "coverage_series_from_scores",
+    "factor_signal_date_sequences",
+    "average_nav_frames",
+    "group_labels",
     "build_staggered_backtest",
     "coverage_frame",
     "rank_ic_series",

@@ -10,7 +10,7 @@
 run_backtest.py 在生成 BACKTEST_REPORT.md 时调用, 写入"业务嗅探"节.
 SUSPECT 触发 → strategy-standard 入库 gate 阻止.
 
-设计参考 (并改造) agent/skills/factor/backtest/scripts/sanity_check.py — 改为策略口径.
+策略 backtest 仍保留该脚本；因子 backtest 已收束为标准 summary/leakage/align 产物链.
 """
 
 from __future__ import annotations

@@ -119,12 +119,12 @@ members = universe.members_for_date("2024-12-31")
 
 缺失 → AskUser: 把对应 mode 降级到 `off` (暴露偏差方向) vs 接入数据后再继续 (路由 `/auto-data:{源}`).
 
-### §2.3 算子术语对齐 (强制, 与 factor.construct 同款)
+### §2.3 算子术语对齐 (只读参考, 与 factor.construct 同款)
 
 策略 §3 信号定义引用了 `quant_core/factor/ops/operators/*.md` 共享算子时:
 1. Read `quant_core/factor/ops/catalog.yaml` — 确认引用的算子全部存在
 2. 按 P8: 算子是公式文档, agent 看 markdown 公式自己生成 pandas/numpy 代码, **不调用算子函数** (没有)
-3. 缺失 → `/auto-factor-replicate:ops --action operator-add` 创建后引用
+3. 缺失 → 不创建共享算子; 回到 SPEC.4 补本策略局部术语 / 公式 / pandas 等价写法, strategy.py 内直接实现
 
 ### §2.4 计算性能评估
 
@@ -218,7 +218,7 @@ from rqalpha.api import order                                # ★ rqalpha 5.x �
 | strategy.py 输出 | Strategy 类 (StrategyBase 子类) — `prepare / init / handle_bar` 必, `before_trading / after_trading / open_auction / handle_tick` 选; 8 元数据字段 (strategy_code / strategy_name / author / version / category / market / frequency / description) |
 | SPEC 同步更新 | 代码改动涉及公式 / 参数 / 约束 mode / 下单 API 选择时立即更新 SPEC (`SPEC.3` 参数 + `SPEC.4` 信号 + `SPEC.6` 约束 + `SPEC.7` 集成 四处对齐) |
 | 参数命名一致性 | SPEC.3 词汇表标注的参数名, 代码必须用该名称 (e.g. `context.lookback` 对应 SPEC.3 `lookback`) |
-| 跨策略共享逻辑 | MA / REF / WINSORIZE 等走 `quant_core.factor.ops/operators/*.md` 公式 (P8: 看公式手写 pandas), 禁止 strategy/research/ 下重复实现 |
+| 跨策略共享逻辑 | MA / REF / WINSORIZE 等优先参考 `quant_core.factor.ops/operators/*.md` 已有公式 (P8: 看公式手写 pandas); 缺失时在 SPEC / strategy.py 内局部实现 |
 
 #### 时间参数化 (由 StrategyRunner 接管, 不写 main 环境变量)
 
@@ -494,7 +494,7 @@ construct 完成 (CP 1-3 全 PASS) 后, 自动进入下一阶段:
 | skill (下游) | [[agent/skills/strategy/backtest/SKILL.md\|backtest]] | 完整回测 + 业务嗅探 (§6) |
 | skill (下游) | [[agent/skills/strategy/align/SKILL.md\|align]] | 数值对账 (§6) |
 | skill (跨插件) | [[agent/skills/data/matrix-build/SKILL.md\|matrix-build]] | 数据缺口补齐 (§2.1) |
-| skill (跨插件) | [[agent/skills/factor/ops/SKILL.md\|/auto-factor-replicate:ops]] | 算子库维护 (§2.3 算子术语对齐) |
+| reference (跨域) | `quant_core/factor/ops/catalog.yaml` + `operators/*.md` | 已有算子公式只读参考 (§2.3 算子术语对齐) |
 | reference (跨 skill) | [[agent/skills/strategy/experience/references/retrieval_protocol.md\|retrieval_protocol.md]] | CP 失败时经验辅助 (§4.3) |
 | Subagent | `auto-data-ops` | 大批量数据盘点 (§2.1) |
 | Python API | `quant_core.strategy` (StrategyBase / StrategyRunner / StrategyResult / BacktestConstraints) | 策略主类与调度入口 (§0 / §4) |

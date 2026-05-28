@@ -29,7 +29,7 @@ bin/start.sh web       # 启动 Web 旁路由 (前端 :5173 + 后端 :8100)
 量化研究天然存在四对张力, 本项目用一致的工程化方案把它们逐一收敛:
 
 1. **探索 vs 复用** — research 层放任 agent 探索 (失败也无所谓), standard 层只保留通过审计的成熟产物
-2. **算子封装 vs 公式自由** — 算子库不是函数包, 是 markdown 公式描述; agent 看公式自己写 pandas/numpy, 数据飞轮 = 增量描述新公式
+2. **算子封装 vs 公式自由** — 算子库不是函数包, 是已有 markdown 公式参考; agent 看公式自己写 pandas/numpy, 新公式优先留在 SPEC / 实现 / 经验记录中, 不再作为流程旁路由沉淀
 3. **agent 自动 vs 人监督** — LLM 只判断与路由, 所有 deterministic 计算 (因子值 / IC / 优化 / 归因 / 打包) 由 quant_core runner 执行, 产物落 `.data/cache/` 下由 `settings.yaml` 派生的子目录, 可追溯
 4. **公共平台 vs 私域方法** — 公共能力沉淀为 common plugin / quant_core, 研究员自己的因子或策略研究范式沉淀为 private plugin; 平台统一管理输入、审计、产物与版本, 不吞掉方法差异
 

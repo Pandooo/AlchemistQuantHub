@@ -4,26 +4,22 @@
 参考 SPEC validate_spec.py 范式. 对照 SKILL.md §2.1 路径合约速查表 + §2.2 产物详细清单,
 强制校验 rounds/r{N}/factors/{FACTOR_CODE}/ 下必须存在的产物.
 
-校验项 (12 类):
+校验项:
   1. score.parquet (factor_values)
   2. coverage_series.parquet
-  3. forward_returns_{h}d.parquet (each horizon)
-  4. ic_{h}d.parquet (each horizon)
-  5. groups_{h}d_group_navs.parquet + group_returns + long_short_nav + long_short_returns (each horizon)
-  6. factor_quick_check.json (8 字段)
-  7. FACTOR_REPORT.md
-  8. AAQ 对齐 charts/long_nav.png + short_nav.png + long_short_nav.png
-  9. AAQ 对齐 charts/funnel.png + annual_table_actual.png + annual_table_diff.png + annual_heatmap.png
-  10. 因子诊断 charts/cumulative_ic.png + groups_nav.png + groups_cum.png
-  11. legacy 兼容 charts/long_benchmark_excess_nav.png + group_return_bar.png + factor_distribution.png + coverage_series.png
-  12. ML 因子可选: 若 round/logs/rnn_train_metrics.jsonl 存在, 必须有 charts/training_loss.png
+  3. 标准 score 回测 DataFrame 产物 (summary / group_nav / long_nav / IC / drawdown 等)
+  4. factor_quick_check.json (8 字段)
+  5. FACTOR_REPORT.md
+  6. AAQ 对齐 charts/long_nav.png + short_nav.png + long_short_nav.png
+  7. 因子诊断 charts/cumulative_ic.png + groups_nav.png + groups_cum.png
+  8. legacy alias charts/long_benchmark_excess_nav.png + group_return_bar.png + factor_distribution.png + coverage_series.png
 
-每个 horizon 独立校验. horizon 必须由调用方按报告/SPEC 显式传入.
+rebalance_period 必须由调用方按 SPEC.7 显式传入, 用于回检 params.json 口径。
 
 用法:
     .venv/bin/python3 agent/skills/factor/backtest/scripts/validate_artifacts.py \\
         factor/research/{user}/{name}/rounds/r{N} \\
-        --horizons 10 \\
+        --rebalance-period 10 \\
         [--strict]
 
 退出码: 0=PASS / 1=路径错 / 2=FAIL (有 ❌) / 3=PASS_WITH_WARN (有 ⚠️)
@@ -39,23 +35,27 @@ from pathlib import Path
 REQUIRED_PARQUETS = (
     "score.parquet",
     "coverage_series.parquet",
-)
-
-REQUIRED_HORIZON_PARQUETS = (
-    "forward_returns_{h}d.parquet",
-    "ic_{h}d.parquet",
-    "groups_{h}d_group_navs.parquet",
-    "groups_{h}d_group_returns.parquet",
-    "groups_{h}d_long_short_nav.parquet",
-    "groups_{h}d_long_short_returns.parquet",
-    "low_frequency_nav_{h}d.parquet",
-    "low_frequency_drawdown_{h}d.parquet",
+    "summary.parquet",
+    "summary_by_year.parquet",
+    "group_nav.parquet",
+    "long_nav.parquet",
+    "long_short_returns.parquet",
+    "start_offset_long_nav.parquet",
+    "ic_series.parquet",
+    "cumulative_ic.parquet",
+    "coverage.parquet",
+    "drawdown.parquet",
+    "barra_correlation.parquet",
+    "autocorrelation.parquet",
+    "group_summary.parquet",
 )
 
 REQUIRED_OTHER_FILES = (
     "factor_quick_check.json",
     "leakage_audit.json",
     "FACTOR_REPORT.md",
+    "params.json",
+    "warnings.json",
 )
 
 REQUIRED_CHARTS = (
@@ -85,7 +85,7 @@ REQUIRED_METADATA_FIELDS = (
 )
 
 
-def check_factor_dir(factor_dir: Path, horizons: list[int]) -> tuple[list, list]:
+def check_factor_dir(factor_dir: Path, rebalance_period: int) -> tuple[list, list]:
     fails: list[str] = []
     warns: list[str] = []
     factor_code = factor_dir.name
@@ -96,18 +96,19 @@ def check_factor_dir(factor_dir: Path, horizons: list[int]) -> tuple[list, list]
         if not f.exists():
             fails.append(f"[{factor_code}] 缺 {p}")
 
-    # 3-5. horizon parquets
-    for h in horizons:
-        for tpl in REQUIRED_HORIZON_PARQUETS:
-            p = tpl.format(h=h)
-            f = factor_dir / p
-            if not f.exists():
-                fails.append(f"[{factor_code}] 缺 {p} (horizon={h})")
-        for tpl in (f"low_frequency_group_summary_{h}d.csv", f"low_frequency_metrics_{h}d.json"):
-            if not (factor_dir / tpl).exists():
-                fails.append(f"[{factor_code}] 缺 {tpl} (horizon={h})")
+    params_path = factor_dir / "params.json"
+    if params_path.exists():
+        try:
+            params = json.loads(params_path.read_text(encoding="utf-8"))
+            actual = int(params.get("rebalance_period", 0))
+            if actual != int(rebalance_period):
+                fails.append(
+                    f"[{factor_code}] params.json rebalance_period={actual}, 预期 {rebalance_period}"
+                )
+        except Exception as e:
+            fails.append(f"[{factor_code}] params.json 解析失败: {e}")
 
-    # 6-7. json + md
+    # json + md
     for p in REQUIRED_OTHER_FILES:
         f = factor_dir / p
         if not f.exists():
@@ -122,9 +123,6 @@ def check_factor_dir(factor_dir: Path, horizons: list[int]) -> tuple[list, list]
             f = factor_dir / p
             if not f.exists():
                 fails.append(f"[{factor_code}] 缺 {p}")
-        metrics_path = factor_dir.parent.parent / "logs" / "rnn_train_metrics.jsonl"
-        if metrics_path.exists() and not (factor_dir / "charts/training_loss.png").exists():
-            fails.append(f"[{factor_code}] 缺 charts/training_loss.png (存在训练 metrics)")
 
     # factor_quick_check.json 8 字段深度校验
     qc_path = factor_dir / "factor_quick_check.json"
@@ -148,8 +146,6 @@ def check_factor_dir(factor_dir: Path, horizons: list[int]) -> tuple[list, list]
                 warns.append(f"[{factor_code}] suspect=True breaches={qc['checks'].get('suspect_breaches', [])}")
             if "checks" in qc and not qc["checks"].get("leakage_audit_status"):
                 fails.append(f"[{factor_code}] factor_quick_check.checks 缺 leakage_audit_status")
-            if "standard_low_frequency" not in qc:
-                fails.append(f"[{factor_code}] factor_quick_check.json 缺 standard_low_frequency")
         except Exception as e:
             fails.append(f"[{factor_code}] factor_quick_check.json 解析失败: {e}")
 
@@ -165,7 +161,7 @@ def check_factor_dir(factor_dir: Path, horizons: list[int]) -> tuple[list, list]
     return fails, warns
 
 
-def check_round_dir(round_dir: Path, horizons: list[int]) -> tuple[list, list]:
+def check_round_dir(round_dir: Path, rebalance_period: int) -> tuple[list, list]:
     fails: list[str] = []
     warns: list[str] = []
 
@@ -204,7 +200,7 @@ def check_round_dir(round_dir: Path, horizons: list[int]) -> tuple[list, list]:
         return fails, warns
 
     for fd in factor_subdirs:
-        sub_fails, sub_warns = check_factor_dir(fd, horizons)
+        sub_fails, sub_warns = check_factor_dir(fd, rebalance_period)
         fails.extend(sub_fails)
         warns.extend(sub_warns)
 
@@ -214,17 +210,15 @@ def check_round_dir(round_dir: Path, horizons: list[int]) -> tuple[list, list]:
 def main() -> None:
     parser = argparse.ArgumentParser(description="backtest Phase A 产物强制回检")
     parser.add_argument("round_dir", help="round 目录 (rounds/r{N})")
-    parser.add_argument("--horizons", required=True,
-                        help="逗号分隔的 horizons; 必须按报告/SPEC 显式传入")
+    parser.add_argument("--rebalance-period", type=int, required=True,
+                        help="SPEC.7 声明的 rebalance_period")
     parser.add_argument("--strict", action="store_true",
                         help="WARN 也算失败")
     args = parser.parse_args()
 
     round_dir = Path(args.round_dir)
-    horizons = [int(h.strip()) for h in args.horizons.split(",")]
-
-    print(f"=== validate_artifacts — {round_dir} (horizons={horizons}) ===")
-    fails, warns = check_round_dir(round_dir, horizons)
+    print(f"=== validate_artifacts — {round_dir} (rebalance_period={args.rebalance_period}) ===")
+    fails, warns = check_round_dir(round_dir, args.rebalance_period)
 
     print(f"\n=== 校验结果 ===")
     if fails:

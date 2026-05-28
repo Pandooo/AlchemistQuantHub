@@ -428,13 +428,13 @@ SPEC.md 文档结构扁平化, 全部使用整数顶级章节. 触发条件汇�
 
 > **§3.1 代码方向声明 已合入 §2.7** (与 SPEC.4 信号定义同源, 避免双处维护).
 
-### §3.1 算子术语对齐 (强制)
+### §3.1 算子术语对齐 (只读参考)
 
-quant_core 维护共享算子库 (markdown 公式描述, 见 `quant_core/factor/ops/operators/*.md` + `catalog.yaml` 的 semantic_aliases). `SPEC.4` 中每个金融指标必须与算子库语义对齐:
+quant_core 保留已有共享算子库 (markdown 公式描述, 见 `quant_core/factor/ops/operators/*.md` + `catalog.yaml` 的 semantic_aliases). `SPEC.4` 中每个金融指标优先与已有算子语义对齐:
 
 1. 查 `quant_core/factor/ops/catalog.yaml` 的 `semantic_aliases` 找 canonical 算子名
-2. **匹配到** → 用 canonical 名; 发现新别名 → 完成后 `/auto-factor-replicate:ops --action alias-update`
-3. **未匹配到** → 完成后 `/auto-factor-replicate:ops --action operator-add` 提议新算子
+2. **匹配到** → 用 canonical 名, 并在 SPEC.4 写清等价公式
+3. **未匹配到** → 不新增共享算子; 在 SPEC.4 定义本策略局部术语 / 公式 / pandas 等价写法
 4. **禁止**同一指标用不同名称
 
 > P8 算子是公式文档不是 API: agent 看 markdown 公式自己生成 pandas/numpy 代码.

@@ -124,15 +124,15 @@ FAIL 任一 → AskUser 报告, 附 matrix 名 + 失败项 + 实际值. 不自�
 
 > **设计理由**: pb_roe_residual r1/r2 两轮白费的根因是 ricequant NP_DED matrix 存在 4 个隐蔽 bug (PIT 滞后 485 天 / 60% NaN / YTD≠TTM / enddate 错位). 当时 CP1 只验 "能加载 + shape 非空", 未验语义正确性. 本质检用 5 项抽样检查拦截此类问题.
 
-### §2.2 ops 算子检查
+### §2.2 共享算子检查 (只读参考)
 
 SPEC 引用 `quant_core.factor.ops` 共享算子时 (P8: 算子是公式文档, 不是 API):
 
 1. Read `quant_core/factor/ops/catalog.yaml` — 确认引用算子存在
 2. 验证算子语义与 SPEC 公式定义一致 (查 `operators/<NAME>.md` 公式 + 等价 pandas)
-3. 缺失 → `/auto-factor-replicate:ops --action build` 创建
-4. 接口不匹配 → AskUserQuestion: 扩展算子 vs 因子内适配
-5. 输出: `[x]` 存在且匹配 / `[ ]` 缺失需创建
+3. 缺失 → 不创建共享算子; 回到 SPEC.4 补本因子局部术语 / 公式 / pandas 等价写法, factor.py 内直接实现
+4. 语义不匹配 → AskUserQuestion: 使用已有公式名称并适配定义 vs 改为本因子局部术语
+5. 输出: `[x]` 存在且匹配 / `[ ]` 使用局部公式
 
 ### §2.3 计算性能 (★ 简化, agent 只写 calc)
 
@@ -272,7 +272,7 @@ from quant_core.scorer import ic_score             # 仅 runner 内部用
 | factor.py 输出 | `Factor.calc(data)` 或 `calc(data, *, data_meta=None)` 必须返回 pd.Series (当 bar 截面); 整段 DataFrame 由 runner/回测阶段管理 |
 | SPEC 同步更新 | 代码改动涉及公式/参数时立即更新 SPEC |
 | 参数命名一致性 | `SPEC.3` 参数词汇表中的参数, 代码必须用该名称 |
-| 跨因子共享逻辑 | TTM / 行业中性 / WINSORIZE 等走 `quant_core.factor.ops/operators/*.md` 公式 |
+| 跨因子共享逻辑 | TTM / 行业中性 / WINSORIZE 等优先参考 `quant_core.factor.ops/operators/*.md` 已有公式; 缺失时在 SPEC / factor.py 内局部实现 |
 
 #### 时间参数化 (废弃 main() 范式)
 
@@ -435,7 +435,7 @@ CP2 (5-bar smoke):      PASS — factor_values 非空 + cs_std=0.45 + null_rate=
 |---|---|
 | SPEC 实现方式有多种 → 影响结果 | 说明差异对表现的影响 |
 | CP1 数据 shape 与 SPEC 偏差 > 10% | 实际 vs 预期, 可能原因 |
-| ops 算子接口不完全匹配 | 改算子 markdown vs 因子内适配 |
+| 共享公式语义不完全匹配 | 使用已有公式名称并适配定义 vs 改为本因子局部术语 |
 | 预估总耗时 > 2 小时 (高频/全市场/ML) | 云端路由 vs 本地 (详见 §2.3) |
 
 ---

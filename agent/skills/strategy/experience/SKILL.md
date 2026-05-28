@@ -13,7 +13,7 @@ skip-allowed: false  # 归档后的经验沉淀不可跳过
 
 # /auto-strategy-replicate:experience — 经验沉淀
 
-> **流程位置**: 归档旁路由 — 上一步: `/auto-strategy-replicate:standard` | 与 quant_core/factor/ops/因子化(auto-factorize) 并行
+> **流程位置**: 归档旁路由 — 上一步: `/auto-strategy-replicate:standard`
 > **前置检查**: 当前策略必须已有归档版本。无归档版本则拒绝执行，建议先跑 `/auto-strategy-replicate:standard`。
 
 ## §1 Action 分派

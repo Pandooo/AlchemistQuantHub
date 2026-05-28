@@ -90,7 +90,7 @@ class SearchSpace:
     ) -> "SearchSpace":
         """从 catalog.yaml#parameter_index 加载指定算子的搜索轴.
 
-        - 算子未在 parameter_index 声明 → ValueError (引导跑 D3 build_parameter_index.py --update)
+        - 算子未在 parameter_index 声明 → ValueError (当前研究流程不自动补写 catalog)
         - 算子声明为 {} (如 CSRANK 显式无参数) → 跳过, 不产生轴
         - 多参数算子 → 每个参数独立成 ParameterAxis
         """
@@ -103,7 +103,8 @@ class SearchSpace:
         if not param_idx:
             raise ValueError(
                 f"catalog.yaml schema_version={catalog.get('schema_version')!r} "
-                f"无 parameter_index 顶层节; 请先由上层运维流程重建算子参数索引"
+                f"无 parameter_index 顶层节; 当前研究流程不自动补写 catalog, "
+                f"请改用已声明算子或单独发起 quant_core 改动"
             )
         axes: list[ParameterAxis] = []
         missing: list[str] = []
@@ -127,8 +128,7 @@ class SearchSpace:
         if missing:
             raise ValueError(
                 f"算子 {missing} 未在 catalog.yaml#parameter_index 声明; "
-                f"请在 quant_core/factor/ops/operators/<NAME>.md 内补 yaml block, "
-                f"然后跑 build_parameter_index.py --update"
+                f"当前研究流程不自动补写 catalog, 请改用已声明算子或单独发起 quant_core 改动"
             )
         return cls(
             axes=tuple(axes),

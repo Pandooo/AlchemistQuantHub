@@ -300,6 +300,7 @@ class FactorRunner(Runner):
         end: str = "",
         ids: list[str] | None = None,
         universe: Universe | str | None = None,
+        skip_post: set[str] | None = None,
         registry: FactorClassRegistry | None = None,
         on_factor_start: Callable[[type[BaseFactor]], None] | None = None,
         on_factor_done: Callable[[type[BaseFactor], FactorScoreResult], None] | None = None,
@@ -316,8 +317,8 @@ class FactorRunner(Runner):
             score_dir: 当前 round 的 factors 目录 (e.g. rounds/r2/factors/)
             stage: "research" (默认) / "standard" — 决定 fallback 路径
             其他: 同 run()
-            on_factor_start: 每个 factor 开始前的回调 (e.g. pipeline 写 current 进度)
-            on_factor_done: 每个 factor 跑完的回调 (e.g. pipeline 写 quick_check / charts / sanity_check)
+            on_factor_start: 每个 factor 开始前的回调 (e.g. 写 current 进度)
+            on_factor_done: 每个 factor 跑完的回调 (e.g. 写 score summary / progress)
 
         Returns:
             dict[factor_code → FactorResult]
@@ -348,6 +349,7 @@ class FactorRunner(Runner):
                     ids=ids, universe=universe,
                     save_cache=False,                  # cache 由调用方决定 (score_dir 自行落)
                     data_loader=loader,                 # ★ v2 loader
+                    skip_post=skip_post,
                 )
                 # 落 score 到 score_dir/<FC>/score.parquet
                 fc_dir = score_dir / fc

@@ -30,7 +30,7 @@ skip-allowed: true
 
 | 类型 | 搜索路径 | 入口脚本 | Runner |
 |------|---------|---------|--------|
-| factor | `factor/research/{user}/{name}/` | `exploration/factor.py` | `run_pipeline.py` |
+| factor | `factor/research/{user}/{name}/` | `exploration/factor.py` | `run_factor.py` + `run_backtest.py` |
 | strategy | `strategy/research/{user}/{style}/{name}/` | `exploration/strategy.py` | `run_backtest.py` |
 
 [[agent/skills/compute/featurize/scripts/pack.py|pack.py]] 自动检测目标类型，无需手动指定。
@@ -102,7 +102,7 @@ grep -rE "^import (torch|cupy|tensorflow|jax|mlx)|^from (torch|cupy|tensorflow|j
 - 若单进程显存占用低但 CPU 已满, 不继续加 GPU 进程; 优先优化数据预取、缓存和 numpy/pandas 预处理。
 - 若多进程并行会导致日志不可读, 必须拆分 `logs/{factor}_{mode}_seed{N}.log` 和 `status.json`, 不允许只写一个混杂日志。
 - 若用户要求"只跑后面 3 个因子 / 做完当前暂停", run 脚本必须支持任务队列和 pause-after-current, 不靠人工猜进度。
-- 模型类因子回迁前必须运行 [[agent/skills/factor/backtest/scripts/register_checkpoints.py|register_checkpoints.py]] `<checkpoint_root> --expected-seeds <N>`, 生成权重清单；缺 seed/year 时不能假装训练完成。
+- 模型类因子回迁前必须运行 `.venv/bin/python3 -m quant_core.runtime.checkpoint_registry <checkpoint_root> --expected-seeds <N>`, 生成权重清单；缺 seed/year 时不能假装训练完成。
 
 ### 3.4 standard 模型因子训练计划入口
 
@@ -196,7 +196,7 @@ PYTHONDONTWRITEBYTECODE=1 .venv/bin/python3 -m data.pipeline.sources.factor_stan
 - 目标类型 (factor/strategy) 和用户
 - GPU 依赖 (torch/lightgbm/etc.)
 - Matrix 数据依赖 (从 `Dependency("name")` 和 `get_matrix("name")` 扫描)
-- 入口命令 (factor → `run_pipeline.py`, strategy → `run_backtest.py`)
+- 入口命令 (factor → `run_factor.py` + `run_backtest.py`, strategy → `run_backtest.py`)
 - 下一个 round 目录
 
 ## §6 在线执行阶段
@@ -361,7 +361,8 @@ find "$ROUND/logs" -maxdepth 1 -type f -print
 ├── code/                      # code.tar.gz 解压
 │   ├── quant_core/
 │   ├── factor/research/...    # 或 strategy/research/...
-│   ├── agent/skills/.../scripts/run_pipeline.py
+│   ├── agent/skills/.../scripts/run_factor.py
+│   ├── agent/skills/.../scripts/run_backtest.py
 │   ├── config/settings.yaml
 │   └── .data → ../.data       # symlink
 ├── .data/
@@ -408,7 +409,7 @@ ssh:
 | 脚本 (本 skill) | [[agent/skills/compute/featurize/scripts/pack.py\|pack.py]] | 代码打包 + 目标类型/依赖自动检测 (§1 / §5.3) |
 | 脚本 (本 skill) | [[agent/skills/compute/featurize/scripts/sync.py\|sync.py]] | deploy / setup / data-align / run / collect / handoff (§6 / §7) |
 | 脚本 (本 skill) | [[agent/skills/compute/featurize/scripts/cache_refresh.py\|cache_refresh.py]] | 远端缓存刷新 / 断点续传辅助 (§7) |
-| 脚本 (跨 skill) | [[agent/skills/factor/backtest/scripts/register_checkpoints.py\|register_checkpoints.py]] | 模型类因子回迁前注册 checkpoint 清单 (§3.3 围栏) |
+| Python API | `quant_core.runtime.checkpoint_registry` | 模型类因子回迁前注册 checkpoint 清单 (§3.3 围栏) |
 | Python 模块 | `quant_core.runtime.gpu_parallel` | gpu_parallel_plan.py 的核心计算后端 (§3.2) |
 | Python 工具 | `common.parallel.pmap / pstarmap` | 门槛 A FAIL 时的本地多进程备选 (§2) |
 | 配置文件 | `config/featurize.yaml` | api_token / dataset_uuid / ssh (gitignored, §9) |

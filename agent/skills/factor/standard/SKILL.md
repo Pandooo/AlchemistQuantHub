@@ -11,7 +11,7 @@ produces:
   - ".data/cache/factor/<style>/<factor_name>/artifacts/checkpoints/ (模型类因子可选权重资产)"
   - ".data/state_index.sqlite (StateIndex 统一状态索引)"
   - "{paths.cache.factor}/<style>/<factor_name>/ (score / meta.md, 管线自动维护; analysis_* 可重复派生)"
-next: /auto-factor-replicate:experience | /auto-factor-replicate:ops  # 旁路由 (并行触发)
+next: /auto-factor-replicate:experience  # 旁路由
 skip-allowed: false
 data_env:
   matrix_inputs: []                 # 由 factor.py.dependencies 解析得来
@@ -110,7 +110,7 @@ class MyFactor(BaseFactor):
 | backtest 未跑 (research_replication) | 拒绝标准化, 路由 `/auto-factor-replicate:backtest` |
 | backtest 结果异常 (research_replication) | AskUserQuestion: 修代码 / 排查数据上游 / 用户确认接受 |
 | leakage_audit FAIL / 缺低频 T+1 标准产物 | 拒绝标准化, 路由 `/auto-factor-replicate:backtest` 重新补产物 |
-| 模型权重 registry 缺失或 seed/year 不全 | 拒绝标准化, 先运行 [[agent/skills/factor/backtest/scripts/register_checkpoints.py\|register_checkpoints.py]] 或补回权重 |
+| 模型权重 registry 缺失或 seed/year 不全 | 拒绝标准化, 先运行 `.venv/bin/python3 -m quant_core.runtime.checkpoint_registry <checkpoint_root> --expected-seeds <N>` 或补回权重 |
 | align 差距 > 5% (research_replication) | 拒绝, 路由 `/auto-factor-replicate:align(full)` 复审 |
 
 **★ 字段缺失判断硬约束**: 通用规则见 `CLAUDE.md` "数据使用流程 → ★ raw 字段判断硬约束". 在判定 "matrix 无法构建" 前**必须**先扫 `.data/raw/<source>/FIELD_INDEX.md`, 单表无 ≠ 全库无 (主表 mean + 衍生表 std/dev 分立设计).
@@ -258,7 +258,7 @@ Step 7: 调 factor_standard pipeline 落 cache 第三层:
         - analysis_{h}d_{g}g/ (需要时由分析任务派生)
 Step 8: 校验 — verify_standard.py 跑契约检查 (详见 §8)
 Step 9: 更新 latest -> v{N+1} symlink
-Step 10: 输出标准化报告 + 路由旁路由 (experience / ops)
+Step 10: 输出标准化报告 + 路由旁路由 (experience)
 ```
 
 ### §4.2 matrix_derived 路径 (简化分支)
@@ -607,28 +607,21 @@ StateIndex 可随时从文件系统重建 (`python -m quant_core.state_index reb
 
 ---
 
-## §11 下一步路由 (旁路由并行触发)
+## §11 下一步路由 (旁路由)
 
 标准化完成 (`verify_standard.py` PASS) + §10 matrix 事实回写评估完后, 立即用 AskUserQuestion 询问:
 
 ```
 标准化完成. v{N} 已落 factor/standard/<cat>/<name>/.
 matrix 事实回写 (§10): N 条候选 → M 条已 append 到 matrix .md
-后续两条旁路由可并行进行:
+后续旁路由:
 
-[1] 经验沉淀 — 把本次研究/标准化的成功/失败/理论经验写入 .data/experience/auto-factor-replicate/{user}/
+经验沉淀 — 把本次研究/标准化的成功/失败/理论经验写入 .data/experience/auto-factor-replicate/{user}/
     → /auto-factor-replicate:experience
 
-[2] ops 算子提取 (可选) — 若标准化扫描发现可沉淀的公式/算子
-    → /auto-factor-replicate:ops --action build / merge
-    {如已检测到候选: "（检测到 N 个候选, 已列于报告末尾）"}
-    {如无候选: "（无候选, 可跳过）"}
-
 请选择:
-A) 依次执行全部 (推荐)
-B) 只做经验沉淀
-C) 选择性执行 (请指定)
-D) 全部跳过
+A) 执行经验沉淀 (推荐)
+B) 跳过
 ```
 
 > **禁止**: standardize.py 完成后跳过 §10 matrix 事实回写直接路由 §11 旁路由. 必须评估并打印结果 (无候选也要打印 "§10: 0 候选, 跳过").
@@ -647,7 +640,7 @@ D) 全部跳过
 - ❌ **standard 目录放 SPEC.md / tags.yaml / metrics.json / tests/** (实体属性与状态统一收编到 StateIndex, 详细产物落 cache)
 - ❌ **backtest 结果严重异常 + research_replication 路径强行标准化** (必须用户确认 audit_status: below_anchor_overridden)
 - ❌ **incremental_ready=false 因子无人工授权直接入管线** (会被 cron 反复跑空)
-- ❌ **跳过两条旁路由** (experience / ops 必须 AskUserQuestion 引导)
+- ❌ **跳过经验旁路由** (experience 必须 AskUserQuestion 引导)
 
 ---
 
@@ -662,12 +655,11 @@ D) 全部跳过
 | 脚本 (本 skill) | [[agent/skills/factor/standard/scripts/dependency_graph_checks.py\|dependency_graph_checks.py]] | FactorClassRegistry / factor.py / 历史 SPEC → 泛化依赖图 (§2.1 / §8) | verify / align 审计 helper |
 | Python API | `quant_core.state_index.scanner.scan_factors()` | 扫描 factor.py 类属性写入 StateIndex (§6 / §8.2) | standardize 内部 / CLI rebuild |
 | 脚本 (本 skill) | [[agent/skills/factor/standard/scripts/classify_by_barra.py\|classify_by_barra.py]] | Barra 风格分类 (§3.0) | standardize 内部 |
-| 脚本 (跨 skill) | [[agent/skills/factor/backtest/scripts/register_checkpoints.py\|register_checkpoints.py]] | 模型类因子权重清单 (§2.4 / §2.2) | CLI (回迁前) |
+| Python API | `quant_core.runtime.checkpoint_registry` | 模型类因子权重清单 (§2.4 / §2.2) | CLI (回迁前) |
 | skill (上游) | [[agent/skills/factor/backtest/SKILL.md\|backtest]] | research_replication 路径 Phase A 产物 (§2.2) | — |
 | skill (上游) | [[agent/skills/factor/align/SKILL.md\|align]] | research_replication 路径 align(full) 通过 (§2.2) | — |
 | skill (上游) | [[agent/skills/data/matrix-build/SKILL.md\|matrix-build]] | matrix_derived 路径 matrix 就绪 (§2.3 / §2.4) | — |
 | skill (下游) | [[agent/skills/factor/experience/SKILL.md\|experience]] | 旁路由经验沉淀 (§11) | — |
-| skill (下游) | [[agent/skills/factor/ops/SKILL.md\|ops]] | 旁路由算子提取 (§11) | — |
 | Python API | `quant_core.factor.BaseFactor` / `Dependency` / `Mask` / `PostProcess` | standard factor.py 唯一允许的导入面 (§2.1 / §12) | — |
 | Python API | `quant_core.state_index.query` | StateIndex 实体查询 (§6.0 / §8.2) | — |
 | Python API | `quant_core.factor.dependency_graph.FactorDependencyGraph` | 泛化 DAG 原语; skill 语义封装在本 skill `dependency_graph_checks.py` (§2.1) | — |

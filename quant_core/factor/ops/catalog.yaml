@@ -1,11 +1,11 @@
-# 算子目录 (★ agent 维护)
+# 算子目录 (只读公式参考)
 #
 # 任何因子代码 (jupyter / 自由 .py) 中的 pandas/numpy 操作, agent 通过
 # semantic_aliases 反查到对应算子 markdown, 然后看公式自己生成代码.
 #
-# P8: 算子 = 公式文档, 不做代码封装. 数据飞轮 = 增量更新公式描述.
+# P8: 算子 = 公式文档, 不做代码封装. 因子/策略流程不再自动沉淀新算子.
 #
-# 当前 31 个 (M1 验收 ≥ 30); 增量补充: 新建 operators/<NAME>.md + 同步 categories + aliases.
+# 当前 31 个 (M1 验收 ≥ 30). 如需平台级公式库调整, 作为独立 quant_core 改动评审.
 
 schema_version: "1.0.0a0"
 
@@ -81,19 +81,3 @@ semantic_aliases:
   "x.clip(lower, upper)": CLIP
   # 财务
   "x.rolling(4).sum() (季度数据)": TTM
-
-# 飞轮记录: agent 提议新算子时追加到 new_operator_proposals
-new_operator_proposals: []
-
-# 数据飞轮新增 (M2)
-recent_additions:
-  - operator: WMA
-    desc: 加权移动平均, Coppock 估波核心构件
-    added_by: hf_tech_factor (panyue, 2026-05-10)
-    related: DECAY_LINEAR (数学等价, 不同命名)
-  - operator: HLC3
-    desc: 典型价 (H+L+C)/3, CCI/CR/MFI 共用
-    added_by: hf_tech_factor (panyue, 2026-05-10)
-  - operator: AVEDEV
-    desc: 平均绝对离差, CCI 标准化 + close_avedev 因子
-    added_by: hf_tech_factor (panyue, 2026-05-10)

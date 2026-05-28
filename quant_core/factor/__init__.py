@@ -34,20 +34,25 @@ from quant_core.factor.leakage_audit import (
     audit_factor_artifacts,
     audit_factor_timing,
 )
-from quant_core.factor.low_frequency_backtest import (
-    LowFrequencyBacktestResult,
-    benchmark_returns_from_valid_scores,
-    compute_low_frequency_backtest,
-)
 from quant_core.factor.backtest import (
+    DEFAULT_BENCHMARK_NAME,
+    DEFAULT_RQ_ADJ_FACTOR_FIELD,
+    DEFAULT_RQ_CLOSE_FIELD,
     FactorBacktestResult,
+    FactorScoreBacktestOutput,
+    FactorScoreBacktestParams,
+    INDUSTRY_SCHEME_FIELD_ALIASES,
     StaggeredBacktestResult,
     analyze_factor_scores,
     build_staggered_backtest,
+    compute_forward_returns,
+    compute_single_period_return,
     coverage_frame,
     coverage_series_from_scores,
     rank_ic_series,
+    run_score_backtest,
 )
+from quant_core.factor.charts import render_score_backtest_charts
 from quant_core.factor.runner import (
     FactorResult,
     FactorRunner,
@@ -103,11 +108,18 @@ __all__ = [
     "FactorScoreResult",
     # 标准低频评估 / 前视审计
     "FactorBacktestResult",
+    "FactorScoreBacktestOutput",
+    "FactorScoreBacktestParams",
+    "DEFAULT_BENCHMARK_NAME",
+    "DEFAULT_RQ_CLOSE_FIELD",
+    "DEFAULT_RQ_ADJ_FACTOR_FIELD",
+    "INDUSTRY_SCHEME_FIELD_ALIASES",
     "analyze_factor_scores",
+    "run_score_backtest",
+    "render_score_backtest_charts",
     "coverage_series_from_scores",
-    "LowFrequencyBacktestResult",
-    "benchmark_returns_from_valid_scores",
-    "compute_low_frequency_backtest",
+    "compute_forward_returns",
+    "compute_single_period_return",
     "StaggeredBacktestResult",
     "build_staggered_backtest",
     "coverage_frame",

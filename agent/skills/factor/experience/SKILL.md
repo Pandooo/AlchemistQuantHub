@@ -98,7 +98,7 @@ Action 路由:
 
 | caller | 默认 pipeline | 可读 pipeline |
 |---|---|---|
-| auto-factor-replicate 系列 skill (spec/construct/backtest/align/standard/ops 等) | `auto-factor-replicate` | `auto-factor-replicate` + `shared` |
+| auto-factor-replicate 系列 skill (spec/construct/backtest/align/standard 等) | `auto-factor-replicate` | `auto-factor-replicate` + `shared` |
 | 未来 auto-factor-* private plugin | 插件名自身 | 自身 pipeline + `shared` + 用户显式授权的其他 pipeline |
 | auto-strategy-replicate 系列 skill | `auto-strategy-replicate` | `auto-strategy-replicate` + `shared` + `auto-factor-replicate` 中 `cross_domain_eligible: true` 的条目 |
 

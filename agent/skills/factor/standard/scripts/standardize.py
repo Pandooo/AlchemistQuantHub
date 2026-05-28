@@ -1056,7 +1056,6 @@ def _emit_standardize_report(factor_code: str, v_n: int, target: Path,
 ╠══════════════════════════════════════════════════════════════════════╣
 ║ 下一步路由 (旁路由, AskUser 引导):
 ║   1. /auto-factor-replicate:experience — 沉淀本次研究经验
-║   2. /auto-factor-replicate:ops — 扫描可提取算子 (可选)
 ╚══════════════════════════════════════════════════════════════════════╝
 """)
 

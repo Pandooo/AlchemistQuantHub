@@ -223,12 +223,13 @@ def _detect_entry(info: TargetInfo) -> tuple[str | None, str | None]:
                 module_path = str(custom_path.relative_to(ROOT)).replace("/", ".").removesuffix(".py")
                 return f"-m {module_path}", None
 
-        # 默认: 通过 run_pipeline.py 跑 factor.py
+        # 默认: 先用 run_factor.py 计算 score, 再用 run_backtest.py 生成标准回测产物.
         factor_py = exploration / "factor.py"
         if not factor_py.exists():
             factor_py = info.target_dir / "factor.py"
         if factor_py.exists():
-            runner = "agent/skills/factor/backtest/scripts/run_pipeline.py"
+            runner = "agent/skills/factor/backtest/scripts/run_factor.py"
+            backtest_runner = "agent/skills/factor/backtest/scripts/run_backtest.py"
             spec_md = info.target_dir / "SPEC.md"
             cmd_parts = [
                 runner,
@@ -237,7 +238,16 @@ def _detect_entry(info: TargetInfo) -> tuple[str | None, str | None]:
             ]
             if spec_md.exists():
                 cmd_parts.append(f"--spec-md {spec_md.relative_to(ROOT)}")
-            return " ".join(cmd_parts), runner
+            backtest_parts = [
+                "&&",
+                "run_python",
+                backtest_runner,
+                f"--round-dir {{ROUND_DIR}}",
+                f"--factor-py {factor_py.relative_to(ROOT)}",
+            ]
+            if spec_md.exists():
+                backtest_parts.append(f"--spec-md {spec_md.relative_to(ROOT)}")
+            return " ".join(cmd_parts + backtest_parts), runner
 
     elif info.target_type == "strategy":
         runner = "agent/skills/strategy/backtest/scripts/run_backtest.py"
@@ -583,7 +593,7 @@ echo "执行: cd $WORK_DIR && PY_BIN=$RUN_PY bash run.sh"
 def _create_run_script(deps: TargetDeps, deploy_dir: Path):
     """生成远端执行脚本。"""
     # 替换 round_dir 占位符
-    entry_cmd = deps.entry_cmd or "echo 'ERROR: 无入口命令'"
+    entry_cmd = deps.entry_cmd or "-c \"raise SystemExit('ERROR: no entry command')\""
     if "{ROUND_DIR}" in entry_cmd:
         entry_cmd = entry_cmd.replace("{ROUND_DIR}", deps.round_dir or "rounds/r1")
 
@@ -600,6 +610,7 @@ def _create_run_script(deps: TargetDeps, deploy_dir: Path):
 # 远端执行脚本 — 自动生成
 # 目标: {deps.name} ({deps.target_type})
 set -e
+set -o pipefail
 
 WORK_DIR="/home/featurize/work/aqh"
 CODE_DIR="$WORK_DIR/code"
@@ -635,7 +646,11 @@ echo "GPU: $(nvidia-smi --query-gpu=name,memory.total --format=csv,noheader 2>/d
 echo "Python: $PY_BIN" | tee -a "$LOG_FILE"
 echo "" | tee -a "$LOG_FILE"
 
-"$PY_BIN" {entry_cmd} 2>&1 | tee -a "$LOG_FILE"
+run_python() {{
+    "$PY_BIN" "$@"
+}}
+
+{{ run_python {entry_cmd}; }} 2>&1 | tee -a "$LOG_FILE"
 
 echo "" | tee -a "$LOG_FILE"
 echo "=== 执行完成: $(date) ===" | tee -a "$LOG_FILE"

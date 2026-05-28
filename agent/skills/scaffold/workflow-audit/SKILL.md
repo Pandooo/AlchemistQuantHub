@@ -125,7 +125,7 @@ ls agent/skills/<domain>/<skill>/references/ 2>/dev/null
 | 计算 | factor:backtest | strategy:backtest | 相同职责 |
 | 对齐 | factor:align | strategy:align | 相同职责 |
 | 入库 | factor:standard | strategy:standard | 相同职责 |
-| 算子 | factor:ops | (无) | strategy 复用 factor 算子 |
+| 算子 | (无独立 skill) | (无) | factor / strategy 仅只读参考 `quant_core/factor/ops` 已有公式 |
 | 经验 | factor:experience | strategy:experience | 相同职责 |
 
 ### §2.4 逐维度审计

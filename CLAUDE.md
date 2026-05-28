@@ -186,7 +186,7 @@ research 项目必须显式声明流水线方法:
 
 **P7 — 三步飞轮**: 任何流程 forward / align / backward 三步闭环, 包括 quant_core 自身的迭代。
 
-**P8 — 算子 = 公式文档**: `quant_core/factor/ops/operators/*.md` 是 markdown 公式描述库, 不做代码封装; agent 看公式自己写 pandas/numpy 代码; 数据飞轮 = 增量描述新公式。
+**P8 — 算子 = 公式文档**: `quant_core/factor/ops/operators/*.md` 是已有 markdown 公式参考, 不做代码封装; agent 看公式自己写 pandas/numpy 代码。因子/策略流程不再设算子沉淀旁路由; 新公式优先留在 SPEC / factor.py|strategy.py / 经验记录中, 需要提升为平台级公式库时作为独立 `quant_core` 改动评审。
 
 **P9 — 信任靠文档**: 每模块 `<module>/README.md` 含操作规范, 给人 + agent 共读; 每 skill 必须有 `SKILL.md`。
 

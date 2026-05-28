@@ -13,7 +13,7 @@ quant_core/
 │   ├── base.py                   BaseFactor (AQH 唯一因子范式) + Dependency + FieldMeta + PostProcess + FactorMetadata
 │   ├── execute.py                execute_factor (逐日回放 + frequency 语义 D/W/M/Q/Y + calc 必返 Series + FieldMeta 自动收集)
 │   ├── runner.py                 ★ FactorRunner (Runner 子类) + FactorResult: 端到端装配 execute→IC→分组→cache→meta.md
-│   ├── low_frequency_backtest.py ★ 低频 T+1 因子策略标准净值/回撤/分组收益
+│   ├── backtest.py               ★ score 后统一评估入口 (forward returns / staggered / 标准产物)
 │   ├── leakage_audit.py          ★ 因子产物时序/前视泄露审计 API + 报告对象
 │   ├── factor_class_registry.py  ★ FactorClassRegistry + FactorEntry: 扫盘 factor.py, 加载 BaseFactor class
 │   ├── validators.py             ★ validate_factor: AST 安全 + 元信息 + calc 签名 静态合规
@@ -22,7 +22,7 @@ quant_core/
 │   ├── standard_register.py      ★ 标准因子注册 + StateIndex 写入 (register_factor_to_state_index)
 │   ├── ast_extractor.py          ★ 多因子 AST 拆散 (extract_single_factor_class, 标准化入库时用)
 │   └── ops/                      ★ 纯公式文档库 (无代码封装, P8; agent 在 calc 内手写 pandas)
-│       ├── catalog.yaml          公式索引 + semantic_aliases + new_operator_proposals
+│       ├── catalog.yaml          公式索引 + semantic_aliases
 │       └── operators/*.md        34 个公式 markdown (4 节齐)
 ├── experience/                   ★ 经验管理公共工具箱 (ExperienceStore / ExperienceRetriever / CitationLogger)
 │   ├── store.py                  经验库目录读写封装
@@ -114,7 +114,7 @@ quant_core ←─→ 各模块结果可比
 
 ## 算子层 — 纯公式文档 (P8)
 
-算子**不做代码封装**, agent 看公式自己生成 pandas/numpy。每个 markdown 含: 公式 / 描述 / 等价 pandas (供参考) / 边界条件 / 数据飞轮记录。
+算子**不做代码封装**, agent 看公式自己生成 pandas/numpy。每个 markdown 含: 公式 / 描述 / 等价 pandas (供参考) / 边界条件。该目录作为已有公式参考, 不再由因子/策略流程自动沉淀新算子。
 
 ## Public Interfaces (冻结)
 
@@ -126,9 +126,8 @@ from quant_core.factor import (
     WINSORIZE_3SIGMA, NEUTRALIZE_INDUSTRY_DEMEAN, NEUTRALIZE_SIZE_OLS, STANDARDIZE_RANK,
     # 执行
     execute_factor, FactorRunner, FactorResult,
-    # score 后分析 / 低频标准评价 / 前视审计
+    # score 后分析 / 标准评价 / 前视审计
     FactorScoreBacktestParams, FactorScoreBacktestOutput, run_score_backtest,
-    LowFrequencyBacktestResult, benchmark_returns_from_valid_scores, compute_low_frequency_backtest,
     LeakageFinding, LeakageAuditReport, audit_factor_timing, audit_factor_artifacts,
     # 因子类发现 / 加载
     FactorClassRegistry, FactorEntry,
@@ -188,7 +187,7 @@ from quant_core.runtime import (
 
 | 模块 | 职责 | 不做 |
 |------|------|------|
-| factor | BaseFactor 定义 (单一范式, 1.0.0a8 移除 DAG) + execute_factor 求值 + FactorRunner 标准计算器 + FactorClassRegistry 因子类发现 + validators / templates / dependency_graph + 低频 T+1 评价 + 前视审计 | 不做因子研究本身 (在 factor/research/) |
+| factor | BaseFactor 定义 (单一范式, 1.0.0a8 移除 DAG) + execute_factor 求值 + FactorRunner 标准计算器 + FactorClassRegistry 因子类发现 + validators / templates / dependency_graph + score 后标准评价 + 前视审计 | 不做因子研究本身 (在 factor/research/) |
 | data/adapter | raw → matrix → 查询 | 不做数据接入脚本 (在 data/pipeline/) |
 | data/raw_layer | raw 元数据 + 加载抽象 | 不实际拉数据 (在 data/pipeline/) |
 | data/dq | 数据质量检查 | 不修复数据 (生成报告) |
@@ -211,7 +210,7 @@ from quant_core.runtime import (
 ## 操作规范 (给 agent / 自己)
 
 1. **横向标准化职责** — 提供给所有纵向模块统一接口, 不掺杂业务逻辑
-2. **算子是公式文档, 不是 API** (P8) — `factor/ops/operators/*.md` 只描述公式, agent 看完自己生成代码
+2. **算子是公式文档, 不是 API** (P8) — `factor/ops/operators/*.md` 只描述已有公式, agent 看完自己生成代码; 新公式不在研究流程中自动写回此目录
 3. **版本管理强制** — 任何模块改动 → changelog 记录 → version bump
 4. **向后兼容是 hard gate** — align 不通过 → 强制 major version + 兼容层
 

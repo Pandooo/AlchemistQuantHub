@@ -32,13 +32,6 @@ from quant_core.factor.backtest import (
     FactorScoreBacktestParams,
 )
 
-from spec_data_env import (
-    assert_factor_no_self_loop,
-    cache_refs_from_spec_items,
-    parse_factor_spec_data_env,
-)
-
-
 EMPTY_VALUES = {"", "-", "—", "none", "null", "nan", "无", "空", "未设置", "n/a"}
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -453,31 +446,6 @@ def build_factor_run_params_from_spec(
     merged_sources.update({f"score.{k}": v for k, v in score_params.sources.items()})
     merged_sources.update({f"backtest.{k}": v for k, v in bt_sources.items()})
     return FactorRunParams(score=score_params, backtest=params, raw_spec=raw, sources=merged_sources)
-
-
-def validate_spec_cache_self_loop(
-    spec_md: str | Path,
-    *,
-    user: str,
-    factor_name: str,
-) -> dict[str, Any]:
-    """Run SPEC cache self-loop preflight at the skill boundary."""
-    data_env = parse_factor_spec_data_env(str(spec_md))
-    inputs = cache_refs_from_spec_items(data_env.get("cache_inputs") or [], default_user=user)
-    outputs = cache_refs_from_spec_items(data_env.get("cache_outputs") or [], default_user=user)
-    if not inputs and not outputs:
-        return {"status": "skipped", "reason": "no cache_inputs/cache_outputs in SPEC data_env"}
-    assert_factor_no_self_loop(
-        user=user,
-        factor_name=factor_name,
-        cache_inputs=inputs,
-        cache_outputs=outputs,
-    )
-    return {
-        "status": "pass",
-        "cache_inputs": [ref.to_path() for ref in inputs],
-        "cache_outputs": [ref.to_path() for ref in outputs],
-    }
 
 
 def _add_common_overrides(parser: argparse.ArgumentParser) -> None:

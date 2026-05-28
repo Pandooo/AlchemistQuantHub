@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""Run FactorRunner score calculation from SPEC.7 parameters.
+
+This is the first half of the backtest skill pipeline. It only computes factor
+score panels and writes ``rounds/rN/factors/<FACTOR_CODE>/score.parquet`` plus
+score-side metadata. Standard score backtest outputs are produced by
+``run_backtest.py``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+PROJECT_ROOT = Path(__file__).resolve().parents[5]
+sys.path.insert(0, str(PROJECT_ROOT))
+SCRIPTS_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(SCRIPTS_DIR))
+
+from quant_core.factor.factor_class_registry import load_factor_classes  # noqa: E402
+from quant_core.factor.runner import FactorRunner  # noqa: E402
+from quant_core.utils.round_manager import save_round_metadata  # noqa: E402
+
+from run_params_from_spec import _add_common_overrides, params_from_args  # noqa: E402
+
+
+def _info(message: str) -> None:
+    print(f"[run_factor] {message}", flush=True)
+
+
+def _infer_user_factor_name(factor_py: Path) -> tuple[str, str]:
+    parts = factor_py.resolve().parts
+    if "research" in parts:
+        idx = parts.index("research")
+        if idx + 2 < len(parts):
+            return parts[idx + 1], parts[idx + 2]
+    return "default", factor_py.parent.name
+
+
+def _write_progress(path: Path | None, payload: dict[str, Any]) -> None:
+    if path is None:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+
+
+def _preflight_existing_outputs(round_dir: Path, factor_codes: list[str], *, overwrite: bool) -> None:
+    if overwrite:
+        return
+    existing = [
+        code for code in factor_codes
+        if (round_dir / "factors" / code / "score.parquet").exists()
+    ]
+    if existing:
+        raise FileExistsError(
+            "当前 round 已存在 score 产物; 请确认覆盖后传 --overwrite，或回到 construct 创建新 round: "
+            + ", ".join(existing)
+        )
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Compute factor score panels with FactorRunner")
+    parser.add_argument("--factor-py", required=True)
+    parser.add_argument("--round-dir", required=True)
+    parser.add_argument("--spec-md", required=True)
+    parser.add_argument("--user", default="")
+    parser.add_argument("--factor-name", default="")
+    parser.add_argument("--stage", default="research", choices=["research", "standard"])
+    parser.add_argument("--filter", default="", help="Only run factor_code/class names containing this text")
+    parser.add_argument("--progress-file", default="")
+    parser.add_argument("--overwrite", action="store_true")
+    _add_common_overrides(parser)
+    args = parser.parse_args()
+
+    factor_py = Path(args.factor_py)
+    round_dir = Path(args.round_dir)
+    user, factor_name = _infer_user_factor_name(factor_py)
+    user = args.user or user
+    factor_name = args.factor_name or factor_name
+
+    run_params = params_from_args(args)
+    run_params.score.require_valid()
+    score_params = run_params.score
+
+    classes = load_factor_classes(str(factor_py))
+    if args.filter:
+        needle = args.filter.lower()
+        classes = [
+            cls for cls in classes
+            if needle in cls.__name__.lower() or needle in getattr(cls, "factor_code", "").lower()
+        ]
+    if not classes:
+        raise RuntimeError(f"factor.py 未找到可运行 BaseFactor 子类: {factor_py}")
+
+    factor_codes = [getattr(cls, "factor_code", cls.__name__) for cls in classes]
+    _preflight_existing_outputs(round_dir, factor_codes, overwrite=args.overwrite)
+
+    score_dir = round_dir / "factors"
+    score_dir.mkdir(parents=True, exist_ok=True)
+    progress_file = Path(args.progress_file) if args.progress_file else None
+    progress = {
+        "started_at": datetime.now().isoformat(timespec="seconds"),
+        "total": len(classes),
+        "done_count": 0,
+        "remaining": len(classes),
+        "current": None,
+        "done": [],
+        "finished": False,
+        "step": "run_factor",
+    }
+    _write_progress(progress_file, progress)
+
+    runner = FactorRunner(
+        user=user,
+        factor_name=factor_name,
+        close_field=score_params.close_field or "",
+        adj_factor_field=score_params.adj_factor_field,
+    )
+    _info(f"score 区间: {score_params.start} ~ {score_params.end}")
+    _info(f"score universe: {score_params.universe or 'ids'} ids={len(score_params.ids)}")
+    _info(f"Factor 类: {len(classes)}")
+
+    def on_start(cls) -> None:
+        code = getattr(cls, "factor_code", cls.__name__)
+        progress["current"] = code
+        _write_progress(progress_file, progress)
+        _info(f"start {code}")
+
+    def on_done(cls, result) -> None:
+        code = getattr(cls, "factor_code", cls.__name__)
+        factor_dir = score_dir / code
+        result.coverage_series.to_frame(name="coverage").to_parquet(factor_dir / "coverage_series.parquet")
+        (factor_dir / "score_params.json").write_text(
+            json.dumps(score_params.to_dict(), ensure_ascii=False, indent=2, default=str),
+            encoding="utf-8",
+        )
+        (factor_dir / "score_summary.json").write_text(
+            json.dumps(result.to_summary(), ensure_ascii=False, indent=2, default=str),
+            encoding="utf-8",
+        )
+        progress["done"].append({
+            "factor_code": code,
+            "shape": list(result.factor_values.shape),
+            "coverage_mean": float(result.coverage_series.mean()) if len(result.coverage_series) else None,
+            "duration_ms": result.duration_ms,
+        })
+        progress["done_count"] = len(progress["done"])
+        progress["remaining"] = progress["total"] - progress["done_count"]
+        progress["current"] = None
+        _write_progress(progress_file, progress)
+        _info(f"done {code} shape={result.factor_values.shape} duration_ms={result.duration_ms}")
+
+    started = time.time()
+    results = runner.run_many(
+        factors=classes,
+        score_dir=score_dir,
+        stage=args.stage,
+        on_factor_start=on_start,
+        on_factor_done=on_done,
+        **score_params.to_runner_kwargs(),
+    )
+    progress["finished"] = True
+    progress["elapsed_sec"] = round(time.time() - started, 2)
+    _write_progress(progress_file, progress)
+
+    save_round_metadata(
+        round_dir,
+        phases={"factor_scores": "done"},
+        factor_codes=sorted(results),
+        factor_score_params=score_params.to_dict(),
+    )
+    _info(f"完成 score 计算: {len(results)} factors")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

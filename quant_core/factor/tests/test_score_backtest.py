@@ -1,0 +1,109 @@
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from quant_core.factor.backtest import FactorScoreBacktestParams, run_score_backtest
+from quant_core.factor.charts import render_score_backtest_charts
+
+
+def _sample_panel() -> tuple[pd.DataFrame, pd.DataFrame]:
+    dates = pd.bdate_range("2024-01-02", periods=40)
+    symbols = [f"S{i:02d}" for i in range(9)]
+    base_score = np.tile(np.arange(len(symbols), dtype=float), (len(dates), 1))
+    score = pd.DataFrame(base_score, index=dates, columns=symbols)
+    drift = np.linspace(0.0005, 0.003, len(symbols))
+    daily = np.ones((len(dates), len(symbols))) * (1.0 + drift.reshape(1, -1))
+    close = pd.DataFrame(
+        100.0 * np.cumprod(daily, axis=0),
+        index=dates,
+        columns=symbols,
+    )
+    return score, close
+
+
+def test_run_score_backtest_writes_standard_outputs(tmp_path: Path) -> None:
+    score, close = _sample_panel()
+    universe = pd.DataFrame(True, index=score.index, columns=score.columns)
+    tradeable = pd.DataFrame(True, index=close.index, columns=close.columns)
+    params = FactorScoreBacktestParams(
+        rebalance_period=5,
+        n_groups=3,
+        universe="all_market",
+        start="2024-01-02",
+        end="2024-02-20",
+        entry_lag=1,
+        fuzzy_rebalance_start=True,
+        standardize="rank_pct",
+        winsorize_sigma=3.0,
+    )
+
+    score_path = tmp_path / "score.parquet"
+    score.to_parquet(score_path)
+    output = run_score_backtest(
+        score_path,
+        tmp_path,
+        params,
+        close=close,
+        target_universe=universe,
+        tradeable=tradeable,
+    )
+
+    required = {
+        "summary.parquet",
+        "summary_by_year.parquet",
+        "group_nav.parquet",
+        "long_nav.parquet",
+        "long_short_returns.parquet",
+        "start_offset_long_nav.parquet",
+        "ic_series.parquet",
+        "cumulative_ic.parquet",
+        "coverage.parquet",
+        "drawdown.parquet",
+        "barra_correlation.parquet",
+        "autocorrelation.parquet",
+        "group_summary.parquet",
+        "params.json",
+        "warnings.json",
+    }
+    produced = {p.name for p in tmp_path.iterdir()}
+    assert required.issubset(produced)
+    assert not any(name.startswith("low_frequency_") for name in produced)
+    assert not any(name.startswith("forward_returns_") for name in produced)
+    assert {"long_nav", "benchmark_nav", "long_relative_nav", "long_short_nav"}.issubset(
+        output.long_nav.columns
+    )
+    assert output.start_offset_long_nav.shape[1] >= 2
+    assert "long_annualized_return" in output.summary.columns
+    assert "long_annualized_return" not in output.summary_by_year.columns
+    assert "target_coverage" in output.coverage.columns
+    assert "ic_5d" in output.ic_series.columns
+    assert "annualized_return" in output.group_summary.columns
+
+    expected_charts = {
+        "long_nav.png",
+        "short_nav.png",
+        "long_short_nav.png",
+        "long_benchmark_excess_nav.png",
+        "cumulative_ic.png",
+        "groups_nav.png",
+        "groups_cum.png",
+        "group_return_bar.png",
+        "annual_table_actual.png",
+        "annual_table_diff.png",
+        "annual_heatmap.png",
+        "funnel.png",
+        "factor_distribution.png",
+        "coverage_series.png",
+    }
+    produced_charts = {p.name for p in (tmp_path / "charts").glob("*.png")}
+    assert expected_charts.issubset(produced_charts)
+    charts = render_score_backtest_charts(tmp_path)
+    assert "long_nav" in charts
+
+
+def test_backtest_params_expose_user_help() -> None:
+    help_map = FactorScoreBacktestParams.param_help()
+    assert "收益评价窗口" in help_map["rebalance_period"]
+    assert "行业分类体系" in help_map["industry_scheme"]
+    assert "偏股混合基金指数" in help_map["benchmark"]
