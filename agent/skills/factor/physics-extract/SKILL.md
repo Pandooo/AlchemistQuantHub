@@ -29,9 +29,13 @@ SPEC.md 的每个字段最终落地到 `quant_core.factor` API:
 | `SPEC.3` 周期参数 | `execute_factor._filter_rebal_dates` |
 | `SPEC.5` 数据合约 | `Dependency(field, window)` + `MatrixAdapter` |
 | `SPEC.4` 信号定义 | `Factor.calc(self, data)` |
-| `SPEC.6` mask 声明 | `BaseFactor.masks` |
-| `SPEC.8` 回测区间 | `FactorRunner.run()` |
+| `SPEC.5` mask 声明 | `BaseFactor.masks` |
+| `SPEC.6` 因子集声明 | 多 Factor 类 / matrix_derived 拓扑 |
+| `SPEC.7` Backtest 参数表 | `FactorRunner.run_many(...)` score 参数 + `FactorScoreBacktestParams(...)` 标准回测参数 + runtime artifact 输入 |
+| `SPEC.8` Backtest 预期 | physics-align full 基于共享 backtest 标准产物对账, 不作为执行参数源 |
 | `SPEC.9` 前视清单 | `validate_factor()` AST 扫描 |
+
+**硬约束**: 物理因子也必须使用 auto-factor-replicate 的新版 `SPEC.7` 参数契约。`physics-extract` 生成 SPEC 时不得把回测区间、持有期、建仓延迟、分组数、复权口径、winsorize/standardize、中性化、runtime/checkpoint 输入写在散文里, 也不得继续使用 legacy `horizons` 作为主参数。
 
 ## §1 公式提炼
 
@@ -105,7 +109,7 @@ SPEC.md 的每个字段最终落地到 `quant_core.factor` API:
 
 ## §3 SPEC 生成
 
-基于提炼结果生成正式 SPEC.md, 遵循 auto-factor-replicate:spec 的标准 §0-§9 + §10 章节结构:
+基于提炼结果生成正式 SPEC.md, 遵循 auto-factor-replicate:spec 的标准 `SPEC.1`-`SPEC.9` 章节结构。物理字段只作为 header 扩展和 `THEORY.md` 补充, 不改变共享 factor SPEC 契约。
 
 ### §3.1 物理因子 SPEC 额外字段
 
@@ -126,11 +130,27 @@ SPEC header 必须包含:
 - 模型局限性分析
 - 频率退化分析细节
 
-### §3.3 前置检查
+### §3.3 参数边界与 Backtest 契约
+
+物理模型参数和回测评价参数必须分层声明:
+
+| 参数类型 | 写入位置 | 示例 | 规则 |
+|---|---|---|---|
+| 物理公式参数 | `SPEC.3` | 嵌入维度、延迟阶数、分形尺度、温度窗口、POD 模态数 | 必须有物理含义、单位、当前值、约束和来源; 不得为了回测表现静默调参 |
+| 因子刷新频率 | header `frequency` | `D` / `W` / `M` | 只控制 score 计算频率, 不代表持有期 |
+| score 计算参数 | `SPEC.7.1` | `start/end/universe/close_field/adj_factor_field` | `start/end` 必填; `adj_factor_field` 必填, 不复权写 `None` |
+| 标准回测参数 | `SPEC.7.2` | `rebalance_period/entry_lag/n_groups/direction/winsorize_sigma/standardize` | `rebalance_period` 替代 legacy `horizons`; `winsorize_sigma` 与 `standardize` 必须显式写值或 no-op |
+| 截面处理阶段 | `SPEC.7.2.1` | factor post_process vs backtest preprocess | 同类处理不得无说明重复执行; 域不同才允许并写清楚 |
+| runtime/artifact | `SPEC.7.4` | checkpoint、GPU 环境、仿真 artifact | 模型/checkpoint 因子必填; `inference_only` 缺 artifact 时不得进入 backtest |
+
+**数据妥协禁止项**: 若 FDP、dry-load、backtest 暴露数据起点/字段/频率不足, 不得自行降低窗口、缩短持有期、改频率或换字段。必须停下来说明影响的 `SPEC.3` 或 `SPEC.7` 参数, 让用户在修数据、改区间、改参数之间做业务决策。
+
+### §3.4 前置检查
 
 - 调 `FactorClassRegistry().discover()` 检查同名/近似因子
 - 调 `retrieve_for_phase.py` (phase=physics-extract) 从 `.data/experience/auto-factor-physics/` 检索相似因子经验
 - 调 `validate_spec.py` 校验 SPEC 结构合规
+- 调 `validate_physics_spec.py` 校验物理 header + THEORY.md + FDP; 该脚本会先复用共享 `validate_spec.py`, 因此 `SPEC.7` 缺失或结构不合规必须在本阶段修正
 
 ## §4 产物
 

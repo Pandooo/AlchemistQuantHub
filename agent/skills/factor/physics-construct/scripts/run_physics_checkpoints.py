@@ -10,12 +10,13 @@
 与基线 run_checkpoints.py 的区别:
   - FDP 预检 (读 SPEC header, 不重新跑仿真)
   - THEORY.md 存在性检查
+  - smoke 窗口严格来自 SPEC.7.1 score.start/end
   - 输出 _checkpoints.json 含 fdp_verdict 字段
 
 用法:
     .venv/bin/python3 agent/skills/factor/physics-construct/scripts/run_physics_checkpoints.py \\
         factor/research/{user}/{name} \\
-        [--smoke-bars 5]
+        [--smoke-bars 5] [--allow-fdp-fail]
 
 退出码: 0=全部 PASS / 1=因子目录不存在 / 2=load 失败 / 3=有 FAIL
 """
@@ -31,6 +32,8 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(ROOT))
+BACKTEST_SCRIPTS_DIR = ROOT / "agent" / "skills" / "factor" / "backtest" / "scripts"
+sys.path.insert(0, str(BACKTEST_SCRIPTS_DIR))
 
 from quant_core.factor import (
     BaseFactor,
@@ -45,6 +48,7 @@ from quant_core.utils.round_manager import (
     next_round_dir,
     save_round_metadata,
 )
+from run_params_from_spec import build_factor_run_params_from_spec
 
 
 # ── FDP 预检 ──────────────────────────────────────────────
@@ -93,23 +97,33 @@ def cp1_dry_load(
     smoke_end: str,
     loader,
 ) -> dict:
-    """CP1: 对每个 dependency 检查 MatrixAdapter.get_matrix 能返回非空 DataFrame."""
+    """CP1: 对每个 dependency/mask 检查 loader 能返回非空 DataFrame."""
     results = {}
     defn = cls.definition()
+    fields: list[tuple[str, str]] = []
     for dep in defn.dependencies:
-        field = dep.field
+        fields.append(("dependency", dep.field))
+    for mask in getattr(defn, "masks", ()) or ():
+        fields.append(("mask", mask.field))
+
+    seen: set[str] = set()
+    for kind, field in fields:
+        if field in seen:
+            continue
+        seen.add(field)
         try:
             df = loader(field)
             if df is None or df.empty:
-                results[field] = {"status": "FAIL", "reason": "返回空 DataFrame"}
+                results[field] = {"status": "FAIL", "kind": kind, "reason": "返回空 DataFrame"}
             else:
                 results[field] = {
                     "status": "PASS",
+                    "kind": kind,
                     "shape": list(df.shape),
                     "date_range": [str(df.index.min()), str(df.index.max())],
                 }
         except Exception as e:
-            results[field] = {"status": "FAIL", "reason": str(e)[:200]}
+            results[field] = {"status": "FAIL", "kind": kind, "reason": str(e)[:200]}
     return results
 
 
@@ -143,47 +157,28 @@ def cp2_smoke(
 # ── 主流程 ────────────────────────────────────────────────
 
 def _infer_smoke_dates(spec_path: Path, bars: int) -> tuple[str, str]:
-    """从 SPEC.8 start/end 推断 smoke 窗口."""
+    """从 SPEC.7.1 score.start/end 推断 smoke 窗口."""
     try:
-        start, end = _parse_spec_dates(spec_path)
-    except Exception:
-        start, end = "2020-01-01", "2020-06-30"
-    if not start:
-        start = "2020-01-01"
+        params = build_factor_run_params_from_spec(spec_path)
+        params.score.require_valid()
+    except Exception as exc:
+        raise ValueError(f"SPEC.7 score 参数无法解析, 请先补齐 Backtest参数表: {exc}") from exc
+
+    start = params.score.start
+    end = params.score.end
     start_dt = pd.Timestamp(start)
+    end_dt = pd.Timestamp(end)
     smoke_end = start_dt + pd.Timedelta(days=bars * 3)
+    if smoke_end > end_dt:
+        smoke_end = end_dt
     return start, smoke_end.strftime("%Y-%m-%d")
-
-
-def _parse_spec_dates(spec_md_path: str | Path) -> tuple[str | None, str | None]:
-    """physics-construct skill 本地 SPEC 日期解析; runner 不读取 SPEC.md。"""
-    try:
-        text = Path(spec_md_path).read_text(encoding="utf-8")
-    except Exception:
-        return None, None
-
-    def _find(keys: list[str]) -> str | None:
-        for key in keys:
-            patterns = [
-                rf"`{re.escape(key)}`[^\n]*?(\d{{4}}-\d{{2}}-\d{{2}})",
-                rf"{re.escape(key)}\s*[:：]\s*(\d{{4}}-\d{{2}}-\d{{2}})",
-                rf"\*\*{re.escape(key)}\*\*\s*[:：]\s*(\d{{4}}-\d{{2}}-\d{{2}})",
-            ]
-            for pattern in patterns:
-                match = re.search(pattern, text)
-                if match:
-                    return match.group(1)
-        return None
-
-    start = _find(["start_date_repro", "backtest_start", "复现起始", "复现开始", "回测起始"])
-    end = _find(["end_date_repro", "backtest_end", "复现截止", "复现结束", "回测截止"])
-    return start, end
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="物理因子 construct CP0-2 + FDP")
     parser.add_argument("factor_dir", type=Path)
     parser.add_argument("--smoke-bars", type=int, default=5)
+    parser.add_argument("--allow-fdp-fail", action="store_true", help="用户已确认强制推进 FDP=FAIL 的物理信号")
     args = parser.parse_args()
 
     factor_dir = (ROOT / args.factor_dir) if not args.factor_dir.is_absolute() else args.factor_dir
@@ -208,19 +203,21 @@ def main() -> int:
     results["checks"]["fdp"] = fdp
     if fdp["verdict"] == "FAIL":
         print(f"⚠️  FDP = FAIL: {fdp['reason']}")
-        print("    频率退化预检失败, CP0-2 继续执行但结果需审慎解读")
+        print("    频率退化预检失败; 默认阻断 construct, 用户确认后可传 --allow-fdp-fail")
     elif fdp["verdict"] == "WARN":
         print(f"⚠️  FDP = WARN: {fdp['reason']}")
     elif fdp["verdict"] == "PASS":
         print(f"✅ FDP = PASS: {fdp['reason']}")
     else:
         print(f"❌ FDP 状态异常: {fdp}")
+    fdp_block = fdp["verdict"] in {"FAIL", "MISSING", "INVALID"} and not args.allow_fdp_fail
 
     # ── THEORY.md 检查 ──
     theory = check_theory_md(factor_dir)
     results["checks"]["theory_md"] = theory
     if theory.get("error"):
         print(f"⚠️  THEORY.md: {theory['error']}")
+    theory_block = bool(theory.get("error"))
 
     # ── 加载 Factor 类 ──
     try:
@@ -242,7 +239,11 @@ def main() -> int:
     layers = topological_layers(factor_classes, registry=registry)
 
     # ── smoke 窗口 ──
-    smoke_start, smoke_end = _infer_smoke_dates(spec_path, args.smoke_bars)
+    try:
+        smoke_start, smoke_end = _infer_smoke_dates(spec_path, args.smoke_bars)
+    except ValueError as e:
+        print(f"❌ {e}", file=sys.stderr)
+        return 3
     print(f"Smoke 窗口: {smoke_start} → {smoke_end}")
 
     loader = make_loader(
@@ -252,7 +253,7 @@ def main() -> int:
         local_factor_codes=local_codes,
     )
 
-    has_fail = False
+    has_fail = fdp_block or theory_block
     per_factor: dict = {}
 
     for layer in layers:
@@ -303,7 +304,11 @@ def main() -> int:
         round_dir = get_current_round_dir(factor_dir) or next_round_dir(factor_dir)
         save_round_metadata(
             round_dir,
-            phases={"construct_physics_checkpoints": "done" if not has_fail else "fail"},
+            phases={
+                "construct": "done" if not has_fail else "fail",
+                "construct_physics_checkpoints": "done" if not has_fail else "fail",
+            },
+            factor_codes=sorted(local_codes),
             fdp_verdict=fdp["verdict"],
         )
     except Exception:

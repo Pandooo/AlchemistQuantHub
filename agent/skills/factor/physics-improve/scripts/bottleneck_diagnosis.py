@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""bottleneck_diagnosis.py — 物理因子回测结果瓶颈诊断
+"""bottleneck_diagnosis.py — 物理因子标准 backtest 产物瓶颈诊断
 
-读取 backtest Phase A 产物 (factor_quick_check.json), 对照 8 维指标诊断矩阵,
-输出结构化瓶颈分析 + 理论驱动的改进方向建议.
+读取共享 backtest 标准产物 (summary.parquet / group_summary.parquet /
+ic_series.parquet / coverage.parquet / factor_quick_check.json 等), 对照 8 维
+指标诊断矩阵, 输出结构化瓶颈分析 + 理论驱动的改进方向建议.
 
 8 维指标:
   1. RankIC 均值   (健康 > 0.03, 瓶颈 < 0.02)
@@ -25,9 +26,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+
+import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(ROOT))
@@ -117,6 +121,39 @@ def load_quick_check(round_dir: Path, factor_code: str) -> dict | None:
     return json.loads(qc.read_text(encoding="utf-8"))
 
 
+def _load_json(path: Path) -> dict | None:
+    if not path.exists():
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _load_parquet(path: Path) -> pd.DataFrame | None:
+    if not path.exists():
+        return None
+    try:
+        return pd.read_parquet(path)
+    except Exception:
+        return None
+
+
+def load_standard_artifacts(round_dir: Path, factor_code: str) -> dict:
+    """加载共享 backtest 的标准产物."""
+    factor_dir = round_dir / "factors" / factor_code
+    summary = _load_parquet(factor_dir / "summary.parquet")
+    return {
+        "factor_dir": factor_dir,
+        "qc": load_quick_check(round_dir, factor_code),
+        "summary_row": summary.iloc[0].to_dict() if summary is not None and not summary.empty else {},
+        "group_summary": _load_parquet(factor_dir / "group_summary.parquet"),
+        "ic_series": _load_parquet(factor_dir / "ic_series.parquet"),
+        "coverage": _load_parquet(factor_dir / "coverage.parquet"),
+        "autocorrelation": _load_parquet(factor_dir / "autocorrelation.parquet"),
+        "long_short_returns": _load_parquet(factor_dir / "long_short_returns.parquet"),
+        "leakage": _load_json(factor_dir / "leakage_audit.json"),
+        "lineage": _load_json(factor_dir / "preprocess_lineage.json"),
+    }
+
+
 def load_alpha_purity(round_dir: Path, factor_code: str) -> dict | None:
     """加载 alpha_purity_report.json (由 physics-align 产出)."""
     ap = round_dir / "factors" / factor_code / "alpha_purity_report.json"
@@ -125,30 +162,119 @@ def load_alpha_purity(round_dir: Path, factor_code: str) -> dict | None:
     return json.loads(ap.read_text(encoding="utf-8"))
 
 
-def extract_metric(qc: dict, alpha: dict | None, spec: MetricSpec) -> float | None:
-    """从 quick_check 或 alpha_purity 提取指标值."""
+def _safe_float(value) -> float | None:
+    try:
+        f = float(value)
+    except (TypeError, ValueError):
+        return None
+    if math.isnan(f) or math.isinf(f):
+        return None
+    return f
+
+
+def _first_numeric(value) -> float | None:
+    if isinstance(value, dict):
+        for item in value.values():
+            parsed = _first_numeric(item)
+            if parsed is not None:
+                return parsed
+        return None
+    if isinstance(value, (list, tuple)):
+        for item in value:
+            parsed = _first_numeric(item)
+            if parsed is not None:
+                return parsed
+        return None
+    return _safe_float(value)
+
+
+def _summary_value(artifacts: dict, key: str) -> float | None:
+    summary = artifacts.get("summary_row") or {}
+    if key in summary:
+        return _safe_float(summary.get(key))
+    qc = artifacts.get("qc") or {}
+    qc_summary = qc.get("summary") or {}
+    if key in qc_summary:
+        return _first_numeric(qc_summary.get(key))
+    return _safe_float(qc.get(key))
+
+
+def _long_short_annualized(artifacts: dict) -> float | None:
+    direct = _summary_value(artifacts, "long_short_annualized_return")
+    if direct is not None:
+        return direct * 100 if abs(direct) < 2 else direct
+    returns = artifacts.get("long_short_returns")
+    if returns is None or returns.empty:
+        return None
+    col = "long_short_return" if "long_short_return" in returns else returns.columns[0]
+    series = returns[col].dropna().astype(float)
+    if series.empty:
+        return None
+    total = float((1.0 + series).prod())
+    if total <= 0:
+        return None
+    ann = total ** (252.0 / len(series)) - 1.0
+    return ann * 100.0
+
+
+def _coverage_mean(artifacts: dict) -> float | None:
+    direct = _summary_value(artifacts, "coverage")
+    if direct is not None:
+        return direct
+    coverage = artifacts.get("coverage")
+    if coverage is None or coverage.empty:
+        return None
+    col = "target_coverage" if "target_coverage" in coverage else coverage.columns[0]
+    return _safe_float(coverage[col].mean())
+
+
+def _monotonicity(artifacts: dict) -> float | None:
+    qc = artifacts.get("qc") or {}
+    direct = _first_numeric((qc.get("statistics") or {}).get("monotonicity"))
+    if direct is not None:
+        return direct
+    group_summary = artifacts.get("group_summary")
+    if group_summary is None or group_summary.empty or "annualized_return" not in group_summary:
+        return None
+    values = group_summary["annualized_return"].astype(float).reset_index(drop=True)
+    order = pd.Series(range(1, len(values) + 1), dtype=float)
+    corr = order.corr(values, method="spearman")
+    return abs(float(corr)) if corr == corr else None
+
+
+def _ic_autocorr(artifacts: dict) -> float | None:
+    autocorr = artifacts.get("autocorrelation")
+    if autocorr is not None and not autocorr.empty:
+        for col in autocorr.columns:
+            val = _first_numeric(autocorr[col].dropna().tolist())
+            if val is not None:
+                return val
+    ic_series = artifacts.get("ic_series")
+    if ic_series is None or ic_series.empty:
+        return None
+    series = ic_series.iloc[:, 0].dropna().astype(float)
+    return _safe_float(series.autocorr(lag=1)) if len(series) > 1 else None
+
+
+def extract_metric(artifacts: dict, alpha: dict | None, spec: MetricSpec) -> float | None:
+    """从标准 backtest 产物或 alpha_purity 提取指标值."""
     if spec.key == "alpha_t_stat":
         return alpha.get("alpha_t_stat") if alpha else None
     if spec.key == "max_barra_exposure":
         return alpha.get("max_barra_abs") if alpha else None
     if spec.key == "ic_autocorr":
-        ic_series = qc.get("ic_series")
-        if ic_series and len(ic_series) > 1:
-            import pandas as pd
-            s = pd.Series(ic_series)
-            return float(s.autocorr(lag=1)) if len(s) > 1 else None
-        return None
+        return _ic_autocorr(artifacts)
     if spec.key == "long_short_ann_pct":
-        ls = qc.get("long_short_ann_pct") or qc.get("ls_annual_return")
-        return float(ls) if ls is not None else None
+        return _long_short_annualized(artifacts)
     if spec.key == "coverage_mean":
-        cov = qc.get("coverage_mean") or qc.get("coverage")
-        return float(cov) if cov is not None else None
+        return _coverage_mean(artifacts)
     if spec.key == "monotonicity":
-        mono = qc.get("monotonicity")
-        return float(mono) if mono is not None else None
-    val = qc.get(spec.key)
-    return float(val) if val is not None else None
+        return _monotonicity(artifacts)
+    if spec.key == "avg_window_ic":
+        return _summary_value(artifacts, "ic") or _summary_value(artifacts, "avg_window_ic")
+    if spec.key == "annualized_icir":
+        return _summary_value(artifacts, "icir") or _summary_value(artifacts, "annualized_icir")
+    return _summary_value(artifacts, spec.key)
 
 
 def _compare(value: float, op: str, threshold: float) -> bool:
@@ -157,14 +283,32 @@ def _compare(value: float, op: str, threshold: float) -> bool:
     return value < threshold
 
 
-def diagnose_factor(qc: dict, alpha: dict | None) -> dict:
+def diagnose_factor(artifacts: dict, alpha: dict | None) -> dict:
     """对单个因子执行 8 维诊断."""
+    execution_blocks: list[str] = []
+    leakage = artifacts.get("leakage") or {}
+    lineage = artifacts.get("lineage") or {}
+    if leakage.get("status") == "FAIL":
+        execution_blocks.append("leakage_audit.json.status = FAIL")
+    duplicate_check = lineage.get("duplicate_check")
+    if duplicate_check and duplicate_check != "PASS":
+        execution_blocks.append(f"preprocess_lineage.duplicate_check = {duplicate_check}")
+    if execution_blocks:
+        return {
+            "diagnosis": [],
+            "bottlenecks": [],
+            "n_bottlenecks": 0,
+            "suggestions": [],
+            "execution_blocks": execution_blocks,
+            "blocked": True,
+        }
+
     diagnosis: list[dict] = []
     bottlenecks: list[str] = []
     improvement_bag: dict[str, int] = {}
 
     for spec in METRICS:
-        value = extract_metric(qc, alpha, spec)
+        value = extract_metric(artifacts, alpha, spec)
         status = "N/A"
         if value is not None:
             if _compare(value, spec.healthy_op, spec.healthy_val):
@@ -233,15 +377,22 @@ def main() -> int:
 
     for code in sorted(factor_codes):
         print(f"\n── {code} ──")
-        qc = load_quick_check(round_dir, code)
-        if not qc:
-            print(f"  ⚠️  factor_quick_check.json 不存在, 跳过")
-            all_results[code] = {"error": "factor_quick_check.json 不存在"}
+        artifacts = load_standard_artifacts(round_dir, code)
+        if not artifacts.get("qc") and not artifacts.get("summary_row"):
+            print(f"  ⚠️  标准 backtest 产物不存在, 跳过")
+            all_results[code] = {"error": "标准 backtest 产物不存在"}
             continue
 
         alpha = load_alpha_purity(round_dir, code)
-        result = diagnose_factor(qc, alpha)
+        result = diagnose_factor(artifacts, alpha)
         all_results[code] = result
+
+        if result.get("blocked"):
+            has_bottleneck = True
+            print("  ❌ 执行审计未通过, 暂停改进建议:")
+            for block in result.get("execution_blocks", []):
+                print(f"      - {block}")
+            continue
 
         for d in result["diagnosis"]:
             icon = {"HEALTHY": "✅", "MARGINAL": "⚠️", "BOTTLENECK": "❌", "N/A": "·"}

@@ -1,10 +1,10 @@
 {
   "name": "auto-factor-physics",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "tier": "private",
   "research_domain": "factor",
   "workflow_kind": "physics_research",
-  "description": "物理因子研究私域插件 — 5 专属 skill (arxiv-fetch/physics-extract/physics-construct/physics-improve/physics-align) + 3 共享 skill (backtest/standard/experience). 从物理学视角 (布朗运动/热力学/波动方程/多重分形/排列熵) 构建因子, 最终只落标准 factor 产物.",
+  "description": "物理因子研究私域插件 — 5 专属 skill (arxiv-fetch/physics-extract/physics-construct/physics-improve/physics-align) + 3 共享 skill (backtest/standard/experience). 从物理学视角构建因子, 并对齐 SPEC.7 + 两段式标准 backtest, 最终只落标准 factor 产物.",
   "commands_dir": "commands",
   "skills": [
     "arxiv-fetch",
@@ -41,10 +41,10 @@
   },
   "depends_on_quant_core": [
     "quant_core.factor",
+    "quant_core.factor.backtest",
     "quant_core.factor.dependency_graph",
     "quant_core.data.adapter",
     "quant_core.data.universe",
-    "quant_core.scorer",
     "quant_core.experience",
     "quant_core.runtime"
   ],

@@ -2,7 +2,7 @@
 """theory_anchor_check.py — 理论锚点对照 (物理因子 vs 回测实际)
 
 读取 THEORY.md 中的物理预测 (信号方向 / IC 衰减 / 截面特征),
-与 backtest 产物对比, 输出理论锚点对照表.
+与共享 backtest 标准产物对比, 输出理论锚点对照表.
 
 理论锚点 (physics-align 专属, 区别于金融研报的回测锚点):
   1. 信号方向: 论文预测正/负 vs 实际 IC 符号
@@ -24,6 +24,8 @@ import json
 import re
 import sys
 from pathlib import Path
+
+import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(ROOT))
@@ -87,21 +89,105 @@ def parse_theory_predictions(theory_path: Path) -> dict:
     return predictions
 
 
-def load_backtest_metrics(round_dir: Path, factor_code: str) -> dict | None:
-    """加载 factor_quick_check.json 中的回测指标."""
-    qc = round_dir / "factors" / factor_code / "factor_quick_check.json"
-    if not qc.exists():
+def _load_json(path: Path) -> dict | None:
+    if not path.exists():
         return None
-    return json.loads(qc.read_text(encoding="utf-8"))
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
-def check_direction(predictions: dict, metrics: dict) -> dict:
+def _load_parquet(path: Path) -> pd.DataFrame | None:
+    if not path.exists():
+        return None
+    try:
+        return pd.read_parquet(path)
+    except Exception:
+        return None
+
+
+def load_backtest_artifacts(round_dir: Path, factor_code: str) -> dict | None:
+    """加载共享 backtest 标准产物."""
+    factor_dir = round_dir / "factors" / factor_code
+    if not factor_dir.exists():
+        return None
+    summary = _load_parquet(factor_dir / "summary.parquet")
+    return {
+        "qc": _load_json(factor_dir / "factor_quick_check.json") or {},
+        "summary_row": summary.iloc[0].to_dict() if summary is not None and not summary.empty else {},
+        "group_summary": _load_parquet(factor_dir / "group_summary.parquet"),
+        "ic_series": _load_parquet(factor_dir / "ic_series.parquet"),
+        "autocorrelation": _load_parquet(factor_dir / "autocorrelation.parquet"),
+    }
+
+
+def _safe_float(value) -> float | None:
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return None
+    return parsed if parsed == parsed else None
+
+
+def _first_numeric(value) -> float | None:
+    if isinstance(value, dict):
+        for item in value.values():
+            parsed = _first_numeric(item)
+            if parsed is not None:
+                return parsed
+        return None
+    if isinstance(value, (list, tuple)):
+        for item in value:
+            parsed = _first_numeric(item)
+            if parsed is not None:
+                return parsed
+        return None
+    return _safe_float(value)
+
+
+def _summary_value(artifacts: dict, key: str) -> float | None:
+    summary = artifacts.get("summary_row") or {}
+    if key in summary:
+        return _safe_float(summary.get(key))
+    qc_summary = (artifacts.get("qc") or {}).get("summary") or {}
+    if key in qc_summary:
+        return _first_numeric(qc_summary.get(key))
+    return None
+
+
+def _ic_autocorr(artifacts: dict) -> float | None:
+    autocorr = artifacts.get("autocorrelation")
+    if autocorr is not None and not autocorr.empty:
+        for col in autocorr.columns:
+            val = _first_numeric(autocorr[col].dropna().tolist())
+            if val is not None:
+                return val
+    ic_series = artifacts.get("ic_series")
+    if ic_series is None or ic_series.empty:
+        return None
+    series = ic_series.iloc[:, 0].dropna().astype(float)
+    return _safe_float(series.autocorr(lag=1)) if len(series) > 1 else None
+
+
+def _monotonicity(artifacts: dict) -> float | None:
+    qc_stats = (artifacts.get("qc") or {}).get("statistics") or {}
+    direct = _first_numeric(qc_stats.get("monotonicity"))
+    if direct is not None:
+        return direct
+    group_summary = artifacts.get("group_summary")
+    if group_summary is None or group_summary.empty or "annualized_return" not in group_summary:
+        return None
+    values = group_summary["annualized_return"].astype(float).reset_index(drop=True)
+    order = pd.Series(range(1, len(values) + 1), dtype=float)
+    corr = order.corr(values, method="spearman")
+    return abs(float(corr)) if corr == corr else None
+
+
+def check_direction(predictions: dict, artifacts: dict) -> dict:
     """锚点 1: 信号方向一致性."""
     expected = predictions.get("expected_direction")
     if not expected:
         return {"anchor": "信号方向", "status": "N/A", "reason": "THEORY.md 未声明预期方向"}
 
-    ic_mean = metrics.get("avg_window_ic") or metrics.get("ic_mean")
+    ic_mean = _summary_value(artifacts, "ic") or _summary_value(artifacts, "avg_window_ic")
     if ic_mean is None:
         return {"anchor": "信号方向", "status": "N/A", "reason": "回测无 IC 均值"}
 
@@ -117,13 +203,13 @@ def check_direction(predictions: dict, metrics: dict) -> dict:
     }
 
 
-def check_decay(predictions: dict, metrics: dict) -> dict:
+def check_decay(predictions: dict, artifacts: dict) -> dict:
     """锚点 2: IC 衰减特征."""
     expected_hl = predictions.get("expected_half_life_days")
     if expected_hl is None:
         return {"anchor": "衰减特征", "status": "N/A", "reason": "THEORY.md 未声明半衰期"}
 
-    ic_autocorr = metrics.get("ic_autocorr")
+    ic_autocorr = _ic_autocorr(artifacts)
     if ic_autocorr is not None:
         import math
         try:
@@ -146,9 +232,9 @@ def check_decay(predictions: dict, metrics: dict) -> dict:
     return {"anchor": "衰减特征", "status": "N/A", "reason": "无法计算实际半衰期 (IC 自相关不可用)"}
 
 
-def check_monotonicity(predictions: dict, metrics: dict) -> dict:
+def check_monotonicity(predictions: dict, artifacts: dict) -> dict:
     """锚点 3: 截面单调性."""
-    mono = metrics.get("monotonicity")
+    mono = _monotonicity(artifacts)
     if mono is None:
         return {"anchor": "截面单调性", "status": "N/A", "reason": "回测无单调性指标"}
 
@@ -205,16 +291,16 @@ def main() -> int:
 
     for code in sorted(factor_codes):
         print(f"\n── {code} ──")
-        metrics = load_backtest_metrics(round_dir, code)
-        if not metrics:
-            print("  ⚠️  factor_quick_check.json 不存在")
+        artifacts = load_backtest_artifacts(round_dir, code)
+        if not artifacts:
+            print("  ⚠️  标准 backtest 产物不存在")
             all_results[code] = {"error": "产物缺失"}
             continue
 
         anchors = [
-            check_direction(predictions, metrics),
-            check_decay(predictions, metrics),
-            check_monotonicity(predictions, metrics),
+            check_direction(predictions, artifacts),
+            check_decay(predictions, artifacts),
+            check_monotonicity(predictions, artifacts),
         ]
 
         for a in anchors:

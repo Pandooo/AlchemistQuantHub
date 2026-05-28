@@ -155,6 +155,7 @@ def aggregate_phases(rounds: list[dict]) -> dict:
         "spec": "pending",
         "align_spec_only": "pending",
         "construct": "pending",
+        "factor_scores": "pending",
         "backtest_factors": "pending",
         "align_full": "pending",
         "standardize": "pending",
