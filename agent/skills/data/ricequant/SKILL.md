@@ -451,7 +451,7 @@ datasets:
 | **一致预期** | `consensus.get_comp_indicators()` | 盈利预测 | — |
 | **宏观数据** | `econ.get_factors()` | 宏观指标 | — |
 | **行业分类** | `get_instrument_industry()` | 申万/中信/聚源 | LC_ExgIndustry |
-| **交易日历** | `get_trading_dates()` | 交易日列表 (**注意**: 不是 `get_trading_calendar`) | QT_TradingDayNew |
+| **交易日历** | `get_trading_dates()` | 全市场交易日列表 (`market=cn/hk`, **注意**: 不是 `get_trading_calendar`) | QT_TradingDayNew |
 
 > 完整列表 (含 124 已审计 API + 真缺失/试用限制标注) 见 [references/api_catalog.md](references/api_catalog.md)
 
@@ -676,7 +676,7 @@ data_sources:
 ├── cn_indx_weight/               # 指数成分权重
 ├── cn_macro_yield_curve/         # 国债收益率曲线
 ├── cn_macro_shibor/              # Shibor 利率
-└── cn_trading_calendar/          # 交易日历
+└── trading_calendar/             # 全市场交易日历 (market=cn/hk)
 ```
 
 > 完整拉取计划和命名规范见 `.data/raw/ricequant/FETCH_PLAN.md`。当前已落地 136 个数据集 (`ls .data/raw/ricequant/ | wc -l` 校验)。

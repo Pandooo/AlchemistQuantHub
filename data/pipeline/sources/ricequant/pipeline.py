@@ -131,7 +131,8 @@ class RqPipeline:
                     saved = self.storage.save(result.df, name, dedup_keys, write_mode=write_mode)
                 total_rows += saved
             elif mode in ("B", "custom") and result.metadata.get("snapshot"):
-                saved = self.storage.save(result.df, name, dedup_keys, filename="snapshot.parquet", write_mode=write_mode)
+                filename = result.metadata.get("filename") or ds_cfg.get("storage_filename") or "snapshot.parquet"
+                saved = self.storage.save(result.df, name, dedup_keys, filename=filename, write_mode=write_mode)
                 total_rows += saved
                 if saved > 0:
                     self._mark_dataset_done(name, saved, ds_cfg)

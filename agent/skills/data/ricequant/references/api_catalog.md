@@ -50,7 +50,7 @@
 
 | 函数 | 返回 | 说明 | 覆盖 |
 |------|------|------|------|
-| `get_trading_dates(start, end, market)` | list[date] | 交易日列表 | ✅ cn_trading_calendar |
+| `get_trading_dates(start, end, market)` | list[date] | 交易日列表。当前 SDK 支持 `market='cn'/'hk'` | ✅ trading_calendar |
 | `get_previous_trading_date(date, n, market)` | date | 前第 n 个交易日 | ⏭ 便捷函数 |
 | `get_next_trading_date(date, n, market)` | date | 后第 n 个交易日 | ⏭ 便捷函数 |
 | `get_latest_trading_date(market)` | date | 最近交易日 | ⏭ 便捷函数 |

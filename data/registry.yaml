@@ -5026,19 +5026,24 @@ datasets:
     unique_key:
     - secu_code
     - date
-  rq_cn_trading_calendar:
-    asset_col: null
+  rq_trading_calendar:
+    asset_col: market
     backend: parquet
-    cache_dir: ricequant/cn_trading_calendar
+    cache_dir: ricequant/trading_calendar
     date_col: trading_date
-    description: ''
+    description: 米筐 RQData 全市场交易日历 (market=cn/hk)
     exchange: null
-    fields: null
-    partition_pattern: '{year}.parquet'
+    fields:
+    - market
+    - trading_date
+    partition_pattern: calendar.parquet
     source: ricequant
-    table: rq_cn_trading_calendar
-    tags: []
-    unique_key: []
+    table: rq_trading_calendar
+    tags:
+    - 交易日历
+    unique_key:
+    - market
+    - trading_date
   tushare_daily:
     asset_col: ts_code
     backend: parquet

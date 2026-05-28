@@ -140,19 +140,39 @@ def _load_db_table(meta: dict, columns: list[str] | None = None) -> pd.DataFrame
 # ── Check [a]: 交易日历交叉检验 ──────────────────────────────────────────────
 
 
+def _calendar_market_for_exchange(exchange: str) -> str | None:
+    """将 registry exchange 映射到 ricequant calendar market。"""
+    ex = str(exchange).upper()
+    if ex == "HKEX":
+        return "hk"
+    if ex in {"SSE", "SZSE", "BSE", "CFFEX", "SHFE", "DCE", "CZCE", "INE", "GFEX"}:
+        return "cn"
+    return None
+
+
 def check_calendar(key: str, meta: dict) -> CheckResult | None:
     """[a] 与交易日历交叉检验，检测系统性日期缺失。"""
     exchange = meta.get("exchange")
     if not exchange:
         return None  # 无日历映射，跳过
 
-    # 加载日历 — 优先 ricequant，fallback tushare (legacy)
-    rq_cal_path = CACHE_ROOT / "ricequant" / "cn_trading_calendar" / "calendar.parquet"
+    # 加载日历 — 优先 ricequant 全市场 calendar，fallback cn legacy / tushare。
+    market = _calendar_market_for_exchange(exchange)
+    rq_cal_path = CACHE_ROOT / "ricequant" / "trading_calendar" / "calendar.parquet"
+    rq_legacy_cal_path = CACHE_ROOT / "ricequant" / "cn_trading_calendar" / "calendar.parquet"
     ts_cal_path = CACHE_ROOT / "tushare" / "calendar" / f"{exchange}.parquet"
 
     if rq_cal_path.exists():
         cal_df = pd.read_parquet(rq_cal_path)
+        if "market" in cal_df.columns and market:
+            cal_df = cal_df[cal_df["market"].astype(str).str.lower() == market]
         # trading_date 可能是 object (str) 或 datetime, 统一转 datetime 再格式化
+        td = pd.to_datetime(cal_df["trading_date"], errors="coerce").dropna()
+        trading_days = set(
+            td.dt.strftime("%Y%m%d").astype(int).tolist()
+        )
+    elif market == "cn" and rq_legacy_cal_path.exists():
+        cal_df = pd.read_parquet(rq_legacy_cal_path)
         td = pd.to_datetime(cal_df["trading_date"], errors="coerce").dropna()
         trading_days = set(
             td.dt.strftime("%Y%m%d").astype(int).tolist()
@@ -161,7 +181,10 @@ def check_calendar(key: str, meta: dict) -> CheckResult | None:
         cal_df = pd.read_parquet(ts_cal_path)
         trading_days = set(cal_df[cal_df["is_open"] == 1]["cal_date"].astype(int).tolist())
     else:
-        return CheckResult("calendar", key, "WARN", f"日历文件不存在: 尝试 {rq_cal_path} 和 {ts_cal_path}")
+        return CheckResult(
+            "calendar", key, "WARN",
+            f"日历文件不存在: 尝试 {rq_cal_path}, {rq_legacy_cal_path}, {ts_cal_path}",
+        )
 
     # 收集数据中的所有日期
     date_col = meta["date_col"]

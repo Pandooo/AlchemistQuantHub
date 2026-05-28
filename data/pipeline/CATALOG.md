@@ -24,7 +24,7 @@
 
 | Phase | 名称 | 数据集 | 文件数 | 行数 | 代表性数据集 |
 |-------|------|--------|--------|------|-------------|
-| 0 | Instrument 基础信息 | 12/12 | 12 | 245K | instrument (CS/ETF/INDX/Future/Option/CB/LOF/FUND/Spot/Repo/REITs) + trading_calendar |
+| 0 | Instrument 基础信息 | 12/12 | 12 | 245K | instrument (CS/ETF/INDX/Future/Option/CB/LOF/FUND/Spot/Repo/REITs) + trading_calendar (cn/hk) |
 | 1 | A股核心 | 23/25 | 474 | 112M | quote_1d, adj_factor, fin (bs/is/cf MRQ+ALL), factor (valuation/profitability/financial/technical), shares, dividend, st, turnover, industry, indx_component/weight, margin, connect |
 | 1b | A股公司行为/一致预期 | 33/36 | 465 | 50M | incentive_plan, allotment, buy_back, block_trade, capital_flow, vwap, consensus (price/comp/indicator/change/momentum/exceed), special_treatment, concept, industry (sws/zx) |
 | 1c | A股缺失API补全 | 11/14 | 97 | 13M | split, auction, abnormal_detail, margin_stocks, share_transformation, connect_quota (4 通道) |

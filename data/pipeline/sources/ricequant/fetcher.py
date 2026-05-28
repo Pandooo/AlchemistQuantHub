@@ -903,6 +903,64 @@ def _fetch_index_weight_ex(fetcher: RqFetcher, dataset, cfg, years=None, skip_ch
                 logger.warning("%s %d error: %s", dataset, year, e)
 
 
+def _fetch_trading_calendar(fetcher: RqFetcher, dataset, cfg, years=None, skip_check=None):
+    """全市场交易日历: 按 market 循环拉取 get_trading_dates。"""
+    if skip_check and skip_check(dataset, None):
+        return
+    if fetcher.quota.should_stop():
+        return
+
+    rq = fetcher.quota.rq
+    api_kwargs = dict(cfg.get("api_kwargs", {}))
+    start_date = api_kwargs.pop("start_date", cfg.get("start_date", "1990-01-01"))
+    end_date = api_kwargs.pop("end_date", cfg.get("end_date", f"{date.today().year}-12-31"))
+    markets = cfg.get("markets") or [api_kwargs.pop("market", "cn")]
+
+    parts = []
+    empty_markets = []
+    for market in markets:
+        if fetcher.quota.should_stop():
+            return
+        try:
+            dates = rq.get_trading_dates(start_date, end_date, market=market, **api_kwargs)
+        except Exception as e:
+            fetcher.quota.check_network_error(e)
+            if fetcher.quota.is_quota_error(e):
+                if not fetcher.quota.handle_api_quota_error():
+                    return
+            logger.warning("%s market=%s error: %s", dataset, market, e)
+            continue
+
+        if not dates:
+            empty_markets.append(market)
+            continue
+
+        part = pd.DataFrame({
+            "market": market,
+            "trading_date": [
+                d.strftime("%Y-%m-%d") if hasattr(d, "strftime") else str(d)[:10]
+                for d in dates
+            ],
+        })
+        parts.append(part)
+        fetcher.quota.record("get_trading_dates", dataset, 1, len(part), int(part.memory_usage(deep=True).sum()))
+
+    if not parts:
+        yield FetchResult(df=pd.DataFrame(), year=None, dataset=dataset,
+                          metadata={"rows": 0, "empty_snapshot": True})
+        return
+
+    combined = pd.concat(parts, ignore_index=True)
+    dedup = cfg.get("dedup_keys")
+    if dedup and all(k in combined.columns for k in dedup):
+        combined = combined.drop_duplicates(subset=dedup, keep="last")
+    combined = combined.sort_values(["market", "trading_date"]).reset_index(drop=True)
+    if empty_markets:
+        logger.warning("%s empty markets: %s", dataset, empty_markets)
+    yield FetchResult(df=combined, year=None, dataset=dataset,
+                      metadata={"rows": len(combined), "snapshot": True, "filename": "calendar.parquet"})
+
+
 # ── Custom Handler 注册表 ───────────────────────────────────────────
 
 CUSTOM_HANDLERS = {
@@ -912,4 +970,5 @@ CUSTOM_HANDLERS = {
     "fetch_consensus_industry_rating": _fetch_consensus_industry_rating,
     "fetch_factor_covariance": _fetch_factor_covariance,
     "fetch_index_weight_ex": _fetch_index_weight_ex,
+    "fetch_trading_calendar": _fetch_trading_calendar,
 }

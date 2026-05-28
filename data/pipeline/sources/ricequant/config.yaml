@@ -28,7 +28,7 @@ phases:
       - cn_spot_instrument
       - cn_repo_instrument
       - cn_reits_instrument
-      - cn_trading_calendar
+      - trading_calendar
 
   - phase_num: 1
     name: "A股-核心"
@@ -278,11 +278,14 @@ datasets:
     api: all_instruments
     api_kwargs: {type: "REITs"}
     dedup_keys: [order_book_id]
-  cn_trading_calendar:
-    mode: B
+  trading_calendar:
+    mode: custom
+    custom_handler: fetch_trading_calendar
     api: get_trading_dates
     api_kwargs: {start_date: "1990-01-01", end_date: "2026-12-31"}
-    dedup_keys: []
+    markets: ["cn", "hk"]
+    dedup_keys: [market, trading_date]
+    storage_filename: calendar.parquet
 
   # ─── Phase 1: A股核心 ──────────────────────────────────────
   cn_cs_quote_1d:

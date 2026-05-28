@@ -36,7 +36,10 @@ rqdatac.get_trading_calendar('SSE', start_date='2025-12-01', end_date='2025-12-3
 ✅ 正确:
 ```python
 rqdatac.get_trading_dates(start_date='2025-12-01', end_date='2025-12-31', market='cn')
+rqdatac.get_trading_dates(start_date='2025-12-01', end_date='2025-12-31', market='hk')
 ```
+
+AQH 落地数据集为 `trading_calendar`, 字段为 `market + trading_date`; 旧 `cn_trading_calendar` 仅保留为 legacy。
 
 近邻日期辅助函数:
 - `get_previous_trading_date(date, n=1, market='cn')`

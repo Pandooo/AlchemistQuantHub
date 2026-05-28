@@ -51,7 +51,7 @@ iFinD 数据统一存储在 `.data/raw/ifind/` 下，防止与 gild / ricequant 
 │   ├── cn_eq_stock_fininfo/
 │   └── cn_fund_portfolio/
 ├── ricequant/                       # 米筐 RQData 数据 (全品类)
-│   └── cn_trading_calendar/
+│   └── trading_calendar/
 └── internal/                        # 内部计算
     └── cn_eq_barra_cne6/
 ```

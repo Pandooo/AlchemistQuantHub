@@ -1712,12 +1712,12 @@ rq_cn_reits_instrument:
   unique_key: [order_book_id]
   exchange: null
 
-rq_cn_trading_calendar:
+rq_trading_calendar:
   backend: parquet
-  cache_dir: ricequant/cn_trading_calendar
+  cache_dir: ricequant/trading_calendar
   date_col: trading_date
-  asset_col: null
-  unique_key: []
+  asset_col: market
+  unique_key: [market, trading_date]
   exchange: null
 
 # ── Phase 1: A股核心 ──

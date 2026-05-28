@@ -89,6 +89,7 @@
 | `greeks` | 期权 Greeks | `options.get_greeks` |
 | `consensus` | 一致预期 | `consensus.get_comp_indicators` |
 | `indicators` | 衍生指标 | `convertible.get_indicators` |
+| `calendar` | 交易日历 | `get_trading_dates` |
 
 ### 频率 (freq)
 
@@ -128,6 +129,7 @@
 | `cn_eq_stock_consensus` | 一致预期 | `consensus.get_comp_indicators()` |
 | `cn_macro_yield_curve` | 国债收益率曲线 | `get_yield_curve()` |
 | `cn_macro_shibor` | Shibor 利率 | `get_interbank_offered_rate()` |
+| `trading_calendar` | 全市场交易日历 (`market=cn/hk`) | `get_trading_dates()` |
 
 ---
 

@@ -106,7 +106,8 @@ BY_DATE_INDEX_WEIGHT_DATASETS = {
 # 已知不可直接增量的 (跳过, 列在 SKIPPED):
 SKIP_PATTERNS = [
     "_instrument",        # 快照型
-    "cn_trading_calendar", # 整体 rebuild 类
+    "trading_calendar",    # 整体 rebuild 类
+    "cn_trading_calendar", # legacy: 旧 A 股单市场 calendar
     "cn_cs_basic_info",    # 快照
     "cn_cs_concept",       # 快照
     "cn_cs_industry",      # 快照
