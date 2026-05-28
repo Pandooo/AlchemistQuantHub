@@ -178,7 +178,7 @@ score_result = runner.run(
 | `ic_{h}d.parquet` (each horizon) | FactorResult.ic |
 | `groups_{h}d_{group_navs/group_returns/long_short_nav/long_short_returns}.parquet` (each horizon × 4) | FactorResult.groups |
 | `low_frequency_nav_{h}d.parquet` + `low_frequency_drawdown_{h}d.parquet` + `low_frequency_group_summary_{h}d.csv` + `low_frequency_metrics_{h}d.json` | `quant_core.factor.low_frequency_backtest` |
-| `leakage_audit.json` | `quant_core.factor.leakage_audit` |
+| `leakage_audit.json` | `scripts/leakage_audit.py` CLI → `quant_core.factor.leakage_audit` API |
 | `factor_quick_check.json` (含 8 字段 + metadata 8 字段) | §2.4 8 字段产物 |
 | `FACTOR_REPORT.md` | §2.6 模板 |
 | `charts/long_nav.png` + `short_nav.png` + `long_short_nav.png` + `funnel.png` + `annual_table_actual.png` + `annual_table_diff.png` + `annual_heatmap.png` + `groups_nav.png` + `groups_cum.png` + `cumulative_ic.png` + `long_benchmark_excess_nav.png` + `group_return_bar.png` + `factor_distribution.png` + `coverage_series.png` | §2.2 charts.py |
@@ -257,7 +257,7 @@ score_result = runner.run(
 | 脚本 (本 skill) | [[agent/skills/factor/backtest/scripts/spec_data_env.py\|spec_data_env.py]] | SPEC.md data_env 解析 + cache 自环 preflight |
 | 脚本 (本 skill) | [[agent/skills/factor/backtest/scripts/validate_artifacts.py\|validate_artifacts.py]] | ★ 产物强制回检, 阻 align/standard (§2.5) |
 | 脚本 (本 skill) | [[agent/skills/factor/backtest/scripts/charts.py\|charts.py]] | AAQ 对齐图表 + 因子诊断图渲染 (§2.2 / §2.4) |
-| 脚本 (本 skill) | [[agent/skills/factor/backtest/scripts/leakage_audit.py\|leakage_audit.py]] | 时序/前视审计 (§2.5 leakage_audit.json) |
+| 脚本 (本 skill) | [[agent/skills/factor/backtest/scripts/leakage_audit.py\|leakage_audit.py]] | 时序/前视审计 CLI wrapper: 参数解析 + 写 `leakage_audit.json` (§2.5) |
 | 脚本 (本 skill) | [[agent/skills/factor/backtest/scripts/register_checkpoints.py\|register_checkpoints.py]] | 模型类因子权重清单 (§4 ASK / §6.2) |
 | 脚本 (跨 skill) | [[agent/skills/compute/featurize/scripts/gpu_parallel_plan.py\|gpu_parallel_plan.py]] | GPU 并行资源规划 (§6.2) |
 | 模板 | `templates/factor_report.md` (本 skill) | FACTOR_REPORT 7 节模板 (§2.5 必产物) |
@@ -271,7 +271,7 @@ score_result = runner.run(
 | 脚本 (本 skill) | [[agent/skills/factor/backtest/scripts/run_params_from_spec.py\|run_params_from_spec.py]] | SPEC.md + CLI override → 标准 FactorRunner 参数集; 同时承接 SPEC cache 自环预检 |
 | 脚本 (本 skill) | [[agent/skills/factor/backtest/scripts/backtest_contract.py\|backtest_contract.py]] | SPEC/研报参数契约解析, 防 runner 默认值误用 (§2.3 硬约束) |
 | Python API | `quant_core.factor.low_frequency_backtest.compute_low_frequency_backtest` | 低频 T+1 标准净值/回撤/分组收益 (§2.3) |
-| Python API | `quant_core.factor.leakage_audit` | 前视审计落 leakage_audit.json (§2.5) |
+| Python API | `quant_core.factor.leakage_audit` | 前视审计纯逻辑 API, 不承载 CLI (§2.5) |
 | Python API | `quant_core.factor.registry.load_factor_classes` | factor.py 多类加载 (§2.1) |
 | Python API | `quant_core.runtime.gpu_parallel` | GPU 并行资源计算器 (§6.2) |
 | Python API | `quant_core.utils.round_manager` (save_round_metadata / next_round_dir / get_current_round_dir) | rounds/r{N} phases 维护 (§1.2) |
