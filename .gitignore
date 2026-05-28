@@ -30,8 +30,9 @@ web/frontend/dist/
 
 # 配置 (本地, gitignored; example 入库)
 config/settings.yaml
+config/settings.*.yaml
 config/secrets.yaml
-config/featurize.yaml
+!config/settings.example.yaml
 
 .claude
 .claude-plugin

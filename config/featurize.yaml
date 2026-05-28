@@ -1,0 +1,6 @@
+ssh:
+  host: "workspace.featurize.cn"
+  port: 62655
+  user: "featurize"
+  password: "aa43077d"
+dataset_uuid: ""
