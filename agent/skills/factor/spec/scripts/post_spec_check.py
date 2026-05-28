@@ -9,15 +9,16 @@ validate_spec 校验结构合规 (章节齐, 字段齐); 本脚本校验内容�
   **无任何前缀** (无 `§`, 无 `SPEC.` 前缀). 引用时在 SKILL.md / 其他文档中写 `SPEC.N`,
   但 SPEC.md 自身章节标题就是纯整数. 本脚本**只**认这种格式.
 
-检查项 (8 类):
+检查项 (9 类):
   1. SPEC.1 来源 关键章节摘录 (研报复现): 至少 3 条, 含页码
-  2. SPEC.3 参数表 vs SPEC.4 信号定义: 参数名跨章节一致
-  3. SPEC.8 预期表 6 项 (IC/IR/年化/Sharpe/maxDD/超额): 数值在合理范围
-  4. SPEC.8 中间锚点: 每条带原文页码 (📖 p? 或 p?表?)
-  5. SPEC.5 数据合约 vs SPEC.4 信号定义: 引用的字段在 SPEC.5 全部列出
-  6. SPEC.9 前视清单: 至少 3 条, 覆盖典型场景 (公告日/未来收益/横截面)
-  7. SPEC.1 暂停/废弃状态: 是/否 一致 (不同时为是)
-  8. SPEC.5 字段语义 Task C 验证 (切片字段需 Task C 记录)
+  2. SPEC.3 参数表 vs SPEC.4 因子定义: 参数名跨章节一致
+  3. SPEC.7 Backtest 参数表: rebalance_period 显式, legacy horizons 不作为主参数
+  4. SPEC.8 预期表 6 项 (IC/IR/年化/Sharpe/maxDD/超额): 数值在合理范围
+  5. SPEC.8 中间锚点: 每条带原文页码 (📖 p? 或 p?表?)
+  6. SPEC.5 数据合约 vs SPEC.4 因子定义: 引用的字段在 SPEC.5 全部列出
+  7. SPEC.9 前视清单: 至少 3 条, 覆盖典型场景 (公告日/未来收益/横截面)
+  8. SPEC.1 暂停/废弃状态: 是/否 一致 (不同时为是)
+  9. SPEC.5 字段语义 Task C 验证 (切片字段需 Task C 记录)
 
 用法:
     .venv/bin/python3 agent/skills/factor/spec/scripts/post_spec_check.py \\
@@ -33,11 +34,24 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[5]  # agent/skills/factor/<skill>/scripts/x.py → AQH root
+sys.path.insert(0, str(ROOT / "agent/skills/factor/backtest/scripts"))
+from run_params_from_spec import parse_spec7_backtest_params  # noqa: E402
+from quant_core.factor.backtest import FactorScoreBacktestParams  # noqa: E402
 
 
 def section_pattern(section_num: int, title_re: str) -> str:
     """章节标题正则 — 只认 SPEC.md 实际格式: `## N` 或 `## N. <title>` (纯整数顶级)."""
     return rf"^#{{1,3}}\s*{section_num}\s*[\.、]?\s+{title_re}"
+
+
+FACTOR_DEFINITION_TITLE_RE = r"(?:因子定义|信号定义)"
+BACKTEST_PARAM_TITLE_RE = r"(?:Backtest\s*参数|Backtest参数|回测参数)"
+BACKTEST_EXPECT_TITLE_RE = r"(?:Backtest\s*预期|Backtest预期|回测预期|回测区间与预期|回测)"
+
+
+def _spec7_backtest_values(spec_md: str) -> dict[str, object]:
+    parsed = parse_spec7_backtest_params(spec_md).get("backtest", {})
+    return {name: item.get("value") for name, item in parsed.items()}
 
 
 def extract_section(spec_md: str, section_num: int, title_re: str) -> str | None:
@@ -66,10 +80,10 @@ def check_source_excerpts(spec_md: str) -> list[tuple[str, str]]:
 
 
 def check_param_cross_consistency(spec_md: str) -> list[tuple[str, str]]:
-    """SPEC.3 参数表 vs SPEC.4 信号定义 — 参数名跨章节一致."""
+    """SPEC.3 参数表 vs SPEC.4 因子定义 — 参数名跨章节一致."""
     issues: list[tuple[str, str]] = []
     sec_3 = extract_section(spec_md, 3, "参数")      # 参数词汇表
-    sec_4 = extract_section(spec_md, 4, "信号定义")  # 信号定义
+    sec_4 = extract_section(spec_md, 4, FACTOR_DEFINITION_TITLE_RE)
     if not sec_3 or not sec_4:
         return issues
 
@@ -84,15 +98,42 @@ def check_param_cross_consistency(spec_md: str) -> list[tuple[str, str]]:
     if likely_params and len(params_3) >= 3:
         issues.append((
             "WARN",
-            f"SPEC.4 疑似引用 SPEC.3 未定义参数: {sorted(likely_params)[:5]}",
+            f"SPEC.4 因子定义疑似引用 SPEC.3 未定义参数: {sorted(likely_params)[:5]}",
         ))
+    return issues
+
+
+def check_backtest_param_table(spec_md: str) -> list[tuple[str, str]]:
+    """SPEC.7 Backtest 参数表必须结构化声明核心参数."""
+    issues: list[tuple[str, str]] = []
+    sec = extract_section(spec_md, 7, BACKTEST_PARAM_TITLE_RE)
+    if not sec:
+        return [("FAIL", "SPEC.7 Backtest参数表未提取")]
+    if not re.search(r"^\|.+\|$", sec, re.MULTILINE):
+        issues.append(("FAIL", "SPEC.7 Backtest参数表必须用 markdown 表格声明"))
+    if not re.search(r"`?rebalance_period`?", sec):
+        issues.append(("FAIL", "SPEC.7 缺 `rebalance_period`; backtest.py 不再接受 horizons 作为主参数"))
+    if re.search(r"`?horizons`?", sec, re.IGNORECASE) and not re.search(r"legacy|兼容|换算|替代|来源", sec, re.IGNORECASE):
+        issues.append(("WARN", "SPEC.7 出现 `horizons` 但未说明 legacy/换算关系; 应改为 rebalance_period"))
+    recommended = ["n_groups", "entry_lag", "direction"]
+    missing_recommended = [p for p in recommended if not re.search(rf"`?{p}`?", sec)]
+    if missing_recommended:
+        issues.append(("WARN", f"SPEC.7 建议显式声明常用口径参数: {missing_recommended}"))
+    params = _spec7_backtest_values(spec_md)
+    bt_param_names = set(FactorScoreBacktestParams.__dataclass_fields__)
+    bt_params = {k: v for k, v in params.items() if k in bt_param_names}
+    if "rebalance_period" in bt_params:
+        try:
+            FactorScoreBacktestParams(**bt_params).validate()
+        except Exception as exc:  # noqa: BLE001
+            issues.append(("FAIL", f"SPEC.7 FactorScoreBacktestParams 校验失败: {exc}"))
     return issues
 
 
 def check_expected_metrics(spec_md: str) -> list[tuple[str, str]]:
     """SPEC.8 预期表 IC/IR/年化等 — 数值在合理范围."""
     issues: list[tuple[str, str]] = []
-    sec = extract_section(spec_md, 8, "回测")
+    sec = extract_section(spec_md, 8, BACKTEST_EXPECT_TITLE_RE)
     if not sec:
         return issues
 
@@ -121,7 +162,7 @@ def check_expected_metrics(spec_md: str) -> list[tuple[str, str]]:
 def check_anchors_have_page_ref(spec_md: str) -> list[tuple[str, str]]:
     """SPEC.8 中间锚点每条带原文页码 (📖 p? 或 p?表?)."""
     issues: list[tuple[str, str]] = []
-    sec = extract_section(spec_md, 8, "回测")
+    sec = extract_section(spec_md, 8, BACKTEST_EXPECT_TITLE_RE)
     if sec is None:
         return issues
     # 锚点行 (| A1 | ... )
@@ -136,10 +177,10 @@ def check_anchors_have_page_ref(spec_md: str) -> list[tuple[str, str]]:
 
 
 def check_data_contract_vs_signal(spec_md: str) -> list[tuple[str, str]]:
-    """SPEC.5 数据合约引用的 matrix 应被 SPEC.4 信号定义实际使用."""
+    """SPEC.5 数据合约引用的 matrix 应被 SPEC.4 因子定义实际使用."""
     issues: list[tuple[str, str]] = []
     sec_5 = extract_section(spec_md, 5, "数据合约")
-    sec_4 = extract_section(spec_md, 4, "信号定义")
+    sec_4 = extract_section(spec_md, 4, FACTOR_DEFINITION_TITLE_RE)
     if not sec_5 or not sec_4:
         return issues
 
@@ -150,7 +191,7 @@ def check_data_contract_vs_signal(spec_md: str) -> list[tuple[str, str]]:
     if declared_unused:
         issues.append((
             "WARN",
-            f"SPEC.5 声明的 {len(declared_unused)} 个 matrix 在 SPEC.4 信号定义未引用 (可能冗余): "
+            f"SPEC.5 声明的 {len(declared_unused)} 个 matrix 在 SPEC.4 因子定义未引用 (可能冗余): "
             f"{sorted(declared_unused)[:3]}",
         ))
     return issues
@@ -251,6 +292,7 @@ def main() -> None:
     checks = [
         ("SPEC.1 摘录数量+页码", check_source_excerpts),
         ("SPEC.3↔SPEC.4 参数跨章节一致", check_param_cross_consistency),
+        ("SPEC.7 Backtest参数表", check_backtest_param_table),
         ("SPEC.8 预期数值范围", check_expected_metrics),
         ("SPEC.8 中间锚点页码", check_anchors_have_page_ref),
         ("SPEC.5↔SPEC.4 数据合约一致", check_data_contract_vs_signal),

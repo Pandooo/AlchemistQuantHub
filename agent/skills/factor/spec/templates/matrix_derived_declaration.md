@@ -1,4 +1,4 @@
-# SPEC.3 matrix-derived 因子声明模板 (条件触发)
+# SPEC.6 matrix-derived 因子声明模板 (条件触发)
 
 > **设计文档**: `.platform/design_docs/matrix_derived_factor_architecture.md` (v2.1, 2026-05-12)
 >
@@ -8,27 +8,27 @@
 
 ## 约束
 
-- 3.8 列出的 matrix_derived 因子必须在同一 factor.py 中实际存在 (factor_code 匹配)
+- SPEC.6 列出的 matrix_derived 因子必须在同一 factor.py 中实际存在 (factor_code 匹配)
 - 每个 matrix_derived 因子必须含: factor_code / 类型 / 公式 / 依赖 / frequency / 下游消费方
 - 锚点值字段 (★ Q4): **optional** — 原文有则录, 没有则空字段或省略
 
-## 复制到 SPEC.md 3.8 段
+## 复制到 SPEC.md 6 因子集声明段
 
 ```markdown
-## 3.8 matrix-derived 因子声明
+### 6.2 matrix-derived 因子声明
 
 > 本节列出 research_replication 主因子依赖的所有 matrix_derived 中间因子. 强制回检.
 
-### 3.8.1 因子组清单
+#### 6.2.1 因子组清单
 
 | 组名 | 因子数 | 类型 | 上游依赖 | 下游消费方 (research_replication) |
 |---|---|---|---|---|
 | <group_1> | N | 类型描述 | matrix 名 list | research_replication factor_code list |
 | <group_2> | M | 类型描述 | upstream factor_code list | research_replication factor_code list |
 
-### 3.8.2 因子明细
+#### 6.2.2 因子明细
 
-#### 3.8.2.1 <FACTOR_CODE_1> (matrix_derived)
+##### 6.2.2.1 <FACTOR_CODE_1> (matrix_derived)
 
 - **factor_code**: <大写, 全局唯一>
 - **类型**: matrix_derived
@@ -43,11 +43,11 @@
   - IR: <e.g. 1.42>
   - <其他原文指标>
 
-#### 3.8.2.2 <FACTOR_CODE_2> (matrix_derived)
+##### 6.2.2.2 <FACTOR_CODE_2> (matrix_derived)
 
 ... (重复同样结构)
 
-### 3.8.3 容忍度声明 (optional)
+#### 6.2.3 容忍度声明 (optional)
 
 > 不声明时使用默认: matrix_derived IC ±2%, IR ±0.5 (宽松); research_replication IC ±0.5%, IR ±0.15 (严格).
 
@@ -58,8 +58,8 @@
 
 ## 与 align skill 的关系
 
-- align skill 在锚点对账时, 同时对账 3.8 列出的 matrix_derived 因子 (有锚点时)
-- align 容忍度: 按 3.8.3 声明 (如有) 或默认 (research_replication 严格 / matrix_derived 宽松)
+- align skill 在锚点对账时, 同时对账 SPEC.6 列出的 matrix_derived 因子 (有锚点时)
+- align 容忍度: 按 6.2.3 声明 (如有) 或默认 (research_replication 严格 / matrix_derived 宽松)
 
 ## 与 backtest skill 的关系
 
@@ -70,18 +70,18 @@
 ## 例子: hf_tech_factor (复现中信建投高频技术指标)
 
 ```markdown
-## 3.8 matrix-derived 因子声明
+### 6.2 matrix-derived 因子声明
 
-### 3.8.1 因子组清单
+#### 6.2.1 因子组清单
 
 | 组名 | 因子数 | 类型 | 上游依赖 | 下游消费方 |
 |---|---|---|---|---|
 | hf_aggr | 27 | 高频日聚合 (1min → daily) | manual_cn_eq_stock_quote_1m_* | 54 个 hf / hf_decay variant |
 | neutralized | 27 | 中性化 (winsorize + 行业+市值 OLS 残差) | 27 raw hf_decay factor + industry + size | (评估端点) |
 
-### 3.8.2 因子明细
+#### 6.2.2 因子明细
 
-#### 3.8.2.1 HF_AGGR_MONEY_FLOW_DAILY (matrix_derived)
+##### 6.2.2.1 HF_AGGR_MONEY_FLOW_DAILY (matrix_derived)
 
 - factor_code: HF_AGGR_MONEY_FLOW_DAILY
 - 类型: matrix_derived
@@ -92,7 +92,7 @@
 - 下游消费方: HF_TECH_MONEY_FLOW_HF, HF_TECH_MONEY_FLOW_HF_DECAY
 - 锚点值: (无, 原文未单独列 hf 中间值)
 
-#### 3.8.2.28 NEUT_MONEY_FLOW_HF_DECAY (matrix_derived)
+##### 6.2.2.28 NEUT_MONEY_FLOW_HF_DECAY (matrix_derived)
 
 - factor_code: NEUT_MONEY_FLOW_HF_DECAY
 - 类型: matrix_derived

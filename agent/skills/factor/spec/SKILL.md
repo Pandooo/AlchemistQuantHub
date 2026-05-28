@@ -18,7 +18,7 @@ skip-allowed: false  # 入口阶段, 不可跳过
 
 ## 概述
 
-将因子想法、研报、或口头描述转化为精确的 SPEC.md 规约文件。通过苏格拉底式对话（类似量化因子路演），逐步澄清经济逻辑、参数定义、信号构建、回测预期和前视偏差风险。
+将因子想法、研报、或口头描述转化为精确的 SPEC.md 规约文件。通过苏格拉底式对话（类似量化因子路演），逐步澄清经济逻辑、参数定义、因子构建、Backtest 参数、回测预期和前视偏差风险。
 
 - **输入**: 研报 PDF / 因子想法描述 / 持仓数据 / 现有代码
 - **输出**: `factor/research/{user}/{factor_name}/SPEC.md`
@@ -32,15 +32,39 @@ SPEC.md 是 factor.py 的"合约文件" — **它的每个字段最终落地到 
 | SPEC 字段 | quant_core.factor 落点 | 校验脚本 |
 |---|---|---|
 | header **factor_code / factor_name / author / version / category / market / frequency / description** (§2.1) | `BaseFactor.{factor_code/factor_name/...}` 8 个 class 字段 (`base.py`) | `validate_spec.py` 结构校验 + `validate_factor()` 代码校验 |
-| `SPEC.3` 周期参数 + header `frequency` | `execute_factor` 内部 `_filter_rebal_dates` 自动过滤调仓日 (`execute.py`) | quant_core 内置 |
-| `SPEC.6` mask 声明 (ST/停牌/涨跌停过滤) | `BaseFactor.masks = (Mask(field, rule, value, applies_to), ...)` (`base.py`); `execute_factor` 在 calc 前自动注入 (`execute.py`) | `validate_spec.py` matrix 引用存在性 + align skill 比对 SPEC ↔ factor.py |
-| `SPEC.5` 数据合约的字段名 + matrix 名 | `Dependency(field, window)` (`base.py`) + `MatrixAdapter.get_matrix(matrix_name)` (`data.adapter`) | `validate_spec.py` matrix 引用存在性 |
-| `SPEC.4` 信号定义的公式 | `Factor.calc(self, data)` 或 `calc(self, data, *, data_meta=None)` 实现 (签名由 `validators._validate_class` 检查; `data_meta` 含 `FieldMeta` resample 元信息) | `validate_factor()` |
-| `SPEC.8` 回测区间 + 预期 IC/IR/年化 + 中间锚点 | `FactorRunner.run(start, end)` (`runner.py`) 产 score → `backtest.analyze_factor_scores(horizons, n_groups, entry_lag)` 产 IC/分组 | **`align/scripts/spec_diff.py` 区间判定 (仅 align(full), construct 不验)** |
+| `SPEC.3` 因子参数词汇表 + header `frequency` | `execute_factor` 内部 `_filter_rebal_dates` 控制 score 计算频率 (`execute.py`)；公式参数进入 `Factor.calc()` / `PostProcess` / `Dependency.window` | `validate_spec.py` 参数标注校验 + `validate_factor()` 代码校验 |
+| `SPEC.4` 因子定义的公式 / 伪代码 / 时序 | `Factor.calc(self, data)` 或 `calc(self, data, *, data_meta=None)` 实现 (签名由 `validators._validate_class` 检查; `data_meta` 含 `FieldMeta` resample 元信息) | `validate_factor()` |
+| `SPEC.5` 数据合约的字段名 + matrix 名 + mask 声明 | `Dependency(field, window)` + `Mask(field, rule, value, applies_to)` (`base.py`)；`MatrixAdapter.get_matrix(matrix_name)` (`data.adapter`) | `validate_spec.py` matrix 引用存在性 + align skill 比对 SPEC ↔ factor.py |
+| `SPEC.6` 因子集声明 | `FactorRunner.run_many(factors, score_dir, start, end, universe, ...)` 按 `FactorDependencyGraph`/registry 拓扑顺序跑多 Factor / matrix_derived 上游 | `validate_spec.py` 的 `check_factor_set_declaration` |
+| `SPEC.7` Backtest 参数表 | `FactorScoreBacktestParams(...)` + `run_score_backtest(score_path, output_dir, params, ...)` (`backtest.py`); `rebalance_period` 替代 legacy `horizons` | `validate_spec.py` 结构校验 + `post_spec_check.py` 参数表回检 |
+| `SPEC.8` Backtest 预期 + 中间锚点 | 读取 `run_score_backtest()` 标准产物 (`summary.parquet` / `ic_series.parquet` / `group_nav.parquet` 等) 后由 align(full) 对账 | **`align/scripts/spec_diff.py` 区间判定 (仅 align(full), construct 不验)** |
 | `SPEC.9` 前视清单 | `BaseFactor.calc` 内部 + `Dependency.window` lookback anchor 保证 | `validate_factor()` 代码合规 (AST 扫 .shift 负数 / bfill / merge) + backtest 业务嗅探 (单调性 / 极端 IC/Sharpe SUSPECT) |
 | factor.py 加载 | `load_factor_class(file_path)` (`factor_class_registry.py`) | scaffold.py / run_checkpoints.py / spec_diff.py 入口 |
 | 因子发现 (research + standard) | `FactorClassRegistry().discover()` (`factor_class_registry.py`) — research + standard 均走动态扫盘; 持久化状态在 StateIndex | §1.2 因子族检测 |
 | factor.py 模板 | `DEFAULT_TEMPLATE / render_default_template` (`templates.py`) | scaffold.py 渲染 |
+
+**新调用骨架 (score → backtest 两段式)**:
+
+```python
+from quant_core.factor import FactorRunner
+from quant_core.factor.backtest import FactorScoreBacktestParams, run_score_backtest
+
+runner = FactorRunner(user=user, factor_name=factor_name)
+score_results = runner.run_many(
+    factors,
+    score_dir=round_dir / "factors",
+    start=spec_cfg["start"],
+    end=spec_cfg["end"],
+    universe=spec_cfg.get("universe"),
+)
+
+for factor_code in score_results:
+    run_score_backtest(
+        round_dir / "factors" / factor_code / "score.parquet",
+        round_dir / "factors" / factor_code,
+        FactorScoreBacktestParams(**spec_cfg["backtest"]),
+    )
+```
 
 **铁律**: SPEC 写完 ≠ 写完, 必须能通过 `validate_spec.py` (SPEC 文档合规) + `validate_factor.py` 风格的 quant_core 代码合规, 后续 scaffold 渲染的 factor.py 才合规.
 
@@ -76,7 +100,7 @@ SPEC 创建前确认因子作者用户，据此确定目录位置：
 2. 发现依赖报告后, 先检查依赖报告是否已入文献池；未入池则按上方流程补入。
 3. 读取依赖报告中与本策略有关的参数、数据处理、调仓口径、模型结构和历史实验结论；不能只记录标题。
 4. 在 `SPEC.1 来源` 增加"依赖报告"表, 至少包含: `doc_id / 标题 / 依赖内容 / 影响章节 / 已读状态`。
-5. 依赖报告给出的参数或历史结论必须流入 `SPEC.3` / `SPEC.4` / `SPEC.8` 或 `SPEC.9`; 若读后判定无关, 在表中写明"无直接参数影响"。
+5. 依赖报告给出的参数、Backtest 口径或历史结论必须流入 `SPEC.3` / `SPEC.4` / `SPEC.7` / `SPEC.8` 或 `SPEC.9`; 若读后判定无关, 在表中写明"无直接参数影响"。
 
 > 目的: 避免只复现主报告而漏掉系列报告里的模型历史、参数默认值、消融设定和回测口径。缺依赖报告时 SPEC 只能标 `blocked_by_dependency_report`, 不进入 construct。
 
@@ -109,7 +133,7 @@ existing = reg.list_factors()  # 返 [FactorEntry(factor_code, factor_name, cate
 
 ### §1.3 框架选择 — 不可跳过
 
-SPEC 编写前, 必须判定因子的**架构路径**, 此判定决定 SPEC 结构 (是否需要 `SPEC.7` 因子集声明的 matrix_derived 子段).
+SPEC 编写前, 必须判定因子的**架构路径**, 此判定决定 SPEC 结构 (是否需要 `SPEC.6` 因子集声明的 matrix_derived 子段).
 
 **步骤**:
 
@@ -119,15 +143,15 @@ SPEC 编写前, 必须判定因子的**架构路径**, 此判定决定 SPEC 结�
 | origin | 设计初衷 | 适用 |
 |---|---|---|
 | `research_replication` | **终端因子** — 研报核心结论, 独立具备研究评估价值 | 单阶段 calc() 内完成; 或中间结果不需要独立追溯/复用 |
-| `matrix_derived` | **中间因子** — 为终端因子服务, 独立可追溯/可复用/可测试 | 满足三条: 角色=中间过程 + 本质=宽表因子化 + 目标=非独立研究终点 (详见 §2.10) |
+| `matrix_derived` | **中间因子** — 为终端因子服务, 独立可追溯/可复用/可测试 | 满足三条: 角色=中间过程 + 本质=宽表因子化 + 目标=非独立研究终点 (详见 §2.8) |
 | `self_built` | **自研因子** — 无研报对照 | 用户自研 |
 
-3. **确认**: 计算图仅 1 层或中间结果是临时变量 → 记录 `single_stage`, 跳到 §1.4. 计算图 ≥2 层且中间产物满足 matrix_derived 三条件 → AskUserQuestion 确认 `multi_stage` (需 `SPEC.7` matrix_derived 子段)
+3. **确认**: 计算图仅 1 层或中间结果是临时变量 → 记录 `single_stage`, 跳到 §1.4. 计算图 ≥2 层且中间产物满足 matrix_derived 三条件 → AskUserQuestion 确认 `multi_stage` (需 `SPEC.6` matrix_derived 子段)
 4. **记录到 SPEC header**: `架构路径: single_stage / multi_stage` + `架构依据: {拓扑描述}`
 
-> multi_stage 决策影响: §1.4 经验检索 concern 增加 `matrix_derived`; `SPEC.7` 必填且需 matrix_derived 子段; `SPEC.4` 信号分层描述; `SPEC.5` 数据合约分层引用 factor_code.
+> multi_stage 决策影响: §1.4 经验检索 concern 增加 `matrix_derived`; `SPEC.6` 必填且需 matrix_derived 子段; `SPEC.4` 因子定义分层描述; `SPEC.5` 数据合约分层引用 factor_code.
 >
-> 历史教训: hf_tech_factor r1 — 按研报线性叙事写 single-stage SPEC, construct 才发现应为 multi_stage, 导致 SPEC 全面重写.
+> 历史教训: 某因子按研报线性叙事写 single-stage SPEC, construct 才发现应为 multi_stage, 导致 SPEC 全面重写.
 
 ### §1.4 历史经验检索（不可跳过）
 
@@ -140,7 +164,7 @@ SPEC 编写前, 必须判定因子的**架构路径**, 此判定决定 SPEC 结�
 3. **审阅结果**: 主进程过滤弱匹配
 4. **内联注入**: 将相关经验以 `[历史经验]` 标注注入 SPEC 对应章节:
    - 失败经验 → `SPEC.9` 前视偏差清单
-   - 成功经验 → `SPEC.4` 信号定义 / `SPEC.5` 数据合约
+   - 成功经验 → `SPEC.4` 因子定义 / `SPEC.5` 数据合约
    - 理论经验 → `SPEC.2` 经济逻辑
 
 5. **SPEC 末尾汇总**: 追加 `## 历史经验` 汇总表（标签/类别/注入位置/建议）
@@ -150,8 +174,8 @@ SPEC 编写前, 必须判定因子的**架构路径**, 此判定决定 SPEC 结�
 
 | 工具 | 用途 | 用法 |
 |------|------|------|
-| [[agent/skills/factor/spec/scripts/validate_spec.py\|validate_spec.py]] | 结构合规校验 (必填章节齐 + BaseFactor 8 字段齐 + 📖/[假设] 标注规范 + `SPEC.8` 锚点存在性 + 来源类型一致性 + 数据合约引用 matrix 校验) — 不验数值, 仅验结构 | `.venv/bin/python3 agent/skills/factor/spec/scripts/validate_spec.py factor/research/{user}/{name}/SPEC.md` |
-| [[agent/skills/factor/spec/scripts/post_spec_check.py\|post_spec_check.py]] | §4.1 强制回检 (8 类深度内容检查: 摘录页码 + 参数跨章节一致 + 预期数值范围 + 锚点页码 + 数据合约/信号一致 + 前视清单覆盖 + 暂停/废弃一致 + `SPEC.5` 字段语义 Task C 验证) | `.venv/bin/python3 agent/skills/factor/spec/scripts/post_spec_check.py factor/research/{user}/{name}/SPEC.md` |
+| [[agent/skills/factor/spec/scripts/validate_spec.py\|validate_spec.py]] | 结构合规校验 (必填章节齐 + BaseFactor 8 字段齐 + 📖/[假设] 标注规范 + `SPEC.7` Backtest 参数表 + `SPEC.8` 锚点存在性 + 来源类型一致性 + 数据合约引用 matrix 校验) — 不验数值, 仅验结构 | `.venv/bin/python3 agent/skills/factor/spec/scripts/validate_spec.py factor/research/{user}/{name}/SPEC.md` |
+| [[agent/skills/factor/spec/scripts/post_spec_check.py\|post_spec_check.py]] | §4.1 强制回检 (9 类深度内容检查: 摘录页码 + 参数跨章节一致 + Backtest 参数表 + 预期数值范围 + 锚点页码 + 数据合约/因子定义一致 + 前视清单覆盖 + 暂停/废弃一致 + `SPEC.5` 字段语义 Task C 验证) | `.venv/bin/python3 agent/skills/factor/spec/scripts/post_spec_check.py factor/research/{user}/{name}/SPEC.md` |
 
 > 退出码: 0=PASS / 1=路径错 / 2=FAIL / 3=PASS_WITH_WARN. `--strict` 模式 WARN 也算失败.
 
@@ -166,13 +190,13 @@ SPEC 编写前, 必须判定因子的**架构路径**, 此判定决定 SPEC 结�
 | 任务 | 触发 | 子任务输入 | 返回 |
 |---|---|---|---|
 | **Task A 数据可用性盘点** | `SPEC.5` 数据需求 ≥ 6 项 / 多源混合 / 上下文压力大 | 需求清单 (资产/字段/频率/区间/口径) | 每项 HIT / PARTIAL / MISS + 补齐源建议 |
-| **Task C 字段语义 sample 验证** ⭐ | `SPEC.5` 含切片字段 (e.g. `con_year=base` / `standard=9` / `enddate.month=12`) **或** 切换数据源 (Wind→gogoal 类) | (matrix_name + `SPEC.4` 描述 + 1-2 个 sample) | 对每个 sample: matrix 值 / raw 同条件全行 / 切片推断 / 语义判定 ✅⚠️❌ |
+| **Task C 字段语义 sample 验证** ⭐ | `SPEC.5` 含切片字段 (e.g. `con_year=base` / `standard=9` / `enddate.month=12`) **或** 切换数据源 (Wind→gogoal 类) | (matrix_name + `SPEC.4` 因子定义 + 1-2 个 sample) | 对每个 sample: matrix 值 / raw 同条件全行 / 切片推断 / 语义判定 ✅⚠️❌ |
 
 **调用模板** — 用 Agent 工具 + `subagent_type="auto-data-ops"`, 描述任务类型 (A 或 C) + 输入. **不要在 AskUser 选项里列固定源名/路径示例**, 由 subagent 动态给出.
 
 **主 agent 消化**:
 - Task A: HIT → 写入 `SPEC.5`; PARTIAL → AskUser 确认补齐; MISS → AskUser 选源 → `/auto-data:{源}` 落数据 → 复验
-- Task C: ✅ → `SPEC.5` 末尾追加"语义验证记录"; ⚠️/❌ → AskUser: 改 `SPEC.4` 描述 vs 重 build matrix
+- Task C: ✅ → `SPEC.5` 末尾追加"语义验证记录"; ⚠️/❌ → AskUser: 改 `SPEC.4` 因子定义 vs 重 build matrix
 
 **Task C 价值**: 若 spec 阶段委派 Task C 抽 1 个 (stock, date) 样本对照字段语义, 可提前发现字段含义误读 (如 FY0/FY1 混淆、滚动窗口不一致), 避免到 construct/backtest 才暴露.
 
@@ -198,12 +222,12 @@ SPEC.md 文档结构扁平化, 全部使用整数顶级章节. 触发条件汇�
 |---|---|---|---|
 | `SPEC.1 来源` | 报告标题/作者/地址/关键摘录/暂停/废弃 + 📖/[假设] 溯源标注 | research_replication 必填 | §2.3 |
 | `SPEC.2 经济逻辑` | 市场低效来源 / 持续 / 失效条件 | 必填 | §2.4 |
-| `SPEC.3 参数词汇表` | 含义/单位/当前值/约束 + 周期参数 | 必填 | §2.5 |
-| `SPEC.4 信号定义` | 公式 + 伪代码 + 时间对齐 + 口径歧义消融 + 代码方向声明 | 必填 | §2.6 |
-| `SPEC.5 数据合约` | matrix 字段映射 + 字段语义交叉验证 + 数据源切换对照 | 必填 | §2.7 |
-| `SPEC.6 数据过滤 mask` | ST/停牌/涨跌停 (BaseFactor.masks) | 可选 | §2.8 |
-| `SPEC.7 因子集声明` | 多因子声明 + matrix 衍生角色标注 (依赖拓扑/锚点/容忍度) | 条件 | §2.9 |
-| `SPEC.8 回测区间与预期` | 起止 + IC/IR + 中间验证锚点 | 必填 | §2.10 |
+| `SPEC.3 参数词汇表` | 因子公式/后处理/数据窗口参数的含义、单位、当前值、约束、📖/[假设] 标注 | 必填 | §2.5 |
+| `SPEC.4 因子定义` | 公式 + 伪代码 + 时间对齐 + 口径歧义消融 + 代码方向声明 | 必填 | §2.6 |
+| `SPEC.5 数据合约` | matrix 字段映射 + Dependency/Mask 声明 + 字段语义交叉验证 + 数据源切换对照 | 必填 | §2.7 |
+| `SPEC.6 因子集声明` | 多因子声明 + matrix 衍生角色标注 (依赖拓扑/锚点/容忍度) | 条件 | §2.8 |
+| `SPEC.7 Backtest 参数表` | `FactorRunner.run_many` score 参数 + `FactorScoreBacktestParams` 非默认参数结构化声明 | 必填 | §2.9 |
+| `SPEC.8 Backtest 预期` | 预期 IC/IR/年化/换手/回撤范围 + 中间验证锚点 | 必填 | §2.10 |
 | `SPEC.9 前视偏差清单` | 泄露点逐项列举 | 必填 | (基于 SPEC.4 自动生成) |
 
 ### §2.3 SPEC.1 来源 (含溯源标注)
@@ -238,17 +262,18 @@ SPEC.md 文档结构扁平化, 全部使用整数顶级章节. 触发条件汇�
 
 | 周期类型 | 归属 | 消费方 |
 |---------|------|------|
-| 因子值刷新周期 | header `frequency` (D/W/M/Q/Y) | runner 自动 filter rebal_date |
-| 调仓周期 | `SPEC.3` 参数 `rebal_period` | backtest skill |
+| 因子值刷新周期 | header `frequency` (D/W/M/Q/Y) | `execute_factor` 自动 filter score 日期 |
+| 公式窗口 / 滞后窗口 | `SPEC.3` 参数 (如 `lookback_window`) | `Dependency.window` / `Factor.calc()` |
+| 后处理参数 | `SPEC.3` 参数 (如 winsorize sigma / neutralize field) | `BaseFactor.post_processing` |
 | 品种筛选更新周期 | `SPEC.3` 参数 `universe_refresh` | strategy skill |
 | 资金再平衡周期 | `SPEC.3` 参数 `cash_rebalance` | strategy skill |
 
 **规则**:
-- 因子值刷新 = 调仓 (最常见) → header `frequency` + `SPEC.3 rebal_period` 一致
-- 因子值刷新 ≠ 调仓 → 二者独立填写, `SPEC.4` 明确时序对齐
-- 任一未说明 → AskUserQuestion 追问
+- 因子值刷新 ≠ 调仓/收益评价窗口; 调仓与收益评价口径统一写入 `SPEC.7 Backtest 参数表`
+- `SPEC.3` 只收录因子构造自身所需参数; `FactorScoreBacktestParams` 参数不要混在这里
+- 因子定义中任一周期、窗口未说明 → AskUserQuestion 追问
 
-### §2.6 SPEC.4 信号定义 (含口径歧义消融 + 代码方向声明)
+### §2.6 SPEC.4 因子定义 (含口径歧义消融 + 代码方向声明)
 
 `SPEC.4` 必含数学公式 + 伪代码 + 时间对齐声明. agent 对每个时间操作追问"T 时刻能用哪些数据".
 
@@ -272,7 +297,7 @@ SPEC.md 文档结构扁平化, 全部使用整数顶级章节. 触发条件汇�
 | 符号反向 | "因子 = -(预测偏差)" | 自然方向 | `code: -predicted_value` |
 | 时序 shift | "T 月信号 → T+1 月收益" | 当期 (无 shift) | `code: returns.shift(-1)` |
 
-### §2.7 SPEC.5 数据合约 (含字段交叉验证 + 数据源切换)
+### §2.7 SPEC.5 数据合约 (含 Dependency / Mask / 字段交叉验证 + 数据源切换)
 
 `SPEC.5` 描述每步 input shape → output shape, 用现有数据验证 shape 预期.
 
@@ -296,33 +321,23 @@ SPEC.md 文档结构扁平化, 全部使用整数顶级章节. 触发条件汇�
 
 **为什么必填**: 数据源差异是 align 阶段归因最大变量, 提前列差异避免 backtest/align 时从头猜.
 
-**与 BaseFactor 落点**: `SPEC.5` 字段名 + matrix 名 → `Dependency(field, window)` + `MatrixAdapter.get_matrix(matrix_name)`. 校验: `validate_spec.py` 验 matrix 引用存在性.
+**Dependency 声明**: 每个进入 `calc(data)` 的字段必须写明 `field / matrix_name / window / 频率 / PIT 口径 / 缺失处理 / 是否 intraday_1min / 是否 sparse_ffill / 是否 industry dummy`.
 
-### §2.8 SPEC.6 数据过滤 mask (可选, ST/停牌/涨跌停)
+**Mask 声明 (可选, 但触发即必填)**:
+- 触发: 因子作者或原文要求在计算前过滤 ST / 停牌 / 涨跌停 / 一字板 / 流动性下限
+- 写法: mask 名 / 用途 / matrix 字段 / rule / value / applies_to / 备注
+- 落点: `BaseFactor.masks = (Mask(field, rule, value, applies_to, name), ...)`; `execute_factor` 在 calc 前注入, mask 字段本身不进 `data` dict
+- `rule`: `eq` / `ne` / `gt` / `lt` / `ge` / `le` / `isin` / `notna` / `isna` / `Callable[[DataFrame], DataFrame]`
 
-**触发**: 因子作者或原文要求在计算前过滤 ST / 停牌 / 涨跌停 / 一字板 / 流动性下限.
+**与 BaseFactor 落点**: `SPEC.5` 字段名 + matrix 名 → `Dependency(field, window)` / `Mask(...)` + `MatrixAdapter.get_matrix(matrix_name)`. 校验: `validate_spec.py` 验 matrix 引用存在性.
 
-**与 `SPEC.5` 的关系**: `SPEC.5` 描述"哪些 dep 数据进 calc"; `SPEC.6` 描述"哪些 (date, symbol) 进入前要 NaN 化". mask 数据本身也是 matrix, 但**不**进 calc data dict.
-
-**SPEC 写法**: `SPEC.6` 列每条 mask 声明 — mask 名 / 用途 / matrix 字段 / rule / value / applies_to / 备注. 落到 factor.py 为 `Mask(field, rule, value, applies_to, name)` 元组.
-
-**rule 取值**: `eq` / `ne` / `gt` / `lt` / `ge` / `le` / `isin` / `notna` / `isna` / `Callable[[DataFrame], DataFrame]`.
-
-**applies_to 语义**: `()` 默认全局 (intraday_1min dep 当前版本跳过); `("close",)` 仅指定字段.
-
-**与 PostProcess 区分**: mask 是 calc **输入**的"行/位置过滤器"; PostProcess 是 calc **输出**截面的"分布调整器". 两者职责正交.
-
-**为什么独立列出**: (1) SPEC 直读看得到过滤策略; (2) align 比对 `SPEC.6` ↔ factor.py `BaseFactor.masks`; (3) 数据缺口 (mask matrix 未 build) 早预警.
-
-**常用 mask matrix 现状**: 详见 `factor/README.md` 同步维护表 — 状态由 `.data/matrix/` 动态维护, SKILL 不固化具体字段清单 (避免与实际状态分歧).
-
-### §2.9 SPEC.7 因子集声明 (条件触发, 合并多因子 + matrix 衍生)
+### §2.8 SPEC.6 因子集声明 (条件触发, 合并多因子 + matrix 衍生)
 
 **触发**: (单 factor.py 内含 ≥ 2 个 Factor 类) **OR** (任一 Factor 类 `origin = "matrix_derived"` / `架构路径 = multi_stage`).
 
 **模板**: `templates/multi_factor_declaration.md` (基础多因子) + `templates/matrix_derived_declaration.md` (matrix_derived 子部分).
 
-**结构**: `SPEC.7` 统一列出所有 Factor 类, 按 origin 区分字段:
+**结构**: `SPEC.6` 统一列出所有 Factor 类, 按 origin 区分字段:
 
 | 字段 | 所有 Factor 必填 | 仅 matrix_derived 追加 |
 |---|---|---|
@@ -349,8 +364,8 @@ SPEC.md 文档结构扁平化, 全部使用整数顶级章节. 触发条件汇�
 **反例 (不是 matrix_derived)**: 研报核心因子复现 → `research_replication`; 自研创新因子 → `self_built`; 任何作为终端产物用于回测/策略评估的因子.
 
 **强制回检** (`validate_spec.py:check_factor_set_declaration`):
-- factor.py 多 Factor 类 OR 含 `origin="matrix_derived"` → `SPEC.7` 必填
-- `SPEC.7` 列出的 factor_code 必须在 factor.py 实际存在
+- factor.py 多 Factor 类 OR 含 `origin="matrix_derived"` → `SPEC.6` 必填
+- `SPEC.6` 列出的 factor_code 必须在 factor.py 实际存在
 - matrix_derived 类必须声明上游依赖
 
 **与下游 skill 关系**:
@@ -358,9 +373,31 @@ SPEC.md 文档结构扁平化, 全部使用整数顶级章节. 触发条件汇�
 - align: 锚点对账容忍度差异化 (research_replication 严格 / matrix_derived 宽松)
 - standard: 入库后拆散为独立 `<cat>/<factor_code_lower>/` 目录
 
-### §2.10 SPEC.8 回测区间与预期 (含中间验证锚点)
+### §2.9 SPEC.7 Backtest 参数表 (score 参数 + backtest.py 非默认参数)
 
-`SPEC.8` 必含: 起止日期 / 频率 / 预期 IC/IR/换手率范围 / 中间验证锚点.
+`SPEC.7` 是 backtest skill 的唯一参数契约。所有会传给 `FactorRunner.run_many(...)` 或 `FactorScoreBacktestParams(...)`、且不应使用默认值的参数，必须在这里用表格结构化声明并标注来源。
+
+**模板**: `templates/backtest_params.md`.
+
+**score 计算参数 (传给 `FactorRunner.run_many`)**:
+- `start` / `end`: score 计算起止日期，必须显式给出
+- `universe` 或 `ids`: 二选一；不得同时给
+- `score_dir` / `stage`: 由 backtest skill 按 round 自动派生，通常无需写入 SPEC
+- `skip_post`: 仅做后处理消融时声明；常规复现不写
+
+**Backtest 参数 (传给 `FactorScoreBacktestParams`)**:
+- 必填: `rebalance_period`; 它是收益评价窗口/持有期，替代 legacy `horizons`
+- 非默认必填: `benchmark` / `benchmark_field` / `n_groups` / `universe` / `start` / `end` / `entry_lag` / `fuzzy_rebalance_start` / `direction` / `winsorize_sigma` / `standardize` / `neutralize_industry` / `industry_scheme` / `industry_field` / `min_listing_days` / `exclude_st` / `exclude_suspended` / `exclude_untradeable` / `close_field` / `adj_factor_field` / `tradeable_field` / `st_field` / `suspended_field` / `listed_date_field` / `autocorr_lags` / `require_universe_preprocess`
+
+**规则**:
+- 不再把 `horizons` 写成主参数；旧报告写 `T+1 → T+11` 时，换算为 `rebalance_period=10, entry_lag=1`
+- `n_groups` / `entry_lag` / `direction` 即使采用默认值，也建议显式列出来源，避免复现口径被默认值悄悄改写
+- 行业中性、ST/停牌/上市天数剔除若被启用，必须同时在 `SPEC.5` 写对应 matrix 依赖或数据缺口
+- `SPEC.7` 只描述参数，不写预期 IC/IR/年化等结果判断；这些进入 `SPEC.8`
+
+### §2.10 SPEC.8 Backtest 预期 (含中间验证锚点)
+
+`SPEC.8` 只保留预期结果与锚点: 预期 IC/IR/年化/换手率/回撤范围 + 中间验证锚点. 参数口径全部写入 `SPEC.7`.
 
 **预期范围**: 即异常检测基线, **必须确认**. AskUserQuestion 追问合理 IC/IR/换手率范围.
 
@@ -368,7 +405,7 @@ SPEC.md 文档结构扁平化, 全部使用整数顶级章节. 触发条件汇�
 
 **★ 锚点验证阶段归属**:
 - ❌ spec / construct skill **不验**锚点数值
-- ✅ align(full) skill **统一对账** — 走 [[agent/skills/factor/align/scripts/spec_diff.py|spec_diff.py]] 跑 FactorRunner 后与 `SPEC.8` 锚点 + 预期区间一并对比
+- ✅ align(full) skill **统一对账** — 走 [[agent/skills/factor/align/scripts/spec_diff.py|spec_diff.py]] 读取 `run_score_backtest()` 标准产物后与 `SPEC.8` 锚点 + 预期区间一并对比
 
 **为什么**: construct 不对结果数值负责. 若锚点在 construct 就 stop, 会因数据源差异 / 实现细节差异等非代码 bug 反复 abort. align(full) 一次性归因.
 
@@ -407,8 +444,9 @@ SPEC 编写过程中, agent 必须按因子属性判定以下章节是否触发.
 | 研报来源 | header `origin = research_replication` | `SPEC.1` 来源 + 溯源标注; `SPEC.4` 口径歧义消融; `SPEC.8` 中间锚点 | §2.3 / §2.6 / §2.10 |
 | 数据源切换 | 实际数据源 ≠ 原研报数据源 | `SPEC.5` 数据源切换对照表 | §2.7 |
 | matrix 字段缺口 | `SPEC.5` 引用字段不存在 | `[缺]` 标注 + 数据缺口表 → 路由 `/auto-data:matrix-build` | §2.7 |
-| 数据过滤需求 | 原文/作者要求过滤 ST / 停牌 / 涨跌停 / 流动性下限 | `SPEC.6` mask 声明 | §2.8 |
-| 因子集 (多因子 OR 多阶段) | factor.py 内 ≥ 2 个 Factor 类 OR `架构路径 = multi_stage` (§1.3 判定) OR `origin = "matrix_derived"` | `SPEC.7` 因子集声明 (多因子基础 + matrix_derived 子段) | §2.9 |
+| 数据过滤需求 | 原文/作者要求过滤 ST / 停牌 / 涨跌停 / 流动性下限 | `SPEC.5` Mask 声明 | §2.7 |
+| 因子集 (多因子 OR 多阶段) | factor.py 内 ≥ 2 个 Factor 类 OR `架构路径 = multi_stage` (§1.3 判定) OR `origin = "matrix_derived"` | `SPEC.6` 因子集声明 (多因子基础 + matrix_derived 子段) | §2.8 |
+| Backtest 非默认参数 | 报告/用户指定调仓、建仓延迟、分组数、基准、行业中性、过滤、复权等口径 | `SPEC.7` Backtest 参数表 | §2.9 |
 
 **回检**: §4.1 强制回检阶段, agent 走查本表, 触发条件命中但相应 SPEC 章节未填 → FAIL.
 
@@ -426,7 +464,7 @@ SPEC 初稿完成后，生成确认摘要之前：
 .venv/bin/python3 agent/skills/factor/spec/scripts/validate_spec.py \
     factor/research/{user}/{name}/SPEC.md
 
-# 2. 深度内容回检 (8 类: 摘录页码 + 参数跨章节 + 数值范围 + 锚点 + 数据合约 + 前视 + 暂停/废弃 + SPEC.5 字段语义 Task C)
+# 2. 深度内容回检 (9 类: 摘录页码 + 参数跨章节 + Backtest参数表 + 数值范围 + 锚点 + 数据合约 + 前视 + 暂停/废弃 + SPEC.5 字段语义 Task C)
 .venv/bin/python3 agent/skills/factor/spec/scripts/post_spec_check.py \
     factor/research/{user}/{name}/SPEC.md
 ```
@@ -458,12 +496,14 @@ SPEC 初稿完成后，生成确认摘要之前：
 SPEC.1 来源: [研报标题/自研/衍生] ✓/✗
 SPEC.2 经济逻辑: [总结] ✓/✗
 SPEC.3 参数: [关键参数] ✓/✗
-SPEC.4 信号: [公式摘要 + 口径消融] ✓/✗
+SPEC.4 因子定义: [公式摘要 + 口径消融] ✓/✗
 SPEC.5 数据合约: [shape + 字段交叉验证] ✓/✗
-SPEC.8 回测预期: [区间 + IC/IR + 中间锚点] ✓/✗
+SPEC.6 因子集声明: [单因子/多因子/matrix_derived + 拓扑] ✓/✗
+SPEC.7 Backtest参数: [rebalance_period + n_groups + entry_lag + 非默认参数] ✓/✗
+SPEC.8 Backtest预期: [IC/IR/收益/换手/回撤 + 中间锚点] ✓/✗
 SPEC.9 前视清单: [N 项] ✓/✗
 历史经验: [N 条匹配, M 条内联] ✓/✗
-触发章节: [SPEC.6/7 按 §3.3 触发条件勾选] ✓/✗
+触发章节: [SPEC.5 mask / SPEC.6 / SPEC.7 按 §3.3 触发条件勾选] ✓/✗
 ```
 
 ### §4.3 确认后路由
@@ -479,13 +519,15 @@ SPEC.9 前视清单: [N 项] ✓/✗
 | 类型 | 资源 | 用途 |
 |------|------|------|
 | 脚本 (本 skill) | [[agent/skills/factor/spec/scripts/validate_spec.py\|validate_spec.py]] | SPEC.md 结构合规校验 (§1.5 / §4.1) |
-| 脚本 (本 skill) | [[agent/skills/factor/spec/scripts/post_spec_check.py\|post_spec_check.py]] | 8 类深度内容回检 (§1.5 / §4.1) |
+| 脚本 (本 skill) | [[agent/skills/factor/spec/scripts/post_spec_check.py\|post_spec_check.py]] | 9 类深度内容回检 (§1.5 / §4.1) |
 | 脚本 (跨 skill) | [[agent/skills/factor/align/scripts/spec_diff.py\|spec_diff.py]] | align(full) 锚点对账 (§2.10) |
 | 模板 | `templates/spec_header.md` | SPEC header 8 字段模板 (§2.1) |
+| 模板 | `templates/spec_full.md` | SPEC.1-9 完整骨架模板 (§2.2) |
 | 模板 | `templates/source_block.md` | SPEC.1 来源 + 溯源标注模板 (§2.3) |
 | 模板 | `templates/data_source_switch.md` | SPEC.5 数据源切换对照模板 (§2.7) |
-| 模板 | `templates/multi_factor_declaration.md` | SPEC.7 多因子声明模板 (§2.9) |
-| 模板 | `templates/matrix_derived_declaration.md` | SPEC.7 matrix_derived 子段模板 (§2.9) |
+| 模板 | `templates/multi_factor_declaration.md` | SPEC.6 多因子声明模板 (§2.8) |
+| 模板 | `templates/matrix_derived_declaration.md` | SPEC.6 matrix_derived 子段模板 (§2.8) |
+| 模板 | `templates/backtest_params.md` | SPEC.7 Backtest 参数表模板 (§2.9) |
 | skill (下游) | [[agent/skills/factor/construct/SKILL.md\|construct]] | 主线下一步 (§4.3) |
 | skill (下游) | [[agent/skills/factor/align/SKILL.md\|align]] | spec-only 对齐 (§4.3) |
 | skill (下游) | [[agent/skills/factor/standard/SKILL.md\|standard]] | matrix_derived 简化分支 (§4.3) |

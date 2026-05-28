@@ -9,21 +9,22 @@
   但 SPEC.md 自身章节标题就是纯整数. 本脚本**只**认这种格式.
 
   factor SPEC 9 章节 (规范见 factor/spec/SKILL.md §2.2):
-    1 来源 / 2 经济逻辑 / 3 参数词汇表 / 4 信号定义 / 5 数据合约 /
-    6 数据过滤 mask / 7 因子集声明 / 8 回测区间与预期 / 9 前视偏差清单
+    1 来源 / 2 经济逻辑 / 3 参数词汇表 / 4 因子定义 / 5 数据合约 /
+    6 因子集声明 / 7 Backtest参数表 / 8 Backtest预期 / 9 前视偏差清单
 
-校验项 (9 项):
-  1. 必填章节存在 (SPEC.1 来源 / SPEC.2 经济逻辑 / SPEC.3 参数 / SPEC.4 信号 /
-     SPEC.5 数据合约 / SPEC.8 回测预期 / SPEC.9 前视清单)
+校验项 (11 项):
+  1. 必填章节存在 (SPEC.1 来源 / SPEC.2 经济逻辑 / SPEC.3 参数 / SPEC.4 因子定义 /
+     SPEC.5 数据合约 / SPEC.7 Backtest参数表 / SPEC.8 Backtest预期 / SPEC.9 前视清单)
   2. BaseFactor 8 字段 header 完整 (factor_code/factor_name/author/version/category/market/frequency/description)
   3. 📖 标注完整性 (研报复现模式: 参数表每行需 📖 页码 或 [假设])
   4. SPEC.8 中间锚点 (研报复现必填, 至少 3 条 锚点 with 原文页码)
   5. SPEC.5 数据合约引用的 matrix 名能在 MatrixCatalog 找到 — 软警告
   6. SPEC.9 前视清单非空, 至少 3 条
   7. 来源类型 / 文献ID 一致性 (research_replication 必须有文献ID)
-  8. 架构路径决策 (header 必含 architecture_path; multi_stage 触发 SPEC.7 因子集声明)
-  9. SPEC.7 因子集声明 (factor.py 多 Factor 类 OR origin=matrix_derived → SPEC.7 必填)
+  8. 架构路径决策 (header 必含 architecture_path; multi_stage 触发 SPEC.6 因子集声明)
+  9. SPEC.6 因子集声明 (factor.py 多 Factor 类 OR origin=matrix_derived → SPEC.6 必填)
   10. 历史依赖报告闭包 (主报告出现沿用/详见/参考等线索时, SPEC.1 必须有依赖报告表)
+  11. SPEC.7 Backtest参数表包含 rebalance_period, 且不再把 horizons 当主参数
 
 用法:
     .venv/bin/python3 agent/skills/factor/spec/scripts/validate_spec.py \\
@@ -46,10 +47,22 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "agent/skills/factor/construct/scripts"))
 from scaffold import REQUIRED_FIELDS, extract_header_fields, validate_fields  # noqa: E402
 
+sys.path.insert(0, str(ROOT / "agent/skills/factor/backtest/scripts"))
+from run_params_from_spec import parse_spec7_backtest_params  # noqa: E402
+from quant_core.factor.backtest import (  # noqa: E402
+    FactorScoreBacktestParams,
+    INDUSTRY_SCHEME_FIELD_ALIASES,
+)
+
 
 def section_pattern(num: int, title_re: str) -> str:
     """构造章节标题正则 — 只认 SPEC.md 实际格式: `## N` 或 `## N. <title>` (纯整数顶级)."""
     return rf"^#{{1,3}}\s*{num}\s*[\.、]?\s+{title_re}"
+
+
+FACTOR_DEFINITION_TITLE_RE = r"(?:因子定义|信号定义)"
+BACKTEST_PARAM_TITLE_RE = r"(?:Backtest\s*参数|Backtest参数|回测参数)"
+BACKTEST_EXPECT_TITLE_RE = r"(?:Backtest\s*预期|Backtest预期|回测预期|回测区间与预期|回测)"
 
 
 # 必填章节
@@ -57,11 +70,17 @@ REQUIRED_SECTIONS = [
     (section_pattern(1, "来源"), "SPEC.1 来源"),
     (section_pattern(2, "经济逻辑"), "SPEC.2 经济逻辑"),
     (section_pattern(3, "参数"), "SPEC.3 参数词汇表"),
-    (section_pattern(4, "信号定义"), "SPEC.4 信号定义"),
+    (section_pattern(4, FACTOR_DEFINITION_TITLE_RE), "SPEC.4 因子定义"),
     (section_pattern(5, "数据合约"), "SPEC.5 数据合约"),
-    (section_pattern(8, "回测"), "SPEC.8 回测区间与预期"),
+    (section_pattern(7, BACKTEST_PARAM_TITLE_RE), "SPEC.7 Backtest参数表"),
+    (section_pattern(8, BACKTEST_EXPECT_TITLE_RE), "SPEC.8 Backtest预期"),
     (section_pattern(9, "前视"), "SPEC.9 前视偏差清单"),
 ]
+
+
+def _spec7_values(spec_md: str, group: str = "backtest") -> dict[str, object]:
+    parsed = parse_spec7_backtest_params(spec_md).get(group, {})
+    return {name: item.get("value") for name, item in parsed.items()}
 
 
 def find_section_text(spec_md: str, section_num: int, title_re: str) -> tuple[int, int] | None:
@@ -84,6 +103,14 @@ def check_sections(spec_md: str) -> list[tuple[str, str]]:
         if not re.search(pattern, spec_md, re.MULTILINE):
             issues.append(("FAIL", f"缺章节: {name}"))
     return issues
+
+
+def check_legacy_factor_definition_title(spec_md: str) -> list[tuple[str, str]]:
+    """Temporarily accept legacy `信号定义`, but warn new SPECs to use `因子定义`."""
+    match = re.search(section_pattern(4, "信号定义"), spec_md, re.MULTILINE)
+    if match:
+        return [("WARN", "SPEC.4 标题仍使用旧名 `信号定义`; 新模板应改为 `因子定义`")]
+    return []
 
 
 def check_header(spec_md: str) -> list[tuple[str, str]]:
@@ -158,7 +185,7 @@ def check_anchor_citations(spec_md: str) -> list[tuple[str, str]]:
 def check_anchors_in_spec_8(spec_md: str) -> list[tuple[str, str]]:
     """SPEC.8 中间锚点至少 3 条 with 原文页码."""
     issues: list[tuple[str, str]] = []
-    span = find_section_text(spec_md, 8, "回测")
+    span = find_section_text(spec_md, 8, BACKTEST_EXPECT_TITLE_RE)
     if span is None:
         return issues  # 章节不存在, check_sections 已记
     section_text = spec_md[span[0]:span[1]]
@@ -183,10 +210,104 @@ def check_forward_bias_list(spec_md: str) -> list[tuple[str, str]]:
     return issues
 
 
+def check_backtest_param_table(spec_md: str) -> list[tuple[str, str]]:
+    """SPEC.7 Backtest 参数表: rebalance_period 必须显式, legacy horizons 只能作为换算来源."""
+    issues: list[tuple[str, str]] = []
+    span = find_section_text(spec_md, 7, BACKTEST_PARAM_TITLE_RE)
+    if span is None:
+        return issues
+    section_text = spec_md[span[0]:span[1]]
+    has_table = bool(re.search(r"^\|.+\|$", section_text, re.MULTILINE))
+    if not has_table:
+        issues.append(("FAIL", "SPEC.7 Backtest参数表必须用 markdown 表格结构化声明参数"))
+    if not re.search(r"`?rebalance_period`?", section_text):
+        issues.append(("FAIL", "SPEC.7 Backtest参数表缺 `rebalance_period` (run_score_backtest 必填, 替代 legacy horizons)"))
+    if re.search(r"`?horizons`?", section_text, re.IGNORECASE):
+        if not re.search(r"legacy|兼容|换算|替代|来源", section_text, re.IGNORECASE):
+            issues.append(("WARN", "SPEC.7 出现 legacy `horizons`; 应换算为 `rebalance_period`, horizons 只可作为来源说明"))
+    useful_params = {
+        "n_groups", "entry_lag", "direction", "benchmark", "benchmark_field", "universe",
+        "winsorize_sigma", "standardize", "neutralize_industry", "industry_scheme",
+        "industry_field", "min_listing_days", "exclude_st", "exclude_suspended",
+        "exclude_untradeable", "close_field", "adj_factor_field",
+    }
+    present = {p for p in useful_params if re.search(rf"`?{re.escape(p)}`?", section_text)}
+    if len(present) < 2:
+        issues.append((
+            "WARN",
+            "SPEC.7 Backtest参数表除 rebalance_period 外声明过少; 建议显式写 n_groups / entry_lag / direction 等口径来源",
+        ))
+    params = _spec7_values(spec_md)
+    bt_param_names = set(FactorScoreBacktestParams.__dataclass_fields__)
+    bt_params = {k: v for k, v in params.items() if k in bt_param_names}
+    if "rebalance_period" in bt_params:
+        try:
+            FactorScoreBacktestParams(**bt_params).validate()
+        except Exception as exc:  # noqa: BLE001
+            issues.append(("FAIL", f"SPEC.7 FactorScoreBacktestParams 校验失败: {exc}"))
+    return issues
+
+
+def check_backtest_data_contract_links(spec_md: str) -> list[tuple[str, str]]:
+    """SPEC.7 启用的 backtest 数据字段应在 SPEC.5 数据合约或缺口表中出现."""
+    issues: list[tuple[str, str]] = []
+    sec_5_span = find_section_text(spec_md, 5, "数据合约")
+    sec_7_span = find_section_text(spec_md, 7, BACKTEST_PARAM_TITLE_RE)
+    if sec_5_span is None or sec_7_span is None:
+        return issues
+    sec_5 = spec_md[sec_5_span[0]:sec_5_span[1]]
+    sec_7 = spec_md[sec_7_span[0]:sec_7_span[1]]
+    params = _spec7_values(spec_md)
+    if not params.get("rebalance_period"):
+        return issues
+
+    bt_param_names = set(FactorScoreBacktestParams.__dataclass_fields__)
+    bt_params = {k: v for k, v in params.items() if k in bt_param_names}
+    try:
+        bt = FactorScoreBacktestParams(**bt_params)
+    except Exception:
+        return issues
+
+    required_fields: dict[str, str] = {}
+    if params.get("close_field") and bt.close_field:
+        required_fields[bt.close_field] = "close_field"
+    if "adj_factor_field" in params and bt.adj_factor_field:
+        required_fields[bt.adj_factor_field] = "adj_factor_field"
+    if bt.benchmark_field:
+        required_fields[bt.benchmark_field] = "benchmark_field"
+    if bt.exclude_untradeable and bt.tradeable_field:
+        required_fields[bt.tradeable_field] = "exclude_untradeable/tradeable_field"
+    if bt.exclude_st and bt.st_field:
+        required_fields[bt.st_field] = "exclude_st/st_field"
+    if bt.exclude_suspended and bt.suspended_field:
+        required_fields[bt.suspended_field] = "exclude_suspended/suspended_field"
+    if bt.min_listing_days is not None and bt.listed_date_field:
+        required_fields[bt.listed_date_field] = "min_listing_days/listed_date_field"
+    if bt.neutralize_industry:
+        industry_field = bt.industry_field
+        if not industry_field and bt.industry_scheme:
+            industry_field = INDUSTRY_SCHEME_FIELD_ALIASES.get(str(bt.industry_scheme).lower(), str(bt.industry_scheme))
+        if industry_field:
+            required_fields[industry_field] = "neutralize_industry/industry_field"
+
+    missing = [
+        f"{field_name} ({reason})"
+        for field_name, reason in required_fields.items()
+        if field_name not in sec_5
+    ]
+    if missing:
+        issues.append((
+            "WARN",
+            "SPEC.7 启用的 backtest 数据字段未在 SPEC.5 数据合约/缺口表中出现: "
+            + ", ".join(missing[:6]),
+        ))
+    return issues
+
+
 def check_architecture_decision(spec_md: str) -> list[tuple[str, str]]:
     """SKILL §1.3 框架选择: 验证 SPEC header 包含架构路径决策.
 
-    multi_stage 触发 SPEC.7 因子集声明 (含 matrix_derived 子段).
+    multi_stage 触发 SPEC.6 因子集声明 (含 matrix_derived 子段).
     """
     issues: list[tuple[str, str]] = []
     m = re.search(
@@ -202,16 +323,16 @@ def check_architecture_decision(spec_md: str) -> list[tuple[str, str]]:
 
     arch = m.group(1)
     if arch == "multi_stage":
-        if find_section_text(spec_md, 7, "因子集") is None:
-            issues.append(("FAIL", "架构路径 = multi_stage 但缺 SPEC.7 因子集声明 (含 matrix_derived 子段)"))
+        if find_section_text(spec_md, 6, "因子集") is None:
+            issues.append(("FAIL", "架构路径 = multi_stage 但缺 SPEC.6 因子集声明 (含 matrix_derived 子段)"))
     return issues
 
 
 def check_factor_set_declaration(spec_md: str, spec_path: Path) -> list[tuple[str, str]]:
-    """SPEC.7 因子集声明条件触发校验.
+    """SPEC.6 因子集声明条件触发校验.
 
     触发: factor.py 内 ≥ 2 个 Factor 类 OR 存在 origin='matrix_derived' 类
-    要求: SPEC.7 必填 + 每个 Factor 类在 SPEC.7 列出 + matrix_derived 类必须声明
+    要求: SPEC.6 必填 + 每个 Factor 类在 SPEC.6 列出 + matrix_derived 类必须声明
     """
     issues: list[tuple[str, str]] = []
     # 找 factor.py (same dir / exploration/)
@@ -228,7 +349,7 @@ def check_factor_set_declaration(spec_md: str, spec_path: Path) -> list[tuple[st
         import ast
         tree = ast.parse(factor_src)
     except SyntaxError:
-        issues.append(("WARN", "factor.py 解析失败, 跳过 SPEC.7 校验"))
+        issues.append(("WARN", "factor.py 解析失败, 跳过 SPEC.6 校验"))
         return issues
 
     factor_classes: list[tuple[str, str]] = []  # [(factor_code, origin)]
@@ -256,9 +377,9 @@ def check_factor_set_declaration(spec_md: str, spec_path: Path) -> list[tuple[st
     if not (multi_factor or matrix_derived_codes):
         return []  # 单 Factor 类且非 matrix_derived, 不触发
 
-    # 触发: 检查 SPEC.7 存在
-    has_spec_7 = find_section_text(spec_md, 7, "因子集") is not None
-    if not has_spec_7:
+    # 触发: 检查 SPEC.6 存在
+    has_spec_6 = find_section_text(spec_md, 6, "因子集") is not None
+    if not has_spec_6:
         trigger_reason = []
         if multi_factor:
             trigger_reason.append(f"{len(factor_classes)} 个 Factor 类")
@@ -266,26 +387,27 @@ def check_factor_set_declaration(spec_md: str, spec_path: Path) -> list[tuple[st
             trigger_reason.append(f"{len(matrix_derived_codes)} 个 matrix_derived")
         issues.append((
             "FAIL",
-            f"factor.py 触发 SPEC.7 因子集声明 ({', '.join(trigger_reason)}), 但 SPEC 未声明 SPEC.7. "
+            f"factor.py 触发 SPEC.6 因子集声明 ({', '.join(trigger_reason)}), 但 SPEC 未声明 SPEC.6. "
             f"参 templates/multi_factor_declaration.md + templates/matrix_derived_declaration.md",
         ))
         return issues
 
-    # 检查每个 factor_code 是否在 SPEC.7 中列出
+    # 检查每个 factor_code 是否在 SPEC.6 中列出
     missing = [fc for fc, _ in factor_classes if fc not in spec_md]
     if missing:
         issues.append((
             "FAIL",
-            f"SPEC.7 中缺以下 factor_code 声明: {missing[:5]}{'...' if len(missing) > 5 else ''}",
+            f"SPEC.6 中缺以下 factor_code 声明: {missing[:5]}{'...' if len(missing) > 5 else ''}",
         ))
     return issues
 
 
 def check_spec_dates(spec_md: str) -> list[tuple[str, str]]:
-    """SPEC.3 / SPEC.8 存在时, 检查 start/end 日期能否被机器解析 (FAIL if both missing)."""
+    """SPEC.3 / SPEC.7 / SPEC.8 存在时, 检查 start/end 日期能否被机器解析 (FAIL if both missing)."""
     issues: list[tuple[str, str]] = []
     if find_section_text(spec_md, 3, "参数") is None and \
-       find_section_text(spec_md, 8, "回测") is None:
+       find_section_text(spec_md, 7, BACKTEST_PARAM_TITLE_RE) is None and \
+       find_section_text(spec_md, 8, BACKTEST_EXPECT_TITLE_RE) is None:
         return issues
 
     def _find(keys: list[str]) -> str | None:
@@ -304,8 +426,8 @@ def check_spec_dates(spec_md: str) -> list[tuple[str, str]]:
                 return m.group(1)
         return None
 
-    start = _find(["start_date_repro", "复现起始", "复现开始", "回测起始"])
-    end = _find(["end_date_repro", "复现截止", "复现结束", "回测截止"])
+    start = _find(["start_date_repro", "start", "复现起始", "复现开始", "回测起始", "score_start"])
+    end = _find(["end_date_repro", "end", "复现截止", "复现结束", "回测截止", "score_end"])
     if start is None and end is None:
         issues.append(("FAIL", "SPEC 无法解析 start/end 日期 — 需 `start_date_repro`/`回测起始` 等机器可读字段"))
     elif start is None:
@@ -359,11 +481,14 @@ def main() -> None:
 
     all_issues: list[tuple[str, str]] = []
     all_issues.extend(check_sections(spec_md))
+    all_issues.extend(check_legacy_factor_definition_title(spec_md))
     all_issues.extend(check_header(spec_md))
     all_issues.extend(check_source_type_consistency(spec_md))
     all_issues.extend(check_dependency_report_closure(spec_md))
     all_issues.extend(check_anchor_citations(spec_md))
     all_issues.extend(check_anchors_in_spec_8(spec_md))
+    all_issues.extend(check_backtest_param_table(spec_md))
+    all_issues.extend(check_backtest_data_contract_links(spec_md))
     all_issues.extend(check_forward_bias_list(spec_md))
     all_issues.extend(check_spec_dates(spec_md))
     all_issues.extend(check_matrix_references(spec_md))

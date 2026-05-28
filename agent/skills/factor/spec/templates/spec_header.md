@@ -36,4 +36,4 @@
 ## 单因子 vs 多因子
 
 - **单因子模式**: SPEC header 8 字段对应**唯一** Factor 类 (类名 `Factor`)
-- **多因子模式**: header 8 字段对应**主因子** (类名 `Factor`), 同 factor.py 含其他 Factor 子类 — 同时使用 `templates/multi_factor_declaration.md` 模板填 SPEC.3.7
+- **多因子模式**: header 8 字段对应**主因子** (类名 `Factor`), 同 factor.py 含其他 Factor 子类 — 同时使用 `templates/multi_factor_declaration.md` 模板填 SPEC.6

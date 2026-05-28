@@ -38,6 +38,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[5]  # agent/skills/factor/<skill>/scripts/x.py → AQH root
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "agent/skills/factor/backtest/scripts"))
 
 # ★ 全部用 quant_core.factor 顶层 API
 from quant_core.factor import (
@@ -47,6 +48,7 @@ from quant_core.factor import (
     load_factor_classes,
     validate_factor,
 )
+from run_params_from_spec import build_factor_run_params_from_spec  # noqa: E402
 
 
 # SPEC.8 预期表关键词 → metric 名映射 + 单位
@@ -409,8 +411,11 @@ def main() -> None:
                         help="强制 re-run FactorRunner (即使 Phase A 产物已存在)")
     parser.add_argument("--start", default=None, help="re-run 模式: 区间起 (默认 SPEC.8)")
     parser.add_argument("--end", default=None, help="re-run 模式: 区间止")
-    parser.add_argument("--horizons", type=int, nargs="+", default=[1, 5, 20])
-    parser.add_argument("--n-groups", type=int, default=10)
+    parser.add_argument("--rebalance-period", type=int, default=None,
+                        help="re-run 模式: 收益评价窗口; 默认从 SPEC.7 解析")
+    parser.add_argument("--horizons", type=int, nargs="+", default=None,
+                        help="legacy alias for --rebalance-period")
+    parser.add_argument("--n-groups", type=int, default=0)
     parser.add_argument("--universe", default=None)
     parser.add_argument("--anchor-pool", default=None,
                         help="仅对账指定池的锚点 (e.g. 全市场); 其他池标 pool_skip")
@@ -427,6 +432,14 @@ def main() -> None:
         sys.exit(1)
 
     spec_md = spec_path.read_text(encoding="utf-8")
+    run_params = build_factor_run_params_from_spec(
+        spec_path,
+        start=args.start,
+        end=args.end,
+        rebalance_period=args.rebalance_period or (args.horizons[0] if args.horizons else None),
+        n_groups=args.n_groups if args.n_groups > 0 else None,
+        universe=args.universe,
+    )
     expects = extract_spec_expectations(spec_md)
     anchors = extract_intermediate_anchors(spec_md)
     print(f"=== SPEC.8 预期区间 ({len(expects)} 项) ===")
@@ -526,9 +539,9 @@ def main() -> None:
             try:
                 score_result = runner.run(
                     factor=cls,
-                    start=args.start or "",
-                    end=args.end or "",
-                    universe=args.universe,
+                    start=str(run_params.score.start or ""),
+                    end=str(run_params.score.end or ""),
+                    universe=run_params.score.universe,
                     save_cache=False,
                     caller="spec_diff_rerun",
                 )
@@ -538,7 +551,7 @@ def main() -> None:
                 continue
             close = runner.load_close(
                 ids=list(score_result.factor_values.columns),
-                start=args.start or "",
+                start=str(run_params.score.start or ""),
                 end="",
             )
             target_universe = runner.load_target_universe_frame(
@@ -549,13 +562,14 @@ def main() -> None:
             result = analyze_factor_scores(
                 score_result.factor_values,
                 close,
-                horizons=tuple(args.horizons),
-                n_groups=args.n_groups,
+                horizons=(int(run_params.rebalance_period),),
+                n_groups=int(run_params.backtest.n_groups),
+                entry_lag=int(run_params.backtest.entry_lag),
                 target_universe=target_universe,
                 close_field=runner.close_field,
                 adj_factor_field=runner.adj_factor_field,
             )
-            actual = compute_metrics_from_result(result, n_groups=args.n_groups)
+            actual = compute_metrics_from_result(result, n_groups=int(run_params.backtest.n_groups))
             source = "re-run FactorRunner"
 
         rows = []

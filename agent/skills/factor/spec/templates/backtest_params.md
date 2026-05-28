@@ -1,0 +1,63 @@
+# SPEC.7 Backtest 参数集模板
+
+> **使用**: 复制到 SPEC.md `## 7 Backtest参数表` 章节。这里只写传给 `FactorRunner.run_many(...)` 和 `FactorScoreBacktestParams(...)` 的参数，不写预期结果；IC/IR/收益/锚点进入 SPEC.8。
+
+## 复制到 SPEC.md 7 Backtest参数表段
+
+```markdown
+## 7 Backtest参数表
+
+### 7.1 score 计算参数 (FactorRunner.run_many)
+
+| 参数 | 当前值 | 是否非默认/必填 | 来源 | 影响 | 备注 |
+|---|---:|---|---|---|---|
+| `start` | `YYYY-MM-DD` | 必填 | 📖 pX / [假设] | score 计算起点 | 与 SPEC.1 复现起止一致或说明差异 |
+| `end` | `YYYY-MM-DD` | 必填 | 📖 pX / [假设] | score 计算终点 | 与 SPEC.1 复现起止一致或说明差异 |
+| `universe` | `all_market` / `hs300` / ... | 非默认时必填 | 📖 pX / [假设] | 股票池裁剪 | 与 `ids` 二选一 |
+| `ids` | — | 非默认时必填 | [假设] | 指定 symbol 列表 | 与 `universe` 二选一 |
+| `skip_post` | — | 非默认时必填 | [消融] | 跳过指定后处理步骤 | 仅后处理消融使用 |
+
+### 7.2 标准 Backtest 参数 (FactorScoreBacktestParams)
+
+| 参数 | 当前值 | 默认值 | 是否非默认/必填 | 来源 | 影响 | 备注 |
+|---|---:|---:|---|---|---|---|
+| `rebalance_period` | `10` | 无 | 必填 | 📖 pX / [假设] | 收益评价窗口/持有期 | legacy `horizons` 换算到此参数 |
+| `entry_lag` | `1` | `1` | 建议显式 | 📖 pX / [假设] | T 日 score 到建仓日延迟 | T+1 建仓=1 |
+| `n_groups` | `10` | `10` | 建议显式 | 📖 pX / [假设] | 分组数量 | 十分组=10, 二十分组=20 |
+| `direction` | `high` | `high` | 非默认时必填 | 📖 pX / [假设] | 高分/低分做多方向 | `low`/`ascending` 表示低分做多 |
+| `benchmark` | `偏股混合基金指数` | `偏股混合基金指数` | 非默认时必填 | 📖 pX / [假设] | 基准名称 | 无基准数据会退化等权并写 warnings |
+| `benchmark_field` | — | `None` | 非默认时必填 | 📖 pX / [假设] | 基准收盘价 matrix | 指数/基金指数收盘价 |
+| `universe` | `all_market` / ... | `None` | 非默认时必填 | 📖 pX / [假设] | 回测股票池裁剪 | 可与 score universe 一致 |
+| `start` | `YYYY-MM-DD` | `None` | 非默认时必填 | 📖 pX / [假设] | Backtest 起点 | 空则用 score 起点 |
+| `end` | `YYYY-MM-DD` | `None` | 非默认时必填 | 📖 pX / [假设] | Backtest 终点 | 空则用 score 终点 |
+| `fuzzy_rebalance_start` | `true` | `true` | 非默认时必填 | [假设] | 多起点 staggered 组合 | 关闭时只用首个起点 |
+| `winsorize_sigma` | `3.0` | `3.0` | 非默认时必填 | 📖 pX / [假设] | 截面极值处理 | `None` 表示不做 |
+| `standardize` | `rank_pct` | `rank_pct` | 非默认时必填 | 📖 pX / [假设] | 截面标准化 | `rank_pct`/`zscore`/`minmax`/`none` |
+| `neutralize_industry` | `false` | `false` | 非默认时必填 | 📖 pX / [假设] | 行业中性化 | true 时必须给 `industry_scheme` 或 `industry_field` |
+| `industry_scheme` | — | `None` | 非默认时必填 | 📖 pX / [假设] | 行业体系别名 | `sw`/`citic`/`csrc`/`gics` |
+| `industry_field` | — | `None` | 非默认时必填 | 📖 pX / [假设] | 行业 matrix | 显式 matrix 优先于 scheme |
+| `min_listing_days` | — | `None` | 非默认时必填 | 📖 pX / [假设] | IPO 剔除 | 需 `listed_date_field` |
+| `exclude_st` | `false` | `false` | 非默认时必填 | 📖 pX / [假设] | ST 剔除 | 需 `st_field` matrix |
+| `exclude_suspended` | `false` | `false` | 非默认时必填 | 📖 pX / [假设] | 停牌剔除 | 需 `suspended_field` matrix |
+| `exclude_untradeable` | `true` | `true` | 非默认时必填 | 📖 pX / [假设] | 不可交易剔除 | 需 `tradeable_field` |
+| `close_field` | `ricequant_cn_eq_stock_quote_1d_close` | 同左 | 非默认时必填 | 📖 pX / [假设] | 收益计算价格 | 默认米筐 close |
+| `adj_factor_field` | `ricequant_cn_eq_stock_quote_1d_adj_factor` | 同左 | 非默认时必填 | 📖 pX / [假设] | 复权收益 | `None` 表示不复权 |
+| `tradeable_field` | `ricequant_cn_eq_stock_universe_1d_all_market_member` | 同左 | 非默认时必填 | [默认] | 可交易 mask | 数据缺口写 SPEC.5 |
+| `st_field` | `ricequant_cn_cs_st` | 同左 | 非默认时必填 | [默认] | ST mask | 数据缺口写 SPEC.5 |
+| `suspended_field` | `ricequant_cn_eq_stock_quote_1d_suspended` | 同左 | 非默认时必填 | [默认] | 停牌 mask | 数据缺口写 SPEC.5 |
+| `listed_date_field` | `ricequant_cn_cs_basicinfo_listed_date` | 同左 | 非默认时必填 | [默认] | 上市天数 | 数据缺口写 SPEC.5 |
+| `autocorr_lags` | `(1, 5, 20)` | `(1, 5, 20)` | 非默认时必填 | [默认] | 自相关诊断 | 单位为 score 行频 |
+| `require_universe_preprocess` | `true` | `true` | 非默认时必填 | [默认] | universe 回测预处理门控 | true 时 universe 需显式 winsorize/standardize |
+
+### 7.3 legacy 参数换算记录
+
+| 原报告写法 | 换算为 Backtest 参数 | 依据 | 备注 |
+|---|---|---|---|
+| `T+1` 建仓, `T+1 -> T+11` 收益 | `entry_lag=1`, `rebalance_period=10` | 📖 pX | 不再把 `horizons=10` 作为主参数 |
+```
+
+## 规则
+
+- `rebalance_period` 是 `run_score_backtest()` 必填参数；旧 `horizons` 只能作为来源或兼容说明。
+- 只要偏离默认值，必须在表里写出当前值、来源和影响。
+- 即使采用默认值，`entry_lag` / `n_groups` / `direction` 也建议显式写出，避免回测口径被默认值静默决定。
