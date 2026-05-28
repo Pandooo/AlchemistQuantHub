@@ -19,17 +19,22 @@ P1 (LLM 不直接做计算) + P3 (cache 子目录式 + parquet) + P5 (research /
 |---|---|---|
 | `base.py` | 因子基类 (命令式, 唯一范式) | `BaseFactor` / `Dependency` / `FieldMeta` / `PostProcess` / `FactorMetadata` / `FactorDefinition` |
 | `execute.py` | 求值底层 (逐日回放 + frequency 语义) | `execute_factor` |
-| `runner.py` | **标准计算器** (端到端装配, Runner 子类) | `FactorRunner` / `FactorResult` |
-| `backtest_contract.py` | **回测口径契约** (SPEC/研报显式参数解析, 禁止泛用默认) | `FactorBacktestContract` / `parse_factor_backtest_contract` |
+| `runner.py` | **score 标准计算器** (逐日 score + universe 标准化, Runner 子类) | `FactorRunner` / `FactorScoreResult` / `FactorResult` |
+| `backtest.py` | **score 后分析入口** (IC / 分组 / 覆盖率 / staggered 低频评价) | `analyze_factor_scores` / `build_staggered_backtest` / `rank_ic_series` / `coverage_frame` |
 | `low_frequency_backtest.py` | **低频 T+1 标准评价** (多头/基准/超额/多空净值与回撤) | `compute_low_frequency_backtest` |
+| `staggered_backtest.py` | **日频 score + N 日调仓评价** (N 个起点子净值等权合成、RankIC、覆盖率) | `build_staggered_backtest` / `rank_ic_series` / `coverage_frame` |
 | `leakage_audit.py` | **前视/时序审计** (score + forward_returns 产物检查) | `audit_factor_artifacts` / `audit_factor_timing` |
 | `registry.py` | **因子注册器** (扫盘 + StateIndex) | `FactorRegistry` / `FactorEntry` / `load_factor_class` / `load_factor_classes` / `load_factor_module` |
 | `validators.py` | 合规校验 (AST 安全 + 元信息 + 签名) | `validate_factor` |
 | `templates.py` | 新建因子骨架单一源 (单 / 多因子模式) | `DEFAULT_TEMPLATE` / `MULTI_FACTOR_*` / `render_default_template` / `render_multi_factor_template` |
-| `dependency_graph.py` | 依赖图 + SPEC.md 解析 + 循环检测 | `FactorDependencyGraph` / `CacheRef` / `parse_factor_spec_data_env` / `build_graph_from_registry` / `assert_factor_no_self_loop` |
+| `dependency_graph.py` | 泛化依赖图 + 循环检测原语 | `FactorDependencyGraph` / `CacheRef` / `FactorDAGError` |
 | `standard_register.py` | 标准包依赖规范化 + StateIndex 管线注册 | `normalize_standard_dependency_spec` / `register_factor_to_pipeline` / `rebuild_pipeline_registry` |
 | `ops/` | **算子公式库** (34 个 markdown, 无代码封装, P8) | `ops/catalog.yaml` + `ops/operators/*.md` |
 | `__init__.py` | 统一导出 | 上述全部 |
+
+### 膨胀保护
+
+`quant_core.factor` 只沉淀跨因子研究范式复用、且来自 `auto-*-*` plugin 工作流反复依赖的公共工具。新增能力前先检查能否合并进现有 runner / evaluator / registry / standardization API；若只是某个 Web 页面、router、展示视图或轻编辑流程需要, 默认落在 `web/` 本地实现, 不上收进本包。只在至少一个非 Web 工作流也依赖、且能保持 P1/P3/P5/P7 契约稳定时, 才允许提升为本目录公共模块。
 
 ---
 
@@ -40,7 +45,7 @@ P1 (LLM 不直接做计算) + P3 (cache 子目录式 + parquet) + P5 (research /
 | Skill | Phase | 入口组件 | 结束边界 | 不做 |
 |---|---|---|---|---|
 | **factor-construct** | Phase 2 | `execute_factor(MyFactor, start, end, data_loader)` | 跑通 → 写 `exploration/_checkpoints.json` + `rounds/rN/_metadata.json` (shape/coverage smoke) | 不算 IC, 不写 `.data/cache/`, 不进 standard |
-| **factor-backtest** | Phase 3 | **`FactorRunner.run(factor, ...)`** | `rounds/r{N}/factors/<FACTOR_CODE>/` 全套产物 + 顶层 BACKTEST_REPORT.md; 有 `strategy.py` 时 Phase B 走 `RQAlphaPlusRunner` 落 `strategies/` | 不对比 SPEC |
+| **factor-backtest** | Phase 3 | **`FactorRunner.run_many(...)` + `backtest.analyze_factor_scores(...)`** | `rounds/r{N}/factors/<FACTOR_CODE>/` 全套产物 + 顶层 BACKTEST_REPORT.md; 有 `strategy.py` 时 Phase B 走 `RQAlphaPlusRunner` 落 `strategies/` | 不对比 SPEC |
 | **factor-align** | 条件触发 | 读 backtest 产出的 cache (不调 FactorRunner) | ALIGN_REPORT.md (七层对比: 参数/实现/拟合/结果/引擎/经验) | 不算因子值, 不重跑 |
 | **factor-standard** | 入库 | FactorRegistry + StateIndex | `factor/standard/<cat>/<name>/v{N}/` 当前包 (`factor.py`) + StateIndex 聚合 | 不手写 cache 路径 |
 
@@ -48,12 +53,12 @@ P1 (LLM 不直接做计算) + P3 (cache 子目录式 + parquet) + P5 (research /
 
 ```
 factor-construct  →  execute_factor()                     ← 函数级, 算因子值
-factor-backtest   →  FactorRunner.run()                   ← runner 级, 含 execute + scorer + round 产物
+factor-backtest   →  FactorRunner.run_many() + backtest    ← 先算 score, 再按 SPEC 口径分析
 factor-align      →  pd.read_parquet(cache/*.parquet)     ← 只读 cache, 不重算
 factor-standard   →  FactorRegistry.discover() + StateIndex  ← 入库时调
 ```
 
-> **边界提示**: factor-backtest 的硬任务是 `FactorRunner` 因子值/IC/分组; 仅当 round 下存在 `strategy.py` 时, Phase B 才调用 strategy 域的 `RQAlphaPlusRunner` 做配套策略复现。
+> **边界提示**: `FactorRunner` 只产 `score.parquet` 与 score 覆盖率；IC、分组、forward returns、低频净值属于 `quant_core.factor.backtest` / skill 分析层。仅当 round 下存在 `strategy.py` 时, Phase B 才调用 strategy 域的 `RQAlphaPlusRunner` 做配套策略复现。
 
 ---
 
@@ -67,25 +72,20 @@ quant_core.factor.FactorRegistry           ← 扫盘 + 索引 + StateIndex 注�
         ↓
 quant_core.factor.standard_register        ← factor.py dependencies → matrix_inputs / upstream_factor_codes 分离
         ↓
-quant_core.factor.dependency_graph         ← StateIndex + factor.py → graph → assert_no_cycle / topological_order
+factor standard/backtest skill scripts     ← StateIndex + factor.py/SPEC.md → graph → assert_no_cycle / topological_order
         ↓
 quant_core.factor.FactorRunner (Runner 子类)
-├── _validate_self_loop                    ← 轻量自环检测 (per-run, 不构图)
 ├── execute_factor                         ← BaseFactor 严格逐 bar (物理切片 [T-window+1, T])
-│   └── data_loader (MatrixAdapter 默认走 spec.matrix_name)
-├── scorer.ic_score                        ← spearman IC (多 horizon)
-├── scorer.grouping_test                   ← 分组净值 + 多空 spread + 单调性
-└── scorer.ir_score                        ← IC 序列 IR
+├── target universe 标准化                  ← 显式 universe / factor.py:universe / 上游 factor 继承
+└── data_loader (MatrixAdapter 默认走 spec.matrix_name)
         ↓
+quant_core.factor.backtest                 ← IC / 分组 / forward returns / staggered 低频分析
 quant_core.factor.low_frequency_backtest   ← 低频 T+1 标准净值/回撤/分组收益
 quant_core.factor.leakage_audit            ← 前视/乱序/forward return 产物审计
         ↓
 {paths.cache.factor}/{style}/{factor_name}/ ← standard P3 子目录式 cache (parquet)
 ├── score.parquet                因子值矩阵 (date × symbol)
-├── ic.parquet                   IC 时序 (各 horizon 一列)
-├── groups_<h>d.parquet          各 horizon 分组净值
-├── meta.json                    机读摘要 (summary / shape / ic_mean / ir / spread)
-└── meta.md                      人读 4 节 (元信息 / 数据规模 / 指标表 / 时间戳)
+└── meta.md                      人读 lineage / 数据规模 / 覆盖率 / 时间戳
 ```
 
 ---
@@ -96,7 +96,7 @@ quant_core.factor.leakage_audit            ← 前视/乱序/forward return 产�
 quant_core.runtime.Runner (ABC)
         └── FactorRunner (factor/runner.py)
                 ├── 默认 user="default", factor_name=None, close_field="close", adj_factor_field=None
-                ├── run(factor: type[BaseFactor], *, start, end, ids, universe, horizons, n_groups, entry_lag, ...) -> FactorResult
+                ├── run(factor: type[BaseFactor], *, start, end, ids, universe, ...) -> FactorScoreResult
                 └── last_result -> FactorResult
 
 BaseFactor (factor/base.py)
@@ -209,9 +209,6 @@ def calc(self, data, *, data_meta=None):
 .data/cache/
 ├── factor/<style>/<factor_name>/       ← standard 用户视角 cache (子目录式, 多 indicator)
 │   ├── score.parquet
-│   ├── ic.parquet
-│   ├── groups_<h>d.parquet
-│   ├── meta.json
 │   └── meta.md
 └── <user>_factor_<name>/               ← research/ad-hoc legacy cache
 ```
@@ -219,16 +216,16 @@ def calc(self, data, *, data_meta=None):
 standard 因子值以 `factor_standard` pipeline 产出的第三层 cache 为唯一事实源。
 `FactorRunner` 不维护独立 replay cache, 避免同一因子值出现双事实源和双重失效逻辑。
 
-## 回测口径显式化 (★ 2026-05-24)
+## score / analysis 边界 (★ 2026-05-28)
 
-`FactorRunner.run()` 不再提供泛用 `horizons` / `n_groups` 默认值。调用方必须从研究报告或 SPEC 显式传入:
+`FactorRunner.run()` 只负责 score 计算, 不接受 `horizons` / `n_groups` / `entry_lag`。这些参数属于后续分析层, 调用方必须从研究报告或 SPEC 显式传给 `quant_core.factor.backtest.analyze_factor_scores()`:
 
 - `horizons`: 未来收益窗口。例如报告写 T+1 收盘到 T+11 收盘, 则传 `horizons=(10,)`
 - `entry_lag`: 建仓延迟。标准低频因子策略为 T 日得到因子, T+1 建仓, 因而 `entry_lag=1`
 - `n_groups`: 分层组数。例如用户裁决 20 组则传 `n_groups=20`
 - `adj_factor_field`: 若收益评价需要复权, 必须传入复权因子 matrix, 避免用未复权 close 计算收益
 
-这样做是为了避免把通用默认 `21/63/126` 或 `10` 组误用到研报复现, 造成 IC/分组净值口径偏差。
+这样做是为了避免把 score 生成频率、RankIC 抽样频率、组合调仓频率和分组数混进同一个 runner 入口, 造成研报复现口径偏差。
 
 回测流水线必须额外落地:
 
@@ -242,15 +239,15 @@ standard 因子值以 `factor_standard` pipeline 产出的第三层 cache 为唯
 
 ---
 
-## dependency_graph 三层接口
+## dependency_graph 边界
 
-按性能 / 用途分层 — 不要"用大锤砸小钉子":
+`quant_core.factor.dependency_graph` 只保留泛化 DAG 原语。SPEC.md 解析、FactorRegistry 扫描、standard 入库审计等带 skill 语义的连接层放在 skill scripts:
 
-| 层级 | 函数 | 用途 |
+| 层级 | 落点 | 用途 |
 |---|---|---|
-| 轻量 (per-run) | `assert_factor_no_self_loop(user, factor_name, cache_inputs, cache_outputs)` | FactorRunner 启动时跑, 检 cache_inputs ∩ cache_outputs == ∅ |
-| 单因子 | `parse_factor_spec_data_env(spec_md_path)` | 抽 research SPEC.md 第 4 节 yaml 代码块, 返 `{matrix_inputs, cache_inputs, cache_outputs, ...}` |
-| 完整 (audit) | `build_graph_from_registry(registry)` | 扫 StateIndex 所有 factor_standard 实体建完整图, 历史 `SPEC.md` 仅 fallback; 跑 `assert_no_cycle()` + `topological_order()`; **align skill 用** |
+| 泛化原语 | `quant_core.factor.dependency_graph.FactorDependencyGraph` | 添加节点、输出冲突、自环、循环检测、拓扑排序 |
+| 单因子 SPEC preflight | `agent/skills/factor/backtest/scripts/spec_data_env.py` | 解析 research `SPEC.md` data_env, 归一化 cache refs, 跑 cache 自环检查 |
+| 完整 standard audit | `agent/skills/factor/standard/scripts/dependency_graph_checks.py` | 扫 FactorRegistry / factor.py / 历史 SPEC fallback 建完整图, 给 standard/align skill 审计 |
 
 ---
 
@@ -281,11 +278,20 @@ result = runner.run(
     factor=entry.factor_cls,
     start="2024-01-02", end="2024-08-30",
     universe=Universe.custom(["000001.SZ", "600000.SH", ...]),
+)
+
+from quant_core.factor.backtest import analyze_factor_scores
+
+close = runner.load_close(ids=list(result.factor_values.columns), start="2024-01-02")
+analysis = analyze_factor_scores(
+    result.factor_values,
+    close,
     horizons=(1, 5, 20),
     n_groups=10,
     entry_lag=1,
 )
-# result.factor_values / result.ic / result.ir / result.groups / result.coverage_series / result.cache_paths
+# result.factor_values / result.coverage_series
+# analysis.ic / analysis.ir / analysis.groups / analysis.forward_returns
 ```
 
 ### 2. StateIndex 聚合 (派生不手改)
@@ -296,10 +302,10 @@ entities = query.list_entities(entity_type="factor_standard")
 # → StateIndex 聚合所有 standard 因子实体 (按 category/code/version 排序)
 ```
 
-### 3. 完整依赖图审计 (align skill 用)
+### 3. 完整依赖图审计 (skill 层)
 
 ```python
-from quant_core.factor.dependency_graph import build_graph_from_registry
+from agent.skills.factor.standard.scripts.dependency_graph_checks import build_graph_from_registry
 
 graph = build_graph_from_registry(reg)
 graph.assert_no_cycle()           # 抛 FactorDAGError 若有循环
@@ -382,7 +388,7 @@ classes = load_factor_classes(path)
 
 - ✅ 持久化全切 parquet (cache + materialization) + validators / templates + FactorRunner 装配
 - ✅ 逐日回放 + Universe 接 matrix + 注册器 + 官方 factor cache + meta.md 4 节
-- ✅ QUALITY_SCORE 复合因子入 standard + dependency_graph 三层接口
+- ✅ QUALITY_SCORE 复合因子入 standard + dependency_graph 泛化原语 / skill 连接层拆分
 - ✅ 严格逐 bar 物理切片 (前视攻击面零) + validators AST 检测 `.shift(<负数>)`
 - ✅ 标准池成员 matrix 落地 (gild_cn_eq_stock_universe_1d_{csi_all,hs300,csi500,csi1000}_member + ricequant_cn_eq_stock_universe_1d_all_market_member) + Universe 按日切片激活
 - ⬜ standard cache 第三层全量刷新 (factor_standard pipeline 跑 standard 因子, 真实 score/IC/groups/coverage)

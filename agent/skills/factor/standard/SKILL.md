@@ -10,7 +10,7 @@ produces:
   - "factor/standard/<style>/<factor_name>/v{N}/ (factor.py, 类属性声明元信息)"
   - ".data/cache/factor/<style>/<factor_name>/artifacts/checkpoints/ (模型类因子可选权重资产)"
   - ".data/state_index.sqlite (StateIndex 统一状态索引)"
-  - "{paths.cache.factor}/<style>/<factor_name>/ (score / ic / groups / meta.md, 管线自动维护)"
+  - "{paths.cache.factor}/<style>/<factor_name>/ (score / meta.md, 管线自动维护; analysis_* 可重复派生)"
 next: /auto-factor-replicate:experience | /auto-factor-replicate:ops  # 旁路由 (并行触发)
 skip-allowed: false
 data_env:
@@ -18,8 +18,6 @@ data_env:
   cache_inputs: []                  # 复合因子可声明上游 cache
   cache_outputs:
     - "{paths.cache.factor}/{style}/{factor_name}/score.parquet"
-    - "{paths.cache.factor}/{style}/{factor_name}/ic.parquet"
-    - "{paths.cache.factor}/{style}/{factor_name}/groups.parquet"
     - "{paths.cache.factor}/{style}/{factor_name}/meta.md"
   prevent_self_loop: true
   origin: any                       # 三来源 (research_replication | matrix_derived | self_built)
@@ -152,7 +150,8 @@ factor/standard/<style>/<factor_code_lower>/
 
 # 配套 (由 factor_standard pipeline 落, 见 §6):
 {paths.cache.factor}/<style>/<factor_code_lower>/      # cache 第三层 (根路径来自 config/settings.yaml)
-├── score.parquet / ic.parquet / groups.parquet / meta.md
+├── score.parquet / meta.md
+├── analysis_{h}d_{g}g/    # 可重复派生: IC / 分组 / 覆盖率 / 图表
 └── artifacts/        # 可选: 模型类因子的可复算资产
     ├── MODEL_ARTIFACTS.json
     └── checkpoints/
@@ -166,7 +165,7 @@ factor/standard/<style>/<factor_code_lower>/
 - factor.py 类属性 = 当前元信息事实源 (不内嵌 metrics 摘要), StateIndex 扫描类属性聚合
 - `.data/cache/factor/.../artifacts/checkpoints` = **仅模型类因子允许** 的标准化权重资产; 必须 cache 内相对路径, 禁止依赖 research/rounds 运行时路径. 未来增量计算当前年度 score 时优先加载该目录中的 checkpoint/scaler/symbol universe.
 - **Git 范围内只落脚本**: 二进制权重、scaler、symbol universe、运行日志等非脚本运行态不得放入 `factor/standard/`; 统一随 score 放入 `.data/cache/factor/<style>/<factor_name>/`.
-- 所有产物分指标 (score / ic / groups / coverage 等) 落 `.data/cache/factor/<style>/<factor_code_lower>/`
+- score 与 meta 落 `.data/cache/factor/<style>/<factor_code_lower>/`; IC / groups / coverage / 图表属于 `analysis_*` 可重复派生产物
 - 不放 SPEC.md (research 侧唯一来源, 通过 StateIndex `source_path` 反查)
 - 不新增 tags.yaml / metrics.json (必要元信息只保留在 factor.py 类属性; 历史文件不主动迁移)
 - 不放 tests/ (契约由 FactorRegistry 全局校验, 不需要 per-factor 测试)
@@ -226,7 +225,7 @@ class Factor(BaseFactor):
 1. 对每个 Factor 类 (按 factor_code):
    - 创建 `factor/standard/<style>/<factor_code_lower>/v{N}/` 目录
    - **factor.py**: AST 提取该 Factor 类 + 共享 imports / module-level helpers, 主类重命名为 `Factor`, 类属性声明完整元信息
-   - **cache**: `.data/cache/factor/<style>/<factor_code_lower>/` 含 score / ic / groups / coverage / quick_check / meta
+   - **cache**: `.data/cache/factor/<style>/<factor_code_lower>/` 含 score / meta; 分析任务可派生 analysis_* 目录
 2. StateIndex `scanner.scan_factors()` 更新实体注册
 3. 入库 gate (§8 verify_standard.py): factor.py 类属性 + import + dependency + cache 契约校验
 
@@ -255,8 +254,8 @@ Step 5: 复制代码:
 Step 6: scanner.scan_factors() 更新 StateIndex
 Step 7: 调 factor_standard pipeline 落 cache 第三层:
         - score.parquet
-        - ic.parquet / groups.parquet
         - meta.md
+        - analysis_{h}d_{g}g/ (需要时由分析任务派生)
 Step 8: 校验 — verify_standard.py 跑契约检查 (详见 §8)
 Step 9: 更新 latest -> v{N+1} symlink
 Step 10: 输出标准化报告 + 路由旁路由 (experience / ops)
@@ -353,9 +352,8 @@ StateIndex 可随时从文件系统重建, 丢了不怕 — 事实源是 factor.
 ```
 .data/cache/factor/{style}/{factor_name}/        # 示例: .data/cache/factor/value/bp_mrq/
 ├── score.parquet         # date × symbol 因子值 (单 Factor) 或子目录 (多 Factor); 增量 append
-├── ic.parquet            # IC 时序 (默认 h=21d)
-├── groups.parquet        # 分组净值 (默认 n_groups=10)
 ├── meta.md               # lineage (factor_code / dependencies / shape / coverage, CacheWriter ↔ 结果对象 联动落)
+├── analysis_{h}d_{g}g/   # 可重复派生: IC / 分组 / 覆盖率 / 图表
 ├── artifacts/            # 模型类因子可选: checkpoints / plans / logs / status
 └── barra_exposure.json   # Barra 风格暴露矩阵 (classify_by_barra.py 落)
 ```
@@ -661,6 +659,7 @@ D) 全部跳过
 |------|------|----------------|----------|
 | 脚本 (本 skill) | [[agent/skills/factor/standard/scripts/standardize.py\|standardize.py]] | 标准化主入口 — 三来源执行 (§7) | 主入口 (CLI) |
 | 脚本 (本 skill) | [[agent/skills/factor/standard/scripts/verify_standard.py\|verify_standard.py]] | 8 项契约检查 (§8) | 独立 CLI + standardize 内部调 |
+| 脚本 (本 skill) | [[agent/skills/factor/standard/scripts/dependency_graph_checks.py\|dependency_graph_checks.py]] | FactorRegistry / factor.py / 历史 SPEC → 泛化依赖图 (§2.1 / §8) | verify / align 审计 helper |
 | Python API | `quant_core.state_index.scanner.scan_factors()` | 扫描 factor.py 类属性写入 StateIndex (§6 / §8.2) | standardize 内部 / CLI rebuild |
 | 脚本 (本 skill) | [[agent/skills/factor/standard/scripts/classify_by_barra.py\|classify_by_barra.py]] | Barra 风格分类 (§3.0) | standardize 内部 |
 | 脚本 (跨 skill) | [[agent/skills/factor/backtest/scripts/register_checkpoints.py\|register_checkpoints.py]] | 模型类因子权重清单 (§2.4 / §2.2) | CLI (回迁前) |
@@ -671,12 +670,12 @@ D) 全部跳过
 | skill (下游) | [[agent/skills/factor/ops/SKILL.md\|ops]] | 旁路由算子提取 (§11) | — |
 | Python API | `quant_core.factor.BaseFactor` / `Dependency` / `Mask` / `PostProcess` | standard factor.py 唯一允许的导入面 (§2.1 / §12) | — |
 | Python API | `quant_core.state_index.query` | StateIndex 实体查询 (§6.0 / §8.2) | — |
-| Python API | `quant_core.factor.dependency_graph.FactorDependencyGraph` | 自环/循环/输出冲突校验 (§2.1) | — |
+| Python API | `quant_core.factor.dependency_graph.FactorDependencyGraph` | 泛化 DAG 原语; skill 语义封装在本 skill `dependency_graph_checks.py` (§2.1) | — |
 | Python API | `quant_core.factor.ast_extractor` | 多因子 AST 拆散为单类 (§3.3 / §12) | — |
 | Python API | `FactorStandardPipeline.init_factor` / `update_factor` | cache 第三层落库 + 增量维护 (§6.1 / §6.3) | — |
 | 派生产物 | `factor/standard/<style>/<factor_code_lower>/v{N}/factor.py` | 标准包 (§3.1) | — |
 | 派生产物 | `.data/state_index.sqlite` | StateIndex 统一状态索引 (§6 / §8.2) | — |
-| 派生产物 | `.data/cache/factor/<style>/<factor_name>/` (score / ic / groups / meta.md / barra_exposure.json) | cache 第三层 (§6.2) | — |
+| 派生产物 | `.data/cache/factor/<style>/<factor_name>/` (score / meta.md / analysis_* / barra_exposure.json) | cache 第三层 (§6.2) | — |
 | 派生产物 (matrix 回写) | `.data/matrix/<matrix_name>.md` 第 4 节 "使用限制" 两栏 | matrix 事实回写 (§10) | — |
 
 > 所有本 skill 脚本路径前缀: `agent/skills/factor/standard/scripts/`. 状态注册统一走 StateIndex (`scanner.scan_factors()`).

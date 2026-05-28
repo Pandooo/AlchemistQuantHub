@@ -2,17 +2,12 @@
 
 公开接口:
 - 因子定义: BaseFactor (类属性元信息 + Dependency + Mask + FieldMeta + calc(data, *, data_meta=None))
-- 执行: execute_factor (底层求值, 逐日回放; 自动在 calc 前注入 Mask), FactorRunner / FactorResult (标准计算器)
+- 执行: execute_factor (底层求值, 逐日回放; 自动在 calc 前注入 Mask), FactorRunner / FactorScoreResult (score 计算器)
 - 注册: FactorRegistry, FactorEntry, load_factor_class, load_factor_classes (多因子), load_factor_module
 - 校验 + 模板: validate_factor, DEFAULT_TEMPLATE, render_default_template, MULTI_FACTOR_*
 """
 
 from quant_core.factor.execute import execute_factor
-from quant_core.factor.backtest_contract import (
-    BacktestContractIssue,
-    FactorBacktestContract,
-    parse_factor_backtest_contract,
-)
 from quant_core.factor.base import (
     BaseFactor,
     Dependency,
@@ -44,7 +39,24 @@ from quant_core.factor.low_frequency_backtest import (
     benchmark_returns_from_valid_scores,
     compute_low_frequency_backtest,
 )
-from quant_core.factor.runner import FactorResult, FactorRunner
+from quant_core.factor.backtest import (
+    FactorBacktestResult,
+    StaggeredBacktestResult,
+    analyze_factor_scores,
+    build_staggered_backtest,
+    coverage_frame,
+    coverage_series_from_scores,
+    rank_ic_series,
+)
+from quant_core.factor.runner import (
+    FactorResult,
+    FactorRunner,
+    FactorScoreResult,
+    FactorUniverseContext,
+    infer_standard_factor_universe,
+    load_target_universe_frame,
+    universe_matrix_name,
+)
 from quant_core.factor.templates import (
     DEFAULT_TEMPLATE,
     MULTI_FACTOR_CLASS_TEMPLATE,
@@ -88,13 +100,22 @@ __all__ = [
     "execute_factor",
     "FactorRunner",
     "FactorResult",
-    # 回测契约 / 标准低频评估 / 前视审计
-    "BacktestContractIssue",
-    "FactorBacktestContract",
-    "parse_factor_backtest_contract",
+    "FactorScoreResult",
+    # 标准低频评估 / 前视审计
+    "FactorBacktestResult",
+    "analyze_factor_scores",
+    "coverage_series_from_scores",
     "LowFrequencyBacktestResult",
     "benchmark_returns_from_valid_scores",
     "compute_low_frequency_backtest",
+    "StaggeredBacktestResult",
+    "build_staggered_backtest",
+    "coverage_frame",
+    "rank_ic_series",
+    "FactorUniverseContext",
+    "infer_standard_factor_universe",
+    "load_target_universe_frame",
+    "universe_matrix_name",
     "LeakageFinding",
     "LeakageAuditReport",
     "audit_factor_timing",

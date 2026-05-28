@@ -32,7 +32,7 @@
 | 5d | {ic5_mean} | {ic5_std} | {ic5_t} | {ic5_ir} | {icir5} | {ic5_n} |
 | 20d | {ic20_mean} | {ic20_std} | {ic20_t} | {ic20_ir} | {icir20} | {ic20_n} |
 
-数据源: `ic.parquet`
+数据源: `ic_{h}d.parquet` (各 horizon 一文件)
 
 ---
 

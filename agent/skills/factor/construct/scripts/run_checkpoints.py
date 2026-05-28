@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -40,7 +41,7 @@ from quant_core.factor import (
     load_factor_classes,
     validate_factor,
 )
-from quant_core.factor.runner import _parse_spec_dates, make_loader, topological_layers
+from quant_core.factor.runner import make_loader, topological_layers
 from quant_core.utils.round_manager import (
     get_current_round_dir,
     next_round_dir,
@@ -109,6 +110,31 @@ def _infer_smoke_window(
     start = requested_start or pd.Timestamp.today().strftime("%Y-%m-%d")
     dates = pd.bdate_range(start=start, periods=max(int(smoke_bars), 1))
     return dates[0].strftime("%Y-%m-%d"), dates[-1].strftime("%Y-%m-%d")
+
+
+def _parse_spec_dates(spec_md_path: str | Path) -> tuple[str | None, str | None]:
+    """construct skill 本地 SPEC 日期解析; runner 不读取 SPEC.md。"""
+    try:
+        text = Path(spec_md_path).read_text(encoding="utf-8")
+    except Exception:
+        return None, None
+
+    def _find(keys: list[str]) -> str | None:
+        for key in keys:
+            patterns = [
+                rf"`{re.escape(key)}`[^\n]*?(\d{{4}}-\d{{2}}-\d{{2}})",
+                rf"{re.escape(key)}\s*[:：]\s*(\d{{4}}-\d{{2}}-\d{{2}})",
+                rf"\*\*{re.escape(key)}\*\*\s*[:：]\s*(\d{{4}}-\d{{2}}-\d{{2}})",
+            ]
+            for pattern in patterns:
+                match = re.search(pattern, text)
+                if match:
+                    return match.group(1)
+        return None
+
+    start = _find(["start_date_repro", "backtest_start", "复现起始", "复现开始", "回测起始"])
+    end = _find(["end_date_repro", "backtest_end", "复现截止", "复现结束", "回测截止"])
+    return start, end
 
 
 def _required_warmup_bars(factor_classes: list[type[BaseFactor]]) -> dict[str, int]:

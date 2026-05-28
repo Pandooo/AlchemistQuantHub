@@ -116,4 +116,4 @@ skip-allowed: true
 | 共享脚本 | [[agent/skills/factor/align/scripts/spec_diff.py\|spec_diff.py]] | SPEC 差异比对 (复用) |
 | 共享脚本 | [[agent/skills/factor/align/scripts/check_spec_params.py\|check_spec_params.py]] | 参数检查 (复用) |
 | 经验检索 | [[agent/skills/factor/experience/scripts/retrieve_for_phase.py\|retrieve_for_phase.py]] | 后视经验检索 |
-| quant_core | `backtest_contract` | 合约对比 (复用) |
+| skill 脚本 | [[agent/skills/factor/backtest/scripts/backtest_contract.py\|backtest_contract.py]] | 回测契约解析参考 (如需复用应在对应 skill 内复制/封装, 不从 quant_core 反向依赖) |

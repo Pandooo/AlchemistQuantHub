@@ -128,6 +128,7 @@ def _make_run_factor():
         # fallback: 直接跑 FactorRunner (不落 pipeline cache)
         from quant_core.factor.registry import load_factor_classes
         from quant_core.factor.runner import FactorRunner
+        from quant_core.factor.backtest import analyze_factor_scores
 
         path = PROJECT_ROOT / match["standard_path"] / "factor.py"
         classes = load_factor_classes(str(path))
@@ -136,9 +137,25 @@ def _make_run_factor():
 
         cls = classes[0]
         runner = FactorRunner(user="web", factor_name=factor_code.lower())
-        result = runner.run(
-            factor=cls, start=start, end=end,
-            horizons=tuple(horizons), n_groups=n_groups,
+        score_result = runner.run(factor=cls, start=start, end=end)
+        close = runner.load_close(
+            ids=list(score_result.factor_values.columns),
+            start=start,
+            end="",
+        )
+        target_universe = runner.load_target_universe_frame(
+            score_result.universe_context,
+            score_result.factor_values.index,
+            columns=score_result.factor_values.columns,
+        )
+        result = analyze_factor_scores(
+            score_result.factor_values,
+            close,
+            horizons=tuple(horizons),
+            n_groups=n_groups,
+            target_universe=target_universe,
+            close_field=runner.close_field,
+            adj_factor_field=runner.adj_factor_field,
         )
         serialized = _serialize_result(result, horizons)
         _run_factor_cache[cache_key] = serialized

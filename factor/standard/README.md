@@ -84,9 +84,8 @@ factor/standard/momentum/my_momentum_factor/latest -> v1
 ```
 .data/cache/factor/<风格>/<因子名>/
 ├── score.parquet          factor_values (date × symbol)
-├── ic.parquet             IC 时序
-├── groups.parquet         分组净值
-└── meta.md                lineage + 指标
+├── meta.md                lineage + shape + 覆盖率
+└── analysis_{h}d_{g}g/    可重复派生分析产物 (IC / 分组 / 覆盖率 / 图表)
 ```
 
 运维 CLI: `python -m data.pipeline.sources.factor_standard.cli {list|init|update|update-all|status}`

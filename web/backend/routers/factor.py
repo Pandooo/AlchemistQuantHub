@@ -29,6 +29,8 @@ from quant_core.factor import (
     extract_meta,
     sync_meta,
 )
+from quant_core.factor.backtest import build_staggered_backtest, rank_ic_series
+from quant_core.factor.runner import infer_standard_factor_universe, load_target_universe_frame
 
 router = APIRouter(tags=["factor"])
 
@@ -738,6 +740,7 @@ def _standard_entity_for(factor_code: str) -> dict:
     if entity is None:
         raise HTTPException(status_code=404, detail=f"standard factor not found: {factor_code}")
     sp = entity.get("source_path", "")
+    dependencies = entity.get("dependencies", []) or []
     result = {
         "factor_code": entity["entity_code"],
         "factor_name": entity.get("display_name", ""),
@@ -749,6 +752,16 @@ def _standard_entity_for(factor_code: str) -> dict:
         "origin": entity.get("origin", ""),
         "author": entity.get("author", ""),
         "source_report": entity.get("source_report") if hasattr(entity, "source_report") else "",
+        "matrix_inputs": [
+            {"field": d["dep_code"], "window": d.get("window")}
+            for d in dependencies
+            if d.get("dep_type") == "matrix"
+        ],
+        "upstream_factor_codes": [
+            str(d["dep_code"]).upper()
+            for d in dependencies
+            if d.get("dep_type") == "factor"
+        ],
     }
     return result
 
@@ -907,188 +920,27 @@ def _tradeable_mask(adj_close, filters: dict, *, min_listed_days: int = 60):
     return mask.fillna(False)
 
 
-def _group_labels(row, groups: int):
-    import pandas as pd
-
-    valid = row.dropna()
-    if len(valid) < groups:
-        return pd.Series(dtype="float64")
-    ranks = valid.rank(method="first")
-    return pd.qcut(ranks, q=groups, labels=False).astype(int)
-
-
-def _factor_signal_date_sequences(score_dates, trade_dates, horizon: int):
-    """Split dense daily scores into horizon offset sequences for low-frequency use."""
-    import numpy as np
-    import pandas as pd
-
-    dates = pd.DatetimeIndex(score_dates).drop_duplicates().sort_values()
-    calendar = pd.DatetimeIndex(trade_dates).drop_duplicates().sort_values()
-    dates = dates[(dates >= calendar.min()) & (dates <= calendar.max())]
-    if len(dates) == 0:
-        return []
-    horizon = max(int(horizon), 1)
-    if horizon <= 1 or len(dates) < 2:
-        return [dates]
-
-    positions = np.array([int(calendar.searchsorted(dt, side="left")) for dt in dates], dtype=float)
-    gaps = np.diff(positions)
-    dense_daily = len(gaps) > 0 and float(np.nanmedian(gaps)) <= 1.5
-    if not dense_daily:
-        return [dates]
-
-    n_offsets = min(horizon, len(dates))
-    return [dates[offset::horizon] for offset in range(n_offsets) if len(dates[offset::horizon]) > 0]
-
-
-def _average_nav_frames(frames):
-    import pandas as pd
-
-    if not frames:
-        return pd.DataFrame()
-    union = frames[0].index
-    for frame in frames[1:]:
-        union = union.union(frame.index)
-    union = pd.DatetimeIndex(union).sort_values()
-    aligned = [frame.reindex(union).ffill().fillna(1.0) for frame in frames]
-    return sum(aligned) / len(aligned)
-
-
-def _build_daily_backtest(score, adj_close, horizon: int, groups: int, tradeable):
-    import numpy as np
-    import pandas as pd
-
-    common_cols = sorted(set(score.columns) & set(adj_close.columns))
-    if not common_cols:
-        raise HTTPException(status_code=400, detail="score 与行情 matrix 没有交集股票列")
-    score = score.loc[:, common_cols].sort_index()
-    adj_close = adj_close.loc[:, common_cols].sort_index()
-    tradeable = tradeable.reindex(index=adj_close.index, columns=common_cols).fillna(False).astype(bool)
-    daily_returns = adj_close.pct_change(fill_method=None).replace([np.inf, -np.inf], np.nan)
-    trade_dates = pd.DatetimeIndex(adj_close.index)
-    score_dates = pd.DatetimeIndex(score.index[score.notna().any(axis=1)])
-    score_dates = score_dates[(score_dates >= trade_dates.min()) & (score_dates <= trade_dates.max())]
-
-    warnings: list[str] = []
-    signal_sequences = _factor_signal_date_sequences(score_dates, trade_dates, horizon)
-    if len(signal_sequences) > 1:
-        warnings.append(
-            f"日频 score 按 {len(signal_sequences)} 个起点构建 {int(horizon)} 日调仓策略，并对净值等权平均"
+def _load_factor_target_universe(factor_code: str, score):
+    try:
+        context = infer_standard_factor_universe(factor_code, project_root=PROJECT_ROOT)
+    except Exception as exc:  # noqa: BLE001
+        return None, None, [f"目标 universe 推断失败: {exc}"]
+    if context is None:
+        return None, None, []
+    try:
+        frame = load_target_universe_frame(
+            context,
+            score.index,
+            project_root=PROJECT_ROOT,
+            columns=score.columns,
         )
-
-    def _build_single_start(sequence) -> tuple[pd.DataFrame, pd.DataFrame] | None:
-        long_parts: list[pd.Series] = []
-        bench_parts: list[pd.Series] = []
-        bottom_parts: list[pd.Series] = []
-        group_parts: list[pd.DataFrame] = []
-
-        for i, factor_date in enumerate(sequence):
-            row = score.loc[factor_date] if factor_date in score.index else None
-            if row is None:
-                continue
-            entry_pos = int(trade_dates.searchsorted(factor_date, side="right"))
-            if entry_pos + 1 >= len(trade_dates):
-                continue
-            entry_date = trade_dates[entry_pos]
-            if factor_date not in tradeable.index or entry_date not in tradeable.index:
-                continue
-            eligible = tradeable.loc[factor_date].reindex(row.index).fillna(False)
-            eligible &= tradeable.loc[entry_date].reindex(row.index).fillna(False)
-            labels = _group_labels(row.where(eligible), groups)
-            if labels.empty:
-                continue
-            next_entry_pos = len(trade_dates) - 1
-            if i + 1 < len(sequence):
-                next_entry_pos = int(trade_dates.searchsorted(sequence[i + 1], side="right"))
-            exit_pos = min(entry_pos + int(horizon), next_entry_pos)
-            if exit_pos <= entry_pos:
-                continue
-            period_index = trade_dates[entry_pos + 1: exit_pos + 1]
-            if len(period_index) == 0:
-                continue
-
-            period_ret = daily_returns.loc[period_index, labels.index]
-            top_id = int(labels.max())
-            bottom_id = int(labels.min())
-            top_cols = labels.index[labels == top_id].tolist()
-            bottom_cols = labels.index[labels == bottom_id].tolist()
-            long_parts.append(period_ret[top_cols].mean(axis=1))
-            bench_parts.append(period_ret.mean(axis=1))
-            bottom_parts.append(period_ret[bottom_cols].mean(axis=1))
-
-            gdf = pd.DataFrame(index=period_index)
-            for g in range(groups):
-                cols = labels.index[labels == g].tolist()
-                gdf[g] = period_ret[cols].mean(axis=1) if cols else pd.NA
-            group_parts.append(gdf)
-
-        if not long_parts:
-            return None
-
-        def _merge_series(parts: list[pd.Series]) -> pd.Series:
-            merged = pd.concat(parts).sort_index()
-            merged = merged[~merged.index.duplicated(keep="last")]
-            daily_index = trade_dates[(trade_dates >= merged.index.min()) & (trade_dates <= merged.index.max())]
-            return merged.reindex(daily_index).fillna(0.0)
-
-        long_ret = _merge_series(long_parts)
-        bench_ret = _merge_series(bench_parts)
-        bottom_ret = _merge_series(bottom_parts)
-        group_ret = pd.concat(group_parts).sort_index()
-        group_ret = group_ret[~group_ret.index.duplicated(keep="last")]
-        group_ret = group_ret.reindex(long_ret.index).fillna(0.0)
-
-        returns = pd.DataFrame({
-            "long": long_ret,
-            "benchmark": bench_ret.reindex(long_ret.index).fillna(0.0),
-            "excess": (long_ret - bench_ret.reindex(long_ret.index)).fillna(0.0),
-            "long_short": (long_ret - bottom_ret.reindex(long_ret.index)).fillna(0.0),
-        })
-        return returns, group_ret.reindex(index=returns.index)
-
-    nav_frames: list[pd.DataFrame] = []
-    group_nav_frames: list[pd.DataFrame] = []
-    for sequence in signal_sequences:
-        single = _build_single_start(sequence)
-        if single is None:
-            continue
-        single_returns, single_group_returns = single
-        single_nav = pd.DataFrame(index=single_returns.index)
-        single_nav["long_nav"] = (1.0 + single_returns["long"].fillna(0.0)).cumprod()
-        single_nav["benchmark_nav"] = (1.0 + single_returns["benchmark"].fillna(0.0)).cumprod()
-        single_nav["excess_nav"] = (1.0 + single_returns["excess"].fillna(0.0)).cumprod()
-        single_nav["long_short_nav"] = (1.0 + single_returns["long_short"].fillna(0.0)).cumprod()
-        nav_frames.append(single_nav)
-        group_nav_frames.append((1.0 + single_group_returns.fillna(0.0)).cumprod())
-
-    if not nav_frames:
-        valid_pct = score.notna().any(axis=1).mean() * 100
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                f"无法从标准 score 构造日频组合收益 — "
-                f"score 有效行占比 {valid_pct:.1f}%，"
-                f"共 {len(score_dates)} 个因子日期，"
-                f"需至少 {groups} 只股票有值才能分组"
-            ),
-        )
-
-    avg_nav = _average_nav_frames(nav_frames)
-    returns = pd.DataFrame({
-        "long": avg_nav["long_nav"].pct_change(fill_method=None).fillna(0.0),
-        "benchmark": avg_nav["benchmark_nav"].pct_change(fill_method=None).fillna(0.0),
-        "excess": avg_nav["excess_nav"].pct_change(fill_method=None).fillna(0.0),
-        "long_short": avg_nav["long_short_nav"].pct_change(fill_method=None).fillna(0.0),
-    }, index=avg_nav.index)
-    avg_group_nav = _average_nav_frames(group_nav_frames)
-    group_ret = avg_group_nav.pct_change(fill_method=None).fillna(0.0).reindex(index=returns.index)
-
-    tradeable_on_score = tradeable.reindex(index=score.index, columns=score.columns).fillna(False)
-    denom = tradeable_on_score.sum(axis=1).replace(0, 1)
-    numer = (score.notna() & tradeable_on_score).sum(axis=1)
-    coverage = (numer / denom).fillna(0.0).clip(0, 1).astype("float64").to_frame("coverage")
-
-    return returns, group_ret, coverage, warnings
+    except FileNotFoundError:
+        return context, None, [f"目标 universe matrix 缺失: {context.matrix_name}"]
+    except Exception as exc:  # noqa: BLE001
+        return context, None, [f"目标 universe 加载失败 ({context.matrix_name}): {exc}"]
+    return context, frame, [
+        f"识别目标 universe={context.pool} ({context.matrix_name})，覆盖率主线按目标 universe 计算"
+    ]
 
 
 def _group_display_name(col) -> str:
@@ -1096,37 +948,6 @@ def _group_display_name(col) -> str:
         return f"G{int(col) + 1}"
     except Exception:  # noqa: BLE001
         return str(col)
-
-
-def _daily_ic_series(score, adj_close, horizon: int, tradeable=None):
-    import pandas as pd
-    from quant_core.factor.forward_returns import compute_forward_returns
-
-    common_cols = sorted(set(score.columns) & set(adj_close.columns))
-    score = score.loc[:, common_cols].sort_index()
-    adj_close = adj_close.loc[:, common_cols].sort_index()
-    if tradeable is not None:
-        tradeable = tradeable.reindex(index=adj_close.index, columns=common_cols).fillna(False).astype(bool)
-    fwd = compute_forward_returns(adj_close, [horizon], entry_lag=1)[horizon]
-    score_daily = score.reindex(adj_close.index).ffill()
-    start = score.index.min()
-    end = score.index.max()
-    dates = adj_close.index[(adj_close.index >= start) & (adj_close.index <= end)]
-    values: list[float | None] = []
-    for dt in dates:
-        s = score_daily.loc[dt]
-        r = fwd.loc[dt]
-        valid = s.notna() & r.notna()
-        if tradeable is not None and dt in tradeable.index:
-            valid &= tradeable.loc[dt]
-            entry_pos = int(adj_close.index.searchsorted(dt, side="right"))
-            if entry_pos < len(adj_close.index):
-                valid &= tradeable.loc[adj_close.index[entry_pos]]
-        if valid.sum() < 10:
-            values.append(None)
-        else:
-            values.append(float(s[valid].corr(r[valid], method="spearman")))
-    return pd.DataFrame({f"ic_{horizon}d": values}, index=dates)
 
 
 def _nav_frame_from_returns(returns):
@@ -1180,9 +1001,30 @@ async def factor_backtest_report(
     adj_close = _load_adjusted_close(meta, score.index, horizon)
     filters = _load_backtest_filters(adj_close)
     tradeable = _tradeable_mask(adj_close, filters)
-    returns, group_returns, coverage_df, build_warnings = _build_daily_backtest(score, adj_close, horizon, groups, tradeable)
-    warnings.extend(build_warnings)
-    ic_df = _daily_ic_series(score, adj_close, horizon, tradeable)
+    universe_context, target_universe, universe_warnings = _load_factor_target_universe(factor_code, score)
+    warnings.extend(universe_warnings)
+    try:
+        backtest = build_staggered_backtest(
+            score,
+            adj_close,
+            horizon=horizon,
+            groups=groups,
+            tradeable=tradeable,
+            target_universe=target_universe,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    returns = backtest.returns
+    group_returns = backtest.group_returns
+    coverage_df = backtest.coverage
+    warnings.extend(backtest.warnings)
+    ic_df = rank_ic_series(
+        score,
+        adj_close,
+        horizon=horizon,
+        tradeable=tradeable,
+        target_universe=target_universe,
+    )
 
     returns = _slice_frame(returns, start, end)
     group_returns = _slice_frame(group_returns, start, end)
@@ -1236,7 +1078,14 @@ async def factor_backtest_report(
 
     coverage_series = []
     if coverage_df is not None:
-        coverage_series = _series_from_frame(coverage_df, list(coverage_df.columns), {"coverage": "覆盖率"})
+        if universe_context is not None and "market_coverage" in coverage_df.columns:
+            coverage_names = {
+                "target_coverage": f"目标 universe 覆盖率 ({universe_context.pool})",
+                "market_coverage": "全市场可交易覆盖率",
+            }
+        else:
+            coverage_names = {"target_coverage": "覆盖率", "coverage": "覆盖率"}
+        coverage_series = _series_from_frame(coverage_df, list(coverage_df.columns), coverage_names)
 
     date_min = None
     date_max = None
@@ -1258,6 +1107,14 @@ async def factor_backtest_report(
         "available_groups": [10, 20],
         "date_range": {"start": date_min, "end": date_max},
         "warnings": warnings,
+        "coverage_meta": {
+            "target_universe": universe_context.pool if universe_context is not None else None,
+            "target_universe_matrix": universe_context.matrix_name if universe_context is not None else None,
+            "source_factor_codes": list(universe_context.source_factor_codes) if universe_context is not None else [],
+            "inferred_from": universe_context.inferred_from if universe_context is not None else "",
+            "primary": "target_coverage",
+            "diagnostic": "market_coverage" if coverage_df is not None and "market_coverage" in coverage_df.columns else None,
+        },
         "charts": {
             "long_excess_drawdown": {"series": long_series},
             "group_nav": {"series": group_series},

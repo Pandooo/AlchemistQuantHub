@@ -34,6 +34,14 @@ interface BacktestReport {
   available_groups: number[];
   date_range: { start: string | null; end: string | null };
   warnings: string[];
+  coverage_meta?: {
+    target_universe: string | null;
+    target_universe_matrix: string | null;
+    source_factor_codes: string[];
+    inferred_from: string;
+    primary: string;
+    diagnostic: string | null;
+  };
   charts: {
     long_excess_drawdown: { series: ChartSeries[] };
     group_nav: { series: ChartSeries[] };
@@ -207,6 +215,9 @@ const FactorQuickCheck: React.FC<Props> = ({ factor }) => {
   const groupBar = report.charts.group_bar.data;
   const icSeries = report.charts.ic.series;
   const coverageSeries = report.charts.coverage.series;
+  const coverageTitle = report.coverage_meta?.diagnostic
+    ? `因子覆盖度（${report.coverage_meta.target_universe || '目标 universe'} / 全市场）`
+    : '因子覆盖度';
 
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: 'var(--bg)' }}>
@@ -311,7 +322,7 @@ const FactorQuickCheck: React.FC<Props> = ({ factor }) => {
         </div>
 
         <ChartBox
-          title="因子覆盖度"
+          title={coverageTitle}
           height={300}
           vizCode={VIZ_COVERAGE}
           result={chartResult({ series: coverageSeries })}

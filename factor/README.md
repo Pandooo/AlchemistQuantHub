@@ -151,9 +151,8 @@ class MyFactor(BaseFactor):
 ```
 .data/cache/factor/<style>/<factor_name>/
 ├── score.parquet           因子值矩阵 (date × symbol)
-├── ic.parquet              IC 时序
-├── groups.parquet          分组净值
-├── meta.md                 lineage + 指标
+├── meta.md                 lineage + shape + 覆盖率
+├── analysis_{h}d_{g}g/     可重复派生分析产物 (IC / 分组 / 覆盖率 / 图表)
 └── artifacts/              模型类因子可选: checkpoints / plans / logs / status
 ```
 

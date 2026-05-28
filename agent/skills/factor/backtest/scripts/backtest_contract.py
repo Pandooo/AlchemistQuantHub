@@ -1,9 +1,8 @@
-"""Research factor backtest contract.
+"""Research factor backtest contract parser.
 
-Research-replication runs must not inherit generic backtest defaults. This
-module captures the explicit contract used by FactorRunner / skill pipelines:
-dates, horizons, entry lag, group count, and return price fields all need a
-SPEC/user/research source.
+This script is intentionally scoped to the factor backtest skill. It parses
+SPEC/report wording into explicit backtest parameters so skill pipelines do not
+silently inherit generic runner defaults.
 """
 
 from __future__ import annotations

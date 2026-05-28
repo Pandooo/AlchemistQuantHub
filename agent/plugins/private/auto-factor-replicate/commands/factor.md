@@ -41,11 +41,12 @@ spec (Phase 1) ←── 经验前视检索 (§0.5, 读 .data/experience/)
                               │   - factor.py (BaseFactor)
                               │   - rounds/r{N}/ 目录 (强制创建)
                               │
-                              └─ → backtest (Phase 3, FactorRunner)
+                              └─ → backtest (Phase 3, FactorRunner + backtest analysis)
                                               │
                                               ├─ 因子值计算 (FactorRunner)
                                               │   → rounds/r{N}/factors/{FACTOR_CODE}/  各 Factor 类一目录
-                                              │   → score / ic / groups / 8 字段 / FACTOR_REPORT
+                                              │   → score.parquet
+                                              │   → IC / groups / 8 字段 / FACTOR_REPORT 由分析层派生
                                               │
                                               ├─ 有研报 + 差距 → 询问用户 → align (full, 七层检查)
                                               │                                 │

@@ -645,8 +645,6 @@ def main() -> int:
             factor=cls,
             start=start,
             end=end,
-            horizons=(10,),
-            n_groups=20,
             save_cache=False,
             data_loader=loader,
         )
@@ -1047,7 +1045,7 @@ def _emit_standardize_report(factor_code: str, v_n: int, target: Path,
 ║   ✅ factor/standard/{target.parent.parent.name}/{target.parent.name}/v{v_n}/
 ║       (factor.py + model_artifacts: {artifact_line})
 ║   {pipeline_emoji} {cache_dir.relative_to(ROOT)}
-║       (score.parquet + ic.parquet + groups.parquet + meta.md)
+║       (score.parquet + meta.md; analysis_* 可重复派生)
 ║   {state_emoji} StateIndex (factor_standard 实体已注册)
 ╠══════════════════════════════════════════════════════════════════════╣
 ║ 当前 M2 限制 (待 M3+ gateway 落地):

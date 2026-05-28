@@ -18,7 +18,7 @@ skip-allowed: false
 > **流程位置**: Phase 3 — 上一步: `/auto-factor-replicate:construct` | 下一步: 条件路由 (§4)
 > **交互模式**: 自动流水线, 仅在 ASK 触发点中断.
 
-> **因子值计算 (硬任务)** — `FactorRunner.run()` 跑 factor.py 所有 Factor 类 (主 + 子 + matrix 衍生), 输出 score / ic / groups / 8 字段产物. 每个 Factor 一个隔离目录.
+> **因子值计算 (硬任务)** — `FactorRunner.run_many()` 跑 factor.py 所有 Factor 类 (主 + 子 + matrix 衍生), 输出 `score.parquet`; IC / groups / forward returns / 图表由 `quant_core.factor.backtest` 和本 skill 分析层派生。每个 Factor 一个隔离目录。
 
 > **前视防御**: 因子层由 `quant_core.factor.execute._build_window_data` 物理切片 + `validators.validate_factor` AST 检测共同保证；Phase A 还必须产出 `leakage_audit.json`, 对 score / forward_returns / entry_lag 时序做硬审计。
 
@@ -63,7 +63,7 @@ backtest **不创建新轮次**, 直接复用 construct 创建的 r{N}.
 
 ---
 
-## §2 因子值计算 (硬任务, FactorRunner)
+## §2 因子值计算 (硬任务, FactorRunner) + 分析 (backtest)
 
 ### §2.1 调度: 多因子按依赖拓扑跑
 
@@ -76,17 +76,26 @@ from quant_core.factor.registry import load_factor_classes
 factor_classes = load_factor_classes("factor/research/{user}/{name}/exploration/factor.py")
 
 runner = FactorRunner(user="{user}", factor_name="{name}")
-results = runner.run_many(
+score_results = runner.run_many(
     factors=factor_classes,
     score_dir=round_dir / "factors",   # rounds/r[N]/factors/
     stage="research",                  # "research" / "standard"
     start=spec_start, end=spec_end,
     universe=Universe.all_market(),
-    horizons=spec_cfg["horizons"],        # 必须来自 SPEC/研报, 不设默认值
-    n_groups=spec_cfg["n_groups"],        # 必须来自 SPEC/用户裁决
-    entry_lag=spec_cfg["entry_lag"],      # 常见 T+1 建仓 = 1
 )
-# results: dict[factor_code → FactorResult]
+# score_results: dict[factor_code → FactorScoreResult]
+
+from quant_core.factor.backtest import analyze_factor_scores
+
+for score_result in score_results.values():
+    close = runner.load_close(ids=list(score_result.factor_values.columns), start=spec_start)
+    analysis = analyze_factor_scores(
+        score_result.factor_values,
+        close,
+        horizons=spec_cfg["horizons"],      # 必须来自 SPEC/研报, 不设默认值
+        n_groups=spec_cfg["n_groups"],      # 必须来自 SPEC/用户裁决
+        entry_lag=spec_cfg["entry_lag"],    # 常见 T+1 建仓 = 1
+    )
 ```
 
 **data_loader 优先级** (内置, 自动):
@@ -113,23 +122,21 @@ results = runner.run_many(
 
 ### §2.3 FactorRunner 调用细节
 
-`FactorRunner.run_many` 内部对每个 factor 调 `run()`:
+`FactorRunner.run_many` 内部对每个 factor 调 score-only `run()`:
 
 ```python
-result = runner.run(
+score_result = runner.run(
     factor=factor_cls,
     start=spec_cfg["start"], end=spec_cfg["end"],
     universe=spec_cfg["universe"],
-    horizons=spec_cfg["horizons"],
-    n_groups=spec_cfg["n_groups"],
-    entry_lag=spec_cfg["entry_lag"],
     data_loader=...,                     # run_many 注入的 loader (自动识别 factor_code vs matrix)
 )
 ```
 
 ★ **回测口径硬约束 (2026-05-24)**:
-- `horizons` / `n_groups` / `entry_lag` 不允许使用 runner 或脚本默认值; 必须从 SPEC/研报显式推导, 或由用户裁决。
-- 参数解析统一走 `quant_core.factor.backtest_contract.parse_factor_backtest_contract`; 解析失败只能报错或要求补 SPEC, 不允许临时套用 `21/63/126`、10 组等泛用口径。
+- `start` / `end` / `horizons` / `n_groups` / `entry_lag` 不允许使用默认值; 必须先在 skill 层从 SPEC/研报显式推导, 或由用户裁决。
+- 参数融合统一走本 skill 的 `scripts/run_params_from_spec.py::build_factor_run_params_from_spec`; 底层契约解析走 `scripts/backtest_contract.py::parse_factor_backtest_contract`。解析失败只能报错或要求补 SPEC, 不允许临时套用 `21/63/126`、10 组等泛用口径。
+- `FactorRunner` 不接收 `spec_md_path`、`horizons`、`n_groups`、`entry_lag`, 也不主动查找/读取 SPEC.md; `run_pipeline.py` 是 `SPEC.md → 显式 score 参数 + 显式分析参数` 的唯一连接层。
 - 低频因子策略标准口径为 **T 日收盘后得到因子, T+1 建仓, 持有到下一调仓/指定 horizon**; 报告写 `T+1→T+11` 时对应 `horizons=(10,), entry_lag=1`。
 - 分组净值只在因子调仓日序列上复利, 不能把策略构建起始日 T 的收益纳入组合。
 - 事件净值统一由 `quant_core.factor.low_frequency_backtest.compute_low_frequency_backtest` 生成，多头、等权基准、多头超额、多空收益与回撤都使用同一口径。
@@ -247,6 +254,7 @@ result = runner.run(
 | 类型 | 资源 | 用途 |
 |---|---|---|
 | 脚本 (本 skill) | [[agent/skills/factor/backtest/scripts/run_pipeline.py\|run_pipeline.py]] | **标准入口** — SPEC.md 契约解析 → FactorRunner → 全产物链 (§6.1 用法) |
+| 脚本 (本 skill) | [[agent/skills/factor/backtest/scripts/spec_data_env.py\|spec_data_env.py]] | SPEC.md data_env 解析 + cache 自环 preflight |
 | 脚本 (本 skill) | [[agent/skills/factor/backtest/scripts/validate_artifacts.py\|validate_artifacts.py]] | ★ 产物强制回检, 阻 align/standard (§2.5) |
 | 脚本 (本 skill) | [[agent/skills/factor/backtest/scripts/charts.py\|charts.py]] | AAQ 对齐图表 + 因子诊断图渲染 (§2.2 / §2.4) |
 | 脚本 (本 skill) | [[agent/skills/factor/backtest/scripts/leakage_audit.py\|leakage_audit.py]] | 时序/前视审计 (§2.5 leakage_audit.json) |
@@ -260,7 +268,8 @@ result = runner.run(
 | skill (下游) | [[agent/skills/factor/standard/SKILL.md\|standard]] | 因子入库 (§5) |
 | skill (跨插件) | [[agent/skills/compute/featurize/SKILL.md\|featurize]] | 云 GPU 训练 (§6.2 模型类因子) |
 | Python API | `quant_core.factor.FactorRunner` | 因子值计算调度: 逐日 calc + 多 horizon IC + 分组 + 8 字段产物 (§2.1) |
-| Python API | `quant_core.factor.backtest_contract.parse_factor_backtest_contract` | SPEC/研报参数契约解析, 防 runner 默认值误用 (§2.3 硬约束) |
+| 脚本 (本 skill) | [[agent/skills/factor/backtest/scripts/run_params_from_spec.py\|run_params_from_spec.py]] | SPEC.md + CLI override → 标准 FactorRunner 参数集; 同时承接 SPEC cache 自环预检 |
+| 脚本 (本 skill) | [[agent/skills/factor/backtest/scripts/backtest_contract.py\|backtest_contract.py]] | SPEC/研报参数契约解析, 防 runner 默认值误用 (§2.3 硬约束) |
 | Python API | `quant_core.factor.low_frequency_backtest.compute_low_frequency_backtest` | 低频 T+1 标准净值/回撤/分组收益 (§2.3) |
 | Python API | `quant_core.factor.leakage_audit` | 前视审计落 leakage_audit.json (§2.5) |
 | Python API | `quant_core.factor.registry.load_factor_classes` | factor.py 多类加载 (§2.1) |
@@ -274,7 +283,7 @@ result = runner.run(
 ### §6.1 backtest Pipeline 用法
 
 ```bash
-# 标准调用 — start/end 从 SPEC.md §2.1 自动解析, user/factor_name 从路径推断
+# 标准调用 — run_pipeline 先把 SPEC.md 解析为显式 runner 参数; user/factor_name 从路径推断
 .venv/bin/python3 agent/skills/factor/backtest/scripts/run_pipeline.py \
     --factor-py factor/research/{user}/{name}/exploration/factor.py \
     --round-dir factor/research/{user}/{name}/rounds/r{N} \
@@ -302,7 +311,7 @@ nohup .venv/bin/python3 agent/skills/factor/backtest/scripts/run_pipeline.py \
     > factor/research/{user}/{name}/rounds/r{N}/backtest.log 2>&1 &
 ```
 
-Pipeline 单次执行覆盖 §2 完整产物链: FactorRunner.run() → 产物落地 (score/IC/groups/forward_returns/low_frequency/leakage) → factor_quick_check.json → FACTOR_REPORT.md → 8 图 → _summary.csv → _metadata.json.
+Pipeline 单次执行覆盖 §2 完整产物链: FactorRunner.run_many() 产 score → backtest 分析派生 IC/groups/forward_returns/low_frequency/leakage → factor_quick_check.json → FACTOR_REPORT.md → 8 图 → _summary.csv → _metadata.json.
 
 > agent 跑 backtest 时应优先调用此 pipeline 脚本, 而非手动拼装 FactorRunner 调用.
 

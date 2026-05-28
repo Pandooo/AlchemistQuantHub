@@ -36,7 +36,7 @@ SPEC.md 是 factor.py 的"合约文件" — **它的每个字段最终落地到 
 | `SPEC.6` mask 声明 (ST/停牌/涨跌停过滤) | `BaseFactor.masks = (Mask(field, rule, value, applies_to), ...)` (`base.py`); `execute_factor` 在 calc 前自动注入 (`execute.py`) | `validate_spec.py` matrix 引用存在性 + align skill 比对 SPEC ↔ factor.py |
 | `SPEC.5` 数据合约的字段名 + matrix 名 | `Dependency(field, window)` (`base.py`) + `MatrixAdapter.get_matrix(matrix_name)` (`data.adapter`) | `validate_spec.py` matrix 引用存在性 |
 | `SPEC.4` 信号定义的公式 | `Factor.calc(self, data)` 或 `calc(self, data, *, data_meta=None)` 实现 (签名由 `validators._validate_class` 检查; `data_meta` 含 `FieldMeta` resample 元信息) | `validate_factor()` |
-| `SPEC.8` 回测区间 + 预期 IC/IR/年化 + 中间锚点 | `FactorRunner.run(start, end, horizons, n_groups, entry_lag)` (`runner.py`) → `FactorResult.{ic, ir, groups, metrics}` | **`align/scripts/spec_diff.py` 区间判定 (仅 align(full), construct 不验)** |
+| `SPEC.8` 回测区间 + 预期 IC/IR/年化 + 中间锚点 | `FactorRunner.run(start, end)` (`runner.py`) 产 score → `backtest.analyze_factor_scores(horizons, n_groups, entry_lag)` 产 IC/分组 | **`align/scripts/spec_diff.py` 区间判定 (仅 align(full), construct 不验)** |
 | `SPEC.9` 前视清单 | `BaseFactor.calc` 内部 + `Dependency.window` lookback anchor 保证 | `validate_factor()` 代码合规 (AST 扫 .shift 负数 / bfill / merge) + backtest 业务嗅探 (单调性 / 极端 IC/Sharpe SUSPECT) |
 | factor.py 加载 | `load_factor_class(file_path)` (`registry.py`) | scaffold.py / run_checkpoints.py / spec_diff.py 入口 |
 | 因子发现 (research + standard) | `FactorRegistry().discover()` (`registry.py`) — research + standard 均走动态扫盘; 持久化状态在 StateIndex | §1.2 因子族检测 |

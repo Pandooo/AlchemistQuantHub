@@ -61,6 +61,10 @@ python -m data.pipeline.sources.factor_standard.cli plan-all
 python -m data.pipeline.sources.factor_standard.cli state ANALYST_FORECAST_BIAS
 python -m data.pipeline.sources.factor_standard.cli state-summary
 
+# 生成标准因子分析派生产物 (parquet + PNG)
+python -m data.pipeline.sources.factor_standard.cli analysis RNN_MULTIFREQ_AVG --horizon 10 --groups 20 --force
+python -m data.pipeline.sources.factor_standard.analysis RNN_MULTIFREQ_AVG --horizon 10 --groups 20 --force
+
 # 反查 matrix 更新影响哪些因子 (含下游 factor 传递)
 python -m data.pipeline.sources.factor_standard.cli affected-by-matrix gild_cn_eq_stock_quote_1d_close_price
 
@@ -76,9 +80,12 @@ python -m data.pipeline.sources.factor_standard.cli status ANALYST_FORECAST_BIAS
 | 文件 | 内容 | 写入方 |
 |---|---|---|
 | `score.parquet` | factor_values (date × symbol) | pipeline.init_factor() |
-| `ic.parquet` | IC 时序 (默认 h=21d) | 同上 |
-| `groups.parquet` | 分组净值 (默认 h=21d, n_groups=10) | 同上 |
 | `meta.md` | lineage (factor_code / standard_path / dependencies / shape / coverage / 增量边界说明) | 同上 |
+
+`analysis_{h}d_{g}g/` 是可重复生成的派生目录: `returns.parquet` / `nav.parquet` /
+`group_returns.parquet` / `group_nav.parquet` / `ic_daily.parquet` /
+`coverage.parquet` / `summary.json` / `*.png`。其中覆盖率主线为目标 universe
+覆盖率；若识别到目标 universe，同时保留全市场可交易覆盖率作为诊断线。
 
 **多 Factor 类模式** (一 factor.py 含多个 Factor 类): 派生 cache 目录下分子目录 (一类一目录), 每子目录含上述文件。
 
@@ -110,3 +117,5 @@ verify_standard.py 校验中:
   - /auto-data:align 补齐文档钩子
 
 注意: 当前 update_factor 已按依赖覆盖水位 (matrix 字段 + 上游 factor cache) 规划 end date, 并将新区间结果 merge 回旧 cache; update-all 按 upstream_factor_codes 拓扑分层执行, `-j` 只在同一拓扑层内并行。交易日历精确增量窗口仍留给 M3+ gateway / calendar planner 细化。
+
+边界说明: 本 pipeline 与 `FactorRunner` 都不读取 `SPEC.md`。需要按 SPEC 研报窗口初始化时, 由 factor backtest/standard skill 先把 SPEC 解析成显式 `start/end` 后再调用 `init_factor`; `time_strategy=spec` 不再在 pipeline 内做隐式解析。

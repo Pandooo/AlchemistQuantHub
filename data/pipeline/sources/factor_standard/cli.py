@@ -154,6 +154,13 @@ def main():
 
     sub.add_parser("state-summary", help="按 next_action 聚合标准因子状态")
 
+    p_analysis = sub.add_parser("analysis", help="生成标准因子分析 parquet 与 PNG")
+    p_analysis.add_argument("factor_code")
+    p_analysis.add_argument("--horizon", type=int, default=10)
+    p_analysis.add_argument("--groups", type=int, default=20)
+    p_analysis.add_argument("--no-png", action="store_true")
+    p_analysis.add_argument("--force", action="store_true")
+
     args = parser.parse_args()
 
     from data.pipeline.sources.factor_standard.pipeline import FactorStandardPipeline
@@ -206,6 +213,16 @@ def main():
         print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
     elif args.cmd == "repair-registry":
         result = pipeline.repair_cache_registry(args.factor_code, force=args.force)
+        print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
+    elif args.cmd == "analysis":
+        from data.pipeline.sources.factor_standard.analysis import run_factor_analysis
+        result = run_factor_analysis(
+            args.factor_code,
+            horizon=args.horizon,
+            groups=args.groups,
+            render_png=not args.no_png,
+            force=args.force,
+        )
         print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
     elif args.cmd == "update-all":
         if args.parallel > 1:

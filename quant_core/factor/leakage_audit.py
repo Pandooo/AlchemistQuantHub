@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -131,23 +130,3 @@ def audit_factor_artifacts(
         for h in horizons
     }
     return audit_factor_timing(factor_values, forward_returns, entry_lag=entry_lag, factor_dir=str(path))
-
-
-def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Audit factor artifact timing / leakage risks.")
-    parser.add_argument("factor_dir")
-    parser.add_argument("--horizons", required=True, help="Comma-separated horizons, e.g. 10")
-    parser.add_argument("--entry-lag", type=int, required=True)
-    parser.add_argument("--output", default="", help="Optional JSON output path.")
-    args = parser.parse_args(argv)
-    horizons = [int(x.strip()) for x in args.horizons.split(",") if x.strip()]
-    report = audit_factor_artifacts(args.factor_dir, horizons=horizons, entry_lag=args.entry_lag)
-    text = report.to_json()
-    if args.output:
-        Path(args.output).write_text(text, encoding="utf-8")
-    print(text)
-    return 1 if report.status == "FAIL" else 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

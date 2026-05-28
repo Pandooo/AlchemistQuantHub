@@ -1,51 +1,59 @@
-"""FactorRunner — 因子标准计算器 (端到端装配)
+"""FactorRunner — 因子 score 标准计算器
 
-把 execute_factor + ic_score + grouping_test + ir_score 串成一条流水线, 输出
-FactorResult(factor_values, forward_returns, ic, groups, ir, annualized_icir, coverage_series, metrics)。
+把 BaseFactor + execute_factor 串成确定性的 score 计算流水线, 输出
+FactorScoreResult(factor_values, coverage_series, universe_context, metrics)。
+收益、IC、分组与多起点低频回测属于后续分析步骤, 由
+`quant_core.factor.backtest` 负责。
 
 P1: deterministic 计算落点; LLM 不直接做计算, 必走 runner。
 P3: cache 第三层由 factor_standard pipeline 落 .data/cache/factor/<style>/<name>/ (runner 不直接写 cache)。
 P7: forward (此 runner) → align 阶段审计 → backward 经验沉淀。
 
-核心能力: 逐日计算 + 显式 horizon IC + 分组净值 + 绩效统计 + Universe 路由
-        + meta.md 4 节落地。
+核心能力: 逐日 score 计算 + universe 标准化 + meta.md 4 节落地。
 """
 
 from __future__ import annotations
 
+import ast
 import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import Any, Callable
 
 import pandas as pd
 
+from quant_core.data.adapter import MatrixAdapter
 from quant_core.data.universe import Universe
+from quant_core.data.universe import INDEX_MEMBERSHIP_MATRIX_BY_POOL
 from quant_core.factor.dependency_graph import (
     FactorDAGError,
-    assert_factor_no_self_loop,
-    parse_factor_spec_data_env,
 )
 from quant_core.factor.execute import execute_factor
 from quant_core.factor.base import BaseFactor
 from quant_core.factor.registry import FactorRegistry
 from quant_core.runtime import Runner
-from quant_core.scorer import grouping_test, ic_score
 
 
 @dataclass
-class FactorResult:
-    """因子标准计算器的输出。"""
+class FactorUniverseContext:
+    """标准化后的 factor universe 上下文。"""
+
+    factor_code: str
+    pool: str
+    matrix_name: str
+    source_factor_codes: tuple[str, ...] = field(default_factory=tuple)
+    inferred_from: str = ""
+
+
+@dataclass
+class FactorScoreResult:
+    """FactorRunner 的 score 计算输出。"""
 
     factor_values: pd.DataFrame
-    forward_returns: dict[int, pd.DataFrame]
-    ic: dict[int, dict[str, Any]]
-    groups: dict[int, dict[str, Any]]
-    ir: dict[int, float]
-    annualized_icir: dict[int, float]
     coverage_series: pd.Series
     metrics: dict[str, Any]
+    universe_context: FactorUniverseContext | None = None
     cache_paths: dict[str, str] = field(default_factory=dict)
     post_processing_results: dict[str, pd.DataFrame] = field(default_factory=dict)
     run_id: str = ""
@@ -57,14 +65,13 @@ class FactorResult:
         return {
             "shape": [int(self.factor_values.shape[0]), int(self.factor_values.shape[1])],
             "coverage_mean": _safe_float(coverage_mean),
-            "ic_mean": {h: _safe_float(v.get("ic_mean", float("nan"))) for h, v in self.ic.items()},
-            "ic_std": {h: _safe_float(v.get("ic_std", float("nan"))) for h, v in self.ic.items()},
-            "ir": {h: _safe_float(v) for h, v in self.ir.items()},
-            "annualized_icir": {h: _safe_float(v) for h, v in self.annualized_icir.items()},
-            "group_spread": {h: _safe_float(v.get("spread", float("nan"))) for h, v in self.groups.items()},
-            "monotonicity": {h: _safe_float(v.get("monotonicity", float("nan"))) for h, v in self.groups.items()},
+            "target_universe": self.universe_context.pool if self.universe_context else None,
             "metrics": dict(self.metrics),
         }
+
+
+# Backward-compatible name for callers that only need score output.
+FactorResult = FactorScoreResult
 
 
 def _safe_float(value: Any) -> float | None:
@@ -77,56 +84,17 @@ def _safe_float(value: Any) -> float | None:
         return None
 
 
-def _parse_spec_dates(spec_md_path: str | Path) -> tuple[str | None, str | None]:
-    """从 SPEC.md §2.1 提取 start_date_repro / end_date_repro (YYYY-MM-DD).
-
-    支持模式:
-      - 参数表格行: `| `start_date_repro` | 日期 | ... | 2012-01-01 | ...`
-      - 显式声明: `start_date_repro: 2012-01-01`
-      - 中文键: `复现起始: 2012-01-01` / `回测起始: 2012-01-01`
-    找不到返回 (None, None).
-    """
-    import re
-    try:
-        text = Path(spec_md_path).read_text(encoding="utf-8")
-    except Exception:
-        return None, None
-
-    def _find(keys: list[str]) -> str | None:
-        for key in keys:
-            # markdown 表格行: `| `key` | ... | YYYY-MM-DD | ...
-            pat = rf"`{re.escape(key)}`[^\n]*?(\d{{4}}-\d{{2}}-\d{{2}})"
-            m = re.search(pat, text)
-            if m:
-                return m.group(1)
-            # 行内 `key: YYYY-MM-DD` / `key：YYYY-MM-DD`
-            pat2 = rf"{re.escape(key)}\s*[:：]\s*(\d{{4}}-\d{{2}}-\d{{2}})"
-            m = re.search(pat2, text)
-            if m:
-                return m.group(1)
-            # markdown bold: **key**: YYYY-MM-DD / **key**：YYYY-MM-DD
-            pat3 = rf"\*\*{re.escape(key)}\*\*\s*[:：]\s*(\d{{4}}-\d{{2}}-\d{{2}})"
-            m = re.search(pat3, text)
-            if m:
-                return m.group(1)
-        return None
-
-    start = _find(["start_date_repro", "backtest_start", "复现起始", "复现开始", "回测起始"])
-    end = _find(["end_date_repro", "backtest_end", "复现截止", "复现结束", "回测截止"])
-    return start, end
-
-
 class FactorRunner(Runner):
-    """因子标准计算器 — Runner 子类。
+    """因子 score 标准计算器 — Runner 子类。
 
     用法:
         runner = FactorRunner(user="lty", factor_name="momentum_1m")
         result = runner.run(factor=MomentumFactor, start="2020-01-01", end="2024-12-31")
-        # result.factor_values / result.ic / result.ir
+        # result.factor_values
     """
 
     runner_name = "factor_runner"
-    version = "3.1.0"  # v3.1: 严格逐 bar (移除 oneshot 路径, 前视攻击面零)
+    version = "3.3.0"  # v3.3: runner 仅计算 score, 分析迁移至 factor.backtest
 
     def __init__(
         self,
@@ -165,15 +133,11 @@ class FactorRunner(Runner):
         end: str = "",
         ids: list[str] | None = None,
         universe: Universe | str | None = None,
-        horizons: Iterable[int] | None = None,
-        n_groups: int | None = None,
-        entry_lag: int = 1,
         save_cache: bool = False,  # ★ deprecated — cache 第三层由 factor_standard pipeline 负责, 传 True 会 raise
         data_loader: Callable[[str], pd.DataFrame] | None = None,
-        spec_md_path: str | Path | None = None,
         skip_post: set[str] | None = None,
         **extra: Any,
-    ) -> FactorResult:
+    ) -> FactorScoreResult:
         if save_cache:
             raise ValueError(
                 "save_cache=True 已废弃 — cache 第三层由 factor_standard pipeline 负责落 "
@@ -186,44 +150,50 @@ class FactorRunner(Runner):
                 f"FactorRunner.run 已废弃 ReplayCache, 不再接受参数: {names}. "
                 "标准因子值缓存请走 data/pipeline/sources/factor_standard 官方 cache。"
             )
+        analysis_args = {"horizons", "n_groups", "entry_lag"} & set(extra)
+        if analysis_args:
+            names = ", ".join(sorted(analysis_args))
+            raise TypeError(
+                f"FactorRunner.run 不再接受分析参数: {names}. "
+                "请先用 FactorRunner 计算 score, 再调用 quant_core.factor.backtest 进行 IC/分组分析。"
+            )
+        unsupported_args = set(extra) - {"caller"}
+        if unsupported_args:
+            names = ", ".join(sorted(unsupported_args))
+            raise TypeError(
+                f"FactorRunner.run 不接受未声明参数: {names}. "
+                "请由调用方先归一化为 FactorRunner 的显式 score 参数；分析参数交给 quant_core.factor.backtest。"
+            )
         if factor is None:
             raise ValueError("FactorRunner.run 需要 factor 参数 (BaseFactor 子类)")
         if not (isinstance(factor, type) and issubclass(factor, BaseFactor)):
             raise TypeError(
                 f"FactorRunner 仅接受 BaseFactor 子类, 收到 {type(factor).__name__}"
             )
-        # ★ spec_md_path 注入: start/end 空时从 SPEC §2.1 自动解析
-        if (not start or not end) and spec_md_path:
-            spec_start, spec_end = _parse_spec_dates(spec_md_path)
-            start = start or spec_start or ""
-            end = end or spec_end or ""
         if not start or not end:
             raise ValueError(
                 f"FactorRunner.run 需要 start / end 日期; 当前 start={start!r} end={end!r}; "
-                f"spec_md_path={spec_md_path!r} 解析失败或缺 §2.1 start_date_repro/end_date_repro"
+                "请由调用方显式传入, 或在 skill/scripts 中先解析 SPEC.md。"
             )
-        if horizons is None:
-            raise ValueError(
-                "FactorRunner.run 需要显式 horizons; 请从研究报告/SPEC 推导后传入, "
-                "禁止使用泛用默认 horizon."
-            )
-        if n_groups is None:
-            raise ValueError(
-                "FactorRunner.run 需要显式 n_groups; 请从研究报告/SPEC 推导后传入, "
-                "禁止使用泛用默认分组数."
-            )
-        entry_lag = max(int(entry_lag), 0)
-
         factor_code = self._resolve_factor_code(factor)
-        horizons_t = tuple(int(h) for h in horizons)
         if ids and universe is not None:
             raise ValueError("ids 与 universe 二选一, 不能同时给")
-        universe_spec = universe if universe is not None else getattr(factor, "universe", None)
-        universe_obj = self._coerce_universe(universe_spec)
-        resolved_ids = self._resolve_ids(ids, None if ids else universe_obj, start, end)
-
-        # 依赖自环检测 (轻量, 单因子): 从 SPEC.md 读 data_env, 检 cache_inputs ∩ cache_outputs
-        self._validate_self_loop(factor, factor_code, spec_md_path)
+        universe_context = self.resolve_universe_context(
+            factor=factor,
+            factor_code=factor_code,
+            universe=universe,
+        )
+        class_universe = getattr(factor, "universe", None)
+        if universe is not None:
+            universe_obj = self._coerce_universe(universe)
+        elif universe_context is not None:
+            universe_obj = self._universe_from_context(universe_context)
+        elif class_universe:
+            universe_obj = self._coerce_universe(class_universe)
+        else:
+            universe_obj = None
+        execution_universe = None if ids else universe_obj
+        resolved_ids = self._resolve_ids(ids, execution_universe, start, end)
 
         run_id = uuid.uuid4().hex
         start_ts = time.perf_counter()
@@ -235,7 +205,7 @@ class FactorRunner(Runner):
             ids=resolved_ids,
             start=start,
             end=end,
-            universe=universe_obj,
+            universe=execution_universe,
             data_loader=data_loader,
         )
         symbol_membership = factor_values.attrs.get("symbol_membership")
@@ -291,62 +261,25 @@ class FactorRunner(Runner):
                 factor_values = factor_values.where(aligned_membership)
                 factor_values.attrs["symbol_membership"] = aligned_membership
 
-        # 3. 加载收盘价做未来收益矩阵 (走公共函数 compute_forward_returns)
-        from quant_core.factor.forward_returns import (
-            compute_forward_returns,
-            compute_single_period_return,
-        )
-        # 收益评价需要 end 之后的 T+entry_lag+h 价格。因子值本身由
-        # execute_factor 严格限制在 [start, end]，这里不能把 close 同步截到 end。
-        close = self._load_close(data_loader, ids=resolved_ids, start=start, end="")
-        single_period_return = compute_single_period_return(close)
-        forward_returns: dict[int, pd.DataFrame] = compute_forward_returns(
-            close, horizons_t, entry_lag=entry_lag
-        )
-
-        # 4. IC + IR + 分组
-        ic_results = ic_score(
-            factor_values, single_period_return, periods=horizons_t, entry_lag=entry_lag
-        )
-        ir_dict = {h: float(ic_results[h]["ic_ir"]) for h in horizons_t}
-        # annualized_icir 与 ir 同公式 (mean/std * sqrt(252/h)), 显式 alias 兼容传统命名
-        annualized_icir = dict(ir_dict)
-        group_results: dict[int, dict[str, Any]] = {}
-        for horizon in horizons_t:
-            group_results[horizon] = grouping_test(
-                factor_values,
-                single_period_return,
-                n_groups=n_groups,
-                forward_return_period=horizon,
-                entry_lag=entry_lag,
-            )
-
-        # 每日 coverage 序列 (有效非 NaN 比例, 以 close 提供的 universe 为分母)
-        coverage_series = self._coverage_series(factor_values, close)
+        coverage_series = self._score_coverage_series(factor_values)
 
         duration_ms = int((time.perf_counter() - start_ts) * 1000)
         metrics = {
             "n_dates": int(factor_values.shape[0]),
             "n_symbols": int(factor_values.shape[1]),
-            "horizons": list(horizons_t),
-            "n_groups": int(n_groups),
-            "entry_lag": int(entry_lag),
-            "universe": universe_obj.pool if universe_obj else None,
+            "universe": execution_universe.pool if execution_universe else None,
+            "target_universe": universe_context.pool if universe_context else None,
+            "target_universe_matrix": universe_context.matrix_name if universe_context else None,
+            "universe_inferred_from": universe_context.inferred_from if universe_context else None,
             "symbol_pit_mask": isinstance(
                 factor_values.attrs.get("symbol_membership"), pd.DataFrame,
             ),
-            "close_field": self.close_field,
-            "adj_factor_field": self.adj_factor_field,
         }
-        result = FactorResult(
+        result = FactorScoreResult(
             factor_values=factor_values,
-            forward_returns=forward_returns,
-            ic=ic_results,
-            groups=group_results,
-            ir=ir_dict,
-            annualized_icir=annualized_icir,
             coverage_series=coverage_series,
             metrics=metrics,
+            universe_context=universe_context,
             post_processing_results=post_results or {},
             run_id=run_id,
             duration_ms=duration_ms,
@@ -367,14 +300,10 @@ class FactorRunner(Runner):
         end: str = "",
         ids: list[str] | None = None,
         universe: Universe | str | None = None,
-        horizons: Iterable[int] | None = None,
-        n_groups: int | None = None,
-        entry_lag: int = 1,
-        spec_md_path: str | Path | None = None,
         registry: FactorRegistry | None = None,
         on_factor_start: Callable[[type[BaseFactor]], None] | None = None,
-        on_factor_done: Callable[[type[BaseFactor], FactorResult], None] | None = None,
-    ) -> dict[str, FactorResult]:
+        on_factor_done: Callable[[type[BaseFactor], FactorScoreResult], None] | None = None,
+    ) -> dict[str, FactorScoreResult]:
         """★ v2: 多因子按依赖拓扑串行执行 (单进程, 进程级并行留后续 pstarmap 升级).
 
         - 内部按 Dependency 拓扑排序; 上游 factor (依赖中的 factor_code) 先跑
@@ -406,7 +335,7 @@ class FactorRunner(Runner):
             registry=registry, local_factor_codes=local_codes,
         )
 
-        results: dict[str, FactorResult] = {}
+        results: dict[str, FactorScoreResult] = {}
         for layer_idx, layer in enumerate(layers):
             for cls in layer:
                 fc = cls.factor_code
@@ -417,11 +346,8 @@ class FactorRunner(Runner):
                     factor=cls,
                     start=start, end=end,
                     ids=ids, universe=universe,
-                    horizons=horizons, n_groups=n_groups,
-                    entry_lag=entry_lag,
                     save_cache=False,                  # cache 由调用方决定 (score_dir 自行落)
                     data_loader=loader,                 # ★ v2 loader
-                    spec_md_path=spec_md_path,
                 )
                 # 落 score 到 score_dir/<FC>/score.parquet
                 fc_dir = score_dir / fc
@@ -435,49 +361,86 @@ class FactorRunner(Runner):
     def _resolve_factor_code(self, factor: type[BaseFactor]) -> str:
         return factor.factor_code or factor.__name__
 
-    def _validate_self_loop(
+    def resolve_universe_context(
         self,
-        factor: type[BaseFactor],
-        factor_code: str,
-        spec_md_path: str | Path | None,
-    ) -> None:
-        """轻量自环检测: 从 SPEC.md 读 cache_inputs/outputs, 检 ∩ == ∅。
+        *,
+        factor: type[BaseFactor] | None = None,
+        factor_code: str | None = None,
+        universe: Universe | str | None = None,
+    ) -> FactorUniverseContext | None:
+        """Resolve the target universe for score calculation.
 
-        - SPEC.md 缺失或没有 data_env: 静默通过 (无依赖声明)
-        - cache_inputs ∩ cache_outputs ≠ ∅: 抛 FactorDAGError
+        Precedence:
+        1. explicit run argument ``universe``
+        2. factor class ``universe`` attribute
+        3. standard-factor inference from StateIndex/upstream dependencies
         """
-        # 自动探测同目录 SPEC.md (factor.py 是 module __file__)
-        spec_path: Path | None = None
-        if spec_md_path:
-            spec_path = Path(spec_md_path)
+
+        code = str(factor_code or getattr(factor, "factor_code", "") or self.factor_name or "").upper()
+        if universe is not None:
+            return self._context_from_universe_spec(code, universe, inferred_from="run_arg")
+        class_universe = getattr(factor, "universe", None) if factor is not None else None
+        if class_universe is not None:
+            context = self._context_from_universe_spec(code, class_universe, inferred_from="factor.py:universe")
+            if context is not None:
+                return context
+        if code:
+            return infer_standard_factor_universe(code)
+        return None
+
+    def load_target_universe_frame(
+        self,
+        context: FactorUniverseContext | None,
+        score_index: pd.Index,
+        *,
+        columns: pd.Index | list[str] | None = None,
+    ) -> pd.DataFrame | None:
+        return load_target_universe_frame(context, score_index, columns=columns)
+
+    def load_close(
+        self,
+        data_loader: Callable[[str], pd.DataFrame] | None = None,
+        *,
+        ids: list[str] | None = None,
+        start: str,
+        end: str = "",
+    ) -> pd.DataFrame:
+        """Load adjusted close for downstream analysis/backtest."""
+
+        return self._load_close(data_loader, ids=ids, start=start, end=end)
+
+    def _context_from_universe_spec(
+        self,
+        factor_code: str,
+        universe: Universe | str,
+        *,
+        inferred_from: str,
+    ) -> FactorUniverseContext | None:
+        if isinstance(universe, Universe):
+            pool = universe.pool
         else:
-            module_file = getattr(factor, "__module__", None)
-            import sys
-            mod = sys.modules.get(module_file) if module_file else None
-            if mod is not None and getattr(mod, "__file__", None):
-                candidate = Path(mod.__file__).parent / "SPEC.md"
-                if candidate.exists():
-                    spec_path = candidate
-
-        if spec_path is None or not spec_path.exists():
-            return  # 无 SPEC.md, 不做检测
-
-        data_env = parse_factor_spec_data_env(str(spec_path))
-        cache_inputs_raw = data_env.get("cache_inputs") or []
-        cache_outputs_raw = data_env.get("cache_outputs") or []
-        if not cache_inputs_raw and not cache_outputs_raw:
-            return  # 无 cache 声明, 跳过
-
-        from quant_core.factor.dependency_graph import _cache_paths_to_refs
-
-        cache_inputs = _cache_paths_to_refs(cache_inputs_raw, default_user=self.user)
-        cache_outputs = _cache_paths_to_refs(cache_outputs_raw, default_user=self.user)
-        assert_factor_no_self_loop(
-            user=self.user,
-            factor_name=self.factor_name or factor_code,
-            cache_inputs=cache_inputs,
-            cache_outputs=cache_outputs,
+            pool = str(universe).strip().lower()
+            if pool in {"all", "all_data"}:
+                pool = "all_market"
+            elif pool in {"csi300"}:
+                pool = "hs300"
+            elif pool in {"csi_total", "zzqz", "csi985", "csi_985"}:
+                pool = "csi_all"
+        matrix_name = universe_matrix_name(pool)
+        if not matrix_name:
+            return None
+        return FactorUniverseContext(
+            factor_code=factor_code,
+            pool=pool,
+            matrix_name=matrix_name,
+            source_factor_codes=(factor_code,) if factor_code else (),
+            inferred_from=inferred_from,
         )
+
+    def _universe_from_context(self, context: FactorUniverseContext | None) -> Universe | None:
+        if context is None:
+            return None
+        return self._coerce_universe(context.pool)
 
     def _coerce_universe(self, universe: Universe | str | None) -> Universe | None:
         if universe is None:
@@ -542,21 +505,17 @@ class FactorRunner(Runner):
         return union or None
 
     @staticmethod
-    def _coverage_series(factor_values: pd.DataFrame, close: pd.DataFrame) -> pd.Series:
-        """每日 coverage = (factor 非 NaN 且 close 非 NaN 的 symbol 数) / (close 非 NaN 的 symbol 数)。
-
-        以 close 提供的 universe 为分母, 反映"应该有因子值的资产里实际算到了多少"。
-        """
+    def _score_coverage_series(factor_values: pd.DataFrame) -> pd.Series:
+        """每日 score coverage, using runtime membership if available."""
         if factor_values.empty:
             return pd.Series(dtype=float, name="coverage")
-        close_on_dates = close.reindex(index=factor_values.index, columns=factor_values.columns)
-        universe_mask = close_on_dates.notna()
+        universe_mask = pd.DataFrame(True, index=factor_values.index, columns=factor_values.columns)
         membership = factor_values.attrs.get("symbol_membership")
         if isinstance(membership, pd.DataFrame):
             membership = membership.reindex(
                 index=factor_values.index, columns=factor_values.columns,
             ).fillna(False).astype(bool)
-            universe_mask = universe_mask & membership
+            universe_mask = membership
         denominator = universe_mask.sum(axis=1).astype(float)
         valid = (factor_values.notna() & universe_mask).sum(axis=1).astype(float)
         coverage = valid.divide(denominator).where(denominator > 0).fillna(0.0)
@@ -759,3 +718,230 @@ def topological_layers(
                 if down in remaining:
                     remaining[down] -= 1
     return layers
+
+
+# ───────────────────────────────────────────────────────────────
+# Target-universe normalization (runner boundary)
+# ───────────────────────────────────────────────────────────────
+
+
+def default_project_root() -> Path:
+    return Path(__file__).resolve().parents[2]
+
+
+def universe_matrix_name(pool: str | None) -> str | None:
+    """Map a known universe pool name to its membership matrix name."""
+
+    if not pool:
+        return None
+    normalized = str(pool).strip().lower()
+    if normalized in {"", "custom"}:
+        return None
+    if normalized == "all_market":
+        return "ricequant_cn_eq_stock_universe_1d_all_market_member"
+    if normalized.startswith(("index:", "gild_index:")):
+        _, code = normalized.split(":", 1)
+        return f"gild_cn_eq_stock_universe_1d_index_{code.split('.')[0].zfill(6)}_member"
+    return INDEX_MEMBERSHIP_MATRIX_BY_POOL.get(normalized)
+
+
+def infer_standard_factor_universe(
+    factor_code: str,
+    *,
+    project_root: Path | None = None,
+    max_depth: int = 4,
+) -> FactorUniverseContext | None:
+    """Infer a standard factor's target universe from factor.py/upstream deps."""
+
+    from quant_core.state_index import query
+
+    root = Path(project_root) if project_root is not None else default_project_root()
+    visiting: set[str] = set()
+    memo: dict[str, FactorUniverseContext | None] = {}
+
+    def entity_for(code: str) -> dict | None:
+        normalized = str(code).upper()
+        return query.get_entity("factor_standard", normalized) or query.get_entity("factor_standard", normalized.lower())
+
+    def factor_py_for(entity: dict) -> Path | None:
+        source_path = entity.get("source_path") or ""
+        if not source_path:
+            return None
+        path = (root / source_path / "factor.py").resolve()
+        try:
+            path.relative_to((root / "factor" / "standard").resolve())
+        except ValueError:
+            return None
+        return path if path.exists() else None
+
+    def walk(code: str, depth: int) -> FactorUniverseContext | None:
+        normalized = str(code).upper()
+        if normalized in memo:
+            return memo[normalized]
+        if normalized in visiting or depth > max_depth:
+            return None
+        visiting.add(normalized)
+        entity = entity_for(normalized)
+        if entity is None:
+            visiting.discard(normalized)
+            memo[normalized] = None
+            return None
+        factor_py = factor_py_for(entity)
+        if factor_py is not None:
+            pool = _parse_universe_pool(factor_py)
+            matrix_name = universe_matrix_name(pool)
+            if pool and matrix_name:
+                result = FactorUniverseContext(
+                    factor_code=normalized,
+                    pool=str(pool).strip().lower(),
+                    matrix_name=matrix_name,
+                    source_factor_codes=(normalized,),
+                    inferred_from="factor.py:universe",
+                )
+                visiting.discard(normalized)
+                memo[normalized] = result
+                return result
+
+        child_contexts: list[FactorUniverseContext] = []
+        for dep in entity.get("dependencies", []) or []:
+            if dep.get("dep_type") != "factor":
+                continue
+            child = walk(dep.get("dep_code", ""), depth + 1)
+            if child is not None:
+                child_contexts.append(child)
+        pools = {child.pool for child in child_contexts}
+        if len(pools) != 1:
+            visiting.discard(normalized)
+            memo[normalized] = None
+            return None
+        child_pool = next(iter(pools))
+        matrix_name = universe_matrix_name(child_pool)
+        if not matrix_name:
+            visiting.discard(normalized)
+            memo[normalized] = None
+            return None
+        source_codes = tuple(
+            dict.fromkeys(
+                code
+                for child in child_contexts
+                for code in child.source_factor_codes
+            )
+        )
+        result = FactorUniverseContext(
+            factor_code=normalized,
+            pool=child_pool,
+            matrix_name=matrix_name,
+            source_factor_codes=source_codes,
+            inferred_from="upstream_factor_dependencies",
+        )
+        visiting.discard(normalized)
+        memo[normalized] = result
+        return result
+
+    return walk(factor_code, 0)
+
+
+def load_target_universe_frame(
+    context: FactorUniverseContext | None,
+    score_index: pd.Index,
+    *,
+    project_root: Path | None = None,
+    columns: pd.Index | list[str] | None = None,
+) -> pd.DataFrame | None:
+    """Load a boolean target-universe membership frame for score dates."""
+
+    if context is None:
+        return None
+    root = Path(project_root) if project_root is not None else default_project_root()
+    dates = pd.DatetimeIndex(score_index).dropna().sort_values()
+    if len(dates) == 0:
+        return None
+    adapter = MatrixAdapter(matrix_root=root / ".data" / "matrix")
+    try:
+        frame = adapter.get_matrix(
+            context.matrix_name,
+            start=dates.min().date().isoformat(),
+            end=dates.max().date().isoformat(),
+            warn_stale=False,
+        )
+    except (FileNotFoundError, KeyError, ValueError):
+        return None
+    if not isinstance(frame.index, pd.DatetimeIndex):
+        frame = frame.copy()
+        frame.index = pd.to_datetime(frame.index)
+    frame = frame.sort_index()
+    if columns is not None:
+        frame = frame.reindex(columns=list(columns))
+    return frame.fillna(0).astype("float64").ne(0.0)
+
+
+def _parse_universe_pool(factor_py: Path) -> str | None:
+    try:
+        tree = ast.parse(factor_py.read_text(encoding="utf-8"))
+    except SyntaxError:
+        return None
+
+    module_values = _module_string_values(tree)
+    for node in tree.body:
+        if not isinstance(node, ast.ClassDef):
+            continue
+        is_factor = node.name == "Factor" or any(_is_base_factor(base) for base in node.bases)
+        if not is_factor:
+            continue
+        for stmt in node.body:
+            if not isinstance(stmt, ast.Assign) or len(stmt.targets) != 1:
+                continue
+            target = stmt.targets[0]
+            if not isinstance(target, ast.Name) or target.id != "universe":
+                continue
+            value = _eval_string_expr(stmt.value, module_values)
+            if value:
+                return value.strip().lower()
+    return None
+
+
+def _module_string_values(tree: ast.Module) -> dict[str, str]:
+    values: dict[str, str] = {}
+    for node in tree.body:
+        if not isinstance(node, ast.Assign) or len(node.targets) != 1:
+            continue
+        target = node.targets[0]
+        if not isinstance(target, ast.Name):
+            continue
+        value = _eval_string_expr(node.value, values)
+        if value is not None:
+            values[target.id] = value
+    return values
+
+
+def _eval_string_expr(node: ast.AST, values: dict[str, str]) -> str | None:
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.Name):
+        return values.get(node.id)
+    if isinstance(node, ast.Call) and _is_environ_get(node):
+        if len(node.args) >= 2:
+            default = node.args[1]
+            if isinstance(default, ast.Constant) and isinstance(default.value, str):
+                return default.value
+    return None
+
+
+def _is_environ_get(node: ast.Call) -> bool:
+    func = node.func
+    return (
+        isinstance(func, ast.Attribute)
+        and func.attr == "get"
+        and isinstance(func.value, ast.Attribute)
+        and func.value.attr == "environ"
+        and isinstance(func.value.value, ast.Name)
+        and func.value.value.id == "os"
+    )
+
+
+def _is_base_factor(node: ast.AST) -> bool:
+    if isinstance(node, ast.Name):
+        return node.id == "BaseFactor"
+    if isinstance(node, ast.Attribute):
+        return node.attr == "BaseFactor"
+    return False

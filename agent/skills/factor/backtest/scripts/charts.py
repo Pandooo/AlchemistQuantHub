@@ -6,8 +6,8 @@ Phase A 因子产物图表渲染. 绘图仅依赖 matplotlib + pandas + numpy;
 
 入口:
     render_factor_charts(round_dir, factor_code) -> dict[name, Path]
-    自动扫 round_dir/factors/{factor_code}/ 下 ic / groups / low_frequency /
-    score / coverage 产物, 生成 AAQ 对齐图表 + AQH 因子诊断图.
+    自动扫 round_dir/factors/{factor_code}/ 下 score / coverage /
+    backtest 派生的 ic / groups / low_frequency 产物, 生成 AAQ 对齐图表 + AQH 因子诊断图.
 
 设计参考 AAQ qlib/report/blocks/{factor,equity,diagnostic,table}.py
 (只搬纯绘图函数, 不引 qlib 业务类).

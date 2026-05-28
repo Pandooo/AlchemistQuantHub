@@ -43,6 +43,7 @@ sys.path.insert(0, str(ROOT))
 from quant_core.factor import (
     BaseFactor,
     FactorRunner,
+    analyze_factor_scores,
     load_factor_classes,
     validate_factor,
 )
@@ -523,13 +524,11 @@ def main() -> None:
             if runner is None:
                 runner = FactorRunner()
             try:
-                runner.run(
+                score_result = runner.run(
                     factor=cls,
                     start=args.start or "",
                     end=args.end or "",
                     universe=args.universe,
-                    horizons=tuple(args.horizons),
-                    n_groups=args.n_groups,
                     save_cache=False,
                     caller="spec_diff_rerun",
                 )
@@ -537,10 +536,25 @@ def main() -> None:
                 print(f"  ❌ FactorRunner.run() 失败: {type(e).__name__}: {e}", file=sys.stderr)
                 per_factor_diff[cls.factor_code] = {"error": f"{type(e).__name__}: {e}"}
                 continue
-            result = runner.last_result
-            if result is None:
-                per_factor_diff[cls.factor_code] = {"error": "last_result 为空"}
-                continue
+            close = runner.load_close(
+                ids=list(score_result.factor_values.columns),
+                start=args.start or "",
+                end="",
+            )
+            target_universe = runner.load_target_universe_frame(
+                score_result.universe_context,
+                score_result.factor_values.index,
+                columns=score_result.factor_values.columns,
+            )
+            result = analyze_factor_scores(
+                score_result.factor_values,
+                close,
+                horizons=tuple(args.horizons),
+                n_groups=args.n_groups,
+                target_universe=target_universe,
+                close_field=runner.close_field,
+                adj_factor_field=runner.adj_factor_field,
+            )
             actual = compute_metrics_from_result(result, n_groups=args.n_groups)
             source = "re-run FactorRunner"
 

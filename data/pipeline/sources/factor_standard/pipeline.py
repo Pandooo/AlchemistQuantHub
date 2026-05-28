@@ -67,9 +67,6 @@ def _load_factor_cache_root() -> Path:
 
 _FACTOR_CACHE_ROOT = _load_factor_cache_root()
 
-# 默认 horizons (与 backtest skill 一致)
-_DEFAULT_HORIZONS = (21, 63, 126)
-_DEFAULT_N_GROUPS = 10
 _DEFAULT_CLOSE_FIELD = "gild_cn_eq_stock_quote_1d_close_price"
 
 
@@ -1012,12 +1009,19 @@ class FactorStandardPipeline:
             return {"status": "skipped", "cache_dir": str(cache_dir), "reason": "cache exists"}
 
         standard_path = _PROJECT_ROOT / entry["standard_path"]
-        spec_md = standard_path / "SPEC.md"
         factor_py = standard_path / "factor.py"
         if not factor_py.exists():
             return {"status": "failed", "error": f"factor.py 不存在: {factor_py}"}
+        if time_strategy == "spec" and (not start or not end):
+            return {
+                "status": "failed",
+                "error": (
+                    "time_strategy='spec' 已迁移到 skill 参数解析层; "
+                    "factor_standard pipeline / FactorRunner 不再读取 SPEC.md, 请显式传 start/end。"
+                ),
+            }
 
-        # 走 FactorRunner.run 跑因子值 (start/end 从 SPEC §2.1 解析或传入)
+        # 走 FactorRunner.run 跑因子值 (start/end 必须由 pipeline 推断或调用方显式传入)
         from quant_core.factor import FactorRunner, load_factor_classes
         from quant_core.factor.runner import make_loader
 
@@ -1056,7 +1060,11 @@ class FactorStandardPipeline:
                             f"[init_factor] {cls.factor_code} time_strategy=latest → "
                             f"matrix 公共区间 {run_start} ~ {run_end}"
                         )
-                    # time_strategy == "spec" 走下面 spec_md_path fallback
+                    elif time_strategy != "spec":
+                        return {
+                            "status": "failed",
+                            "error": f"未知 time_strategy={time_strategy!r}; 支持 latest 或显式 start/end",
+                        }
                 logger.info(f"[init_factor] 跑 {cls.factor_code} ({cls.__name__}) — {run_start} ~ {run_end}")
                 _emit_progress("init_factor:class_start",
                                f"跑 {cls.factor_code} ({run_start} ~ {run_end})",
@@ -1066,12 +1074,7 @@ class FactorStandardPipeline:
                     factor=cls,
                     start=run_start,
                     end=run_end,
-                    horizons=_DEFAULT_HORIZONS,
-                    n_groups=_DEFAULT_N_GROUPS,
                     save_cache=False,  # 自己落 cache 第三层, 不走 runner 内部 cache
-                    spec_md_path=(
-                        str(spec_md) if (time_strategy == "spec" and spec_md.exists()) else None
-                    ),
                     data_loader=loader,  # ★ 注入 standard 模式 loader (识别 factor_code 跨依赖)
                 )
                 if run_start:
@@ -1087,10 +1090,12 @@ class FactorStandardPipeline:
                                         "shape": list(result.factor_values.shape)})
                 all_results[cls.factor_code] = {
                     "shape": list(result.factor_values.shape),
-                    "ic": {h: float(result.ic.get(h, {}).get("ic_mean") or float("nan"))
-                           for h in _DEFAULT_HORIZONS},
-                    "monotonicity": {h: float(result.groups.get(h, {}).get("monotonicity") or float("nan"))
-                                     for h in _DEFAULT_HORIZONS},
+                    "coverage_mean": float(result.coverage_series.mean()) if len(result.coverage_series) else 0.0,
+                    "target_universe": (
+                        result.universe_context.pool
+                        if result.universe_context is not None
+                        else None
+                    ),
                 }
 
         # 记录运行结果到 StateIndex (cache 边界 + lineage)
@@ -1456,25 +1461,10 @@ class FactorStandardPipeline:
 
         产物:
             - score.parquet (factor_values)
-            - ic.parquet (IC 时序, h=21d 默认)
-            - groups.parquet (分组净值, h=21d 默认)
             - meta.md (lineage)
         """
         # score.parquet
         self._write_frame(cache_dir / "score.parquet", result.factor_values, merge=merge)
-
-        # ic.parquet (默认取 h=21d)
-        h_default = _DEFAULT_HORIZONS[0]
-        ic_data = result.ic.get(h_default, {})
-        ic_series = ic_data.get("ic_series", pd.Series(dtype=float))
-        if isinstance(ic_series, pd.Series) and len(ic_series) > 0:
-            self._write_frame(cache_dir / "ic.parquet", ic_series.to_frame(f"ic_{h_default}d"), merge=merge)
-
-        # groups.parquet (默认 h=21d 的 group_navs)
-        g = result.groups.get(h_default, {})
-        group_navs = g.get("group_navs")
-        if isinstance(group_navs, pd.DataFrame) and len(group_navs):
-            self._write_frame(cache_dir / "groups.parquet", group_navs, merge=merge)
 
         # meta.md (lineage)
         meta = self._render_meta_md(cls, entry, result)
@@ -1528,6 +1518,8 @@ class FactorStandardPipeline:
 - first_date: {result.factor_values.index[0] if len(result.factor_values) else "N/A"}
 - last_date: {result.factor_values.index[-1] if len(result.factor_values) else "N/A"}
 - coverage_mean: {float(result.coverage_series.mean()) if len(result.coverage_series) else 0.0:.4f}
+- target_universe: {result.universe_context.pool if result.universe_context else "N/A"}
+- target_universe_matrix: {result.universe_context.matrix_name if result.universe_context else "N/A"}
 - duration_ms: {result.duration_ms}
 
 ## 增量边界

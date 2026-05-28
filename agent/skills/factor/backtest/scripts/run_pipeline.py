@@ -16,7 +16,7 @@
         [--stage research] \\
         [--filter MAIN_FACTOR]
 
-    start/end/horizons/entry-lag/n-groups 不传则从 SPEC.md 自动解析.
+    start/end/horizons/entry-lag/n-groups 不传则由本脚本先从 SPEC.md 解析为显式参数.
     horizons/n-groups 解析失败时直接报错, 禁止使用泛用默认值.
     user/factor-name 不传则从 factor-py 路径推断.
 """
@@ -40,18 +40,22 @@ import pandas as pd
 
 PROJECT_ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(PROJECT_ROOT))
+SCRIPTS_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(SCRIPTS_DIR))
 
-from quant_core.factor.backtest_contract import parse_factor_backtest_contract
 from quant_core.factor.leakage_audit import audit_factor_artifacts
 from quant_core.factor.low_frequency_backtest import compute_low_frequency_backtest
-from quant_core.factor.runner import FactorRunner, _parse_spec_dates
+from quant_core.factor.backtest import analyze_factor_scores
+from quant_core.factor.runner import FactorRunner
 from quant_core.factor.registry import load_factor_classes
 from quant_core.data.universe import Universe
 from quant_core.utils.round_manager import save_round_metadata
 
-SCRIPTS_DIR = Path(__file__).resolve().parent
-sys.path.insert(0, str(SCRIPTS_DIR))
 from charts import render_factor_charts  # noqa: E402
+from run_params_from_spec import (  # noqa: E402
+    build_factor_run_params_from_spec,
+    validate_spec_cache_self_loop,
+)
 from sanity_check import run_all_checks, render_markdown_section  # noqa: E402
 
 
@@ -95,79 +99,6 @@ def _coerce_universe(name: str) -> Universe:
     if factory is None:
         raise ValueError(f"未知 universe: {name!r}; 支持 {list(mapping)}")
     return factory()
-
-
-def _parse_spec_backtest_config(spec_md: Path) -> dict[str, Any]:
-    """从 SPEC.md 推导回测口径.
-
-    目标是让 backtest 使用研报/SPEC 的合理口径, 而不是 runner 泛用默认。
-    目前支持两类:
-    - `T+1 -> T+11` / `T+1 收盘 ~ T+11 收盘` → horizons=(10,), entry_lag=1
-    - 显式 `horizons: 10` / `n_groups: 20` / `20 组`
-    """
-    import re
-
-    try:
-        text = spec_md.read_text(encoding="utf-8")
-    except Exception:
-        return {}
-
-    cfg: dict[str, Any] = {}
-    try:
-        contract = parse_factor_backtest_contract(spec_md)
-        if contract.horizons:
-            cfg["horizons"] = contract.horizons
-        if contract.n_groups:
-            cfg["n_groups"] = contract.n_groups
-        if contract.entry_lag is not None:
-            cfg["entry_lag"] = contract.entry_lag
-        if contract.close_field:
-            cfg["close_field"] = contract.close_field
-        if contract.adj_factor_field:
-            cfg["adj_factor_field"] = contract.adj_factor_field
-    except Exception as exc:  # noqa: BLE001
-        _info(f"SPEC 回测契约解析失败, 使用 legacy parser 兜底: {type(exc).__name__}: {exc}")
-
-    compact = re.sub(r"\s+", "", text)
-
-    if re.search(r"T\+1(?:->|→|~|～|至|到)T\+11", compact, flags=re.IGNORECASE):
-        cfg["horizons"] = (10,)
-        cfg["entry_lag"] = 1
-
-    m = re.search(r"(?:horizons?|回测horizons?|评估horizons?)\s*[:：]\s*([0-9,\s]+)", text, flags=re.IGNORECASE)
-    if m:
-        vals = tuple(int(x) for x in re.findall(r"\d+", m.group(1)))
-        if vals:
-            cfg["horizons"] = vals
-
-    m = re.search(r"(?:entry_lag|建仓延迟)\s*[:：]\s*(\d+)", text, flags=re.IGNORECASE)
-    if m:
-        cfg["entry_lag"] = int(m.group(1))
-
-    m = re.search(r"(?:n_groups|分组数|分层数)\s*[:：]\s*(\d+)", text, flags=re.IGNORECASE)
-    if m:
-        cfg["n_groups"] = int(m.group(1))
-    else:
-        m = re.search(r"(\d+)\s*组", text)
-        if m:
-            # 只把常见 10/20 分组描述作为回测分组候选, 避免误读章节号.
-            val = int(m.group(1))
-            if val in {5, 10, 20}:
-                cfg["n_groups"] = val
-
-    if "ricequant_cn_eq_stock_quote_1d_close" in text:
-        cfg["close_field"] = "ricequant_cn_eq_stock_quote_1d_close"
-    if "ricequant_cn_eq_stock_quote_1d_adj_factor" in text:
-        cfg["adj_factor_field"] = "ricequant_cn_eq_stock_quote_1d_adj_factor"
-
-    return cfg
-
-
-def _parse_horizons_arg(value: str) -> tuple[int, ...] | None:
-    if not value.strip():
-        return None
-    vals = tuple(int(h.strip()) for h in value.split(",") if h.strip())
-    return vals or None
 
 
 # ─────────────────────────────────────────────────────────────
@@ -1152,6 +1083,7 @@ def make_on_factor_done(
     round_dir: Path, horizons: tuple[int, ...],
     start: str, end: str, n_groups: int, entry_lag: int,
     summaries: list[dict],
+    analyze_score,
     progress_state: dict | None = None,
 ):
     """构造 on_factor_done 闭包, 供 run_many 回调.
@@ -1160,10 +1092,11 @@ def make_on_factor_done(
     每个因子完成后写入 file 一份 JSON 快照供主 agent polling.
     """
 
-    def on_factor_done(cls, result):
+    def on_factor_done(cls, score_result):
         fc = cls.factor_code
         t0 = time.time()
         factor_dir = round_dir / "factors" / fc
+        result = analyze_score(score_result)
 
         _save_artifacts(result, factor_dir, round_dir, horizons)
         qc = _write_quick_check(result, cls, factor_dir, horizons, start, end, n_groups)
@@ -1299,8 +1232,8 @@ def main() -> int:
     ap.add_argument("--factor-py", required=True, help="factor.py 路径")
     ap.add_argument("--round-dir", required=True, help="rounds/r{N} 目录")
     ap.add_argument("--spec-md", required=True, help="SPEC.md 路径")
-    ap.add_argument("--start", default="", help="回测起始 (空则从 SPEC 解析)")
-    ap.add_argument("--end", default="", help="回测截止 (空则从 SPEC 解析)")
+    ap.add_argument("--start", default="", help="回测起始 (空则由本脚本从 SPEC 解析)")
+    ap.add_argument("--end", default="", help="回测截止 (空则由本脚本从 SPEC 解析)")
     ap.add_argument("--horizons", default="", help="IC/分组 horizon, 逗号分隔; 空则从 SPEC 推导")
     ap.add_argument("--entry-lag", type=int, default=-1, help="建仓延迟; 空/负数则从 SPEC 推导")
     ap.add_argument("--n-groups", type=int, default=0, help="分组数; 0 表示从 SPEC 推导")
@@ -1318,29 +1251,35 @@ def main() -> int:
     factor_py = Path(args.factor_py).resolve()
     round_dir = Path(args.round_dir).resolve()
     spec_md = Path(args.spec_md).resolve()
-    spec_bt_cfg = _parse_spec_backtest_config(spec_md)
-    horizons = _parse_horizons_arg(args.horizons) or spec_bt_cfg.get("horizons")
-    if not horizons:
+    try:
+        run_params = build_factor_run_params_from_spec(
+            spec_md,
+            start=args.start or None,
+            end=args.end or None,
+            horizons=args.horizons or None,
+            n_groups=int(args.n_groups) if args.n_groups > 0 else None,
+            entry_lag=int(args.entry_lag) if args.entry_lag >= 0 else None,
+            close_field=args.close_field or None,
+            adj_factor_field=(
+                None
+                if args.adj_factor_field in {"", "-"}
+                else args.adj_factor_field
+            ),
+            disable_adj_factor=args.adj_factor_field == "-",
+            universe=args.universe or None,
+        )
+        run_params.require_valid()
+    except Exception as exc:  # noqa: BLE001
         print(
-            "ERROR: 无法确定回测 horizons. 请在 SPEC 写明报告评估口径 "
-            "(如 T+1->T+11) 或显式传 --horizons.",
+            "ERROR: 无法从 SPEC/CLI 构造完整回测参数. "
+            f"{type(exc).__name__}: {exc}",
             file=sys.stderr,
         )
         return 1
-    n_groups = int(args.n_groups) if args.n_groups > 0 else spec_bt_cfg.get("n_groups")
-    if not n_groups:
-        print(
-            "ERROR: 无法确定 n_groups. 请在 SPEC 写明分组数或显式传 --n-groups.",
-            file=sys.stderr,
-        )
-        return 1
-    entry_lag = int(args.entry_lag) if args.entry_lag >= 0 else spec_bt_cfg.get("entry_lag")
-    if entry_lag is None:
-        print(
-            "ERROR: 无法确定 entry_lag. 请在 SPEC 写明 T+1 建仓口径或显式传 --entry-lag.",
-            file=sys.stderr,
-        )
-        return 1
+
+    horizons = run_params.horizons
+    n_groups = int(run_params.n_groups)
+    entry_lag = int(run_params.entry_lag)
 
     if args.user and args.factor_name:
         user, factor_name = args.user, args.factor_name
@@ -1349,17 +1288,10 @@ def main() -> int:
         user = args.user or inferred_user
         factor_name = args.factor_name or inferred_name
 
-    start, end = args.start, args.end
-    if not start or not end:
-        spec_start, spec_end = _parse_spec_dates(spec_md)
-        start = start or spec_start or ""
-        end = end or spec_end or ""
-    if not start or not end:
-        print(f"ERROR: 无法确定回测区间 (start={start!r}, end={end!r}); "
-              f"请通过 --start/--end 或 SPEC.md §2.1 提供", file=sys.stderr)
-        return 1
+    start, end = str(run_params.start), str(run_params.end)
 
-    universe = _coerce_universe(args.universe)
+    universe_name = run_params.universe or "all_market"
+    universe = _coerce_universe(universe_name)
     score_dir = round_dir / "factors"
 
     os.environ.setdefault("AQH_FACTOR_ROUND_DIR", str(round_dir))
@@ -1380,8 +1312,9 @@ def main() -> int:
     _info(f"区间      : {start} ~ {end}")
     _info(
         f"horizons  : {horizons}  entry_lag: {entry_lag} "
-        f"n_groups: {n_groups}  universe: {args.universe}"
+        f"n_groups: {n_groups}  universe: {universe_name}"
     )
+    _info(f"参数来源  : {run_params.sources}")
     _info(f"user      : {user}  factor_name: {factor_name}  stage: {args.stage}")
     _info(f"Factor 类 : {len(classes)}")
     for cls in classes:
@@ -1406,20 +1339,8 @@ def main() -> int:
             "done": [],
             "finished": False,
         }, ensure_ascii=False, indent=2))
-    callback = make_on_factor_done(round_dir, horizons, start, end, n_groups, entry_lag, summaries, progress_state)
-    start_callback = make_on_factor_start(round_dir, horizons, progress_state)
-
-    close_field = args.close_field or spec_bt_cfg.get("close_field")
-    if not close_field:
-        print(
-            "ERROR: 无法确定 close_field. 请在 SPEC 写明收益评估价格字段或显式传 --close-field.",
-            file=sys.stderr,
-        )
-        return 1
-    if args.adj_factor_field == "-":
-        adj_factor_field = None
-    else:
-        adj_factor_field = args.adj_factor_field or spec_bt_cfg.get("adj_factor_field")
+    close_field = str(run_params.close_field)
+    adj_factor_field = run_params.adj_factor_field
     runner = FactorRunner(
         user=user,
         factor_name=factor_name,
@@ -1428,6 +1349,52 @@ def main() -> int:
     )
     _info(f"return px : close={close_field} adj={adj_factor_field or 'none'}")
 
+    try:
+        loop_check = validate_spec_cache_self_loop(
+            spec_md,
+            user=user,
+            factor_name=factor_name,
+        )
+        _info(f"SPEC cache 自环预检: {loop_check.get('status')}")
+    except Exception as exc:  # noqa: BLE001
+        print(f"ERROR: SPEC cache 自环预检失败: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 1
+
+    def analyze_score(score_result):
+        close = runner.load_close(
+            ids=list(score_result.factor_values.columns),
+            start=start,
+            end="",
+        )
+        target_universe = runner.load_target_universe_frame(
+            score_result.universe_context,
+            score_result.factor_values.index,
+            columns=score_result.factor_values.columns,
+        )
+        return analyze_factor_scores(
+            score_result.factor_values,
+            close,
+            horizons=horizons,
+            n_groups=n_groups,
+            entry_lag=entry_lag,
+            target_universe=target_universe,
+            close_field=close_field,
+            adj_factor_field=adj_factor_field,
+        )
+
+    callback = make_on_factor_done(
+        round_dir,
+        horizons,
+        start,
+        end,
+        n_groups,
+        entry_lag,
+        summaries,
+        analyze_score,
+        progress_state,
+    )
+    start_callback = make_on_factor_start(round_dir, horizons, progress_state)
+
     _info("=== run_many 启动 (拓扑顺序) ===")
     results = runner.run_many(
         factors=classes,
@@ -1435,10 +1402,6 @@ def main() -> int:
         stage=args.stage,
         start=start, end=end,
         universe=universe,
-        horizons=horizons,
-        n_groups=n_groups,
-        entry_lag=entry_lag,
-        spec_md_path=str(spec_md),
         on_factor_start=start_callback,
         on_factor_done=callback,
     )

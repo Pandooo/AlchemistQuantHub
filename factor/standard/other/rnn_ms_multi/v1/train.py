@@ -79,8 +79,6 @@ def main() -> int:
             factor=cls,
             start=start,
             end=end,
-            horizons=(21,),
-            n_groups=10,
             save_cache=False,
             data_loader=loader,
         )

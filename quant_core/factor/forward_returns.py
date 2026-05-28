@@ -1,7 +1,7 @@
 """quant_core.factor.forward_returns — 未来收益矩阵公共计算.
 
-抽自 FactorRunner.run() 内部 forward_returns 计算, 供:
-- FactorRunner (原使用方)
+抽自历史 FactorRunner.run() 内部 forward_returns 计算, 现供:
+- quant_core.factor.backtest.analyze_factor_scores
 - 其它需要 forward returns 的 scorer / 评估脚本
 共享同一份"PIT 安全" forward returns 算法.
 

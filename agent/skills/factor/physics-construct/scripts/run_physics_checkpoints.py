@@ -39,7 +39,7 @@ from quant_core.factor import (
     load_factor_classes,
     validate_factor,
 )
-from quant_core.factor.runner import _parse_spec_dates, make_loader, topological_layers
+from quant_core.factor.runner import make_loader, topological_layers
 from quant_core.utils.round_manager import (
     get_current_round_dir,
     next_round_dir,
@@ -155,6 +155,31 @@ def _infer_smoke_dates(spec_path: Path, bars: int) -> tuple[str, str]:
     return start, smoke_end.strftime("%Y-%m-%d")
 
 
+def _parse_spec_dates(spec_md_path: str | Path) -> tuple[str | None, str | None]:
+    """physics-construct skill 本地 SPEC 日期解析; runner 不读取 SPEC.md。"""
+    try:
+        text = Path(spec_md_path).read_text(encoding="utf-8")
+    except Exception:
+        return None, None
+
+    def _find(keys: list[str]) -> str | None:
+        for key in keys:
+            patterns = [
+                rf"`{re.escape(key)}`[^\n]*?(\d{{4}}-\d{{2}}-\d{{2}})",
+                rf"{re.escape(key)}\s*[:：]\s*(\d{{4}}-\d{{2}}-\d{{2}})",
+                rf"\*\*{re.escape(key)}\*\*\s*[:：]\s*(\d{{4}}-\d{{2}}-\d{{2}})",
+            ]
+            for pattern in patterns:
+                match = re.search(pattern, text)
+                if match:
+                    return match.group(1)
+        return None
+
+    start = _find(["start_date_repro", "backtest_start", "复现起始", "复现开始", "回测起始"])
+    end = _find(["end_date_repro", "backtest_end", "复现截止", "复现结束", "回测截止"])
+    return start, end
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="物理因子 construct CP0-2 + FDP")
     parser.add_argument("factor_dir", type=Path)
@@ -212,15 +237,20 @@ def main() -> int:
     print(f"\n找到 {len(factor_classes)} 个 Factor 类: {[c.factor_code for c in factor_classes]}")
 
     # ── 拓扑排序 ──
-    registry = FactorRegistry()
+    registry = FactorRegistry().discover()
     local_codes = {cls.factor_code for cls in factor_classes}
-    layers = topological_layers(factor_classes, registry)
+    layers = topological_layers(factor_classes, registry=registry)
 
     # ── smoke 窗口 ──
     smoke_start, smoke_end = _infer_smoke_dates(spec_path, args.smoke_bars)
     print(f"Smoke 窗口: {smoke_start} → {smoke_end}")
 
-    loader = make_loader("smoke", None, registry, local_codes)
+    loader = make_loader(
+        stage="research",
+        score_dir=None,
+        registry=registry,
+        local_factor_codes=local_codes,
+    )
 
     has_fail = False
     per_factor: dict = {}
