@@ -81,28 +81,40 @@ def test_run_score_backtest_writes_standard_outputs(tmp_path: Path) -> None:
     assert "annualized_return" in output.group_summary.columns
 
     expected_charts = {
-        "long_excess_drawdown.png",
         "long_nav.png",
         "short_nav.png",
         "long_short_nav.png",
-        "long_benchmark_excess_nav.png",
-        "group_nav_bar.png",
-        "coverage.png",
         "cumulative_ic.png",
         "groups_nav.png",
-        "groups_cum.png",
-        "group_return_bar.png",
         "annual_table_actual.png",
         "annual_table_diff.png",
         "annual_heatmap.png",
         "funnel.png",
         "factor_distribution.png",
+        "autocorrelation.png",
+    }
+    removed_charts = {
+        "ic_cum_ic.png",
+        "long_excess_drawdown.png",
+        "long_benchmark_excess_nav.png",
+        "group_nav_bar.png",
+        "groups_cum.png",
+        "group_return_bar.png",
+        "coverage.png",
         "coverage_series.png",
+        "summary_by_year.png",
     }
     produced_charts = {p.name for p in (tmp_path / "charts").glob("*.png")}
     assert expected_charts.issubset(produced_charts)
+    assert produced_charts.isdisjoint(removed_charts)
+    for name in removed_charts:
+        (tmp_path / "charts" / name).write_bytes(b"stale")
     charts = render_score_backtest_charts(tmp_path)
+    produced_charts = {p.name for p in (tmp_path / "charts").glob("*.png")}
+    assert produced_charts.isdisjoint(removed_charts)
     assert "long_nav" in charts
+    assert "autocorrelation" in charts
+    assert {"coverage", "coverage_series", "ic_cum_ic", "long_benchmark_excess_nav"}.isdisjoint(charts)
 
 
 def test_backtest_params_expose_user_help() -> None:

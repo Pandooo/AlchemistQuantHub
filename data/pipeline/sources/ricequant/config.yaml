@@ -49,7 +49,6 @@ phases:
       - cn_cs_suspended_1d
       - cn_cs_st
       - cn_cs_turnover_1d
-      - cn_cs_industry
       - cn_indx_component
       - cn_indx_weight
       - cn_cs_margin_1d
@@ -78,8 +77,6 @@ phases:
       - cn_cs_symbol_change
       - cn_cs_basic_info
       - cn_cs_concept
-      - cn_cs_industry_sws
-      - cn_cs_industry_zx
       - cn_cs_margin_eligible
       - cn_cs_audit_opinion
       - cn_cs_dividend_amount
@@ -879,12 +876,6 @@ datasets:
     dedup_keys: [secu_code, tradedate]
     start_year: 1990   # 与 quote_1d/adj_factor 对齐, 米筐实际下限 2000-01-04
     batch_size: 300
-  cn_cs_industry:
-    mode: B
-    api: get_instrument_industry
-    needs_codes: true
-    api_kwargs: {source: "sws_2021"}
-    dedup_keys: [secu_code]
   cn_indx_component:
     mode: F
     api: index_components
@@ -1000,14 +991,6 @@ datasets:
   cn_cs_concept:
     mode: B
     api: get_stock_concept
-    needs_codes: true
-  cn_cs_industry_sws:
-    mode: B
-    api: shenwan_instrument_industry
-    needs_codes: true
-  cn_cs_industry_zx:
-    mode: B
-    api: zx_instrument_industry
     needs_codes: true
   cn_cs_margin_eligible:
     mode: B

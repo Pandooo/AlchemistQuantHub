@@ -78,17 +78,14 @@ rounds/r{N}/factors/<FACTOR_CODE>/
     ├── long_nav.png
     ├── short_nav.png
     ├── long_short_nav.png
-    ├── long_benchmark_excess_nav.png
     ├── cumulative_ic.png
     ├── groups_nav.png
-    ├── groups_cum.png
-    ├── group_return_bar.png
     ├── annual_table_actual.png
     ├── annual_table_diff.png
     ├── annual_heatmap.png
     ├── funnel.png
     ├── factor_distribution.png
-    └── coverage_series.png
+    └── autocorrelation.png
 ```
 
 ### 1.5 多 Factor 横向汇总
@@ -112,17 +109,14 @@ sharpe, calmar, coverage, suspect, preprocess_duplicate_check
 | 多头净值 | `charts/long_nav.png` | `long_nav.parquet` |
 | 空头净值 | `charts/short_nav.png` | `long_nav.parquet` |
 | 多空对比 | `charts/long_short_nav.png` | `long_nav.parquet` / `long_short_returns.parquet` |
-| 多头/基准/相对净值 | `charts/long_benchmark_excess_nav.png` | `long_nav.parquet` |
 | 累计 IC | `charts/cumulative_ic.png` | `ic_series.parquet` / `cumulative_ic.parquet` |
 | N 分组净值 | `charts/groups_nav.png` | `group_nav.parquet` |
-| 分组累计收益柱状图 | `charts/groups_cum.png` | `group_nav.parquet` |
-| 分组收益柱状图 | `charts/group_return_bar.png` | `group_summary.parquet` |
 | 年度实际业绩表 | `charts/annual_table_actual.png` | `long_nav.parquet` |
 | 年度差距矩阵 | `charts/annual_table_diff.png` | `long_nav.parquet`; 有 SPEC 年表时用于 actual vs SPEC |
 | 月度收益热力 | `charts/annual_heatmap.png` | `long_nav.parquet` |
 | 选股漏斗 | `charts/funnel.png` | `score.parquet` 覆盖数 + 分组数 |
 | 因子分布 | `charts/factor_distribution.png` | `score.parquet` |
-| 覆盖率 | `charts/coverage_series.png` | `coverage.parquet` / `coverage_series.parquet` |
+| 自相关时序 | `charts/autocorrelation.png` | `autocorrelation.parquet` |
 
 ---
 

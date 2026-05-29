@@ -4130,20 +4130,6 @@ datasets:
     unique_key:
     - secu_code
     - date
-  rq_cn_cs_industry:
-    asset_col: secu_code
-    backend: parquet
-    cache_dir: ricequant/cn_cs_industry
-    date_col: null
-    description: ''
-    exchange: null
-    fields: null
-    partition_pattern: '{year}.parquet'
-    source: ricequant
-    table: rq_cn_cs_industry
-    tags: []
-    unique_key:
-    - secu_code
   rq_cn_cs_industry_change:
     asset_col: secu_code
     backend: parquet
@@ -4155,34 +4141,6 @@ datasets:
     partition_pattern: '{year}.parquet'
     source: ricequant
     table: rq_cn_cs_industry_change
-    tags: []
-    unique_key:
-    - secu_code
-  rq_cn_cs_industry_sws:
-    asset_col: secu_code
-    backend: parquet
-    cache_dir: ricequant/cn_cs_industry_sws
-    date_col: null
-    description: ''
-    exchange: null
-    fields: null
-    partition_pattern: '{year}.parquet'
-    source: ricequant
-    table: rq_cn_cs_industry_sws
-    tags: []
-    unique_key:
-    - secu_code
-  rq_cn_cs_industry_zx:
-    asset_col: secu_code
-    backend: parquet
-    cache_dir: ricequant/cn_cs_industry_zx
-    date_col: null
-    description: ''
-    exchange: null
-    fields: null
-    partition_pattern: '{year}.parquet'
-    source: ricequant
-    table: rq_cn_cs_industry_zx
     tags: []
     unique_key:
     - secu_code

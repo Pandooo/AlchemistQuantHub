@@ -13,8 +13,8 @@
   6. FACTOR_REPORT.md
   7. round/progress.jsonl
   8. AAQ 对齐 charts/long_nav.png + short_nav.png + long_short_nav.png
-  9. 因子诊断 charts/cumulative_ic.png + groups_nav.png + groups_cum.png
- 10. legacy alias charts/long_benchmark_excess_nav.png + group_return_bar.png + factor_distribution.png + coverage_series.png
+  9. 因子诊断 charts/cumulative_ic.png + groups_nav.png + factor_distribution.png
+ 10. 时序诊断 charts/funnel.png + autocorrelation.png
 
 rebalance_period 必须由调用方按 SPEC.7 显式传入, 用于回检 params.json 口径。
 
@@ -72,11 +72,8 @@ REQUIRED_CHARTS = (
     "charts/annual_heatmap.png",
     "charts/cumulative_ic.png",
     "charts/groups_nav.png",
-    "charts/groups_cum.png",
-    "charts/long_benchmark_excess_nav.png",
-    "charts/group_return_bar.png",
     "charts/factor_distribution.png",
-    "charts/coverage_series.png",
+    "charts/autocorrelation.png",
 )
 
 REQUIRED_QC_FIELDS = (

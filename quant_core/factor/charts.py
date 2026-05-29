@@ -11,7 +11,6 @@ jobs through the same core entry.
 from __future__ import annotations
 
 import json
-import shutil
 import warnings
 from pathlib import Path
 from typing import Any
@@ -34,6 +33,18 @@ LIGHT_GRID = "#d9d9d9"
 GREEN = "#2ca25f"
 PURPLE = "#7b3294"
 
+DEPRECATED_CHART_FILES = {
+    "ic_cum_ic.png",
+    "long_excess_drawdown.png",
+    "long_benchmark_excess_nav.png",
+    "group_nav_bar.png",
+    "groups_cum.png",
+    "group_return_bar.png",
+    "coverage.png",
+    "coverage_series.png",
+    "summary_by_year.png",
+}
+
 
 def render_score_backtest_charts(
     backtest_dir: str | Path,
@@ -54,6 +65,7 @@ def render_score_backtest_charts(
     root = Path(backtest_dir)
     out_dir = Path(charts_dir) if charts_dir is not None else root / "charts"
     out_dir.mkdir(parents=True, exist_ok=True)
+    _remove_deprecated_charts(out_dir)
     out: dict[str, Path] = {}
 
     params = _read_json(root / "params.json")
@@ -64,27 +76,27 @@ def render_score_backtest_charts(
     long_nav = _read_frame(root / "long_nav.parquet")
     drawdown = _read_frame(root / "drawdown.parquet")
     if long_nav is not None and len(long_nav.dropna(how="all")) >= 2:
-        path = out_dir / "long_excess_drawdown.png"
+        path = out_dir / "long_nav.png"
         _plot_long_excess_drawdown(
             long_nav,
             drawdown,
             path,
             title=_nav_title(title_prefix, rebalance_period, n_groups),
         )
-        out["long_excess_drawdown"] = path
-        _copy_chart(path, out_dir / "long_nav.png", out, "long_nav")
-        _copy_chart(path, out_dir / "long_benchmark_excess_nav.png", out, "long_benchmark_excess_nav")
+        out["long_nav"] = path
 
         if "short_nav" in long_nav:
             path = out_dir / "short_nav.png"
-            _plot_nav_lines(
-                long_nav[["short_nav"]].dropna(how="all"),
+            if _plot_single_nav_drawdown(
+                long_nav,
+                drawdown,
                 path,
                 title=f"{title_prefix} Short NAV",
-                ylabel="NAV",
-                colors=[PURPLE],
-            )
-            out["short_nav"] = path
+                nav_col="short_nav",
+                label="Short NAV",
+                color=PURPLE,
+            ):
+                out["short_nav"] = path
 
         if "long_short_nav" in long_nav:
             path = out_dir / "long_short_nav.png"
@@ -103,12 +115,9 @@ def render_score_backtest_charts(
     group_nav = _read_frame(root / "group_nav.parquet")
     if group_nav is not None and len(group_nav.dropna(how="all")) >= 2:
         group_nav = _as_group_frame(group_nav)
-        path = out_dir / "group_nav_bar.png"
-        _plot_group_nav_bar(group_nav, path, title_prefix)
-        out["group_nav_bar"] = path
-        _copy_chart(path, out_dir / "groups_nav.png", out, "groups_nav")
-        _copy_chart(path, out_dir / "groups_cum.png", out, "groups_cum")
-        _copy_chart(path, out_dir / "group_return_bar.png", out, "group_return_bar")
+        path = out_dir / "groups_nav.png"
+        _plot_groups_nav(group_nav, path, title_prefix)
+        out["groups_nav"] = path
 
     start_offset = _read_frame(root / "start_offset_long_nav.parquet")
     if start_offset is not None and len(start_offset.dropna(how="all")) >= 2:
@@ -127,7 +136,7 @@ def render_score_backtest_charts(
     ic_series = _read_frame(root / "ic_series.parquet")
     cumulative_ic = _read_frame(root / "cumulative_ic.parquet")
     if ic_series is not None and len(ic_series.dropna(how="all")) >= 2:
-        path = out_dir / "ic_cum_ic.png"
+        path = out_dir / "cumulative_ic.png"
         _plot_ic_cumulative_ic(
             ic_series,
             cumulative_ic,
@@ -135,8 +144,7 @@ def render_score_backtest_charts(
             title=f"{title_prefix} IC and Cumulative IC",
             rebalance_period=rebalance_period,
         )
-        out["ic_cum_ic"] = path
-        _copy_chart(path, out_dir / "cumulative_ic.png", out, "cumulative_ic")
+        out["cumulative_ic"] = path
     elif cumulative_ic is not None and len(cumulative_ic) >= 2:
         path = out_dir / "cumulative_ic.png"
         _plot_nav_lines(
@@ -150,18 +158,12 @@ def render_score_backtest_charts(
         out["cumulative_ic"] = path
 
     coverage = _read_frame(root / "coverage.parquet")
-    if coverage is not None and len(coverage.dropna(how="all")) >= 2:
-        path = out_dir / "coverage.png"
-        _plot_coverage(coverage, path, title=f"{title_prefix} Factor Coverage")
-        out["coverage"] = path
-        _copy_chart(path, out_dir / "coverage_series.png", out, "coverage_series")
 
     summary_by_year = _read_frame(root / "summary_by_year.parquet")
     if summary_by_year is not None and not summary_by_year.empty:
-        path = out_dir / "summary_by_year.png"
-        _plot_year_summary(summary_by_year, path, title=f"{title_prefix} Yearly Summary")
-        out["summary_by_year"] = path
-        _copy_chart(path, out_dir / "annual_table_actual.png", out, "annual_table_actual")
+        path = out_dir / "annual_table_actual.png"
+        if _plot_year_summary(summary_by_year, path, title=f"{title_prefix} Yearly Summary"):
+            out["annual_table_actual"] = path
 
         path = out_dir / "annual_table_diff.png"
         if _plot_year_relative(summary_by_year, path, title=f"{title_prefix} Yearly Relative Metrics"):
@@ -176,8 +178,8 @@ def render_score_backtest_charts(
     autocorr = _read_frame(root / "autocorrelation.parquet")
     if autocorr is not None and not autocorr.dropna(how="all").empty:
         path = out_dir / "autocorrelation.png"
-        _plot_mean_bar(autocorr, path, title=f"{title_prefix} Factor Autocorrelation")
-        out["autocorrelation"] = path
+        if _plot_autocorrelation_series(autocorr, path, title=f"{title_prefix} Factor Autocorrelation"):
+            out["autocorrelation"] = path
 
     score = _read_frame(root / "score.parquet")
     if score is not None and not score.dropna(how="all").empty:
@@ -238,12 +240,11 @@ def _read_json(path: Path) -> dict[str, Any]:
         return {}
 
 
-def _copy_chart(src: Path, dst: Path, out: dict[str, Path], key: str) -> None:
-    if src == dst:
-        out[key] = src
-        return
-    shutil.copyfile(src, dst)
-    out[key] = dst
+def _remove_deprecated_charts(out_dir: Path) -> None:
+    for name in DEPRECATED_CHART_FILES:
+        path = out_dir / name
+        if path.exists():
+            path.unlink()
 
 
 def _title_prefix(root: Path, params: dict[str, Any]) -> str:
@@ -366,6 +367,58 @@ def _plot_long_excess_drawdown(
     _safe_tight_layout(fig)
     fig.savefig(path, dpi=150, bbox_inches="tight")
     plt.close(fig)
+
+
+def _plot_single_nav_drawdown(
+    nav: pd.DataFrame,
+    drawdown: pd.DataFrame | None,
+    path: Path,
+    *,
+    title: str,
+    nav_col: str,
+    label: str,
+    color: str,
+) -> bool:
+    nav = nav.dropna(how="all").astype(float)
+    if nav_col not in nav:
+        return False
+    s = nav[nav_col].dropna()
+    if s.empty:
+        return False
+
+    fig, (ax_nav, ax_dd) = plt.subplots(
+        2,
+        1,
+        figsize=(18, 9.5),
+        sharex=True,
+        gridspec_kw={"height_ratios": [3.15, 1.0], "hspace": 0.08},
+    )
+    ax_nav.plot(s.index, s.values, color=color, linewidth=1.45, label=label)
+    ax_nav.set_title(title, pad=10)
+    ax_nav.set_ylabel("NAV")
+    ax_nav.legend(loc="upper left", frameon=False)
+    _style_axis(ax_nav)
+
+    dd_col = nav_col.replace("_nav", "_drawdown")
+    dd = None
+    if drawdown is not None and dd_col in drawdown:
+        dd = drawdown[dd_col].reindex(s.index).dropna().astype(float)
+    if dd is None or dd.empty:
+        dd = s / s.cummax() - 1.0
+    min_dd = min(0.0, float(dd.min())) if len(dd) else 0.0
+    ax_dd.fill_between(dd.index, dd.to_numpy(), 0.0, color=color, alpha=0.18, label=f"{label} DD")
+    ax_dd.plot(dd.index, dd.values, color=color, linewidth=0.9)
+    ax_dd.axhline(0.0, color="#9a9a9a", linewidth=0.8)
+    ax_dd.set_ylabel("Drawdown")
+    ax_dd.set_ylim(min(min_dd * 1.12, -0.02), 0.02)
+    ax_dd.legend(loc="lower left", frameon=False)
+    _style_axis(ax_dd, percent_y=True)
+
+    fig.autofmt_xdate()
+    _safe_tight_layout(fig)
+    fig.savefig(path, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+    return True
 
 
 def _drawdown_source(nav: pd.DataFrame, drawdown: pd.DataFrame | None) -> pd.DataFrame:
@@ -511,15 +564,10 @@ def _plot_ic_cumulative_ic(
     plt.close(fig)
 
 
-def _plot_group_nav_bar(group_nav: pd.DataFrame, path: Path, title_prefix: str) -> None:
+def _plot_groups_nav(group_nav: pd.DataFrame, path: Path, title_prefix: str) -> None:
     group_nav = group_nav.dropna(how="all").astype(float)
     colors = _group_colors(len(group_nav.columns))
-    fig, (ax_nav, ax_bar) = plt.subplots(
-        1,
-        2,
-        figsize=(19.1, 7.1),
-        gridspec_kw={"width_ratios": [2.35, 1.0], "wspace": 0.08},
-    )
+    fig, ax_nav = plt.subplots(figsize=(18, 6.2))
     for color, col in zip(colors, group_nav.columns, strict=False):
         s = group_nav[col].dropna()
         if len(s):
@@ -528,39 +576,6 @@ def _plot_group_nav_bar(group_nav: pd.DataFrame, path: Path, title_prefix: str) 
     ax_nav.set_ylabel("NAV")
     ax_nav.legend(loc="upper left", frameon=False, ncol=min(4, max(1, len(group_nav.columns) // 5 + 1)), fontsize=8)
     _style_axis(ax_nav)
-
-    returns = group_nav.apply(_total_return)
-    labels = [str(x) for x in returns.index]
-    ax_bar.bar(labels, returns.values, color=colors, width=0.78)
-    ax_bar.axhline(0.0, color="#9a9a9a", linewidth=0.8)
-    ax_bar.set_title("Group Cumulative Return", pad=8)
-    ax_bar.yaxis.set_major_formatter(mticker.PercentFormatter(1.0, decimals=0))
-    ax_bar.grid(True, axis="y", color=LIGHT_GRID, linewidth=0.8, alpha=0.55)
-    ax_bar.spines["top"].set_visible(False)
-    ax_bar.spines["right"].set_visible(False)
-    plt.setp(ax_bar.get_xticklabels(), rotation=65, ha="right")
-
-    fig.autofmt_xdate()
-    _safe_tight_layout(fig)
-    fig.savefig(path, dpi=150, bbox_inches="tight")
-    plt.close(fig)
-
-
-def _plot_coverage(coverage: pd.DataFrame, path: Path, *, title: str) -> None:
-    coverage = coverage.dropna(how="all").astype(float)
-    primary = _first_existing(coverage, ("target_coverage", "coverage", "score_coverage")) or str(coverage.columns[0])
-    fig, ax = plt.subplots(figsize=(18, 5.3))
-    for col in coverage.columns:
-        s = coverage[col].dropna()
-        if col == primary:
-            ax.plot(s.index, s.values, color="#2563eb", linewidth=1.35, label=_label(col))
-        else:
-            ax.plot(s.index, s.values, color=GRAY, linewidth=1.0, linestyle="--", alpha=0.8, label=_label(col))
-    ax.set_title(title, pad=10)
-    ax.set_ylim(0.0, 1.05)
-    ax.set_ylabel("Coverage")
-    ax.legend(loc="lower left", frameon=False)
-    _style_axis(ax, percent_y=True)
     fig.autofmt_xdate()
     _safe_tight_layout(fig)
     fig.savefig(path, dpi=150, bbox_inches="tight")
@@ -597,41 +612,93 @@ def _plot_monthly_heatmap(nav: pd.Series, path: Path, title_prefix: str) -> bool
     return True
 
 
-def _plot_year_summary(frame: pd.DataFrame, path: Path, *, title: str) -> None:
-    plot = frame.set_index("year") if "year" in frame.columns else frame.copy()
-    cols = [c for c in ("long_cumulative_return", "long_relative_return", "max_drawdown", "ic") if c in plot]
-    if not cols:
-        return
-    fig, ax = plt.subplots(figsize=(13.5, 5.6))
-    colors = [BLUE, RED, "#fdbf6f", GREEN][: len(cols)]
-    plot[cols].plot(kind="bar", ax=ax, width=0.78, color=colors)
-    ax.axhline(0.0, color="#9a9a9a", linewidth=0.8)
-    ax.set_title(title, pad=10)
-    ax.set_xlabel("")
-    ax.set_ylabel("Return / Drawdown / IC")
-    ax.yaxis.set_major_formatter(mticker.FuncFormatter(lambda x, _: f"{x:.0%}" if abs(x) <= 2 else f"{x:.2f}"))
-    ax.grid(True, axis="y", color=LIGHT_GRID, linewidth=0.8, alpha=0.55)
-    ax.legend([_label(c) for c in cols], frameon=False)
-    _safe_tight_layout(fig)
-    fig.savefig(path, dpi=150, bbox_inches="tight")
-    plt.close(fig)
+def _plot_year_summary(frame: pd.DataFrame, path: Path, *, title: str) -> bool:
+    return _plot_year_metric_frame(
+        frame,
+        path,
+        title=title,
+        bar_cols=("long_cumulative_return", "long_relative_return", "max_drawdown"),
+        line_cols=("ic",),
+        bar_ylabel="Return / Drawdown",
+        line_ylabel="IC",
+    )
 
 
 def _plot_year_relative(frame: pd.DataFrame, path: Path, *, title: str) -> bool:
+    return _plot_year_metric_frame(
+        frame,
+        path,
+        title=title,
+        bar_cols=("long_relative_return", "relative_max_drawdown"),
+        line_cols=("ic", "icir"),
+        bar_ylabel="Relative return / drawdown",
+        line_ylabel="IC / ICIR",
+    )
+
+
+def _plot_year_metric_frame(
+    frame: pd.DataFrame,
+    path: Path,
+    *,
+    title: str,
+    bar_cols: tuple[str, ...],
+    line_cols: tuple[str, ...],
+    bar_ylabel: str,
+    line_ylabel: str,
+) -> bool:
     plot = frame.set_index("year") if "year" in frame.columns else frame.copy()
-    cols = [c for c in ("long_relative_return", "relative_max_drawdown", "ic", "icir") if c in plot]
-    if not cols:
+    if plot.empty:
         return False
+
+    bars = [c for c in bar_cols if c in plot and plot[c].notna().any()]
+    lines = [c for c in line_cols if c in plot and plot[c].notna().any()]
+    if not bars and not lines:
+        return False
+
     fig, ax = plt.subplots(figsize=(13.5, 5.6))
-    colors = [RED, "#fdbf6f", BLUE, GREEN][: len(cols)]
-    plot[cols].plot(kind="bar", ax=ax, width=0.78, color=colors)
+    x = np.arange(len(plot.index), dtype=float)
+    bar_colors = [BLUE, RED, "#fdbf6f", GRAY]
+    if bars:
+        width = min(0.74 / max(len(bars), 1), 0.28)
+        offsets = (np.arange(len(bars), dtype=float) - (len(bars) - 1) / 2.0) * width
+        for idx, col in enumerate(bars):
+            values = plot[col].astype(float).to_numpy()
+            ax.bar(x + offsets[idx], values, width=width * 0.92, color=bar_colors[idx % len(bar_colors)], label=_label(col))
+
     ax.axhline(0.0, color="#9a9a9a", linewidth=0.8)
     ax.set_title(title, pad=10)
     ax.set_xlabel("")
-    ax.set_ylabel("Relative Metrics")
+    ax.set_ylabel(bar_ylabel)
+    ax.set_xticks(x)
+    ax.set_xticklabels([str(v) for v in plot.index])
     ax.yaxis.set_major_formatter(mticker.FuncFormatter(lambda x, _: f"{x:.0%}" if abs(x) <= 2 else f"{x:.2f}"))
     ax.grid(True, axis="y", color=LIGHT_GRID, linewidth=0.8, alpha=0.55)
-    ax.legend([_label(c) for c in cols], frameon=False)
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+
+    ax_line = None
+    if lines:
+        ax_line = ax.twinx()
+        line_colors = [GREEN, PURPLE, BLUE]
+        for idx, col in enumerate(lines):
+            values = plot[col].astype(float)
+            ax_line.plot(x, values.to_numpy(), color=line_colors[idx % len(line_colors)], marker="o", linewidth=1.65, label=_label(col))
+        ax_line.set_ylabel(line_ylabel)
+        ax_line.yaxis.set_major_formatter(mticker.FuncFormatter(lambda value, _: f"{value:.2f}"))
+        ax_line.spines["top"].set_visible(False)
+        if len(lines) == 1:
+            ax_line.spines["right"].set_color(line_colors[0])
+            ax_line.tick_params(axis="y", colors=line_colors[0])
+            ax_line.yaxis.label.set_color(line_colors[0])
+
+    handles, labels = ax.get_legend_handles_labels()
+    if ax_line is not None:
+        line_handles, line_labels = ax_line.get_legend_handles_labels()
+        handles += line_handles
+        labels += line_labels
+    if handles:
+        ax.legend(handles, labels, loc="upper left", frameon=False, ncol=min(3, len(handles)))
+
     _safe_tight_layout(fig)
     fig.savefig(path, dpi=150, bbox_inches="tight")
     plt.close(fig)
@@ -653,6 +720,35 @@ def _plot_mean_bar(frame: pd.DataFrame, path: Path, *, title: str) -> None:
     _safe_tight_layout(fig)
     fig.savefig(path, dpi=150, bbox_inches="tight")
     plt.close(fig)
+
+
+def _plot_autocorrelation_series(frame: pd.DataFrame, path: Path, *, title: str) -> bool:
+    plot = frame.dropna(how="all").astype(float)
+    if plot.empty:
+        return False
+    if not isinstance(plot.index, pd.DatetimeIndex) or len(plot) < 2:
+        _plot_mean_bar(plot, path, title=title)
+        return True
+
+    fig, ax = plt.subplots(figsize=(18, 5.6))
+    colors = _line_palette(len(plot.columns), cmap_name="viridis")
+    for idx, col in enumerate(plot.columns):
+        s = plot[col].dropna()
+        if len(s):
+            ax.plot(s.index, s.values, color=colors[idx % len(colors)], linewidth=1.1, label=_label(col))
+    ax.axhline(0.0, color="#9a9a9a", linewidth=0.8)
+    ax.set_ylim(-1.05, 1.05)
+    ax.set_title(title, pad=10)
+    ax.set_ylabel("Cross-sectional autocorrelation")
+    handles, labels = ax.get_legend_handles_labels()
+    if handles:
+        ax.legend(handles, labels, loc="upper left", frameon=False, ncol=min(4, len(handles)))
+    _style_axis(ax)
+    fig.autofmt_xdate()
+    _safe_tight_layout(fig)
+    fig.savefig(path, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+    return True
 
 
 def _plot_factor_distribution(score: pd.DataFrame, path: Path, *, title: str) -> None:
@@ -707,39 +803,51 @@ def _plot_funnel(
     group_count = valid / max(int(n_groups or 1), 1)
     fig, ax = plt.subplots(figsize=(18, 5.4))
     ax.plot(valid.index, valid.values, color=BLUE, linewidth=1.2, label="Scored stocks")
-    ax.plot(group_count.index, group_count.values, color=RED, linewidth=1.1, label="Estimated stocks per group")
+    ax_group = ax.twinx()
+    ax_group.plot(
+        group_count.index,
+        group_count.values,
+        color=RED,
+        linewidth=1.1,
+        label="Estimated stocks per group",
+    )
+    ax_group.set_ylabel("Stocks per group")
+    ax_group.spines["top"].set_visible(False)
+    ax_group.spines["right"].set_color(RED)
+    ax_group.tick_params(axis="y", colors=RED)
+    ax_group.yaxis.label.set_color(RED)
+    ax_cov = None
     if coverage is not None and not coverage.empty:
         primary = _first_existing(coverage, ("target_coverage", "coverage", "score_coverage"))
         if primary:
             ax_cov = ax.twinx()
+            ax_cov.spines["right"].set_position(("axes", 1.08))
             cov = coverage[primary].dropna().astype(float)
             ax_cov.plot(cov.index, cov.values, color=GREEN, linewidth=1.0, alpha=0.8, label=_label(primary))
             ax_cov.set_ylim(0.0, 1.05)
             ax_cov.yaxis.set_major_formatter(mticker.PercentFormatter(1.0, decimals=0))
             ax_cov.set_ylabel("Coverage")
             ax_cov.spines["top"].set_visible(False)
-            lines, labels = ax.get_legend_handles_labels()
-            lines2, labels2 = ax_cov.get_legend_handles_labels()
-            ax.legend(lines + lines2, labels + labels2, loc="upper left", frameon=False)
-        else:
-            ax.legend(loc="upper left", frameon=False)
-    else:
-        ax.legend(loc="upper left", frameon=False)
+            ax_cov.spines["right"].set_color(GREEN)
+            ax_cov.tick_params(axis="y", colors=GREEN)
+            ax_cov.yaxis.label.set_color(GREEN)
     ax.set_title(title, pad=10)
-    ax.set_ylabel("Stock Count")
+    ax.set_ylabel("Scored stock count")
+    lines, labels = ax.get_legend_handles_labels()
+    lines2, labels2 = ax_group.get_legend_handles_labels()
+    lines += lines2
+    labels += labels2
+    if ax_cov is not None:
+        lines3, labels3 = ax_cov.get_legend_handles_labels()
+        lines += lines3
+        labels += labels3
+    ax.legend(lines, labels, loc="upper left", frameon=False)
     _style_axis(ax)
     fig.autofmt_xdate()
     _safe_tight_layout(fig)
     fig.savefig(path, dpi=150, bbox_inches="tight")
     plt.close(fig)
     return True
-
-
-def _total_return(series: pd.Series) -> float:
-    s = series.dropna().astype(float)
-    if len(s) < 2 or float(s.iloc[0]) == 0.0:
-        return float("nan")
-    return float(s.iloc[-1] / s.iloc[0] - 1.0)
 
 
 def _first_existing(frame: pd.DataFrame, names: tuple[str | None, ...]) -> str | None:

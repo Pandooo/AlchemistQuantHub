@@ -2,3 +2,7 @@
 core_version: 1.1.0a0
 released_at: '2026-05-25'
 status: alpha
+_proposed:
+  core_version: 1.1.0a1
+  bump: patch
+  reason: "清理 factor score backtest 重复 charts 输出并修复年度/自相关/漏斗展示"

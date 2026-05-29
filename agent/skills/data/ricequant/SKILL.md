@@ -670,7 +670,6 @@ data_sources:
 │   └── {year}.parquet            # 2005~当年
 ├── cn_cs_adj_factor/             # A股复权因子
 ├── cn_cs_factor_valuation_1d/    # 估值因子 (PE/PB/PS/市值/股息率)
-├── cn_cs_industry/               # 行业分类 (申万+中信)
 │
 │── 指数/宏观 ───────────────────────────────────
 ├── cn_indx_weight/               # 指数成分权重

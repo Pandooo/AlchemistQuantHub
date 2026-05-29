@@ -211,7 +211,7 @@ CLI 覆盖只用于用户临时测试, 必须在命令行显式出现; 不允许
 - 标准回测 DataFrame: `summary.parquet`, `summary_by_year.parquet`, `group_nav.parquet`, `group_summary.parquet`, `long_nav.parquet`, `long_short_returns.parquet`, `start_offset_long_nav.parquet`, `ic_series.parquet`, `cumulative_ic.parquet`, `coverage.parquet`, `drawdown.parquet`, `barra_correlation.parquet`, `autocorrelation.parquet`
 - 参数与告警: `params.json`, `warnings.json`
 - 审计与报告: `runtime_inputs.json`, `preprocess_lineage.json`, `leakage_audit.json`, `factor_quick_check.json`, `FACTOR_REPORT.md`
-- 图表: `charts/long_nav.png`, `short_nav.png`, `long_short_nav.png`, `long_benchmark_excess_nav.png`, `cumulative_ic.png`, `groups_nav.png`, `groups_cum.png`, `group_return_bar.png`, `annual_table_actual.png`, `annual_table_diff.png`, `annual_heatmap.png`, `funnel.png`, `factor_distribution.png`, `coverage_series.png`
+- 图表: `charts/long_nav.png`, `short_nav.png`, `long_short_nav.png`, `cumulative_ic.png`, `groups_nav.png`, `annual_table_actual.png`, `annual_table_diff.png`, `annual_heatmap.png`, `funnel.png`, `factor_distribution.png`, `autocorrelation.png`
 
 强制回检:
 

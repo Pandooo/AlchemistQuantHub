@@ -387,17 +387,14 @@ def _write_factor_report(qc: dict[str, Any], diagnostics_md: str, factor_dir: Pa
         "- charts/long_nav.png",
         "- charts/short_nav.png",
         "- charts/long_short_nav.png",
-        "- charts/long_benchmark_excess_nav.png",
         "- charts/cumulative_ic.png",
         "- charts/groups_nav.png",
-        "- charts/groups_cum.png",
-        "- charts/group_return_bar.png",
         "- charts/annual_table_actual.png",
         "- charts/annual_table_diff.png",
         "- charts/annual_heatmap.png",
         "- charts/funnel.png",
         "- charts/factor_distribution.png",
-        "- charts/coverage_series.png",
+        "- charts/autocorrelation.png",
         "",
     ]
     (factor_dir / "FACTOR_REPORT.md").write_text("\n".join(lines), encoding="utf-8")

@@ -110,9 +110,6 @@ SKIP_PATTERNS = [
     "cn_trading_calendar", # legacy: 旧 A 股单市场 calendar
     "cn_cs_basic_info",    # 快照
     "cn_cs_concept",       # 快照
-    "cn_cs_industry",      # 快照
-    "cn_cs_industry_sws",
-    "cn_cs_industry_zx",
     "cn_cs_st",            # 快照
     "cn_cs_special_treatment",
     "cn_cs_margin_eligible",
@@ -271,7 +268,7 @@ def _classify(dataset: str) -> str:
           'generic_market_wide' | 'generic_per_symbol' |
           'SKIP' | 'UNSUPPORTED'
     """
-    # SKIP 优先级最高 (避免 cn_cs_industry_change 被 cn_cs_industry SKIP 误命中)
+    # SKIP 优先级最高.
     if dataset in SKIP_PATTERNS:
         return "SKIP"
     for pat in SKIP_PATTERNS:

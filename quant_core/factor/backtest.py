@@ -41,9 +41,6 @@ INDUSTRY_SCHEME_FIELD_ALIASES = {
     "zx": "gild_cn_eq_stock_industry_zx1_firstindustrycode",
     "zx1": "gild_cn_eq_stock_industry_zx1_firstindustrycode",
     "中信": "gild_cn_eq_stock_industry_zx1_firstindustrycode",
-    "csrc": "ricequant_cn_eq_stock_industry_csrc_firstindustrycode",
-    "证监会": "ricequant_cn_eq_stock_industry_csrc_firstindustrycode",
-    "gics": "ricequant_cn_eq_stock_industry_gics_firstindustrycode",
 }
 
 

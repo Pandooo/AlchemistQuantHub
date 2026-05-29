@@ -63,13 +63,14 @@
 - ![long_nav](charts/long_nav.png)
 - ![short_nav](charts/short_nav.png)
 - ![long_short_nav](charts/long_short_nav.png)
-- ![long_benchmark_excess_nav](charts/long_benchmark_excess_nav.png)
 - ![cumulative_ic](charts/cumulative_ic.png)
 - ![groups_nav](charts/groups_nav.png)
-- ![group_return_bar](charts/group_return_bar.png)
+- ![annual_table_actual](charts/annual_table_actual.png)
+- ![annual_table_diff](charts/annual_table_diff.png)
 - ![annual_heatmap](charts/annual_heatmap.png)
 - ![factor_distribution](charts/factor_distribution.png)
-- ![coverage_series](charts/coverage_series.png)
+- ![funnel](charts/funnel.png)
+- ![autocorrelation](charts/autocorrelation.png)
 
 ---
 

@@ -288,7 +288,7 @@ FactorRunner().run(MyModelFactor, start="2020-01-01", end="2020-12-31", artifact
 - `long_nav.parquet` / `long_short_returns.parquet` / `start_offset_long_nav.parquet`: 多头、基准、相对、多空与不同起点净值
 - `ic_series.parquet` / `cumulative_ic.parquet`: IC 序列与累计 IC
 - `coverage.parquet` / `drawdown.parquet` / `barra_correlation.parquet` / `autocorrelation.parquet`: 覆盖率、回撤与相关性诊断
-- `charts/*.png`: 标准图表, 由 `run_score_backtest(..., write_charts=True)` 默认生成
+- `charts/*.png`: 标准图表, 由 `run_score_backtest(..., write_charts=True)` 默认生成。当前保留净值 (`long_nav` / `short_nav` / `long_short_nav`)、分组净值 (`groups_nav`)、IC、年度、漏斗、分布和自相关时序图；覆盖率单图与历史别名图不再重复输出。
 - `leakage_audit.json`: 时序/前视泄露审计结果；`FAIL` 必须视作 HARD suspect
 - `runtime_inputs.json`: SPEC.7.4 runtime / checkpoint / artifact 输入落地, inference-only 模型因子必须有 artifact_inputs
 - `preprocess_lineage.json`: factor post_process 与 backtest preprocess 的两阶段谱系, 用于检查 winsorize / neutralize / standardize 是否重复处理

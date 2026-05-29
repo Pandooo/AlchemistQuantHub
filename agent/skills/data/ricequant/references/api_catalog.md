@@ -110,7 +110,7 @@
 
 | 函数 | 返回 | 说明 | 覆盖 |
 |------|------|------|------|
-| `get_instrument_industry(ids, source, level, date, market)` | DataFrame | 行业归属。source: citics/citics_2019/sws_2021/gildata。level: 0(全)/1/2/3 | ✅ cn_cs_industry |
+| `get_instrument_industry(ids, source, level, date, market)` | DataFrame | 行业归属。source: citics/citics_2019/sws_2021/gildata。level: 0(全)/1/2/3 | ⛔ 当前快照不入库 |
 | `get_industry(industry, source, date, market)` | list | 行业成分股 | ⏭ 反向查询 |
 
 ### 指数成分

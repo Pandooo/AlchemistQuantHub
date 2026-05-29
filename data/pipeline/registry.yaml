@@ -1850,14 +1850,6 @@ rq_cn_cs_turnover_1d:
   unique_key: [secu_code, tradedate]
   exchange: null
 
-rq_cn_cs_industry:
-  backend: parquet
-  cache_dir: ricequant/cn_cs_industry
-  date_col: null
-  asset_col: secu_code
-  unique_key: [secu_code]
-  exchange: null
-
 rq_cn_indx_component:
   backend: parquet
   cache_dir: ricequant/cn_indx_component
@@ -2047,22 +2039,6 @@ rq_cn_cs_basic_info:
 rq_cn_cs_concept:
   backend: parquet
   cache_dir: ricequant/cn_cs_concept
-  date_col: null
-  asset_col: secu_code
-  unique_key: [secu_code]
-  exchange: null
-
-rq_cn_cs_industry_sws:
-  backend: parquet
-  cache_dir: ricequant/cn_cs_industry_sws
-  date_col: null
-  asset_col: secu_code
-  unique_key: [secu_code]
-  exchange: null
-
-rq_cn_cs_industry_zx:
-  backend: parquet
-  cache_dir: ricequant/cn_cs_industry_zx
   date_col: null
   asset_col: secu_code
   unique_key: [secu_code]
