@@ -39,7 +39,7 @@
 - `icir`
 - `coverage`
 - `n_periods`
-- `horizon` (值等于 `rebalance_period`, 保留为统计列名)
+- `rebalance_period`
 
 ### `summary_by_year.parquet`
 
@@ -111,7 +111,7 @@
 - `metadata`
 - `params`
 - `summary`
-- `statistics`
+- `statistics` (`monotonicity` 为 `group_summary.parquet` 中组别序号 vs 年化收益的 Spearman 相关系数)
 - `ic`
 - `returns`
 - `performance`

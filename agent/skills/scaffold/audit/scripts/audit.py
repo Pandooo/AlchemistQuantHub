@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""scaffold/audit — 七项全局健康治理审计.
+"""scaffold/audit — 全局健康治理审计.
 
 详见 ../SKILL.md §1-§3.
 """
@@ -15,7 +15,7 @@ REPO_ROOT = Path(__file__).resolve().parents[5]
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPORT_DIR = REPO_ROOT / ".platform" / "scaffold_reports"
 
-CHECKS = ("p11", "skills", "marketplace", "pool", "matrix", "standard", "cache")
+CHECKS = ("p11", "skills", "marketplace", "pool", "matrix", "standard", "cache", "factor_core")
 
 
 def _import_check(name: str):
@@ -91,7 +91,7 @@ def emit_report(results: dict, out_dir: Path) -> tuple[Path, Path]:
 
 def main() -> int:
     p = argparse.ArgumentParser(description="auto-scaffold:audit — 七项审计")
-    p.add_argument("--check", default="all", help="all 或单项 (p11/skills/...)")
+    p.add_argument("--check", default="all", help="all 或单项 (p11/skills/.../factor_core)")
     p.add_argument("--strict", action="store_true", help="任一 FAIL 即退出 1")
     args = p.parse_args()
 

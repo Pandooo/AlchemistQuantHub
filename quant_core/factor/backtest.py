@@ -55,7 +55,7 @@ class FactorScoreBacktestParams:
 
     The score calculation step remains owned by ``FactorRunner``.  This object
     describes only the evaluation layer: target pool, rebalance cadence, return
-    horizon, ranking direction, and cross-sectional preprocessing.
+    window, ranking direction, and cross-sectional preprocessing.
     """
 
     rebalance_period: int | None = _param(None, "因子调仓周期/收益评价窗口，单位为交易日；例如 20 表示用 T 日 score 评价 T+entry_lag 起未来 20 个交易日收益。")
@@ -86,7 +86,7 @@ class FactorScoreBacktestParams:
     autocorr_lags: tuple[int, ...] = _param((1, 5, 20), "因子自相关统计的滞后期，单位为 score 行频。")
     require_universe_preprocess: bool = _param(True, "设置 universe 时是否强制要求评价层极值处理和标准化口径显式声明；None/none 可表示显式不做。")
 
-    def normalized_horizons(self) -> tuple[int, ...]:
+    def normalized_rebalance_periods(self) -> tuple[int, ...]:
         if self.rebalance_period is None:
             raise ValueError("rebalance_period must be explicit")
         period = int(self.rebalance_period)
@@ -94,11 +94,11 @@ class FactorScoreBacktestParams:
             raise ValueError("rebalance_period must be positive")
         return (period,)
 
-    def main_horizon(self) -> int:
-        return self.normalized_horizons()[0]
+    def main_rebalance_period(self) -> int:
+        return self.normalized_rebalance_periods()[0]
 
     def validate(self) -> None:
-        self.normalized_horizons()
+        self.normalized_rebalance_periods()
         if int(self.n_groups) <= 1:
             raise ValueError("n_groups must be > 1")
         if int(self.entry_lag) < 0:
@@ -118,7 +118,7 @@ class FactorScoreBacktestParams:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "rebalance_period": int(self.main_horizon()),
+            "rebalance_period": int(self.main_rebalance_period()),
             "benchmark": self.benchmark,
             "benchmark_field": self.benchmark_field,
             "n_groups": int(self.n_groups),
@@ -180,7 +180,7 @@ class StaggeredBacktestResult:
 
 def compute_forward_returns(
     close: pd.DataFrame,
-    horizons: Iterable[int],
+    periods: Iterable[int],
     *,
     entry_lag: int = 1,
 ) -> dict[int, pd.DataFrame]:
@@ -188,8 +188,8 @@ def compute_forward_returns(
 
     lag = max(int(entry_lag), 0)
     return {
-        int(h): close.shift(-(lag + int(h))).divide(close.shift(-lag)) - 1.0
-        for h in horizons
+        int(period): close.shift(-(lag + int(period))).divide(close.shift(-lag)) - 1.0
+        for period in periods
     }
 
 
@@ -234,7 +234,7 @@ def analyze_factor_scores(
     factor_values: pd.DataFrame,
     close: pd.DataFrame,
     *,
-    horizons: Iterable[int],
+    periods: Iterable[int],
     n_groups: int,
     entry_lag: int = 1,
     target_universe: pd.DataFrame | None = None,
@@ -244,7 +244,7 @@ def analyze_factor_scores(
     """Legacy IC/grouping analysis from an existing score frame.
 
     New score-based evaluation should use ``run_score_backtest``. This helper
-    remains for the historical Phase A artifacts that still persist
+    remains for historical compatibility artifacts that still persist
     ``forward_returns_*``, ``ic_*`` and ``groups_*`` files.
     """
 
@@ -252,9 +252,9 @@ def analyze_factor_scores(
         raise ValueError("factor_values is empty")
     if close is None or close.empty:
         raise ValueError("close is empty")
-    horizons_t = tuple(int(h) for h in horizons)
-    if not horizons_t:
-        raise ValueError("horizons must be explicit and non-empty")
+    periods_t = tuple(int(period) for period in periods)
+    if not periods_t:
+        raise ValueError("periods must be explicit and non-empty")
     n_groups = int(n_groups)
     if n_groups <= 1:
         raise ValueError("n_groups must be > 1")
@@ -268,23 +268,23 @@ def analyze_factor_scores(
     close = close.loc[:, common_cols].sort_index()
 
     single_period_return = compute_single_period_return(close)
-    forward_returns = compute_forward_returns(close, horizons_t, entry_lag=entry_lag)
+    forward_returns = compute_forward_returns(close, periods_t, entry_lag=entry_lag)
     ic_results = ic_score(
         factor_values,
         single_period_return,
-        periods=horizons_t,
+        periods=periods_t,
         entry_lag=entry_lag,
     )
-    ir_dict = {h: float(ic_results[h]["ic_ir"]) for h in horizons_t}
+    ir_dict = {period: float(ic_results[period]["ic_ir"]) for period in periods_t}
     annualized_icir = dict(ir_dict)
 
     group_results: dict[int, dict[str, Any]] = {}
-    for horizon in horizons_t:
-        group_results[horizon] = grouping_test(
+    for period in periods_t:
+        group_results[period] = grouping_test(
             factor_values,
             single_period_return,
             n_groups=n_groups,
-            forward_return_period=horizon,
+            forward_return_period=period,
             entry_lag=entry_lag,
         )
 
@@ -296,7 +296,7 @@ def analyze_factor_scores(
     metrics = {
         "n_dates": int(factor_values.shape[0]),
         "n_symbols": int(factor_values.shape[1]),
-        "horizons": list(horizons_t),
+        "rebalance_periods": list(periods_t),
         "n_groups": int(n_groups),
         "entry_lag": int(entry_lag),
         "close_field": close_field,
@@ -455,8 +455,8 @@ def run_score_backtest(
         warnings=warnings,
     )
 
-    main_h = params.main_horizon()
-    horizon_t = params.normalized_horizons()
+    main_period = params.main_rebalance_period()
+    rebalance_periods = params.normalized_rebalance_periods()
     tradeable_for_eval = eligibility.reindex(index=close.index, columns=close.columns).fillna(False)
     coverage = coverage_frame(
         processed_score,
@@ -477,7 +477,7 @@ def run_score_backtest(
     ic_series = _compute_ic_frame(
         processed_score,
         close,
-        horizons=horizon_t,
+        rebalance_periods=rebalance_periods,
         entry_lag=params.entry_lag,
         tradeable=tradeable_for_eval,
         target_universe=target_universe,
@@ -499,13 +499,13 @@ def run_score_backtest(
         long_short_returns,
         ic_series,
         coverage,
-        horizon=main_h,
+        rebalance_period=main_period,
     )
     summary_by_year = _summary_by_year_frame(
         long_nav,
         ic_series,
         coverage,
-        horizon=main_h,
+        rebalance_period=main_period,
     )
 
     output = FactorScoreBacktestOutput(
@@ -543,7 +543,7 @@ def run_score_backtest(
         legacy_result = analyze_factor_scores(
             processed_score,
             close,
-            horizons=horizon_t,
+            periods=rebalance_periods,
             n_groups=params.n_groups,
             entry_lag=params.entry_lag,
             target_universe=target_universe,
@@ -623,16 +623,8 @@ def _coerce_score_backtest_params(params: FactorScoreBacktestParams | dict[str, 
     if isinstance(params, FactorScoreBacktestParams):
         return params
     raw = dict(params)
-    legacy_horizons = raw.pop("horizons", None)
     raw.pop("close_path", None)
     raw.pop("benchmark_path", None)
-    if raw.get("rebalance_period") in (None, "") and legacy_horizons:
-        if isinstance(legacy_horizons, str):
-            values = [int(x) for x in legacy_horizons.replace("，", ",").split(",") if x.strip()]
-        else:
-            values = [int(x) for x in legacy_horizons]
-        if values:
-            raw["rebalance_period"] = values[0]
     return FactorScoreBacktestParams(**raw)
 
 
@@ -663,7 +655,7 @@ def _load_matrix_field(
 
     adapter = MatrixAdapter()
     if after_days is None:
-        after_days = max(30, params.main_horizon() * 3 + params.entry_lag + 10)
+        after_days = max(30, params.main_rebalance_period() * 3 + params.entry_lag + 10)
     kwargs: dict[str, Any] = {
         "start": _date_for_loader(score.index.min(), before_days=before_days),
         "end": _date_for_loader(score.index.max(), after_days=after_days),
@@ -772,7 +764,7 @@ def _load_close_frame(
         start = _date_for_loader(score.index.min(), before_days=10)
         end = _date_for_loader(
             score.index.max(),
-            after_days=max(30, params.main_horizon() * 3 + params.entry_lag + 10),
+            after_days=max(30, params.main_rebalance_period() * 3 + params.entry_lag + 10),
         )
         close_df = adapter.get_matrix(
             params.close_field,
@@ -792,7 +784,7 @@ def _load_close_frame(
             adj = adapter.get_matrix(
                 params.adj_factor_field,
                 start=_date_for_loader(score.index.min(), before_days=10),
-                end=_date_for_loader(score.index.max(), after_days=max(30, params.main_horizon() * 3)),
+                end=_date_for_loader(score.index.max(), after_days=max(30, params.main_rebalance_period() * 3)),
                 columns=list(score.columns),
                 warn_stale=False,
             )
@@ -914,10 +906,10 @@ def coverage_frame(
     return pd.DataFrame(data, index=score.index)
 
 
-def factor_signal_date_sequences(score_dates, trade_dates, horizon: int) -> list[pd.DatetimeIndex]:
-    """Split dense daily scores into horizon-spaced offset sequences."""
+def factor_signal_date_sequences(score_dates, trade_dates, rebalance_period: int) -> list[pd.DatetimeIndex]:
+    """Split dense daily scores into rebalance-period-spaced offset sequences."""
 
-    return _signal_date_sequences(score_dates, trade_dates, period=int(horizon), fuzzy=True)
+    return _signal_date_sequences(score_dates, trade_dates, period=int(rebalance_period), fuzzy=True)
 
 
 def average_nav_frames(frames: list[pd.DataFrame]) -> pd.DataFrame:
@@ -936,7 +928,7 @@ def build_staggered_backtest(
     score: pd.DataFrame,
     adj_close: pd.DataFrame,
     *,
-    horizon: int,
+    rebalance_period: int,
     groups: int,
     tradeable: pd.DataFrame,
     target_universe: pd.DataFrame | None = None,
@@ -957,10 +949,10 @@ def build_staggered_backtest(
     score_dates = score_dates[(score_dates >= trade_dates.min()) & (score_dates <= trade_dates.max())]
 
     warnings: list[str] = []
-    signal_sequences = factor_signal_date_sequences(score_dates, trade_dates, horizon)
+    signal_sequences = factor_signal_date_sequences(score_dates, trade_dates, rebalance_period)
     if len(signal_sequences) > 1:
         warnings.append(
-            f"日频 score 按 {len(signal_sequences)} 个起点构建 {int(horizon)} 日调仓策略，并对净值等权平均"
+            f"日频 score 按 {len(signal_sequences)} 个起点构建 {int(rebalance_period)} 日调仓策略，并对净值等权平均"
         )
     if target_universe is not None:
         warnings.append("覆盖率按目标 universe 计算；全市场可交易覆盖率仅作外推诊断")
@@ -991,7 +983,7 @@ def build_staggered_backtest(
             next_entry_pos = len(trade_dates) - 1
             if i + 1 < len(sequence):
                 next_entry_pos = int(trade_dates.searchsorted(sequence[i + 1], side="right"))
-            exit_pos = min(entry_pos + int(horizon), next_entry_pos)
+            exit_pos = min(entry_pos + int(rebalance_period), next_entry_pos)
             if exit_pos <= entry_pos:
                 continue
             period_index = trade_dates[entry_pos + 1 : exit_pos + 1]
@@ -1081,7 +1073,7 @@ def rank_ic_series(
     score: pd.DataFrame,
     adj_close: pd.DataFrame,
     *,
-    horizon: int,
+    rebalance_period: int,
     tradeable: pd.DataFrame | None = None,
     target_universe: pd.DataFrame | None = None,
     entry_lag: int = 1,
@@ -1093,7 +1085,7 @@ def rank_ic_series(
     adj_close = adj_close.loc[:, common_cols].sort_index()
     tradeable_mask = _mask_like(tradeable, adj_close.index, pd.Index(common_cols), default=True)
     target_mask = _mask_like(target_universe, adj_close.index, pd.Index(common_cols), default=True)
-    fwd = compute_forward_returns(adj_close, [horizon], entry_lag=entry_lag)[horizon]
+    fwd = compute_forward_returns(adj_close, [rebalance_period], entry_lag=entry_lag)[rebalance_period]
     dates = pd.DatetimeIndex(score.index[score.notna().any(axis=1)])
     dates = dates[(dates >= adj_close.index.min()) & (dates <= adj_close.index.max())]
     values: list[float | None] = []
@@ -1112,7 +1104,7 @@ def rank_ic_series(
         if dt in target_mask.index:
             valid &= target_mask.loc[dt]
         values.append(float(s[valid].corr(r[valid], method="spearman")) if valid.sum() >= 10 else None)
-    return pd.DataFrame({f"ic_{horizon}d": values}, index=dates)
+    return pd.DataFrame({f"ic_{rebalance_period}d": values}, index=dates)
 
 
 def _preprocess_scores(
@@ -1209,7 +1201,7 @@ def _event_positions(
     signal_dates: pd.DatetimeIndex,
     calendar: pd.DatetimeIndex,
     *,
-    horizon: int,
+    rebalance_period: int,
     entry_lag: int,
     hold_until_next: bool = True,
 ) -> list[tuple[pd.Timestamp, int, int]]:
@@ -1224,7 +1216,7 @@ def _event_positions(
         if hold_until_next and i + 1 < len(raw):
             exit_pos = min(raw[i + 1][1], len(calendar) - 1)
         else:
-            exit_pos = min(entry_pos + int(horizon), len(calendar) - 1)
+            exit_pos = min(entry_pos + int(rebalance_period), len(calendar) - 1)
         if exit_pos > entry_pos:
             positions.append((signal_dt, entry_pos, exit_pos))
     return positions
@@ -1281,7 +1273,7 @@ def _compute_single_start_daily_nav(
     positions = _event_positions(
         pd.DatetimeIndex(score.index),
         calendar,
-        horizon=params.main_horizon(),
+        rebalance_period=params.main_rebalance_period(),
         entry_lag=params.entry_lag,
         hold_until_next=True,
     )
@@ -1393,13 +1385,13 @@ def _build_daily_staggered_nav(
     sequences = _signal_date_sequences(
         signal_dates,
         close.index,
-        period=params.main_horizon(),
+        period=params.main_rebalance_period(),
         fuzzy=params.fuzzy_rebalance_start,
     )
     warnings: list[str] = []
     if params.fuzzy_rebalance_start and len(sequences) > 1:
         warnings.append(
-            f"daily score split into {len(sequences)} staggered start offsets for {params.main_horizon()}d rebalance"
+            f"daily score split into {len(sequences)} staggered start offsets for {params.main_rebalance_period()}d rebalance"
         )
     nav_frames: list[pd.DataFrame] = []
     return_frames: list[pd.DataFrame] = []
@@ -1453,17 +1445,17 @@ def _compute_ic_frame(
     score: pd.DataFrame,
     close: pd.DataFrame,
     *,
-    horizons: tuple[int, ...],
+    rebalance_periods: tuple[int, ...],
     entry_lag: int,
     tradeable: pd.DataFrame,
     target_universe: pd.DataFrame | None,
 ) -> pd.DataFrame:
     frames: list[pd.DataFrame] = []
-    for horizon in horizons:
+    for period in rebalance_periods:
         ic = rank_ic_series(
             score,
             close,
-            horizon=int(horizon),
+            rebalance_period=int(period),
             tradeable=tradeable,
             target_universe=target_universe,
             entry_lag=entry_lag,
@@ -1513,10 +1505,10 @@ def _sharpe(returns: pd.Series) -> float:
     return float(ret.mean() / std * math.sqrt(252.0))
 
 
-def _ic_stats(ic_series: pd.DataFrame, horizon: int) -> tuple[float, float]:
+def _ic_stats(ic_series: pd.DataFrame, rebalance_period: int) -> tuple[float, float]:
     if ic_series.empty:
         return float("nan"), float("nan")
-    col = f"ic_{int(horizon)}d"
+    col = f"ic_{int(rebalance_period)}d"
     if col not in ic_series:
         col = ic_series.columns[0]
     s = ic_series[col].dropna()
@@ -1524,7 +1516,7 @@ def _ic_stats(ic_series: pd.DataFrame, horizon: int) -> tuple[float, float]:
         return float("nan"), float("nan")
     mean = float(s.mean())
     std = float(s.std(ddof=1))
-    icir = mean / std * math.sqrt(252.0 / max(int(horizon), 1)) if std and not math.isnan(std) else float("nan")
+    icir = mean / std * math.sqrt(252.0 / max(int(rebalance_period), 1)) if std and not math.isnan(std) else float("nan")
     return mean, icir
 
 
@@ -1555,12 +1547,12 @@ def _summary_frame(
     ic_series: pd.DataFrame,
     coverage: pd.DataFrame,
     *,
-    horizon: int,
+    rebalance_period: int,
 ) -> pd.DataFrame:
     long = long_nav.get("long_nav", pd.Series(dtype=float)).dropna()
     rel = long_nav.get("long_relative_nav", pd.Series(dtype=float)).dropna()
     ls_ret = long_short_returns.get("long_short_return", pd.Series(dtype=float))
-    ic_mean, icir = _ic_stats(ic_series, horizon)
+    ic_mean, icir = _ic_stats(ic_series, rebalance_period)
     long_total = float(long.iloc[-1] / long.iloc[0] - 1.0) if len(long) >= 2 and long.iloc[0] else float("nan")
     rel_total = float(rel.iloc[-1] / rel.iloc[0] - 1.0) if len(rel) >= 2 and rel.iloc[0] else float("nan")
     long_ann = _annualized_return(long)
@@ -1585,7 +1577,7 @@ def _summary_frame(
         "icir": icir,
         "coverage": float(coverage.iloc[:, 0].mean()) if not coverage.empty else float("nan"),
         "n_periods": int(len(long_nav)),
-        "horizon": int(horizon),
+        "rebalance_period": int(rebalance_period),
     }
     return pd.DataFrame([row])
 
@@ -1595,7 +1587,7 @@ def _summary_by_year_frame(
     ic_series: pd.DataFrame,
     coverage: pd.DataFrame,
     *,
-    horizon: int,
+    rebalance_period: int,
 ) -> pd.DataFrame:
     if long_nav.empty:
         return pd.DataFrame()
@@ -1608,7 +1600,7 @@ def _summary_by_year_frame(
         rel_y = rel.reindex(year_idx).dropna() if rel is not None else pd.Series(dtype=float)
         ic_y = ic_series.loc[ic_series.index.year == int(year)] if not ic_series.empty else pd.DataFrame()
         cov_y = coverage.loc[coverage.index.year == int(year)] if not coverage.empty else pd.DataFrame()
-        ic_mean, icir = _ic_stats(ic_y, horizon)
+        ic_mean, icir = _ic_stats(ic_y, rebalance_period)
         rows.append(
             {
                 "year": int(year),
@@ -1702,22 +1694,22 @@ def _write_legacy_outputs(
 ) -> None:
     if not result.coverage_series.empty:
         result.coverage_series.to_frame(name="coverage").to_parquet(out_dir / "coverage_series.parquet")
-    for horizon in params.normalized_horizons():
-        if horizon in result.forward_returns:
-            result.forward_returns[horizon].astype("float32").to_parquet(out_dir / f"forward_returns_{horizon}d.parquet")
-        ic_payload = result.ic.get(horizon, {})
+    for period in params.normalized_rebalance_periods():
+        if period in result.forward_returns:
+            result.forward_returns[period].astype("float32").to_parquet(out_dir / f"forward_returns_{period}d.parquet")
+        ic_payload = result.ic.get(period, {})
         ic_series = ic_payload.get("ic_series")
         if ic_series is not None:
-            ic_series.to_frame(name=f"ic_{horizon}d").to_parquet(out_dir / f"ic_{horizon}d.parquet")
-        group_payload = result.groups.get(horizon, {})
+            ic_series.to_frame(name=f"ic_{period}d").to_parquet(out_dir / f"ic_{period}d.parquet")
+        group_payload = result.groups.get(period, {})
         if "group_navs" in group_payload:
-            group_payload["group_navs"].to_parquet(out_dir / f"groups_{horizon}d_group_navs.parquet")
+            group_payload["group_navs"].to_parquet(out_dir / f"groups_{period}d_group_navs.parquet")
         if "group_returns" in group_payload:
-            group_payload["group_returns"].to_parquet(out_dir / f"groups_{horizon}d_group_returns.parquet")
+            group_payload["group_returns"].to_parquet(out_dir / f"groups_{period}d_group_returns.parquet")
         if "long_short_nav" in group_payload:
-            group_payload["long_short_nav"].to_frame(name="long_short_nav").to_parquet(out_dir / f"groups_{horizon}d_long_short_nav.parquet")
+            group_payload["long_short_nav"].to_frame(name="long_short_nav").to_parquet(out_dir / f"groups_{period}d_long_short_nav.parquet")
         if "long_short_returns" in group_payload:
-            group_payload["long_short_returns"].to_frame(name="long_short_returns").to_parquet(out_dir / f"groups_{horizon}d_long_short_returns.parquet")
+            group_payload["long_short_returns"].to_frame(name="long_short_returns").to_parquet(out_dir / f"groups_{period}d_long_short_returns.parquet")
 
 
 def _safe_float(value: Any) -> float | None:

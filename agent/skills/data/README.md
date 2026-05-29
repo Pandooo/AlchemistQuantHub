@@ -6,9 +6,12 @@ data domain 下的 skill 集合。详见各 skill 子目录的 SKILL.md。
 
 ## 三步飞轮归类
 
-参见 agent/README.md 总矩阵。data domain 主要负责 (M2 完整实现):
+参见 agent/README.md 总矩阵。data domain 主要负责:
 
-(M0 骨架, 待 M2 填充各 skill)
+- 源接入: gild / ricequant / ifind / wind / mysteel / gogoal / mkt
+- matrix 层: matrix-build
+- standard factor 运维: factor-standard
+- 审计与质量: align / dq
 
 ## 路径约定
 

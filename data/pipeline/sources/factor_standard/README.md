@@ -21,7 +21,7 @@ standardize.py
         ↓ 读 StateIndex + standard_path/factor.py
         ↓ FactorRunner.run(start, end) — 跑因子值
         ↓ 落 .data/cache/factor/{style}/{factor_name}/score.parquet + meta.md
-        ↓ run_score_backtest(score.parquet, analysis_{h}d_{g}g/) — 回测与图表
+        ↓ run_score_backtest(score.parquet, analysis_{rebalance_period}d_{n_groups}g/) — 回测与图表
   ↓ Step N+2: verify_standard.py 契约校验 (cache + StateIndex; backtest 产物由本 pipeline 维护)
 ```
 
@@ -66,7 +66,7 @@ python -m data.pipeline.sources.factor_standard.cli state ANALYST_FORECAST_BIAS
 python -m data.pipeline.sources.factor_standard.cli state-summary
 
 # 基于已有 score cache 只刷新标准回测与图表 (不重算 score)
-python -m data.pipeline.sources.factor_standard.cli backtest RNN_MULTIFREQ_AVG --horizon 10 --groups 20 --force
+python -m data.pipeline.sources.factor_standard.cli backtest RNN_MULTIFREQ_AVG --backtest-period 10 --backtest-groups 20 --force
 
 # 反查 matrix 更新影响哪些因子 (含下游 factor 传递)
 python -m data.pipeline.sources.factor_standard.cli affected-by-matrix gild_cn_eq_stock_quote_1d_close_price
@@ -85,7 +85,7 @@ python -m data.pipeline.sources.factor_standard.cli status ANALYST_FORECAST_BIAS
 | `score.parquet` | factor_values (date × symbol) | `FactorStandardPipeline.init_factor()` / `update_factor()` |
 | `meta.md` | lineage (factor_code / standard_path / dependencies / shape / coverage / 增量边界说明) | 同上 |
 
-`analysis_{h}d_{g}g/` 是由 `quant_core.factor.backtest.run_score_backtest()` 生成的可重复派生目录:
+`analysis_{rebalance_period}d_{n_groups}g/` 是由 `quant_core.factor.backtest.run_score_backtest()` 生成的可重复派生目录:
 `summary.parquet` / `summary_by_year.parquet` / `group_nav.parquet` / `long_nav.parquet` /
 `long_short_returns.parquet` / `start_offset_long_nav.parquet` / `ic_series.parquet` /
 `cumulative_ic.parquet` / `coverage.parquet` / `drawdown.parquet` /
@@ -97,7 +97,7 @@ python -m data.pipeline.sources.factor_standard.cli status ANALYST_FORECAST_BIAS
 
 ```bash
 python -m data.pipeline.sources.factor_standard.cli backtest MY_FACTOR \
-  --horizon 10 --groups 20 \
+  --backtest-period 10 --backtest-groups 20 \
   --backtest-standardize rank_pct \
   --backtest-winsorize-sigma 3 \
   --neutralize-industry --industry-scheme sw

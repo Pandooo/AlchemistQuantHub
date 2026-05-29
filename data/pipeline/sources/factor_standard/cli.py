@@ -28,13 +28,11 @@ def _setup_logging():
     )
 
 
-def _add_backtest_args(parser, *, include_skip: bool = True, legacy_names: bool = False) -> None:
+def _add_backtest_args(parser, *, include_skip: bool = True) -> None:
     if include_skip:
         parser.add_argument("--skip-backtest", action="store_true", help="只落 score cache, 不刷新回测与图表")
-    period_name = "--horizon" if legacy_names else "--backtest-period"
-    groups_name = "--groups" if legacy_names else "--backtest-groups"
-    parser.add_argument(period_name, type=int, default=10, help="score 回测调仓/收益评价周期")
-    parser.add_argument(groups_name, type=int, default=20, help="score 回测分组数")
+    parser.add_argument("--backtest-period", type=int, default=10, help="score 回测调仓/收益评价周期")
+    parser.add_argument("--backtest-groups", type=int, default=20, help="score 回测分组数")
     parser.add_argument("--entry-lag", type=int, default=1, help="建仓延迟, 单位为交易日")
     parser.add_argument("--direction", choices=["high", "low", "ascending", "descending"], default="high")
     parser.add_argument("--benchmark", default="偏股混合基金指数")
@@ -74,12 +72,8 @@ def _add_artifact_args(parser) -> None:
 def _make_backtest_spec(args):
     from data.pipeline.sources.factor_standard.pipeline import FactorBacktestSpec
 
-    period = getattr(args, "backtest_period", None)
-    if period is None:
-        period = getattr(args, "horizon", 10)
-    groups = getattr(args, "backtest_groups", None)
-    if groups is None:
-        groups = getattr(args, "groups", 20)
+    period = getattr(args, "backtest_period", 10)
+    groups = getattr(args, "backtest_groups", 20)
     force = getattr(args, "force_backtest", None)
     if force is None:
         force = getattr(args, "force", False)
@@ -266,7 +260,7 @@ def main():
         help="基于已落库 score 生成标准回测 parquet 与 PNG",
     )
     p_backtest.add_argument("factor_code")
-    _add_backtest_args(p_backtest, include_skip=False, legacy_names=True)
+    _add_backtest_args(p_backtest, include_skip=False)
 
     args = parser.parse_args()
 
@@ -344,8 +338,8 @@ def main():
     elif args.cmd in {"backtest", "analysis"}:
         result = pipeline.run_factor_backtest(
             args.factor_code,
-            horizon=args.horizon,
-            groups=args.groups,
+            rebalance_period=args.backtest_period,
+            groups=args.backtest_groups,
             render_charts=not args.no_png,
             backtest_spec=_make_backtest_spec(args),
             force=args.force,

@@ -208,9 +208,9 @@ def validation_attrs_from_round(round_dir: Path, *, allow_suspect: bool) -> dict
         return {
             "audit_status": "below_anchor_overridden",
             "validation_status": "accepted_with_residual",
-            "validation_scope": "r1 Phase A leakage PASS + align_full done; backtest_suspect retained",
+            "validation_scope": "r1 score/backtest leakage PASS + align_full done; backtest_suspect retained",
             "residual_explanation": (
-                "Phase A 结果强度超过 sanity 阈值; 已完成前视/乱序/行业 PIT/adj_factor/vwap 审计, "
+                "score/backtest 结果强度超过 sanity 阈值; 已完成前视/乱序/行业 PIT/adj_factor/vwap 审计, "
                 "但 ALIGN_REPORT 仍要求未来用修复后的数据环境重新训练确认。"
             ),
             "suspect_accepted": bool(allow_suspect),

@@ -8,6 +8,7 @@
 
 - `auto-data`
 - `auto-compute`
+- `auto-quant-core`
 - `auto-literature`
 - `auto-web`
 - `auto-scaffold`

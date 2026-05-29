@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""validate_artifacts.py — backtest Phase A 产物强制回检
+"""validate_artifacts.py — backtest score+analysis 产物强制回检
 
 参考 SPEC validate_spec.py 范式. 对照 SKILL.md §2.1 路径合约速查表 + §2.2 产物详细清单,
 强制校验 rounds/r{N}/factors/{FACTOR_CODE}/ 下必须存在的产物.
@@ -237,7 +237,7 @@ def check_round_dir(round_dir: Path, rebalance_period: int) -> tuple[list, list]
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="backtest Phase A 产物强制回检")
+    parser = argparse.ArgumentParser(description="backtest score+analysis 产物强制回检")
     parser.add_argument("round_dir", help="round 目录 (rounds/r{N})")
     parser.add_argument("--rebalance-period", type=int, required=True,
                         help="SPEC.7 声明的 rebalance_period")

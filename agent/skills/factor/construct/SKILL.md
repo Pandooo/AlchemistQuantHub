@@ -19,9 +19,9 @@ skip-allowed: true
 > **交互模式**: 全自动施工, 仅多次自动修复仍失败时才请用户决策.
 
 > **★ 边界界定** (重要):
-> - construct **不跑** 完整 `FactorRunner.run()` (那是 backtest Phase A 的硬任务)
+> - construct **不跑** 完整 `FactorRunner.run()` (那是 backtest score 计算阶段的硬任务)
 > - construct **只做**: 代码静态校验 + 数据 dry-load + 5-bar smoke (验证 calc 跑通)
-> - 因子值 / IC / 分组 / 8 字段产物**全部归 backtest Phase A** (`/auto-factor-replicate:backtest` 在 rounds/r{N}/factors/ 下产出)
+> - 因子值 / IC / 分组 / 8 字段产物**全部归 backtest score+analysis 阶段** (`/auto-factor-replicate:backtest` 在 rounds/r{N}/factors/ 下产出)
 > - raw→matrix 构建脚本**不是 construct 标准产物**. 它属于数据缺口补齐子流程, 最终事实源必须在 `data/pipeline/sources/<group>/<dataset>/`; research/exploration 只允许作为临时草稿或 wrapper, standard 前必须迁移.
 
 ---
@@ -328,7 +328,7 @@ class Factor(BaseFactor):
 
 > **⚠️ factor.py 只定义 Factor 类, 严禁写 main()**.
 >
-> 跑 FactorRunner 走 backtest Phase A. construct 只做静态校验 + 5-bar smoke.
+> 跑 FactorRunner 走 backtest score 计算阶段. construct 只做静态校验 + 5-bar smoke.
 
 #### Artifact 手工调度注释 (复杂因子可选)
 
@@ -384,7 +384,7 @@ save_round_metadata(round_dir, phases={"construct": "done"}, factor_codes=[...])
 
 ### §4.3 Checkpoint 协议 (CP0-2, 仅 smoke 级)
 
-> **★ 重大调整**: construct 不跑 FactorRunner.run() (那是 backtest Phase A). 只跑 3 个 smoke 级 CP — 验证代码合规 + 数据可加载 + calc 跑通 5 bar.
+> **★ 重大调整**: construct 不跑 FactorRunner.run() (那是 backtest score 计算阶段). 只跑 3 个 smoke 级 CP — 验证代码合规 + 数据可加载 + calc 跑通 5 bar.
 
 #### CP0: validate_factor 静态扫描
 
@@ -408,10 +408,10 @@ save_round_metadata(round_dir, phases={"construct": "done"}, factor_codes=[...])
 |------|------|
 | **执行** | 按 `topological_layers()` 对每个 Factor 类跑 `execute_factor(..., data_loader=loader)` 短区间; 本文件内部上游 score 只写临时目录, 为下游 lookback 可多预热少量 bar |
 | **PASS** | factor_values 非空 + 横截面 std ≠ 0 (避免常数因子) + null_rate < 100% |
-| **不验** | ★ 数值是否对 / IC 是否高 / 分组是否单调 — 这些归 **backtest Phase A**, construct 不验 |
+| **不验** | ★ 数值是否对 / IC 是否高 / 分组是否单调 — 这些归 **backtest score+analysis 阶段**, construct 不验 |
 | **FAIL** | calc 抛异常 → 经验辅助 (§4.4) + AskUser |
 
-> **设计**: 5-bar smoke 足以暴露 calc 实现 bug (column 错位 / index 不对齐 / dependency 取错), 同时避免拖慢 construct 阶段. 全区间因子值由 backtest Phase A 一次性算清.
+> **设计**: 5-bar smoke 足以暴露 calc 实现 bug (column 错位 / index 不对齐 / dependency 取错), 同时避免拖慢 construct 阶段. 全区间因子值由 backtest score 计算阶段一次性算清.
 
 ### §4.4 经验辅助 (CP 失败时触发)
 
@@ -461,7 +461,7 @@ construct 完成 (CP0-2 全 PASS + r{N} 创建) 后:
 
 > **完整流程**: spec → construct → backtest → align → standard.
 > **construct 边界**: 静态合规 (CP0) + 数据可达 (CP1) + calc 可跑通 (CP2) + r{N} 创建. **不构成因子有效性判断**.
-> 数值对账归 align(full); 完整回测 + 业务嗅探归 backtest Phase A.
+> 数值对账归 align(full); 完整回测 + 业务嗅探归 backtest score+analysis 阶段.
 
 ---
 

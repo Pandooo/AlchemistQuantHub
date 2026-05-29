@@ -44,7 +44,7 @@ P1 (LLM 不直接做计算) + P3 (cache 子目录式 + parquet) + P5 (research /
 | Skill | Phase | 入口组件 | 结束边界 | 不做 |
 |---|---|---|---|---|
 | **factor-construct** | Phase 2 | `execute_factor(MyFactor, start, end, data_loader)` | 跑通 → 写 `exploration/_checkpoints.json` + `rounds/rN/_metadata.json` (shape/coverage smoke) | 不算 IC, 不写 `.data/cache/`, 不进 standard |
-| **factor-backtest** | Phase 3 | **`FactorRunner.run_many(...)` + `backtest.run_score_backtest(...)`** | `rounds/r{N}/factors/<FACTOR_CODE>/` 全套产物 + 顶层 BACKTEST_REPORT.md; 有 `strategy.py` 时 Phase B 走 `RQAlphaPlusRunner` 落 `strategies/` | 不对比 SPEC |
+| **factor-backtest** | Phase 3 | **`FactorRunner.run_many(...)` + `backtest.run_score_backtest(...)`** | `rounds/r{N}/factors/<FACTOR_CODE>/` 全套产物 + 顶层 BACKTEST_REPORT.md; 有 `strategy.py` 时走 strategy sidecar, 由 `RQAlphaPlusRunner` 落 `strategies/` | 不对比 SPEC |
 | **factor-align** | 条件触发 | 读 backtest 产出的 cache (不调 FactorRunner) | ALIGN_REPORT.md (七层对比: 参数/实现/拟合/结果/引擎/经验) | 不算因子值, 不重跑 |
 | **factor-standard** | 入库 | FactorClassRegistry + StateIndex | `factor/standard/<cat>/<name>/v{N}/` 当前包 (`factor.py`) + StateIndex 聚合 | 不手写 cache 路径 |
 
@@ -57,7 +57,7 @@ factor-align      →  pd.read_parquet(cache/*.parquet)     ← 只读 cache, �
 factor-standard   →  FactorClassRegistry.discover() + StateIndex  ← 入库时调
 ```
 
-> **边界提示**: `FactorRunner` 只产 `score.parquet` 与 score 覆盖率；IC、分组、forward returns、标准净值属于 `quant_core.factor.backtest` / skill 分析层。仅当 round 下存在 `strategy.py` 时, Phase B 才调用 strategy 域的 `RQAlphaPlusRunner` 做配套策略复现。
+> **边界提示**: `FactorRunner` 只产 `score.parquet` 与 score 覆盖率；IC、分组、forward returns、标准净值属于 `quant_core.factor.backtest` / skill 分析层。仅当 round 下存在 `strategy.py` 时, 才调用 strategy 域的 `RQAlphaPlusRunner` 做配套策略复现。
 
 ---
 

@@ -1428,15 +1428,15 @@ class FactorStandardPipeline:
         factor_code: str,
         *,
         backtest_spec: FactorBacktestSpec | dict | None = None,
-        horizon: int | None = None,
+        rebalance_period: int | None = None,
         groups: int | None = None,
         render_charts: bool | None = None,
         force: bool | None = None,
     ) -> dict:
         """对已落库的 standard factor score 运行标准回测与图表落库."""
         spec = self._coerce_backtest_spec(backtest_spec)
-        if horizon is not None:
-            spec = replace(spec, rebalance_period=int(horizon))
+        if rebalance_period is not None:
+            spec = replace(spec, rebalance_period=int(rebalance_period))
         if groups is not None:
             spec = replace(spec, n_groups=int(groups))
         if render_charts is not None:
@@ -1660,7 +1660,7 @@ class FactorStandardPipeline:
         summary_row = output.summary.iloc[0].to_dict() if not output.summary.empty else {}
         payload = {
             "factor_code": str(factor_code).upper(),
-            "horizon": int(output.params.main_horizon()),
+            "rebalance_period": int(output.params.main_rebalance_period()),
             "groups": int(output.params.n_groups),
             "cache_dir": self._rel_path(cache_dir),
             "output_dir": self._rel_path(out_dir),

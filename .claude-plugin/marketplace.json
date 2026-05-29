@@ -31,8 +31,8 @@
     {
       "name": "auto-data",
       "source": "./agent/plugins/common/auto-data",
-      "description": "数据模块编排插件 — 7 源 skill (gild/ricequant/ifind/wind/mysteel/gogoal/mkt) + 3 数据 skill (matrix-build/align/dq). matrix-build 是 matrix 层唯一总入口 (含转换/检索/提取/反查/形态视图/增量更新). 走 raw → matrix → align/dq 数据飞轮",
-      "version": "1.6.0",
+      "description": "数据模块编排插件 — 7 源 skill (gild/ricequant/ifind/wind/mysteel/gogoal/mkt) + 4 数据 skill (matrix-build/factor-standard/align/dq). matrix-build 是 matrix 层唯一总入口; factor-standard 调度标准因子 score cache / 回测 / 状态维护. 走 raw → matrix → cache → align/dq 数据飞轮",
+      "version": "1.7.0",
       "tier": "common",
       "research_domain": null,
       "workflow_kind": "platform_ops",
@@ -55,6 +55,21 @@
         "domain": "literature",
         "menu": "文献池",
         "route_id": "literature.plugin.auto-literature",
+        "status": "registered"
+      }
+    },
+    {
+      "name": "auto-quant-core",
+      "source": "./agent/plugins/common/auto-quant-core",
+      "description": "quant_core 自迭代插件 — 3 skill (improve/align/archive) 三步飞轮闭环. improve 改 quant_core 子模块代码 (排除 ops markdown), align 跑全单测 + standard 契约 + cache 复算 + Public Interfaces 不变性, archive bump version + 沉淀经验. P11 + P8 双约束.",
+      "version": "1.0.0",
+      "tier": "common",
+      "research_domain": null,
+      "workflow_kind": "platform_ops",
+      "web_monitor": {
+        "domain": "ops",
+        "menu": "quant_core",
+        "route_id": "ops.plugin.auto-quant-core",
         "status": "registered"
       }
     },
@@ -91,8 +106,8 @@
     {
       "name": "auto-factor-physics",
       "source": "./agent/plugins/private/auto-factor-physics",
-      "description": "物理因子研究私域插件 — 5 专属 skill (arxiv-fetch/physics-extract/physics-construct/physics-improve/physics-align) + 3 共享 skill (backtest/standard/experience). 从物理学视角 (布朗运动/热力学/波动方程/多重分形/排列熵) 构建因子, 最终只落标准 factor 产物.",
-      "version": "1.0.0",
+      "description": "物理因子研究私域插件 — 5 专属 skill (arxiv-fetch/physics-extract/physics-construct/physics-improve/physics-align) + 3 共享 skill (backtest/standard/experience). 从物理学视角构建因子, 并对齐 SPEC.7 + 两段式标准 backtest, 最终只落标准 factor 产物.",
+      "version": "1.1.0",
       "tier": "private",
       "research_domain": "factor",
       "workflow_kind": "physics_research",

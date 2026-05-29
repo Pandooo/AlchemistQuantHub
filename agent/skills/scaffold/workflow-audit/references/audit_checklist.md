@@ -36,6 +36,18 @@
 | inline zscore / rank normalize | `quant_core.scorer.transform()` (若存在) 或应建议新增 |
 | `os.makedirs(rounds/r{N})` 手动创建 | `quant_core.utils.round_manager` |
 
+### 因子工作流硬检查 (auto-factor-* 必跑)
+
+| 检查 | PASS 条件 | FAIL 条件 |
+|---|---|---|
+| score 计算入口 | backtest skill 通过 `FactorRunner.run_many(...)` 生成 `score.parquet` / `score_params.json` | skill / Web / pipeline 自写因子值循环或绕过 `FactorRunner` |
+| score 后分析入口 | IC / 分组 / NAV / drawdown / charts 统一由 `run_score_backtest(...)` 或其标准产物提供 | 自写 forward return、IC、分组净值或 Web 请求线程实时计算 |
+| 参数命名 | 公开执行面使用 `rebalance_period` | 公开执行面仍暴露旧 `horizons` / `available_horizons` / `--horizon` |
+| 阶段命名 | 当前文档使用 `score 计算` / `标准回测产物` | 当前工作流文档仍用 `Phase A` 指代新版 backtest 产物 |
+| Web 边界 | Web 只派发 `factor_standard` runner 或读取 `.data/cache/factor/.../analysis_*` 标准产物 | Web chart sandbox / router 自行生成因子值、IC、NAV 或旧格式兼容成为主路径 |
+
+命中任一 FAIL 时, D1 直接判 FAIL, 并要求先跑 `/auto-scaffold:audit --check factor_core --strict` 定位公开执行面残留。
+
 ---
 
 ## D2 — 遗漏的 quant_core 集成
@@ -78,7 +90,7 @@
 | `scorer.linear_scorer` | LinearScorer | 因子组合打分 |
 | `scorer.grouping_scorer` | grouping_test() | backtest/evaluate |
 | `search.runner` | SearchRunner | 参数搜索 |
-| `strategy.rqalpha_runner` | RQAlphaPlusRunner | backtest Phase B |
+| `strategy.rqalpha_runner` | RQAlphaPlusRunner | strategy sidecar backtest |
 | `experience.retriever` | ExperienceRetriever | spec/construct/align |
 | `experience.store` | ExperienceStore | experience skill |
 | `experience.citation` | CitationLogger | spec/construct |

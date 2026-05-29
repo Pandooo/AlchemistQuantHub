@@ -214,6 +214,34 @@ def _coverage_series(output) -> pd.Series:
     return series
 
 
+def _group_monotonicity(group_summary: pd.DataFrame) -> dict[str, Any]:
+    """Spearman monotonicity of group rank vs annualized return."""
+    payload: dict[str, Any] = {
+        "monotonicity": None,
+        "monotonicity_abs": None,
+        "monotonicity_method": "spearman(group_order, annualized_return)",
+        "monotonicity_source": "group_summary.parquet",
+        "monotonicity_n_groups": 0,
+    }
+    if group_summary.empty or "annualized_return" not in group_summary:
+        return payload
+
+    returns = pd.to_numeric(group_summary["annualized_return"], errors="coerce").reset_index(drop=True)
+    valid = returns.notna()
+    if int(valid.sum()) < 2:
+        return payload
+
+    group_order = pd.Series(np.arange(1, len(returns) + 1, dtype=float))
+    rho = group_order[valid].corr(returns[valid], method="spearman")
+    if rho == rho:
+        payload["monotonicity"] = _safe_json_value(float(rho))
+        payload["monotonicity_abs"] = _safe_json_value(abs(float(rho)))
+    payload["monotonicity_n_groups"] = int(valid.sum())
+    payload["monotonicity_first_group_return"] = _safe_json_value(returns[valid].iloc[0])
+    payload["monotonicity_last_group_return"] = _safe_json_value(returns[valid].iloc[-1])
+    return payload
+
+
 def _quick_check(code: str, cls: type | None, output, score: pd.DataFrame) -> dict[str, Any]:
     md = _metadata_for(code, cls)
     summary_row = output.summary.iloc[0].to_dict() if not output.summary.empty else {}
@@ -264,6 +292,7 @@ def _quick_check(code: str, cls: type | None, output, score: pd.DataFrame) -> di
                 "dates": [str(x) for x in coverage.index],
                 "values": [_safe_json_value(x) for x in coverage.tolist()],
             },
+            **_group_monotonicity(output.group_summary),
             "latest_distribution": {
                 "top": [[str(s), float(v)] for s, v in latest.nlargest(10).items()],
                 "bottom": [[str(s), float(v)] for s, v in latest.nsmallest(10).items()],

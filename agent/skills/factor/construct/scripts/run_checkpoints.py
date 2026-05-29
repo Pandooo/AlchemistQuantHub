@@ -2,14 +2,14 @@
 """run_checkpoints.py — construct 阶段 CP0-2 smoke 校验
 
 ★ 新边界 (sync /auto-factor-replicate:construct §4.4):
-  construct 阶段**不跑**全区间 FactorRunner (那是 backtest Phase A 的硬任务).
+  construct 阶段**不跑**全区间 FactorRunner (那是 backtest score 计算阶段的硬任务).
   这里只跑 3 个 smoke 级 CP — 验证代码合规 + 数据可加载 + calc 跑通 5 bar.
 
   CP0 validate_factor: AST 静态扫描 (8 字段 / calc 签名 / DISALLOWED imports / .shift 负数 / bfill / merge)
   CP1 数据 dry-load:  对每个 dependency, MatrixAdapter.get_matrix 取 5 bar 验 shape > 0 + universe 覆盖
   CP2 5-bar smoke:    execute_factor 短区间跑通, factor_values 非空 + 横截面 std≠0
 
-  ★ 不验: 数值是否对 / IC 是否高 / 分组是否单调 — 归 backtest Phase A.
+  ★ 不验: 数值是否对 / IC 是否高 / 分组是否单调 — 归 backtest score+analysis 阶段.
 
 用法:
     .venv/bin/python3 agent/skills/factor/construct/scripts/run_checkpoints.py \\
@@ -417,7 +417,7 @@ def main() -> None:
             line += f" {mark:<7}"
         print(f"  {line}")
     print(f"\n总判定: {total_pass} PASS, {total_fail} FAIL, {total_warn} WARN (跨 {len(factor_classes)} 类)")
-    print(f"\n★ 注: 因子值 / IC / 分组 / 8 字段产物归 /auto-factor-replicate:backtest Phase A.")
+    print(f"\n★ 注: 因子值 / IC / 分组 / 8 字段产物归 /auto-factor-replicate:backtest score+analysis 阶段.")
 
     # 落 _checkpoints.json
     out_path = factor_dir / "exploration" / "_checkpoints.json"

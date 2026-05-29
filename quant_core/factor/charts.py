@@ -58,7 +58,7 @@ def render_score_backtest_charts(
 
     params = _read_json(root / "params.json")
     title_prefix = _title_prefix(root, params)
-    horizon = _int_or_none(params.get("rebalance_period"))
+    rebalance_period = _int_or_none(params.get("rebalance_period"))
     n_groups = _int_or_none(params.get("n_groups"))
 
     long_nav = _read_frame(root / "long_nav.parquet")
@@ -69,7 +69,7 @@ def render_score_backtest_charts(
             long_nav,
             drawdown,
             path,
-            title=_nav_title(title_prefix, horizon, n_groups),
+            title=_nav_title(title_prefix, rebalance_period, n_groups),
         )
         out["long_excess_drawdown"] = path
         _copy_chart(path, out_dir / "long_nav.png", out, "long_nav")
@@ -133,7 +133,7 @@ def render_score_backtest_charts(
             cumulative_ic,
             path,
             title=f"{title_prefix} IC and Cumulative IC",
-            horizon=horizon,
+            rebalance_period=rebalance_period,
         )
         out["ic_cum_ic"] = path
         _copy_chart(path, out_dir / "cumulative_ic.png", out, "cumulative_ic")
@@ -258,10 +258,10 @@ def _title_prefix(root: Path, params: dict[str, Any]) -> str:
     return text.upper() if text and text.lower() == text else text
 
 
-def _nav_title(title_prefix: str, horizon: int | None, n_groups: int | None) -> str:
+def _nav_title(title_prefix: str, rebalance_period: int | None, n_groups: int | None) -> str:
     suffix: list[str] = []
-    if horizon:
-        suffix.append(f"{horizon}d")
+    if rebalance_period:
+        suffix.append(f"{rebalance_period}d")
     if n_groups:
         suffix.append(f"{n_groups} groups")
     tail = f" ({', '.join(suffix)})" if suffix else ""
@@ -451,10 +451,10 @@ def _plot_ic_cumulative_ic(
     path: Path,
     *,
     title: str,
-    horizon: int | None,
+    rebalance_period: int | None,
 ) -> None:
     ic = ic.dropna(how="all").astype(float)
-    primary_col = _first_existing(ic, (f"ic_{horizon}d",)) if horizon else None
+    primary_col = _first_existing(ic, (f"ic_{rebalance_period}d",)) if rebalance_period else None
     primary_col = primary_col or str(ic.columns[0])
     primary = ic[primary_col].dropna()
     if cumulative_ic is not None and not cumulative_ic.dropna(how="all").empty:
@@ -470,7 +470,7 @@ def _plot_ic_cumulative_ic(
         if col == primary_col:
             continue
         ax_ic.plot(s.index, s.values, color="#b8b8b8", linewidth=0.85, alpha=0.7, label=_label(col))
-    label = f"IC({horizon}d)" if horizon else _label(primary_col)
+    label = f"IC({rebalance_period}d)" if rebalance_period else _label(primary_col)
     ax_ic.plot(primary.index, primary.values, color=BLUE, linewidth=1.05, label=label)
     ax_ic.axhline(0.0, color="#9a9a9a", linewidth=0.8)
     ax_ic.set_title(title, pad=10)

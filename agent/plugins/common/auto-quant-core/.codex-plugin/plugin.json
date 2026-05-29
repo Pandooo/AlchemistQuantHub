@@ -1,0 +1,58 @@
+{
+  "name": "auto-quant-core",
+  "version": "1.0.0",
+  "description": "quant_core 自迭代插件 — 3 skill (improve/align/archive) 三步飞轮闭环. improve 改 quant_core 子模块代码 (排除 ops markdown), align 跑全单测 + standard 契约 + cache 复算 + Public Interfaces 不变性, archive bump version + 沉淀经验. P11 + P8 双约束.",
+  "author": {
+    "name": "panyue"
+  },
+  "license": "UNLICENSED",
+  "keywords": [
+    "aqh",
+    "quant",
+    "agent",
+    "common",
+    "platform",
+    "auto-quant-core"
+  ],
+  "interface": {
+    "displayName": "AQH Auto Quant Core",
+    "shortDescription": "quant_core 自迭代插件 — 3 skill (improve/align/archive) 三步飞轮闭环. improve 改 quant_core 子模块代码 (排除 ops markdown), align 跑全单测 + st",
+    "longDescription": "quant_core 自迭代插件 — 3 skill (improve/align/archive) 三步飞轮闭环. improve 改 quant_core 子模块代码 (排除 ops markdown), align 跑全单测 + standard 契约 + cache 复算 + Public Interfaces 不变性, archive bump version + 沉淀经验. P11 + P8 双约束.\n\nCodex 使用本 manifest 发现 AQH 插件; Claude 继续使用同目录 marketplace.json 与 commands/ 入口。",
+    "developerName": "panyue",
+    "category": "Productivity",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "改进 quant_core 子模块并跑对齐检查",
+      "审计 quant_core 改动后的公共接口"
+    ],
+    "brandColor": "#0F766E"
+  },
+  "skills": "./codex-skills/",
+  "tier": "common",
+  "research_domain": null,
+  "workflow_kind": "platform_ops",
+  "input_contracts": [
+    "quant_core.source",
+    "factor.standard",
+    "strategy.standard",
+    "data.cache"
+  ],
+  "output_contracts": [
+    "quant_core.source",
+    "quant_core.version",
+    "core.align_report",
+    "experience.core"
+  ],
+  "required_skills": [],
+  "research_catalog": null,
+  "web_monitor": {
+    "domain": "ops",
+    "menu": "quant_core",
+    "route_id": "ops.plugin.auto-quant-core",
+    "status": "registered"
+  }
+}

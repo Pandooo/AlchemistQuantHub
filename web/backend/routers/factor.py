@@ -851,8 +851,8 @@ def _score_cache_dir_for_report(cache_dir: Path, factor_code: str) -> Path:
     )
 
 
-def _analysis_dir_for_report(cache_dir: Path, horizon: int, groups: int) -> Path:
-    return cache_dir / f"analysis_{int(horizon)}d_{int(groups)}g"
+def _analysis_dir_for_report(cache_dir: Path, rebalance_period: int, groups: int) -> Path:
+    return cache_dir / f"analysis_{int(rebalance_period)}d_{int(groups)}g"
 
 
 def _read_json_file(path: Path, default):
@@ -879,27 +879,27 @@ def _backtest_report_missing_detail(factor_code: str, out_dir: Path) -> str:
         f"{factor_code} 缺少标准回测产物: {out_dir.relative_to(PROJECT_ROOT)}。"
         "Web 不在请求线程内实时计算因子/回测；请点击因子详情页 Run，"
         "或运行 `python -m data.pipeline.sources.factor_standard.cli backtest "
-        f"{factor_code} --horizon <N> --groups <G>` 生成。"
+        f"{factor_code} --backtest-period <N> --backtest-groups <G>` 生成。"
     )
 
 
 @router.get("/detail/{factor_code}/backtest-report")
 async def factor_backtest_report(
     factor_code: str,
-    horizon: int = 10,
+    rebalance_period: int = 10,
     groups: int = 20,
     start: str | None = None,
     end: str | None = None,
 ):
     """Return standard factor report data from factor_standard artifacts only."""
-    if horizon not in {5, 10, 20, 60}:
-        raise HTTPException(status_code=400, detail="horizon 仅支持 5/10/20/60")
+    if rebalance_period not in {5, 10, 20, 60}:
+        raise HTTPException(status_code=400, detail="rebalance_period 仅支持 5/10/20/60")
     if groups not in {10, 20}:
         raise HTTPException(status_code=400, detail="groups 仅支持 10/20")
 
     root_cache_dir, meta = _standard_cache_dir_for(factor_code)
     cache_dir = _score_cache_dir_for_report(root_cache_dir, factor_code)
-    out_dir = _analysis_dir_for_report(cache_dir, horizon, groups)
+    out_dir = _analysis_dir_for_report(cache_dir, rebalance_period, groups)
     if not out_dir.exists():
         raise HTTPException(
             status_code=404,
@@ -965,11 +965,11 @@ async def factor_backtest_report(
 
     ic_series = []
     if ic_df is not None and not ic_df.empty:
-        ic_col = f"ic_{int(horizon)}d" if f"ic_{int(horizon)}d" in ic_df.columns else ic_df.columns[0]
-        ic_series = _series_from_frame(ic_df, [ic_col], {ic_col: f"IC({horizon}d)"})
+        ic_col = f"ic_{int(rebalance_period)}d" if f"ic_{int(rebalance_period)}d" in ic_df.columns else ic_df.columns[0]
+        ic_series = _series_from_frame(ic_df, [ic_col], {ic_col: f"IC({rebalance_period}d)"})
         cum_col = (
-            f"cum_ic_{int(horizon)}d"
-            if cumulative_ic is not None and f"cum_ic_{int(horizon)}d" in cumulative_ic.columns
+            f"cum_ic_{int(rebalance_period)}d"
+            if cumulative_ic is not None and f"cum_ic_{int(rebalance_period)}d" in cumulative_ic.columns
             else (cumulative_ic.columns[0] if cumulative_ic is not None and len(cumulative_ic.columns) else None)
         )
         cum = _series_from_frame(cumulative_ic, [cum_col], {cum_col: "累计IC"}) if cum_col is not None else []
@@ -1003,7 +1003,7 @@ async def factor_backtest_report(
         m = re.match(r"analysis_(\d+)d_(\d+)g$", path.name)
         if m:
             available_pairs.append((int(m.group(1)), int(m.group(2))))
-    available_horizons = sorted({h for h, _ in available_pairs}) or [horizon]
+    available_rebalance_periods = sorted({p for p, _ in available_pairs}) or [rebalance_period]
     available_groups = sorted({g for _, g in available_pairs}, reverse=True) or [groups]
     warnings = list(warnings or [])
     warnings.append("Web 仅读取 factor_standard 标准产物；因子值计算与 score 回测由 quant_core.factor pipeline 调度完成。")
@@ -1013,9 +1013,9 @@ async def factor_backtest_report(
         "factor_name": meta.get("factor_name") or meta.get("name") or factor_code,
         "round": "standard_cache",
         "result_path": str(out_dir.relative_to(PROJECT_ROOT)),
-        "horizon": horizon,
+        "rebalance_period": rebalance_period,
         "groups": groups,
-        "available_horizons": available_horizons,
+        "available_rebalance_periods": available_rebalance_periods,
         "available_groups": available_groups,
         "date_range": {"start": date_min, "end": date_max},
         "warnings": warnings,

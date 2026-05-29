@@ -26,4 +26,4 @@
 
 ## 下一步
 
-- [ ] `/auto-factor-replicate:backtest {{FACTOR_NAME}}` — Phase A 因子值计算
+- [ ] `/auto-factor-replicate:backtest {{FACTOR_NAME}}` — score 计算 + 标准回测产物

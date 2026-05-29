@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Sequence
 
 import pandas as pd
 
@@ -70,26 +69,26 @@ def audit_factor_timing(
     if factor_values.notna().sum(axis=1).eq(0).any():
         findings.append(LeakageFinding("empty_cross_section", "WARN", "some factor dates have no valid scores"))
 
-    for horizon, returns in forward_returns.items():
+    for period, returns in forward_returns.items():
         returns = returns.copy()
         returns.index = pd.to_datetime(returns.index)
         if not returns.index.is_monotonic_increasing:
-            findings.append(LeakageFinding(f"forward_returns_{horizon}d_order", "ERROR", "forward returns index is not sorted"))
+            findings.append(LeakageFinding(f"forward_returns_{period}d_order", "ERROR", "forward returns index is not sorted"))
         if returns.index.has_duplicates:
-            findings.append(LeakageFinding(f"forward_returns_{horizon}d_duplicates", "ERROR", "forward returns index has duplicates"))
+            findings.append(LeakageFinding(f"forward_returns_{period}d_duplicates", "ERROR", "forward returns index has duplicates"))
         missing = factor_values.index.difference(returns.index)
         if len(missing):
             findings.append(
                 LeakageFinding(
-                    f"forward_returns_{horizon}d_index",
+                    f"forward_returns_{period}d_index",
                     "WARN",
-                    f"{len(missing)} factor dates are absent from forward_returns_{horizon}d index; scorer may backfill.",
+                    f"{len(missing)} factor dates are absent from forward_returns_{period}d index; scorer may backfill.",
                 )
             )
         if returns.index.max() < factor_values.index.max():
             findings.append(
                 LeakageFinding(
-                    f"forward_returns_{horizon}d_tail",
+                    f"forward_returns_{period}d_tail",
                     "ERROR",
                     "forward returns end before the last factor date; tail IC/group metrics can be invalid.",
                 )
@@ -98,7 +97,7 @@ def audit_factor_timing(
         if len(overlap_cols) < max(3, int(0.5 * factor_values.shape[1])):
             findings.append(
                 LeakageFinding(
-                    f"forward_returns_{horizon}d_symbols",
+                    f"forward_returns_{period}d_symbols",
                     "WARN",
                     "low overlap between factor symbols and forward-return symbols.",
                 )
@@ -112,7 +111,7 @@ def audit_factor_timing(
     metadata = {
         "entry_lag": int(entry_lag),
         "factor_shape": [int(factor_values.shape[0]), int(factor_values.shape[1])],
-        "horizons": sorted(int(h) for h in forward_returns),
+        "rebalance_periods": sorted(int(period) for period in forward_returns),
     }
     return LeakageAuditReport(status=status, factor_dir=factor_dir, findings=findings, metadata=metadata)
 
@@ -120,13 +119,11 @@ def audit_factor_timing(
 def audit_factor_artifacts(
     factor_dir: str | Path,
     *,
-    horizons: Sequence[int],
+    rebalance_period: int,
     entry_lag: int,
 ) -> LeakageAuditReport:
     path = Path(factor_dir)
     factor_values = _load_parquet(path / "score.parquet")
-    forward_returns = {
-        int(h): _load_parquet(path / f"forward_returns_{int(h)}d.parquet")
-        for h in horizons
-    }
+    period = int(rebalance_period)
+    forward_returns = {period: _load_parquet(path / f"forward_returns_{period}d.parquet")}
     return audit_factor_timing(factor_values, forward_returns, entry_lag=entry_lag, factor_dir=str(path))

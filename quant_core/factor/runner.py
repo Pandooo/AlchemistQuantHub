@@ -167,7 +167,7 @@ class FactorRunner(Runner):
                 f"FactorRunner.run 已废弃 ReplayCache, 不再接受参数: {names}. "
                 "标准因子值缓存请走 data/pipeline/sources/factor_standard 官方 cache。"
             )
-        analysis_args = {"horizons", "n_groups", "entry_lag"} & set(extra)
+        analysis_args = {"rebalance_period", "n_groups", "entry_lag"} & set(extra)
         if analysis_args:
             names = ", ".join(sorted(analysis_args))
             raise TypeError(

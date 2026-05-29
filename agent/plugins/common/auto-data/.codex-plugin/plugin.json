@@ -1,7 +1,7 @@
 {
   "name": "auto-data",
-  "version": "1.6.0",
-  "description": "数据模块编排插件 — 7 源 skill (gild/ricequant/ifind/wind/mysteel/gogoal/mkt) + 3 数据 skill (matrix-build/align/dq). matrix-build 是 matrix 层唯一总入口 (含转换/检索/提取/反查/形态视图/增量更新). 走 raw → matrix → align/dq 数据飞轮",
+  "version": "1.7.0",
+  "description": "数据模块编排插件 — 7 源 skill (gild/ricequant/ifind/wind/mysteel/gogoal/mkt) + 4 数据 skill (matrix-build/factor-standard/align/dq). matrix-build 是 matrix 层唯一总入口; factor-standard 调度标准因子 score cache / 回测 / 状态维护. 走 raw → matrix → cache → align/dq 数据飞轮",
   "author": {
     "name": "panyue"
   },
@@ -16,8 +16,8 @@
   ],
   "interface": {
     "displayName": "AQH Auto Data",
-    "shortDescription": "数据模块编排插件 — 7 源 skill (gild/ricequant/ifind/wind/mysteel/gogoal/mkt) + 3 数据 skill (matrix-build/align/dq). matrix-build 是",
-    "longDescription": "数据模块编排插件 — 7 源 skill (gild/ricequant/ifind/wind/mysteel/gogoal/mkt) + 3 数据 skill (matrix-build/align/dq). matrix-build 是 matrix 层唯一总入口 (含转换/检索/提取/反查/形态视图/增量更新). 走 raw → matrix → align/dq 数据飞轮\n\nCodex 使用本 manifest 发现 AQH 插件; Claude 继续使用同目录 marketplace.json 与 commands/ 入口。",
+    "shortDescription": "数据模块编排插件 — 7 源 skill (gild/ricequant/ifind/wind/mysteel/gogoal/mkt) + 4 数据 skill (matrix-build/factor-standard/align/dq)",
+    "longDescription": "数据模块编排插件 — 7 源 skill (gild/ricequant/ifind/wind/mysteel/gogoal/mkt) + 4 数据 skill (matrix-build/factor-standard/align/dq). matrix-build 是 matrix 层唯一总入口; factor-standard 调度标准因子 score cache / 回测 / 状态维护. 走 raw → matrix → cache → align/dq 数据飞轮\n\nCodex 使用本 manifest 发现 AQH 插件; Claude 继续使用同目录 marketplace.json 与 commands/ 入口。",
     "developerName": "panyue",
     "category": "Productivity",
     "capabilities": [

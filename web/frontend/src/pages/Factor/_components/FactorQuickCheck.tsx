@@ -28,9 +28,9 @@ interface BacktestReport {
   factor_name: string;
   round: string;
   result_path: string;
-  horizon: number;
+  rebalance_period: number;
   groups: number;
-  available_horizons: number[];
+  available_rebalance_periods: number[];
   available_groups: number[];
   date_range: { start: string | null; end: string | null };
   warnings: string[];
@@ -51,7 +51,7 @@ interface BacktestReport {
   };
 }
 
-const HORIZON_OPTIONS = [5, 10, 20, 60].map((v) => ({ value: v, label: `${v}d` }));
+const REBALANCE_PERIOD_OPTIONS = [5, 10, 20, 60].map((v) => ({ value: v, label: `${v}d` }));
 const GROUP_OPTIONS = [20, 10].map((v) => ({ value: v, label: `${v}组` }));
 
 const VIZ_LONG = `
@@ -157,11 +157,11 @@ const ChartBox: React.FC<{
 );
 
 const FactorQuickCheck: React.FC<Props> = ({ factor }) => {
-  const [draftHorizon, setDraftHorizon] = useState(10);
+  const [draftRebalancePeriod, setDraftRebalancePeriod] = useState(10);
   const [draftGroups, setDraftGroups] = useState(20);
   const [draftRange, setDraftRange] = useState<[string, string]>(['', '']);
   const [applied, setApplied] = useState({
-    horizon: 10,
+    rebalancePeriod: 10,
     groups: 20,
     start: '',
     end: '',
@@ -170,7 +170,7 @@ const FactorQuickCheck: React.FC<Props> = ({ factor }) => {
 
   const query = useMemo(() => {
     const p = new URLSearchParams();
-    p.set('horizon', String(applied.horizon));
+    p.set('rebalance_period', String(applied.rebalancePeriod));
     p.set('groups', String(applied.groups));
     if (applied.start) p.set('start', applied.start);
     if (applied.end) p.set('end', applied.end);
@@ -185,7 +185,7 @@ const FactorQuickCheck: React.FC<Props> = ({ factor }) => {
 
   const applyFilters = () => {
     setApplied({
-      horizon: draftHorizon,
+      rebalancePeriod: draftRebalancePeriod,
       groups: draftGroups,
       start: draftRange[0],
       end: draftRange[1],
@@ -240,10 +240,10 @@ const FactorQuickCheck: React.FC<Props> = ({ factor }) => {
         <Space size={8} wrap>
           <Select
             size="small"
-            value={draftHorizon}
-            options={HORIZON_OPTIONS}
+            value={draftRebalancePeriod}
+            options={REBALANCE_PERIOD_OPTIONS}
             style={{ width: 92 }}
-            onChange={setDraftHorizon}
+            onChange={setDraftRebalancePeriod}
           />
           <Select
             size="small"
@@ -313,7 +313,7 @@ const FactorQuickCheck: React.FC<Props> = ({ factor }) => {
 
         <div style={{ marginBottom: 16 }}>
           <ChartBox
-            title={`IC 主线 (${report.horizon}d)`}
+            title={`IC 主线 (${report.rebalance_period}d)`}
             height={320}
             vizCode={VIZ_IC}
             result={chartResult({ series: icSeries })}

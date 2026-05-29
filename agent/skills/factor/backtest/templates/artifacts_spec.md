@@ -155,7 +155,12 @@ sharpe, calmar, coverage, suspect, preprocess_duplicate_check
     "ic": 0.0,
     "icir": 0.0
   },
-  "statistics": {...},
+  "statistics": {
+    "monotonicity": 0.0,
+    "monotonicity_abs": 0.0,
+    "monotonicity_method": "spearman(group_order, annualized_return)",
+    ...
+  },
   "ic": {...},
   "returns": {...},
   "performance": {...},

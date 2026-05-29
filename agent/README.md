@@ -13,6 +13,7 @@ agent/
 │   ├── common/
 │   │   ├── auto-data/               数据 forward/align/backward
 │   │   ├── auto-compute/            云 GPU 计算
+│   │   ├── auto-quant-core/         quant_core 自迭代
 │   │   ├── auto-literature/         文献筛选 / 粗读
 │   │   ├── auto-web/                Web 图表 / 框架管理
 │   │   └── auto-scaffold/           全局脚手架 + 治理
@@ -26,6 +27,7 @@ agent/
 │   ├── compute/
 │   ├── web/
 │   ├── scaffold/                    plugin-build / audit / contract-audit / workflow-audit / evolve
+│   ├── core/                        quant_core improve / align / archive
 │   └── literature/                  文献筛选 / 粗读 + 三池 PoolManager (literature domain)
 ├── subagents/                       Claude/Codex 共用 subagent profile
 └── gateway/                         调度网关
@@ -42,6 +44,7 @@ agent/
 | 因子 standard | factor-standardize | factor-standard-audit | factor-pool-update |
 | 策略 research | strategy / construct / backtest | align (7 层) | experience |
 | 策略 standard | strategy-standardize | strategy-standard-audit | strategy-pool-update |
+| quant_core | auto-quant-core: improve | align | archive |
 | 全局脚手架 | plugin-build | audit / plugin-contract-audit / workflow-audit | evolve |
 
 总 skill 数 ≈ 29+ (含 literature 2 + data 10 + factor 7 + strategy 6 + model 7 + web 2 + compute 1 + scaffold 5)
@@ -55,7 +58,7 @@ agent/skills/<domain>/<skill-name>/
 └── templates/              (可选) 文档模板
 ```
 
-`<domain>` ∈ data / factor / strategy / model / compute / web / scaffold / literature
+`<domain>` ∈ data / factor / strategy / model / compute / web / scaffold / core / literature
 
 ## plugin 路径约定
 

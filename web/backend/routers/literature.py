@@ -325,7 +325,7 @@ def _build_prompt(meta: dict, *, classification: str, slug: str, rationale: str)
             1. **粗读 PDF** → 摘出核心因子定义 / 参数 / 数据频率 / 测试样本
             2. 走 `/auto-factor-replicate:spec` 写 SPEC.md (歧义点必须 AskUserQuestion, 不自行假设)
             3. `/auto-factor-replicate:construct` 生成 factor.py (静态校验 + 5-bar smoke)
-            4. `/auto-factor-replicate:backtest` 跑 Phase A 因子值 → `rounds/r1/factors/`
+            4. `/auto-factor-replicate:backtest` 跑 score 计算 + 标准回测 → `rounds/r1/factors/`
             5. `/auto-factor-replicate:align` 对照报告锚点 (IC / 分层 / 多空) 做差距审查
             6. 全部 hard gate 通过后 `/auto-factor-replicate:standard` 入库
 

@@ -656,7 +656,7 @@ B) 跳过
 | Python API | `quant_core.state_index.scanner.scan_factors()` | 扫描 factor.py 类属性写入 StateIndex (§6 / §8.2) | standardize 内部 / CLI rebuild |
 | 脚本 (本 skill) | [[agent/skills/factor/standard/scripts/classify_by_barra.py\|classify_by_barra.py]] | Barra 风格分类 (§3.0) | standardize 内部 |
 | Python API | `quant_core.runtime.checkpoint_registry` | 模型类因子权重清单 (§2.4 / §2.2) | CLI (回迁前) |
-| skill (上游) | [[agent/skills/factor/backtest/SKILL.md\|backtest]] | research_replication 路径 Phase A 产物 (§2.2) | — |
+| skill (上游) | [[agent/skills/factor/backtest/SKILL.md\|backtest]] | research_replication 路径 score/backtest 标准产物 (§2.2) | — |
 | skill (上游) | [[agent/skills/factor/align/SKILL.md\|align]] | research_replication 路径 align(full) 通过 (§2.2) | — |
 | skill (上游) | [[agent/skills/data/matrix-build/SKILL.md\|matrix-build]] | matrix_derived 路径 matrix 就绪 (§2.3 / §2.4) | — |
 | skill (下游) | [[agent/skills/factor/experience/SKILL.md\|experience]] | 旁路由经验沉淀 (§11) | — |

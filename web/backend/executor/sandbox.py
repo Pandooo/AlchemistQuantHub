@@ -4,7 +4,7 @@ Pre-injected:
   pd, np, datetime, filters, extra, result
   read_matrix(name) → DataFrame
   read_cache(path)  → DataFrame / dict / str
-  run_factor(code, start, end, ...) → dict (reads factor_standard artifacts; no Web-side calculation)
+  run_factor(code, start, end, rebalance_period, ...) → dict (reads factor_standard artifacts; no Web-side calculation)
   get_factor_catalog() → list[dict]
 """
 from __future__ import annotations
@@ -86,12 +86,11 @@ def _make_run_factor():
         factor_code: str,
         start: str = "2020-01-01",
         end: str = "2025-12-31",
-        horizons: list[int] | None = None,
+        rebalance_period: int = 10,
         n_groups: int = 20,
     ) -> dict:
-        if horizons is None:
-            horizons = [10]
-        cache_key = f"{factor_code}|{start}|{end}|{horizons}|{n_groups}"
+        period = int(rebalance_period)
+        cache_key = f"{factor_code}|{start}|{end}|{period}|{n_groups}"
         if cache_key in _run_factor_cache:
             return _run_factor_cache[cache_key]
 
@@ -102,7 +101,7 @@ def _make_run_factor():
             raise ValueError(f"因子 {factor_code} 不在 catalog 中")
 
         pipeline_cache = _resolve_factor_cache(match, factor_code)
-        result = _read_pipeline_cache(pipeline_cache, factor_code, horizons, n_groups, start, end)
+        result = _read_pipeline_cache(pipeline_cache, factor_code, period, n_groups, start, end)
         _run_factor_cache[cache_key] = result
         return result
     return run_factor
@@ -150,87 +149,76 @@ def _series_payload(series: pd.Series) -> dict:
 def _read_pipeline_cache(
     cache_dir: Path,
     factor_code: str,
-    horizons: list[int],
+    rebalance_period: int,
     n_groups: int,
     start: str,
     end: str,
 ) -> dict:
     """Read factor_standard score-backtest artifacts for chart source code."""
     payload: dict[str, Any] = {"summary": {}, "coverage": {}, "ic": {}, "groups": {}}
-    for idx, horizon in enumerate(horizons):
-        h = int(horizon)
-        out_dir = cache_dir / f"analysis_{h}d_{int(n_groups)}g"
-        if not out_dir.exists():
-            raise FileNotFoundError(
-                f"{factor_code} 缺少标准回测产物 {out_dir.relative_to(PROJECT_ROOT)}。"
-                "Web 沙盒不实时计算回测；请先通过因子页 Run 或 factor_standard CLI 生成。"
-            )
-        summary_path = out_dir / "summary.parquet"
-        if idx == 0 and summary_path.exists():
-            summary = pd.read_parquet(summary_path)
-            if not summary.empty:
-                payload["summary"].update(summary.iloc[0].dropna().to_dict())
-        coverage_path = out_dir / "coverage.parquet"
-        if idx == 0 and coverage_path.exists():
-            coverage = _slice_indexed(pd.read_parquet(coverage_path), start, end)
-            col = "target_coverage" if "target_coverage" in coverage.columns else coverage.columns[0]
-            payload["coverage"] = _series_payload(coverage[col])
-            payload["summary"]["coverage_mean"] = float(coverage[col].dropna().mean()) if len(coverage) else None
-        ic_path = out_dir / "ic_series.parquet"
-        if ic_path.exists():
-            ic_df = _slice_indexed(pd.read_parquet(ic_path), start, end)
-            col = f"ic_{h}d" if f"ic_{h}d" in ic_df.columns else ic_df.columns[0]
-            ic_series = ic_df[col].dropna()
-            cum_path = out_dir / "cumulative_ic.parquet"
-            if cum_path.exists():
-                cum_df = _slice_indexed(pd.read_parquet(cum_path), start, end)
-                cum_col = f"cum_ic_{h}d" if f"cum_ic_{h}d" in cum_df.columns else cum_df.columns[0]
-                cumulative = cum_df[cum_col].dropna()
-            else:
-                cumulative = ic_series.fillna(0).cumsum()
-            payload["ic"][str(h)] = {
-                **_series_payload(ic_series),
-                "cumulative": [float(v) if pd.notna(v) else 0.0 for v in cumulative.values],
-                "ic_mean": float(ic_series.mean()) if len(ic_series) else None,
-                "ic_ir": float(ic_series.mean() / ic_series.std()) if len(ic_series) > 1 and float(ic_series.std()) else None,
-            }
-            if idx == 0:
-                payload["summary"]["ic_mean"] = payload["ic"][str(h)]["ic_mean"]
-                payload["summary"]["icir"] = payload["ic"][str(h)]["ic_ir"]
-        group_path = out_dir / "group_nav.parquet"
-        if group_path.exists():
-            group_nav = _slice_indexed(pd.read_parquet(group_path), start, end)
-            long_nav_path = out_dir / "long_nav.parquet"
-            long_short_nav = []
-            if long_nav_path.exists():
-                long_nav = _slice_indexed(pd.read_parquet(long_nav_path), start, end)
-                if "long_short_nav" in long_nav.columns:
-                    long_short_nav = [float(v) if pd.notna(v) else 1.0 for v in long_nav["long_short_nav"].dropna().values]
-            cols = list(group_nav.columns)
-            spread = None
-            if len(cols) >= 2 and len(group_nav):
-                spread = float(group_nav[cols[-1]].iloc[-1] - group_nav[cols[0]].iloc[-1])
-            payload["groups"][str(h)] = {
-                "dates": group_nav.index.astype(str).tolist(),
-                "groups": {
-                    str(col): [float(v) if pd.notna(v) else 1.0 for v in group_nav[col].values]
-                    for col in cols
-                },
-                "long_short_nav": long_short_nav,
-                "spread": spread,
-                "monotonicity": None,
-            }
-            if idx == 0:
-                payload["summary"]["spread"] = spread
-
-    for h in horizons:
-        h_str = str(h)
-        if h_str not in payload["ic"] and payload["ic"]:
-            closest = list(payload["ic"].keys())[0]
-            payload["ic"][h_str] = payload["ic"][closest]
-        if h_str not in payload["groups"] and payload["groups"]:
-            closest = list(payload["groups"].keys())[0]
-            payload["groups"][h_str] = payload["groups"][closest]
+    period = int(rebalance_period)
+    period_key = str(period)
+    out_dir = cache_dir / f"analysis_{period}d_{int(n_groups)}g"
+    if not out_dir.exists():
+        raise FileNotFoundError(
+            f"{factor_code} 缺少标准回测产物 {out_dir.relative_to(PROJECT_ROOT)}。"
+            "Web 沙盒不实时计算回测；请先通过因子页 Run 或 factor_standard CLI 生成。"
+        )
+    summary_path = out_dir / "summary.parquet"
+    if summary_path.exists():
+        summary = pd.read_parquet(summary_path)
+        if not summary.empty:
+            payload["summary"].update(summary.iloc[0].dropna().to_dict())
+    coverage_path = out_dir / "coverage.parquet"
+    if coverage_path.exists():
+        coverage = _slice_indexed(pd.read_parquet(coverage_path), start, end)
+        col = "target_coverage" if "target_coverage" in coverage.columns else coverage.columns[0]
+        payload["coverage"] = _series_payload(coverage[col])
+        payload["summary"]["coverage_mean"] = float(coverage[col].dropna().mean()) if len(coverage) else None
+    ic_path = out_dir / "ic_series.parquet"
+    if ic_path.exists():
+        ic_df = _slice_indexed(pd.read_parquet(ic_path), start, end)
+        col = f"ic_{period}d" if f"ic_{period}d" in ic_df.columns else ic_df.columns[0]
+        ic_series = ic_df[col].dropna()
+        cum_path = out_dir / "cumulative_ic.parquet"
+        if cum_path.exists():
+            cum_df = _slice_indexed(pd.read_parquet(cum_path), start, end)
+            cum_col = f"cum_ic_{period}d" if f"cum_ic_{period}d" in cum_df.columns else cum_df.columns[0]
+            cumulative = cum_df[cum_col].dropna()
+        else:
+            cumulative = ic_series.fillna(0).cumsum()
+        payload["ic"][period_key] = {
+            **_series_payload(ic_series),
+            "cumulative": [float(v) if pd.notna(v) else 0.0 for v in cumulative.values],
+            "ic_mean": float(ic_series.mean()) if len(ic_series) else None,
+            "ic_ir": float(ic_series.mean() / ic_series.std()) if len(ic_series) > 1 and float(ic_series.std()) else None,
+        }
+        payload["summary"]["ic_mean"] = payload["ic"][period_key]["ic_mean"]
+        payload["summary"]["icir"] = payload["ic"][period_key]["ic_ir"]
+    group_path = out_dir / "group_nav.parquet"
+    if group_path.exists():
+        group_nav = _slice_indexed(pd.read_parquet(group_path), start, end)
+        long_nav_path = out_dir / "long_nav.parquet"
+        long_short_nav = []
+        if long_nav_path.exists():
+            long_nav = _slice_indexed(pd.read_parquet(long_nav_path), start, end)
+            if "long_short_nav" in long_nav.columns:
+                long_short_nav = [float(v) if pd.notna(v) else 1.0 for v in long_nav["long_short_nav"].dropna().values]
+        cols = list(group_nav.columns)
+        spread = None
+        if len(cols) >= 2 and len(group_nav):
+            spread = float(group_nav[cols[-1]].iloc[-1] - group_nav[cols[0]].iloc[-1])
+        payload["groups"][period_key] = {
+            "dates": group_nav.index.astype(str).tolist(),
+            "groups": {
+                str(col): [float(v) if pd.notna(v) else 1.0 for v in group_nav[col].values]
+                for col in cols
+            },
+            "long_short_nav": long_short_nav,
+            "spread": spread,
+            "monotonicity": None,
+        }
+        payload["summary"]["spread"] = spread
 
     return payload
 

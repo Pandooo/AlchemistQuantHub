@@ -1,6 +1,6 @@
 ---
 name: audit
-description: "全局健康治理审计工具 — 7 项检查 (P11 独立性 / SKILL.md 全覆盖 / marketplace.json + common/private plugin schema / 池索引↔目录 / matrix CATALOG↔文件 / standard 包完整性 / cache 孤儿). 触发词：/auto-scaffold:audit、全局审计、治理巡检"
+description: "全局健康治理审计工具 — 8 项检查 (P11 独立性 / SKILL.md 全覆盖 / marketplace.json + common/private plugin schema / 池索引↔目录 / matrix CATALOG↔文件 / standard 包完整性 / cache 孤儿 / factor quant_core 收敛). 触发词：/auto-scaffold:audit、全局审计、治理巡检"
 ---
 
 # auto-scaffold:audit

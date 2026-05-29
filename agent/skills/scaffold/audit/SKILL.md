@@ -1,13 +1,13 @@
 ---
 name: audit
-description: 全局健康治理审计工具 — 7 项检查 (P11 独立性 / SKILL.md 全覆盖 / marketplace.json + common/private plugin schema / 池索引↔目录 / matrix CATALOG↔文件 / standard 包完整性 / cache 孤儿). 触发词：/auto-scaffold:audit、全局审计、治理巡检
-argument-hint: [--check all|p11|skills|marketplace|pool|matrix|standard|cache] [--strict]
+description: 全局健康治理审计工具 — 8 项检查 (P11 独立性 / SKILL.md 全覆盖 / marketplace.json + common/private plugin schema / 池索引↔目录 / matrix CATALOG↔文件 / standard 包完整性 / cache 孤儿 / factor quant_core 收敛). 触发词：/auto-scaffold:audit、全局审计、治理巡检
+argument-hint: [--check all|p11|skills|marketplace|pool|matrix|standard|cache|factor_core] [--strict]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 # ── 流程编排 ──
 phase: align
 depends-on: ["build / 任意 forward 完成 / 周期巡检触发"]
 produces:
-  - ".platform/scaffold_reports/audit__YYYY-MM-DD.json (七项检查结果)"
+  - ".platform/scaffold_reports/audit__YYYY-MM-DD.json (八项检查结果)"
   - ".platform/scaffold_reports/audit__YYYY-MM-DD.md (人读报告)"
 next: /auto-scaffold:evolve  # 有失败项时路由 evolve 处置
 skip-allowed: false
@@ -21,7 +21,7 @@ skip-allowed: false
 
 ---
 
-## §1 七项检查
+## §1 八项检查
 
 ### 1.1 检查矩阵
 
@@ -34,6 +34,7 @@ skip-allowed: false
 | 5 | **matrix CATALOG ↔ 文件** | `.data/matrix/CATALOG.md` 列出的 matrix 与实际 `.parquet + .md` 一一对应, 且 .md 4 节强制 | shared/lineage 校验 |
 | 6 | **standard 包完整性** | factor standard 必备 `factor.py`; strategy standard 必备 `strategy.py + SPEC.md + tags.yaml + metrics.json` | StateIndex drift 检测 |
 | 7 | **cache 孤儿** | `.data/cache/factor/<style>/<name>/`、`.data/cache/strategy/<style>/<name>/` 与 legacy `<user>_<module>_<name>/` 必须能反查到对应 standard 包 / research 条目 | scan + match |
+| 8 | **factor quant_core 收敛** | Web 沙盒/Factor 页/factor_standard CLI/construct 文档不得暴露旧 `horizons`/`Phase A` 入口, 必须使用 `rebalance_period` + `quant_core.factor` 标准产物 | `check_factor_core.py` |
 
 ### 1.2 严格模式 (`--strict`)
 
@@ -55,6 +56,7 @@ skip-allowed: false
 .venv/bin/python3 agent/skills/scaffold/audit/scripts/audit.py --check matrix
 .venv/bin/python3 agent/skills/scaffold/audit/scripts/audit.py --check standard
 .venv/bin/python3 agent/skills/scaffold/audit/scripts/audit.py --check cache
+.venv/bin/python3 agent/skills/scaffold/audit/scripts/audit.py --check factor_core
 
 # 严格模式 (CI / pre-merge gate 用)
 .venv/bin/python3 agent/skills/scaffold/audit/scripts/audit.py --check all --strict
@@ -181,6 +183,17 @@ cache 反查:
 
 否则标记为 **孤儿**, 进入 evolve 处置候选清单.
 
+### 3.8 factor quant_core 收敛
+
+`check_factor_core.py` 是因子 rollout 的硬闸门, 检查当前公开执行面是否仍暴露旧口径:
+
+- Web chart sandbox 的 `run_factor()` 只接受 `rebalance_period`, 只读取 `factor_standard` 标准产物, 不实时计算因子/回测
+- Web factor router 与前端返回字段使用 `rebalance_period` / `available_rebalance_periods`
+- `factor_standard` CLI 使用 `--backtest-period` / `--backtest-groups`
+- construct / 文献初始化等当前工作流文档不再使用 `Phase A` 作为阶段称呼
+
+任一命中标 **FAIL**, 进入 evolve 或直接修复.
+
 ---
 
 ## §4 报告格式
@@ -208,7 +221,8 @@ cache 反查:
     "pool": {"factor": {...}, "strategy": {...}},
     "matrix": {...},
     "standard": {"factor": {...}, "strategy": {...}},
-    "cache": {"orphans": [...]}
+    "cache": {"orphans": [...]},
+    "factor_core": {"status": "PASS|FAIL", "violations": [...]}
   },
   "overall": "PASS|FAIL",
   "fail_count": 0
@@ -217,7 +231,7 @@ cache 反查:
 
 ### 4.2 Markdown (人读)
 
-按七节展开, 每节列出失败条目 + 修复建议. 路径: `.platform/scaffold_reports/audit__YYYY-MM-DD.md`.
+按八节展开, 每节列出失败条目 + 修复建议. 路径: `.platform/scaffold_reports/audit__YYYY-MM-DD.md`.
 
 ---
 
@@ -239,7 +253,7 @@ cache 反查:
 - ❌ **静默忽略 audit FAIL** (必须修复或归档到 evolve 候选)
 - ❌ **手工修 .platform/scaffold_reports/** (派生产物, 重跑 audit 即可)
 - ❌ **绕过 P11 检查** (项目独立性是最高优先级, 例外必须显式白名单)
-- ❌ **缺漏检查项** (七项必须都跑, 部分模式只允许在调试时使用)
+- ❌ **缺漏检查项** (八项必须都跑, 部分模式只允许在调试时使用)
 
 ---
 
@@ -247,7 +261,7 @@ cache 反查:
 
 | 脚本 | 入口 | 职责 |
 |------|------|------|
-| `scripts/audit.py` | 主入口 | §1 + §2 七项检查总编排 |
+| `scripts/audit.py` | 主入口 | §1 + §2 八项检查总编排 |
 | `scripts/check_p11.py` | audit 内部 | §3.1 独立性扫描 |
 | `scripts/check_skills.py` | audit 内部 | §3.2 A frontmatter schema + B 段落结构 + C wiki-link 引用 + D 页脚关联资源表 |
 | `scripts/check_marketplace.py` | audit 内部 | §3.3 marketplace.json schema |
@@ -255,6 +269,7 @@ cache 反查:
 | `scripts/check_matrix.py` | audit 内部 | §3.5 调 quant_core.data.align |
 | `scripts/check_standard.py` | audit 内部 | §3.6 standard 包完整性 |
 | `scripts/check_cache.py` | audit 内部 | §3.7 cache 孤儿 |
+| `scripts/check_factor_core.py` | audit 内部 | §3.8 factor quant_core 收敛 |
 
 ---
 

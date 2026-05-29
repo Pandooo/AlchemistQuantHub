@@ -2,8 +2,8 @@
 """spec_diff.py — Layer 4.0a 终态指标锚点对账
 
 ★ 新边界 (sync /auto-factor-replicate:align SKILL §Layer 4.0a):
-  优先读 backtest Phase A 产物 (rounds/r{N}/factors/{FACTOR_CODE}/factor_quick_check.json),
-  **不 re-run FactorRunner** (因子值由 backtest Phase A 一次性算清).
+  优先读 backtest score+analysis 产物 (rounds/r{N}/factors/{FACTOR_CODE}/factor_quick_check.json),
+  **不 re-run FactorRunner** (因子值由 backtest score 计算阶段一次性算清).
   fallback: 产物不存在时 re-run (兼容老流程).
 
 对比维度:
@@ -21,7 +21,7 @@
     .venv/bin/python3 agent/skills/factor/align/scripts/spec_diff.py \\
         factor/research/{user}/{name} \\
         --round r1 \\
-        [--re-run]                # 强制 re-run FactorRunner (即使 Phase A 产物已存在)
+        [--re-run]                # 强制 re-run FactorRunner (即使标准产物已存在)
 
 退出码: 0=全部 within / 1=路径错 / 2=load 产物/Factor 失败 / 3=核心指标 below 下界 / 4=任一 flag
 """
@@ -31,6 +31,7 @@ import argparse
 import json
 import re
 import sys
+from tempfile import TemporaryDirectory
 from pathlib import Path
 
 import numpy as np
@@ -44,8 +45,8 @@ sys.path.insert(0, str(ROOT / "agent/skills/factor/backtest/scripts"))
 from quant_core.factor import (
     BaseFactor,
     FactorRunner,
-    analyze_factor_scores,
     load_factor_classes,
+    run_score_backtest,
     validate_factor,
 )
 from run_params_from_spec import build_factor_run_params_from_spec  # noqa: E402
@@ -215,10 +216,10 @@ def parse_anchor_value(value_str: str) -> float | None:
     return None
 
 
-def load_phase_a_metrics(round_dir: Path, factor_code: str) -> dict[str, float] | None:
-    """从 backtest Phase A factor_quick_check.json 抽 metrics (★ 新, 优先于 re-run).
+def load_standard_artifact_metrics(round_dir: Path, factor_code: str) -> dict[str, float] | None:
+    """从 backtest 标准产物 factor_quick_check.json 抽 metrics (优先于 re-run).
 
-    Returns: {metric_key: actual_value} 或 None (Phase A 未产出).
+    Returns: {metric_key: actual_value} 或 None (标准产物未产出).
     """
     qc_path = round_dir / "factors" / factor_code / "factor_quick_check.json"
     if not qc_path.exists():
@@ -292,10 +293,10 @@ def load_phase_a_metrics(round_dir: Path, factor_code: str) -> dict[str, float] 
 def compute_metrics_from_result(result, n_groups: int = 10) -> dict[str, float]:
     """从 FactorResult 抽核心 metrics → 与 SPEC 单位对齐 (% / 比值)."""
     metrics: dict[str, float] = {}
-    # IC mean / IR (取最长 horizon, 通常 20d)
+    # IC mean / IR (取最长评价周期, 通常 20d)
     if result.ic:
-        horizons = sorted(result.ic.keys())
-        h = horizons[-1]
+        periods = sorted(result.ic.keys())
+        h = periods[-1]
         ic_series = pd.Series(result.ic[h].get("ic_series", []))
         if not ic_series.empty and not ic_series.isna().all():
             metrics["ic_mean_pct"] = float(ic_series.mean() * 100)
@@ -303,8 +304,8 @@ def compute_metrics_from_result(result, n_groups: int = 10) -> dict[str, float]:
 
     # 分组 spread → 多空年化 / Sharpe
     if result.groups:
-        horizons = sorted(result.groups.keys())
-        h = horizons[-1]
+        periods = sorted(result.groups.keys())
+        h = periods[-1]
         navs = result.groups[h].get("group_navs")
         if navs is not None:
             navs_df = pd.DataFrame(navs) if not isinstance(navs, pd.DataFrame) else navs
@@ -337,6 +338,34 @@ def compute_metrics_from_result(result, n_groups: int = 10) -> dict[str, float]:
                         ann_exc = (1 + excess).prod() ** (252 / len(excess)) - 1
                         metrics["long_excess_pct"] = float(ann_exc * 100)
 
+    return metrics
+
+
+def compute_metrics_from_score_backtest(output) -> dict[str, float]:
+    """从标准 score backtest 输出抽核心 metrics → 与 SPEC 单位对齐."""
+    metrics: dict[str, float] = {}
+    if not output.summary.empty:
+        row = output.summary.iloc[0]
+        if "ic" in row:
+            metrics["ic_mean_pct"] = float(row["ic"]) * 100
+        if "icir" in row:
+            metrics["ic_ir"] = float(row["icir"])
+        if "relative_max_drawdown" in row and pd.notna(row["relative_max_drawdown"]):
+            metrics["max_dd_pct"] = float(row["relative_max_drawdown"]) * 100
+        if "long_relative_annualized_return" in row and pd.notna(row["long_relative_annualized_return"]):
+            metrics["long_excess_pct"] = float(row["long_relative_annualized_return"]) * 100
+
+    ls_ret = output.long_short_returns.get("long_short_return", pd.Series(dtype=float)).dropna()
+    if len(ls_ret):
+        ls_nav = (1.0 + ls_ret.fillna(0.0)).cumprod()
+        if len(ls_nav) >= 2 and ls_nav.iloc[0] != 0:
+            total = float(ls_nav.iloc[-1] / ls_nav.iloc[0] - 1.0)
+            metrics["ls_ann_pct"] = float(((1.0 + total) ** (252.0 / max(len(ls_ret), 1)) - 1.0) * 100)
+            dd = ls_nav / ls_nav.cummax() - 1.0
+            metrics["max_dd_pct"] = float(dd.min() * 100)
+        std = float(ls_ret.std(ddof=1))
+        if std and np.isfinite(std):
+            metrics["ls_sharpe"] = float(ls_ret.mean() / std * np.sqrt(252.0))
     return metrics
 
 
@@ -377,7 +406,7 @@ def render_markdown_anchor_table(rows: list[dict], anchors: list[dict]) -> str:
     """
     md = ["### Layer 4.0a — 终态指标锚点对账",
           "",
-          "| 锚点 | 原文/SPEC 区间 | 实际 (Phase A) | 偏差 | 判定 |",
+          "| 锚点 | 原文/SPEC 区间 | 实际 (标准产物) | 偏差 | 判定 |",
           "|---|---|---|---|---|"]
     flag_emoji = {"within": "✅", "above": "⬆️", "below": "⬇️", "flag": "❌", "N/A": "—"}
     for r in rows:
@@ -404,17 +433,15 @@ def render_markdown_anchor_table(rows: list[dict], anchors: list[dict]) -> str:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Layer 4.0a 终态指标锚点对账 (读 Phase A 产物 / fallback re-run)")
+    parser = argparse.ArgumentParser(description="Layer 4.0a 终态指标锚点对账 (读标准产物 / fallback re-run)")
     parser.add_argument("factor_dir", help="因子目录 (含 SPEC.md + exploration/factor.py)")
     parser.add_argument("--round", default=None, help="round 名 (e.g. r1); 默认取最新 r{max}")
     parser.add_argument("--re-run", action="store_true",
-                        help="强制 re-run FactorRunner (即使 Phase A 产物已存在)")
+                        help="强制 re-run FactorRunner (即使标准产物已存在)")
     parser.add_argument("--start", default=None, help="re-run 模式: 区间起 (默认 SPEC.8)")
     parser.add_argument("--end", default=None, help="re-run 模式: 区间止")
     parser.add_argument("--rebalance-period", type=int, default=None,
                         help="re-run 模式: 收益评价窗口; 默认从 SPEC.7 解析")
-    parser.add_argument("--horizons", type=int, nargs="+", default=None,
-                        help="legacy alias for --rebalance-period")
     parser.add_argument("--n-groups", type=int, default=0)
     parser.add_argument("--universe", default=None)
     parser.add_argument("--anchor-pool", default=None,
@@ -436,7 +463,7 @@ def main() -> None:
         spec_path,
         start=args.start,
         end=args.end,
-        rebalance_period=args.rebalance_period or (args.horizons[0] if args.horizons else None),
+        rebalance_period=args.rebalance_period,
         n_groups=args.n_groups if args.n_groups > 0 else None,
         universe=args.universe,
     )
@@ -515,19 +542,19 @@ def main() -> None:
     for cls in factor_classes:
         print(f"\n--- {cls.factor_code} ({cls.__name__}) ---")
 
-        # ★ 优先读 Phase A 产物
+        # ★ 优先读 backtest 标准产物
         actual = None
         source = ""
         if not args.re_run:
-            actual = load_phase_a_metrics(round_dir, cls.factor_code)
+            actual = load_standard_artifact_metrics(round_dir, cls.factor_code)
             if actual is not None:
-                source = f"Phase A (factors/{cls.factor_code}/factor_quick_check.json)"
-                print(f"  ✅ 读 Phase A 产物: {source}")
+                source = f"standard backtest artifacts (factors/{cls.factor_code}/factor_quick_check.json)"
+                print(f"  ✅ 读标准产物: {source}")
 
         if actual is None:
             if not args.re_run:
                 print(
-                    f"  ❌ Phase A 产物缺失: factors/{cls.factor_code}/factor_quick_check.json 不存在.\n"
+                    f"  ❌ backtest 标准产物缺失: factors/{cls.factor_code}/factor_quick_check.json 不存在.\n"
                     f"     请先跑: /auto-factor-replicate:backtest --round {round_dir.name}\n"
                     f"     (显式 --re-run 可强制重算, 但不会写入 cache)",
                     file=sys.stderr,
@@ -559,17 +586,16 @@ def main() -> None:
                 score_result.factor_values.index,
                 columns=score_result.factor_values.columns,
             )
-            result = analyze_factor_scores(
-                score_result.factor_values,
-                close,
-                horizons=(int(run_params.rebalance_period),),
-                n_groups=int(run_params.backtest.n_groups),
-                entry_lag=int(run_params.backtest.entry_lag),
-                target_universe=target_universe,
-                close_field=runner.close_field,
-                adj_factor_field=runner.adj_factor_field,
-            )
-            actual = compute_metrics_from_result(result, n_groups=int(run_params.backtest.n_groups))
+            with TemporaryDirectory(prefix="spec_diff_backtest_") as tmp_dir:
+                output = run_score_backtest(
+                    score_result.factor_values,
+                    Path(tmp_dir),
+                    run_params.backtest,
+                    close=close,
+                    target_universe=target_universe,
+                    write_charts=False,
+                )
+                actual = compute_metrics_from_score_backtest(output)
             source = "re-run FactorRunner"
 
         rows = []

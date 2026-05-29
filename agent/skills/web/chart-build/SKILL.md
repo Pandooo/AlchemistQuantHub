@@ -48,7 +48,7 @@ chart = create_chart(ChartCreate(
 ## 沙箱注入函数
 
 source_code 中可使用的预注入函数：
-- `run_factor(code, start, end, horizons, n_groups)` — 调用 FactorRunner
+- `run_factor(code, start, end, rebalance_period, n_groups)` — 读取 factor_standard 标准产物并按标准回测口径返回结果
 - `read_matrix(name, start, end)` — 读取 .data/matrix/ parquet
 - `read_cache(path)` — 读取 .data/cache/ 下文件
 - `get_factor_catalog()` — 获取因子列表 (label/value)

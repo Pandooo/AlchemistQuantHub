@@ -68,6 +68,27 @@
       }
     },
     {
+      "name": "auto-quant-core",
+      "source": {
+        "source": "local",
+        "path": "./agent/plugins/common/auto-quant-core"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity",
+      "tier": "common",
+      "research_domain": null,
+      "workflow_kind": "platform_ops",
+      "web_monitor": {
+        "domain": "ops",
+        "menu": "quant_core",
+        "route_id": "ops.plugin.auto-quant-core",
+        "status": "registered"
+      }
+    },
+    {
       "name": "auto-scaffold",
       "source": {
         "source": "local",

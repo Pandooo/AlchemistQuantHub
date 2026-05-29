@@ -1,14 +1,14 @@
 {
   "name": "auto-data",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "tier": "common",
   "research_domain": null,
   "workflow_kind": "platform_ops",
-  "description": "数据模块编排插件 — 7 源 skill (gild/ricequant/ifind/wind/mysteel/gogoal/mkt) + 3 数据 skill (matrix-build/align/dq). matrix-build 是 matrix 层唯一总入口 (含转换/检索/提取/反查/形态视图/增量更新). 走 raw → matrix → align/dq 数据飞轮",
+  "description": "数据模块编排插件 — 7 源 skill (gild/ricequant/ifind/wind/mysteel/gogoal/mkt) + 4 数据 skill (matrix-build/factor-standard/align/dq). matrix-build 是 matrix 层唯一总入口; factor-standard 调度标准因子 score cache / 回测 / 状态维护. 走 raw → matrix → cache → align/dq 数据飞轮",
   "commands_dir": "commands",
   "skills": [
     "gild", "ricequant", "ifind", "wind", "mysteel", "gogoal", "mkt",
-    "matrix-build", "align", "dq"
+    "matrix-build", "factor-standard", "align", "dq"
   ],
   "required_skills": [],
   "input_contracts": [
@@ -34,6 +34,8 @@
     "quant_core.data.dq",
     "quant_core.data.align",
     "quant_core.data.views",
-    "quant_core.data.field_registry"
+    "quant_core.data.field_registry",
+    "quant_core.factor",
+    "quant_core.state_index"
   ]
 }
