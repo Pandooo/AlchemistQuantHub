@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import subprocess
 import sys
 import time
 from datetime import datetime
@@ -104,11 +105,14 @@ def _metadata_for(code: str, cls: type | None) -> dict[str, Any]:
     }
 
 
-def _factor_dirs(round_dir: Path, *, filter_text: str = "") -> list[Path]:
+def _factor_dirs(round_dir: Path, *, filter_text: str = "", filter_exact: str = "") -> list[Path]:
     factors_dir = round_dir / "factors"
     if not factors_dir.exists():
         raise FileNotFoundError(f"缺 factors 目录: {factors_dir}")
     dirs = sorted(p for p in factors_dir.iterdir() if p.is_dir() and (p / "score.parquet").exists())
+    if filter_exact:
+        needle_exact = filter_exact.lower()
+        dirs = [p for p in dirs if needle_exact == p.name.lower()]
     if filter_text:
         needle = filter_text.lower()
         dirs = [p for p in dirs if needle in p.name.lower()]
@@ -125,6 +129,128 @@ def _append_progress_event(round_dir: Path, payload: dict[str, Any]) -> None:
     }
     with path.open("a", encoding="utf-8") as f:
         f.write(json.dumps(payload, ensure_ascii=False, default=str) + "\n")
+
+
+def _safe_name(value: str) -> str:
+    return "".join(ch if ch.isalnum() or ch in {"_", "-"} else "_" for ch in value)
+
+
+def _format_cli_value(value: Any) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(value)
+
+
+def _append_optional_arg(cmd: list[str], args: argparse.Namespace, name: str, flag: str) -> None:
+    value = getattr(args, name, None)
+    if value is None or value == "":
+        return
+    cmd.extend([flag, _format_cli_value(value)])
+
+
+def _child_command(args: argparse.Namespace, factor_code: str) -> list[str]:
+    cmd = [
+        sys.executable,
+        str(Path(__file__).resolve()),
+        "--round-dir", args.round_dir,
+        "--spec-md", args.spec_md,
+        "--factor-py", args.factor_py or "",
+        "--filter-exact", factor_code,
+        "--workers", "1",
+        "--no-round-metadata",
+    ]
+    if args.user:
+        cmd.extend(["--user", args.user])
+    if args.factor_name:
+        cmd.extend(["--factor-name", args.factor_name])
+    if args.skip_existing:
+        cmd.append("--skip-existing")
+    for name, flag in (
+        ("start", "--start"),
+        ("end", "--end"),
+        ("universe", "--universe"),
+        ("ids", "--ids"),
+        ("rebalance_period", "--rebalance-period"),
+        ("entry_lag", "--entry-lag"),
+        ("n_groups", "--n-groups"),
+        ("direction", "--direction"),
+        ("benchmark", "--benchmark"),
+        ("benchmark_field", "--benchmark-field"),
+        ("backtest_universe", "--backtest-universe"),
+        ("fuzzy_rebalance_start", "--fuzzy-rebalance-start"),
+        ("winsorize_sigma", "--winsorize-sigma"),
+        ("standardize", "--standardize"),
+        ("neutralize_industry", "--neutralize-industry"),
+        ("industry_scheme", "--industry-scheme"),
+        ("industry_field", "--industry-field"),
+        ("min_listing_days", "--min-listing-days"),
+        ("exclude_st", "--exclude-st"),
+        ("exclude_suspended", "--exclude-suspended"),
+        ("exclude_untradeable", "--exclude-untradeable"),
+        ("close_field", "--close-field"),
+        ("adj_factor_field", "--adj-factor-field"),
+        ("tradeable_field", "--tradeable-field"),
+        ("st_field", "--st-field"),
+        ("suspended_field", "--suspended-field"),
+        ("listed_date_field", "--listed-date-field"),
+        ("autocorr_lags", "--autocorr-lags"),
+        ("require_universe_preprocess", "--require-universe-preprocess"),
+    ):
+        _append_optional_arg(cmd, args, name, flag)
+    if getattr(args, "disable_adj_factor", False):
+        cmd.append("--disable-adj-factor")
+    return cmd
+
+
+def _backtest_complete(factor_dir: Path) -> bool:
+    required = (
+        "summary.parquet",
+        "factor_quick_check.json",
+        "leakage_audit.json",
+        "FACTOR_REPORT.md",
+    )
+    return all((factor_dir / name).exists() for name in required)
+
+
+def _row_path(factor_dir: Path) -> Path:
+    return factor_dir / "backtest_row.json"
+
+
+def _row_from_quick_check(factor_dir: Path) -> dict[str, Any]:
+    qc = json.loads((factor_dir / "factor_quick_check.json").read_text(encoding="utf-8"))
+    summary = qc.get("summary", {})
+    checks = qc.get("checks", {})
+    metadata = qc.get("metadata", {})
+    return {
+        "factor_code": factor_dir.name,
+        "origin": metadata.get("origin"),
+        "ic": summary.get("ic"),
+        "icir": summary.get("icir"),
+        "long_cumulative_return": summary.get("long_cumulative_return"),
+        "long_relative_return": summary.get("long_relative_return"),
+        "long_annualized_return": summary.get("long_annualized_return"),
+        "long_relative_annualized_return": summary.get("long_relative_annualized_return"),
+        "max_drawdown": summary.get("max_drawdown"),
+        "sharpe": summary.get("sharpe"),
+        "calmar": summary.get("calmar"),
+        "coverage": summary.get("coverage"),
+        "suspect": checks.get("suspect", False),
+        "preprocess_duplicate_check": checks.get("preprocess_duplicate_check"),
+    }
+
+
+def _row_from_factor_dir(factor_dir: Path) -> dict[str, Any]:
+    row_file = _row_path(factor_dir)
+    if row_file.exists():
+        return json.loads(row_file.read_text(encoding="utf-8"))
+    return _row_from_quick_check(factor_dir)
+
+
+def _write_backtest_row(factor_dir: Path, row: dict[str, Any]) -> None:
+    _row_path(factor_dir).write_text(
+        json.dumps(row, ensure_ascii=False, indent=2, default=str),
+        encoding="utf-8",
+    )
 
 
 def _post_processing_lineage(cls: type | None) -> list[dict[str, Any]]:
@@ -430,14 +556,205 @@ def _write_round_report(round_dir: Path, rows: list[dict[str, Any]], *, params: 
     (round_dir / "BACKTEST_REPORT.md").write_text("\n".join(lines), encoding="utf-8")
 
 
+def _run_one_backtest(
+    *,
+    round_dir: Path,
+    factor_dir: Path,
+    cls: type | None,
+    runner: FactorRunner,
+    bt_params,
+    runtime_params,
+) -> dict[str, Any]:
+    code = factor_dir.name
+    _info(f"backtest {code}")
+    _append_progress_event(round_dir, {
+        "phase": "run_backtest",
+        "event": "factor_start",
+        "factor_code": code,
+    })
+    score = pd.read_parquet(factor_dir / "score.parquet")
+    score.index = pd.to_datetime(score.index)
+    target_universe = _target_universe_frame(
+        runner,
+        cls=cls,
+        factor_code=code,
+        universe=bt_params.universe,
+        score=score,
+    )
+    output = run_score_backtest(
+        factor_dir / "score.parquet",
+        factor_dir,
+        bt_params,
+        target_universe=target_universe,
+        write_legacy=False,
+    )
+    runtime_payload = runtime_params.to_dict()
+    runtime_payload["factor_code"] = code
+    (factor_dir / "runtime_inputs.json").write_text(
+        json.dumps(runtime_payload, ensure_ascii=False, indent=2, default=str),
+        encoding="utf-8",
+    )
+    preprocess_lineage = _preprocess_lineage_payload(cls, bt_params)
+    (factor_dir / "preprocess_lineage.json").write_text(
+        json.dumps(preprocess_lineage, ensure_ascii=False, indent=2, default=str),
+        encoding="utf-8",
+    )
+    _coverage_series(output).to_frame(name="coverage").to_parquet(factor_dir / "coverage_series.parquet")
+    qc = _quick_check(code, cls, output, score)
+    _attach_leakage(
+        qc,
+        factor_dir,
+        score,
+        entry_lag=int(bt_params.entry_lag),
+        rebalance_period=int(bt_params.rebalance_period),
+    )
+    qc["checks"]["preprocess_duplicate_check"] = preprocess_lineage["duplicate_check"]
+    qc["checks"]["preprocess_duplicates"] = preprocess_lineage["duplicates"]
+    diagnostics_md = (
+        "- 标准 summary / summary_by_year / leakage_audit 已生成。\n"
+        "- 结果锚点、业务解释和 SUSPECT 复核由 align/standard 基于标准产物执行。"
+    )
+    (factor_dir / "factor_quick_check.json").write_text(
+        json.dumps(qc, ensure_ascii=False, indent=2, default=str),
+        encoding="utf-8",
+    )
+    _write_factor_report(qc, diagnostics_md, factor_dir)
+
+    summary_row = output.summary.iloc[0].to_dict() if not output.summary.empty else {}
+    row = {
+        "factor_code": code,
+        "origin": qc["metadata"].get("origin"),
+        "ic": summary_row.get("ic"),
+        "icir": summary_row.get("icir"),
+        "long_cumulative_return": summary_row.get("long_cumulative_return"),
+        "long_relative_return": summary_row.get("long_relative_return"),
+        "long_annualized_return": summary_row.get("long_annualized_return"),
+        "long_relative_annualized_return": summary_row.get("long_relative_annualized_return"),
+        "max_drawdown": summary_row.get("max_drawdown"),
+        "sharpe": summary_row.get("sharpe"),
+        "calmar": summary_row.get("calmar"),
+        "coverage": summary_row.get("coverage"),
+        "suspect": qc.get("checks", {}).get("suspect", False),
+        "preprocess_duplicate_check": preprocess_lineage["duplicate_check"],
+    }
+    _write_backtest_row(factor_dir, row)
+    _append_progress_event(round_dir, {
+        "phase": "run_backtest",
+        "event": "factor_done",
+        "factor_code": code,
+        "duplicate_check": preprocess_lineage["duplicate_check"],
+    })
+    return row
+
+
+def _run_parallel_backtests(
+    args: argparse.Namespace,
+    *,
+    round_dir: Path,
+    factor_dirs: list[Path],
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    workers = max(int(args.workers), 1)
+    queue = list(factor_dirs)
+    running: list[tuple[str, subprocess.Popen]] = []
+    completed: list[str] = []
+    skipped: list[str] = []
+    failures: list[tuple[str, int]] = []
+    _info(f"并行 backtest 调度: workers={workers} factors={len(factor_dirs)}")
+    _append_progress_event(round_dir, {
+        "phase": "run_backtest",
+        "event": "parallel_start",
+        "total": len(factor_dirs),
+        "workers": workers,
+    })
+    while queue or running:
+        while queue and len(running) < workers:
+            factor_dir = queue.pop(0)
+            code = factor_dir.name
+            if args.skip_existing and _backtest_complete(factor_dir):
+                if not _row_path(factor_dir).exists():
+                    _write_backtest_row(factor_dir, _row_from_quick_check(factor_dir))
+                skipped.append(code)
+                _info(f"skip existing backtest {code}")
+                _append_progress_event(round_dir, {
+                    "phase": "run_backtest",
+                    "event": "factor_skipped_existing",
+                    "factor_code": code,
+                })
+                continue
+            proc = subprocess.Popen(_child_command(args, code), cwd=str(PROJECT_ROOT))
+            running.append((code, proc))
+            _info(f"dispatch backtest {code} pid={proc.pid}")
+            _append_progress_event(round_dir, {
+                "phase": "run_backtest",
+                "event": "parallel_child_start",
+                "factor_code": code,
+                "pid": proc.pid,
+            })
+
+        still_running: list[tuple[str, subprocess.Popen]] = []
+        for code, proc in running:
+            ret = proc.poll()
+            if ret is None:
+                still_running.append((code, proc))
+                continue
+            if ret == 0:
+                completed.append(code)
+                _info(f"child done {code}")
+                _append_progress_event(round_dir, {
+                    "phase": "run_backtest",
+                    "event": "parallel_child_done",
+                    "factor_code": code,
+                    "returncode": ret,
+                })
+            else:
+                failures.append((code, ret))
+                _info(f"child fail {code} returncode={ret}")
+                _append_progress_event(round_dir, {
+                    "phase": "run_backtest",
+                    "event": "parallel_child_fail",
+                    "factor_code": code,
+                    "returncode": ret,
+                })
+        running = still_running
+        if failures:
+            for _, proc in running:
+                proc.terminate()
+            break
+        if queue or running:
+            time.sleep(1)
+
+    if failures:
+        failed_text = ", ".join(f"{code}:{ret}" for code, ret in failures)
+        raise RuntimeError(f"并行 backtest 子进程失败: {failed_text}")
+
+    rows = [_row_from_factor_dir(factor_dir) for factor_dir in factor_dirs if _backtest_complete(factor_dir)]
+    _append_progress_event(round_dir, {
+        "phase": "run_backtest",
+        "event": "parallel_done",
+        "completed": sorted(completed),
+        "skipped_existing": sorted(skipped),
+        "available": sorted(row["factor_code"] for row in rows),
+    })
+    _info(f"完成并行 backtest 调度: completed={len(completed)} skipped={len(skipped)} available={len(rows)}")
+    return rows, {
+        "workers": workers,
+        "completed": sorted(completed),
+        "skipped_existing": sorted(skipped),
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run standard score backtest for factor score files")
     parser.add_argument("--round-dir", required=True)
     parser.add_argument("--spec-md", required=True)
     parser.add_argument("--factor-py", default="")
     parser.add_argument("--filter", default="", help="Only backtest factor_code containing this text")
+    parser.add_argument("--filter-exact", default="", help="Only backtest exact factor_code")
     parser.add_argument("--user", default="")
     parser.add_argument("--factor-name", default="")
+    parser.add_argument("--workers", type=int, default=1, help="Parallel backtest subprocesses")
+    parser.add_argument("--skip-existing", action="store_true", help="Skip factors whose backtest outputs already exist")
+    parser.add_argument("--no-round-metadata", action="store_true", help=argparse.SUPPRESS)
     _add_common_overrides(parser)
     args = parser.parse_args()
 
@@ -454,8 +771,7 @@ def main() -> int:
         adj_factor_field=bt_params.adj_factor_field,
     )
 
-    rows: list[dict[str, Any]] = []
-    factor_dirs = _factor_dirs(round_dir, filter_text=args.filter)
+    factor_dirs = _factor_dirs(round_dir, filter_text=args.filter, filter_exact=args.filter_exact)
     started = time.time()
     _append_progress_event(round_dir, {
         "phase": "run_backtest",
@@ -463,86 +779,40 @@ def main() -> int:
         "total": len(factor_dirs),
         "rebalance_period": bt_params.rebalance_period,
     })
-    for factor_dir in factor_dirs:
-        code = factor_dir.name
-        cls = class_map.get(code)
-        _info(f"backtest {code}")
-        _append_progress_event(round_dir, {
-            "phase": "run_backtest",
-            "event": "factor_start",
-            "factor_code": code,
-        })
-        score = pd.read_parquet(factor_dir / "score.parquet")
-        score.index = pd.to_datetime(score.index)
-        target_universe = _target_universe_frame(
-            runner,
-            cls=cls,
-            factor_code=code,
-            universe=bt_params.universe,
-            score=score,
+    parallel_payload: dict[str, Any] | None = None
+    if int(args.workers) > 1 and len(factor_dirs) > 1:
+        rows, parallel_payload = _run_parallel_backtests(
+            args,
+            round_dir=round_dir,
+            factor_dirs=factor_dirs,
         )
-        output = run_score_backtest(
-            factor_dir / "score.parquet",
-            factor_dir,
-            bt_params,
-            target_universe=target_universe,
-            write_legacy=False,
-        )
-        runtime_payload = runtime_params.to_dict()
-        runtime_payload["factor_code"] = code
-        (factor_dir / "runtime_inputs.json").write_text(
-            json.dumps(runtime_payload, ensure_ascii=False, indent=2, default=str),
-            encoding="utf-8",
-        )
-        preprocess_lineage = _preprocess_lineage_payload(cls, bt_params)
-        (factor_dir / "preprocess_lineage.json").write_text(
-            json.dumps(preprocess_lineage, ensure_ascii=False, indent=2, default=str),
-            encoding="utf-8",
-        )
-        _coverage_series(output).to_frame(name="coverage").to_parquet(factor_dir / "coverage_series.parquet")
-        qc = _quick_check(code, cls, output, score)
-        _attach_leakage(
-            qc,
-            factor_dir,
-            score,
-            entry_lag=int(bt_params.entry_lag),
-            rebalance_period=int(bt_params.rebalance_period),
-        )
-        qc["checks"]["preprocess_duplicate_check"] = preprocess_lineage["duplicate_check"]
-        qc["checks"]["preprocess_duplicates"] = preprocess_lineage["duplicates"]
-        diagnostics_md = (
-            "- 标准 summary / summary_by_year / leakage_audit 已生成。\n"
-            "- 结果锚点、业务解释和 SUSPECT 复核由 align/standard 基于标准产物执行。"
-        )
-        (factor_dir / "factor_quick_check.json").write_text(
-            json.dumps(qc, ensure_ascii=False, indent=2, default=str),
-            encoding="utf-8",
-        )
-        _write_factor_report(qc, diagnostics_md, factor_dir)
+    else:
+        rows: list[dict[str, Any]] = []
+        for factor_dir in factor_dirs:
+            code = factor_dir.name
+            if args.skip_existing and _backtest_complete(factor_dir):
+                if not _row_path(factor_dir).exists():
+                    _write_backtest_row(factor_dir, _row_from_quick_check(factor_dir))
+                _info(f"skip existing backtest {code}")
+                rows.append(_row_from_factor_dir(factor_dir))
+                _append_progress_event(round_dir, {
+                    "phase": "run_backtest",
+                    "event": "factor_skipped_existing",
+                    "factor_code": code,
+                })
+                continue
+            rows.append(_run_one_backtest(
+                round_dir=round_dir,
+                factor_dir=factor_dir,
+                cls=class_map.get(code),
+                runner=runner,
+                bt_params=bt_params,
+                runtime_params=runtime_params,
+            ))
 
-        summary_row = output.summary.iloc[0].to_dict() if not output.summary.empty else {}
-        rows.append({
-            "factor_code": code,
-            "origin": qc["metadata"].get("origin"),
-            "ic": summary_row.get("ic"),
-            "icir": summary_row.get("icir"),
-            "long_cumulative_return": summary_row.get("long_cumulative_return"),
-            "long_relative_return": summary_row.get("long_relative_return"),
-            "long_annualized_return": summary_row.get("long_annualized_return"),
-            "long_relative_annualized_return": summary_row.get("long_relative_annualized_return"),
-            "max_drawdown": summary_row.get("max_drawdown"),
-            "sharpe": summary_row.get("sharpe"),
-            "calmar": summary_row.get("calmar"),
-            "coverage": summary_row.get("coverage"),
-            "suspect": qc.get("checks", {}).get("suspect", False),
-            "preprocess_duplicate_check": preprocess_lineage["duplicate_check"],
-        })
-        _append_progress_event(round_dir, {
-            "phase": "run_backtest",
-            "event": "factor_done",
-            "factor_code": code,
-            "duplicate_check": preprocess_lineage["duplicate_check"],
-        })
+    if args.no_round_metadata:
+        _info(f"完成标准回测子任务: {len(rows)} factors")
+        return 0
 
     summary_path = round_dir / "factors" / "_summary.csv"
     pd.DataFrame(rows).to_csv(summary_path, index=False)
@@ -556,6 +826,7 @@ def main() -> int:
         backtest_params=bt_params.to_dict(),
         runtime_inputs=runtime_params.to_dict(),
         backtest_elapsed_sec=round(time.time() - started, 2),
+        backtest_parallel=parallel_payload,
     )
     _append_progress_event(round_dir, {
         "phase": "run_backtest",
