@@ -289,6 +289,13 @@ research 项目必须显式声明流水线方法:
 - 施工遵循 plan (有活跃 plan 时, 变更必须对应 plan 中的任务)
 - standard 包入库前必须按各模块当前结构审计完整性: factor standard 为 `factor.py` (类属性 + StateIndex); strategy standard 仍按 strategy skill 契约检查 `strategy.py + SPEC.md + tags.yaml + metrics.json`
 
+### 测试脚本目录纪律
+
+- **所有测试脚本只允许放在项目根目录 `tests/` 下** (用户口径的根目录 test 目录; 当前仓库目录名为 `tests/`)
+- **禁止在模块子目录新增测试脚本或测试目录**: 不在 `quant_core/**/tests/`、`factor/**/tests/`、`strategy/**/tests/`、`web/**/tests/` 等子目录落 `test_*.py` / `*_test.py` / 测试辅助脚本
+- 已存在的历史子目录测试如需修改, 应先迁移到根目录 `tests/` 的对应分组路径, 再做实质改动
+- 运行测试统一从根目录执行, 例如 `.venv/bin/pytest tests/`
+
 ### Skill / Plugin 工程纪律
 
 - **每个 skill 必须有 SKILL.md** — 含: 用途、入口指令、参数、输出、上下游
@@ -346,7 +353,7 @@ Obsidian 已过滤 `.parquet`/`.jsonl`/`.json`/`.csv` 等数据文件, 只暴露
 - **依赖管理**: `uv sync` (核心) / `uv sync --all-extras` (全量) / `uv add <pkg>` (新增)
 - **配置加载优先级**: 环境变量 `AQH__SECTION__KEY` > `config/settings.yaml` > `config/settings.example.yaml`
 - **统一启动**: `bin/start.sh init | web | claude | codex`
-- **No test suite enforced globally**; 单测在 `tests/` (合成数据), 跑 `.venv/bin/pytest tests/`
+- **No test suite enforced globally**; 单测统一在根目录 `tests/` (合成数据), 跑 `.venv/bin/pytest tests/`; 不在子目录新增测试脚本
 
 ---
 

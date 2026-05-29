@@ -29,7 +29,10 @@ from quant_core.data.universe import INDEX_MEMBERSHIP_MATRIX_BY_POOL
 from quant_core.factor.dependency_graph import (
     FactorDAGError,
 )
-from quant_core.factor.execute import execute_factor
+from quant_core.factor.execute import (
+    _load_standard_trading_calendar,
+    execute_factor,
+)
 from quant_core.factor.base import (
     BaseFactor,
     FactorArtifactRequest,
@@ -572,14 +575,13 @@ class FactorRunner(Runner):
         if universe.pool == "custom":
             return list(universe.members)
         # 标准池: 取 [start, end] 内每日成员的并集 (后续按日做更细粒度)
-        # ★ 优先从 close matrix 提取实际交易日, 避免 freq="B" 包含中国节假日 weekday
+        # ★ 使用地区标准交易日历, 不再从 close matrix 推断共同交易日。
         dates: list[str] = []
         try:
-            from quant_core.data.adapter.matrix_query import MatrixAdapter
-            close_df = MatrixAdapter().get_matrix(self.close_field, warn_stale=False)
-            dates = sorted(
-                d for d in (str(v)[:10] for v in close_df.index)
-                if d >= start and d <= end
+            dates = _load_standard_trading_calendar(
+                [self.close_field],
+                start=start,
+                end=end,
             )
         except Exception:  # noqa: BLE001
             pass
@@ -640,6 +642,14 @@ class FactorRunner(Runner):
             df = df.loc[df.index >= str(start)]
         if end:
             df = df.loc[df.index <= str(end)]
+        calendar = _load_standard_trading_calendar(
+            [self.close_field, self.adj_factor_field or ""],
+            loader=data_loader,
+            start=start,
+            end=end,
+            fallback_index=df.index,
+        )
+        df = df.reindex(calendar)
         if self.adj_factor_field:
             if data_loader is not None:
                 adj = data_loader(self.adj_factor_field)

@@ -199,6 +199,19 @@ def calc(self, data, *, data_meta=None):
 | `Q` / `1q` / `quarterly` | 每季末交易日 |
 | `Y` / `1y` / `yearly` | 每年末交易日 |
 
+### 标准交易日历 (★ 2026-05-29)
+
+`execute_factor` / `FactorRunner` / `factor.backtest` 的日频时间轴统一使用
+RiceQuant 交易日历 matrix, 不再从依赖矩阵交集推断交易日:
+
+| 地区 | matrix |
+|---|---|
+| `cn` | `ricequant_cn_all_market_trading_calendar_1d_is_open` |
+| `hk` | `ricequant_hk_all_market_trading_calendar_1d_is_open` |
+
+地区由依赖/价格 matrix 名中的 `cn` / `hk` 自动识别。非日频字段的 `ffill`、
+`sparse_ffill`、`calendar_fill`、回测调仓与持有期窗口都沿该地区标准交易日历对齐。
+
 ---
 
 ## cache 事实源

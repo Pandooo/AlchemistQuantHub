@@ -18,6 +18,7 @@ from typing import Any, Iterable
 import numpy as np
 import pandas as pd
 
+from quant_core.factor.execute import _load_standard_trading_calendar
 from quant_core.scorer import grouping_test, ic_score
 
 
@@ -199,6 +200,24 @@ def compute_single_period_return(close: pd.DataFrame) -> pd.DataFrame:
     return close.pct_change(fill_method=None)
 
 
+def _standard_calendar_index(
+    field_names: Iterable[str | None],
+    *,
+    data_loader: Any | None = None,
+    start: Any | None = None,
+    end: Any | None = None,
+    fallback_index: pd.Index | None = None,
+) -> pd.DatetimeIndex:
+    dates = _load_standard_trading_calendar(
+        [str(name) for name in field_names if name],
+        loader=data_loader,
+        start=pd.Timestamp(start).date().isoformat() if start is not None else None,
+        end=pd.Timestamp(end).date().isoformat() if end is not None else None,
+        fallback_index=fallback_index,
+    )
+    return pd.DatetimeIndex(pd.to_datetime(dates), name="date")
+
+
 @dataclass
 class FactorBacktestResult:
     """Legacy analysis result built from an already computed factor score frame."""
@@ -266,6 +285,13 @@ def analyze_factor_scores(
         raise ValueError("factor_values and close have no common symbols")
     factor_values = factor_values.loc[:, common_cols].sort_index()
     close = close.loc[:, common_cols].sort_index()
+    calendar = _standard_calendar_index(
+        [close_field],
+        start=close.index.min(),
+        end=close.index.max(),
+        fallback_index=close.index,
+    )
+    close = close.reindex(calendar)
 
     single_period_return = compute_single_period_return(close)
     forward_returns = compute_forward_returns(close, periods_t, entry_lag=entry_lag)
@@ -372,6 +398,7 @@ def run_score_backtest(
         raise ValueError("score and close have no common symbols")
     score = score.loc[:, common_cols]
     close = close.loc[:, common_cols]
+    score = score.reindex(close.index)
 
     target_universe = _normalize_optional_frame(target_universe, "target_universe")
     if tradeable is None and params.exclude_untradeable and params.tradeable_field:
@@ -452,6 +479,7 @@ def run_score_backtest(
         score.where(eligibility.reindex(index=score.index, columns=score.columns).fillna(False)),
         params=params,
         industry=industry,
+        calendar=close.index,
         warnings=warnings,
     )
 
@@ -751,11 +779,12 @@ def _load_close_frame(
     close: pd.DataFrame | None,
     data_loader: Any | None,
 ) -> pd.DataFrame:
+    close_provided = close is not None
     if close is not None:
-        return _normalize_frame(close, "close")
-    if not params.close_field:
+        close_df = close
+    elif not params.close_field:
         raise ValueError("close is required unless close_field is provided")
-    if data_loader is not None:
+    elif data_loader is not None:
         close_df = data_loader(params.close_field)
     else:
         from quant_core.data.adapter.matrix_query import MatrixAdapter
@@ -774,7 +803,15 @@ def _load_close_frame(
             warn_stale=False,
         )
     close_df = _normalize_frame(close_df, "close")
-    if params.adj_factor_field:
+    calendar = _standard_calendar_index(
+        [params.close_field, params.adj_factor_field],
+        data_loader=data_loader,
+        start=close_df.index.min(),
+        end=close_df.index.max(),
+        fallback_index=close_df.index,
+    )
+    close_df = close_df.reindex(calendar)
+    if params.adj_factor_field and not close_provided:
         if data_loader is not None:
             adj = data_loader(params.adj_factor_field)
         else:
@@ -1112,6 +1149,7 @@ def _preprocess_scores(
     *,
     params: FactorScoreBacktestParams,
     industry: pd.DataFrame | None,
+    calendar: pd.Index | None = None,
     warnings: list[str],
 ) -> pd.DataFrame:
     rows: list[pd.Series] = []
@@ -1120,8 +1158,10 @@ def _preprocess_scores(
         if industry is None:
             warnings.append("neutralize_industry=True but no industry frame was supplied; skipped")
         else:
+            align_index = pd.DatetimeIndex(calendar if calendar is not None else score.index)
+            align_index = align_index.union(score.index).union(industry.index).sort_values()
             industry_aligned = (
-                industry.reindex(index=industry.index.union(score.index), columns=score.columns)
+                industry.reindex(index=align_index, columns=score.columns)
                 .sort_index()
                 .ffill()
                 .reindex(score.index)

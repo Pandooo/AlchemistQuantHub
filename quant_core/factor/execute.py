@@ -50,6 +50,10 @@ from quant_core.factor.base import (
 
 ALL_MARKET_LISTED_DATE_FIELD = "ricequant_cn_cs_basicinfo_listed_date"
 ALL_MARKET_MEMBERSHIP_FIELD = "ricequant_cn_eq_stock_universe_1d_all_market_member"
+TRADING_CALENDAR_MATRIX_BY_REGION = {
+    "cn": "ricequant_cn_all_market_trading_calendar_1d_is_open",
+    "hk": "ricequant_hk_all_market_trading_calendar_1d_is_open",
+}
 
 
 def _normalize_date_index(df: pd.DataFrame) -> pd.DataFrame:
@@ -92,6 +96,186 @@ def _slice_symbol_columns(df: pd.DataFrame, symbols: list[str] | None) -> pd.Dat
         return df.loc[:, keep]
     keep = [symbol for symbol in symbols if symbol in df.columns]
     return df.loc[:, keep]
+
+
+def _infer_trading_calendar_region(
+    field_names: list[str] | tuple[str, ...] | set[str],
+    *,
+    market: str | None = None,
+) -> str:
+    """Infer cn/hk calendar region from matrix names, falling back to CN."""
+    regions: set[str] = set()
+
+    def add_from_text(value: str | None) -> None:
+        text = str(value or "").lower().replace("-", "_")
+        if not text:
+            return
+        parts = [p for p in text.split("_") if p]
+        for part in parts:
+            if part in TRADING_CALENDAR_MATRIX_BY_REGION:
+                regions.add(part)
+        if "hongkong" in text or "hong_kong" in text:
+            regions.add("hk")
+        if text in {"a股", "ashare", "a_share", "china", "mainland"}:
+            regions.add("cn")
+
+    for name in field_names:
+        add_from_text(str(name))
+    add_from_text(market)
+
+    if len(regions) > 1:
+        raise ValueError(
+            "检测到同一次 factor 运行混用了多个地区的 matrix 依赖 "
+            f"({sorted(regions)}). 当前执行器要求单次运行使用单一标准交易日历; "
+            "请按 cn/hk 分开运行或显式拆分数据依赖。"
+        )
+    return next(iter(regions)) if regions else "cn"
+
+
+def _trading_calendar_matrix_for_region(region: str) -> str:
+    key = str(region or "cn").lower()
+    try:
+        return TRADING_CALENDAR_MATRIX_BY_REGION[key]
+    except KeyError as exc:
+        raise ValueError(
+            f"未知交易日历地区 {region!r}; 支持 {sorted(TRADING_CALENDAR_MATRIX_BY_REGION)}"
+        ) from exc
+
+
+def _date_strings_from_index(index: pd.Index) -> list[str]:
+    values = index
+    if isinstance(index, pd.MultiIndex):
+        level = "biz_date" if "biz_date" in index.names else index.names[-1]
+        values = index.get_level_values(level)
+    dates = pd.to_datetime(values, errors="coerce")
+    return sorted({
+        ts.strftime("%Y-%m-%d")
+        for ts in dates
+        if not pd.isna(ts)
+    })
+
+
+def _calendar_dates_from_frame(frame: pd.DataFrame) -> list[str]:
+    idx = frame.index
+    if isinstance(idx, pd.MultiIndex):
+        level = "biz_date" if "biz_date" in idx.names else idx.names[-1]
+        idx = idx.get_level_values(level)
+    dates = pd.to_datetime(idx, errors="coerce")
+    if frame.shape[1] > 0:
+        try:
+            active = frame.notna().any(axis=1).to_numpy()
+            dates = dates[active]
+        except Exception:  # noqa: BLE001
+            pass
+    return sorted({
+        ts.strftime("%Y-%m-%d")
+        for ts in dates
+        if not pd.isna(ts)
+    })
+
+
+def _slice_date_strings(
+    dates: list[str],
+    *,
+    start: str | None = None,
+    end: str | None = None,
+) -> list[str]:
+    start_s = str(start)[:10] if start else None
+    end_s = str(end)[:10] if end else None
+    return [
+        d for d in dates
+        if (start_s is None or d >= start_s) and (end_s is None or d <= end_s)
+    ]
+
+
+def _load_standard_trading_calendar(
+    field_names: list[str] | tuple[str, ...] | set[str],
+    *,
+    loader: Callable[[str], pd.DataFrame] | None = None,
+    start: str | None = None,
+    end: str | None = None,
+    fallback_index: pd.Index | None = None,
+    market: str | None = None,
+) -> list[str]:
+    """Load the region standard trading calendar from hard-coded ricequant matrices."""
+    region = _infer_trading_calendar_region(field_names, market=market)
+    matrix_name = _trading_calendar_matrix_for_region(region)
+    load_error: Exception | None = None
+    try:
+        if loader is not None:
+            calendar_df = loader(matrix_name)
+        else:
+            from quant_core.data.adapter.matrix_query import MatrixAdapter
+
+            calendar_df = MatrixAdapter().get_matrix(matrix_name, warn_stale=False)
+        dates = _calendar_dates_from_frame(calendar_df)
+    except Exception as exc:  # noqa: BLE001
+        load_error = exc
+        dates = []
+
+    if not dates and fallback_index is not None and loader is not None:
+        dates = _date_strings_from_index(fallback_index)
+
+    dates = _slice_date_strings(dates, start=start, end=end)
+    if dates:
+        return dates
+
+    detail = f": {type(load_error).__name__}: {load_error}" if load_error else ""
+    raise FileNotFoundError(
+        f"无法加载标准交易日历 matrix {matrix_name!r}{detail}. "
+        "请先构建 ricequant trading_calendar matrix。"
+    )
+
+
+def _longest_index_from_frames(
+    frames: dict[str, pd.DataFrame],
+    *,
+    exclude_fields: set[str] | None = None,
+) -> pd.Index | None:
+    exclude = exclude_fields or set()
+    longest: pd.Index | None = None
+    for field, frame in frames.items():
+        if field in exclude:
+            continue
+        idx = frame.index
+        if isinstance(idx, pd.DatetimeIndex):
+            idx = pd.Index(idx.strftime("%Y-%m-%d"), name="date")
+        if longest is None or len(idx) > len(longest):
+            longest = idx
+    return longest
+
+
+def _date_bounds_from_frames(
+    frames: dict[str, pd.DataFrame],
+    *,
+    exclude_fields: set[str] | None = None,
+) -> tuple[str | None, str | None]:
+    exclude = exclude_fields or set()
+    mins: list[str] = []
+    maxs: list[str] = []
+    for field, frame in frames.items():
+        if field in exclude or frame.empty:
+            continue
+        dates = _date_strings_from_index(frame.index)
+        if dates:
+            mins.append(dates[0])
+            maxs.append(dates[-1])
+    return (max(mins) if mins else None, min(maxs) if maxs else None)
+
+
+def _should_ffill_on_calendar(index: pd.Index, calendar_dates: list[str]) -> bool:
+    """Heuristic for CQ/sparse event matrices; dense daily samples stay unfilled."""
+    dates = _date_strings_from_index(index)
+    if len(dates) <= 1:
+        return True
+    positions_by_date = {d: i for i, d in enumerate(calendar_dates)}
+    positions = [positions_by_date[d] for d in dates if d in positions_by_date]
+    if len(positions) <= 1:
+        return True
+    gaps = pd.Series(positions).sort_values().diff().dropna()
+    if gaps.empty:
+        return True
+    return float(gaps.median()) > 3.0
 
 
 
@@ -274,6 +458,12 @@ def _execute_basefactor(
     intraday_1min_deps = [
         d for d in definition.dependencies if getattr(d, "intraday_1min", False)
     ]
+    intraday_1min_fields = {dep.field for dep in intraday_1min_deps}
+    calendar_fill_deps = [
+        dep for dep in definition.dependencies
+        if getattr(dep, "calendar_fill_value", None) is not None
+    ]
+    calendar_fill_fields = {dep.field for dep in calendar_fill_deps}
     # ★ 标准依赖 = 非特殊路由的所有 dep (不再区分 daily/PIT)
     standard_deps = [
         d for d in definition.dependencies
@@ -376,13 +566,22 @@ def _execute_basefactor(
     for field_name in full_data:
         field_meta_map[field_name] = FieldMeta()
 
+    calendar_fields = [dep.field for dep in definition.dependencies]
+    calendar_fields.extend(m.field for m in definition.masks)
+    fallback_calendar_index = _longest_index_from_frames(
+        full_data,
+        exclude_fields=intraday_1min_fields,
+    )
+    standard_calendar = _load_standard_trading_calendar(
+        calendar_fields,
+        loader=loader,
+        fallback_index=fallback_calendar_index,
+        market=getattr(factor_cls, "market", None),
+    )
+
     # 1b. 特殊依赖处理 (industry_dummy / sparse_ffill / deprecated pit_anchor)
     if pit_deps or industry_dummy_deps or sparse_ffill_deps:
-        if not full_data:
-            raise ValueError(
-                f"factor {factor_cls.__name__} 含 industry_dummy/sparse_ffill 依赖但缺标准依赖 — 无法推 target_calendar"
-            )
-        target_calendar = next(iter(full_data.values())).index.tolist()
+        target_calendar = standard_calendar
         from quant_core.data.adapter.matrix_query import (
             MatrixAdapter,
             _otv_to_industry_dummy,
@@ -470,95 +669,68 @@ def _execute_basefactor(
                 df = df.reindex(columns=ids)
             mask_full_data[mask_field] = df
 
-    # 1e. ★ CQ 模式: 非日频 field 统一 resample (ffill) 到日频日历
-    #   识别日频日历 (最长 index 且行数 > 200), 非日频 field reindex+ffill 到该日历.
-    #   这保证 _build_window_data 的 .loc[dates] 不会 KeyError.
-    intraday_1min_fields = {dep.field for dep in intraday_1min_deps}
-    calendar_fill_deps = [dep for dep in definition.dependencies if getattr(dep, "calendar_fill_value", None) is not None]
-    calendar_fill_fields = {dep.field for dep in calendar_fill_deps}
-    daily_calendar = None
-    daily_calendar_reason = ""
-    for field, df_ in full_data.items():
+    # 1e. ★ 日频时间轴统一到地区标准交易日历
+    #   交易日不再从依赖矩阵交集推断; cn/hk 由 matrix 名自动识别,
+    #   ffill / calendar_fill / window slicing 都以 ricequant trading_calendar 为基准。
+    daily_calendar = pd.Index(standard_calendar, name="date")
+    data_range_start, data_range_end = _date_bounds_from_frames(
+        full_data,
+        exclude_fields=intraday_1min_fields | calendar_fill_fields,
+    )
+    for field in list(full_data):
         if field in intraday_1min_fields:
             continue
-        if len(df_) > 200 and (daily_calendar is None or len(df_) > len(daily_calendar)):
-            daily_calendar = df_.index
-            daily_calendar_reason = "cq"
-    if daily_calendar is None and calendar_fill_fields:
-        for field, df_ in full_data.items():
-            if field in intraday_1min_fields or field in calendar_fill_fields:
-                continue
-            if daily_calendar is None or len(df_) > len(daily_calendar):
-                daily_calendar = df_.index
-                daily_calendar_reason = "calendar_fill"
-        if daily_calendar is None:
-            for field, df_ in full_data.items():
-                if field in intraday_1min_fields:
-                    continue
-                if daily_calendar is None or len(df_) > len(daily_calendar):
-                    daily_calendar = df_.index
-                    daily_calendar_reason = "calendar_fill"
-    if daily_calendar is not None:
-        for field in list(full_data):
-            if field in intraday_1min_fields:
-                continue
-            if daily_calendar_reason != "cq" or field in calendar_fill_fields:
-                continue
-            df_ = full_data[field]
-            if len(df_) <= 200:
-                orig_idx = df_.index.copy()
-                resampled = df_.reindex(daily_calendar, method="ffill")
-                full_data[field] = resampled
-                field_meta_map[field] = FieldMeta(
-                    was_resampled=True, resample_method="cq_ffill",
-                    original_index=orig_idx,
-                )
-        # ★ mask 字段也对齐到 daily_calendar — 稀疏 OTV 风格的 mask (e.g. ST 事件) 走 ffill
-        for mask_field in list(mask_full_data):
-            mdf = mask_full_data[mask_field]
-            if mdf.index.equals(daily_calendar):
-                continue
-            mask_full_data[mask_field] = mdf.reindex(daily_calendar, method="ffill")
-
-        # ★ 日频状态矩阵补齐: ST / 停牌等字段常见语义是“命中=1, 缺失=0”。
-        # 这些字段不能走 sparse_ffill, 否则一次 ST/停牌会被错误延续到未来。
-        for dep in calendar_fill_deps:
-            fill_value = getattr(dep, "calendar_fill_value", None)
-            if fill_value is None or dep.field not in full_data:
-                continue
-            if dep.field in intraday_1min_fields:
-                continue
-            df_ = full_data[dep.field]
-            full_data[dep.field] = df_.reindex(daily_calendar).fillna(fill_value)
-            meta = field_meta_map.get(dep.field, FieldMeta())
-            field_meta_map[dep.field] = FieldMeta(
+        if field in calendar_fill_fields:
+            continue
+        df_ = full_data[field]
+        if df_.index.equals(daily_calendar):
+            continue
+        orig_idx = df_.index.copy()
+        if len(df_) <= 200 and _should_ffill_on_calendar(orig_idx, standard_calendar):
+            full_data[field] = df_.reindex(daily_calendar, method="ffill")
+            field_meta_map[field] = FieldMeta(
                 was_resampled=True,
-                resample_method="calendar_fill",
-                original_index=meta.original_index if meta.original_index is not None else df_.index.copy(),
+                resample_method="cq_ffill",
+                original_index=orig_idx,
             )
+        else:
+            full_data[field] = df_.reindex(daily_calendar)
+
+    # ★ mask 字段也对齐到标准交易日历 — 稀疏 OTV 风格的 mask (e.g. ST 事件) 走 ffill
+    for mask_field in list(mask_full_data):
+        mdf = mask_full_data[mask_field]
+        if mdf.index.equals(daily_calendar):
+            continue
+        mask_full_data[mask_field] = mdf.reindex(daily_calendar, method="ffill")
+
+    # ★ 日频状态矩阵补齐: ST / 停牌等字段常见语义是“命中=1, 缺失=0”。
+    # 这些字段不能走 sparse_ffill, 否则一次 ST/停牌会被错误延续到未来。
+    for dep in calendar_fill_deps:
+        fill_value = getattr(dep, "calendar_fill_value", None)
+        if fill_value is None or dep.field not in full_data:
+            continue
+        if dep.field in intraday_1min_fields:
+            continue
+        df_ = full_data[dep.field]
+        full_data[dep.field] = df_.reindex(daily_calendar).fillna(fill_value)
+        meta = field_meta_map.get(dep.field, FieldMeta())
+        field_meta_map[dep.field] = FieldMeta(
+            was_resampled=True,
+            resample_method="calendar_fill",
+            original_index=meta.original_index if meta.original_index is not None else df_.index.copy(),
+        )
 
     # 2. 确定 output_dates + execution_dates
     if not full_data:
         raise ValueError(f"factor {factor_cls.__name__} 没有声明 dependencies")
-    # ★ available_dates: 取所有非 intraday 字段日期的交集, 避免跨数据源日历不一致
-    #   (如中国节假日 weekday 在某些 matrix 中存在、另一些中不存在 → _build_window_data KeyError).
-    #   CQ resample 后短字段已对齐到 daily_calendar, 交集实质是长字段间的共同日历.
-    all_date_sets: list[set[str]] = []
-    longest_idx: list[str] = []
-    for field, df_ in full_data.items():
-        if field in intraday_1min_fields:
-            idx = sorted(set(pd.Timestamp(d).strftime("%Y-%m-%d") for d in df_.index.normalize().unique()))
-        else:
-            idx_set = set(str(d)[:10] for d in df_.index)
-            idx = sorted(idx_set)
-            all_date_sets.append(idx_set)
-        if len(idx) > len(longest_idx):
-            longest_idx = idx
-    if all_date_sets:
-        common = set.intersection(*all_date_sets)
-        available_dates = sorted(common)
-    else:
-        available_dates = longest_idx
+    if data_range_start is None or data_range_end is None:
+        data_range_start = standard_calendar[0]
+        data_range_end = standard_calendar[-1]
+    available_dates = _slice_date_strings(
+        standard_calendar,
+        start=data_range_start,
+        end=data_range_end,
+    )
     if not available_dates:
         raise ValueError("数据源中没有可用交易日")
     output_dates = [
