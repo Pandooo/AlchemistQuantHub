@@ -1407,6 +1407,27 @@ class FactorStandardPipeline:
                     blocked_or_failed.add(code)
                     continue
                 try:
+                    spec = self.plan_update(code)
+                    has_artifacts = bool(artifacts)
+                    if spec.mode == "skip" and not has_artifacts:
+                        results[code] = {
+                            "status": "skipped",
+                            "reason": spec.reason,
+                            "run_spec": spec.__dict__,
+                        }
+                        continue
+                    if spec.mode in {"requires_training", "blocked"} and not has_artifacts:
+                        results[code] = {
+                            "status": spec.mode,
+                            "reason": spec.reason,
+                            "run_spec": spec.__dict__,
+                            "model_plan": spec.model_plan,
+                        }
+                        if spec.model_plan:
+                            plan_path = self.write_model_update_plan(code, spec.model_plan)
+                            results[code]["model_plan_path"] = str(plan_path)
+                        blocked_or_failed.add(code)
+                        continue
                     results[code] = self.update_factor(
                         code,
                         run_backtest=run_backtest,
