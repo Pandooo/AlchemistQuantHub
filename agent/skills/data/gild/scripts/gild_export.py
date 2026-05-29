@@ -4403,8 +4403,13 @@ def export_snapshot_incremental(engine, name, dataset, staging, lookback_days, d
     out_path = staging / rel_path
 
     _INCR_META[name] = {
+        "schema_version": "raw_incremental_v2",
         "snapshot_incr": True,
+        "preserve_pit_versions": bool(dataset.get("pit_col") or dataset.get("ann_date_col")),
         "since_col": since_col,
+        "watermark_col": to_snake_case(since_col),
+        "pit_col": to_snake_case(dataset.get("pit_col") or dataset.get("ann_date_col")),
+        "merge_key": dataset.get("merge_key") or dataset.get("dedup_keys") or [],
         "all_path": dataset["path"] + ".parquet",
     }
 
@@ -4568,8 +4573,15 @@ def export_incremental(engine, name, dataset, staging, lookback_days, dry_run=Fa
     rel_path = f"{base_path}/incr.parquet"
     out_path = staging / rel_path
 
+    watermark_col = to_snake_case(incr_pub_col) if incr_pub_col else date_col
     _INCR_META[name] = {
-        "date_col": date_col,
+        "schema_version": "raw_incremental_v2",
+        "date_col": date_col,  # legacy: v1 merge 脚本兼容
+        "partition_col": dataset.get("partition_col") or dataset.get("biz_date_col") or date_col,
+        "biz_date_col": dataset.get("biz_date_col") or dataset.get("partition_col") or date_col,
+        "pit_col": dataset.get("pit_col") or dataset.get("ann_date_col") or watermark_col,
+        "watermark_col": dataset.get("watermark_col") or watermark_col,
+        "merge_key": dataset.get("merge_key") or dataset.get("dedup_keys") or [],
         "path_tmpl": dataset["path"] + ".parquet",
     }
 

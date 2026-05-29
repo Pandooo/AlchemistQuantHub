@@ -9,9 +9,9 @@
 工作原理:
   - by_year 增量 (incr.parquet):
     1. 读取增量数据
-    2. 按日期列拆分到各年份
-    3. 与缓存中对应年份 parquet 合并 (截断重叠区间 + concat)
-    4. 基于主键去重
+    2. 按 partition_col (业务期/交易日) 拆分到各年份
+    3. 与缓存中对应年份 parquet concat，绝不按日期截断历史窗口
+    4. 基于 merge_key 或保守推断主键去重
     5. 写回缓存
 
 用法:
@@ -31,53 +31,14 @@ import tarfile
 import tempfile
 from pathlib import Path
 
-import pandas as pd
-
 # agent/skills/data/mkt/scripts/mkt_merge_incr.py → parents[5] = 项目根
 PROJECT_ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(PROJECT_ROOT))
 from common.cache_path import MKT_CACHE as CACHE_DIR
-
-
-# =============================================================================
-# 列名解析工具
-# =============================================================================
-def _resolve_col(df: pd.DataFrame, col_name: str) -> str | None:
-    cols = set(df.columns)
-    if col_name in cols:
-        return col_name
-    flat = col_name.replace("_", "")
-    for c in cols:
-        if c.replace("_", "") == flat:
-            return c
-    lower = col_name.lower()
-    for c in cols:
-        if c.lower() == lower:
-            return c
-    return None
-
-
-def _detect_pk_cols(df: pd.DataFrame, date_col: str) -> list[str]:
-    """自动检测主键列: 实体标识 + 日期 + 调整标志。"""
-    cols = list(df.columns)
-    pk = []
-    _exclude = {"id", "innercode"}
-
-    for c in cols:
-        cl = c.lower().replace("_", "")
-        if (cl.endswith("code") or cl in ("secu_code", "secucode", "trade_code", "tradecode",
-                                           "v_zqdm")) and cl not in _exclude:
-            pk.append(c)
-
-    if date_col not in pk:
-        pk.append(date_col)
-
-    # Barra estu 字段 (rsk 表的 estimation universe 标志)
-    for c in cols:
-        if c.lower() in ("estu", "v_estu"):
-            pk.append(c)
-
-    return pk
+from common.raw_incremental import (
+    copy_snapshot as _copy_snapshot,
+    merge_by_year as _merge_by_year,
+)
 
 
 # =============================================================================
@@ -118,113 +79,15 @@ def _reassemble_and_extract(src_dir: Path, dest: Path) -> Path:
 
 
 # =============================================================================
-# 去重工具
-# =============================================================================
-def _dedup_df(df: pd.DataFrame, pk_cols: list[str], label: str) -> pd.DataFrame:
-    before = len(df)
-    valid_pk = [c for c in pk_cols if c in df.columns]
-    if not valid_pk:
-        df = df.drop_duplicates(ignore_index=True)
-        removed = before - len(df)
-        if removed:
-            print(f"    {label} 全行去重: {before:,} → {len(df):,} (移除 {removed:,})")
-        return df
-    df = df.drop_duplicates(subset=valid_pk, keep="last", ignore_index=True)
-    removed = before - len(df)
-    if removed:
-        print(f"    {label} PK去重({','.join(valid_pk)}): "
-              f"{before:,} → {len(df):,} (移除 {removed:,})")
-    return df
-
-
-# =============================================================================
 # 合并逻辑
 # =============================================================================
 def merge_by_year(incr_path: Path, meta: dict, cache_dir: Path):
-    """将增量 incr.parquet 按年合并到缓存的年份文件中。"""
-    raw_date_col = meta["date_col"]
-    path_tmpl = meta["path_tmpl"]
-
-    incr_df = pd.read_parquet(incr_path)
-    if len(incr_df) == 0:
-        print(f"    空数据, 跳过")
-        return
-
-    date_col = _resolve_col(incr_df, raw_date_col)
-    if date_col is None:
-        print(f"    ERROR: 找不到日期列 '{raw_date_col}', 可用列: {list(incr_df.columns)}")
-        return
-    if date_col != raw_date_col:
-        print(f"    列名适配: '{raw_date_col}' → '{date_col}'")
-
-    if not pd.api.types.is_datetime64_any_dtype(incr_df[date_col]):
-        incr_df[date_col] = pd.to_datetime(incr_df[date_col])
-
-    pk_cols = _detect_pk_cols(incr_df, date_col)
-    incr_df = _dedup_df(incr_df, pk_cols, "增量数据")
-
-    valid_mask = incr_df[date_col].notna()
-    years = sorted(incr_df.loc[valid_mask, date_col].dt.year.unique())
-    total_merged = 0
-
-    for year in years:
-        year_incr = incr_df[incr_df[date_col].dt.year == year].copy()
-        cache_file = cache_dir / path_tmpl.format(year=year)
-
-        if cache_file.exists():
-            existing = pd.read_parquet(cache_file)
-            ex_date_col = _resolve_col(existing, date_col) or date_col
-            if ex_date_col != date_col:
-                existing = existing.rename(columns={ex_date_col: date_col})
-            if not pd.api.types.is_datetime64_any_dtype(existing[date_col]):
-                existing[date_col] = pd.to_datetime(existing[date_col])
-            before = len(existing)
-            cutoff = year_incr[date_col].min()
-            existing = existing[existing[date_col] < cutoff]
-            dropped = before - len(existing)
-            merged = pd.concat([existing, year_incr], ignore_index=True)
-            merged = _dedup_df(merged, pk_cols, f"[{year}]合并后")
-            print(f"    [{year}] 缓存 {before:,} → 截断重叠 {dropped:,}, "
-                  f"新增 {len(year_incr):,} → 合计 {len(merged):,}")
-        else:
-            merged = year_incr
-            cache_file.parent.mkdir(parents=True, exist_ok=True)
-            print(f"    [{year}] 新建, {len(merged):,} 行")
-
-        sort_cols = [c for c in pk_cols if c in merged.columns]
-        if sort_cols:
-            merged = merged.sort_values(sort_cols).reset_index(drop=True)
-
-        try:
-            merged.to_parquet(cache_file, engine="pyarrow",
-                              compression="zstd", index=False)
-        except Exception:
-            merged.to_parquet(cache_file, engine="pyarrow",
-                              compression="gzip", index=False)
-        total_merged += len(merged)
-
-    print(f"    合并完成: {len(years)} 个年份, {total_merged:,} 行")
+    """将增量 incr.parquet 按 PIT 合同合并到缓存的年份文件中。"""
+    _merge_by_year(incr_path, meta, cache_dir, source="mkt")
 
 
 def copy_snapshot(src_path: Path, cache_dir: Path, rel_path: str):
-    dst = cache_dir / rel_path
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        df = pd.read_parquet(src_path)
-        before = len(df)
-        df = df.drop_duplicates(ignore_index=True)
-        removed = before - len(df)
-        try:
-            df.to_parquet(dst, engine="pyarrow", compression="zstd", index=False)
-        except Exception:
-            df.to_parquet(dst, engine="pyarrow", compression="gzip", index=False)
-        size_mb = dst.stat().st_size / 1024 / 1024
-        dup_info = f", 去重 {removed:,}" if removed else ""
-        print(f"    → {rel_path} ({len(df):,} 行{dup_info}, {size_mb:.1f} MB)")
-    except Exception as e:
-        shutil.copy2(src_path, dst)
-        size_mb = dst.stat().st_size / 1024 / 1024
-        print(f"    → {rel_path} ({size_mb:.1f} MB) [直接复制: {e}]")
+    _copy_snapshot(src_path, cache_dir, rel_path)
 
 
 # =============================================================================

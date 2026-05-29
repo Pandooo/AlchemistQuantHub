@@ -879,6 +879,12 @@ def _sql_to_incremental_by_pub_date(sql: str, pub_col: str, lookback_days: int) 
     return new_sql, pub_col.lower()
 
 
+def _manifest_col(name: str | None) -> str | None:
+    if not name:
+        return None
+    return name.split(".")[-1].lower()
+
+
 def _sql_to_incremental_year_range(sql: str, lookback_days: int) -> tuple[str, str] | None:
     """将 year_range SQL (TRADE_DT >= :year_start AND TRADE_DT <= :year_end)
     替换为 TRADE_DT >= TO_CHAR(SYSDATE - N, 'YYYYMMDD'), 移除上界。
@@ -980,7 +986,13 @@ def export_incremental(engine, name, dataset, staging, lookback_days, dry_run=Fa
         out_path = staging / rel_path
 
         _INCR_META[name] = {
-            "date_col": date_col,
+            "schema_version": "raw_incremental_v2",
+            "date_col": date_col,  # legacy
+            "partition_col": dataset.get("partition_col") or dataset.get("date_col") or date_col,
+            "biz_date_col": dataset.get("biz_date_col") or dataset.get("date_col") or date_col,
+            "pit_col": dataset.get("pit_col") or dataset.get("ann_date_col") or date_col,
+            "watermark_col": dataset.get("watermark_col") or date_col,
+            "merge_key": dataset.get("merge_key") or dataset.get("dedup_keys") or [],
             "path_tmpl": dataset["path"] + ".parquet",
         }
 
@@ -1023,7 +1035,13 @@ def export_incremental(engine, name, dataset, staging, lookback_days, dry_run=Fa
         # 落地 date_col 仍是原报告期列 (REPORT_PERIOD/ENDDATE/EST_DT/S_PROFITNOTICE_PERIOD)
         # 由 wind_merge_incr.py 按 date_col 年份合并到对应年度文件
         _INCR_META[name] = {
-            "date_col": dataset.get("date_col", "report_period"),
+            "schema_version": "raw_incremental_v2",
+            "date_col": dataset.get("date_col", "report_period"),  # legacy
+            "partition_col": dataset.get("partition_col") or dataset.get("date_col", "report_period"),
+            "biz_date_col": dataset.get("biz_date_col") or dataset.get("date_col", "report_period"),
+            "pit_col": dataset.get("pit_col") or dataset.get("ann_date_col") or _manifest_col(incr_pub_col),
+            "watermark_col": dataset.get("watermark_col") or _manifest_col(incr_pub_col),
+            "merge_key": dataset.get("merge_key") or dataset.get("dedup_keys") or [],
             "path_tmpl": dataset["path"] + ".parquet",
         }
 

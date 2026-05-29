@@ -21,12 +21,13 @@ import hashlib
 import json
 import re
 import shutil
+import subprocess
 import sys
 import tarfile
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(ROOT))
 
 from common.cache_path import GOGOAL_CACHE  # noqa: E402
@@ -152,10 +153,24 @@ def _install_to_cache(staging_dir: Path, verify_only: bool = False):
         print(f"  ✓ 已安装 {installed} 个文件")
 
 
+def _is_incremental_package(staging_dir: Path, manifest: dict | None) -> bool:
+    return bool(manifest and manifest.get("incremental")) or any(
+        p.name == "incr.parquet" for p in staging_dir.rglob("*.parquet")
+    )
+
+
+def _merge_incremental(staging_dir: Path):
+    merge_script = Path(__file__).with_name("gogoal_merge_incr.py")
+    print("\n  [增量合并] 检测到 incremental 包，调用 PIT 安全合并逻辑")
+    subprocess.run([sys.executable, str(merge_script), str(staging_dir)], check=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description="GoGoal 数据本地导入")
     parser.add_argument("input_path", type=Path, help="输入目录或 tar.gz 文件")
     parser.add_argument("--verify-only", action="store_true", help="仅校验不安装")
+    parser.add_argument("--no-merge-incremental", action="store_true",
+                        help="增量包仅解压/安装 incr.parquet，不自动合并 (调试用)")
     args = parser.parse_args()
 
     input_path = args.input_path.resolve()
@@ -200,10 +215,15 @@ def main():
             sys.exit(1)
 
         # 校验
-        _verify_manifest(staging_dir)
+        manifest = _verify_manifest(staging_dir)
 
         # 安装
-        _install_to_cache(staging_dir, verify_only=args.verify_only)
+        if args.verify_only:
+            _install_to_cache(staging_dir, verify_only=True)
+        elif _is_incremental_package(staging_dir, manifest) and not args.no_merge_incremental:
+            _merge_incremental(staging_dir)
+        else:
+            _install_to_cache(staging_dir, verify_only=False)
 
     print("\n✅ 导入完成")
 

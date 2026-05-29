@@ -26,6 +26,7 @@ import argparse
 import hashlib
 import json
 import shutil
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -187,6 +188,18 @@ def install(staging: Path, cache_dir: Path, manifest: dict | None):
     print(f"\n[安装] 完成: {installed} 个文件 → {cache_dir}")
 
 
+def is_incremental_package(staging: Path, manifest: dict | None) -> bool:
+    return bool(manifest and manifest.get("incremental")) or any(
+        p.name == "incr.parquet" for p in staging.rglob("*.parquet")
+    )
+
+
+def merge_incremental(staging: Path):
+    merge_script = Path(__file__).with_name("mkt_merge_incr.py")
+    print("\n[增量合并] 检测到 incremental 包，调用 PIT 安全合并逻辑")
+    subprocess.run([sys.executable, str(merge_script), str(staging)], check=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description="MKT 数据包本地导入")
     parser.add_argument("input", help="分片目录或 tar.gz 文件路径")
@@ -195,6 +208,8 @@ def main():
                         help=f"缓存目录 (默认 {DEFAULT_CACHE_DIR})")
     parser.add_argument("--verify-only", action="store_true", help="仅校验不安装")
     parser.add_argument("--keep-temp", action="store_true", help="保留临时解压目录")
+    parser.add_argument("--no-merge-incremental", action="store_true",
+                        help="增量包仅解压/安装 incr.parquet，不自动合并 (调试用)")
     args = parser.parse_args()
 
     input_path = Path(args.input).resolve()
@@ -213,7 +228,10 @@ def main():
             print("\n[VERIFY-ONLY] 校验完成, 未安装。")
             return
 
-        install(staging, args.cache_dir, manifest)
+        if is_incremental_package(staging, manifest) and not args.no_merge_incremental:
+            merge_incremental(staging)
+        else:
+            install(staging, args.cache_dir, manifest)
     finally:
         if not args.keep_temp:
             shutil.rmtree(work_dir, ignore_errors=True)

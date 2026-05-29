@@ -25,12 +25,13 @@ import hashlib
 import json
 import re
 import shutil
+import subprocess
 import sys
 import tarfile
 import tempfile
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
+PROJECT_ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(PROJECT_ROOT))
 from common.cache_path import GILD_CACHE as DEFAULT_CACHE_DIR
 
@@ -345,6 +346,18 @@ def install(staging: Path, cache_dir: Path, dedup: bool = False):
             print(f"  {rel}: {b:,} → {a:,} (-{b-a:,})")
 
 
+def is_incremental_package(staging: Path, manifest: dict | None) -> bool:
+    return bool(manifest and manifest.get("incremental")) or any(
+        p.name == "incr.parquet" for p in staging.rglob("*.parquet")
+    )
+
+
+def merge_incremental(staging: Path):
+    merge_script = Path(__file__).with_name("gild_merge_incr.py")
+    print("\n[增量合并] 检测到 incremental 包，调用 PIT 安全合并逻辑")
+    subprocess.run([sys.executable, str(merge_script), str(staging)], check=True)
+
+
 # =============================================================================
 # main
 # =============================================================================
@@ -359,6 +372,8 @@ def main():
                         help="保留临时解压目录")
     parser.add_argument("--dedup", action="store_true",
                         help="install 后基于推断 PK 去重 (50%% 安全阈值保护)")
+    parser.add_argument("--no-merge-incremental", action="store_true",
+                        help="增量包仅解压/安装 incr.parquet，不自动合并 (调试用)")
     args = parser.parse_args()
 
     input_path = Path(args.input).resolve()
@@ -377,14 +392,17 @@ def main():
         merge_fragments(staging)
 
         # 校验
-        verify_manifest(staging)
+        manifest = verify_manifest(staging)
 
         if args.verify_only:
             print("\n[VERIFY-ONLY] 校验完成，未安装。")
             return
 
-        # 安装
-        install(staging, args.cache_dir, dedup=args.dedup)
+        if is_incremental_package(staging, manifest) and not args.no_merge_incremental:
+            merge_incremental(staging)
+        else:
+            # 安装
+            install(staging, args.cache_dir, dedup=args.dedup)
 
     finally:
         if not args.keep_temp:

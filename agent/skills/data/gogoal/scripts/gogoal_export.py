@@ -69,6 +69,7 @@ YEAR_END = datetime.now().year + 1
 OUTPUT_DIR = Path("./gogoal_packages")
 STAGING_DIR = Path("./gogoal_staging")
 MAX_MB = 48
+_INCR_META: dict[str, dict] = {}
 
 # 所有表共有的系统列 — 导出时丢弃
 DROP_COLS = {"id", "entrytime", "updatetime", "tmstamp"}
@@ -580,6 +581,16 @@ def _export_by_year(engine, key: str, cfg: dict, years: list[int],
 
     if incremental_days:
         sql = _build_incremental_sql(table, date_col, incremental_days)
+        _INCR_META[key] = {
+            "schema_version": "raw_incremental_v2",
+            "date_col": date_col,  # legacy
+            "partition_col": cfg.get("partition_col") or cfg.get("biz_date_col") or date_col,
+            "biz_date_col": cfg.get("biz_date_col") or cfg.get("partition_col") or date_col,
+            "pit_col": cfg.get("pit_col") or cfg.get("ann_date_col") or cfg.get("watermark_col") or date_col,
+            "watermark_col": cfg.get("watermark_col") or cfg.get("pit_col") or date_col,
+            "merge_key": cfg.get("merge_key") or cfg.get("dedup_keys") or [],
+            "path_tmpl": f"{key}/{path_tmpl}.parquet",
+        }
         if dry_run:
             print(f"  [DRY-RUN] SQL:\n    {sql}\n")
             return
@@ -647,7 +658,7 @@ def _export_snapshot(engine, key: str, cfg: dict, dry_run: bool = False):
 # 打包 & 分片
 # =============================================================================
 
-def _package(max_mb: int = MAX_MB):
+def _package(max_mb: int = MAX_MB, incremental: bool = False, lookback_days: int | None = None):
     """将 staging 打包为 tar.gz，按 max_mb 分片。"""
     if not STAGING_DIR.exists():
         print("无 staging 目录，跳过打包。")
@@ -662,7 +673,13 @@ def _package(max_mb: int = MAX_MB):
         "export_time": datetime.now().isoformat(),
         "source": "GoGoal Oracle RAC (10.70.13.27-29:1521/hqdb_cs)",
         "schema": "GOGOAL2",
+        "incremental": incremental,
+        "lookback_days": lookback_days if incremental else None,
+        "incr_meta": dict(_INCR_META) if incremental else {},
         "datasets": {},
+        "files": [],
+        "total_rows": 0,
+        "total_size": 0,
     }
 
     with tarfile.open(tar_path, "w:gz") as tar:
@@ -670,11 +687,17 @@ def _package(max_mb: int = MAX_MB):
             arcname = f"gogoal/{parquet_file.relative_to(STAGING_DIR)}"
             tar.add(parquet_file, arcname=arcname)
             rel_key = str(parquet_file.relative_to(STAGING_DIR))
+            size = parquet_file.stat().st_size
+            rows = len(pd.read_parquet(parquet_file, columns=[]))
+            md5 = _md5(parquet_file)
             manifest["datasets"][rel_key] = {
-                "size": parquet_file.stat().st_size,
-                "md5": _md5(parquet_file),
-                "rows": len(pd.read_parquet(parquet_file, columns=[])),
+                "size": size,
+                "md5": md5,
+                "rows": rows,
             }
+            manifest["files"].append({"path": rel_key, "size": size, "rows": rows, "md5": md5})
+            manifest["total_rows"] += rows
+            manifest["total_size"] += size
 
         # 写入 manifest
         manifest_path = STAGING_DIR / "manifest.json"
@@ -799,7 +822,7 @@ def main():
         print()
 
     if not args.dry_run and not args.no_package:
-        _package(max_mb=max_mb)
+        _package(max_mb=max_mb, incremental=bool(args.incremental), lookback_days=args.incremental)
 
 
 if __name__ == "__main__":

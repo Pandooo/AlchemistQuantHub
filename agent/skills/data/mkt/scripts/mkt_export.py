@@ -197,6 +197,8 @@ DATASETS = {
         "sql_fn": _sql_rsk,
         "sql_fn_quarter": _sql_rsk_quarter,  # v2: 季度分块查询
         "path": "cn_eq_barra_cne5/rsk/{year}",
+        "date_col": "trade_date",
+        "merge_key": ["trade_code", "trade_date"],
         "params": "year_substr",
         "chunksize": 300000,  # 流式读写, 防止 OOM (单年 ~1.2M 行)
         "min_days_per_year": 200,  # 覆盖完整性校验: 年天数 < 200 视为 FAILED
@@ -208,6 +210,8 @@ DATASETS = {
         "sql_fn": _sql_dret,
         "sql_fn_quarter": _sql_dret_quarter,
         "path": "cn_eq_barra_cne5/dret/{year}",
+        "date_col": "trade_date",
+        "merge_key": ["trade_code", "trade_date"],
         "params": "year_substr",
         "min_days_per_year": 200,
         "min_month_span": 10,
@@ -218,6 +222,8 @@ DATASETS = {
         "sql_fn": _sql_forecast,
         "sql_fn_quarter": _sql_forecast_quarter,
         "path": "cn_eq_stock_forecast/{year}",
+        "date_col": "trade_date",
+        "merge_key": ["trade_code", "trade_date"],
         "params": "year_substr",
         "chunksize": 200000,
         "min_days_per_year": 200,
@@ -411,7 +417,13 @@ def export_incremental(engine, key, dataset, staging, lookback_days, dry_run=Fal
     out_path = staging / rel_path
 
     _INCR_META[key] = {
-        "date_col": date_col,
+        "schema_version": "raw_incremental_v2",
+        "date_col": dataset.get("date_col") or date_col,  # legacy
+        "partition_col": dataset.get("partition_col") or dataset.get("date_col") or date_col,
+        "biz_date_col": dataset.get("biz_date_col") or dataset.get("date_col") or date_col,
+        "pit_col": dataset.get("pit_col") or dataset.get("watermark_col") or dataset.get("date_col") or date_col,
+        "watermark_col": dataset.get("watermark_col") or dataset.get("date_col") or date_col,
+        "merge_key": dataset.get("merge_key") or dataset.get("dedup_keys") or [],
         "path_tmpl": dataset["path"] + ".parquet",
     }
 
