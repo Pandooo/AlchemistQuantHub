@@ -35,7 +35,7 @@ from pathlib import Path
 
 
 REQUIRED_PARQUETS = (
-    "score.parquet",
+    "processed_score.parquet",
     "coverage_series.parquet",
     "summary.parquet",
     "summary_by_year.parquet",
@@ -51,6 +51,9 @@ REQUIRED_PARQUETS = (
     "autocorrelation.parquet",
     "group_summary.parquet",
 )
+
+SINGLE_MODE_SCORE_FILE = "score.parquet"
+DUAL_BRANCHES = ("raw", "neutralized_industry_size")
 
 REQUIRED_OTHER_FILES = (
     "factor_quick_check.json",
@@ -86,18 +89,23 @@ REQUIRED_METADATA_FIELDS = (
 )
 
 
-def check_factor_dir(factor_dir: Path, rebalance_period: int) -> tuple[list, list]:
+def _required_parquets_for(output_dir: Path) -> tuple[str, ...]:
+    if (output_dir / SINGLE_MODE_SCORE_FILE).exists():
+        return (SINGLE_MODE_SCORE_FILE, *REQUIRED_PARQUETS)
+    return REQUIRED_PARQUETS
+
+
+def check_output_dir(output_dir: Path, rebalance_period: int, *, factor_code: str) -> tuple[list, list]:
     fails: list[str] = []
     warns: list[str] = []
-    factor_code = factor_dir.name
 
     # 1-2. parquet 基础
-    for p in REQUIRED_PARQUETS:
-        f = factor_dir / p
+    for p in _required_parquets_for(output_dir):
+        f = output_dir / p
         if not f.exists():
             fails.append(f"[{factor_code}] 缺 {p}")
 
-    params_path = factor_dir / "params.json"
+    params_path = output_dir / "params.json"
     if params_path.exists():
         try:
             params = json.loads(params_path.read_text(encoding="utf-8"))
@@ -111,22 +119,22 @@ def check_factor_dir(factor_dir: Path, rebalance_period: int) -> tuple[list, lis
 
     # json + md
     for p in REQUIRED_OTHER_FILES:
-        f = factor_dir / p
+        f = output_dir / p
         if not f.exists():
             fails.append(f"[{factor_code}] 缺 {p}")
 
     # 8-13. charts
-    charts_dir = factor_dir / "charts"
+    charts_dir = output_dir / "charts"
     if not charts_dir.exists():
         fails.append(f"[{factor_code}] 缺 charts/ 目录")
     else:
         for p in REQUIRED_CHARTS:
-            f = factor_dir / p
+            f = output_dir / p
             if not f.exists():
                 fails.append(f"[{factor_code}] 缺 {p}")
 
     # factor_quick_check.json 8 字段深度校验
-    qc_path = factor_dir / "factor_quick_check.json"
+    qc_path = output_dir / "factor_quick_check.json"
     if qc_path.exists():
         try:
             qc = json.loads(qc_path.read_text(encoding="utf-8"))
@@ -150,7 +158,7 @@ def check_factor_dir(factor_dir: Path, rebalance_period: int) -> tuple[list, lis
         except Exception as e:
             fails.append(f"[{factor_code}] factor_quick_check.json 解析失败: {e}")
 
-    leakage_path = factor_dir / "leakage_audit.json"
+    leakage_path = output_dir / "leakage_audit.json"
     if leakage_path.exists():
         try:
             leakage = json.loads(leakage_path.read_text(encoding="utf-8"))
@@ -159,7 +167,7 @@ def check_factor_dir(factor_dir: Path, rebalance_period: int) -> tuple[list, lis
         except Exception as e:
             fails.append(f"[{factor_code}] leakage_audit.json 解析失败: {e}")
 
-    runtime_path = factor_dir / "runtime_inputs.json"
+    runtime_path = output_dir / "runtime_inputs.json"
     if runtime_path.exists():
         try:
             runtime = json.loads(runtime_path.read_text(encoding="utf-8"))
@@ -169,7 +177,7 @@ def check_factor_dir(factor_dir: Path, rebalance_period: int) -> tuple[list, lis
         except Exception as e:
             fails.append(f"[{factor_code}] runtime_inputs.json 解析失败: {e}")
 
-    lineage_path = factor_dir / "preprocess_lineage.json"
+    lineage_path = output_dir / "preprocess_lineage.json"
     if lineage_path.exists():
         try:
             lineage = json.loads(lineage_path.read_text(encoding="utf-8"))
@@ -185,7 +193,23 @@ def check_factor_dir(factor_dir: Path, rebalance_period: int) -> tuple[list, lis
     return fails, warns
 
 
-def check_round_dir(round_dir: Path, rebalance_period: int) -> tuple[list, list]:
+def check_factor_dir(factor_dir: Path, rebalance_period: int, *, branch_mode: str) -> tuple[list, list]:
+    if branch_mode == "raw-neutralized":
+        fails: list[str] = []
+        warns: list[str] = []
+        for branch in DUAL_BRANCHES:
+            output_dir = factor_dir / branch
+            if not output_dir.exists():
+                fails.append(f"[{factor_dir.name}/{branch}] 缺分支目录")
+                continue
+            sub_fails, sub_warns = check_output_dir(output_dir, rebalance_period, factor_code=f"{factor_dir.name}/{branch}")
+            fails.extend(sub_fails)
+            warns.extend(sub_warns)
+        return fails, warns
+    return check_output_dir(factor_dir, rebalance_period, factor_code=factor_dir.name)
+
+
+def check_round_dir(round_dir: Path, rebalance_period: int, *, branch_mode: str) -> tuple[list, list]:
     fails: list[str] = []
     warns: list[str] = []
 
@@ -226,7 +250,7 @@ def check_round_dir(round_dir: Path, rebalance_period: int) -> tuple[list, list]
         return fails, warns
 
     for fd in factor_subdirs:
-        sub_fails, sub_warns = check_factor_dir(fd, rebalance_period)
+        sub_fails, sub_warns = check_factor_dir(fd, rebalance_period, branch_mode=branch_mode)
         fails.extend(sub_fails)
         warns.extend(sub_warns)
 
@@ -240,11 +264,13 @@ def main() -> None:
                         help="SPEC.7 声明的 rebalance_period")
     parser.add_argument("--strict", action="store_true",
                         help="WARN 也算失败")
+    parser.add_argument("--backtest-branches", default="single", choices=["single", "raw-neutralized"],
+                        help="raw-neutralized 时校验每个 factor 下 raw/ 与 neutralized_industry_size/ 两个分支")
     args = parser.parse_args()
 
     round_dir = Path(args.round_dir)
     print(f"=== validate_artifacts — {round_dir} (rebalance_period={args.rebalance_period}) ===")
-    fails, warns = check_round_dir(round_dir, args.rebalance_period)
+    fails, warns = check_round_dir(round_dir, args.rebalance_period, branch_mode=args.backtest_branches)
 
     print(f"\n=== 校验结果 ===")
     if fails:

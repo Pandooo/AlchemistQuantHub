@@ -30,6 +30,7 @@ DEFAULT_RQ_LISTED_DATE_FIELD = "ricequant_cn_cs_basicinfo_listed_date"
 DEFAULT_RQ_ST_FIELD = "ricequant_cn_cs_st"
 DEFAULT_RQ_SUSPENDED_FIELD = "ricequant_cn_eq_stock_quote_1d_suspended"
 DEFAULT_RQ_TRADEABLE_FIELD = "ricequant_cn_eq_stock_universe_1d_all_market_member"
+DEFAULT_RQ_SIZE_FIELD = "ricequant_cn_eq_stock_valuation_1d_a_share_market_val"
 
 INDUSTRY_SCHEME_FIELD_ALIASES = {
     "sw": "gild_cn_eq_stock_industry_sw1_firstindustrycode",
@@ -70,8 +71,10 @@ class FactorScoreBacktestParams:
     winsorize_sigma: float | None = _param(3.0, "截面极值处理 sigma；None 表示不做极值处理。")
     standardize: str = _param("rank_pct", "截面标准化方法：rank_pct、zscore、minmax、none。")
     neutralize_industry: bool = _param(False, "是否做行业中性化；为 True 时会按 industry_field 或 industry_scheme 加载行业分类。")
+    neutralize_size: bool = _param(False, "是否做市值中性化；为 True 时会按 size_field 加载市值并对 log(size) 做截面 OLS 残差化。")
     industry_scheme: str | None = _param(None, "行业分类体系别名，如 sw/sws/申万、citic/zx/中信、csrc/证监会、gics；industry_field 优先级更高。")
     industry_field: str | None = _param(None, "行业分类 matrix 名；显式提供时覆盖 industry_scheme 的默认映射。")
+    size_field: str | None = _param(None, "市值 matrix 名；neutralize_size=True 时使用，默认建议米筐流通市值。")
     min_listing_days: int | None = _param(None, "IPO 剔除阈值，单位为自然日；例如 60 表示上市未满 60 天的股票不参与回测。")
     exclude_st: bool = _param(False, "是否剔除 ST 股票；默认读取米筐 ST matrix。")
     exclude_suspended: bool = _param(False, "是否剔除停牌股票；默认读取米筐 suspended matrix。")
@@ -109,6 +112,8 @@ class FactorScoreBacktestParams:
                 raise ValueError("universe backtest requires explicit standardize method")
         if self.neutralize_industry and not (self.industry_field or self.industry_scheme):
             raise ValueError("neutralize_industry=True requires industry_field or industry_scheme")
+        if self.neutralize_size and not self.size_field:
+            raise ValueError("neutralize_size=True requires size_field")
 
     @classmethod
     def param_help(cls) -> dict[str, str]:
@@ -130,8 +135,10 @@ class FactorScoreBacktestParams:
             "winsorize_sigma": self.winsorize_sigma,
             "standardize": self.standardize or "none",
             "neutralize_industry": bool(self.neutralize_industry),
+            "neutralize_size": bool(self.neutralize_size),
             "industry_scheme": self.industry_scheme,
             "industry_field": self.industry_field,
+            "size_field": self.size_field,
             "min_listing_days": self.min_listing_days,
             "exclude_st": bool(self.exclude_st),
             "exclude_suspended": bool(self.exclude_suspended),
@@ -151,6 +158,7 @@ class FactorScoreBacktestParams:
 class FactorScoreBacktestOutput:
     """Standard dataframe outputs persisted by ``run_score_backtest``."""
 
+    processed_score: pd.DataFrame
     summary: pd.DataFrame
     summary_by_year: pd.DataFrame
     group_nav: pd.DataFrame
@@ -353,6 +361,7 @@ def run_score_backtest(
     suspended: pd.DataFrame | None = None,
     listed_days: pd.DataFrame | None = None,
     industry: pd.DataFrame | None = None,
+    size: pd.DataFrame | None = None,
     barra_factors: dict[str, pd.DataFrame] | None = None,
     data_loader: Any | None = None,
     write_legacy: bool = False,
@@ -453,6 +462,16 @@ def run_score_backtest(
                 before_days=370,
             )
     industry = _normalize_optional_frame(industry, "industry")
+    if size is None and params.neutralize_size and params.size_field:
+        size = _load_matrix_field(
+            params.size_field,
+            score,
+            params,
+            data_loader=data_loader,
+            name="size",
+            columns=score.columns,
+        )
+    size = _normalize_optional_frame(size, "size")
     barra_factors = {
         name: _normalize_frame(frame, name)
         for name, frame in (barra_factors or {}).items()
@@ -477,6 +496,7 @@ def run_score_backtest(
         score.where(eligibility.reindex(index=score.index, columns=score.columns).fillna(False)),
         params=params,
         industry=industry,
+        size=size,
         calendar=close.index,
         warnings=warnings,
     )
@@ -535,6 +555,7 @@ def run_score_backtest(
     )
 
     output = FactorScoreBacktestOutput(
+        processed_score=processed_score,
         summary=summary,
         summary_by_year=summary_by_year,
         group_nav=group_nav,
@@ -1167,6 +1188,7 @@ def _preprocess_scores(
     *,
     params: FactorScoreBacktestParams,
     industry: pd.DataFrame | None,
+    size: pd.DataFrame | None,
     calendar: pd.Index | None = None,
     warnings: list[str],
 ) -> pd.DataFrame:
@@ -1182,6 +1204,12 @@ def _preprocess_scores(
                 industry.reindex(index=align_index, columns=score.columns).sort_index(),
                 score.index,
             )
+    size_aligned = None
+    if params.neutralize_size:
+        if size is None:
+            warnings.append("neutralize_size=True but no size frame was supplied; skipped")
+        else:
+            size_aligned = size.reindex(index=score.index, columns=score.columns)
 
     for dt, row in score.iterrows():
         s = row.dropna().astype(float)
@@ -1194,11 +1222,10 @@ def _preprocess_scores(
             if std and not math.isnan(float(std)):
                 sigma = float(params.winsorize_sigma)
                 s = s.clip(mu - sigma * std, mu + sigma * std)
-        if industry_aligned is not None and len(s) >= 30:
-            ind = industry_aligned.loc[dt].reindex(s.index).dropna()
-            common = s.index.intersection(ind.index)
-            if len(common) >= 30:
-                s = s.loc[common] - s.loc[common].groupby(ind.loc[common]).transform("mean")
+        ind_row = industry_aligned.loc[dt].reindex(s.index) if industry_aligned is not None else None
+        size_row = size_aligned.loc[dt].reindex(s.index) if size_aligned is not None else None
+        if (ind_row is not None or size_row is not None) and len(s) >= 30:
+            s = _neutralize_cross_section(s, industry=ind_row, size=size_row)
         method = params.standardize or "none"
         if method != "none" and len(s) >= 2:
             if method == "rank_pct":
@@ -1217,6 +1244,55 @@ def _preprocess_scores(
     out.columns = score.columns
     out.attrs.update(score.attrs)
     return out
+
+
+def _neutralize_cross_section(
+    series: pd.Series,
+    *,
+    industry: pd.Series | None = None,
+    size: pd.Series | None = None,
+) -> pd.Series:
+    """Return cross-sectional residuals after industry dummy and/or log-size OLS."""
+
+    common = pd.Index(series.dropna().index)
+    ind = None
+    log_size = None
+    if industry is not None:
+        ind = industry.reindex(common).dropna()
+        common = common.intersection(ind.index)
+    if size is not None:
+        raw_size = pd.to_numeric(size.reindex(common), errors="coerce")
+        log_size = np.log(raw_size.where(raw_size > 0)).replace([np.inf, -np.inf], np.nan).dropna()
+        common = common.intersection(log_size.index)
+
+    if len(common) < 30:
+        return series
+
+    y = series.reindex(common).astype(float)
+    controls: list[pd.DataFrame | pd.Series] = [
+        pd.Series(1.0, index=common, name="const"),
+    ]
+    if ind is not None:
+        dummies = pd.get_dummies(ind.reindex(common).astype(str), prefix="industry", drop_first=True, dtype=float)
+        if not dummies.empty:
+            controls.append(dummies)
+    if log_size is not None:
+        size_control = log_size.reindex(common).astype(float)
+        std = size_control.std(ddof=1)
+        if std and not math.isnan(float(std)):
+            size_control = (size_control - size_control.mean()) / std
+            size_control.name = "log_size"
+            controls.append(size_control)
+
+    x = pd.concat(controls, axis=1).astype(float)
+    if x.shape[1] <= 1 or len(y) <= x.shape[1] + 5:
+        return series
+    try:
+        beta, *_ = np.linalg.lstsq(x.to_numpy(dtype=float), y.to_numpy(dtype=float), rcond=None)
+    except np.linalg.LinAlgError:
+        return series
+    residual = y - pd.Series(x.to_numpy(dtype=float) @ beta, index=common)
+    return residual.rename(series.name)
 
 
 def _signal_date_sequences(
@@ -1717,6 +1793,7 @@ def _autocorrelation(score: pd.DataFrame, lags: Iterable[int]) -> pd.DataFrame:
 
 def _write_standard_outputs(output: FactorScoreBacktestOutput, out_dir: Path) -> None:
     frames = {
+        "processed_score.parquet": output.processed_score,
         "summary.parquet": output.summary,
         "summary_by_year.parquet": output.summary_by_year,
         "group_nav.parquet": output.group_nav,

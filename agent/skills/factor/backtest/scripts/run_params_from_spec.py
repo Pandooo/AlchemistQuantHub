@@ -26,6 +26,7 @@ from quant_core.factor.backtest import (
     DEFAULT_RQ_ADJ_FACTOR_FIELD,
     DEFAULT_RQ_CLOSE_FIELD,
     DEFAULT_RQ_LISTED_DATE_FIELD,
+    DEFAULT_RQ_SIZE_FIELD,
     DEFAULT_RQ_ST_FIELD,
     DEFAULT_RQ_SUSPENDED_FIELD,
     DEFAULT_RQ_TRADEABLE_FIELD,
@@ -400,8 +401,10 @@ def build_factor_run_params_from_spec(
     winsorize_sigma: float | None = None,
     standardize: str | None = None,
     neutralize_industry: bool | None = None,
+    neutralize_size: bool | None = None,
     industry_scheme: str | None = None,
     industry_field: str | None = None,
+    size_field: str | None = None,
     min_listing_days: int | None = None,
     exclude_st: bool | None = None,
     exclude_suspended: bool | None = None,
@@ -495,6 +498,7 @@ def build_factor_run_params_from_spec(
     else:
         resolved_standardize = None
     resolved_neutralize = _parse_bool(_override(bt_sources, "neutralize_industry", bv("neutralize_industry"), neutralize_industry, "CLI:--neutralize-industry"))
+    resolved_neutralize_size = _parse_bool(_override(bt_sources, "neutralize_size", bv("neutralize_size"), neutralize_size, "CLI:--neutralize-size"))
     resolved_min_listing = _parse_int(_override(bt_sources, "min_listing_days", bv("min_listing_days"), min_listing_days, "CLI:--min-listing-days"))
     resolved_exclude_st = _parse_bool(_override(bt_sources, "exclude_st", bv("exclude_st"), exclude_st, "CLI:--exclude-st"))
     resolved_exclude_suspended = _parse_bool(_override(bt_sources, "exclude_suspended", bv("exclude_suspended"), exclude_suspended, "CLI:--exclude-suspended"))
@@ -516,6 +520,7 @@ def build_factor_run_params_from_spec(
 
     industry_scheme_value = _override(bt_sources, "industry_scheme", bv("industry_scheme"), industry_scheme, "CLI:--industry-scheme")
     industry_field_value = _override(bt_sources, "industry_field", bv("industry_field"), industry_field, "CLI:--industry-field")
+    size_field_value = _override(bt_sources, "size_field", bv("size_field") or DEFAULT_RQ_SIZE_FIELD, size_field, "CLI:--size-field")
     tradeable_field_value = _override(bt_sources, "tradeable_field", bv("tradeable_field") or DEFAULT_RQ_TRADEABLE_FIELD, tradeable_field, "CLI:--tradeable-field")
     st_field_value = _override(bt_sources, "st_field", bv("st_field") or DEFAULT_RQ_ST_FIELD, st_field, "CLI:--st-field")
     suspended_field_value = _override(bt_sources, "suspended_field", bv("suspended_field") or DEFAULT_RQ_SUSPENDED_FIELD, suspended_field, "CLI:--suspended-field")
@@ -535,8 +540,10 @@ def build_factor_run_params_from_spec(
         winsorize_sigma=resolved_winsor if winsor_specified else 3.0,
         standardize=str(resolved_standardize if resolved_standardize is not None else "none"),
         neutralize_industry=bool(resolved_neutralize) if resolved_neutralize is not None else False,
+        neutralize_size=bool(resolved_neutralize_size) if resolved_neutralize_size is not None else False,
         industry_scheme=_as_str_or_none(industry_scheme_value),
         industry_field=_as_str_or_none(industry_field_value),
+        size_field=_as_str_or_none(size_field_value),
         min_listing_days=resolved_min_listing,
         exclude_st=bool(resolved_exclude_st) if resolved_exclude_st is not None else False,
         exclude_suspended=bool(resolved_exclude_suspended) if resolved_exclude_suspended is not None else False,
@@ -587,8 +594,10 @@ def _add_common_overrides(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--winsorize-sigma", type=float, default=None)
     parser.add_argument("--standardize", default=None, choices=["rank_pct", "zscore", "minmax", "none"])
     parser.add_argument("--neutralize-industry", type=_parse_bool, default=None)
+    parser.add_argument("--neutralize-size", type=_parse_bool, default=None)
     parser.add_argument("--industry-scheme", default=None)
     parser.add_argument("--industry-field", default=None)
+    parser.add_argument("--size-field", default=None)
     parser.add_argument("--min-listing-days", type=int, default=None)
     parser.add_argument("--exclude-st", type=_parse_bool, default=None)
     parser.add_argument("--exclude-suspended", type=_parse_bool, default=None)
@@ -623,8 +632,10 @@ def params_from_args(args: argparse.Namespace) -> FactorRunParams:
         winsorize_sigma=args.winsorize_sigma,
         standardize=args.standardize,
         neutralize_industry=args.neutralize_industry,
+        neutralize_size=args.neutralize_size,
         industry_scheme=args.industry_scheme,
         industry_field=args.industry_field,
+        size_field=args.size_field,
         min_listing_days=args.min_listing_days,
         exclude_st=args.exclude_st,
         exclude_suspended=args.exclude_suspended,

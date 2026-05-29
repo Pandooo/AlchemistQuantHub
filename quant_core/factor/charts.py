@@ -181,7 +181,9 @@ def render_score_backtest_charts(
         if _plot_autocorrelation_series(autocorr, path, title=f"{title_prefix} Factor Autocorrelation"):
             out["autocorrelation"] = path
 
-    score = _read_frame(root / "score.parquet")
+    score = _read_frame(root / "processed_score.parquet")
+    if score is None:
+        score = _read_frame(root / "score.parquet")
     if score is not None and not score.dropna(how="all").empty:
         path = out_dir / "factor_distribution.png"
         _plot_factor_distribution(score, path, title=f"{title_prefix} Score Distribution")
@@ -567,7 +569,12 @@ def _plot_ic_cumulative_ic(
 def _plot_groups_nav(group_nav: pd.DataFrame, path: Path, title_prefix: str) -> None:
     group_nav = group_nav.dropna(how="all").astype(float)
     colors = _group_colors(len(group_nav.columns))
-    fig, ax_nav = plt.subplots(figsize=(18, 6.2))
+    fig, (ax_nav, ax_bar) = plt.subplots(
+        1,
+        2,
+        figsize=(18, 6.2),
+        gridspec_kw={"width_ratios": [2.7, 1.0], "wspace": 0.14},
+    )
     for color, col in zip(colors, group_nav.columns, strict=False):
         s = group_nav[col].dropna()
         if len(s):
@@ -576,6 +583,26 @@ def _plot_groups_nav(group_nav: pd.DataFrame, path: Path, title_prefix: str) -> 
     ax_nav.set_ylabel("NAV")
     ax_nav.legend(loc="upper left", frameon=False, ncol=min(4, max(1, len(group_nav.columns) // 5 + 1)), fontsize=8)
     _style_axis(ax_nav)
+
+    cumulative_returns: list[float] = []
+    labels: list[str] = []
+    bar_colors: list[Any] = []
+    for color, col in zip(colors, group_nav.columns, strict=False):
+        s = group_nav[col].dropna().astype(float)
+        if len(s) >= 2 and float(s.iloc[0]) != 0.0:
+            cumulative_returns.append(float(s.iloc[-1] / s.iloc[0] - 1.0))
+            labels.append(str(col))
+            bar_colors.append(color)
+    x = np.arange(len(labels), dtype=float)
+    if len(labels):
+        ax_bar.bar(x, cumulative_returns, color=bar_colors, width=0.72)
+        ax_bar.set_xticks(x)
+        ax_bar.set_xticklabels(labels, rotation=0)
+    ax_bar.axhline(0.0, color="#9a9a9a", linewidth=0.8)
+    ax_bar.set_title("Cumulative Return", pad=8)
+    ax_bar.set_ylabel("Return")
+    _style_axis(ax_bar, percent_y=True)
+
     fig.autofmt_xdate()
     _safe_tight_layout(fig)
     fig.savefig(path, dpi=150, bbox_inches="tight")

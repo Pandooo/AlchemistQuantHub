@@ -3,9 +3,9 @@
 
 This is the second half of the backtest skill pipeline. It consumes
 ``rounds/rN/factors/<FACTOR_CODE>/score.parquet`` files produced by
-``run_factor.py`` and writes the standardized ``run_score_backtest`` outputs,
-quick checks, standard charts, per-factor reports, ``factors/_summary.csv`` and the
-round-level ``BACKTEST_REPORT.md``.
+``run_factor.py`` and writes the standardized ``run_score_backtest`` outputs.
+When requested, the same raw score is evaluated into sibling branch directories
+such as ``raw/`` and ``neutralized_industry_size/`` under each factor.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ import math
 import subprocess
 import sys
 import time
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -35,6 +36,11 @@ from quant_core.factor.runner import FactorRunner  # noqa: E402
 from quant_core.utils.round_manager import save_round_metadata  # noqa: E402
 
 from run_params_from_spec import _add_common_overrides, params_from_args  # noqa: E402
+
+
+RAW_BRANCH = "raw"
+NEUTRALIZED_BRANCH = "neutralized_industry_size"
+BRANCH_MODE_DUAL = "raw-neutralized"
 
 
 def _info(message: str) -> None:
@@ -163,6 +169,8 @@ def _child_command(args: argparse.Namespace, factor_code: str) -> list[str]:
         cmd.extend(["--user", args.user])
     if args.factor_name:
         cmd.extend(["--factor-name", args.factor_name])
+    if args.backtest_branches:
+        cmd.extend(["--backtest-branches", args.backtest_branches])
     if args.skip_existing:
         cmd.append("--skip-existing")
     for name, flag in (
@@ -181,8 +189,10 @@ def _child_command(args: argparse.Namespace, factor_code: str) -> list[str]:
         ("winsorize_sigma", "--winsorize-sigma"),
         ("standardize", "--standardize"),
         ("neutralize_industry", "--neutralize-industry"),
+        ("neutralize_size", "--neutralize-size"),
         ("industry_scheme", "--industry-scheme"),
         ("industry_field", "--industry-field"),
+        ("size_field", "--size-field"),
         ("min_listing_days", "--min-listing-days"),
         ("exclude_st", "--exclude-st"),
         ("exclude_suspended", "--exclude-suspended"),
@@ -202,27 +212,45 @@ def _child_command(args: argparse.Namespace, factor_code: str) -> list[str]:
     return cmd
 
 
-def _backtest_complete(factor_dir: Path) -> bool:
+def _branch_output_dirs(factor_dir: Path, branch_mode: str) -> list[Path]:
+    if branch_mode == BRANCH_MODE_DUAL:
+        return [factor_dir / RAW_BRANCH, factor_dir / NEUTRALIZED_BRANCH]
+    return [factor_dir]
+
+
+def _backtest_output_complete(output_dir: Path) -> bool:
     required = (
         "summary.parquet",
         "factor_quick_check.json",
         "leakage_audit.json",
         "FACTOR_REPORT.md",
     )
-    return all((factor_dir / name).exists() for name in required)
+    return all((output_dir / name).exists() for name in required)
 
 
-def _row_path(factor_dir: Path) -> Path:
-    return factor_dir / "backtest_row.json"
+def _backtest_complete(factor_dir: Path, branch_mode: str) -> bool:
+    return all(_backtest_output_complete(output_dir) for output_dir in _branch_output_dirs(factor_dir, branch_mode))
 
 
-def _row_from_quick_check(factor_dir: Path) -> dict[str, Any]:
-    qc = json.loads((factor_dir / "factor_quick_check.json").read_text(encoding="utf-8"))
+def _row_path(output_dir: Path) -> Path:
+    return output_dir / "backtest_row.json"
+
+
+def _output_identity(output_dir: Path) -> tuple[str, str]:
+    if output_dir.name in {RAW_BRANCH, NEUTRALIZED_BRANCH} and (output_dir.parent / "score.parquet").exists():
+        return output_dir.parent.name, output_dir.name
+    return output_dir.name, "single"
+
+
+def _row_from_quick_check(output_dir: Path) -> dict[str, Any]:
+    qc = json.loads((output_dir / "factor_quick_check.json").read_text(encoding="utf-8"))
     summary = qc.get("summary", {})
     checks = qc.get("checks", {})
     metadata = qc.get("metadata", {})
+    factor_code, branch = _output_identity(output_dir)
     return {
-        "factor_code": factor_dir.name,
+        "factor_code": factor_code,
+        "branch": qc.get("branch", branch),
         "origin": metadata.get("origin"),
         "ic": summary.get("ic"),
         "icir": summary.get("icir"),
@@ -239,15 +267,23 @@ def _row_from_quick_check(factor_dir: Path) -> dict[str, Any]:
     }
 
 
-def _row_from_factor_dir(factor_dir: Path) -> dict[str, Any]:
-    row_file = _row_path(factor_dir)
+def _row_from_output_dir(output_dir: Path) -> dict[str, Any]:
+    row_file = _row_path(output_dir)
     if row_file.exists():
         return json.loads(row_file.read_text(encoding="utf-8"))
-    return _row_from_quick_check(factor_dir)
+    return _row_from_quick_check(output_dir)
 
 
-def _write_backtest_row(factor_dir: Path, row: dict[str, Any]) -> None:
-    _row_path(factor_dir).write_text(
+def _rows_from_factor_dir(factor_dir: Path, branch_mode: str) -> list[dict[str, Any]]:
+    return [
+        _row_from_output_dir(output_dir)
+        for output_dir in _branch_output_dirs(factor_dir, branch_mode)
+        if _backtest_output_complete(output_dir)
+    ]
+
+
+def _write_backtest_row(output_dir: Path, row: dict[str, Any]) -> None:
+    _row_path(output_dir).write_text(
         json.dumps(row, ensure_ascii=False, indent=2, default=str),
         encoding="utf-8",
     )
@@ -267,7 +303,7 @@ def _post_processing_lineage(cls: type | None) -> list[dict[str, Any]]:
     return rows
 
 
-def _preprocess_lineage_payload(cls: type | None, params) -> dict[str, Any]:
+def _preprocess_lineage_payload(cls: type | None, params, *, branch: str) -> dict[str, Any]:
     factor_stage = _post_processing_lineage(cls)
 
     def has_factor_stage(*keywords: str) -> bool:
@@ -278,11 +314,14 @@ def _preprocess_lineage_payload(cls: type | None, params) -> dict[str, Any]:
         return False
 
     backtest_stage = {
+        "branch": branch,
         "winsorize_sigma": params.winsorize_sigma,
         "standardize": params.standardize or "none",
         "neutralize_industry": bool(params.neutralize_industry),
+        "neutralize_size": bool(params.neutralize_size),
         "industry_scheme": params.industry_scheme,
         "industry_field": params.industry_field,
+        "size_field": params.size_field,
         "universe": params.universe,
     }
     active = {
@@ -295,7 +334,7 @@ def _preprocess_lineage_payload(cls: type | None, params) -> dict[str, Any]:
             ("standard", "zscore", "rank", "scale"),
         ),
         "neutralize": (
-            bool(params.neutralize_industry),
+            bool(params.neutralize_industry) or bool(params.neutralize_size),
             ("neutral", "orthogonal", "residual"),
         ),
     }
@@ -307,6 +346,7 @@ def _preprocess_lineage_payload(cls: type | None, params) -> dict[str, Any]:
     return {
         "factor_stage": factor_stage,
         "backtest_stage": backtest_stage,
+        "branch": branch,
         "duplicates": duplicates,
         "duplicate_check": duplicate_check,
         "domain_note": "重复项需要在 SPEC.7.2.1 证明处理域不同; 否则视为重复处理风险。",
@@ -368,7 +408,7 @@ def _group_monotonicity(group_summary: pd.DataFrame) -> dict[str, Any]:
     return payload
 
 
-def _quick_check(code: str, cls: type | None, output, score: pd.DataFrame) -> dict[str, Any]:
+def _quick_check(code: str, cls: type | None, output, score: pd.DataFrame, *, branch: str) -> dict[str, Any]:
     md = _metadata_for(code, cls)
     summary_row = output.summary.iloc[0].to_dict() if not output.summary.empty else {}
     h = int(output.params.rebalance_period)
@@ -388,6 +428,7 @@ def _quick_check(code: str, cls: type | None, output, score: pd.DataFrame) -> di
 
     return {
         "ok": True,
+        "branch": branch,
         "metadata": md,
         "params": {
             "start_date": output.params.start,
@@ -403,6 +444,9 @@ def _quick_check(code: str, cls: type | None, output, score: pd.DataFrame) -> di
             "winsorize_sigma": output.params.winsorize_sigma,
             "standardize": output.params.standardize,
             "neutralize_industry": output.params.neutralize_industry,
+            "neutralize_size": output.params.neutralize_size,
+            "industry_field": output.params.industry_field,
+            "size_field": output.params.size_field,
             "universe_size": int(score.shape[1]),
             "date_count": int(score.shape[0]),
         },
@@ -477,10 +521,12 @@ def _write_factor_report(qc: dict[str, Any], diagnostics_md: str, factor_dir: Pa
     md = qc["metadata"]
     p = qc["params"]
     s = qc["summary"]
+    branch = qc.get("branch", "single")
     lines = [
-        f"# FACTOR_REPORT — {md['factor_code']}",
+        f"# FACTOR_REPORT — {md['factor_code']} / {branch}",
         "",
         f"> 因子名: {md.get('factor_name') or md['factor_code']}",
+        f"> 回测分支: {branch}",
         f"> 分类: {md.get('category') or '-'}  频率: {md.get('frequency') or '-'}  作者: {md.get('author') or '-'}",
         f"> 区间: {p.get('start_date')} ~ {p.get('end_date')}  rebalance_period={p.get('rebalance_period')}",
         "",
@@ -536,12 +582,12 @@ def _write_round_report(round_dir: Path, rows: list[dict[str, Any]], *, params: 
         "",
         "## §1 因子横向汇总",
         "",
-        "| factor_code | IC | ICIR | long_ann | rel_ann | max_dd | suspect |",
-        "|---|---:|---:|---:|---:|---:|---|",
+        "| factor_code | branch | IC | ICIR | long_ann | rel_ann | max_dd | suspect |",
+        "|---|---|---:|---:|---:|---:|---:|---|",
     ]
     for row in rows:
         lines.append(
-            f"| {row['factor_code']} | {_fmt(row.get('ic'))} | {_fmt(row.get('icir'))} | "
+            f"| {row['factor_code']} | {row.get('branch', 'single')} | {_fmt(row.get('ic'))} | {_fmt(row.get('icir'))} | "
             f"{_fmt(row.get('long_annualized_return'))} | {_fmt(row.get('long_relative_annualized_return'))} | "
             f"{_fmt(row.get('max_drawdown'), signed=False)} | {row.get('suspect')} |"
         )
@@ -556,6 +602,25 @@ def _write_round_report(round_dir: Path, rows: list[dict[str, Any]], *, params: 
     (round_dir / "BACKTEST_REPORT.md").write_text("\n".join(lines), encoding="utf-8")
 
 
+def _branch_param_sets(bt_params, branch_mode: str) -> list[tuple[str, Any]]:
+    if branch_mode != BRANCH_MODE_DUAL:
+        return [("single", bt_params)]
+    raw_params = replace(
+        bt_params,
+        neutralize_industry=False,
+        neutralize_size=False,
+    )
+    neutralized_params = replace(
+        bt_params,
+        neutralize_industry=True,
+        neutralize_size=True,
+    )
+    return [
+        (RAW_BRANCH, raw_params),
+        (NEUTRALIZED_BRANCH, neutralized_params),
+    ]
+
+
 def _run_one_backtest(
     *,
     round_dir: Path,
@@ -564,7 +629,8 @@ def _run_one_backtest(
     runner: FactorRunner,
     bt_params,
     runtime_params,
-) -> dict[str, Any]:
+    branch_mode: str,
+) -> list[dict[str, Any]]:
     code = factor_dir.name
     _info(f"backtest {code}")
     _append_progress_event(round_dir, {
@@ -581,70 +647,77 @@ def _run_one_backtest(
         universe=bt_params.universe,
         score=score,
     )
-    output = run_score_backtest(
-        factor_dir / "score.parquet",
-        factor_dir,
-        bt_params,
-        target_universe=target_universe,
-        write_legacy=False,
-    )
-    runtime_payload = runtime_params.to_dict()
-    runtime_payload["factor_code"] = code
-    (factor_dir / "runtime_inputs.json").write_text(
-        json.dumps(runtime_payload, ensure_ascii=False, indent=2, default=str),
-        encoding="utf-8",
-    )
-    preprocess_lineage = _preprocess_lineage_payload(cls, bt_params)
-    (factor_dir / "preprocess_lineage.json").write_text(
-        json.dumps(preprocess_lineage, ensure_ascii=False, indent=2, default=str),
-        encoding="utf-8",
-    )
-    _coverage_series(output).to_frame(name="coverage").to_parquet(factor_dir / "coverage_series.parquet")
-    qc = _quick_check(code, cls, output, score)
-    _attach_leakage(
-        qc,
-        factor_dir,
-        score,
-        entry_lag=int(bt_params.entry_lag),
-        rebalance_period=int(bt_params.rebalance_period),
-    )
-    qc["checks"]["preprocess_duplicate_check"] = preprocess_lineage["duplicate_check"]
-    qc["checks"]["preprocess_duplicates"] = preprocess_lineage["duplicates"]
-    diagnostics_md = (
-        "- 标准 summary / summary_by_year / leakage_audit 已生成。\n"
-        "- 结果锚点、业务解释和 SUSPECT 复核由 align/standard 基于标准产物执行。"
-    )
-    (factor_dir / "factor_quick_check.json").write_text(
-        json.dumps(qc, ensure_ascii=False, indent=2, default=str),
-        encoding="utf-8",
-    )
-    _write_factor_report(qc, diagnostics_md, factor_dir)
+    rows: list[dict[str, Any]] = []
+    for branch, branch_params in _branch_param_sets(bt_params, branch_mode):
+        output_dir = factor_dir if branch == "single" else factor_dir / branch
+        _info(f"backtest {code}/{branch}")
+        output = run_score_backtest(
+            factor_dir / "score.parquet",
+            output_dir,
+            branch_params,
+            target_universe=target_universe,
+            write_legacy=False,
+        )
+        runtime_payload = runtime_params.to_dict()
+        runtime_payload["factor_code"] = code
+        runtime_payload["backtest_branch"] = branch
+        (output_dir / "runtime_inputs.json").write_text(
+            json.dumps(runtime_payload, ensure_ascii=False, indent=2, default=str),
+            encoding="utf-8",
+        )
+        preprocess_lineage = _preprocess_lineage_payload(cls, branch_params, branch=branch)
+        (output_dir / "preprocess_lineage.json").write_text(
+            json.dumps(preprocess_lineage, ensure_ascii=False, indent=2, default=str),
+            encoding="utf-8",
+        )
+        _coverage_series(output).to_frame(name="coverage").to_parquet(output_dir / "coverage_series.parquet")
+        qc = _quick_check(code, cls, output, output.processed_score, branch=branch)
+        _attach_leakage(
+            qc,
+            output_dir,
+            score,
+            entry_lag=int(branch_params.entry_lag),
+            rebalance_period=int(branch_params.rebalance_period),
+        )
+        qc["checks"]["preprocess_duplicate_check"] = preprocess_lineage["duplicate_check"]
+        qc["checks"]["preprocess_duplicates"] = preprocess_lineage["duplicates"]
+        diagnostics_md = (
+            "- 标准 summary / summary_by_year / leakage_audit 已生成。\n"
+            "- 结果锚点、业务解释和 SUSPECT 复核由 align/standard 基于标准产物执行。"
+        )
+        (output_dir / "factor_quick_check.json").write_text(
+            json.dumps(qc, ensure_ascii=False, indent=2, default=str),
+            encoding="utf-8",
+        )
+        _write_factor_report(qc, diagnostics_md, output_dir)
 
-    summary_row = output.summary.iloc[0].to_dict() if not output.summary.empty else {}
-    row = {
-        "factor_code": code,
-        "origin": qc["metadata"].get("origin"),
-        "ic": summary_row.get("ic"),
-        "icir": summary_row.get("icir"),
-        "long_cumulative_return": summary_row.get("long_cumulative_return"),
-        "long_relative_return": summary_row.get("long_relative_return"),
-        "long_annualized_return": summary_row.get("long_annualized_return"),
-        "long_relative_annualized_return": summary_row.get("long_relative_annualized_return"),
-        "max_drawdown": summary_row.get("max_drawdown"),
-        "sharpe": summary_row.get("sharpe"),
-        "calmar": summary_row.get("calmar"),
-        "coverage": summary_row.get("coverage"),
-        "suspect": qc.get("checks", {}).get("suspect", False),
-        "preprocess_duplicate_check": preprocess_lineage["duplicate_check"],
-    }
-    _write_backtest_row(factor_dir, row)
+        summary_row = output.summary.iloc[0].to_dict() if not output.summary.empty else {}
+        row = {
+            "factor_code": code,
+            "branch": branch,
+            "origin": qc["metadata"].get("origin"),
+            "ic": summary_row.get("ic"),
+            "icir": summary_row.get("icir"),
+            "long_cumulative_return": summary_row.get("long_cumulative_return"),
+            "long_relative_return": summary_row.get("long_relative_return"),
+            "long_annualized_return": summary_row.get("long_annualized_return"),
+            "long_relative_annualized_return": summary_row.get("long_relative_annualized_return"),
+            "max_drawdown": summary_row.get("max_drawdown"),
+            "sharpe": summary_row.get("sharpe"),
+            "calmar": summary_row.get("calmar"),
+            "coverage": summary_row.get("coverage"),
+            "suspect": qc.get("checks", {}).get("suspect", False),
+            "preprocess_duplicate_check": preprocess_lineage["duplicate_check"],
+        }
+        _write_backtest_row(output_dir, row)
+        rows.append(row)
     _append_progress_event(round_dir, {
         "phase": "run_backtest",
         "event": "factor_done",
         "factor_code": code,
-        "duplicate_check": preprocess_lineage["duplicate_check"],
+        "branches": [row["branch"] for row in rows],
     })
-    return row
+    return rows
 
 
 def _run_parallel_backtests(
@@ -670,9 +743,10 @@ def _run_parallel_backtests(
         while queue and len(running) < workers:
             factor_dir = queue.pop(0)
             code = factor_dir.name
-            if args.skip_existing and _backtest_complete(factor_dir):
-                if not _row_path(factor_dir).exists():
-                    _write_backtest_row(factor_dir, _row_from_quick_check(factor_dir))
+            if args.skip_existing and _backtest_complete(factor_dir, args.backtest_branches):
+                for output_dir in _branch_output_dirs(factor_dir, args.backtest_branches):
+                    if not _row_path(output_dir).exists():
+                        _write_backtest_row(output_dir, _row_from_quick_check(output_dir))
                 skipped.append(code)
                 _info(f"skip existing backtest {code}")
                 _append_progress_event(round_dir, {
@@ -727,7 +801,12 @@ def _run_parallel_backtests(
         failed_text = ", ".join(f"{code}:{ret}" for code, ret in failures)
         raise RuntimeError(f"并行 backtest 子进程失败: {failed_text}")
 
-    rows = [_row_from_factor_dir(factor_dir) for factor_dir in factor_dirs if _backtest_complete(factor_dir)]
+    rows = [
+        row
+        for factor_dir in factor_dirs
+        if _backtest_complete(factor_dir, args.backtest_branches)
+        for row in _rows_from_factor_dir(factor_dir, args.backtest_branches)
+    ]
     _append_progress_event(round_dir, {
         "phase": "run_backtest",
         "event": "parallel_done",
@@ -754,6 +833,12 @@ def main() -> int:
     parser.add_argument("--factor-name", default="")
     parser.add_argument("--workers", type=int, default=1, help="Parallel backtest subprocesses")
     parser.add_argument("--skip-existing", action="store_true", help="Skip factors whose backtest outputs already exist")
+    parser.add_argument(
+        "--backtest-branches",
+        default="single",
+        choices=["single", BRANCH_MODE_DUAL],
+        help="single=旧式根目录产物; raw-neutralized=在每个 factor 下写 raw/ 和 neutralized_industry_size/ 两套回测产物",
+    )
     parser.add_argument("--no-round-metadata", action="store_true", help=argparse.SUPPRESS)
     _add_common_overrides(parser)
     args = parser.parse_args()
@@ -790,24 +875,26 @@ def main() -> int:
         rows: list[dict[str, Any]] = []
         for factor_dir in factor_dirs:
             code = factor_dir.name
-            if args.skip_existing and _backtest_complete(factor_dir):
-                if not _row_path(factor_dir).exists():
-                    _write_backtest_row(factor_dir, _row_from_quick_check(factor_dir))
+            if args.skip_existing and _backtest_complete(factor_dir, args.backtest_branches):
+                for output_dir in _branch_output_dirs(factor_dir, args.backtest_branches):
+                    if not _row_path(output_dir).exists():
+                        _write_backtest_row(output_dir, _row_from_quick_check(output_dir))
                 _info(f"skip existing backtest {code}")
-                rows.append(_row_from_factor_dir(factor_dir))
+                rows.extend(_rows_from_factor_dir(factor_dir, args.backtest_branches))
                 _append_progress_event(round_dir, {
                     "phase": "run_backtest",
                     "event": "factor_skipped_existing",
                     "factor_code": code,
                 })
                 continue
-            rows.append(_run_one_backtest(
+            rows.extend(_run_one_backtest(
                 round_dir=round_dir,
                 factor_dir=factor_dir,
                 cls=class_map.get(code),
                 runner=runner,
                 bt_params=bt_params,
                 runtime_params=runtime_params,
+                branch_mode=args.backtest_branches,
             ))
 
     if args.no_round_metadata:
@@ -820,10 +907,11 @@ def main() -> int:
     save_round_metadata(
         round_dir,
         phases={"backtest_factors": "done"},
-        factor_codes=[row["factor_code"] for row in rows],
+        factor_codes=sorted({row["factor_code"] for row in rows}),
         backtest_suspect=any(bool(row.get("suspect")) for row in rows),
         suspect_breaches=[],
         backtest_params=bt_params.to_dict(),
+        backtest_branches=args.backtest_branches,
         runtime_inputs=runtime_params.to_dict(),
         backtest_elapsed_sec=round(time.time() - started, 2),
         backtest_parallel=parallel_payload,

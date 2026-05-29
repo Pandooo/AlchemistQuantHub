@@ -2,7 +2,9 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from matplotlib.figure import Figure
 
+from quant_core.factor import charts as charts_mod
 from quant_core.factor.backtest import FactorScoreBacktestParams, run_score_backtest
 from quant_core.factor.charts import render_score_backtest_charts
 
@@ -122,3 +124,27 @@ def test_backtest_params_expose_user_help() -> None:
     assert "收益评价窗口" in help_map["rebalance_period"]
     assert "行业分类体系" in help_map["industry_scheme"]
     assert "偏股混合基金指数" in help_map["benchmark"]
+
+
+def test_groups_nav_chart_keeps_cumulative_bar_panel(tmp_path: Path, monkeypatch) -> None:
+    dates = pd.bdate_range("2024-01-02", periods=5)
+    group_nav = pd.DataFrame(
+        {
+            "G1": [1.0, 1.01, 1.02, 1.03, 1.04],
+            "G2": [1.0, 1.00, 1.03, 1.05, 1.08],
+            "G3": [1.0, 0.99, 1.01, 1.04, 1.09],
+        },
+        index=dates,
+    )
+    captured: dict[str, int] = {}
+
+    def fake_savefig(fig: Figure, *args, **kwargs) -> None:
+        captured["axes"] = len(fig.axes)
+        captured["line_count"] = len(fig.axes[0].lines)
+        captured["bar_count"] = len(fig.axes[1].patches)
+
+    monkeypatch.setattr(Figure, "savefig", fake_savefig)
+
+    charts_mod._plot_groups_nav(group_nav, tmp_path / "groups_nav.png", "TEST")
+
+    assert captured == {"axes": 2, "line_count": 3, "bar_count": 3}

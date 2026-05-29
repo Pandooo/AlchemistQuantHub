@@ -274,7 +274,7 @@ FactorRunner().run(MyModelFactor, start="2020-01-01", end="2020-12-31", artifact
 - `n_groups`: 分层组数。例如用户裁决 20 组则传 `n_groups=20`
 - `benchmark`: 默认名称为 `偏股混合基金指数`；若未提供 `benchmark_field` / `benchmark_close`, 标准回测会退化为测试池等权基准并写入 `warnings.json`。
 - `winsorize_sigma` / `standardize`: 评价层截面预处理, 必须由 SPEC 显式声明；若 `BaseFactor.post_processing` 已经定义最终因子值, 评价层可传 `winsorize_sigma=None` / `standardize="none"` 作为显式 no-op。
-- `neutralize_industry`: 评价层行业中性化。若 factor post_process 已经做中性化, 回测层再次启用必须说明处理域不同, 否则属于重复处理风险。
+- `neutralize_industry` / `neutralize_size`: 评价层中性化。行业字段走 `industry_field` 的 PIT 状态面板; 市值字段走 `size_field` 并对 `log(size)` 做截面 OLS 残差化。若 factor post_process 已经做中性化, 回测层再次启用必须说明处理域不同, 否则属于重复处理风险。
 - `industry_scheme`: 行业中性化体系别名, 支持 `sw` / `sws` / `申万`, `citic` / `zx` / `中信`, `csrc` / `证监会`, `gics`；`industry_field` 显式 matrix 名优先。
 - `close_field` / `adj_factor_field`: API 层保留米筐默认字段, 但 skill 层必须按 SPEC.7 显式声明；原文明确不复权时传 `adj_factor_field=None`, 不允许靠默认值决定收益口径。
 - `st_field` / `suspended_field` / `listed_date_field`: ST、停牌、IPO mask 默认指向米筐 matrix；缺失 matrix 的生成必须在 factor backtest skill / data skill 层走 `auto-data:ricequant` + `matrix-build`, 不在 `quant_core` 内直接拉 raw 或写 matrix。
@@ -284,6 +284,7 @@ FactorRunner().run(MyModelFactor, start="2020-01-01", end="2020-12-31", artifact
 回测流水线必须额外落地:
 
 - `summary.parquet` / `summary_by_year.parquet`: 总体与年度标准 summary
+- `processed_score.parquet`: 回测评价层清洗、去极值、中性化和标准化后的分组/IC 输入；原始公式值仍由上游 `score.parquet` 保存。
 - `group_nav.parquet` / `group_summary.parquet`: 合并分组净值与分组统计
 - `long_nav.parquet` / `long_short_returns.parquet` / `start_offset_long_nav.parquet`: 多头、基准、相对、多空与不同起点净值
 - `ic_series.parquet` / `cumulative_ic.parquet`: IC 序列与累计 IC
