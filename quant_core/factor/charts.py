@@ -445,6 +445,26 @@ def _plot_nav_lines(
     plt.close(fig)
 
 
+def _series_merge_asof(series: pd.Series, target_index: pd.Index) -> pd.Series:
+    source = (
+        series.dropna()
+        .rename("value")
+        .reset_index()
+        .rename(columns={series.index.name or "index": "date"})
+    )
+    target = pd.DataFrame({"date": pd.DatetimeIndex(target_index)})
+    if source.empty:
+        return pd.Series(index=target_index, dtype=float)
+    source["date"] = pd.to_datetime(source["date"])
+    aligned = pd.merge_asof(
+        target.sort_values("date"),
+        source.sort_values("date"),
+        on="date",
+        direction="backward",
+    )
+    return pd.Series(aligned["value"].to_numpy(), index=target_index)
+
+
 def _plot_ic_cumulative_ic(
     ic: pd.DataFrame,
     cumulative_ic: pd.DataFrame | None,
@@ -460,7 +480,7 @@ def _plot_ic_cumulative_ic(
     if cumulative_ic is not None and not cumulative_ic.dropna(how="all").empty:
         cum = cumulative_ic.astype(float)
         cum_col = _first_existing(cum, (primary_col.replace("ic_", "cumulative_ic_"), str(cum.columns[0])))
-        cumulative = cum[cum_col].reindex(primary.index).ffill() if cum_col else primary.fillna(0.0).cumsum()
+        cumulative = _series_merge_asof(cum[cum_col], primary.index) if cum_col else primary.fillna(0.0).cumsum()
     else:
         cumulative = primary.fillna(0.0).cumsum()
 

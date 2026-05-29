@@ -6,6 +6,7 @@
 - matrix_catalog: matrix 反向检索 (by_field / suggest / search_md / alternatives)
 - time_consistency: raw vs matrix 时间一致性
 - matrix_query: MatrixAdapter (按需查询接口)
+- event_state: 稀疏事件区间 → 完整事件日状态快照 + row-level as-of
 - md_generator: matrix .md 4 节自动派生
 - cache_writer: cache 子目录式落地
 - form_handlers/: 5 形态 handler
@@ -23,6 +24,13 @@ from quant_core.data.adapter.md_generator import (
     RawUsage,
     SourceInfo,
 )
+from quant_core.data.adapter.event_state import (
+    build_event_state_snapshots,
+    event_state_asof_to_calendar,
+    event_state_at,
+    event_state_snapshots_to_otv,
+    sparse_observation_asof_to_calendar,
+)
 from quant_core.data.adapter.raw_to_matrix import convert as raw_to_matrix
 from quant_core.data.adapter.symbol_normalize import normalize_symbol
 from quant_core.data.adapter.time_consistency import ConsistencyReport, check as check_consistency
@@ -38,6 +46,11 @@ __all__ = [
     "Limits",
     "AlternativeRefs",
     "raw_to_matrix",
+    "build_event_state_snapshots",
+    "event_state_snapshots_to_otv",
+    "event_state_asof_to_calendar",
+    "event_state_at",
+    "sparse_observation_asof_to_calendar",
     "normalize_symbol",
     "check_consistency",
     "ConsistencyReport",

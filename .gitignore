@@ -58,6 +58,7 @@ agent/skills/data/**/.session.json
 *.bak
 .cache/
 tests/*
+!tests/*.py
 !quant_core/factor/tests/
 !quant_core/factor/tests/*.py
 !quant_core/runtime/tests/

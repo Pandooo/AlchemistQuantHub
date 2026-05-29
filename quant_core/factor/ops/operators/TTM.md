@@ -16,7 +16,7 @@ $$\text{TTM}(x)_t = \sum_{q \in \text{last\_4\_quarters}(t)} x_q$$
 # 假设 x 已按公告日 reindex 到日频, 季度数据持平到下一披露日
 x_quarterly = x.dropna(how='all').drop_duplicates()  # 季度真值
 ttm_quarterly = x_quarterly.rolling(window=4, min_periods=4).sum()
-result = ttm_quarterly.reindex(x.index).ffill()
+result = sparse_observation_asof_to_calendar(ttm_quarterly, x.index)
 ```
 
 ## 边界条件

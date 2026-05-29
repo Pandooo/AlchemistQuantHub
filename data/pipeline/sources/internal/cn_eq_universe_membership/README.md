@@ -25,7 +25,7 @@ gild_cn_eq_stock_universe_1d_csi500_member
 gild_cn_eq_stock_universe_1d_csi1000_member
 ```
 
-每个 matrix 形态为 OTV dual-index，消费端经 `MatrixAdapter.load_panel()` 得到 `date × symbol` 日频 0/1 面板。
+每个 matrix 形态为 OTV dual-index，构建时把进入/退出事件按交易日历 as-of 为 `date × symbol` 日频 0/1 面板，消费端经 `MatrixAdapter.load_panel()` 得到日频状态。
 
 ## 上下游
 
@@ -33,7 +33,7 @@ gild_cn_eq_stock_universe_1d_csi1000_member
 |---|---|
 | 上游 raw | `.data/raw/gild/cn_eq_index_members/`、`.data/raw/ricequant/cn_cs_instrument/` |
 | 转换入口 | `build_universe_matrices.py` / `cli.py` |
-| 日历锚 | `.data/matrix/gild_cn_eq_stock_quote_1d_close_price.parquet` |
+| 日历锚 | `.data/matrix/ricequant_cn_eq_stock_quote_1d_close.parquet` |
 | 下游消费 | `quant_core.data.Universe.members_for_dates()`、`quant_core.factor.execute_factor()` |
 
 ## 限制

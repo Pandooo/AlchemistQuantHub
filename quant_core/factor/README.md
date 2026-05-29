@@ -150,9 +150,9 @@ N 日等每日样本过滤仍应由因子自己的依赖和 mask 处理。
 | 值 | 来源 | 场景 |
 |---|---|---|
 | `cq_ffill` | execute.py CQ 模式 (len ≤ 200 自动识别非日频) | 季度/年度 matrix → ffill 到日频日历 |
-| `sparse_ffill` | Dependency(sparse_ffill=True) | 稀疏 OTV → 日历 dense ffill |
+| `sparse_ffill` | Dependency(sparse_ffill=True) | 稀疏 OTV → 日历 dense as-of; `event_state_snapshot` 保留显式 NaN |
 | `calendar_fill` | Dependency(calendar_fill_value=...) | ST/停牌等日频状态矩阵 → 主日历 reindex 后按“缺失即默认值”补齐 |
-| `industry_dummy` | Dependency(as_industry_dummy=True) | OTV → OOTV one-hot + reindex |
+| `industry_dummy` | Dependency(as_industry_dummy=True) | 行业状态 → OOTV one-hot + as-of |
 | `pit_asof` | Dependency(pit_anchor=...) (deprecated) | 季度/年度 → asof 日频 |
 | `""` | 未 resample | 日频原生字段 |
 

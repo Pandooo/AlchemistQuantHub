@@ -29,6 +29,16 @@ def _raw_path_wikilink(raw_path: str) -> str:
     return f"[[raw/{src_name}/{ds_path}/README|{label}]]"
 
 
+def _matrix_path_wikilink(matrix_path: str) -> str:
+    """Render .data/matrix parquet paths as Obsidian wiki-links when possible."""
+    text = (matrix_path or "").strip()
+    m = re.search(r"(?:^|/)\.data/matrix/([^/]+?)(?:\.parquet|\.md)?$", text)
+    if not m:
+        return text
+    stem = m.group(1)
+    return f"[[matrix/{stem}|{stem}]]"
+
+
 @dataclass
 class SourceInfo:
     matrix_source: str  # 数据源 + 接口/表名
@@ -135,13 +145,13 @@ class MatrixMd:
         s += "### 4.1 同类型 (不同源)\n"
         if alt.same_type_diff_source:
             for item in alt.same_type_diff_source:
-                s += f"- {item.get('path', '')}: {item.get('diff_desc', '')}\n"
+                s += f"- {_matrix_path_wikilink(item.get('path', ''))}: {item.get('diff_desc', '')}\n"
         else:
             s += "- (待 agent 补充)\n"
         s += "\n### 4.2 同源其他可替代\n"
         if alt.same_source_other:
             for item in alt.same_source_other:
-                s += f"- {item.get('path', '')}: {item.get('diff_desc', '')}\n"
+                s += f"- {_matrix_path_wikilink(item.get('path', ''))}: {item.get('diff_desc', '')}\n"
         else:
             s += "- (待 agent 补充)\n"
         return s

@@ -35,8 +35,8 @@ x_neutral = x - industry_mean
 
 | 场景 | Dependency 写法 | 内部转换 |
 |------|---------------|---------|
-| 行业 dummy 中性化 (本算子典型场景) | `Dependency(field, window=21, as_industry_dummy=True)` | `MatrixAdapter._otv_to_industry_dummy` 把 OTV → dense OOTV one-hot (column=MultiIndex(industry, stock), value=1.0) + reindex+ffill 到日历 |
-| 行业 demean (简单分组) | `Dependency(field, window=N, sparse_ffill=True)` | `MatrixAdapter._otv_sparse_ffill_to_calendar` 仅 reindex+ffill, 列结构不变 |
+| 行业 dummy 中性化 (本算子典型场景) | `Dependency(field, window=21, as_industry_dummy=True)` | `MatrixAdapter` 把行业状态 → dense OOTV one-hot (column=MultiIndex(industry, stock), value=1.0) + as-of 到日历 |
+| 行业 demean (简单分组) | `Dependency(field, window=N, sparse_ffill=True)` | `MatrixAdapter.load_state_panel` 按状态语义 as-of 到日历, 列结构不变 |
 
 **factor.py 内推荐使用** `as_industry_dummy=True`, 拿到 dense OOTV 后直接做联合 OLS 中性化:
 
@@ -50,9 +50,9 @@ industry_one_hot = long.pivot_table(index="stock", columns="industry", values="d
 # OLS 联合中性化 (行业 dummies + log_mv): y = α + β·dummies + γ·log_mv + ε, 取 ε 为中性化后信号
 ```
 
-**PIT 安全**: `_otv_sparse_ffill_to_calendar` 内部 `ffill()` 严格在原 OTV 时序内传播 (t 时点取最近的 ≤ t 行业归属), 不引入 t+1 后调整事件。但**行业代码追溯调整**仍是潜在前视风险 — 若 raw 数据被回填 (如某次历史行业误分类被纠正), ffill 后的"PIT 历史行业"实际是后来视角。这个风险在数据源层面规避, 算子层假设 raw 真实 PIT。
+**PIT 安全**: 状态展开严格使用 backward as-of (t 时点取最近的 ≤ t 行业归属), 不引入 t+1 后调整事件。`event_state_snapshot` 会按完整事件行做 row-level merge-asof, 不用列级填充覆盖退出状态。但**行业代码追溯调整**仍是潜在前视风险 — 若 raw 数据被回填 (如某次历史行业误分类被纠正), as-of 后的"PIT 历史行业"实际是后来视角。这个风险在数据源层面规避, 算子层假设 raw 真实 PIT。
 
-**注意**: 稀疏 OTV (如每月一条行业归属) 需 ffill 到交易日历才能参与截面中性化, 否则 join 后大面积 NaN.
+**注意**: 稀疏 OTV (如每月一条行业归属) 需 as-of 到交易日历才能参与截面中性化, 否则 join 后大面积 NaN.
 
 ## 类型签名
 

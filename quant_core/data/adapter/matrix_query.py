@@ -28,6 +28,11 @@ from quant_core.data.adapter.code_style import (
     translate_columns,
     translate_index,
 )
+from quant_core.data.adapter.event_state import (
+    event_state_asof_to_calendar,
+    event_state_at,
+    sparse_observation_asof_to_calendar,
+)
 from quant_core.data.adapter.matrix_updater import MatrixUpdater
 from quant_core.data.adapter.raw_to_matrix import FormType, convert
 from quant_core.data.adapter.symbol_normalize import normalize_symbol, parse_asset_cat
@@ -37,45 +42,33 @@ from quant_core.data.adapter.time_consistency import check
 def _otv_sparse_ffill_to_calendar(
     df: pd.DataFrame, target_calendar: list[str] | pd.DatetimeIndex
 ) -> pd.DataFrame:
-    """稀疏 OTV → 日历 dense ffill (不改列结构, 只 reindex+ffill).
+    """Backward-compatible alias: sparse OTV → calendar dense as-of.
 
     Args:
         df: 稀疏 OTV matrix, index=DatetimeIndex 或 int (OV 快照), columns=stock, value=numeric
         target_calendar: 目标日历
 
     Returns:
-        dense OTV: index=DatetimeIndex (日频), columns 与原 df 一致, value ffill.
+        dense OTV: index=DatetimeIndex (日频), columns 与原 df 一致.
     """
-    cal_idx = pd.DatetimeIndex(pd.to_datetime(target_calendar), name="date")
-
-    # OV 静态快照 (int idx=[0]): broadcast 到全日历
-    if not isinstance(df.index, pd.DatetimeIndex):
-        try:
-            df = df.copy()
-            df.index = pd.DatetimeIndex(pd.to_datetime(df.index), name="date")
-        except Exception:
-            if len(df) == 1:
-                return pd.DataFrame(
-                    [df.iloc[0].values] * len(cal_idx),
-                    index=cal_idx, columns=df.columns,
-                )
-            raise
-
-    df_ff = df.ffill()
-    df_daily = df_ff.reindex(cal_idx, method="ffill")
-    df_daily.index.name = "date"
-    return df_daily
+    return sparse_observation_asof_to_calendar(df, target_calendar)
 
 
 def _otv_to_industry_dummy(
-    df: pd.DataFrame, target_calendar: list[str] | pd.DatetimeIndex
+    df: pd.DataFrame,
+    target_calendar: list[str] | pd.DatetimeIndex,
+    *,
+    event_state_snapshot: bool = False,
 ) -> pd.DataFrame:
     """OTV industry membership → OOTV one-hot dummy.
 
     Args:
         df: OTV matrix, index=DatetimeIndex (调整日), columns=stock_code,
-            value=industry_code. NaN 表示该 stock 当日无变更.
+            value=industry_code. 普通稀疏 OTV 中 NaN 表示该 stock 当日无变更;
+            event_state_snapshot 中 NaN 表示该 stock 当日显式无行业状态.
         target_calendar: 目标交易日历
+        event_state_snapshot: True 时按完整事件快照 row-level merge-asof
+            到日历, 不做列级 ffill.
 
     Returns:
         OOTV DataFrame, index=DatetimeIndex, columns=MultiIndex(industry, stock),
@@ -83,12 +76,15 @@ def _otv_to_industry_dummy(
     """
     cal_idx = pd.DatetimeIndex(pd.to_datetime(target_calendar), name="date")
 
-    if not isinstance(df.index, pd.DatetimeIndex):
-        df = df.copy()
-        df.index = pd.DatetimeIndex(pd.to_datetime(df.index), name="date")
+    if event_state_snapshot:
+        df_daily = event_state_asof_to_calendar(_event_state_snapshot_frame(df), cal_idx)
+    else:
+        if not isinstance(df.index, pd.DatetimeIndex):
+            df = df.copy()
+            df.index = pd.DatetimeIndex(pd.to_datetime(df.index), name="date")
 
-    df_ff = df.ffill()
-    df_daily = df_ff.reindex(cal_idx, method="ffill")
+        df_daily = _otv_sparse_ffill_to_calendar(df, cal_idx)
+
     long = df_daily.stack(future_stack=True).rename("industry").reset_index()
     long.columns = ["date", "stock", "industry"]
     long = long.dropna(subset=["industry"])
@@ -105,6 +101,44 @@ def _otv_to_industry_dummy(
     ootv = ootv.reindex(cal_idx)
     ootv.columns.names = ["industry", "stock"]
     return ootv
+
+
+def _event_state_snapshot_frame(df: pd.DataFrame) -> pd.DataFrame:
+    """Flatten an event_state_snapshot matrix without column-level filling."""
+    if isinstance(df.index, pd.MultiIndex) and df.index.nlevels == 2:
+        flat = df.sort_index().reset_index(level="ann_date", drop=True)
+        flat.index = pd.DatetimeIndex(pd.to_datetime(flat.index), name="date")
+        return flat[~flat.index.duplicated(keep="last")]
+    if not isinstance(df.index, pd.DatetimeIndex):
+        df = df.copy()
+        df.index = pd.DatetimeIndex(pd.to_datetime(df.index), name="date")
+    return df.sort_index()
+
+
+def _last_non_null_by_column(group: pd.DataFrame) -> pd.Series:
+    """Latest non-null value per column without forward-filling explicit gaps."""
+    if len(group) == 1:
+        return group.iloc[0]
+    values = {}
+    for col in group.columns:
+        observed = group[col].dropna()
+        values[col] = observed.iloc[-1] if len(observed) else pd.NA
+    return pd.Series(values, index=group.columns)
+
+
+def _is_event_state_snapshot(path: Path) -> bool:
+    """Return True when matrix metadata declares complete event-state rows."""
+    md_path = path.with_suffix(".md")
+    if not md_path.exists():
+        return False
+    try:
+        text = md_path.read_text(encoding="utf-8")
+    except OSError:
+        return False
+    for line in text.splitlines():
+        if line.strip().startswith("- 频率:"):
+            return "event_state_snapshot" in line
+    return False
 
 
 class MatrixAdapter:
@@ -168,14 +202,15 @@ class MatrixAdapter:
             as_industry_dummy: True 时把 industry membership OTV (index=调整日,
                 columns=stock, value=industry_code) 转 OOTV one-hot dummy
                 (index=日历日, columns=MultiIndex(industry, stock), value=1.0).
-                内部走: (1) ffill 在原 index 内传播初始 industry; (2) reindex 到
-                target_calendar + ffill; (3) pivot 成 (date × (industry, stock)) → 1.0.
-                适用: gild zx1/sw1 行业 OTV, gild HS300/ZZ500 成分股 OTV 等
+                普通稀疏 OTV 走列级 as-of; metadata 标记为 event_state_snapshot
+                的 matrix 走完整事件行 row-level merge-asof, 不覆盖显式 NaN.
+                适用: gild zx1/sw1 行业状态快照, gild HS300/ZZ500 成分股 OTV 等
                 "调整事件 + 状态在调整间稳定" 的 membership 类数据.
 
         PIT 行为: backward merge_asof — 每个 target_date t 取 anndate ≤ t 的最近一期 value,
         不引入 t+1 之后信息.
-        Industry dummy 行为: ffill — t 时刻 industry 取 ≤ t 的最近一次调整, 不引入 t+1 调整.
+        Industry dummy 行为: backward as-of — t 时刻 industry 取 ≤ t 的最近一次有效状态,
+        不引入 t+1 调整; event_state_snapshot 的显式 NaN 不会被列级填充覆盖.
         """
         path = self.matrix_root / f"{name}.parquet"
         if not path.exists():
@@ -188,6 +223,7 @@ class MatrixAdapter:
                     stacklevel=2,
                 )
         df = pd.read_parquet(path)
+        event_state_snapshot = _is_event_state_snapshot(path)
 
         # ★ 双 index 架构: MultiIndex(ann_date, biz_date) → PIT 视图
         if isinstance(df.index, pd.MultiIndex) and df.index.nlevels == 2:
@@ -199,9 +235,11 @@ class MatrixAdapter:
                 df = df.reset_index(level="ann_date", drop=True)
                 # 每个 biz_date 可能有多行 (不同 stock 在不同 ann_date 公告)
                 # 需要 per-column 取最新非空值, 而非 row-level last
-                df = df.groupby(level=0).apply(
-                    lambda g: g.ffill().iloc[-1] if len(g) > 1 else g.iloc[0]
-                )
+                if event_state_snapshot:
+                    # 完整状态快照中的 NaN 是显式状态, 不可列级 ffill 覆盖.
+                    df = df.groupby(level=0).last()
+                else:
+                    df = df.groupby(level=0).apply(_last_non_null_by_column)
             # df 现在 index=biz_date, columns=symbol
 
         # OV 快照: index=[0] → 替换为 parquet 文件 mtime 的日期 Timestamp
@@ -234,7 +272,11 @@ class MatrixAdapter:
                 raise ValueError(
                     f"get_matrix({name!r}) 启用 as_industry_dummy 需要传 target_calendar"
                 )
-            df = _otv_to_industry_dummy(df, target_calendar)
+            df = _otv_to_industry_dummy(
+                df,
+                target_calendar,
+                event_state_snapshot=event_state_snapshot,
+            )
 
         if start is not None:
             df = df.loc[df.index >= start]
@@ -304,8 +346,10 @@ class MatrixAdapter:
         对双 index (ann_date, biz_date) 数据做 PIT 安全展开:
         每个日历日 T 只看 ann_date <= T 的数据, 取每个 symbol 的最新值.
 
-        算法: sort(ann_date, biz_date) → droplevel(biz_date) → ffill → dedup(ann_date, keep=last)
-              → reindex(calendar, method=ffill)
+        算法:
+        - 普通 PIT/稀疏观测: sort → 按列保留最新非空观测 → as-of 到日历。
+        - event_state_snapshot: sort → 取完整事件快照行 → row-level merge_asof
+          到日历，显式 NaN 状态不被列级填充覆盖。
 
         返回 date × symbol DataFrame, index=DatetimeIndex.
         """
@@ -314,19 +358,21 @@ class MatrixAdapter:
             raise FileNotFoundError(f"matrix {path} 不存在")
         df = pd.read_parquet(path)
         cal = pd.DatetimeIndex(pd.to_datetime(calendar), name="date")
+        event_state_snapshot = _is_event_state_snapshot(path)
 
         if isinstance(df.index, pd.MultiIndex) and df.index.nlevels == 2:
-            df = df.sort_index()
-            flat = df.droplevel("biz_date")
-            flat = flat.ffill()
-            state_at_ann = flat[~flat.index.duplicated(keep="last")]
-            if not isinstance(state_at_ann.index, pd.DatetimeIndex):
-                state_at_ann.index = pd.DatetimeIndex(
-                    pd.to_datetime(state_at_ann.index), name="date"
-                )
-            panel = state_at_ann.reindex(cal, method="ffill")
+            if event_state_snapshot:
+                state_at_ann = _event_state_snapshot_frame(df)
+                panel = event_state_asof_to_calendar(state_at_ann, cal)
+            else:
+                df = df.sort_index()
+                flat = df.droplevel("biz_date")
+                panel = _otv_sparse_ffill_to_calendar(flat, cal)
         else:
-            panel = _otv_sparse_ffill_to_calendar(df, cal)
+            if event_state_snapshot:
+                panel = event_state_asof_to_calendar(_event_state_snapshot_frame(df), cal)
+            else:
+                panel = _otv_sparse_ffill_to_calendar(df, cal)
 
         if start is not None:
             panel = panel.loc[panel.index >= pd.Timestamp(start)]
@@ -354,24 +400,31 @@ class MatrixAdapter:
             raise FileNotFoundError(f"matrix {path} 不存在")
         df = pd.read_parquet(path)
         T_ts = pd.Timestamp(T)
+        event_state_snapshot = _is_event_state_snapshot(path)
 
         if isinstance(df.index, pd.MultiIndex) and df.index.nlevels == 2:
             ann_dates = df.index.get_level_values("ann_date")
             df = df[ann_dates <= T_ts]
             if df.empty:
                 return pd.Series(dtype=float, name=str(T)[:10])
-            df = df.sort_index()
-            df = df.droplevel("biz_date")
-            df = df.ffill()
-            result = df.iloc[-1]
+            if event_state_snapshot:
+                result = event_state_at(_event_state_snapshot_frame(df), T_ts)
+            else:
+                df = df.sort_index()
+                df = df.droplevel("biz_date")
+                result = _otv_sparse_ffill_to_calendar(df, [T_ts]).iloc[-1]
         else:
             if not isinstance(df.index, pd.DatetimeIndex):
                 df.index = pd.DatetimeIndex(pd.to_datetime(df.index), name="date")
-            df = df[df.index <= T_ts]
-            if df.empty:
-                return pd.Series(dtype=float, name=str(T)[:10])
-            df = df.ffill()
-            result = df.iloc[-1]
+            if event_state_snapshot:
+                result = event_state_at(df, T_ts)
+                if result.empty:
+                    return result
+            else:
+                result_panel = _otv_sparse_ffill_to_calendar(df, [T_ts])
+                if result_panel.empty:
+                    return pd.Series(dtype=float, name=str(T)[:10])
+                result = result_panel.iloc[-1]
 
         result.name = str(T)[:10]
         if universe:

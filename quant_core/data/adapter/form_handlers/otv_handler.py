@@ -18,6 +18,8 @@ from typing import Any, ClassVar
 
 import pandas as pd
 
+from quant_core.data.adapter.event_state import sparse_observation_asof_to_calendar
+
 
 @dataclass
 class OTVHandler:
@@ -66,8 +68,7 @@ class OTVHandler:
                 raise ValueError("OTV.fit: calendar_dates 日度前填仅支持 ann_date == biz_date 的事件序列")
             daily = wide.copy()
             daily.index = pd.DatetimeIndex(single_idx)
-            full_index = daily.index.union(calendar).sort_values()
-            daily = daily.reindex(full_index).ffill().reindex(calendar)
+            daily = sparse_observation_asof_to_calendar(daily, calendar)
             if "fill_value" in spec:
                 daily = daily.fillna(spec["fill_value"])
             daily.index = pd.MultiIndex.from_arrays([calendar, calendar], names=["ann_date", "biz_date"])

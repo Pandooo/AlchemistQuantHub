@@ -157,6 +157,95 @@ raw_df 是否含 date_col?
 
 > **反模式**: 只传 `[date, symbol, field]` 三列但 raw README 声明了 `announcement_date` 作为 `ann_date_col` → 内部推断找不到列 → 报错。必须先 `Read raw/README.md` 的 `matrix_schema` 块确认列名。
 
+### 3.2.2 ★ 稀疏 OTV 事件状态: 先还原完整事件日快照
+
+当 raw 不是"某日某 symbol 的观测值", 而是"某 symbol 从进入日到退出日处于某状态"时, 禁止直接 `pivot(start_date × symbol)` 后让消费端 `ffill`。这类数据必须先从 OTV 稀疏事件还原成 **event_state_snapshot**:
+
+#### 3.2.2.1 ★ 血缘优先: OOTV raw 降维成 OTV 时必须复原快照
+
+判断事件型 matrix 不能只看 matrix 当前是不是 `(date, symbol) -> value`。必须先读 raw README / FIELD_INDEX 的血缘声明:
+
+| raw 血缘信号 | 风险 | 正确处理 |
+|---|---|---|
+| raw README 明确标记为 `OOTV` | matrix 可能只是把第二对象维度过滤/降维后的 OTV, 仍保留事件状态语义 | 先识别 Object1 / Object2 / Time / Value, 再决定是否生成完整事件快照 |
+| raw 名称或字段含 `members` / `components` / `weights` / `constituents` / 成分 / 权重 | 多数是"对象集合状态", 不是普通观测值 | 每个事件日必须能解释为该对象集合的完整状态 |
+| raw 含 `index_code` / `fund_code` / `industry standard` / `component_code` 等第二对象维度 | 单独过滤某个对象后会把 OOTV 降维为 OTV | 降维后仍按原始血缘处理, 不能按普通 OTV 处理 |
+| raw 含 `in/out` / `start/end` / `enter/remove` / `effective/cancel` 区间字段 | 退出事件本身改变状态 | 事件日快照必须显式写入退出后的状态 |
+
+硬规则:
+
+1. `members` / `components` 类区间成员关系: 必须从稀疏事件还原为"事件日完整成员状态"。若每个 universe 单独落日频 0/1 matrix, `0` 必须是显式非成员; 若保留稀疏事件日 matrix, 则使用 `event_state_snapshot`, 其中 `NaN` 是显式不在状态中。
+2. `weights` 类成分权重: 每个权重日期必须是该指数/组合的完整权重快照。未出现在该快照的成分按语义写成显式 `NaN` 或 `0`, 不允许让旧权重跨快照列级延续。
+3. 行业/分类归属: raw 若是区间或事件归属, 事件日行必须包含所有 symbol 的当前归属; 已退出/无归属的 symbol 必须保留显式 `NaN`。
+4. 期货会员排名、十大股东、基金持仓明细等虽然也可能是 OOTV, 但如果语义是"披露截面观测/排名"而不是"成员状态", 不能机械套成员规则; 仍需按 raw README 的 Object2 语义判断。
+
+盘点命令:
+
+```bash
+rg -n "OOTV|members|member|components|component|weights|weight|constituent|constituents|成分|权重" .data/raw/*/FIELD_INDEX.md .data/raw/*/*/README.md
+rg -n "member|component|weight|constituent|成分|权重|ffill|event_state_snapshot|SUSPECT" .data/matrix/*.md
+```
+
+典型归类:
+
+| raw 数据 | matrix 处理 |
+|---|---|
+| `gild.cn_eq_index_members` | 区间成员关系; 每个 universe 单独生成日频 0/1 as-of matrix, 或生成 event_state_snapshot |
+| `gild.cn_eq_stock_industry` | 区间行业归属; 生成 `event_state_snapshot`, 消费端 row-level merge-asof |
+| `gild.cn_eq_index_weight` / `ricequant.cn_indx_weight` | 权重快照; 按指数先还原完整权重快照, 禁止 sparse OTV 列级 ffill |
+| `ricequant.cn_indx_component` / `cn_etf_components` | 成分快照; 每个采样日视作完整集合状态, 不可把缺失成分解释为未知后 ffill |
+
+| 识别信号 | 正确处理 | 反模式 |
+|---|---|---|
+| raw 含 `start/enter/infopubldate` + `end/cancel/outdate` | 每条记录视作 `[start, end)` 区间 | 只保留进入事件 |
+| 退出事件本身改变状态 | 事件日行必须包含全部 symbol 当前状态 | 退出状态缺失后再列级 ffill |
+| `NaN` 表示明确不在状态中 | `NaN` 必须作为显式状态保留 | 把 `NaN` 当"未知, 沿用上一值" |
+
+标准入口:
+
+```python
+from quant_core.data.adapter import (
+    build_event_state_snapshots,
+    event_state_snapshots_to_otv,
+    raw_to_matrix,
+)
+
+snapshots = build_event_state_snapshots(
+    raw_df,
+    symbol_col="secucode",
+    start_col="infopubldate",
+    end_col="canceldate",
+    value_col="firstindustrycode",
+)
+long_df = event_state_snapshots_to_otv(
+    snapshots,
+    date_col="infopubldate",
+    symbol_col="secucode",
+    value_col="firstindustrycode",
+)
+raw_to_matrix(
+    raw_df=long_df,
+    form="OTV",
+    fields_spec={
+        "date_col": "infopubldate",
+        "ann_date_col": "infopubldate",
+        "biz_date_col": "infopubldate",
+        "symbol_col": "secucode",
+        "field": "firstindustrycode",
+        "symbols": list(snapshots.columns),
+    },
+    md_meta={
+        "frequency": "event_state_snapshot",
+        "known_limitations": [
+            "index 为事件发生日期, 不是日频交易日",
+            "NaN 是显式不在状态中, 消费端不得列级 ffill 覆盖",
+        ],
+    },
+)
+```
+
+消费端必须走 `MatrixAdapter.load_state_panel(..., calendar=...)` 或 `state_at(...)`。Adapter 对 `frequency: event_state_snapshot` 使用 row-level merge-asof 把完整事件快照对齐到目标日历, 不做列级填充。
+
 ### 3.3 4 节 .md 强制
 
 `raw_to_matrix.convert` 落 parquet 前会调 `MatrixMd.validate_complete()`, 任一节空 → raise + 拒写. agent 必须填全:

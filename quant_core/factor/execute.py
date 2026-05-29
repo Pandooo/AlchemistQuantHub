@@ -582,10 +582,7 @@ def _execute_basefactor(
     # 1b. 特殊依赖处理 (industry_dummy / sparse_ffill / deprecated pit_anchor)
     if pit_deps or industry_dummy_deps or sparse_ffill_deps:
         target_calendar = standard_calendar
-        from quant_core.data.adapter.matrix_query import (
-            MatrixAdapter,
-            _otv_to_industry_dummy,
-        )
+        from quant_core.data.adapter.matrix_query import MatrixAdapter, _otv_to_industry_dummy
         # ★ deprecated: pit_anchor 兼容路径 (双 index matrix 不再需要此分支)
         if pit_deps:
             import warnings as _w
@@ -617,11 +614,20 @@ def _execute_basefactor(
                     )
                     full_data[dep.field] = resampled
 
-        # 1c. industry_dummy 字段 (OTV → OOTV one-hot dummy + reindex+ffill)
+        # 1c. industry_dummy 字段 (OTV → OOTV one-hot dummy + as-of 到日历)
+        industry_adapter = MatrixAdapter()
         for dep in industry_dummy_deps:
             values_df = loader(dep.field).copy()
             orig_idx = values_df.index.copy()
-            dummy_df = _otv_to_industry_dummy(values_df, target_calendar)
+            try:
+                dummy_df = industry_adapter.get_matrix(
+                    dep.field,
+                    target_calendar=target_calendar,
+                    as_industry_dummy=True,
+                    warn_stale=False,
+                )
+            except FileNotFoundError:
+                dummy_df = _otv_to_industry_dummy(values_df, target_calendar)
             _normalize_date_index(dummy_df)
             dummy_df.index = pd.Index([str(v) for v in dummy_df.index], name="date")
             # ★ 不限制 columns — industry_dummy MultiIndex columns 不应被 ids reindex
@@ -632,7 +638,7 @@ def _execute_basefactor(
             full_data[dep.field] = dummy_df
 
         # 1d. sparse_ffill 字段 — 复用 MatrixAdapter.load_state_panel 公共 API
-        #   处理双 index PIT 安全展开 + 单 index 稀疏 ffill 两种情况
+        #   处理双 index PIT 安全展开、普通稀疏观测 as-of、event_state row-asof.
         if sparse_ffill_deps:
             sfill_adapter = MatrixAdapter()
         for dep in sparse_ffill_deps:
@@ -671,8 +677,9 @@ def _execute_basefactor(
 
     # 1e. ★ 日频时间轴统一到地区标准交易日历
     #   交易日不再从依赖矩阵交集推断; cn/hk 由 matrix 名自动识别,
-    #   ffill / calendar_fill / window slicing 都以 ricequant trading_calendar 为基准。
+    #   as-of / calendar_fill / window slicing 都以 ricequant trading_calendar 为基准。
     daily_calendar = pd.Index(standard_calendar, name="date")
+    from quant_core.data.adapter.event_state import sparse_observation_asof_to_calendar
     data_range_start, data_range_end = _date_bounds_from_frames(
         full_data,
         exclude_fields=intraday_1min_fields | calendar_fill_fields,
@@ -687,7 +694,8 @@ def _execute_basefactor(
             continue
         orig_idx = df_.index.copy()
         if len(df_) <= 200 and _should_ffill_on_calendar(orig_idx, standard_calendar):
-            full_data[field] = df_.reindex(daily_calendar, method="ffill")
+            full_data[field] = sparse_observation_asof_to_calendar(df_, daily_calendar)
+            _normalize_date_index(full_data[field])
             field_meta_map[field] = FieldMeta(
                 was_resampled=True,
                 resample_method="cq_ffill",
@@ -696,12 +704,13 @@ def _execute_basefactor(
         else:
             full_data[field] = df_.reindex(daily_calendar)
 
-    # ★ mask 字段也对齐到标准交易日历 — 稀疏 OTV 风格的 mask (e.g. ST 事件) 走 ffill
+    # ★ mask 字段也对齐到标准交易日历。mask 是过滤命中项, 缺失默认未命中;
+    #   不做 as-of, 避免一次 ST/停牌事件被错误延续到未来。
     for mask_field in list(mask_full_data):
         mdf = mask_full_data[mask_field]
         if mdf.index.equals(daily_calendar):
             continue
-        mask_full_data[mask_field] = mdf.reindex(daily_calendar, method="ffill")
+        mask_full_data[mask_field] = mdf.reindex(daily_calendar).fillna(0.0)
 
     # ★ 日频状态矩阵补齐: ST / 停牌等字段常见语义是“命中=1, 缺失=0”。
     # 这些字段不能走 sparse_ffill, 否则一次 ST/停牌会被错误延续到未来。

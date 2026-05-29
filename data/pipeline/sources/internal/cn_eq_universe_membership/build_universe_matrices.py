@@ -20,7 +20,7 @@ from quant_core.data.raw_layer import ParquetPartitionLoader, RawCatalog
 ROOT = Path(__file__).resolve().parents[5]
 MATRIX_ROOT = ROOT / ".data/matrix"
 PIPELINE_REL_PATH = "data/pipeline/sources/internal/cn_eq_universe_membership/build_universe_matrices.py"
-CALENDAR_MATRIX = "gild_cn_eq_stock_quote_1d_close_price"
+CALENDAR_MATRIX = "ricequant_cn_eq_stock_quote_1d_close"
 
 INDEX_POOLS: dict[str, tuple[str, str]] = {
     "csi_all": ("000985", "中证全指"),
@@ -163,7 +163,7 @@ def _convert_events(
         md_meta=md_meta,
         matrix_root=MATRIX_ROOT,
         user="codex",
-        version="v1",
+        version="v2",
     )
     _patch_md(MATRIX_ROOT / f"{matrix_name}.md")
 
@@ -180,9 +180,10 @@ def build_index_pool(pool: str, raw: pd.DataFrame, calendar: pd.DatetimeIndex, f
         force=force,
         md_meta={
             "matrix_source": f"gild.cn_eq_index_members — {index_name} {index_code}",
+            "update_reason": "区间 membership 改为 as-of 构建并切换到 ricequant 日历锚",
             "transform_desc": (
                 "per-universe OTV membership: interval events "
-                "(indate=1, outdate=0) → trading-calendar ffill → date × symbol 0/1"
+                "(indate=1, outdate=0) → trading-calendar as-of → date × symbol 0/1"
             ),
             "raw_path": ".data/raw/gild/cn_eq_index_members",
             "raw_fields": ["indexcode", "stockcode", "indate", "outdate", "flag"],
@@ -210,9 +211,10 @@ def build_all_market(raw: pd.DataFrame, calendar: pd.DatetimeIndex, force: bool)
         force=force,
         md_meta={
             "matrix_source": "ricequant.cn_cs_instrument — listed_date/de_listed_date",
+            "update_reason": "区间 membership 改为 as-of 构建并切换到 ricequant 日历锚",
             "transform_desc": (
                 "all-market OTV membership: listed_date=1, de_listed_date=0 "
-                "→ trading-calendar ffill → date × symbol 0/1"
+                "→ trading-calendar as-of → date × symbol 0/1"
             ),
             "raw_path": ".data/raw/ricequant/cn_cs_instrument",
             "raw_fields": ["secu_code", "listed_date", "de_listed_date", "status"],

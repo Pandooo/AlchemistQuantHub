@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 import time
 from datetime import datetime
@@ -23,7 +24,7 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS_DIR))
 
 from quant_core.factor.factor_class_registry import load_factor_classes  # noqa: E402
-from quant_core.factor.runner import FactorRunner  # noqa: E402
+from quant_core.factor.runner import FactorRunner, topological_layers  # noqa: E402
 from quant_core.utils.round_manager import save_round_metadata  # noqa: E402
 
 from run_params_from_spec import _add_common_overrides, params_from_args  # noqa: E402
@@ -73,6 +74,214 @@ def _preflight_existing_outputs(round_dir: Path, factor_codes: list[str], *, ove
         )
 
 
+def _score_path(round_dir: Path, factor_code: str) -> Path:
+    return round_dir / "factors" / factor_code / "score.parquet"
+
+
+def _safe_name(value: str) -> str:
+    return "".join(ch if ch.isalnum() or ch in {"_", "-"} else "_" for ch in value)
+
+
+def _format_cli_value(value: Any) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(value)
+
+
+def _append_optional_arg(cmd: list[str], args: argparse.Namespace, name: str, flag: str) -> None:
+    value = getattr(args, name, None)
+    if value is None or value == "":
+        return
+    cmd.extend([flag, _format_cli_value(value)])
+
+
+def _child_command(args: argparse.Namespace, factor_code: str, *, round_dir: Path) -> list[str]:
+    cmd = [
+        sys.executable,
+        str(Path(__file__).resolve()),
+        "--factor-py", args.factor_py,
+        "--round-dir", args.round_dir,
+        "--spec-md", args.spec_md,
+        "--filter-exact", factor_code,
+        "--workers", "1",
+        "--progress-every", str(args.progress_every),
+        "--progress-file", str(round_dir / f"run_factor_progress_{_safe_name(factor_code)}.json"),
+        "--no-round-metadata",
+    ]
+    if args.user:
+        cmd.extend(["--user", args.user])
+    if args.factor_name:
+        cmd.extend(["--factor-name", args.factor_name])
+    if args.stage != "research":
+        cmd.extend(["--stage", args.stage])
+    if args.overwrite:
+        cmd.append("--overwrite")
+    if args.skip_existing:
+        cmd.append("--skip-existing")
+    for artifact in args.artifact:
+        cmd.extend(["--artifact", artifact])
+
+    for name, flag in (
+        ("start", "--start"),
+        ("end", "--end"),
+        ("universe", "--universe"),
+        ("ids", "--ids"),
+        ("skip_post", "--skip-post"),
+        ("rebalance_period", "--rebalance-period"),
+        ("entry_lag", "--entry-lag"),
+        ("n_groups", "--n-groups"),
+        ("direction", "--direction"),
+        ("benchmark", "--benchmark"),
+        ("benchmark_field", "--benchmark-field"),
+        ("backtest_universe", "--backtest-universe"),
+        ("fuzzy_rebalance_start", "--fuzzy-rebalance-start"),
+        ("winsorize_sigma", "--winsorize-sigma"),
+        ("standardize", "--standardize"),
+        ("neutralize_industry", "--neutralize-industry"),
+        ("industry_scheme", "--industry-scheme"),
+        ("industry_field", "--industry-field"),
+        ("min_listing_days", "--min-listing-days"),
+        ("exclude_st", "--exclude-st"),
+        ("exclude_suspended", "--exclude-suspended"),
+        ("exclude_untradeable", "--exclude-untradeable"),
+        ("close_field", "--close-field"),
+        ("adj_factor_field", "--adj-factor-field"),
+        ("tradeable_field", "--tradeable-field"),
+        ("st_field", "--st-field"),
+        ("suspended_field", "--suspended-field"),
+        ("listed_date_field", "--listed-date-field"),
+        ("autocorr_lags", "--autocorr-lags"),
+        ("require_universe_preprocess", "--require-universe-preprocess"),
+    ):
+        _append_optional_arg(cmd, args, name, flag)
+    if args.disable_adj_factor:
+        cmd.append("--disable-adj-factor")
+    return cmd
+
+
+def _available_score_codes(round_dir: Path, factor_codes: list[str]) -> list[str]:
+    return sorted(code for code in factor_codes if _score_path(round_dir, code).exists())
+
+
+def _run_parallel_children(
+    args: argparse.Namespace,
+    *,
+    round_dir: Path,
+    classes: list[type],
+    selected_factor_codes: list[str],
+    score_params: Any,
+) -> int:
+    workers = max(int(args.workers), 1)
+    layers = topological_layers(classes)
+    _info(f"并行 factor 调度: workers={workers} layers={[len(layer) for layer in layers]}")
+    _append_progress_event(round_dir, {
+        "phase": "run_factor",
+        "event": "parallel_start",
+        "total": len(classes),
+        "workers": workers,
+        "layers": [len(layer) for layer in layers],
+    })
+
+    failures: list[tuple[str, int]] = []
+    completed: list[str] = []
+    skipped: list[str] = []
+    for layer_idx, layer in enumerate(layers, start=1):
+        queue = list(layer)
+        running: list[tuple[str, subprocess.Popen]] = []
+        _info(f"parallel layer {layer_idx}/{len(layers)} factors={len(queue)}")
+        while queue or running:
+            while queue and len(running) < workers:
+                cls = queue.pop(0)
+                code = getattr(cls, "factor_code", cls.__name__)
+                if args.skip_existing and _score_path(round_dir, code).exists():
+                    skipped.append(code)
+                    _info(f"skip existing {code}")
+                    _append_progress_event(round_dir, {
+                        "phase": "run_factor",
+                        "event": "factor_skipped_existing",
+                        "factor_code": code,
+                    })
+                    continue
+                cmd = _child_command(args, code, round_dir=round_dir)
+                proc = subprocess.Popen(cmd, cwd=str(PROJECT_ROOT))
+                running.append((code, proc))
+                _append_progress_event(round_dir, {
+                    "phase": "run_factor",
+                    "event": "parallel_child_start",
+                    "factor_code": code,
+                    "pid": proc.pid,
+                    "layer": layer_idx,
+                })
+                _info(f"dispatch {code} pid={proc.pid}")
+
+            still_running: list[tuple[str, subprocess.Popen]] = []
+            for code, proc in running:
+                ret = proc.poll()
+                if ret is None:
+                    still_running.append((code, proc))
+                    continue
+                if ret == 0:
+                    completed.append(code)
+                    _append_progress_event(round_dir, {
+                        "phase": "run_factor",
+                        "event": "parallel_child_done",
+                        "factor_code": code,
+                        "returncode": ret,
+                    })
+                    _info(f"child done {code}")
+                else:
+                    failures.append((code, ret))
+                    _append_progress_event(round_dir, {
+                        "phase": "run_factor",
+                        "event": "parallel_child_fail",
+                        "factor_code": code,
+                        "returncode": ret,
+                    })
+                    _info(f"child fail {code} returncode={ret}")
+            running = still_running
+            if failures:
+                for _, proc in running:
+                    proc.terminate()
+                break
+            if queue or running:
+                time.sleep(1)
+        if failures:
+            break
+
+    available_codes = _available_score_codes(round_dir, selected_factor_codes)
+    if failures:
+        failed_text = ", ".join(f"{code}:{ret}" for code, ret in failures)
+        save_round_metadata(
+            round_dir,
+            phases={"factor_scores": "failed"},
+            factor_codes=available_codes,
+            factor_score_params=score_params.to_dict(),
+            factor_score_failures=[{"factor_code": code, "returncode": ret} for code, ret in failures],
+        )
+        raise RuntimeError(f"并行 factor 子进程失败: {failed_text}")
+
+    save_round_metadata(
+        round_dir,
+        phases={"factor_scores": "done"},
+        factor_codes=available_codes,
+        factor_score_params=score_params.to_dict(),
+        factor_score_parallel={
+            "workers": workers,
+            "completed": sorted(completed),
+            "skipped_existing": sorted(skipped),
+        },
+    )
+    _append_progress_event(round_dir, {
+        "phase": "run_factor",
+        "event": "parallel_done",
+        "completed": sorted(completed),
+        "skipped_existing": sorted(skipped),
+        "available": available_codes,
+    })
+    _info(f"完成并行 factor 调度: completed={len(completed)} skipped={len(skipped)} available={len(available_codes)}")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Compute factor score panels with FactorRunner")
     parser.add_argument("--factor-py", required=True)
@@ -82,8 +291,12 @@ def main() -> int:
     parser.add_argument("--factor-name", default="")
     parser.add_argument("--stage", default="research", choices=["research", "standard"])
     parser.add_argument("--filter", default="", help="Only run factor_code/class names containing this text")
+    parser.add_argument("--filter-exact", default="", help="Only run the exact factor_code/class name")
     parser.add_argument("--progress-file", default="")
     parser.add_argument("--progress-every", type=int, default=20, help="Emit intra-factor progress every N output dates; 0 disables")
+    parser.add_argument("--workers", type=int, default=1, help="Parallel factor subprocesses per topological layer")
+    parser.add_argument("--skip-existing", action="store_true", help="Skip factors whose score.parquet already exists")
+    parser.add_argument("--no-round-metadata", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument(
         "--artifact", "----artifact",
         action="append",
@@ -106,7 +319,13 @@ def main() -> int:
     score_params = run_params.score
 
     classes = load_factor_classes(str(factor_py))
-    if args.filter:
+    if args.filter_exact:
+        needle = args.filter_exact.lower()
+        classes = [
+            cls for cls in classes
+            if needle == cls.__name__.lower() or needle == getattr(cls, "factor_code", "").lower()
+        ]
+    elif args.filter:
         needle = args.filter.lower()
         classes = [
             cls for cls in classes
@@ -115,8 +334,37 @@ def main() -> int:
     if not classes:
         raise RuntimeError(f"factor.py 未找到可运行 BaseFactor 子类: {factor_py}")
 
+    selected_factor_codes = [getattr(cls, "factor_code", cls.__name__) for cls in classes]
+    if args.skip_existing:
+        before = len(classes)
+        classes = [
+            cls for cls in classes
+            if not _score_path(round_dir, getattr(cls, "factor_code", cls.__name__)).exists()
+        ]
+        skipped = before - len(classes)
+        if skipped:
+            _info(f"skip-existing: 已跳过 {skipped} 个已有 score 的 factor")
     factor_codes = [getattr(cls, "factor_code", cls.__name__) for cls in classes]
     _preflight_existing_outputs(round_dir, factor_codes, overwrite=args.overwrite)
+    if not classes:
+        available_codes = _available_score_codes(round_dir, selected_factor_codes)
+        if not args.no_round_metadata:
+            save_round_metadata(
+                round_dir,
+                phases={"factor_scores": "done"},
+                factor_codes=available_codes,
+                factor_score_params=score_params.to_dict(),
+            )
+        _info(f"无待运行 factor: available={len(available_codes)}")
+        return 0
+    if int(args.workers) > 1 and len(classes) > 1:
+        return _run_parallel_children(
+            args,
+            round_dir=round_dir,
+            classes=classes,
+            selected_factor_codes=selected_factor_codes,
+            score_params=score_params,
+        )
 
     score_dir = round_dir / "factors"
     score_dir.mkdir(parents=True, exist_ok=True)
@@ -206,6 +454,18 @@ def main() -> int:
             )
         elif event == "execute_done":
             _info(f"execute done {code} shape={payload.get('shape')} elapsed={payload.get('elapsed_sec')}s")
+        elif event == "post_process_start":
+            _info(
+                f"post_process {code} dates={payload.get('total')} "
+                f"steps={payload.get('steps')} fields={payload.get('fields')}"
+            )
+        elif event == "post_process_progress":
+            _info(
+                f"post_process progress {code} {payload.get('done')}/{payload.get('total')} "
+                f"date={payload.get('current_date')}"
+            )
+        elif event == "post_process_done":
+            _info(f"post_process done {code} outputs={payload.get('outputs')}")
 
     def on_done(cls, result) -> None:
         code = getattr(cls, "factor_code", cls.__name__)
@@ -285,12 +545,13 @@ def main() -> int:
         if results and all(result.metrics.get("artifact_only") for result in results.values())
         else "done"
     )
-    save_round_metadata(
-        round_dir,
-        phases={"factor_scores": factor_score_phase},
-        factor_codes=sorted(results),
-        factor_score_params=score_params.to_dict(),
-    )
+    if not args.no_round_metadata:
+        save_round_metadata(
+            round_dir,
+            phases={"factor_scores": factor_score_phase},
+            factor_codes=_available_score_codes(round_dir, selected_factor_codes),
+            factor_score_params=score_params.to_dict(),
+        )
     _info(f"完成 factor 调度: {len(results)} factors phase={factor_score_phase}")
     return 0
 

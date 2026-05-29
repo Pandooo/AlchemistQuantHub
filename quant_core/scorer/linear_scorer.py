@@ -11,6 +11,8 @@ import numpy as np
 import pandas as pd
 from sklearn.linear_model import LinearRegression, Ridge
 
+from quant_core.data.adapter.event_state import sparse_observation_asof_to_calendar
+
 
 @dataclass
 class LinearScorer:
@@ -116,7 +118,10 @@ class LinearScorer:
             return score
 
         if coef_mode == "walk_forward":
-            coef_lag = self.coef_history.reindex(common_idx).shift(1).ffill()
+            coef_lag = sparse_observation_asof_to_calendar(
+                self.coef_history.shift(1),
+                common_idx,
+            )
             score = pd.DataFrame(0.0, index=common_idx, columns=common_cols)
             for n in names:
                 if n not in coef_lag.columns:

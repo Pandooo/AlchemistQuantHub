@@ -18,6 +18,7 @@ from typing import Any, Iterable
 import numpy as np
 import pandas as pd
 
+from quant_core.data.adapter.event_state import sparse_observation_asof_to_calendar
 from quant_core.factor.execute import _load_standard_trading_calendar
 from quant_core.scorer import grouping_test, ic_score
 
@@ -641,6 +642,11 @@ def _normalize_frame(frame: pd.DataFrame, name: str = "frame") -> pd.DataFrame:
     return out.sort_index(axis=1)
 
 
+def _series_asof_to_index(series: pd.Series, index: pd.Index) -> pd.Series:
+    aligned = sparse_observation_asof_to_calendar(series.to_frame("value"), index)
+    return aligned["value"]
+
+
 def _normalize_optional_frame(frame: pd.DataFrame | None, name: str) -> pd.DataFrame | None:
     if frame is None:
         return None
@@ -682,6 +688,15 @@ def _load_matrix_field(
     from quant_core.data.adapter.matrix_query import MatrixAdapter
 
     adapter = MatrixAdapter()
+    if name == "industry":
+        calendar = pd.DatetimeIndex(score.index).drop_duplicates().sort_values()
+        universe = list(columns) if columns is not None else None
+        loaded = adapter.load_state_panel(
+            field_name,
+            calendar=calendar,
+            universe=universe,
+        )
+        return _normalize_frame(loaded, name)
     if after_days is None:
         after_days = max(30, params.main_rebalance_period() * 3 + params.entry_lag + 10)
     kwargs: dict[str, Any] = {
@@ -765,7 +780,10 @@ def _listed_days_from_dates(
             out.loc[dt] = (pd.Timestamp(dt) - base_dates).dt.days.astype(float)
         return out
 
-    aligned = listed_date.reindex(index=index, columns=columns).ffill()
+    aligned = sparse_observation_asof_to_calendar(
+        listed_date.reindex(columns=columns),
+        index,
+    )
     for dt in out.index:
         dates = pd.to_datetime(aligned.loc[dt], errors="coerce")
         out.loc[dt] = (pd.Timestamp(dt) - dates).dt.days.astype(float)
@@ -826,7 +844,10 @@ def _load_close_frame(
                 warn_stale=False,
             )
         adj = _normalize_frame(adj, "adj_factor")
-        adj = adj.reindex(index=close_df.index, columns=close_df.columns).ffill()
+        adj = sparse_observation_asof_to_calendar(
+            adj.reindex(columns=close_df.columns),
+            close_df.index,
+        )
         close_df = close_df.astype(float).multiply(adj.astype(float))
     return close_df
 
@@ -1160,11 +1181,9 @@ def _preprocess_scores(
         else:
             align_index = pd.DatetimeIndex(calendar if calendar is not None else score.index)
             align_index = align_index.union(score.index).union(industry.index).sort_values()
-            industry_aligned = (
-                industry.reindex(index=align_index, columns=score.columns)
-                .sort_index()
-                .ffill()
-                .reindex(score.index)
+            industry_aligned = sparse_observation_asof_to_calendar(
+                industry.reindex(index=align_index, columns=score.columns).sort_index(),
+                score.index,
             )
 
     for dt, row in score.iterrows():
@@ -1277,7 +1296,7 @@ def _window_buy_hold_returns(
     if len(valid_members) == 0:
         return pd.Series(0.0, index=window.index)
     rel = window[valid_members].divide(base[valid_members], axis=1)
-    nav = rel.mean(axis=1, skipna=True).ffill().fillna(1.0)
+    nav = _series_asof_to_index(rel.mean(axis=1, skipna=True), rel.index).fillna(1.0)
     return nav.pct_change(fill_method=None).fillna(0.0)
 
 
@@ -1293,7 +1312,7 @@ def _benchmark_window_returns(
         return _window_buy_hold_returns(close, eligible, entry_pos=entry_pos, exit_pos=exit_pos)
     calendar = close.index
     window_idx = calendar[entry_pos : exit_pos + 1]
-    series = benchmark_close.reindex(calendar).ffill()
+    series = _series_asof_to_index(benchmark_close, calendar)
     window = series.iloc[entry_pos : exit_pos + 1]
     if window.empty or pd.isna(window.iloc[0]) or float(window.iloc[0]) == 0.0:
         return pd.Series(0.0, index=window_idx)
@@ -1408,7 +1427,10 @@ def _average_nav_frames(frames: list[pd.DataFrame]) -> pd.DataFrame:
     for frame in frames[1:]:
         union = union.union(frame.index)
     union = pd.DatetimeIndex(union).sort_values()
-    aligned = [frame.reindex(union).ffill().fillna(1.0) for frame in frames]
+    aligned = [
+        sparse_observation_asof_to_calendar(frame, union).fillna(1.0)
+        for frame in frames
+    ]
     return sum(aligned) / len(aligned)
 
 

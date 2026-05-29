@@ -29,6 +29,7 @@ from quant_core.data.adapter.symbol_normalize import (
     normalize_dict_columns,
     parse_asset_cat,
 )
+from quant_core.data.adapter.event_state import sparse_observation_asof_to_calendar
 from quant_core.data.adapter.validate_raw_header import find_readme, parse_header
 from quant_core.data.adapter.md_generator import (
     AlternativeRefs,
@@ -183,8 +184,8 @@ def convert(
                 if pp.stem.endswith("_adj"):
                     continue
                 price_df = pd.read_parquet(pp)
-                # 对齐 adj_factor 到 price_df index (ffill 处理缺失日)
-                adj_aligned = adj_df.reindex(price_df.index, method="ffill")
+                # 对齐 adj_factor 到 price_df index (backward as-of 处理缺失日)
+                adj_aligned = sparse_observation_asof_to_calendar(adj_df, price_df.index)
                 # 列对齐 (取交集)
                 common_cols = price_df.columns.intersection(adj_aligned.columns)
                 if len(common_cols) > 0:
