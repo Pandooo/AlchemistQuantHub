@@ -673,6 +673,11 @@ def _load_matrix_field(
         kwargs["columns"] = list(columns)
     try:
         loaded = adapter.get_matrix(field_name, **kwargs)
+        if loaded.empty and name == "listed_date":
+            static_kwargs: dict[str, Any] = {"warn_stale": False}
+            if columns is not None:
+                static_kwargs["columns"] = list(columns)
+            loaded = adapter.get_matrix(field_name, **static_kwargs)
     except FileNotFoundError as exc:
         raise FileNotFoundError(_missing_matrix_hint(field_name, name)) from exc
     return _normalize_frame(loaded, name)
@@ -729,8 +734,18 @@ def _listed_days_from_dates(
     index: pd.Index,
     columns: pd.Index,
 ) -> pd.DataFrame:
-    aligned = listed_date.reindex(index=index, columns=columns).ffill()
     out = pd.DataFrame(np.nan, index=index, columns=columns, dtype=float)
+    if listed_date.empty:
+        return out
+    if len(listed_date.index) == 1:
+        # Static OV listed-date matrices carry one snapshot row; broadcast it to
+        # every evaluation date before computing age.
+        base_dates = pd.to_datetime(listed_date.iloc[0].reindex(columns), errors="coerce")
+        for dt in out.index:
+            out.loc[dt] = (pd.Timestamp(dt) - base_dates).dt.days.astype(float)
+        return out
+
+    aligned = listed_date.reindex(index=index, columns=columns).ffill()
     for dt in out.index:
         dates = pd.to_datetime(aligned.loc[dt], errors="coerce")
         out.loc[dt] = (pd.Timestamp(dt) - dates).dt.days.astype(float)
