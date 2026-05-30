@@ -3,6 +3,7 @@ import { Empty, Select, Space, Spin, Statistic, Table, Tag, Tooltip, Typography 
 import type { TableColumnsType } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '../../../api/client';
+import FactorStyleTrajectoryChart from './FactorStyleTrajectoryChart';
 
 const { Text } = Typography;
 
@@ -91,7 +92,16 @@ interface Props {
   onOpenFactor: (factorCode: string, tab?: string) => void;
 }
 
-const POOL_OPTIONS = ['all_market', 'csi2000', 'csi1000', 'csi800', 'csi500', 'hs300', 'sse50', 'a500'];
+const POOL_OPTIONS = [
+  { value: 'all_market', label: '全A' },
+  { value: 'csi2000', label: '中证2000' },
+  { value: 'csi1000', label: '中证1000' },
+  { value: 'csi800', label: '中证800' },
+  { value: 'csi500', label: '中证500' },
+  { value: 'hs300', label: '沪深300' },
+  { value: 'sse50', label: '上证50' },
+  { value: 'a500', label: 'A500' },
+];
 const MODE_OPTIONS = ['raw', 'neutralized'];
 const PERIOD_OPTIONS = [5, 10, 20, 60];
 const LONG_OPTIONS = ['group_top', 'top50', 'top100'];
@@ -291,12 +301,18 @@ const FactorGlobalDashboard: React.FC<Props> = ({ params, statusByCode = {}, onP
           <Typography.Title level={4} style={{ margin: 0 }}>标准因子全局统计</Typography.Title>
           <Text type="secondary">基于 factor_standard cache 的横截面风险收益、相关性与风格聚类</Text>
         </div>
-        <Select size="small" value={params.pool} style={{ width: 128 }} options={POOL_OPTIONS.map((value) => ({ value, label: value }))} onChange={(pool) => onParamsChange({ pool })} />
+        <Select size="small" value={params.pool} style={{ width: 128 }} options={POOL_OPTIONS} onChange={(pool) => onParamsChange({ pool })} />
         <Select size="small" value={params.preprocessMode} style={{ width: 124 }} options={MODE_OPTIONS.map((value) => ({ value, label: value }))} onChange={(preprocessMode) => onParamsChange({ preprocessMode })} />
         <Select size="small" value={params.rebalancePeriod} style={{ width: 86 }} options={PERIOD_OPTIONS.map((value) => ({ value, label: `${value}D` }))} onChange={(rebalancePeriod) => onParamsChange({ rebalancePeriod })} />
         <Select size="small" value={params.longMethod} style={{ width: 116 }} options={LONG_OPTIONS.map((value) => ({ value, label: value }))} onChange={(longMethod) => onParamsChange({ longMethod })} />
         <Select size="small" value={params.horizon} style={{ width: 96 }} options={HORIZON_OPTIONS.map((value) => ({ value, label: value }))} onChange={(horizon) => onParamsChange({ horizon })} />
       </div>
+
+      <FactorStyleTrajectoryChart
+        params={params}
+        onParamsChange={onParamsChange}
+        onOpenFactor={onOpenFactor}
+      />
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 12, marginBottom: 16 }}>
         <Panel title="标准因子"><div style={{ padding: 12 }}><Statistic value={data.summary.factor_total} /></div></Panel>

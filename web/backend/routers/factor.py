@@ -1543,6 +1543,280 @@ def _dashboard_style_clusters(metric_rows: list[dict], pairwise_rows: list[dict]
     return clusters
 
 
+STYLE_TRAJECTORY_ALIASES = {
+    "large_cap": ("size", "size_", "size_l1", "large", "large_cap"),
+    "small_cap": ("sizenl", "size_nl", "non_linear_size", "mid_capitalization", "mid_cap", "small", "small_cap"),
+    "growth": ("growth", "growth_l1"),
+    "value": ("btop", "bp", "book_to_price", "book_to_market", "book-to-price", "value", "value_l1"),
+}
+
+
+def _normalized_axis_name(value) -> str:
+    text = re.sub(r"[^0-9a-zA-Z]+", "_", str(value)).strip("_").lower()
+    return text
+
+
+def _axis_alias_match(column: str, alias: str) -> bool:
+    col = _normalized_axis_name(column)
+    target = _normalized_axis_name(alias)
+    if not col or not target:
+        return False
+    padded = f"_{col}_"
+    return col == target or col.endswith(f"_{target}") or f"_{target}_" in padded
+
+
+def _pick_style_axis_column(columns, aliases: tuple[str, ...], *, long_method: str) -> str | None:
+    candidates: list[tuple[int, int, str]] = []
+    method_prefix = f"{long_method}__"
+    for col in columns:
+        text = str(col)
+        method_score = 1
+        base = text
+        if "__" in text:
+            method, base = text.split("__", 1)
+            method_score = 3 if method == long_method else 0
+        if base.startswith("barra_corr_"):
+            base = base[len("barra_corr_") :]
+        for idx, alias in enumerate(aliases):
+            if _axis_alias_match(base, alias):
+                if text.startswith(method_prefix):
+                    method_score = max(method_score, 3)
+                candidates.append((method_score, -idx, text))
+                break
+    if not candidates:
+        return None
+    return sorted(candidates, reverse=True)[0][2]
+
+
+def _style_axis_columns(columns, *, long_method: str) -> dict[str, str | None]:
+    return {
+        key: _pick_style_axis_column(columns, aliases, long_method=long_method)
+        for key, aliases in STYLE_TRAJECTORY_ALIASES.items()
+    }
+
+
+def _style_axis_point(row: dict, colmap: dict[str, str | None]) -> dict | None:
+    large = _finite(row.get(colmap["large_cap"])) if colmap.get("large_cap") else None
+    small = _finite(row.get(colmap["small_cap"])) if colmap.get("small_cap") else None
+    growth = _finite(row.get(colmap["growth"])) if colmap.get("growth") else None
+    value = _finite(row.get(colmap["value"])) if colmap.get("value") else None
+
+    if large is not None and small is not None:
+        x = large - small
+    elif large is not None:
+        x = large
+    elif small is not None:
+        x = -small
+    else:
+        return None
+
+    if growth is not None and value is not None:
+        y = growth - value
+    elif growth is not None:
+        y = growth
+    elif value is not None:
+        y = -value
+    else:
+        return None
+
+    if _finite(x) is None or _finite(y) is None:
+        return None
+    return {
+        "x": float(x),
+        "y": float(y),
+        "large_cap_exposure": large,
+        "small_cap_exposure": small,
+        "growth_exposure": growth,
+        "value_exposure": value,
+    }
+
+
+def _interval_long_return(out_dir: Path, *, long_method: str, start: str | None, end: str | None):
+    long_nav = _slice_frame(_read_frame(out_dir / "long_nav.parquet"), start, end)
+    if long_nav is None or long_nav.empty:
+        return None
+    preferred = f"{long_method}_long_nav"
+    col = preferred if preferred in long_nav.columns else ("long_nav" if "long_nav" in long_nav.columns else None)
+    if col is None:
+        nav_cols = [c for c in long_nav.columns if str(c).endswith("_long_nav")]
+        col = nav_cols[0] if nav_cols else None
+    if col is None:
+        return None
+    series = long_nav[col].dropna()
+    if len(series) < 2:
+        return None
+    first = _finite(series.iloc[0])
+    last = _finite(series.iloc[-1])
+    if first is None or last is None or abs(first) <= 1e-12:
+        return None
+    return _finite(last / first - 1.0)
+
+
+def _style_trajectory_for_factor(
+    factor: dict,
+    *,
+    pool: str,
+    preprocess_mode: str,
+    rebalance_period: int,
+    long_method: str,
+    start: str | None,
+    end: str | None,
+) -> tuple[dict | None, str | None]:
+    try:
+        root_cache_dir, _ = _standard_cache_dir_for(str(factor.get("factor_code")))
+        cache_dir = _score_cache_dir_for_report(root_cache_dir, str(factor.get("factor_code")))
+    except HTTPException:
+        return None, "missing_cache"
+
+    cell = _select_analysis_cell(
+        cache_dir,
+        rebalance_period=rebalance_period,
+        groups=20,
+        pool=pool,
+        preprocess_mode=preprocess_mode,
+        analysis_name="analysis_v2",
+    )
+    if cell is None:
+        return None, "missing_analysis"
+
+    out_dir = Path(cell["path"])
+    barra_path = _shared_artifact_path(out_dir, "barra_correlation.parquet")
+    if not barra_path.exists():
+        return None, "missing_barra_correlation"
+
+    try:
+        barra = _read_frame(barra_path)
+    except Exception as exc:  # noqa: BLE001
+        return None, f"read_barra_failed:{type(exc).__name__}"
+    if barra is None or barra.empty or len(barra.columns) == 0:
+        return None, "empty_barra_correlation"
+
+    scoped = _slice_frame(barra, start, end) if (start or end) else barra.tail(252)
+    if scoped is None or scoped.empty:
+        return None, "empty_date_range"
+
+    colmap = _style_axis_columns(scoped.columns, long_method=long_method)
+    if not (colmap.get("large_cap") or colmap.get("small_cap")) or not (colmap.get("growth") or colmap.get("value")):
+        return None, "missing_axis_columns"
+
+    points: list[dict] = []
+    for dt, row in scoped.iterrows():
+        point = _style_axis_point(row.to_dict(), colmap)
+        if point is None:
+            continue
+        point["date"] = str(dt)[:10]
+        points.append(point)
+    if len(points) < 2:
+        return None, "insufficient_points"
+
+    cumulative_return = _interval_long_return(
+        out_dir,
+        long_method=long_method,
+        start=points[0]["date"],
+        end=points[-1]["date"],
+    )
+    return {
+        "factor_code": factor.get("factor_code"),
+        "factor_name": factor.get("factor_name") or factor.get("name") or factor.get("factor_code"),
+        "style": factor.get("style") or factor.get("category") or "other",
+        "analysis_name": cell["analysis_name"],
+        "pool": cell["pool"],
+        "preprocess_mode": cell["preprocess_mode"],
+        "rebalance_period": int(cell["rebalance_period"]),
+        "long_method": long_method,
+        "cumulative_return": cumulative_return,
+        "axis_columns": colmap,
+        "result_path": str(out_dir.relative_to(PROJECT_ROOT)),
+        "points": points,
+    }, None
+
+
+@router.get("/dashboard/style-trajectory")
+async def factor_style_trajectory(
+    pool: str = "all_market",
+    preprocess_mode: str = "raw",
+    rebalance_period: int = 10,
+    long_method: str = "group_top",
+    start: str | None = None,
+    end: str | None = None,
+    limit: int = 120,
+):
+    """标准因子风格轨迹: 读取 factor_standard Barra 相关性产物并聚合为二维轨迹."""
+    factors = _list_standard_factors()
+    rows: list[dict] = []
+    skip_reasons: dict[str, int] = {}
+    max_items = max(int(limit), 1)
+    for factor in factors:
+        row, reason = _style_trajectory_for_factor(
+            factor,
+            pool=pool,
+            preprocess_mode=preprocess_mode,
+            rebalance_period=int(rebalance_period),
+            long_method=long_method,
+            start=start,
+            end=end,
+        )
+        if row is None:
+            reason_key = reason or "unknown"
+            skip_reasons[reason_key] = skip_reasons.get(reason_key, 0) + 1
+            continue
+        rows.append(row)
+
+    rows = sorted(
+        rows,
+        key=lambda row: (
+            abs(row.get("cumulative_return") or 0.0),
+            str(row.get("style") or ""),
+            str(row.get("factor_code") or ""),
+        ),
+        reverse=True,
+    )[:max_items]
+
+    all_dates = [point["date"] for row in rows for point in row.get("points", [])]
+    styles: dict[str, int] = {}
+    for row in rows:
+        style = str(row.get("style") or "other")
+        styles[style] = styles.get(style, 0) + 1
+    warnings: list[str] = []
+    if skip_reasons.get("empty_barra_correlation"):
+        warnings.append(
+            "部分标准因子的 barra_correlation.parquet 为空；需要用包含 barra_fields 的 factor_standard backtest 重新生成。"
+        )
+    if skip_reasons.get("missing_axis_columns"):
+        warnings.append("部分 Barra 相关性产物缺少 Size/Growth/Value 轴所需字段，已跳过。")
+    if not rows:
+        warnings.append("当前区间没有可绘制的风格轨迹；请先生成含 Barra 风格暴露的标准回测产物。")
+
+    return {
+        "params": {
+            "pool": pool,
+            "preprocess_mode": preprocess_mode,
+            "rebalance_period": int(rebalance_period),
+            "long_method": long_method,
+            "start": start,
+            "end": end,
+            "limit": max_items,
+        },
+        "meta": {
+            "status": "ok" if rows else "empty",
+            "factor_count": len(rows),
+            "date_range": {
+                "start": min(all_dates) if all_dates else None,
+                "end": max(all_dates) if all_dates else None,
+            },
+            "skip_reasons": skip_reasons,
+            "source": "factor_standard barra_correlation.parquet",
+            "axis_formula": {
+                "x": "large_cap_exposure - small_cap_exposure; fallback: Size correlation",
+                "y": "growth_exposure - value_exposure; fallback: Growth or -Value correlation",
+            },
+            "warnings": warnings,
+        },
+        "styles": [{"style": key, "count": value} for key, value in sorted(styles.items())],
+        "series": rows,
+    }
+
+
 @router.get("/dashboard")
 async def factor_dashboard(
     pool: str = "all_market",
