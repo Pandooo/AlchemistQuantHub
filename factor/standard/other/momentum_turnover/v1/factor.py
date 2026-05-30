@@ -9,7 +9,7 @@ class Factor(BaseFactor):
     factor_name = "量价动量"
     author = "lty"
     version = "0.2.0"
-    category = "OTHER"
+    category = 'other'
     market = "CN_STOCK"
     frequency = "D"
     origin = "matrix_derived"

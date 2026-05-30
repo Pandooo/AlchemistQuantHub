@@ -123,6 +123,7 @@ produces:
 
 扩容后的默认网格会按 `all_market/000985.XSHG/932000.INDX/000852.XSHG/000906.XSHG/000905.XSHG/000300.XSHG/000016.XSHG/000510.XSHG`
 × `raw/neutralized` × `5D/10D/20D` 生成产物。需要缩小范围时显式传:
+调用侧 universe key 仍是 RiceQuant 指数代码；当前默认 membership 事实源回切到 GILD `cn_eq_index_members`。
 
 ```bash
 .venv/bin/python3 -m data.pipeline.sources.factor_standard.cli backtest FACTOR_CODE \

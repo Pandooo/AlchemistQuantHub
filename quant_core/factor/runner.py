@@ -902,10 +902,10 @@ def default_project_root() -> Path:
 
 
 def universe_matrix_name(pool: str | None) -> str | None:
-    """Map a universe key to the RiceQuant membership matrix name.
+    """Map a universe key to the default membership matrix name.
 
     ``pool`` 的推荐全局标记是米筐指数代码, 如 ``000300.XSHG``。
-    旧别名仍兼容, 但不再作为事实源。
+    旧别名仍兼容；当前默认成分事实源回切到 GILD, 但调用侧 key 不变。
     """
 
     if not pool:
@@ -914,7 +914,7 @@ def universe_matrix_name(pool: str | None) -> str | None:
     if normalized in {"", "custom"}:
         return None
     if normalized in {"all", "all_market", "all_data"}:
-        return "ricequant_cn_eq_stock_universe_1d_all_market_member"
+        return None
     try:
         return index_membership_matrix_name(normalized)
     except Exception:  # noqa: BLE001

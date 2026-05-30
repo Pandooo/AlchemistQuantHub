@@ -127,6 +127,7 @@ analysis_v2/
 
 默认扩容网格:
 - pool: `all_market / 000985.XSHG / 932000.INDX / 000852.XSHG / 000906.XSHG / 000905.XSHG / 000300.XSHG / 000016.XSHG / 000510.XSHG`
+- universe matrix: 调用侧仍使用 RiceQuant 指数代码作为 key，默认解析到 GILD `gild_cn_eq_stock_universe_1d_*_member`
 - 评价口径: `raw / neutralized`；`neutralized` 默认行业 `sw` + size OLS
 - 多头定义: `group_top / top50 / top100`
 - 调仓频率: `5D / 10D / 20D`，可用 `--backtest-periods` 扩展

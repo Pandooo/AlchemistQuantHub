@@ -125,9 +125,10 @@ factor.py 自行生成整段因子面板。
 `FactorRunner.run(..., universe=...)` 会把 universe 解析为运行时 `date × symbol`
 PIT membership 面板。执行器允许 runner 先用区间内成员并集加载 matrix，但每个
 bar T 调 `calc()` 前会按 T 日 membership **物理裁剪 columns**，未来才上市或未来才
-进入指数池的 symbol 不会出现在历史窗口形状里。标准指数池优先走
-`ricequant_cn_eq_stock_universe_1d_index_<code>_<exchange>_member` 单池 membership
-matrix，缺失时才回退本地 `rq_cn_indx_component` 快照 view；`Universe.all_market()` 优先走
+进入指数池的 symbol 不会出现在历史窗口形状里。调用侧 universe key 仍使用
+RiceQuant 指数代码，但标准指数池默认走 GILD
+`gild_cn_eq_stock_universe_1d_*_member` 单池 membership matrix，
+缺失时回退本地 `gild_cn_eq_index_members` 区间 view；`Universe.all_market()` 优先走
 `ricequant_cn_eq_stock_universe_1d_all_market_member`，缺失时用
 `ricequant_cn_cs_basicinfo_listed_date` 构造全 A 历史上市 mask。
 
@@ -481,7 +482,7 @@ classes = load_factor_classes(path)
 - ✅ 逐日回放 + Universe 接 matrix + 注册器 + 官方 factor cache + meta.md 4 节
 - ✅ QUALITY_SCORE 复合因子入 standard + dependency_graph 泛化原语 / skill 连接层拆分
 - ✅ 严格逐 bar 物理切片 (前视攻击面零) + validators AST 检测 `.shift(<负数>)`
-- ✅ 标准池成员 matrix 落地 (RiceQuant index code 驱动的 `ricequant_cn_eq_stock_universe_1d_index_<code>_<exchange>_member` + all_market) + Universe 按日切片激活
+- ✅ 标准池成员 matrix 落地 (RiceQuant index code 作 key, GILD `gild_cn_eq_stock_universe_1d_*_member` 作默认事实源) + Universe 按日切片激活
 - ⬜ standard cache 第三层全量刷新 (factor_standard pipeline 跑 standard 因子, 真实 score/IC/groups/coverage)
 - ⬜ research → standard promote 自动化 (factor-standard skill)
 - ⬜ 并行逐 bar (multiprocessing/ThreadPool) — 性能优化, 语义不变 / 攻击面不变, 按需启用

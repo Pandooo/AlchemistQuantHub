@@ -67,14 +67,3 @@ class Factor(ResidualPairMixin, BaseFactor):
     resid_sign = 1.0
     log_y = False
     log_x = True
-    origin = 'research_replication'
-    category = 'value'
-    style = 'value'
-    source_path = 'factor/research/panyue/legacy_single_factors_daily'
-    audit_status = 'passed'
-    validation_status = 'accepted_with_residual'
-    validation_scope = 'backtest_factors done + leakage audit PASS + align_full done'
-    residual_explanation = None
-    matrix_inputs = ['ricequant_cn_eq_stock_valuation_1d_market_cap']
-    upstream_factor_codes = ['EP_TTM']
-    standardized_by = 'panyue'

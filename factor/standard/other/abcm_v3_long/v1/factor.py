@@ -18,16 +18,9 @@ class Factor(BaseFactor):
     frequency = 'D'
     description = '华源证券 ABCM V3 多头第三方原版 score-only 因子; 全A训练; 复现版与原版存在差异, 本资产保留购买到的第三方原版结果'
     origin = 'third_party_score'
-    style = 'other'
     dependencies = ()
     masks = ()
     post_processing = ()
-    matrix_inputs = []
-    upstream_factor_codes = []
-    audit_status = 'vendor_score_ingested'
-    validation_status = 'accepted_with_residual'
-    validation_scope = 'third-party original score ingested; no reproducible calc code available'
-    residual_explanation = 'ABCM research replication differs from the purchased Huayuan original score; preserve as score-only standard asset.'
     incremental_ready = False
     score_only = True
     training_universe = 'CN all A'
@@ -35,14 +28,3 @@ class Factor(BaseFactor):
 
     def calc(self, data, *, data_meta=None) -> pd.Series:
         raise RuntimeError(f'{self.factor_code} is a third_party_score factor. Use .data/cache/factor/other/abcm_v3_long/score.parquet; there is no reproducible calc path.')
-    origin = 'third_party_score'
-    category = 'other'
-    style = 'other'
-    source_path = 'third_party_csv_dir:/Users/panyue/Downloads/ABCM_LONG'
-    audit_status = 'vendor_score_ingested'
-    validation_status = 'accepted_with_residual'
-    validation_scope = 'third-party original score ingested; no reproducible calc code available'
-    residual_explanation = 'ABCM research replication differs from the purchased Huayuan original score; preserve as score-only standard asset.'
-    matrix_inputs = []
-    upstream_factor_codes = []
-    standardized_by = 'panyue'

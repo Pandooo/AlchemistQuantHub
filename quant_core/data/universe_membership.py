@@ -1,8 +1,10 @@
-"""RiceQuant universe membership matrix builders.
+"""Universe membership matrix builders.
 
 This module contains deterministic raw -> matrix transforms shared by the
 internal pipeline and MatrixAdapter use-time refresh.  It does not fetch raw
-data; RiceQuant raw updates remain owned by ``data/pipeline/sources/ricequant``.
+data; raw updates remain owned by each ``data/pipeline/sources/*`` source
+pipeline.  Index universe keys stay in RiceQuant order_book_id format, while
+the default index membership source is currently GILD.
 """
 
 from __future__ import annotations
@@ -16,11 +18,14 @@ from quant_core.data.adapter.catalog_builder import rebuild as rebuild_catalog
 from quant_core.data.adapter.raw_to_matrix import convert
 from quant_core.data.raw_layer import ParquetPartitionLoader, RawCatalog
 from quant_core.data.universe import (
+    GILD_INDEX_MEMBERS_DATASET,
+    GILD_MEMBERSHIP_SLUG_BY_INDEX,
     RICEQUANT_ALL_MARKET_MATRIX,
     RICEQUANT_INDEX_COMPONENT_DATASET,
     RICEQUANT_INDEX_INSTRUMENT_DATASET,
-    index_membership_matrix_name,
+    gild_index_membership_matrix_name,
     normalize_index_order_book_id,
+    ricequant_index_membership_matrix_name,
 )
 
 CALENDAR_MATRIX = "ricequant_cn_eq_stock_quote_1d_close"
@@ -217,7 +222,7 @@ def build_index_membership_matrix(
 
     order_book_id = normalize_index_order_book_id(index_code, strict=True, instrument_frame=instruments)
     display_name = index_display_name(order_book_id, instruments)
-    matrix_name = index_membership_matrix_name(order_book_id)
+    matrix_name = ricequant_index_membership_matrix_name(order_book_id)
     events = index_component_events(component_raw, order_book_id, instruments=instruments)
     return convert_membership_events(
         raw_df=events,
@@ -244,6 +249,98 @@ def build_index_membership_matrix(
                 "若 raw 采样不是日频, 调仓日内变更以最近一次可见快照为准",
                 f"日历锚使用 {CALENDAR_MATRIX}",
                 "每个 RiceQuant 指数代码单独落 matrix, 不生成 index × symbol OOTV 超宽表",
+            ],
+        },
+    )
+
+
+def gild_index_membership_events(
+    raw: pd.DataFrame,
+    index_code: str,
+) -> pd.DataFrame:
+    required = {"indexcode", "stockcode", "indate", "outdate"}
+    missing = required - set(raw.columns)
+    if missing:
+        raise ValueError(f"gild_cn_eq_index_members 缺字段: {sorted(missing)}")
+
+    order_book_id = normalize_index_order_book_id(index_code)
+    raw_code = order_book_id.split(".", 1)[0].zfill(6)
+    columns = ["indexcode", "stockcode", "indate", "outdate"]
+    if "stockexchange" in raw.columns:
+        columns.append("stockexchange")
+    frame = raw.loc[:, columns].copy()
+    frame["indexcode"] = frame["indexcode"].astype(str).str.split(".").str[0].str.zfill(6)
+    frame = frame[frame["indexcode"] == raw_code]
+    if frame.empty:
+        raise ValueError(f"指数 {order_book_id} 在 gild_cn_eq_index_members 中无成分记录")
+
+    stock = frame["stockcode"].astype(str).str.zfill(6)
+    if "stockexchange" in frame.columns:
+        exchange = frame["stockexchange"].astype(str).str.upper().str.strip()
+        suffix = exchange.map({"SH": ".SH", "SZ": ".SZ"}).fillna("")
+        frame["secu_code"] = stock + suffix
+    else:
+        frame["secu_code"] = stock
+
+    add = frame.loc[:, ["indate", "secu_code"]].rename(columns={"indate": "date"})
+    add["member"] = 1.0
+    remove = (
+        frame.dropna(subset=["outdate"])
+        .loc[:, ["outdate", "secu_code"]]
+        .rename(columns={"outdate": "date"})
+    )
+    remove["member"] = 0.0
+    events = pd.concat([remove, add], ignore_index=True)
+    events["date"] = pd.to_datetime(events["date"], errors="coerce").dt.normalize()
+    events = events.dropna(subset=["date", "secu_code"])
+    if events.empty:
+        raise ValueError(f"指数 {order_book_id} 无 GILD 成分变更事件")
+    events["date"] = events["date"].dt.strftime("%Y-%m-%d")
+    return events.sort_values(["date", "secu_code", "member"], kind="mergesort").reset_index(drop=True)
+
+
+def build_gild_index_membership_matrix(
+    index_code: str,
+    *,
+    project_root: Path | None = None,
+    matrix_root: Path | None = None,
+    force: bool = False,
+    members_raw: pd.DataFrame | None = None,
+    calendar: pd.DatetimeIndex | None = None,
+) -> list[Path]:
+    root = Path(project_root) if project_root is not None else default_project_root()
+    mroot = Path(matrix_root) if matrix_root is not None else root / ".data/matrix"
+    members_raw = members_raw if members_raw is not None else load_raw_dataset(GILD_INDEX_MEMBERS_DATASET, project_root=root)
+    calendar = calendar if calendar is not None else load_calendar(project_root=root, matrix_root=mroot)
+
+    order_book_id = normalize_index_order_book_id(index_code)
+    matrix_name = gild_index_membership_matrix_name(order_book_id)
+    slug = GILD_MEMBERSHIP_SLUG_BY_INDEX.get(order_book_id, order_book_id.split(".", 1)[0].lower())
+    events = gild_index_membership_events(members_raw, order_book_id)
+    return convert_membership_events(
+        raw_df=events,
+        matrix_name=matrix_name,
+        symbol_col="secu_code",
+        calendar=calendar,
+        force=force,
+        matrix_root=mroot,
+        md_meta={
+            "matrix_source": f"gild.cn_eq_index_members — {slug} {order_book_id}",
+            "update_reason": "指数池成分事实源回切到 GILD cn_eq_index_members",
+            "transform_desc": (
+                "per-index OTV membership: interval rows "
+                "(indate=1, outdate=0) → trading-calendar as-of → date × symbol 0/1"
+            ),
+            "raw_path": ".data/raw/gild/cn_eq_index_members",
+            "raw_fields": ["indexcode", "stockcode", "indate", "outdate", "flag"],
+            "extract_snippet": PIPELINE_REL_PATH,
+            "scope": f"A股指数 {slug} ({order_book_id}) 历史成分",
+            "frequency": "1d",
+            "adjusted": "不复权",
+            "known_limitations": [
+                "GILD cn_eq_index_members 按 indate <= T < outdate 解释成分区间",
+                f"日历锚使用 {CALENDAR_MATRIX}",
+                "matrix 物理列为 Wind 格式, MatrixAdapter 出口按 code_style 自动翻译",
             ],
         },
     )
@@ -301,6 +398,24 @@ def build_membership_matrix_by_name(
     name = str(matrix_name)
     if name == RICEQUANT_ALL_MARKET_MATRIX:
         return build_all_market_membership_matrix(
+            project_root=project_root,
+            matrix_root=matrix_root,
+            force=force,
+        )
+    gild_match = re.fullmatch(
+        r"gild_cn_eq_stock_universe_1d_(.+)_member",
+        name,
+    )
+    if gild_match:
+        slug = gild_match.group(1)
+        inverse = {value: key for key, value in GILD_MEMBERSHIP_SLUG_BY_INDEX.items()}
+        index_code = inverse.get(slug)
+        if index_code is None and slug.startswith("index_"):
+            index_code = slug.removeprefix("index_")
+        if index_code is None:
+            return None
+        return build_gild_index_membership_matrix(
+            index_code,
             project_root=project_root,
             matrix_root=matrix_root,
             force=force,

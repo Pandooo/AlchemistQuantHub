@@ -10,7 +10,7 @@ class Factor(BaseFactor):
     factor_name = "价值综合评分"
     author = "lty"
     version = "0.2.0"
-    category = "VALUE"
+    category = 'value'
     market = "CN_STOCK"
     frequency = "D"
     origin = "matrix_derived"

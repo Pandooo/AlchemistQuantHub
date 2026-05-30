@@ -50,14 +50,3 @@ class Factor(CompositeAverageMixin, BaseFactor):
     post_processing = ()
     component_fields = (ROE_TTM_FIELD, INC_NP_TTM_FIELD)
     source_sign = 1.0
-    origin = 'research_replication'
-    category = 'growth'
-    style = 'growth'
-    source_path = 'factor/research/panyue/legacy_single_factors_daily'
-    audit_status = 'passed'
-    validation_status = 'accepted_with_residual'
-    validation_scope = 'backtest_factors done + leakage audit PASS + align_full done'
-    residual_explanation = None
-    matrix_inputs = ['ricequant_cn_eq_stock_profitability_1d_return_on_equity_ttm', 'ricequant_cn_eq_stock_profitability_1d_inc_net_profit_ttm']
-    upstream_factor_codes = []
-    standardized_by = 'panyue'

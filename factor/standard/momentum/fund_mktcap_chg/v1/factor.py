@@ -61,14 +61,3 @@ class Factor(PctChangeMixin, BaseFactor):
     lookback = 126
     min_count = 94
     source_sign = 1.0
-    origin = 'research_replication'
-    category = 'momentum'
-    style = 'momentum'
-    source_path = 'factor/research/panyue/legacy_single_factors_daily'
-    audit_status = 'passed'
-    validation_status = 'accepted_with_residual'
-    validation_scope = 'backtest_factors done + leakage audit PASS + align_full done'
-    residual_explanation = None
-    matrix_inputs = ['gild_cn_fund_herding_all_buy_ratio']
-    upstream_factor_codes = []
-    standardized_by = 'panyue'

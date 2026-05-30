@@ -60,14 +60,3 @@ class Factor(AccelerationMixin, BaseFactor):
     lookback = 252
     lag = 63
     source_sign = 1.0
-    origin = 'research_replication'
-    category = 'growth'
-    style = 'growth'
-    source_path = 'factor/research/panyue/legacy_single_factors_daily'
-    audit_status = 'passed'
-    validation_status = 'accepted_with_residual'
-    validation_scope = 'backtest_factors done + leakage audit PASS + align_full done'
-    residual_explanation = None
-    matrix_inputs = ['gogoal_cn_eq_stock_forecast_eps_fy1_med']
-    upstream_factor_codes = []
-    standardized_by = 'panyue'

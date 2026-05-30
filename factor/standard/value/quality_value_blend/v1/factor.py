@@ -14,7 +14,7 @@ class Factor(BaseFactor):
     factor_name = "行情融合示例因子"
     author = "lty"
     version = "0.4.0"
-    category = "VALUE"
+    category = 'value'
     market = "CN_STOCK"
     frequency = "D"
     origin = "matrix_derived"

@@ -35,14 +35,3 @@ class Factor(BaseFactor):
 
     def calc(self, data):
         return _window_return(data[CLOSE], 20, 15, sign=-1.0)
-    origin = 'research_replication'
-    category = 'momentum'
-    style = 'momentum'
-    source_path = 'factor/research/panyue/legacy_single_factors_daily'
-    audit_status = 'passed'
-    validation_status = 'accepted_with_residual'
-    validation_scope = 'backtest_factors done + leakage audit PASS + align_full done'
-    residual_explanation = None
-    matrix_inputs = ['ricequant_cn_eq_stock_quote_1d_close']
-    upstream_factor_codes = []
-    standardized_by = 'panyue'

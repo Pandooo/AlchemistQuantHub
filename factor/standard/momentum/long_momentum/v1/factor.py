@@ -57,14 +57,3 @@ class Factor(BaseFactor):
 
     def calc(self, data):
         return _long_momentum(data[CLOSE], data[HIGH], data[LOW])
-    origin = 'research_replication'
-    category = 'momentum'
-    style = 'momentum'
-    source_path = 'factor/research/panyue/legacy_single_factors_daily'
-    audit_status = 'passed'
-    validation_status = 'accepted_with_residual'
-    validation_scope = 'backtest_factors done + leakage audit PASS + align_full done'
-    residual_explanation = None
-    matrix_inputs = ['ricequant_cn_eq_stock_quote_1d_close', 'ricequant_cn_eq_stock_quote_1d_high', 'ricequant_cn_eq_stock_quote_1d_low']
-    upstream_factor_codes = []
-    standardized_by = 'panyue'

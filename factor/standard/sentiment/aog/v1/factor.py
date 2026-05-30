@@ -40,7 +40,7 @@ class Factor(AnnouncementOpenGapMixin, BaseFactor):
     factor_name = '盈余公告次日开盘跳空超额'
     author = 'lintuoyu'
     version = '0.2.0'
-    category = 'event'
+    category = 'sentiment'
     market = 'CN_STOCK'
     frequency = 'D'
     description = 'SINGLE_FACTORS_DAILY.PEAD.AOG r3 全量迁移; factor 阶段不做 post_process'
@@ -48,14 +48,3 @@ class Factor(AnnouncementOpenGapMixin, BaseFactor):
     dependencies = (Dependency(CLOSE, window=2), Dependency(OPEN, window=1), Dependency(ANN_DAYS_FIELD, window=1, sparse_ffill=True))
     masks = COMMON_MASKS
     post_processing = ()
-    origin = 'research_replication'
-    category = 'sentiment'
-    style = 'sentiment'
-    source_path = 'factor/research/panyue/legacy_single_factors_daily'
-    audit_status = 'passed'
-    validation_status = 'accepted_with_residual'
-    validation_scope = 'backtest_factors done + leakage audit PASS + align_full done'
-    residual_explanation = None
-    matrix_inputs = ['ricequant_cn_eq_stock_quote_1d_close', 'ricequant_cn_eq_stock_quote_1d_open', 'gild_cn_eq_stock_fininfo_is_q_infopubldate_days']
-    upstream_factor_codes = []
-    standardized_by = 'panyue'

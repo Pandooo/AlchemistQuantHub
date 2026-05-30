@@ -62,14 +62,3 @@ class Factor(RiskAdjustedMomentumMixin, BaseFactor):
     post_processing = ()
     lookback = 250
     min_count = 187
-    origin = 'research_replication'
-    category = 'momentum'
-    style = 'momentum'
-    source_path = 'factor/research/panyue/legacy_single_factors_daily'
-    audit_status = 'passed'
-    validation_status = 'accepted_with_residual'
-    validation_scope = 'backtest_factors done + leakage audit PASS + align_full done'
-    residual_explanation = None
-    matrix_inputs = ['ricequant_cn_eq_stock_quote_1d_close', 'ricequant_cn_eq_stock_quote_1d_high', 'ricequant_cn_eq_stock_quote_1d_low', 'ricequant_cn_eq_stock_quote_1d_prev_close', 'wind_cn_eq_stock_market_1d_wanda_return']
-    upstream_factor_codes = []
-    standardized_by = 'panyue'

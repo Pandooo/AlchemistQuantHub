@@ -11,7 +11,7 @@ class Factor(BaseFactor):
     factor_name = "ROE_TTM同比变化"
     author = "lty"
     version = "0.3.0"
-    category = "GROWTH"
+    category = 'growth'
     market = "CN_STOCK"
     frequency = "D"
     origin = "matrix_derived"

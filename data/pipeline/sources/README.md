@@ -88,7 +88,7 @@ L3 加密 API 逆向拉取, 代码不入 git (`skills/mysteel/scripts/fetch_data
 | 数据源 | 内容 | 缓存路径 |
 |--------|------|---------|
 | cn_eq_barra_cne6 | BARRA CNE6 风险因子 | `.cache/internal/cn_eq_barra_cne6/` |
-| cn_eq_universe_membership | all_market / RiceQuant 指数代码驱动的日频成分矩阵 | `.data/matrix/ricequant_cn_eq_stock_universe_1d_*_member.parquet` |
+| cn_eq_universe_membership | RiceQuant 指数代码作全局 key、GILD 指数成分作默认事实源的日频成分矩阵 | `.data/matrix/gild_cn_eq_stock_universe_1d_*_member.parquet` |
 | cn_eq_stock_ms_1d | manual 1min raw 派生的 22 个日频微观结构 matrix | `.data/matrix/manual_cn_eq_stock_ms_1d_*.parquet` |
 
 ## gangtise — 港股通开放平台

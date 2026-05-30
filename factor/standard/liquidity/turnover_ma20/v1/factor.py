@@ -8,7 +8,7 @@ class Factor(BaseFactor):
     factor_name = "20日均换手"
     author = "lty"
     version = "0.2.0"
-    category = "LIQUIDITY"
+    category = 'liquidity'
     market = "CN_STOCK"
     frequency = "D"
     origin = "matrix_derived"

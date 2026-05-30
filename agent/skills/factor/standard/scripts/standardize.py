@@ -343,21 +343,6 @@ def standard_attrs(category: str, origin: str, style: str | None = None) -> dict
     }
 
 
-def _ast_literal(value: Any):
-    import ast
-
-    if isinstance(value, (str, int, float, bool)) or value is None:
-        return ast.Constant(value=value)
-    if isinstance(value, (list, tuple)):
-        return ast.List(elts=[_ast_literal(v) for v in value], ctx=ast.Load())
-    if isinstance(value, dict):
-        return ast.Dict(
-            keys=[ast.Constant(value=str(k)) for k in value.keys()],
-            values=[_ast_literal(v) for v in value.values()],
-        )
-    return ast.Constant(value=str(value))
-
-
 def _class_factor_code(class_node) -> str | None:
     import ast
 
@@ -374,6 +359,114 @@ def _class_factor_code(class_node) -> str | None:
     return None
 
 
+STATE_INDEX_ONLY_ATTRS = {
+    "style",
+    "source_path",
+    "audit_status",
+    "validation_status",
+    "validation_scope",
+    "residual_explanation",
+    "matrix_inputs",
+    "upstream_factor_codes",
+    "standardized_by",
+}
+
+
+def _literal_source(value: Any) -> str:
+    if isinstance(value, str):
+        return repr(value)
+    if isinstance(value, (int, float, bool)) or value is None:
+        return repr(value)
+    if isinstance(value, (list, tuple, dict)):
+        return repr(value)
+    return repr(str(value))
+
+
+def _assign_target_name(stmt) -> str | None:
+    import ast
+
+    if not isinstance(stmt, ast.Assign) or len(stmt.targets) != 1:
+        return None
+    target = stmt.targets[0]
+    if isinstance(target, ast.Name):
+        return target.id
+    return None
+
+
+def _normalize_factor_class_attrs(
+    factor_py: Path,
+    *,
+    factor_code: str,
+    payload: dict[str, Any],
+) -> None:
+    """Normalize class attrs without reformatting formula code.
+
+    `factor.py` should contain the calculation contract. Run/review state lives
+    in StateIndex, so state-only attrs are removed from the source file.
+    """
+    import ast
+
+    src = factor_py.read_text(encoding="utf-8")
+    lines = src.splitlines()
+    tree = ast.parse(src)
+
+    target = None
+    for node in tree.body:
+        if not isinstance(node, ast.ClassDef):
+            continue
+        if node.name == "Factor" or _class_factor_code(node) == factor_code:
+            target = node
+            break
+    if target is None:
+        raise RuntimeError(f"未找到可规范元信息的 Factor 类: {factor_code}")
+
+    replacements: dict[int, str] = {}
+    remove_ranges: list[tuple[int, int]] = []
+    seen_payload: set[str] = set()
+    attr_lines: dict[str, int] = {}
+    indent = "    "
+
+    for stmt in target.body:
+        name = _assign_target_name(stmt)
+        if name is None:
+            continue
+        attr_lines.setdefault(name, stmt.lineno)
+        line_start = stmt.lineno - 1
+        line_end = (getattr(stmt, "end_lineno", stmt.lineno) or stmt.lineno) - 1
+        segment = lines[line_start]
+        current_indent = segment[:len(segment) - len(segment.lstrip())]
+        if name in payload:
+            if name in seen_payload:
+                remove_ranges.append((line_start, line_end))
+            else:
+                replacements[line_start] = f"{current_indent}{name} = {_literal_source(payload[name])}"
+                seen_payload.add(name)
+                indent = current_indent
+        elif name in STATE_INDEX_ONLY_ATTRS:
+            remove_ranges.append((line_start, line_end))
+
+    def insert_after(candidates: tuple[str, ...]) -> int:
+        for key in candidates:
+            if key in attr_lines:
+                return attr_lines[key]
+        return target.lineno
+
+    insertions: list[tuple[int, str]] = []
+    if "category" in payload and "category" not in seen_payload:
+        insertions.append((insert_after(("version", "factor_name", "factor_code")), f"{indent}category = {_literal_source(payload['category'])}"))
+    if "origin" in payload and "origin" not in seen_payload:
+        insertions.append((insert_after(("description", "category", "version")), f"{indent}origin = {_literal_source(payload['origin'])}"))
+
+    for idx, text in replacements.items():
+        lines[idx] = text
+    for start, end in sorted(remove_ranges, reverse=True):
+        del lines[start:end + 1]
+    for line_no, text in sorted(insertions, reverse=True):
+        lines.insert(line_no, text)
+
+    factor_py.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+
+
 def inject_standard_attrs(
     factor_py: Path,
     *,
@@ -384,45 +477,12 @@ def inject_standard_attrs(
     matrix_inputs: list[str],
     upstream_factor_codes: list[str],
 ) -> None:
-    """Append standard metadata attrs to the target Factor class.
-
-    Appending wins over copied research attrs while keeping formula code intact.
-    """
-    import ast
-
-    src = factor_py.read_text(encoding="utf-8")
-    tree = ast.parse(src)
+    """Normalize source-level metadata and keep state in StateIndex."""
     payload = {
         "origin": attrs.get("origin"),
         "category": attrs.get("category"),
-        "style": attrs.get("style") or attrs.get("category"),
-        "source_path": source_path,
-        "audit_status": attrs.get("audit_status", "passed"),
-        "validation_status": attrs.get("validation_status", "accepted_with_residual"),
-        "validation_scope": attrs.get("validation_scope"),
-        "residual_explanation": attrs.get("residual_explanation"),
-        "matrix_inputs": matrix_inputs,
-        "upstream_factor_codes": upstream_factor_codes,
-        "standardized_by": user,
     }
-
-    changed = False
-    for node in tree.body:
-        if not isinstance(node, ast.ClassDef):
-            continue
-        if node.name != "Factor" and _class_factor_code(node) != factor_code:
-            continue
-        for key, value in payload.items():
-            node.body.append(ast.Assign(
-                targets=[ast.Name(id=key, ctx=ast.Store())],
-                value=_ast_literal(value),
-            ))
-        changed = True
-        break
-    if not changed:
-        raise RuntimeError(f"未找到可注入元信息的 Factor 类: {factor_code}")
-    ast.fix_missing_locations(tree)
-    factor_py.write_text(ast.unparse(tree) + "\n", encoding="utf-8")
+    _normalize_factor_class_attrs(factor_py, factor_code=factor_code, payload=payload)
 
 
 def write_files(target: Path, *, factor_py_src: Path, attrs: dict,
@@ -473,7 +533,14 @@ def write_files(target: Path, *, factor_py_src: Path, attrs: dict,
     # 注册到 StateIndex (scan factor.py → SQLite)
     try:
         from quant_core.state_index.scanner import scan_factor_standard
+        from quant_core.state_index import actions
         scan_factor_standard()
+        actions.set_audit_status(
+            "factor_standard",
+            factor_code,
+            attrs.get("audit_status", "passed"),
+            attrs.get("validation_status", "accepted_with_residual"),
+        )
     except Exception:
         pass
 
@@ -999,6 +1066,7 @@ def build_third_party_score_from_csv_dir(
     *,
     symbol_col: str = "stock",
     value_col: str = "factor_value",
+    symbol_style: str = "ricequant",
 ) -> tuple["pd.DataFrame", dict[str, Any]]:
     """Convert daily vendor CSV files into the standard date x symbol score frame."""
     import pandas as pd
@@ -1026,7 +1094,7 @@ def build_third_party_score_from_csv_dir(
         missing_cols = [c for c in (symbol_col, value_col) if c not in df.columns]
         if missing_cols:
             raise ValueError(f"{path.name} 缺列 {missing_cols}; 实际列={list(df.columns)}")
-        symbols = df[symbol_col].astype(str)
+        symbols = normalize_third_party_symbols(df[symbol_col].astype(str), symbol_style=symbol_style)
         if symbols.duplicated().any():
             examples = symbols[symbols.duplicated()].head(5).tolist()
             raise ValueError(f"{path.name} 存在重复 symbol: {examples}")
@@ -1054,8 +1122,38 @@ def build_third_party_score_from_csv_dir(
         "min_assets_per_day": min(row_counts),
         "max_assets_per_day": max(row_counts),
         "non_null_count": non_null_count,
+        "symbol_style": symbol_style,
     }
     return score, summary
+
+
+def normalize_third_party_symbols(symbols, *, symbol_style: str):
+    if symbol_style == "keep":
+        return symbols
+    if symbol_style != "ricequant":
+        raise ValueError(f"unsupported symbol_style={symbol_style!r}")
+    return (
+        symbols
+        .str.strip()
+        .str.upper()
+        .str.replace(r"\.SZ$", ".XSHE", regex=True)
+        .str.replace(r"\.SH$", ".XSHG", regex=True)
+        .str.replace(r"\.BJ$", ".BJSE", regex=True)
+    )
+
+
+def normalize_third_party_score_columns(score, *, symbol_style: str):
+    if symbol_style == "keep":
+        return score
+    import pandas as pd
+
+    normalized = normalize_third_party_symbols(pd.Series(score.columns, dtype="string"), symbol_style=symbol_style)
+    out = score.copy()
+    out.columns = normalized.tolist()
+    if out.columns.duplicated().any():
+        examples = list(out.columns[out.columns.duplicated()][:5])
+        raise ValueError(f"score parquet 转换后存在重复 symbol: {examples}")
+    return out
 
 
 def write_third_party_factor_source(
@@ -1497,6 +1595,7 @@ def standardize_third_party_score(args: argparse.Namespace) -> int:
             csv_dir,
             symbol_col=args.symbol_col,
             value_col=args.value_col,
+            symbol_style=args.symbol_style,
         )
         source_score = work_dir / "source_score.parquet"
         score.to_parquet(source_score)
@@ -1516,6 +1615,11 @@ def standardize_third_party_score(args: argparse.Namespace) -> int:
             score = pd.read_parquet(source_score)
             if score.empty:
                 raise ValueError(f"score parquet 为空: {source_score}")
+            score = normalize_third_party_score_columns(score, symbol_style=args.symbol_style)
+            if args.symbol_style != "keep":
+                normalized_score = work_dir / "source_score.parquet"
+                score.to_parquet(normalized_score)
+                source_score = normalized_score
             idx = pd.to_datetime(score.index, errors="coerce")
             valid_idx = idx[~idx.isna()]
             source_summary = {
@@ -1523,6 +1627,7 @@ def standardize_third_party_score(args: argparse.Namespace) -> int:
                 "first_date": str(valid_idx.min().date()) if len(valid_idx) else "",
                 "last_date": str(valid_idx.max().date()) if len(valid_idx) else "",
                 "non_null_count": int(score.notna().sum().sum()),
+                "symbol_style": args.symbol_style,
             }
         except Exception as exc:  # noqa: BLE001
             raise ValueError(f"score parquet 读取失败: {type(exc).__name__}: {exc}") from exc
@@ -1563,7 +1668,7 @@ def standardize_third_party_score(args: argparse.Namespace) -> int:
         factor_code=factor_code,
         factor_name=factor_name,
         origin="third_party_score",
-        source_path=source_label,
+        source_path=f"third_party_score:{factor_code.lower()}",
         user=args.user,
         eval_start=None,
         eval_end=None,
@@ -1605,6 +1710,7 @@ def main() -> int:
     parser.add_argument("--score-csv-dir", help="第三方按 YYYYMMDD.csv 拆分的 score CSV 目录")
     parser.add_argument("--symbol-col", default="stock", help="third_party_score CSV 股票代码列名")
     parser.add_argument("--value-col", default="factor_value", help="third_party_score CSV 因子值列名")
+    parser.add_argument("--symbol-style", choices=("ricequant", "keep"), default="ricequant", help="third_party_score symbol 标准化; 默认 Wind 后缀转 RiceQuant 后缀")
     parser.add_argument("--factor-name-cn", help="third_party_score 因子中文名")
     parser.add_argument("--source-description", help="third_party_score 来源描述")
     parser.add_argument("--training-universe", help="third_party_score 训练股票池描述")

@@ -8,7 +8,7 @@ class Factor(BaseFactor):
     factor_name = "一个月动量"
     author = "lty"
     version = "0.3.0"
-    category = "MOMENTUM"
+    category = 'momentum'
     market = "CN_STOCK"
     frequency = "D"
     origin = "matrix_derived"

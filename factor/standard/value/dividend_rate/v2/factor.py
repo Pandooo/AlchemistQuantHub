@@ -39,14 +39,3 @@ class Factor(DirectLatestMixin, BaseFactor):
     post_processing = ()
     source_field = DIVIDEND_YIELD
     source_sign = 1.0
-    origin = 'research_replication'
-    category = 'value'
-    style = 'value'
-    source_path = 'factor/research/panyue/legacy_single_factors_daily'
-    audit_status = 'passed'
-    validation_status = 'accepted_with_residual'
-    validation_scope = 'backtest_factors done + leakage audit PASS + align_full done'
-    residual_explanation = None
-    matrix_inputs = ['ricequant_cn_eq_stock_valuation_1d_dividend_yield_ttm']
-    upstream_factor_codes = []
-    standardized_by = 'panyue'

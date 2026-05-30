@@ -43,7 +43,7 @@ class Factor(RatioLatestMixin, BaseFactor):
     factor_name = '净利润现金含量TTM'
     author = 'lintuoyu'
     version = '0.2.0'
-    category = 'quality'
+    category = 'profit'
     market = 'CN_STOCK'
     frequency = 'D'
     description = 'SINGLE_FACTORS_DAILY.PROFIT.CASH_OF_NP_TTM r3 全量迁移; factor 阶段不做 post_process'
@@ -56,14 +56,3 @@ class Factor(RatioLatestMixin, BaseFactor):
     denominator_subtract_fields = ()
     ratio_sign = 1.0
     ratio_scale = 1.0
-    origin = 'research_replication'
-    category = 'profit'
-    style = 'profit'
-    source_path = 'factor/research/panyue/legacy_single_factors_daily'
-    audit_status = 'passed'
-    validation_status = 'accepted_with_residual'
-    validation_scope = 'backtest_factors done + leakage audit PASS + align_full done'
-    residual_explanation = None
-    matrix_inputs = ['gild_cn_eq_stock_fininfo_cf_q_netoperatecashflow', 'gild_cn_eq_stock_fininfo_is_ttm_npparentcompanyowners']
-    upstream_factor_codes = []
-    standardized_by = 'panyue'

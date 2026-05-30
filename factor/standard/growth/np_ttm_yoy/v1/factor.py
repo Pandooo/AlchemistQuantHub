@@ -11,7 +11,7 @@ class Factor(BaseFactor):
     factor_name = "净利润TTM同比"
     author = "lty"
     version = "0.5.0"
-    category = "GROWTH"
+    category = 'growth'
     market = "CN_STOCK"
     frequency = "D"
     origin = "matrix_derived"

@@ -8,7 +8,7 @@ class Factor(BaseFactor):
     factor_name = "净利率TTM"
     author = "lty"
     version = "0.2.0"
-    category = "PROFIT"
+    category = 'profit'
     market = "CN_STOCK"
     frequency = "D"
     origin = "matrix_derived"

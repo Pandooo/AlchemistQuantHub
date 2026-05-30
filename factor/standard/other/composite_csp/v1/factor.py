@@ -36,7 +36,7 @@ class Factor(BaseFactor):
     factor_name = "复合K线形态选股因子"
     author = "panyue"
     version = "0.1.0"
-    category = "other"
+    category = 'other'
     market = "CN_STOCK"
     frequency = "M"
     origin = "research_replication"

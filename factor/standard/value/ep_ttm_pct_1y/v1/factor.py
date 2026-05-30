@@ -38,14 +38,3 @@ class Factor(TimeRankMixin, BaseFactor):
     source_field = 'EP_TTM'
     rank_window = 252
     source_sign = 1.0
-    origin = 'research_replication'
-    category = 'value'
-    style = 'value'
-    source_path = 'factor/research/panyue/legacy_single_factors_daily'
-    audit_status = 'passed'
-    validation_status = 'accepted_with_residual'
-    validation_scope = 'backtest_factors done + leakage audit PASS + align_full done'
-    residual_explanation = None
-    matrix_inputs = []
-    upstream_factor_codes = ['EP_TTM']
-    standardized_by = 'panyue'

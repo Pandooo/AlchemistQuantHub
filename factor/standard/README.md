@@ -40,7 +40,7 @@ standard 因子按 **Barra 风格分类**, 不按研报标题聚类。风格目�
 ```
 factor/standard/<风格>/<因子名>/
 ├── v1/
-│   └── factor.py          继承 BaseFactor, calc 必返 pd.Series (类属性声明元信息)
+│   └── factor.py          继承 BaseFactor, calc 必返 pd.Series (最小计算契约)
 ├── v2/                    (版本升级时新增, v1 保留不可变)
 │   └── factor.py
 └── latest -> v1           symlink 指向当前活跃版本
@@ -65,19 +65,19 @@ factor/standard/momentum/my_momentum_factor/latest -> v1
 
 | 文件 | 内容 | 写入方 |
 |---|---|---|
-| `factor.py` | 单类 BaseFactor 子类 (必须显式声明 origin; 类属性包含 factor_code / origin / category / version / audit_status / dependencies / upstream_factor_codes / matrix_inputs 等元信息) | factor-standard skill 入库时从 research 拆散 |
+| `factor.py` | 单类 BaseFactor 子类 (必须显式声明 factor_code / origin / category / version / dependencies 等计算契约字段; 审计状态、依赖索引等运行状态进入 StateIndex) | factor-standard skill 入库时从 research 拆散 |
 
-元信息由 `quant_core.state_index.scanner.scan_factors()` 扫描 factor.py 类属性写入 StateIndex, **不手改索引**。
+最小契约字段由 `quant_core.state_index.scanner.scan_factors()` 扫描写入 StateIndex; 审计状态与运行状态通过 StateIndex actions / pipeline 写入, **不手改索引**。
 
 ---
 
 ## 入库注册
 
-因子入库时, 元信息通过 factor.py 类属性声明, 由 StateIndex 统一管理:
+因子入库时, factor.py 只保留计算所需的稳定契约字段; 审计状态、活跃版本、依赖索引与 cache 状态由 StateIndex 统一管理:
 
 | 注册入口 | 用途 | 消费方 |
 |---|---|---|
-| `quant_core.state_index.scanner.scan_factors()` | 扫描 factor.py 类属性 → 写入 StateIndex 实体表 | 全局查询 / web 展示 / 依赖图构建 |
+| `quant_core.state_index.scanner.scan_factors()` | 扫描 factor.py 最小契约字段 → 写入 StateIndex 实体表 | 全局查询 / web 展示 / 依赖图构建 |
 | `quant_core.state_index.query.list_entities()` | 查询因子列表、状态、依赖关系 | FactorRunner / 管线调度 / align 校验 |
 
 `.data/cache/` 第三层产物由管线自动维护, 根路径从 `config/settings.yaml` 的 `paths.cache.factor` 读取, 不手动管理:

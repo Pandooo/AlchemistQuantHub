@@ -19,7 +19,7 @@ class Factor(BaseFactor):
     factor_name = "隔夜相关性组合因子"
     author = "lty"
     version = "0.3.0"
-    category = "VALUE"
+    category = 'value'
     market = "CN_STOCK"
     frequency = "D"
     origin = "matrix_derived"

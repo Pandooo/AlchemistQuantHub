@@ -329,7 +329,7 @@ class Universe:
             return index_membership_matrix_name(code)
         if self.pool in INDEX_MEMBERSHIP_MATRIX_BY_POOL:
             return INDEX_MEMBERSHIP_MATRIX_BY_POOL[self.pool]
-        return f"ricequant_cn_eq_stock_universe_1d_{self.pool}_member"
+        return f"gild_cn_eq_stock_universe_1d_{self.pool}_member"
 
     def members_for_date(
         self,

@@ -3,7 +3,11 @@ from pathlib import Path
 import pandas as pd
 
 from quant_core.data.adapter import MatrixAdapter
-from quant_core.data.universe import index_membership_matrix_name, normalize_index_order_book_id
+from quant_core.data.universe import (
+    index_membership_matrix_name,
+    normalize_index_order_book_id,
+    ricequant_index_membership_matrix_name,
+)
 from quant_core.data.universe_membership import index_component_events
 from quant_core.factor.runner import universe_matrix_name
 
@@ -12,9 +16,12 @@ def test_ricequant_index_code_is_the_universe_key() -> None:
     assert normalize_index_order_book_id("hs300") == "000300.XSHG"
     assert normalize_index_order_book_id("000300.SH") == "000300.XSHG"
     assert index_membership_matrix_name("000300.XSHG") == (
+        "gild_cn_eq_stock_universe_1d_hs300_member"
+    )
+    assert ricequant_index_membership_matrix_name("000300.XSHG") == (
         "ricequant_cn_eq_stock_universe_1d_index_000300_xshg_member"
     )
-    assert universe_matrix_name("hs300") == "ricequant_cn_eq_stock_universe_1d_index_000300_xshg_member"
+    assert universe_matrix_name("hs300") == "gild_cn_eq_stock_universe_1d_hs300_member"
 
 
 def test_index_component_snapshots_emit_enter_and_exit_events() -> None:
@@ -42,7 +49,7 @@ def test_index_component_snapshots_emit_enter_and_exit_events() -> None:
 
 
 def test_matrix_adapter_auto_updates_known_universe_matrix(tmp_path: Path, monkeypatch) -> None:
-    matrix_name = "ricequant_cn_eq_stock_universe_1d_index_000300_xshg_member"
+    matrix_name = "gild_cn_eq_stock_universe_1d_hs300_member"
 
     def fake_build(name, *, project_root=None, matrix_root=None, force=True):
         assert name == matrix_name

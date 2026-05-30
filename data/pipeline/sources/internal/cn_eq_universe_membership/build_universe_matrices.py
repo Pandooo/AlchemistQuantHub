@@ -1,8 +1,9 @@
 """Build per-universe daily membership matrices.
 
 Each output is an OTV matrix (date × symbol, value=0/1).  Index universes are
-now keyed by RiceQuant ``order_book_id`` and sourced from
-``rq_cn_indx_component`` snapshots.  Legacy pool aliases are accepted only as
+keyed by RiceQuant ``order_book_id``.  The default source is GILD
+``cn_eq_index_members``; RiceQuant ``rq_cn_indx_component`` remains available
+as an explicit supplemental source.  Legacy pool aliases are accepted only as
 input convenience and are normalized before matrix naming.
 """
 
@@ -20,9 +21,10 @@ from quant_core.data.universe import (
     RICEQUANT_ALL_MARKET_MATRIX,
     RICEQUANT_INDEX_COMPONENT_DATASET,
     RICEQUANT_INDEX_INSTRUMENT_DATASET,
-    index_membership_matrix_name,
     normalize_index_order_book_id,
+    ricequant_index_membership_matrix_name,
 )
+from quant_core.data.universe_membership import build_gild_index_membership_matrix
 
 
 ROOT = Path(__file__).resolve().parents[5]
@@ -30,12 +32,22 @@ MATRIX_ROOT = ROOT / ".data/matrix"
 PIPELINE_REL_PATH = "data/pipeline/sources/internal/cn_eq_universe_membership/build_universe_matrices.py"
 CALENDAR_MATRIX = "ricequant_cn_eq_stock_quote_1d_close"
 ALL_MARKET_POOL = "all_market"
+DEFAULT_GILD_POOLS = (
+    "000985.XSHG",
+    "932000.INDX",
+    "000852.XSHG",
+    "000906.XSHG",
+    "000905.XSHG",
+    "000300.XSHG",
+    "000016.XSHG",
+    "000510.XSHG",
+)
 
 
 def _matrix_name(pool: str) -> str:
     if pool == ALL_MARKET_POOL:
         return RICEQUANT_ALL_MARKET_MATRIX
-    return index_membership_matrix_name(pool)
+    return ricequant_index_membership_matrix_name(pool)
 
 
 def _load_calendar() -> pd.DatetimeIndex:
@@ -283,13 +295,33 @@ def main() -> int:
         "--indices",
         nargs="+",
         default=None,
-        help="要构建的 universe/index 列表；支持 all_market、RiceQuant 指数代码、旧别名。默认 all_market + raw 中已有全部 index_id",
+        help="要构建的 universe/index 列表；支持 all_market、RiceQuant 指数代码、旧别名。GILD 默认标准宽基池；RiceQuant 默认 all_market + raw 中已有全部 index_id",
     )
+    parser.add_argument("--source", choices=["gild", "ricequant"], default="gild", help="membership 事实源，默认 gild")
     parser.add_argument("--force", action="store_true", help="覆盖已有 matrix")
     args = parser.parse_args()
 
     calendar = _load_calendar()
     requested = list(dict.fromkeys(args.pools or []))
+
+    if args.source == "gild":
+        requested = requested or list(DEFAULT_GILD_POOLS)
+        for pool in requested:
+            pool_key = str(pool).strip()
+            if pool_key.lower() == ALL_MARKET_POOL:
+                print("[skip] all_market has no GILD membership builder yet", flush=True)
+                continue
+            paths = build_gild_index_membership_matrix(
+                pool_key,
+                project_root=ROOT,
+                matrix_root=MATRIX_ROOT,
+                force=args.force,
+                calendar=calendar,
+            )
+            for path in paths or []:
+                print(f"[gild] {path.name}", flush=True)
+        print(f"[catalog] {rebuild_catalog(MATRIX_ROOT)}", flush=True)
+        return 0
 
     index_raw: pd.DataFrame | None = None
     instruments: pd.DataFrame | None = None
