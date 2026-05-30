@@ -14,6 +14,11 @@
         --origin matrix_derived --user $(git config user.name) \\
         --formula "BP_MRQ = bp_mrq" --matrix-fields "bp_mrq" --category value
 
+  third_party_score 路径:
+    .venv/bin/python3 agent/skills/factor/standard/scripts/standardize.py abcm_v3_long \\
+        --origin third_party_score --user $(git config user.name) --category other \\
+        --factor-code ABCM_V3_LONG --score-csv-dir /path/to/ABCM_LONG
+
   --dry-run: 只校验, 不写
   --bump major|minor|patch: 版本号语义 (默认 minor)
 """
@@ -936,6 +941,7 @@ def call_pipeline_seed_from_score(
     source_score: Path,
     source_label: str,
     source_round: str,
+    update_after: bool = True,
     run_backtest: bool = True,
 ) -> dict:
     """调 factor_standard pipeline 用 research score 初始化 cache 后增量追平."""
@@ -950,7 +956,7 @@ def call_pipeline_seed_from_score(
             source_label=source_label,
             source_round=source_round,
             force=True,
-            update_after=True,
+            update_after=update_after,
             run_backtest=run_backtest,
         )
     except Exception as exc:  # noqa: BLE001
@@ -981,6 +987,144 @@ def _factor_cache_root() -> Path:
         if configured:
             return ROOT / configured
     return ROOT / ".data" / "cache" / "factor"
+
+
+def _resolve_input_path(raw: str) -> Path:
+    path = Path(raw).expanduser()
+    return path if path.is_absolute() else ROOT / path
+
+
+def build_third_party_score_from_csv_dir(
+    csv_dir: Path,
+    *,
+    symbol_col: str = "stock",
+    value_col: str = "factor_value",
+) -> tuple["pd.DataFrame", dict[str, Any]]:
+    """Convert daily vendor CSV files into the standard date x symbol score frame."""
+    import pandas as pd
+
+    files = sorted(
+        p for p in csv_dir.glob("*.csv")
+        if p.is_file() and not p.name.startswith(".")
+    )
+    if not files:
+        raise FileNotFoundError(f"score CSV 目录为空: {csv_dir}")
+
+    rows = []
+    row_counts: list[int] = []
+    seen_dates: set[pd.Timestamp] = set()
+    for path in files:
+        try:
+            dt = pd.to_datetime(path.stem, format="%Y%m%d")
+        except ValueError as exc:
+            raise ValueError(f"CSV 文件名必须是 YYYYMMDD.csv: {path.name}") from exc
+        if dt in seen_dates:
+            raise ValueError(f"重复日期 CSV: {path.name}")
+        seen_dates.add(dt)
+
+        df = pd.read_csv(path)
+        missing_cols = [c for c in (symbol_col, value_col) if c not in df.columns]
+        if missing_cols:
+            raise ValueError(f"{path.name} 缺列 {missing_cols}; 实际列={list(df.columns)}")
+        symbols = df[symbol_col].astype(str)
+        if symbols.duplicated().any():
+            examples = symbols[symbols.duplicated()].head(5).tolist()
+            raise ValueError(f"{path.name} 存在重复 symbol: {examples}")
+        values = pd.to_numeric(df[value_col], errors="coerce")
+        if values.notna().sum() == 0:
+            raise ValueError(f"{path.name} 的 {value_col} 全为空或不可转数值")
+        series = pd.Series(values.to_numpy(dtype="float64"), index=symbols.to_numpy(), name=dt)
+        rows.append(series)
+        row_counts.append(int(len(series)))
+
+    score = pd.DataFrame(rows).sort_index()
+    score.index = pd.DatetimeIndex(score.index, name="date")
+    score.columns.name = "symbol"
+    score = score.reindex(columns=sorted(score.columns))
+    non_null_count = int(score.notna().sum().sum())
+    if non_null_count <= 0:
+        raise ValueError(f"score 全为空: {csv_dir}")
+    summary = {
+        "csv_count": len(files),
+        "first_file": files[0].name,
+        "last_file": files[-1].name,
+        "first_date": score.index[0].strftime("%Y-%m-%d"),
+        "last_date": score.index[-1].strftime("%Y-%m-%d"),
+        "shape": list(score.shape),
+        "min_assets_per_day": min(row_counts),
+        "max_assets_per_day": max(row_counts),
+        "non_null_count": non_null_count,
+    }
+    return score, summary
+
+
+def write_third_party_factor_source(
+    path: Path,
+    *,
+    factor_code: str,
+    factor_name: str,
+    category: str,
+    user: str,
+    source_description: str,
+    training_universe: str,
+    source_summary: dict[str, Any],
+) -> None:
+    """Write a temporary BaseFactor-compatible score-only source package."""
+    external_policy = {
+        "kind": "score_only",
+        "score_cache": f".data/cache/factor/{category}/{factor_code.lower()}/score.parquet",
+        "recompute": "disabled",
+        "refresh": "replace score seed from licensed third-party delivery",
+        "source_summary": source_summary,
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        f'''"""
+Third-party score-only standard factor: {factor_code}.
+
+This package intentionally has no calculation formula. The score cache is the
+licensed vendor delivery and is maintained by the third_party_score standard
+branch.
+"""
+
+import pandas as pd
+from quant_core.factor import BaseFactor
+
+
+class Factor(BaseFactor):
+    factor_code = {factor_code!r}
+    factor_name = {factor_name!r}
+    author = {user!r}
+    version = "1.0.0"
+    category = {category!r}
+    market = "CN_STOCK"
+    frequency = "D"
+    description = {source_description!r}
+    origin = "third_party_score"
+    style = {category!r}
+    dependencies = ()
+    masks = ()
+    post_processing = ()
+    matrix_inputs = []
+    upstream_factor_codes = []
+    audit_status = "vendor_score_ingested"
+    validation_status = "accepted_with_residual"
+    validation_scope = "third-party original score ingested; no reproducible calc code available"
+    residual_explanation = "ABCM research replication differs from the purchased Huayuan original score; preserve as score-only standard asset."
+    incremental_ready = False
+    score_only = True
+    training_universe = {training_universe!r}
+    external_score_policy = {external_policy!r}
+
+    def calc(self, data, *, data_meta=None) -> pd.Series:
+        raise RuntimeError(
+            f"{{self.factor_code}} is a third_party_score factor. "
+            "Use .data/cache/factor/{category}/{factor_code.lower()}/score.parquet; "
+            "there is no reproducible calc path."
+        )
+''',
+        encoding="utf-8",
+    )
 
 
 class StandardizeTransaction:
@@ -1043,6 +1187,7 @@ def _run_standardize_transaction(
     eval_end: str | None,
     round_dir: Path | None = None,
     seed_score_path: Path | None = None,
+    seed_update_after: bool = True,
     run_standard_backtest: bool = True,
 ) -> tuple[int, dict, bool]:
     tx = StandardizeTransaction(target=target, factor_code=factor_code)
@@ -1076,6 +1221,7 @@ def _run_standardize_transaction(
                 source_score=seed_score_path,
                 source_label=source_path,
                 source_round=str(round_dir.relative_to(ROOT)) if round_dir else "",
+                update_after=seed_update_after,
                 run_backtest=run_standard_backtest,
             )
         else:
@@ -1319,10 +1465,120 @@ def standardize_derived(args: argparse.Namespace) -> int:
     return 0
 
 
+def standardize_third_party_score(args: argparse.Namespace) -> int:
+    if not args.category:
+        raise ValueError("third_party_score 路径必须传 --category")
+    category = normalize_category(args.category)
+    if category not in VALID_CATEGORIES:
+        raise ValueError(f"category {category!r} 非法 (允许 {VALID_CATEGORIES})")
+    if bool(args.score_path) == bool(args.score_csv_dir):
+        raise ValueError("third_party_score 必须且只能传 --score-path 或 --score-csv-dir 其中一个")
+
+    factor_code = (args.factor_code or args.factor_name.upper()).upper()
+    factor_name = factor_code.lower()
+    v_n = alloc_version(category, factor_name)
+    target = STANDARD_ROOT / category / factor_name / f"v{v_n}"
+
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
+    work_dir = ROOT / "logs" / "runs" / f"third_party_score_{factor_name}_{stamp}"
+    work_dir.mkdir(parents=True, exist_ok=True)
+
+    source_summary: dict[str, Any] = {}
+    if args.score_csv_dir:
+        csv_dir = _resolve_input_path(args.score_csv_dir)
+        score, source_summary = build_third_party_score_from_csv_dir(
+            csv_dir,
+            symbol_col=args.symbol_col,
+            value_col=args.value_col,
+        )
+        source_score = work_dir / "source_score.parquet"
+        score.to_parquet(source_score)
+        source_label = f"third_party_csv_dir:{csv_dir}"
+        print(
+            "📦 third_party_score CSV 已转换: "
+            f"{source_summary['shape']} {source_summary['first_date']}~{source_summary['last_date']}"
+        )
+    else:
+        source_score = _resolve_input_path(args.score_path)
+        if not source_score.exists():
+            raise FileNotFoundError(f"score parquet 不存在: {source_score}")
+        source_label = f"third_party_score_path:{source_score}"
+        try:
+            import pandas as pd
+
+            score = pd.read_parquet(source_score)
+            if score.empty:
+                raise ValueError(f"score parquet 为空: {source_score}")
+            idx = pd.to_datetime(score.index, errors="coerce")
+            valid_idx = idx[~idx.isna()]
+            source_summary = {
+                "shape": list(score.shape),
+                "first_date": str(valid_idx.min().date()) if len(valid_idx) else "",
+                "last_date": str(valid_idx.max().date()) if len(valid_idx) else "",
+                "non_null_count": int(score.notna().sum().sum()),
+            }
+        except Exception as exc:  # noqa: BLE001
+            raise ValueError(f"score parquet 读取失败: {type(exc).__name__}: {exc}") from exc
+
+    factor_py_src = work_dir / "factor.py"
+    write_third_party_factor_source(
+        factor_py_src,
+        factor_code=factor_code,
+        factor_name=args.factor_name_cn or factor_code,
+        category=category,
+        user=args.user,
+        source_description=args.source_description or "第三方原版 score-only 因子",
+        training_universe=args.training_universe or "CN all A",
+        source_summary=source_summary,
+    )
+
+    attrs = standard_attrs(category=category, origin="third_party_score")
+    attrs.update({
+        "audit_status": "vendor_score_ingested",
+        "validation_status": "accepted_with_residual",
+        "validation_scope": "third-party original score ingested; no reproducible calc code available",
+        "residual_explanation": (
+            "ABCM research replication differs from the purchased Huayuan original score; "
+            "preserve as score-only standard asset."
+        ),
+    })
+
+    if args.dry_run:
+        print(f"DRY-RUN: 将标准化到 {target}")
+        print(json.dumps({"factor_code": factor_code, "source_summary": source_summary}, ensure_ascii=False, indent=2))
+        return 0
+
+    print(f"📁 标准包目标: {target}")
+    status_code, pipeline_result, state_ok = _run_standardize_transaction(
+        target=target,
+        factor_py_src=factor_py_src,
+        attrs=attrs,
+        factor_code=factor_code,
+        factor_name=factor_name,
+        origin="third_party_score",
+        source_path=source_label,
+        user=args.user,
+        eval_start=None,
+        eval_end=None,
+        round_dir=None,
+        seed_score_path=source_score,
+        seed_update_after=False,
+        run_standard_backtest=not args.skip_standard_backtest,
+    )
+    if status_code != 0:
+        return status_code
+    _emit_standardize_report(factor_code, v_n, target, pipeline_result, state_ok, args.user)
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="因子标准化主入口")
     parser.add_argument("factor_name")
-    parser.add_argument("--origin", choices=("research_replication", "matrix_derived", "self_built"), required=True)
+    parser.add_argument(
+        "--origin",
+        choices=("research_replication", "matrix_derived", "self_built", "third_party_score"),
+        required=True,
+    )
     parser.add_argument("--user", required=True)
     parser.add_argument("--bump", choices=("major", "minor", "patch"), default="minor")
     parser.add_argument("--dry-run", action="store_true")
@@ -1336,11 +1592,21 @@ def main() -> int:
     parser.add_argument("--allow-suspect", action="store_true", help="用户已确认接受 backtest_suspect 残差时使用; StateIndex 标 accepted_with_residual")
     parser.add_argument("--no-seed-cache", action="store_true", help="research/self_built 入库时禁用 rounds score seed, 改走 pipeline init 全量重算")
     parser.add_argument("--skip-standard-backtest", action="store_true", help="只初始化标准 score cache, 暂不刷新 analysis_* 标准分析")
+    # third_party_score 专属
+    parser.add_argument("--score-path", help="第三方已整理好的 date x symbol score.parquet")
+    parser.add_argument("--score-csv-dir", help="第三方按 YYYYMMDD.csv 拆分的 score CSV 目录")
+    parser.add_argument("--symbol-col", default="stock", help="third_party_score CSV 股票代码列名")
+    parser.add_argument("--value-col", default="factor_value", help="third_party_score CSV 因子值列名")
+    parser.add_argument("--factor-name-cn", help="third_party_score 因子中文名")
+    parser.add_argument("--source-description", help="third_party_score 来源描述")
+    parser.add_argument("--training-universe", help="third_party_score 训练股票池描述")
     args = parser.parse_args()
 
     try:
         if args.origin in {"research_replication", "self_built"}:
             return standardize_research(args)
+        if args.origin == "third_party_score":
+            return standardize_third_party_score(args)
         return standardize_derived(args)
     except (FileNotFoundError, KeyError, ValueError, RuntimeError) as e:
         print(f"❌ 标准化失败: {e}", file=sys.stderr)

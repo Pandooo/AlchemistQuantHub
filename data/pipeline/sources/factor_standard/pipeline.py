@@ -24,6 +24,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import shutil
 import sys
 from contextlib import contextmanager
 from dataclasses import dataclass, fields, replace
@@ -154,7 +155,8 @@ class FactorBacktestSpec:
     suspended_field: str | None = None
     listed_date_field: str | None = None
     render_charts: bool = True
-    write_legacy: bool = True
+    write_legacy: bool = False
+    write_processed_score: bool | None = None
     force: bool = False
 
 
@@ -992,6 +994,23 @@ class FactorStandardPipeline:
         entry = self._find_entry(factor_code)
         if entry is None:
             return FactorRunSpec(factor_code, "failed", "", "", reason="not_registered")
+        if entry.get("incremental_ready") is False:
+            cache_dir = self._cache_dir_for(entry)
+            if (cache_dir / "score.parquet").exists():
+                return FactorRunSpec(
+                    factor_code,
+                    "skip",
+                    "",
+                    "",
+                    reason="incremental_ready=false; score-only 因子由外部 seed 维护",
+                )
+            return FactorRunSpec(
+                factor_code,
+                "blocked",
+                "",
+                "",
+                reason="incremental_ready=false 且无 score cache; 需通过 third_party_score 标准化入口 seed",
+            )
         seen = set(_seen or set())
         code_upper = str(entry.get("factor_code") or factor_code).upper()
         if code_upper in seen:
@@ -1170,6 +1189,26 @@ class FactorStandardPipeline:
             return {"status": "failed", "error": f"跨因子 DAG 环检测失败: {e}"}
 
         cache_dir = self._cache_dir_for(entry)
+        if entry.get("origin") == "third_party_score":
+            if (cache_dir / "score.parquet").exists():
+                backtest_result = None
+                if run_backtest:
+                    backtest_result = self.run_factor_backtest(
+                        factor_code,
+                        backtest_spec=backtest_spec_obj,
+                        force=backtest_spec_obj.force,
+                    )
+                return {
+                    "status": "skipped",
+                    "cache_dir": str(cache_dir),
+                    "reason": "third_party_score cache is source of truth; FactorRunner recompute disabled",
+                    "backtest": backtest_result,
+                }
+            return {
+                "status": "failed",
+                "cache_dir": str(cache_dir),
+                "error": "third_party_score 需要通过标准化入口提供 source score seed, 不能用 init_factor 重算",
+            }
         if cache_dir.exists() and (cache_dir / "score.parquet").exists() and not force and not merge and not has_artifacts:
             logger.info(f"[init_factor] {factor_code} cache 已存在, 跳过 (--force 覆盖)")
             backtest_result = None
@@ -1789,6 +1828,7 @@ class FactorStandardPipeline:
             label_windows=_normalized_string_tuple(spec.label_windows, _DEFAULT_LABEL_WINDOWS),
             barra_fields=_normalized_string_tuple(spec.barra_fields, ()),
             require_universe_preprocess=True,
+            write_processed_score=bool(spec.render_charts if spec.write_processed_score is None else spec.write_processed_score),
         )
 
     @staticmethod
@@ -1897,6 +1937,8 @@ class FactorStandardPipeline:
         for name, dst in shared_targets.items():
             src = out_dir / name
             if not src.exists():
+                if force and name == "processed_score.parquet" and dst.exists():
+                    dst.unlink()
                 continue
             dst.parent.mkdir(parents=True, exist_ok=True)
             if dst.exists():
@@ -1934,8 +1976,14 @@ class FactorStandardPipeline:
         if score.empty:
             return {"status": "failed", "error": f"score.parquet 无有效日期索引: {score_path}"}
 
-        from quant_core.factor.backtest import run_score_backtest
-        from quant_core.factor.charts import render_score_backtest_charts
+        from quant_core.factor.backtest import (
+            _listed_days_from_dates,
+            _load_close_frame,
+            _load_matrix_field,
+            _normalize_benchmark_frame,
+            _resolve_industry_field,
+            run_score_backtest,
+        )
         from quant_core.factor.runner import infer_standard_factor_universe
 
         _emit_progress(
@@ -1953,6 +2001,75 @@ class FactorStandardPipeline:
         periods = _normalized_periods(spec)
         modes = _normalized_modes(spec)
         pools = _normalized_pools(spec)
+        data_spec = replace(spec, rebalance_period=max(periods))
+        data_params = self._score_backtest_params(
+            entry,
+            data_spec,
+            universe_context=None,
+            has_target_universe=False,
+        )
+        try:
+            close_cache = _load_close_frame(
+                data_params,
+                score,
+                close=None,
+                data_loader=None,
+            )
+            tradeable_cache = None
+            if data_params.exclude_untradeable and data_params.tradeable_field:
+                tradeable_cache = _load_matrix_field(
+                    data_params.tradeable_field,
+                    score,
+                    data_params,
+                    data_loader=None,
+                    name="tradeable",
+                    columns=score.columns,
+                )
+            st_cache = None
+            if data_params.exclude_st and data_params.st_field:
+                st_cache = _load_matrix_field(
+                    data_params.st_field,
+                    score,
+                    data_params,
+                    data_loader=None,
+                    name="st",
+                    columns=score.columns,
+                )
+            suspended_cache = None
+            if data_params.exclude_suspended and data_params.suspended_field:
+                suspended_cache = _load_matrix_field(
+                    data_params.suspended_field,
+                    score,
+                    data_params,
+                    data_loader=None,
+                    name="suspended",
+                    columns=score.columns,
+                )
+            listed_days_cache = None
+            if data_params.min_listing_days is not None and data_params.listed_date_field:
+                listed_date = _load_matrix_field(
+                    data_params.listed_date_field,
+                    score,
+                    data_params,
+                    data_loader=None,
+                    name="listed_date",
+                    columns=score.columns,
+                )
+                listed_days_cache = _listed_days_from_dates(
+                    listed_date,
+                    close_cache.index,
+                    close_cache.columns,
+                )
+        except Exception as exc:  # noqa: BLE001
+            return {
+                "status": "failed",
+                "error": f"preload backtest data failed: {type(exc).__name__}: {exc}",
+                "output_dir": str(analysis_root),
+            }
+
+        benchmark_cache: dict[tuple[str | None, str | None, int], Any] = {}
+        industry_cache: dict[str, Any] = {}
+        size_cache: dict[str, Any] = {}
 
         for requested_pool in pools:
             pool_name, universe_context, target_universe, pool_warning = self._resolve_backtest_pool(
@@ -1986,18 +2103,62 @@ class FactorStandardPipeline:
                             "output_dir": str(out_dir),
                         }
                         continue
+                    if out_dir.exists() and spec.force:
+                        shutil.rmtree(out_dir)
                     params = self._score_backtest_params(
                         entry,
                         cell_spec,
                         universe_context=universe_context,
                         has_target_universe=target_universe is not None,
                     )
+                    benchmark_key = (params.benchmark_field, params.benchmark, int(params.rebalance_period or 0))
+                    if benchmark_key not in benchmark_cache:
+                        benchmark_cache[benchmark_key] = _normalize_benchmark_frame(
+                            params,
+                            None,
+                            score=score,
+                            data_loader=None,
+                        )
+                    industry_cache_key = _resolve_industry_field(params) or ""
+                    industry_frame = None
+                    if params.neutralize_industry and industry_cache_key:
+                        if industry_cache_key not in industry_cache:
+                            industry_cache[industry_cache_key] = _load_matrix_field(
+                                industry_cache_key,
+                                score,
+                                params,
+                                data_loader=None,
+                                name="industry",
+                                columns=score.columns,
+                                before_days=370,
+                            )
+                        industry_frame = industry_cache[industry_cache_key]
+                    size_frame = None
+                    if params.neutralize_size and params.size_field:
+                        if params.size_field not in size_cache:
+                            size_cache[params.size_field] = _load_matrix_field(
+                                params.size_field,
+                                score,
+                                params,
+                                data_loader=None,
+                                name="size",
+                                columns=score.columns,
+                            )
+                        size_frame = size_cache[params.size_field]
                     try:
                         output = run_score_backtest(
                             score,
                             out_dir,
                             params,
+                            close=close_cache,
+                            benchmark_close=benchmark_cache[benchmark_key],
                             target_universe=target_universe,
+                            tradeable=tradeable_cache,
+                            st=st_cache,
+                            suspended=suspended_cache,
+                            listed_days=listed_days_cache,
+                            industry=industry_frame,
+                            size=size_frame,
                             write_legacy=bool(spec.write_legacy),
                             write_charts=False,
                         )
@@ -2010,6 +2171,8 @@ class FactorStandardPipeline:
                         continue
                     chart_paths = {}
                     if spec.render_charts:
+                        from quant_core.factor.charts import render_score_backtest_charts
+
                         chart_paths = {
                             key: str(path)
                             for key, path in render_score_backtest_charts(out_dir).items()

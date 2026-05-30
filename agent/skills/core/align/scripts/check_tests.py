@@ -1,4 +1,4 @@
-"""check_tests — 跑 quant_core 全单测 (.venv/bin/pytest quant_core/)."""
+"""check_tests — 跑 quant_core 全单测."""
 from __future__ import annotations
 
 import re
@@ -7,12 +7,15 @@ from pathlib import Path
 
 
 def run(repo_root: Path) -> dict:
-    qc_root = repo_root / "quant_core"
-    if not qc_root.exists():
-        return {"status": "SKIP", "reason": "quant_core/ 不存在"}
+    test_targets = [repo_root / "quant_core"]
+    root_quant_core_tests = repo_root / "tests" / "quant_core"
+    if root_quant_core_tests.exists():
+        test_targets.append(root_quant_core_tests)
+    if not any(path.exists() for path in test_targets):
+        return {"status": "SKIP", "reason": "quant_core/ 与 tests/quant_core/ 不存在"}
 
     pytest_bin = repo_root / ".venv" / "bin" / "pytest"
-    cmd = [str(pytest_bin), str(qc_root), "-q", "--tb=line", "--no-header"]
+    cmd = [str(pytest_bin), *(str(path) for path in test_targets if path.exists()), "--tb=line", "--no-header"]
     try:
         proc = subprocess.run(
             cmd, capture_output=True, text=True, timeout=600, cwd=str(repo_root)
@@ -40,7 +43,7 @@ def run(repo_root: Path) -> dict:
     if no_tests:
         return {
             "status": "PASS",
-            "summary": "无单测 (quant_core/ 下未发现 test_*.py)",
+            "summary": "无单测 (quant_core/ 与 tests/quant_core/ 下未发现 test_*.py)",
             "passed": 0,
             "failed": 0,
         }

@@ -21,6 +21,8 @@ standardize.py
         ↓ research/self_built: seed_factor_from_score(rounds/rN/.../score.parquet)
         ↓   → 用已验收 research 原始 score 建立 cache 水位
         ↓   → update_factor() 只补 seed end 之后的增量
+        ↓ third_party_score: seed_factor_from_score(外部授权 score)
+        ↓   → 只建立 score cache 与回测产物; incremental_ready=false, 不触发 FactorRunner 重算
         ↓ matrix_derived / 显式区间 / 禁用 seed: init_factor(factor_code)
         ↓   → FactorRunner.run(start, end) 跑完整区间
         ↓ 落 .data/cache/factor/{style}/{factor_name}/score.parquet + meta.md
@@ -94,6 +96,11 @@ research/self_built 入库时, `standardize.py` 默认不会无脑全量重算 `
 `research_score_seed_then_incremental_update` 初始化水位, 再调用 `update_factor()`
 只补 seed 结束日之后的增量。显式传 `--eval-start/--eval-end` 或
 `--no-seed-cache` 时才回到完整 `init_factor()` 路径。
+
+`third_party_score` 也使用 `seed_factor_from_score()`, 但 `update_after=false`。
+这类因子的 `factor.py` 只声明标准元信息和 `incremental_ready=false`, 因子值由
+外部授权交付的 score seed 负责; `init_factor()` / `update_factor()` 不会尝试用
+FactorRunner 重算。
 
 `analysis_v2/` 是由 `quant_core.factor.backtest.run_score_backtest()` 生成的可重复派生目录，结构按
 `<pool>/<raw|neutralized>/rebalance_<N>d/` 组织:

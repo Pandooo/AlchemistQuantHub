@@ -254,7 +254,8 @@ class FactorMetadata:
     frequency: str
     description: str
     # ★ 2026-05-12: 因子来源 (与 StateIndex 中 origin 字段对应).
-    # 取值: 'research_replication' (研报复现) / 'matrix_derived' (matrix 字段直接公式衍生) / 'self_built' (自研).
+    # 取值: 'research_replication' (研报复现) / 'matrix_derived' (matrix 字段直接公式衍生)
+    #      / 'self_built' (自研) / 'third_party_score' (第三方已交付 score-only 因子).
     origin: str = "matrix_derived"
 
 
@@ -360,7 +361,7 @@ class BaseFactor:
     description: str = ""
     # ★ 2026-05-12: 因子来源 (类属性, 默认 'matrix_derived').
     # research/standard 因子在 factor.py 内显式覆盖, 与 StateIndex 中 origin 字段保持一致.
-    # 取值: 'research_replication' / 'matrix_derived' / 'self_built'.
+    # 取值: 'research_replication' / 'matrix_derived' / 'self_built' / 'third_party_score'.
     origin: str = "matrix_derived"
     dependencies: tuple[Dependency | str, ...] = ()
     # ★ Mask 过滤器 (因子作者声明, execute_factor 在 calc 前注入).

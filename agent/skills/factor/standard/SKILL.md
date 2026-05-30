@@ -1,11 +1,11 @@
 ---
 name: standard
-description: 因子标准化入库工具 — 把研究产物按 factor/standard/<style>/<factor_name>/v{N}/ 当前标准包结构入库 (factor.py, 类属性声明元信息), StateIndex 统一状态管理 → cache 第三层自动维护. 三来源 (research_replication / matrix_derived / self_built). 触发词：/auto-factor-replicate:standard、标准化、入库、定版
-argument-hint: [factor_name] [--origin research_replication|matrix_derived|self_built] [--bump major|minor|patch]
+description: 因子标准化入库工具 — 把研究产物按 factor/standard/<style>/<factor_name>/v{N}/ 当前标准包结构入库 (factor.py, 类属性声明元信息), StateIndex 统一状态管理 → cache 第三层自动维护. 四来源 (research_replication / matrix_derived / self_built / third_party_score). 触发词：/auto-factor-replicate:standard、标准化、入库、定版
+argument-hint: [factor_name] [--origin research_replication|matrix_derived|self_built|third_party_score] [--bump major|minor|patch]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 # ── 流程编排 (详见 /auto-factor-replicate:factor) ──
 phase: 4
-depends-on: ["align(full) 通过 (research_replication) | matrix 字段就绪 (matrix_derived)"]
+depends-on: ["align(full) 通过 (research_replication) | matrix 字段就绪 (matrix_derived) | 外部 score seed 就绪 (third_party_score)"]
 produces:
   - "factor/standard/<style>/<factor_name>/v{N}/ (factor.py, 类属性声明元信息)"
   - ".data/cache/factor/<style>/<factor_name>/artifacts/checkpoints/ (模型类因子可选权重资产)"
@@ -20,7 +20,7 @@ data_env:
     - "{paths.cache.factor}/{style}/{factor_name}/score.parquet"
     - "{paths.cache.factor}/{style}/{factor_name}/meta.md"
   prevent_self_loop: true
-  origin: any                       # 三来源 (research_replication | matrix_derived | self_built)
+  origin: any                       # 四来源 (research_replication | matrix_derived | self_built | third_party_score)
 ---
 
 # /auto-factor-replicate:standard — 因子标准化入库 (Phase 4)
@@ -42,13 +42,14 @@ data_env:
 | 3 | **接入数据维护管线** | StateIndex 驱动 FactorRunner 跑批 |
 | 4 | **进入 cache 第三层 + 定时跑批** | `{paths.cache.factor}/{style}/{factor_name}/` 落库 + cron 注册 (gateway 待补) |
 
-### §1.2 双路径适用性
+### §1.2 标准化路径适用性
 
 | 路径 | 适用场景 | 上游 |
 |------|---------|------|
 | **research_replication** | 研报复现因子, 走完整 4 步流水线 | spec → construct → backtest → align (全 PASS) |
 | **matrix_derived** | 基于 matrix 字段直接公式衍生, 无研报对齐需求 | matrix 字段就绪 (经 `auto-data:matrix-build`) |
 | **self_built** | 自研因子, 无外部研报锚点 | spec → construct → backtest |
+| **third_party_score** | 第三方授权/购买的强因子, 只有 score 值, 无可复算公式或模型代码 | `score.parquet` 或按 `YYYYMMDD.csv` 拆分的外部交付 |
 
 ---
 
@@ -100,6 +101,13 @@ class MyFactor(BaseFactor):
 - ✅ 用户提供因子公式描述 (一句话) + matrix 字段清单
 - ✅ 主 agent 确认 matrix 字段全部就绪 (大批量需求可委派 auto-data-ops 做 read-only 盘点)
 - ✅ 公式不含研报锚点 / 无外部对齐需求 (有则改走 research_replication)
+
+### §2.3.A third_party_score 额外前置
+
+- ✅ 用户明确该因子是已授权第三方 score-only 资产, 允许作为 standard 因子沉淀
+- ✅ 外部交付可整理为 `date × symbol` 的 `score.parquet`, 或为每日 `YYYYMMDD.csv` 且含 symbol/value 两列
+- ✅ standard 包必须声明 `origin="third_party_score"`, `score_only=True`, `incremental_ready=False`
+- ✅ `calc()` 只能显式拒绝重算, 不能伪造公式; 后续刷新必须再次导入第三方 score seed
 
 ### §2.4 前置不通过的处理
 
@@ -194,7 +202,7 @@ standard 用户查 SPEC: 通过 StateIndex `source_path` → research_path → S
 ```python
 class Factor(BaseFactor):
     factor_code = "<FC>"
-    origin = "research_replication"  # | matrix_derived | self_built
+    origin = "research_replication"  # | matrix_derived | self_built | third_party_score
     style = "sentiment"             # | momentum | value | ...
     sub_style = "..."
     category = "<cls.category>"
@@ -229,7 +237,7 @@ class Factor(BaseFactor):
 2. StateIndex `scanner.scan_factors()` 更新实体注册
 3. 入库 gate (§8 verify_standard.py): factor.py 类属性 + import + dependency + cache 契约校验
 
-**所有 origin 一视同仁** — research_replication / matrix_derived / self_built 走同一拆散流程, 用 factor.py 类属性 `origin` 区分.
+**可复算 origin 一视同仁** — research_replication / matrix_derived / self_built 走同一拆散流程, 用 factor.py 类属性 `origin` 区分。third_party_score 是 score-only 分支, 只生成虚拟 BaseFactor 包并 seed cache。
 
 ---
 
@@ -470,6 +478,15 @@ gateway cron (每日 21:00)
     --matrix-fields "bp_mrq,close" \
     [--category value|profit|...]
 
+# third_party_score 路径
+.venv/bin/python3 agent/skills/factor/standard/scripts/standardize.py abcm_v3_long \
+    --origin third_party_score \
+    --user $(git config user.name) \
+    --category other \
+    --factor-code ABCM_V3_LONG \
+    --score-csv-dir /path/to/ABCM_LONG \
+    --factor-name-cn "华源ABCM V3多头原版因子"
+
 # dry-run 模式 (仅校验, 不写)
 ... --dry-run
 
@@ -515,6 +532,9 @@ gateway cron (每日 21:00)
 | 6 | FactorDependencyGraph | 无自环 / 循环 / 输出冲突 | 修依赖声明 |
 | 7 | cache 第三层 | `{paths.cache.factor}/{style}/{factor_name}/` 存在并含必备产物 | 跑 factor_standard pipeline |
 | 8 | StateIndex 编目 | StateIndex 含本因子 entry | `scanner.scan_factors()` 重建 |
+
+`third_party_score` 的 `incremental_ready=false` 是预期状态: 它不参加
+FactorRunner 增量重算, 只在外部交付新 score 后通过 seed 流程替换或追加 cache。
 
 ### §8.2 StateIndex 注册
 
@@ -659,7 +679,7 @@ B) 跳过
 
 | 类型 | 资源 | 用途 (对应章节) | 调用入口 |
 |------|------|----------------|----------|
-| 脚本 (本 skill) | [[agent/skills/factor/standard/scripts/standardize.py\|standardize.py]] | 标准化主入口 — 三来源执行 (§7) | 主入口 (CLI) |
+| 脚本 (本 skill) | [[agent/skills/factor/standard/scripts/standardize.py\|standardize.py]] | 标准化主入口 — 四来源执行 (§7) | 主入口 (CLI) |
 | 脚本 (本 skill) | [[agent/skills/factor/standard/scripts/verify_standard.py\|verify_standard.py]] | 8 项契约检查 (§8) | 独立 CLI + standardize 内部调 |
 | 脚本 (本 skill) | [[agent/skills/factor/standard/scripts/dependency_graph_checks.py\|dependency_graph_checks.py]] | FactorClassRegistry / factor.py / 历史 SPEC → 泛化依赖图 (§2.1 / §8) | verify / align 审计 helper |
 | Python API | `quant_core.state_index.scanner.scan_factors()` | 扫描 factor.py 类属性写入 StateIndex (§6 / §8.2) | standardize 内部 / CLI rebuild |

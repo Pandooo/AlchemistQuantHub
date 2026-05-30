@@ -7,6 +7,7 @@
 | **research_replication** | spec → construct → backtest → align → standard 全流程 | 复现研报因子 (有 SPEC + ALIGN_REPORT + 锚点验证) |
 | **matrix_derived** | 基于 matrix 公式衍生, 可走简化标准化路径, 跳过研报 align | 经典基本面 / 量价因子; 因子库的基础设施层. 构建标准详见 `.platform/design_docs/matrix_derived_factor_architecture.md` |
 | **self_built** | spec → construct → backtest → standard, 无研报锚点则不跑 align | 自研因子 |
+| **third_party_score** | 外部 score → 虚拟 BaseFactor 包 → cache seed, 不走 FactorRunner 重算 | 第三方购买/授权因子, 只有 score.parquet, 无可复算公式或模型代码 |
 
 ---
 
@@ -101,6 +102,15 @@ matrix_derived 因子基于 matrix 字段公式衍生, 是因子库的基础设�
 - 落库期: 与 research_replication **一视同仁**, 全局命名注册器防重
 - 因子间引用通过 `Dependency("<FACTOR_CODE>")`, FactorRunner 的 data_loader 自动识别 factor_code vs matrix 名 (FactorClassRegistry 优先 > MatrixCatalog)
 
+## third_party_score 因子
+
+`third_party_score` 用于沉淀外部已授权、仅交付因子值的标准因子。标准包仍落
+`factor/standard/<style>/<factor_code_lower>/v{N}/factor.py`, 但 `factor.py`
+只声明元信息、`origin="third_party_score"`、`incremental_ready=False` 与
+`score_only=True`; `calc()` 会显式拒绝重算。因子值事实源是
+`.data/cache/factor/<style>/<factor_code_lower>/score.parquet`, 由标准化入口从
+外部 score seed 初始化。下游仍通过 standard factor code / cache 消费, 不区分其来源。
+
 ---
 
 ## FactorClassRegistry (因子类注册表)
@@ -140,6 +150,7 @@ reg.assert_no_matrix_collision()          # factor_code 不与 matrix 名冲突
 - 上游 (research_replication): `factor/research/<user>/<name>/` → factor-standard skill 拆散入库
 - 上游 (matrix_derived): 直接基于 matrix + factor-construct skill 入库
 - 上游 (self_built): 用户自建 BaseFactor 子类经 backtest gate 后入库
+- 上游 (third_party_score): 外部授权 score seed → 虚拟 BaseFactor 包 + cache seed 入库
 - 下游: strategy/standard/ (因子消费) / web Factor 页面 / 复合因子 (通过 Dependency 引用 cache)
 
 ---

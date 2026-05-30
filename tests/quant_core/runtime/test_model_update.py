@@ -4,6 +4,28 @@ from pathlib import Path
 from quant_core.runtime.model_update import plan_model_update
 
 
+def _manifest(year: int, **overrides: object) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "checkpoint_version": 2,
+        "dataset": "day",
+        "mode": "uni",
+        "model_year": year,
+        "train_asof": f"{year - 1}-12-29",
+        "symbol_universe_asof": f"{year - 1}-12-29",
+        "label_cutoff": f"{year - 1}-12-29",
+        "serving_start": f"{year}-01-01",
+        "serving_end": f"{year}-12-31",
+        "symbol_count": 3200,
+        "universe_policy": {
+            "source": "ricequant_cn_eq_stock_universe_1d_index_000985_xshg_member",
+            "dense_matrix": False,
+        },
+        "eligibility_policy": {"filter_tradeable": True},
+    }
+    payload.update(overrides)
+    return payload
+
+
 def _entry() -> dict:
     return {
         "factor_code": "RNN_DAY_UNI",
@@ -39,6 +61,11 @@ def _write_registry(
     root.mkdir(parents=True)
     records = []
     for year in years:
+        metadata = _manifest(
+            year,
+            **({"checkpoint_version": checkpoint_version} if checkpoint_version is not None else {}),
+            **(extra_metadata or {}),
+        )
         for seed in (0, 1, 2):
             if missing_seed is not None and year == years[-1] and seed == missing_seed:
                 continue
@@ -55,13 +82,10 @@ def _write_registry(
                 "manifest_path": f"artifacts/checkpoints/day/uni/year_{year}_manifest.json",
                 "size_bytes": 1,
                 "mtime_iso": "2026-01-01T00:00:00+00:00",
-                "metadata": {
-                    **({"checkpoint_version": checkpoint_version} if checkpoint_version is not None else {}),
-                    **(extra_metadata or {}),
-                },
+                "metadata": metadata,
             })
         (cache_dir / f"artifacts/checkpoints/day/uni/year_{year}_manifest.json").write_text(
-            "{}",
+            json.dumps(metadata, ensure_ascii=False),
             encoding="utf-8",
         )
     (root / "checkpoint_registry.json").write_text(

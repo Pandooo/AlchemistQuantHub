@@ -76,6 +76,8 @@ def _add_backtest_args(parser, *, include_skip: bool = True) -> None:
     parser.add_argument("--close-field")
     parser.add_argument("--adj-factor-field")
     parser.add_argument("--disable-adj-factor", action="store_true")
+    parser.add_argument("--write-legacy", action="store_true", help="额外写旧版 forward_returns/groups_* 明细产物")
+    parser.add_argument("--write-processed-score", action="store_true", help="额外落盘 processed_score.parquet 大面板")
     parser.add_argument("--no-png", action="store_true", help="不渲染 PNG 图表")
     if include_skip:
         parser.add_argument("--force-backtest", action="store_true", help="即使已有回测产物也重跑")
@@ -134,6 +136,8 @@ def _make_backtest_spec(args):
         st_field=getattr(args, "st_field", None),
         suspended_field=getattr(args, "suspended_field", None),
         listed_date_field=getattr(args, "listed_date_field", None),
+        write_legacy=bool(getattr(args, "write_legacy", False)),
+        write_processed_score=True if getattr(args, "write_processed_score", False) else None,
         render_charts=not bool(getattr(args, "no_png", False)),
         force=bool(force),
     )

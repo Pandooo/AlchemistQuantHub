@@ -100,6 +100,7 @@ class FactorScoreBacktestParams:
     label_windows: tuple[str, ...] | str = _param(DEFAULT_LABEL_WINDOWS, "每期截面标签回看窗口：1w、1m、1q、half_year、1y、ytd、3y。")
     barra_fields: tuple[str, ...] | str | None = _param(None, "Barra/CNE5 风格暴露 matrix 名集合；提供后会在各多头截面内计算因子值与风格暴露相关性。")
     require_universe_preprocess: bool = _param(True, "设置 universe 时是否强制要求评价层极值处理和标准化口径显式声明；None/none 可表示显式不做。")
+    write_processed_score: bool = _param(True, "是否落盘 processed_score.parquet；批量 no-png 分析可关闭以避免重复保存大面板。")
 
     def normalized_rebalance_periods(self) -> tuple[int, ...]:
         if self.rebalance_period is None:
@@ -175,6 +176,7 @@ class FactorScoreBacktestParams:
             "label_windows": list(self.normalized_label_windows()),
             "barra_fields": list(_split_string_tuple(self.barra_fields)),
             "require_universe_preprocess": bool(self.require_universe_preprocess),
+            "write_processed_score": bool(self.write_processed_score),
         }
 
 
@@ -1525,6 +1527,21 @@ def _window_buy_hold_returns(
     return nav.pct_change(fill_method=None).fillna(0.0)
 
 
+def _returns_from_relative_window(
+    relative_nav: pd.DataFrame,
+    members: pd.Index,
+    index: pd.Index,
+) -> pd.Series:
+    valid_members = pd.Index(members).intersection(relative_nav.columns)
+    if len(valid_members) == 0:
+        return pd.Series(0.0, index=index)
+    nav = _series_asof_to_index(
+        relative_nav.loc[:, valid_members].mean(axis=1, skipna=True),
+        relative_nav.index,
+    ).fillna(1.0)
+    return nav.pct_change(fill_method=None).fillna(0.0).reindex(index).fillna(0.0)
+
+
 def _benchmark_window_returns(
     close: pd.DataFrame,
     benchmark_close: pd.Series | None,
@@ -1600,24 +1617,30 @@ def _compute_single_start_daily_nav(
         top_members = labels.index[labels == top_label]
         bottom_members = labels.index[labels == bottom_label]
         all_members = labels.index
-        bottom_ret = _window_buy_hold_returns(close, bottom_members, entry_pos=entry_pos, exit_pos=exit_pos).reindex(window_idx).fillna(0.0)
-        bench_ret = _benchmark_window_returns(
-            close,
-            benchmark_close,
-            pd.Index(all_members),
-            entry_pos=entry_pos,
-            exit_pos=exit_pos,
-        ).reindex(window_idx).fillna(0.0)
+        window = close.iloc[entry_pos : exit_pos + 1].reindex(columns=all_members)
+        if window.empty:
+            continue
+        base = window.iloc[0].replace(0, np.nan)
+        valid_members = base.dropna().index
+        if len(valid_members) == 0:
+            continue
+        relative_nav = window.loc[:, valid_members].divide(base.loc[valid_members], axis=1)
+        bottom_ret = _returns_from_relative_window(relative_nav, bottom_members, window_idx)
+        if benchmark_close is None:
+            bench_ret = _returns_from_relative_window(relative_nav, pd.Index(all_members), window_idx)
+        else:
+            bench_ret = _benchmark_window_returns(
+                close,
+                benchmark_close,
+                pd.Index(all_members),
+                entry_pos=entry_pos,
+                exit_pos=exit_pos,
+            ).reindex(window_idx).fillna(0.0)
         for method in long_methods:
             members = _select_long_members(row.where(eligible), labels, method)
             if len(members) == 0:
                 continue
-            long_ret = _window_buy_hold_returns(
-                close,
-                pd.Index(members),
-                entry_pos=entry_pos,
-                exit_pos=exit_pos,
-            ).reindex(window_idx).fillna(0.0)
+            long_ret = _returns_from_relative_window(relative_nav, pd.Index(members), window_idx)
             returns.loc[window_idx, f"{method}_long_return"] = long_ret
             returns.loc[window_idx, f"{method}_benchmark_return"] = bench_ret
             returns.loc[window_idx, f"{method}_relative_return"] = long_ret - bench_ret
@@ -1629,12 +1652,11 @@ def _compute_single_start_daily_nav(
             members = labels.index[labels == g]
             if len(members) == 0:
                 continue
-            group_returns.loc[window_idx, f"G{g + 1}"] = _window_buy_hold_returns(
-                close,
+            group_returns.loc[window_idx, f"G{g + 1}"] = _returns_from_relative_window(
+                relative_nav,
                 pd.Index(members),
-                entry_pos=entry_pos,
-                exit_pos=exit_pos,
-            ).reindex(window_idx).fillna(0.0)
+                window_idx,
+            )
         used_any = True
     if not used_any:
         return None
@@ -2101,7 +2123,6 @@ def _autocorrelation(score: pd.DataFrame, lags: Iterable[int]) -> pd.DataFrame:
 
 def _write_standard_outputs(output: FactorScoreBacktestOutput, out_dir: Path) -> None:
     frames = {
-        "processed_score.parquet": output.processed_score,
         "summary.parquet": output.summary,
         "summary_by_year.parquet": output.summary_by_year,
         "group_nav.parquet": output.group_nav,
@@ -2118,6 +2139,8 @@ def _write_standard_outputs(output: FactorScoreBacktestOutput, out_dir: Path) ->
         "long_method_summary.parquet": output.long_method_summary,
         "period_labels.parquet": output.period_labels,
     }
+    if output.params.write_processed_score:
+        frames = {"processed_score.parquet": output.processed_score, **frames}
     for name, frame in frames.items():
         path = out_dir / name
         frame.to_parquet(path)

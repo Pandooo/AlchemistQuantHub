@@ -76,7 +76,7 @@ class FactorEntry:
     source: str  # "standard" / "research"
     user: str  # research 的 <user>; standard 用 author
     path: str  # factor.py 绝对路径
-    origin: str = "matrix_derived"  # v2: research_replication / matrix_derived / self_built
+    origin: str = "matrix_derived"  # v2: research_replication / matrix_derived / self_built / third_party_score
     factor_cls: type[BaseFactor] = field(repr=False, default=None)  # type: ignore[assignment]
 
     def to_catalog_dict(self) -> dict:

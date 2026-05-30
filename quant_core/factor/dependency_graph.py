@@ -51,7 +51,7 @@ class FactorNode:
     cache_inputs: list[CacheRef] = field(default_factory=list)
     cache_outputs: list[CacheRef] = field(default_factory=list)
     matrix_inputs: list[str] = field(default_factory=list)  # field_code list
-    origin: str = "matrix_derived"  # research_replication / matrix_derived
+    origin: str = "matrix_derived"  # research_replication / matrix_derived / self_built / third_party_score
 
     def all_input_paths(self) -> list[str]:
         return [c.to_path() for c in self.cache_inputs]

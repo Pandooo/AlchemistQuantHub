@@ -148,7 +148,7 @@ const FactorWorkbench: React.FC = () => {
   const [search, setSearch] = useState('');
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedCode = searchParams.get('factor') || searchParams.get('code') || '';
-  const activeTab = searchParams.get('tab') || (selectedCode ? 'backtest' : 'global');
+  const activeTab = searchParams.get('tab') || (selectedCode ? 'editor' : 'global');
 
   const { data: catalogData, isLoading: catalogLoading } = useQuery({
     queryKey: ['factor-catalog'],
@@ -203,7 +203,7 @@ const FactorWorkbench: React.FC = () => {
     setSearchParams(next, { replace });
   };
 
-  const openFactor = (factorCode: string, tab = 'backtest') => {
+  const openFactor = (factorCode: string, tab = 'editor') => {
     patchParams({ factor: factorCode, code: null, tab });
   };
 

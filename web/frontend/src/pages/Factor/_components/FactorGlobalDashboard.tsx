@@ -22,8 +22,13 @@ type MetricRow = {
   preprocess_mode: string;
   rebalance_period: number;
   long_method: string;
+  metric_horizon?: string;
+  metric_date?: string;
+  metric_source?: string;
   cumulative_return: number | null;
   relative_return: number | null;
+  annualized_return: number | null;
+  relative_annualized_return: number | null;
   max_drawdown: number | null;
   volatility: number | null;
   sharpe: number | null;
@@ -176,6 +181,17 @@ const FactorGlobalDashboard: React.FC<Props> = ({ params, statusByCode = {}, onP
     },
     { title: '风格', dataIndex: 'style', width: 96, render: (v) => <Tag>{v}</Tag> },
     {
+      title: '口径',
+      width: 92,
+      render: (_, row) => (
+        <Tooltip title={row.metric_source || '-'}>
+          <Text style={{ fontSize: 12 }}>
+            {row.metric_horizon || '-'}{row.metric_date ? ` · ${row.metric_date}` : ''}
+          </Text>
+        </Tooltip>
+      ),
+    },
+    {
       title: '数据水位',
       width: 112,
       sorter: (a, b) => shortDate(statusByCode[a.factor_code]?.data_watermark_date || statusByCode[a.factor_code]?.cache_last_date)
@@ -209,6 +225,8 @@ const FactorGlobalDashboard: React.FC<Props> = ({ params, statusByCode = {}, onP
     },
     { title: '累计', dataIndex: 'cumulative_return', width: 86, align: 'right', render: pct, sorter: (a, b) => (a.cumulative_return ?? -99) - (b.cumulative_return ?? -99) },
     { title: '相对', dataIndex: 'relative_return', width: 86, align: 'right', render: pct, sorter: (a, b) => (a.relative_return ?? -99) - (b.relative_return ?? -99) },
+    { title: '年化', dataIndex: 'annualized_return', width: 86, align: 'right', render: pct, sorter: (a, b) => (a.annualized_return ?? -99) - (b.annualized_return ?? -99) },
+    { title: '相对年化', dataIndex: 'relative_annualized_return', width: 96, align: 'right', render: pct, sorter: (a, b) => (a.relative_annualized_return ?? -99) - (b.relative_annualized_return ?? -99) },
     { title: '回撤', dataIndex: 'max_drawdown', width: 86, align: 'right', render: pct, sorter: (a, b) => (a.max_drawdown ?? -99) - (b.max_drawdown ?? -99) },
     { title: '波动', dataIndex: 'volatility', width: 86, align: 'right', render: pct },
     { title: 'Sharpe', dataIndex: 'sharpe', width: 86, align: 'right', render: num, sorter: (a, b) => (a.sharpe ?? -99) - (b.sharpe ?? -99), defaultSortOrder: 'descend' },
@@ -306,7 +324,7 @@ const FactorGlobalDashboard: React.FC<Props> = ({ params, statusByCode = {}, onP
           columns={metricColumns}
           dataSource={data.risk_return}
           pagination={{ pageSize: 18, showSizeChanger: false }}
-          scroll={{ x: 1288 }}
+          scroll={{ x: 1560 }}
         />
       </Panel>
 

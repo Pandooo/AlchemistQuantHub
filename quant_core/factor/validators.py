@@ -50,7 +50,8 @@ DISALLOWED_CALLS = {"system", "popen"}
 # matrix_derived: matrix 字段直接公式衍生 (默认)
 # research_replication: 研报/论文复现
 # self_built: 自研因子 (有明确创新点, 不来自他人研究)
-ALLOWED_ORIGINS = {"matrix_derived", "research_replication", "self_built"}
+# third_party_score: 外部第三方仅交付 score.parquet, 无可复算 calc 逻辑.
+ALLOWED_ORIGINS = {"matrix_derived", "research_replication", "self_built", "third_party_score"}
 
 
 def validate_factor(source_code: str, factor_cls: type[BaseFactor]) -> list[str]:
@@ -66,7 +67,7 @@ def _validate_origin_explicit(source_code: str, factor_cls: type[BaseFactor]) ->
 
     ★ 2026-05-12 v2 架构升级: origin 是 standard 入库 / 拆散 / 命名注册 / FactorRunner 拓扑
     排序的核心元信息, 不能用基类默认值含混混过. AST 扫描每个 BaseFactor 子类 body, 必须含
-    `origin = "research_replication" | "matrix_derived" | "self_built"` 字面量赋值.
+    `origin = "research_replication" | "matrix_derived" | "self_built" | "third_party_score"` 字面量赋值.
     """
     try:
         tree = ast.parse(source_code)

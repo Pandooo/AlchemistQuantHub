@@ -26,7 +26,10 @@ def _manifest(year: int = 2024, **overrides: object) -> dict[str, object]:
         "serving_start": f"{year}-01-01",
         "serving_end": f"{year}-12-31",
         "symbol_count": 3200,
-        "universe_policy": {"source": "gild_cn_eq_index_members", "dense_matrix": False},
+        "universe_policy": {
+            "source": "ricequant_cn_eq_stock_universe_1d_index_000985_xshg_member",
+            "dense_matrix": False,
+        },
         "eligibility_policy": {"filter_tradeable": True},
     }
     payload.update(overrides)

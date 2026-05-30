@@ -59,10 +59,11 @@ agent/skills/data/**/.session.json
 .cache/
 tests/*
 !tests/*.py
+!tests/quant_core/
+!tests/quant_core/runtime/
+!tests/quant_core/runtime/*.py
 !quant_core/factor/tests/
 !quant_core/factor/tests/*.py
-!quant_core/runtime/tests/
-!quant_core/runtime/tests/*.py
 logs
 
 # Jupyter

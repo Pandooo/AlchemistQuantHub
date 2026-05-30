@@ -23,7 +23,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[5]
 
 REQUIRED_FILES = ("factor.py",)
-VALID_ORIGINS = ("research_replication", "matrix_derived", "self_built")
+VALID_ORIGINS = ("research_replication", "matrix_derived", "self_built", "third_party_score")
 VALID_VALIDATION_STATUSES = ("pending", "provisional_pass", "strategy_validated", "accepted_with_residual")
 P11_BAN = ("AlchemistAutoQuant", "cyberquant", "from cyberquant", "from alchemist")
 RESEARCH_IMPORT_BAN = (
@@ -287,6 +287,15 @@ def check_incremental_ready(std_dir: Path) -> tuple[bool, str]:
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
             cls = getattr(mod, "Factor", None)
+            if (
+                isinstance(cls, type)
+                and getattr(cls, "origin", "") == "third_party_score"
+                and getattr(cls, "incremental_ready", True) is False
+            ):
+                return True, (
+                    "incremental_ready=false "
+                    "(third_party_score 为外部 score-only 因子, 不走 FactorRunner 重算)"
+                )
             if isinstance(cls, type) and issubclass(cls, BaseFactor):
                 return True, (
                     "incremental_ready=true "

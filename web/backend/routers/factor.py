@@ -1138,8 +1138,14 @@ async def factor_backtest_report(
                 label_frame = label_frame[label_frame["horizon"].astype(str) == str(horizon)]
         label_frame = label_frame.sort_values("date", ascending=False).head(200)
         for _, row in label_frame.iterrows():
+            row_dict = row.to_dict()
+            row_dict = _ensure_annualized_fields(
+                row_dict,
+                horizon=str(row_dict.get("horizon") or horizon),
+                metric_date=str(row_dict.get("date", ""))[:10],
+            )
             item = {}
-            for key, value in row.to_dict().items():
+            for key, value in row_dict.items():
                 if key == "index":
                     continue
                 numeric = _finite(value)
@@ -1157,6 +1163,21 @@ async def factor_backtest_report(
             for key, value in rows.iloc[0].to_dict().items():
                 numeric = _finite(value)
                 selected_summary[key] = numeric if numeric is not None else value
+            years = _years_between(date_min, date_max)
+            if _metric_value(selected_summary, "annualized_return", "long_annualized_return") is None and years:
+                annualized = _annualize_return_over_years(
+                    _metric_value(selected_summary, "cumulative_return", "long_cumulative_return"),
+                    years=years,
+                )
+                if annualized is not None:
+                    selected_summary["annualized_return"] = annualized
+            if _metric_value(selected_summary, "relative_annualized_return", "long_relative_annualized_return") is None and years:
+                relative_annualized = _annualize_return_over_years(
+                    _metric_value(selected_summary, "relative_return", "long_relative_return"),
+                    years=years,
+                )
+                if relative_annualized is not None:
+                    selected_summary["relative_annualized_return"] = relative_annualized
 
     warnings = list(warnings or [])
     warnings.append("Web 仅读取 factor_standard 标准产物；因子值计算与 score 回测由 quant_core.factor pipeline 调度完成。")
@@ -1209,36 +1230,183 @@ def _metric_value(payload: dict, *names: str):
     return None
 
 
+def _horizon_years(horizon: str, metric_date: str | None = None) -> float | None:
+    key = str(horizon or "").strip().lower()
+    trading_days = {
+        "1w": 5,
+        "1m": 21,
+        "1q": 63,
+        "half_year": 126,
+        "1y": 252,
+        "3y": 756,
+    }
+    if key in trading_days:
+        return trading_days[key] / 252.0
+    if key == "ytd" and metric_date:
+        try:
+            dt = datetime.fromisoformat(str(metric_date)[:10])
+            year_start = datetime(dt.year, 1, 1)
+            return max((dt - year_start).days + 1, 1) / 365.25
+        except ValueError:
+            return 1.0
+    return None
+
+
+def _annualize_return(value, *, horizon: str, metric_date: str | None = None):
+    ret = _finite(value)
+    if ret is None:
+        return None
+    years = _horizon_years(horizon, metric_date)
+    return _annualize_return_over_years(ret, years=years)
+
+
+def _annualize_return_over_years(value, *, years: float | None):
+    ret = _finite(value)
+    if ret is None:
+        return None
+    if years is None or years <= 0:
+        return None
+    if ret <= -1.0:
+        return -1.0
+    return (1.0 + ret) ** (1.0 / years) - 1.0
+
+
+def _years_between(start: str | None, end: str | None) -> float | None:
+    if not start or not end:
+        return None
+    try:
+        start_dt = datetime.fromisoformat(str(start)[:10])
+        end_dt = datetime.fromisoformat(str(end)[:10])
+    except ValueError:
+        return None
+    days = (end_dt - start_dt).days
+    if days <= 0:
+        return None
+    return days / 365.25
+
+
+def _ensure_annualized_fields(row: dict, *, horizon: str, metric_date: str | None = None) -> dict:
+    out = dict(row)
+    date_text = metric_date or str(out.get("metric_date") or out.get("date") or "")[:10]
+    if _metric_value(out, "annualized_return", "long_annualized_return") is None:
+        ann = _annualize_return(
+            _metric_value(out, "cumulative_return", "long_cumulative_return"),
+            horizon=horizon,
+            metric_date=date_text,
+        )
+        if ann is not None:
+            out["annualized_return"] = ann
+    if _metric_value(out, "relative_annualized_return", "long_relative_annualized_return") is None:
+        rel_ann = _annualize_return(
+            _metric_value(out, "relative_return", "long_relative_return"),
+            horizon=horizon,
+            metric_date=date_text,
+        )
+        if rel_ann is not None:
+            out["relative_annualized_return"] = rel_ann
+    return out
+
+
+def _latest_window_metrics(out_dir: Path, *, long_method: str, horizon: str) -> dict:
+    """Read latest horizon-specific risk/return label for dashboard rows.
+
+    analysis_v2 writes period_labels.parquet with (date, long_method, horizon).
+    Legacy reports only have yearly summaries, so for 1y/YTD we use the latest
+    yearly row instead of leaking full-history cumulative returns into the
+    horizon selector.
+    """
+    try:
+        import pandas as pd
+
+        labels_path = out_dir / "period_labels.parquet"
+        if labels_path.exists():
+            frame = pd.read_parquet(labels_path).reset_index()
+            rows = frame
+            if "long_method" in rows.columns:
+                scoped = rows[rows["long_method"].astype(str) == str(long_method)]
+                if not scoped.empty:
+                    rows = scoped
+            if "horizon" in rows.columns:
+                scoped = rows[rows["horizon"].astype(str) == str(horizon)]
+                if scoped.empty:
+                    return {}
+                rows = scoped
+            if "date" in rows.columns:
+                rows = rows.sort_values("date")
+            rows = rows.dropna(subset=["cumulative_return"], how="all") if "cumulative_return" in rows.columns else rows
+            if not rows.empty:
+                latest = rows.iloc[-1].to_dict()
+                latest["metric_horizon"] = str(latest.get("horizon") or horizon)
+                latest["metric_date"] = str(latest.get("date", ""))[:10]
+                latest["metric_source"] = "period_labels"
+                return _ensure_annualized_fields(
+                    latest,
+                    horizon=str(latest["metric_horizon"]),
+                    metric_date=str(latest["metric_date"]),
+                )
+
+        if horizon in {"1y", "ytd"}:
+            yearly_path = out_dir / "summary_by_year.parquet"
+            if yearly_path.exists():
+                frame = pd.read_parquet(yearly_path)
+                if not frame.empty:
+                    row = frame.sort_values("year").iloc[-1].to_dict()
+                    year = str(int(row["year"])) if "year" in row and pd.notna(row["year"]) else ""
+                    return _ensure_annualized_fields({
+                        "cumulative_return": row.get("long_cumulative_return"),
+                        "relative_return": row.get("long_relative_return"),
+                        "max_drawdown": row.get("max_drawdown"),
+                        "sharpe": row.get("sharpe"),
+                        "ic": row.get("ic"),
+                        "icir": row.get("icir"),
+                        "coverage": row.get("coverage"),
+                        "metric_horizon": "ytd" if horizon == "ytd" else "1y",
+                        "metric_date": year,
+                        "metric_source": "summary_by_year",
+                    }, horizon="1y", metric_date=year)
+    except Exception:  # noqa: BLE001
+        return {}
+    return {}
+
+
 def _analysis_metric_row(
     factor: dict,
     *,
     cache_dir: Path,
     cell: dict,
     long_method: str,
+    horizon: str,
 ) -> dict:
     out_dir = Path(cell["path"])
     summary_json = _read_json_file(out_dir / "summary.json", {})
     metrics = summary_json.get("metrics") or {}
-    selected: dict = {}
-
-    try:
-        import pandas as pd
-
-        long_summary_path = out_dir / "long_method_summary.parquet"
-        if long_summary_path.exists():
-            frame = pd.read_parquet(long_summary_path)
-            if not frame.empty:
-                rows = frame
-                if "long_method" in frame.columns:
-                    rows = frame[frame["long_method"].astype(str) == long_method]
-                    if rows.empty:
-                        rows = frame
-                selected = rows.iloc[0].to_dict()
-    except Exception:  # noqa: BLE001
-        selected = {}
+    selected: dict = _latest_window_metrics(out_dir, long_method=long_method, horizon=horizon)
 
     if not selected:
-        selected = metrics
+        try:
+            import pandas as pd
+
+            long_summary_path = out_dir / "long_method_summary.parquet"
+            if long_summary_path.exists():
+                frame = pd.read_parquet(long_summary_path)
+                if not frame.empty:
+                    rows = frame
+                    if "long_method" in frame.columns:
+                        rows = frame[frame["long_method"].astype(str) == long_method]
+                        if rows.empty:
+                            rows = frame
+                    selected = rows.iloc[0].to_dict()
+                    selected["metric_horizon"] = "full_history"
+                    selected["metric_date"] = ""
+                    selected["metric_source"] = "long_method_summary"
+        except Exception:  # noqa: BLE001
+            selected = {}
+
+    if not selected:
+        selected = dict(metrics)
+        selected["metric_horizon"] = "full_history"
+        selected["metric_date"] = ""
+        selected["metric_source"] = "summary"
 
     return {
         "factor_code": factor.get("factor_code"),
@@ -1249,11 +1417,19 @@ def _analysis_metric_row(
         "preprocess_mode": cell["preprocess_mode"],
         "rebalance_period": int(cell["rebalance_period"]),
         "long_method": selected.get("long_method") or long_method,
+        "metric_horizon": selected.get("metric_horizon") or horizon,
+        "metric_date": selected.get("metric_date") or "",
+        "metric_source": selected.get("metric_source") or "",
         "result_path": str(out_dir.relative_to(PROJECT_ROOT)),
         "cache_path": str(cache_dir.relative_to(PROJECT_ROOT)),
         "cumulative_return": _metric_value(selected, "cumulative_return", "long_cumulative_return"),
         "relative_return": _metric_value(selected, "relative_return", "long_relative_return"),
         "annualized_return": _metric_value(selected, "annualized_return", "long_annualized_return"),
+        "relative_annualized_return": _metric_value(
+            selected,
+            "relative_annualized_return",
+            "long_relative_annualized_return",
+        ),
         "max_drawdown": _metric_value(selected, "max_drawdown"),
         "volatility": _metric_value(selected, "volatility"),
         "sharpe": _metric_value(selected, "sharpe"),
@@ -1402,7 +1578,13 @@ async def factor_dashboard(
         if cell is None:
             continue
         analysis_ready += 1
-        metric_rows.append(_analysis_metric_row(factor, cache_dir=cache_dir, cell=cell, long_method=long_method))
+        metric_rows.append(_analysis_metric_row(
+            factor,
+            cache_dir=cache_dir,
+            cell=cell,
+            long_method=long_method,
+            horizon=horizon,
+        ))
 
     metric_rows = sorted(
         metric_rows,

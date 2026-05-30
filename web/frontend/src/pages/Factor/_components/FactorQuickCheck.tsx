@@ -253,6 +253,8 @@ const FactorQuickCheck: React.FC<Props> = ({ factor, focus = 'backtest' }) => {
     { title: '窗口', dataIndex: 'horizon', width: 88 },
     { title: '累计收益', dataIndex: 'cumulative_return', width: 100, align: 'right', render: (v) => formatPct(v) },
     { title: '相对收益', dataIndex: 'relative_return', width: 100, align: 'right', render: (v) => formatPct(v) },
+    { title: '年化收益', dataIndex: 'annualized_return', width: 100, align: 'right', render: (v) => formatPct(v) },
+    { title: '相对年化', dataIndex: 'relative_annualized_return', width: 100, align: 'right', render: (v) => formatPct(v) },
     { title: '最大回撤', dataIndex: 'max_drawdown', width: 100, align: 'right', render: (v) => formatPct(v) },
     { title: '波动率', dataIndex: 'volatility', width: 92, align: 'right', render: (v) => formatPct(v) },
     { title: 'Sharpe', dataIndex: 'sharpe', width: 86, align: 'right', render: (v) => formatNum(v) },
@@ -340,9 +342,11 @@ const FactorQuickCheck: React.FC<Props> = ({ factor, focus = 'backtest' }) => {
       )}
 
       <div style={{ flex: 1, overflow: 'auto', padding: 16, minHeight: 0 }}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(110px, 1fr))', gap: 12, marginBottom: 16 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: 12, marginBottom: 16 }}>
           <MetricStat title="累计收益" value={report.summary.cumulative_return ?? report.summary.long_cumulative_return} percent />
           <MetricStat title="相对收益" value={report.summary.relative_return ?? report.summary.long_relative_return} percent />
+          <MetricStat title="年化收益" value={report.summary.annualized_return ?? report.summary.long_annualized_return} percent />
+          <MetricStat title="相对年化" value={report.summary.relative_annualized_return ?? report.summary.long_relative_annualized_return} percent />
           <MetricStat title="最大回撤" value={report.summary.max_drawdown} percent />
           <MetricStat title="波动率" value={report.summary.volatility} percent />
           <MetricStat title="Sharpe" value={report.summary.sharpe} />
@@ -420,7 +424,7 @@ const FactorQuickCheck: React.FC<Props> = ({ factor, focus = 'backtest' }) => {
             columns={labelColumns}
             dataSource={report.period_labels}
             pagination={{ pageSize: 8, showSizeChanger: false }}
-            scroll={{ x: 780 }}
+            scroll={{ x: 980 }}
           />
         </div>
       </div>
