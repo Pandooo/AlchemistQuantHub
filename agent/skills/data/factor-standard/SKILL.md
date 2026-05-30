@@ -124,6 +124,8 @@ produces:
 扩容后的默认网格会按 `all_market/000985.XSHG/932000.INDX/000852.XSHG/000906.XSHG/000905.XSHG/000300.XSHG/000016.XSHG/000510.XSHG`
 × `raw/neutralized` × `5D/10D/20D` 生成产物。需要缩小范围时显式传:
 调用侧 universe key 仍是 RiceQuant 指数代码；当前默认 membership 事实源回切到 GILD `cn_eq_index_members`。
+`all_market` 相对收益默认使用 `wind_cn_eq_index_wanda_1d_close`；指数池相对收益默认使用 `ricequant_cn_eq_index_quote_1d_close` 中的对应指数列。
+默认固定首个可用调仓起点；如需多起点交错平均，显式加 `--fuzzy-rebalance-start`。
 
 ```bash
 .venv/bin/python3 -m data.pipeline.sources.factor_standard.cli backtest FACTOR_CODE \
@@ -134,13 +136,21 @@ produces:
 
 若要输出 CNE5 风格相关性，必须先把 Barra 暴露转成 matrix，再通过 `--barra-fields` 传 matrix 名；skill 不直接读 `.data/raw/mkt`。
 
-默认评估层不做 winsorize / standardize / neutralize，避免和 `factor.py` 的 `post_processing` 重复。只有用户明确要求评估层处理时才传：
+默认评估层只处理回测口径，不改变 `score.parquet`：剔除不可交易 / ST / 停牌 /
+上市未满 60 天样本，做 3σ 去极值和 `rank_pct` 标准化；`raw` 分支不做中性化，
+`neutralized` 分支额外做行业 PIT + 市值中性化。只有用户明确要求临时改评估口径时才传：
 
 ```bash
 .venv/bin/python3 -m data.pipeline.sources.factor_standard.cli backtest FACTOR_CODE \
   --backtest-standardize rank_pct \
   --backtest-winsorize-sigma 3 \
   --neutralize-industry --industry-scheme sw
+```
+
+全因子批量刷新走并行入口；`--force` 只覆盖 `analysis_v2` 回测派生产物，不重算 factor score：
+
+```bash
+.venv/bin/python3 -m data.pipeline.sources.factor_standard.cli backtest-all -j 4 --force --no-png
 ```
 
 ### 5. matrix 影响反查

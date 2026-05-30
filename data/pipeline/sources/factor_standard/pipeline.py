@@ -89,15 +89,15 @@ _DEFAULT_LONG_METHODS = ("group_top", "top50", "top100")
 _DEFAULT_LABEL_WINDOWS = ("1w", "1m", "1q", "half_year", "1y", "ytd", "3y")
 
 _POOL_BENCHMARKS = {
-    "all_market": {"benchmark": "Wind全A", "benchmark_field": None},
-    "000985.xshg": {"benchmark": "000985.XSHG", "benchmark_field": "gild_cn_eq_index_quote_zz_all_close"},
-    "932000.indx": {"benchmark": "932000.INDX", "benchmark_field": None},
-    "000852.xshg": {"benchmark": "000852.XSHG", "benchmark_field": None},
-    "000906.xshg": {"benchmark": "000906.XSHG", "benchmark_field": None},
-    "000905.xshg": {"benchmark": "000905.XSHG", "benchmark_field": None},
-    "000300.xshg": {"benchmark": "000300.XSHG", "benchmark_field": None},
-    "000016.xshg": {"benchmark": "000016.XSHG", "benchmark_field": None},
-    "000510.xshg": {"benchmark": "000510.XSHG", "benchmark_field": None},
+    "all_market": {"benchmark": "881001.WI", "benchmark_field": "wind_cn_eq_index_wanda_1d_close"},
+    "000985.xshg": {"benchmark": "000985.SH", "benchmark_field": "ricequant_cn_eq_index_quote_1d_close"},
+    "932000.indx": {"benchmark": "932000.INDX", "benchmark_field": "ricequant_cn_eq_index_quote_1d_close"},
+    "000852.xshg": {"benchmark": "000852.SH", "benchmark_field": "ricequant_cn_eq_index_quote_1d_close"},
+    "000906.xshg": {"benchmark": "000906.SH", "benchmark_field": "ricequant_cn_eq_index_quote_1d_close"},
+    "000905.xshg": {"benchmark": "000905.SH", "benchmark_field": "ricequant_cn_eq_index_quote_1d_close"},
+    "000300.xshg": {"benchmark": "000300.SH", "benchmark_field": "ricequant_cn_eq_index_quote_1d_close"},
+    "000016.xshg": {"benchmark": "000016.SH", "benchmark_field": "ricequant_cn_eq_index_quote_1d_close"},
+    "000510.xshg": {"benchmark": "000510.SH", "benchmark_field": "ricequant_cn_eq_index_quote_1d_close"},
 }
 
 
@@ -120,14 +120,16 @@ class FactorRunSpec:
 class FactorBacktestSpec:
     """标准因子 score 回测/图表落库参数.
 
-    这里描述的是评估层参数, 不参与因子值计算。默认显式不做 winsorize /
-    standardize / neutralize, 避免 factor.py 的 post_processing 与回测层重复处理。
+    这里描述的是评估层参数, 不参与因子值计算。标准回测默认在评价层做
+    IPO / ST / 停牌 / 不可交易剔除、截面去极值和标准化；raw 分支不做
+    行业/市值中性化，neutralized 分支额外做行业 + 市值中性化。
     """
 
     rebalance_period: int = 10
     rebalance_periods: tuple[int, ...] | str | None = _DEFAULT_ANALYSIS_PERIODS
     n_groups: int = 20
     entry_lag: int = 1
+    fuzzy_rebalance_start: bool = False
     direction: str = "high"
     analysis_name: str = _DEFAULT_ANALYSIS_NAME
     pools: tuple[str, ...] | str | None = _DEFAULT_ANALYSIS_POOLS
@@ -137,16 +139,16 @@ class FactorBacktestSpec:
     barra_fields: tuple[str, ...] | str | None = None
     benchmark: str = "偏股混合基金指数"
     benchmark_field: str | None = None
-    winsorize_sigma: float | None = None
-    standardize: str = "none"
+    winsorize_sigma: float | None = 3.0
+    standardize: str = "rank_pct"
     neutralize_industry: bool = False
     neutralize_size: bool = False
     industry_scheme: str | None = None
     industry_field: str | None = None
     size_field: str | None = None
-    min_listing_days: int | None = None
-    exclude_st: bool = False
-    exclude_suspended: bool = False
+    min_listing_days: int | None = 60
+    exclude_st: bool = True
+    exclude_suspended: bool = True
     exclude_untradeable: bool = True
     close_field: str | None = None
     adj_factor_field: str | None = None
@@ -1796,7 +1798,14 @@ class FactorStandardPipeline:
         universe_context,
         has_target_universe: bool,
     ):
-        from quant_core.factor.backtest import FactorScoreBacktestParams
+        from quant_core.factor.backtest import (
+            DEFAULT_RQ_ADJ_FACTOR_FIELD,
+            DEFAULT_RQ_LISTED_DATE_FIELD,
+            DEFAULT_RQ_ST_FIELD,
+            DEFAULT_RQ_SUSPENDED_FIELD,
+            DEFAULT_RQ_TRADEABLE_FIELD,
+            FactorScoreBacktestParams,
+        )
 
         price_fields = _runner_price_fields_for_entry(entry)
         close_field = spec.close_field or price_fields.get("close_field") or _DEFAULT_CLOSE_FIELD
@@ -1805,7 +1814,7 @@ class FactorStandardPipeline:
         elif spec.adj_factor_field is not None:
             adj_factor_field = spec.adj_factor_field
         else:
-            adj_factor_field = price_fields.get("adj_factor_field")
+            adj_factor_field = price_fields.get("adj_factor_field") or DEFAULT_RQ_ADJ_FACTOR_FIELD
 
         return FactorScoreBacktestParams(
             rebalance_period=int(spec.rebalance_period),
@@ -1814,6 +1823,7 @@ class FactorStandardPipeline:
             n_groups=int(spec.n_groups),
             universe=universe_context.pool if (universe_context is not None and has_target_universe) else None,
             entry_lag=int(spec.entry_lag),
+            fuzzy_rebalance_start=bool(spec.fuzzy_rebalance_start),
             direction=spec.direction,
             winsorize_sigma=spec.winsorize_sigma,
             standardize=spec.standardize or "none",
@@ -1828,10 +1838,10 @@ class FactorStandardPipeline:
             exclude_untradeable=bool(spec.exclude_untradeable),
             close_field=close_field,
             adj_factor_field=adj_factor_field,
-            tradeable_field=spec.tradeable_field,
-            st_field=spec.st_field,
-            suspended_field=spec.suspended_field,
-            listed_date_field=spec.listed_date_field,
+            tradeable_field=spec.tradeable_field or DEFAULT_RQ_TRADEABLE_FIELD,
+            st_field=spec.st_field or DEFAULT_RQ_ST_FIELD,
+            suspended_field=spec.suspended_field or DEFAULT_RQ_SUSPENDED_FIELD,
+            listed_date_field=spec.listed_date_field or DEFAULT_RQ_LISTED_DATE_FIELD,
             long_methods=_normalized_string_tuple(spec.long_methods, _DEFAULT_LONG_METHODS),
             label_windows=_normalized_string_tuple(spec.label_windows, _DEFAULT_LABEL_WINDOWS),
             barra_fields=_normalized_string_tuple(spec.barra_fields, ()),
@@ -1853,7 +1863,7 @@ class FactorStandardPipeline:
         inferred_context,
     ) -> tuple[str, Any | None, pd.DataFrame | None, str | None]:
         from quant_core.factor.runner import FactorUniverseContext, load_target_universe_frame, universe_matrix_name
-        from quant_core.data.universe import normalize_index_order_book_id
+        from quant_core.data.universe import normalize_index_order_book_id, ricequant_index_membership_matrix_name
 
         pool_key = str(pool).strip().lower()
         if pool_key == "auto":
@@ -1869,7 +1879,16 @@ class FactorStandardPipeline:
         if pool_key in {"all", "all_market", "wind_all_a"}:
             return "all_market", None, None, None
 
-        matrix_name = universe_matrix_name(pool_key)
+        fallback_matrix_name = universe_matrix_name(pool_key)
+        try:
+            rq_matrix_name = ricequant_index_membership_matrix_name(pool_key)
+        except Exception:  # noqa: BLE001
+            rq_matrix_name = None
+        matrix_name = (
+            rq_matrix_name
+            if rq_matrix_name and (_PROJECT_ROOT / ".data" / "matrix" / f"{rq_matrix_name}.parquet").exists()
+            else fallback_matrix_name
+        )
         if matrix_name is None:
             return self._safe_path_component(pool_key), None, None, f"unknown pool {pool!r}"
         pool_id = normalize_index_order_book_id(pool_key)
@@ -1960,6 +1979,52 @@ class FactorStandardPipeline:
             output.paths[name] = str(dst)
             moved[name] = str(dst)
         return moved
+
+    @staticmethod
+    def _backtest_cell_matches(out_dir: Path, params) -> bool:
+        params_path = out_dir / "params.json"
+        if not params_path.exists():
+            return False
+        try:
+            existing = json.loads(params_path.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            return False
+        current = params.to_dict()
+        keys = (
+            "rebalance_period",
+            "benchmark",
+            "benchmark_field",
+            "n_groups",
+            "universe",
+            "entry_lag",
+            "fuzzy_rebalance_start",
+            "direction",
+            "winsorize_sigma",
+            "standardize",
+            "neutralize_industry",
+            "neutralize_size",
+            "industry_scheme",
+            "industry_field",
+            "size_field",
+            "min_listing_days",
+            "exclude_st",
+            "exclude_suspended",
+            "exclude_untradeable",
+            "close_field",
+            "adj_factor_field",
+            "tradeable_field",
+            "st_field",
+            "suspended_field",
+            "listed_date_field",
+            "long_methods",
+            "label_windows",
+            "barra_fields",
+            "write_processed_score",
+        )
+        for key in keys:
+            if existing.get(key) != current.get(key):
+                return False
+        return True
 
     def _run_score_backtest_for_cache(
         self,
@@ -2100,25 +2165,26 @@ class FactorStandardPipeline:
                 mode_dir = pool_dir / mode
                 mode_dir.mkdir(parents=True, exist_ok=True)
                 mode_results = {}
+                processed_score_cache = None
                 for period in periods:
                     cell_spec = self._spec_for_grid_cell(spec, pool=pool_name, mode=mode, period=int(period))
                     out_dir = mode_dir / f"rebalance_{int(period)}d"
                     summary_path = out_dir / "summary.parquet"
-                    if summary_path.exists() and not spec.force:
-                        mode_results[f"{int(period)}d"] = {
-                            "status": "skipped",
-                            "reason": "backtest exists",
-                            "output_dir": str(out_dir),
-                        }
-                        continue
-                    if out_dir.exists() and spec.force:
-                        shutil.rmtree(out_dir)
                     params = self._score_backtest_params(
                         entry,
                         cell_spec,
                         universe_context=universe_context,
                         has_target_universe=target_universe is not None,
                     )
+                    if summary_path.exists() and not spec.force and self._backtest_cell_matches(out_dir, params):
+                        mode_results[f"{int(period)}d"] = {
+                            "status": "skipped",
+                            "reason": "backtest exists with matching params",
+                            "output_dir": str(out_dir),
+                        }
+                        continue
+                    if out_dir.exists() and (spec.force or summary_path.exists()):
+                        shutil.rmtree(out_dir)
                     benchmark_key = (params.benchmark_field, params.benchmark, int(params.rebalance_period or 0))
                     if benchmark_key not in benchmark_cache:
                         benchmark_cache[benchmark_key] = _normalize_benchmark_frame(
@@ -2158,6 +2224,7 @@ class FactorStandardPipeline:
                             score,
                             out_dir,
                             params,
+                            preprocessed_score=processed_score_cache,
                             close=close_cache,
                             benchmark_close=benchmark_cache[benchmark_key],
                             target_universe=target_universe,
@@ -2170,6 +2237,8 @@ class FactorStandardPipeline:
                             write_legacy=bool(spec.write_legacy),
                             write_charts=False,
                         )
+                        if processed_score_cache is None:
+                            processed_score_cache = output.processed_score
                     except Exception as exc:  # noqa: BLE001
                         mode_results[f"{int(period)}d"] = {
                             "status": "failed",

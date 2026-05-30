@@ -381,6 +381,7 @@ def run_score_backtest(
     output_dir: str | Path,
     params: FactorScoreBacktestParams | dict[str, Any],
     *,
+    preprocessed_score: pd.DataFrame | None = None,
     close: pd.DataFrame | None = None,
     benchmark_close: pd.Series | pd.DataFrame | None = None,
     target_universe: pd.DataFrame | None = None,
@@ -402,6 +403,7 @@ def run_score_backtest(
         output_dir: Directory receiving all standard outputs.
         params: Standard evaluation parameters.  A plain dict is accepted for
             CLI bridges and converted to ``FactorScoreBacktestParams``.
+        preprocessed_score: Optional already cleaned/winsorized/neutralized/standardized score frame.
         close: Adjusted close panel. If absent, ``params.close_field`` is used.
         write_charts: Whether to render standard ``charts/*.png`` outputs from
             the persisted DataFrame outputs.
@@ -533,14 +535,18 @@ def run_score_backtest(
         suspended=suspended,
         listed_days=listed_days,
     )
-    processed_score = _preprocess_scores(
-        score.where(eligibility.reindex(index=score.index, columns=score.columns).fillna(False)),
-        params=params,
-        industry=industry,
-        size=size,
-        calendar=close.index,
-        warnings=warnings,
-    )
+    if preprocessed_score is None:
+        processed_score = _preprocess_scores(
+            score.where(eligibility.reindex(index=score.index, columns=score.columns).fillna(False)),
+            params=params,
+            industry=industry,
+            size=size,
+            calendar=close.index,
+            warnings=warnings,
+        )
+    else:
+        processed_score = _normalize_frame(preprocessed_score, "preprocessed_score")
+        processed_score = processed_score.reindex(index=score.index, columns=score.columns)
 
     main_period = params.main_rebalance_period()
     rebalance_periods = params.normalized_rebalance_periods()
@@ -550,11 +556,15 @@ def run_score_backtest(
         tradeable_for_eval,
         target_universe=target_universe,
     )
-    long_memberships = _long_method_membership_frames(
-        processed_score,
-        params=params,
-        tradeable=tradeable_for_eval,
-        target_universe=target_universe,
+    long_memberships = (
+        _long_method_membership_frames(
+            processed_score,
+            params=params,
+            tradeable=tradeable_for_eval,
+            target_universe=target_universe,
+        )
+        if barra_factors
+        else {}
     )
 
     combined = _build_daily_staggered_nav(
@@ -1561,6 +1571,235 @@ def _benchmark_window_returns(
     return window.divide(window.iloc[0]).pct_change(fill_method=None).fillna(0.0).reindex(window_idx).fillna(0.0)
 
 
+def _window_member_returns_np(
+    close_values: np.ndarray,
+    members: np.ndarray,
+    *,
+    entry_pos: int,
+    exit_pos: int,
+) -> np.ndarray:
+    length = int(exit_pos) - int(entry_pos) + 1
+    if length <= 0 or members.size == 0:
+        return np.zeros(max(length, 0), dtype=float)
+    window = close_values[entry_pos : exit_pos + 1, :][:, members]
+    if window.size == 0:
+        return np.zeros(length, dtype=float)
+    base = window[0, :]
+    valid = np.isfinite(base) & (base != 0)
+    if not bool(valid.any()):
+        return np.zeros(length, dtype=float)
+    rel = window[:, valid] / base[valid]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        nav = np.nanmean(rel, axis=1)
+    nav = np.where(np.isfinite(nav), nav, 1.0)
+    ret = np.zeros(length, dtype=float)
+    if length > 1:
+        prev = nav[:-1]
+        cur = nav[1:]
+        ok = np.isfinite(prev) & np.isfinite(cur) & (prev != 0)
+        ret[1:][ok] = cur[ok] / prev[ok] - 1.0
+    return np.where(np.isfinite(ret), ret, 0.0)
+
+
+def _benchmark_window_returns_np(
+    benchmark_values: np.ndarray | None,
+    *,
+    entry_pos: int,
+    exit_pos: int,
+) -> np.ndarray | None:
+    if benchmark_values is None:
+        return None
+    length = int(exit_pos) - int(entry_pos) + 1
+    if length <= 0:
+        return np.zeros(max(length, 0), dtype=float)
+    window = benchmark_values[entry_pos : exit_pos + 1]
+    if window.size == 0 or not np.isfinite(window[0]) or float(window[0]) == 0.0:
+        return np.zeros(length, dtype=float)
+    nav = window / float(window[0])
+    ret = np.zeros(length, dtype=float)
+    if length > 1:
+        prev = nav[:-1]
+        cur = nav[1:]
+        ok = np.isfinite(prev) & np.isfinite(cur) & (prev != 0)
+        ret[1:][ok] = cur[ok] / prev[ok] - 1.0
+    return np.where(np.isfinite(ret), ret, 0.0)
+
+
+def _compute_single_start_daily_nav_fast(
+    score: pd.DataFrame,
+    close: pd.DataFrame,
+    *,
+    params: FactorScoreBacktestParams,
+    tradeable: pd.DataFrame,
+    target_universe: pd.DataFrame | None,
+    benchmark_close: pd.Series | None,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame] | None:
+    """NumPy implementation for the fixed-start standard backtest path."""
+
+    calendar = pd.DatetimeIndex(close.index)
+    columns = pd.Index(score.columns)
+    close_values = close.reindex(columns=columns).to_numpy(dtype=float, copy=False)
+    score_values = score.reindex(index=calendar, columns=columns).to_numpy(dtype=float, copy=False)
+    tradeable_values = _mask_like(tradeable, calendar, columns, default=False).to_numpy(dtype=bool, copy=False)
+    target_values = _bool_frame(target_universe, calendar, columns, default=True).to_numpy(dtype=bool, copy=False)
+    benchmark_values = None
+    if benchmark_close is not None:
+        benchmark_values = _series_asof_to_index(benchmark_close, calendar).reindex(calendar).to_numpy(dtype=float)
+
+    positions = _event_positions(
+        pd.DatetimeIndex(score.index),
+        calendar,
+        rebalance_period=params.main_rebalance_period(),
+        entry_lag=params.entry_lag,
+        hold_until_next=True,
+    )
+    if not positions:
+        return None
+
+    long_methods = params.normalized_long_methods()
+    n_groups = int(params.n_groups)
+    group_cols = [f"G{i + 1}" for i in range(n_groups)]
+    return_columns = ["benchmark_return", "bottom_return", "short_return"]
+    for method in long_methods:
+        return_columns.extend(
+            [
+                f"{method}_long_return",
+                f"{method}_benchmark_return",
+                f"{method}_relative_return",
+                f"{method}_long_short_return",
+            ]
+        )
+    return_columns.extend(["long_return", "long_relative_return", "long_short_return"])
+    return_columns = list(dict.fromkeys(return_columns))
+    ret_pos = {name: idx for idx, name in enumerate(return_columns)}
+    returns_np = np.zeros((len(calendar), len(return_columns)), dtype=float)
+    group_returns_np = np.zeros((len(calendar), n_groups), dtype=float)
+
+    used_any = False
+    for signal_dt, entry_pos, exit_pos in positions:
+        signal_pos = int(calendar.searchsorted(pd.Timestamp(signal_dt), side="left"))
+        if signal_pos >= len(calendar) or pd.Timestamp(calendar[signal_pos]) != pd.Timestamp(signal_dt):
+            continue
+        if entry_pos >= len(calendar) or exit_pos <= entry_pos:
+            continue
+
+        row = score_values[signal_pos, :]
+        valid = np.isfinite(row)
+        valid &= tradeable_values[signal_pos, :]
+        valid &= tradeable_values[entry_pos, :]
+        valid &= target_values[signal_pos, :]
+        valid_idx = np.flatnonzero(valid)
+        if valid_idx.size < n_groups:
+            continue
+
+        order = valid_idx[np.argsort(row[valid_idx], kind="mergesort")]
+        n_valid = int(order.size)
+        group_ids = np.floor(np.arange(n_valid, dtype=float) * n_groups / n_valid).astype(int)
+        group_ids = np.minimum(group_ids, n_groups - 1)
+        bottom_members = order[group_ids == int(group_ids.min())]
+        top_members = order[group_ids == int(group_ids.max())]
+        idx_slice = slice(entry_pos, exit_pos + 1)
+
+        bottom_ret = _window_member_returns_np(
+            close_values,
+            bottom_members,
+            entry_pos=entry_pos,
+            exit_pos=exit_pos,
+        )
+        bench_ret = _benchmark_window_returns_np(
+            benchmark_values,
+            entry_pos=entry_pos,
+            exit_pos=exit_pos,
+        )
+        if bench_ret is None:
+            bench_ret = _window_member_returns_np(
+                close_values,
+                order,
+                entry_pos=entry_pos,
+                exit_pos=exit_pos,
+            )
+        returns_np[idx_slice, ret_pos["benchmark_return"]] = bench_ret
+        returns_np[idx_slice, ret_pos["bottom_return"]] = bottom_ret
+        returns_np[idx_slice, ret_pos["short_return"]] = -bottom_ret
+
+        for method in long_methods:
+            if method == "group_top":
+                members = top_members
+            elif method.startswith("top") and method[3:].isdigit():
+                n_top = min(max(int(method[3:]), 1), n_valid)
+                members = order[-n_top:]
+            else:
+                raise ValueError(f"unsupported long method: {method!r}")
+            if members.size == 0:
+                continue
+            long_ret = _window_member_returns_np(
+                close_values,
+                members,
+                entry_pos=entry_pos,
+                exit_pos=exit_pos,
+            )
+            returns_np[idx_slice, ret_pos[f"{method}_long_return"]] = long_ret
+            returns_np[idx_slice, ret_pos[f"{method}_benchmark_return"]] = bench_ret
+            returns_np[idx_slice, ret_pos[f"{method}_relative_return"]] = long_ret - bench_ret
+            returns_np[idx_slice, ret_pos[f"{method}_long_short_return"]] = long_ret - bottom_ret
+
+        for group_id in range(n_groups):
+            members = order[group_ids == group_id]
+            if members.size == 0:
+                continue
+            group_returns_np[idx_slice, group_id] = _window_member_returns_np(
+                close_values,
+                members,
+                entry_pos=entry_pos,
+                exit_pos=exit_pos,
+            )
+        used_any = True
+
+    if not used_any:
+        return None
+    nonzero = np.nansum(np.abs(returns_np), axis=1) > 0
+    if not bool(nonzero.any()):
+        return None
+    start_idx = int(np.flatnonzero(nonzero)[0])
+    end_idx = int(np.flatnonzero(nonzero)[-1])
+    out_index = calendar[start_idx : end_idx + 1]
+    returns = pd.DataFrame(
+        returns_np[start_idx : end_idx + 1],
+        index=out_index,
+        columns=return_columns,
+    ).fillna(0.0)
+    group_returns = pd.DataFrame(
+        group_returns_np[start_idx : end_idx + 1],
+        index=out_index,
+        columns=group_cols,
+    ).fillna(0.0)
+
+    legacy_method = "group_top" if "group_top" in long_methods else long_methods[0]
+    returns["long_return"] = returns.get(f"{legacy_method}_long_return", pd.Series(0.0, index=returns.index))
+    returns["long_relative_return"] = returns.get(
+        f"{legacy_method}_relative_return",
+        pd.Series(0.0, index=returns.index),
+    )
+    returns["long_short_return"] = returns.get(
+        f"{legacy_method}_long_short_return",
+        pd.Series(0.0, index=returns.index),
+    )
+    group_nav = (1.0 + group_returns).cumprod()
+    nav = pd.DataFrame(index=returns.index)
+    for method in long_methods:
+        nav[f"{method}_long_nav"] = (1.0 + returns[f"{method}_long_return"]).cumprod()
+        nav[f"{method}_benchmark_nav"] = (1.0 + returns[f"{method}_benchmark_return"]).cumprod()
+        nav[f"{method}_relative_nav"] = (1.0 + returns[f"{method}_relative_return"]).cumprod()
+        nav[f"{method}_long_short_nav"] = (1.0 + returns[f"{method}_long_short_return"]).cumprod()
+    nav["long_nav"] = nav[f"{legacy_method}_long_nav"]
+    nav["benchmark_nav"] = nav[f"{legacy_method}_benchmark_nav"]
+    nav["long_relative_nav"] = nav[f"{legacy_method}_relative_nav"]
+    nav["long_excess_nav"] = nav["long_relative_nav"]
+    nav["short_nav"] = (1.0 + returns["short_return"]).cumprod()
+    nav["long_short_nav"] = nav[f"{legacy_method}_long_short_nav"]
+    return nav, returns, group_nav
+
+
 def _compute_single_start_daily_nav(
     score: pd.DataFrame,
     close: pd.DataFrame,
@@ -1570,6 +1809,16 @@ def _compute_single_start_daily_nav(
     target_universe: pd.DataFrame | None,
     benchmark_close: pd.Series | None,
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame] | None:
+    if not bool(params.fuzzy_rebalance_start):
+        return _compute_single_start_daily_nav_fast(
+            score,
+            close,
+            params=params,
+            tradeable=tradeable,
+            target_universe=target_universe,
+            benchmark_close=benchmark_close,
+        )
+
     calendar = pd.DatetimeIndex(close.index)
     long_methods = params.normalized_long_methods()
     positions = _event_positions(

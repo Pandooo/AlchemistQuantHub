@@ -50,6 +50,7 @@ def _add_backtest_args(parser, *, include_skip: bool = True) -> None:
     parser.add_argument("--backtest-periods", help="扩容回测调仓周期集合, 逗号或 | 分隔; 默认 5,10,20")
     parser.add_argument("--backtest-groups", type=int, default=20, help="score 回测分组数")
     parser.add_argument("--entry-lag", type=int, default=1, help="建仓延迟, 单位为交易日")
+    parser.add_argument("--fuzzy-rebalance-start", action=argparse.BooleanOptionalAction, default=False, help="是否按 N 个交错起点平均 N 日调仓净值")
     parser.add_argument("--direction", choices=["high", "low", "ascending", "descending"], default="high")
     parser.add_argument("--analysis-name", default="analysis_v2", help="扩容回测 analysis 目录名")
     parser.add_argument("--pools", help="回测股票池集合, 逗号或 | 分隔; 默认 all_market + 米筐指数代码 000985.XSHG/932000.INDX/000852.XSHG/000906.XSHG/000905.XSHG/000300.XSHG/000016.XSHG/000510.XSHG")
@@ -59,16 +60,16 @@ def _add_backtest_args(parser, *, include_skip: bool = True) -> None:
     parser.add_argument("--barra-fields", help="Barra/CNE5 风格暴露 matrix 名集合, 逗号或 | 分隔")
     parser.add_argument("--benchmark", default="偏股混合基金指数")
     parser.add_argument("--benchmark-field")
-    parser.add_argument("--backtest-standardize", choices=["none", "rank_pct", "zscore", "minmax"], default="none")
-    parser.add_argument("--backtest-winsorize-sigma", type=float)
+    parser.add_argument("--backtest-standardize", choices=["none", "rank_pct", "zscore", "minmax"], default="rank_pct")
+    parser.add_argument("--backtest-winsorize-sigma", type=float, default=3.0)
     parser.add_argument("--neutralize-industry", action="store_true")
     parser.add_argument("--neutralize-size", action="store_true")
     parser.add_argument("--industry-scheme")
     parser.add_argument("--industry-field")
     parser.add_argument("--size-field")
-    parser.add_argument("--min-listing-days", type=int)
-    parser.add_argument("--exclude-st", action="store_true")
-    parser.add_argument("--exclude-suspended", action="store_true")
+    parser.add_argument("--min-listing-days", type=int, default=60)
+    parser.add_argument("--exclude-st", action=argparse.BooleanOptionalAction, default=True)
+    parser.add_argument("--exclude-suspended", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--tradeable-field")
     parser.add_argument("--st-field")
     parser.add_argument("--suspended-field")
@@ -111,6 +112,7 @@ def _make_backtest_spec(args):
         rebalance_periods=_csv_tuple(getattr(args, "backtest_periods", None), cast=int),
         n_groups=int(groups),
         entry_lag=int(getattr(args, "entry_lag", 1)),
+        fuzzy_rebalance_start=bool(getattr(args, "fuzzy_rebalance_start", False)),
         direction=getattr(args, "direction", "high"),
         analysis_name=getattr(args, "analysis_name", "analysis_v2"),
         pools=_csv_tuple(getattr(args, "pools", None), cast=str),
@@ -193,6 +195,29 @@ def _update_one(args_tuple):
         }
 
 
+def _backtest_one(args_tuple):
+    """单个因子 score 回测刷新 (进程池 worker)."""
+    code, backtest_spec = args_tuple
+    import time
+    t0 = time.time()
+    try:
+        from data.pipeline.sources.factor_standard.pipeline import FactorStandardPipeline
+        pipeline = FactorStandardPipeline()
+        result = pipeline.run_factor_backtest(
+            code,
+            backtest_spec=backtest_spec,
+            force=backtest_spec.force,
+        )
+        result["elapsed_s"] = round(time.time() - t0, 1)
+        return code, result
+    except Exception as e:
+        return code, {
+            "status": "failed",
+            "error": f"{type(e).__name__}: {e}",
+            "elapsed_s": round(time.time() - t0, 1),
+        }
+
+
 def _init_all_parallel(codes, *, force, time_strategy, run_backtest, backtest_spec, artifacts, n_workers):
     """用进程池并行初始化多个因子, 主进程实时打印完成状态."""
     from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -206,6 +231,24 @@ def _init_all_parallel(codes, *, force, time_strategy, run_backtest, backtest_sp
             status = result.get("status", "unknown")
             elapsed = result.get("elapsed_s", "?")
             mark = {"done": "✅", "skipped": "⏭", "failed": "❌"}.get(status, "?")
+            err = f" — {result['error']}" if status == "failed" else ""
+            print(f"  {mark} {code} ({elapsed}s){err}", flush=True)
+    return results
+
+
+def _backtest_all_parallel(codes, *, backtest_spec, n_workers):
+    """用进程池并行刷新多个因子的 analysis_v2 派生产物."""
+    from concurrent.futures import ProcessPoolExecutor, as_completed
+    results = {}
+    with ProcessPoolExecutor(max_workers=n_workers) as pool:
+        tasks = [(code, backtest_spec) for code in codes]
+        futures = {pool.submit(_backtest_one, task): task[0] for task in tasks}
+        for future in as_completed(futures):
+            code, result = future.result()
+            results[code] = result
+            status = result.get("status", "unknown")
+            elapsed = result.get("elapsed_s", "?")
+            mark = {"done": "✅", "skipped": "⏭", "partial": "⚠", "failed": "❌"}.get(status, "?")
             err = f" — {result['error']}" if status == "failed" else ""
             print(f"  {mark} {code} ({elapsed}s){err}", flush=True)
     return results
@@ -298,6 +341,16 @@ def main():
     )
     p_backtest.add_argument("factor_code")
     _add_backtest_args(p_backtest, include_skip=False)
+
+    p_backtest_all = sub.add_parser(
+        "backtest-all",
+        aliases=["analysis-all"],
+        help="基于已落库 score 并行生成全部标准因子的标准回测 parquet 与 PNG",
+    )
+    p_backtest_all.add_argument("factor_codes", nargs="*", help="可选: 只刷新指定 factor_code")
+    p_backtest_all.add_argument("--parallel", "-j", type=int, default=1, help="并行进程数 (默认 1 串行)")
+    p_backtest_all.add_argument("--continue-on-error", action="store_true", default=True)
+    _add_backtest_args(p_backtest_all, include_skip=False)
 
     p_corr = sub.add_parser(
         "cross-corr",
@@ -394,6 +447,42 @@ def main():
             force=args.force,
         )
         print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
+    elif args.cmd in {"backtest-all", "analysis-all"}:
+        backtest_spec = _make_backtest_spec(args)
+        codes = [str(code).upper() for code in args.factor_codes] or [
+            str(e["factor_code"]).upper()
+            for e in pipeline.list_factors()
+            if e.get("factor_code")
+        ]
+        if args.parallel > 1:
+            results = _backtest_all_parallel(
+                codes,
+                backtest_spec=backtest_spec,
+                n_workers=args.parallel,
+            )
+        else:
+            results = {}
+            for code in codes:
+                code, result = _backtest_one((code, backtest_spec))
+                results[code] = result
+                if result.get("status") == "failed" and not args.continue_on_error:
+                    break
+        done = sum(1 for r in results.values() if r.get("status") == "done")
+        skipped = sum(1 for r in results.values() if r.get("status") == "skipped")
+        partial = sum(1 for r in results.values() if r.get("status") == "partial")
+        failed = sum(1 for r in results.values() if r.get("status") == "failed")
+        print(
+            f"\n=== backtest-all summary: {done} done / {skipped} skipped / "
+            f"{partial} partial / {failed} failed (total {len(results)}) ===\n"
+        )
+        for code, r in results.items():
+            mark = {"done": "✅", "skipped": "⏭", "partial": "⚠", "failed": "❌"}.get(r.get("status"), "?")
+            print(f"  {mark} {code}")
+        if failed or partial:
+            print("\n--- failures / partial ---")
+            for code, r in results.items():
+                if r.get("status") in {"failed", "partial"}:
+                    print(f"  {code}: {r.get('error', r.get('status', ''))}")
     elif args.cmd in {"cross-corr", "correlation", "cross-correlation"}:
         result = pipeline.run_cross_factor_correlations(
             factor_codes=list(args.factor_codes) or None,

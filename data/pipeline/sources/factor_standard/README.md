@@ -128,14 +128,17 @@ analysis_v2/
 默认扩容网格:
 - pool: `all_market / 000985.XSHG / 932000.INDX / 000852.XSHG / 000906.XSHG / 000905.XSHG / 000300.XSHG / 000016.XSHG / 000510.XSHG`
 - universe matrix: 调用侧仍使用 RiceQuant 指数代码作为 key，默认解析到 GILD `gild_cn_eq_stock_universe_1d_*_member`
+- pool benchmark: `all_market` 默认使用 `wind_cn_eq_index_wanda_1d_close`，指数池默认使用 `ricequant_cn_eq_index_quote_1d_close` 对应指数列计算相对收益
 - 评价口径: `raw / neutralized`；`neutralized` 默认行业 `sw` + size OLS
 - 多头定义: `group_top / top50 / top100`
 - 调仓频率: `5D / 10D / 20D`，可用 `--backtest-periods` 扩展
+- 调仓起点: 默认固定首个可用起点，保证全因子批量治理可复现且成本可控；如需交错起点平均，显式加 `--fuzzy-rebalance-start`
 - 每期标签窗口: `1w / 1m / 1q / half_year / 1y / ytd / 3y`
 - Barra/CNE5 相关性: 默认不读 raw；CNE5 暴露先 matrix 化后用 `--barra-fields` 传入 matrix 名
 
-默认 backtest 参数显式不做 `winsorize` / `standardize` / `neutralize`，避免与 factor.py
-`post_processing` 重复处理；如需评估层处理, 通过 CLI 参数显式声明:
+默认 backtest 参数只作用于评价层，不改变 `score.parquet`：先剔除不可交易 / ST / 停牌 /
+上市未满 60 天样本，再做 3σ 去极值和 `rank_pct` 标准化；`raw` 分支不做中性化，
+`neutralized` 分支额外做行业 PIT + 市值中性化。需要临时改口径时通过 CLI 参数显式声明:
 
 ```bash
 python -m data.pipeline.sources.factor_standard.cli backtest MY_FACTOR \
@@ -146,6 +149,13 @@ python -m data.pipeline.sources.factor_standard.cli backtest MY_FACTOR \
   --backtest-winsorize-sigma 3 \
   --industry-scheme sw --size-field ricequant_cn_eq_stock_valuation_1d_a_share_market_val \
   --barra-fields CNE5_BETA_MATRIX,CNE5_SIZE_MATRIX
+```
+
+全因子批量刷新使用并行入口；默认会跳过已完整存在的单元，传 `--force` 会只覆盖
+`analysis_v2` 回测派生产物，不重算 score:
+
+```bash
+python -m data.pipeline.sources.factor_standard.cli backtest-all -j 4 --force --no-png
 ```
 
 全因子两两截面相关性由同一 CLI 管理:
