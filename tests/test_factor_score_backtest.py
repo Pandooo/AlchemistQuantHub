@@ -8,7 +8,9 @@ from quant_core.factor import charts as charts_mod
 from quant_core.factor.backtest import (
     FactorScoreBacktestParams,
     compute_cross_factor_pairwise_correlations,
+    normalize_score_backtest_output_items,
     run_score_backtest,
+    score_backtest_outputs_require_price,
 )
 from quant_core.factor.charts import render_score_backtest_charts
 from quant_core.factor.runner import FactorRunner
@@ -84,6 +86,7 @@ def test_run_score_backtest_writes_standard_outputs(tmp_path: Path) -> None:
         "coverage.parquet",
         "drawdown.parquet",
         "barra_correlation.parquet",
+        "barra_regression.parquet",
         "autocorrelation.parquet",
         "group_summary.parquet",
         "long_method_summary.parquet",
@@ -110,7 +113,9 @@ def test_run_score_backtest_writes_standard_outputs(tmp_path: Path) -> None:
         output.period_labels.columns
     )
     assert "group_top__beta" in output.barra_correlation.columns
+    assert "top50__beta__beta" in output.barra_regression.columns
     assert "barra_corr_beta" in output.period_labels.columns
+    assert "barra_beta_beta" in output.period_labels.columns
 
     expected_charts = {
         "long_nav.png",
@@ -154,6 +159,62 @@ def test_backtest_params_expose_user_help() -> None:
     assert "收益评价窗口" in help_map["rebalance_period"]
     assert "行业分类体系" in help_map["industry_scheme"]
     assert "偏股混合基金指数" in help_map["benchmark"]
+
+
+def test_run_score_backtest_can_write_only_barra_regression_without_prices(tmp_path: Path) -> None:
+    score, _close = _sample_panel()
+    growth = score.copy()
+    quality_pattern = np.tile(np.array([0.0, 1.0, 2.0], dtype=float), 3)
+    quality = pd.DataFrame(
+        np.tile(quality_pattern, (len(score.index), 1)),
+        index=score.index,
+        columns=score.columns,
+    )
+    params = FactorScoreBacktestParams(
+        rebalance_period=5,
+        n_groups=3,
+        universe="all_market",
+        start="2024-01-02",
+        end="2024-02-20",
+        entry_lag=1,
+        fuzzy_rebalance_start=False,
+        standardize="rank_pct",
+        winsorize_sigma=3.0,
+        close_field=None,
+        adj_factor_field=None,
+        min_listing_days=None,
+        exclude_st=False,
+        exclude_suspended=False,
+        exclude_untradeable=False,
+        output_items="barra_regression",
+    )
+
+    output = run_score_backtest(
+        score,
+        tmp_path,
+        params,
+        barra_factors={"growth": growth, "quality": quality},
+    )
+
+    produced = {p.name for p in tmp_path.iterdir()}
+    assert "barra_regression.parquet" in produced
+    assert "summary.parquet" not in produced
+    assert "long_nav.parquet" not in produced
+    assert "ic_series.parquet" not in produced
+    assert "charts" not in produced
+    assert output.summary.empty
+    assert output.long_nav.empty
+    assert "top50__beta__growth" in output.barra_regression.columns
+    assert output.barra_regression["top50__beta__growth"].notna().any()
+
+
+def test_score_backtest_output_selection_aliases() -> None:
+    assert normalize_score_backtest_output_items("style") == (
+        "barra_correlation",
+        "barra_regression",
+    )
+    assert not score_backtest_outputs_require_price("barra_regression")
+    assert score_backtest_outputs_require_price("summary")
 
 
 def test_cross_factor_pairwise_correlations_have_window_stats() -> None:

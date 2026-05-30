@@ -212,16 +212,28 @@ from quant_core.runtime import (
 2. align: 跑 settings 派生 cache + factor/standard/ + strategy/standard/ 验证不破坏 (含 `pytest quant_core/`、Public Interfaces 不变性、cache 复算抽样)
 3. backward: 通过 → merge + version bump + compatibility 更新
 
+## 变更设计原则
+
+所有 quant_core 更新都必须先从横向能力出发, 再落到具体实现:
+
+- **泛化视角**: 新需求应抽象为模块能力、参数、registry、adapter 或兼容层, 不为单一因子、单一数据源、单一产物硬编码专门分支。
+- **静默更新**: 默认参数、默认输出和默认调度保持旧行为；新增能力显式配置才生效, 不让旧流程多算、多写、报错或重算无关产物。
+- **向前兼容**: 旧 API、旧配置、旧产物路径继续可用；必须改变语义时, 先给 deprecation / 兼容层 / migration 说明, 再提 major bump。
+- **产物控制泛化**: 增量或重算优化要覆盖完整产物集合或能力组, 不只为某个具体业务产物加开关。
+
 ## 操作规范 (给 agent / 自己)
 
 1. **横向标准化职责** — 提供给所有纵向模块统一接口, 不掺杂业务逻辑
 2. **算子是公式文档, 不是 API** (P8) — `factor/ops/operators/*.md` 只描述已有公式, agent 看完自己生成代码; 新公式不在研究流程中自动写回此目录
-3. **版本管理强制** — 任何模块改动 → changelog 记录 → version bump
-4. **向后兼容是 hard gate** — align 不通过 → 强制 major version + 兼容层
+3. **泛化 + 静默 + 向前兼容** — core 新能力默认不改变旧调用方行为, 不能把业务特例写进平台内核
+4. **版本管理强制** — 任何模块改动 → changelog 记录 → version bump
+5. **向后兼容是 hard gate** — align 不通过 → 强制 major version + 兼容层
 
 ## 禁忌
 
 - 禁止在 quant_core 内写业务逻辑 (那是 factor/strategy/ 的事)
+- 禁止为单一业务场景硬编码 core 更新, 必须抽象成横向泛化能力
+- 禁止新增默认行为导致旧流程多算、多写、报错或无关产物重算
 - 禁止破坏向后兼容不 bump version
 - 禁止把算子写成 Python 函数 (必须是 markdown 公式描述)
 

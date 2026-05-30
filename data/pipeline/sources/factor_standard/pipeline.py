@@ -24,7 +24,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import shutil
 import sys
 from contextlib import contextmanager
 from dataclasses import dataclass, fields, replace
@@ -137,6 +136,7 @@ class FactorBacktestSpec:
     long_methods: tuple[str, ...] | str | None = _DEFAULT_LONG_METHODS
     label_windows: tuple[str, ...] | str | None = _DEFAULT_LABEL_WINDOWS
     barra_fields: tuple[str, ...] | str | None = None
+    output_items: tuple[str, ...] | str | None = None
     benchmark: str = "偏股混合基金指数"
     benchmark_field: str | None = None
     winsorize_sigma: float | None = 3.0
@@ -1805,6 +1805,7 @@ class FactorStandardPipeline:
             DEFAULT_RQ_SUSPENDED_FIELD,
             DEFAULT_RQ_TRADEABLE_FIELD,
             FactorScoreBacktestParams,
+            normalize_score_backtest_output_items,
         )
 
         price_fields = _runner_price_fields_for_entry(entry)
@@ -1845,6 +1846,7 @@ class FactorStandardPipeline:
             long_methods=_normalized_string_tuple(spec.long_methods, _DEFAULT_LONG_METHODS),
             label_windows=_normalized_string_tuple(spec.label_windows, _DEFAULT_LABEL_WINDOWS),
             barra_fields=_normalized_string_tuple(spec.barra_fields, ()),
+            output_items=normalize_score_backtest_output_items(spec.output_items),
             require_universe_preprocess=True,
             write_processed_score=bool(spec.render_charts if spec.write_processed_score is None else spec.write_processed_score),
         )
@@ -1958,6 +1960,7 @@ class FactorStandardPipeline:
             "coverage.parquet": pool_dir / "coverage.parquet",
             "processed_score.parquet": mode_dir / "processed_score.parquet",
             "barra_correlation.parquet": mode_dir / "barra_correlation.parquet",
+            "barra_regression.parquet": mode_dir / "barra_regression.parquet",
             "autocorrelation.parquet": mode_dir / "autocorrelation.parquet",
         }
         moved: dict[str, str] = {}
@@ -1979,6 +1982,69 @@ class FactorStandardPipeline:
             output.paths[name] = str(dst)
             moved[name] = str(dst)
         return moved
+
+    @staticmethod
+    def _shared_backtest_output_paths(pool_dir: Path, mode_dir: Path) -> dict[str, Path]:
+        return {
+            "coverage.parquet": pool_dir / "coverage.parquet",
+            "processed_score.parquet": mode_dir / "processed_score.parquet",
+            "barra_correlation.parquet": mode_dir / "barra_correlation.parquet",
+            "barra_regression.parquet": mode_dir / "barra_regression.parquet",
+            "autocorrelation.parquet": mode_dir / "autocorrelation.parquet",
+        }
+
+    @classmethod
+    def _requested_backtest_output_paths(
+        cls,
+        *,
+        out_dir: Path,
+        pool_dir: Path,
+        mode_dir: Path,
+        params,
+    ) -> tuple[Path, ...]:
+        from quant_core.factor.backtest import score_backtest_standard_output_files
+
+        shared = cls._shared_backtest_output_paths(pool_dir, mode_dir)
+        files = score_backtest_standard_output_files(
+            params.output_items,
+            write_processed_score=bool(params.write_processed_score),
+        )
+        return tuple(shared.get(name, out_dir / name) for name in files)
+
+    @classmethod
+    def _requested_backtest_outputs_exist(
+        cls,
+        *,
+        out_dir: Path,
+        pool_dir: Path,
+        mode_dir: Path,
+        params,
+    ) -> bool:
+        paths = cls._requested_backtest_output_paths(
+            out_dir=out_dir,
+            pool_dir=pool_dir,
+            mode_dir=mode_dir,
+            params=params,
+        )
+        return bool(paths) and all(path.exists() for path in paths)
+
+    @classmethod
+    def _remove_requested_backtest_outputs(
+        cls,
+        *,
+        out_dir: Path,
+        pool_dir: Path,
+        mode_dir: Path,
+        params,
+    ) -> None:
+        for path in cls._requested_backtest_output_paths(
+            out_dir=out_dir,
+            pool_dir=pool_dir,
+            mode_dir=mode_dir,
+            params=params,
+        ):
+            if path.exists():
+                path.unlink()
 
     @staticmethod
     def _backtest_cell_matches(out_dir: Path, params) -> bool:
@@ -2055,7 +2121,9 @@ class FactorStandardPipeline:
             _load_matrix_field,
             _normalize_benchmark_frame,
             _resolve_industry_field,
+            normalize_score_backtest_output_items,
             run_score_backtest,
+            score_backtest_outputs_require_price,
         )
         from quant_core.factor.runner import infer_standard_factor_universe
 
@@ -2074,6 +2142,8 @@ class FactorStandardPipeline:
         periods = _normalized_periods(spec)
         modes = _normalized_modes(spec)
         pools = _normalized_pools(spec)
+        selected_output_items = set(normalize_score_backtest_output_items(spec.output_items))
+        needs_price = score_backtest_outputs_require_price(spec.output_items)
         data_spec = replace(spec, rebalance_period=max(periods))
         data_params = self._score_backtest_params(
             entry,
@@ -2082,12 +2152,14 @@ class FactorStandardPipeline:
             has_target_universe=False,
         )
         try:
-            close_cache = _load_close_frame(
-                data_params,
-                score,
-                close=None,
-                data_loader=None,
-            )
+            close_cache = None
+            if needs_price:
+                close_cache = _load_close_frame(
+                    data_params,
+                    score,
+                    close=None,
+                    data_loader=None,
+                )
             tradeable_cache = None
             if data_params.exclude_untradeable and data_params.tradeable_field:
                 tradeable_cache = _load_matrix_field(
@@ -2128,10 +2200,11 @@ class FactorStandardPipeline:
                     name="listed_date",
                     columns=score.columns,
                 )
+                listed_calendar = close_cache.index if close_cache is not None else score.index
                 listed_days_cache = _listed_days_from_dates(
                     listed_date,
-                    close_cache.index,
-                    close_cache.columns,
+                    listed_calendar,
+                    score.columns,
                 )
         except Exception as exc:  # noqa: BLE001
             return {
@@ -2143,6 +2216,7 @@ class FactorStandardPipeline:
         benchmark_cache: dict[tuple[str | None, str | None, int], Any] = {}
         industry_cache: dict[str, Any] = {}
         size_cache: dict[str, Any] = {}
+        barra_cache: dict[str, Any] = {}
 
         for requested_pool in pools:
             pool_name, universe_context, target_universe, pool_warning = self._resolve_backtest_pool(
@@ -2176,23 +2250,44 @@ class FactorStandardPipeline:
                         universe_context=universe_context,
                         has_target_universe=target_universe is not None,
                     )
-                    if summary_path.exists() and not spec.force and self._backtest_cell_matches(out_dir, params):
+                    requested_outputs_exist = self._requested_backtest_outputs_exist(
+                        out_dir=out_dir,
+                        pool_dir=pool_dir,
+                        mode_dir=mode_dir,
+                        params=params,
+                    )
+                    params_match = self._backtest_cell_matches(out_dir, params)
+                    if not spec.force and requested_outputs_exist and params_match:
                         mode_results[f"{int(period)}d"] = {
                             "status": "skipped",
                             "reason": "backtest exists with matching params",
                             "output_dir": str(out_dir),
                         }
                         continue
-                    if out_dir.exists() and (spec.force or summary_path.exists()):
-                        shutil.rmtree(out_dir)
+                    if out_dir.exists() and spec.force:
+                        self._remove_requested_backtest_outputs(
+                            out_dir=out_dir,
+                            pool_dir=pool_dir,
+                            mode_dir=mode_dir,
+                            params=params,
+                        )
+                    elif out_dir.exists() and summary_path.exists() and "summary" in selected_output_items:
+                        self._remove_requested_backtest_outputs(
+                            out_dir=out_dir,
+                            pool_dir=pool_dir,
+                            mode_dir=mode_dir,
+                            params=params,
+                        )
                     benchmark_key = (params.benchmark_field, params.benchmark, int(params.rebalance_period or 0))
-                    if benchmark_key not in benchmark_cache:
+                    if needs_price and benchmark_key not in benchmark_cache:
                         benchmark_cache[benchmark_key] = _normalize_benchmark_frame(
                             params,
                             None,
                             score=score,
                             data_loader=None,
                         )
+                    elif not needs_price:
+                        benchmark_cache.setdefault(benchmark_key, None)
                     industry_cache_key = _resolve_industry_field(params) or ""
                     industry_frame = None
                     if params.neutralize_industry and industry_cache_key:
@@ -2219,6 +2314,21 @@ class FactorStandardPipeline:
                                 columns=score.columns,
                             )
                         size_frame = size_cache[params.size_field]
+                    barra_factors = None
+                    if params.barra_fields and selected_output_items & {"barra_correlation", "barra_regression", "period_labels"}:
+                        barra_factors = {}
+                        for field in _normalized_string_tuple(params.barra_fields, ()):
+                            if field not in barra_cache:
+                                barra_cache[field] = _load_matrix_field(
+                                    field,
+                                    score,
+                                    params,
+                                    data_loader=None,
+                                    name=f"barra_{field}",
+                                    columns=score.columns,
+                                    before_days=370,
+                                )
+                            barra_factors[field] = barra_cache[field]
                     try:
                         output = run_score_backtest(
                             score,
@@ -2234,6 +2344,7 @@ class FactorStandardPipeline:
                             listed_days=listed_days_cache,
                             industry=industry_frame,
                             size=size_frame,
+                            barra_factors=barra_factors,
                             write_legacy=bool(spec.write_legacy),
                             write_charts=False,
                         )
@@ -2247,7 +2358,7 @@ class FactorStandardPipeline:
                         }
                         continue
                     chart_paths = {}
-                    if spec.render_charts:
+                    if spec.render_charts and "charts" in selected_output_items:
                         from quant_core.factor.charts import render_score_backtest_charts
 
                         chart_paths = {
@@ -2259,7 +2370,7 @@ class FactorStandardPipeline:
                         pool_dir=pool_dir,
                         mode_dir=mode_dir,
                         output=output,
-                        force=bool(spec.force),
+                        force=bool(spec.force or not params_match),
                     )
                     summary = self._write_backtest_summary_json(
                         factor_code=factor_code,
@@ -2272,7 +2383,7 @@ class FactorStandardPipeline:
                         pool=pool_name,
                         preprocess_mode=mode,
                         shared_outputs=shared_outputs,
-                    )
+                    ) if "summary" in selected_output_items else None
                     mode_results[f"{int(period)}d"] = {
                         "status": "done",
                         "output_dir": str(out_dir),

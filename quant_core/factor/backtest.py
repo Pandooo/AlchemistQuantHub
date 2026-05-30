@@ -41,6 +41,88 @@ LABEL_WINDOW_TRADING_DAYS = {
     "1y": 252,
     "3y": 756,
 }
+SCORE_BACKTEST_FRAME_OUTPUTS = (
+    "processed_score",
+    "summary",
+    "summary_by_year",
+    "group_nav",
+    "long_nav",
+    "long_short_returns",
+    "start_offset_long_nav",
+    "ic_series",
+    "cumulative_ic",
+    "coverage",
+    "drawdown",
+    "barra_correlation",
+    "barra_regression",
+    "autocorrelation",
+    "group_summary",
+    "long_method_summary",
+    "period_labels",
+)
+SCORE_BACKTEST_NON_FRAME_OUTPUTS = ("charts", "legacy")
+SCORE_BACKTEST_OUTPUT_ITEMS = SCORE_BACKTEST_FRAME_OUTPUTS + SCORE_BACKTEST_NON_FRAME_OUTPUTS
+SCORE_BACKTEST_OUTPUT_ALIASES = {
+    "all": SCORE_BACKTEST_OUTPUT_ITEMS,
+    "standard": SCORE_BACKTEST_FRAME_OUTPUTS + ("charts",),
+    "frames": SCORE_BACKTEST_FRAME_OUTPUTS,
+    "core": (
+        "summary",
+        "summary_by_year",
+        "group_nav",
+        "long_nav",
+        "long_short_returns",
+        "start_offset_long_nav",
+        "ic_series",
+        "cumulative_ic",
+        "coverage",
+        "drawdown",
+        "group_summary",
+        "long_method_summary",
+        "period_labels",
+    ),
+    "nav": ("group_nav", "long_nav", "long_short_returns", "start_offset_long_nav", "drawdown"),
+    "ic": ("ic_series", "cumulative_ic"),
+    "diagnostics": ("coverage", "drawdown", "barra_correlation", "barra_regression", "autocorrelation"),
+    "barra": ("barra_correlation", "barra_regression"),
+    "style": ("barra_correlation", "barra_regression"),
+    "charts": SCORE_BACKTEST_FRAME_OUTPUTS + ("charts",),
+}
+SCORE_BACKTEST_PRICE_REQUIRED_OUTPUTS = {
+    "summary",
+    "summary_by_year",
+    "group_nav",
+    "long_nav",
+    "long_short_returns",
+    "start_offset_long_nav",
+    "ic_series",
+    "cumulative_ic",
+    "drawdown",
+    "group_summary",
+    "long_method_summary",
+    "period_labels",
+    "charts",
+    "legacy",
+}
+SCORE_BACKTEST_OUTPUT_FILES = {
+    "processed_score": "processed_score.parquet",
+    "summary": "summary.parquet",
+    "summary_by_year": "summary_by_year.parquet",
+    "group_nav": "group_nav.parquet",
+    "long_nav": "long_nav.parquet",
+    "long_short_returns": "long_short_returns.parquet",
+    "start_offset_long_nav": "start_offset_long_nav.parquet",
+    "ic_series": "ic_series.parquet",
+    "cumulative_ic": "cumulative_ic.parquet",
+    "coverage": "coverage.parquet",
+    "drawdown": "drawdown.parquet",
+    "barra_correlation": "barra_correlation.parquet",
+    "barra_regression": "barra_regression.parquet",
+    "autocorrelation": "autocorrelation.parquet",
+    "group_summary": "group_summary.parquet",
+    "long_method_summary": "long_method_summary.parquet",
+    "period_labels": "period_labels.parquet",
+}
 
 INDUSTRY_SCHEME_FIELD_ALIASES = {
     "sw": "gild_cn_eq_stock_industry_sw1_firstindustrycode",
@@ -99,6 +181,7 @@ class FactorScoreBacktestParams:
     long_methods: tuple[str, ...] | str = _param(DEFAULT_LONG_METHODS, "多头定义方式：group_top、top50、top100；topN 表示按因子截面取前 N 只。")
     label_windows: tuple[str, ...] | str = _param(DEFAULT_LABEL_WINDOWS, "每期截面标签回看窗口：1w、1m、1q、half_year、1y、ytd、3y。")
     barra_fields: tuple[str, ...] | str | None = _param(None, "Barra/CNE5 风格暴露 matrix 名集合；提供后会在各多头截面内计算因子值与风格暴露相关性。")
+    output_items: tuple[str, ...] | str | None = _param(None, "标准回测产物选择；None/all 表示全量，可用 summary、barra_regression、style、diagnostics、charts 等名称或别名。")
     require_universe_preprocess: bool = _param(True, "设置 universe 时是否强制要求评价层极值处理和标准化口径显式声明；None/none 可表示显式不做。")
     write_processed_score: bool = _param(True, "是否落盘 processed_score.parquet；批量 no-png 分析可关闭以避免重复保存大面板。")
 
@@ -136,6 +219,7 @@ class FactorScoreBacktestParams:
             raise ValueError("neutralize_industry=True requires industry_field or industry_scheme")
         if self.neutralize_size and not self.size_field:
             raise ValueError("neutralize_size=True requires size_field")
+        normalize_score_backtest_output_items(self.output_items)
 
     @classmethod
     def param_help(cls) -> dict[str, str]:
@@ -175,6 +259,7 @@ class FactorScoreBacktestParams:
             "long_methods": list(self.normalized_long_methods()),
             "label_windows": list(self.normalized_label_windows()),
             "barra_fields": list(_split_string_tuple(self.barra_fields)),
+            "output_items": list(normalize_score_backtest_output_items(self.output_items)),
             "require_universe_preprocess": bool(self.require_universe_preprocess),
             "write_processed_score": bool(self.write_processed_score),
         }
@@ -196,6 +281,7 @@ class FactorScoreBacktestOutput:
     coverage: pd.DataFrame
     drawdown: pd.DataFrame
     barra_correlation: pd.DataFrame
+    barra_regression: pd.DataFrame
     autocorrelation: pd.DataFrame
     group_summary: pd.DataFrame
     long_method_summary: pd.DataFrame
@@ -411,31 +497,48 @@ def run_score_backtest(
 
     params = _coerce_score_backtest_params(params)
     params.validate()
+    selected_outputs = set(normalize_score_backtest_output_items(params.output_items))
+    if not params.write_processed_score:
+        selected_outputs.discard("processed_score")
+    if not write_charts:
+        selected_outputs.discard("charts")
+    if not write_legacy:
+        selected_outputs.discard("legacy")
+    needs_price = bool(selected_outputs & SCORE_BACKTEST_PRICE_REQUIRED_OUTPUTS)
+    needs_barra = bool(selected_outputs & {"barra_correlation", "barra_regression", "period_labels"})
 
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     score = _normalize_frame(_load_frame(score_path), "score")
     warnings: list[str] = []
-    close = _load_close_frame(params, score, close=close, data_loader=data_loader)
-    benchmark_close = _normalize_benchmark_frame(
-        params,
-        benchmark_close,
-        score=score,
-        data_loader=data_loader,
-    )
-
-    score, close = _slice_window(score, close, params.start, params.end)
+    if needs_price or close is not None:
+        close = _load_close_frame(params, score, close=close, data_loader=data_loader)
+        benchmark_close = _normalize_benchmark_frame(
+            params,
+            benchmark_close,
+            score=score,
+            data_loader=data_loader,
+        )
+        score, close = _slice_window(score, close, params.start, params.end)
+    else:
+        close = None
+        benchmark_close = None
+        if params.start:
+            score = score.loc[score.index >= pd.Timestamp(params.start)]
+        if params.end:
+            score = score.loc[score.index <= pd.Timestamp(params.end)]
     if score.empty:
         raise ValueError("score is empty after start/end filtering")
-    if close.empty:
-        raise ValueError("close is empty after start/end filtering")
-    common_cols = sorted(set(score.columns) & set(close.columns))
-    if not common_cols:
-        raise ValueError("score and close have no common symbols")
-    score = score.loc[:, common_cols]
-    close = close.loc[:, common_cols]
-    score = score.reindex(close.index)
+    if close is not None:
+        if close.empty:
+            raise ValueError("close is empty after start/end filtering")
+        common_cols = sorted(set(score.columns) & set(close.columns))
+        if not common_cols:
+            raise ValueError("score and close have no common symbols")
+        score = score.loc[:, common_cols]
+        close = close.loc[:, common_cols]
+        score = score.reindex(close.index)
 
     target_universe = _normalize_optional_frame(target_universe, "target_universe")
     if tradeable is None and params.exclude_untradeable and params.tradeable_field:
@@ -477,7 +580,8 @@ def run_score_backtest(
             name="listed_date",
             columns=score.columns,
         )
-        listed_days = _listed_days_from_dates(listed_date, close.index, score.columns)
+        listed_calendar = close.index if close is not None else score.index
+        listed_days = _listed_days_from_dates(listed_date, listed_calendar, score.columns)
     listed_days = _normalize_optional_frame(listed_days, "listed_days")
     if industry is None and params.neutralize_industry:
         industry_field = _resolve_industry_field(params)
@@ -502,7 +606,7 @@ def run_score_backtest(
             columns=score.columns,
         )
     size = _normalize_optional_frame(size, "size")
-    if barra_factors is None and params.barra_fields:
+    if barra_factors is None and params.barra_fields and needs_barra:
         barra_factors = {
             field: _load_matrix_field(
                 field,
@@ -521,13 +625,18 @@ def run_score_backtest(
         if frame is not None
     }
 
-    if benchmark_close is None and str(params.benchmark or "").lower() not in {"", "equal_weight", "ew"}:
+    if needs_price and benchmark_close is None and str(params.benchmark or "").lower() not in {"", "equal_weight", "ew"}:
         warnings.append(
             f"benchmark {params.benchmark!r} has no benchmark_close/path/field; fallback to universe equal-weight benchmark"
         )
+    close_for_mask = (
+        close
+        if close is not None
+        else pd.DataFrame(True, index=score.index, columns=score.columns, dtype=bool)
+    )
     eligibility = _build_eligibility_mask(
         score,
-        close,
+        close_for_mask,
         params=params,
         target_universe=target_universe,
         tradeable=tradeable,
@@ -541,7 +650,7 @@ def run_score_backtest(
             params=params,
             industry=industry,
             size=size,
-            calendar=close.index,
+            calendar=close.index if close is not None else score.index,
             warnings=warnings,
         )
     else:
@@ -550,11 +659,15 @@ def run_score_backtest(
 
     main_period = params.main_rebalance_period()
     rebalance_periods = params.normalized_rebalance_periods()
-    tradeable_for_eval = eligibility.reindex(index=close.index, columns=close.columns).fillna(False)
-    coverage = coverage_frame(
-        processed_score,
-        tradeable_for_eval,
-        target_universe=target_universe,
+    tradeable_for_eval = eligibility.reindex(index=close_for_mask.index, columns=close_for_mask.columns).fillna(False)
+    coverage = (
+        coverage_frame(
+            processed_score,
+            tradeable_for_eval,
+            target_universe=target_universe,
+        )
+        if selected_outputs & {"coverage", "summary", "summary_by_year", "long_method_summary"}
+        else pd.DataFrame(index=processed_score.index)
     )
     long_memberships = (
         _long_method_membership_frames(
@@ -563,63 +676,103 @@ def run_score_backtest(
             tradeable=tradeable_for_eval,
             target_universe=target_universe,
         )
-        if barra_factors
+        if barra_factors and needs_barra
         else {}
     )
 
-    combined = _build_daily_staggered_nav(
-        processed_score,
-        close,
-        params=params,
-        tradeable=tradeable_for_eval,
-        target_universe=target_universe,
-        benchmark_close=benchmark_close,
-    )
-    warnings.extend(combined["warnings"])
+    combined: dict[str, Any] = {}
+    if needs_price:
+        if close is None:
+            raise ValueError("selected score backtest outputs require close data")
+        combined = _build_daily_staggered_nav(
+            processed_score,
+            close,
+            params=params,
+            tradeable=tradeable_for_eval,
+            target_universe=target_universe,
+            benchmark_close=benchmark_close,
+        )
+        warnings.extend(combined["warnings"])
+        ic_series = _compute_ic_frame(
+            processed_score,
+            close,
+            rebalance_periods=rebalance_periods,
+            entry_lag=params.entry_lag,
+            tradeable=tradeable_for_eval,
+            target_universe=target_universe,
+        )
+        cumulative_ic = ic_series.cumsum()
+        cumulative_ic.columns = [c.replace("ic_", "cumulative_ic_") for c in cumulative_ic.columns]
+        long_nav = combined["long_nav"]
+        long_short_returns = combined["long_short_returns"]
+        group_nav = combined["group_nav"]
+        start_offset_long_nav = combined["start_offset_long_nav"]
+    else:
+        ic_series = pd.DataFrame(index=processed_score.index)
+        cumulative_ic = pd.DataFrame(index=processed_score.index)
+        long_nav = pd.DataFrame(index=processed_score.index)
+        long_short_returns = pd.DataFrame(index=processed_score.index)
+        group_nav = pd.DataFrame(index=processed_score.index)
+        start_offset_long_nav = pd.DataFrame(index=processed_score.index)
 
-    ic_series = _compute_ic_frame(
-        processed_score,
-        close,
-        rebalance_periods=rebalance_periods,
-        entry_lag=params.entry_lag,
-        tradeable=tradeable_for_eval,
-        target_universe=target_universe,
+    drawdown = _drawdown_frame(long_nav) if "drawdown" in selected_outputs else pd.DataFrame(index=long_nav.index)
+    group_summary = _group_summary_frame(group_nav) if "group_summary" in selected_outputs else pd.DataFrame()
+    barra_corr = (
+        _barra_correlation(processed_score, barra_factors, memberships=long_memberships)
+        if "barra_correlation" in selected_outputs or "period_labels" in selected_outputs
+        else pd.DataFrame(index=processed_score.index)
     )
-    cumulative_ic = ic_series.cumsum()
-    cumulative_ic.columns = [c.replace("ic_", "cumulative_ic_") for c in cumulative_ic.columns]
+    barra_regression = (
+        _barra_regression(processed_score, barra_factors, memberships=long_memberships)
+        if "barra_regression" in selected_outputs or "period_labels" in selected_outputs
+        else pd.DataFrame(index=processed_score.index)
+    )
+    autocorr = (
+        _autocorrelation(processed_score, params.autocorr_lags)
+        if "autocorrelation" in selected_outputs
+        else pd.DataFrame(index=processed_score.index)
+    )
+    long_method_summary = (
+        _long_method_summary_frame(
+            long_nav,
+            long_short_returns,
+            coverage,
+            params=params,
+        )
+        if "long_method_summary" in selected_outputs
+        else pd.DataFrame()
+    )
+    period_labels = (
+        _period_label_frame(
+            long_nav,
+            barra_corr,
+            barra_regression,
+            params=params,
+        )
+        if "period_labels" in selected_outputs
+        else pd.DataFrame()
+    )
 
-    long_nav = combined["long_nav"]
-    drawdown = _drawdown_frame(long_nav)
-    long_short_returns = combined["long_short_returns"]
-    group_nav = combined["group_nav"]
-    group_summary = _group_summary_frame(group_nav)
-    start_offset_long_nav = combined["start_offset_long_nav"]
-    barra_corr = _barra_correlation(processed_score, barra_factors, memberships=long_memberships)
-    autocorr = _autocorrelation(processed_score, params.autocorr_lags)
-    long_method_summary = _long_method_summary_frame(
-        long_nav,
-        long_short_returns,
-        coverage,
-        params=params,
+    summary = (
+        _summary_frame(
+            long_nav,
+            long_short_returns,
+            ic_series,
+            coverage,
+            rebalance_period=main_period,
+        )
+        if "summary" in selected_outputs
+        else pd.DataFrame()
     )
-    period_labels = _period_label_frame(
-        long_nav,
-        barra_corr,
-        params=params,
-    )
-
-    summary = _summary_frame(
-        long_nav,
-        long_short_returns,
-        ic_series,
-        coverage,
-        rebalance_period=main_period,
-    )
-    summary_by_year = _summary_by_year_frame(
-        long_nav,
-        ic_series,
-        coverage,
-        rebalance_period=main_period,
+    summary_by_year = (
+        _summary_by_year_frame(
+            long_nav,
+            ic_series,
+            coverage,
+            rebalance_period=main_period,
+        )
+        if "summary_by_year" in selected_outputs
+        else pd.DataFrame()
     )
 
     output = FactorScoreBacktestOutput(
@@ -635,6 +788,7 @@ def run_score_backtest(
         coverage=coverage,
         drawdown=drawdown,
         barra_correlation=barra_corr,
+        barra_regression=barra_regression,
         autocorrelation=autocorr,
         group_summary=group_summary,
         long_method_summary=long_method_summary,
@@ -642,8 +796,8 @@ def run_score_backtest(
         params=params,
         warnings=warnings,
     )
-    _write_standard_outputs(output, out_dir)
-    if write_charts:
+    _write_standard_outputs(output, out_dir, selected_outputs=selected_outputs)
+    if write_charts and "charts" in selected_outputs:
         try:
             from quant_core.factor.charts import render_score_backtest_charts
 
@@ -656,7 +810,7 @@ def run_score_backtest(
                 encoding="utf-8",
             )
 
-    if write_legacy:
+    if write_legacy and "legacy" in selected_outputs:
         legacy_result = analyze_factor_scores(
             processed_score,
             close,
@@ -758,6 +912,65 @@ def _split_string_tuple(value: tuple[str, ...] | list[str] | str | None) -> tupl
     else:
         raw_items = list(value)
     return tuple(str(item).strip() for item in raw_items if str(item).strip())
+
+
+def normalize_score_backtest_output_items(value: tuple[str, ...] | list[str] | str | None) -> tuple[str, ...]:
+    """Normalize score-backtest output item names and aliases.
+
+    ``None`` keeps the historical behavior: all standard outputs are selected,
+    with ``write_processed_score`` and chart flags still allowed to suppress
+    their own optional artifacts.
+    """
+
+    raw = _split_string_tuple(value) or ("all",)
+    selected: list[str] = []
+    for item in raw:
+        key = item.strip().lower().replace("-", "_")
+        if key.endswith(".parquet"):
+            key = key[:-8]
+        key = {
+            "barra_corr": "barra_correlation",
+            "barra_beta": "barra_regression",
+            "barra_reg": "barra_regression",
+            "style_exposure": "style",
+            "style_exposures": "style",
+            "png": "charts",
+            "chart": "charts",
+        }.get(key, key)
+        expanded = SCORE_BACKTEST_OUTPUT_ALIASES.get(key, (key,))
+        for name in expanded:
+            if name not in SCORE_BACKTEST_OUTPUT_ITEMS:
+                raise ValueError(
+                    f"unsupported score backtest output item: {item!r}; "
+                    f"supported: {', '.join(SCORE_BACKTEST_OUTPUT_ITEMS)}"
+                )
+            if name not in selected:
+                selected.append(name)
+    return tuple(name for name in SCORE_BACKTEST_OUTPUT_ITEMS if name in selected)
+
+
+def score_backtest_outputs_require_price(value: tuple[str, ...] | list[str] | str | None) -> bool:
+    """Return whether the selected score-backtest outputs need price/return data."""
+
+    selected = set(normalize_score_backtest_output_items(value))
+    return bool(selected & SCORE_BACKTEST_PRICE_REQUIRED_OUTPUTS)
+
+
+def score_backtest_standard_output_files(
+    value: tuple[str, ...] | list[str] | str | None,
+    *,
+    write_processed_score: bool = True,
+) -> tuple[str, ...]:
+    """Return parquet filenames requested by an output selection."""
+
+    selected = set(normalize_score_backtest_output_items(value))
+    if not write_processed_score:
+        selected.discard("processed_score")
+    return tuple(
+        SCORE_BACKTEST_OUTPUT_FILES[name]
+        for name in SCORE_BACKTEST_FRAME_OUTPUTS
+        if name in selected and name in SCORE_BACKTEST_OUTPUT_FILES
+    )
 
 
 def _normalize_long_methods(methods: tuple[str, ...] | list[str] | str | None) -> tuple[str, ...]:
@@ -2282,6 +2495,86 @@ def _barra_correlation(
     return out
 
 
+def _barra_regression(
+    score: pd.DataFrame,
+    barra_factors: dict[str, pd.DataFrame],
+    *,
+    memberships: dict[str, pd.DataFrame] | None = None,
+) -> pd.DataFrame:
+    """Daily cross-sectional standardized OLS: z(score) ~ z(Barra exposures)."""
+
+    if not barra_factors:
+        return pd.DataFrame(index=score.index)
+    factor_names = tuple(barra_factors.keys())
+    aligned = {
+        name: exposure.reindex(index=score.index, columns=score.columns)
+        for name, exposure in barra_factors.items()
+    }
+    out = pd.DataFrame(index=score.index)
+    membership_items = list((memberships or {}).items()) or [("", None)]
+    for method, membership in membership_items:
+        prefix = f"{method}__" if method else ""
+        betas: dict[str, list[float]] = {name: [] for name in factor_names}
+        intercepts: list[float] = []
+        r2s: list[float] = []
+        adj_r2s: list[float] = []
+        n_obs_values: list[float] = []
+        for dt in score.index:
+            y = score.loc[dt]
+            valid = y.notna()
+            for exposure in aligned.values():
+                valid &= exposure.loc[dt].notna()
+            if membership is not None and dt in membership.index:
+                valid &= membership.loc[dt].reindex(score.columns).fillna(False)
+            n_obs = int(valid.sum())
+            n_obs_values.append(float(n_obs))
+            row_betas = {name: float("nan") for name in factor_names}
+            intercept = float("nan")
+            r2 = float("nan")
+            adj_r2 = float("nan")
+            if n_obs >= len(factor_names) + 2:
+                y_values = y[valid].astype(float).to_numpy()
+                y_std = float(np.std(y_values, ddof=1))
+                if y_std > 0 and not math.isnan(y_std):
+                    y_reg = (y_values - float(np.mean(y_values))) / y_std
+                    x_columns: list[np.ndarray] = []
+                    active_names: list[str] = []
+                    for name in factor_names:
+                        x_values = aligned[name].loc[dt, valid].astype(float).to_numpy()
+                        x_std = float(np.std(x_values, ddof=1))
+                        if x_std > 0 and not math.isnan(x_std):
+                            x_columns.append((x_values - float(np.mean(x_values))) / x_std)
+                            active_names.append(name)
+                    if x_columns and n_obs >= len(x_columns) + 2:
+                        design = np.column_stack([np.ones(n_obs), *x_columns])
+                        coef, *_ = np.linalg.lstsq(design, y_reg, rcond=None)
+                        pred = design @ coef
+                        resid = y_reg - pred
+                        ss_res = float(np.dot(resid, resid))
+                        y_centered = y_reg - float(np.mean(y_reg))
+                        ss_tot = float(np.dot(y_centered, y_centered))
+                        intercept = float(coef[0])
+                        if ss_tot > 1e-12:
+                            r2 = 1.0 - ss_res / ss_tot
+                            denom = n_obs - len(active_names) - 1
+                            if denom > 0:
+                                adj_r2 = 1.0 - (1.0 - r2) * (n_obs - 1) / denom
+                        for name, beta in zip(active_names, coef[1:], strict=True):
+                            row_betas[name] = float(beta)
+            for name in factor_names:
+                betas[name].append(row_betas[name])
+            intercepts.append(intercept)
+            r2s.append(r2)
+            adj_r2s.append(adj_r2)
+        for name in factor_names:
+            out[f"{prefix}beta__{name}"] = betas[name]
+        out[f"{prefix}intercept"] = intercepts
+        out[f"{prefix}r2"] = r2s
+        out[f"{prefix}adj_r2"] = adj_r2s
+        out[f"{prefix}n_obs"] = n_obs_values
+    return out
+
+
 def _label_window_dates(index: pd.DatetimeIndex, pos: int, horizon: str) -> pd.DatetimeIndex:
     current = pd.Timestamp(index[pos])
     if horizon == "ytd":
@@ -2295,6 +2588,7 @@ def _label_window_dates(index: pd.DatetimeIndex, pos: int, horizon: str) -> pd.D
 def _period_label_frame(
     long_nav: pd.DataFrame,
     barra_corr: pd.DataFrame,
+    barra_regression: pd.DataFrame,
     *,
     params: FactorScoreBacktestParams,
 ) -> pd.DataFrame:
@@ -2349,6 +2643,20 @@ def _period_label_frame(
                         col_str = str(col)
                         if col_str.startswith(prefix):
                             row[f"barra_corr_{col_str[len(prefix):]}"] = float(bsub[col].mean(skipna=True))
+                if not barra_regression.empty:
+                    ridx = pd.DatetimeIndex(barra_regression.index)
+                    rmask = (ridx >= win_idx.min()) & (ridx <= win_idx.max()) if len(win_idx) else []
+                    rsub = barra_regression.loc[rmask] if len(win_idx) else pd.DataFrame()
+                    prefix = f"{method}__"
+                    for col in rsub.columns:
+                        col_str = str(col)
+                        if not col_str.startswith(prefix):
+                            continue
+                        metric = col_str[len(prefix):]
+                        if metric.startswith("beta__"):
+                            row[f"barra_beta_{metric[len('beta__'):]}"] = float(rsub[col].mean(skipna=True))
+                        elif metric in {"r2", "adj_r2", "n_obs"}:
+                            row[f"barra_reg_{metric}"] = float(rsub[col].mean(skipna=True))
                 rows.append(row)
     if not rows:
         return pd.DataFrame()
@@ -2370,27 +2678,35 @@ def _autocorrelation(score: pd.DataFrame, lags: Iterable[int]) -> pd.DataFrame:
     return out
 
 
-def _write_standard_outputs(output: FactorScoreBacktestOutput, out_dir: Path) -> None:
+def _write_standard_outputs(
+    output: FactorScoreBacktestOutput,
+    out_dir: Path,
+    *,
+    selected_outputs: set[str],
+) -> None:
     frames = {
-        "summary.parquet": output.summary,
-        "summary_by_year.parquet": output.summary_by_year,
-        "group_nav.parquet": output.group_nav,
-        "long_nav.parquet": output.long_nav,
-        "long_short_returns.parquet": output.long_short_returns,
-        "start_offset_long_nav.parquet": output.start_offset_long_nav,
-        "ic_series.parquet": output.ic_series,
-        "cumulative_ic.parquet": output.cumulative_ic,
-        "coverage.parquet": output.coverage,
-        "drawdown.parquet": output.drawdown,
-        "barra_correlation.parquet": output.barra_correlation,
-        "autocorrelation.parquet": output.autocorrelation,
-        "group_summary.parquet": output.group_summary,
-        "long_method_summary.parquet": output.long_method_summary,
-        "period_labels.parquet": output.period_labels,
+        "processed_score": output.processed_score,
+        "summary": output.summary,
+        "summary_by_year": output.summary_by_year,
+        "group_nav": output.group_nav,
+        "long_nav": output.long_nav,
+        "long_short_returns": output.long_short_returns,
+        "start_offset_long_nav": output.start_offset_long_nav,
+        "ic_series": output.ic_series,
+        "cumulative_ic": output.cumulative_ic,
+        "coverage": output.coverage,
+        "drawdown": output.drawdown,
+        "barra_correlation": output.barra_correlation,
+        "barra_regression": output.barra_regression,
+        "autocorrelation": output.autocorrelation,
+        "group_summary": output.group_summary,
+        "long_method_summary": output.long_method_summary,
+        "period_labels": output.period_labels,
     }
-    if output.params.write_processed_score:
-        frames = {"processed_score.parquet": output.processed_score, **frames}
-    for name, frame in frames.items():
+    for item, frame in frames.items():
+        if item not in selected_outputs:
+            continue
+        name = SCORE_BACKTEST_OUTPUT_FILES[item]
         path = out_dir / name
         frame.to_parquet(path)
         output.paths[name] = str(path)
@@ -2544,6 +2860,7 @@ __all__ = [
     "DEFAULT_RQ_SIZE_FIELD",
     "DEFAULT_LONG_METHODS",
     "DEFAULT_LABEL_WINDOWS",
+    "SCORE_BACKTEST_OUTPUT_ITEMS",
     "INDUSTRY_SCHEME_FIELD_ALIASES",
     "FactorBacktestResult",
     "FactorScoreBacktestOutput",
@@ -2551,6 +2868,9 @@ __all__ = [
     "StaggeredBacktestResult",
     "analyze_factor_scores",
     "run_score_backtest",
+    "normalize_score_backtest_output_items",
+    "score_backtest_outputs_require_price",
+    "score_backtest_standard_output_files",
     "compute_forward_returns",
     "compute_single_period_return",
     "compute_cross_factor_pairwise_correlations",

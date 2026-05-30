@@ -23,6 +23,8 @@ skip-allowed: false
 > **强约束**: 改 quant_core 后**必须**走 align (跑 standard 包 + cache 复算回归), 跳过 align 直接 archive 是禁忌.
 >
 > **不重叠的边界**: ops 公式 markdown 按 P8 作为公式文档评审, 本 skill 只管 Python 代码 + Public Interfaces 接口.
+>
+> **设计底线**: quant_core 更新必须从泛化视角给方案, 默认走静默更新并保持向前兼容。新增能力应以可选参数、能力 registry、兼容层或默认旧行为承载, 不为单一业务场景硬编码专门分支; 旧调用方不改配置、不重算无关产物时, 行为应保持稳定。
 
 ---
 
@@ -70,12 +72,15 @@ Step 1: 解析意图
 Step 2: 契约影响自检 (★ 关键)
         - 跑 check_contract.py: diff quant_core/__init__.py 与 quant_core/README.md "Public Interfaces" 章节
         - 跑 grep, 反查改动符号在 factor/standard / strategy/standard / agent/skills 中的引用
+        - 方案必须先回答: 是否能泛化为模块能力 / 参数 / registry / adapter, 是否默认静默且兼容旧行为
         - 影响范围 → AskUser:
           [1] 不破坏向后兼容 (新增功能 / 修 bug) → minor / patch bump
           [2] 破坏向后兼容 (改签名 / 删字段) → major bump + 写兼容层 / deprecation
 
 Step 3: 改代码
         - 编辑目标文件
+        - 新增功能默认不改变旧调用方行为: 新参数必须有兼容默认值, 新产物/新校验不能强制旧流程重算无关结果
+        - 单点需求要抽象成泛化接口: 例如 output 控制应覆盖所有产物, 不只为某个具体产物开硬编码开关
         - 必须同步 quant_core/<sub>/__init__.py 公开 API 暴露
         - 任何新增 public 符号必须在 quant_core/README.md "Public Interfaces" 章节列出
 
@@ -129,11 +134,23 @@ status: "alpha"
 
 ---
 
-## §5 ASK 触发点
+## §5 设计兼容条款
+
+| 条款 | 要求 |
+|------|------|
+| 泛化视角 | 先抽象平台级能力, 再落具体实现；不得为了单个因子、单个数据源、单个产物写专门逻辑。 |
+| 静默更新 | 默认参数、默认输出、默认调度必须保持旧行为；新增能力只有显式配置时生效, 且不引入无关重算或额外噪音。 |
+| 向前兼容 | 旧 API、旧产物路径、旧配置继续可用；必要语义变化必须提供兼容层、deprecation 说明和版本 bump 提议。 |
+| 局部刷新 | 增量/重算优化应按能力组或产物 registry 控制, 避免以单一业务名词污染 core。 |
+
+---
+
+## §6 ASK 触发点
 
 | 条件 | 行为 |
 |------|------|
 | 用户意图模糊 (没指明改哪个子模块) | AskUser: 列 9 个子模块候选 |
+| 需求看起来只服务单一业务场景 | AskUser: 是否抽象成通用能力；默认不接受硬编码方案 |
 | 契约影响范围 > 5 处引用 | AskUser: 是否走破坏性改动 + 写兼容层 |
 | Public Interfaces 改动但用户未声明 | AskUser: 是否要 major bump |
 | 修改 ops markdown 文件 | 拒绝, 作为 P8 公式文档评审另行处理 |
@@ -142,11 +159,13 @@ status: "alpha"
 
 ---
 
-## §6 禁忌
+## §7 禁忌
 
 - ❌ **改完不跑 align** (必经 align hard gate)
 - ❌ **直接改 quant_core/version/current.yaml** (archive 才能改)
 - ❌ **删 Public Interfaces 不写 deprecation** (强制 major + 兼容层)
+- ❌ **为单一产物/单一因子硬编码 core 分支** (必须抽象成泛化能力)
+- ❌ **新增默认行为导致旧流程多算、多写、报错或重算无关产物** (静默更新优先)
 - ❌ **不更新 quant_core/<sub>/__init__.py 公开 API**
 - ❌ **不加单测就改 quant_core 代码**
 - ❌ **修业务模块代码冒充 quant_core 改动**
@@ -154,7 +173,7 @@ status: "alpha"
 
 ---
 
-## §7 配套脚本
+## §8 配套脚本
 
 | 脚本 | 入口 | 职责 |
 |------|------|------|
@@ -163,7 +182,7 @@ status: "alpha"
 
 ---
 
-## §8 上下游
+## §9 上下游
 
 - **上游**: 用户意图 (改 quant_core) / `/auto-factor-replicate:backtest` 业务嗅探 SUSPECT 或 `/auto-strategy-replicate:align` 反馈 quant_core bug / `/auto-data:dq` 暴露 align 算法缺陷
 - **下游**: `/auto-quant-core:align` (必经) — 验证不破坏现有 standard 包 + cache

@@ -58,6 +58,7 @@ def _add_backtest_args(parser, *, include_skip: bool = True) -> None:
     parser.add_argument("--long-methods", help="多头定义集合, 默认 group_top,top50,top100")
     parser.add_argument("--label-windows", help="每期标签窗口集合, 默认 1w,1m,1q,half_year,1y,ytd,3y")
     parser.add_argument("--barra-fields", help="Barra/CNE5 风格暴露 matrix 名集合, 逗号或 | 分隔")
+    parser.add_argument("--backtest-outputs", help="标准回测产物集合, 逗号或 | 分隔; 默认 all, 可选 summary、barra_regression、style、diagnostics、charts 等")
     parser.add_argument("--benchmark", default="偏股混合基金指数")
     parser.add_argument("--benchmark-field")
     parser.add_argument("--backtest-standardize", choices=["none", "rank_pct", "zscore", "minmax"], default="rank_pct")
@@ -120,6 +121,7 @@ def _make_backtest_spec(args):
         long_methods=_csv_tuple(getattr(args, "long_methods", None), cast=str),
         label_windows=_csv_tuple(getattr(args, "label_windows", None), cast=str),
         barra_fields=_csv_tuple(getattr(args, "barra_fields", None), cast=str),
+        output_items=_csv_tuple(getattr(args, "backtest_outputs", None), cast=str),
         benchmark=getattr(args, "benchmark", "偏股混合基金指数"),
         benchmark_field=getattr(args, "benchmark_field", None),
         winsorize_sigma=getattr(args, "backtest_winsorize_sigma", None),

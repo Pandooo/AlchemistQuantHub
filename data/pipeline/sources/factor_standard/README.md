@@ -112,6 +112,7 @@ analysis_v2/
 │   ├── raw/
 │   │   ├── processed_score.parquet       # mode 级共享
 │   │   ├── barra_correlation.parquet     # mode 级共享
+│   │   ├── barra_regression.parquet      # mode 级共享
 │   │   └── rebalance_10d/
 │   └── neutralized/
 │       └── rebalance_10d/
@@ -134,11 +135,13 @@ analysis_v2/
 - 调仓频率: `5D / 10D / 20D`，可用 `--backtest-periods` 扩展
 - 调仓起点: 默认固定首个可用起点，保证全因子批量治理可复现且成本可控；如需交错起点平均，显式加 `--fuzzy-rebalance-start`
 - 每期标签窗口: `1w / 1m / 1q / half_year / 1y / ytd / 3y`
-- Barra/CNE5 相关性: 默认不读 raw；CNE5 暴露先 matrix 化后用 `--barra-fields` 传入 matrix 名
+- Barra/CNE5 解释: 默认不读 raw；CNE5 暴露先 matrix 化后用 `--barra-fields` 传入 matrix 名，同时输出截面相关性与多元标准化回归 beta/R2
 
 默认 backtest 参数只作用于评价层，不改变 `score.parquet`：先剔除不可交易 / ST / 停牌 /
 上市未满 60 天样本，再做 3σ 去极值和 `rank_pct` 标准化；`raw` 分支不做中性化，
-`neutralized` 分支额外做行业 PIT + 市值中性化。需要临时改口径时通过 CLI 参数显式声明:
+`neutralized` 分支额外做行业 PIT + 市值中性化。`--backtest-outputs` 可控制派生产物集合，
+默认 `all`；例如只补风格暴露可传 `--backtest-outputs barra_regression` 或 `style`，不会重算
+NAV/IC/图表。需要临时改口径时通过 CLI 参数显式声明:
 
 ```bash
 python -m data.pipeline.sources.factor_standard.cli backtest MY_FACTOR \
@@ -148,14 +151,22 @@ python -m data.pipeline.sources.factor_standard.cli backtest MY_FACTOR \
   --backtest-standardize rank_pct \
   --backtest-winsorize-sigma 3 \
   --industry-scheme sw --size-field ricequant_cn_eq_stock_valuation_1d_a_share_market_val \
+  --backtest-outputs all \
   --barra-fields CNE5_BETA_MATRIX,CNE5_SIZE_MATRIX
 ```
 
-全因子批量刷新使用并行入口；默认会跳过已完整存在的单元，传 `--force` 会只覆盖
-`analysis_v2` 回测派生产物，不重算 score:
+全因子批量刷新使用并行入口；默认会跳过已完整存在且参数匹配的单元，传 `--force` 会覆盖
+本次 `--backtest-outputs` 指定的 `analysis_v2` 回测派生产物，不重算 score:
 
 ```bash
 python -m data.pipeline.sources.factor_standard.cli backtest-all -j 4 --force --no-png
+```
+
+只重算风格暴露示例:
+
+```bash
+python -m data.pipeline.sources.factor_standard.cli backtest-all -j 4 \
+  --backtest-outputs style --barra-fields CNE5_BTOP,CNE5_GROWTH,CNE5_SIZE
 ```
 
 全因子两两截面相关性由同一 CLI 管理:

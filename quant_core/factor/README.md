@@ -293,7 +293,8 @@ FactorRunner().run(MyModelFactor, start="2020-01-01", end="2020-12-31", artifact
 - `winsorize_sigma` / `standardize`: 评价层截面预处理, 必须由 SPEC 显式声明；若 `BaseFactor.post_processing` 已经定义最终因子值, 评价层可传 `winsorize_sigma=None` / `standardize="none"` 作为显式 no-op。
 - `neutralize_industry` / `neutralize_size`: 评价层中性化。行业字段走 `industry_field` 的 PIT 状态面板; 市值字段走 `size_field` 并对 `log(size)` 做截面 OLS 残差化。若 factor post_process 已经做中性化, 回测层再次启用必须说明处理域不同, 否则属于重复处理风险。
 - `industry_scheme`: 行业中性化体系别名, 支持 `sw` / `sws` / `申万`, `citic` / `zx` / `中信`, `csrc` / `证监会`, `gics`；`industry_field` 显式 matrix 名优先。
-- `barra_fields`: Barra/CNE5 风格暴露 matrix 名集合；提供后按 `group_top` / `top50` / `top100` 等多头成员截面计算风格相关性，并汇总进 `period_labels.parquet`。
+- `barra_fields`: Barra/CNE5 风格暴露 matrix 名集合；提供后按 `group_top` / `top50` / `top100` 等多头成员截面计算风格相关性与多元标准化回归 beta，并汇总进 `period_labels.parquet`。
+- `output_items`: 标准回测产物选择，默认 `all` 保持旧行为；可显式传 `summary`、`barra_regression`、`style`、`diagnostics`、`charts` 等名称/别名，只计算和落盘所需产物。只选 `style` / `barra_regression` 时不加载价格、不重算 NAV/IC。
 - `close_field` / `adj_factor_field`: API 层保留米筐默认字段, 但 skill 层必须按 SPEC.7 显式声明；原文明确不复权时传 `adj_factor_field=None`, 不允许靠默认值决定收益口径。
 - `st_field` / `suspended_field` / `listed_date_field`: ST、停牌、IPO mask 默认指向米筐 matrix；缺失 matrix 的生成必须在 factor backtest skill / data skill 层走 `auto-data:ricequant` + `matrix-build`, 不在 `quant_core` 内直接拉 raw 或写 matrix。
 
@@ -306,7 +307,7 @@ FactorRunner().run(MyModelFactor, start="2020-01-01", end="2020-12-31", artifact
 - `group_nav.parquet` / `group_summary.parquet`: 合并分组净值与分组统计
 - `long_nav.parquet` / `long_short_returns.parquet` / `start_offset_long_nav.parquet`: 多头、基准、相对、多空与不同起点净值；多头方法包含 `group_top` / `top50` / `top100`，老字段 `long_nav` 继续指向 `group_top`
 - `ic_series.parquet` / `cumulative_ic.parquet`: IC 序列与累计 IC
-- `coverage.parquet` / `drawdown.parquet` / `barra_correlation.parquet` / `autocorrelation.parquet`: 覆盖率、回撤与相关性诊断
+- `coverage.parquet` / `drawdown.parquet` / `barra_correlation.parquet` / `barra_regression.parquet` / `autocorrelation.parquet`: 覆盖率、回撤、Barra 相关性、多元回归 beta/R2 与自相关诊断
 - `long_method_summary.parquet` / `period_labels.parquet`: 各多头方法的全期统计，以及每期 × 多头方法 × 1w/1m/1q/half_year/1y/YTD/3y 标签
 - `charts/*.png`: 标准图表, 由 `run_score_backtest(..., write_charts=True)` 默认生成。当前保留净值 (`long_nav` / `short_nav` / `long_short_nav`)、分组净值 (`groups_nav`)、IC、年度、漏斗、分布和自相关时序图；覆盖率单图与历史别名图不再重复输出。
 - `leakage_audit.json`: 时序/前视泄露审计结果；`FAIL` 必须视作 HARD suspect

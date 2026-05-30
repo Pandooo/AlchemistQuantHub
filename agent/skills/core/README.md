@@ -33,6 +33,12 @@ improve (forward) ──→ align (align hard gate) ──→ archive (backward)
                               └─ FAIL → 回 improve 修
 ```
 
+## 设计底线
+
+- **泛化视角**: core 改动必须先抽象成横向平台能力, 不为单一因子、单一数据源或单一产物硬编码。
+- **静默更新**: 新能力默认不改变旧调用方行为, 不让旧流程多算、多写、报错或重算无关产物。
+- **向前兼容**: 旧 API、旧配置、旧产物路径继续可用；必要语义变化必须提供兼容层、deprecation 和版本 bump 提议。
+
 ## 与其他 domain 的边界
 
 - **不重叠 `factor/ops`** — ops 公式 markdown 按 P8 作为公式文档评审, 不走本插件

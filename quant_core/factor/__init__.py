@@ -48,6 +48,7 @@ from quant_core.factor.backtest import (
     FactorScoreBacktestOutput,
     FactorScoreBacktestParams,
     INDUSTRY_SCHEME_FIELD_ALIASES,
+    SCORE_BACKTEST_OUTPUT_ITEMS,
     StaggeredBacktestResult,
     analyze_factor_scores,
     build_staggered_backtest,
@@ -57,7 +58,10 @@ from quant_core.factor.backtest import (
     coverage_frame,
     coverage_series_from_scores,
     rank_ic_series,
+    normalize_score_backtest_output_items,
     run_score_backtest,
+    score_backtest_outputs_require_price,
+    score_backtest_standard_output_files,
 )
 from quant_core.factor.charts import render_score_backtest_charts
 from quant_core.factor.runner import (
@@ -126,9 +130,13 @@ __all__ = [
     "DEFAULT_RQ_SIZE_FIELD",
     "DEFAULT_LONG_METHODS",
     "DEFAULT_LABEL_WINDOWS",
+    "SCORE_BACKTEST_OUTPUT_ITEMS",
     "INDUSTRY_SCHEME_FIELD_ALIASES",
     "analyze_factor_scores",
     "run_score_backtest",
+    "normalize_score_backtest_output_items",
+    "score_backtest_outputs_require_price",
+    "score_backtest_standard_output_files",
     "render_score_backtest_charts",
     "coverage_series_from_scores",
     "compute_forward_returns",
