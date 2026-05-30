@@ -18,6 +18,7 @@ from __future__ import annotations
 import warnings
 from pathlib import Path
 from typing import Any, Iterable
+import re
 
 import pandas as pd
 
@@ -158,10 +159,87 @@ class MatrixAdapter:
         matrix_root: str | Path = ".data/matrix",
         *,
         code_style: CodeStyle | None = None,
+        auto_update: bool = True,
     ) -> None:
         self.matrix_root = Path(matrix_root)
         self.updater = MatrixUpdater(self.matrix_root)
         self.code_style: CodeStyle = resolve_code_style(code_style)
+        self.auto_update = bool(auto_update)
+
+    def _project_root(self) -> Path:
+        root = self.matrix_root.resolve()
+        if root.name == "matrix" and root.parent.name == ".data":
+            return root.parent.parent
+        return Path.cwd()
+
+    def _raw_paths_from_md(self, matrix_path: Path) -> list[Path]:
+        md_path = matrix_path.with_suffix(".md")
+        if not md_path.exists():
+            return []
+        try:
+            text = md_path.read_text(encoding="utf-8")
+        except OSError:
+            return []
+        root = self._project_root()
+        paths: list[Path] = []
+        for line in text.splitlines():
+            if not line.strip().startswith("- 来源 raw:"):
+                continue
+            payload = line.split(":", 1)[1].strip()
+            wiki = re.search(r"\[\[raw/([^|\]]+)", payload)
+            if wiki:
+                raw_rel = wiki.group(1).removesuffix("/README").strip("/")
+                paths.append(root / ".data/raw" / raw_rel)
+                continue
+            plain = re.search(r"(\.data/raw/[^\s,;，；]+)", payload)
+            if plain:
+                paths.append(root / plain.group(1).strip().strip("/"))
+        return list(dict.fromkeys(paths))
+
+    def _try_auto_update(self, name: str) -> bool:
+        try:
+            from quant_core.data.universe_membership import build_membership_matrix_by_name
+
+            paths = build_membership_matrix_by_name(
+                name,
+                project_root=self._project_root(),
+                matrix_root=self.matrix_root,
+                force=True,
+            )
+            return bool(paths)
+        except Exception as exc:  # noqa: BLE001
+            warnings.warn(
+                f"[matrix_query] {name} 自动更新失败: {type(exc).__name__}: {exc}",
+                stacklevel=3,
+            )
+            return False
+
+    def _ensure_matrix_ready(
+        self,
+        name: str,
+        *,
+        raw_paths: Iterable[str | Path] | None = None,
+        warn_stale: bool = True,
+    ) -> Path:
+        path = self.matrix_root / f"{name}.parquet"
+        if not path.exists() and self.auto_update:
+            self._try_auto_update(name)
+        if not path.exists():
+            raise FileNotFoundError(f"matrix {path} 不存在; 调用 raw_to_matrix() 先转换")
+
+        lineage_paths = list(raw_paths or ()) or self._raw_paths_from_md(path)
+        if lineage_paths and warn_stale:
+            report = check(name, self.matrix_root, lineage_paths)
+            if not report.is_consistent:
+                updated = self.auto_update and self._try_auto_update(name)
+                if updated:
+                    report = check(name, self.matrix_root, lineage_paths)
+                if not report.is_consistent:
+                    warnings.warn(
+                        f"[matrix_query] {name} 时间一致性警告: {report.issues}; 调用 update_matrix() 修复",
+                        stacklevel=3,
+                    )
+        return path
 
     def get_matrix(
         self,
@@ -212,16 +290,7 @@ class MatrixAdapter:
         Industry dummy 行为: backward as-of — t 时刻 industry 取 ≤ t 的最近一次有效状态,
         不引入 t+1 调整; event_state_snapshot 的显式 NaN 不会被列级填充覆盖.
         """
-        path = self.matrix_root / f"{name}.parquet"
-        if not path.exists():
-            raise FileNotFoundError(f"matrix {path} 不存在; 调用 raw_to_matrix() 先转换")
-        if raw_paths is not None and warn_stale:
-            report = check(name, self.matrix_root, raw_paths)
-            if not report.is_consistent:
-                warnings.warn(
-                    f"[matrix_query] {name} 时间一致性警告: {report.issues}; 调用 update_matrix() 修复",
-                    stacklevel=2,
-                )
+        path = self._ensure_matrix_ready(name, raw_paths=raw_paths, warn_stale=warn_stale)
         df = pd.read_parquet(path)
         event_state_snapshot = _is_event_state_snapshot(path)
 
@@ -309,9 +378,7 @@ class MatrixAdapter:
         返回 date × symbol DataFrame, index=DatetimeIndex.
         双 index matrix 直接 drop ann_date (行情数据 ann==biz 无 PIT 问题).
         """
-        path = self.matrix_root / f"{name}.parquet"
-        if not path.exists():
-            raise FileNotFoundError(f"matrix {path} 不存在")
+        path = self._ensure_matrix_ready(name)
         df = pd.read_parquet(path)
         if isinstance(df.index, pd.MultiIndex) and df.index.nlevels == 2:
             df = df.droplevel("ann_date")
@@ -353,9 +420,7 @@ class MatrixAdapter:
 
         返回 date × symbol DataFrame, index=DatetimeIndex.
         """
-        path = self.matrix_root / f"{name}.parquet"
-        if not path.exists():
-            raise FileNotFoundError(f"matrix {path} 不存在")
+        path = self._ensure_matrix_ready(name)
         df = pd.read_parquet(path)
         cal = pd.DatetimeIndex(pd.to_datetime(calendar), name="date")
         event_state_snapshot = _is_event_state_snapshot(path)
@@ -395,9 +460,7 @@ class MatrixAdapter:
 
         返回 symbol → value 的 Series.
         """
-        path = self.matrix_root / f"{name}.parquet"
-        if not path.exists():
-            raise FileNotFoundError(f"matrix {path} 不存在")
+        path = self._ensure_matrix_ready(name)
         df = pd.read_parquet(path)
         T_ts = pd.Timestamp(T)
         event_state_snapshot = _is_event_state_snapshot(path)

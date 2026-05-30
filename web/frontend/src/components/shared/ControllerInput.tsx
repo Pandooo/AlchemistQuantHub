@@ -1,6 +1,5 @@
-import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { Select, DatePicker, Input, TreeSelect, Spin } from "antd";
-import type { DefaultOptionType } from "antd/es/select";
 import dayjs from "dayjs";
 import { apiSSE } from "../../api/client";
 
@@ -14,17 +13,6 @@ export interface Controller {
 
 type Option = { label: string; value: string };
 type TreeDataNode = { title: string; value: string; key?: string; selectable?: boolean; isLeaf?: boolean; children?: TreeDataNode[] };
-
-export function detectDependencies(optionsCode: string, allCtrlIds: string[]): string[] {
-  const pattern = /filters\[['"]([^'"]+)['"]\]|filters\.get\(\s*['"]([^'"]+)['"]/g;
-  const deps = new Set<string>();
-  let match;
-  while ((match = pattern.exec(optionsCode)) !== null) {
-    const dep = match[1] || match[2];
-    if (allCtrlIds.includes(dep)) deps.add(dep);
-  }
-  return Array.from(deps);
-}
 
 function executeControllerSSE(code: string, filters: Record<string, unknown>, extra: Record<string, unknown> = {}): { promise: Promise<Record<string, unknown> | null>; abort: () => void } {
   let result: Record<string, unknown> | null = null;
@@ -58,7 +46,6 @@ export function ControllerInput({ ctrl, value, onChange, filters = {}, deps = []
   const [options, setOptions] = useState<Option[]>([]);
   const [treeData, setTreeData] = useState<TreeDataNode[]>([]);
   const [loading, setLoading] = useState(false);
-  const [isLazy, setIsLazy] = useState(false);
   const [isTreeCheckable, setIsTreeCheckable] = useState(false);
 
   const isSelect = ctrl.form_type === "select" || ctrl.form_type === "multiSelect" || ctrl.form_type === "treeSelect";
@@ -73,13 +60,12 @@ export function ControllerInput({ ctrl, value, onChange, filters = {}, deps = []
     if (!needsExecution) { onReady?.(); return; }
     if (deps.length > 0 && !depsReady) return;
 
-    setLoading(true);
+    queueMicrotask(() => setLoading(true));
     const { promise, abort } = executeControllerSSE(ctrl.options_code, filters);
     promise.then((r) => {
       if (!r) { setLoading(false); return; }
       if (ctrl.form_type === "treeSelect") {
         setTreeData((r.treeData ?? []) as TreeDataNode[]);
-        setIsLazy(!!r.lazy);
         setIsTreeCheckable(!!r.treeCheckable);
       } else {
         setOptions((r.options ?? []) as Option[]);
@@ -161,12 +147,4 @@ export function ControllerInput({ ctrl, value, onChange, filters = {}, deps = []
       )}
     </div>
   );
-}
-
-function insertChildren(nodes: TreeDataNode[], parentValue: string, children: TreeDataNode[]): TreeDataNode[] {
-  return nodes.map((node) => {
-    if (node.value === parentValue) return { ...node, children, isLeaf: children.length === 0 };
-    if (node.children) return { ...node, children: insertChildren(node.children, parentValue, children) };
-    return node;
-  });
 }

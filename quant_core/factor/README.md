@@ -126,8 +126,8 @@ factor.py 自行生成整段因子面板。
 PIT membership 面板。执行器允许 runner 先用区间内成员并集加载 matrix，但每个
 bar T 调 `calc()` 前会按 T 日 membership **物理裁剪 columns**，未来才上市或未来才
 进入指数池的 symbol 不会出现在历史窗口形状里。标准指数池优先走
-`gild_cn_eq_stock_universe_1d_{pool}_member` 单池 membership matrix，缺失时才回退
-gild 指数成分区间 view；`Universe.all_market()` 优先走
+`ricequant_cn_eq_stock_universe_1d_index_<code>_<exchange>_member` 单池 membership
+matrix，缺失时才回退本地 `rq_cn_indx_component` 快照 view；`Universe.all_market()` 优先走
 `ricequant_cn_eq_stock_universe_1d_all_market_member`，缺失时用
 `ricequant_cn_cs_basicinfo_listed_date` 构造全 A 历史上市 mask。
 
@@ -231,9 +231,12 @@ RiceQuant 交易日历 matrix, 不再从依赖矩阵交集推断交易日:
 
 ```
 .data/cache/
-├── factor/<style>/<factor_name>/       ← standard 用户视角 cache (子目录式, 多 indicator)
-│   ├── score.parquet
-│   └── meta.md
+├── factor/
+│   ├── <style>/<factor_name>/          ← standard 用户视角 cache (子目录式, 多 indicator)
+│   │   ├── score.parquet
+│   │   ├── analysis_v2/<pool>/<raw|neutralized>/rebalance_<N>d/
+│   │   └── meta.md
+│   └── _cross_factor_correlation/      ← 全因子两两截面相关性
 └── <user>_factor_<name>/               ← research/ad-hoc legacy cache
 ```
 
@@ -289,6 +292,7 @@ FactorRunner().run(MyModelFactor, start="2020-01-01", end="2020-12-31", artifact
 - `winsorize_sigma` / `standardize`: 评价层截面预处理, 必须由 SPEC 显式声明；若 `BaseFactor.post_processing` 已经定义最终因子值, 评价层可传 `winsorize_sigma=None` / `standardize="none"` 作为显式 no-op。
 - `neutralize_industry` / `neutralize_size`: 评价层中性化。行业字段走 `industry_field` 的 PIT 状态面板; 市值字段走 `size_field` 并对 `log(size)` 做截面 OLS 残差化。若 factor post_process 已经做中性化, 回测层再次启用必须说明处理域不同, 否则属于重复处理风险。
 - `industry_scheme`: 行业中性化体系别名, 支持 `sw` / `sws` / `申万`, `citic` / `zx` / `中信`, `csrc` / `证监会`, `gics`；`industry_field` 显式 matrix 名优先。
+- `barra_fields`: Barra/CNE5 风格暴露 matrix 名集合；提供后按 `group_top` / `top50` / `top100` 等多头成员截面计算风格相关性，并汇总进 `period_labels.parquet`。
 - `close_field` / `adj_factor_field`: API 层保留米筐默认字段, 但 skill 层必须按 SPEC.7 显式声明；原文明确不复权时传 `adj_factor_field=None`, 不允许靠默认值决定收益口径。
 - `st_field` / `suspended_field` / `listed_date_field`: ST、停牌、IPO mask 默认指向米筐 matrix；缺失 matrix 的生成必须在 factor backtest skill / data skill 层走 `auto-data:ricequant` + `matrix-build`, 不在 `quant_core` 内直接拉 raw 或写 matrix。
 
@@ -299,9 +303,10 @@ FactorRunner().run(MyModelFactor, start="2020-01-01", end="2020-12-31", artifact
 - `summary.parquet` / `summary_by_year.parquet`: 总体与年度标准 summary
 - `processed_score.parquet`: 回测评价层清洗、去极值、中性化和标准化后的分组/IC 输入；原始公式值仍由上游 `score.parquet` 保存。
 - `group_nav.parquet` / `group_summary.parquet`: 合并分组净值与分组统计
-- `long_nav.parquet` / `long_short_returns.parquet` / `start_offset_long_nav.parquet`: 多头、基准、相对、多空与不同起点净值
+- `long_nav.parquet` / `long_short_returns.parquet` / `start_offset_long_nav.parquet`: 多头、基准、相对、多空与不同起点净值；多头方法包含 `group_top` / `top50` / `top100`，老字段 `long_nav` 继续指向 `group_top`
 - `ic_series.parquet` / `cumulative_ic.parquet`: IC 序列与累计 IC
 - `coverage.parquet` / `drawdown.parquet` / `barra_correlation.parquet` / `autocorrelation.parquet`: 覆盖率、回撤与相关性诊断
+- `long_method_summary.parquet` / `period_labels.parquet`: 各多头方法的全期统计，以及每期 × 多头方法 × 1w/1m/1q/half_year/1y/YTD/3y 标签
 - `charts/*.png`: 标准图表, 由 `run_score_backtest(..., write_charts=True)` 默认生成。当前保留净值 (`long_nav` / `short_nav` / `long_short_nav`)、分组净值 (`groups_nav`)、IC、年度、漏斗、分布和自相关时序图；覆盖率单图与历史别名图不再重复输出。
 - `leakage_audit.json`: 时序/前视泄露审计结果；`FAIL` 必须视作 HARD suspect
 - `runtime_inputs.json`: SPEC.7.4 runtime / checkpoint / artifact 输入落地, inference-only 模型因子必须有 artifact_inputs
@@ -476,7 +481,7 @@ classes = load_factor_classes(path)
 - ✅ 逐日回放 + Universe 接 matrix + 注册器 + 官方 factor cache + meta.md 4 节
 - ✅ QUALITY_SCORE 复合因子入 standard + dependency_graph 泛化原语 / skill 连接层拆分
 - ✅ 严格逐 bar 物理切片 (前视攻击面零) + validators AST 检测 `.shift(<负数>)`
-- ✅ 标准池成员 matrix 落地 (gild_cn_eq_stock_universe_1d_{csi_all,hs300,csi500,csi1000}_member + ricequant_cn_eq_stock_universe_1d_all_market_member) + Universe 按日切片激活
+- ✅ 标准池成员 matrix 落地 (RiceQuant index code 驱动的 `ricequant_cn_eq_stock_universe_1d_index_<code>_<exchange>_member` + all_market) + Universe 按日切片激活
 - ⬜ standard cache 第三层全量刷新 (factor_standard pipeline 跑 standard 因子, 真实 score/IC/groups/coverage)
 - ⬜ research → standard promote 自动化 (factor-standard skill)
 - ⬜ 并行逐 bar (multiprocessing/ThreadPool) — 性能优化, 语义不变 / 攻击面不变, 按需启用

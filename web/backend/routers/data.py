@@ -119,6 +119,56 @@ def _mtime_str(p: Path) -> str:
         return ""
 
 
+def _mtime_iso(p: Path) -> str:
+    try:
+        return datetime.fromtimestamp(p.stat().st_mtime).isoformat(timespec="seconds")
+    except OSError:
+        return ""
+
+
+def _iso_text(value) -> str:
+    if not value:
+        return ""
+    if isinstance(value, datetime):
+        return value.isoformat(timespec="seconds")
+    return str(value).replace(" ", "T")[:19]
+
+
+def _latest_mtime_iso(paths: list[Path]) -> str:
+    mtimes = []
+    for p in paths:
+        try:
+            mtimes.append(p.stat().st_mtime)
+        except OSError:
+            continue
+    if not mtimes:
+        return ""
+    return datetime.fromtimestamp(max(mtimes)).isoformat(timespec="seconds")
+
+
+def _watermark_from_time_range(time_range: str) -> str:
+    dates = re.findall(r"\d{4}-\d{1,2}-\d{1,2}", time_range or "")
+    if len(dates) >= 2:
+        return dates[-1]
+    if len(dates) == 1 and not re.search(r"\b(present|至今|now)\b", time_range or "", re.IGNORECASE):
+        return dates[0]
+    return ""
+
+
+def _min_iso_date(values: list[str]) -> str:
+    parsed: list[tuple[datetime, str]] = []
+    for value in values:
+        if not value:
+            continue
+        try:
+            parsed.append((datetime.fromisoformat(value[:10]), value[:10]))
+        except ValueError:
+            continue
+    if not parsed:
+        return ""
+    return min(parsed, key=lambda item: item[0])[1]
+
+
 def _dir_size_mb(p: Path) -> float:
     total = 0
     for f in p.rglob("*"):
@@ -949,17 +999,44 @@ async def factor_data_status():
         ]
 
         matrix_status: list[dict] = []
+        matrix_watermarks: list[str] = []
         for dep in matrix_deps:
             pq = MATRIX_DIR / f"{dep}.parquet"
             exists = pq.exists()
             mtime = _mtime_str(pq) if exists else ""
-            matrix_status.append({"name": dep, "exists": exists, "mtime": mtime})
+            md_info = _parse_matrix_md(MATRIX_DIR / f"{dep}.md") if exists else {}
+            watermark = _watermark_from_time_range(str(md_info.get("time_range", "")))
+            if watermark:
+                matrix_watermarks.append(watermark)
+            matrix_status.append({
+                "name": dep,
+                "exists": exists,
+                "mtime": mtime,
+                "update_time": md_info.get("update_time", "") or mtime,
+                "time_range": md_info.get("time_range", ""),
+                "watermark_date": watermark,
+                "frequency": md_info.get("frequency", ""),
+            })
 
         all_matrix_ok = all(ms["exists"] for ms in matrix_status) if matrix_status else False
 
         cache_status = "missing"
+        cache_first_date = ""
         cache_last_date = ""
         cache_gap = -1
+        cache_updated_at = ""
+        last_run_end = _iso_text(e.get("last_run_end"))
+        factor_updated_at = ""
+        standard_updated_at = ""
+        source_path = str(e.get("source_path") or "")
+        if source_path:
+            package_dir = (PROJECT_ROOT / source_path).resolve()
+            standard_updated_at = _latest_mtime_iso([
+                package_dir / "factor.py",
+                package_dir / "MANIFEST.json",
+                package_dir / "SPEC.md",
+                package_dir / "tags.yaml",
+            ]) or _mtime_iso(package_dir)
         name_lower = fc.lower()
         if factor_cache.exists():
             cache_path = factor_cache / style / name_lower
@@ -971,8 +1048,18 @@ async def factor_data_status():
                             cache_path = candidate
                             break
             if cache_path.exists():
-                meta = _parse_cache_meta(cache_path / "meta.md")
-                cache_last_date = meta.get("last_date", "")[:10]
+                cache_dirs = [cache_path]
+                child_dir = cache_path / fc.upper()
+                if child_dir.exists():
+                    cache_dirs.insert(0, child_dir)
+                meta_dir = next((p for p in cache_dirs if (p / "meta.md").exists()), cache_path)
+                meta = _parse_cache_meta(meta_dir / "meta.md")
+                score_paths = [p / "score.parquet" for p in cache_dirs if (p / "score.parquet").exists()]
+                if not score_paths:
+                    score_paths = list(cache_path.glob("*/score.parquet"))
+                cache_updated_at = _latest_mtime_iso(score_paths)
+                cache_first_date = meta.get("first_date", "")[:10]
+                cache_last_date = meta.get("last_date", "")[:10] or str(e.get("last_date") or "")[:10]
                 if cache_last_date:
                     from datetime import date as dt_date
                     try:
@@ -985,6 +1072,9 @@ async def factor_data_status():
                         cache_status = "missing"
                 else:
                     cache_status = "missing"
+        factor_updated_at = cache_updated_at or last_run_end or standard_updated_at
+        upstream_watermark = _min_iso_date(matrix_watermarks)
+        data_watermark = cache_last_date or upstream_watermark
 
         items.append({
             "factor_code": fc,
@@ -994,9 +1084,17 @@ async def factor_data_status():
             "all_matrix_ok": all_matrix_ok,
             "matrix_count": len(matrix_deps),
             "cache_status": cache_status,
+            "cache_first_date": cache_first_date,
             "cache_last_date": cache_last_date,
             "cache_gap_days": cache_gap,
             "stale_threshold": _factor_stale_days(matrix_deps),
+            "factor_updated_at": factor_updated_at,
+            "cache_updated_at": cache_updated_at,
+            "standard_updated_at": standard_updated_at,
+            "data_watermark_date": data_watermark,
+            "upstream_watermark_date": upstream_watermark,
+            "last_run_end": last_run_end,
+            "state_updated_at": _iso_text(e.get("updated_at")),
         })
 
     return {"items": items}

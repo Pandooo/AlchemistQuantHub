@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { Input, Tabs, Typography, Tag, Spin, Empty, Tooltip, Button } from 'antd';
-import { SearchOutlined, PlusOutlined, CheckCircleOutlined, WarningOutlined, CloseCircleOutlined } from '@ant-design/icons';
+import { Input, Tabs, Typography, Tag, Spin, Empty, Button } from 'antd';
+import { SearchOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { apiFetch } from '../../api/client';

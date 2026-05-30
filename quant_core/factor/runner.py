@@ -25,8 +25,11 @@ import pandas as pd
 
 from quant_core.data.adapter import MatrixAdapter
 from quant_core.data.adapter.event_state import sparse_observation_asof_to_calendar
-from quant_core.data.universe import Universe
-from quant_core.data.universe import INDEX_MEMBERSHIP_MATRIX_BY_POOL
+from quant_core.data.universe import (
+    Universe,
+    index_membership_matrix_name,
+    normalize_index_order_book_id,
+)
 from quant_core.factor.dependency_graph import (
     FactorDAGError,
 )
@@ -579,15 +582,20 @@ class FactorRunner(Runner):
         inferred_from: str,
     ) -> FactorUniverseContext | None:
         if isinstance(universe, Universe):
-            pool = universe.pool
+            pool = (
+                normalize_index_order_book_id(universe.index_code)
+                if universe.index_code
+                else universe.pool
+            )
         else:
             pool = str(universe).strip().lower()
             if pool in {"all", "all_data"}:
                 pool = "all_market"
-            elif pool in {"csi300"}:
-                pool = "hs300"
-            elif pool in {"csi_total", "zzqz", "csi985", "csi_985"}:
-                pool = "csi_all"
+            elif pool != "all_market":
+                try:
+                    pool = normalize_index_order_book_id(pool)
+                except Exception:  # noqa: BLE001
+                    pass
         matrix_name = universe_matrix_name(pool)
         if not matrix_name:
             return None
@@ -610,24 +618,16 @@ class FactorRunner(Runner):
         if isinstance(universe, Universe):
             return universe
         # 字符串路径
-        pool = str(universe).lower()
-        if pool in {"hs300", "csi300"}:
-            return Universe.hs300()
-        if pool in {"csi_all", "csi_total", "zzqz", "csi985", "csi_985"}:
-            return Universe.csi_all()
-        if pool in {"csi500"}:
-            return Universe.csi500()
-        if pool in {"csi1000"}:
-            return Universe.csi1000()
+        pool = str(universe).strip().lower()
         if pool in {"all", "all_market", "all_data"}:
             return Universe.all_market()
-        if pool.startswith(("index:", "gild_index:")):
-            _, code = pool.split(":", 1)
-            return Universe.index_members(code)
-        raise ValueError(
-            f"未知 universe 关键字: {universe!r}; 支持 csi_all / hs300 / csi500 / csi1000 / "
-            "all_market / index:<code> 或传 Universe 实例"
-        )
+        try:
+            return Universe.index_members(pool)
+        except Exception as exc:  # noqa: BLE001
+            raise ValueError(
+                f"未知 universe 关键字: {universe!r}; 请使用 RiceQuant 指数代码 "
+                "如 000300.XSHG / 000905.XSHG / 000852.XSHG，或 all_market / custom Universe。"
+            ) from exc
 
     def _resolve_ids(
         self,
@@ -902,19 +902,23 @@ def default_project_root() -> Path:
 
 
 def universe_matrix_name(pool: str | None) -> str | None:
-    """Map a known universe pool name to its membership matrix name."""
+    """Map a universe key to the RiceQuant membership matrix name.
+
+    ``pool`` 的推荐全局标记是米筐指数代码, 如 ``000300.XSHG``。
+    旧别名仍兼容, 但不再作为事实源。
+    """
 
     if not pool:
         return None
     normalized = str(pool).strip().lower()
     if normalized in {"", "custom"}:
         return None
-    if normalized == "all_market":
+    if normalized in {"all", "all_market", "all_data"}:
         return "ricequant_cn_eq_stock_universe_1d_all_market_member"
-    if normalized.startswith(("index:", "gild_index:")):
-        _, code = normalized.split(":", 1)
-        return f"gild_cn_eq_stock_universe_1d_index_{code.split('.')[0].zfill(6)}_member"
-    return INDEX_MEMBERSHIP_MATRIX_BY_POOL.get(normalized)
+    try:
+        return index_membership_matrix_name(normalized)
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def infer_standard_factor_universe(

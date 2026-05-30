@@ -123,7 +123,7 @@ const MatrixPanel: React.FC<{ data: MatrixNodeData }> = ({ data }) => {
               <Space size={4} wrap>
                 {detail.consumers.map((c) => (
                   <Tag key={c.factor_code} style={{ fontSize: 11, cursor: 'pointer' }}
-                       onClick={() => navigate(`/factor/workbench?code=${c.factor_code}`)}>
+                       onClick={() => navigate(`/factor/workbench?factor=${c.factor_code}`)}>
                     {c.factor_code} <ExportOutlined style={{ fontSize: 9 }} />
                   </Tag>
                 ))}
@@ -178,7 +178,7 @@ const CachePanel: React.FC<{ data: CacheNodeData }> = ({ data }) => {
 
       <div style={{ marginTop: 16 }}>
         <Button type="primary" size="small" icon={<ExportOutlined />}
-                onClick={() => navigate(`/factor/workbench?code=${c.factor_code}`)}>
+                onClick={() => navigate(`/factor/workbench?factor=${c.factor_code}`)}>
           打开因子工作台
         </Button>
       </div>

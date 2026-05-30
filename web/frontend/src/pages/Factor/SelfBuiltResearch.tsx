@@ -11,7 +11,7 @@ import {
   RocketOutlined,
 } from '@ant-design/icons';
 
-const { Text, Title, Paragraph } = Typography;
+const { Text } = Typography;
 const { TextArea } = Input;
 
 interface ResearchTemplate {

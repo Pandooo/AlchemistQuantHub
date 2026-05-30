@@ -32,7 +32,7 @@ const ChartViewPage: React.FC = () => {
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [result, setResult] = useState<Record<string, unknown> | null>(null);
   const [running, setRunning] = useState(false);
-  const [logs, setLogs] = useState<string[]>([]);
+  const [, setLogs] = useState<string[]>([]);
 
   // Initialize filters from URL params + controller defaults
   useEffect(() => {

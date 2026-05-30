@@ -28,20 +28,44 @@ def _setup_logging():
     )
 
 
+def _csv_tuple(value, *, cast=str):
+    if value is None:
+        return None
+    if isinstance(value, (list, tuple)):
+        raw = value
+    else:
+        raw = str(value).replace("|", ",").split(",")
+    out = []
+    for item in raw:
+        text = str(item).strip()
+        if text:
+            out.append(cast(text))
+    return tuple(out)
+
+
 def _add_backtest_args(parser, *, include_skip: bool = True) -> None:
     if include_skip:
         parser.add_argument("--skip-backtest", action="store_true", help="只落 score cache, 不刷新回测与图表")
     parser.add_argument("--backtest-period", type=int, default=10, help="score 回测调仓/收益评价周期")
+    parser.add_argument("--backtest-periods", help="扩容回测调仓周期集合, 逗号或 | 分隔; 默认 5,10,20")
     parser.add_argument("--backtest-groups", type=int, default=20, help="score 回测分组数")
     parser.add_argument("--entry-lag", type=int, default=1, help="建仓延迟, 单位为交易日")
     parser.add_argument("--direction", choices=["high", "low", "ascending", "descending"], default="high")
+    parser.add_argument("--analysis-name", default="analysis_v2", help="扩容回测 analysis 目录名")
+    parser.add_argument("--pools", help="回测股票池集合, 逗号或 | 分隔; 默认 all_market + 米筐指数代码 000985.XSHG/932000.INDX/000852.XSHG/000906.XSHG/000905.XSHG/000300.XSHG/000016.XSHG/000510.XSHG")
+    parser.add_argument("--preprocess-modes", help="评价口径集合, 默认 raw,neutralized")
+    parser.add_argument("--long-methods", help="多头定义集合, 默认 group_top,top50,top100")
+    parser.add_argument("--label-windows", help="每期标签窗口集合, 默认 1w,1m,1q,half_year,1y,ytd,3y")
+    parser.add_argument("--barra-fields", help="Barra/CNE5 风格暴露 matrix 名集合, 逗号或 | 分隔")
     parser.add_argument("--benchmark", default="偏股混合基金指数")
     parser.add_argument("--benchmark-field")
     parser.add_argument("--backtest-standardize", choices=["none", "rank_pct", "zscore", "minmax"], default="none")
     parser.add_argument("--backtest-winsorize-sigma", type=float)
     parser.add_argument("--neutralize-industry", action="store_true")
+    parser.add_argument("--neutralize-size", action="store_true")
     parser.add_argument("--industry-scheme")
     parser.add_argument("--industry-field")
+    parser.add_argument("--size-field")
     parser.add_argument("--min-listing-days", type=int)
     parser.add_argument("--exclude-st", action="store_true")
     parser.add_argument("--exclude-suspended", action="store_true")
@@ -82,16 +106,25 @@ def _make_backtest_spec(args):
         adj_factor_field = ""
     return FactorBacktestSpec(
         rebalance_period=int(period),
+        rebalance_periods=_csv_tuple(getattr(args, "backtest_periods", None), cast=int),
         n_groups=int(groups),
         entry_lag=int(getattr(args, "entry_lag", 1)),
         direction=getattr(args, "direction", "high"),
+        analysis_name=getattr(args, "analysis_name", "analysis_v2"),
+        pools=_csv_tuple(getattr(args, "pools", None), cast=str),
+        preprocess_modes=_csv_tuple(getattr(args, "preprocess_modes", None), cast=str),
+        long_methods=_csv_tuple(getattr(args, "long_methods", None), cast=str),
+        label_windows=_csv_tuple(getattr(args, "label_windows", None), cast=str),
+        barra_fields=_csv_tuple(getattr(args, "barra_fields", None), cast=str),
         benchmark=getattr(args, "benchmark", "偏股混合基金指数"),
         benchmark_field=getattr(args, "benchmark_field", None),
         winsorize_sigma=getattr(args, "backtest_winsorize_sigma", None),
         standardize=getattr(args, "backtest_standardize", "none"),
         neutralize_industry=bool(getattr(args, "neutralize_industry", False)),
+        neutralize_size=bool(getattr(args, "neutralize_size", False)),
         industry_scheme=getattr(args, "industry_scheme", None),
         industry_field=getattr(args, "industry_field", None),
+        size_field=getattr(args, "size_field", None),
         min_listing_days=getattr(args, "min_listing_days", None),
         exclude_st=bool(getattr(args, "exclude_st", False)),
         exclude_suspended=bool(getattr(args, "exclude_suspended", False)),
@@ -262,6 +295,18 @@ def main():
     p_backtest.add_argument("factor_code")
     _add_backtest_args(p_backtest, include_skip=False)
 
+    p_corr = sub.add_parser(
+        "cross-corr",
+        aliases=["correlation", "cross-correlation"],
+        help="全因子样本每期两两截面相关性统计",
+    )
+    p_corr.add_argument("factor_codes", nargs="*", help="可选: 只统计指定 factor_code")
+    p_corr.add_argument("--windows", help="滚动统计窗口, 默认 1w,1m,1q,half_year,1y,ytd,3y")
+    p_corr.add_argument("--min-symbols", type=int, default=20)
+    p_corr.add_argument("--start")
+    p_corr.add_argument("--end")
+    p_corr.add_argument("--force", action="store_true")
+
     args = parser.parse_args()
 
     from data.pipeline.sources.factor_standard.pipeline import FactorStandardPipeline
@@ -342,6 +387,16 @@ def main():
             groups=args.backtest_groups,
             render_charts=not args.no_png,
             backtest_spec=_make_backtest_spec(args),
+            force=args.force,
+        )
+        print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
+    elif args.cmd in {"cross-corr", "correlation", "cross-correlation"}:
+        result = pipeline.run_cross_factor_correlations(
+            factor_codes=list(args.factor_codes) or None,
+            windows=_csv_tuple(args.windows, cast=str),
+            min_symbols=args.min_symbols,
+            start=args.start,
+            end=args.end,
             force=args.force,
         )
         print(json.dumps(result, ensure_ascii=False, indent=2, default=str))

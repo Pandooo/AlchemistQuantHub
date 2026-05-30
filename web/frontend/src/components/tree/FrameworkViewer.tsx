@@ -1,12 +1,10 @@
 import React, { useState, useCallback, useEffect } from 'react';
-import { Tabs, Spin, Empty, Typography, Row, Col } from 'antd';
+import { Tabs, Spin, Empty, Row, Col } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch, apiSSE } from '../../api/client';
 import { ChartRenderer } from '../chart/ChartRenderer';
-import { ControllerInput, detectDependencies, type Controller } from '../shared/ControllerInput';
+import { ControllerInput, type Controller } from '../shared/ControllerInput';
 import type { RenderType } from '../chart/highstock-defaults';
-
-const { Text } = Typography;
 
 interface TreeNode {
   id: string;

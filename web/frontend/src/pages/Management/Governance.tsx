@@ -1,5 +1,5 @@
 import React from 'react';
-import { Typography, Card, Row, Col, Tag, Button } from 'antd';
+import { Typography, Card, Row, Col, Button } from 'antd';
 import { CheckCircleOutlined, WarningOutlined, SyncOutlined } from '@ant-design/icons';
 
 const { Title, Text } = Typography;

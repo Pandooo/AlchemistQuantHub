@@ -176,7 +176,7 @@ const FactorDataTopology: React.FC<Props> = ({
   })();
 
   return (
-    <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+    <div style={{ height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
       <div style={{
         padding: '8px 16px', borderBottom: '1px solid var(--line)',
         display: 'flex', alignItems: 'center', gap: 12, flexShrink: 0, fontSize: 12,
@@ -187,7 +187,7 @@ const FactorDataTopology: React.FC<Props> = ({
           {summary}
         </Text>
       </div>
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden' }}>
         {ready && rawData!.items.length === 0 ? (
           <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             <Empty description="无数据源" />

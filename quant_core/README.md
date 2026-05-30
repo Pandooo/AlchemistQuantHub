@@ -43,7 +43,8 @@ quant_core/
 │   ├── dq/                       ★ M1.5a: DataQuality 检查器
 │   ├── align/                    ★ M1.5a: 五方一致性审计
 │   ├── views/                    ★ M1.5a: OOTVView / OTTVView / OTIVView / PointInTimeView
-│   ├── universe.py               ★ Universe + members_for_date(s) (per-universe matrix 优先, gild interval view fallback)
+│   ├── universe.py               ★ Universe + members_for_date(s) (RiceQuant index code → per-universe matrix)
+│   ├── universe_membership.py    ★ RiceQuant index_components → universe membership matrix 共享转换
 │   ├── materialization.py        ★ 切 parquet (P3 cache 三规范), aqh_materialized_v2
 │   ├── source_adapters/          DataAdapter Protocol
 │   └── rqalpha_bridge/           ★ 数据 → rqalpha 引擎桥接 (单向依赖 data + rqalpha, 不被 strategy 反向 import)
@@ -128,6 +129,7 @@ from quant_core.factor import (
     execute_factor, FactorRunner, FactorResult,
     # score 后分析 / 标准评价 / 前视审计
     FactorScoreBacktestParams, FactorScoreBacktestOutput, run_score_backtest,
+    compute_cross_factor_pairwise_correlations,
     LeakageFinding, LeakageAuditReport, audit_factor_timing, audit_factor_artifacts,
     # 因子类发现 / 加载
     FactorClassRegistry, FactorEntry,
@@ -151,7 +153,10 @@ from quant_core.data.raw_layer import RawSpec, RawLoader, RawCatalog, ParquetPar
 from quant_core.data.dq import check as dq_check, DQReport
 from quant_core.data.align import audit as align_audit, AlignReport
 from quant_core.data.views import OOTVView, OTTVView, OTIVView, PointInTimeView
-from quant_core.data import Universe, UniverseMembershipNotAvailable
+from quant_core.data import (
+    Universe, UniverseMembershipNotAvailable,
+    normalize_index_order_book_id, index_membership_matrix_name,
+)
 
 # 策略 / 打分 / 优化 / 归因 / 运行时
 from quant_core.strategy import (
@@ -188,7 +193,7 @@ from quant_core.runtime import (
 | 模块 | 职责 | 不做 |
 |------|------|------|
 | factor | BaseFactor 定义 (单一范式, 1.0.0a8 移除 DAG) + execute_factor 求值 + FactorRunner 标准计算器 + FactorClassRegistry 因子类发现 + validators / templates / dependency_graph + score 后标准评价 + 前视审计 | 不做因子研究本身 (在 factor/research/) |
-| data/adapter | raw → matrix → 查询 | 不做数据接入脚本 (在 data/pipeline/) |
+| data/adapter | raw → matrix → 查询；MatrixAdapter 读取时按 matrix 血缘做 raw/matrix 水位检查，已知 deterministic matrix 可用时自动重建 | 不做数据接入脚本 (在 data/pipeline/) |
 | data/raw_layer | raw 元数据 + 加载抽象 | 不实际拉数据 (在 data/pipeline/) |
 | data/dq | 数据质量检查 | 不修复数据 (生成报告) |
 | data/align | 五方一致性审计 | 不强制阻塞流程 (生成警告) |

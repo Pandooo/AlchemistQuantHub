@@ -1,8 +1,9 @@
 """Build per-universe daily membership matrices.
 
-Each output is an OTV matrix (date × symbol, value=0/1). The builder keeps
-one universe per matrix so sparse index-member intervals never become a wide
-OOTV table with columns=(index, symbol).
+Each output is an OTV matrix (date × symbol, value=0/1).  Index universes are
+now keyed by RiceQuant ``order_book_id`` and sourced from
+``rq_cn_indx_component`` snapshots.  Legacy pool aliases are accepted only as
+input convenience and are normalized before matrix naming.
 """
 
 from __future__ import annotations
@@ -15,27 +16,26 @@ import pandas as pd
 from quant_core.data.adapter.catalog_builder import rebuild as rebuild_catalog
 from quant_core.data.adapter.raw_to_matrix import convert
 from quant_core.data.raw_layer import ParquetPartitionLoader, RawCatalog
+from quant_core.data.universe import (
+    RICEQUANT_ALL_MARKET_MATRIX,
+    RICEQUANT_INDEX_COMPONENT_DATASET,
+    RICEQUANT_INDEX_INSTRUMENT_DATASET,
+    index_membership_matrix_name,
+    normalize_index_order_book_id,
+)
 
 
 ROOT = Path(__file__).resolve().parents[5]
 MATRIX_ROOT = ROOT / ".data/matrix"
 PIPELINE_REL_PATH = "data/pipeline/sources/internal/cn_eq_universe_membership/build_universe_matrices.py"
 CALENDAR_MATRIX = "ricequant_cn_eq_stock_quote_1d_close"
-
-INDEX_POOLS: dict[str, tuple[str, str]] = {
-    "csi_all": ("000985", "中证全指"),
-    "hs300": ("000300", "沪深300"),
-    "csi500": ("000905", "中证500"),
-    "csi1000": ("000852", "中证1000"),
-}
 ALL_MARKET_POOL = "all_market"
-DEFAULT_POOLS = (ALL_MARKET_POOL, *INDEX_POOLS)
 
 
 def _matrix_name(pool: str) -> str:
     if pool == ALL_MARKET_POOL:
-        return "ricequant_cn_eq_stock_universe_1d_all_market_member"
-    return f"gild_cn_eq_stock_universe_1d_{pool}_member"
+        return RICEQUANT_ALL_MARKET_MATRIX
+    return index_membership_matrix_name(pool)
 
 
 def _load_calendar() -> pd.DatetimeIndex:
@@ -63,32 +63,66 @@ def _load_raw(dataset: str) -> pd.DataFrame:
     return loader.load_range(spec)
 
 
-def _index_member_events(raw: pd.DataFrame, index_code: str) -> pd.DataFrame:
-    required = {"indexcode", "stockcode", "indate", "outdate"}
+def _index_display_name(order_book_id: str, instruments: pd.DataFrame | None) -> str:
+    if instruments is None or instruments.empty or "order_book_id" not in instruments.columns:
+        return order_book_id
+    matched = instruments[instruments["order_book_id"].astype(str).str.upper() == str(order_book_id).upper()]
+    if matched.empty:
+        return order_book_id
+    row = matched.iloc[0]
+    for col in ("symbol", "abbrev_symbol"):
+        if col in row and pd.notna(row[col]) and str(row[col]).strip():
+            return str(row[col]).strip()
+    return order_book_id
+
+
+def _available_component_indices(raw: pd.DataFrame, instruments: pd.DataFrame | None = None) -> list[str]:
+    if "index_id" not in raw.columns:
+        raise ValueError("rq_cn_indx_component 缺字段: index_id")
+    values = raw["index_id"].dropna().astype(str).unique()
+    normalized = {
+        normalize_index_order_book_id(value, instrument_frame=instruments)
+        for value in values
+        if str(value).strip()
+    }
+    return sorted(normalized)
+
+
+def _index_component_events(raw: pd.DataFrame, index_code: str, instruments: pd.DataFrame | None = None) -> pd.DataFrame:
+    required = {"index_id", "secu_code", "date"}
     missing = required - set(raw.columns)
     if missing:
-        raise ValueError(f"gild_cn_eq_index_members 缺字段: {sorted(missing)}")
+        raise ValueError(f"rq_cn_indx_component 缺字段: {sorted(missing)}")
 
-    frame = raw.loc[:, ["indexcode", "stockcode", "indate", "outdate"]].copy()
-    frame["indexcode"] = frame["indexcode"].astype(str).str.split(".").str[0].str.zfill(6)
-    frame = frame[frame["indexcode"] == str(index_code).zfill(6)]
-    frame["indate"] = pd.to_datetime(frame["indate"], errors="coerce").dt.normalize()
-    frame["outdate"] = pd.to_datetime(frame["outdate"], errors="coerce").dt.normalize()
-    frame = frame.dropna(subset=["indate", "stockcode"])
+    order_book_id = normalize_index_order_book_id(index_code, strict=True, instrument_frame=instruments)
+    frame = raw.loc[:, ["index_id", "secu_code", "date"]].copy()
+    raw_index_ids = frame["index_id"].dropna().astype(str).unique()
+    normalized_index_ids = {
+        value: normalize_index_order_book_id(value, instrument_frame=instruments)
+        for value in raw_index_ids
+        if str(value).strip()
+    }
+    frame["index_id"] = frame["index_id"].astype(str).map(normalized_index_ids)
+    frame = frame[frame["index_id"] == order_book_id]
+    frame["date"] = pd.to_datetime(frame["date"], errors="coerce").dt.normalize()
+    frame = frame.dropna(subset=["date", "secu_code"])
     if frame.empty:
-        raise ValueError(f"指数 {index_code} 在 cn_eq_index_members 中无成分记录")
+        raise ValueError(f"指数 {order_book_id} 在 rq_cn_indx_component 中无成分记录")
 
-    add = frame.loc[:, ["indate", "stockcode"]].rename(columns={"indate": "date"})
-    add["member"] = 1.0
-    remove = (
-        frame.dropna(subset=["outdate"])
-        .loc[:, ["outdate", "stockcode"]]
-        .rename(columns={"outdate": "date"})
-    )
-    remove["member"] = 0.0
-    events = pd.concat([remove, add], ignore_index=True)
+    rows: list[dict[str, object]] = []
+    previous: set[str] = set()
+    for dt, sub in frame.sort_values("date").groupby("date", sort=True):
+        current = {str(code) for code in sub["secu_code"].dropna()}
+        for code in sorted(previous - current):
+            rows.append({"date": dt, "secu_code": code, "member": 0.0})
+        for code in sorted(current - previous):
+            rows.append({"date": dt, "secu_code": code, "member": 1.0})
+        previous = current
+    events = pd.DataFrame(rows, columns=["date", "secu_code", "member"])
+    if events.empty:
+        raise ValueError(f"指数 {order_book_id} 无成分变更事件")
     events["date"] = pd.to_datetime(events["date"]).dt.strftime("%Y-%m-%d")
-    events = events.sort_values(["date", "stockcode", "member"], kind="mergesort")
+    events = events.sort_values(["date", "secu_code", "member"], kind="mergesort")
     return events.reset_index(drop=True)
 
 
@@ -168,33 +202,42 @@ def _convert_events(
     _patch_md(MATRIX_ROOT / f"{matrix_name}.md")
 
 
-def build_index_pool(pool: str, raw: pd.DataFrame, calendar: pd.DatetimeIndex, force: bool) -> None:
-    index_code, index_name = INDEX_POOLS[pool]
-    matrix_name = _matrix_name(pool)
-    events = _index_member_events(raw, index_code)
+def build_index_pool(
+    index_code: str,
+    raw: pd.DataFrame,
+    calendar: pd.DatetimeIndex,
+    force: bool,
+    *,
+    instruments: pd.DataFrame | None = None,
+) -> None:
+    order_book_id = normalize_index_order_book_id(index_code, strict=True, instrument_frame=instruments)
+    index_name = _index_display_name(order_book_id, instruments)
+    matrix_name = _matrix_name(order_book_id)
+    events = _index_component_events(raw, order_book_id, instruments=instruments)
     _convert_events(
         raw_df=events,
         matrix_name=matrix_name,
-        symbol_col="stockcode",
+        symbol_col="secu_code",
         calendar=calendar,
         force=force,
         md_meta={
-            "matrix_source": f"gild.cn_eq_index_members — {index_name} {index_code}",
-            "update_reason": "区间 membership 改为 as-of 构建并切换到 ricequant 日历锚",
+            "matrix_source": f"ricequant.cn_indx_component — {index_name} {order_book_id}",
+            "update_reason": "指数池成分事实源切换到 RiceQuant index_components",
             "transform_desc": (
-                "per-universe OTV membership: interval events "
-                "(indate=1, outdate=0) → trading-calendar as-of → date × symbol 0/1"
+                "per-index OTV membership: component snapshots "
+                "→ diff events (enter=1, exit=0) → trading-calendar as-of → date × symbol 0/1"
             ),
-            "raw_path": ".data/raw/gild/cn_eq_index_members",
-            "raw_fields": ["indexcode", "stockcode", "indate", "outdate", "flag"],
+            "raw_path": ".data/raw/ricequant/cn_indx_component",
+            "raw_fields": ["index_id", "secu_code", "date"],
             "extract_snippet": PIPELINE_REL_PATH,
-            "scope": f"A股 {index_name} 历史成分",
+            "scope": f"A股 {index_name} ({order_book_id}) 历史成分",
             "frequency": "1d",
             "adjusted": "不复权",
             "known_limitations": [
-                "成分区间按 indate <= T < outdate 解释",
+                "每个 RiceQuant index_components 采样日按完整成分截面解释",
+                "若 raw 采样不是日频, 调仓日内变更以最近一次可见快照为准",
                 f"日历锚使用 {CALENDAR_MATRIX}",
-                "每个 universe 单独落 matrix, 不生成 index × symbol OOTV 超宽表",
+                "每个 RiceQuant 指数代码单独落 matrix, 不生成 index × symbol OOTV 超宽表",
             ],
         },
     )
@@ -237,28 +280,38 @@ def main() -> int:
     )
     parser.add_argument(
         "--pools",
+        "--indices",
         nargs="+",
-        default=list(DEFAULT_POOLS),
-        choices=list(DEFAULT_POOLS),
-        help="要构建的 universe 列表",
+        default=None,
+        help="要构建的 universe/index 列表；支持 all_market、RiceQuant 指数代码、旧别名。默认 all_market + raw 中已有全部 index_id",
     )
     parser.add_argument("--force", action="store_true", help="覆盖已有 matrix")
     args = parser.parse_args()
 
     calendar = _load_calendar()
-    pools = list(dict.fromkeys(args.pools))
+    requested = list(dict.fromkeys(args.pools or []))
 
     index_raw: pd.DataFrame | None = None
+    instruments: pd.DataFrame | None = None
     all_market_raw: pd.DataFrame | None = None
-    for pool in pools:
-        if pool == ALL_MARKET_POOL:
+    if not requested:
+        requested = [ALL_MARKET_POOL]
+        index_raw = _load_raw(RICEQUANT_INDEX_COMPONENT_DATASET)
+        instruments = _load_raw(RICEQUANT_INDEX_INSTRUMENT_DATASET)
+        requested.extend(_available_component_indices(index_raw, instruments))
+
+    for pool in requested:
+        pool_key = str(pool).strip()
+        if pool_key.lower() == ALL_MARKET_POOL:
             if all_market_raw is None:
                 all_market_raw = _load_raw("rq_cn_cs_instrument")
             build_all_market(all_market_raw, calendar, args.force)
             continue
         if index_raw is None:
-            index_raw = _load_raw("gild_cn_eq_index_members")
-        build_index_pool(pool, index_raw, calendar, args.force)
+            index_raw = _load_raw(RICEQUANT_INDEX_COMPONENT_DATASET)
+        if instruments is None:
+            instruments = _load_raw(RICEQUANT_INDEX_INSTRUMENT_DATASET)
+        build_index_pool(pool_key, index_raw, calendar, args.force, instruments=instruments)
 
     print(f"[catalog] {rebuild_catalog(MATRIX_ROOT)}", flush=True)
     return 0

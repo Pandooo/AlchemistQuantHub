@@ -5,8 +5,18 @@ import pandas as pd
 from matplotlib.figure import Figure
 
 from quant_core.factor import charts as charts_mod
-from quant_core.factor.backtest import FactorScoreBacktestParams, run_score_backtest
+from quant_core.factor.backtest import (
+    FactorScoreBacktestParams,
+    compute_cross_factor_pairwise_correlations,
+    run_score_backtest,
+)
 from quant_core.factor.charts import render_score_backtest_charts
+from data.pipeline.sources.factor_standard.pipeline import (
+    FactorBacktestSpec,
+    _normalized_modes,
+    _normalized_periods,
+    _normalized_pools,
+)
 
 
 def _sample_panel() -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -38,6 +48,9 @@ def test_run_score_backtest_writes_standard_outputs(tmp_path: Path) -> None:
         fuzzy_rebalance_start=True,
         standardize="rank_pct",
         winsorize_sigma=3.0,
+        close_field=None,
+        adj_factor_field=None,
+        min_listing_days=None,
     )
 
     score_path = tmp_path / "score.parquet"
@@ -49,6 +62,7 @@ def test_run_score_backtest_writes_standard_outputs(tmp_path: Path) -> None:
         close=close,
         target_universe=universe,
         tradeable=tradeable,
+        barra_factors={"beta": score * 0.5},
     )
 
     required = {
@@ -65,6 +79,8 @@ def test_run_score_backtest_writes_standard_outputs(tmp_path: Path) -> None:
         "barra_correlation.parquet",
         "autocorrelation.parquet",
         "group_summary.parquet",
+        "long_method_summary.parquet",
+        "period_labels.parquet",
         "params.json",
         "warnings.json",
     }
@@ -75,12 +91,19 @@ def test_run_score_backtest_writes_standard_outputs(tmp_path: Path) -> None:
     assert {"long_nav", "benchmark_nav", "long_relative_nav", "long_short_nav"}.issubset(
         output.long_nav.columns
     )
+    assert {"group_top_long_nav", "top50_long_nav", "top100_long_nav"}.issubset(output.long_nav.columns)
     assert output.start_offset_long_nav.shape[1] >= 2
     assert "long_annualized_return" in output.summary.columns
     assert "long_annualized_return" not in output.summary_by_year.columns
     assert "target_coverage" in output.coverage.columns
     assert "ic_5d" in output.ic_series.columns
     assert "annualized_return" in output.group_summary.columns
+    assert set(output.long_method_summary["long_method"]) == {"group_top", "top50", "top100"}
+    assert {"cumulative_return", "relative_return", "sharpe", "calmar"}.issubset(
+        output.period_labels.columns
+    )
+    assert "group_top__beta" in output.barra_correlation.columns
+    assert "barra_corr_beta" in output.period_labels.columns
 
     expected_charts = {
         "long_nav.png",
@@ -124,6 +147,44 @@ def test_backtest_params_expose_user_help() -> None:
     assert "收益评价窗口" in help_map["rebalance_period"]
     assert "行业分类体系" in help_map["industry_scheme"]
     assert "偏股混合基金指数" in help_map["benchmark"]
+
+
+def test_cross_factor_pairwise_correlations_have_window_stats() -> None:
+    dates = pd.bdate_range("2024-01-02", periods=8)
+    symbols = [f"S{i:02d}" for i in range(5)]
+    base = pd.DataFrame(np.arange(40, dtype=float).reshape(8, 5), index=dates, columns=symbols)
+    scores = {
+        "FA": base,
+        "FB": base * 2.0,
+        "FC": base.iloc[:, ::-1].set_axis(symbols, axis=1),
+    }
+
+    out = compute_cross_factor_pairwise_correlations(scores, windows=("1w", "ytd"), min_symbols=3)
+
+    daily = out["pairwise_by_date"]
+    stats = out["pairwise_window_stats"]
+    assert not daily.empty
+    assert not stats.empty
+    assert ("FA", "FB") in daily.reset_index().set_index(["factor_a", "factor_b"]).index
+    assert {"corr_mean", "corr_abs_mean", "corr_last", "n_obs"}.issubset(stats.columns)
+
+
+def test_factor_standard_backtest_defaults_expand_to_analysis_grid() -> None:
+    spec = FactorBacktestSpec(rebalance_periods=None, pools=None, preprocess_modes=None)
+
+    assert _normalized_periods(spec) == (5, 10, 20)
+    assert _normalized_pools(spec) == (
+        "all_market",
+        "000985.xshg",
+        "932000.indx",
+        "000852.xshg",
+        "000906.xshg",
+        "000905.xshg",
+        "000300.xshg",
+        "000016.xshg",
+        "000510.xshg",
+    )
+    assert _normalized_modes(spec) == ("raw", "neutralized")
 
 
 def test_groups_nav_chart_keeps_cumulative_bar_panel(tmp_path: Path, monkeypatch) -> None:

@@ -387,18 +387,18 @@ const InnerCanvas: React.FC<DataTopologyCanvasProps> = ({
 
   if (loading && !ready) {
     return (
-      <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+      <div style={{ flex: 1, height: '100%', minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <Spin tip="加载数据拓扑..." size="large" />
       </div>
     );
   }
 
   if (!ready || nodes.length === 0) {
-    return <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Empty description="暂无数据" /></div>;
+    return <div style={{ flex: 1, height: '100%', minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Empty description="暂无数据" /></div>;
   }
 
   return (
-    <div style={{ flex: 1, position: 'relative', minHeight: 0 }}>
+    <div style={{ flex: 1, height: '100%', position: 'relative', minHeight: 0, overflow: 'hidden' }}>
       <ReactFlow
         nodes={displayNodes}
         edges={displayEdges}

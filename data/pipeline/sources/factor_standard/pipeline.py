@@ -69,6 +69,35 @@ def _load_factor_cache_root() -> Path:
 _FACTOR_CACHE_ROOT = _load_factor_cache_root()
 
 _DEFAULT_CLOSE_FIELD = "gild_cn_eq_stock_quote_1d_close_price"
+_DEFAULT_SIZE_FIELD = "ricequant_cn_eq_stock_valuation_1d_a_share_market_val"
+_DEFAULT_ANALYSIS_NAME = "analysis_v2"
+_DEFAULT_ANALYSIS_POOLS = (
+    "all_market",
+    "000985.XSHG",
+    "932000.INDX",
+    "000852.XSHG",
+    "000906.XSHG",
+    "000905.XSHG",
+    "000300.XSHG",
+    "000016.XSHG",
+    "000510.XSHG",
+)
+_DEFAULT_ANALYSIS_PERIODS = (5, 10, 20)
+_DEFAULT_PREPROCESS_MODES = ("raw", "neutralized")
+_DEFAULT_LONG_METHODS = ("group_top", "top50", "top100")
+_DEFAULT_LABEL_WINDOWS = ("1w", "1m", "1q", "half_year", "1y", "ytd", "3y")
+
+_POOL_BENCHMARKS = {
+    "all_market": {"benchmark": "Wind全A", "benchmark_field": None},
+    "000985.xshg": {"benchmark": "000985.XSHG", "benchmark_field": "gild_cn_eq_index_quote_zz_all_close"},
+    "932000.indx": {"benchmark": "932000.INDX", "benchmark_field": None},
+    "000852.xshg": {"benchmark": "000852.XSHG", "benchmark_field": None},
+    "000906.xshg": {"benchmark": "000906.XSHG", "benchmark_field": None},
+    "000905.xshg": {"benchmark": "000905.XSHG", "benchmark_field": None},
+    "000300.xshg": {"benchmark": "000300.XSHG", "benchmark_field": None},
+    "000016.xshg": {"benchmark": "000016.XSHG", "benchmark_field": None},
+    "000510.xshg": {"benchmark": "000510.XSHG", "benchmark_field": None},
+}
 
 
 @dataclass(frozen=True)
@@ -95,16 +124,25 @@ class FactorBacktestSpec:
     """
 
     rebalance_period: int = 10
+    rebalance_periods: tuple[int, ...] | str | None = _DEFAULT_ANALYSIS_PERIODS
     n_groups: int = 20
     entry_lag: int = 1
     direction: str = "high"
+    analysis_name: str = _DEFAULT_ANALYSIS_NAME
+    pools: tuple[str, ...] | str | None = _DEFAULT_ANALYSIS_POOLS
+    preprocess_modes: tuple[str, ...] | str | None = _DEFAULT_PREPROCESS_MODES
+    long_methods: tuple[str, ...] | str | None = _DEFAULT_LONG_METHODS
+    label_windows: tuple[str, ...] | str | None = _DEFAULT_LABEL_WINDOWS
+    barra_fields: tuple[str, ...] | str | None = None
     benchmark: str = "偏股混合基金指数"
     benchmark_field: str | None = None
     winsorize_sigma: float | None = None
     standardize: str = "none"
     neutralize_industry: bool = False
+    neutralize_size: bool = False
     industry_scheme: str | None = None
     industry_field: str | None = None
+    size_field: str | None = None
     min_listing_days: int | None = None
     exclude_st: bool = False
     exclude_suspended: bool = False
@@ -158,6 +196,62 @@ def _json_dict(value: Any) -> dict:
             return {}
         return parsed if isinstance(parsed, dict) else {}
     return {}
+
+
+def _split_tuple(value: tuple | list | str | None, *, cast=str) -> tuple:
+    if value is None:
+        return ()
+    if isinstance(value, str):
+        raw = value.replace("|", ",").split(",")
+    else:
+        raw = list(value)
+    out = []
+    for item in raw:
+        text = str(item).strip()
+        if not text:
+            continue
+        out.append(cast(text))
+    return tuple(out)
+
+
+def _normalized_periods(spec: FactorBacktestSpec) -> tuple[int, ...]:
+    periods = (
+        _DEFAULT_ANALYSIS_PERIODS
+        if spec.rebalance_periods is None
+        else _split_tuple(spec.rebalance_periods, cast=int)
+    )
+    if not periods:
+        periods = (int(spec.rebalance_period),)
+    return tuple(dict.fromkeys(int(p) for p in periods if int(p) > 0))
+
+
+def _normalized_pools(spec: FactorBacktestSpec) -> tuple[str, ...]:
+    pools = _DEFAULT_ANALYSIS_POOLS if spec.pools is None else (_split_tuple(spec.pools, cast=str) or ("auto",))
+    return tuple(dict.fromkeys(str(pool).strip().lower() for pool in pools if str(pool).strip()))
+
+
+def _normalized_modes(spec: FactorBacktestSpec) -> tuple[str, ...]:
+    modes = (
+        _DEFAULT_PREPROCESS_MODES
+        if spec.preprocess_modes is None
+        else (_split_tuple(spec.preprocess_modes, cast=str) or ("raw",))
+    )
+    normalized = []
+    for mode in modes:
+        key = str(mode).strip().lower()
+        if key in {"none", "original", "non_neutralized"}:
+            key = "raw"
+        if key in {"neutral", "neutralize", "neutralized_industry_size"}:
+            key = "neutralized"
+        if key not in {"raw", "neutralized"}:
+            raise ValueError(f"unsupported preprocess mode: {mode!r}")
+        if key not in normalized:
+            normalized.append(key)
+    return tuple(normalized)
+
+
+def _normalized_string_tuple(value: tuple | list | str | None, default: tuple[str, ...]) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(_split_tuple(value, cast=str) or default))
 
 
 def _runner_price_fields_for_entry(entry: dict) -> dict[str, str]:
@@ -1640,7 +1734,8 @@ class FactorStandardPipeline:
 
     @staticmethod
     def _analysis_dir(cache_dir: Path, spec: FactorBacktestSpec) -> Path:
-        return cache_dir / f"analysis_{int(spec.rebalance_period)}d_{int(spec.n_groups)}g"
+        name = str(spec.analysis_name or _DEFAULT_ANALYSIS_NAME).strip() or _DEFAULT_ANALYSIS_NAME
+        return cache_dir / name
 
     @staticmethod
     def _backtest_spec_payload(spec: FactorBacktestSpec) -> dict:
@@ -1676,8 +1771,10 @@ class FactorStandardPipeline:
             winsorize_sigma=spec.winsorize_sigma,
             standardize=spec.standardize or "none",
             neutralize_industry=bool(spec.neutralize_industry),
+            neutralize_size=bool(spec.neutralize_size),
             industry_scheme=spec.industry_scheme,
             industry_field=spec.industry_field,
+            size_field=spec.size_field,
             min_listing_days=spec.min_listing_days,
             exclude_st=bool(spec.exclude_st),
             exclude_suspended=bool(spec.exclude_suspended),
@@ -1688,8 +1785,131 @@ class FactorStandardPipeline:
             st_field=spec.st_field,
             suspended_field=spec.suspended_field,
             listed_date_field=spec.listed_date_field,
+            long_methods=_normalized_string_tuple(spec.long_methods, _DEFAULT_LONG_METHODS),
+            label_windows=_normalized_string_tuple(spec.label_windows, _DEFAULT_LABEL_WINDOWS),
+            barra_fields=_normalized_string_tuple(spec.barra_fields, ()),
             require_universe_preprocess=True,
         )
+
+    @staticmethod
+    def _safe_path_component(value: str) -> str:
+        text = str(value).strip().lower().replace(":", "_").replace(".", "_").replace("/", "_")
+        return text or "unknown"
+
+    def _resolve_backtest_pool(
+        self,
+        *,
+        factor_code: str,
+        pool: str,
+        score: pd.DataFrame,
+        inferred_context,
+    ) -> tuple[str, Any | None, pd.DataFrame | None, str | None]:
+        from quant_core.factor.runner import FactorUniverseContext, load_target_universe_frame, universe_matrix_name
+        from quant_core.data.universe import normalize_index_order_book_id
+
+        pool_key = str(pool).strip().lower()
+        if pool_key == "auto":
+            if inferred_context is None:
+                return "all_market", None, None, None
+            target = load_target_universe_frame(
+                inferred_context,
+                score.index,
+                project_root=_PROJECT_ROOT,
+                columns=list(score.columns),
+            )
+            return inferred_context.pool, inferred_context, target, None if target is not None else "auto universe matrix missing"
+        if pool_key in {"all", "all_market", "wind_all_a"}:
+            return "all_market", None, None, None
+
+        matrix_name = universe_matrix_name(pool_key)
+        if matrix_name is None:
+            return self._safe_path_component(pool_key), None, None, f"unknown pool {pool!r}"
+        pool_id = normalize_index_order_book_id(pool_key)
+        context = FactorUniverseContext(
+            factor_code=str(factor_code).upper(),
+            pool=pool_id,
+            matrix_name=matrix_name,
+            source_factor_codes=(str(factor_code).upper(),),
+            inferred_from="factor_standard_backtest_grid",
+        )
+        target = load_target_universe_frame(
+            context,
+            score.index,
+            project_root=_PROJECT_ROOT,
+            columns=list(score.columns),
+        )
+        warning = None if target is not None else f"universe matrix missing: {matrix_name}"
+        return self._safe_path_component(pool_id), context, target, warning
+
+    def _spec_for_grid_cell(
+        self,
+        spec: FactorBacktestSpec,
+        *,
+        pool: str,
+        mode: str,
+        period: int,
+    ) -> FactorBacktestSpec:
+        benchmark_cfg = _POOL_BENCHMARKS.get(pool, {})
+        if not benchmark_cfg:
+            benchmark_cfg = _POOL_BENCHMARKS.get(str(pool).replace("_xshg", ".xshg").replace("_xshe", ".xshe"), {})
+        benchmark = spec.benchmark
+        benchmark_field = spec.benchmark_field
+        if not benchmark_field and benchmark_cfg:
+            benchmark = benchmark_cfg.get("benchmark") or benchmark
+            benchmark_field = benchmark_cfg.get("benchmark_field")
+
+        if mode == "neutralized":
+            return replace(
+                spec,
+                rebalance_period=int(period),
+                benchmark=benchmark,
+                benchmark_field=benchmark_field,
+                neutralize_industry=True,
+                neutralize_size=True,
+                industry_scheme=spec.industry_scheme or "sw",
+                size_field=spec.size_field or _DEFAULT_SIZE_FIELD,
+            )
+        return replace(
+            spec,
+            rebalance_period=int(period),
+            benchmark=benchmark,
+            benchmark_field=benchmark_field,
+            neutralize_industry=False,
+            neutralize_size=False,
+        )
+
+    def _dedupe_grid_outputs(
+        self,
+        *,
+        out_dir: Path,
+        pool_dir: Path,
+        mode_dir: Path,
+        output,
+        force: bool,
+    ) -> dict[str, str]:
+        shared_targets = {
+            "coverage.parquet": pool_dir / "coverage.parquet",
+            "processed_score.parquet": mode_dir / "processed_score.parquet",
+            "barra_correlation.parquet": mode_dir / "barra_correlation.parquet",
+            "autocorrelation.parquet": mode_dir / "autocorrelation.parquet",
+        }
+        moved: dict[str, str] = {}
+        for name, dst in shared_targets.items():
+            src = out_dir / name
+            if not src.exists():
+                continue
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            if dst.exists():
+                if force:
+                    dst.unlink()
+                    src.replace(dst)
+                else:
+                    src.unlink()
+            else:
+                src.replace(dst)
+            output.paths[name] = str(dst)
+            moved[name] = str(dst)
+        return moved
 
     def _run_score_backtest_for_cache(
         self,
@@ -1702,14 +1922,7 @@ class FactorStandardPipeline:
         score_path = cache_dir / "score.parquet"
         if not score_path.exists():
             return {"status": "failed", "error": f"score.parquet 不存在: {score_path}"}
-        out_dir = self._analysis_dir(cache_dir, spec)
-        summary_path = out_dir / "summary.parquet"
-        if summary_path.exists() and not spec.force:
-            return {
-                "status": "skipped",
-                "reason": "backtest exists",
-                "output_dir": str(out_dir),
-            }
+        analysis_root = self._analysis_dir(cache_dir, spec)
 
         score = pd.read_parquet(score_path)
         if score.empty:
@@ -1723,10 +1936,7 @@ class FactorStandardPipeline:
 
         from quant_core.factor.backtest import run_score_backtest
         from quant_core.factor.charts import render_score_backtest_charts
-        from quant_core.factor.runner import (
-            infer_standard_factor_universe,
-            load_target_universe_frame,
-        )
+        from quant_core.factor.runner import infer_standard_factor_universe
 
         _emit_progress(
             "factor_backtest:start",
@@ -1734,62 +1944,131 @@ class FactorStandardPipeline:
             payload={
                 "factor_code": factor_code,
                 "cache_dir": str(cache_dir),
-                "period": int(spec.rebalance_period),
+                "periods": list(_normalized_periods(spec)),
                 "groups": int(spec.n_groups),
             },
         )
-        universe_context = infer_standard_factor_universe(factor_code, project_root=_PROJECT_ROOT)
-        target_universe = (
-            load_target_universe_frame(
-                universe_context,
-                score.index,
-                project_root=_PROJECT_ROOT,
-                columns=list(score.columns),
+        inferred_context = infer_standard_factor_universe(factor_code, project_root=_PROJECT_ROOT)
+        results: dict[str, Any] = {}
+        periods = _normalized_periods(spec)
+        modes = _normalized_modes(spec)
+        pools = _normalized_pools(spec)
+
+        for requested_pool in pools:
+            pool_name, universe_context, target_universe, pool_warning = self._resolve_backtest_pool(
+                factor_code=factor_code,
+                pool=requested_pool,
+                score=score,
+                inferred_context=inferred_context,
             )
-            if universe_context is not None
-            else None
-        )
-        params = self._score_backtest_params(
-            entry,
-            spec,
-            universe_context=universe_context,
-            has_target_universe=target_universe is not None,
-        )
-        output = run_score_backtest(
-            score,
-            out_dir,
-            params,
-            target_universe=target_universe,
-            write_legacy=bool(spec.write_legacy),
-            write_charts=False,
-        )
-        chart_paths = {}
-        if spec.render_charts:
-            chart_paths = {
-                key: str(path)
-                for key, path in render_score_backtest_charts(out_dir).items()
-            }
-        summary = self._write_backtest_summary_json(
-            factor_code=factor_code,
-            cache_dir=cache_dir,
-            out_dir=out_dir,
-            output=output,
-            chart_paths=chart_paths,
-            universe_context=universe_context,
-            target_universe_loaded=target_universe is not None,
-        )
+            pool_dir = analysis_root / self._safe_path_component(pool_name)
+            pool_dir.mkdir(parents=True, exist_ok=True)
+            if pool_warning and pool_name != "all_market":
+                results[pool_name] = {
+                    "status": "skipped",
+                    "reason": pool_warning,
+                    "pool_dir": str(pool_dir),
+                }
+                continue
+            results.setdefault(pool_name, {"status": "done", "pool_dir": str(pool_dir), "modes": {}})
+            for mode in modes:
+                mode_dir = pool_dir / mode
+                mode_dir.mkdir(parents=True, exist_ok=True)
+                mode_results = {}
+                for period in periods:
+                    cell_spec = self._spec_for_grid_cell(spec, pool=pool_name, mode=mode, period=int(period))
+                    out_dir = mode_dir / f"rebalance_{int(period)}d"
+                    summary_path = out_dir / "summary.parquet"
+                    if summary_path.exists() and not spec.force:
+                        mode_results[f"{int(period)}d"] = {
+                            "status": "skipped",
+                            "reason": "backtest exists",
+                            "output_dir": str(out_dir),
+                        }
+                        continue
+                    params = self._score_backtest_params(
+                        entry,
+                        cell_spec,
+                        universe_context=universe_context,
+                        has_target_universe=target_universe is not None,
+                    )
+                    try:
+                        output = run_score_backtest(
+                            score,
+                            out_dir,
+                            params,
+                            target_universe=target_universe,
+                            write_legacy=bool(spec.write_legacy),
+                            write_charts=False,
+                        )
+                    except Exception as exc:  # noqa: BLE001
+                        mode_results[f"{int(period)}d"] = {
+                            "status": "failed",
+                            "error": f"{type(exc).__name__}: {exc}",
+                            "output_dir": str(out_dir),
+                        }
+                        continue
+                    chart_paths = {}
+                    if spec.render_charts:
+                        chart_paths = {
+                            key: str(path)
+                            for key, path in render_score_backtest_charts(out_dir).items()
+                        }
+                    shared_outputs = self._dedupe_grid_outputs(
+                        out_dir=out_dir,
+                        pool_dir=pool_dir,
+                        mode_dir=mode_dir,
+                        output=output,
+                        force=bool(spec.force),
+                    )
+                    summary = self._write_backtest_summary_json(
+                        factor_code=factor_code,
+                        cache_dir=cache_dir,
+                        out_dir=out_dir,
+                        output=output,
+                        chart_paths=chart_paths,
+                        universe_context=universe_context,
+                        target_universe_loaded=target_universe is not None,
+                        pool=pool_name,
+                        preprocess_mode=mode,
+                        shared_outputs=shared_outputs,
+                    )
+                    mode_results[f"{int(period)}d"] = {
+                        "status": "done",
+                        "output_dir": str(out_dir),
+                        "params": output.params.to_dict(),
+                        "summary": summary,
+                        "charts": chart_paths,
+                        "warnings": output.warnings,
+                        "shared_outputs": shared_outputs,
+                    }
+                results[pool_name]["modes"][mode] = mode_results
+
+        flat_statuses = []
+        for pool_payload in results.values():
+            if not isinstance(pool_payload, dict):
+                continue
+            if pool_payload.get("status") == "skipped":
+                flat_statuses.append("skipped")
+            for mode_payload in (pool_payload.get("modes") or {}).values():
+                for period_payload in mode_payload.values():
+                    flat_statuses.append(str(period_payload.get("status")))
+        if flat_statuses and all(s == "skipped" for s in flat_statuses):
+            status = "skipped"
+        elif any(s == "failed" for s in flat_statuses):
+            status = "partial" if any(s == "done" for s in flat_statuses) else "failed"
+        else:
+            status = "done"
+
         _emit_progress(
             "factor_backtest:done",
             f"{factor_code}: score backtest 完成",
-            payload={"factor_code": factor_code, "output_dir": str(out_dir)},
+            payload={"factor_code": factor_code, "output_dir": str(analysis_root)},
         )
         return {
-            "status": "done",
-            "output_dir": str(out_dir),
-            "params": output.params.to_dict(),
-            "summary": summary,
-            "charts": chart_paths,
-            "warnings": output.warnings,
+            "status": status,
+            "output_dir": str(analysis_root),
+            "results": results,
         }
 
     def _write_backtest_summary_json(
@@ -1802,12 +2081,18 @@ class FactorStandardPipeline:
         chart_paths: dict[str, str],
         universe_context,
         target_universe_loaded: bool,
+        pool: str | None = None,
+        preprocess_mode: str | None = None,
+        shared_outputs: dict[str, str] | None = None,
     ) -> dict:
         summary_row = output.summary.iloc[0].to_dict() if not output.summary.empty else {}
         payload = {
             "factor_code": str(factor_code).upper(),
             "rebalance_period": int(output.params.main_rebalance_period()),
             "groups": int(output.params.n_groups),
+            "analysis_name": out_dir.parents[2].name if len(out_dir.parents) >= 3 else None,
+            "pool": pool,
+            "preprocess_mode": preprocess_mode,
             "cache_dir": self._rel_path(cache_dir),
             "output_dir": self._rel_path(out_dir),
             "date_range": self._frame_date_range(output.long_nav),
@@ -1818,6 +2103,10 @@ class FactorStandardPipeline:
             "metrics": {key: _safe_json(value) for key, value in summary_row.items()},
             "warnings": output.warnings,
             "charts": {key: self._rel_path(Path(path)) for key, path in chart_paths.items()},
+            "shared_outputs": {
+                name: self._rel_path(Path(path))
+                for name, path in (shared_outputs or {}).items()
+            },
             "standard_outputs": {
                 name: self._rel_path(Path(path))
                 for name, path in output.paths.items()
@@ -1828,6 +2117,115 @@ class FactorStandardPipeline:
             encoding="utf-8",
         )
         return payload
+
+    def run_cross_factor_correlations(
+        self,
+        factor_codes: list[str] | None = None,
+        *,
+        windows: tuple[str, ...] | list[str] | str | None = None,
+        min_symbols: int = 20,
+        start: str | None = None,
+        end: str | None = None,
+        force: bool = False,
+    ) -> dict:
+        """全因子每期两两截面相关性统计.
+
+        只读取 standard score cache，不重算因子值。输出落在
+        ``{paths.cache.factor}/_cross_factor_correlation/``，避免和单因子
+        style/name cache 混淆。
+        """
+        out_dir = self.cache_root / "_cross_factor_correlation"
+        daily_path = out_dir / "pairwise_by_date.parquet"
+        window_path = out_dir / "pairwise_window_stats.parquet"
+        if daily_path.exists() and window_path.exists() and not force:
+            return {
+                "status": "skipped",
+                "reason": "cross factor correlation exists",
+                "output_dir": str(out_dir),
+            }
+
+        selected = {str(code).upper() for code in factor_codes} if factor_codes else None
+        score_frames: dict[str, pd.DataFrame] = {}
+        missing: dict[str, str] = {}
+        for entry in self.list_factors():
+            code = str(entry.get("factor_code") or "").upper()
+            if not code or (selected is not None and code not in selected):
+                continue
+            cache_dir = self._cache_dir_for(entry)
+            score_path = cache_dir / "score.parquet"
+            if not score_path.exists():
+                missing[code] = str(score_path)
+                continue
+            frame = pd.read_parquet(score_path)
+            if frame.empty:
+                missing[code] = f"empty: {score_path}"
+                continue
+            if not isinstance(frame.index, pd.DatetimeIndex):
+                frame = frame.copy()
+                frame.index = pd.to_datetime(frame.index, errors="coerce")
+            frame = frame[~frame.index.isna()].sort_index()
+            if start:
+                frame = frame.loc[frame.index >= pd.Timestamp(start)]
+            if end:
+                frame = frame.loc[frame.index <= pd.Timestamp(end)]
+            if frame.empty:
+                missing[code] = f"empty after window: {score_path}"
+                continue
+            score_frames[code] = frame
+
+        if len(score_frames) < 2:
+            return {
+                "status": "failed",
+                "error": "至少需要两个已初始化 standard factor score cache",
+                "loaded": sorted(score_frames),
+                "missing": missing,
+            }
+
+        from quant_core.factor.backtest import compute_cross_factor_pairwise_correlations
+
+        outputs = compute_cross_factor_pairwise_correlations(
+            score_frames,
+            windows=windows or _DEFAULT_LABEL_WINDOWS,
+            min_symbols=int(min_symbols),
+        )
+        out_dir.mkdir(parents=True, exist_ok=True)
+        outputs["pairwise_by_date"].to_parquet(daily_path)
+        outputs["pairwise_window_stats"].to_parquet(window_path)
+        params = {
+            "factor_codes": sorted(score_frames),
+            "windows": list(_normalized_string_tuple(windows, _DEFAULT_LABEL_WINDOWS)),
+            "min_symbols": int(min_symbols),
+            "start": start,
+            "end": end,
+            "missing": missing,
+        }
+        (out_dir / "params.json").write_text(
+            json.dumps(params, ensure_ascii=False, indent=2, default=_safe_json),
+            encoding="utf-8",
+        )
+        summary = {
+            "factor_count": len(score_frames),
+            "pair_count": int(len(outputs["pairwise_by_date"].reset_index()[["factor_a", "factor_b"]].drop_duplicates())),
+            "daily_rows": int(len(outputs["pairwise_by_date"])),
+            "window_rows": int(len(outputs["pairwise_window_stats"])),
+            "date_range": self._frame_date_range(outputs["pairwise_by_date"].reset_index().set_index("date")),
+        }
+        (out_dir / "summary.json").write_text(
+            json.dumps(summary, ensure_ascii=False, indent=2, default=_safe_json),
+            encoding="utf-8",
+        )
+        return {
+            "status": "done",
+            "output_dir": str(out_dir),
+            "paths": {
+                "pairwise_by_date": str(daily_path),
+                "pairwise_window_stats": str(window_path),
+                "params": str(out_dir / "params.json"),
+                "summary": str(out_dir / "summary.json"),
+            },
+            "summary": summary,
+            "missing": missing,
+        }
 
     @staticmethod
     def _frame_date_range(frame: pd.DataFrame) -> dict[str, str | None]:

@@ -1,7 +1,7 @@
-import React, { useState, useCallback, lazy, Suspense } from 'react';
+import React, { useState, lazy, Suspense } from 'react';
 import { useParams } from 'react-router-dom';
-import { Spin, Button, Input, Tabs, Typography, message, Select, Empty } from 'antd';
-import { SaveOutlined, PlusOutlined, DeleteOutlined } from '@ant-design/icons';
+import { Spin, Button, Input, Tabs, Typography, message, Empty } from 'antd';
+import { SaveOutlined } from '@ant-design/icons';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '../../api/client';
 import FrameworkViewer from '../../components/tree/FrameworkViewer';

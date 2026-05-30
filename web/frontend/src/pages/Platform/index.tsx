@@ -1,10 +1,8 @@
 import React, { useState } from 'react';
-import { Input, Button, Tag, Empty } from 'antd';
+import { Input, Button, Empty } from 'antd';
 import { PlusOutlined, SearchOutlined } from '@ant-design/icons';
-import { useNavigate } from 'react-router-dom';
-import LeftSidebar from '../../components/layout/LeftSidebar';
 import CardGrid from '../../components/cards/CardGrid';
-import type { ProductItem, ProductType, SidebarItem } from '../../types';
+import type { ProductItem, ProductType } from '../../types';
 
 const TYPE_OPTIONS: { key: ProductType; label: string }[] = [
   { key: 'chart', label: '图表' },
@@ -37,17 +35,9 @@ const TYPE_ROUTE: Record<string, string> = {
 };
 
 const PlatformPage: React.FC = () => {
-  const navigate = useNavigate();
   const [selectedType, setSelectedType] = useState<ProductType | 'all'>('all');
   const [selectedSpace, setSelectedSpace] = useState('all');
   const [searchText, setSearchText] = useState('');
-
-  const sidebarItems: SidebarItem[] = [
-    ...TYPE_OPTIONS.map((t) => ({
-      key: t.key,
-      label: t.label,
-    })),
-  ];
 
   const filteredItems = DEMO_ITEMS.filter((item) => {
     if (selectedType !== 'all' && item.type !== selectedType) return false;

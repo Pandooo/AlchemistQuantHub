@@ -95,23 +95,59 @@ research/self_built 入库时, `standardize.py` 默认不会无脑全量重算 `
 只补 seed 结束日之后的增量。显式传 `--eval-start/--eval-end` 或
 `--no-seed-cache` 时才回到完整 `init_factor()` 路径。
 
-`analysis_{rebalance_period}d_{n_groups}g/` 是由 `quant_core.factor.backtest.run_score_backtest()` 生成的可重复派生目录:
+`analysis_v2/` 是由 `quant_core.factor.backtest.run_score_backtest()` 生成的可重复派生目录，结构按
+`<pool>/<raw|neutralized>/rebalance_<N>d/` 组织:
+
+```text
+analysis_v2/
+├── all_market/
+│   ├── coverage.parquet                 # pool 级共享，raw/neutralized 不重复
+│   ├── raw/
+│   │   ├── processed_score.parquet       # mode 级共享
+│   │   ├── barra_correlation.parquet     # mode 级共享
+│   │   └── rebalance_10d/
+│   └── neutralized/
+│       └── rebalance_10d/
+└── 000852_xshg/...
+```
+
+每个 `rebalance_<N>d/` 目录含:
 `summary.parquet` / `summary_by_year.parquet` / `group_nav.parquet` / `long_nav.parquet` /
 `long_short_returns.parquet` / `start_offset_long_nav.parquet` / `ic_series.parquet` /
-`cumulative_ic.parquet` / `coverage.parquet` / `drawdown.parquet` /
-`barra_correlation.parquet` / `autocorrelation.parquet` / `group_summary.parquet` /
+`cumulative_ic.parquet` / `drawdown.parquet` /
+`group_summary.parquet` / `long_method_summary.parquet` / `period_labels.parquet` /
 `params.json` / `warnings.json` / `summary.json` / `charts/*.png`。
+
+默认扩容网格:
+- pool: `all_market / 000985.XSHG / 932000.INDX / 000852.XSHG / 000906.XSHG / 000905.XSHG / 000300.XSHG / 000016.XSHG / 000510.XSHG`
+- 评价口径: `raw / neutralized`；`neutralized` 默认行业 `sw` + size OLS
+- 多头定义: `group_top / top50 / top100`
+- 调仓频率: `5D / 10D / 20D`，可用 `--backtest-periods` 扩展
+- 每期标签窗口: `1w / 1m / 1q / half_year / 1y / ytd / 3y`
+- Barra/CNE5 相关性: 默认不读 raw；CNE5 暴露先 matrix 化后用 `--barra-fields` 传入 matrix 名
 
 默认 backtest 参数显式不做 `winsorize` / `standardize` / `neutralize`，避免与 factor.py
 `post_processing` 重复处理；如需评估层处理, 通过 CLI 参数显式声明:
 
 ```bash
 python -m data.pipeline.sources.factor_standard.cli backtest MY_FACTOR \
-  --backtest-period 10 --backtest-groups 20 \
+  --backtest-periods 5,10,20 --backtest-groups 20 \
+  --pools all_market,000852.XSHG,000300.XSHG \
+  --preprocess-modes raw,neutralized \
   --backtest-standardize rank_pct \
   --backtest-winsorize-sigma 3 \
-  --neutralize-industry --industry-scheme sw
+  --industry-scheme sw --size-field ricequant_cn_eq_stock_valuation_1d_a_share_market_val \
+  --barra-fields CNE5_BETA_MATRIX,CNE5_SIZE_MATRIX
 ```
+
+全因子两两截面相关性由同一 CLI 管理:
+
+```bash
+python -m data.pipeline.sources.factor_standard.cli cross-corr --windows 1w,1m,1q,half_year,1y,ytd,3y
+```
+
+输出位于 `{paths.cache.factor}/_cross_factor_correlation/`:
+`pairwise_by_date.parquet` 与 `pairwise_window_stats.parquet`。
 
 **多 Factor 类模式** (一 factor.py 含多个 Factor 类): 派生 cache 目录下分子目录 (一类一目录), 每子目录含上述文件。
 

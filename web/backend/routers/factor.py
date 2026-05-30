@@ -851,8 +851,87 @@ def _score_cache_dir_for_report(cache_dir: Path, factor_code: str) -> Path:
     )
 
 
-def _analysis_dir_for_report(cache_dir: Path, rebalance_period: int, groups: int) -> Path:
-    return cache_dir / f"analysis_{int(rebalance_period)}d_{int(groups)}g"
+def _analysis_cells_for_cache(cache_dir: Path) -> list[dict]:
+    """List available score analysis cells under both new and legacy cache layouts."""
+    cells: list[dict] = []
+    analysis_v2 = cache_dir / "analysis_v2"
+    if analysis_v2.exists():
+        for pool_dir in sorted(p for p in analysis_v2.iterdir() if p.is_dir()):
+            for mode_dir in sorted(p for p in pool_dir.iterdir() if p.is_dir()):
+                for out_dir in sorted(p for p in mode_dir.iterdir() if p.is_dir()):
+                    m = re.match(r"rebalance_(\d+)d$", out_dir.name)
+                    if not m:
+                        continue
+                    if (out_dir / "long_nav.parquet").exists() or (out_dir / "summary.json").exists():
+                        cells.append({
+                            "layout": "analysis_v2",
+                            "analysis_name": "analysis_v2",
+                            "pool": pool_dir.name,
+                            "preprocess_mode": mode_dir.name,
+                            "rebalance_period": int(m.group(1)),
+                            "groups": None,
+                            "path": out_dir,
+                        })
+    for out_dir in sorted(cache_dir.glob("analysis_*d_*g")):
+        m = re.match(r"analysis_(\d+)d_(\d+)g$", out_dir.name)
+        if not m:
+            continue
+        cells.append({
+            "layout": "legacy",
+            "analysis_name": out_dir.name,
+            "pool": "legacy",
+            "preprocess_mode": "raw",
+            "rebalance_period": int(m.group(1)),
+            "groups": int(m.group(2)),
+            "path": out_dir,
+        })
+    return cells
+
+
+def _select_analysis_cell(
+    cache_dir: Path,
+    *,
+    rebalance_period: int,
+    groups: int,
+    pool: str | None,
+    preprocess_mode: str | None,
+    analysis_name: str | None,
+) -> dict | None:
+    cells = _analysis_cells_for_cache(cache_dir)
+    if not cells:
+        return None
+
+    desired_pool = (pool or "all_market").strip()
+    desired_mode = (preprocess_mode or "raw").strip()
+    desired_analysis = (analysis_name or "analysis_v2").strip()
+
+    def score(cell: dict) -> tuple[int, int, int, int, int]:
+        period_hit = int(cell["rebalance_period"] == int(rebalance_period))
+        analysis_hit = int(cell["analysis_name"] == desired_analysis)
+        pool_hit = int(cell["pool"] == desired_pool)
+        mode_hit = int(cell["preprocess_mode"] == desired_mode)
+        legacy_ok = int(cell["layout"] == "legacy" and desired_pool in {"", "all_market", "legacy"})
+        return (period_hit, analysis_hit, pool_hit or legacy_ok, mode_hit, int(cell["layout"] == "analysis_v2"))
+
+    best = sorted(cells, key=score, reverse=True)[0]
+    if best["rebalance_period"] != int(rebalance_period):
+        exact_period = [cell for cell in cells if int(cell["rebalance_period"]) == int(rebalance_period)]
+        if exact_period:
+            best = sorted(exact_period, key=score, reverse=True)[0]
+    return best
+
+
+def _shared_artifact_path(out_dir: Path, name: str) -> Path:
+    """Resolve deduped analysis artifacts from period/mode/pool levels."""
+    candidates = [
+        out_dir / name,
+        out_dir.parent / name,
+        out_dir.parent.parent / name,
+    ]
+    for path in candidates:
+        if path.exists():
+            return path
+    return out_dir / name
 
 
 def _read_json_file(path: Path, default):
@@ -879,7 +958,7 @@ def _backtest_report_missing_detail(factor_code: str, out_dir: Path) -> str:
         f"{factor_code} 缺少标准回测产物: {out_dir.relative_to(PROJECT_ROOT)}。"
         "Web 不在请求线程内实时计算因子/回测；请点击因子详情页 Run，"
         "或运行 `python -m data.pipeline.sources.factor_standard.cli backtest "
-        f"{factor_code} --backtest-period <N> --backtest-groups <G>` 生成。"
+        f"{factor_code} --backtest-periods <N> --pools all_market,csi1000 --preprocess-modes raw,neutralized` 生成。"
     )
 
 
@@ -888,26 +967,37 @@ async def factor_backtest_report(
     factor_code: str,
     rebalance_period: int = 10,
     groups: int = 20,
+    pool: str = "all_market",
+    preprocess_mode: str = "raw",
+    analysis_name: str = "analysis_v2",
+    long_method: str = "group_top",
+    horizon: str = "1y",
     start: str | None = None,
     end: str | None = None,
 ):
     """Return standard factor report data from factor_standard artifacts only."""
-    if rebalance_period not in {5, 10, 20, 60}:
-        raise HTTPException(status_code=400, detail="rebalance_period 仅支持 5/10/20/60")
-    if groups not in {10, 20}:
-        raise HTTPException(status_code=400, detail="groups 仅支持 10/20")
+    if int(rebalance_period) <= 0:
+        raise HTTPException(status_code=400, detail="rebalance_period 必须为正整数")
 
     root_cache_dir, meta = _standard_cache_dir_for(factor_code)
     cache_dir = _score_cache_dir_for_report(root_cache_dir, factor_code)
-    out_dir = _analysis_dir_for_report(cache_dir, rebalance_period, groups)
-    if not out_dir.exists():
+    cell = _select_analysis_cell(
+        cache_dir,
+        rebalance_period=rebalance_period,
+        groups=groups,
+        pool=pool,
+        preprocess_mode=preprocess_mode,
+        analysis_name=analysis_name,
+    )
+    out_dir = Path(cell["path"]) if cell is not None else cache_dir / analysis_name / pool / preprocess_mode / f"rebalance_{int(rebalance_period)}d"
+    if cell is None or not out_dir.exists():
         raise HTTPException(
             status_code=404,
             detail=_backtest_report_missing_detail(factor_code, out_dir),
         )
 
     required = ["long_nav.parquet", "group_nav.parquet", "ic_series.parquet", "coverage.parquet"]
-    missing = [name for name in required if not (out_dir / name).exists()]
+    missing = [name for name in required if not _shared_artifact_path(out_dir, name).exists()]
     if missing:
         raise HTTPException(
             status_code=404,
@@ -917,10 +1007,22 @@ async def factor_backtest_report(
     long_df = _slice_frame(_read_frame(out_dir / "long_nav.parquet"), start, end)
     drawdown_df = _slice_frame(_read_frame(out_dir / "drawdown.parquet"), start, end)
     group_navs = _slice_frame(_read_frame(out_dir / "group_nav.parquet"), start, end)
-    group_summary = _read_frame(out_dir / "group_summary.parquet")
+    import pandas as pd
+
+    group_summary = pd.read_parquet(out_dir / "group_summary.parquet") if (out_dir / "group_summary.parquet").exists() else None
+    long_method_summary = (
+        pd.read_parquet(out_dir / "long_method_summary.parquet")
+        if (out_dir / "long_method_summary.parquet").exists()
+        else None
+    )
     ic_df = _slice_frame(_read_frame(out_dir / "ic_series.parquet"), start, end)
     cumulative_ic = _slice_frame(_read_frame(out_dir / "cumulative_ic.parquet"), start, end)
-    coverage_df = _slice_frame(_read_frame(out_dir / "coverage.parquet"), start, end)
+    coverage_df = _slice_frame(_read_frame(_shared_artifact_path(out_dir, "coverage.parquet")), start, end)
+    period_labels = (
+        pd.read_parquet(out_dir / "period_labels.parquet")
+        if (out_dir / "period_labels.parquet").exists()
+        else pd.DataFrame()
+    )
     warnings = _read_json_file(out_dir / "warnings.json", [])
     summary_json = _read_json_file(out_dir / "summary.json", {})
     params = _read_json_file(out_dir / "params.json", {})
@@ -928,18 +1030,34 @@ async def factor_backtest_report(
     if long_df is None or long_df.empty:
         raise HTTPException(status_code=404, detail="所选区间无标准回测净值序列")
 
+    requested_long = str(long_method or "group_top").strip() or "group_top"
+    available_long_methods = []
+    if long_method_summary is not None and not long_method_summary.empty and "long_method" in long_method_summary.columns:
+        available_long_methods = [str(v) for v in long_method_summary["long_method"].dropna().unique().tolist()]
+    if not available_long_methods:
+        available_long_methods = [
+            col[:-9]
+            for col in long_df.columns
+            if str(col).endswith("_long_nav") and str(col) not in {"long_nav"}
+        ]
+    if requested_long not in available_long_methods:
+        requested_long = "group_top" if "group_top" in available_long_methods else (available_long_methods[0] if available_long_methods else "long")
+
+    long_nav_col = f"{requested_long}_long_nav" if f"{requested_long}_long_nav" in long_df.columns else "long_nav"
+    benchmark_nav_col = f"{requested_long}_benchmark_nav" if f"{requested_long}_benchmark_nav" in long_df.columns else "benchmark_nav"
+    relative_nav_col = f"{requested_long}_relative_nav" if f"{requested_long}_relative_nav" in long_df.columns else "long_relative_nav"
     long_series = _series_from_frame(
         long_df,
-        ["long_nav", "benchmark_nav", "long_relative_nav"],
+        [long_nav_col, benchmark_nav_col, relative_nav_col],
         {
-            "long_nav": "多头净值",
-            "benchmark_nav": "基准净值",
-            "long_relative_nav": "相对基准净值",
+            long_nav_col: f"{requested_long} 多头净值",
+            benchmark_nav_col: "基准净值",
+            relative_nav_col: "相对基准净值",
         },
     )
     for col, name in [
-        ("long_drawdown", "多头回撤"),
-        ("long_relative_drawdown", "相对基准回撤"),
+        (long_nav_col.replace("_nav", "_drawdown"), "多头回撤"),
+        (relative_nav_col.replace("_nav", "_drawdown"), "相对基准回撤"),
     ]:
         s = _series_from_frame(drawdown_df, [col], {col: name})
         for item in s:
@@ -965,11 +1083,12 @@ async def factor_backtest_report(
 
     ic_series = []
     if ic_df is not None and not ic_df.empty:
-        ic_col = f"ic_{int(rebalance_period)}d" if f"ic_{int(rebalance_period)}d" in ic_df.columns else ic_df.columns[0]
+        report_period = int(cell["rebalance_period"])
+        ic_col = f"ic_{report_period}d" if f"ic_{report_period}d" in ic_df.columns else ic_df.columns[0]
         ic_series = _series_from_frame(ic_df, [ic_col], {ic_col: f"IC({rebalance_period}d)"})
         cum_col = (
-            f"cum_ic_{int(rebalance_period)}d"
-            if cumulative_ic is not None and f"cum_ic_{int(rebalance_period)}d" in cumulative_ic.columns
+            f"cumulative_ic_{report_period}d"
+            if cumulative_ic is not None and f"cumulative_ic_{report_period}d" in cumulative_ic.columns
             else (cumulative_ic.columns[0] if cumulative_ic is not None and len(cumulative_ic.columns) else None)
         )
         cum = _series_from_frame(cumulative_ic, [cum_col], {cum_col: "累计IC"}) if cum_col is not None else []
@@ -998,13 +1117,47 @@ async def factor_backtest_report(
             date_min = d0 if date_min is None else min(date_min, d0)
             date_max = d1 if date_max is None else max(date_max, d1)
 
-    available_pairs = []
-    for path in sorted(cache_dir.glob("analysis_*d_*g")):
-        m = re.match(r"analysis_(\d+)d_(\d+)g$", path.name)
-        if m:
-            available_pairs.append((int(m.group(1)), int(m.group(2))))
+    available_cells = _analysis_cells_for_cache(cache_dir)
+    available_pairs = [
+        (int(item["rebalance_period"]), int(item["groups"] or groups))
+        for item in available_cells
+    ]
     available_rebalance_periods = sorted({p for p, _ in available_pairs}) or [rebalance_period]
     available_groups = sorted({g for _, g in available_pairs}, reverse=True) or [groups]
+    available_pools = sorted({str(item["pool"]) for item in available_cells}) or [str(cell["pool"])]
+    available_modes = sorted({str(item["preprocess_mode"]) for item in available_cells}) or [str(cell["preprocess_mode"])]
+    available_horizons: list[str] = []
+    label_rows: list[dict] = []
+    if not period_labels.empty:
+        label_frame = period_labels.reset_index()
+        if "long_method" in label_frame.columns:
+            label_frame = label_frame[label_frame["long_method"].astype(str) == requested_long]
+        if "horizon" in label_frame.columns:
+            available_horizons = [str(v) for v in label_frame["horizon"].dropna().unique().tolist()]
+            if horizon:
+                label_frame = label_frame[label_frame["horizon"].astype(str) == str(horizon)]
+        label_frame = label_frame.sort_values("date", ascending=False).head(200)
+        for _, row in label_frame.iterrows():
+            item = {}
+            for key, value in row.to_dict().items():
+                if key == "index":
+                    continue
+                numeric = _finite(value)
+                item[key] = numeric if numeric is not None else str(value)
+            label_rows.append(item)
+
+    selected_summary = {}
+    if long_method_summary is not None and not long_method_summary.empty:
+        rows = (
+            long_method_summary[long_method_summary["long_method"].astype(str) == requested_long]
+            if "long_method" in long_method_summary.columns
+            else long_method_summary
+        )
+        if not rows.empty:
+            for key, value in rows.iloc[0].to_dict().items():
+                numeric = _finite(value)
+                selected_summary[key] = numeric if numeric is not None else value
+
     warnings = list(warnings or [])
     warnings.append("Web 仅读取 factor_standard 标准产物；因子值计算与 score 回测由 quant_core.factor pipeline 调度完成。")
 
@@ -1013,12 +1166,23 @@ async def factor_backtest_report(
         "factor_name": meta.get("factor_name") or meta.get("name") or factor_code,
         "round": "standard_cache",
         "result_path": str(out_dir.relative_to(PROJECT_ROOT)),
-        "rebalance_period": rebalance_period,
-        "groups": groups,
+        "analysis_name": cell["analysis_name"],
+        "pool": cell["pool"],
+        "preprocess_mode": cell["preprocess_mode"],
+        "long_method": requested_long,
+        "label_horizon": horizon,
+        "rebalance_period": int(cell["rebalance_period"]),
+        "groups": int(cell["groups"] or groups),
         "available_rebalance_periods": available_rebalance_periods,
         "available_groups": available_groups,
+        "available_pools": available_pools,
+        "available_preprocess_modes": available_modes,
+        "available_long_methods": available_long_methods,
+        "available_label_horizons": available_horizons or ["1w", "1m", "1q", "half_year", "1y", "ytd", "3y"],
         "date_range": {"start": date_min, "end": date_max},
         "warnings": warnings,
+        "summary": selected_summary,
+        "period_labels": label_rows,
         "coverage_meta": {
             "target_universe": summary_json.get("target_universe"),
             "target_universe_matrix": summary_json.get("target_universe_matrix"),
@@ -1035,6 +1199,242 @@ async def factor_backtest_report(
             "ic": {"series": ic_series},
             "coverage": {"series": coverage_series},
         },
+    }
+
+
+def _metric_value(payload: dict, *names: str):
+    for name in names:
+        if name in payload:
+            return _finite(payload.get(name))
+    return None
+
+
+def _analysis_metric_row(
+    factor: dict,
+    *,
+    cache_dir: Path,
+    cell: dict,
+    long_method: str,
+) -> dict:
+    out_dir = Path(cell["path"])
+    summary_json = _read_json_file(out_dir / "summary.json", {})
+    metrics = summary_json.get("metrics") or {}
+    selected: dict = {}
+
+    try:
+        import pandas as pd
+
+        long_summary_path = out_dir / "long_method_summary.parquet"
+        if long_summary_path.exists():
+            frame = pd.read_parquet(long_summary_path)
+            if not frame.empty:
+                rows = frame
+                if "long_method" in frame.columns:
+                    rows = frame[frame["long_method"].astype(str) == long_method]
+                    if rows.empty:
+                        rows = frame
+                selected = rows.iloc[0].to_dict()
+    except Exception:  # noqa: BLE001
+        selected = {}
+
+    if not selected:
+        selected = metrics
+
+    return {
+        "factor_code": factor.get("factor_code"),
+        "factor_name": factor.get("factor_name") or factor.get("name") or factor.get("factor_code"),
+        "style": factor.get("style") or factor.get("category") or "other",
+        "analysis_name": cell["analysis_name"],
+        "pool": cell["pool"],
+        "preprocess_mode": cell["preprocess_mode"],
+        "rebalance_period": int(cell["rebalance_period"]),
+        "long_method": selected.get("long_method") or long_method,
+        "result_path": str(out_dir.relative_to(PROJECT_ROOT)),
+        "cache_path": str(cache_dir.relative_to(PROJECT_ROOT)),
+        "cumulative_return": _metric_value(selected, "cumulative_return", "long_cumulative_return"),
+        "relative_return": _metric_value(selected, "relative_return", "long_relative_return"),
+        "annualized_return": _metric_value(selected, "annualized_return", "long_annualized_return"),
+        "max_drawdown": _metric_value(selected, "max_drawdown"),
+        "volatility": _metric_value(selected, "volatility"),
+        "sharpe": _metric_value(selected, "sharpe"),
+        "calmar": _metric_value(selected, "calmar"),
+        "ic": _metric_value(selected, "ic"),
+        "icir": _metric_value(selected, "icir"),
+        "coverage": _metric_value(selected, "coverage"),
+    }
+
+
+def _dashboard_pairwise_rows(*, horizon: str, limit: int) -> tuple[list[dict], dict]:
+    path = CACHE_ROOT / "_cross_factor_correlation" / "pairwise_window_stats.parquet"
+    if not path.exists():
+        return [], {"status": "missing", "path": str(path.relative_to(PROJECT_ROOT))}
+    try:
+        import pandas as pd
+
+        frame = pd.read_parquet(path).reset_index()
+    except Exception as exc:  # noqa: BLE001
+        return [], {"status": "error", "error": f"{type(exc).__name__}: {exc}"}
+    if frame.empty:
+        return [], {"status": "empty", "path": str(path.relative_to(PROJECT_ROOT))}
+    if "horizon" in frame.columns:
+        scoped = frame[frame["horizon"].astype(str) == str(horizon)]
+        if scoped.empty:
+            scoped = frame
+    else:
+        scoped = frame
+    if "date" in scoped.columns:
+        latest = scoped["date"].max()
+        scoped = scoped[scoped["date"] == latest]
+    else:
+        latest = None
+    sort_col = "corr_abs_mean" if "corr_abs_mean" in scoped.columns else "corr"
+    if sort_col in scoped.columns:
+        scoped = scoped.assign(_abs=scoped[sort_col].abs()).sort_values("_abs", ascending=False)
+    rows = []
+    for _, row in scoped.head(max(int(limit), 1)).iterrows():
+        rows.append({
+            "date": str(row.get("date", latest))[:10],
+            "factor_a": str(row.get("factor_a", "")),
+            "factor_b": str(row.get("factor_b", "")),
+            "horizon": str(row.get("horizon", horizon)),
+            "corr_mean": _finite(row.get("corr_mean")),
+            "corr_abs_mean": _finite(row.get("corr_abs_mean")),
+            "corr_last": _finite(row.get("corr_last")),
+            "n_obs": _finite(row.get("n_obs")),
+        })
+    return rows, {
+        "status": "ok",
+        "path": str(path.relative_to(PROJECT_ROOT)),
+        "latest_date": str(latest)[:10] if latest is not None else "",
+    }
+
+
+def _dashboard_style_clusters(metric_rows: list[dict], pairwise_rows: list[dict]) -> list[dict]:
+    by_code = {str(row.get("factor_code")): row for row in metric_rows}
+    graph: dict[str, set[str]] = {code: set() for code in by_code}
+    for row in pairwise_rows:
+        corr = row.get("corr_abs_mean")
+        if corr is None:
+            corr = abs(row.get("corr_last") or 0)
+        if corr is None or float(corr) < 0.7:
+            continue
+        a = str(row.get("factor_a") or "")
+        b = str(row.get("factor_b") or "")
+        if a in graph and b in graph:
+            graph[a].add(b)
+            graph[b].add(a)
+
+    clusters: list[dict] = []
+    seen: set[str] = set()
+    for code in sorted(graph):
+        if code in seen or not graph[code]:
+            continue
+        stack = [code]
+        members: list[str] = []
+        seen.add(code)
+        while stack:
+            cur = stack.pop()
+            members.append(cur)
+            for nxt in sorted(graph[cur]):
+                if nxt not in seen:
+                    seen.add(nxt)
+                    stack.append(nxt)
+        if len(members) > 1:
+            styles = sorted({str(by_code[m].get("style") or "other") for m in members if m in by_code})
+            clusters.append({
+                "cluster": f"corr_cluster_{len(clusters) + 1}",
+                "method": "pairwise_abs_corr>=0.7",
+                "style": " / ".join(styles),
+                "factor_count": len(members),
+                "factors": members[:12],
+            })
+    if clusters:
+        return clusters
+
+    grouped: dict[str, list[dict]] = {}
+    for row in metric_rows:
+        grouped.setdefault(str(row.get("style") or "other"), []).append(row)
+    for style, rows in sorted(grouped.items(), key=lambda item: (-len(item[1]), item[0])):
+        sharpe_vals = [row.get("sharpe") for row in rows if row.get("sharpe") is not None]
+        clusters.append({
+            "cluster": style,
+            "method": "style_fallback",
+            "style": style,
+            "factor_count": len(rows),
+            "avg_sharpe": sum(sharpe_vals) / len(sharpe_vals) if sharpe_vals else None,
+            "factors": [str(row.get("factor_code")) for row in rows[:12]],
+        })
+    return clusters
+
+
+@router.get("/dashboard")
+async def factor_dashboard(
+    pool: str = "all_market",
+    preprocess_mode: str = "raw",
+    rebalance_period: int = 10,
+    long_method: str = "group_top",
+    horizon: str = "1y",
+    limit: int = 80,
+):
+    """全局标准因子统计页: 风险收益、两两相关性与风格聚类."""
+    factors = _list_standard_factors()
+    metric_rows: list[dict] = []
+    cache_ready = 0
+    analysis_ready = 0
+    style_counts: dict[str, int] = {}
+    for factor in factors:
+        style = str(factor.get("style") or factor.get("category") or "other")
+        style_counts[style] = style_counts.get(style, 0) + 1
+        try:
+            root_cache_dir, _ = _standard_cache_dir_for(str(factor.get("factor_code")))
+            cache_dir = _score_cache_dir_for_report(root_cache_dir, str(factor.get("factor_code")))
+            cache_ready += 1
+        except HTTPException:
+            continue
+        cell = _select_analysis_cell(
+            cache_dir,
+            rebalance_period=rebalance_period,
+            groups=20,
+            pool=pool,
+            preprocess_mode=preprocess_mode,
+            analysis_name="analysis_v2",
+        )
+        if cell is None:
+            continue
+        analysis_ready += 1
+        metric_rows.append(_analysis_metric_row(factor, cache_dir=cache_dir, cell=cell, long_method=long_method))
+
+    metric_rows = sorted(
+        metric_rows,
+        key=lambda row: (row.get("sharpe") is not None, row.get("sharpe") or -9999),
+        reverse=True,
+    )
+    pairwise_rows, pairwise_meta = _dashboard_pairwise_rows(horizon=horizon, limit=limit)
+    clusters = _dashboard_style_clusters(metric_rows, pairwise_rows)
+
+    sharpe_vals = [row["sharpe"] for row in metric_rows if row.get("sharpe") is not None]
+    ic_vals = [row["ic"] for row in metric_rows if row.get("ic") is not None]
+    return {
+        "params": {
+            "pool": pool,
+            "preprocess_mode": preprocess_mode,
+            "rebalance_period": int(rebalance_period),
+            "long_method": long_method,
+            "horizon": horizon,
+        },
+        "summary": {
+            "factor_total": len(factors),
+            "cache_ready": cache_ready,
+            "analysis_ready": analysis_ready,
+            "style_count": len(style_counts),
+            "avg_sharpe": sum(sharpe_vals) / len(sharpe_vals) if sharpe_vals else None,
+            "avg_ic": sum(ic_vals) / len(ic_vals) if ic_vals else None,
+        },
+        "styles": [{"style": key, "count": value} for key, value in sorted(style_counts.items())],
+        "risk_return": metric_rows[: max(int(limit), 1)],
+        "pairwise": pairwise_rows,
+        "pairwise_meta": pairwise_meta,
+        "style_clusters": clusters,
     }
 
 

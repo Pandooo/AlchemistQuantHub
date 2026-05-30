@@ -2,10 +2,12 @@ import React, { useState } from 'react';
 import { Input, Tabs, Button, Typography, Tooltip, Tag, Spin } from 'antd';
 import { PlusOutlined, SearchOutlined, CheckCircleOutlined, WarningOutlined, CloseCircleOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
+import { useSearchParams } from 'react-router-dom';
 import { apiFetch } from '../../api/client';
 import FactorEditor from './_components/FactorEditor';
 import FactorQuickCheck from './_components/FactorQuickCheck';
 import FactorDataTopology from './_components/FactorDataTopology';
+import FactorGlobalDashboard from './_components/FactorGlobalDashboard';
 
 const { Text } = Typography;
 
@@ -26,12 +28,29 @@ interface FactorDataStatus {
   factor_code: string;
   name: string;
   style: string;
-  matrix_deps: { name: string; exists: boolean; mtime: string }[];
+  matrix_deps: {
+    name: string;
+    exists: boolean;
+    mtime: string;
+    update_time?: string;
+    time_range?: string;
+    watermark_date?: string;
+    frequency?: string;
+  }[];
   all_matrix_ok: boolean;
   matrix_count: number;
   cache_status: 'ok' | 'stale' | 'missing';
+  cache_first_date?: string;
   cache_last_date: string;
   cache_gap_days: number;
+  stale_threshold?: number;
+  factor_updated_at?: string;
+  cache_updated_at?: string;
+  standard_updated_at?: string;
+  data_watermark_date?: string;
+  upstream_watermark_date?: string;
+  last_run_end?: string;
+  state_updated_at?: string;
 }
 
 const STYLE_COLORS: Record<string, string> = {
@@ -40,30 +59,96 @@ const STYLE_COLORS: Record<string, string> = {
   size: 'geekblue', reversal: 'volcano', other: 'default',
 };
 
+function shortDate(value?: string): string {
+  if (!value) return '-';
+  return value.slice(0, 10);
+}
+
+function shortDateTime(value?: string): string {
+  if (!value) return '-';
+  const normalized = value.replace('T', ' ');
+  return normalized.length > 16 ? normalized.slice(0, 16) : normalized;
+}
+
+function statusText(status?: FactorDataStatus): string {
+  if (!status) return '未知';
+  if (!status.all_matrix_ok) return 'Matrix 缺失';
+  if (status.cache_status === 'missing') return 'Cache 缺失';
+  if (status.cache_status === 'stale') return '数据滞后';
+  return '数据正常';
+}
+
+function statusTooltip(status: FactorDataStatus): React.ReactNode {
+  const missing = status.matrix_deps.filter((m) => !m.exists).map((m) => m.name);
+  return (
+    <div style={{ fontSize: 12, lineHeight: 1.7 }}>
+      <div>{statusText(status)}</div>
+      <div>因子更新: {shortDateTime(status.factor_updated_at || status.cache_updated_at || status.standard_updated_at)}</div>
+      <div>数据水位: {shortDate(status.data_watermark_date || status.cache_last_date)}</div>
+      <div>依赖水位: {shortDate(status.upstream_watermark_date)}</div>
+      <div>Cache 水位: {shortDate(status.cache_last_date)} · 滞后 {status.cache_gap_days < 0 ? '-' : `${status.cache_gap_days}d`}</div>
+      {missing.length > 0 && <div>缺失 Matrix: {missing.slice(0, 3).join(', ')}{missing.length > 3 ? ` +${missing.length - 3}` : ''}</div>}
+    </div>
+  );
+}
+
 const DataStatusDot: React.FC<{ status?: FactorDataStatus }> = ({ status }) => {
   if (!status) return null;
   const { cache_status, all_matrix_ok } = status;
 
   if (cache_status === 'ok' && all_matrix_ok) {
-    return <Tooltip title={`数据正常 · 截止 ${status.cache_last_date}`}>
+    return <Tooltip title={statusTooltip(status)}>
       <CheckCircleOutlined style={{ fontSize: 10, color: 'var(--success)' }} />
     </Tooltip>;
   }
   if (cache_status === 'missing' || !all_matrix_ok) {
-    const msg = !all_matrix_ok ? 'Matrix 缺失' : 'Cache 缺失';
-    return <Tooltip title={msg}>
+    return <Tooltip title={statusTooltip(status)}>
       <CloseCircleOutlined style={{ fontSize: 10, color: '#ef4444' }} />
     </Tooltip>;
   }
-  return <Tooltip title={`数据滞后 ${status.cache_gap_days} 天`}>
+  return <Tooltip title={statusTooltip(status)}>
     <WarningOutlined style={{ fontSize: 10, color: '#d97706' }} />
   </Tooltip>;
 };
 
+const FactorStatusBar: React.FC<{ status?: FactorDataStatus }> = ({ status }) => {
+  if (!status) return null;
+  const watermark = status.data_watermark_date || status.cache_last_date;
+  const updatedAt = status.factor_updated_at || status.cache_updated_at || status.standard_updated_at;
+  return (
+    <div style={{
+      flexShrink: 0,
+      padding: '6px 16px',
+      borderBottom: '1px solid var(--line)',
+      display: 'flex',
+      alignItems: 'center',
+      gap: 8,
+      flexWrap: 'wrap',
+      background: 'var(--bg-panel)',
+      fontSize: 12,
+    }}>
+      <Tooltip title={statusTooltip(status)}>
+        <Tag color={status.cache_status === 'ok' && status.all_matrix_ok ? 'success' : status.cache_status === 'stale' ? 'warning' : 'error'}>
+          {statusText(status)}
+        </Tag>
+      </Tooltip>
+      <Text type="secondary">因子更新</Text>
+      <Text>{shortDateTime(updatedAt)}</Text>
+      <Text type="secondary">数据水位</Text>
+      <Text>{shortDate(watermark)}</Text>
+      <Text type="secondary">依赖水位</Text>
+      <Text>{shortDate(status.upstream_watermark_date)}</Text>
+      <Text type="secondary">Matrix</Text>
+      <Text>{status.matrix_count} 个 · {status.all_matrix_ok ? '完整' : '缺失'}</Text>
+    </div>
+  );
+};
+
 const FactorWorkbench: React.FC = () => {
   const [search, setSearch] = useState('');
-  const [selectedCode, setSelectedCode] = useState<string>('');
-  const [activeTab, setActiveTab] = useState('editor');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const selectedCode = searchParams.get('factor') || searchParams.get('code') || '';
+  const activeTab = searchParams.get('tab') || (selectedCode ? 'backtest' : 'global');
 
   const { data: catalogData, isLoading: catalogLoading } = useQuery({
     queryKey: ['factor-catalog'],
@@ -76,11 +161,13 @@ const FactorWorkbench: React.FC = () => {
   });
 
   const factors = catalogData?.factors || [];
-  const selected = factors.find((f) => f.factor_code === selectedCode) || factors[0];
+  const selected = factors.find((f) => f.factor_code === selectedCode);
 
   const dataStatusMap = new Map<string, FactorDataStatus>();
+  const dataStatusByCode: Record<string, FactorDataStatus> = {};
   for (const ds of dataStatusResp?.items || []) {
     dataStatusMap.set(ds.factor_code, ds);
+    dataStatusByCode[ds.factor_code] = ds;
   }
 
   const filtered = factors.filter((f) => {
@@ -103,6 +190,34 @@ const FactorWorkbench: React.FC = () => {
   if (catalogLoading) {
     return <div style={{ flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'center' }}><Spin /></div>;
   }
+
+  const patchParams = (patch: Record<string, string | number | null>, replace = false) => {
+    const next = new URLSearchParams(searchParams);
+    for (const [key, value] of Object.entries(patch)) {
+      if (value === null || value === '') {
+        next.delete(key);
+      } else {
+        next.set(key, String(value));
+      }
+    }
+    setSearchParams(next, { replace });
+  };
+
+  const openFactor = (factorCode: string, tab = 'backtest') => {
+    patchParams({ factor: factorCode, code: null, tab });
+  };
+
+  const globalParams = {
+    pool: searchParams.get('pool') || 'all_market',
+    preprocessMode: searchParams.get('mode') || 'raw',
+    rebalancePeriod: Number(searchParams.get('period') || 10),
+    longMethod: searchParams.get('long') || 'group_top',
+    horizon: searchParams.get('horizon') || '1y',
+  };
+  const effectiveTab = selected
+    ? (activeTab === 'global' ? 'backtest' : activeTab)
+    : (activeTab === 'data-topology' ? 'data-topology' : 'global');
+  const selectedStatus = selected ? dataStatusMap.get(selected.factor_code) : undefined;
 
   return (
     <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
@@ -131,6 +246,21 @@ const FactorWorkbench: React.FC = () => {
           </Tooltip>
         </div>
 
+        <div
+          onClick={() => patchParams({ factor: null, code: null, tab: null })}
+          style={{
+            margin: '0 8px 8px',
+            padding: '7px 8px',
+            borderRadius: 4,
+            cursor: 'pointer',
+            background: !selected && effectiveTab === 'global' ? 'var(--accent-soft)' : 'transparent',
+            border: '1px solid var(--line)',
+          }}
+        >
+          <Text strong style={{ fontSize: 12 }}>全局统计</Text>
+          <div><Text type="secondary" style={{ fontSize: 11 }}>风险收益 · 两两相关性 · 风格聚类</Text></div>
+        </div>
+
         <div style={{ flex: 1, overflow: 'auto', padding: '0 4px', minHeight: 0 }}>
           {Object.entries(byStyle).map(([style, items]) => (
             <div key={style}>
@@ -142,7 +272,7 @@ const FactorWorkbench: React.FC = () => {
                 return (
                   <div
                     key={f.factor_code}
-                    onClick={() => setSelectedCode(f.factor_code)}
+                    onClick={() => openFactor(f.factor_code)}
                     style={{
                       padding: '6px 8px',
                       borderRadius: 4,
@@ -165,6 +295,14 @@ const FactorWorkbench: React.FC = () => {
                     <Text type="secondary" style={{ fontSize: 11, fontFamily: 'var(--font-mono)' }}>
                       {f.factor_code} · {f.package_version || 'v1'}
                     </Text>
+                    <div style={{ display: 'flex', gap: 8, marginTop: 2, minWidth: 0 }}>
+                      <Text type="secondary" style={{ fontSize: 10 }}>
+                        水位 {shortDate(ds?.data_watermark_date || ds?.cache_last_date)}
+                      </Text>
+                      <Text type="secondary" style={{ fontSize: 10 }} ellipsis>
+                        更新 {shortDate(ds?.factor_updated_at || ds?.cache_updated_at || ds?.standard_updated_at)}
+                      </Text>
+                    </div>
                   </div>
                 );
               })}
@@ -176,23 +314,46 @@ const FactorWorkbench: React.FC = () => {
       {/* 工作区 */}
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minHeight: 0 }}>
         <Tabs
-          activeKey={activeTab}
-          onChange={setActiveTab}
+          activeKey={effectiveTab}
+          onChange={(tab) => patchParams({ tab })}
           style={{ padding: '0 16px', marginBottom: 0, flexShrink: 0 }}
           items={[
-            { key: 'editor', label: '编辑' },
-            { key: 'quickcheck', label: '回测' },
+            { key: 'global', label: '全局', disabled: !!selected },
+            { key: 'backtest', label: '回测' },
+            { key: 'labels', label: '标签' },
             { key: 'data-topology', label: '数据拓扑' },
+            { key: 'editor', label: '编辑' },
           ]}
         />
+        {selected && <FactorStatusBar status={selectedStatus} />}
         <div style={{ flex: 1, overflow: 'hidden', minHeight: 0, position: 'relative' }}>
-          {selected && activeTab === 'editor' && (
-            <FactorEditor factor={{ code: selected.name, name: selected.factor_code, path: selected.standard_path || '', style: selected.style }} />
+          {!selected && effectiveTab === 'global' && (
+            <FactorGlobalDashboard
+              params={globalParams}
+              statusByCode={dataStatusByCode}
+              onParamsChange={(patch) => patchParams({
+                ...(patch.pool !== undefined ? { pool: patch.pool } : {}),
+                ...(patch.preprocessMode !== undefined ? { mode: patch.preprocessMode } : {}),
+                ...(patch.rebalancePeriod !== undefined ? { period: patch.rebalancePeriod } : {}),
+                ...(patch.longMethod !== undefined ? { long: patch.longMethod } : {}),
+                ...(patch.horizon !== undefined ? { horizon: patch.horizon } : {}),
+              })}
+              onOpenFactor={openFactor}
+            />
           )}
-          {selected && activeTab === 'quickcheck' && (
+          {!selected && effectiveTab === 'data-topology' && (
+            <FactorDataTopology factorName="" factorCode="全局拓扑" />
+          )}
+          {selected && effectiveTab === 'backtest' && (
             <FactorQuickCheck factor={{ code: selected.name, name: selected.factor_code, style: selected.style }} />
           )}
-          {selected && activeTab === 'data-topology' && (
+          {selected && effectiveTab === 'labels' && (
+            <FactorQuickCheck factor={{ code: selected.name, name: selected.factor_code, style: selected.style }} focus="labels" />
+          )}
+          {selected && effectiveTab === 'editor' && (
+            <FactorEditor factor={{ code: selected.name, name: selected.factor_code, path: selected.standard_path || '', style: selected.style }} />
+          )}
+          {selected && effectiveTab === 'data-topology' && (
             <FactorDataTopology factorName={selected.name} factorCode={selected.factor_code} />
           )}
         </div>

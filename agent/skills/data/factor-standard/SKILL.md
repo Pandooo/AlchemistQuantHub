@@ -13,7 +13,8 @@ produces:
   - ".data/state_index.sqlite (scan_factor_standard 同步标准因子实体)"
   - "{paths.cache.factor}/<style>/<factor_name>/score.parquet"
   - "{paths.cache.factor}/<style>/<factor_name>/meta.md"
-  - "{paths.cache.factor}/<style>/<factor_name>/analysis_{h}d_{g}g/"
+  - "{paths.cache.factor}/<style>/<factor_name>/analysis_v2/<pool>/<raw|neutralized>/rebalance_{h}d/"
+  - "{paths.cache.factor}/_cross_factor_correlation/"
   - "{paths.cache.factor}/<style>/<factor_name>/artifacts/ (模型类因子可选)"
 ---
 
@@ -54,6 +55,7 @@ produces:
 | 已有 score cache 增量更新 | 先 `plan FACTOR_CODE` | `update FACTOR_CODE` |
 | 每日/批量维护所有因子 | 先 `plan-all` | `update-all [-j N]` |
 | 只刷新回测与图表 | 确认 `score.parquet` 已存在 | `backtest FACTOR_CODE` |
+| 刷新全因子两两截面相关性 | 确认至少两个 standard 因子已有 `score.parquet` | `cross-corr` |
 | matrix 更新后查影响面 | 输入 matrix field/name | `affected-by-matrix FIELD...` |
 | score cache 已有但 StateIndex 运行记录缺失 | 先 `status/state` 验证 | `repair-registry FACTOR_CODE` |
 | 模型类因子缺权重/需训练计划 | 先看普通 `plan` | `plan-model FACTOR_CODE [--write]` |
@@ -119,6 +121,18 @@ produces:
 .venv/bin/python3 -m data.pipeline.sources.factor_standard.cli backtest FACTOR_CODE
 ```
 
+扩容后的默认网格会按 `all_market/000985.XSHG/932000.INDX/000852.XSHG/000906.XSHG/000905.XSHG/000300.XSHG/000016.XSHG/000510.XSHG`
+× `raw/neutralized` × `5D/10D/20D` 生成产物。需要缩小范围时显式传:
+
+```bash
+.venv/bin/python3 -m data.pipeline.sources.factor_standard.cli backtest FACTOR_CODE \
+  --pools all_market,000852.XSHG,000300.XSHG \
+  --preprocess-modes raw,neutralized \
+  --backtest-periods 5,10,20
+```
+
+若要输出 CNE5 风格相关性，必须先把 Barra 暴露转成 matrix，再通过 `--barra-fields` 传 matrix 名；skill 不直接读 `.data/raw/mkt`。
+
 默认评估层不做 winsorize / standardize / neutralize，避免和 `factor.py` 的 `post_processing` 重复。只有用户明确要求评估层处理时才传：
 
 ```bash
@@ -166,7 +180,8 @@ matrix 更新后，先查影响面再更新：
 验收重点：
 - `score.parquet` 存在，日期范围符合计划。
 - `meta.md` 已更新。
-- `analysis_{h}d_{g}g/` 在需要回测时存在。
+- `analysis_v2/<pool>/<raw|neutralized>/rebalance_{h}d/` 在需要回测时存在。
+- 全因子相关性任务使用 `cross-corr` 后，`_cross_factor_correlation/pairwise_by_date.parquet` 与 `pairwise_window_stats.parquet` 存在。
 - `state` 中的 `next_action`、阻塞原因和运行记录与本次结果一致。
 - 批量任务需要汇总 done / skipped / failed，并把 failed 的错误逐项列出。
 
