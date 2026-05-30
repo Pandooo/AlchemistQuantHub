@@ -253,6 +253,9 @@ Step 5: 复制代码:
         - exploration/factor.py → v{N+1}/factor.py (确保类属性声明完整元信息)
 Step 6: scanner.scan_factors() 更新 StateIndex
 Step 7: 调 factor_standard pipeline 落 cache 第三层:
+        - 默认用 rounds/r{N}/factors/<FACTOR_CODE>/score.parquet 作为 research score seed
+        - seed 后调用 update_factor() 只补 seed end 之后的增量
+        - 仅在 --eval-start/--eval-end 或 --no-seed-cache 时走完整 init_factor 重算
         - score.parquet
         - meta.md
         - analysis_{h}d_{g}g/ (需要时由分析任务派生)
@@ -335,7 +338,8 @@ StateIndex 可随时从文件系统重建, 丢了不怕 — 事实源是 factor.
 | 操作 | 入口 | 何时调 |
 |---|---|---|
 | 扫描更新 StateIndex | `scanner.scan_factors()` | standardize 内部 / CLI rebuild |
-| 初始化 cache (跑 FactorRunner) | `FactorStandardPipeline.init_factor` | standardize 内部 |
+| 初始化 cache (research score seed + 增量) | `FactorStandardPipeline.seed_factor_from_score` | research/self_built standardize 默认 |
+| 初始化 cache (跑 FactorRunner 全量) | `FactorStandardPipeline.init_factor` | matrix_derived / 显式区间 / 禁用 seed |
 | 增量更新 cache | `cli.py update {factor_code}` | 用户手动 (M3+ 自动) |
 | 规划模型权重更新 | `cli.py plan-model {factor_code}` | 复杂模型因子增量前 |
 | 查看 cache 状态 / 孤儿检测 | `cli.py status` | 用户手动 |
@@ -359,6 +363,11 @@ StateIndex 可随时从文件系统重建, 丢了不怕 — 事实源是 factor.
 ```
 
 ★ **目录命名按 Barra 风格分层** (`{style}/{factor_name}`), 而非旧的 `{user}_factor_{name}`. 这与 `factor/standard/{style}/{factor_name}/v{N}/` 路径对齐.
+
+★ **research/self_built cache 初始化语义**: 已通过 gate 的 round score 是同一份公式的原始因子值,
+因此标准化默认执行“搬运 seed + 计算增量”, 而不是重新计算全历史。`meta.md` 会标记
+`seed_policy=research_score_seed_then_incremental_update`; 后续每日维护仍由 `update_factor()` 追加。
+只有 matrix_derived、显式指定评估区间或传 `--no-seed-cache` 时, 才使用 `init_factor()` 全量重算。
 
 ### §6.2.1 incremental_ready 判定
 

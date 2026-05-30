@@ -17,9 +17,12 @@
 standardize.py
   ↓ Step N: scan_factor_standard()
         ↓ 扫 factor.py 类属性 → 写入 StateIndex SQLite
-  ↓ Step N+1: FactorStandardPipeline.init_factor(factor_code)
-        ↓ 读 StateIndex + standard_path/factor.py
-        ↓ FactorRunner.run(start, end) — 跑因子值
+  ↓ Step N+1: FactorStandardPipeline 初始化第三层 cache
+        ↓ research/self_built: seed_factor_from_score(rounds/rN/.../score.parquet)
+        ↓   → 用已验收 research 原始 score 建立 cache 水位
+        ↓   → update_factor() 只补 seed end 之后的增量
+        ↓ matrix_derived / 显式区间 / 禁用 seed: init_factor(factor_code)
+        ↓   → FactorRunner.run(start, end) 跑完整区间
         ↓ 落 .data/cache/factor/{style}/{factor_name}/score.parquet + meta.md
         ↓ run_score_backtest(score.parquet, analysis_{rebalance_period}d_{n_groups}g/) — 回测与图表
   ↓ Step N+2: verify_standard.py 契约校验 (cache + StateIndex; backtest 产物由本 pipeline 维护)
@@ -82,8 +85,15 @@ python -m data.pipeline.sources.factor_standard.cli status ANALYST_FORECAST_BIAS
 
 | 文件 | 内容 | 写入方 |
 |---|---|---|
-| `score.parquet` | factor_values (date × symbol) | `FactorStandardPipeline.init_factor()` / `update_factor()` |
+| `score.parquet` | factor_values (date × symbol) | `FactorStandardPipeline.seed_factor_from_score()` / `init_factor()` / `update_factor()` |
 | `meta.md` | lineage (factor_code / standard_path / dependencies / shape / coverage / 增量边界说明) | 同上 |
+
+research/self_built 入库时, `standardize.py` 默认不会无脑全量重算 `score.parquet`。
+若最新通过 gate 的 round 中存在
+`rounds/rN/factors/<FACTOR_CODE>/score.parquet`, pipeline 会把它作为
+`research_score_seed_then_incremental_update` 初始化水位, 再调用 `update_factor()`
+只补 seed 结束日之后的增量。显式传 `--eval-start/--eval-end` 或
+`--no-seed-cache` 时才回到完整 `init_factor()` 路径。
 
 `analysis_{rebalance_period}d_{n_groups}g/` 是由 `quant_core.factor.backtest.run_score_backtest()` 生成的可重复派生目录:
 `summary.parquet` / `summary_by_year.parquet` / `group_nav.parquet` / `long_nav.parquet` /

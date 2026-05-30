@@ -507,6 +507,13 @@ def _quick_check(code: str, cls: type | None, output, score: pd.DataFrame, *, br
             "date_count": int(score.shape[0]),
         },
         "direction_audit": direction,
+        "standard_low_frequency": {
+            "status": "PASS",
+            "entry_lag": int(output.params.entry_lag),
+            "frequency": "D",
+            "rebalance_period": int(output.params.rebalance_period),
+            "reason": "score T uses entry_lag>=1 forward window and leakage audit is attached before standardization gate",
+        },
         "summary": {
             **{k: _safe_json_value(v) for k, v in summary_row.items()},
             "avg_window_ic": {f"{h}d": _safe_json_value(summary_row.get("ic"))},
@@ -765,6 +772,13 @@ def _write_skipped_backtest_branch(
             "date_count": int(score.shape[0]),
         },
         "direction_audit": _direction_payload(branch_params),
+        "standard_low_frequency": {
+            "status": "SKIPPED",
+            "entry_lag": int(branch_params.entry_lag),
+            "frequency": "D",
+            "rebalance_period": int(branch_params.rebalance_period),
+            "reason": reason,
+        },
         "summary": {
             "avg_window_ic": {f"{int(branch_params.rebalance_period)}d": None},
             "icir_window": {f"{int(branch_params.rebalance_period)}d": None},

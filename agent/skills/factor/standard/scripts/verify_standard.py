@@ -276,9 +276,26 @@ def check_incremental_ready(std_dir: Path) -> tuple[bool, str]:
     新约定 (CLAUDE.md P1 + construct §4.1): factor.py 只定义 Factor(BaseFactor) 子类, 不写 main(),
         时间由 FactorRunner.run / gateway cron 调用方传入, 因子天生 incremental_ready.
     """
-    factor_py = (std_dir / "factor.py").read_text(encoding="utf-8")
+    factor_py_path = std_dir / "factor.py"
+    factor_py = factor_py_path.read_text(encoding="utf-8")
+    try:
+        import importlib.util
+        from quant_core.factor import BaseFactor
+
+        spec = importlib.util.spec_from_file_location("std_factor_incremental_ready", factor_py_path)
+        if spec is not None and spec.loader is not None:
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            cls = getattr(mod, "Factor", None)
+            if isinstance(cls, type) and issubclass(cls, BaseFactor):
+                return True, (
+                    "incremental_ready=true "
+                    "(Factor 是 BaseFactor 子类, FactorRunner.run(start,end) 接管)"
+                )
+    except Exception:
+        pass
     if "BaseFactor" in factor_py and "(BaseFactor)" in factor_py:
-        return True, "incremental_ready=true (BaseFactor 范式天生参数化时间, FactorRunner.run(start,end) 接管)"
+        return True, "incremental_ready=true (BaseFactor 文本范式, FactorRunner.run(start,end) 接管)"
     env_vars = ("AQH_FACTOR_START_YEAR", "AQH_FACTOR_END_YEAR", "AQH_FACTOR_EVAL_START", "AQH_FACTOR_EVAL_END")
     found = [v for v in env_vars if v in factor_py]
     if len(found) < 4:

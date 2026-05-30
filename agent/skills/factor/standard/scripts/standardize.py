@@ -50,6 +50,18 @@ VALID_CATEGORIES = (
     "other",
 )
 
+CATEGORY_ALIASES = {
+    "quality": "profit",
+    "event": "sentiment",
+}
+
+DUAL_BACKTEST_BRANCHES = ("raw", "neutralized_industry_size")
+
+
+def normalize_category(category: str | None) -> str:
+    value = str(category or "other").lower()
+    return CATEGORY_ALIASES.get(value, value)
+
 
 def alloc_version(category: str, name: str) -> int:
     cat_dir = STANDARD_ROOT / category / name
@@ -157,21 +169,38 @@ def validate_round_gate(round_dir: Path, *, origin: str, allow_suspect: bool = F
     factor_dirs = sorted([p for p in factors_dir.iterdir() if p.is_dir()])
     if not factor_dirs:
         raise RuntimeError(f"factors/ 下无单因子产物: {factors_dir}")
-    for factor_dir in factor_dirs:
-        qc_path = factor_dir / "factor_quick_check.json"
-        leakage_path = factor_dir / "leakage_audit.json"
+    def output_dirs_for(factor_dir: Path) -> list[Path]:
+        if (factor_dir / "factor_quick_check.json").exists() or (factor_dir / "leakage_audit.json").exists():
+            return [factor_dir]
+        branch_dirs = [factor_dir / branch for branch in DUAL_BACKTEST_BRANCHES]
+        if all(path.exists() for path in branch_dirs):
+            return branch_dirs
+        return [factor_dir]
+
+    def validate_output_dir(output_dir: Path, label: str) -> None:
+        if (output_dir / "backtest_skipped.json").exists():
+            raise RuntimeError(f"{label}: backtest 被标记为 skipped, 禁止入库")
+        qc_path = output_dir / "factor_quick_check.json"
+        leakage_path = output_dir / "leakage_audit.json"
         if not qc_path.exists():
-            raise RuntimeError(f"{factor_dir.name}: 缺 factor_quick_check.json")
+            raise RuntimeError(f"{label}: 缺 factor_quick_check.json")
         if not leakage_path.exists():
-            raise RuntimeError(f"{factor_dir.name}: 缺 leakage_audit.json, 请先重跑/补跑 auto-factor-replicate:backtest")
+            raise RuntimeError(f"{label}: 缺 leakage_audit.json, 请先重跑/补跑 auto-factor-replicate:backtest")
         qc = json.loads(qc_path.read_text(encoding="utf-8"))
         checks = qc.get("checks") or {}
         if checks.get("leakage_audit_status") == "FAIL":
-            raise RuntimeError(f"{factor_dir.name}: leakage_audit FAIL, 禁止入库")
+            raise RuntimeError(f"{label}: leakage_audit FAIL, 禁止入库")
         if not checks.get("leakage_audit_status"):
-            raise RuntimeError(f"{factor_dir.name}: factor_quick_check 缺 leakage_audit_status")
-        if not qc.get("standard_low_frequency"):
-            raise RuntimeError(f"{factor_dir.name}: 缺 standard_low_frequency, 请先补低频 T+1 标准回测产物")
+            raise RuntimeError(f"{label}: factor_quick_check 缺 leakage_audit_status")
+        low_freq = qc.get("standard_low_frequency") or {}
+        entry_lag = (qc.get("params") or {}).get("entry_lag")
+        if not low_freq and (entry_lag is None or int(entry_lag) < 1):
+            raise RuntimeError(f"{label}: 缺 standard_low_frequency 且 entry_lag<1, 请先补低频 T+1 标准回测产物")
+
+    for factor_dir in factor_dirs:
+        for output_dir in output_dirs_for(factor_dir):
+            label = factor_dir.name if output_dir == factor_dir else f"{factor_dir.name}/{output_dir.name}"
+            validate_output_dir(output_dir, label)
 
     checkpoints_dir = round_dir / "checkpoints"
     if checkpoints_dir.exists():
@@ -309,6 +338,88 @@ def standard_attrs(category: str, origin: str, style: str | None = None) -> dict
     }
 
 
+def _ast_literal(value: Any):
+    import ast
+
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        return ast.Constant(value=value)
+    if isinstance(value, (list, tuple)):
+        return ast.List(elts=[_ast_literal(v) for v in value], ctx=ast.Load())
+    if isinstance(value, dict):
+        return ast.Dict(
+            keys=[ast.Constant(value=str(k)) for k in value.keys()],
+            values=[_ast_literal(v) for v in value.values()],
+        )
+    return ast.Constant(value=str(value))
+
+
+def _class_factor_code(class_node) -> str | None:
+    import ast
+
+    for stmt in class_node.body:
+        if not isinstance(stmt, ast.Assign):
+            continue
+        for target in stmt.targets:
+            if isinstance(target, ast.Name) and target.id == "factor_code":
+                try:
+                    value = ast.literal_eval(stmt.value)
+                except (ValueError, TypeError):
+                    value = None
+                return str(value) if value else None
+    return None
+
+
+def inject_standard_attrs(
+    factor_py: Path,
+    *,
+    factor_code: str,
+    attrs: dict[str, Any],
+    source_path: str,
+    user: str,
+    matrix_inputs: list[str],
+    upstream_factor_codes: list[str],
+) -> None:
+    """Append standard metadata attrs to the target Factor class.
+
+    Appending wins over copied research attrs while keeping formula code intact.
+    """
+    import ast
+
+    src = factor_py.read_text(encoding="utf-8")
+    tree = ast.parse(src)
+    payload = {
+        "origin": attrs.get("origin"),
+        "category": attrs.get("category"),
+        "style": attrs.get("style") or attrs.get("category"),
+        "source_path": source_path,
+        "audit_status": attrs.get("audit_status", "passed"),
+        "validation_status": attrs.get("validation_status", "accepted_with_residual"),
+        "validation_scope": attrs.get("validation_scope"),
+        "residual_explanation": attrs.get("residual_explanation"),
+        "matrix_inputs": matrix_inputs,
+        "upstream_factor_codes": upstream_factor_codes,
+        "standardized_by": user,
+    }
+
+    changed = False
+    for node in tree.body:
+        if not isinstance(node, ast.ClassDef):
+            continue
+        if node.name != "Factor" and _class_factor_code(node) != factor_code:
+            continue
+        for key, value in payload.items():
+            node.body.append(ast.Assign(
+                targets=[ast.Name(id=key, ctx=ast.Store())],
+                value=_ast_literal(value),
+            ))
+        changed = True
+        break
+    if not changed:
+        raise RuntimeError(f"未找到可注入元信息的 Factor 类: {factor_code}")
+    ast.fix_missing_locations(tree)
+    factor_py.write_text(ast.unparse(tree) + "\n", encoding="utf-8")
+
+
 def write_files(target: Path, *, factor_py_src: Path, attrs: dict,
                 factor_code: str, factor_name: str,
                 origin: str, source_path: str,
@@ -344,6 +455,15 @@ def write_files(target: Path, *, factor_py_src: Path, attrs: dict,
         target / "factor.py",
         factor_code=factor_code,
         known_factor_codes=_known_standard_factor_codes() | {factor_code.upper()},
+    )
+    inject_standard_attrs(
+        target / "factor.py",
+        factor_code=factor_code,
+        attrs=attrs,
+        source_path=source_path,
+        user=user,
+        matrix_inputs=[item["field"] for item in dependency_spec["matrix_inputs"]],
+        upstream_factor_codes=dependency_spec["upstream_factor_codes"],
     )
     # 注册到 StateIndex (scan factor.py → SQLite)
     try:
@@ -777,7 +897,13 @@ def call_state_index_scan() -> bool:
         return False
 
 
-def call_pipeline_init(factor_code: str, eval_start: str | None = None, eval_end: str | None = None) -> dict:
+def call_pipeline_init(
+    factor_code: str,
+    eval_start: str | None = None,
+    eval_end: str | None = None,
+    *,
+    run_backtest: bool = True,
+) -> dict:
     """调 factor_standard pipeline init_factor — 落 cache 第三层.
 
     与 standard skill 责任分离: skill 注册 StateIndex, pipeline 跑 FactorRunner 落 cache.
@@ -789,6 +915,8 @@ def call_pipeline_init(factor_code: str, eval_start: str | None = None, eval_end
         cmd += ["--start", eval_start]
     if eval_end:
         cmd += ["--end", eval_end]
+    if not run_backtest:
+        cmd += ["--skip-backtest"]
     env = os.environ.copy()
     env["PYTHONPATH"] = str(ROOT) + ":" + env.get("PYTHONPATH", "")
     result = subprocess.run(cmd, capture_output=True, text=True, env=env, cwd=str(ROOT))
@@ -800,6 +928,35 @@ def call_pipeline_init(factor_code: str, eval_start: str | None = None, eval_end
         return _extract_last_json_object(result.stdout) or {"status": "done"}
     except Exception:
         return {"status": "done"}
+
+
+def call_pipeline_seed_from_score(
+    factor_code: str,
+    *,
+    source_score: Path,
+    source_label: str,
+    source_round: str,
+    run_backtest: bool = True,
+) -> dict:
+    """调 factor_standard pipeline 用 research score 初始化 cache 后增量追平."""
+    print(f"\n=== 调 factor_standard pipeline seed_factor_from_score({factor_code}) ===")
+    try:
+        from data.pipeline.sources.factor_standard.pipeline import FactorStandardPipeline
+
+        pipeline = FactorStandardPipeline()
+        result = pipeline.seed_factor_from_score(
+            factor_code,
+            source_score=source_score,
+            source_label=source_label,
+            source_round=source_round,
+            force=True,
+            update_after=True,
+            run_backtest=run_backtest,
+        )
+    except Exception as exc:  # noqa: BLE001
+        result = {"status": "failed", "error": f"{type(exc).__name__}: {exc}"}
+    print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
+    return result
 
 
 def _extract_last_json_object(text: str) -> dict | None:
@@ -885,6 +1042,8 @@ def _run_standardize_transaction(
     eval_start: str | None,
     eval_end: str | None,
     round_dir: Path | None = None,
+    seed_score_path: Path | None = None,
+    run_standard_backtest: bool = True,
 ) -> tuple[int, dict, bool]:
     tx = StandardizeTransaction(target=target, factor_code=factor_code)
     try:
@@ -911,13 +1070,23 @@ def _run_standardize_transaction(
         if not state_ok:
             raise RuntimeError("StateIndex 扫描失败")
 
-        pipeline_result = call_pipeline_init(
-            factor_code,
-            eval_start=eval_start,
-            eval_end=eval_end,
-        )
+        if seed_score_path is not None:
+            pipeline_result = call_pipeline_seed_from_score(
+                factor_code,
+                source_score=seed_score_path,
+                source_label=source_path,
+                source_round=str(round_dir.relative_to(ROOT)) if round_dir else "",
+                run_backtest=run_standard_backtest,
+            )
+        else:
+            pipeline_result = call_pipeline_init(
+                factor_code,
+                eval_start=eval_start,
+                eval_end=eval_end,
+                run_backtest=run_standard_backtest,
+            )
         if pipeline_result.get("status") == "failed":
-            raise RuntimeError(f"pipeline init 失败: {pipeline_result.get('error') or pipeline_result.get('stderr')}")
+            raise RuntimeError(f"pipeline cache 初始化失败: {pipeline_result.get('error') or pipeline_result.get('stderr')}")
 
         if not call_verify(target):
             raise RuntimeError("标准包契约校验失败")
@@ -929,6 +1098,17 @@ def _run_standardize_transaction(
         print(f"❌ 标准化事务失败, 回滚标准包 + cache: {exc}", file=sys.stderr)
         tx.rollback()
         return 1, {"status": "failed", "error": str(exc)}, False
+
+
+def research_seed_score_path(round_dir: Path, factor_code: str) -> Path:
+    """返回本轮已验收的原始 score.parquet, 用于标准 cache seed."""
+    path = round_dir / "factors" / factor_code / "score.parquet"
+    if not path.exists():
+        raise RuntimeError(
+            f"缺 research score seed: {path}. "
+            "research/self_built 标准化必须先有同一 factor_code 的 rounds/rN/factors/<CODE>/score.parquet"
+        )
+    return path
 
 
 def standardize_research(args: argparse.Namespace) -> int:
@@ -966,11 +1146,11 @@ def standardize_research(args: argparse.Namespace) -> int:
         target_cls = next((c for c in classes if c.factor_code == code), None)
         if target_cls is None:
             raise ValueError(f"load_factor_classes 未找到 factor_code={code}")
-        category = (target_cls.category or "other").lower()
+        category = normalize_category(target_cls.category or "other")
     else:
         code = re.search(r"factor_code\s*=\s*[\"']([^\"']+)[\"']", text).group(1)
         cat_m = re.search(r"category\s*=\s*[\"']([^\"']+)[\"']", text)
-        category = (cat_m.group(1) if cat_m else "other").lower()
+        category = normalize_category(cat_m.group(1) if cat_m else "other")
     if category not in VALID_CATEGORIES:
         raise ValueError(f"category {category!r} 非法 (允许 {VALID_CATEGORIES})")
 
@@ -986,6 +1166,14 @@ def standardize_research(args: argparse.Namespace) -> int:
         print(f"DRY-RUN: 将标准化到 {target}")
         return 0
 
+    seed_score_path = None
+    if not args.no_seed_cache and not (args.eval_start or args.eval_end):
+        seed_score_path = research_seed_score_path(round_dir, code)
+    elif args.no_seed_cache:
+        print("⚠️  已禁用 research score seed, 将走 pipeline init 全量重算")
+    else:
+        print("⚠️  显式 eval_start/eval_end 场景不使用 research score seed, 将走 pipeline init 重算指定区间")
+
     print(f"📁 标准包目标: {target}")
     status_code, pipeline_result, state_ok = _run_standardize_transaction(
         target=target,
@@ -999,6 +1187,8 @@ def standardize_research(args: argparse.Namespace) -> int:
         eval_start=getattr(args, "eval_start", None),
         eval_end=getattr(args, "eval_end", None),
         round_dir=round_dir,
+        seed_score_path=seed_score_path,
+        run_standard_backtest=not args.skip_standard_backtest,
     )
     if status_code != 0:
         return status_code
@@ -1012,6 +1202,13 @@ def _emit_standardize_report(factor_code: str, v_n: int, target: Path,
     pipeline_status = pipeline_result.get("status", "unknown")
     pipeline_emoji = {"done": "✅", "skipped": "⏭", "failed": "❌"}.get(pipeline_status, "⚠️")
     state_emoji = "✅" if state_ok else "❌"
+    seed_payload = pipeline_result.get("seed") or {}
+    cache_line = "score.parquet + meta.md; analysis_* 可重复派生"
+    if seed_payload:
+        cache_line = (
+            "research score seed + 增量追平; "
+            f"seed 覆盖 {seed_payload.get('first_date')}~{seed_payload.get('last_date')}"
+        )
 
     settings_path = ROOT / "config" / "settings.yaml"
     if settings_path.exists():
@@ -1045,7 +1242,7 @@ def _emit_standardize_report(factor_code: str, v_n: int, target: Path,
 ║   ✅ factor/standard/{target.parent.parent.name}/{target.parent.name}/v{v_n}/
 ║       (factor.py + model_artifacts: {artifact_line})
 ║   {pipeline_emoji} {cache_dir.relative_to(ROOT)}
-║       (score.parquet + meta.md; analysis_* 可重复派生)
+║       ({cache_line})
 ║   {state_emoji} StateIndex (factor_standard 实体已注册)
 ╠══════════════════════════════════════════════════════════════════════╣
 ║ 当前 M2 限制 (待 M3+ gateway 落地):
@@ -1114,6 +1311,7 @@ def standardize_derived(args: argparse.Namespace) -> int:
         eval_start=args.eval_start,
         eval_end=args.eval_end,
         round_dir=None,
+        run_standard_backtest=not args.skip_standard_backtest,
     )
     if status_code != 0:
         return status_code
@@ -1136,6 +1334,8 @@ def main() -> int:
     parser.add_argument("--eval-end")
     parser.add_argument("--factor-code", help="multi-factor 模式: 显式指定要入库的 factor_code (默认取 factor.py 第一个)")
     parser.add_argument("--allow-suspect", action="store_true", help="用户已确认接受 backtest_suspect 残差时使用; StateIndex 标 accepted_with_residual")
+    parser.add_argument("--no-seed-cache", action="store_true", help="research/self_built 入库时禁用 rounds score seed, 改走 pipeline init 全量重算")
+    parser.add_argument("--skip-standard-backtest", action="store_true", help="只初始化标准 score cache, 暂不刷新 analysis_* 标准分析")
     args = parser.parse_args()
 
     try:

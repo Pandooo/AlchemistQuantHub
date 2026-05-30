@@ -1329,6 +1329,131 @@ class FactorStandardPipeline:
         result["run_spec"] = spec.__dict__
         return result
 
+    def seed_factor_from_score(
+        self,
+        factor_code: str,
+        *,
+        source_score: str | Path,
+        source_label: str = "",
+        source_round: str = "",
+        force: bool = False,
+        update_after: bool = True,
+        run_backtest: bool = True,
+        backtest_spec: FactorBacktestSpec | dict | None = None,
+    ) -> dict:
+        """用已验收 research score 初始化标准 cache, 再按 pipeline 做增量追平.
+
+        适用场景是 research/self_built 因子刚完成 backtest + align gate, 其
+        ``rounds/rN/factors/<FACTOR_CODE>/score.parquet`` 已经是同一份公式的原始
+        因子值。此时标准化不需要重跑完整历史, 只需要把验收 score 作为 cache 水位,
+        再由 ``update_factor`` 从水位后一日补增量。
+        """
+        self.init_registry()
+        entry = self._find_entry(factor_code)
+        if entry is None:
+            return {"status": "failed", "error": f"factor_code={factor_code!r} 不在 StateIndex"}
+
+        try:
+            self.assert_no_cross_factor_cycle()
+        except Exception as e:
+            return {"status": "failed", "error": f"跨因子 DAG 环检测失败: {e}"}
+
+        source_path = Path(source_score)
+        if not source_path.exists():
+            return {"status": "failed", "error": f"source_score 不存在: {source_path}"}
+
+        cache_dir = self._cache_dir_for(entry)
+        score_path = cache_dir / "score.parquet"
+        if score_path.exists() and not force:
+            return {
+                "status": "skipped",
+                "cache_dir": str(cache_dir),
+                "reason": "cache exists",
+            }
+
+        try:
+            score = pd.read_parquet(source_path)
+        except Exception as exc:  # noqa: BLE001
+            return {"status": "failed", "error": f"读取 source_score 失败: {type(exc).__name__}: {exc}"}
+        if score.empty:
+            return {"status": "failed", "error": f"source_score 为空: {source_path}"}
+        if not isinstance(score.index, pd.DatetimeIndex):
+            score = score.copy()
+            score.index = pd.to_datetime(score.index, errors="coerce")
+        score = score[~score.index.isna()].sort_index()
+        if score.empty:
+            return {"status": "failed", "error": f"source_score 无有效日期索引: {source_path}"}
+        non_null_count = int(score.notna().sum().sum())
+        if non_null_count <= 0:
+            return {"status": "failed", "error": f"source_score 全部为空: {source_path}"}
+
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        self._write_frame(score_path, score, merge=False)
+        start = pd.Timestamp(score.index[0]).strftime("%Y-%m-%d")
+        end = pd.Timestamp(score.index[-1]).strftime("%Y-%m-%d")
+        coverage = score.notna().mean(axis=1)
+        seed_summary = {
+            "shape": list(score.shape),
+            "coverage_mean": float(coverage.mean()) if len(coverage) else 0.0,
+            "first_date": start,
+            "last_date": end,
+            "non_null_count": non_null_count,
+            "target_universe": None,
+            "seed_source": str(source_path),
+        }
+        (cache_dir / "meta.md").write_text(
+            self._render_seed_meta_md(
+                entry,
+                factor_code=str(entry.get("factor_code") or factor_code).upper(),
+                source_score=source_path,
+                source_label=source_label,
+                source_round=source_round,
+                score=score,
+                coverage_mean=seed_summary["coverage_mean"],
+            ),
+            encoding="utf-8",
+        )
+        self._write_cache_registry(
+            cache_dir,
+            entry,
+            {str(entry.get("factor_code") or factor_code).upper(): seed_summary},
+            start,
+            end,
+            mode="seed",
+        )
+
+        backtest_spec_obj = replace(self._coerce_backtest_spec(backtest_spec), force=True)
+        update_result = None
+        if update_after:
+            update_result = self.update_factor(
+                factor_code,
+                run_backtest=run_backtest,
+                backtest_spec=backtest_spec_obj,
+            )
+        elif run_backtest:
+            update_result = self.run_factor_backtest(
+                factor_code,
+                backtest_spec=backtest_spec_obj,
+                force=True,
+            )
+
+        if update_result and update_result.get("status") in {"failed", "blocked", "requires_training"}:
+            return {
+                "status": "failed",
+                "cache_dir": str(cache_dir),
+                "seed": seed_summary,
+                "update": update_result,
+                "error": update_result.get("error") or update_result.get("reason") or update_result.get("status"),
+            }
+
+        return {
+            "status": "done",
+            "cache_dir": str(cache_dir),
+            "seed": seed_summary,
+            "update": update_result,
+            "source_score": str(source_path),
+        }
+
     def repair_cache_registry(self, factor_code: str, *, force: bool = False) -> dict:
         """用已有 score.parquet 轻量补齐 StateIndex 运行记录, 不重算因子."""
         entry = self._find_entry(factor_code)
@@ -2037,6 +2162,56 @@ class FactorStandardPipeline:
 
 cache 第三层由 `data/pipeline/sources/factor_standard/pipeline.py` 维护.
 增量更新走 `pipeline.update_factor({cls.factor_code!r})`.
+"""
+
+    def _render_seed_meta_md(
+        self,
+        entry: dict,
+        *,
+        factor_code: str,
+        source_score: Path,
+        source_label: str,
+        source_round: str,
+        score: pd.DataFrame,
+        coverage_mean: float,
+    ) -> str:
+        deps = ", ".join(
+            str(item.get("field") or item)
+            for item in (entry.get("matrix_inputs") or [])
+        )
+        first = pd.Timestamp(score.index[0]).strftime("%Y-%m-%d")
+        last = pd.Timestamp(score.index[-1]).strftime("%Y-%m-%d")
+        return f"""# {factor_code} cache meta
+
+## Lineage
+
+- factor_code: {factor_code}
+- standard_path: {entry.get("standard_path")}
+- user: {entry.get("user")}
+- origin: {entry.get("origin")}
+- category: {entry.get("category")}
+- seed_policy: research_score_seed_then_incremental_update
+- source_score: {source_score}
+- source_label: {source_label or "N/A"}
+- source_round: {source_round or "N/A"}
+
+## Dependencies
+
+{deps}
+
+## Run info
+
+- mode: seed
+- shape: {score.shape}
+- first_date: {first}
+- last_date: {last}
+- coverage_mean: {coverage_mean:.4f}
+
+## 增量边界
+
+本 cache 由已验收 research score 初始化, 后续仍由
+`data/pipeline/sources/factor_standard/pipeline.py` 维护.
+增量更新走 `pipeline.update_factor({factor_code!r})`.
 """
 
     def _write_cache_registry(self, cache_dir: Path, entry: dict, all_results: dict,
