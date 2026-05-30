@@ -219,6 +219,15 @@ def _branch_output_dirs(factor_dir: Path, branch_mode: str) -> list[Path]:
 
 
 def _backtest_output_complete(output_dir: Path) -> bool:
+    if (output_dir / "backtest_skipped.json").exists():
+        required_skip = (
+            "factor_quick_check.json",
+            "runtime_inputs.json",
+            "preprocess_lineage.json",
+            "FACTOR_REPORT.md",
+            "backtest_row.json",
+        )
+        return all((output_dir / name).exists() for name in required_skip)
     required = (
         "summary.parquet",
         "factor_quick_check.json",
@@ -242,15 +251,42 @@ def _output_identity(output_dir: Path) -> tuple[str, str]:
     return output_dir.name, "single"
 
 
+def _direction_payload(params, *, source_direction: int | None = None) -> dict[str, Any]:
+    n_groups = int(params.n_groups)
+    backtest_direction = str(params.direction or "high")
+    norm = backtest_direction.lower()
+    raw_long_side = "low" if norm in {"low", "ascending", "asc", "negative", "small"} else "high"
+    source_note = None
+    if source_direction == 1:
+        source_note = "legacy direction=+1: 原始指标高值侧为多头经济方向"
+    elif source_direction == -1:
+        source_note = "legacy direction=-1: 原始指标低值侧为多头经济方向; factor score 通常已取负统一为高分做多"
+    return {
+        "backtest_direction": backtest_direction,
+        "source_direction": source_direction,
+        "source_direction_note": source_note,
+        "raw_score_long_side_before_direction_adjustment": raw_long_side,
+        "processed_score_order": f"G1=最低处理后分数 -> G{n_groups}=最高处理后分数",
+        "processed_score_long_side": "high",
+        "long_group": f"G{n_groups}",
+        "short_group": "G1",
+        "long_short_definition": f"G{n_groups} - G1",
+    }
+
+
 def _row_from_quick_check(output_dir: Path) -> dict[str, Any]:
     qc = json.loads((output_dir / "factor_quick_check.json").read_text(encoding="utf-8"))
     summary = qc.get("summary", {})
     checks = qc.get("checks", {})
     metadata = qc.get("metadata", {})
+    direction = qc.get("direction_audit", {})
     factor_code, branch = _output_identity(output_dir)
     return {
         "factor_code": factor_code,
         "branch": qc.get("branch", branch),
+        "status": checks.get("status", "done"),
+        "long_group": direction.get("long_group"),
+        "short_group": direction.get("short_group"),
         "origin": metadata.get("origin"),
         "ic": summary.get("ic"),
         "icir": summary.get("icir"),
@@ -315,6 +351,17 @@ def _preprocess_lineage_payload(cls: type | None, params, *, branch: str) -> dic
 
     backtest_stage = {
         "branch": branch,
+        "eligibility_stage": {
+            "order": "before winsorize / neutralize / standardize / grouping / IC / NAV",
+            "exclude_untradeable": bool(params.exclude_untradeable),
+            "tradeable_field": params.tradeable_field,
+            "exclude_st": bool(params.exclude_st),
+            "st_field": params.st_field,
+            "exclude_suspended": bool(params.exclude_suspended),
+            "suspended_field": params.suspended_field,
+            "min_listing_days": params.min_listing_days,
+            "listed_date_field": params.listed_date_field,
+        },
         "winsorize_sigma": params.winsorize_sigma,
         "standardize": params.standardize or "none",
         "neutralize_industry": bool(params.neutralize_industry),
@@ -425,6 +472,7 @@ def _quick_check(code: str, cls: type | None, output, score: pd.DataFrame, *, br
     else:
         histogram = {"bins": [], "counts": []}
     latest = score.iloc[-1].dropna() if len(score) else pd.Series(dtype=float)
+    direction = _direction_payload(output.params)
 
     return {
         "ok": True,
@@ -447,9 +495,18 @@ def _quick_check(code: str, cls: type | None, output, score: pd.DataFrame, *, br
             "neutralize_size": output.params.neutralize_size,
             "industry_field": output.params.industry_field,
             "size_field": output.params.size_field,
+            "min_listing_days": output.params.min_listing_days,
+            "exclude_st": output.params.exclude_st,
+            "exclude_suspended": output.params.exclude_suspended,
+            "exclude_untradeable": output.params.exclude_untradeable,
+            "tradeable_field": output.params.tradeable_field,
+            "st_field": output.params.st_field,
+            "suspended_field": output.params.suspended_field,
+            "listed_date_field": output.params.listed_date_field,
             "universe_size": int(score.shape[1]),
             "date_count": int(score.shape[0]),
         },
+        "direction_audit": direction,
         "summary": {
             **{k: _safe_json_value(v) for k, v in summary_row.items()},
             "avg_window_ic": {f"{h}d": _safe_json_value(summary_row.get("ic"))},
@@ -522,6 +579,19 @@ def _write_factor_report(qc: dict[str, Any], diagnostics_md: str, factor_dir: Pa
     p = qc["params"]
     s = qc["summary"]
     branch = qc.get("branch", "single")
+    direction = qc.get("direction_audit", {})
+    direction_line = (
+        f"> 方向: {direction.get('long_group', '-')}=多头, "
+        f"{direction.get('short_group', '-')}=空头; processed_score 高分做多; "
+        f"long-short={direction.get('long_short_definition', '-')}"
+    )
+    if direction.get("source_direction_note"):
+        direction_line += f"; {direction['source_direction_note']}"
+    eligibility_line = (
+        f"> 样本过滤: exclude_untradeable={p.get('exclude_untradeable')}, "
+        f"exclude_st={p.get('exclude_st')}, exclude_suspended={p.get('exclude_suspended')}, "
+        f"min_listing_days={p.get('min_listing_days')}"
+    )
     lines = [
         f"# FACTOR_REPORT — {md['factor_code']} / {branch}",
         "",
@@ -529,6 +599,8 @@ def _write_factor_report(qc: dict[str, Any], diagnostics_md: str, factor_dir: Pa
         f"> 回测分支: {branch}",
         f"> 分类: {md.get('category') or '-'}  频率: {md.get('frequency') or '-'}  作者: {md.get('author') or '-'}",
         f"> 区间: {p.get('start_date')} ~ {p.get('end_date')}  rebalance_period={p.get('rebalance_period')}",
+        direction_line,
+        eligibility_line,
         "",
         "## §1 核心指标",
         "",
@@ -582,12 +654,14 @@ def _write_round_report(round_dir: Path, rows: list[dict[str, Any]], *, params: 
         "",
         "## §1 因子横向汇总",
         "",
-        "| factor_code | branch | IC | ICIR | long_ann | rel_ann | max_dd | suspect |",
-        "|---|---|---:|---:|---:|---:|---:|---|",
+        "| factor_code | branch | status | long_group | short_group | IC | ICIR | long_ann | rel_ann | max_dd | suspect |",
+        "|---|---|---|---|---|---:|---:|---:|---:|---:|---|",
     ]
     for row in rows:
         lines.append(
-            f"| {row['factor_code']} | {row.get('branch', 'single')} | {_fmt(row.get('ic'))} | {_fmt(row.get('icir'))} | "
+            f"| {row['factor_code']} | {row.get('branch', 'single')} | {row.get('status', 'done')} | "
+            f"{row.get('long_group') or '-'} | {row.get('short_group') or '-'} | "
+            f"{_fmt(row.get('ic'))} | {_fmt(row.get('icir'))} | "
             f"{_fmt(row.get('long_annualized_return'))} | {_fmt(row.get('long_relative_annualized_return'))} | "
             f"{_fmt(row.get('max_drawdown'), signed=False)} | {row.get('suspect')} |"
         )
@@ -621,6 +695,147 @@ def _branch_param_sets(bt_params, branch_mode: str) -> list[tuple[str, Any]]:
     ]
 
 
+def _write_skipped_backtest_branch(
+    *,
+    code: str,
+    cls: type | None,
+    score: pd.DataFrame,
+    output_dir: Path,
+    branch: str,
+    branch_params,
+    runtime_params,
+    reason: str,
+) -> dict[str, Any]:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    runtime_payload = runtime_params.to_dict()
+    runtime_payload["factor_code"] = code
+    runtime_payload["backtest_branch"] = branch
+    (output_dir / "runtime_inputs.json").write_text(
+        json.dumps(runtime_payload, ensure_ascii=False, indent=2, default=str),
+        encoding="utf-8",
+    )
+    preprocess_lineage = _preprocess_lineage_payload(cls, branch_params, branch=branch)
+    (output_dir / "preprocess_lineage.json").write_text(
+        json.dumps(preprocess_lineage, ensure_ascii=False, indent=2, default=str),
+        encoding="utf-8",
+    )
+    skip_payload = {
+        "status": "SKIPPED_NO_VALID_SCORE",
+        "reason": reason,
+        "factor_code": code,
+        "branch": branch,
+        "score_shape": [int(score.shape[0]), int(score.shape[1])],
+        "non_null_values": int(score.notna().sum().sum()),
+    }
+    (output_dir / "backtest_skipped.json").write_text(
+        json.dumps(skip_payload, ensure_ascii=False, indent=2, default=str),
+        encoding="utf-8",
+    )
+    md = _metadata_for(code, cls)
+    qc = {
+        "ok": False,
+        "branch": branch,
+        "metadata": md,
+        "params": {
+            "start_date": branch_params.start,
+            "end_date": branch_params.end,
+            "rebalance_period": branch_params.rebalance_period,
+            "entry_lag": branch_params.entry_lag,
+            "n_groups": branch_params.n_groups,
+            "direction": branch_params.direction,
+            "benchmark": branch_params.benchmark,
+            "universe": branch_params.universe,
+            "close_field": branch_params.close_field,
+            "adj_factor_field": branch_params.adj_factor_field,
+            "winsorize_sigma": branch_params.winsorize_sigma,
+            "standardize": branch_params.standardize,
+            "neutralize_industry": branch_params.neutralize_industry,
+            "neutralize_size": branch_params.neutralize_size,
+            "industry_field": branch_params.industry_field,
+            "size_field": branch_params.size_field,
+            "min_listing_days": branch_params.min_listing_days,
+            "exclude_st": branch_params.exclude_st,
+            "exclude_suspended": branch_params.exclude_suspended,
+            "exclude_untradeable": branch_params.exclude_untradeable,
+            "tradeable_field": branch_params.tradeable_field,
+            "st_field": branch_params.st_field,
+            "suspended_field": branch_params.suspended_field,
+            "listed_date_field": branch_params.listed_date_field,
+            "universe_size": int(score.shape[1]),
+            "date_count": int(score.shape[0]),
+        },
+        "direction_audit": _direction_payload(branch_params),
+        "summary": {
+            "avg_window_ic": {f"{int(branch_params.rebalance_period)}d": None},
+            "icir_window": {f"{int(branch_params.rebalance_period)}d": None},
+            "annualized_icir": {f"{int(branch_params.rebalance_period)}d": None},
+        },
+        "statistics": {
+            "histogram": {"bins": [], "counts": []},
+            "coverage_series": {"dates": [str(x) for x in score.index], "values": [0.0 for _ in score.index]},
+            "monotonicity": None,
+        },
+        "ic": {
+            "rebalance_period": int(branch_params.rebalance_period),
+            "label": f"{int(branch_params.rebalance_period)}日调仓周期",
+            "series": {"dates": [], "values": [], "cumulative": []},
+            "n_periods": 0,
+        },
+        "returns": {"long_nav": []},
+        "performance": {"groups": [], "by_year": []},
+        "checks": {
+            "status": "SKIPPED_NO_VALID_SCORE",
+            "skip_reason": reason,
+            "syntax": "passed",
+            "template": "passed",
+            "shape": "failed",
+            "suspect": True,
+            "suspect_breaches": [{"check": "valid_score", "reason": reason}],
+            "preprocess_duplicate_check": preprocess_lineage["duplicate_check"],
+            "preprocess_duplicates": preprocess_lineage["duplicates"],
+            "leakage_audit_status": "SKIPPED",
+            "leakage_findings": [],
+        },
+    }
+    (output_dir / "factor_quick_check.json").write_text(
+        json.dumps(qc, ensure_ascii=False, indent=2, default=str),
+        encoding="utf-8",
+    )
+    diagnostics_md = (
+        f"- backtest skipped: {reason}\n"
+        "- score.parquet 没有任何非空因子值, 因此无法生成分组、IC、收益或图表。"
+    )
+    _write_factor_report(qc, diagnostics_md, output_dir)
+    row = {
+        "factor_code": code,
+        "branch": branch,
+        "status": "SKIPPED_NO_VALID_SCORE",
+        "long_group": qc["direction_audit"]["long_group"],
+        "short_group": qc["direction_audit"]["short_group"],
+        "origin": md.get("origin"),
+        "ic": None,
+        "icir": None,
+        "long_cumulative_return": None,
+        "long_relative_return": None,
+        "long_annualized_return": None,
+        "long_relative_annualized_return": None,
+        "max_drawdown": None,
+        "sharpe": None,
+        "calmar": None,
+        "coverage": 0.0,
+        "suspect": True,
+        "preprocess_duplicate_check": preprocess_lineage["duplicate_check"],
+    }
+    _write_backtest_row(output_dir, row)
+    return row
+
+
+def _remove_stale_skipped_marker(output_dir: Path) -> None:
+    skipped_path = output_dir / "backtest_skipped.json"
+    if skipped_path.exists():
+        skipped_path.unlink()
+
+
 def _run_one_backtest(
     *,
     round_dir: Path,
@@ -640,6 +855,7 @@ def _run_one_backtest(
     })
     score = pd.read_parquet(factor_dir / "score.parquet")
     score.index = pd.to_datetime(score.index)
+    has_valid_score = bool(score.notna().any().any())
     target_universe = _target_universe_frame(
         runner,
         cls=cls,
@@ -651,6 +867,19 @@ def _run_one_backtest(
     for branch, branch_params in _branch_param_sets(bt_params, branch_mode):
         output_dir = factor_dir if branch == "single" else factor_dir / branch
         _info(f"backtest {code}/{branch}")
+        if not has_valid_score:
+            rows.append(_write_skipped_backtest_branch(
+                code=code,
+                cls=cls,
+                score=score,
+                output_dir=output_dir,
+                branch=branch,
+                branch_params=branch_params,
+                runtime_params=runtime_params,
+                reason="score.parquet has no non-null values",
+            ))
+            continue
+        _remove_stale_skipped_marker(output_dir)
         output = run_score_backtest(
             factor_dir / "score.parquet",
             output_dir,
@@ -695,6 +924,9 @@ def _run_one_backtest(
         row = {
             "factor_code": code,
             "branch": branch,
+            "status": "done",
+            "long_group": qc.get("direction_audit", {}).get("long_group"),
+            "short_group": qc.get("direction_audit", {}).get("short_group"),
             "origin": qc["metadata"].get("origin"),
             "ic": summary_row.get("ic"),
             "icir": summary_row.get("icir"),

@@ -99,6 +99,18 @@ def check_output_dir(output_dir: Path, rebalance_period: int, *, factor_code: st
     fails: list[str] = []
     warns: list[str] = []
 
+    skip_path = output_dir / "backtest_skipped.json"
+    if skip_path.exists():
+        for p in ("factor_quick_check.json", "runtime_inputs.json", "preprocess_lineage.json", "FACTOR_REPORT.md", "backtest_row.json"):
+            if not (output_dir / p).exists():
+                fails.append(f"[{factor_code}] skipped 分支缺 {p}")
+        try:
+            skip_payload = json.loads(skip_path.read_text(encoding="utf-8"))
+            warns.append(f"[{factor_code}] skipped: {skip_payload.get('status')} {skip_payload.get('reason')}")
+        except Exception as e:
+            fails.append(f"[{factor_code}] backtest_skipped.json 解析失败: {e}")
+        return fails, warns
+
     # 1-2. parquet 基础
     for p in _required_parquets_for(output_dir):
         f = output_dir / p

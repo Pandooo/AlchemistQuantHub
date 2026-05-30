@@ -75,9 +75,9 @@ class FactorScoreBacktestParams:
     industry_scheme: str | None = _param(None, "行业分类体系别名，如 sw/sws/申万、citic/zx/中信、csrc/证监会、gics；industry_field 优先级更高。")
     industry_field: str | None = _param(None, "行业分类 matrix 名；显式提供时覆盖 industry_scheme 的默认映射。")
     size_field: str | None = _param(None, "市值 matrix 名；neutralize_size=True 时使用，默认建议米筐流通市值。")
-    min_listing_days: int | None = _param(None, "IPO 剔除阈值，单位为自然日；例如 60 表示上市未满 60 天的股票不参与回测。")
-    exclude_st: bool = _param(False, "是否剔除 ST 股票；默认读取米筐 ST matrix。")
-    exclude_suspended: bool = _param(False, "是否剔除停牌股票；默认读取米筐 suspended matrix。")
+    min_listing_days: int | None = _param(60, "IPO 剔除阈值，单位为自然日；标准回测默认剔除上市未满 60 天的股票。")
+    exclude_st: bool = _param(True, "是否剔除 ST 股票；标准回测默认读取米筐 ST matrix 并剔除。")
+    exclude_suspended: bool = _param(True, "是否剔除停牌股票；标准回测默认读取米筐 suspended matrix 并剔除。")
     exclude_untradeable: bool = _param(True, "是否剔除不可交易股票；有 tradeable/universe matrix 时生效。")
     close_field: str | None = _param(DEFAULT_RQ_CLOSE_FIELD, "股票收盘价 matrix 名；默认使用米筐日频 close。")
     adj_factor_field: str | None = _param(DEFAULT_RQ_ADJ_FACTOR_FIELD, "复权因子 matrix 名；默认使用米筐日频 adj_factor，设为 None 表示不复权。")
@@ -1269,29 +1269,28 @@ def _neutralize_cross_section(
         return series
 
     y = series.reindex(common).astype(float)
-    controls: list[pd.DataFrame | pd.Series] = [
-        pd.Series(1.0, index=common, name="const"),
-    ]
-    if ind is not None:
-        dummies = pd.get_dummies(ind.reindex(common).astype(str), prefix="industry", drop_first=True, dtype=float)
-        if not dummies.empty:
-            controls.append(dummies)
-    if log_size is not None:
-        size_control = log_size.reindex(common).astype(float)
-        std = size_control.std(ddof=1)
-        if std and not math.isnan(float(std)):
-            size_control = (size_control - size_control.mean()) / std
-            size_control.name = "log_size"
-            controls.append(size_control)
+    if ind is None and log_size is None:
+        return series
 
-    x = pd.concat(controls, axis=1).astype(float)
-    if x.shape[1] <= 1 or len(y) <= x.shape[1] + 5:
+    if ind is not None:
+        groups = ind.reindex(common).astype(str)
+        n_groups = int(groups.nunique(dropna=True))
+    else:
+        groups = pd.Series("__all__", index=common, dtype="object")
+        n_groups = 1
+    size_terms = 1 if log_size is not None else 0
+    if len(y) <= n_groups + size_terms + 5:
         return series
-    try:
-        beta, *_ = np.linalg.lstsq(x.to_numpy(dtype=float), y.to_numpy(dtype=float), rcond=None)
-    except np.linalg.LinAlgError:
-        return series
-    residual = y - pd.Series(x.to_numpy(dtype=float) @ beta, index=common)
+
+    y_demeaned = y - y.groupby(groups).transform("mean")
+    residual = y_demeaned
+    if log_size is not None:
+        z = log_size.reindex(common).astype(float)
+        z_demeaned = z - z.groupby(groups).transform("mean")
+        denom = float(np.dot(z_demeaned.to_numpy(dtype=float), z_demeaned.to_numpy(dtype=float)))
+        if denom > 0 and not math.isnan(denom):
+            beta = float(np.dot(z_demeaned.to_numpy(dtype=float), y_demeaned.to_numpy(dtype=float)) / denom)
+            residual = y_demeaned - beta * z_demeaned
     return residual.rename(series.name)
 
 

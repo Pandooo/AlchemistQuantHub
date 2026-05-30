@@ -499,9 +499,21 @@ def build_factor_run_params_from_spec(
         resolved_standardize = None
     resolved_neutralize = _parse_bool(_override(bt_sources, "neutralize_industry", bv("neutralize_industry"), neutralize_industry, "CLI:--neutralize-industry"))
     resolved_neutralize_size = _parse_bool(_override(bt_sources, "neutralize_size", bv("neutralize_size"), neutralize_size, "CLI:--neutralize-size"))
+    min_listing_specified = "min_listing_days" in bt_raw or min_listing_days is not None
+    exclude_st_specified = "exclude_st" in bt_raw or exclude_st is not None
+    exclude_suspended_specified = "exclude_suspended" in bt_raw or exclude_suspended is not None
     resolved_min_listing = _parse_int(_override(bt_sources, "min_listing_days", bv("min_listing_days"), min_listing_days, "CLI:--min-listing-days"))
     resolved_exclude_st = _parse_bool(_override(bt_sources, "exclude_st", bv("exclude_st"), exclude_st, "CLI:--exclude-st"))
     resolved_exclude_suspended = _parse_bool(_override(bt_sources, "exclude_suspended", bv("exclude_suspended"), exclude_suspended, "CLI:--exclude-suspended"))
+    if not min_listing_specified:
+        resolved_min_listing = 60
+        bt_sources["min_listing_days"] = "AQH standard backtest default"
+    if not exclude_st_specified:
+        resolved_exclude_st = True
+        bt_sources["exclude_st"] = "AQH standard backtest default"
+    if not exclude_suspended_specified:
+        resolved_exclude_suspended = True
+        bt_sources["exclude_suspended"] = "AQH standard backtest default"
     resolved_exclude_untradeable = _parse_bool(_override(bt_sources, "exclude_untradeable", bv("exclude_untradeable"), exclude_untradeable, "CLI:--exclude-untradeable"))
     resolved_require_pre = _parse_bool(_override(bt_sources, "require_universe_preprocess", bv("require_universe_preprocess"), require_universe_preprocess, "CLI:--require-universe-preprocess"))
     resolved_lags = _parse_lags(_override(bt_sources, "autocorr_lags", bv("autocorr_lags"), autocorr_lags, "CLI:--autocorr-lags"))
@@ -545,8 +557,8 @@ def build_factor_run_params_from_spec(
         industry_field=_as_str_or_none(industry_field_value),
         size_field=_as_str_or_none(size_field_value),
         min_listing_days=resolved_min_listing,
-        exclude_st=bool(resolved_exclude_st) if resolved_exclude_st is not None else False,
-        exclude_suspended=bool(resolved_exclude_suspended) if resolved_exclude_suspended is not None else False,
+        exclude_st=bool(resolved_exclude_st) if resolved_exclude_st is not None else True,
+        exclude_suspended=bool(resolved_exclude_suspended) if resolved_exclude_suspended is not None else True,
         exclude_untradeable=True if resolved_exclude_untradeable is None else bool(resolved_exclude_untradeable),
         close_field=str(bt_close or DEFAULT_RQ_CLOSE_FIELD),
         adj_factor_field=str(bt_adj) if bt_adj else None,

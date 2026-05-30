@@ -108,6 +108,16 @@ BaseFactor (factor/base.py)
 
 ## BaseFactor.calc 唯一签名 (★ 安全模型)
 
+**BaseFactor 结构冻结**: 未经用户明确指令和审核意见, agent 严禁修改
+`BaseFactor` 的结构、生命周期、调度入口或返回值契约。任何新增基类方法、
+快捷 hook、panel 级执行分支或绕开逐 bar `calc()` 的能力, 都会影响因子、
+standard 入库、回测、cache 和 StateIndex 等全链路, 必须视为重大项目变更。
+
+**逐 bar `calc()` 是量化金融因子计算的最佳实践**: 它是效率与正确率的平衡点,
+也是 AQH 防止前视风险的核心机制。性能问题只能在不改变 `BaseFactor`
+语义的前提下, 在执行器内部做等价优化; 不得为提速修改基类契约或让
+factor.py 自行生成整段因子面板。
+
 **calc 必须返回 `pd.Series`** (该日截面: index=symbol, values=因子值)。返 DataFrame 或其他类型 → `TypeError` 拒绝执行。
 
 **签名**: `calc(self, data)` 或 `calc(self, data, *, data_meta=None)` — 二者均合法, `validate_factor` 同时接受。
@@ -182,7 +192,10 @@ def calc(self, data, *, data_meta=None):
 
 ### 性能备忘 (P1 待办)
 
-如果未来观察到性能瓶颈, 可在 `execute.py` 内引入并行逐 bar (multiprocessing/ThreadPool); calc 是纯函数则可自由并行, 语义不变 / 攻击面不变. 当前单线程逐 bar 即可应对 alpha 阶段全部因子 (250 bars × 几千 symbols × 20 因子量级).
+如果未来观察到性能瓶颈, 可在 `execute.py` 内引入并行逐 bar
+(multiprocessing/ThreadPool) 或其他语义等价优化; calc 是纯函数则可自由并行,
+语义不变 / 攻击面不变。严禁通过新增 `BaseFactor` hook、整段 panel 计算入口
+或 factor.py 自生成全期 DataFrame 来换取性能。
 
 ---
 
