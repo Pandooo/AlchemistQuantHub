@@ -68,7 +68,7 @@ def _load_factor_cache_root() -> Path:
 
 _FACTOR_CACHE_ROOT = _load_factor_cache_root()
 
-_DEFAULT_CLOSE_FIELD = "gild_cn_eq_stock_quote_1d_close_price"
+_DEFAULT_CLOSE_FIELD = "ricequant_cn_eq_stock_quote_1d_close"
 _DEFAULT_SIZE_FIELD = "ricequant_cn_eq_stock_valuation_1d_a_share_market_val"
 _DEFAULT_ANALYSIS_NAME = "analysis_v2"
 _DEFAULT_ANALYSIS_POOLS = (
@@ -257,9 +257,9 @@ def _normalized_string_tuple(value: tuple | list | str | None, default: tuple[st
 def _runner_price_fields_for_entry(entry: dict) -> dict[str, str]:
     """Choose FactorRunner price inputs from the standard factor's own data contract.
 
-    FactorRunner has a legacy gild close default. Model factors may be built on
-    ricequant quote matrices only, so using the default can make training/update
-    fail after checkpoints are already produced.
+    FactorRunner and the standard pipeline default to RiceQuant close.  The
+    factor's own dependency contract still wins so legacy packages with an
+    explicit gild close can keep their historical pricing convention.
     """
     fields = _field_names_from_entry(entry)
     close_field = _DEFAULT_CLOSE_FIELD

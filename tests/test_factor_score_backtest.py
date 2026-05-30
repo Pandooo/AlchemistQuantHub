@@ -11,8 +11,10 @@ from quant_core.factor.backtest import (
     run_score_backtest,
 )
 from quant_core.factor.charts import render_score_backtest_charts
+from quant_core.factor.runner import FactorRunner
 from data.pipeline.sources.factor_standard.pipeline import (
     FactorBacktestSpec,
+    _DEFAULT_CLOSE_FIELD,
     _normalized_modes,
     _normalized_periods,
     _normalized_pools,
@@ -32,6 +34,11 @@ def _sample_panel() -> tuple[pd.DataFrame, pd.DataFrame]:
         columns=symbols,
     )
     return score, close
+
+
+def test_factor_close_defaults_use_ricequant() -> None:
+    assert FactorRunner().close_field == "ricequant_cn_eq_stock_quote_1d_close"
+    assert _DEFAULT_CLOSE_FIELD == "ricequant_cn_eq_stock_quote_1d_close"
 
 
 def test_run_score_backtest_writes_standard_outputs(tmp_path: Path) -> None:

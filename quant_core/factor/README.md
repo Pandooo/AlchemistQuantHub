@@ -93,7 +93,7 @@ quant_core.factor.leakage_audit            ← 前视/乱序/forward return 产�
 ```
 quant_core.runtime.Runner (ABC)
         └── FactorRunner (factor/runner.py)
-                ├── 默认 user="default", factor_name=None, close_field="close", adj_factor_field=None
+                ├── 默认 user="default", factor_name=None, close_field="ricequant_cn_eq_stock_quote_1d_close", adj_factor_field=None
                 ├── run(factor: type[BaseFactor], *, start, end, ids, universe, ...) -> FactorScoreResult
                 └── last_result -> FactorResult
 

@@ -72,7 +72,7 @@ python -m data.pipeline.sources.factor_standard.cli state-summary
 python -m data.pipeline.sources.factor_standard.cli backtest RNN_MULTIFREQ_AVG --backtest-period 10 --backtest-groups 20 --force
 
 # 反查 matrix 更新影响哪些因子 (含下游 factor 传递)
-python -m data.pipeline.sources.factor_standard.cli affected-by-matrix gild_cn_eq_stock_quote_1d_close_price
+python -m data.pipeline.sources.factor_standard.cli affected-by-matrix ricequant_cn_eq_stock_quote_1d_close
 
 # 看 cache 状态 (行数 / 日期 / 大小)
 python -m data.pipeline.sources.factor_standard.cli status

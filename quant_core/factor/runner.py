@@ -121,7 +121,7 @@ class FactorRunner(Runner):
         *,
         user: str = "default",
         factor_name: str | None = None,
-        close_field: str = "gild_cn_eq_stock_quote_1d_close_price",
+        close_field: str = "ricequant_cn_eq_stock_quote_1d_close",
         adj_factor_field: str | None = None,
     ) -> None:
         """FactorRunner.
@@ -129,7 +129,7 @@ class FactorRunner(Runner):
         Args:
             close_field: 用于计算 forward_returns 的 close matrix 全名
                 (field_registry 已弃用 2026-05-12, 直接传 matrix 名).
-                默认 gild 复权前收盘价; 研究复现通常应显式传
+                默认米筐未复权收盘价; 研究复现通常应显式传
                 adj_factor_field 生成复权收益。
             adj_factor_field: 可选复权因子 matrix. 非空时 `_load_close`
                 返回 close * adj_factor, 用于评估收益。
