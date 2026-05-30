@@ -1525,6 +1525,11 @@ class FactorStandardPipeline:
         start = pd.Timestamp(score.index[0]).strftime("%Y-%m-%d")
         end = pd.Timestamp(score.index[-1]).strftime("%Y-%m-%d")
         coverage = score.notna().mean(axis=1)
+        seed_policy = (
+            "research_score_seed_then_incremental_update"
+            if update_after
+            else "external_score_seed_only"
+        )
         seed_summary = {
             "shape": list(score.shape),
             "coverage_mean": float(coverage.mean()) if len(coverage) else 0.0,
@@ -1543,6 +1548,8 @@ class FactorStandardPipeline:
                 source_round=source_round,
                 score=score,
                 coverage_mean=seed_summary["coverage_mean"],
+                seed_policy=seed_policy,
+                update_after=update_after,
             ),
             encoding="utf-8",
         )
@@ -1585,6 +1592,7 @@ class FactorStandardPipeline:
             "seed": seed_summary,
             "update": update_result,
             "source_score": str(source_path),
+            "seed_policy": seed_policy,
         }
 
     def repair_cache_registry(self, factor_code: str, *, force: bool = False) -> dict:
@@ -2735,6 +2743,8 @@ cache 第三层由 `data/pipeline/sources/factor_standard/pipeline.py` 维护.
         source_round: str,
         score: pd.DataFrame,
         coverage_mean: float,
+        seed_policy: str = "research_score_seed_then_incremental_update",
+        update_after: bool = True,
     ) -> str:
         deps = ", ".join(
             str(item.get("field") or item)
@@ -2742,7 +2752,21 @@ cache 第三层由 `data/pipeline/sources/factor_standard/pipeline.py` 维护.
         )
         first = pd.Timestamp(score.index[0]).strftime("%Y-%m-%d")
         last = pd.Timestamp(score.index[-1]).strftime("%Y-%m-%d")
+        if update_after:
+            boundary_note = (
+                "本 cache 由已验收 research score 初始化, 后续仍由\n"
+                "`data/pipeline/sources/factor_standard/pipeline.py` 维护.\n"
+                f"增量更新走 `pipeline.update_factor({factor_code!r})`."
+            )
+        else:
+            boundary_note = (
+                "本 cache 由外部授权 score seed 初始化, `incremental_ready=false`, "
+                "不通过 FactorRunner 重算.\n"
+                "如第三方交付新版本, 需重新走 `third_party_score` seed 流程替换或追加."
+            )
         return f"""# {factor_code} cache meta
+
+> 上游: [[cache/README|缓存总览]] · 下游: [[cache/README|标准 cache 消费入口]]
 
 ## Lineage
 
@@ -2751,7 +2775,7 @@ cache 第三层由 `data/pipeline/sources/factor_standard/pipeline.py` 维护.
 - user: {entry.get("user")}
 - origin: {entry.get("origin")}
 - category: {entry.get("category")}
-- seed_policy: research_score_seed_then_incremental_update
+- seed_policy: {seed_policy}
 - source_score: {source_score}
 - source_label: {source_label or "N/A"}
 - source_round: {source_round or "N/A"}
@@ -2770,9 +2794,7 @@ cache 第三层由 `data/pipeline/sources/factor_standard/pipeline.py` 维护.
 
 ## 增量边界
 
-本 cache 由已验收 research score 初始化, 后续仍由
-`data/pipeline/sources/factor_standard/pipeline.py` 维护.
-增量更新走 `pipeline.update_factor({factor_code!r})`.
+{boundary_note}
 """
 
     def _write_cache_registry(self, cache_dir: Path, entry: dict, all_results: dict,

@@ -36,6 +36,7 @@ class UniverseMembershipNotAvailable(LookupError):
 RICEQUANT_ALL_MARKET_MATRIX = "ricequant_cn_eq_stock_universe_1d_all_market_member"
 RICEQUANT_INDEX_COMPONENT_DATASET = "rq_cn_indx_component"
 RICEQUANT_INDEX_INSTRUMENT_DATASET = "rq_cn_indx_instrument"
+GILD_INDEX_MEMBERS_DATASET = "gild_cn_eq_index_members"
 
 LEGACY_INDEX_ALIASES = {
     "csi_all": "000985.XSHG",
@@ -175,9 +176,34 @@ def normalize_index_order_book_id(
 
 
 def index_membership_matrix_name(index_code: str) -> str:
+    return gild_index_membership_matrix_name(index_code)
+
+
+def ricequant_index_membership_matrix_name(index_code: str) -> str:
     order_book_id = normalize_index_order_book_id(index_code)
     code, exchange = order_book_id.split(".", 1)
     return f"ricequant_cn_eq_stock_universe_1d_index_{code.lower()}_{exchange.lower()}_member"
+
+
+GILD_MEMBERSHIP_SLUG_BY_INDEX = {
+    "000985.XSHG": "csi_all",
+    "932000.INDX": "csi2000",
+    "000852.XSHG": "csi1000",
+    "000906.XSHG": "csi800",
+    "000905.XSHG": "csi500",
+    "000300.XSHG": "hs300",
+    "000016.XSHG": "sse50",
+    "000510.XSHG": "csi_a500",
+}
+
+
+def gild_index_membership_matrix_name(index_code: str) -> str:
+    order_book_id = normalize_index_order_book_id(index_code)
+    slug = GILD_MEMBERSHIP_SLUG_BY_INDEX.get(order_book_id)
+    if slug is None:
+        code = order_book_id.split(".", 1)[0].lower()
+        slug = f"index_{code}"
+    return f"gild_cn_eq_stock_universe_1d_{slug}_member"
 
 
 INDEX_MEMBERSHIP_MATRIX_BY_POOL = {
@@ -194,7 +220,7 @@ class Universe:
     listed_days_gt: int = 60
     suspended_filter: bool = True
     index_code: str | None = None
-    member_dataset: str = RICEQUANT_INDEX_COMPONENT_DATASET
+    member_dataset: str = GILD_INDEX_MEMBERS_DATASET
 
     @classmethod
     def csi_all(cls, *, st_filter: bool = True, suspended_filter: bool = True) -> "Universe":

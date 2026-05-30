@@ -1188,6 +1188,7 @@ def _run_standardize_transaction(
     round_dir: Path | None = None,
     seed_score_path: Path | None = None,
     seed_update_after: bool = True,
+    pipeline_source_label: str | None = None,
     run_standard_backtest: bool = True,
 ) -> tuple[int, dict, bool]:
     tx = StandardizeTransaction(target=target, factor_code=factor_code)
@@ -1219,7 +1220,7 @@ def _run_standardize_transaction(
             pipeline_result = call_pipeline_seed_from_score(
                 factor_code,
                 source_score=seed_score_path,
-                source_label=source_path,
+                source_label=pipeline_source_label or source_path,
                 source_round=str(round_dir.relative_to(ROOT)) if round_dir else "",
                 update_after=seed_update_after,
                 run_backtest=run_standard_backtest,
@@ -1351,10 +1352,16 @@ def _emit_standardize_report(factor_code: str, v_n: int, target: Path,
     seed_payload = pipeline_result.get("seed") or {}
     cache_line = "score.parquet + meta.md; analysis_* 可重复派生"
     if seed_payload:
-        cache_line = (
-            "research score seed + 增量追平; "
-            f"seed 覆盖 {seed_payload.get('first_date')}~{seed_payload.get('last_date')}"
-        )
+        if pipeline_result.get("seed_policy") == "external_score_seed_only":
+            cache_line = (
+                "external score seed only; "
+                f"seed 覆盖 {seed_payload.get('first_date')}~{seed_payload.get('last_date')}"
+            )
+        else:
+            cache_line = (
+                "research score seed + 增量追平; "
+                f"seed 覆盖 {seed_payload.get('first_date')}~{seed_payload.get('last_date')}"
+            )
 
     settings_path = ROOT / "config" / "settings.yaml"
     if settings_path.exists():
@@ -1563,6 +1570,7 @@ def standardize_third_party_score(args: argparse.Namespace) -> int:
         round_dir=None,
         seed_score_path=source_score,
         seed_update_after=False,
+        pipeline_source_label=source_label,
         run_standard_backtest=not args.skip_standard_backtest,
     )
     if status_code != 0:
