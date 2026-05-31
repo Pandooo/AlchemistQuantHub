@@ -3,6 +3,7 @@ import { Input, Tabs, Button, Typography, Tooltip, Tag, Spin } from 'antd';
 import { PlusOutlined, SearchOutlined, CheckCircleOutlined, WarningOutlined, CloseCircleOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
+import dayjs from 'dayjs';
 import { apiFetch } from '../../api/client';
 import FactorEditor from './_components/FactorEditor';
 import FactorQuickCheck from './_components/FactorQuickCheck';
@@ -58,6 +59,7 @@ const STYLE_COLORS: Record<string, string> = {
   growth: 'purple', liquidity: 'cyan', profit: 'green', sentiment: 'magenta',
   size: 'geekblue', reversal: 'volcano', other: 'default',
 };
+const DETAIL_TABS = new Set(['editor', 'backtest', 'labels', 'data-topology']);
 
 function shortDate(value?: string): string {
   if (!value) return '-';
@@ -203,20 +205,23 @@ const FactorWorkbench: React.FC = () => {
     setSearchParams(next, { replace });
   };
 
-  const openFactor = (factorCode: string, tab = 'editor') => {
-    patchParams({ factor: factorCode, code: null, tab });
+  const openFactor = (factorCode: string, tab?: string) => {
+    const nextTab = tab || (DETAIL_TABS.has(activeTab) ? activeTab : 'editor');
+    patchParams({ factor: factorCode, code: null, tab: nextTab });
   };
 
   const globalParams = {
     pool: searchParams.get('pool') || 'all_market',
     preprocessMode: searchParams.get('mode') || 'raw',
-    rebalancePeriod: Number(searchParams.get('period') || 10),
+    rebalancePeriod: Number(searchParams.get('period') || 20),
     longMethod: searchParams.get('long') || 'group_top',
-    horizon: searchParams.get('horizon') || '1y',
+    startDate: searchParams.get('start') || dayjs().subtract(1, 'year').format('YYYY-MM-DD'),
+    endDate: searchParams.get('end') || dayjs().format('YYYY-MM-DD'),
+    factorStatus: searchParams.get('status') || 'all',
   };
   const effectiveTab = selected
-    ? (activeTab === 'global' ? 'backtest' : activeTab)
-    : (activeTab === 'data-topology' ? 'data-topology' : 'global');
+    ? (DETAIL_TABS.has(activeTab) ? activeTab : 'editor')
+    : 'global';
   const selectedStatus = selected ? dataStatusMap.get(selected.factor_code) : undefined;
 
   return (
@@ -247,7 +252,7 @@ const FactorWorkbench: React.FC = () => {
         </div>
 
         <div
-          onClick={() => patchParams({ factor: null, code: null, tab: null })}
+          onClick={() => patchParams({ factor: null, code: null, tab: 'global' })}
           style={{
             margin: '0 8px 8px',
             padding: '7px 8px',
@@ -258,7 +263,7 @@ const FactorWorkbench: React.FC = () => {
           }}
         >
           <Text strong style={{ fontSize: 12 }}>全局统计</Text>
-          <div><Text type="secondary" style={{ fontSize: 11 }}>风险收益 · 两两相关性 · 风格聚类</Text></div>
+          <div><Text type="secondary" style={{ fontSize: 11 }}>风险收益 · 两两相关性 · 风格暴露</Text></div>
         </div>
 
         <div style={{ flex: 1, overflow: 'auto', padding: '0 4px', minHeight: 0 }}>
@@ -319,10 +324,10 @@ const FactorWorkbench: React.FC = () => {
           style={{ padding: '0 16px', marginBottom: 0, flexShrink: 0 }}
           items={[
             { key: 'global', label: '全局', disabled: !!selected },
-            { key: 'backtest', label: '回测' },
-            { key: 'labels', label: '标签' },
-            { key: 'data-topology', label: '数据拓扑' },
-            { key: 'editor', label: '编辑' },
+            { key: 'editor', label: '编辑', disabled: !selected },
+            { key: 'backtest', label: '回测', disabled: !selected },
+            { key: 'labels', label: '标签', disabled: !selected },
+            { key: 'data-topology', label: '数据拓扑', disabled: !selected },
           ]}
         />
         {selected && <FactorStatusBar status={selectedStatus} />}
@@ -336,7 +341,9 @@ const FactorWorkbench: React.FC = () => {
                 ...(patch.preprocessMode !== undefined ? { mode: patch.preprocessMode } : {}),
                 ...(patch.rebalancePeriod !== undefined ? { period: patch.rebalancePeriod } : {}),
                 ...(patch.longMethod !== undefined ? { long: patch.longMethod } : {}),
-                ...(patch.horizon !== undefined ? { horizon: patch.horizon } : {}),
+                ...(patch.startDate !== undefined ? { start: patch.startDate } : {}),
+                ...(patch.endDate !== undefined ? { end: patch.endDate } : {}),
+                ...(patch.factorStatus !== undefined ? { status: patch.factorStatus } : {}),
               })}
               onOpenFactor={openFactor}
             />

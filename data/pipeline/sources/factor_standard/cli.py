@@ -52,7 +52,7 @@ def _add_backtest_args(parser, *, include_skip: bool = True) -> None:
     parser.add_argument("--entry-lag", type=int, default=1, help="建仓延迟, 单位为交易日")
     parser.add_argument("--fuzzy-rebalance-start", action=argparse.BooleanOptionalAction, default=False, help="是否按 N 个交错起点平均 N 日调仓净值")
     parser.add_argument("--direction", choices=["high", "low", "ascending", "descending"], default="high")
-    parser.add_argument("--analysis-name", default="analysis_v2", help="扩容回测 analysis 目录名")
+    parser.add_argument("--analysis-name", default="analysis", help="扩容回测 analysis 目录名")
     parser.add_argument("--pools", help="回测股票池集合, 逗号或 | 分隔; 默认 all_market + 米筐指数代码 000985.XSHG/932000.INDX/000852.XSHG/000906.XSHG/000905.XSHG/000300.XSHG/000016.XSHG/000510.XSHG")
     parser.add_argument("--preprocess-modes", help="评价口径集合, 默认 raw,neutralized")
     parser.add_argument("--long-methods", help="多头定义集合, 默认 group_top,top50,top100")
@@ -115,7 +115,7 @@ def _make_backtest_spec(args):
         entry_lag=int(getattr(args, "entry_lag", 1)),
         fuzzy_rebalance_start=bool(getattr(args, "fuzzy_rebalance_start", False)),
         direction=getattr(args, "direction", "high"),
-        analysis_name=getattr(args, "analysis_name", "analysis_v2"),
+        analysis_name=getattr(args, "analysis_name", "analysis"),
         pools=_csv_tuple(getattr(args, "pools", None), cast=str),
         preprocess_modes=_csv_tuple(getattr(args, "preprocess_modes", None), cast=str),
         long_methods=_csv_tuple(getattr(args, "long_methods", None), cast=str),
@@ -239,7 +239,7 @@ def _init_all_parallel(codes, *, force, time_strategy, run_backtest, backtest_sp
 
 
 def _backtest_all_parallel(codes, *, backtest_spec, n_workers):
-    """用进程池并行刷新多个因子的 analysis_v2 派生产物."""
+    """用进程池并行刷新多个因子的 analysis 派生产物."""
     from concurrent.futures import ProcessPoolExecutor, as_completed
     results = {}
     with ProcessPoolExecutor(max_workers=n_workers) as pool:
@@ -251,7 +251,8 @@ def _backtest_all_parallel(codes, *, backtest_spec, n_workers):
             status = result.get("status", "unknown")
             elapsed = result.get("elapsed_s", "?")
             mark = {"done": "✅", "skipped": "⏭", "partial": "⚠", "failed": "❌"}.get(status, "?")
-            err = f" — {result['error']}" if status == "failed" else ""
+            err_msg = result.get("error") or result.get("reason") or result.get("message") or ""
+            err = f" — {err_msg}" if status == "failed" and err_msg else ""
             print(f"  {mark} {code} ({elapsed}s){err}", flush=True)
     return results
 

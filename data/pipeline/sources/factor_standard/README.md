@@ -102,11 +102,11 @@ research/self_built 入库时, `standardize.py` 默认不会无脑全量重算 `
 外部授权交付的 score seed 负责; `init_factor()` / `update_factor()` 不会尝试用
 FactorRunner 重算。
 
-`analysis_v2/` 是由 `quant_core.factor.backtest.run_score_backtest()` 生成的可重复派生目录，结构按
+`analysis/` 是由 `quant_core.factor.backtest.run_score_backtest()` 生成的可重复派生目录，结构按
 `<pool>/<raw|neutralized>/rebalance_<N>d/` 组织:
 
 ```text
-analysis_v2/
+analysis/
 ├── all_market/
 │   ├── coverage.parquet                 # pool 级共享，raw/neutralized 不重复
 │   ├── raw/
@@ -155,8 +155,8 @@ python -m data.pipeline.sources.factor_standard.cli backtest MY_FACTOR \
   --barra-fields CNE5_BETA_MATRIX,CNE5_SIZE_MATRIX
 ```
 
-全因子批量刷新使用并行入口；默认会跳过已完整存在且参数匹配的单元，传 `--force` 会覆盖
-本次 `--backtest-outputs` 指定的 `analysis_v2` 回测派生产物，不重算 score:
+全因子批量刷新使用并行入口；默认会跳过已存在的单元，传 `--force` 会覆盖
+本次 `--backtest-outputs` 指定的 `analysis` 回测派生产物，不重算 score:
 
 ```bash
 python -m data.pipeline.sources.factor_standard.cli backtest-all -j 4 --force --no-png

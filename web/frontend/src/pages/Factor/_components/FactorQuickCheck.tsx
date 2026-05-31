@@ -1,12 +1,14 @@
-import React, { useMemo, useState } from 'react';
-import { Alert, Button, DatePicker, Empty, Select, Space, Spin, Statistic, Table, Typography } from 'antd';
+import React, { useMemo } from 'react';
+import { Alert, DatePicker, Empty, Select, Spin, Statistic, Table, Typography } from 'antd';
 import type { TableColumnsType } from 'antd';
 import dayjs from 'dayjs';
+import type { Dayjs } from 'dayjs';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '../../../api/client';
 import { ChartRenderer } from '../../../components/chart/ChartRenderer';
 
+const { RangePicker } = DatePicker;
 const { Text } = Typography;
 
 interface Props {
@@ -66,10 +68,32 @@ interface BacktestReport {
 }
 
 const DEFAULT_POOLS = ['all_market', 'csi2000', 'csi1000', 'csi800', 'csi500', 'hs300', 'sse50', 'a500'];
-const DEFAULT_MODES = ['raw', 'neutralized'];
 const DEFAULT_REBALANCE_PERIODS = [5, 10, 20, 60];
 const DEFAULT_LONG_METHODS = ['group_top', 'top50', 'top100'];
-const DEFAULT_HORIZONS = ['1w', '1m', '1q', 'half_year', '1y', 'ytd', '3y'];
+const POOL_LABELS: Record<string, string> = {
+  all_market: '全A',
+  csi2000: '中证2000',
+  csi1000: '中证1000',
+  csi800: '中证800',
+  csi500: '中证500',
+  hs300: '沪深300',
+  sse50: '上证50',
+  a500: 'A500',
+};
+const LONG_LABELS: Record<string, string> = {
+  group_top: '分组多头',
+  top50: 'Top50',
+  top100: 'Top100',
+};
+const HORIZON_LABELS: Record<string, string> = {
+  '1w': '1周',
+  '1m': '1月',
+  '1q': '1季',
+  half_year: '半年',
+  '1y': '1年',
+  ytd: 'YTD',
+  '3y': '3年',
+};
 
 const VIZ_LONG = `
 return {
@@ -135,6 +159,25 @@ function chartResult(payload: Record<string, unknown>): Record<string, unknown> 
   return payload;
 }
 
+function poolLabel(value: string): string {
+  return POOL_LABELS[value] || value;
+}
+
+function longLabel(value: string): string {
+  return LONG_LABELS[value] || value;
+}
+
+function horizonLabel(value: string): string {
+  return HORIZON_LABELS[value] || value;
+}
+
+const FilterField: React.FC<{ label: string; children: React.ReactNode; width?: number }> = ({ label, children, width }) => (
+  <label style={{ display: 'flex', flexDirection: 'column', gap: 4, width }}>
+    <Text type="secondary" style={{ fontSize: 11 }}>{label}</Text>
+    {children}
+  </label>
+);
+
 const ChartBox: React.FC<{
   title: string;
   height: number;
@@ -175,22 +218,24 @@ const ChartBox: React.FC<{
 
 const FactorQuickCheck: React.FC<Props> = ({ factor, focus = 'backtest' }) => {
   const [searchParams, setSearchParams] = useSearchParams();
-  const [draftRange, setDraftRange] = useState<[string, string]>([
-    searchParams.get('start') || '',
-    searchParams.get('end') || '',
-  ]);
 
   const selectedPool = searchParams.get('pool') || 'all_market';
   const selectedMode = searchParams.get('mode') || 'raw';
-  const selectedPeriod = Number(searchParams.get('period') || 10);
+  const selectedPeriod = Number(searchParams.get('period') || 20);
   const selectedLong = searchParams.get('long') || 'group_top';
-  const selectedHorizon = searchParams.get('horizon') || '1y';
+  const selectedHorizon = 'all';
   const selectedGroups = Number(searchParams.get('groups') || 20);
+  const selectedStart = searchParams.get('start') || dayjs().subtract(1, 'year').format('YYYY-MM-DD');
+  const selectedEnd = searchParams.get('end') || dayjs().format('YYYY-MM-DD');
 
-  const patchParams = (patch: Record<string, string | number>) => {
+  const patchParams = (patch: Record<string, string | number | null>) => {
     const next = new URLSearchParams(searchParams);
     for (const [key, value] of Object.entries(patch)) {
-      next.set(key, String(value));
+      if (value === null || value === '') {
+        next.delete(key);
+      } else {
+        next.set(key, String(value));
+      }
     }
     setSearchParams(next, { replace: false });
   };
@@ -203,20 +248,16 @@ const FactorQuickCheck: React.FC<Props> = ({ factor, focus = 'backtest' }) => {
     p.set('preprocess_mode', selectedMode);
     p.set('long_method', selectedLong);
     p.set('horizon', selectedHorizon);
-    if (searchParams.get('start')) p.set('start', searchParams.get('start') || '');
-    if (searchParams.get('end')) p.set('end', searchParams.get('end') || '');
+    p.set('start', selectedStart);
+    p.set('end', selectedEnd);
     return p.toString();
-  }, [selectedPeriod, selectedGroups, selectedPool, selectedMode, selectedLong, selectedHorizon, searchParams]);
+  }, [selectedPeriod, selectedGroups, selectedPool, selectedMode, selectedLong, selectedHorizon, selectedStart, selectedEnd]);
 
   const { data, isLoading, isFetching, error } = useQuery({
     queryKey: ['factor-backtest-report', factor.name, query],
     queryFn: () => apiFetch<BacktestReport>(`/factor/detail/${factor.name}/backtest-report?${query}`),
     enabled: !!factor.name,
   });
-
-  const applyFilters = () => {
-    patchParams({ start: draftRange[0], end: draftRange[1] });
-  };
 
   if (isLoading) {
     return <div style={{ display: 'flex', justifyContent: 'center', paddingTop: 80 }}><Spin /></div>;
@@ -230,10 +271,7 @@ const FactorQuickCheck: React.FC<Props> = ({ factor, focus = 'backtest' }) => {
   const report = data;
   if (!report) return <Empty description="暂无报告" style={{ marginTop: 80 }} />;
 
-  const rangeValue: [dayjs.Dayjs | null, dayjs.Dayjs | null] = [
-    draftRange[0] ? dayjs(draftRange[0]) : null,
-    draftRange[1] ? dayjs(draftRange[1]) : null,
-  ];
+  const rangeValue: [Dayjs, Dayjs] = [dayjs(selectedStart), dayjs(selectedEnd)];
 
   const longSeries = report.charts.long_excess_drawdown.series;
   const groupSeries = report.charts.group_nav.series;
@@ -243,14 +281,12 @@ const FactorQuickCheck: React.FC<Props> = ({ factor, focus = 'backtest' }) => {
   const coverageTitle = report.coverage_meta?.diagnostic
     ? `因子覆盖度（${report.coverage_meta.target_universe || '目标 universe'} / 全市场）`
     : '因子覆盖度';
-  const poolOptions = (report.available_pools.length ? report.available_pools : DEFAULT_POOLS).map((value) => ({ value, label: value }));
-  const modeOptions = (report.available_preprocess_modes.length ? report.available_preprocess_modes : DEFAULT_MODES).map((value) => ({ value, label: value }));
+  const poolOptions = (report.available_pools.length ? report.available_pools : DEFAULT_POOLS).map((value) => ({ value, label: poolLabel(value) }));
   const periodOptions = (report.available_rebalance_periods.length ? report.available_rebalance_periods : DEFAULT_REBALANCE_PERIODS).map((value) => ({ value, label: `${value}D` }));
-  const longOptions = (report.available_long_methods.length ? report.available_long_methods : DEFAULT_LONG_METHODS).map((value) => ({ value, label: value }));
-  const horizonOptions = (report.available_label_horizons.length ? report.available_label_horizons : DEFAULT_HORIZONS).map((value) => ({ value, label: value }));
+  const longOptions = (report.available_long_methods.length ? report.available_long_methods : DEFAULT_LONG_METHODS).map((value) => ({ value, label: longLabel(value) }));
   const labelColumns: TableColumnsType<Record<string, number | string | null>> = [
     { title: '日期', dataIndex: 'date', width: 110, fixed: 'left' },
-    { title: '窗口', dataIndex: 'horizon', width: 88 },
+    { title: '窗口', dataIndex: 'horizon', width: 88, render: (value) => horizonLabel(String(value)) },
     { title: '累计收益', dataIndex: 'cumulative_return', width: 100, align: 'right', render: (v) => formatPct(v) },
     { title: '相对收益', dataIndex: 'relative_return', width: 100, align: 'right', render: (v) => formatPct(v) },
     { title: '年化收益', dataIndex: 'annualized_return', width: 100, align: 'right', render: (v) => formatPct(v) },
@@ -274,74 +310,69 @@ const FactorQuickCheck: React.FC<Props> = ({ factor, focus = 'backtest' }) => {
         flexWrap: 'wrap',
         flexShrink: 0,
       }}>
-        <div style={{ display: 'flex', flexDirection: 'column', marginRight: 8 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', marginRight: 'auto', minWidth: 240 }}>
           <Text strong>{report.factor_name || report.factor_code}</Text>
           <Text type="secondary" style={{ fontSize: 11 }}>
-            {report.pool} · {report.preprocess_mode} · {report.long_method} · {report.result_path}
+            {poolLabel(report.pool)} · {report.preprocess_mode} · {longLabel(report.long_method)} · {report.result_path}
           </Text>
         </div>
-        <Space size={8} wrap>
-          <Select
-            size="small"
-            value={report.pool}
-            options={poolOptions}
-            style={{ width: 128 }}
-            onChange={(pool) => patchParams({ pool })}
-          />
-          <Select
-            size="small"
-            value={report.preprocess_mode}
-            options={modeOptions}
-            style={{ width: 124 }}
-            onChange={(mode) => patchParams({ mode })}
-          />
-          <Select
-            size="small"
-            value={report.rebalance_period}
-            options={periodOptions}
-            style={{ width: 92 }}
-            onChange={(period) => patchParams({ period })}
-          />
-          <Select
-            size="small"
-            value={report.long_method}
-            options={longOptions}
-            style={{ width: 118 }}
-            onChange={(long) => patchParams({ long })}
-          />
-          <Select
-            size="small"
-            value={report.label_horizon}
-            options={horizonOptions}
-            style={{ width: 96 }}
-            onChange={(horizon) => patchParams({ horizon })}
-          />
-          <DatePicker.RangePicker
-            size="small"
-            allowEmpty={[true, true]}
-            value={rangeValue}
-            placeholder={[report.date_range.start || '开始', report.date_range.end || '结束']}
-            onChange={(_, dates) => setDraftRange([dates[0], dates[1]])}
-          />
-          <Button type="primary" size="small" onClick={applyFilters} loading={isFetching}>
-            确认
-          </Button>
-        </Space>
-        <Text type="secondary" style={{ marginLeft: 'auto', fontSize: 11 }}>
+        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+          <FilterField label="起止时间" width={246}>
+            <RangePicker
+              size="small"
+              allowClear={false}
+              value={rangeValue}
+              onChange={(value) => {
+                if (value?.[0] && value[1]) {
+                  patchParams({
+                    start: value[0].format('YYYY-MM-DD'),
+                    end: value[1].format('YYYY-MM-DD'),
+                  });
+                }
+              }}
+            />
+          </FilterField>
+          <FilterField label="Universe" width={128}>
+            <Select
+              size="small"
+              value={report.pool}
+              options={poolOptions}
+              onChange={(pool) => patchParams({ pool })}
+            />
+          </FilterField>
+          <FilterField label="窗口期" width={88}>
+            <Select
+              size="small"
+              value={report.rebalance_period}
+              options={periodOptions}
+              onChange={(period) => patchParams({ period })}
+            />
+          </FilterField>
+          <FilterField label="多头类型" width={120}>
+            <Select
+              size="small"
+              value={report.long_method}
+              options={longOptions}
+              onChange={(long) => patchParams({ long })}
+            />
+          </FilterField>
+        </div>
+        <Text type="secondary" style={{ marginLeft: 0, fontSize: 11 }}>
           当前区间 {report.date_range.start || '-'} 至 {report.date_range.end || '-'}
+          {isFetching ? ' · 更新中' : ''}
         </Text>
       </div>
 
-      {report.warnings.length > 0 && (
-        <Alert
-          type="warning"
-          showIcon
-          message={report.warnings.join('；')}
-          style={{ margin: '10px 16px 0', flexShrink: 0 }}
-        />
-      )}
-
       <div style={{ flex: 1, overflow: 'auto', padding: 16, minHeight: 0 }}>
+        {report.warnings.length > 0 && (
+          <Alert
+            type="warning"
+            showIcon
+            message={report.warnings.join('；')}
+            style={{ marginBottom: 16 }}
+          />
+        )}
+
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: 12, marginBottom: 16 }}>
           <MetricStat title="累计收益" value={report.summary.cumulative_return ?? report.summary.long_cumulative_return} percent />
           <MetricStat title="相对收益" value={report.summary.relative_return ?? report.summary.long_relative_return} percent />

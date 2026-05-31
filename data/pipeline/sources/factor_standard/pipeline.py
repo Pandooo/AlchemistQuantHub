@@ -70,7 +70,7 @@ _FACTOR_CACHE_ROOT = _load_factor_cache_root()
 
 _DEFAULT_CLOSE_FIELD = "ricequant_cn_eq_stock_quote_1d_close"
 _DEFAULT_SIZE_FIELD = "ricequant_cn_eq_stock_valuation_1d_a_share_market_val"
-_DEFAULT_ANALYSIS_NAME = "analysis_v2"
+_DEFAULT_ANALYSIS_NAME = "analysis"
 _DEFAULT_ANALYSIS_POOLS = (
     "all_market",
     "000985.XSHG",
@@ -1790,6 +1790,36 @@ class FactorStandardPipeline:
     def _backtest_spec_payload(spec: FactorBacktestSpec) -> dict:
         return {item.name: getattr(spec, item.name) for item in fields(FactorBacktestSpec)}
 
+    @staticmethod
+    def _normalize_score_for_backtest(score: pd.DataFrame) -> pd.DataFrame:
+        """Normalize in-memory score axes for matrix-backed analysis.
+
+        Historical cache seeds may contain mixed date string formats and both
+        Wind (000001.SZ) and RiceQuant (000001.XSHE) symbol styles.  The score
+        cache itself remains untouched; the backtest view must be one row per
+        date and one column per economic security.
+        """
+        out = score.copy()
+        if not isinstance(out.index, pd.DatetimeIndex):
+            out.index = pd.to_datetime(out.index, errors="coerce", format="mixed")
+        else:
+            out.index = pd.DatetimeIndex(out.index)
+        out = out[~out.index.isna()].sort_index()
+        if out.index.has_duplicates:
+            out = out.groupby(level=0).mean()
+
+        from quant_core.data.adapter.code_style import default_code_style, translate
+
+        target_style = default_code_style()
+        translated = [
+            translate(col, target_style) if isinstance(col, str) else col
+            for col in out.columns
+        ]
+        out.columns = translated
+        if pd.Index(out.columns).has_duplicates:
+            out = out.T.groupby(level=0).mean().T
+        return out.sort_index(axis=1)
+
     def _score_backtest_params(
         self,
         entry: dict,
@@ -2108,10 +2138,7 @@ class FactorStandardPipeline:
         score = pd.read_parquet(score_path)
         if score.empty:
             return {"status": "failed", "error": f"score.parquet 为空: {score_path}"}
-        if not isinstance(score.index, pd.DatetimeIndex):
-            score = score.copy()
-            score.index = pd.to_datetime(score.index, errors="coerce")
-        score = score[~score.index.isna()].sort_index()
+        score = self._normalize_score_for_backtest(score)
         if score.empty:
             return {"status": "failed", "error": f"score.parquet 无有效日期索引: {score_path}"}
 
@@ -2257,10 +2284,10 @@ class FactorStandardPipeline:
                         params=params,
                     )
                     params_match = self._backtest_cell_matches(out_dir, params)
-                    if not spec.force and requested_outputs_exist and params_match:
+                    if not spec.force and requested_outputs_exist:
                         mode_results[f"{int(period)}d"] = {
                             "status": "skipped",
-                            "reason": "backtest exists with matching params",
+                            "reason": "backtest exists",
                             "output_dir": str(out_dir),
                         }
                         continue

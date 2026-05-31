@@ -1,13 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Alert, Button, DatePicker, Empty, Select, Space, Spin, Tag, Tooltip, Typography } from 'antd';
+import { Alert, Button, Empty, Space, Spin, Tag, Tooltip, Typography } from 'antd';
 import { PauseCircleOutlined, PlayCircleOutlined, RedoOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import ReactECharts from 'echarts-for-react';
-import dayjs from 'dayjs';
-import type { Dayjs } from 'dayjs';
 import { apiFetch } from '../../../api/client';
 
-const { RangePicker } = DatePicker;
 const { Text } = Typography;
 
 type DashboardParams = {
@@ -15,6 +12,8 @@ type DashboardParams = {
   preprocessMode: string;
   rebalancePeriod: number;
   longMethod: string;
+  startDate: string;
+  endDate: string;
 };
 
 type TrajectoryPoint = {
@@ -61,20 +60,8 @@ type ChartDatum = {
 
 interface Props {
   params: DashboardParams;
-  onParamsChange: (patch: Partial<DashboardParams>) => void;
   onOpenFactor: (factorCode: string, tab?: string) => void;
 }
-
-const UNIVERSE_OPTIONS = [
-  { value: 'all_market', label: '全A' },
-  { value: 'csi2000', label: '中证2000' },
-  { value: 'csi1000', label: '中证1000' },
-  { value: 'csi800', label: '中证800' },
-  { value: 'csi500', label: '中证500' },
-  { value: 'hs300', label: '沪深300' },
-  { value: 'sse50', label: '上证50' },
-  { value: 'a500', label: 'A500' },
-];
 
 const STYLE_COLORS: Record<string, string> = {
   value: '#d46b08',
@@ -138,28 +125,25 @@ function tooltipFormatter(param: unknown): string {
     `<span style="font-family: var(--font-mono)">${escapeHtml(data.factor_code)}</span> · ${escapeHtml(data.date)}`,
     `风格: ${escapeHtml(data.style || 'other')}`,
     `区间累计: ${pct(data.cumulative_return)}`,
-    `市值轴: ${num(data.value[0])} · 成长价值轴: ${num(data.value[1])}`,
+    `市值暴露轴: ${num(data.value[0])} · 成长价值暴露轴: ${num(data.value[1])}`,
     `大盘 ${num(data.large_cap_exposure)} / 小盘 ${num(data.small_cap_exposure)}`,
     `成长 ${num(data.growth_exposure)} / 价值 ${num(data.value_exposure)}`,
   ].join('<br/>');
 }
 
-const FactorStyleTrajectoryChart: React.FC<Props> = ({ params, onParamsChange, onOpenFactor }) => {
-  const [range, setRange] = useState<[Dayjs, Dayjs]>(() => [dayjs().subtract(1, 'year'), dayjs()]);
+const FactorStyleTrajectoryChart: React.FC<Props> = ({ params, onOpenFactor }) => {
   const [isPlaying, setIsPlaying] = useState(false);
   const [playhead, setPlayhead] = useState<number | null>(null);
 
-  const start = range[0].format('YYYY-MM-DD');
-  const end = range[1].format('YYYY-MM-DD');
   const query = useMemo(() => new URLSearchParams({
     pool: params.pool,
     preprocess_mode: params.preprocessMode,
     rebalance_period: String(params.rebalancePeriod),
     long_method: params.longMethod,
-    start,
-    end,
+    start: params.startDate,
+    end: params.endDate,
     limit: '120',
-  }).toString(), [end, params.longMethod, params.pool, params.preprocessMode, params.rebalancePeriod, start]);
+  }).toString(), [params.endDate, params.longMethod, params.pool, params.preprocessMode, params.rebalancePeriod, params.startDate]);
 
   const { data, isLoading, isFetching } = useQuery({
     queryKey: ['factor-style-trajectory', query],
@@ -257,7 +241,7 @@ const FactorStyleTrajectoryChart: React.FC<Props> = ({ params, onParamsChange, o
         type: 'value',
         min: -xBound,
         max: xBound,
-        name: '小盘 ← 市值暴露 → 大盘',
+        name: '小盘 ← 回归暴露 → 大盘',
         nameLocation: 'middle',
         nameGap: 30,
         axisLine: { lineStyle: { color: axisLine } },
@@ -268,7 +252,7 @@ const FactorStyleTrajectoryChart: React.FC<Props> = ({ params, onParamsChange, o
         type: 'value',
         min: -yBound,
         max: yBound,
-        name: '价值 ← 成长价值暴露 → 成长',
+        name: '价值 ← 回归暴露 → 成长',
         nameLocation: 'middle',
         nameGap: 38,
         axisLine: { lineStyle: { color: axisLine } },
@@ -349,7 +333,7 @@ const FactorStyleTrajectoryChart: React.FC<Props> = ({ params, onParamsChange, o
         flexWrap: 'wrap',
       }}>
         <Space size={8} wrap>
-          <Text strong style={{ fontSize: 13 }}>因子风格轨迹</Text>
+          <Text strong style={{ fontSize: 13 }}>因子风格暴露轨迹</Text>
           <Tag>{data?.meta.factor_count ?? 0} 个因子</Tag>
           {data?.meta.date_range.start && data?.meta.date_range.end && (
             <Text type="secondary" style={{ fontSize: 12, fontFamily: 'var(--font-mono)' }}>
@@ -358,21 +342,6 @@ const FactorStyleTrajectoryChart: React.FC<Props> = ({ params, onParamsChange, o
           )}
         </Space>
         <Space size={8} wrap>
-          <Select
-            size="small"
-            value={params.pool}
-            style={{ width: 112 }}
-            options={UNIVERSE_OPTIONS}
-            onChange={(pool) => onParamsChange({ pool })}
-          />
-          <RangePicker
-            size="small"
-            allowClear={false}
-            value={range}
-            onChange={(value) => {
-              if (value?.[0] && value[1]) setRange([value[0], value[1]]);
-            }}
-          />
           <Tooltip title={isPlaying ? '暂停回放' : '播放轨迹'}>
             <Button
               size="small"

@@ -13,7 +13,7 @@ produces:
   - ".data/state_index.sqlite (scan_factor_standard 同步标准因子实体)"
   - "{paths.cache.factor}/<style>/<factor_name>/score.parquet"
   - "{paths.cache.factor}/<style>/<factor_name>/meta.md"
-  - "{paths.cache.factor}/<style>/<factor_name>/analysis_v2/<pool>/<raw|neutralized>/rebalance_{h}d/"
+  - "{paths.cache.factor}/<style>/<factor_name>/analysis/<pool>/<raw|neutralized>/rebalance_{h}d/"
   - "{paths.cache.factor}/_cross_factor_correlation/"
   - "{paths.cache.factor}/<style>/<factor_name>/artifacts/ (模型类因子可选)"
 ---
@@ -147,7 +147,7 @@ produces:
   --neutralize-industry --industry-scheme sw
 ```
 
-全因子批量刷新走并行入口；`--force` 只覆盖 `analysis_v2` 回测派生产物，不重算 factor score：
+全因子批量刷新走并行入口；`--force` 只覆盖 `analysis` 回测派生产物，不重算 factor score：
 
 ```bash
 .venv/bin/python3 -m data.pipeline.sources.factor_standard.cli backtest-all -j 4 --force --no-png
@@ -191,7 +191,7 @@ matrix 更新后，先查影响面再更新：
 验收重点：
 - `score.parquet` 存在，日期范围符合计划。
 - `meta.md` 已更新。
-- `analysis_v2/<pool>/<raw|neutralized>/rebalance_{h}d/` 在需要回测时存在。
+- `analysis/<pool>/<raw|neutralized>/rebalance_{h}d/` 在需要回测时存在。
 - 全因子相关性任务使用 `cross-corr` 后，`_cross_factor_correlation/pairwise_by_date.parquet` 与 `pairwise_window_stats.parquet` 存在。
 - `state` 中的 `next_action`、阻塞原因和运行记录与本次结果一致。
 - 批量任务需要汇总 done / skipped / failed，并把 failed 的错误逐项列出。
