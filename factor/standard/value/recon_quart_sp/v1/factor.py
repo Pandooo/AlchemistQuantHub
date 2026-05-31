@@ -8,13 +8,12 @@ import numpy as np
 
 import pandas as pd
 
-from quant_core.factor import BaseFactor, Dependency, PostProcess
-
-_POST = (PostProcess('winsorize_mad_1', 'winsorize', {'sigma': 3.0, 'mode': 'clip'}, index=0), PostProcess('zscore_1', 'standardize', {'method': 'zscore'}, index=5), PostProcess('neutralize_size', 'neutralize', {'field': 'gild_cn_eq_stock_valuation_1d_totalmv', 'method': 'ols_residual', 'transform': 'log'}, index=10), PostProcess('neutralize_industry', 'neutralize', {'field': 'gild_cn_eq_stock_industry_zx1_firstindustrycode', 'method': 'demean', 'as_industry_dummy': True}, index=15), PostProcess('winsorize_mad_2', 'winsorize', {'sigma': 3.0, 'mode': 'clip'}, index=20), PostProcess('zscore_2', 'standardize', {'method': 'zscore'}, index=25))
+from quant_core.factor import BaseFactor, Dependency
 
 def _slog(x: pd.Series) -> pd.Series:
     """sign(x) · ln(|x| + 1)"""
-    return np.sign(x) * np.log1p(np.abs(x))
+    values = pd.to_numeric(x, errors='coerce')
+    return np.sign(values) * np.log1p(np.abs(values))
 
 def _cs_fill_winsorize(s: pd.Series) -> pd.Series:
     """截面中位数填充 + MAD 3 倍去极值"""
@@ -52,10 +51,10 @@ class Factor(BaseFactor):
     frequency = 'M'
     description = '单季营收对总市值截面回归残差'
     origin = 'research_replication'
-    dependencies = (Dependency('gild_cn_eq_stock_valuation_1d_totalmv', window=1), Dependency('gild_cn_eq_stock_fininfo_is_q_totaloperatingrevenue', window=1))
-    post_processing = _POST
+    dependencies = (Dependency('ricequant_cn_eq_stock_valuation_1d_market_cap', window=1), Dependency('gild_cn_eq_stock_fininfo_is_q_totaloperatingrevenue', window=1))
+    post_processing = ()
 
     def calc(self, data):
-        mv = data['gild_cn_eq_stock_valuation_1d_totalmv'].iloc[-1]
+        mv = data['ricequant_cn_eq_stock_valuation_1d_market_cap'].iloc[-1]
         rev = data['gild_cn_eq_stock_fininfo_is_q_totaloperatingrevenue'].iloc[-1]
         return _regression_residual(rev, mv)

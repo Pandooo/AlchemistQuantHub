@@ -111,6 +111,10 @@ const POOL_OPTIONS = [
 ];
 const PERIOD_OPTIONS = [5, 10, 20, 60];
 const LONG_OPTIONS = ['group_top', 'top50', 'top100'];
+const MODE_OPTIONS = [
+  { value: 'raw', label: '原始' },
+  { value: 'neutralized', label: '中性化' },
+];
 const STATUS_OPTIONS = [
   { value: 'all', label: '全部' },
   { value: 'ok', label: '数据正常' },
@@ -417,6 +421,9 @@ const FactorGlobalDashboard: React.FC<Props> = ({ params, statusByCode = {}, onP
           </FilterField>
           <FilterField label="因子状态" width={126}>
             <Select size="small" value={params.factorStatus} options={STATUS_OPTIONS} onChange={(factorStatus) => onParamsChange({ factorStatus })} />
+          </FilterField>
+          <FilterField label="处理口径" width={104}>
+            <Select size="small" value={params.preprocessMode} options={MODE_OPTIONS} onChange={(preprocessMode) => onParamsChange({ preprocessMode })} />
           </FilterField>
           <FilterField label="窗口期" width={88}>
             <Select size="small" value={params.rebalancePeriod} options={PERIOD_OPTIONS.map((value) => ({ value, label: `${value}D` }))} onChange={(rebalancePeriod) => onParamsChange({ rebalancePeriod })} />

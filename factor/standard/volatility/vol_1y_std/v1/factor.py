@@ -8,13 +8,13 @@ import numpy as np
 
 import pandas as pd
 
-from quant_core.factor import BaseFactor, Dependency, Mask, WINSORIZE_3SIGMA
+from quant_core.factor import BaseFactor, Dependency, Mask
 
 _ST_MASK = Mask(field='ricequant_cn_cs_st', rule='eq', value=1.0, name='st_excl')
 
-_M_CLOSE = 'gild_cn_eq_stock_quote_1d_close_price'
+_M_CLOSE = 'ricequant_cn_eq_stock_quote_1d_close'
 
-_M_ADJ = 'gild_cn_eq_stock_quote_1d_adj_factor'
+_M_ADJ = 'ricequant_cn_eq_stock_quote_1d_adj_factor'
 
 _VOL_WINDOW = 252
 

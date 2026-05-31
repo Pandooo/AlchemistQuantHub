@@ -8,9 +8,7 @@ import numpy as np
 
 import pandas as pd
 
-from quant_core.factor import BaseFactor, Dependency, PostProcess
-
-_POST = (PostProcess('winsorize_mad_1', 'winsorize', {'sigma': 3.0, 'mode': 'clip'}, index=0), PostProcess('zscore_1', 'standardize', {'method': 'zscore'}, index=5), PostProcess('neutralize_size', 'neutralize', {'field': 'gild_cn_eq_stock_valuation_1d_totalmv', 'method': 'ols_residual', 'transform': 'log'}, index=10), PostProcess('neutralize_industry', 'neutralize', {'field': 'gild_cn_eq_stock_industry_zx1_firstindustrycode', 'method': 'demean', 'as_industry_dummy': True}, index=15), PostProcess('winsorize_mad_2', 'winsorize', {'sigma': 3.0, 'mode': 'clip'}, index=20), PostProcess('zscore_2', 'standardize', {'method': 'zscore'}, index=25))
+from quant_core.factor import BaseFactor, Dependency
 
 class Factor(BaseFactor):
     factor_code = 'RECON_PB_ROE'
@@ -23,7 +21,7 @@ class Factor(BaseFactor):
     description = '回归重构BP排名减ROE排名'
     origin = 'research_replication'
     dependencies = (Dependency('RECON_BP', window=1), Dependency('RECON_QUART_ROE', window=1))
-    post_processing = _POST
+    post_processing = ()
 
     def calc(self, data):
         bp = data['RECON_BP'].iloc[-1]

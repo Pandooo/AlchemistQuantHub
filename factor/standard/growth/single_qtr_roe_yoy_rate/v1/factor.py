@@ -8,7 +8,7 @@ import numpy as np
 
 import pandas as pd
 
-from quant_core.factor import BaseFactor, Dependency, Mask, WINSORIZE_3SIGMA
+from quant_core.factor import BaseFactor, Dependency, Mask
 
 def _extract_recent_quarters(ffilled_arr: np.ndarray, n_quarters: int) -> np.ndarray:
     """从 sparse_ffilled (W, N_symbols) 数组提取每列最近 n 个 unique 值 (按时间顺序).
@@ -39,7 +39,7 @@ def _extract_recent_quarters(ffilled_arr: np.ndarray, n_quarters: int) -> np.nda
 
 _ST_MASK = Mask(field='ricequant_cn_cs_st', rule='eq', value=1.0, name='st_excl')
 
-_M_TOTALMV = 'gild_cn_eq_stock_valuation_1d_totalmv'
+_M_TOTALMV = 'ricequant_cn_eq_stock_valuation_1d_market_cap'
 
 _M_NP_Q = 'gild_cn_eq_stock_fininfo_is_q_npparentcompanyowners'
 
@@ -66,7 +66,7 @@ class Factor(BaseFactor):
     description = '(ROE_q - ROE_q-4) / |ROE_q-4|, ROE_q=单季归母净利/平均归母权益'
     dependencies = (Dependency(_M_TOTALMV, window=1), Dependency(_M_NP_Q, window=_QTR_WINDOW, sparse_ffill=True), Dependency(_M_SE, window=_QTR_WINDOW, sparse_ffill=True))
     masks = (_ST_MASK,)
-    post_processing = (WINSORIZE_3SIGMA,)
+    post_processing = ()
 
     def calc(self, data: dict) -> pd.Series:
         base_cols = data[_M_TOTALMV].columns

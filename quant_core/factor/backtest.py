@@ -2185,6 +2185,23 @@ def _build_daily_staggered_nav(
         period=params.main_rebalance_period(),
         fuzzy=params.fuzzy_rebalance_start,
     )
+    sequence_items = [(idx, seq) for idx, seq in enumerate(sequences)]
+    allow_fixed_offset_fallback = (
+        not params.fuzzy_rebalance_start
+        and len(sequences) == 1
+        and params.main_rebalance_period() > 1
+    )
+    if allow_fixed_offset_fallback:
+        all_offsets = _signal_date_sequences(
+            signal_dates,
+            close.index,
+            period=params.main_rebalance_period(),
+            fuzzy=True,
+        )
+        primary = sequences[0]
+        for offset, sequence in enumerate(all_offsets):
+            if not sequence.equals(primary):
+                sequence_items.append((offset, sequence))
     warnings: list[str] = []
     if params.fuzzy_rebalance_start and len(sequences) > 1:
         warnings.append(
@@ -2194,7 +2211,7 @@ def _build_daily_staggered_nav(
     return_frames: list[pd.DataFrame] = []
     group_frames: list[pd.DataFrame] = []
     offset_frames: list[pd.DataFrame] = []
-    for offset, sequence in enumerate(sequences):
+    for offset, sequence in sequence_items:
         single = _compute_single_start_daily_nav(
             score.reindex(sequence),
             close,
@@ -2217,6 +2234,12 @@ def _build_daily_staggered_nav(
                 }
             )
         )
+        if allow_fixed_offset_fallback:
+            if offset != 0:
+                warnings.append(
+                    f"fixed rebalance offset 0 had no valid window; used first valid offset {offset}"
+                )
+            break
     if not nav_frames:
         raise ValueError("cannot build score backtest nav: no valid rebalance window")
     long_nav = _average_nav_frames(nav_frames)
@@ -2477,22 +2500,45 @@ def _barra_correlation(
 ) -> pd.DataFrame:
     if not barra_factors:
         return pd.DataFrame(index=score.index)
-    out = pd.DataFrame(index=score.index)
-    membership_items = list((memberships or {}).items()) or [("", None)]
-    for name, exposure in barra_factors.items():
-        aligned = exposure.reindex(index=score.index, columns=score.columns)
-        for method, membership in membership_items:
+    score_values = score.to_numpy(dtype=float, copy=False)
+    score_valid = np.isfinite(score_values)
+    factor_names = tuple(barra_factors.keys())
+    aligned_values = {
+        name: exposure.reindex(index=score.index, columns=score.columns).to_numpy(dtype=float, copy=False)
+        for name, exposure in barra_factors.items()
+    }
+    membership_arrays = [
+        (
+            method,
+            membership.reindex(index=score.index, columns=score.columns).fillna(False).to_numpy(dtype=bool, copy=False)
+            if membership is not None
+            else None,
+        )
+        for method, membership in (list((memberships or {}).items()) or [("", None)])
+    ]
+    output_columns: dict[str, list[float]] = {}
+    for name in factor_names:
+        x_values = aligned_values[name]
+        x_valid = np.isfinite(x_values)
+        for method, membership_array in membership_arrays:
             vals: list[float] = []
-            for dt in score.index:
-                s = score.loc[dt]
-                x = aligned.loc[dt]
-                valid = s.notna() & x.notna()
-                if membership is not None and dt in membership.index:
-                    valid &= membership.loc[dt].reindex(score.columns).fillna(False)
-                vals.append(float(s[valid].corr(x[valid])) if valid.sum() >= 3 else float("nan"))
+            for row_idx in range(len(score.index)):
+                valid = score_valid[row_idx] & x_valid[row_idx]
+                if membership_array is not None:
+                    valid &= membership_array[row_idx]
+                n_obs = int(valid.sum())
+                if n_obs >= 3:
+                    y = score_values[row_idx, valid]
+                    x = x_values[row_idx, valid]
+                    y_std = float(np.std(y, ddof=1))
+                    x_std = float(np.std(x, ddof=1))
+                    if y_std > 0 and x_std > 0 and not (math.isnan(y_std) or math.isnan(x_std)):
+                        vals.append(float(np.corrcoef(y, x)[0, 1]))
+                        continue
+                vals.append(float("nan"))
             col = f"{method}__{name}" if method else str(name)
-            out[col] = vals
-    return out
+            output_columns[col] = vals
+    return pd.DataFrame(output_columns, index=score.index)
 
 
 def _barra_regression(
@@ -2506,26 +2552,35 @@ def _barra_regression(
     if not barra_factors:
         return pd.DataFrame(index=score.index)
     factor_names = tuple(barra_factors.keys())
-    aligned = {
-        name: exposure.reindex(index=score.index, columns=score.columns)
+    score_values = score.to_numpy(dtype=float, copy=False)
+    factor_values = {
+        name: exposure.reindex(index=score.index, columns=score.columns).to_numpy(dtype=float, copy=False)
         for name, exposure in barra_factors.items()
     }
-    out = pd.DataFrame(index=score.index)
-    membership_items = list((memberships or {}).items()) or [("", None)]
-    for method, membership in membership_items:
+    base_valid = np.isfinite(score_values)
+    for values in factor_values.values():
+        base_valid &= np.isfinite(values)
+    membership_arrays = [
+        (
+            method,
+            membership.reindex(index=score.index, columns=score.columns).fillna(False).to_numpy(dtype=bool, copy=False)
+            if membership is not None
+            else None,
+        )
+        for method, membership in (list((memberships or {}).items()) or [("", None)])
+    ]
+    output_columns: dict[str, list[float]] = {}
+    for method, membership_array in membership_arrays:
         prefix = f"{method}__" if method else ""
         betas: dict[str, list[float]] = {name: [] for name in factor_names}
         intercepts: list[float] = []
         r2s: list[float] = []
         adj_r2s: list[float] = []
         n_obs_values: list[float] = []
-        for dt in score.index:
-            y = score.loc[dt]
-            valid = y.notna()
-            for exposure in aligned.values():
-                valid &= exposure.loc[dt].notna()
-            if membership is not None and dt in membership.index:
-                valid &= membership.loc[dt].reindex(score.columns).fillna(False)
+        for row_idx in range(len(score.index)):
+            valid = base_valid[row_idx].copy()
+            if membership_array is not None:
+                valid &= membership_array[row_idx]
             n_obs = int(valid.sum())
             n_obs_values.append(float(n_obs))
             row_betas = {name: float("nan") for name in factor_names}
@@ -2533,14 +2588,14 @@ def _barra_regression(
             r2 = float("nan")
             adj_r2 = float("nan")
             if n_obs >= len(factor_names) + 2:
-                y_values = y[valid].astype(float).to_numpy()
+                y_values = score_values[row_idx, valid]
                 y_std = float(np.std(y_values, ddof=1))
                 if y_std > 0 and not math.isnan(y_std):
                     y_reg = (y_values - float(np.mean(y_values))) / y_std
                     x_columns: list[np.ndarray] = []
                     active_names: list[str] = []
                     for name in factor_names:
-                        x_values = aligned[name].loc[dt, valid].astype(float).to_numpy()
+                        x_values = factor_values[name][row_idx, valid]
                         x_std = float(np.std(x_values, ddof=1))
                         if x_std > 0 and not math.isnan(x_std):
                             x_columns.append((x_values - float(np.mean(x_values))) / x_std)
@@ -2567,12 +2622,12 @@ def _barra_regression(
             r2s.append(r2)
             adj_r2s.append(adj_r2)
         for name in factor_names:
-            out[f"{prefix}beta__{name}"] = betas[name]
-        out[f"{prefix}intercept"] = intercepts
-        out[f"{prefix}r2"] = r2s
-        out[f"{prefix}adj_r2"] = adj_r2s
-        out[f"{prefix}n_obs"] = n_obs_values
-    return out
+            output_columns[f"{prefix}beta__{name}"] = betas[name]
+        output_columns[f"{prefix}intercept"] = intercepts
+        output_columns[f"{prefix}r2"] = r2s
+        output_columns[f"{prefix}adj_r2"] = adj_r2s
+        output_columns[f"{prefix}n_obs"] = n_obs_values
+    return pd.DataFrame(output_columns, index=score.index)
 
 
 def _label_window_dates(index: pd.DatetimeIndex, pos: int, horizon: str) -> pd.DatetimeIndex:

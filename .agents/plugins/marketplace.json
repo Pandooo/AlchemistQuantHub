@@ -173,6 +173,27 @@
       }
     },
     {
+      "name": "auto-strategy-ai-committee",
+      "source": {
+        "source": "local",
+        "path": "./agent/plugins/private/auto-strategy-ai-committee"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity",
+      "tier": "private",
+      "research_domain": "strategy",
+      "workflow_kind": "custom",
+      "web_monitor": {
+        "domain": "strategy",
+        "menu": "研究插件",
+        "route_id": "strategy.plugin.auto-strategy-ai-committee",
+        "status": "registered"
+      }
+    },
+    {
       "name": "auto-strategy-replicate",
       "source": {
         "source": "local",

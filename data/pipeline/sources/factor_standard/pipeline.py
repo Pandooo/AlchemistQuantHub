@@ -86,6 +86,13 @@ _DEFAULT_ANALYSIS_PERIODS = (5, 10, 20)
 _DEFAULT_PREPROCESS_MODES = ("raw", "neutralized")
 _DEFAULT_LONG_METHODS = ("group_top", "top50", "top100")
 _DEFAULT_LABEL_WINDOWS = ("1w", "1m", "1q", "half_year", "1y", "ytd", "3y")
+_SHARED_BACKTEST_OUTPUT_ITEMS = {
+    "coverage",
+    "processed_score",
+    "barra_correlation",
+    "barra_regression",
+    "autocorrelation",
+}
 
 _POOL_BENCHMARKS = {
     "all_market": {"benchmark": "881001.WI", "benchmark_field": "wind_cn_eq_index_wanda_1d_close"},
@@ -307,9 +314,19 @@ class FactorStandardPipeline:
 
     def init_registry(self) -> dict:
         """扫描 factor/standard 并把标准因子基本信息落入 StateIndex SQLite."""
+        from sqlalchemy.exc import OperationalError
+
+        from quant_core.state_index.db import ensure_db
         from quant_core.state_index.scanner import scan_factor_standard
 
-        count = scan_factor_standard()
+        ensure_db()
+        try:
+            count = scan_factor_standard()
+        except OperationalError as exc:
+            if "no such table: entity" not in str(exc):
+                raise
+            ensure_db()
+            count = scan_factor_standard()
         _emit_progress(
             "init_factor:state_index_scanned",
             "标准因子基本信息已同步到 StateIndex",
@@ -350,6 +367,7 @@ class FactorStandardPipeline:
             factors.append({
                 "factor_code": e["entity_code"],
                 "name": e["entity_code"].lower(),
+                "display_name": e.get("display_name", ""),
                 "category": (e.get("category") or "").lower(),
                 "style": (e.get("category") or "").lower(),
                 "origin": e.get("origin", ""),
@@ -389,6 +407,7 @@ class FactorStandardPipeline:
         entry = {
             "factor_code": entity["entity_code"],
             "name": entity["entity_code"].lower(),
+            "display_name": entity.get("display_name", ""),
             "category": (entity.get("category") or "").lower(),
             "style": (entity.get("category") or "").lower(),
             "origin": entity.get("origin", ""),
@@ -796,8 +815,19 @@ class FactorStandardPipeline:
                  任一字段缺失返回 ("", "") → 调用方应 fallback 到 SPEC 区间或报错.
         """
         from quant_core.data.adapter import MatrixAdapter, MatrixCatalog
+        from quant_core.factor.execute import _load_standard_trading_calendar, _should_ffill_on_calendar
         adapter = MatrixAdapter()
         cat = MatrixCatalog()
+        dep_list = tuple(factor_cls.dependencies)
+        calendar_dates: list[str] = []
+        try:
+            calendar_dates = _load_standard_trading_calendar(
+                [str(dep.field if hasattr(dep, "field") else dep) for dep in dep_list],
+                loader=lambda field_name: adapter.get_matrix(field_name, warn_stale=False),
+                market=getattr(factor_cls, "market", None),
+            )
+        except Exception:  # noqa: BLE001
+            calendar_dates = []
         entries_by_code = {
             str(e.get("factor_code")).upper(): e
             for e in self.list_factors()
@@ -810,7 +840,7 @@ class FactorStandardPipeline:
         regular_ends: list[pd.Timestamp] = []
         calendar_candidates: list[list[str]] = []
         dependency_windows: list[tuple[str, int, set[str]]] = []
-        for dep in factor_cls.dependencies:
+        for dep in dep_list:
             field = dep.field if hasattr(dep, "field") else str(dep)
             field_code = str(field).upper()
             if field_code in entries_by_code and field_code != factor_cls.factor_code:
@@ -853,11 +883,22 @@ class FactorStandardPipeline:
                 or getattr(dep, "as_industry_dummy", False)
                 or getattr(dep, "calendar_fill_value", None) is not None
             )
+            window_dates = idx_dates
+            # execute_factor 会把低频 CQ/PIT 观测 as-of 到标准交易日历后再切 daily window。
+            # 调度层必须使用同一语义，否则季度财务矩阵会被误判为 daily window 缺日期。
+            if (not is_resampled_special) and calendar_dates and len(idx_dates) <= 200:
+                try:
+                    if _should_ffill_on_calendar(exec_df.index, calendar_dates):
+                        start_s = s.strftime("%Y-%m-%d")
+                        end_s = e.strftime("%Y-%m-%d")
+                        window_dates = [d for d in calendar_dates if start_s <= d <= end_s]
+                except Exception:  # noqa: BLE001
+                    window_dates = idx_dates
             if not is_resampled_special:
                 starts.append(s)
                 regular_ends.append(e)
-                calendar_candidates.append(idx_dates)
-                dependency_windows.append((field, int(getattr(dep, "window", 1) or 1), set(idx_dates)))
+                calendar_candidates.append(window_dates)
+                dependency_windows.append((field, int(getattr(dep, "window", 1) or 1), set(window_dates)))
         if not starts:
             starts = all_starts
         if not starts:
@@ -889,21 +930,41 @@ class FactorStandardPipeline:
             return self._index_time_bounds(df.index)
         return pd.NaT, pd.NaT
 
-    def _load_cache_score_frame(self, entry: dict) -> pd.DataFrame | None:
-        cache_dir = self._cache_dir_for(entry)
+    @staticmethod
+    def _score_path_candidates(cache_dir: Path) -> list[Path]:
         score = cache_dir / "score.parquet"
-        if score.exists():
-            df = pd.read_parquet(score)
+        candidates = [score] if score.exists() else []
+        conflict_paths = sorted(
+            cache_dir.glob("score.parquet.conflict*"),
+            key=lambda path: path.stat().st_mtime,
+            reverse=True,
+        )
+        candidates.extend(path for path in conflict_paths if path not in candidates)
+        return candidates
+
+    @classmethod
+    def _read_score_frame_from_dir(cls, cache_dir: Path) -> pd.DataFrame | None:
+        for score_path in cls._score_path_candidates(cache_dir):
+            df = pd.read_parquet(score_path)
             if len(df):
                 return df
+        return None
+
+    def _load_cache_score_frame(self, entry: dict, *, allow_synthetic_range: bool = True) -> pd.DataFrame | None:
+        cache_dir = self._cache_dir_for(entry)
+        df = self._read_score_frame_from_dir(cache_dir)
+        if df is not None:
+            return df
+        if not allow_synthetic_range:
+            return None
         sub_ranges = []
         if cache_dir.exists():
             for sub in cache_dir.iterdir():
-                sub_score = sub / "score.parquet" if sub.is_dir() else None
-                if sub_score and sub_score.exists():
-                    df = pd.read_parquet(sub_score)
-                    if len(df):
-                        sub_ranges.append(df)
+                if not sub.is_dir():
+                    continue
+                df = self._read_score_frame_from_dir(sub)
+                if df is not None:
+                    sub_ranges.append(df)
         if not sub_ranges:
             return None
         starts = [self._index_time_bounds(df.index)[0] for df in sub_ranges]
@@ -914,6 +975,30 @@ class FactorStandardPipeline:
             return None
         # 仅用于调度边界, 不要求跨多 class cache 对齐列。
         return pd.DataFrame(index=pd.date_range(common_start, common_end, freq="D"))
+
+    def _make_standard_data_loader(self):
+        from quant_core.factor.runner import make_loader
+
+        base_loader = make_loader(stage="standard")
+        entries_by_code = {
+            str(e.get("factor_code")).upper(): e
+            for e in self.list_factors()
+            if e.get("factor_code")
+        }
+
+        def loader(field: str) -> pd.DataFrame:
+            try:
+                return base_loader(field)
+            except FileNotFoundError:
+                entry = entries_by_code.get(str(field).upper())
+                if entry is None:
+                    raise
+                df = self._load_cache_score_frame(entry, allow_synthetic_range=False)
+                if df is None or len(df) == 0:
+                    raise
+                return df
+
+        return loader
 
     @staticmethod
     def _as_execute_index_frame(df: pd.DataFrame) -> pd.DataFrame:
@@ -1242,7 +1327,6 @@ class FactorStandardPipeline:
 
         # 走 FactorRunner.run 跑因子值 (start/end 必须由 pipeline 推断或调用方显式传入)
         from quant_core.factor import FactorRunner, load_factor_classes
-        from quant_core.factor.runner import make_loader
 
         artifact_env = self._model_artifact_env_for(entry, model_plan=model_plan)
         with self._temporary_env(artifact_env):
@@ -1250,9 +1334,8 @@ class FactorStandardPipeline:
             _emit_progress("init_factor:classes_loaded",
                            f"加载 {len(classes)} 个 Factor 类", payload={"count": len(classes)})
             runner = FactorRunner(**_runner_price_fields_for_entry(entry))
-            # ★ standard 模式 loader: 自动识别 factor_code (从 standard catalog) vs matrix 名
-            # 避免 default loader 把 factor_code 当 matrix 名导致 FileNotFoundError
-            loader = make_loader(stage="standard")
+            # ★ standard 模式 loader: 自动识别 factor_code vs matrix 名，并兼容历史 conflict score cache。
+            loader = self._make_standard_data_loader()
             cache_dir.mkdir(parents=True, exist_ok=True)
 
             all_results = {}
@@ -1997,8 +2080,6 @@ class FactorStandardPipeline:
         for name, dst in shared_targets.items():
             src = out_dir / name
             if not src.exists():
-                if force and name == "processed_score.parquet" and dst.exists():
-                    dst.unlink()
                 continue
             dst.parent.mkdir(parents=True, exist_ok=True)
             if dst.exists():
@@ -2056,7 +2137,23 @@ class FactorStandardPipeline:
             mode_dir=mode_dir,
             params=params,
         )
-        return bool(paths) and all(path.exists() for path in paths)
+        return bool(paths) and all(cls._requested_backtest_output_exists(path) for path in paths)
+
+    @staticmethod
+    def _requested_backtest_output_exists(path: Path) -> bool:
+        if not path.exists():
+            return False
+        if path.name not in {"barra_correlation.parquet", "barra_regression.parquet"}:
+            return True
+        try:
+            import pyarrow.parquet as pq
+
+            return int(pq.ParquetFile(path).metadata.num_columns) > 0
+        except Exception:  # noqa: BLE001
+            try:
+                return len(pd.read_parquet(path).columns) > 0
+            except Exception:  # noqa: BLE001
+                return False
 
     @classmethod
     def _remove_requested_backtest_outputs(
@@ -2170,8 +2267,13 @@ class FactorStandardPipeline:
         modes = _normalized_modes(spec)
         pools = _normalized_pools(spec)
         selected_output_items = set(normalize_score_backtest_output_items(spec.output_items))
+        period_grid = (
+            (max(periods),)
+            if selected_output_items and selected_output_items <= _SHARED_BACKTEST_OUTPUT_ITEMS
+            else periods
+        )
         needs_price = score_backtest_outputs_require_price(spec.output_items)
-        data_spec = replace(spec, rebalance_period=max(periods))
+        data_spec = replace(spec, rebalance_period=max(period_grid))
         data_params = self._score_backtest_params(
             entry,
             data_spec,
@@ -2267,7 +2369,7 @@ class FactorStandardPipeline:
                 mode_dir.mkdir(parents=True, exist_ok=True)
                 mode_results = {}
                 processed_score_cache = None
-                for period in periods:
+                for period in period_grid:
                     cell_spec = self._spec_for_grid_cell(spec, pool=pool_name, mode=mode, period=int(period))
                     out_dir = mode_dir / f"rebalance_{int(period)}d"
                     summary_path = out_dir / "summary.parquet"
@@ -2971,6 +3073,12 @@ cache 第三层由 `data/pipeline/sources/factor_standard/pipeline.py` 维护.
                 "不通过 FactorRunner 重算.\n"
                 "如第三方交付新版本, 需重新走 `third_party_score` seed 流程替换或追加."
             )
+        factor_name = (
+            entry.get("display_name")
+            or entry.get("factor_name")
+            or entry.get("name")
+            or factor_code
+        )
         return f"""# {factor_code} cache meta
 
 > 上游: [[cache/README|缓存总览]] · 下游: [[cache/README|标准 cache 消费入口]]
@@ -2978,6 +3086,7 @@ cache 第三层由 `data/pipeline/sources/factor_standard/pipeline.py` 维护.
 ## Lineage
 
 - factor_code: {factor_code}
+- factor_name: {factor_name}
 - standard_path: {entry.get("standard_path")}
 - user: {entry.get("user")}
 - origin: {entry.get("origin")}

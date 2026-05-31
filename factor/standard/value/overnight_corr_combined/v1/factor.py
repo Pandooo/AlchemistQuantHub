@@ -9,9 +9,9 @@ TOP_K = 50
 MIN_VALID_STOCKS = TOP_K * 2
 
 
-MAT_CLOSE = "gild_cn_eq_stock_quote_1d_close_price"
-MAT_OPEN = "gild_cn_eq_stock_quote_1d_open_price"
-MAT_PREVCLOSE = "gild_cn_eq_stock_quote_1d_prev_close"
+MAT_CLOSE = "ricequant_cn_eq_stock_quote_1d_close"
+MAT_OPEN = "ricequant_cn_eq_stock_quote_1d_open"
+MAT_PREVCLOSE = "ricequant_cn_eq_stock_quote_1d_prev_close"
 
 
 class Factor(BaseFactor):

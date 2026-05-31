@@ -70,6 +70,7 @@ interface BacktestReport {
 const DEFAULT_POOLS = ['all_market', 'csi2000', 'csi1000', 'csi800', 'csi500', 'hs300', 'sse50', 'a500'];
 const DEFAULT_REBALANCE_PERIODS = [5, 10, 20, 60];
 const DEFAULT_LONG_METHODS = ['group_top', 'top50', 'top100'];
+const DEFAULT_MODES = ['raw', 'neutralized'];
 const POOL_LABELS: Record<string, string> = {
   all_market: '全A',
   csi2000: '中证2000',
@@ -79,11 +80,23 @@ const POOL_LABELS: Record<string, string> = {
   hs300: '沪深300',
   sse50: '上证50',
   a500: 'A500',
+  '000016_xshg': '上证50',
+  '000300_xshg': '沪深300',
+  '000510_xshg': '中证A500',
+  '000852_xshg': '中证1000',
+  '000905_xshg': '中证500',
+  '000906_xshg': '中证800',
+  '000985_xshg': '中证全指',
+  '932000_indx': '中证2000',
 };
 const LONG_LABELS: Record<string, string> = {
   group_top: '分组多头',
   top50: 'Top50',
   top100: 'Top100',
+};
+const MODE_LABELS: Record<string, string> = {
+  raw: '原始',
+  neutralized: '中性化',
 };
 const HORIZON_LABELS: Record<string, string> = {
   '1w': '1周',
@@ -165,6 +178,10 @@ function poolLabel(value: string): string {
 
 function longLabel(value: string): string {
   return LONG_LABELS[value] || value;
+}
+
+function modeLabel(value: string): string {
+  return MODE_LABELS[value] || value;
 }
 
 function horizonLabel(value: string): string {
@@ -282,6 +299,7 @@ const FactorQuickCheck: React.FC<Props> = ({ factor, focus = 'backtest' }) => {
     ? `因子覆盖度（${report.coverage_meta.target_universe || '目标 universe'} / 全市场）`
     : '因子覆盖度';
   const poolOptions = (report.available_pools.length ? report.available_pools : DEFAULT_POOLS).map((value) => ({ value, label: poolLabel(value) }));
+  const modeOptions = (report.available_preprocess_modes.length ? report.available_preprocess_modes : DEFAULT_MODES).map((value) => ({ value, label: modeLabel(value) }));
   const periodOptions = (report.available_rebalance_periods.length ? report.available_rebalance_periods : DEFAULT_REBALANCE_PERIODS).map((value) => ({ value, label: `${value}D` }));
   const longOptions = (report.available_long_methods.length ? report.available_long_methods : DEFAULT_LONG_METHODS).map((value) => ({ value, label: longLabel(value) }));
   const labelColumns: TableColumnsType<Record<string, number | string | null>> = [
@@ -313,7 +331,7 @@ const FactorQuickCheck: React.FC<Props> = ({ factor, focus = 'backtest' }) => {
         <div style={{ display: 'flex', flexDirection: 'column', marginRight: 'auto', minWidth: 240 }}>
           <Text strong>{report.factor_name || report.factor_code}</Text>
           <Text type="secondary" style={{ fontSize: 11 }}>
-            {poolLabel(report.pool)} · {report.preprocess_mode} · {longLabel(report.long_method)} · {report.result_path}
+            {poolLabel(report.pool)} · {modeLabel(report.preprocess_mode)} · {longLabel(report.long_method)} · {report.result_path}
           </Text>
         </div>
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
@@ -338,6 +356,14 @@ const FactorQuickCheck: React.FC<Props> = ({ factor, focus = 'backtest' }) => {
               value={report.pool}
               options={poolOptions}
               onChange={(pool) => patchParams({ pool })}
+            />
+          </FilterField>
+          <FilterField label="处理口径" width={104}>
+            <Select
+              size="small"
+              value={report.preprocess_mode}
+              options={modeOptions}
+              onChange={(mode) => patchParams({ mode })}
             />
           </FilterField>
           <FilterField label="窗口期" width={88}>

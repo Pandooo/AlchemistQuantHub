@@ -4,7 +4,7 @@ import pandas as pd
 from quant_core.factor import BaseFactor, Dependency
 
 
-MAT_CLOSE = "gild_cn_eq_stock_quote_1d_close_price"
+MAT_CLOSE = "ricequant_cn_eq_stock_quote_1d_close"
 MAT_TURNOVER = "ricequant_cn_eq_stock_turnover_1d_today"
 MAT_ASHARE_MV = "ricequant_cn_eq_stock_valuation_1d_a_share_market_val"
 
