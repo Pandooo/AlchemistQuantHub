@@ -1,6 +1,6 @@
 ---
 name: mkt
-description: "内部 MKT Oracle 库 (10.70.13.71:1521/rsdb) 数据运维工具。汇集 Barra CNE5 官方因子 + 朝阳永续 TTM 滚动一致预期等内部落地数据。授权网络人工搬运, 落地到 .data/raw/mkt/. 触发词：/auto-data:mkt"
+description: "内部 MKT Oracle 库 (10.70.13.71:1521/rsdb) 数据运维工具。当前保留 Barra CNE5 官方因子等内部落地数据。授权网络人工搬运, 落地到 .data/raw/mkt/. 触发词：/auto-data:mkt"
 ---
 
 # auto-data:mkt

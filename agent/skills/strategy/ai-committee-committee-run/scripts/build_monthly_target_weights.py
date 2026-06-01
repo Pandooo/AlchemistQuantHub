@@ -40,10 +40,12 @@ def main() -> int:
     parser.add_argument("--universe-metadata-md", default=".data/matrix/ricequant_cn_eq_stock_universe_1d_index_000906_xshg_member.md")
     parser.add_argument("--close-matrix", default="ricequant_cn_eq_stock_quote_1d_close")
     parser.add_argument("--close-metadata-md", default=".data/matrix/ricequant_cn_eq_stock_quote_1d_close.md")
+    parser.add_argument("--portfolio-mode", default="index_enhancement", choices=["index_enhancement", "active_long_only"])
     parser.add_argument("--benchmark-weight-matrix", default="gild_cn_eq_stock_index_weight_1d_index_000906_xshg_weight")
     parser.add_argument("--benchmark-weight-metadata-md", default=".data/matrix/gild_cn_eq_stock_index_weight_1d_index_000906_xshg_weight.md")
     parser.add_argument("--covariance-lookback-days", type=int, default=120)
     parser.add_argument("--max-active-weight", type=float, default=0.01)
+    parser.add_argument("--max-holdings", type=int, default=100)
     parser.add_argument("--te-lambda", type=float, default=25.0)
     parser.add_argument("--solver", default="CLARABEL")
     parser.add_argument("--force", action="store_true")
@@ -99,10 +101,12 @@ def main() -> int:
                     universe_metadata_md=args.universe_metadata_md,
                     close_matrix=args.close_matrix,
                     close_metadata_md=args.close_metadata_md,
+                    portfolio_mode=args.portfolio_mode,
                     benchmark_weight_matrix=args.benchmark_weight_matrix,
                     benchmark_weight_metadata_md=args.benchmark_weight_metadata_md,
                     covariance_lookback_days=args.covariance_lookback_days,
                     max_active_weight=args.max_active_weight,
+                    max_holdings=args.max_holdings,
                     te_lambda=args.te_lambda,
                     solver=args.solver,
                 ),

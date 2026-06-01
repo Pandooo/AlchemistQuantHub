@@ -21,12 +21,14 @@ class PortfolioBuildConfig:
     universe_metadata_md: str
     close_matrix: str
     close_metadata_md: str
+    portfolio_mode: str = "index_enhancement"
     market_cap_matrix: str | None = None
     market_cap_metadata_md: str | None = None
     benchmark_weight_matrix: str | None = None
     benchmark_weight_metadata_md: str | None = None
     covariance_lookback_days: int = 120
     max_active_weight: float = 0.01
+    max_holdings: int = 100
     te_lambda: float = 25.0
     solver: str = "CLARABEL"
 
@@ -67,13 +69,20 @@ def _latest_asof(panel: pd.DataFrame, asof_date: str, universe: list[str]) -> pd
     return past.iloc[-1].reindex(universe)
 
 
-def _rank_score(values: pd.Series) -> pd.Series:
+def _standardized_score(values: pd.Series) -> pd.Series:
     values = pd.to_numeric(values, errors="coerce")
     valid = values.dropna()
     if valid.empty:
         return pd.Series(0.0, index=values.index)
-    ranked = valid.rank(pct=True, method="average") - 0.5
-    return ranked.reindex(values.index).fillna(0.0)
+    lower = valid.quantile(0.01)
+    upper = valid.quantile(0.99)
+    clipped = valid.clip(lower=lower, upper=upper)
+    std = float(clipped.std())
+    if std <= 1e-12:
+        standardized = clipped * 0.0
+    else:
+        standardized = (clipped - float(clipped.mean())) / std
+    return standardized.reindex(values.index).fillna(0.0)
 
 
 def composite_alpha(
@@ -93,7 +102,7 @@ def composite_alpha(
             continue
         weight = float(raw_weight) / total_abs
         latest = _latest_asof(factor_scores[factor_code], asof_date, universe_symbols)
-        alpha = alpha.add(_rank_score(latest) * weight, fill_value=0.0)
+        alpha = alpha.add(_standardized_score(latest) * weight, fill_value=0.0)
     alpha.name = "ai_committee_alpha"
     return alpha.fillna(0.0)
 
@@ -242,12 +251,63 @@ def optimize_index_enhancement_weights(
     return weights, meta
 
 
+def optimize_active_long_only_weights(
+    *,
+    alpha: pd.Series,
+    max_holdings: int,
+) -> tuple[pd.Series, dict[str, Any]]:
+    """Build a simple active long-only portfolio from PIT alpha ranks."""
+    alpha = pd.to_numeric(alpha, errors="coerce").fillna(0.0)
+    n_keep = min(len(alpha), max_holdings if max_holdings > 0 else len(alpha))
+    selected = alpha.sort_values(ascending=False).head(n_keep)
+    if selected.empty:
+        return _normalize_weights(pd.Series(0.0, index=alpha.index)), {
+            "optimizer_status": "active_long_only_empty_alpha_equal_weight_fallback",
+            "engine": "active_long_only",
+        }
+    shifted = selected - float(selected.min())
+    if float(shifted.sum()) <= 1e-12:
+        raw = pd.Series(1.0, index=selected.index)
+    else:
+        raw = shifted + 1e-12
+    weights = pd.Series(0.0, index=alpha.index)
+    weights.loc[raw.index] = raw
+    return _normalize_weights(weights), {
+        "optimizer_status": "active_long_only_ranked_alpha",
+        "engine": "active_long_only",
+        "n_alpha_selected": int(n_keep),
+    }
+
+
 def _normalize_weights(weights: pd.Series) -> pd.Series:
     weights = pd.to_numeric(weights, errors="coerce").fillna(0.0)
     total = float(weights.sum())
     if total <= 0:
         return pd.Series(1.0 / len(weights), index=weights.index)
     return weights / total
+
+
+def enforce_max_holdings(weights: pd.Series, max_holdings: int) -> tuple[pd.Series, dict[str, Any]]:
+    weights = pd.to_numeric(weights, errors="coerce").fillna(0.0).clip(lower=0.0)
+    positive = weights[weights > 1e-12].sort_values(ascending=False)
+    before = int(len(positive))
+    if max_holdings <= 0 or before <= max_holdings:
+        return _normalize_weights(weights), {
+            "cardinality_policy": "none",
+            "max_holdings": max_holdings,
+            "n_holdings_before": before,
+            "n_holdings_after": before,
+        }
+    kept = positive.head(max_holdings)
+    sparse = pd.Series(0.0, index=weights.index)
+    sparse.loc[kept.index] = kept
+    normalized = _normalize_weights(sparse)
+    return normalized, {
+        "cardinality_policy": "top_weight_postprocess",
+        "max_holdings": max_holdings,
+        "n_holdings_before": before,
+        "n_holdings_after": int((normalized > 1e-12).sum()),
+    }
 
 
 def enrich_committee_report_with_target_weights(
@@ -273,41 +333,54 @@ def enrich_committee_report_with_target_weights(
         asof_date=config.asof_date,
         universe_symbols=universe,
     )
-    if config.benchmark_weight_matrix and config.benchmark_weight_metadata_md:
-        benchmark, benchmark_meta = load_official_benchmark_weights(
-            benchmark_weight_matrix=config.benchmark_weight_matrix,
-            metadata_md=config.benchmark_weight_metadata_md,
-            asof_date=config.asof_date,
-            universe_symbols=universe,
-        )
-    elif config.market_cap_matrix and config.market_cap_metadata_md:
-        benchmark = load_cap_weight_proxy(
-            market_cap_matrix=config.market_cap_matrix,
-            metadata_md=config.market_cap_metadata_md,
-            asof_date=config.asof_date,
-            universe_symbols=universe,
+    benchmark: pd.Series | None = None
+    if config.portfolio_mode == "active_long_only":
+        weights, optimizer_meta = optimize_active_long_only_weights(
+            alpha=alpha,
+            max_holdings=config.max_holdings,
         )
         benchmark_meta = {
-            "benchmark_weight_policy": "market_cap_proxy",
-            "benchmark_matrix": config.market_cap_matrix,
+            "benchmark_weight_policy": "not_used_active_long_only",
+            "benchmark_matrix": None,
         }
     else:
-        benchmark, benchmark_meta = load_equal_weight_fallback(universe)
-    sigma = load_covariance(
-        close_matrix=config.close_matrix,
-        metadata_md=config.close_metadata_md,
-        asof_date=config.asof_date,
-        universe_symbols=universe,
-        lookback_days=config.covariance_lookback_days,
-    )
-    weights, optimizer_meta = optimize_index_enhancement_weights(
-        alpha=alpha,
-        benchmark_weights=benchmark,
-        sigma=sigma,
-        max_active_weight=config.max_active_weight,
-        te_lambda=config.te_lambda,
-        solver=config.solver,
-    )
+        if config.benchmark_weight_matrix and config.benchmark_weight_metadata_md:
+            benchmark, benchmark_meta = load_official_benchmark_weights(
+                benchmark_weight_matrix=config.benchmark_weight_matrix,
+                metadata_md=config.benchmark_weight_metadata_md,
+                asof_date=config.asof_date,
+                universe_symbols=universe,
+            )
+        elif config.market_cap_matrix and config.market_cap_metadata_md:
+            benchmark = load_cap_weight_proxy(
+                market_cap_matrix=config.market_cap_matrix,
+                metadata_md=config.market_cap_metadata_md,
+                asof_date=config.asof_date,
+                universe_symbols=universe,
+            )
+            benchmark_meta = {
+                "benchmark_weight_policy": "market_cap_proxy",
+                "benchmark_matrix": config.market_cap_matrix,
+            }
+        else:
+            benchmark, benchmark_meta = load_equal_weight_fallback(universe)
+        sigma = load_covariance(
+            close_matrix=config.close_matrix,
+            metadata_md=config.close_metadata_md,
+            asof_date=config.asof_date,
+            universe_symbols=universe,
+            lookback_days=config.covariance_lookback_days,
+        )
+        weights, optimizer_meta = optimize_index_enhancement_weights(
+            alpha=alpha,
+            benchmark_weights=benchmark,
+            sigma=sigma,
+            max_active_weight=config.max_active_weight,
+            te_lambda=config.te_lambda,
+            solver=config.solver,
+        )
+    weights, cardinality_meta = enforce_max_holdings(weights, config.max_holdings)
+    optimizer_meta.update(cardinality_meta)
 
     report = dict(committee_report)
     manager_decision = dict(report.get("manager_decision") or {})
@@ -317,10 +390,14 @@ def enrich_committee_report_with_target_weights(
     }
     manager_decision["portfolio_build"] = {
         "status": optimizer_meta["optimizer_status"],
-        "risk_model": "diagonal_stock_return_covariance",
-        "covariance_lookback_days": config.covariance_lookback_days,
+        "risk_model": "diagonal_stock_return_covariance" if config.portfolio_mode != "active_long_only" else "not_used_active_long_only",
+        "covariance_lookback_days": config.covariance_lookback_days if config.portfolio_mode != "active_long_only" else None,
         "n_symbols": len(universe),
-        "active_weight_l1": round(float((weights - benchmark.reindex(weights.index).fillna(0.0)).abs().sum()), 12),
+        "active_weight_l1": (
+            round(float((weights - benchmark.reindex(weights.index).fillna(0.0)).abs().sum()), 12)
+            if benchmark is not None
+            else None
+        ),
         **benchmark_meta,
         **optimizer_meta,
     }
@@ -328,9 +405,10 @@ def enrich_committee_report_with_target_weights(
     constraints = dict(report.get("portfolio_constraints") or {})
     constraints.update(
         {
-            "engine": "index_enhancement",
+            "engine": config.portfolio_mode,
             "benchmark_weight_policy": benchmark_meta["benchmark_weight_policy"],
             "max_active_weight": config.max_active_weight,
+            "max_holdings": config.max_holdings,
             "long_only": True,
             "fully_invested": True,
         }
@@ -381,12 +459,14 @@ def main() -> int:
     parser.add_argument("--universe-metadata-md", required=True)
     parser.add_argument("--close-matrix", required=True)
     parser.add_argument("--close-metadata-md", required=True)
+    parser.add_argument("--portfolio-mode", default="index_enhancement", choices=["index_enhancement", "active_long_only"])
     parser.add_argument("--market-cap-matrix", default=None)
     parser.add_argument("--market-cap-metadata-md", default=None)
     parser.add_argument("--benchmark-weight-matrix", default=None)
     parser.add_argument("--benchmark-weight-metadata-md", default=None)
     parser.add_argument("--covariance-lookback-days", type=int, default=120)
     parser.add_argument("--max-active-weight", type=float, default=0.01)
+    parser.add_argument("--max-holdings", type=int, default=100)
     parser.add_argument("--te-lambda", type=float, default=25.0)
     parser.add_argument("--solver", default="CLARABEL")
     parser.add_argument("--output", required=True)
@@ -400,12 +480,14 @@ def main() -> int:
         universe_metadata_md=args.universe_metadata_md,
         close_matrix=args.close_matrix,
         close_metadata_md=args.close_metadata_md,
+        portfolio_mode=args.portfolio_mode,
         market_cap_matrix=args.market_cap_matrix,
         market_cap_metadata_md=args.market_cap_metadata_md,
         benchmark_weight_matrix=args.benchmark_weight_matrix,
         benchmark_weight_metadata_md=args.benchmark_weight_metadata_md,
         covariance_lookback_days=args.covariance_lookback_days,
         max_active_weight=args.max_active_weight,
+        max_holdings=args.max_holdings,
         te_lambda=args.te_lambda,
         solver=args.solver,
     )

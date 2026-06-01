@@ -34,6 +34,18 @@ def _classify_prompt(stem: str) -> dict[str, Any]:
             "round": None,
             "role": stem.replace("00_initial_", ""),
         }
+    if stem == "01_manager_after_initial":
+        return {
+            "stage": "manager_checkpoint",
+            "round": 0,
+            "role": "manager",
+        }
+    if "_manager_after_round_" in stem:
+        return {
+            "stage": "manager_checkpoint",
+            "round": int(stem.rsplit("_", 1)[-1]),
+            "role": "manager",
+        }
     if "_round_" in stem:
         parts = stem.split("_")
         # 01_round_1_growth
@@ -60,6 +72,7 @@ def build_decision_process_record(
     feature_pack_path: str | Path,
     prompt_dir: str | Path,
     resource_manifest_path: str | Path | None = None,
+    post_selection_diagnostics_path: str | Path | None = None,
     committee_report_path: str | Path | None = None,
     ledger_path: str | Path | None = None,
 ) -> dict[str, Any]:
@@ -108,6 +121,12 @@ def build_decision_process_record(
             resource_hash = hash_json(resource_manifest)
 
     report_hash = None
+    diagnostics_hash = None
+    diagnostics = None
+    if post_selection_diagnostics_path and Path(post_selection_diagnostics_path).exists():
+        diagnostics_text = Path(post_selection_diagnostics_path).read_text(encoding="utf-8")
+        diagnostics_hash = hash_text(diagnostics_text)
+        diagnostics = json.loads(diagnostics_text)
     if committee_report_path and Path(committee_report_path).exists():
         report_hash = hash_text(Path(committee_report_path).read_text(encoding="utf-8"))
     ledger_hash = None
@@ -129,6 +148,9 @@ def build_decision_process_record(
         "response_count": sum(1 for item in prompts if item["response_path"]),
         "prompts": prompts,
         "transcript": transcript,
+        "post_selection_diagnostics_path": str(post_selection_diagnostics_path) if post_selection_diagnostics_path else None,
+        "post_selection_diagnostics_hash": diagnostics_hash,
+        "post_selection_diagnostics": diagnostics,
         "committee_report_path": str(committee_report_path) if committee_report_path else None,
         "committee_report_hash": report_hash,
         "ledger_path": str(ledger_path) if ledger_path else None,
@@ -142,6 +164,7 @@ def write_decision_process_record(
     feature_pack_path: str | Path,
     prompt_dir: str | Path,
     resource_manifest_path: str | Path | None = None,
+    post_selection_diagnostics_path: str | Path | None = None,
     committee_report_path: str | Path | None = None,
     ledger_path: str | Path | None = None,
 ) -> Path:
@@ -149,6 +172,7 @@ def write_decision_process_record(
         feature_pack_path=feature_pack_path,
         prompt_dir=prompt_dir,
         resource_manifest_path=resource_manifest_path,
+        post_selection_diagnostics_path=post_selection_diagnostics_path,
         committee_report_path=committee_report_path,
         ledger_path=ledger_path,
     )

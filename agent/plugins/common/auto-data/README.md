@@ -2,7 +2,7 @@
 
 ## 用途
 
-数据模块编排插件 — 路由用户意图到 7 源 skill + 4 数据 skill, 编排三步飞轮 (forward → align → backward)。
+数据模块编排插件 — 路由用户意图到 7 源 skill + 5 数据 skill, 编排三步飞轮 (forward → align → backward)。
 
 ## 结构
 
@@ -13,7 +13,7 @@ auto-data/
 └── marketplace.json      Claude/Codex 自动发现 (含 skills 清单 + quant_core 依赖)
 ```
 
-## skill 清单 (11 个)
+## skill 清单 (12 个)
 
 **7 源 skill** (在 `agent/skills/data/<source>/`, 物理迁自 AAQ skills/):
 - `gild` — 聚源 JYDB 本地落库
@@ -24,9 +24,10 @@ auto-data/
 - `gogoal` — 朝阳永续
 - `mkt` — 内部 MKT Oracle 库
 
-**4 数据 skill** (在 `agent/skills/data/`):
+**5 数据 skill** (在 `agent/skills/data/`):
 - `matrix-build` — raw → matrix 转换 (★ 新建, 包装 quant_core.data.adapter.raw_to_matrix)
 - `factor-standard` — 标准因子 score cache / 标准回测 / 状态维护调度 (包装 data/pipeline/sources/factor_standard CLI)
+- `data-pipeline-update` — raw 更新后按血缘规划 matrix → factor → strategy 全局增量更新
 - `align` — 五方一致性审计 (物理迁自 AAQ data-align, 接 quant_core.data.align)
 - `dq` — 数据质量检查 (物理迁自 AAQ data-dq, 接 quant_core.data.dq)
 
@@ -35,7 +36,7 @@ auto-data/
 ```
 .data/raw/  ← 7 源 skill (forward 拉数据)
    ↓ matrix-build (raw → matrix 5 形态转换)
-.data/matrix/  ← matrix-build (检索/提取/更新/反查/视图)
+.data/matrix/  ← matrix-build (检索/提取/更新/反查/视图) + data-pipeline-update (血缘调度)
    ↓ factor/strategy 调 quant_core 算法
 .data/cache/  ← factor-standard / FactorRunner / CacheWriter 自动落地
 
@@ -46,7 +47,7 @@ auto-data/
 
 | 阶段 | skill |
 |---|---|
-| forward | 7 源 skill (拉 raw) + matrix-build (raw → matrix) + factor-standard (standard factor cache/update/backtest) |
+| forward | 7 源 skill (拉 raw) + matrix-build (raw → matrix) + data-pipeline-update (raw 更新后全链路调度) + factor-standard (standard factor cache/update/backtest) |
 | align | align (一致性) + dq (质量) |
 | backward | matrix.update (增量) + factor-standard affected/status 投影 + regenerate_md_alternatives (修复) |
 
@@ -61,7 +62,7 @@ auto-data/
 - `quant_core.data.align` (audit / regenerate_md_alternatives)
 - `quant_core.data.views` (OOTV / OTTV / OTIV / PointInTimeView)
 - `quant_core.data.field_registry` (DataFieldSpec / 主备路由)
-- `quant_core.factor` + `quant_core.state_index` (standard factor score cache / 状态投影)
+- `quant_core.factor` + `quant_core.strategy` + `quant_core.state_index` (standard factor/strategy cache / 状态投影)
 
 ## 状态
 

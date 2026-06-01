@@ -49,6 +49,10 @@ portfolio_builder = _load_script_module(
     "ai_committee_portfolio_builder",
     "agent/skills/strategy/ai-committee-committee-run/scripts/_portfolio_builder.py",
 )
+post_selection = _load_script_module(
+    "ai_committee_post_selection_diagnostics",
+    "agent/skills/strategy/ai-committee-committee-run/scripts/build_post_selection_diagnostics.py",
+)
 nav_replay = _load_script_module(
     "ai_committee_nav_replay",
     "agent/skills/strategy/ai-committee-construct/scripts/replay_ledger_nav.py",
@@ -67,9 +71,12 @@ audit_strategy_source = align_impl.audit_strategy_source
 build_committee_report = committee_report.build_committee_report
 build_decision_process_record = process_log.build_decision_process_record
 build_feature_pack = feature_pack_impl.build_feature_pack
+build_post_selection_diagnostics = post_selection.build_post_selection_diagnostics
 composite_alpha = portfolio_builder.composite_alpha
+enforce_max_holdings = portfolio_builder.enforce_max_holdings
 hash_json = ledger_schema.hash_json
 optimize_index_enhancement_weights = portfolio_builder.optimize_index_enhancement_weights
+optimize_active_long_only_weights = portfolio_builder.optimize_active_long_only_weights
 render_prompt_bundle = prompt_renderer.render_prompt_bundle
 replay_nav_from_prices = nav_replay.replay_nav_from_prices
 add_benchmark_nav = nav_replay.add_benchmark_nav
@@ -141,6 +148,68 @@ def test_factor_summary_accepts_mixed_datetime_index_formats() -> None:
 
     assert summary["last_observed_date"] == "2024-01-02"
     assert summary["latest_mean"] == 2.0
+
+
+def test_feature_pack_research_contract_removes_agent_noise() -> None:
+    pack = build_feature_pack(
+        asof_date="2024-01-03",
+        rebalance_date="2024-01-04",
+        factor_scores={"TOY_FACTOR": _score_panel()},
+        universe_symbols=["000001.XSHE", "000002.XSHE"],
+        style_state={
+            "growth": {"status": "ok"},
+            "value_btop": {"status": "ok"},
+            "earnings_yield": {"status": "ok"},
+            "size": {"status": "ok"},
+            "beta": {"status": "ok"},
+        },
+        research_input_contract={
+            "include": {
+                "symbols_sample": False,
+                "benchmark_weights": False,
+                "factor_correlation_snapshot": False,
+            },
+            "style_views": ["growth", "value", "large_cap", "small_cap"],
+        },
+    )
+
+    assert "symbols_sample" not in pack["universe"]
+    assert "benchmark_weights" not in pack
+    assert "factor_correlation_snapshot" not in pack
+    assert sorted(pack["style_state"]["styles"]) == ["growth", "large_cap", "small_cap", "value"]
+
+
+def test_post_selection_diagnostics_focuses_on_candidate_factors(tmp_path: Path) -> None:
+    dates = pd.to_datetime(["2024-01-02", "2024-01-03"])
+    a = pd.DataFrame(
+        {
+            "000001.XSHE": [1.0, 1.0],
+            "000002.XSHE": [2.0, 2.0],
+            "000003.XSHE": [3.0, 3.0],
+        },
+        index=dates,
+    )
+    b = a * 2
+    a_path = tmp_path / "A.parquet"
+    b_path = tmp_path / "B.parquet"
+    a.to_parquet(a_path)
+    b.to_parquet(b_path)
+    pack = build_feature_pack(
+        asof_date="2024-01-03",
+        rebalance_date="2024-01-04",
+        factor_scores={"A": a, "B": b},
+    )
+    pack["factor_summaries"]["A"]["score_path"] = str(a_path)
+    pack["factor_summaries"]["B"]["score_path"] = str(b_path)
+    diagnostics = build_post_selection_diagnostics(
+        feature_pack=pack,
+        candidate_factors=["A", "B"],
+        high_corr_threshold=0.9,
+    )
+
+    assert diagnostics["candidate_factors"] == ["A", "B"]
+    assert diagnostics["missing_factors"] == []
+    assert diagnostics["factor_correlation"]["high_corr_pairs"][0]["abs_corr"] == pytest.approx(1.0)
 
 
 def test_committee_fallback_and_ledger_are_stable(tmp_path: Path) -> None:
@@ -215,6 +284,39 @@ def test_portfolio_optimizer_builds_replayable_target_weights() -> None:
     assert (weights >= -1e-9).all()
 
 
+def test_max_holdings_postprocess_limits_cardinality() -> None:
+    weights = pd.Series(
+        {
+            "000001.XSHE": 0.40,
+            "000002.XSHE": 0.30,
+            "000003.XSHE": 0.20,
+            "000004.XSHE": 0.10,
+        }
+    )
+    trimmed, meta = enforce_max_holdings(weights, 2)
+
+    assert meta["cardinality_policy"] == "top_weight_postprocess"
+    assert meta["n_holdings_before"] == 4
+    assert meta["n_holdings_after"] == 2
+    assert set(trimmed[trimmed > 0].index) == {"000001.XSHE", "000002.XSHE"}
+    assert trimmed.sum() == pytest.approx(1.0)
+
+
+def test_active_long_only_constructor_uses_top_alpha_names() -> None:
+    alpha = pd.Series(
+        {
+            "000001.XSHE": 0.1,
+            "000002.XSHE": 1.0,
+            "000003.XSHE": 0.5,
+        }
+    )
+    weights, meta = optimize_active_long_only_weights(alpha=alpha, max_holdings=2)
+
+    assert meta["engine"] == "active_long_only"
+    assert set(weights[weights > 0].index) == {"000002.XSHE", "000003.XSHE"}
+    assert weights.sum() == pytest.approx(1.0)
+
+
 def test_ledger_nav_replay_applies_rebalance_next_bar() -> None:
     close = pd.DataFrame(
         {
@@ -275,6 +377,35 @@ def test_committee_response_schema_rejects_missing_rounds() -> None:
         )
 
 
+def test_committee_final_report_requires_next_round_decision() -> None:
+    pack = build_feature_pack(
+        asof_date="2024-01-03",
+        rebalance_date="2024-01-04",
+        factor_scores={"A": _score_panel()},
+    )
+    raw = {
+        "agent_roster": {"manager": "manager", "researchers": ["growth", "value", "large_cap", "small_cap"]},
+        "rounds": [],
+        "manager_decision": {"status": "ok", "selected_factors": ["A"]},
+        "factor_weights": {"A": 1.0},
+    }
+    with pytest.raises(ValueError, match="next_round_decision"):
+        build_committee_report(feature_pack=pack, raw_response=raw)
+
+    raw["next_round_decision"] = {
+        "action": "final_decision",
+        "current_round": 0,
+        "max_rounds": 2,
+        "can_open_next_round": False,
+        "next_round_questions": [],
+        "reason": "initial research was sufficient",
+        "required_response": "none",
+    }
+    report = build_committee_report(feature_pack=pack, raw_response=raw)
+    assert report["rounds"] == []
+    assert report["next_round_decision"]["action"] == "final_decision"
+
+
 def test_direct_p_prompts_embed_pit_boundary_and_json_contract() -> None:
     pack = build_feature_pack(
         asof_date="2024-01-03",
@@ -290,10 +421,17 @@ def test_direct_p_prompts_embed_pit_boundary_and_json_contract() -> None:
     )
 
     assert "00_initial_growth.md" in prompts
+    assert "01_manager_after_initial.md" in prompts
+    assert "98_manager_after_diagnostics.md" in prompts
     assert "99_manager_final.md" in prompts
     assert "只能使用 asof_date" in prompts["00_initial_growth.md"]
     assert '"asof_date": "2024-01-03"' in prompts["99_manager_final.md"]
     assert '"factor_weights"' in prompts["99_manager_final.md"]
+    assert '"continue_discussion"' in prompts["01_manager_after_initial.md"]
+    assert '"run_post_selection_diagnostics"' in prompts["01_manager_after_initial.md"]
+    assert "{{POST_SELECTION_DIAGNOSTICS_JSON}}" in prompts["98_manager_after_diagnostics.md"]
+    assert '"next_round_decision"' in prompts["01_manager_after_initial.md"]
+    assert '"next_round_decision"' in prompts["99_manager_final.md"]
 
 
 def test_decision_process_record_links_prompts_and_raw_responses(tmp_path: Path) -> None:
@@ -338,10 +476,19 @@ def test_direct_p_runner_dry_run_injects_transcript_placeholder(tmp_path: Path) 
         )
     for round_no in range(1, 3):
         for researcher in ["growth", "value", "large_cap", "small_cap"]:
-            (prompt_dir / f"{round_no:02d}_round_{round_no}_{researcher}.md").write_text(
+            (prompt_dir / f"{round_no * 2:02d}_round_{round_no}_{researcher}.md").write_text(
                 "{{PRIOR_SPEECHES_JSON}}",
                 encoding="utf-8",
             )
+        if round_no < 2:
+            (prompt_dir / f"{round_no * 2 + 1:02d}_manager_after_round_{round_no}.md").write_text(
+                "{{COMMITTEE_TRANSCRIPT_JSON}}",
+                encoding="utf-8",
+            )
+    (prompt_dir / "01_manager_after_initial.md").write_text(
+        "{{COMMITTEE_TRANSCRIPT_JSON}}",
+        encoding="utf-8",
+    )
     (prompt_dir / "99_manager_final.md").write_text(
         "{{COMMITTEE_TRANSCRIPT_JSON}}",
         encoding="utf-8",
@@ -368,12 +515,255 @@ def test_direct_p_runner_dry_run_injects_transcript_placeholder(tmp_path: Path) 
 
     assert result.returncode == 0
     manifest = json.loads((execution_dir / "execution_manifest.json").read_text(encoding="utf-8"))
-    assert manifest["execution_mode"] == "researchers_parallel_within_stage__stages_serial"
-    assert len(manifest["stage_groups"]) == 4
-    assert len(manifest["steps"]) == 13
-    assert "{{PRIOR_SPEECHES_JSON}}" not in (execution_dir / "01_round_1_growth.md").read_text(encoding="utf-8")
-    assert "{{PRIOR_SPEECHES_JSON}}" not in (execution_dir / "02_round_2_growth.md").read_text(encoding="utf-8")
+    assert manifest["execution_mode"] == "manager_gated__researchers_parallel_within_stage__stages_serial"
+    assert len(manifest["stage_groups"]) == 6
+    assert len(manifest["steps"]) == 15
+    assert "{{PRIOR_SPEECHES_JSON}}" not in (execution_dir / "02_round_1_growth.md").read_text(encoding="utf-8")
+    assert "{{PRIOR_SPEECHES_JSON}}" not in (execution_dir / "04_round_2_growth.md").read_text(encoding="utf-8")
+    assert "{{COMMITTEE_TRANSCRIPT_JSON}}" not in (execution_dir / "01_manager_after_initial.md").read_text(encoding="utf-8")
     assert "{{COMMITTEE_TRANSCRIPT_JSON}}" not in (execution_dir / "99_manager_final.md").read_text(encoding="utf-8")
+
+
+def test_direct_p_runner_rejects_manager_gate_without_next_round_decision(tmp_path: Path) -> None:
+    prompt_dir = tmp_path / "prompts"
+    execution_dir = tmp_path / "executed"
+    prompt_dir.mkdir()
+    execution_dir.mkdir()
+    for researcher in ["growth", "value", "large_cap", "small_cap"]:
+        (prompt_dir / f"00_initial_{researcher}.md").write_text(
+            f'{{"researcher":"{researcher}"}}',
+            encoding="utf-8",
+        )
+        (execution_dir / f"00_initial_{researcher}.json").write_text(
+            json.dumps({"researcher": researcher, "view": "ok"}),
+            encoding="utf-8",
+        )
+    (prompt_dir / "01_manager_after_initial.md").write_text(
+        "{{COMMITTEE_TRANSCRIPT_JSON}}",
+        encoding="utf-8",
+    )
+    (execution_dir / "01_manager_after_initial.json").write_text(
+        json.dumps({"decision_status": "continue_discussion", "continue_discussion": True}),
+        encoding="utf-8",
+    )
+    for researcher in ["growth", "value", "large_cap", "small_cap"]:
+        (prompt_dir / f"02_round_1_{researcher}.md").write_text(
+            "{{PRIOR_SPEECHES_JSON}}",
+            encoding="utf-8",
+        )
+    (prompt_dir / "99_manager_final.md").write_text("{}", encoding="utf-8")
+    script = Path("agent/skills/strategy/ai-committee-committee-run/scripts/run_direct_p_committee.py")
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(script),
+            "--prompt-dir",
+            str(prompt_dir),
+            "--execution-dir",
+            str(execution_dir),
+            "--rounds",
+            "1",
+            "--resume-existing",
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert result.returncode == 2
+    manifest = json.loads((execution_dir / "execution_manifest.json").read_text(encoding="utf-8"))
+    assert manifest["stopped_by"] == "invalid_manager_gate"
+    manager_step = manifest["steps"][-1]
+    assert manager_step["manager_gate_status"] == "invalid"
+    assert any("next_round_decision" in issue for issue in manager_step["manager_gate_issues"])
+
+
+def test_direct_p_runner_runs_post_selection_diagnostics_before_final(tmp_path: Path) -> None:
+    pack = build_feature_pack(
+        asof_date="2024-01-03",
+        rebalance_date="2024-01-04",
+        factor_scores={"A": _score_panel()},
+        strategy_boundary={"decision_recording": {"require_post_selection_diagnostics": True}},
+    )
+    expected_diagnostics = build_post_selection_diagnostics(
+        feature_pack=pack,
+        candidate_factors=["A"],
+        high_corr_threshold=0.85,
+    )
+    feature_path = tmp_path / "feature_pack.json"
+    feature_path.write_text(json.dumps(pack, ensure_ascii=False), encoding="utf-8")
+    prompt_dir = tmp_path / "prompts"
+    execution_dir = tmp_path / "executed"
+    prompt_dir.mkdir()
+    execution_dir.mkdir()
+    for researcher in ["growth", "value", "large_cap", "small_cap"]:
+        (prompt_dir / f"00_initial_{researcher}.md").write_text(
+            f'{{"researcher":"{researcher}"}}',
+            encoding="utf-8",
+        )
+        (execution_dir / f"00_initial_{researcher}.json").write_text(
+            json.dumps({"researcher": researcher, "view": "ok"}),
+            encoding="utf-8",
+        )
+    (prompt_dir / "01_manager_after_initial.md").write_text(
+        "{{COMMITTEE_TRANSCRIPT_JSON}}",
+        encoding="utf-8",
+    )
+    (execution_dir / "01_manager_after_initial.json").write_text(
+        json.dumps(
+            {
+                "next_round_decision": {
+                    "action": "run_post_selection_diagnostics",
+                    "current_round": 0,
+                    "max_rounds": 1,
+                    "can_open_next_round": False,
+                    "next_round_questions": [],
+                    "reason": "candidate pool is ready",
+                    "required_response": "post_selection_diagnostics_then_manager_final",
+                },
+                "decision_status": "run_post_selection_diagnostics",
+                "candidate_factors": ["A"],
+                "candidate_factor_weights": {"A": 1.0},
+            },
+        ),
+        encoding="utf-8",
+    )
+    (prompt_dir / "98_manager_after_diagnostics.md").write_text(
+        "{{POST_SELECTION_DIAGNOSTICS_JSON}}",
+        encoding="utf-8",
+    )
+    (execution_dir / "98_manager_after_diagnostics.json").write_text(
+        json.dumps(
+            {
+                "next_round_decision": {
+                    "action": "final_decision",
+                    "current_round": 0,
+                    "max_rounds": 1,
+                    "can_open_next_round": False,
+                    "next_round_questions": [],
+                    "reason": "diagnostics reviewed",
+                    "required_response": "none",
+                },
+                "agent_roster": {"manager": "manager", "researchers": ["growth", "value", "large_cap", "small_cap"]},
+                "rounds": [],
+                "manager_decision": {
+                    "status": "ok",
+                    "selected_factors": ["A"],
+                    "post_selection_diagnostics_review": {
+                        "diagnostics_hash": expected_diagnostics["diagnostics_hash"],
+                    },
+                },
+                "factor_weights": {"A": 1.0},
+            },
+        ),
+        encoding="utf-8",
+    )
+    script = Path("agent/skills/strategy/ai-committee-committee-run/scripts/run_direct_p_committee.py")
+    diagnostics_path = tmp_path / "diagnostics.json"
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(script),
+            "--prompt-dir",
+            str(prompt_dir),
+            "--execution-dir",
+            str(execution_dir),
+            "--rounds",
+            "1",
+            "--feature-pack",
+            str(feature_path),
+            "--post-selection-diagnostics-output",
+            str(diagnostics_path),
+            "--resume-existing",
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert result.returncode == 0
+    manifest = json.loads((execution_dir / "execution_manifest.json").read_text(encoding="utf-8"))
+    assert manifest["stopped_by"] == "manager_final_decision_after_diagnostics"
+    assert manifest["final_response_path"].endswith("98_manager_after_diagnostics.json")
+    assert diagnostics_path.exists()
+    actual_diagnostics = json.loads(diagnostics_path.read_text(encoding="utf-8"))
+    assert actual_diagnostics["diagnostics_hash"] == expected_diagnostics["diagnostics_hash"]
+
+
+def test_direct_p_runner_rejects_required_diagnostics_skip(tmp_path: Path) -> None:
+    pack = build_feature_pack(
+        asof_date="2024-01-03",
+        rebalance_date="2024-01-04",
+        factor_scores={"A": _score_panel()},
+        strategy_boundary={"decision_recording": {"require_post_selection_diagnostics": True}},
+    )
+    feature_path = tmp_path / "feature_pack.json"
+    feature_path.write_text(json.dumps(pack, ensure_ascii=False), encoding="utf-8")
+    prompt_dir = tmp_path / "prompts"
+    execution_dir = tmp_path / "executed"
+    prompt_dir.mkdir()
+    execution_dir.mkdir()
+    for researcher in ["growth", "value", "large_cap", "small_cap"]:
+        (prompt_dir / f"00_initial_{researcher}.md").write_text(
+            f'{{"researcher":"{researcher}"}}',
+            encoding="utf-8",
+        )
+        (execution_dir / f"00_initial_{researcher}.json").write_text(
+            json.dumps({"researcher": researcher, "view": "ok"}),
+            encoding="utf-8",
+        )
+    (prompt_dir / "01_manager_after_initial.md").write_text(
+        "{{COMMITTEE_TRANSCRIPT_JSON}}",
+        encoding="utf-8",
+    )
+    (execution_dir / "01_manager_after_initial.json").write_text(
+        json.dumps(
+            {
+                "next_round_decision": {
+                    "action": "final_decision",
+                    "current_round": 0,
+                    "max_rounds": 1,
+                    "can_open_next_round": False,
+                    "next_round_questions": [],
+                    "reason": "try to skip diagnostics",
+                    "required_response": "none",
+                },
+                "agent_roster": {"manager": "manager", "researchers": ["growth", "value", "large_cap", "small_cap"]},
+                "rounds": [],
+                "manager_decision": {"status": "ok", "selected_factors": ["A"]},
+                "factor_weights": {"A": 1.0},
+            },
+        ),
+        encoding="utf-8",
+    )
+    script = Path("agent/skills/strategy/ai-committee-committee-run/scripts/run_direct_p_committee.py")
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(script),
+            "--prompt-dir",
+            str(prompt_dir),
+            "--execution-dir",
+            str(execution_dir),
+            "--rounds",
+            "1",
+            "--feature-pack",
+            str(feature_path),
+            "--resume-existing",
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert result.returncode == 2
+    manifest = json.loads((execution_dir / "execution_manifest.json").read_text(encoding="utf-8"))
+    assert manifest["stopped_by"] == "invalid_manager_gate"
+    manager_step = manifest["steps"][-1]
+    assert any("post-selection diagnostics are required" in issue for issue in manager_step["manager_gate_issues"])
 
 
 def test_align_static_audit_catches_handle_bar_side_effects(tmp_path: Path) -> None:

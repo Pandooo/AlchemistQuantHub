@@ -2,7 +2,7 @@
 
 ## 用途
 
-数据模块的统一入口, 路由到 7 源 skill + 4 数据 skill, 编排 forward / align / backward 三步飞轮。
+数据模块的统一入口, 路由到 7 源 skill + 5 数据 skill, 编排 forward / align / backward 三步飞轮。
 
 ## 触发
 
@@ -31,6 +31,7 @@
 |---|---|---|
 | `/auto-data:matrix-build` | matrix 层唯一总入口 — 6 类操作 (build/search/get/inspect/view/update) | forward / lookup |
 | `/auto-data:factor-standard` | standard factor 运维调度 — score cache 初始化/增量更新/标准回测/状态/影响反查 | forward / align / backward |
+| `/auto-data:data-pipeline-update` | raw 更新后按血缘规划并执行 matrix → factor → strategy 全局增量更新 | forward / align / backward |
 | `/auto-data:align` | 五方一致性审计 (registry/raw/parquet/.md/CATALOG) | align |
 | `/auto-data:dq` | 数据质量检查 (full/incremental) | align |
 
@@ -42,17 +43,18 @@
   2. 若 matrix 不存在 → /auto-data:matrix-build (build 操作) 转换
   3. 若 raw 也不存在 → 调对应源 skill (gild/ricequant/...) 拉数据
   4. raw 拉好 → /auto-data:matrix-build (build) → matrix + .md 4 节
-  5. standard factor cache 维护 → /auto-data:factor-standard 调度 FactorRunner / score backtest
+  5. raw 已更新后的全链路维护 → /auto-data:data-pipeline-update 规划 matrix/factor/strategy 拓扑更新
+  6. standard factor cache 维护 → /auto-data:factor-standard 调度 FactorRunner / score backtest
 
 [align]
-  6. /auto-data:factor-standard status/state 校验 score cache 与 StateIndex
-  7. /auto-data:align 审计五方一致性
-  8. /auto-data:dq 检查 matrix 数据质量
-  9. 报告写入 .data/dq_reports/<>__YYYY-MM-DD.json
+  7. /auto-data:factor-standard status/state 校验 score cache 与 StateIndex
+  8. /auto-data:align 审计五方一致性
+  9. /auto-data:dq 检查 matrix 数据质量
+  10. 报告写入 .data/dq_reports/<>__YYYY-MM-DD.json
 
 [backward]
-  10. align/dq/status 通过 → 更新 data/registry.yaml + .data/raw/<source>/README.md + 状态投影
-  11. 失败 → 修复 (regenerate_md_alternatives / matrix-build 重生 / factor-standard repair-registry)
+  11. align/dq/status 通过 → 更新 data/registry.yaml + .data/raw/<source>/README.md + 状态投影
+  12. 失败 → 修复 (regenerate_md_alternatives / matrix-build 重生 / factor-standard repair-registry)
 ```
 
 ## 数据使用流程 (P3 三层)
@@ -76,6 +78,7 @@
 | `/data audit` | `/auto-data:align` |
 | `/data factor status <code>` | `/auto-data:factor-standard status <code>` |
 | `/data factor update <code>` | `/auto-data:factor-standard update <code>` |
+| `/data update-lineage <raw-or-matrix>` | `/auto-data:data-pipeline-update plan/run <raw-or-matrix>` |
 
 ## 与 quant_core 的关系
 

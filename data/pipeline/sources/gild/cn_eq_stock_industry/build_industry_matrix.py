@@ -22,11 +22,13 @@ MATRIX_ROOT = ROOT / ".data" / "matrix"
 SCHEMES = {
     "sw1": {
         "matrix_name": "gild_cn_eq_stock_industry_sw1_firstindustrycode",
-        "standards": ("9", "24", "38"),
+        "standards": ("9", "24", "38", "41"),
+        "classification_standards": ("9", "24", "38"),
+        "change_standards": ("41",),
         "standard_name_keyword": "申万",
-        "priority": {"9": 1, "24": 2, "38": 3},
-        "source": "gild LC_ExgIndustry classification SW1",
-        "limitation": "保留既有 sw1 matrix 的申万 9/24/38 混合口径, 未切换到 standard=41",
+        "priority": {"9": 1, "24": 2, "38": 3, "41": 4},
+        "source": "gild LC_ExgIndustry + LC_ExgIndChange PIT stitched SW1/SW2021",
+        "limitation": "PIT 拼接申万行业: standard=41 新版发布前沿用 9/24/38, 发布后由 41 接管",
     },
     "zx1": {
         "matrix_name": "gild_cn_eq_stock_industry_zx1_firstindustrycode",
@@ -39,11 +41,7 @@ SCHEMES = {
 }
 
 
-def _load_classification(scheme: str, raw_dir: Path = RAW_DIR) -> pd.DataFrame:
-    path = raw_dir / "classification.parquet"
-    if not path.exists():
-        raise FileNotFoundError(f"missing raw file: {path}")
-    raw = pd.read_parquet(path)
+def _normalize_classification(raw: pd.DataFrame, standards: tuple[str, ...], path: Path) -> pd.DataFrame:
     required = {
         "secucode",
         "infopubldate",
@@ -56,13 +54,8 @@ def _load_classification(scheme: str, raw_dir: Path = RAW_DIR) -> pd.DataFrame:
     if missing:
         raise ValueError(f"{path} missing columns: {sorted(missing)}")
 
-    cfg = SCHEMES[scheme]
-    standards = tuple(str(v) for v in cfg["standards"])
     df = raw.loc[
-        raw["standard"].astype(str).isin(standards)
-        | raw["standard_name"].astype(str).str.contains(
-            str(cfg["standard_name_keyword"]), na=False
-        ),
+        raw["standard"].astype(str).isin(standards),
         [
             "secucode",
             "infopubldate",
@@ -73,12 +66,35 @@ def _load_classification(scheme: str, raw_dir: Path = RAW_DIR) -> pd.DataFrame:
         ],
     ].copy()
     df["standard"] = df["standard"].astype(str)
-    df = df[df["standard"].isin(standards)]
     df["secucode"] = df["secucode"].astype(str).str.zfill(6)
     df["infopubldate"] = pd.to_datetime(df["infopubldate"]).dt.normalize()
     df["canceldate"] = pd.to_datetime(df["canceldate"], errors="coerce").dt.normalize()
     df["firstindustrycode"] = pd.to_numeric(df["firstindustrycode"], errors="coerce")
     df = df.dropna(subset=["infopubldate", "secucode", "firstindustrycode"])
+    return df
+
+
+def _load_classification(scheme: str, raw_dir: Path = RAW_DIR) -> pd.DataFrame:
+    path = raw_dir / "classification.parquet"
+    if not path.exists():
+        raise FileNotFoundError(f"missing raw file: {path}")
+    raw = pd.read_parquet(path)
+
+    cfg = SCHEMES[scheme]
+    classification_standards = tuple(
+        str(v) for v in cfg.get("classification_standards", cfg["standards"])
+    )
+    frames = [_normalize_classification(raw, classification_standards, path)]
+
+    change_standards = tuple(str(v) for v in cfg.get("change_standards", ()))
+    if change_standards:
+        change_path = raw_dir / "change.parquet"
+        if not change_path.exists():
+            raise FileNotFoundError(f"missing raw file: {change_path}")
+        change_raw = pd.read_parquet(change_path)
+        frames.append(_normalize_classification(change_raw, change_standards, change_path))
+
+    df = pd.concat(frames, ignore_index=True)
     return df.sort_values(["infopubldate", "secucode", "standard"])
 
 
@@ -150,7 +166,7 @@ def build_matrix(scheme: str, *, dry_run: bool = False) -> dict[str, object]:
                 "firstindustrycode",
             ],
             "extract_snippet": (
-                f"classification standard in {tuple(cfg['standards'])}; "
+                f"classification/change standard in {tuple(cfg['standards'])}; "
                 "intervals [infopubldate,canceldate) -> event-date full state snapshots"
             ),
             "scope": "A 股全市场",
@@ -165,7 +181,7 @@ def build_matrix(scheme: str, *, dry_run: bool = False) -> dict[str, object]:
         },
         matrix_root=MATRIX_ROOT,
         user="agent",
-        version="v2",
+        version="v3" if scheme == "sw1" else "v2",
     )
     return summary
 

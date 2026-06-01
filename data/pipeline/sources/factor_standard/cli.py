@@ -367,6 +367,30 @@ def main():
     p_corr.add_argument("--end")
     p_corr.add_argument("--force", action="store_true")
 
+    p_factor_corr = sub.add_parser("factor-corr", help="正式因子两两截面相关性产物维护")
+    factor_corr_sub = p_factor_corr.add_subparsers(dest="corr_cmd", required=True)
+
+    p_corr_init = factor_corr_sub.add_parser("init", help="初始化全因子 pairwise corr 正式产物")
+    p_corr_init.add_argument("factor_codes", nargs="*", help="可选: 只统计指定 factor_code")
+    p_corr_init.add_argument("--windows", help="滚动统计窗口, 默认 1w,1m,1q,half_year,1y,ytd,3y")
+    p_corr_init.add_argument("--min-symbols", type=int, default=20)
+    p_corr_init.add_argument("--start")
+    p_corr_init.add_argument("--end")
+    p_corr_init.add_argument("--force", action="store_true")
+
+    p_corr_time = factor_corr_sub.add_parser("update-time", help="按新增日期增量追加已有因子 corr")
+    p_corr_time.add_argument("factor_codes", nargs="*", help="可选: 只维护指定 factor_code 集合")
+    p_corr_time.add_argument("--windows", help="滚动统计窗口, 默认 1w,1m,1q,half_year,1y,ytd,3y")
+    p_corr_time.add_argument("--min-symbols", type=int, default=20)
+    p_corr_time.add_argument("--end")
+
+    p_corr_factor = factor_corr_sub.add_parser("update-factor", help="新增因子后只补该因子与其他因子的 corr")
+    p_corr_factor.add_argument("factor_codes", nargs="+")
+    p_corr_factor.add_argument("--windows", help="滚动统计窗口, 默认 1w,1m,1q,half_year,1y,ytd,3y")
+    p_corr_factor.add_argument("--min-symbols", type=int, default=20)
+    p_corr_factor.add_argument("--start")
+    p_corr_factor.add_argument("--end")
+
     args = parser.parse_args()
 
     from data.pipeline.sources.factor_standard.pipeline import FactorStandardPipeline
@@ -487,7 +511,7 @@ def main():
                 if r.get("status") in {"failed", "partial"}:
                     print(f"  {code}: {r.get('error', r.get('status', ''))}")
     elif args.cmd in {"cross-corr", "correlation", "cross-correlation"}:
-        result = pipeline.run_cross_factor_correlations(
+        result = pipeline.run_factor_corr_init(
             factor_codes=list(args.factor_codes) or None,
             windows=_csv_tuple(args.windows, cast=str),
             min_symbols=args.min_symbols,
@@ -495,6 +519,34 @@ def main():
             end=args.end,
             force=args.force,
         )
+        print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
+    elif args.cmd == "factor-corr":
+        if args.corr_cmd == "init":
+            result = pipeline.run_factor_corr_init(
+                factor_codes=list(args.factor_codes) or None,
+                windows=_csv_tuple(args.windows, cast=str),
+                min_symbols=args.min_symbols,
+                start=args.start,
+                end=args.end,
+                force=args.force,
+            )
+        elif args.corr_cmd == "update-time":
+            result = pipeline.run_factor_corr_update_time(
+                factor_codes=list(args.factor_codes) or None,
+                windows=_csv_tuple(args.windows, cast=str),
+                min_symbols=args.min_symbols,
+                end=args.end,
+            )
+        elif args.corr_cmd == "update-factor":
+            result = pipeline.run_factor_corr_update_factor(
+                factor_codes=list(args.factor_codes),
+                windows=_csv_tuple(args.windows, cast=str),
+                min_symbols=args.min_symbols,
+                start=args.start,
+                end=args.end,
+            )
+        else:
+            raise ValueError(f"unsupported factor-corr command: {args.corr_cmd}")
         print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
     elif args.cmd == "update-all":
         if args.parallel > 1:

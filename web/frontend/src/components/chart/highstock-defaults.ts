@@ -48,7 +48,8 @@ export const highstockDefaults: Highcharts.Options = {
   chart: {
     animation: false,
     type: "line",
-    spacing: [10, 15, 5, 10],
+    spacing: [0, 12, 4, 8],
+    marginTop: 24,
     zooming: { type: "xy" },
   },
   title: { text: "", margin: 0, align: "left", style: { fontSize: "14px", fontWeight: "bold" } },
@@ -60,7 +61,25 @@ export const highstockDefaults: Highcharts.Options = {
     },
   },
   tooltip: { shared: true, split: false, headerFormat: '<span style="font-size:11px">{point.x:%Y-%m-%d}</span><br/>' },
-  legend: { enabled: true, layout: "horizontal", align: "center", verticalAlign: "bottom", itemStyle: { fontSize: "11px" } },
+  legend: {
+    enabled: true,
+    floating: true,
+    layout: "horizontal",
+    alignColumns: false,
+    align: "left",
+    verticalAlign: "top",
+    x: 0,
+    y: -2,
+    maxWidth: "58%",
+    maxHeight: 24,
+    padding: 0,
+    margin: 0,
+    itemDistance: 8,
+    itemMarginTop: 0,
+    itemMarginBottom: 0,
+    symbolWidth: 12,
+    itemStyle: { fontSize: "11px", textOverflow: "ellipsis" },
+  },
   rangeSelector: {
     buttons: [
       { type: "month", count: 6, text: "6m" },
@@ -70,8 +89,11 @@ export const highstockDefaults: Highcharts.Options = {
     ],
     selected: 3,
     inputEnabled: false,
+    buttonPosition: { align: "right", y: -2 },
+    y: -2,
   },
-  navigator: { enabled: true, height: 25 },
+  navigator: { enabled: true, height: 22, margin: 2 },
+  scrollbar: { enabled: false },
 };
 
 function deepMerge(target: Record<string, unknown>, source: Record<string, unknown>): Record<string, unknown> {

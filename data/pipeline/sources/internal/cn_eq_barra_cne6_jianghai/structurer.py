@@ -813,8 +813,7 @@ class BarraStructurer(BaseStructurer):
             need_profit, need_earnvar, need_invest,
         ])
         need_consensus = need_sent_consensus
-        need_forecast = need_growth or need_sent_fcast
-        # fallback path for growth (朝阳永续缺失时) 也需要 fin_panels 的 MRQ 字段
+        # Growth 使用历史财务 fallback, 需要 fin_panels 的 MRQ 字段.
         if need_growth:
             need_fin_panels = True
 
@@ -933,61 +932,33 @@ class BarraStructurer(BaseStructurer):
             rd["VERN"] = desc.calc_variability(ni_yearly)
             rd["VFLO"] = desc.calc_variability(cash_incr_yearly)
 
-        # Growth + Sentiment (朝阳永续)
-        forecast_panels: dict[str, pd.DataFrame] = {}
-        if need_forecast:
-            forecast_panels = dl.load_forecast_panels(
-                stock_returns.index,
-                start_year=max(2006, data_start), end_year=end_year,
-            )
-
-        # Growth (2 个, 朝阳永续 TTM 滚动一致预期 — v3 升级)
-        # 📖江海 §B.13: EGRLF/SGRLF = 分析师预测的盈利/营收增长率.
-        # v3 改用朝阳永续 `con_np_yoy_roll` / `con_or_yoy_roll` (TTM 日频滚动),
-        # 2024 覆盖 6470 股票 (vs Wind FY1 3214), 覆盖更广且 TTM 滚动更稳定.
+        # Growth (2 个)
+        # MKT forecast 源已退役; 在替代 matrix 接入前,
+        # EGRLF/SGRLF 回到历史 OLS 增长率 fallback.
         if need_growth:
-            if "con_np_yoy_roll" in forecast_panels:
-                # 朝阳永续原始是 % 单位, 除以 100 转成小数
-                rd["EGRLF"] = _reindex(forecast_panels["con_np_yoy_roll"]) / 100.0
-            else:
-                # fallback: 历史 OLS EPS
-                eps_yearly = [_reindex(p) for p in fl.build_yearly_panels(
-                    "is", "MRQ", "s_fa_eps_basic", stock_returns.index,
+            eps_yearly = [_reindex(p) for p in fl.build_yearly_panels(
+                "is", "MRQ", "s_fa_eps_basic", stock_returns.index,
+                n_years=5, start_year=data_start, end_year=end_year)]
+            rd["EGRLF"] = desc.calc_growth_slope(eps_yearly)
+
+            # SGRLF fallback 依赖 rev_yearly. 若 EarnVar block 未跑, 在此补加载.
+            if rev_yearly is None:
+                rev_yearly = [_reindex(p) for p in fl.build_yearly_panels(
+                    "is", "MRQ", "oper_rev", stock_returns.index,
                     n_years=5, start_year=data_start, end_year=end_year)]
-                rd["EGRLF"] = desc.calc_growth_slope(eps_yearly)
+            total_shares_yearly = [_reindex(p) for p in dl.build_annual_total_shares_panels(
+                stock_returns.index, n_years=5)]
+            revps_yearly = [
+                (rev / shares.replace(0, np.nan))
+                for rev, shares in zip(rev_yearly, total_shares_yearly)
+            ]
+            rd["SGRLF"] = desc.calc_growth_slope(revps_yearly)
 
-            if "con_or_yoy_roll" in forecast_panels:
-                rd["SGRLF"] = _reindex(forecast_panels["con_or_yoy_roll"]) / 100.0
-            else:
-                # SGRLF fallback 依赖 rev_yearly. 若 EarnVar block 未跑, 在此补加载.
-                if rev_yearly is None:
-                    rev_yearly = [_reindex(p) for p in fl.build_yearly_panels(
-                        "is", "MRQ", "oper_rev", stock_returns.index,
-                        n_years=5, start_year=data_start, end_year=end_year)]
-                total_shares_yearly = [_reindex(p) for p in dl.build_annual_total_shares_panels(
-                    stock_returns.index, n_years=5)]
-                revps_yearly = [
-                    (rev / shares.replace(0, np.nan))
-                    for rev, shares in zip(rev_yearly, total_shares_yearly)
-                ]
-                rd["SGRLF"] = desc.calc_growth_slope(revps_yearly)
-
-        # 🆕 v3 新增: Sentiment 三级因子 (混合源: 朝阳永续 + Wind)
-        # SPEC §B.15 原文说"数据不可得"是错误判断, 实际两家数据完全覆盖.
-        # 方案: ETOPF/ETOPF_C/EPSF_C 用朝阳永续 (TTM 广覆盖),
-        #       ETOPF_STD/DTOPF/RR 用 Wind (独占字段)
+        # Sentiment 三级因子
+        # ETOPF/ETOPF_C/EPSF_C 原依赖 MKT forecast, 该源已退役; Wind 侧保留
+        # ETOPF_STD/DTOPF/RR.
         if need_sent_fcast:
-            try:
-                if "con_eps_roll" in forecast_panels:
-                    eps_fcast = _reindex(forecast_panels["con_eps_roll"])
-                    # ETOPF = 预期 EPS (TTM) / 当前股价
-                    rd["ETOPF"] = eps_fcast / close.replace(0, np.nan)
-                    # ETOPF_C: EP 月度变化的 4 月平均
-                    rd["ETOPF_C"] = desc.calc_etopf_c(eps_fcast, close)
-                    # EPSF_C: 预期 EPS 月度变化的 4 月平均
-                    rd["EPSF_C"] = desc.calc_epsf_c(eps_fcast)
-            except Exception as e:
-                logger.warning(f"朝阳永续 Sentiment 计算失败: {e}, 跳过 ETOPF/ETOPF_C/EPSF_C")
+            logger.info("MKT forecast 源已退役, 跳过 ETOPF/ETOPF_C/EPSF_C")
 
         if need_sent_consensus:
             try:

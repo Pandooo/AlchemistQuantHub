@@ -1,7 +1,7 @@
 import React, { Component, useState, useEffect, useRef, useImperativeHandle, forwardRef, type ReactNode } from "react";
 import Highcharts from "highcharts/highstock";
 import { HighchartsReact } from "highcharts-react-official";
-import { mergeWithDefaults, CHART_COLORS, highstockDefaults, type RenderType } from "./highstock-defaults";
+import { mergeWithDefaults, highstockDefaults, type RenderType } from "./highstock-defaults";
 import { Table } from "antd";
 import type { ColumnsType } from "antd/es/table";
 
@@ -34,9 +34,7 @@ class ChartErrorBoundary extends Component<
 }
 
 Highcharts.setOptions({
-  colors: CHART_COLORS,
-  lang: highstockDefaults.lang,
-  time: highstockDefaults.time,
+  ...highstockDefaults,
   accessibility: { enabled: false },
 });
 

@@ -40,6 +40,7 @@ def main() -> int:
     feature_dir = round_dir / "feature_packs"
     manifest_dir = round_dir / "resource_manifests"
     prompt_root = round_dir / "prompts"
+    diagnostics_dir = round_dir / "post_selection_diagnostics"
     report_dir = round_dir / "committee_reports"
     ledger_dir = round_dir / "decision_ledger"
     process_dir = round_dir / "decision_process"
@@ -53,6 +54,7 @@ def main() -> int:
         feature_path = feature_dir / f"{rebalance_date}.json"
         resource_manifest_path = manifest_dir / f"{rebalance_date}.json"
         prompt_dir = prompt_root / rebalance_date / "executed"
+        diagnostics_path = diagnostics_dir / f"{rebalance_date}.json"
         ledger_path = _latest_ledger_for_date(ledger_dir, rebalance_date)
         output_path = process_dir / f"{rebalance_date}.json"
         missing = [
@@ -67,6 +69,7 @@ def main() -> int:
             "feature_pack": str(feature_path),
             "resource_manifest": str(resource_manifest_path),
             "prompt_dir": str(prompt_dir),
+            "post_selection_diagnostics": str(diagnostics_path) if diagnostics_path.exists() else None,
             "committee_report": str(report_path),
             "ledger": str(ledger_path) if ledger_path else None,
             "decision_process": str(output_path),
@@ -84,6 +87,7 @@ def main() -> int:
             feature_pack_path=feature_path,
             prompt_dir=prompt_dir,
             resource_manifest_path=resource_manifest_path,
+            post_selection_diagnostics_path=diagnostics_path if diagnostics_path.exists() else None,
             committee_report_path=report_path,
             ledger_path=ledger_path,
         )

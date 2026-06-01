@@ -1,0 +1,4 @@
+interface:
+  display_name: "AQH 数据血缘更新"
+  short_description: "基于 raw 水位和数据血缘规划 matrix 与 cache 增量更新"
+  default_prompt: "当 raw 数据更新后，按血缘生成 matrix、factor、strategy 的全局增量更新计划并执行"

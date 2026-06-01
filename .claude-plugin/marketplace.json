@@ -31,8 +31,8 @@
     {
       "name": "auto-data",
       "source": "./agent/plugins/common/auto-data",
-      "description": "数据模块编排插件 — 7 源 skill (gild/ricequant/ifind/wind/mysteel/gogoal/mkt) + 4 数据 skill (matrix-build/factor-standard/align/dq). matrix-build 是 matrix 层唯一总入口; factor-standard 调度标准因子 score cache / 回测 / 状态维护. 走 raw → matrix → cache → align/dq 数据飞轮",
-      "version": "1.7.0",
+      "description": "数据模块编排插件 — 7 源 skill (gild/ricequant/ifind/wind/mysteel/gogoal/mkt) + 5 数据 skill (matrix-build/factor-standard/data-pipeline-update/align/dq). matrix-build 是 matrix 层唯一总入口; factor-standard 调度标准因子 score cache / 回测 / 状态维护; data-pipeline-update 在 raw 更新后按血缘规划 matrix → factor → strategy 全局增量更新. 走 raw → matrix → cache → align/dq 数据飞轮",
+      "version": "1.8.0",
       "tier": "common",
       "research_domain": null,
       "workflow_kind": "platform_ops",

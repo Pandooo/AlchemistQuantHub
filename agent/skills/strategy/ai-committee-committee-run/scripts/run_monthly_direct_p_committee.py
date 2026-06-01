@@ -42,6 +42,8 @@ def _run_one(
 ) -> dict[str, Any]:
     rebalance_date = prompt_dir.name
     execution_dir = prompt_dir / "executed"
+    feature_pack_path = round_dir / "feature_packs" / f"{rebalance_date}.json"
+    diagnostics_path = round_dir / "post_selection_diagnostics" / f"{rebalance_date}.json"
     runner = Path(__file__).with_name("run_direct_p_committee.py")
     command = [
         sys.executable,
@@ -58,6 +60,10 @@ def _run_one(
         str(timeout_seconds),
         "--codex-sandbox",
         codex_sandbox,
+        "--feature-pack",
+        str(feature_pack_path),
+        "--post-selection-diagnostics-output",
+        str(diagnostics_path),
     ]
     if resume_existing:
         command.append("--resume-existing")
@@ -79,8 +85,8 @@ def _run_one(
         item["status"] = "missing_execution_manifest"
         return item
     execution_manifest = _read_json(manifest_path)
-    manager_raw = execution_dir / "99_manager_final.json"
-    feature_pack_path = round_dir / "feature_packs" / f"{rebalance_date}.json"
+    final_response_path = execution_manifest.get("final_response_path")
+    manager_raw = Path(final_response_path) if final_response_path else execution_dir / "99_manager_final.json"
     report_path = round_dir / "committee_reports" / f"{rebalance_date}.json"
     if not manager_raw.exists():
         item["status"] = "missing_manager_json"

@@ -90,16 +90,7 @@ FINANCIAL_DATASETS = [
     "cn_cs_fin_pit",
 ]
 
-# tier 4: by_date (api_func=index_weights) — 仅指数权重类
-BY_DATE_INDEX_WEIGHT_DATASETS = {
-    # dataset → 单个指数代码 (cn_indx_weight 是聚合, 单独处理)
-    "cn_indx_weight_ex_000016": "000016.XSHG",
-    "cn_indx_weight_ex_000300": "000300.XSHG",
-    "cn_indx_weight_ex_000688": "000688.XSHG",
-    "cn_indx_weight_ex_000852": "000852.XSHG",
-    "cn_indx_weight_ex_000905": "000905.XSHG",
-}
-# cn_indx_weight 是聚合数据集 — 历史数据可能含申万行业 + 多套体系, 不能 hardcode.
+# tier 4: cn_indx_weight 聚合数据集 — 历史数据可能含申万行业 + 多套体系, 不能 hardcode.
 # 在 _update_indx_weight_agg 里从最新 parquet 自动读 index_id 列表用作 update 范围.
 
 
@@ -263,7 +254,7 @@ def _reset_progress(dataset: str):
 def _classify(dataset: str) -> str:
     """根据 dataset 名分类到 tier。
 
-    返回: 'price' | 'factor' | 'financial' | 'by_date_indx_weight' |
+    返回: 'price' | 'factor' | 'financial' |
           'by_date_indx_weight_agg' | 'generic_by_symbols' |
           'generic_market_wide' | 'generic_per_symbol' |
           'SKIP' | 'UNSUPPORTED'
@@ -283,8 +274,6 @@ def _classify(dataset: str) -> str:
         return "financial"
     if dataset == "cn_indx_weight":
         return "by_date_indx_weight_agg"
-    if dataset in BY_DATE_INDEX_WEIGHT_DATASETS:
-        return "by_date_indx_weight"
     if dataset in GENERIC_BY_SYMBOLS:
         return "generic_by_symbols"
     if dataset in GENERIC_MARKET_WIDE:
@@ -451,25 +440,6 @@ def _update_generic_per_symbol(dataset: str, force: bool, meta: dict) -> dict:
     )
 
 
-def _update_indx_weight_single(dataset: str, start: str, end: str, force: bool) -> dict:
-    """单个指数权重 (cn_indx_weight_ex_*)。"""
-    rq = _init_rq()
-    index_code = BY_DATE_INDEX_WEIGHT_DATASETS[dataset]
-    print(f"\n────── [by_date.index_weight] {dataset} ──────")
-    print(f"  index: {index_code}, window: {start} ~ {end}")
-    _reset_progress(dataset)
-    return fetch_by_date(
-        api_func=rq.index_weights,
-        dataset=dataset,
-        start_date=start,
-        end_date=end,
-        date_col="date",
-        dedup_keys=["secu_code", "date"],
-        force=force,
-        order_book_id=index_code,
-    )
-
-
 def _update_indx_weight_agg(dataset: str, start: str, end: str, force: bool) -> dict:
     """cn_indx_weight 聚合 — 从历史数据读 index_id 列表 (申万 + 国证等混合)。
 
@@ -575,7 +545,7 @@ def plan(window: int = 20, tiers: set[str] | None = None,
     end = today.strftime("%Y-%m-%d")
 
     EXEC_TIERS = {"price", "factor", "financial",
-                  "by_date_indx_weight", "by_date_indx_weight_agg",
+                  "by_date_indx_weight_agg",
                   "generic_by_symbols", "generic_market_wide",
                   "generic_per_symbol"}
     by_tier = {t: [] for t in EXEC_TIERS}
@@ -622,7 +592,7 @@ def run_update(window: int = 20, tiers: set[str] | None = None,
 
     # 按 tier 顺序执行
     tier_order = ["price", "factor", "financial",
-                  "by_date_indx_weight", "by_date_indx_weight_agg",
+                  "by_date_indx_weight_agg",
                   "generic_by_symbols", "generic_market_wide",
                   "generic_per_symbol"]
     for tier in tier_order:
@@ -649,8 +619,6 @@ def run_update(window: int = 20, tiers: set[str] | None = None,
                         summary["SKIPPED"].append(ds)
                         continue
                     stats = _update_financial(ds, start, end, force, batch_size, meta)
-                elif tier == "by_date_indx_weight":
-                    stats = _update_indx_weight_single(ds, start, end, force)
                 elif tier == "by_date_indx_weight_agg":
                     stats = _update_indx_weight_agg(ds, start, end, force)
                 elif tier == "generic_by_symbols":
@@ -714,7 +682,7 @@ def _print_summary(summary: dict, by_tier: dict):
     print(f"  ⏸️  跳过 (no schema): {len(summary['SKIPPED'])}")
     print(f"  🔴 配额停: {summary['QUOTA_STOP']}")
     print(f"\n  本次涉及:")
-    for tier in ["price", "factor", "financial", "by_date_indx_weight",
+    for tier in ["price", "factor", "financial",
                  "by_date_indx_weight_agg", "generic_by_symbols",
                  "generic_market_wide", "generic_per_symbol"]:
         items = by_tier.get(tier, [])
@@ -745,7 +713,7 @@ def print_plan(window: int = 20, tiers: set[str] | None = None,
     by_tier = p["by_tier"]
 
     for tier in ["price", "factor", "financial",
-                 "by_date_indx_weight", "by_date_indx_weight_agg",
+                 "by_date_indx_weight_agg",
                  "generic_by_symbols", "generic_market_wide",
                  "generic_per_symbol"]:
         items = by_tier.get(tier, [])
@@ -784,7 +752,7 @@ def main():
                     help="lookback 窗口 (自然日, 默认 20)")
     ap.add_argument("--tier", type=str, default=None,
                     help="只跑指定 tier (逗号分隔: price,factor,financial,"
-                         "by_date_indx_weight,by_date_indx_weight_agg,"
+                         "by_date_indx_weight_agg,"
                          "generic_by_symbols,generic_market_wide,generic_per_symbol)")
     ap.add_argument("--datasets", type=str, default=None,
                     help="只跑指定 dataset (逗号分隔)")

@@ -37,8 +37,8 @@ def main() -> int:
         "--meeting-question-template",
         default=(
             "请基于{asof_date}之前可见的中证800({universe_n}只)、全标准因子池({factor_count}个)、"
-            "CNE5风格暴露、估值/FED/换手/行业状态，为{rebalance_date}月末调仓给出指数增强因子配置建议，"
-            "目标年化相对收益10%、最大回撤10%。"
+            "CNE5风格暴露、估值/FED/换手/行业状态，为{rebalance_date}月末调仓给出纯股票量化多头因子配置建议，"
+            "中证800仅作为样本池和评价基准, 目标相对中证800年化收益10%、最大回撤10%。"
         ),
     )
     parser.add_argument("--force", action="store_true")

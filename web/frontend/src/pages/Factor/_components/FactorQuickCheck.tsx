@@ -69,6 +69,7 @@ interface BacktestReport {
 
 const DEFAULT_POOLS = ['all_market', 'csi2000', 'csi1000', 'csi800', 'csi500', 'hs300', 'sse50', 'a500'];
 const DEFAULT_REBALANCE_PERIODS = [5, 10, 20, 60];
+const DEFAULT_GROUPS = [20, 10, 5];
 const DEFAULT_LONG_METHODS = ['group_top', 'top50', 'top100'];
 const DEFAULT_MODES = ['raw', 'neutralized'];
 const POOL_LABELS: Record<string, string> = {
@@ -127,17 +128,71 @@ return {
 `;
 
 const VIZ_GROUP_NAV = `
+const parseGroupIndex = (name, fallback) => {
+  const text = String(name || '');
+  const match = text.match(/(?:^|[^0-9])g(?:roup)?\\s*0*(\\d+)/i) || text.match(/0*(\\d+)$/);
+  return match ? Number(match[1]) : fallback + 1;
+};
+const lerp = (a, b, t) => Math.round(a + (b - a) * t);
+const groupColor = (index, total) => {
+  const t = total <= 1 ? 0 : (index - 1) / (total - 1);
+  const start = [37, 99, 235];
+  const end = [220, 38, 38];
+  return 'rgb(' + lerp(start[0], end[0], t) + ',' + lerp(start[1], end[1], t) + ',' + lerp(start[2], end[2], t) + ')';
+};
+const seriesRaw = result.series || [];
+const groupTotal = Math.max(
+  seriesRaw.length,
+  ...seriesRaw.map((s, i) => parseGroupIndex(s.name, i)).filter(Number.isFinite)
+);
+const yValues = seriesRaw.flatMap((s) => (s.data || []).map((point) => {
+  if (Array.isArray(point)) return Number(point[1]);
+  if (point && typeof point === 'object') return Number(point.y);
+  return Number(point);
+})).filter(Number.isFinite);
+const yMin = yValues.length ? Math.min(...yValues) : undefined;
 return {
   chart: { type: 'line' },
-  yAxis: { title: { text: '分组净值' } },
+  yAxis: { title: { text: '分组净值' }, min: yMin, startOnTick: false },
   tooltip: { valueDecimals: 4 },
   legend: { enabled: true },
-  series: result.series || []
+  series: seriesRaw.map((s, i) => {
+    const groupIndex = parseGroupIndex(s.name, i);
+    const middleGroup = groupIndex > 1 && groupIndex < groupTotal;
+    return {
+      ...s,
+      color: groupColor(groupIndex, groupTotal),
+      dashStyle: middleGroup ? 'ShortDash' : 'Solid',
+      lineWidth: middleGroup ? 1.4 : 2.2,
+      opacity: middleGroup ? 0.5 : 1,
+      states: { hover: { lineWidthPlus: 1.4 } }
+    };
+  })
 };
 `;
 
 const VIZ_GROUP_BAR = `
-const data = (result.data || []).map((d) => [d.name, d.value]);
+const parseGroupIndex = (name, fallback) => {
+  const text = String(name || '');
+  const match = text.match(/(?:^|[^0-9])g(?:roup)?\\s*0*(\\d+)/i) || text.match(/0*(\\d+)$/);
+  return match ? Number(match[1]) : fallback + 1;
+};
+const lerp = (a, b, t) => Math.round(a + (b - a) * t);
+const groupColor = (index, total) => {
+  const t = total <= 1 ? 0 : (index - 1) / (total - 1);
+  const start = [37, 99, 235];
+  const end = [220, 38, 38];
+  return 'rgb(' + lerp(start[0], end[0], t) + ',' + lerp(start[1], end[1], t) + ',' + lerp(start[2], end[2], t) + ')';
+};
+const rows = result.data || [];
+const groupTotal = Math.max(
+  rows.length,
+  ...rows.map((d, i) => parseGroupIndex(d.name, i)).filter(Number.isFinite)
+);
+const data = rows.map((d, i) => {
+  const groupIndex = parseGroupIndex(d.name, i);
+  return { name: d.name, y: d.value, color: groupColor(groupIndex, groupTotal) };
+});
 return {
   chart: { type: 'column' },
   xAxis: { type: 'category', labels: { rotation: -45 } },
@@ -242,7 +297,7 @@ const FactorQuickCheck: React.FC<Props> = ({ factor, focus = 'backtest' }) => {
   const selectedLong = searchParams.get('long') || 'group_top';
   const selectedHorizon = 'all';
   const selectedGroups = Number(searchParams.get('groups') || 20);
-  const selectedStart = searchParams.get('start') || dayjs().subtract(1, 'year').format('YYYY-MM-DD');
+  const selectedStart = searchParams.get('start') || dayjs().subtract(5, 'year').format('YYYY-MM-DD');
   const selectedEnd = searchParams.get('end') || dayjs().format('YYYY-MM-DD');
 
   const patchParams = (patch: Record<string, string | number | null>) => {
@@ -276,48 +331,26 @@ const FactorQuickCheck: React.FC<Props> = ({ factor, focus = 'backtest' }) => {
     enabled: !!factor.name,
   });
 
-  if (isLoading) {
-    return <div style={{ display: 'flex', justifyContent: 'center', paddingTop: 80 }}><Spin /></div>;
-  }
-
-  if (error) {
-    const msg = error instanceof Error ? error.message : String(error);
-    return <Alert type="warning" showIcon message="暂无标准回测报告" description={msg} style={{ margin: 16 }} />;
-  }
-
-  const report = data;
-  if (!report) return <Empty description="暂无报告" style={{ marginTop: 80 }} />;
-
   const rangeValue: [Dayjs, Dayjs] = [dayjs(selectedStart), dayjs(selectedEnd)];
 
-  const longSeries = report.charts.long_excess_drawdown.series;
-  const groupSeries = report.charts.group_nav.series;
-  const groupBar = report.charts.group_bar.data;
-  const icSeries = report.charts.ic.series;
-  const coverageSeries = report.charts.coverage.series;
-  const coverageTitle = report.coverage_meta?.diagnostic
-    ? `因子覆盖度（${report.coverage_meta.target_universe || '目标 universe'} / 全市场）`
-    : '因子覆盖度';
-  const poolOptions = (report.available_pools.length ? report.available_pools : DEFAULT_POOLS).map((value) => ({ value, label: poolLabel(value) }));
-  const modeOptions = (report.available_preprocess_modes.length ? report.available_preprocess_modes : DEFAULT_MODES).map((value) => ({ value, label: modeLabel(value) }));
-  const periodOptions = (report.available_rebalance_periods.length ? report.available_rebalance_periods : DEFAULT_REBALANCE_PERIODS).map((value) => ({ value, label: `${value}D` }));
-  const longOptions = (report.available_long_methods.length ? report.available_long_methods : DEFAULT_LONG_METHODS).map((value) => ({ value, label: longLabel(value) }));
-  const labelColumns: TableColumnsType<Record<string, number | string | null>> = [
-    { title: '日期', dataIndex: 'date', width: 110, fixed: 'left' },
-    { title: '窗口', dataIndex: 'horizon', width: 88, render: (value) => horizonLabel(String(value)) },
-    { title: '累计收益', dataIndex: 'cumulative_return', width: 100, align: 'right', render: (v) => formatPct(v) },
-    { title: '相对收益', dataIndex: 'relative_return', width: 100, align: 'right', render: (v) => formatPct(v) },
-    { title: '年化收益', dataIndex: 'annualized_return', width: 100, align: 'right', render: (v) => formatPct(v) },
-    { title: '相对年化', dataIndex: 'relative_annualized_return', width: 100, align: 'right', render: (v) => formatPct(v) },
-    { title: '最大回撤', dataIndex: 'max_drawdown', width: 100, align: 'right', render: (v) => formatPct(v) },
-    { title: '波动率', dataIndex: 'volatility', width: 92, align: 'right', render: (v) => formatPct(v) },
-    { title: 'Sharpe', dataIndex: 'sharpe', width: 86, align: 'right', render: (v) => formatNum(v) },
-    { title: 'Calmar', dataIndex: 'calmar', width: 86, align: 'right', render: (v) => formatNum(v) },
-  ];
-  const labelsOnly = focus === 'labels';
+  const optionSets = (report?: BacktestReport) => {
+    const pools = report?.available_pools?.length ? report.available_pools : DEFAULT_POOLS;
+    const modes = report?.available_preprocess_modes?.length ? report.available_preprocess_modes : DEFAULT_MODES;
+    const periods = report?.available_rebalance_periods?.length ? report.available_rebalance_periods : DEFAULT_REBALANCE_PERIODS;
+    const groups = Array.from(new Set([...DEFAULT_GROUPS, ...(report?.available_groups || [])])).sort((a, b) => b - a);
+    const longs = report?.available_long_methods?.length ? report.available_long_methods : DEFAULT_LONG_METHODS;
+    return {
+      poolOptions: pools.map((value) => ({ value, label: poolLabel(value) })),
+      modeOptions: modes.map((value) => ({ value, label: modeLabel(value) })),
+      periodOptions: periods.map((value) => ({ value, label: `${value}D` })),
+      groupOptions: groups.map((value) => ({ value, label: `${value}组` })),
+      longOptions: longs.map((value) => ({ value, label: longLabel(value) })),
+    };
+  };
 
-  return (
-    <div style={{ height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: 'var(--bg)' }}>
+  const renderToolbar = (report?: BacktestReport) => {
+    const { poolOptions, modeOptions, periodOptions, groupOptions, longOptions } = optionSets(report);
+    return (
       <div style={{
         padding: '10px 16px',
         borderBottom: '1px solid var(--line)',
@@ -329,9 +362,11 @@ const FactorQuickCheck: React.FC<Props> = ({ factor, focus = 'backtest' }) => {
         flexShrink: 0,
       }}>
         <div style={{ display: 'flex', flexDirection: 'column', marginRight: 'auto', minWidth: 240 }}>
-          <Text strong>{report.factor_name || report.factor_code}</Text>
+          <Text strong>{report?.factor_name || report?.factor_code || factor.name}</Text>
           <Text type="secondary" style={{ fontSize: 11 }}>
-            {poolLabel(report.pool)} · {modeLabel(report.preprocess_mode)} · {longLabel(report.long_method)} · {report.result_path}
+            {report
+              ? `${poolLabel(report.pool)} · ${modeLabel(report.preprocess_mode)} · ${longLabel(report.long_method)} · ${report.result_path}`
+              : `${poolLabel(selectedPool)} · ${modeLabel(selectedMode)} · ${longLabel(selectedLong)} · ${selectedPeriod}D · ${selectedGroups}组`}
           </Text>
         </div>
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
@@ -353,7 +388,7 @@ const FactorQuickCheck: React.FC<Props> = ({ factor, focus = 'backtest' }) => {
           <FilterField label="Universe" width={128}>
             <Select
               size="small"
-              value={report.pool}
+              value={report?.pool || selectedPool}
               options={poolOptions}
               onChange={(pool) => patchParams({ pool })}
             />
@@ -361,7 +396,7 @@ const FactorQuickCheck: React.FC<Props> = ({ factor, focus = 'backtest' }) => {
           <FilterField label="处理口径" width={104}>
             <Select
               size="small"
-              value={report.preprocess_mode}
+              value={report?.preprocess_mode || selectedMode}
               options={modeOptions}
               onChange={(mode) => patchParams({ mode })}
             />
@@ -369,32 +404,85 @@ const FactorQuickCheck: React.FC<Props> = ({ factor, focus = 'backtest' }) => {
           <FilterField label="窗口期" width={88}>
             <Select
               size="small"
-              value={report.rebalance_period}
+              value={report?.rebalance_period || selectedPeriod}
               options={periodOptions}
               onChange={(period) => patchParams({ period })}
+            />
+          </FilterField>
+          <FilterField label="分组" width={82}>
+            <Select
+              size="small"
+              value={report?.groups || selectedGroups}
+              options={groupOptions}
+              onChange={(groups) => patchParams({ groups })}
             />
           </FilterField>
           <FilterField label="多头类型" width={120}>
             <Select
               size="small"
-              value={report.long_method}
+              value={report?.long_method || selectedLong}
               options={longOptions}
               onChange={(long) => patchParams({ long })}
             />
           </FilterField>
         </div>
         <Text type="secondary" style={{ marginLeft: 0, fontSize: 11 }}>
-          当前区间 {report.date_range.start || '-'} 至 {report.date_range.end || '-'}
+          当前区间 {report?.date_range.start || selectedStart || '-'} 至 {report?.date_range.end || selectedEnd || '-'}
           {isFetching ? ' · 更新中' : ''}
         </Text>
       </div>
+    );
+  };
 
-      <div style={{ flex: 1, overflow: 'auto', padding: 16, minHeight: 0 }}>
+  if (isLoading) {
+    return <div style={{ display: 'flex', justifyContent: 'center', paddingTop: 80 }}><Spin /></div>;
+  }
+
+  if (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    return (
+      <div style={{ height: '100%', overflow: 'auto', background: 'var(--bg)' }}>
+        {renderToolbar()}
+        <Alert type="warning" showIcon title="暂无标准回测报告" description={msg} style={{ margin: 16 }} />
+      </div>
+    );
+  }
+
+  const report = data;
+  if (!report) return <Empty description="暂无报告" style={{ marginTop: 80 }} />;
+
+  const longSeries = report.charts.long_excess_drawdown.series;
+  const groupSeries = report.charts.group_nav.series;
+  const groupBar = report.charts.group_bar.data;
+  const icSeries = report.charts.ic.series;
+  const coverageSeries = report.charts.coverage.series;
+  const coverageTitle = report.coverage_meta?.diagnostic
+    ? `因子覆盖度（${report.coverage_meta.target_universe || '目标 universe'} / 全市场）`
+    : '因子覆盖度';
+  const labelColumns: TableColumnsType<Record<string, number | string | null>> = [
+    { title: '日期', dataIndex: 'date', width: 110, fixed: 'left' },
+    { title: '窗口', dataIndex: 'horizon', width: 88, render: (value) => horizonLabel(String(value)) },
+    { title: '累计收益', dataIndex: 'cumulative_return', width: 100, align: 'right', render: (v) => formatPct(v) },
+    { title: '相对收益', dataIndex: 'relative_return', width: 100, align: 'right', render: (v) => formatPct(v) },
+    { title: '年化收益', dataIndex: 'annualized_return', width: 100, align: 'right', render: (v) => formatPct(v) },
+    { title: '相对年化', dataIndex: 'relative_annualized_return', width: 100, align: 'right', render: (v) => formatPct(v) },
+    { title: '最大回撤', dataIndex: 'max_drawdown', width: 100, align: 'right', render: (v) => formatPct(v) },
+    { title: '波动率', dataIndex: 'volatility', width: 92, align: 'right', render: (v) => formatPct(v) },
+    { title: 'Sharpe', dataIndex: 'sharpe', width: 86, align: 'right', render: (v) => formatNum(v) },
+    { title: 'Calmar', dataIndex: 'calmar', width: 86, align: 'right', render: (v) => formatNum(v) },
+  ];
+  const labelsOnly = focus === 'labels';
+
+  return (
+    <div style={{ height: '100%', overflow: 'auto', background: 'var(--bg)' }}>
+      {renderToolbar(report)}
+
+      <div style={{ padding: 16 }}>
         {report.warnings.length > 0 && (
           <Alert
             type="warning"
             showIcon
-            message={report.warnings.join('；')}
+            title={report.warnings.join('；')}
             style={{ marginBottom: 16 }}
           />
         )}
@@ -430,14 +518,14 @@ const FactorQuickCheck: React.FC<Props> = ({ factor, focus = 'backtest' }) => {
             }}>
               <ChartBox
                 title={`${report.groups}组收益时序`}
-                height={340}
+                height={370}
                 vizCode={VIZ_GROUP_NAV}
                 result={chartResult({ series: groupSeries })}
                 empty={groupSeries.length === 0}
               />
               <ChartBox
                 title={`${report.groups}组区间累计收益`}
-                height={340}
+                height={370}
                 vizCode={VIZ_GROUP_BAR}
                 result={chartResult({ data: groupBar })}
                 empty={groupBar.length === 0}
@@ -504,7 +592,7 @@ const MetricStat: React.FC<{ title: string; value: unknown; percent?: boolean }>
     <Statistic
       title={title}
       value={percent ? formatPct(value) : formatNum(value)}
-      valueStyle={{ fontSize: 18 }}
+      styles={{ content: { fontSize: 18 } }}
     />
   </div>
 );

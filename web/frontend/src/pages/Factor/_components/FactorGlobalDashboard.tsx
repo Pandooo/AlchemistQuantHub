@@ -1,9 +1,10 @@
 import React from 'react';
-import { DatePicker, Empty, Select, Spin, Statistic, Table, Tag, Tooltip, Typography } from 'antd';
+import { Alert, DatePicker, Empty, Select, Spin, Statistic, Table, Tag, Tooltip, Typography } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import type { Dayjs } from 'dayjs';
+import ReactECharts from 'echarts-for-react';
 import { apiFetch } from '../../../api/client';
 import FactorStyleTrajectoryChart from './FactorStyleTrajectoryChart';
 
@@ -14,6 +15,7 @@ type DashboardParams = {
   pool: string;
   preprocessMode: string;
   rebalancePeriod: number;
+  groups: number;
   longMethod: string;
   startDate: string;
   endDate: string;
@@ -64,6 +66,11 @@ type ClusterRow = {
 };
 
 type DashboardResp = {
+  available_rebalance_periods?: number[];
+  available_groups?: number[];
+  available_pools?: string[];
+  available_preprocess_modes?: string[];
+  warnings?: string[];
   summary: {
     factor_total: number;
     cache_ready: number;
@@ -110,6 +117,7 @@ const POOL_OPTIONS = [
   { value: 'a500', label: 'A500' },
 ];
 const PERIOD_OPTIONS = [5, 10, 20, 60];
+const GROUP_OPTIONS = [20, 10, 5];
 const LONG_OPTIONS = ['group_top', 'top50', 'top100'];
 const MODE_OPTIONS = [
   { value: 'raw', label: '原始' },
@@ -121,6 +129,24 @@ const STATUS_OPTIONS = [
   { value: 'stale', label: '数据滞后' },
   { value: 'missing', label: '产物缺失' },
 ];
+const METRIC_TABLE_HEIGHT = 260;
+const DEFAULT_METRIC_COLUMN_WIDTHS: Record<string, number> = {
+  factor: 260,
+  style: 82,
+  scope: 124,
+  data_watermark: 112,
+  factor_updated_at: 136,
+  cumulative_return: 96,
+  relative_return: 96,
+  annualized_return: 96,
+  relative_annualized_return: 96,
+  max_drawdown: 86,
+  volatility: 86,
+  sharpe: 86,
+  calmar: 86,
+  ic: 82,
+  coverage: 86,
+};
 const HORIZON_LABELS: Record<string, string> = {
   '1w': '1周',
   '1m': '1月',
@@ -172,6 +198,24 @@ function horizonLabel(value?: string): string {
   return HORIZON_LABELS[String(value || '')] || String(value || '-');
 }
 
+function cssVar(name: string, fallback: string): string {
+  if (typeof window === 'undefined') return fallback;
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#039;');
+}
+
+function truncateLabel(value: string, size = 18): string {
+  return value.length > size ? `${value.slice(0, size - 1)}...` : value;
+}
+
 function mean(values: Array<number | null | undefined>): number | null {
   const nums = values.map(finite).filter((value): value is number => value !== null);
   return nums.length ? nums.reduce((acc, value) => acc + value, 0) / nums.length : null;
@@ -215,11 +259,171 @@ const Panel: React.FC<{ title: string; children: React.ReactNode; extra?: React.
   </section>
 );
 
+type ResizeHeaderCellProps = React.ThHTMLAttributes<HTMLTableCellElement> & {
+  width?: number;
+  onResize?: (width: number) => void;
+};
+
+const ResizeHeaderCell: React.FC<ResizeHeaderCellProps> = ({ width, onResize, children, style, ...rest }) => {
+  const startResize = React.useCallback((event: React.MouseEvent<HTMLSpanElement>) => {
+    if (!width || !onResize) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const startX = event.clientX;
+    const startWidth = width;
+    const handleMove = (moveEvent: MouseEvent) => {
+      onResize(Math.max(64, startWidth + moveEvent.clientX - startX));
+    };
+    const handleUp = () => {
+      window.removeEventListener('mousemove', handleMove);
+      window.removeEventListener('mouseup', handleUp);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+    };
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+    window.addEventListener('mousemove', handleMove);
+    window.addEventListener('mouseup', handleUp);
+  }, [onResize, width]);
+
+  return (
+    <th {...rest} style={{ ...style, position: 'relative' }}>
+      {children}
+      {onResize ? (
+        <span
+          onMouseDown={startResize}
+          style={{
+            position: 'absolute',
+            top: 0,
+            right: -3,
+            width: 8,
+            height: '100%',
+            cursor: 'col-resize',
+            zIndex: 2,
+          }}
+        />
+      ) : null}
+    </th>
+  );
+};
+
+type HeatmapDatum = [number, number, number];
+
+const PairwiseHeatmap: React.FC<{
+  rows: PairwiseRow[];
+  meta: DashboardResp['pairwise_meta'];
+  onOpenFactor: (factorCode: string, tab?: string) => void;
+}> = ({ rows, meta, onOpenFactor }) => {
+  const heatmap = React.useMemo(() => {
+    const labels: string[] = [];
+    for (const row of rows) {
+      for (const factor of [row.factor_a, row.factor_b]) {
+        if (factor && !labels.includes(factor)) labels.push(factor);
+      }
+    }
+    if (!labels.length) return null;
+
+    const index = new Map(labels.map((factor, i) => [factor, i]));
+    const data: HeatmapDatum[] = labels.map((_, i) => [i, i, 1]);
+    for (const row of rows) {
+      const value = finite(row.corr_last ?? row.corr_mean);
+      const ia = index.get(row.factor_a);
+      const ib = index.get(row.factor_b);
+      if (value === null || ia === undefined || ib === undefined) continue;
+      data.push([ia, ib, value], [ib, ia, value]);
+    }
+
+    const muted = cssVar('--muted', '#8c8c8c');
+    const axisLine = cssVar('--chart-axis-line', '#d9d9d9');
+    const splitLine = cssVar('--chart-split-line', '#f0f0f0');
+    const labelLeft = Math.min(180, Math.max(92, Math.max(...labels.map((label) => label.length)) * 6 + 28));
+    const option = {
+      backgroundColor: 'transparent',
+      grid: { left: labelLeft, right: 28, top: 18, bottom: 96 },
+      tooltip: {
+        confine: true,
+        formatter: (param: { data?: HeatmapDatum | { value?: HeatmapDatum } }) => {
+          const raw = Array.isArray(param.data) ? param.data : param.data?.value;
+          if (!raw) return '';
+          const [x, y, value] = raw;
+          return [
+            `<strong>${escapeHtml(labels[y] || '-')}</strong> / <strong>${escapeHtml(labels[x] || '-')}</strong>`,
+            `相关性: ${num(value)}`,
+            meta.latest_date ? `日期: ${escapeHtml(meta.latest_date)}` : '',
+          ].filter(Boolean).join('<br/>');
+        },
+      },
+      xAxis: {
+        type: 'category',
+        data: labels,
+        axisLine: { lineStyle: { color: axisLine } },
+        axisLabel: { color: muted, rotate: 45, interval: 0, fontSize: 10, formatter: (value: string) => truncateLabel(value, 16) },
+        splitArea: { show: true, areaStyle: { color: ['rgba(0,0,0,0.012)', 'transparent'] } },
+      },
+      yAxis: {
+        type: 'category',
+        data: labels,
+        inverse: true,
+        axisLine: { lineStyle: { color: axisLine } },
+        axisLabel: { color: muted, fontSize: 10, formatter: (value: string) => truncateLabel(value, 20) },
+        splitLine: { show: true, lineStyle: { color: splitLine } },
+      },
+      visualMap: {
+        min: -1,
+        max: 1,
+        calculable: true,
+        orient: 'horizontal',
+        left: 'center',
+        bottom: 12,
+        itemHeight: 160,
+        textStyle: { color: muted, fontSize: 11 },
+        inRange: { color: ['#2563eb', '#f8fafc', '#dc2626'] },
+      },
+      series: [{
+        type: 'heatmap',
+        data,
+        label: { show: false },
+        emphasis: { itemStyle: { borderColor: '#111827', borderWidth: 1.2 } },
+      }],
+    };
+    return { labels, option, height: Math.max(320, Math.min(560, labels.length * 18 + 160)) };
+  }, [meta.latest_date, rows]);
+
+  const events = React.useMemo(() => ({
+    click: (event: { data?: HeatmapDatum | { value?: HeatmapDatum } }) => {
+      const raw = Array.isArray(event.data) ? event.data : event.data?.value;
+      if (!raw || !heatmap) return;
+      const [x, y] = raw;
+      const factor = heatmap.labels[x] || heatmap.labels[y];
+      if (factor) onOpenFactor(factor, 'backtest');
+    },
+  }), [heatmap, onOpenFactor]);
+
+  if (!heatmap) {
+    return (
+      <div style={{ height: 260, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <Empty description={meta.status === 'missing' ? '暂无相关性产物' : '暂无可展示相关性'} />
+      </div>
+    );
+  }
+
+  return (
+    <ReactECharts
+      option={heatmap.option}
+      style={{ height: heatmap.height, width: '100%' }}
+      notMerge
+      lazyUpdate
+      onEvents={events}
+    />
+  );
+};
+
 const FactorGlobalDashboard: React.FC<Props> = ({ params, statusByCode = {}, onParamsChange, onOpenFactor }) => {
   const query = new URLSearchParams({
     pool: params.pool,
     preprocess_mode: params.preprocessMode,
     rebalance_period: String(params.rebalancePeriod),
+    groups: String(params.groups),
     long_method: params.longMethod,
     horizon: '1y',
     start: params.startDate,
@@ -232,25 +436,62 @@ const FactorGlobalDashboard: React.FC<Props> = ({ params, statusByCode = {}, onP
     queryFn: () => apiFetch<DashboardResp>(`/factor/dashboard?${query}`),
   });
 
+  const [metricColumnWidths, setMetricColumnWidths] = React.useState<Record<string, number>>(DEFAULT_METRIC_COLUMN_WIDTHS);
+  const setMetricColumnWidth = React.useCallback((key: string, width: number) => {
+    setMetricColumnWidths((prev) => ({ ...prev, [key]: Math.round(Math.max(64, width)) }));
+  }, []);
+
+  React.useEffect(() => {
+    if (!data) return;
+    const availableGroups = data.available_groups || [];
+    if (
+      params.groups !== 20
+      && data.summary.analysis_ready === 0
+      && availableGroups.includes(20)
+      && !availableGroups.includes(params.groups)
+    ) {
+      onParamsChange({ groups: 20 });
+    }
+  }, [data, onParamsChange, params.groups]);
+
   const metricColumns: TableColumnsType<MetricRow> = [
     {
+      key: 'factor',
       title: '因子',
       dataIndex: 'factor_code',
       fixed: 'left',
-      width: 180,
-      render: (_, row) => (
-        <button
-          type="button"
-          onClick={() => onOpenFactor(row.factor_code, 'backtest')}
-          style={{ border: 0, padding: 0, background: 'transparent', color: 'var(--accent)', cursor: 'pointer', textAlign: 'left' }}
-        >
-          <div style={{ fontWeight: 600 }}>{row.factor_name || row.factor_code}</div>
-          <Text type="secondary" style={{ fontSize: 11 }}>{row.factor_code}</Text>
-        </button>
-      ),
+      width: 260,
+      ellipsis: true,
+      render: (_, row) => {
+        const label = row.factor_name || row.factor_code;
+        return (
+          <Tooltip title={`${label} · ${row.factor_code}`}>
+            <button
+              type="button"
+              onClick={() => onOpenFactor(row.factor_code, 'backtest')}
+              style={{
+                border: 0,
+                padding: 0,
+                background: 'transparent',
+                color: 'var(--accent)',
+                cursor: 'pointer',
+                textAlign: 'left',
+                width: '100%',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+                fontWeight: 600,
+              }}
+            >
+              {label}
+            </button>
+          </Tooltip>
+        );
+      },
     },
-    { title: '风格', dataIndex: 'style', width: 96, render: (v) => <Tag>{v}</Tag> },
+    { key: 'style', title: '风格', dataIndex: 'style', width: 82, render: (v) => <Tag>{v}</Tag> },
     {
+      key: 'scope',
       title: '口径',
       width: 132,
       render: (_, row) => (
@@ -262,6 +503,7 @@ const FactorGlobalDashboard: React.FC<Props> = ({ params, statusByCode = {}, onP
       ),
     },
     {
+      key: 'data_watermark',
       title: '数据水位',
       width: 112,
       sorter: (a, b) => shortDate(statusByCode[a.factor_code]?.data_watermark_date || statusByCode[a.factor_code]?.cache_last_date)
@@ -278,6 +520,7 @@ const FactorGlobalDashboard: React.FC<Props> = ({ params, statusByCode = {}, onP
       },
     },
     {
+      key: 'factor_updated_at',
       title: '因子更新',
       width: 136,
       sorter: (a, b) => shortDateTime(statusByCode[a.factor_code]?.factor_updated_at || statusByCode[a.factor_code]?.cache_updated_at || statusByCode[a.factor_code]?.standard_updated_at)
@@ -293,65 +536,31 @@ const FactorGlobalDashboard: React.FC<Props> = ({ params, statusByCode = {}, onP
         );
       },
     },
-    { title: '区间累计', dataIndex: 'cumulative_return', width: 96, align: 'right', render: pct, sorter: (a, b) => (a.cumulative_return ?? -99) - (b.cumulative_return ?? -99) },
-    { title: '区间相对', dataIndex: 'relative_return', width: 96, align: 'right', render: pct, sorter: (a, b) => (a.relative_return ?? -99) - (b.relative_return ?? -99) },
-    { title: '区间年化', dataIndex: 'annualized_return', width: 96, align: 'right', render: pct, sorter: (a, b) => (a.annualized_return ?? -99) - (b.annualized_return ?? -99) },
-    { title: '相对年化', dataIndex: 'relative_annualized_return', width: 96, align: 'right', render: pct, sorter: (a, b) => (a.relative_annualized_return ?? -99) - (b.relative_annualized_return ?? -99) },
-    { title: '回撤', dataIndex: 'max_drawdown', width: 86, align: 'right', render: pct, sorter: (a, b) => (a.max_drawdown ?? -99) - (b.max_drawdown ?? -99) },
-    { title: '波动', dataIndex: 'volatility', width: 86, align: 'right', render: pct },
-    { title: 'Sharpe', dataIndex: 'sharpe', width: 86, align: 'right', render: num, sorter: (a, b) => (a.sharpe ?? -99) - (b.sharpe ?? -99), defaultSortOrder: 'descend' },
-    { title: 'Calmar', dataIndex: 'calmar', width: 86, align: 'right', render: num },
-    { title: 'IC', dataIndex: 'ic', width: 82, align: 'right', render: num },
-    { title: '覆盖', dataIndex: 'coverage', width: 86, align: 'right', render: pct },
+    { key: 'cumulative_return', title: '区间累计', dataIndex: 'cumulative_return', width: 96, align: 'right', render: pct, sorter: (a, b) => (a.cumulative_return ?? -99) - (b.cumulative_return ?? -99) },
+    { key: 'relative_return', title: '区间相对', dataIndex: 'relative_return', width: 96, align: 'right', render: pct, sorter: (a, b) => (a.relative_return ?? -99) - (b.relative_return ?? -99) },
+    { key: 'annualized_return', title: '区间年化', dataIndex: 'annualized_return', width: 96, align: 'right', render: pct, sorter: (a, b) => (a.annualized_return ?? -99) - (b.annualized_return ?? -99) },
+    { key: 'relative_annualized_return', title: '相对年化', dataIndex: 'relative_annualized_return', width: 96, align: 'right', render: pct, sorter: (a, b) => (a.relative_annualized_return ?? -99) - (b.relative_annualized_return ?? -99) },
+    { key: 'max_drawdown', title: '回撤', dataIndex: 'max_drawdown', width: 86, align: 'right', render: pct, sorter: (a, b) => (a.max_drawdown ?? -99) - (b.max_drawdown ?? -99) },
+    { key: 'volatility', title: '波动', dataIndex: 'volatility', width: 86, align: 'right', render: pct },
+    { key: 'sharpe', title: 'Sharpe', dataIndex: 'sharpe', width: 86, align: 'right', render: num, sorter: (a, b) => (a.sharpe ?? -99) - (b.sharpe ?? -99), defaultSortOrder: 'descend' },
+    { key: 'calmar', title: 'Calmar', dataIndex: 'calmar', width: 86, align: 'right', render: num },
+    { key: 'ic', title: 'IC', dataIndex: 'ic', width: 82, align: 'right', render: num },
+    { key: 'coverage', title: '覆盖', dataIndex: 'coverage', width: 86, align: 'right', render: pct },
   ];
 
-  const pairwiseColumns: TableColumnsType<PairwiseRow> = [
-    { title: '日期', dataIndex: 'date', width: 92 },
-    {
-      title: '因子 A',
-      dataIndex: 'factor_a',
-      render: (v) => <Text style={{ cursor: 'pointer', color: 'var(--accent)' }} onClick={() => onOpenFactor(String(v), 'backtest')}>{v}</Text>,
-    },
-    {
-      title: '因子 B',
-      dataIndex: 'factor_b',
-      render: (v) => <Text style={{ cursor: 'pointer', color: 'var(--accent)' }} onClick={() => onOpenFactor(String(v), 'backtest')}>{v}</Text>,
-    },
-    { title: '窗口', dataIndex: 'horizon', width: 76 },
-    { title: '均值', dataIndex: 'corr_mean', width: 82, align: 'right', render: num },
-    { title: '|均值|', dataIndex: 'corr_abs_mean', width: 82, align: 'right', render: num },
-    { title: '最新', dataIndex: 'corr_last', width: 82, align: 'right', render: num },
-  ];
-
-  const periodColumns: TableColumnsType<MetricRow> = [
-    {
-      title: '因子',
-      dataIndex: 'factor_code',
-      fixed: 'left',
-      width: 180,
-      render: (_, row) => (
-        <button
-          type="button"
-          onClick={() => onOpenFactor(row.factor_code, 'backtest')}
-          style={{ border: 0, padding: 0, background: 'transparent', color: 'var(--accent)', cursor: 'pointer', textAlign: 'left' }}
-        >
-          <div style={{ fontWeight: 600 }}>{row.factor_name || row.factor_code}</div>
-          <Text type="secondary" style={{ fontSize: 11 }}>{row.factor_code}</Text>
-        </button>
-      ),
-    },
-    { title: '风格', dataIndex: 'style', width: 92, render: (v) => <Tag>{v}</Tag> },
-    { title: '周期', dataIndex: 'metric_horizon', width: 82, render: (v) => horizonLabel(String(v)) },
-    { title: '截止日', dataIndex: 'metric_date', width: 98 },
-    { title: '累计', dataIndex: 'cumulative_return', width: 86, align: 'right', render: pct, sorter: (a, b) => (a.cumulative_return ?? -99) - (b.cumulative_return ?? -99) },
-    { title: '相对', dataIndex: 'relative_return', width: 86, align: 'right', render: pct, sorter: (a, b) => (a.relative_return ?? -99) - (b.relative_return ?? -99) },
-    { title: '年化', dataIndex: 'annualized_return', width: 86, align: 'right', render: pct, sorter: (a, b) => (a.annualized_return ?? -99) - (b.annualized_return ?? -99) },
-    { title: '回撤', dataIndex: 'max_drawdown', width: 86, align: 'right', render: pct, sorter: (a, b) => (a.max_drawdown ?? -99) - (b.max_drawdown ?? -99) },
-    { title: '波动', dataIndex: 'volatility', width: 86, align: 'right', render: pct },
-    { title: 'Sharpe', dataIndex: 'sharpe', width: 86, align: 'right', render: num, sorter: (a, b) => (a.sharpe ?? -99) - (b.sharpe ?? -99) },
-    { title: 'Calmar', dataIndex: 'calmar', width: 86, align: 'right', render: num },
-    { title: '覆盖', dataIndex: 'coverage', width: 86, align: 'right', render: pct },
-  ];
+  const resizableMetricColumns = metricColumns.map((column) => {
+    const key = String(column.key || '');
+    const width = metricColumnWidths[key] ?? Number(column.width) ?? 96;
+    return {
+      ...column,
+      width,
+      onHeaderCell: () => ({
+        width,
+        onResize: (nextWidth: number) => setMetricColumnWidth(key, nextWidth),
+      } as ResizeHeaderCellProps),
+    };
+  }) as TableColumnsType<MetricRow>;
+  const metricTableWidth = Object.values(metricColumnWidths).reduce((acc, width) => acc + width, 0);
 
   if (isLoading) {
     return <div style={{ flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'center' }}><Spin /></div>;
@@ -373,6 +582,9 @@ const FactorGlobalDashboard: React.FC<Props> = ({ params, statusByCode = {}, onP
   const rangeValue: [Dayjs, Dayjs] = [dayjs(params.startDate), dayjs(params.endDate)];
   const avgSharpe = mean(riskRows.map((row) => row.sharpe));
   const avgIc = mean(riskRows.map((row) => row.ic));
+  const groupOptions = Array.from(new Set([...GROUP_OPTIONS, ...(data.available_groups || [])]))
+    .sort((a, b) => b - a)
+    .map((value) => ({ value, label: `${value}组` }));
 
   return (
     <div style={{ height: '100%', minHeight: 0, overflow: 'auto', padding: 16, background: 'var(--bg)' }}>
@@ -428,11 +640,23 @@ const FactorGlobalDashboard: React.FC<Props> = ({ params, statusByCode = {}, onP
           <FilterField label="窗口期" width={88}>
             <Select size="small" value={params.rebalancePeriod} options={PERIOD_OPTIONS.map((value) => ({ value, label: `${value}D` }))} onChange={(rebalancePeriod) => onParamsChange({ rebalancePeriod })} />
           </FilterField>
+          <FilterField label="分组" width={82}>
+            <Select size="small" value={params.groups} options={groupOptions} onChange={(groups) => onParamsChange({ groups })} />
+          </FilterField>
           <FilterField label="多头类型" width={120}>
             <Select size="small" value={params.longMethod} options={LONG_OPTIONS.map((value) => ({ value, label: value }))} onChange={(longMethod) => onParamsChange({ longMethod })} />
           </FilterField>
         </div>
       </section>
+
+      {(data.warnings || []).length > 0 && (
+        <Alert
+          type="warning"
+          showIcon
+          title={(data.warnings || []).join('；')}
+          style={{ marginBottom: 16 }}
+        />
+      )}
 
       <FactorStyleTrajectoryChart
         params={params}
@@ -443,10 +667,13 @@ const FactorGlobalDashboard: React.FC<Props> = ({ params, statusByCode = {}, onP
         <Table
           rowKey="factor_code"
           size="small"
-          columns={metricColumns}
+          columns={resizableMetricColumns}
           dataSource={riskRows}
-          pagination={{ pageSize: 18, showSizeChanger: false }}
-          scroll={{ x: 1560 }}
+          pagination={false}
+          virtual
+          tableLayout="fixed"
+          components={{ header: { cell: ResizeHeaderCell } }}
+          scroll={{ x: metricTableWidth, y: METRIC_TABLE_HEIGHT }}
         />
       </Panel>
 
@@ -455,23 +682,22 @@ const FactorGlobalDashboard: React.FC<Props> = ({ params, statusByCode = {}, onP
           <Table
             rowKey={(row) => `${row.factor_code}-${row.metric_horizon}-${row.metric_date}`}
             size="small"
-            columns={periodColumns}
+            columns={resizableMetricColumns}
             dataSource={periodRows}
-            pagination={{ pageSize: 18, showSizeChanger: false }}
-            scroll={{ x: 1180 }}
+            pagination={false}
+            virtual
+            tableLayout="fixed"
+            components={{ header: { cell: ResizeHeaderCell } }}
+            scroll={{ x: metricTableWidth, y: METRIC_TABLE_HEIGHT }}
           />
         </Panel>
       </div>
 
       <div style={{ marginTop: 16 }}>
         <Panel title="两两截面相关性" extra={<Text type="secondary" style={{ fontSize: 11 }}>{data.pairwise_meta.latest_date || data.pairwise_meta.status}</Text>}>
-          <Table
-            rowKey={(row) => `${row.date}-${row.factor_a}-${row.factor_b}-${row.horizon}`}
-            size="small"
-            columns={pairwiseColumns}
-            dataSource={pairwiseRows}
-            pagination={{ pageSize: 16, showSizeChanger: false }}
-          />
+          <div style={{ padding: 12 }}>
+            <PairwiseHeatmap rows={pairwiseRows} meta={data.pairwise_meta} onOpenFactor={onOpenFactor} />
+          </div>
         </Panel>
       </div>
     </div>

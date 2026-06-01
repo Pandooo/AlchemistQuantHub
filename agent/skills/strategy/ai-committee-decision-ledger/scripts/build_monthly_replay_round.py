@@ -109,8 +109,9 @@ def main() -> int:
     parser.add_argument("--universe-metadata-md", required=True)
     parser.add_argument("--close-matrix", required=True)
     parser.add_argument("--close-metadata-md", required=True)
-    parser.add_argument("--market-cap-matrix", required=True)
-    parser.add_argument("--market-cap-metadata-md", required=True)
+    parser.add_argument("--portfolio-mode", default="index_enhancement", choices=["index_enhancement", "active_long_only"])
+    parser.add_argument("--market-cap-matrix", default=None)
+    parser.add_argument("--market-cap-metadata-md", default=None)
     parser.add_argument("--market-state-json", default=None)
     parser.add_argument("--style-state-json", default=None)
     parser.add_argument("--provider", default="offline")
@@ -118,6 +119,7 @@ def main() -> int:
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--covariance-lookback-days", type=int, default=120)
     parser.add_argument("--max-active-weight", type=float, default=0.01)
+    parser.add_argument("--max-holdings", type=int, default=100)
     parser.add_argument("--te-lambda", type=float, default=25.0)
     parser.add_argument("--solver", default="CLARABEL")
     args = parser.parse_args()
@@ -177,10 +179,12 @@ def main() -> int:
                 universe_metadata_md=args.universe_metadata_md,
                 close_matrix=args.close_matrix,
                 close_metadata_md=args.close_metadata_md,
+                portfolio_mode=args.portfolio_mode,
                 market_cap_matrix=args.market_cap_matrix,
                 market_cap_metadata_md=args.market_cap_metadata_md,
                 covariance_lookback_days=args.covariance_lookback_days,
                 max_active_weight=args.max_active_weight,
+                max_holdings=args.max_holdings,
                 te_lambda=args.te_lambda,
                 solver=args.solver,
             ),

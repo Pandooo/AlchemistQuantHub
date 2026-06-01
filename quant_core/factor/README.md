@@ -237,7 +237,7 @@ RiceQuant 交易日历 matrix, 不再从依赖矩阵交集推断交易日:
 │   │   ├── score.parquet
 │   │   ├── analysis/<pool>/<raw|neutralized>/rebalance_<N>d/
 │   │   └── meta.md
-│   └── _cross_factor_correlation/      ← 全因子两两截面相关性
+│   └── factor_pairwise_correlations/   ← 全因子两两截面相关性
 └── <user>_factor_<name>/               ← research/ad-hoc legacy cache
 ```
 

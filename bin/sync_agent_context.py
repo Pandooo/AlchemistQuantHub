@@ -70,6 +70,7 @@ PLUGIN_DEFAULT_PROMPTS = {
     "auto-data": [
         "盘点一个数据需求的 cache/matrix/raw 命中情况",
         "把已确认 raw 数据转换成 matrix",
+        "raw 更新后按血缘生成 matrix 到 factor 到 strategy 的增量更新计划",
     ],
     "auto-factor-physics": [
         "从一篇物理论文提取量化因子信号",

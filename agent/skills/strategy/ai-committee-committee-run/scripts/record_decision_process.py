@@ -11,6 +11,7 @@ def main() -> int:
     parser.add_argument("--feature-pack", required=True)
     parser.add_argument("--prompt-dir", required=True)
     parser.add_argument("--resource-manifest", default=None)
+    parser.add_argument("--post-selection-diagnostics", default=None)
     parser.add_argument("--committee-report", default=None)
     parser.add_argument("--ledger", default=None)
     parser.add_argument("--output", required=True)
@@ -21,6 +22,7 @@ def main() -> int:
         feature_pack_path=args.feature_pack,
         prompt_dir=args.prompt_dir,
         resource_manifest_path=args.resource_manifest,
+        post_selection_diagnostics_path=args.post_selection_diagnostics,
         committee_report_path=args.committee_report,
         ledger_path=args.ledger,
     )

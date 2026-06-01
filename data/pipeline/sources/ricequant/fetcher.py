@@ -866,43 +866,6 @@ def _fetch_factor_covariance(fetcher: RqFetcher, dataset, cfg, years=None, skip_
                     return
 
 
-def _fetch_index_weight_ex(fetcher: RqFetcher, dataset, cfg, years=None, skip_check=None):
-    """指数日度权重: 按指数×年拉取 index_weights_ex。"""
-    rq = fetcher.quota.rq
-    idx_code = cfg.get("index_code")
-    start_year = cfg.get("start_year", 2005)
-    end_year = cfg.get("end_year", date.today().year)
-
-    if years is None:
-        years = list(range(start_year, end_year + 1))
-
-    for year in years:
-        if skip_check and skip_check(dataset, year):
-            continue
-        if fetcher.quota.should_stop():
-            return
-        try:
-            sd, ed = f"{year}-01-01", _end_date_for_year(year)
-            df = rq.index_weights_ex(idx_code, start_date=sd, end_date=ed)
-            if df is not None and not df.empty:
-                df = df.reset_index() if df.index.names != [None] else df
-                df = fetcher.structurer.structure(df)
-                df_bytes = df.memory_usage(deep=True).sum()
-                fetcher.quota.record("index_weights_ex", dataset, 1, len(df), int(df_bytes))
-                yield FetchResult(df=df, year=year, dataset=dataset,
-                                  metadata={"rows": len(df)})
-            else:
-                yield FetchResult(df=pd.DataFrame(), year=year, dataset=dataset,
-                                  metadata={"rows": 0, "empty_year": True})
-        except Exception as e:
-            fetcher.quota.check_network_error(e)
-            if fetcher.quota.is_quota_error(e):
-                if not fetcher.quota.handle_api_quota_error():
-                    return
-            else:
-                logger.warning("%s %d error: %s", dataset, year, e)
-
-
 def _fetch_trading_calendar(fetcher: RqFetcher, dataset, cfg, years=None, skip_check=None):
     """全市场交易日历: 按 market 循环拉取 get_trading_dates。"""
     if skip_check and skip_check(dataset, None):
@@ -969,6 +932,5 @@ CUSTOM_HANDLERS = {
     "fetch_consensus_momentum": _fetch_consensus_momentum,
     "fetch_consensus_industry_rating": _fetch_consensus_industry_rating,
     "fetch_factor_covariance": _fetch_factor_covariance,
-    "fetch_index_weight_ex": _fetch_index_weight_ex,
     "fetch_trading_calendar": _fetch_trading_calendar,
 }

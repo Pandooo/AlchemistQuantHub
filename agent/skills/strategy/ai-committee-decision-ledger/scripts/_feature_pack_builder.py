@@ -18,6 +18,25 @@ DEFAULT_BENCHMARK_WEIGHT_MATRIX = "gild_cn_eq_stock_index_weight_1d_index_000906
 DEFAULT_BENCHMARK_SYMBOL = "000906.XSHG"
 DEFAULT_FACTOR_ANALYSIS_UNIVERSE = "000906_xshg"
 DEFAULT_FACTOR_ANALYSIS_VARIANT = ("raw", "rebalance_20d")
+DEFAULT_RESEARCH_INPUT_CONTRACT = {
+    "schema_version": "ai_committee_research_input_contract.v1",
+    "pack_profile": "agent_research",
+    "include": {
+        "benchmark_weights": False,
+        "factor_correlation_snapshot": False,
+        "symbols_sample": False,
+    },
+    "style_views": ["growth", "value", "large_cap", "small_cap"],
+    "post_selection_diagnostics": {
+        "factor_correlation": True,
+        "coverage_overlap": True,
+    },
+    "agent_workspace": {
+        "allow_tmp_scripts": True,
+        "write_scope": "rounds/rN/agent_workspaces/<rebalance_date>/<agent>/",
+        "network": "disabled_by_default",
+    },
+}
 
 INDEX_INDICATOR_MATRICES = {
     "pe_ttm": "ricequant_cn_eq_index_indicator_1d_pe_ttm",
@@ -362,6 +381,72 @@ def _factor_style_exposure(
     return out
 
 
+def normalize_research_input_contract(contract: dict[str, Any] | None) -> dict[str, Any]:
+    """Merge SPEC-level research input overrides with plugin defaults."""
+    merged = json.loads(json.dumps(DEFAULT_RESEARCH_INPUT_CONTRACT))
+    if not isinstance(contract, dict):
+        return merged
+    for key, value in contract.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key].update(value)
+        else:
+            merged[key] = value
+    return merged
+
+
+def _include_section(contract: dict[str, Any], key: str, *, default: bool = False) -> bool:
+    include = contract.get("include") or {}
+    if not isinstance(include, dict):
+        return default
+    return bool(include.get(key, default))
+
+
+def _project_style_state(style_state: dict[str, Any], contract: dict[str, Any]) -> dict[str, Any]:
+    requested = contract.get("style_views") or ["growth", "value", "large_cap", "small_cap"]
+    if not isinstance(requested, list):
+        requested = ["growth", "value", "large_cap", "small_cap"]
+    out: dict[str, Any] = {
+        "schema_version": "ai_committee_style_state.role_view.v1",
+        "source_model": "barra_cne5",
+        "styles": {},
+    }
+    raw = style_state or {}
+    for style in requested:
+        if style == "growth":
+            out["styles"]["growth"] = {
+                "role": "growth",
+                "inputs": {"growth": raw.get("growth")},
+                "interpretation": "CNE5 growth exposure and percentile state.",
+            }
+        elif style == "value":
+            out["styles"]["value"] = {
+                "role": "value",
+                "inputs": {
+                    "value_btop": raw.get("value_btop"),
+                    "earnings_yield": raw.get("earnings_yield"),
+                },
+                "interpretation": "CNE5 btop and earnings yield proxies for value.",
+            }
+        elif style == "large_cap":
+            out["styles"]["large_cap"] = {
+                "role": "large_cap",
+                "inputs": {"size": raw.get("size")},
+                "interpretation": "Positive CNE5 size exposure proxy.",
+            }
+        elif style == "small_cap":
+            out["styles"]["small_cap"] = {
+                "role": "small_cap",
+                "inputs": {"size": raw.get("size")},
+                "interpretation": "Negative CNE5 size exposure proxy.",
+            }
+        elif style in raw:
+            out["styles"][str(style)] = {
+                "role": str(style),
+                "inputs": {str(style): raw.get(style)},
+            }
+    return out
+
+
 def build_feature_pack(
     *,
     asof_date: str,
@@ -372,7 +457,9 @@ def build_feature_pack(
     input_sources: list[dict[str, Any]] | None = None,
     market_state: dict[str, Any] | None = None,
     style_state: dict[str, Any] | None = None,
+    research_input_contract: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    contract = normalize_research_input_contract(research_input_contract)
     factor_summaries = {
         code: summarize_factor_score(
             code,
@@ -395,15 +482,17 @@ def build_feature_pack(
         "asof_date": asof_date,
         "rebalance_date": rebalance_date,
         "strategy_boundary": strategy_boundary or {},
+        "research_input_contract": contract,
         "inputs": inputs,
         "universe": {
             "n_symbols": len(universe_symbols) if universe_symbols is not None else None,
-            "symbols_sample": list(universe_symbols[:10]) if universe_symbols else [],
         },
         "factor_summaries": factor_summaries,
-        "style_state": style_state or {},
+        "style_state": _project_style_state(style_state or {}, contract),
         "market_state": market_state or {},
     }
+    if _include_section(contract, "symbols_sample") and universe_symbols:
+        pack["universe"]["symbols_sample"] = list(universe_symbols[:10])
     issues = validate_feature_pack(pack)
     if issues:
         raise ValueError("; ".join(issues))
@@ -748,6 +837,7 @@ def build_full_standard_feature_pack(
     analysis_universe: str = DEFAULT_FACTOR_ANALYSIS_UNIVERSE,
     analysis_variant: tuple[str, str] = DEFAULT_FACTOR_ANALYSIS_VARIANT,
     max_factors: int | None = None,
+    research_input_contract: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Build a PIT-safe full-open standard factor feature pack.
 
@@ -757,6 +847,7 @@ def build_full_standard_feature_pack(
     """
     from quant_core.data.adapter import MatrixAdapter
 
+    contract = normalize_research_input_contract(research_input_contract)
     adapter = MatrixAdapter(matrix_root=matrix_root, auto_update=False)
     inputs: list[dict[str, Any]] = []
     resource_manifest: list[dict[str, Any]] = []
@@ -912,22 +1003,13 @@ def build_full_standard_feature_pack(
         "asof_date": asof_date,
         "rebalance_date": rebalance_date,
         "strategy_boundary": strategy_boundary or {},
+        "research_input_contract": contract,
         "inputs": inputs,
         "universe": {
             "name": "CSI800",
             "matrix": universe_matrix,
             "benchmark": benchmark_symbol,
             "n_symbols": len(universe_symbols),
-            "symbols_sample": universe_symbols[:10],
-        },
-        "benchmark_weights": {
-            "matrix": benchmark_weight_matrix,
-            "sum": _json_float(benchmark_weights.sum()),
-            "non_zero": int((benchmark_weights > 0).sum()),
-            "top_weights": [
-                {"symbol": str(symbol), "weight": _json_float(weight)}
-                for symbol, weight in benchmark_weights.sort_values(ascending=False).head(20).items()
-            ],
         },
         "factor_pool": {
             "mode": "all_standard_factor_cache",
@@ -941,10 +1023,23 @@ def build_full_standard_feature_pack(
             },
         },
         "factor_summaries": factor_summaries,
-        "factor_correlation_snapshot": _factor_correlation_snapshot(latest_scores),
-        "style_state": style_state,
+        "style_state": _project_style_state(style_state, contract),
         "market_state": market_state,
     }
+    if _include_section(contract, "symbols_sample"):
+        pack["universe"]["symbols_sample"] = universe_symbols[:10]
+    if _include_section(contract, "benchmark_weights"):
+        pack["benchmark_weights"] = {
+            "matrix": benchmark_weight_matrix,
+            "sum": _json_float(benchmark_weights.sum()),
+            "non_zero": int((benchmark_weights > 0).sum()),
+            "top_weights": [
+                {"symbol": str(symbol), "weight": _json_float(weight)}
+                for symbol, weight in benchmark_weights.sort_values(ascending=False).head(20).items()
+            ],
+        }
+    if _include_section(contract, "factor_correlation_snapshot"):
+        pack["factor_correlation_snapshot"] = _factor_correlation_snapshot(latest_scores)
     issues = validate_feature_pack(pack)
     if issues:
         raise ValueError("; ".join(issues))
@@ -998,12 +1093,14 @@ def main() -> int:
     parser.add_argument("--input-source-json", default=None)
     parser.add_argument("--market-state-json", default=None)
     parser.add_argument("--style-state-json", default=None)
+    parser.add_argument("--research-input-contract-json", default=None)
     parser.add_argument("--universe-matrix", default=None)
     parser.add_argument("--universe-metadata-md", default=None)
     parser.add_argument("--output", required=True)
     args = parser.parse_args()
 
     boundary = _load_json_arg(args.strategy_boundary_json) or {}
+    research_input_contract = _load_json_arg(args.research_input_contract_json)
     out = Path(args.output)
     out.parent.mkdir(parents=True, exist_ok=True)
 
@@ -1023,6 +1120,7 @@ def main() -> int:
             analysis_universe=args.analysis_universe,
             analysis_variant=(variant_parts[0], variant_parts[1]),
             max_factors=args.max_factors,
+            research_input_contract=research_input_contract,
         )
         out.write_text(json.dumps(pack, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         if args.resource_manifest_output:
@@ -1065,6 +1163,7 @@ def main() -> int:
         input_sources=input_sources,
         market_state=market_state,
         style_state=style_state,
+        research_input_contract=research_input_contract,
     )
     out.write_text(json.dumps(pack, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(out)

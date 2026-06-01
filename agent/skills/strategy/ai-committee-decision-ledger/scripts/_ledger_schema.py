@@ -109,8 +109,10 @@ def validate_ledger_record(record: dict[str, Any]) -> list[str]:
         if not isinstance(researchers, list) or not researchers:
             issues.append("agent_roster.researchers must be a non-empty list")
 
-    if not isinstance(record.get("rounds"), list) or not record.get("rounds"):
-        issues.append("rounds must be a non-empty list")
+    if not isinstance(record.get("rounds"), list):
+        issues.append("rounds must be a list")
+    if "next_round_decision" in record and not isinstance(record["next_round_decision"], dict):
+        issues.append("next_round_decision must be an object")
 
     manager_decision = record.get("manager_decision")
     if not isinstance(manager_decision, dict):
@@ -199,6 +201,7 @@ def build_ledger_record(feature_pack: dict[str, Any], committee_report: dict[str
         "feature_pack_hash": feature_pack_hash,
         "agent_roster": committee_report["agent_roster"],
         "rounds": committee_report["rounds"],
+        "next_round_decision": committee_report.get("next_round_decision", {}),
         "manager_decision": committee_report["manager_decision"],
         "factor_weights": committee_report.get("factor_weights", {}),
         "risk_budget": committee_report.get("risk_budget", {}),

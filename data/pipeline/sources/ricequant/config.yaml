@@ -116,13 +116,6 @@ phases:
       - cn_indx_quote_1d
       - cn_indx_indicator
       - cn_indx_factor_exposure
-      - cn_indx_weight_ex_000300
-      - cn_indx_weight_ex_000905
-      - cn_indx_weight_ex_000852
-      - cn_indx_weight_ex_000016
-      - cn_indx_weight_ex_000985
-      - cn_indx_weight_ex_000688
-      - cn_indx_weight_ex_399006
 
   - phase_num: 3
     name: "基金"
@@ -1143,34 +1136,6 @@ datasets:
     api: get_index_factor_exposure
     asset_type: INDX
     batch_size: 500
-  cn_indx_weight_ex_000300:
-    mode: custom
-    custom_handler: fetch_index_weight_ex
-    index_code: "000300.XSHG"
-  cn_indx_weight_ex_000905:
-    mode: custom
-    custom_handler: fetch_index_weight_ex
-    index_code: "000905.XSHG"
-  cn_indx_weight_ex_000852:
-    mode: custom
-    custom_handler: fetch_index_weight_ex
-    index_code: "000852.XSHG"
-  cn_indx_weight_ex_000016:
-    mode: custom
-    custom_handler: fetch_index_weight_ex
-    index_code: "000016.XSHG"
-  cn_indx_weight_ex_000985:
-    mode: custom
-    custom_handler: fetch_index_weight_ex
-    index_code: "000985.XSHG"
-  cn_indx_weight_ex_000688:
-    mode: custom
-    custom_handler: fetch_index_weight_ex
-    index_code: "000688.XSHG"
-  cn_indx_weight_ex_399006:
-    mode: custom
-    custom_handler: fetch_index_weight_ex
-    index_code: "399006.XSHE"
 
   # ─── Phase 3: 基金 ─────────────────────────────────────────
   cn_fund_nav:

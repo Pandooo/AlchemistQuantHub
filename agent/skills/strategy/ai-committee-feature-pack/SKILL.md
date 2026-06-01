@@ -14,7 +14,7 @@ skip-allowed: false
 
 ## 用途
 
-在调仓日 `rebalance_date` 前, 以 `asof_date` 为信息截止点构建 AI 委员会输入包。输入包只允许来自:
+在调仓日 `rebalance_date` 前, 以 `asof_date` 为信息截止点构建 AI 委员会输入包。插件只固定 PIT、hash、resource manifest 和 schema 外壳; 具体交给 agent 的字段必须由策略 SPEC 的 `research_input_contract` 约定。输入包只允许来自:
 
 - StateIndex 的 `factor_standard`
 - `.data/cache/factor/*/score.parquet`
@@ -37,7 +37,7 @@ skip-allowed: false
 
 ### 全量标准因子池
 
-用于正式 r3 会议输入。脚本从 StateIndex 发现全部 `factor_standard`, 从
+用于正式会议输入。脚本从 StateIndex 发现全部 `factor_standard`, 从
 `.data/cache/factor/*/score.parquet` 与 `analysis/000906_xshg/raw/rebalance_20d`
 生成 PIT 安全摘要, 并从 matrix 派生估值/FED/换手/收益/行业/CNE5 风格状态:
 
@@ -46,12 +46,22 @@ skip-allowed: false
   --asof-date 2024-01-30 \
   --rebalance-date 2024-01-31 \
   --full-standard-factor-pool \
-  --strategy-boundary-json rounds/r3/config/strategy_boundary.json \
-  --output rounds/r3/feature_packs/2024-01-31.json \
-  --resource-manifest-output rounds/r3/resource_manifests/2024-01-31.json
+  --strategy-boundary-json rounds/r4/config/strategy_boundary.json \
+  --research-input-contract-json rounds/r4/config/research_input_contract.json \
+  --output rounds/r4/feature_packs/2024-01-31.json \
+  --resource-manifest-output rounds/r4/resource_manifests/2024-01-31.json
 ```
 
 正式运行不要传 `--max-factors`; 该参数只允许 smoke/debug。
+
+`research_input_contract` 可以关闭研究员不需要的内容, 例如纯多头策略可设置:
+
+- `include.benchmark_weights=false`
+- `include.factor_correlation_snapshot=false`
+- `include.symbols_sample=false`
+- `style_views=["growth","value","large_cap","small_cap"]`
+
+相关性、覆盖重叠等不是初始研究输入, 而是 manager 形成候选因子池后的 `post_selection_diagnostics`。
 
 ## 规则
 

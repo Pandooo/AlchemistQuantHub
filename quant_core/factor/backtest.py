@@ -2801,16 +2801,98 @@ def _write_legacy_outputs(
             group_payload["long_short_returns"].to_frame(name="long_short_returns").to_parquet(out_dir / f"groups_{period}d_long_short_returns.parquet")
 
 
+def summarize_cross_factor_pairwise_windows(
+    pairwise_by_date: pd.DataFrame,
+    *,
+    windows: tuple[str, ...] | list[str] | str = DEFAULT_LABEL_WINDOWS,
+    target_dates: pd.DatetimeIndex | list[pd.Timestamp] | list[str] | None = None,
+    target_pairs: set[tuple[str, str]] | None = None,
+) -> pd.DataFrame:
+    """Summarize daily pairwise factor correlations by rolling label windows."""
+    if pairwise_by_date is None or pairwise_by_date.empty:
+        return pd.DataFrame()
+
+    pairwise = pairwise_by_date.reset_index()
+    required = {"date", "factor_a", "factor_b", "corr"}
+    if not required.issubset(pairwise.columns):
+        missing = sorted(required - set(pairwise.columns))
+        raise ValueError(f"pairwise_by_date missing columns: {missing}")
+
+    pairwise = pairwise.copy()
+    pairwise["date"] = pd.to_datetime(pairwise["date"], errors="coerce")
+    pairwise = pairwise.dropna(subset=["date", "factor_a", "factor_b"])
+    if pairwise.empty:
+        return pd.DataFrame()
+
+    pairwise["factor_a"] = pairwise["factor_a"].astype(str).str.upper()
+    pairwise["factor_b"] = pairwise["factor_b"].astype(str).str.upper()
+    pairwise[["factor_a", "factor_b"]] = pd.DataFrame(
+        [
+            tuple(sorted((str(a).upper(), str(b).upper())))
+            for a, b in zip(pairwise["factor_a"], pairwise["factor_b"], strict=False)
+        ],
+        index=pairwise.index,
+    )
+    pairwise = pairwise[pairwise["factor_a"] != pairwise["factor_b"]]
+    if target_pairs:
+        normalized_pairs = {tuple(sorted((str(a).upper(), str(b).upper()))) for a, b in target_pairs}
+        pairwise = pairwise[
+            [
+                (a, b) in normalized_pairs
+                for a, b in zip(pairwise["factor_a"], pairwise["factor_b"], strict=False)
+            ]
+        ]
+    if pairwise.empty:
+        return pd.DataFrame()
+
+    target_date_set: set[pd.Timestamp] | None = None
+    if target_dates is not None:
+        target_date_set = {pd.Timestamp(dt).normalize() for dt in pd.to_datetime(target_dates)}
+
+    pairwise = pairwise.sort_values(["factor_a", "factor_b", "date"]).reset_index(drop=True)
+    window_names = _normalize_label_windows(windows)
+    stat_rows: list[dict[str, Any]] = []
+    for (factor_a, factor_b), sub in pairwise.groupby(["factor_a", "factor_b"], sort=True):
+        sub = sub.sort_values("date")
+        dates = pd.DatetimeIndex(sub["date"])
+        corr = pd.Series(sub["corr"].to_numpy(dtype=float), index=dates)
+        for pos, dt in enumerate(dates):
+            if target_date_set is not None and pd.Timestamp(dt).normalize() not in target_date_set:
+                continue
+            for horizon in window_names:
+                idx = _label_window_dates(dates, pos, horizon)
+                vals = corr.reindex(idx).dropna()
+                stat_rows.append(
+                    {
+                        "date": pd.Timestamp(dt),
+                        "factor_a": factor_a,
+                        "factor_b": factor_b,
+                        "horizon": horizon,
+                        "corr_mean": float(vals.mean()) if len(vals) else float("nan"),
+                        "corr_abs_mean": float(vals.abs().mean()) if len(vals) else float("nan"),
+                        "corr_last": float(corr.loc[dt]) if pd.notna(corr.loc[dt]) else float("nan"),
+                        "n_obs": int(len(vals)),
+                    }
+                )
+    window_stats = pd.DataFrame(stat_rows)
+    if not window_stats.empty:
+        window_stats = window_stats.set_index(["date", "factor_a", "factor_b", "horizon"]).sort_index()
+    return window_stats
+
+
 def compute_cross_factor_pairwise_correlations(
     score_frames: dict[str, pd.DataFrame],
     *,
     windows: tuple[str, ...] | list[str] | str = DEFAULT_LABEL_WINDOWS,
     min_symbols: int = 20,
+    window_stats_target_dates: pd.DatetimeIndex | list[pd.Timestamp] | list[str] | str | None = None,
 ) -> dict[str, pd.DataFrame]:
     """Compute per-date pairwise cross-sectional correlations across factors.
 
     ``score_frames`` should be the original standard factor scores.  The
     function returns a daily long-form pair table plus rolling window summaries.
+    ``window_stats_target_dates="latest"`` keeps the full daily table but only
+    materializes the latest window snapshot for lightweight dashboard use.
     It performs no factor calculation; it only consumes already materialized
     score cache frames.
     """
@@ -2863,33 +2945,17 @@ def compute_cross_factor_pairwise_correlations(
             "pairwise_window_stats": pd.DataFrame(),
         }
     pairwise = pairwise.sort_values(["factor_a", "factor_b", "date"]).reset_index(drop=True)
-    window_names = _normalize_label_windows(windows)
-    stat_rows: list[dict[str, Any]] = []
-    for (factor_a, factor_b), sub in pairwise.groupby(["factor_a", "factor_b"], sort=True):
-        sub = sub.sort_values("date")
-        dates = pd.DatetimeIndex(sub["date"])
-        corr = pd.Series(sub["corr"].to_numpy(dtype=float), index=dates)
-        for pos, dt in enumerate(dates):
-            for horizon in window_names:
-                idx = _label_window_dates(dates, pos, horizon)
-                vals = corr.reindex(idx).dropna()
-                stat_rows.append(
-                    {
-                        "date": pd.Timestamp(dt),
-                        "factor_a": factor_a,
-                        "factor_b": factor_b,
-                        "horizon": horizon,
-                        "corr_mean": float(vals.mean()) if len(vals) else float("nan"),
-                        "corr_abs_mean": float(vals.abs().mean()) if len(vals) else float("nan"),
-                        "corr_last": float(corr.loc[dt]) if pd.notna(corr.loc[dt]) else float("nan"),
-                        "n_obs": int(len(vals)),
-                    }
-                )
-    window_stats = pd.DataFrame(stat_rows)
-    if not window_stats.empty:
-        window_stats = window_stats.set_index(["date", "factor_a", "factor_b", "horizon"]).sort_index()
+    pairwise_indexed = pairwise.set_index(["date", "factor_a", "factor_b"]).sort_index()
+    target_dates = window_stats_target_dates
+    if isinstance(window_stats_target_dates, str) and window_stats_target_dates == "latest":
+        target_dates = [pd.Timestamp(pairwise["date"].max())]
+    window_stats = summarize_cross_factor_pairwise_windows(
+        pairwise_indexed,
+        windows=windows,
+        target_dates=target_dates,
+    )
     return {
-        "pairwise_by_date": pairwise.set_index(["date", "factor_a", "factor_b"]).sort_index(),
+        "pairwise_by_date": pairwise_indexed,
         "pairwise_window_stats": window_stats,
     }
 

@@ -103,7 +103,8 @@ research/self_built 入库时, `standardize.py` 默认不会无脑全量重算 `
 FactorRunner 重算。
 
 `analysis/` 是由 `quant_core.factor.backtest.run_score_backtest()` 生成的可重复派生目录，结构按
-`<pool>/<raw|neutralized>/rebalance_<N>d/` 组织:
+`<pool>/<raw|neutralized>/rebalance_<N>d/` 组织。默认 20 组写入 `analysis/`；
+非 20 组默认写入 `analysis_<groups>g/`，避免 5/10/20 组产物互相覆盖:
 
 ```text
 analysis/
@@ -172,11 +173,17 @@ python -m data.pipeline.sources.factor_standard.cli backtest-all -j 4 \
 全因子两两截面相关性由同一 CLI 管理:
 
 ```bash
-python -m data.pipeline.sources.factor_standard.cli cross-corr --windows 1w,1m,1q,half_year,1y,ytd,3y
+python -m data.pipeline.sources.factor_standard.cli factor-corr init --windows 1w,1m,1q,half_year,1y,ytd,3y
+python -m data.pipeline.sources.factor_standard.cli factor-corr update-time
+python -m data.pipeline.sources.factor_standard.cli factor-corr update-factor NEW_FACTOR_CODE
 ```
 
-输出位于 `{paths.cache.factor}/_cross_factor_correlation/`:
-`pairwise_by_date.parquet` 与 `pairwise_window_stats.parquet`。
+旧 `cross-corr` / `correlation` 命令仍兼容为 `factor-corr init`。
+
+输出位于 `{paths.cache.factor}/factor_pairwise_correlations/`:
+`pairwise_by_date.parquet`、`pairwise_window_stats.parquet`、`params.json`、`summary.json` 与 `watermark.json`。
+`pairwise_by_date.parquet` 保留完整每日 pairwise 历史；`init` 的窗口统计只生成最新截面，
+`update-time` 继续按新增日期追加，避免一次性生成全历史窗口统计导致产物过大。
 
 **多 Factor 类模式** (一 factor.py 含多个 Factor 类): 派生 cache 目录下分子目录 (一类一目录), 每子目录含上述文件。
 

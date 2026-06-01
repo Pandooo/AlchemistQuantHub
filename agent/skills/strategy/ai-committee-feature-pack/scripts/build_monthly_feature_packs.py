@@ -73,6 +73,7 @@ def main() -> int:
     parser.add_argument("--universe-matrix", default=DEFAULT_UNIVERSE_MATRIX)
     parser.add_argument("--benchmark-weight-matrix", default=DEFAULT_BENCHMARK_WEIGHT_MATRIX)
     parser.add_argument("--benchmark-symbol", default=DEFAULT_BENCHMARK_SYMBOL)
+    parser.add_argument("--research-input-contract-json", default=None)
     parser.add_argument("--force", action="store_true")
     args = parser.parse_args()
 
@@ -84,6 +85,7 @@ def main() -> int:
         path.mkdir(parents=True, exist_ok=True)
 
     boundary = _read_json(args.strategy_boundary_json)
+    research_input_contract = _read_json(args.research_input_contract_json) if args.research_input_contract_json else None
     schedule = _month_end_schedule(
         close_matrix=args.close_matrix,
         close_metadata_md=args.close_metadata_md,
@@ -118,6 +120,7 @@ def main() -> int:
             universe_matrix=args.universe_matrix,
             benchmark_weight_matrix=args.benchmark_weight_matrix,
             benchmark_symbol=args.benchmark_symbol,
+            research_input_contract=research_input_contract,
         )
         _write_json(feature_path, pack)
         manifest_payload = {

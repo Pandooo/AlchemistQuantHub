@@ -21,7 +21,7 @@ skip-allowed: false
 - `large_cap`
 - `small_cap`
 
-圆桌当前测试协议默认 2 轮, 最多 2 轮。每个阶段内四位研究员并行执行, 阶段之间串行; manager 最终输出结构化 JSON:
+圆桌当前测试协议默认最大 2 轮。四位研究员在每个研究阶段内并行执行, 阶段之间串行; manager 在初始研究和每轮讨论后做门控决策: 可结束并给出配置, 也可在未达最大轮次时主动发起下一轮讨论。manager 每次输出都必须包含顶层 `next_round_decision`, direct runner 只按这个字段决定是否进入下一轮。达到最大轮次后 manager prompt 会明确禁止继续发起新轮次, 必须输出结构化最终配置:
 
 - selected factors
 - factor weights
@@ -51,7 +51,10 @@ research 阶段真实委员会调用不在策略运行时发生。先把每个�
 生成目录含:
 
 - `00_initial_<researcher>.md`
-- `01_round_1_<researcher>.md` ... `02_round_2_<researcher>.md`
+- `01_manager_after_initial.md`
+- `02_round_1_<researcher>.md`
+- `03_manager_after_round_1.md`
+- `04_round_2_<researcher>.md`
 - `99_manager_final.md`
 - `RUNBOOK.md`
 
@@ -72,11 +75,34 @@ matrix/cache 元数据, 但 prompt 会强制要求只使用 `asof_date` 前信�
 .venv/bin/python3 agent/skills/strategy/ai-committee-committee-run/scripts/run_direct_p_committee.py \
   --prompt-dir rounds/r3/prompts/2024-01-31 \
   --execution-dir rounds/r3/prompts/2024-01-31/executed \
+  --feature-pack rounds/r3/feature_packs/2024-01-31.json \
+  --post-selection-diagnostics-output rounds/r3/post_selection_diagnostics/2024-01-31.json \
   --provider codex \
   --rounds 2
 ```
 
-direct runner 的执行拓扑为: 初始四研究员并行 → 第 1 轮四研究员并行 → 第 2 轮四研究员并行 → manager 串行。禁止把未注入 transcript 的圆桌模板当成正式会议结果。
+direct runner 的执行拓扑为: 初始四研究员并行 → manager 决策 → 按 manager 指令进入下一轮讨论或候选池诊断 → manager 最终决策。中间 manager 若输出 `next_round_decision.action="continue_discussion"`, runner 才会进入下一轮; 若输出 `"run_post_selection_diagnostics"`, runner 会对候选因子池生成确定性 diagnostics, 注入 `98_manager_after_diagnostics.md`, 并要求 manager 给出 `final_decision` 或 `decision_failed`; 若输出 `"final_decision"` 或 `"decision_failed"`, runner 会停止后续研究员调用并把该 manager response 记录为最终 response。缺失 `next_round_decision`、跳过必需 diagnostics 或字段冲突会直接失败并写入 `execution_manifest.json`。禁止把未注入 transcript 的圆桌模板当成正式会议结果。
+
+runner 会为每个 agent prompt 创建 `executed/agent_workspaces/<prompt_stem>/` 并注入
+`agent_workspace_path`; agent 可在该目录写临时脚本和中间结果做数据比较, 但不得写
+feature pack、resource manifest、ledger 或 committee report。
+
+### 1.5 候选因子后诊断
+
+初始 feature pack 不放全因子相关性。manager 形成候选因子池后, 先运行确定性诊断:
+
+```bash
+.venv/bin/python3 agent/skills/strategy/ai-committee-committee-run/scripts/build_post_selection_diagnostics.py \
+  --feature-pack rounds/r4/feature_packs/2024-01-31.json \
+  --manager-response rounds/r4/prompts/2024-01-31/executed/01_manager_after_initial.json \
+  --output rounds/r4/post_selection_diagnostics/2024-01-31.json
+```
+
+diagnostics 只针对候选因子计算相关性、覆盖重叠、缺失因子等标准检查, 再交回
+manager 做最终因子取舍和权重配置。正式 direct runner 会在 manager 输出
+`next_round_decision.action="run_post_selection_diagnostics"` 时自动执行此步骤; 若
+`strategy_boundary.decision_recording.require_post_selection_diagnostics=true`, manager
+直接输出 `final_decision` 会被 gate 拒绝。
 
 ### 2. 规范化 manager raw JSON
 
@@ -128,23 +154,24 @@ direct runner 的执行拓扑为: 初始四研究员并行 → 第 1 轮四研�
   --universe-metadata-md .data/matrix/ricequant_cn_eq_stock_universe_1d_index_000906_xshg_member.md \
   --close-matrix ricequant_cn_eq_stock_quote_1d_close \
   --close-metadata-md .data/matrix/ricequant_cn_eq_stock_quote_1d_close.md \
-  --benchmark-weight-matrix gild_cn_eq_stock_index_weight_1d_index_000906_xshg_weight \
-  --benchmark-weight-metadata-md .data/matrix/gild_cn_eq_stock_index_weight_1d_index_000906_xshg_weight.md \
+  --portfolio-mode active_long_only \
+  --max-holdings 100 \
   --output rounds/r2/committee_reports/2024-01-31.json
 ```
 
-该步骤调用 `quant_core.optimizer.portfolio_optimize(engine="index_enhancement")`;
-默认从 feature pack 的 `factor_summaries[].score_path` 自动读取 manager 选中因子,
-并使用 Gild 中证800官方权重事件快照; 若官方指数权重 matrix 缺失, 可显式回退市值权重 proxy,
-并在 `manager_decision.portfolio_build.benchmark_weight_policy` 明示。
+active 多头模式不使用 benchmark weights; 默认从 feature pack 的
+`factor_summaries[].score_path` 自动读取 manager 选中因子,
+每个因子先按当期 universe 截面过滤并 winsorize + z-score 标准化, 再按 manager 的
+`factor_weights` 合成为 alpha。组合构建后默认做最多 100 只持仓的 top-weight 后处理,
+并在 `manager_decision.portfolio_build.cardinality_policy` / `max_holdings` 明示。
+指增研究可改回 `--portfolio-mode index_enhancement` 并显式提供 benchmark weight matrix。
 
 批量处理已有 committee reports:
 
 ```bash
 .venv/bin/python3 agent/skills/strategy/ai-committee-committee-run/scripts/build_monthly_target_weights.py \
   --round-dir rounds/r3 \
-  --benchmark-weight-matrix gild_cn_eq_stock_index_weight_1d_index_000906_xshg_weight \
-  --benchmark-weight-metadata-md .data/matrix/gild_cn_eq_stock_index_weight_1d_index_000906_xshg_weight.md \
+  --portfolio-mode active_long_only \
   --stop-on-failure
 ```
 
