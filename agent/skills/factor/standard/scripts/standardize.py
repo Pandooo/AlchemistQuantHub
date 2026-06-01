@@ -530,6 +530,9 @@ def write_files(target: Path, *, factor_py_src: Path, attrs: dict,
         matrix_inputs=[item["field"] for item in dependency_spec["matrix_inputs"]],
         upstream_factor_codes=dependency_spec["upstream_factor_codes"],
     )
+    # Version upgrades must make the target active before scanning; otherwise
+    # StateIndex keeps reading the old latest symlink and the pipeline seeds vN-1.
+    update_latest_symlink(target)
     # 注册到 StateIndex (scan factor.py → SQLite)
     try:
         from quant_core.state_index.scanner import scan_factor_standard

@@ -62,6 +62,7 @@ python -m data.pipeline.sources.factor_standard.cli repair-registry ANALYST_FORE
 # 批量增量更新全部
 python -m data.pipeline.sources.factor_standard.cli update-all
 python -m data.pipeline.sources.factor_standard.cli update-all -j 4  # 拓扑分层, 同层并行
+python -m data.pipeline.sources.factor_standard.cli update-all CMC MKT_CAP --skip-backtest  # 只更新指定子集
 
 # 查看调度计划 / 标准化状态投影
 python -m data.pipeline.sources.factor_standard.cli plan ANALYST_FORECAST_BIAS

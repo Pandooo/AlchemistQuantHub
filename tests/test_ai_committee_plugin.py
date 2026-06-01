@@ -459,6 +459,10 @@ def test_decision_process_record_links_prompts_and_raw_responses(tmp_path: Path)
     round_prompt.write_text("round prompt", encoding="utf-8")
     round_response = prompt_dir / "01_round_1_large_cap.json"
     round_response.write_text('{"round":1,"researcher":"large_cap","argument":"ok"}', encoding="utf-8")
+    diagnostics_prompt = prompt_dir / "98_manager_after_diagnostics.md"
+    diagnostics_prompt.write_text("diagnostics prompt", encoding="utf-8")
+    diagnostics_response = prompt_dir / "98_manager_after_diagnostics.json"
+    diagnostics_response.write_text('{"manager_decision":{"rationale":"ok"}}', encoding="utf-8")
 
     record = build_decision_process_record(
         feature_pack_path=feature_path,
@@ -466,11 +470,12 @@ def test_decision_process_record_links_prompts_and_raw_responses(tmp_path: Path)
     )
 
     assert record["asof_date"] == "2024-01-03"
-    assert record["prompt_count"] == 2
-    assert record["response_count"] == 2
+    assert record["prompt_count"] == 3
+    assert record["response_count"] == 3
     assert record["prompts"][0]["response_parse_status"] == "json"
     assert record["transcript"][0]["role"] == "growth"
     assert any(item["role"] == "large_cap" for item in record["transcript"])
+    assert any(item["stage"] == "manager_after_diagnostics" and item["role"] == "manager" for item in record["transcript"])
 
 
 def test_direct_p_runner_dry_run_injects_transcript_placeholder(tmp_path: Path) -> None:

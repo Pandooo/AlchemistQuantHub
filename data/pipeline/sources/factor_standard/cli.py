@@ -312,6 +312,7 @@ def main():
     p_repair.add_argument("--force", action="store_true", help="StateIndex 已有记录时也重写")
 
     p_upd_all = sub.add_parser("update-all", help="批量增量更新全部因子")
+    p_upd_all.add_argument("factor_codes", nargs="*", help="可选: 只更新指定 factor_code 子集")
     p_upd_all.add_argument("--parallel", "-j", type=int, default=1, help="并行进程数 (默认 1 串行)")
     _add_artifact_args(p_upd_all)
     _add_backtest_args(p_upd_all)
@@ -549,9 +550,10 @@ def main():
             raise ValueError(f"unsupported factor-corr command: {args.corr_cmd}")
         print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
     elif args.cmd == "update-all":
+        factor_codes = [str(code).upper() for code in getattr(args, "factor_codes", [])] or None
         if args.parallel > 1:
             result = {}
-            plan = pipeline.plan_all()
+            plan = pipeline.plan_all(factor_codes)
             entries = pipeline._entry_by_code()
             blocked_or_failed = set()
             for idx, layer in enumerate(plan["layers"], start=1):
@@ -588,6 +590,7 @@ def main():
                 result.update(layer_result)
         else:
             result = pipeline.update_all(
+                factor_codes,
                 run_backtest=not args.skip_backtest,
                 backtest_spec=_make_backtest_spec(args),
                 artifacts=args.artifact,

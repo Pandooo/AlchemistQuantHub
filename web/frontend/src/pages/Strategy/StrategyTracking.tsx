@@ -35,17 +35,24 @@ interface TrackingEventSummary {
   factor_count: number;
   holding_count: number;
   asset_allocation: Record<string, number>;
+  record_kind?: string;
 }
 
 interface TrackingSummary {
   available: boolean;
   reason?: string;
   round: string;
+  has_nav?: boolean;
+  mode?: 'nav' | 'artifacts';
   series: TrackingPoint[];
   events: TrackingEventSummary[];
   latest_event_date: string;
   metrics: Record<string, number | string>;
   nav_policy: string;
+  nav_scope?: 'full' | 'partial' | 'custom' | 'none';
+  nav_path?: string;
+  metrics_path?: string;
+  artifact_summary?: Record<string, number | string | boolean | null>;
 }
 
 interface FactorRow {
@@ -294,13 +301,19 @@ const JSON_KEY_LABELS: Record<string, string> = {
   asof_date: '可见日',
   benchmark: '基准',
   benchmark_weight_matrix: '基准权重矩阵',
+  candidate_factor_weights: '候选因子权重',
+  candidate_factors: '候选因子',
   committee: '委员会',
   confidence: '置信度',
+  continue_discussion: '继续讨论',
+  counter_evidence: '反向证据',
   critiques: '互评意见',
   data_gaps: '数据缺口',
   decision_recording: '决策记录要求',
+  decision_status: '决策状态',
   defense: '自我辩护',
   evidence: '证据',
+  evidence_map: '证据地图',
   factor_count: '因子数量',
   factor_pool: '因子池',
   factor_weight_revision: '因子权重修订',
@@ -311,9 +324,12 @@ const JSON_KEY_LABELS: Record<string, string> = {
   fallback_policy: '失败处理',
   manager: '基金经理',
   manager_decision: '基金经理结论',
+  manager_notes: '基金经理备注',
   market_state_keys: '市场状态字段',
   membership_matrix: '成分矩阵',
   mode: '调用模式',
+  next_questions_for_manager: '给基金经理的问题',
+  next_round_decision: '下一步决策',
   objective: '目标约束',
   point: '评价内容',
   portfolio_constraints: '组合约束',
@@ -323,13 +339,20 @@ const JSON_KEY_LABELS: Record<string, string> = {
   rebalance: '调仓规则',
   rebalance_date: '调仓日',
   rejected_factors: '拒绝因子',
+  research_dossiers: '研究员档案',
+  research_dossiers_assessment: '研究员档案评估',
+  research_plan: '研究计划',
+  research_question: '研究问题',
+  research_stage: '研究阶段',
   researchers: '研究员',
+  resource_audit: '资源审计',
   resource_count: '资源数量',
   resource_count_by_type: '资源类型统计',
   resource_manifest_hash: '资源清单 Hash',
   resource_manifest_path: '资源清单路径',
   risk_budget: '风险预算',
   risk_notes: '风险提示',
+  risks: '风险',
   round: '轮次',
   rounds: '讨论过程',
   rounds_default: '默认轮次',
@@ -341,6 +364,7 @@ const JSON_KEY_LABELS: Record<string, string> = {
   strategy_code: '策略代码',
   strategy_name: '策略名称',
   strategy_type: '策略类型',
+  style_state_assessment: '风格状态判断',
   style_model: '风格模型',
   style_state_keys: '风格状态字段',
   style_tilt_suggestion: '风格倾斜建议',
@@ -369,6 +393,20 @@ function asList(value: unknown): unknown[] {
 function asTextList(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return value.map((item) => (typeof item === 'string' ? item : JSON.stringify(item))).filter(Boolean);
+}
+
+function firstString(...values: unknown[]): string | undefined {
+  return values.find((value): value is string => typeof value === 'string' && value.trim().length > 0);
+}
+
+function firstPresent(...values: unknown[]): unknown {
+  return values.find((value) => {
+    if (value === null || value === undefined) return false;
+    if (typeof value === 'string') return value.trim().length > 0;
+    if (Array.isArray(value)) return value.length > 0;
+    if (isRecord(value)) return Object.keys(value).length > 0;
+    return true;
+  });
 }
 
 function numberMap(value: unknown): Record<string, number> {
@@ -514,6 +552,7 @@ const StrategyTracking: React.FC<{ strategyKey: string }> = ({ strategyKey }) =>
   const [chatStage, setChatStage] = useState<string>('initial');
   const [chatView, setChatView] = useState<ChatView>('output');
   const trackingRef = useRef<TrackingSummary | undefined>(undefined);
+  const lastAutoLatestRef = useRef<string>('');
   const splitRef = useRef<HTMLDivElement | null>(null);
   const chartInstanceRef = useRef<any>(null);
   const [rightPanelWidth, setRightPanelWidth] = useState(520);
@@ -524,11 +563,15 @@ const StrategyTracking: React.FC<{ strategyKey: string }> = ({ strategyKey }) =>
     queryKey: ['strategy-tracking', strategyKey],
     queryFn: () => apiFetch<TrackingSummary>(`/strategy/research-tracking/${encodedKey}`),
     enabled: !!strategyKey,
+    refetchInterval: 15000,
   });
 
   useEffect(() => {
-    if (data?.latest_event_date && !selectedDate) {
+    if (!data?.latest_event_date) return;
+    const shouldFollowLatest = !selectedDate || selectedDate === lastAutoLatestRef.current;
+    if (shouldFollowLatest) {
       setSelectedDate(data.latest_event_date);
+      lastAutoLatestRef.current = data.latest_event_date;
     }
   }, [data?.latest_event_date, selectedDate]);
 
@@ -559,6 +602,7 @@ const StrategyTracking: React.FC<{ strategyKey: string }> = ({ strategyKey }) =>
       return apiFetch<EventDetail>(`/strategy/research-tracking/${encodedKey}/event/${encodeURIComponent(selectedDate)}${qs}`);
     },
     enabled: !!strategyKey && !!selectedDate && data?.available !== false,
+    refetchInterval: 15000,
   });
 
   useEffect(() => {
@@ -736,6 +780,9 @@ const StrategyTracking: React.FC<{ strategyKey: string }> = ({ strategyKey }) =>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: 38 }}>
           <div style={{ minWidth: 210 }}>
             <Text strong>{eventInfo?.rebalance_date || selectedDate}</Text>
+            <Tag color={data.has_nav === false ? 'gold' : 'blue'} style={{ marginLeft: 8 }}>{data.round}</Tag>
+            {data.has_nav === false ? <Tag color="orange">仅产物跟踪</Tag> : null}
+            {data.nav_scope === 'partial' ? <Tag color="cyan">阶段性 NAV</Tag> : null}
             <Text type="secondary" style={{ marginLeft: 8, fontSize: 12 }}>asof {eventInfo?.asof_date || '-'}</Text>
             <div style={{ color: 'var(--muted)', fontSize: 12, marginTop: 2 }}>
               {eventInfo?.effective_start || '-'} 至 {eventInfo?.effective_end || '-'}
@@ -761,7 +808,23 @@ const StrategyTracking: React.FC<{ strategyKey: string }> = ({ strategyKey }) =>
       </div>
 
       <div ref={splitRef} style={{ flex: 1, display: 'flex', padding: '0 12px 12px', overflow: 'hidden', minHeight: 0 }}>
-        <div style={{ ...panelStyle({ flex: '1 1 auto', minWidth: 420, padding: 8, display: 'flex' }) }}>
+        <div style={{ ...panelStyle({ flex: '1 1 auto', minWidth: 420, padding: 8, display: 'flex', flexDirection: 'column', gap: 8 }) }}>
+          {data.has_nav === false ? (
+            <Alert
+              type="info"
+              showIcon
+              message="当前轮次尚未产出 NAV replay"
+              description="图表使用调仓事件占位线；右侧仍跟踪最新轮次的 feature pack、prompt、committee report、ledger 等产物。"
+            />
+          ) : null}
+          {data.nav_scope === 'partial' ? (
+            <Alert
+              type="info"
+              showIcon
+              message="当前显示阶段性 NAV replay"
+              description={`已回放至 ${data.metrics?.end_date || data.latest_event_date || '-'}；后续调仓月完成后会继续刷新 ledger 与阶段性 NAV。`}
+            />
+          ) : null}
           <ReactECharts
             option={chartOption}
             style={{ flex: 1, height: '100%', minHeight: 420 }}
@@ -1372,13 +1435,109 @@ const OutputSchemaSummary: React.FC<{ value: unknown }> = ({ value }) => {
   );
 };
 
+const CandidateFactorsView: React.FC<{ value: unknown; limit?: number }> = ({ value, limit = 12 }) => {
+  const items = asList(value);
+  if (!items.length) return <Text type="secondary" style={{ fontSize: 12 }}>无</Text>;
+  return (
+    <div style={{ display: 'grid', gap: 8 }}>
+      {items.slice(0, limit).map((item, idx) => {
+        if (!isRecord(item)) {
+          return <Tag key={`${String(item)}-${idx}`} color="blue">{String(item)}</Tag>;
+        }
+        const factor = formatJsonScalar('factor', item.factor);
+        const reason = firstString(item.reason, item.role_in_style);
+        const evidence = firstPresent(item.evidence, item.evidence_map);
+        const risks = firstPresent(item.risks, item.risk_notes);
+        return (
+          <div key={`${factor}-${idx}`} style={{ borderLeft: '2px solid var(--line)', paddingLeft: 8, display: 'grid', gap: 5 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <Text style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>{factor}</Text>
+              {item.priority !== undefined ? <Tag>优先级 {formatJsonScalar('priority', item.priority)}</Tag> : null}
+            </div>
+            {reason ? <Text style={{ fontSize: 12, lineHeight: 1.5 }}>{reason}</Text> : null}
+            {evidence ? (
+              <div>
+                <Text type="secondary" style={{ fontSize: 11 }}>证据</Text>
+                <TextList items={evidence} limit={3} />
+              </div>
+            ) : null}
+            {risks ? (
+              <div>
+                <Text type="secondary" style={{ fontSize: 11 }}>风险</Text>
+                <TextList items={risks} limit={3} />
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
+      {items.length > limit ? <Text type="secondary" style={{ fontSize: 12 }}>还有 {items.length - limit} 项未展开</Text> : null}
+    </div>
+  );
+};
+
+const EvidenceMapView: React.FC<{ value: unknown; limit?: number }> = ({ value, limit = 8 }) => {
+  const items = asList(value);
+  if (!items.length) return <Text type="secondary" style={{ fontSize: 12 }}>无</Text>;
+  return (
+    <div style={{ display: 'grid', gap: 8 }}>
+      {items.slice(0, limit).map((item, idx) => {
+        if (!isRecord(item)) {
+          return <Text key={idx} style={{ fontSize: 12, lineHeight: 1.5 }}>{String(item)}</Text>;
+        }
+        return (
+          <div key={idx} style={{ borderLeft: '2px solid var(--line)', paddingLeft: 8, display: 'grid', gap: 5 }}>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+              {item.strength ? <Tag color="blue">{formatJsonScalar('strength', item.strength)}</Tag> : null}
+              <Text style={{ fontSize: 12, lineHeight: 1.5 }}>{formatJsonScalar('claim', item.claim)}</Text>
+            </div>
+            <TextList items={item.evidence} limit={4} />
+            {asList(item.counter_evidence).length ? (
+              <div>
+                <Text type="secondary" style={{ fontSize: 11 }}>反向证据</Text>
+                <TextList items={item.counter_evidence} limit={3} />
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
+      {items.length > limit ? <Text type="secondary" style={{ fontSize: 12 }}>还有 {items.length - limit} 条未展开</Text> : null}
+    </div>
+  );
+};
+
+const ResourceAuditView: React.FC<{ value: unknown }> = ({ value }) => {
+  if (!isRecord(value)) return <GenericJsonView value={value} />;
+  return (
+    <div style={{ display: 'grid', gap: 8 }}>
+      <DetailSection title="数据缺口"><TextList items={value.data_gaps} limit={12} /></DetailSection>
+      <DetailSection title="读取路径"><TextList items={value.read_paths} limit={10} /></DetailSection>
+      <DetailSection title="工作区产物"><TextList items={value.workspace_artifacts} limit={10} /></DetailSection>
+    </div>
+  );
+};
+
 const AgentMiniSummary: React.FC<{ item: Record<string, unknown> }> = ({ item }) => {
   const response = isRecord(item.response) ? item.response : item;
   const managerDecision = isRecord(response.manager_decision) ? response.manager_decision : undefined;
-  const text = asString(response.view) || asString(response.argument) || asString(response.defense) || asString(managerDecision?.rationale);
-  const weights = numberMap(response.factor_weight_suggestion || response.factor_weight_revision || response.factor_weights);
+  const nextRoundDecision = isRecord(response.next_round_decision) ? response.next_round_decision : undefined;
+  const styleAssessment = isRecord(response.style_state_assessment) ? response.style_state_assessment : undefined;
+  const resourceAudit = isRecord(response.resource_audit) ? response.resource_audit : undefined;
+  const text = firstString(
+    response.view,
+    response.argument,
+    response.defense,
+    response.manager_notes,
+    response.research_question,
+    managerDecision?.rationale,
+    nextRoundDecision?.reason,
+    styleAssessment?.reason,
+  );
+  const weights = numberMap(response.factor_weight_suggestion || response.factor_weight_revision || response.factor_weights || response.candidate_factor_weights);
   const role = asString(item.role) || asString(response.researcher) || asString(item.agent) || 'agent';
   const stage = asString(item.stage);
+  const evidenceCount = asList(response.evidence).length || asList(response.evidence_map).length;
+  const riskCount = asList(response.risk_notes).length + asList(response.rejected_factors).length;
+  const gapCount = asList(response.data_gaps).length || asList(resourceAudit?.data_gaps).length;
   return (
     <div style={{ borderLeft: '2px solid var(--line)', paddingLeft: 8, display: 'grid', gap: 5 }}>
       <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
@@ -1395,7 +1554,7 @@ const AgentMiniSummary: React.FC<{ item: Record<string, unknown> }> = ({ item })
         </div>
       ) : null}
       <Text type="secondary" style={{ fontSize: 11 }}>
-        证据 {asList(response.evidence).length} 条 · 风险 {asList(response.risk_notes).length} 条 · 缺口 {asList(response.data_gaps).length} 条
+        证据 {evidenceCount} 条 · 风险/拒绝 {riskCount} 条 · 缺口 {gapCount} 条
       </Text>
     </div>
   );
@@ -1440,26 +1599,55 @@ const PromptView: React.FC<{ content: string }> = ({ content }) => {
   );
 };
 
-const ResearcherOutputView: React.FC<{ response: Record<string, unknown> }> = ({ response }) => (
-  <div>
-    <FieldGrid
-      items={[
-        { label: '研究员', value: formatJsonScalar('researcher', response.researcher) },
-        { label: '风格倾斜建议', value: formatJsonScalar('style_tilt_suggestion', response.style_tilt_suggestion) },
-      ]}
-    />
-    <DetailSection title="观点">
-      <Paragraph style={{ margin: 0, fontSize: 12, lineHeight: 1.6 }}>{formatJsonScalar('view', response.view)}</Paragraph>
-    </DetailSection>
-    <DetailSection title="首选因子">
-      <TagList items={response.preferred_factors} color="blue" />
-    </DetailSection>
-    <WeightMapView title="因子权重建议" weights={numberMap(response.factor_weight_suggestion)} />
-    <DetailSection title="证据"><TextList items={response.evidence} /></DetailSection>
-    <DetailSection title="风险提示"><TextList items={response.risk_notes} /></DetailSection>
-    <DetailSection title="数据缺口"><TextList items={response.data_gaps} /></DetailSection>
-  </div>
-);
+const ResearcherOutputView: React.FC<{ response: Record<string, unknown> }> = ({ response }) => {
+  const styleAssessment = isRecord(response.style_state_assessment) ? response.style_state_assessment : undefined;
+  const resourceAudit = isRecord(response.resource_audit) ? response.resource_audit : undefined;
+  const candidateFactors = firstPresent(response.preferred_factors, response.candidate_factors);
+  const viewText = firstString(response.view, styleAssessment?.reason, response.research_question);
+  const evidence = firstPresent(response.evidence, response.evidence_map);
+  const dataGaps = firstPresent(response.data_gaps, resourceAudit?.data_gaps);
+  return (
+    <div>
+      <FieldGrid
+        items={[
+          { label: '研究员', value: formatJsonScalar('researcher', response.researcher) },
+          { label: '研究阶段', value: formatJsonScalar('research_stage', response.research_stage) },
+          { label: '置信度', value: formatJsonScalar('confidence', response.confidence) },
+          { label: '风格倾斜建议', value: formatJsonScalar('style_tilt_suggestion', response.style_tilt_suggestion) },
+        ]}
+      />
+      {viewText ? (
+        <DetailSection title={response.view ? '观点' : '研究问题/风格判断'}>
+          <Paragraph style={{ margin: 0, fontSize: 12, lineHeight: 1.6 }}>{viewText}</Paragraph>
+        </DetailSection>
+      ) : null}
+      {styleAssessment ? (
+        <DetailSection title="风格状态判断">
+          <GenericJsonView value={styleAssessment} />
+        </DetailSection>
+      ) : null}
+      <DetailSection title="候选/首选因子">
+        <CandidateFactorsView value={candidateFactors} />
+      </DetailSection>
+      <WeightMapView title="因子权重建议" weights={numberMap(response.factor_weight_suggestion)} />
+      <DetailSection title="证据地图">
+        {asList(response.evidence_map).length ? <EvidenceMapView value={response.evidence_map} /> : <TextList items={evidence} />}
+      </DetailSection>
+      <DetailSection title="研究计划"><TextList items={response.research_plan} /></DetailSection>
+      <DetailSection title="拒绝因子"><RejectedFactorsView value={response.rejected_factors} /></DetailSection>
+      <DetailSection title="风险提示"><TextList items={response.risk_notes} /></DetailSection>
+      <DetailSection title="数据缺口"><TextList items={dataGaps} /></DetailSection>
+      {resourceAudit ? (
+        <DetailSection title="资源审计">
+          <ResourceAuditView value={resourceAudit} />
+        </DetailSection>
+      ) : null}
+      {asList(response.next_questions_for_manager).length ? (
+        <DetailSection title="给基金经理的问题"><TextList items={response.next_questions_for_manager} /></DetailSection>
+      ) : null}
+    </div>
+  );
+};
 
 const RoundOutputView: React.FC<{ response: Record<string, unknown> }> = ({ response }) => (
   <div>
@@ -1507,10 +1695,55 @@ const RejectedFactorsView: React.FC<{ value: unknown }> = ({ value }) => {
   );
 };
 
+const ResearchDossierAssessmentView: React.FC<{ value: unknown }> = ({ value }) => {
+  const items = asList(value).filter(isRecord);
+  if (!items.length) return <Text type="secondary" style={{ fontSize: 12 }}>无</Text>;
+  return (
+    <div style={{ display: 'grid', gap: 8 }}>
+      {items.map((item, idx) => (
+        <div key={idx} style={{ borderLeft: '2px solid var(--line)', paddingLeft: 8, display: 'grid', gap: 5 }}>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+            <Tag color="blue">{formatJsonScalar('researcher', item.researcher)}</Tag>
+            {item.sufficient !== undefined ? <Tag color={item.sufficient ? 'green' : 'orange'}>{formatJsonScalar('sufficient', item.sufficient)}</Tag> : null}
+          </div>
+          <div>
+            <Text type="secondary" style={{ fontSize: 11 }}>采纳因子</Text>
+            <TagList items={item.accepted_factors} color="green" />
+          </div>
+          <div>
+            <Text type="secondary" style={{ fontSize: 11 }}>关注点</Text>
+            <TextList items={item.concerns} limit={6} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+};
+
+const ResearchDossierListView: React.FC<{ value: unknown }> = ({ value }) => {
+  const items = asList(value).filter(isRecord);
+  if (!items.length) return <Text type="secondary" style={{ fontSize: 12 }}>无</Text>;
+  return (
+    <div style={{ display: 'grid', gap: 10 }}>
+      {items.map((item, idx) => (
+        <div key={idx} style={{ borderLeft: '2px solid var(--line)', paddingLeft: 8 }}>
+          <ResearcherOutputView response={item} />
+        </div>
+      ))}
+    </div>
+  );
+};
+
 const ManagerOutputView: React.FC<{ response: Record<string, unknown> }> = ({ response }) => {
   const decision = isRecord(response.manager_decision) ? response.manager_decision : response;
   const roster = isRecord(response.agent_roster) ? response.agent_roster : {};
-  const weights = numberMap(response.factor_weights || decision.factor_weights);
+  const nextRoundDecision = isRecord(response.next_round_decision) ? response.next_round_decision : undefined;
+  const diagnosticsReview = firstPresent(decision.post_selection_diagnostics_review, response.post_selection_diagnostics_review);
+  const selectedFactors = firstPresent(decision.selected_factors, response.selected_factors, response.candidate_factors);
+  const rejectedFactors = firstPresent(decision.rejected_factors, response.rejected_factors);
+  const dataGaps = firstPresent(decision.data_gaps, response.data_gaps);
+  const rationale = firstString(decision.rationale, response.rationale, response.manager_notes, nextRoundDecision?.reason);
+  const weights = numberMap(response.factor_weights || decision.factor_weights || response.candidate_factor_weights);
   const styleTilts = numberMap(response.style_tilts || decision.style_tilts);
   const constraints = isRecord(response.portfolio_constraints) ? response.portfolio_constraints : isRecord(decision.portfolio_constraints) ? decision.portfolio_constraints : {};
   const riskBudget = isRecord(response.risk_budget) ? response.risk_budget : isRecord(decision.risk_budget) ? decision.risk_budget : {};
@@ -1523,6 +1756,8 @@ const ManagerOutputView: React.FC<{ response: Record<string, unknown> }> = ({ re
           { label: '可见日', value: formatJsonScalar('asof_date', response.asof_date || decision.asof_date) },
           { label: '调仓日', value: formatJsonScalar('rebalance_date', response.rebalance_date || decision.rebalance_date) },
           { label: '置信度', value: formatJsonScalar('confidence', decision.confidence) },
+          { label: '决策状态', value: formatJsonScalar('decision_status', response.decision_status || decision.status) },
+          { label: '继续讨论', value: formatJsonScalar('continue_discussion', response.continue_discussion) },
           { label: 'Feature Pack Hash', value: shortText(asString(response.feature_pack_hash), 18) },
         ]}
       />
@@ -1531,12 +1766,12 @@ const ManagerOutputView: React.FC<{ response: Record<string, unknown> }> = ({ re
         <div style={{ marginTop: 6 }}><TagList items={roster.researchers} color="blue" /></div>
       </DetailSection>
       <DetailSection title="基金经理结论">
-        <Paragraph style={{ margin: 0, fontSize: 12, lineHeight: 1.6 }}>{formatJsonScalar('rationale', decision.rationale)}</Paragraph>
+        <Paragraph style={{ margin: 0, fontSize: 12, lineHeight: 1.6 }}>{rationale || '未提供'}</Paragraph>
       </DetailSection>
-      <DetailSection title="入选因子">
-        <TagList items={decision.selected_factors} color="green" />
+      <DetailSection title={response.candidate_factors && !decision.selected_factors ? '候选因子' : '入选因子'}>
+        <CandidateFactorsView value={selectedFactors} />
       </DetailSection>
-      <WeightMapView title="最终因子权重" weights={weights} />
+      <WeightMapView title={response.candidate_factor_weights && !decision.factor_weights ? '候选因子权重' : '最终因子权重'} weights={weights} />
       <WeightMapView title="风格倾斜" weights={styleTilts} />
       <DetailSection title="风险预算">
         <GenericJsonView value={riskBudget} />
@@ -1544,12 +1779,32 @@ const ManagerOutputView: React.FC<{ response: Record<string, unknown> }> = ({ re
       <DetailSection title="组合约束">
         <GenericJsonView value={constraints} />
       </DetailSection>
+      {nextRoundDecision ? (
+        <DetailSection title="下一步决策">
+          <GenericJsonView value={nextRoundDecision} />
+        </DetailSection>
+      ) : null}
+      {diagnosticsReview ? (
+        <DetailSection title="诊断复核">
+          <GenericJsonView value={diagnosticsReview} />
+        </DetailSection>
+      ) : null}
       <DetailSection title="拒绝因子">
-        <RejectedFactorsView value={decision.rejected_factors} />
+        <RejectedFactorsView value={rejectedFactors} />
       </DetailSection>
       <DetailSection title="数据缺口">
-        <TextList items={decision.data_gaps} limit={20} />
+        <TextList items={dataGaps} limit={20} />
       </DetailSection>
+      {asList(response.research_dossiers_assessment).length ? (
+        <DetailSection title="研究员档案评估" extra={<Tag>{asList(response.research_dossiers_assessment).length} 位研究员</Tag>}>
+          <ResearchDossierAssessmentView value={response.research_dossiers_assessment} />
+        </DetailSection>
+      ) : null}
+      {asList(response.research_dossiers).length ? (
+        <DetailSection title="研究员档案" extra={<Tag>{asList(response.research_dossiers).length} 位研究员</Tag>}>
+          <ResearchDossierListView value={response.research_dossiers} />
+        </DetailSection>
+      ) : null}
       {initialOpinions.length ? (
         <DetailSection title="初始意见摘要" extra={<Tag>{initialOpinions.length} 位研究员</Tag>}>
           <div style={{ display: 'grid', gap: 9 }}>
@@ -1573,13 +1828,23 @@ const AgentOutputView: React.FC<{ output: ChatOutput }> = ({ output }) => {
     return <Text style={{ fontSize: 12 }}>{formatJsonScalar('response', output.response)}</Text>;
   }
   const response = output.response;
-  if ('manager_decision' in response || output.agent === 'manager') {
+  const isManagerOutput = output.agent === 'manager'
+    || 'manager_decision' in response
+    || 'manager_notes' in response
+    || 'candidate_factor_weights' in response
+    || 'decision_status' in response
+    || 'next_round_decision' in response;
+  const isResearcherOutput = 'researcher' in response
+    || 'research_stage' in response
+    || 'style_state_assessment' in response
+    || ('candidate_factors' in response && 'factor_weight_suggestion' in response);
+  if (isManagerOutput) {
     return <ManagerOutputView response={response} />;
   }
   if ('argument' in response || 'factor_weight_revision' in response || 'critiques' in response) {
     return <RoundOutputView response={response} />;
   }
-  if ('view' in response || 'factor_weight_suggestion' in response || 'preferred_factors' in response) {
+  if (isResearcherOutput || 'view' in response || 'factor_weight_suggestion' in response || 'preferred_factors' in response) {
     return <ResearcherOutputView response={response} />;
   }
   return <ReadableJsonBlock title="输出 JSON" value={response} />;

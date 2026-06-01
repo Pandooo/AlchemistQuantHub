@@ -1814,6 +1814,23 @@ datasets:
     - stock_code
     - con_date
     - con_year
+  gogoal_consensus_roll:
+    asset_col: stock_code
+    backend: parquet
+    cache_dir: gogoal/consensus_roll
+    date_col: con_date
+    description: 个股 TTM 滚动一致预期数据
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_consensus_roll
+    tags:
+    - 一致预测
+    - 滚动一致预期
+    unique_key:
+    - stock_code
+    - con_date
   gogoal_consensus_rating:
     asset_col: stock_code
     backend: parquet

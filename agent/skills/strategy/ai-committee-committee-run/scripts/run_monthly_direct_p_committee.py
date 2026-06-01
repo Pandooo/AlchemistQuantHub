@@ -22,6 +22,125 @@ def _write_json(path: str | Path, data: Any) -> None:
     out.write_text(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
+def _skill_strategy_dir() -> Path:
+    return Path(__file__).resolve().parents[2]
+
+
+def _first_completed_rebalance_date(round_dir: Path) -> str | None:
+    dates = {
+        path.stem
+        for path in (round_dir / "committee_reports").glob("*.json")
+        if path.is_file() and not path.name.endswith(".raw.json")
+    }
+    dates.update(
+        path.stem
+        for path in (round_dir / "feature_packs").glob("*.json")
+        if path.is_file()
+    )
+    return min(dates) if dates else None
+
+
+def _run_refresh_step(command: list[str]) -> dict[str, Any]:
+    result = subprocess.run(command, text=True, capture_output=True, check=False)
+    return {
+        "command": command,
+        "exit_code": result.returncode,
+        "stdout": result.stdout,
+        "stderr": result.stderr,
+    }
+
+
+def _refresh_partial_nav(
+    *,
+    round_dir: Path,
+    end_date: str,
+    nav_start_date: str | None,
+    portfolio_mode: str,
+    output_stem: str,
+) -> dict[str, Any]:
+    """Refresh deterministic downstream artifacts after one committee report.
+
+    The committee report remains the LLM boundary. Everything in this helper is
+    deterministic: target weight construction, append-only ledger, process
+    manifest, and close-to-close NAV replay.
+    """
+    start_date = nav_start_date or _first_completed_rebalance_date(round_dir)
+    if not start_date:
+        return {"status": "skipped", "reason": "no completed committee reports"}
+
+    strategy_dir = _skill_strategy_dir()
+    committee_scripts = Path(__file__).resolve().parent
+    ledger_script = strategy_dir / "ai-committee-decision-ledger" / "scripts" / "append_monthly_ledgers.py"
+    replay_script = strategy_dir / "ai-committee-construct" / "scripts" / "replay_ledger_nav.py"
+    results_dir = round_dir / "results"
+    commands = [
+        [
+            sys.executable,
+            str(committee_scripts / "build_monthly_target_weights.py"),
+            "--round-dir",
+            str(round_dir),
+            "--end-date",
+            end_date,
+            "--portfolio-mode",
+            portfolio_mode,
+            "--stop-on-failure",
+        ],
+        [
+            sys.executable,
+            str(ledger_script),
+            "--round-dir",
+            str(round_dir),
+            "--end-date",
+            end_date,
+            "--require-target-weights",
+            "--stop-on-failure",
+        ],
+        [
+            sys.executable,
+            str(committee_scripts / "record_monthly_decision_process.py"),
+            "--round-dir",
+            str(round_dir),
+            "--end-date",
+            end_date,
+            "--stop-on-failure",
+        ],
+        [
+            sys.executable,
+            str(replay_script),
+            "--ledger-dir",
+            str(round_dir / "decision_ledger"),
+            "--start-date",
+            start_date,
+            "--end-date",
+            end_date,
+            "--output-csv",
+            str(results_dir / f"{output_stem}.csv"),
+            "--output-json",
+            str(results_dir / f"{output_stem}_metrics.json"),
+        ],
+    ]
+
+    steps: list[dict[str, Any]] = []
+    for command in commands:
+        step = _run_refresh_step(command)
+        steps.append(step)
+        if step["exit_code"] != 0:
+            return {
+                "status": "failed",
+                "start_date": start_date,
+                "end_date": end_date,
+                "steps": steps,
+            }
+    return {
+        "status": "ok",
+        "start_date": start_date,
+        "end_date": end_date,
+        "nav_csv": str(results_dir / f"{output_stem}.csv"),
+        "metrics_json": str(results_dir / f"{output_stem}_metrics.json"),
+        "steps": steps,
+    }
+
+
 def _date_in_range(date: str, start: str | None, end: str | None) -> bool:
     if start and date < start:
         return False
@@ -121,6 +240,11 @@ def main() -> int:
     parser.add_argument("--resume-existing", action="store_true")
     parser.add_argument("--stop-on-failure", action="store_true")
     parser.add_argument("--max-parallel-months", type=int, default=1)
+    parser.add_argument("--refresh-partial-nav", action=argparse.BooleanOptionalAction, default=True)
+    parser.add_argument("--partial-nav-output-stem", default="nav_partial")
+    parser.add_argument("--partial-nav-start-date", default=None)
+    parser.add_argument("--partial-nav-portfolio-mode", default="active_long_only", choices=["active_long_only", "index_enhancement"])
+    parser.add_argument("--strict-partial-nav-refresh", action="store_true")
     args = parser.parse_args()
 
     round_dir = Path(args.round_dir)
@@ -157,8 +281,20 @@ def main() -> int:
                 codex_sandbox=args.codex_sandbox,
                 resume_existing=args.resume_existing,
             )
+            if item.get("status") == "ok" and args.refresh_partial_nav:
+                item["partial_nav_refresh"] = _refresh_partial_nav(
+                    round_dir=round_dir,
+                    end_date=str(item["rebalance_date"]),
+                    nav_start_date=args.partial_nav_start_date,
+                    portfolio_mode=args.partial_nav_portfolio_mode,
+                    output_stem=args.partial_nav_output_stem,
+                )
             artifacts.append(item)
             write_summary()
+            if item.get("partial_nav_refresh", {}).get("status") not in (None, "ok") and args.strict_partial_nav_refresh:
+                exit_code = 1
+                if args.stop_on_failure:
+                    break
             if item.get("status") != "ok":
                 exit_code = 1
                 if args.stop_on_failure:
@@ -195,9 +331,21 @@ def main() -> int:
                 future = next(iter(done))
                 futures.pop(future)
                 item = future.result()
+                if item.get("status") == "ok" and args.refresh_partial_nav:
+                    item["partial_nav_refresh"] = _refresh_partial_nav(
+                        round_dir=round_dir,
+                        end_date=str(item["rebalance_date"]),
+                        nav_start_date=args.partial_nav_start_date,
+                        portfolio_mode=args.partial_nav_portfolio_mode,
+                        output_stem=args.partial_nav_output_stem,
+                    )
                 artifacts.append(item)
                 artifacts.sort(key=lambda x: str(x.get("rebalance_date")))
                 write_summary()
+                if item.get("partial_nav_refresh", {}).get("status") not in (None, "ok") and args.strict_partial_nav_refresh:
+                    exit_code = 1
+                    if args.stop_on_failure:
+                        break
                 if item.get("status") != "ok":
                     exit_code = 1
                     if args.stop_on_failure:

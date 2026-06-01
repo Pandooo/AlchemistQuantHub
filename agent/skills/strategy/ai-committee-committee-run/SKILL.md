@@ -5,7 +5,7 @@ argument-hint: --feature-pack <json> [--raw-response <json>]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 phase: 3
 depends-on: ["feature_pack 已生成并通过 PIT 校验"]
-produces: ["rounds/r{N}/committee_reports/<rebalance_date>.json"]
+produces: ["rounds/r{N}/committee_reports/<rebalance_date>.json", "rounds/r{N}/decision_ledger/*.json", "rounds/r{N}/results/nav_partial.csv"]
 next: /auto-strategy-ai-committee:decision-ledger
 skip-allowed: false
 ---
@@ -92,6 +92,26 @@ direct runner 的执行拓扑为: 初始四研究员并行价值研究 → manag
 runner 会为每个 agent prompt 创建 `executed/agent_workspaces/<prompt_stem>/` 并注入
 `agent_workspace_path`; agent 可在该目录写临时脚本和中间结果做数据比较, 但不得写
 feature pack、resource manifest、ledger 或 committee report。
+
+月度 direct runner 默认在每个 `committee_report` 成功落盘后刷新确定性后处理:
+
+1. `build_monthly_target_weights.py` 为已完成 report 补 `manager_decision.target_weights`
+2. `append_monthly_ledgers.py` 以 append-only 规则写 `decision_ledger`
+3. `record_monthly_decision_process.py` 串联 feature pack / prompt / report / ledger 证据链
+4. `replay_ledger_nav.py` 输出 `results/nav_partial.csv` 与 `nav_partial_metrics.json`
+
+该刷新不重新调用 LLM, 默认非 fatal; 如需恢复旧行为传 `--no-refresh-partial-nav`, 如需刷新失败即中止传 `--strict-partial-nav-refresh --stop-on-failure`。完整轮次完成后仍可单独输出正式 `nav_2024_2025.csv`。
+
+如果月度 runner 是旧版本启动, 或需要给正在运行的轮次补一个独立监控器, 可启动 deterministic watcher:
+
+```bash
+.venv/bin/python3 agent/skills/strategy/ai-committee-committee-run/scripts/refresh_partial_nav.py \
+  --round-dir rounds/r4 \
+  --watch \
+  --interval-seconds 30
+```
+
+watcher 只监听已完成的 `committee_reports/*.json`, 最新 report 日期超过 `nav_partial_metrics.json#end_date` 时才刷新 ledger / decision process / partial NAV。
 
 ### 1.5 候选因子后诊断
 

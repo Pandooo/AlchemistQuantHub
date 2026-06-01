@@ -24,6 +24,9 @@ def _load_registry(path: Path) -> dict[str, Any]:
 
 _EXACT_PLACEHOLDER_RE = re.compile(r"^\{([A-Za-z_][A-Za-z0-9_]*)\}$")
 _PLANNED_CONTRACT_STATUSES = {"auto_ready", "derived_auto_ready"}
+_RICEQUANT_UNIVERSE_RE = re.compile(
+    r"^ricequant_cn_eq_stock_universe_1d_index_[0-9]{6}_[a-z0-9]+_member$"
+)
 
 
 def _match_any(patterns: list[str] | None, value: str) -> tuple[bool, dict[str, Any]]:
@@ -112,6 +115,44 @@ def _classify(row: dict[str, Any], registry: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _calendar_anchor_for_node(node: dict[str, Any]) -> str | None:
+    build_spec = node.get("build_spec") or {}
+    fields_spec = build_spec.get("fields_spec") or {}
+    anchor = fields_spec.get("calendar_dates_from_matrix")
+    if anchor:
+        return str(anchor)
+    if (
+        node.get("contract_id") == "builtin_universe_membership"
+        and _RICEQUANT_UNIVERSE_RE.fullmatch(str(node.get("code") or ""))
+    ):
+        return "ricequant_cn_eq_stock_quote_1d_close"
+    return None
+
+
+def _apply_calendar_anchor_guard(node: dict[str, Any], project_root: Path) -> None:
+    if node.get("contract_status") not in _PLANNED_CONTRACT_STATUSES:
+        return
+    anchor = _calendar_anchor_for_node(node)
+    target = node.get("target_watermark")
+    if not anchor or not target:
+        return
+    anchor_path = project_root / ".data" / "matrix" / f"{anchor}.parquet"
+    if not anchor_path.exists():
+        return
+    anchor_watermark = lineage_scan._cached_matrix_watermark(str(anchor_path))
+    if anchor_watermark and str(target) > str(anchor_watermark):
+        node["status"] = "blocked"
+        node["action"] = "wait_for_calendar_anchor"
+        node["contract_status"] = "blocked_calendar_anchor"
+        node["blockers"] = list(node.get("blockers") or []) + [
+            f"calendar_anchor:{anchor}:{anchor_watermark}<{target}"
+        ]
+        node["notes"] = (
+            str(node.get("notes") or "")
+            + f" 日历锚 {anchor} 仅到 {anchor_watermark}，raw 水位 {target}，需等待锚点 raw/matrix 更新。"
+        ).strip()
+
+
 def build_plan(project_root: Path, *, include_watermark: bool = True) -> dict[str, Any]:
     skill_dir = Path(__file__).resolve().parents[1]
     registry_path = skill_dir / "references" / "raw-to-matrix-build-registry.yaml"
@@ -128,25 +169,25 @@ def build_plan(project_root: Path, *, include_watermark: bool = True) -> dict[st
                 if raw.get("watermark")
             }
         )
-        matrix_nodes.append(
-            {
-                "id": f"matrix:{row['name']}",
-                "type": "matrix",
-                "code": row["name"],
-                "status": "planned" if contract["status"] in _PLANNED_CONTRACT_STATUSES else "blocked",
-                "action": contract["action"],
-                "contract_status": contract["status"],
-                "contract_id": contract["contract_id"],
-                "runner": contract["runner"],
-                "previous_watermark": row.get("matrix_watermark"),
-                "target_watermark": target_watermarks[-1] if target_watermarks else None,
-                "raws": row.get("raws", []),
-                "issues": row.get("issues", []),
-                "blockers": contract["required_registry_fields"] + contract["required_transform"],
-                "build_spec": contract["build_spec"],
-                "notes": contract["notes"],
-            }
-        )
+        node = {
+            "id": f"matrix:{row['name']}",
+            "type": "matrix",
+            "code": row["name"],
+            "status": "planned" if contract["status"] in _PLANNED_CONTRACT_STATUSES else "blocked",
+            "action": contract["action"],
+            "contract_status": contract["status"],
+            "contract_id": contract["contract_id"],
+            "runner": contract["runner"],
+            "previous_watermark": row.get("matrix_watermark"),
+            "target_watermark": target_watermarks[-1] if target_watermarks else None,
+            "raws": row.get("raws", []),
+            "issues": row.get("issues", []),
+            "blockers": contract["required_registry_fields"] + contract["required_transform"],
+            "build_spec": contract["build_spec"],
+            "notes": contract["notes"],
+        }
+        _apply_calendar_anchor_guard(node, project_root)
+        matrix_nodes.append(node)
 
     counts = Counter(node["contract_status"] for node in matrix_nodes)
     by_contract: dict[str, list[str]] = defaultdict(list)

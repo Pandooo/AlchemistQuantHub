@@ -134,7 +134,12 @@ def _read_raw_files(
     return pd.concat(frames, ignore_index=True) if len(frames) > 1 else frames[0].copy()
 
 
-def _apply_loader_ops(df: pd.DataFrame, loader: dict[str, Any]) -> pd.DataFrame:
+def _apply_loader_ops(
+    df: pd.DataFrame,
+    loader: dict[str, Any],
+    *,
+    date_col: str | None = None,
+) -> pd.DataFrame:
     row_filter = loader.get("row_filter")
     if row_filter:
         column = row_filter.get("column")
@@ -144,13 +149,44 @@ def _apply_loader_ops(df: pd.DataFrame, loader: dict[str, Any]) -> pd.DataFrame:
                 df = df[series.str.contains(str(row_filter["contains"]), na=False)]
             if "equals" in row_filter:
                 df = df[series == str(row_filter["equals"])]
+            if "regex" in row_filter:
+                df = df[series.str.match(str(row_filter["regex"]), na=False)]
     add_constant = loader.get("add_constant_field")
     if add_constant:
         df = df.copy()
         df[str(add_constant["field"])] = add_constant.get("value", 1.0)
+    derive_field = loader.get("derive_field")
+    if derive_field:
+        name = str(derive_field.get("name") or "")
+        if name == "quote_limit_hit_from_high_low_volume":
+            required = {"high", "low", "volume"}
+            missing = sorted(required.difference(df.columns))
+            if missing:
+                raise ValueError(f"{name} missing raw columns: {missing}")
+            df = df.copy()
+            high = pd.to_numeric(df["high"], errors="coerce")
+            low = pd.to_numeric(df["low"], errors="coerce")
+            volume = pd.to_numeric(df["volume"], errors="coerce")
+            target = str(derive_field.get("field") or "limit_hit")
+            df[target] = ((high == low) & (volume > 0)).astype("int8")
     dropna_subset = [col for col in loader.get("dropna_subset") or [] if col in df.columns]
     if dropna_subset:
+        preserve_latest = pd.DataFrame()
+        if loader.get("preserve_watermark_rows") and date_col and date_col in df.columns and not df.empty:
+            dates = pd.to_datetime(df[date_col], errors="coerce")
+            latest = dates.max()
+            if pd.notna(latest):
+                preserve_latest = df.loc[dates == latest].copy()
         df = df.dropna(subset=dropna_subset)
+        if not preserve_latest.empty:
+            remaining_dates = (
+                pd.to_datetime(df[date_col], errors="coerce")
+                if date_col in df.columns and not df.empty
+                else pd.Series(dtype="datetime64[ns]")
+            )
+            latest = pd.to_datetime(preserve_latest[date_col], errors="coerce").max()
+            if pd.notna(latest) and (remaining_dates.empty or not bool((remaining_dates == latest).any())):
+                df = pd.concat([df, preserve_latest], ignore_index=True)
     dedupe_subset = [col for col in loader.get("drop_duplicates_subset") or [] if col in df.columns]
     if dedupe_subset:
         df = df.drop_duplicates(subset=dedupe_subset, keep="last")
@@ -178,7 +214,7 @@ def _load_raw(
     keys = [key for key in raw_spec.unique_key if key in df.columns]
     if keys and not df.empty:
         df = df.drop_duplicates(subset=keys, keep="last")
-    return _apply_loader_ops(df, loader)
+    return _apply_loader_ops(df, loader, date_col=date_col)
 
 
 def _prepare_fields_spec(

@@ -60,6 +60,12 @@ def _classify_prompt(stem: str) -> dict[str, Any]:
             "round": None,
             "role": "manager",
         }
+    if stem == "98_manager_after_diagnostics":
+        return {
+            "stage": "manager_after_diagnostics",
+            "round": None,
+            "role": "manager",
+        }
     return {
         "stage": "unknown",
         "round": None,

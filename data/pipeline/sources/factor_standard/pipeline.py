@@ -3387,25 +3387,33 @@ class FactorStandardPipeline:
     @staticmethod
     def _write_frame(path: Path, frame: pd.DataFrame, *, merge: bool = False) -> None:
         """写 parquet; merge=True 时与旧数据按 index 去重合并."""
-        out = frame
-        if not isinstance(out.index, pd.DatetimeIndex):
-            try:
-                out.index = pd.to_datetime(out.index)
-            except Exception:
-                pass
+        def normalize_score_frame(df: pd.DataFrame) -> pd.DataFrame:
+            out = df.copy()
+            out.index = pd.to_datetime(out.index, errors="coerce", format="mixed")
+            out = out[~out.index.isna()]
+            out.index = pd.DatetimeIndex(out.index, name=out.index.name or "date")
+
+            from quant_core.data.adapter.code_style import default_code_style, translate
+
+            target_style = default_code_style()
+            out.columns = [
+                translate(col, target_style) if isinstance(col, str) else col
+                for col in out.columns
+            ]
+            if pd.Index(out.columns).has_duplicates:
+                out = out.T.groupby(level=0).mean().T
+            return out
+
+        out = normalize_score_frame(frame)
         if merge and path.exists():
-            old = pd.read_parquet(path)
-            if not isinstance(old.index, pd.DatetimeIndex):
-                try:
-                    old.index = pd.to_datetime(old.index)
-                except Exception:
-                    pass
-            out = pd.concat([old, frame])
+            old = normalize_score_frame(pd.read_parquet(path))
+            out = pd.concat([old, out])
             out = out[~out.index.duplicated(keep="last")]
             try:
                 out = out.sort_index()
             except Exception:
                 pass
+        out.index.name = out.index.name or "date"
         out.to_parquet(path)
 
     def _render_meta_md(self, cls, entry: dict, result) -> str:

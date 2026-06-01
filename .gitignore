@@ -65,6 +65,7 @@ tests/*
 !quant_core/factor/tests/
 !quant_core/factor/tests/*.py
 logs
+.qoder
 
 # Jupyter
 .ipynb_checkpoints/

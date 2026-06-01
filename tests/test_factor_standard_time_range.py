@@ -88,6 +88,33 @@ def test_load_cache_score_frame_reads_latest_conflict_score(tmp_path):
     assert float(loaded.iloc[-1, 0]) == 2.0
 
 
+def test_write_frame_normalizes_mixed_dates_and_symbol_styles(tmp_path):
+    path = tmp_path / "score.parquet"
+    old = pd.DataFrame(
+        {
+            "000001.SZ": [1.0, 2.0],
+            "600000.SH": [3.0, 4.0],
+        },
+        index=pd.Index(["2024-01-02 00:00:00", "2024-01-03"], name="date"),
+    )
+    FactorStandardPipeline._write_frame(path, old, merge=False)
+
+    delta = pd.DataFrame(
+        {
+            "000001.XSHE": [5.0],
+            "600000.XSHG": [6.0],
+        },
+        index=pd.DatetimeIndex(["2024-01-04"], name="date"),
+    )
+    FactorStandardPipeline._write_frame(path, delta, merge=True)
+
+    loaded = pd.read_parquet(path)
+    assert isinstance(loaded.index, pd.DatetimeIndex)
+    assert loaded.index[-1].strftime("%Y-%m-%d") == "2024-01-04"
+    assert list(loaded.columns) == ["000001.XSHE", "600000.XSHG"]
+    assert float(loaded.loc[pd.Timestamp("2024-01-04"), "000001.XSHE"]) == 5.0
+
+
 def test_resolve_time_range_uses_factor_cache_dependency_conflict(monkeypatch, tmp_path):
     calendar = pd.bdate_range("2020-01-01", periods=8)
     cache_dir = tmp_path / "value" / "upstream_factor"

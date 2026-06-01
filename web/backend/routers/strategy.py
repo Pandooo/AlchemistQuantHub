@@ -347,6 +347,15 @@ def _round_sort_key(path: Path) -> int:
     return int(m.group(1)) if m else -1
 
 
+def _iter_numeric_round_dirs(rounds_dir: Path) -> list[Path]:
+    if not rounds_dir.exists():
+        return []
+    return sorted(
+        [p for p in rounds_dir.iterdir() if p.is_dir() and re.match(r"^r\d+$", p.name)],
+        key=_round_sort_key,
+    )
+
+
 def _safe_read_json(path: Path) -> dict[str, Any]:
     if not path.exists():
         return {}
@@ -367,37 +376,97 @@ def _find_tracking_round(strategy_path: Path, requested_round: str | None = None
     rounds_dir = strategy_path / "rounds"
     if not rounds_dir.exists():
         return None
-    candidates = [p for p in rounds_dir.iterdir() if p.is_dir() and p.name.startswith("r")]
+    candidates = _iter_numeric_round_dirs(rounds_dir)
     if requested_round:
+        if requested_round == "latest":
+            latest = rounds_dir / "latest"
+            if latest.exists() or latest.is_symlink():
+                try:
+                    resolved = latest.resolve()
+                except OSError:
+                    return None
+                return resolved if resolved in candidates else None
+            return candidates[-1] if candidates else None
         requested = rounds_dir / requested_round
         return requested if requested in candidates else None
-    ready = [
-        p for p in candidates
-        if (p / "decision_ledger").is_dir()
-        and (p / "committee_reports").is_dir()
-        and list((p / "results").glob("nav*.csv"))
-    ]
-    if not ready:
+
+    latest = rounds_dir / "latest"
+    if latest.exists() or latest.is_symlink():
+        try:
+            resolved = latest.resolve()
+        except OSError:
+            resolved = None
+        if resolved in candidates:
+            return resolved
+    return candidates[-1] if candidates else None
+
+
+def _round_artifact_summary(round_dir: Path) -> dict[str, Any]:
+    def count(pattern: str) -> int:
+        return len([p for p in round_dir.glob(pattern) if p.is_file() and not p.name.endswith(".raw.json")])
+
+    nav_path = _select_tracking_nav_path(round_dir)
+
+    return {
+        "round": round_dir.name,
+        "has_nav": bool(nav_path),
+        "nav_path": _safe_rel(nav_path) if nav_path else None,
+        "nav_scope": _tracking_nav_scope(nav_path) if nav_path else None,
+        "feature_pack_count": count("feature_packs/*.json"),
+        "resource_manifest_count": count("resource_manifests/*.json"),
+        "prompt_bundle_count": len([p for p in (round_dir / "prompts").iterdir() if p.is_dir()]) if (round_dir / "prompts").is_dir() else 0,
+        "committee_report_count": count("committee_reports/*.json"),
+        "decision_ledger_count": count("decision_ledger/*.json"),
+        "decision_process_count": count("decision_process/*.json"),
+        "post_selection_diagnostics_count": count("post_selection_diagnostics/*.json"),
+    }
+
+
+def _select_tracking_nav_path(round_dir: Path) -> Path | None:
+    results_dir = round_dir / "results"
+    if not results_dir.is_dir():
         return None
-    return sorted(ready, key=_round_sort_key)[-1]
+    full_path = results_dir / "nav_2024_2025.csv"
+    if full_path.exists():
+        return full_path
+    candidates = [p for p in results_dir.glob("nav*.csv") if p.is_file()]
+    if not candidates:
+        return None
+    return max(candidates, key=lambda p: (p.stat().st_mtime, p.name))
+
+
+def _tracking_nav_scope(nav_path: Path | None) -> str:
+    if nav_path is None:
+        return "none"
+    if nav_path.name == "nav_2024_2025.csv":
+        return "full"
+    if "partial" in nav_path.stem:
+        return "partial"
+    return "custom"
 
 
 def _load_tracking_nav(round_dir: Path):
     import pandas as pd
 
-    results_dir = round_dir / "results"
-    nav_path = results_dir / "nav_2024_2025.csv"
-    if not nav_path.exists():
-        candidates = sorted(results_dir.glob("nav*.csv"))
-        nav_path = candidates[-1] if candidates else nav_path
-    if not nav_path.exists():
+    nav_path = _select_tracking_nav_path(round_dir)
+    if nav_path is None:
         raise HTTPException(status_code=404, detail="tracking nav csv not found")
     nav = pd.read_csv(nav_path, parse_dates=["date"])
+    results_dir = round_dir / "results"
     metrics_path = results_dir / nav_path.name.replace(".csv", "_metrics.json")
     if not metrics_path.exists():
         metrics_candidates = sorted(results_dir.glob("nav*_metrics.json"))
         metrics_path = metrics_candidates[-1] if metrics_candidates else metrics_path
     return nav, _safe_read_json(metrics_path), nav_path, metrics_path
+
+
+def _try_load_tracking_nav(round_dir: Path):
+    try:
+        return _load_tracking_nav(round_dir)
+    except HTTPException as exc:
+        if exc.status_code == 404:
+            return None, {}, None, None
+        raise
 
 
 def _load_tracking_ledgers(round_dir: Path) -> list[dict[str, Any]]:
@@ -409,6 +478,82 @@ def _load_tracking_ledgers(round_dir: Path) -> list[dict[str, Any]]:
             record["_ledger_path"] = path
             records.append(record)
     return sorted(records, key=lambda r: str(r.get("rebalance_date", "")))
+
+
+def _event_artifact_paths(round_dir: Path, rebalance_date: str) -> dict[str, Path]:
+    ledger_matches = sorted((round_dir / "decision_ledger").glob(f"{rebalance_date}__*.json"))
+    return {
+        "committee_report": round_dir / "committee_reports" / f"{rebalance_date}.json",
+        "feature_pack": round_dir / "feature_packs" / f"{rebalance_date}.json",
+        "resource_manifest": round_dir / "resource_manifests" / f"{rebalance_date}.json",
+        "decision_process": round_dir / "decision_process" / f"{rebalance_date}.json",
+        "post_selection_diagnostics": round_dir / "post_selection_diagnostics" / f"{rebalance_date}.json",
+        "prompt_dir": round_dir / "prompts" / rebalance_date,
+        "ledger": ledger_matches[-1] if ledger_matches else round_dir / "decision_ledger" / f"{rebalance_date}.json",
+    }
+
+
+def _event_artifact_status(round_dir: Path, rebalance_date: str) -> dict[str, Any]:
+    paths = _event_artifact_paths(round_dir, rebalance_date)
+    return {
+        "feature_pack": paths["feature_pack"].exists(),
+        "resource_manifest": paths["resource_manifest"].exists(),
+        "prompt_bundle": paths["prompt_dir"].is_dir(),
+        "committee_report": paths["committee_report"].exists(),
+        "decision_ledger": paths["ledger"].exists(),
+        "decision_process": paths["decision_process"].exists(),
+        "post_selection_diagnostics": paths["post_selection_diagnostics"].exists(),
+        "paths": {key: _safe_rel(value) for key, value in paths.items() if value.exists()},
+    }
+
+
+def _load_tracking_records(round_dir: Path) -> list[dict[str, Any]]:
+    """Load the best available per-rebalance artifact.
+
+    Latest AI-committee rounds can be in progress: feature packs/prompts and
+    committee reports may exist before decision ledgers and NAV replay. The Web
+    tracking page should still follow that latest round instead of silently
+    falling back to an older NAV-ready round.
+    """
+    records_by_date: dict[str, dict[str, Any]] = {}
+    for record in _load_tracking_ledgers(round_dir):
+        rebalance_date = str(record.get("rebalance_date", ""))
+        if not rebalance_date:
+            continue
+        record["_record_kind"] = "decision_ledger"
+        records_by_date[rebalance_date] = record
+
+    report_dir = round_dir / "committee_reports"
+    if report_dir.is_dir():
+        for path in sorted(report_dir.glob("*.json")):
+            if path.name.endswith(".raw.json"):
+                continue
+            report = _safe_read_json(path)
+            rebalance_date = str(report.get("rebalance_date") or path.stem)
+            if not rebalance_date or rebalance_date in records_by_date:
+                continue
+            report["_record_kind"] = "committee_report"
+            report["_committee_report_path"] = path
+            records_by_date[rebalance_date] = report
+
+    feature_dir = round_dir / "feature_packs"
+    if feature_dir.is_dir():
+        for path in sorted(feature_dir.glob("*.json")):
+            pack = _safe_read_json(path)
+            rebalance_date = str(pack.get("rebalance_date") or path.stem)
+            if not rebalance_date or rebalance_date in records_by_date:
+                continue
+            records_by_date[rebalance_date] = {
+                "_record_kind": "feature_pack",
+                "_feature_pack_path": path,
+                "asof_date": pack.get("asof_date"),
+                "rebalance_date": rebalance_date,
+                "feature_pack_hash": pack.get("feature_pack_hash"),
+                "factor_weights": {},
+                "manager_decision": {},
+            }
+
+    return [records_by_date[key] for key in sorted(records_by_date)]
 
 
 def _period_slice(nav, start_date: str, end_date: str):
@@ -849,26 +994,36 @@ async def research_tracking(strategy_name: str, round: str | None = None):
             "strategy": match,
         }
 
-    nav, metrics, nav_path, metrics_path = _load_tracking_nav(round_dir)
-    records = _load_tracking_ledgers(round_dir)
+    nav, metrics, nav_path, metrics_path = _try_load_tracking_nav(round_dir)
+    records = _load_tracking_records(round_dir)
     if not records:
-        raise HTTPException(status_code=404, detail="decision ledger is empty")
+        raise HTTPException(status_code=404, detail="tracking round artifacts are empty")
 
-    dates = nav["date"].dt.strftime("%Y-%m-%d").tolist()
+    has_nav = nav is not None
+    dates = nav["date"].dt.strftime("%Y-%m-%d").tolist() if has_nav else []
     event_dates = [str(r.get("rebalance_date")) for r in records]
+    completed_event_dates = [
+        str(r.get("rebalance_date"))
+        for r in records
+        if r.get("_record_kind") in {"decision_ledger", "committee_report"}
+    ]
     events: list[dict[str, Any]] = []
-    nav_end = dates[-1] if dates else ""
+    nav_end = dates[-1] if dates else (event_dates[-1] if event_dates else "")
     for i, record in enumerate(records):
         rebalance_date = str(record.get("rebalance_date"))
         next_date = event_dates[i + 1] if i + 1 < len(event_dates) else nav_end
+        if next_date and next_date < rebalance_date:
+            next_date = rebalance_date
         target_weights = (record.get("manager_decision") or {}).get("target_weights") or {}
         stock_weight = float(sum(float(v) for v in target_weights.values()))
+        feature_pack = _safe_read_json(_event_artifact_paths(round_dir, rebalance_date)["feature_pack"])
+        factor_pool = feature_pack.get("factor_pool") or {}
         events.append({
             "rebalance_date": rebalance_date,
             "asof_date": record.get("asof_date"),
             "effective_start": rebalance_date,
             "effective_end": next_date,
-            "factor_count": len(record.get("factor_weights") or {}),
+            "factor_count": len(record.get("factor_weights") or {}) or int(factor_pool.get("available_score_count") or 0),
             "holding_count": sum(1 for v in target_weights.values() if float(v) > 1e-10),
             "asset_allocation": {
                 "stock": stock_weight,
@@ -876,32 +1031,52 @@ async def research_tracking(strategy_name: str, round: str | None = None):
                 "cash": max(0.0, 1.0 - stock_weight),
                 "other": 0.0,
             },
-            "ledger_path": _safe_rel(Path(record.get("_ledger_path", ""))),
+            "record_kind": record.get("_record_kind", "unknown"),
+            "artifact_status": _event_artifact_status(round_dir, rebalance_date),
+            "ledger_path": _safe_rel(Path(record.get("_ledger_path", ""))) if record.get("_ledger_path") else "",
         })
 
     rebalance_set = set(event_dates)
-    series = [
-        {
-            "date": d,
-            "strategy_nav": float(row.strategy_nav),
-            "benchmark_nav": float(row.benchmark_nav),
-            "excess_nav": float(row.excess_nav),
-            "is_rebalance": d in rebalance_set,
-        }
-        for d, row in zip(dates, nav.itertuples(index=False), strict=False)
-    ]
+    if has_nav:
+        series = [
+            {
+                "date": d,
+                "strategy_nav": float(row.strategy_nav),
+                "benchmark_nav": float(row.benchmark_nav),
+                "excess_nav": float(row.excess_nav),
+                "is_rebalance": d in rebalance_set,
+            }
+            for d, row in zip(dates, nav.itertuples(index=False), strict=False)
+        ]
+    else:
+        series = [
+            {
+                "date": d,
+                "strategy_nav": 1.0,
+                "benchmark_nav": 1.0,
+                "excess_nav": 1.0,
+                "is_rebalance": True,
+            }
+            for d in event_dates
+        ]
 
     return {
         "available": True,
         "strategy": match,
         "round": round_dir.name,
+        "has_nav": has_nav,
+        "mode": "nav" if has_nav else "artifacts",
         "series": series,
         "events": events,
-        "latest_event_date": event_dates[-1],
+        "latest_event_date": (completed_event_dates[-1] if completed_event_dates else event_dates[-1]),
         "metrics": metrics,
-        "nav_path": _safe_rel(nav_path),
-        "metrics_path": _safe_rel(metrics_path),
-        "nav_policy": metrics.get("nav_policy") or "close_to_close_replay__rebalance_at_close_effective_next_bar",
+        "artifact_summary": _round_artifact_summary(round_dir),
+        "nav_path": _safe_rel(nav_path) if nav_path else "",
+        "metrics_path": _safe_rel(metrics_path) if metrics_path else "",
+        "nav_scope": _tracking_nav_scope(nav_path),
+        "nav_policy": metrics.get("nav_policy") or (
+            "close_to_close_replay__rebalance_at_close_effective_next_bar" if has_nav else "artifact_only_no_nav_replay_yet"
+        ),
     }
 
 
@@ -917,38 +1092,61 @@ async def research_tracking_event(
     from quant_core.data.adapter import MatrixAdapter
 
     match, _strategy_path, round_dir = _tracking_context(strategy_name, round)
-    nav, _metrics, _nav_path, _metrics_path = _load_tracking_nav(round_dir)
-    records = _load_tracking_ledgers(round_dir)
+    nav, _metrics, _nav_path, _metrics_path = _try_load_tracking_nav(round_dir)
+    records = _load_tracking_records(round_dir)
     record = next((r for r in records if str(r.get("rebalance_date")) == rebalance_date), None)
     if not record:
         raise HTTPException(status_code=404, detail=f"rebalance event not found: {rebalance_date}")
 
     event_dates = [str(r.get("rebalance_date")) for r in records]
     idx = event_dates.index(rebalance_date)
-    effective_end = event_dates[idx + 1] if idx + 1 < len(event_dates) else nav["date"].dt.strftime("%Y-%m-%d").iloc[-1]
+    if idx + 1 < len(event_dates):
+        effective_end = event_dates[idx + 1]
+    elif nav is not None and len(nav):
+        effective_end = nav["date"].dt.strftime("%Y-%m-%d").iloc[-1]
+        if effective_end < rebalance_date:
+            effective_end = rebalance_date
+    else:
+        effective_end = rebalance_date
     files = _resolve_event_files(round_dir, rebalance_date)
-    report = _safe_read_json(files["committee_report"])
     feature_pack = _safe_read_json(files["feature_pack"])
     process = _safe_read_json(files["decision_process"])
     manager = record.get("manager_decision") or {}
     target_weights = {str(k): float(v) for k, v in (manager.get("target_weights") or {}).items()}
     factor_weights = {str(k): float(v) for k, v in (record.get("factor_weights") or {}).items()}
 
-    interval = _period_slice(nav, rebalance_date, effective_end)
-    interval_stats = {
-        "strategy": _nav_stats(interval, "strategy_nav", "strategy_return"),
-        "benchmark": _nav_stats(interval, "benchmark_nav", "benchmark_return"),
-        "excess": _nav_stats(interval, "excess_nav", "excess_return"),
-        "start_date": rebalance_date,
-        "end_date": effective_end,
-    }
-    full_period_stats = {
-        "strategy": _nav_stats(nav, "strategy_nav", "strategy_return"),
-        "benchmark": _nav_stats(nav, "benchmark_nav", "benchmark_return"),
-        "excess": _nav_stats(nav, "excess_nav", "excess_return"),
-        "start_date": nav["date"].dt.strftime("%Y-%m-%d").iloc[0] if len(nav) else "",
-        "end_date": nav["date"].dt.strftime("%Y-%m-%d").iloc[-1] if len(nav) else "",
-    }
+    if nav is not None:
+        interval = _period_slice(nav, rebalance_date, effective_end)
+        interval_stats = {
+            "strategy": _nav_stats(interval, "strategy_nav", "strategy_return"),
+            "benchmark": _nav_stats(interval, "benchmark_nav", "benchmark_return"),
+            "excess": _nav_stats(interval, "excess_nav", "excess_return"),
+            "start_date": rebalance_date,
+            "end_date": effective_end,
+        }
+        full_period_stats = {
+            "strategy": _nav_stats(nav, "strategy_nav", "strategy_return"),
+            "benchmark": _nav_stats(nav, "benchmark_nav", "benchmark_return"),
+            "excess": _nav_stats(nav, "excess_nav", "excess_return"),
+            "start_date": nav["date"].dt.strftime("%Y-%m-%d").iloc[0] if len(nav) else "",
+            "end_date": nav["date"].dt.strftime("%Y-%m-%d").iloc[-1] if len(nav) else "",
+        }
+    else:
+        empty_stats = {"period_return": 0.0, "max_drawdown": 0.0, "annual_vol": 0.0, "n_days": 0}
+        interval_stats = {
+            "strategy": dict(empty_stats),
+            "benchmark": dict(empty_stats),
+            "excess": dict(empty_stats),
+            "start_date": rebalance_date,
+            "end_date": effective_end,
+        }
+        full_period_stats = {
+            "strategy": dict(empty_stats),
+            "benchmark": dict(empty_stats),
+            "excess": dict(empty_stats),
+            "start_date": event_dates[0] if event_dates else "",
+            "end_date": event_dates[-1] if event_dates else "",
+        }
 
     summaries = feature_pack.get("factor_summaries") or {}
     strategy_return = float(interval_stats["strategy"]["period_return"])
@@ -974,26 +1172,38 @@ async def research_tracking_event(
         symbol_dd = (norm / norm.cummax() - 1).min()
 
     asof_date = record.get("asof_date") or rebalance_date
-    industry = _zx1_industry_state(matrix_adapter, asof_date, symbols)
-
     stock_names = _load_stock_names(symbols)
     base_weights = pd.Series(target_weights, dtype=float).reindex(symbols).fillna(0.0)
     total_abs_factor = sum(abs(v) for v in factor_weights.values()) or 1.0
-    current_strategy_style_raw = _strategy_style_raw(matrix_adapter, asof_date, base_weights)
-    current_benchmark_style_raw = _benchmark_style_raw(feature_pack)
-    benchmark_weights = _benchmark_weights_at(matrix_adapter, asof_date)
-    benchmark_industry = _zx1_industry_state(matrix_adapter, asof_date, list(benchmark_weights.index))
+
+    if symbols:
+        industry = _zx1_industry_state(matrix_adapter, asof_date, symbols)
+        current_strategy_style_raw = _strategy_style_raw(matrix_adapter, asof_date, base_weights)
+        current_benchmark_style_raw = _benchmark_style_raw(feature_pack)
+        benchmark_weights = _benchmark_weights_at(matrix_adapter, asof_date)
+        benchmark_industry = _zx1_industry_state(matrix_adapter, asof_date, list(benchmark_weights.index))
+        full_period_style = _full_period_style_profile(records, round_dir, matrix_adapter)
+        full_period_industry = _full_period_industry_profile(records, matrix_adapter)
+        current_industry = _industry_profile(base_weights, benchmark_weights, industry, benchmark_industry)
+    else:
+        industry = pd.Series(dtype=object)
+        current_strategy_style_raw = {key: 0.0 for key in STYLE_DIMENSION_LABELS}
+        current_benchmark_style_raw = _benchmark_style_raw(feature_pack)
+        full_period_style = _style_payload(_average_raw_styles([]), _average_raw_styles([]))
+        full_period_industry = {"strategy": [], "benchmark": []}
+        current_industry = {"strategy": [], "benchmark": []}
+
     style_profile = {
         "dimensions": list(STYLE_DIMENSION_LABELS.keys()),
         "labels": STYLE_DIMENSION_LABELS,
         "method": "CNE5 size/growth/btop/earnings_yield weighted exposure; ratio uses positive style intensity normalization",
         "current": _style_payload(current_strategy_style_raw, current_benchmark_style_raw),
-        "full_period": _full_period_style_profile(records, round_dir, matrix_adapter),
+        "full_period": full_period_style,
     }
     industry_profile = {
         "method": "CITIC 2019 ZX1 level-1 industry exposure; weights are normalized positive portfolio weights",
-        "current": _industry_profile(base_weights, benchmark_weights, industry, benchmark_industry),
-        "full_period": _full_period_industry_profile(records, matrix_adapter),
+        "current": current_industry,
+        "full_period": full_period_industry,
     }
 
     def factor_signal_for(code: str, raw_factor_weight: float):
@@ -1080,6 +1290,8 @@ async def research_tracking_event(
     return {
         "strategy": match,
         "round": round_dir.name,
+        "has_nav": nav is not None,
+        "record_kind": record.get("_record_kind", "unknown"),
         "rebalance_date": rebalance_date,
         "asof_date": record.get("asof_date"),
         "effective_start": rebalance_date,
@@ -1113,6 +1325,7 @@ async def research_tracking_event(
             "decision_process": _safe_rel(files["decision_process"]),
             "ledger": _safe_rel(files["ledger"]),
         },
+        "artifact_status": _event_artifact_status(round_dir, rebalance_date),
     }
 
 
@@ -1122,10 +1335,16 @@ def _build_model_chat(process: dict[str, Any]) -> list[dict[str, Any]]:
     for item in prompts:
         stage = item.get("stage")
         round_no = item.get("round")
+        role = item.get("role")
+        if stage == "unknown" and role == "98_manager_after_diagnostics":
+            stage = "manager_after_diagnostics"
+            item = {**item, "stage": stage, "role": "manager"}
         if stage == "initial_opinion":
             key = "initial"
         elif stage == "manager_checkpoint":
             key = "manager_initial" if round_no == 0 else f"manager_round_{round_no}"
+        elif stage == "manager_after_diagnostics":
+            key = "manager_diagnostics"
         elif stage == "manager_final":
             key = "manager"
         elif round_no:
@@ -1141,6 +1360,8 @@ def _build_model_chat(process: dict[str, Any]) -> list[dict[str, Any]]:
             return "基金经理决策(初始后)"
         if key.startswith("manager_round_"):
             return f"基金经理决策(第{key.split('_')[-1]}轮后)"
+        if key == "manager_diagnostics":
+            return "基金经理决策(诊断后)"
         if key == "manager":
             return "基金经理最终决策"
         if key.startswith("round_"):
@@ -1157,16 +1378,19 @@ def _build_model_chat(process: dict[str, Any]) -> list[dict[str, Any]]:
             return int(key.split("_")[-1]) * 2
         if key.startswith("manager_round_"):
             return int(key.split("_")[-1]) * 2 + 1
+        if key == "manager_diagnostics":
+            return 98
         if key == "manager":
             return 99
-        return 98
+        return 97
 
     for key in sorted(by_stage, key=sort_key):
         items = by_stage[key]
         input_variants = []
         for item in items:
-            prompt_path = PROJECT_ROOT / str(item.get("prompt_path", ""))
-            content = prompt_path.read_text(encoding="utf-8") if prompt_path.exists() else ""
+            prompt_rel = item.get("prompt_path")
+            prompt_path = PROJECT_ROOT / str(prompt_rel) if prompt_rel else None
+            content = prompt_path.read_text(encoding="utf-8") if prompt_path and prompt_path.exists() else ""
             input_variants.append({
                 "agents": [item.get("role")],
                 "content": content,
@@ -1184,8 +1408,9 @@ def _build_model_chat(process: dict[str, Any]) -> list[dict[str, Any]]:
 
         outputs = []
         for item in items:
-            response_path = PROJECT_ROOT / str(item.get("response_path", ""))
-            response = _safe_read_json(response_path) if response_path.exists() else {}
+            response_rel = item.get("response_path")
+            response_path = PROJECT_ROOT / str(response_rel) if response_rel else None
+            response = _safe_read_json(response_path) if response_path and response_path.exists() else item.get("response", {})
             outputs.append({
                 "agent": item.get("role"),
                 "response": response,
@@ -1223,14 +1448,17 @@ async def research_rounds(strategy_name: str):
     if not rounds_dir.exists():
         return {"rounds": [], "total": 0}
 
+    latest_dir = _find_tracking_round(PROJECT_ROOT / match["path"], "latest")
+    latest_round = latest_dir.name if latest_dir else ""
+
     rounds = []
-    for rd in sorted(rounds_dir.iterdir(), key=lambda p: p.name):
+    for rd in _iter_numeric_round_dirs(rounds_dir):
         if not rd.is_dir() or not rd.name.startswith("r"):
             continue
         tree = _build_dir_tree(rd, rd)
-        rounds.append({"round": rd.name, "files": tree})
+        rounds.append({"round": rd.name, "is_latest": rd.name == latest_round, "files": tree})
 
-    return {"rounds": rounds, "total": len(rounds)}
+    return {"rounds": rounds, "total": len(rounds), "latest_round": latest_round}
 
 
 @router.get("/research-file/{strategy_name}")
