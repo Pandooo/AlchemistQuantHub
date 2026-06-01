@@ -4442,7 +4442,7 @@ datasets:
     asset_col: secu_code
     backend: parquet
     cache_dir: ricequant/cn_cs_turnover_1d
-    date_col: date
+    date_col: tradedate
     description: ''
     exchange: null
     fields: null
@@ -4452,7 +4452,7 @@ datasets:
     tags: []
     unique_key:
     - secu_code
-    - date
+    - tradedate
   rq_cn_cs_vwap_1d:
     asset_col: secu_code
     backend: parquet

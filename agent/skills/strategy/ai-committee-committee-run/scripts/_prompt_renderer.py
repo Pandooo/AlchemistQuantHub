@@ -17,6 +17,33 @@ ROLE_LABELS = {
     "manager": "manager",
 }
 
+STYLE_RESEARCH_FOCUS = {
+    "growth": [
+        "成长风格过去 1 年、半年、季度的相对走势和波动状态",
+        "当前成长估值、盈利预期、景气线索与市场情绪的匹配度",
+        "全量因子在当期 universe 内对成长暴露的方向、稳定性和近期变化",
+        "哪些因子真正表达成长逻辑, 哪些只是短期价格噪音或风格错配",
+    ],
+    "value": [
+        "价值风格过去 1 年、半年、季度的相对走势和回撤状态",
+        "当前估值分位、股债性价比、盈利收益率与防御价值的匹配度",
+        "全量因子在当期 universe 内对价值暴露的方向、稳定性和近期变化",
+        "哪些因子体现估值/质量补偿, 哪些因子可能是价值陷阱或拥挤交易",
+    ],
+    "large_cap": [
+        "大盘风格过去 1 年、半年、季度的相对走势、波动和拥挤状态",
+        "当前流动性、风险偏好、行业结构与大盘风格的匹配度",
+        "全量因子在当期 universe 内对大盘暴露的方向、稳定性和近期变化",
+        "哪些因子体现规模/质量/稳定性, 哪些因子只是指数权重或行业偏置",
+    ],
+    "small_cap": [
+        "小盘风格过去 1 年、半年、季度的相对走势、波动和拥挤状态",
+        "当前市场情绪、流动性、交易活跃度与小盘风格的匹配度",
+        "全量因子在当期 universe 内对小盘暴露的方向、稳定性和近期变化",
+        "哪些因子体现小盘 alpha, 哪些因子可能带来流动性或尾部风险",
+    ],
+}
+
 
 def _json(data: Any) -> str:
     return json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True)
@@ -95,6 +122,17 @@ def committee_report_contract(current_round: int | None = None, max_rounds: int 
                 "evidence": ["observable facts from allowed resources"],
             }
         ],
+        "research_dossiers": [
+            {
+                "researcher": "growth|value|large_cap|small_cap",
+                "research_stage": "value_judgment",
+                "research_plan": ["研究员实际验证的问题"],
+                "resource_audit": {"read_paths": [], "workspace_artifacts": [], "data_gaps": []},
+                "evidence_map": [{"claim": "事实判断", "evidence": [], "strength": "strong|medium|weak"}],
+                "style_state_assessment": {"direction": "overweight|neutral|underweight", "confidence": 0.0},
+                "candidate_factors": [{"factor": "FACTOR_CODE", "reason": "选择机制"}],
+            }
+        ],
         "rounds": [
             {
                 "round": 1,
@@ -167,6 +205,99 @@ def diagnostics_request_contract(current_round: int, max_rounds: int) -> dict[st
     }
 
 
+def value_research_dossier_contract(researcher: str) -> dict[str, Any]:
+    """Return the researcher value-judgment dossier contract."""
+    return {
+        "researcher": researcher,
+        "research_stage": "value_judgment",
+        "research_question": "本期该风格是否值得承担风险预算, 以及哪些因子最能表达该风格",
+        "research_plan": [
+            {
+                "question": "需要验证的事实问题",
+                "method": "读取哪些资源或运行哪些脚本",
+                "expected_decision_use": "这个问题如何影响候选因子/风格风险预算",
+            }
+        ],
+        "resource_audit": {
+            "read_paths": ["实际读取的 feature/resource/cache/matrix 元数据路径"],
+            "workspace_artifacts": [
+                {
+                    "path": "agent_workspace_path 下生成的脚本或结果",
+                    "purpose": "该产物验证了什么",
+                }
+            ],
+            "data_gaps": ["缺失字段、不可用资源或无法验证的问题"],
+        },
+        "evidence_map": [
+            {
+                "claim": "基于客观事实的判断",
+                "evidence": ["统计结果、窗口表现、状态标签或资源路径"],
+                "strength": "strong|medium|weak",
+                "counter_evidence": ["反向证据或不确定性"],
+            }
+        ],
+        "style_state_assessment": {
+            "direction": "overweight|neutral|underweight",
+            "confidence": 0.0,
+            "reason": "为什么该风格当前应该加/平/减",
+        },
+        "candidate_factors": [
+            {
+                "factor": "FACTOR_CODE",
+                "role_in_style": "该因子表达风格的机制",
+                "evidence": ["选择该因子的事实依据"],
+                "risks": ["该因子的风险"],
+                "priority": 1,
+            }
+        ],
+        "rejected_factors": [
+            {
+                "factor": "FACTOR_CODE",
+                "reason": "为什么不选",
+            }
+        ],
+        "factor_weight_suggestion": {"FACTOR_CODE": 0.0},
+        "style_tilt_suggestion": 0.0,
+        "confidence": 0.0,
+        "next_questions_for_manager": ["需要 manager 或下一轮追问的问题"],
+    }
+
+
+def value_research_revision_contract(researcher: str, round_no: int) -> dict[str, Any]:
+    """Return the researcher roundtable revision contract."""
+    return {
+        "round": round_no,
+        "researcher": researcher,
+        "research_stage": "value_judgment_revision",
+        "manager_questions_addressed": ["本轮回答了哪些 manager 问题"],
+        "peer_review": [
+            {
+                "target": "growth|value|large_cap|small_cap",
+                "accepted_points": ["同意的事实或推理"],
+                "challenged_points": ["不同意的事实或推理"],
+                "reason": "挑战依据",
+            }
+        ],
+        "updated_evidence": [
+            {
+                "claim": "新增或修正的判断",
+                "evidence": ["新增事实、脚本结果或资源路径"],
+                "impact": "如何改变候选因子/风格倾斜",
+            }
+        ],
+        "candidate_factor_revision": [
+            {
+                "factor": "FACTOR_CODE",
+                "action": "keep|add|remove|downgrade",
+                "reason": "修正原因",
+            }
+        ],
+        "factor_weight_revision": {"FACTOR_CODE": 0.0},
+        "risk_notes": ["仍需技术判断验证的风险"],
+        "data_gaps": ["仍未解决的数据缺口"],
+    }
+
+
 def _common_preamble(
     *,
     role: str,
@@ -184,6 +315,11 @@ def _common_preamble(
 
 会议阶段: {stage}
 会议问题: {meeting_question}
+
+研究哲学:
+- 先做价值判断, 再做技术判断。
+- 价值判断是在当前数据、资源、市场环境和风格证据下, 判断哪些风格/因子值得相信; 这个阶段允许你在一个 agent 生命周期内自主阅读资源、制定研究计划、编写临时脚本、交叉验证证据并形成 research_dossier。
+- 技术判断发生在候选因子池形成之后, 由系统 deterministic diagnostics 和 manager 约束判断完成; 研究员不要提前手工替代系统的组合优化、回测或相关性裁决。
 
 硬约束:
 - 只能使用 asof_date 及之前可见的信息; 不得读取 rebalance_date 及之后的收益、持仓、净值或回测结果。
@@ -228,17 +364,17 @@ def render_researcher_initial_prompt(
     return preamble + f"""
 你的风格职责: {researcher}
 
+本次是完整价值判断研究 session, 不只是发表观点。你需要自己设计研究路径并执行:
+- 先列出你要验证的问题, 再读取资源和必要的历史状态。
+- 可在 agent_workspace_path 下写脚本做窗口统计、横截面比较、风格暴露排序、因子筛选表等。
+- 必须把事实证据、反证、数据缺口和主观结论分开。
+- 选择 3-5 个候选因子; 当前不要做全候选相关性裁决, 相关性由后续 post_selection_diagnostics 计算。
+
+建议重点:
+{_json(STYLE_RESEARCH_FOCUS.get(researcher, []))}
+
 请输出 JSON:
-{{
-  "researcher": "{researcher}",
-  "view": "本期风格判断",
-  "preferred_factors": ["FACTOR_CODE"],
-  "factor_weight_suggestion": {{"FACTOR_CODE": 0.0}},
-  "style_tilt_suggestion": 0.0,
-  "risk_notes": ["风险"],
-  "data_gaps": ["缺口"],
-  "evidence": ["只引用可观察事实"]
-}}
+{_json(value_research_dossier_contract(researcher))}
 """
 
 
@@ -270,19 +406,14 @@ def render_researcher_round_prompt(
 请先读取/参考初始意见及上一轮已经完成的发言记录。本轮四位研究员会并行发言, 因此不要假设已经看到同轮其他研究员的新观点。若运行器没有自动提供, 将其粘贴在下面占位符:
 {{{{PRIOR_SPEECHES_JSON}}}}
 
+本轮不是重复初始结论, 而是对价值判断 dossier 做复核:
+- 回答 manager 的 next_round_questions。
+- 评价其他研究员的证据链, 区分“事实不同意”和“价值权重不同意”。
+- 可以继续在 agent_workspace_path 下补充脚本或表格, 但只为修正价值判断服务。
+- 不要手工做最终组合优化; 对高相关、覆盖不足等问题只记录为 risk_notes, 等系统 diagnostics。
+
 请输出 JSON:
-{{
-  "round": {round_no},
-  "researcher": "{researcher}",
-  "argument": "本轮核心论证",
-  "critiques": [
-    {{"target": "growth|value|large_cap|small_cap", "point": "评价其他观点"}}
-  ],
-  "defense": "为自身风格保留/降低风险预算的理由",
-  "factor_weight_revision": {{"FACTOR_CODE": 0.0}},
-  "risk_notes": ["风险"],
-  "data_gaps": ["缺口"]
-}}
+{_json(value_research_revision_contract(researcher, round_no))}
 """
 
 
@@ -347,6 +478,10 @@ def render_manager_checkpoint_prompt(
 - {continue_clause}
 
 manager 决策要求:
+- 你首先做价值判断治理: 判断四位研究员的 research_dossier 是否足以形成候选因子池。
+- 如果价值判断证据不足、互相冲突或关键数据缺口影响结论, 且 current_round < max_rounds, 输出 continue_discussion 并给出下一轮具体研究问题。
+- 如果价值判断已足够形成候选因子池, 输出 run_post_selection_diagnostics; 不要跳过系统 diagnostics 直接定最终因子权重。
+- 如果价值判断阶段已经无法形成可信候选池, 输出 decision_failed。
 - 必须输出顶层字段 next_round_decision, 不得省略; direct runner 只根据该字段决定是否启动下一轮。
 - next_round_decision.action 只能是 "continue_discussion" / "run_post_selection_diagnostics" / "final_decision" / "decision_failed"。
 - 若 action="continue_discussion", current_round 必须小于 max_rounds, can_open_next_round 必须为 true, next_round_questions 必须给出至少 1 个问题。
@@ -360,6 +495,7 @@ manager 决策要求:
 - 如果需要继续讨论且尚未达到最大轮次, 输出 next_round_decision.action="continue_discussion"。
 - 如果已形成候选池但尚未看到 post_selection_diagnostics, 先输出 next_round_decision.action="run_post_selection_diagnostics", 等系统返回 diagnostics 后再做最终取舍和权重。
 - 如果已经看到 post_selection_diagnostics 或本策略明确不需要 diagnostics, 才可输出 next_round_decision.action="final_decision", 且必须包含下面完整最终 JSON contract。
+- 最终 JSON 中 research_dossiers 应保留四位研究员价值判断 dossier 的摘要或完整结构; 不要只写一句 initial opinion。
 - 输出必须是 JSON, 不要 Markdown。
 
 继续讨论 JSON contract:

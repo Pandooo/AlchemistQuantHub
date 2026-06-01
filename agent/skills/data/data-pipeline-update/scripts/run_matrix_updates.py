@@ -1,0 +1,602 @@
+#!/usr/bin/env python3
+"""Execute auto-ready matrix update nodes from the data-pipeline-update plan.
+
+The script is intentionally narrow:
+- read plan/build_spec from plan_matrix_updates.py
+- execute only auto_ready / derived_auto_ready nodes
+- use MatrixUpdater or raw_to_matrix, never direct ad-hoc matrix writes
+- leave contract_candidate / blocked_custom_builder untouched
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import plan_matrix_updates
+
+from quant_core.data.adapter import raw_to_matrix
+from quant_core.data.adapter.event_state import sparse_observation_asof_to_calendar
+from quant_core.data.adapter.matrix_updater import MatrixUpdater
+from quant_core.data.raw_layer import RawCatalog
+
+
+PLANNED_STATUSES = {"auto_ready", "derived_auto_ready"}
+DEFAULT_OVERLAP_DAYS = 10
+RQ_UNIVERSE_RE = re.compile(
+    r"^ricequant_cn_eq_stock_universe_1d_index_(?P<code>\d{6})_(?P<exchange>[a-z0-9]+)_member$"
+)
+
+
+def _matrix_root(project_root: Path) -> Path:
+    return project_root / ".data" / "matrix"
+
+
+def _read_matrix(path: Path) -> pd.DataFrame:
+    if not path.exists():
+        raise FileNotFoundError(path)
+    return pd.read_parquet(path)
+
+
+def _matrix_dates(df: pd.DataFrame) -> pd.DatetimeIndex:
+    idx = df.index
+    if isinstance(idx, pd.MultiIndex):
+        level = "biz_date" if "biz_date" in idx.names else idx.names[-1]
+        values = idx.get_level_values(level)
+    else:
+        values = idx
+    return pd.DatetimeIndex(pd.to_datetime(values)).drop_duplicates().sort_values()
+
+
+def _matrix_time_range(path: Path) -> str | None:
+    if not path.exists():
+        return None
+    df = _read_matrix(path)
+    if df.empty:
+        return None
+    dates = _matrix_dates(df)
+    if dates.empty:
+        return None
+    return f"{dates.min().date()} - {dates.max().date()}"
+
+
+def _next_version(md_path: Path) -> str:
+    if not md_path.exists():
+        return "v1"
+    text = md_path.read_text(encoding="utf-8")
+    match = re.search(r"当前版本:\s*v(\d+)", text)
+    if not match:
+        return "v1"
+    return f"v{int(match.group(1)) + 1}"
+
+
+def _update_existing_md(
+    *,
+    matrix_name: str,
+    project_root: Path,
+    update_reason: str,
+) -> None:
+    """Update generated md metadata after MatrixUpdater incremental writes."""
+    root = _matrix_root(project_root)
+    md_path = root / f"{matrix_name}.md"
+    matrix_path = root / f"{matrix_name}.parquet"
+    if not md_path.exists() or not matrix_path.exists():
+        return
+    today = datetime.now(UTC).date().isoformat()
+    version = _next_version(md_path)
+    time_range = _matrix_time_range(matrix_path)
+    text = md_path.read_text(encoding="utf-8")
+    text = re.sub(r"- 更新时间: .+", f"- 更新时间: {today}", text)
+    text = re.sub(
+        r"- 当前版本: .+",
+        f"- 当前版本: {version} (更新原因: {update_reason})",
+        text,
+    )
+    if time_range:
+        text = re.sub(r"- 时间范围: .+", f"- 时间范围: {time_range}", text)
+    md_path.write_text(text, encoding="utf-8")
+
+
+def _catalog(project_root: Path) -> RawCatalog:
+    return RawCatalog(
+        registry_path=project_root / "data" / "registry.yaml",
+        raw_root=project_root / ".data" / "raw",
+    )
+
+
+def _read_raw_files(
+    dataset_dir: Path,
+    *,
+    columns: list[str] | None,
+    start: pd.Timestamp | None,
+) -> pd.DataFrame:
+    files = sorted(dataset_dir.glob("*.parquet"))
+    if start is not None:
+        selected: list[Path] = []
+        for path in files:
+            if path.stem.isdigit():
+                if int(path.stem) >= int(start.year):
+                    selected.append(path)
+            else:
+                selected.append(path)
+        files = selected
+    if not files:
+        return pd.DataFrame(columns=columns or [])
+    frames = [pd.read_parquet(path, columns=columns) for path in files]
+    return pd.concat(frames, ignore_index=True) if len(frames) > 1 else frames[0].copy()
+
+
+def _apply_loader_ops(df: pd.DataFrame, loader: dict[str, Any]) -> pd.DataFrame:
+    row_filter = loader.get("row_filter")
+    if row_filter:
+        column = row_filter.get("column")
+        if column in df.columns:
+            series = df[column].astype(str)
+            if "contains" in row_filter:
+                df = df[series.str.contains(str(row_filter["contains"]), na=False)]
+            if "equals" in row_filter:
+                df = df[series == str(row_filter["equals"])]
+    add_constant = loader.get("add_constant_field")
+    if add_constant:
+        df = df.copy()
+        df[str(add_constant["field"])] = add_constant.get("value", 1.0)
+    dropna_subset = [col for col in loader.get("dropna_subset") or [] if col in df.columns]
+    if dropna_subset:
+        df = df.dropna(subset=dropna_subset)
+    dedupe_subset = [col for col in loader.get("drop_duplicates_subset") or [] if col in df.columns]
+    if dedupe_subset:
+        df = df.drop_duplicates(subset=dedupe_subset, keep="last")
+    return df.reset_index(drop=True)
+
+
+def _load_raw(
+    *,
+    build_spec: dict[str, Any],
+    project_root: Path,
+    start: pd.Timestamp | None,
+) -> pd.DataFrame:
+    catalog = _catalog(project_root)
+    raw_spec = catalog.get(str(build_spec["raw_dataset"]))
+    loader = dict(build_spec.get("loader") or {})
+    if build_spec.get("row_filter") and not loader.get("row_filter"):
+        loader["row_filter"] = build_spec["row_filter"]
+    columns = loader.get("select_columns")
+    dataset_dir = project_root / ".data" / "raw" / raw_spec.cache_dir
+    df = _read_raw_files(dataset_dir, columns=columns, start=start)
+    date_col = raw_spec.date_col
+    if start is not None and date_col and date_col in df.columns and not df.empty:
+        dates = pd.to_datetime(df[date_col], errors="coerce")
+        df = df[dates >= start]
+    keys = [key for key in raw_spec.unique_key if key in df.columns]
+    if keys and not df.empty:
+        df = df.drop_duplicates(subset=keys, keep="last")
+    return _apply_loader_ops(df, loader)
+
+
+def _prepare_fields_spec(
+    fields_spec: dict[str, Any],
+    *,
+    project_root: Path,
+) -> dict[str, Any]:
+    spec = dict(fields_spec)
+    matrix_root = _matrix_root(project_root)
+    calendar_from = spec.pop("calendar_dates_from_matrix", None)
+    if calendar_from:
+        df = _read_matrix(matrix_root / f"{calendar_from}.parquet")
+        spec["calendar_dates"] = list(_matrix_dates(df))
+    symbols_from = spec.pop("symbols_from_matrix", None)
+    if symbols_from:
+        df = _read_matrix(matrix_root / f"{symbols_from}.parquet")
+        spec["symbols"] = [str(col) for col in df.columns]
+    return spec
+
+
+def _run_incremental_node(
+    node: dict[str, Any],
+    *,
+    project_root: Path,
+    execute: bool,
+) -> dict[str, Any]:
+    build = node["build_spec"]
+    loader = build.get("loader") or {}
+    overlap_days = int(loader.get("overlap_days", DEFAULT_OVERLAP_DAYS))
+    fields_spec = _prepare_fields_spec(build["fields_spec"], project_root=project_root)
+    updater = MatrixUpdater(_matrix_root(project_root))
+
+    def callback(last_date: str | None) -> pd.DataFrame:
+        start = None
+        if last_date:
+            start = pd.Timestamp(last_date).normalize() - pd.Timedelta(days=overlap_days)
+        return _load_raw(build_spec=build, project_root=project_root, start=start)
+
+    if not execute:
+        matrix_path = _matrix_root(project_root) / f"{node['code']}.parquet"
+        last_date = None
+        if matrix_path.exists():
+            dates = _matrix_dates(_read_matrix(matrix_path))
+            if len(dates):
+                last_date = str(dates.max().date())
+        preview = callback(last_date)
+        return {
+            "status": "dry_run",
+            "overlap_days": overlap_days,
+            "last_date": last_date,
+            "raw_rows_overlap_preview": int(len(preview)),
+        }
+
+    paths = updater.update(
+        node["code"],
+        mode="incremental",
+        form=str(build["form"]),
+        fields_spec=fields_spec,
+        incremental_callback=callback,
+    )
+    _update_existing_md(
+        matrix_name=node["code"],
+        project_root=project_root,
+        update_reason=f"data-pipeline-update incremental overlap {overlap_days}d",
+    )
+    return {
+        "status": "done",
+        "paths": [str(path) for path in paths],
+        "time_range": _matrix_time_range(_matrix_root(project_root) / f"{node['code']}.parquet"),
+    }
+
+
+def _run_rebuild_node(
+    node: dict[str, Any],
+    *,
+    project_root: Path,
+    execute: bool,
+) -> dict[str, Any]:
+    build = node["build_spec"]
+    raw_df = _load_raw(build_spec=build, project_root=project_root, start=None)
+    fields_spec = _prepare_fields_spec(build["fields_spec"], project_root=project_root)
+    if not execute:
+        return {"status": "dry_run", "raw_rows": int(len(raw_df))}
+
+    version = _next_version(_matrix_root(project_root) / f"{node['code']}.md")
+    paths = raw_to_matrix(
+        raw_df=raw_df,
+        matrix_name=node["code"],
+        form=str(build["form"]),
+        fields_spec=fields_spec,
+        md_meta=build["md_meta"],
+        matrix_root=_matrix_root(project_root),
+        user="agent",
+        version=version,
+    )
+    return {
+        "status": "done",
+        "paths": [str(path) for path in paths],
+        "time_range": _matrix_time_range(_matrix_root(project_root) / f"{node['code']}.parquet"),
+    }
+
+
+def _single_index_by_biz_date(df: pd.DataFrame) -> pd.DataFrame:
+    if not isinstance(df.index, pd.MultiIndex):
+        out = df.copy()
+        out.index = pd.DatetimeIndex(pd.to_datetime(out.index))
+        return out
+    level = "biz_date" if "biz_date" in df.index.names else df.index.names[-1]
+    out = df.copy()
+    out.index = pd.DatetimeIndex(pd.to_datetime(out.index.get_level_values(level)))
+    return out.sort_index()
+
+
+def _run_derived_node(
+    node: dict[str, Any],
+    *,
+    project_root: Path,
+    execute: bool,
+) -> dict[str, Any]:
+    build = node["build_spec"]
+    matrix_root = _matrix_root(project_root)
+    parent_name = str(build["derived_from_parent"])
+    adj_name = str(build["requires_matrix"])
+    parent = _read_matrix(matrix_root / f"{parent_name}.parquet")
+    adj = _read_matrix(matrix_root / f"{adj_name}.parquet")
+    target_path = matrix_root / f"{node['code']}.parquet"
+    last_date = None
+    if target_path.exists():
+        target = _read_matrix(target_path)
+        dates = _matrix_dates(target)
+        if len(dates):
+            last_date = dates.max()
+    start = (
+        last_date.normalize() - pd.Timedelta(days=DEFAULT_OVERLAP_DAYS)
+        if last_date is not None
+        else None
+    )
+
+    parent_single = _single_index_by_biz_date(parent)
+    if start is not None:
+        parent_single = parent_single[parent_single.index >= start]
+    adj_single = _single_index_by_biz_date(adj)
+    aligned = sparse_observation_asof_to_calendar(adj_single, parent_single.index)
+    common = parent_single.columns.intersection(aligned.columns)
+    derived = parent_single[common] * aligned[common]
+    try:
+        stacked = derived.stack(future_stack=True).dropna()
+    except TypeError:
+        stacked = derived.stack(dropna=True)
+    long = stacked.rename("value").reset_index()
+    index_cols = [col for col in long.columns if col != "value"]
+    rename_map: dict[Any, str] = {}
+    if index_cols:
+        rename_map[index_cols[0]] = "date"
+    if len(index_cols) > 1:
+        rename_map[index_cols[1]] = "symbol"
+    long = long.rename(columns=rename_map)
+    long = long[["date", "symbol", "value"]]
+    if not execute:
+        return {"status": "dry_run", "raw_rows": int(len(long)), "parent": parent_name, "adj": adj_name}
+
+    updater = MatrixUpdater(matrix_root)
+
+    def callback(_: str | None) -> pd.DataFrame:
+        return long
+
+    paths = updater.update(
+        node["code"],
+        mode="incremental",
+        form="OTV",
+        fields_spec={
+            "date_col": "date",
+            "ann_date_col": "date",
+            "biz_date_col": "date",
+            "symbol_col": "symbol",
+            "field": "value",
+        },
+        incremental_callback=callback,
+    )
+    _update_existing_md(
+        matrix_name=node["code"],
+        project_root=project_root,
+        update_reason="data-pipeline-update derived overlap 10d",
+    )
+    return {
+        "status": "done",
+        "paths": [str(path) for path in paths],
+        "time_range": _matrix_time_range(matrix_root / f"{node['code']}.parquet"),
+    }
+
+
+def _run_external_node(
+    node: dict[str, Any],
+    *,
+    project_root: Path,
+    execute: bool,
+) -> dict[str, Any]:
+    if not execute:
+        return {"status": "dry_run_external", "runner": node.get("runner")}
+    if node["contract_id"] == "builtin_universe_membership":
+        from quant_core.data.universe_membership import build_membership_matrix_by_name
+
+        paths = build_membership_matrix_by_name(
+            node["code"],
+            project_root=project_root,
+            matrix_root=_matrix_root(project_root),
+            force=True,
+        )
+        return {"status": "done", "paths": [str(path) for path in (paths or [])]}
+    if node["contract_id"] == "gild_industry_matrix":
+        from data.pipeline.sources.gild.cn_eq_stock_industry.build_industry_matrix import build_matrix
+
+        scheme = "zx1" if "_zx1_" in node["code"] else "sw1"
+        summary = build_matrix(scheme, dry_run=False)
+        return {"status": "done", "summary": summary}
+    return {"status": "skipped_unsupported_external", "runner": node.get("runner")}
+
+
+def _is_ricequant_universe_node(node: dict[str, Any]) -> re.Match[str] | None:
+    if node.get("contract_id") != "builtin_universe_membership":
+        return None
+    return RQ_UNIVERSE_RE.fullmatch(str(node["code"]))
+
+
+def _load_ricequant_component_slices(
+    *,
+    project_root: Path,
+    target_codes: set[str],
+) -> dict[str, pd.DataFrame]:
+    """Scan the large index component raw once and keep only requested indices."""
+    raw_dir = project_root / ".data" / "raw" / "ricequant" / "cn_indx_component"
+    columns = ["index_id", "secu_code", "date"]
+    buckets: dict[str, list[pd.DataFrame]] = {code: [] for code in target_codes}
+    for path in sorted(raw_dir.glob("*.parquet")):
+        frame = pd.read_parquet(path, columns=columns)
+        raw_index = frame["index_id"].astype(str).str.strip()
+        raw_code = raw_index.str.split(".", n=1).str[0].str.zfill(6)
+        mask = raw_code.isin(target_codes)
+        if not bool(mask.any()):
+            continue
+        selected = frame.loc[mask].copy()
+        selected["_target_code"] = raw_code.loc[mask].to_numpy()
+        for code, group in selected.groupby("_target_code", sort=False):
+            buckets.setdefault(str(code), []).append(group.drop(columns=["_target_code"]))
+
+    return {
+        code: (
+            pd.concat(frames, ignore_index=True)
+            if frames
+            else pd.DataFrame(columns=columns)
+        )
+        for code, frames in buckets.items()
+    }
+
+
+def _prepare_ricequant_universe_context(
+    nodes: list[dict[str, Any]],
+    *,
+    project_root: Path,
+) -> dict[str, Any]:
+    from quant_core.data.universe_membership import load_calendar, load_raw_dataset
+
+    codes = {
+        match.group("code")
+        for node in nodes
+        if (match := _is_ricequant_universe_node(node)) is not None
+    }
+    return {
+        "component_by_code": _load_ricequant_component_slices(
+            project_root=project_root,
+            target_codes=codes,
+        ),
+        "instruments": load_raw_dataset("rq_cn_indx_instrument", project_root=project_root),
+        "calendar": load_calendar(project_root=project_root, matrix_root=_matrix_root(project_root)),
+    }
+
+
+def _run_ricequant_universe_node(
+    node: dict[str, Any],
+    *,
+    project_root: Path,
+    execute: bool,
+    context: dict[str, Any] | None,
+) -> dict[str, Any]:
+    match = _is_ricequant_universe_node(node)
+    if match is None:
+        raise ValueError(f"not a RiceQuant universe node: {node['code']}")
+    if not execute:
+        return {"status": "dry_run_external", "runner": node.get("runner")}
+    if context is None:
+        context = _prepare_ricequant_universe_context([node], project_root=project_root)
+
+    from quant_core.data.universe_membership import build_index_membership_matrix
+
+    code = match.group("code")
+    exchange = match.group("exchange").upper()
+    component_raw = context["component_by_code"].get(code)
+    if component_raw is None or component_raw.empty:
+        raise ValueError(f"rq_cn_indx_component has no rows for index code {code}")
+    paths = build_index_membership_matrix(
+        f"{code}.{exchange}",
+        project_root=project_root,
+        matrix_root=_matrix_root(project_root),
+        force=True,
+        component_raw=component_raw,
+        instruments=context["instruments"],
+        calendar=context["calendar"],
+    )
+    return {
+        "status": "done",
+        "paths": [str(path) for path in (paths or [])],
+        "raw_rows": int(len(component_raw)),
+    }
+
+
+def _priority(node: dict[str, Any]) -> tuple[int, str]:
+    cid = node.get("contract_id")
+    code = node["code"]
+    if cid == "ricequant_quote_1d_direct_fields":
+        return (10, code)
+    if cid in {
+        "ricequant_valuation_1d_direct_fields",
+        "ricequant_turnover_1d_direct_fields",
+        "ricequant_profitability_1d_direct_fields",
+        "ricequant_vwap_1d_direct",
+        "ricequant_index_quote_1d_close_direct",
+    }:
+        return (20, code)
+    if cid == "ricequant_adj_factor_event_pit":
+        return (25, code)
+    if cid == "ricequant_quote_1d_daily_adj_factor":
+        return (30, code)
+    if cid in {"ricequant_sparse_status_flags", "ricequant_basicinfo_listed_date_snapshot"}:
+        return (35, code)
+    if node.get("contract_status") == "derived_auto_ready":
+        return (40, code)
+    if cid in {"builtin_universe_membership", "gild_industry_matrix"}:
+        return (50, code)
+    return (100, code)
+
+
+def run(project_root: Path, *, execute: bool, only: set[str] | None = None) -> dict[str, Any]:
+    plan = plan_matrix_updates.build_plan(project_root, include_watermark=True)
+    nodes = [
+        node for node in plan["matrix_nodes"]
+        if node.get("contract_status") in PLANNED_STATUSES
+    ]
+    if only:
+        nodes = [node for node in nodes if node["code"] in only]
+    nodes = sorted(nodes, key=_priority)
+    ricequant_universe_context = (
+        _prepare_ricequant_universe_context(nodes, project_root=project_root)
+        if execute and any(_is_ricequant_universe_node(node) for node in nodes)
+        else None
+    )
+
+    results: list[dict[str, Any]] = []
+    for node in nodes:
+        try:
+            if _is_ricequant_universe_node(node):
+                detail = _run_ricequant_universe_node(
+                    node,
+                    project_root=project_root,
+                    execute=execute,
+                    context=ricequant_universe_context,
+                )
+            elif node.get("contract_status") == "derived_auto_ready":
+                detail = _run_derived_node(node, project_root=project_root, execute=execute)
+            elif node.get("build_spec"):
+                action = str(node.get("action") or "")
+                if action == "matrix_incremental":
+                    detail = _run_incremental_node(node, project_root=project_root, execute=execute)
+                else:
+                    detail = _run_rebuild_node(node, project_root=project_root, execute=execute)
+            else:
+                detail = _run_external_node(node, project_root=project_root, execute=execute)
+            status = detail.pop("status", "done")
+        except Exception as exc:  # noqa: BLE001
+            status = "failed"
+            detail = {"error": f"{type(exc).__name__}: {exc}"}
+        results.append(
+            {
+                "code": node["code"],
+                "contract_id": node.get("contract_id"),
+                "action": node.get("action"),
+                "status": status,
+                **detail,
+            }
+        )
+        if status == "failed":
+            break
+    counts: dict[str, int] = {}
+    for row in results:
+        counts[row["status"]] = counts.get(row["status"], 0) + 1
+    return {"execute": execute, "counts": counts, "results": results}
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Execute planned auto-ready matrix updates.")
+    parser.add_argument("--root", default=".", help="AQH project root")
+    parser.add_argument("--execute", action="store_true", help="write matrix outputs")
+    parser.add_argument("--matrix", action="append", default=[], help="limit to matrix name; repeatable")
+    parser.add_argument("--json", action="store_true", help="emit JSON")
+    args = parser.parse_args()
+
+    payload = run(Path(args.root).resolve(), execute=args.execute, only=set(args.matrix) or None)
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2, default=str))
+    else:
+        print("execute=%s counts=%s" % (payload["execute"], json.dumps(payload["counts"], ensure_ascii=False)))
+        for row in payload["results"]:
+            print(f"- {row['status']}: {row['code']} ({row['contract_id']})")
+            if row.get("time_range"):
+                print(f"  time_range={row['time_range']}")
+            if row.get("error"):
+                print(f"  error={row['error']}")
+    return 0 if not any(row["status"] == "failed" for row in payload["results"]) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

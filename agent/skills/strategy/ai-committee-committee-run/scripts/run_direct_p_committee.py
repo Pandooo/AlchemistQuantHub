@@ -165,6 +165,16 @@ def _compact_response(response: Any) -> Any:
         "candidate_factors",
         "candidate_factor_weights",
         "post_selection_diagnostics",
+        "research_stage",
+        "research_question",
+        "research_plan",
+        "resource_audit",
+        "evidence_map",
+        "style_state_assessment",
+        "candidate_factor_revision",
+        "updated_evidence",
+        "peer_review",
+        "confidence",
     ]
     compact = {key: response[key] for key in keep_keys if key in response}
     if isinstance(compact.get("evidence"), list):

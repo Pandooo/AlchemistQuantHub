@@ -234,7 +234,7 @@ def rebuild_pipeline_registry(
     if not dry_run:
         scan_factor_standard()
 
-    entities = query.list_entities("factor_standard", with_deps=True)
+    entities = query.list_entities("factor_standard", with_deps=True, active_only=True)
     entries = []
     for e in entities:
         entries.append({

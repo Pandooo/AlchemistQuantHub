@@ -48,6 +48,8 @@ def main() -> int:
     artifacts: list[dict[str, Any]] = []
     exit_code = 0
     for report_path in sorted(report_dir.glob("*.json")):
+        if report_path.name.endswith(".raw.json"):
+            continue
         rebalance_date = report_path.stem
         if not _date_in_range(rebalance_date, args.start_date, args.end_date):
             continue

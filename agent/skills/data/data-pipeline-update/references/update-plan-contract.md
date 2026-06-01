@@ -13,6 +13,14 @@
     "source": "manual|hook|cron|plugin|user",
     "since": "YYYY-MM-DD|null"
   },
+  "scan_summary": {
+    "mode": "global|targeted",
+    "matrix_total": 0,
+    "ok": 0,
+    "stale": 0,
+    "metadata": 0,
+    "top_stale_raw": []
+  },
   "changed_raw": [],
   "changed_matrix": [],
   "nodes": [],
@@ -40,6 +48,17 @@
   "code": "实体代码",
   "action": "noop|matrix_build|matrix_incremental|matrix_rebuild|factor_update|strategy_update|align|dq|state_rebuild",
   "status": "planned|running|done|skipped|blocked|failed",
+  "contract_status": "auto_ready|derived_auto_ready|contract_candidate|blocked_custom_builder|blocked_contract_missing|null",
+  "contract_id": "raw-to-matrix-build-registry id|null",
+  "runner": "确定性执行入口或 pending 标记",
+  "build_spec": {
+    "raw_dataset": "data/registry.yaml dataset id|null",
+    "raw_path": ".data/raw/...",
+    "form": "OV|OTV|OOTV|OTTV|OTIV|null",
+    "loader": {},
+    "fields_spec": {},
+    "md_meta": {}
+  },
   "reason": "",
   "previous_watermark": "YYYY-MM-DD|null",
   "current_watermark": "YYYY-MM-DD|null",

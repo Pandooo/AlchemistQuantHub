@@ -351,7 +351,7 @@ class FactorStandardPipeline:
     def _load_registry(self) -> dict:
         """从 StateIndex 读取标准因子注册表."""
         from quant_core.state_index import query
-        entities = query.list_entities("factor_standard", with_deps=True)
+        entities = query.list_entities("factor_standard", with_deps=True, active_only=True)
         factors = []
         for e in entities:
             dependencies = e.get("dependencies", [])
@@ -375,6 +375,7 @@ class FactorStandardPipeline:
                 "standard_path": e.get("source_path", ""),
                 "user": e.get("author", ""),
                 "schedule": e.get("schedule", "0 21 * * *"),
+                "lifecycle_state": e.get("lifecycle_state"),
                 "incremental_ready": e.get("incremental_ready", True),
                 "indicators": e.get("indicators", ["score", "ic", "groups"]),
                 "matrix_inputs": matrix_inputs,
@@ -415,6 +416,7 @@ class FactorStandardPipeline:
             "standard_path": entity.get("source_path", ""),
             "user": entity.get("author", ""),
             "schedule": entity.get("schedule", "0 21 * * *"),
+            "lifecycle_state": entity.get("lifecycle_state"),
             "incremental_ready": entity.get("incremental_ready", True),
             "indicators": entity.get("indicators", ["score", "ic", "groups"]),
             "matrix_inputs": matrix_inputs,
@@ -431,6 +433,13 @@ class FactorStandardPipeline:
         category = entry.get("style") or entry.get("category") or "other"
         name = str(entry.get("factor_code") or entry.get("name") or "").lower()
         return self.cache_root / category / name
+
+    @staticmethod
+    def _withdrawn_reason(entry: dict) -> str:
+        state = str(entry.get("lifecycle_state") or "").lower()
+        if state in {"withdrawn", "retracted", "retired"}:
+            return f"lifecycle_state={state}; standard factor withdrawn"
+        return ""
 
     def _model_artifact_env_for(self, entry: dict, *, model_plan: dict | None = None) -> dict[str, str]:
         """把 cache 侧模型资产投影成因子运行环境变量."""
@@ -1082,6 +1091,9 @@ class FactorStandardPipeline:
         entry = self._find_entry(factor_code)
         if entry is None:
             return FactorRunSpec(factor_code, "failed", "", "", reason="not_registered")
+        withdrawn_reason = self._withdrawn_reason(entry)
+        if withdrawn_reason:
+            return FactorRunSpec(factor_code, "blocked", "", "", reason=withdrawn_reason)
         if entry.get("incremental_ready") is False:
             cache_dir = self._cache_dir_for(entry)
             if (cache_dir / "score.parquet").exists():
@@ -1264,6 +1276,9 @@ class FactorStandardPipeline:
         entry = self._find_entry(factor_code)
         if entry is None:
             return {"status": "failed", "error": f"factor_code={factor_code!r} 不在 StateIndex"}
+        withdrawn_reason = self._withdrawn_reason(entry)
+        if withdrawn_reason:
+            return {"status": "blocked", "error": withdrawn_reason}
         backtest_spec_obj = self._coerce_backtest_spec(backtest_spec)
         from quant_core.factor import parse_factor_artifact_commands
         artifact_commands, artifact_raw = parse_factor_artifact_commands(artifacts)
@@ -1571,6 +1586,9 @@ class FactorStandardPipeline:
         entry = self._find_entry(factor_code)
         if entry is None:
             return {"status": "failed", "error": f"factor_code={factor_code!r} 不在 StateIndex"}
+        withdrawn_reason = self._withdrawn_reason(entry)
+        if withdrawn_reason:
+            return {"status": "blocked", "error": withdrawn_reason}
 
         try:
             self.assert_no_cross_factor_cycle()
@@ -1823,6 +1841,9 @@ class FactorStandardPipeline:
             entry = self._find_entry(factor_code)
         if entry is None:
             return {"status": "failed", "error": f"factor_code={factor_code!r} 不在 StateIndex"}
+        withdrawn_reason = self._withdrawn_reason(entry)
+        if withdrawn_reason:
+            return {"status": "blocked", "error": withdrawn_reason}
 
         cache_dir = self._cache_dir_for(entry)
         targets = self._score_cache_targets(cache_dir, fallback_code=str(entry.get("factor_code") or factor_code))

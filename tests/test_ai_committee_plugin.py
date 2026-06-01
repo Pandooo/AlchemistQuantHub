@@ -425,6 +425,13 @@ def test_direct_p_prompts_embed_pit_boundary_and_json_contract() -> None:
     assert "98_manager_after_diagnostics.md" in prompts
     assert "99_manager_final.md" in prompts
     assert "只能使用 asof_date" in prompts["00_initial_growth.md"]
+    assert "价值判断" in prompts["00_initial_growth.md"]
+    assert '"research_stage": "value_judgment"' in prompts["00_initial_growth.md"]
+    assert '"research_plan"' in prompts["00_initial_growth.md"]
+    assert '"resource_audit"' in prompts["00_initial_growth.md"]
+    assert '"evidence_map"' in prompts["00_initial_growth.md"]
+    assert "价值判断治理" in prompts["01_manager_after_initial.md"]
+    assert '"research_dossiers"' in prompts["99_manager_final.md"]
     assert '"asof_date": "2024-01-03"' in prompts["99_manager_final.md"]
     assert '"factor_weights"' in prompts["99_manager_final.md"]
     assert '"continue_discussion"' in prompts["01_manager_after_initial.md"]

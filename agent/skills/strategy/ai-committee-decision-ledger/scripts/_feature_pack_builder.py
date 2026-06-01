@@ -346,7 +346,10 @@ def discover_standard_factor_cache_entries(
 
     root = Path(cache_root)
     entries: list[dict[str, Any]] = []
-    for entity in sorted(query.list_entities("factor_standard", with_cache=True), key=lambda item: item["entity_code"]):
+    for entity in sorted(
+        query.list_entities("factor_standard", with_cache=True, active_only=True),
+        key=lambda item: item["entity_code"],
+    ):
         cache_dir = _factor_cache_dir_from_entity(root, entity)
         score_path = cache_dir / "score.parquet"
         if not score_path.exists():

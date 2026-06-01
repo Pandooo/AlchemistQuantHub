@@ -329,7 +329,7 @@ def _known_standard_factor_codes() -> set[str]:
     """从 StateIndex 获取已注册的标准因子代码."""
     try:
         from quant_core.state_index import query
-        entities = query.list_entities("factor_standard")
+        entities = query.list_entities("factor_standard", active_only=True)
         return {e["entity_code"].upper() for e in entities}
     except Exception:
         return set()
@@ -1509,7 +1509,7 @@ def _emit_standardize_report(factor_code: str, v_n: int, target: Path,
     model_artifacts = {}
     try:
         from quant_core.state_index import query
-        entity = query.get_entity("factor_standard", factor_code)
+        entity = query.get_entity("factor_standard", factor_code, active_only=True)
         if entity and entity.get("model_artifacts"):
             raw = entity["model_artifacts"]
             model_artifacts = json.loads(raw) if isinstance(raw, str) else raw

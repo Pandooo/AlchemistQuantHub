@@ -425,7 +425,7 @@ def _find_matrix_consumers(matrix_name: str) -> list[dict]:
     consumers = []
     try:
         from quant_core.state_index import query
-        entities = query.list_entities("factor_standard", with_deps=True)
+        entities = query.list_entities("factor_standard", with_deps=True, active_only=True)
         for e in entities:
             deps = e.get("dependencies", [])
             for dep in deps:
@@ -983,7 +983,12 @@ async def factor_data_status():
     """For each standard factor: its matrix deps + cache status (compact, for factor list view)."""
     try:
         from quant_core.state_index import query
-        entities = query.list_entities("factor_standard", with_deps=True, with_cache=True)
+        entities = query.list_entities(
+            "factor_standard",
+            with_deps=True,
+            with_cache=True,
+            active_only=True,
+        )
     except Exception:  # noqa: BLE001
         return {"items": []}
 

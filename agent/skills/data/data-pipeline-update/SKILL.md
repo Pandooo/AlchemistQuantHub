@@ -56,6 +56,18 @@ produces:
 
 如果用户只说“raw 更新了”但没有 raw dataset 或时间水位，先用最近修改时间扫描候选 raw 目录，然后让用户确认候选集合。
 
+当用户要求“全局搜索/先诊断/不急着更新”时，默认只进入只读 plan 模式：先运行全局 lineage scan，输出 stale 与元数据治理问题，不写 matrix/cache。
+
+```bash
+.venv/bin/python3 agent/skills/data/data-pipeline-update/scripts/lineage_scan.py --top 30
+.venv/bin/python3 agent/skills/data/data-pipeline-update/scripts/lineage_scan.py --mtime-only --top 30
+.venv/bin/python3 agent/skills/data/data-pipeline-update/scripts/lineage_scan.py --json
+.venv/bin/python3 agent/skills/data/data-pipeline-update/scripts/plan_matrix_updates.py --top 30
+```
+
+`lineage_scan.py` 只读 `.data/matrix/*.md`、matrix parquet 水位和 raw 水位；`--mtime-only` 是快速巡检，会漏掉 raw watermark 大于 matrix watermark 但 mtime 不晚于 matrix 的情况。不得在该阶段触发 `raw_to_matrix`、`factor-standard update` 或 strategy runner。
+`plan_matrix_updates.py` 在扫描结果上叠加 `references/raw-to-matrix-build-registry.yaml`，只输出哪些 matrix 已有自动构建入口、哪些只是候选、哪些必须补专用 builder；已补齐的契约会在 plan 节点中带出 `loader / fields_spec / md_meta`，供后续 run 阶段路由 `/auto-data:matrix-build` 使用。
+
 ## 必读事实源
 
 执行前按目录纪律读取 README，并读取这些事实源：
@@ -68,6 +80,7 @@ produces:
 | matrix 列表/形态 | `MatrixCatalog` / `MatrixCatalog.inspect()` |
 | factor 依赖 | `factor-standard affected-by-matrix`，不要手写因子排序 |
 | strategy 依赖 | `quant_core.state_index.query.list_entities("strategy_standard", with_deps=True)` |
+| matrix 构建可执行性 | `references/raw-to-matrix-build-registry.yaml` |
 
 需要输出完整计划时，读取 `references/update-plan-contract.md`。
 
@@ -90,6 +103,8 @@ matrix_event = {matrix_name, previous_watermark, current_watermark, trigger}
 ```
 
 不要直接改 `.data/state_index.sqlite`。
+
+若触发是全局或模糊触发，先使用 `scripts/lineage_scan.py` 生成 `scan_summary`，再用 `scripts/plan_matrix_updates.py` 叠加构建 registry，把 stale raw 分组映射成候选 `changed_raw[]` / `changed_matrix[]`。如果扫描结果显示大量 matrix 仅因 raw mtime 更新而 stale、但 raw watermark 不可判定，优先把它归为 `matrix_rebuild_candidate`，不要立刻执行。
 
 ### 2. raw → matrix 影响发现
 
@@ -207,6 +222,7 @@ L4: align_dq_stateindex
 ```text
 data-pipeline-update:
 - trigger: raw/matrix + 水位
+- scan: ok/stale/metadata 数量，top raw fanout，元数据问题
 - matrix: updated/skipped/blocked 数量，列出失败项
 - factor: affected/updated/blocked 数量，列出 requires_training
 - strategy: affected/updated/blocked 数量，说明当前是否有维护入口

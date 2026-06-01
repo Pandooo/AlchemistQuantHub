@@ -87,6 +87,7 @@ def _fallback_report(
             "researchers": DEFAULT_RESEARCHERS,
         },
         "initial_opinions": researchers,
+        "research_dossiers": researchers,
         "rounds": rounds,
         "manager_decision": {
             "status": "fallback_no_llm",
@@ -198,6 +199,7 @@ def build_committee_report(
             {"manager": "manager", "researchers": DEFAULT_RESEARCHERS},
         ),
         "initial_opinions": raw_response.get("initial_opinions", []),
+        "research_dossiers": raw_response.get("research_dossiers", raw_response.get("initial_opinions", [])),
         "rounds": raw_response.get("rounds", []),
         "manager_decision": raw_response.get("manager_decision", {}),
         "factor_weights": raw_response.get("factor_weights", {}),

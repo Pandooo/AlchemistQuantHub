@@ -47,7 +47,7 @@ CACHE_ROOT = PROJECT_ROOT / ".data" / "cache" / "factor"
 def _list_standard_factors() -> list[dict]:
     """从 StateIndex 读取 factor_standard 实体列表."""
     from quant_core.state_index import query
-    entities = query.list_entities("factor_standard", with_deps=True)
+    entities = query.list_entities("factor_standard", with_deps=True, active_only=True)
     factors = []
     for e in entities:
         factors.append({
@@ -73,7 +73,7 @@ def _list_standard_factors() -> list[dict]:
 def _find_pipeline_entry(factor_code: str) -> dict | None:
     """从 StateIndex 查找单个 factor_standard 实体."""
     from quant_core.state_index import query
-    entity = query.get_entity("factor_standard", factor_code.upper())
+    entity = query.get_entity("factor_standard", factor_code.upper(), active_only=True)
     if entity is None:
         return None
     return {
@@ -732,9 +732,9 @@ async def research_image(factor_name: str, path: str = ""):
 def _standard_entity_for(factor_code: str) -> dict:
     """从 StateIndex 获取标准因子完整信息."""
     from quant_core.state_index import query
-    entity = query.get_entity("factor_standard", factor_code.upper())
+    entity = query.get_entity("factor_standard", factor_code.upper(), active_only=True)
     if entity is None:
-        entity = query.get_entity("factor_standard", factor_code.lower())
+        entity = query.get_entity("factor_standard", factor_code.lower(), active_only=True)
     if entity is None:
         raise HTTPException(status_code=404, detail=f"standard factor not found: {factor_code}")
     sp = entity.get("source_path", "")
@@ -3331,7 +3331,11 @@ def _describe_factor_topology(factor_code: str) -> str:
     lines.append("")
     lines.append("### Cache 状态")
     from quant_core.state_index import query as sq
-    cache_entity = sq.get_entity("factor_standard", match.get("factor_code", "").upper())
+    cache_entity = sq.get_entity(
+        "factor_standard",
+        match.get("factor_code", "").upper(),
+        active_only=True,
+    )
     if cache_entity and cache_entity.get("last_date"):
         lines.append(f"- StateIndex: last_date={cache_entity['last_date']}, "
                      f"last_run_mode={cache_entity.get('last_run_mode', '?')}, "

@@ -21,7 +21,12 @@ skip-allowed: false
 - `large_cap`
 - `small_cap`
 
-圆桌当前测试协议默认最大 2 轮。四位研究员在每个研究阶段内并行执行, 阶段之间串行; manager 在初始研究和每轮讨论后做门控决策: 可结束并给出配置, 也可在未达最大轮次时主动发起下一轮讨论。manager 每次输出都必须包含顶层 `next_round_decision`, direct runner 只按这个字段决定是否进入下一轮。达到最大轮次后 manager prompt 会明确禁止继续发起新轮次, 必须输出结构化最终配置:
+圆桌当前测试协议默认最大 2 轮。流程拆成价值判断和技术判断:
+
+- 价值判断: 四位研究员在各自 agent 生命周期内自主阅读资源、制定研究计划、在临时工作区写脚本分析, 最终产出 `research_dossier` 式 JSON。
+- 技术判断: manager 形成候选因子池后, 系统运行 deterministic diagnostics, 再由 manager 基于现实约束做最终取舍。
+
+四位研究员在每个研究阶段内并行执行, 阶段之间串行; manager 在初始研究和每轮讨论后做门控决策: 可要求补充价值研究, 可请求候选池 diagnostics, 也可在失败时终止。manager 每次输出都必须包含顶层 `next_round_decision`, direct runner 只按这个字段决定下一步。达到最大轮次后 manager prompt 会明确禁止继续发起新轮次, 必须请求 diagnostics 或输出 `decision_failed`:
 
 - selected factors
 - factor weights
@@ -36,7 +41,7 @@ skip-allowed: false
 ### 1. 生成 codex exec / claude `-p` 提示词
 
 research 阶段真实委员会调用不在策略运行时发生。先把每个研究员、每轮圆桌、manager
-最终判断渲染成独立 prompt 文件, 再用 `codex exec` 或 `claude -p` 执行并保存 JSON:
+最终判断渲染成独立 prompt 文件, 再用 `codex exec` 或 `claude -p` 执行并保存 JSON。初始研究员 prompt 是长生命周期价值研究协议, 不是短发言模板:
 
 ```bash
 .venv/bin/python3 agent/skills/strategy/ai-committee-committee-run/scripts/render_agent_prompts.py \
@@ -55,6 +60,7 @@ research 阶段真实委员会调用不在策略运行时发生。先把每个�
 - `02_round_1_<researcher>.md`
 - `03_manager_after_round_1.md`
 - `04_round_2_<researcher>.md`
+- `98_manager_after_diagnostics.md`
 - `99_manager_final.md`
 - `RUNBOOK.md`
 
@@ -81,7 +87,7 @@ matrix/cache 元数据, 但 prompt 会强制要求只使用 `asof_date` 前信�
   --rounds 2
 ```
 
-direct runner 的执行拓扑为: 初始四研究员并行 → manager 决策 → 按 manager 指令进入下一轮讨论或候选池诊断 → manager 最终决策。中间 manager 若输出 `next_round_decision.action="continue_discussion"`, runner 才会进入下一轮; 若输出 `"run_post_selection_diagnostics"`, runner 会对候选因子池生成确定性 diagnostics, 注入 `98_manager_after_diagnostics.md`, 并要求 manager 给出 `final_decision` 或 `decision_failed`; 若输出 `"final_decision"` 或 `"decision_failed"`, runner 会停止后续研究员调用并把该 manager response 记录为最终 response。缺失 `next_round_decision`、跳过必需 diagnostics 或字段冲突会直接失败并写入 `execution_manifest.json`。禁止把未注入 transcript 的圆桌模板当成正式会议结果。
+direct runner 的执行拓扑为: 初始四研究员并行价值研究 → manager 价值判断治理 → 按 manager 指令进入下一轮价值讨论或候选池技术诊断 → manager 技术判断并最终决策。中间 manager 若输出 `next_round_decision.action="continue_discussion"`, runner 才会进入下一轮; 若输出 `"run_post_selection_diagnostics"`, runner 会对候选因子池生成确定性 diagnostics, 注入 `98_manager_after_diagnostics.md`, 并要求 manager 给出 `final_decision` 或 `decision_failed`; 若输出 `"decision_failed"`, runner 会终止并记录失败。缺失 `next_round_decision`、跳过必需 diagnostics 或字段冲突会直接失败并写入 `execution_manifest.json`。禁止把未注入 transcript 的圆桌模板当成正式会议结果。
 
 runner 会为每个 agent prompt 创建 `executed/agent_workspaces/<prompt_stem>/` 并注入
 `agent_workspace_path`; agent 可在该目录写临时脚本和中间结果做数据比较, 但不得写
