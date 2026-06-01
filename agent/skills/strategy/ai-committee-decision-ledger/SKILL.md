@@ -43,3 +43,5 @@ skip-allowed: false
 - 同名 ledger 文件不存在: 写入。
 - 同名 ledger 文件存在且内容完全一致: 视为幂等成功。
 - 同名 ledger 文件存在但内容不同: 失败, 禁止覆盖。
+- `decision_id` 同时绑定 feature pack 与 committee report 内容; 若同一调仓日重算
+  `target_weights`, 会追加新的 ledger 文件, 旧 ledger 保留用于审计。

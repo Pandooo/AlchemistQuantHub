@@ -188,8 +188,8 @@ manager 做最终因子取舍和权重配置。正式 direct runner 会在 manag
 active 多头模式不使用 benchmark weights; 默认从 feature pack 的
 `factor_summaries[].score_path` 自动读取 manager 选中因子,
 每个因子先按当期 universe 截面过滤并 winsorize + z-score 标准化, 再按 manager 的
-`factor_weights` 合成为 alpha。组合构建后默认做最多 100 只持仓的 top-weight 后处理,
-并在 `manager_decision.portfolio_build.cardinality_policy` / `max_holdings` 明示。
+`factor_weights` 合成为 alpha。active 多头组合按合成 alpha 排名取最多 100 只并按 alpha 强弱配置,
+并在 `manager_decision.portfolio_build.weighting_policy` / `max_holdings` 明示。
 指增研究可改回 `--portfolio-mode index_enhancement` 并显式提供 benchmark weight matrix。
 
 批量处理已有 committee reports:

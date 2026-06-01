@@ -256,7 +256,7 @@ def optimize_active_long_only_weights(
     alpha: pd.Series,
     max_holdings: int,
 ) -> tuple[pd.Series, dict[str, Any]]:
-    """Build a simple active long-only portfolio from PIT alpha ranks."""
+    """Build an alpha-weighted active long-only portfolio from PIT alpha ranks."""
     alpha = pd.to_numeric(alpha, errors="coerce").fillna(0.0)
     n_keep = min(len(alpha), max_holdings if max_holdings > 0 else len(alpha))
     selected = alpha.sort_values(ascending=False).head(n_keep)
@@ -264,18 +264,22 @@ def optimize_active_long_only_weights(
         return _normalize_weights(pd.Series(0.0, index=alpha.index)), {
             "optimizer_status": "active_long_only_empty_alpha_equal_weight_fallback",
             "engine": "active_long_only",
+            "weighting_policy": "alpha_weighted_top_alpha",
         }
-    shifted = selected - float(selected.min())
-    if float(shifted.sum()) <= 1e-12:
+    spread = float(selected.max() - selected.min())
+    if spread <= 1e-12:
         raw = pd.Series(1.0, index=selected.index)
     else:
-        raw = shifted + 1e-12
+        floor = max(spread * 1e-6, 1e-12)
+        raw = selected - float(selected.min()) + floor
     weights = pd.Series(0.0, index=alpha.index)
     weights.loc[raw.index] = raw
     return _normalize_weights(weights), {
-        "optimizer_status": "active_long_only_ranked_alpha",
+        "optimizer_status": "active_long_only_alpha_weighted_top_alpha",
         "engine": "active_long_only",
-        "n_alpha_selected": int(n_keep),
+        "n_alpha_selected": int(len(selected)),
+        "weighting_policy": "alpha_weighted_top_alpha",
+        "alpha_weight_floor": floor if spread > 1e-12 else None,
     }
 
 
@@ -387,6 +391,7 @@ def enrich_committee_report_with_target_weights(
     manager_decision["target_weights"] = {
         symbol: round(float(weight), 12)
         for symbol, weight in weights.sort_index().items()
+        if float(weight) > 1e-12
     }
     manager_decision["portfolio_build"] = {
         "status": optimizer_meta["optimizer_status"],

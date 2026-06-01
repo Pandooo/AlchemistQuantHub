@@ -17,7 +17,9 @@ def _write_json(path: str | Path, data: Any) -> None:
 
 def _latest_ledger_for_date(ledger_dir: Path, rebalance_date: str) -> Path | None:
     matches = sorted(ledger_dir.glob(f"{rebalance_date}__*.json"))
-    return matches[-1] if matches else None
+    if not matches:
+        return None
+    return max(matches, key=lambda path: (path.stat().st_mtime_ns, path.name))
 
 
 def _date_in_range(date: str, start: str | None, end: str | None) -> bool:

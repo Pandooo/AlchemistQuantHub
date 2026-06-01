@@ -6,6 +6,7 @@ import json
 import subprocess
 import sys
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +41,26 @@ def _first_completed_rebalance_date(round_dir: Path) -> str | None:
     return min(dates) if dates else None
 
 
+def _feature_pack_rebalance_dates(round_dir: Path) -> list[str]:
+    return sorted(
+        path.stem
+        for path in (round_dir / "feature_packs").glob("*.json")
+        if path.is_file()
+    )
+
+
+def _infer_partial_nav_replay_end_date(round_dir: Path, latest_report_date: str) -> str:
+    """Replay latest weights through the next scheduled rebalance boundary."""
+    next_dates = [
+        rebalance_date
+        for rebalance_date in _feature_pack_rebalance_dates(round_dir)
+        if rebalance_date > latest_report_date
+    ]
+    if not next_dates:
+        return latest_report_date
+    return (date.fromisoformat(next_dates[0]) - timedelta(days=1)).isoformat()
+
+
 def _run_refresh_step(command: list[str]) -> dict[str, Any]:
     result = subprocess.run(command, text=True, capture_output=True, check=False)
     return {
@@ -67,6 +88,7 @@ def _refresh_partial_nav(
     start_date = nav_start_date or _first_completed_rebalance_date(round_dir)
     if not start_date:
         return {"status": "skipped", "reason": "no completed committee reports"}
+    replay_end_date = _infer_partial_nav_replay_end_date(round_dir, end_date)
 
     strategy_dir = _skill_strategy_dir()
     committee_scripts = Path(__file__).resolve().parent
@@ -112,7 +134,7 @@ def _refresh_partial_nav(
             "--start-date",
             start_date,
             "--end-date",
-            end_date,
+            replay_end_date,
             "--output-csv",
             str(results_dir / f"{output_stem}.csv"),
             "--output-json",
@@ -134,7 +156,9 @@ def _refresh_partial_nav(
     return {
         "status": "ok",
         "start_date": start_date,
-        "end_date": end_date,
+        "end_date": replay_end_date,
+        "ledger_end_date": end_date,
+        "replay_end_date": replay_end_date,
         "nav_csv": str(results_dir / f"{output_stem}.csv"),
         "metrics_json": str(results_dir / f"{output_stem}_metrics.json"),
         "steps": steps,

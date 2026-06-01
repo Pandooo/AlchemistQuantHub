@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import importlib.util
@@ -49,6 +50,18 @@ portfolio_builder = _load_script_module(
     "ai_committee_portfolio_builder",
     "agent/skills/strategy/ai-committee-committee-run/scripts/_portfolio_builder.py",
 )
+monthly_target_weights = _load_script_module(
+    "ai_committee_monthly_target_weights",
+    "agent/skills/strategy/ai-committee-committee-run/scripts/build_monthly_target_weights.py",
+)
+run_monthly_committee = _load_script_module(
+    "ai_committee_run_monthly",
+    "agent/skills/strategy/ai-committee-committee-run/scripts/run_monthly_direct_p_committee.py",
+)
+partial_nav_refresh = _load_script_module(
+    "ai_committee_refresh_partial_nav",
+    "agent/skills/strategy/ai-committee-committee-run/scripts/refresh_partial_nav.py",
+)
 post_selection = _load_script_module(
     "ai_committee_post_selection_diagnostics",
     "agent/skills/strategy/ai-committee-committee-run/scripts/build_post_selection_diagnostics.py",
@@ -69,6 +82,7 @@ align_impl = _load_script_module(
 append_ledger_record = ledger_schema.append_ledger_record
 audit_strategy_source = align_impl.audit_strategy_source
 build_committee_report = committee_report.build_committee_report
+build_ledger_record = ledger_schema.build_ledger_record
 build_decision_process_record = process_log.build_decision_process_record
 build_feature_pack = feature_pack_impl.build_feature_pack
 build_post_selection_diagnostics = post_selection.build_post_selection_diagnostics
@@ -77,6 +91,8 @@ enforce_max_holdings = portfolio_builder.enforce_max_holdings
 hash_json = ledger_schema.hash_json
 optimize_index_enhancement_weights = portfolio_builder.optimize_index_enhancement_weights
 optimize_active_long_only_weights = portfolio_builder.optimize_active_long_only_weights
+target_weights_match_requested_policy = monthly_target_weights._existing_targets_match_requested_policy
+infer_partial_nav_replay_end_date = run_monthly_committee._infer_partial_nav_replay_end_date
 render_prompt_bundle = prompt_renderer.render_prompt_bundle
 replay_nav_from_prices = nav_replay.replay_nav_from_prices
 add_benchmark_nav = nav_replay.add_benchmark_nav
@@ -249,6 +265,60 @@ def test_committee_fallback_and_ledger_are_stable(tmp_path: Path) -> None:
         append_ledger_record(changed, tmp_path)
 
 
+def test_revised_committee_report_appends_new_ledger_record(tmp_path: Path) -> None:
+    pack = build_feature_pack(
+        asof_date="2024-01-03",
+        rebalance_date="2024-01-04",
+        factor_scores={"A": _score_panel(), "B": _score_panel() * 2},
+    )
+    report = build_committee_report(feature_pack=pack, provider="offline", model="fallback")
+    first = build_ledger_record(pack, report)
+    first_path = append_ledger_record(first, tmp_path)
+
+    revised = dict(report)
+    manager_decision = dict(revised["manager_decision"])
+    manager_decision["target_weights"] = {"000001.XSHE": 1.0}
+    revised["manager_decision"] = manager_decision
+    second = build_ledger_record(pack, revised)
+    second_path = append_ledger_record(second, tmp_path)
+
+    assert first["decision_id"] != second["decision_id"]
+    assert first_path != second_path
+    assert first_path.exists()
+    assert second_path.exists()
+
+
+def test_nav_replay_uses_latest_ledger_revision_per_rebalance(tmp_path: Path) -> None:
+    old = {
+        "decision_id": "2024-01-04__feature",
+        "rebalance_date": "2024-01-04",
+        "manager_decision": {"target_weights": {"000001.XSHE": 1.0}},
+    }
+    new = {
+        "decision_id": "2024-01-04__feature__report",
+        "rebalance_date": "2024-01-04",
+        "manager_decision": {"target_weights": {"000002.XSHE": 1.0}},
+    }
+    old_path = tmp_path / "2024-01-04__zzzz.json"
+    new_path = tmp_path / "2024-01-04__aaaa.json"
+    old_path.write_text(
+        json.dumps(old),
+        encoding="utf-8",
+    )
+    new_path.write_text(
+        json.dumps(new),
+        encoding="utf-8",
+    )
+    os.utime(old_path, ns=(1, 1))
+    os.utime(new_path, ns=(2, 2))
+
+    records = nav_replay.load_ledger_records(tmp_path)
+
+    assert len(records) == 1
+    assert records[0]["decision_id"] == new["decision_id"]
+    assert records[0]["manager_decision"]["target_weights"] == {"000002.XSHE": 1.0}
+
+
 def test_portfolio_optimizer_builds_replayable_target_weights() -> None:
     symbols = ["000001.XSHE", "000002.XSHE", "000003.XSHE"]
     panel = pd.DataFrame(
@@ -313,8 +383,76 @@ def test_active_long_only_constructor_uses_top_alpha_names() -> None:
     weights, meta = optimize_active_long_only_weights(alpha=alpha, max_holdings=2)
 
     assert meta["engine"] == "active_long_only"
+    assert meta["optimizer_status"] == "active_long_only_alpha_weighted_top_alpha"
+    assert meta["weighting_policy"] == "alpha_weighted_top_alpha"
     assert set(weights[weights > 0].index) == {"000002.XSHE", "000003.XSHE"}
+    assert weights.loc["000002.XSHE"] > weights.loc["000003.XSHE"] > 0.0
     assert weights.sum() == pytest.approx(1.0)
+
+
+def test_monthly_target_weight_refresh_detects_stale_active_policy() -> None:
+    report = {
+        "manager_decision": {
+            "target_weights": {"000001.XSHE": 1.0},
+            "portfolio_build": {
+                "status": "active_long_only_equal_weight_top_alpha",
+                "weighting_policy": "equal_weight_top_alpha",
+            },
+        },
+        "portfolio_constraints": {"engine": "active_long_only"},
+    }
+    assert not target_weights_match_requested_policy(report, "active_long_only")
+
+    report["manager_decision"]["portfolio_build"] = {
+        "status": "active_long_only_alpha_weighted_top_alpha",
+        "weighting_policy": "alpha_weighted_top_alpha",
+    }
+    assert target_weights_match_requested_policy(report, "active_long_only")
+
+
+def test_partial_nav_replay_end_extends_to_next_rebalance_boundary(tmp_path: Path) -> None:
+    round_dir = tmp_path / "rounds" / "r4"
+    (round_dir / "feature_packs").mkdir(parents=True)
+    for date in ("2025-10-31", "2025-11-28"):
+        (round_dir / "feature_packs" / f"{date}.json").write_text("{}", encoding="utf-8")
+
+    assert infer_partial_nav_replay_end_date(round_dir, "2025-10-31") == "2025-11-27"
+
+
+def test_refresh_once_compares_nav_end_not_only_rebalance_end(tmp_path: Path, monkeypatch) -> None:
+    round_dir = tmp_path / "rounds" / "r4"
+    def write_json(path: Path, payload: dict) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(payload), encoding="utf-8")
+
+    write_json(round_dir / "committee_reports" / "2025-10-31.json", {"rebalance_date": "2025-10-31"})
+    for date in ("2025-10-31", "2025-11-28"):
+        write_json(round_dir / "feature_packs" / f"{date}.json", {"rebalance_date": date})
+    write_json(
+        round_dir / "results" / "nav_partial_metrics.json",
+        {"end_date": "2025-10-31", "last_rebalance_date": "2025-10-31"},
+    )
+    calls: list[str] = []
+
+    def fake_refresh(**kwargs):
+        calls.append(kwargs["end_date"])
+        return {"status": "ok", "end_date": "2025-11-27"}
+
+    monkeypatch.setattr(partial_nav_refresh, "_refresh_partial_nav", fake_refresh)
+
+    result = partial_nav_refresh.refresh_once(
+        round_dir=round_dir,
+        nav_start_date=None,
+        portfolio_mode="active_long_only",
+        output_stem="nav_partial",
+        force=False,
+    )
+
+    assert calls == ["2025-10-31"]
+    assert result["status"] == "ok"
+    assert result["previous_end_date"] == "2025-10-31"
+    assert result["previous_rebalance_end_date"] == "2025-10-31"
+    assert result["target_nav_end_date"] == "2025-11-27"
 
 
 def test_ledger_nav_replay_applies_rebalance_next_bar() -> None:
@@ -335,7 +473,17 @@ def test_ledger_nav_replay_applies_rebalance_next_bar() -> None:
                     "000002.XSHE": 0.0,
                 }
             },
-        }
+        },
+        {
+            "decision_id": "future",
+            "rebalance_date": "2024-03-01",
+            "manager_decision": {
+                "target_weights": {
+                    "000001.XSHE": 0.0,
+                    "000002.XSHE": 1.0,
+                }
+            },
+        },
     ]
 
     result = replay_nav_from_prices(
@@ -356,9 +504,40 @@ def test_ledger_nav_replay_applies_rebalance_next_bar() -> None:
 
     assert result.nav.loc[pd.Timestamp("2024-01-31"), "strategy_return"] == pytest.approx(0.0)
     assert result.nav.loc[pd.Timestamp("2024-02-02"), "strategy_nav"] == pytest.approx(1.21)
+    assert result.metrics["n_ledger_records"] == 1
     assert result.metrics["n_rebalances_applied"] == 1
+    assert result.metrics["last_rebalance_date"] == "2024-01-31"
     assert metrics["final_benchmark_nav"] == pytest.approx(1.1025)
     assert metrics["final_excess_nav"] == pytest.approx(1.21 / 1.1025)
+
+
+def test_ledger_nav_replay_shifts_non_trading_rebalance_to_next_bar() -> None:
+    close = pd.DataFrame(
+        {
+            "000001.XSHE": [100.0, 110.0, 121.0],
+        },
+        index=pd.to_datetime(["2024-01-31", "2024-02-02", "2024-02-05"]),
+    )
+    records = [
+        {
+            "decision_id": "holiday",
+            "rebalance_date": "2024-02-01",
+            "manager_decision": {"target_weights": {"000001.XSHE": 1.0}},
+        }
+    ]
+
+    result = replay_nav_from_prices(
+        close=close,
+        records=records,
+        start_date="2024-01-31",
+        end_date="2024-02-05",
+    )
+
+    assert result.nav.loc[pd.Timestamp("2024-02-02"), "is_rebalance"]
+    assert result.nav.loc[pd.Timestamp("2024-02-02"), "strategy_return"] == pytest.approx(0.0)
+    assert result.nav.loc[pd.Timestamp("2024-02-05"), "strategy_nav"] == pytest.approx(1.1)
+    assert result.metrics["n_rebalances_applied"] == 1
+    assert result.metrics["n_rebalances_shifted_to_trading_dates"] == 1
 
 
 def test_committee_response_schema_rejects_missing_rounds() -> None:

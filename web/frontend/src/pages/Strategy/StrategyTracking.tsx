@@ -619,7 +619,9 @@ const StrategyTracking: React.FC<{ strategyKey: string }> = ({ strategyKey }) =>
   const selectEventByChartDate = (date?: string, snapshot = trackingRef.current) => {
     if (!date || !snapshot?.events?.length) return;
     const events = snapshot.events;
-    const hit = events.find((event) => date >= event.effective_start && date <= event.effective_end)
+    const exactRebalance = events.find((event) => date === event.rebalance_date);
+    const hit = exactRebalance
+      || events.find((event) => date >= event.effective_start && date <= event.effective_end)
       || [...events].reverse().find((event) => date >= event.effective_start)
       || events[0];
     if (!hit) return;

@@ -31,6 +31,22 @@ def _date_in_range(date: str, start: str | None, end: str | None) -> bool:
     return True
 
 
+def _existing_targets_match_requested_policy(report: dict[str, Any], portfolio_mode: str) -> bool:
+    existing_targets = (report.get("manager_decision") or {}).get("target_weights") or {}
+    if not existing_targets:
+        return False
+    portfolio_build = (report.get("manager_decision") or {}).get("portfolio_build") or {}
+    constraints = report.get("portfolio_constraints") or {}
+    if constraints.get("engine") and constraints.get("engine") != portfolio_mode:
+        return False
+    if portfolio_mode != "active_long_only":
+        return True
+    return (
+        portfolio_build.get("status") == "active_long_only_alpha_weighted_top_alpha"
+        and portfolio_build.get("weighting_policy") == "alpha_weighted_top_alpha"
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build target_weights for monthly AI committee reports")
     parser.add_argument("--round-dir", required=True)
@@ -80,7 +96,7 @@ def main() -> int:
         feature_pack = _read_json(feature_path)
         report = _read_json(report_path)
         existing_targets = (report.get("manager_decision") or {}).get("target_weights") or {}
-        if existing_targets and not args.force:
+        if existing_targets and not args.force and _existing_targets_match_requested_policy(report, args.portfolio_mode):
             item.update({
                 "status": "skipped_existing",
                 "n_target_weights": len(existing_targets),

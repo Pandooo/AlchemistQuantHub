@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 from web.backend.routers import strategy as strategy_router
@@ -53,6 +54,23 @@ def test_tracking_records_merge_ledgers_reports_and_feature_packs(tmp_path: Path
     assert [r["_record_kind"] for r in records] == ["decision_ledger", "committee_report", "feature_pack"]
 
 
+def test_tracking_uses_latest_ledger_revision_by_mtime(tmp_path: Path) -> None:
+    round_dir = tmp_path / "rounds" / "r4"
+    old_path = round_dir / "decision_ledger" / "2024-01-31__zzzz.json"
+    new_path = round_dir / "decision_ledger" / "2024-01-31__aaaa.json"
+    _write_json(old_path, {"rebalance_date": "2024-01-31", "decision_id": "old"})
+    _write_json(new_path, {"rebalance_date": "2024-01-31", "decision_id": "new"})
+    os.utime(old_path, ns=(1, 1))
+    os.utime(new_path, ns=(2, 2))
+
+    records = strategy_router._load_tracking_records(round_dir)
+    paths = strategy_router._event_artifact_paths(round_dir, "2024-01-31")
+
+    assert len(records) == 1
+    assert records[0]["decision_id"] == "new"
+    assert paths["ledger"] == new_path
+
+
 def test_tracking_nav_prefers_full_nav_over_partial(tmp_path: Path) -> None:
     round_dir = tmp_path / "rounds" / "r4"
     results_dir = round_dir / "results"
@@ -91,6 +109,15 @@ def test_tracking_nav_uses_partial_when_full_is_absent(tmp_path: Path) -> None:
     assert strategy_router._tracking_nav_scope(nav_path) == "partial"
     assert float(nav["strategy_nav"].iloc[0]) == 1.1
     assert metrics["end_date"] == "2024-01-31"
+
+
+def test_tracking_effective_end_stops_before_next_rebalance() -> None:
+    event_dates = ["2025-06-30", "2025-07-31", "2025-08-29"]
+    nav_dates = ["2025-06-30", "2025-07-01", "2025-07-30", "2025-07-31"]
+
+    assert strategy_router._tracking_effective_end(event_dates, 0, nav_dates) == "2025-07-30"
+    assert strategy_router._tracking_effective_end(event_dates, 1, nav_dates) == "2025-07-31"
+    assert strategy_router._tracking_effective_end(event_dates, 2, nav_dates) == "2025-08-29"
 
 
 def test_model_chat_classifies_diagnostics_manager_stage(tmp_path: Path, monkeypatch) -> None:

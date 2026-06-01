@@ -471,17 +471,37 @@ def _try_load_tracking_nav(round_dir: Path):
 
 def _load_tracking_ledgers(round_dir: Path) -> list[dict[str, Any]]:
     ledger_dir = round_dir / "decision_ledger"
-    records = []
+    records_by_date: dict[str, dict[str, Any]] = {}
     for path in sorted(ledger_dir.glob("*.json")):
         record = _safe_read_json(path)
-        if record:
-            record["_ledger_path"] = path
-            records.append(record)
-    return sorted(records, key=lambda r: str(r.get("rebalance_date", "")))
+        if not record:
+            continue
+        rebalance_date = str(record.get("rebalance_date") or "")
+        if not rebalance_date:
+            continue
+        record["_ledger_path"] = path
+        record["_ledger_mtime_ns"] = path.stat().st_mtime_ns
+        previous = records_by_date.get(rebalance_date)
+        if previous is None or (
+            int(record["_ledger_mtime_ns"]),
+            path.name,
+        ) >= (
+            int(previous.get("_ledger_mtime_ns") or 0),
+            Path(previous.get("_ledger_path", "")).name,
+        ):
+            records_by_date[rebalance_date] = record
+    return [records_by_date[key] for key in sorted(records_by_date)]
+
+
+def _latest_path(paths: list[Path]) -> Path | None:
+    if not paths:
+        return None
+    return max(paths, key=lambda path: (path.stat().st_mtime_ns, path.name))
 
 
 def _event_artifact_paths(round_dir: Path, rebalance_date: str) -> dict[str, Path]:
     ledger_matches = sorted((round_dir / "decision_ledger").glob(f"{rebalance_date}__*.json"))
+    latest_ledger = _latest_path(ledger_matches)
     return {
         "committee_report": round_dir / "committee_reports" / f"{rebalance_date}.json",
         "feature_pack": round_dir / "feature_packs" / f"{rebalance_date}.json",
@@ -489,7 +509,7 @@ def _event_artifact_paths(round_dir: Path, rebalance_date: str) -> dict[str, Pat
         "decision_process": round_dir / "decision_process" / f"{rebalance_date}.json",
         "post_selection_diagnostics": round_dir / "post_selection_diagnostics" / f"{rebalance_date}.json",
         "prompt_dir": round_dir / "prompts" / rebalance_date,
-        "ledger": ledger_matches[-1] if ledger_matches else round_dir / "decision_ledger" / f"{rebalance_date}.json",
+        "ledger": latest_ledger if latest_ledger else round_dir / "decision_ledger" / f"{rebalance_date}.json",
     }
 
 
@@ -565,6 +585,24 @@ def _period_slice(nav, start_date: str, end_date: str):
     if sliced.empty:
         sliced = nav[nav["date"] == start].copy()
     return sliced
+
+
+def _tracking_effective_end(event_dates: list[str], idx: int, nav_dates: list[str]) -> str:
+    """Inclusive NAV interval end for one rebalance event."""
+    rebalance_date = event_dates[idx]
+    if not nav_dates:
+        return event_dates[idx + 1] if idx + 1 < len(event_dates) else rebalance_date
+
+    nav_end = nav_dates[-1]
+    if rebalance_date > nav_end:
+        return rebalance_date
+
+    next_rebalance = event_dates[idx + 1] if idx + 1 < len(event_dates) else None
+    if not next_rebalance:
+        return nav_end
+
+    candidates = [date for date in nav_dates if rebalance_date <= date < next_rebalance]
+    return candidates[-1] if candidates else rebalance_date
 
 
 def _nav_stats(nav_slice, nav_col: str, return_col: str) -> dict[str, Any]:
@@ -962,11 +1000,12 @@ def _full_period_industry_profile(records: list[dict[str, Any]], matrix_adapter)
 
 def _resolve_event_files(round_dir: Path, rebalance_date: str) -> dict[str, Path]:
     ledger_matches = sorted((round_dir / "decision_ledger").glob(f"{rebalance_date}__*.json"))
+    latest_ledger = _latest_path(ledger_matches)
     return {
         "committee_report": round_dir / "committee_reports" / f"{rebalance_date}.json",
         "feature_pack": round_dir / "feature_packs" / f"{rebalance_date}.json",
         "decision_process": round_dir / "decision_process" / f"{rebalance_date}.json",
-        "ledger": ledger_matches[-1] if ledger_matches else round_dir / "decision_ledger" / f"{rebalance_date}.json",
+        "ledger": latest_ledger if latest_ledger else round_dir / "decision_ledger" / f"{rebalance_date}.json",
     }
 
 
@@ -1008,12 +1047,9 @@ async def research_tracking(strategy_name: str, round: str | None = None):
         if r.get("_record_kind") in {"decision_ledger", "committee_report"}
     ]
     events: list[dict[str, Any]] = []
-    nav_end = dates[-1] if dates else (event_dates[-1] if event_dates else "")
     for i, record in enumerate(records):
         rebalance_date = str(record.get("rebalance_date"))
-        next_date = event_dates[i + 1] if i + 1 < len(event_dates) else nav_end
-        if next_date and next_date < rebalance_date:
-            next_date = rebalance_date
+        effective_end = _tracking_effective_end(event_dates, i, dates)
         target_weights = (record.get("manager_decision") or {}).get("target_weights") or {}
         stock_weight = float(sum(float(v) for v in target_weights.values()))
         feature_pack = _safe_read_json(_event_artifact_paths(round_dir, rebalance_date)["feature_pack"])
@@ -1022,7 +1058,7 @@ async def research_tracking(strategy_name: str, round: str | None = None):
             "rebalance_date": rebalance_date,
             "asof_date": record.get("asof_date"),
             "effective_start": rebalance_date,
-            "effective_end": next_date,
+            "effective_end": effective_end,
             "factor_count": len(record.get("factor_weights") or {}) or int(factor_pool.get("available_score_count") or 0),
             "holding_count": sum(1 for v in target_weights.values() if float(v) > 1e-10),
             "asset_allocation": {
@@ -1100,14 +1136,8 @@ async def research_tracking_event(
 
     event_dates = [str(r.get("rebalance_date")) for r in records]
     idx = event_dates.index(rebalance_date)
-    if idx + 1 < len(event_dates):
-        effective_end = event_dates[idx + 1]
-    elif nav is not None and len(nav):
-        effective_end = nav["date"].dt.strftime("%Y-%m-%d").iloc[-1]
-        if effective_end < rebalance_date:
-            effective_end = rebalance_date
-    else:
-        effective_end = rebalance_date
+    nav_dates = nav["date"].dt.strftime("%Y-%m-%d").tolist() if nav is not None and len(nav) else []
+    effective_end = _tracking_effective_end(event_dates, idx, nav_dates)
     files = _resolve_event_files(round_dir, rebalance_date)
     feature_pack = _safe_read_json(files["feature_pack"])
     process = _safe_read_json(files["decision_process"])

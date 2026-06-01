@@ -190,15 +190,17 @@ def validate_feature_pack(pack: dict[str, Any]) -> list[str]:
 
 def build_ledger_record(feature_pack: dict[str, Any], committee_report: dict[str, Any]) -> dict[str, Any]:
     feature_pack_hash = feature_pack.get("feature_pack_hash") or hash_json(feature_pack)
+    committee_report_hash = hash_json(committee_report)
     boundary = feature_pack.get("strategy_boundary") or {}
     rebalance_date = committee_report.get("rebalance_date", feature_pack["rebalance_date"])
-    decision_id = f"{rebalance_date}__{feature_pack_hash[:12]}"
+    decision_id = f"{rebalance_date}__{feature_pack_hash[:12]}__{committee_report_hash[:12]}"
     return {
         "decision_id": decision_id,
         "asof_date": committee_report.get("asof_date", feature_pack["asof_date"]),
         "rebalance_date": rebalance_date,
         "strategy_boundary_hash": hash_json(boundary),
         "feature_pack_hash": feature_pack_hash,
+        "committee_report_hash": committee_report_hash,
         "agent_roster": committee_report["agent_roster"],
         "rounds": committee_report["rounds"],
         "next_round_decision": committee_report.get("next_round_decision", {}),

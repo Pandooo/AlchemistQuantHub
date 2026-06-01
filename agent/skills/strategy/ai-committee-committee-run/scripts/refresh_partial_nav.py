@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from run_monthly_direct_p_committee import _refresh_partial_nav
+from run_monthly_direct_p_committee import _infer_partial_nav_replay_end_date, _refresh_partial_nav
 
 
 def _read_json(path: Path) -> dict[str, Any]:
@@ -33,19 +33,20 @@ def _completed_report_dates(round_dir: Path) -> list[str]:
     return sorted(set(dates))
 
 
-def _current_partial_nav_rebalance_end(round_dir: Path, output_stem: str) -> str | None:
+def _current_partial_nav_state(round_dir: Path, output_stem: str) -> dict[str, str | None]:
     metrics_path = round_dir / "results" / f"{output_stem}_metrics.json"
     if not metrics_path.exists():
-        return None
+        return {"nav_end_date": None, "last_rebalance_date": None}
     try:
         metrics = _read_json(metrics_path)
     except Exception:  # noqa: BLE001
-        return None
-    # Price data can end before the rebalance date when the latest ledger is
-    # after the available close panel. For freshness, compare against the
-    # replayed ledger's last rebalance date, not the last available price date.
-    end_date = metrics.get("last_rebalance_date") or metrics.get("end_date")
-    return str(end_date) if end_date else None
+        return {"nav_end_date": None, "last_rebalance_date": None}
+    nav_end_date = metrics.get("end_date")
+    last_rebalance_date = metrics.get("last_rebalance_date")
+    return {
+        "nav_end_date": str(nav_end_date) if nav_end_date else None,
+        "last_rebalance_date": str(last_rebalance_date) if last_rebalance_date else None,
+    }
 
 
 def refresh_once(
@@ -60,12 +61,19 @@ def refresh_once(
     if not report_dates:
         return {"status": "skipped", "reason": "no completed committee reports"}
     latest_report_date = report_dates[-1]
-    current_end_date = _current_partial_nav_rebalance_end(round_dir, output_stem)
-    if not force and current_end_date == latest_report_date:
+    target_nav_end_date = _infer_partial_nav_replay_end_date(round_dir, latest_report_date)
+    current_state = _current_partial_nav_state(round_dir, output_stem)
+    if (
+        not force
+        and current_state["last_rebalance_date"] == latest_report_date
+        and current_state["nav_end_date"] == target_nav_end_date
+    ):
         return {
             "status": "up_to_date",
             "latest_report_date": latest_report_date,
-            "current_end_date": current_end_date,
+            "current_end_date": current_state["nav_end_date"],
+            "current_rebalance_end_date": current_state["last_rebalance_date"],
+            "target_nav_end_date": target_nav_end_date,
             "report_count": len(report_dates),
         }
     result = _refresh_partial_nav(
@@ -78,7 +86,9 @@ def refresh_once(
     result.update(
         {
             "latest_report_date": latest_report_date,
-            "previous_end_date": current_end_date,
+            "previous_end_date": current_state["nav_end_date"],
+            "previous_rebalance_end_date": current_state["last_rebalance_date"],
+            "target_nav_end_date": target_nav_end_date,
             "report_count": len(report_dates),
         }
     )

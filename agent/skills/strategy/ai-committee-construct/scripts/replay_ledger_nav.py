@@ -34,6 +34,14 @@ def _write_json(path: str | Path, data: dict[str, Any]) -> None:
     out.write_text(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
+def _newer_ledger_path(left: str | Path, right: str | Path) -> Path:
+    left_path = Path(left)
+    right_path = Path(right)
+    left_key = (left_path.stat().st_mtime_ns, left_path.name)
+    right_key = (right_path.stat().st_mtime_ns, right_path.name)
+    return left_path if left_key >= right_key else right_path
+
+
 def _normalise_weights(raw: dict[str, Any]) -> pd.Series:
     weights = pd.Series({str(k): float(v) for k, v in raw.items()}, dtype=float)
     weights = weights.replace([math.inf, -math.inf], 0.0).fillna(0.0).clip(lower=0.0)
@@ -44,28 +52,66 @@ def _normalise_weights(raw: dict[str, Any]) -> pd.Series:
 
 
 def load_ledger_records(ledger_dir: str | Path) -> list[dict[str, Any]]:
-    records: list[dict[str, Any]] = []
+    latest_paths_by_date: dict[str, Path] = {}
     for path in sorted(Path(ledger_dir).glob("*.json")):
         record = _read_json(path)
         target_weights = (record.get("manager_decision") or {}).get("target_weights") or {}
         if not target_weights:
             continue
+        rebalance_date = str(record.get("rebalance_date") or "")
+        if not rebalance_date:
+            continue
+        previous = latest_paths_by_date.get(rebalance_date)
+        latest_paths_by_date[rebalance_date] = path if previous is None else _newer_ledger_path(previous, path)
+
+    records_by_date: dict[str, dict[str, Any]] = {}
+    for rebalance_date, path in latest_paths_by_date.items():
+        record = _read_json(path)
         record = dict(record)
         record["_ledger_path"] = str(path)
-        records.append(record)
-    records.sort(key=lambda item: (item["rebalance_date"], item["decision_id"]))
-    return records
+        records_by_date[rebalance_date] = record
+    return [records_by_date[key] for key in sorted(records_by_date)]
 
 
-def ledger_weight_schedule(records: list[dict[str, Any]]) -> dict[pd.Timestamp, pd.Series]:
-    schedule: dict[pd.Timestamp, pd.Series] = {}
+def _records_in_range(records: list[dict[str, Any]], start_date: str, end_date: str) -> list[dict[str, Any]]:
+    start = pd.Timestamp(start_date).normalize()
+    end = pd.Timestamp(end_date).normalize()
+    out: list[dict[str, Any]] = []
     for record in records:
         rebalance_date = pd.Timestamp(record["rebalance_date"]).normalize()
+        if start <= rebalance_date <= end:
+            out.append(record)
+    return out
+
+
+def ledger_weight_schedule(
+    records: list[dict[str, Any]],
+    *,
+    trading_dates: pd.DatetimeIndex | None = None,
+) -> tuple[dict[pd.Timestamp, pd.Series], dict[str, Any]]:
+    schedule: dict[pd.Timestamp, pd.Series] = {}
+    shifted = 0
+    dropped = 0
+    if trading_dates is not None:
+        trading_dates = pd.DatetimeIndex(pd.to_datetime(trading_dates).normalize()).sort_values()
+    for record in records:
+        rebalance_date = pd.Timestamp(record["rebalance_date"]).normalize()
+        effective_date = rebalance_date
+        if trading_dates is not None and effective_date not in trading_dates:
+            candidates = trading_dates[trading_dates >= effective_date]
+            if candidates.empty:
+                dropped += 1
+                continue
+            effective_date = pd.Timestamp(candidates[0]).normalize()
+            shifted += 1
         target_weights = (record.get("manager_decision") or {}).get("target_weights") or {}
         weights = _normalise_weights(target_weights)
         if not weights.empty:
-            schedule[rebalance_date] = weights
-    return schedule
+            schedule[effective_date] = weights
+    return schedule, {
+        "n_rebalances_shifted_to_trading_dates": shifted,
+        "n_rebalances_dropped_after_price_end": dropped,
+    }
 
 
 def replay_nav_from_prices(
@@ -84,8 +130,9 @@ def replay_nav_from_prices(
     if close.empty:
         raise ValueError(f"stock close panel has no rows in {start_date} - {end_date}")
 
+    records = _records_in_range(records, start_date, end_date)
     returns = close.pct_change(fill_method=None).replace([math.inf, -math.inf], pd.NA).fillna(0.0)
-    schedule = ledger_weight_schedule(records)
+    schedule, schedule_meta = ledger_weight_schedule(records, trading_dates=returns.index)
     weights = pd.Series(dtype=float)
     nav = 1.0
     rows: list[dict[str, Any]] = []
@@ -132,6 +179,7 @@ def replay_nav_from_prices(
         "first_rebalance_date": min((str(k.date()) for k in schedule), default=None),
         "last_rebalance_date": max((str(k.date()) for k in schedule), default=None),
         "missing_weight_symbol_count": int(len(missing_weight_symbols)),
+        **schedule_meta,
     }
     metrics.update(_series_metrics(nav_frame["strategy_nav"], nav_frame["strategy_return"], prefix="strategy"))
     return NavReplayResult(nav=nav_frame, metrics=metrics)
@@ -259,6 +307,12 @@ def main() -> int:
     records = load_ledger_records(args.ledger_dir)
     if not records:
         raise ValueError(f"no replayable ledger records with target_weights in {args.ledger_dir}")
+    records = _records_in_range(records, args.start_date, args.end_date)
+    if not records:
+        raise ValueError(
+            f"no replayable ledger records with target_weights in {args.ledger_dir} "
+            f"for {args.start_date} - {args.end_date}"
+        )
     symbols = sorted(
         {
             str(symbol)
