@@ -301,7 +301,7 @@ const SelfBuiltResearch: React.FC = () => {
             </Form.Item>
             <Form.Item>
               <Button type="primary" icon={<SendOutlined />} onClick={handleSubmit}>
-                提交到 Claude Code
+                提交到 Agent
               </Button>
             </Form.Item>
           </Form>

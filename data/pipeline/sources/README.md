@@ -13,18 +13,11 @@ sources/
 │   ├── cn_fund/            公募基金
 │   ├── edb/                宏观经济数据库
 │   └── edb_tree/           EDB 指标树
-├── gild/                   聚源 JYDB (多个衍生/搬运 pipeline, 见各子目录 README)
-│   ├── cn_eq_stock_fininfo_wind/  财务 wind schema 视图 (策略首选)
-│   ├── cn_eq_stock_fininfo_x/     财务原字段衍生 (Q/TTM/YOY)
-│   ├── cn_eq_stock_capflow_1d/    股票资金流
-│   ├── cn_eq_index_capflow_1d/    指数资金流
-│   ├── cn_eq_stock_blocktrade_1d/ 大宗交易
-│   ├── cn_eq_stock_toplist_1d/    龙虎榜主表 + cn_eq_stock_toplist_attach (从表, BLOCKED)
-│   ├── cn_eq_stock_margin_stat_1d/ 融资融券全市场日度汇总
-│   ├── cn_eq_fut_quote_1d/        股指期货行情
-│   ├── cn_eq_fut_member_rank/     股指期货会员持仓排名
-│   ├── cn_eq_opt_quote_1d/        期权行情
-│   └── cn_eq_opt_greeks_1d/       期权希腊字母 / IV
+├── ricequant/              米筐 RQData API (A 股行情/估值/财务/行业/指数等主源)
+│   └── cn_cs_factor_financial_1d/ 财务衍生因子 matrix 构建
+├── gild/                   聚源 JYDB (指数成分/权重主源)
+│   ├── cn_eq_index_members/       指数成分进出记录
+│   └── cn_eq_index_weight/        指数成分权重
 ├── wind/                   Wind 落地 Oracle (人工搬运, 含若干衍生 pipeline)
 │   ├── cn_eq_stock_moneyflow_1d/  Wind 资金流 (拓宽口径)
 │   ├── cn_eq_strange_trade_1d/    Wind 异常交易
@@ -62,12 +55,12 @@ sources/
 
 ## gild — 聚源 JYDB 落地数据库
 
-聚源为落地 Oracle 数据库 (非 API), 通过一键导出脚本 + 邮件传输搬运数据. `.cache/gild/` 下有 52 个已搬运数据集, 但 `sources/gild/` 仅 2 个自动化衍生管线; 其余数据集通过 `/auto_data:gild` skill 手动搬运, 无管线代码.
+聚源为落地 Oracle 数据库 (非 API), 通过一键导出脚本 + 邮件传输搬运数据。当前平台选源中, GILD 仅作为指数成分/权重历史事实源；财务/估值/行业的新研究默认源已切换到 RiceQuant。`.data/raw/gild/` 下其他存量数据集不作为新策略 / 新因子的选源参考。
 
 | 数据源 | 内容 | 缓存路径 |
 |--------|------|---------|
-| cn_eq_stock_fininfo_wind | 财务 wind schema 视图 (⭐ 策略首选, 含 MRQ/Q/TTM/YOY 全口径) | `.cache/gild/cn_eq_stock_fininfo_wind/` |
-| cn_eq_stock_fininfo_x | 财务原字段衍生 (Q/TTM/YOY) | `.cache/gild/cn_eq_stock_fininfo/{is,cf,bs}/{Q,TTM,YOY}/` |
+| cn_eq_index_members | 指数成分进出记录 | `.data/raw/gild/cn_eq_index_members/` |
+| cn_eq_index_weight | 指数成分权重 | `.data/raw/gild/cn_eq_index_weight/` |
 
 使用 `/auto_data:gild` 管理搬运流程. 详见 `skills/gild/SKILL.md`.
 

@@ -212,7 +212,11 @@ Phase 3 — 宏观/风险因子/Alt-data
 # 增量更新 (检测缺失年份 + 刷新当年)
 .venv/bin/python3 data/pipeline/sources/ricequant/cli.py update "cn_cs_quote_1d"
 
-# schema 不一致时强制 replace (字段扩展场景)
+# 字段侧历史补全 (大表按需落库新增指标; 只请求指定字段并并回已有年度 parquet)
+.venv/bin/python3 data/pipeline/sources/ricequant/cli.py backfill-fields "cn_cs_factor_financial_1d" \
+  --fields "new_factor_a,new_factor_b"
+
+# schema 损坏或需要全量重建时才强制 replace；字段扩展优先用 backfill-fields
 .venv/bin/python3 data/pipeline/sources/ricequant/cli.py run "cn_cs_fin/cf/ALL" --force --replace
 
 # 状态盘点 (所有数据集)

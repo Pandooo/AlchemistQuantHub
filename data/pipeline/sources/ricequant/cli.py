@@ -5,6 +5,8 @@
     python cli.py ricequant run "cn_cs_fin/cf/ALL" --force --replace
     python cli.py ricequant phase 1
     python cli.py ricequant update cn_cs_quote_1d
+    python cli.py ricequant backfill-fields cn_cs_factor_financial_1d --fields new_factor_a,new_factor_b
+    python cli.py ricequant run-all-factors --start-year 2010 --end-year 2026
     python cli.py ricequant clean cn_cs_fin/cf/ALL -y 2020 2021
     python cli.py ricequant verify cn_cs_fin/cf/ALL
     python cli.py ricequant status --schema
@@ -112,6 +114,80 @@ def update(dataset: str | None, replace: bool, exclude: tuple[str, ...]):
             click.echo(f"全量增量更新完成!{skipped_msg}")
         else:
             click.echo("全量增量更新完成!")
+
+
+@cli.command("backfill-fields")
+@click.argument("dataset")
+@click.option("--fields", required=True, help="逗号分隔字段列表；字段必须已在 config.yaml 注册")
+@click.option("--years", "-y", multiple=True, type=int, help="限定年份；不传则覆盖数据集 start_year 至当前年")
+@click.option("--force", is_flag=True, help="即使年度分区已包含这些字段也重新拉取")
+@click.option("--overwrite-fields", is_flag=True, help="字段已存在时用新拉数据覆盖非空值")
+def backfill_fields(
+    dataset: str,
+    fields: str,
+    years: tuple[int, ...],
+    force: bool,
+    overwrite_fields: bool,
+):
+    """字段侧历史补全，只请求指定字段并并回已有年度分区。"""
+    _setup_logging()
+    from data.pipeline.sources.ricequant.pipeline import RqPipeline
+
+    field_list = [field.strip() for field in fields.split(",") if field.strip()]
+    pipeline = RqPipeline()
+    result = pipeline.backfill_fields(
+        dataset,
+        field_list,
+        years=list(years) or None,
+        force=force,
+        overwrite_fields=overwrite_fields,
+    )
+    click.echo(
+        f"字段补全完成: {result['dataset']} fields={','.join(result['fields'])} "
+        f"years={len(result['years'])} rows={result['rows']:,}"
+    )
+
+
+@cli.command("run-all-factors")
+@click.option("--years", "-y", multiple=True, type=int, help="限定年份；多值时仍按倒序执行")
+@click.option("--start-year", type=int, default=2010, show_default=True, help="不传 --years 时的起始年份")
+@click.option("--end-year", type=int, default=None, help="不传 --years 时的结束年份，默认当前年")
+@click.option("--field-chunk-size", type=int, default=25, show_default=True, help="每个 chunk 的因子字段数")
+@click.option("--code-batch-size", type=int, default=200, show_default=True, help="每次请求的股票代码数")
+@click.option("--dataset-root", default="cn_cs_factor_all_1d", show_default=True, help="raw 落盘根目录")
+@click.option("--limit-chunks", type=int, default=None, help="仅运行前 N 个字段 chunk，用于 smoke/续跑")
+@click.option("--force", is_flag=True, help="忽略已有 schema，强制重拉")
+def run_all_factors(
+    years: tuple[int, ...],
+    start_year: int,
+    end_year: int | None,
+    field_chunk_size: int,
+    code_batch_size: int,
+    dataset_root: str,
+    limit_chunks: int | None,
+    force: bool,
+):
+    """按字段 chunk 下载 RQData get_factor 全量 A 股日频因子。"""
+    _setup_logging()
+    from data.pipeline.sources.ricequant.pipeline import RqPipeline
+
+    pipeline = RqPipeline()
+    result = pipeline.run_all_factors(
+        years=list(years) or None,
+        start_year=start_year,
+        end_year=end_year,
+        field_chunk_size=field_chunk_size,
+        code_batch_size=code_batch_size,
+        dataset_root=dataset_root,
+        limit_chunks=limit_chunks,
+        force=force,
+    )
+    click.echo(
+        f"全量因子下载结束: factors={result['factor_count']:,} "
+        f"chunks={result['chunk_count']} completed={len(result['completed'])} "
+        f"skipped={len(result['skipped'])} empty={len(result['empty'])} "
+        f"quota_stopped={result['quota_stopped']}"
+    )
 
 
 @cli.command()

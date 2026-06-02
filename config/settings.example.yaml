@@ -82,6 +82,7 @@ web:
 
 # Agent 配置
 agent:
+  default_engine: codex          # claude / codex; Web agent 指令按钮默认引擎
   gateway:
     task_queue_backend: file   # file (M0-M2) / redis (M3+)
     max_concurrent_tasks: 4

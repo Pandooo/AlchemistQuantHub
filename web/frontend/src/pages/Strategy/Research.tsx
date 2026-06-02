@@ -33,6 +33,7 @@ import {
 } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '../../api/client';
+import AgentEngineSelect, { useAgentEngine } from '../../components/shared/AgentEngineSelect';
 
 const { Text, Title } = Typography;
 const { TextArea } = Input;
@@ -109,6 +110,7 @@ interface ResearchPromptResponse {
   prompt: string;
   llm_ok: boolean;
   model: string;
+  agent?: string;
   fallback_reason?: string;
 }
 
@@ -174,6 +176,7 @@ const Research: React.FC = () => {
   const [promptMeta, setPromptMeta] = useState<ResearchPromptResponse | null>(null);
   const [generatingPrompt, setGeneratingPrompt] = useState(false);
   const [dispatching, setDispatching] = useState(false);
+  const { engine: agentEngine, setEngine: setAgentEngine, options: agentOptions } = useAgentEngine();
 
   const { data: pluginData, isLoading: loadingPlugins } = useQuery({
     queryKey: ['strategy-init-plugins'],
@@ -279,6 +282,7 @@ const Research: React.FC = () => {
           doc_ids: sourceDocIds,
           report_description: reportDescription,
           text_description: textDescription,
+          agent: agentEngine,
         }),
       });
       setPromptContent(resp.prompt);
@@ -331,6 +335,7 @@ const Research: React.FC = () => {
           source_type: sourceType,
           doc_ids: sourceDocIds,
           prompt: promptContent,
+          agent: agentEngine,
         }),
       });
       Modal.success({
@@ -339,7 +344,7 @@ const Research: React.FC = () => {
         content: (
           <div style={{ fontSize: 13, lineHeight: 1.7 }}>
             <p style={{ marginBottom: 12 }}>
-              Agent 已在独立 worktree 中启动, 可在 Claude Code 中接管执行过程。
+              Agent 已在独立 worktree 中启动, 可通过下方提示接管或查看执行过程。
             </p>
             <div style={{ fontFamily: 'var(--font-mono)', fontSize: 12, background: 'var(--surface-subtle)', padding: 12, borderRadius: 6 }}>
               <div><Text type="secondary">task_id:</Text> {resp.task_id}</div>
@@ -761,7 +766,7 @@ const Research: React.FC = () => {
         type="info"
         showIcon
         style={{ marginTop: 12 }}
-        message="提交后会沿用当前报告研究派发方式: 创建独立 worktree, 启动 Claude Code session, Web 端保留 worktree 与日志路径。"
+        message="提交后会创建独立 worktree 并启动所选 Agent, Web 端保留 worktree 与日志路径。"
       />
     </div>
   );
@@ -808,6 +813,12 @@ const Research: React.FC = () => {
           )}
         </div>
         <Space>
+          <AgentEngineSelect
+            value={agentEngine}
+            onChange={setAgentEngine}
+            options={agentOptions}
+            disabled={generatingPrompt || dispatching}
+          />
           <Button disabled={currentStep === 0 || dispatching} icon={<ArrowLeftOutlined />} onClick={handleBack}>
             上一步
           </Button>

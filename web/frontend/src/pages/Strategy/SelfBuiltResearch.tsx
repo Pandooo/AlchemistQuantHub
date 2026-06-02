@@ -1,15 +1,16 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Alert, Button, Card, Col, DatePicker, Divider, Dropdown, Empty, Form, Input, InputNumber,
-  Modal, Row, Select, Space, Spin, Steps, Tabs, Tag, Tooltip, Typography, message,
+  Alert, Button, Card, Col, DatePicker, Divider, Empty, Form, Input, InputNumber,
+  Modal, Row, Select, Space, Spin, Steps, Tabs, Tag, Typography, message,
 } from 'antd';
 import {
-  ArrowLeftOutlined, ArrowRightOutlined, CopyOutlined, DownOutlined, ReloadOutlined,
+  ArrowLeftOutlined, ArrowRightOutlined, CopyOutlined, ReloadOutlined,
   SearchOutlined, SendOutlined,
 } from '@ant-design/icons';
 import dayjs, { Dayjs } from 'dayjs';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '../../api/client';
+import AgentEngineSelect, { useAgentEngine } from '../../components/shared/AgentEngineSelect';
 
 const { Text } = Typography;
 const { TextArea } = Input;
@@ -157,6 +158,7 @@ const SelfBuiltResearch: React.FC = () => {
 
   const [promptContent, setPromptContent] = useState('');
   const [dispatching, setDispatching] = useState(false);
+  const { engine: agentEngine, setEngine: setAgentEngine, options: agentOptions } = useAgentEngine();
 
   const { data: factorData, isLoading: factorsLoading } = useQuery({
     queryKey: ['factor-catalog'],
@@ -279,8 +281,7 @@ const SelfBuiltResearch: React.FC = () => {
 
   const handleBack = () => setStep((s) => Math.max(0, s - 1));
 
-  const handleDispatch = async (agent: 'claude' | 'codex') => {
-    if (agent === 'codex') return;
+  const handleDispatch = async () => {
     if (!promptContent.trim()) {
       message.warning('Prompt 不能为空');
       return;
@@ -293,7 +294,7 @@ const SelfBuiltResearch: React.FC = () => {
           name: strategyName,
           category,
           prompt: promptContent,
-          agent,
+          agent: agentEngine,
         }),
       });
       Modal.success({
@@ -302,9 +303,7 @@ const SelfBuiltResearch: React.FC = () => {
         content: (
           <div style={{ fontSize: 13, lineHeight: 1.7 }}>
             <p style={{ marginBottom: 12 }}>
-              Claude Code 已在独立 worktree 中开始执行. 后续在
-              <Text strong> Claude Code 桌面 app </Text>
-              里 resume 该 session 即可监控/接管.
+              Agent 已在独立 worktree 中开始执行. 后续按下方提示监控或接管.
             </p>
             <div
               style={{
@@ -802,35 +801,17 @@ const SelfBuiltResearch: React.FC = () => {
             </Form.Item>
 
             <Form.Item>
-              <Dropdown.Button
-                type="primary"
-                icon={<DownOutlined />}
-                loading={dispatching}
-                onClick={() => handleDispatch('claude')}
-                menu={{
-                  items: [
-                    {
-                      key: 'claude',
-                      label: '派发到 Claude Code',
-                      icon: <SendOutlined />,
-                    },
-                    {
-                      key: 'codex',
-                      label: (
-                        <Tooltip title="Codex 通道即将上线 (WIP)">
-                          <span style={{ color: 'var(--muted)' }}>
-                            派发到 Codex (WIP)
-                          </span>
-                        </Tooltip>
-                      ),
-                      disabled: true,
-                    },
-                  ],
-                  onClick: ({ key }) => handleDispatch(key as 'claude' | 'codex'),
-                }}
-              >
-                <SendOutlined /> 派发到 Claude Code
-              </Dropdown.Button>
+              <Space>
+                <AgentEngineSelect
+                  value={agentEngine}
+                  onChange={setAgentEngine}
+                  options={agentOptions}
+                  disabled={dispatching}
+                />
+                <Button type="primary" icon={<SendOutlined />} loading={dispatching} onClick={handleDispatch}>
+                  派发到 Agent
+                </Button>
+              </Space>
             </Form.Item>
           </Form>
 
@@ -840,12 +821,11 @@ const SelfBuiltResearch: React.FC = () => {
             style={{ padding: '6px 10px' }}
             message={
               <Text style={{ fontSize: 11 }}>
-                派发后任务在独立 worktree + 新 Claude Code session 中后台执行, 产物落
+                派发后任务在独立 worktree 中后台执行, 产物落
                 <Text code style={{ fontSize: 11 }}>
                   {' '}strategy/research/panyue/{category}/{strategyName || '<name>'}/
                 </Text>
-                . 在 Claude Code 桌面 app 中 <Text code style={{ fontSize: 11 }}>/resume</Text>{' '}
-                接管.
+                . 具体接管方式以派发成功后的提示为准.
               </Text>
             }
           />

@@ -20,6 +20,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import type { Node } from '@xyflow/react';
 import { apiFetch, ApiError } from '../../../api/client';
+import AgentEngineSelect, { useAgentEngine } from '../../../components/shared/AgentEngineSelect';
 import DataTopologyCanvas from '../../../components/shared/DataTopology/DataTopologyCanvas';
 import type {
   MatrixItem, CacheFactorItem, RawSourceItem,
@@ -134,6 +135,7 @@ const DAGCanvas: React.FC = () => {
   const [aiLockedAnchors, setAiLockedAnchors] = useState<string[] | undefined>(undefined);
   const [aiInitialCol, setAiInitialCol] = useState<string | undefined>(undefined);
   const [aiToken, setAiToken] = useState<string>('');
+  const { engine: agentEngine, setEngine: setAgentEngine, options: agentOptions } = useAgentEngine();
 
   // URL ?hint=<md5_12> 持久化 — 刷新页面可恢复上次定位
   const [searchParams, setSearchParams] = useSearchParams();
@@ -213,7 +215,7 @@ const DAGCanvas: React.FC = () => {
     try {
       const resp = await apiFetch<LocateHintResponse>('/data/locate-hint', {
         method: 'POST',
-        body: JSON.stringify({ problem: problemText, candidates: allCandidates }),
+        body: JSON.stringify({ problem: problemText, candidates: allCandidates, agent: agentEngine }),
       });
       setHint(resp);
     } catch (err) {
@@ -337,7 +339,7 @@ const DAGCanvas: React.FC = () => {
             <ThunderboltOutlined style={{ color: 'var(--accent)' }} />
             <span>智能定位</span>
             <Text type="secondary" style={{ fontSize: 12, fontWeight: 'normal' }}>
-              (sonnet 协助你从拓扑中定位异常数据节点)
+              (Agent 协助你从拓扑中定位异常数据节点)
             </Text>
             {hint?.hint_id && (
               <Tag color="cyan" style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>
@@ -367,6 +369,12 @@ const DAGCanvas: React.FC = () => {
           </Form.Item>
 
           <Space style={{ marginBottom: 12 }}>
+            <AgentEngineSelect
+              value={agentEngine}
+              onChange={setAgentEngine}
+              options={agentOptions}
+              disabled={hintLoading}
+            />
             <Button type="primary" loading={hintLoading} onClick={submitLocate}>
               提交给 AI 定位
             </Button>

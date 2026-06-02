@@ -21,6 +21,19 @@ import pandas as pd
 from quant_core.data.adapter.event_state import sparse_observation_asof_to_calendar
 
 
+def _coerce_biz_dates(values: pd.Series, spec: dict[str, Any]) -> pd.Series:
+    if spec.get("biz_date_is_year", False):
+        years = values.astype(str).str.slice(0, 4)
+        return pd.to_datetime(years + "-12-31")
+    if spec.get("biz_date_is_quarter", False):
+        periods = pd.PeriodIndex(values.astype(str).str.upper(), freq="Q")
+        return pd.Series(
+            periods.to_timestamp(how="end").normalize(),
+            index=values.index,
+        )
+    return pd.to_datetime(values)
+
+
 @dataclass
 class OTVHandler:
     form: ClassVar[str] = "OTV"
@@ -39,7 +52,7 @@ class OTVHandler:
         need_cols = list(dict.fromkeys([ann_date_col, biz_date_col, symbol_col, field]))
         cleaned = raw_df[need_cols].copy()
         cleaned["_ann"] = pd.to_datetime(cleaned[ann_date_col])
-        cleaned["_biz"] = pd.to_datetime(cleaned[biz_date_col])
+        cleaned["_biz"] = _coerce_biz_dates(cleaned[biz_date_col], spec)
         cleaned = cleaned.drop_duplicates(
             ["_ann", "_biz", symbol_col], keep="last"
         )

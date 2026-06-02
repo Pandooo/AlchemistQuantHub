@@ -303,6 +303,13 @@ class Dependency:
     # 典型: Dependency("ricequant_cn_cs_st", window=1, calendar_fill_value=0.0)
     # 与 sparse_ffill 的“状态持续到下一次公告/事件”不同, 此处表示“缺失即默认值”。
     calendar_fill_value: float | int | str | None = None
+    # ★ PIT 历史观测保留。用于财报类因子需要在 calc 内按公告日 + 报告期重建
+    #   last_n_q / TTM / 年报过滤等业务序列的场景。True 时 execute_factor 不把
+    #   MultiIndex(ann_date, biz_date) 扁平化/日频化, 而是在每个 bar 按 ann_date
+    #   物理切到 [T-window+1, T] 后传给 calc。
+    # 典型: Dependency("ricequant_cn_eq_stock_fininfo_is_basic_earnings_per_share",
+    #       window=1100, preserve_pit_history=True)
+    preserve_pit_history: bool = False
 
 
 @dataclass(frozen=True)

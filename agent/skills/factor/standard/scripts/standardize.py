@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -135,7 +136,11 @@ def find_main_round(research_dir: Path) -> Path:
     if not rounds.exists():
         raise FileNotFoundError(f"无 rounds 目录: {rounds}")
     main = None
-    for r in sorted(rounds.iterdir()):
+    def round_sort_key(path: Path) -> tuple[int, str]:
+        m = re.match(r"^r(\d+)$", path.name)
+        return (int(m.group(1)) if m else -1, path.name)
+
+    for r in sorted(rounds.iterdir(), key=round_sort_key):
         if (r / "BACKTEST_REPORT.md").exists():
             main = r
     if main is None:
@@ -340,6 +345,7 @@ def standard_attrs(category: str, origin: str, style: str | None = None) -> dict
         "origin": origin,
         "category": category,
         "style": style or category,
+        "lifecycle_state": "registered",
     }
 
 
@@ -538,6 +544,7 @@ def write_files(target: Path, *, factor_py_src: Path, attrs: dict,
         from quant_core.state_index.scanner import scan_factor_standard
         from quant_core.state_index import actions
         scan_factor_standard()
+        actions.set_lifecycle("factor_standard", factor_code, "registered")
         actions.set_audit_status(
             "factor_standard",
             factor_code,
@@ -921,13 +928,14 @@ def update_state_metadata(target: Path, updates: dict[str, Any]) -> dict[str, An
             pass
     if factor_code:
         try:
-            from quant_core.state_index.actions import register_entity, set_model_policy
+            from quant_core.state_index.actions import register_entity, set_lifecycle, set_model_policy
             passthrough = {
                 key: val for key, val in updates.items()
                 if key not in {"model_artifacts", "model_update_policy"}
             }
             if passthrough:
                 register_entity("factor_standard", factor_code, **passthrough)
+                set_lifecycle("factor_standard", factor_code, "registered")
             if "model_artifacts" in updates or "model_update_policy" in updates:
                 set_model_policy(
                     "factor_standard",
@@ -1324,6 +1332,7 @@ def _run_standardize_transaction(
     seed_update_after: bool = True,
     pipeline_source_label: str | None = None,
     run_standard_backtest: bool = True,
+    run_factor_corr: bool = True,
 ) -> tuple[int, dict, bool]:
     tx = StandardizeTransaction(target=target, factor_code=factor_code)
     try:
@@ -1374,7 +1383,13 @@ def _run_standardize_transaction(
 
         update_latest_symlink(target)
         tx.commit()
-        pipeline_result["factor_corr"] = call_factor_corr_update_factor(factor_code)
+        if run_factor_corr:
+            pipeline_result["factor_corr"] = call_factor_corr_update_factor(factor_code)
+        else:
+            pipeline_result["factor_corr"] = {
+                "status": "skipped",
+                "reason": "--skip-factor-corr",
+            }
         return 0, pipeline_result, state_ok
     except Exception as exc:  # noqa: BLE001
         print(f"❌ 标准化事务失败, 回滚标准包 + cache: {exc}", file=sys.stderr)
@@ -1471,6 +1486,7 @@ def standardize_research(args: argparse.Namespace) -> int:
         round_dir=round_dir,
         seed_score_path=seed_score_path,
         run_standard_backtest=not args.skip_standard_backtest,
+        run_factor_corr=not args.skip_factor_corr,
     )
     if status_code != 0:
         return status_code
@@ -1606,6 +1622,7 @@ def standardize_derived(args: argparse.Namespace) -> int:
         eval_end=args.eval_end,
         round_dir=None,
         run_standard_backtest=not args.skip_standard_backtest,
+        run_factor_corr=not args.skip_factor_corr,
     )
     if status_code != 0:
         return status_code
@@ -1720,6 +1737,7 @@ def standardize_third_party_score(args: argparse.Namespace) -> int:
         seed_update_after=False,
         pipeline_source_label=source_label,
         run_standard_backtest=not args.skip_standard_backtest,
+        run_factor_corr=not args.skip_factor_corr,
     )
     if status_code != 0:
         return status_code
@@ -1748,6 +1766,7 @@ def main() -> int:
     parser.add_argument("--allow-suspect", action="store_true", help="用户已确认接受 backtest_suspect 残差时使用; StateIndex 标 accepted_with_residual")
     parser.add_argument("--no-seed-cache", action="store_true", help="research/self_built 入库时禁用 rounds score seed, 改走 pipeline init 全量重算")
     parser.add_argument("--skip-standard-backtest", action="store_true", help="只初始化标准 score cache, 暂不刷新 analysis_* 标准分析")
+    parser.add_argument("--skip-factor-corr", action="store_true", help="跳过 factor_pairwise_correlations 派生产物刷新")
     # third_party_score 专属
     parser.add_argument("--score-path", help="第三方已整理好的 date x symbol score.parquet")
     parser.add_argument("--score-csv-dir", help="第三方按 YYYYMMDD.csv 拆分的 score CSV 目录")

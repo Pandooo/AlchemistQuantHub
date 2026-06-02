@@ -125,6 +125,63 @@ class RqStorage:
             return True
         return False
 
+    def merge_fields_by_key(
+        self,
+        df: pd.DataFrame,
+        dataset: str,
+        key_cols: list[str],
+        fields: list[str],
+        *,
+        year: int,
+        overwrite: bool = False,
+    ) -> int:
+        """把指定字段按主键并回年度分区。
+
+        用于大表字段扩展: API 只拉新增字段, 再与已有 parquet 做列级合并,
+        避免 `--replace` 把已注册字段全部重拉一遍。
+        """
+        if df is None or df.empty:
+            return 0
+        path = self.dataset_dir(dataset) / f"{year}.parquet"
+        missing = [col for col in key_cols if col not in df.columns]
+        if missing:
+            raise ValueError(f"{dataset} {year}: fetched data missing key columns: {missing}")
+        present_fields = [field for field in fields if field in df.columns]
+        if not present_fields:
+            raise ValueError(f"{dataset} {year}: fetched data contains none of requested fields: {fields}")
+
+        incoming = df[key_cols + present_fields].copy()
+        for key in key_cols:
+            if key in incoming.columns and "date" in key:
+                incoming[key] = pd.to_datetime(incoming[key], errors="coerce")
+        incoming = incoming.drop_duplicates(subset=key_cols, keep="last")
+
+        if not path.exists():
+            return self._write_parquet(incoming, path, key_cols, write_mode="replace")
+
+        existing = pd.read_parquet(path)
+        for key in key_cols:
+            if key in existing.columns and "date" in key:
+                existing[key] = pd.to_datetime(existing[key], errors="coerce")
+
+        fields_to_add = [field for field in present_fields if overwrite or field not in existing.columns]
+        if not fields_to_add:
+            logger.info("%s %s: requested fields already exist, skipped: %s", dataset, year, present_fields)
+            return len(existing)
+
+        incoming = incoming[key_cols + fields_to_add]
+        merged = existing.merge(incoming, on=key_cols, how="outer", suffixes=("", "__new"))
+        for field in fields_to_add:
+            new_col = f"{field}__new"
+            if new_col not in merged.columns:
+                continue
+            if field in existing.columns and overwrite:
+                merged[field] = merged[new_col].combine_first(merged[field])
+                merged = merged.drop(columns=[new_col])
+            else:
+                merged = merged.rename(columns={new_col: field})
+        return self._write_parquet(merged, path, key_cols, write_mode="replace")
+
     def verify_dataset(self, dataset: str) -> dict:
         """检查数据集完整性: 文件可读性 + schema 一致性。"""
         d = self.cache_root / dataset

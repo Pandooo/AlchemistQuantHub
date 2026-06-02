@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import os
 import time
+from pathlib import Path
 from dataclasses import replace as _dataclass_replace
 from typing import Any, Callable
 
@@ -333,6 +334,7 @@ def _default_data_loader() -> Callable[[str], pd.DataFrame]:
         def loader(field_name: str) -> pd.DataFrame:
             return adapter.get_matrix(field_name, warn_stale=False)
 
+        setattr(loader, "_aqh_matrix_root", adapter.matrix_root)
         return loader
     except Exception:  # noqa: BLE001
         def loader(field_name: str) -> pd.DataFrame:
@@ -464,6 +466,11 @@ def _execute_basefactor(
         if getattr(dep, "calendar_fill_value", None) is not None
     ]
     calendar_fill_fields = {dep.field for dep in calendar_fill_deps}
+    pit_history_deps = [
+        dep for dep in definition.dependencies
+        if getattr(dep, "preserve_pit_history", False)
+    ]
+    pit_history_fields = {dep.field for dep in pit_history_deps}
     # ★ 标准依赖 = 非特殊路由的所有 dep (不再区分 daily/PIT)
     standard_deps = [
         d for d in definition.dependencies
@@ -478,11 +485,46 @@ def _execute_basefactor(
 
     # 1a. 加载标准依赖 (★ 双 index matrix 自动扁平化为单 index)
     full_data: dict[str, pd.DataFrame] = {}
+    # ★ field_meta_map: 收集每个字段的元信息 (resample 状态 / 原始 index), 供 calc(data_meta=...) 消费
+    field_meta_map: dict[str, FieldMeta] = {}
     for field_name in sorted({dep.field for dep in standard_deps}):
         dep_started = time.perf_counter()
         emit_progress({"event": "dependency_load_start", "field": field_name})
         df = loader(field_name)
         df = df.copy()
+        if field_name in pit_history_fields:
+            if not isinstance(df.index, pd.MultiIndex) or df.index.nlevels != 2:
+                matrix_root = getattr(loader, "_aqh_matrix_root", None)
+                matrix_path = Path(matrix_root) / f"{field_name}.parquet" if matrix_root else None
+                if matrix_path is not None and matrix_path.exists():
+                    df = pd.read_parquet(matrix_path).copy()
+            if not isinstance(df.index, pd.MultiIndex) or df.index.nlevels != 2:
+                raise ValueError(
+                    f"Dependency(field={field_name!r}, preserve_pit_history=True) "
+                    "要求 matrix index 为 MultiIndex(ann_date, biz_date)。"
+                )
+            if list(df.index.names) != ["ann_date", "biz_date"]:
+                raise ValueError(
+                    f"Dependency(field={field_name!r}, preserve_pit_history=True) "
+                    f"要求 index names 为 ['ann_date', 'biz_date'], 实际 {list(df.index.names)}。"
+                )
+            _normalize_symbol_columns(df)
+            df = df.sort_index().sort_index(axis=1)
+            if ids:
+                df = df.reindex(columns=ids)
+            full_data[field_name] = df
+            field_meta_map[field_name] = FieldMeta(
+                was_resampled=False,
+                resample_method="pit_history",
+                original_index=df.index.copy(),
+            )
+            emit_progress({
+                "event": "dependency_load_done",
+                "field": field_name,
+                "shape": [int(df.shape[0]), int(df.shape[1])],
+                "elapsed_sec": round(time.perf_counter() - dep_started, 2),
+            })
+            continue
         # ★ 双 index 处理: MultiIndex(ann_date, biz_date) → 扁平化
         if isinstance(df.index, pd.MultiIndex) and df.index.nlevels == 2:
             # 取最新公告视图 (全量, 不按 T 切 — 逐 bar 切片在 _build_window_data 中做)
@@ -561,10 +603,8 @@ def _execute_basefactor(
                 "elapsed_sec": round(time.perf_counter() - dep_started, 2),
             })
 
-    # ★ field_meta_map: 收集每个字段的元信息 (resample 状态 / 原始 index), 供 calc(data_meta=...) 消费
-    field_meta_map: dict[str, FieldMeta] = {}
     for field_name in full_data:
-        field_meta_map[field_name] = FieldMeta()
+        field_meta_map.setdefault(field_name, FieldMeta())
 
     calendar_fields = [dep.field for dep in definition.dependencies]
     calendar_fields.extend(m.field for m in definition.masks)
@@ -688,6 +728,8 @@ def _execute_basefactor(
         if field in intraday_1min_fields:
             continue
         if field in calendar_fill_fields:
+            continue
+        if field in pit_history_fields:
             continue
         df_ = full_data[field]
         if df_.index.equals(daily_calendar):
@@ -1048,14 +1090,22 @@ def _apply_masks(
                 # (后续若需, 可在 1min dep 切片时按 date.normalize() 投射 mask)
                 continue
             dep_win = result[tgt]
-            try:
-                mask_win = mask_full.loc[dep_win.index]
-            except KeyError as e:
-                raise KeyError(
-                    f"_apply_masks: mask {m.name or m.field!r} 字段 {m.field!r} 在窗口 "
-                    f"[{list(dep_win.index)[0]}, {list(dep_win.index)[-1]}] 缺日期: {e}. "
-                    f"数据层 mismatch — 检查 mask matrix 日历对齐."
-                ) from e
+            if isinstance(dep_win.index, pd.MultiIndex) and "ann_date" in dep_win.index.names:
+                ann_dates = pd.Index(
+                    [str(v)[:10] for v in dep_win.index.get_level_values("ann_date")],
+                    name="date",
+                )
+                mask_win = mask_full.reindex(ann_dates)
+                mask_win.index = dep_win.index
+            else:
+                try:
+                    mask_win = mask_full.loc[dep_win.index]
+                except KeyError as e:
+                    raise KeyError(
+                        f"_apply_masks: mask {m.name or m.field!r} 字段 {m.field!r} 在窗口 "
+                        f"[{list(dep_win.index)[0]}, {list(dep_win.index)[-1]}] 缺日期: {e}. "
+                        f"数据层 mismatch — 检查 mask matrix 日历对齐."
+                    ) from e
             mask_win = mask_win.reindex(columns=dep_win.columns)
 
             if callable(m.rule):
@@ -1135,6 +1185,19 @@ def _build_window_data(
                     f"_build_window_data: intraday_1min 字段 {dependency.field!r} 在 "
                     f"{current_date} (含前 {dependency.window-1} 日) 无任何 1min 行."
                 )
+            windows[dependency.field] = _slice_symbol_columns(sliced, symbols)
+            continue
+        if getattr(dependency, "preserve_pit_history", False):
+            df_full = full_data[dependency.field]
+            if not isinstance(df_full.index, pd.MultiIndex) or df_full.index.nlevels != 2:
+                raise ValueError(
+                    f"_build_window_data: 字段 {dependency.field!r} 声明 preserve_pit_history, "
+                    "但 full_data 不是 MultiIndex(ann_date, biz_date)。"
+                )
+            ann_dates = pd.to_datetime(df_full.index.get_level_values("ann_date"))
+            start_ts = pd.Timestamp(dates[0])
+            current_ts = pd.Timestamp(current_date)
+            sliced = df_full.loc[(ann_dates >= start_ts) & (ann_dates <= current_ts)]
             windows[dependency.field] = _slice_symbol_columns(sliced, symbols)
             continue
         # 原 daily dep 切片 (含 pit_anchor / as_industry_dummy / sparse_ffill 已 reindex 到日历)

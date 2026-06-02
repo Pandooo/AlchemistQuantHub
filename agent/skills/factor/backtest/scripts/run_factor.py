@@ -118,6 +118,8 @@ def _child_command(args: argparse.Namespace, factor_code: str, *, round_dir: Pat
         cmd.append("--overwrite")
     if args.skip_existing:
         cmd.append("--skip-existing")
+    if args.collect_post_steps:
+        cmd.append("--collect-post-steps")
     for artifact in args.artifact:
         cmd.extend(["--artifact", artifact])
 
@@ -296,6 +298,11 @@ def main() -> int:
     parser.add_argument("--progress-every", type=int, default=20, help="Emit intra-factor progress every N output dates; 0 disables")
     parser.add_argument("--workers", type=int, default=1, help="Parallel factor subprocesses per topological layer")
     parser.add_argument("--skip-existing", action="store_true", help="Skip factors whose score.parquet already exists")
+    parser.add_argument(
+        "--collect-post-steps",
+        action="store_true",
+        help="Persist FactorRunner post_processing intermediate score panels for alignment/audit.",
+    )
     parser.add_argument("--no-round-metadata", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument(
         "--artifact", "----artifact",
@@ -470,6 +477,25 @@ def main() -> int:
     def on_done(cls, result) -> None:
         code = getattr(cls, "factor_code", cls.__name__)
         factor_dir = score_dir / code
+        post_outputs = []
+        if args.collect_post_steps and result.post_processing_results:
+            for step_name, frame in result.post_processing_results.items():
+                if step_name == "final":
+                    continue
+                output_name = "n_raw" if step_name == "raw" else step_name
+                output_path = factor_dir / f"score_{_safe_name(output_name)}.parquet"
+                frame.attrs = {}
+                frame.to_parquet(output_path)
+                post_outputs.append({
+                    "step": step_name,
+                    "alias": output_name,
+                    "path": str(output_path.relative_to(round_dir)),
+                    "shape": list(frame.shape),
+                })
+            (factor_dir / "post_processing_outputs.json").write_text(
+                json.dumps(post_outputs, ensure_ascii=False, indent=2, default=str),
+                encoding="utf-8",
+            )
         coverage_frame = result.coverage_series.to_frame(name="coverage")
         coverage_frame.attrs = {}
         coverage_frame.to_parquet(factor_dir / "coverage_series.parquet")
@@ -493,6 +519,7 @@ def main() -> int:
             "coverage_mean": float(result.coverage_series.mean()) if len(result.coverage_series) else None,
             "duration_ms": result.duration_ms,
             "artifact_only": bool(result.metrics.get("artifact_only")),
+            "post_outputs": post_outputs,
         })
         progress["done_count"] = len(progress["done"])
         progress["remaining"] = progress["total"] - progress["done_count"]
@@ -519,6 +546,7 @@ def main() -> int:
         on_factor_done=on_done,
         on_factor_progress=on_progress,
         progress_every=max(int(args.progress_every), 0),
+        collect_post_steps=bool(args.collect_post_steps),
         artifact=args.artifact,
         artifact_context={
             "round_dir": str(round_dir),

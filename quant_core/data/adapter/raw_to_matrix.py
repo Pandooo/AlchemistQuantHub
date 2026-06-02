@@ -112,6 +112,8 @@ def convert(
             fields_spec.setdefault("symbol_col", schema.symbol_col)
             if schema.biz_date_is_year:
                 fields_spec["biz_date_is_year"] = True
+            if schema.biz_date_is_quarter:
+                fields_spec["biz_date_is_quarter"] = True
         elif form in ("OTV", "OOTV", "OTIV"):
             # 无 header + 无显式声明 → 默认 ann==biz==date_col (行情兼容)
             fields_spec = {**fields_spec}

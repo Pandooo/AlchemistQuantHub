@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import csv
 import json
-import os
 import re
 import shlex
 import subprocess
@@ -25,6 +24,15 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from web.backend.agent_runtime import (
+    AgentEngine,
+    detached_cmd,
+    extract_agent_text,
+    get_default_agent_engine,
+    resume_command as _agent_resume_command,
+    run_one_shot,
+)
+
 router = APIRouter(tags=["strategy"])
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -36,7 +44,6 @@ TAGS_SCHEMA_PATH = STANDARD_DIR / "_tags_schema.yaml"
 
 FUND_BASIC_PARQUET = PROJECT_ROOT / ".data" / "raw" / "gild" / "cn_fund_basicinfo" / "all.parquet"
 WORKTREES_ROOT = PROJECT_ROOT / ".claude" / "worktrees"
-CLAUDE_CLI = os.environ.get("CLAUDE_CLI", "claude")
 PLUGIN_ROOT = PROJECT_ROOT / "agent" / "plugins"
 LITERATURE_CATALOG_ROOT = PROJECT_ROOT / ".data" / "literature" / "catalog"
 LITERATURE_DOCS_ROOT = PROJECT_ROOT / ".data" / "literature" / "docs"
@@ -2103,12 +2110,14 @@ class StrategyPromptRequest(BaseModel):
     report_description: str = ""
     text_description: str = ""
     model: str = "sonnet"
+    agent: AgentEngine | None = None
 
 
 class StrategyPromptResponse(BaseModel):
     prompt: str
     llm_ok: bool
     model: str
+    agent: AgentEngine = "codex"
     fallback_reason: str = ""
 
 
@@ -2118,6 +2127,7 @@ class StrategyInitDispatchRequest(BaseModel):
     source_type: str = "text"
     doc_ids: list[str] = Field(default_factory=list)
     model: str = "opus"
+    agent: AgentEngine | None = None
     base_branch: str = "main"
 
 
@@ -2167,31 +2177,23 @@ async def strategy_research_init_build_prompt(body: StrategyPromptRequest):
         report_description=body.report_description,
         text_description=body.text_description,
     )
+    engine = body.agent or get_default_agent_engine()
     try:
-        proc = subprocess.run(
-            [
-                CLAUDE_CLI, "--model", body.model, "-p", instruction,
-                "--output-format", "json",
-                "--no-session-persistence",
-                "--permission-mode", "default",
-            ],
-            cwd=str(PROJECT_ROOT),
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
-    except FileNotFoundError:
+        proc = run_one_shot(engine, instruction, cwd=str(PROJECT_ROOT), model=body.model, timeout=120)
+    except HTTPException as exc:
         return StrategyPromptResponse(
             prompt=fallback,
             llm_ok=False,
-            model=body.model,
-            fallback_reason=f"claude CLI 未找到 ({CLAUDE_CLI})",
+            model=body.model if engine == "claude" else "codex",
+            agent=engine,
+            fallback_reason=str(exc.detail),
         )
     except subprocess.TimeoutExpired:
         return StrategyPromptResponse(
             prompt=fallback,
             llm_ok=False,
-            model=body.model,
+            model=body.model if engine == "claude" else "codex",
+            agent=engine,
             fallback_reason="agent 生成 Prompt 超时, 已回退到保底 Prompt",
         )
 
@@ -2199,23 +2201,26 @@ async def strategy_research_init_build_prompt(body: StrategyPromptRequest):
         return StrategyPromptResponse(
             prompt=fallback,
             llm_ok=False,
-            model=body.model,
+            model=body.model if engine == "claude" else "codex",
+            agent=engine,
             fallback_reason=proc.stderr.strip() or "agent 生成 Prompt 失败, 已回退到保底 Prompt",
         )
 
-    try:
-        wrapper = json.loads(proc.stdout)
-        prompt = str(wrapper.get("result", "")).strip()
-    except json.JSONDecodeError:
-        prompt = proc.stdout.strip()
+    prompt = extract_agent_text(engine, proc.stdout)
     if not prompt:
         return StrategyPromptResponse(
             prompt=fallback,
             llm_ok=False,
-            model=body.model,
+            model=body.model if engine == "claude" else "codex",
+            agent=engine,
             fallback_reason="agent 返回空 Prompt, 已回退到保底 Prompt",
         )
-    return StrategyPromptResponse(prompt=prompt, llm_ok=True, model=body.model)
+    return StrategyPromptResponse(
+        prompt=prompt,
+        llm_ok=True,
+        model=body.model if engine == "claude" else "codex",
+        agent=engine,
+    )
 
 
 @router.post("/research-init/dispatch", response_model=StrategyInitDispatchResponse)
@@ -2229,12 +2234,13 @@ async def strategy_research_init_dispatch(body: StrategyInitDispatchRequest):
     docs, missing_docs = _resolve_literature_docs(body.doc_ids)
     source_context = _format_literature_source_context(docs, missing_docs)
     task_slug = _slugify_research_init(plugin)
+    engine = body.agent or get_default_agent_engine()
     ts = datetime.now().strftime("%Y%m%d-%H%M%S")
     nonce = uuid.uuid4().hex[:6]
     task_id = f"strategy-init-{task_slug[:18]}-{ts}-{nonce}"
-    branch = f"claude/{task_id}"
+    branch = f"{engine}/{task_id}"
     worktree_path = WORKTREES_ROOT / task_id
-    session_id = str(uuid.uuid4())
+    session_id = str(uuid.uuid4()) if engine == "claude" else ""
 
     WORKTREES_ROOT.mkdir(parents=True, exist_ok=True)
     try:
@@ -2277,17 +2283,9 @@ async def strategy_research_init_dispatch(body: StrategyInitDispatchRequest):
         {body.prompt.strip()}
         """
     )
-    log_file = worktree_path / ".claude-session.log"
+    log_file = worktree_path / f".{engine}-session.log"
     log_fh = open(log_file, "w", encoding="utf-8")
-    cmd = [
-        CLAUDE_CLI,
-        "--model", body.model,
-        "--session-id", session_id,
-        "--permission-mode", "acceptEdits",
-        "--output-format", "stream-json",
-        "--verbose",
-        "-p", full_prompt,
-    ]
+    cmd = detached_cmd(engine, full_prompt, model=body.model, session_id=session_id)
     try:
         proc = subprocess.Popen(
             cmd,
@@ -2299,7 +2297,7 @@ async def strategy_research_init_dispatch(body: StrategyInitDispatchRequest):
         )
     except FileNotFoundError as exc:
         log_fh.close()
-        raise HTTPException(500, f"claude CLI 未找到 ({CLAUDE_CLI})") from exc
+        raise HTTPException(500, f"{engine} CLI 未找到") from exc
 
     try:
         (worktree_path / ".aqh-dispatch.json").write_text(
@@ -2314,9 +2312,10 @@ async def strategy_research_init_dispatch(body: StrategyInitDispatchRequest):
                     "session_id": session_id,
                     "pid": proc.pid,
                     "model": body.model,
+                    "agent": engine,
                     "branch": branch,
                     "started_at": datetime.now().isoformat(timespec="seconds"),
-                    "cmd": " ".join(shlex.quote(c) for c in cmd[:-1]) + " -p <prompt>",
+                    "cmd": " ".join(shlex.quote(c) for c in cmd[:-1]) + " <prompt>",
                 },
                 ensure_ascii=False,
                 indent=2,
@@ -2326,10 +2325,11 @@ async def strategy_research_init_dispatch(body: StrategyInitDispatchRequest):
     except OSError:
         pass
 
-    resume_command = f"claude --resume {session_id}"
+    resume_command = _agent_resume_command(engine, session_id) if engine == "claude" else f"tail -f {log_file}"
     resume_hint = (
-        f"在 Claude Code 中: cd {worktree_path} && {resume_command}; "
-        f"或直接打开 app, /resume 后选择匹配的 session"
+        f"在 Claude Code 中: cd {worktree_path} && {resume_command}; 或直接打开 app, /resume 后选择匹配的 session"
+        if engine == "claude"
+        else f"Codex exec 已在后台运行: cd {worktree_path}; 查看日志 {log_file}"
     )
     return StrategyInitDispatchResponse(
         task_id=task_id,
@@ -2347,7 +2347,7 @@ class StrategyDispatchRequest(BaseModel):
     name: str
     category: str
     prompt: str
-    agent: str = "claude"  # 目前仅 'claude'; 'codex' 暂未启用
+    agent: AgentEngine | None = None
     model: str = "opus"
     base_branch: str = "main"
 
@@ -2366,24 +2366,22 @@ class StrategyDispatchResponse(BaseModel):
 
 @router.post("/research-dispatch", response_model=StrategyDispatchResponse)
 async def strategy_research_dispatch(body: StrategyDispatchRequest):
-    """Web 自建策略派发: 建 worktree + 启动 detached claude 进程, 产物落 strategy/research/panyue/<category>/<name>/.
+    """Web 自建策略派发: 建 worktree + 启动 detached agent 进程。
 
-    - agent 仅支持 'claude'; 其它值 400, Codex 等待后续接入
-    - prompt 由前端按表单内容拼好, 后端不做内容改写, 只追加目标路径锚点
+    prompt 由前端按表单内容拼好, 后端不做内容改写, 只追加目标路径锚点。
     """
-    if body.agent != "claude":
-        raise HTTPException(400, f"暂不支持 agent={body.agent}, 当前仅 'claude' 可用")
     if not body.prompt.strip():
         raise HTTPException(400, "prompt 不能为空")
+    engine = body.agent or get_default_agent_engine()
     name_slug = _slugify(body.name)
     cat_slug = _slugify(body.category, fallback="active")
     target_rel = f"strategy/research/panyue/{cat_slug}/{name_slug}/"
 
     ts = datetime.now().strftime("%Y%m%d-%H%M%S")
     task_id = f"selfbuilt-{cat_slug}-{name_slug[:24]}-{ts}"
-    branch = f"claude/{task_id}"
+    branch = f"{engine}/{task_id}"
     worktree_path = WORKTREES_ROOT / task_id
-    session_id = str(uuid.uuid4())
+    session_id = str(uuid.uuid4()) if engine == "claude" else ""
 
     WORKTREES_ROOT.mkdir(parents=True, exist_ok=True)
 
@@ -2406,7 +2404,7 @@ async def strategy_research_dispatch(body: StrategyDispatchRequest):
                 f"git worktree add failed: {e2.stderr or e.stderr or 'unknown'}",
             )
 
-    log_file = worktree_path / ".claude-session.log"
+    log_file = worktree_path / f".{engine}-session.log"
     log_fh = open(log_file, "w", encoding="utf-8")
 
     # 在用户 prompt 顶部加固一行目标路径, 让 agent 不会跑偏
@@ -2415,17 +2413,7 @@ async def strategy_research_dispatch(body: StrategyDispatchRequest):
         + body.prompt
     )
 
-    # 流式 NDJSON 输出: claude 把每条 message/tool 调用立刻写到 session.log,
-    # 否则默认 text 模式只在结束时一次性写, 运行中看不到任何进度.
-    cmd = [
-        CLAUDE_CLI,
-        "--model", body.model,
-        "--session-id", session_id,
-        "--permission-mode", "acceptEdits",
-        "--output-format", "stream-json",
-        "--verbose",
-        "-p", full_prompt,
-    ]
+    cmd = detached_cmd(engine, full_prompt, model=body.model, session_id=session_id)
     try:
         proc = subprocess.Popen(
             cmd,
@@ -2437,12 +2425,13 @@ async def strategy_research_dispatch(body: StrategyDispatchRequest):
         )
     except FileNotFoundError:
         log_fh.close()
-        raise HTTPException(500, f"claude CLI 未找到 ({CLAUDE_CLI})")
+        raise HTTPException(500, f"{engine} CLI 未找到")
 
-    resume_command = f"claude --resume {session_id}"
+    resume_command = _agent_resume_command(engine, session_id) if engine == "claude" else f"tail -f {log_file}"
     resume_hint = (
-        f"在 Claude Code 中: cd {worktree_path} && {resume_command}; "
-        f"或直接打开 app, /resume 后选择匹配的 session"
+        f"在 Claude Code 中: cd {worktree_path} && {resume_command}; 或直接打开 app, /resume 后选择匹配的 session"
+        if engine == "claude"
+        else f"Codex exec 已在后台运行: cd {worktree_path}; 查看日志 {log_file}"
     )
     try:
         (worktree_path / ".aqh-dispatch.json").write_text(
@@ -2456,10 +2445,10 @@ async def strategy_research_dispatch(body: StrategyDispatchRequest):
                     "session_id": session_id,
                     "pid": proc.pid,
                     "model": body.model,
-                    "agent": body.agent,
+                    "agent": engine,
                     "branch": branch,
                     "started_at": datetime.now().isoformat(timespec="seconds"),
-                    "cmd": " ".join(shlex.quote(c) for c in cmd[:-1]) + " -p <prompt>",
+                    "cmd": " ".join(shlex.quote(c) for c in cmd[:-1]) + " <prompt>",
                 },
                 ensure_ascii=False,
                 indent=2,

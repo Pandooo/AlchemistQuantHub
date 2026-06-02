@@ -628,14 +628,19 @@ ORDER BY sm.SecuCode, t.EndDate"""
 
 
 def _sql_fund_portfolio():
+    """基金重仓股 (MF_KeyStockPortfolio, 季报前10)。
+
+    聚源字典 table_id=487 明确包含 InfoPublDate / ChangeOfSharesHolding / InvestType。
+    InfoPublDate 用于 PIT 和增量水位, ReportDate 仍用于年度分区。
+    """
     return f"""
 SELECT
     fm.SecuCode AS FundCode, fm.SecuAbbr AS FundAbbr,
-    ksp.ReportDate, ksp.SerialNumber,
+    ksp.InfoPublDate, ksp.ReportDate, ksp.SerialNumber,
     ksp.InvestType,
     stk.SecuCode AS StockCode, stk.SecuAbbr AS StockAbbr,
     CASE stk.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' ELSE 'OTHER' END AS StockExchange,
-    ksp.SharesHolding, ksp.MarketValue, ksp.RatioInNV
+    ksp.SharesHolding, ksp.ChangeOfSharesHolding, ksp.MarketValue, ksp.RatioInNV
 FROM {T('MF_KeyStockPortfolio')} ksp
 JOIN {T('SecuMain')} fm ON ksp.InnerCode = fm.InnerCode
 JOIN {T('SecuMain')} stk ON ksp.StockInnerCode = stk.InnerCode
@@ -3649,10 +3654,15 @@ DATASETS = {
         "incr_pub_col": "t.InfoPublDate",
     },
     "fund_portfolio": {
-        "desc": "基金重仓股 (MF_KeyStockPortfolio, 季报前10)",
+        "desc": "基金重仓股 (MF_KeyStockPortfolio, 季报前10, 含 InfoPublDate PIT + ChangeOfSharesHolding)",
         "type": "by_year",
         "sql_fn": _sql_fund_portfolio,
         "path": "cn_fund_portfolio/{year}",
+        "incr_pub_col": "ksp.InfoPublDate",
+        "partition_col": "reportdate",
+        "pit_col": "infopubldate",
+        "watermark_col": "infopubldate",
+        "merge_key": ["fundcode", "reportdate", "serialnumber", "investtype", "stockcode", "infopubldate"],
     },
     "fund_portfolio_detail": {
         "desc": "基金股票组合明细 (MF_StockPortfolioDetail, 半年报/年报全持仓, 含 InfoPublDate PIT)",

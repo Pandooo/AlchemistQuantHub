@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
 import shlex
 import subprocess
@@ -21,6 +20,15 @@ from typing import Optional
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel
 
+from web.backend.agent_runtime import (
+    AgentEngine,
+    detached_cmd,
+    extract_agent_text,
+    get_default_agent_engine,
+    resume_command as _agent_resume_command,
+    run_one_shot,
+)
+
 router = APIRouter(tags=["literature"])
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -32,7 +40,6 @@ FACTOR_RESEARCH = PROJECT_ROOT / "factor" / "research"
 STRATEGY_RESEARCH = PROJECT_ROOT / "strategy" / "research"
 
 WORKTREES_ROOT = PROJECT_ROOT / ".claude" / "worktrees"
-CLAUDE_CLI = os.environ.get("CLAUDE_CLI", "claude")
 
 
 _SOURCE_REPORT_RE = re.compile(r"\*\*来源报告\*\*\s*[:：]\s*`([^`]+)`")
@@ -385,6 +392,7 @@ def _build_prompt(meta: dict, *, classification: str, slug: str, rationale: str)
 
 class ClassifyRequest(BaseModel):
     doc_id: str
+    agent: AgentEngine | None = None
 
 
 class ClassifyResponse(BaseModel):
@@ -397,10 +405,11 @@ class ClassifyResponse(BaseModel):
     default_prompt: str
     llm_ok: bool        # 粗读模型 (sonnet) 调用是否成功; 失败时 fallback 到启发式分类
     model: str = "sonnet"  # 实际使用的粗读模型, 便于前端展示
+    agent: AgentEngine = "codex"
 
 
-def _sonnet_classify(meta: dict) -> Optional[dict]:
-    """Invoke `claude --model sonnet -p` to classify the report.
+def _agent_classify(meta: dict, engine: AgentEngine) -> Optional[dict]:
+    """Invoke selected agent to classify the report.
 
     Returns parsed dict or None on failure / timeout / unparseable output.
     报告粗读用 sonnet 替代 haiku — 更稳健, 但成本稍高 (适合报告类长文档).
@@ -428,26 +437,12 @@ def _sonnet_classify(meta: dict) -> Optional[dict]:
         """
     )
     try:
-        proc = subprocess.run(
-            [
-                CLAUDE_CLI, "--model", "sonnet", "-p", instruction,
-                "--output-format", "json",
-                "--no-session-persistence",
-                "--permission-mode", "default",
-            ],
-            cwd=str(PROJECT_ROOT),
-            capture_output=True, text=True, timeout=90,
-        )
-    except (FileNotFoundError, subprocess.TimeoutExpired):
+        proc = run_one_shot(engine, instruction, cwd=str(PROJECT_ROOT), model="sonnet", timeout=90)
+    except (HTTPException, subprocess.TimeoutExpired):
         return None
     if proc.returncode != 0:
         return None
-    # claude -p --output-format json: {"type":"result","subtype":"success","result":"...text..."}
-    try:
-        wrapper = json.loads(proc.stdout)
-        raw = wrapper.get("result", "")
-    except json.JSONDecodeError:
-        return None
+    raw = extract_agent_text(engine, proc.stdout)
     # 模型可能裹在代码块里 — 抽 JSON 块
     m = re.search(r"\{[\s\S]*\}", raw)
     if not m:
@@ -638,7 +633,8 @@ async def research_classify(body: ClassifyRequest):
     if meta is None:
         raise HTTPException(404, f"doc_id not found: {body.doc_id}")
 
-    parsed = _sonnet_classify(meta)
+    engine = body.agent or get_default_agent_engine()
+    parsed = _agent_classify(meta, engine)
     llm_ok = parsed is not None
     if parsed is None:
         parsed = _heuristic_classify(meta)
@@ -658,7 +654,8 @@ async def research_classify(body: ClassifyRequest):
         rationale=parsed["rationale"],
         default_prompt=default_prompt,
         llm_ok=llm_ok,
-        model="sonnet",
+        model="sonnet" if engine == "claude" else "codex",
+        agent=engine,
     )
 
 
@@ -667,6 +664,7 @@ class DispatchRequest(BaseModel):
     prompt: str
     slug: Optional[str] = None
     model: str = "opus"
+    agent: AgentEngine | None = None
     base_branch: str = "main"
 
 
@@ -683,20 +681,21 @@ class DispatchResponse(BaseModel):
 
 @router.post("/research-dispatch", response_model=DispatchResponse)
 async def research_dispatch(body: DispatchRequest):
-    """Fire-and-forget 派发: 建 worktree + 启动 detached `claude -p` 进程."""
+    """Fire-and-forget 派发: 建 worktree + 启动 detached agent 进程."""
     meta = _resolve_doc(body.doc_id)
     if meta is None:
         raise HTTPException(404, f"doc_id not found: {body.doc_id}")
     if not body.prompt.strip():
         raise HTTPException(400, "prompt 不能为空")
 
+    engine = body.agent or get_default_agent_engine()
     slug = _slugify(body.slug or meta.get("title") or body.doc_id)
     ts = datetime.now().strftime("%Y%m%d-%H%M%S")
     doc_short = body.doc_id.split("_")[-1][:6] or "doc"
     task_id = f"report-{slug[:18]}-{doc_short}-{ts}"
-    branch = f"claude/{task_id}"
+    branch = f"{engine}/{task_id}"
     worktree_path = WORKTREES_ROOT / task_id
-    session_id = str(uuid.uuid4())
+    session_id = str(uuid.uuid4()) if engine == "claude" else ""
 
     WORKTREES_ROOT.mkdir(parents=True, exist_ok=True)
 
@@ -721,20 +720,10 @@ async def research_dispatch(body: DispatchRequest):
                 f"git worktree add failed: {e2.stderr or e.stderr or 'unknown'}",
             )
 
-    log_file = worktree_path / ".claude-session.log"
+    log_file = worktree_path / f".{engine}-session.log"
     log_fh = open(log_file, "w", encoding="utf-8")  # 句柄交由子进程持有 (start_new_session 后自然脱离)
 
-    # 流式 NDJSON 输出: claude 把每条 message/tool 调用立刻写到 session.log,
-    # 否则默认 text 模式只在结束时一次性写, 运行中看不到任何进度.
-    cmd = [
-        CLAUDE_CLI,
-        "--model", body.model,
-        "--session-id", session_id,
-        "--permission-mode", "acceptEdits",
-        "--output-format", "stream-json",
-        "--verbose",
-        "-p", body.prompt,
-    ]
+    cmd = detached_cmd(engine, body.prompt, model=body.model, session_id=session_id)
     try:
         proc = subprocess.Popen(
             cmd,
@@ -746,12 +735,13 @@ async def research_dispatch(body: DispatchRequest):
         )
     except FileNotFoundError:
         log_fh.close()
-        raise HTTPException(500, f"claude CLI 未找到 ({CLAUDE_CLI})")
+        raise HTTPException(500, f"{engine} CLI 未找到")
 
-    resume_command = f"claude --resume {session_id}"
+    resume_command = _agent_resume_command(engine, session_id) if engine == "claude" else f"tail -f {log_file}"
     resume_hint = (
-        f"在 Claude Code 中: cd {worktree_path} && {resume_command}; "
-        f"或直接打开 app, /resume 后选择匹配的 session"
+        f"在 Claude Code 中: cd {worktree_path} && {resume_command}; 或直接打开 app, /resume 后选择匹配的 session"
+        if engine == "claude"
+        else f"Codex exec 已在后台运行: cd {worktree_path}; 查看日志 {log_file}"
     )
     # 把 dispatch 信息落到 worktree, 便于追溯
     try:
@@ -763,9 +753,10 @@ async def research_dispatch(body: DispatchRequest):
                     "session_id": session_id,
                     "pid": proc.pid,
                     "model": body.model,
+                    "agent": engine,
                     "branch": branch,
                     "started_at": datetime.now().isoformat(timespec="seconds"),
-                    "cmd": " ".join(shlex.quote(c) for c in cmd[:-1]) + " -p <prompt>",
+                    "cmd": " ".join(shlex.quote(c) for c in cmd[:-1]) + " <prompt>",
                 },
                 ensure_ascii=False,
                 indent=2,

@@ -98,19 +98,22 @@ ORDER BY sm.SecuCode
 | 字段 | 中文名 | 类型 | 说明 |
 |------|--------|------|------|
 | InnerCode | 基金内部编码 | number(10) | 关联 SecuMain（基金） |
+| InfoPublDate | 信息发布日期 | date | 季报披露日期（PIT 锚点，可空） |
 | ReportDate | 报告期 | date | 季末日期 |
 | SerialNumber | 序号 | number(10) | 持仓排名（1-10） |
 | StockInnerCode | 股票内部编码 | number(10) | 关联 SecuMain（股票） |
 | SharesHolding | 持有股数 | number(18,4) | 股 |
+| ChangeOfSharesHolding | 较上期持仓量变动 | number(18,0) | 股 |
 | MarketValue | 持有市值 | number(19,4) | 元 |
 | RatioInNV | 占净值比例 | number(18,6) | |
+| InvestType | 投资类型 | number(10) | 1=综合, 2=积极, 3=指数 |
 
 ### MF_StockPortfolioDetail — 公募基金股票组合明细
 - **字段数**: 15
 - **与重仓表区别**: 包含全部持仓（不仅前 10），但仅半年报/年报披露
 - **数据范围**: 1998年12月起-至今
 - **更新频率**: 半年更新
-- **✅ InfoPublDate 字段存在**，可严格 PIT 对齐（不同于 MF_KeyStockPortfolio 无披露日）
+- **✅ InfoPublDate 字段存在**，可严格 PIT 对齐
 
 **核心字段**:
 
@@ -173,12 +176,15 @@ ORDER BY fm.SecuCode, spd.ReportDate, spd.SerialNumber
 SELECT
     fm.SecuCode          AS fund_code,
     fm.SecuAbbr          AS fund_abbr,
+    ksp.InfoPublDate     AS info_publ_date,
     ksp.ReportDate       AS report_date,
     ksp.SerialNumber     AS rank,
+    ksp.InvestType       AS invest_type,
     stk.SecuCode         AS stock_code,
     stk.SecuAbbr         AS stock_abbr,
     CASE stk.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' END AS stock_exchange,
     ksp.SharesHolding    AS shares,
+    ksp.ChangeOfSharesHolding AS change_of_shares_holding,
     ksp.MarketValue      AS market_value,
     ksp.RatioInNV        AS ratio_in_nv
 FROM MF_KeyStockPortfolio ksp

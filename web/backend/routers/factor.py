@@ -2814,10 +2814,17 @@ import subprocess as _subprocess
 import uuid as _uuid
 
 from quant_core.runtime import start_run, complete_run, get_progress as _get_progress
+from web.backend.agent_runtime import (
+    AgentEngine,
+    detached_cmd,
+    extract_agent_text,
+    get_default_agent_engine,
+    resume_command as _agent_resume_command,
+    run_one_shot,
+)
 
 RUN_EXPECTED_STEPS = 4  # plan / model_plan / update / complete
 RUN_TERMINAL_VISIBLE_SECONDS = 30 * 60
-CLAUDE_CLI = _os.environ.get("CLAUDE_CLI", "claude")
 WORKTREES_ROOT = PROJECT_ROOT / ".claude" / "worktrees"
 PLUGIN_ROOT = PROJECT_ROOT / "agent" / "plugins"
 LITERATURE_CATALOG_ROOT = PROJECT_ROOT / ".data" / "literature" / "catalog"
@@ -3020,12 +3027,14 @@ class ResearchPromptRequest(BaseModel):
     report_description: str = ""
     text_description: str = ""
     model: str = "sonnet"
+    agent: AgentEngine | None = None
 
 
 class ResearchPromptResponse(BaseModel):
     prompt: str
     llm_ok: bool
     model: str
+    agent: AgentEngine = "codex"
     fallback_reason: str = ""
 
 
@@ -3036,6 +3045,7 @@ class ResearchInitDispatchRequest(BaseModel):
     factor_name: str | None = None
     doc_ids: list[str] = Field(default_factory=list)
     model: str = "opus"
+    agent: AgentEngine | None = None
     base_branch: str = "main"
 
 
@@ -3081,32 +3091,24 @@ async def research_init_build_prompt(body: ResearchPromptRequest):
         report_description=body.report_description,
         text_description=body.text_description,
     )
+    engine = body.agent or get_default_agent_engine()
 
     try:
-        proc = _subprocess.run(
-            [
-                CLAUDE_CLI, "--model", body.model, "-p", instruction,
-                "--output-format", "json",
-                "--no-session-persistence",
-                "--permission-mode", "default",
-            ],
-            cwd=str(PROJECT_ROOT),
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
-    except FileNotFoundError:
+        proc = run_one_shot(engine, instruction, cwd=str(PROJECT_ROOT), model=body.model, timeout=120)
+    except HTTPException as exc:
         return ResearchPromptResponse(
             prompt=fallback,
             llm_ok=False,
-            model=body.model,
-            fallback_reason=f"claude CLI 未找到 ({CLAUDE_CLI})",
+            model=body.model if engine == "claude" else "codex",
+            agent=engine,
+            fallback_reason=str(exc.detail),
         )
     except _subprocess.TimeoutExpired:
         return ResearchPromptResponse(
             prompt=fallback,
             llm_ok=False,
-            model=body.model,
+            model=body.model if engine == "claude" else "codex",
+            agent=engine,
             fallback_reason="agent 生成 Prompt 超时, 已回退到保底 Prompt",
         )
 
@@ -3114,24 +3116,27 @@ async def research_init_build_prompt(body: ResearchPromptRequest):
         return ResearchPromptResponse(
             prompt=fallback,
             llm_ok=False,
-            model=body.model,
+            model=body.model if engine == "claude" else "codex",
+            agent=engine,
             fallback_reason=proc.stderr.strip() or "agent 生成 Prompt 失败, 已回退到保底 Prompt",
         )
 
-    try:
-        wrapper = json.loads(proc.stdout)
-        prompt = str(wrapper.get("result", "")).strip()
-    except json.JSONDecodeError:
-        prompt = proc.stdout.strip()
+    prompt = extract_agent_text(engine, proc.stdout)
 
     if not prompt:
         return ResearchPromptResponse(
             prompt=fallback,
             llm_ok=False,
-            model=body.model,
+            model=body.model if engine == "claude" else "codex",
+            agent=engine,
             fallback_reason="agent 返回空 Prompt, 已回退到保底 Prompt",
         )
-    return ResearchPromptResponse(prompt=prompt, llm_ok=True, model=body.model)
+    return ResearchPromptResponse(
+        prompt=prompt,
+        llm_ok=True,
+        model=body.model if engine == "claude" else "codex",
+        agent=engine,
+    )
 
 
 @router.post("/research-init/dispatch", response_model=ResearchInitDispatchResponse)
@@ -3151,12 +3156,13 @@ async def research_init_dispatch(body: ResearchInitDispatchRequest):
     docs, missing_docs = _resolve_literature_docs(body.doc_ids)
     source_context = _format_literature_source_context(docs, missing_docs)
     factor_slug = _slugify_research_init(body.factor_name or plugin)
+    engine = body.agent or get_default_agent_engine()
     ts = datetime.now().strftime("%Y%m%d-%H%M%S")
     nonce = _uuid.uuid4().hex[:6]
     task_id = f"factor-init-{factor_slug[:18]}-{ts}-{nonce}"
-    branch = f"claude/{task_id}"
+    branch = f"{engine}/{task_id}"
     worktree_path = WORKTREES_ROOT / task_id
-    session_id = str(_uuid.uuid4())
+    session_id = str(_uuid.uuid4()) if engine == "claude" else ""
 
     WORKTREES_ROOT.mkdir(parents=True, exist_ok=True)
 
@@ -3209,17 +3215,9 @@ async def research_init_dispatch(body: ResearchInitDispatchRequest):
         """
     )
 
-    log_file = worktree_path / ".claude-session.log"
+    log_file = worktree_path / f".{engine}-session.log"
     log_fh = open(log_file, "w", encoding="utf-8")
-    cmd = [
-        CLAUDE_CLI,
-        "--model", body.model,
-        "--session-id", session_id,
-        "--permission-mode", "acceptEdits",
-        "--output-format", "stream-json",
-        "--verbose",
-        "-p", full_prompt,
-    ]
+    cmd = detached_cmd(engine, full_prompt, model=body.model, session_id=session_id)
     try:
         proc = _subprocess.Popen(
             cmd,
@@ -3231,7 +3229,7 @@ async def research_init_dispatch(body: ResearchInitDispatchRequest):
         )
     except FileNotFoundError as exc:
         log_fh.close()
-        raise HTTPException(500, f"claude CLI 未找到 ({CLAUDE_CLI})") from exc
+        raise HTTPException(500, f"{engine} CLI 未找到") from exc
 
     dispatch_file = worktree_path / ".aqh-dispatch.json"
     try:
@@ -3248,9 +3246,10 @@ async def research_init_dispatch(body: ResearchInitDispatchRequest):
                     "session_id": session_id,
                     "pid": proc.pid,
                     "model": body.model,
+                    "agent": engine,
                     "branch": branch,
                     "started_at": datetime.now().isoformat(timespec="seconds"),
-                    "cmd": " ".join(shlex.quote(c) for c in cmd[:-1]) + " -p <prompt>",
+                    "cmd": " ".join(shlex.quote(c) for c in cmd[:-1]) + " <prompt>",
                 },
                 ensure_ascii=False,
                 indent=2,
@@ -3260,10 +3259,11 @@ async def research_init_dispatch(body: ResearchInitDispatchRequest):
     except OSError:
         pass
 
-    resume_command = f"claude --resume {session_id}"
+    resume_command = _agent_resume_command(engine, session_id) if engine == "claude" else f"tail -f {log_file}"
     resume_hint = (
-        f"在 Claude Code 中: cd {worktree_path} && {resume_command}; "
-        f"或直接打开 app, /resume 后选择匹配的 session"
+        f"在 Claude Code 中: cd {worktree_path} && {resume_command}; 或直接打开 app, /resume 后选择匹配的 session"
+        if engine == "claude"
+        else f"Codex exec 已在后台运行: cd {worktree_path}; 查看日志 {log_file}"
     )
     return ResearchInitDispatchResponse(
         task_id=task_id,

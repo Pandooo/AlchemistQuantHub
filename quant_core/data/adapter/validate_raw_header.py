@@ -21,6 +21,7 @@ class MatrixSchema:
     symbol_col: str
     form: str
     biz_date_is_year: bool = False
+    biz_date_is_quarter: bool = False
 
 
 _REQUIRED_FIELDS_TIME_SERIES = {"ann_date_col", "biz_date_col", "symbol_col", "form"}
@@ -60,6 +61,7 @@ def parse_header(readme_path: str | Path) -> MatrixSchema | None:
         symbol_col=schema.get("symbol_col", ""),
         form=form,
         biz_date_is_year=schema.get("biz_date_is_year", False),
+        biz_date_is_quarter=schema.get("biz_date_is_quarter", False),
     )
 
 

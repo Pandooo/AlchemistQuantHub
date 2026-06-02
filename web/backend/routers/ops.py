@@ -7,7 +7,6 @@ from __future__ import annotations
 import json
 import os as _os
 import re
-import shutil as _shutil
 import subprocess as _subprocess
 import uuid as _uuid
 from datetime import datetime
@@ -18,13 +17,11 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from quant_core.runtime import complete_run, get_progress as _get_progress, start_run
+from web.backend.agent_runtime import AgentEngine, detached_cmd, get_default_agent_engine, resolve_cli
 
 router = APIRouter(tags=["ops"])
 REPO_ROOT = Path(__file__).resolve().parents[3]
 PLUGIN_ROOT = REPO_ROOT / "agent" / "plugins"
-
-CLAUDE_CLI = _os.environ.get("CLAUDE_CLI", "claude")
-CODEX_CLI = _os.environ.get("CODEX_CLI", "codex")
 
 
 @router.get("/")
@@ -148,7 +145,7 @@ async def plugin_doc(name: str):
 # ─────────────────────────────────────────────────────────────────────────
 
 SkillAction = Literal["workflow-audit", "plugin-contract-audit", "plugin-build"]
-EngineName = Literal["claude", "codex"]
+EngineName = AgentEngine
 
 
 class PluginBuildArgs(BaseModel):
@@ -164,7 +161,7 @@ class ScaffoldDispatchBody(BaseModel):
     plugin: str | None = None              # action != plugin-build 时必填
     build_args: PluginBuildArgs | None = None  # action == plugin-build 时必填
     model: str = "sonnet"
-    engine: EngineName = "claude"
+    engine: EngineName | None = None
     extra_args: str | None = None          # 透传给 skill (--baseline xxx 之类)
 
 
@@ -221,14 +218,6 @@ def _build_prompt(body: ScaffoldDispatchBody, run_id: str) -> str:
     )
 
 
-def _resolve_cli(engine: EngineName) -> str:
-    cli = CLAUDE_CLI if engine == "claude" else CODEX_CLI
-    resolved = _shutil.which(cli)
-    if not resolved:
-        raise HTTPException(500, f"{engine} CLI 未找到 (期望命令 `{cli}`, 可用 env {engine.upper()}_CLI 覆盖)")
-    return resolved
-
-
 @router.post("/scaffold/build-prompt")
 async def scaffold_build_prompt(body: ScaffoldBuildPromptBody):
     """仅生成 prompt 文本, 不启动 session — 供前端"复制 prompt"按钮使用."""
@@ -240,7 +229,8 @@ async def scaffold_build_prompt(body: ScaffoldBuildPromptBody):
 @router.post("/scaffold/dispatch")
 async def scaffold_dispatch(body: ScaffoldDispatchBody):
     """启动一个 claude/codex session 跑指定 scaffold skill, 返回 run_id."""
-    cli_path = _resolve_cli(body.engine)
+    engine = body.engine or get_default_agent_engine()
+    resolve_cli(engine)
 
     label_target = body.plugin or (body.build_args.name if body.build_args else "?")
     run_id = start_run(
@@ -250,7 +240,7 @@ async def scaffold_dispatch(body: ScaffoldDispatchBody):
             "action": body.action,
             "plugin": body.plugin,
             "build_args": body.build_args.model_dump() if body.build_args else None,
-            "engine": body.engine,
+            "engine": engine,
             "model": body.model,
         },
     )
@@ -266,21 +256,12 @@ async def scaffold_dispatch(body: ScaffoldDispatchBody):
     child_env = dict(_os.environ)
     child_env["AQH_RUN_ID"] = run_id
 
-    if body.engine == "claude":
+    if engine == "claude":
         session_id = str(_uuid.uuid4())
-        cmd = [
-            cli_path,
-            "--model", body.model,
-            "--session-id", session_id,
-            "--permission-mode", "acceptEdits",
-            "--output-format", "stream-json",
-            "--verbose",
-            "-p", prompt,
-        ]
+        cmd = detached_cmd(engine, prompt, model=body.model, session_id=session_id)
     else:
-        # codex CLI 接口暂以 `codex exec -p <prompt>` 占位 — 不同 codex 版本可能 flag 略异.
         session_id = ""
-        cmd = [cli_path, "exec", "-p", prompt]
+        cmd = detached_cmd(engine, prompt, model=body.model, session_id=session_id)
 
     try:
         proc = _subprocess.Popen(
@@ -294,8 +275,8 @@ async def scaffold_dispatch(body: ScaffoldDispatchBody):
         )
     except FileNotFoundError as e:
         log_fh.close()
-        complete_run(run_id, status="failed", message=f"{body.engine} CLI 未找到: {e}")
-        raise HTTPException(500, f"{body.engine} CLI 未找到")
+        complete_run(run_id, status="failed", message=f"{engine} CLI 未找到: {e}")
+        raise HTTPException(500, f"{engine} CLI 未找到")
 
     try:
         dispatch_file.write_text(
@@ -304,7 +285,7 @@ async def scaffold_dispatch(body: ScaffoldDispatchBody):
                 "action": body.action,
                 "plugin": body.plugin,
                 "build_args": body.build_args.model_dump() if body.build_args else None,
-                "engine": body.engine,
+                "engine": engine,
                 "model": body.model,
                 "session_id": session_id,
                 "pid": proc.pid,
@@ -321,7 +302,7 @@ async def scaffold_dispatch(body: ScaffoldDispatchBody):
         "ok": True,
         "run_id": run_id,
         "action": body.action,
-        "engine": body.engine,
+        "engine": engine,
         "pid": proc.pid,
         "log_file": str(log_file.relative_to(REPO_ROOT)),
         "prompt_preview": prompt,

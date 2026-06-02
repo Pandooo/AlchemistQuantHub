@@ -56,6 +56,16 @@ matrix_schema:
   form: OTV
 ```
 
+**季度型 biz_date** (财报 quarter):
+```yaml
+matrix_schema:
+  ann_date_col: info_date
+  biz_date_col: quarter           # 2020q1 / 2020Q1
+  biz_date_is_quarter: true       # 标记季度→季末日期转换
+  symbol_col: secu_code
+  form: OTV
+```
+
 **OV 快照** (无时序):
 ```yaml
 matrix_schema:

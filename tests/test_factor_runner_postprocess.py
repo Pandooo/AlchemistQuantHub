@@ -154,3 +154,21 @@ def test_event_state_builder_creates_complete_exit_snapshots():
         & (long["symbol"] == "A")
     ]
     assert exited.empty
+
+
+def test_event_state_asof_accepts_mixed_timestamp_units():
+    snapshots = pd.DataFrame(
+        [[1.0], [2.0]],
+        index=pd.DatetimeIndex(
+            pd.Series(["2020-01-01", "2020-01-03"], dtype="datetime64[us]")
+        ),
+        columns=["A"],
+    )
+    calendar = pd.DatetimeIndex(
+        pd.Series(["2020-01-02", "2020-01-04"], dtype="datetime64[ns]")
+    )
+
+    panel = event_state_asof_to_calendar(snapshots, calendar)
+
+    assert panel.loc[pd.Timestamp("2020-01-02"), "A"] == 1.0
+    assert panel.loc[pd.Timestamp("2020-01-04"), "A"] == 2.0

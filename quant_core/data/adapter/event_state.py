@@ -16,6 +16,16 @@ import numpy as np
 import pandas as pd
 
 
+def _datetime_index_ns(values: Any, *, name: str | None = None) -> pd.DatetimeIndex:
+    """Normalize pandas/Arrow timestamp units before merge/search operations."""
+    idx = pd.DatetimeIndex(pd.to_datetime(values))
+    if idx.dtype != "datetime64[ns]":
+        idx = idx.astype("datetime64[ns]")
+    if name is not None:
+        idx = idx.rename(name)
+    return idx
+
+
 def build_event_state_snapshots(
     raw_df: pd.DataFrame,
     *,
@@ -172,13 +182,15 @@ def event_state_asof_to_calendar(
     row, so explicit NaN states remain NaN after the as-of expansion.
     """
 
-    cal = pd.DatetimeIndex(pd.to_datetime(target_calendar), name="date")
+    cal = _datetime_index_ns(target_calendar, name="date")
     if snapshots.empty:
         return pd.DataFrame(index=cal, columns=snapshots.columns)
 
     state = snapshots.copy()
     if not isinstance(state.index, pd.DatetimeIndex):
-        state.index = pd.DatetimeIndex(pd.to_datetime(state.index), name="date")
+        state.index = _datetime_index_ns(state.index, name="date")
+    else:
+        state.index = _datetime_index_ns(state.index, name=state.index.name or "date")
     state = state.sort_index()
     state = state[~state.index.duplicated(keep="last")]
 
@@ -223,19 +235,21 @@ def sparse_observation_asof_to_calendar(
     before each target date.
     """
 
-    cal = pd.DatetimeIndex(pd.to_datetime(target_calendar), name="date")
+    cal = _datetime_index_ns(target_calendar, name="date")
     if observations.empty:
         return pd.DataFrame(index=cal, columns=observations.columns)
 
     df = observations.copy()
     if not isinstance(df.index, pd.DatetimeIndex):
         try:
-            df.index = pd.DatetimeIndex(pd.to_datetime(df.index), name="date")
+            df.index = _datetime_index_ns(df.index, name="date")
         except Exception:
             if len(df) == 1:
                 values = np.repeat(df.to_numpy(copy=True), len(cal), axis=0)
                 return pd.DataFrame(values, index=cal, columns=df.columns)
             raise
+    else:
+        df.index = _datetime_index_ns(df.index, name=df.index.name or "date")
     df = df.sort_index()
 
     values = df.to_numpy(copy=False)
@@ -270,7 +284,9 @@ def event_state_at(snapshots: pd.DataFrame, T: str | pd.Timestamp) -> pd.Series:
 
     state = snapshots.copy()
     if not isinstance(state.index, pd.DatetimeIndex):
-        state.index = pd.DatetimeIndex(pd.to_datetime(state.index), name="date")
+        state.index = _datetime_index_ns(state.index, name="date")
+    else:
+        state.index = _datetime_index_ns(state.index, name=state.index.name or "date")
     state = state.sort_index()
     state = state[~state.index.duplicated(keep="last")]
     pos = state.index.searchsorted(pd.Timestamp(T), side="right") - 1

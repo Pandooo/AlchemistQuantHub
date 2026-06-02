@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
 import subprocess
 import textwrap
@@ -20,9 +19,9 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
-router = APIRouter(tags=["data"])
+from web.backend.agent_runtime import AgentEngine, extract_agent_text, get_default_agent_engine, run_one_shot
 
-CLAUDE_CLI = os.environ.get("CLAUDE_CLI", "claude")
+router = APIRouter(tags=["data"])
 
 # locate-hint 进程内 LRU: key=md5(problem)[:12], value=完整 response dict.
 # 仅供 URL ?hint=<id> 刷新页面恢复用; web 后端重启后失效.
@@ -1120,6 +1119,7 @@ class LocateHintCandidate(BaseModel):
 class LocateHintRequest(BaseModel):
     problem: str
     candidates: list[LocateHintCandidate]
+    agent: AgentEngine | None = None
 
 
 class LocateHintResponse(BaseModel):
@@ -1184,8 +1184,8 @@ def _heuristic_locate(problem: str, candidates: list[LocateHintCandidate]) -> di
     }
 
 
-def _sonnet_locate(problem: str, candidates: list[LocateHintCandidate]) -> Optional[dict]:
-    """调 claude --model sonnet -p 把 problem 映射到 (kind, name, column).
+def _agent_locate(problem: str, candidates: list[LocateHintCandidate], engine: AgentEngine) -> Optional[dict]:
+    """调所选 agent 把 problem 映射到 (kind, name, column).
 
     返回 dict (含 llm_ok=True) 或 None (调用失败/无法解析). 候选数量控制在
     ~400 内 (前端通常发 ~200-300 项), 避免 prompt 超长.
@@ -1221,25 +1221,12 @@ def _sonnet_locate(problem: str, candidates: list[LocateHintCandidate]) -> Optio
         """
     )
     try:
-        proc = subprocess.run(
-            [
-                CLAUDE_CLI, "--model", "sonnet", "-p", instruction,
-                "--output-format", "json",
-                "--no-session-persistence",
-                "--permission-mode", "default",
-            ],
-            cwd=str(PROJECT_ROOT),
-            capture_output=True, text=True, timeout=60,
-        )
-    except (FileNotFoundError, subprocess.TimeoutExpired):
+        proc = run_one_shot(engine, instruction, cwd=str(PROJECT_ROOT), model="sonnet", timeout=60)
+    except (HTTPException, subprocess.TimeoutExpired):
         return None
     if proc.returncode != 0:
         return None
-    try:
-        wrapper = json.loads(proc.stdout)
-        raw = wrapper.get("result", "")
-    except json.JSONDecodeError:
-        return None
+    raw = extract_agent_text(engine, proc.stdout)
     m = re.search(r"\{[\s\S]*\}", raw)
     if not m:
         return None
@@ -1258,7 +1245,7 @@ def _sonnet_locate(problem: str, candidates: list[LocateHintCandidate]) -> Optio
             parsed["target_name"] = None
     parsed["asset_codes"] = parsed.get("asset_codes") or []
     parsed["llm_ok"] = True
-    parsed["model"] = "sonnet"
+    parsed["model"] = "sonnet" if engine == "claude" else "codex"
     return parsed
 
 
@@ -1273,7 +1260,8 @@ async def locate_hint(body: LocateHintRequest):
         raise HTTPException(400, "problem 不能为空")
     if not body.candidates:
         raise HTTPException(400, "candidates 不能为空 (前端需把当前可见节点传过来防幻觉)")
-    parsed = _sonnet_locate(body.problem, body.candidates)
+    engine = body.agent or get_default_agent_engine()
+    parsed = _agent_locate(body.problem, body.candidates, engine)
     if parsed is None:
         parsed = _heuristic_locate(body.problem, body.candidates)
     hid = _hint_id(body.problem)

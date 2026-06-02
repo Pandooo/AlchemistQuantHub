@@ -13,7 +13,6 @@ import {
   Form,
   Input,
   Select,
-  Dropdown,
   message,
   Progress,
   Alert,
@@ -26,7 +25,6 @@ import {
   FileSearchOutlined,
   AuditOutlined,
   PlusOutlined,
-  DownOutlined,
   CopyOutlined,
   RocketOutlined,
   CloseCircleOutlined,
@@ -37,6 +35,7 @@ import {
   HistoryOutlined,
 } from '@ant-design/icons';
 import { apiFetch } from '../../api/client';
+import AgentEngineSelect, { useAgentEngine } from '../../components/shared/AgentEngineSelect';
 
 const { Title, Paragraph, Text } = Typography;
 
@@ -100,6 +99,7 @@ const PluginDetail: React.FC<{ plugin: PluginItem }> = ({ plugin }) => {
   // 每个 plugin 独立的 panels — 切回该 plugin 仍能看到曾经打开的 run / 报告
   const [panelsByPlugin, setPanelsByPlugin] = useState<Record<string, ResearchPanel[]>>({});
   const [buildModalOpen, setBuildModalOpen] = useState(false);
+  const { engine: agentEngine, setEngine: setAgentEngine, options: agentOptions } = useAgentEngine();
 
   const panels = panelsByPlugin[plugin.name] ?? [];
 
@@ -130,7 +130,7 @@ const PluginDetail: React.FC<{ plugin: PluginItem }> = ({ plugin }) => {
     try {
       const resp = await apiFetch<{ run_id: string }>('/ops/scaffold/dispatch', {
         method: 'POST',
-        body: JSON.stringify({ action, plugin: plugin.name, engine: 'claude', model: 'sonnet' }),
+        body: JSON.stringify({ action, plugin: plugin.name, engine: agentEngine, model: 'sonnet' }),
       });
       message.success(`已启动 ${action} (${resp.run_id})`);
       updatePanels((ps) => [
@@ -172,6 +172,12 @@ const PluginDetail: React.FC<{ plugin: PluginItem }> = ({ plugin }) => {
           {plugin.workflow_kind ? <Tag color="geekblue">{plugin.workflow_kind}</Tag> : null}
         </Space>
         <Space size="small">
+          <AgentEngineSelect
+            value={agentEngine}
+            onChange={setAgentEngine}
+            options={agentOptions}
+            width={150}
+          />
           <Button
             icon={<FileSearchOutlined />}
             onClick={() => openStaticReport('workflow-audit')}
@@ -640,6 +646,7 @@ const PluginBuildModal: React.FC<{
   const [form] = Form.useForm();
   const [promptPreview, setPromptPreview] = useState('');
   const [previewLoading, setPreviewLoading] = useState(false);
+  const { engine: agentEngine, setEngine: setAgentEngine, options: agentOptions } = useAgentEngine();
 
   useEffect(() => {
     if (!open) return;
@@ -670,7 +677,7 @@ const PluginBuildModal: React.FC<{
     }
   };
 
-  const dispatchEngine = async (engine: EngineName) => {
+  const dispatchEngine = async () => {
     const vals = await form.validateFields().catch(() => null);
     if (!vals) return;
     try {
@@ -681,12 +688,12 @@ const PluginBuildModal: React.FC<{
           body: JSON.stringify({
             action: 'plugin-build',
             build_args: vals,
-            engine,
+            engine: agentEngine,
             model: 'sonnet',
           }),
         },
       );
-      message.success(`已用 ${engine} 启动 plugin-build (${resp.run_id})`);
+      message.success(`已用 ${agentEngine} 启动 plugin-build (${resp.run_id})`);
       onDispatched(resp.run_id);
     } catch (e) {
       message.error(`启动失败: ${(e as Error).message}`);
@@ -776,26 +783,17 @@ const PluginBuildModal: React.FC<{
         ) : null}
 
         <div style={{ marginTop: 16, textAlign: 'right' }}>
-          <Dropdown
-            menu={{
-              items: [
-                {
-                  key: 'claude',
-                  label: '用 Claude 发起',
-                  onClick: () => dispatchEngine('claude'),
-                },
-                {
-                  key: 'codex',
-                  label: '用 Codex 发起',
-                  onClick: () => dispatchEngine('codex'),
-                },
-              ],
-            }}
-          >
-            <Button type="primary" icon={<RocketOutlined />}>
-              发起 agent <DownOutlined />
+          <Space>
+            <AgentEngineSelect
+              value={agentEngine}
+              onChange={setAgentEngine}
+              options={agentOptions}
+              width={150}
+            />
+            <Button type="primary" icon={<RocketOutlined />} onClick={dispatchEngine}>
+              发起 agent
             </Button>
-          </Dropdown>
+          </Space>
         </div>
       </Form>
     </Modal>

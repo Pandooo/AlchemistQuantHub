@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
   Input, Tag, Typography, Button, Drawer, Form, Select, Empty, Spin,
-  Pagination, Alert, Modal, message, Upload,
+  Pagination, Alert, Modal, message, Upload, Space,
 } from 'antd';
 import type { UploadProps } from 'antd';
 import {
@@ -10,6 +10,7 @@ import {
 } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '../../api/client';
+import AgentEngineSelect, { useAgentEngine } from './AgentEngineSelect';
 
 const { Text } = Typography;
 const { TextArea } = Input;
@@ -113,6 +114,7 @@ const ReportResearch: React.FC = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const [showFilters, setShowFilters] = useState(false);
   const [pendingUploadDocId, setPendingUploadDocId] = useState<string>('');
+  const { engine: agentEngine, setEngine: setAgentEngine, options: agentOptions } = useAgentEngine();
   const queryClient = useQueryClient();
 
   const { data: litData, isLoading } = useQuery({
@@ -143,7 +145,7 @@ const ReportResearch: React.FC = () => {
     try {
       const resp = await apiFetch<ClassifyResponse>('/literature/research-classify', {
         method: 'POST',
-        body: JSON.stringify({ doc_id: item.doc_id }),
+        body: JSON.stringify({ doc_id: item.doc_id, agent: agentEngine }),
       });
       setClassification(resp);
       setPromptContent(resp.default_prompt);
@@ -222,6 +224,7 @@ const ReportResearch: React.FC = () => {
           doc_id: selectedItem.doc_id,
           prompt: promptContent,
           slug: classification.slug,
+          agent: agentEngine,
         }),
       });
       setDrawerOpen(false);
@@ -231,9 +234,7 @@ const ReportResearch: React.FC = () => {
         content: (
           <div style={{ fontSize: 13, lineHeight: 1.7 }}>
             <p style={{ marginBottom: 12 }}>
-              Claude Code 已在独立 worktree 中开始执行, 后续在
-              <Text strong> Claude Code 桌面 app </Text>
-              里 resume 该 session 即可监控/接管.
+              Agent 已在独立 worktree 中开始执行, 后续按下方提示监控或接管.
               <br />
               <Text type="secondary" style={{ fontSize: 12 }}>
                 Web 端不再承载中间交互, 仅在子菜单收集最终产物.
@@ -464,15 +465,23 @@ const ReportResearch: React.FC = () => {
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
         extra={
-          <Button
-            type="primary"
-            icon={<SendOutlined />}
-            loading={dispatching}
-            disabled={classifyState !== 'ok' || !promptContent.trim()}
-            onClick={handleDispatch}
-          >
-            派发到 Claude Code
-          </Button>
+          <Space>
+            <AgentEngineSelect
+              value={agentEngine}
+              onChange={setAgentEngine}
+              options={agentOptions}
+              disabled={classifyState === 'loading' || dispatching}
+            />
+            <Button
+              type="primary"
+              icon={<SendOutlined />}
+              loading={dispatching}
+              disabled={classifyState !== 'ok' || !promptContent.trim()}
+              onClick={handleDispatch}
+            >
+              派发到 Agent
+            </Button>
+          </Space>
         }
         styles={{ body: { display: 'flex', flexDirection: 'column', gap: 12 } }}
       >
@@ -615,8 +624,7 @@ const ReportResearch: React.FC = () => {
               style={{ padding: '6px 10px' }}
               message={
                 <Text style={{ fontSize: 11 }}>
-                  派发后任务在独立 worktree + 新 Claude Code session 中后台执行, 在
-                  Claude Code 桌面 app 中 <Text code style={{ fontSize: 11 }}>/resume</Text> 接管.
+                  派发后任务在独立 worktree 中后台执行, 按派发成功提示接管或查看日志.
                   Web 端不参与中间交互, 仅在子菜单回收结果.
                 </Text>
               }
