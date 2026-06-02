@@ -556,7 +556,37 @@ def _priority(node: dict[str, Any]) -> tuple[int, str]:
     return (100, code)
 
 
-def run(project_root: Path, *, execute: bool, only: set[str] | None = None) -> dict[str, Any]:
+def _node_changed_since(node: dict[str, Any], since: pd.Timestamp | None) -> bool:
+    if since is None:
+        return True
+    dates: list[pd.Timestamp] = []
+    for key in ("target_watermark", "previous_watermark"):
+        value = node.get(key)
+        if value:
+            parsed = pd.Timestamp(value)
+            if not pd.isna(parsed):
+                dates.append(parsed.normalize())
+    for raw in node.get("raws") or []:
+        watermark = raw.get("watermark")
+        if watermark:
+            parsed = pd.Timestamp(watermark)
+            if not pd.isna(parsed):
+                dates.append(parsed.normalize())
+        mtime = raw.get("mtime")
+        if mtime:
+            parsed = pd.Timestamp(datetime.fromtimestamp(float(mtime), tz=UTC))
+            if not pd.isna(parsed):
+                dates.append(parsed.tz_convert(None).normalize())
+    return bool(dates and max(dates) >= since.normalize())
+
+
+def run(
+    project_root: Path,
+    *,
+    execute: bool,
+    only: set[str] | None = None,
+    since: pd.Timestamp | None = None,
+) -> dict[str, Any]:
     plan = plan_matrix_updates.build_plan(project_root, include_watermark=True)
     nodes = [
         node for node in plan["matrix_nodes"]
@@ -564,6 +594,7 @@ def run(project_root: Path, *, execute: bool, only: set[str] | None = None) -> d
     ]
     if only:
         nodes = [node for node in nodes if node["code"] in only]
+    nodes = [node for node in nodes if _node_changed_since(node, since)]
     nodes = sorted(nodes, key=_priority)
     ricequant_universe_context = (
         _prepare_ricequant_universe_context(nodes, project_root=project_root)
@@ -617,10 +648,17 @@ def main() -> int:
     parser.add_argument("--root", default=".", help="AQH project root")
     parser.add_argument("--execute", action="store_true", help="write matrix outputs")
     parser.add_argument("--matrix", action="append", default=[], help="limit to matrix name; repeatable")
+    parser.add_argument("--since", help="only execute nodes whose raw watermark or mtime is on/after YYYY-MM-DD")
     parser.add_argument("--json", action="store_true", help="emit JSON")
     args = parser.parse_args()
 
-    payload = run(Path(args.root).resolve(), execute=args.execute, only=set(args.matrix) or None)
+    since = pd.Timestamp(args.since) if args.since else None
+    payload = run(
+        Path(args.root).resolve(),
+        execute=args.execute,
+        only=set(args.matrix) or None,
+        since=since,
+    )
     if args.json:
         print(json.dumps(payload, ensure_ascii=False, indent=2, default=str))
     else:
