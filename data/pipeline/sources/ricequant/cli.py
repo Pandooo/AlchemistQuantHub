@@ -103,9 +103,13 @@ def update(dataset: str | None, replace: bool, exclude: tuple[str, ...]):
         result = pipeline.update_dataset(dataset)
         click.echo(f"增量更新完成: {result}")
     else:
-        pipeline.update_all(exclude=set(exclude))
+        result = pipeline.update_all(exclude=set(exclude))
+        skipped_msg = f" 已跳过: {', '.join(exclude)}" if exclude else ""
+        if result.get("quota_stopped"):
+            click.echo(f"全量增量更新中断: 配额耗尽.{skipped_msg}")
+            return
         if exclude:
-            click.echo(f"全量增量更新完成! 已跳过: {', '.join(exclude)}")
+            click.echo(f"全量增量更新完成!{skipped_msg}")
         else:
             click.echo("全量增量更新完成!")
 

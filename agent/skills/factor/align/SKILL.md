@@ -47,7 +47,7 @@ skip-allowed: true                          # 无原始报告时自动跳过
 
 spec-only 模式按 SPEC.1-SPEC.9 拆分多个独立 `quant-spec-auditor` subagent (A/B/C 三组) + **`dependency-report-auditor` subagent (D 组)** **并行审计** (共 4 组), 主进程持主报告 + 全部依赖报告 + SPEC + subagent 结果做综合复审. 协议详情见 [[agent/skills/factor/align/references/reinforced_audit_protocol.md|reinforced_audit_protocol.md]]. full 模式不走 subagent 并行, 沿用线性工作流.
 
-**★ D 组 (2026-05-27 新增) — dependency-report-auditor 专属职责**:
+**★ D 组 — dependency-report-auditor 专属职责**:
 - 追溯 SPEC 每个因子参数/公式/Backtest 口径的依赖报告链, 检查是否在 SPEC.1 依赖报告中有原文支撑 (页码/表格/消融实验)
 - 特别捕捉错标场景: SPEC 标 `[假设]` / `[借鉴]` / `[经验值]`, **但依赖报告实际有明确消融实验或字面声明** (历史事件: `lambda_orth=1` 错标 [假设], 实际系列91 p12 表4 有 λ=0.1/1/10/100 消融, λ=1 最优)
 - 输出 §4.6 依赖报告链审计章节 (与 §4.5 拟合行为审计并列), 含参数依赖追溯表 + 漏报清单 + 高置信度依赖发现

@@ -27,6 +27,11 @@ def test_update_all_respects_exclude(tmp_path):
     pipeline.storage = Storage()
     pipeline.update_dataset = seen.append
 
-    pipeline.update_all(exclude={"cn_indx_component", "cn_indx_weight"})
+    result = pipeline.update_all(exclude={"cn_indx_component", "cn_indx_weight"})
 
     assert seen == ["keep_a", "keep_b"]
+    assert result == {
+        "updated": ["keep_a", "keep_b"],
+        "skipped": ["cn_indx_component", "cn_indx_weight"],
+        "quota_stopped": False,
+    }
