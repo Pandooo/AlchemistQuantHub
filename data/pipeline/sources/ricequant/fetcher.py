@@ -120,9 +120,11 @@ class RqFetcher:
         batch_size = cfg.get("batch_size", 200)
         asset_type = cfg.get("asset_type", "CS")
         api_name = cfg["api"]
-        api_kwargs = dict(cfg.get("api_kwargs", {}))
+        api_kwargs = dict(cfg.get("api_kwargs") or {})
         if api_name == "get_factor" and cfg.get("fields") and "factor" not in api_kwargs:
             api_kwargs["factor"] = cfg["fields"]
+        if api_name == "consensus.get_factor" and cfg.get("fields") and "factors" not in api_kwargs:
+            api_kwargs["factors"] = cfg["fields"]
 
         if years is None:
             years = list(range(start_year, end_year + 1))
@@ -788,8 +790,10 @@ def _fetch_consensus_industry_rating(fetcher: RqFetcher, dataset, cfg, years=Non
 
     try:
         industries = rq.consensus.all_industries()
-        if not industries:
+        if industries is None or industries.empty:
             return
+        if isinstance(industries, pd.DataFrame):
+            industries = industries.index.astype(str).tolist()
     except Exception as e:
         logger.warning("%s: 无法获取行业列表: %s", dataset, e)
         return
@@ -866,6 +870,249 @@ def _fetch_factor_covariance(fetcher: RqFetcher, dataset, cfg, years=None, skip_
                     return
 
 
+def _fetch_fut_continuous(fetcher: RqFetcher, dataset, cfg, years=None, skip_check=None):
+    """期货连续合约: 按品种拉取日频连续合约映射。"""
+    rq = fetcher.quota.rq
+    start_year = cfg.get("start_year", 2000)
+    end_year = cfg.get("end_year", date.today().year)
+
+    if years is None:
+        years = list(range(start_year, end_year + 1))
+
+    try:
+        instruments = rq.all_instruments(type="Future")
+        if instruments is None or instruments.empty or "underlying_symbol" not in instruments.columns:
+            return
+        underlyings = sorted(
+            str(x) for x in instruments["underlying_symbol"].dropna().unique().tolist()
+            if str(x) and str(x).lower() != "nan"
+        )
+    except Exception as e:
+        fetcher.quota.check_network_error(e)
+        logger.warning("%s: 无法获取期货品种列表: %s", dataset, e)
+        return
+
+    for year in years:
+        if skip_check and skip_check(dataset, year):
+            continue
+        if fetcher.quota.should_stop():
+            return
+
+        sd, ed = f"{year}-01-01", _end_date_for_year(year)
+        year_parts = []
+        for underlying in underlyings:
+            if fetcher.quota.should_stop():
+                return
+            try:
+                series = rq.futures.get_continuous_contracts(underlying, start_date=sd, end_date=ed)
+                if series is None or series.empty:
+                    continue
+                df = series.rename("continuous_contract").reset_index()
+                if "date" not in df.columns:
+                    df = df.rename(columns={df.columns[0]: "date"})
+                df["underlying_symbol"] = underlying
+                year_parts.append(df)
+            except Exception as e:
+                fetcher.quota.check_network_error(e)
+                if fetcher.quota.is_quota_error(e):
+                    if not fetcher.quota.handle_api_quota_error():
+                        return
+                else:
+                    logger.warning("%s %d %s error: %s", dataset, year, underlying, e)
+
+        if year_parts:
+            combined = pd.concat(year_parts, ignore_index=True)
+            combined = fetcher.structurer.structure(combined)
+            df_bytes = combined.memory_usage(deep=True).sum()
+            fetcher.quota.record(
+                "futures.get_continuous_contracts", dataset,
+                len(underlyings), len(combined), int(df_bytes)
+            )
+            yield FetchResult(df=combined, year=year, dataset=dataset,
+                              metadata={"rows": len(combined), "date_col": "date"})
+        else:
+            yield FetchResult(df=pd.DataFrame(), year=year, dataset=dataset,
+                              metadata={"rows": 0, "empty_year": True})
+
+
+def _option_underlyings(fetcher: RqFetcher, dataset: str) -> list[str]:
+    rq = fetcher.quota.rq
+    try:
+        instruments = rq.all_instruments(type="Option")
+        if instruments is None or instruments.empty or "underlying_symbol" not in instruments.columns:
+            return []
+        return sorted(
+            str(x) for x in instruments["underlying_symbol"].dropna().unique().tolist()
+            if str(x) and str(x).lower() != "nan"
+        )
+    except Exception as e:
+        fetcher.quota.check_network_error(e)
+        logger.warning("%s: 无法获取期权标的列表: %s", dataset, e)
+        return []
+
+
+def _fetch_opt_commission(fetcher: RqFetcher, dataset, cfg, years=None, skip_check=None):
+    """期权手续费: 按 underlying_symbol 批量拉取快照。"""
+    if skip_check and skip_check(dataset, None):
+        return
+    if fetcher.quota.should_stop():
+        return
+
+    rq = fetcher.quota.rq
+    underlyings = _option_underlyings(fetcher, dataset)
+    if not underlyings:
+        return
+
+    try:
+        df = rq.options.get_commission(underlyings)
+        if df is None or df.empty:
+            yield FetchResult(df=pd.DataFrame(), year=None, dataset=dataset,
+                              metadata={"rows": 0, "empty_snapshot": True})
+            return
+        df = df.reset_index() if df.index.names != [None] else df
+        df = fetcher.structurer.structure(df)
+        df_bytes = df.memory_usage(deep=True).sum()
+        fetcher.quota.record("options.get_commission", dataset, len(underlyings), len(df), int(df_bytes))
+        yield FetchResult(df=df, year=None, dataset=dataset,
+                          metadata={"rows": len(df), "snapshot": True})
+    except Exception as e:
+        fetcher.quota.check_network_error(e)
+        if fetcher.quota.is_quota_error(e):
+            fetcher.quota.handle_api_quota_error()
+        else:
+            logger.warning("%s error: %s", dataset, e)
+
+
+def _fetch_opt_dominant_month(fetcher: RqFetcher, dataset, cfg, years=None, skip_check=None):
+    """期权主力月份: 按商品 underlying 拉取日频主力合约。"""
+    rq = fetcher.quota.rq
+    start_year = cfg.get("start_year", 2015)
+    end_year = cfg.get("end_year", date.today().year)
+
+    if years is None:
+        years = list(range(start_year, end_year + 1))
+
+    underlyings = _option_underlyings(fetcher, dataset)
+    if not underlyings:
+        return
+
+    for year in years:
+        if skip_check and skip_check(dataset, year):
+            continue
+        if fetcher.quota.should_stop():
+            return
+
+        sd, ed = f"{year}-01-01", _end_date_for_year(year)
+        year_parts = []
+        for underlying in underlyings:
+            if fetcher.quota.should_stop():
+                return
+            try:
+                series = rq.options.get_dominant_month(underlying, start_date=sd, end_date=ed)
+                if series is None or series.empty:
+                    continue
+                df = series.rename("dominant_month").reset_index()
+                if "date" not in df.columns:
+                    df = df.rename(columns={df.columns[0]: "date"})
+                df["underlying_symbol"] = underlying
+                year_parts.append(df)
+            except Exception as e:
+                fetcher.quota.check_network_error(e)
+                if fetcher.quota.is_quota_error(e):
+                    if not fetcher.quota.handle_api_quota_error():
+                        return
+                else:
+                    logger.warning("%s %d %s error: %s", dataset, year, underlying, e)
+
+        if year_parts:
+            combined = pd.concat(year_parts, ignore_index=True)
+            combined = fetcher.structurer.structure(combined)
+            df_bytes = combined.memory_usage(deep=True).sum()
+            fetcher.quota.record(
+                "options.get_dominant_month", dataset,
+                len(underlyings), len(combined), int(df_bytes)
+            )
+            yield FetchResult(df=combined, year=year, dataset=dataset,
+                              metadata={"rows": len(combined), "date_col": "date"})
+        else:
+            yield FetchResult(df=pd.DataFrame(), year=year, dataset=dataset,
+                              metadata={"rows": 0, "empty_year": True})
+
+
+def _fetch_etf_components_snapshot(fetcher: RqFetcher, dataset, cfg, years=None, skip_check=None):
+    """ETF 成分券: 拉取最近交易日快照。"""
+    if skip_check and skip_check(dataset, None):
+        return
+    if fetcher.quota.should_stop():
+        return
+
+    rq = fetcher.quota.rq
+    batch_size = cfg.get("batch_size", 100)
+
+    try:
+        instruments = rq.all_instruments(type="ETF")
+        if instruments is None or instruments.empty or "order_book_id" not in instruments.columns:
+            return
+        codes = instruments["order_book_id"].dropna().astype(str).tolist()
+        dates = rq.get_trading_dates(f"{date.today().year}-01-01", _today_str(), market="cn")
+        if not dates:
+            return
+        snap_dates = [
+            d.strftime("%Y-%m-%d") if hasattr(d, "strftime") else str(d)[:10]
+            for d in dates[-20:]
+        ]
+    except Exception as e:
+        fetcher.quota.check_network_error(e)
+        logger.warning("%s: 无法准备 ETF 代码或交易日: %s", dataset, e)
+        return
+
+    parts = []
+    used_date = None
+    for snap_date in reversed(snap_dates):
+        parts = []
+        for batch in _chunk_list(codes, batch_size):
+            if fetcher.quota.should_stop():
+                return
+            try:
+                df = rq.etf.get_components(batch, date=snap_date)
+                if df is None or df.empty:
+                    continue
+                df = df.reset_index() if df.index.names != [None] else df
+                if "trading_date" in df.columns and "date" not in df.columns:
+                    df = df.rename(columns={"trading_date": "date"})
+                if "stock_code" in df.columns:
+                    from data.pipeline.sources.ricequant.structurer import normalize_code
+
+                    df = df.rename(columns={"stock_code": "component_code"})
+                    df["component_code"] = df["component_code"].apply(normalize_code)
+                df = fetcher.structurer.structure(df)
+                parts.append(df)
+            except Exception as e:
+                fetcher.quota.check_network_error(e)
+                if fetcher.quota.is_quota_error(e):
+                    if not fetcher.quota.handle_api_quota_error():
+                        return
+                else:
+                    logger.warning("%s %s batch error: %s", dataset, snap_date, e)
+        if parts:
+            used_date = snap_date
+            break
+
+    if not parts:
+        yield FetchResult(df=pd.DataFrame(), year=None, dataset=dataset,
+                          metadata={"rows": 0, "empty_snapshot": True})
+        return
+
+    combined = pd.concat(parts, ignore_index=True)
+    dedup = cfg.get("dedup_keys")
+    if dedup and all(k in combined.columns for k in dedup):
+        combined = combined.drop_duplicates(subset=dedup, keep="last")
+    df_bytes = combined.memory_usage(deep=True).sum()
+    fetcher.quota.record("etf.get_components", dataset, len(codes), len(combined), int(df_bytes))
+    yield FetchResult(df=combined, year=None, dataset=dataset,
+                      metadata={"rows": len(combined), "snapshot": True, "snapshot_date": used_date})
+
+
 def _fetch_trading_calendar(fetcher: RqFetcher, dataset, cfg, years=None, skip_check=None):
     """全市场交易日历: 按 market 循环拉取 get_trading_dates。"""
     if skip_check and skip_check(dataset, None):
@@ -932,5 +1179,9 @@ CUSTOM_HANDLERS = {
     "fetch_consensus_momentum": _fetch_consensus_momentum,
     "fetch_consensus_industry_rating": _fetch_consensus_industry_rating,
     "fetch_factor_covariance": _fetch_factor_covariance,
+    "fetch_fut_continuous": _fetch_fut_continuous,
+    "fetch_etf_components_snapshot": _fetch_etf_components_snapshot,
+    "fetch_opt_commission": _fetch_opt_commission,
+    "fetch_opt_dominant_month": _fetch_opt_dominant_month,
     "fetch_trading_calendar": _fetch_trading_calendar,
 }

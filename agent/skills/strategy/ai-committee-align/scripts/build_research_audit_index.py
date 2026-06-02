@@ -32,7 +32,9 @@ def _file_record(path: Path) -> dict[str, Any]:
 
 def _latest_ledger_for_date(ledger_dir: Path, rebalance_date: str) -> Path | None:
     matches = sorted(ledger_dir.glob(f"{rebalance_date}__*.json"))
-    return matches[-1] if matches else None
+    if not matches:
+        return None
+    return max(matches, key=lambda path: (path.stat().st_mtime_ns, path.name))
 
 
 def _row(round_dir: Path, rebalance_date: str) -> dict[str, Any]:
@@ -118,6 +120,7 @@ def main() -> int:
         path.stem
         for folder in ("feature_packs", "resource_manifests", "committee_reports", "decision_process")
         for path in (round_dir / folder).glob("*.json")
+        if not path.name.endswith(".raw.json")
     }
     dates.update(path.name for path in (round_dir / "prompts").glob("*") if path.is_dir())
     rows = [_row(round_dir, date) for date in sorted(dates)]

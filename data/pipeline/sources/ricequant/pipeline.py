@@ -243,9 +243,13 @@ class RqPipeline:
         return self.run_dataset(name, years=years_to_fetch, force=True,
                                 incremental_start=incremental_start)
 
-    def update_all(self) -> None:
+    def update_all(self, exclude: set[str] | None = None) -> None:
         """全量增量更新。"""
+        excluded = set(exclude or ())
         for ds_name in self.cfg.get("datasets", {}):
+            if ds_name in excluded:
+                logger.info("跳过增量更新: %s (excluded)", ds_name)
+                continue
             if self.quota.should_stop():
                 break
             cached = self.storage.get_cached_years(ds_name)

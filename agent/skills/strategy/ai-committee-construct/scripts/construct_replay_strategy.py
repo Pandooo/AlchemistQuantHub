@@ -49,10 +49,14 @@ class Strategy(StrategyBase):
             self._decisions_by_date = {{}}
             return
         decisions = {{}}
+        decision_paths = {{}}
         for path in sorted(ledger_dir.glob("*.json")):
             record = json.loads(path.read_text(encoding="utf-8"))
             dt = pd.Timestamp(record["rebalance_date"]).normalize()
-            decisions[dt] = record
+            previous = decision_paths.get(dt)
+            if previous is None or (path.stat().st_mtime_ns, path.name) >= (previous.stat().st_mtime_ns, previous.name):
+                decisions[dt] = record
+                decision_paths[dt] = path
         self._decisions_by_date = decisions
 
     def init(self, context):

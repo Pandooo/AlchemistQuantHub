@@ -1027,13 +1027,13 @@ datasets:
     api_kwargs:
       # factors 作为第二个位置参数传入，需在 fetcher 中特殊处理
     fields:
-      - con_eps
-      - con_np
-      - con_or
-      - con_roe
-      - con_pe
-      - con_pb
-      - con_peg
+      - EPS_T1
+      - PROFIT_T1
+      - OP_REVEN_T1
+      - ROE_T1
+      - PE_T
+      - PB_T
+      - PEG_1Y
   cn_cs_consensus_momentum:
     mode: custom
     custom_handler: fetch_consensus_momentum
@@ -1048,7 +1048,7 @@ datasets:
     mode: A
     api: consensus.get_expect_prob
     start_year: 2010
-    api_kwargs: {expect_prob: "beat"}
+    api_kwargs: {expect_prob: "exceed"}
   cn_cs_consensus_industry_rating:
     mode: custom
     custom_handler: fetch_consensus_industry_rating
@@ -1153,11 +1153,12 @@ datasets:
     dedup_keys: [secu_code, date]
     date_col: date
   cn_etf_components:
-    mode: D
-    api: fund.get_etf_components
+    mode: custom
+    custom_handler: fetch_etf_components_snapshot
+    api: etf.get_components
     asset_type: ETF
     batch_size: 100
-    dedup_keys: [secu_code, date]
+    dedup_keys: [secu_code, date, component_code]
     date_col: date
   cn_fund_asset_allocation:
     mode: D
@@ -1359,10 +1360,9 @@ datasets:
     asset_type: Future
     batch_size: 20
   cn_fut_continuous:
-    mode: D
-    api: futures.get_continuous_contracts
-    asset_type: Future
-    batch_size: 20
+    mode: custom
+    custom_handler: fetch_fut_continuous
+    start_year: 2000
     date_col: date
   cn_fut_dividend_point:
     mode: D
@@ -1389,15 +1389,13 @@ datasets:
     needs_codes: true
     asset_type: Option
   cn_opt_dominant_month:
-    mode: D
-    api: options.get_dominant_month
-    asset_type: Option
-    batch_size: 20
+    mode: custom
+    custom_handler: fetch_opt_dominant_month
+    start_year: 2015
     date_col: date
   cn_opt_commission:
-    mode: B
-    api: options.get_commission
-    asset_type: Option
+    mode: custom
+    custom_handler: fetch_opt_commission
 
   # ─── Phase 7: 现货 ─────────────────────────────────────────
   cn_spot_quote_1d:
