@@ -5,13 +5,15 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session, joinedload
 
 from quant_core.state_index.db import ensure_db, get_session
 from quant_core.state_index.models import (
     CacheSnapshot, Entity, EntityArtifact, EntityDependency,
 )
+
+INACTIVE_LIFECYCLE_STATES = ("withdrawn", "retracted", "retired", "deleted")
 
 
 # ── public API ─────────────────────────────────────────────────────────────
@@ -23,12 +25,17 @@ def list_entities(
     category: str | None = None,
     author: str | None = None,
     lifecycle_state: str | None = None,
+    active_only: bool = False,
     incremental_ready: bool | None = None,
     with_deps: bool = False,
     with_artifacts: bool = False,
     with_cache: bool = False,
 ) -> list[dict[str, Any]]:
-    """列出实体, 支持多维度过滤."""
+    """列出实体, 支持多维度过滤.
+
+    active_only=True excludes soft-withdrawn entities while preserving their
+    audit records in StateIndex for explicit lookup/search.
+    """
     ensure_db()
     session = get_session()
     try:
@@ -42,6 +49,13 @@ def list_entities(
             q = q.filter(Entity.author == author)
         if lifecycle_state:
             q = q.filter(Entity.lifecycle_state == lifecycle_state)
+        if active_only:
+            q = q.filter(
+                or_(
+                    Entity.lifecycle_state.is_(None),
+                    ~Entity.lifecycle_state.in_(INACTIVE_LIFECYCLE_STATES),
+                )
+            )
         if incremental_ready is not None:
             q = q.filter(Entity.incremental_ready == (1 if incremental_ready else 0))
 
@@ -65,6 +79,7 @@ def get_entity(
     with_deps: bool = True,
     with_artifacts: bool = True,
     with_cache: bool = True,
+    active_only: bool = False,
 ) -> dict[str, Any] | None:
     """获取单个实体的完整信息."""
     ensure_db()
@@ -73,6 +88,13 @@ def get_entity(
         q = session.query(Entity).filter_by(
             entity_type=entity_type, entity_code=entity_code,
         )
+        if active_only:
+            q = q.filter(
+                or_(
+                    Entity.lifecycle_state.is_(None),
+                    ~Entity.lifecycle_state.in_(INACTIVE_LIFECYCLE_STATES),
+                )
+            )
         if with_deps:
             q = q.options(joinedload(Entity.dependencies))
         if with_artifacts:

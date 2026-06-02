@@ -19,7 +19,7 @@ import uuid
 from datetime import datetime, date as dt_date
 from pathlib import Path
 from threading import Lock
-from typing import Optional
+from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
@@ -40,6 +40,56 @@ CLAUDE_CLI = os.environ.get("CLAUDE_CLI", "claude")
 PLUGIN_ROOT = PROJECT_ROOT / "agent" / "plugins"
 LITERATURE_CATALOG_ROOT = PROJECT_ROOT / ".data" / "literature" / "catalog"
 LITERATURE_DOCS_ROOT = PROJECT_ROOT / ".data" / "literature" / "docs"
+
+ZX1_INDUSTRY_NAMES: dict[str, str] = {
+    "10": "石油石化",
+    "11": "煤炭",
+    "12": "有色金属",
+    "20": "电力及公用事业",
+    "21": "钢铁",
+    "22": "基础化工",
+    "23": "建筑",
+    "24": "建材",
+    "25": "轻工制造",
+    "26": "机械",
+    "27": "电力设备及新能源",
+    "28": "国防军工",
+    "30": "汽车",
+    "31": "商贸零售",
+    "32": "消费者服务",
+    "33": "家电",
+    "34": "纺织服装",
+    "35": "医药",
+    "36": "食品饮料",
+    "37": "农林牧渔",
+    "40": "银行",
+    "41": "非银行金融",
+    "42": "房地产",
+    "43": "综合金融",
+    "50": "交通运输",
+    "60": "电子",
+    "61": "通信",
+    "62": "计算机",
+    "63": "传媒",
+    "70": "综合",
+}
+
+ZX1_INDUSTRY_MATRIX = "gild_cn_eq_stock_industry_zx1_firstindustrycode"
+CSI800_BENCHMARK_WEIGHT_MATRIX = "gild_cn_eq_stock_index_weight_1d_index_000906_xshg_weight"
+
+STYLE_DIMENSION_LABELS = {
+    "large_cap": "大盘",
+    "small_cap": "小盘",
+    "growth": "成长",
+    "value": "价值",
+}
+
+STYLE_MATRIX_NAMES = {
+    "size": "mkt_cn_eq_stock_barra_cne5_1d_size",
+    "growth": "mkt_cn_eq_stock_barra_cne5_1d_growth",
+    "btop": "mkt_cn_eq_stock_barra_cne5_1d_btop",
+    "earnyild": "mkt_cn_eq_stock_barra_cne5_1d_earnyild",
+}
 
 
 def _mtime_str(p: Path) -> str:
@@ -292,6 +342,1131 @@ async def detail(strategy_name: str):
     }
 
 
+def _round_sort_key(path: Path) -> int:
+    m = re.match(r"r(\d+)$", path.name)
+    return int(m.group(1)) if m else -1
+
+
+def _iter_numeric_round_dirs(rounds_dir: Path) -> list[Path]:
+    if not rounds_dir.exists():
+        return []
+    return sorted(
+        [p for p in rounds_dir.iterdir() if p.is_dir() and re.match(r"^r\d+$", p.name)],
+        key=_round_sort_key,
+    )
+
+
+def _safe_read_json(path: Path) -> dict[str, Any]:
+    if not path.exists():
+        return {}
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _safe_rel(path: Path) -> str:
+    try:
+        return str(path.relative_to(PROJECT_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def _find_tracking_round(strategy_path: Path, requested_round: str | None = None) -> Path | None:
+    rounds_dir = strategy_path / "rounds"
+    if not rounds_dir.exists():
+        return None
+    candidates = _iter_numeric_round_dirs(rounds_dir)
+    if requested_round:
+        if requested_round == "latest":
+            latest = rounds_dir / "latest"
+            if latest.exists() or latest.is_symlink():
+                try:
+                    resolved = latest.resolve()
+                except OSError:
+                    return None
+                return resolved if resolved in candidates else None
+            return candidates[-1] if candidates else None
+        requested = rounds_dir / requested_round
+        return requested if requested in candidates else None
+
+    latest = rounds_dir / "latest"
+    if latest.exists() or latest.is_symlink():
+        try:
+            resolved = latest.resolve()
+        except OSError:
+            resolved = None
+        if resolved in candidates:
+            return resolved
+    return candidates[-1] if candidates else None
+
+
+def _round_artifact_summary(round_dir: Path) -> dict[str, Any]:
+    def count(pattern: str) -> int:
+        return len([p for p in round_dir.glob(pattern) if p.is_file() and not p.name.endswith(".raw.json")])
+
+    nav_path = _select_tracking_nav_path(round_dir)
+
+    return {
+        "round": round_dir.name,
+        "has_nav": bool(nav_path),
+        "nav_path": _safe_rel(nav_path) if nav_path else None,
+        "nav_scope": _tracking_nav_scope(nav_path) if nav_path else None,
+        "feature_pack_count": count("feature_packs/*.json"),
+        "resource_manifest_count": count("resource_manifests/*.json"),
+        "prompt_bundle_count": len([p for p in (round_dir / "prompts").iterdir() if p.is_dir()]) if (round_dir / "prompts").is_dir() else 0,
+        "committee_report_count": count("committee_reports/*.json"),
+        "decision_ledger_count": count("decision_ledger/*.json"),
+        "decision_process_count": count("decision_process/*.json"),
+        "post_selection_diagnostics_count": count("post_selection_diagnostics/*.json"),
+    }
+
+
+def _select_tracking_nav_path(round_dir: Path) -> Path | None:
+    results_dir = round_dir / "results"
+    if not results_dir.is_dir():
+        return None
+    full_path = results_dir / "nav_2024_2025.csv"
+    if full_path.exists():
+        return full_path
+    candidates = [p for p in results_dir.glob("nav*.csv") if p.is_file()]
+    if not candidates:
+        return None
+    return max(candidates, key=lambda p: (p.stat().st_mtime, p.name))
+
+
+def _tracking_nav_scope(nav_path: Path | None) -> str:
+    if nav_path is None:
+        return "none"
+    if nav_path.name == "nav_2024_2025.csv":
+        return "full"
+    if "partial" in nav_path.stem:
+        return "partial"
+    return "custom"
+
+
+def _load_tracking_nav(round_dir: Path):
+    import pandas as pd
+
+    nav_path = _select_tracking_nav_path(round_dir)
+    if nav_path is None:
+        raise HTTPException(status_code=404, detail="tracking nav csv not found")
+    nav = pd.read_csv(nav_path, parse_dates=["date"])
+    results_dir = round_dir / "results"
+    metrics_path = results_dir / nav_path.name.replace(".csv", "_metrics.json")
+    if not metrics_path.exists():
+        metrics_candidates = sorted(results_dir.glob("nav*_metrics.json"))
+        metrics_path = metrics_candidates[-1] if metrics_candidates else metrics_path
+    return nav, _safe_read_json(metrics_path), nav_path, metrics_path
+
+
+def _try_load_tracking_nav(round_dir: Path):
+    try:
+        return _load_tracking_nav(round_dir)
+    except HTTPException as exc:
+        if exc.status_code == 404:
+            return None, {}, None, None
+        raise
+
+
+def _load_tracking_ledgers(round_dir: Path) -> list[dict[str, Any]]:
+    ledger_dir = round_dir / "decision_ledger"
+    records_by_date: dict[str, dict[str, Any]] = {}
+    for path in sorted(ledger_dir.glob("*.json")):
+        record = _safe_read_json(path)
+        if not record:
+            continue
+        rebalance_date = str(record.get("rebalance_date") or "")
+        if not rebalance_date:
+            continue
+        record["_ledger_path"] = path
+        record["_ledger_mtime_ns"] = path.stat().st_mtime_ns
+        previous = records_by_date.get(rebalance_date)
+        if previous is None or (
+            int(record["_ledger_mtime_ns"]),
+            path.name,
+        ) >= (
+            int(previous.get("_ledger_mtime_ns") or 0),
+            Path(previous.get("_ledger_path", "")).name,
+        ):
+            records_by_date[rebalance_date] = record
+    return [records_by_date[key] for key in sorted(records_by_date)]
+
+
+def _latest_path(paths: list[Path]) -> Path | None:
+    if not paths:
+        return None
+    return max(paths, key=lambda path: (path.stat().st_mtime_ns, path.name))
+
+
+def _event_artifact_paths(round_dir: Path, rebalance_date: str) -> dict[str, Path]:
+    ledger_matches = sorted((round_dir / "decision_ledger").glob(f"{rebalance_date}__*.json"))
+    latest_ledger = _latest_path(ledger_matches)
+    return {
+        "committee_report": round_dir / "committee_reports" / f"{rebalance_date}.json",
+        "feature_pack": round_dir / "feature_packs" / f"{rebalance_date}.json",
+        "resource_manifest": round_dir / "resource_manifests" / f"{rebalance_date}.json",
+        "decision_process": round_dir / "decision_process" / f"{rebalance_date}.json",
+        "post_selection_diagnostics": round_dir / "post_selection_diagnostics" / f"{rebalance_date}.json",
+        "prompt_dir": round_dir / "prompts" / rebalance_date,
+        "ledger": latest_ledger if latest_ledger else round_dir / "decision_ledger" / f"{rebalance_date}.json",
+    }
+
+
+def _event_artifact_status(round_dir: Path, rebalance_date: str) -> dict[str, Any]:
+    paths = _event_artifact_paths(round_dir, rebalance_date)
+    return {
+        "feature_pack": paths["feature_pack"].exists(),
+        "resource_manifest": paths["resource_manifest"].exists(),
+        "prompt_bundle": paths["prompt_dir"].is_dir(),
+        "committee_report": paths["committee_report"].exists(),
+        "decision_ledger": paths["ledger"].exists(),
+        "decision_process": paths["decision_process"].exists(),
+        "post_selection_diagnostics": paths["post_selection_diagnostics"].exists(),
+        "paths": {key: _safe_rel(value) for key, value in paths.items() if value.exists()},
+    }
+
+
+def _load_tracking_records(round_dir: Path) -> list[dict[str, Any]]:
+    """Load the best available per-rebalance artifact.
+
+    Latest AI-committee rounds can be in progress: feature packs/prompts and
+    committee reports may exist before decision ledgers and NAV replay. The Web
+    tracking page should still follow that latest round instead of silently
+    falling back to an older NAV-ready round.
+    """
+    records_by_date: dict[str, dict[str, Any]] = {}
+    for record in _load_tracking_ledgers(round_dir):
+        rebalance_date = str(record.get("rebalance_date", ""))
+        if not rebalance_date:
+            continue
+        record["_record_kind"] = "decision_ledger"
+        records_by_date[rebalance_date] = record
+
+    report_dir = round_dir / "committee_reports"
+    if report_dir.is_dir():
+        for path in sorted(report_dir.glob("*.json")):
+            if path.name.endswith(".raw.json"):
+                continue
+            report = _safe_read_json(path)
+            rebalance_date = str(report.get("rebalance_date") or path.stem)
+            if not rebalance_date or rebalance_date in records_by_date:
+                continue
+            report["_record_kind"] = "committee_report"
+            report["_committee_report_path"] = path
+            records_by_date[rebalance_date] = report
+
+    feature_dir = round_dir / "feature_packs"
+    if feature_dir.is_dir():
+        for path in sorted(feature_dir.glob("*.json")):
+            pack = _safe_read_json(path)
+            rebalance_date = str(pack.get("rebalance_date") or path.stem)
+            if not rebalance_date or rebalance_date in records_by_date:
+                continue
+            records_by_date[rebalance_date] = {
+                "_record_kind": "feature_pack",
+                "_feature_pack_path": path,
+                "asof_date": pack.get("asof_date"),
+                "rebalance_date": rebalance_date,
+                "feature_pack_hash": pack.get("feature_pack_hash"),
+                "factor_weights": {},
+                "manager_decision": {},
+            }
+
+    return [records_by_date[key] for key in sorted(records_by_date)]
+
+
+def _period_slice(nav, start_date: str, end_date: str):
+    import pandas as pd
+
+    start = pd.Timestamp(start_date)
+    end = pd.Timestamp(end_date)
+    sliced = nav[(nav["date"] >= start) & (nav["date"] <= end)].copy()
+    if sliced.empty:
+        sliced = nav[nav["date"] == start].copy()
+    return sliced
+
+
+def _tracking_effective_end(event_dates: list[str], idx: int, nav_dates: list[str]) -> str:
+    """Inclusive NAV interval end for one rebalance event."""
+    rebalance_date = event_dates[idx]
+    if not nav_dates:
+        return event_dates[idx + 1] if idx + 1 < len(event_dates) else rebalance_date
+
+    nav_end = nav_dates[-1]
+    if rebalance_date > nav_end:
+        return rebalance_date
+
+    next_rebalance = event_dates[idx + 1] if idx + 1 < len(event_dates) else None
+    if not next_rebalance:
+        return nav_end
+
+    candidates = [date for date in nav_dates if rebalance_date <= date < next_rebalance]
+    return candidates[-1] if candidates else rebalance_date
+
+
+def _nav_stats(nav_slice, nav_col: str, return_col: str) -> dict[str, Any]:
+    import math
+
+    if nav_slice.empty or nav_col not in nav_slice:
+        return {"period_return": 0.0, "max_drawdown": 0.0, "annual_vol": 0.0, "n_days": 0}
+    vals = nav_slice[nav_col].astype(float)
+    if len(vals) <= 1 or float(vals.iloc[0]) == 0:
+        period_return = 0.0
+    else:
+        period_return = float(vals.iloc[-1] / vals.iloc[0] - 1)
+    running_max = vals.cummax()
+    dd = vals / running_max - 1
+    returns = nav_slice[return_col].astype(float) if return_col in nav_slice else vals.pct_change(fill_method=None)
+    vol = float(returns.std() * math.sqrt(252)) if len(returns.dropna()) > 1 else 0.0
+    return {
+        "period_return": period_return,
+        "max_drawdown": float(dd.min()) if len(dd) else 0.0,
+        "annual_vol": vol,
+        "n_days": int(len(nav_slice)),
+    }
+
+
+def _load_latest_series(path: str | None, asof_date: str, symbols: list[str]):
+    import pandas as pd
+
+    if not path:
+        return pd.Series(index=symbols, dtype=float)
+    p = PROJECT_ROOT / path if not Path(path).is_absolute() else Path(path)
+    if not p.exists():
+        return pd.Series(index=symbols, dtype=float)
+    df = pd.read_parquet(p)
+    if not isinstance(df.index, pd.DatetimeIndex):
+        df.index = pd.to_datetime(df.index)
+    past = df.loc[df.index <= pd.Timestamp(asof_date)].sort_index()
+    if past.empty:
+        return pd.Series(index=symbols, dtype=float)
+    return pd.to_numeric(past.iloc[-1], errors="coerce").reindex(symbols)
+
+
+def _rank_signal(values, sign: float):
+    valid = values.dropna()
+    if valid.empty:
+        return values.fillna(0.0)
+    ranked = valid.rank(pct=True, method="average") - 0.5
+    signal = (ranked * (1.0 if sign >= 0 else -1.0)).clip(lower=0.0)
+    return signal.reindex(values.index).fillna(0.0)
+
+
+def _clean_industry_code(value: Any) -> str:
+    if value is None:
+        return ""
+    try:
+        import pandas as pd
+
+        if pd.isna(value):
+            return ""
+    except Exception:  # noqa: BLE001
+        pass
+    text = str(value).strip()
+    if text.endswith(".0"):
+        text = text[:-2]
+    return text
+
+
+def _zx1_industry_label(value: Any) -> str | None:
+    code = _clean_industry_code(value)
+    if not code:
+        return None
+    return ZX1_INDUSTRY_NAMES.get(code, code)
+
+
+def _weighted_metric(weights, values) -> float:
+    import pandas as pd
+
+    aligned = pd.to_numeric(values, errors="coerce").reindex(weights.index).fillna(0.0)
+    w = pd.to_numeric(weights, errors="coerce").fillna(0.0)
+    total = float(w.sum())
+    if total <= 0:
+        return 0.0
+    return float((w / total * aligned).sum())
+
+
+def _positive_normalized(weights):
+    import pandas as pd
+
+    w = pd.to_numeric(weights, errors="coerce").fillna(0.0).clip(lower=0.0)
+    w = w[w > 1e-12]
+    total = float(w.sum())
+    return w / total if total > 0 else pd.Series(dtype=float)
+
+
+def _benchmark_weights_at(matrix_adapter, asof_date: str):
+    import pandas as pd
+
+    (PROJECT_ROOT / ".data/matrix" / f"{CSI800_BENCHMARK_WEIGHT_MATRIX}.md").read_text(encoding="utf-8")
+    try:
+        weights = matrix_adapter.state_at(CSI800_BENCHMARK_WEIGHT_MATRIX, asof_date)
+    except Exception:  # noqa: BLE001
+        return pd.Series(dtype=float)
+    weights = pd.to_numeric(weights, errors="coerce").fillna(0.0)
+    weights = weights[weights > 1e-12]
+    total = float(weights.sum())
+    if total > 1.5:
+        weights = weights / 100.0
+    return _positive_normalized(weights)
+
+
+def _zx1_industry_state(matrix_adapter, asof_date: str, symbols: list[str]):
+    import pandas as pd
+
+    (PROJECT_ROOT / ".data/matrix" / f"{ZX1_INDUSTRY_MATRIX}.md").read_text(encoding="utf-8")
+    if not symbols:
+        return pd.Series(dtype=object)
+    try:
+        return matrix_adapter.state_at(ZX1_INDUSTRY_MATRIX, asof_date, universe=symbols)
+    except Exception:  # noqa: BLE001
+        return pd.Series(index=symbols, dtype=object)
+
+
+def _industry_distribution(weights, industry) -> list[dict[str, float | str]]:
+    norm = _positive_normalized(weights)
+    if norm.empty:
+        return []
+    aligned = industry.reindex(norm.index)
+    buckets: dict[str, float] = {}
+    for symbol, weight in norm.items():
+        label = _zx1_industry_label(aligned.get(symbol)) or "未分类"
+        buckets[label] = buckets.get(label, 0.0) + float(weight)
+    return [
+        {"name": name, "weight": weight}
+        for name, weight in sorted(buckets.items(), key=lambda item: item[1], reverse=True)
+        if weight > 1e-8
+    ]
+
+
+def _average_industry_distributions(rows: list[list[dict[str, float | str]]]) -> list[dict[str, float | str]]:
+    if not rows:
+        return []
+    buckets: dict[str, float] = {}
+    for row in rows:
+        for item in row:
+            name = str(item.get("name") or "未分类")
+            buckets[name] = buckets.get(name, 0.0) + float(item.get("weight") or 0.0)
+    n = len(rows)
+    return [
+        {"name": name, "weight": weight / n}
+        for name, weight in sorted(buckets.items(), key=lambda item: item[1], reverse=True)
+        if weight / n > 1e-8
+    ]
+
+
+def _industry_profile(strategy_weights, benchmark_weights, strategy_industry, benchmark_industry) -> dict[str, Any]:
+    return {
+        "strategy": _industry_distribution(strategy_weights, strategy_industry),
+        "benchmark": _industry_distribution(benchmark_weights, benchmark_industry),
+    }
+
+
+def _load_stock_names(symbols: list[str]) -> dict[str, str]:
+    if not symbols:
+        return {}
+    md_path = PROJECT_ROOT / ".data/matrix/ricequant_cn_eq_stock_basic_static_symbol.md"
+    if not md_path.exists():
+        return {}
+    try:
+        md_path.read_text(encoding="utf-8")
+        from quant_core.data.adapter import MatrixAdapter
+
+        names = MatrixAdapter(auto_update=False).get_matrix(
+            "ricequant_cn_eq_stock_basic_static_symbol",
+            universe=symbols,
+        )
+        if names.empty:
+            return {}
+        row = names.iloc[-1]
+        out: dict[str, str] = {}
+        for symbol, value in row.items():
+            if value is None:
+                continue
+            text = str(value).strip()
+            if text and text.lower() != "nan":
+                out[str(symbol)] = text
+        return out
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _style_ratio(raw: dict[str, float]) -> dict[str, float]:
+    positive = {key: max(0.0, float(raw.get(key, 0.0))) for key in STYLE_DIMENSION_LABELS}
+    total = sum(positive.values())
+    if total <= 0:
+        absolute = {key: abs(float(raw.get(key, 0.0))) for key in STYLE_DIMENSION_LABELS}
+        total = sum(absolute.values())
+        return {key: (value / total if total > 0 else 0.0) for key, value in absolute.items()}
+    return {key: value / total for key, value in positive.items()}
+
+
+def _style_entity(raw: dict[str, float]) -> dict[str, Any]:
+    clean = {key: float(raw.get(key, 0.0)) for key in STYLE_DIMENSION_LABELS}
+    return {"raw": clean, "ratio": _style_ratio(clean)}
+
+
+def _style_raw_from_factor_values(size: float, growth: float, btop: float, earnyild: float) -> dict[str, float]:
+    value = (float(btop) + float(earnyild)) / 2.0
+    return {
+        "large_cap": float(size),
+        "small_cap": -float(size),
+        "growth": float(growth),
+        "value": value,
+    }
+
+
+def _benchmark_style_raw(feature_pack: dict[str, Any]) -> dict[str, float]:
+    style_state = feature_pack.get("style_state") or {}
+
+    def read(style_key: str) -> float:
+        value = (style_state.get(style_key) or {}).get("benchmark_weighted_mean", 0.0)
+        try:
+            return float(value)
+        except Exception:  # noqa: BLE001
+            return 0.0
+
+    return _style_raw_from_factor_values(
+        size=read("size"),
+        growth=read("growth"),
+        btop=read("value_btop"),
+        earnyild=read("earnings_yield"),
+    )
+
+
+def _strategy_style_raw(matrix_adapter, asof_date: str, weights) -> dict[str, float]:
+    import pandas as pd
+
+    symbols = list(weights.index)
+    if not symbols:
+        return {key: 0.0 for key in STYLE_DIMENSION_LABELS}
+    exposures: dict[str, float] = {}
+    for style_key, matrix_name in STYLE_MATRIX_NAMES.items():
+        md_path = PROJECT_ROOT / ".data" / "matrix" / f"{matrix_name}.md"
+        md_path.read_text(encoding="utf-8")
+        try:
+            series = matrix_adapter.state_at(matrix_name, asof_date, universe=symbols)
+        except Exception:  # noqa: BLE001
+            series = pd.Series(0.0, index=symbols)
+        exposures[style_key] = _weighted_metric(weights, series)
+    return _style_raw_from_factor_values(
+        size=exposures.get("size", 0.0),
+        growth=exposures.get("growth", 0.0),
+        btop=exposures.get("btop", 0.0),
+        earnyild=exposures.get("earnyild", 0.0),
+    )
+
+
+def _style_payload(strategy_raw: dict[str, float], benchmark_raw: dict[str, float]) -> dict[str, Any]:
+    return {
+        "strategy": _style_entity(strategy_raw),
+        "benchmark": _style_entity(benchmark_raw),
+    }
+
+
+def _average_raw_styles(rows: list[dict[str, float]]) -> dict[str, float]:
+    if not rows:
+        return {key: 0.0 for key in STYLE_DIMENSION_LABELS}
+    return {
+        key: float(sum(float(row.get(key, 0.0)) for row in rows) / len(rows))
+        for key in STYLE_DIMENSION_LABELS
+    }
+
+
+def _full_period_style_profile(records: list[dict[str, Any]], round_dir: Path, matrix_adapter) -> dict[str, Any]:
+    import pandas as pd
+
+    prepared: list[tuple[dict[str, Any], pd.Series, str]] = []
+    all_symbols: set[str] = set()
+    for record in records:
+        manager = record.get("manager_decision") or {}
+        target_weights = {str(k): float(v) for k, v in (manager.get("target_weights") or {}).items()}
+        if not target_weights:
+            continue
+        asof_date = str(record.get("asof_date") or record.get("rebalance_date"))
+        weights = pd.Series(target_weights, dtype=float)
+        prepared.append((record, weights, asof_date))
+        all_symbols.update(target_weights)
+
+    if not prepared:
+        return _style_payload(
+            _average_raw_styles([]),
+            _average_raw_styles([]),
+        )
+
+    start = min(pd.Timestamp(asof_date) for _record, _weights, asof_date in prepared).strftime("%Y-%m-%d")
+    end = max(pd.Timestamp(asof_date) for _record, _weights, asof_date in prepared).strftime("%Y-%m-%d")
+    panels: dict[str, Any] = {}
+    for style_key, matrix_name in STYLE_MATRIX_NAMES.items():
+        md_path = PROJECT_ROOT / ".data" / "matrix" / f"{matrix_name}.md"
+        md_path.read_text(encoding="utf-8")
+        try:
+            panels[style_key] = matrix_adapter.load_panel(
+                matrix_name,
+                start=start,
+                end=end,
+                universe=sorted(all_symbols),
+            ).ffill()
+        except Exception:  # noqa: BLE001
+            panels[style_key] = pd.DataFrame(index=pd.DatetimeIndex([]), columns=sorted(all_symbols))
+
+    strategy_rows: list[dict[str, float]] = []
+    benchmark_rows: list[dict[str, float]] = []
+    for record, weights, asof_date in prepared:
+        exposures: dict[str, float] = {}
+        asof_ts = pd.Timestamp(asof_date)
+        for style_key, panel in panels.items():
+            past = panel.loc[panel.index <= asof_ts]
+            if past.empty:
+                values = pd.Series(0.0, index=weights.index)
+            else:
+                values = pd.to_numeric(past.iloc[-1], errors="coerce").reindex(weights.index)
+            exposures[style_key] = _weighted_metric(weights, values)
+        strategy_rows.append(_style_raw_from_factor_values(
+            size=exposures.get("size", 0.0),
+            growth=exposures.get("growth", 0.0),
+            btop=exposures.get("btop", 0.0),
+            earnyild=exposures.get("earnyild", 0.0),
+        ))
+
+        files = _resolve_event_files(round_dir, str(record.get("rebalance_date")))
+        feature_pack = _safe_read_json(files["feature_pack"])
+        benchmark_rows.append(_benchmark_style_raw(feature_pack))
+
+    return _style_payload(
+        _average_raw_styles(strategy_rows),
+        _average_raw_styles(benchmark_rows),
+    )
+
+
+def _full_period_industry_profile(records: list[dict[str, Any]], matrix_adapter) -> dict[str, Any]:
+    import pandas as pd
+
+    prepared: list[tuple[pd.Series, str]] = []
+    all_symbols: set[str] = set()
+    for record in records:
+        manager = record.get("manager_decision") or {}
+        target_weights = {str(k): float(v) for k, v in (manager.get("target_weights") or {}).items()}
+        if not target_weights:
+            continue
+        weights = pd.Series(target_weights, dtype=float)
+        asof_date = str(record.get("asof_date") or record.get("rebalance_date"))
+        prepared.append((weights, asof_date))
+        all_symbols.update(target_weights)
+
+    if not prepared:
+        return {"strategy": [], "benchmark": []}
+
+    start = min(pd.Timestamp(asof_date) for _weights, asof_date in prepared).strftime("%Y-%m-%d")
+    end = max(pd.Timestamp(asof_date) for _weights, asof_date in prepared).strftime("%Y-%m-%d")
+    (PROJECT_ROOT / ".data/matrix" / f"{CSI800_BENCHMARK_WEIGHT_MATRIX}.md").read_text(encoding="utf-8")
+    try:
+        benchmark_panel = matrix_adapter.load_panel(CSI800_BENCHMARK_WEIGHT_MATRIX, start=start, end=end)
+    except Exception:  # noqa: BLE001
+        benchmark_panel = pd.DataFrame(index=pd.DatetimeIndex([]))
+    if not benchmark_panel.empty:
+        all_symbols.update(str(col) for col in benchmark_panel.columns)
+
+    (PROJECT_ROOT / ".data/matrix" / f"{ZX1_INDUSTRY_MATRIX}.md").read_text(encoding="utf-8")
+    try:
+        industry_panel = matrix_adapter.load_panel(ZX1_INDUSTRY_MATRIX, start=start, end=end, universe=sorted(all_symbols))
+    except Exception:  # noqa: BLE001
+        industry_panel = pd.DataFrame(index=pd.DatetimeIndex([]), columns=sorted(all_symbols))
+
+    strategy_rows: list[list[dict[str, float | str]]] = []
+    benchmark_rows: list[list[dict[str, float | str]]] = []
+    for strategy_weights, asof_date in prepared:
+        asof_ts = pd.Timestamp(asof_date)
+        industry_past = industry_panel.loc[industry_panel.index <= asof_ts]
+        industry_row = industry_past.iloc[-1] if not industry_past.empty else pd.Series(index=sorted(all_symbols), dtype=object)
+        strategy_rows.append(_industry_distribution(strategy_weights, industry_row.reindex(strategy_weights.index)))
+
+        benchmark_past = benchmark_panel.loc[benchmark_panel.index <= asof_ts]
+        if benchmark_past.empty:
+            continue
+        benchmark_weights = pd.to_numeric(benchmark_past.iloc[-1], errors="coerce").fillna(0.0)
+        total = float(benchmark_weights.sum())
+        if total > 1.5:
+            benchmark_weights = benchmark_weights / 100.0
+        benchmark_weights = _positive_normalized(benchmark_weights)
+        benchmark_rows.append(_industry_distribution(benchmark_weights, industry_row.reindex(benchmark_weights.index)))
+
+    return {
+        "strategy": _average_industry_distributions(strategy_rows),
+        "benchmark": _average_industry_distributions(benchmark_rows),
+    }
+
+
+def _resolve_event_files(round_dir: Path, rebalance_date: str) -> dict[str, Path]:
+    ledger_matches = sorted((round_dir / "decision_ledger").glob(f"{rebalance_date}__*.json"))
+    latest_ledger = _latest_path(ledger_matches)
+    return {
+        "committee_report": round_dir / "committee_reports" / f"{rebalance_date}.json",
+        "feature_pack": round_dir / "feature_packs" / f"{rebalance_date}.json",
+        "decision_process": round_dir / "decision_process" / f"{rebalance_date}.json",
+        "ledger": latest_ledger if latest_ledger else round_dir / "decision_ledger" / f"{rebalance_date}.json",
+    }
+
+
+def _tracking_context(strategy_name: str, requested_round: str | None = None) -> tuple[dict, Path, Path]:
+    match = _find_research_strategy(strategy_name)
+    if not match:
+        raise HTTPException(status_code=404, detail=f"research strategy not found: {strategy_name}")
+    strategy_path = PROJECT_ROOT / match["path"]
+    round_dir = _find_tracking_round(strategy_path, requested_round)
+    if not round_dir:
+        raise HTTPException(status_code=404, detail="tracking round artifacts not found")
+    return match, strategy_path, round_dir
+
+
+@router.get("/research-tracking/{strategy_name}")
+async def research_tracking(strategy_name: str, round: str | None = None):
+    """Return chart series + event summaries for a research strategy tracking page."""
+    match, _strategy_path, round_dir = _tracking_context(strategy_name, round)
+    pipeline = match.get("pipeline_method") or {}
+    method = match.get("method") or pipeline.get("method", "")
+    if method and method != "committee_factor_allocation":
+        return {
+            "available": False,
+            "reason": f"tracking adapter for method={method} is not implemented",
+            "strategy": match,
+        }
+
+    nav, metrics, nav_path, metrics_path = _try_load_tracking_nav(round_dir)
+    records = _load_tracking_records(round_dir)
+    if not records:
+        raise HTTPException(status_code=404, detail="tracking round artifacts are empty")
+
+    has_nav = nav is not None
+    dates = nav["date"].dt.strftime("%Y-%m-%d").tolist() if has_nav else []
+    event_dates = [str(r.get("rebalance_date")) for r in records]
+    completed_event_dates = [
+        str(r.get("rebalance_date"))
+        for r in records
+        if r.get("_record_kind") in {"decision_ledger", "committee_report"}
+    ]
+    events: list[dict[str, Any]] = []
+    for i, record in enumerate(records):
+        rebalance_date = str(record.get("rebalance_date"))
+        effective_end = _tracking_effective_end(event_dates, i, dates)
+        target_weights = (record.get("manager_decision") or {}).get("target_weights") or {}
+        stock_weight = float(sum(float(v) for v in target_weights.values()))
+        feature_pack = _safe_read_json(_event_artifact_paths(round_dir, rebalance_date)["feature_pack"])
+        factor_pool = feature_pack.get("factor_pool") or {}
+        events.append({
+            "rebalance_date": rebalance_date,
+            "asof_date": record.get("asof_date"),
+            "effective_start": rebalance_date,
+            "effective_end": effective_end,
+            "factor_count": len(record.get("factor_weights") or {}) or int(factor_pool.get("available_score_count") or 0),
+            "holding_count": sum(1 for v in target_weights.values() if float(v) > 1e-10),
+            "asset_allocation": {
+                "stock": stock_weight,
+                "bond": 0.0,
+                "cash": max(0.0, 1.0 - stock_weight),
+                "other": 0.0,
+            },
+            "record_kind": record.get("_record_kind", "unknown"),
+            "artifact_status": _event_artifact_status(round_dir, rebalance_date),
+            "ledger_path": _safe_rel(Path(record.get("_ledger_path", ""))) if record.get("_ledger_path") else "",
+        })
+
+    rebalance_set = set(event_dates)
+    if has_nav:
+        series = [
+            {
+                "date": d,
+                "strategy_nav": float(row.strategy_nav),
+                "benchmark_nav": float(row.benchmark_nav),
+                "excess_nav": float(row.excess_nav),
+                "is_rebalance": d in rebalance_set,
+            }
+            for d, row in zip(dates, nav.itertuples(index=False), strict=False)
+        ]
+    else:
+        series = [
+            {
+                "date": d,
+                "strategy_nav": 1.0,
+                "benchmark_nav": 1.0,
+                "excess_nav": 1.0,
+                "is_rebalance": True,
+            }
+            for d in event_dates
+        ]
+
+    return {
+        "available": True,
+        "strategy": match,
+        "round": round_dir.name,
+        "has_nav": has_nav,
+        "mode": "nav" if has_nav else "artifacts",
+        "series": series,
+        "events": events,
+        "latest_event_date": (completed_event_dates[-1] if completed_event_dates else event_dates[-1]),
+        "metrics": metrics,
+        "artifact_summary": _round_artifact_summary(round_dir),
+        "nav_path": _safe_rel(nav_path) if nav_path else "",
+        "metrics_path": _safe_rel(metrics_path) if metrics_path else "",
+        "nav_scope": _tracking_nav_scope(nav_path),
+        "nav_policy": metrics.get("nav_policy") or (
+            "close_to_close_replay__rebalance_at_close_effective_next_bar" if has_nav else "artifact_only_no_nav_replay_yet"
+        ),
+    }
+
+
+@router.get("/research-tracking/{strategy_name}/event/{rebalance_date}")
+async def research_tracking_event(
+    strategy_name: str,
+    rebalance_date: str,
+    round: str | None = None,
+    factor_code: str | None = None,
+):
+    """Return one rebalance event detail for the strategy tracking page."""
+    import pandas as pd
+    from quant_core.data.adapter import MatrixAdapter
+
+    match, _strategy_path, round_dir = _tracking_context(strategy_name, round)
+    nav, _metrics, _nav_path, _metrics_path = _try_load_tracking_nav(round_dir)
+    records = _load_tracking_records(round_dir)
+    record = next((r for r in records if str(r.get("rebalance_date")) == rebalance_date), None)
+    if not record:
+        raise HTTPException(status_code=404, detail=f"rebalance event not found: {rebalance_date}")
+
+    event_dates = [str(r.get("rebalance_date")) for r in records]
+    idx = event_dates.index(rebalance_date)
+    nav_dates = nav["date"].dt.strftime("%Y-%m-%d").tolist() if nav is not None and len(nav) else []
+    effective_end = _tracking_effective_end(event_dates, idx, nav_dates)
+    files = _resolve_event_files(round_dir, rebalance_date)
+    feature_pack = _safe_read_json(files["feature_pack"])
+    process = _safe_read_json(files["decision_process"])
+    manager = record.get("manager_decision") or {}
+    target_weights = {str(k): float(v) for k, v in (manager.get("target_weights") or {}).items()}
+    factor_weights = {str(k): float(v) for k, v in (record.get("factor_weights") or {}).items()}
+
+    if nav is not None:
+        interval = _period_slice(nav, rebalance_date, effective_end)
+        interval_stats = {
+            "strategy": _nav_stats(interval, "strategy_nav", "strategy_return"),
+            "benchmark": _nav_stats(interval, "benchmark_nav", "benchmark_return"),
+            "excess": _nav_stats(interval, "excess_nav", "excess_return"),
+            "start_date": rebalance_date,
+            "end_date": effective_end,
+        }
+        full_period_stats = {
+            "strategy": _nav_stats(nav, "strategy_nav", "strategy_return"),
+            "benchmark": _nav_stats(nav, "benchmark_nav", "benchmark_return"),
+            "excess": _nav_stats(nav, "excess_nav", "excess_return"),
+            "start_date": nav["date"].dt.strftime("%Y-%m-%d").iloc[0] if len(nav) else "",
+            "end_date": nav["date"].dt.strftime("%Y-%m-%d").iloc[-1] if len(nav) else "",
+        }
+    else:
+        empty_stats = {"period_return": 0.0, "max_drawdown": 0.0, "annual_vol": 0.0, "n_days": 0}
+        interval_stats = {
+            "strategy": dict(empty_stats),
+            "benchmark": dict(empty_stats),
+            "excess": dict(empty_stats),
+            "start_date": rebalance_date,
+            "end_date": effective_end,
+        }
+        full_period_stats = {
+            "strategy": dict(empty_stats),
+            "benchmark": dict(empty_stats),
+            "excess": dict(empty_stats),
+            "start_date": event_dates[0] if event_dates else "",
+            "end_date": event_dates[-1] if event_dates else "",
+        }
+
+    summaries = feature_pack.get("factor_summaries") or {}
+    strategy_return = float(interval_stats["strategy"]["period_return"])
+    strategy_dd = float(interval_stats["strategy"]["max_drawdown"])
+
+    symbols = list(target_weights.keys())
+    matrix_adapter = MatrixAdapter(auto_update=False)
+    close = pd.DataFrame()
+    if symbols:
+        (PROJECT_ROOT / ".data/matrix/ricequant_cn_eq_stock_quote_1d_close.md").read_text(encoding="utf-8")
+        close = matrix_adapter.load_panel(
+            "ricequant_cn_eq_stock_quote_1d_close",
+            start=rebalance_date,
+            end=effective_end,
+            universe=symbols,
+        )
+    if close.empty:
+        symbol_return = pd.Series(0.0, index=symbols)
+        symbol_dd = pd.Series(0.0, index=symbols)
+    else:
+        symbol_return = close.ffill().bfill().iloc[-1] / close.ffill().bfill().iloc[0] - 1
+        norm = close.ffill().bfill() / close.ffill().bfill().iloc[0]
+        symbol_dd = (norm / norm.cummax() - 1).min()
+
+    asof_date = record.get("asof_date") or rebalance_date
+    stock_names = _load_stock_names(symbols)
+    base_weights = pd.Series(target_weights, dtype=float).reindex(symbols).fillna(0.0)
+    total_abs_factor = sum(abs(v) for v in factor_weights.values()) or 1.0
+
+    if symbols:
+        industry = _zx1_industry_state(matrix_adapter, asof_date, symbols)
+        current_strategy_style_raw = _strategy_style_raw(matrix_adapter, asof_date, base_weights)
+        current_benchmark_style_raw = _benchmark_style_raw(feature_pack)
+        benchmark_weights = _benchmark_weights_at(matrix_adapter, asof_date)
+        benchmark_industry = _zx1_industry_state(matrix_adapter, asof_date, list(benchmark_weights.index))
+        full_period_style = _full_period_style_profile(records, round_dir, matrix_adapter)
+        full_period_industry = _full_period_industry_profile(records, matrix_adapter)
+        current_industry = _industry_profile(base_weights, benchmark_weights, industry, benchmark_industry)
+    else:
+        industry = pd.Series(dtype=object)
+        current_strategy_style_raw = {key: 0.0 for key in STYLE_DIMENSION_LABELS}
+        current_benchmark_style_raw = _benchmark_style_raw(feature_pack)
+        full_period_style = _style_payload(_average_raw_styles([]), _average_raw_styles([]))
+        full_period_industry = {"strategy": [], "benchmark": []}
+        current_industry = {"strategy": [], "benchmark": []}
+
+    style_profile = {
+        "dimensions": list(STYLE_DIMENSION_LABELS.keys()),
+        "labels": STYLE_DIMENSION_LABELS,
+        "method": "CNE5 size/growth/btop/earnings_yield weighted exposure; ratio uses positive style intensity normalization",
+        "current": _style_payload(current_strategy_style_raw, current_benchmark_style_raw),
+        "full_period": full_period_style,
+    }
+    industry_profile = {
+        "method": "CITIC 2019 ZX1 level-1 industry exposure; weights are normalized positive portfolio weights",
+        "current": current_industry,
+        "full_period": full_period_industry,
+    }
+
+    def factor_signal_for(code: str, raw_factor_weight: float):
+        latest = _load_latest_series(summaries.get(code, {}).get("score_path"), record.get("asof_date") or rebalance_date, symbols)
+        signal = _rank_signal(latest, raw_factor_weight)
+        if float(signal.sum()) <= 0:
+            signal = latest.rank(pct=True, method="average").reindex(symbols).fillna(0.0).clip(lower=0.0)
+        return signal
+
+    def factor_analysis_weights_for(code: str, raw_factor_weight: float):
+        signal = factor_signal_for(code, raw_factor_weight)
+        sleeve = (base_weights * signal).clip(lower=0.0)
+        sleeve_total = float(sleeve.sum())
+        return sleeve / sleeve_total if sleeve_total > 0 else pd.Series(0.0, index=symbols)
+
+    factors = []
+    for code, weight in sorted(factor_weights.items(), key=lambda item: item[1], reverse=True):
+        summary = summaries.get(code) or {}
+        share = abs(weight) / total_abs_factor
+        sleeve_weights = factor_analysis_weights_for(code, weight)
+        sleeve_return = _weighted_metric(sleeve_weights, symbol_return)
+        sleeve_dd = _weighted_metric(sleeve_weights, symbol_dd)
+        factors.append({
+            "code": code,
+            "name": summary.get("display_name") or code,
+            "category": summary.get("category"),
+            "weight": weight,
+            "absolute_return_contribution": sleeve_return * share * (1.0 if weight >= 0 else -1.0),
+            "drawdown_contribution": sleeve_dd * share,
+            "period_return": sleeve_return,
+            "max_drawdown": sleeve_dd,
+            "latest_ic": ((summary.get("analysis") or {}).get("ic_series") or {}).get("latest"),
+            "source_path": summary.get("source_path"),
+        })
+
+    factor_signal = pd.Series(1.0, index=symbols)
+    selected_factor = factor_code or None
+    if selected_factor and selected_factor in summaries:
+        raw_factor_weight = factor_weights.get(selected_factor, 1.0)
+        factor_signal = factor_signal_for(selected_factor, raw_factor_weight)
+    if selected_factor:
+        penetration = (base_weights * factor_signal).clip(lower=0.0)
+        penetration_total = float(penetration.sum())
+        analysis_weights = penetration / penetration_total if penetration_total > 0 else penetration
+    else:
+        analysis_weights = base_weights
+    analysis_period_return = _weighted_metric(analysis_weights, symbol_return)
+    analysis_drawdown = _weighted_metric(analysis_weights, symbol_dd)
+
+    assets = []
+    for symbol in symbols:
+        weight = float(base_weights.get(symbol, 0.0))
+        analysis_weight = float(analysis_weights.get(symbol, 0.0))
+        if selected_factor and analysis_weight <= 1e-10:
+            continue
+        if not selected_factor and weight <= 1e-10:
+            continue
+        assets.append({
+            "symbol": symbol,
+            "name": stock_names.get(symbol) or symbol,
+            "industry": _zx1_industry_label(industry.get(symbol)),
+            "target_weight": weight,
+            "analysis_weight": analysis_weight,
+            "period_return": float(symbol_return.get(symbol, 0.0)) if not pd.isna(symbol_return.get(symbol, 0.0)) else 0.0,
+            "absolute_return_contribution": analysis_weight * (float(symbol_return.get(symbol, 0.0)) if not pd.isna(symbol_return.get(symbol, 0.0)) else 0.0),
+            "drawdown_contribution": analysis_weight * (float(symbol_dd.get(symbol, 0.0)) if not pd.isna(symbol_dd.get(symbol, 0.0)) else 0.0),
+            "factor_signal": float(factor_signal.get(symbol, 0.0)) if not pd.isna(factor_signal.get(symbol, 0.0)) else None,
+        })
+    assets.sort(key=lambda x: abs(float(x["analysis_weight"])), reverse=True)
+
+    asset_totals = {
+        "symbol": "整体",
+        "name": "整体策略",
+        "industry": "",
+        "target_weight": float(base_weights.sum()),
+        "analysis_weight": float(analysis_weights.sum()),
+        "period_return": analysis_period_return,
+        "absolute_return_contribution": float(sum(a["absolute_return_contribution"] for a in assets)),
+        "drawdown_contribution": analysis_drawdown,
+    }
+
+    model_chat = _build_model_chat(process)
+    stock_weight = float(base_weights.sum())
+    return {
+        "strategy": match,
+        "round": round_dir.name,
+        "has_nav": nav is not None,
+        "record_kind": record.get("_record_kind", "unknown"),
+        "rebalance_date": rebalance_date,
+        "asof_date": record.get("asof_date"),
+        "effective_start": rebalance_date,
+        "effective_end": effective_end,
+        "asset_allocation": {"stock": stock_weight, "bond": 0.0, "cash": max(0.0, 1.0 - stock_weight), "other": 0.0},
+        "factor_filter": selected_factor,
+        "factor_config": factors,
+        "factor_totals": {
+            "weight": sum(factor_weights.values()),
+            "absolute_return_contribution": strategy_return,
+            "drawdown_contribution": strategy_dd,
+        },
+        "asset_config": assets,
+        "asset_totals": asset_totals,
+        "interval_stats": interval_stats,
+        "full_period_stats": full_period_stats,
+        "style_tilts": manager.get("style_tilts") or {},
+        "style_profile": style_profile,
+        "industry_profile": industry_profile,
+        "portfolio_build": manager.get("portfolio_build") or {},
+        "manager_summary": {
+            "confidence": manager.get("confidence"),
+            "rationale": manager.get("rationale"),
+            "selected_factors": manager.get("selected_factors") or [],
+            "rejected_factors": manager.get("rejected_factors") or [],
+        },
+        "model_chat": model_chat,
+        "paths": {
+            "committee_report": _safe_rel(files["committee_report"]),
+            "feature_pack": _safe_rel(files["feature_pack"]),
+            "decision_process": _safe_rel(files["decision_process"]),
+            "ledger": _safe_rel(files["ledger"]),
+        },
+        "artifact_status": _event_artifact_status(round_dir, rebalance_date),
+    }
+
+
+def _build_model_chat(process: dict[str, Any]) -> list[dict[str, Any]]:
+    prompts = process.get("prompts") or []
+    by_stage: dict[str, list[dict[str, Any]]] = {}
+    for item in prompts:
+        stage = item.get("stage")
+        round_no = item.get("round")
+        role = item.get("role")
+        if stage == "unknown" and role == "98_manager_after_diagnostics":
+            stage = "manager_after_diagnostics"
+            item = {**item, "stage": stage, "role": "manager"}
+        if stage == "initial_opinion":
+            key = "initial"
+        elif stage == "manager_checkpoint":
+            key = "manager_initial" if round_no == 0 else f"manager_round_{round_no}"
+        elif stage == "manager_after_diagnostics":
+            key = "manager_diagnostics"
+        elif stage == "manager_final":
+            key = "manager"
+        elif round_no:
+            key = f"round_{round_no}"
+        else:
+            key = str(stage or "unknown")
+        by_stage.setdefault(key, []).append(item)
+
+    def stage_label(key: str) -> str:
+        if key == "initial":
+            return "研究分析"
+        if key == "manager_initial":
+            return "基金经理决策(初始后)"
+        if key.startswith("manager_round_"):
+            return f"基金经理决策(第{key.split('_')[-1]}轮后)"
+        if key == "manager_diagnostics":
+            return "基金经理决策(诊断后)"
+        if key == "manager":
+            return "基金经理最终决策"
+        if key.startswith("round_"):
+            return f"研究讨论第{key.split('_')[-1]}轮"
+        return key
+
+    stages = []
+    def sort_key(key: str) -> int:
+        if key == "initial":
+            return 0
+        if key == "manager_initial":
+            return 1
+        if key.startswith("round_"):
+            return int(key.split("_")[-1]) * 2
+        if key.startswith("manager_round_"):
+            return int(key.split("_")[-1]) * 2 + 1
+        if key == "manager_diagnostics":
+            return 98
+        if key == "manager":
+            return 99
+        return 97
+
+    for key in sorted(by_stage, key=sort_key):
+        items = by_stage[key]
+        input_variants = []
+        for item in items:
+            prompt_rel = item.get("prompt_path")
+            prompt_path = PROJECT_ROOT / str(prompt_rel) if prompt_rel else None
+            content = prompt_path.read_text(encoding="utf-8") if prompt_path and prompt_path.exists() else ""
+            input_variants.append({
+                "agents": [item.get("role")],
+                "content": content,
+                "prompt_hash": item.get("prompt_hash"),
+                "prompt_path": item.get("prompt_path"),
+            })
+
+        merged: list[dict[str, Any]] = []
+        for variant in input_variants:
+            found = next((v for v in merged if v["content"] == variant["content"]), None)
+            if found:
+                found["agents"].extend(variant["agents"])
+            else:
+                merged.append(variant)
+
+        outputs = []
+        for item in items:
+            response_rel = item.get("response_path")
+            response_path = PROJECT_ROOT / str(response_rel) if response_rel else None
+            response = _safe_read_json(response_path) if response_path and response_path.exists() else item.get("response", {})
+            outputs.append({
+                "agent": item.get("role"),
+                "response": response,
+                "response_hash": item.get("response_hash"),
+                "response_parse_status": item.get("response_parse_status"),
+                "response_path": item.get("response_path"),
+            })
+
+        stages.append({
+            "key": key,
+            "label": stage_label(key),
+            "input_groups": [
+                {
+                    "agents": v["agents"],
+                    "content": v["content"],
+                    "prompt_hash": v["prompt_hash"],
+                    "prompt_path": v["prompt_path"],
+                    "variant_count": 1,
+                }
+                for v in merged
+            ],
+            "outputs": outputs,
+        })
+    return stages
+
+
 @router.get("/research-rounds/{strategy_name}")
 async def research_rounds(strategy_name: str):
     """List rounds for a research strategy with directory tree."""
@@ -303,14 +1478,17 @@ async def research_rounds(strategy_name: str):
     if not rounds_dir.exists():
         return {"rounds": [], "total": 0}
 
+    latest_dir = _find_tracking_round(PROJECT_ROOT / match["path"], "latest")
+    latest_round = latest_dir.name if latest_dir else ""
+
     rounds = []
-    for rd in sorted(rounds_dir.iterdir(), key=lambda p: p.name):
+    for rd in _iter_numeric_round_dirs(rounds_dir):
         if not rd.is_dir() or not rd.name.startswith("r"):
             continue
         tree = _build_dir_tree(rd, rd)
-        rounds.append({"round": rd.name, "files": tree})
+        rounds.append({"round": rd.name, "is_latest": rd.name == latest_round, "files": tree})
 
-    return {"rounds": rounds, "total": len(rounds)}
+    return {"rounds": rounds, "total": len(rounds), "latest_round": latest_round}
 
 
 @router.get("/research-file/{strategy_name}")

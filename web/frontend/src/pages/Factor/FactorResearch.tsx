@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { Typography, Tag, Empty, Spin, Input, Tabs, Tooltip } from 'antd';
+import { Typography, Tag, Empty, Spin, Input, Tabs, Tooltip, Button } from 'antd';
 import {
   SearchOutlined, FileTextOutlined, CodeOutlined,
   CheckCircleOutlined, ExperimentOutlined, AimOutlined,
-  AppstoreAddOutlined,
+  AppstoreAddOutlined, MenuFoldOutlined, MenuUnfoldOutlined,
+  OrderedListOutlined, UpOutlined, DownOutlined,
 } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '../../api/client';
@@ -107,6 +108,8 @@ const FactorResearch: React.FC = () => {
   const [search, setSearch] = useState('');
   const [selectedKey, setSelectedKey] = useState<string>('');
   const [detailTab, setDetailTab] = useState('spec');
+  const [listCollapsed, setListCollapsed] = useState(false);
+  const [progressCollapsed, setProgressCollapsed] = useState(false);
   const queryClient = useQueryClient();
 
   const { data, isLoading } = useQuery({
@@ -167,8 +170,14 @@ const FactorResearch: React.FC = () => {
     <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
       {/* 因子列表 */}
       <div style={{
-        width: 280, minWidth: 280, background: 'var(--bg-sidebar)',
-        borderRight: '1px solid var(--line)', display: 'flex', flexDirection: 'column',
+        width: listCollapsed ? 0 : 280,
+        minWidth: listCollapsed ? 0 : 280,
+        background: 'var(--bg-sidebar)',
+        borderRight: listCollapsed ? 0 : '1px solid var(--line)',
+        display: 'flex',
+        flexDirection: 'column',
+        overflow: 'hidden',
+        transition: 'width 160ms ease, min-width 160ms ease',
       }}>
         <div style={{ padding: '12px 12px 8px', display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
           <Input
@@ -261,20 +270,43 @@ const FactorResearch: React.FC = () => {
           <>
             {/* 标题行 */}
             <div style={{ padding: '8px 16px 4px', flexShrink: 0 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Text strong style={{ fontSize: 14 }}>{detailData.factor_name || detailData.name}</Text>
-                {detailData.style && <Tag color={STYLE_COLORS[detailData.style]}>{detailData.style}</Tag>}
-                {detailData.frequency && <Tag>{detailData.frequency}</Tag>}
-                <Tag color={PHASE_CONFIG[detailData.phase]?.color}>{PHASE_CONFIG[detailData.phase]?.label}</Tag>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                  <Tooltip title={listCollapsed ? '展开因子列表' : '收起因子列表'}>
+                    <Button
+                      size="small"
+                      type="text"
+                      icon={listCollapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+                      onClick={() => setListCollapsed((v) => !v)}
+                    />
+                  </Tooltip>
+                  <Text strong style={{ fontSize: 14 }} ellipsis>{detailData.factor_name || detailData.name}</Text>
+                  {detailData.style && <Tag color={STYLE_COLORS[detailData.style]}>{detailData.style}</Tag>}
+                  {detailData.frequency && <Tag>{detailData.frequency}</Tag>}
+                  <Tag color={PHASE_CONFIG[detailData.phase]?.color}>{PHASE_CONFIG[detailData.phase]?.label}</Tag>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                  <Tooltip title={progressCollapsed ? '展开流程进度' : '收起流程进度'}>
+                    <Button
+                      size="small"
+                      type="text"
+                      icon={progressCollapsed ? <DownOutlined /> : <UpOutlined />}
+                      onClick={() => setProgressCollapsed((v) => !v)}
+                    />
+                  </Tooltip>
+                  <OrderedListOutlined style={{ color: 'var(--muted)', fontSize: 13 }} />
+                </div>
               </div>
             </div>
 
             {/* 进度面板 (标题下方, tabs 上方) — antd Steps 替代 auto-factor-replicate:factor ASCII 表格 */}
-            <ResearchProgress
-              itemName={selectedKey}
-              apiPrefix="/factor"
-              pluginName={detailData.plugin || 'auto-factor-replicate'}
-            />
+            {!progressCollapsed && (
+              <ResearchProgress
+                itemName={selectedKey}
+                apiPrefix="/factor"
+                pluginName={detailData.plugin || 'auto-factor-replicate'}
+              />
+            )}
 
             {/* Tab 切换 */}
             <div style={{ padding: '4px 16px 0', borderBottom: '1px solid var(--line)', flexShrink: 0 }}>

@@ -62,6 +62,7 @@ from quant_core.factor.backtest import (
     run_score_backtest,
     score_backtest_outputs_require_price,
     score_backtest_standard_output_files,
+    summarize_cross_factor_pairwise_windows,
 )
 from quant_core.factor.charts import render_score_backtest_charts
 from quant_core.factor.runner import (
@@ -141,6 +142,7 @@ __all__ = [
     "coverage_series_from_scores",
     "compute_forward_returns",
     "compute_cross_factor_pairwise_correlations",
+    "summarize_cross_factor_pairwise_windows",
     "compute_single_period_return",
     "StaggeredBacktestResult",
     "build_staggered_backtest",

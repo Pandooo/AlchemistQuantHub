@@ -114,7 +114,9 @@ def audit(
     matrix_catalog = MatrixCatalog(matrix_root=matrix_root_p)
     matrix_names = matrix_catalog.list()
     report.n_matrix_files = len(matrix_names)
-    md_files = [p for p in matrix_root_p.glob("*.md") if p.stem != "CATALOG"] if matrix_root_p.exists() else []
+    md_files = [
+        p for p in matrix_root_p.glob("*.md") if p.stem.lower() not in {"catalog", "catalogue", "index"}
+    ] if matrix_root_p.exists() else []
     report.n_md_files = len(md_files)
 
     md_stems = {p.stem for p in md_files}

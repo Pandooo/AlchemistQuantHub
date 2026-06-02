@@ -1814,6 +1814,23 @@ datasets:
     - stock_code
     - con_date
     - con_year
+  gogoal_consensus_roll:
+    asset_col: stock_code
+    backend: parquet
+    cache_dir: gogoal/consensus_roll
+    date_col: con_date
+    description: 个股 TTM 滚动一致预期数据
+    exchange: SSE
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gogoal
+    table: gogoal_consensus_roll
+    tags:
+    - 一致预测
+    - 滚动一致预期
+    unique_key:
+    - stock_code
+    - con_date
   gogoal_consensus_rating:
     asset_col: stock_code
     backend: parquet
@@ -4442,7 +4459,7 @@ datasets:
     asset_col: secu_code
     backend: parquet
     cache_dir: ricequant/cn_cs_turnover_1d
-    date_col: date
+    date_col: tradedate
     description: ''
     exchange: null
     fields: null
@@ -4452,7 +4469,7 @@ datasets:
     tags: []
     unique_key:
     - secu_code
-    - date
+    - tradedate
   rq_cn_cs_vwap_1d:
     asset_col: secu_code
     backend: parquet
@@ -4749,81 +4766,6 @@ datasets:
     unique_key:
     - secu_code
     - index_id
-    - date
-  rq_cn_indx_weight_ex_000016:
-    asset_col: secu_code
-    backend: parquet
-    cache_dir: ricequant/cn_indx_weight_ex_000016
-    date_col: date
-    description: ''
-    exchange: null
-    fields: null
-    partition_pattern: '{year}.parquet'
-    source: ricequant
-    table: rq_cn_indx_weight_ex_000016
-    tags: []
-    unique_key:
-    - secu_code
-    - date
-  rq_cn_indx_weight_ex_000300:
-    asset_col: secu_code
-    backend: parquet
-    cache_dir: ricequant/cn_indx_weight_ex_000300
-    date_col: date
-    description: ''
-    exchange: null
-    fields: null
-    partition_pattern: '{year}.parquet'
-    source: ricequant
-    table: rq_cn_indx_weight_ex_000300
-    tags: []
-    unique_key:
-    - secu_code
-    - date
-  rq_cn_indx_weight_ex_000688:
-    asset_col: secu_code
-    backend: parquet
-    cache_dir: ricequant/cn_indx_weight_ex_000688
-    date_col: date
-    description: ''
-    exchange: null
-    fields: null
-    partition_pattern: '{year}.parquet'
-    source: ricequant
-    table: rq_cn_indx_weight_ex_000688
-    tags: []
-    unique_key:
-    - secu_code
-    - date
-  rq_cn_indx_weight_ex_000852:
-    asset_col: secu_code
-    backend: parquet
-    cache_dir: ricequant/cn_indx_weight_ex_000852
-    date_col: date
-    description: ''
-    exchange: null
-    fields: null
-    partition_pattern: '{year}.parquet'
-    source: ricequant
-    table: rq_cn_indx_weight_ex_000852
-    tags: []
-    unique_key:
-    - secu_code
-    - date
-  rq_cn_indx_weight_ex_000905:
-    asset_col: secu_code
-    backend: parquet
-    cache_dir: ricequant/cn_indx_weight_ex_000905
-    date_col: date
-    description: ''
-    exchange: null
-    fields: null
-    partition_pattern: '{year}.parquet'
-    source: ricequant
-    table: rq_cn_indx_weight_ex_000905
-    tags: []
-    unique_key:
-    - secu_code
     - date
   rq_cn_lof_instrument:
     asset_col: secu_code

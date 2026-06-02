@@ -1,8 +1,8 @@
-# 增强审计协议 (Reinforced Audit Protocol)
+# 标准增强审计协议 (Reinforced Audit Protocol)
 
-> **单源定义**: 本文件是 spec-only 模式增强审计的唯一权威协议。align SKILL.md 引用本文件执行增强审计，不重复定义。
+> **单源定义**: 本文件是 align §4 SPEC 审计的标准增强审计协议。`spec-only` 与 `full` 都按本协议执行, 区别只在于 `full` 额外注入 §3 失败锚点和 round 产物。
 >
-> **设计理念**: API 成本不敏感，准确性优先。信任 SPEC 结构合理，用隔离的 subagent 专注审阅每个章节的细节，最后主进程拿三份材料做完整复审。
+> **设计理念**: API 成本不敏感，准确性优先。用隔离 subagent 专注审阅 SPEC 章节细节, 最后由主进程拿 SPEC、报告、依赖报告、subagent 结果与 full 模式 round 产物做完整复审。
 
 ---
 
@@ -12,21 +12,23 @@
 
 | Section ID | Section Title | 审计焦点 | subagent 分组 |
 |------------|--------------|---------|------|
-| §0 | 来源 | 报告元数据准确性: 标题/作者/日期/地址/页码引用是否与报告原文一致 | **A** (轻量组) |
-| §1 | 经济逻辑 | 经济叙事: 核心假设、超额收益来源、失效条件是否与报告理论框架一致 | **A** |
-| §6 | 前视偏差清单 | 前视风险: 每项检查是否覆盖报告时间声明，是否有遗漏的偏差风险 | **A** |
-| §2 | 参数词汇表 | 参数对齐 (Layer 1 核心): 每个参数名/值/单位/约束/来源页是否与报告一致 | **B** (核心组) |
-| §3 | 信号定义 | 信号逻辑: 公式/伪代码/时间对齐声明是否与报告方法论一致 | **B** |
-| §4 | 回测区间与预期 | 回测基准: 起止日期/频率/预期指标是否与报告评测区间一致 | **C** (数据组) |
-| §5 | 数据合约 | 数据规格: 输入输出 schema/数据源/字段映射是否与报告数据描述一致 | **C** |
+| SPEC.1 | 来源 | 报告元数据、文献 ID、依赖报告表、页码摘录是否与报告原文一致 | **A** (轻量组) |
+| SPEC.2 | 经济逻辑 | 核心假设、超额收益来源、失效条件是否与报告理论框架一致 | **A** |
+| SPEC.9 | 前视偏差清单 | 每项检查是否覆盖报告时间声明, 是否遗漏前视风险 | **A** |
+| SPEC.3 | 参数词汇表 | 每个参数名/值/单位/约束/来源页是否与报告一致 | **B** (核心组) |
+| SPEC.4 | 因子定义 | 公式/伪代码/时间对齐声明是否与报告方法论一致 | **B** |
+| SPEC.6 | 因子集声明 | factor_code / origin / matrix_derived 角色与拓扑是否与 SPEC 和代码一致 | **B** |
+| SPEC.5 | 数据合约 | 输入输出 schema、matrix 字段映射、Mask 声明是否与报告数据描述一致 | **C** (数据组) |
+| SPEC.7 | Backtest 参数表 | score/backtest/runtime 参数是否与原文口径和产物参数一致 | **C** |
+| SPEC.8 | Backtest 预期 | 预期指标和中间锚点来源是否可追溯; full 模式重点追失败锚点 | **C** |
 | §FIT | 参数拟合行为审计 | 反过拟合: SPEC 参数出处可追溯 / 代码与 SPEC 一致 / 扫描类 API 合规 / 拟合意图话术 | **C** |
 | §DEP | **依赖报告链审计** | **追溯 SPEC 每个 [假设]/[借鉴]/[经验值] 标注, 检查是否在 SPEC §1 依赖报告链中其实有原文支撑 (页码/表格/消融实验)** | **D** (依赖组) |
 | 版本历史 | 版本记录 | — | **跳过** |
 
 > **★ subagent 分组说明 (3 → 4 组, 2026-05-27 加 D 组)**:
-> - **A 轻量组** (§0+§1+§6): 元数据 + 经济逻辑 + 前视清单, 审计量小, 合并避免 stall
-> - **B 核心组** (§2+§3): 参数 + 公式, 是 align 核心审计, 上下文强关联 (公式引用参数)
-> - **C 数据组** (§4+§5+§FIT): 回测预期 + 数据合约 + 拟合行为, 上下文强关联 (数据支撑回测)
+> - **A 轻量组** (SPEC.1/2/9): 来源 + 经济逻辑 + 前视清单, 审计量小, 合并避免 stall
+> - **B 核心组** (SPEC.3/4/6): 参数 + 公式 + 因子集, 是 align 核心审计, 上下文强关联 (公式引用参数)
+> - **C 数据组** (SPEC.5/7/8/§FIT): 数据合约 + Backtest 参数 + 预期锚点 + 拟合行为, 上下文强关联 (数据支撑回测)
 > - **D 依赖组** (§DEP): 依赖报告链追溯, 由专属 `dependency-report-auditor` subagent 处理 (非 quant-spec-auditor). 与 A/B/C 并行
 >
 > **★ D 组诞生背景 (2026-05-27)**:
@@ -178,7 +180,7 @@ Agent({
 |------|------|------|
 | `spec_full_content` | SPEC.md 全文 | 含 §0/§1 来源 + §3 参数 + §4 信号定义所有参数标注 |
 | `dep_reports_paths` | SPEC §1 依赖报告表 | 解析 doc_id → `.data/literature/docs/manual/{doc_id}.pdf` 路径列表 |
-| `main_report_path` | SPEC §0 来源 | 主报告 PDF 路径 (供对照, 非主审计对象) |
+| `main_report_path` | `SPEC.1 来源` | 主报告 PDF 路径 (供对照, 非主审计对象) |
 | `sibling_specs` | SPEC §1 transitive 引用 | 若 SPEC §3 标 `[借鉴自 [[rnn_multifreq_factor]]]`, 注入 rnn_multifreq_factor 的 SPEC.md 内容 |
 | `dep_audit_checklist` | 下方 §3 章节 §DEP 审计清单 | 固定内容 |
 
@@ -330,8 +332,8 @@ Agent({
 ### 准备阶段
 
 1. **Read SPEC.md 全文**，按 `## N.` 标题解析章节边界，提取每个章节的内容
-2. **Read 原始报告内容**: 通过 SPEC §0 的来源引用定位报告文件（PDF → Read 提取文本；或使用 SPEC 中嵌入的原文摘录）
-3. **★ 新增 (2026-05-27 D 组): 解析 SPEC §1 依赖报告链** — 提取所有 doc_id, 定位 `.data/literature/docs/manual/{doc_id}.pdf` 路径列表; 若 SPEC 标 `[借鉴自 [[other_factor]]]`, 同时收集 sibling SPEC 路径
+2. **Read 原始报告内容**: 通过 `SPEC.1 来源` 的来源引用定位报告文件（PDF → Read 提取文本；或使用 SPEC 中嵌入的原文摘录）
+3. **解析 `SPEC.1` 依赖报告链** — 提取所有 doc_id, 定位 `.data/literature/docs/manual/{doc_id}.pdf` 路径列表; 若 SPEC 标 `[借鉴自 [[other_factor]]]`, 同时收集 sibling SPEC 路径
 4. **运行预处理脚本** (辅助结构化):
    - `python skills/align/scripts/check_spec_params.py SPEC.md --json` → 参数结构化 JSON
    - `python skills/align/scripts/check_impl_details.py SPEC.md --json` → 6 维度覆盖基线
@@ -340,7 +342,7 @@ Agent({
 
 ### Phase B: 逐组 Subagent 派发 (4 组并行)
 
-1. **A/B/C 组** (quant-spec-auditor): 对注册表 §0 - §6 + §FIT 章节, 填充模板 (`section_id`, `section_title`, `section_content`, `report_content`, `audit_checklist`), 调用 Agent tool 派发 quant-spec-auditor
+1. **A/B/C 组** (quant-spec-auditor): 对注册表中 A/B/C 组 SPEC 章节 + §FIT, 填充模板 (`section_id`, `section_title`, `section_content`, `report_content`, `audit_checklist`), 调用 Agent tool 派发 quant-spec-auditor
 2. **★ D 组 (dependency-report-auditor)**: 填充 §2.2 模板 (`spec_full_content`, `dep_reports_paths`, `main_report_path`, `sibling_specs`, `dep_audit_checklist`), 调用 Agent tool 派发 **dependency-report-auditor**
 3. **并行说明**: A/B/C 组各自独立, D 组也完全独立 (输入材料不同). 在单条消息中同时发出 A+B+C+D 四个 Agent 调用以实现并行
 4. **收集结果**:
@@ -355,10 +357,10 @@ Agent({
 
 #### C.1 跨章节一致性检查
 
-- **参数一致性**: §3 信号定义中引用的每个参数，在 §2 参数词汇表中有对应定义，且值一致
-- **周期一致性**: §2 的更新频率参数、§3 的调仓逻辑、§4 的调仓频率、§5 的数据频率，四处声明必须互相兼容
-- **数据一致性**: §3 的数据输入引用 与 §5 的数据合约 schema 对应
-- **时间一致性**: §4 的回测区间 与 §0 的报告评测周期 一致
+- **参数一致性**: `SPEC.4` 因子定义中引用的每个参数, 在 `SPEC.3` 参数词汇表中有对应定义, 且值一致
+- **周期一致性**: `SPEC.3` 的更新频率参数、`SPEC.4` 的计算时序、`SPEC.7` 的调仓频率、`SPEC.5` 的数据频率必须互相兼容
+- **数据一致性**: `SPEC.4` 的数据输入引用与 `SPEC.5` 的数据合约 schema 对应
+- **时间一致性**: `SPEC.7/8` 的回测区间与 `SPEC.1` 报告评测周期一致
 
 #### C.2 Subagent 矛盾消解
 
@@ -371,7 +373,7 @@ Agent({
 - 对遗漏段落评估: 是否包含与 SPEC 相关的实质性内容
 - 如有实质性遗漏: 标注为 "覆盖空白"，建议补充到 SPEC 的哪个章节
 
-#### C.4 Layer 2 六维度综合检查
+#### C.4 数据合约与实现细节综合检查
 
 以 subagent 发现为基础，做完整的 6 维度实现细节对比（数据预处理 / 参数优化 / 标的筛选 / 调仓与执行 / 资金管理 / 评价方式）。这些维度跨越多个 SPEC 章节，只有主进程持有全文时才能完整评估。
 
@@ -385,9 +387,9 @@ dependency-report-auditor subagent 已对每个 [假设]/[借鉴]/[经验值] �
 - **修正建议优先级**: 把 D 组 §5.2 [已修正] 项按"修正后对复现忠诚度影响"排序, 高优先级在 ALIGN_REPORT 中突出
 - **跨章节交叉**: 若 D 组发现的某参数在 §FIT subagent 也命中 "[假设] 但代码硬编码", 应合并为同一条 (避免重复)
 
-复审输出写入 ALIGN_REPORT 新增章节 **§4.5 依赖报告链审计** (与 §4.4 拟合行为审计并列).
+复审输出写入 ALIGN_REPORT **§4.6 依赖报告链审计**。
 
-#### C.6 Layer 3 参数拟合行为综合复审
+#### C.6 参数拟合行为综合复审
 
 §FIT subagent 对脚本命中做了逐条判定，但**拟合是一种跨章节、跨产物的系统性偏离**，必须由主进程在持有 SPEC 全文 + 原文 + 代码树 + 版本历史的情况下再过一遍:
 
@@ -399,17 +401,17 @@ dependency-report-auditor subagent 已对每个 [假设]/[借鉴]/[经验值] �
   - subagent 标 ✅ 但主进程发现跨章节不闭环 → 降级为 ⚠️ 或 ❌
   - subagent 标 ❌ 但主进程在原文中找到明确支撑 → 升级为 ✅ 并在 "[综合复审覆盖]" 中说明
 
-复审输出写入 ALIGN_REPORT Layer 3 的四子节 (A/B/C/D)。
+复审输出写入 ALIGN_REPORT **§4.5 参数拟合行为审计**。
 
 ### Phase D: 报告生成
 
 1. 合并 subagent 逐项对比结果 + 主进程发现，生成 ALIGN_REPORT.md
-2. 使用现有模板格式 (`templates/align_report.md`)，兼容 full 模式输出
+2. 使用现有模板格式 (`templates/align_report.md`)，兼容 spec-only 与 full 模式输出
 3. 额外元数据:
-   - Header 加: `> 审计模式：增强审计（${N}个章节subagent + 综合复审，含 D 组依赖报告链审计）`
+   - Header 加: `> 审计模式：标准增强审计（A/B/C/D subagents + 主进程综合复审）`
    - 每条发现标注来源: `[§N quant-spec-auditor]` / `[§DEP dependency-report-auditor]` / `[综合复审]` / `[both]`
-4. **★ 新章节 §4.5 依赖报告链审计** (2026-05-27): 写入 D 组发现 + 主进程综合复审 C.5 结论
-5. 输出到: `research/{path}/ALIGN_REPORT.md`
+4. `§4.5 参数拟合行为审计` 写入 §FIT 发现 + 主进程综合复审 C.6 结论; `§4.6 依赖报告链审计` 写入 D 组发现 + 主进程综合复审 C.5 结论
+5. 输出到: spec-only 写 `research/{path}/ALIGN_REPORT.md`; full 写 `research/{path}/rounds/r{N}/ALIGN_REPORT.md`
 
 ---
 
@@ -426,10 +428,12 @@ dependency-report-auditor subagent 已对每个 [假设]/[借鉴]/[经验值] �
 
 ### 复审输出
 
-复审结果直接写入 ALIGN_REPORT.md 的各 Layer 章节:
+复审结果直接写入 ALIGN_REPORT.md 的对应章节:
 
-- **Layer 1** (参数对齐): 合并 §2 subagent 结果 + 主进程跨章节参数核查
-- **Layer 2** (实现细节): 基于所有 subagent 发现 + 主进程 6 维度检查
+- **§4.2 因子参数与公式对齐**: 合并 B 组结果 + 主进程跨章节参数核查
+- **§4.4 数据合约与实现细节**: 基于 A/B/C 组发现 + 主进程 6 维度检查
+- **§4.5 参数拟合行为审计**: 合并 §FIT 结果 + 主进程参数闭环复查
+- **§4.6 依赖报告链审计**: 合并 D 组结果 + 主进程依赖链复查
 - **综合结论**: 主进程独立给出，不简单聚合 subagent 小结
 
 ### 冲突处理

@@ -8,7 +8,6 @@ Oracle → parquet (zstd) → tar.gz → ≤48MB 分片 → 邮件搬运 → 本
 当前注册:
   - rsk:      MKT.T_BARRA_CNE5S_LOCALID_RSK  (Barra CNE5 风险因子, 28 列)
   - dret:     MKT.T_BARRA_CNE5_LOCALID_DRET  (Barra CNE5 因子收益, 7 列, ⚠️ 源端仅 2000~2001 已弃用)
-  - forecast: MKT.CN_EQ_STOCK_FORECAST        (朝阳永续 TTM 滚动一致预期, 15 列)
 
 依赖: pip install oracledb sqlalchemy pandas pyarrow
 
@@ -36,7 +35,7 @@ Oracle → parquet (zstd) → tar.gz → ≤48MB 分片 → 邮件搬运 → 本
 2026-04-28 修订:
 - 重命名 mkt_barra_cne5_export.py → mkt_export.py, 升级为 MKT 库通用导出入口
 - OUTPUT_DIR / STAGING_DIR 改为 mkt_packages / mkt_staging (与 gild_packages 风格一致)
-- 后续新增 MKT 表 (forecast / 其他) 在 DATASETS 注册 + 补 SQL 函数即可, 不再单建脚本
+- 后续新增 MKT 表在 DATASETS 注册 + 补 SQL 函数即可, 不再单建脚本
 """
 from __future__ import annotations
 
@@ -81,15 +80,14 @@ MAX_MB = 48  # 每个邮件分片上限 (留 headroom)
 # 导出时剔除的管理字段
 MKT_DROP_COLS = {"OBJECT_ID", "OPDATE", "OPMODE", "ENTRYTIME", "UPDATETIME"}
 
-# 日期列手动指定 (MKT 库: V_DATE VARCHAR2(10) 形如 'YYYY-MM-DD'/'YYYYMMDD'; DT VARCHAR2(8) 形如 'YYYYMMDD')
-DATE_COL_NAMES = {"V_DATE", "DT"}
+# 日期列手动指定 (MKT 库: V_DATE VARCHAR2(10) 形如 'YYYY-MM-DD'/'YYYYMMDD')
+DATE_COL_NAMES = {"V_DATE"}
 
 # SIZE_ 是 Oracle 保留字规避命名, 导出后重命名为 size
 RENAME_COLS = {
     "size_": "size",
     "v_zqdm": "trade_code",   # Barra 表主键
     "v_date": "trade_date",   # Barra 表日期
-    "dt": "trade_date",       # 朝阳永续表日期 (CN_EQ_STOCK_FORECAST.DT)
 }
 
 
@@ -159,34 +157,6 @@ WHERE SUBSTR(V_DATE, 1, 6) IN (:m1, :m2, :m3)
 ORDER BY V_DATE, V_ZQDM"""
 
 
-def _sql_forecast():
-    """朝阳永续 TTM 滚动一致预期 (MKT.CN_EQ_STOCK_FORECAST, 15 列).
-
-    主键: (TRADE_CODE, DT)  DT 为 VARCHAR2(8) 'YYYYMMDD'
-    量级: ~5000 只/日 × 250 日 → 约 125 万行/年
-    """
-    return """
-SELECT TRADE_CODE, SEC_NAME, DT,
-       CON_OR_ROLL, CON_NP_ROLL, CON_EPS_ROLL, CON_NA_ROLL,
-       CON_PB_ROLL, CON_PS_ROLL, CON_PE_ROLL, CON_PEG_ROLL,
-       CON_ROE_ROLL, CON_NPCGRATE_2Y_ROLL, CON_OR_YOY_ROLL, CON_NP_YOY_ROLL
-FROM MKT.CN_EQ_STOCK_FORECAST
-WHERE SUBSTR(DT, 1, 4) = :year
-ORDER BY DT, TRADE_CODE"""
-
-
-def _sql_forecast_quarter():
-    """朝阳永续季度粒度: WHERE SUBSTR(DT, 1, 6) IN ('YYYYMM1','YYYYMM2','YYYYMM3')."""
-    return """
-SELECT TRADE_CODE, SEC_NAME, DT,
-       CON_OR_ROLL, CON_NP_ROLL, CON_EPS_ROLL, CON_NA_ROLL,
-       CON_PB_ROLL, CON_PS_ROLL, CON_PE_ROLL, CON_PEG_ROLL,
-       CON_ROE_ROLL, CON_NPCGRATE_2Y_ROLL, CON_OR_YOY_ROLL, CON_NP_YOY_ROLL
-FROM MKT.CN_EQ_STOCK_FORECAST
-WHERE SUBSTR(DT, 1, 6) IN (:m1, :m2, :m3)
-ORDER BY DT, TRADE_CODE"""
-
-
 # =============================================================================
 # 数据集注册表
 # =============================================================================
@@ -215,20 +185,6 @@ DATASETS = {
         "params": "year_substr",
         "min_days_per_year": 200,
         "min_month_span": 10,
-    },
-    "forecast": {
-        "desc": "朝阳永续 TTM 滚动一致预期 (CN_EQ_STOCK_FORECAST, 15列)",
-        "type": "by_year",
-        "sql_fn": _sql_forecast,
-        "sql_fn_quarter": _sql_forecast_quarter,
-        "path": "cn_eq_stock_forecast/{year}",
-        "date_col": "trade_date",
-        "merge_key": ["trade_code", "trade_date"],
-        "params": "year_substr",
-        "chunksize": 200000,
-        "min_days_per_year": 200,
-        "min_month_span": 10,
-        "year_start": 2006,
     },
 }
 
@@ -590,7 +546,6 @@ def create_manifest(staging, file_results, targets, incremental=False, lookback_
         "tables": {
             "rsk": "MKT.T_BARRA_CNE5S_LOCALID_RSK",
             "dret": "MKT.T_BARRA_CNE5_LOCALID_DRET",
-            "forecast": "MKT.CN_EQ_STOCK_FORECAST",
         },
         "datasets_exported": targets,
         "datasets": {},

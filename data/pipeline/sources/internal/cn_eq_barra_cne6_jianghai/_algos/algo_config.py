@@ -124,11 +124,12 @@ STYLE_DESCRIPTORS = {
 
     # Value 一级 (二级: BTOP, Earnings Yield, Long Term reversal)
     "Book-to-Price": ["BTOP"],
-    "Earnings Yield": ["EPFWD", "CETOP", "EBITDA_EV", "ETOPF"],  # 🆕 v3 补 ETOPF (朝阳永续 con_eps_roll)
+    # ETOPF 当前无 MKT forecast 源, 替代 matrix 接入前由 preprocessing 按可用描述变量合成.
+    "Earnings Yield": ["EPFWD", "CETOP", "EBITDA_EV", "ETOPF"],
     "Long-Term Reversal": ["LTRSTR", "LTHALPHA"],
 
     # Growth 一级 (二级: Growth)
-    # 🆕 v3: EGRLF/SGRLF 改用朝阳永续 TTM 滚动 (con_np_yoy_roll / con_or_yoy_roll)
+    # MKT forecast 源退役后, EGRLF/SGRLF 在 structurer 中使用历史财务 fallback.
     "Growth": ["EGRLF", "SGRLF"],
 
     # Dividend Yield 一级 (二级: Dividend Yield)
@@ -136,7 +137,7 @@ STYLE_DESCRIPTORS = {
     "Dividend Yield": ["DTOP", "DTOPF"],
 
     # 🆕 v3: Sentiment 一级 (补齐 SPEC §B.15 原声称"数据不可得"的因子, 数据实际完全可得)
-    # 混合源: ETOPF/ETOPF_C/EPSF_C 朝阳永续, ETOPF_STD/DTOPF/RR Wind (见 structurer)
+    # ETOPF/ETOPF_C/EPSF_C 当前无 MKT forecast 源; ETOPF_STD/DTOPF/RR 仍来自 Wind.
     # 注: ETOPF 归入 Earnings Yield 二级 (按 Barra 官方), DTOPF 归入 Dividend Yield 二级
     # Analyst Sentiment 二级本身含: RR + ETOPF_C + EPSF_C (SPEC 合成方式)
     "Analyst Sentiment": ["RR", "ETOPF_C", "EPSF_C"],

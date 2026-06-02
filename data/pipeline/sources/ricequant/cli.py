@@ -89,18 +89,29 @@ def run_all(force: bool, replace: bool, cs_only: bool):
 @cli.command()
 @click.argument("dataset", required=False)
 @click.option("--replace", is_flag=True, help="schema 不一致时自动 replace 重拉")
-def update(dataset: str | None, replace: bool):
+@click.option("--exclude", multiple=True, help="全量增量更新时跳过指定数据集，可重复传入")
+def update(dataset: str | None, replace: bool, exclude: tuple[str, ...]):
     """增量更新数据集 (检测缺失年份+刷新当年)。"""
     _setup_logging()
     from data.pipeline.sources.ricequant.pipeline import RqPipeline
 
     pipeline = RqPipeline()
     if dataset:
+        if dataset in set(exclude):
+            click.echo(f"跳过增量更新: {dataset}")
+            return
         result = pipeline.update_dataset(dataset)
         click.echo(f"增量更新完成: {result}")
     else:
-        pipeline.update_all()
-        click.echo("全量增量更新完成!")
+        result = pipeline.update_all(exclude=set(exclude))
+        skipped_msg = f" 已跳过: {', '.join(exclude)}" if exclude else ""
+        if result.get("quota_stopped"):
+            click.echo(f"全量增量更新中断: 配额耗尽.{skipped_msg}")
+            return
+        if exclude:
+            click.echo(f"全量增量更新完成!{skipped_msg}")
+        else:
+            click.echo("全量增量更新完成!")
 
 
 @cli.command()

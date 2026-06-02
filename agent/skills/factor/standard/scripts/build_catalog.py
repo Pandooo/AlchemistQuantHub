@@ -28,7 +28,7 @@ def main() -> int:
     if not args.check:
         scan_factor_standard()
 
-    entities = query.list_entities("factor_standard")
+    entities = query.list_entities("factor_standard", active_only=True)
 
     if args.check:
         if entities:

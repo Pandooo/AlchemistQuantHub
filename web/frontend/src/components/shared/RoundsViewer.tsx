@@ -21,6 +21,7 @@ interface FileNode {
 
 interface RoundInfo {
   round: string;
+  is_latest?: boolean;
   files: FileNode[];
 }
 
@@ -109,7 +110,7 @@ const RoundsViewer: React.FC<RoundsViewerProps> = ({ itemName, apiPrefix }) => {
 
   const { data: roundsData, isLoading } = useQuery({
     queryKey: [`${apiPrefix}-research-rounds`, itemName],
-    queryFn: () => apiFetch<{ rounds: RoundInfo[]; total: number }>(`${apiPrefix}/research-rounds/${itemKey}`),
+    queryFn: () => apiFetch<{ rounds: RoundInfo[]; total: number; latest_round?: string }>(`${apiPrefix}/research-rounds/${itemKey}`),
     enabled: !!itemName,
   });
 
@@ -117,7 +118,7 @@ const RoundsViewer: React.FC<RoundsViewerProps> = ({ itemName, apiPrefix }) => {
 
   useEffect(() => {
     if (rounds.length > 0 && !selectedRound) {
-      setSelectedRound(rounds[rounds.length - 1].round);
+      setSelectedRound(rounds.find((r) => r.is_latest)?.round || rounds[rounds.length - 1].round);
     }
   }, [rounds, selectedRound]);
 
@@ -159,6 +160,7 @@ const RoundsViewer: React.FC<RoundsViewerProps> = ({ itemName, apiPrefix }) => {
                 label: (
                   <span>
                     {r.round}
+                    {r.is_latest ? <Tag color="blue" style={{ marginLeft: 4 }}>latest</Tag> : null}
                     <Text type="secondary" style={{ fontSize: 10, marginLeft: 4 }}>
                       ({r.files.length} items)
                     </Text>

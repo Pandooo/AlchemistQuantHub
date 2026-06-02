@@ -1,6 +1,6 @@
 from quant_core.factor import BaseFactor, Dependency
 
-MAT_C = "gild_cn_eq_stock_quote_1d_close_price"
+MAT_C = "ricequant_cn_eq_stock_quote_1d_close"
 MAT_T = "ricequant_cn_eq_stock_turnover_1d_today"
 
 

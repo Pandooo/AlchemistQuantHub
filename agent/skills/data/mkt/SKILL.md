@@ -1,6 +1,6 @@
 ---
 name: mkt
-description: 内部 MKT Oracle 库 (10.70.13.71:1521/rsdb) 数据运维工具。汇集 Barra CNE5 官方因子 + 朝阳永续 TTM 滚动一致预期等内部落地数据。授权网络人工搬运, 落地到 .data/raw/mkt/. 触发词：/auto-data:mkt
+description: 内部 MKT Oracle 库 (10.70.13.71:1521/rsdb) 数据运维工具。当前保留 Barra CNE5 官方因子等内部落地数据。授权网络人工搬运, 落地到 .data/raw/mkt/. 触发词：/auto-data:mkt
 argument-hint: [数据需求描述 / -i N 增量]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 phase: forward
@@ -16,7 +16,7 @@ produces:
 
 ## ⚠ 字段查询硬约束
 
-**通用规则见 `CLAUDE.md` "数据使用流程 → ★ raw 字段判断硬约束"**: 字段判断前必扫 `.data/raw/mkt/FIELD_INDEX.md`, 不允许只读单表 README 外推. MKT 库表少 (当前 3 个), FIELD_INDEX 直接覆盖完整列定义.
+**通用规则见 `CLAUDE.md` "数据使用流程 → ★ raw 字段判断硬约束"**: 字段判断前必扫 `.data/raw/mkt/FIELD_INDEX.md`, 不允许只读单表 README 外推. MKT 库表少, FIELD_INDEX 直接覆盖完整列定义.
 
 ## 核心理念
 
@@ -29,7 +29,6 @@ produces:
 
 | 编码 | 说明 |
 |------|------|
-| **TRADE_CODE** | 朝阳永续表主键 (如 `000001.SZ`), DT 为 VARCHAR2(8) 'YYYYMMDD' |
 | **V_ZQDM** | Barra 表主键 (与 TRADE_CODE 同形), V_DATE 为 VARCHAR2(10) 'YYYY-MM-DD' 或 'YYYYMMDD' |
 | **SIZE_** | Oracle 保留字规避命名, 导出后重命名为 `size` |
 | **ESTU** | Barra estimation universe 标志, 主键之一 |
@@ -42,7 +41,6 @@ produces:
 |--------|-----------|------|------|------|
 | **rsk** | MKT.T_BARRA_CNE5S_LOCALID_RSK | V_ZQDM + V_DATE + ESTU | ~5000 只/日 × 28 列 → 100-200 MB/年 | 按需搬运, 2000~2027 |
 | **dret** | MKT.T_BARRA_CNE5_LOCALID_DRET | V_ZQDM + V_DATE | ~5000 只/日 × 7 列 | ⚠️ 源端仅 2000~2001 已弃用 |
-| **forecast** | MKT.CN_EQ_STOCK_FORECAST | TRADE_CODE + DT | ~5000 只/日 × 15 列, 125 万行/年 | TTM 滚动一致预期 |
 
 ---
 
@@ -50,7 +48,7 @@ produces:
 
 ### Phase 1: 理解需求 + 定位表
 
-1. 提取维度: Barra 风险因子 / 因子收益 / 一致预期
+1. 提取维度: Barra 风险因子 / 因子收益 / 其他 MKT 表
 2. **查 references/**: `agent/skills/data/mkt/references/` (按需补充表字段映射)
 3. 已有 → Phase 3; 未覆盖 → Phase 2
 

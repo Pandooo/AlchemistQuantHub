@@ -1,14 +1,17 @@
-import React, { useState } from 'react';
-import { Typography, Tag, Empty, Spin, Input, Tabs, Tooltip } from 'antd';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Typography, Tag, Empty, Spin, Input, Tabs, Tooltip, Button } from 'antd';
 import {
   SearchOutlined, FileTextOutlined, CodeOutlined,
   CheckCircleOutlined, ExperimentOutlined, AimOutlined,
+  LineChartOutlined, MenuFoldOutlined, MenuUnfoldOutlined,
+  OrderedListOutlined, UpOutlined, DownOutlined,
 } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '../../api/client';
 import RoundsViewer from '../../components/shared/RoundsViewer';
 import DocPreview from '../../components/shared/DocPreview';
 import ResearchProgress from '../../components/shared/ResearchProgress';
+import StrategyTracking from './StrategyTracking';
 
 const { Text } = Typography;
 
@@ -20,6 +23,7 @@ interface ResearchStrategy {
   path: string;
   plugin: string;
   method: string;
+  pipeline_method?: { plugin?: string; method?: string; workflow_kind?: string };
   has_spec: boolean;
   has_align: boolean;
   has_code: boolean;
@@ -58,6 +62,8 @@ const StrategyResearch: React.FC = () => {
   const [search, setSearch] = useState('');
   const [selectedKey, setSelectedKey] = useState<string>('');
   const [detailTab, setDetailTab] = useState('spec');
+  const [listCollapsed, setListCollapsed] = useState(false);
+  const [progressCollapsed, setProgressCollapsed] = useState(false);
 
   const { data, isLoading } = useQuery({
     queryKey: ['strategy-research'],
@@ -71,6 +77,11 @@ const StrategyResearch: React.FC = () => {
   });
 
   const items = data?.items || [];
+  const itemKeyOf = (s: ResearchStrategy) => s.research_key || s.path || s.name;
+  const isCommitteeStrategy = (s?: ResearchStrategy | StrategyDetail | null) => (
+    s?.method === 'committee_factor_allocation'
+    || s?.pipeline_method?.method === 'committee_factor_allocation'
+  );
   const filtered = items.filter((s) => {
     if (!search) return true;
     const q = search.toLowerCase();
@@ -88,6 +99,18 @@ const StrategyResearch: React.FC = () => {
     return acc;
   }, {});
 
+  const selectedStrategy = useMemo(
+    () => items.find((s) => itemKeyOf(s) === selectedKey),
+    [items, selectedKey],
+  );
+
+  useEffect(() => {
+    if (!items.length || selectedKey) return;
+    const preferred = items.find((s) => isCommitteeStrategy(s)) || items[0];
+    setSelectedKey(itemKeyOf(preferred));
+    setDetailTab(isCommitteeStrategy(preferred) ? 'tracking' : 'spec');
+  }, [items, selectedKey]);
+
   if (isLoading) {
     return <div style={{ flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'center' }}><Spin /></div>;
   }
@@ -96,8 +119,14 @@ const StrategyResearch: React.FC = () => {
     <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
       {/* 策略列表 */}
       <div style={{
-        width: 280, minWidth: 280, background: 'var(--bg-sidebar)',
-        borderRight: '1px solid var(--line)', display: 'flex', flexDirection: 'column',
+        width: listCollapsed ? 0 : 280,
+        minWidth: listCollapsed ? 0 : 280,
+        background: 'var(--bg-sidebar)',
+        borderRight: listCollapsed ? 0 : '1px solid var(--line)',
+        display: 'flex',
+        flexDirection: 'column',
+        overflow: 'hidden',
+        transition: 'width 160ms ease, min-width 160ms ease',
       }}>
         <div style={{ padding: '12px 12px 8px', display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
           <Input
@@ -121,11 +150,11 @@ const StrategyResearch: React.FC = () => {
                 </div>
                 {strategies.map((s) => {
                   const phaseConf = PHASE_CONFIG[s.phase] || PHASE_CONFIG.spec;
-                  const itemKey = s.research_key || s.path || s.name;
+                  const itemKey = itemKeyOf(s);
                   return (
                     <div
                       key={itemKey}
-                      onClick={() => { setSelectedKey(itemKey); setDetailTab('spec'); }}
+                      onClick={() => { setSelectedKey(itemKey); setDetailTab(isCommitteeStrategy(s) ? 'tracking' : 'spec'); }}
                       style={{
                         padding: '6px 8px', borderRadius: 4, cursor: 'pointer',
                         background: selectedKey === itemKey ? 'var(--accent-soft)' : 'transparent',
@@ -171,17 +200,38 @@ const StrategyResearch: React.FC = () => {
           <>
             {/* 标题行 */}
             <div style={{ padding: '8px 16px 4px', flexShrink: 0 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Text strong style={{ fontSize: 14 }}>{detailData.strategy_name || detailData.name}</Text>
-                {detailData.category && <Tag color={CATEGORY_COLORS[detailData.category]}>{detailData.category}</Tag>}
-                {detailData.horizon && <Tag>{detailData.horizon}</Tag>}
-                {detailData.asset && <Tag>{detailData.asset}</Tag>}
-                <Tag color={PHASE_CONFIG[detailData.phase]?.color}>{PHASE_CONFIG[detailData.phase]?.label}</Tag>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                  <Tooltip title={listCollapsed ? '展开策略列表' : '收起策略列表'}>
+                    <Button
+                      size="small"
+                      type="text"
+                      icon={listCollapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+                      onClick={() => setListCollapsed((v) => !v)}
+                    />
+                  </Tooltip>
+                  <Text strong style={{ fontSize: 14 }} ellipsis>{detailData.strategy_name || detailData.name}</Text>
+                  {detailData.category && <Tag color={CATEGORY_COLORS[detailData.category]}>{detailData.category}</Tag>}
+                  {detailData.horizon && <Tag>{detailData.horizon}</Tag>}
+                  {detailData.asset && <Tag>{detailData.asset}</Tag>}
+                  <Tag color={PHASE_CONFIG[detailData.phase]?.color}>{PHASE_CONFIG[detailData.phase]?.label}</Tag>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                  <Tooltip title={progressCollapsed ? '展开流程进度' : '收起流程进度'}>
+                    <Button
+                      size="small"
+                      type="text"
+                      icon={progressCollapsed ? <DownOutlined /> : <UpOutlined />}
+                      onClick={() => setProgressCollapsed((v) => !v)}
+                    />
+                  </Tooltip>
+                  <OrderedListOutlined style={{ color: 'var(--muted)', fontSize: 13 }} />
+                </div>
               </div>
             </div>
 
             {/* 进度面板 (标题下方, tabs 上方) — antd Steps 替代 auto-strategy-replicate:strategy ASCII 表格 */}
-            <ResearchProgress itemName={selectedKey} apiPrefix="/strategy" />
+            {!progressCollapsed && <ResearchProgress itemName={selectedKey} apiPrefix="/strategy" />}
 
             {/* Tab 切换 */}
             <div style={{ padding: '4px 16px 0', borderBottom: '1px solid var(--line)', flexShrink: 0 }}>
@@ -190,6 +240,7 @@ const StrategyResearch: React.FC = () => {
                 onChange={setDetailTab}
                 size="small"
                 items={[
+                  ...(isCommitteeStrategy(detailData || selectedStrategy) ? [{ key: 'tracking', label: '跟踪', icon: <LineChartOutlined /> }] : []),
                   { key: 'spec', label: 'SPEC' },
                   { key: 'code', label: '代码' },
                   ...(detailData.align ? [{ key: 'align', label: '对齐报告' }] : []),
@@ -198,7 +249,9 @@ const StrategyResearch: React.FC = () => {
                 style={{ marginBottom: 0 }}
               />
             </div>
-            {detailTab === 'rounds' ? (
+            {detailTab === 'tracking' ? (
+              <StrategyTracking strategyKey={selectedKey} />
+            ) : detailTab === 'rounds' ? (
               <RoundsViewer itemName={selectedKey} apiPrefix="/strategy" />
             ) : (
               <div style={{ flex: 1, overflow: 'auto', padding: 16, minHeight: 0 }}>

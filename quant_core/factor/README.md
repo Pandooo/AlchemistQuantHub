@@ -237,7 +237,7 @@ RiceQuant 交易日历 matrix, 不再从依赖矩阵交集推断交易日:
 │   │   ├── score.parquet
 │   │   ├── analysis/<pool>/<raw|neutralized>/rebalance_<N>d/
 │   │   └── meta.md
-│   └── _cross_factor_correlation/      ← 全因子两两截面相关性
+│   └── factor_pairwise_correlations/   ← 全因子两两截面相关性
 └── <user>_factor_<name>/               ← research/ad-hoc legacy cache
 ```
 
@@ -295,7 +295,7 @@ FactorRunner().run(MyModelFactor, start="2020-01-01", end="2020-12-31", artifact
 - `industry_scheme`: 行业中性化体系别名, 支持 `sw` / `sws` / `申万`, `citic` / `zx` / `中信`, `csrc` / `证监会`, `gics`；`industry_field` 显式 matrix 名优先。
 - `barra_fields`: Barra/CNE5 风格暴露 matrix 名集合；提供后按 `group_top` / `top50` / `top100` 等多头成员截面计算风格相关性与多元标准化回归 beta，并汇总进 `period_labels.parquet`。
 - `output_items`: 标准回测产物选择，默认 `all` 保持旧行为；可显式传 `summary`、`barra_regression`、`style`、`diagnostics`、`charts` 等名称/别名，只计算和落盘所需产物。只选 `style` / `barra_regression` 时不加载价格、不重算 NAV/IC。
-- `close_field` / `adj_factor_field`: API 层保留米筐默认字段, 但 skill 层必须按 SPEC.7 显式声明；原文明确不复权时传 `adj_factor_field=None`, 不允许靠默认值决定收益口径。
+- `close_field` / `adj_factor_field`: score 后标准回测默认按米筐 `adj_factor` 生成后复权收益；只有原文明确要求原始收盘价时, skill 层才传 `adj_factor_field=None` 或 CLI `--disable-adj-factor`。
 - `st_field` / `suspended_field` / `listed_date_field`: ST、停牌、IPO mask 默认指向米筐 matrix；缺失 matrix 的生成必须在 factor backtest skill / data skill 层走 `auto-data:ricequant` + `matrix-build`, 不在 `quant_core` 内直接拉 raw 或写 matrix。
 
 这样做是为了避免把 score 生成频率、RankIC 抽样频率、组合调仓频率和分组数混进同一个 runner 入口, 造成研报复现口径偏差。

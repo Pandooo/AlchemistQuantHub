@@ -11,6 +11,7 @@ type DashboardParams = {
   pool: string;
   preprocessMode: string;
   rebalancePeriod: number;
+  groups: number;
   longMethod: string;
   startDate: string;
   endDate: string;
@@ -134,16 +135,18 @@ function tooltipFormatter(param: unknown): string {
 const FactorStyleTrajectoryChart: React.FC<Props> = ({ params, onOpenFactor }) => {
   const [isPlaying, setIsPlaying] = useState(false);
   const [playhead, setPlayhead] = useState<number | null>(null);
+  const [hoveredFactor, setHoveredFactor] = useState<string | null>(null);
 
   const query = useMemo(() => new URLSearchParams({
     pool: params.pool,
     preprocess_mode: params.preprocessMode,
     rebalance_period: String(params.rebalancePeriod),
+    groups: String(params.groups),
     long_method: params.longMethod,
     start: params.startDate,
     end: params.endDate,
     limit: '120',
-  }).toString(), [params.endDate, params.longMethod, params.pool, params.preprocessMode, params.rebalancePeriod, params.startDate]);
+  }).toString(), [params.endDate, params.groups, params.longMethod, params.pool, params.preprocessMode, params.rebalancePeriod, params.startDate]);
 
   const { data, isLoading, isFetching } = useQuery({
     queryKey: ['factor-style-trajectory', query],
@@ -157,6 +160,7 @@ const FactorStyleTrajectoryChart: React.FC<Props> = ({ params, onOpenFactor }) =
   useEffect(() => {
     setIsPlaying(false);
     setPlayhead(null);
+    setHoveredFactor(null);
   }, [query]);
 
   useEffect(() => {
@@ -186,6 +190,9 @@ const FactorStyleTrajectoryChart: React.FC<Props> = ({ params, onOpenFactor }) =
       const points = item.points.slice(0, limit);
       if (!points.length) return [];
       const color = styleColor(item.style);
+      const isFocused = hoveredFactor === item.factor_code;
+      const isDimmed = hoveredFactor !== null && !isFocused;
+      const pointOpacity = isDimmed ? 0.07 : isFocused ? 1 : 0.92;
       const datum = (point: TrajectoryPoint): ChartDatum => ({
         value: [point.x, point.y],
         date: point.date,
@@ -198,32 +205,26 @@ const FactorStyleTrajectoryChart: React.FC<Props> = ({ params, onOpenFactor }) =
         growth_exposure: point.growth_exposure,
         value_exposure: point.value_exposure,
       });
-      const lineData = points.map(datum);
+      const pointData = points.map(datum);
+      const latestPoint = pointData[pointData.length - 1];
       return [
         {
           name: item.factor_code,
-          type: 'line',
-          data: lineData,
-          showSymbol: false,
-          smooth: false,
-          lineStyle: { color, width: 1.5, opacity: 0.5 },
-          emphasis: { lineStyle: { width: 2.6, opacity: 0.95 } },
-          animationDuration: 900,
-          animationEasing: 'cubicOut',
-        },
-        {
-          name: item.factor_code,
           type: 'scatter',
-          data: [lineData[lineData.length - 1]],
-          symbolSize: markerSize(item.cumulative_return),
+          data: [latestPoint],
+          symbolSize: markerSize(item.cumulative_return) + (isFocused ? 8 : 0),
           itemStyle: {
             color,
             borderColor: (item.cumulative_return ?? 0) >= 0 ? '#ffffff' : '#262626',
-            borderWidth: 1.5,
-            opacity: 0.92,
+            borderWidth: isFocused ? 3 : 1.5,
+            shadowBlur: isFocused ? 16 : 0,
+            shadowColor: color,
+            opacity: pointOpacity,
           },
           emphasis: { scale: 1.35 },
-          z: 5,
+          animationDuration: 650,
+          animationEasing: 'cubicOut',
+          z: isFocused ? 24 : isDimmed ? 2 : 8,
         },
       ];
     });
@@ -231,7 +232,20 @@ const FactorStyleTrajectoryChart: React.FC<Props> = ({ params, onOpenFactor }) =
     return {
       backgroundColor: 'transparent',
       animation: true,
-      grid: { left: 54, right: 28, top: 24, bottom: 46 },
+      grid: { left: 54, right: 28, top: 28, bottom: 46 },
+      toolbox: {
+        top: 2,
+        right: 8,
+        itemSize: 14,
+        feature: {
+          dataZoom: { yAxisIndex: 'none' },
+          restore: {},
+        },
+      },
+      dataZoom: [
+        { type: 'inside', xAxisIndex: 0, filterMode: 'none', throttle: 50 },
+        { type: 'inside', yAxisIndex: 0, filterMode: 'none', throttle: 50 },
+      ],
       tooltip: {
         trigger: 'item',
         confine: true,
@@ -284,9 +298,15 @@ const FactorStyleTrajectoryChart: React.FC<Props> = ({ params, onOpenFactor }) =
         ...chartSeries,
       ],
     };
-  }, [data, maxPoints, playhead]);
+  }, [data, hoveredFactor, maxPoints, playhead]);
 
   const onChartEvents = useMemo(() => ({
+    mouseover: (event: { data?: ChartDatum }) => {
+      if (event.data?.factor_code) setHoveredFactor(event.data.factor_code);
+    },
+    globalout: () => {
+      setHoveredFactor(null);
+    },
     click: (event: { data?: ChartDatum }) => {
       if (event.data?.factor_code) onOpenFactor(event.data.factor_code, 'backtest');
     },

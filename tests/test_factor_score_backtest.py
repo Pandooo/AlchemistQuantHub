@@ -11,12 +11,15 @@ from quant_core.factor.backtest import (
     normalize_score_backtest_output_items,
     run_score_backtest,
     score_backtest_outputs_require_price,
+    summarize_cross_factor_pairwise_windows,
 )
 from quant_core.factor.charts import render_score_backtest_charts
 from quant_core.factor.runner import FactorRunner
 from data.pipeline.sources.factor_standard.pipeline import (
     FactorBacktestSpec,
+    FactorStandardPipeline,
     _DEFAULT_CLOSE_FIELD,
+    _FACTOR_PAIRWISE_CORR_DIRNAME,
     _normalized_modes,
     _normalized_periods,
     _normalized_pools,
@@ -235,6 +238,89 @@ def test_cross_factor_pairwise_correlations_have_window_stats() -> None:
     assert not stats.empty
     assert ("FA", "FB") in daily.reset_index().set_index(["factor_a", "factor_b"]).index
     assert {"corr_mean", "corr_abs_mean", "corr_last", "n_obs"}.issubset(stats.columns)
+
+
+def test_pairwise_window_summary_can_scope_incremental_dates() -> None:
+    dates = pd.bdate_range("2024-01-02", periods=6)
+    daily = pd.DataFrame(
+        {
+            "date": list(dates) * 2,
+            "factor_a": ["FA"] * 6 + ["FA"] * 6,
+            "factor_b": ["FB"] * 6 + ["FC"] * 6,
+            "corr": [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, -0.1, -0.2, -0.3, -0.4, -0.5, -0.6],
+            "n_symbols": [5] * 12,
+        }
+    ).set_index(["date", "factor_a", "factor_b"])
+
+    stats = summarize_cross_factor_pairwise_windows(
+        daily,
+        windows=("1w", "ytd"),
+        target_dates=[dates[-1]],
+        target_pairs={("FA", "FB")},
+    )
+
+    rows = stats.reset_index()
+    assert set(rows["date"]) == {dates[-1]}
+    assert set(rows["factor_b"]) == {"FB"}
+    assert set(rows["horizon"]) == {"1w", "ytd"}
+
+
+def test_factor_corr_pipeline_official_dir_and_incrementals(tmp_path: Path) -> None:
+    dates = pd.bdate_range("2024-01-02", periods=5)
+    symbols = [f"S{i:02d}" for i in range(4)]
+    base = pd.DataFrame(np.arange(20, dtype=float).reshape(5, 4), index=dates, columns=symbols)
+    cache_root = tmp_path / "factor"
+    for code, frame in {
+        "FA": base.iloc[:4],
+        "FB": base.iloc[:4] * 2.0,
+    }.items():
+        score_dir = cache_root / "quality" / code.lower()
+        score_dir.mkdir(parents=True, exist_ok=True)
+        frame.to_parquet(score_dir / "score.parquet")
+
+    pipeline = FactorStandardPipeline(cache_root=cache_root)
+    pipeline.list_factors = lambda: [
+        {"factor_code": "FA", "style": "quality"},
+        {"factor_code": "FB", "style": "quality"},
+    ]
+
+    init_result = pipeline.run_factor_corr_init(windows=("1w",), min_symbols=3, force=True)
+    assert init_result["status"] == "done"
+    out_dir = cache_root / _FACTOR_PAIRWISE_CORR_DIRNAME
+    assert out_dir.exists()
+    assert (out_dir / "pairwise_by_date.parquet").exists()
+    assert (out_dir / "pairwise_window_stats.parquet").exists()
+    assert (out_dir / "watermark.json").exists()
+    assert not (cache_root / "_cross_factor_correlation").exists()
+
+    for code, frame in {
+        "FA": base,
+        "FB": base * 2.0,
+    }.items():
+        (cache_root / "quality" / code.lower() / "score.parquet").unlink()
+        frame.to_parquet(cache_root / "quality" / code.lower() / "score.parquet")
+    time_result = pipeline.run_factor_corr_update_time(windows=("1w",), min_symbols=3)
+    assert time_result["status"] == "done"
+    daily_after_time = pd.read_parquet(out_dir / "pairwise_by_date.parquet")
+    assert len(daily_after_time) == 5
+    repeat_result = pipeline.run_factor_corr_update_time(windows=("1w",), min_symbols=3)
+    assert repeat_result["status"] == "skipped"
+    assert len(pd.read_parquet(out_dir / "pairwise_by_date.parquet")) == 5
+
+    score_dir = cache_root / "quality" / "fc"
+    score_dir.mkdir(parents=True, exist_ok=True)
+    base.iloc[:, ::-1].set_axis(symbols, axis=1).to_parquet(score_dir / "score.parquet")
+    pipeline.list_factors = lambda: [
+        {"factor_code": "FA", "style": "quality"},
+        {"factor_code": "FB", "style": "quality"},
+        {"factor_code": "FC", "style": "quality"},
+    ]
+    factor_result = pipeline.run_factor_corr_update_factor(["FC"], windows=("1w",), min_symbols=3)
+    assert factor_result["status"] == "done"
+    pairs = pd.read_parquet(out_dir / "pairwise_by_date.parquet").reset_index()
+    pair_set = set(map(tuple, pairs[["factor_a", "factor_b"]].drop_duplicates().to_numpy()))
+    assert ("FA", "FC") in pair_set
+    assert ("FB", "FC") in pair_set
 
 
 def test_factor_standard_backtest_defaults_expand_to_analysis_grid() -> None:

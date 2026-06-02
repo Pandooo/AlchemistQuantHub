@@ -3,7 +3,7 @@ import pandas as pd
 from quant_core.factor import BaseFactor, Dependency
 
 MAT = "ricequant_cn_eq_stock_profitability_1d_return_on_equity_ttm"
-CLOSE = "gild_cn_eq_stock_quote_1d_close_price"
+CLOSE = "ricequant_cn_eq_stock_quote_1d_close"
 
 
 class Factor(BaseFactor):

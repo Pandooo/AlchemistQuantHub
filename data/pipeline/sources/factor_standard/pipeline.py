@@ -27,7 +27,7 @@ import os
 import sys
 from contextlib import contextmanager
 from dataclasses import dataclass, fields, replace
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any
@@ -67,6 +67,7 @@ def _load_factor_cache_root() -> Path:
 
 
 _FACTOR_CACHE_ROOT = _load_factor_cache_root()
+_FACTOR_PAIRWISE_CORR_DIRNAME = "factor_pairwise_correlations"
 
 _DEFAULT_CLOSE_FIELD = "ricequant_cn_eq_stock_quote_1d_close"
 _DEFAULT_SIZE_FIELD = "ricequant_cn_eq_stock_valuation_1d_a_share_market_val"
@@ -86,6 +87,13 @@ _DEFAULT_ANALYSIS_PERIODS = (5, 10, 20)
 _DEFAULT_PREPROCESS_MODES = ("raw", "neutralized")
 _DEFAULT_LONG_METHODS = ("group_top", "top50", "top100")
 _DEFAULT_LABEL_WINDOWS = ("1w", "1m", "1q", "half_year", "1y", "ytd", "3y")
+_SHARED_BACKTEST_OUTPUT_ITEMS = {
+    "coverage",
+    "processed_score",
+    "barra_correlation",
+    "barra_regression",
+    "autocorrelation",
+}
 
 _POOL_BENCHMARKS = {
     "all_market": {"benchmark": "881001.WI", "benchmark_field": "wind_cn_eq_index_wanda_1d_close"},
@@ -307,9 +315,19 @@ class FactorStandardPipeline:
 
     def init_registry(self) -> dict:
         """扫描 factor/standard 并把标准因子基本信息落入 StateIndex SQLite."""
+        from sqlalchemy.exc import OperationalError
+
+        from quant_core.state_index.db import ensure_db
         from quant_core.state_index.scanner import scan_factor_standard
 
-        count = scan_factor_standard()
+        ensure_db()
+        try:
+            count = scan_factor_standard()
+        except OperationalError as exc:
+            if "no such table: entity" not in str(exc):
+                raise
+            ensure_db()
+            count = scan_factor_standard()
         _emit_progress(
             "init_factor:state_index_scanned",
             "标准因子基本信息已同步到 StateIndex",
@@ -333,7 +351,7 @@ class FactorStandardPipeline:
     def _load_registry(self) -> dict:
         """从 StateIndex 读取标准因子注册表."""
         from quant_core.state_index import query
-        entities = query.list_entities("factor_standard", with_deps=True)
+        entities = query.list_entities("factor_standard", with_deps=True, active_only=True)
         factors = []
         for e in entities:
             dependencies = e.get("dependencies", [])
@@ -350,12 +368,14 @@ class FactorStandardPipeline:
             factors.append({
                 "factor_code": e["entity_code"],
                 "name": e["entity_code"].lower(),
+                "display_name": e.get("display_name", ""),
                 "category": (e.get("category") or "").lower(),
                 "style": (e.get("category") or "").lower(),
                 "origin": e.get("origin", ""),
                 "standard_path": e.get("source_path", ""),
                 "user": e.get("author", ""),
                 "schedule": e.get("schedule", "0 21 * * *"),
+                "lifecycle_state": e.get("lifecycle_state"),
                 "incremental_ready": e.get("incremental_ready", True),
                 "indicators": e.get("indicators", ["score", "ic", "groups"]),
                 "matrix_inputs": matrix_inputs,
@@ -389,12 +409,14 @@ class FactorStandardPipeline:
         entry = {
             "factor_code": entity["entity_code"],
             "name": entity["entity_code"].lower(),
+            "display_name": entity.get("display_name", ""),
             "category": (entity.get("category") or "").lower(),
             "style": (entity.get("category") or "").lower(),
             "origin": entity.get("origin", ""),
             "standard_path": entity.get("source_path", ""),
             "user": entity.get("author", ""),
             "schedule": entity.get("schedule", "0 21 * * *"),
+            "lifecycle_state": entity.get("lifecycle_state"),
             "incremental_ready": entity.get("incremental_ready", True),
             "indicators": entity.get("indicators", ["score", "ic", "groups"]),
             "matrix_inputs": matrix_inputs,
@@ -411,6 +433,13 @@ class FactorStandardPipeline:
         category = entry.get("style") or entry.get("category") or "other"
         name = str(entry.get("factor_code") or entry.get("name") or "").lower()
         return self.cache_root / category / name
+
+    @staticmethod
+    def _withdrawn_reason(entry: dict) -> str:
+        state = str(entry.get("lifecycle_state") or "").lower()
+        if state in {"withdrawn", "retracted", "retired"}:
+            return f"lifecycle_state={state}; standard factor withdrawn"
+        return ""
 
     def _model_artifact_env_for(self, entry: dict, *, model_plan: dict | None = None) -> dict[str, str]:
         """把 cache 侧模型资产投影成因子运行环境变量."""
@@ -796,8 +825,19 @@ class FactorStandardPipeline:
                  任一字段缺失返回 ("", "") → 调用方应 fallback 到 SPEC 区间或报错.
         """
         from quant_core.data.adapter import MatrixAdapter, MatrixCatalog
+        from quant_core.factor.execute import _load_standard_trading_calendar, _should_ffill_on_calendar
         adapter = MatrixAdapter()
         cat = MatrixCatalog()
+        dep_list = tuple(factor_cls.dependencies)
+        calendar_dates: list[str] = []
+        try:
+            calendar_dates = _load_standard_trading_calendar(
+                [str(dep.field if hasattr(dep, "field") else dep) for dep in dep_list],
+                loader=lambda field_name: adapter.get_matrix(field_name, warn_stale=False),
+                market=getattr(factor_cls, "market", None),
+            )
+        except Exception:  # noqa: BLE001
+            calendar_dates = []
         entries_by_code = {
             str(e.get("factor_code")).upper(): e
             for e in self.list_factors()
@@ -810,7 +850,7 @@ class FactorStandardPipeline:
         regular_ends: list[pd.Timestamp] = []
         calendar_candidates: list[list[str]] = []
         dependency_windows: list[tuple[str, int, set[str]]] = []
-        for dep in factor_cls.dependencies:
+        for dep in dep_list:
             field = dep.field if hasattr(dep, "field") else str(dep)
             field_code = str(field).upper()
             if field_code in entries_by_code and field_code != factor_cls.factor_code:
@@ -853,11 +893,22 @@ class FactorStandardPipeline:
                 or getattr(dep, "as_industry_dummy", False)
                 or getattr(dep, "calendar_fill_value", None) is not None
             )
+            window_dates = idx_dates
+            # execute_factor 会把低频 CQ/PIT 观测 as-of 到标准交易日历后再切 daily window。
+            # 调度层必须使用同一语义，否则季度财务矩阵会被误判为 daily window 缺日期。
+            if (not is_resampled_special) and calendar_dates and len(idx_dates) <= 200:
+                try:
+                    if _should_ffill_on_calendar(exec_df.index, calendar_dates):
+                        start_s = s.strftime("%Y-%m-%d")
+                        end_s = e.strftime("%Y-%m-%d")
+                        window_dates = [d for d in calendar_dates if start_s <= d <= end_s]
+                except Exception:  # noqa: BLE001
+                    window_dates = idx_dates
             if not is_resampled_special:
                 starts.append(s)
                 regular_ends.append(e)
-                calendar_candidates.append(idx_dates)
-                dependency_windows.append((field, int(getattr(dep, "window", 1) or 1), set(idx_dates)))
+                calendar_candidates.append(window_dates)
+                dependency_windows.append((field, int(getattr(dep, "window", 1) or 1), set(window_dates)))
         if not starts:
             starts = all_starts
         if not starts:
@@ -889,21 +940,41 @@ class FactorStandardPipeline:
             return self._index_time_bounds(df.index)
         return pd.NaT, pd.NaT
 
-    def _load_cache_score_frame(self, entry: dict) -> pd.DataFrame | None:
-        cache_dir = self._cache_dir_for(entry)
+    @staticmethod
+    def _score_path_candidates(cache_dir: Path) -> list[Path]:
         score = cache_dir / "score.parquet"
-        if score.exists():
-            df = pd.read_parquet(score)
+        candidates = [score] if score.exists() else []
+        conflict_paths = sorted(
+            cache_dir.glob("score.parquet.conflict*"),
+            key=lambda path: path.stat().st_mtime,
+            reverse=True,
+        )
+        candidates.extend(path for path in conflict_paths if path not in candidates)
+        return candidates
+
+    @classmethod
+    def _read_score_frame_from_dir(cls, cache_dir: Path) -> pd.DataFrame | None:
+        for score_path in cls._score_path_candidates(cache_dir):
+            df = pd.read_parquet(score_path)
             if len(df):
                 return df
+        return None
+
+    def _load_cache_score_frame(self, entry: dict, *, allow_synthetic_range: bool = True) -> pd.DataFrame | None:
+        cache_dir = self._cache_dir_for(entry)
+        df = self._read_score_frame_from_dir(cache_dir)
+        if df is not None:
+            return df
+        if not allow_synthetic_range:
+            return None
         sub_ranges = []
         if cache_dir.exists():
             for sub in cache_dir.iterdir():
-                sub_score = sub / "score.parquet" if sub.is_dir() else None
-                if sub_score and sub_score.exists():
-                    df = pd.read_parquet(sub_score)
-                    if len(df):
-                        sub_ranges.append(df)
+                if not sub.is_dir():
+                    continue
+                df = self._read_score_frame_from_dir(sub)
+                if df is not None:
+                    sub_ranges.append(df)
         if not sub_ranges:
             return None
         starts = [self._index_time_bounds(df.index)[0] for df in sub_ranges]
@@ -914,6 +985,30 @@ class FactorStandardPipeline:
             return None
         # 仅用于调度边界, 不要求跨多 class cache 对齐列。
         return pd.DataFrame(index=pd.date_range(common_start, common_end, freq="D"))
+
+    def _make_standard_data_loader(self):
+        from quant_core.factor.runner import make_loader
+
+        base_loader = make_loader(stage="standard")
+        entries_by_code = {
+            str(e.get("factor_code")).upper(): e
+            for e in self.list_factors()
+            if e.get("factor_code")
+        }
+
+        def loader(field: str) -> pd.DataFrame:
+            try:
+                return base_loader(field)
+            except FileNotFoundError:
+                entry = entries_by_code.get(str(field).upper())
+                if entry is None:
+                    raise
+                df = self._load_cache_score_frame(entry, allow_synthetic_range=False)
+                if df is None or len(df) == 0:
+                    raise
+                return df
+
+        return loader
 
     @staticmethod
     def _as_execute_index_frame(df: pd.DataFrame) -> pd.DataFrame:
@@ -996,6 +1091,9 @@ class FactorStandardPipeline:
         entry = self._find_entry(factor_code)
         if entry is None:
             return FactorRunSpec(factor_code, "failed", "", "", reason="not_registered")
+        withdrawn_reason = self._withdrawn_reason(entry)
+        if withdrawn_reason:
+            return FactorRunSpec(factor_code, "blocked", "", "", reason=withdrawn_reason)
         if entry.get("incremental_ready") is False:
             cache_dir = self._cache_dir_for(entry)
             if (cache_dir / "score.parquet").exists():
@@ -1178,6 +1276,9 @@ class FactorStandardPipeline:
         entry = self._find_entry(factor_code)
         if entry is None:
             return {"status": "failed", "error": f"factor_code={factor_code!r} 不在 StateIndex"}
+        withdrawn_reason = self._withdrawn_reason(entry)
+        if withdrawn_reason:
+            return {"status": "blocked", "error": withdrawn_reason}
         backtest_spec_obj = self._coerce_backtest_spec(backtest_spec)
         from quant_core.factor import parse_factor_artifact_commands
         artifact_commands, artifact_raw = parse_factor_artifact_commands(artifacts)
@@ -1242,7 +1343,6 @@ class FactorStandardPipeline:
 
         # 走 FactorRunner.run 跑因子值 (start/end 必须由 pipeline 推断或调用方显式传入)
         from quant_core.factor import FactorRunner, load_factor_classes
-        from quant_core.factor.runner import make_loader
 
         artifact_env = self._model_artifact_env_for(entry, model_plan=model_plan)
         with self._temporary_env(artifact_env):
@@ -1250,9 +1350,8 @@ class FactorStandardPipeline:
             _emit_progress("init_factor:classes_loaded",
                            f"加载 {len(classes)} 个 Factor 类", payload={"count": len(classes)})
             runner = FactorRunner(**_runner_price_fields_for_entry(entry))
-            # ★ standard 模式 loader: 自动识别 factor_code (从 standard catalog) vs matrix 名
-            # 避免 default loader 把 factor_code 当 matrix 名导致 FileNotFoundError
-            loader = make_loader(stage="standard")
+            # ★ standard 模式 loader: 自动识别 factor_code vs matrix 名，并兼容历史 conflict score cache。
+            loader = self._make_standard_data_loader()
             cache_dir.mkdir(parents=True, exist_ok=True)
 
             all_results = {}
@@ -1487,6 +1586,9 @@ class FactorStandardPipeline:
         entry = self._find_entry(factor_code)
         if entry is None:
             return {"status": "failed", "error": f"factor_code={factor_code!r} 不在 StateIndex"}
+        withdrawn_reason = self._withdrawn_reason(entry)
+        if withdrawn_reason:
+            return {"status": "blocked", "error": withdrawn_reason}
 
         try:
             self.assert_no_cross_factor_cycle()
@@ -1739,6 +1841,9 @@ class FactorStandardPipeline:
             entry = self._find_entry(factor_code)
         if entry is None:
             return {"status": "failed", "error": f"factor_code={factor_code!r} 不在 StateIndex"}
+        withdrawn_reason = self._withdrawn_reason(entry)
+        if withdrawn_reason:
+            return {"status": "blocked", "error": withdrawn_reason}
 
         cache_dir = self._cache_dir_for(entry)
         targets = self._score_cache_targets(cache_dir, fallback_code=str(entry.get("factor_code") or factor_code))
@@ -1784,6 +1889,10 @@ class FactorStandardPipeline:
     @staticmethod
     def _analysis_dir(cache_dir: Path, spec: FactorBacktestSpec) -> Path:
         name = str(spec.analysis_name or _DEFAULT_ANALYSIS_NAME).strip() or _DEFAULT_ANALYSIS_NAME
+        # Keep the historical 20-group expanded layout at ``analysis/`` while
+        # allowing 5/10/other group grids to coexist without overwriting it.
+        if name == _DEFAULT_ANALYSIS_NAME and int(spec.n_groups) != 20:
+            name = f"{name}_{int(spec.n_groups)}g"
         return cache_dir / name
 
     @staticmethod
@@ -1997,8 +2106,6 @@ class FactorStandardPipeline:
         for name, dst in shared_targets.items():
             src = out_dir / name
             if not src.exists():
-                if force and name == "processed_score.parquet" and dst.exists():
-                    dst.unlink()
                 continue
             dst.parent.mkdir(parents=True, exist_ok=True)
             if dst.exists():
@@ -2056,7 +2163,23 @@ class FactorStandardPipeline:
             mode_dir=mode_dir,
             params=params,
         )
-        return bool(paths) and all(path.exists() for path in paths)
+        return bool(paths) and all(cls._requested_backtest_output_exists(path) for path in paths)
+
+    @staticmethod
+    def _requested_backtest_output_exists(path: Path) -> bool:
+        if not path.exists():
+            return False
+        if path.name not in {"barra_correlation.parquet", "barra_regression.parquet"}:
+            return True
+        try:
+            import pyarrow.parquet as pq
+
+            return int(pq.ParquetFile(path).metadata.num_columns) > 0
+        except Exception:  # noqa: BLE001
+            try:
+                return len(pd.read_parquet(path).columns) > 0
+            except Exception:  # noqa: BLE001
+                return False
 
     @classmethod
     def _remove_requested_backtest_outputs(
@@ -2170,8 +2293,13 @@ class FactorStandardPipeline:
         modes = _normalized_modes(spec)
         pools = _normalized_pools(spec)
         selected_output_items = set(normalize_score_backtest_output_items(spec.output_items))
+        period_grid = (
+            (max(periods),)
+            if selected_output_items and selected_output_items <= _SHARED_BACKTEST_OUTPUT_ITEMS
+            else periods
+        )
         needs_price = score_backtest_outputs_require_price(spec.output_items)
-        data_spec = replace(spec, rebalance_period=max(periods))
+        data_spec = replace(spec, rebalance_period=max(period_grid))
         data_params = self._score_backtest_params(
             entry,
             data_spec,
@@ -2267,7 +2395,7 @@ class FactorStandardPipeline:
                 mode_dir.mkdir(parents=True, exist_ok=True)
                 mode_results = {}
                 processed_score_cache = None
-                for period in periods:
+                for period in period_grid:
                     cell_spec = self._spec_for_grid_cell(spec, pool=pool_name, mode=mode, period=int(period))
                     out_dir = mode_dir / f"rebalance_{int(period)}d"
                     summary_path = out_dir / "summary.parquet"
@@ -2496,32 +2624,120 @@ class FactorStandardPipeline:
         )
         return payload
 
-    def run_cross_factor_correlations(
+    def _factor_corr_paths(self) -> dict[str, Path]:
+        out_dir = self.cache_root / _FACTOR_PAIRWISE_CORR_DIRNAME
+        return {
+            "out_dir": out_dir,
+            "pairwise_by_date": out_dir / "pairwise_by_date.parquet",
+            "pairwise_window_stats": out_dir / "pairwise_window_stats.parquet",
+            "params": out_dir / "params.json",
+            "summary": out_dir / "summary.json",
+            "watermark": out_dir / "watermark.json",
+        }
+
+    @staticmethod
+    def _empty_pairwise_frame() -> pd.DataFrame:
+        return pd.DataFrame(
+            columns=["corr", "n_symbols"],
+            index=pd.MultiIndex.from_arrays(
+                [[], [], []],
+                names=["date", "factor_a", "factor_b"],
+            ),
+        )
+
+    @staticmethod
+    def _empty_pairwise_stats_frame() -> pd.DataFrame:
+        return pd.DataFrame(
+            columns=["corr_mean", "corr_abs_mean", "corr_last", "n_obs"],
+            index=pd.MultiIndex.from_arrays(
+                [[], [], [], []],
+                names=["date", "factor_a", "factor_b", "horizon"],
+            ),
+        )
+
+    @classmethod
+    def _normalize_pairwise_frame(cls, frame: pd.DataFrame | None) -> pd.DataFrame:
+        if frame is None or frame.empty:
+            return cls._empty_pairwise_frame()
+        out = frame.reset_index().copy()
+        required = {"date", "factor_a", "factor_b"}
+        if not required.issubset(out.columns):
+            return cls._empty_pairwise_frame()
+        out["date"] = pd.to_datetime(out["date"], errors="coerce")
+        out = out.dropna(subset=["date", "factor_a", "factor_b"])
+        if out.empty:
+            return cls._empty_pairwise_frame()
+        pairs = [
+            tuple(sorted((str(a).upper(), str(b).upper())))
+            for a, b in zip(out["factor_a"], out["factor_b"], strict=False)
+        ]
+        out["factor_a"] = [a for a, _b in pairs]
+        out["factor_b"] = [b for _a, b in pairs]
+        out = out[out["factor_a"] != out["factor_b"]]
+        if out.empty:
+            return cls._empty_pairwise_frame()
+        for col in ("corr", "n_symbols"):
+            if col not in out.columns:
+                out[col] = pd.NA
+        out = out.drop_duplicates(["date", "factor_a", "factor_b"], keep="last")
+        return out.set_index(["date", "factor_a", "factor_b"])[["corr", "n_symbols"]].sort_index()
+
+    @classmethod
+    def _normalize_pairwise_stats_frame(cls, frame: pd.DataFrame | None) -> pd.DataFrame:
+        if frame is None or frame.empty:
+            return cls._empty_pairwise_stats_frame()
+        out = frame.reset_index().copy()
+        required = {"date", "factor_a", "factor_b", "horizon"}
+        if not required.issubset(out.columns):
+            return cls._empty_pairwise_stats_frame()
+        out["date"] = pd.to_datetime(out["date"], errors="coerce")
+        out = out.dropna(subset=["date", "factor_a", "factor_b", "horizon"])
+        if out.empty:
+            return cls._empty_pairwise_stats_frame()
+        pairs = [
+            tuple(sorted((str(a).upper(), str(b).upper())))
+            for a, b in zip(out["factor_a"], out["factor_b"], strict=False)
+        ]
+        out["factor_a"] = [a for a, _b in pairs]
+        out["factor_b"] = [b for _a, b in pairs]
+        out["horizon"] = out["horizon"].astype(str)
+        for col in ("corr_mean", "corr_abs_mean", "corr_last", "n_obs"):
+            if col not in out.columns:
+                out[col] = pd.NA
+        out = out.drop_duplicates(["date", "factor_a", "factor_b", "horizon"], keep="last")
+        return out.set_index(["date", "factor_a", "factor_b", "horizon"])[
+            ["corr_mean", "corr_abs_mean", "corr_last", "n_obs"]
+        ].sort_index()
+
+    @classmethod
+    def _merge_pairwise_frames(cls, existing: pd.DataFrame, delta: pd.DataFrame) -> pd.DataFrame:
+        return cls._normalize_pairwise_frame(pd.concat([existing, delta]))
+
+    @classmethod
+    def _merge_pairwise_stats_frames(cls, existing: pd.DataFrame, delta: pd.DataFrame) -> pd.DataFrame:
+        return cls._normalize_pairwise_stats_frame(pd.concat([existing, delta]))
+
+    def _load_pairwise_outputs(self) -> tuple[pd.DataFrame, pd.DataFrame]:
+        paths = self._factor_corr_paths()
+        daily = (
+            self._normalize_pairwise_frame(pd.read_parquet(paths["pairwise_by_date"]))
+            if paths["pairwise_by_date"].exists()
+            else self._empty_pairwise_frame()
+        )
+        stats = (
+            self._normalize_pairwise_stats_frame(pd.read_parquet(paths["pairwise_window_stats"]))
+            if paths["pairwise_window_stats"].exists()
+            else self._empty_pairwise_stats_frame()
+        )
+        return daily, stats
+
+    def _load_corr_score_frames(
         self,
-        factor_codes: list[str] | None = None,
+        factor_codes: list[str] | tuple[str, ...] | set[str] | None = None,
         *,
-        windows: tuple[str, ...] | list[str] | str | None = None,
-        min_symbols: int = 20,
         start: str | None = None,
         end: str | None = None,
-        force: bool = False,
-    ) -> dict:
-        """全因子每期两两截面相关性统计.
-
-        只读取 standard score cache，不重算因子值。输出落在
-        ``{paths.cache.factor}/_cross_factor_correlation/``，避免和单因子
-        style/name cache 混淆。
-        """
-        out_dir = self.cache_root / "_cross_factor_correlation"
-        daily_path = out_dir / "pairwise_by_date.parquet"
-        window_path = out_dir / "pairwise_window_stats.parquet"
-        if daily_path.exists() and window_path.exists() and not force:
-            return {
-                "status": "skipped",
-                "reason": "cross factor correlation exists",
-                "output_dir": str(out_dir),
-            }
-
+    ) -> tuple[dict[str, pd.DataFrame], dict[str, str]]:
         selected = {str(code).upper() for code in factor_codes} if factor_codes else None
         score_frames: dict[str, pd.DataFrame] = {}
         missing: dict[str, str] = {}
@@ -2550,6 +2766,114 @@ class FactorStandardPipeline:
                 missing[code] = f"empty after window: {score_path}"
                 continue
             score_frames[code] = frame
+        return score_frames, missing
+
+    @staticmethod
+    def _pair_keys(frame: pd.DataFrame) -> set[tuple[str, str]]:
+        if frame is None or frame.empty:
+            return set()
+        idx = frame.reset_index()
+        if not {"factor_a", "factor_b"}.issubset(idx.columns):
+            return set()
+        return {
+            tuple(sorted((str(row.factor_a).upper(), str(row.factor_b).upper())))
+            for row in idx[["factor_a", "factor_b"]].drop_duplicates().itertuples(index=False)
+        }
+
+    def _write_factor_corr_outputs(
+        self,
+        *,
+        mode: str,
+        daily: pd.DataFrame,
+        window_stats: pd.DataFrame,
+        windows: tuple[str, ...],
+        min_symbols: int,
+        factor_codes: list[str],
+        missing: dict[str, str],
+        start: str | None,
+        end: str | None,
+        delta_factor_codes: list[str] | None = None,
+        delta_dates: list[str] | None = None,
+    ) -> dict:
+        paths = self._factor_corr_paths()
+        out_dir = paths["out_dir"]
+        out_dir.mkdir(parents=True, exist_ok=True)
+        daily = self._normalize_pairwise_frame(daily)
+        window_stats = self._normalize_pairwise_stats_frame(window_stats)
+        daily.to_parquet(paths["pairwise_by_date"])
+        window_stats.to_parquet(paths["pairwise_window_stats"])
+
+        params = {
+            "mode": mode,
+            "factor_codes": sorted(factor_codes),
+            "delta_factor_codes": sorted(delta_factor_codes or []),
+            "windows": list(windows),
+            "min_symbols": int(min_symbols),
+            "start": start,
+            "end": end,
+            "missing": missing,
+        }
+        paths["params"].write_text(
+            json.dumps(params, ensure_ascii=False, indent=2, default=_safe_json),
+            encoding="utf-8",
+        )
+        daily_reset = daily.reset_index()
+        summary = {
+            "factor_count": len(set(factor_codes)),
+            "pair_count": int(len(daily_reset[["factor_a", "factor_b"]].drop_duplicates())) if not daily_reset.empty else 0,
+            "daily_rows": int(len(daily)),
+            "window_rows": int(len(window_stats)),
+            "date_range": self._frame_date_range(daily_reset.set_index("date")) if not daily_reset.empty else {"start": None, "end": None},
+            "delta_dates": delta_dates or [],
+            "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+        }
+        paths["summary"].write_text(
+            json.dumps(summary, ensure_ascii=False, indent=2, default=_safe_json),
+            encoding="utf-8",
+        )
+        watermark = {
+            **summary,
+            **params,
+            "latest_date": summary["date_range"]["end"],
+            "output_dir": self._rel_path(out_dir),
+        }
+        paths["watermark"].write_text(
+            json.dumps(watermark, ensure_ascii=False, indent=2, default=_safe_json),
+            encoding="utf-8",
+        )
+        return {
+            "status": "done",
+            "mode": mode,
+            "output_dir": str(out_dir),
+            "paths": {
+                key: str(path)
+                for key, path in paths.items()
+                if key != "out_dir"
+            },
+            "summary": summary,
+            "missing": missing,
+        }
+
+    def run_factor_corr_init(
+        self,
+        factor_codes: list[str] | None = None,
+        *,
+        windows: tuple[str, ...] | list[str] | str | None = None,
+        min_symbols: int = 20,
+        start: str | None = None,
+        end: str | None = None,
+        force: bool = False,
+    ) -> dict:
+        """初始化全因子两两截面相关性正式产物."""
+        paths = self._factor_corr_paths()
+        if paths["pairwise_by_date"].exists() and paths["pairwise_window_stats"].exists() and not force:
+            return {
+                "status": "skipped",
+                "reason": "factor pairwise correlation exists",
+                "output_dir": str(paths["out_dir"]),
+            }
+
+        score_frames, missing = self._load_corr_score_frames(factor_codes, start=start, end=end)
 
         if len(score_frames) < 2:
             return {
@@ -2565,45 +2889,224 @@ class FactorStandardPipeline:
             score_frames,
             windows=windows or _DEFAULT_LABEL_WINDOWS,
             min_symbols=int(min_symbols),
+            window_stats_target_dates="latest",
         )
-        out_dir.mkdir(parents=True, exist_ok=True)
-        outputs["pairwise_by_date"].to_parquet(daily_path)
-        outputs["pairwise_window_stats"].to_parquet(window_path)
-        params = {
-            "factor_codes": sorted(score_frames),
-            "windows": list(_normalized_string_tuple(windows, _DEFAULT_LABEL_WINDOWS)),
-            "min_symbols": int(min_symbols),
-            "start": start,
-            "end": end,
-            "missing": missing,
-        }
-        (out_dir / "params.json").write_text(
-            json.dumps(params, ensure_ascii=False, indent=2, default=_safe_json),
-            encoding="utf-8",
+        return self._write_factor_corr_outputs(
+            mode="init",
+            daily=outputs["pairwise_by_date"],
+            window_stats=outputs["pairwise_window_stats"],
+            windows=_normalized_string_tuple(windows, _DEFAULT_LABEL_WINDOWS),
+            min_symbols=int(min_symbols),
+            factor_codes=sorted(score_frames),
+            missing=missing,
+            start=start,
+            end=end,
         )
-        summary = {
-            "factor_count": len(score_frames),
-            "pair_count": int(len(outputs["pairwise_by_date"].reset_index()[["factor_a", "factor_b"]].drop_duplicates())),
-            "daily_rows": int(len(outputs["pairwise_by_date"])),
-            "window_rows": int(len(outputs["pairwise_window_stats"])),
-            "date_range": self._frame_date_range(outputs["pairwise_by_date"].reset_index().set_index("date")),
-        }
-        (out_dir / "summary.json").write_text(
-            json.dumps(summary, ensure_ascii=False, indent=2, default=_safe_json),
-            encoding="utf-8",
+
+    def run_factor_corr_update_time(
+        self,
+        factor_codes: list[str] | None = None,
+        *,
+        windows: tuple[str, ...] | list[str] | str | None = None,
+        min_symbols: int = 20,
+        end: str | None = None,
+    ) -> dict:
+        """按新增日期追加已有因子组合的两两截面相关性."""
+        existing_daily, existing_stats = self._load_pairwise_outputs()
+        if existing_daily.empty:
+            return {
+                "status": "failed",
+                "error": "factor pairwise correlation 尚未初始化; 请先运行 factor-corr init",
+                "output_dir": str(self._factor_corr_paths()["out_dir"]),
+            }
+
+        latest = pd.Timestamp(existing_daily.reset_index()["date"].max())
+        start_ts = latest + pd.Timedelta(days=1)
+        if end and pd.Timestamp(end) < start_ts:
+            return {
+                "status": "skipped",
+                "reason": f"no dates after watermark {latest.date().isoformat()}",
+                "latest_date": latest.date().isoformat(),
+            }
+
+        existing_codes = sorted(
+            set(existing_daily.reset_index()["factor_a"].astype(str))
+            | set(existing_daily.reset_index()["factor_b"].astype(str))
         )
-        return {
-            "status": "done",
-            "output_dir": str(out_dir),
-            "paths": {
-                "pairwise_by_date": str(daily_path),
-                "pairwise_window_stats": str(window_path),
-                "params": str(out_dir / "params.json"),
-                "summary": str(out_dir / "summary.json"),
-            },
-            "summary": summary,
-            "missing": missing,
-        }
+        selected_codes = [str(code).upper() for code in factor_codes] if factor_codes else existing_codes
+        score_frames, missing = self._load_corr_score_frames(
+            selected_codes,
+            start=start_ts.date().isoformat(),
+            end=end,
+        )
+        if len(score_frames) < 2:
+            return {
+                "status": "skipped",
+                "reason": "没有足够的新日期 score 可追加",
+                "loaded": sorted(score_frames),
+                "missing": missing,
+                "latest_date": latest.date().isoformat(),
+            }
+
+        from quant_core.factor.backtest import (
+            compute_cross_factor_pairwise_correlations,
+            summarize_cross_factor_pairwise_windows,
+        )
+
+        delta_outputs = compute_cross_factor_pairwise_correlations(
+            score_frames,
+            windows=windows or _DEFAULT_LABEL_WINDOWS,
+            min_symbols=int(min_symbols),
+        )
+        delta_daily = delta_outputs["pairwise_by_date"]
+        if delta_daily.empty:
+            return {
+                "status": "skipped",
+                "reason": "新增日期没有可用 pairwise corr",
+                "loaded": sorted(score_frames),
+                "missing": missing,
+                "latest_date": latest.date().isoformat(),
+            }
+
+        combined_daily = self._merge_pairwise_frames(existing_daily, delta_daily)
+        delta_dates = sorted(
+            {
+                pd.Timestamp(dt).date().isoformat()
+                for dt in delta_daily.reset_index()["date"].dropna().unique()
+            }
+        )
+        stats_delta = summarize_cross_factor_pairwise_windows(
+            combined_daily,
+            windows=windows or _DEFAULT_LABEL_WINDOWS,
+            target_dates=pd.to_datetime(delta_dates),
+        )
+        combined_stats = self._merge_pairwise_stats_frames(existing_stats, stats_delta)
+        return self._write_factor_corr_outputs(
+            mode="update_time",
+            daily=combined_daily,
+            window_stats=combined_stats,
+            windows=_normalized_string_tuple(windows, _DEFAULT_LABEL_WINDOWS),
+            min_symbols=int(min_symbols),
+            factor_codes=sorted(score_frames),
+            missing=missing,
+            start=start_ts.date().isoformat(),
+            end=end,
+            delta_dates=delta_dates,
+        )
+
+    def run_factor_corr_update_factor(
+        self,
+        factor_codes: list[str] | tuple[str, ...],
+        *,
+        windows: tuple[str, ...] | list[str] | str | None = None,
+        min_symbols: int = 20,
+        start: str | None = None,
+        end: str | None = None,
+    ) -> dict:
+        """新增因子后只补该因子与其他因子的 corr."""
+        target_codes = {str(code).upper() for code in factor_codes if str(code).strip()}
+        if not target_codes:
+            return {"status": "failed", "error": "update-factor 需要至少一个 factor_code"}
+
+        all_codes = [str(entry.get("factor_code") or "").upper() for entry in self.list_factors()]
+        all_codes = sorted({code for code in all_codes if code})
+        requested = sorted(set(all_codes) | target_codes)
+        score_frames, missing = self._load_corr_score_frames(requested, start=start, end=end)
+        loaded_targets = sorted(target_codes & set(score_frames))
+        if not loaded_targets:
+            return {
+                "status": "failed",
+                "error": "新增因子没有可用 score cache",
+                "requested": sorted(target_codes),
+                "missing": missing,
+            }
+        if len(score_frames) < 2:
+            return {
+                "status": "failed",
+                "error": "至少需要一个已有因子与新增因子计算 corr",
+                "loaded": sorted(score_frames),
+                "missing": missing,
+            }
+
+        from quant_core.factor.backtest import (
+            compute_cross_factor_pairwise_correlations,
+            summarize_cross_factor_pairwise_windows,
+        )
+
+        outputs = compute_cross_factor_pairwise_correlations(
+            score_frames,
+            windows=windows or _DEFAULT_LABEL_WINDOWS,
+            min_symbols=int(min_symbols),
+        )
+        delta_daily = outputs["pairwise_by_date"]
+        if delta_daily.empty:
+            return {
+                "status": "skipped",
+                "reason": "新增因子没有可用 pairwise corr",
+                "loaded": sorted(score_frames),
+                "missing": missing,
+            }
+        delta_reset = delta_daily.reset_index()
+        delta_reset = delta_reset[
+            delta_reset["factor_a"].astype(str).isin(target_codes)
+            | delta_reset["factor_b"].astype(str).isin(target_codes)
+        ]
+        delta_daily = self._normalize_pairwise_frame(delta_reset)
+        if delta_daily.empty:
+            return {
+                "status": "skipped",
+                "reason": "新增因子没有与其他因子形成有效 corr",
+                "loaded": sorted(score_frames),
+                "missing": missing,
+            }
+        existing_daily, existing_stats = self._load_pairwise_outputs()
+        combined_daily = self._merge_pairwise_frames(existing_daily, delta_daily)
+        target_pairs = self._pair_keys(delta_daily)
+        stats_delta = summarize_cross_factor_pairwise_windows(
+            combined_daily,
+            windows=windows or _DEFAULT_LABEL_WINDOWS,
+            target_pairs=target_pairs,
+        )
+        combined_stats = self._merge_pairwise_stats_frames(existing_stats, stats_delta)
+        delta_dates = sorted(
+            {
+                pd.Timestamp(dt).date().isoformat()
+                for dt in delta_daily.reset_index()["date"].dropna().unique()
+            }
+        )
+        return self._write_factor_corr_outputs(
+            mode="update_factor",
+            daily=combined_daily,
+            window_stats=combined_stats,
+            windows=_normalized_string_tuple(windows, _DEFAULT_LABEL_WINDOWS),
+            min_symbols=int(min_symbols),
+            factor_codes=sorted(score_frames),
+            missing=missing,
+            start=start,
+            end=end,
+            delta_factor_codes=loaded_targets,
+            delta_dates=delta_dates,
+        )
+
+    def run_cross_factor_correlations(
+        self,
+        factor_codes: list[str] | None = None,
+        *,
+        windows: tuple[str, ...] | list[str] | str | None = None,
+        min_symbols: int = 20,
+        start: str | None = None,
+        end: str | None = None,
+        force: bool = False,
+    ) -> dict:
+        """Backward-compatible alias for ``factor-corr init``."""
+        return self.run_factor_corr_init(
+            factor_codes=factor_codes,
+            windows=windows,
+            min_symbols=min_symbols,
+            start=start,
+            end=end,
+            force=force,
+        )
 
     @staticmethod
     def _frame_date_range(frame: pd.DataFrame) -> dict[str, str | None]:
@@ -2884,25 +3387,33 @@ class FactorStandardPipeline:
     @staticmethod
     def _write_frame(path: Path, frame: pd.DataFrame, *, merge: bool = False) -> None:
         """写 parquet; merge=True 时与旧数据按 index 去重合并."""
-        out = frame
-        if not isinstance(out.index, pd.DatetimeIndex):
-            try:
-                out.index = pd.to_datetime(out.index)
-            except Exception:
-                pass
+        def normalize_score_frame(df: pd.DataFrame) -> pd.DataFrame:
+            out = df.copy()
+            out.index = pd.to_datetime(out.index, errors="coerce", format="mixed")
+            out = out[~out.index.isna()]
+            out.index = pd.DatetimeIndex(out.index, name=out.index.name or "date")
+
+            from quant_core.data.adapter.code_style import default_code_style, translate
+
+            target_style = default_code_style()
+            out.columns = [
+                translate(col, target_style) if isinstance(col, str) else col
+                for col in out.columns
+            ]
+            if pd.Index(out.columns).has_duplicates:
+                out = out.T.groupby(level=0).mean().T
+            return out
+
+        out = normalize_score_frame(frame)
         if merge and path.exists():
-            old = pd.read_parquet(path)
-            if not isinstance(old.index, pd.DatetimeIndex):
-                try:
-                    old.index = pd.to_datetime(old.index)
-                except Exception:
-                    pass
-            out = pd.concat([old, frame])
+            old = normalize_score_frame(pd.read_parquet(path))
+            out = pd.concat([old, out])
             out = out[~out.index.duplicated(keep="last")]
             try:
                 out = out.sort_index()
             except Exception:
                 pass
+        out.index.name = out.index.name or "date"
         out.to_parquet(path)
 
     def _render_meta_md(self, cls, entry: dict, result) -> str:
@@ -2971,6 +3482,12 @@ cache 第三层由 `data/pipeline/sources/factor_standard/pipeline.py` 维护.
                 "不通过 FactorRunner 重算.\n"
                 "如第三方交付新版本, 需重新走 `third_party_score` seed 流程替换或追加."
             )
+        factor_name = (
+            entry.get("display_name")
+            or entry.get("factor_name")
+            or entry.get("name")
+            or factor_code
+        )
         return f"""# {factor_code} cache meta
 
 > 上游: [[cache/README|缓存总览]] · 下游: [[cache/README|标准 cache 消费入口]]
@@ -2978,6 +3495,7 @@ cache 第三层由 `data/pipeline/sources/factor_standard/pipeline.py` 维护.
 ## Lineage
 
 - factor_code: {factor_code}
+- factor_name: {factor_name}
 - standard_path: {entry.get("standard_path")}
 - user: {entry.get("user")}
 - origin: {entry.get("origin")}

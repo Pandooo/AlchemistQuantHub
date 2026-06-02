@@ -87,11 +87,11 @@ function extractCoreCode(code: string): string {
  *  + 预览面板自身 (1100), 否则会被遮挡 */
 const POPUP_Z = 1500;
 
-/** 图表 viz: legend 浮动到 rangeSelector 同一行 (顶部右侧), 节省纵向空间 */
+/** 图表 viz: legend 与 rangeSelector 共用顶部行, 图例左侧、日期选择右侧 */
 const VIZ_CODE = `
 return {
   title: { text: result.title || '', margin: 0, style: { fontSize: '12px' } },
-  chart: { spacingTop: 4, marginTop: 36 },
+  chart: { spacingTop: 4, marginTop: 32 },
   series: [{
     type: 'line',
     name: result.seriesName || 'value',
@@ -103,23 +103,27 @@ return {
   legend: {
     enabled: true,
     floating: true,
-    align: 'right',
+    align: 'left',
     verticalAlign: 'top',
     layout: 'horizontal',
-    x: -8,
-    y: -4,
-    backgroundColor: 'rgba(255,255,255,0.6)',
-    itemStyle: { fontSize: '11px' },
-    padding: 2,
+    alignColumns: false,
+    x: 0,
+    y: 0,
+    maxWidth: '58%',
+    maxHeight: 24,
+    itemStyle: { fontSize: '11px', textOverflow: 'ellipsis' },
+    padding: 0,
     margin: 0,
+    itemDistance: 8,
+    symbolWidth: 12,
   },
   rangeSelector: {
     inputEnabled: false,
-    buttonPosition: { align: 'left', y: 0 },
+    buttonPosition: { align: 'right', y: 0 },
     y: 0,
-    height: 24,
   },
-  navigator: { enabled: true, height: 22, margin: 6 },
+  navigator: { enabled: true, height: 22, margin: 2 },
+  scrollbar: { enabled: false },
 };
 `;
 

@@ -105,11 +105,18 @@ def index_component_events(
         raise ValueError(f"rq_cn_indx_component 缺字段: {sorted(missing)}")
 
     order_book_id = normalize_index_order_book_id(index_code, strict=True, instrument_frame=instruments)
+    target_code = order_book_id.split(".", 1)[0].zfill(6)
     frame = raw.loc[:, ["index_id", "secu_code", "date"]].copy()
-    frame["index_id"] = frame["index_id"].map(
-        lambda value: normalize_index_order_book_id(value, instrument_frame=instruments)
-    )
-    frame = frame[frame["index_id"] == order_book_id]
+    raw_index = frame["index_id"].astype(str).str.strip()
+    raw_code = raw_index.str.split(".", n=1).str[0].str.zfill(6)
+    frame = frame[raw_code == target_code]
+    if not frame.empty:
+        normalized = {
+            value: normalize_index_order_book_id(value, instrument_frame=instruments)
+            for value in frame["index_id"].dropna().astype(str).unique()
+        }
+        frame["index_id"] = frame["index_id"].astype(str).map(normalized)
+        frame = frame[frame["index_id"] == order_book_id]
     frame["date"] = pd.to_datetime(frame["date"], errors="coerce").dt.normalize()
     frame = frame.dropna(subset=["date", "secu_code"])
     if frame.empty:

@@ -15,7 +15,7 @@ EXP_DIR = ROOT / ".data" / "experience"
 def load_catalog() -> dict:
     """从 StateIndex 加载标准化因子索引."""
     from quant_core.state_index import query
-    entities = query.list_entities("factor_standard")
+    entities = query.list_entities("factor_standard", active_only=True)
     factors = [
         {
             "factor_code": e.get("entity_code", ""),

@@ -495,7 +495,7 @@ gateway cron (每日 21:00)
     --category other \
     --factor-code ABCM_V3_LONG \
     --score-csv-dir /path/to/ABCM_LONG \
-    --factor-name-cn "华源ABCM V3多头原版因子"
+    --factor-name-cn "华源ABCM V3 低频版"
 
 # dry-run 模式 (仅校验, 不写)
 ... --dry-run

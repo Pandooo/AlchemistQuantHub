@@ -2,7 +2,7 @@
 """MKT 数据包本地导入脚本。
 
 将邮件收到的 `mkt_*_export.*` 分片/tar.gz 拼接、解压、MD5 校验后归档到 `.data/raw/mkt/`。
-通用于 MKT 库的所有一键导出产出 (rsk / dret / forecast / ...)。
+通用于 MKT 库的所有一键导出产出 (rsk / dret / ...)。
 
 用法:
     # 将所有分片放在同一目录下:

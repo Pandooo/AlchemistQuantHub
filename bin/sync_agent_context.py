@@ -44,6 +44,7 @@ PLUGIN_SKILL_DOMAINS = {
     "auto-literature": "literature",
     "auto-quant-core": "core",
     "auto-scaffold": "scaffold",
+    "auto-strategy-ai-committee": "strategy",
     "auto-strategy-replicate": "strategy",
     "auto-web": "web",
 }
@@ -56,6 +57,7 @@ PLUGIN_DISPLAY_NAMES = {
     "auto-literature": "AQH Auto Literature",
     "auto-quant-core": "AQH Auto Quant Core",
     "auto-scaffold": "AQH Auto Scaffold",
+    "auto-strategy-ai-committee": "AQH Auto Strategy AI Committee",
     "auto-strategy-replicate": "AQH Auto Strategy",
     "auto-web": "AQH Auto Web",
 }
@@ -68,6 +70,7 @@ PLUGIN_DEFAULT_PROMPTS = {
     "auto-data": [
         "盘点一个数据需求的 cache/matrix/raw 命中情况",
         "把已确认 raw 数据转换成 matrix",
+        "raw 更新后按血缘生成 matrix 到 factor 到 strategy 的增量更新计划",
     ],
     "auto-factor-physics": [
         "从一篇物理论文提取量化因子信号",
@@ -90,6 +93,11 @@ PLUGIN_DEFAULT_PROMPTS = {
         "新建一个 common/private plugin 脚手架",
         "审计一个 private plugin 的契约",
     ],
+    "auto-strategy-ai-committee": [
+        "启动一个 AI 委员会制策略研究流程",
+        "为调仓日生成 feature pack 和 decision ledger",
+        "审计 AI 策略 replay 是否存在前视风险",
+    ],
     "auto-strategy-replicate": [
         "启动一个策略研究的 spec 到回测流程",
         "检查某个 strategy research 的下一步",
@@ -107,6 +115,7 @@ CODEX_CODE_CAPABILITIES = {
     "auto-factor-physics": ["Interactive", "Read", "Write"],
     "auto-factor-replicate": ["Interactive", "Read", "Write"],
     "auto-quant-core": ["Interactive", "Read", "Write"],
+    "auto-strategy-ai-committee": ["Interactive", "Read", "Write"],
     "auto-strategy-replicate": ["Interactive", "Read", "Write"],
     "auto-scaffold": ["Interactive", "Read", "Write"],
     "auto-web": ["Interactive", "Read", "Write"],

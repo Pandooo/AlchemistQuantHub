@@ -1,0 +1,59 @@
+{
+  "name": "auto-strategy-ai-committee",
+  "version": "0.1.0",
+  "description": "AI 委员会制策略研究私域插件 — manager agent + 成长/价值/大盘/小盘风格研究员, 以 decision ledger 固化调仓日因子配置意见, replay 后入 strategy.standard.",
+  "author": {
+    "name": "panyue"
+  },
+  "license": "UNLICENSED",
+  "keywords": [
+    "aqh",
+    "quant",
+    "agent",
+    "private",
+    "strategy",
+    "auto-strategy-ai-committee"
+  ],
+  "interface": {
+    "displayName": "AQH Auto Strategy AI Committee",
+    "shortDescription": "AI 委员会制策略研究私域插件 — manager agent + 成长/价值/大盘/小盘风格研究员, 以 decision ledger 固化调仓日因子配置意见, replay 后入 strategy.standard.",
+    "longDescription": "AI 委员会制策略研究私域插件 — manager agent + 成长/价值/大盘/小盘风格研究员, 以 decision ledger 固化调仓日因子配置意见, replay 后入 strategy.standard.\n\nCodex 使用本 manifest 发现 AQH 插件; Claude 继续使用同目录 marketplace.json 与 commands/ 入口。",
+    "developerName": "panyue",
+    "category": "Productivity",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "启动一个 AI 委员会制策略研究流程",
+      "为调仓日生成 feature pack 和 decision ledger",
+      "审计 AI 策略 replay 是否存在前视风险"
+    ],
+    "brandColor": "#0F766E"
+  },
+  "skills": "./codex-skills/",
+  "tier": "private",
+  "research_domain": "strategy",
+  "workflow_kind": "custom",
+  "input_contracts": [
+    "data.matrix",
+    "data.cache",
+    "factor.standard",
+    "strategy.standard"
+  ],
+  "output_contracts": [
+    "strategy.standard",
+    "data.cache.strategy"
+  ],
+  "required_skills": [
+    "standard"
+  ],
+  "research_catalog": "state_index:strategy_research",
+  "web_monitor": {
+    "domain": "strategy",
+    "menu": "研究插件",
+    "route_id": "strategy.plugin.auto-strategy-ai-committee",
+    "status": "registered"
+  }
+}

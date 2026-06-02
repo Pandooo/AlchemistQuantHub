@@ -10,13 +10,13 @@ from quant_core.factor import BaseFactor
 
 class Factor(BaseFactor):
     factor_code = 'ABCM_V3_SHORT'
-    factor_name = '华源ABCM V3空头原版因子'
+    factor_name = '华源ABCM V3 高频版'
     author = 'panyue'
     version = '1.0.0'
     category = 'other'
     market = 'CN_STOCK'
     frequency = 'D'
-    description = '华源证券 ABCM V3 空头第三方原版 score-only 因子; 全A训练; 复现版与原版存在差异, 本资产保留购买到的第三方原版结果'
+    description = '华源证券 ABCM V3 高频版第三方原版 score-only 因子; 全A训练; 复现版与原版存在差异, 本资产保留购买到的第三方原版结果'
     origin = 'third_party_score'
     dependencies = ()
     masks = ()

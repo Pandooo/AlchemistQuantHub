@@ -34,6 +34,19 @@ from quant_core.factor.backtest import (
 )
 
 EMPTY_VALUES = {"", "-", "—", "none", "null", "nan", "无", "空", "未设置", "n/a"}
+NO_ADJ_FACTOR_VALUES = {
+    "raw",
+    "unadjusted",
+    "no_adjust",
+    "no_adj",
+    "disable_adj",
+    "disable",
+    "disabled",
+    "不复权",
+    "不后复权",
+    "原始收盘价",
+    "原始价格",
+}
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
@@ -131,19 +144,8 @@ class FactorRunParams:
             errors.append(f"backtest.universe must be concrete, got {self.backtest.universe!r}")
         for group in ("score", "backtest"):
             source_key = f"{group}.adj_factor_field"
-            source = self.sources.get(source_key, "")
-            item = self.raw_spec.get(group, {}).get("adj_factor_field", {})
-            raw_value = item.get("raw_value", item.get("value"))
-            if not source:
-                errors.append(
-                    f"{source_key} must be explicit in SPEC.7 "
-                    "(write a matrix name or None for no adjustment)"
-                )
-            elif not source.startswith("CLI") and not _has_explicit_value(raw_value):
-                errors.append(
-                    f"{source_key} has no explicit current value in SPEC.7 "
-                    "(write matrix name or None for no adjustment)"
-                )
+            if not self.sources.get(source_key, ""):
+                errors.append(f"{source_key} resolution source is missing")
         for name in ("winsorize_sigma", "standardize"):
             source_key = f"backtest.{name}"
             source = self.sources.get(source_key, "")
@@ -307,6 +309,41 @@ def _as_str_or_none(value: Any) -> str | None:
     return str(value)
 
 
+def _is_no_adjust_adj_factor(value: Any) -> bool:
+    if value is None:
+        return False
+    s = str(value).strip().strip("`").lower()
+    return s in NO_ADJ_FACTOR_VALUES
+
+
+def _resolve_adj_factor_field(
+    raw_item: dict[str, Any],
+    *,
+    cli_value: str | None,
+    disable_adj_factor: bool,
+    source_prefix: str,
+    sources: dict[str, str],
+) -> str | None:
+    if disable_adj_factor:
+        sources["adj_factor_field"] = "CLI:--disable-adj-factor"
+        return None
+    if cli_value is not None:
+        sources["adj_factor_field"] = "CLI:--adj-factor-field"
+        return cli_value
+
+    raw_value = raw_item.get("raw_value", raw_item.get("value")) if raw_item else None
+    parsed_value = raw_item.get("value") if raw_item else None
+    if _is_no_adjust_adj_factor(raw_value):
+        sources["adj_factor_field"] = f"{source_prefix}:explicit_no_adjust"
+        return None
+    if not _is_empty(parsed_value):
+        sources["adj_factor_field"] = raw_item.get("source") or "SPEC.7"
+        return str(parsed_value)
+
+    sources["adj_factor_field"] = "AQH default:ricequant adjusted close"
+    return DEFAULT_RQ_ADJ_FACTOR_FIELD
+
+
 def _extract_spec7(text: str) -> str:
     match = re.search(r"^##\s*7\b.*?(?=^##\s*\d+\b|\Z)", text, flags=re.M | re.S)
     if not match:
@@ -456,12 +493,14 @@ def build_factor_run_params_from_spec(
     if not score_close:
         score_close = DEFAULT_RQ_CLOSE_FIELD
         score_sources["close_field"] = "default:ricequant"
-    score_adj = sv("adj_factor_field")
-    if disable_adj_factor:
-        score_adj = None
-        score_sources["adj_factor_field"] = "CLI:--disable-adj-factor"
-    else:
-        score_adj = _override(score_sources, "adj_factor_field", score_adj, adj_factor_field, "CLI:--adj-factor-field")
+    _ = sv("adj_factor_field")
+    score_adj = _resolve_adj_factor_field(
+        score_raw.get("adj_factor_field", {}),
+        cli_value=adj_factor_field,
+        disable_adj_factor=disable_adj_factor,
+        source_prefix="SPEC.7",
+        sources=score_sources,
+    )
 
     score_params = ScoreRunParams(
         start=str(score_start) if score_start else None,
@@ -519,16 +558,14 @@ def build_factor_run_params_from_spec(
     resolved_lags = _parse_lags(_override(bt_sources, "autocorr_lags", bv("autocorr_lags"), autocorr_lags, "CLI:--autocorr-lags"))
 
     bt_close = _override(bt_sources, "close_field", bv("close_field") or score_params.close_field, close_field, "CLI:--close-field")
-    if disable_adj_factor:
-        bt_adj = None
-        bt_sources["adj_factor_field"] = "CLI:--disable-adj-factor"
-    elif adj_factor_field is not None:
-        bt_adj = adj_factor_field
-        bt_sources["adj_factor_field"] = "CLI:--adj-factor-field"
-    elif "adj_factor_field" in bt_raw:
-        bt_adj = bv("adj_factor_field")
-    else:
-        bt_adj = None
+    _ = bv("adj_factor_field")
+    bt_adj = _resolve_adj_factor_field(
+        bt_raw.get("adj_factor_field", {}),
+        cli_value=adj_factor_field,
+        disable_adj_factor=disable_adj_factor,
+        source_prefix="SPEC.7",
+        sources=bt_sources,
+    )
 
     industry_scheme_value = _override(bt_sources, "industry_scheme", bv("industry_scheme"), industry_scheme, "CLI:--industry-scheme")
     industry_field_value = _override(bt_sources, "industry_field", bv("industry_field"), industry_field, "CLI:--industry-field")

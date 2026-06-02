@@ -28,9 +28,9 @@ produces:
 
 ## 与 shennan-mkt 的关系
 
-MKT 库 (`/auto-data:shennan-mkt`) 包含朝阳永续的一个子集：仅 TTM 滚动一致预期 (`con_forecast_roll_stk`)。
+MKT 库 (`/auto-data:mkt`) 曾包含朝阳永续的一个子集：TTM 滚动一致预期 (`con_forecast_roll_stk`)。
 本 skill 直连朝阳永续独立库，提供完整数据产品线 (141表, 4大类)。
-MKT 中的 `cn_eq_stock_forecast` 将逐步废弃，由本 skill 的 `consensus_roll` 替代。
+MKT 中的该一致预期数据集已清理，由本 skill 的 `consensus_roll` 替代。
 
 ## 数据库信息
 

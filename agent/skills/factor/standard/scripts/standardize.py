@@ -329,7 +329,7 @@ def _known_standard_factor_codes() -> set[str]:
     """从 StateIndex 获取已注册的标准因子代码."""
     try:
         from quant_core.state_index import query
-        entities = query.list_entities("factor_standard")
+        entities = query.list_entities("factor_standard", active_only=True)
         return {e["entity_code"].upper() for e in entities}
     except Exception:
         return set()
@@ -530,6 +530,9 @@ def write_files(target: Path, *, factor_py_src: Path, attrs: dict,
         matrix_inputs=[item["field"] for item in dependency_spec["matrix_inputs"]],
         upstream_factor_codes=dependency_spec["upstream_factor_codes"],
     )
+    # Version upgrades must make the target active before scanning; otherwise
+    # StateIndex keeps reading the old latest symlink and the pipeline seeds vN-1.
+    update_latest_symlink(target)
     # 注册到 StateIndex (scan factor.py → SQLite)
     try:
         from quant_core.state_index.scanner import scan_factor_standard
@@ -1032,6 +1035,39 @@ def call_pipeline_seed_from_score(
     return result
 
 
+def call_factor_corr_update_factor(factor_code: str) -> dict:
+    """标准化完成后补该因子与其他标准因子的两两截面相关性.
+
+    相关性是 Web 展示派生产物，失败不回滚已完成的 standard 入库。
+    """
+    print(f"\n=== 调 factor_standard factor-corr update-factor({factor_code}) ===")
+    cmd = [
+        sys.executable,
+        "-m",
+        "data.pipeline.sources.factor_standard.cli",
+        "factor-corr",
+        "update-factor",
+        factor_code,
+    ]
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(ROOT) + ":" + env.get("PYTHONPATH", "")
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True, env=env, cwd=str(ROOT))
+    except Exception as exc:  # noqa: BLE001
+        payload = {"status": "failed", "error": f"{type(exc).__name__}: {exc}"}
+        print(json.dumps(payload, ensure_ascii=False, indent=2, default=str))
+        return payload
+    print(result.stdout, end="")
+    if result.returncode != 0:
+        if result.stderr:
+            print(result.stderr, file=sys.stderr)
+        return {"status": "failed", "stderr": result.stderr[-500:]}
+    try:
+        return _extract_last_json_object(result.stdout) or {"status": "done"}
+    except Exception:
+        return {"status": "done"}
+
+
 def _extract_last_json_object(text: str) -> dict | None:
     decoder = json.JSONDecoder()
     for idx in range(len(text) - 1, -1, -1):
@@ -1338,6 +1374,7 @@ def _run_standardize_transaction(
 
         update_latest_symlink(target)
         tx.commit()
+        pipeline_result["factor_corr"] = call_factor_corr_update_factor(factor_code)
         return 0, pipeline_result, state_ok
     except Exception as exc:  # noqa: BLE001
         print(f"❌ 标准化事务失败, 回滚标准包 + cache: {exc}", file=sys.stderr)
@@ -1447,6 +1484,10 @@ def _emit_standardize_report(factor_code: str, v_n: int, target: Path,
     pipeline_status = pipeline_result.get("status", "unknown")
     pipeline_emoji = {"done": "✅", "skipped": "⏭", "failed": "❌"}.get(pipeline_status, "⚠️")
     state_emoji = "✅" if state_ok else "❌"
+    corr_result = pipeline_result.get("factor_corr") or {}
+    corr_status = corr_result.get("status", "unknown")
+    corr_emoji = {"done": "✅", "skipped": "⏭", "failed": "⚠️"}.get(corr_status, "⚠️")
+    corr_line = corr_result.get("output_dir") or corr_result.get("reason") or corr_result.get("error") or corr_result.get("stderr") or "未返回详情"
     seed_payload = pipeline_result.get("seed") or {}
     cache_line = "score.parquet + meta.md; analysis_* 可重复派生"
     if seed_payload:
@@ -1471,7 +1512,7 @@ def _emit_standardize_report(factor_code: str, v_n: int, target: Path,
     model_artifacts = {}
     try:
         from quant_core.state_index import query
-        entity = query.get_entity("factor_standard", factor_code)
+        entity = query.get_entity("factor_standard", factor_code, active_only=True)
         if entity and entity.get("model_artifacts"):
             raw = entity["model_artifacts"]
             model_artifacts = json.loads(raw) if isinstance(raw, str) else raw
@@ -1495,6 +1536,8 @@ def _emit_standardize_report(factor_code: str, v_n: int, target: Path,
 ║   {pipeline_emoji} {cache_dir.relative_to(ROOT)}
 ║       ({cache_line})
 ║   {state_emoji} StateIndex (factor_standard 实体已注册)
+║   {corr_emoji} factor_pairwise_correlations
+║       ({corr_line})
 ╠══════════════════════════════════════════════════════════════════════╣
 ║ 当前 M2 限制 (待 M3+ gateway 落地):
 ║   ⚠️  gateway hook 未接入 — StateIndex 变化不自动 init

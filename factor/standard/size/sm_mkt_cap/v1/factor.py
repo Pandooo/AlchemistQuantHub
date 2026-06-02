@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 from quant_core.factor import BaseFactor, Dependency, Mask
 SUSPENDED = 'ricequant_cn_eq_stock_quote_1d_suspended'
-TOTAL_MV = 'gild_cn_eq_stock_valuation_1d_totalmv'
+TOTAL_MV = 'ricequant_cn_eq_stock_valuation_1d_market_cap'
 COMMON_MASKS = (Mask(field=SUSPENDED, rule='eq', value=1, name='suspended'),)
 
 def _clean_series(series, index=None):

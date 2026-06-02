@@ -293,48 +293,6 @@ def load_freefloat_events() -> pd.DataFrame:
     return df
 
 
-def load_forecast_panels(
-    trade_dates: pd.DatetimeIndex,
-    start_year: int = 2006,
-    end_year: int = 2026,
-) -> dict[str, pd.DataFrame]:
-    """🆕 v3 加载朝阳永续一致预期 (TTM 滚动), 返回 dict of (date × stock) panel.
-
-    路径: .cache/mkt/cn_eq_stock_forecast/{year}.parquet
-    覆盖: 2006-2026 (21 年), 2024 覆盖 6,470 只股票 (vs Wind FY1+综合 3,214)
-
-    字段:
-        con_np_yoy_roll   净利润同比增长率 (TTM 滚动)  → EGRLF
-        con_or_yoy_roll   营业收入同比增长率            → SGRLF
-        con_npcgrate_2y_roll  净利润 2 年复合增长率     (备选)
-        con_eps_roll      预期 EPS (TTM)              → ETOPF
-        con_np_roll       预期净利润 (TTM)
-    """
-    frames = []
-    base = CACHE / "mkt" / "cn_eq_stock_forecast"
-    for y in range(start_year, end_year + 1):
-        p = base / f"{y}.parquet"
-        if p.exists():
-            frames.append(pd.read_parquet(p))
-    if not frames:
-        return {}
-    df = pd.concat(frames, ignore_index=True)
-    df["trade_date"] = pd.to_datetime(df["trade_date"])
-
-    FIELDS = ["con_np_yoy_roll", "con_or_yoy_roll", "con_npcgrate_2y_roll",
-              "con_eps_roll", "con_np_roll"]
-    panels = {}
-    for col in FIELDS:
-        if col not in df.columns:
-            continue
-        panel = df.pivot_table(index="trade_date", columns="trade_code",
-                                values=col, aggfunc="last")
-        # 对齐到交易日 (朝阳永续含非交易日数据, 用 ffill 补齐)
-        panel = panel.reindex(trade_dates, method="ffill")
-        panels[col] = panel
-    return panels
-
-
 def load_sharestru_events() -> pd.DataFrame:
     """加载股本结构事件表 (含 totalshares 总股本)."""
     p = CACHE / "gild" / "cn_eq_stock_sharestru" / "all.parquet"

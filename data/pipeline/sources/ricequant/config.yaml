@@ -116,13 +116,6 @@ phases:
       - cn_indx_quote_1d
       - cn_indx_indicator
       - cn_indx_factor_exposure
-      - cn_indx_weight_ex_000300
-      - cn_indx_weight_ex_000905
-      - cn_indx_weight_ex_000852
-      - cn_indx_weight_ex_000016
-      - cn_indx_weight_ex_000985
-      - cn_indx_weight_ex_000688
-      - cn_indx_weight_ex_399006
 
   - phase_num: 3
     name: "基金"
@@ -747,7 +740,7 @@ datasets:
 
 
   # ── 衍生财务因子 (日频, get_factor 提供) ────────────────────
-  # 字段名经 2026-05-06 实测验证 (get_all_factor_names + get_factor 取值确认)
+  # 字段名经 2026-06-02 实测验证 (get_all_factor_names + get_factor 取值确认)
   cn_cs_factor_financial_1d:
     mode: A
     api: get_factor
@@ -777,6 +770,13 @@ datasets:
       - operating_profit_growth_ratio_ttm
       - net_profit_growth_ratio_ttm
       - net_asset_growth_ratio_lyr
+      # 基本面重构复现替代口径 (2026-06-02): 从 GILD 财务/估值切换到 RiceQuant
+      - net_profit_parent_company_mrq_0
+      - net_profit_parent_company_ttm_0
+      - operating_revenue_mrq_0
+      - cash_flow_from_operating_activities_mrq_0
+      - cash_equivalent_mrq_0
+      - dividend_amount_ttm0
     batch_size: 200
   cn_cs_performance:
     mode: D
@@ -815,9 +815,9 @@ datasets:
       - net_profit_margin_ttm
       - gross_profit_margin_ttm
       - inc_revenue_ttm
-      - inc_net_profit_ttm
-      - inc_total_revenue_annual
-      - inc_net_profit_annual
+      - net_profit_growth_ratio_ttm
+      - operating_revenue_growth_ratio_lyr
+      - net_profit_growth_ratio_lyr
     start_year: 1990   # 同上 (财报派生因子)
     batch_size: 200
   cn_cs_factor_technical_1d:
@@ -1034,13 +1034,13 @@ datasets:
     api_kwargs:
       # factors 作为第二个位置参数传入，需在 fetcher 中特殊处理
     fields:
-      - con_eps
-      - con_np
-      - con_or
-      - con_roe
-      - con_pe
-      - con_pb
-      - con_peg
+      - EPS_T1
+      - PROFIT_T1
+      - OP_REVEN_T1
+      - ROE_T1
+      - PE_T
+      - PB_T
+      - PEG_1Y
   cn_cs_consensus_momentum:
     mode: custom
     custom_handler: fetch_consensus_momentum
@@ -1055,7 +1055,7 @@ datasets:
     mode: A
     api: consensus.get_expect_prob
     start_year: 2010
-    api_kwargs: {expect_prob: "beat"}
+    api_kwargs: {expect_prob: "exceed"}
   cn_cs_consensus_industry_rating:
     mode: custom
     custom_handler: fetch_consensus_industry_rating
@@ -1143,34 +1143,6 @@ datasets:
     api: get_index_factor_exposure
     asset_type: INDX
     batch_size: 500
-  cn_indx_weight_ex_000300:
-    mode: custom
-    custom_handler: fetch_index_weight_ex
-    index_code: "000300.XSHG"
-  cn_indx_weight_ex_000905:
-    mode: custom
-    custom_handler: fetch_index_weight_ex
-    index_code: "000905.XSHG"
-  cn_indx_weight_ex_000852:
-    mode: custom
-    custom_handler: fetch_index_weight_ex
-    index_code: "000852.XSHG"
-  cn_indx_weight_ex_000016:
-    mode: custom
-    custom_handler: fetch_index_weight_ex
-    index_code: "000016.XSHG"
-  cn_indx_weight_ex_000985:
-    mode: custom
-    custom_handler: fetch_index_weight_ex
-    index_code: "000985.XSHG"
-  cn_indx_weight_ex_000688:
-    mode: custom
-    custom_handler: fetch_index_weight_ex
-    index_code: "000688.XSHG"
-  cn_indx_weight_ex_399006:
-    mode: custom
-    custom_handler: fetch_index_weight_ex
-    index_code: "399006.XSHE"
 
   # ─── Phase 3: 基金 ─────────────────────────────────────────
   cn_fund_nav:
@@ -1188,11 +1160,12 @@ datasets:
     dedup_keys: [secu_code, date]
     date_col: date
   cn_etf_components:
-    mode: D
-    api: fund.get_etf_components
+    mode: custom
+    custom_handler: fetch_etf_components_snapshot
+    api: etf.get_components
     asset_type: ETF
     batch_size: 100
-    dedup_keys: [secu_code, date]
+    dedup_keys: [secu_code, date, component_code]
     date_col: date
   cn_fund_asset_allocation:
     mode: D
@@ -1324,7 +1297,7 @@ datasets:
     date_col: date
   cn_cb_suspended:
     mode: C
-    api: is_suspended
+    api: convertible.is_suspended
     asset_type: Convertible
     start_year: 2010
     batch_size: 200
@@ -1394,10 +1367,9 @@ datasets:
     asset_type: Future
     batch_size: 20
   cn_fut_continuous:
-    mode: D
-    api: futures.get_continuous_contracts
-    asset_type: Future
-    batch_size: 20
+    mode: custom
+    custom_handler: fetch_fut_continuous
+    start_year: 2000
     date_col: date
   cn_fut_dividend_point:
     mode: D
@@ -1424,15 +1396,13 @@ datasets:
     needs_codes: true
     asset_type: Option
   cn_opt_dominant_month:
-    mode: D
-    api: options.get_dominant_month
-    asset_type: Option
-    batch_size: 20
+    mode: custom
+    custom_handler: fetch_opt_dominant_month
+    start_year: 2015
     date_col: date
   cn_opt_commission:
-    mode: B
-    api: options.get_commission
-    asset_type: Option
+    mode: custom
+    custom_handler: fetch_opt_commission
 
   # ─── Phase 7: 现货 ─────────────────────────────────────────
   cn_spot_quote_1d:

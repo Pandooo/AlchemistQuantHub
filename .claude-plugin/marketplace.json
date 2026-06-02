@@ -31,8 +31,8 @@
     {
       "name": "auto-data",
       "source": "./agent/plugins/common/auto-data",
-      "description": "数据模块编排插件 — 7 源 skill (gild/ricequant/ifind/wind/mysteel/gogoal/mkt) + 4 数据 skill (matrix-build/factor-standard/align/dq). matrix-build 是 matrix 层唯一总入口; factor-standard 调度标准因子 score cache / 回测 / 状态维护. 走 raw → matrix → cache → align/dq 数据飞轮",
-      "version": "1.7.0",
+      "description": "数据模块编排插件 — 7 源 skill (gild/ricequant/ifind/wind/mysteel/gogoal/mkt) + 5 数据 skill (matrix-build/factor-standard/data-pipeline-update/align/dq). matrix-build 是 matrix 层唯一总入口; factor-standard 调度标准因子 score cache / 回测 / 状态维护; data-pipeline-update 在 raw 更新后按血缘规划 matrix → factor → strategy 全局增量更新. 走 raw → matrix → cache → align/dq 数据飞轮",
+      "version": "1.8.0",
       "tier": "common",
       "research_domain": null,
       "workflow_kind": "platform_ops",
@@ -130,6 +130,21 @@
         "domain": "factor",
         "menu": "研究插件",
         "route_id": "factor.plugin.auto-factor-replicate",
+        "status": "registered"
+      }
+    },
+    {
+      "name": "auto-strategy-ai-committee",
+      "source": "./agent/plugins/private/auto-strategy-ai-committee",
+      "description": "AI 委员会制策略研究私域插件 — manager agent + 成长/价值/大盘/小盘风格研究员, 以 decision ledger 固化调仓日因子配置意见, replay 后入 strategy.standard.",
+      "version": "0.1.0",
+      "tier": "private",
+      "research_domain": "strategy",
+      "workflow_kind": "custom",
+      "web_monitor": {
+        "domain": "strategy",
+        "menu": "研究插件",
+        "route_id": "strategy.plugin.auto-strategy-ai-committee",
         "status": "registered"
       }
     },

@@ -937,7 +937,15 @@ def infer_standard_factor_universe(
 
     def entity_for(code: str) -> dict | None:
         normalized = str(code).upper()
-        return query.get_entity("factor_standard", normalized) or query.get_entity("factor_standard", normalized.lower())
+        return query.get_entity(
+            "factor_standard",
+            normalized,
+            active_only=True,
+        ) or query.get_entity(
+            "factor_standard",
+            normalized.lower(),
+            active_only=True,
+        )
 
     def factor_py_for(entity: dict) -> Path | None:
         source_path = entity.get("source_path") or ""

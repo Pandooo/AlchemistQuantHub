@@ -2,9 +2,9 @@
 """米筐 RQData 多账号配额管理器。
 
 支持多 license key 接力拉取:
-- 每个账号独立追踪每日 1GB 配额
+- 每个账号独立追踪每日配额，支持账号级限额覆盖
 - 当前账号达 STOP 阈值时自动切换到下一个
-- 总可用配额 = 账号数 × 1GB/天
+- 总可用配额 = 各账号每日限额之和
 
 配额日志结构:
   .quota/2026-04-30.json — 全局日志 (所有账号聚合)
@@ -20,7 +20,8 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parents[5]
 QUOTA_DIR = PROJECT_ROOT / ".data" / "raw" / "ricequant" / ".quota"
 
-DAILY_LIMIT_BYTES = 1_073_741_824  # 1GB per account
+DAILY_LIMIT_BYTES = 1_073_741_824  # default per-account quota
+ACCOUNT_LIMIT_BYTES: list[int] = []
 WARN_THRESHOLD = 0.70
 STOP_THRESHOLD = 0.90
 
@@ -29,7 +30,7 @@ _active_account_idx: int = 0
 
 
 def _load_quota_config():
-    global DAILY_LIMIT_BYTES, WARN_THRESHOLD, STOP_THRESHOLD
+    global DAILY_LIMIT_BYTES, ACCOUNT_LIMIT_BYTES, WARN_THRESHOLD, STOP_THRESHOLD
     try:
         sys.path.insert(0, str(PROJECT_ROOT / "common"))
         from config import get_config
@@ -37,6 +38,16 @@ def _load_quota_config():
         v = cfg.get("data_sources", "ricequant", "daily_quota_bytes", default=None)
         if v is not None:
             DAILY_LIMIT_BYTES = int(v)
+        v = cfg.get("data_sources", "ricequant", "daily_quota_bytes_by_account", default=None)
+        if v:
+            if isinstance(v, dict):
+                items = sorted((int(k), int(val)) for k, val in v.items())
+                max_idx = max(idx for idx, _ in items)
+                ACCOUNT_LIMIT_BYTES = [0] * (max_idx + 1)
+                for idx, val in items:
+                    ACCOUNT_LIMIT_BYTES[idx] = val
+            elif isinstance(v, list):
+                ACCOUNT_LIMIT_BYTES = [int(val or 0) for val in v]
         v = cfg.get("data_sources", "ricequant", "quota_warn_pct", default=None)
         if v is not None:
             WARN_THRESHOLD = float(v)
@@ -110,6 +121,19 @@ def _today_str():
     return date.today().isoformat()
 
 
+def get_daily_limit_bytes(acct_idx: int = None) -> int:
+    if acct_idx is None:
+        acct_idx = _active_account_idx
+    if 0 <= acct_idx < len(ACCOUNT_LIMIT_BYTES) and ACCOUNT_LIMIT_BYTES[acct_idx] > 0:
+        return ACCOUNT_LIMIT_BYTES[acct_idx]
+    return DAILY_LIMIT_BYTES
+
+
+def get_total_daily_limit_bytes() -> int:
+    n = get_account_count() or 1
+    return sum(get_daily_limit_bytes(i) for i in range(n))
+
+
 def _ensure_dir():
     QUOTA_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -129,16 +153,21 @@ def _load_acct_day(acct_idx: int = None, day: str = None) -> dict:
         acct_idx = _active_account_idx
     p = _acct_log_path(day, acct_idx)
     if p.exists():
-        return json.loads(p.read_text("utf-8"))
-    return {
-        "date": day or _today_str(),
-        "account_idx": acct_idx,
-        "key_label": key_label(acct_idx),
-        "batches": [],
-        "total_bytes": 0,
-        "quota_limit": DAILY_LIMIT_BYTES,
-        "usage_pct": 0.0,
-    }
+        data = json.loads(p.read_text("utf-8"))
+    else:
+        data = {
+            "date": day or _today_str(),
+            "account_idx": acct_idx,
+            "key_label": key_label(acct_idx),
+            "batches": [],
+            "total_bytes": 0,
+            "quota_limit": get_daily_limit_bytes(acct_idx),
+            "usage_pct": 0.0,
+        }
+    limit = get_daily_limit_bytes(acct_idx)
+    data["quota_limit"] = limit
+    data["usage_pct"] = round(data.get("total_bytes", 0) / limit, 4) if limit > 0 else 0.0
+    return data
 
 
 def _save_acct_day(data: dict):
@@ -185,12 +214,13 @@ def _save_global_day(day: str = None):
             "idx": i,
             "key_label": key_label(i),
             "total_bytes": acct["total_bytes"],
+            "quota_limit": get_daily_limit_bytes(i),
             "usage_pct": acct["usage_pct"],
             "level": _check_level_for_pct(acct["usage_pct"]),
             "batch_count": len(acct["batches"]),
         })
 
-    total_limit = DAILY_LIMIT_BYTES * n
+    total_limit = get_total_daily_limit_bytes()
     data = {
         "date": d,
         "active_account_idx": _active_account_idx,
@@ -219,6 +249,7 @@ def record_batch(api: str, dataset: str, symbols_count: int,
                  rows_fetched: int, bytes_estimated: int):
     """记录一次取数批次的配额消耗 (记到当前活跃账号)。"""
     data = _load_acct_day()
+    limit = get_daily_limit_bytes(data.get("account_idx", _active_account_idx))
     batch = {
         "timestamp": datetime.now().isoformat(timespec="seconds"),
         "api": api,
@@ -230,7 +261,8 @@ def record_batch(api: str, dataset: str, symbols_count: int,
     }
     data["batches"].append(batch)
     data["total_bytes"] += bytes_estimated
-    data["usage_pct"] = round(data["total_bytes"] / DAILY_LIMIT_BYTES, 4)
+    data["quota_limit"] = limit
+    data["usage_pct"] = round(data["total_bytes"] / limit, 4) if limit > 0 else 0.0
     _save_acct_day(data)
     _save_global_day()
     return check_level()
@@ -246,7 +278,8 @@ def check_level(data: dict = None) -> str:
 
 def get_remaining_bytes(acct_idx: int = None) -> int:
     acct = _load_acct_day(acct_idx)
-    return max(0, DAILY_LIMIT_BYTES - acct["total_bytes"])
+    limit = get_daily_limit_bytes(acct_idx if acct_idx is not None else acct.get("account_idx", _active_account_idx))
+    return max(0, limit - acct["total_bytes"])
 
 
 def get_total_remaining_all() -> int:
@@ -300,7 +333,7 @@ def estimate_bytes(api: str, symbols: int, days: int, frequency: str = "1d") -> 
     wire_bytes = int(raw_bytes / 3)
     n = get_account_count() or 1
     total_remaining = get_total_remaining_all()
-    total_daily = DAILY_LIMIT_BYTES * n
+    total_daily = get_total_daily_limit_bytes()
     days_needed = max(1, wire_bytes // int(total_daily * STOP_THRESHOLD) + 1)
 
     return {
@@ -319,7 +352,7 @@ def estimate_bytes(api: str, symbols: int, days: int, frequency: str = "1d") -> 
 def print_status():
     n = get_account_count() or 1
     total_used = 0
-    total_limit = DAILY_LIMIT_BYTES * n
+    total_limit = get_total_daily_limit_bytes()
 
     print(f"\n📊 配额状态 ({n} 个账号, 总配额 {total_limit / 1024 / 1024:.0f} MB/天)")
     print(f"  日期: {_today_str()}")
@@ -330,12 +363,13 @@ def print_status():
         acct = _load_acct_day(i)
         used = acct["total_bytes"]
         total_used += used
+        limit = get_daily_limit_bytes(i)
         pct = acct["usage_pct"]
         level = _check_level_for_pct(pct)
         indicators = {"INFO": "🟢", "WARN": "🟡", "STOP": "🔴"}
         active = " ← 活跃" if i == _active_account_idx else ""
         print(f"  {indicators[level]} acct{i} ({key_label(i)}): "
-              f"{used / 1024 / 1024:.1f} / {DAILY_LIMIT_BYTES / 1024 / 1024:.0f} MB "
+              f"{used / 1024 / 1024:.1f} / {limit / 1024 / 1024:.0f} MB "
               f"({pct * 100:.1f}%) [{level}]{active}")
 
     total_pct = total_used / total_limit * 100 if total_limit > 0 else 0
@@ -387,9 +421,10 @@ def sync_from_api():
         import rqdatac
         quota = rqdatac.user.get_quota()
         acct = _load_acct_day()
+        limit = get_daily_limit_bytes(acct.get("account_idx", _active_account_idx))
         if "bytes_used" in quota:
             acct["api_bytes_used"] = quota["bytes_used"]
-            acct["api_bytes_limit"] = quota.get("bytes_limit", DAILY_LIMIT_BYTES)
+            acct["api_bytes_limit"] = quota.get("bytes_limit", limit)
             acct["api_remaining_days"] = quota.get("remaining_days")
             acct["api_license_type"] = quota.get("license_type")
             _save_acct_day(acct)

@@ -127,5 +127,5 @@ cn_eq_barra_cne6_jianghai/
 
 - **P3/P4 起始年**: 2005 因 H_F+VRA_WINDOW=460 天预热不足跳过, P3 实际从 2006 年起 (P4 从 2005 全覆盖)
 - **特质风险 λ_S=2.12 偏离 1.0**: winsorize 压缩 σ^TS 但截面偏差统计量用原始残差, VRA 放大补偿; 下一轮可让 `compute_specific_bias_stat` 也用 winsorized 残差修复
-- **Growth 2015/2020 vs CNE5 相关性 0.03-0.05**: 前期 Wind 一致预期数据不足 (ETOPF 覆盖窗口限制), 历史 OLS 难以替代 CNE5 的 IBES 预期数据
+- **Growth 2015/2020 vs CNE5 相关性 0.03-0.05**: MKT forecast 源已退役，EGRLF/SGRLF 暂回到历史 OLS fallback；ETOPF/ETOPF_C/EPSF_C 在替代 matrix 接入前不再生成。
 - **MidCap vs CNE5 sizenl 负相关**: 模型定义差异 (CNE6 对 Size 加权正交 vs CNE5 纯 LNCAP³ 标准化), 非 bug

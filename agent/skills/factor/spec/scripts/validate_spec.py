@@ -232,13 +232,6 @@ def check_backtest_param_table(spec_md: str) -> list[tuple[str, str]]:
         issues.append(("FAIL", "SPEC.7 Backtest参数表必须用 markdown 表格结构化声明参数"))
     if not re.search(r"`?rebalance_period`?", section_text):
         issues.append(("FAIL", "SPEC.7 Backtest参数表缺 `rebalance_period` (run_score_backtest 必填, 替代 legacy horizons)"))
-    for group, name in (("score", "adj_factor_field"), ("backtest", "adj_factor_field")):
-        if not _spec7_has_explicit_value(spec_md, name, group=group):
-            issues.append((
-                "FAIL",
-                f"SPEC.7 `{group}.{name}` 必须显式写当前值; "
-                "按原文写 matrix 名, 原文明确不复权则写 None, 禁止依赖默认复权字段",
-            ))
     for name in ("winsorize_sigma", "standardize"):
         if not _spec7_has_explicit_value(spec_md, name):
             issues.append((

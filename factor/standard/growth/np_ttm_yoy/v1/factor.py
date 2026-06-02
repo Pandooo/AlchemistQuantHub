@@ -3,7 +3,7 @@ import pandas as pd
 from quant_core.factor import BaseFactor, Dependency
 
 MAT = "ricequant_cn_eq_stock_fin_is_pit_net_profit_ttm"
-CLOSE = "gild_cn_eq_stock_quote_1d_close_price"
+CLOSE = "ricequant_cn_eq_stock_quote_1d_close"
 
 
 class Factor(BaseFactor):
@@ -28,8 +28,8 @@ class Factor(BaseFactor):
         mask = ttm.index <= target
         if not mask.any():
             return pd.Series(np.nan, index=ttm.columns)
-        prior = ttm.loc[ttm.index[mask][-1]]
-        cur = ttm.iloc[-1]
-        yoy = cur / prior - 1.0
-        yoy[prior.abs() < 1e-6] = np.nan
-        return yoy
+        prior = pd.to_numeric(ttm.loc[ttm.index[mask][-1]], errors="coerce")
+        cur = pd.to_numeric(ttm.iloc[-1], errors="coerce")
+        denom = prior.where(prior.abs() >= 1e-6)
+        yoy = cur / denom - 1.0
+        return yoy.replace([np.inf, -np.inf], np.nan)

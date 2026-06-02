@@ -10,13 +10,11 @@ import pandas as pd
 
 from scipy.signal import hilbert
 
-from quant_core.factor import BaseFactor, Dependency, Mask, PostProcess
+from quant_core.factor import BaseFactor, Dependency, Mask
 
-from quant_core.factor import WINSORIZE_3SIGMA, STANDARDIZE_RANK
+F_CLOSE = 'ricequant_cn_eq_stock_quote_1d_close'
 
-F_CLOSE = 'gild_cn_eq_stock_quote_1d_close_price'
-
-F_ADJ = 'gild_cn_eq_stock_quote_1d_adj_factor'
+F_ADJ = 'ricequant_cn_eq_stock_quote_1d_adj_factor'
 
 W_HILBERT = 60
 
@@ -25,8 +23,6 @@ L_AVG = 20
 WINDOW = W_HILBERT + L_AVG + 5
 
 COMMON_DEPS = (Dependency(F_CLOSE, window=WINDOW), Dependency(F_ADJ, window=WINDOW))
-
-COMMON_POST = (WINSORIZE_3SIGMA, STANDARDIZE_RANK)
 
 MIN_VALID_RATIO = 0.8
 
@@ -86,7 +82,7 @@ class Factor(BaseFactor):
     origin = 'self_built'
     dependencies = COMMON_DEPS
     masks = ()
-    post_processing = COMMON_POST
+    post_processing = ()
 
     def calc(self, data):
         close = data[F_CLOSE]

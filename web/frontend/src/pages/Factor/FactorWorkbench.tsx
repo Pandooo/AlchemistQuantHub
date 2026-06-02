@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { Input, Tabs, Button, Typography, Tooltip, Tag, Spin } from 'antd';
-import { PlusOutlined, SearchOutlined, CheckCircleOutlined, WarningOutlined, CloseCircleOutlined } from '@ant-design/icons';
+import { Input, Tabs, Typography, Tooltip, Tag, Spin } from 'antd';
+import { SearchOutlined, CheckCircleOutlined, WarningOutlined, CloseCircleOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import dayjs from 'dayjs';
@@ -214,8 +214,9 @@ const FactorWorkbench: React.FC = () => {
     pool: searchParams.get('pool') || 'all_market',
     preprocessMode: searchParams.get('mode') || 'raw',
     rebalancePeriod: Number(searchParams.get('period') || 20),
+    groups: Number(searchParams.get('groups') || 20),
     longMethod: searchParams.get('long') || 'group_top',
-    startDate: searchParams.get('start') || dayjs().subtract(1, 'year').format('YYYY-MM-DD'),
+    startDate: searchParams.get('start') || dayjs().subtract(5, 'year').format('YYYY-MM-DD'),
     endDate: searchParams.get('end') || dayjs().format('YYYY-MM-DD'),
     factorStatus: searchParams.get('status') || 'all',
   };
@@ -246,9 +247,6 @@ const FactorWorkbench: React.FC = () => {
             size="small"
             style={{ flex: 1 }}
           />
-          <Tooltip title="新建因子">
-            <Button type="text" size="small" icon={<PlusOutlined />} />
-          </Tooltip>
         </div>
 
         <div
@@ -340,6 +338,7 @@ const FactorWorkbench: React.FC = () => {
                 ...(patch.pool !== undefined ? { pool: patch.pool } : {}),
                 ...(patch.preprocessMode !== undefined ? { mode: patch.preprocessMode } : {}),
                 ...(patch.rebalancePeriod !== undefined ? { period: patch.rebalancePeriod } : {}),
+                ...(patch.groups !== undefined ? { groups: patch.groups } : {}),
                 ...(patch.longMethod !== undefined ? { long: patch.longMethod } : {}),
                 ...(patch.startDate !== undefined ? { start: patch.startDate } : {}),
                 ...(patch.endDate !== undefined ? { end: patch.endDate } : {}),

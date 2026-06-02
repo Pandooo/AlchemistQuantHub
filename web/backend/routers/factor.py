@@ -47,7 +47,7 @@ CACHE_ROOT = PROJECT_ROOT / ".data" / "cache" / "factor"
 def _list_standard_factors() -> list[dict]:
     """从 StateIndex 读取 factor_standard 实体列表."""
     from quant_core.state_index import query
-    entities = query.list_entities("factor_standard", with_deps=True)
+    entities = query.list_entities("factor_standard", with_deps=True, active_only=True)
     factors = []
     for e in entities:
         factors.append({
@@ -73,7 +73,7 @@ def _list_standard_factors() -> list[dict]:
 def _find_pipeline_entry(factor_code: str) -> dict | None:
     """从 StateIndex 查找单个 factor_standard 实体."""
     from quant_core.state_index import query
-    entity = query.get_entity("factor_standard", factor_code.upper())
+    entity = query.get_entity("factor_standard", factor_code.upper(), active_only=True)
     if entity is None:
         return None
     return {
@@ -732,9 +732,9 @@ async def research_image(factor_name: str, path: str = ""):
 def _standard_entity_for(factor_code: str) -> dict:
     """从 StateIndex 获取标准因子完整信息."""
     from quant_core.state_index import query
-    entity = query.get_entity("factor_standard", factor_code.upper())
+    entity = query.get_entity("factor_standard", factor_code.upper(), active_only=True)
     if entity is None:
-        entity = query.get_entity("factor_standard", factor_code.lower())
+        entity = query.get_entity("factor_standard", factor_code.lower(), active_only=True)
     if entity is None:
         raise HTTPException(status_code=404, detail=f"standard factor not found: {factor_code}")
     sp = entity.get("source_path", "")
@@ -886,22 +886,24 @@ def _score_cache_dir_for_report(cache_dir: Path, factor_code: str) -> Path:
 def _analysis_cells_for_cache(cache_dir: Path) -> list[dict]:
     """List available score analysis cells under standard and legacy cache layouts."""
     cells: list[dict] = []
-    analysis = cache_dir / "analysis"
-    if analysis.exists():
+    analysis_roots = sorted(p for p in cache_dir.glob("analysis*") if p.is_dir())
+    for analysis in analysis_roots:
         for pool_dir in sorted(p for p in analysis.iterdir() if p.is_dir()):
             for mode_dir in sorted(p for p in pool_dir.iterdir() if p.is_dir()):
                 for out_dir in sorted(p for p in mode_dir.iterdir() if p.is_dir()):
                     m = re.match(r"rebalance_(\d+)d$", out_dir.name)
                     if not m:
                         continue
+                    params = _read_json_file(out_dir / "params.json", {})
+                    groups = _finite(params.get("groups") or params.get("n_groups"))
                     if (out_dir / "long_nav.parquet").exists() or (out_dir / "summary.json").exists():
                         cells.append({
                             "layout": "analysis",
-                            "analysis_name": "analysis",
+                            "analysis_name": analysis.name,
                             "pool": pool_dir.name,
                             "preprocess_mode": mode_dir.name,
                             "rebalance_period": int(m.group(1)),
-                            "groups": None,
+                            "groups": int(groups) if groups is not None else None,
                             "path": out_dir,
                         })
     for out_dir in sorted(cache_dir.glob("analysis_*d_*g")):
@@ -920,6 +922,54 @@ def _analysis_cells_for_cache(cache_dir: Path) -> list[dict]:
     return cells
 
 
+def _select_analysis_cell_from_cells(
+    cells: list[dict],
+    *,
+    rebalance_period: int,
+    groups: int,
+    pool: str | None,
+    preprocess_mode: str | None,
+    analysis_name: str | None,
+) -> dict | None:
+    if not cells:
+        return None
+
+    desired_pool = (pool or "all_market").strip()
+    desired_mode = (preprocess_mode or "raw").strip()
+    desired_analysis = (analysis_name or "analysis").strip()
+    desired_groups = int(groups)
+
+    same_period = [cell for cell in cells if int(cell["rebalance_period"]) == int(rebalance_period)]
+    if same_period:
+        same_group = [
+            cell for cell in same_period
+            if (
+                (cell.get("groups") is not None and int(cell["groups"]) == desired_groups)
+                or (cell.get("groups") is None and desired_groups == 20)
+            )
+        ]
+        if not same_group:
+            return None
+        cells = same_group
+
+    def score(cell: dict) -> tuple[int, int, int, int, int, int]:
+        period_hit = int(cell["rebalance_period"] == int(rebalance_period))
+        cell_groups = cell.get("groups")
+        group_score = 1 if cell_groups is None else int(int(cell_groups) == desired_groups) * 2
+        analysis_hit = int(cell["analysis_name"] == desired_analysis)
+        pool_hit = int(cell["pool"] == desired_pool)
+        mode_hit = int(cell["preprocess_mode"] == desired_mode)
+        legacy_ok = int(cell["layout"] == "legacy" and desired_pool in {"", "all_market", "legacy"})
+        return (period_hit, group_score, analysis_hit, pool_hit or legacy_ok, mode_hit, int(cell["layout"] == "analysis"))
+
+    best = sorted(cells, key=score, reverse=True)[0]
+    if best["rebalance_period"] != int(rebalance_period):
+        exact_period = [cell for cell in cells if int(cell["rebalance_period"]) == int(rebalance_period)]
+        if exact_period:
+            best = sorted(exact_period, key=score, reverse=True)[0]
+    return best
+
+
 def _select_analysis_cell(
     cache_dir: Path,
     *,
@@ -929,28 +979,14 @@ def _select_analysis_cell(
     preprocess_mode: str | None,
     analysis_name: str | None,
 ) -> dict | None:
-    cells = _analysis_cells_for_cache(cache_dir)
-    if not cells:
-        return None
-
-    desired_pool = (pool or "all_market").strip()
-    desired_mode = (preprocess_mode or "raw").strip()
-    desired_analysis = (analysis_name or "analysis").strip()
-
-    def score(cell: dict) -> tuple[int, int, int, int, int]:
-        period_hit = int(cell["rebalance_period"] == int(rebalance_period))
-        analysis_hit = int(cell["analysis_name"] == desired_analysis)
-        pool_hit = int(cell["pool"] == desired_pool)
-        mode_hit = int(cell["preprocess_mode"] == desired_mode)
-        legacy_ok = int(cell["layout"] == "legacy" and desired_pool in {"", "all_market", "legacy"})
-        return (period_hit, analysis_hit, pool_hit or legacy_ok, mode_hit, int(cell["layout"] == "analysis"))
-
-    best = sorted(cells, key=score, reverse=True)[0]
-    if best["rebalance_period"] != int(rebalance_period):
-        exact_period = [cell for cell in cells if int(cell["rebalance_period"]) == int(rebalance_period)]
-        if exact_period:
-            best = sorted(exact_period, key=score, reverse=True)[0]
-    return best
+    return _select_analysis_cell_from_cells(
+        _analysis_cells_for_cache(cache_dir),
+        rebalance_period=rebalance_period,
+        groups=groups,
+        pool=pool,
+        preprocess_mode=preprocess_mode,
+        analysis_name=analysis_name,
+    )
 
 
 def _shared_artifact_path(out_dir: Path, name: str) -> Path:
@@ -994,6 +1030,61 @@ def _backtest_report_missing_detail(factor_code: str, out_dir: Path) -> str:
     )
 
 
+def _cell_group(cell: dict) -> int:
+    """Existing expanded analysis dirs without a group marker are 20-group cells."""
+    return int(cell.get("groups") or 20)
+
+
+def _analysis_facets(cells: list[dict]) -> dict:
+    return {
+        "rebalance_periods": sorted({int(cell["rebalance_period"]) for cell in cells}),
+        "groups": sorted({_cell_group(cell) for cell in cells}, reverse=True),
+        "pools": sorted({str(cell["pool"]) for cell in cells}),
+        "preprocess_modes": sorted({str(cell["preprocess_mode"]) for cell in cells}),
+    }
+
+
+def _format_facet_values(values: list | tuple | set) -> str:
+    return ", ".join(str(v) for v in values) if values else "-"
+
+
+def _analysis_missing_detail(
+    factor_code: str,
+    cache_dir: Path,
+    out_dir: Path,
+    *,
+    rebalance_period: int,
+    groups: int,
+    pool: str,
+    preprocess_mode: str,
+) -> str:
+    cells = _analysis_cells_for_cache(cache_dir)
+    scoped = [
+        cell for cell in cells
+        if int(cell["rebalance_period"]) == int(rebalance_period)
+        and str(cell["pool"]) == str(pool)
+        and str(cell["preprocess_mode"]) == str(preprocess_mode)
+    ]
+    if scoped:
+        available_groups = sorted({_cell_group(cell) for cell in scoped}, reverse=True)
+        return (
+            f"{factor_code} 暂无 {pool}/{preprocess_mode}/{rebalance_period}D/{groups}组 标准回测产物；"
+            f"当前该口径已生成分组: {', '.join(str(g) for g in available_groups)}。"
+            "Web 不在请求线程内实时计算因子/回测；请切换到已有分组，或通过 factor_standard backtest "
+            f"生成 {groups} 组产物。"
+        )
+    if cells:
+        facets = _analysis_facets(cells)
+        return (
+            f"{factor_code} 暂无所选标准回测口径: {pool}/{preprocess_mode}/{rebalance_period}D/{groups}组；"
+            f"可用窗口: {_format_facet_values(facets['rebalance_periods'])}，"
+            f"可用分组: {_format_facet_values(facets['groups'])}，"
+            f"可用 universe: {_format_facet_values(facets['pools'])}，"
+            f"可用处理口径: {_format_facet_values(facets['preprocess_modes'])}。"
+        )
+    return _backtest_report_missing_detail(factor_code, out_dir)
+
+
 @router.get("/detail/{factor_code}/backtest-report")
 async def factor_backtest_report(
     factor_code: str,
@@ -1025,7 +1116,15 @@ async def factor_backtest_report(
     if cell is None or not out_dir.exists():
         raise HTTPException(
             status_code=404,
-            detail=_backtest_report_missing_detail(factor_code, out_dir),
+            detail=_analysis_missing_detail(
+                factor_code,
+                cache_dir,
+                out_dir,
+                rebalance_period=int(rebalance_period),
+                groups=int(groups),
+                pool=pool,
+                preprocess_mode=preprocess_mode,
+            ),
         )
 
     required = ["long_nav.parquet", "group_nav.parquet", "ic_series.parquet", "coverage.parquet"]
@@ -1368,6 +1467,26 @@ def _latest_window_metrics(out_dir: Path, *, long_method: str, horizon: str) -> 
     try:
         import pandas as pd
 
+        if horizon in {"1y", "ytd"}:
+            yearly_path = out_dir / "summary_by_year.parquet"
+            if yearly_path.exists():
+                frame = pd.read_parquet(yearly_path)
+                if not frame.empty:
+                    row = frame.sort_values("year").iloc[-1].to_dict()
+                    year = str(int(row["year"])) if "year" in row and pd.notna(row["year"]) else ""
+                    return _ensure_annualized_fields({
+                        "cumulative_return": row.get("long_cumulative_return"),
+                        "relative_return": row.get("long_relative_return"),
+                        "max_drawdown": row.get("max_drawdown"),
+                        "sharpe": row.get("sharpe"),
+                        "ic": row.get("ic"),
+                        "icir": row.get("icir"),
+                        "coverage": row.get("coverage"),
+                        "metric_horizon": "ytd" if horizon == "ytd" else "1y",
+                        "metric_date": year,
+                        "metric_source": "summary_by_year",
+                    }, horizon="1y", metric_date=year)
+
         labels_path = out_dir / "period_labels.parquet"
         if labels_path.exists():
             frame = pd.read_parquet(labels_path).reset_index()
@@ -1394,26 +1513,6 @@ def _latest_window_metrics(out_dir: Path, *, long_method: str, horizon: str) -> 
                     horizon=str(latest["metric_horizon"]),
                     metric_date=str(latest["metric_date"]),
                 )
-
-        if horizon in {"1y", "ytd"}:
-            yearly_path = out_dir / "summary_by_year.parquet"
-            if yearly_path.exists():
-                frame = pd.read_parquet(yearly_path)
-                if not frame.empty:
-                    row = frame.sort_values("year").iloc[-1].to_dict()
-                    year = str(int(row["year"])) if "year" in row and pd.notna(row["year"]) else ""
-                    return _ensure_annualized_fields({
-                        "cumulative_return": row.get("long_cumulative_return"),
-                        "relative_return": row.get("long_relative_return"),
-                        "max_drawdown": row.get("max_drawdown"),
-                        "sharpe": row.get("sharpe"),
-                        "ic": row.get("ic"),
-                        "icir": row.get("icir"),
-                        "coverage": row.get("coverage"),
-                        "metric_horizon": "ytd" if horizon == "ytd" else "1y",
-                        "metric_date": year,
-                        "metric_source": "summary_by_year",
-                    }, horizon="1y", metric_date=year)
     except Exception:  # noqa: BLE001
         return {}
     return {}
@@ -1532,6 +1631,70 @@ def _period_snapshot_rows_for_factor(
     end: str | None,
     horizons: tuple[str, ...] = LABEL_HORIZONS,
 ) -> list[dict]:
+    yearly_path = _shared_artifact_path(out_dir, "summary_by_year.parquet")
+    if yearly_path.exists():
+        try:
+            import pandas as pd
+
+            frame = pd.read_parquet(yearly_path)
+        except Exception:  # noqa: BLE001
+            frame = None
+        if frame is not None and not frame.empty:
+            frame = frame.sort_values("year")
+            if end and "year" in frame.columns:
+                try:
+                    end_year = int(str(end)[:4])
+                    frame = frame[frame["year"].astype(int) <= end_year]
+                except Exception:  # noqa: BLE001
+                    pass
+            if not frame.empty:
+                row = frame.iloc[-1].to_dict()
+                year = str(int(row["year"])) if "year" in row and pd.notna(row["year"]) else ""
+                rows: list[dict] = []
+                for metric_horizon in ("1y", "ytd"):
+                    if metric_horizon not in horizons:
+                        continue
+                    selected = _ensure_annualized_fields({
+                        "cumulative_return": row.get("long_cumulative_return"),
+                        "relative_return": row.get("long_relative_return"),
+                        "max_drawdown": row.get("max_drawdown"),
+                        "sharpe": row.get("sharpe"),
+                        "ic": row.get("ic"),
+                        "icir": row.get("icir"),
+                        "coverage": row.get("coverage"),
+                    }, horizon="1y", metric_date=year)
+                    rows.append({
+                        "factor_code": factor.get("factor_code"),
+                        "factor_name": factor.get("factor_name") or factor.get("name") or factor.get("factor_code"),
+                        "style": factor.get("style") or factor.get("category") or "other",
+                        "analysis_name": cell["analysis_name"],
+                        "pool": cell["pool"],
+                        "preprocess_mode": cell["preprocess_mode"],
+                        "rebalance_period": int(cell["rebalance_period"]),
+                        "long_method": long_method,
+                        "metric_horizon": metric_horizon,
+                        "metric_date": year,
+                        "metric_source": "summary_by_year",
+                        "result_path": str(out_dir.relative_to(PROJECT_ROOT)),
+                        "cache_path": str(cache_dir.relative_to(PROJECT_ROOT)),
+                        "cumulative_return": _metric_value(selected, "cumulative_return", "long_cumulative_return"),
+                        "relative_return": _metric_value(selected, "relative_return", "long_relative_return"),
+                        "annualized_return": _metric_value(selected, "annualized_return", "long_annualized_return"),
+                        "relative_annualized_return": _metric_value(
+                            selected,
+                            "relative_annualized_return",
+                            "long_relative_annualized_return",
+                        ),
+                        "max_drawdown": _metric_value(selected, "max_drawdown"),
+                        "volatility": _metric_value(selected, "volatility"),
+                        "sharpe": _metric_value(selected, "sharpe"),
+                        "calmar": _metric_value(selected, "calmar"),
+                        "ic": _metric_value(selected, "ic"),
+                        "icir": _metric_value(selected, "icir"),
+                        "coverage": _metric_value(selected, "coverage"),
+                    })
+                return rows
+
     labels_path = _shared_artifact_path(out_dir, "period_labels.parquet")
     if not labels_path.exists():
         return []
@@ -1682,17 +1845,30 @@ def _analysis_metric_row(
 
 
 def _dashboard_pairwise_rows(*, horizon: str, limit: int) -> tuple[list[dict], dict]:
-    path = CACHE_ROOT / "_cross_factor_correlation" / "pairwise_window_stats.parquet"
+    official_path = CACHE_ROOT / "factor_pairwise_correlations" / "pairwise_window_stats.parquet"
+    legacy_path = CACHE_ROOT / "_cross_factor_correlation" / "pairwise_window_stats.parquet"
+    path = official_path
+    source_status = "ok"
+    if not path.exists() and legacy_path.exists():
+        path = legacy_path
+        source_status = "fallback_legacy"
     if not path.exists():
-        return [], {"status": "missing", "path": str(path.relative_to(PROJECT_ROOT))}
+        return [], {"status": "missing", "path": str(official_path.relative_to(PROJECT_ROOT))}
     try:
         import pandas as pd
 
         frame = pd.read_parquet(path).reset_index()
     except Exception as exc:  # noqa: BLE001
-        return [], {"status": "error", "error": f"{type(exc).__name__}: {exc}"}
+        return [], {
+            "status": "error",
+            "path": str(path.relative_to(PROJECT_ROOT)),
+            "error": f"{type(exc).__name__}: {exc}",
+        }
     if frame.empty:
-        return [], {"status": "empty", "path": str(path.relative_to(PROJECT_ROOT))}
+        return [], {
+            "status": "empty" if source_status == "ok" else source_status,
+            "path": str(path.relative_to(PROJECT_ROOT)),
+        }
     if "horizon" in frame.columns:
         scoped = frame[frame["horizon"].astype(str) == str(horizon)]
         if scoped.empty:
@@ -1720,8 +1896,9 @@ def _dashboard_pairwise_rows(*, horizon: str, limit: int) -> tuple[list[dict], d
             "n_obs": _finite(row.get("n_obs")),
         })
     return rows, {
-        "status": "ok",
+        "status": source_status,
         "path": str(path.relative_to(PROJECT_ROOT)),
+        "official_path": str(official_path.relative_to(PROJECT_ROOT)),
         "latest_date": str(latest)[:10] if latest is not None else "",
     }
 
@@ -1991,6 +2168,7 @@ def _style_trajectory_for_factor(
     pool: str,
     preprocess_mode: str,
     rebalance_period: int,
+    groups: int,
     long_method: str,
     start: str | None,
     end: str | None,
@@ -2004,7 +2182,7 @@ def _style_trajectory_for_factor(
     cell = _select_analysis_cell(
         cache_dir,
         rebalance_period=rebalance_period,
-        groups=20,
+        groups=groups,
         pool=pool,
         preprocess_mode=preprocess_mode,
         analysis_name="analysis",
@@ -2069,6 +2247,7 @@ async def factor_style_trajectory(
     pool: str = "all_market",
     preprocess_mode: str = "raw",
     rebalance_period: int = 10,
+    groups: int = 20,
     long_method: str = "group_top",
     start: str | None = None,
     end: str | None = None,
@@ -2085,6 +2264,7 @@ async def factor_style_trajectory(
             pool=pool,
             preprocess_mode=preprocess_mode,
             rebalance_period=int(rebalance_period),
+            groups=int(groups),
             long_method=long_method,
             start=start,
             end=end,
@@ -2111,6 +2291,8 @@ async def factor_style_trajectory(
         style = str(row.get("style") or "other")
         styles[style] = styles.get(style, 0) + 1
     warnings: list[str] = []
+    if skip_reasons.get("missing_analysis"):
+        warnings.append("当前筛选口径没有匹配的标准回测产物；请切换到已有分组/窗口，或先生成对应产物。")
     if skip_reasons.get("empty_barra_regression"):
         warnings.append(
             "部分标准因子的 barra_regression.parquet 为空；需要用包含 barra_fields 和 style/barra_regression 输出的 factor_standard backtest 重新生成。"
@@ -2127,6 +2309,7 @@ async def factor_style_trajectory(
             "pool": pool,
             "preprocess_mode": preprocess_mode,
             "rebalance_period": int(rebalance_period),
+            "groups": int(groups),
             "long_method": long_method,
             "start": start,
             "end": end,
@@ -2157,6 +2340,7 @@ async def factor_dashboard(
     pool: str = "all_market",
     preprocess_mode: str = "raw",
     rebalance_period: int = 10,
+    groups: int = 20,
     long_method: str = "group_top",
     horizon: str = "1y",
     start: str | None = None,
@@ -2169,6 +2353,7 @@ async def factor_dashboard(
     period_snapshot_rows: list[dict] = []
     cache_ready = 0
     analysis_ready = 0
+    available_cells: list[dict] = []
     style_counts: dict[str, int] = {}
     for factor in factors:
         style = str(factor.get("style") or factor.get("category") or "other")
@@ -2179,10 +2364,12 @@ async def factor_dashboard(
             cache_ready += 1
         except HTTPException:
             continue
-        cell = _select_analysis_cell(
-            cache_dir,
+        factor_cells = _analysis_cells_for_cache(cache_dir)
+        available_cells.extend(factor_cells)
+        cell = _select_analysis_cell_from_cells(
+            factor_cells,
             rebalance_period=rebalance_period,
-            groups=20,
+            groups=groups,
             pool=pool,
             preprocess_mode=preprocess_mode,
             analysis_name="analysis",
@@ -2216,6 +2403,14 @@ async def factor_dashboard(
     pairwise_rows, pairwise_meta = _dashboard_pairwise_rows(horizon=horizon, limit=limit)
     clusters = _dashboard_style_clusters(metric_rows, pairwise_rows)
     cluster_graph = _dashboard_style_cluster_graph(metric_rows, pairwise_rows)
+    facets = _analysis_facets(available_cells)
+    warnings: list[str] = []
+    if cache_ready and not analysis_ready:
+        warnings.append(
+            "当前筛选口径没有匹配的标准回测产物；"
+            f"可用分组: {_format_facet_values(facets['groups'])}，"
+            f"可用窗口: {_format_facet_values(facets['rebalance_periods'])}。"
+        )
 
     sharpe_vals = [row["sharpe"] for row in metric_rows if row.get("sharpe") is not None]
     ic_vals = [row["ic"] for row in metric_rows if row.get("ic") is not None]
@@ -2224,11 +2419,17 @@ async def factor_dashboard(
             "pool": pool,
             "preprocess_mode": preprocess_mode,
             "rebalance_period": int(rebalance_period),
+            "groups": int(groups),
             "long_method": long_method,
             "horizon": horizon,
             "start": start,
             "end": end,
         },
+        "available_rebalance_periods": facets["rebalance_periods"],
+        "available_groups": facets["groups"],
+        "available_pools": facets["pools"],
+        "available_preprocess_modes": facets["preprocess_modes"],
+        "warnings": warnings,
         "summary": {
             "factor_total": len(factors),
             "cache_ready": cache_ready,
@@ -3130,7 +3331,11 @@ def _describe_factor_topology(factor_code: str) -> str:
     lines.append("")
     lines.append("### Cache 状态")
     from quant_core.state_index import query as sq
-    cache_entity = sq.get_entity("factor_standard", match.get("factor_code", "").upper())
+    cache_entity = sq.get_entity(
+        "factor_standard",
+        match.get("factor_code", "").upper(),
+        active_only=True,
+    )
     if cache_entity and cache_entity.get("last_date"):
         lines.append(f"- StateIndex: last_date={cache_entity['last_date']}, "
                      f"last_run_mode={cache_entity.get('last_run_mode', '?')}, "

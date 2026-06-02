@@ -27,7 +27,7 @@ def main() -> int:
     if not args.check and not args.dry_run:
         scan_factor_standard()
 
-    entities = query.list_entities("factor_standard", with_deps=True)
+    entities = query.list_entities("factor_standard", with_deps=True, active_only=True)
     total_deps = sum(len(e.get("dependencies", [])) for e in entities)
 
     if args.check or args.dry_run:

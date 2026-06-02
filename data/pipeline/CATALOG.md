@@ -147,7 +147,6 @@
 
 | 数据集 | 缓存路径 | 说明 |
 |--------|---------|------|
-| `mkt_cn_eq_stock_forecast` | `.cache/mkt/cn_eq_stock_forecast/` | A 股一致预期 (朝阳永续 CN_EQ_STOCK_FORECAST, 2006~2026, 待全量重拉) |
 | `mkt_cn_eq_barra_cne5` | `.cache/mkt/cn_eq_barra_cne5/rsk/` | Barra CNE5 官方因子: 暴露+风险项 (rsk, 2000~2027). `scripts/mkt_export.py --only rsk` 搬运 (P1 -i N 增量已上线). ⚠️ dret 源端仅 2000~2001 无法用, 已删 |
 | `mysteel_cn_spot_i_price` | `.cache/mysteel/cn_spot_i/price/` | 铁矿石现货 (2 个指标) |
 | `mysteel_cn_spot_i_margin` | `.cache/mysteel/cn_spot_i/margin/` | 铁矿石进口利润 PB粉/超特粉/巴混 (3 个指标) |

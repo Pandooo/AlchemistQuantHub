@@ -136,7 +136,7 @@ def check_model_artifacts(std_dir: Path) -> tuple[bool, str]:
     payload = None
     try:
         from quant_core.state_index import query
-        entity = query.get_entity("factor_standard", factor_code)
+        entity = query.get_entity("factor_standard", factor_code, active_only=True)
         if entity and entity.get("model_artifacts"):
             payload = json.loads(entity["model_artifacts"]) if isinstance(entity["model_artifacts"], str) else entity["model_artifacts"]
     except Exception:
@@ -246,7 +246,7 @@ def check_model_update_policy(std_dir: Path) -> tuple[bool, str]:
     policy = None
     try:
         from quant_core.state_index import query
-        entity = query.get_entity("factor_standard", factor_code)
+        entity = query.get_entity("factor_standard", factor_code, active_only=True)
         if entity and entity.get("model_update_policy"):
             policy = json.loads(entity["model_update_policy"]) if isinstance(entity["model_update_policy"], str) else entity["model_update_policy"]
     except Exception:
@@ -370,7 +370,7 @@ def check_cache_third_layer(std_dir: Path) -> tuple[bool, str]:
     entry: dict | None = None
     try:
         from quant_core.state_index import query
-        e = query.get_entity("factor_standard", factor_code)
+        e = query.get_entity("factor_standard", factor_code, active_only=True)
         if e:
             entry = {"factor_code": factor_code, "style": e.get("category", ""), "category": e.get("category", "")}
     except Exception:  # noqa: BLE001
@@ -405,7 +405,7 @@ def check_dependency_projection(std_dir: Path) -> tuple[bool, str]:
 
     try:
         from quant_core.state_index import query
-        all_entities = query.list_entities("factor_standard", with_deps=True)
+        all_entities = query.list_entities("factor_standard", with_deps=True, active_only=True)
     except Exception:
         return False, "StateIndex 不可用"
 
@@ -466,10 +466,10 @@ def check_catalog_entry(std_dir: Path) -> tuple[bool, str]:
 
     try:
         from quant_core.state_index import query
-        entity = query.get_entity("factor_standard", factor_code)
+        entity = query.get_entity("factor_standard", factor_code, active_only=True)
         if not entity:
             return False, f"StateIndex 中未找到 factor_code={factor_code!r} (scan 未刷新)"
-        total = len(query.list_entities("factor_standard"))
+        total = len(query.list_entities("factor_standard", active_only=True))
         return True, f"StateIndex 含 {factor_code} entity ({total} 个标准因子总数)"
     except Exception:
         return False, "StateIndex 不可用"

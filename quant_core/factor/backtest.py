@@ -2185,6 +2185,23 @@ def _build_daily_staggered_nav(
         period=params.main_rebalance_period(),
         fuzzy=params.fuzzy_rebalance_start,
     )
+    sequence_items = [(idx, seq) for idx, seq in enumerate(sequences)]
+    allow_fixed_offset_fallback = (
+        not params.fuzzy_rebalance_start
+        and len(sequences) == 1
+        and params.main_rebalance_period() > 1
+    )
+    if allow_fixed_offset_fallback:
+        all_offsets = _signal_date_sequences(
+            signal_dates,
+            close.index,
+            period=params.main_rebalance_period(),
+            fuzzy=True,
+        )
+        primary = sequences[0]
+        for offset, sequence in enumerate(all_offsets):
+            if not sequence.equals(primary):
+                sequence_items.append((offset, sequence))
     warnings: list[str] = []
     if params.fuzzy_rebalance_start and len(sequences) > 1:
         warnings.append(
@@ -2194,7 +2211,7 @@ def _build_daily_staggered_nav(
     return_frames: list[pd.DataFrame] = []
     group_frames: list[pd.DataFrame] = []
     offset_frames: list[pd.DataFrame] = []
-    for offset, sequence in enumerate(sequences):
+    for offset, sequence in sequence_items:
         single = _compute_single_start_daily_nav(
             score.reindex(sequence),
             close,
@@ -2217,6 +2234,12 @@ def _build_daily_staggered_nav(
                 }
             )
         )
+        if allow_fixed_offset_fallback:
+            if offset != 0:
+                warnings.append(
+                    f"fixed rebalance offset 0 had no valid window; used first valid offset {offset}"
+                )
+            break
     if not nav_frames:
         raise ValueError("cannot build score backtest nav: no valid rebalance window")
     long_nav = _average_nav_frames(nav_frames)
@@ -2477,22 +2500,45 @@ def _barra_correlation(
 ) -> pd.DataFrame:
     if not barra_factors:
         return pd.DataFrame(index=score.index)
-    out = pd.DataFrame(index=score.index)
-    membership_items = list((memberships or {}).items()) or [("", None)]
-    for name, exposure in barra_factors.items():
-        aligned = exposure.reindex(index=score.index, columns=score.columns)
-        for method, membership in membership_items:
+    score_values = score.to_numpy(dtype=float, copy=False)
+    score_valid = np.isfinite(score_values)
+    factor_names = tuple(barra_factors.keys())
+    aligned_values = {
+        name: exposure.reindex(index=score.index, columns=score.columns).to_numpy(dtype=float, copy=False)
+        for name, exposure in barra_factors.items()
+    }
+    membership_arrays = [
+        (
+            method,
+            membership.reindex(index=score.index, columns=score.columns).fillna(False).to_numpy(dtype=bool, copy=False)
+            if membership is not None
+            else None,
+        )
+        for method, membership in (list((memberships or {}).items()) or [("", None)])
+    ]
+    output_columns: dict[str, list[float]] = {}
+    for name in factor_names:
+        x_values = aligned_values[name]
+        x_valid = np.isfinite(x_values)
+        for method, membership_array in membership_arrays:
             vals: list[float] = []
-            for dt in score.index:
-                s = score.loc[dt]
-                x = aligned.loc[dt]
-                valid = s.notna() & x.notna()
-                if membership is not None and dt in membership.index:
-                    valid &= membership.loc[dt].reindex(score.columns).fillna(False)
-                vals.append(float(s[valid].corr(x[valid])) if valid.sum() >= 3 else float("nan"))
+            for row_idx in range(len(score.index)):
+                valid = score_valid[row_idx] & x_valid[row_idx]
+                if membership_array is not None:
+                    valid &= membership_array[row_idx]
+                n_obs = int(valid.sum())
+                if n_obs >= 3:
+                    y = score_values[row_idx, valid]
+                    x = x_values[row_idx, valid]
+                    y_std = float(np.std(y, ddof=1))
+                    x_std = float(np.std(x, ddof=1))
+                    if y_std > 0 and x_std > 0 and not (math.isnan(y_std) or math.isnan(x_std)):
+                        vals.append(float(np.corrcoef(y, x)[0, 1]))
+                        continue
+                vals.append(float("nan"))
             col = f"{method}__{name}" if method else str(name)
-            out[col] = vals
-    return out
+            output_columns[col] = vals
+    return pd.DataFrame(output_columns, index=score.index)
 
 
 def _barra_regression(
@@ -2506,26 +2552,35 @@ def _barra_regression(
     if not barra_factors:
         return pd.DataFrame(index=score.index)
     factor_names = tuple(barra_factors.keys())
-    aligned = {
-        name: exposure.reindex(index=score.index, columns=score.columns)
+    score_values = score.to_numpy(dtype=float, copy=False)
+    factor_values = {
+        name: exposure.reindex(index=score.index, columns=score.columns).to_numpy(dtype=float, copy=False)
         for name, exposure in barra_factors.items()
     }
-    out = pd.DataFrame(index=score.index)
-    membership_items = list((memberships or {}).items()) or [("", None)]
-    for method, membership in membership_items:
+    base_valid = np.isfinite(score_values)
+    for values in factor_values.values():
+        base_valid &= np.isfinite(values)
+    membership_arrays = [
+        (
+            method,
+            membership.reindex(index=score.index, columns=score.columns).fillna(False).to_numpy(dtype=bool, copy=False)
+            if membership is not None
+            else None,
+        )
+        for method, membership in (list((memberships or {}).items()) or [("", None)])
+    ]
+    output_columns: dict[str, list[float]] = {}
+    for method, membership_array in membership_arrays:
         prefix = f"{method}__" if method else ""
         betas: dict[str, list[float]] = {name: [] for name in factor_names}
         intercepts: list[float] = []
         r2s: list[float] = []
         adj_r2s: list[float] = []
         n_obs_values: list[float] = []
-        for dt in score.index:
-            y = score.loc[dt]
-            valid = y.notna()
-            for exposure in aligned.values():
-                valid &= exposure.loc[dt].notna()
-            if membership is not None and dt in membership.index:
-                valid &= membership.loc[dt].reindex(score.columns).fillna(False)
+        for row_idx in range(len(score.index)):
+            valid = base_valid[row_idx].copy()
+            if membership_array is not None:
+                valid &= membership_array[row_idx]
             n_obs = int(valid.sum())
             n_obs_values.append(float(n_obs))
             row_betas = {name: float("nan") for name in factor_names}
@@ -2533,14 +2588,14 @@ def _barra_regression(
             r2 = float("nan")
             adj_r2 = float("nan")
             if n_obs >= len(factor_names) + 2:
-                y_values = y[valid].astype(float).to_numpy()
+                y_values = score_values[row_idx, valid]
                 y_std = float(np.std(y_values, ddof=1))
                 if y_std > 0 and not math.isnan(y_std):
                     y_reg = (y_values - float(np.mean(y_values))) / y_std
                     x_columns: list[np.ndarray] = []
                     active_names: list[str] = []
                     for name in factor_names:
-                        x_values = aligned[name].loc[dt, valid].astype(float).to_numpy()
+                        x_values = factor_values[name][row_idx, valid]
                         x_std = float(np.std(x_values, ddof=1))
                         if x_std > 0 and not math.isnan(x_std):
                             x_columns.append((x_values - float(np.mean(x_values))) / x_std)
@@ -2567,12 +2622,12 @@ def _barra_regression(
             r2s.append(r2)
             adj_r2s.append(adj_r2)
         for name in factor_names:
-            out[f"{prefix}beta__{name}"] = betas[name]
-        out[f"{prefix}intercept"] = intercepts
-        out[f"{prefix}r2"] = r2s
-        out[f"{prefix}adj_r2"] = adj_r2s
-        out[f"{prefix}n_obs"] = n_obs_values
-    return out
+            output_columns[f"{prefix}beta__{name}"] = betas[name]
+        output_columns[f"{prefix}intercept"] = intercepts
+        output_columns[f"{prefix}r2"] = r2s
+        output_columns[f"{prefix}adj_r2"] = adj_r2s
+        output_columns[f"{prefix}n_obs"] = n_obs_values
+    return pd.DataFrame(output_columns, index=score.index)
 
 
 def _label_window_dates(index: pd.DatetimeIndex, pos: int, horizon: str) -> pd.DatetimeIndex:
@@ -2746,16 +2801,98 @@ def _write_legacy_outputs(
             group_payload["long_short_returns"].to_frame(name="long_short_returns").to_parquet(out_dir / f"groups_{period}d_long_short_returns.parquet")
 
 
+def summarize_cross_factor_pairwise_windows(
+    pairwise_by_date: pd.DataFrame,
+    *,
+    windows: tuple[str, ...] | list[str] | str = DEFAULT_LABEL_WINDOWS,
+    target_dates: pd.DatetimeIndex | list[pd.Timestamp] | list[str] | None = None,
+    target_pairs: set[tuple[str, str]] | None = None,
+) -> pd.DataFrame:
+    """Summarize daily pairwise factor correlations by rolling label windows."""
+    if pairwise_by_date is None or pairwise_by_date.empty:
+        return pd.DataFrame()
+
+    pairwise = pairwise_by_date.reset_index()
+    required = {"date", "factor_a", "factor_b", "corr"}
+    if not required.issubset(pairwise.columns):
+        missing = sorted(required - set(pairwise.columns))
+        raise ValueError(f"pairwise_by_date missing columns: {missing}")
+
+    pairwise = pairwise.copy()
+    pairwise["date"] = pd.to_datetime(pairwise["date"], errors="coerce")
+    pairwise = pairwise.dropna(subset=["date", "factor_a", "factor_b"])
+    if pairwise.empty:
+        return pd.DataFrame()
+
+    pairwise["factor_a"] = pairwise["factor_a"].astype(str).str.upper()
+    pairwise["factor_b"] = pairwise["factor_b"].astype(str).str.upper()
+    pairwise[["factor_a", "factor_b"]] = pd.DataFrame(
+        [
+            tuple(sorted((str(a).upper(), str(b).upper())))
+            for a, b in zip(pairwise["factor_a"], pairwise["factor_b"], strict=False)
+        ],
+        index=pairwise.index,
+    )
+    pairwise = pairwise[pairwise["factor_a"] != pairwise["factor_b"]]
+    if target_pairs:
+        normalized_pairs = {tuple(sorted((str(a).upper(), str(b).upper()))) for a, b in target_pairs}
+        pairwise = pairwise[
+            [
+                (a, b) in normalized_pairs
+                for a, b in zip(pairwise["factor_a"], pairwise["factor_b"], strict=False)
+            ]
+        ]
+    if pairwise.empty:
+        return pd.DataFrame()
+
+    target_date_set: set[pd.Timestamp] | None = None
+    if target_dates is not None:
+        target_date_set = {pd.Timestamp(dt).normalize() for dt in pd.to_datetime(target_dates)}
+
+    pairwise = pairwise.sort_values(["factor_a", "factor_b", "date"]).reset_index(drop=True)
+    window_names = _normalize_label_windows(windows)
+    stat_rows: list[dict[str, Any]] = []
+    for (factor_a, factor_b), sub in pairwise.groupby(["factor_a", "factor_b"], sort=True):
+        sub = sub.sort_values("date")
+        dates = pd.DatetimeIndex(sub["date"])
+        corr = pd.Series(sub["corr"].to_numpy(dtype=float), index=dates)
+        for pos, dt in enumerate(dates):
+            if target_date_set is not None and pd.Timestamp(dt).normalize() not in target_date_set:
+                continue
+            for horizon in window_names:
+                idx = _label_window_dates(dates, pos, horizon)
+                vals = corr.reindex(idx).dropna()
+                stat_rows.append(
+                    {
+                        "date": pd.Timestamp(dt),
+                        "factor_a": factor_a,
+                        "factor_b": factor_b,
+                        "horizon": horizon,
+                        "corr_mean": float(vals.mean()) if len(vals) else float("nan"),
+                        "corr_abs_mean": float(vals.abs().mean()) if len(vals) else float("nan"),
+                        "corr_last": float(corr.loc[dt]) if pd.notna(corr.loc[dt]) else float("nan"),
+                        "n_obs": int(len(vals)),
+                    }
+                )
+    window_stats = pd.DataFrame(stat_rows)
+    if not window_stats.empty:
+        window_stats = window_stats.set_index(["date", "factor_a", "factor_b", "horizon"]).sort_index()
+    return window_stats
+
+
 def compute_cross_factor_pairwise_correlations(
     score_frames: dict[str, pd.DataFrame],
     *,
     windows: tuple[str, ...] | list[str] | str = DEFAULT_LABEL_WINDOWS,
     min_symbols: int = 20,
+    window_stats_target_dates: pd.DatetimeIndex | list[pd.Timestamp] | list[str] | str | None = None,
 ) -> dict[str, pd.DataFrame]:
     """Compute per-date pairwise cross-sectional correlations across factors.
 
     ``score_frames`` should be the original standard factor scores.  The
     function returns a daily long-form pair table plus rolling window summaries.
+    ``window_stats_target_dates="latest"`` keeps the full daily table but only
+    materializes the latest window snapshot for lightweight dashboard use.
     It performs no factor calculation; it only consumes already materialized
     score cache frames.
     """
@@ -2808,33 +2945,17 @@ def compute_cross_factor_pairwise_correlations(
             "pairwise_window_stats": pd.DataFrame(),
         }
     pairwise = pairwise.sort_values(["factor_a", "factor_b", "date"]).reset_index(drop=True)
-    window_names = _normalize_label_windows(windows)
-    stat_rows: list[dict[str, Any]] = []
-    for (factor_a, factor_b), sub in pairwise.groupby(["factor_a", "factor_b"], sort=True):
-        sub = sub.sort_values("date")
-        dates = pd.DatetimeIndex(sub["date"])
-        corr = pd.Series(sub["corr"].to_numpy(dtype=float), index=dates)
-        for pos, dt in enumerate(dates):
-            for horizon in window_names:
-                idx = _label_window_dates(dates, pos, horizon)
-                vals = corr.reindex(idx).dropna()
-                stat_rows.append(
-                    {
-                        "date": pd.Timestamp(dt),
-                        "factor_a": factor_a,
-                        "factor_b": factor_b,
-                        "horizon": horizon,
-                        "corr_mean": float(vals.mean()) if len(vals) else float("nan"),
-                        "corr_abs_mean": float(vals.abs().mean()) if len(vals) else float("nan"),
-                        "corr_last": float(corr.loc[dt]) if pd.notna(corr.loc[dt]) else float("nan"),
-                        "n_obs": int(len(vals)),
-                    }
-                )
-    window_stats = pd.DataFrame(stat_rows)
-    if not window_stats.empty:
-        window_stats = window_stats.set_index(["date", "factor_a", "factor_b", "horizon"]).sort_index()
+    pairwise_indexed = pairwise.set_index(["date", "factor_a", "factor_b"]).sort_index()
+    target_dates = window_stats_target_dates
+    if isinstance(window_stats_target_dates, str) and window_stats_target_dates == "latest":
+        target_dates = [pd.Timestamp(pairwise["date"].max())]
+    window_stats = summarize_cross_factor_pairwise_windows(
+        pairwise_indexed,
+        windows=windows,
+        target_dates=target_dates,
+    )
     return {
-        "pairwise_by_date": pairwise.set_index(["date", "factor_a", "factor_b"]).sort_index(),
+        "pairwise_by_date": pairwise_indexed,
         "pairwise_window_stats": window_stats,
     }
 

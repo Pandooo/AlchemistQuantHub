@@ -14,12 +14,12 @@ MIN_VALID_OBS = 10
 AGG_PERIODS = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
 
 
-MAT_OPEN = "gild_cn_eq_stock_quote_1d_open_price"
-MAT_HIGH = "gild_cn_eq_stock_quote_1d_high_price"
-MAT_LOW = "gild_cn_eq_stock_quote_1d_low_price"
-MAT_CLOSE = "gild_cn_eq_stock_quote_1d_close_price"
-MAT_PREVCLOSE = "gild_cn_eq_stock_quote_1d_prev_close"
-MAT_AMOUNT = "gild_cn_eq_stock_quote_1d_turnover_value"
+MAT_OPEN = "ricequant_cn_eq_stock_quote_1d_open"
+MAT_HIGH = "ricequant_cn_eq_stock_quote_1d_high"
+MAT_LOW = "ricequant_cn_eq_stock_quote_1d_low"
+MAT_CLOSE = "ricequant_cn_eq_stock_quote_1d_close"
+MAT_PREVCLOSE = "ricequant_cn_eq_stock_quote_1d_prev_close"
+MAT_AMOUNT = "ricequant_cn_eq_stock_quote_1d_total_turnover"
 MAT_MKTCAP = "ricequant_cn_eq_stock_valuation_1d_a_share_market_val"
 
 

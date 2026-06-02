@@ -94,7 +94,7 @@ skip-allowed: false
 - `rebalance_period` 是标准回测唯一收益评价窗口/持有期
 - `entry_lag` 表示 T 日 score 到建仓日的延迟, T+1 建仓即 `entry_lag=1`
 - `n_groups`、`direction`、`benchmark`、mask、中性化、标准化都属于 Backtest 参数
-- `score.adj_factor_field` 与 `backtest.adj_factor_field` 必须显式声明; 原文不复权写 `None`, 禁止静默沿用米筐复权默认值
+- `score.adj_factor_field` 与 `backtest.adj_factor_field` 默认使用米筐复权因子; 只有原文明确要求原始收盘价时, 才写 `不复权` / `raw` 或在 CLI 使用 `--disable-adj-factor`
 - `winsorize_sigma` / `standardize` 必须显式声明; 若因子值已在 `BaseFactor.post_processing` 完成处理, backtest 端写 `None` / `none` 作为显式 no-op
 - 若设置 backtest `universe`, 必须同步声明截面预处理口径: `winsorize_sigma` / `standardize`; 行业中性化还必须给 `industry_scheme` 或 `industry_field`
 - 同一类 winsorize / neutralize / standardize 不得在 factor post_process 与 backtest preprocess 中无说明重复执行; 处理域不同才允许重复, 并需写入 SPEC.7.2.1
@@ -230,7 +230,7 @@ CLI 覆盖只用于用户临时测试, 必须在命令行显式出现; 不允许
 | 触发条件 | 行为 |
 |---|---|
 | SPEC.7 缺必填参数或解析失败 | 停止, 要求补 SPEC.7 |
-| SPEC.7 未显式声明 score/backtest `adj_factor_field` | 停止, 按原文补复权/不复权口径 |
+| SPEC.7 明确要求原始收盘价但未用 `不复权` / `raw` / `--disable-adj-factor` 表达 | 停止, 补清收益复权口径 |
 | SPEC.7.4 `training_mode=inference_only` 但缺 artifact_inputs | 停止, 补 checkpoint/权重 registry |
 | score 区间/股票池与 SPEC.7 不一致 | 停止, 报告偏差 |
 | 当前 r{N} 已有 score/backtest 产物 | 覆盖当前 r{N} vs 用 `init_round.py` 新建 r{N+1} |

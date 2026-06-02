@@ -1038,14 +1038,6 @@ wind_cn_eq_strange_trade_1d:
     S_VARIANT_TYPE 枚举搬运后补充。
     待搬运: wind_export.py --only strange_trade
 
-mkt_cn_eq_stock_forecast:
-  backend: parquet
-  cache_dir: mkt/cn_eq_stock_forecast
-  date_col: trade_date
-  asset_col: trade_code
-  unique_key: [trade_code, trade_date]
-  exchange: null
-
 # ── 内部计算产出 ──
 
 internal_cn_eq_barra_cne6_factor_covariance:
