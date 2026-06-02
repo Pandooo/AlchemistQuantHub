@@ -770,6 +770,13 @@ datasets:
       - operating_profit_growth_ratio_ttm
       - net_profit_growth_ratio_ttm
       - net_asset_growth_ratio_lyr
+      # 基本面重构复现替代口径 (2026-06-02): 从 GILD 财务/估值切换到 RiceQuant
+      - net_profit_parent_company_mrq_0
+      - net_profit_parent_company_ttm_0
+      - operating_revenue_mrq_0
+      - cash_flow_from_operating_activities_mrq_0
+      - cash_equivalent_mrq_0
+      - dividend_amount_ttm0
     batch_size: 200
   cn_cs_performance:
     mode: D
