@@ -2,12 +2,12 @@
 
 > 生成日期：{date}
 > 模式：{mode}                              ← spec-only / full
-> 审计模式：{增强审计（N个章节subagent + 综合复审） | 标准审计}
+> 审计模式：标准增强审计（A/B/C/D subagents + 主进程综合复审）
 > Round：{round}                            ← full 模式必填 (e.g. r1)
 > SPEC 版本：{spec_version}
 > 原始来源：{source_reference}
 
-> **章节编号与 `agent/skills/factor/align/SKILL.md` 一一对应** — §3 结果差距审查 / §4 SPEC 审计 / §5 引擎合规 / §6 经验启示. spec-only 模式跳过 §3 / §5 / §6.
+> **章节编号与 `agent/skills/factor/align/SKILL.md` 一一对应** — full 模式从零生成本 round 的 §3 / §4 / §5 / §6; spec-only 是 full 的子集, 只保留 §4.
 
 ---
 
@@ -39,7 +39,7 @@
 
 ## §3 结果差距审查 (仅 full 模式)
 
-### §3.1 锚点对齐 (硬数值对账)
+### §3.1 锚点对齐 (结果对账)
 
 #### §3.1.1 终态指标锚点对账 (自动)
 
@@ -66,14 +66,6 @@
 
 > ⚠️ unmatched 锚点 → agent 在 factor.py 暴露中间值后, 单跑验证脚本回填.
 
-#### §3.1.3 matrix_derived 因子锚点对账 (条件)
-
-> 数据来源: SPEC.6 因子集声明中 matrix_derived 子段的锚点/容忍度 + 对应 `factor_quick_check.json`.
-
-| factor_code | 锚点 | 原文/SPEC 值 | 实际值 | 容忍度 | 判定 |
-|---|---|---|---|---|---|
-| {FACTOR_CODE} | {anchor} | {expected} | {actual} | {tolerance} | ✅/⬆️/⬇️/❌/⚠️ |
-
 ### §3.2 数据合约复审
 
 | 检查项 | SPEC 数据源 | 原文数据源 | 口径差异 | 偏差影响方向 | 判定 |
@@ -98,17 +90,19 @@
 
 **隐含层结论**: {N} 项假设合理, {M} 项存疑, {K} 项需修正.
 
-### §3.5 构建代码偏差判定
+### §3.5 偏差归因判定
 
-| 代码位置 | 关联子节 | SPEC 描述 | 原文描述 | 代码实现 | 偏差类型 |
-|---|---|---|---|---|---|
-| {file:line} | §3.2 / §3.3 / §3.4 | {spec} | {paper} | {code} | SPEC偏差/原文偏差/实现bug |
+> 本节把 §3.2-§3.4 的证据裁决为原因标签, 不做全量代码审计。
 
-**代码层结论**: {N} 项偏差 ({A} SPEC偏差 + {B} 原文偏差 + {C} 实现bug).
+| 锚点 | 关键证据 | 定向检查位置 | 归因标签 | 说明 |
+|---|---|---|---|---|
+| {anchor} | §3.2 / §3.3 / §3.4 | {file:line or artifact} | `[DATA_CONSUME]` / `[FACTOR_SPEC]` / `[CALC_LOGIC]` / `[EXEC_CONSTRAINT]` / `[EXEC_LEAKAGE]` / `[DATA]` / `[UNKNOWN]` | {reason} |
 
-### §3.6 per-anchor 偏差审计意见
+**归因结论**: {N} 个超界锚点完成归因, {M} 个仍为 `[UNKNOWN]`.
 
-> 对每个 §3.1 超界锚点 (above/below/flag), 综合 §3.2-3.5 给出 6 字段审计卡片. **§4.5 命中拟合行为时, 在写本节前回头下调对应锚点优先级到 [低/慎重]**.
+### §3.6 per-anchor 决策卡
+
+> 对每个 §3.1 超界锚点 (above/below/flag), 综合 §3.2-§3.5 给出 6 字段行动卡. **§4.5 命中拟合行为时, 在写本节前回头下调对应锚点优先级到 [低/慎重]**.
 
 #### 锚点 1: {锚点名}
 
@@ -153,9 +147,20 @@
 
 ## §4 SPEC 审计 (spec-only + full)
 
-### §4.1 跨因子一致性 (条件触发: 因子族场景)
+### §4.0 标准增强审计分工
 
-> 仅当 SPEC 标注因子族时填本节.
+| 组 | subagent | 输入重点 | 本次结论 |
+|---|---|---|---|
+| A | `quant-spec-auditor` | `SPEC.1` / `SPEC.2` / `SPEC.9` | {pass/warn/fail summary} |
+| B | `quant-spec-auditor` | `SPEC.3` / `SPEC.4` / `SPEC.6` + factor.py | {pass/warn/fail summary} |
+| C | `quant-spec-auditor` | `SPEC.5` / `SPEC.7` / `SPEC.8` + backtest 产物 | {pass/warn/fail summary} |
+| D | `dependency-report-auditor` | `SPEC.1` 依赖报告链 + SPEC 全文 | {pass/warn/fail summary} |
+
+**主进程综合复审**: {验证 subagent 关键结论 / 消解矛盾 / 将 full 模式失败锚点映射到 SPEC 修订点}.
+
+### §4.1 跨因子 / 因子集一致性
+
+> 仅当 SPEC 标注因子族, 或存在 `SPEC.6 因子集声明` / matrix_derived 子段时填本节.
 
 | 共享组件 | 同族因子值 | 本因子值 | 是否一致 | 判定 |
 |---|---|---|---|---|
@@ -164,7 +169,11 @@
 | TTM 算法 | {family_value} | {factor_value} | 是/否 | ✅/⚠️/❌ |
 | 行业映射 | {family_value} | {factor_value} | 是/否 | ✅/⚠️/❌ |
 
-### §4.2 SPEC-报告因子参数对齐
+| factor_code | origin | SPEC.6 声明 | factor.py 实际 | 判定 |
+|---|---|---|---|---|
+| {FACTOR_CODE} | research_replication / matrix_derived | {spec_decl} | {code_decl} | ✅/⚠️/❌ |
+
+### §4.2 因子参数与公式对齐
 
 | 参数 | SPEC 值 | 原文值 | 原文位置 | 状态 | 备注 |
 |------|---------|--------|---------|------|------|
@@ -217,7 +226,7 @@
 
 **处理结论**: {无需重跑 / 需修 SPEC.7 / 需回 backtest 重跑 / 需用户确认}.
 
-### §4.4 实现细节对比
+### §4.4 数据合约与实现细节
 
 | 维度 | 原文描述 | SPEC 覆盖情况 | 遗漏影响 |
 |------|---------|-------------|---------|

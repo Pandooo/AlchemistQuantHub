@@ -42,8 +42,8 @@ def _existing_targets_match_requested_policy(report: dict[str, Any], portfolio_m
     if portfolio_mode != "active_long_only":
         return True
     return (
-        portfolio_build.get("status") == "active_long_only_alpha_weighted_top_alpha"
-        and portfolio_build.get("weighting_policy") == "alpha_weighted_top_alpha"
+        portfolio_build.get("status") == "active_long_only_convex_optimized_top_alpha"
+        and portfolio_build.get("weighting_policy") == "convex_alpha_l2_top_alpha"
     )
 
 
@@ -62,6 +62,8 @@ def main() -> int:
     parser.add_argument("--covariance-lookback-days", type=int, default=120)
     parser.add_argument("--max-active-weight", type=float, default=0.01)
     parser.add_argument("--max-holdings", type=int, default=100)
+    parser.add_argument("--max-weight", type=float, default=0.05)
+    parser.add_argument("--active-l2-reg", type=float, default=1e-3)
     parser.add_argument("--te-lambda", type=float, default=25.0)
     parser.add_argument("--solver", default="CLARABEL")
     parser.add_argument("--force", action="store_true")
@@ -125,6 +127,8 @@ def main() -> int:
                     covariance_lookback_days=args.covariance_lookback_days,
                     max_active_weight=args.max_active_weight,
                     max_holdings=args.max_holdings,
+                    max_weight=args.max_weight,
+                    active_l2_reg=args.active_l2_reg,
                     te_lambda=args.te_lambda,
                     solver=args.solver,
                 ),

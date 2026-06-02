@@ -81,6 +81,7 @@ align_impl = _load_script_module(
 
 append_ledger_record = ledger_schema.append_ledger_record
 audit_strategy_source = align_impl.audit_strategy_source
+audit_rebalance_decision_gate = align_impl.audit_rebalance_decision_gate
 build_committee_report = committee_report.build_committee_report
 build_ledger_record = ledger_schema.build_ledger_record
 build_decision_process_record = process_log.build_decision_process_record
@@ -380,13 +381,14 @@ def test_active_long_only_constructor_uses_top_alpha_names() -> None:
             "000003.XSHE": 0.5,
         }
     )
-    weights, meta = optimize_active_long_only_weights(alpha=alpha, max_holdings=2)
+    weights, meta = optimize_active_long_only_weights(alpha=alpha, max_holdings=2, max_weight=0.6)
 
     assert meta["engine"] == "active_long_only"
-    assert meta["optimizer_status"] == "active_long_only_alpha_weighted_top_alpha"
-    assert meta["weighting_policy"] == "alpha_weighted_top_alpha"
+    assert meta["optimizer_status"] == "active_long_only_convex_optimized_top_alpha"
+    assert meta["weighting_policy"] == "convex_alpha_l2_top_alpha"
     assert set(weights[weights > 0].index) == {"000002.XSHE", "000003.XSHE"}
     assert weights.loc["000002.XSHE"] > weights.loc["000003.XSHE"] > 0.0
+    assert weights.max() <= 0.6 + 1e-8
     assert weights.sum() == pytest.approx(1.0)
 
 
@@ -404,10 +406,37 @@ def test_monthly_target_weight_refresh_detects_stale_active_policy() -> None:
     assert not target_weights_match_requested_policy(report, "active_long_only")
 
     report["manager_decision"]["portfolio_build"] = {
-        "status": "active_long_only_alpha_weighted_top_alpha",
-        "weighting_policy": "alpha_weighted_top_alpha",
+        "status": "active_long_only_convex_optimized_top_alpha",
+        "weighting_policy": "convex_alpha_l2_top_alpha",
     }
     assert target_weights_match_requested_policy(report, "active_long_only")
+
+
+def test_rebalance_decision_gate_requires_pre_bar_ledger(tmp_path: Path) -> None:
+    round_dir = tmp_path / "rounds" / "r1"
+    feature_dir = round_dir / "feature_packs"
+    ledger_dir = round_dir / "decision_ledger"
+    feature_dir.mkdir(parents=True)
+    ledger_dir.mkdir(parents=True)
+    feature_pack = build_feature_pack(
+        asof_date="2024-01-30",
+        rebalance_date="2024-01-31",
+        factor_scores={"TOY_FACTOR": _score_panel()},
+    )
+    (feature_dir / "2024-01-31.json").write_text(json.dumps(feature_pack), encoding="utf-8")
+
+    assert any("missing decision ledger" in issue for issue in audit_rebalance_decision_gate(round_dir))
+
+    report = build_committee_report(feature_pack=feature_pack, provider="offline", model="fallback")
+    report["manager_decision"]["target_weights"] = {"000001.XSHE": 1.0}
+    report["manager_decision"]["portfolio_build"] = {
+        "status": "active_long_only_convex_optimized_top_alpha",
+        "weighting_policy": "convex_alpha_l2_top_alpha",
+    }
+    record = build_ledger_record(feature_pack, report)
+    append_ledger_record(record, ledger_dir)
+
+    assert audit_rebalance_decision_gate(round_dir) == []
 
 
 def test_partial_nav_replay_end_extends_to_next_rebalance_boundary(tmp_path: Path) -> None:

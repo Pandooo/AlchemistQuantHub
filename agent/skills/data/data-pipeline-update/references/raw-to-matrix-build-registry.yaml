@@ -403,7 +403,7 @@ contracts:
     action: matrix_incremental
     runner: "MatrixUpdater(mode=incremental) + quant_core.data.adapter.raw_to_matrix"
     matrix_regex:
-      - "^ricequant_cn_eq_stock_profitability_1d_(?P<field>return_on_equity_ttm|return_on_asset_net_profit_ttm|net_profit_margin_ttm|gross_profit_margin_ttm|inc_revenue_ttm|inc_net_profit_ttm)$"
+      - "^ricequant_cn_eq_stock_profitability_1d_(?P<field>return_on_equity_ttm|return_on_asset_net_profit_ttm|net_profit_margin_ttm|gross_profit_margin_ttm|inc_revenue_ttm|net_profit_growth_ratio_ttm|operating_revenue_growth_ratio_lyr|net_profit_growth_ratio_lyr)$"
     raw_path_regex:
       - "^\\.data/raw/ricequant/cn_cs_factor_profitability_1d$"
     build:

@@ -98,11 +98,12 @@ class QuotaManager:
         """API 端返回 Quota exceeded 时: 强制标记 STOP + 尝试切换。返回是否成功继续。"""
         from rq_quota import (
             _load_acct_day, _save_acct_day, get_active_account_idx,
-            DAILY_LIMIT_BYTES, STOP_THRESHOLD, try_switch_account,
+            STOP_THRESHOLD, get_daily_limit_bytes, try_switch_account,
         )
 
         acct = _load_acct_day()
-        acct["total_bytes"] = int(DAILY_LIMIT_BYTES * STOP_THRESHOLD) + 1
+        limit = get_daily_limit_bytes(acct.get("account_idx", get_active_account_idx()))
+        acct["total_bytes"] = int(limit * STOP_THRESHOLD) + 1
         acct["usage_pct"] = STOP_THRESHOLD + 0.01
         _save_acct_day(acct)
         logger.info("API Quota exceeded → acct%d 强制标记 STOP", get_active_account_idx())

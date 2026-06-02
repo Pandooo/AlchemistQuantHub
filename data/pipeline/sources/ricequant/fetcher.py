@@ -237,7 +237,7 @@ class RqFetcher:
         codes = self.quota.get_all_codes(asset_type)
         if not codes:
             return
-        api_func = getattr(rq, api_name)
+        api_func = self._resolve_api(rq, api_name)
 
         for year in years:
             if skip_check and skip_check(dataset, year):

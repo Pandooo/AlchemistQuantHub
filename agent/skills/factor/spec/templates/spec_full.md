@@ -134,7 +134,7 @@ def calc(data, *, data_meta=None):
 | `ids` | — | 非默认时必填 | [假设] | 指定 symbol 列表 | 与 `universe` 二选一 |
 | `skip_post` | — | 非默认时必填 | [消融] | 跳过指定后处理步骤 | 仅后处理消融使用 |
 | `close_field` | `ricequant_cn_eq_stock_quote_1d_close` | 建议显式 | 📖 pX / [假设] | score 日期/标的对齐价格 | 数据合约见 SPEC.5 |
-| `adj_factor_field` | `ricequant_cn_eq_stock_quote_1d_adj_factor` / `None` | 必填 | 📖 pX / [假设] | score 阶段复权口径 | 原文不复权必须写 `None` |
+| `adj_factor_field` | `ricequant_cn_eq_stock_quote_1d_adj_factor` / `不复权` | 非默认时必填 | 📖 pX / [假设] | score 阶段复权口径 | 默认米筐复权因子; 原文不复权写 `不复权` / `raw` |
 
 ### 7.2 标准 Backtest 参数 (FactorScoreBacktestParams)
 
@@ -148,7 +148,7 @@ def calc(data, *, data_meta=None):
 | `standardize` | `rank_pct` / `none` | `rank_pct` | 必填 | [默认] / [显式不做] | 评价层截面标准化 | `none` 表示 backtest 端显式不做 |
 | `exclude_untradeable` | `true` | `true` | 建议显式 | [默认] | 不可交易剔除 | 数据合约见 SPEC.5 |
 | `close_field` | `ricequant_cn_eq_stock_quote_1d_close` | 同左 | 建议显式 | [默认] | 收益计算价格 | 数据合约见 SPEC.5 |
-| `adj_factor_field` | `ricequant_cn_eq_stock_quote_1d_adj_factor` / `None` | 同左 | 必填 | 📖 pX / [假设] | 回测收益复权口径 | 原文不复权必须写 `None` |
+| `adj_factor_field` | `ricequant_cn_eq_stock_quote_1d_adj_factor` / `不复权` | 同左 | 非默认时必填 | 📖 pX / [假设] | 回测收益复权口径 | 默认米筐复权因子; 原文不复权写 `不复权` / `raw` |
 
 ### 7.2.1 截面处理阶段声明 (防重复处理)
 

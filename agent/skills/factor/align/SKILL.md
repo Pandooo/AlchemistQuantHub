@@ -1,20 +1,20 @@
 ---
 name: align
-description: 因子对齐与锚点审计。对比 SPEC / 代码 / backtest 标准产物 与原始研究报告的差距 — 结果差距审查 (锚点对齐 + per-anchor 偏差审计意见) + SPEC 审计 (因子参数/Backtest参数/实现/拟合) + 引擎合规 + 经验启示。触发词：/auto-factor-replicate:align、对齐对比、研报对比、锚点对齐
+description: 因子对齐与锚点审计。对比 SPEC / 代码 / backtest 标准产物 与原始研究报告的差距 — 结果差距审查 (锚点对齐 + per-anchor 决策卡) + SPEC 审计 (因子参数/Backtest参数/实现/拟合) + 引擎合规 + 经验启示。触发词：/auto-factor-replicate:align、对齐对比、研报对比、锚点对齐
 argument-hint: [factor_name] [--mode spec-only|full] [--round rN]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion, Agent]
 phase: null                                # 非固定阶段, 条件触发
 depends-on:
   - "原始研究报告 (SPEC 含 SPEC.1 来源章节)"
   - "full 模式额外: rounds/r{N}/factors/ 已由 backtest 产出 score + 标准回测 artifacts"
-produces: ["ALIGN_REPORT.md (含锚点对账表 + Backtest 参数对齐 + per-anchor 审计意见)"]
+produces: ["ALIGN_REPORT.md (含锚点对账表 + Backtest 参数对齐 + per-anchor 决策卡)"]
 next: /auto-factor-replicate:standard | /auto-factor-replicate:experience | /auto-factor-replicate:construct | /auto-factor-replicate:backtest
 skip-allowed: true                          # 无原始报告时自动跳过
 ---
 
 # /auto-factor-replicate:align — 对齐对比与锚点审计
 
-> **定位**: 复现研报场景下, 把 SPEC / 代码 / backtest 标准产物与原研报做系统化对齐, 产 Backtest 参数对齐表 + per-anchor 偏差审计意见.
+> **定位**: 复现研报场景下, 把 SPEC / 代码 / backtest 标准产物与原研报做系统化对齐, 产 Backtest 参数对齐表 + per-anchor 决策卡.
 > **适用**: SPEC 来源类型 = `research_replication` (含 `SPEC.1 来源` 章节).
 > **不适用**: 自研因子 / matrix_derived 因子 / 缺原始研究报告 (自动跳过).
 > **执行顺序** (full 模式): 先做结果差距审查 (§3) → 再做 SPEC 审计 (§4) → 引擎合规 (§5) → 经验启示 (§6). 由实际偏差倒推审计方向, 比反过来更高效.
@@ -36,69 +36,47 @@ skip-allowed: true                          # 无原始报告时自动跳过
 
 ## §2 运行模式
 
+两种模式只按**是否已有 backtest 标准产物**区分, 不按审计强度区分。`spec-only` 是 `full` 的子集: `full` 包含 §3 / §4 / §5 / §6, `spec-only` 只执行 §4。
+
 | 模式 | 触发时机 | 执行范围 | 输出位置 |
 |------|---------|---------|---------|
-| `spec-only` | spec 之后 | §4 SPEC 审计 (跳过 §3 / §5 / §6) | `factor/research/{user}/{name}/ALIGN_REPORT.md` |
-| `full` | backtest 之后 | §3 → §4 → §5 → §6 全链路 | `factor/research/{user}/{name}/rounds/r{N}/ALIGN_REPORT.md` |
+| `spec-only` | SPEC 完成、尚无 backtest 产物 | §4 SPEC 审计 | `factor/research/{user}/{name}/ALIGN_REPORT.md` |
+| `full` | `rounds/r{N}` backtest 完成 | §3 结果差距审查 → §4 SPEC 审计 → §5 引擎合规 → §6 经验启示 | `factor/research/{user}/{name}/rounds/r{N}/ALIGN_REPORT.md` |
 
 **默认**: 存在标准 score/backtest 产物 → `full`; 否则 → `spec-only`. `full` 模式更新 `_metadata.json.phases.align_full`.
 
-### §2.1 spec-only 增强审计
+**增强审计是 align 的标准动作**: §4 SPEC 审计在两种模式下都按多 subagent + 主进程综合复审执行, 不再区分"增强审计"和"标准审计"。具体分工写在 §4, 协议细节见 [[agent/skills/factor/align/references/reinforced_audit_protocol.md|reinforced_audit_protocol.md]]。
 
-spec-only 模式按 SPEC.1-SPEC.9 拆分多个独立 `quant-spec-auditor` subagent (A/B/C 三组) + **`dependency-report-auditor` subagent (D 组)** **并行审计** (共 4 组), 主进程持主报告 + 全部依赖报告 + SPEC + subagent 结果做综合复审. 协议详情见 [[agent/skills/factor/align/references/reinforced_audit_protocol.md|reinforced_audit_protocol.md]]. full 模式不走 subagent 并行, 沿用线性工作流.
+### §2.1 full round 隔离
 
-**★ D 组 — dependency-report-auditor 专属职责**:
-- 追溯 SPEC 每个因子参数/公式/Backtest 口径的依赖报告链, 检查是否在 SPEC.1 依赖报告中有原文支撑 (页码/表格/消融实验)
-- 特别捕捉错标场景: SPEC 标 `[假设]` / `[借鉴]` / `[经验值]`, **但依赖报告实际有明确消融实验或字面声明** (历史事件: `lambda_orth=1` 错标 [假设], 实际系列91 p12 表4 有 λ=0.1/1/10/100 消融, λ=1 最优)
-- 输出 §4.6 依赖报告链审计章节 (与 §4.5 拟合行为审计并列), 含参数依赖追溯表 + 漏报清单 + 高置信度依赖发现
+`full` 模式每个 round 必须独立分析差距, 从零生成本轮 `ALIGN_REPORT.md`:
 
-**与 quant-spec-auditor 互补**: quant-spec-auditor 横向比对 SPEC 章节 vs 单一主报告; dependency-report-auditor 纵向穿透 SPEC 参数 → 依赖报告链 → transitive 来源.
-
-### §2.2 full 模式 r{N>1} 上轮 ALIGN_REPORT 复制起步 (减重复写作)
-
-**触发**: full 模式启动时, 检测 `rounds/r{N-1}/ALIGN_REPORT.md` 是否存在.
-
-**协议**:
-1. **存在** → 自动 `cp rounds/r{N-1}/ALIGN_REPORT.md rounds/r{N}/ALIGN_REPORT.md` 作为起点 (不修改 r{N-1})
-2. 主 agent 进入"diff 模式" — 重点改写以下章节, 而非从零生成:
-   - §3.1 锚点对照表: 在已有表后追加"r{N} vs r{N-1}" 增量列
-   - §3.6 per-anchor 偏差审计: 对**变化的锚点**更新, 不变的保留
-   - §7 综合结论: 重写"3 轮收敛轨迹" (如 r{N-1} 已写) 或加 r{N} 行
-   - §8 下一步路由: 完全重写 (基于 r{N} 实际结果)
-3. **不存在** (r1 或首次 full) → 走完整模板 `templates/align_report.md` 生成
-4. **r{N-1} 是 spec-only 模式** (`factor/research/{user}/{name}/ALIGN_REPORT.md` 而非 rounds 内) → 仍走完整模板, spec-only 报告结构不同, 不复制
-
-**理由**: align(full) 报告通常 70-80% 结构稳定 (§4 SPEC 审计 / §5 引擎合规 / §6 经验启示), 只有 §3 数值锚点 + §7 结论 + §8 路由是 round-specific. 复制保留上轮 agent 的"思考结构", 改写时自然聚焦增量差异, 避免每轮从零重写浪费上下文。
-
-**警示**: 复制不是"懒人模式" — 主 agent 必须**逐章节通读**已复制的内容, 确认仍适用 r{N}; 不适用的章节明确删/改, 不能 silently 沿用。
-
-`SPEC.6` 因子集声明含 matrix_derived 子段 (条件触发) 存在时, 派发额外 subagent 审计:
-- SPEC.6 列出的 matrix_derived 因子是否在 factor.py 中存在 (factor_code 匹配)
-- 公式与原文吻合 (如有原文支撑)
-- 锚点值无录入错误 (如有锚点)
+1. 禁止复制 `rounds/r{N-1}/ALIGN_REPORT.md` 作为起点, 禁止进入报告 diff 模式。
+2. `rounds/r{N}/ALIGN_REPORT.md` 的 §3-§6 只以 r{N} 的 SPEC、代码和 backtest 产物为事实源。
+3. 历史 round 可作为 §7 综合结论中的"收敛轨迹"输入, 但不能替代本轮 §3-§6 的逐项判断。
+4. `ALIGN_DIFF_{FACTOR_CODE}.md` 只是本轮锚点对账中间产物, 不是跨 round diff。
 
 ---
 
 ## §3 结果差距审查 (仅 full 模式)
 
-先做硬数值锚点对账 (§3.1) → 沿数据 → 显性 → 隐含 → 代码链条逐层排查 (§3.2-3.5) → 输出 per-anchor 审计意见 (§3.6). 由实际偏差倒推 §4 SPEC 审计的关注重点.
+先做结果对账 (§3.1), 再沿数据 → 显性 → 隐含 → 归因链条排查 (§3.2-§3.5), 最后输出 per-anchor 决策卡 (§3.6)。§3 的目的不是复读报告原文, 而是先回答"本轮 backtest 结果与 SPEC 哪里不一致"; 差异出现后, §4 再拿相关 SPEC 章节与报告原文/依赖报告追细节.
 
-### §3.1 锚点对齐 (硬数值对账)
+### §3.1 锚点对齐 (结果对账)
 
-**输入源**:
+本节只做 backtest 实际结果 ↔ SPEC 锚点/预期的对账, 不做差异归因。原文只用于校验 SPEC.8 的来源页是否可追溯; 具体原文差异细节进入 §4。
 
-| 来源 | 内容 | 解析方式 |
-|---|---|---|
-| `SPEC.8` 预期区间 | 终态指标区间 (IC mean / ICIR / 多空年化 / Sharpe / max_dd / 多头超额) | `spec_diff.py` 正则提取 |
-| `SPEC.8` 中间锚点 | 原文表格嵌入数值 (回归 β / R² / t 值 / 分组终端净值 / 累计 IC 关键点) | `spec_diff.py` 解析 markdown 表 |
-| `score_params.json` + `params.json` | `FactorRunner.run_many` score 参数 + `FactorScoreBacktestParams` 实际回测参数 | 与 `SPEC.7` + 原文三方对齐 (§4.3) |
-| `factor_quick_check.json` | 实际 8 字段产物 (summary / ic / returns / performance) | 直接读 JSON |
-| `leakage_audit.json` | score / forward_returns / entry_lag 时序与前视审计 | 直接读 JSON; `FAIL` 先判 HARD, 不解释为 alpha 很强 |
-| `group_nav.parquet` / `group_summary.parquet` | 实际分组净值序列与分组统计 | 直接读 parquet |
+| SPEC 章节 | 对账对象 | 工具 / 产物 | 输出 |
+|---|---|---|---|
+| `SPEC.8` 终态指标区间 | IC mean / ICIR / 多空年化 / Sharpe / max_dd / 多头超额等 | [[agent/skills/factor/align/scripts/spec_diff.py\|spec_diff.py]] + `factor_quick_check.json` / `summary.parquet` / `group_nav.parquet` | `ALIGN_DIFF_{FACTOR_CODE}.md` + §3.1 表 |
+| `SPEC.8` 中间锚点 | 回归 beta / R2 / t 值 / 构造中间量 / 原文表格关键点 | [[agent/skills/factor/align/templates/intermediate_anchors.md\|intermediate_anchors.md]] + round-local debug artifact / 手工抽样 | §3.1 表, 未产出则标 `unmatched` |
+| `SPEC.7` score/backtest 参数 | 影响结果的实际运行口径 | `run_params_from_spec.py` + `score_params.json` / `params.json` | 不在 §3.1 判定, 进入 §4.3 三方对齐 |
+| `SPEC.9` 前视清单 | 结果是否可解释前先排除时序泄露 | `leakage_audit.json` + `factor_quick_check.checks.leakage_audit_status` | `FAIL` 时 §3.5 优先归因 `[EXEC_LEAKAGE]` |
+| `SPEC.6` 因子集声明 | 多因子 / matrix_derived 是否存在与是否可追溯 | factor.py + SPEC.6 + 原文 | 不设独立结果对账小节, 进入 §4.1 / §4.2 |
 
 **判定枚举**: ✅ within / ⬆️ above / ⬇️ below / ❌ flag (方向反 / 严重偏差) / ⚠️ unmatched
 
-#### §3.1.1 终态指标 (自动对账)
+#### §3.1.1 终态指标自动对账
 
 走 [[agent/skills/factor/align/scripts/spec_diff.py|spec_diff.py]] `--round r{N}`:
 
@@ -109,7 +87,7 @@ spec-only 模式按 SPEC.1-SPEC.9 拆分多个独立 `quant-spec-auditor` subage
 
 > **不 re-run FactorRunner** — 因子值由 backtest 的 `run_factor.py` 一次性算清; `spec_diff.py` 缺产物时报错退出 (exit 2), 提示先跑 backtest. 显式 `--re-run` 时允许重算但不写 cache.
 
-#### §3.1.2 中间产物 (手工对账)
+#### §3.1.2 中间锚点对账
 
 `SPEC.8` 中间锚点列出的"单期回归 β / R² / t 值 / 因子构造中间量"等非标准 metric 锚点, 无法直接从 `factor_quick_check.json` 抽取. agent 手工:
 
@@ -120,25 +98,6 @@ spec-only 模式按 SPEC.1-SPEC.9 拆分多个独立 `quant-spec-auditor` subage
 **未匹配锚点处理**: `SPEC.8` 中间锚点列出但无对应实现产物 → 标 ⚠️ unmatched, 不阻塞主流程; 在 §3.6 审计意见中标"需手工补全数据".
 
 **输出聚合**: total_anchors / n_within / n_above / n_below / n_flag / n_unmatched. 任一 `flag` → AskUser 中断让用户决策迭代方向.
-
-#### §3.1.3 matrix_derived 因子锚点 (SPEC.6 子段)
-
-`SPEC.6` 因子集声明中的 matrix_derived 类若含锚点字段 (optional, 原文有则录) → 同时对账:
-
-1. 读 `rounds/r{N}/factors/<FACTOR_CODE>/factor_quick_check.json` (与 research_replication 同路径)
-2. 对照 `SPEC.6` matrix_derived 子段的锚点值, 标 ✅/⬆️/⬇️/❌
-3. 写入 ALIGN_REPORT §3.1 与 research_replication 锚点并列展示
-
-**容忍度差异化**:
-
-| origin | 默认容忍 | 备注 |
-|---|---|---|
-| research_replication | IC ±0.5%, IR ±0.15, ls_ann ±2% (严格) | 终端因子, 需精确复现 |
-| matrix_derived | IC ±2%, IR ±0.5 (宽松) | 中间产物, 通常不直接做策略 |
-
-`SPEC.6` matrix_derived 子段的容忍度声明可显式覆盖默认 (e.g. 原文给出 matrix_derived 中间指标精确数值时).
-
-**无锚点处理**: `SPEC.6` matrix_derived 子段未给锚点值 → 仅跑 backtest, 不做对账 (本因子不是终端目标, 由下游 research_replication 锚点间接验证).
 
 ### §3.2 数据合约复审
 
@@ -183,9 +142,11 @@ spec-only 模式按 SPEC.1-SPEC.9 拆分多个独立 `quant-spec-auditor` subage
 
 判定: ✅ 假设合理 / ⚠️ 存疑 (AskUser) / ❌ 错误 (修正 SPEC).
 
-### §3.5 偏差判定与四类归因 (强制排查顺序)
+### §3.5 偏差归因判定 (把证据变成原因标签)
 
-基于 §3.2-3.4 标记为 ⚠️ / ❌ 的项, **定向审查**对应代码段 (不做全量审计). 代码是否与 SPEC / 原文在数学上等价; 是否存在实现 bug (off-by-one / axis 错误 / 缺少对齐).
+**本节意义**: §3.2-§3.4 只是收集证据; §3.5 负责把这些证据裁决成一个可行动的原因标签。它不是全量代码审计, 只对已出现偏差的锚点做定向归因: 数据口径错、SPEC 口径错、计算实现错、执行约束错, 还是时序泄露。
+
+基于 §3.2-§3.4 标记为 ⚠️ / ❌ 的项, **定向审查**对应代码段 (不做全量审计). 代码是否与 SPEC / 原文在数学上等价; 是否存在实现 bug (off-by-one / axis 错误 / 缺少对齐).
 
 **强制排查顺序** (禁止直接归因"数据源差异" — 必须先排除前视/乱序与前两类才可标 `[DATA]`):
 
@@ -198,12 +159,16 @@ spec-only 模式按 SPEC.1-SPEC.9 拆分多个独立 `quant-spec-auditor` subage
 | `[FACTOR_SPEC]` | 因子口径偏差 (公式差分 vs 比率 / TTM vs 单季 / 阈值) | **第二** | 比率公式分母接近 0 时爆炸; 双分支 vs 直接除覆盖率差异 |
 | `[CALC_LOGIC]` | calc 计算逻辑偏差 (窗口 / 排序方向 / 缺值处理) | **第三** | window 遗漏 lookback; ascending/descending 反向; mask 顺序错 |
 | `[EXEC_CONSTRAINT]` | 评价约束偏差 (回测区间 / 费率 / 基准口径) | **第四** | IC 区间与原文不一致; 分组数差异 |
+| `[DATA]` | SPEC 与实现均对齐, 但数据源/样本与原文不可消除地不同 | **兜底** | 换源导致系统性覆盖或口径差异 |
+| `[UNKNOWN]` | 当前证据不足, 不能自信归因 | **兜底** | 多项小差异叠加、缺原文细节或缺中间产物 |
 
 > 不在 SKILL 中固化具体案例细节 — 由 `.data/experience/` 沉淀实际遇到的失败案例.
 
-### §3.6 per-anchor 偏差审计意见
+### §3.6 per-anchor 决策卡 (把归因变成行动)
 
-综合 §3.1 + §3.2-3.5 四类归因, **对每个超界锚点** (§3.1 判定为 above / below / flag) 给出审计意见. 每项必含 6 字段:
+**本节意义**: §3.5 给出"为什么偏"; §3.6 给出"下一步做什么"。它是 full 模式对外最重要的 round-local 结论, 按锚点逐项记录偏差、归因证据、修复方向和优先级, 供下一轮 construct/backtest/standard 路由使用。
+
+综合 §3.1 + §3.2-§3.5 的归因, **对每个超界锚点** (§3.1 判定为 above / below / flag) 给出审计意见. 每项必含 6 字段:
 
 | 字段 | 取值 |
 |---|---|
@@ -226,7 +191,7 @@ spec-only 模式按 SPEC.1-SPEC.9 拆分多个独立 `quant-spec-auditor` subage
 | `[UNKNOWN]` | 慎重优化 (过拟合风险, 不为凑指标调参) | [低/慎重] |
 | §4.5 命中拟合行为 (回填) | 基于统计差距调参类**默认下调** | [低/慎重] |
 
-**输出**: 逐锚点 6 字段卡片 + 优化建议汇总表 (按优先级聚合, 写入 ALIGN_REPORT.md §3.6). 完整格式见 [[agent/skills/factor/align/templates/align_report.md|align_report.md]].
+**输出**: 逐锚点 6 字段卡片 + 建议汇总表 (按优先级聚合, 写入 ALIGN_REPORT.md §3.6). 完整格式见 [[agent/skills/factor/align/templates/align_report.md|align_report.md]].
 
 > **与 §4.5 顺序耦合**: §3.6 初步审计意见在 §3 完成时给出; §4.5 拟合行为审计跑完后, 若命中拟合, 在 ALIGN_REPORT 写入前回头**下调**对应锚点优先级到 [低/慎重].
 
@@ -234,154 +199,117 @@ spec-only 模式按 SPEC.1-SPEC.9 拆分多个独立 `quant-spec-auditor` subage
 
 ## §4 SPEC 审计 (spec-only + full 都执行)
 
-> full 模式下由 §3 结果差距倒推审计方向 — 集中精力查偏差锚点对应的 SPEC 章节; spec-only 模式直接全量跑.
+> **目标**: 检查 SPEC 是否忠实承载报告原文与依赖报告。`full` 模式先用 §3 的失败锚点定位相关 SPEC 章节, 再追查 SPEC ↔ 原文/依赖报告的差异细节; `spec-only` 没有结果锚点, 默认全量审计 §4。
 
-### §4.1 跨因子一致性 (条件触发: 因子族场景)
+### §4.0 标准增强审计分工
 
-**触发**: SPEC 标注因子族 (e.g. `因子族: 国信选股`).
+增强审计是 align 的标准动作。主进程先读 SPEC 全文、主报告、`SPEC.1` 依赖报告表; `full` 模式额外读 §3.1 对账结果与失败锚点。随后并行派发 A/B/C/D 四组 subagent, 最后由主进程综合复审。
 
-通过 `FactorClassRegistry().discover()` 遍历同族因子, 对每个共享组件 (中性化方法 / winsorize 阈值 / TTM 算法 / 行业映射) 检查:
-- 是否使用 `quant_core.factor.ops` 公式
-- 参数值是否一致 (或有显式覆盖声明)
-- 命名是否一致
+| 组 | subagent | 输入重点 | 具体工作 | 写入 |
+|---|---|---|---|---|
+| A | `quant-spec-auditor` | `SPEC.1` / `SPEC.2` / `SPEC.9` + 主报告 | 核对来源、页码摘录、经济逻辑、前视风险是否与原文一致 | §4.2 / §4.4 |
+| B | `quant-spec-auditor` | `SPEC.3` / `SPEC.4` / `SPEC.6` + factor.py | 核对参数、公式、时序、因子集声明、matrix_derived 角色与 factor_code 是否有原文或 SPEC 支撑 | §4.1 / §4.2 |
+| C | `quant-spec-auditor` | `SPEC.5` / `SPEC.7` / `SPEC.8` + backtest 产物 | 核对数据合约、回测口径、预期锚点来源; `full` 模式重点追查 §3 失败锚点对应的原文细节 | §4.3 / §4.4 |
+| D | `dependency-report-auditor` | `SPEC.1` 依赖报告链 + SPEC 全文 | 穿透 `[假设]` / `[借鉴]` / `[经验值]` 标注, 检查依赖报告是否已有明确支撑或消融证据 | §4.6 |
 
-不一致 → AskUser 确认.
+主进程综合复审不是摘要汇总, 必须亲自验证 subagent 的关键结论, 消解矛盾, 补跨章节遗漏, 并把 `full` 模式的失败锚点映射到具体 SPEC 修订点。
 
-### §4.2 SPEC-报告因子参数对齐
+### §4.1 跨因子 / 因子集一致性
 
-逐项对比 `SPEC.3` 参数词汇表 + `SPEC.4` 因子定义与原文:
+**触发**: SPEC 标注因子族, 或存在 `SPEC.6 因子集声明` / matrix_derived 子段。
 
-1. 每个因子参数的名称 / 数值 / 单位 / 语义精确匹配
-2. 因子公式中所有窗口、滞后、排序方向、归一化和后处理参数均能追溯到原文或明确标 `[假设]`
-3. 所有周期性操作 (数据窗口更新 / 品种筛选更新 / 波动率调整 / 资金再平衡) 的频率与生效时点, 若属于评价/执行口径则必须同时进入 §4.3
-4. 依赖报告闭包: `SPEC.1` 的依赖报告表是否存在、是否已入文献池、是否已读、是否把相关参数/模型历史/消融结论传递到 `SPEC.3/4/7/8/9`
-5. 输出对齐表: ✅ 一致 / ⚠️ 偏差 / ❓ 原文模糊
+检查:
+- `FactorClassRegistry().discover()` 中同族因子的共享参数、命名、后处理口径是否一致; 不一致且无显式覆盖 → AskUser。
+- `SPEC.6` 列出的 factor_code / origin / 拓扑顺序是否与 factor.py 中的 Factor 类一致。
+- matrix_derived 若只是中间因子, 不单独走结果对账小节; 其公式、角色、可追溯性和可选锚点在本节与 §4.2 审计。
+
+### §4.2 因子参数与公式对齐
+
+对比 `SPEC.3` 参数词汇表、`SPEC.4` 因子定义与原文/依赖报告:
+
+1. 参数名称、数值、单位、窗口、滞后、排序方向、归一化和后处理参数必须能追溯到原文, 或明确标 `[假设]` / `[用户确认]`。
+2. `SPEC.4` 公式 / 伪代码 / 时间对齐声明必须与原文数学等价; 用 [[agent/skills/factor/align/scripts/formula_diff.py|formula_diff.py]] 辅助核对 factor.py calc AST。
+3. 周期性操作若影响评价或执行口径, 同时进入 §4.3。
+4. 依赖报告给出的参数、模型结构或消融结论必须传递到 `SPEC.3/4/7/8/9`; 未传递进入 §4.6。
+
+输出: 参数 / 公式 / 来源位置 / 判定 / 修复动作。
 
 ### §4.3 Backtest 参数与原文/产物对齐
 
-`SPEC.7 Backtest 参数表` 是 score + backtest 的唯一参数事实源. align 必须把**原文口径、SPEC.7、实际产物参数**做三方对齐, 防止 SPEC 已改但 round 仍沿用旧参数, 或 backtest 用 CLI/默认值悄悄改变复现口径.
+`SPEC.7` 是 score + backtest 的唯一参数事实源。align 必须做三方对齐: 原文/依赖报告 ↔ `SPEC.7` ↔ 实际产物参数。
 
-**输入源**:
+先运行:
 
-| 来源 | 文件/章节 | 用途 |
-|---|---|---|
-| 原文/依赖报告 | 主报告 + `SPEC.1` 依赖报告链 | 持有期、调仓、样本区间、股票池、基准、分组数、执行时点、剔除规则 |
-| SPEC | `SPEC.7.1` score 参数 + `SPEC.7.2` `FactorScoreBacktestParams` 参数 + `SPEC.7.4` runtime inputs | 声明应当如何运行 |
-| 解析器 | `run_params_from_spec.py --require-valid` | 结构化展开 SPEC.7, 明确默认/假设/CLI 覆盖来源 |
-| 产物 | `score_params.json` + `params.json` + `runtime_inputs.json` + `preprocess_lineage.json` + `warnings.json` | 实际运行参数、runtime artifact、处理阶段谱系与告警 |
-| 报告 | `BACKTEST_REPORT.md` / `FACTOR_REPORT.md` | 人读摘要是否与参数文件一致 |
+```bash
+.venv/bin/python3 agent/skills/factor/backtest/scripts/run_params_from_spec.py \
+    factor/research/{user}/{name}/SPEC.md \
+    --require-valid
+```
 
-**执行步骤**:
+检查范围:
+- score 参数: `start` / `end` / `universe` / `ids` / `close_field` / `adj_factor_field`
+- backtest 参数: `rebalance_period` / `entry_lag` / `n_groups` / `benchmark` / `direction` / universe preprocess / 截面处理
+- runtime 参数: `training_mode` / `runtime_env` / `artifact_inputs` / `required_env`
+- 实际产物: `score_params.json` / `params.json` / `runtime_inputs.json` / `preprocess_lineage.json` / `warnings.json`
 
-1. 运行参数解析器:
+原文旧口径统一映射到当前参数名: `holding_period` → `rebalance_period`, `T+1 建仓` → `entry_lag=1`, `decile` → `n_groups=10`, 多空方向 → `direction`, 剔除规则 → mask 或 universe preprocess。
 
-   ```bash
-   .venv/bin/python3 agent/skills/factor/backtest/scripts/run_params_from_spec.py \
-       factor/research/{user}/{name}/SPEC.md \
-       --require-valid
-   ```
+判定:
+- 原文明确但 SPEC.7 缺失或不同 → 先修 SPEC.7。
+- 产物参数与 SPEC.7 不一致且无显式 CLI 覆盖 → 停止解释锚点, 回 backtest 重跑。
+- 关键参数来自 runner 默认值但影响复现口径 → 补入 SPEC.7。
+- 原文模糊 → 标 `[假设]` / `[用户确认]`, 进入 ASK。
 
-2. 对 score 参数做三方对齐: `start` / `end` / `universe` / `ids` / `skip_post` / `close_field` / `adj_factor_field`.
-3. 对 backtest 参数做三方对齐: `rebalance_period` / `entry_lag` / `n_groups` / `benchmark` / `benchmark_field` / `direction` / `universe` / `fuzzy_rebalance_start` / `winsorize_sigma` / `standardize` / `neutralize_industry` / `industry_scheme|industry_field` / `min_listing_days` / `exclude_st` / `exclude_suspended` / `exclude_untradeable` / `tradeable_field` / `st_field` / `suspended_field` / `listed_date_field` / `autocorr_lags` / `require_universe_preprocess`.
-4. 对 runtime / artifact 输入做三方对齐: `training_mode` / `runtime_env` / `artifact_inputs` / `required_env`; RNN/checkpoint 类因子若原文是 inference-only, `runtime_inputs.json` 必须能追溯到 SPEC.7.4 与权重清单。
-5. 把原文旧口径映射到新参数名:
-   - `horizon` / `holding_period` / `调仓周期` / `持有期` → `rebalance_period`
-   - `T+1 建仓` → `entry_lag=1`; `T 日收盘后形成信号、次日交易` 也等价为 `entry_lag=1`
-   - `十分组` / `decile` → `n_groups=10`
-   - `等权多空` / `高因子做多` / `低因子做多` → `direction` + group long/short 方向
-   - `剔除 ST/停牌/未上市满 N 日/不可交易` → mask 或 backtest universe preprocess 参数
-6. 审计截面处理阶段:
-   - 读 factor.py `BaseFactor.post_processing`, 提取 winsorize / neutralize / standardize / ts_standardize 步骤。
-   - 读 `SPEC.7.2.1 截面处理阶段声明`, 确认每个操作属于 `factor_definition` 还是 `evaluation_only`。
-   - 读 `preprocess_lineage.json`, 对照实际 factor_stage / backtest_stage；若 `duplicate_check != PASS`, 必须在 ALIGN_REPORT 中给出处理域解释或要求重跑。
-   - 若 factor post_process 已做同类处理, backtest 端又启用同类 preprocess, 必须有"处理域不同"解释 (如全市场定义因子 vs hs300 池内分组排序); 否则标 `[EXEC_CONSTRAINT]` 或 `[FACTOR_SPEC]`。
-   - 若原文未要求评价层标准化, `SPEC.7` 必须显式写 `standardize=none`; 缺失视为 hard fail, 不允许默认 `rank_pct`。
-7. 判断:
-   - 原文明确但 SPEC.7 缺失或不同 → `[EXEC_CONSTRAINT]` 或 `[FACTOR_SPEC]`, 先修 SPEC.7
-   - SPEC.7 与 `params.json` / `score_params.json` 不一致, 且无用户显式 CLI 覆盖记录 → `[EXEC_CONSTRAINT]`, 必须回 backtest 重跑
-   - `runtime_inputs.json` 与 SPEC.7.4 不一致, 或 inference-only 缺 artifact_inputs → `[EXEC_CONSTRAINT]`, 先补权重/manifest 后重跑
-   - 参数来自 runner 默认值但影响复现口径 (如 `entry_lag`, `rebalance_period`, `n_groups`, `benchmark`, `direction`, `adj_factor_field`, `winsorize_sigma`, `standardize`, universe preprocess) → 要求补入 SPEC.7, 不允许仅依赖默认
-   - 原文模糊 → 标 `[假设]` 或 `[用户确认]`, 进入 ASK
+### §4.4 数据合约与实现细节
 
-**输出表**:
+检查 `SPEC.5` / `SPEC.7` / factor.py / 原文是否一致, 重点覆盖 7 类高影响细节:
 
-| 参数组 | 参数 | 原文口径 | SPEC.7 值 | 实际产物值 | 来源标注 | 判定 | 处理 |
-|---|---|---|---|---|---|---|---|
-| score | start/end/universe | {paper} | {spec} | `score_params.json` | 📖/[假设]/CLI | ✅/⚠️/❌/❓ | 接受/修 SPEC/重跑 backtest |
-| backtest | rebalance_period/entry_lag/... | {paper} | {spec} | `params.json` | 📖/[假设]/CLI | ✅/⚠️/❌/❓ | 接受/修 SPEC/重跑 backtest |
-| runtime | training_mode/artifact_inputs | {paper} | `SPEC.7.4` | `runtime_inputs.json` | 📖/[假设]/CLI | ✅/⚠️/❌/❓ | 接受/补权重/重跑 backtest |
-| preprocess stage | winsorize/standardize/neutralize | {paper} | `SPEC.7.2.1` | `preprocess_lineage.json` | 📖/[假设]/CLI | ✅/⚠️/❌/❓ | 接受/修 SPEC/重跑 backtest |
+| 维度 | 检查要点 |
+|---|---|
+| 数据预处理 | 缺失值、异常值、复权、清洗规则 |
+| 参数优化 | 样本内/外、滚动优化、网格搜索、过拟合防护 |
+| 标的筛选 | 流动性、行业分布、上市门槛、池构成与更新 |
+| 调仓与执行 | 调仓频率、执行价格、滑点、再平衡 |
+| 资金管理 | 杠杆、风险预算、波动率目标、仓位约束 |
+| 评价方式 | 年化基数、费用、基准、统计区间 |
+| 数据过滤 mask | `SPEC.5` Mask ↔ factor.py `BaseFactor.masks` ↔ `SPEC.7` universe preprocess |
 
-### §4.4 实现细节对比
-
-检查原文中是否有 SPEC 遗漏的关键实现细节, 7 个维度:
-
-| # | 维度 | 检查要点 |
-|---|------|---------|
-| 1 | 数据预处理 | 缺失值处理 / 异常值剔除 / 复权方式 / 清洗规则 |
-| 2 | 参数优化 | 样本内/外划分 / 滚动窗口优化 / 网格搜索 / 过拟合防护 |
-| 3 | 标的筛选 | 流动性过滤 / 行业分布 / 上市门槛 / 池构成与更新周期 |
-| 4 | 调仓与执行 | 调仓频率 / 执行价格 / 滑点假设 / 再平衡周期 |
-| 5 | 资金管理 | 杠杆上限 / 风险预算 / 波动率目标 / 仓位约束与更新 |
-| 6 | 评价方式 | 年化基数 (252/365) / 费用假设 / 基准选择 / 统计区间 |
-| 7 | **数据过滤 mask** | `SPEC.5` ↔ factor.py `BaseFactor.masks` ↔ `SPEC.7` universe preprocess 一致性: 字段集 / rule / value / applies_to 逐项对照; 原文若提"剔除 ST/停牌/一字板"但 `SPEC.5` 或 `SPEC.7` 缺声明 → 实现细节遗漏 (高影响) |
-
-每个遗漏项评估影响: **高** (影响收益/风险) / **中** (影响精度) / **低** (仅影响展示).
-
-> **§4.4 #7 静态对账方法**: Read `SPEC.5` mask 表格 + `SPEC.7` universe preprocess 参数 + Read factor.py 提取 `BaseFactor.masks` (AST 即可). 逐条 mask 比对 5 字段 (field / rule / value / applies_to / name), 再核对 `params.json` 中实际剔除参数. 不一致 → 偏差归类参 §3.5 四类归因 (`[FACTOR_SPEC]` SPEC 描述错 / `[CALC_LOGIC]` 代码错 / `[EXEC_CONSTRAINT]` 回测口径错 等). 修复路径同 §3.5 (SPEC 偏差先修 SPEC 再改代码; 仅产物参数错则回 backtest 重跑).
+mask 静态对账: 逐条比对 `field / rule / value / applies_to / name`, 再核对 `params.json` 中实际剔除参数。不一致时按 §3.5 标签归因: `[FACTOR_SPEC]` / `[CALC_LOGIC]` / `[EXEC_CONSTRAINT]`。
 
 ### §4.5 参数拟合行为审计
 
-复现合规标准 = 因子参数与 Backtest 参数一一可追溯到原文. 审查"为达到目标指标而强行拟合参数"的痕迹, 四大审计面:
+复现合规标准 = 因子参数与 Backtest 参数可追溯到原文或用户确认, 不允许为贴近指标而逆向调参。
 
-| # | 审计面 | 检查要点 | 高风险判定 |
-|---|--------|---------|-----------|
-| A | SPEC 参数来源可追溯性 | `SPEC.3` 因子参数 + `SPEC.7` Backtest 参数有原文"来源页"或 `[假设]` 标注 | 参数无出处 |
-| B | 代码参数来源一致性 | 代码数值常量匹配 SPEC + 原文, 无魔数 | 未定义的硬编码常量 |
-| C | 扫描/拟合 API | `GridSearchCV` / `optuna` / 参数枚举 / 可疑文件名 | 原文未声明却出现扫描 |
-| D | 拟合意图话术 | 版本历史/注释中"调至 SR X" / "假设" / "暂用" | 指标导向调整话术 |
+步骤:
+1. 用 [[agent/skills/factor/align/scripts/check_fitting_behavior.py|check_fitting_behavior.py]] 扫 SPEC.md / factor.py / 版本历史 / 可疑脚本。
+2. 核对四类信号: 参数出处、代码硬编码、扫描/拟合 API、指标导向话术。
+3. 每条命中结合原文判定: ✅ 合法 / ⚠️ 可疑 / ❌ 违规。
+4. `full` 模式若命中拟合行为, 回填 §3.6, 把"基于统计差距调参"类建议下调到 [低/慎重]。
 
-**步骤**:
-1. agent 综合 Grep + Read 扫描 SPEC.md / factor.py / 版本历史, 获取命中候选 (四大审计面对照表格化)
-2. 每条命中结合原文判定: ✅ 合法 (原文授权) / ⚠️ 可疑 (AskUser) / ❌ 违规 (回退原文值)
-3. 交叉核对 `SPEC.3` 参数词汇表 × `SPEC.7` Backtest 参数表 × 代码数值常量 × `params.json`, 差集每项指向原文或用户确认记录
-4. 系统性违规 → 记录经验库
-5. **full 模式回填**: 命中拟合行为时, 回头下调 §3.6 对应锚点优先级到 [低/慎重]
+### §4.6 依赖报告链审计
 
-> **与 §3 区别**: §4.5 关注过程合规 (事前防范), §3 关注结果归因 (事后分析).
+D 组专职检查 SPEC 标注是否低估了依赖报告证据。审计对象是 SPEC 全文中的 `[假设]` / `[借鉴]` / `[经验值]` / `[设计]` 参数、公式和 Backtest 口径。
 
-### §4.6 依赖报告链审计 (2026-05-27 新增, 主要 spec-only 增强审计触发)
+步骤:
+1. 解析 `SPEC.1` 依赖报告链 (doc_id + 路径), 实际读取依赖报告。
+2. 提取 SPEC 全部非主报告来源标注。
+3. 对 `[借鉴自 [[other_factor]]]` 做 transitive 追溯, 读被借鉴因子的 SPEC 和原始依赖。
+4. 输出参数依赖追溯表、漏报清单、高置信度依赖发现和修复建议。
 
-复现合规标准 = SPEC 每个 `[假设]` / `[借鉴]` / `[经验值]` 标注必须经依赖报告链验证. 由专属 `dependency-report-auditor` subagent 在 spec-only 增强审计 D 组**并行运行** (与 A/B/C 三组 quant-spec-auditor 平行).
+修复优先级:
 
-**审计核心问题**: SPEC 中标 `[假设] λ=1` 等表面"无依据"的参数, 是否在 SPEC.1 依赖报告链中**实际有明确支撑** (页码 + 表格 + 消融实验). 历史事件:
-
-> rnn_multifreq_factor SPEC line 108: `lambda_orth = 1` — 📖 系列91 p12 表4 消融: λ=0.1→RankIC 19.12%/相关0.55; **λ=1→19.14%/0.28**; λ=10→19.03%/0.32; λ=100→19.02%/0.33. λ=1 同时最高 RankIC 与最低相关性.
->
-> 另一 agent 复现衍生策略时把 lambda_orth 标 [假设], 漏掉了系列91 p12 表4 的明确消融证据 — D 组就是为系统性捕捉此类漏报.
-
-**5 步审计**:
-1. 解析 SPEC.1 依赖报告链 (doc_id + 路径)
-2. 实际 Read 依赖报告 PDF (大 PDF 分页, 不可仅看 SPEC 嵌入摘录)
-3. 提取 SPEC 全部 `[假设]/[借鉴]/[经验值]` 参数标注
-4. **transitive 追溯** — 若 SPEC 标 `[借鉴自 [[other_factor]]]`, 同时读 other_factor SPEC 找原始依赖
-5. 输出 4 节: 4.6.1 参数依赖追溯表 / 4.6.2 漏报清单 [已修正][需补全] / 4.6.3 高置信度依赖发现 / 4.6.4 章节小结
-
-**修复建议优先级**:
-| 发现 | 建议 SPEC 修正 | 优先级 |
-|------|--------------|--------|
-| `[假设]` → 依赖报告有消融实验 | `📖 dep p* 表 N` (强证据) | [高] |
-| `[借鉴自 [[X]]]` → X 的 SPEC 有 `📖 系列 p*` | `📖 X dep p*` (透传依据) | [高] |
-| `[假设]` → 所有依赖报告均无支撑 | 保留 `[设计]` 或 `[无依据]` (诚实标注) | [中] |
-| SPEC.1 缺某依赖报告 | 补录到 SPEC.1 依赖报告表 | [中] |
-
-**与 §4.5 区别**: §4.5 是"参数有出处吗 (横向)"; §4.6 是"依赖报告链的纵向追溯 — SPEC 自己声称的 [假设] 其实有没有支撑". 互补.
+| 发现 | 建议 |
+|---|---|
+| `[假设]` 但依赖报告有消融/字面声明 | 改为 `📖 dep p* 表 N`, 优先修 SPEC |
+| `[借鉴]` 可追溯到其他 SPEC 的原始依赖 | 补透传来源页 |
+| 所有依赖报告均无支撑 | 保留 `[设计]` / `[无依据]`, 不伪造出处 |
+| `SPEC.1` 缺关键依赖报告 | 补依赖报告表后重审相关参数 |
 
 ---
 
 ## §5 引擎合规
 
-**触发**: full 必跑; spec-only 可选.
+**触发**: full 必跑; spec-only 跳过.
 
 1. **静态扫描**: 扫 `rounds/r{N}/factors/*` 与 backtest 脚本调用记录, 检查是否走 `FactorRunner.run_many` + `run_score_backtest`, 命中违规 (自写 NAV 累乘 / 自定义引擎旁路 / qlib import / 手写 forward return) 报告路径/行/类型
 2. **参数一致性**: `score_params.json` / `params.json` 必须能由 `run_params_from_spec.py --require-valid` 还原; 不一致先归 §4.3, 不解释锚点
@@ -408,7 +336,7 @@ spec-only 模式按 SPEC.1-SPEC.9 拆分多个独立 `quant-spec-auditor` subage
 - 结果差距多种可能解释 → 请用户判断优先级
 - 建议修改影响核心逻辑 → 区分参数调整 vs 逻辑变更, 后者需授权
 - 原文模糊无法判断 → 请用户提供上下文
-- Subagent 矛盾结论 (spec-only 增强审计) → 请用户仲裁
+- Subagent 矛盾结论 → 请用户仲裁
 
 **§3 专属**:
 - §3.1 任一锚点 `flag` (方向反 / 严重偏差) → 立即中断, 列出锚点 + 原文/实际, 请用户决策迭代方向
@@ -430,7 +358,7 @@ spec-only 模式按 SPEC.1-SPEC.9 拆分多个独立 `quant-spec-auditor` subage
 
 ## §8 输出格式
 
-严格按 [[agent/skills/factor/align/templates/align_report.md|align_report.md]] 模板生成. ALIGN_REPORT.md 章节与本 SKILL 一一对应 (§3 结果差距审查 + per-anchor 审计意见 / §4 SPEC 审计含 Backtest 参数对齐 / §5 引擎合规 / §6 经验启示 / 下一步路由). spec-only 模式跳过 §3 / §5 / §6.
+严格按 [[agent/skills/factor/align/templates/align_report.md|align_report.md]] 模板生成. ALIGN_REPORT.md 章节与本 SKILL 一一对应 (§3 结果差距审查 + per-anchor 决策卡 / §4 SPEC 审计含 Backtest 参数对齐 / §5 引擎合规 / §6 经验启示 / 下一步路由). spec-only 模式跳过 §3 / §5 / §6.
 
 **full 模式 r{N>1} 追加**: §7 综合结论必须包含 **轮次收敛轨迹表** — 逐 anchor 展示 r1 → r{N} 的 IC / ICIR / LS 变化 + ΔIC 列, 让改善趋势一目了然. 格式:
 
@@ -474,15 +402,15 @@ spec-only 模式按 SPEC.1-SPEC.9 拆分多个独立 `quant-spec-auditor` subage
 | 脚本 (本 skill) | [[agent/skills/factor/align/scripts/formula_diff.py\|formula_diff.py]] | SPEC.4 公式 vs factor.py calc AST 对比 → MATCH / PARAM_MISMATCH (§4) | `python agent/skills/factor/align/scripts/formula_diff.py {SPEC.md} {factor.py} [--json]` |
 | 脚本 (上游 backtest) | [[agent/skills/factor/backtest/scripts/run_params_from_spec.py\|run_params_from_spec.py]] | 解析 SPEC.7 score/backtest 参数, 供 §4.3 与 `score_params.json` / `params.json` 对齐 | `.venv/bin/python3 agent/skills/factor/backtest/scripts/run_params_from_spec.py {SPEC.md} --require-valid` |
 | 模板 | [[agent/skills/factor/align/templates/align_report.md\|align_report.md]] | ALIGN_REPORT.md 模板, full + spec-only 共用 (§8) | Read-only |
-| reference (本 skill) | [[agent/skills/factor/align/references/reinforced_audit_protocol.md\|reinforced_audit_protocol.md]] | spec-only 增强审计协议 — quant-spec-auditor (A/B/C 组) + dependency-report-auditor (D 组) 并行调用 + 综合复审 (§2.1 / §4.6) | Read-only |
+| reference (本 skill) | [[agent/skills/factor/align/references/reinforced_audit_protocol.md\|reinforced_audit_protocol.md]] | 标准增强审计协议 — quant-spec-auditor (A/B/C 组) + dependency-report-auditor (D 组) 并行调用 + 综合复审 (§4) | Read-only |
 | reference (本 skill) | [[agent/skills/factor/align/references/iteration_principles.md\|iteration_principles.md]] | r2+ 回 construct 迭代时禁止凑指标的硬约束 (§9.2) | Read-only |
 | skill (上游) | [[agent/skills/factor/spec/SKILL.md\|spec]] | spec-only 模式触发源 + SPEC 输入 (§1 / §9.1) | — |
 | skill (上游/返工) | [[agent/skills/factor/backtest/SKILL.md\|backtest]] | full 模式 score/backtest 标准产物输入; §4.3 参数不一致时返回重跑 (§1 / §3.1 / §4.3) | — |
 | skill (下游) | [[agent/skills/factor/construct/SKILL.md\|construct]] | 迭代修复 (§9.1) | — |
 | skill (下游) | [[agent/skills/factor/standard/SKILL.md\|standard]] | 入库 (§9.1) | — |
 | skill (下游) | [[agent/skills/factor/experience/SKILL.md\|experience]] | 经验沉淀 (§9.1) | — |
-| Subagent | `quant-spec-auditor` | spec-only 并行审计 A/B/C 组 — SPEC 章节 vs 单一主报告 (§2.1) | Agent tool + `subagent_type="quant-spec-auditor"` |
-| Subagent | **`dependency-report-auditor`** (2026-05-27 加) | spec-only 并行审计 D 组 — SPEC 全部 [假设]/[借鉴]/[经验值] 标注 vs 依赖报告链 + transitive 追溯 (§2.1 / §4.6) | Agent tool + `subagent_type="dependency-report-auditor"` |
+| Subagent | `quant-spec-auditor` | 标准增强审计 A/B/C 组 — SPEC 章节 vs 单一主报告 (§4.0) | Agent tool + `subagent_type="quant-spec-auditor"` |
+| Subagent | `dependency-report-auditor` | 标准增强审计 D 组 — SPEC 全部 [假设]/[借鉴]/[经验值] 标注 vs 依赖报告链 + transitive 追溯 (§4.0 / §4.6) | Agent tool + `subagent_type="dependency-report-auditor"` |
 | Python API | `quant_core.factor.FactorClassRegistry().discover()` | 因子族遍历 / 路径动态发现 (§4.1) | — |
 | Python API | `quant_core.factor.backtest.FactorScoreBacktestParams` | SPEC.7 标准 Backtest 参数对象, §4.3 对齐目标 | — |
 | Python API | `quant_core.factor.backtest.run_score_backtest` | 标准回测产物生成入口, §4.3 / §5 引擎合规目标 | — |

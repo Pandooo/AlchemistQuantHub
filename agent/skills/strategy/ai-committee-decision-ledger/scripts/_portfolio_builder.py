@@ -27,6 +27,8 @@ class PortfolioBuildConfig:
     covariance_lookback_days: int = 120
     max_active_weight: float = 0.01
     max_holdings: int = 100
+    max_weight: float = 0.05
+    active_l2_reg: float = 1e-3
     te_lambda: float = 25.0
     solver: str = "CLARABEL"
 
@@ -211,12 +213,11 @@ def optimize_index_enhancement_weights(
     return weights, meta
 
 
-def optimize_active_long_only_weights(
+def _alpha_weighted_top_alpha_weights(
     *,
     alpha: pd.Series,
     max_holdings: int,
 ) -> tuple[pd.Series, dict[str, Any]]:
-    """Build an alpha-weighted active long-only portfolio from PIT alpha ranks."""
     alpha = pd.to_numeric(alpha, errors="coerce").fillna(0.0)
     n_keep = min(len(alpha), max_holdings if max_holdings > 0 else len(alpha))
     selected = alpha.sort_values(ascending=False).head(n_keep)
@@ -241,6 +242,71 @@ def optimize_active_long_only_weights(
         "weighting_policy": "alpha_weighted_top_alpha",
         "alpha_weight_floor": floor if spread > 1e-12 else None,
     }
+
+
+def optimize_active_long_only_weights(
+    *,
+    alpha: pd.Series,
+    max_holdings: int,
+    max_weight: float = 0.05,
+    l2_reg: float = 1e-3,
+    solver: str = "CLARABEL",
+) -> tuple[pd.Series, dict[str, Any]]:
+    """Build a constrained active long-only portfolio from PIT alpha ranks."""
+    alpha = pd.to_numeric(alpha, errors="coerce").fillna(0.0)
+    n_keep = min(len(alpha), max_holdings if max_holdings > 0 else len(alpha))
+    selected = alpha.sort_values(ascending=False).head(n_keep)
+    if selected.empty:
+        return _normalize_weights(pd.Series(0.0, index=alpha.index)), {
+            "optimizer_status": "active_long_only_empty_alpha_equal_weight_fallback",
+            "engine": "active_long_only",
+            "weighting_policy": "convex_alpha_l2_top_alpha",
+        }
+    effective_max_weight = max_weight if max_weight > 0 else 1.0
+    effective_max_weight = min(1.0, max(effective_max_weight, 1.0 / len(selected)))
+    alpha_scale = max(float(selected.abs().max()), 1e-12)
+    alpha_values = (selected / alpha_scale).to_numpy(dtype=float)
+    symbols = list(selected.index)
+
+    try:
+        import cvxpy as cvx
+
+        def objective_builder(w):
+            return alpha_values @ w - float(l2_reg) * cvx.sum_squares(w)
+
+        solved = portfolio_optimize(
+            "cvxpy_general",
+            symbols=symbols,
+            objective_builder=objective_builder,
+            bounds=Bounds(lower=0.0, upper=effective_max_weight),
+            solver=solver,
+        )
+        weights = pd.Series(0.0, index=alpha.index)
+        weights.loc[solved.index] = solved.clip(lower=0.0)
+        return _normalize_weights(weights), {
+            "optimizer_status": "active_long_only_convex_optimized_top_alpha",
+            "engine": "active_long_only",
+            "n_alpha_selected": int(len(selected)),
+            "weighting_policy": "convex_alpha_l2_top_alpha",
+            "max_weight": max_weight,
+            "effective_max_weight": effective_max_weight,
+            "active_l2_reg": l2_reg,
+            "alpha_scale": alpha_scale,
+            "solver": solver,
+        }
+    except Exception as exc:  # noqa: BLE001
+        weights, meta = _alpha_weighted_top_alpha_weights(alpha=alpha, max_holdings=max_holdings)
+        meta.update(
+            {
+                "optimizer_status": "active_long_only_optimizer_failed_alpha_weighted_fallback",
+                "optimizer_error": f"{type(exc).__name__}: {exc}",
+                "max_weight": max_weight,
+                "effective_max_weight": effective_max_weight,
+                "active_l2_reg": l2_reg,
+                "solver": solver,
+            }
+        )
+        return weights, meta
 
 
 def _normalize_weights(weights: pd.Series) -> pd.Series:
@@ -302,6 +368,9 @@ def enrich_committee_report_with_target_weights(
         weights, optimizer_meta = optimize_active_long_only_weights(
             alpha=alpha,
             max_holdings=config.max_holdings,
+            max_weight=config.max_weight,
+            l2_reg=config.active_l2_reg,
+            solver=config.solver,
         )
         benchmark_meta = {
             "benchmark_weight_policy": "not_used_active_long_only",
@@ -347,7 +416,7 @@ def enrich_committee_report_with_target_weights(
     }
     manager_decision["portfolio_build"] = {
         "status": optimizer_meta["optimizer_status"],
-        "risk_model": "diagonal_stock_return_covariance" if config.portfolio_mode != "active_long_only" else "not_used_active_long_only",
+        "risk_model": "diagonal_stock_return_covariance" if config.portfolio_mode != "active_long_only" else "alpha_l2_no_covariance",
         "covariance_lookback_days": config.covariance_lookback_days if config.portfolio_mode != "active_long_only" else None,
         "n_symbols": len(universe),
         "active_weight_l1": (
@@ -366,6 +435,7 @@ def enrich_committee_report_with_target_weights(
             "benchmark_weight_policy": benchmark_meta["benchmark_weight_policy"],
             "max_active_weight": config.max_active_weight,
             "max_holdings": config.max_holdings,
+            "max_weight": config.max_weight,
             "long_only": True,
             "fully_invested": True,
         }
@@ -376,6 +446,7 @@ def enrich_committee_report_with_target_weights(
         {
             "te_lambda": config.te_lambda,
             "covariance_lookback_days": config.covariance_lookback_days,
+            "active_l2_reg": config.active_l2_reg,
         }
     )
     report["risk_budget"] = risk_budget
@@ -410,6 +481,8 @@ def main() -> int:
     parser.add_argument("--covariance-lookback-days", type=int, default=120)
     parser.add_argument("--max-active-weight", type=float, default=0.01)
     parser.add_argument("--max-holdings", type=int, default=100)
+    parser.add_argument("--max-weight", type=float, default=0.05)
+    parser.add_argument("--active-l2-reg", type=float, default=1e-3)
     parser.add_argument("--te-lambda", type=float, default=25.0)
     parser.add_argument("--solver", default="CLARABEL")
     parser.add_argument("--output", required=True)
@@ -429,6 +502,8 @@ def main() -> int:
         covariance_lookback_days=args.covariance_lookback_days,
         max_active_weight=args.max_active_weight,
         max_holdings=args.max_holdings,
+        max_weight=args.max_weight,
+        active_l2_reg=args.active_l2_reg,
         te_lambda=args.te_lambda,
         solver=args.solver,
     )

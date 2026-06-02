@@ -72,7 +72,7 @@ skip-allowed: true
 | 物理参数 | 窗口、尺度、嵌入维度、衰减系数必须在 `SPEC.3` 有来源和约束 |
 | 回测持有期 | 论文中的持有期/调仓周期必须换算为 `SPEC.7.2 rebalance_period`, 不再用 legacy `horizons` |
 | 建仓延迟 | T 日信号到交易日的延迟必须写成 `entry_lag` |
-| 复权口径 | score 与 backtest 的 `adj_factor_field` 必须显式一致; 不复权写 `None` |
+| 复权口径 | score 与 backtest 默认使用米筐复权因子; 原文明确不复权时写 `不复权` / `raw` 或运行时 `--disable-adj-factor` |
 | 截面处理 | `winsorize_sigma`、`standardize`、`neutralize_industry` 与 `SPEC.7.2.1` 对齐 |
 | runtime | 物理模型若需要仿真 artifact/checkpoint, `SPEC.7.4` 必须能追溯 |
 

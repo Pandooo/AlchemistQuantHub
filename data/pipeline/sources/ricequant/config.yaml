@@ -740,7 +740,7 @@ datasets:
 
 
   # ── 衍生财务因子 (日频, get_factor 提供) ────────────────────
-  # 字段名经 2026-05-06 实测验证 (get_all_factor_names + get_factor 取值确认)
+  # 字段名经 2026-06-02 实测验证 (get_all_factor_names + get_factor 取值确认)
   cn_cs_factor_financial_1d:
     mode: A
     api: get_factor
@@ -808,9 +808,9 @@ datasets:
       - net_profit_margin_ttm
       - gross_profit_margin_ttm
       - inc_revenue_ttm
-      - inc_net_profit_ttm
-      - inc_total_revenue_annual
-      - inc_net_profit_annual
+      - net_profit_growth_ratio_ttm
+      - operating_revenue_growth_ratio_lyr
+      - net_profit_growth_ratio_lyr
     start_year: 1990   # 同上 (财报派生因子)
     batch_size: 200
   cn_cs_factor_technical_1d:
@@ -1290,7 +1290,7 @@ datasets:
     date_col: date
   cn_cb_suspended:
     mode: C
-    api: is_suspended
+    api: convertible.is_suspended
     asset_type: Convertible
     start_year: 2010
     batch_size: 200

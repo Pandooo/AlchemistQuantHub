@@ -133,12 +133,6 @@ def check_backtest_param_table(spec_md: str) -> list[tuple[str, str]]:
         issues.append(("FAIL", "SPEC.7 Backtest参数表必须用 markdown 表格声明"))
     if not re.search(r"`?rebalance_period`?", sec):
         issues.append(("FAIL", "SPEC.7 缺 `rebalance_period`; backtest.py 不再接受 horizons 作为主参数"))
-    for group, name in (("score", "adj_factor_field"), ("backtest", "adj_factor_field")):
-        if not _spec7_has_explicit_value(spec_md, group, name):
-            issues.append((
-                "FAIL",
-                f"SPEC.7 缺 `{group}.{name}` 显式当前值; 按原文写 matrix 名或 None, 禁止静默默认复权",
-            ))
     for name in ("winsorize_sigma", "standardize"):
         if not _spec7_has_explicit_backtest_value(spec_md, name):
             issues.append((

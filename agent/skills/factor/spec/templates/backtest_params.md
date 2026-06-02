@@ -17,7 +17,7 @@
 | `ids` | — | 非默认时必填 | [假设] | 指定 symbol 列表 | 与 `universe` 二选一 |
 | `skip_post` | — | 非默认时必填 | [消融] | 跳过指定后处理步骤 | 仅后处理消融使用 |
 | `close_field` | `ricequant_cn_eq_stock_quote_1d_close` | 建议显式 | 📖 pX / [假设] | score 日期/标的对齐价格 | 数据合约见 SPEC.5 |
-| `adj_factor_field` | `ricequant_cn_eq_stock_quote_1d_adj_factor` / `None` | 必填 | 📖 pX / [假设] | score 阶段复权口径 | 原文不复权必须写 `None` |
+| `adj_factor_field` | `ricequant_cn_eq_stock_quote_1d_adj_factor` / `不复权` | 非默认时必填 | 📖 pX / [假设] | score 阶段复权口径 | 默认米筐复权因子; 原文不复权写 `不复权` / `raw` |
 
 ### 7.2 标准 Backtest 参数 (FactorScoreBacktestParams)
 
@@ -43,7 +43,7 @@
 | `exclude_suspended` | `false` | `false` | 非默认时必填 | 📖 pX / [假设] | 停牌剔除 | 需 `suspended_field` matrix |
 | `exclude_untradeable` | `true` | `true` | 非默认时必填 | 📖 pX / [假设] | 不可交易剔除 | 需 `tradeable_field` |
 | `close_field` | `ricequant_cn_eq_stock_quote_1d_close` | 同左 | 非默认时必填 | 📖 pX / [假设] | 收益计算价格 | 默认米筐 close |
-| `adj_factor_field` | `ricequant_cn_eq_stock_quote_1d_adj_factor` / `None` | 同左 | 必填 | 📖 pX / [假设] | 回测收益复权口径 | 原文不复权必须写 `None` |
+| `adj_factor_field` | `ricequant_cn_eq_stock_quote_1d_adj_factor` / `不复权` | 同左 | 非默认时必填 | 📖 pX / [假设] | 回测收益复权口径 | 默认米筐复权因子; 原文不复权写 `不复权` / `raw` |
 | `tradeable_field` | `ricequant_cn_eq_stock_universe_1d_all_market_member` | 同左 | 非默认时必填 | [默认] | 可交易 mask | 数据缺口写 SPEC.5 |
 | `st_field` | `ricequant_cn_cs_st` | 同左 | 非默认时必填 | [默认] | ST mask | 数据缺口写 SPEC.5 |
 | `suspended_field` | `ricequant_cn_eq_stock_quote_1d_suspended` | 同左 | 非默认时必填 | [默认] | 停牌 mask | 数据缺口写 SPEC.5 |
@@ -79,7 +79,7 @@
 ## 规则
 
 - `rebalance_period` 是 `run_score_backtest()` 必填参数；旧 `horizons` 只能作为来源或兼容说明。
-- score 与 backtest 的 `adj_factor_field` 必须显式写当前值；原文明确不复权时写 `None`，禁止依赖米筐复权默认值。
+- score 与 backtest 的 `adj_factor_field` 默认使用米筐复权因子；原文明确不复权时写 `不复权` / `raw`，或运行时用 `--disable-adj-factor`。
 - `winsorize_sigma` / `standardize` 必须显式写当前值；若因子值已在 `BaseFactor.post_processing` 完成处理，backtest 端写 `None` / `none` 作为显式 no-op。
 - 同一类截面处理不得在 factor post_process 和 backtest preprocess 中无说明重复执行；若处理域不同，必须在 `7.2.1` 写清楚。
 - 模型/checkpoint 因子必须在 `7.4` 声明 `training_mode` 与 `artifact_inputs`；不得只靠环境变量或人工复制权重。
