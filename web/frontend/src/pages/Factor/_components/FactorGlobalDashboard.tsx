@@ -4,7 +4,6 @@ import type { TableColumnsType } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import type { Dayjs } from 'dayjs';
-import ReactECharts from 'echarts-for-react';
 import { apiFetch } from '../../../api/client';
 import FactorStyleTrajectoryChart from './FactorStyleTrajectoryChart';
 
@@ -45,17 +44,6 @@ type MetricRow = {
   coverage: number | null;
 };
 
-type PairwiseRow = {
-  date: string;
-  factor_a: string;
-  factor_b: string;
-  horizon: string;
-  corr_mean: number | null;
-  corr_abs_mean: number | null;
-  corr_last: number | null;
-  n_obs: number | null;
-};
-
 type ClusterRow = {
   cluster: string;
   method: string;
@@ -81,8 +69,6 @@ type DashboardResp = {
   };
   styles: { style: string; count: number }[];
   risk_return: MetricRow[];
-  pairwise: PairwiseRow[];
-  pairwise_meta: { status: string; latest_date?: string; path?: string };
   period_snapshots?: MetricRow[];
   style_clusters: ClusterRow[];
 };
@@ -198,24 +184,6 @@ function horizonLabel(value?: string): string {
   return HORIZON_LABELS[String(value || '')] || String(value || '-');
 }
 
-function cssVar(name: string, fallback: string): string {
-  if (typeof window === 'undefined') return fallback;
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#039;');
-}
-
-function truncateLabel(value: string, size = 18): string {
-  return value.length > size ? `${value.slice(0, size - 1)}...` : value;
-}
-
 function mean(values: Array<number | null | undefined>): number | null {
   const nums = values.map(finite).filter((value): value is number => value !== null);
   return nums.length ? nums.reduce((acc, value) => acc + value, 0) / nums.length : null;
@@ -304,117 +272,6 @@ const ResizeHeaderCell: React.FC<ResizeHeaderCellProps> = ({ width, onResize, ch
         />
       ) : null}
     </th>
-  );
-};
-
-type HeatmapDatum = [number, number, number];
-
-const PairwiseHeatmap: React.FC<{
-  rows: PairwiseRow[];
-  meta: DashboardResp['pairwise_meta'];
-  onOpenFactor: (factorCode: string, tab?: string) => void;
-}> = ({ rows, meta, onOpenFactor }) => {
-  const heatmap = React.useMemo(() => {
-    const labels: string[] = [];
-    for (const row of rows) {
-      for (const factor of [row.factor_a, row.factor_b]) {
-        if (factor && !labels.includes(factor)) labels.push(factor);
-      }
-    }
-    if (!labels.length) return null;
-
-    const index = new Map(labels.map((factor, i) => [factor, i]));
-    const data: HeatmapDatum[] = labels.map((_, i) => [i, i, 1]);
-    for (const row of rows) {
-      const value = finite(row.corr_last ?? row.corr_mean);
-      const ia = index.get(row.factor_a);
-      const ib = index.get(row.factor_b);
-      if (value === null || ia === undefined || ib === undefined) continue;
-      data.push([ia, ib, value], [ib, ia, value]);
-    }
-
-    const muted = cssVar('--muted', '#8c8c8c');
-    const axisLine = cssVar('--chart-axis-line', '#d9d9d9');
-    const splitLine = cssVar('--chart-split-line', '#f0f0f0');
-    const labelLeft = Math.min(180, Math.max(92, Math.max(...labels.map((label) => label.length)) * 6 + 28));
-    const option = {
-      backgroundColor: 'transparent',
-      grid: { left: labelLeft, right: 28, top: 18, bottom: 96 },
-      tooltip: {
-        confine: true,
-        formatter: (param: { data?: HeatmapDatum | { value?: HeatmapDatum } }) => {
-          const raw = Array.isArray(param.data) ? param.data : param.data?.value;
-          if (!raw) return '';
-          const [x, y, value] = raw;
-          return [
-            `<strong>${escapeHtml(labels[y] || '-')}</strong> / <strong>${escapeHtml(labels[x] || '-')}</strong>`,
-            `相关性: ${num(value)}`,
-            meta.latest_date ? `日期: ${escapeHtml(meta.latest_date)}` : '',
-          ].filter(Boolean).join('<br/>');
-        },
-      },
-      xAxis: {
-        type: 'category',
-        data: labels,
-        axisLine: { lineStyle: { color: axisLine } },
-        axisLabel: { color: muted, rotate: 45, interval: 0, fontSize: 10, formatter: (value: string) => truncateLabel(value, 16) },
-        splitArea: { show: true, areaStyle: { color: ['rgba(0,0,0,0.012)', 'transparent'] } },
-      },
-      yAxis: {
-        type: 'category',
-        data: labels,
-        inverse: true,
-        axisLine: { lineStyle: { color: axisLine } },
-        axisLabel: { color: muted, fontSize: 10, formatter: (value: string) => truncateLabel(value, 20) },
-        splitLine: { show: true, lineStyle: { color: splitLine } },
-      },
-      visualMap: {
-        min: -1,
-        max: 1,
-        calculable: true,
-        orient: 'horizontal',
-        left: 'center',
-        bottom: 12,
-        itemHeight: 160,
-        textStyle: { color: muted, fontSize: 11 },
-        inRange: { color: ['#2563eb', '#f8fafc', '#dc2626'] },
-      },
-      series: [{
-        type: 'heatmap',
-        data,
-        label: { show: false },
-        emphasis: { itemStyle: { borderColor: '#111827', borderWidth: 1.2 } },
-      }],
-    };
-    return { labels, option, height: Math.max(320, Math.min(560, labels.length * 18 + 160)) };
-  }, [meta.latest_date, rows]);
-
-  const events = React.useMemo(() => ({
-    click: (event: { data?: HeatmapDatum | { value?: HeatmapDatum } }) => {
-      const raw = Array.isArray(event.data) ? event.data : event.data?.value;
-      if (!raw || !heatmap) return;
-      const [x, y] = raw;
-      const factor = heatmap.labels[x] || heatmap.labels[y];
-      if (factor) onOpenFactor(factor, 'backtest');
-    },
-  }), [heatmap, onOpenFactor]);
-
-  if (!heatmap) {
-    return (
-      <div style={{ height: 260, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <Empty description={meta.status === 'missing' ? '暂无相关性产物' : '暂无可展示相关性'} />
-      </div>
-    );
-  }
-
-  return (
-    <ReactECharts
-      option={heatmap.option}
-      style={{ height: heatmap.height, width: '100%' }}
-      notMerge
-      lazyUpdate
-      onEvents={events}
-    />
   );
 };
 
@@ -573,7 +430,6 @@ const FactorGlobalDashboard: React.FC<Props> = ({ params, statusByCode = {}, onP
   const visibleFactor = (factorCode: string) => matchesStatus(factorCode, params.factorStatus, statusByCode);
   const riskRows = data.risk_return.filter((row) => visibleFactor(row.factor_code));
   const periodRows = (data.period_snapshots || []).filter((row) => visibleFactor(row.factor_code));
-  const pairwiseRows = data.pairwise.filter((row) => visibleFactor(row.factor_a) && visibleFactor(row.factor_b));
   const statusItems = Object.entries(statusByCode)
     .filter(([factorCode, status]) => Boolean(status) && visibleFactor(factorCode))
     .map(([, status]) => status as FactorStatus);
@@ -590,7 +446,7 @@ const FactorGlobalDashboard: React.FC<Props> = ({ params, statusByCode = {}, onP
     <div style={{ height: '100%', minHeight: 0, overflow: 'auto', padding: 16, background: 'var(--bg)' }}>
       <div style={{ marginBottom: 12 }}>
         <Typography.Title level={4} style={{ margin: 0 }}>标准因子全局统计</Typography.Title>
-        <Text type="secondary">基于 factor_standard cache 的风格暴露、区间风险收益与两两相关性</Text>
+        <Text type="secondary">基于 factor_standard cache 的风格暴露与区间风险收益</Text>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 12, marginBottom: 16 }}>
         <Panel title="当前样本"><div style={{ padding: 12 }}><Statistic value={riskRows.length} loading={isFetching} /></div></Panel>
@@ -690,14 +546,6 @@ const FactorGlobalDashboard: React.FC<Props> = ({ params, statusByCode = {}, onP
             components={{ header: { cell: ResizeHeaderCell } }}
             scroll={{ x: metricTableWidth, y: METRIC_TABLE_HEIGHT }}
           />
-        </Panel>
-      </div>
-
-      <div style={{ marginTop: 16 }}>
-        <Panel title="两两截面相关性" extra={<Text type="secondary" style={{ fontSize: 11 }}>{data.pairwise_meta.latest_date || data.pairwise_meta.status}</Text>}>
-          <div style={{ padding: 12 }}>
-            <PairwiseHeatmap rows={pairwiseRows} meta={data.pairwise_meta} onOpenFactor={onOpenFactor} />
-          </div>
         </Panel>
       </div>
     </div>

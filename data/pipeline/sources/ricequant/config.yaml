@@ -9,6 +9,15 @@ defaults:
   date_col: date
   dedup_keys: [secu_code, date]
 
+update:
+  exclude:
+    - cn_indx_component
+    - cn_indx_weight
+    - cn_cs_connect_quota_sh_to_hk
+    - cn_cs_connect_quota_hk_to_sh
+    - cn_cs_connect_quota_sz_to_hk
+    - cn_cs_connect_quota_hk_to_sz
+
 # ═══════════════════════════════════════════════════════════════
 # Phase 定义
 # ═══════════════════════════════════════════════════════════════

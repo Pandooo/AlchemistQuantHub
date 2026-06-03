@@ -15,6 +15,7 @@ P7: forward (此 runner) → align 阶段审计 → backward 经验沉淀。
 from __future__ import annotations
 
 import ast
+import gc
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -161,6 +162,7 @@ class FactorRunner(Runner):
         progress_callback: Callable[[dict[str, Any]], None] | None = None,
         progress_every: int = 0,
         collect_post_steps: bool = True,
+        collect_post_step_names: set[str] | tuple[str, ...] | list[str] | None = None,
         **extra: Any,
     ) -> FactorScoreResult:
         if save_cache:
@@ -307,13 +309,38 @@ class FactorRunner(Runner):
                     "steps": [step.name for step in active_post_steps],
                     "fields": list(post_field_data),
                 })
-            # 对每个 bar (日期) 逐行应用后处理
-            processed_rows: dict[str, dict[str, pd.Series]] = {}
+            # 对每个 bar (日期) 逐行应用后处理。大型面板只收集调用方需要落盘的步骤；
+            # 未收集的中间步骤仍逐日参与计算，但不常驻内存。
+            collect_names = (
+                {str(name) for name in collect_post_step_names}
+                if collect_post_step_names is not None
+                else None
+            )
+            terminal_step_name = active_post_steps[-1].name if active_post_steps else ""
+            alias_final_to_terminal = (
+                bool(terminal_step_name)
+                and collect_post_steps
+                and (collect_names is None or terminal_step_name in collect_names)
+            )
+            processed_frames: dict[str, pd.DataFrame] = {}
+
+            def ensure_post_frame(name: str) -> pd.DataFrame:
+                frame = processed_frames.get(name)
+                if frame is None:
+                    frame = pd.DataFrame(
+                        index=factor_values.index,
+                        columns=factor_values.columns,
+                        dtype="float64",
+                    )
+                    processed_frames[name] = frame
+                return frame
+
             if collect_post_steps:
                 for step in active_post_steps:
-                    processed_rows[step.name] = {}
-                processed_rows["raw"] = {}
-            processed_rows["final"] = {}
+                    if collect_names is None or step.name in collect_names:
+                        ensure_post_frame(step.name)
+            if not alias_final_to_terminal:
+                ensure_post_frame("final")
 
             for pos, date_str in enumerate(factor_values.index, start=1):
                 raw_row = factor_values.loc[date_str]
@@ -329,11 +356,22 @@ class FactorRunner(Runner):
                     history=factor_values.loc[:date_str] if needs_history else None,
                 )
                 for name, series in step_results.items():
+                    if name == "raw":
+                        continue
+                    if name == "final" and alias_final_to_terminal:
+                        continue
                     if name != "final" and not collect_post_steps:
                         continue
-                    if name not in processed_rows:
-                        processed_rows[name] = {}
-                    processed_rows[name][date_str] = series
+                    if (
+                        name != "final"
+                        and collect_names is not None
+                        and name not in collect_names
+                    ):
+                        continue
+                    target = ensure_post_frame(name)
+                    common_columns = target.columns.intersection(series.index)
+                    if len(common_columns):
+                        target.loc[date_str, common_columns] = series.reindex(common_columns)
                 if progress_callback and progress_every and (
                     pos == 1 or pos == len(factor_values.index) or pos % progress_every == 0
                 ):
@@ -347,9 +385,11 @@ class FactorRunner(Runner):
 
             # 合并为 DataFrame (每个步骤一个)
             post_results = {}
-            for name, rows in processed_rows.items():
-                if rows:
-                    post_results[name] = pd.DataFrame(rows).T
+            if collect_post_steps and (collect_names is None or "raw" in collect_names):
+                post_results["raw"] = factor_values
+            post_results.update(processed_frames)
+            if alias_final_to_terminal and terminal_step_name in post_results:
+                post_results["final"] = post_results[terminal_step_name]
             if progress_callback:
                 progress_callback({
                     "factor_code": factor_code,
@@ -418,6 +458,8 @@ class FactorRunner(Runner):
         on_factor_progress: Callable[[type[BaseFactor], dict[str, Any]], None] | None = None,
         progress_every: int = 0,
         collect_post_steps: bool = False,
+        collect_post_step_names: set[str] | tuple[str, ...] | list[str] | None = None,
+        keep_results: bool = True,
     ) -> dict[str, FactorScoreResult]:
         """★ v2: 多因子按依赖拓扑串行执行 (单进程, 进程级并行留后续 pstarmap 升级).
 
@@ -484,13 +526,26 @@ class FactorRunner(Runner):
                     ),
                     progress_every=progress_every,
                     collect_post_steps=collect_post_steps,
+                    collect_post_step_names=collect_post_step_names,
                 )
                 # 落 score 到 score_dir/<FC>/score.parquet
                 if not result.metrics.get("artifact_only"):
                     _parquet_safe_frame(result.factor_values).to_parquet(fc_dir / "score.parquet")
-                results[fc] = result
                 if on_factor_done is not None:
                     on_factor_done(cls, result)
+                if keep_results:
+                    results[fc] = result
+                else:
+                    results[fc] = FactorScoreResult(
+                        factor_values=pd.DataFrame(),
+                        coverage_series=pd.Series(dtype=float),
+                        metrics=dict(result.metrics),
+                        universe_context=result.universe_context,
+                        run_id=result.run_id,
+                        duration_ms=result.duration_ms,
+                    )
+                    del result
+                    gc.collect()
         return results
 
     def _resolve_factor_code(self, factor: type[BaseFactor]) -> str:
@@ -826,6 +881,8 @@ def make_loader(
                 return pd.read_parquet(cache_path)
         # 4. 否则 MatrixCatalog
         return adapter.get_matrix(field, warn_stale=False)
+    setattr(loader, "_aqh_matrix_root", adapter.matrix_root)
+    setattr(loader, "_aqh_code_style", adapter.code_style)
     return loader
 
 

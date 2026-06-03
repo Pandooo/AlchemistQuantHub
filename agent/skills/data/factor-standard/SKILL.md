@@ -14,7 +14,6 @@ produces:
   - "{paths.cache.factor}/<style>/<factor_name>/score.parquet"
   - "{paths.cache.factor}/<style>/<factor_name>/meta.md"
   - "{paths.cache.factor}/<style>/<factor_name>/analysis[_<groups>g]/<pool>/<raw|neutralized>/rebalance_{h}d/"
-  - "{paths.cache.factor}/factor_pairwise_correlations/"
   - "{paths.cache.factor}/<style>/<factor_name>/artifacts/ (模型类因子可选)"
 ---
 
@@ -55,9 +54,6 @@ produces:
 | 已有 score cache 增量更新 | 先 `plan FACTOR_CODE` | `update FACTOR_CODE` |
 | 每日/批量维护所有因子 | 先 `plan-all` | `update-all [-j N]` |
 | 只刷新回测与图表 | 确认 `score.parquet` 已存在 | `backtest FACTOR_CODE` |
-| 初始化全因子两两截面相关性 | 确认至少两个 standard 因子已有 `score.parquet` | `factor-corr init` |
-| 追加新增日期相关性 | 已存在 `factor_pairwise_correlations/` 水位 | `factor-corr update-time` |
-| 新增因子后补相关性 | 新因子已有 `score.parquet` | `factor-corr update-factor FACTOR_CODE` |
 | matrix 更新后查影响面 | 输入 matrix field/name | `affected-by-matrix FIELD...` |
 | score cache 已有但 StateIndex 运行记录缺失 | 先 `status/state` 验证 | `repair-registry FACTOR_CODE` |
 | 模型类因子缺权重/需训练计划 | 先看普通 `plan` | `plan-model FACTOR_CODE [--write]` |
@@ -195,7 +191,6 @@ matrix 更新后，先查影响面再更新：
 - `meta.md` 已更新。
 - `analysis/<pool>/<raw|neutralized>/rebalance_{h}d/` 在需要回测时存在。
   默认 20 组位于 `analysis/`; 5/10 组等非默认分组位于 `analysis_<groups>g/`。
-- 全因子相关性任务使用 `factor-corr init/update-time/update-factor` 后，`factor_pairwise_correlations/pairwise_by_date.parquet`、`pairwise_window_stats.parquet` 与 `watermark.json` 存在；daily 表保留完整历史，窗口统计按最新/新增日期维护，供 Web 热力图读取。
 - `state` 中的 `next_action`、阻塞原因和运行记录与本次结果一致。
 - 批量任务需要汇总 done / skipped / failed，并把 failed 的错误逐项列出。
 

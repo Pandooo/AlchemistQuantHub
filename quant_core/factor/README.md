@@ -240,11 +240,10 @@ RiceQuant 交易日历 matrix, 不再从依赖矩阵交集推断交易日:
 ```
 .data/cache/
 ├── factor/
-│   ├── <style>/<factor_name>/          ← standard 用户视角 cache (子目录式, 多 indicator)
-│   │   ├── score.parquet
-│   │   ├── analysis/<pool>/<raw|neutralized>/rebalance_<N>d/
-│   │   └── meta.md
-│   └── factor_pairwise_correlations/   ← 全因子两两截面相关性
+│   └── <style>/<factor_name>/          ← standard 用户视角 cache (子目录式, 多 indicator)
+│       ├── score.parquet
+│       ├── analysis/<pool>/<raw|neutralized>/rebalance_<N>d/
+│       └── meta.md
 └── <user>_factor_<name>/               ← research/ad-hoc legacy cache
 ```
 
@@ -299,6 +298,7 @@ FactorRunner().run(MyModelFactor, start="2020-01-01", end="2020-12-31", artifact
 - `benchmark`: 默认名称为 `偏股混合基金指数`；若未提供 `benchmark_field` / `benchmark_close`, 标准回测会退化为测试池等权基准并写入 `warnings.json`。
 - `winsorize_sigma` / `standardize`: 评价层截面预处理, 必须由 SPEC 显式声明；若 `BaseFactor.post_processing` 已经定义最终因子值, 评价层可传 `winsorize_sigma=None` / `standardize="none"` 作为显式 no-op。
 - `neutralize_industry` / `neutralize_size`: 评价层中性化。行业字段走 `industry_field` 的 PIT 状态面板; 市值字段走 `size_field` 并对 `log(size)` 做截面 OLS 残差化。若 factor post_process 已经做中性化, 回测层再次启用必须说明处理域不同, 否则属于重复处理风险。
+- `PostProcess.params["source"]`: 因子值阶段的可选分叉来源。未声明时接上一执行步骤; 声明 `"raw"` 或前序 step name 时, 该步骤从指定结果执行, 用于同时产出原始、市值中性、行业中性、市值行业中性等并行口径。
 - `industry_scheme`: 行业中性化体系别名, 支持 `sw` / `sws` / `申万`, `citic` / `zx` / `中信`, `csrc` / `证监会`, `gics`；`industry_field` 显式 matrix 名优先。
 - `barra_fields`: Barra/CNE5 风格暴露 matrix 名集合；提供后按 `group_top` / `top50` / `top100` 等多头成员截面计算风格相关性与多元标准化回归 beta，并汇总进 `period_labels.parquet`。
 - `output_items`: 标准回测产物选择，默认 `all` 保持旧行为；可显式传 `summary`、`barra_regression`、`style`、`diagnostics`、`charts` 等名称/别名，只计算和落盘所需产物。只选 `style` / `barra_regression` 时不加载价格、不重算 NAV/IC。

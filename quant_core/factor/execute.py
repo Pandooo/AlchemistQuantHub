@@ -38,6 +38,7 @@ from dataclasses import replace as _dataclass_replace
 from typing import Any, Callable
 
 import pandas as pd
+from quant_core.data.adapter.code_style import translate_columns
 
 from quant_core.factor.base import (
     BaseFactor,
@@ -335,6 +336,7 @@ def _default_data_loader() -> Callable[[str], pd.DataFrame]:
             return adapter.get_matrix(field_name, warn_stale=False)
 
         setattr(loader, "_aqh_matrix_root", adapter.matrix_root)
+        setattr(loader, "_aqh_code_style", adapter.code_style)
         return loader
     except Exception:  # noqa: BLE001
         def loader(field_name: str) -> pd.DataFrame:
@@ -498,6 +500,9 @@ def _execute_basefactor(
                 matrix_path = Path(matrix_root) / f"{field_name}.parquet" if matrix_root else None
                 if matrix_path is not None and matrix_path.exists():
                     df = pd.read_parquet(matrix_path).copy()
+                    code_style = getattr(loader, "_aqh_code_style", None)
+                    if code_style is not None:
+                        df = translate_columns(df, code_style)
             if not isinstance(df.index, pd.MultiIndex) or df.index.nlevels != 2:
                 raise ValueError(
                     f"Dependency(field={field_name!r}, preserve_pit_history=True) "

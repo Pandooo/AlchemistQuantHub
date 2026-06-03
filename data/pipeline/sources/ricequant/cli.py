@@ -106,11 +106,12 @@ def update(dataset: str | None, replace: bool, exclude: tuple[str, ...]):
         click.echo(f"增量更新完成: {result}")
     else:
         result = pipeline.update_all(exclude=set(exclude))
-        skipped_msg = f" 已跳过: {', '.join(exclude)}" if exclude else ""
+        skipped = result.get("skipped", [])
+        skipped_msg = f" 已跳过: {', '.join(skipped)}" if skipped else ""
         if result.get("quota_stopped"):
             click.echo(f"全量增量更新中断: 配额耗尽.{skipped_msg}")
             return
-        if exclude:
+        if skipped:
             click.echo(f"全量增量更新完成!{skipped_msg}")
         else:
             click.echo("全量增量更新完成!")
@@ -156,6 +157,7 @@ def backfill_fields(
 @click.option("--code-batch-size", type=int, default=200, show_default=True, help="每次请求的股票代码数")
 @click.option("--dataset-root", default="cn_cs_factor_all_1d", show_default=True, help="raw 落盘根目录")
 @click.option("--limit-chunks", type=int, default=None, help="仅运行前 N 个字段 chunk，用于 smoke/续跑")
+@click.option("--workers", type=int, default=1, show_default=True, help="同一 chunk 内并行拉取的进程数")
 @click.option("--force", is_flag=True, help="忽略已有 schema，强制重拉")
 def run_all_factors(
     years: tuple[int, ...],
@@ -165,6 +167,7 @@ def run_all_factors(
     code_batch_size: int,
     dataset_root: str,
     limit_chunks: int | None,
+    workers: int,
     force: bool,
 ):
     """按字段 chunk 下载 RQData get_factor 全量 A 股日频因子。"""
@@ -180,6 +183,7 @@ def run_all_factors(
         code_batch_size=code_batch_size,
         dataset_root=dataset_root,
         limit_chunks=limit_chunks,
+        workers=workers,
         force=force,
     )
     click.echo(

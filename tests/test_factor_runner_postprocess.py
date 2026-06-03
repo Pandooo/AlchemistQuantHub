@@ -79,6 +79,110 @@ def test_industry_postprocess_uses_state_panel(monkeypatch):
     assert int(result.post_processing_results["neutralize_industry"].loc["2020-01-03"].notna().sum()) == 40
 
 
+def test_postprocess_source_can_branch_from_previous_step(monkeypatch):
+    dates = pd.Index(["2020-01-02", "2020-01-03"], name="date")
+    symbols = [f"{i:06d}.SZ" for i in range(40)]
+    close = pd.DataFrame(
+        [[float(i + 1 + row) for i in range(40)] for row in range(len(dates))],
+        index=dates,
+        columns=symbols,
+    )
+    size = pd.DataFrame(
+        [[float((i + 1) * 10) for i in range(40)] for _ in range(len(dates))],
+        index=dates,
+        columns=symbols,
+    )
+    industry = pd.DataFrame(index=dates, columns=symbols, dtype=object)
+    industry.loc[:, symbols[:20]] = "A"
+    industry.loc[:, symbols[20:]] = "B"
+
+    class FakeMatrixAdapter:
+        def load_state_panel(self, name, *, calendar, universe=None, **kwargs):
+            assert name == "industry"
+            return industry.reindex(index=list(calendar), columns=list(universe or symbols))
+
+    def loader(name):
+        if name == "close":
+            return close
+        if name == "size":
+            return size
+        if name == "industry":
+            return industry
+        raise FileNotFoundError(name)
+
+    class DemoFactor(BaseFactor):
+        factor_code = "DEMO_BRANCHING_POSTPROCESS"
+        factor_name = "demo branching postprocess"
+        author = "test"
+        version = "v1"
+        category = "test"
+        market = "cn"
+        frequency = "D"
+        description = "demo"
+        dependencies = (Dependency("close", window=1),)
+        post_processing = (
+            PostProcess("zscore_base", "standardize", {"method": "zscore"}, index=10),
+            PostProcess(
+                "market_neutralized",
+                "neutralize",
+                {"field": "size", "method": "ols_residual", "transform": "log", "source": "zscore_base"},
+                index=20,
+            ),
+            PostProcess(
+                "industry_neutralized",
+                "neutralize",
+                {"field": "industry", "method": "demean", "as_industry_dummy": True, "source": "zscore_base"},
+                index=25,
+            ),
+            PostProcess(
+                "market_industry_neutralized",
+                "neutralize",
+                {"field": "industry", "method": "demean", "as_industry_dummy": True, "source": "market_neutralized"},
+                index=30,
+            ),
+        )
+
+        def calc(self, data):
+            return data["close"].iloc[-1]
+
+    monkeypatch.setattr(runner_module, "MatrixAdapter", FakeMatrixAdapter)
+
+    result = FactorRunner().run(
+        DemoFactor,
+        start="2020-01-02",
+        end="2020-01-03",
+        ids=symbols,
+        data_loader=loader,
+        collect_post_steps=True,
+    )
+
+    outputs = result.post_processing_results
+    assert set(outputs) >= {
+        "raw",
+        "zscore_base",
+        "market_neutralized",
+        "industry_neutralized",
+        "market_industry_neutralized",
+        "final",
+    }
+    assert outputs["market_neutralized"].equals(outputs["industry_neutralized"]) is False
+    assert result.factor_values.equals(outputs["market_industry_neutralized"])
+
+    filtered = FactorRunner().run(
+        DemoFactor,
+        start="2020-01-02",
+        end="2020-01-03",
+        ids=symbols,
+        data_loader=loader,
+        collect_post_steps=True,
+        collect_post_step_names={"raw", "market_industry_neutralized"},
+    )
+
+    filtered_outputs = filtered.post_processing_results
+    assert set(filtered_outputs) == {"raw", "market_industry_neutralized", "final"}
+    assert filtered.factor_values.equals(filtered_outputs["market_industry_neutralized"])
+
+
 def test_event_state_snapshot_preserves_explicit_nan(tmp_path):
     idx = pd.MultiIndex.from_tuples(
         [

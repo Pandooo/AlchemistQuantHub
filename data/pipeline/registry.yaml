@@ -290,7 +290,7 @@ gild_cn_fund_portfolio:
   cache_dir: gild/cn_fund_portfolio
   date_col: reportdate
   asset_col: fundcode
-  unique_key: [fundcode, reportdate, serialnumber]
+  unique_key: [fundcode, reportdate, serialnumber, investtype, stockcode, infopubldate]
   exchange: null
 
 gild_cn_fund_portfolio_detail:

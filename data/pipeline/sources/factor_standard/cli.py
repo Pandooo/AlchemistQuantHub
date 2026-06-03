@@ -28,21 +28,6 @@ def _setup_logging():
     )
 
 
-def _csv_tuple(value, *, cast=str):
-    if value is None:
-        return None
-    if isinstance(value, (list, tuple)):
-        raw = value
-    else:
-        raw = str(value).replace("|", ",").split(",")
-    out = []
-    for item in raw:
-        text = str(item).strip()
-        if text:
-            out.append(cast(text))
-    return tuple(out)
-
-
 def _add_backtest_args(parser, *, include_skip: bool = True) -> None:
     if include_skip:
         parser.add_argument("--skip-backtest", action="store_true", help="只落 score cache, 不刷新回测与图表")
@@ -54,7 +39,10 @@ def _add_backtest_args(parser, *, include_skip: bool = True) -> None:
     parser.add_argument("--direction", choices=["high", "low", "ascending", "descending"], default="high")
     parser.add_argument("--analysis-name", default="analysis", help="扩容回测 analysis 目录名")
     parser.add_argument("--pools", help="回测股票池集合, 逗号或 | 分隔; 默认 all_market + 米筐指数代码 000985.XSHG/932000.INDX/000852.XSHG/000906.XSHG/000905.XSHG/000300.XSHG/000016.XSHG/000510.XSHG")
-    parser.add_argument("--preprocess-modes", help="评价口径集合, 默认 raw,neutralized")
+    parser.add_argument(
+        "--preprocess-modes",
+        help="评价口径集合, 默认 raw,market_neutralized,industry_neutralized,neutralized",
+    )
     parser.add_argument("--long-methods", help="多头定义集合, 默认 group_top,top50,top100")
     parser.add_argument("--label-windows", help="每期标签窗口集合, 默认 1w,1m,1q,half_year,1y,ytd,3y")
     parser.add_argument("--barra-fields", help="Barra/CNE5 风格暴露 matrix 名集合, 逗号或 | 分隔")
@@ -356,42 +344,6 @@ def main():
     p_backtest_all.add_argument("--continue-on-error", action="store_true", default=True)
     _add_backtest_args(p_backtest_all, include_skip=False)
 
-    p_corr = sub.add_parser(
-        "cross-corr",
-        aliases=["correlation", "cross-correlation"],
-        help="全因子样本每期两两截面相关性统计",
-    )
-    p_corr.add_argument("factor_codes", nargs="*", help="可选: 只统计指定 factor_code")
-    p_corr.add_argument("--windows", help="滚动统计窗口, 默认 1w,1m,1q,half_year,1y,ytd,3y")
-    p_corr.add_argument("--min-symbols", type=int, default=20)
-    p_corr.add_argument("--start")
-    p_corr.add_argument("--end")
-    p_corr.add_argument("--force", action="store_true")
-
-    p_factor_corr = sub.add_parser("factor-corr", help="正式因子两两截面相关性产物维护")
-    factor_corr_sub = p_factor_corr.add_subparsers(dest="corr_cmd", required=True)
-
-    p_corr_init = factor_corr_sub.add_parser("init", help="初始化全因子 pairwise corr 正式产物")
-    p_corr_init.add_argument("factor_codes", nargs="*", help="可选: 只统计指定 factor_code")
-    p_corr_init.add_argument("--windows", help="滚动统计窗口, 默认 1w,1m,1q,half_year,1y,ytd,3y")
-    p_corr_init.add_argument("--min-symbols", type=int, default=20)
-    p_corr_init.add_argument("--start")
-    p_corr_init.add_argument("--end")
-    p_corr_init.add_argument("--force", action="store_true")
-
-    p_corr_time = factor_corr_sub.add_parser("update-time", help="按新增日期增量追加已有因子 corr")
-    p_corr_time.add_argument("factor_codes", nargs="*", help="可选: 只维护指定 factor_code 集合")
-    p_corr_time.add_argument("--windows", help="滚动统计窗口, 默认 1w,1m,1q,half_year,1y,ytd,3y")
-    p_corr_time.add_argument("--min-symbols", type=int, default=20)
-    p_corr_time.add_argument("--end")
-
-    p_corr_factor = factor_corr_sub.add_parser("update-factor", help="新增因子后只补该因子与其他因子的 corr")
-    p_corr_factor.add_argument("factor_codes", nargs="+")
-    p_corr_factor.add_argument("--windows", help="滚动统计窗口, 默认 1w,1m,1q,half_year,1y,ytd,3y")
-    p_corr_factor.add_argument("--min-symbols", type=int, default=20)
-    p_corr_factor.add_argument("--start")
-    p_corr_factor.add_argument("--end")
-
     args = parser.parse_args()
 
     from data.pipeline.sources.factor_standard.pipeline import FactorStandardPipeline
@@ -511,44 +463,6 @@ def main():
             for code, r in results.items():
                 if r.get("status") in {"failed", "partial"}:
                     print(f"  {code}: {r.get('error', r.get('status', ''))}")
-    elif args.cmd in {"cross-corr", "correlation", "cross-correlation"}:
-        result = pipeline.run_factor_corr_init(
-            factor_codes=list(args.factor_codes) or None,
-            windows=_csv_tuple(args.windows, cast=str),
-            min_symbols=args.min_symbols,
-            start=args.start,
-            end=args.end,
-            force=args.force,
-        )
-        print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
-    elif args.cmd == "factor-corr":
-        if args.corr_cmd == "init":
-            result = pipeline.run_factor_corr_init(
-                factor_codes=list(args.factor_codes) or None,
-                windows=_csv_tuple(args.windows, cast=str),
-                min_symbols=args.min_symbols,
-                start=args.start,
-                end=args.end,
-                force=args.force,
-            )
-        elif args.corr_cmd == "update-time":
-            result = pipeline.run_factor_corr_update_time(
-                factor_codes=list(args.factor_codes) or None,
-                windows=_csv_tuple(args.windows, cast=str),
-                min_symbols=args.min_symbols,
-                end=args.end,
-            )
-        elif args.corr_cmd == "update-factor":
-            result = pipeline.run_factor_corr_update_factor(
-                factor_codes=list(args.factor_codes),
-                windows=_csv_tuple(args.windows, cast=str),
-                min_symbols=args.min_symbols,
-                start=args.start,
-                end=args.end,
-            )
-        else:
-            raise ValueError(f"unsupported factor-corr command: {args.corr_cmd}")
-        print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
     elif args.cmd == "update-all":
         factor_codes = [str(code).upper() for code in getattr(args, "factor_codes", [])] or None
         if args.parallel > 1:

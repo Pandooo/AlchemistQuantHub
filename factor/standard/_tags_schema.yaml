@@ -65,7 +65,7 @@ styles:
     barra_factor: "MOMENTUM"
     reference:
       type: standard
-      path: factor/standard/momentum/momentum_1m/v1
+      path: factor/standard/momentum/momentum_1m/v2
     direction: "因子值大 = 强动量"
     economic_semantics_keywords:
       - momentum
@@ -111,7 +111,7 @@ styles:
     barra_factor: "BOOK_TO_PRICE"
     reference:
       type: standard
-      path: factor/standard/value/bp_mrq/v1
+      path: factor/standard/value/bp_mrq/v2
     direction: "因子值大 = 估值低"
     economic_semantics_keywords:
       - value
@@ -125,7 +125,7 @@ styles:
     barra_factor: "LIQUIDITY"
     reference:
       type: standard
-      path: factor/standard/liquidity/turnover_1m/v1
+      path: factor/standard/liquidity/turnover_1m/v2
     direction: "因子值大 = 高流动性"
     economic_semantics_keywords:
       - liquidity
@@ -138,7 +138,7 @@ styles:
     barra_factor: "GROWTH"
     reference:
       type: standard
-      path: factor/standard/growth/np_ttm_yoy/v1
+      path: factor/standard/growth/np_ttm_yoy_stb_2y/v1
     direction: "因子值大 = 高成长"
     economic_semantics_keywords:
       - growth
@@ -151,7 +151,7 @@ styles:
     barra_factor: "PROFITABILITY"
     reference:
       type: standard
-      path: factor/standard/profit/roe_ttm/v1
+      path: factor/standard/profit/roe_ttm/v2
     direction: "因子值大 = 高盈利能力"
     economic_semantics_keywords:
       - quality

@@ -106,26 +106,6 @@ def _build_incremental_sql(table: str, date_col: str, days: int) -> str:
     return f"SELECT * FROM {table} WHERE {date_col} >= TRUNC(SYSDATE) - {days} ORDER BY {date_col}"
 
 
-def _build_report_detail_year_sql(table: str) -> str:
-    return (
-        "SELECT d.*, r.create_date AS report_create_date "
-        f"FROM {table} d "
-        "JOIN rpt_forecast_stk r ON r.report_id = d.report_id "
-        "WHERE EXTRACT(YEAR FROM r.create_date) = :year "
-        "ORDER BY r.create_date, d.report_id"
-    )
-
-
-def _build_report_detail_incremental_sql(table: str, days: int) -> str:
-    return (
-        "SELECT d.*, r.create_date AS report_create_date "
-        f"FROM {table} d "
-        "JOIN rpt_forecast_stk r ON r.report_id = d.report_id "
-        f"WHERE r.create_date >= TRUNC(SYSDATE) - {days} "
-        "ORDER BY r.create_date, d.report_id"
-    )
-
-
 # =============================================================================
 # DATASETS 注册
 # =============================================================================
@@ -194,48 +174,6 @@ DATASETS: dict[str, dict] = {
         "path": "{year}",
         "dedup_keys": ["report_id"],
         "year_start": 2003,
-    },
-    "report_income_statement": {
-        "desc": "卖方预测利润表明细 (rpt_forecast_is_stk, 非标准服务, report_id回连rpt_forecast_stk)",
-        "type": "by_year",
-        "table": "rpt_forecast_is_stk",
-        "date_col": "report_create_date",
-        "path": "{year}",
-        "dedup_keys": ["report_id", "report_year", "report_quarter"],
-        "year_start": 2003,
-        "year_sql": _build_report_detail_year_sql("rpt_forecast_is_stk"),
-        "incremental_sql": _build_report_detail_incremental_sql,
-        "biz_date_col": "report_create_date",
-        "pit_col": "report_create_date",
-        "watermark_col": "report_create_date",
-    },
-    "report_balance_sheet": {
-        "desc": "卖方预测资产负债表明细 (rpt_forecast_bs_stk, 非标准服务, report_id回连rpt_forecast_stk)",
-        "type": "by_year",
-        "table": "rpt_forecast_bs_stk",
-        "date_col": "report_create_date",
-        "path": "{year}",
-        "dedup_keys": ["report_id", "report_year", "report_quarter"],
-        "year_start": 2003,
-        "year_sql": _build_report_detail_year_sql("rpt_forecast_bs_stk"),
-        "incremental_sql": _build_report_detail_incremental_sql,
-        "biz_date_col": "report_create_date",
-        "pit_col": "report_create_date",
-        "watermark_col": "report_create_date",
-    },
-    "report_cash_flow": {
-        "desc": "卖方预测现金流量表明细 (rpt_forecast_cs_stk, 非标准服务, report_id回连rpt_forecast_stk)",
-        "type": "by_year",
-        "table": "rpt_forecast_cs_stk",
-        "date_col": "report_create_date",
-        "path": "{year}",
-        "dedup_keys": ["report_id", "report_year", "report_quarter"],
-        "year_start": 2003,
-        "year_sql": _build_report_detail_year_sql("rpt_forecast_cs_stk"),
-        "incremental_sql": _build_report_detail_incremental_sql,
-        "biz_date_col": "report_create_date",
-        "pit_col": "report_create_date",
-        "watermark_col": "report_create_date",
     },
     "rating_adjust": {
         "desc": "报告评级调整 (rpt_rating_adjust)",
@@ -642,11 +580,7 @@ def _export_by_year(engine, key: str, cfg: dict, years: list[int],
     staging.mkdir(parents=True, exist_ok=True)
 
     if incremental_days:
-        incremental_sql = cfg.get("incremental_sql")
-        if incremental_sql:
-            sql = incremental_sql(table, incremental_days) if callable(incremental_sql) else incremental_sql.format(days=incremental_days)
-        else:
-            sql = _build_incremental_sql(table, date_col, incremental_days)
+        sql = _build_incremental_sql(table, date_col, incremental_days)
         _INCR_META[key] = {
             "schema_version": "raw_incremental_v2",
             "date_col": date_col,  # legacy
@@ -673,7 +607,7 @@ def _export_by_year(engine, key: str, cfg: dict, years: list[int],
 
     total_rows = 0
     for year in years:
-        sql = cfg.get("year_sql") or _build_year_sql(table, date_col, year)
+        sql = _build_year_sql(table, date_col, year)
         if dry_run:
             if year == years[0]:
                 print(f"  [DRY-RUN] SQL:\n    {sql.replace(':year', str(year))}\n")

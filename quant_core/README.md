@@ -129,7 +129,6 @@ from quant_core.factor import (
     execute_factor, FactorRunner, FactorResult,
     # score 后分析 / 标准评价 / 前视审计
     FactorScoreBacktestParams, FactorScoreBacktestOutput, run_score_backtest,
-    compute_cross_factor_pairwise_correlations,
     LeakageFinding, LeakageAuditReport, audit_factor_timing, audit_factor_artifacts,
     # 因子类发现 / 加载
     FactorClassRegistry, FactorEntry,

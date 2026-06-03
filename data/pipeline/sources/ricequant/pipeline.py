@@ -6,6 +6,7 @@ import hashlib
 import json
 import logging
 import math
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
@@ -37,6 +38,73 @@ def _col_info(df) -> dict | None:
     cols = sorted(df.columns.tolist())
     col_hash = hashlib.sha256(",".join(cols).encode()).hexdigest()[:8]
     return {"col_count": len(cols), "col_hash": col_hash}
+
+
+def _fetch_factor_batch_process(task: dict[str, Any]) -> dict[str, Any]:
+    """进程池 worker: 初始化独立 RQ 连接，拉取并写入单个代码 batch。"""
+    batch_idx = int(task["batch_idx"])
+    dataset_root = str(task["dataset_root"])
+    chunk_idx = int(task["chunk_idx"])
+    year = int(task["year"])
+    batch = list(task["batch"])
+    fields = list(task["fields"])
+    part_path = Path(task["part_path"])
+
+    quota = QuotaManager()
+    storage = RqStorage(Path(task["cache_root"]))
+    structurer = RqStructurer()
+
+    if quota.should_stop():
+        return {"batch_idx": batch_idx, "quota_stopped": True}
+
+    batch_error: str | None = None
+    for _ in range(5):
+        try:
+            df = quota.rq.get_factor(
+                batch,
+                start_date=str(task["start_date"]),
+                end_date=str(task["end_date"]),
+                factor=fields,
+                expect_df=True,
+            )
+            if df is None or (hasattr(df, "empty") and df.empty):
+                return {"batch_idx": batch_idx, "rows": 0, "empty": True}
+
+            df = structurer.structure(df)
+            if df.empty:
+                return {"batch_idx": batch_idx, "rows": 0, "empty": True}
+
+            df_bytes = df.memory_usage(deep=True).sum()
+            quota.record("get_factor", dataset_root, len(batch), len(df), int(df_bytes))
+            saved = storage._write_parquet(
+                df,
+                part_path,
+                ["secu_code", "date"],
+                write_mode="replace",
+            )
+            return {"batch_idx": batch_idx, "rows": saved, "part": 1}
+        except Exception as e:
+            try:
+                if quota.check_network_error(e):
+                    continue
+            except SystemExit:
+                return {"batch_idx": batch_idx, "error": f"network_error_limit: {e}"}
+            if quota.is_quota_error(e):
+                if quota.handle_api_quota_error():
+                    continue
+                return {"batch_idx": batch_idx, "quota_stopped": True}
+            batch_error = str(e)
+            logger.warning(
+                "%s chunk_%04d %s batch_%04d error: %s",
+                dataset_root,
+                chunk_idx,
+                year,
+                batch_idx,
+                e,
+            )
+            break
+
+    return {"batch_idx": batch_idx, "error": batch_error or "unknown batch error"}
 
 
 class RqPipeline:
@@ -340,6 +408,7 @@ class RqPipeline:
         dataset_root: str = "cn_cs_factor_all_1d",
         limit_chunks: int | None = None,
         force: bool = False,
+        workers: int = 1,
     ) -> dict:
         """下载米筐 get_factor 全量 A 股日频因子。
 
@@ -351,6 +420,8 @@ class RqPipeline:
             raise ValueError("field_chunk_size 必须大于 0")
         if code_batch_size <= 0:
             raise ValueError("code_batch_size 必须大于 0")
+        if workers <= 0:
+            raise ValueError("workers 必须大于 0")
 
         end_year = end_year or date.today().year
         if years is None:
@@ -371,6 +442,7 @@ class RqPipeline:
             factors=factors,
             field_chunk_size=field_chunk_size,
             code_batch_size=code_batch_size,
+            workers=workers,
             years=years,
             chunks=chunks,
         )
@@ -380,6 +452,7 @@ class RqPipeline:
             "factor_count": len(factors),
             "field_chunk_size": field_chunk_size,
             "chunk_count": len(chunks),
+            "workers": workers,
             "years": years,
             "completed": [],
             "skipped": [],
@@ -388,15 +461,17 @@ class RqPipeline:
             "quota_stopped": False,
         }
 
-        codes = self.quota.get_all_codes("CS")
-        if not codes:
-            summary["errors"].append({"error": "empty_code_universe"})
-            return summary
-
         for year in years:
             if self.quota.should_stop():
                 summary["quota_stopped"] = True
                 break
+
+            codes = self._get_factor_year_codes(year)
+            if not codes:
+                summary["errors"].append({"year": year, "error": "empty_year_universe"})
+                logger.warning("%s %s: 年度有效股票池为空，跳过", dataset_root, year)
+                continue
+            logger.info("%s %s: year_universe=%d stocks", dataset_root, year, len(codes))
 
             for chunk_idx, fields in enumerate(chunks):
                 if self.quota.should_stop():
@@ -404,7 +479,13 @@ class RqPipeline:
                     break
 
                 chunk_name = f"{dataset_root}/chunk_{chunk_idx:04d}"
-                if not force and self._factor_chunk_year_complete(dataset_root, chunk_idx, year, fields):
+                if not force and self._factor_chunk_year_complete(
+                    dataset_root,
+                    chunk_idx,
+                    year,
+                    fields,
+                    expected_code_count=len(codes),
+                ):
                     summary["skipped"].append({"dataset": chunk_name, "year": year})
                     continue
 
@@ -426,6 +507,7 @@ class RqPipeline:
                     codes=codes,
                     code_batch_size=code_batch_size,
                     force=force,
+                    workers=workers,
                 )
                 entry = {
                     "dataset": chunk_name,
@@ -456,7 +538,8 @@ class RqPipeline:
 
     def update_all(self, exclude: set[str] | None = None) -> dict:
         """全量增量更新。"""
-        excluded = set(exclude or ())
+        configured_exclude = set(self.cfg.get("update", {}).get("exclude") or ())
+        excluded = configured_exclude | set(exclude or ())
         updated = []
         skipped = []
         quota_stopped = False
@@ -570,12 +653,45 @@ class RqPipeline:
     def _factor_chunk_year_dir(self, dataset_root: str, chunk_idx: int, year: int) -> Path:
         return self._factor_chunk_dir(dataset_root, chunk_idx) / f"year={year}"
 
+    def _get_factor_year_codes(self, year: int) -> list[str]:
+        """返回指定年份内有效的 A 股 RQ order_book_id。
+
+        口径: listed_date <= year_end 且 de_listed_date 为空或 de_listed_date >= year_start。
+        对当前年使用截至今日的 year_end，避免请求未来日期。
+        """
+        rq = self.quota.rq
+        year_start = f"{year}-01-01"
+        year_end = f"{year}-12-31" if year < date.today().year else date.today().strftime("%Y-%m-%d")
+
+        df = rq.all_instruments(type="CS")
+        if df is None or df.empty:
+            return []
+        required = {"order_book_id", "listed_date", "de_listed_date"}
+        missing = required - set(df.columns)
+        if missing:
+            logger.warning("all_instruments 缺少字段 %s，降级使用全量 CS 代码", sorted(missing))
+            return df["order_book_id"].dropna().astype(str).tolist()
+
+        listed = df["listed_date"].fillna("").astype(str)
+        delisted = df["de_listed_date"].fillna("").astype(str)
+        active = (
+            (listed <= year_end)
+            & (
+                delisted.isin(["", "NaT", "None", "2999-12-31"])
+                | delisted.isin(["0000-00-00"])
+                | (delisted >= year_start)
+            )
+        )
+        codes = df.loc[active, "order_book_id"].dropna().astype(str).tolist()
+        return sorted(dict.fromkeys(codes))
+
     def _factor_chunk_year_complete(
         self,
         dataset_root: str,
         chunk_idx: int,
         year: int,
         fields: list[str],
+        expected_code_count: int | None = None,
     ) -> bool:
         marker = self._factor_chunk_year_dir(dataset_root, chunk_idx, year) / "_SUCCESS.json"
         if not marker.exists():
@@ -586,6 +702,13 @@ class RqPipeline:
             return False
         marker_fields = set(info.get("fields") or [])
         if set(fields) != marker_fields:
+            return False
+        marker_code_count = info.get("code_count")
+        if (
+            expected_code_count is not None
+            and marker_code_count is not None
+            and int(marker_code_count) != int(expected_code_count)
+        ):
             return False
         return int(info.get("parts", 0)) > 0 or bool(info.get("empty"))
 
@@ -599,6 +722,7 @@ class RqPipeline:
         codes: list[str],
         code_batch_size: int,
         force: bool,
+        workers: int,
     ) -> dict[str, Any]:
         """按代码批次落盘超宽因子 chunk，避免全年宽表攒内存。"""
         year_dir = self._factor_chunk_year_dir(dataset_root, chunk_idx, year)
@@ -610,82 +734,94 @@ class RqPipeline:
                 success.unlink()
         year_dir.mkdir(parents=True, exist_ok=True)
 
+        success = year_dir / "_SUCCESS.json"
+        if not force and success.exists():
+            try:
+                info = json.loads(success.read_text("utf-8"))
+            except Exception:
+                info = {}
+            marker_code_count = info.get("code_count")
+            if marker_code_count is not None and int(marker_code_count) != len(codes):
+                logger.warning(
+                    "%s chunk_%04d %s: code_count %s != %d，清理错误分区后重拉",
+                    dataset_root,
+                    chunk_idx,
+                    year,
+                    marker_code_count,
+                    len(codes),
+                )
+                for part in year_dir.glob("batch_*.parquet"):
+                    part.unlink()
+                success.unlink()
+
         sd = f"{year}-01-01"
         ed = f"{year}-12-31" if year < date.today().year else date.today().strftime("%Y-%m-%d")
         total_rows = 0
         part_count = 0
         skipped_parts = 0
         empty_batches = 0
+        quota_stopped = False
         batches = [codes[i: i + code_batch_size] for i in range(0, len(codes), code_batch_size)]
 
+        pending: list[tuple[int, list[str]]] = []
         for batch_idx, batch in enumerate(batches):
-            part_path = year_dir / f"batch_{batch_idx:04d}.parquet"
-            if not force and part_path.exists():
+            if not force and (year_dir / f"batch_{batch_idx:04d}.parquet").exists():
                 skipped_parts += 1
-                continue
-            if self.quota.should_stop():
+            else:
+                pending.append((batch_idx, batch))
+
+        if pending:
+            tasks = [
+                {
+                    "cache_root": str(self.storage.cache_root),
+                    "dataset_root": dataset_root,
+                    "chunk_idx": chunk_idx,
+                    "year": year,
+                    "fields": fields,
+                    "batch_idx": batch_idx,
+                    "batch": batch,
+                    "start_date": sd,
+                    "end_date": ed,
+                    "part_path": str(year_dir / f"batch_{batch_idx:04d}.parquet"),
+                }
+                for batch_idx, batch in pending
+            ]
+            if workers == 1:
+                results = [_fetch_factor_batch_process(task) for task in tasks]
+            else:
+                results = []
+                with ProcessPoolExecutor(max_workers=workers) as executor:
+                    futures = [executor.submit(_fetch_factor_batch_process, task) for task in tasks]
+                    for future in as_completed(futures):
+                        try:
+                            results.append(future.result())
+                        except Exception as e:
+                            results.append({"batch_idx": -1, "error": str(e)})
+
+            errors = []
+            for item in sorted(results, key=lambda x: x.get("batch_idx", -1)):
+                if item.get("quota_stopped"):
+                    quota_stopped = True
+                if item.get("part"):
+                    part_count += int(item["part"])
+                    total_rows += int(item.get("rows", 0))
+                elif item.get("empty"):
+                    empty_batches += 1
+                elif item.get("error"):
+                    errors.append(item)
+            if errors:
+                return {
+                    "rows": total_rows,
+                    "parts": part_count,
+                    "skipped_parts": skipped_parts,
+                    "error": errors[0]["error"],
+                }
+            if quota_stopped:
                 return {
                     "rows": total_rows,
                     "parts": part_count,
                     "skipped_parts": skipped_parts,
                     "quota_stopped": True,
-                }
-
-            batch_error: str | None = None
-            for _ in range(5):
-                try:
-                    df = self.quota.rq.get_factor(
-                        batch,
-                        start_date=sd,
-                        end_date=ed,
-                        factor=fields,
-                        expect_df=True,
-                    )
-                    if df is None or (hasattr(df, "empty") and df.empty):
-                        empty_batches += 1
-                        df = None
-                    else:
-                        df = self.structurer.structure(df)
-                    if df is not None and not df.empty:
-                        df_bytes = df.memory_usage(deep=True).sum()
-                        self.quota.record("get_factor", dataset_root, len(batch), len(df), int(df_bytes))
-                        saved = self.storage._write_parquet(
-                            df,
-                            part_path,
-                            ["secu_code", "date"],
-                            write_mode="replace",
-                        )
-                        total_rows += saved
-                        part_count += 1
-                    batch_error = None
-                    break
-                except Exception as e:
-                    self.quota.check_network_error(e)
-                    if self.quota.is_quota_error(e):
-                        if self.quota.handle_api_quota_error():
-                            continue
-                        return {
-                            "rows": total_rows,
-                            "parts": part_count,
-                            "skipped_parts": skipped_parts,
-                            "quota_stopped": True,
-                        }
-                    batch_error = str(e)
-                    logger.warning(
-                        "%s chunk_%04d %s batch_%04d error: %s",
-                        dataset_root,
-                        chunk_idx,
-                        year,
-                        batch_idx,
-                        e,
-                    )
-                    break
-            if batch_error and batch_idx == 0 and part_count == 0 and skipped_parts == 0:
-                return {
-                    "rows": total_rows,
-                    "parts": part_count,
-                    "skipped_parts": skipped_parts,
-                    "error": batch_error,
                 }
 
         success_payload = {
@@ -695,6 +831,8 @@ class RqPipeline:
             "fields": fields,
             "field_count": len(fields),
             "code_batch_size": code_batch_size,
+            "code_count": len(codes),
+            "workers": workers,
             "parts": part_count + skipped_parts,
             "new_parts": part_count,
             "skipped_parts": skipped_parts,
@@ -769,6 +907,7 @@ class RqPipeline:
         factors: list[str],
         field_chunk_size: int,
         code_batch_size: int,
+        workers: int,
         years: list[int],
         chunks: list[list[str]],
     ):
@@ -781,6 +920,10 @@ class RqPipeline:
             "factor_count": len(factors),
             "field_chunk_size": field_chunk_size,
             "code_batch_size": code_batch_size,
+            "workers": workers,
+            "worker_type": "process",
+            "universe_mode": "year_effective_cs",
+            "universe_rule": "listed_date <= year_end and (de_listed_date is empty or de_listed_date >= year_start)",
             "chunk_count": len(chunks),
             "years_requested": years,
             "generated_at": datetime.now().isoformat(timespec="seconds"),
@@ -837,6 +980,8 @@ matrix_schema:
 - **chunk 数**: {chunk_count}
 - **每个 chunk 字段数**: {field_chunk_size}
 - **每批代码数**: {code_batch_size}
+- **并行进程数**: {workers}
+- **股票池口径**: 年度有效 A 股股票池 (`listed_date <= year_end` 且 `de_listed_date` 为空或 `>= year_start`)
 - **年度下载顺序**: {', '.join(str(y) for y in years)}
 - **主键**: `(secu_code, date)`
 

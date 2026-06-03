@@ -1388,6 +1388,9 @@ datasets:
     - fundcode
     - reportdate
     - serialnumber
+    - investtype
+    - stockcode
+    - infopubldate
   gild_cn_fund_portfolio_detail:
     asset_col: fundcode
     backend: parquet

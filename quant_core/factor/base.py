@@ -86,6 +86,9 @@ class PostProcess:
             as_industry_dummy: bool     — True 时 field 是行业分类, 展开为 dummy
         standardize:
             method: str = "rank_pct"    — "rank_pct" / "zscore" / "minmax"
+        common:
+            source: str | None           — 可选, 从 "raw" 或任一前序 step 分叉执行;
+                                           默认接上一执行步骤
     """
     name: str
     method: str

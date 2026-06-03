@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import time
@@ -82,6 +83,64 @@ def _safe_name(value: str) -> str:
     return "".join(ch if ch.isalnum() or ch in {"_", "-"} else "_" for ch in value)
 
 
+def _materialize_post_output(
+    frame,
+    output_path: Path,
+    *,
+    link_source: Path | None = None,
+) -> str:
+    if output_path.exists():
+        output_path.unlink()
+    if link_source is not None and link_source.exists():
+        try:
+            os.link(link_source, output_path)
+            return "hardlink"
+        except OSError:
+            pass
+    frame.attrs = {}
+    frame.to_parquet(output_path)
+    return "parquet"
+
+
+def _pause_reason(cls: type) -> str:
+    reason = str(getattr(cls, "pause_reason", "") or "").strip()
+    if reason:
+        return reason
+    return str(getattr(cls, "blocked_reason", "") or "").strip()
+
+
+def _is_paused_factor(cls: type) -> bool:
+    return bool(getattr(cls, "paused", False) or _pause_reason(cls))
+
+
+def _paused_entry(cls: type) -> dict[str, str]:
+    return {
+        "class_name": cls.__name__,
+        "factor_code": str(getattr(cls, "factor_code", cls.__name__)),
+        "reason": _pause_reason(cls),
+        "scope": str(getattr(cls, "pause_scope", "") or "paused"),
+    }
+
+
+def _write_paused_manifest(round_dir: Path, paused: list[dict[str, str]]) -> None:
+    if not paused:
+        return
+    path = round_dir / "paused_factors.json"
+    path.write_text(
+        json.dumps(
+            {
+                "count": len(paused),
+                "factor_codes": [item["factor_code"] for item in paused],
+                "factors": paused,
+            },
+            ensure_ascii=False,
+            indent=2,
+            default=str,
+        ),
+        encoding="utf-8",
+    )
+
+
 def _format_cli_value(value: Any) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
@@ -120,6 +179,9 @@ def _child_command(args: argparse.Namespace, factor_code: str, *, round_dir: Pat
         cmd.append("--skip-existing")
     if args.collect_post_steps:
         cmd.append("--collect-post-steps")
+        cmd.extend(["--post-output-mode", args.post_output_mode])
+    if args.include_paused:
+        cmd.append("--include-paused")
     for artifact in args.artifact:
         cmd.extend(["--artifact", artifact])
 
@@ -298,10 +360,17 @@ def main() -> int:
     parser.add_argument("--progress-every", type=int, default=20, help="Emit intra-factor progress every N output dates; 0 disables")
     parser.add_argument("--workers", type=int, default=1, help="Parallel factor subprocesses per topological layer")
     parser.add_argument("--skip-existing", action="store_true", help="Skip factors whose score.parquet already exists")
+    parser.add_argument("--include-paused", action="store_true", help="Run factors marked paused/blocked")
     parser.add_argument(
         "--collect-post-steps",
         action="store_true",
         help="Persist FactorRunner post_processing intermediate score panels for alignment/audit.",
+    )
+    parser.add_argument(
+        "--post-output-mode",
+        choices=["all", "public"],
+        default="all",
+        help="Which post_processing outputs to persist when --collect-post-steps is set.",
     )
     parser.add_argument("--no-round-metadata", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument(
@@ -341,6 +410,25 @@ def main() -> int:
     if not classes:
         raise RuntimeError(f"factor.py 未找到可运行 BaseFactor 子类: {factor_py}")
 
+    paused_entries: list[dict[str, str]] = []
+    if not args.include_paused:
+        runnable_classes = []
+        for cls in classes:
+            if _is_paused_factor(cls):
+                paused_entries.append(_paused_entry(cls))
+            else:
+                runnable_classes.append(cls)
+        classes = runnable_classes
+        if paused_entries:
+            _write_paused_manifest(round_dir, paused_entries)
+            if not args.no_round_metadata:
+                save_round_metadata(
+                    round_dir,
+                    paused_factor_codes=[item["factor_code"] for item in paused_entries],
+                    paused_factors=paused_entries,
+                )
+            _info(f"paused: 已跳过 {len(paused_entries)} 个缺少 legacy 对齐信息的 factor")
+
     selected_factor_codes = [getattr(cls, "factor_code", cls.__name__) for cls in classes]
     if args.skip_existing:
         before = len(classes)
@@ -361,8 +449,10 @@ def main() -> int:
                 phases={"factor_scores": "done"},
                 factor_codes=available_codes,
                 factor_score_params=score_params.to_dict(),
+                paused_factor_codes=[item["factor_code"] for item in paused_entries],
+                paused_factors=paused_entries,
             )
-        _info(f"无待运行 factor: available={len(available_codes)}")
+        _info(f"无待运行 factor: available={len(available_codes)} paused={len(paused_entries)}")
         return 0
     if int(args.workers) > 1 and len(classes) > 1:
         return _run_parallel_children(
@@ -402,6 +492,14 @@ def main() -> int:
         close_field=score_params.close_field or "",
         adj_factor_field=score_params.adj_factor_field,
     )
+    post_step_names = None
+    if args.collect_post_steps and args.post_output_mode == "public":
+        post_step_names = {
+            "raw",
+            "market_neutralized",
+            "industry_neutralized",
+            "market_industry_neutralized",
+        }
     _info(f"score 区间: {score_params.start} ~ {score_params.end}")
     _info(f"score universe: {score_params.universe or 'ids'} ids={len(score_params.ids)}")
     _info(f"Factor 类: {len(classes)}")
@@ -479,19 +577,38 @@ def main() -> int:
         factor_dir = score_dir / code
         post_outputs = []
         if args.collect_post_steps and result.post_processing_results:
+            public_steps = {"raw", "market_neutralized", "industry_neutralized", "market_industry_neutralized"}
+            output_aliases = {
+                "raw": ("original", "n_raw"),
+                "market_neutralized": ("market_neutralized",),
+                "industry_neutralized": ("industry_neutralized",),
+                "market_industry_neutralized": ("market_industry_neutralized", "n_close"),
+            }
             for step_name, frame in result.post_processing_results.items():
                 if step_name == "final":
                     continue
-                output_name = "n_raw" if step_name == "raw" else step_name
-                output_path = factor_dir / f"score_{_safe_name(output_name)}.parquet"
-                frame.attrs = {}
-                frame.to_parquet(output_path)
-                post_outputs.append({
-                    "step": step_name,
-                    "alias": output_name,
-                    "path": str(output_path.relative_to(round_dir)),
-                    "shape": list(frame.shape),
-                })
+                if args.post_output_mode == "public" and step_name not in public_steps:
+                    continue
+                aliases = output_aliases.get(step_name, (step_name,))
+                primary_path: Path | None = None
+                score_path = factor_dir / "score.parquet"
+                for output_name in aliases:
+                    output_path = factor_dir / f"score_{_safe_name(output_name)}.parquet"
+                    link_source = None
+                    if step_name == "market_industry_neutralized" and score_path.exists():
+                        link_source = score_path
+                    elif primary_path is not None:
+                        link_source = primary_path
+                    storage = _materialize_post_output(frame, output_path, link_source=link_source)
+                    if primary_path is None:
+                        primary_path = output_path
+                    post_outputs.append({
+                        "step": step_name,
+                        "alias": output_name,
+                        "path": str(output_path.relative_to(round_dir)),
+                        "shape": list(frame.shape),
+                        "storage": storage,
+                    })
             (factor_dir / "post_processing_outputs.json").write_text(
                 json.dumps(post_outputs, ensure_ascii=False, indent=2, default=str),
                 encoding="utf-8",
@@ -547,6 +664,8 @@ def main() -> int:
         on_factor_progress=on_progress,
         progress_every=max(int(args.progress_every), 0),
         collect_post_steps=bool(args.collect_post_steps),
+        collect_post_step_names=post_step_names,
+        keep_results=False,
         artifact=args.artifact,
         artifact_context={
             "round_dir": str(round_dir),
@@ -579,6 +698,8 @@ def main() -> int:
             phases={"factor_scores": factor_score_phase},
             factor_codes=_available_score_codes(round_dir, selected_factor_codes),
             factor_score_params=score_params.to_dict(),
+            paused_factor_codes=[item["factor_code"] for item in paused_entries],
+            paused_factors=paused_entries,
         )
     _info(f"完成 factor 调度: {len(results)} factors phase={factor_score_phase}")
     return 0

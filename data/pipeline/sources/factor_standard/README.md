@@ -104,7 +104,7 @@ research/self_built 入库时, `standardize.py` 默认不会无脑全量重算 `
 FactorRunner 重算。
 
 `analysis/` 是由 `quant_core.factor.backtest.run_score_backtest()` 生成的可重复派生目录，结构按
-`<pool>/<raw|neutralized>/rebalance_<N>d/` 组织。默认 20 组写入 `analysis/`；
+`<pool>/<raw|market_neutralized|industry_neutralized|neutralized>/rebalance_<N>d/` 组织。默认 20 组写入 `analysis/`；
 非 20 组默认写入 `analysis_<groups>g/`，避免 5/10/20 组产物互相覆盖:
 
 ```text
@@ -115,6 +115,10 @@ analysis/
 │   │   ├── processed_score.parquet       # mode 级共享
 │   │   ├── barra_correlation.parquet     # mode 级共享
 │   │   ├── barra_regression.parquet      # mode 级共享
+│   │   └── rebalance_10d/
+│   ├── market_neutralized/
+│   │   └── rebalance_10d/
+│   ├── industry_neutralized/
 │   │   └── rebalance_10d/
 │   └── neutralized/
 │       └── rebalance_10d/
@@ -132,7 +136,7 @@ analysis/
 - pool: `all_market / 000985.XSHG / 932000.INDX / 000852.XSHG / 000906.XSHG / 000905.XSHG / 000300.XSHG / 000016.XSHG / 000510.XSHG`
 - universe matrix: 调用侧仍使用 RiceQuant 指数代码作为 key，默认解析到 GILD `gild_cn_eq_stock_universe_1d_*_member`
 - pool benchmark: `all_market` 默认使用 `wind_cn_eq_index_wanda_1d_close`，指数池默认使用 `ricequant_cn_eq_index_quote_1d_close` 对应指数列计算相对收益
-- 评价口径: `raw / neutralized`；`neutralized` 默认行业 `sw` + size OLS
+- 评价口径: `raw / market_neutralized / industry_neutralized / neutralized`；`market_neutralized` 只做 size OLS, `industry_neutralized` 只做行业 `sw`, `neutralized` 做行业 `sw` + size OLS
 - 多头定义: `group_top / top50 / top100`
 - 调仓频率: `5D / 10D / 20D`，可用 `--backtest-periods` 扩展
 - 调仓起点: 默认固定首个可用起点，保证全因子批量治理可复现且成本可控；如需交错起点平均，显式加 `--fuzzy-rebalance-start`
@@ -141,6 +145,7 @@ analysis/
 
 默认 backtest 参数只作用于评价层，不改变 `score.parquet`：先剔除不可交易 / ST / 停牌 /
 上市未满 60 天样本，再做 3σ 去极值和 `rank_pct` 标准化；`raw` 分支不做中性化，
+`market_neutralized` 分支只做市值中性化，`industry_neutralized` 分支只做行业 PIT 中性化，
 `neutralized` 分支额外做行业 PIT + 市值中性化。`--backtest-outputs` 可控制派生产物集合，
 默认 `all`；例如只补风格暴露可传 `--backtest-outputs barra_regression` 或 `style`，不会重算
 NAV/IC/图表。需要临时改口径时通过 CLI 参数显式声明:
@@ -149,7 +154,7 @@ NAV/IC/图表。需要临时改口径时通过 CLI 参数显式声明:
 python -m data.pipeline.sources.factor_standard.cli backtest MY_FACTOR \
   --backtest-periods 5,10,20 --backtest-groups 20 \
   --pools all_market,000852.XSHG,000300.XSHG \
-  --preprocess-modes raw,neutralized \
+  --preprocess-modes raw,market_neutralized,industry_neutralized,neutralized \
   --backtest-standardize rank_pct \
   --backtest-winsorize-sigma 3 \
   --industry-scheme sw --size-field ricequant_cn_eq_stock_valuation_1d_a_share_market_val \
@@ -170,21 +175,6 @@ python -m data.pipeline.sources.factor_standard.cli backtest-all -j 4 --force --
 python -m data.pipeline.sources.factor_standard.cli backtest-all -j 4 \
   --backtest-outputs style --barra-fields CNE5_BTOP,CNE5_GROWTH,CNE5_SIZE
 ```
-
-全因子两两截面相关性由同一 CLI 管理:
-
-```bash
-python -m data.pipeline.sources.factor_standard.cli factor-corr init --windows 1w,1m,1q,half_year,1y,ytd,3y
-python -m data.pipeline.sources.factor_standard.cli factor-corr update-time
-python -m data.pipeline.sources.factor_standard.cli factor-corr update-factor NEW_FACTOR_CODE
-```
-
-旧 `cross-corr` / `correlation` 命令仍兼容为 `factor-corr init`。
-
-输出位于 `{paths.cache.factor}/factor_pairwise_correlations/`:
-`pairwise_by_date.parquet`、`pairwise_window_stats.parquet`、`params.json`、`summary.json` 与 `watermark.json`。
-`pairwise_by_date.parquet` 保留完整每日 pairwise 历史；`init` 的窗口统计只生成最新截面，
-`update-time` 继续按新增日期追加，避免一次性生成全历史窗口统计导致产物过大。
 
 **多 Factor 类模式** (一 factor.py 含多个 Factor 类): 派生 cache 目录下分子目录 (一类一目录), 每子目录含上述文件。
 

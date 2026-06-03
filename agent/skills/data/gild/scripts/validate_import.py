@@ -56,8 +56,16 @@ DATASETS = {
     },
     "cn_fund_portfolio": {
         "pattern": "cn_fund_portfolio/*.parquet",
-        "pk": ["fund_code", "report_date", "rank"],
-        "expected_cols": ["fund_code", "report_date", "stock_code", "market_value"],
+        "pk": ["fundcode", "reportdate", "serialnumber", "investtype", "stockcode", "infopubldate"],
+        "expected_cols": [
+            "fundcode",
+            "reportdate",
+            "stockcode",
+            "marketvalue",
+            "infopubldate",
+            "changeofsharesholding",
+        ],
+        "nullable_cols": ["changeofsharesholding"],
     },
     "cn_eq_index_members": {
         "pattern": "cn_eq_index_members/all.parquet",
@@ -138,7 +146,9 @@ def validate_dataset(name: str, spec: dict, dry_run: bool = False) -> list[str]:
                     issues.append(f"  {f.name}: 主键重复 {dup_count} 行 (pk={pk_cols})")
 
             # 检查空值比例
-            null_pct = df[spec["expected_cols"]].isnull().mean()
+            nullable_cols = set(spec.get("nullable_cols", []))
+            null_check_cols = [c for c in spec["expected_cols"] if c not in nullable_cols]
+            null_pct = df[null_check_cols].isnull().mean()
             high_null = null_pct[null_pct > 0.5]
             if len(high_null) > 0:
                 for col, pct in high_null.items():

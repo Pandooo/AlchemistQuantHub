@@ -148,6 +148,20 @@ def find_main_round(research_dir: Path) -> Path:
     return main
 
 
+def find_round(research_dir: Path, round_name: str | None) -> Path:
+    if not round_name:
+        return find_main_round(research_dir)
+    name = str(round_name).strip()
+    if not name:
+        return find_main_round(research_dir)
+    if name.startswith("rounds/"):
+        name = Path(name).name
+    path = research_dir / "rounds" / name
+    if not path.exists():
+        raise FileNotFoundError(f"指定 round 不存在: {path}")
+    return path
+
+
 def validate_round_gate(round_dir: Path, *, origin: str, allow_suspect: bool = False) -> None:
     """入库前校验 backtest/align gate, 防止绕过三步飞轮."""
     meta_path = round_dir / "_metadata.json"
@@ -260,6 +274,19 @@ def validation_attrs_from_round(round_dir: Path, *, allow_suspect: bool) -> dict
         "validation_status": "accepted_with_residual",
         "validation_scope": "backtest_factors done + leakage audit PASS + align_full done",
         "residual_explanation": None,
+    }
+
+
+def score_only_provisional_attrs(round_dir: Path) -> dict[str, Any]:
+    return {
+        "audit_status": "score_only_provisional",
+        "validation_status": "pending",
+        "validation_scope": (
+            f"{round_dir.name} score-only seed; standard backtest/analysis intentionally skipped; "
+            "requires later backtest + align gate before production maintenance"
+        ),
+        "residual_explanation": "score cache seeded for multi-scope preservation before standard backtest validation",
+        "score_only_provisional": True,
     }
 
 
@@ -1017,6 +1044,7 @@ def call_pipeline_seed_from_score(
     factor_code: str,
     *,
     source_score: Path,
+    source_score_scopes: dict[str, Path] | None = None,
     source_label: str,
     source_round: str,
     update_after: bool = True,
@@ -1031,6 +1059,7 @@ def call_pipeline_seed_from_score(
         result = pipeline.seed_factor_from_score(
             factor_code,
             source_score=source_score,
+            source_score_scopes=source_score_scopes,
             source_label=source_label,
             source_round=source_round,
             force=True,
@@ -1041,39 +1070,6 @@ def call_pipeline_seed_from_score(
         result = {"status": "failed", "error": f"{type(exc).__name__}: {exc}"}
     print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
     return result
-
-
-def call_factor_corr_update_factor(factor_code: str) -> dict:
-    """标准化完成后补该因子与其他标准因子的两两截面相关性.
-
-    相关性是 Web 展示派生产物，失败不回滚已完成的 standard 入库。
-    """
-    print(f"\n=== 调 factor_standard factor-corr update-factor({factor_code}) ===")
-    cmd = [
-        sys.executable,
-        "-m",
-        "data.pipeline.sources.factor_standard.cli",
-        "factor-corr",
-        "update-factor",
-        factor_code,
-    ]
-    env = os.environ.copy()
-    env["PYTHONPATH"] = str(ROOT) + ":" + env.get("PYTHONPATH", "")
-    try:
-        result = subprocess.run(cmd, capture_output=True, text=True, env=env, cwd=str(ROOT))
-    except Exception as exc:  # noqa: BLE001
-        payload = {"status": "failed", "error": f"{type(exc).__name__}: {exc}"}
-        print(json.dumps(payload, ensure_ascii=False, indent=2, default=str))
-        return payload
-    print(result.stdout, end="")
-    if result.returncode != 0:
-        if result.stderr:
-            print(result.stderr, file=sys.stderr)
-        return {"status": "failed", "stderr": result.stderr[-500:]}
-    try:
-        return _extract_last_json_object(result.stdout) or {"status": "done"}
-    except Exception:
-        return {"status": "done"}
 
 
 def _extract_last_json_object(text: str) -> dict | None:
@@ -1329,10 +1325,10 @@ def _run_standardize_transaction(
     eval_end: str | None,
     round_dir: Path | None = None,
     seed_score_path: Path | None = None,
+    seed_score_scopes: dict[str, Path] | None = None,
     seed_update_after: bool = True,
     pipeline_source_label: str | None = None,
     run_standard_backtest: bool = True,
-    run_factor_corr: bool = True,
 ) -> tuple[int, dict, bool]:
     tx = StandardizeTransaction(target=target, factor_code=factor_code)
     try:
@@ -1363,6 +1359,7 @@ def _run_standardize_transaction(
             pipeline_result = call_pipeline_seed_from_score(
                 factor_code,
                 source_score=seed_score_path,
+                source_score_scopes=seed_score_scopes,
                 source_label=pipeline_source_label or source_path,
                 source_round=str(round_dir.relative_to(ROOT)) if round_dir else "",
                 update_after=seed_update_after,
@@ -1383,13 +1380,6 @@ def _run_standardize_transaction(
 
         update_latest_symlink(target)
         tx.commit()
-        if run_factor_corr:
-            pipeline_result["factor_corr"] = call_factor_corr_update_factor(factor_code)
-        else:
-            pipeline_result["factor_corr"] = {
-                "status": "skipped",
-                "reason": "--skip-factor-corr",
-            }
         return 0, pipeline_result, state_ok
     except Exception as exc:  # noqa: BLE001
         print(f"❌ 标准化事务失败, 回滚标准包 + cache: {exc}", file=sys.stderr)
@@ -1408,11 +1398,42 @@ def research_seed_score_path(round_dir: Path, factor_code: str) -> Path:
     return path
 
 
+def research_score_scope_paths(round_dir: Path, factor_code: str) -> dict[str, Path]:
+    factor_dir = round_dir / "factors" / factor_code
+    names = {
+        "original": "score_original.parquet",
+        "market_neutralized": "score_market_neutralized.parquet",
+        "industry_neutralized": "score_industry_neutralized.parquet",
+        "market_industry_neutralized": "score_market_industry_neutralized.parquet",
+    }
+    out: dict[str, Path] = {}
+    missing = []
+    for scope, filename in names.items():
+        path = factor_dir / filename
+        if path.exists():
+            out[scope] = path
+        else:
+            missing.append(filename)
+    if missing:
+        raise RuntimeError(
+            f"{factor_code}: 缺少标准化所需四口径 score 文件: {missing}; "
+            f"请先完成 {round_dir.name} 因子值计算"
+        )
+    return out
+
+
 def standardize_research(args: argparse.Namespace) -> int:
     origin = args.origin
     research_dir = find_research_factor(args.factor_name)
-    round_dir = find_main_round(research_dir)
-    validate_round_gate(round_dir, origin=origin, allow_suspect=args.allow_suspect)
+    round_dir = find_round(research_dir, getattr(args, "round", None))
+    if args.score_only_provisional:
+        if not args.skip_standard_backtest:
+            raise RuntimeError(
+                "--score-only-provisional 必须同时传 --skip-standard-backtest"
+            )
+        print("⚠️  score-only provisional: 跳过 backtest/align gate, 仅沉淀 score cache; StateIndex 标 pending")
+    else:
+        validate_round_gate(round_dir, origin=origin, allow_suspect=args.allow_suspect)
     validate_upstream_matrix_pipeline(research_dir)
     factor_py_src = research_dir / "exploration" / "factor.py"
     if not factor_py_src.exists():
@@ -1457,15 +1478,21 @@ def standardize_research(args: argparse.Namespace) -> int:
     target = STANDARD_ROOT / category / factor_name / f"v{v_n}"
 
     attrs = standard_attrs(category=category, origin=origin)
-    attrs.update(validation_attrs_from_round(round_dir, allow_suspect=args.allow_suspect))
+    if args.score_only_provisional:
+        attrs.update(score_only_provisional_attrs(round_dir))
+    else:
+        attrs.update(validation_attrs_from_round(round_dir, allow_suspect=args.allow_suspect))
 
     if args.dry_run:
         print(f"DRY-RUN: 将标准化到 {target}")
         return 0
 
     seed_score_path = None
+    seed_score_scopes = None
     if not args.no_seed_cache and not (args.eval_start or args.eval_end):
         seed_score_path = research_seed_score_path(round_dir, code)
+        if args.seed_all_score_scopes:
+            seed_score_scopes = research_score_scope_paths(round_dir, code)
     elif args.no_seed_cache:
         print("⚠️  已禁用 research score seed, 将走 pipeline init 全量重算")
     else:
@@ -1485,8 +1512,9 @@ def standardize_research(args: argparse.Namespace) -> int:
         eval_end=getattr(args, "eval_end", None),
         round_dir=round_dir,
         seed_score_path=seed_score_path,
+        seed_score_scopes=seed_score_scopes,
+        seed_update_after=not args.score_only_provisional,
         run_standard_backtest=not args.skip_standard_backtest,
-        run_factor_corr=not args.skip_factor_corr,
     )
     if status_code != 0:
         return status_code
@@ -1500,22 +1528,25 @@ def _emit_standardize_report(factor_code: str, v_n: int, target: Path,
     pipeline_status = pipeline_result.get("status", "unknown")
     pipeline_emoji = {"done": "✅", "skipped": "⏭", "failed": "❌"}.get(pipeline_status, "⚠️")
     state_emoji = "✅" if state_ok else "❌"
-    corr_result = pipeline_result.get("factor_corr") or {}
-    corr_status = corr_result.get("status", "unknown")
-    corr_emoji = {"done": "✅", "skipped": "⏭", "failed": "⚠️"}.get(corr_status, "⚠️")
-    corr_line = corr_result.get("output_dir") or corr_result.get("reason") or corr_result.get("error") or corr_result.get("stderr") or "未返回详情"
     seed_payload = pipeline_result.get("seed") or {}
     cache_line = "score.parquet + meta.md; analysis_* 可重复派生"
     if seed_payload:
+        scope_names = sorted((seed_payload.get("score_scopes") or {}).keys())
+        scope_suffix = f"; scopes={scope_names}" if scope_names else ""
         if pipeline_result.get("seed_policy") == "external_score_seed_only":
             cache_line = (
                 "external score seed only; "
-                f"seed 覆盖 {seed_payload.get('first_date')}~{seed_payload.get('last_date')}"
+                f"seed 覆盖 {seed_payload.get('first_date')}~{seed_payload.get('last_date')}{scope_suffix}"
+            )
+        elif pipeline_result.get("seed_policy") == "research_score_seed_only":
+            cache_line = (
+                "research score seed only; "
+                f"seed 覆盖 {seed_payload.get('first_date')}~{seed_payload.get('last_date')}{scope_suffix}"
             )
         else:
             cache_line = (
                 "research score seed + 增量追平; "
-                f"seed 覆盖 {seed_payload.get('first_date')}~{seed_payload.get('last_date')}"
+                f"seed 覆盖 {seed_payload.get('first_date')}~{seed_payload.get('last_date')}{scope_suffix}"
             )
 
     settings_path = ROOT / "config" / "settings.yaml"
@@ -1552,8 +1583,6 @@ def _emit_standardize_report(factor_code: str, v_n: int, target: Path,
 ║   {pipeline_emoji} {cache_dir.relative_to(ROOT)}
 ║       ({cache_line})
 ║   {state_emoji} StateIndex (factor_standard 实体已注册)
-║   {corr_emoji} factor_pairwise_correlations
-║       ({corr_line})
 ╠══════════════════════════════════════════════════════════════════════╣
 ║ 当前 M2 限制 (待 M3+ gateway 落地):
 ║   ⚠️  gateway hook 未接入 — StateIndex 变化不自动 init
@@ -1622,7 +1651,6 @@ def standardize_derived(args: argparse.Namespace) -> int:
         eval_end=args.eval_end,
         round_dir=None,
         run_standard_backtest=not args.skip_standard_backtest,
-        run_factor_corr=not args.skip_factor_corr,
     )
     if status_code != 0:
         return status_code
@@ -1737,7 +1765,6 @@ def standardize_third_party_score(args: argparse.Namespace) -> int:
         seed_update_after=False,
         pipeline_source_label=source_label,
         run_standard_backtest=not args.skip_standard_backtest,
-        run_factor_corr=not args.skip_factor_corr,
     )
     if status_code != 0:
         return status_code
@@ -1763,10 +1790,12 @@ def main() -> int:
     parser.add_argument("--eval-start")
     parser.add_argument("--eval-end")
     parser.add_argument("--factor-code", help="multi-factor 模式: 显式指定要入库的 factor_code (默认取 factor.py 第一个)")
+    parser.add_argument("--round", help="research rounds/rN 名称; 默认仍取最新 gate round")
     parser.add_argument("--allow-suspect", action="store_true", help="用户已确认接受 backtest_suspect 残差时使用; StateIndex 标 accepted_with_residual")
     parser.add_argument("--no-seed-cache", action="store_true", help="research/self_built 入库时禁用 rounds score seed, 改走 pipeline init 全量重算")
+    parser.add_argument("--seed-all-score-scopes", action="store_true", help="同时沉淀 round 内四口径 score_*.parquet 到标准 cache")
+    parser.add_argument("--score-only-provisional", action="store_true", help="临时只沉淀 score cache: 跳过 backtest/align gate, StateIndex 标 pending")
     parser.add_argument("--skip-standard-backtest", action="store_true", help="只初始化标准 score cache, 暂不刷新 analysis_* 标准分析")
-    parser.add_argument("--skip-factor-corr", action="store_true", help="跳过 factor_pairwise_correlations 派生产物刷新")
     # third_party_score 专属
     parser.add_argument("--score-path", help="第三方已整理好的 date x symbol score.parquet")
     parser.add_argument("--score-csv-dir", help="第三方按 YYYYMMDD.csv 拆分的 score CSV 目录")

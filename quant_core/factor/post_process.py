@@ -54,7 +54,21 @@ def apply_post_processing(
                 f"PostProcess method {step.method!r} 未注册. "
                 f"支持: {list(_HANDLERS)}"
             )
-        current = handler(current, step.params, bar_data, history=history)
+        source_name = str(step.params.get("source", "") or "").strip()
+        source = current
+        if source_name:
+            if source_name in skip:
+                raise ValueError(
+                    f"PostProcess step {step.name!r} 指定 source={source_name!r}, "
+                    "但该 source 已被 skip"
+                )
+            if source_name not in results:
+                raise ValueError(
+                    f"PostProcess step {step.name!r} 指定 source={source_name!r}, "
+                    f"但当前可用 source 只有 {list(results)}"
+                )
+            source = results[source_name]
+        current = handler(source, step.params, bar_data, history=history)
         results[step.name] = current
 
     results["final"] = current

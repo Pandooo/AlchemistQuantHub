@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import logging
 import sys
+import threading
+from contextlib import contextmanager
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
+_record_lock = threading.Lock()
 
 _SKILL_SCRIPTS = Path(__file__).resolve().parents[4] / "agent" / "skills" / "data" / "ricequant" / "scripts"
 _COMMON = Path(__file__).resolve().parents[4] / "common"
+_QUOTA_LOCK = Path(__file__).resolve().parents[4] / ".data" / "raw" / "ricequant" / ".quota" / "quota.lock"
 
 
 def _ensure_paths():
@@ -17,6 +21,20 @@ def _ensure_paths():
         s = str(p)
         if s not in sys.path:
             sys.path.insert(0, s)
+
+
+@contextmanager
+def _quota_file_lock():
+    """跨进程保护 rq_quota JSON 读改写。"""
+    import fcntl
+
+    _QUOTA_LOCK.parent.mkdir(parents=True, exist_ok=True)
+    with _QUOTA_LOCK.open("a+") as f:
+        fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(f.fileno(), fcntl.LOCK_UN)
 
 
 class QuotaManager:
@@ -87,7 +105,9 @@ class QuotaManager:
         from rq_quota import record_batch
 
         wire_bytes = max(df_bytes // 3, 1024)
-        return record_batch(api, dataset, count, rows, wire_bytes)
+        with _record_lock:
+            with _quota_file_lock():
+                return record_batch(api, dataset, count, rows, wire_bytes)
 
     def should_stop(self) -> bool:
         """所有账号配额是否已耗尽。"""
@@ -101,11 +121,12 @@ class QuotaManager:
             STOP_THRESHOLD, get_daily_limit_bytes, try_switch_account,
         )
 
-        acct = _load_acct_day()
-        limit = get_daily_limit_bytes(acct.get("account_idx", get_active_account_idx()))
-        acct["total_bytes"] = int(limit * STOP_THRESHOLD) + 1
-        acct["usage_pct"] = STOP_THRESHOLD + 0.01
-        _save_acct_day(acct)
+        with _quota_file_lock():
+            acct = _load_acct_day()
+            limit = get_daily_limit_bytes(acct.get("account_idx", get_active_account_idx()))
+            acct["total_bytes"] = int(limit * STOP_THRESHOLD) + 1
+            acct["usage_pct"] = STOP_THRESHOLD + 0.01
+            _save_acct_day(acct)
         logger.info("API Quota exceeded → acct%d 强制标记 STOP", get_active_account_idx())
 
         if try_switch_account():

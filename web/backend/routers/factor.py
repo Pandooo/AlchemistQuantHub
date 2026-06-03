@@ -1844,107 +1844,8 @@ def _analysis_metric_row(
     }
 
 
-def _dashboard_pairwise_rows(*, horizon: str, limit: int) -> tuple[list[dict], dict]:
-    official_path = CACHE_ROOT / "factor_pairwise_correlations" / "pairwise_window_stats.parquet"
-    legacy_path = CACHE_ROOT / "_cross_factor_correlation" / "pairwise_window_stats.parquet"
-    path = official_path
-    source_status = "ok"
-    if not path.exists() and legacy_path.exists():
-        path = legacy_path
-        source_status = "fallback_legacy"
-    if not path.exists():
-        return [], {"status": "missing", "path": str(official_path.relative_to(PROJECT_ROOT))}
-    try:
-        import pandas as pd
-
-        frame = pd.read_parquet(path).reset_index()
-    except Exception as exc:  # noqa: BLE001
-        return [], {
-            "status": "error",
-            "path": str(path.relative_to(PROJECT_ROOT)),
-            "error": f"{type(exc).__name__}: {exc}",
-        }
-    if frame.empty:
-        return [], {
-            "status": "empty" if source_status == "ok" else source_status,
-            "path": str(path.relative_to(PROJECT_ROOT)),
-        }
-    if "horizon" in frame.columns:
-        scoped = frame[frame["horizon"].astype(str) == str(horizon)]
-        if scoped.empty:
-            scoped = frame
-    else:
-        scoped = frame
-    if "date" in scoped.columns:
-        latest = scoped["date"].max()
-        scoped = scoped[scoped["date"] == latest]
-    else:
-        latest = None
-    sort_col = "corr_abs_mean" if "corr_abs_mean" in scoped.columns else "corr"
-    if sort_col in scoped.columns:
-        scoped = scoped.assign(_abs=scoped[sort_col].abs()).sort_values("_abs", ascending=False)
-    rows = []
-    for _, row in scoped.head(max(int(limit), 1)).iterrows():
-        rows.append({
-            "date": str(row.get("date", latest))[:10],
-            "factor_a": str(row.get("factor_a", "")),
-            "factor_b": str(row.get("factor_b", "")),
-            "horizon": str(row.get("horizon", horizon)),
-            "corr_mean": _finite(row.get("corr_mean")),
-            "corr_abs_mean": _finite(row.get("corr_abs_mean")),
-            "corr_last": _finite(row.get("corr_last")),
-            "n_obs": _finite(row.get("n_obs")),
-        })
-    return rows, {
-        "status": source_status,
-        "path": str(path.relative_to(PROJECT_ROOT)),
-        "official_path": str(official_path.relative_to(PROJECT_ROOT)),
-        "latest_date": str(latest)[:10] if latest is not None else "",
-    }
-
-
-def _dashboard_style_clusters(metric_rows: list[dict], pairwise_rows: list[dict]) -> list[dict]:
-    by_code = {str(row.get("factor_code")): row for row in metric_rows}
-    graph: dict[str, set[str]] = {code: set() for code in by_code}
-    for row in pairwise_rows:
-        corr = row.get("corr_abs_mean")
-        if corr is None:
-            corr = abs(row.get("corr_last") or 0)
-        if corr is None or float(corr) < 0.7:
-            continue
-        a = str(row.get("factor_a") or "")
-        b = str(row.get("factor_b") or "")
-        if a in graph and b in graph:
-            graph[a].add(b)
-            graph[b].add(a)
-
+def _dashboard_style_clusters(metric_rows: list[dict]) -> list[dict]:
     clusters: list[dict] = []
-    seen: set[str] = set()
-    for code in sorted(graph):
-        if code in seen or not graph[code]:
-            continue
-        stack = [code]
-        members: list[str] = []
-        seen.add(code)
-        while stack:
-            cur = stack.pop()
-            members.append(cur)
-            for nxt in sorted(graph[cur]):
-                if nxt not in seen:
-                    seen.add(nxt)
-                    stack.append(nxt)
-        if len(members) > 1:
-            styles = sorted({str(by_code[m].get("style") or "other") for m in members if m in by_code})
-            clusters.append({
-                "cluster": f"corr_cluster_{len(clusters) + 1}",
-                "method": "pairwise_abs_corr>=0.7",
-                "style": " / ".join(styles),
-                "factor_count": len(members),
-                "factors": members[:12],
-            })
-    if clusters:
-        return clusters
-
     grouped: dict[str, list[dict]] = {}
     for row in metric_rows:
         grouped.setdefault(str(row.get("style") or "other"), []).append(row)
@@ -1952,7 +1853,7 @@ def _dashboard_style_clusters(metric_rows: list[dict], pairwise_rows: list[dict]
         sharpe_vals = [row.get("sharpe") for row in rows if row.get("sharpe") is not None]
         clusters.append({
             "cluster": style,
-            "method": "style_fallback",
+            "method": "style_group",
             "style": style,
             "factor_count": len(rows),
             "avg_sharpe": sum(sharpe_vals) / len(sharpe_vals) if sharpe_vals else None,
@@ -1961,70 +1862,19 @@ def _dashboard_style_clusters(metric_rows: list[dict], pairwise_rows: list[dict]
     return clusters
 
 
-def _dashboard_style_cluster_graph(metric_rows: list[dict], pairwise_rows: list[dict]) -> dict:
+def _dashboard_style_cluster_graph(metric_rows: list[dict]) -> dict:
     by_code = {str(row.get("factor_code")): row for row in metric_rows if row.get("factor_code")}
-    graph: dict[str, set[str]] = {code: set() for code in by_code}
-    edges: list[dict] = []
-    seen_edges: set[tuple[str, str]] = set()
-    for row in pairwise_rows:
-        a = str(row.get("factor_a") or "")
-        b = str(row.get("factor_b") or "")
-        if not a or not b or a not in by_code or b not in by_code or a == b:
-            continue
-        corr_abs = row.get("corr_abs_mean")
-        if corr_abs is None:
-            corr_abs = abs(row.get("corr_last") or 0)
-        corr_abs = _finite(corr_abs)
-        if corr_abs is None or corr_abs < 0.7:
-            continue
-        edge_key = tuple(sorted((a, b)))
-        if edge_key in seen_edges:
-            continue
-        seen_edges.add(edge_key)
-        graph[a].add(b)
-        graph[b].add(a)
-        edges.append({
-            "source": a,
-            "target": b,
-            "value": corr_abs,
-            "corr_abs_mean": corr_abs,
-            "corr_mean": _finite(row.get("corr_mean")),
-            "corr_last": _finite(row.get("corr_last")),
-            "horizon": str(row.get("horizon") or ""),
-        })
-
-    cluster_by_code: dict[str, str] = {}
-    seen: set[str] = set()
-    cluster_idx = 0
-    for code in sorted(graph):
-        if code in seen or not graph[code]:
-            continue
-        cluster_idx += 1
-        cluster_name = f"corr_cluster_{cluster_idx}"
-        stack = [code]
-        seen.add(code)
-        while stack:
-            cur = stack.pop()
-            cluster_by_code[cur] = cluster_name
-            for nxt in sorted(graph[cur]):
-                if nxt not in seen:
-                    seen.add(nxt)
-                    stack.append(nxt)
-
     styles = sorted({str(row.get("style") or "other") for row in metric_rows})
     nodes: list[dict] = []
-    source_rows = [row for row in metric_rows if str(row.get("factor_code")) in cluster_by_code]
-    if not source_rows:
-        source_rows = metric_rows[: min(len(metric_rows), 40)]
+    source_rows = metric_rows[: min(len(metric_rows), 40)]
     for row in source_rows:
         code = str(row.get("factor_code") or "")
         if not code:
             continue
         style = str(row.get("style") or "other")
-        degree = len(graph.get(code, set()))
         sharpe = _finite(row.get("sharpe"))
         cumulative_return = _finite(row.get("cumulative_return"))
-        size = 14 + min(degree, 8) * 3
+        size = 14
         if cumulative_return is not None:
             size += min(abs(cumulative_return), 0.8) * 8
         nodes.append({
@@ -2033,8 +1883,8 @@ def _dashboard_style_cluster_graph(metric_rows: list[dict], pairwise_rows: list[
             "factor_name": row.get("factor_name") or code,
             "style": style,
             "category": style,
-            "cluster": cluster_by_code.get(code, f"style_{style}"),
-            "factor_count": degree,
+            "cluster": f"style_{style}",
+            "factor_count": 0,
             "sharpe": sharpe,
             "cumulative_return": cumulative_return,
             "symbol_size": round(size, 2),
@@ -2042,10 +1892,9 @@ def _dashboard_style_cluster_graph(metric_rows: list[dict], pairwise_rows: list[
 
     return {
         "nodes": nodes,
-        "edges": edges,
+        "edges": [],
         "categories": [{"name": style} for style in styles],
-        "threshold": 0.7,
-        "method": "pairwise_abs_corr>=0.7",
+        "method": "style_group",
     }
 
 
@@ -2347,7 +2196,7 @@ async def factor_dashboard(
     end: str | None = None,
     limit: int = 80,
 ):
-    """全局标准因子统计页: 区间风险收益、多周期快照与两两相关性."""
+    """全局标准因子统计页: 区间风险收益与多周期快照."""
     factors = _list_standard_factors()
     metric_rows: list[dict] = []
     period_snapshot_rows: list[dict] = []
@@ -2400,9 +2249,8 @@ async def factor_dashboard(
         key=lambda row: (row.get("sharpe") is not None, row.get("sharpe") or -9999),
         reverse=True,
     )
-    pairwise_rows, pairwise_meta = _dashboard_pairwise_rows(horizon=horizon, limit=limit)
-    clusters = _dashboard_style_clusters(metric_rows, pairwise_rows)
-    cluster_graph = _dashboard_style_cluster_graph(metric_rows, pairwise_rows)
+    clusters = _dashboard_style_clusters(metric_rows)
+    cluster_graph = _dashboard_style_cluster_graph(metric_rows)
     facets = _analysis_facets(available_cells)
     warnings: list[str] = []
     if cache_ready and not analysis_ready:
@@ -2441,8 +2289,6 @@ async def factor_dashboard(
         "styles": [{"style": key, "count": value} for key, value in sorted(style_counts.items())],
         "risk_return": metric_rows[: max(int(limit), 1)],
         "period_snapshots": period_snapshot_rows[: max(int(limit), 1) * len(LABEL_HORIZONS)],
-        "pairwise": pairwise_rows,
-        "pairwise_meta": pairwise_meta,
         "style_clusters": clusters,
         "style_cluster_graph": cluster_graph,
     }

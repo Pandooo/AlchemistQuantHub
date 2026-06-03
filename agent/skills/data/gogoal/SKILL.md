@@ -87,7 +87,7 @@ MKT 中的该一致预期数据集已清理，由本 skill 的 `consensus_roll` 
 cp <AQH>/agent/skills/data/gogoal/scripts/gogoal_export.py ~/gogoal_workspace/
 cd ~/gogoal_workspace/
 
-# 查看可导出的数据集 (111 个)
+# 查看可导出的数据集 (108 个)
 python3 gogoal_export.py --list
 
 # 导出指定数据集
