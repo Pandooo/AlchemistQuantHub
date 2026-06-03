@@ -1258,6 +1258,26 @@ WHERE sm.SecuCategory = 1 AND sm.SecuMarket IN (83, 90)
 ORDER BY sm.SecuCode, t.EndDate"""
 
 
+def _sql_stock_holding_stat():
+    """股东持股统计全表 (LC_StockHoldingSt, 1991至今)。
+
+    该表是机构/股东持股统计宽表，QFII、基金、社保、保险、券商、信托等字段
+    均在同一张表内。导出必须拉取全字段，不能只拉 QFII 子集。
+    """
+    return f"""
+SELECT
+    sm.SecuCode AS secu_code,
+    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' END AS exchange,
+    COALESCE(t.InsertTime, t.StatDate, t.UpdateTime, t.EndDate) AS ann_date,
+    t.JSID AS source_jsid,
+    'LC_StockHoldingSt' AS source_table,
+    t.*
+FROM {T('LC_StockHoldingSt')} t
+JOIN {_sm_subquery_a_share()} sm ON t.CompanyCode = sm.CompanyCode
+WHERE EXTRACT(YEAR FROM t.EndDate) = :year
+ORDER BY sm.SecuCode, t.EndDate, ann_date, t.JSID"""
+
+
 def _sql_analyst_rating():
     """个股评级统计 (C_EX_Stock, 30列, 2005至今)。
     统计窗口固定取 StatisPeriod=90, StatisType='d'（90日滚动评级统计）。
@@ -3851,6 +3871,20 @@ DATASETS = {
         "stib_sql_fn": _sql_stib_holder_num,
         "path": "cn_eq_stock_holdnum/{year}",
         "incr_pub_col": "t.InfoPublDate",
+    },
+    "stock_holding_stat": {
+        "desc": "股东持股统计全表 (LC_StockHoldingSt, 1991至今；含基金/QFII/社保/保险等机构字段；远端无LC_STIBStockHoldingSt)",
+        "type": "by_year",
+        "sql_fn": _sql_stock_holding_stat,
+        "path": "cn_eq_stock_holding_stat/{year}",
+        "year_start": 1991,
+        "incr_pub_col": "t.UpdateTime",
+        "partition_col": "end_date",
+        "biz_date_col": "end_date",
+        "ann_date_col": "ann_date",
+        "pit_col": "ann_date",
+        "watermark_col": "update_time",
+        "merge_key": ["secu_code", "end_date", "ann_date", "source_table", "source_jsid"],
     },
     "analyst_rating": {
         "desc": "个股评级统计 (C_EX_Stock, 90d 窗口, 2005至今，含 StandardScore/RatingAdd/RatingReduce)",

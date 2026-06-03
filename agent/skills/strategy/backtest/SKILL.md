@@ -110,9 +110,16 @@ rounds/r{N}/
 │   │   ├── statistic_by_year.csv   # 分年度统计
 │   │   ├── BACKTEST_REPORT.md      # 单策略报告 (含业务嗅探节)
 │   │   └── charts/
-│   │       ├── nav.png             # 净值曲线 (策略 + 基准 + 超额)
-│   │       ├── drawdown.png        # 回撤序列
-│   │       └── annual_heatmap.png  # 月度收益热力图
+│   │       ├── long_nav.png        # factor 风格净值 + 回撤组合图
+│   │       ├── nav.png             # legacy 别名, 同 long_nav 风格
+│   │       ├── drawdown.png        # 策略/基准/超额回撤序列
+│   │       ├── annual_table_actual.png  # 年度收益/超额/回撤汇总
+│   │       ├── annual_heatmap.png  # 月度收益热力图
+│   │       ├── rolling_metrics.png # 63d/252d 滚动收益 + 回撤
+│   │       ├── portfolio_exposure.png # 仓位/现金/NAV
+│   │       ├── trade_activity.png  # 月度成交笔数/金额/成本
+│   │       ├── position_count.png  # 持仓数量/集中度
+│   │       └── summary_snapshot.png # summary 核心指标快照
 │   ├── {STRATEGY_CODE_2}/          # 多策略时第二个 Strategy 类
 │   ├── ...
 │   └── _summary.csv                # 横向对比 (各 Strategy × 关键指标)
@@ -186,9 +193,15 @@ for cls in strategy_classes:
 | `statistic_all.csv` | 全区间核心指标 | NavFrame 派生 + summary |
 | `statistic_by_year.csv` | 分年度 (annual_return / sharpe / maxdd / win_rate / turnover) | `_compute_yearly_stats(portfolio)` |
 | `BACKTEST_REPORT.md` | 单策略报告 (含图表引用 + 业务嗅探节) | 模板渲染 |
-| `charts/nav.png` | 净值曲线 (策略 + 基准 + 超额) | matplotlib |
-| `charts/drawdown.png` | 回撤序列 | matplotlib |
-| `charts/annual_heatmap.png` | 月度收益热力图 | matplotlib |
+| `charts/long_nav.png` / `charts/nav.png` | factor 风格净值 + 回撤组合图 (策略 + 基准 + 超额) | `quant_core.strategy.charts` |
+| `charts/drawdown.png` | 策略 / 基准 / 超额回撤序列 | `quant_core.strategy.charts` |
+| `charts/annual_table_actual.png` | 年度收益 / 基准 / 超额 / 最大回撤 | `quant_core.strategy.charts` |
+| `charts/annual_heatmap.png` | 月度收益热力图 | `quant_core.strategy.charts` |
+| `charts/rolling_metrics.png` | 63d/252d 滚动年化收益 + 252d 回撤 | `quant_core.strategy.charts` |
+| `charts/portfolio_exposure.png` | 市值仓位 / 现金比例 / 单位净值 | `quant_core.strategy.charts` |
+| `charts/trade_activity.png` | 月度成交笔数 / 成交金额 / 交易成本 | `quant_core.strategy.charts` |
+| `charts/position_count.png` | 持仓数量 / HHI 集中度 | `quant_core.strategy.charts` |
+| `charts/summary_snapshot.png` | rqalpha summary 核心指标快照 | `quant_core.strategy.charts` |
 
 ### §2.4 关键 quant_core 接口
 
@@ -342,5 +355,6 @@ backtest 完成后:
 | 派生产物 | `rounds/r{N}/strategies/_summary.csv` | 多策略横向对比 (§2.2) |
 | 派生产物 | `rounds/r{N}/BACKTEST_REPORT.md` | round 顶层汇总 (§3) |
 | 派生产物 | `rounds/r{N}/_metadata.json.{phases.backtest, backtest_suspect, suspect_breaches}` | round 状态 (§1.2 / §2.5) |
+| 派生产物 | `rounds/latest -> r{N}` | 当前回测轮次指针, 默认轮次由 `round_manager.get_current_round_dir()` 读取并回写 |
 
 > **设计**: 不在 rounds/r{N}/ 写 pre_backtest.py / post_backtest.py 等中间脚本. 策略代码 `strategy.py` 已是 construct 阶段交付物, backtest 直接调 StrategyRunner (编排 SPEC 解析 + prepare() + RQAlphaPlusRunner) 跑通即可, 无需二次脚手架.

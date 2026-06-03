@@ -22,25 +22,75 @@ INDEX_INDUSTRY_MAP_MATRIX = "gild_cn_eq_index_basicinfo_static_citic1_firstindus
 MATRIX_BUY_RATIO = "gild_cn_eq_industry_fund_portfolio_quarterly_buy_ratio"
 MATRIX_N_COUNT = "gild_cn_eq_industry_fund_portfolio_quarterly_n_count"
 
-ACTIVE_EQUITY_FUND_TYPES = {1101, 1103}  # 股票型, 混合型
+STOCK_FUND_TYPE = 1101
+HYBRID_FUND_TYPE = 1103
 NON_INDEX_INVESTMENT_TYPE = 16
+REGULAR_FUND_NATURE = 1
+FOF_YES = 1
+PENSION_TARGET_YES = 1
+PORTFOLIO_INVEST_TYPES = {1, 2}  # 综合投资, 积极投资
+KEY_STOCK_TOP_N = 10
 SIGNIFICANT_DELTA_THRESHOLD = 0.05
 
 
-def _load_active_equity_funds() -> set[str]:
+def _dedupe_panel_columns(panel: pd.DataFrame) -> pd.DataFrame:
+    if not panel.columns.has_duplicates:
+        return panel
+    return panel.T.groupby(level=0, sort=False).last().T
+
+
+def _is_active_equity_style(frame: pd.DataFrame) -> pd.Series:
+    style = frame["invest_style_name"].fillna("")
+    stock_type = frame["fundtypecode"] == STOCK_FUND_TYPE
+    flexible = (frame["fundtypecode"] == HYBRID_FUND_TYPE) & style.str.contains(
+        "灵活配置型", regex=False
+    )
+    partial_stock_hybrid = (frame["fundtypecode"] == HYBRID_FUND_TYPE) & (
+        style.str.contains("积极配置", regex=False)
+        | style.str.contains("行业混合", regex=False)
+    )
+    return stock_type | flexible | partial_stock_hybrid
+
+
+def _load_active_equity_fund_info() -> pd.DataFrame:
     if not RAW_BASICINFO.exists():
         raise FileNotFoundError(f"missing raw file: {RAW_BASICINFO}")
-    cols = ["secucode", "fundtypecode", "investmenttype"]
-    basic = pd.read_parquet(RAW_BASICINFO, columns=cols)
-    active = basic.loc[
-        basic["fundtypecode"].isin(ACTIVE_EQUITY_FUND_TYPES)
-        & (basic["investmenttype"] == NON_INDEX_INVESTMENT_TYPE),
+    cols = [
         "secucode",
+        "maincode",
+        "fundtypecode",
+        "investmenttype",
+        "invest_style_name",
+        "fundnature",
+        "iffof",
+        "ifpensiontarget",
+        "establishmentdate",
+        "enclearingdate",
+        "lastoperationdate",
     ]
-    return set(active.astype(str).str.zfill(6))
+    basic = pd.read_parquet(RAW_BASICINFO, columns=cols)
+    basic["secucode"] = basic["secucode"].astype(str).str.zfill(6)
+    basic["maincode"] = basic["maincode"].astype(str).str.zfill(6)
+    for col in ["establishmentdate", "enclearingdate", "lastoperationdate"]:
+        basic[col] = pd.to_datetime(basic[col], errors="coerce").dt.normalize()
+    active = basic.loc[
+        (basic["investmenttype"] == NON_INDEX_INVESTMENT_TYPE)
+        & (basic["fundnature"] == REGULAR_FUND_NATURE)
+        & (basic["iffof"] != FOF_YES)
+        & (basic["ifpensiontarget"] != PENSION_TARGET_YES)
+        & _is_active_equity_style(basic)
+    ].copy()
+    return active
 
 
-def _load_portfolio(active_funds: set[str]) -> pd.DataFrame:
+def _load_active_equity_funds() -> set[str]:
+    return set(_load_active_equity_fund_info()["secucode"])
+
+
+def _load_portfolio(
+    active_funds: set[str],
+    fund_info: pd.DataFrame | None = None,
+) -> pd.DataFrame:
     paths = sorted(RAW_PORTFOLIO_DIR.glob("*.parquet"))
     if not paths:
         raise FileNotFoundError(f"missing parquet files: {RAW_PORTFOLIO_DIR}")
@@ -49,15 +99,31 @@ def _load_portfolio(active_funds: set[str]) -> pd.DataFrame:
         "stockcode",
         "reportdate",
         "infopubldate",
+        "serialnumber",
+        "investtype",
         "ratioinnv",
         "sharesholding",
         "changeofsharesholding",
     ]
+    if fund_info is None:
+        fund_info = _load_active_equity_fund_info()
+    fund_info = fund_info.copy()
+    fund_info["secucode"] = fund_info["secucode"].astype(str).str.zfill(6)
+    fund_info["maincode"] = fund_info["maincode"].astype(str).str.zfill(6)
+    fund_to_main = fund_info.set_index("secucode")["maincode"].to_dict()
+    canonical_info = (
+        fund_info.assign(is_main=lambda x: x["secucode"] == x["maincode"])
+        .sort_values(["maincode", "is_main", "secucode"], ascending=[True, False, True])
+        .drop_duplicates("maincode", keep="first")
+        .set_index("maincode")
+    )
     frames = []
     for path in paths:
         part = pd.read_parquet(path, columns=cols)
         part["fundcode"] = part["fundcode"].astype(str).str.zfill(6)
         part = part[part["fundcode"].isin(active_funds)]
+        part = part[part["serialnumber"] <= KEY_STOCK_TOP_N]
+        part = part[part["investtype"].isin(PORTFOLIO_INVEST_TYPES)]
         if not part.empty:
             frames.append(part)
 
@@ -66,6 +132,7 @@ def _load_portfolio(active_funds: set[str]) -> pd.DataFrame:
     df = pd.concat(frames, ignore_index=True)
     if df.empty:
         return df
+    df["main_fundcode"] = df["fundcode"].map(fund_to_main).fillna(df["fundcode"])
     df["stockcode"] = df["stockcode"].astype(str).str.zfill(6)
     df["reportdate"] = pd.to_datetime(df["reportdate"], errors="coerce").dt.normalize()
     df["infopubldate"] = pd.to_datetime(df["infopubldate"], errors="coerce").dt.normalize()
@@ -76,6 +143,39 @@ def _load_portfolio(active_funds: set[str]) -> pd.DataFrame:
     )
     df = df.dropna(subset=["fundcode", "stockcode", "reportdate", "infopubldate", "ratioinnv"])
     df = df[df["stockcode"].str.fullmatch(r"\d{6}")]
+
+    # Collapse duplicate share classes to one fund vote per maincode/report period.
+    period_reps = (
+        df.assign(is_main_code=lambda x: x["fundcode"] == x["main_fundcode"])
+        .groupby(["main_fundcode", "reportdate", "infopubldate", "fundcode"], as_index=False)
+        .agg(n_rows=("stockcode", "nunique"), is_main_code=("is_main_code", "max"))
+        .sort_values(
+            ["main_fundcode", "reportdate", "infopubldate", "is_main_code", "n_rows", "fundcode"],
+            ascending=[True, True, True, False, False, True],
+        )
+        .drop_duplicates(["main_fundcode", "reportdate", "infopubldate"], keep="first")
+        .rename(columns={"fundcode": "representative_fundcode"})
+    )
+    df = df.merge(
+        period_reps[
+            ["main_fundcode", "reportdate", "infopubldate", "representative_fundcode"]
+        ],
+        on=["main_fundcode", "reportdate", "infopubldate"],
+        how="inner",
+    )
+    df = df[df["fundcode"] == df["representative_fundcode"]].copy()
+    df["fundcode"] = df["main_fundcode"]
+
+    lifecycle = canonical_info[
+        ["establishmentdate", "enclearingdate", "lastoperationdate"]
+    ].reset_index()
+    df = df.merge(lifecycle, left_on="fundcode", right_on="maincode", how="left")
+    established = df["establishmentdate"].isna() | (df["reportdate"] >= df["establishmentdate"])
+    not_after_clearing = df["enclearingdate"].isna() | (df["reportdate"] <= df["enclearingdate"])
+    not_after_last_operation = df["lastoperationdate"].isna() | (
+        df["reportdate"] <= df["lastoperationdate"]
+    )
+    df = df[established & not_after_clearing & not_after_last_operation].copy()
 
     # Rare duplicate rows can appear through multiple disclosure dimensions.
     grouped = (
@@ -180,6 +280,7 @@ def _attach_industry(deltas: pd.DataFrame) -> pd.DataFrame:
         calendar=dates,
         universe=stocks,
     )
+    industry_panel = _dedupe_panel_columns(industry_panel)
     industry_panel = industry_panel.dropna(axis=1, how="all")
 
     long_industry = (
@@ -202,8 +303,10 @@ def _attach_industry(deltas: pd.DataFrame) -> pd.DataFrame:
 
 
 def build_long_frame() -> tuple[pd.DataFrame, dict[str, object]]:
-    active_funds = _load_active_equity_funds()
-    holdings = _load_portfolio(active_funds)
+    fund_info = _load_active_equity_fund_info()
+    active_funds = set(fund_info["secucode"])
+    active_main_funds = set(fund_info["maincode"])
+    holdings = _load_portfolio(active_funds, fund_info)
     deltas = _build_deltas(holdings)
     mapped = _attach_industry(deltas)
 
@@ -236,8 +339,10 @@ def build_long_frame() -> tuple[pd.DataFrame, dict[str, object]]:
         else pd.Series(dtype=bool)
     )
     summary = {
-        "active_fund_count": len(active_funds),
+        "active_candidate_fund_count": len(active_funds),
+        "active_fund_count": len(active_main_funds),
         "holding_rows": int(len(holdings)),
+        "holding_funds": int(holdings["fundcode"].nunique()) if len(holdings) else 0,
         "delta_rows": int(len(deltas)),
         "mapped_delta_rows": int(len(mapped)),
         "share_delta_direction_conflicts": int(conflict_mask.sum()) if len(conflict_mask) else 0,
@@ -266,15 +371,21 @@ def _md_meta(field_name: str, today: str) -> dict[str, object]:
             "stockcode",
             "reportdate",
             "infopubldate",
+            "serialnumber",
+            "investtype",
             "ratioinnv",
             "sharesholding",
             "changeofsharesholding",
         ],
         "extract_snippet": (
-            "active equity funds from cn_fund_basicinfo where fundtypecode in "
-            "(1101,1103) and investmenttype=16; compare current/previous "
-            "top holdings by fund-stock; new entries use previous weight 0, exits "
-            "use current weight 0; map stocks to ZX1 industry by infopubldate."
+            "active equity funds from cn_fund_basicinfo: investmenttype=16, "
+            "fundnature=1, non-FOF, non-pension, and style in stock / flexible "
+            "allocation / partial-stock hybrid; duplicate share classes collapse "
+            "to maincode with one representative disclosure per period; "
+            "MF_KeyStockPortfolio rows keep serialnumber <= 10 and investtype "
+            "in (1,2); compare current/previous top holdings by fund-stock; "
+            "new entries use previous weight 0, exits use current weight 0; "
+            "map stocks to ZX1 industry by infopubldate."
         ),
         "scope": "中信一级行业指数 CI005001-CI005030",
         "time_range": "",
@@ -283,6 +394,7 @@ def _md_meta(field_name: str, today: str) -> dict[str, object]:
         "known_limitations": [
             "基金基本信息为 snapshot, active equity 样本无法历史回溯基金类型迁移",
             "季报仅前十大重仓股, 退出前十大按本期权重 0 处理",
+            "基金池按用户确认的股票型、灵活配置型、偏股混合型映射到 Gild invest_style_name; 发起式基金未默认剔除",
             "该产物只统计调仓方向, 未包含报告 p21 的基金 T(跨期领先效应)因子分数",
         ],
     }

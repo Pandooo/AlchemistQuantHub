@@ -61,6 +61,9 @@ CORE_MATRIX_INPUTS = {
     "turnover_month": "ricequant_cn_eq_stock_turnover_1d_month",
     "industry_zx1": "gild_cn_eq_stock_industry_zx1_firstindustrycode",
     "rf_yield_curve": "gild_cn_fi_rate_1d_yield_rate",
+    # Legacy derived matrix: return calculation and stock-axis broadcast belong
+    # here. Use wind_cn_eq_index_wanda_1d_close as the raw-state input when this
+    # feature pack is migrated.
     "market_wanda_return": "wind_cn_eq_stock_market_1d_wanda_return",
 }
 

@@ -10,6 +10,8 @@
 - RQAlphaPlusRunner: 低级 rqalpha 回测引擎 (直接调用, 不经编排)
 - BacktestResult: rqalpha 原始回测产物 (nav / portfolio / summary / positions / trades)
 - NavFrame: 净值序列 + 派生指标 (sharpe / maxdd / calmar)
+- render_strategy_backtest_charts: 策略回测标准 PNG 图表渲染
+- render_strategy_backtest_charts_from_files: 从已落盘策略目录重建标准图表
 - BacktestConstraints: 回测约束 (re-export from quant_core.data.rqalpha_bridge)
 
 已废弃 (M3 移除):
@@ -19,18 +21,22 @@
 from quant_core.strategy.strategy_base import StrategyBase, StrategyMetadata
 
 try:
-    from quant_core.strategy.nav_frame import NavFrame
+    from quant_core.data.rqalpha_bridge import BacktestConstraints
     from quant_core.strategy.backtest_runner import BacktestRunner
-    from quant_core.strategy.rqalpha_runner import RQAlphaPlusRunner, BacktestResult
-    from quant_core.strategy.runner import StrategyRunner, StrategyResult
+    from quant_core.strategy.charts import (
+        render_strategy_backtest_charts,
+        render_strategy_backtest_charts_from_files,
+    )
+    from quant_core.strategy.nav_frame import NavFrame
     from quant_core.strategy.registry import (
-        StrategyRegistry,
         StrategyEntry,
+        StrategyRegistry,
         load_strategy_class,
         load_strategy_classes,
         load_strategy_module,
     )
-    from quant_core.data.rqalpha_bridge import BacktestConstraints
+    from quant_core.strategy.rqalpha_runner import BacktestResult, RQAlphaPlusRunner
+    from quant_core.strategy.runner import StrategyResult, StrategyRunner
 except ImportError:
     pass
 
@@ -48,5 +54,7 @@ __all__ = [
     "BacktestRunner",
     "RQAlphaPlusRunner",
     "BacktestResult",
+    "render_strategy_backtest_charts",
+    "render_strategy_backtest_charts_from_files",
     "BacktestConstraints",
 ]

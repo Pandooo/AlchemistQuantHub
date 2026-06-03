@@ -22,7 +22,6 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import re
 import sys
 import time
 from datetime import datetime
@@ -31,6 +30,8 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(ROOT))
+
+from quant_core.utils.round_manager import get_current_round_dir, set_latest_round_dir  # noqa: E402
 
 
 def save_strategy_artifacts(result, strat_dir: Path) -> dict[str, Any]:
@@ -134,11 +135,19 @@ def write_single_report(strategy_code: str, stat_all: dict, sanity_report: dict,
         "",
         "## 图表",
         "",
+        "![Long NAV](charts/long_nav.png)",
+        "",
         "![NAV](charts/nav.png)",
         "",
         "![Drawdown](charts/drawdown.png)",
         "",
+        "![Annual Summary](charts/annual_table_actual.png)",
+        "",
         "![Annual Heatmap](charts/annual_heatmap.png)",
+        "",
+        "![Portfolio Exposure](charts/portfolio_exposure.png)",
+        "",
+        "![Trade Activity](charts/trade_activity.png)",
         "",
     ]
     lines.append(render_markdown_section(sanity_report))
@@ -151,8 +160,15 @@ def run_single_strategy(strategy_cls, round_dir: Path, runner, spec_path: Path) 
     strat_dir = round_dir / "strategies" / strategy_cls.strategy_code
     strat_dir.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
+    start_date = getattr(strategy_cls, "backtest_start_date", "") or ""
+    end_date = getattr(strategy_cls, "backtest_end_date", "") or ""
+    run_kwargs = {}
+    if start_date:
+        run_kwargs["start_date"] = start_date
+    if end_date:
+        run_kwargs["end_date"] = end_date
     try:
-        result = runner.run(strategy_cls, spec_md_path=spec_path)
+        result = runner.run(strategy_cls, spec_md_path=spec_path, **run_kwargs)
         stat_all = save_strategy_artifacts(result, strat_dir)
         render_charts(result, strat_dir)
         sanity_report = run_all_checks(result)
@@ -160,6 +176,8 @@ def run_single_strategy(strategy_cls, round_dir: Path, runner, spec_path: Path) 
         return {
             "strategy_code": strategy_cls.strategy_code,
             "status": "PASS", "elapsed": time.time() - t0,
+            "start_date": start_date or None,
+            "end_date": end_date or None,
             "stat_all": stat_all,
             "has_suspect": sanity_report["has_suspect"],
             "has_warn": sanity_report["has_warn"],
@@ -171,6 +189,8 @@ def run_single_strategy(strategy_cls, round_dir: Path, runner, spec_path: Path) 
         return {
             "strategy_code": strategy_cls.strategy_code,
             "status": "FAIL", "elapsed": time.time() - t0,
+            "start_date": start_date or None,
+            "end_date": end_date or None,
             "stat_all": {}, "has_suspect": False, "has_warn": False,
             "suspect_breaches": [], "warn_breaches": [],
             "error": f"{type(e).__name__}: {e}",
@@ -185,6 +205,8 @@ def write_summary_csv(results: list[dict], round_dir: Path) -> None:
         rows.append({
             "strategy_code": r["strategy_code"],
             "status": r["status"],
+            "start_date": r.get("start_date"),
+            "end_date": r.get("end_date"),
             "annualized_return": s.get("annualized_return"),
             "sharpe": s.get("sharpe"),
             "max_drawdown": s.get("max_drawdown"),
@@ -215,10 +237,14 @@ def write_round_report(results: list[dict], round_dir: Path, spec_path: Path) ->
     ]
     for r in results:
         s = r.get("stat_all") or {}
+
         def _f(v):
-            if v is None: return "—"
-            if isinstance(v, float): return f"{v:.4f}"
+            if v is None:
+                return "—"
+            if isinstance(v, float):
+                return f"{v:.4f}"
             return str(v)
+
         sus = "⚠️ SUSPECT" if r["has_suspect"] else "—"
         lines.append(
             f"| {r['strategy_code']} | {r['status']} | "
@@ -272,23 +298,26 @@ def main() -> int:
     if not sdir.is_absolute():
         sdir = ROOT / sdir
     if not sdir.exists():
-        print(f"目录不存在: {sdir}", file=sys.stderr); return 1
+        print(f"目录不存在: {sdir}", file=sys.stderr)
+        return 1
     spec_path = sdir / "SPEC.md"
     strategy_py = sdir / "exploration" / "strategy.py"
     if not spec_path.exists() or not strategy_py.exists():
-        print(f"缺 SPEC.md 或 exploration/strategy.py: {sdir}", file=sys.stderr); return 1
+        print(f"缺 SPEC.md 或 exploration/strategy.py: {sdir}", file=sys.stderr)
+        return 1
 
     rounds_dir = sdir / "rounds"
     if args.round_name:
         round_dir = rounds_dir / args.round_name
     else:
-        existing = sorted((p for p in rounds_dir.glob("r*") if p.is_dir()),
-                          key=lambda p: int(re.sub(r"\D", "", p.name) or 0))
-        if not existing:
-            print(f"无 rounds/r*: 先跑 /auto-strategy-replicate:construct 建立 r1", file=sys.stderr); return 1
-        round_dir = existing[-1]
+        round_dir = get_current_round_dir(sdir)
+        if round_dir is None:
+            print("无 rounds/r*: 先跑 /auto-strategy-replicate:construct 建立 r1", file=sys.stderr)
+            return 1
     if not round_dir.exists():
-        print(f"round 目录不存在: {round_dir}", file=sys.stderr); return 1
+        print(f"round 目录不存在: {round_dir}", file=sys.stderr)
+        return 1
+    set_latest_round_dir(round_dir)
 
     from quant_core.strategy import StrategyRunner
     from quant_core.strategy.registry import load_strategy_classes
@@ -296,7 +325,8 @@ def main() -> int:
     try:
         strategy_classes = load_strategy_classes(strategy_py)
     except Exception as e:
-        print(f"策略加载失败: {e}", file=sys.stderr); return 2
+        print(f"策略加载失败: {e}", file=sys.stderr)
+        return 2
 
     runner = StrategyRunner()
 
@@ -326,9 +356,11 @@ def main() -> int:
         print(f"output: {round_dir}")
 
     if any(r["status"] == "FAIL" for r in results):
-        print("\n❌ 部分策略 FAIL"); return 3
+        print("\n❌ 部分策略 FAIL")
+        return 3
     if any(r["has_suspect"] for r in results):
-        print("\n⚠️ 业务嗅探 SUSPECT — 阻止 standard"); return 4
+        print("\n⚠️ 业务嗅探 SUSPECT — 阻止 standard")
+        return 4
     print("\n✅ All PASS, no SUSPECT")
     return 0
 

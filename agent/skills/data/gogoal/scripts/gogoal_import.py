@@ -153,6 +153,25 @@ def _install_to_cache(staging_dir: Path, verify_only: bool = False):
         print(f"  ✓ 已安装 {installed} 个文件")
 
 
+def _install_snapshot_files(staging_dir: Path):
+    """安装增量包中随附的快照/年度文件, 不覆盖已合并的 incr.parquet。"""
+    parquet_files = sorted(
+        pf for pf in staging_dir.rglob("*.parquet") if pf.name != "incr.parquet"
+    )
+    if not parquet_files:
+        return
+
+    print(f"\n  安装 {len(parquet_files)} 个非增量文件到 {GOGOAL_CACHE}/")
+    installed = 0
+    for pf in parquet_files:
+        rel = pf.relative_to(staging_dir)
+        dest = GOGOAL_CACHE / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(pf, dest)
+        installed += 1
+    print(f"  ✓ 已安装 {installed} 个非增量文件")
+
+
 def _is_incremental_package(staging_dir: Path, manifest: dict | None) -> bool:
     return bool(manifest and manifest.get("incremental")) or any(
         p.name == "incr.parquet" for p in staging_dir.rglob("*.parquet")
@@ -221,6 +240,7 @@ def main():
         if args.verify_only:
             _install_to_cache(staging_dir, verify_only=True)
         elif _is_incremental_package(staging_dir, manifest) and not args.no_merge_incremental:
+            _install_snapshot_files(staging_dir)
             _merge_incremental(staging_dir)
         else:
             _install_to_cache(staging_dir, verify_only=False)

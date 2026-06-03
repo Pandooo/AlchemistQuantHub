@@ -39,8 +39,14 @@ def _extract_recent_quarters(ffilled_arr: np.ndarray, n_quarters: int) -> np.nda
 
 _ST_MASK = Mask(field='ricequant_cn_cs_st', rule='eq', value=1.0, name='st_excl')
 
+# Legacy derived matrix: FY selection should not be hidden in matrix storage.
+# Use raw-state gogoal_cn_eq_stock_consensus_by_year_con_np, then choose FY0/FY1
+# in this consumer when this factor is migrated.
 _M_CON_NP = 'gogoal_cn_eq_stock_consensus_1d_con_np_fy0'
 
+# Legacy derived matrix: annual/3Y dividend aggregation belongs in the factor.
+# Use raw-state gild_cn_eq_stock_dividinfo_event_totalcashdivicomrmb together
+# with event_ifdividend/event_exdividate_days/event_eventprocedure as needed.
 _M_DIV_3Y = 'gild_cn_eq_stock_dividinfo_totalcashdivicomrmb'
 
 _M_NP_Y = 'gild_cn_eq_stock_fininfo_is_y_npparentcompanyowners'

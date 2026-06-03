@@ -9,9 +9,9 @@ from typing import Iterable
 
 import pandas as pd
 
-_SKILL_DIR = Path(__file__).resolve().parents[1]
-DEFAULT_SOURCE_DIR = _SKILL_DIR / "source" / "Wind数据字典"
-DEFAULT_OUTPUT_DIR = _SKILL_DIR / "source" / "Wind数据字典md-csv"
+PROJECT_ROOT = Path(__file__).resolve().parents[5]
+DEFAULT_SOURCE_DIR = PROJECT_ROOT / ".platform" / "Wind数据字典"
+DEFAULT_OUTPUT_DIR = PROJECT_ROOT / ".platform" / "Wind数据字典md-csv"
 
 
 def sanitize_sheet_name(sheet_name: str) -> str:

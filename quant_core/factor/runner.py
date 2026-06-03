@@ -279,8 +279,14 @@ class FactorRunner(Runner):
             if data_loader:
                 for pp_field in post_fields:
                     needs_state_panel = any(
-                        step.method == "neutralize"
-                        and bool(step.params.get("as_industry_dummy", False))
+                        (
+                            step.method == "neutralize"
+                            and (
+                                bool(step.params.get("as_industry_dummy", False))
+                                or str(step.params.get("method", "")) == "group_zscore"
+                            )
+                        )
+                        or step.method == "industry_group_zscore"
                         for step in post_field_steps.get(pp_field, ())
                     )
                     try:

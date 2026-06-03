@@ -31,6 +31,10 @@ from quant_core.data.raw_layer import RawCatalog
 
 PLANNED_STATUSES = {"auto_ready", "derived_auto_ready"}
 DEFAULT_OVERLAP_DAYS = 10
+MULTI_OUTPUT_EXTERNAL_CONTRACTS = {
+    "gild_fund_portfolio_quarterly",
+    "gogoal_industry_analyst_monthly",
+}
 RQ_UNIVERSE_RE = re.compile(
     r"^ricequant_cn_eq_stock_universe_1d_index_(?P<code>\d{6})_(?P<exchange>[a-z0-9]+)_member$"
 )
@@ -130,7 +134,24 @@ def _read_raw_files(
         files = selected
     if not files:
         return pd.DataFrame(columns=columns or [])
-    frames = [pd.read_parquet(path, columns=columns) for path in files]
+    frames = []
+    for path in files:
+        if columns is None:
+            part = pd.read_parquet(path)
+        else:
+            import pyarrow.parquet as pq
+
+            names = set(pq.read_schema(path).names)
+            available = [col for col in columns if col in names]
+            if available:
+                part = pd.read_parquet(path, columns=available)
+            else:
+                part = pd.DataFrame()
+            for col in columns:
+                if col not in part.columns:
+                    part[col] = pd.NA
+            part = part[columns]
+        frames.append(part)
     return pd.concat(frames, ignore_index=True) if len(frames) > 1 else frames[0].copy()
 
 
@@ -140,8 +161,12 @@ def _apply_loader_ops(
     *,
     date_col: str | None = None,
 ) -> pd.DataFrame:
+    row_filters = []
     row_filter = loader.get("row_filter")
     if row_filter:
+        row_filters.append(row_filter)
+    row_filters.extend(loader.get("row_filters") or [])
+    for row_filter in row_filters:
         column = row_filter.get("column")
         if column in df.columns:
             series = df[column].astype(str)
@@ -155,20 +180,76 @@ def _apply_loader_ops(
     if add_constant:
         df = df.copy()
         df[str(add_constant["field"])] = add_constant.get("value", 1.0)
+    derive_fields = []
     derive_field = loader.get("derive_field")
     if derive_field:
+        derive_fields.append(derive_field)
+    derive_fields.extend(loader.get("derive_fields") or [])
+    for derive_field in derive_fields:
         name = str(derive_field.get("name") or "")
-        if name == "quote_limit_hit_from_high_low_volume":
-            required = {"high", "low", "volume"}
+        if name == "date_days_since_epoch":
+            source = str(derive_field.get("source") or date_col or "")
+            if source not in df.columns:
+                raise ValueError(f"{name} missing raw column: {source}")
+            target = str(derive_field.get("field") or f"{source}_days")
+            dates = pd.to_datetime(df[source], errors="coerce")
+            df = df.copy()
+            df[target] = (dates - pd.Timestamp("1970-01-01")).dt.days
+        elif name == "year_end_date_from_year":
+            source = str(derive_field.get("source") or "")
+            if source not in df.columns:
+                raise ValueError(f"{name} missing raw column: {source}")
+            target = str(derive_field.get("field") or f"{source}_date")
+            years = pd.to_numeric(df[source], errors="coerce").astype("Int64")
+            year_text = years.astype("string")
+            df = df.copy()
+            df[target] = pd.to_datetime(year_text + "-12-31", errors="coerce")
+        elif name == "symbol_from_code_exchange":
+            code_col = str(derive_field.get("code") or "")
+            exchange_col = str(derive_field.get("exchange") or "")
+            if code_col not in df.columns or exchange_col not in df.columns:
+                raise ValueError(f"{name} missing raw columns: {[code_col, exchange_col]}")
+            target = str(derive_field.get("field") or "symbol")
+            codes = df[code_col].astype(str).str.strip().str.zfill(6)
+            exchanges = df[exchange_col].astype(str).str.strip().str.upper()
+            df = df.copy()
+            df[target] = codes + "." + exchanges
+        elif name == "report_key_from_year_id":
+            year_col = str(derive_field.get("year") or "")
+            id_col = str(derive_field.get("id") or "")
+            if year_col not in df.columns or id_col not in df.columns:
+                raise ValueError(f"{name} missing raw columns: {[year_col, id_col]}")
+            target = str(derive_field.get("field") or "report_key")
+            years_num = pd.to_numeric(df[year_col], errors="coerce").astype("Int64")
+            ids_num = pd.to_numeric(df[id_col], errors="coerce").astype("Int64")
+            valid = years_num.notna() & ids_num.notna()
+            keys = pd.Series(pd.NA, index=df.index, dtype="string")
+            years = years_num.astype("string")
+            ids = ids_num.astype("string")
+            keys.loc[valid] = years.loc[valid] + ":" + ids.loc[valid]
+            df = df.copy()
+            df[target] = keys
+        elif name == "curve_key_from_curve_term":
+            required = {"curve_code", "yield_type_code", "years_to_maturity"}
             missing = sorted(required.difference(df.columns))
             if missing:
                 raise ValueError(f"{name} missing raw columns: {missing}")
+
+            def _term(value: object) -> str:
+                number = pd.to_numeric(pd.Series([value]), errors="coerce").iloc[0]
+                if pd.isna(number):
+                    return str(value)
+                number = float(number)
+                return str(int(number)) if number.is_integer() else f"{number:g}"
+
             df = df.copy()
-            high = pd.to_numeric(df["high"], errors="coerce")
-            low = pd.to_numeric(df["low"], errors="coerce")
-            volume = pd.to_numeric(df["volume"], errors="coerce")
-            target = str(derive_field.get("field") or "limit_hit")
-            df[target] = ((high == low) & (volume > 0)).astype("int8")
+            target = str(derive_field.get("field") or "curve_key")
+            curve = pd.to_numeric(df["curve_code"], errors="coerce").astype("Int64").astype(str)
+            ytype = pd.to_numeric(df["yield_type_code"], errors="coerce").astype("Int64").astype(str)
+            term = df["years_to_maturity"].map(_term)
+            df[target] = "curve" + curve + "_yt" + ytype + "_" + term + "y"
+        else:
+            raise ValueError(f"unsupported derive_field: {name}")
     dropna_subset = [col for col in loader.get("dropna_subset") or [] if col in df.columns]
     if dropna_subset:
         preserve_latest = pd.DataFrame()
@@ -190,6 +271,25 @@ def _apply_loader_ops(
     dedupe_subset = [col for col in loader.get("drop_duplicates_subset") or [] if col in df.columns]
     if dedupe_subset:
         df = df.drop_duplicates(subset=dedupe_subset, keep="last")
+    complete = loader.get("complete_snapshot_symbols")
+    if complete:
+        snapshot_date_col = str(complete.get("date_col") or date_col or "")
+        symbol_col = str(complete.get("symbol_col") or "")
+        field = str(complete.get("field") or "")
+        required = {snapshot_date_col, symbol_col, field}
+        missing = sorted(col for col in required if col not in df.columns)
+        if missing:
+            raise ValueError(f"complete_snapshot_symbols missing raw columns: {missing}")
+        fill_value = complete.get("fill_value", 0.0)
+        dates = pd.DatetimeIndex(pd.to_datetime(df[snapshot_date_col], errors="coerce").dropna().unique()).sort_values()
+        symbols = pd.Index(df[symbol_col].dropna().astype(str).drop_duplicates().sort_values())
+        base = pd.MultiIndex.from_product([dates, symbols], names=[snapshot_date_col, symbol_col]).to_frame(index=False)
+        current = df.copy()
+        current[snapshot_date_col] = pd.to_datetime(current[snapshot_date_col], errors="coerce")
+        current[symbol_col] = current[symbol_col].astype(str)
+        current = current.drop_duplicates([snapshot_date_col, symbol_col], keep="last")
+        df = base.merge(current, on=[snapshot_date_col, symbol_col], how="left")
+        df[field] = df[field].fillna(fill_value)
     return df.reset_index(drop=True)
 
 
@@ -199,19 +299,31 @@ def _load_raw(
     project_root: Path,
     start: pd.Timestamp | None,
 ) -> pd.DataFrame:
-    catalog = _catalog(project_root)
-    raw_spec = catalog.get(str(build_spec["raw_dataset"]))
+    raw_spec = None
+    if build_spec.get("raw_dataset"):
+        catalog = _catalog(project_root)
+        raw_spec = catalog.get(str(build_spec["raw_dataset"]))
     loader = dict(build_spec.get("loader") or {})
     if build_spec.get("row_filter") and not loader.get("row_filter"):
         loader["row_filter"] = build_spec["row_filter"]
     columns = loader.get("select_columns")
-    dataset_dir = project_root / ".data" / "raw" / raw_spec.cache_dir
+    raw_cache_dir = (
+        str(raw_spec.cache_dir)
+        if raw_spec is not None
+        else str(build_spec["raw_cache_dir"])
+    )
+    dataset_dir = project_root / ".data" / "raw" / raw_cache_dir
     df = _read_raw_files(dataset_dir, columns=columns, start=start)
-    date_col = raw_spec.date_col
+    date_col = (
+        str(raw_spec.date_col)
+        if raw_spec is not None
+        else str(build_spec.get("date_col") or "")
+    )
     if start is not None and date_col and date_col in df.columns and not df.empty:
         dates = pd.to_datetime(df[date_col], errors="coerce")
         df = df[dates >= start]
-    keys = [key for key in raw_spec.unique_key if key in df.columns]
+    unique_key = raw_spec.unique_key if raw_spec is not None else build_spec.get("unique_key", [])
+    keys = [key for key in unique_key if key in df.columns]
     if keys and not df.empty:
         df = df.drop_duplicates(subset=keys, keep="last")
     return _apply_loader_ops(df, loader, date_col=date_col)
@@ -406,6 +518,144 @@ def _run_derived_node(
     }
 
 
+def _build_gild_citic_index_map(*, project_root: Path, execute: bool) -> dict[str, Any]:
+    raw_index = pd.read_parquet(
+        project_root / ".data" / "raw" / "gild" / "cn_eq_index_basicinfo" / "all.parquet"
+    )
+    industry = pd.read_parquet(
+        project_root / ".data" / "raw" / "gild" / "cn_eq_stock_industry" / "classification.parquet"
+    )
+    code_map = (
+        industry.loc[
+            industry["standard"].eq(37) & industry["ifperformed"].eq(1),
+            ["firstindustrycode", "firstindustryname"],
+        ]
+        .drop_duplicates()
+        .copy()
+    )
+    code_map["industry_name_key"] = code_map["firstindustryname"].astype(str).str.strip()
+
+    selected = raw_index.loc[
+        raw_index["industrystandard"].eq(37)
+        & raw_index["indextype"].eq(30)
+        & raw_index["componenttype"].eq(1001)
+        & raw_index["indexdesigntype"].eq(1)
+        & raw_index["relationship"].eq(5)
+        & raw_index["enddate"].isna(),
+        ["secucode", "secuabbr"],
+    ].copy()
+    selected = selected[selected["secucode"].astype(str).str.fullmatch(r"CI005\d{3}", na=False)]
+    selected["industry_name_key"] = (
+        selected["secuabbr"].astype(str).str.replace(r"^中信", "", regex=True).str.strip()
+    )
+    mapped = selected.merge(code_map, on="industry_name_key", how="left")
+    mapped["firstindustrycode"] = pd.to_numeric(mapped["firstindustrycode"], errors="coerce")
+    mapped = mapped.dropna(subset=["firstindustrycode"]).sort_values("secucode")
+    if not execute:
+        return {
+            "status": "dry_run_external",
+            "mapped_rows": int(len(mapped)),
+            "missing_rows": int(len(selected) - len(mapped)),
+        }
+
+    today = datetime.now(UTC).date().isoformat()
+    paths = raw_to_matrix(
+        raw_df=mapped,
+        matrix_name="gild_cn_eq_index_basicinfo_static_citic1_firstindustrycode",
+        form="OV",
+        fields_spec={"symbol_col": "secucode", "field": "firstindustrycode"},
+        md_meta={
+            "matrix_source": "gild.cn_eq_index_basicinfo + gild.cn_eq_stock_industry standard=37",
+            "transform_desc": (
+                "OV static mapping: CITIC 2019 level-1 industry index code -> "
+                "Gild stock-industry firstindustrycode, joined by current industry Chinese name."
+            ),
+            "initialized_at": today,
+            "updated_at": today,
+            "initialized_by": "agent",
+            "update_reason": "data-pipeline-update external refresh",
+            "raw_path": ".data/raw/gild/cn_eq_index_basicinfo/",
+            "raw_fields": [
+                "secucode",
+                "secuabbr",
+                "industrystandard",
+                "industrytype",
+                "indextype",
+                "componenttype",
+                "indexdesigntype",
+                "relationship",
+                "firstindustrycode",
+                "firstindustryname",
+            ],
+            "extract_snippet": (
+                "filter industrystandard=37, indextype=30, componenttype=1001, "
+                "indexdesigntype=1, relationship=5, active CI005*** first-level indexes; "
+                "join current standard=37 firstindustryname after removing prefix."
+            ),
+            "scope": "CITIC 2019 level-1 A-share industry indexes, 30 industries",
+            "time_range": f"static snapshot, current raw as of {today}",
+            "adjusted": "not applicable",
+            "frequency": "static",
+            "known_limitations": [
+                "Static dictionary mapping; historical stock membership still comes from gild_cn_eq_stock_industry_zx1_firstindustrycode event_state_snapshot.",
+                "Index quote CI005030 starts in 2017; before that date the industry can be present in stock industry mapping but has no tradable index quote.",
+            ],
+        },
+        matrix_root=_matrix_root(project_root),
+        user="agent",
+        version=_next_version(
+            _matrix_root(project_root)
+            / "gild_cn_eq_index_basicinfo_static_citic1_firstindustrycode.md"
+        ),
+    )
+    return {"status": "done", "paths": [str(path) for path in paths], "mapped_rows": int(len(mapped))}
+
+
+def _import_from_script_dir(script_dir: Path, module_name: str) -> Any:
+    sys.path.insert(0, str(script_dir))
+    try:
+        if module_name in sys.modules:
+            del sys.modules[module_name]
+        return __import__(module_name)
+    finally:
+        try:
+            sys.path.remove(str(script_dir))
+        except ValueError:
+            pass
+
+
+def _run_gild_fund_portfolio_builder(*, project_root: Path, execute: bool) -> dict[str, Any]:
+    script_dir = project_root / "data" / "pipeline" / "sources" / "gild" / "cn_fund_portfolio"
+    flow = _import_from_script_dir(script_dir, "build_industry_flow_matrix")
+    team = _import_from_script_dir(script_dir, "build_team_fund_factor_matrix")
+    long, flow_summary = flow.build_long_frame()
+    fund_scores, industry_scores, team_summary = team.build_frames()
+    summary = {"flow": flow_summary, "team": team_summary}
+    if not execute:
+        return {"status": "dry_run_external", "summary": summary}
+    paths = []
+    paths.extend(flow.write_matrices(long))
+    paths.extend(team.write_matrices(fund_scores, industry_scores))
+    return {"status": "done", "paths": [str(path) for path in paths], "summary": summary}
+
+
+def _run_gogoal_industry_analyst_builder(*, project_root: Path, execute: bool) -> dict[str, Any]:
+    script_dir = (
+        project_root
+        / "data"
+        / "pipeline"
+        / "sources"
+        / "gogoal"
+        / "cn_eq_industry_analyst_prosperity"
+    )
+    builder = _import_from_script_dir(script_dir, "build_analyst_base_matrices")
+    frames, summary = builder.build_frames()
+    if not execute:
+        return {"status": "dry_run_external", "summary": summary}
+    paths = builder.write_matrices(frames)
+    return {"status": "done", "paths": [str(path) for path in paths], "summary": summary}
+
+
 def _run_external_node(
     node: dict[str, Any],
     *,
@@ -430,6 +680,12 @@ def _run_external_node(
         scheme = "zx1" if "_zx1_" in node["code"] else "sw1"
         summary = build_matrix(scheme, dry_run=False)
         return {"status": "done", "summary": summary}
+    if node["contract_id"] == "gild_index_basicinfo_citic1_map":
+        return _build_gild_citic_index_map(project_root=project_root, execute=execute)
+    if node["contract_id"] == "gild_fund_portfolio_quarterly":
+        return _run_gild_fund_portfolio_builder(project_root=project_root, execute=execute)
+    if node["contract_id"] == "gogoal_industry_analyst_monthly":
+        return _run_gogoal_industry_analyst_builder(project_root=project_root, execute=execute)
     return {"status": "skipped_unsupported_external", "runner": node.get("runner")}
 
 
@@ -603,6 +859,7 @@ def run(
     )
 
     results: list[dict[str, Any]] = []
+    external_results_by_contract: dict[str, dict[str, Any]] = {}
     for node in nodes:
         try:
             if _is_ricequant_universe_node(node):
@@ -621,7 +878,16 @@ def run(
                 else:
                     detail = _run_rebuild_node(node, project_root=project_root, execute=execute)
             else:
-                detail = _run_external_node(node, project_root=project_root, execute=execute)
+                contract_id = str(node.get("contract_id") or "")
+                if execute and contract_id in external_results_by_contract:
+                    detail = {
+                        "status": "done_reused_external",
+                        "original": external_results_by_contract[contract_id],
+                    }
+                else:
+                    detail = _run_external_node(node, project_root=project_root, execute=execute)
+                    if execute and contract_id in MULTI_OUTPUT_EXTERNAL_CONTRACTS:
+                        external_results_by_contract[contract_id] = detail.copy()
             status = detail.pop("status", "done")
         except Exception as exc:  # noqa: BLE001
             status = "failed"

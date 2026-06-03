@@ -57,3 +57,22 @@ ORDER BY S_INFO_WINDCODE, EST_DT, EST_REPORT_DT
 ```
 
 **存储路径**: `.data/raw/wind/cn_eq_stock_consensus/{year}.parquet`
+
+---
+
+## AShareConsensusRollingData — 万得滚动一致预测全表
+
+- **业务主键**: 通常按 `S_INFO_WINDCODE, EST_DT, ROLLING_TYPE` 定位；导入后需以实际重复检查为准
+- **用途**: 旧版基础因子池 Wind FY1/FY2 营收/净利润同比预测，旧脚本使用 `ROLLING_TYPE='YOY'` / `'YOY2'` 并按每月 `max(EST_DT)` 取最新值
+- **分区方式**: by_year（按 EST_DT 年份）
+- **导出策略**: `SELECT *` 全表导出，不只抽取旧因子当前用到的 `NET_PROFIT` / `EST_OPER_REVENUE` 字段，避免信息降维
+
+### SQL 模板
+
+```sql
+SELECT * FROM AShareConsensusRollingData
+WHERE SUBSTR(EST_DT, 1, 4) = '{year}'
+ORDER BY S_INFO_WINDCODE, EST_DT, ROLLING_TYPE
+```
+
+**存储路径**: `.data/raw/wind/cn_eq_stock_consensus_rolling/{year}.parquet`

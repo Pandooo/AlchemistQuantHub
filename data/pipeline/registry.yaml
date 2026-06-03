@@ -607,6 +607,17 @@ gild_cn_eq_stock_holdnum:
   # 含 InfoPublDate (PIT) + AHoldProportionPAccount (A股户均持股比例) + NumApproxiMark (约数标识)
   # 供 macro_cycle_rf_stock SPEC §5.2 factor holder_avgpctchange
 
+gild_cn_eq_stock_holding_stat:
+  backend: parquet
+  cache_dir: gild/cn_eq_stock_holding_stat
+  date_col: enddate
+  asset_col: secu_code
+  unique_key: [secu_code, enddate, ann_date, source_table, source_jsid]
+  exchange: null
+  nested: false
+  # 源表 LC_StockHoldingSt 主表-only；当前授权库无 LC_STIBStockHoldingSt
+  # 含 QFII/基金/保险/社保等机构持股统计字段
+
 gild_cn_eq_stock_analyst_rating:
   backend: parquet
   cache_dir: gild/cn_eq_stock_analyst_rating
@@ -945,6 +956,44 @@ wind_cn_eq_stock_consensus:
   unique_key: [wind_code, est_dt, est_report_dt, consen_data_cycle_typ]
   exchange: null
 
+wind_cn_eq_stock_consensus_rolling:
+  backend: parquet
+  cache_dir: wind/cn_eq_stock_consensus_rolling
+  date_col: est_dt
+  asset_col: wind_code
+  unique_key: [wind_code, est_dt, rolling_type]
+  exchange: null
+  nested: false
+
+# ── Wind 指数全量 raw (普通指数 + Wind 行业/自编指数) ─────────────────────
+
+wind_cn_eq_index_basicinfo:
+  backend: parquet
+  cache_dir: wind/cn_eq_index_basicinfo
+  date_col: null
+  asset_col: wind_code
+  unique_key: [wind_code]
+  exchange: null
+  nested: false
+
+wind_cn_eq_index_mktinfo_1d:
+  backend: parquet
+  cache_dir: wind/cn_eq_index_mktinfo_1d
+  date_col: trade_dt
+  asset_col: wind_code
+  unique_key: [wind_code, trade_dt]
+  exchange: null
+  nested: false
+
+wind_cn_eq_index_members:
+  backend: parquet
+  cache_dir: wind/cn_eq_index_members
+  date_col: s_con_indate
+  asset_col: wind_code
+  unique_key: [wind_code, s_con_windcode, s_con_indate]
+  exchange: null
+  nested: false
+
 wind_cn_eq_index_valinfo:
   backend: parquet
   cache_dir: wind/cn_eq_index_valinfo
@@ -952,9 +1001,28 @@ wind_cn_eq_index_valinfo:
   asset_col: wind_code
   unique_key: [wind_code, trade_dt]
   exchange: null
-  nested: true  # 按年分区: {year}.parquet
+  nested: false
+
+wind_cn_eq_index_wind_industries_mktinfo_1d:
+  backend: parquet
+  cache_dir: wind/cn_eq_index_wind_industries_mktinfo_1d
+  date_col: trade_dt
+  asset_col: wind_code
+  unique_key: [wind_code, trade_dt]
+  exchange: null
+  nested: false
+
+wind_cn_eq_index_wind_members:
+  backend: parquet
+  cache_dir: wind/cn_eq_index_wind_members
+  date_col: s_con_indate
+  asset_col: wind_code
+  unique_key: [wind_code, s_con_windcode, s_con_indate]
+  exchange: null
+  nested: false
 
 wind_cn_eq_index_wanda:
+  # LEGACY: 881001.WI 专用包, 新维护入口使用 wind_cn_eq_index_wind_industries_mktinfo_1d
   backend: parquet
   cache_dir: wind/cn_eq_index_wanda
   date_col: trade_dt

@@ -124,7 +124,9 @@ quant_core ←─→ 各模块结果可比
 from quant_core.factor import (
     # 定义 (唯一范式)
     BaseFactor, Dependency, FieldMeta, MODEL_UNIVERSE_FIELD, PostProcess,
-    WINSORIZE_3SIGMA, NEUTRALIZE_INDUSTRY_DEMEAN, NEUTRALIZE_SIZE_OLS, STANDARDIZE_RANK,
+    WINSORIZE_3SIGMA, MAD_WINSORIZE_3SIGMA,
+    NEUTRALIZE_INDUSTRY_DEMEAN, NEUTRALIZE_INDUSTRY_GROUP_ZSCORE, NEUTRALIZE_SIZE_OLS,
+    STANDARDIZE_ZSCORE, STANDARDIZE_RANK,
     # 执行
     execute_factor, FactorRunner, FactorResult,
     # score 后分析 / 标准评价 / 前视审计
@@ -161,6 +163,7 @@ from quant_core.data import (
 from quant_core.strategy import (
     StrategyBase, RQAlphaPlusRunner, BacktestResult,
     NavFrame, BacktestRunner,
+    render_strategy_backtest_charts, render_strategy_backtest_charts_from_files,
 )
 # 数据→rqalpha 引擎桥接 (策略代码不 import, 仅运维/测试时用)
 from quant_core.data.rqalpha_bridge import (

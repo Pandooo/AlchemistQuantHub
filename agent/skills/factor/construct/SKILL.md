@@ -39,7 +39,7 @@ skip-allowed: true
 | `Mask(field, rule, value, applies_to, name)` | `quant_core.factor` | 数据过滤器 (ST/停牌/涨跌停 → calc 前在 dep 中 NaN 化, "left-join right 项" 不改结构) | factor.py Factor.masks (`SPEC.6` 触发) |
 | `FieldMeta` | `quant_core.factor` | 数据字段 resample 元信息 (was_resampled / resample_method / original_index); calc(data_meta=...) 接收 | 新签名 calc 按需使用 |
 | `PostProcess(name, method, params, index)` | `quant_core.factor` | 后处理步骤声明 (winsorize / neutralize / standardize) | factor.py Factor.post_processing |
-| `WINSORIZE_3SIGMA` / `NEUTRALIZE_INDUSTRY_DEMEAN(field)` / `STANDARDIZE_RANK` | `quant_core.factor` | 预定义常用后处理步骤 (直接引用) | factor.py post_processing tuple |
+| `WINSORIZE_3SIGMA` / `MAD_WINSORIZE_3SIGMA` / `NEUTRALIZE_INDUSTRY_DEMEAN(field)` / `NEUTRALIZE_INDUSTRY_GROUP_ZSCORE(field)` / `NEUTRALIZE_SIZE_OLS(field)` / `STANDARDIZE_ZSCORE` / `STANDARDIZE_RANK` | `quant_core.factor` | 预定义通用后处理原子步骤 (直接引用) | factor.py post_processing tuple |
 | `FactorArtifactRequest` / `FactorArtifactResponse` | `quant_core.factor` | `--artifact COMMAND:VALUE` 手工调度请求/响应; 默认 no-op | 模型类/复杂因子可选 `handle_artifacts()` |
 | `validate_factor(source, cls)` | `quant_core.factor.validators` | ★ AST 静态扫描 (DISALLOWED_IMPORTS / 8 字段 / calc 签名 `(self, data)` 或 `(self, data, *, data_meta=None)` / `.shift` 负数 / bfill / merge) | scaffold.py 渲染后 + CP0 |
 | `load_factor_class` / `load_factor_classes` / `load_factor_module` | `quant_core.factor.factor_class_registry` | factor.py 标准加载入口 | scaffold.py / smoke 加载 |
@@ -259,7 +259,7 @@ factor.py 内只允许从 `quant_core.factor` 导入因子声明符号. 其他�
 ```python
 # ✅ Good
 from quant_core.factor import BaseFactor, Dependency
-from quant_core.factor import WINSORIZE_3SIGMA, STANDARDIZE_RANK
+from quant_core.factor import MAD_WINSORIZE_3SIGMA, STANDARDIZE_RANK
 
 # ❌ Bad — 自实现 / 自跑 cache / 自算 IC
 from quant_core.data.adapter import CacheWriter   # 仅 runner 内部用

@@ -41,6 +41,10 @@ def _regression_residual(a: pd.Series, b: pd.Series) -> pd.Series:
     result[mask] = y - X @ beta
     return result
 
+# Legacy derived matrices: FY0/FY1 selection should not be hidden in matrix
+# storage. Use raw-state gogoal_cn_eq_stock_consensus_by_year_con_np and compute
+# the fiscal-year blend in this consumer when this inactive v1 package is migrated.
+
 class Factor(BaseFactor):
     factor_code = 'RECON_CON_EP'
     factor_name = '回归重构一致预期EP'

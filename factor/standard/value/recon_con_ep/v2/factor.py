@@ -14,6 +14,9 @@ MV_FIELD = 'ricequant_cn_eq_stock_valuation_1d_market_cap'
 
 INDUSTRY_FIELD = 'ricequant_cn_eq_stock_industry_change_industry_code'
 
+# Legacy derived matrix: matrix storage should keep the supplier roll field only.
+# Use raw-state gogoal_cn_eq_stock_consensus_roll_raw_1d_con_np_roll; any
+# smoothing/blending must be implemented here when this factor is migrated.
 CON_NP_ROLL_FIELD = 'gogoal_cn_eq_stock_consensus_roll_1d_con_np_roll'
 
 _POST = (PostProcess('winsorize_mad_1', 'winsorize', {'sigma': 3.0, 'mode': 'clip'}, index=0), PostProcess('zscore_1', 'standardize', {'method': 'zscore'}, index=5), PostProcess('neutralize_size', 'neutralize', {'field': MV_FIELD, 'method': 'ols_residual', 'transform': 'log'}, index=10), PostProcess('neutralize_industry', 'neutralize', {'field': INDUSTRY_FIELD, 'method': 'demean', 'as_industry_dummy': True}, index=15), PostProcess('winsorize_mad_2', 'winsorize', {'sigma': 3.0, 'mode': 'clip'}, index=20), PostProcess('zscore_2', 'standardize', {'method': 'zscore'}, index=25))

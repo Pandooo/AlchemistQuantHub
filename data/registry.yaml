@@ -1039,6 +1039,28 @@ datasets:
     unique_key:
     - secucode
     - enddate
+  gild_cn_eq_stock_holding_stat:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_holding_stat
+    date_col: enddate
+    description: 股东持股统计全表，LC_StockHoldingSt 主表-only，含 QFII/基金/保险/社保等机构持股字段；当前授权库无 LC_STIBStockHoldingSt
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_holding_stat
+    tags:
+    - 股东结构
+    - 机构持股
+    - QFII
+    - 基金
+    unique_key:
+    - secu_code
+    - enddate
+    - ann_date
+    - source_table
+    - source_jsid
   gild_cn_eq_stock_industry:
     asset_col: secucode
     backend: parquet
@@ -4991,27 +5013,118 @@ datasets:
     - trade_date
     - ts_code
     - limit_status
+  wind_cn_eq_index_basicinfo:
+    asset_col: wind_code
+    backend: parquet
+    cache_dir: wind/cn_eq_index_basicinfo
+    date_col: null
+    description: Wind 指数基本信息 (AIndexDescription)
+    exchange: null
+    fields: null
+    partition_pattern: all.parquet
+    source: wind
+    table: wind_cn_eq_index_basicinfo
+    tags:
+    - 指数
+    - 基础信息
+    unique_key:
+    - wind_code
+  wind_cn_eq_index_mktinfo_1d:
+    asset_col: wind_code
+    backend: parquet
+    cache_dir: wind/cn_eq_index_mktinfo_1d
+    date_col: trade_dt
+    description: Wind 普通指数日行情 (AIndexEODPrices)
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: wind
+    table: wind_cn_eq_index_mktinfo_1d
+    tags:
+    - 指数
+    - 行情
+    - daily
+    unique_key:
+    - wind_code
+    - trade_dt
+  wind_cn_eq_index_members:
+    asset_col: wind_code
+    backend: parquet
+    cache_dir: wind/cn_eq_index_members
+    date_col: s_con_indate
+    description: Wind 普通指数成分历史 (AIndexMembers)
+    exchange: null
+    fields: null
+    partition_pattern: all.parquet
+    source: wind
+    table: wind_cn_eq_index_members
+    tags:
+    - 指数
+    - 成分
+    unique_key:
+    - wind_code
+    - s_con_windcode
+    - s_con_indate
   wind_cn_eq_index_valinfo:
     asset_col: wind_code
     backend: parquet
     cache_dir: wind/cn_eq_index_valinfo
     date_col: trade_dt
-    description: ''
+    description: Wind 指数估值 (AIndexValuation)
     exchange: null
     fields: null
-    partition_pattern: '**/*.parquet'
+    partition_pattern: '{year}.parquet'
     source: wind
     table: wind_cn_eq_index_valinfo
-    tags: []
+    tags:
+    - 指数
+    - 估值
     unique_key:
     - wind_code
     - trade_dt
+  wind_cn_eq_index_wind_industries_mktinfo_1d:
+    asset_col: wind_code
+    backend: parquet
+    cache_dir: wind/cn_eq_index_wind_industries_mktinfo_1d
+    date_col: trade_dt
+    description: Wind 行业/自编指数日行情 + 总市值 (AIndexWindIndustriesEOD)
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: wind
+    table: wind_cn_eq_index_wind_industries_mktinfo_1d
+    tags:
+    - 指数
+    - 行情
+    - Wind自编指数
+    unique_key:
+    - wind_code
+    - trade_dt
+  wind_cn_eq_index_wind_members:
+    asset_col: wind_code
+    backend: parquet
+    cache_dir: wind/cn_eq_index_wind_members
+    date_col: s_con_indate
+    description: Wind 自编指数成分历史 (AIndexMembersWIND)
+    exchange: null
+    fields: null
+    partition_pattern: all.parquet
+    source: wind
+    table: wind_cn_eq_index_wind_members
+    tags:
+    - 指数
+    - 成分
+    - Wind自编指数
+    unique_key:
+    - wind_code
+    - s_con_windcode
+    - s_con_indate
   wind_cn_eq_index_wanda:
     asset_col: wind_code
     backend: parquet
     cache_dir: wind/cn_eq_index_wanda
     date_col: trade_dt
-    description: ''
+    description: LEGACY 万得全 A 881001.WI 专用行情 + 总市值; 新维护入口使用 wind_cn_eq_index_wind_industries_mktinfo_1d
     exchange: null
     fields: null
     partition_pattern: '{year}.parquet'
@@ -5071,6 +5184,23 @@ datasets:
     - est_dt
     - est_report_dt
     - consen_data_cycle_typ
+  wind_cn_eq_stock_consensus_rolling:
+    asset_col: wind_code
+    backend: parquet
+    cache_dir: wind/cn_eq_stock_consensus_rolling
+    date_col: est_dt
+    description: A股滚动一致预测全表 (AShareConsensusRollingData)
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: wind
+    table: wind_cn_eq_stock_consensus_rolling
+    tags:
+    - 一致预测
+    unique_key:
+    - wind_code
+    - est_dt
+    - rolling_type
   wind_cn_eq_stock_finderiv:
     asset_col: s_info_compcode
     backend: parquet

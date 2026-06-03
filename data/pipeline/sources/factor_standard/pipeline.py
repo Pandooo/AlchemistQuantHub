@@ -1018,6 +1018,9 @@ class FactorStandardPipeline:
                     raise
                 return df
 
+        for attr in ("_aqh_matrix_root", "_aqh_code_style"):
+            if hasattr(base_loader, attr):
+                setattr(loader, attr, getattr(base_loader, attr))
         return loader
 
     @staticmethod

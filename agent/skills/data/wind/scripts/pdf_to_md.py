@@ -16,8 +16,9 @@ from pathlib import Path
 
 import pdfplumber
 
-DEFAULT_SRC = Path(__file__).resolve().parent.parent / "source" / "Wind数据字典"
-DEFAULT_OUT = Path(__file__).resolve().parent.parent / "source" / "Wind数据字典md-csv"
+PROJECT_ROOT = Path(__file__).resolve().parents[5]
+DEFAULT_SRC = PROJECT_ROOT / ".platform" / "Wind数据字典"
+DEFAULT_OUT = PROJECT_ROOT / ".platform" / "Wind数据字典md-csv"
 
 
 def _format_table(table: list[list[str | None]]) -> str:

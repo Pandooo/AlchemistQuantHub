@@ -59,6 +59,52 @@ produces:
 - **存储成本极高场景** (1m 行情 5000 股 × 14 年 ≈ 几百 GB) — AskUser 确认是否接受全量
 - **数据源 quota 限制** — 分批拉时仍按"全量目标"分多次完成, 不切到回测区间
 
+### 2.4 ★ matrix 语义边界: 只能存 raw-derived 状态, 不隐藏业务处理
+
+> **硬条款**: matrix 只能是 raw 的结构化展开或原始状态表达 (**raw-derived state**)。
+> 任何会改变研究/策略语义的业务处理, 必须在消费端实时实现, 不允许藏进 matrix 构建管线。
+
+#### 2.4.1 允许写入 matrix 的处理
+
+这些处理只改变存储形态或保留 raw 可见状态, 不引入业务假设:
+
+| 类型 | 规则 |
+|---|---|
+| 形态整理 | 只把 raw 组织成标准 matrix 形态, 不改变指标语义 |
+| 标准化 | 仅做代码格式、日期类型、索引结构、字段命名等机械规范化 |
+| 原始维度保留 | raw 中影响解释的维度必须显式保留在 index / columns / matrix 名 / metadata 中 |
+| 原始状态还原 | 区间、成员、分类等状态型 raw 可还原为完整事件日状态, 但不得补入业务判断 |
+| 机械派生键 | 只允许生成可逆或可解释的结构化键, 不允许编码业务选择 |
+| 供应商字段直落 | raw 中已存在的供应商派生字段可以直落, 但名称和 md 必须说明这是供应商口径 |
+
+#### 2.4.2 禁止写入 matrix 的隐藏处理
+
+下列逻辑会把消费层业务假设固化进共享数据资产, 一律禁止在 matrix build 中实现:
+
+| 禁止项 | 应放位置 |
+|---|---|
+| 按业务时间窗口选择、滚动、聚合、重采样 | factor / strategy / web 消费端, 或明确的 standard cache |
+| 统计处理、截面处理、排序、打分、中性化 | 消费端或 runner 后处理 |
+| 跨源融合、fallback、覆盖率修补 | 消费端显式分支或上层数据产品, 不写成基础 matrix |
+| 把单对象信号广播到另一资产轴 | 消费端按当次需求对齐 |
+| 按某个策略/因子 universe 或回测区间裁剪 | `MatrixAdapter` 读时切片 |
+| 为单个研究节点定制筛选、排序、标签 | 对应 research / standard 消费代码 |
+
+#### 2.4.3 命名与文档要求
+
+- matrix 名必须反映 raw 维度和字段, 不得用派生结果名掩盖处理过程。
+- 如果 raw 本身已经是供应商派生字段, 名称必须显式带出 raw 口径, 不能再包装成平台计算口径。
+- `.md` 的 `transform_desc` / `extract_snippet` 必须能复现从 raw 到 matrix 的结构化过程; 若需要解释业务公式, 说明该逻辑不应在 matrix 中。
+
+Good / bad practice:
+
+| Good | Bad |
+|---|---|
+| 名称描述 raw 维度: `<source>_<asset>_<dataset>_by_<raw_dim>_<field>` | 名称描述消费结果: `..._<window>_<stat>_<selected_bucket>` |
+| md 写清结构化转换: "选列 → 标准化 → pivot" | md 把业务公式写成 matrix transform |
+
+发现既有 matrix 违反本条款时: 先补 raw-state matrix, 在消费侧标注迁移说明, 再删除旧派生 matrix; 消费逻辑由对应节点后续修复。
+
 ---
 
 ## §3 build 工作流
@@ -67,21 +113,25 @@ produces:
 用户意图: "把 ricequant 财报转 matrix"
          ↓
 1. agent 查 data/registry.yaml 找 dataset 元数据 (date_col / asset_col / fields / partition)
-2. agent 推断形态:
+2. agent 先做语义门控:
+   - 目标 matrix 是否只是 raw-derived state?
+   - 是否隐藏任何业务选择、统计处理、跨源融合、资产轴广播或研究节点裁剪?
+   - 若命中隐藏处理: 停止 build, 改为补 raw-state matrix, 并让消费端处理业务逻辑
+3. agent 推断形态:
    - 单行快照 (无 date_col) → OV
    - 单时序 (date+asset+1 field) → OTV
    - 多 level 主键 (date+index_code+member_code) → OOTV
    - 日内高频时点 / 一日多记录 (1min/5min/异动) → OTTV (单 DatetimeIndex)
    - 多 indicator (date+asset+多 fields, 财报场景) → OTIV
-3. agent 用 ParquetPartitionLoader 加载 raw 全量分区 (★ 不切回测区间)
-4. agent 调 raw_to_matrix(raw_df, ...) (★ 直接调用, 不是 raw_to_matrix.convert)
-5. quant_core 内部:
+4. agent 用 ParquetPartitionLoader 加载 raw 全量分区 (★ 不切回测区间)
+5. agent 调 raw_to_matrix(raw_df, ...) (★ 直接调用, 不是 raw_to_matrix.convert)
+6. quant_core 内部:
    - form_handler.fit(raw_df, fields_spec)
    - form_handler.validate(matrix_df)
    - form_handler.write(matrix_df, name) → .parquet
    - md_generator.write() → .md 4 节强制 (含 4.1/4.2 自动 cross-link)
    - catalog_builder.upsert → CATALOG.md 同步
-6. agent emit 结果对象 落地
+7. agent emit 结果对象 落地
 ```
 
 ### 3.1 主调用代码 (agent 看完自己生成调用)
@@ -553,6 +603,7 @@ SPEC §5 数据需求:
 
 | 错误 | 原因 | 修复 |
 |---|---|---|
+| matrix 隐藏业务处理 | 违反 §2.4, 把消费层逻辑固化进共享数据 | 停止 build; 先构建 raw-state matrix, 业务逻辑移到消费端 |
 | `MatrixMd 4 节不完整` | md_meta 缺字段 | 补全 matrix_source/transform_desc/raw_path/raw_fields/scope/frequency |
 | `OTV index 必须单调递增` | raw 含重复日期 | unique_key 去重 (RawCatalog spec.unique_key) |
 | `OOTV columns 必须 MultiIndex` | fields_spec 缺 level0/level1 | 检查 fields_spec |

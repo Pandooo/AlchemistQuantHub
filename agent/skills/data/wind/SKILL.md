@@ -6,7 +6,7 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 phase: forward
 depends-on:
   - "用户在授权 Oracle 11.x 环境可执行 wind_export.py 并把 packages 邮件搬运回本地"
-  - "Wind PDF 数据字典已转换 (.source/Wind数据字典md-csv/)"
+  - "Wind 数据字典已放入 .platform/：PDF/XLSX 原始版 `.platform/Wind数据字典/`，MD/CSV 转换版 `.platform/Wind数据字典md-csv/`"
 produces:
   - ".data/raw/wind/<dataset>/{year}.parquet (by_year)"
   - ".data/raw/wind/<dataset>/all.parquet (snapshot)"
@@ -93,7 +93,9 @@ Wind 使用 **WindCode** 作为全局主键，格式 `{证券代码}.{交易所}
 .venv/bin/python3 agent/skills/data/wind/scripts/browse_winddict.py search --keyword 净利润
 ```
 
-PDF 数据字典位置: `.source/Wind数据字典md-csv/`
+数据字典位置:
+- PDF/XLSX 原始版: `.platform/Wind数据字典/` — 覆盖更全, browse 工具优先使用
+- MD/CSV 转换版: `.platform/Wind数据字典md-csv/` — 覆盖较少, 作为 PDF 缺失/解析失败时的回退
 
 **当 PDF 未覆盖**（如某些特殊表）时，可直接查 Oracle 库探索：
 ```sql
@@ -113,8 +115,8 @@ Wind 在封闭网络中，数据通过邮件附件搬运（≤50MB/封）。
 
 ```
 agent/skills/data/wind/scripts/
-├── browse_winddict.py          PDF 数据字典探索 (本地执行)
-├── pdf_to_md.py                PDF → Markdown 转换 (本地执行)
+├── browse_winddict.py          数据字典探索 (PDF 优先, MD 回退; 本地执行)
+├── pdf_to_md.py                PDF → Markdown 转换到 .platform/Wind数据字典md-csv (本地执行)
 ├── convert_all.py              批量转换 (本地执行)
 ├── xlsx_samples_to_csv.py      样本格式标准化 (本地执行)
 ├── wind_export.py        ★    远端导出脚本 (自包含, cp 到 Oracle 环境执行)
@@ -133,8 +135,10 @@ agent/skills/data/wind/scripts/
 # 把 wind_export.py 带过去 (脚本带过去后), 在远端跑:
 python3 wind_export.py --list
 python3 wind_export.py --only stock_basic eod_prices bs is cf consensus
+python3 wind_export.py --only index_all --year-start 2000
 python3 wind_export.py --dry-run --only stock_basic
 python3 wind_export.py --incremental -i 30 --only eod_prices bs is cf
+python3 wind_export.py -i 30 --only index_all
 
 # 输出: ./wind_packages/ 下的 ≤48MB 分片文件 (tar.gz + manifest.json)
 ```
@@ -252,12 +256,16 @@ agent/skills/data/wind/references/
 | cn_eq_stock_dividinfo | AShareDividend |
 | cn_eq_stock_industries | AShareIndustriesClass |
 | cn_eq_stock_consensus | AShareConsensusData |
+| cn_eq_stock_consensus_rolling | AShareConsensusRollingData |
 | cn_eq_stock_profitexpress | AShareProfitExpress |
 | cn_eq_stock_profitnotice | AShareProfitNotice |
 | cn_eq_index_basicinfo | AIndexDescription |
 | cn_eq_index_mktinfo_1d | AIndexEODPrices |
 | cn_eq_index_members | AIndexMembers |
 | cn_eq_index_valinfo | AIndexValuation |
+| cn_eq_index_wind_industries_mktinfo_1d | AIndexWindIndustriesEOD ⟕ AIndexValuation |
+| cn_eq_index_wind_members | AIndexMembersWIND |
+| cn_eq_index_wanda | AIndexWindIndustriesEOD ⟕ AIndexValuation (LEGACY: 881001.WI 专用) |
 | cn_fund_basicinfo | ChinaMutualFundDescription |
 | cn_fund_nav | ChinaMutualFundNAV |
 | cn_fund_stock_portfolio | ChinaMutualFundStockPortfolio |

@@ -75,6 +75,10 @@ SUSPECT_FILENAMES = [
     r"fit[_\-]?params?\.py$",
 ]
 
+ANALYSIS_ONLY_FILENAMES = {
+    "diagnostics.py",
+}
+
 # SPEC 版本历史中的可疑拟合意图话术
 SPEC_VERSION_SUSPECT_PATTERNS = [
     (r"为匹配.*(?:目标|基准|论文|原文|报告)", "版本记录声明为匹配目标"),
@@ -119,11 +123,18 @@ def scan_file_for_patterns(path: Path, patterns: list[tuple[str, str]], kind_pre
     return findings
 
 
+def should_skip_code_file(path: Path) -> bool:
+    path_str = str(path)
+    if any(skip in path_str for skip in ["__pycache__", ".ipynb_checkpoints", "/rounds/"]):
+        return True
+    return path.name in ANALYSIS_ONLY_FILENAMES
+
+
 def scan_suspect_filenames(research_dir: Path) -> list[dict]:
     """扫描目录下是否有可疑命名的脚本文件。"""
     findings = []
     for path in research_dir.rglob("*.py"):
-        if any(skip in str(path) for skip in ["__pycache__", ".ipynb_checkpoints", "/rounds/"]):
+        if should_skip_code_file(path):
             continue
         for pat in SUSPECT_FILENAMES:
             if re.search(pat, path.name, re.IGNORECASE):
@@ -279,10 +290,7 @@ def scan_code_tree(research_dir: Path) -> list[dict]:
     """对策略目录内所有 .py 文件扫描网格/假设性注释模式。"""
     findings = []
     for path in sorted(research_dir.rglob("*.py")):
-        if any(skip in str(path) for skip in ["__pycache__", ".ipynb_checkpoints"]):
-            continue
-        # 跳过 rounds/ 目录下的构建产物 (由独立流程覆盖)
-        if "/rounds/" in str(path):
+        if should_skip_code_file(path):
             continue
         findings.extend(scan_file_for_patterns(path, GRID_SCAN_PATTERNS, "grid_scan"))
         findings.extend(scan_file_for_patterns(path, SUSPECT_COMMENT_PATTERNS, "suspect_comment"))

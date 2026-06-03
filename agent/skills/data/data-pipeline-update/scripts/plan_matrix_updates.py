@@ -51,7 +51,7 @@ def _render_value(value: Any, context: dict[str, Any]) -> Any:
             return context.get(key, value)
         try:
             return value.format(**context)
-        except KeyError:
+        except (IndexError, KeyError):
             return value
     if isinstance(value, list):
         return [_render_value(item, context) for item in value]

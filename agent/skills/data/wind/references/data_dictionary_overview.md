@@ -1,6 +1,6 @@
 # Wind 金融终端数据字典总览
 
-> 数据字典来源: `source/Wind数据字典/`
+> 数据字典来源: `.platform/Wind数据字典/` (PDF/XLSX 原始版, 覆盖更全) + `.platform/Wind数据字典md-csv/` (MD/CSV 转换版, 回退补位)
 > 落地数据库: Oracle 11.x
 
 ## 编码体系

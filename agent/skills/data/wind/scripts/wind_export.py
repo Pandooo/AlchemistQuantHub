@@ -16,6 +16,8 @@ Wind 表直接包含 S_INFO_WINDCODE，无需 JOIN SecuMain，SQL 均为简单 S
 用法:
     python3 wind_export.py --list
     python3 wind_export.py --only stock_basic eod_prices bs is cf
+    python3 wind_export.py --only index_all --year-start 2000
+    python3 wind_export.py --only legacy_single_factors_daily --year-start 2000
     python3 wind_export.py --only bs is cf --year-start 2015
     python3 wind_export.py --dry-run --only stock_basic
     python3 wind_export.py --max-mb 40
@@ -24,6 +26,7 @@ Wind 表直接包含 S_INFO_WINDCODE，无需 JOIN SecuMain，SQL 均为简单 S
     python3 wind_export.py --incremental
     python3 wind_export.py -i 30                         # 最近 30 天
     python3 wind_export.py -i 30 --only eod_prices bs is cf
+    python3 wind_export.py -i 30 --only index_all
     # 注: year_range 类型 (TRADE_DT VARCHAR8) 走 TRADE_DT >= TO_CHAR(SYSDATE-N,'YYYYMMDD') 真正增量
     #     year_substr 类型 (REPORT_PERIOD 报告期) 退化为重拉本年, 因为财报数据按报告期编排
 """
@@ -197,6 +200,19 @@ WHERE SUBSTR(EST_DT, 1, 4) = :year
 ORDER BY S_INFO_WINDCODE, EST_DT, EST_REPORT_DT"""
 
 
+def _sql_consensus_rolling():
+    """A股滚动一致预测全表 (AShareConsensusRollingData).
+
+    旧基础因子池使用该表的 ROLLING_TYPE='YOY'/'YOY2' 生成 Wind FY1/FY2
+    净利润/营收同比预测。这里导出全表，不只取旧因子当前用到的列，避免再次
+    因精简字段造成信息降维。
+    """
+    return """
+SELECT * FROM AShareConsensusRollingData
+WHERE SUBSTR(EST_DT, 1, 4) = :year
+ORDER BY S_INFO_WINDCODE, EST_DT, ROLLING_TYPE"""
+
+
 def _sql_profit_express():
     return """
 SELECT * FROM AShareProfitExpress
@@ -237,10 +253,29 @@ WHERE TRADE_DT >= :year_start AND TRADE_DT <= :year_end
 ORDER BY S_INFO_WINDCODE, TRADE_DT"""
 
 
-def _sql_index_eod_wanda():
-    """万得全A (881001.WI) 日行情 + 总市值 — tech_score_timing / bond_multifactor_timing 用。
+def _sql_index_wind_industries_eod():
+    """Wind 行业/自编指数全量日行情。
 
-    行情来自 AIndexWindIndustriesEOD，总市值 LEFT JOIN AIndexValuation.MV_TOTAL。
+    raw 层保持供应商原表结构；总市值等估值字段从 AIndexValuation
+    单独导出，消费层按需 JOIN。
+    """
+    return """
+SELECT * FROM AIndexWindIndustriesEOD
+WHERE TRADE_DT >= :year_start AND TRADE_DT <= :year_end
+ORDER BY S_INFO_WINDCODE, TRADE_DT"""
+
+
+def _sql_index_members_wind():
+    """万得自编指数成分全量快照。"""
+    return """
+SELECT * FROM AIndexMembersWIND
+ORDER BY F_INFO_WINDCODE, S_CON_WINDCODE, S_CON_INDATE"""
+
+
+def _sql_index_eod_wanda():
+    """LEGACY: 万得全A (881001.WI) 日行情 + 总市值。
+
+    新维护入口使用 index_wind_industries_eod / index_all；该数据集仅为旧消费方兼容。
     换手率 = s_dq_amount / mv_total。
     """
     return """
@@ -659,6 +694,16 @@ DATASETS = {
         "incr_pub_col": "EST_DT",  # 预测发布日
         "date_col": "est_dt",
     },
+    "consensus_rolling": {
+        "desc": "A股滚动一致预测全表 (AShareConsensusRollingData, legacy YOY/YOY2)",
+        "type": "by_year",
+        "sql_fn": _sql_consensus_rolling,
+        "path": "cn_eq_stock_consensus_rolling/{year}",
+        "params": "year_substr",
+        "chunksize": 200000,
+        "incr_pub_col": "EST_DT",
+        "date_col": "est_dt",
+    },
     "profit_express": {
         "desc": "业绩快报 (AShareProfitExpress)",
         "type": "by_year",
@@ -703,8 +748,21 @@ DATASETS = {
         "path": "cn_eq_index_valinfo/{year}",
         "params": "year_range",
     },
+    "index_wind_industries_eod": {
+        "desc": "Wind行业/自编指数日行情全表 (AIndexWindIndustriesEOD)",
+        "type": "by_year",
+        "sql_fn": _sql_index_wind_industries_eod,
+        "path": "cn_eq_index_wind_industries_mktinfo_1d/{year}",
+        "params": "year_range",
+    },
+    "index_wind_members": {
+        "desc": "万得自编指数成分全量 (AIndexMembersWIND)",
+        "type": "snapshot",
+        "sql_fn": _sql_index_members_wind,
+        "path": "cn_eq_index_wind_members/all",
+    },
     "index_eod_wanda": {
-        "desc": "万得全A日行情+总市值 (881001.WI, tech_score_timing/bond_multifactor_timing用)",
+        "desc": "LEGACY 万得全A日行情+总市值 (881001.WI, 旧策略兼容; 新维护用 index_all)",
         "type": "by_year",
         "sql_fn": _sql_index_eod_wanda,
         "path": "cn_eq_index_wanda/{year}",
@@ -804,6 +862,58 @@ DATASETS = {
         "params": "year_range",
     },
 }
+
+
+DATASET_GROUPS = {
+    "index_all": {
+        "desc": "全量指数基础信息 + 普通指数行情/估值/成分 + Wind行业/自编指数行情/成分",
+        "members": [
+            "index_basic",
+            "index_eod",
+            "index_valuation",
+            "index_members",
+            "index_wind_industries_eod",
+            "index_wind_members",
+        ],
+    },
+    "index_core": {
+        "desc": "普通指数基础信息 + 行情 + 估值 + 成分 (不含 Wind行业/自编指数扩展)",
+        "members": ["index_basic", "index_eod", "index_valuation", "index_members"],
+    },
+    "legacy_single_factors_daily": {
+        "desc": "旧版基础因子池 Wind 全量依赖: AShareEODDerivativeIndicator + AShareConsensusRollingData + 全量指数包",
+        "members": [
+            "eod_derivative",
+            "consensus_rolling",
+            "index_basic",
+            "index_eod",
+            "index_valuation",
+            "index_members",
+            "index_wind_industries_eod",
+            "index_wind_members",
+        ],
+    },
+}
+
+
+def _expand_dataset_tokens(tokens: list[str] | None, *, default_all: bool = False) -> tuple[list[str], list[str]]:
+    if not tokens:
+        return (list(DATASETS.keys()) if default_all else []), []
+
+    expanded: list[str] = []
+    invalid: list[str] = []
+    for token in tokens:
+        if token in DATASETS:
+            members = [token]
+        elif token in DATASET_GROUPS:
+            members = DATASET_GROUPS[token]["members"]
+        else:
+            invalid.append(token)
+            continue
+        for member in members:
+            if member not in expanded:
+                expanded.append(member)
+    return expanded, invalid
 
 
 # =============================================================================
@@ -1230,16 +1340,22 @@ def main():
         print("\n可用数据集:\n")
         for key, ds in DATASETS.items():
             print(f"  {key:25s} {ds['desc']}")
+        print("\n可用分组:\n")
+        for key, group in DATASET_GROUPS.items():
+            members = ", ".join(group["members"])
+            print(f"  {key:25s} {group['desc']}")
+            print(f"  {'':25s} -> {members}")
         return
 
-    targets = list(DATASETS.keys())
-    if args.only:
-        targets = [k for k in args.only if k in DATASETS]
-        invalid = [k for k in args.only if k not in DATASETS]
-        if invalid:
-            print(f"WARNING: 未知数据集 {invalid}")
+    targets, invalid = _expand_dataset_tokens(args.only, default_all=True)
+    if invalid:
+        print(f"WARNING: 未知数据集/分组 {invalid}")
     if args.exclude:
-        targets = [k for k in targets if k not in args.exclude]
+        excluded, invalid_excluded = _expand_dataset_tokens(args.exclude)
+        if invalid_excluded:
+            print(f"WARNING: 未知排除数据集/分组 {invalid_excluded}")
+        exclude_set = set(excluded)
+        targets = [k for k in targets if k not in exclude_set]
 
     max_bytes = args.max_mb * 1024 * 1024
 

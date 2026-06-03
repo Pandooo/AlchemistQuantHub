@@ -39,6 +39,7 @@ MatrixDataSource → quant_core.data.adapter.MatrixAdapter.get_matrix(...)
 | `rqalpha_runner.py` | `RQAlphaPlusRunner.run(strategy, ...)` 包装 `rqalpha.run_func`, 通过 mod 字符串注入数据合约, 返回 `BacktestResult`. **0 硬编码 matrix 路径**. |
 | `backtest_runner.py` | `BacktestRunner` ABC + re-export. |
 | `nav_frame.py` | 净值序列 + 派生指标 (sharpe / maxdd / calmar). |
+| `charts.py` | 策略回测标准图表入口, 对齐 `quant_core.factor.charts` 视觉规范, 从 `StrategyResult` 或已落盘策略目录生成 `charts/*.png`. |
 | `examples/` | `buy_and_hold.py` / `golden_cross.py` (端到端可跑). |
 | ~~`weight_frame.py` / `signal_to_weight.py` / `_vectorized_engine.py`~~ | **[DEPRECATED]** 向量化对照路径; rqalpha 走订单流不消费 WeightFrame, M3 删除. |
 
@@ -171,6 +172,22 @@ result = BuyAndHold().run(
     matrix_root="/custom/path/.data/matrix",
 )
 ```
+
+## 回测图表产物
+
+策略 backtest skill 调用 `quant_core.strategy.charts.render_strategy_backtest_charts()` 生成标准 PNG 图表。`charts/nav.png` 作为历史兼容文件保留, 其样式与 `charts/long_nav.png` 一致。
+
+| 图表 | 含义 | 数据来源 |
+|---|---|---|
+| `charts/long_nav.png` / `charts/nav.png` | 策略、基准、超额净值 + 回撤组合图 | `BacktestResult.nav` |
+| `charts/drawdown.png` | 策略 / 基准 / 超额回撤 | `BacktestResult.nav` |
+| `charts/annual_table_actual.png` | 年度策略收益、基准收益、超额收益、最大回撤 | `BacktestResult.nav` |
+| `charts/annual_heatmap.png` | 月度收益热力图 | `BacktestResult.nav` |
+| `charts/rolling_metrics.png` | 63d/252d 滚动年化收益 + 252d 回撤 | `BacktestResult.nav` |
+| `charts/portfolio_exposure.png` | 市值仓位、现金比例、单位净值 | `portfolio.parquet` / `BacktestResult.portfolio` |
+| `charts/trade_activity.png` | 月度成交笔数、成交金额、交易成本 | `trades.csv` / `BacktestResult.trades` |
+| `charts/position_count.png` | 持仓数量与 HHI 集中度 | `positions.parquet` / `BacktestResult.positions` |
+| `charts/summary_snapshot.png` | rqalpha summary 核心指标快照 | `summary.json` / `BacktestResult.summary` |
 
 ## 已知缺口 (M2.x)
 

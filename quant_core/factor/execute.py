@@ -38,7 +38,7 @@ from dataclasses import replace as _dataclass_replace
 from typing import Any, Callable
 
 import pandas as pd
-from quant_core.data.adapter.code_style import translate_columns
+from quant_core.data.adapter.code_style import translate, translate_columns
 
 from quant_core.factor.base import (
     BaseFactor,
@@ -492,17 +492,34 @@ def _execute_basefactor(
     for field_name in sorted({dep.field for dep in standard_deps}):
         dep_started = time.perf_counter()
         emit_progress({"event": "dependency_load_start", "field": field_name})
-        df = loader(field_name)
-        df = df.copy()
         if field_name in pit_history_fields:
-            if not isinstance(df.index, pd.MultiIndex) or df.index.nlevels != 2:
-                matrix_root = getattr(loader, "_aqh_matrix_root", None)
-                matrix_path = Path(matrix_root) / f"{field_name}.parquet" if matrix_root else None
-                if matrix_path is not None and matrix_path.exists():
+            matrix_root = getattr(loader, "_aqh_matrix_root", None)
+            matrix_path = Path(matrix_root) / f"{field_name}.parquet" if matrix_root else None
+            df = None
+            if matrix_path is not None and matrix_path.exists():
+                parquet_columns = None
+                if ids:
+                    requested_columns = [translate(str(symbol), "wind") for symbol in ids]
+                    try:
+                        import pyarrow.parquet as _pq
+
+                        available_columns = set(_pq.ParquetFile(matrix_path).schema.names)
+                        parquet_columns = [
+                            symbol for symbol in requested_columns if symbol in available_columns
+                        ]
+                    except Exception:
+                        parquet_columns = requested_columns
+                try:
+                    df = pd.read_parquet(matrix_path, columns=parquet_columns).copy()
+                except (KeyError, ValueError):
+                    if not parquet_columns:
+                        raise
                     df = pd.read_parquet(matrix_path).copy()
-                    code_style = getattr(loader, "_aqh_code_style", None)
-                    if code_style is not None:
-                        df = translate_columns(df, code_style)
+                code_style = getattr(loader, "_aqh_code_style", None)
+                if code_style is not None:
+                    df = translate_columns(df, code_style)
+            if df is None:
+                df = loader(field_name).copy()
             if not isinstance(df.index, pd.MultiIndex) or df.index.nlevels != 2:
                 raise ValueError(
                     f"Dependency(field={field_name!r}, preserve_pit_history=True) "
@@ -530,6 +547,7 @@ def _execute_basefactor(
                 "elapsed_sec": round(time.perf_counter() - dep_started, 2),
             })
             continue
+        df = loader(field_name).copy()
         # ★ 双 index 处理: MultiIndex(ann_date, biz_date) → 扁平化
         if isinstance(df.index, pd.MultiIndex) and df.index.nlevels == 2:
             # 取最新公告视图 (全量, 不按 T 切 — 逐 bar 切片在 _build_window_data 中做)
@@ -727,7 +745,7 @@ def _execute_basefactor(
     from quant_core.data.adapter.event_state import sparse_observation_asof_to_calendar
     data_range_start, data_range_end = _date_bounds_from_frames(
         full_data,
-        exclude_fields=intraday_1min_fields | calendar_fill_fields,
+        exclude_fields=intraday_1min_fields | calendar_fill_fields | pit_history_fields,
     )
     for field in list(full_data):
         if field in intraday_1min_fields:

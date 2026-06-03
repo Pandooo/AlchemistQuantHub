@@ -15,7 +15,7 @@
         factor_code = "MOM_20"
         dependencies = (Dependency("close", window=21),)
         masks = (Mask("st_flag", rule="eq", value=1),)  # 可选: ST/停牌等过滤
-        post_processing = (WINSORIZE_3SIGMA, STANDARDIZE_RANK)
+        post_processing = (MAD_WINSORIZE_3SIGMA, STANDARDIZE_RANK)
         def calc(self, data):                           # 旧签名, 向后兼容
             return data["close"].pct_change(20).iloc[-1]
         # 或: def calc(self, data, *, data_meta=None)   # 新签名, 可获取 FieldMeta
@@ -38,7 +38,8 @@ Mask vs PostProcess 职责区分:
     calc() 只算原始因子值, 不做中性化/标准化.
     后处理在 FactorRunner 内逐 bar 截面执行 (不跨期, 前视安全).
     post_processing = () 表示不做后处理 (FactorRunner 直接用 calc 输出).
-    预定义步骤: WINSORIZE_3SIGMA / NEUTRALIZE_INDUSTRY_DEMEAN(field) / NEUTRALIZE_SIZE_OLS(field) / STANDARDIZE_RANK
+    预定义步骤: WINSORIZE_3SIGMA / MAD_WINSORIZE_3SIGMA / NEUTRALIZE_INDUSTRY_DEMEAN(field) /
+        NEUTRALIZE_INDUSTRY_GROUP_ZSCORE(field) / NEUTRALIZE_SIZE_OLS(field) / STANDARDIZE_ZSCORE / STANDARDIZE_RANK
     自定义: PostProcess(name="my_step", method="winsorize", params={...}, index=5)
 """
 
@@ -102,15 +103,26 @@ class PostProcess:
 WINSORIZE_3SIGMA = PostProcess(
     "winsorize_3sigma", "winsorize", {"sigma": 3.0, "mode": "drop"}, index=0,
 )
+MAD_WINSORIZE_3SIGMA = PostProcess(
+    "mad_winsorize_3sigma", "mad_winsorize", {"sigma": 3.0, "tail_sigma": 3.5}, index=0,
+)
 NEUTRALIZE_INDUSTRY_DEMEAN = lambda matrix_field: PostProcess(
     "neutralize_industry", "neutralize",
     {"field": matrix_field, "method": "demean", "as_industry_dummy": True},
+    index=10,
+)
+NEUTRALIZE_INDUSTRY_GROUP_ZSCORE = lambda matrix_field: PostProcess(
+    "neutralize_industry_group_zscore", "neutralize",
+    {"field": matrix_field, "method": "group_zscore", "as_industry_dummy": True},
     index=10,
 )
 NEUTRALIZE_SIZE_OLS = lambda matrix_field: PostProcess(
     "neutralize_size", "neutralize",
     {"field": matrix_field, "method": "ols_residual", "transform": "log"},
     index=20,
+)
+STANDARDIZE_ZSCORE = PostProcess(
+    "standardize_zscore", "standardize", {"method": "zscore"}, index=90,
 )
 STANDARDIZE_RANK = PostProcess(
     "standardize_rank", "standardize", {"method": "rank_pct"}, index=90,
@@ -121,7 +133,6 @@ STANDARDIZE_TS_RANK = lambda window=None: PostProcess(
     {"method": "ts_rank_pct", "window": window},
     index=95,
 )
-
 
 @dataclass(frozen=True)
 class FieldMeta:

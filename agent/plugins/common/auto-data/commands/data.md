@@ -79,6 +79,84 @@
 | `/data factor status <code>` | `/auto-data:factor-standard status <code>` |
 | `/data factor update <code>` | `/auto-data:factor-standard update <code>` |
 | `/data update-lineage <raw-or-matrix>` | `/auto-data:data-pipeline-update plan/run <raw-or-matrix>` |
+| `/data update-export <received_dir>` | 标准本地导出包更新: source import → raw 水位确认 → auto-ready matrix 更新 → align/dq |
+
+## 标准本地导出包更新流程
+
+适用场景: 用户已在授权网络导出并搬回数据包, 例如 `~/Downloads/export` 下混放 `gild_export.part*.bin`、`wind_export.part*.bin`、`gogoal_export*.part*.bin`、`mkt_export.tar.gz`。
+
+### 1. 收件目录隔离
+
+混合目录不能直接喂给所有 importer。先按 source 隔离到临时目录, 避免 GILD / GoGoal importer 误拼其他数据源分片:
+
+```bash
+received_dir="$HOME/Downloads/export"
+tmpdir=$(mktemp -d /private/tmp/aqh_raw_import.XXXXXX)
+mkdir -p "$tmpdir/gild" "$tmpdir/wind" "$tmpdir/gogoal" "$tmpdir/mkt"
+cp -p "$received_dir"/gild_export.part*.bin "$tmpdir/gild/"
+cp -p "$received_dir"/wind_export.part*.bin "$tmpdir/wind/"
+cp -p "$received_dir"/gogoal_export*.part*.bin "$tmpdir/gogoal/"
+cp -p "$received_dir"/mkt_export.tar.gz "$tmpdir/mkt/"
+```
+
+如果某个 source 本轮没有包, 跳过对应目录和命令。
+
+### 2. verify-only 校验
+
+先只校验 manifest / MD5 / 分片完整性, 不写 `.data/raw/`:
+
+```bash
+.venv/bin/python3 agent/skills/data/gild/scripts/gild_import.py "$tmpdir/gild" --verify-only
+.venv/bin/python3 agent/skills/data/wind/scripts/wind_import.py "$tmpdir/wind" --verify-only
+.venv/bin/python3 agent/skills/data/gogoal/scripts/gogoal_import.py "$tmpdir/gogoal" --verify-only
+.venv/bin/python3 agent/skills/data/mkt/scripts/mkt_import.py "$tmpdir/mkt" --verify-only
+```
+
+任一校验失败时停止, 不进入安装。
+
+### 3. raw 导入与增量合并
+
+校验通过后执行真实导入。各 source importer 负责拼接分片、解压、校验 manifest、安装快照文件, 并在检测到 `incr.parquet` 时调用对应 `*_merge_incr.py` 做 PIT 安全增量合并:
+
+```bash
+.venv/bin/python3 agent/skills/data/gild/scripts/gild_import.py "$tmpdir/gild"
+.venv/bin/python3 agent/skills/data/wind/scripts/wind_import.py "$tmpdir/wind"
+.venv/bin/python3 agent/skills/data/gogoal/scripts/gogoal_import.py "$tmpdir/gogoal"
+.venv/bin/python3 agent/skills/data/mkt/scripts/mkt_import.py "$tmpdir/mkt"
+```
+
+### 4. matrix 更新计划与执行
+
+raw 导入完成后进入 `data-pipeline-update`。先重建 StateIndex, 再生成 matrix 计划:
+
+```bash
+.venv/bin/python3 -m quant_core.state_index rebuild
+.venv/bin/python3 agent/skills/data/data-pipeline-update/scripts/plan_matrix_updates.py --mtime-only --json > /private/tmp/aqh_matrix_plan.json
+```
+
+执行规则:
+
+- 只执行本轮 source 对应的 `status=planned` 且 `contract_status=auto_ready|derived_auto_ready` matrix。
+- `contract_candidate`、`blocked_custom_builder`、`blocked_contract_missing` 只汇报为阻塞项, 不自动写 matrix。
+- 执行前必须读每个目标 `.data/matrix/<name>.md`, 确认形态、范围和已知限制。
+- 执行命令使用 matrix 白名单:
+
+```bash
+.venv/bin/python3 agent/skills/data/data-pipeline-update/scripts/run_matrix_updates.py --execute --matrix <matrix_name> [--matrix <matrix_name> ...]
+```
+
+### 5. align / dq / StateIndex 收尾
+
+matrix 有写入时必须闭环:
+
+```bash
+.venv/bin/python3 -m quant_core.state_index rebuild
+.venv/bin/python3 -m quant_core.state_index drift --unresolved
+```
+
+然后用 `quant_core.data.align.audit()` 写 `.data/dq_reports/align__YYYY-MM-DD.json`, 并对本轮更新的 matrix 逐个跑 `quant_core.data.dq.check(..., mode="full")` 写 `.data/dq_reports/<matrix>__YYYY-MM-DD.json`。
+
+汇报必须包含: raw 导入 source 与行数/文件数、matrix updated/blocked 数量、align 是否有 error、DQ 是否有 error、阻塞项下一步需要补哪个构建契约。
 
 ## 与 quant_core 的关系
 

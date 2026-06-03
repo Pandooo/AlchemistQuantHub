@@ -26,6 +26,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(ROOT))
 
+from quant_core.utils.round_manager import next_round_dir, save_round_metadata
+
 
 def short_window(start: str, days: int = 5) -> str:
     s = datetime.strptime(start, "%Y-%m-%d")
@@ -77,12 +79,7 @@ def evaluate(cp1: dict, cp2: dict, cp3: dict) -> tuple[bool, list[str]]:
 
 def write_log(strategy_dir: Path, cp1: dict, cp2: dict, cp3: dict,
               passed: bool, issues: list[str], strategy_code: str) -> Path:
-    rounds = strategy_dir / "rounds"
-    rounds.mkdir(exist_ok=True)
-    existing = sorted(p.name for p in rounds.glob("r*") if p.is_dir())
-    next_n = len(existing) + 1 if existing else 1
-    rdir = rounds / f"r{next_n}"
-    rdir.mkdir(exist_ok=True)
+    rdir = next_round_dir(strategy_dir)
     log_path = rdir / "CONSTRUCT_LOG.md"
     sections = [
         f"# Construct CP Log — {strategy_code}",
@@ -110,6 +107,13 @@ def write_log(strategy_dir: Path, cp1: dict, cp2: dict, cp3: dict,
         for i in issues:
             sections.append(f"- {i}")
     log_path.write_text("\n".join(sections), encoding="utf-8")
+    save_round_metadata(
+        rdir,
+        phases={"construct": "done" if passed else "failed"},
+        strategy_codes=[strategy_code],
+        construct_passed=passed,
+        construct_issues=issues,
+    )
     return log_path
 
 

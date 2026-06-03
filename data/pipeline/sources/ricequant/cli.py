@@ -107,14 +107,16 @@ def update(dataset: str | None, replace: bool, exclude: tuple[str, ...]):
     else:
         result = pipeline.update_all(exclude=set(exclude))
         skipped = result.get("skipped", [])
+        errors = result.get("errors", [])
         skipped_msg = f" 已跳过: {', '.join(skipped)}" if skipped else ""
+        errors_msg = f" 失败: {len(errors)} 个" if errors else ""
         if result.get("quota_stopped"):
-            click.echo(f"全量增量更新中断: 配额耗尽.{skipped_msg}")
+            click.echo(f"全量增量更新中断: 配额耗尽.{skipped_msg}{errors_msg}")
             return
         if skipped:
-            click.echo(f"全量增量更新完成!{skipped_msg}")
+            click.echo(f"全量增量更新完成!{skipped_msg}{errors_msg}")
         else:
-            click.echo("全量增量更新完成!")
+            click.echo(f"全量增量更新完成!{errors_msg}")
 
 
 @cli.command("backfill-fields")

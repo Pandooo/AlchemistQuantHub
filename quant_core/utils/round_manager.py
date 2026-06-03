@@ -47,11 +47,46 @@ def next_round_dir(base_dir: str | Path) -> Path:
     next_n = max(existing, default=0) + 1
     round_dir = rounds_dir / f"r{next_n}"
     round_dir.mkdir(parents=True, exist_ok=True)
-    latest = rounds_dir / "latest"
+    set_latest_round_dir(round_dir)
+    return round_dir
+
+
+def set_latest_round_dir(round_dir: str | Path) -> Path:
+    """Set `rounds/latest` to an existing `rounds/r{N}` directory.
+
+    This is used by phases that reuse an already-created round (for example
+    backtest or manual align checkpoints) so the research directory keeps the
+    same latest-round contract as `next_round_dir()`.
+    """
+    round_dir = Path(round_dir)
+    if not round_dir.is_dir():
+        raise FileNotFoundError(f"round directory does not exist: {round_dir}")
+    if not re.match(r"^r\d+$", round_dir.name):
+        raise ValueError(f"round directory name must be r{{N}}: {round_dir.name}")
+    if round_dir.parent.name != "rounds":
+        raise ValueError(f"round directory must be under rounds/: {round_dir}")
+
+    latest = round_dir.parent / "latest"
+    if latest.is_dir() and not latest.is_symlink():
+        raise IsADirectoryError(f"latest path is a directory: {latest}")
     if latest.is_symlink() or latest.exists():
         latest.unlink()
-    latest.symlink_to(f"r{next_n}")
-    return round_dir
+    latest.symlink_to(round_dir.name)
+    return latest
+
+
+def repair_latest_round(base_dir: str | Path) -> Path | None:
+    """Point `rounds/latest` to the highest numeric round, if any exists."""
+    rounds_dir = Path(base_dir) / "rounds"
+    if not rounds_dir.exists():
+        return None
+    existing = sorted(
+        [d for d in rounds_dir.iterdir() if d.is_dir() and re.match(r"^r\d+$", d.name)],
+        key=lambda d: int(d.name[1:]),
+    )
+    if not existing:
+        return None
+    return set_latest_round_dir(existing[-1])
 
 
 def get_current_round_dir(base_dir: str | Path) -> Path | None:

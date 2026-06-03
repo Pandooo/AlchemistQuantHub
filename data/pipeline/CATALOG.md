@@ -81,9 +81,9 @@
 
 ## 脚本搬运数据集 (无 pipeline, 通过外部脚本搬到 `.cache/`)
 
-### 聚源 JYDB (66 数据集)
+### 聚源 JYDB (67 数据集)
 
-**A 股行情/估值/基础**: basicinfo / quote_1d / valuation_1d / price_limit / adj_factor / dividinfo / st / suspension / industry / sharestru / freefloat / top10holders / holdnum (含 InfoPublDate PIT + 户均持股比例) / suppcust (LC_SuppCustDetail, 17 列, 70 万行)
+**A 股行情/估值/基础**: basicinfo / quote_1d / valuation_1d / price_limit / adj_factor / dividinfo / st / suspension / industry / sharestru / freefloat / top10holders / holdnum (含 InfoPublDate PIT + 户均持股比例) / stock_holding_stat (LC_StockHoldingSt 主表-only, 146 列, 含 QFII/基金/社保/保险等机构持股统计) / suppcust (LC_SuppCustDetail, 17 列, 70 万行)
 
 **A 股一致预期/盈利预测**: analyst_rating (C_EX_Stock, 90d) / analyst_target_price (C_EX_TargetPrice, 90d) / consensus (C_EX_DataStock, 117 列) / profit_forecast (C_RR_ProfitForecast 明细, 48 列)
 
@@ -127,19 +127,26 @@
 
 > 完整清单见 `.cache/gild/README.md` 与 `.cache/gild/FIELD_INDEX.md`.
 
-### Wind (8 数据集, 6 到位 + 1 待分区 + 1 管线就绪待搬运)
+### Wind (15 数据集, 含全量指数脚本就绪)
 
 | 数据集 | 缓存路径 | 说明 |
 |--------|---------|------|
-| `wind_cn_eq_stock_consensus` | `.cache/wind/cn_eq_stock_consensus/` | A 股卖方一致预测 91 列 (含 upgrade/downgrade/maintain 分歧度) |
-| `wind_cn_eq_stock_finderiv` | `.cache/wind/cn_eq_stock_finderiv/` | A 股财务衍生 125 列 (FCFF/FCFE/EBIT/EBITDA) |
-| `wind_cn_eq_stock_fininfo` | `.cache/wind/cn_eq_stock_fininfo/` | A 股原始财务 BS/IS/CF (⚠️ 仅限映射对齐验证, 禁入策略) |
-| `wind_cn_eq_index_wanda` | `.cache/wind/cn_eq_index_wanda/` | 万得全 A 881001.WI 行情+总市值 |
-| `wind_hk_eq_stock_basicinfo` | `.cache/wind/hk_eq_stock_basicinfo/` | 港股基本信息 (HKShareDescription, 28 列, 含 compcode JOIN 键) |
-| `wind_hk_eq_stock_fininfo` | `.cache/wind/hk_eq_stock_fininfo/{bs,is,cf}/MRQ/{year}.parquet` | 港股三大报表 GSD (HKGSDBalanceSheet/Income/CashFlow); 主键 s_info_compcode, 需 JOIN hk_eq_stock_basicinfo 取 wind_code |
-| `wind_cn_eq_strange_trade_1d` | `.cache/wind/cn_eq_strange_trade_1d/` | A 股异动股票上榜 (ASHARESTRANGETRADE, 2M 行, 区间型事件, 10 列) — 作为 gild LC_7PercentChange 独立交叉校验源; raw 已导入, 待 structurer 年度分区归档 |
-| `wind_cn_eq_opt_iv_1d` | `.cache/wind/cn_eq_opt_iv_1d/` | 中国期权隐含波动率 (COPTIONIMPLIEDVOLATILITY, 8 列, ETF 期权+股指期权, 2015-02-09+) — ATM IV 曲线备用源 |
-| `wind_cn_eq_opt_valuation_1d` | `.cache/wind/cn_eq_opt_valuation_1d/` | 中国期权每日估值宽表 (WINDCHINAOPTIONVALUATION JOIN CHINAOPTIONDESCRIPTION, 22 列: IV+5 Greeks+理论价+合约静态, ETF+股指期权, 2015-02-09+) — **dim4 主 IV 源 + 精准 Delta 源**, 管线就绪待内网 export |
+| `wind_cn_eq_stock_consensus` | `.data/raw/wind/cn_eq_stock_consensus/` | A 股卖方一致预测 91 列 (含 upgrade/downgrade/maintain 分歧度) |
+| `wind_cn_eq_stock_consensus_rolling` | `.data/raw/wind/cn_eq_stock_consensus_rolling/` | A 股滚动一致预测全表 (AShareConsensusRollingData, legacy YOY/YOY2) |
+| `wind_cn_eq_stock_finderiv` | `.data/raw/wind/cn_eq_stock_finderiv/` | A 股财务衍生 125 列 (FCFF/FCFE/EBIT/EBITDA) |
+| `wind_cn_eq_stock_fininfo` | `.data/raw/wind/cn_eq_stock_fininfo/` | A 股原始财务 BS/IS/CF (⚠️ 仅限映射对齐验证, 禁入策略) |
+| `wind_cn_eq_index_basicinfo` | `.data/raw/wind/cn_eq_index_basicinfo/all.parquet` | 指数基本信息 (AIndexDescription), 70,237 行 |
+| `wind_cn_eq_index_mktinfo_1d` | `.data/raw/wind/cn_eq_index_mktinfo_1d/{year}.parquet` | 普通指数全量日行情 (AIndexEODPrices), 1990~2026, 23,997,126 行 |
+| `wind_cn_eq_index_valinfo` | `.data/raw/wind/cn_eq_index_valinfo/{year}.parquet` | 指数全量估值 (AIndexValuation), 1990~2026, 29,722,942 行 |
+| `wind_cn_eq_index_members` | `.data/raw/wind/cn_eq_index_members/all.parquet` | 普通指数全量成分历史 (AIndexMembers), 962,602 行 |
+| `wind_cn_eq_index_wind_industries_mktinfo_1d` | `.data/raw/wind/cn_eq_index_wind_industries_mktinfo_1d/{year}.parquet` | Wind 行业/自编指数全量日行情 + `mv_total` 补充字段 (AIndexWindIndustriesEOD ⟕ AIndexValuation), 1990~2026, 21,343,502 行; `mv_total` 对部分指数为空 |
+| `wind_cn_eq_index_wind_members` | `.data/raw/wind/cn_eq_index_wind_members/all.parquet` | Wind 自编指数全量成分历史 (AIndexMembersWIND), 2,980,491 行 |
+| `wind_cn_eq_index_wanda` | `.data/raw/wind/cn_eq_index_wanda/` | LEGACY: 万得全 A 881001.WI 专用行情+总市值; 新维护入口使用 `index_all` |
+| `wind_hk_eq_stock_basicinfo` | `.data/raw/wind/hk_eq_stock_basicinfo/` | 港股基本信息 (HKShareDescription, 28 列, 含 compcode JOIN 键) |
+| `wind_hk_eq_stock_fininfo` | `.data/raw/wind/hk_eq_stock_fininfo/{bs,is,cf}/MRQ/{year}.parquet` | 港股三大报表 GSD (HKGSDBalanceSheet/Income/CashFlow); 主键 s_info_compcode, 需 JOIN hk_eq_stock_basicinfo 取 wind_code |
+| `wind_cn_eq_strange_trade_1d` | `.data/raw/wind/cn_eq_strange_trade_1d/` | A 股异动股票上榜 (ASHARESTRANGETRADE, 2M 行, 区间型事件, 10 列) — 作为 gild LC_7PercentChange 独立交叉校验源; raw 已导入, 待 structurer 年度分区归档 |
+| `wind_cn_eq_opt_iv_1d` | `.data/raw/wind/cn_eq_opt_iv_1d/` | 中国期权隐含波动率 (COPTIONIMPLIEDVOLATILITY, 8 列, ETF 期权+股指期权, 2015-02-09+) — ATM IV 曲线备用源 |
+| `wind_cn_eq_opt_valuation_1d` | `.data/raw/wind/cn_eq_opt_valuation_1d/` | 中国期权每日估值宽表 (WINDCHINAOPTIONVALUATION JOIN CHINAOPTIONDESCRIPTION, 22 列: IV+5 Greeks+理论价+合约静态, ETF+股指期权, 2015-02-09+) — **dim4 主 IV 源 + 精准 Delta 源**, 管线就绪待内网 export |
 
 ### MKT (深南内部 Oracle 落地库, 走 `/auto_data:shennan-mkt`) / mysteel (外部 API)
 

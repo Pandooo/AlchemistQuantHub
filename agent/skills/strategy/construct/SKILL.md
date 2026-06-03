@@ -505,3 +505,4 @@ construct 完成 (CP 1-3 全 PASS) 后, 自动进入下一阶段:
 | 派生产物 | `strategy/research/{user}/{cat}/{name}/exploration/strategy.py` | 单文件主产物 (§4.1) |
 | 派生产物 | `strategy/research/{user}/{cat}/{name}/rounds/r{N}/CONSTRUCT_LOG.md` | CP1-3 结果摘要 (§4.4) |
 | 派生产物 | `rounds/r{N}/_metadata.json.phases.construct` | round 状态 |
+| 派生产物 | `rounds/latest -> r{N}` | 最新研究轮次指针, 由 `quant_core.utils.round_manager.next_round_dir()` 维护 |

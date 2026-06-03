@@ -34,7 +34,15 @@ OPTIONAL_PER_STRATEGY = [
     "benchmark_nav.csv",
     "statistic_by_year.csv",
     "charts/nav.png",
+    "charts/long_nav.png",
     "charts/drawdown.png",
+    "charts/annual_table_actual.png",
+    "charts/annual_heatmap.png",
+    "charts/rolling_metrics.png",
+    "charts/portfolio_exposure.png",
+    "charts/trade_activity.png",
+    "charts/position_count.png",
+    "charts/summary_snapshot.png",
 ]
 
 REQUIRED_ROUND_LEVEL = [

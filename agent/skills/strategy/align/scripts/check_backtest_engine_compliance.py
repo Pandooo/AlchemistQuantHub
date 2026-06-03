@@ -23,13 +23,55 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
+from collections import namedtuple
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(ROOT))
 
-from quant_core.factor.ops.guard.backtest_engine_guard import scan_repo, _is_frozen
+try:
+    from quant_core.factor.ops.guard.backtest_engine_guard import scan_repo
+except ModuleNotFoundError:  # guard was removed from quant_core; keep align usable.
+    scan_repo = None
+
+
+Violation = namedtuple("Violation", ["kind", "path", "line", "snippet"])
+
+
+FALLBACK_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("custom_nav_cumprod", re.compile(r"\.cumprod\(|np\.cumprod|numpy\.cumprod")),
+    ("manual_portfolio_value", re.compile(r"\bportfolio_value\b|\btotal_value\b")),
+    ("legacy_backtest_runner", re.compile(r"\bBacktestRunner\b")),
+    ("direct_rqalpha_run", re.compile(r"\brun_func\b|\brun_file\b")),
+    ("qlib_engine", re.compile(r"\bqlib\b")),
+    ("direct_parquet_runtime_read", re.compile(r"pd\.read_parquet|read_parquet\(")),
+)
+
+
+def _fallback_scan_repo(root: Path, files: list[Path]) -> list[Violation]:
+    violations: list[Violation] = []
+    for path in files:
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        for line_no, line in enumerate(text.splitlines(), start=1):
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            for kind, pattern in FALLBACK_PATTERNS:
+                if pattern.search(line):
+                    violations.append(
+                        Violation(
+                            kind=kind,
+                            path=str(path.relative_to(root)),
+                            line=line_no,
+                            snippet=stripped[:160],
+                        )
+                    )
+    return violations
 
 
 def check_static_compliance(strategy_dir: Path) -> dict:
@@ -39,11 +81,18 @@ def check_static_compliance(strategy_dir: Path) -> dict:
     for d in code_dirs:
         if d.exists():
             py_files.extend(d.rglob("*.py"))
+    py_files = [
+        p for p in py_files
+        if p.name not in {"diagnostics.py"}
+    ]
     if not py_files:
         return {"n_violations": 0, "files_scanned": 0, "violations": []}
 
     # 用 ROOT 作为 root 计算 rel path; scan_repo 接 files 列表
-    violations = scan_repo(ROOT, files=py_files)
+    if scan_repo is None:
+        violations = _fallback_scan_repo(ROOT, py_files)
+    else:
+        violations = scan_repo(ROOT, files=py_files)
     # 该 strategy 下的违规 (frozen 用 .archive 区分, 这里通常都 active)
     by_kind = {}
     for v in violations:

@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -64,6 +65,43 @@ def find_parts(input_path: Path) -> tuple[list[Path], str]:
     print(f"ERROR: 在 {input_path} 中未找到 wind_export 文件")
     print(f"  期望: wind_export.tar.gz 或 wind_export.part*.bin")
     sys.exit(1)
+
+
+def validate_part_sequence(parts: list[Path]) -> list[Path]:
+    """校验分片序列连续，并按 part number 返回。"""
+    numbered: dict[int, Path] = {}
+    unnumbered: list[Path] = []
+
+    for part in parts:
+        match = re.search(r"\.part(\d+)\.bin$", part.name)
+        if not match:
+            unnumbered.append(part)
+            continue
+
+        number = int(match.group(1))
+        if number in numbered:
+            print(f"ERROR: 分片序号重复: part{number:03d}")
+            print(f"  {numbered[number]}")
+            print(f"  {part}")
+            sys.exit(1)
+        numbered[number] = part
+
+    if unnumbered or not numbered:
+        print("ERROR: 分片文件名不符合 *.partNNN.bin 约定，无法校验顺序")
+        for part in unnumbered:
+            print(f"  {part.name}")
+        sys.exit(1)
+
+    max_number = max(numbered)
+    missing = [number for number in range(1, max_number + 1) if number not in numbered]
+    if missing:
+        missing_names = ", ".join(f"part{number:03d}" for number in missing)
+        print("ERROR: Wind 导出分片不连续，已停止导入")
+        print(f"  缺失分片: {missing_names}")
+        print("  请补齐缺失文件后重新运行 wind_import.py。")
+        sys.exit(1)
+
+    return [numbered[number] for number in range(1, max_number + 1)]
 
 
 def reassemble(parts: list[Path], mode: str, work_dir: Path) -> Path:
@@ -188,6 +226,8 @@ def main():
 
     input_path = Path(args.input).resolve()
     parts, mode = find_parts(input_path)
+    if mode == "parts":
+        parts = validate_part_sequence(parts)
     print(f"[输入] 找到 {len(parts)} 个文件 (模式: {mode})")
 
     work_dir = Path(tempfile.mkdtemp(prefix="wind_import_"))

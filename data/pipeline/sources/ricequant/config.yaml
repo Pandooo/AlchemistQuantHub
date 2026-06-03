@@ -749,7 +749,7 @@ datasets:
 
 
   # ── 衍生财务因子 (日频, get_factor 提供) ────────────────────
-  # 字段名经 2026-06-02 实测验证 (get_all_factor_names + get_factor 取值确认)
+  # 字段名经 2026-06-03 实测验证 (get_all_factor_names + get_factor 取值确认)
   cn_cs_factor_financial_1d:
     mode: A
     api: get_factor
@@ -761,6 +761,9 @@ datasets:
       - ebitda
       - fcff
       - fcfe
+      - return_on_invested_capital
+      - return_on_invested_capital_lyr
+      - return_on_invested_capital_ttm
       - ocf_to_debt
       - operating_cash_flow_per_share
       # 偿债

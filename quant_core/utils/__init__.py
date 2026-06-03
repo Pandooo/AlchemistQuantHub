@@ -7,4 +7,5 @@
 
 已实现:
 - round_manager: 因子/策略 research 流程的 rounds/r{N} 迭代目录管理
+- split_binary_package: 将压缩包切割成带 sha256 manifest 的二进制分片
 """

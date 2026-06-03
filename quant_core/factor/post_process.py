@@ -1,4 +1,4 @@
-"""PostProcessing 执行引擎 — 逐 bar 截面后处理 (winsorize / neutralize / standardize / ts_standardize).
+"""PostProcessing 执行引擎 — 逐 bar 截面后处理.
 
 由 FactorRunner 在 calc() 之后、scorer 之前调用. 每步在当前 bar 截面内执行, 不跨期, 保持逐 bar 前视安全.
 ts_standardize 例外: 需要历史因子值上下文 (由 FactorRunner 传入 history 参数).
@@ -98,14 +98,15 @@ def _winsorize(series: pd.Series, params: dict, bar_data: dict, **kwargs) -> pd.
 
 
 def _neutralize(series: pd.Series, params: dict, bar_data: dict, **kwargs) -> pd.Series:
-    """截面中性化: demean (组内减均值) 或 ols_residual (OLS 取残差)."""
+    """截面中性化: demean / group_zscore / ols_residual."""
     field = params.get("field", "")
     method = params.get("method", "demean")
     transform = params.get("transform")
     is_dummy = params.get("as_industry_dummy", False)
+    min_count = int(params.get("min_count", 30))
 
     s = series.dropna()
-    if len(s) < 30:
+    if len(s) < min_count:
         return s
 
     # 取中性化变量
@@ -118,6 +119,9 @@ def _neutralize(series: pd.Series, params: dict, bar_data: dict, **kwargs) -> pd
     if var_row is None:
         return s
 
+    if is_dummy and method == "group_zscore":
+        return _industry_group_zscore(series, params, bar_data)
+
     if is_dummy and method == "demean":
         # 行业 demean: 按行业分组减组内均值
         if isinstance(var_row.index, pd.MultiIndex):
@@ -127,26 +131,46 @@ def _neutralize(series: pd.Series, params: dict, bar_data: dict, **kwargs) -> pd
             ind_series = var_row
 
         common = s.index.intersection(ind_series.dropna().index)
-        if len(common) < 30:
+        if len(common) < min_count:
             return s
         groups = ind_series[common]
         means = s[common].groupby(groups).transform("mean")
         return s[common] - means
 
     # 连续变量: OLS residual
-    common = s.index.intersection(var_row.dropna().index)
-    if len(common) < 30:
+    x_series = var_row.dropna().astype(float)
+    if transform == "log":
+        x_series = np.log(np.abs(x_series) + 1e-8)
+
+    standardize_field = str(params.get("standardize_field", "") or "").strip()
+    if standardize_field == "mad_zscore":
+        x_series = _mad_zscore(x_series, params, bar_data)
+    elif standardize_field == "zscore":
+        x_series = _cs_zscore(x_series, ddof=int(params.get("field_ddof", 0)))
+
+    y_series = s
+    if bool(params.get("standardize_y", False)):
+        y_series = _cs_zscore(y_series, ddof=int(params.get("y_ddof", 0)))
+
+    common = y_series.index.intersection(x_series.dropna().index)
+    if len(common) < min_count:
         return s
 
-    y = s[common].values.astype(float)
-    x = var_row[common].values.astype(float)
-    if transform == "log":
-        x = np.log(np.abs(x) + 1e-8)
+    y = y_series[common].values.astype(float)
+    x = x_series[common].values.astype(float)
+    valid = np.isfinite(y) & np.isfinite(x)
+    if int(valid.sum()) < min_count:
+        return s
 
-    # OLS: y ~ x + const
-    X = np.column_stack([np.ones(len(x)), x])
-    beta, _, _, _ = np.linalg.lstsq(X, y, rcond=None)
-    residual = y - X @ beta
+    fit_intercept = bool(params.get("fit_intercept", True))
+    if fit_intercept:
+        X = np.column_stack([np.ones(int(valid.sum())), x[valid]])
+    else:
+        X = x[valid][:, None]
+    beta, _, _, _ = np.linalg.lstsq(X, y[valid], rcond=None)
+    fitted = X @ beta
+    residual = y.copy()
+    residual[valid] = y[valid] - fitted
     return pd.Series(residual, index=common)
 
 
@@ -154,14 +178,14 @@ def _standardize(series: pd.Series, params: dict, bar_data: dict, **kwargs) -> p
     """截面标准化: rank_pct / zscore / minmax."""
     method = params.get("method", "rank_pct")
     s = series.dropna()
-    if len(s) < 10:
+    min_count = int(params.get("min_count", 2 if method == "zscore" else 1))
+    if len(s) < min_count:
         return s
 
     if method == "rank_pct":
         return s.rank(pct=True)
     elif method == "zscore":
-        mu, std = s.mean(), s.std()
-        return (s - mu) / std if std > 0 else s * 0
+        return _cs_zscore(s, ddof=int(params.get("ddof", 0)))
     elif method == "minmax":
         lo, hi = s.min(), s.max()
         return (s - lo) / (hi - lo) if hi > lo else s * 0
@@ -202,9 +226,99 @@ def _ts_standardize(series: pd.Series, params: dict, bar_data: dict, *, history:
         raise ValueError(f"ts_standardize method {method!r} 未知, 支持: ts_rank_pct / ts_zscore")
 
 
+def _cs_zscore(series: pd.Series, *, ddof: int = 0) -> pd.Series:
+    s = series.dropna().astype(float)
+    if len(s) < 2:
+        return s
+    std = s.std(ddof=ddof)
+    if not np.isfinite(std) or std <= 0:
+        return s * 0.0
+    return (s - s.mean()) / std
+
+
+def _mad_winsorize(series: pd.Series, params: dict, bar_data: dict, **kwargs) -> pd.Series:
+    """MAD 去极值.
+
+    对齐 logs/code/base_functions.py::mad_based_outlier + delete=False:
+    先按截面值排序, 将超过 med +/- sigma*MAD 的尾部线性压回
+    [med +/- tail_sigma*MAD, med +/- sigma*MAD] 区间, 再恢复原 index。
+    """
+    s = series.dropna().sort_values()
+    if s.empty:
+        return s
+    values = s.to_numpy(dtype=float)
+    med = float(np.median(values))
+    mad = float(np.median(np.abs(values - med)) * 1.4826)
+    if mad == 0 or not np.isfinite(mad):
+        return series.dropna()
+
+    sigma = float(params.get("sigma", 3.0))
+    tail_sigma = float(params.get("tail_sigma", 3.5))
+    low_cut = med - sigma * mad
+    high_cut = med + sigma * mad
+    low_limit = med - tail_sigma * mad
+    high_limit = med + tail_sigma * mad
+    small_n = int((values < low_cut).sum())
+    large_n = int((values > high_cut).sum())
+
+    middle = values[(values >= low_cut) & (values <= high_cut)].tolist()
+    small = _tail_values(values[values < low_cut], small_n, low_limit, low_cut)
+    large = _tail_values(values[values > high_cut], large_n, high_limit, high_cut)
+    clipped = np.array(sorted([*middle, *small, *large]), dtype=float)
+    out = s.astype(float).copy()
+    out.iloc[:] = clipped
+    return out.sort_index().reindex(series.index)
+
+
+def _tail_values(raw_values: np.ndarray, count: int, outer: float, inner: float) -> list[float]:
+    if count <= 0:
+        return []
+    if count == 1:
+        return [float(inner)]
+    vals = np.linspace(float(outer), float(inner), count).tolist()
+    raw_sorted = sorted(float(x) for x in raw_values.tolist())
+    for i in range(1, count):
+        if raw_sorted[i] == raw_sorted[i - 1]:
+            vals[i] = vals[i - 1]
+    return vals
+
+
+def _mad_zscore(series: pd.Series, params: dict, bar_data: dict, **kwargs) -> pd.Series:
+    """MAD 去极值后做截面 zscore."""
+    return _cs_zscore(_mad_winsorize(series, params, bar_data), ddof=int(params.get("ddof", 0)))
+
+
+def _industry_group_zscore(series: pd.Series, params: dict, bar_data: dict, **kwargs) -> pd.Series:
+    """按分类变量做组内 zscore."""
+    field = params.get("field", "")
+    ind_df = bar_data.get(field)
+    if ind_df is None or ind_df.empty:
+        return series.dropna()
+    ind = ind_df.iloc[-1]
+    s = series.dropna()
+    common = s.index.intersection(ind.dropna().index)
+    min_count = int(params.get("min_count", 2))
+    if len(common) < min_count:
+        return s
+    grouped = s.loc[common].groupby(ind.loc[common])
+    mean = grouped.transform("mean")
+    ddof = int(params.get("ddof", 0))
+    std = grouped.transform(lambda x: x.std(ddof=ddof)).replace(0, np.nan)
+    return ((s.loc[common] - mean) / std).dropna()
+
+
+def _identity(series: pd.Series, params: dict, bar_data: dict, **kwargs) -> pd.Series:
+    """显式恢复某个 source 为后处理终点."""
+    return series.dropna()
+
+
 _HANDLERS: dict[str, Any] = {
     "winsorize": _winsorize,
+    "mad_winsorize": _mad_winsorize,
+    "mad_zscore": _mad_zscore,
     "neutralize": _neutralize,
+    "industry_group_zscore": _industry_group_zscore,
     "standardize": _standardize,
     "ts_standardize": _ts_standardize,
+    "identity": _identity,
 }

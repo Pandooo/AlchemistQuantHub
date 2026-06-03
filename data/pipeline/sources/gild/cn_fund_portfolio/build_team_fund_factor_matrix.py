@@ -12,6 +12,8 @@ from build_industry_flow_matrix import (
     MATRIX_ROOT,
     _attach_industry,
     _build_deltas,
+    _dedupe_panel_columns,
+    _load_active_equity_fund_info,
     _load_active_equity_funds,
     _load_portfolio,
 )
@@ -29,10 +31,11 @@ def _period_ann_dates(holdings: pd.DataFrame) -> pd.Series:
 
 def _load_float_mv(reportdates: pd.DatetimeIndex) -> pd.DataFrame:
     adapter = MatrixAdapter(MATRIX_ROOT, code_style="secucode", auto_update=False)
-    return adapter.load_state_panel(
+    panel = adapter.load_state_panel(
         NEGOTIABLE_MV_MATRIX,
         calendar=reportdates,
     )
+    return _dedupe_panel_columns(panel)
 
 
 def _stock_hotness(holdings: pd.DataFrame) -> pd.DataFrame:
@@ -140,14 +143,18 @@ def _industry_t_scores(
 
 
 def build_frames() -> tuple[pd.DataFrame, pd.DataFrame, dict[str, object]]:
+    fund_info = _load_active_equity_fund_info()
     active_funds = _load_active_equity_funds()
-    holdings = _load_portfolio(active_funds)
+    active_main_funds = set(fund_info["maincode"])
+    holdings = _load_portfolio(active_funds, fund_info)
     hot = _stock_hotness(holdings)
     fund_scores = _fund_t_scores(holdings, hot)
     industry_scores = _industry_t_scores(holdings, fund_scores)
     summary = {
-        "active_fund_count": len(active_funds),
+        "active_candidate_fund_count": len(active_funds),
+        "active_fund_count": len(active_main_funds),
         "holding_rows": int(len(holdings)),
+        "holding_funds": int(holdings["fundcode"].nunique()) if len(holdings) else 0,
         "stock_hot_rows": int(len(hot)),
         "fund_score_rows": int(len(fund_scores)),
         "fund_score_funds": int(fund_scores["fundcode"].nunique()) if len(fund_scores) else 0,
@@ -183,13 +190,19 @@ def _md_meta(field_name: str, today: str) -> dict[str, object]:
             "stockcode",
             "reportdate",
             "infopubldate",
+            "serialnumber",
+            "investtype",
             "ratioinnv",
         ],
         "extract_snippet": (
-            "active equity funds from cn_fund_basicinfo where fundtypecode in "
-            "(1101,1103) and investmenttype=16; stock hotness uses top-holding "
-            "fund count share minus negotiablemv share; fund score is MA3 of "
-            "previous holding weights times current stock-hotness change."
+            "active equity funds from cn_fund_basicinfo: investmenttype=16, "
+            "fundnature=1, non-FOF, non-pension, and style in stock / flexible "
+            "allocation / partial-stock hybrid; duplicate share classes collapse "
+            "to maincode with one representative disclosure per period; "
+            "MF_KeyStockPortfolio rows keep serialnumber <= 10 and investtype "
+            "in (1,2); stock hotness uses top-holding fund count share minus "
+            "negotiablemv share; fund score is MA3 of previous holding weights "
+            "times current stock-hotness change."
         ),
         "scope": "公募主动权益基金 / 中信一级行业",
         "time_range": "",
@@ -198,6 +211,7 @@ def _md_meta(field_name: str, today: str) -> dict[str, object]:
         "known_limitations": [
             "基金基本信息为 snapshot, active equity 样本无法历史回溯基金类型迁移",
             "季报仅前十大重仓股, W(t-1) 仅覆盖前十大持仓权重",
+            "基金池按用户确认的股票型、灵活配置型、偏股混合型映射到 Gild invest_style_name; 发起式基金未默认剔除",
             "stock_hot 的流通市值占比使用 gild negotiablemv, 与报告 Wind 口径可能有供应商差异",
         ],
     }

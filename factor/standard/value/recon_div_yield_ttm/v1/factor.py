@@ -41,6 +41,10 @@ def _regression_residual(a: pd.Series, b: pd.Series) -> pd.Series:
     result[mask] = y - X @ beta
     return result
 
+# Legacy derived matrix: TTM dividend aggregation belongs in the consumer.
+# Use raw-state gild_cn_eq_stock_dividinfo_event_totalcashdivicomrmb plus
+# dividend event status/date matrices when this inactive v1 package is migrated.
+
 class Factor(BaseFactor):
     factor_code = 'RECON_DIV_YIELD_TTM'
     factor_name = '回归重构股息率TTM'

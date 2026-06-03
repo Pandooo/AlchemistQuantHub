@@ -542,6 +542,7 @@ class RqPipeline:
         excluded = configured_exclude | set(exclude or ())
         updated = []
         skipped = []
+        errors = []
         quota_stopped = False
         for ds_name in self.cfg.get("datasets", {}):
             if ds_name in excluded:
@@ -556,9 +557,14 @@ class RqPipeline:
             has_data = (self.storage.cache_root / ds_name / "data.parquet").exists()
             if cached or has_snapshot or has_data:
                 logger.info("增量更新: %s", ds_name)
-                self.update_dataset(ds_name)
-                updated.append(ds_name)
-        return {"updated": updated, "skipped": skipped, "quota_stopped": quota_stopped}
+                try:
+                    self.update_dataset(ds_name)
+                    updated.append(ds_name)
+                except Exception as e:
+                    logger.warning("增量更新失败并跳过: %s: %s", ds_name, e)
+                    errors.append({"dataset": ds_name, "error": str(e)})
+                    continue
+        return {"updated": updated, "skipped": skipped, "errors": errors, "quota_stopped": quota_stopped}
 
     def clean_dataset(self, name: str, years: list[int] | None = None,
                       progress_only: bool = False) -> dict:

@@ -496,9 +496,12 @@ def main() -> int:
     if args.collect_post_steps and args.post_output_mode == "public":
         post_step_names = {
             "raw",
+            "non_neutralized",
             "market_neutralized",
             "industry_neutralized",
             "market_industry_neutralized",
+            "pct_nn",
+            "pct",
         }
     _info(f"score 区间: {score_params.start} ~ {score_params.end}")
     _info(f"score universe: {score_params.universe or 'ids'} ids={len(score_params.ids)}")
@@ -577,12 +580,23 @@ def main() -> int:
         factor_dir = score_dir / code
         post_outputs = []
         if args.collect_post_steps and result.post_processing_results:
-            public_steps = {"raw", "market_neutralized", "industry_neutralized", "market_industry_neutralized"}
+            public_steps = {
+                "raw",
+                "non_neutralized",
+                "market_neutralized",
+                "industry_neutralized",
+                "market_industry_neutralized",
+                "pct_nn",
+                "pct",
+            }
             output_aliases = {
                 "raw": ("original", "n_raw"),
+                "non_neutralized": ("non_neutralized", "n_close_nn"),
                 "market_neutralized": ("market_neutralized",),
                 "industry_neutralized": ("industry_neutralized",),
                 "market_industry_neutralized": ("market_industry_neutralized", "n_close"),
+                "pct_nn": ("pct_nn",),
+                "pct": ("pct",),
             }
             for step_name, frame in result.post_processing_results.items():
                 if step_name == "final":

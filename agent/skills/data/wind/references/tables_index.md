@@ -74,6 +74,15 @@ ORDER BY S_INFO_WINDCODE, TRADE_DT
 
 - **业务主键**: `S_INFO_WINDCODE, TRADE_DT`
 - **分区方式**: by_year（按 TRADE_DT 年份）
+- **说明**: 全量导出 Wind 行业/自编指数日行情原表；总市值等估值字段从 `AIndexValuation` 单独导出，由消费层按需 JOIN
+
+```sql
+SELECT * FROM AIndexWindIndustriesEOD
+WHERE TRADE_DT BETWEEN '{year}0101' AND '{year}1231'
+ORDER BY S_INFO_WINDCODE, TRADE_DT
+```
+
+**存储路径**: `.data/raw/wind/cn_eq_index_wind_industries_mktinfo_1d/{year}.parquet`
 
 ---
 
@@ -101,9 +110,10 @@ ORDER BY S_INFO_WINDCODE, TRADE_DT, S_CON_WINDCODE
 
 ```sql
 SELECT * FROM AIndexMembersWIND
-WHERE F_INFO_WINDCODE = '{index_code}'
 ORDER BY F_INFO_WINDCODE, S_CON_WINDCODE, S_CON_INDATE
 ```
+
+**存储路径**: `.data/raw/wind/cn_eq_index_wind_members/all.parquet`
 
 ---
 

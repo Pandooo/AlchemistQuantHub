@@ -1,8 +1,9 @@
-"""Build TEAM analyst-prosperity base matrices from GoGoal report data."""
+"""Build TEAM p14 analyst-prosperity matrices from GoGoal bottom data."""
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Iterable
@@ -10,7 +11,7 @@ from typing import Iterable
 import numpy as np
 import pandas as pd
 
-from quant_core.data.adapter import MatrixAdapter, raw_to_matrix
+from quant_core.data.adapter import CacheWriter, MatrixAdapter, raw_to_matrix
 
 
 ROOT = Path(__file__).resolve().parents[5]
@@ -26,6 +27,9 @@ OUT_FIELDS = (
     "diffusion_equal",
     "diffusion_weighted",
     "roe_fttm_weighted",
+    "np_change_fttm_weighted",
+    "excess_roe_change_weighted",
+    "excess_np_change_weighted",
     "organ_n_count",
 )
 
@@ -62,6 +66,46 @@ def _parquet_files(raw_dir: Path) -> list[Path]:
     return files
 
 
+def _year_from_path(path: Path) -> int | None:
+    try:
+        return int(path.stem)
+    except ValueError:
+        return None
+
+
+def _read_year_partitions(
+    raw_dir: Path,
+    *,
+    columns: list[str],
+    start_year: int | None = None,
+    end_year: int | None = None,
+    pad_years: int = 0,
+) -> pd.DataFrame:
+    frames: list[pd.DataFrame] = []
+    lo = None if start_year is None else start_year - pad_years
+    hi = None if end_year is None else end_year + pad_years
+    for path in _parquet_files(raw_dir):
+        year = _year_from_path(path)
+        if lo is not None and year is not None and year < lo:
+            continue
+        if hi is not None and year is not None and year > hi:
+            continue
+        frames.append(pd.read_parquet(path, columns=columns))
+    if not frames:
+        return pd.DataFrame(columns=columns)
+    return pd.concat(frames, ignore_index=True)
+
+
+def _parse_quarter(series: pd.Series) -> pd.DataFrame:
+    parsed = series.astype(str).str.extract(r"(?P<quarter_year>\d{4})q(?P<quarter_num>[1-4])")
+    return pd.DataFrame(
+        {
+            "quarter_year": pd.to_numeric(parsed["quarter_year"], errors="coerce").astype("Int64"),
+            "quarter_num": pd.to_numeric(parsed["quarter_num"], errors="coerce").astype("Int64"),
+        }
+    )
+
+
 def _load_reports(start_year: int | None = None, end_year: int | None = None) -> pd.DataFrame:
     cols = [
         "report_id",
@@ -74,22 +118,15 @@ def _load_reports(start_year: int | None = None, end_year: int | None = None) ->
         "report_year",
         "report_quarter",
         "forecast_np",
-        "forecast_roe",
     ]
-    frames: list[pd.DataFrame] = []
-    for path in _parquet_files(RAW_GOGOAL / "report"):
-        try:
-            year = int(path.stem)
-        except ValueError:
-            year = None
-        if start_year is not None and year is not None and year < start_year:
-            continue
-        if end_year is not None and year is not None and year > end_year:
-            continue
-        frames.append(pd.read_parquet(path, columns=cols))
-    if not frames:
-        return pd.DataFrame(columns=cols)
-    reports = pd.concat(frames, ignore_index=True)
+    reports = _read_year_partitions(
+        RAW_GOGOAL / "report",
+        columns=cols,
+        start_year=start_year,
+        end_year=end_year,
+    )
+    if reports.empty:
+        return reports
     reports["date"] = pd.to_datetime(reports["create_date"], errors="coerce").dt.normalize()
     reports["stock_code_wind"] = reports["stock_code"].map(_to_wind_code)
     reports["stock_code_digits"] = reports["stock_code"].map(_digits)
@@ -97,27 +134,62 @@ def _load_reports(start_year: int | None = None, end_year: int | None = None) ->
     reports["report_quarter"] = pd.to_numeric(
         reports["report_quarter"], errors="coerce"
     ).astype("Int64")
-    reports["forecast_np"] = pd.to_numeric(reports["forecast_np"], errors="coerce")
-    reports["forecast_roe_pct"] = pd.to_numeric(reports["forecast_roe"], errors="coerce")
+    reports["forecast_np_wan"] = pd.to_numeric(reports["forecast_np"], errors="coerce")
+    reports["organ_id"] = pd.to_numeric(reports["organ_id"], errors="coerce").astype("Int64")
     reliability_ok = reports["report_type"].ne(21) | reports["reliability"].fillna(0).ge(5)
-    roe_ok = reports["forecast_roe_pct"].between(-100, 100) & reports["forecast_roe_pct"].abs().gt(0.1)
     reports = reports[
         reliability_ok
         & reports["report_quarter"].eq(4)
         & reports["date"].notna()
         & reports["stock_code_wind"].notna()
         & reports["report_year"].notna()
-        & reports["forecast_np"].notna()
-        & roe_ok
+        & reports["organ_id"].notna()
+        & reports["forecast_np_wan"].notna()
     ].copy()
-    reports["forecast_roe_ratio"] = reports["forecast_roe_pct"] / 100.0
-    reports["implied_equity"] = reports["forecast_np"] / reports["forecast_roe_ratio"]
-    reports = reports.replace([np.inf, -np.inf], np.nan)
-    reports = reports.dropna(subset=["implied_equity"])
-    reports = reports[reports["implied_equity"].gt(0)]
-    reports["organ_id"] = pd.to_numeric(reports["organ_id"], errors="coerce").astype("Int64")
-    reports = reports.dropna(subset=["organ_id"])
+    reports = reports[reports["forecast_np_wan"].abs().gt(0)]
     return reports.sort_values("date").reset_index(drop=True)
+
+
+def _load_financial_actuals(
+    start_year: int | None = None, end_year: int | None = None
+) -> pd.DataFrame:
+    is_df = _read_year_partitions(
+        RAW_RQ / "cn_cs_fin" / "is" / "ALL",
+        columns=["secu_code", "quarter", "info_date", "np_parent_company_ownersTTM"],
+        start_year=start_year,
+        end_year=end_year,
+        pad_years=2,
+    )
+    bs_df = _read_year_partitions(
+        RAW_RQ / "cn_cs_fin" / "bs" / "ALL",
+        columns=["secu_code", "quarter", "info_date", "equity_parent_company"],
+        start_year=start_year,
+        end_year=end_year,
+        pad_years=2,
+    )
+    if is_df.empty or bs_df.empty:
+        raise ValueError("missing RiceQuant IS/BS actual data")
+    actuals = is_df.merge(bs_df, on=["secu_code", "quarter", "info_date"], how="inner")
+    actuals["info_date"] = pd.to_datetime(actuals["info_date"], errors="coerce").dt.normalize()
+    actuals["stock_code_wind"] = actuals["secu_code"].map(_to_wind_code)
+    q = _parse_quarter(actuals["quarter"])
+    actuals = pd.concat([actuals, q], axis=1)
+    actuals["netprofit_ttm_wan"] = (
+        pd.to_numeric(actuals["np_parent_company_ownersTTM"], errors="coerce") / 10000.0
+    )
+    actuals["equity_wan"] = (
+        pd.to_numeric(actuals["equity_parent_company"], errors="coerce") / 10000.0
+    )
+    actuals = actuals[
+        actuals["info_date"].notna()
+        & actuals["stock_code_wind"].notna()
+        & actuals["quarter_year"].notna()
+        & actuals["quarter_num"].notna()
+        & actuals["netprofit_ttm_wan"].notna()
+        & actuals["equity_wan"].notna()
+        & actuals["equity_wan"].gt(0)
+    ].copy()
+    return actuals.sort_values(["info_date", "stock_code_wind"]).reset_index(drop=True)
 
 
 def _load_main_authors() -> pd.DataFrame:
@@ -191,17 +263,216 @@ def _industry_code_to_index() -> dict[float, str]:
     return {float(v): str(k) for k, v in row.dropna().items()}
 
 
-def _fy_weights(date: pd.Timestamp) -> tuple[int, int, float, float]:
-    completed_quarters = (date.month - 1) // 3
-    current_weight = max(0.0, (4 - completed_quarters) / 4.0)
-    next_weight = 1.0 - current_weight
-    return date.year, date.year + 1, current_weight, next_weight
+def _current_year_weights(date: pd.Timestamp, actual_snapshot: pd.DataFrame) -> pd.Series:
+    quarter_year = actual_snapshot["quarter_year"].astype("Int64")
+    quarter_num = actual_snapshot["quarter_num"].astype("Int64")
+    completed = pd.Series(0, index=actual_snapshot.index, dtype="float64")
+    same_year = quarter_year.eq(date.year)
+    completed.loc[same_year] = quarter_num.loc[same_year].astype(float).clip(0, 4)
+    after_year = quarter_year.gt(date.year)
+    completed.loc[after_year] = 4.0
+    return ((4.0 - completed) / 4.0).clip(0.0, 1.0)
 
 
-def _weighted_pair(y1: pd.Series, y2: pd.Series, w1: float, w2: float) -> pd.Series:
+def _weighted_pair_variable(
+    y1: pd.Series, y2: pd.Series, w1: pd.Series
+) -> pd.Series:
+    w2 = 1.0 - w1
     denom = y1.notna().astype(float) * w1 + y2.notna().astype(float) * w2
     out = y1.fillna(0) * w1 + y2.fillna(0) * w2
     return out.where(denom.eq(0), out / denom).where(denom.gt(0))
+
+
+def _latest_actual_snapshot(
+    actuals: pd.DataFrame, actual_dates: np.ndarray, date: pd.Timestamp
+) -> pd.DataFrame:
+    end_idx = actual_dates.searchsorted(np.datetime64(date), side="right")
+    if end_idx <= 0:
+        return actuals.iloc[0:0]
+    snap = actuals.iloc[:end_idx].drop_duplicates("stock_code_wind", keep="last").copy()
+    return snap[
+        [
+            "stock_code_wind",
+            "netprofit_ttm_wan",
+            "equity_wan",
+            "quarter_year",
+            "quarter_num",
+        ]
+    ]
+
+
+def _safe_ratio(num: pd.Series, den: pd.Series) -> pd.Series:
+    out = num / den
+    out = out.replace([np.inf, -np.inf], np.nan)
+    return out
+
+
+def _organ_industry_panel(
+    reports: pd.DataFrame,
+    actuals: pd.DataFrame,
+    month_ends: pd.DatetimeIndex,
+    *,
+    report_lookback_months: int,
+) -> tuple[pd.DataFrame, dict[str, object]]:
+    adapter = MatrixAdapter(MATRIX_ROOT, code_style="wind", auto_update=False)
+    industry_state = adapter.load_state_panel(INDUSTRY_STATE_MATRIX, calendar=month_ends)
+    code_to_index = _industry_code_to_index()
+    industry_index = industry_state.replace(code_to_index)
+    report_dates = reports["date"].to_numpy()
+    actual_dates = actuals["info_date"].to_numpy()
+
+    rows: list[pd.DataFrame] = []
+    window_days = pd.Timedelta(days=31 * report_lookback_months)
+    for date in month_ends:
+        start_date = date - window_days
+        start_idx = report_dates.searchsorted(np.datetime64(start_date), side="left")
+        end_idx = report_dates.searchsorted(np.datetime64(date), side="right")
+        window = reports.iloc[start_idx:end_idx]
+        if window.empty:
+            continue
+        year1, year2 = date.year, date.year + 1
+        window = window[window["report_year"].isin([year1, year2])].copy()
+        if window.empty:
+            continue
+        latest = (
+            window.sort_values("date")
+            .drop_duplicates(["organ_id", "stock_code_wind", "report_year"], keep="last")
+            .copy()
+        )
+        stock_year = latest.pivot_table(
+            index=["organ_id", "organ_name", "stock_code_wind"],
+            columns="report_year",
+            values="forecast_np_wan",
+            aggfunc="last",
+        ).reset_index()
+        for year in (year1, year2):
+            if year not in stock_year.columns:
+                stock_year[year] = np.nan
+        meta = (
+            latest.groupby(["organ_id", "stock_code_wind"], observed=True)
+            .agg(accuracy_score=("accuracy_score", "mean"))
+            .reset_index()
+        )
+        stock_year = stock_year.merge(meta, on=["organ_id", "stock_code_wind"], how="left")
+        actual_snapshot = _latest_actual_snapshot(actuals, actual_dates, date)
+        if actual_snapshot.empty:
+            continue
+        stock_year = stock_year.merge(actual_snapshot, on="stock_code_wind", how="left")
+        stock_year = stock_year.dropna(subset=["netprofit_ttm_wan", "equity_wan"])
+        if stock_year.empty:
+            continue
+        w1 = _current_year_weights(date, stock_year)
+        stock_year["fttm_forecast_np_wan"] = _weighted_pair_variable(
+            stock_year[year1], stock_year[year2], w1
+        )
+        stock_year = stock_year.dropna(subset=["fttm_forecast_np_wan"])
+        if stock_year.empty:
+            continue
+        ind_row = industry_index.loc[date]
+        stock_year["industry_index_code"] = stock_year["stock_code_wind"].map(ind_row)
+        stock_year = stock_year.dropna(subset=["industry_index_code"])
+        if stock_year.empty:
+            continue
+        industry_stock_count = ind_row.value_counts(dropna=True)
+        stock_year["industry_stock_total"] = stock_year["industry_index_code"].map(
+            industry_stock_count
+        )
+        stock_year = stock_year.dropna(subset=["industry_stock_total"])
+
+        industry_panel = (
+            stock_year.groupby(["organ_id", "industry_index_code"], observed=True)
+            .agg(
+                fttm_forecast_np_wan=("fttm_forecast_np_wan", "sum"),
+                netprofit_ttm_wan=("netprofit_ttm_wan", "sum"),
+                equity_wan=("equity_wan", "sum"),
+                stock_n=("stock_code_wind", "nunique"),
+                industry_stock_total=("industry_stock_total", "max"),
+                accuracy_score=("accuracy_score", "mean"),
+            )
+            .reset_index()
+        )
+        market_panel = (
+            stock_year.groupby("organ_id", observed=True)
+            .agg(
+                market_fttm_forecast_np_wan=("fttm_forecast_np_wan", "sum"),
+                market_netprofit_ttm_wan=("netprofit_ttm_wan", "sum"),
+                market_equity_wan=("equity_wan", "sum"),
+            )
+            .reset_index()
+        )
+        industry_panel = industry_panel.merge(market_panel, on="organ_id", how="left")
+        industry_panel["np_change_w"] = (
+            _safe_ratio(
+                industry_panel["fttm_forecast_np_wan"],
+                industry_panel["netprofit_ttm_wan"],
+            )
+            - 1.0
+        )
+        industry_panel["roe_w"] = _safe_ratio(
+            industry_panel["fttm_forecast_np_wan"], industry_panel["equity_wan"]
+        )
+        industry_panel["market_np_change_w"] = (
+            _safe_ratio(
+                industry_panel["market_fttm_forecast_np_wan"],
+                industry_panel["market_netprofit_ttm_wan"],
+            )
+            - 1.0
+        )
+        industry_panel["market_roe_w"] = _safe_ratio(
+            industry_panel["market_fttm_forecast_np_wan"],
+            industry_panel["market_equity_wan"],
+        )
+        industry_panel["excess_np_change_w"] = _safe_ratio(
+            1.0 + industry_panel["np_change_w"],
+            1.0 + industry_panel["market_np_change_w"],
+        )
+        industry_panel["excess_roe_w"] = _safe_ratio(
+            industry_panel["roe_w"], industry_panel["market_roe_w"]
+        )
+        industry_panel["coverage_ratio"] = (
+            industry_panel["stock_n"] / industry_panel["industry_stock_total"]
+        )
+        industry_panel["date"] = date
+        rows.append(
+            industry_panel.replace([np.inf, -np.inf], np.nan).dropna(
+                subset=[
+                    "roe_w",
+                    "np_change_w",
+                    "excess_roe_w",
+                    "excess_np_change_w",
+                    "coverage_ratio",
+                    "accuracy_score",
+                ]
+            )
+        )
+
+    if not rows:
+        empty = pd.DataFrame(
+            columns=[
+                "date",
+                "organ_id",
+                "industry_index_code",
+                "roe_w",
+                "np_change_w",
+                "excess_roe_w",
+                "excess_np_change_w",
+                "coverage_ratio",
+                "accuracy_score",
+            ]
+        )
+        return empty, {"organ_industry_rows": 0}
+    panel = pd.concat(rows, ignore_index=True)
+    panel = panel.sort_values(["organ_id", "industry_index_code", "date"]).reset_index(
+        drop=True
+    )
+    summary = {
+        "organ_industry_rows": int(len(panel)),
+        "organ_count": int(panel["organ_id"].nunique()),
+        "industry_count": int(panel["industry_index_code"].nunique()),
+        "start": str(panel["date"].min().date()) if len(panel) else None,
+        "end": str(panel["date"].max().date()) if len(panel) else None,
+    }
+    return panel, summary
 
 
 def _select_top_coverage(group: pd.DataFrame) -> pd.DataFrame:
@@ -224,149 +495,45 @@ def _select_top_coverage(group: pd.DataFrame) -> pd.DataFrame:
     return selected
 
 
-def _organ_industry_panel(
-    reports: pd.DataFrame,
-    month_ends: pd.DatetimeIndex,
-) -> tuple[pd.DataFrame, dict[str, object]]:
-    adapter = MatrixAdapter(MATRIX_ROOT, code_style="wind", auto_update=False)
-    industry_state = adapter.load_state_panel(INDUSTRY_STATE_MATRIX, calendar=month_ends)
-    code_to_index = _industry_code_to_index()
-    industry_index = industry_state.replace(code_to_index)
-    report_dates = reports["date"].to_numpy()
-
-    rows: list[pd.DataFrame] = []
-    window_days = pd.Timedelta(days=122)
-    for date in month_ends:
-        start_date = date - window_days
-        start_idx = report_dates.searchsorted(np.datetime64(start_date), side="left")
-        end_idx = report_dates.searchsorted(np.datetime64(date), side="right")
-        window = reports.iloc[start_idx:end_idx]
-        if window.empty:
-            continue
-        year1, year2, w1, w2 = _fy_weights(date)
-        window = window[window["report_year"].isin([year1, year2])].copy()
-        if window.empty:
-            continue
-        ind_row = industry_index.loc[date]
-        window["industry_index_code"] = window["stock_code_wind"].map(ind_row)
-        window = window.dropna(subset=["industry_index_code"])
-        if window.empty:
-            continue
-        latest = (
-            window.sort_values("date")
-            .drop_duplicates(["organ_id", "stock_code_wind", "report_year"], keep="last")
-            .copy()
+def _apply_ma_and_signal(panel: pd.DataFrame, ma_window: int) -> pd.DataFrame:
+    panel = panel.sort_values(["organ_id", "industry_index_code", "date"]).copy()
+    group_cols = ["organ_id", "industry_index_code"]
+    if ma_window <= 1:
+        panel["excess_roe_w_ma"] = panel["excess_roe_w"]
+        panel["excess_np_change_w_ma"] = panel["excess_np_change_w"]
+    else:
+        panel["excess_roe_w_ma"] = (
+            panel.groupby(group_cols, observed=True)["excess_roe_w"]
+            .transform(lambda s: s.rolling(ma_window, min_periods=1).mean())
         )
-        industry_stock_count = ind_row.value_counts(dropna=True)
-        latest["industry_stock_total"] = latest["industry_index_code"].map(industry_stock_count)
-
-        stock_year = (
-            latest.groupby(["organ_id", "stock_code_wind", "report_year"], observed=True)
-            .agg(
-                forecast_np=("forecast_np", "last"),
-                implied_equity=("implied_equity", "last"),
-                accuracy_score=("accuracy_score", "last"),
-                industry_index_code=("industry_index_code", "last"),
-                industry_stock_total=("industry_stock_total", "last"),
-            )
-            .reset_index()
+        panel["excess_np_change_w_ma"] = (
+            panel.groupby(group_cols, observed=True)["excess_np_change_w"]
+            .transform(lambda s: s.rolling(ma_window, min_periods=1).mean())
         )
-        industry_year = (
-            stock_year.groupby(["organ_id", "industry_index_code", "report_year"], observed=True)
-            .agg(
-                forecast_np=("forecast_np", "sum"),
-                implied_equity=("implied_equity", "sum"),
-                stock_n=("stock_code_wind", "nunique"),
-                industry_stock_total=("industry_stock_total", "max"),
-                accuracy_score=("accuracy_score", "mean"),
-            )
-            .reset_index()
-        )
-        industry_year["annual_roe"] = industry_year["forecast_np"] / industry_year["implied_equity"]
-        market_year = (
-            stock_year.groupby(["organ_id", "report_year"], observed=True)
-            .agg(
-                forecast_np=("forecast_np", "sum"),
-                implied_equity=("implied_equity", "sum"),
-            )
-            .reset_index()
-        )
-        market_year["market_annual_roe"] = market_year["forecast_np"] / market_year["implied_equity"]
-
-        ind_pivot = industry_year.pivot_table(
-            index=["organ_id", "industry_index_code"],
-            columns="report_year",
-            values="annual_roe",
-            aggfunc="last",
-        )
-        mkt_pivot = market_year.pivot_table(
-            index="organ_id",
-            columns="report_year",
-            values="market_annual_roe",
-            aggfunc="last",
-        )
-        coverage = (
-            industry_year.groupby(["organ_id", "industry_index_code"], observed=True)
-            .agg(
-                stock_n=("stock_n", "max"),
-                industry_stock_total=("industry_stock_total", "max"),
-                accuracy_score=("accuracy_score", "mean"),
-            )
-            .reset_index()
-            .set_index(["organ_id", "industry_index_code"])
-        )
-        panel = coverage.copy()
-        panel["roe_fttm"] = _weighted_pair(
-            ind_pivot.get(year1), ind_pivot.get(year2), w1, w2
-        )
-        organ_market = _weighted_pair(mkt_pivot.get(year1), mkt_pivot.get(year2), w1, w2)
-        panel = panel.reset_index()
-        panel["market_roe_fttm"] = panel["organ_id"].map(organ_market)
-        panel["relative_roe_fttm"] = panel["roe_fttm"] - panel["market_roe_fttm"]
-        panel["coverage_ratio"] = panel["stock_n"] / panel["industry_stock_total"]
-        panel["date"] = date
-        rows.append(panel.dropna(subset=["roe_fttm", "relative_roe_fttm", "coverage_ratio"]))
-
-    if not rows:
-        empty = pd.DataFrame(
-            columns=[
-                "date",
-                "organ_id",
-                "industry_index_code",
-                "roe_fttm",
-                "relative_roe_fttm",
-                "coverage_ratio",
-                "accuracy_score",
-            ]
-        )
-        return empty, {"organ_industry_rows": 0}
-    panel = pd.concat(rows, ignore_index=True)
-    panel = panel.sort_values(["organ_id", "industry_index_code", "date"])
-    panel["relative_roe_delta"] = panel.groupby(
-        ["organ_id", "industry_index_code"], observed=True
-    )["relative_roe_fttm"].diff()
-    panel["up_flag"] = panel["relative_roe_delta"].gt(0)
-    summary = {
-        "organ_industry_rows": int(len(panel)),
-        "organ_count": int(panel["organ_id"].nunique()),
-        "industry_count": int(panel["industry_index_code"].nunique()),
-        "start": str(panel["date"].min().date()) if len(panel) else None,
-        "end": str(panel["date"].max().date()) if len(panel) else None,
-    }
-    return panel, summary
+    panel["excess_roe_delta"] = panel.groupby(group_cols, observed=True)[
+        "excess_roe_w_ma"
+    ].diff()
+    panel["excess_np_change_delta"] = panel.groupby(group_cols, observed=True)[
+        "excess_np_change_w_ma"
+    ].diff()
+    panel["up_flag"] = panel["excess_roe_delta"].gt(0)
+    return panel
 
 
-def _aggregate_matrices(panel: pd.DataFrame, month_ends: pd.DatetimeIndex) -> tuple[dict[str, pd.DataFrame], dict[str, object]]:
+def _aggregate_matrices(
+    panel: pd.DataFrame, month_ends: pd.DatetimeIndex, *, ma_window: int
+) -> tuple[dict[str, pd.DataFrame], pd.DataFrame, dict[str, object]]:
     industry_symbols = [f"CI005{i:03d}" for i in range(1, 31)]
     if panel.empty:
         frames = {
             field: pd.DataFrame(index=month_ends, columns=industry_symbols, dtype="float64")
             for field in OUT_FIELDS
         }
-        return frames, {"selected_rows": 0}
+        return frames, panel, {"selected_rows": 0}
 
+    panel = _apply_ma_and_signal(panel, ma_window=ma_window)
     selected = (
-        panel.dropna(subset=["relative_roe_delta"])
+        panel.dropna(subset=["excess_roe_delta"])
         .groupby(["date", "industry_index_code"], group_keys=False, observed=True)
         .apply(_select_top_coverage, include_groups=False)
         .reset_index(drop=True)
@@ -391,7 +558,12 @@ def _aggregate_matrices(panel: pd.DataFrame, month_ends: pd.DatetimeIndex) -> tu
                 "diffusion_weighted": _weighted_mean(
                     g.assign(up_numeric=g["up_flag"].astype(float)), "up_numeric"
                 ),
-                "roe_fttm_weighted": _weighted_mean(g, "roe_fttm"),
+                "roe_fttm_weighted": _weighted_mean(g, "roe_w"),
+                "np_change_fttm_weighted": _weighted_mean(g, "np_change_w"),
+                "excess_roe_change_weighted": _weighted_mean(g, "excess_roe_delta"),
+                "excess_np_change_weighted": _weighted_mean(
+                    g, "excess_np_change_delta"
+                ),
             }
         ),
         include_groups=False,
@@ -403,13 +575,14 @@ def _aggregate_matrices(panel: pd.DataFrame, month_ends: pd.DatetimeIndex) -> tu
         frame = agg.pivot(index="date", columns="industry_index_code", values=field)
         frames[field] = frame.reindex(index=month_ends, columns=industry_symbols)
     summary = {
+        "ma_window": int(ma_window),
         "selected_rows": int(len(selected)),
         "selected_organ_month_industry": int(
             selected[["date", "industry_index_code", "organ_id"]].drop_duplicates().shape[0]
         ),
         "non_null": {field: int(frames[field].notna().sum().sum()) for field in OUT_FIELDS},
     }
-    return frames, summary
+    return frames, selected, summary
 
 
 def _frame_to_long(frame: pd.DataFrame, field: str) -> pd.DataFrame:
@@ -421,11 +594,18 @@ def _frame_to_long(frame: pd.DataFrame, field: str) -> pd.DataFrame:
     )
 
 
-def _write_one(frame: pd.DataFrame, *, field: str, today: str) -> list[Path]:
+def _matrix_name(field: str, suffix: str) -> str:
+    suffix = suffix.strip("_")
+    if suffix:
+        return f"{MATRIX_PREFIX}_{field}_{suffix}"
+    return f"{MATRIX_PREFIX}_{field}"
+
+
+def _write_one(frame: pd.DataFrame, *, field: str, today: str, suffix: str, ma_window: int) -> list[Path]:
     industry_symbols = [f"CI005{i:03d}" for i in range(1, 31)]
     return raw_to_matrix(
         raw_df=_frame_to_long(frame, field),
-        matrix_name=f"{MATRIX_PREFIX}_{field}",
+        matrix_name=_matrix_name(field, suffix),
         form="OTV",
         fields_spec={
             "date_col": "date",
@@ -436,42 +616,78 @@ def _write_one(frame: pd.DataFrame, *, field: str, today: str) -> list[Path]:
             "symbols": industry_symbols,
         },
         md_meta={
-            "matrix_source": "gogoal.report + report_author + author_acc_eval + gild CITIC industry",
+            "matrix_source": "gogoal.report + report_author + author_acc_eval + ricequant PIT IS/BS + gild CITIC industry",
             "transform_desc": (
-                "TEAM p14-p15 analyst base: bottom-up organ-stock annual ROE forecasts, "
-                "FY1/FY2 quarterly blend to ROE_FTTM proxy, relative-to-market monthly "
-                "change, top-80% coverage institution diffusion."
+                "TEAM p14-p15 analyst base: bottom-up organ-stock FY1/FY2 net-profit "
+                "forecast blended by published-quarter progress to FTTM, divided by "
+                "RiceQuant actual TTM net profit/equity, relative to institution market "
+                "benchmark, MA-smoothed before monthly delta, then top-80% coverage "
+                "institution diffusion."
             ),
             "initialized_at": today,
             "updated_at": today,
             "initialized_by": "agent",
-            "update_reason": "TEAM industry rotation strict analyst data repair",
+            "update_reason": "TEAM industry rotation strict analyst p14 data repair",
             "raw_path": ".data/raw/gogoal/",
             "raw_fields": [
-                "report: report_id, stock_code, organ_id, create_date, report_year, report_quarter, forecast_np, forecast_roe",
-                "report_author: report_id, author_id, is_main, rank",
-                "author_acc_eval: author_id, stock_code, report_year, star_rating_1ym",
+                "gogoal.report: report_id, stock_code, organ_id, create_date, report_year, report_quarter, forecast_np",
+                "gogoal.report_author: report_id, author_id, is_main, rank",
+                "gogoal.author_acc_eval: author_id, stock_code, report_year, star_rating_1ym",
+                "ricequant.cn_cs_fin.is.ALL: np_parent_company_ownersTTM",
+                "ricequant.cn_cs_fin.bs.ALL: equity_parent_company",
             ],
             "extract_snippet": (
-                "build_analyst_base_matrices.py: latest 4-month organ-stock-year report; "
-                "sum forecast_np / sum implied_equity by organ-industry-year; blend FY1/FY2; "
-                "relative ROE delta; aggregate selected top-80% coverage organs."
+                "build_analyst_base_matrices.py: latest six-month organ-stock-year "
+                "report; FTTM net profit = FY1/FY2 blend by PIT published quarter; "
+                "roe_w=sum(fttm)/sum(equity); excess_roe_w=roe_w/market_roe_w; "
+                "signal=delta(MA(excess_roe_w))>0; weighted diffusion=sum(signal*w)/sum(w)."
             ),
             "scope": "中信一级行业 CI005001-CI005030",
             "time_range": "",
             "adjusted": "not applicable",
             "frequency": "monthly month-end PIT snapshot",
             "known_limitations": [
-                "GoGoal forecast_roe is mainly annual forecast; ROE_FTTM is approximated by FY1/FY2 quarterly weights.",
-                "The report does not disclose exact institution-importance and analyst-accuracy weighting formulas; weighted matrices use coverage_ratio * star_rating_1ym/5 as an auditable candidate.",
-                "FY1/FY2 weights use calendar-quarter progress, not company-level published-quarter ratio.",
-                "GoGoal sentiment_* derived tables are not used as primary inputs.",
+                "weight_i is mapped as coverage_ratio * star_rating_1ym/5; the report discloses the two dimensions but not their exact algebraic combination.",
+                "institution market benchmark is computed from stocks covered by the same institution and belonging to the available A-share universe.",
+                "FY1/FY2 weights use each stock's latest PIT financial quarter as the published-quarter proxy.",
+                f"MA window used for this matrix build: {ma_window}; construct may write suffixed candidate matrices for parameter search.",
             ],
         },
         matrix_root=MATRIX_ROOT,
         user="agent",
-        version="v1",
+        version="v2",
     )
+
+
+def _write_cache(
+    panel: pd.DataFrame,
+    selected: pd.DataFrame,
+    *,
+    summary: dict[str, object],
+    suffix: str,
+) -> list[Path]:
+    indicator_suffix = suffix.strip("_") or "base"
+    writer = CacheWriter("panyue", "strategy", "team_industry_rotation")
+    paths = [
+        writer.write_indicator(f"analyst_organ_industry_panel_p14_{indicator_suffix}", panel),
+        writer.write_indicator(f"analyst_selected_organ_industry_panel_p14_{indicator_suffix}", selected),
+    ]
+    code_hash = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+    paths.append(
+        writer.finalize(
+            lineage={
+                "data_sources": [
+                    INDUSTRY_STATE_MATRIX,
+                    INDUSTRY_INDEX_MAP_MATRIX,
+                    "ricequant_cn_eq_industry_financial_monthly_roe_single_q",
+                ]
+            },
+            version="v2",
+            code_hash=code_hash,
+            extra={"summary": summary},
+        )
+    )
+    return paths
 
 
 def build_frames(
@@ -480,28 +696,58 @@ def build_frames(
     end: str | None = None,
     start_year: int | None = None,
     end_year: int | None = None,
-) -> tuple[dict[str, pd.DataFrame], dict[str, object]]:
+    ma_window: int = 1,
+    report_lookback_months: int = 6,
+) -> tuple[dict[str, pd.DataFrame], pd.DataFrame, pd.DataFrame, dict[str, object]]:
+    if ma_window < 1:
+        raise ValueError("ma_window must be >= 1")
+    if report_lookback_months < 1:
+        raise ValueError("report_lookback_months must be >= 1")
     reports = _attach_accuracy(_load_reports(start_year=start_year, end_year=end_year))
     if reports.empty:
         raise ValueError("no usable GoGoal report rows")
-    max_date = pd.to_datetime(reports["date"], errors="coerce").max()
+    actuals = _load_financial_actuals(start_year=start_year, end_year=end_year)
+    max_date = min(
+        pd.to_datetime(reports["date"], errors="coerce").max(),
+        pd.to_datetime(actuals["info_date"], errors="coerce").max(),
+    )
     month_ends = _month_end_calendar(max_date, start=start, end=end)
-    panel, panel_summary = _organ_industry_panel(reports, month_ends)
-    frames, agg_summary = _aggregate_matrices(panel, month_ends)
+    panel, panel_summary = _organ_industry_panel(
+        reports,
+        actuals,
+        month_ends,
+        report_lookback_months=report_lookback_months,
+    )
+    frames, selected, agg_summary = _aggregate_matrices(
+        panel, month_ends, ma_window=ma_window
+    )
     summary = {
         "report_rows": int(len(reports)),
+        "actual_rows": int(len(actuals)),
         "month_end_count": int(len(month_ends)),
+        "report_lookback_months": int(report_lookback_months),
         **panel_summary,
         **agg_summary,
     }
-    return frames, summary
+    return frames, panel, selected, summary
 
 
-def write_matrices(frames: dict[str, pd.DataFrame]) -> list[Path]:
+def write_matrices(
+    frames: dict[str, pd.DataFrame],
+    panel: pd.DataFrame,
+    selected: pd.DataFrame,
+    summary: dict[str, object],
+    *,
+    suffix: str = "",
+    ma_window: int = 1,
+    write_cache: bool = True,
+) -> list[Path]:
     today = datetime.now(UTC).date().isoformat()
     paths: list[Path] = []
     for field in OUT_FIELDS:
-        paths.extend(_write_one(frames[field], field=field, today=today))
+        paths.extend(_write_one(frames[field], field=field, today=today, suffix=suffix, ma_window=ma_window))
+    if write_cache:
+        paths.extend(_write_cache(panel, selected, summary=summary, suffix=suffix))
     return paths
 
 
@@ -517,19 +763,33 @@ def main(argv: Iterable[str] | None = None) -> None:
     parser.add_argument("--end", default=None)
     parser.add_argument("--start-year", type=int, default=None)
     parser.add_argument("--end-year", type=int, default=None)
+    parser.add_argument("--ma-window", type=int, default=1)
+    parser.add_argument("--report-lookback-months", type=int, default=6)
+    parser.add_argument("--matrix-suffix", default="")
+    parser.add_argument("--no-cache", action="store_true")
     args = parser.parse_args(argv)
-
-    frames, summary = build_frames(
+    frames, panel, selected, summary = build_frames(
         start=args.start,
         end=args.end,
         start_year=args.start_year,
         end_year=args.end_year,
+        ma_window=args.ma_window,
+        report_lookback_months=args.report_lookback_months,
     )
     _print_summary(summary)
-    if args.dry_run:
-        return
-    for path in write_matrices(frames):
-        print(f"wrote: {path}")
+    if not args.dry_run:
+        paths = write_matrices(
+            frames,
+            panel,
+            selected,
+            summary,
+            suffix=args.matrix_suffix,
+            ma_window=args.ma_window,
+            write_cache=not args.no_cache,
+        )
+        print("written:")
+        for path in paths:
+            print(path)
 
 
 if __name__ == "__main__":

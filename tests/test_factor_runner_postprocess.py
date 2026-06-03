@@ -1,4 +1,5 @@
 import pandas as pd
+import pytest
 
 import quant_core.factor.runner as runner_module
 from quant_core.data.adapter.matrix_query import MatrixAdapter
@@ -7,8 +8,15 @@ from quant_core.data.adapter.event_state import (
     event_state_asof_to_calendar,
     event_state_snapshots_to_otv,
 )
-from quant_core.factor import BaseFactor, Dependency, PostProcess
+from quant_core.factor import (
+    BaseFactor,
+    Dependency,
+    MAD_WINSORIZE_3SIGMA,
+    PostProcess,
+    STANDARDIZE_ZSCORE,
+)
 from quant_core.factor.runner import FactorRunner
+from quant_core.factor.post_process import apply_post_processing
 
 
 def test_industry_postprocess_uses_state_panel(monkeypatch):
@@ -258,6 +266,180 @@ def test_event_state_builder_creates_complete_exit_snapshots():
         & (long["symbol"] == "A")
     ]
     assert exited.empty
+
+
+def test_mad_zscore_matches_old_tail_mapping():
+    raw = pd.Series(
+        [-1000.0, -50.0, -1.0, 0.0, 1.0, 2.0, 50.0, 1000.0],
+        index=[f"s{i}" for i in range(8)],
+    )
+    outputs = apply_post_processing(
+        raw,
+        (PostProcess("mad_nn", "mad_zscore", {}, index=1),),
+        {},
+    )
+
+    clipped = apply_post_processing(
+        raw,
+        (PostProcess("mad_clip", "mad_winsorize", {}, index=1),),
+        {},
+    )["mad_clip"]
+
+    assert clipped.loc["s0"] > raw.loc["s0"]
+    assert clipped.loc["s7"] < raw.loc["s7"]
+    assert outputs["mad_nn"].mean() == pytest.approx(0.0)
+    assert outputs["mad_nn"].std(ddof=0) == pytest.approx(1.0)
+
+
+def test_legacy_postprocess_five_public_scopes():
+    symbols = [f"{i:06d}.SZ" for i in range(40)]
+    raw = pd.Series([float(i) for i in range(40)], index=symbols)
+    size = pd.DataFrame([[float(i * 2 + 1) for i in range(40)]], columns=symbols)
+    industry = pd.DataFrame([["A"] * 20 + ["B"] * 20], columns=symbols)
+    steps = (
+        PostProcess("non_neutralized", "mad_zscore", {}, index=10),
+        PostProcess(
+            "market_neutralized",
+            "neutralize",
+            {
+                "field": "size",
+                "method": "ols_residual",
+                "standardize_field": "mad_zscore",
+                "fit_intercept": False,
+                "min_count": 2,
+                "source": "non_neutralized",
+            },
+            index=20,
+        ),
+        PostProcess(
+            "market_industry_neutralized",
+            "industry_group_zscore",
+            {"field": "industry", "source": "market_neutralized"},
+            index=30,
+        ),
+        PostProcess(
+            "pct_nn",
+            "standardize",
+            {"method": "rank_pct", "source": "non_neutralized"},
+            index=40,
+        ),
+        PostProcess(
+            "pct",
+            "standardize",
+            {"method": "rank_pct", "source": "market_industry_neutralized"},
+            index=50,
+        ),
+        PostProcess(
+            "final_neutralized",
+            "identity",
+            {"source": "market_industry_neutralized"},
+            index=60,
+        ),
+    )
+
+    outputs = apply_post_processing(raw, steps, {"size": size, "industry": industry})
+
+    assert set(outputs) == {
+        "raw",
+        "non_neutralized",
+        "market_neutralized",
+        "market_industry_neutralized",
+        "pct_nn",
+        "pct",
+        "final_neutralized",
+        "final",
+    }
+    assert outputs["pct_nn"].between(0.0, 1.0).all()
+    assert outputs["pct"].between(0.0, 1.0).all()
+    assert outputs["final"].equals(outputs["final_neutralized"])
+
+
+def test_common_postprocess_atoms_are_generic():
+    assert MAD_WINSORIZE_3SIGMA.method == "mad_winsorize"
+    assert MAD_WINSORIZE_3SIGMA.params == {"sigma": 3.0, "tail_sigma": 3.5}
+    assert STANDARDIZE_ZSCORE.method == "standardize"
+    assert STANDARDIZE_ZSCORE.params == {"method": "zscore"}
+
+    outputs = apply_post_processing(
+        pd.Series([1.0, 2.0, 100.0], index=["a", "b", "c"]),
+        (MAD_WINSORIZE_3SIGMA, STANDARDIZE_ZSCORE),
+        {},
+    )
+    assert set(outputs) == {"raw", "mad_winsorize_3sigma", "standardize_zscore", "final"}
+    assert outputs["final"].mean() == pytest.approx(0.0)
+    assert outputs["final"].std(ddof=0) == pytest.approx(1.0)
+
+
+def test_industry_group_zscore_postprocess_uses_state_panel(monkeypatch):
+    dates = pd.Index(["2020-01-02", "2020-01-03"], name="date")
+    symbols = [f"{i:06d}.SZ" for i in range(40)]
+    close = pd.DataFrame(
+        [[float(i + row) for i in range(40)] for row in range(len(dates))],
+        index=dates,
+        columns=symbols,
+    )
+    sparse_industry = pd.DataFrame(index=dates, columns=symbols, dtype=object)
+    sparse_industry.loc["2020-01-03", symbols[:31]] = "A"
+    full_industry = pd.DataFrame(index=dates, columns=symbols, dtype=object)
+    full_industry.loc[:, symbols[:20]] = "A"
+    full_industry.loc[:, symbols[20:]] = "B"
+    calls = []
+
+    class FakeMatrixAdapter:
+        def load_state_panel(self, name, *, calendar, universe=None, **kwargs):
+            calls.append((name, tuple(calendar), tuple(universe or ())))
+            return full_industry.reindex(index=list(calendar), columns=list(universe or symbols))
+
+    def loader(name):
+        if name == "close":
+            return close
+        if name == "industry":
+            return sparse_industry
+        raise FileNotFoundError(name)
+
+    class DemoFactor(BaseFactor):
+        factor_code = "DEMO_INDUSTRY_GROUP_ZSCORE_POSTPROCESS"
+        factor_name = "demo industry group zscore postprocess"
+        author = "test"
+        version = "v1"
+        category = "test"
+        market = "cn"
+        frequency = "D"
+        description = "demo"
+        dependencies = (Dependency("close", window=1),)
+        post_processing = (
+            PostProcess("non_neutralized", "mad_zscore", {}, index=10),
+            PostProcess(
+                "industry_group_zscore",
+                "industry_group_zscore",
+                {"field": "industry", "source": "non_neutralized"},
+                index=20,
+            ),
+            PostProcess(
+                "market_industry_neutralized",
+                "standardize",
+                {"method": "zscore", "source": "industry_group_zscore"},
+                index=30,
+            ),
+        )
+
+        def calc(self, data):
+            return data["close"].iloc[-1]
+
+    monkeypatch.setattr(runner_module, "MatrixAdapter", FakeMatrixAdapter)
+
+    result = FactorRunner().run(
+        DemoFactor,
+        start="2020-01-02",
+        end="2020-01-03",
+        ids=symbols,
+        data_loader=loader,
+        collect_post_steps=True,
+    )
+
+    assert calls == [("industry", tuple(dates), tuple(symbols))]
+    assert result.factor_values.notna().sum().sum() > 0
+    assert "market_industry_neutralized" in result.post_processing_results
 
 
 def test_event_state_asof_accepts_mixed_timestamp_units():

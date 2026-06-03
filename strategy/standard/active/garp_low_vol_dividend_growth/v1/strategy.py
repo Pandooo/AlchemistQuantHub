@@ -23,6 +23,9 @@ _M_DVD_Y = "ricequant_cn_eq_stock_dividend_y_sum"
 _M_NP_TTM = "ricequant_cn_eq_stock_fin_is_pit_net_profit_ttm"
 _M_NP_Q = "ricequant_cn_eq_stock_fin_is_q_np_parent"
 _M_SE = "ricequant_cn_eq_stock_fin_bs_pit_sewithoutmi"
+# Legacy derived matrix: FY1 selection and 180D median are consumer logic.
+# Use raw-state gogoal_cn_eq_stock_report_forecast_by_year_forecast_dps when
+# this strategy node is migrated.
 _M_FCST_DPS = "gogoal_cn_eq_stock_forecast_dps_fy1_med"
 
 

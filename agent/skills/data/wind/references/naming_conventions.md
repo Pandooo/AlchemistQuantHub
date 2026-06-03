@@ -39,6 +39,8 @@
     │   └── all.parquet                        # AShareIndustriesClass
     ├── cn_eq_stock_consensus/
     │   └── {year}.parquet                     # AShareConsensusData
+    ├── cn_eq_stock_consensus_rolling/
+    │   └── {year}.parquet                     # AShareConsensusRollingData
     ├── cn_eq_stock_profitexpress/
     │   └── {year}.parquet                     # AShareProfitExpress
     ├── cn_eq_stock_profitnotice/
@@ -51,6 +53,12 @@
     │   └── all.parquet                        # AIndexMembers
     ├── cn_eq_index_valinfo/
     │   └── {year}.parquet                     # AIndexValuation
+    ├── cn_eq_index_wind_industries_mktinfo_1d/
+    │   └── {year}.parquet                     # AIndexWindIndustriesEOD ⟕ AIndexValuation
+    ├── cn_eq_index_wind_members/
+    │   └── all.parquet                        # AIndexMembersWIND
+    ├── cn_eq_index_wanda/
+    │   └── {year}.parquet                     # LEGACY: 881001.WI 专用包
     ├── cn_fund_basicinfo/
     │   └── all.parquet                        # ChinaMutualFundDescription
     ├── cn_fund_nav/

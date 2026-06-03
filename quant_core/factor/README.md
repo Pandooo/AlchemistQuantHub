@@ -288,6 +288,18 @@ FactorRunner().run(MyModelFactor, start="2020-01-01", end="2020-12-31", artifact
 - hook 返回 `FactorArtifactResponse(skip_score=True)` 或 `{"skip_score": true}` 时, runner 不调用 `calc`, 调用方只记录 `artifact_result.json`, 不写新的 `score.parquet` / 不触发 backtest。
 - artifact 通道只负责显式调度, 不替代 SPEC.7.4 的 runtime/checkpoint 声明; inference-only 模型仍需声明 `artifact_inputs`。
 
+## factor post_process 原子算子 (★ 2026-06-03)
+
+`quant_core.factor` 只公开可泛化的后处理原子步骤, 不承载具体业务流水线。旧版 `SINGLE_FACTORS_DAILY.py` 的五口径输出组合应写在对应 factor/pool 的业务层。
+
+- `winsorize`: 传统均值 ±Nσ 去极值, 支持 `mode=drop|clip`。
+- `mad_winsorize`: 对齐旧版 `mad_based_outlier`, 使用 `median ± sigma*MAD` 识别尾部, 并按排序把尾部线性压回 `tail_sigma` 到 `sigma` 区间。
+- `standardize(method="zscore")`: 截面 zscore; `rank_pct` / `minmax` 仍保留。
+- `neutralize(method="ols_residual")`: 连续变量 OLS 残差, 可配置 `fit_intercept`、`transform`、`standardize_field`。
+- `neutralize(method="demean"|"group_zscore", as_industry_dummy=True)` / `industry_group_zscore`: 分类变量组内处理, 行业字段走 PIT 状态面板。
+
+预定义常用原子步骤: `WINSORIZE_3SIGMA` / `MAD_WINSORIZE_3SIGMA` / `NEUTRALIZE_INDUSTRY_DEMEAN(field)` / `NEUTRALIZE_INDUSTRY_GROUP_ZSCORE(field)` / `NEUTRALIZE_SIZE_OLS(field)` / `STANDARDIZE_ZSCORE` / `STANDARDIZE_RANK`。
+
 ## score / analysis 边界 (★ 2026-05-28)
 
 `FactorRunner.run()` 只负责 score 计算, 不接受 `rebalance_period` / `n_groups` / `entry_lag`。这些参数属于后续分析层, 调用方必须从研究报告或 SPEC 显式传给 `quant_core.factor.backtest.run_score_backtest()`:

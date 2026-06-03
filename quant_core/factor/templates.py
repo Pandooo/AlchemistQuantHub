@@ -18,7 +18,7 @@ from __future__ import annotations
 #   implement handle_artifacts() in the class below.
 
 DEFAULT_TEMPLATE = '''from quant_core.factor import BaseFactor, Dependency, FactorArtifactResponse, Mask, PostProcess
-from quant_core.factor import WINSORIZE_3SIGMA, STANDARDIZE_RANK
+from quant_core.factor import MAD_WINSORIZE_3SIGMA, STANDARDIZE_RANK
 
 # Artifact commands:
 #   None by default. If this factor accepts manual scheduling via
@@ -55,13 +55,12 @@ class Factor(BaseFactor):
     # ★ 后处理管线 (可选, 由 FactorRunner 按 index 顺序执行, Web 前端可 toggle)
     # calc() 只算原始因子值, 不做中性化/标准化.
     # 空 tuple = 不做后处理.
-    # 预定义步骤: WINSORIZE_3SIGMA / NEUTRALIZE_INDUSTRY_DEMEAN(field) / NEUTRALIZE_SIZE_OLS(field) / STANDARDIZE_RANK
+    # 预定义步骤: WINSORIZE_3SIGMA / MAD_WINSORIZE_3SIGMA / NEUTRALIZE_INDUSTRY_DEMEAN(field) /
+    #   NEUTRALIZE_INDUSTRY_GROUP_ZSCORE(field) / NEUTRALIZE_SIZE_OLS(field) / STANDARDIZE_ZSCORE / STANDARDIZE_RANK
     # 自定义: PostProcess(name, method, params, index)
     post_processing = (
-        WINSORIZE_3SIGMA,                       # index=0: ±3σ 极值 drop
-        # NEUTRALIZE_INDUSTRY_DEMEAN("gild_cn_eq_stock_industry_zx1"),  # index=10: 行业 demean
-        # NEUTRALIZE_SIZE_OLS("gild_cn_eq_stock_valuation_1d_negotiablemv"),  # index=20: 市值 OLS
-        STANDARDIZE_RANK,                       # index=90: rank 百分位
+        MAD_WINSORIZE_3SIGMA,
+        STANDARDIZE_RANK,
     )
 
     # ★ Artifact 手工调度 hook (可选)
@@ -119,7 +118,7 @@ def render_default_template(
 # ── 多因子模式 (单 factor.py 多 Factor 类) ──────────────────
 
 MULTI_FACTOR_HEADER = """from quant_core.factor import BaseFactor, Dependency, FactorArtifactResponse, PostProcess
-from quant_core.factor import WINSORIZE_3SIGMA, STANDARDIZE_RANK
+from quant_core.factor import MAD_WINSORIZE_3SIGMA, STANDARDIZE_RANK
 
 # Artifact commands:
 #   None by default. If any class in this file accepts manual scheduling via
@@ -145,7 +144,8 @@ MULTI_FACTOR_CLASS_TEMPLATE = """class {class_name}(BaseFactor):
     # 如需 ST/停牌/涨跌停过滤, 在此声明 masks = (Mask(...), ...) — 见 base.py Mask dataclass.
     # 启用时需 `from quant_core.factor import Mask` 加到本文件顶部 import.
     post_processing = (
-        WINSORIZE_3SIGMA,
+        MAD_WINSORIZE_3SIGMA,
+        STANDARDIZE_RANK,
     )
 
     # Artifact 手工调度 hook (可选): 有训练/权重补齐/只推理需求时, 先在文件顶部

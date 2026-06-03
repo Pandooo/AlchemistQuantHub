@@ -18,7 +18,7 @@ import argparse
 import sys
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
+PROJECT_ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(PROJECT_ROOT))
 from common.cache_path import WIND_CACHE as CACHE_DIR
 
@@ -83,6 +83,11 @@ DATASETS = {
         "pk": ["wind_code", "est_dt", "est_report_dt", "consen_data_cycle_typ"],
         "expected_cols": ["wind_code", "est_dt", "est_report_dt"],
     },
+    "cn_eq_stock_consensus_rolling": {
+        "pattern": "cn_eq_stock_consensus_rolling/*.parquet",
+        "pk": ["wind_code", "est_dt", "rolling_type"],
+        "expected_cols": ["wind_code", "est_dt", "rolling_type"],
+    },
     "cn_eq_stock_profitexpress": {
         "pattern": "cn_eq_stock_profitexpress/*.parquet",
         "pk": ["wind_code", "report_period"],
@@ -105,13 +110,23 @@ DATASETS = {
     },
     "cn_eq_index_members": {
         "pattern": "cn_eq_index_members/all.parquet",
-        "pk": ["s_info_windcode", "s_con_windcode", "s_con_indate"],
-        "expected_cols": ["s_info_windcode", "s_con_windcode", "s_con_indate"],
+        "pk": ["wind_code", "s_con_windcode", "s_con_indate"],
+        "expected_cols": ["wind_code", "s_con_windcode", "s_con_indate"],
     },
     "cn_eq_index_valinfo": {
         "pattern": "cn_eq_index_valinfo/*.parquet",
         "pk": ["wind_code", "trade_dt"],
         "expected_cols": ["wind_code", "trade_dt"],
+    },
+    "cn_eq_index_wind_industries_mktinfo_1d": {
+        "pattern": "cn_eq_index_wind_industries_mktinfo_1d/*.parquet",
+        "pk": ["wind_code", "trade_dt"],
+        "expected_cols": ["wind_code", "trade_dt", "s_dq_close"],
+    },
+    "cn_eq_index_wind_members": {
+        "pattern": "cn_eq_index_wind_members/all.parquet",
+        "pk": ["wind_code", "s_con_windcode", "s_con_indate"],
+        "expected_cols": ["wind_code", "s_con_windcode", "s_con_indate"],
     },
     "cn_fund_basicinfo": {
         "pattern": "cn_fund_basicinfo/all.parquet",

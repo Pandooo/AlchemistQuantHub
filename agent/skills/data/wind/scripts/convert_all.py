@@ -15,9 +15,9 @@ import argparse
 import sys
 from pathlib import Path
 
-_SKILL_DIR = Path(__file__).resolve().parents[1]
-DEFAULT_SRC = _SKILL_DIR / "source" / "Wind数据字典"
-DEFAULT_OUT = _SKILL_DIR / "source" / "Wind数据字典md-csv"
+PROJECT_ROOT = Path(__file__).resolve().parents[5]
+DEFAULT_SRC = PROJECT_ROOT / ".platform" / "Wind数据字典"
+DEFAULT_OUT = PROJECT_ROOT / ".platform" / "Wind数据字典md-csv"
 
 
 def _convert_pdfs(src: Path, out: Path, overwrite: bool) -> tuple[int, int, int]:
