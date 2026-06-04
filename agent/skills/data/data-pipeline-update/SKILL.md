@@ -1,6 +1,6 @@
 ---
 name: data-pipeline-update
-description: 数据三级链路自动更新编排 skill。当 raw 已由供应商 skill、人工搬运、hook、cron 或 plugin 调度更新后，使用本 skill 根据 raw 水位和数据血缘发现受影响的 matrix、standard factor cache、standard strategy cache，生成拓扑增量更新 plan，按计划构建可并行执行单元，并完成 align/dq/StateIndex 校验。边界：不负责 raw 拉取，不绕过 matrix-build/factor-standard/strategy runner，不手写 matrix/cache 路径。
+description: 数据三级链路自动更新编排 skill。当 raw 已由供应商 skill、人工搬运、hook、cron 或 plugin 调度更新后，使用本 skill 根据 raw 水位和数据血缘发现受影响的 matrix、standard factor cache、standard strategy cache，生成拓扑增量更新 plan，按计划构建可并行执行单元，并完成 align/dq/StateIndex 校验。边界：不负责 raw 拉取，不绕过 matrix/factor-standard/strategy runner，不手写 matrix/cache 路径。
 allowed-tools: [Read, Glob, Grep, Bash, AskUserQuestion]
 ---
 
@@ -13,13 +13,13 @@ argument-hint: [plan|run|resume|status] (--raw RAW_DATASET... | --matrix MATRIX.
 phase: forward/align/backward
 depends-on:
   - raw 已由 auto-data 源 skill / 人工 / hook / cron 更新完成
-  - agent/skills/data/matrix-build/SKILL.md
+  - agent/skills/data/matrix/SKILL.md
   - agent/skills/data/factor-standard/SKILL.md
   - quant_core.data.adapter.MatrixCatalog / MatrixUpdater
   - quant_core.state_index
 produces:
   - 增量更新 plan (matrix/factor/strategy 拓扑层 + 并行单元)
-  - .data/matrix/<name>.parquet + .md (通过 matrix-build)
+  - .data/matrix/<name>.parquet + .md (通过 matrix)
   - .data/cache/factor/... (通过 factor-standard)
   - .data/cache/strategy/... (仅在已有策略维护入口可执行时)
   - .data/dq_reports/* (align/dq 报告)
@@ -33,7 +33,7 @@ produces:
 | 层 | 执行入口 | 本 skill 的职责 |
 |---|---|---|
 | raw | 各供应商 skill / 人工 / hook / cron | 只接收“已更新”事件和水位，不拉 raw |
-| matrix | `/auto-data:matrix-build` + `MatrixUpdater` | 找受影响 matrix，决定 incremental/rebuild，执行后验收 |
+| matrix | `/auto-data:matrix` + `MatrixUpdater` | 找受影响 matrix，决定 incremental/rebuild，执行后验收 |
 | temp matrix | owner factor/strategy/research 管线 | 仅当 temp metadata 声明的上游 matrix 命中本轮更新时生成 L2 节点；不走 raw→matrix |
 | factor cache | `/auto-data:factor-standard` | 用 matrix/temp_matrix 影响反查找因子，按拓扑更新 score/cache/analysis |
 | strategy cache | `StateIndex` + strategy runner/gateway | 找受影响策略；已有维护入口则执行，否则产出阻塞计划 |
@@ -42,7 +42,7 @@ produces:
 ## 边界
 
 - 不管理 raw 周期任务。raw 的供应商频率、quota、交易日历和抓取策略仍归 7 源 skill。
-- 不直接写 `.data/matrix`；matrix 写入只能通过 `matrix-build` / `raw_to_matrix` / `MatrixUpdater`。
+- 不直接写 `.data/matrix`；matrix 写入只能通过 `matrix` / `raw_to_matrix` / `MatrixUpdater`。
 - 不把 `temp_*` 当基础 matrix 更新；temp matrix 物理落 `.data/temp_matrix/`, 由 owner 管线更新。
 - 不手写 `.data/cache/factor` 或 `.data/cache/strategy` 路径；factor 走 `factor-standard`，strategy 走现有 strategy runner/standard 维护入口。
 - 不自行降窗口、改区间、跳过字段。遇到数据缺失或 matrix 越界，按 AGENTS.md 的数据妥协流程问用户。
@@ -64,11 +64,14 @@ produces:
 .venv/bin/python3 agent/skills/data/data-pipeline-update/scripts/lineage_scan.py --top 30
 .venv/bin/python3 agent/skills/data/data-pipeline-update/scripts/lineage_scan.py --mtime-only --top 30
 .venv/bin/python3 agent/skills/data/data-pipeline-update/scripts/lineage_scan.py --json
+.venv/bin/python3 agent/skills/data/data-pipeline-update/scripts/audit_raw_registry_alignment.py --top 30
 .venv/bin/python3 agent/skills/data/data-pipeline-update/scripts/plan_matrix_updates.py --top 30
 ```
 
 `lineage_scan.py` 只读 `.data/matrix/*.md`、matrix parquet 水位和 raw 水位；`--mtime-only` 是快速巡检，会漏掉 raw watermark 大于 matrix watermark 但 mtime 不晚于 matrix 的情况。不得在该阶段触发 `raw_to_matrix`、`factor-standard update` 或 strategy runner。
-`plan_matrix_updates.py` 在扫描结果上叠加 `references/raw-to-matrix-build-registry.yaml`，只输出哪些 matrix 已有自动构建入口、哪些只是候选、哪些必须补专用 builder；已补齐的契约会在 plan 节点中带出 `loader / fields_spec / md_meta`，供后续 run 阶段路由 `/auto-data:matrix-build` 使用。
+`audit_raw_registry_alignment.py` 只读 `.data/raw/**/README.md` 与 `references/raw-to-matrix-build-registry.yaml`，校验 raw form 标签、字段角色、INDEX/PENDING 排除说明、form 级 handler 契约和现有 matrix contracts 的 raw_path 覆盖关系；该脚本不写 matrix/cache。
+`matrix_new` 全量分类是阶段性治理验收工具, 不作为本 skill 的生产入口；当前只保留在根目录 `tests/matrix_new_staging_tool.py`, 用于审计 staging 文档, 不复制 parquet、不替换 `.data/matrix/`。
+`plan_matrix_updates.py` 在扫描结果上叠加 `references/raw-to-matrix-build-registry.yaml`，只输出哪些 matrix 已有自动构建入口、哪些只是候选、哪些必须补专用 builder；已补齐的契约会在 plan 节点中带出 `loader / fields_spec / md_meta`，供后续 run 阶段路由 `/auto-data:matrix` 使用。
 
 ## 必读事实源
 
@@ -132,7 +135,7 @@ matrix_event = {matrix_name, previous_watermark, current_watermark, trigger}
 | raw 水位未超过 matrix 水位 | `noop` |
 | 转换契约不清楚 | `blocked_ask_user` |
 
-执行时读 `/auto-data:matrix-build`，按其 `build/update` 流程调用 `MatrixUpdater` 或 `raw_to_matrix`。不要在本 skill 中复制 raw→matrix 细节。
+执行时读 `/auto-data:matrix`，按其 `build/update` 流程调用 `MatrixUpdater` 或 `raw_to_matrix`。不要在本 skill 中复制 raw→matrix 细节。
 
 ### 4. matrix → factor 影响发现与更新
 

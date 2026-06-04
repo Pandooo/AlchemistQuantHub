@@ -1,0 +1,62 @@
+---
+matrix_schema:
+  ann_date_col: s_con_indate
+  biz_date_col: s_con_indate
+  symbol_col: s_con_windcode
+  form: OOTV
+  object1_col: wind_code
+  object2_col: s_con_windcode
+  start_date_col: s_con_indate
+  end_date_col: s_con_outdate
+  state_semantics: interval_membership_state
+  missing_semantics: explicit_absent_after_interval_expand
+  field_roles:
+    ann_date: s_con_indate
+    biz_date: s_con_indate
+    symbol: s_con_windcode
+    object1: wind_code
+    object2: s_con_windcode
+    start_date: s_con_indate
+    end_date: s_con_outdate
+---
+
+# cn_eq_index_members — Wind 普通指数成分历史
+
+> 导航: [[raw/wind/README|← Wind]] · [[raw/wind/FIELD_INDEX|字段索引]]
+> 下游: [[matrix/CATALOG|matrix catalog]]
+
+## 数据来源
+
+Wind 金融终端 Oracle 落地库，源表 `AIndexMembers`。
+
+接入方式: `agent/skills/data/wind/scripts/wind_export.py --only index_all` 远端导出，邮件搬运后用 `wind_import.py` 导入。
+
+## 目录结构
+
+```
+cn_eq_index_members/
+├── README.md
+└── all.parquet
+```
+
+## 覆盖
+
+- 分区: snapshot
+- 行数: 962,602
+- 指数数: 2,449 个 `wind_code`
+- 主键: `(wind_code, s_con_windcode, s_con_indate)`
+
+## 字段定义
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `wind_code` | str | 指数 Wind 代码 |
+| `s_con_windcode` | str | 成分股 Wind 代码 |
+| `s_con_indate` | str | 纳入日期, YYYYMMDD |
+| `s_con_outdate` | str | 剔除日期, YYYYMMDD |
+| `cur_sign` | int | 最新标志, 1=当前成分 |
+
+## 已知限制
+
+- 这是普通指数成分表，不包含 Wind 自编指数成分；后者见 [[raw/wind/cn_eq_index_wind_members/README|cn_eq_index_wind_members]]。
+- 成分事件表转 membership matrix 时必须保留 `s_con_outdate` 语义，不能只按 `cur_sign` 推断历史。

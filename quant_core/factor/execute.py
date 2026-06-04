@@ -559,6 +559,8 @@ def _execute_basefactor(
             df = df[~df.index.duplicated(keep="last")]
         _normalize_date_index(df)
         _normalize_symbol_columns(df)
+        if df.columns.duplicated().any():
+            df = df.loc[:, ~df.columns.duplicated(keep="last")]
         df = df.sort_index().sort_index(axis=1)
         if ids and field_name not in preserve_column_fields:
             df = df.reindex(columns=ids)
@@ -1059,7 +1061,7 @@ def _build_all_market_listed_context(
     except Exception as exc:  # noqa: BLE001
         raise ValueError(
             "Universe.all_market 需要 listed_date matrix 做 symbol PIT 裁剪: "
-            f"{ALL_MARKET_LISTED_DATE_FIELD}. 请先走 matrix-build 构建该 matrix。"
+            f"{ALL_MARKET_LISTED_DATE_FIELD}. 请先走 /auto-data:matrix 构建该 matrix。"
         ) from exc
     if isinstance(listed.index, pd.MultiIndex) and listed.index.nlevels == 2:
         listed = listed.reset_index(level="ann_date", drop=True)

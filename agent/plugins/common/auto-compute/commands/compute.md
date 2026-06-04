@@ -102,7 +102,7 @@ produces:
 |---------|--------|
 | 训练完成 + 结果可用 | 建议 [[agent/skills/factor/backtest/SKILL.md\|/auto-factor-replicate:backtest]] |
 | 远端执行失败 | 检查日志，调整参数后重试 |
-| 数据不完整 | 建议 [[agent/skills/data/matrix-build/SKILL.md\|/auto-data:matrix-build]] (或对应数据源 skill) 补充数据后重新打包 |
+| 数据不完整 | 建议 [[agent/skills/data/matrix/SKILL.md\|/auto-data:matrix]] (或对应数据源 skill) 补充数据后重新打包 |
 
 ## §7 关联资源
 
@@ -112,7 +112,7 @@ produces:
 | 脚本 | [[agent/skills/compute/featurize/scripts/pack.py\|pack.py]] | analyze (Phase 0 检查) + pack (打包) (§2 / §4.1 / §4.2) |
 | 脚本 | [[agent/skills/compute/featurize/scripts/sync.py\|sync.py]] | full (全流程) + status (远端状态) (§4.3 / §4.4) |
 | skill (下游) | [[agent/skills/factor/backtest/SKILL.md\|/auto-factor-replicate:backtest]] | 训练完成后回测路由 (§3 / §6) |
-| skill (上游补数) | [[agent/skills/data/matrix-build/SKILL.md\|/auto-data:matrix-build]] | 数据不完整时补 matrix (§6) |
+| skill (上游补数) | [[agent/skills/data/matrix/SKILL.md\|/auto-data:matrix]] | 数据不完整时补 matrix (§6) |
 | Python 工具 | `common.parallel.pmap / pstarmap` | Phase 0 ABORT 时本地多进程备选 (§2) |
 | 配置文件 | `config/featurize.yaml` | api_token / dataset_uuid / ssh (gitignored) |
 | 派生产物 | `<target>/cloud_deploy/` + `rounds/r{N}/` | 实际由 [[agent/skills/compute/featurize/SKILL.md\|featurize]] §11 列出 |

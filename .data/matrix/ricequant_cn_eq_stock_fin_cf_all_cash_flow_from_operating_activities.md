@@ -1,0 +1,64 @@
+# ricequant_cn_eq_stock_fin_cf_all_cash_flow_from_operating_activities
+
+> 上游: [[raw/ricequant/cn_cs_fin/README|cn_cs_fin]]
+
+## 1. 来源信息
+- matrix 来源: ricequant.cn_cs_fin/cf/ALL - cash_flow_from_operating_activities
+- 数据变形描述: OTV dual index PIT: ann=info_date, biz=quarter, value=cash_flow_from_operating_activities
+- 初始化时间: 2026-06-03
+- 更新时间: 2026-06-03
+- 初始化用户: agent
+- 当前版本: v2 (更新原因: 初始化)
+
+## 2. raw 使用描述
+- 来源 raw: [[raw/ricequant/cn_cs_fin/cf/ALL/README|ALL]]
+- raw 字段: secu_code, quarter, info_date, cash_flow_from_operating_activities
+- 提取片段: raw[['secu_code','quarter','info_date','cash_flow_from_operating_activities']] -> pivot(ann=info_date,biz=quarter,sym=secu_code,val='cash_flow_from_operating_activities')
+
+## 3. 使用限制 + 数据局限
+- 适用范围: A 股全市场现金流量表 PIT 全版本
+- 时间范围: 2005-03-31 - 2026-03-31
+- 复权方式: 不复权
+- 频率: 1q
+- 已知局限: 保留 RQData ALL 全版本 PIT; 消费端必须按 ann_date <= T 取最新可见值。; biz_date 按 raw README 的 biz_date_is_quarter=True 解析为季度末; 本次重建修正旧矩阵季度起始日语义。
+
+## 4. 数据替代方向
+### 4.1 同类型 (不同源)
+- (待 agent 补充)
+
+### 4.2 同源其他可替代
+- [[matrix/ricequant_cn_eq_stock_fin_is_all_net_profit_parent_company|ricequant_cn_eq_stock_fin_is_all_net_profit_parent_company]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_is_all_net_profit_parent_company
+- [[matrix/ricequant_cn_eq_stock_fin_is_q_np_parent|ricequant_cn_eq_stock_fin_is_q_np_parent]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_is_q_np_parent
+- [[matrix/ricequant_cn_eq_stock_fin_is_ttm_np_parent_company_owners|ricequant_cn_eq_stock_fin_is_ttm_np_parent_company_owners]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_is_ttm_np_parent_company_owners
+- [[matrix/ricequant_cn_eq_stock_fin_bs_all_total_equity|ricequant_cn_eq_stock_fin_bs_all_total_equity]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_bs_all_total_equity
+- [[matrix/ricequant_cn_eq_stock_fin_bs_pit_undistributed_profit|ricequant_cn_eq_stock_fin_bs_pit_undistributed_profit]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_bs_pit_undistributed_profit
+- [[matrix/ricequant_cn_eq_stock_fin_is_all_net_profitTTM|ricequant_cn_eq_stock_fin_is_all_net_profitTTM]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_is_all_net_profitTTM
+- [[matrix/ricequant_cn_eq_stock_fin_bs_all_advance_from_customers|ricequant_cn_eq_stock_fin_bs_all_advance_from_customers]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_bs_all_advance_from_customers
+- [[matrix/ricequant_cn_eq_stock_fin_is_pit_net_profit_ttm|ricequant_cn_eq_stock_fin_is_pit_net_profit_ttm]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_is_pit_net_profit_ttm
+- [[matrix/ricequant_cn_eq_stock_fin_is_all_operating_revenueTTM|ricequant_cn_eq_stock_fin_is_all_operating_revenueTTM]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_is_all_operating_revenueTTM
+- [[matrix/ricequant_cn_eq_stock_fin_bs_all_short_term_loans|ricequant_cn_eq_stock_fin_bs_all_short_term_loans]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_bs_all_short_term_loans
+- [[matrix/ricequant_cn_eq_stock_fin_is_all_basic_earnings_per_share|ricequant_cn_eq_stock_fin_is_all_basic_earnings_per_share]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_is_all_basic_earnings_per_share
+- [[matrix/ricequant_cn_eq_stock_fin_bs_all_equity_parent_company|ricequant_cn_eq_stock_fin_bs_all_equity_parent_company]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_bs_all_equity_parent_company
+- [[matrix/ricequant_cn_eq_stock_fin_bs_pit_sewithoutmi|ricequant_cn_eq_stock_fin_bs_pit_sewithoutmi]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_bs_pit_sewithoutmi
+- [[matrix/ricequant_cn_eq_stock_fin_bs_all_prepayment|ricequant_cn_eq_stock_fin_bs_all_prepayment]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_bs_all_prepayment
+- [[matrix/ricequant_cn_eq_stock_fin_is_ttm_operating_revenue|ricequant_cn_eq_stock_fin_is_ttm_operating_revenue]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_is_ttm_operating_revenue
+- [[matrix/ricequant_cn_eq_stock_fin_is_all_adjusted_net_profit|ricequant_cn_eq_stock_fin_is_all_adjusted_net_profit]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_is_all_adjusted_net_profit
+- [[matrix/ricequant_cn_eq_stock_fin_is_all_operating_revenue|ricequant_cn_eq_stock_fin_is_all_operating_revenue]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_is_all_operating_revenue
+- [[matrix/ricequant_cn_eq_stock_fin_is_all_gross_profit|ricequant_cn_eq_stock_fin_is_all_gross_profit]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_is_all_gross_profit
+- [[matrix/ricequant_cn_eq_stock_fin_bs_all_contract_liabilities|ricequant_cn_eq_stock_fin_bs_all_contract_liabilities]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_bs_all_contract_liabilities
+- [[matrix/ricequant_cn_eq_stock_fin_bs_all_net_accts_receivable|ricequant_cn_eq_stock_fin_bs_all_net_accts_receivable]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_bs_all_net_accts_receivable
+- [[matrix/ricequant_cn_eq_stock_fin_bs_all_cash_equivalent|ricequant_cn_eq_stock_fin_bs_all_cash_equivalent]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_bs_all_cash_equivalent
+- [[matrix/ricequant_cn_eq_stock_fin_is_all_np_parent_company_ownersTTM|ricequant_cn_eq_stock_fin_is_all_np_parent_company_ownersTTM]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_is_all_np_parent_company_ownersTTM
+- [[matrix/ricequant_cn_eq_stock_fin_cf_all_cash_flow_from_operating|ricequant_cn_eq_stock_fin_cf_all_cash_flow_from_operating]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_cf_all_cash_flow_from_operating
+- [[matrix/ricequant_cn_eq_stock_fin_cf_all_fcfe|ricequant_cn_eq_stock_fin_cf_all_fcfe]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_cf_all_fcfe
+- [[matrix/ricequant_cn_eq_stock_fin_bs_all_inventory|ricequant_cn_eq_stock_fin_bs_all_inventory]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_bs_all_inventory
+- [[matrix/ricequant_cn_eq_stock_fin_cf_all_fcff|ricequant_cn_eq_stock_fin_cf_all_fcff]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_cf_all_fcff
+- [[matrix/ricequant_cn_eq_stock_fin_bs_all_long_term_loans|ricequant_cn_eq_stock_fin_bs_all_long_term_loans]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_bs_all_long_term_loans
+- [[matrix/ricequant_cn_eq_stock_fin_bs_all_accts_payable|ricequant_cn_eq_stock_fin_bs_all_accts_payable]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_bs_all_accts_payable
+- [[matrix/ricequant_cn_eq_stock_fin_bs_all_total_assets|ricequant_cn_eq_stock_fin_bs_all_total_assets]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_bs_all_total_assets
+- [[matrix/ricequant_cn_eq_stock_fin_cf_all_cash_equivalent_increase|ricequant_cn_eq_stock_fin_cf_all_cash_equivalent_increase]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_cf_all_cash_equivalent_increase
+- [[matrix/ricequant_cn_eq_stock_fin_bs_all_net_fixed_assets|ricequant_cn_eq_stock_fin_bs_all_net_fixed_assets]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_bs_all_net_fixed_assets
+- [[matrix/ricequant_cn_eq_stock_fin_bs_all_total_liabilities|ricequant_cn_eq_stock_fin_bs_all_total_liabilities]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_bs_all_total_liabilities
+- [[matrix/ricequant_cn_eq_stock_fin_is_all_net_profit_deduct_non_recurring_pnl|ricequant_cn_eq_stock_fin_is_all_net_profit_deduct_non_recurring_pnl]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_is_all_net_profit_deduct_non_recurring_pnl
+- [[matrix/ricequant_cn_eq_stock_fin_is_ttm_total_profit|ricequant_cn_eq_stock_fin_is_ttm_total_profit]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_is_ttm_total_profit
+- [[matrix/ricequant_cn_eq_stock_fin_bs_all_construction_in_progress|ricequant_cn_eq_stock_fin_bs_all_construction_in_progress]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_bs_all_construction_in_progress

@@ -25,7 +25,7 @@ auto-data/
 - `mkt` — 内部 MKT Oracle 库
 
 **5 数据 skill** (在 `agent/skills/data/`):
-- `matrix-build` — raw → matrix 转换 (★ 新建, 包装 quant_core.data.adapter.raw_to_matrix)
+- `matrix` — matrix 增删改查与审计总入口 (包装 `quant_core.data.matrix`)
 - `factor-standard` — 标准因子 score cache / 标准回测 / 状态维护调度 (包装 data/pipeline/sources/factor_standard CLI)
 - `data-pipeline-update` — raw 更新后按血缘规划 matrix → factor → strategy 全局增量更新
 - `align` — 五方一致性审计 (物理迁自 AAQ data-align, 接 quant_core.data.align)
@@ -35,8 +35,8 @@ auto-data/
 
 ```
 .data/raw/  ← 7 源 skill (forward 拉数据)
-   ↓ matrix-build (raw → matrix 5 形态转换)
-.data/matrix/  ← matrix-build (检索/提取/更新/反查/视图) + data-pipeline-update (血缘调度)
+   ↓ matrix (raw → matrix 5 形态转换)
+.data/matrix/  ← matrix (检索/提取/更新/反查/视图) + data-pipeline-update (血缘调度)
    ↓ factor/strategy 调 quant_core 算法
 .data/cache/  ← factor-standard / FactorRunner / CacheWriter 自动落地
 
@@ -47,7 +47,7 @@ auto-data/
 
 | 阶段 | skill |
 |---|---|
-| forward | 7 源 skill (拉 raw) + matrix-build (raw → matrix) + data-pipeline-update (raw 更新后全链路调度) + factor-standard (standard factor cache/update/backtest) |
+| forward | 7 源 skill (拉 raw) + matrix (raw → matrix) + data-pipeline-update (raw 更新后全链路调度) + factor-standard (standard factor cache/update/backtest) |
 | align | align (一致性) + dq (质量) |
 | backward | matrix.update (增量) + factor-standard affected/status 投影 + regenerate_md_alternatives (修复) |
 
@@ -56,7 +56,8 @@ auto-data/
 ## 与 quant_core 的依赖
 
 本插件不直接实现, 全部走 quant_core:
-- `quant_core.data.adapter` (MatrixAdapter / MatrixCatalog / MatrixUpdater / CacheWriter)
+- `quant_core.data.matrix` (MatrixAdapter / MatrixBuilder / MatrixUpdater / MatrixAuditor / delete_matrix)
+- `quant_core.data.adapter` (底层 form handlers / raw_to_matrix / catalog implementation)
 - `quant_core.data.raw_layer` (RawSpec / ParquetPartitionLoader / RawCatalog)
 - `quant_core.data.dq` (full_check / incremental_check / DQReport)
 - `quant_core.data.align` (audit / regenerate_md_alternatives)

@@ -1066,7 +1066,7 @@ matrix_schema:
 
 ## 使用约束
 
-这是 raw 层全量落地，不可被因子、策略或 Web 直接消费。需要使用时，先根据 `manifest.json` 定位字段所在 chunk，再按年度读取该 chunk 下的 batch parquet，并通过 matrix-build 转成具体 matrix。
+这是 raw 层全量落地，不可被因子、策略或 Web 直接消费。需要使用时，先根据 `manifest.json` 定位字段所在 chunk，再按年度读取该 chunk 下的 batch parquet，并通过 `/auto-data:matrix` 或 `python -m quant_core.data.matrix build` 转成具体 matrix。
 
 """
         (root / "README.md").write_text(readme, encoding="utf-8")

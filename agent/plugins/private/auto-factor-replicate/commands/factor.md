@@ -165,7 +165,7 @@ grep -r "文献ID.*{doc_id}" factor/research/*/SPEC.md
 |-------------|------|--------|
 | 无任何产物 | — | [[agent/skills/factor/spec/SKILL.md\|spec]] (先执行 §3.1 查重守卫) |
 | spec 完成 | `has_source_report=true` | **询问**: "SPEC 基于研报生成，要先做 [[agent/skills/factor/align/SKILL.md\|align]] `--mode spec-only` 对齐检查，还是直接进入 [[agent/skills/factor/construct/SKILL.md\|construct]]？" |
-| spec 完成 | `has_source_report=false` | [[agent/skills/factor/construct/SKILL.md\|construct]] (其 §2.1 自动检查数据就绪，缺失时询问用户后路由到 [[agent/skills/data/matrix-build/SKILL.md\|/auto-data]]) |
+| spec 完成 | `has_source_report=false` | [[agent/skills/factor/construct/SKILL.md\|construct]] (其 §2.1 自动检查数据就绪，缺失时询问用户后路由到 [[agent/skills/data/matrix/SKILL.md\|/auto-data]]) |
 | align(spec-only) 完成 | 有高优先级补充项 | [[agent/skills/factor/spec/SKILL.md\|spec]] (更新 SPEC) |
 | align(spec-only) 完成 | 无重大遗漏 | [[agent/skills/factor/construct/SKILL.md\|construct]] |
 | construct 完成 | — | [[agent/skills/factor/backtest/SKILL.md\|backtest]] (FactorRunner 跑所有 Factor 类 → factors/) |
@@ -182,7 +182,7 @@ grep -r "文献ID.*{doc_id}" factor/research/*/SPEC.md
 
 | 路径 | 条件 | AI 行为 |
 |---|---|---|
-| 直接注册到 data pipeline | matrix 语义明确、可复用、或原始数据转换稳定 | 调 [[agent/skills/data/matrix-build/SKILL.md\|/auto-data:matrix-build]]，在 `data/pipeline/sources/<group>/<dataset>/` 建 README/CLI/脚本并落 matrix |
+| 直接注册到 data pipeline | matrix 语义明确、可复用、或原始数据转换稳定 | 调 [[agent/skills/data/matrix/SKILL.md\|/auto-data:matrix]]，在 `data/pipeline/sources/<group>/<dataset>/` 建 README/CLI/脚本并落 matrix |
 | 先落 research 草稿 | 特征工程还在 r1 探索，需要快速验证报告未披露细节 | 可临时写 `exploration/build*matrix*.py`，SPEC 标 `provisional_matrix_builder`；进入 standard 前迁移到 data pipeline |
 
 standard 节点会校验: 若 research 私有脚本仍含 raw→matrix 实逻辑，标准化拒绝。standard 包只保留因子定义与 matrix 依赖，不携带 matrix 构建脚本。
@@ -237,7 +237,7 @@ standard 节点会校验: 若 research 私有脚本仍含 raw→matrix 实逻辑
 | skill (主线) | [[agent/skills/factor/align/SKILL.md\|align]] | spec-only / full 对齐审计 |
 | skill (主线) | [[agent/skills/factor/standard/SKILL.md\|standard]] | Phase 4 标准化入库 |
 | skill (旁路由) | [[agent/skills/factor/experience/SKILL.md\|experience]] | 经验蒸馏 |
-| 跨插件 skill | [[agent/skills/data/matrix-build/SKILL.md\|matrix-build]] (auto-data) | 数据缺口补齐 (§3.3) |
+| 跨插件 skill | [[agent/skills/data/matrix/SKILL.md\|matrix]] (auto-data) | 数据缺口补齐 (§3.3) |
 | reference | [[agent/skills/factor/align/references/iteration_principles.md\|iteration_principles.md]] | r2+ 迭代核心理念 (align full 后必读) |
 | reference | [[agent/skills/factor/experience/references/retrieval_protocol.md\|retrieval_protocol.md]] | 经验读写闭环协议 |
 | 派生产物 | `factor/research/<user>/<name>/manifest.json` | per-research 流水线方法事实源 |

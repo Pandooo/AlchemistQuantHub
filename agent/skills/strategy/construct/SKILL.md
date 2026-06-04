@@ -88,9 +88,9 @@ skip-allowed: true
 
 **数据结构随管线迭代频繁变化** — 主 agent 不得预设数据源清单 / 缓存路径结构 / 字段分区方式.
 
-**默认路径 — 主 agent 直接调 matrix-build skill 盘点** (适合 ≤ 5 项数据需求):
+**默认路径 — 主 agent 直接调 matrix skill 盘点** (适合 ≤ 5 项数据需求):
 
-读 [[agent/skills/data/matrix-build/SKILL.md|matrix-build SKILL]] §4 search 章节, 直接 import `MatrixCatalog.suggest / search_md / get_by_field` 现场盘点. 同时确认 SPEC.5 / §7 内的 `<source>_cn_eq_*` matrix unique_name 都能在 catalog 找到.
+读 [[agent/skills/data/matrix/SKILL.md|matrix SKILL]] §4 search 章节, 直接 import `MatrixCatalog.suggest / search_md / get_by_field` 现场盘点. 同时确认 SPEC.5 / §7 内的 `<source>_cn_eq_*` matrix unique_name 都能在 catalog 找到.
 
 **可选: 委派 auto-data-ops subagent** (仅 SPEC.5 数据需求 ≥ 6 项 / 多源混合 / 上下文压力大): 见 spec SKILL §1.6 调用模板, 模板内只要求 read-only, 不执行 fetch / build.
 
@@ -493,7 +493,7 @@ construct 完成 (CP 1-3 全 PASS) 后, 自动进入下一阶段:
 | skill (上游) | [[agent/skills/strategy/spec/SKILL.md\|spec]] | SPEC.md 来源 (Phase 1) |
 | skill (下游) | [[agent/skills/strategy/backtest/SKILL.md\|backtest]] | 完整回测 + 业务嗅探 (§6) |
 | skill (下游) | [[agent/skills/strategy/align/SKILL.md\|align]] | 数值对账 (§6) |
-| skill (跨插件) | [[agent/skills/data/matrix-build/SKILL.md\|matrix-build]] | 数据缺口补齐 (§2.1) |
+| skill (跨插件) | [[agent/skills/data/matrix/SKILL.md\|matrix]] | 数据缺口补齐 (§2.1) |
 | reference (跨域) | `quant_core/factor/ops/catalog.yaml` + `operators/*.md` | 已有算子公式只读参考 (§2.3 算子术语对齐) |
 | reference (跨 skill) | [[agent/skills/strategy/experience/references/retrieval_protocol.md\|retrieval_protocol.md]] | CP 失败时经验辅助 (§4.3) |
 | Subagent | `auto-data-ops` | 大批量数据盘点 (§2.1) |

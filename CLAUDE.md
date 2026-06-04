@@ -86,9 +86,9 @@
 
 ### ★ 数据治理执行模型 (P10)
 
-**主 agent 是数据运维的默认执行人** (直接调 `quant_core.data.adapter`), `auto-data-ops` subagent 仅做 read-only 盘点 (≥ 6 项需求时可委派). subagent 不执行 fetch / build / write — 越权时回复 "out of scope".
+**主 agent 是数据运维的默认执行人** (直接调 `quant_core.data.matrix`), `auto-data-ops` subagent 仅做 read-only 盘点 (≥ 6 项需求时可委派). subagent 不执行 fetch / build / write — 越权时回复 "out of scope".
 
-详细规范见 `agent/subagents/auto-data-ops.md` 与 `agent/skills/data/matrix-build/SKILL.md`.
+详细规范见 `agent/subagents/auto-data-ops.md` 与 `agent/skills/data/matrix/SKILL.md`.
 
 ---
 
@@ -99,7 +99,7 @@
 | 用户意图 | 路由 |
 |---------|------|
 | "查一下有没有 XX 数据 / 数据可用性盘点" | **`auto-data-ops` subagent (Task A)** → 返回 L3/L2/L1 HIT/MISS 清单 → 主 agent AskUserQuestion |
-| "拉一下 XX 数据 / 接入新数据源" | **`auto-data-ops` subagent (Task B)** 或 `auto-data` plugin → `agent/skills/data/<source>/` 接入 → `matrix-build` → `align` + `dq` |
+| "拉一下 XX 数据 / 接入新数据源" | **`auto-data-ops` subagent (Task B)** 或 `auto-data` plugin → `agent/skills/data/<source>/` 接入 → `matrix` → `align` + `dq` |
 | "我想研究 XX 因子 / 复现 XX 因子" | `auto-factor-replicate` private plugin → `factor-spec` (写 SPEC) → `factor-construct` → `factor-backtest` (含业务嗅探) → `factor-align` (有研报时) → `factor-standard` |
 | "把这个因子加进库 / 标准化" | `auto-factor-replicate` → `factor-standard` (research → standard, 必经 backtest 无 SUSPECT + align hard gate) |
 | "复现某篇论文/研报" | `auto-factor-replicate` → spec → construct → backtest → align → experience; `auto-strategy-replicate` → spec → construct → backtest → align → experience |
@@ -261,7 +261,7 @@ research 项目必须显式声明流水线方法:
    - 数据问题的**具体范围** (matrix 名 / 起止日期 / 截断点 / 影响哪些 symbol)
    - **对 SPEC 哪个参数有影响** (引用 SPEC §N 参数名)
    - 至少 3 个可选方案:
-     - **(a) 修数据** — 路由到 `/auto-data:<source>` 重拉 + `matrix-build` 重建 (默认推荐)
+     - **(a) 修数据** — 路由到 `/auto-data:<source>` 重拉 + `/auto-data:matrix` 重建 (默认推荐)
      - **(b) 改区间** — 缩 backtest_start, 不动训练超参
      - **(c) 改参数** — 标 [数据妥协, 待修复]
 3. 用户选 (c) 才能改, 改完必须:

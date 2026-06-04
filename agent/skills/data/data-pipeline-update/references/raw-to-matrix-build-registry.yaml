@@ -1,8 +1,9 @@
 version: 1
-updated_at: "2026-06-03"
+updated_at: "2026-06-04"
 purpose: >
-  Read-only planning registry for data-pipeline-update. It classifies stale
-  matrix nodes by the deterministic builder contract available today.
+  Read-only planning registry for data-pipeline-update. It first aligns raw
+  README matrix_schema forms to standard raw_to_matrix handlers, then classifies
+  stale matrix nodes by deterministic builder contracts available today.
 
 status_levels:
   auto_ready: "已有平台入口，可在计划 run 阶段自动执行"
@@ -26,6 +27,159 @@ contract_required_fields:
   - loader
   - fields_spec
   - md_meta
+
+raw_alignment:
+  schema_source: ".data/raw/**/README.md#matrix_schema"
+  field_role_source: ".data/raw/**/README.md#matrix_schema.field_roles"
+  scope: >
+    Raw dataset coverage is defined by README matrix_schema + this registry's
+    form-level contracts. Individual executable matrix build specs remain in
+    contracts[] below.
+  convertible_forms: ["OV", "OTV", "OOTV", "OTTV", "OTIV"]
+  excluded_forms: ["INDEX", "PENDING"]
+  blocked_form_required_fields:
+    - raw_structure
+    - matrix_conversion
+    - conversion_note
+  data_file_suffixes:
+    - ".parquet"
+    - ".csv"
+    - ".json"
+    - ".jsonl"
+    - ".npz"
+    - ".feather"
+    - ".pkl"
+    - ".pickle"
+  status_levels:
+    generic_form_contract: "raw schema 已可由 form 级标准契约解释；进入自动更新前仍需具体 matrix contract"
+    explicit_matrix_contract: "已有 contracts[] 可执行或可判定的 matrix 构建契约"
+    excluded_index: "INDEX 文档只作为目录/元数据/日历/包索引，不进入 raw_to_matrix"
+    excluded_pending: "PENDING 文档暂不可转 matrix，必须先补 raw schema、拆分数据集或沉淀 handler"
+    excluded_group_readme: "分组/源级 README，不是 leaf raw dataset"
+  generic_raw_contracts:
+    - id: generic_ov_snapshot
+      applies_to_forms: ["OV"]
+      matrix_class: raw_direct
+      handler: "quant_core.data.adapter.form_handlers.ov_handler.OVHandler"
+      update_mode: "full_snapshot_rebuild"
+      overlap_days: 0
+      required_field_roles: ["symbol"]
+      allowed_transforms:
+        - "static_snapshot_to_single_index_matrix"
+        - "column_selection"
+        - "symbol_normalization"
+      forbidden_transforms:
+        - "rolling_window"
+        - "cross_source_fusion"
+        - "research_parameter_filter"
+      output_matrix_pattern: "<src>_<region>_<asset>_<cat>_static_<indicator>"
+      notes: "静态对象快照；时间语义来自 snapshot_date 或文件水位，不能伪造成 PIT 历史。"
+    - id: generic_otv_pivot
+      applies_to_forms: ["OTV"]
+      matrix_class: raw_direct
+      handler: "quant_core.data.adapter.form_handlers.otv_handler.OTVHandler"
+      update_mode: "incremental_with_overlap"
+      overlap_days: 10
+      required_field_roles: ["ann_date", "biz_date", "symbol"]
+      allowed_transforms:
+        - "stack_to_pivot"
+        - "wide_fields_to_indicator_matrices"
+        - "date_cast"
+        - "symbol_normalization"
+      forbidden_transforms:
+        - "rolling_window"
+        - "cross_source_fusion"
+        - "research_parameter_filter"
+      output_matrix_pattern: "<src>_<region>_<asset>_<cat>_<freq>_<indicator>"
+      notes: "标准对象-时间-值或宽字段 PIT 表；只允许字段抽取、日期/代码规范化和 pivot。"
+    - id: generic_ootv_state_or_pair_pivot
+      applies_to_forms: ["OOTV"]
+      matrix_class: raw_state
+      handler: "quant_core.data.adapter.form_handlers.ootv_handler.OOTVHandler"
+      update_mode: "full_history_or_event_overlap"
+      overlap_days: 30
+      required_field_roles: ["ann_date", "biz_date", "symbol", "object1", "object2"]
+      allowed_transforms:
+        - "multi_object_stack_to_pivot"
+        - "event_state_snapshot"
+        - "interval_state_reconstruction"
+        - "symbol_normalization"
+      forbidden_transforms:
+        - "implicit_consumer_ffill"
+        - "rolling_window"
+        - "cross_source_fusion"
+        - "research_parameter_filter"
+      output_matrix_pattern: "<src>_<region>_<asset>_<cat>_<freq>_<object_or_indicator>"
+      notes: "双对象/多对象关系表；区间或成分状态必须显式 raw_state 化，禁止 sparse pivot 后让消费端隐式前填。"
+    - id: generic_ottv_indicator_split
+      applies_to_forms: ["OTTV"]
+      matrix_class: raw_direct
+      handler: "quant_core.data.adapter.form_handlers.ottv_handler.OTTVHandler"
+      update_mode: "full_history_or_incremental_with_overlap"
+      overlap_days: 10
+      required_field_roles: ["ann_date", "biz_date", "symbol", "indicator", "value"]
+      allowed_transforms:
+        - "indicator_filter"
+        - "indicator_split_to_matrices"
+        - "stack_to_pivot"
+        - "symbol_normalization"
+      forbidden_transforms:
+        - "rolling_window"
+        - "cross_source_fusion"
+        - "research_parameter_filter"
+      output_matrix_pattern: "<src>_<region>_<asset>_<cat>_<freq>_<indicator>"
+      notes: "对象-时间-类型-值表；只能按供应商原始类型过滤或拆指标，不在 matrix 层做业务聚合。"
+    - id: generic_otiv_indicator_split
+      applies_to_forms: ["OTIV"]
+      matrix_class: raw_direct
+      handler: "quant_core.data.adapter.form_handlers.otiv_handler.OTIVHandler"
+      update_mode: "full_history_or_incremental_with_overlap"
+      overlap_days: 10
+      required_field_roles: ["ann_date", "biz_date", "symbol", "indicator", "value"]
+      allowed_transforms:
+        - "indicator_split_to_matrices"
+        - "stack_to_pivot"
+        - "symbol_normalization"
+      forbidden_transforms:
+        - "rolling_window"
+        - "cross_source_fusion"
+        - "research_parameter_filter"
+      output_matrix_pattern: "<src>_<region>_<asset>_<cat>_<freq>_<indicator>"
+      notes: "对象-时间-指标-值长表；一个 raw dataset 可拆出多个 raw_direct matrix。"
+  source_normalized_policy:
+    matrix_class: source_normalized
+    allowed_when:
+      - "source_local_only"
+      - "no_research_or_strategy_parameter"
+      - "derivation_written_to_md_meta"
+      - "upstream_raw_or_matrix_dependencies_declared"
+    examples:
+      - "复权价 = 源内价格 * 源内复权因子"
+      - "供应商预计算字段直接转译"
+  raw_dataset_overrides:
+    - id: raw_root_and_source_indexes
+      status: excluded_group_readme
+      raw_path_regex:
+        - "^\\.data/raw$"
+        - "^\\.data/raw/(gild|gogoal|ifind|mysteel|ricequant|wind)$"
+      action: "do_not_build"
+      notes: "源级/总览 README 用于导航和字段索引，不是 leaf raw dataset；即使历史 header 是 OV/OTV，也不参与 raw_to_matrix。"
+    - id: managed_bundle_indexes
+      status: excluded_index
+      raw_path_regex:
+        - "^\\.data/raw/(internal|manual|mkt)(?:/|$)"
+        - "^\\.data/raw/ifind/edb_tree$"
+        - "^\\.data/raw/ricequant/cn_trading_calendar$"
+      action: "do_not_build"
+      notes: "内部包、人工包、指标树和交易日历为索引/锚点，不直接转基础 matrix。"
+    - id: pending_or_schema_absent_raw
+      status: excluded_pending
+      raw_path_regex:
+        - "^\\.data/raw/(gild/cn_eq_stock_margin_stat_1d|gild/cn_macro_data)$"
+        - "^\\.data/raw/ricequant/(cn_cs_close_auction|cn_cs_st_warning|cn_etf_components|cn_fund_.*|cn_fut_member_rank|cn_opt_greeks_1d|cn_options|cn_cbonds|hk_eq_stock_industry|global_index_quote)$"
+        - "^\\.data/raw/wind/cn_eq_opt_iv_1d$"
+      action: "blocked_until_raw_schema_or_handler_ready"
+      notes: "本地文件、对象轴或枚举口径未满足标准 raw_to_matrix 条件。"
 
 contracts:
   - id: builtin_universe_membership
@@ -76,6 +230,17 @@ contracts:
       - "^\\.data/raw/gild/cn_fund_basicinfo$"
     notes: "P0: 基金持仓流/领先效应属于消费层派生特征，冻结 base matrix 更新入口；迁移到 .data/temp_matrix 或 factor/strategy cache 后再由 owner 管线维护。"
 
+  - id: gild_fund_herding
+    status: blocked_temp_migration_required
+    action: temp_matrix_migration_required
+    runner: "pending: migrate Gild fund herding outputs to owner temp/cache pipeline"
+    matrix_class: temp_matrix
+    matrix_regex:
+      - "^gild_cn_fund_herding_(all|top10|top20|top50|top100)_(buy_ratio|n_count)$"
+    raw_path_regex:
+      - "^\\.data/raw/gild/cn_fund_portfolio_detail$"
+    notes: "P0: 基金 herding 为跨期持仓比较后的 B/(B+S) 或 B+S 研究特征，并做日频前填；冻结 base matrix 更新入口，迁移到 .data/temp_matrix 或 cache。"
+
   - id: gogoal_industry_analyst_monthly
     status: blocked_temp_migration_required
     action: temp_matrix_migration_required
@@ -107,9 +272,22 @@ contracts:
     matrix_class: temp_matrix
     matrix_regex:
       - "^manual_cn_eq_stock_ms_1d_.+$"
+      - "^manual_cn_eq_stock_msnew_30min_(open|high|low|close|amount)_bar0[1-8]$"
     raw_path_regex:
-      - "^\\.data/raw/manual/cn_eq_stock_ms_1d$"
-    notes: "P0: manual 1min 聚合后的微观结构特征为消费层中间产物，冻结 base matrix 更新入口；高频原始/状态数据另行保留。"
+      - "^\\.data/raw/manual/cn_eq_stock_mktinfo_1min$"
+    notes: "P0: manual 1min 聚合后的微观结构/30min bar 特征为消费层中间产物，冻结 base matrix 更新入口；高频原始包只保留 raw INDEX 标签，不作为基础 matrix 自动构建源。"
+
+  - id: ricequant_industry_financial_monthly_team
+    status: blocked_temp_migration_required
+    action: temp_matrix_migration_required
+    runner: "pending: migrate RiceQuant TEAM industry financial monthly outputs to owner temp/cache pipeline"
+    matrix_class: temp_matrix
+    matrix_regex:
+      - "^ricequant_cn_eq_industry_financial_monthly_(n_count|net_profit_yoy_single_q|revenue_yoy_single_q|roe_single_q)$"
+    raw_path_regex:
+      - "^\\.data/raw/ricequant"
+      - "^\\.data/raw/gild/cn_eq_stock_industry$"
+    notes: "P0: TEAM 行业财务月频含单季衍生、预测/业绩预告覆盖、行业 MAD 与等权均值，属于研究/策略中间产物；迁移到 .data/temp_matrix 或 cache。"
 
   - id: ricequant_quote_1d_direct_fields
     status: auto_ready
@@ -409,13 +587,15 @@ contracts:
     notes: "OV 静态属性可全量重建；不参与日频增量追加。"
 
   - id: ricequant_dividend_y_sum_annual
-    status: blocked_custom_builder
-    action: matrix_rebuild_blocked
+    status: contract_candidate
+    action: matrix_rebuild_candidate
     runner: "pending:ricequant dividend annual aggregation builder"
+    matrix_class: source_normalized
     matrix_regex:
       - "^ricequant_cn_eq_stock_dividend_y_sum$"
     raw_path_regex:
       - "^\\.data/raw/ricequant/cn_cs_dividend$"
+    derivation: "source_normalized: groupby(secu_code, year(ex_dividend_date)) sum(dividend_cash_before_tax); ann_date=biz_date=year_end, PIT 口径按除息日年度简化，严格公告日 PIT 需另建 raw_state/event 流。"
     required_transform:
       - "按 ex_dividend_date 所在自然年聚合 dividend_cash_before_tax"
       - "明确 ann_date 是否使用公告日、除息日或年度末简化口径"
@@ -1383,6 +1563,7 @@ contracts:
     status: auto_ready
     action: matrix_rebuild
     runner: "quant_core.data.adapter.raw_to_matrix"
+    matrix_class: source_normalized
     matrix_regex:
       - "^gild_cn_eq_stock_fininfo_derived_pit_(?P<field>npdeductnonrecurringpl)$"
     raw_path_regex:
@@ -1393,6 +1574,7 @@ contracts:
       date_col: infopubldate
       unique_key: ["secu_code", "enddate", "infopubldate"]
       form: OTV
+      derivation: "source_normalized: vendor/source derived PIT field npdeductnonrecurringpl; matrix only pivots secu_code, infopubldate, enddate, value and preserves PIT versions."
       loader:
         type: ParquetPartitionLoader
         mode: full_history
@@ -1405,6 +1587,8 @@ contracts:
         symbol_col: secu_code
         field: "{field}"
       md_meta:
+        matrix_class: source_normalized
+        derivation: "source_normalized: vendor/source derived PIT field npdeductnonrecurringpl; matrix only pivots secu_code, infopubldate, enddate, value and preserves PIT versions."
         matrix_source: "gild 财务衍生 PIT - {field}"
         transform_desc: "OTV dual index: pivot(ann=infopubldate, biz=enddate x secu_code) -> {field}"
         raw_path: ".data/raw/gild/cn_eq_stock_fininfo/derived/pit"
@@ -1421,6 +1605,7 @@ contracts:
     status: auto_ready
     action: matrix_rebuild
     runner: "quant_core.data.adapter.raw_to_matrix"
+    matrix_class: source_normalized
     matrix_regex:
       - "^gild_cn_eq_stock_fininfo_derived_ttm_(?P<field>netprofitcut)$"
     raw_path_regex:
@@ -1431,6 +1616,7 @@ contracts:
       date_col: infopubldate
       unique_key: ["secu_code", "enddate", "infopubldate"]
       form: OTV
+      derivation: "source_normalized: vendor/source derived TTM field netprofitcut; TTM computation is upstream of matrix, matrix only pivots secu_code, infopubldate, enddate, value."
       loader:
         type: ParquetPartitionLoader
         mode: full_history
@@ -1443,6 +1629,8 @@ contracts:
         symbol_col: secu_code
         field: "{field}"
       md_meta:
+        matrix_class: source_normalized
+        derivation: "source_normalized: vendor/source derived TTM field netprofitcut; TTM computation is upstream of matrix, matrix only pivots secu_code, infopubldate, enddate, value."
         matrix_source: "gild 财务衍生 TTM - {field}"
         transform_desc: "OTV dual index: pivot(ann=infopubldate, biz=enddate x secu_code) -> {field}"
         raw_path: ".data/raw/gild/cn_eq_stock_fininfo/derived/ttm"
@@ -1496,6 +1684,49 @@ contracts:
         wind_cn_eq_stock_fininfo_bs_mrq_undistributed_profit:
           field: undistributed_profit
     notes: "Wind BS/MRQ 直接字段；se 为 tot_shrhldr_eqy_excl_min_int 别名。"
+
+  - id: wind_fininfo_is_ttm_net_profit_source_normalized
+    status: auto_ready
+    action: matrix_rebuild
+    runner: "quant_core.data.adapter.raw_to_matrix"
+    matrix_class: source_normalized
+    matrix_regex:
+      - "^wind_cn_eq_stock_fininfo_is_ttm_net_profit$"
+    raw_path_regex:
+      - "^\\.data/raw/wind/cn_eq_stock_fininfo/is/TTM$"
+    build:
+      raw_cache_dir: wind/cn_eq_stock_fininfo/is/TTM
+      raw_path: ".data/raw/wind/cn_eq_stock_fininfo/is/TTM"
+      date_col: ann_dt
+      unique_key: ["wind_code", "report_period", "ann_dt"]
+      form: OTV
+      derivation: "source_normalized: Wind TTM net profit = upstream/vendor rolling latest-4-quarter net_profit_excl_min_int_inc; matrix deduplicates latest ann_dt per report_period and pivots ann_dt,biz=report_period x wind_code."
+      loader:
+        type: ParquetPartitionLoader
+        mode: full_history
+        select_columns: ["wind_code", "ann_dt", "report_period", "net_profit_excl_min_int_inc"]
+        drop_duplicates_subset: ["wind_code", "report_period", "ann_dt"]
+        dropna_subset: ["ann_dt", "report_period", "net_profit_excl_min_int_inc"]
+      fields_spec:
+        date_col: ann_dt
+        ann_date_col: ann_dt
+        biz_date_col: report_period
+        symbol_col: wind_code
+        field: net_profit_excl_min_int_inc
+      md_meta:
+        matrix_class: source_normalized
+        derivation: "source_normalized: Wind TTM net profit = upstream/vendor rolling latest-4-quarter net_profit_excl_min_int_inc; matrix deduplicates latest ann_dt per report_period and pivots ann_dt,biz=report_period x wind_code."
+        matrix_source: "wind.AShareIncomeStatement TTM - net_profit_excl_min_int_inc"
+        transform_desc: "OTV source_normalized: Wind TTM field pivot with PIT ann_dt/report_period dual index"
+        raw_path: ".data/raw/wind/cn_eq_stock_fininfo/is/TTM"
+        raw_fields: ["wind_code", "ann_dt", "report_period", "net_profit_excl_min_int_inc"]
+        extract_snippet: "raw[['wind_code','ann_dt','report_period','net_profit_excl_min_int_inc']].dropna(...) -> pivot(ann=ann_dt,biz=report_period)"
+        scope: "A 股全市场"
+        adjusted: "不复权"
+        frequency: "event"
+        known_limitations:
+          - "TTM 口径来自 Wind 上游滚动 4 季/供应商字段，不是单季报表原值；消费端按 ann_date <= T 做 PIT 切片。"
+    notes: "Wind TTM 净利润为源内/供应商规范化字段，保留在 base matrix 但必须带 derivation。"
 
   - id: direct_otv_financial_pit
     status: contract_candidate
@@ -1644,14 +1875,20 @@ contracts:
     notes: "raw 已注册且可由 raw_to_matrix 承接，但缺字段级构建契约。"
 
   - id: ricequant_split_event_stream
-    status: blocked_custom_builder
-    action: matrix_rebuild_blocked
-    runner: "pending:rqalpha split event builder"
+    status: contract_candidate
+    action: matrix_rebuild_candidate
+    runner: "pending:rqalpha split raw_state event-stream builder"
+    matrix_class: raw_state
     matrix_regex:
       - "^ricequant_cn_eq_stock_split_event$"
     raw_path_regex:
       - "^\\.data/raw/ricequant/cn_cs_split$"
-    notes: "事件长表，不是标准 OTV；需明确 runner 消费契约。"
+    required_transform:
+      - "过滤 cum_factor / split_factor 有效事件"
+      - "secu_code 标准化为 order_book_id"
+      - "ex_dividend_date 映射为 ex_date"
+      - "保持事件长表 raw_state，不做 OTV 宽表 pivot"
+    notes: "送转事件流作为 raw_state base matrix 保留；不是普通 OTV，进入自动更新前需沉淀 event-stream builder。"
 
   - id: mkt_barra_cne5_official
     status: auto_ready
@@ -1848,14 +2085,20 @@ contracts:
     notes: "需要单篇研报过滤、日频前填、180D rolling median；必须沉淀为专用 builder。"
 
   - id: dividend_event_stream
-    status: blocked_custom_builder
-    action: matrix_rebuild_blocked
-    runner: "pending:rqalpha dividend event builder"
+    status: contract_candidate
+    action: matrix_rebuild_candidate
+    runner: "pending:rqalpha dividend raw_state event-stream builder"
+    matrix_class: raw_state
     matrix_regex:
       - "^ricequant_cn_eq_stock_dividend_event$"
     raw_path_regex:
       - "^\\.data/raw/ricequant/cn_cs_dividend$"
-    notes: "这是事件长表，不是 5 形态标准 matrix；更新前需明确 runner 消费契约。"
+    required_transform:
+      - "过滤 ex_dividend_date 非空且 dividend_cash_before_tax > 0 的事件"
+      - "secu_code 标准化为 order_book_id"
+      - "保留 announcement_date / ex_dividend_date / payable_date / round_lot 等事件字段"
+      - "保持事件长表 raw_state，不做 OTV 宽表 pivot"
+    notes: "分红事件流作为 raw_state base matrix 保留；不是普通 OTV，进入自动更新前需沉淀 event-stream builder。"
 
   - id: wind_consensus_90d_fy1_direct_fields
     status: auto_ready

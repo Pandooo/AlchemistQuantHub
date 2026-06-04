@@ -480,7 +480,7 @@ def check_matrix_references(spec_md: str) -> list[tuple[str, str]]:
     if missing:
         issues.append((
             "WARN",
-            f"SPEC.5 引用 {len(missing)} 个 matrix 不在 catalog (matrix-build 未跑): "
+            f"SPEC.5 引用 {len(missing)} 个 matrix 不在 catalog (matrix 未跑): "
             f"{sorted(missing)[:3]}{'...' if len(missing) > 3 else ''}",
         ))
     return issues

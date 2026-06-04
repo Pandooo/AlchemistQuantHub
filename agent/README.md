@@ -39,7 +39,7 @@ agent/
 
 | 模块 | forward | align | backward |
 |------|---------|-------|---------|
-| 数据 | data-fetch / matrix-build | data-align / dq | matrix-update / catalog-rebuild / data-pool-update |
+| 数据 | data-fetch / matrix | data-align / dq | matrix-update / catalog-rebuild / data-pool-update |
 | 因子 private | auto-factor-replicate: spec / construct / backtest | align / plugin-contract-audit / workflow-audit | experience |
 | 因子 standard | factor-standardize | factor-standard-audit | factor-pool-update |
 | 策略 research | strategy / construct / backtest | align (7 层) | experience |

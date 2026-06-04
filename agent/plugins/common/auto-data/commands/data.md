@@ -29,7 +29,7 @@
 
 | 入口 | 用途 | 阶段 |
 |---|---|---|
-| `/auto-data:matrix-build` | matrix 层唯一总入口 — 6 类操作 (build/search/get/inspect/view/update) | forward / lookup |
+| `/auto-data:matrix` | matrix 层唯一总入口 — routes/list/inspect/get/build/stale/delete/audit/catalog-rebuild | forward / lookup |
 | `/auto-data:factor-standard` | standard factor 运维调度 — score cache 初始化/增量更新/标准回测/状态/影响反查 | forward / align / backward |
 | `/auto-data:data-pipeline-update` | raw 更新后按血缘规划并执行 matrix → factor → strategy 全局增量更新 | forward / align / backward |
 | `/auto-data:align` | 五方一致性审计 (registry/raw/parquet/.md/CATALOG) | align |
@@ -39,10 +39,10 @@
 
 ```
 [forward]
-  1. 用户描述数据需求 → /auto-data:matrix-build (search 操作) 检索
-  2. 若 matrix 不存在 → /auto-data:matrix-build (build 操作) 转换
+  1. 用户描述数据需求 → /auto-data:matrix (search 操作) 检索
+  2. 若 matrix 不存在 → /auto-data:matrix (build 操作) 转换
   3. 若 raw 也不存在 → 调对应源 skill (gild/ricequant/...) 拉数据
-  4. raw 拉好 → /auto-data:matrix-build (build) → matrix + .md 4 节
+  4. raw 拉好 → /auto-data:matrix (build) → matrix + .md 4 节
   5. raw 已更新后的全链路维护 → /auto-data:data-pipeline-update 规划 matrix/factor/strategy 拓扑更新
   6. standard factor cache 维护 → /auto-data:factor-standard 调度 FactorRunner / score backtest
 
@@ -54,17 +54,17 @@
 
 [backward]
   11. align/dq/status 通过 → 更新 data/registry.yaml + .data/raw/<source>/README.md + 状态投影
-  12. 失败 → 修复 (regenerate_md_alternatives / matrix-build 重生 / factor-standard repair-registry)
+  12. 失败 → 修复 (regenerate_md_alternatives / matrix 重生 / factor-standard repair-registry)
 ```
 
 ## 数据使用流程 (P3 三层)
 
 ```
 任何数据需求:
-1. 优先查 matrix → /auto-data:matrix-build (search 操作)
+1. 优先查 matrix → /auto-data:matrix (search 操作)
 2. 查 cache → 看 `config/settings.yaml` 的 `paths.cache.*` 派生目录 (standard factor/strategy)；research/临时产物再查 legacy `<user>_<module>_<name>/`
 3. 都没 → 到 raw 检索, 找候选给用户判断
-4. 用户同意 → /auto-data:matrix-build (build 操作) 转换
+4. 用户同意 → /auto-data:matrix (build 操作) 转换
 5. 三层都没 → 调源 skill 落 raw → 转 matrix
 ```
 
@@ -72,8 +72,8 @@
 
 | 别名 | 等价 |
 |---|---|
-| `/data ls` | `/auto-data:matrix-build` (search 操作: `MatrixCatalog.list_by_*`) |
-| `/data find <query>` | `/auto-data:matrix-build` (search 操作: `MatrixCatalog.suggest`) |
+| `/data ls` | `/auto-data:matrix` (search 操作: `MatrixCatalog.list_by_*`) |
+| `/data find <query>` | `/auto-data:matrix` (search 操作: `MatrixCatalog.suggest`) |
 | `/data check <name>` | `/auto-data:dq full <name>` |
 | `/data audit` | `/auto-data:align` |
 | `/data factor status <code>` | `/auto-data:factor-standard status <code>` |
@@ -167,7 +167,7 @@ agent 不直接拼 quant_core API, 而是调 skill, skill 内部调 quant_core:
    ↓
 plugin (auto-data) 路由
    ↓
-skill (matrix-build / factor-standard / align / dq / 7 源)
+skill (matrix / factor-standard / align / dq / 7 源)
    ↓
 quant_core (.data.adapter / .raw_layer / .dq / .align / .views / .field_registry / factor / state_index)
    ↓
@@ -176,6 +176,6 @@ quant_core (.data.adapter / .raw_layer / .dq / .align / .views / .field_registry
 
 ## 状态
 
-- M1.5b: 4 数据 skill + 7 源 skill 物理迁移 + P11 改造完成 ★ (matrix 与 matrix-build 已合并为 matrix-build, factor-standard 接入标准因子运维)
+- M1.5b: 4 数据 skill + 7 源 skill 物理迁移 + P11 改造完成 ★ (matrix 与 matrix 已合并为 matrix, factor-standard 接入标准因子运维)
 - M2: skill 内部脚本完整化 + 跨 plugin 联动 (与 auto-factor-replicate / auto-strategy-replicate)
 - M3+: gateway 接入 (异步任务队列 + 优先级抢占)

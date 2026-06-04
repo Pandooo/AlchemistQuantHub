@@ -13,7 +13,7 @@ from quant_core.data.adapter import (
     TempMatrixStale,
     validate_matrix_admission,
 )
-from quant_core.data.adapter.validate_raw_header import parse_header
+from quant_core.data.adapter.validate_raw_header import parse_header, validate_header
 
 
 def test_raw_matrix_schema_accepts_legacy_and_field_roles(tmp_path: Path) -> None:
@@ -69,6 +69,22 @@ matrix_schema:
     assert schema.missing_semantics == "explicit_absent"
     assert schema.state_semantics == "interval_state"
     assert schema.vendor_computed is True
+
+    pending = tmp_path / "pending.md"
+    pending.write_text(
+        """---
+matrix_schema:
+  form: PENDING
+  raw_structure: no_local_raw_or_schema_unconfirmed
+  matrix_conversion: blocked_until_contract_ready
+---
+# pending
+""",
+        encoding="utf-8",
+    )
+    schema = validate_header(pending)
+    assert schema.form == "PENDING"
+    assert schema.symbol_col == ""
 
 
 def test_base_matrix_admission_rejects_temp_and_consumer_features(tmp_path: Path) -> None:

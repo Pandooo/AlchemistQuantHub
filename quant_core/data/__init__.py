@@ -1,6 +1,7 @@
-"""quant_core.data — 数据契约 + 集中 adapter
+"""quant_core.data — 数据契约 + matrix 标准入口
 
-- adapter/: raw → matrix 转换 + 5 形态处理 + 时间一致性 + 查询接口 + PIT 重采样
+- matrix/: MatrixAdapter / MatrixBuilder / MatrixUpdater / MatrixAuditor / delete_matrix + CLI
+- adapter/: raw → matrix 底层转换 + 5 形态处理 + 时间一致性 + PIT 重采样
 - universe: Universe (股票池, ST/上市/停牌/动态成分股)
 - materialization: 热数据 parquet 缓存
 
@@ -14,8 +15,20 @@ from quant_core.data.universe import (
     index_membership_matrix_name,
     normalize_index_order_book_id,
 )
+from quant_core.data.matrix import (
+    MatrixAdapter,
+    MatrixAuditor,
+    MatrixBuilder,
+    MatrixUpdater,
+    delete_matrix,
+)
 
 __all__ = [
+    "MatrixAdapter",
+    "MatrixAuditor",
+    "MatrixBuilder",
+    "MatrixUpdater",
+    "delete_matrix",
     "Universe",
     "UniverseMembershipNotAvailable",
     "index_membership_matrix_name",

@@ -43,7 +43,7 @@ CLAUDE.md P3: raw (不可消费) → matrix (统一入口) → cache (自由读)
 
 **铁律**:
 - catalog/索引优先, 不直接对 parquet 做 schema 扫描
-- 不跳层补齐 (L2 缺 → matrix-build 转换; L1 缺 → /auto-data 拉取)
+- 不跳层补齐 (L2 缺 → matrix 转换; L1 缺 → /auto-data 拉取)
 - 数据消费方明确说"只要 raw" / "只要 cache" 时可跳层
 
 ---
@@ -90,7 +90,7 @@ CLAUDE.md P3: raw (不可消费) → matrix (统一入口) → cache (自由读)
 | 命中位置 | cache 子目录 / matrix 名 / raw 路径 |
 | 元数据文档 | 对应 `.md` / `README.md` / manifest 路径 (主 agent 据此了解数据约束) |
 | 关键字段+覆盖 | 简要说明 |
-| 推荐下一步 | 直接消费 (L3) / MatrixAdapter (L2) / matrix-build (L1) / /auto-data:<source> (MISS) |
+| 推荐下一步 | 直接消费 (L3) / MatrixAdapter (L2) / matrix (L1) / /auto-data:<source> (MISS) |
 
 > **元数据文档列必填**: L2 HIT 填 `.data/matrix/<name>.md`; L1 HIT 填 `.data/raw/<source>/<dataset>/README.md`; L3 HIT 填 cache manifest 路径. 主 agent 拿到后应 Read 文档了解约束, 不能只知道"数据在那里"而不知道"数据长什么样".
 

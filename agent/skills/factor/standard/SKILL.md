@@ -47,7 +47,7 @@ data_env:
 | 路径 | 适用场景 | 上游 |
 |------|---------|------|
 | **research_replication** | 研报复现因子, 走完整 4 步流水线 | spec → construct → backtest → align (全 PASS) |
-| **matrix_derived** | 基于 matrix 字段直接公式衍生, 无研报对齐需求 | matrix 字段就绪 (经 `auto-data:matrix-build`) |
+| **matrix_derived** | 基于 matrix 字段直接公式衍生, 无研报对齐需求 | matrix 字段就绪 (经 `auto-data:matrix`) |
 | **self_built** | 自研因子, 无外部研报锚点 | spec → construct → backtest |
 | **third_party_score** | 第三方授权/购买的强因子, 只有 score 值, 无可复算公式或模型代码 | `score.parquet` 或按 `YYYYMMDD.csv` 拆分的外部交付 |
 
@@ -112,7 +112,7 @@ entity.meta_json = {"validation_scope": "strategy align r1 偏差 < 5%"}
 
 | 失败 | 路由 |
 |------|------|
-| matrix 字段缺失 | `/auto-data:matrix-build` 先转换 |
+| matrix 字段缺失 | `/auto-data:matrix` 先转换 |
 | matrix 字段由 research 私有脚本生成 | 先执行“research 草稿 → data pipeline”迁移, 迁移后再跑 `standardize.py`; 脚本会拒绝未迁移状态 |
 | backtest 未跑 (research_replication) | 拒绝标准化, 路由 `/auto-factor-replicate:backtest` |
 | backtest 结果异常 (research_replication) | AskUserQuestion: 修代码 / 排查数据上游 / 用户确认接受 |
@@ -291,7 +291,7 @@ Step 10: 输出标准化报告 + 路由旁路由 (experience)
 ```
 Step 1: 用户提供因子简短意图 + 公式 + matrix 字段清单
 Step 2: agent 检 StateIndex + MatrixCatalog, 确认 matrix 就绪
-        缺 → 主 agent 调 source skill 拉 raw + matrix-build skill 转 matrix (大批量盘点可先委派 auto-data-ops 做 read-only 盘点确认缺哪层, 但执行由主 agent 完成)
+        缺 → 主 agent 调 source skill 拉 raw + matrix skill 转 matrix (大批量盘点可先委派 auto-data-ops 做 read-only 盘点确认缺哪层, 但执行由主 agent 完成)
 Step 3: agent 写 factor.py (BaseFactor 子类) + 简化 SPEC.md (5 节: 来源 / 公式 / 数据合约 / 输出 / 局限)
 Step 4: FactorDependencyGraph 校验 (cache_outputs 不冲突, 不引用自己)
 Step 5: 分配 v{N+1} 同 4.1
@@ -641,7 +641,7 @@ StateIndex 可随时从文件系统重建 (`python -m quant_core.state_index reb
 
 - 不写"因子特定假设" (本因子私有调参 / 单测假设 / 临时占位) — 这只对本因子有意义
 - 不写 `SPEC.1` (来源摘录) / `SPEC.4` (公式实现) — 这些是因子领域而非 matrix 领域
-- 不重写 matrix 的现有 1-3 节 (来源/字段表/分区方式) — 那是 matrix-build skill 维护的
+- 不重写 matrix 的现有 1-3 节 (来源/字段表/分区方式) — 那是 matrix skill 维护的
 - 不主动修 matrix .md 的其他字段 — 仅 append 第 4 节"使用限制"两栏
 
 ---
@@ -697,7 +697,7 @@ B) 跳过
 | Python API | `quant_core.runtime.checkpoint_registry` | 模型类因子权重清单 (§2.4 / §2.2) | CLI (回迁前) |
 | skill (上游) | [[agent/skills/factor/backtest/SKILL.md\|backtest]] | research_replication 路径 score/backtest 标准产物 (§2.2) | — |
 | skill (上游) | [[agent/skills/factor/align/SKILL.md\|align]] | research_replication 路径 align(full) 通过 (§2.2) | — |
-| skill (上游) | [[agent/skills/data/matrix-build/SKILL.md\|matrix-build]] | matrix_derived 路径 matrix 就绪 (§2.3 / §2.4) | — |
+| skill (上游) | [[agent/skills/data/matrix/SKILL.md\|matrix]] | matrix_derived 路径 matrix 就绪 (§2.3 / §2.4) | — |
 | skill (下游) | [[agent/skills/factor/experience/SKILL.md\|experience]] | 旁路由经验沉淀 (§11) | — |
 | Python API | `quant_core.factor.BaseFactor` / `Dependency` / `Mask` / `PostProcess` | standard factor.py 唯一允许的导入面 (§2.1 / §12) | — |
 | Python API | `quant_core.state_index.query` | StateIndex 实体查询 (§6.0 / §8.2) | — |

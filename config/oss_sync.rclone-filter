@@ -13,6 +13,7 @@
 # Large or derived data that is intentionally not synced by default.
 - /dq_reports/**
 - /matrix/**
+- /matrix_new/**
 - /temp_matrix/**
 
 # Project data roots synced by default.

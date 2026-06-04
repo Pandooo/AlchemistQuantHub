@@ -4,7 +4,7 @@ description: 数据质量检测工具。对本地缓存(parquet)和数据库执�
 argument-hint: [full|incremental] [--source SOURCE] [--stale]
 allowed-tools: [Read, Glob, Grep, Bash, AskUserQuestion]
 phase: align
-depends-on: ["raw / matrix 数据已落地 (任一数据源 skill + matrix-build 完成)"]
+depends-on: ["raw / matrix 数据已落地 (任一数据源 skill + matrix 完成)"]
 produces: [".data/dq_reports/{mode}_{source}_{timestamp}.md"]
 ---
 
@@ -242,7 +242,7 @@ write_report(report, root=".data/dq_reports")
 | extreme_outliers | info | 列含 \|z\| > 6 异常 |
 
 **修复策略**:
-- error → 必须修 (调对应源 skill 重拉 + matrix-build 重转)
+- error → 必须修 (调对应源 skill 重拉 + matrix 重转)
 - warning → 视情况 (覆盖率低可能是 universe 切片正常; 全零列考虑去除)
 - info → 仅参考 (异常值可能是真实极端事件)
 

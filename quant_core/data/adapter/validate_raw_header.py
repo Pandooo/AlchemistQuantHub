@@ -134,6 +134,13 @@ def validate_header(readme_path: str | Path) -> MatrixSchema:
     errors = []
     if schema.form not in _VALID_FORMS:
         errors.append(f"form={schema.form!r} 不合法, 取值: {_VALID_FORMS}")
+    if schema.form in {"INDEX", "PENDING"}:
+        if errors:
+            raise ValueError(
+                f"[validate_raw_header] {readme_path} header 不合规:\n"
+                + "\n".join(f"  - {e}" for e in errors)
+            )
+        return schema
     if schema.form != "OV":
         for f in ("ann_date_col", "biz_date_col", "symbol_col"):
             if not getattr(schema, f):

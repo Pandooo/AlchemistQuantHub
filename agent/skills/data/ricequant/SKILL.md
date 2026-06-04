@@ -708,6 +708,6 @@ agent/skills/data/ricequant/.cache/**  # 临时在线文档缓存不入 git
 - 数据三层规范 → `CLAUDE.md` § "数据三层 (硬约束)" / § "数据使用流程"
 - 项目独立性 (P11) → `CLAUDE.md` § "P11 — 项目独立性"
 - raw 字段判断硬约束 (P3) → `CLAUDE.md` § "★ raw 字段判断硬约束"
-- matrix 入口 → `agent/skills/data/matrix-build/SKILL.md`
+- matrix 入口 → `agent/skills/data/matrix/SKILL.md`
 - 数据对齐校验 → `/auto-data:align`
 - 数据质检 → `/auto-data:dq`

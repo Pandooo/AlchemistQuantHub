@@ -2,7 +2,7 @@
 
 ## 用途
 
-维护 25+ 数据源的接入脚本, 落地到 `.data/raw/` (第 1 层)。adapter 不在本目录, 全部在 `quant_core/data/adapter/`。
+维护 25+ 数据源的接入脚本, 落地到 `.data/raw/` (第 1 层)。matrix 标准入口在 `quant_core/data/matrix/`, 底层 adapter 在 `quant_core/data/adapter/`。
 
 ## 目录
 
@@ -40,7 +40,7 @@ raw 元数据由 **机读 + 人读 双形式** 维护, 不再有单独 DATA.md:
 
 ## raw → matrix 转换
 
-调用 `quant_core/data/adapter/raw_to_matrix.py`, 支持 5 种数据形态:
+应用和 agent 统一调用 `quant_core.data.matrix.MatrixBuilder` 或 `python -m quant_core.data.matrix build`。底层仍由 `quant_core/data/adapter/raw_to_matrix.py` 支持 5 种数据形态:
 
 | 形态 | 含义 | 例子 | matrix 设计 |
 |------|------|------|------------|
@@ -75,7 +75,7 @@ raw 元数据由 **机读 + 人读 双形式** 维护, 不再有单独 DATA.md:
 
 ## 禁忌
 
-- 禁止直接写 `.data/matrix/` (必须经 adapter)
+- 禁止直接写 `.data/matrix/` (必须经 `MatrixBuilder`)
 - 禁止把 `temp_*` 或研究/策略中间特征写进 `.data/matrix/` (应写 `.data/temp_matrix/` 或 cache)
 - 禁止在本目录放 matrix 转换代码 (那是 quant_core/data/adapter/ 的职责)
 - 禁止依赖 `.data/cache/` 中的内容 (cache 是下游产物)

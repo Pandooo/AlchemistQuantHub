@@ -1,0 +1,50 @@
+---
+matrix_schema:
+  ann_date_col: date
+  biz_date_col: date
+  symbol_col: secu_code
+  form: OTV
+  field_roles:
+    ann_date: date
+    biz_date: date
+    symbol: secu_code
+---
+
+# cn_cs_factor_all_1d_chunk1000 — 米筐 A股 get_factor 全量因子日频落地
+
+> 导航: [[raw/ricequant/README|← 米筐]] · [[raw/ricequant/FIELD_INDEX|字段索引]] · [[raw/ricequant/cn_cs_factor/FIELD_INDEX|因子库字段全集]]
+> 下游: [[matrix/catalog|matrix catalog]]
+
+## 数据来源
+
+- **提供商**: 米筐 RQData
+- **API**: `rqdatac.get_factor(codes, factors, start_date, end_date, expect_df=True)`
+- **字段全集**: [[raw/ricequant/cn_cs_factor/FIELD_INDEX|cn_cs_factor FIELD_INDEX]]
+- **因子总数**: 13,482
+- **生成时间**: 2026-06-04T08:41:02
+
+## 分区结构
+
+全量字段过宽，按字段 chunk + 年度 + 代码批次分区落盘，保证每批取到即写入:
+
+```text
+cn_cs_factor_all_1d_chunk1000/
+├── manifest.json
+├── chunk_0000/year=2026/batch_0000.parquet
+├── chunk_0000/year=2026/_SUCCESS.json
+├── chunk_0001/year=2026/batch_0000.parquet
+└── ...
+```
+
+- **chunk 数**: 14
+- **每个 chunk 字段数**: 1000
+- **每批代码数**: 200
+- **并行进程数**: 4
+- **股票池口径**: 年度有效 A 股股票池 (`listed_date <= year_end` 且 `de_listed_date` 为空或 `>= year_start`)
+- **年度下载顺序**: 2025
+- **主键**: `(secu_code, date)`
+
+## 使用约束
+
+这是 raw 层全量落地，不可被因子、策略或 Web 直接消费。需要使用时，先根据 `manifest.json` 定位字段所在 chunk，再按年度读取该 chunk 下的 batch parquet，并通过 matrix-build 转成具体 matrix。
+

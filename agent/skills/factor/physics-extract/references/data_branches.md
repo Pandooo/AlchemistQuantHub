@@ -37,6 +37,6 @@
 
 - 行情: `MatrixAdapter.get_matrix("行情matrix名", T=截面日期)`
 - 财报: 自动 PIT 切片 (ann_date ≤ T, groupby biz_date.last)
-- 缺 matrix → 路由到 `/auto-data:matrix-build` 构建
+- 缺 matrix → 路由到 `/auto-data:matrix` 构建
 
 factor.py 内只通过 `Dependency(field, window)` 声明数据依赖, 不直接 import MatrixAdapter。

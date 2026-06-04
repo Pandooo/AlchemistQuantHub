@@ -329,7 +329,7 @@ def validate_upstream_matrix_pipeline(research_dir: Path) -> None:
     if private_builders or not pipeline_paths or missing_pipeline_paths:
         details = []
         if private_builders:
-            details.append(f"research 私有 matrix-build 脚本: {private_builders}")
+            details.append(f"research 私有 matrix 脚本: {private_builders}")
         if not pipeline_paths:
             details.append("SPEC.md 未记录 data/pipeline/sources/.../*.py 上游 matrix 构建入口")
         if missing_pipeline_paths:
