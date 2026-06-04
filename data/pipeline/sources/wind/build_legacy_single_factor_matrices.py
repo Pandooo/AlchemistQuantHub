@@ -43,6 +43,14 @@ STOCK_VALINFO_FIELDS = [
     "s_dq_mv",
     "net_incr_cash_cash_equ_ttm",
 ]
+CONSENSUS_ROLLING_FIELDS = [
+    "net_profit",
+    "est_oper_revenue",
+]
+CONSENSUS_ROLLING_TYPES = [
+    "YOY",
+    "YOY2",
+]
 
 
 def _today() -> str:
@@ -169,6 +177,116 @@ def build_quote_matrices(
             )
         )
         print(f"wrote: {out_path}")
+    return written
+
+
+def _normalize_consensus_rolling(raw: pd.DataFrame) -> pd.DataFrame:
+    df = raw.copy()
+    df["wind_code"] = df["wind_code"].astype(str).str.strip().str.upper()
+    df["est_dt"] = pd.to_datetime(df["est_dt"], errors="coerce").dt.normalize()
+    df["rolling_type"] = df["rolling_type"].astype(str).str.strip().str.upper()
+    for field in CONSENSUS_ROLLING_FIELDS:
+        df[field] = pd.to_numeric(df[field], errors="coerce")
+    return df.dropna(subset=["wind_code", "est_dt", "rolling_type"])
+
+
+def _consensus_rolling_meta(
+    *,
+    field: str,
+    rolling_type: str,
+    today: str,
+) -> dict[str, object]:
+    return {
+        "matrix_source": f"wind.cn_eq_stock_consensus_rolling — {field} rolling_type={rolling_type}",
+        "transform_desc": (
+            "OTV dual-index pivot est_dt x wind_code -> field; "
+            f"filter rolling_type={rolling_type} in matrix build"
+        ),
+        "initialized_at": today,
+        "updated_at": today,
+        "initialized_by": "agent",
+        "update_reason": "legacy_single_factors_daily Wind rolling consensus forecast inputs",
+        "raw_path": ".data/raw/wind/cn_eq_stock_consensus_rolling/",
+        "raw_fields": ["wind_code", "est_dt", "rolling_type", field],
+        "extract_snippet": (
+            f"read all yearly partitions <= current year; "
+            f"filter rolling_type={rolling_type}; pivot field={field}"
+        ),
+        "scope": "Wind A 股滚动一致预测全市场",
+        "time_range": "",
+        "adjusted": "不复权",
+        "frequency": "sparse_daily_observation",
+        "known_limitations": [
+            "raw 层保留 AShareConsensusRollingData 全表; 本 matrix 仅拆出 legacy 因子需要的 rolling_type/field 输入",
+            "旧脚本 FY1 Wind forecast SQL 使用 YOY 选每月最新日期后 JOIN YOY2 值; factor.py 消费层负责复刻该旧口径",
+            "该 matrix 为稀疏观察值, 因子依赖应使用 sparse_ffill 或在消费侧处理可见日",
+        ],
+    }
+
+
+def build_consensus_rolling_matrices(*, overwrite: bool, dry_run: bool) -> list[Path]:
+    source_dataset = "cn_eq_stock_consensus_rolling"
+    raw_dir = RAW_ROOT / source_dataset
+    columns = ["wind_code", "est_dt", "rolling_type", *CONSENSUS_ROLLING_FIELDS]
+    raw = _normalize_consensus_rolling(_read_yearly(raw_dir, columns))
+    raw = raw[raw["rolling_type"].isin(CONSENSUS_ROLLING_TYPES)]
+    summary = {
+        "dataset": source_dataset,
+        "rows": int(len(raw)),
+        "codes": int(raw["wind_code"].nunique()) if len(raw) else 0,
+        "start": str(raw["est_dt"].min().date()) if len(raw) else None,
+        "end": str(raw["est_dt"].max().date()) if len(raw) else None,
+        "rolling_type_counts": raw["rolling_type"].value_counts(dropna=False).to_dict() if len(raw) else {},
+        "fields": CONSENSUS_ROLLING_FIELDS,
+    }
+    print(summary)
+    if dry_run:
+        return []
+
+    today = _today()
+    symbols = sorted(raw["wind_code"].drop_duplicates())
+    written: list[Path] = []
+    for rolling_type in CONSENSUS_ROLLING_TYPES:
+        typed = raw.loc[raw["rolling_type"].eq(rolling_type)].copy()
+        for field in CONSENSUS_ROLLING_FIELDS:
+            matrix_name = f"wind_cn_eq_stock_consensus_rolling_{field}_{rolling_type.lower()}"
+            out_path = MATRIX_ROOT / f"{matrix_name}.parquet"
+            if out_path.exists() and not overwrite:
+                print(f"skip existing: {out_path}")
+                continue
+            matrix_raw = typed[["wind_code", "est_dt", field]].dropna(subset=[field])
+            print({
+                "matrix_name": matrix_name,
+                "rows": int(len(matrix_raw)),
+                "codes": int(matrix_raw["wind_code"].nunique()) if len(matrix_raw) else 0,
+            })
+            if matrix_raw.empty:
+                print(f"skip empty: {matrix_name}")
+                continue
+            written.extend(
+                raw_to_matrix(
+                    raw_df=matrix_raw,
+                    matrix_name=matrix_name,
+                    form="OTV",
+                    fields_spec={
+                        "date_col": "est_dt",
+                        "ann_date_col": "est_dt",
+                        "biz_date_col": "est_dt",
+                        "symbol_col": "wind_code",
+                        "field": field,
+                        "symbols": symbols,
+                    },
+                    md_meta=_consensus_rolling_meta(
+                        field=field,
+                        rolling_type=rolling_type,
+                        today=today,
+                    ),
+                    matrix_root=MATRIX_ROOT,
+                    user="agent",
+                    version="v1",
+                )
+            )
+            print(f"wrote: {out_path}")
     return written
 
 
@@ -489,6 +607,8 @@ def build_dataset(name: str, *, overwrite: bool, dry_run: bool) -> list[Path]:
             overwrite=overwrite,
             dry_run=dry_run,
         )
+    if name == "consensus_rolling":
+        return build_consensus_rolling_matrices(overwrite=overwrite, dry_run=dry_run)
     if name == "aog_events":
         return build_aog_event_matrices(overwrite=overwrite, dry_run=dry_run)
     if name == "wind_l1_members":
@@ -506,6 +626,7 @@ def main() -> None:
             "wanda",
             "wind_industry_mkt",
             "stock_valinfo",
+            "consensus_rolling",
             "aog_events",
             "wind_l1_members",
             "all",
@@ -523,6 +644,7 @@ def main() -> None:
             "wanda",
             "wind_industry_mkt",
             "stock_valinfo",
+            "consensus_rolling",
             "aog_events",
             "wind_l1_members",
         ]

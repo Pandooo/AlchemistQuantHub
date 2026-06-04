@@ -22,11 +22,40 @@ class MatrixSchema:
     form: str
     biz_date_is_year: bool = False
     biz_date_is_quarter: bool = False
+    # Extended raw-role tags.  These are optional and keep old README headers
+    # compatible, but give agents enough structure to map raw fields into
+    # raw_to_matrix contracts without guessing.
+    object1_col: str | None = None
+    object2_col: str | None = None
+    indicator_col: str | None = None
+    value_col: str | None = None
+    start_date_col: str | None = None
+    end_date_col: str | None = None
+    snapshot_date_col: str | None = None
+    missing_semantics: str | None = None
+    state_semantics: str | None = None
+    vendor_computed: bool = False
+    field_roles: dict[str, str] = field(default_factory=dict)
 
 
 _REQUIRED_FIELDS_TIME_SERIES = {"ann_date_col", "biz_date_col", "symbol_col", "form"}
 _REQUIRED_FIELDS_SNAPSHOT = {"symbol_col", "form"}
-_VALID_FORMS = {"OV", "OTV", "OOTV", "OTTV", "OTIV"}
+_VALID_FORMS = {"OV", "OTV", "OOTV", "OTTV", "OTIV", "INDEX", "PENDING"}
+
+
+def _role(schema: dict[str, Any], role_name: str, *legacy_keys: str) -> str:
+    roles = schema.get("field_roles") or {}
+    if isinstance(roles, dict) and roles.get(role_name):
+        return str(roles[role_name])
+    for key in legacy_keys:
+        if schema.get(key):
+            return str(schema[key])
+    return ""
+
+
+def _optional_role(schema: dict[str, Any], role_name: str, *legacy_keys: str) -> str | None:
+    value = _role(schema, role_name, *legacy_keys)
+    return value or None
 
 
 def parse_header(readme_path: str | Path) -> MatrixSchema | None:
@@ -48,20 +77,41 @@ def parse_header(readme_path: str | Path) -> MatrixSchema | None:
     if not schema or not isinstance(schema, dict):
         return None
     form = schema.get("form", "OTV")
+    field_roles = schema.get("field_roles") if isinstance(schema.get("field_roles"), dict) else {}
     if form == "OV":
         return MatrixSchema(
             ann_date_col="",
             biz_date_col="",
-            symbol_col=schema.get("symbol_col", ""),
+            symbol_col=_role(schema, "symbol", "symbol_col"),
             form="OV",
+            object1_col=_optional_role(schema, "object1", "object1_col", "level0"),
+            object2_col=_optional_role(schema, "object2", "object2_col", "level1"),
+            indicator_col=_optional_role(schema, "indicator", "indicator_col"),
+            value_col=_optional_role(schema, "value", "value_col", "field"),
+            snapshot_date_col=_optional_role(schema, "snapshot_date", "snapshot_date_col"),
+            missing_semantics=schema.get("missing_semantics"),
+            state_semantics=schema.get("state_semantics"),
+            vendor_computed=bool(schema.get("vendor_computed", False)),
+            field_roles={str(k): str(v) for k, v in field_roles.items()},
         )
     return MatrixSchema(
-        ann_date_col=schema.get("ann_date_col", ""),
-        biz_date_col=schema.get("biz_date_col", ""),
-        symbol_col=schema.get("symbol_col", ""),
+        ann_date_col=_role(schema, "ann_date", "ann_date_col"),
+        biz_date_col=_role(schema, "biz_date", "biz_date_col"),
+        symbol_col=_role(schema, "symbol", "symbol_col"),
         form=form,
         biz_date_is_year=schema.get("biz_date_is_year", False),
         biz_date_is_quarter=schema.get("biz_date_is_quarter", False),
+        object1_col=_optional_role(schema, "object1", "object1_col", "level0"),
+        object2_col=_optional_role(schema, "object2", "object2_col", "level1"),
+        indicator_col=_optional_role(schema, "indicator", "indicator_col"),
+        value_col=_optional_role(schema, "value", "value_col", "field"),
+        start_date_col=_optional_role(schema, "start_date", "start_date_col"),
+        end_date_col=_optional_role(schema, "end_date", "end_date_col"),
+        snapshot_date_col=_optional_role(schema, "snapshot_date", "snapshot_date_col"),
+        missing_semantics=schema.get("missing_semantics"),
+        state_semantics=schema.get("state_semantics"),
+        vendor_computed=bool(schema.get("vendor_computed", False)),
+        field_roles={str(k): str(v) for k, v in field_roles.items()},
     )
 
 
