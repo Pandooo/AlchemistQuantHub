@@ -9,8 +9,8 @@ def test_matrix_watermark_prefers_ann_date_for_pit_multiindex(tmp_path):
     path = tmp_path / "pit.parquet"
     index = pd.MultiIndex.from_tuples(
         [
-            (pd.Timestamp("2026-06-03"), pd.Timestamp("2026-03-31")),
-            (pd.Timestamp("2026-06-04"), pd.Timestamp("2026-03-31")),
+            (pd.Timestamp("2026-06-03"), pd.Timestamp("2026-12-31")),
+            (pd.Timestamp("2026-06-04"), pd.Timestamp("2027-12-31")),
         ],
         names=["ann_date", "biz_date"],
     )

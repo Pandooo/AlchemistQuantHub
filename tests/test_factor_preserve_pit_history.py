@@ -4,7 +4,7 @@ from quant_core.factor import BaseFactor, Dependency, Mask, execute_factor
 from quant_core.factor.runner import make_loader
 
 
-def test_preserve_pit_history_slices_by_announcement_date():
+def test_preserve_pit_history_slices_by_visible_ann_date():
     calendar = pd.bdate_range("2020-01-02", periods=6)
     symbols = ["000001.XSHE"]
     pit_index = pd.MultiIndex.from_tuples(
@@ -155,7 +155,7 @@ def test_preserve_pit_history_fallback_translates_symbol_style(tmp_path):
     ).to_parquet(matrix_root / "financial_pit.parquet")
     flattened = pd.DataFrame(
         [1.0, 2.0],
-        index=pd.DatetimeIndex(["2019-12-31", "2020-03-31"], name="date"),
+        index=pd.DatetimeIndex(["2020-01-02", "2020-01-06"], name="date"),
         columns=pd.Index(["000001.XSHE"], name="symbol"),
     )
 

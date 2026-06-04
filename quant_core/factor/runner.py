@@ -762,7 +762,7 @@ class FactorRunner(Runner):
         df = df.copy()
         # ★ 双 index 处理: MultiIndex(ann_date, biz_date) → 扁平化
         if isinstance(df.index, pd.MultiIndex) and df.index.nlevels == 2:
-            df = df.reset_index(level="ann_date", drop=True)
+            df = df.sort_index().reset_index(level="biz_date", drop=True)
             df = df[~df.index.duplicated(keep="last")]
         from quant_core.factor.execute import _normalize_date_index, _normalize_symbol_columns
         _normalize_date_index(df)
@@ -790,7 +790,7 @@ class FactorRunner(Runner):
                 adj = MatrixAdapter().get_matrix(self.adj_factor_field, warn_stale=False)
             adj = adj.copy()
             if isinstance(adj.index, pd.MultiIndex) and adj.index.nlevels == 2:
-                adj = adj.reset_index(level="ann_date", drop=True)
+                adj = adj.sort_index().reset_index(level="biz_date", drop=True)
                 adj = adj[~adj.index.duplicated(keep="last")]
             _normalize_date_index(adj)
             _normalize_symbol_columns(adj)

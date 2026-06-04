@@ -169,11 +169,11 @@ def test_raw_registry_alignment_enforces_time_semantics_policies(tmp_path: Path)
           - '^\\.data/raw/vendor/foo$'
         applies_to_forms: ["OTV"]
         required_schema:
-          ann_date_col: publish_time
-          biz_date_col: date
+          ann_date_col: date
+          biz_date_col: publish_time
           visibility_semantics: publish_time_is_vendor_release_timestamp
-          field_roles.ann_date: publish_time
-          field_roles.biz_date: date
+          field_roles.ann_date: date
+          field_roles.biz_date: publish_time
 contracts: []
 """,
         encoding="utf-8",
@@ -204,16 +204,16 @@ matrix_schema:
 
     assert result["time_policy_counts"] == {"vendor_publish_time": 1}
     assert any(
-        issue.startswith("time_semantics_mismatch:vendor_publish_time:ann_date_col")
+        issue.startswith("time_semantics_mismatch:vendor_publish_time:biz_date_col")
         for issue in issue_names
     )
     assert any(
-        issue.startswith("time_semantics_mismatch:vendor_publish_time:field_roles.ann_date")
+        issue.startswith("time_semantics_mismatch:vendor_publish_time:field_roles.biz_date")
         for issue in issue_names
     )
 
 
-def test_real_registry_keeps_ann_as_visible_date_and_biz_as_business_date() -> None:
+def test_real_registry_keeps_biz_as_visible_date_and_ann_as_business_date() -> None:
     registry = Path(
         "agent/skills/data/data-pipeline-update/references/raw-to-matrix-build-registry.yaml"
     )
@@ -245,6 +245,7 @@ def test_real_registry_keeps_ann_as_visible_date_and_biz_as_business_date() -> N
     assert mysteel["ann_date_col"] == "publish_time"
     assert mysteel["biz_date_col"] == "date"
     assert mysteel["field_roles.ann_date"] == "publish_time"
+    assert mysteel["field_roles.biz_date"] == "date"
 
     macro = policies["gild_macro_pub_date_primary_end_date_fallback"]["required_schema"]
     assert macro["ann_date_col"] == "pub_date"

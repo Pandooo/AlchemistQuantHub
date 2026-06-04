@@ -112,7 +112,7 @@ def _otv_to_industry_dummy(
 def _event_state_snapshot_frame(df: pd.DataFrame) -> pd.DataFrame:
     """Flatten an event_state_snapshot matrix without column-level filling."""
     if isinstance(df.index, pd.MultiIndex) and df.index.nlevels == 2:
-        flat = df.sort_index().reset_index(level="ann_date", drop=True)
+        flat = df.sort_index().reset_index(level="biz_date", drop=True)
         flat.index = pd.DatetimeIndex(pd.to_datetime(flat.index), name="date")
         return flat[~flat.index.duplicated(keep="last")]
     if not isinstance(df.index, pd.DatetimeIndex):
@@ -425,7 +425,7 @@ class MatrixAdapter:
                 适用: gild zx1/sw1 行业状态快照, gild HS300/ZZ500 成分股 OTV 等
                 "调整事件 + 状态在调整间稳定" 的 membership 类数据.
 
-        PIT 行为: backward merge_asof — 每个 target_date t 取 anndate ≤ t 的最近一期 value,
+        PIT 行为: backward merge_asof — 每个 target_date t 只取 ann_date <= t 的可见数据,
         不引入 t+1 之后信息.
         Industry dummy 行为: backward as-of — t 时刻 industry 取 ≤ t 的最近一次有效状态,
         不引入 t+1 调整; event_state_snapshot 的显式 NaN 不会被列级填充覆盖.
@@ -434,7 +434,9 @@ class MatrixAdapter:
         df = pd.read_parquet(path)
         event_state_snapshot = _is_event_state_snapshot(path)
 
-        # ★ 双 index 架构: MultiIndex(ann_date, biz_date) → PIT 视图
+        # ★ 双 index 架构: MultiIndex(ann_date, biz_date) → PIT 视图.
+        # ann_date 是事件/公告/可见日, 是 PIT 截断轴；biz_date 是数据
+        # 归属日/报告期/预测年度, 是消费侧的业务时间轴。
         if isinstance(df.index, pd.MultiIndex) and df.index.nlevels == 2:
             if T is not None:
                 T_ts = pd.Timestamp(T)
@@ -442,7 +444,7 @@ class MatrixAdapter:
                 df = df[ann_dates <= T_ts]
             if not df.empty:
                 df = df.reset_index(level="ann_date", drop=True)
-                # 每个 biz_date 可能有多行 (不同 stock 在不同 ann_date 公告)
+                # 每个 biz_date 可能有多行 (同一业务期有多次可见版本)
                 # 需要 per-column 取最新非空值, 而非 row-level last
                 if event_state_snapshot:
                     # 完整状态快照中的 NaN 是显式状态, 不可列级 ffill 覆盖.
@@ -516,7 +518,7 @@ class MatrixAdapter:
         """加载 dense 日频 matrix (行情类, ann==biz).
 
         返回 date × symbol DataFrame, index=DatetimeIndex.
-        双 index matrix 直接 drop ann_date (行情数据 ann==biz 无 PIT 问题).
+        双 index matrix 直接保留 biz_date (行情数据 ann==biz 无 PIT 问题).
         """
         path = self._ensure_matrix_ready(name)
         df = pd.read_parquet(path)
@@ -551,7 +553,7 @@ class MatrixAdapter:
         """稀疏 PIT matrix → dense 日频 panel (财务/事件/一致预期).
 
         对双 index (ann_date, biz_date) 数据做 PIT 安全展开:
-        每个日历日 T 只看 ann_date <= T 的数据, 取每个 symbol 的最新值.
+        每个日历日 T 只看 ann_date <= T 的数据, 取每个 symbol 的最新可见值.
 
         算法:
         - 普通 PIT/稀疏观测: sort → 按列保留最新非空观测 → as-of 到日历。
@@ -567,8 +569,8 @@ class MatrixAdapter:
 
         if isinstance(df.index, pd.MultiIndex) and df.index.nlevels == 2:
             if event_state_snapshot:
-                state_at_ann = _event_state_snapshot_frame(df)
-                panel = event_state_asof_to_calendar(state_at_ann, cal)
+                state_at_visible = _event_state_snapshot_frame(df)
+                panel = event_state_asof_to_calendar(state_at_visible, cal)
             else:
                 df = df.sort_index()
                 flat = df.droplevel("biz_date")

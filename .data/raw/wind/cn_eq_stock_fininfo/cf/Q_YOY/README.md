@@ -1,12 +1,12 @@
 ---
 matrix_schema:
   ann_date_col: ann_dt
-  biz_date_col: ann_dt
+  biz_date_col: report_period
   symbol_col: wind_code
   form: OTV
   field_roles:
     ann_date: ann_dt
-    biz_date: ann_dt
+    biz_date: report_period
     symbol: wind_code
 ---
 

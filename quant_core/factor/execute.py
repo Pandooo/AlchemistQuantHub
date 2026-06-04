@@ -146,7 +146,7 @@ def _trading_calendar_matrix_for_region(region: str) -> str:
 def _date_strings_from_index(index: pd.Index) -> list[str]:
     values = index
     if isinstance(index, pd.MultiIndex):
-        level = "biz_date" if "biz_date" in index.names else index.names[-1]
+        level = "ann_date" if "ann_date" in index.names else index.names[-1]
         values = index.get_level_values(level)
     dates = pd.to_datetime(values, errors="coerce")
     return sorted({
@@ -159,7 +159,7 @@ def _date_strings_from_index(index: pd.Index) -> list[str]:
 def _calendar_dates_from_frame(frame: pd.DataFrame) -> list[str]:
     idx = frame.index
     if isinstance(idx, pd.MultiIndex):
-        level = "biz_date" if "biz_date" in idx.names else idx.names[-1]
+        level = "ann_date" if "ann_date" in idx.names else idx.names[-1]
         idx = idx.get_level_values(level)
     dates = pd.to_datetime(idx, errors="coerce")
     if frame.shape[1] > 0:
@@ -549,10 +549,11 @@ def _execute_basefactor(
             })
             continue
         df = loader(field_name).copy()
-        # ★ 双 index 处理: MultiIndex(ann_date, biz_date) → 扁平化
+        # ★ 双 index 处理: MultiIndex(ann_date, biz_date) → 扁平化.
+        # ann_date 是事件/公告/可见日, 是运行时 PIT 时间轴；
+        # biz_date 是数据归属日/报告期。普通非 preserve 视图保留 ann_date。
         if isinstance(df.index, pd.MultiIndex) and df.index.nlevels == 2:
-            # 取最新公告视图 (全量, 不按 T 切 — 逐 bar 切片在 _build_window_data 中做)
-            df = df.reset_index(level="ann_date", drop=True)
+            df = df.sort_index().reset_index(level="biz_date", drop=True)
             df = df[~df.index.duplicated(keep="last")]
         _normalize_date_index(df)
         _normalize_symbol_columns(df)
@@ -740,7 +741,7 @@ def _execute_basefactor(
             df = df.copy()
             # 双 index PIT 扁平化 (与 standard_deps 同步)
             if isinstance(df.index, pd.MultiIndex) and df.index.nlevels == 2:
-                df = df.reset_index(level="ann_date", drop=True)
+                df = df.sort_index().reset_index(level="biz_date", drop=True)
                 df = df[~df.index.duplicated(keep="last")]
             _normalize_date_index(df)
             _normalize_symbol_columns(df)
@@ -1051,7 +1052,7 @@ def _build_all_market_listed_context(
         membership = None
     if membership is not None:
         if isinstance(membership.index, pd.MultiIndex) and membership.index.nlevels == 2:
-            membership = membership.reset_index(level="ann_date", drop=True)
+            membership = membership.sort_index().reset_index(level="biz_date", drop=True)
             membership = membership[~membership.index.duplicated(keep="last")]
         _normalize_date_index(membership)
         _normalize_symbol_columns(membership)
@@ -1069,7 +1070,7 @@ def _build_all_market_listed_context(
             f"{ALL_MARKET_LISTED_DATE_FIELD}. 请先走 /auto-data:matrix 构建该 matrix。"
         ) from exc
     if isinstance(listed.index, pd.MultiIndex) and listed.index.nlevels == 2:
-        listed = listed.reset_index(level="ann_date", drop=True)
+        listed = listed.sort_index().reset_index(level="biz_date", drop=True)
         listed = listed[~listed.index.duplicated(keep="last")]
     _normalize_symbol_columns(listed)
     if listed.empty:

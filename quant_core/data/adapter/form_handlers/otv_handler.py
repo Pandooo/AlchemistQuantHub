@@ -4,7 +4,7 @@ matrix 设计: index=MultiIndex(ann_date, biz_date), columns=[symbol], value=fie
 
 ★ 双 index 架构:
   - ann_date: 数据事件/公告/可见日期 (用于 PIT 切片: ann_date <= T)
-  - biz_date: 数据对应的业务截止期/报告期/预测期 (用于业务逻辑: 季度识别, 年度聚合)
+  - biz_date: 数据截止/归属日期 (财报报告期、预测年度等业务对象)
   - 行情等 ann==biz 的数据两层值相同 (架构统一性优先)
 
 消费端: MatrixAdapter.get_matrix(name, T=截面日期) 自动完成 PIT 切片 + groupby.

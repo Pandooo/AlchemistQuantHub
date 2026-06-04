@@ -1,8 +1,13 @@
 ---
 matrix_schema:
+  ann_date_col: create_date
+  biz_date_col: report_year
   symbol_col: stock_code
-  form: OV
+  form: OTV
+  biz_date_is_year: true
   field_roles:
+    ann_date: create_date
+    biz_date: report_year
     symbol: stock_code
 ---
 
