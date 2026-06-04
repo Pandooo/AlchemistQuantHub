@@ -85,6 +85,17 @@ gateway:
 | `factor/standard` | `standardize.py` 触发 `scan_factor_standard()` 写入 StateIndex, gateway 自动接管增量 |
 | `strategy/standard` | 同款, 触发 `scan_strategy_standard()` 写入 StateIndex |
 
+## CC Hooks 守卫
+
+`agent/gateway/cc_hooks/` 负责 Claude Code 会话级守卫。当前 matrix 相关规则:
+
+- `Read .data/matrix/*.parquet` / `.data/temp_matrix/*.parquet` 会被阻断; 消费必须走 `MatrixAdapter` 或 `python -m quant_core.data.matrix get`。
+- `Write|Edit|MultiEdit .data/matrix/**` / `.data/temp_matrix/**` 会在 PreToolUse 阶段阻断; 构建必须走 `MatrixBuilder` 或 `python -m quant_core.data.matrix build`。
+- Bash 中直接 `pd.read_parquet` / `to_parquet` / `rm|mv|cp` matrix/temp_matrix 资产会被阻断。
+- `rg/grep/sed/find/ls` metadata 和 `python -m quant_core.data.matrix ...` 标准 CLI 允许通过。
+
+这层只防新增绕路; 历史消费者迁移仍按 matrix governance 计划分阶段执行。
+
 ## 占位与待实现
 
 以下组件已设计但尚未实现, 在后续迭代中逐步落地:

@@ -8,11 +8,23 @@ from typing import Any, Iterable
 import pandas as pd
 import yaml
 
+from quant_core.data.adapter.catalog_builder import rebuild as rebuild_catalog
+from quant_core.data.adapter.catalog_builder import rebuild_temp as rebuild_temp_catalog
 from quant_core.data.adapter.matrix_governance import (
     default_temp_matrix_root,
     is_temp_matrix_name,
+    validate_matrix_admission,
 )
 from quant_core.data.adapter.matrix_updater import MatrixUpdater
+from quant_core.data.adapter.md_generator import (
+    AlternativeRefs,
+    Limits,
+    MatrixMd,
+    RawUsage,
+    SourceInfo,
+    auto_alternatives_4_1,
+    auto_alternatives_4_2,
+)
 from quant_core.data.adapter.raw_to_matrix import FormType, convert
 
 
@@ -140,6 +152,72 @@ class MatrixBuilder:
         self._ensure_temp_frontmatter(paths, matrix_name, meta)
         return paths
 
+    def build_base_frame(
+        self,
+        *,
+        matrix_df: pd.DataFrame,
+        matrix_name: str,
+        md_meta: dict[str, Any],
+        user: str = "agent",
+        version: str = "v1",
+        rebuild_catalog_after: bool = True,
+    ) -> Path:
+        """Write a pre-shaped base matrix frame through the sanctioned gate.
+
+        This is for raw-state forms that are intentionally not a simple wide
+        pivot, for example OOTV-long assets with multiple object levels in the
+        index. Ordinary raw stack→pivot conversions should still use
+        ``build_base_matrix`` / ``build_from_raw``.
+        """
+        if is_temp_matrix_name(matrix_name):
+            raise ValueError(f"{matrix_name!r} 是 temp matrix 名称; 请调用 build_temp_frame")
+        return self._build_frame(
+            matrix_df=matrix_df,
+            matrix_name=matrix_name,
+            matrix_root=self.matrix_root,
+            md_meta=md_meta,
+            user=user,
+            version=version,
+            rebuild_catalog_after=rebuild_catalog_after,
+        )
+
+    def build_temp_frame(
+        self,
+        *,
+        matrix_df: pd.DataFrame,
+        matrix_name: str,
+        md_meta: dict[str, Any],
+        owner_code: str | None = None,
+        rebuild_hint: str | None = None,
+        upstream_matrices: Iterable[str] | None = None,
+        user: str = "agent",
+        version: str = "v1",
+        rebuild_catalog_after: bool = True,
+    ) -> Path:
+        """Write a pre-shaped temp matrix frame through the sanctioned gate."""
+        if not is_temp_matrix_name(matrix_name):
+            raise ValueError(
+                f"temp matrix 必须命名为 temp_<owner_code>_<indicator>_<freq>, 收到 {matrix_name!r}"
+            )
+        meta = {
+            **md_meta,
+            "matrix_class": "temp_matrix",
+            "owner_code": owner_code or md_meta.get("owner_code"),
+            "rebuild_hint": rebuild_hint or md_meta.get("rebuild_hint"),
+            "upstream_matrices": list(upstream_matrices or md_meta.get("upstream_matrices") or []),
+        }
+        path = self._build_frame(
+            matrix_df=matrix_df,
+            matrix_name=matrix_name,
+            matrix_root=self.temp_matrix_root,
+            md_meta=meta,
+            user=user,
+            version=version,
+            rebuild_catalog_after=rebuild_catalog_after,
+        )
+        self._ensure_temp_frontmatter([path], matrix_name, meta)
+        return path
+
     def update(self, matrix_name: str, *args: Any, **kwargs: Any) -> list[Path]:
         """Delegate base matrix update to MatrixUpdater."""
         if is_temp_matrix_name(matrix_name):
@@ -151,6 +229,46 @@ class MatrixBuilder:
         if is_temp_matrix_name(matrix_name):
             raise ValueError("temp_matrix stale 判断依赖 owner metadata, 不走 raw watermark")
         return self.updater.detect_stale(matrix_name, raw_paths)
+
+    def _build_frame(
+        self,
+        *,
+        matrix_df: pd.DataFrame,
+        matrix_name: str,
+        matrix_root: Path,
+        md_meta: dict[str, Any],
+        user: str,
+        version: str,
+        rebuild_catalog_after: bool,
+    ) -> Path:
+        if matrix_df.empty:
+            raise ValueError(f"matrix_df 为空, 无法写入 matrix={matrix_name}")
+        matrix_class = validate_matrix_admission(
+            matrix_name,
+            matrix_root=matrix_root,
+            md_meta=md_meta,
+        )
+        meta = {**md_meta, "matrix_class": matrix_class}
+        inferred_range = _frame_time_range(matrix_df)
+        if inferred_range:
+            meta["time_range"] = inferred_range
+
+        matrix_root.mkdir(parents=True, exist_ok=True)
+        path = matrix_root / f"{matrix_name}.parquet"
+        matrix_df.to_parquet(path)
+        _write_matrix_md(
+            matrix_name=matrix_name,
+            matrix_root=matrix_root,
+            md_meta=meta,
+            user=user,
+            version=version,
+        )
+        if rebuild_catalog_after:
+            if is_temp_matrix_name(matrix_name):
+                rebuild_temp_catalog(matrix_root)
+            else:
+                rebuild_catalog(matrix_root)
+        return path
 
     @staticmethod
     def _ensure_temp_frontmatter(
@@ -188,3 +306,68 @@ def _owner_from_temp_name(matrix_name: str) -> str:
     if len(parts) >= 3:
         return "_".join(parts[:-2])
     return parts[0] if parts else "unknown"
+
+
+def _frame_time_range(matrix_df: pd.DataFrame) -> str | None:
+    idx = matrix_df.index
+    if isinstance(idx, pd.MultiIndex):
+        if "biz_date" in idx.names:
+            values = idx.get_level_values("biz_date")
+        elif "date" in idx.names:
+            values = idx.get_level_values("date")
+        elif "datetime" in idx.names:
+            values = idx.get_level_values("datetime")
+        else:
+            values = idx.get_level_values(idx.names[-1])
+    else:
+        values = idx
+    try:
+        dates = pd.DatetimeIndex(pd.to_datetime(values)).dropna()
+    except Exception:
+        return None
+    if dates.empty:
+        return None
+    return f"{dates.min().date()} - {dates.max().date()}"
+
+
+def _write_matrix_md(
+    *,
+    matrix_name: str,
+    matrix_root: Path,
+    md_meta: dict[str, Any],
+    user: str,
+    version: str,
+) -> Path:
+    md = MatrixMd(
+        matrix_name=matrix_name,
+        source_info=SourceInfo(
+            matrix_source=md_meta.get("matrix_source", ""),
+            transform_desc=md_meta.get("transform_desc", "pre-shaped matrix frame write"),
+            matrix_class=md_meta.get("matrix_class", "raw_direct"),
+            derivation=md_meta.get("derivation", ""),
+            initialized_at=md_meta.get("initialized_at", ""),
+            updated_at=md_meta.get("updated_at", ""),
+            initialized_by=md_meta.get("initialized_by", user),
+            version=version,
+            update_reason=md_meta.get("update_reason", "初始化"),
+        ),
+        raw_usage=RawUsage(
+            raw_path=md_meta.get("raw_path", ""),
+            raw_fields=list(md_meta.get("raw_fields", [])),
+            extract_snippet=md_meta.get("extract_snippet", ""),
+        ),
+        limits=Limits(
+            scope=md_meta.get("scope", "A 股"),
+            time_range=md_meta.get("time_range", ""),
+            adjusted=md_meta.get("adjusted", "不复权"),
+            frequency=md_meta.get("frequency", "1d"),
+            known_limitations=list(md_meta.get("known_limitations", [])),
+        ),
+        alternatives=AlternativeRefs(
+            same_type_diff_source=md_meta.get("same_type_diff_source")
+            or auto_alternatives_4_1(matrix_name, matrix_root),
+            same_source_other=md_meta.get("same_source_other")
+            or auto_alternatives_4_2(matrix_name, matrix_root),
+        ),
+    )
+    return md.write(matrix_root)

@@ -45,7 +45,7 @@ def _parse_factor_score_args(values: list[str]) -> dict[str, pd.DataFrame]:
 
 def _month_end_schedule(close_matrix: str, metadata_md: str, start_date: str, end_date: str) -> list[tuple[str, str]]:
     Path(metadata_md).read_text(encoding="utf-8")
-    from quant_core.data.adapter import MatrixAdapter
+    from quant_core.data.matrix import MatrixAdapter
 
     start = (pd.Timestamp(start_date) - pd.Timedelta(days=14)).date().isoformat()
     close = MatrixAdapter(auto_update=False).load_panel(close_matrix, start=start, end=end_date)

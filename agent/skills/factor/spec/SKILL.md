@@ -34,7 +34,7 @@ SPEC.md 是 factor.py 的"合约文件" — **它的每个字段最终落地到 
 | header **factor_code / factor_name / author / version / category / market / frequency / description** (§2.1) | `BaseFactor.{factor_code/factor_name/...}` 8 个 class 字段 (`base.py`) | `validate_spec.py` 结构校验 + `validate_factor()` 代码校验 |
 | `SPEC.3` 因子参数词汇表 + header `frequency` | `execute_factor` 内部 `_filter_rebal_dates` 控制 score 计算频率 (`execute.py`)；公式参数进入 `Factor.calc()` / `PostProcess` / `Dependency.window` | `validate_spec.py` 参数标注校验 + `validate_factor()` 代码校验 |
 | `SPEC.4` 因子定义的公式 / 伪代码 / 时序 | `Factor.calc(self, data)` 或 `calc(self, data, *, data_meta=None)` 实现 (签名由 `validators._validate_class` 检查; `data_meta` 含 `FieldMeta` resample 元信息) | `validate_factor()` |
-| `SPEC.5` 数据合约的字段名 + matrix 名 + mask 声明 | `Dependency(field, window)` + `Mask(field, rule, value, applies_to)` (`base.py`)；`MatrixAdapter.get_matrix(matrix_name)` (`data.adapter`) | `validate_spec.py` matrix 引用存在性 + align skill 比对 SPEC ↔ factor.py |
+| `SPEC.5` 数据合约的字段名 + matrix 名 + mask 声明 | `Dependency(field, window)` + `Mask(field, rule, value, applies_to)` (`base.py`)；`MatrixAdapter.get_matrix(matrix_name)` (`quant_core.data.matrix`) | `validate_spec.py` matrix 引用存在性 + align skill 比对 SPEC ↔ factor.py |
 | `SPEC.6` 因子集声明 | `FactorRunner.run_many(factors, score_dir, start, end, universe, ...)` 按 `FactorDependencyGraph`/registry 拓扑顺序跑多 Factor / matrix_derived 上游 | `validate_spec.py` 的 `check_factor_set_declaration` |
 | `SPEC.7` Backtest 参数表 | `FactorScoreBacktestParams(...)` + `run_score_backtest(score_path, output_dir, params, ...)` (`backtest.py`); `rebalance_period` 替代 legacy `horizons` | `validate_spec.py` 结构校验 + `post_spec_check.py` 参数表回检 |
 | `SPEC.8` Backtest 预期 + 中间锚点 | 读取 `run_score_backtest()` 标准产物 (`summary.parquet` / `ic_series.parquet` / `group_nav.parquet` 等) 后由 align(full) 对账 | **`align/scripts/spec_diff.py` 区间判定 (仅 align(full), construct 不验)** |
@@ -183,7 +183,7 @@ SPEC 编写前, 必须判定因子的**架构路径**, 此判定决定 SPEC 结�
 
 讨论数据需求时优先匹配本地缓存. **数据结构随管线迭代频繁变化** — 主 agent 不得预设数据源列表 / 路径结构 / 字段名 / 分区方式. 委派 auto-data-ops subagent 现场探索 (Read-only).
 
-**默认路径**: 单字段 / 少量需求, 主 agent 直接调 `quant_core.data.adapter.MatrixCatalog.get_by_field(...)` 现场查, 不委派.
+**默认路径**: 单字段 / 少量需求, 主 agent 直接调 `quant_core.data.matrix.MatrixCatalog.get_by_field(...)` 现场查, 不委派.
 
 **委派 auto-data-ops** 两种任务:
 
@@ -550,7 +550,7 @@ SPEC.9 前视清单: [N 项] ✓/✗
 | Python API | `quant_core.factor.BaseFactor` 8 字段 | SPEC header → factor.py 落点 (§0) |
 | Python API | `quant_core.factor.FactorClassRegistry().discover()` | 因子族检测动态发现 (§1.2) |
 | Python API | `quant_core.factor.ops` + `operators/*.md` + `catalog.yaml` | 算子术语对齐 (§3.1) |
-| Python API | `quant_core.data.adapter.MatrixCatalog` | 数据可用性盘点 (§1.6) |
+| Python API | `quant_core.data.matrix.MatrixCatalog` | 数据可用性盘点 (§1.6) |
 | Python API | `quant_core.experience.ExperienceRetriever` | 经验前视检索 (§1.4) |
 | 派生产物 | `factor/research/{user}/{name}/SPEC.md` | 本 skill 主输出 |
 | 派生产物 | StateIndex `factor_standard` 实体 | 因子族检测扫盘源 (§1.2) |

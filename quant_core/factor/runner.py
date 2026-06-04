@@ -24,7 +24,7 @@ from typing import Any, Callable
 
 import pandas as pd
 
-from quant_core.data.adapter import MatrixAdapter
+from quant_core.data.matrix import MatrixAdapter
 from quant_core.data.adapter.event_state import sparse_observation_asof_to_calendar
 from quant_core.data.universe import (
     Universe,
@@ -756,7 +756,7 @@ class FactorRunner(Runner):
         if data_loader is not None:
             df = data_loader(self.close_field)
         else:
-            from quant_core.data.adapter.matrix_query import MatrixAdapter
+            from quant_core.data.matrix import MatrixAdapter
             # ★ field_registry 已弃用: close_field 直接是 matrix 全名
             df = MatrixAdapter().get_matrix(self.close_field, warn_stale=False)
         df = df.copy()
@@ -786,7 +786,7 @@ class FactorRunner(Runner):
             if data_loader is not None:
                 adj = data_loader(self.adj_factor_field)
             else:
-                from quant_core.data.adapter.matrix_query import MatrixAdapter
+                from quant_core.data.matrix import MatrixAdapter
                 adj = MatrixAdapter().get_matrix(self.adj_factor_field, warn_stale=False)
             adj = adj.copy()
             if isinstance(adj.index, pd.MultiIndex) and adj.index.nlevels == 2:
@@ -834,7 +834,7 @@ def make_loader(
     Q6 优先级: local_factor_codes > FactorClassRegistry > MatrixCatalog (always);
               命中 factor_code 后, research 优先 rounds, standard 仅 cache.
     """
-    from quant_core.data.adapter.matrix_query import MatrixAdapter
+    from quant_core.data.matrix import MatrixAdapter
     if registry is None:
         registry = FactorClassRegistry().discover()
     reg = registry
@@ -889,6 +889,7 @@ def make_loader(
         return adapter.get_matrix(field, warn_stale=False)
     setattr(loader, "_aqh_matrix_root", adapter.matrix_root)
     setattr(loader, "_aqh_code_style", adapter.code_style)
+    setattr(loader, "_aqh_matrix_adapter", adapter)
     return loader
 
 

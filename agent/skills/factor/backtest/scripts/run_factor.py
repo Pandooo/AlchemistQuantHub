@@ -81,6 +81,48 @@ def _score_path(round_dir: Path, factor_code: str) -> Path:
     return round_dir / "factors" / factor_code / "score.parquet"
 
 
+def _run_temp_matrix_preflight(
+    factor_py: Path,
+    factor_codes: list[str],
+    *,
+    start: str,
+    end: str,
+    round_dir: Path,
+) -> None:
+    """Run project-owned temp-matrix maintenance before dependency loading."""
+    preflight = factor_py.parent / "build_temp_matrices.py"
+    if not preflight.exists() or not factor_codes:
+        return
+    preflight_abs = preflight.resolve()
+    preflight_display = str(preflight_abs.relative_to(PROJECT_ROOT))
+    cmd = [
+        sys.executable,
+        str(preflight_abs),
+        "--factors",
+        ",".join(factor_codes),
+    ]
+    if start:
+        cmd.extend(["--start", start])
+    if end:
+        cmd.extend(["--end", end])
+    _info(f"temp_matrix preflight: {preflight_display} factors={len(factor_codes)}")
+    _append_progress_event(round_dir, {
+        "phase": "run_factor",
+        "event": "temp_matrix_preflight_start",
+        "script": preflight_display,
+        "factor_codes": factor_codes,
+        "start": start,
+        "end": end,
+    })
+    subprocess.run(cmd, cwd=str(PROJECT_ROOT), check=True)
+    _append_progress_event(round_dir, {
+        "phase": "run_factor",
+        "event": "temp_matrix_preflight_done",
+        "script": preflight_display,
+        "factor_codes": factor_codes,
+    })
+
+
 _PUBLIC_POST_OUTPUT_ALIASES = {
     "raw": ("original", "n_raw"),
     "non_neutralized": ("non_neutralized", "n_close_nn"),
@@ -531,6 +573,13 @@ def main() -> int:
         if skipped:
             _info(f"skip-existing-score-files: 已跳过 {skipped} 个完整 score 文件集的 factor")
     factor_codes = [getattr(cls, "factor_code", cls.__name__) for cls in classes]
+    _run_temp_matrix_preflight(
+        factor_py,
+        factor_codes,
+        start=score_params.start,
+        end=score_params.end,
+        round_dir=round_dir,
+    )
     _preflight_existing_outputs(
         round_dir,
         factor_codes,

@@ -18,7 +18,7 @@ skip-allowed: false
 
 - StateIndex 的 `factor_standard`
 - `.data/cache/factor/*/score.parquet`
-- `.data/matrix/*.parquet` 且必须先读同名 `.md`
+- `.data/matrix/*.parquet` / `.data/temp_matrix/*.parquet` 且必须先读同名 `.md`, 实际取数必须走 `quant_core.data.matrix.MatrixAdapter`
 - 已入库 `strategy.standard`
 
 ## 脚本入口
@@ -67,7 +67,7 @@ skip-allowed: false
 
 - feature pack 中任一输入的 `max_observed_date` 不得晚于 `asof_date`。
 - matrix 输入必须记录 `metadata_md`, 证明消费前已读 `.data/matrix/<name>.md`。
-- 若指定 `--universe-matrix`, 脚本必须先读取 `--universe-metadata-md`, 再通过 `MatrixAdapter.state_at(name, asof_date)` 获取 PIT 安全成分并过滤因子截面。
+- 若指定 `--universe-matrix`, 脚本必须先读取 `--universe-metadata-md`, 再通过 `quant_core.data.matrix.MatrixAdapter.state_at(name, asof_date)` 获取 PIT 安全成分并过滤因子截面。
 - 输出必须包含 `feature_pack_hash`, 供 decision ledger 固化。
 - 全量模式下, 任一 factor analysis 时间序列缺口必须写入该因子的 `analysis.*.status`, 不能用全样本 `summary.json` 补 PIT 指标。
 - `resource_manifest` 必须与 feature pack 同期保存, 供 prompt、decision process 和 audit 串联。

@@ -1,6 +1,6 @@
 """execute_factor — 因子统一执行入口 (BaseFactor 单一路径, 严格逐 bar)
 
-数据访问统一走 MatrixAdapter (quant_core.data.adapter.matrix_query); 单测时可注入 data_loader 直接给 DataFrame。
+数据访问统一走 MatrixAdapter (quant_core.data.matrix); 单测时可注入 data_loader 直接给 DataFrame。
 
 ★ 安全模型 (P1 前视防御):
 - 每个 output_date T 仅切片到 [T-window+1, T], calc 物理上看不到 T+1 及以后的数据
@@ -33,12 +33,11 @@ from __future__ import annotations
 
 import os
 import time
-from pathlib import Path
 from dataclasses import replace as _dataclass_replace
 from typing import Any, Callable
 
 import pandas as pd
-from quant_core.data.adapter.code_style import translate, translate_columns
+from quant_core.data.adapter.code_style import translate_columns
 
 from quant_core.factor.base import (
     BaseFactor,
@@ -207,7 +206,7 @@ def _load_standard_trading_calendar(
         if loader is not None:
             calendar_df = loader(matrix_name)
         else:
-            from quant_core.data.adapter.matrix_query import MatrixAdapter
+            from quant_core.data.matrix import MatrixAdapter
 
             calendar_df = MatrixAdapter().get_matrix(matrix_name, warn_stale=False)
         dates = _calendar_dates_from_frame(calendar_df)
@@ -322,14 +321,14 @@ def _filter_rebal_dates(output_dates: list[str], frequency: str | None) -> list[
 
 
 def _default_data_loader() -> Callable[[str], pd.DataFrame]:
-    """默认从 quant_core.data.adapter.MatrixAdapter 取数 — field_name 直接当 matrix 名.
+    """默认从 quant_core.data.matrix.MatrixAdapter 取数 — field_name 直接当 matrix 名.
 
     ★ field_registry 已弃用 (2026-05-12): Dependency.field 必须传 matrix 全名
     (e.g. `gild_cn_eq_stock_quote_1d_close_price`), 不再走短名→matrix 映射.
     单测可注入自定义 loader 绕过.
     """
     try:
-        from quant_core.data.adapter.matrix_query import MatrixAdapter
+        from quant_core.data.matrix import MatrixAdapter
         adapter = MatrixAdapter()
 
         def loader(field_name: str) -> pd.DataFrame:
@@ -337,6 +336,7 @@ def _default_data_loader() -> Callable[[str], pd.DataFrame]:
 
         setattr(loader, "_aqh_matrix_root", adapter.matrix_root)
         setattr(loader, "_aqh_code_style", adapter.code_style)
+        setattr(loader, "_aqh_matrix_adapter", adapter)
         return loader
     except Exception:  # noqa: BLE001
         def loader(field_name: str) -> pd.DataFrame:
@@ -497,31 +497,28 @@ def _execute_basefactor(
         dep_started = time.perf_counter()
         emit_progress({"event": "dependency_load_start", "field": field_name})
         if field_name in pit_history_fields:
-            matrix_root = getattr(loader, "_aqh_matrix_root", None)
-            matrix_path = Path(matrix_root) / f"{field_name}.parquet" if matrix_root else None
             df = None
-            if matrix_path is not None and matrix_path.exists():
-                parquet_columns = None
-                if ids:
-                    requested_columns = [translate(str(symbol), "wind") for symbol in ids]
-                    try:
-                        import pyarrow.parquet as _pq
-
-                        available_columns = set(_pq.ParquetFile(matrix_path).schema.names)
-                        parquet_columns = [
-                            symbol for symbol in requested_columns if symbol in available_columns
-                        ]
-                    except Exception:
-                        parquet_columns = requested_columns
+            adapter = getattr(loader, "_aqh_matrix_adapter", None)
+            if adapter is None:
                 try:
-                    df = pd.read_parquet(matrix_path, columns=parquet_columns).copy()
-                except (KeyError, ValueError):
-                    if not parquet_columns:
-                        raise
-                    df = pd.read_parquet(matrix_path).copy()
-                code_style = getattr(loader, "_aqh_code_style", None)
-                if code_style is not None:
-                    df = translate_columns(df, code_style)
+                    from quant_core.data.matrix import MatrixAdapter
+
+                    adapter = MatrixAdapter(
+                        matrix_root=getattr(loader, "_aqh_matrix_root", ".data/matrix"),
+                        code_style=getattr(loader, "_aqh_code_style", None),
+                        auto_update=False,
+                    )
+                except Exception:
+                    adapter = None
+            if adapter is not None:
+                try:
+                    df = adapter.load_frame(
+                        field_name,
+                        columns=[str(symbol) for symbol in ids] if ids else None,
+                        warn_stale=False,
+                    ).copy()
+                except FileNotFoundError:
+                    df = None
             if df is None:
                 df = loader(field_name).copy()
             if not isinstance(df.index, pd.MultiIndex) or df.index.nlevels != 2:
@@ -576,9 +573,16 @@ def _execute_basefactor(
     #   dep.field 必须是 glob pattern, e.g. "manual_cn_eq_stock_quote_1m_*_close"
     #   full_data 存的 key 是 dep.field (含 *), value 是跨年 1min DataFrame.
     if intraday_1min_deps:
-        from pathlib import Path as _Path
         import re as _re
-        matrix_root = _Path(".data/matrix")
+        adapter = getattr(loader, "_aqh_matrix_adapter", None)
+        if adapter is None:
+            from quant_core.data.matrix import MatrixAdapter
+
+            adapter = MatrixAdapter(
+                matrix_root=getattr(loader, "_aqh_matrix_root", ".data/matrix"),
+                code_style=getattr(loader, "_aqh_code_style", None),
+                auto_update=False,
+            )
         for dep in intraday_1min_deps:
             pattern = dep.field
             dep_started = time.perf_counter()
@@ -588,29 +592,29 @@ def _execute_basefactor(
                     f"intraday_1min Dependency.field {pattern!r} 必须含 '*' glob 通配符 "
                     f"(e.g. 'manual_cn_eq_stock_quote_1m_*_close'). 按年分块 matrix 需 glob 加载."
                 )
-            paths = sorted(matrix_root.glob(f"{pattern}.parquet"))
-            if not paths:
+            names = adapter.list_matching(pattern)
+            if not names:
                 raise FileNotFoundError(
-                    f"intraday_1min Dependency.field {pattern!r} 无匹配 matrix in {matrix_root}"
+                    f"intraday_1min Dependency.field {pattern!r} 无匹配 matrix"
                 )
             # 按 start/end 自动推断需要加载哪些分块 (防 OOM: 只加载覆盖 start~end 的分块)
             # 从文件名提取时间标识 (支持 _YYYY_ 年份 / _YYYYMMDD_ 日期 等通用分块)
             if start or end:
                 yr_lo = int(str(start)[:4]) if start else 0
                 yr_hi = int(str(end)[:4]) if end else 9999
-                filtered = []
-                for p in paths:
-                    m = _re.search(r"_(\d{4})(?:_|\b)", p.stem)
+                filtered_names = []
+                for name in names:
+                    m = _re.search(r"_(\d{4})(?:_|\b)", name)
                     if m:
                         file_year = int(m.group(1))
                         if yr_lo <= file_year <= yr_hi:
-                            filtered.append(p)
+                            filtered_names.append(name)
                     else:
-                        filtered.append(p)  # 无年份标识的文件始终加载
-                paths = filtered
+                        filtered_names.append(name)  # 无年份标识的文件始终加载
+                names = filtered_names
             frames = []
-            for p in paths:
-                df_y = pd.read_parquet(p)
+            for name in names:
+                df_y = adapter.load_frame(name, warn_stale=False)
                 if not isinstance(df_y.index, pd.DatetimeIndex):
                     df_y.index = pd.to_datetime(df_y.index)
                 _normalize_symbol_columns(df_y)
@@ -651,7 +655,8 @@ def _execute_basefactor(
     # 1b. 特殊依赖处理 (industry_dummy / sparse_ffill / deprecated pit_anchor)
     if pit_deps or industry_dummy_deps or sparse_ffill_deps:
         target_calendar = standard_calendar
-        from quant_core.data.adapter.matrix_query import MatrixAdapter, _otv_to_industry_dummy
+        from quant_core.data.adapter.matrix_query import _otv_to_industry_dummy
+        from quant_core.data.matrix import MatrixAdapter
         # ★ deprecated: pit_anchor 兼容路径 (双 index matrix 不再需要此分支)
         if pit_deps:
             import warnings as _w
@@ -1230,9 +1235,14 @@ def _build_window_data(
                     "但 full_data 不是 MultiIndex(ann_date, biz_date)。"
                 )
             ann_dates = pd.to_datetime(df_full.index.get_level_values("ann_date"))
+            biz_dates = pd.to_datetime(df_full.index.get_level_values("biz_date"))
             start_ts = pd.Timestamp(dates[0])
             current_ts = pd.Timestamp(current_date)
-            sliced = df_full.loc[(ann_dates >= start_ts) & (ann_dates <= current_ts)]
+            sliced = df_full.loc[
+                (ann_dates >= start_ts)
+                & (ann_dates <= current_ts)
+                & (biz_dates <= current_ts)
+            ]
             windows[dependency.field] = _slice_symbol_columns(sliced, dep_symbols)
             continue
         # 原 daily dep 切片 (含 pit_anchor / as_industry_dummy / sparse_ffill 已 reindex 到日历)

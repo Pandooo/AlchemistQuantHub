@@ -377,7 +377,7 @@ def check_matrix_references(spec_md: str) -> list[tuple[str, str]]:
     """SPEC.5 数据合约引用的 matrix 名能在 MatrixCatalog 找到 (软警告)."""
     issues: list[tuple[str, str]] = []
     try:
-        from quant_core.data.adapter import MatrixCatalog
+        from quant_core.data.matrix import MatrixCatalog
         cat = MatrixCatalog()
         existing: set[str] = set()
         for src in ("gild", "gogoal", "ricequant", "wind", "ifind", "mysteel", "manual"):

@@ -435,7 +435,7 @@ def handle_bar(self, context, bar_dict):
 - ~~`ricequant_cn_eq_stock_fin_is_pit_net_profit_y`~~ (历史年度净利润 — 仅用于历史支付率均值, 已废)
 - ~~`ricequant_cn_eq_stock_consensus_net_profit_t`~~ (rq 一致预期 — 已切到 gogoal/report 派生路径)
 
-总计 11 个新 matrix。construct skill 启动前由主 agent 调 `/auto-data:matrix-build` 或直接 `quant_core.data.adapter.raw_to_matrix.convert()` 批量产生。
+总计 11 个新 matrix。construct skill 启动前由主 agent 调 `/auto-data:matrix` 或 `quant_core.data.matrix.MatrixBuilder` 批量产生。
 
 > [历史经验] **[字段映射]** — matrix 字段映射前必须读 .md 交叉验证
 > 来源: low_vol_dividend_growth_field_mapping | 类别: 失败经验

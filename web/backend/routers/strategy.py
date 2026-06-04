@@ -778,7 +778,7 @@ def _load_stock_names(symbols: list[str]) -> dict[str, str]:
         return {}
     try:
         md_path.read_text(encoding="utf-8")
-        from quant_core.data.adapter import MatrixAdapter
+        from quant_core.data.matrix import MatrixAdapter
 
         names = MatrixAdapter(auto_update=False).get_matrix(
             "ricequant_cn_eq_stock_basic_static_symbol",
@@ -1132,7 +1132,7 @@ async def research_tracking_event(
 ):
     """Return one rebalance event detail for the strategy tracking page."""
     import pandas as pd
-    from quant_core.data.adapter import MatrixAdapter
+    from quant_core.data.matrix import MatrixAdapter
 
     match, _strategy_path, round_dir = _tracking_context(strategy_name, round)
     nav, _metrics, _nav_path, _metrics_path = _try_load_tracking_nav(round_dir)

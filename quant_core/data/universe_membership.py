@@ -14,8 +14,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from quant_core.data.adapter.catalog_builder import rebuild as rebuild_catalog
-from quant_core.data.adapter.raw_to_matrix import convert
+from quant_core.data.matrix import MatrixAdapter, MatrixBuilder, rebuild_catalog
 from quant_core.data.raw_layer import ParquetPartitionLoader, RawCatalog
 from quant_core.data.universe import (
     GILD_INDEX_MEMBERS_DATASET,
@@ -54,10 +53,10 @@ def load_calendar(
 ) -> pd.DatetimeIndex:
     root = Path(project_root) if project_root is not None else default_project_root()
     mroot = Path(matrix_root) if matrix_root is not None else root / ".data/matrix"
-    path = mroot / f"{CALENDAR_MATRIX}.parquet"
-    if not path.exists():
-        raise FileNotFoundError(f"calendar matrix 不存在: {path}")
-    df = pd.read_parquet(path)
+    df = MatrixAdapter(mroot, code_style="wind", auto_update=False).get_matrix(
+        CALENDAR_MATRIX,
+        warn_stale=False,
+    )
     idx = df.index
     if isinstance(idx, pd.MultiIndex):
         level = "biz_date" if "biz_date" in idx.names else idx.names[-1]
@@ -186,10 +185,11 @@ def convert_membership_events(
     force: bool,
     matrix_root: Path,
 ) -> list[Path]:
-    matrix_path = matrix_root / f"{matrix_name}.parquet"
+    builder = MatrixBuilder(matrix_root)
+    matrix_path = Path(builder.route(matrix_name)["parquet_path"])
     if matrix_path.exists() and not force:
         return [matrix_path]
-    paths = convert(
+    paths = builder.build_from_raw(
         raw_df=raw_df,
         matrix_name=matrix_name,
         form="OTV",
@@ -203,11 +203,10 @@ def convert_membership_events(
             "fill_value": 0.0,
         },
         md_meta=md_meta,
-        matrix_root=matrix_root,
         user="codex",
         version="v3",
     )
-    _patch_md(matrix_root / f"{matrix_name}.md")
+    _patch_md(Path(builder.route(matrix_name)["md_path"]))
     return paths
 
 

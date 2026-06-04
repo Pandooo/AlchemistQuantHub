@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from quant_core.data.adapter import MatrixAdapter, raw_to_matrix
+from quant_core.data.matrix import MatrixAdapter, MatrixBuilder
 
 
 ROOT = Path(__file__).resolve().parents[5]
@@ -258,10 +258,10 @@ def _build_deltas(holdings: pd.DataFrame) -> pd.DataFrame:
 
 
 def _industry_code_to_index_symbol() -> dict[int, str]:
-    path = MATRIX_ROOT / f"{INDEX_INDUSTRY_MAP_MATRIX}.parquet"
-    if not path.exists():
-        raise FileNotFoundError(f"missing matrix: {path}")
-    mapping = pd.read_parquet(path).iloc[0]
+    mapping = MatrixAdapter(MATRIX_ROOT, code_style="wind", auto_update=False).get_matrix(
+        INDEX_INDUSTRY_MAP_MATRIX,
+        warn_stale=False,
+    ).iloc[0]
     out = {}
     for index_symbol, industry_code in mapping.dropna().items():
         out[int(industry_code)] = str(index_symbol)
@@ -409,7 +409,7 @@ def write_matrices(long: pd.DataFrame) -> list[Path]:
         (MATRIX_N_COUNT, "n_count"),
     ):
         paths.extend(
-            raw_to_matrix(
+            MatrixBuilder(MATRIX_ROOT).build_from_raw(
                 raw_df=long,
                 matrix_name=matrix_name,
                 form="OTV",
@@ -422,7 +422,6 @@ def write_matrices(long: pd.DataFrame) -> list[Path]:
                     "symbols": symbols,
                 },
                 md_meta=_md_meta(field, today),
-                matrix_root=MATRIX_ROOT,
                 user="agent",
                 version="v1",
             )

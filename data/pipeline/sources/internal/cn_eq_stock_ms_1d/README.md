@@ -1,6 +1,6 @@
 # cn_eq_stock_ms_1d — A 股分钟线日度微观结构特征
 
-本目录是内部计算型 matrix 派生管线。它读取 `.data/raw/manual/cn_eq_stock_mktinfo_1min/` 中用户手动授权搬入的 1 分钟行情冻结快照，压缩为 22 个日频 microstructure 特征，并通过 `quant_core.data.adapter.raw_to_matrix.convert()` 写入 `.data/matrix/manual_cn_eq_stock_ms_1d_*.parquet`。
+本目录是内部计算型 matrix 派生管线。它读取 `.data/raw/manual/cn_eq_stock_mktinfo_1min/` 中用户手动授权搬入的 1 分钟行情冻结快照，压缩为 22 个日频 microstructure 特征，并通过 `quant_core.data.matrix.MatrixBuilder` 写入 `.data/matrix/manual_cn_eq_stock_ms_1d_*.parquet`。
 
 注意：上游 raw 仍是 manual 无源数据，不能自动 fetch 或刷新；本管线只负责在 raw 已经落地后，把 raw 安全转换成可被 factor/strategy 消费的 matrix。
 

@@ -265,7 +265,7 @@ write_report(report, root=".data/dq_reports")
 - raw_dir_missing → 调对应源 skill 拉数据 (ifind/gild/ricequant 等)
 - missing_md → 调 matrix skill 重生 .md
 - md_section_missing → 修对应 .md 4 节内容
-- catalog_outdated → 调 quant_core.data.adapter.rebuild_catalog
+- catalog_outdated → 调 quant_core.data.matrix.rebuild_catalog
 - 4.1/4.2 cross-link 散乱 → 调 regenerate_md_alternatives
 
 不再用 AAQ 旧逻辑 (本地脚本扫 pipeline 代码), align 完全由 quant_core 提供。

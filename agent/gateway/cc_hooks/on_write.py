@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""CC Hook: PostToolUse -> Write/Edit
+"""CC Hook: PreToolUse/PostToolUse -> Write/Edit
 
-记录所有文件写入操作到 logs/writes.jsonl, 供脚手架新鲜度追踪使用。
+PreToolUse 阻断 matrix/temp_matrix 资产直写。
+PostToolUse 记录所有文件写入操作到 logs/writes.jsonl, 供脚手架新鲜度追踪使用。
 
 用法 (在 .claude/settings.local.json 中配置):
   .venv/bin/python3 agent/gateway/cc_hooks/on_write.py
@@ -11,6 +12,8 @@ import json
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+
+from matrix_access_guard import guard_write
 
 ROOT = Path(__file__).resolve().parents[3]
 LOG = ROOT / "logs" / "writes.jsonl"
@@ -26,6 +29,13 @@ def main():
         payload = {}
 
     file_path = payload.get("tool_input", {}).get("file_path", "")
+    hook_event = payload.get("hook_event_name", "")
+
+    if hook_event == "PreToolUse" and file_path:
+        decision = guard_write(file_path, ROOT)
+        if decision.block:
+            print(json.dumps({"decision": "block", "reason": decision.reason}, ensure_ascii=False))
+        return
 
     LOG.parent.mkdir(parents=True, exist_ok=True)
     record = {
@@ -39,6 +49,20 @@ def main():
     # entity awareness check
     if file_path:
         _check_entity_awareness(file_path)
+
+    # matrix 资产写入兜底提示 (PreToolUse 正常会拦截; PostToolUse 只做记录和提醒)
+    if file_path:
+        decision = guard_write(file_path, ROOT)
+        if decision.block:
+            violation_record = {
+                "event": "matrix_direct_write_violation",
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "file": file_path,
+                "reason": decision.reason,
+            }
+            with open(LOG, "a", encoding="utf-8") as f:
+                f.write(json.dumps(violation_record, ensure_ascii=False) + "\n")
+            print(decision.reason)
 
     # matrix 命名校验
     if file_path and ".data/matrix/" in file_path:
@@ -58,7 +82,7 @@ def main():
                 print(
                     f"⚠ MATRIX NAMING VIOLATION: {msg}. "
                     f"Matrix 文件必须遵循 <src>_<region>_<asset>_<cat>_<dt>_<ind> 命名规范。"
-                    f"请使用 quant_core.data.adapter.raw_to_matrix.convert() 而非直接写入。"
+                    f"请使用 quant_core.data.matrix.MatrixBuilder 或 CLI 而非直接写入。"
                 )
             elif result.warnings:
                 for w in result.warnings:

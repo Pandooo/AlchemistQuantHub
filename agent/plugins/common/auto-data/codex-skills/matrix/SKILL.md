@@ -1,6 +1,6 @@
 ---
 name: matrix
-description: "matrix 层唯一总入口 — 调度 quant_core.data.matrix 的 MatrixAdapter / MatrixBuilder / MatrixUpdater / MatrixAuditor / delete_matrix + CLI。触发词：/auto-data:matrix、构建/查询/更新/删除/审计 matrix。插件：auto-data"
+description: "matrix 层唯一总入口 — 定义 base/temp matrix 边界, 调度 quant_core.data.matrix 的 MatrixAdapter / MatrixBuilder / MatrixUpdater / MatrixAuditor / delete_matrix / CLI。触发词：/auto-data:matrix、构建/查询/更新/删除/审计 matrix。插件：auto-data"
 ---
 
 # auto-data:matrix

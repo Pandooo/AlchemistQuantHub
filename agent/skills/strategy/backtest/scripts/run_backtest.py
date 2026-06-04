@@ -93,7 +93,7 @@ def attach_declared_benchmark_nav(result, strategy_cls) -> dict[str, Any]:
     import math
     import pandas as pd
 
-    from quant_core.data.adapter import MatrixAdapter
+    from quant_core.data.matrix import MatrixAdapter
 
     benchmark_code = str(getattr(strategy_cls, "benchmark_code", "") or "").strip()
     benchmark_field = str(getattr(strategy_cls, "benchmark_field", "") or "").strip()

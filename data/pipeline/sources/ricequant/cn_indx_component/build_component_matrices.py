@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from quant_core.data.adapter import raw_to_matrix
+from quant_core.data.matrix import MatrixBuilder
 from quant_core.data.raw_layer import ParquetPartitionLoader, RawCatalog
 from quant_core.data.universe import normalize_index_order_book_id
 from quant_core.data.universe_membership import index_display_name
@@ -167,7 +167,7 @@ def build_index_matrix(
         return summary
 
     today = datetime.now(UTC).date().isoformat()
-    raw_to_matrix(
+    MatrixBuilder(MATRIX_ROOT).build_from_raw(
         raw_df=long_df,
         matrix_name=matrix_name,
         form="OTV",
@@ -204,7 +204,6 @@ def build_index_matrix(
                 "消费端应使用 MatrixAdapter.load_state_panel 或 state_at 做 row-level as-of 展开",
             ],
         },
-        matrix_root=MATRIX_ROOT,
         user="agent",
         version="v1",
     )

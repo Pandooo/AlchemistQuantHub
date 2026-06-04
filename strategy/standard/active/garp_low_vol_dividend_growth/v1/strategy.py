@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 from rqalpha.apis import order_target_percent
 
-from quant_core.data.adapter import MatrixAdapter
+from quant_core.data.matrix import MatrixAdapter
 from quant_core.strategy import StrategyBase
 
 _M_LISTED = "ricequant_cn_cs_basicinfo_listed_date"

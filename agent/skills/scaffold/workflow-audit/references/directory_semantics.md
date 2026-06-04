@@ -12,8 +12,8 @@
 | `factor/standard/<style>/<name>/v{N}/` | 因子成熟产物库 — 不可变版本包 | standardize.py (原子事务) | FactorClassRegistry / 所有消费方 | Yes (脚本化) | P5: 必须严格审核才能入; 禁止手动 cp/mv |
 | `strategy/research/<user>/<cat>/<name>/` | 策略研究 | agent (spec/construct/backtest) | agent + 人 | Yes | 同 factor/research |
 | `strategy/standard/<cat>/<name>/v{N}/` | 策略成熟产物库 | standardize 脚本 | StrategyRegistry | Yes | 同 factor/standard |
-| `.data/raw/<source>/` | 原始数据 (重, OSS 共享) | data plugin fetcher | raw_to_matrix | Yes | **不可直接消费**; 必须经 matrix 层转换 |
-| `.data/matrix/<name>.parquet + .md` | 消费入口 (重, OSS 共享) | raw_to_matrix.convert() | 所有消费方 (factor/strategy/web) | Yes | 唯一消费入口; .md 4 节强制 |
+| `.data/raw/<source>/` | 原始数据 (重, OSS 共享) | data plugin fetcher | MatrixBuilder | Yes | **不可直接消费**; 必须经 matrix 层转换 |
+| `.data/matrix/<name>.parquet + .md` | 消费入口 (重, OSS 共享) | MatrixBuilder | 所有消费方 (factor/strategy/web) | Yes | 唯一消费入口; .md 4 节强制 |
 | `.data/cache/<indicator>.parquet` | 计算缓存 (重, OSS 共享) | Runner (save_cache=True) / CacheWriter | 自由读 | Yes (runner 自动) | 不手写路径; 不在 factor/strategy 外创建 |
 | `.data/experience/<pipeline>/<user>/` | 经验库 | experience skill | ExperienceRetriever | Yes | pipeline 隔离 (auto-factor-*/auto-strategy*/auto-scaffold/shared) |
 | `web/backend/` | Web API 路由 | web skill / 人 | 浏览器 | Yes | 旁路由, 不替代 IDE/终端 |

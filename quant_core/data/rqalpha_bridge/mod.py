@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from rqalpha.interface import AbstractMod
 
-from quant_core.data.adapter.matrix_query import MatrixAdapter
+from quant_core.data.matrix import MatrixAdapter
 from quant_core.data.rqalpha_bridge.constraints import BacktestConstraints
 from quant_core.data.rqalpha_bridge.data_source import MatrixDataSource
 

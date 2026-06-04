@@ -36,7 +36,7 @@ def _month_end_schedule(
     matrix_root: str | Path,
 ) -> list[dict[str, str]]:
     Path(close_metadata_md).read_text(encoding="utf-8")
-    from quant_core.data.adapter import MatrixAdapter
+    from quant_core.data.matrix import MatrixAdapter
 
     start = (pd.Timestamp(start_date) - pd.Timedelta(days=14)).date().isoformat()
     close = MatrixAdapter(matrix_root=matrix_root, auto_update=False).load_panel(

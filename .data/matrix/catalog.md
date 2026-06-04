@@ -2,7 +2,7 @@
 
 # Matrix CATALOG (派生, 勿手改)
 
-共 365 个 matrix 文件; 按数据源分组:
+共 377 个 matrix 文件; 按数据源分组:
 
 ## gild
 
@@ -35,6 +35,7 @@
 | `gild_cn_eq_stock_fininfo_cf_q_netoperatecashflow` | [gild_cn_eq_stock_fininfo_cf_q_netoperatecashflow.md](./gild_cn_eq_stock_fininfo_cf_q_netoperatecashflow.md) |
 | `gild_cn_eq_stock_fininfo_derived_pit_npdeductnonrecurringpl` | [gild_cn_eq_stock_fininfo_derived_pit_npdeductnonrecurringpl.md](./gild_cn_eq_stock_fininfo_derived_pit_npdeductnonrecurringpl.md) |
 | `gild_cn_eq_stock_fininfo_derived_ttm_netprofitcut` | [gild_cn_eq_stock_fininfo_derived_ttm_netprofitcut.md](./gild_cn_eq_stock_fininfo_derived_ttm_netprofitcut.md) |
+| `gild_cn_eq_stock_fininfo_fin_derived_pit_interestbeardebt` | [gild_cn_eq_stock_fininfo_fin_derived_pit_interestbeardebt.md](./gild_cn_eq_stock_fininfo_fin_derived_pit_interestbeardebt.md) |
 | `gild_cn_eq_stock_fininfo_is_q_infopubldate_days` | [gild_cn_eq_stock_fininfo_is_q_infopubldate_days.md](./gild_cn_eq_stock_fininfo_is_q_infopubldate_days.md) |
 | `gild_cn_eq_stock_fininfo_is_q_npparentcompanyowners` | [gild_cn_eq_stock_fininfo_is_q_npparentcompanyowners.md](./gild_cn_eq_stock_fininfo_is_q_npparentcompanyowners.md) |
 | `gild_cn_eq_stock_fininfo_is_q_totaloperatingrevenue` | [gild_cn_eq_stock_fininfo_is_q_totaloperatingrevenue.md](./gild_cn_eq_stock_fininfo_is_q_totaloperatingrevenue.md) |
@@ -234,19 +235,25 @@
 | `ricequant_cn_eq_stock_dividend_y_sum` | [ricequant_cn_eq_stock_dividend_y_sum.md](./ricequant_cn_eq_stock_dividend_y_sum.md) |
 | `ricequant_cn_eq_stock_fin_bs_all_accts_payable` | [ricequant_cn_eq_stock_fin_bs_all_accts_payable.md](./ricequant_cn_eq_stock_fin_bs_all_accts_payable.md) |
 | `ricequant_cn_eq_stock_fin_bs_all_advance_from_customers` | [ricequant_cn_eq_stock_fin_bs_all_advance_from_customers.md](./ricequant_cn_eq_stock_fin_bs_all_advance_from_customers.md) |
+| `ricequant_cn_eq_stock_fin_bs_all_bond_payable` | [ricequant_cn_eq_stock_fin_bs_all_bond_payable.md](./ricequant_cn_eq_stock_fin_bs_all_bond_payable.md) |
 | `ricequant_cn_eq_stock_fin_bs_all_cash_equivalent` | [ricequant_cn_eq_stock_fin_bs_all_cash_equivalent.md](./ricequant_cn_eq_stock_fin_bs_all_cash_equivalent.md) |
 | `ricequant_cn_eq_stock_fin_bs_all_construction_in_progress` | [ricequant_cn_eq_stock_fin_bs_all_construction_in_progress.md](./ricequant_cn_eq_stock_fin_bs_all_construction_in_progress.md) |
 | `ricequant_cn_eq_stock_fin_bs_all_contract_liabilities` | [ricequant_cn_eq_stock_fin_bs_all_contract_liabilities.md](./ricequant_cn_eq_stock_fin_bs_all_contract_liabilities.md) |
 | `ricequant_cn_eq_stock_fin_bs_all_equity_parent_company` | [ricequant_cn_eq_stock_fin_bs_all_equity_parent_company.md](./ricequant_cn_eq_stock_fin_bs_all_equity_parent_company.md) |
+| `ricequant_cn_eq_stock_fin_bs_all_financial_liabilities` | [ricequant_cn_eq_stock_fin_bs_all_financial_liabilities.md](./ricequant_cn_eq_stock_fin_bs_all_financial_liabilities.md) |
 | `ricequant_cn_eq_stock_fin_bs_all_inventory` | [ricequant_cn_eq_stock_fin_bs_all_inventory.md](./ricequant_cn_eq_stock_fin_bs_all_inventory.md) |
+| `ricequant_cn_eq_stock_fin_bs_all_liabilities_hold_for_sale` | [ricequant_cn_eq_stock_fin_bs_all_liabilities_hold_for_sale.md](./ricequant_cn_eq_stock_fin_bs_all_liabilities_hold_for_sale.md) |
 | `ricequant_cn_eq_stock_fin_bs_all_long_term_loans` | [ricequant_cn_eq_stock_fin_bs_all_long_term_loans.md](./ricequant_cn_eq_stock_fin_bs_all_long_term_loans.md) |
+| `ricequant_cn_eq_stock_fin_bs_all_long_term_payable` | [ricequant_cn_eq_stock_fin_bs_all_long_term_payable.md](./ricequant_cn_eq_stock_fin_bs_all_long_term_payable.md) |
 | `ricequant_cn_eq_stock_fin_bs_all_net_accts_receivable` | [ricequant_cn_eq_stock_fin_bs_all_net_accts_receivable.md](./ricequant_cn_eq_stock_fin_bs_all_net_accts_receivable.md) |
 | `ricequant_cn_eq_stock_fin_bs_all_net_fixed_assets` | [ricequant_cn_eq_stock_fin_bs_all_net_fixed_assets.md](./ricequant_cn_eq_stock_fin_bs_all_net_fixed_assets.md) |
+| `ricequant_cn_eq_stock_fin_bs_all_non_current_liability_due_one_year` | [ricequant_cn_eq_stock_fin_bs_all_non_current_liability_due_one_year.md](./ricequant_cn_eq_stock_fin_bs_all_non_current_liability_due_one_year.md) |
 | `ricequant_cn_eq_stock_fin_bs_all_prepayment` | [ricequant_cn_eq_stock_fin_bs_all_prepayment.md](./ricequant_cn_eq_stock_fin_bs_all_prepayment.md) |
 | `ricequant_cn_eq_stock_fin_bs_all_short_term_loans` | [ricequant_cn_eq_stock_fin_bs_all_short_term_loans.md](./ricequant_cn_eq_stock_fin_bs_all_short_term_loans.md) |
 | `ricequant_cn_eq_stock_fin_bs_all_total_assets` | [ricequant_cn_eq_stock_fin_bs_all_total_assets.md](./ricequant_cn_eq_stock_fin_bs_all_total_assets.md) |
 | `ricequant_cn_eq_stock_fin_bs_all_total_equity` | [ricequant_cn_eq_stock_fin_bs_all_total_equity.md](./ricequant_cn_eq_stock_fin_bs_all_total_equity.md) |
 | `ricequant_cn_eq_stock_fin_bs_all_total_liabilities` | [ricequant_cn_eq_stock_fin_bs_all_total_liabilities.md](./ricequant_cn_eq_stock_fin_bs_all_total_liabilities.md) |
+| `ricequant_cn_eq_stock_fin_bs_all_total_long_term_payable` | [ricequant_cn_eq_stock_fin_bs_all_total_long_term_payable.md](./ricequant_cn_eq_stock_fin_bs_all_total_long_term_payable.md) |
 | `ricequant_cn_eq_stock_fin_bs_pit_sewithoutmi` | [ricequant_cn_eq_stock_fin_bs_pit_sewithoutmi.md](./ricequant_cn_eq_stock_fin_bs_pit_sewithoutmi.md) |
 | `ricequant_cn_eq_stock_fin_bs_pit_undistributed_profit` | [ricequant_cn_eq_stock_fin_bs_pit_undistributed_profit.md](./ricequant_cn_eq_stock_fin_bs_pit_undistributed_profit.md) |
 | `ricequant_cn_eq_stock_fin_cf_all_cash_equivalent_increase` | [ricequant_cn_eq_stock_fin_cf_all_cash_equivalent_increase.md](./ricequant_cn_eq_stock_fin_cf_all_cash_equivalent_increase.md) |
@@ -256,13 +263,18 @@
 | `ricequant_cn_eq_stock_fin_cf_all_fcff` | [ricequant_cn_eq_stock_fin_cf_all_fcff.md](./ricequant_cn_eq_stock_fin_cf_all_fcff.md) |
 | `ricequant_cn_eq_stock_fin_is_all_adjusted_net_profit` | [ricequant_cn_eq_stock_fin_is_all_adjusted_net_profit.md](./ricequant_cn_eq_stock_fin_is_all_adjusted_net_profit.md) |
 | `ricequant_cn_eq_stock_fin_is_all_basic_earnings_per_share` | [ricequant_cn_eq_stock_fin_is_all_basic_earnings_per_share.md](./ricequant_cn_eq_stock_fin_is_all_basic_earnings_per_share.md) |
+| `ricequant_cn_eq_stock_fin_is_all_cost_of_goods_sold` | [ricequant_cn_eq_stock_fin_is_all_cost_of_goods_sold.md](./ricequant_cn_eq_stock_fin_is_all_cost_of_goods_sold.md) |
+| `ricequant_cn_eq_stock_fin_is_all_financing_expense` | [ricequant_cn_eq_stock_fin_is_all_financing_expense.md](./ricequant_cn_eq_stock_fin_is_all_financing_expense.md) |
 | `ricequant_cn_eq_stock_fin_is_all_gross_profit` | [ricequant_cn_eq_stock_fin_is_all_gross_profit.md](./ricequant_cn_eq_stock_fin_is_all_gross_profit.md) |
+| `ricequant_cn_eq_stock_fin_is_all_income_tax` | [ricequant_cn_eq_stock_fin_is_all_income_tax.md](./ricequant_cn_eq_stock_fin_is_all_income_tax.md) |
 | `ricequant_cn_eq_stock_fin_is_all_net_profitTTM` | [ricequant_cn_eq_stock_fin_is_all_net_profitTTM.md](./ricequant_cn_eq_stock_fin_is_all_net_profitTTM.md) |
 | `ricequant_cn_eq_stock_fin_is_all_net_profit_deduct_non_recurring_pnl` | [ricequant_cn_eq_stock_fin_is_all_net_profit_deduct_non_recurring_pnl.md](./ricequant_cn_eq_stock_fin_is_all_net_profit_deduct_non_recurring_pnl.md) |
 | `ricequant_cn_eq_stock_fin_is_all_net_profit_parent_company` | [ricequant_cn_eq_stock_fin_is_all_net_profit_parent_company.md](./ricequant_cn_eq_stock_fin_is_all_net_profit_parent_company.md) |
+| `ricequant_cn_eq_stock_fin_is_all_non_recurring_pnl` | [ricequant_cn_eq_stock_fin_is_all_non_recurring_pnl.md](./ricequant_cn_eq_stock_fin_is_all_non_recurring_pnl.md) |
 | `ricequant_cn_eq_stock_fin_is_all_np_parent_company_ownersTTM` | [ricequant_cn_eq_stock_fin_is_all_np_parent_company_ownersTTM.md](./ricequant_cn_eq_stock_fin_is_all_np_parent_company_ownersTTM.md) |
 | `ricequant_cn_eq_stock_fin_is_all_operating_revenue` | [ricequant_cn_eq_stock_fin_is_all_operating_revenue.md](./ricequant_cn_eq_stock_fin_is_all_operating_revenue.md) |
 | `ricequant_cn_eq_stock_fin_is_all_operating_revenueTTM` | [ricequant_cn_eq_stock_fin_is_all_operating_revenueTTM.md](./ricequant_cn_eq_stock_fin_is_all_operating_revenueTTM.md) |
+| `ricequant_cn_eq_stock_fin_is_all_profit_from_operation` | [ricequant_cn_eq_stock_fin_is_all_profit_from_operation.md](./ricequant_cn_eq_stock_fin_is_all_profit_from_operation.md) |
 | `ricequant_cn_eq_stock_fin_is_pit_net_profit_ttm` | [ricequant_cn_eq_stock_fin_is_pit_net_profit_ttm.md](./ricequant_cn_eq_stock_fin_is_pit_net_profit_ttm.md) |
 | `ricequant_cn_eq_stock_fin_is_q_np_parent` | [ricequant_cn_eq_stock_fin_is_q_np_parent.md](./ricequant_cn_eq_stock_fin_is_q_np_parent.md) |
 | `ricequant_cn_eq_stock_fin_is_ttm_np_parent_company_owners` | [ricequant_cn_eq_stock_fin_is_ttm_np_parent_company_owners.md](./ricequant_cn_eq_stock_fin_is_ttm_np_parent_company_owners.md) |

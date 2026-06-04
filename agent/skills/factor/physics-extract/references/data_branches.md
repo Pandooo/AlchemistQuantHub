@@ -33,7 +33,7 @@
 
 ## AQH 数据消费规则
 
-所有数据消费走 `quant_core.data.adapter.MatrixAdapter` (P3 — matrix 是唯一消费入口):
+所有数据消费走 `quant_core.data.matrix.MatrixAdapter` (P3 — matrix 是唯一消费入口):
 
 - 行情: `MatrixAdapter.get_matrix("行情matrix名", T=截面日期)`
 - 财报: 自动 PIT 切片 (ann_date ≤ T, groupby biz_date.last)

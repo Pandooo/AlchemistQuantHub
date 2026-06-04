@@ -2,7 +2,7 @@ import pandas as pd
 import pytest
 
 import quant_core.factor.runner as runner_module
-from quant_core.data.adapter.matrix_query import MatrixAdapter
+from quant_core.data.matrix import MatrixAdapter
 from quant_core.data.adapter.event_state import (
     build_event_state_snapshots,
     event_state_asof_to_calendar,

@@ -98,11 +98,13 @@ web/
 3. **Web 无事实源**: 数据来自 `.data/`, `.platform/`, 模块 `pool.yaml/catalog.yaml` 派生
 4. **Monaco 是组件, 不是中心** — 仅嵌在页面内做轻编辑 (SPEC/YAML/因子代码)
 5. **研究页按 plugin 组织** — factor / strategy research 详情使用 `research_key` 定位, 后续菜单按 `web_monitor.route_id → plugin → author → method → artifact` 派生, 避免多人/多方法同名冲突
+6. **matrix 预览/读取只走标准入口** — 后端读取 base/temp matrix 值、列枚举和 metadata 必须通过 `quant_core.data.matrix.MatrixAdapter`; 不直接 `pd.read_parquet(".data/matrix/...")`
 
 ## 禁忌
 
 - 禁止开放任意 shell 触发
 - 禁止前端直接读 `.data/` 文件 (必须经 backend API)
+- 禁止后端绕过 `MatrixAdapter` 直接读取 `.data/matrix/` / `.data/temp_matrix/` parquet
 - 禁止把业务逻辑写到 router 里 (router 只做参数解析 + 调 skill)
 - 禁止 Web 平台引入大型 IDE 体验 (Monaco 也仅作组件)
 

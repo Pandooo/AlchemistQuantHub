@@ -11,6 +11,8 @@ from quant_core.data.adapter.matrix_governance import (
     is_temp_matrix_name,
 )
 
+_DOC_STEMS = {"README", "CATALOG", "catalog"}
+
 
 @dataclass(frozen=True)
 class MatrixAuditFinding:
@@ -159,7 +161,8 @@ class MatrixAuditor:
     def _stems(root: Path) -> set[str]:
         if not root.exists():
             return set()
-        return {p.stem for p in root.glob("*.parquet")} | {p.stem for p in root.glob("*.md")}
+        stems = {p.stem for p in root.glob("*.parquet")} | {p.stem for p in root.glob("*.md")}
+        return {stem for stem in stems if stem not in _DOC_STEMS}
 
 
 def _read_matrix_class(md_path: Path) -> str | None:

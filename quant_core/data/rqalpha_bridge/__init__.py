@@ -1,7 +1,7 @@
 """quant_core.data.rqalpha_bridge — 数据 → rqalpha 引擎桥接层.
 
 定位:
-- **单向依赖**: 上游 rqalpha (适配目标) + quant_core.data.adapter (数据读取, 走 MatrixAdapter);
+- **单向依赖**: 上游 rqalpha (适配目标) + quant_core.data.matrix (数据读取, 走 MatrixAdapter);
   下游被 rqalpha Mod 加载机制延迟引用 (字符串 `lib`), 不被 strategy / factor 反向 import.
 - **strategy 与数据源强隔离**: 策略代码 (StrategyBase 子类) 0 数据感知;
   RQAlphaPlusRunner 在 `run()` 时通过 rqalpha config 字符串

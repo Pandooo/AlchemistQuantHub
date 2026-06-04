@@ -162,7 +162,7 @@ for p in glob.glob("strategy/research/*/*/*/SPEC.md") + glob.glob("strategy/stan
 
 讨论数据需求时优先匹配本地缓存. **数据结构随管线迭代频繁变化** — 主 agent 不得预设数据源列表 / 路径结构 / 字段名 / 分区方式.
 
-**默认路径**: 单字段 / 少量需求, 主 agent 直接调 `quant_core.data.adapter.MatrixCatalog.get_by_field(...)` 现场查.
+**默认路径**: 单字段 / 少量需求, 主 agent 直接调 `quant_core.data.matrix.MatrixCatalog.get_by_field(...)` 现场查.
 
 **委派 auto-data-ops** 两种任务:
 
@@ -590,7 +590,7 @@ SPEC.10 前视清单: [N 项] ✓/✗
 | Python API | `quant_core.strategy.StrategyBase` (含 8 元数据 + tags + prepare/init/handle_bar) | SPEC header → strategy.py 落点 (§0 / §2.1) |
 | Python API | `quant_core.strategy.RQAlphaPlusRunner` | SPEC §4/§5/§6/§7 → run() 参数化执行入口 (§0 / §2.10) |
 | Python API | `quant_core.data.rqalpha_bridge.BacktestConstraints` (+ 子配置) | SPEC §6 落点 (§2.9) |
-| Python API | `quant_core.data.adapter.MatrixCatalog` | 数据可用性盘点 (§1.6) |
+| Python API | `quant_core.data.matrix.MatrixCatalog` | 数据可用性盘点 (§1.6) |
 | Python API | `rqalpha.apis.*` (order_target_percent / history_bars / scheduler) | SPEC §7 引用 API 校验 (§3.2) |
 | Python API | `quant_core.factor.ops` + `operators/*.md` + `catalog.yaml` | 算子术语对齐 (§3.1) |
 | 派生产物 | `strategy/research/{user}/{category}/{name}/SPEC.md` | 本 skill 主输出 |

@@ -8,8 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from quant_core.data.adapter import raw_to_matrix
-from quant_core.data.adapter.catalog_builder import rebuild as rebuild_catalog
+from quant_core.data.matrix import MatrixBuilder, rebuild_catalog
 
 
 ROOT = Path(__file__).resolve().parents[5]
@@ -106,7 +105,7 @@ def write_matrices(raw: pd.DataFrame) -> list[Path]:
     for field in QFII_FIELDS:
         matrix_name = f"gild_cn_eq_stock_holding_stat_{field}"
         paths.extend(
-            raw_to_matrix(
+            MatrixBuilder(MATRIX_ROOT).build_from_raw(
                 raw_df=raw,
                 matrix_name=matrix_name,
                 form="OTV",
@@ -119,7 +118,6 @@ def write_matrices(raw: pd.DataFrame) -> list[Path]:
                     "symbols": symbols,
                 },
                 md_meta=_md_meta(field, today),
-                matrix_root=MATRIX_ROOT,
                 user="agent",
                 version="v1",
             )

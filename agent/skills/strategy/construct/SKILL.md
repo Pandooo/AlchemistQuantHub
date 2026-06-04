@@ -27,12 +27,12 @@ skip-allowed: true
 | `StrategyResult` | `quant_core.strategy` | 回测产物包装 (BacktestResult + metrics + run_id) | construct CP 验证目标 |
 | `BacktestConstraints` (+ `PriceLimitConfig / SuspensionConfig / STConfig / DelistConfig / DividendConfig / SplitConfig`) | `quant_core.data.rqalpha_bridge` | 回测约束配置, 数据驱动按需启用 (off/matrix/derived) | StrategyRunner 透传 |
 | `MatrixDataSource` / `MatrixDataMod` | `quant_core.data.rqalpha_bridge` | rqalpha 数据适配 (matrix → AbstractDataSource); 通过 `lib` 字符串延迟加载 | runner 内部用, **strategy.py 不直接 import** |
-| `MatrixAdapter` / `MatrixCatalog` | `quant_core.data.adapter` | matrix 统一查询 / 反查 | **strategy.py `prepare()` 内 import + 实例化** (handle_bar 禁用); CP1 数据盘点 + exploration 脚本也用 |
-| `MatrixAdapter.load_panel` | `quant_core.data.adapter` | dense 日频 matrix 消费 (行情类, ann==biz) | **prepare() 预加载行情 panel → self._xxx** |
-| `MatrixAdapter.load_state_panel` | `quant_core.data.adapter` | 稀疏 PIT matrix → dense 日频 panel (财务/事件) — PIT 安全 | **prepare() 预加载 PIT panel → self._xxx**; handle_bar `self._xxx.loc[:context.now].iloc[-1]` 截面消费 |
-| `MatrixAdapter.state_at` | `quant_core.data.adapter` | 单截面 PIT 查询 | **prepare() 取静态截面**; 或调仓极稀疏时在 handle_bar 调仓分支内 `self._ma.state_at(name, T)` (仍 PIT 安全) |
-| `MatrixAdapter.get_matrix` | `quant_core.data.adapter` | 取整张 matrix (静态宽表 / 多 index 双层) | **prepare() 取静态信息** (e.g. listed_date 一行宽表) |
-| `MatrixAdapter.load_raw_view` | `quant_core.data.adapter` | raw OOTV 非持久化 view (过宽表不落盘) | exploration 脚本 |
+| `MatrixAdapter` / `MatrixCatalog` | `quant_core.data.matrix` | matrix 统一查询 / 反查 | **strategy.py `prepare()` 内 import + 实例化** (handle_bar 禁用); CP1 数据盘点 + exploration 脚本也用 |
+| `MatrixAdapter.load_panel` | `quant_core.data.matrix` | dense 日频 matrix 消费 (行情类, ann==biz) | **prepare() 预加载行情 panel → self._xxx** |
+| `MatrixAdapter.load_state_panel` | `quant_core.data.matrix` | 稀疏 PIT matrix → dense 日频 panel (财务/事件) — PIT 安全 | **prepare() 预加载 PIT panel → self._xxx**; handle_bar `self._xxx.loc[:context.now].iloc[-1]` 截面消费 |
+| `MatrixAdapter.state_at` | `quant_core.data.matrix` | 单截面 PIT 查询 | **prepare() 取静态截面**; 或调仓极稀疏时在 handle_bar 调仓分支内 `self._ma.state_at(name, T)` (仍 PIT 安全) |
+| `MatrixAdapter.get_matrix` | `quant_core.data.matrix` | 取整张 matrix (静态宽表 / 多 index 双层) | **prepare() 取静态信息** (e.g. listed_date 一行宽表) |
+| `MatrixAdapter.load_raw_view` | `quant_core.data.matrix` | raw OOTV 非持久化 view (过宽表不落盘) | exploration 脚本 |
 | `rqalpha.apis.*` (`order_target_percent / order_target_portfolio / order_value / order_shares / history_bars / get_position / scheduler / logger`) | `rqalpha.apis` (5.6.5) | rqalpha 约定 API; 策略代码内 `from rqalpha.apis import ...` 用 | `strategy.py` 内调用 |
 | [[agent/skills/strategy/spec/scripts/validate_spec.py\|validate_spec.py]] / [[agent/skills/strategy/spec/scripts/post_spec_check.py\|post_spec_check.py]] | `agent/skills/strategy/spec/scripts/` | SPEC 结构 + 深度合规 (前置) | §2.0 前置门控 |
 
@@ -41,7 +41,7 @@ skip-allowed: true
 - `strategy.py` 顶部 import 区允许:
   - `from quant_core.strategy import StrategyBase`
   - `from rqalpha.apis import order_target_percent, history_bars, ...` (下单/数据 API)
-  - `from quant_core.data.adapter import MatrixAdapter`  ← ★ **prepare() 内使用, 不在 handle_bar 内调用**
+  - `from quant_core.data.matrix import MatrixAdapter`  ← ★ **prepare() 内使用, 不在 handle_bar 内调用**
 - ❌ 严禁自写 importlib / 自启动 event loop / 自实现订单撮合 / 自跑 cumprod NAV — 这些**全部由 StrategyRunner + RQAlphaPlusRunner + rqalpha 接管** (违 P1)
 - ❌ 严禁 import `MatrixDataSource / MatrixDataMod` (rqalpha 内部 mod, runner 已挂)
 - ❌ 严禁 `pd.read_parquet('.data/matrix/...')` / `pd.read_parquet('.data/cache/...')` — 跳过 MatrixAdapter 的 PIT 切片 (违 P3)
@@ -186,7 +186,7 @@ class Strategy(StrategyBase):
 | 规则 | 原因 | Good Practice |
 |---|---|---|
 | ★ **单文件 strategy.py, 严禁单文件 DataFrame 风格** | rqalpha 事件驱动撮合 + 前视防御依赖 StrategyBase 子类解耦; 单文件 (signal.py / backtest.py / pipeline.py / *_pipeline.py) 走自跑 DataFrame → 失去 rqalpha 撮合 + universe 加载 + 前视防御 | strategy.py 放 StrategyBase 子类 + prepare() hook + 5 个生命周期方法; 回测由 StrategyRunner 编排 (解析 SPEC → prepare() → RQAlphaPlusRunner) |
-| ★ **handle_bar 不访问外部数据; prepare 必经 MatrixAdapter** | handle_bar 内读 matrix/parquet 会拿到未来日; 但 prepare 由 StrategyRunner 在 rqalpha event loop **启动前**调用一次, 是预加载 panel 的**唯一正确入口** | **prepare()**: `from quant_core.data.adapter import MatrixAdapter` → `load_panel / load_state_panel / state_at / get_matrix(T=)` → 存 `self._xxx`; **handle_bar()**: 只用 `history_bars / bar_dict / context / self._xxx.loc[context.now]`; **任何位置禁** `pd.read_parquet('.data/...')` |
+| ★ **handle_bar 不访问外部数据; prepare 必经 MatrixAdapter** | handle_bar 内读 matrix/parquet 会拿到未来日; 但 prepare 由 StrategyRunner 在 rqalpha event loop **启动前**调用一次, 是预加载 panel 的**唯一正确入口** | **prepare()**: `from quant_core.data.matrix import MatrixAdapter` → `load_panel / load_state_panel / state_at / get_matrix(T=)` → 存 `self._xxx`; **handle_bar()**: 只用 `history_bars / bar_dict / context / self._xxx.loc[context.now]`; **任何位置禁** `pd.read_parquet('.data/...')` |
 | ★ **handle_bar 只调 history_bars + bar_dict + context + self._xxx.loc[context.now]** | rqalpha 已物理切片防前视; prepare 预存 panel 也必须按 `context.now` 切而非全量排序 | 想看任意历史就调 `history_bars(obid, N, "1d", fields)`, rqalpha 保证返回 bar 之前; 想用 prepare 预算 panel 就 `self._panel.loc[:context.now]` 或 `.iloc` 找 ≤T 的最后一行 |
 | ★ **调仓时点用 `context.now` 自判, 不用未来日历** | scheduler 模式可用但要在 init 内 `context.scheduler.run_*` | handle_bar 内 `if context.now.month != context.last_rebal_month: ...` |
 
@@ -199,7 +199,7 @@ class Strategy(StrategyBase):
 ```python
 # ✅ Good — strategy.py 内允许的 import
 from quant_core.strategy import StrategyBase
-from quant_core.data.adapter import MatrixAdapter            # ★ 仅 prepare() 内调用 — 加载 panel 存 self._xxx; handle_bar 禁用
+from quant_core.data.matrix import MatrixAdapter             # ★ 仅 prepare() 内调用 — 加载 panel 存 self._xxx; handle_bar 禁用
 from rqalpha.apis import order_target_percent, history_bars, order_target_portfolio
 from rqalpha.apis import get_position, get_positions
 
@@ -246,7 +246,7 @@ from __future__ import annotations
 import pandas as pd
 from rqalpha.apis import history_bars, order_target_percent, update_universe
 
-from quant_core.data.adapter import MatrixAdapter   # ★ 仅 prepare() 内调用; handle_bar 禁用
+from quant_core.data.matrix import MatrixAdapter    # ★ 仅 prepare() 内调用; handle_bar 禁用
 from quant_core.strategy import StrategyBase
 
 
@@ -499,7 +499,7 @@ construct 完成 (CP 1-3 全 PASS) 后, 自动进入下一阶段:
 | Subagent | `auto-data-ops` | 大批量数据盘点 (§2.1) |
 | Python API | `quant_core.strategy` (StrategyBase / StrategyRunner / StrategyResult / BacktestConstraints) | 策略主类与调度入口 (§0 / §4) |
 | Python API | `quant_core.strategy.registry.load_strategy_classes` | strategy.py 多 Strategy 子类加载 (§0) |
-| Python API | `quant_core.data.adapter.MatrixAdapter` (load_panel / load_state_panel / state_at / get_matrix) | ★ prepare() 内合法落点 — 加载 panel 到 self._xxx (§0 / §3.1) |
+| Python API | `quant_core.data.matrix.MatrixAdapter` (load_panel / load_state_panel / state_at / get_matrix) | ★ prepare() 内合法落点 — 加载 panel 到 self._xxx (§0 / §3.1) |
 | Python API | `quant_core.data.rqalpha_bridge.BacktestConstraints` (+ PriceLimit/Suspension/ST/Delist/Dividend/Split Config) | 回测约束配置 (§2.2 / SPEC §6) |
 | Python API | `rqalpha.apis` (order_target_percent / history_bars / get_position / scheduler / logger) | handle_bar 内允许的下单 / 数据 API (§0) |
 | 派生产物 | `strategy/research/{user}/{cat}/{name}/exploration/strategy.py` | 单文件主产物 (§4.1) |

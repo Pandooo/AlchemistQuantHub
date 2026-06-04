@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from quant_core.data.adapter import raw_to_matrix
+from quant_core.data.matrix import MatrixBuilder
 
 
 ROOT = Path(__file__).resolve().parents[5]
@@ -98,7 +98,7 @@ def write_matrices(raw: pd.DataFrame) -> list[Path]:
     symbols = sorted(raw["wind_code"].drop_duplicates().astype(str))
     for field, matrix_name in FIELDS.items():
         paths.extend(
-            raw_to_matrix(
+            MatrixBuilder(MATRIX_ROOT).build_from_raw(
                 raw_df=raw,
                 matrix_name=matrix_name,
                 form="OTV",
@@ -111,7 +111,6 @@ def write_matrices(raw: pd.DataFrame) -> list[Path]:
                     "symbols": symbols,
                 },
                 md_meta=_md_meta(field, today),
-                matrix_root=MATRIX_ROOT,
                 user="agent",
                 version="v1",
             )

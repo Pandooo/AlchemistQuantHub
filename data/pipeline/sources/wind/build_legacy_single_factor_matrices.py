@@ -1,6 +1,6 @@
 """Build Wind matrix inputs required by legacy_single_factors_daily.
 
-The script only converts already-landed Wind raw tables through raw_to_matrix.
+The script only converts already-landed Wind raw tables through MatrixBuilder.
 It does not fetch raw data and does not combine supplier tables into factor
 features. Factor-specific aggregation stays in the consumer layer.
 """
@@ -14,11 +14,11 @@ from typing import Iterable
 
 import pandas as pd
 
-from quant_core.data.adapter import raw_to_matrix
 from quant_core.data.adapter.event_state import (
     build_event_state_snapshots,
     event_state_snapshots_to_otv,
 )
+from quant_core.data.matrix import MatrixBuilder
 
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -55,6 +55,10 @@ CONSENSUS_ROLLING_TYPES = [
 
 def _today() -> str:
     return datetime.now(UTC).date().isoformat()
+
+
+def _matrix_path(matrix_name: str) -> Path:
+    return Path(MatrixBuilder(MATRIX_ROOT).route(matrix_name)["parquet_path"])
 
 
 def _yearly_paths(raw_dir: Path) -> list[Path]:
@@ -146,12 +150,12 @@ def build_quote_matrices(
     written: list[Path] = []
     for field in fields:
         matrix_name = f"{matrix_prefix}_{field}"
-        out_path = MATRIX_ROOT / f"{matrix_name}.parquet"
+        out_path = _matrix_path(matrix_name)
         if out_path.exists() and not overwrite:
             print(f"skip existing: {out_path}")
             continue
         written.extend(
-            raw_to_matrix(
+            MatrixBuilder(MATRIX_ROOT).build_from_raw(
                 raw_df=raw[["wind_code", "trade_dt", field]],
                 matrix_name=matrix_name,
                 form="OTV",
@@ -171,7 +175,6 @@ def build_quote_matrices(
                     reason=reason,
                     limitations=limitations,
                 ),
-                matrix_root=MATRIX_ROOT,
                 user="agent",
                 version="v1",
             )
@@ -250,7 +253,7 @@ def build_consensus_rolling_matrices(*, overwrite: bool, dry_run: bool) -> list[
         typed = raw.loc[raw["rolling_type"].eq(rolling_type)].copy()
         for field in CONSENSUS_ROLLING_FIELDS:
             matrix_name = f"wind_cn_eq_stock_consensus_rolling_{field}_{rolling_type.lower()}"
-            out_path = MATRIX_ROOT / f"{matrix_name}.parquet"
+            out_path = _matrix_path(matrix_name)
             if out_path.exists() and not overwrite:
                 print(f"skip existing: {out_path}")
                 continue
@@ -264,7 +267,7 @@ def build_consensus_rolling_matrices(*, overwrite: bool, dry_run: bool) -> list[
                 print(f"skip empty: {matrix_name}")
                 continue
             written.extend(
-                raw_to_matrix(
+                MatrixBuilder(MATRIX_ROOT).build_from_raw(
                     raw_df=matrix_raw,
                     matrix_name=matrix_name,
                     form="OTV",
@@ -281,7 +284,6 @@ def build_consensus_rolling_matrices(*, overwrite: bool, dry_run: bool) -> list[
                         rolling_type=rolling_type,
                         today=today,
                     ),
-                    matrix_root=MATRIX_ROOT,
                     user="agent",
                     version="v1",
                 )
@@ -346,12 +348,12 @@ def _write_event_matrix(
     print(summary)
     if dry_run:
         return []
-    out_path = MATRIX_ROOT / f"{matrix_name}.parquet"
+    out_path = _matrix_path(matrix_name)
     if out_path.exists() and not overwrite:
         print(f"skip existing: {out_path}")
         return []
     symbols = sorted(df["wind_code"].drop_duplicates())
-    return raw_to_matrix(
+    return MatrixBuilder(MATRIX_ROOT).build_from_raw(
         raw_df=df,
         matrix_name=matrix_name,
         form="OTV",
@@ -370,7 +372,6 @@ def _write_event_matrix(
             today=_today(),
             limitations=limitations,
         ),
-        matrix_root=MATRIX_ROOT,
         user="agent",
         version="v1",
     )
@@ -451,7 +452,7 @@ def _wind_l1_codes() -> pd.DataFrame:
 
 def build_wind_l1_member_matrix(*, overwrite: bool, dry_run: bool) -> list[Path]:
     matrix_name = "wind_cn_eq_stock_industry_wind_l1_index_code_id"
-    out_path = MATRIX_ROOT / f"{matrix_name}.parquet"
+    out_path = _matrix_path(matrix_name)
     codes = _wind_l1_codes()
     members = pd.read_parquet(
         RAW_ROOT / "cn_eq_index_wind_members" / "all.parquet",
@@ -497,7 +498,7 @@ def build_wind_l1_member_matrix(*, overwrite: bool, dry_run: bool) -> list[Path]
     if out_path.exists() and not overwrite:
         print(f"skip existing: {out_path}")
         return []
-    return raw_to_matrix(
+    return MatrixBuilder(MATRIX_ROOT).build_from_raw(
         raw_df=long_df,
         matrix_name=matrix_name,
         form="OTV",
@@ -543,7 +544,6 @@ def build_wind_l1_member_matrix(*, overwrite: bool, dry_run: bool) -> list[Path]
                 "index 为成员变更事件日, 不是日频交易日",
             ],
         },
-        matrix_root=MATRIX_ROOT,
         user="agent",
         version="v1",
     )

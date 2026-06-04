@@ -189,6 +189,124 @@ class MatrixAdapter:
         root = self.temp_matrix_root if is_temp_matrix_name(name) else self.matrix_root
         return root / f"{name}.parquet"
 
+    def matrix_path(self, name: str, *, warn_stale: bool = False) -> Path:
+        """Return the routed parquet path after normal matrix readiness checks."""
+        return self._ensure_matrix_ready(name, warn_stale=warn_stale)
+
+    def exists(self, name: str) -> bool:
+        """Return whether a base/temp matrix parquet exists on its routed path."""
+        return self._matrix_path(name).exists()
+
+    def list_matching(self, pattern: str) -> list[str]:
+        """List routed matrix names matching a stem glob pattern.
+
+        This is the sanctioned replacement for caller-side
+        ``Path('.data/matrix').glob('*.parquet')`` when a dependency is stored
+        in physical shards such as yearly intraday matrices.
+        """
+        root = self.temp_matrix_root if is_temp_matrix_name(pattern) else self.matrix_root
+        return sorted(path.stem for path in root.glob(f"{pattern}.parquet"))
+
+    def load_frame(
+        self,
+        name: str,
+        *,
+        columns: list[str] | None = None,
+        raw_paths: Iterable[str | Path] | None = None,
+        warn_stale: bool = True,
+        translate_output: bool = True,
+    ) -> pd.DataFrame:
+        """Load the routed parquet while preserving its physical index.
+
+        Unlike ``get_matrix()``, this does not flatten ``MultiIndex(ann_date,
+        biz_date)`` into a PIT view and does not resample state panels. It is
+        intended for internal engines that need the full matrix history but
+        still must pass through MatrixAdapter routing, temp readiness and stale
+        checks.
+        """
+        path = self._ensure_matrix_ready(name, raw_paths=raw_paths, warn_stale=warn_stale)
+        parquet_columns = None
+        if columns is not None:
+            requested = [translate(str(col), "wind") for col in columns]
+            try:
+                import pyarrow.parquet as pq
+
+                available = set(pq.ParquetFile(path).schema.names)
+                parquet_columns = [col for col in requested if col in available]
+            except Exception:
+                parquet_columns = requested
+        try:
+            df = pd.read_parquet(path, columns=parquet_columns)
+        except (KeyError, ValueError):
+            if not parquet_columns:
+                raise
+            df = pd.read_parquet(path)
+        if translate_output:
+            df = translate_columns(df, self.code_style)
+        return df
+
+    def list_columns(
+        self,
+        name: str,
+        *,
+        warn_stale: bool = False,
+        include_index: bool = False,
+    ) -> dict[str, Any]:
+        """List matrix data columns through the sanctioned adapter gate.
+
+        This reads only parquet schema/metadata. Callers should still use
+        ``get_matrix`` / ``load_panel`` / ``state_at`` for actual values.
+        """
+        import json as _json
+
+        import pyarrow.parquet as pq
+
+        path = self._ensure_matrix_ready(name, warn_stale=warn_stale)
+        schema = pq.read_schema(str(path))
+        all_columns = [str(col) for col in schema.names]
+        index_columns: set[str] = set()
+        try:
+            meta = pq.read_metadata(str(path)).metadata or {}
+            pd_meta_raw = meta.get(b"pandas")
+            if pd_meta_raw:
+                pd_meta = _json.loads(pd_meta_raw.decode("utf-8"))
+                for item in pd_meta.get("index_columns", []):
+                    if isinstance(item, str):
+                        index_columns.add(item)
+        except Exception:
+            index_columns = set()
+
+        data_columns = [
+            col
+            for col in all_columns
+            if (include_index or col not in index_columns) and not col.startswith("__")
+        ]
+        return {
+            "matrix_name": name,
+            "parquet_path": str(path),
+            "columns": data_columns,
+            "data_columns": data_columns,
+            "index_columns": sorted(index_columns),
+            "all_columns": all_columns,
+        }
+
+    def inspect(self, name: str, *, warn_stale: bool = False) -> dict[str, Any]:
+        """Return lightweight matrix metadata through the sanctioned adapter gate."""
+        import pyarrow.parquet as pq
+
+        path = self._ensure_matrix_ready(name, warn_stale=warn_stale)
+        md_path = path.with_suffix(".md")
+        meta = pq.read_metadata(str(path))
+        return {
+            "matrix_name": name,
+            "parquet_path": str(path),
+            "md_path": str(md_path) if md_path.exists() else None,
+            "rows": int(meta.num_rows),
+            "cols": int(meta.num_columns),
+            "size_bytes": int(path.stat().st_size),
+            "mtime": path.stat().st_mtime,
+        }
+
     def _raw_paths_from_md(self, matrix_path: Path) -> list[Path]:
         md_path = matrix_path.with_suffix(".md")
         if not md_path.exists():

@@ -838,7 +838,7 @@ class FactorStandardPipeline:
         Returns: (start, end) — 所有 dependencies 字段都有数据的最大公共区间.
                  任一字段缺失返回 ("", "") → 调用方应 fallback 到 SPEC 区间或报错.
         """
-        from quant_core.data.adapter import MatrixAdapter, MatrixCatalog
+        from quant_core.data.matrix import MatrixAdapter, MatrixCatalog
         from quant_core.factor.execute import _load_standard_trading_calendar, _should_ffill_on_calendar
         adapter = MatrixAdapter()
         cat = MatrixCatalog()
@@ -1022,7 +1022,7 @@ class FactorStandardPipeline:
                     raise
                 return df
 
-        for attr in ("_aqh_matrix_root", "_aqh_code_style"):
+        for attr in ("_aqh_matrix_root", "_aqh_code_style", "_aqh_matrix_adapter"):
             if hasattr(base_loader, attr):
                 setattr(loader, attr, getattr(base_loader, attr))
         return loader

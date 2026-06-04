@@ -47,10 +47,10 @@ skip-allowed: true
 | `DEFAULT_TEMPLATE` / `render_default_template` | `quant_core.factor.templates` | factor.py 骨架模板 | scaffold.py render |
 | `MULTI_FACTOR_CLASS_TEMPLATE` / `render_multi_factor_template` | `quant_core.factor.templates` | 多因子骨架 (单文件多 Factor 类) | scaffold.py render (`SPEC.7` 触发) |
 | `execute_factor` | `quant_core.factor` | 逐 bar 冒烟执行, 不算 IC/分组 | CP2 smoke |
-| `MatrixAdapter.get_matrix` / `make_loader` | `quant_core.data.adapter` / `quant_core.factor.runner` | matrix + 本文件上游 factor score 加载 | CP1/CP2 smoke |
-| `MatrixAdapter.load_panel` | `quant_core.data.adapter` | dense 日频 matrix 消费 (行情类, ann==biz) — 返回 date × symbol DataFrame | exploration 脚本 (非 factor.py) |
-| `MatrixAdapter.load_state_panel` | `quant_core.data.adapter` | 稀疏 PIT matrix → dense 日频 panel (财务/事件) — PIT 安全展开 | exploration 脚本 (非 factor.py) |
-| `MatrixAdapter.state_at` | `quant_core.data.adapter` | 单截面 PIT 查询 — 截至 T 每个 symbol 最新可见值 | exploration 脚本 (非 factor.py) |
+| `MatrixAdapter.get_matrix` / `make_loader` | `quant_core.data.matrix` / `quant_core.factor.runner` | matrix + 本文件上游 factor score 加载 | CP1/CP2 smoke |
+| `MatrixAdapter.load_panel` | `quant_core.data.matrix` | dense 日频 matrix 消费 (行情类, ann==biz) — 返回 date × symbol DataFrame | exploration 脚本 (非 factor.py) |
+| `MatrixAdapter.load_state_panel` | `quant_core.data.matrix` | 稀疏 PIT matrix → dense 日频 panel (财务/事件) — PIT 安全展开 | exploration 脚本 (非 factor.py) |
+| `MatrixAdapter.state_at` | `quant_core.data.matrix` | 单截面 PIT 查询 — 截至 T 每个 symbol 最新可见值 | exploration 脚本 (非 factor.py) |
 
 **铁律**: factor.py 内**只**从 `quant_core.factor` 导入因子声明符号 (BaseFactor / Dependency / Mask / PostProcess / 预定义后处理步骤). 其他 quant_core 模块由 backtest 阶段的 FactorRunner 内部用, agent 不在 factor.py 内 import 内部模块.
 
@@ -484,7 +484,7 @@ construct 完成 (CP0-2 全 PASS + r{N} 创建) 后:
 | Python API | `quant_core.factor.templates.render_default_template` / `render_multi_factor_template` | factor.py 骨架模板 (§0 / §4.1) |
 | Python API | `quant_core.factor.execute_factor` | 5-bar smoke 调度入口 (CP2, §4.3) |
 | Python API | `quant_core.factor.runner.topological_layers` | 拓扑校验 (§3.1) |
-| Python API | `quant_core.data.adapter.MatrixAdapter` (load_panel / load_state_panel / state_at) | exploration 脚本数据消费安全入口 (§0 数据消费硬约束) |
+| Python API | `quant_core.data.matrix.MatrixAdapter` (load_panel / load_state_panel / state_at) | exploration 脚本数据消费安全入口 (§0 数据消费硬约束) |
 | Python API | `quant_core.utils.round_manager` (next_round_dir / save_round_metadata) | rounds/r{N} 创建 (§4.2) |
 | 派生产物 | `factor/research/{user}/{name}/exploration/factor.py` | 主稳定本 (§4.5) |
 | 派生产物 | `factor/research/{user}/{name}/rounds/r{N}/_metadata.json` | round 级 phases 状态 (§4.2) |

@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from quant_core.data.adapter import MatrixAdapter
+from quant_core.data.matrix import MatrixAdapter
 from quant_core.data.universe import (
     index_membership_matrix_name,
     normalize_index_order_book_id,

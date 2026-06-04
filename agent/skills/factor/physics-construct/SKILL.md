@@ -39,7 +39,7 @@ skip-allowed: true
 | `load_factor_class` / `load_factor_classes` | `quant_core.factor.factor_class_registry` | 加载入口 |
 | `DEFAULT_TEMPLATE` / `render_default_template` | `quant_core.factor.templates` | 骨架模板 |
 | `execute_factor` | `quant_core.factor` | 冒烟执行 |
-| `MatrixAdapter` | `quant_core.data.adapter` | exploration/CP dry-load 取数, 不进入 factor.py |
+| `MatrixAdapter` | `quant_core.data.matrix` | exploration/CP dry-load 取数, 不进入 factor.py |
 
 **铁律**: factor.py 内**只**从 `quant_core.factor` 导入。
 

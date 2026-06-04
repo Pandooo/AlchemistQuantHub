@@ -67,7 +67,7 @@ def _infer_smoke_window(
     local_codes = {cls.factor_code for cls in factor_classes}
 
     try:
-        from quant_core.data.adapter.matrix_query import MatrixAdapter
+        from quant_core.data.matrix import MatrixAdapter
         adapter = MatrixAdapter()
         common: set[str] | None = None
         for cls in factor_classes:

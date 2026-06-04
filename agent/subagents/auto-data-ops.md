@@ -1,6 +1,6 @@
 ---
 name: "auto-data-ops"
-description: "★ Read-only data subagent for AlchemistQuantHub. Two tasks: (A) availability inventory across cache L3 → matrix L2 → raw L1 with HIT/PARTIAL/MISS + source skill recommendations; (C) field semantic sample verification (matrix slice vs caller-provided field description, using 1-2 sample assets/dates from raw). Does NOT fetch/pull/convert/build/write — execution belongs to the main agent. Delegate only when inventory is large (≥ 6 data needs / multi-source) or semantic ambiguity needs cross-check; single-field inspect should call quant_core.data.adapter directly. Tools: Read/Glob/Grep/Bash only — no Write/Edit/Agent. Out-of-scope requests reply 'out of scope, route via auto-data plugin'."
+description: "★ Read-only data subagent for AlchemistQuantHub. Two tasks: (A) availability inventory across cache L3 → matrix L2 → raw L1 with HIT/PARTIAL/MISS + source skill recommendations; (C) field semantic sample verification (matrix slice vs caller-provided field description, using 1-2 sample assets/dates from raw). Does NOT fetch/pull/convert/build/write — execution belongs to the main agent. Delegate only when inventory is large (≥ 6 data needs / multi-source) or semantic ambiguity needs cross-check; single-field inspect should call quant_core.data.matrix directly. Tools: Read/Glob/Grep/Bash only — no Write/Edit/Agent. Out-of-scope requests reply 'out of scope, route via auto-data plugin'."
 model: sonnet
 color: orange
 memory: project
@@ -110,7 +110,7 @@ CLAUDE.md P3: raw (不可消费) → matrix (统一入口) → cache (自由读)
 
 1. **读 matrix sample 值**:
    ```python
-   from quant_core.data.adapter import MatrixAdapter
+   from quant_core.data.matrix import MatrixAdapter
    df = MatrixAdapter().get_matrix(matrix_name)
    matrix_val = df.loc[date, asset]
    ```

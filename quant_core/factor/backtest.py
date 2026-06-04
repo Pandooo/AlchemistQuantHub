@@ -1036,7 +1036,7 @@ def _load_matrix_field(
     if data_loader is not None:
         return _normalize_frame(data_loader(field_name), name)
 
-    from quant_core.data.adapter.matrix_query import MatrixAdapter
+    from quant_core.data.matrix import MatrixAdapter
 
     adapter = MatrixAdapter()
     if name == "industry":
@@ -1156,7 +1156,7 @@ def _load_close_frame(
     elif data_loader is not None:
         close_df = data_loader(params.close_field)
     else:
-        from quant_core.data.adapter.matrix_query import MatrixAdapter
+        from quant_core.data.matrix import MatrixAdapter
 
         adapter = MatrixAdapter()
         start = _date_for_loader(score.index.min(), before_days=10)
@@ -1186,7 +1186,7 @@ def _load_close_frame(
         if data_loader is not None:
             adj = data_loader(params.adj_factor_field)
         else:
-            from quant_core.data.adapter.matrix_query import MatrixAdapter
+            from quant_core.data.matrix import MatrixAdapter
 
             adapter = MatrixAdapter()
             adj = adapter.get_matrix(

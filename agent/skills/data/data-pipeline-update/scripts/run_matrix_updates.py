@@ -4,7 +4,7 @@
 The script is intentionally narrow:
 - read plan/build_spec from plan_matrix_updates.py
 - execute only auto_ready / derived_auto_ready nodes
-- use MatrixUpdater or raw_to_matrix, never direct ad-hoc matrix writes
+- use MatrixBuilder/MatrixUpdater, never direct ad-hoc matrix writes
 - leave contract_candidate / blocked_custom_builder untouched
 """
 
@@ -23,9 +23,8 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import plan_matrix_updates
 
-from quant_core.data.adapter import raw_to_matrix
 from quant_core.data.adapter.event_state import sparse_observation_asof_to_calendar
-from quant_core.data.adapter.matrix_updater import MatrixUpdater
+from quant_core.data.matrix import MatrixAdapter, MatrixBuilder, MatrixUpdater
 from quant_core.data.raw_layer import RawCatalog
 
 
@@ -48,10 +47,16 @@ def _matrix_root(project_root: Path) -> Path:
     return project_root / ".data" / "matrix"
 
 
+def _matrix_path(matrix_root: Path, matrix_name: str) -> Path:
+    return Path(MatrixBuilder(matrix_root).route(matrix_name)["parquet_path"])
+
+
 def _read_matrix(path: Path) -> pd.DataFrame:
-    if not path.exists():
-        raise FileNotFoundError(path)
-    return pd.read_parquet(path)
+    return MatrixAdapter(
+        matrix_root=path.parent,
+        code_style="wind",
+        auto_update=False,
+    ).get_matrix(path.stem, warn_stale=False)
 
 
 def _matrix_dates(df: pd.DataFrame) -> pd.DatetimeIndex:
@@ -359,11 +364,11 @@ def _prepare_fields_spec(
     matrix_root = _matrix_root(project_root)
     calendar_from = spec.pop("calendar_dates_from_matrix", None)
     if calendar_from:
-        df = _read_matrix(matrix_root / f"{calendar_from}.parquet")
+        df = _read_matrix(_matrix_path(matrix_root, str(calendar_from)))
         spec["calendar_dates"] = list(_matrix_dates(df))
     symbols_from = spec.pop("symbols_from_matrix", None)
     if symbols_from:
-        df = _read_matrix(matrix_root / f"{symbols_from}.parquet")
+        df = _read_matrix(_matrix_path(matrix_root, str(symbols_from)))
         spec["symbols"] = [str(col) for col in df.columns]
     return spec
 
@@ -387,7 +392,7 @@ def _run_incremental_node(
         return _load_raw(build_spec=build, project_root=project_root, start=start)
 
     if not execute:
-        matrix_path = _matrix_root(project_root) / f"{node['code']}.parquet"
+        matrix_path = _matrix_path(_matrix_root(project_root), str(node["code"]))
         last_date = None
         if matrix_path.exists():
             dates = _matrix_dates(_read_matrix(matrix_path))
@@ -416,7 +421,7 @@ def _run_incremental_node(
     return {
         "status": "done",
         "paths": [str(path) for path in paths],
-        "time_range": _matrix_time_range(_matrix_root(project_root) / f"{node['code']}.parquet"),
+        "time_range": _matrix_time_range(_matrix_path(_matrix_root(project_root), str(node["code"]))),
     }
 
 
@@ -432,21 +437,20 @@ def _run_rebuild_node(
     if not execute:
         return {"status": "dry_run", "raw_rows": int(len(raw_df))}
 
-    version = _next_version(_matrix_root(project_root) / f"{node['code']}.md")
-    paths = raw_to_matrix(
+    version = _next_version(_matrix_path(_matrix_root(project_root), str(node["code"])).with_suffix(".md"))
+    paths = MatrixBuilder(_matrix_root(project_root)).build_from_raw(
         raw_df=raw_df,
         matrix_name=node["code"],
         form=str(build["form"]),
         fields_spec=fields_spec,
         md_meta=build["md_meta"],
-        matrix_root=_matrix_root(project_root),
         user="agent",
         version=version,
     )
     return {
         "status": "done",
         "paths": [str(path) for path in paths],
-        "time_range": _matrix_time_range(_matrix_root(project_root) / f"{node['code']}.parquet"),
+        "time_range": _matrix_time_range(_matrix_path(_matrix_root(project_root), str(node["code"]))),
     }
 
 
@@ -471,9 +475,9 @@ def _run_derived_node(
     matrix_root = _matrix_root(project_root)
     parent_name = str(build["derived_from_parent"])
     adj_name = str(build["requires_matrix"])
-    parent = _read_matrix(matrix_root / f"{parent_name}.parquet")
-    adj = _read_matrix(matrix_root / f"{adj_name}.parquet")
-    target_path = matrix_root / f"{node['code']}.parquet"
+    parent = _read_matrix(_matrix_path(matrix_root, parent_name))
+    adj = _read_matrix(_matrix_path(matrix_root, adj_name))
+    target_path = _matrix_path(matrix_root, str(node["code"]))
     last_date = None
     if target_path.exists():
         target = _read_matrix(target_path)
@@ -535,7 +539,7 @@ def _run_derived_node(
     return {
         "status": "done",
         "paths": [str(path) for path in paths],
-        "time_range": _matrix_time_range(matrix_root / f"{node['code']}.parquet"),
+        "time_range": _matrix_time_range(_matrix_path(matrix_root, str(node["code"]))),
     }
 
 
@@ -580,7 +584,7 @@ def _build_gild_citic_index_map(*, project_root: Path, execute: bool) -> dict[st
         }
 
     today = datetime.now(UTC).date().isoformat()
-    paths = raw_to_matrix(
+    paths = MatrixBuilder(_matrix_root(project_root)).build_from_raw(
         raw_df=mapped,
         matrix_name="gild_cn_eq_index_basicinfo_static_citic1_firstindustrycode",
         form="OV",
@@ -622,7 +626,6 @@ def _build_gild_citic_index_map(*, project_root: Path, execute: bool) -> dict[st
                 "Index quote CI005030 starts in 2017; before that date the industry can be present in stock industry mapping but has no tradable index quote.",
             ],
         },
-        matrix_root=_matrix_root(project_root),
         user="agent",
         version=_next_version(
             _matrix_root(project_root)

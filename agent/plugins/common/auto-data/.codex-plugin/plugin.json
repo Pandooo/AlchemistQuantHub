@@ -1,7 +1,7 @@
 {
   "name": "auto-data",
-  "version": "1.8.0",
-  "description": "数据模块编排插件 — 7 源 skill (gild/ricequant/ifind/wind/mysteel/gogoal/mkt) + 5 数据 skill (matrix/factor-standard/data-pipeline-update/align/dq). matrix 是 matrix 层唯一总入口; factor-standard 调度标准因子 score cache / 回测 / 状态维护; data-pipeline-update 在 raw 更新后按血缘规划 matrix → factor → strategy 全局增量更新. 走 raw → matrix → cache → align/dq 数据飞轮",
+  "version": "1.8.0+codex.20260604104359",
+  "description": "\u6570\u636e\u6a21\u5757\u7f16\u6392\u63d2\u4ef6 \u2014 7 \u6e90 skill (gild/ricequant/ifind/wind/mysteel/gogoal/mkt) + 5 \u6570\u636e skill (matrix/factor-standard/data-pipeline-update/align/dq). matrix \u662f matrix \u5c42\u552f\u4e00\u603b\u5165\u53e3; factor-standard \u8c03\u5ea6\u6807\u51c6\u56e0\u5b50 score cache / \u56de\u6d4b / \u72b6\u6001\u7ef4\u62a4; data-pipeline-update \u5728 raw \u66f4\u65b0\u540e\u6309\u8840\u7f18\u89c4\u5212 matrix \u2192 factor \u2192 strategy \u5168\u5c40\u589e\u91cf\u66f4\u65b0. \u8d70 raw \u2192 matrix \u2192 cache \u2192 align/dq \u6570\u636e\u98de\u8f6e",
   "author": {
     "name": "panyue"
   },
@@ -16,8 +16,8 @@
   ],
   "interface": {
     "displayName": "AQH Auto Data",
-    "shortDescription": "数据模块编排插件 — 7 源 skill (gild/ricequant/ifind/wind/mysteel/gogoal/mkt) + 5 数据 skill (matrix/factor-standard/data-pipe",
-    "longDescription": "数据模块编排插件 — 7 源 skill (gild/ricequant/ifind/wind/mysteel/gogoal/mkt) + 5 数据 skill (matrix/factor-standard/data-pipeline-update/align/dq). matrix 是 matrix 层唯一总入口; factor-standard 调度标准因子 score cache / 回测 / 状态维护; data-pipeline-update 在 raw 更新后按血缘规划 matrix → factor → strategy 全局增量更新. 走 raw → matrix → cache → align/dq 数据飞轮\n\nCodex 使用本 manifest 发现 AQH 插件; Claude 继续使用同目录 marketplace.json 与 commands/ 入口。",
+    "shortDescription": "\u6570\u636e\u6a21\u5757\u7f16\u6392\u63d2\u4ef6 \u2014 7 \u6e90 skill (gild/ricequant/ifind/wind/mysteel/gogoal/mkt) + 5 \u6570\u636e skill (matrix/factor-standard/data-pipeline-u",
+    "longDescription": "\u6570\u636e\u6a21\u5757\u7f16\u6392\u63d2\u4ef6 \u2014 7 \u6e90 skill (gild/ricequant/ifind/wind/mysteel/gogoal/mkt) + 5 \u6570\u636e skill (matrix/factor-standard/data-pipeline-update/align/dq). matrix \u662f matrix \u5c42\u552f\u4e00\u603b\u5165\u53e3; factor-standard \u8c03\u5ea6\u6807\u51c6\u56e0\u5b50 score cache / \u56de\u6d4b / \u72b6\u6001\u7ef4\u62a4; data-pipeline-update \u5728 raw \u66f4\u65b0\u540e\u6309\u8840\u7f18\u89c4\u5212 matrix \u2192 factor \u2192 strategy \u5168\u5c40\u589e\u91cf\u66f4\u65b0. \u8d70 raw \u2192 matrix \u2192 cache \u2192 align/dq \u6570\u636e\u98de\u8f6e\n\nCodex \u4f7f\u7528\u672c manifest \u53d1\u73b0 AQH \u63d2\u4ef6; Claude \u7ee7\u7eed\u4f7f\u7528\u540c\u76ee\u5f55 marketplace.json \u4e0e commands/ \u5165\u53e3\u3002",
     "developerName": "panyue",
     "category": "Productivity",
     "capabilities": [
@@ -26,9 +26,9 @@
       "Write"
     ],
     "defaultPrompt": [
-      "盘点一个数据需求的 cache/matrix/raw 命中情况",
-      "把已确认 raw 数据转换成 matrix",
-      "raw 更新后按血缘生成 matrix 到 factor 到 strategy 的增量更新计划"
+      "\u76d8\u70b9\u4e00\u4e2a\u6570\u636e\u9700\u6c42\u7684 cache/matrix/raw \u547d\u4e2d\u60c5\u51b5",
+      "\u628a\u5df2\u786e\u8ba4 raw \u6570\u636e\u8f6c\u6362\u6210 matrix",
+      "raw \u66f4\u65b0\u540e\u6309\u8840\u7f18\u751f\u6210 matrix \u5230 factor \u5230 strategy \u7684\u589e\u91cf\u66f4\u65b0\u8ba1\u5212"
     ],
     "brandColor": "#0F766E"
   },
@@ -50,7 +50,7 @@
   "research_catalog": null,
   "web_monitor": {
     "domain": "data",
-    "menu": "数据运维",
+    "menu": "\u6570\u636e\u8fd0\u7ef4",
     "route_id": "data.plugin.auto-data",
     "status": "registered"
   }

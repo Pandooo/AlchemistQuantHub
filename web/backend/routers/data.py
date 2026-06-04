@@ -1,6 +1,7 @@
 """data router — 数据三层状态 + pipeline 概览
 
 读取 .data/matrix/ .data/raw/ .data/cache/ data/pipeline/ 的真实文件系统状态。
+matrix 预览/读取统一走 quant_core.data.matrix.MatrixAdapter。
 附加 /locate-hint: sonnet 协助把"自然语言数据问题"映射到具体节点+列, 驱动前端自动定位。
 """
 from __future__ import annotations
@@ -19,6 +20,7 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
+from quant_core.data.matrix import MatrixAdapter, MatrixBuilder, MatrixCatalog
 from web.backend.agent_runtime import AgentEngine, extract_agent_text, get_default_agent_engine, run_one_shot
 
 router = APIRouter(tags=["data"])
@@ -55,9 +57,24 @@ _PREVIEW_DISTINCT_LIMIT = 500
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 MATRIX_DIR = PROJECT_ROOT / ".data" / "matrix"
+TEMP_MATRIX_DIR = PROJECT_ROOT / ".data" / "temp_matrix"
 RAW_DIR = PROJECT_ROOT / ".data" / "raw"
 CACHE_DIR = PROJECT_ROOT / ".data" / "cache"
 PIPELINE_DIR = PROJECT_ROOT / "data" / "pipeline" / "sources"
+
+
+def _matrix_adapter() -> MatrixAdapter:
+    return MatrixAdapter(
+        matrix_root=MATRIX_DIR,
+        temp_matrix_root=TEMP_MATRIX_DIR,
+        code_style="wind",
+        auto_update=False,
+    )
+
+
+def _matrix_asset_paths(name: str) -> tuple[Path, Path]:
+    route = MatrixBuilder(MATRIX_DIR, temp_matrix_root=TEMP_MATRIX_DIR).route(name)
+    return Path(route["parquet_path"]), Path(route["md_path"])
 
 # ---------------------------------------------------------------------------
 # matrix 频率 → cache stale 阈值 (天)
@@ -75,7 +92,7 @@ _DEFAULT_STALE_DAYS = 5
 
 def _parse_matrix_freq(matrix_name: str) -> str:
     """从 matrix .md 的 '- 频率: xxx' 行解析频率标签."""
-    md_path = MATRIX_DIR / f"{matrix_name}.md"
+    _, md_path = _matrix_asset_paths(matrix_name)
     if not md_path.exists():
         return ""
     try:
@@ -301,7 +318,7 @@ async def index():
 @router.get("/overview")
 async def overview():
     """Summary stats for all three data layers + pipeline."""
-    matrix_count = len(list(MATRIX_DIR.glob("*.parquet"))) if MATRIX_DIR.exists() else 0
+    matrix_count = len(MatrixCatalog(MATRIX_DIR).list())
 
     raw_sources = {}
     if RAW_DIR.exists():
@@ -338,36 +355,35 @@ async def overview():
 
 @router.get("/matrices")
 async def matrices(q: str = Query("", description="search")):
-    """List all matrix files with metadata (fast: reads parquet footer only)."""
-    import pyarrow.parquet as pqlib
-
-    if not MATRIX_DIR.exists():
+    """List all base matrix files with metadata through MatrixAdapter."""
+    names = MatrixCatalog(MATRIX_DIR).list()
+    if not names:
         return {"items": [], "total": 0}
 
     items = []
-    for pq in sorted(MATRIX_DIR.glob("*.parquet")):
-        name = pq.stem
+    adapter = _matrix_adapter()
+    for name in names:
         if q and q.lower() not in name.lower():
             continue
-
-        stat = pq.stat()
-        md_path = MATRIX_DIR / f"{name}.md"
+        pq_path, md_path = _matrix_asset_paths(name)
         md_info = _parse_matrix_md(md_path)
 
         try:
-            meta = pqlib.read_metadata(pq)
-            rows = meta.num_rows
-            cols = meta.num_columns
+            meta = adapter.inspect(name, warn_stale=False)
+            rows = meta["rows"]
+            cols = meta["cols"]
+            size_mb = round(meta["size_bytes"] / 1024**2, 1)
+            mtime = _mtime_str(pq_path)
         except Exception:
-            rows, cols = 0, 0
+            rows, cols, size_mb, mtime = 0, 0, 0.0, ""
 
         items.append({
             "name": name,
             "source": md_info.get("source", name.split("_")[0]),
             "rows": rows,
             "cols": cols,
-            "size_mb": round(stat.st_size / 1024**2, 1),
-            "mtime": _mtime_str(pq),
+            "size_mb": size_mb,
+            "mtime": mtime,
             "time_range": md_info.get("time_range", ""),
             "frequency": md_info.get("frequency", ""),
             "scope": md_info.get("scope", ""),
@@ -383,23 +399,22 @@ async def matrices(q: str = Query("", description="search")):
 @router.get("/matrix/{name}")
 async def matrix_detail(name: str):
     """Single matrix detail — metadata + sample stats."""
-    import pyarrow.parquet as pqlib
+    adapter = _matrix_adapter()
+    pq_path, md_path = _matrix_asset_paths(name)
 
-    pq_path = MATRIX_DIR / f"{name}.parquet"
-    md_path = MATRIX_DIR / f"{name}.md"
-
-    if not pq_path.exists():
+    if not adapter.exists(name):
         return {"error": "not found", "name": name}
 
     md_info = _parse_matrix_md(md_path)
     md_content = md_path.read_text(encoding="utf-8") if md_path.exists() else ""
 
     try:
-        meta = pqlib.read_metadata(pq_path)
-        rows = meta.num_rows
-        cols = meta.num_columns
+        meta = adapter.inspect(name, warn_stale=False)
+        rows = meta["rows"]
+        cols = meta["cols"]
+        size_mb = round(meta["size_bytes"] / 1024**2, 1)
     except Exception:
-        rows, cols = 0, 0
+        rows, cols, size_mb = 0, 0, 0.0
     first_date = ""
     last_date = ""
 
@@ -409,7 +424,7 @@ async def matrix_detail(name: str):
         "name": name,
         "rows": rows,
         "cols": cols,
-        "size_mb": round(pq_path.stat().st_size / 1024**2, 1),
+        "size_mb": size_mb,
         "mtime": _mtime_str(pq_path),
         "first_date": first_date,
         "last_date": last_date,
@@ -863,26 +878,15 @@ def _infer_label_kind(matrix_name: str) -> str | None:
 @router.get("/matrix/{name}/columns")
 async def matrix_columns(name: str, q: str = "", limit: int = Query(_PREVIEW_DISTINCT_LIMIT, ge=1, le=20000)):
     """枚举 matrix 列 (asset 代码 / 字段名); 支持前缀模糊; 附带中文 label (若可推断)."""
-    import pyarrow.parquet as pqlib
-    pq_path = MATRIX_DIR / f"{name}.parquet"
-    if not pq_path.exists():
+    adapter = _matrix_adapter()
+    if not adapter.exists(name):
         raise HTTPException(status_code=404, detail=f"matrix 不存在: {name}")
-    schema = pqlib.read_schema(str(pq_path))
-    all_cols = [c for c in schema.names]
-    # 推测 index 字段, 排除掉; 优先用 pandas metadata
-    index_cols: set = set()
     try:
-        meta = pqlib.read_metadata(str(pq_path)).metadata or {}
-        import json as _json
-        pd_meta_raw = meta.get(b"pandas")
-        if pd_meta_raw:
-            pd_meta = _json.loads(pd_meta_raw.decode("utf-8"))
-            for ic in pd_meta.get("index_columns", []):
-                if isinstance(ic, str):
-                    index_cols.add(ic)
-    except Exception:
-        pass
-    data_cols = [c for c in all_cols if c not in index_cols and not c.startswith("__")]
+        column_info = adapter.list_columns(name, warn_stale=False)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=f"读取 matrix 列失败: {exc}") from exc
+    index_cols = set(column_info.get("index_columns") or [])
+    data_cols = list(column_info.get("data_columns") or column_info.get("columns") or [])
 
     # 中文 label 解析
     kind = _infer_label_kind(name)
@@ -921,20 +925,18 @@ async def matrix_series(
 ):
     """按列取 matrix 时间序列 — 输出 (timestamp_ms, value)。"""
     import pandas as pd
-    import pyarrow.parquet as pqlib
-    pq_path = MATRIX_DIR / f"{name}.parquet"
-    if not pq_path.exists():
+    adapter = _matrix_adapter()
+    if not adapter.exists(name):
         raise HTTPException(status_code=404, detail=f"matrix 不存在: {name}")
-    # ★ 必须先用 schema 校验列存在性, 不能直接 pd.read_parquet(columns=[col]).
-    # A 股 symbol (000001.SZ) 含 '.' 会被 PyArrow 解释成嵌套字段路径
-    # FieldRef.Nested(000001, SZ), 列不存在时报 schema 错而非 KeyError,
-    # 导致下面 "if col not in df.columns" 的 404 分支永远走不到.
-    schema_names = set(pqlib.read_schema(str(pq_path)).names)
+    try:
+        schema_names = set(adapter.list_columns(name, warn_stale=False).get("data_columns") or [])
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=f"读取 matrix schema 失败: {exc}") from exc
     if col not in schema_names:
         # 探测事件存在型稀疏存储 matrix, 给出语义提示而非泛 "列不存在".
         # 不能用 "OTV" 单关键字 — "OTV: ..." 在 .md '数据变形描述' 中是通用前缀
         # (One-To-Value 等), 不专指稀疏. 用明确的消费端约定关键字组合判定.
-        md_path = pq_path.with_suffix(".md")
+        _, md_path = _matrix_asset_paths(name)
         hint = ""
         if md_path.exists():
             md_text = md_path.read_text(encoding="utf-8", errors="ignore")
@@ -942,11 +944,25 @@ async def matrix_series(
                 hint = " (本 matrix 为事件存在型稀疏存储, 该资产可能从未发生过此事件)"
         raise HTTPException(status_code=404, detail=f"列不存在: {col}{hint}")
     try:
-        df = pd.read_parquet(str(pq_path), columns=[col])
+        df = adapter.get_matrix(name, warn_stale=False)
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"读取列失败 {col}: {e}")
 
-    s = df[col].dropna()
+    selected_col = col
+    if selected_col not in df.columns:
+        translated_col = str(col)
+        try:
+            from quant_core.data.adapter.code_style import translate
+
+            translated_col = translate(str(col), "wind")
+        except Exception:
+            pass
+        if translated_col in df.columns:
+            selected_col = translated_col
+    if selected_col not in df.columns:
+        raise HTTPException(status_code=404, detail=f"列不存在: {col}")
+
+    s = df[selected_col].dropna()
     # MultiIndex (ann_date, biz_date) → 用 biz_date 做 x; 单 index 直接用
     if isinstance(s.index, pd.MultiIndex):
         names = list(s.index.names)
@@ -1004,11 +1020,12 @@ async def factor_data_status():
 
         matrix_status: list[dict] = []
         matrix_watermarks: list[str] = []
+        adapter = _matrix_adapter()
         for dep in matrix_deps:
-            pq = MATRIX_DIR / f"{dep}.parquet"
-            exists = pq.exists()
+            pq, md = _matrix_asset_paths(dep)
+            exists = adapter.exists(dep)
             mtime = _mtime_str(pq) if exists else ""
-            md_info = _parse_matrix_md(MATRIX_DIR / f"{dep}.md") if exists else {}
+            md_info = _parse_matrix_md(md) if exists else {}
             watermark = _watermark_from_time_range(str(md_info.get("time_range", "")))
             if watermark:
                 matrix_watermarks.append(watermark)

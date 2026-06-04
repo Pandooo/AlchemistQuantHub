@@ -8,11 +8,11 @@ from pathlib import Path
 
 import pandas as pd
 
-from quant_core.data.adapter import raw_to_matrix
 from quant_core.data.adapter.event_state import (
     build_event_state_snapshots,
     event_state_snapshots_to_otv,
 )
+from quant_core.data.matrix import MatrixBuilder
 
 
 ROOT = Path(__file__).resolve().parents[5]
@@ -126,7 +126,7 @@ def build_matrix(*, dry_run: bool = False) -> dict[str, object]:
         return summary
 
     today = datetime.now(UTC).date().isoformat()
-    raw_to_matrix(
+    MatrixBuilder(MATRIX_ROOT).build_from_raw(
         raw_df=long_df,
         matrix_name=MATRIX_NAME,
         form="OTV",
@@ -173,7 +173,6 @@ def build_matrix(*, dry_run: bool = False) -> dict[str, object]:
                 "cancel_date>=2100-01-01 视为 open-ended, 不生成 2200 年退出事件",
             ],
         },
-        matrix_root=MATRIX_ROOT,
         user="agent",
         version="v1",
     )

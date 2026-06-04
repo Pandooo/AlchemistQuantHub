@@ -8,14 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from quant_core.data.adapter.catalog_builder import rebuild as rebuild_catalog
-from quant_core.data.adapter.md_generator import (
-    AlternativeRefs,
-    Limits,
-    MatrixMd,
-    RawUsage,
-    SourceInfo,
-)
+from quant_core.data.matrix import MatrixBuilder
 
 
 ROOT = Path(__file__).resolve().parents[5]
@@ -82,50 +75,40 @@ def build_summary(raw: pd.DataFrame) -> dict[str, object]:
     }
 
 
-def _matrix_md(today: str) -> MatrixMd:
-    return MatrixMd(
-        matrix_name=MATRIX_NAME,
-        source_info=SourceInfo(
-            matrix_source="gild.cn_fund_portfolio_detail — MF_StockPortfolioDetail",
-            transform_desc=(
-                "OOTV-long: all raw rows retained; index=MultiIndex(ann_date=infopubldate,"
-                " biz_date=reportdate); columns keep the 13 local raw fields"
-            ),
-            initialized_at=today,
-            updated_at=today,
-            initialized_by="agent",
-            version="v1",
-            update_reason="full raw-state matrix for fund holding consumer-side filtering",
+def _matrix_meta(today: str) -> dict[str, object]:
+    return {
+        "matrix_source": "gild.cn_fund_portfolio_detail — MF_StockPortfolioDetail",
+        "matrix_class": "raw_state",
+        "transform_desc": (
+            "OOTV-long: all raw rows retained; index=MultiIndex(ann_date=infopubldate,"
+            " biz_date=reportdate); columns keep the 13 local raw fields"
         ),
-        raw_usage=RawUsage(
-            raw_path=".data/raw/gild/cn_fund_portfolio_detail/",
-            raw_fields=RAW_FIELDS,
-            extract_snippet=(
-                "read all yearly partitions; normalize infopubldate/reportdate; "
-                "set MultiIndex(ann_date,biz_date); no fund-type or topN filtering"
-            ),
+        "initialized_at": today,
+        "updated_at": today,
+        "initialized_by": "agent",
+        "update_reason": "full raw-state matrix for fund holding consumer-side filtering",
+        "raw_path": ".data/raw/gild/cn_fund_portfolio_detail/",
+        "raw_fields": RAW_FIELDS,
+        "extract_snippet": (
+            "read all yearly partitions; normalize infopubldate/reportdate; "
+            "set MultiIndex(ann_date,biz_date); no fund-type or topN filtering"
         ),
-        limits=Limits(
-            scope="A 股公募基金 x A 股股票全量持仓明细",
-            time_range="2001-12-31 - 2025-12-31",
-            adjusted="不复权",
-            frequency="half-year/PIT",
-            known_limitations=[
-                "长表型 matrix，不适合 MatrixAdapter.get_matrix 的普通宽表读取路径",
-                "Q2/Q4 为半年报/年报全持仓；Q1/Q3 前十大重仓需使用 cn_fund_portfolio",
-                "未披露股票不能在 matrix 层解释为 0；消费侧自行处理持仓缺失语义",
-            ],
-        ),
-        alternatives=AlternativeRefs(
-            same_type_diff_source=[],
-            same_source_other=[
-                {
-                    "path": ".data/matrix/gild_cn_fund_portfolio_quarterly_t_leading_score.parquet",
-                    "diff_desc": "研究型聚合产物，已筛主动权益并计算 T score，不是 raw-state matrix",
-                },
-            ],
-        ),
-    )
+        "scope": "A 股公募基金 x A 股股票全量持仓明细",
+        "adjusted": "不复权",
+        "frequency": "half-year/PIT",
+        "known_limitations": [
+            "长表型 matrix，不适合 MatrixAdapter.get_matrix 的普通宽表读取路径",
+            "Q2/Q4 为半年报/年报全持仓；Q1/Q3 前十大重仓需使用 cn_fund_portfolio",
+            "未披露股票不能在 matrix 层解释为 0；消费侧自行处理持仓缺失语义",
+        ],
+        "same_type_diff_source": [],
+        "same_source_other": [
+            {
+                "path": ".data/matrix/gild_cn_fund_portfolio_quarterly_t_leading_score.parquet",
+                "diff_desc": "研究型聚合产物，已筛主动权益并计算 T score，不是 raw-state matrix",
+            },
+        ],
+    }
 
 
 def write_matrix(raw: pd.DataFrame) -> Path:
@@ -136,12 +119,13 @@ def write_matrix(raw: pd.DataFrame) -> Path:
         names=["ann_date", "biz_date"],
     )
     out = out.sort_index()
-    MATRIX_ROOT.mkdir(parents=True, exist_ok=True)
-    path = MATRIX_ROOT / f"{MATRIX_NAME}.parquet"
-    out.to_parquet(path)
-    _matrix_md(today).write(MATRIX_ROOT)
-    rebuild_catalog(MATRIX_ROOT)
-    return path
+    return MatrixBuilder(MATRIX_ROOT).build_base_frame(
+        matrix_df=out,
+        matrix_name=MATRIX_NAME,
+        md_meta=_matrix_meta(today),
+        user="agent",
+        version="v1",
+    )
 
 
 def main() -> None:

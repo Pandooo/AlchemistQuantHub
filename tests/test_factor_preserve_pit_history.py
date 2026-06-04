@@ -11,7 +11,7 @@ def test_preserve_pit_history_slices_by_announcement_date():
         [
             (pd.Timestamp("2020-01-02"), pd.Timestamp("2019-09-30")),
             (pd.Timestamp("2020-01-06"), pd.Timestamp("2019-12-31")),
-            (pd.Timestamp("2020-01-07"), pd.Timestamp("2020-03-31")),
+            (pd.Timestamp("2020-01-07"), pd.Timestamp("2020-01-07")),
         ],
         names=["ann_date", "biz_date"],
     )
@@ -66,7 +66,7 @@ def test_preserve_pit_history_slices_by_announcement_date():
     assert result.loc["2020-01-07", "000001.XSHE"] == 3.0
 
 
-def test_preserve_pit_history_does_not_clip_output_by_biz_date():
+def test_preserve_pit_history_clips_future_biz_date():
     calendar = pd.bdate_range("2020-01-02", periods=8)
     symbols = ["000001.XSHE"]
     pit_index = pd.MultiIndex.from_tuples(
@@ -101,7 +101,7 @@ def test_preserve_pit_history_does_not_clip_output_by_biz_date():
         frequency = "D"
         description = "test"
         dependencies = (
-            Dependency("financial_pit", window=4, preserve_pit_history=True),
+            Dependency("financial_pit", window=8, preserve_pit_history=True),
         )
 
         def calc(self, data):
@@ -111,14 +111,14 @@ def test_preserve_pit_history_does_not_clip_output_by_biz_date():
 
     result = execute_factor(
         PitHistoryFutureOutputFactor,
-        start="2020-01-08",
+        start="2020-01-06",
         end="2020-01-09",
         data_loader=loader,
     )
 
-    assert list(result.index) == ["2020-01-08", "2020-01-09"]
-    assert result.loc["2020-01-08", "000001.XSHE"] == 2.0
-    assert result.loc["2020-01-09", "000001.XSHE"] == 2.0
+    assert list(result.index) == ["2020-01-06", "2020-01-07", "2020-01-08", "2020-01-09"]
+    assert result.loc["2020-01-06", "000001.XSHE"] == 1.0
+    assert result.loc["2020-01-09", "000001.XSHE"] == 1.0
 
 
 def test_make_loader_exposes_matrix_root_for_pit_history_fallback(tmp_path):
@@ -144,7 +144,7 @@ def test_preserve_pit_history_fallback_translates_symbol_style(tmp_path):
     pit_index = pd.MultiIndex.from_tuples(
         [
             (pd.Timestamp("2020-01-02"), pd.Timestamp("2019-12-31")),
-            (pd.Timestamp("2020-01-06"), pd.Timestamp("2020-03-31")),
+            (pd.Timestamp("2020-01-06"), pd.Timestamp("2020-01-06")),
         ],
         names=["ann_date", "biz_date"],
     )

@@ -157,7 +157,7 @@ def _f_ep_fy1(data):
 
 def _compute_matrix_derived_score(formula_cfg: dict, target_index: pd.Index, target_cols: pd.Index) -> pd.DataFrame | None:
     """matrix_derived 风格临时算 score — 通过 pandas_equiv_key 索引 _FORMULA_REGISTRY."""
-    from quant_core.data.adapter.matrix_query import MatrixAdapter
+    from quant_core.data.matrix import MatrixAdapter
     adapter = MatrixAdapter()
     matrix_inputs = formula_cfg.get("matrix_inputs", [])
     formula_key = formula_cfg.get("pandas_equiv_key")

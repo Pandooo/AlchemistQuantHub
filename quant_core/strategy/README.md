@@ -9,7 +9,7 @@
 ## 关键设计: strategy 与数据源强隔离
 
 - **本模块 0 数据耦合**: `strategy_base.py` / `rqalpha_runner.py` 都不 import 数据层任何模块
-- **数据桥接住在 `quant_core/data/rqalpha_bridge/`**: 单向依赖 `data.adapter.MatrixAdapter` + `rqalpha`, 不被 strategy 反向引用
+- **数据桥接住在 `quant_core/data/rqalpha_bridge/`**: 单向依赖 `quant_core.data.matrix.MatrixAdapter` + `rqalpha`, 不被 strategy 反向引用
 - **运行时加载**: `RQAlphaPlusRunner.run()` 通过 rqalpha config 字符串 `mod.matrix_data.lib = "quant_core.data.rqalpha_bridge.mod"` 让 rqalpha 自己拉起 Mod, strategy 端只是声明数据合约
 
 ```
@@ -25,7 +25,7 @@ rqalpha.run_func(config, init=..., handle_bar=...)
 quant_core.data.rqalpha_bridge.mod.MatrixDataMod.start_up(env, mod_config)
    │   构造 MatrixDataSource → env.set_data_source
    ▼
-MatrixDataSource → quant_core.data.adapter.MatrixAdapter.get_matrix(...)
+MatrixDataSource → quant_core.data.matrix.MatrixAdapter.get_matrix(...)
    │
    ▼
 .data/matrix/*.parquet

@@ -83,7 +83,7 @@ def rebuild_matrix_catalog(repo_root: Path) -> int:
         import sys
 
         sys.path.insert(0, str(repo_root))
-        from quant_core.data.adapter import MatrixCatalog  # type: ignore
+        from quant_core.data.matrix import MatrixCatalog  # type: ignore
 
         MatrixCatalog(matrix_root).rebuild()
         print(f"[OK] matrix CATALOG 重建 (走 quant_core.data.adapter.MatrixCatalog)")
