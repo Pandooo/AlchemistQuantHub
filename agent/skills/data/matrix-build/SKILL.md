@@ -59,9 +59,9 @@ produces:
 - **存储成本极高场景** (1m 行情 5000 股 × 14 年 ≈ 几百 GB) — AskUser 确认是否接受全量
 - **数据源 quota 限制** — 分批拉时仍按"全量目标"分多次完成, 不切到回测区间
 
-### 2.4 ★ matrix 语义边界: 只能存 raw-derived 状态, 不隐藏业务处理
+### 2.4 ★ base matrix 语义边界: 只能存 raw-derived 状态, 不隐藏业务处理
 
-> **硬条款**: matrix 只能是 raw 的结构化展开或原始状态表达 (**raw-derived state**)。
+> **硬条款**: `.data/matrix/` 只能是 raw 的结构化展开或原始状态表达 (**raw-derived state**)。
 > 任何会改变研究/策略语义的业务处理, 必须在消费端实时实现, 不允许藏进 matrix 构建管线。
 
 #### 2.4.1 允许写入 matrix 的处理
@@ -104,6 +104,20 @@ Good / bad practice:
 | md 写清结构化转换: "选列 → 标准化 → pivot" | md 把业务公式写成 matrix transform |
 
 发现既有 matrix 违反本条款时: 先补 raw-state matrix, 在消费侧标注迁移说明, 再删除旧派生 matrix; 消费逻辑由对应节点后续修复。
+
+#### 2.4.4 temp_matrix 例外域
+
+研究特征、策略公式、滚动统计、跨源融合或高成本中间产物如确需持久化, 只能落到 `.data/temp_matrix/`, 命名:
+
+```text
+temp_<owner_code>_<indicator>_<freq>
+```
+
+约束:
+- temp matrix 必须由 owner 的 factor/strategy/research 管线重建, 不走 raw→matrix data pipeline。
+- `MatrixAdapter.get_matrix("temp_...")` 会自动读取 `.data/temp_matrix/`; 缺失或 metadata 标 stale 时抛出带 rebuild_hint 的错误。
+- `.data/matrix/` 的基础 catalog / lineage scan / DQ 不扫描 temp matrix。
+- standard 入库前若 temp 产物需要长期复用, 必须迁为 standard cache 或重新论证为 `source_normalized` base matrix。
 
 ---
 

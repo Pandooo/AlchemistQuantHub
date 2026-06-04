@@ -34,7 +34,8 @@ produces:
 |---|---|---|
 | raw | 各供应商 skill / 人工 / hook / cron | 只接收“已更新”事件和水位，不拉 raw |
 | matrix | `/auto-data:matrix-build` + `MatrixUpdater` | 找受影响 matrix，决定 incremental/rebuild，执行后验收 |
-| factor cache | `/auto-data:factor-standard` | 用 matrix 影响反查找因子，按拓扑更新 score/cache/analysis |
+| temp matrix | owner factor/strategy/research 管线 | 仅当 temp metadata 声明的上游 matrix 命中本轮更新时生成 L2 节点；不走 raw→matrix |
+| factor cache | `/auto-data:factor-standard` | 用 matrix/temp_matrix 影响反查找因子，按拓扑更新 score/cache/analysis |
 | strategy cache | `StateIndex` + strategy runner/gateway | 找受影响策略；已有维护入口则执行，否则产出阻塞计划 |
 | align/dq | `/auto-data:align` + `/auto-data:dq` | 每轮更新后做一致性与质量检查 |
 
@@ -42,6 +43,7 @@ produces:
 
 - 不管理 raw 周期任务。raw 的供应商频率、quota、交易日历和抓取策略仍归 7 源 skill。
 - 不直接写 `.data/matrix`；matrix 写入只能通过 `matrix-build` / `raw_to_matrix` / `MatrixUpdater`。
+- 不把 `temp_*` 当基础 matrix 更新；temp matrix 物理落 `.data/temp_matrix/`, 由 owner 管线更新。
 - 不手写 `.data/cache/factor` 或 `.data/cache/strategy` 路径；factor 走 `factor-standard`，strategy 走现有 strategy runner/standard 维护入口。
 - 不自行降窗口、改区间、跳过字段。遇到数据缺失或 matrix 越界，按 AGENTS.md 的数据妥协流程问用户。
 
@@ -176,9 +178,10 @@ strategies = query.list_entities("strategy_standard", with_deps=True, with_cache
 ```text
 L0: metadata_refresh
 L1: matrix_build_or_update
-L2: factor_cache_update
-L3: strategy_cache_update
-L4: align_dq_stateindex
+L2: temp_matrix_update
+L3: factor_cache_update
+L4: strategy_cache_update
+L5: align_dq_stateindex
 ```
 
 并行约束：
@@ -187,6 +190,7 @@ L4: align_dq_stateindex
 - 共享同一 raw 分区且需要 rebuild 的 matrix，默认串行；用户确认后才并行。
 - factor 只在 `factor-standard` 判断为同层独立时并行。
 - strategy 必须等其 matrix 与 factor/cache 上游完成。
+- temp matrix 必须等其上游 base matrix 完成; 若 owner rebuild_hint 缺失或 metadata 标 stale, 标为 blocked。
 - 任一单元失败后，停止其下游；其他无依赖分支可继续，但最终汇报失败闭包。
 
 ### 7. Align / DQ / Backward

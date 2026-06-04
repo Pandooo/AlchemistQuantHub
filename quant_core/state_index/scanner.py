@@ -397,6 +397,8 @@ def _standard_dependency_type(field: str) -> str:
     factor at query time, so this lightweight convention keeps composite
     factors connected without a MANIFEST/catalog side channel.
     """
+    if str(field).startswith("temp_"):
+        return "temp_matrix"
     if field and field == field.upper() and any(ch.isalpha() for ch in field):
         return "factor"
     return "matrix"
@@ -671,7 +673,7 @@ def scan_strategy_standard() -> int:
                 for dep_name in meta.get("_matrix_deps", []):
                     session.add(EntityDependency(
                         entity_id=entity.id,
-                        dep_type="matrix",
+                        dep_type="temp_matrix" if str(dep_name).startswith("temp_") else "matrix",
                         dep_code=dep_name,
                     ))
 

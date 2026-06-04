@@ -43,6 +43,8 @@ def _matrix_path_wikilink(matrix_path: str) -> str:
 class SourceInfo:
     matrix_source: str  # 数据源 + 接口/表名
     transform_desc: str  # O × T → matrix 的转换规则
+    matrix_class: str = "raw_direct"  # raw_direct / raw_state / source_normalized / temp_matrix
+    derivation: str = ""  # source_normalized 或 temp_matrix 的可审计公式/规则
     initialized_at: str = field(default_factory=lambda: datetime.now(UTC).date().isoformat())
     updated_at: str = field(default_factory=lambda: datetime.now(UTC).date().isoformat())
     initialized_by: str = "agent"
@@ -89,9 +91,10 @@ class MatrixMd:
             errors.append("source_info.matrix_source 不能空")
         if not self.source_info.transform_desc:
             errors.append("source_info.transform_desc 不能空")
-        if not self.raw_usage.raw_path:
+        requires_raw = self.source_info.matrix_class != "temp_matrix"
+        if requires_raw and not self.raw_usage.raw_path:
             errors.append("raw_usage.raw_path 不能空")
-        if not self.raw_usage.raw_fields:
+        if requires_raw and not self.raw_usage.raw_fields:
             errors.append("raw_usage.raw_fields 不能空 (至少 1 个字段)")
         if not self.limits.scope:
             errors.append("limits.scope 不能空")
@@ -123,7 +126,10 @@ class MatrixMd:
 
         s += "## 1. 来源信息\n"
         s += f"- matrix 来源: {si.matrix_source}\n"
+        s += f"- matrix 类型: {si.matrix_class}\n"
         s += f"- 数据变形描述: {si.transform_desc}\n"
+        if si.derivation:
+            s += f"- 派生公式: {si.derivation}\n"
         s += f"- 初始化时间: {si.initialized_at}\n"
         s += f"- 更新时间: {si.updated_at}\n"
         s += f"- 初始化用户: {si.initialized_by}\n"

@@ -10,6 +10,22 @@ status_levels:
   contract_candidate: "raw_to_matrix 可承接，但仍需补字段级 fields_spec/loader 才能自动跑"
   blocked_custom_builder: "需要专用 transform/builder，不允许临时手写"
   blocked_contract_missing: "未登记构建契约，必须人工确认或补 registry"
+  blocked_temp_migration_required: "已判定为消费层/研究层中间产物；冻结 base matrix 更新入口，需迁到 .data/temp_matrix 或 cache"
+
+matrix_classes:
+  raw_direct: "raw 字段机械转宽表; 不改变指标语义"
+  raw_state: "raw 区间/事件状态还原为 PIT 安全状态表达"
+  source_normalized: "源内规范化或供应商/源内可审计派生; 必须写明 derivation"
+  temp_matrix: "factor/strategy/research owner 管线可重建的中间产物; 物理落点 .data/temp_matrix"
+
+contract_required_fields:
+  - matrix_class
+  - raw_dataset
+  - raw_path
+  - form
+  - loader
+  - fields_spec
+  - md_meta
 
 contracts:
   - id: builtin_universe_membership
@@ -48,48 +64,52 @@ contracts:
     notes: "静态中信一级行业指数到 Gild firstindustrycode 的字典映射；已有明确 matrix 元数据口径。"
 
   - id: gild_fund_portfolio_quarterly
-    status: auto_ready
-    action: matrix_rebuild
-    runner: "data/pipeline/sources/gild/cn_fund_portfolio/build_industry_flow_matrix.py + build_team_fund_factor_matrix.py"
+    status: blocked_temp_migration_required
+    action: temp_matrix_migration_required
+    runner: "pending: migrate Gild fund portfolio derived outputs to owner temp/cache pipeline"
+    matrix_class: temp_matrix
     matrix_regex:
       - "^gild_cn_eq_industry_fund_portfolio_quarterly_(buy_ratio|n_count|t_leading_score)$"
       - "^gild_cn_fund_portfolio_quarterly_t_leading_score$"
     raw_path_regex:
       - "^\\.data/raw/gild/cn_fund_portfolio$"
       - "^\\.data/raw/gild/cn_fund_basicinfo$"
-    notes: "已有 TEAM 基金持仓专用 builder；一个执行单元会同时刷新四个输出 matrix。"
+    notes: "P0: 基金持仓流/领先效应属于消费层派生特征，冻结 base matrix 更新入口；迁移到 .data/temp_matrix 或 factor/strategy cache 后再由 owner 管线维护。"
 
   - id: gogoal_industry_analyst_monthly
-    status: auto_ready
-    action: matrix_rebuild
-    runner: "data/pipeline/sources/gogoal/cn_eq_industry_analyst_prosperity/build_analyst_base_matrices.py"
+    status: blocked_temp_migration_required
+    action: temp_matrix_migration_required
+    runner: "pending: migrate GoGoal TEAM analyst prosperity outputs to owner temp/cache pipeline"
+    matrix_class: temp_matrix
     matrix_regex:
       - "^gogoal_cn_eq_industry_analyst_monthly_(diffusion_equal|diffusion_weighted|roe_fttm_weighted|np_change_fttm_weighted|excess_roe_change_weighted|excess_np_change_weighted|organ_n_count)$"
     raw_path_regex:
       - "^\\.data/raw/gogoal$"
       - "^\\.data/raw/gogoal/(report|report_author|author_acc_eval)$"
-    notes: "已有 TEAM 分析师景气专用 builder；一个执行单元会同时刷新七个 base 输出 matrix。"
+    notes: "P0: TEAM 分析师行业月频为研究/策略特征，冻结 base matrix 更新入口；迁移到 .data/temp_matrix 或 cache。"
 
   - id: gogoal_industry_analyst_monthly_ma7
-    status: auto_ready
-    action: matrix_rebuild
-    runner: "data/pipeline/sources/gogoal/cn_eq_industry_analyst_prosperity/build_analyst_base_matrices.py --ma-window 7 --matrix-suffix ma7"
+    status: blocked_temp_migration_required
+    action: temp_matrix_migration_required
+    runner: "pending: migrate GoGoal TEAM analyst prosperity MA outputs to owner temp/cache pipeline"
+    matrix_class: temp_matrix
     matrix_regex:
       - "^gogoal_cn_eq_industry_analyst_monthly_(diffusion_equal|diffusion_weighted|roe_fttm_weighted|np_change_fttm_weighted|excess_roe_change_weighted|excess_np_change_weighted|organ_n_count)_ma7$"
     raw_path_regex:
       - "^\\.data/raw/gogoal$"
       - "^\\.data/raw/gogoal/(report|report_author|author_acc_eval)$"
-    notes: "TEAM 分析师景气 MA7 候选矩阵；一个执行单元会同时刷新七个 _ma7 输出 matrix。"
+    notes: "P0: MA7 属于滚动统计特征，冻结 base matrix 更新入口；迁移到 .data/temp_matrix 或 cache。"
 
   - id: internal_ms_matrix
-    status: auto_ready
-    action: matrix_rebuild
-    runner: "data/pipeline/sources/internal/cn_eq_stock_ms_1d/build_ms_matrices.py"
+    status: blocked_temp_migration_required
+    action: temp_matrix_migration_required
+    runner: "pending: migrate manual microstructure features to owner temp/cache pipeline"
+    matrix_class: temp_matrix
     matrix_regex:
       - "^manual_cn_eq_stock_ms_1d_.+$"
     raw_path_regex:
       - "^\\.data/raw/manual/cn_eq_stock_ms_1d$"
-    notes: "已有内部分钟统计 matrix builder。"
+    notes: "P0: manual 1min 聚合后的微观结构特征为消费层中间产物，冻结 base matrix 更新入口；高频原始/状态数据另行保留。"
 
   - id: ricequant_quote_1d_direct_fields
     status: auto_ready
@@ -1078,14 +1098,24 @@ contracts:
   - id: wind_fund_stock_portfolio_team
     status: auto_ready
     action: matrix_rebuild
-    runner: "data/pipeline/sources/wind/cn_fund_stock_portfolio/{build_portfolio_long_matrix.py,build_team_fund_factor_matrix.py}"
+    runner: "data/pipeline/sources/wind/cn_fund_stock_portfolio/build_portfolio_long_matrix.py"
     matrix_regex:
       - "^wind_cn_fund_stock_portfolio_ootv_long$"
+    raw_path_regex:
+      - "^\\.data/raw/wind/cn_fund_stock_portfolio$"
+    notes: "Wind 公募持仓基础 OOTV 长表, 可作为 raw_state/source_normalized 基础数据维护。"
+
+  - id: wind_fund_stock_portfolio_team_derived
+    status: blocked_temp_migration_required
+    action: temp_matrix_migration_required
+    runner: "pending: migrate Wind TEAM fund portfolio T-score outputs to owner temp/cache pipeline"
+    matrix_class: temp_matrix
+    matrix_regex:
       - "^wind_cn_fund_portfolio_quarterly_t_leading_score$"
       - "^wind_cn_eq_industry_fund_portfolio_quarterly_t_leading_score$"
     raw_path_regex:
       - "^\\.data/raw/wind/cn_fund_stock_portfolio$"
-    notes: "Wind 公募持仓基础长表与 TEAM p21 派生 T-score 矩阵；一个执行单元会同时刷新三个输出 matrix。"
+    notes: "P0: TEAM p21 派生 T-score 属于消费层特征, 冻结 base matrix 更新入口；迁移到 .data/temp_matrix 或 cache。"
 
   - id: wind_wanda_market_return_broadcast
     status: blocked_custom_builder

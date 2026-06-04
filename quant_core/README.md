@@ -34,6 +34,7 @@ quant_core/
 │   │   ├── matrix_updater.py     (含 OTV/OTTV/OTIV 增量)
 │   │   ├── catalog_builder.py
 │   │   ├── matrix_catalog.py     ★ 反向检索 (M1.5a)
+│   │   ├── matrix_governance.py  ★ base/temp matrix 准入 + temp 缺失/过期错误
 │   │   ├── time_consistency.py
 │   │   ├── matrix_query.py       MatrixAdapter
 │   │   ├── md_generator.py
@@ -147,7 +148,10 @@ from quant_core.factor.dependency_graph import (
 
 # 数据: matrix 三层 + raw / dq / align / views / universe / PIT 重采样
 from quant_core.data.adapter import (
-    MatrixAdapter, MatrixCatalog, MatrixUpdater, CacheWriter, raw_to_matrix
+    MatrixAdapter, MatrixCatalog, TempMatrixCatalog, MatrixUpdater, CacheWriter, raw_to_matrix,
+    validate_matrix_admission, is_temp_matrix_name,
+    TempMatrixMissing, TempMatrixStale, MatrixAdmissionError,
+    rebuild_temp_catalog,
 )
 from quant_core.data.adapter.pit_resampler import asof_resample_to_daily  # 季度/年度→日频 PIT
 from quant_core.data.raw_layer import RawSpec, RawLoader, RawCatalog, ParquetPartitionLoader
@@ -195,7 +199,7 @@ from quant_core.runtime import (
 | 模块 | 职责 | 不做 |
 |------|------|------|
 | factor | BaseFactor 定义 (单一范式, 1.0.0a8 移除 DAG) + execute_factor 求值 + FactorRunner 标准计算器 + FactorClassRegistry 因子类发现 + validators / templates / dependency_graph + score 后标准评价 + 前视审计 | 不做因子研究本身 (在 factor/research/) |
-| data/adapter | raw → matrix → 查询；MatrixAdapter 读取时按 matrix 血缘做 raw/matrix 水位检查，已知 deterministic matrix 可用时自动重建 | 不做数据接入脚本 (在 data/pipeline/) |
+| data/adapter | raw → base matrix → 查询；MatrixAdapter 对 `temp_*` 自动分流到 `.data/temp_matrix`; base matrix 准入只允许 raw_direct/raw_state/source_normalized | 不做数据接入脚本 (在 data/pipeline/); 不把研究/策略中间产物写入 `.data/matrix` |
 | data/raw_layer | raw 元数据 + 加载抽象 | 不实际拉数据 (在 data/pipeline/) |
 | data/dq | 数据质量检查 | 不修复数据 (生成报告) |
 | data/align | 五方一致性审计 | 不强制阻塞流程 (生成警告) |

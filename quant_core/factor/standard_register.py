@@ -20,6 +20,10 @@ def _project_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
+def _dependency_type(field: str) -> str:
+    return "temp_matrix" if str(field).startswith("temp_") else "matrix"
+
+
 def check_incremental_ready(factor_py: Path) -> bool:
     """检查 factor.py 是否支持增量 (BaseFactor 范式或老环境变量范式)。"""
     text = factor_py.read_text(encoding="utf-8")
@@ -40,6 +44,7 @@ def parse_factor_dependencies(factor_py: Path) -> list[dict]:
         for dep in cls.definition().dependencies:
             deps.append({
                 "field": dep.field,
+                "dep_type": _dependency_type(dep.field),
                 "window": int(dep.window),
                 "pit_anchor": dep.pit_anchor,
                 "as_industry_dummy": bool(dep.as_industry_dummy),
@@ -79,13 +84,15 @@ def normalize_standard_dependency_spec(
     """标准化 standard 因子的依赖声明。
 
     输出明确拆分:
-    - matrix_inputs: 真正由 matrix 层提供的数据字段, 保留 window/PIT/稀疏/日内标记
+    - matrix_inputs: 真正由 base matrix 层提供的数据字段, 保留 window/PIT/稀疏/日内标记
+    - temp_matrix_inputs: 由 owner 管线维护的 temp matrix 字段
     - upstream_factor_codes: 由其他 standard factor 产出的因子依赖
 
     事实源: BaseFactor.dependencies (factor.py 代码事实源)。
     """
     known_codes = {str(c).upper() for c in (known_factor_codes or [])}
     matrix_inputs: list[dict] = []
+    temp_matrix_inputs: list[dict] = []
     upstream_factor_codes: list[str] = []
     warnings: list[str] = []
 
@@ -104,6 +111,7 @@ def normalize_standard_dependency_spec(
             upstream_factor_codes.append(code)
 
     seen_matrix_fields: set[str] = set()
+    seen_temp_fields: set[str] = set()
     for dep in parsed_deps:
         field = str(dep.get("field") or "")
         if not field:
@@ -116,12 +124,19 @@ def normalize_standard_dependency_spec(
         ):
             add_upstream(field)
             continue
+        dep_type = str(dep.get("dep_type") or _dependency_type(field))
+        if dep_type == "temp_matrix":
+            if field not in seen_temp_fields:
+                temp_matrix_inputs.append(dep)
+                seen_temp_fields.add(field)
+            continue
         if field not in seen_matrix_fields:
             matrix_inputs.append(dep)
             seen_matrix_fields.add(field)
 
     return {
         "matrix_inputs": matrix_inputs,
+        "temp_matrix_inputs": temp_matrix_inputs,
         "upstream_factor_codes": upstream_factor_codes,
         "warnings": warnings,
     }
@@ -190,6 +205,7 @@ def register_factor_to_pipeline(
         known_factor_codes=known_factor_codes,
     )
     dependencies = dep_spec["matrix_inputs"]
+    temp_dependencies = dep_spec["temp_matrix_inputs"]
     upstream_factor_codes = dep_spec["upstream_factor_codes"]
 
     cache_inputs = parse_cache_inputs(factor_py)
@@ -205,6 +221,7 @@ def register_factor_to_pipeline(
         "user": user,
         "indicators": ["score", "ic", "groups"],
         "matrix_inputs": dependencies,
+        "temp_matrix_inputs": temp_dependencies,
         "upstream_factor_codes": upstream_factor_codes,
         "cache_inputs": cache_inputs,
         "incremental_ready": incremental_ready,
@@ -252,6 +269,11 @@ def rebuild_pipeline_registry(
                 {"field": d["dep_code"], "window": d.get("window")}
                 for d in e.get("dependencies", [])
                 if d.get("dep_type") == "matrix"
+            ],
+            "temp_matrix_inputs": [
+                {"field": d["dep_code"], "window": d.get("window")}
+                for d in e.get("dependencies", [])
+                if d.get("dep_type") == "temp_matrix"
             ],
         })
 

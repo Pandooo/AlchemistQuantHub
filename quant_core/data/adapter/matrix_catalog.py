@@ -16,6 +16,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from quant_core.data.adapter.matrix_governance import is_temp_matrix_name
+
 
 _MD_SECTION_HEADINGS = ("## 1.", "## 2.", "## 3.", "## 4.")
 
@@ -27,7 +29,10 @@ class MatrixCatalog:
     def list(self) -> list[str]:
         if not self.matrix_root.exists():
             return []
-        return sorted(p.stem for p in self.matrix_root.glob("*.parquet"))
+        names = sorted(p.stem for p in self.matrix_root.glob("*.parquet"))
+        if self.matrix_root.name != "temp_matrix":
+            names = [name for name in names if not is_temp_matrix_name(name)]
+        return names
 
     def list_by_source(self, source: str) -> list[str]:
         prefix = f"{source}_"
@@ -175,3 +180,14 @@ class MatrixCatalog:
             result["last_index"] = str(df.index[-1])
         result["alternatives"] = self.alternatives_of(matrix_name)
         return result
+
+
+class TempMatrixCatalog(MatrixCatalog):
+    """Catalog for owner-rebuilt temporary matrices."""
+
+    def __init__(self, matrix_root: str | Path = ".data/temp_matrix") -> None:
+        super().__init__(matrix_root=matrix_root)
+
+    def list_by_owner(self, owner_code: str) -> list[str]:
+        prefix = f"temp_{owner_code}_"
+        return [name for name in self.list() if name.startswith(prefix)]

@@ -30,6 +30,7 @@ from quant_core.data.adapter.symbol_normalize import (
     parse_asset_cat,
 )
 from quant_core.data.adapter.event_state import sparse_observation_asof_to_calendar
+from quant_core.data.adapter.matrix_governance import validate_matrix_admission
 from quant_core.data.adapter.validate_raw_header import find_readme, parse_header
 from quant_core.data.adapter.md_generator import (
     AlternativeRefs,
@@ -80,6 +81,12 @@ def convert(
     handler = handler_cls()
     if len(raw_df) == 0:
         raise ValueError(f"raw_df 为空, 无法转换为 matrix={matrix_name}")
+    matrix_class = validate_matrix_admission(
+        matrix_name,
+        matrix_root=matrix_root,
+        md_meta=md_meta,
+    )
+    md_meta = {**md_meta, "matrix_class": matrix_class}
 
     # ★ 全量铁律自动推断 time_range: 从 raw_df 的 date 列 min/max 计算, 覆盖用户硬编码.
     # 防止历史 build 误把 time_range 写成 "2010-01-01 - present" 而 raw 实际从 1990 起的问题.
@@ -193,6 +200,19 @@ def convert(
                 if len(common_cols) > 0:
                     adj_price = price_df[common_cols] * adj_aligned[common_cols]
                     adj_name = pp.stem + "_adj"
+                    validate_matrix_admission(
+                        adj_name,
+                        matrix_root=matrix_root,
+                        md_meta={
+                            **md_meta,
+                            "matrix_class": "source_normalized",
+                            "derivation": f"{pp.stem} * {adj_matrix_field}",
+                            "transform_desc": (
+                                f"{md_meta.get('transform_desc', '')}; "
+                                f"source_normalized adjusted price = {pp.stem} * {adj_matrix_field}"
+                            ).strip("; "),
+                        },
+                    )
                     adj_out = pp.parent / f"{adj_name}.parquet"
                     adj_price.to_parquet(adj_out)
                     adj_derived.append(adj_out)
@@ -204,31 +224,52 @@ def convert(
     md_root.mkdir(parents=True, exist_ok=True)
     for parquet_path in parquet_paths:
         actual_name = parquet_path.stem
+        actual_md_meta = dict(md_meta)
+        if actual_name.endswith("_adj") and actual_name != matrix_name:
+            base_name = actual_name.removesuffix("_adj")
+            actual_md_meta.update(
+                {
+                    "matrix_class": "source_normalized",
+                    "derivation": f"{base_name} * {adj_matrix_field}",
+                    "transform_desc": (
+                        f"{md_meta.get('transform_desc', '')}; "
+                        f"source_normalized adjusted price = {base_name} * {adj_matrix_field}"
+                    ).strip("; "),
+                    "adjusted": "后复权/复权因子口径",
+                }
+            )
+        validate_matrix_admission(
+            actual_name,
+            matrix_root=matrix_root,
+            md_meta=actual_md_meta,
+        )
         si = SourceInfo(
-            matrix_source=md_meta.get("matrix_source", ""),
-            transform_desc=md_meta.get("transform_desc", f"{form} form fit"),
-            initialized_at=md_meta.get("initialized_at") or datetime.now(UTC).date().isoformat(),
-            updated_at=md_meta.get("updated_at") or datetime.now(UTC).date().isoformat(),
-            initialized_by=md_meta.get("initialized_by", user),
+            matrix_source=actual_md_meta.get("matrix_source", ""),
+            transform_desc=actual_md_meta.get("transform_desc", f"{form} form fit"),
+            matrix_class=actual_md_meta.get("matrix_class", "raw_direct"),
+            derivation=actual_md_meta.get("derivation", ""),
+            initialized_at=actual_md_meta.get("initialized_at") or datetime.now(UTC).date().isoformat(),
+            updated_at=actual_md_meta.get("updated_at") or datetime.now(UTC).date().isoformat(),
+            initialized_by=actual_md_meta.get("initialized_by", user),
             version=version,
-            update_reason=md_meta.get("update_reason", "初始化"),
+            update_reason=actual_md_meta.get("update_reason", "初始化"),
         )
         ru = RawUsage(
-            raw_path=md_meta.get("raw_path", ""),
-            raw_fields=list(md_meta.get("raw_fields", [])),
-            extract_snippet=md_meta.get("extract_snippet", ""),
+            raw_path=actual_md_meta.get("raw_path", ""),
+            raw_fields=list(actual_md_meta.get("raw_fields", [])),
+            extract_snippet=actual_md_meta.get("extract_snippet", ""),
         )
         lm = Limits(
-            scope=md_meta.get("scope", "A 股"),
-            time_range=md_meta.get("time_range", "2010-01-01 - present"),
-            adjusted=md_meta.get("adjusted", "不复权"),
-            frequency=md_meta.get("frequency", "1d"),
-            known_limitations=list(md_meta.get("known_limitations", [])),
+            scope=actual_md_meta.get("scope", "A 股"),
+            time_range=actual_md_meta.get("time_range", "2010-01-01 - present"),
+            adjusted=actual_md_meta.get("adjusted", "不复权"),
+            frequency=actual_md_meta.get("frequency", "1d"),
+            known_limitations=list(actual_md_meta.get("known_limitations", [])),
         )
         alt = AlternativeRefs(
-            same_type_diff_source=md_meta.get("same_type_diff_source")
+            same_type_diff_source=actual_md_meta.get("same_type_diff_source")
             or auto_alternatives_4_1(actual_name, matrix_root),
-            same_source_other=md_meta.get("same_source_other")
+            same_source_other=actual_md_meta.get("same_source_other")
             or auto_alternatives_4_2(actual_name, matrix_root),
         )
         md = MatrixMd(

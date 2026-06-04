@@ -32,6 +32,18 @@ matrix_schema:
   biz_date_col: enddate          # raw 中的业务/报告期列名
   symbol_col: secu_code          # 资产代码列名
   form: OTV                      # 数据形态 (OTV/OOTV/OTTV/OTIV/OV)
+  field_roles:                   # 可选; 用于多对象/状态/指标型 raw 的精确映射
+    ann_date: infopubldate
+    biz_date: enddate
+    object1: index_code
+    object2: member_code
+    indicator: field_name
+    value: field_value
+    start_date: indate
+    end_date: outdate
+  missing_semantics: unknown | explicit_absent
+  state_semantics: observation | interval_state | snapshot_state
+  vendor_computed: false
 ---
 ```
 
@@ -43,6 +55,12 @@ matrix_schema:
 | `biz_date_col` | 业务/报告期列名 | 是 (非 OV) | — |
 | `symbol_col` | 资产代码列名 | 是 | — |
 | `form` | 数据形态 | 是 | — |
+| `field_roles` | 字段角色映射, 用于 object1/object2/indicator/value/start/end 等复杂结构 | 否 | — |
+| `missing_semantics` | 缺失值语义: unknown 或 explicit_absent | 否 | unknown |
+| `state_semantics` | 观测/区间状态/快照状态语义 | 否 | observation |
+| `vendor_computed` | 字段是否为供应商已计算口径 | 否 | false |
+
+兼容规则: 旧 header 的 `ann_date_col` / `biz_date_col` / `symbol_col` 仍有效; 新 header 可用 `field_roles.ann_date` / `field_roles.biz_date` / `field_roles.symbol` 表达同样含义。两者同时存在时, `field_roles` 优先。
 
 ### 特殊情况
 

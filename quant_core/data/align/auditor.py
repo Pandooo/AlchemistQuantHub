@@ -255,6 +255,8 @@ def _parse_source_info(section: str, matrix_name: str) -> SourceInfo:
     return SourceInfo(
         matrix_source=_grep("matrix 来源") or "(未知)",
         transform_desc=_grep("数据变形描述") or "(未知)",
+        matrix_class=_grep("matrix 类型") or "raw_direct",
+        derivation=_grep("派生公式"),
         initialized_at=_grep("初始化时间") or datetime.now(UTC).date().isoformat(),
         updated_at=datetime.now(UTC).date().isoformat(),
         initialized_by=_grep("初始化用户") or "agent",

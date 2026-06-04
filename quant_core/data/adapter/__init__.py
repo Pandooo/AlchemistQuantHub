@@ -13,8 +13,20 @@
 """
 
 from quant_core.data.adapter.cache_writer import CacheWriter
-from quant_core.data.adapter.catalog_builder import rebuild as rebuild_catalog
-from quant_core.data.adapter.matrix_catalog import MatrixCatalog
+from quant_core.data.adapter.catalog_builder import rebuild as rebuild_catalog, rebuild_temp as rebuild_temp_catalog
+from quant_core.data.adapter.matrix_catalog import MatrixCatalog, TempMatrixCatalog
+from quant_core.data.adapter.matrix_governance import (
+    BASE_MATRIX_CLASSES,
+    TEMP_MATRIX_CLASS,
+    MatrixAdmissionError,
+    MatrixGovernanceError,
+    TempMatrixMissing,
+    TempMatrixStale,
+    default_temp_matrix_root,
+    is_temp_matrix_name,
+    parse_temp_matrix_metadata,
+    validate_matrix_admission,
+)
 from quant_core.data.adapter.matrix_query import MatrixAdapter
 from quant_core.data.adapter.matrix_updater import MatrixUpdater
 from quant_core.data.adapter.md_generator import (
@@ -38,6 +50,7 @@ from quant_core.data.adapter.time_consistency import ConsistencyReport, check as
 __all__ = [
     "MatrixAdapter",
     "MatrixCatalog",
+    "TempMatrixCatalog",
     "MatrixUpdater",
     "CacheWriter",
     "MatrixMd",
@@ -55,6 +68,17 @@ __all__ = [
     "check_consistency",
     "ConsistencyReport",
     "rebuild_catalog",
+    "rebuild_temp_catalog",
+    "BASE_MATRIX_CLASSES",
+    "TEMP_MATRIX_CLASS",
+    "MatrixAdmissionError",
+    "MatrixGovernanceError",
+    "TempMatrixMissing",
+    "TempMatrixStale",
+    "default_temp_matrix_root",
+    "is_temp_matrix_name",
+    "parse_temp_matrix_metadata",
+    "validate_matrix_admission",
     # ★ 公共消费 API 的模块级便捷函数 (实际方法在 MatrixAdapter 实例上):
     #   adapter = MatrixAdapter()
     #   adapter.load_panel(name, ...)

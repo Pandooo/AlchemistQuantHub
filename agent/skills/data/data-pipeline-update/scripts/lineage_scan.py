@@ -138,11 +138,16 @@ def _stale_issues(
 
 def scan(project_root: Path, *, include_watermark: bool = True) -> dict[str, Any]:
     matrix_root = project_root / ".data" / "matrix"
-    parquets = {path.stem: path for path in matrix_root.glob("*.parquet")}
+    parquets = {
+        path.stem: path
+        for path in matrix_root.glob("*.parquet")
+        if not path.stem.startswith("temp_")
+    }
     mds = {
         path.stem: path
         for path in matrix_root.glob("*.md")
         if path.stem.lower() not in {"catalog", "catalogue", "index"}
+        and not path.stem.startswith("temp_")
     }
     all_names = sorted(set(parquets) | set(mds))
 

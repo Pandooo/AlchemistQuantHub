@@ -34,6 +34,11 @@ from quant_core.data.adapter.event_state import (
     event_state_at,
     sparse_observation_asof_to_calendar,
 )
+from quant_core.data.adapter.matrix_governance import (
+    default_temp_matrix_root,
+    ensure_temp_matrix_ready,
+    is_temp_matrix_name,
+)
 from quant_core.data.adapter.matrix_updater import MatrixUpdater
 from quant_core.data.adapter.raw_to_matrix import FormType, convert
 from quant_core.data.adapter.symbol_normalize import normalize_symbol, parse_asset_cat
@@ -158,10 +163,16 @@ class MatrixAdapter:
         self,
         matrix_root: str | Path = ".data/matrix",
         *,
+        temp_matrix_root: str | Path | None = None,
         code_style: CodeStyle | None = None,
         auto_update: bool = True,
     ) -> None:
         self.matrix_root = Path(matrix_root)
+        self.temp_matrix_root = (
+            Path(temp_matrix_root)
+            if temp_matrix_root is not None
+            else default_temp_matrix_root(self.matrix_root)
+        )
         self.updater = MatrixUpdater(self.matrix_root)
         self.code_style: CodeStyle = resolve_code_style(code_style)
         self.auto_update = bool(auto_update)
@@ -170,7 +181,13 @@ class MatrixAdapter:
         root = self.matrix_root.resolve()
         if root.name == "matrix" and root.parent.name == ".data":
             return root.parent.parent
+        if root.name == "temp_matrix" and root.parent.name == ".data":
+            return root.parent.parent
         return Path.cwd()
+
+    def _matrix_path(self, name: str) -> Path:
+        root = self.temp_matrix_root if is_temp_matrix_name(name) else self.matrix_root
+        return root / f"{name}.parquet"
 
     def _raw_paths_from_md(self, matrix_path: Path) -> list[Path]:
         md_path = matrix_path.with_suffix(".md")
@@ -221,7 +238,11 @@ class MatrixAdapter:
         raw_paths: Iterable[str | Path] | None = None,
         warn_stale: bool = True,
     ) -> Path:
-        path = self.matrix_root / f"{name}.parquet"
+        path = self._matrix_path(name)
+        if is_temp_matrix_name(name):
+            ensure_temp_matrix_ready(name, path)
+            return path
+
         if not path.exists() and self.auto_update:
             self._try_auto_update(name)
         if not path.exists():
@@ -549,13 +570,14 @@ class MatrixAdapter:
         user: str = "agent",
         version: str = "v1",
     ) -> list[Path]:
+        target_root = self.temp_matrix_root if is_temp_matrix_name(matrix_name) else self.matrix_root
         return convert(
             raw_df=raw_df,
             matrix_name=matrix_name,
             form=form,
             fields_spec=fields_spec,
             md_meta=md_meta,
-            matrix_root=self.matrix_root,
+            matrix_root=target_root,
             user=user,
             version=version,
         )
@@ -567,4 +589,11 @@ class MatrixAdapter:
         names = sorted(p.stem for p in self.matrix_root.glob("*.parquet"))
         if source_prefix:
             names = [n for n in names if n.startswith(f"{source_prefix}_")]
+        return names
+
+    def list_temp(self, *, owner_prefix: str | None = None) -> list[str]:
+        names = sorted(p.stem for p in self.temp_matrix_root.glob("*.parquet"))
+        if owner_prefix:
+            prefix = f"temp_{owner_prefix}_"
+            names = [n for n in names if n.startswith(prefix)]
         return names

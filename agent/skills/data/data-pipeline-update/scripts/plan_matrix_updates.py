@@ -15,6 +15,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lineage_scan
+from quant_core.data.adapter.matrix_governance import parse_temp_matrix_metadata
 
 
 def _load_registry(path: Path) -> dict[str, Any]:
@@ -88,6 +89,16 @@ def _classify(row: dict[str, Any], registry: dict[str, Any]) -> dict[str, Any]:
         raw_patterns = contract.get("raw_path_regex")
         if raw_patterns and raw_paths and not any(_matches_any(raw_patterns, raw_path) for raw_path in raw_paths):
             continue
+        build_spec = _render_build_spec(
+            contract.get("build"),
+            matrix_name=row["name"],
+            context=match_context,
+        )
+        matrix_class = contract.get("matrix_class")
+        if build_spec and isinstance(build_spec.get("md_meta"), dict):
+            build_spec["md_meta"].setdefault("matrix_class", matrix_class or "raw_direct")
+            if matrix_class == "source_normalized":
+                build_spec["md_meta"].setdefault("derivation", contract.get("derivation", ""))
         return {
             "contract_id": contract.get("id"),
             "status": contract.get("status"),
@@ -96,11 +107,7 @@ def _classify(row: dict[str, Any], registry: dict[str, Any]) -> dict[str, Any]:
             "notes": contract.get("notes", ""),
             "required_registry_fields": contract.get("required_registry_fields", []),
             "required_transform": contract.get("required_transform", []),
-            "build_spec": _render_build_spec(
-                contract.get("build"),
-                matrix_name=row["name"],
-                context=match_context,
-            ),
+            "build_spec": build_spec,
         }
     default = registry.get("default", {})
     return {
@@ -153,6 +160,63 @@ def _apply_calendar_anchor_guard(node: dict[str, Any], project_root: Path) -> No
         ).strip()
 
 
+def _scan_temp_matrix_nodes(
+    project_root: Path,
+    *,
+    changed_matrix_codes: set[str],
+) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+    """Create temp-matrix owner-pipeline nodes affected by base matrix updates."""
+
+    temp_root = project_root / ".data" / "temp_matrix"
+    if not temp_root.exists() or not changed_matrix_codes:
+        return [], []
+
+    nodes: list[dict[str, Any]] = []
+    edges: list[dict[str, str]] = []
+    for parquet in sorted(temp_root.glob("temp_*.parquet")):
+        meta = parse_temp_matrix_metadata(parquet.stem, parquet.with_suffix(".md"))
+        upstream_hits = sorted(set(meta.upstream_matrices).intersection(changed_matrix_codes))
+        if not upstream_hits:
+            continue
+        watermark = None
+        try:
+            watermark = lineage_scan._cached_matrix_watermark(str(parquet))
+        except Exception:  # noqa: BLE001
+            watermark = None
+        status = "blocked" if meta.stale else "planned"
+        blockers = ["temp_matrix_marked_stale"] if meta.stale else []
+        node = {
+            "id": f"temp_matrix:{parquet.stem}",
+            "type": "temp_matrix",
+            "code": parquet.stem,
+            "status": status,
+            "action": "temp_matrix_update",
+            "contract_status": "owner_pipeline",
+            "contract_id": f"temp_owner:{meta.owner_code}",
+            "runner": meta.rebuild_hint,
+            "previous_watermark": watermark,
+            "target_watermark": None,
+            "upstream_matrices": upstream_hits,
+            "issues": [],
+            "blockers": blockers,
+            "build_spec": None,
+            "notes": (
+                "temp matrix 由 owner 管线维护, 不走 raw→matrix data pipeline; "
+                f"owner={meta.owner_code}"
+            ),
+        }
+        nodes.append(node)
+        for upstream in upstream_hits:
+            edges.append(
+                {
+                    "from": f"matrix:{upstream}",
+                    "to": node["id"],
+                    "dep_type": "matrix_to_temp_matrix",
+                }
+            )
+    return nodes, edges
+
+
 def build_plan(project_root: Path, *, include_watermark: bool = True) -> dict[str, Any]:
     skill_dir = Path(__file__).resolve().parents[1]
     registry_path = skill_dir / "references" / "raw-to-matrix-build-registry.yaml"
@@ -189,6 +253,12 @@ def build_plan(project_root: Path, *, include_watermark: bool = True) -> dict[st
         _apply_calendar_anchor_guard(node, project_root)
         matrix_nodes.append(node)
 
+    changed_matrix_codes = {node["code"] for node in matrix_nodes}
+    temp_nodes, temp_edges = _scan_temp_matrix_nodes(
+        project_root,
+        changed_matrix_codes=changed_matrix_codes,
+    )
+
     counts = Counter(node["contract_status"] for node in matrix_nodes)
     by_contract: dict[str, list[str]] = defaultdict(list)
     for node in matrix_nodes:
@@ -212,6 +282,16 @@ def build_plan(project_root: Path, *, include_watermark: bool = True) -> dict[st
             for contract_id, names in sorted(by_contract.items(), key=lambda item: (-len(item[1]), item[0]))
         },
         "matrix_nodes": matrix_nodes,
+        "temp_matrix_nodes": temp_nodes,
+        "edges": temp_edges,
+        "layers": [
+            {"id": "L0", "name": "metadata_refresh", "node_types": ["raw"]},
+            {"id": "L1", "name": "matrix_build_or_update", "node_types": ["matrix"]},
+            {"id": "L2", "name": "temp_matrix_update", "node_types": ["temp_matrix"]},
+            {"id": "L3", "name": "factor_cache_update", "node_types": ["factor"]},
+            {"id": "L4", "name": "strategy_cache_update", "node_types": ["strategy"]},
+            {"id": "L5", "name": "align_dq_stateindex", "node_types": ["align", "dq", "state_index"]},
+        ],
         "metadata_issues": scan["metadata_issues"],
     }
 
@@ -229,6 +309,7 @@ def _print_text(plan: dict[str, Any], *, top: int) -> None:
         )
     )
     print("contract_counts=" + json.dumps(plan["contract_counts"], ensure_ascii=False, sort_keys=True))
+    print(f"temp_matrix_nodes={len(plan.get('temp_matrix_nodes') or [])}")
     print()
     print("top contracts:")
     for contract_id, names in list(plan["by_contract"].items())[:top]:

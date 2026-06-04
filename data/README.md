@@ -20,7 +20,8 @@ data/
 | 层 | 路径 | 命名 | 消费规则 |
 |----|------|------|---------|
 | **raw** | `.data/raw/<source>/...` | 按数据源原生路径 | **不可直接消费** |
-| **matrix** | `.data/matrix/<unique_name>.parquet` + `.md` | `<src>_<region>_<asset>_<cat>_<dt>_<ind>` | 所有消费走此层 |
+| **matrix** | `.data/matrix/<unique_name>.parquet` + `.md` | `<src>_<region>_<asset>_<cat>_<dt>_<ind>` | 共享基础数据协议; 只允许 raw_direct / raw_state / source_normalized |
+| **temp_matrix** | `.data/temp_matrix/temp_<owner_code>_<indicator>_<freq>.parquet` + `.md` | `temp_...` | 因子/策略/research owner 可重建中间产物; 不进 raw→matrix data pipeline |
 | **cache** | 由 `config/settings.yaml` 的 `paths.cache.*` 与 runner 派生; standard 示例 `.data/cache/factor/<style>/<name>/<indicator>.parquet` | 子目录式 + 多指标 | 自由使用 |
 
 ## raw 元数据维护流程
@@ -49,6 +50,16 @@ raw 元数据由 **机读 + 人读 双形式** 维护, 不再有单独 DATA.md:
 | OTTV | 一日多记录 | 涨跌停异动 | 二级 index=(日期, 时间) |
 | OTIV | 指标也是主键 | 多指标财报 | indicator 抽到文件名, 拆多 OTV |
 
+### matrix 准入边界
+
+`.data/matrix/` 是 raw 与 factor/strategy 之间的稳定共享协议层, 只保留:
+
+- `raw_direct`: raw 字段机械转宽表, 不改变指标语义
+- `raw_state`: 区间/事件 raw 还原为 PIT 安全状态表达
+- `source_normalized`: 源内规范化或供应商/源内可审计派生, 必须在 `.md` 写明 `derivation`
+
+研究特征、策略公式、滚动统计、跨源融合和 owner 私有中间产物必须落 `.data/temp_matrix/` 或 `.data/cache/`, 不进入基础 matrix catalog。
+
 ## 上下游
 
 - 上游: 数据源 (各 API / SDK)
@@ -65,6 +76,7 @@ raw 元数据由 **机读 + 人读 双形式** 维护, 不再有单独 DATA.md:
 ## 禁忌
 
 - 禁止直接写 `.data/matrix/` (必须经 adapter)
+- 禁止把 `temp_*` 或研究/策略中间特征写进 `.data/matrix/` (应写 `.data/temp_matrix/` 或 cache)
 - 禁止在本目录放 matrix 转换代码 (那是 quant_core/data/adapter/ 的职责)
 - 禁止依赖 `.data/cache/` 中的内容 (cache 是下游产物)
 - 禁止有 raw 落地但 registry 未注册 (data-align 会报 raw_dir_unregistered)

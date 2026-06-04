@@ -33,3 +33,8 @@ def rebuild(matrix_root: str | Path = ".data/matrix") -> Path:
     out = root / "CATALOG.md"
     out.write_text(body, encoding="utf-8")
     return out
+
+
+def rebuild_temp(matrix_root: str | Path = ".data/temp_matrix") -> Path:
+    """Rebuild temp matrix catalog separately from base matrix catalog."""
+    return rebuild(matrix_root)
