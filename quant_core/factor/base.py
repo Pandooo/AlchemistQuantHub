@@ -324,6 +324,10 @@ class Dependency:
     # 典型: Dependency("ricequant_cn_eq_stock_fininfo_is_basic_earnings_per_share",
     #       window=1100, preserve_pit_history=True)
     preserve_pit_history: bool = False
+    # ★ 保留依赖原始列。用于指数/宏观/市场基准等非股票截面矩阵:
+    #   执行器仍按日期窗口切片, 但不按当前股票 universe 裁 columns, calc 可读取
+    #   如 881001.WI / 000905.SH 这类基准列。默认 False, 旧因子行为不变。
+    preserve_columns: bool = False
 
 
 @dataclass(frozen=True)

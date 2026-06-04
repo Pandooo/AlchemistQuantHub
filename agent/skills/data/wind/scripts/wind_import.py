@@ -164,6 +164,7 @@ def verify_manifest(staging: Path) -> dict | None:
 
     if errors:
         print(f"  ⚠ {errors} 个文件校验失败")
+        sys.exit(1)
     else:
         print(f"  ✓ 所有文件校验通过")
 

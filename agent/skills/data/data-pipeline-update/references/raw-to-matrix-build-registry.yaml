@@ -64,11 +64,22 @@ contracts:
     action: matrix_rebuild
     runner: "data/pipeline/sources/gogoal/cn_eq_industry_analyst_prosperity/build_analyst_base_matrices.py"
     matrix_regex:
-      - "^gogoal_cn_eq_industry_analyst_monthly_(diffusion_equal|diffusion_weighted|roe_fttm_weighted|organ_n_count)$"
+      - "^gogoal_cn_eq_industry_analyst_monthly_(diffusion_equal|diffusion_weighted|roe_fttm_weighted|np_change_fttm_weighted|excess_roe_change_weighted|excess_np_change_weighted|organ_n_count)$"
     raw_path_regex:
       - "^\\.data/raw/gogoal$"
       - "^\\.data/raw/gogoal/(report|report_author|author_acc_eval)$"
-    notes: "已有 TEAM 分析师景气专用 builder；一个执行单元会同时刷新四个输出 matrix。"
+    notes: "已有 TEAM 分析师景气专用 builder；一个执行单元会同时刷新七个 base 输出 matrix。"
+
+  - id: gogoal_industry_analyst_monthly_ma7
+    status: auto_ready
+    action: matrix_rebuild
+    runner: "data/pipeline/sources/gogoal/cn_eq_industry_analyst_prosperity/build_analyst_base_matrices.py --ma-window 7 --matrix-suffix ma7"
+    matrix_regex:
+      - "^gogoal_cn_eq_industry_analyst_monthly_(diffusion_equal|diffusion_weighted|roe_fttm_weighted|np_change_fttm_weighted|excess_roe_change_weighted|excess_np_change_weighted|organ_n_count)_ma7$"
+    raw_path_regex:
+      - "^\\.data/raw/gogoal$"
+      - "^\\.data/raw/gogoal/(report|report_author|author_acc_eval)$"
+    notes: "TEAM 分析师景气 MA7 候选矩阵；一个执行单元会同时刷新七个 _ma7 输出 matrix。"
 
   - id: internal_ms_matrix
     status: auto_ready
@@ -1006,6 +1017,16 @@ contracts:
           - "Weight unit follows Gild source: percent."
     notes: "指数权重快照必须补齐未出现成分为显式 0，不走普通 sparse pivot。"
 
+  - id: gild_holding_stat_qfii
+    status: auto_ready
+    action: matrix_rebuild
+    runner: "data/pipeline/sources/gild/cn_eq_stock_holding_stat/build_holding_stat_matrices.py"
+    matrix_regex:
+      - "^gild_cn_eq_stock_holding_stat_(qfiiholdings|qfiiholdprop|qfiiholdingsa|qfiiholdpropa|qfiiholdingst|qfiiholdpropt|qfiiholdtnumber|qfiiholdanum|qfiiholdingsnum)$"
+    raw_path_regex:
+      - "^\\.data/raw/gild/cn_eq_stock_holding_stat$"
+    notes: "Gild LC_StockHoldingSt QFII 字段族专用 builder；一个执行单元会同时刷新九个输出 matrix。"
+
   - id: wind_index_wanda_close
     status: auto_ready
     action: matrix_incremental
@@ -1043,6 +1064,28 @@ contracts:
         known_limitations:
           - "Single-index close matrix for Wind All-A benchmark."
     notes: "Wind 万得全 A 指数收盘价直接字段。"
+
+  - id: wind_stock_valinfo_direct
+    status: auto_ready
+    action: matrix_rebuild
+    runner: "data/pipeline/sources/wind/cn_eq_stock_valinfo/build_valinfo_matrix.py"
+    matrix_regex:
+      - "^wind_cn_eq_stock_valinfo_1d_s_dq_mv$"
+    raw_path_regex:
+      - "^\\.data/raw/wind/cn_eq_stock_valinfo$"
+    notes: "Wind A 股估值字段 s_dq_mv 专用 builder；供应商估值字段直落，不做跨源融合。"
+
+  - id: wind_fund_stock_portfolio_team
+    status: auto_ready
+    action: matrix_rebuild
+    runner: "data/pipeline/sources/wind/cn_fund_stock_portfolio/{build_portfolio_long_matrix.py,build_team_fund_factor_matrix.py}"
+    matrix_regex:
+      - "^wind_cn_fund_stock_portfolio_ootv_long$"
+      - "^wind_cn_fund_portfolio_quarterly_t_leading_score$"
+      - "^wind_cn_eq_industry_fund_portfolio_quarterly_t_leading_score$"
+    raw_path_regex:
+      - "^\\.data/raw/wind/cn_fund_stock_portfolio$"
+    notes: "Wind 公募持仓基础长表与 TEAM p21 派生 T-score 矩阵；一个执行单元会同时刷新三个输出 matrix。"
 
   - id: wind_wanda_market_return_broadcast
     status: blocked_custom_builder
@@ -1588,6 +1631,7 @@ contracts:
       - "^mkt_cn_eq_stock_barra_cne5_1d_(?P<field>beta|btop|earnyild|growth|leverage|liquidty|momentum|resvol|size|sizenl)$"
     raw_path_regex:
       - "^\\.data/raw/mkt/cn_eq_barra_cne5$"
+      - "^\\.data/raw/mkt/cn_eq_barra_cne5/rsk$"
     build:
       raw_cache_dir: mkt/cn_eq_barra_cne5/rsk
       raw_path: ".data/raw/mkt/cn_eq_barra_cne5/rsk"

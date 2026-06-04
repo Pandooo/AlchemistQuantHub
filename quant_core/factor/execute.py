@@ -473,6 +473,10 @@ def _execute_basefactor(
         if getattr(dep, "preserve_pit_history", False)
     ]
     pit_history_fields = {dep.field for dep in pit_history_deps}
+    preserve_column_fields = {
+        dep.field for dep in definition.dependencies
+        if getattr(dep, "preserve_columns", False)
+    }
     # ★ 标准依赖 = 非特殊路由的所有 dep (不再区分 daily/PIT)
     standard_deps = [
         d for d in definition.dependencies
@@ -532,7 +536,7 @@ def _execute_basefactor(
                 )
             _normalize_symbol_columns(df)
             df = df.sort_index().sort_index(axis=1)
-            if ids:
+            if ids and field_name not in preserve_column_fields:
                 df = df.reindex(columns=ids)
             full_data[field_name] = df
             field_meta_map[field_name] = FieldMeta(
@@ -556,7 +560,7 @@ def _execute_basefactor(
         _normalize_date_index(df)
         _normalize_symbol_columns(df)
         df = df.sort_index().sort_index(axis=1)
-        if ids:
+        if ids and field_name not in preserve_column_fields:
             df = df.reindex(columns=ids)
         full_data[field_name] = df
         emit_progress({
@@ -712,7 +716,7 @@ def _execute_basefactor(
             )
             _normalize_date_index(ffilled)
             _normalize_symbol_columns(ffilled)
-            if ids:
+            if ids and dep.field not in preserve_column_fields:
                 ffilled = ffilled.reindex(columns=ids)
             field_meta_map[dep.field] = FieldMeta(
                 was_resampled=True, resample_method="sparse_ffill",
@@ -836,8 +840,13 @@ def _execute_basefactor(
     # ★ 向后兼容: 检测 calc 是否接受 data_meta 参数 (旧因子 calc(self, data) 不受影响)
     import inspect as _inspect
     _calc_accepts_meta = "data_meta" in _inspect.signature(instance.calc).parameters
-    # symbols 以 dep[0] 列名为基准; matrix 列名已由 symbol_normalize 统一为 Wind 格式
-    symbols = list(full_data[definition.dependencies[0].field].columns)
+    # symbols 以首个普通股票截面依赖为基准; preserve_columns 依赖只作为
+    # 指数/宏观/市场基准等辅助输入, 不参与当前 bar 股票 universe 裁定。
+    symbol_dependency = next(
+        (dep for dep in definition.dependencies if not getattr(dep, "preserve_columns", False)),
+        definition.dependencies[0],
+    )
+    symbols = list(full_data[symbol_dependency.field].columns)
     symbol_context = None
     if universe is not None:
         symbol_context = _build_universe_context(
@@ -1197,6 +1206,7 @@ def _build_window_data(
     for dependency in dependencies:
         start_index = max(0, current_index - dependency.window + 1)
         dates = execution_dates[start_index: current_index + 1]
+        dep_symbols = None if getattr(dependency, "preserve_columns", False) else symbols
         if getattr(dependency, "intraday_1min", False):
             # intraday_1min: 取 dates 中所有交易日的全部 1min 行
             df_full = full_data[dependency.field]
@@ -1208,7 +1218,7 @@ def _build_window_data(
                     f"_build_window_data: intraday_1min 字段 {dependency.field!r} 在 "
                     f"{current_date} (含前 {dependency.window-1} 日) 无任何 1min 行."
                 )
-            windows[dependency.field] = _slice_symbol_columns(sliced, symbols)
+            windows[dependency.field] = _slice_symbol_columns(sliced, dep_symbols)
             continue
         if getattr(dependency, "preserve_pit_history", False):
             df_full = full_data[dependency.field]
@@ -1221,7 +1231,7 @@ def _build_window_data(
             start_ts = pd.Timestamp(dates[0])
             current_ts = pd.Timestamp(current_date)
             sliced = df_full.loc[(ann_dates >= start_ts) & (ann_dates <= current_ts)]
-            windows[dependency.field] = _slice_symbol_columns(sliced, symbols)
+            windows[dependency.field] = _slice_symbol_columns(sliced, dep_symbols)
             continue
         # 原 daily dep 切片 (含 pit_anchor / as_industry_dummy / sparse_ffill 已 reindex 到日历)
         # ★ 前视防御核心: 严格 .loc 切片, 缺失日期立即 KeyError 暴露.
@@ -1238,7 +1248,7 @@ def _build_window_data(
                     window = df_full.loc[dates]
             else:
                 window = df_full.loc[dates]
-            windows[dependency.field] = _slice_symbol_columns(window, symbols)
+            windows[dependency.field] = _slice_symbol_columns(window, dep_symbols)
         except KeyError as e:
             # ★ 防御性回退: 日历交集通常已在 _execute_basefactor 上层保证一致,
             #   此处兜底处理残留不一致 (如中国节假日), 退化为可用日期子集.
@@ -1258,7 +1268,7 @@ def _build_window_data(
                 f"原因: 中国节假日 / 跨数据源日历不一致.",
                 stacklevel=2,
             )
-            windows[dependency.field] = _slice_symbol_columns(df_full.loc[valid_dates], symbols)
+            windows[dependency.field] = _slice_symbol_columns(df_full.loc[valid_dates], dep_symbols)
     # ★ 运行时只读保护: 设 numpy writeable=False, calc 若修改数据立即抛 ValueError
     if _set_readonly:
         for df in windows.values():

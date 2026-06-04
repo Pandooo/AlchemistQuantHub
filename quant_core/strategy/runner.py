@@ -123,7 +123,7 @@ class StrategyRunner:
         start_date = start_date or spec_params.get("start_date", "2020-01-01")
         end_date = end_date or spec_params.get("end_date", "2024-12-31")
         initial_cash = initial_cash or spec_params.get("initial_cash", 1_000_000)
-        benchmark = benchmark or spec_params.get("benchmark")
+        benchmark = benchmark if benchmark is not None else spec_params.get("benchmark")
         if universe is None:
             universe = spec_params.get("universe")
         if constraints is None:
@@ -157,13 +157,13 @@ class StrategyRunner:
         instance = strategy()
         prepare_context = {
             "spec_params": {
+                **spec_params,
                 "start_date": start_date,
                 "end_date": end_date,
                 "initial_cash": initial_cash,
                 "benchmark": benchmark,
                 "universe": universe,
                 "constraints": constraints,
-                **spec_params,
             },
             "matrix_root": matrix_root,
         }

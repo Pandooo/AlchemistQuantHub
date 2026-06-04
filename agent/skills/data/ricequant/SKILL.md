@@ -95,7 +95,7 @@ AI 辅助的米筐 RQData 全品类数据运维工具。覆盖场景：
 |------|------|----------|
 | **OV** | Object-Value，快照型 | `all_instruments()` |
 | **OTV** | Object-Time-Value，时序型 | `get_price()`, `get_factor()` |
-| **OOTV** | Object-Object-Time-Value，关系时序型 | `fund.get_holdings()`, `index_weights()` |
+| **OOTV** | Object-Object-Time-Value，关系时序型 | `fund.get_holdings()`, `index_components()`, `index_weights()` |
 
 ---
 
@@ -182,6 +182,7 @@ datasets:
 | **C** | OOTV 关系时序 (按日期循环) | `index_weights`, `fund.get_holdings` |
 | **D** | 期货/期权专属 | `futures.get_dominant_price`, `options.get_*` |
 | **E** | 财务/PIT (季度循环 + 二分法字段容错) | `get_pit_financials_ex`, `consensus.*` |
+| **F** | 指数区间数据 (区间调用 + 可选事件快照压缩) | `index_components`, `index_weights` |
 
 ### Phase 编排
 
@@ -444,7 +445,8 @@ datasets:
 | **行情数据** | `get_price()` | OHLCV + 复权 | QT_DailyQuote |
 | **财务数据** | `get_pit_financials_ex()` | PIT 三表 | LC_BalanceSheet 等 |
 | **因子数据** | `get_factor()` | 技术+基本面因子 | — |
-| **指数成分** | `index_weights()` | 指数成分权重 | LC_IndexComponentsWeight |
+| **指数成分** | `index_components(start_date/end_date, return_create_tm=True)` | 指数成分事件快照；保留首个快照、成分集合变化日和区间末日 watermark 完整成分 | LC_IndexComponents |
+| **指数权重** | `index_weights(start_date/end_date)` | 指数成分权重 | LC_IndexComponentsWeight |
 | **指数行情** | `get_price()` (INDX) | 指数 OHLCV | QT_IndexQuote |
 | **基金净值** | `fund.get_nav()` | 单位/累计/调整净值 | MF_NetValue |
 | **基金持仓** | `fund.get_holdings()` | 重仓持仓 | MF_StockPortfolioDetail |
@@ -676,6 +678,7 @@ data_sources:
 ├── cn_cs_factor_valuation_1d/    # 估值因子 (PE/PB/PS/市值/股息率)
 │
 │── 指数/宏观 ───────────────────────────────────
+├── cn_indx_component/            # 指数成分事件快照 (变化日 + watermark 完整成分集合)
 ├── cn_indx_weight/               # 指数成分权重
 ├── cn_macro_yield_curve/         # 国债收益率曲线
 ├── cn_macro_shibor/              # Shibor 利率

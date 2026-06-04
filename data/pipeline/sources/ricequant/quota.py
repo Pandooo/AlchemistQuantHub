@@ -23,6 +23,14 @@ def _ensure_paths():
             sys.path.insert(0, s)
 
 
+def _load_rq_extensions():
+    """注册 rqdatac 可选扩展命名空间。"""
+    try:
+        import rqdatac_fund  # noqa: F401
+    except ImportError:
+        logger.debug("rqdatac_fund 未安装，跳过 fund 扩展注册")
+
+
 @contextmanager
 def _quota_file_lock():
     """跨进程保护 rq_quota JSON 读改写。"""
@@ -63,6 +71,8 @@ class QuotaManager:
         import rqdatac
         from rq_quota import load_license_keys, find_available_account, set_active_account_idx
 
+        _load_rq_extensions()
+
         keys = load_license_keys()
         if not keys:
             rqdatac.init()
@@ -79,6 +89,8 @@ class QuotaManager:
         """强制重新初始化连接 (账号切换后调用)。"""
         import rqdatac
         from rq_quota import load_license_keys, get_active_account_idx
+
+        _load_rq_extensions()
 
         keys = load_license_keys()
         idx = get_active_account_idx()

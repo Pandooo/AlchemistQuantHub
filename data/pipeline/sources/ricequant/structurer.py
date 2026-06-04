@@ -37,6 +37,33 @@ def normalize_df(df: pd.DataFrame, code_col: str = "order_book_id") -> pd.DataFr
     return df
 
 
+def _date_to_str(dt) -> str:
+    return dt.strftime("%Y-%m-%d") if hasattr(dt, "strftime") else str(dt)[:10]
+
+
+def _date_to_sort_key(dt):
+    parsed = pd.to_datetime(dt, errors="coerce")
+    if pd.isna(parsed):
+        return (1, str(dt))
+    return (0, parsed)
+
+
+def _as_code_list(value) -> list:
+    if value is None:
+        return []
+    if isinstance(value, str):
+        return [value]
+    return list(value)
+
+
+def _split_component_payload(value) -> tuple[list, object | None]:
+    """兼容 index_components(..., return_create_tm=True) 的 (codes, create_tm) 返回。"""
+    if isinstance(value, tuple) and len(value) == 2:
+        codes, create_tm = value
+        return _as_code_list(codes), create_tm
+    return _as_code_list(value), None
+
+
 class RqStructurer:
     """米筐数据标准化处理器。
 
@@ -116,11 +143,22 @@ class RqStructurer:
             df["index_id"] = df["index_id"].apply(normalize_code)
         return df
 
-    def structure_index_range_result(self, result, idx_code: str, month_end_dates: set | None = None) -> list[pd.DataFrame]:
+    def structure_index_range_result(
+        self,
+        result,
+        idx_code: str,
+        month_end_dates: set | None = None,
+        event_only: bool = False,
+        include_terminal_snapshot: bool = False,
+    ) -> list[pd.DataFrame]:
         """Mode F: 标准化指数 API 年度范围调用返回值。
 
-        index_components(start/end) → dict {date: [codes]}
+        index_components(start/end) → dict {date: [codes]} 或 {date: ([codes], create_tm)}
         index_weights(start/end) → DataFrame (MultiIndex: date, order_book_id)
+
+        event_only=True 时，dict 返回只保留首个快照和后续成分集合变化日。
+        include_terminal_snapshot=True 时，额外保留区间末个有效快照作为 watermark，
+        使事件型 raw 的 max(date) 能随增量窗口推进。
         """
         if result is None:
             return []
@@ -129,19 +167,50 @@ class RqStructurer:
         idx_code_norm = normalize_code(idx_code)
 
         if isinstance(result, dict):
-            for dt, codes in result.items():
+            prev_components: frozenset[str] | None = None
+            terminal_payload: tuple[object, list, object | None] | None = None
+            last_kept_date: str | None = None
+
+            def _append_component_frame(dt, codes, create_tm, event_type: str) -> None:
+                nonlocal last_kept_date
+                d_str = _date_to_str(dt)
+                df = pd.DataFrame({"order_book_id": list(codes)})
+                df["index_id"] = idx_code_norm
+                df["date"] = d_str
+                if event_only:
+                    df["event_type"] = event_type
+                if create_tm is not None:
+                    df["create_tm"] = create_tm
+                df = normalize_df(df)
+                parts.append(df)
+                last_kept_date = d_str
+
+            for dt in sorted(result, key=_date_to_sort_key):
+                codes, create_tm = _split_component_payload(result[dt])
                 if month_end_dates:
                     dt_date = dt.date() if hasattr(dt, "date") else dt
                     if dt_date not in month_end_dates and dt not in month_end_dates:
                         continue
                 if not codes:
                     continue
-                d_str = dt.strftime("%Y-%m-%d") if hasattr(dt, "strftime") else str(dt)[:10]
-                df = pd.DataFrame({"order_book_id": list(codes)})
-                df["index_id"] = idx_code_norm
-                df["date"] = d_str
-                df = normalize_df(df)
-                parts.append(df)
+                component_set = frozenset(normalize_code(code) for code in codes)
+                terminal_payload = (dt, codes, create_tm)
+                if event_only and prev_components is not None and component_set == prev_components:
+                    continue
+                prev_components = component_set
+
+                _append_component_frame(dt, codes, create_tm, "snapshot")
+
+            if event_only and include_terminal_snapshot and terminal_payload is not None:
+                terminal_dt, terminal_codes, terminal_create_tm = terminal_payload
+                terminal_date = _date_to_str(terminal_dt)
+                if terminal_date != last_kept_date:
+                    _append_component_frame(
+                        terminal_dt,
+                        terminal_codes,
+                        terminal_create_tm,
+                        "watermark",
+                    )
 
         elif isinstance(result, pd.DataFrame):
             if result.empty:

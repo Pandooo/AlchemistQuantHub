@@ -84,7 +84,9 @@ def _matrix_watermark(path: Path) -> pd.Timestamp | None:
         return None
     idx = df.index
     if isinstance(idx, pd.MultiIndex):
-        level = "biz_date" if "biz_date" in idx.names else idx.names[-1]
+        # For PIT matrices the freshness watermark is the observable
+        # announcement date, not the business/reporting period.
+        level = "ann_date" if "ann_date" in idx.names else ("biz_date" if "biz_date" in idx.names else idx.names[-1])
         idx = idx.get_level_values(level)
     dates = pd.to_datetime(idx, errors="coerce")
     dates = dates[~pd.isna(dates)]

@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import logging
+import inspect
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from typing import Any, Iterator
 
 import pandas as pd
@@ -38,6 +39,56 @@ def _end_date_for_year(year: int) -> str:
 
 def _chunk_list(lst: list, size: int) -> list[list]:
     return [lst[i: i + size] for i in range(0, len(lst), size)]
+
+
+def _supports_date_range(api_func) -> bool:
+    """保守判断 API 是否支持 start_date/end_date。"""
+    try:
+        params = inspect.signature(api_func).parameters
+    except Exception:
+        return False
+    return "start_date" in params and "end_date" in params
+
+
+def _incremental_year_start(year: int, incremental_start: str | None) -> str:
+    if incremental_start and str(year) == incremental_start[:4]:
+        return incremental_start
+    return f"{year}-01-01"
+
+
+def _quarter_num(d: date) -> int:
+    return (d.month - 1) // 3 + 1
+
+
+def _quarter_range_for_year(year: int, incremental_start: str | None) -> tuple[str, str]:
+    """把日期增量窗口近似压缩到相关财报季度。"""
+    today = date.today()
+    start_q = 1
+    end_q = 4 if year < today.year else _quarter_num(today)
+    if incremental_start:
+        try:
+            inc = datetime.strptime(incremental_start[:10], "%Y-%m-%d").date()
+            if year == inc.year - 1:
+                start_q, end_q = 4, 4
+            elif year == inc.year:
+                start_q = max(1, _quarter_num(inc) - 1)
+                end_q = max(start_q, end_q)
+        except ValueError:
+            pass
+    return f"{year}q{start_q}", f"{year}q{end_q}"
+
+
+def _filter_incremental_rows(df: pd.DataFrame, cfg: dict, incremental_start: str | None) -> pd.DataFrame:
+    """API 不支持日级 PIT 过滤时，落盘前仍按可见日期截掉旧行。"""
+    if not incremental_start or df.empty:
+        return df
+    date_col = cfg.get("date_col")
+    if not date_col and cfg.get("mode") in {"E", "Eq"}:
+        date_col = "info_date"
+    if not date_col or date_col not in df.columns:
+        return df
+    dt = pd.to_datetime(df[date_col], errors="coerce")
+    return df[dt >= pd.Timestamp(incremental_start)].copy()
 
 
 class RqFetcher:
@@ -210,6 +261,8 @@ class RqFetcher:
             else:
                 df = api_func(**api_kwargs)
 
+            if isinstance(df, (list, tuple, set)):
+                df = pd.DataFrame({"order_book_id": list(df)})
             df = self._structure(df, cfg)
             if df.empty:
                 return
@@ -245,7 +298,7 @@ class RqFetcher:
             if self.quota.should_stop():
                 return
 
-            sd, ed = f"{year}-01-01", _end_date_for_year(year)
+            sd, ed = _incremental_year_start(year, incremental_start), _end_date_for_year(year)
             year_parts = []
 
             for batch in _chunk_list(codes, batch_size):
@@ -283,7 +336,7 @@ class RqFetcher:
 
         rq = self.quota.rq
         api_name = cfg["api"]
-        api_kwargs = cfg.get("api_kwargs", {})
+        api_kwargs = dict(cfg.get("api_kwargs", {}))
         asset_type = cfg.get("asset_type", "CS")
         batch_size = cfg.get("batch_size", 50)
         date_col = cfg.get("date_col")
@@ -291,12 +344,65 @@ class RqFetcher:
         code_source = cfg.get("code_source")
         if code_source == "fund":
             codes = rq.fund.all_instruments()["order_book_id"].tolist()
+        elif code_source == "future_underlying":
+            instruments = rq.all_instruments(type="Future")
+            if instruments is None or instruments.empty or "underlying_symbol" not in instruments.columns:
+                codes = []
+            else:
+                codes = sorted(
+                    str(x) for x in instruments["underlying_symbol"].dropna().unique().tolist()
+                    if str(x) and str(x).lower() != "nan"
+                )
         else:
             codes = cfg.get("_codes") or self.quota.get_all_codes(asset_type)
         if not codes:
             return
 
         api_func = self._resolve_api(rq, api_name)
+        supports_date_range = bool(incremental_start and date_col and _supports_date_range(api_func))
+        date_kwargs = {}
+        if supports_date_range:
+            date_kwargs = {"start_date": incremental_start, "end_date": _today_str()}
+
+        if cfg.get("batch_call"):
+            for batch_idx, batch in enumerate(_chunk_list(codes, batch_size)):
+                if self.quota.should_stop():
+                    return
+                try:
+                    try:
+                        df = api_func(batch, **date_kwargs, **api_kwargs)
+                    except TypeError as e:
+                        if date_kwargs and ("start_date" in str(e) or "end_date" in str(e)):
+                            date_kwargs = {}
+                            df = api_func(batch, **api_kwargs)
+                        else:
+                            raise
+                    if df is None or (hasattr(df, "empty") and df.empty):
+                        continue
+                    df = df.reset_index() if getattr(df, "index", None) is not None and df.index.names != [None] else df
+                    combined = self._structure(df, cfg)
+                    if code_source == "future_underlying" and {"secu_code", "underlying_symbol"}.issubset(combined.columns):
+                        combined["secu_code"] = combined["secu_code"].where(
+                            combined["secu_code"].notna(),
+                            combined["underlying_symbol"],
+                        )
+                    combined = _filter_incremental_rows(combined, cfg, incremental_start)
+                    if combined.empty:
+                        continue
+                    df_bytes = combined.memory_usage(deep=True).sum()
+                    self.quota.record(api_name, dataset, len(batch), len(combined), int(df_bytes))
+                    yield FetchResult(df=combined, year=None, dataset=dataset,
+                                      metadata={"rows": len(combined), "batch_idx": batch_idx,
+                                                 "date_col": date_col})
+                except Exception as e:
+                    self.quota.check_network_error(e)
+                    if self.quota.is_quota_error(e):
+                        if not self.quota.handle_api_quota_error():
+                            return
+                    else:
+                        logger.warning("%s batch_%04d error: %s", dataset, batch_idx, e)
+            return
+
         batch_dfs = []
         flush_every = batch_size
 
@@ -304,7 +410,15 @@ class RqFetcher:
             if self.quota.should_stop():
                 break
             try:
-                df = api_func(code, **api_kwargs)
+                try:
+                    df = api_func(code, **date_kwargs, **api_kwargs)
+                except TypeError as e:
+                    if date_kwargs and ("start_date" in str(e) or "end_date" in str(e)):
+                        supports_date_range = False
+                        date_kwargs = {}
+                        df = api_func(code, **api_kwargs)
+                    else:
+                        raise
                 if df is not None and not df.empty:
                     df = df.reset_index() if df.index.names != [None] else df
                     if "order_book_id" not in df.columns:
@@ -317,6 +431,15 @@ class RqFetcher:
                 if batch_dfs:
                     combined = pd.concat(batch_dfs, ignore_index=True)
                     combined = self._structure(combined, cfg)
+                    if code_source == "future_underlying" and {"secu_code", "underlying_symbol"}.issubset(combined.columns):
+                        combined["secu_code"] = combined["secu_code"].where(
+                            combined["secu_code"].notna(),
+                            combined["underlying_symbol"],
+                        )
+                    combined = _filter_incremental_rows(combined, cfg, incremental_start)
+                    if combined.empty:
+                        batch_dfs = []
+                        continue
                     df_bytes = combined.memory_usage(deep=True).sum()
                     self.quota.record(api_name, dataset, len(batch_dfs), len(combined), int(df_bytes))
                     yield FetchResult(df=combined, year=None, dataset=dataset,
@@ -328,6 +451,14 @@ class RqFetcher:
         if batch_dfs:
             combined = pd.concat(batch_dfs, ignore_index=True)
             combined = self._structure(combined, cfg)
+            if code_source == "future_underlying" and {"secu_code", "underlying_symbol"}.issubset(combined.columns):
+                combined["secu_code"] = combined["secu_code"].where(
+                    combined["secu_code"].notna(),
+                    combined["underlying_symbol"],
+                )
+            combined = _filter_incremental_rows(combined, cfg, incremental_start)
+            if combined.empty:
+                return
             yield FetchResult(df=combined, year=None, dataset=dataset,
                               metadata={"rows": len(combined), "date_col": date_col, "tail_flush": True})
 
@@ -359,7 +490,7 @@ class RqFetcher:
             if self.quota.should_stop():
                 return
 
-            start_q, end_q = f"{year}q1", f"{year}q4"
+            start_q, end_q = _quarter_range_for_year(year, incremental_start)
             year_rows = 0
             year_bytes = 0
 
@@ -381,6 +512,9 @@ class RqFetcher:
                         continue
                     validated = True
                     df = self._structure(df, cfg)
+                    if df.empty:
+                        continue
+                    df = _filter_incremental_rows(df, cfg, incremental_start)
                     if df.empty:
                         continue
                     df_bytes = df.memory_usage(deep=True).sum()
@@ -472,7 +606,7 @@ class RqFetcher:
             if self.quota.should_stop():
                 return
 
-            start_q, end_q = f"{year}q1", f"{year}q4"
+            start_q, end_q = _quarter_range_for_year(year, incremental_start)
             year_parts = []
             quota_stopped = False
 
@@ -485,6 +619,9 @@ class RqFetcher:
                     if df is None or df.empty:
                         continue
                     df = self._structure(df, cfg)
+                    if df.empty:
+                        continue
+                    df = _filter_incremental_rows(df, cfg, incremental_start)
                     if df.empty:
                         continue
                     df_bytes = df.memory_usage(deep=True).sum()
@@ -527,6 +664,9 @@ class RqFetcher:
         indices = self._resolve_indices(cfg)
         sample_freq = cfg.get("sample_freq", "monthly")
         api_name = cfg["api"]
+        api_kwargs = dict(cfg.get("api_kwargs") or {})
+        event_mode = bool(cfg.get("event_mode"))
+        watermark_snapshot = bool(cfg.get("watermark_snapshot"))
 
         if years is None:
             years = list(range(start_year, end_year + 1))
@@ -539,7 +679,7 @@ class RqFetcher:
             if self.quota.should_stop():
                 return
 
-            sd, ed = f"{year}-01-01", _end_date_for_year(year)
+            sd, ed = _incremental_year_start(year, incremental_start), _end_date_for_year(year)
 
             # 预计算月末日期用于过滤
             month_end_dates = set()
@@ -562,10 +702,14 @@ class RqFetcher:
                 if self.quota.should_stop():
                     break
                 try:
-                    result = api_func(idx_code, start_date=sd, end_date=ed)
+                    result = api_func(idx_code, start_date=sd, end_date=ed, **api_kwargs)
                     api_calls += 1
                     dfs = self.structurer.structure_index_range_result(
-                        result, idx_code, month_end_dates if sample_freq == "monthly" else None
+                        result,
+                        idx_code,
+                        month_end_dates if sample_freq == "monthly" else None,
+                        event_only=event_mode,
+                        include_terminal_snapshot=watermark_snapshot,
                     )
                     if dfs:
                         year_parts.extend(dfs)
@@ -583,7 +727,8 @@ class RqFetcher:
                 df_bytes = combined.memory_usage(deep=True).sum()
                 self.quota.record(api_name, dataset, api_calls, len(combined), int(df_bytes))
                 yield FetchResult(df=combined, year=year, dataset=dataset,
-                                  metadata={"rows": len(combined)})
+                                  metadata={"rows": len(combined), "event_mode": event_mode,
+                                            "watermark_snapshot": watermark_snapshot})
             else:
                 yield FetchResult(df=pd.DataFrame(), year=year, dataset=dataset,
                                   metadata={"rows": 0, "empty_year": True})
@@ -644,7 +789,8 @@ class RqFetcher:
         if not handler:
             logger.error("%s: 未注册的 custom_handler: %s", dataset, handler_name)
             return
-        yield from handler(self, dataset, cfg, years=years, skip_check=skip_check)
+        yield from handler(self, dataset, cfg, years=years, skip_check=skip_check,
+                           incremental_start=incremental_start)
 
     # ── API 解析 ────────────────────────────────────────────────────
 
@@ -661,7 +807,7 @@ class RqFetcher:
 # Custom Handlers — 特殊数据集的专用取数逻辑
 # ═══════════════════════════════════════════════════════════════════
 
-def _fetch_industry_change(fetcher: RqFetcher, dataset, cfg, years=None, skip_check=None):
+def _fetch_industry_change(fetcher: RqFetcher, dataset, cfg, years=None, skip_check=None, incremental_start=None):
     """行业变更: 遍历申万行业 → get_industry_change。"""
     if skip_check and skip_check(dataset, None):
         return
@@ -695,7 +841,7 @@ def _fetch_industry_change(fetcher: RqFetcher, dataset, cfg, years=None, skip_ch
         logger.warning("%s error: %s", dataset, e)
 
 
-def _fetch_consensus_indicator(fetcher: RqFetcher, dataset, cfg, years=None, skip_check=None):
+def _fetch_consensus_indicator(fetcher: RqFetcher, dataset, cfg, years=None, skip_check=None, incremental_start=None):
     """一致预期指标: 按 fiscal_year 循环。"""
     rq = fetcher.quota.rq
     start_year = cfg.get("start_year", 2010)
@@ -737,7 +883,7 @@ def _fetch_consensus_indicator(fetcher: RqFetcher, dataset, cfg, years=None, ski
                               metadata={"rows": 0, "empty_year": True})
 
 
-def _fetch_consensus_momentum(fetcher: RqFetcher, dataset, cfg, years=None, skip_check=None):
+def _fetch_consensus_momentum(fetcher: RqFetcher, dataset, cfg, years=None, skip_check=None, incremental_start=None):
     """分析师动量: 按 fiscal_year 循环。"""
     rq = fetcher.quota.rq
     start_year = cfg.get("start_year", 2010)
@@ -779,7 +925,7 @@ def _fetch_consensus_momentum(fetcher: RqFetcher, dataset, cfg, years=None, skip
                               metadata={"rows": 0, "empty_year": True})
 
 
-def _fetch_consensus_industry_rating(fetcher: RqFetcher, dataset, cfg, years=None, skip_check=None):
+def _fetch_consensus_industry_rating(fetcher: RqFetcher, dataset, cfg, years=None, skip_check=None, incremental_start=None):
     """行业评级: 获取行业列表后按年拉取。"""
     rq = fetcher.quota.rq
     start_year = cfg.get("start_year", 2010)
@@ -804,7 +950,7 @@ def _fetch_consensus_industry_rating(fetcher: RqFetcher, dataset, cfg, years=Non
         if fetcher.quota.should_stop():
             return
         try:
-            sd, ed = f"{year}-01-01", _end_date_for_year(year)
+            sd, ed = _incremental_year_start(year, incremental_start), _end_date_for_year(year)
             df = rq.consensus.get_industry_rating(industries, start_date=sd, end_date=ed)
             if df is not None and not df.empty:
                 df = df.reset_index() if df.index.names != [None] else df
@@ -824,7 +970,7 @@ def _fetch_consensus_industry_rating(fetcher: RqFetcher, dataset, cfg, years=Non
                 logger.warning("%s %d error: %s", dataset, year, e)
 
 
-def _fetch_factor_covariance(fetcher: RqFetcher, dataset, cfg, years=None, skip_check=None):
+def _fetch_factor_covariance(fetcher: RqFetcher, dataset, cfg, years=None, skip_check=None, incremental_start=None):
     """因子协方差矩阵: 按月末采样。"""
     rq = fetcher.quota.rq
     start_year = cfg.get("start_year", 2005)
@@ -839,7 +985,8 @@ def _fetch_factor_covariance(fetcher: RqFetcher, dataset, cfg, years=None, skip_
         if fetcher.quota.should_stop():
             return
         try:
-            trading_dates = rq.get_trading_dates(f"{year}-01-01", _end_date_for_year(year))
+            sd = _incremental_year_start(year, incremental_start)
+            trading_dates = rq.get_trading_dates(sd, _end_date_for_year(year))
             td_df = pd.DataFrame({"date": trading_dates})
             td_df["month"] = pd.to_datetime(td_df["date"]).dt.to_period("M")
             monthly_dates = td_df.groupby("month")["date"].last().tolist()
@@ -870,7 +1017,7 @@ def _fetch_factor_covariance(fetcher: RqFetcher, dataset, cfg, years=None, skip_
                     return
 
 
-def _fetch_fut_continuous(fetcher: RqFetcher, dataset, cfg, years=None, skip_check=None):
+def _fetch_fut_continuous(fetcher: RqFetcher, dataset, cfg, years=None, skip_check=None, incremental_start=None):
     """期货连续合约: 按品种拉取日频连续合约映射。"""
     rq = fetcher.quota.rq
     start_year = cfg.get("start_year", 2000)
@@ -898,7 +1045,7 @@ def _fetch_fut_continuous(fetcher: RqFetcher, dataset, cfg, years=None, skip_che
         if fetcher.quota.should_stop():
             return
 
-        sd, ed = f"{year}-01-01", _end_date_for_year(year)
+        sd, ed = _incremental_year_start(year, incremental_start), _end_date_for_year(year)
         year_parts = []
         for underlying in underlyings:
             if fetcher.quota.should_stop():
@@ -951,7 +1098,7 @@ def _option_underlyings(fetcher: RqFetcher, dataset: str) -> list[str]:
         return []
 
 
-def _fetch_opt_commission(fetcher: RqFetcher, dataset, cfg, years=None, skip_check=None):
+def _fetch_opt_commission(fetcher: RqFetcher, dataset, cfg, years=None, skip_check=None, incremental_start=None):
     """期权手续费: 按 underlying_symbol 批量拉取快照。"""
     if skip_check and skip_check(dataset, None):
         return
@@ -983,7 +1130,7 @@ def _fetch_opt_commission(fetcher: RqFetcher, dataset, cfg, years=None, skip_che
             logger.warning("%s error: %s", dataset, e)
 
 
-def _fetch_opt_dominant_month(fetcher: RqFetcher, dataset, cfg, years=None, skip_check=None):
+def _fetch_opt_dominant_month(fetcher: RqFetcher, dataset, cfg, years=None, skip_check=None, incremental_start=None):
     """期权主力月份: 按商品 underlying 拉取日频主力合约。"""
     rq = fetcher.quota.rq
     start_year = cfg.get("start_year", 2015)
@@ -1002,7 +1149,7 @@ def _fetch_opt_dominant_month(fetcher: RqFetcher, dataset, cfg, years=None, skip
         if fetcher.quota.should_stop():
             return
 
-        sd, ed = f"{year}-01-01", _end_date_for_year(year)
+        sd, ed = _incremental_year_start(year, incremental_start), _end_date_for_year(year)
         year_parts = []
         for underlying in underlyings:
             if fetcher.quota.should_stop():
@@ -1039,7 +1186,7 @@ def _fetch_opt_dominant_month(fetcher: RqFetcher, dataset, cfg, years=None, skip
                               metadata={"rows": 0, "empty_year": True})
 
 
-def _fetch_etf_components_snapshot(fetcher: RqFetcher, dataset, cfg, years=None, skip_check=None):
+def _fetch_etf_components_snapshot(fetcher: RqFetcher, dataset, cfg, years=None, skip_check=None, incremental_start=None):
     """ETF 成分券: 拉取最近交易日快照。"""
     if skip_check and skip_check(dataset, None):
         return
@@ -1113,7 +1260,7 @@ def _fetch_etf_components_snapshot(fetcher: RqFetcher, dataset, cfg, years=None,
                       metadata={"rows": len(combined), "snapshot": True, "snapshot_date": used_date})
 
 
-def _fetch_trading_calendar(fetcher: RqFetcher, dataset, cfg, years=None, skip_check=None):
+def _fetch_trading_calendar(fetcher: RqFetcher, dataset, cfg, years=None, skip_check=None, incremental_start=None):
     """全市场交易日历: 按 market 循环拉取 get_trading_dates。"""
     if skip_check and skip_check(dataset, None):
         return

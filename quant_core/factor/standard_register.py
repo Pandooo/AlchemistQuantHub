@@ -46,6 +46,8 @@ def parse_factor_dependencies(factor_py: Path) -> list[dict]:
                 "sparse_ffill": bool(dep.sparse_ffill),
                 "intraday_1min": bool(dep.intraday_1min),
                 "calendar_fill_value": dep.calendar_fill_value,
+                "preserve_pit_history": bool(dep.preserve_pit_history),
+                "preserve_columns": bool(dep.preserve_columns),
             })
     return deps
 

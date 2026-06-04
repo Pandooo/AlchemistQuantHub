@@ -33,7 +33,11 @@ PLANNED_STATUSES = {"auto_ready", "derived_auto_ready"}
 DEFAULT_OVERLAP_DAYS = 10
 MULTI_OUTPUT_EXTERNAL_CONTRACTS = {
     "gild_fund_portfolio_quarterly",
+    "gild_holding_stat_qfii",
     "gogoal_industry_analyst_monthly",
+    "gogoal_industry_analyst_monthly_ma7",
+    "wind_fund_stock_portfolio_team",
+    "wind_stock_valinfo_direct",
 }
 RQ_UNIVERSE_RE = re.compile(
     r"^ricequant_cn_eq_stock_universe_1d_index_(?P<code>\d{6})_(?P<exchange>[a-z0-9]+)_member$"
@@ -116,11 +120,35 @@ def _catalog(project_root: Path) -> RawCatalog:
     )
 
 
+def _loader_row_filters(loader: dict[str, Any]) -> list[dict[str, Any]]:
+    row_filters: list[dict[str, Any]] = []
+    row_filter = loader.get("row_filter")
+    if row_filter:
+        row_filters.append(row_filter)
+    row_filters.extend(loader.get("row_filters") or [])
+    return row_filters
+
+
+def _apply_row_filters(df: pd.DataFrame, row_filters: list[dict[str, Any]]) -> pd.DataFrame:
+    for row_filter in row_filters:
+        column = row_filter.get("column")
+        if column in df.columns:
+            series = df[column].astype(str)
+            if "contains" in row_filter:
+                df = df[series.str.contains(str(row_filter["contains"]), na=False)]
+            if "equals" in row_filter:
+                df = df[series == str(row_filter["equals"])]
+            if "regex" in row_filter:
+                df = df[series.str.match(str(row_filter["regex"]), na=False)]
+    return df
+
+
 def _read_raw_files(
     dataset_dir: Path,
     *,
     columns: list[str] | None,
     start: pd.Timestamp | None,
+    row_filters: list[dict[str, Any]] | None = None,
 ) -> pd.DataFrame:
     files = sorted(dataset_dir.glob("*.parquet"))
     if start is not None:
@@ -151,6 +179,8 @@ def _read_raw_files(
                 if col not in part.columns:
                     part[col] = pd.NA
             part = part[columns]
+        if row_filters:
+            part = _apply_row_filters(part, row_filters)
         frames.append(part)
     return pd.concat(frames, ignore_index=True) if len(frames) > 1 else frames[0].copy()
 
@@ -161,21 +191,7 @@ def _apply_loader_ops(
     *,
     date_col: str | None = None,
 ) -> pd.DataFrame:
-    row_filters = []
-    row_filter = loader.get("row_filter")
-    if row_filter:
-        row_filters.append(row_filter)
-    row_filters.extend(loader.get("row_filters") or [])
-    for row_filter in row_filters:
-        column = row_filter.get("column")
-        if column in df.columns:
-            series = df[column].astype(str)
-            if "contains" in row_filter:
-                df = df[series.str.contains(str(row_filter["contains"]), na=False)]
-            if "equals" in row_filter:
-                df = df[series == str(row_filter["equals"])]
-            if "regex" in row_filter:
-                df = df[series.str.match(str(row_filter["regex"]), na=False)]
+    df = _apply_row_filters(df, _loader_row_filters(loader))
     add_constant = loader.get("add_constant_field")
     if add_constant:
         df = df.copy()
@@ -313,7 +329,12 @@ def _load_raw(
         else str(build_spec["raw_cache_dir"])
     )
     dataset_dir = project_root / ".data" / "raw" / raw_cache_dir
-    df = _read_raw_files(dataset_dir, columns=columns, start=start)
+    df = _read_raw_files(
+        dataset_dir,
+        columns=columns,
+        start=start,
+        row_filters=_loader_row_filters(loader),
+    )
     date_col = (
         str(raw_spec.date_col)
         if raw_spec is not None
@@ -639,7 +660,24 @@ def _run_gild_fund_portfolio_builder(*, project_root: Path, execute: bool) -> di
     return {"status": "done", "paths": [str(path) for path in paths], "summary": summary}
 
 
-def _run_gogoal_industry_analyst_builder(*, project_root: Path, execute: bool) -> dict[str, Any]:
+def _run_gild_holding_stat_builder(*, project_root: Path, execute: bool) -> dict[str, Any]:
+    script_dir = project_root / "data" / "pipeline" / "sources" / "gild" / "cn_eq_stock_holding_stat"
+    builder = _import_from_script_dir(script_dir, "build_holding_stat_matrices")
+    raw = builder._load_raw()
+    summary = builder.build_summary(raw)
+    if not execute:
+        return {"status": "dry_run_external", "summary": summary}
+    paths = builder.write_matrices(raw)
+    return {"status": "done", "paths": [str(path) for path in paths], "summary": summary}
+
+
+def _run_gogoal_industry_analyst_builder(
+    *,
+    project_root: Path,
+    execute: bool,
+    ma_window: int = 1,
+    suffix: str = "",
+) -> dict[str, Any]:
     script_dir = (
         project_root
         / "data"
@@ -649,10 +687,43 @@ def _run_gogoal_industry_analyst_builder(*, project_root: Path, execute: bool) -
         / "cn_eq_industry_analyst_prosperity"
     )
     builder = _import_from_script_dir(script_dir, "build_analyst_base_matrices")
-    frames, summary = builder.build_frames()
+    frames, panel, selected, summary = builder.build_frames(ma_window=ma_window)
     if not execute:
         return {"status": "dry_run_external", "summary": summary}
-    paths = builder.write_matrices(frames)
+    paths = builder.write_matrices(
+        frames,
+        panel,
+        selected,
+        summary,
+        suffix=suffix,
+        ma_window=ma_window,
+    )
+    return {"status": "done", "paths": [str(path) for path in paths], "summary": summary}
+
+
+def _run_wind_stock_valinfo_builder(*, project_root: Path, execute: bool) -> dict[str, Any]:
+    script_dir = project_root / "data" / "pipeline" / "sources" / "wind" / "cn_eq_stock_valinfo"
+    builder = _import_from_script_dir(script_dir, "build_valinfo_matrix")
+    raw = builder._load_raw()
+    summary = builder.build_summary(raw)
+    if not execute:
+        return {"status": "dry_run_external", "summary": summary}
+    paths = builder.write_matrices(raw)
+    return {"status": "done", "paths": [str(path) for path in paths], "summary": summary}
+
+
+def _run_wind_fund_stock_portfolio_builder(*, project_root: Path, execute: bool) -> dict[str, Any]:
+    script_dir = project_root / "data" / "pipeline" / "sources" / "wind" / "cn_fund_stock_portfolio"
+    long_builder = _import_from_script_dir(script_dir, "build_portfolio_long_matrix")
+    team_builder = _import_from_script_dir(script_dir, "build_team_fund_factor_matrix")
+    raw = long_builder._load_raw()
+    long_summary = long_builder.build_summary(raw)
+    fund_scores, industry_scores, team_summary = team_builder.build_frames()
+    summary = {"long": long_summary, "team": team_summary}
+    if not execute:
+        return {"status": "dry_run_external", "summary": summary}
+    paths = [long_builder.write_matrix(raw)]
+    paths.extend(team_builder.write_matrices(fund_scores, industry_scores))
     return {"status": "done", "paths": [str(path) for path in paths], "summary": summary}
 
 
@@ -684,8 +755,21 @@ def _run_external_node(
         return _build_gild_citic_index_map(project_root=project_root, execute=execute)
     if node["contract_id"] == "gild_fund_portfolio_quarterly":
         return _run_gild_fund_portfolio_builder(project_root=project_root, execute=execute)
+    if node["contract_id"] == "gild_holding_stat_qfii":
+        return _run_gild_holding_stat_builder(project_root=project_root, execute=execute)
     if node["contract_id"] == "gogoal_industry_analyst_monthly":
         return _run_gogoal_industry_analyst_builder(project_root=project_root, execute=execute)
+    if node["contract_id"] == "gogoal_industry_analyst_monthly_ma7":
+        return _run_gogoal_industry_analyst_builder(
+            project_root=project_root,
+            execute=execute,
+            ma_window=7,
+            suffix="ma7",
+        )
+    if node["contract_id"] == "wind_stock_valinfo_direct":
+        return _run_wind_stock_valinfo_builder(project_root=project_root, execute=execute)
+    if node["contract_id"] == "wind_fund_stock_portfolio_team":
+        return _run_wind_fund_stock_portfolio_builder(project_root=project_root, execute=execute)
     return {"status": "skipped_unsupported_external", "runner": node.get("runner")}
 
 
@@ -809,6 +893,10 @@ def _priority(node: dict[str, Any]) -> tuple[int, str]:
         return (40, code)
     if cid in {"builtin_universe_membership", "gild_industry_matrix"}:
         return (50, code)
+    if cid == "wind_stock_valinfo_direct":
+        return (55, code)
+    if cid == "wind_fund_stock_portfolio_team":
+        return (60, code)
     return (100, code)
 
 

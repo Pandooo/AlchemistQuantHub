@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -53,6 +54,7 @@ def _write_progress(path: Path | None, payload: dict[str, Any]) -> None:
 
 def _append_progress_event(round_dir: Path, payload: dict[str, Any]) -> None:
     path = round_dir / "progress.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "ts": datetime.now().isoformat(timespec="seconds"),
         **payload,
@@ -79,6 +81,40 @@ def _score_path(round_dir: Path, factor_code: str) -> Path:
     return round_dir / "factors" / factor_code / "score.parquet"
 
 
+_PUBLIC_POST_OUTPUT_ALIASES = {
+    "raw": ("original", "n_raw"),
+    "non_neutralized": ("non_neutralized", "n_close_nn"),
+    "market_neutralized": ("market_neutralized",),
+    "industry_neutralized": ("industry_neutralized",),
+    "market_industry_neutralized": ("market_industry_neutralized", "n_close"),
+    "pct_nn": ("pct_nn",),
+    "pct": ("pct",),
+}
+_PUBLIC_REQUIRED_SCORE_FILES = (
+    "score.parquet",
+    "score_original.parquet",
+    "score_n_raw.parquet",
+    "score_non_neutralized.parquet",
+    "score_n_close_nn.parquet",
+    "score_market_neutralized.parquet",
+    "score_market_industry_neutralized.parquet",
+    "score_n_close.parquet",
+    "score_pct_nn.parquet",
+    "score_pct.parquet",
+)
+
+
+def _required_score_files(args: argparse.Namespace, round_dir: Path, factor_code: str) -> list[Path]:
+    factor_dir = round_dir / "factors" / factor_code
+    if args.collect_post_steps and args.post_output_mode == "public":
+        return [factor_dir / name for name in _PUBLIC_REQUIRED_SCORE_FILES]
+    return [factor_dir / "score.parquet"]
+
+
+def _has_required_score_files(args: argparse.Namespace, round_dir: Path, factor_code: str) -> bool:
+    return all(path.exists() for path in _required_score_files(args, round_dir, factor_code))
+
+
 def _safe_name(value: str) -> str:
     return "".join(ch if ch.isalnum() or ch in {"_", "-"} else "_" for ch in value)
 
@@ -88,7 +124,10 @@ def _materialize_post_output(
     output_path: Path,
     *,
     link_source: Path | None = None,
+    overwrite: bool = True,
 ) -> str:
+    if output_path.exists() and not overwrite:
+        return "existing"
     if output_path.exists():
         output_path.unlink()
     if link_source is not None and link_source.exists():
@@ -177,11 +216,17 @@ def _child_command(args: argparse.Namespace, factor_code: str, *, round_dir: Pat
         cmd.append("--overwrite")
     if args.skip_existing:
         cmd.append("--skip-existing")
+    if args.skip_existing_score_files:
+        cmd.append("--skip-existing-score-files")
+    if args.preserve_existing_score_files:
+        cmd.append("--preserve-existing-score-files")
     if args.collect_post_steps:
         cmd.append("--collect-post-steps")
         cmd.extend(["--post-output-mode", args.post_output_mode])
     if args.include_paused:
         cmd.append("--include-paused")
+    if args.replication_status:
+        cmd.extend(["--replication-status", args.replication_status])
     for artifact in args.artifact:
         cmd.extend(["--artifact", artifact])
 
@@ -263,6 +308,15 @@ def _run_parallel_children(
                     _append_progress_event(round_dir, {
                         "phase": "run_factor",
                         "event": "factor_skipped_existing",
+                        "factor_code": code,
+                    })
+                    continue
+                if args.skip_existing_score_files and _has_required_score_files(args, round_dir, code):
+                    skipped.append(code)
+                    _info(f"skip complete score files {code}")
+                    _append_progress_event(round_dir, {
+                        "phase": "run_factor",
+                        "event": "factor_skipped_complete_score_files",
                         "factor_code": code,
                     })
                     continue
@@ -360,7 +414,25 @@ def main() -> int:
     parser.add_argument("--progress-every", type=int, default=20, help="Emit intra-factor progress every N output dates; 0 disables")
     parser.add_argument("--workers", type=int, default=1, help="Parallel factor subprocesses per topological layer")
     parser.add_argument("--skip-existing", action="store_true", help="Skip factors whose score.parquet already exists")
+    parser.add_argument(
+        "--skip-existing-score-files",
+        action="store_true",
+        help=(
+            "Skip factors only when all required score*.parquet outputs already exist. "
+            "With --collect-post-steps --post-output-mode public this checks the public five-scope files."
+        ),
+    )
+    parser.add_argument(
+        "--preserve-existing-score-files",
+        action="store_true",
+        help="Do not overwrite existing score*.parquet files; missing post outputs are materialized incrementally.",
+    )
     parser.add_argument("--include-paused", action="store_true", help="Run factors marked paused/blocked")
+    parser.add_argument(
+        "--replication-status",
+        default="",
+        help="Comma-separated replication_status values to run, e.g. replicable",
+    )
     parser.add_argument(
         "--collect-post-steps",
         action="store_true",
@@ -407,6 +479,16 @@ def main() -> int:
             cls for cls in classes
             if needle in cls.__name__.lower() or needle in getattr(cls, "factor_code", "").lower()
         ]
+    if args.replication_status:
+        allowed_statuses = {
+            item.strip()
+            for item in args.replication_status.split(",")
+            if item.strip()
+        }
+        classes = [
+            cls for cls in classes
+            if str(getattr(cls, "replication_status", "") or "") in allowed_statuses
+        ]
     if not classes:
         raise RuntimeError(f"factor.py 未找到可运行 BaseFactor 子类: {factor_py}")
 
@@ -439,8 +521,21 @@ def main() -> int:
         skipped = before - len(classes)
         if skipped:
             _info(f"skip-existing: 已跳过 {skipped} 个已有 score 的 factor")
+    if args.skip_existing_score_files:
+        before = len(classes)
+        classes = [
+            cls for cls in classes
+            if not _has_required_score_files(args, round_dir, getattr(cls, "factor_code", cls.__name__))
+        ]
+        skipped = before - len(classes)
+        if skipped:
+            _info(f"skip-existing-score-files: 已跳过 {skipped} 个完整 score 文件集的 factor")
     factor_codes = [getattr(cls, "factor_code", cls.__name__) for cls in classes]
-    _preflight_existing_outputs(round_dir, factor_codes, overwrite=args.overwrite)
+    _preflight_existing_outputs(
+        round_dir,
+        factor_codes,
+        overwrite=bool(args.overwrite or args.preserve_existing_score_files),
+    )
     if not classes:
         available_codes = _available_score_codes(round_dir, selected_factor_codes)
         if not args.no_round_metadata:
@@ -454,7 +549,13 @@ def main() -> int:
             )
         _info(f"无待运行 factor: available={len(available_codes)} paused={len(paused_entries)}")
         return 0
-    if int(args.workers) > 1 and len(classes) > 1:
+    preserve_existing_codes = {
+        code for code in factor_codes if _score_path(round_dir, code).exists()
+    } if args.preserve_existing_score_files else set()
+    if (
+        (int(args.workers) > 1 and len(classes) > 1)
+        or (args.preserve_existing_score_files and len(classes) > 1 and preserve_existing_codes)
+    ):
         return _run_parallel_children(
             args,
             round_dir=round_dir,
@@ -465,6 +566,15 @@ def main() -> int:
 
     score_dir = round_dir / "factors"
     score_dir.mkdir(parents=True, exist_ok=True)
+    runner_score_dir = score_dir
+    temp_score_root: Path | None = None
+    if args.preserve_existing_score_files and len(classes) == 1:
+        only_code = getattr(classes[0], "factor_code", classes[0].__name__)
+        if _score_path(round_dir, only_code).exists():
+            temp_score_root = round_dir / "._tmp_run_factor_preserve" / f"{_safe_name(only_code)}_{os.getpid()}"
+            runner_score_dir = temp_score_root / "factors"
+            runner_score_dir.mkdir(parents=True, exist_ok=True)
+            _info(f"preserve score files: {only_code} 将在临时目录计算后只补缺失口径")
     progress_file = Path(args.progress_file) if args.progress_file else round_dir / "run_factor_progress.json"
     progress = {
         "started_at": datetime.now().isoformat(timespec="seconds"),
@@ -590,13 +700,7 @@ def main() -> int:
                 "pct",
             }
             output_aliases = {
-                "raw": ("original", "n_raw"),
-                "non_neutralized": ("non_neutralized", "n_close_nn"),
-                "market_neutralized": ("market_neutralized",),
-                "industry_neutralized": ("industry_neutralized",),
-                "market_industry_neutralized": ("market_industry_neutralized", "n_close"),
-                "pct_nn": ("pct_nn",),
-                "pct": ("pct",),
+                **_PUBLIC_POST_OUTPUT_ALIASES,
             }
             for step_name, frame in result.post_processing_results.items():
                 if step_name == "final":
@@ -613,7 +717,12 @@ def main() -> int:
                         link_source = score_path
                     elif primary_path is not None:
                         link_source = primary_path
-                    storage = _materialize_post_output(frame, output_path, link_source=link_source)
+                    storage = _materialize_post_output(
+                        frame,
+                        output_path,
+                        link_source=link_source,
+                        overwrite=not bool(args.preserve_existing_score_files),
+                    )
                     if primary_path is None:
                         primary_path = output_path
                     post_outputs.append({
@@ -669,28 +778,32 @@ def main() -> int:
         _info(f"done {code} shape={result.factor_values.shape} duration_ms={result.duration_ms}")
 
     started = time.time()
-    results = runner.run_many(
-        factors=classes,
-        score_dir=score_dir,
-        stage=args.stage,
-        on_factor_start=on_start,
-        on_factor_done=on_done,
-        on_factor_progress=on_progress,
-        progress_every=max(int(args.progress_every), 0),
-        collect_post_steps=bool(args.collect_post_steps),
-        collect_post_step_names=post_step_names,
-        keep_results=False,
-        artifact=args.artifact,
-        artifact_context={
-            "round_dir": str(round_dir),
-            "score_dir": str(score_dir),
-            "factor_py": str(factor_py),
-            "spec_md": str(args.spec_md),
-            "user": user,
-            "factor_name": factor_name,
-        },
-        **score_params.to_runner_kwargs(),
-    )
+    try:
+        results = runner.run_many(
+            factors=classes,
+            score_dir=runner_score_dir,
+            stage=args.stage,
+            on_factor_start=on_start,
+            on_factor_done=on_done,
+            on_factor_progress=on_progress,
+            progress_every=max(int(args.progress_every), 0),
+            collect_post_steps=bool(args.collect_post_steps),
+            collect_post_step_names=post_step_names,
+            keep_results=False,
+            artifact=args.artifact,
+            artifact_context={
+                "round_dir": str(round_dir),
+                "score_dir": str(score_dir),
+                "factor_py": str(factor_py),
+                "spec_md": str(args.spec_md),
+                "user": user,
+                "factor_name": factor_name,
+            },
+            **score_params.to_runner_kwargs(),
+        )
+    finally:
+        if temp_score_root is not None:
+            shutil.rmtree(temp_score_root, ignore_errors=True)
     progress["finished"] = True
     progress["elapsed_sec"] = round(time.time() - started, 2)
     _write_progress(progress_file, progress)

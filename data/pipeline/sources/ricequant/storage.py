@@ -91,9 +91,10 @@ class RqStorage:
     def get_last_date(self, dataset: str, date_col: str) -> str | None:
         """返回最新 parquet 中的 max(date)。"""
         years = self.get_cached_years(dataset)
-        if not years:
-            return None
-        latest_file = self.cache_root / dataset / f"{years[-1]}.parquet"
+        if years:
+            latest_file = self.cache_root / dataset / f"{years[-1]}.parquet"
+        else:
+            latest_file = self.cache_root / dataset / "data.parquet"
         if not latest_file.exists():
             return None
         try:

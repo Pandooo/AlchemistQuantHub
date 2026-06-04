@@ -77,6 +77,14 @@ def _normalize_dates(series: pd.Series) -> list[int]:
     return sorted(nums.astype(int).unique().tolist())
 
 
+def _date_int_series(series: pd.Series) -> pd.Series:
+    """将日期/时间列统一转为 YYYYMMDD int Series。"""
+    dt = pd.to_datetime(series, errors="coerce")
+    if dt.notna().any():
+        return pd.to_numeric(dt.dt.strftime("%Y%m%d"), errors="coerce")
+    return pd.to_numeric(series.astype(str).str.replace("-", "", regex=False), errors="coerce")
+
+
 def _nearest_date(target: int, available: list[int]) -> int | None:
     """在 available 中找最接近 target 的日期。"""
     if not available:
@@ -356,6 +364,8 @@ def check_asset_count(key: str, meta: dict) -> CheckResult:
     """[c] 最近 5 期的资产数量 + MOM + YOY。"""
     date_col = meta["date_col"]
     asset_col = meta["asset_col"]
+    if not date_col or not asset_col:
+        return CheckResult("asset_count", key, "PASS", "快照型或无资产列数据，跳过资产趋势检查")
 
     # 加载数据（最近 2 年的文件或全表）
     if meta["backend"] == "parquet":
@@ -376,7 +386,7 @@ def check_asset_count(key: str, meta: dict) -> CheckResult:
             return CheckResult("asset_count", key, "WARN", "无法加载数据")
 
     # 标准化日期
-    df["_date_int"] = pd.to_numeric(df[date_col].astype(str).str.replace("-", ""), errors="coerce")
+    df["_date_int"] = _date_int_series(df[date_col])
     df = df.dropna(subset=["_date_int"])
     df["_date_int"] = df["_date_int"].astype(int)
 
@@ -460,6 +470,8 @@ def check_asset_count(key: str, meta: dict) -> CheckResult:
 def check_column_coverage(key: str, meta: dict) -> CheckResult:
     """[d] 最近 5 期的完全非空列数变化。"""
     date_col = meta["date_col"]
+    if not date_col:
+        return CheckResult("column_coverage", key, "PASS", "快照型数据无日期列，跳过指标趋势检查")
 
     # 加载最近 1 个文件的全部列
     if meta["backend"] == "parquet":
@@ -476,7 +488,7 @@ def check_column_coverage(key: str, meta: dict) -> CheckResult:
             return CheckResult("column_coverage", key, "WARN", "无法加载数据")
 
     # 标准化日期
-    df["_date_int"] = pd.to_numeric(df[date_col].astype(str).str.replace("-", ""), errors="coerce")
+    df["_date_int"] = _date_int_series(df[date_col])
     df = df.dropna(subset=["_date_int"])
     df["_date_int"] = df["_date_int"].astype(int)
 
@@ -530,6 +542,8 @@ def check_column_coverage(key: str, meta: dict) -> CheckResult:
 def check_duplicates(key: str, meta: dict) -> CheckResult:
     """[e] 按唯一键检查重复记录。"""
     unique_key = meta["unique_key"]
+    if not unique_key:
+        return CheckResult("duplicates", key, "PASS", "未配置唯一键，跳过重复检查")
 
     if meta["backend"] == "parquet":
         # 只检查最近 2 个文件（重复最可能出现在文件边界）
@@ -587,6 +601,8 @@ def check_stale_values(key: str, meta: dict) -> CheckResult:
     """[f] 同一资产连续 3+ 期数值完全一致（假更新检测）。"""
     date_col = meta["date_col"]
     asset_col = meta["asset_col"]
+    if not date_col or not asset_col:
+        return CheckResult("stale_values", key, "PASS", "快照型或无资产列数据，跳过静默不变检查")
 
     # 加载最近 1 个文件
     if meta["backend"] == "parquet":
@@ -603,7 +619,7 @@ def check_stale_values(key: str, meta: dict) -> CheckResult:
             return CheckResult("stale_values", key, "WARN", "无法加载数据")
 
     # 标准化日期并取最近 30 期
-    df["_date_int"] = pd.to_numeric(df[date_col].astype(str).str.replace("-", ""), errors="coerce")
+    df["_date_int"] = _date_int_series(df[date_col])
     df = df.dropna(subset=["_date_int"])
     df["_date_int"] = df["_date_int"].astype(int)
     all_dates = sorted(df["_date_int"].unique())

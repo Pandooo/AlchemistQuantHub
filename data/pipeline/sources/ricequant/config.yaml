@@ -11,7 +11,6 @@ defaults:
 
 update:
   exclude:
-    - cn_indx_component
     - cn_indx_weight
     - cn_cs_connect_quota_sh_to_hk
     - cn_cs_connect_quota_hk_to_sh
@@ -891,7 +890,11 @@ datasets:
   cn_indx_component:
     mode: F
     api: index_components
-    sample_freq: daily
+    api_kwargs:
+      return_create_tm: true
+    sample_freq: event
+    event_mode: true
+    watermark_snapshot: true
     dedup_keys: [secu_code, index_id, date]
     indices: all
   cn_indx_weight:
@@ -1007,6 +1010,7 @@ datasets:
   cn_cs_margin_eligible:
     mode: B
     api: get_eligible_securities_margin
+    dedup_keys: [secu_code]
     # 返回 list，需包装
   cn_cs_audit_opinion:
     mode: Eq
@@ -1105,6 +1109,7 @@ datasets:
   cn_cs_margin_stocks:
     mode: B
     api: get_margin_stocks
+    dedup_keys: [secu_code]
     # 返回 list，需包装
   cn_cs_st_warning:
     mode: A
@@ -1160,10 +1165,12 @@ datasets:
   cn_fund_nav:
     mode: D
     api: fund.get_nav
+    api_kwargs: {expect_df: true}
     code_source: fund
+    batch_call: true
     batch_size: 100
-    dedup_keys: [secu_code, date]
-    date_col: date
+    dedup_keys: [secu_code, datetime]
+    date_col: datetime
   cn_fund_holdings:
     mode: D
     api: fund.get_holdings
@@ -1324,6 +1331,7 @@ datasets:
     mode: D
     api: futures.get_dominant
     asset_type: Future
+    code_source: future_underlying
     batch_size: 20
     date_col: date
     # _codes 由 pipeline 动态设置为 underlying_symbol 列表
@@ -1331,35 +1339,47 @@ datasets:
     mode: D
     api: futures.get_dominant_price
     asset_type: Future
+    code_source: future_underlying
+    batch_call: true
     batch_size: 20
     date_col: date
   cn_fut_exchange_daily:
     mode: D
     api: futures.get_exchange_daily
     asset_type: Future
+    batch_call: true
     batch_size: 50
     date_col: date
   cn_fut_ex_factor:
     mode: D
     api: futures.get_ex_factor
     asset_type: Future
+    code_source: future_underlying
+    batch_call: true
     batch_size: 20
+    date_col: ex_date
+    dedup_keys: [secu_code, ex_date, ex_end_date, ex_factor, ex_cum_factor]
   cn_fut_basis_1d:
     mode: D
     api: futures.get_basis
     asset_type: Future
+    batch_call: true
     batch_size: 20
     date_col: date
   cn_fut_roll_yield_1d:
     mode: D
     api: futures.get_roll_yield
     asset_type: Future
+    code_source: future_underlying
+    batch_call: true
     batch_size: 20
     date_col: date
   cn_fut_warehouse:
     mode: D
     api: futures.get_warehouse_stocks
     asset_type: Future
+    code_source: future_underlying
+    batch_call: true
     batch_size: 20
     date_col: date
   cn_fut_member_rank:
@@ -1372,12 +1392,18 @@ datasets:
     mode: D
     api: futures.get_trading_parameters
     asset_type: Future
+    batch_call: true
     batch_size: 20
+    date_col: trading_date
+    dedup_keys: [secu_code, trading_date]
   cn_fut_multiplier:
     mode: D
     api: futures.get_contract_multiplier
     asset_type: Future
+    code_source: future_underlying
+    batch_call: true
     batch_size: 20
+    date_col: date
   cn_fut_continuous:
     mode: custom
     custom_handler: fetch_fut_continuous
@@ -1387,12 +1413,22 @@ datasets:
     mode: D
     api: futures.get_predicted_dividend_point
     asset_type: Future
+    batch_call: true
     batch_size: 10
     date_col: date
   cn_fut_commission_margin:
     mode: B
     api: futures.get_commission_margin
     asset_type: Future
+    dedup_keys:
+      - secu_code
+      - margin_type
+      - long_margin_ratio
+      - short_margin_ratio
+      - commission_type
+      - open_commission_ratio
+      - close_commission_ratio
+      - close_commission_today_ratio
 
   # ─── Phase 6: 期权 ─────────────────────────────────────────
   cn_opt_quote_1d:
@@ -1407,6 +1443,8 @@ datasets:
     api: options.get_contract_property
     needs_codes: true
     asset_type: Option
+    date_col: trading_date
+    dedup_keys: [secu_code, trading_date]
   cn_opt_dominant_month:
     mode: custom
     custom_handler: fetch_opt_dominant_month

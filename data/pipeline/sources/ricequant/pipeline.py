@@ -7,10 +7,11 @@ import json
 import logging
 import math
 from concurrent.futures import ProcessPoolExecutor, as_completed
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import pandas as pd
 import yaml
 
 from data.pipeline.sources.ricequant.fetcher import RqFetcher
@@ -148,6 +149,64 @@ class RqPipeline:
                 ds["fields"] = list(datasets[parent]["fields"])
         return ds
 
+    def _update_date_col(self, ds_cfg: dict) -> str | None:
+        """返回增量水位列。PIT/季度类默认用 info_date。"""
+        raw_cfg = self.cfg.get("datasets", {}).get(ds_cfg.get("name", ""), {})
+        mode = ds_cfg.get("mode")
+        raw_dedup_keys = set(raw_cfg.get("dedup_keys") or ())
+
+        if "date_col" in raw_cfg:
+            return raw_cfg.get("date_col")
+
+        if mode in {"E", "Eq"}:
+            return "info_date"
+
+        if mode in {"A", "C", "F", "G"}:
+            return ds_cfg.get("date_col", "date")
+
+        if mode == "D":
+            for candidate in ("date", "trade_date", "info_date", "ex_dividend_date"):
+                if candidate in raw_dedup_keys:
+                    return candidate
+            return None
+
+        date_col = ds_cfg.get("date_col")
+        if date_col:
+            return date_col
+        dedup_keys = set(ds_cfg.get("dedup_keys") or ())
+        if mode in {"E", "Eq"} and "info_date" in dedup_keys:
+            return "info_date"
+        return None
+
+    def _trading_day_incremental_start(
+        self,
+        last_date: str,
+        *,
+        overlap_days: int,
+        market: str = "cn",
+    ) -> str:
+        """按交易日回看 overlap_days；本地日历不可用时降级为自然日。"""
+        try:
+            cal_path = self.storage.cache_root / "trading_calendar" / "calendar.parquet"
+            cal = pd.read_parquet(cal_path, columns=["market", "trading_date"])
+            cal = cal[cal["market"].astype(str) == market]
+            dates = pd.to_datetime(cal["trading_date"], errors="coerce").dropna().dt.date
+            dates = sorted(set(dates.tolist()))
+            if not dates:
+                raise ValueError(f"empty trading calendar for market={market}")
+            last = date.fromisoformat(str(last_date)[:10])
+            pos = None
+            for i in range(len(dates) - 1, -1, -1):
+                if dates[i] <= last:
+                    pos = i
+                    break
+            if pos is None:
+                return dates[0].isoformat()
+            return dates[max(0, pos - overlap_days)].isoformat()
+        except Exception as e:
+            logger.warning("交易日回看失败，降级为自然日: %s", e)
+            return (date.fromisoformat(str(last_date)[:10]) - timedelta(days=overlap_days)).isoformat()
+
     def run_dataset(self, name: str,
                     years: list[int] | None = None,
                     force: bool = False,
@@ -163,7 +222,8 @@ class RqPipeline:
         ds_cfg = self.resolve_dataset_config(name)
         mode = ds_cfg.get("mode", "A")
         dedup_keys = ds_cfg.get("dedup_keys")
-        date_col = ds_cfg.get("date_col", "date")
+        date_col = self._update_date_col(ds_cfg)
+        ds_cfg["date_col"] = date_col
         write_mode = "replace" if replace else "merge"
 
         def skip_check(dataset, year):
@@ -261,7 +321,7 @@ class RqPipeline:
         if mode == "B":
             return self.run_dataset(name, force=True)
 
-        if mode in ("D",):
+        if mode in ("D",) and not self._update_date_col(ds_cfg):
             return self.run_dataset(name)
 
         # Schema 一致性检查
@@ -278,7 +338,7 @@ class RqPipeline:
                     "%s: Schema 不一致! 列数分布: %s → 建议 --force --replace 重拉",
                     name, {y: c for y, c in schemas.items() if c != max(col_counts)})
 
-        date_col = ds_cfg.get("date_col", "date")
+        date_col = self._update_date_col(ds_cfg)
         start_year = ds_cfg.get("start_year", 2005)
         current_year = date.today().year
         end_year = ds_cfg.get("end_year", current_year)
@@ -287,17 +347,30 @@ class RqPipeline:
         missing_years = sorted(all_years - set(cached_years))
 
         incremental_start = None
-        last_date = self.storage.get_last_date(name, date_col)
-        if last_date and current_year in cached_years:
-            from datetime import timedelta
-            overlap_days = 3
-            fetch_from = date.fromisoformat(last_date) - timedelta(days=overlap_days)
-            incremental_start = fetch_from.isoformat()
-            logger.info("%s: 增量从 %s 起步 (last_date=%s)", name, incremental_start, last_date)
+        last_date = self.storage.get_last_date(name, date_col) if date_col else None
+        if last_date and (current_year in cached_years or not cached_years):
+            overlap_days = int(self.cfg.get("update", {}).get("overlap_trading_days", 3))
+            market = ds_cfg.get("calendar_market", "cn")
+            incremental_start = self._trading_day_incremental_start(
+                last_date,
+                overlap_days=overlap_days,
+                market=market,
+            )
+            logger.info(
+                "%s: 增量从 %s 起步 (%d 个交易日回看, last_date=%s, date_col=%s)",
+                name,
+                incremental_start,
+                overlap_days,
+                last_date,
+                date_col,
+            )
 
-        years_to_fetch = missing_years.copy()
-        if current_year not in years_to_fetch:
-            years_to_fetch.append(current_year)
+        if incremental_start:
+            years_to_fetch = [current_year]
+        else:
+            years_to_fetch = missing_years.copy()
+            if current_year not in years_to_fetch:
+                years_to_fetch.append(current_year)
 
         # 财报类 (mode E) 必须覆盖 当年-1 以拉到跨年披露的年报
         # 例如 2025 年报 (报告期 2025q4) 在 2026-04 才披露, 但 get_pit_financials_ex

@@ -31,6 +31,7 @@ dependencies = [
     { name = "requests" },
     { name = "rqalpha" },
     { name = "rqdatac" },
+    { name = "rqdatac-fund" },
     { name = "scikit-learn" },
     { name = "scipy" },
     { name = "setuptools" },
@@ -79,6 +80,7 @@ requires-dist = [
     { name = "requests", specifier = ">=2.32" },
     { name = "rqalpha", specifier = ">=5.4" },
     { name = "rqdatac", specifier = ">=3.5.1.1" },
+    { name = "rqdatac-fund", specifier = ">=1.0.43" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.7" },
     { name = "scikit-learn", specifier = ">=1.5" },
     { name = "scipy", specifier = ">=1.14" },
@@ -1918,6 +1920,20 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/2b/84/78ec25f286477b25af97a2e847182498616cd6c46a3660682bfe61d98ad9/rqdatac-3.5.1.1-cp313-cp313-macosx_12_0_arm64.whl", hash = "sha256:e3f6318bd04e6c019681ab69844fd74be2054180c67d09fc013e025eb2706746", size = 253957, upload-time = "2026-04-29T09:34:34.426Z" },
     { url = "https://files.pythonhosted.org/packages/d9/7d/d89de8d424d46bbf8cb8bf18937bd20bd07a5cd8611aa4c71acc038ca462/rqdatac-3.5.1.1-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:91e4b069408989e4bfb40d48eadef28107939646117eeef292606f6ade08c2e2", size = 263908, upload-time = "2026-04-29T09:34:35.733Z" },
     { url = "https://files.pythonhosted.org/packages/1c/d7/9fba538a7fcafe39730c2522df9581bccc517346da064868cd5aaa79187a/rqdatac-3.5.1.1-cp313-cp313-win_amd64.whl", hash = "sha256:96ce6ae2ce5393bcaaa4911228a868020b644c2a68d8ecba294e72518e651e87", size = 255139, upload-time = "2026-04-29T09:34:36.958Z" },
+]
+
+[[package]]
+name = "rqdatac-fund"
+version = "1.0.43"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+    { name = "pandas" },
+    { name = "python-dateutil" },
+    { name = "rqdatac" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fc/79/a126af271cbbd7c69324bffe25e401d1c0c594a6c43b8ed871396d68d239/rqdatac_fund-1.0.43-py3-none-any.whl", hash = "sha256:e2bc729a17eda437083b3b5dfa83f8de49c356d0b217798737b0ba7285d0bdf1", size = 25231, upload-time = "2026-05-14T09:15:05.685Z" },
 ]
 
 [[package]]

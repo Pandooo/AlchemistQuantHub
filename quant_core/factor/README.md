@@ -168,6 +168,8 @@ N 日等每日样本过滤仍应由因子自己的依赖和 mask 处理。
 | `pit_asof` | Dependency(pit_anchor=...) (deprecated) | 季度/年度 → asof 日频 |
 | `""` | 未 resample | 日频原生字段 |
 
+`Dependency(preserve_columns=True)` 适用于指数、宏观、市场基准等非股票截面输入。该依赖仍按日期窗口切片，但不会按当前股票 universe 裁列；默认 `False`，旧因子行为不变。因子输出的股票截面仍由首个普通依赖决定。
+
 **典型用法**: calc 内按需还原非日频数据的原始频率:
 
 ```python

@@ -2355,7 +2355,7 @@ rq_cn_fund_nav:
   cache_dir: ricequant/cn_fund_nav
   date_col: datetime
   asset_col: secu_code
-  unique_key: [secu_code]
+  unique_key: [secu_code, datetime]
   exchange: null
 
 # ── Phase 4: 可转债 ──
@@ -2501,9 +2501,9 @@ rq_cn_fut_exchange_daily:
 rq_cn_fut_ex_factor:
   backend: parquet
   cache_dir: ricequant/cn_fut_ex_factor
-  date_col: null
+  date_col: ex_date
   asset_col: secu_code
-  unique_key: [secu_code]
+  unique_key: [secu_code, ex_date, ex_end_date, ex_factor, ex_cum_factor]
   exchange: null
 
 rq_cn_fut_roll_yield_1d:
@@ -2543,7 +2543,15 @@ rq_cn_fut_commission_margin:
   cache_dir: ricequant/cn_fut_commission_margin
   date_col: null
   asset_col: secu_code
-  unique_key: [secu_code]
+  unique_key:
+    - secu_code
+    - margin_type
+    - long_margin_ratio
+    - short_margin_ratio
+    - commission_type
+    - open_commission_ratio
+    - close_commission_ratio
+    - close_commission_today_ratio
   exchange: null
 
 # ── Phase 6: 期权 ──
@@ -2561,7 +2569,7 @@ rq_cn_opt_property:
   cache_dir: ricequant/cn_opt_property
   date_col: trading_date
   asset_col: secu_code
-  unique_key: [secu_code]
+  unique_key: [secu_code, trading_date]
   exchange: null
 
 # ── Phase 7: 现货 ──

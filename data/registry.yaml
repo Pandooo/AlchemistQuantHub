@@ -4146,7 +4146,7 @@ datasets:
     asset_col: secu_code
     backend: parquet
     cache_dir: ricequant/cn_cs_holder_number
-    date_col: date
+    date_col: info_date
     description: ''
     exchange: null
     fields: null
@@ -4156,7 +4156,8 @@ datasets:
     tags: []
     unique_key:
     - secu_code
-    - date
+    - info_date
+    - end_date
   rq_cn_cs_incentive_plan:
     asset_col: secu_code
     backend: parquet
@@ -5166,6 +5167,24 @@ datasets:
     unique_key:
     - trade_date
     - wind_code
+  wind_cn_eq_stock_valinfo:
+    asset_col: wind_code
+    backend: parquet
+    cache_dir: wind/cn_eq_stock_valinfo
+    date_col: trade_dt
+    description: Wind A股估值衍生指标 (AShareEODDerivativeIndicator)
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: wind
+    table: wind_cn_eq_stock_valinfo
+    tags:
+    - 股票
+    - 估值
+    - daily
+    unique_key:
+    - wind_code
+    - trade_dt
   wind_cn_eq_stock_consensus:
     asset_col: wind_code
     backend: parquet
@@ -5526,6 +5545,42 @@ datasets:
     unique_key:
     - wind_code
     - trade_dt
+  wind_cn_fund_basicinfo:
+    asset_col: wind_code
+    backend: parquet
+    cache_dir: wind/cn_fund_basicinfo
+    date_col: null
+    description: Wind 公募基金基本信息 (ChinaMutualFundDescription)
+    exchange: null
+    fields: null
+    partition_pattern: all.parquet
+    source: wind
+    table: wind_cn_fund_basicinfo
+    tags:
+    - 基金
+    - 基本信息
+    - snapshot
+    unique_key:
+    - wind_code
+  wind_cn_fund_stock_portfolio:
+    asset_col: wind_code
+    backend: parquet
+    cache_dir: wind/cn_fund_stock_portfolio
+    date_col: f_prt_enddate
+    description: Wind 公募基金股票持仓 (ChinaMutualFundStockPortfolio)
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: wind
+    table: wind_cn_fund_stock_portfolio
+    tags:
+    - 基金
+    - 持仓
+    - OOTV
+    unique_key:
+    - wind_code
+    - f_prt_enddate
+    - s_info_stockwindcode
   wind_cn_eq_strange_trade_1d:
     asset_col: wind_code
     backend: parquet

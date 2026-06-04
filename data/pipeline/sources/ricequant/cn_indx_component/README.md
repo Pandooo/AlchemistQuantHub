@@ -1,0 +1,22 @@
+# cn_indx_component matrix build
+
+## 用途
+
+从 [[raw/ricequant/cn_indx_component/README|RiceQuant 指数成分事件快照]] 构建主要指数成分变动 matrix。
+
+## 入口
+
+```bash
+.venv/bin/python3 -m data.pipeline.sources.ricequant.cn_indx_component.build_component_matrices
+```
+
+## 输出
+
+- `.data/matrix/ricequant_cn_eq_stock_index_component_event_<index>_member.parquet`
+- 同名 `.md`
+
+## 规则
+
+- 只做 raw 到 matrix 的确定性转换，不拉取 RiceQuant raw。
+- 每个事件日保存完整成分状态，`1` 表示成员，`NaN` 表示显式非成员。
+- 消费端应使用 `MatrixAdapter.load_state_panel()` 或 `state_at()` 展开到交易日历。
