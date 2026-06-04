@@ -125,6 +125,39 @@ def ensure_matrix(
             contract_id=contract_id,
         )
 
+    if contract_id == "ricequant_industry_sw1_component_matrix":
+        from data.pipeline.sources.ricequant.cn_indx_component.build_component_matrices import (
+            build_sw1_industry_matrix,
+        )
+
+        build_sw1_industry_matrix(dry_run=False)
+        built_path = matrix_root_p / f"{name}.parquet"
+        if not built_path.exists():
+            raise MatrixEnsureError(
+                f"ricequant_industry_sw1_component_matrix builder finished but did not create {built_path}"
+            )
+        _refresh_catalog_and_state(matrix_root_p, project_root_p)
+        return MatrixEnsureResult(
+            name=name,
+            status="built",
+            paths=(built_path,),
+            contract_id=contract_id,
+        )
+
+    if contract_id == "ricequant_trading_calendar_matrix":
+        built_path = _build_ricequant_trading_calendar_matrix(
+            name,
+            project_root=project_root_p,
+            matrix_root=matrix_root_p,
+        )
+        _refresh_catalog_and_state(matrix_root_p, project_root_p)
+        return MatrixEnsureResult(
+            name=name,
+            status="built",
+            paths=(built_path,),
+            contract_id=contract_id,
+        )
+
     if status == "derived_auto_ready":
         if not build_spec:
             raise MatrixEnsureError(f"matrix {name!r} derived contract {contract_id!r} 缺 build spec")
@@ -166,6 +199,66 @@ def ensure_matrix(
         status="built",
         paths=tuple(Path(path) for path in paths),
         contract_id=contract_id,
+    )
+
+
+def _build_ricequant_trading_calendar_matrix(
+    name: str,
+    *,
+    project_root: Path,
+    matrix_root: Path,
+) -> Path:
+    match = re.match(r"^ricequant_(?P<region>cn|hk)_all_market_trading_calendar_1d_is_open$", name)
+    if not match:
+        raise MatrixEnsureError(f"无法从 matrix 名推断交易日历市场: {name}")
+    region = match.group("region")
+    raw_path = project_root / ".data" / "raw" / "ricequant" / "trading_calendar" / "calendar.parquet"
+    if not raw_path.exists():
+        raise MatrixEnsureError(f"RiceQuant trading_calendar raw 不存在: {raw_path}")
+    raw = pd.read_parquet(raw_path, columns=["market", "trading_date"])
+    raw = raw.loc[raw["market"].astype(str).str.lower() == region, ["trading_date"]].copy()
+    if raw.empty:
+        raise MatrixEnsureError(f"RiceQuant trading_calendar raw 中无 market={region!r}")
+    dates = pd.DatetimeIndex(pd.to_datetime(raw["trading_date"], errors="coerce").dropna().unique()).sort_values()
+    if dates.empty:
+        raise MatrixEnsureError(f"RiceQuant trading_calendar raw 中 market={region!r} 无有效 trading_date")
+    index = pd.MultiIndex.from_arrays([dates, dates], names=["ann_date", "biz_date"])
+    matrix_df = pd.DataFrame(
+        1.0,
+        index=index,
+        columns=pd.Index([region], name="symbol"),
+        dtype="float32",
+    )
+    today = datetime.now(UTC).date().isoformat()
+    return MatrixBuilder(matrix_root).build_base_frame(
+        matrix_df=matrix_df,
+        matrix_name=name,
+        md_meta={
+            "matrix_source": "ricequant.get_trading_dates — trading_calendar",
+            "matrix_class": "source_normalized",
+            "derivation": (
+                "source_normalized: raw trading_calendar rows list open trading dates; "
+                "matrix converts row existence for the requested market into is_open=1.0."
+            ),
+            "transform_desc": "market trading_date list -> MultiIndex(ann_date=biz_date=trading_date) x market is_open",
+            "initialized_at": today,
+            "updated_at": today,
+            "initialized_by": "agent",
+            "update_reason": "补齐 FactorRunner 标准交易日历锚点",
+            "raw_path": ".data/raw/ricequant/trading_calendar",
+            "raw_fields": ["market", "trading_date"],
+            "extract_snippet": "quant_core.data.matrix.ensure::_build_ricequant_trading_calendar_matrix",
+            "scope": f"RiceQuant {region} market trading days",
+            "time_range": f"{dates.min().date()} - {dates.max().date()}",
+            "adjusted": "not applicable",
+            "frequency": "1d",
+            "known_limitations": [
+                "raw 只列出开市日期；matrix 值 1.0 表示该 market 当日开市。",
+                "不包含自然日闭市行，也不包含日内交易时段。",
+            ],
+        },
+        user="agent",
+        version="v1",
     )
 
 

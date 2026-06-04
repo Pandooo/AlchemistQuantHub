@@ -1,0 +1,34 @@
+# ricequant_cn_eq_stock_fin_bs_all_contract_liabilities
+
+> 上游: [[raw/ricequant/cn_cs_fin/README|cn_cs_fin]]
+
+## 1. 来源信息
+- matrix 来源: ricequant.cn_cs_fin/bs/ALL - contract_liabilities
+- matrix 类型: raw_direct
+- 数据变形描述: OTV dual index PIT: ann=info_date, biz=quarter-end, value=contract_liabilities
+- 初始化时间: 2026-06-04
+- 更新时间: 2026-06-04
+- 初始化用户: agent
+- 当前版本: v1 (更新原因: 初始化)
+
+## 2. raw 使用描述
+- 来源 raw: [[raw/ricequant/cn_cs_fin/bs/ALL/README|ALL]]
+- raw 字段: secu_code, quarter, info_date, contract_liabilities
+- 提取片段: raw[['secu_code','quarter','info_date','contract_liabilities']].dropna(subset=['info_date','quarter','contract_liabilities']) -> pivot(ann=info_date,biz=quarter.to_period('Q').end_time)
+
+## 3. 使用限制 + 数据局限
+- 适用范围: A 股全市场财务 bs 表 PIT 全版本
+- 时间范围: 2017-12-31 - 2026-03-31
+- 复权方式: 不复权
+- 频率: 1q
+- 已知局限: 保留 RQData cn_cs_fin ALL 全版本 PIT；info_date 作为 ann_date 可见日期，quarter 字符串按季度末日期沉淀为 biz_date。; matrix 只保存供应商 raw 字段状态；季度差分、TTM、同比等业务公式必须在消费端计算。
+
+## 4. 数据替代方向
+### 4.1 同类型 (不同源)
+- (待 agent 补充)
+
+### 4.2 同源其他可替代
+- [[matrix/ricequant_cn_eq_stock_fin_bs_all_advance_from_customers|ricequant_cn_eq_stock_fin_bs_all_advance_from_customers]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_bs_all_advance_from_customers
+- [[matrix/ricequant_cn_eq_stock_fin_bs_all_bond_payable|ricequant_cn_eq_stock_fin_bs_all_bond_payable]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_bs_all_bond_payable
+- [[matrix/ricequant_cn_eq_stock_fin_bs_all_accts_payable|ricequant_cn_eq_stock_fin_bs_all_accts_payable]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_bs_all_accts_payable
+- [[matrix/ricequant_cn_eq_stock_fin_bs_all_construction_in_progress|ricequant_cn_eq_stock_fin_bs_all_construction_in_progress]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_bs_all_construction_in_progress

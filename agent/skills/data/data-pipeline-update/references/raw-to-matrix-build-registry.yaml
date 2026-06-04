@@ -265,6 +265,30 @@ contracts:
       - "^\\.data/raw/gild/cn_eq_stock_industry$"
     notes: "已有 source-specific builder；按 scheme 重建。"
 
+  - id: ricequant_industry_sw1_component_matrix
+    status: auto_ready
+    action: matrix_rebuild
+    runner: "data.pipeline.sources.ricequant.cn_indx_component.build_component_matrices.build_sw1_industry_matrix"
+    matrix_regex:
+      - "^ricequant_cn_eq_stock_industry_sw1_firstindustrycode$"
+    raw_path_regex:
+      - "^\\.data/raw/ricequant/cn_indx_component$"
+      - "^\\.data/raw/ricequant/cn_indx_instrument$"
+      - "^\\.data/raw/ricequant/cn_cs_instrument$"
+    notes: "使用 RiceQuant index_components 中 801xxx.INDX 申万一级行业指数成分构建股票行业归属；ann=biz=成分快照日。"
+
+  - id: ricequant_trading_calendar_matrix
+    status: auto_ready
+    action: matrix_rebuild
+    runner: "quant_core.data.matrix.ensure::_build_ricequant_trading_calendar_matrix"
+    matrix_class: source_normalized
+    derivation: "source_normalized: raw trading_calendar rows list open trading dates; matrix converts row existence for the requested market into is_open=1.0."
+    matrix_regex:
+      - "^ricequant_(?P<region>cn|hk)_all_market_trading_calendar_1d_is_open$"
+    raw_path_regex:
+      - "^\\.data/raw/ricequant/trading_calendar$"
+    notes: "FactorRunner 标准交易日历锚点；raw 只列开市日期, matrix 行为 ann=biz=trading_date, 列为 market, 值 1.0。"
+
   - id: gild_index_basicinfo_citic1_map
     status: auto_ready
     action: matrix_rebuild

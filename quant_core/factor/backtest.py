@@ -125,11 +125,11 @@ SCORE_BACKTEST_OUTPUT_FILES = {
 }
 
 INDUSTRY_SCHEME_FIELD_ALIASES = {
-    "sw": "gild_cn_eq_stock_industry_sw1_firstindustrycode",
-    "sw1": "gild_cn_eq_stock_industry_sw1_firstindustrycode",
-    "sws": "gild_cn_eq_stock_industry_sw1_firstindustrycode",
-    "shenwan": "gild_cn_eq_stock_industry_sw1_firstindustrycode",
-    "申万": "gild_cn_eq_stock_industry_sw1_firstindustrycode",
+    "sw": "ricequant_cn_eq_stock_industry_sw1_firstindustrycode",
+    "sw1": "ricequant_cn_eq_stock_industry_sw1_firstindustrycode",
+    "sws": "ricequant_cn_eq_stock_industry_sw1_firstindustrycode",
+    "shenwan": "ricequant_cn_eq_stock_industry_sw1_firstindustrycode",
+    "申万": "ricequant_cn_eq_stock_industry_sw1_firstindustrycode",
     "citic": "gild_cn_eq_stock_industry_zx1_firstindustrycode",
     "zx": "gild_cn_eq_stock_industry_zx1_firstindustrycode",
     "zx1": "gild_cn_eq_stock_industry_zx1_firstindustrycode",
