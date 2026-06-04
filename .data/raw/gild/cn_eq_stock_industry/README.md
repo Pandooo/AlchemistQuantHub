@@ -9,6 +9,7 @@ matrix_schema:
   start_date_col: infopubldate
   end_date_col: canceldate
   indicator_col: industry
+  visibility_semantics: effective_date_assumed_no_separate_announcement_date
   state_semantics: interval_classification_state
   missing_semantics: explicit_no_classification_after_state_expand
   field_roles:
@@ -28,6 +29,12 @@ matrix_schema:
 > 下游 matrix: [[matrix/gild_cn_eq_stock_industry_sw1_firstindustrycode|sw1_firstindustrycode]]
 
 A 股上市公司在多家行业划分体系 (证监会 / 中信 / 申万 / GICS / 国证 / 中证 / 聚源 / AMAC 等) 下的所属行业历史快照. 同一只股票在不同 Standard 下有多条记录, 通过 IfPerformed 区分当前生效 (1) 与历史 (2). 来源聚源 LC_ExgIndustry + LC_STIBExgIndustry (科创板补拉合并).
+
+## 时间语义
+
+- `ann_date`: `infopubldate`。raw 未导出独立公告/发布日期, 当前以区间生效日近似可见日。
+- `biz_date`: `infopubldate`。该字段同时表示状态区间起点；区间终点为 `canceldate`。
+- 下游 matrix metadata 必须保留 `visibility_semantics=effective_date_assumed_no_separate_announcement_date`; 如未来补到真实公告日, 需要重建对应 matrix。
 
 ## 1. 数据来源
 

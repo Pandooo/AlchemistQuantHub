@@ -71,6 +71,35 @@ def _role_present(schema: dict[str, Any], role: str) -> bool:
     return bool(legacy_key and schema.get(legacy_key))
 
 
+def _schema_value(schema: dict[str, Any], key: str) -> Any:
+    value: Any = schema
+    for part in key.split("."):
+        if not isinstance(value, dict):
+            return None
+        value = value.get(part)
+    return value
+
+
+def _matching_time_policies(
+    raw_alignment: dict[str, Any],
+    *,
+    raw_path: str,
+    form: str,
+) -> list[dict[str, Any]]:
+    time_semantics = raw_alignment.get("time_semantics")
+    if not isinstance(time_semantics, dict):
+        return []
+    policies: list[dict[str, Any]] = []
+    for policy in time_semantics.get("dataset_policies") or []:
+        if not _matches_any(policy.get("raw_path_regex"), raw_path):
+            continue
+        applies_to_forms = policy.get("applies_to_forms") or []
+        if applies_to_forms and form not in {str(item) for item in applies_to_forms}:
+            continue
+        policies.append(policy)
+    return policies
+
+
 def _data_file_suffixes(registry: dict[str, Any]) -> set[str]:
     raw_alignment = registry.get("raw_alignment") or {}
     suffixes = raw_alignment.get("data_file_suffixes") or [".parquet"]
@@ -147,6 +176,7 @@ def audit_registry_alignment(
     coverage_counts: Counter[str] = Counter()
     direct_data_counts: Counter[str] = Counter()
     explicit_contract_counts: Counter[str] = Counter()
+    time_policy_counts: Counter[str] = Counter()
 
     for readme in readmes:
         raw_path = _raw_path(project_root, readme)
@@ -224,6 +254,29 @@ def audit_registry_alignment(
         ):
             row_warnings.append("convertible_raw_covered_by_override_not_contract")
 
+        for policy in _matching_time_policies(
+            raw_alignment,
+            raw_path=raw_path,
+            form=form,
+        ):
+            policy_id = str(policy.get("id") or "unknown")
+            time_policy_counts[policy_id] += 1
+            required_schema = policy.get("required_schema")
+            if not isinstance(required_schema, dict):
+                row_issues.append(f"time_policy_required_schema_missing:{policy_id}")
+                continue
+            for key, expected in required_schema.items():
+                actual = _schema_value(schema, str(key))
+                if isinstance(expected, list):
+                    matched = actual in expected
+                else:
+                    matched = actual == expected
+                if not matched:
+                    row_issues.append(
+                        "time_semantics_mismatch:"
+                        f"{policy_id}:{key}:{actual!r}!={expected!r}"
+                    )
+
         row = {
             "raw_path": raw_path,
             "form": form or None,
@@ -271,6 +324,7 @@ def audit_registry_alignment(
         "explicit_contract_counts": dict(
             sorted(explicit_contract_counts.items(), key=lambda item: (-item[1], item[0]))
         ),
+        "time_policy_counts": dict(sorted(time_policy_counts.items())),
         "contract_raw_path_misses": contract_raw_path_misses,
         "issues": issues,
         "warnings": warnings,
@@ -296,6 +350,11 @@ def _print_text(result: dict[str, Any], *, top: int) -> None:
         "direct_data="
         + json.dumps(result["direct_data_counts"], ensure_ascii=False, sort_keys=True)
     )
+    if result.get("time_policy_counts"):
+        print(
+            "time_policies="
+            + json.dumps(result["time_policy_counts"], ensure_ascii=False, sort_keys=True)
+        )
     if result["contract_raw_path_misses"]:
         print()
         print("contract raw_path misses:")

@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
+import yaml
 
 from quant_core.data.adapter.time_consistency import (
     _latest_mtime,
@@ -26,6 +27,34 @@ from quant_core.data.adapter.time_consistency import (
 
 WIKI_RAW_RE = re.compile(r"\[\[raw/([^|\]]+)")
 PLAIN_RAW_RE = re.compile(r"(\.data/raw/[^\s,;，；]+)")
+
+
+def _frontmatter_payload(text: str) -> dict[str, Any]:
+    if not text.startswith("---"):
+        return {}
+    try:
+        end = text.index("---", 3)
+    except ValueError:
+        return {}
+    try:
+        payload = yaml.safe_load(text[3:end]) or {}
+    except yaml.YAMLError:
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
+def _is_deprecated_matrix_md(md_path: Path) -> bool:
+    try:
+        text = md_path.read_text(encoding="utf-8")
+    except OSError:
+        return False
+    payload = _frontmatter_payload(text)
+    alias = payload.get("matrix_alias")
+    if isinstance(alias, dict) and str(alias.get("status", "")).lower() == "deprecated":
+        return True
+    if str(payload.get("status", "")).lower() == "deprecated":
+        return True
+    return "MATRIX_GOVERNANCE_DEPRECATION_START" in text
 
 
 def _rel(path: Path, root: Path) -> str:
@@ -149,7 +178,10 @@ def scan(project_root: Path, *, include_watermark: bool = True) -> dict[str, Any
         if path.stem.lower() not in {"catalog", "catalogue", "index"}
         and not path.stem.startswith("temp_")
     }
-    all_names = sorted(set(parquets) | set(mds))
+    deprecated_names = {
+        name for name, md_path in mds.items() if _is_deprecated_matrix_md(md_path)
+    }
+    all_names = sorted((set(parquets) | set(mds)) - deprecated_names)
 
     rows: list[dict[str, Any]] = []
     for name in all_names:
@@ -218,6 +250,8 @@ def scan(project_root: Path, *, include_watermark: bool = True) -> dict[str, Any
         "total_matrix_names": len(rows),
         "parquet_count": len(parquets),
         "md_count": len(mds),
+        "deprecated_count": len(deprecated_names),
+        "deprecated_names": sorted(deprecated_names),
         "watermark_checked": include_watermark,
         "category_counts": dict(category_counts),
         "issue_counts": dict(issue_counts),

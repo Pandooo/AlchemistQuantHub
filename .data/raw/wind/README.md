@@ -1,9 +1,9 @@
 ---
 matrix_schema:
-  symbol_col: wind_code
-  form: OV
-  field_roles:
-    symbol: wind_code
+  form: INDEX
+  raw_structure: source_index
+  matrix_conversion: not_direct_dataset
+  conversion_note: 源级/总览 README 仅用于导航和字段索引；ann/biz 角色以 leaf raw dataset README 为准。
 ---
 
 # Wind 金融终端数据源

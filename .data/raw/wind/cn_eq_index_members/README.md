@@ -8,6 +8,7 @@ matrix_schema:
   object2_col: s_con_windcode
   start_date_col: s_con_indate
   end_date_col: s_con_outdate
+  visibility_semantics: effective_date_assumed_no_separate_announcement_date
   state_semantics: interval_membership_state
   missing_semantics: explicit_absent_after_interval_expand
   field_roles:
@@ -24,6 +25,12 @@ matrix_schema:
 
 > 导航: [[raw/wind/README|← Wind]] · [[raw/wind/FIELD_INDEX|字段索引]]
 > 下游: [[matrix/CATALOG|matrix catalog]]
+
+## 时间语义
+
+- `ann_date`: `s_con_indate`。raw 未导出独立公告/发布日期, 当前以区间生效日近似可见日。
+- `biz_date`: `s_con_indate`。该字段同时表示状态区间起点；区间终点为 `s_con_outdate`。
+- 下游 matrix metadata 必须保留 `visibility_semantics=effective_date_assumed_no_separate_announcement_date`; 如未来补到真实公告日, 需要重建对应 matrix。
 
 ## 数据来源
 

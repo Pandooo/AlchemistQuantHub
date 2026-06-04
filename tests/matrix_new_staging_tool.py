@@ -368,7 +368,7 @@ def _wiki_matrix(name: str) -> str:
 def _render_readme(result: dict[str, Any]) -> str:
     return f"""# matrix_new staging
 
-> 导航: [[MOC|← 数据总览]] · [[matrix/CATALOG|现有 Matrix]] · [[temp_matrix/README|Temp Matrix]] · [[matrix_new/CLASSIFICATION|分类报告]]
+> 导航: [[MOC|← 数据总览]] · [[matrix/CATALOG|现有 Matrix]] · [[temp_matrix/README|Temp Matrix]] · [[matrix_new/CLASSIFICATION|分类报告]] · [[matrix_new/ACCESS_AUDIT|审计报告]]
 
 `matrix_new` 是基础 matrix 治理 staging 区。它不作为消费入口, 不被 `MatrixAdapter` 默认读取, 不参与每日 raw→matrix update。
 

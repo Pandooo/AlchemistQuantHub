@@ -3,8 +3,8 @@
 matrix 设计: index=MultiIndex(ann_date, biz_date), columns=[symbol], value=field, dtype=float32
 
 ★ 双 index 架构:
-  - ann_date: 数据可见/公告日期 (用于 PIT 切片: ann_date <= T)
-  - biz_date: 数据业务/报告期日期 (用于业务逻辑: 季度识别, 年度聚合)
+  - ann_date: 数据事件/公告/可见日期 (用于 PIT 切片: ann_date <= T)
+  - biz_date: 数据对应的业务截止期/报告期/预测期 (用于业务逻辑: 季度识别, 年度聚合)
   - 行情等 ann==biz 的数据两层值相同 (架构统一性优先)
 
 消费端: MatrixAdapter.get_matrix(name, T=截面日期) 自动完成 PIT 切片 + groupby.
@@ -34,6 +34,19 @@ def _coerce_biz_dates(values: pd.Series, spec: dict[str, Any]) -> pd.Series:
     return pd.to_datetime(values)
 
 
+def _coerce_ann_dates(values: pd.Series, spec: dict[str, Any]) -> pd.Series:
+    if spec.get("ann_date_is_year", False):
+        years = values.astype(str).str.slice(0, 4)
+        return pd.to_datetime(years + "-12-31")
+    if spec.get("ann_date_is_quarter", False):
+        periods = pd.PeriodIndex(values.astype(str).str.upper(), freq="Q")
+        return pd.Series(
+            periods.to_timestamp(how="end").normalize(),
+            index=values.index,
+        )
+    return pd.to_datetime(values)
+
+
 @dataclass
 class OTVHandler:
     form: ClassVar[str] = "OTV"
@@ -51,7 +64,7 @@ class OTVHandler:
 
         need_cols = list(dict.fromkeys([ann_date_col, biz_date_col, symbol_col, field]))
         cleaned = raw_df[need_cols].copy()
-        cleaned["_ann"] = pd.to_datetime(cleaned[ann_date_col])
+        cleaned["_ann"] = _coerce_ann_dates(cleaned[ann_date_col], spec)
         cleaned["_biz"] = _coerce_biz_dates(cleaned[biz_date_col], spec)
         cleaned = cleaned.drop_duplicates(
             ["_ann", "_biz", symbol_col], keep="last"

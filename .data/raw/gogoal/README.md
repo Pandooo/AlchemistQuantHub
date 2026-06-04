@@ -1,9 +1,9 @@
 ---
 matrix_schema:
-  symbol_col: stock_code
-  form: OV
-  field_roles:
-    symbol: stock_code
+  form: INDEX
+  raw_structure: source_index
+  matrix_conversion: not_direct_dataset
+  conversion_note: 源级/总览 README 仅用于导航和字段索引；ann/biz 角色以 leaf raw dataset README 为准。
 ---
 
 # `.data/raw/gogoal/` — 朝阳永续 (GoGoal) 数据缓存

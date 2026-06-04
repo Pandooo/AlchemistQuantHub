@@ -8,6 +8,7 @@ matrix_schema:
   object2_col: stockcode
   start_date_col: indate
   end_date_col: outdate
+  visibility_semantics: effective_date_assumed_no_separate_announcement_date
   state_semantics: interval_membership_state
   missing_semantics: explicit_absent_after_interval_expand
   field_roles:
@@ -25,6 +26,12 @@ matrix_schema:
 > 导航: [[raw/gild/README|← 聚源]] · [[raw/gild/FIELD_INDEX|字段索引]]
 
 主指数与 A 股成分股的全部历史进出关系 (区间式), 覆盖 6,298 个指数 x 5,521 只 A 股。
+
+## 时间语义
+
+- `ann_date`: `indate`。raw 未导出独立公告/发布日期, 当前以区间生效日近似可见日。
+- `biz_date`: `indate`。该字段同时表示状态区间起点；区间终点为 `outdate`。
+- 下游 matrix metadata 必须保留 `visibility_semantics=effective_date_assumed_no_separate_announcement_date`; 如未来补到真实公告日, 需要重建对应 matrix。
 
 ## 1. 数据来源
 

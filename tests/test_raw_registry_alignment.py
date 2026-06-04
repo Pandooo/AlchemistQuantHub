@@ -3,6 +3,8 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 
+import yaml
+
 
 def _load_audit_module():
     script = Path(
@@ -146,3 +148,109 @@ matrix_schema:
     assert "required_roles_missing:generic_otv:symbol" in issue_names
     assert "blocked_form_metadata_missing:conversion_note" in issue_names
     assert "contract_raw_path_unmatched:foo_contract" in issue_names
+
+
+def test_raw_registry_alignment_enforces_time_semantics_policies(tmp_path: Path) -> None:
+    project = tmp_path
+    registry = tmp_path / "registry.yaml"
+    registry.write_text(
+        """raw_alignment:
+  convertible_forms: ["OTV"]
+  excluded_forms: ["INDEX", "PENDING"]
+  data_file_suffixes: [".parquet"]
+  generic_raw_contracts:
+    - id: generic_otv
+      applies_to_forms: ["OTV"]
+      required_field_roles: ["ann_date", "biz_date", "symbol"]
+  time_semantics:
+    dataset_policies:
+      - id: vendor_publish_time
+        raw_path_regex:
+          - '^\\.data/raw/vendor/foo$'
+        applies_to_forms: ["OTV"]
+        required_schema:
+          ann_date_col: publish_time
+          biz_date_col: date
+          visibility_semantics: publish_time_is_vendor_release_timestamp
+          field_roles.ann_date: publish_time
+          field_roles.biz_date: date
+contracts: []
+""",
+        encoding="utf-8",
+    )
+    foo = project / ".data" / "raw" / "vendor" / "foo"
+    foo.mkdir(parents=True)
+    (foo / "data.parquet").write_bytes(b"not a real parquet; suffix is enough for audit")
+    (foo / "README.md").write_text(
+        """---
+matrix_schema:
+  form: OTV
+  ann_date_col: date
+  biz_date_col: date
+  visibility_semantics: publish_time_is_vendor_release_timestamp
+  field_roles:
+    ann_date: date
+    biz_date: date
+    symbol: secu_code
+---
+# foo
+""",
+        encoding="utf-8",
+    )
+
+    module = _load_audit_module()
+    result = module.audit_registry_alignment(project, registry_path=registry)
+    issue_names = {row["issue"] for row in result["issues"]}
+
+    assert result["time_policy_counts"] == {"vendor_publish_time": 1}
+    assert any(
+        issue.startswith("time_semantics_mismatch:vendor_publish_time:ann_date_col")
+        for issue in issue_names
+    )
+    assert any(
+        issue.startswith("time_semantics_mismatch:vendor_publish_time:field_roles.ann_date")
+        for issue in issue_names
+    )
+
+
+def test_real_registry_keeps_ann_as_visible_date_and_biz_as_business_date() -> None:
+    registry = Path(
+        "agent/skills/data/data-pipeline-update/references/raw-to-matrix-build-registry.yaml"
+    )
+    data = yaml.safe_load(registry.read_text(encoding="utf-8"))
+
+    def find_build(contract_id: str) -> dict:
+        for contract in data["contracts"]:
+            if contract.get("id") == contract_id:
+                build = contract.get("build")
+                assert isinstance(build, dict)
+                return build
+        raise AssertionError(f"missing build contract {contract_id}")
+
+    rq_fin = find_build("ricequant_financial_all_direct_fields")["fields_spec"]
+    assert rq_fin["ann_date_col"] == "info_date"
+    assert rq_fin["biz_date_col"] == "quarter"
+    assert rq_fin["biz_date_is_quarter"] is True
+    assert "ann_date_is_quarter" not in rq_fin
+
+    gogoal = find_build("gogoal_consensus_by_year_direct_fields")["fields_spec"]
+    assert gogoal["ann_date_col"] == "con_date"
+    assert gogoal["biz_date_col"] == "con_year_date"
+
+    policies = {
+        policy["id"]: policy
+        for policy in data["raw_alignment"]["time_semantics"]["dataset_policies"]
+    }
+    mysteel = policies["mysteel_publish_time_visible_timestamp"]["required_schema"]
+    assert mysteel["ann_date_col"] == "publish_time"
+    assert mysteel["biz_date_col"] == "date"
+    assert mysteel["field_roles.ann_date"] == "publish_time"
+
+    macro = policies["gild_macro_pub_date_primary_end_date_fallback"]["required_schema"]
+    assert macro["ann_date_col"] == "pub_date"
+    assert macro["biz_date_col"] == "end_date"
+    assert macro["ann_date_fallback_col"] == "end_date"
+
+    interval = policies["interval_effective_date_visible_assumption"]["required_schema"]
+    assert interval["visibility_semantics"] == "effective_date_assumed_no_separate_announcement_date"
+    assert "interval_classification_state" in interval["state_semantics"]

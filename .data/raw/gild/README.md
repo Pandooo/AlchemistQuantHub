@@ -1,13 +1,9 @@
 ---
 matrix_schema:
-  ann_date_col: tradingday
-  biz_date_col: tradingday
-  symbol_col: secucode
-  form: OTV
-  field_roles:
-    ann_date: tradingday
-    biz_date: tradingday
-    symbol: secucode
+  form: INDEX
+  raw_structure: source_index
+  matrix_conversion: not_direct_dataset
+  conversion_note: 源级/总览 README 仅用于导航和字段索引；ann/biz 角色以 leaf raw dataset README 为准。
 ---
 
 # 聚源 JYDB 数据源

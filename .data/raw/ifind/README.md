@@ -1,13 +1,9 @@
 ---
 matrix_schema:
-  ann_date_col: tradingday
-  biz_date_col: tradingday
-  symbol_col: thscode
-  form: OTV
-  field_roles:
-    ann_date: tradingday
-    biz_date: tradingday
-    symbol: thscode
+  form: INDEX
+  raw_structure: source_index
+  matrix_conversion: not_direct_dataset
+  conversion_note: 源级/总览 README 仅用于导航和字段索引；ann/biz 角色以 leaf raw dataset README 为准。
 ---
 
 # 同花顺 iFinD 数据源

@@ -12,6 +12,8 @@ from quant_core.data.matrix import (
     MatrixBuilder,
     MatrixDeleteError,
     MatrixDeleter,
+    MatrixEnsureError,
+    ensure_matrix,
 )
 from quant_core.matrix import MatrixAdapter as ShortMatrixAdapter
 
@@ -20,6 +22,94 @@ def test_matrix_standard_namespace_exports_tools() -> None:
     assert ShortMatrixAdapter is MatrixAdapter
     assert MatrixBuilder.__name__ == "MatrixBuilder"
     assert MatrixAuditor.__name__ == "MatrixAuditor"
+    assert ensure_matrix.__name__ == "ensure_matrix"
+
+
+def test_matrix_ensure_builds_known_registry_contract_and_rejects_unknown_name(tmp_path: Path) -> None:
+    project = tmp_path
+    matrix_root = project / ".data" / "matrix"
+    temp_root = project / ".data" / "temp_matrix"
+    raw_dir = project / ".data" / "raw" / "unit" / "quote_1d"
+    raw_dir.mkdir(parents=True)
+    (project / "agent" / "skills" / "data" / "data-pipeline-update" / "references").mkdir(parents=True)
+    registry_path = (
+        project
+        / "agent"
+        / "skills"
+        / "data"
+        / "data-pipeline-update"
+        / "references"
+        / "raw-to-matrix-build-registry.yaml"
+    )
+    registry_path.write_text(
+        """
+contracts:
+  - id: unit_quote_close
+    status: auto_ready
+    action: matrix_rebuild
+    matrix_regex:
+      - "^unit_cn_eq_stock_quote_1d_close$"
+    build:
+      raw_cache_dir: unit/quote_1d
+      form: OTV
+      loader:
+        select_columns: ["date", "symbol", "close"]
+        dropna_subset: ["close"]
+      fields_spec:
+        date_col: date
+        ann_date_col: date
+        biz_date_col: date
+        symbol_col: symbol
+        field: close
+      md_meta:
+        matrix_source: "unit.quote_1d - close"
+        matrix_class: raw_direct
+        transform_desc: "OTV direct close pivot"
+        raw_path: ".data/raw/unit/quote_1d"
+        raw_fields: ["date", "symbol", "close"]
+        extract_snippet: "pivot close"
+        scope: "unit"
+        adjusted: "not adjusted"
+        frequency: "1d"
+default:
+  status: blocked_contract_missing
+  notes: "unknown matrix must be renamed to a canonical raw-derived matrix"
+""",
+        encoding="utf-8",
+    )
+    pd.DataFrame(
+        {
+            "date": pd.to_datetime(["2024-01-01", "2024-01-02"]),
+            "symbol": ["000001.SZ", "000001.SZ"],
+            "close": [10.0, 11.0],
+        }
+    ).to_parquet(raw_dir / "2024.parquet")
+
+    result = MatrixBuilder(matrix_root=matrix_root, temp_matrix_root=temp_root).ensure(
+        "unit_cn_eq_stock_quote_1d_close",
+        project_root=project,
+        registry_path=registry_path,
+    )
+    assert result.status == "built"
+    assert result.contract_id == "unit_quote_close"
+    assert (matrix_root / "unit_cn_eq_stock_quote_1d_close.parquet").exists()
+    assert (matrix_root / "unit_cn_eq_stock_quote_1d_close.md").exists()
+    assert "unit_cn_eq_stock_quote_1d_close" in (matrix_root / "CATALOG.md").read_text(encoding="utf-8")
+
+    loaded = MatrixAdapter(
+        matrix_root=matrix_root,
+        temp_matrix_root=temp_root,
+        code_style="wind",
+        auto_update=False,
+    ).get_matrix("unit_cn_eq_stock_quote_1d_close", warn_stale=False)
+    assert float(loaded.iloc[-1, 0]) == 11.0
+
+    with pytest.raises(MatrixEnsureError, match="blocked_contract_missing"):
+        MatrixBuilder(matrix_root=matrix_root, temp_matrix_root=temp_root).ensure(
+            "legacy_bad_name_close",
+            project_root=project,
+            registry_path=registry_path,
+        )
 
 
 def test_matrix_builder_routes_and_builds_temp_with_metadata(tmp_path: Path) -> None:

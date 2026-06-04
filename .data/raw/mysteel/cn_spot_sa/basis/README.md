@@ -1,11 +1,13 @@
 ---
 matrix_schema:
-  ann_date_col: date
+  ann_date_col: publish_time
   biz_date_col: date
+  ann_time_col: publish_time
+  visibility_semantics: publish_time_is_vendor_release_timestamp
   symbol_col: index_code
   form: OTV
   field_roles:
-    ann_date: date
+    ann_date: publish_time
     biz_date: date
     symbol: index_code
 ---
@@ -18,6 +20,12 @@ matrix_schema:
 > 品种: 纯碱 (期货代码 SA, CZCE)
 > 指标类型: 期现基差 (预计算, 现货 - 期货主力)
 > 钢联节点: 金融 | 期货 | 郑州商品交易所 | 纯碱 | 基差
+
+## 时间语义
+
+- `ann_date`: `publish_time` (钢联发布时间, 精确到时间戳)。
+- `biz_date`: `date` (观测日或统计周期标签)。
+- 注意: 部分周期/统计口径存在 `publish_time` 早于或晚于 `date` 的情况；raw_to_matrix 不得用 `date` 代替可见日。
 
 ## 文件
 

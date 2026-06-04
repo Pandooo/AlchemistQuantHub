@@ -164,7 +164,7 @@ N 日等每日样本过滤仍应由因子自己的依赖和 mask 处理。
 | `sparse_ffill` | Dependency(sparse_ffill=True) | 稀疏 OTV → 日历 dense as-of; `event_state_snapshot` 保留显式 NaN |
 | `calendar_fill` | Dependency(calendar_fill_value=...) | ST/停牌等日频状态矩阵 → 主日历 reindex 后按“缺失即默认值”补齐 |
 | `industry_dummy` | Dependency(as_industry_dummy=True) | 行业状态 → OOTV one-hot + as-of |
-| `pit_history` | Dependency(preserve_pit_history=True) | 保留 MultiIndex(ann_date, biz_date), 每个 bar 按 `ann_date` 窗口与 `biz_date <= T` 双边界切片后传给 calc |
+| `pit_history` | Dependency(preserve_pit_history=True) | 保留 MultiIndex(ann_date, biz_date), 每个 bar 按 ann_date 物理切片后传给 calc |
 | `pit_asof` | Dependency(pit_anchor=...) (deprecated) | 季度/年度 → asof 日频 |
 | `""` | 未 resample | 日频原生字段 |
 
@@ -190,9 +190,9 @@ def calc(self, data, *, data_meta=None):
 
 需要在 calc 内重建财报报告期序列的因子，应显式使用
 `Dependency(..., preserve_pit_history=True)`。该模式不会把财报矩阵日频前填，
-calc 收到的窗口仍是 `MultiIndex(ann_date, biz_date)`；执行器按公告日窗口
-`ann_date ∈ [T-window+1, T]` 与报告期边界 `biz_date <= T` 物理切片，
-`last_n_q`、TTM 等业务逻辑由因子代码在窗口内完成。
+calc 收到的窗口仍是 `MultiIndex(ann_date, biz_date)`；执行器只按公告日
+`ann_date <= T` 做物理切片，报告期过滤、`last_n_q`、TTM 等业务逻辑由因子代码
+在窗口内完成。
 
 ### 前视防御
 

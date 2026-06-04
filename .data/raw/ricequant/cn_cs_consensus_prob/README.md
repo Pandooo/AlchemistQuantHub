@@ -4,6 +4,7 @@ matrix_schema:
   biz_date_col: date
   symbol_col: secu_code
   form: OTV
+  visibility_semantics: date_is_vendor_visible_record_date_info_date_duplicate_candidate
   field_roles:
     ann_date: date
     biz_date: date
@@ -13,6 +14,12 @@ matrix_schema:
 # cn_cs_consensus_prob — A股一致预期超预期概率
 
 > 导航: [[raw/ricequant/README|← 米筐]] · [[raw/ricequant/FIELD_INDEX|字段索引]]
+
+## 时间语义
+
+- `ann_date`: `date`。这是米筐返回的记录日期 / 本地 PIT 可见日。
+- `biz_date`: `date`。该 raw 是事件识别记录流, 默认以记录日作为业务归属日；如按预测报告期或研报发布日期建 matrix, 必须另建专用 contract。
+- `info_date` 当前与 `date` 高度一致, 但不作为默认 `ann_date`; 后续构建前需按具体消费口径确认。
 
 ## 数据说明
 

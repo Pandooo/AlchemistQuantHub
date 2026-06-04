@@ -73,6 +73,13 @@ def _build_parser() -> argparse.ArgumentParser:
     stale.add_argument("--raw-path", action="append", default=[])
     stale.set_defaults(func=_cmd_stale)
 
+    ensure = sub.add_parser("ensure", help="build a missing base matrix by name from the raw-to-matrix registry")
+    ensure.add_argument("name")
+    ensure.add_argument("--registry-path")
+    ensure.add_argument("--project-root")
+    ensure.add_argument("--force", action="store_true")
+    ensure.set_defaults(func=_cmd_ensure)
+
     delete = sub.add_parser("delete", help="protected matrix delete; dry-run unless --confirm")
     delete.add_argument("name")
     delete.add_argument("--confirm", action="store_true")
@@ -160,6 +167,17 @@ def _cmd_stale(args: argparse.Namespace) -> dict[str, Any]:
     builder = MatrixBuilder(args.matrix_root, temp_matrix_root=args.temp_matrix_root)
     stale = builder.detect_stale(args.name, args.raw_path)
     return {"name": args.name, "stale": stale, "raw_paths": args.raw_path}
+
+
+def _cmd_ensure(args: argparse.Namespace) -> dict[str, Any]:
+    builder = MatrixBuilder(args.matrix_root, temp_matrix_root=args.temp_matrix_root)
+    result = builder.ensure(
+        args.name,
+        registry_path=args.registry_path,
+        project_root=args.project_root,
+        force=args.force,
+    )
+    return result.to_dict()
 
 
 def _cmd_delete(args: argparse.Namespace) -> dict[str, Any]:

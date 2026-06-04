@@ -1,11 +1,13 @@
 ---
 matrix_schema:
-  ann_date_col: end_date
+  ann_date_col: pub_date
   biz_date_col: end_date
+  ann_date_fallback_col: end_date
+  visibility_semantics: pub_date_primary_end_date_delay_fallback
   symbol_col: indicator_code
   form: OTV
   field_roles:
-    ann_date: end_date
+    ann_date: pub_date
     biz_date: end_date
     symbol: indicator_code
 ---
@@ -44,8 +46,8 @@ matrix_schema:
 
 ## 5. 注意事项
 
-1. `pub_date` 早期缺失明显 (CPI 51% NaT, GDP 22% NaT), PIT 用 `end_date` + 业务延迟兜底
-2. 存在 `pub_date` 与 `end_date` 极端倒挂 (历史回填行, lag 数千日), PIT 严格场景需识别
+1. `ann_date` 以 `pub_date` 为主；`pub_date` 早期缺失明显 (CPI 51% NaT, GDP 22% NaT), 自动构建时必须显式派生可见日 fallback (如 `end_date` + 业务延迟), 不能直接把 `end_date` 当公告日
+2. `biz_date` 为 `end_date` (数据归属期)；存在 `pub_date` 与 `end_date` 极端倒挂 (历史回填行, lag 数千日), PIT 严格场景需识别
 3. `power_number` 全为 0, 数据已按聚源标准单位呈现 (同比%/指数)
 4. 指标 110000261 的 1 月值为 1-2 月累计填充, 非真实当月
 5. 新增指标需修改 SQL 的 `IndicatorCode IN (...)` 列表后重跑

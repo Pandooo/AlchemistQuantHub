@@ -1,13 +1,9 @@
 ---
 matrix_schema:
-  ann_date_col: date
-  biz_date_col: date
-  symbol_col: index_code
-  form: OTV
-  field_roles:
-    ann_date: date
-    biz_date: date
-    symbol: index_code
+  form: INDEX
+  raw_structure: source_index
+  matrix_conversion: not_direct_dataset
+  conversion_note: 源级/总览 README 仅用于导航和字段索引；ann/biz 角色以 leaf raw dataset README 为准。
 ---
 
 # mysteel — 钢联大宗商品数据

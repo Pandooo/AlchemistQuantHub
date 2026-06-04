@@ -333,15 +333,16 @@ class MatrixAdapter:
 
     def _try_auto_update(self, name: str) -> bool:
         try:
-            from quant_core.data.universe_membership import build_membership_matrix_by_name
+            from quant_core.data.matrix.ensure import ensure_matrix
 
-            paths = build_membership_matrix_by_name(
+            result = ensure_matrix(
                 name,
-                project_root=self._project_root(),
                 matrix_root=self.matrix_root,
+                temp_matrix_root=self.temp_matrix_root,
+                project_root=self._project_root(),
                 force=True,
             )
-            return bool(paths)
+            return bool(result.paths)
         except Exception as exc:  # noqa: BLE001
             warnings.warn(
                 f"[matrix_query] {name} 自动更新失败: {type(exc).__name__}: {exc}",

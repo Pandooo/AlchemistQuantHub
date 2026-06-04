@@ -224,6 +224,26 @@ class MatrixBuilder:
             raise ValueError("temp_matrix 更新必须由 owner 管线重建, 不走 MatrixUpdater")
         return self.updater.update(matrix_name, *args, **kwargs)
 
+    def ensure(
+        self,
+        matrix_name: str,
+        *,
+        registry_path: str | Path | None = None,
+        project_root: str | Path | None = None,
+        force: bool = False,
+    ):
+        """Build a missing base matrix by name using the raw-to-matrix registry."""
+        from quant_core.data.matrix.ensure import ensure_matrix
+
+        return ensure_matrix(
+            matrix_name,
+            matrix_root=self.matrix_root,
+            temp_matrix_root=self.temp_matrix_root,
+            registry_path=registry_path,
+            project_root=project_root,
+            force=force,
+        )
+
     def detect_stale(self, matrix_name: str, raw_paths: Iterable[str | Path] | None = None) -> bool:
         """Check whether a base matrix is stale against raw paths."""
         if is_temp_matrix_name(matrix_name):

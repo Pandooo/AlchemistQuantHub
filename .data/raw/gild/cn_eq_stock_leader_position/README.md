@@ -9,6 +9,7 @@ matrix_schema:
   indicator_col: positioncode
   start_date_col: beginningdate
   end_date_col: enddate
+  visibility_semantics: effective_date_assumed_no_separate_announcement_date
   state_semantics: interval_role_state
   missing_semantics: explicit_absent_after_interval_expand
   field_roles:
@@ -27,6 +28,12 @@ matrix_schema:
 > 导航: [[raw/gild/README|← 聚源]] · [[raw/gild/FIELD_INDEX|字段索引]]
 
 A 股上市公司董事会/监事会/经营层/核心技术人员的历史任职变动记录, 一行 = 一段任职经历。
+
+## 时间语义
+
+- `ann_date`: `beginningdate`。raw 未导出独立公告/发布日期, 当前以区间生效日近似可见日。
+- `biz_date`: `beginningdate`。该字段同时表示状态区间起点；区间终点为 `enddate`。
+- 下游 matrix metadata 必须保留 `visibility_semantics=effective_date_assumed_no_separate_announcement_date`; 如未来补到真实公告日, 需要重建对应 matrix。
 
 ## 1. 数据来源
 

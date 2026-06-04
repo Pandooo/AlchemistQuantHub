@@ -1,7 +1,7 @@
 ---
 name: matrix
 description: matrix 层唯一总入口 — 定义 base/temp matrix 边界, 调度 quant_core.data.matrix 的 MatrixAdapter / MatrixBuilder / MatrixUpdater / MatrixAuditor / delete_matrix / CLI。触发词：/auto-data:matrix、构建/查询/更新/删除/审计 matrix。插件：auto-data
-argument-hint: [操作: routes | list | inspect | get | build | stale | delete | audit | catalog-rebuild]
+argument-hint: [操作: routes | list | inspect | get | ensure | build | stale | delete | audit | catalog-rebuild]
 allowed-tools: [Read, Glob, Grep, Bash, Edit, AskUserQuestion]
 phase: forward
 depends-on:
@@ -84,6 +84,7 @@ temp matrix 不进 raw→matrix data pipeline, 缺失或 stale 时由 `MatrixAda
 |---|---|---|
 | 不确定 matrix 名是否存在 | `list`, `inspect`, `routes` | 只读检索 |
 | 消费 matrix | `get` | 只读加载和切片预览 |
+| 消费侧缺失 base matrix | `ensure` | 按 raw-to-matrix registry 单名重建; 只支持 auto_ready / derived_auto_ready |
 | raw 已确认且 registry 契约明确 | `build` | 从 raw parquet 构建 base/temp matrix |
 | raw 更新后判断水位 | `stale` | 只判断是否 stale; 批量更新仍由 data-pipeline-update 规划 |
 | matrix catalog 漂移 | `catalog-rebuild` | 重建 base/temp catalog |
@@ -98,6 +99,7 @@ temp matrix 不进 raw→matrix data pipeline, 缺失或 stale 时由 `MatrixAda
 .venv/bin/python3 -m quant_core.data.matrix list --temp --owner alpha --json
 .venv/bin/python3 -m quant_core.data.matrix inspect ricequant_cn_eq_stock_quote_1d_close --json
 .venv/bin/python3 -m quant_core.data.matrix get ricequant_cn_eq_stock_quote_1d_close --start 2024-01-01 --end 2024-01-31 --json
+.venv/bin/python3 -m quant_core.data.matrix ensure ricequant_cn_eq_stock_quote_1d_close --json
 .venv/bin/python3 -m quant_core.data.matrix stale ricequant_cn_eq_stock_quote_1d_close --raw-path .data/raw/ricequant/cn_cs_quote_1d --json
 .venv/bin/python3 -m quant_core.data.matrix delete temp_alpha_signal_1d --json
 .venv/bin/python3 -m quant_core.data.matrix delete temp_alpha_signal_1d --confirm --json
@@ -121,11 +123,13 @@ temp matrix 不进 raw→matrix data pipeline, 缺失或 stale 时由 `MatrixAda
 2. 用 `routes` 判断目标是 base matrix 还是 temp matrix。
 3. base matrix 先做准入门控: `raw_direct/raw_state/source_normalized`。
 4. temp matrix 先确认 owner、rebuild hint、upstream matrix。
-5. 构建只调用 `MatrixBuilder` 或 CLI `build`。
-6. 消费只调用 `MatrixAdapter` 或 CLI `get`。
-7. 更新只让 data-pipeline-update 产出 plan, 再调 MatrixBuilder/MatrixUpdater。
-8. 删除先 dry-run, base matrix 未 deprecated 不删。
-9. 结束后跑 `audit` / `catalog-rebuild` / 相关单测。
+5. 消费侧重启后遇到缺失 base matrix, 先用 CLI `ensure <name>` 或 `MatrixBuilder.ensure(name)` 按 registry 重建。
+6. 如果旧 matrix 名无法匹配 registry, 不硬塞旧名; 回到 raw 语义生成 canonical matrix 名, 然后修改消费侧 dependency。
+7. 构建只调用 `MatrixBuilder` 或 CLI `build` / `ensure`。
+8. 消费只调用 `MatrixAdapter` 或 CLI `get`。
+9. 更新只让 data-pipeline-update 产出 plan, 再调 MatrixBuilder/MatrixUpdater。
+10. 删除先 dry-run, base matrix 未 deprecated 不删。
+11. 结束后跑 `audit` / `catalog-rebuild` / 相关单测。
 
 ## 6. 禁止项
 

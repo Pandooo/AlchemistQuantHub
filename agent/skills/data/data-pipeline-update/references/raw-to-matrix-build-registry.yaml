@@ -156,6 +156,65 @@ raw_alignment:
     examples:
       - "复权价 = 源内价格 * 源内复权因子"
       - "供应商预计算字段直接转译"
+  time_semantics:
+    ann_date_definition: "公告日/可见日；消费层 PIT 切片只能使用 ann_date <= T。"
+    biz_date_definition: "业务发生日/报告期/状态归属期；ann_date 与 biz_date 不一致时不得互换。"
+    dataset_policies:
+      - id: mysteel_publish_time_visible_timestamp
+        raw_path_regex:
+          - "^\\.data/raw/mysteel/cn_spot_.+"
+        applies_to_forms: ["OTV"]
+        required_schema:
+          ann_date_col: publish_time
+          biz_date_col: date
+          ann_time_col: publish_time
+          visibility_semantics: publish_time_is_vendor_release_timestamp
+          field_roles.ann_date: publish_time
+          field_roles.biz_date: date
+        builder_policy:
+          handler: "quant_core.data.adapter.form_handlers.otv_handler.OTVHandler"
+          note: "钢联 publish_time 是供应商发布时间戳；raw_to_matrix 不得回退到 date 作为可见日。"
+      - id: gild_macro_pub_date_primary_end_date_fallback
+        raw_path_regex:
+          - "^\\.data/raw/gild/cn_macro_key_series$"
+        applies_to_forms: ["OTV"]
+        required_schema:
+          ann_date_col: pub_date
+          biz_date_col: end_date
+          ann_date_fallback_col: end_date
+          visibility_semantics: pub_date_primary_end_date_delay_fallback
+          field_roles.ann_date: pub_date
+          field_roles.biz_date: end_date
+        builder_policy:
+          handler: "quant_core.data.adapter.form_handlers.otv_handler.OTVHandler"
+          note: "pub_date 早期缺失时只能显式使用业务延迟 fallback；禁止静默 ann=biz=end_date。"
+      - id: interval_effective_date_visible_assumption
+        raw_path_regex:
+          - "^\\.data/raw/gild/(cn_eq_index_members|cn_eq_stock_industry|cn_eq_stock_leader_position|cn_fund_manager|hk_eq_index_members|hk_eq_stock_industry)$"
+          - "^\\.data/raw/wind/(cn_eq_index_members|cn_eq_index_wind_members)$"
+        applies_to_forms: ["OOTV"]
+        required_schema:
+          visibility_semantics: effective_date_assumed_no_separate_announcement_date
+          state_semantics:
+            - interval_membership_state
+            - interval_classification_state
+            - interval_role_state
+        builder_policy:
+          handler: "quant_core.data.adapter.form_handlers.ootv_handler.OOTVHandler"
+          note: "区间状态 raw 未落独立公告日；当前 ann_date 使用区间起点近似可见日，matrix metadata 必须保留该假设。"
+      - id: ricequant_consensus_prob_record_date_visible
+        raw_path_regex:
+          - "^\\.data/raw/ricequant/cn_cs_consensus_prob$"
+        applies_to_forms: ["OTV"]
+        required_schema:
+          ann_date_col: date
+          biz_date_col: date
+          visibility_semantics: date_is_vendor_visible_record_date_info_date_duplicate_candidate
+          field_roles.ann_date: date
+          field_roles.biz_date: date
+        builder_policy:
+          handler: "quant_core.data.adapter.form_handlers.otv_handler.OTVHandler"
+          note: "默认以米筐记录日作为可见日和业务归属日；若按 report_date/info_date/report_year 建 PIT，必须另建专用 contract。"
   raw_dataset_overrides:
     - id: raw_root_and_source_indexes
       status: excluded_group_readme
@@ -733,6 +792,45 @@ contracts:
         known_limitations: "{known_limitations}"
     notes: "指数 close 为普通 OTV；CSI Dividend 版本是同 raw 的明确代码过滤，不需要专用 transform；执行时从 matrix 水位日期向前 10 日 overlap。"
 
+  - id: ricequant_financial_pit_raw_direct_fields
+    status: auto_ready
+    action: matrix_rebuild
+    runner: "MatrixBuilder.build_from_raw"
+    matrix_regex:
+      - "^ricequant_cn_eq_stock_fin_(?P<table>bs|is|cf)_all_(?P<field>.+)$"
+    raw_path_regex:
+      - "^\\.data/raw/ricequant/cn_cs_fin/(bs|is|cf)/ALL$"
+    build:
+      raw_dataset: "rq_cn_cs_fin_{table}_all"
+      raw_cache_dir: "ricequant/cn_cs_fin/{table}/ALL"
+      raw_path: ".data/raw/ricequant/cn_cs_fin/{table}/ALL"
+      form: OTV
+      loader:
+        type: ParquetPartitionLoader
+        mode: full_history
+        select_columns: ["secu_code", "quarter", "info_date", "{field}"]
+        dropna_subset: ["info_date", "quarter", "{field}"]
+      fields_spec:
+        date_col: info_date
+        ann_date_col: info_date
+        biz_date_col: quarter
+        biz_date_is_quarter: true
+        symbol_col: secu_code
+        field: "{field}"
+      md_meta:
+        matrix_source: "ricequant.cn_cs_fin/{table}/ALL - {field}"
+        transform_desc: "OTV dual index PIT: ann=info_date, biz=quarter-end, value={field}"
+        raw_path: ".data/raw/ricequant/cn_cs_fin/{table}/ALL"
+        raw_fields: ["secu_code", "quarter", "info_date", "{field}"]
+        extract_snippet: "raw[['secu_code','quarter','info_date','{field}']].dropna(subset=['info_date','quarter','{field}']) -> pivot(ann=info_date,biz=quarter.to_period('Q').end_time)"
+        scope: "A 股全市场财务 {table} 表 PIT 全版本"
+        adjusted: "不复权"
+        frequency: "1q"
+        known_limitations:
+          - "保留 RQData cn_cs_fin ALL 全版本 PIT；quarter 字符串按季度末日期沉淀为 biz_date。"
+          - "matrix 只保存供应商 raw 字段状态；季度差分、TTM、同比等业务公式必须在消费端计算。"
+    notes: "RQ 财务 ALL raw 字段机械直转；仅匹配 matrix 名中 all_<raw_field> 与 raw 字段同名的场景。"
+
   - id: ricequant_financial_all_direct_fields
     status: auto_ready
     action: matrix_rebuild
@@ -892,8 +990,8 @@ contracts:
         adjusted: "不复权"
         frequency: "1q"
         known_limitations:
-          - "保留 RQData ALL 全版本 PIT；quarter 字符串按季度末日期沉淀为 biz_date，与既有 RQ 财务 ALL/PIT 矩阵语义对齐。"
-    notes: "覆盖 RiceQuant 财务 ALL 直连字段；biz_date 统一为 quarter-end，消费层按 PIT 后的报告期计算 Q/TTM/同比等业务公式。"
+          - "保留 RQData ALL 全版本 PIT；info_date 作为 ann_date 可见日期，quarter 字符串按季度末日期沉淀为 biz_date。"
+    notes: "覆盖 RiceQuant 财务 ALL 直连字段；ann_date 为 info_date 可见日期，biz_date 为 quarter-end 报告期，消费层按 PIT 后的报告期计算 Q/TTM/同比等业务公式。"
 
   - id: wind_fininfo_is_ttm_yoy_deducted_net_profit
     status: auto_ready

@@ -1235,14 +1235,9 @@ def _build_window_data(
                     "但 full_data 不是 MultiIndex(ann_date, biz_date)。"
                 )
             ann_dates = pd.to_datetime(df_full.index.get_level_values("ann_date"))
-            biz_dates = pd.to_datetime(df_full.index.get_level_values("biz_date"))
             start_ts = pd.Timestamp(dates[0])
             current_ts = pd.Timestamp(current_date)
-            sliced = df_full.loc[
-                (ann_dates >= start_ts)
-                & (ann_dates <= current_ts)
-                & (biz_dates <= current_ts)
-            ]
+            sliced = df_full.loc[(ann_dates >= start_ts) & (ann_dates <= current_ts)]
             windows[dependency.field] = _slice_symbol_columns(sliced, dep_symbols)
             continue
         # 原 daily dep 切片 (含 pit_anchor / as_industry_dummy / sparse_ffill 已 reindex 到日历)

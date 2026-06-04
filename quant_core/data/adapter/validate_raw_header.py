@@ -20,6 +20,8 @@ class MatrixSchema:
     biz_date_col: str
     symbol_col: str
     form: str
+    ann_date_is_year: bool = False
+    ann_date_is_quarter: bool = False
     biz_date_is_year: bool = False
     biz_date_is_quarter: bool = False
     # Extended raw-role tags.  These are optional and keep old README headers
@@ -99,6 +101,8 @@ def parse_header(readme_path: str | Path) -> MatrixSchema | None:
         biz_date_col=_role(schema, "biz_date", "biz_date_col"),
         symbol_col=_role(schema, "symbol", "symbol_col"),
         form=form,
+        ann_date_is_year=schema.get("ann_date_is_year", False),
+        ann_date_is_quarter=schema.get("ann_date_is_quarter", False),
         biz_date_is_year=schema.get("biz_date_is_year", False),
         biz_date_is_quarter=schema.get("biz_date_is_quarter", False),
         object1_col=_optional_role(schema, "object1", "object1_col", "level0"),

@@ -30,6 +30,7 @@ from quant_core.data.matrix.delete import (
     MatrixDeleter,
     delete_matrix,
 )
+from quant_core.data.matrix.ensure import MatrixEnsureError, MatrixEnsureResult, ensure_matrix
 
 __all__ = [
     "MatrixAdapter",
@@ -45,6 +46,9 @@ __all__ = [
     "MatrixDeleteResult",
     "MatrixDeleter",
     "delete_matrix",
+    "ensure_matrix",
+    "MatrixEnsureError",
+    "MatrixEnsureResult",
     "rebuild_catalog",
     "rebuild_temp_catalog",
     "BASE_MATRIX_CLASSES",
