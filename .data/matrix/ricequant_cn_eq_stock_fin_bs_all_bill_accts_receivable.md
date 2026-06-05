@@ -1,25 +1,27 @@
 # ricequant_cn_eq_stock_fin_bs_all_bill_accts_receivable
 
+> 上游: [[raw/ricequant/cn_cs_fin/README|cn_cs_fin]]
+
 ## 1. 来源信息
 - matrix 来源: ricequant.cn_cs_fin/bs/ALL - bill_accts_receivable
 - matrix 类型: raw_direct
 - 数据变形描述: OTV dual index PIT: ann=info_date, biz=quarter-end, value=bill_accts_receivable
-- 初始化时间: 2026-06-04
-- 更新时间: 2026-06-04
+- 初始化时间: 2026-06-05
+- 更新时间: 2026-06-05
 - 初始化用户: agent
 - 当前版本: v1 (更新原因: 初始化)
 
 ## 2. raw 使用描述
-- 来源 raw: [[raw/ricequant/cn_cs_fin/bs/ALL/README|cn_cs_fin/bs/ALL]]
+- 来源 raw: [[raw/ricequant/cn_cs_fin/bs/ALL/README|ALL]]
 - raw 字段: secu_code, quarter, info_date, bill_accts_receivable
 - 提取片段: raw[['secu_code','quarter','info_date','bill_accts_receivable']].dropna(subset=['info_date','quarter','bill_accts_receivable']) -> pivot(ann=info_date,biz=quarter.to_period('Q').end_time)
 
 ## 3. 使用限制 + 数据局限
-- 适用范围: A 股全市场资产负债表 PIT 全版本
+- 适用范围: A 股全市场财务 bs 表 PIT 全版本
 - 时间范围: 2005-03-31 - 2026-03-31
 - 复权方式: 不复权
-- 频率: quarter/PIT
-- 已知局限: (暂无)
+- 频率: 1q
+- 已知局限: 保留 RQData cn_cs_fin ALL 全版本 PIT；info_date 作为 ann_date 可见日期，quarter 字符串按季度末日期沉淀为 biz_date。; matrix 只保存供应商 raw 字段状态；季度差分、TTM、同比等业务公式必须在消费端计算。
 
 ## 4. 数据替代方向
 ### 4.1 同类型 (不同源)
@@ -38,6 +40,7 @@
 - [[matrix/ricequant_cn_eq_stock_fin_is_all_operating_revenueTTM|ricequant_cn_eq_stock_fin_is_all_operating_revenueTTM]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_is_all_operating_revenueTTM
 - [[matrix/ricequant_cn_eq_stock_fin_bs_all_short_term_loans|ricequant_cn_eq_stock_fin_bs_all_short_term_loans]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_bs_all_short_term_loans
 - [[matrix/ricequant_cn_eq_stock_fin_is_all_cost_of_goods_sold|ricequant_cn_eq_stock_fin_is_all_cost_of_goods_sold]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_is_all_cost_of_goods_sold
+- [[matrix/ricequant_cn_eq_stock_fin_bs_all_bill_receivable|ricequant_cn_eq_stock_fin_bs_all_bill_receivable]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_bs_all_bill_receivable
 - [[matrix/ricequant_cn_eq_stock_fin_is_all_financial_expenseTTM|ricequant_cn_eq_stock_fin_is_all_financial_expenseTTM]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_is_all_financial_expenseTTM
 - [[matrix/ricequant_cn_eq_stock_fin_is_all_basic_earnings_per_share|ricequant_cn_eq_stock_fin_is_all_basic_earnings_per_share]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_is_all_basic_earnings_per_share
 - [[matrix/ricequant_cn_eq_stock_fin_bs_all_non_current_liability_due_one_year|ricequant_cn_eq_stock_fin_bs_all_non_current_liability_due_one_year]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_bs_all_non_current_liability_due_one_year

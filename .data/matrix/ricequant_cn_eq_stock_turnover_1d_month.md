@@ -6,8 +6,8 @@
 - matrix 来源: ricequant.cn_cs_turnover_1d - month
 - matrix 类型: raw_direct
 - 数据变形描述: OTV direct turnover pivot (ann==biz=tradedate)
-- 初始化时间: 2026-06-04
-- 更新时间: 2026-06-04
+- 初始化时间: 2026-06-05
+- 更新时间: 2026-06-05
 - 初始化用户: agent
 - 当前版本: v1 (更新原因: 初始化)
 
@@ -18,7 +18,7 @@
 
 ## 3. 使用限制 + 数据局限
 - 适用范围: A 股全市场
-- 时间范围: 2000-01-04 - 2026-06-03
+- 时间范围: 2000-01-04 - 2026-06-04
 - 复权方式: 不复权
 - 频率: 1d
 - 已知局限: RQData get_turnover_rate 使用 tradedate 作为原生交易日期列。

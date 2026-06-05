@@ -6,8 +6,8 @@
 - matrix 来源: ricequant.cn_cs_factor_financial_1d - net_profit_parent_company_ttm_0
 - matrix 类型: raw_direct
 - 数据变形描述: OTV direct daily supplier financial factor (ann=biz=date)
-- 初始化时间: 2026-06-04
-- 更新时间: 2026-06-04
+- 初始化时间: 2026-06-05
+- 更新时间: 2026-06-05
 - 初始化用户: agent
 - 当前版本: v1 (更新原因: 初始化)
 
@@ -18,7 +18,7 @@
 
 ## 3. 使用限制 + 数据局限
 - 适用范围: A 股全市场 RQData 预计算财务日频因子
-- 时间范围: 2005-01-04 - 2026-06-03
+- 时间范围: 2005-01-04 - 2026-06-04
 - 复权方式: 不复权
 - 频率: 1d
 - 已知局限: 供应商预计算日频字段；若旧版公式需要季度 PIT 财报，优先使用 cn_cs_fin/*/ALL raw-state matrix。
@@ -28,4 +28,9 @@
 - (待 agent 补充)
 
 ### 4.2 同源其他可替代
+- [[matrix/ricequant_cn_eq_stock_financial_1d_adjusted_fully_diluted_earnings_per_share|ricequant_cn_eq_stock_financial_1d_adjusted_fully_diluted_earnings_per_share]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_financial_1d_adjusted_fully_diluted_earnings_per_share
+- [[matrix/ricequant_cn_eq_stock_financial_1d_return_on_invested_capital|ricequant_cn_eq_stock_financial_1d_return_on_invested_capital]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_financial_1d_return_on_invested_capital
 - [[matrix/ricequant_cn_eq_stock_financial_1d_dividend_amount_ttm0|ricequant_cn_eq_stock_financial_1d_dividend_amount_ttm0]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_financial_1d_dividend_amount_ttm0
+- [[matrix/ricequant_cn_eq_stock_financial_1d_return_on_invested_capital_ttm|ricequant_cn_eq_stock_financial_1d_return_on_invested_capital_ttm]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_financial_1d_return_on_invested_capital_ttm
+- [[matrix/ricequant_cn_eq_stock_financial_1d_return_on_invested_capital_lyr|ricequant_cn_eq_stock_financial_1d_return_on_invested_capital_lyr]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_financial_1d_return_on_invested_capital_lyr
+- [[matrix/ricequant_cn_eq_stock_financial_1d_adjusted_earnings_per_share|ricequant_cn_eq_stock_financial_1d_adjusted_earnings_per_share]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_financial_1d_adjusted_earnings_per_share

@@ -53,7 +53,7 @@ Skill: `/auto-data:ricequant`
 | cn_cs_forecast | 业绩预告 | 事件 | 2005~2026 | 0.5 MB |
 | [[raw/ricequant/cn_cs_factor_valuation_1d/README|cn_cs_factor_valuation_1d]] | 估值因子 (PE/PB/PS/MV) | 日 | 2000~2026 | 601 MB |
 | [[raw/ricequant/cn_cs_factor_profitability_1d/README|cn_cs_factor_profitability_1d]] | 经营因子 (ROE/ROA/利润率/成长率) | 日 | 2000~2026 | 26 MB |
-| [[raw/ricequant/cn_cs_factor_financial_1d/README|cn_cs_factor_financial_1d]] | 财务衍生因子 (EBIT/FCFF/偿债/成长) | 日 | 2005~2026 | 494 MB |
+| [[raw/ricequant/cn_cs_factor_financial_1d/README|cn_cs_factor_financial_1d]] | 财务衍生因子 (EBIT/FCFF/偿债/成长/EPS候选) | 日 | 2005~2026 | 547 MB |
 | cn_cs_factor_technical_1d | 技术因子 (REVS/VOL/DAVOL) | 日 | 2005~2026 | 926 MB |
 | cn_cs_shares_1d | 股本 (总/流通/自由流通) | 日 | 2005~2026 | 7.7 MB |
 | cn_cs_dividend | 分红记录 | 事件 | 1999~2026 | 1.0 MB |
@@ -229,7 +229,7 @@ Phase 10: 宏观经济 ⏳
 | cn_cs_fin/bs/ALL | 含修正前 | ✅ 严格 PIT | BS 全版本 (statements=all), 同一报告期 2-6 行 |
 | cn_cs_fin/is/ALL | 含修正前 | ✅ 严格 PIT | IS 全版本 |
 | cn_cs_fin/cf/ALL | 含修正前 | ✅ 严格 PIT | CF 全版本 |
-| [[raw/ricequant/cn_cs_factor_financial_1d/README|cn_cs_factor_financial_1d]] | 日频衍生 | — | EBIT/EBITDA/FCFF 等 19 因子 |
+| [[raw/ricequant/cn_cs_factor_financial_1d/README|cn_cs_factor_financial_1d]] | 日频衍生 | — | EBIT/EBITDA/FCFF/EPS 候选等 30 字段 |
 
 > ⚠️ **cn_cs_fin_pit 已于 2026-05-12 删除** — 36 字段全部被 ALL 三表 (394 字段) 覆盖。详见 `data/pipeline/sources/ricequant/FINANCIAL_DESIGN.md`。
 

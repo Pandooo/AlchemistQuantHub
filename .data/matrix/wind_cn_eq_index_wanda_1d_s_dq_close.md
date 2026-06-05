@@ -6,10 +6,10 @@
 - matrix 来源: wind.cn_eq_index_wanda - s_dq_close
 - matrix 类型: raw_direct
 - 数据变形描述: OTV direct Wind All-A index field (ann=biz=trade_dt)
-- 初始化时间: 2026-06-04
-- 更新时间: 2026-06-04
+- 初始化时间: 2026-06-05
+- 更新时间: 2026-06-05
 - 初始化用户: agent
-- 当前版本: v1 (更新原因: 初始化)
+- 当前版本: v2 (更新原因: 初始化)
 
 ## 2. raw 使用描述
 - 来源 raw: [[raw/wind/cn_eq_index_wanda/README|cn_eq_index_wanda]]
@@ -18,7 +18,7 @@
 
 ## 3. 使用限制 + 数据局限
 - 适用范围: Wind 万得全 A 指数
-- 时间范围: 1990-12-19 - 2026-06-03
+- 时间范围: 1990-12-19 - 2026-06-04
 - 复权方式: 不复权
 - 频率: 1d
 - 已知局限: (暂无)

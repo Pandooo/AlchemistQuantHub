@@ -38,3 +38,4 @@ temp_matrix:
 ### 4.2 同源其他可替代
 - /Users/panyue/Projects/AlchemistQuantHub/.data/temp_matrix/temp_legacy_single_factors_daily_np_adjust_1d.parquet: 同 (源/大类/子类/类型) 不同 indicator: temp_legacy_single_factors_daily_np_adjust_1d
 - /Users/panyue/Projects/AlchemistQuantHub/.data/temp_matrix/temp_legacy_single_factors_daily_fund_mktcap_chg_1d.parquet: 同 (源/大类/子类/类型) 不同 indicator: temp_legacy_single_factors_daily_fund_mktcap_chg_1d
+- /Users/panyue/Projects/AlchemistQuantHub/.data/temp_matrix/temp_legacy_single_factors_daily_ueperc_1d.parquet: 同 (源/大类/子类/类型) 不同 indicator: temp_legacy_single_factors_daily_ueperc_1d

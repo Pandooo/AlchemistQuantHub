@@ -20,7 +20,7 @@ matrix_schema:
 - **提供商**: 米筐 RQData
 - **API**: `rqdatac.get_factor(codes, factors, start_date, end_date)`
 - **接入方式**: `skills/ricequant/` skill 自动取数 → 按年落盘 parquet
-- **字段审计**: 2026-06-03 通过 `rqdatac.get_all_factor_names()` 校验，当前 28 个业务字段均在 live 因子名中；ROIC 三项通过 `backfill-fields` 按目标指标并回本数据集
+- **字段审计**: 2026-06-03 通过 `rqdatac.get_all_factor_names()` 校验，当前 30 个业务字段均在 live 因子名中；ROIC 三项与 EPS 加速度候选两项通过 `backfill-fields` 按目标指标并回本数据集
 
 ## 用途
 
@@ -72,6 +72,8 @@ A 股全市场日度财务衍生因子数据，由米筐基于财务报表与行
 | cash_flow_from_operating_activities_mrq_0 | float64 | 经营活动现金流净额 MRQ 口径 |
 | cash_equivalent_mrq_0 | float64 | 现金及现金等价物 MRQ 口径 |
 | dividend_amount_ttm0 | float64 | 分红金额 TTM0 口径 |
+| adjusted_earnings_per_share | float64 | 扣非每股收益候选口径 |
+| adjusted_fully_diluted_earnings_per_share | float64 | 扣非全面摊薄每股收益候选口径 |
 
 ## 已知限制
 

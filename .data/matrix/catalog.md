@@ -2,12 +2,13 @@
 
 # Matrix CATALOG (派生, 勿手改)
 
-共 138 个 matrix 文件; 按数据源分组:
+共 152 个 matrix 文件; 按数据源分组:
 
 ## gild
 
 | matrix 名 | .md 链接 |
 |---|---|
+| `gild_cn_eq_index_basicinfo_static_citic1_firstindustrycode` | [gild_cn_eq_index_basicinfo_static_citic1_firstindustrycode.md](./gild_cn_eq_index_basicinfo_static_citic1_firstindustrycode.md) |
 | `gild_cn_eq_stock_fininfo_is_q_infopubldate_days` | [gild_cn_eq_stock_fininfo_is_q_infopubldate_days.md](./gild_cn_eq_stock_fininfo_is_q_infopubldate_days.md) |
 | `gild_cn_eq_stock_holding_stat_legacy_reportdate_qfiiholdings` | [gild_cn_eq_stock_holding_stat_legacy_reportdate_qfiiholdings.md](./gild_cn_eq_stock_holding_stat_legacy_reportdate_qfiiholdings.md) |
 | `gild_cn_eq_stock_holding_stat_qfiiholdanum` | [gild_cn_eq_stock_holding_stat_qfiiholdanum.md](./gild_cn_eq_stock_holding_stat_qfiiholdanum.md) |
@@ -21,6 +22,8 @@
 | `gild_cn_eq_stock_holding_stat_qfiiholdtnumber` | [gild_cn_eq_stock_holding_stat_qfiiholdtnumber.md](./gild_cn_eq_stock_holding_stat_qfiiholdtnumber.md) |
 | `gild_cn_eq_stock_holdnum_ashnum` | [gild_cn_eq_stock_holdnum_ashnum.md](./gild_cn_eq_stock_holdnum_ashnum.md) |
 | `gild_cn_eq_stock_holdnum_shnum` | [gild_cn_eq_stock_holdnum_shnum.md](./gild_cn_eq_stock_holdnum_shnum.md) |
+| `gild_cn_eq_stock_industry_sw1_firstindustrycode` | [gild_cn_eq_stock_industry_sw1_firstindustrycode.md](./gild_cn_eq_stock_industry_sw1_firstindustrycode.md) |
+| `gild_cn_eq_stock_industry_zx1_firstindustrycode` | [gild_cn_eq_stock_industry_zx1_firstindustrycode.md](./gild_cn_eq_stock_industry_zx1_firstindustrycode.md) |
 | `gild_cn_eq_stock_valuation_1d_dividendratio` | [gild_cn_eq_stock_valuation_1d_dividendratio.md](./gild_cn_eq_stock_valuation_1d_dividendratio.md) |
 | `gild_cn_eq_stock_valuation_1d_negotiablemv` | [gild_cn_eq_stock_valuation_1d_negotiablemv.md](./gild_cn_eq_stock_valuation_1d_negotiablemv.md) |
 | `gild_cn_eq_stock_valuation_1d_pb` | [gild_cn_eq_stock_valuation_1d_pb.md](./gild_cn_eq_stock_valuation_1d_pb.md) |
@@ -45,6 +48,7 @@
 |---|---|
 | `ricequant_cn_all_market_trading_calendar_1d_is_open` | [ricequant_cn_all_market_trading_calendar_1d_is_open.md](./ricequant_cn_all_market_trading_calendar_1d_is_open.md) |
 | `ricequant_cn_cs_basicinfo_listed_date` | [ricequant_cn_cs_basicinfo_listed_date.md](./ricequant_cn_cs_basicinfo_listed_date.md) |
+| `ricequant_cn_cs_st` | [ricequant_cn_cs_st.md](./ricequant_cn_cs_st.md) |
 | `ricequant_cn_eq_stock_fin_bs_all_accts_payable` | [ricequant_cn_eq_stock_fin_bs_all_accts_payable.md](./ricequant_cn_eq_stock_fin_bs_all_accts_payable.md) |
 | `ricequant_cn_eq_stock_fin_bs_all_advance_from_customers` | [ricequant_cn_eq_stock_fin_bs_all_advance_from_customers.md](./ricequant_cn_eq_stock_fin_bs_all_advance_from_customers.md) |
 | `ricequant_cn_eq_stock_fin_bs_all_bill_accts_receivable` | [ricequant_cn_eq_stock_fin_bs_all_bill_accts_receivable.md](./ricequant_cn_eq_stock_fin_bs_all_bill_accts_receivable.md) |
@@ -86,6 +90,8 @@
 | `ricequant_cn_eq_stock_fin_is_all_profit_from_operation` | [ricequant_cn_eq_stock_fin_is_all_profit_from_operation.md](./ricequant_cn_eq_stock_fin_is_all_profit_from_operation.md) |
 | `ricequant_cn_eq_stock_fin_is_all_total_profitTTM` | [ricequant_cn_eq_stock_fin_is_all_total_profitTTM.md](./ricequant_cn_eq_stock_fin_is_all_total_profitTTM.md) |
 | `ricequant_cn_eq_stock_fin_is_ttm_operating_revenue` | [ricequant_cn_eq_stock_fin_is_ttm_operating_revenue.md](./ricequant_cn_eq_stock_fin_is_ttm_operating_revenue.md) |
+| `ricequant_cn_eq_stock_financial_1d_adjusted_earnings_per_share` | [ricequant_cn_eq_stock_financial_1d_adjusted_earnings_per_share.md](./ricequant_cn_eq_stock_financial_1d_adjusted_earnings_per_share.md) |
+| `ricequant_cn_eq_stock_financial_1d_adjusted_fully_diluted_earnings_per_share` | [ricequant_cn_eq_stock_financial_1d_adjusted_fully_diluted_earnings_per_share.md](./ricequant_cn_eq_stock_financial_1d_adjusted_fully_diluted_earnings_per_share.md) |
 | `ricequant_cn_eq_stock_financial_1d_dividend_amount_ttm0` | [ricequant_cn_eq_stock_financial_1d_dividend_amount_ttm0.md](./ricequant_cn_eq_stock_financial_1d_dividend_amount_ttm0.md) |
 | `ricequant_cn_eq_stock_financial_1d_net_profit_parent_company_ttm_0` | [ricequant_cn_eq_stock_financial_1d_net_profit_parent_company_ttm_0.md](./ricequant_cn_eq_stock_financial_1d_net_profit_parent_company_ttm_0.md) |
 | `ricequant_cn_eq_stock_financial_1d_return_on_invested_capital` | [ricequant_cn_eq_stock_financial_1d_return_on_invested_capital.md](./ricequant_cn_eq_stock_financial_1d_return_on_invested_capital.md) |
@@ -107,6 +113,7 @@
 | `ricequant_cn_eq_stock_quote_1d_low_adj` | [ricequant_cn_eq_stock_quote_1d_low_adj.md](./ricequant_cn_eq_stock_quote_1d_low_adj.md) |
 | `ricequant_cn_eq_stock_quote_1d_open` | [ricequant_cn_eq_stock_quote_1d_open.md](./ricequant_cn_eq_stock_quote_1d_open.md) |
 | `ricequant_cn_eq_stock_quote_1d_open_adj` | [ricequant_cn_eq_stock_quote_1d_open_adj.md](./ricequant_cn_eq_stock_quote_1d_open_adj.md) |
+| `ricequant_cn_eq_stock_quote_1d_suspended` | [ricequant_cn_eq_stock_quote_1d_suspended.md](./ricequant_cn_eq_stock_quote_1d_suspended.md) |
 | `ricequant_cn_eq_stock_quote_1d_total_turnover` | [ricequant_cn_eq_stock_quote_1d_total_turnover.md](./ricequant_cn_eq_stock_quote_1d_total_turnover.md) |
 | `ricequant_cn_eq_stock_quote_1d_volume` | [ricequant_cn_eq_stock_quote_1d_volume.md](./ricequant_cn_eq_stock_quote_1d_volume.md) |
 | `ricequant_cn_eq_stock_shares_1d_circulation_a` | [ricequant_cn_eq_stock_shares_1d_circulation_a.md](./ricequant_cn_eq_stock_shares_1d_circulation_a.md) |
@@ -120,6 +127,7 @@
 | `ricequant_cn_eq_stock_valuation_1d_market_cap` | [ricequant_cn_eq_stock_valuation_1d_market_cap.md](./ricequant_cn_eq_stock_valuation_1d_market_cap.md) |
 | `ricequant_cn_eq_stock_valuation_1d_pb_ratio_lyr` | [ricequant_cn_eq_stock_valuation_1d_pb_ratio_lyr.md](./ricequant_cn_eq_stock_valuation_1d_pb_ratio_lyr.md) |
 | `ricequant_cn_eq_stock_valuation_1d_pe_ratio_ttm` | [ricequant_cn_eq_stock_valuation_1d_pe_ratio_ttm.md](./ricequant_cn_eq_stock_valuation_1d_pe_ratio_ttm.md) |
+| `ricequant_cn_eq_stock_vwap_1d_vwap` | [ricequant_cn_eq_stock_vwap_1d_vwap.md](./ricequant_cn_eq_stock_vwap_1d_vwap.md) |
 | `ricequant_cn_indx_quote_1d_close` | [ricequant_cn_indx_quote_1d_close.md](./ricequant_cn_indx_quote_1d_close.md) |
 
 ## wind
@@ -129,6 +137,7 @@
 | `wind_cn_eq_index_mktinfo_1d_s_dq_close` | [wind_cn_eq_index_mktinfo_1d_s_dq_close.md](./wind_cn_eq_index_mktinfo_1d_s_dq_close.md) |
 | `wind_cn_eq_index_mktinfo_1d_s_dq_open` | [wind_cn_eq_index_mktinfo_1d_s_dq_open.md](./wind_cn_eq_index_mktinfo_1d_s_dq_open.md) |
 | `wind_cn_eq_index_mktinfo_1d_s_dq_preclose` | [wind_cn_eq_index_mktinfo_1d_s_dq_preclose.md](./wind_cn_eq_index_mktinfo_1d_s_dq_preclose.md) |
+| `wind_cn_eq_index_wanda_1d_close` | [wind_cn_eq_index_wanda_1d_close.md](./wind_cn_eq_index_wanda_1d_close.md) |
 | `wind_cn_eq_index_wanda_1d_s_dq_close` | [wind_cn_eq_index_wanda_1d_s_dq_close.md](./wind_cn_eq_index_wanda_1d_s_dq_close.md) |
 | `wind_cn_eq_index_wind_industries_mktinfo_1d_mv_total` | [wind_cn_eq_index_wind_industries_mktinfo_1d_mv_total.md](./wind_cn_eq_index_wind_industries_mktinfo_1d_mv_total.md) |
 | `wind_cn_eq_index_wind_industries_mktinfo_1d_s_dq_amount` | [wind_cn_eq_index_wind_industries_mktinfo_1d_s_dq_amount.md](./wind_cn_eq_index_wind_industries_mktinfo_1d_s_dq_amount.md) |
@@ -140,12 +149,14 @@
 | `wind_cn_eq_index_wind_industries_mktinfo_1d_s_dq_pctchange` | [wind_cn_eq_index_wind_industries_mktinfo_1d_s_dq_pctchange.md](./wind_cn_eq_index_wind_industries_mktinfo_1d_s_dq_pctchange.md) |
 | `wind_cn_eq_index_wind_industries_mktinfo_1d_s_dq_preclose` | [wind_cn_eq_index_wind_industries_mktinfo_1d_s_dq_preclose.md](./wind_cn_eq_index_wind_industries_mktinfo_1d_s_dq_preclose.md) |
 | `wind_cn_eq_index_wind_industries_mktinfo_1d_s_dq_volume` | [wind_cn_eq_index_wind_industries_mktinfo_1d_s_dq_volume.md](./wind_cn_eq_index_wind_industries_mktinfo_1d_s_dq_volume.md) |
+| `wind_cn_eq_industry_fund_portfolio_quarterly_t_leading_score` | [wind_cn_eq_industry_fund_portfolio_quarterly_t_leading_score.md](./wind_cn_eq_industry_fund_portfolio_quarterly_t_leading_score.md) |
 | `wind_cn_eq_stock_consensus_rolling_est_oper_revenue_yoy` | [wind_cn_eq_stock_consensus_rolling_est_oper_revenue_yoy.md](./wind_cn_eq_stock_consensus_rolling_est_oper_revenue_yoy.md) |
 | `wind_cn_eq_stock_consensus_rolling_est_oper_revenue_yoy2` | [wind_cn_eq_stock_consensus_rolling_est_oper_revenue_yoy2.md](./wind_cn_eq_stock_consensus_rolling_est_oper_revenue_yoy2.md) |
 | `wind_cn_eq_stock_consensus_rolling_net_profit_yoy` | [wind_cn_eq_stock_consensus_rolling_net_profit_yoy.md](./wind_cn_eq_stock_consensus_rolling_net_profit_yoy.md) |
 | `wind_cn_eq_stock_consensus_rolling_net_profit_yoy2` | [wind_cn_eq_stock_consensus_rolling_net_profit_yoy2.md](./wind_cn_eq_stock_consensus_rolling_net_profit_yoy2.md) |
 | `wind_cn_eq_stock_fininfo_is_mrq_statement408001000_ann_event` | [wind_cn_eq_stock_fininfo_is_mrq_statement408001000_ann_event.md](./wind_cn_eq_stock_fininfo_is_mrq_statement408001000_ann_event.md) |
 | `wind_cn_eq_stock_fininfo_is_q_less_oper_cost` | [wind_cn_eq_stock_fininfo_is_q_less_oper_cost.md](./wind_cn_eq_stock_fininfo_is_q_less_oper_cost.md) |
+| `wind_cn_eq_stock_fininfo_is_q_net_profit_after_ded_nr_lp` | [wind_cn_eq_stock_fininfo_is_q_net_profit_after_ded_nr_lp.md](./wind_cn_eq_stock_fininfo_is_q_net_profit_after_ded_nr_lp.md) |
 | `wind_cn_eq_stock_fininfo_is_q_oper_rev` | [wind_cn_eq_stock_fininfo_is_q_oper_rev.md](./wind_cn_eq_stock_fininfo_is_q_oper_rev.md) |
 | `wind_cn_eq_stock_fininfo_is_ttm_net_profit` | [wind_cn_eq_stock_fininfo_is_ttm_net_profit.md](./wind_cn_eq_stock_fininfo_is_ttm_net_profit.md) |
 | `wind_cn_eq_stock_fininfo_is_ttm_yoy_net_profit_after_ded_nr_lp` | [wind_cn_eq_stock_fininfo_is_ttm_yoy_net_profit_after_ded_nr_lp.md](./wind_cn_eq_stock_fininfo_is_ttm_yoy_net_profit_after_ded_nr_lp.md) |
@@ -161,4 +172,7 @@
 | `wind_cn_eq_stock_valinfo_1d_s_val_mv` | [wind_cn_eq_stock_valinfo_1d_s_val_mv.md](./wind_cn_eq_stock_valinfo_1d_s_val_mv.md) |
 | `wind_cn_eq_stock_valinfo_1d_s_val_pb_new` | [wind_cn_eq_stock_valinfo_1d_s_val_pb_new.md](./wind_cn_eq_stock_valinfo_1d_s_val_pb_new.md) |
 | `wind_cn_eq_stock_valinfo_1d_s_val_pe_ttm` | [wind_cn_eq_stock_valinfo_1d_s_val_pe_ttm.md](./wind_cn_eq_stock_valinfo_1d_s_val_pe_ttm.md) |
+| `wind_cn_eq_stock_valinfo_1d_tot_shr_today` | [wind_cn_eq_stock_valinfo_1d_tot_shr_today.md](./wind_cn_eq_stock_valinfo_1d_tot_shr_today.md) |
+| `wind_cn_fund_portfolio_quarterly_t_leading_score` | [wind_cn_fund_portfolio_quarterly_t_leading_score.md](./wind_cn_fund_portfolio_quarterly_t_leading_score.md) |
+| `wind_cn_fund_stock_portfolio_ootv_long` | [wind_cn_fund_stock_portfolio_ootv_long.md](./wind_cn_fund_stock_portfolio_ootv_long.md) |
 

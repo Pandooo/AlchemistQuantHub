@@ -6,10 +6,10 @@
 - matrix 来源: gogoal.consensus raw-state by con_year - con_np_yoy
 - matrix 类型: raw_direct
 - 数据变形描述: OTV PIT event: ann=con_date, biz=con_year-12-31; direct consensus field, no FY0/FY1/FY2 filtering
-- 初始化时间: 2026-06-04
-- 更新时间: 2026-06-04
+- 初始化时间: 2026-06-05
+- 更新时间: 2026-06-05
 - 初始化用户: agent
-- 当前版本: v1 (更新原因: 初始化)
+- 当前版本: v2 (更新原因: 初始化)
 
 ## 2. raw 使用描述
 - 来源 raw: [[raw/gogoal/consensus/README|consensus]]
@@ -29,3 +29,5 @@
 
 ### 4.2 同源其他可替代
 - [[matrix/gogoal_cn_eq_stock_consensus_by_year_con_np_type|gogoal_cn_eq_stock_consensus_by_year_con_np_type]]: 同 (源/大类/子类/类型) 不同 indicator: gogoal_cn_eq_stock_consensus_by_year_con_np_type
+- [[matrix/gogoal_cn_eq_stock_consensus_roll_raw_1d_con_np_roll|gogoal_cn_eq_stock_consensus_roll_raw_1d_con_np_roll]]: 同 (源/大类/子类/类型) 不同 indicator: gogoal_cn_eq_stock_consensus_roll_raw_1d_con_np_roll
+- [[matrix/gogoal_cn_eq_stock_consensus_by_year_con_or_yoy|gogoal_cn_eq_stock_consensus_by_year_con_or_yoy]]: 同 (源/大类/子类/类型) 不同 indicator: gogoal_cn_eq_stock_consensus_by_year_con_or_yoy

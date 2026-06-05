@@ -17,7 +17,7 @@ matrix_schema:
 - **API**: `rqdatac.get_factor(codes, factors, start_date, end_date, expect_df=True)`
 - **字段全集**: [[raw/ricequant/cn_cs_factor/FIELD_INDEX|cn_cs_factor FIELD_INDEX]]
 - **因子总数**: 13,482
-- **生成时间**: 2026-06-05T10:48:49
+- **生成时间**: 2026-06-05T11:43:07
 
 ## 分区结构
 
@@ -35,7 +35,7 @@ cn_cs_factor_all_1d_chunk1000/
 - **chunk 数**: 14
 - **每个 chunk 字段数**: 1000
 - **每批代码数**: 200
-- **并行进程数**: 4
+- **并行进程数**: 1
 - **股票池口径**: 年度有效 A 股股票池 (`listed_date <= year_end` 且 `de_listed_date` 为空或 `>= year_start`)
 - **年度下载顺序**: 2024, 2023, 2022, 2021, 2020, 2019, 2018, 2017, 2016, 2015, 2014, 2013, 2012, 2011, 2010
 - **主键**: `(secu_code, date)`

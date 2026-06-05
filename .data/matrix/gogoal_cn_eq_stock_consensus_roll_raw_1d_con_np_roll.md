@@ -6,10 +6,10 @@
 - matrix 来源: gogoal.consensus_roll raw-state - con_np_roll
 - matrix 类型: raw_direct
 - 数据变形描述: OTV direct supplier roll field; no extra smoothing, blending, or forward-fill transform
-- 初始化时间: 2026-06-04
-- 更新时间: 2026-06-04
+- 初始化时间: 2026-06-05
+- 更新时间: 2026-06-05
 - 初始化用户: agent
-- 当前版本: v1 (更新原因: 初始化)
+- 当前版本: v2 (更新原因: 初始化)
 
 ## 2. raw 使用描述
 - 来源 raw: [[raw/gogoal/consensus_roll/README|consensus_roll]]
@@ -18,7 +18,7 @@
 
 ## 3. 使用限制 + 数据局限
 - 适用范围: A 股全市场 GoGoal 滚动一致预期
-- 时间范围: 2006-01-04 - 2026-06-03
+- 时间范围: 2006-01-04 - 2026-06-04
 - 复权方式: 不复权
 - 频率: 1d
 - 已知局限: 字段本身是供应商 consensus_roll 结果；消费端若需再平滑或重构，必须在消费层实现。

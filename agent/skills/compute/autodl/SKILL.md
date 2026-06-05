@@ -1,6 +1,6 @@
 ---
 name: autodl
-description: 云GPU计算工具 (AutoDL 平台)。将 AQH 因子/策略代码+matrix/cache 打包，经 SSH/密码连接 AutoDL，上传数据、配置环境、守护进程多进程训练并回收结果。触发词：/auto-compute:autodl、AutoDL、云计算、GPU训练、SSH接管
+description: 云GPU计算工具 (AutoDL 平台)。将 AQH 因子/策略代码+matrix/temp_matrix/cache 打包，经 SSH/密码连接 AutoDL，上传数据、配置环境、守护进程多进程训练并回收结果。触发词：/auto-compute:autodl、AutoDL、云计算、GPU训练、SSH接管
 argument-hint: [name] [--ssh "ssh -p PORT root@HOST"]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 phase: forward
@@ -13,7 +13,7 @@ produces:
   - "<target>/cloud_deploy/code.tar.gz (代码包)"
   - "<target>/cloud_deploy/setup.sh + run.sh (AutoDL 远端入口脚本)"
   - "<target>/cloud_deploy/results/ 或 rounds/r{N}/ (collect 后回收的产物)"
-  - "/root/autodl-tmp/aqh/{code,.data,results,run_state}/ (远端执行事实源)"
+  - "/root/autodl-tmp/aqh/{code,.data,results,run_state}/ (远端执行事实源, 含 .data/matrix + .data/temp_matrix)"
   - "/root/autodl-fs/aqh/results/ (如挂载文件存储则备份结果)"
 skip-allowed: true
 ---
@@ -49,7 +49,7 @@ skip-allowed: true
 | factor | `factor/research/{user}/{name}/` | `exploration/factor.py` 或 `train.py` | `run_factor.py` + `run_backtest.py` |
 | strategy | `strategy/research/{user}/{style}/{name}/` | `exploration/strategy.py` | `run_backtest.py` |
 
-入口脚本: [[agent/skills/compute/autodl/scripts/pack.py|pack.py]] 自动检测目标类型、matrix 依赖、GPU 依赖、round 目录和入口命令。
+入口脚本: [[agent/skills/compute/autodl/scripts/pack.py|pack.py]] 自动检测目标类型、matrix/temp_matrix 依赖、GPU 依赖、round 目录和入口命令。对动态注册的多因子 `factor.py`，pack 会复用 `quant_core.factor.factor_class_registry.load_factor_classes()` 抽取真实 `dependencies/masks/post_processing`。
 
 ## §3 前置硬门槛 — GPU 必要性
 
@@ -82,6 +82,7 @@ deterministic 计算仍走 `quant_core.runtime.gpu_parallel`，入口为:
 - 先做单进程 smoke 获取峰值显存，再计算 `max_parallel`。
 - OOM 时降低 `--parallel`，不要改 SPEC 参数、训练窗口、batch 口径。
 - `sync.py run/full/handoff --parallel N` 会在远端设置 `AQH_MAX_PARALLEL=N`，由目标训练脚本或任务队列消费；目标没有并行入口时，不要虚构并行。
+- factor 默认入口会把 `AQH_MAX_PARALLEL` 传给 `run_factor.py --workers`，用于多因子按拓扑层的进程级并行。
 
 ## §5 标准 Handoff 流程
 
@@ -122,6 +123,7 @@ deterministic 计算仍走 `quant_core.runtime.gpu_parallel`，入口为:
 /root/autodl-tmp/aqh/
 ├── code/                 # code.tar.gz 解压后的 AQH 代码
 ├── .data/matrix/         # matrix 数据，data-align 增量同步
+├── .data/temp_matrix/    # research 临时矩阵，data-align 增量同步
 ├── envs/aqh-system-site/ # 持久 venv，优先继承系统 Python/PyTorch
 ├── results/{target}/     # run.sh 收集的结果
 ├── run_state/{target}/   # started_at / latest_log / done / exit_code
@@ -145,7 +147,7 @@ deterministic 计算仍走 `quant_core.runtime.gpu_parallel`，入口为:
 .venv/bin/python3 agent/skills/compute/autodl/scripts/sync.py collect --target {name}
 ```
 
-`data-align` 按 manifest 只同步缺失 matrix，使用 `rsync -L` 跟随打包 symlink。
+`data-align` 按 manifest 只同步缺失的 matrix/temp_matrix，使用 `rsync -L` 跟随打包 symlink。
 
 ### 7.2 公网网盘 / AutoDL 网盘
 
@@ -162,7 +164,7 @@ deterministic 计算仍走 `quant_core.runtime.gpu_parallel`，入口为:
 原则:
 
 - `/root/autodl-nas`、公网网盘、`/root/autodl-fs` 只做中转/备份。
-- 训练前把高 IO 数据 staging 到 `/root/autodl-tmp/aqh/.data/matrix`。
+- 训练前把高 IO 数据 staging 到 `/root/autodl-tmp/aqh/.data/matrix` 或 `/root/autodl-tmp/aqh/.data/temp_matrix`。
 - 小文件多时压缩或 rsync；不要逐文件 scp。
 
 ## §8 环境配置

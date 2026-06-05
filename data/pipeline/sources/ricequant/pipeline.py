@@ -622,7 +622,7 @@ class RqPipeline:
             raise ValueError("code_batch_size 必须大于 0")
         if workers <= 0:
             raise ValueError("workers 必须大于 0")
-        dataset_root = str(dataset_root).strip()
+        dataset_root = str(dataset_root).strip().strip("/")
         if dataset_root in DEPRECATED_FACTOR_ALL_DATASET_ROOTS:
             raise ValueError(
                 f"{dataset_root} 已废弃并禁止写入；全量因子续跑必须使用 {FACTOR_ALL_DATASET_ROOT}"

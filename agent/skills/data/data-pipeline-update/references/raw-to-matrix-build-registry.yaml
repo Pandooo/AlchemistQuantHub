@@ -770,6 +770,7 @@ contracts:
     runner: "MatrixUpdater(mode=incremental) + MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^ricequant_cn_eq_index_quote_1d_close(?:_csi_dividend)?$"
+      - "^ricequant_cn_indx_quote_1d_close$"
     raw_path_regex:
       - "^\\.data/raw/ricequant/cn_indx_quote_1d$"
     build:
@@ -790,6 +791,12 @@ contracts:
           extract_snippet: "load all yearly parquet partitions; pivot(index=date, columns=secu_code, values=close)"
           known_limitations:
             - "指数点位无复权概念；覆盖范围跟随本地 cn_indx_quote_1d raw 缓存。"
+        ricequant_cn_indx_quote_1d_close:
+          scope: "中国指数市场：本地 RiceQuant cn_indx_quote_1d 缓存内全部指数，保留 legacy cn_indx matrix 命名"
+          extract_snippet: "load all yearly parquet partitions; pivot(index=date, columns=secu_code, values=close)"
+          known_limitations:
+            - "指数点位无复权概念；覆盖范围跟随本地 cn_indx_quote_1d raw 缓存。"
+            - "该 matrix 保留历史 cn_indx 命名；新建指数行情 matrix 优先使用 cn_eq_index 命名。"
         ricequant_cn_eq_index_quote_1d_close_csi_dividend:
           row_filter:
             column: secu_code
@@ -1526,7 +1533,7 @@ contracts:
     action: matrix_rebuild
     runner: "MatrixBuilder.build_from_raw"
     matrix_regex:
-      - "^ricequant_cn_eq_stock_financial_1d_(?P<field>net_profit_parent_company_mrq_0|net_profit_parent_company_ttm_0|operating_revenue_mrq_0|cash_flow_from_operating_activities_mrq_0|cash_equivalent_mrq_0|dividend_amount_ttm0|return_on_invested_capital|return_on_invested_capital_lyr|return_on_invested_capital_ttm)$"
+      - "^ricequant_cn_eq_stock_financial_1d_(?P<field>net_profit_parent_company_mrq_0|net_profit_parent_company_ttm_0|operating_revenue_mrq_0|cash_flow_from_operating_activities_mrq_0|cash_equivalent_mrq_0|dividend_amount_ttm0|return_on_invested_capital|return_on_invested_capital_lyr|return_on_invested_capital_ttm|adjusted_earnings_per_share|adjusted_fully_diluted_earnings_per_share)$"
     raw_path_regex:
       - "^\\.data/raw/ricequant/cn_cs_factor_financial_1d$"
     build:
@@ -1558,6 +1565,45 @@ contracts:
         known_limitations:
           - "供应商预计算日频字段；若旧版公式需要季度 PIT 财报，优先使用 cn_cs_fin/*/ALL raw-state matrix。"
     notes: "RiceQuant financial_1d 直接字段，用于旧版基础因子中明确依赖供应商日频成品字段的项目。"
+
+  - id: ricequant_shares_1d_direct_fields
+    status: auto_ready
+    action: matrix_rebuild
+    runner: "MatrixBuilder.build_from_raw"
+    matrix_regex:
+      - "^ricequant_cn_eq_stock_shares_1d_(?P<field>total|circulation_a|free_circulation)$"
+    raw_path_regex:
+      - "^\\.data/raw/ricequant/cn_cs_shares_1d$"
+    build:
+      raw_dataset: rq_cn_cs_shares_1d
+      raw_cache_dir: ricequant/cn_cs_shares_1d
+      raw_path: ".data/raw/ricequant/cn_cs_shares_1d"
+      form: OTV
+      loader:
+        type: ParquetPartitionLoader
+        mode: full_history
+        select_columns: ["date", "secu_code", "{field}"]
+        dropna_subset: ["date", "secu_code", "{field}"]
+        drop_duplicates_subset: ["date", "secu_code"]
+      fields_spec:
+        date_col: date
+        ann_date_col: date
+        biz_date_col: date
+        symbol_col: secu_code
+        field: "{field}"
+      md_meta:
+        matrix_source: "ricequant.cn_cs_shares_1d - {field}"
+        transform_desc: "OTV direct daily share-capital field (ann=biz=date)"
+        raw_path: ".data/raw/ricequant/cn_cs_shares_1d"
+        raw_fields: ["date", "secu_code", "{field}"]
+        extract_snippet: "raw[['date','secu_code','{field}']].dropna(...) -> pivot(ann=biz=date)"
+        scope: "A 股全市场股本数据"
+        adjusted: "不复权"
+        frequency: "1d"
+        known_limitations:
+          - "股本字段单位为股；覆盖范围和字段非空区间跟随本地 RiceQuant cn_cs_shares_1d raw 缓存。"
+          - "日频股本数据 ann_date 与 biz_date 均使用 RiceQuant 返回日期。"
+    notes: "RiceQuant shares_1d 直接字段，用于 total/circulation_a/free_circulation 等基础股本 matrix。"
 
   - id: ricequant_holder_number_direct_fields
     status: auto_ready

@@ -7,8 +7,8 @@
 - matrix 类型: source_normalized
 - 数据变形描述: event_state_snapshot: SW1 industry-index component snapshots -> event-date stock firstindustrycode state
 - 派生公式: source_normalized: filter RiceQuant cn_indx_component to SW1 first-level industry indices; maintain each industry index complete component state; combine active SW1 indices by event date into stock -> 801xxx industry code.
-- 初始化时间: 2026-06-04
-- 更新时间: 2026-06-04
+- 初始化时间: 2026-06-05
+- 更新时间: 2026-06-05
 - 初始化用户: agent
 - 当前版本: v1 (更新原因: 使用 RiceQuant index_components 替换 Gild 申万一级行业成分)
 
@@ -19,7 +19,7 @@
 
 ## 3. 使用限制 + 数据局限
 - 适用范围: A股全市场申万一级行业归属；列为 RiceQuant A 股股票全集
-- 时间范围: 2005-01-31 - 2026-06-04
+- 时间范围: 2005-01-31 - 2026-06-05
 - 复权方式: not applicable
 - 频率: event_state_snapshot
 - 已知局限: ann_date=biz_date=RiceQuant index_components 快照日期；供应商未提供独立公告日。; 只使用 801010-801230、801710-801790、801880、801890、801950-801980 等申万一级行业指数。; 同一股票若在同一事件日落入多个 active 一级行业，按较新发布行业指数代码覆盖；summary 记录 duplicate_assignments。; matrix 值为申万一级行业指数数字代码，如 801010.0；NaN 表示该事件日无 active 行业状态。; 消费端应使用 MatrixAdapter.load_state_panel/state_at 做 row-level as-of 展开。

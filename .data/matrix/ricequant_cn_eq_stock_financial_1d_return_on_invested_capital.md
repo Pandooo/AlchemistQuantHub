@@ -28,7 +28,9 @@
 - (待 agent 补充)
 
 ### 4.2 同源其他可替代
+- [[matrix/ricequant_cn_eq_stock_financial_1d_adjusted_fully_diluted_earnings_per_share|ricequant_cn_eq_stock_financial_1d_adjusted_fully_diluted_earnings_per_share]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_financial_1d_adjusted_fully_diluted_earnings_per_share
 - [[matrix/ricequant_cn_eq_stock_financial_1d_dividend_amount_ttm0|ricequant_cn_eq_stock_financial_1d_dividend_amount_ttm0]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_financial_1d_dividend_amount_ttm0
 - [[matrix/ricequant_cn_eq_stock_financial_1d_return_on_invested_capital_ttm|ricequant_cn_eq_stock_financial_1d_return_on_invested_capital_ttm]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_financial_1d_return_on_invested_capital_ttm
 - [[matrix/ricequant_cn_eq_stock_financial_1d_return_on_invested_capital_lyr|ricequant_cn_eq_stock_financial_1d_return_on_invested_capital_lyr]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_financial_1d_return_on_invested_capital_lyr
+- [[matrix/ricequant_cn_eq_stock_financial_1d_adjusted_earnings_per_share|ricequant_cn_eq_stock_financial_1d_adjusted_earnings_per_share]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_financial_1d_adjusted_earnings_per_share
 - [[matrix/ricequant_cn_eq_stock_financial_1d_net_profit_parent_company_ttm_0|ricequant_cn_eq_stock_financial_1d_net_profit_parent_company_ttm_0]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_financial_1d_net_profit_parent_company_ttm_0

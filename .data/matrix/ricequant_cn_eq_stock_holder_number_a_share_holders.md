@@ -6,8 +6,8 @@
 - matrix 来源: ricequant.cn_cs_holder_number - a_share_holders
 - matrix 类型: raw_direct
 - 数据变形描述: OTV PIT holder-number field: ann=info_date, biz=end_date
-- 初始化时间: 2026-06-04
-- 更新时间: 2026-06-04
+- 初始化时间: 2026-06-05
+- 更新时间: 2026-06-05
 - 初始化用户: agent
 - 当前版本: v1 (更新原因: 初始化)
 

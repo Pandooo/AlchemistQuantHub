@@ -7,8 +7,8 @@
 - matrix 类型: source_normalized
 - 数据变形描述: market trading_date list -> MultiIndex(ann_date=biz_date=trading_date) x market is_open
 - 派生公式: source_normalized: raw trading_calendar rows list open trading dates; matrix converts row existence for the requested market into is_open=1.0.
-- 初始化时间: 2026-06-04
-- 更新时间: 2026-06-04
+- 初始化时间: 2026-06-05
+- 更新时间: 2026-06-05
 - 初始化用户: agent
 - 当前版本: v1 (更新原因: 补齐 FactorRunner 标准交易日历锚点)
 

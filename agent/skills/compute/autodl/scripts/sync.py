@@ -326,6 +326,16 @@ def load_manifest(target: str) -> dict:
     sys.exit(1)
 
 
+def _group_manifest_data_deps(manifest: dict) -> dict[str, list[dict]]:
+    deps = manifest.get("deps", {})
+    data_deps = deps.get("matrix_deps", [])
+    grouped: dict[str, list[dict]] = {}
+    for dep in data_deps:
+        layer = dep.get("layer", "matrix")
+        grouped.setdefault(layer, []).append(dep)
+    return grouped
+
+
 # ── 操作实现 ──────────────────────────────────────────────────────────
 
 
@@ -341,7 +351,7 @@ def do_deploy(cfg: SSHConfig, target: str):
     print(f"\n=== 部署代码: {target} ===\n")
 
     print("[1/4] 创建远端目录...")
-    ssh_exec(cfg, f"mkdir -p {REMOTE_BASE}/code {REMOTE_BASE}/.data/matrix {REMOTE_BASE}/results {REMOTE_BASE}/envs {REMOTE_BASE}/archive {REMOTE_BASE}/run_state",
+    ssh_exec(cfg, f"mkdir -p {REMOTE_BASE}/code {REMOTE_BASE}/.data/matrix {REMOTE_BASE}/.data/temp_matrix {REMOTE_BASE}/results {REMOTE_BASE}/envs {REMOTE_BASE}/archive {REMOTE_BASE}/run_state",
              stream=False)
 
     print("[2/4] 上传代码包...")
@@ -365,27 +375,36 @@ def do_deploy(cfg: SSHConfig, target: str):
 
 
 def do_data(cfg: SSHConfig, target: str):
-    """同步 matrix 数据到远端 (rsync, 跟随符号链接)。"""
+    """同步 manifest 声明的数据到远端 (rsync, 跟随符号链接)。"""
     manifest = load_manifest(target)
     target_dir = _find_target_dir(target)
     if not target_dir:
         sys.exit(1)
-    data_dir = target_dir / "cloud_deploy" / "data" / "matrix"
+    data_root = target_dir / "cloud_deploy" / "data"
+    grouped = _group_manifest_data_deps(manifest)
 
-    if not data_dir.exists():
+    if not data_root.exists() or not grouped:
         print("[ERROR] 数据目录不存在，请先 pack")
         sys.exit(1)
 
-    print(f"\n=== 同步 matrix 数据: {target} ===\n")
-    print(f"数据源: {data_dir}")
-    print(f"远端目标: {REMOTE_BASE}/.data/matrix/\n")
+    print(f"\n=== 同步数据: {target} ===\n")
 
-    _rsync_with_sshpass(
-        cfg,
-        str(data_dir) + "/",
-        f"{cfg.user}@{cfg.host}:{REMOTE_BASE}/.data/matrix/",
-        ["-L", "--exclude", "__pycache__"],
-    )
+    for layer, deps in sorted(grouped.items()):
+        data_dir = data_root / layer
+        if not data_dir.exists():
+            print(f"  [WARN] 本地部署数据目录不存在，跳过: {data_dir.relative_to(ROOT)}")
+            continue
+        remote_dir = f"{REMOTE_BASE}/.data/{layer}/"
+        print(f"数据层: {layer} ({len(deps)} 个)")
+        print(f"  数据源: {data_dir}")
+        print(f"  远端目标: {remote_dir}")
+        ssh_exec(cfg, f"mkdir -p {shlex.quote(remote_dir)}", stream=False)
+        _rsync_with_sshpass(
+            cfg,
+            str(data_dir) + "/",
+            f"{cfg.user}@{cfg.host}:{remote_dir}",
+            ["-L", "--exclude", "__pycache__"],
+        )
     print(f"\n数据同步完成。")
 
 
@@ -585,57 +604,64 @@ def do_collect(cfg: SSHConfig, target: str):
 
 
 def do_data_align(cfg: SSHConfig, target: str, dry_run: bool = False):
-    """数据对齐: 对比远端 .data/matrix 与目标所需 matrix，增量同步差异。"""
+    """数据对齐: 对比远端 .data/{layer} 与目标所需数据，增量同步差异。"""
     manifest = load_manifest(target)
-    deps = manifest.get("deps", {})
-    matrix_deps = deps.get("matrix_deps", [])
+    grouped = _group_manifest_data_deps(manifest)
 
-    if not matrix_deps:
+    if not grouped:
         print("[WARN] 目标无 matrix 数据依赖，跳过")
         return
 
     mode = "预览" if dry_run else "同步"
     print(f"\n=== 数据对齐 ({mode}): {target} ===\n")
-    print(f"Matrix 依赖: {len(matrix_deps)} 个\n")
+    total_deps = sum(len(v) for v in grouped.values())
+    layer_text = ", ".join(f"{layer}={len(deps)}" for layer, deps in sorted(grouped.items()))
+    print(f"数据依赖: {total_deps} 个 ({layer_text})\n")
 
-    remote_files = ssh_ls(cfg, f"{REMOTE_BASE}/.data/matrix/")
-    remote_set = set(remote_files)
+    missing_by_layer: dict[str, list[dict]] = {}
+    for layer, layer_deps in sorted(grouped.items()):
+        remote_dir = f"{REMOTE_BASE}/.data/{layer}/"
+        remote_files = ssh_ls(cfg, remote_dir)
+        remote_set = set(remote_files)
+        print(f"--- {layer} ---")
+        for dep in layer_deps:
+            fname = f"{dep['name']}.parquet"
+            if fname not in remote_set:
+                missing_by_layer.setdefault(layer, []).append(dep)
+                print(f"  [缺] {dep['name']} ({dep.get('size_mb', '?')} MB)")
+            else:
+                print(f"  [有] {dep['name']}")
 
-    missing = []
-    for dep in matrix_deps:
-        fname = f"{dep['name']}.parquet"
-        if fname not in remote_set:
-            missing.append(dep)
-            print(f"  [缺] {dep['name']} ({dep.get('size_mb', '?')} MB)")
-        else:
-            print(f"  [有] {dep['name']}")
-
-    if not missing:
-        print(f"\n所有 matrix 已在远端，无需同步。")
+    if not missing_by_layer:
+        print(f"\n所有数据依赖已在远端，无需同步。")
         return
 
-    total_missing = sum(d.get("size_mb", 0) for d in missing)
-    print(f"\n缺失: {len(missing)} 个 matrix, 总计 {total_missing:.0f} MB")
+    missing_count = sum(len(v) for v in missing_by_layer.values())
+    total_missing = sum(d.get("size_mb", 0) for deps in missing_by_layer.values() for d in deps)
+    print(f"\n缺失: {missing_count} 个数据文件, 总计 {total_missing:.0f} MB")
 
     if dry_run:
         print("(预览模式)")
         return
 
-    # rsync 缺失的 matrix 文件
-    include_args = []
-    for dep in missing:
-        include_args.extend(["--include", f"{dep['name']}.parquet"])
-        include_args.extend(["--include", f"{dep['name']}.md"])
-    include_args.extend(["--exclude", "*"])
+    # rsync 缺失的数据文件
+    for layer, missing in sorted(missing_by_layer.items()):
+        include_args = []
+        for dep in missing:
+            include_args.extend(["--include", f"{dep['name']}.parquet"])
+            include_args.extend(["--include", f"{dep['name']}.md"])
+        include_args.extend(["--exclude", "*"])
 
-    matrix_dir = ROOT / ".data" / "matrix"
-    _rsync_with_sshpass(
-        cfg,
-        str(matrix_dir) + "/",
-        f"{cfg.user}@{cfg.host}:{REMOTE_BASE}/.data/matrix/",
-        include_args,
-    )
-    print(f"\n对齐完成: 已同步 {len(missing)} 个 matrix")
+        local_dir = ROOT / ".data" / layer
+        remote_dir = f"{REMOTE_BASE}/.data/{layer}/"
+        ssh_exec(cfg, f"mkdir -p {shlex.quote(remote_dir)}", stream=False)
+        _rsync_with_sshpass(
+            cfg,
+            str(local_dir) + "/",
+            f"{cfg.user}@{cfg.host}:{remote_dir}",
+            include_args,
+        )
+    print(f"\n对齐完成: 已同步 {missing_count} 个数据文件")
 
 
 def do_status(cfg: SSHConfig, target: str | None = None):
@@ -662,6 +688,7 @@ du -sh {REMOTE_BASE}/* 2>/dev/null || echo "目录不存在"
 echo ""
 echo "--- Matrix 数据 ---"
 ls {REMOTE_BASE}/.data/matrix/*.parquet 2>/dev/null | wc -l | xargs -I{{}} echo "{{}} 个 matrix 文件"
+ls {REMOTE_BASE}/.data/temp_matrix/*.parquet 2>/dev/null | wc -l | xargs -I{{}} echo "{{}} 个 temp_matrix 文件"
 echo ""
 echo "--- 守护会话 ---"
 tmux list-sessions 2>/dev/null || screen -ls 2>/dev/null || echo "无 tmux/screen 会话"

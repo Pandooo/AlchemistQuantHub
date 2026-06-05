@@ -552,6 +552,8 @@
 | cash_flow_from_operating_activities_mrq_0 | float64 | 经营活动现金流净额 MRQ 口径 |
 | cash_equivalent_mrq_0 | float64 | 现金及现金等价物 MRQ 口径 |
 | dividend_amount_ttm0 | float64 | 分红金额 TTM0 口径 |
+| adjusted_earnings_per_share | float64 | 扣非每股收益候选口径 |
+| adjusted_fully_diluted_earnings_per_share | float64 | 扣非全面摊薄每股收益候选口径 |
 
 ## [[raw/ricequant/cn_cs_factor/FIELD_INDEX|cn_cs_factor_profitability_1d]] — A股经营因子（日度）
 

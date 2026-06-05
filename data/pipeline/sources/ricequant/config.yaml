@@ -788,6 +788,9 @@ datasets:
       - cash_flow_from_operating_activities_mrq_0
       - cash_equivalent_mrq_0
       - dividend_amount_ttm0
+      # legacy EPS 加速度候选口径
+      - adjusted_earnings_per_share
+      - adjusted_fully_diluted_earnings_per_share
     batch_size: 200
   cn_cs_performance:
     mode: D

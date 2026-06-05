@@ -24,6 +24,8 @@ TARGET_FIELDS = (
     "cash_flow_from_operating_activities_mrq_0",
     "cash_equivalent_mrq_0",
     "dividend_amount_ttm0",
+    "adjusted_earnings_per_share",
+    "adjusted_fully_diluted_earnings_per_share",
     "return_on_invested_capital",
     "return_on_invested_capital_lyr",
     "return_on_invested_capital_ttm",

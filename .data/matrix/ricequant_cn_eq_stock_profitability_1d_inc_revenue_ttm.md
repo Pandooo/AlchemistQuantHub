@@ -6,8 +6,8 @@
 - matrix 来源: ricequant.cn_cs_factor_profitability_1d - inc_revenue_ttm
 - matrix 类型: raw_direct
 - 数据变形描述: OTV direct profitability factor pivot (ann==biz=date)
-- 初始化时间: 2026-06-04
-- 更新时间: 2026-06-04
+- 初始化时间: 2026-06-05
+- 更新时间: 2026-06-05
 - 初始化用户: agent
 - 当前版本: v1 (更新原因: 初始化)
 
@@ -18,7 +18,7 @@
 
 ## 3. 使用限制 + 数据局限
 - 适用范围: A 股全市场
-- 时间范围: 2002-08-08 - 2026-06-04
+- 时间范围: 2002-08-08 - 2026-06-05
 - 复权方式: 不复权
 - 频率: 1d
 - 已知局限: 米筐经营因子为 RQData 预计算 PIT 日频因子；上市不足 12 个月或部分行业可能为空。

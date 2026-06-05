@@ -6,8 +6,8 @@
 - matrix 来源: ricequant.cn_cs_instrument — listed_date/de_listed_date
 - matrix 类型: raw_direct
 - 数据变形描述: all-market OTV membership: listed_date=1, de_listed_date=0 → trading-calendar as-of → date × symbol 0/1
-- 初始化时间: 2026-06-04
-- 更新时间: 2026-06-04
+- 初始化时间: 2026-06-05
+- 更新时间: 2026-06-05
 - 初始化用户: codex
 - 当前版本: v3 (更新原因: 区间 membership 改为 as-of 构建并切换到 ricequant 日历锚)
 
@@ -18,7 +18,7 @@
 
 ## 3. 使用限制 + 数据局限
 - 适用范围: A股全市场
-- 时间范围: 2000-01-04 - 2026-06-03
+- 时间范围: 2000-01-04 - 2026-06-04
 - 复权方式: 不复权
 - 频率: 1d
 - 已知局限: 米筐 cn_cs_instrument 不含北交所; 日历锚使用 ricequant_cn_eq_stock_quote_1d_close; de_listed_date=0000-00-00 按仍在市处理

@@ -31,6 +31,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[5]
 MATRIX_DIR = ROOT / ".data" / "matrix"
+TEMP_MATRIX_DIR = ROOT / ".data" / "temp_matrix"
+DATA_LAYER_DIRS = {
+    "matrix": MATRIX_DIR,
+    "temp_matrix": TEMP_MATRIX_DIR,
+}
+
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 
 # ── 目标发现 ──────────────────────────────────────────────────────────
@@ -72,6 +80,7 @@ class TargetDeps:
     user: str
     entry_cmd: str | None = None
     runner_script: str | None = None
+    data_warnings: list[str] = field(default_factory=list)
     matrix_deps: list[dict] = field(default_factory=list)
     gpu_packages: list[str] = field(default_factory=list)
     total_data_mb: float = 0
@@ -116,15 +125,31 @@ def _scan_imports(py_file: Path) -> set[str]:
     return modules
 
 
-def _scan_matrix_deps(target_dir: Path) -> list[str]:
-    """扫描目标 .py 文件中的 matrix 数据依赖。
+def _add_dep_candidate(
+    candidates: dict[str, dict],
+    name: str,
+    *,
+    window: int = 1,
+    source: str,
+):
+    if not name:
+        return
+    item = candidates.setdefault(
+        name,
+        {"name": name, "window": 0, "sources": set()},
+    )
+    item["window"] = max(int(item.get("window") or 0), int(window or 1))
+    item["sources"].add(source)
+
+
+def _scan_ast_matrix_dep_candidates(target_dir: Path) -> dict[str, dict]:
+    """扫描目标 .py 文件中的数据依赖候选。
 
     从以下模式提取 matrix 名:
     - Dependency("matrix_name", ...) — BaseFactor 声明
     - get_matrix("matrix_name") — MatrixAdapter 调用
-    - 字符串字面量匹配已有 matrix 文件
     """
-    names: set[str] = set()
+    candidates: dict[str, dict] = {}
     for py_file in target_dir.rglob("*.py"):
         if "__pycache__" in py_file.parts:
             continue
@@ -144,17 +169,160 @@ def _scan_matrix_deps(target_dir: Path) -> list[str]:
             if (is_dep or is_get) and node.args:
                 arg = node.args[0]
                 if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
-                    names.add(arg.value)
+                    _add_dep_candidate(candidates, arg.value, source="ast")
 
         for m in re.finditer(r'get_matrix\s*\(\s*["\']([^"\']+)["\']', text):
-            names.add(m.group(1))
+            _add_dep_candidate(candidates, m.group(1), source="regex")
 
-    result = []
-    for n in sorted(names):
-        parquet = MATRIX_DIR / f"{n}.parquet"
-        if parquet.exists():
-            result.append(n)
-    return result
+    return candidates
+
+
+def _target_factor_py(info: TargetInfo) -> Path | None:
+    if info.target_type != "factor":
+        return None
+    for candidate in (
+        info.target_dir / "exploration" / "factor.py",
+        info.target_dir / "factor.py",
+    ):
+        if candidate.exists():
+            return candidate
+    return None
+
+
+def _scan_factor_class_dep_candidates(info: TargetInfo) -> tuple[dict[str, dict], list[str]]:
+    """通过 BaseFactor 加载入口抽取运行时动态 dependencies/masks/post_processing。
+
+    legacy_single_factors_daily 等项目会用 type(...) 动态注册大量因子类，AST 扫描看不到
+    _dependencies_for() 的结果。这里复用 quant_core 的标准加载入口，保证 pack 与 runner
+    看到的是同一批类声明。
+    """
+    candidates: dict[str, dict] = {}
+    warnings: list[str] = []
+    factor_py = _target_factor_py(info)
+    if not factor_py:
+        return candidates, warnings
+
+    try:
+        from quant_core.factor.factor_class_registry import load_factor_classes
+    except Exception as exc:
+        warnings.append(f"无法导入 load_factor_classes: {type(exc).__name__}: {exc}")
+        return candidates, warnings
+
+    try:
+        classes = load_factor_classes(factor_py)
+    except Exception as exc:
+        warnings.append(
+            f"load_factor_classes 失败: {factor_py.relative_to(ROOT)}: {type(exc).__name__}: {exc}"
+        )
+        return candidates, warnings
+
+    for cls in classes:
+        for dep in getattr(cls, "dependencies", ()) or ():
+            field = getattr(dep, "field", None)
+            if field is None:
+                field = str(dep)
+            _add_dep_candidate(
+                candidates,
+                str(field),
+                window=int(getattr(dep, "window", 1) or 1),
+                source="factor_class.dependencies",
+            )
+        for mask in getattr(cls, "masks", ()) or ():
+            field = getattr(mask, "field", None)
+            if field:
+                _add_dep_candidate(
+                    candidates,
+                    str(field),
+                    window=1,
+                    source="factor_class.masks",
+                )
+        for step in getattr(cls, "post_processing", ()) or ():
+            params = getattr(step, "params", None) or {}
+            if isinstance(params, dict):
+                field = params.get("field")
+                if field:
+                    _add_dep_candidate(
+                        candidates,
+                        str(field),
+                        window=1,
+                        source="factor_class.post_processing",
+                    )
+
+    return candidates, warnings
+
+
+def _scan_spec_dep_candidates(spec_path: Path) -> dict[str, dict]:
+    candidates: dict[str, dict] = {}
+    if not spec_path.exists():
+        return candidates
+    text = spec_path.read_text(encoding="utf-8")
+    for m in re.finditer(r'`([a-z][a-z0-9_]+_[a-z0-9_]+)`', text):
+        _add_dep_candidate(candidates, m.group(1), source="spec")
+    return candidates
+
+
+def _merge_dep_candidates(*items: dict[str, dict]) -> dict[str, dict]:
+    merged: dict[str, dict] = {}
+    for candidates in items:
+        for name, item in candidates.items():
+            for source in item.get("sources", set()) or {"unknown"}:
+                _add_dep_candidate(
+                    merged,
+                    name,
+                    window=int(item.get("window", 1) or 1),
+                    source=str(source),
+                )
+    return merged
+
+
+def _resolve_data_deps(candidates: dict[str, dict]) -> tuple[list[dict], list[str]]:
+    resolved: dict[tuple[str, str], dict] = {}
+    warnings: list[str] = []
+    for name, item in sorted(candidates.items()):
+        matched = False
+        has_glob = any(ch in name for ch in "*?[")
+        for layer, layer_dir in DATA_LAYER_DIRS.items():
+            if has_glob:
+                paths = sorted(layer_dir.glob(f"{name}.parquet"))
+            else:
+                paths = [layer_dir / f"{name}.parquet"]
+            for parquet in paths:
+                if not parquet.exists():
+                    continue
+                matched = True
+                actual_name = parquet.stem
+                key = (layer, actual_name)
+                dep = resolved.setdefault(
+                    key,
+                    {
+                        "name": actual_name,
+                        "layer": layer,
+                        "path": str(parquet.relative_to(ROOT)),
+                        "metadata_path": str(parquet.with_suffix(".md").relative_to(ROOT)),
+                        "size_mb": 0.0,
+                        "exists": True,
+                        "metadata_exists": parquet.with_suffix(".md").exists(),
+                        "window": 0,
+                        "sources": set(),
+                        "patterns": set(),
+                    },
+                )
+                dep["size_mb"] = round(_file_size_mb(parquet), 1)
+                dep["metadata_exists"] = parquet.with_suffix(".md").exists()
+                dep["window"] = max(int(dep.get("window") or 0), int(item.get("window", 1) or 1))
+                dep["sources"].update(item.get("sources", set()) or {"unknown"})
+                if has_glob:
+                    dep["patterns"].add(name)
+        if not matched and any(name.startswith(prefix) for prefix in ("ricequant_", "wind_", "gild_", "gogoal_", "temp_", "manual_")):
+            sources = ",".join(sorted(item.get("sources", set()) or {"unknown"}))
+            warnings.append(f"未找到数据依赖文件: {name} (sources={sources})")
+
+    output: list[dict] = []
+    for dep in resolved.values():
+        dep["sources"] = sorted(dep["sources"])
+        dep["patterns"] = sorted(dep["patterns"])
+        output.append(dep)
+    return sorted(output, key=lambda d: (-d["size_mb"], d["layer"], d["name"])), warnings
 
 
 def _detect_gpu_packages(target_dir: Path) -> list[str]:
@@ -235,6 +403,7 @@ def _detect_entry(info: TargetInfo) -> tuple[str | None, str | None]:
                 runner,
                 f"--factor-py {factor_py.relative_to(ROOT)}",
                 f"--round-dir {{ROUND_DIR}}",
+                "--workers ${AQH_MAX_PARALLEL:-1}",
             ]
             if spec_md.exists():
                 cmd_parts.append(f"--spec-md {spec_md.relative_to(ROOT)}")
@@ -266,42 +435,24 @@ def analyze(name: str) -> TargetDeps:
         sys.exit(1)
 
     entry_cmd, runner_script = _detect_entry(info)
-    matrix_names = _scan_matrix_deps(info.target_dir)
+    ast_candidates = _scan_ast_matrix_dep_candidates(info.target_dir)
+    class_candidates, class_warnings = _scan_factor_class_dep_candidates(info)
 
-    matrix_deps = []
-    total_mb = 0.0
-    for mn in matrix_names:
-        parquet = MATRIX_DIR / f"{mn}.parquet"
-        size = _file_size_mb(parquet)
-        matrix_deps.append({
-            "name": mn,
-            "path": f".data/matrix/{mn}.parquet",
-            "size_mb": round(size, 1),
-            "exists": parquet.exists(),
-        })
-        total_mb += size
-
-    # SPEC.md 中声明但代码未直接引用的 matrix (从 §5 表格提取)
+    # SPEC.md 中声明但代码未直接引用的数据依赖 (从 §5 表格提取)
     spec_path = info.target_dir / "SPEC.md"
     spec_rel = None
+    spec_candidates: dict[str, dict] = {}
     if spec_path.exists():
         spec_rel = str(spec_path.relative_to(ROOT))
-        existing_names = {d["name"] for d in matrix_deps}
-        text = spec_path.read_text(encoding="utf-8")
-        for m in re.finditer(r'`([a-z][a-z0-9_]+_[a-z0-9_]+)`', text):
-            candidate = m.group(1)
-            if candidate in existing_names:
-                continue
-            parquet = MATRIX_DIR / f"{candidate}.parquet"
-            if parquet.exists():
-                size = _file_size_mb(parquet)
-                matrix_deps.append({
-                    "name": candidate,
-                    "path": f".data/matrix/{candidate}.parquet",
-                    "size_mb": round(size, 1),
-                    "exists": True,
-                })
-                total_mb += size
+        spec_candidates = _scan_spec_dep_candidates(spec_path)
+
+    merged_candidates = _merge_dep_candidates(
+        ast_candidates,
+        class_candidates,
+        spec_candidates,
+    )
+    matrix_deps, missing_warnings = _resolve_data_deps(merged_candidates)
+    total_mb = sum(float(d.get("size_mb", 0)) for d in matrix_deps)
 
     # 预计算缓存
     cache_dir = None
@@ -321,6 +472,7 @@ def analyze(name: str) -> TargetDeps:
         user=info.user,
         entry_cmd=entry_cmd,
         runner_script=runner_script,
+        data_warnings=class_warnings + missing_warnings,
         matrix_deps=sorted(matrix_deps, key=lambda d: -d["size_mb"]),
         gpu_packages=_detect_gpu_packages(info.target_dir),
         total_data_mb=round(total_mb, 1),
@@ -439,7 +591,7 @@ FS_BACKUP="/root/autodl-fs/aqh"
 NAS_DIR="/root/autodl-nas"
 
 echo "=== [1/6] 创建目录结构 ==="
-mkdir -p "$CODE_DIR" "$RESULTS_DIR" "$DATA_DIR/matrix" "$ENV_DIR" "$WORK_DIR/archive" "$WORK_DIR/run_state"
+mkdir -p "$CODE_DIR" "$RESULTS_DIR" "$DATA_DIR/matrix" "$DATA_DIR/temp_matrix" "$ENV_DIR" "$WORK_DIR/archive" "$WORK_DIR/run_state"
 
 echo "=== [2/6] 检查 AutoDL 存储目录 ==="
 echo "  工作目录: $WORK_DIR"
@@ -688,16 +840,19 @@ def pack(name: str, include_cache: bool = False):
     code_size = code_tar.stat().st_size / (1024 * 1024)
     print(f"  代码包: {code_size:.1f} MB ({len(code_files)} 文件)")
 
-    # 2. 组织数据 (matrix 文件符号链接)
+    # 2. 组织数据 (matrix/temp_matrix 文件符号链接)
     print("[2/5] 组织数据目录...")
-    data_dir = deploy_dir / "data" / "matrix"
-    data_dir.mkdir(parents=True)
+    data_root = deploy_dir / "data"
+    for layer in DATA_LAYER_DIRS:
+        (data_root / layer).mkdir(parents=True, exist_ok=True)
 
     linked_data = []
     for dep in deps.matrix_deps:
         if not dep["exists"]:
-            print(f"  [WARN] matrix 不存在: {dep['name']}")
+            print(f"  [WARN] 数据依赖不存在: {dep['name']}")
             continue
+        layer = dep.get("layer", "matrix")
+        data_dir = data_root / layer
         src = ROOT / dep["path"]
         dst = data_dir / f"{dep['name']}.parquet"
         if dst.exists() or dst.is_symlink():
@@ -705,13 +860,13 @@ def pack(name: str, include_cache: bool = False):
         dst.symlink_to(src)
         linked_data.append(dep)
         # 同时链接 .md 元数据
-        md_src = MATRIX_DIR / f"{dep['name']}.md"
+        md_src = src.with_suffix(".md")
         if md_src.exists():
             md_dst = data_dir / f"{dep['name']}.md"
             if md_dst.exists() or md_dst.is_symlink():
                 md_dst.unlink()
             md_dst.symlink_to(md_src)
-        print(f"  链接: {dep['name']} ({dep['size_mb']:.0f} MB)")
+        print(f"  链接: {layer}/{dep['name']} ({dep['size_mb']:.0f} MB)")
 
     # 3. 可选: 预计算缓存
     if include_cache and deps.cache_dir:
@@ -742,7 +897,7 @@ def pack(name: str, include_cache: bool = False):
         "deps": asdict(deps),
         "code_files": len(code_files),
         "code_size_mb": round(code_size, 1),
-        "data_linked": [d["name"] for d in linked_data],
+        "data_linked": [d["path"] for d in linked_data],
         "include_cache": include_cache,
     }
     (deploy_dir / "manifest.json").write_text(
@@ -752,7 +907,11 @@ def pack(name: str, include_cache: bool = False):
     print(f"[5/5] 打包完成!\n")
     print(f"  部署包位置: {deploy_dir.relative_to(ROOT)}")
     print(f"  代码包: code.tar.gz ({code_size:.1f} MB)")
-    print(f"  数据依赖: {len(linked_data)} 个 matrix, 总计 {deps.total_data_mb:.0f} MB")
+    by_layer: dict[str, int] = {}
+    for dep in linked_data:
+        by_layer[dep.get("layer", "matrix")] = by_layer.get(dep.get("layer", "matrix"), 0) + 1
+    layer_text = ", ".join(f"{layer}={count}" for layer, count in sorted(by_layer.items())) or "无"
+    print(f"  数据依赖: {len(linked_data)} 个 ({layer_text}), 总计 {deps.total_data_mb:.0f} MB")
     if include_cache:
         print(f"  预计算缓存: {deps.cache_size_mb:.0f} MB")
     print(f"\n  下一步: sync.py deploy --target {name}")
@@ -784,11 +943,21 @@ def print_analysis(deps: TargetDeps):
     else:
         print("  无 (⚠️ Phase 0 检查: 可能不需要 GPU)")
 
-    print(f"\n--- Matrix 数据依赖 ---")
+    print(f"\n--- 数据依赖 ---")
     for dep in deps.matrix_deps:
         marker = "✓" if dep["exists"] else "✗"
-        print(f"  {marker} {dep['name']} ({dep['size_mb']:.0f} MB)")
+        layer = dep.get("layer", "matrix")
+        sources = ",".join(dep.get("sources", []))
+        meta = "" if dep.get("metadata_exists", False) else " [WARN: 缺 .md]"
+        print(f"  {marker} {layer}/{dep['name']} ({dep['size_mb']:.0f} MB, window={dep.get('window', 1)}, {sources}){meta}")
     print(f"  总计: {deps.total_data_mb:.0f} MB")
+
+    if deps.data_warnings:
+        print(f"\n--- 数据依赖警告 ---")
+        for warning in deps.data_warnings[:80]:
+            print(f"  [WARN] {warning}")
+        if len(deps.data_warnings) > 80:
+            print(f"  ... 还有 {len(deps.data_warnings) - 80} 条")
 
     if deps.cache_dir:
         print(f"\n--- 预计算缓存 ---")

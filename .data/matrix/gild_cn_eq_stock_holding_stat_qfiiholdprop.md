@@ -28,5 +28,12 @@
 - (待 agent 补充)
 
 ### 4.2 同源其他可替代
+- [[matrix/gild_cn_eq_stock_holding_stat_qfiiholdingsnum|gild_cn_eq_stock_holding_stat_qfiiholdingsnum]]: 同 (源/大类/子类/类型) 不同 indicator: gild_cn_eq_stock_holding_stat_qfiiholdingsnum
+- [[matrix/gild_cn_eq_stock_holding_stat_qfiiholdingsa|gild_cn_eq_stock_holding_stat_qfiiholdingsa]]: 同 (源/大类/子类/类型) 不同 indicator: gild_cn_eq_stock_holding_stat_qfiiholdingsa
+- [[matrix/gild_cn_eq_stock_holding_stat_qfiiholdingst|gild_cn_eq_stock_holding_stat_qfiiholdingst]]: 同 (源/大类/子类/类型) 不同 indicator: gild_cn_eq_stock_holding_stat_qfiiholdingst
+- [[matrix/gild_cn_eq_stock_holding_stat_qfiiholdanum|gild_cn_eq_stock_holding_stat_qfiiholdanum]]: 同 (源/大类/子类/类型) 不同 indicator: gild_cn_eq_stock_holding_stat_qfiiholdanum
 - [[matrix/gild_cn_eq_stock_holding_stat_qfiiholdings|gild_cn_eq_stock_holding_stat_qfiiholdings]]: 同 (源/大类/子类/类型) 不同 indicator: gild_cn_eq_stock_holding_stat_qfiiholdings
+- [[matrix/gild_cn_eq_stock_holding_stat_qfiiholdpropa|gild_cn_eq_stock_holding_stat_qfiiholdpropa]]: 同 (源/大类/子类/类型) 不同 indicator: gild_cn_eq_stock_holding_stat_qfiiholdpropa
+- [[matrix/gild_cn_eq_stock_holding_stat_qfiiholdpropt|gild_cn_eq_stock_holding_stat_qfiiholdpropt]]: 同 (源/大类/子类/类型) 不同 indicator: gild_cn_eq_stock_holding_stat_qfiiholdpropt
 - [[matrix/gild_cn_eq_stock_holding_stat_legacy_reportdate_qfiiholdings|gild_cn_eq_stock_holding_stat_legacy_reportdate_qfiiholdings]]: 同 (源/大类/子类/类型) 不同 indicator: gild_cn_eq_stock_holding_stat_legacy_reportdate_qfiiholdings
+- [[matrix/gild_cn_eq_stock_holding_stat_qfiiholdtnumber|gild_cn_eq_stock_holding_stat_qfiiholdtnumber]]: 同 (源/大类/子类/类型) 不同 indicator: gild_cn_eq_stock_holding_stat_qfiiholdtnumber
