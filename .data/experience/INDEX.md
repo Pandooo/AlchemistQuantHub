@@ -6,7 +6,7 @@
 
 | Pipeline | User | Total | Success | Failure | Theory | Method | Last Updated |
 |---|---|---|---|---|---|---|---|
-| auto-factor-replicate | [[auto-factor-replicate/panyue/SUMMARY]] | 16 | 0 | 8 | 1 | 7 | 2026-06-02 |
+| auto-factor-replicate | [[auto-factor-replicate/panyue/SUMMARY]] | 17 | 0 | 8 | 1 | 8 | 2026-06-06 |
 | auto-strategy-replicate | [[auto-strategy-replicate/panyue/SUMMARY]] | 12 | 0 | 8 | 3 | 1 (方法论) | 2026-06-04 |
 | auto-quant-core | [[auto-quant-core/panyue/SUMMARY]] | 1 | 0 | 0 | 0 | 0 | 2026-05-25 |
 | auto-factor-physics | [[auto-factor-physics/panyue/SUMMARY]] | 3 | 1 | 1 | 1 | 0 | 2026-05-27 |

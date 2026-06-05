@@ -47,6 +47,19 @@ rq 在年报披露时会自动回补前三季度的修正版, 因此版本数高
 
 截面分析需求可从 ALL 口径取每 (secu_code, quarter) 最后一行 info_date 得到最终值。
 
+### 因子消费纪律
+
+RQ cn_cs_fin 是当前 A 股财务因子的正式 PIT 输入源。消费侧必须通过 matrix 层和 `MatrixAdapter` 做可见日截断，不直接读 raw。
+
+标准 PIT 顺序:
+
+1. `ann_date/info_date <= T` 做可见性截断。
+2. 按 `biz_date/quarter` 优先排序，同一报告期内按 `ann_date/info_date` 排序。
+3. 同一报告期内先按公告版本做字段内前向填充，再保留最后可见版本。
+4. 多字段指标必须在同一 `biz_date` 上成组对齐；若当前报告期字段组不完整，应回退到上一完整报告期，不能把新报告期的分子和旧报告期的分母混拼。
+
+旧版基础因子对齐中，若公式经旧脚本和 RQ/Gild/Wind 三源审计确认正确，但 RQ PIT 与 legacy 样本因供应商历史版本差异导致相关性低于阈值，只能在 align 验收层登记 `manual_accept_exceptions` / `manual_accept_overrides`，不改公式和 score 产物。
+
 ## 4. 主键与唯一性
 
 - **ALL**: `(secu_code, quarter, info_date)` — PIT 三键

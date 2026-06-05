@@ -4,6 +4,8 @@
 
 ★ 安全模型 (P1 前视防御):
 - 每个 output_date T 仅切片到 [T-window+1, T], calc 物理上看不到 T+1 及以后的数据
+- `preserve_pit_history=True` 依赖保留完整可见 PIT 历史 (`ann_date <= T`), 不用交易日窗口下界裁剪
+  旧公告版本；报告期选择由 calc 按 `biz_date` 完成。
 - calc(data) 或 calc(data, *, data_meta=None) 接收 dict[field -> DataFrame[window × symbols]], 必须返回 pd.Series (该日截面)
 - data_meta: dict[str, FieldMeta] — 各字段 resample 前的原始频率/index (自动收集, 向后兼容)
 - 返回 DataFrame / 其他类型 → TypeError, 拒绝执行
@@ -373,6 +375,8 @@ def execute_factor(
 
     安全约束:
         每个 bar T 的 calc(data) 仅能看到 [T-window+1, T] 的数据, 物理切片防前视。
+        `preserve_pit_history=True` 的依赖例外: 只以上界 `ann_date <= T`
+        防前视, 保留已可见历史公告供 calc 按 `biz_date` 重建报告期序列。
         calc 必返 pd.Series (该日截面 symbol → 因子值); 返其他类型抛 TypeError。
     """
     loader = data_loader or _default_data_loader()
@@ -1207,6 +1211,9 @@ def _build_window_data(
 
     intraday_1min dep 的切片语义: 取 current_date 及前 window-1 个交易日的**全部 1min 行**
     (每日 ~241 行), 返回 (~window*241, N_symbols) DataFrame.
+
+    preserve_pit_history dep 的切片语义: 保留 `ann_date <= current_date` 的全部可见
+    PIT 历史, 不用交易日窗口下界裁掉旧公告版本；报告期窗口在 calc 内按 `biz_date` 处理。
     """
     current_index = execution_dates.index(current_date) if current_index is None else current_index
     windows: dict[str, pd.DataFrame] = {}
@@ -1236,9 +1243,8 @@ def _build_window_data(
                     "但 full_data 不是 MultiIndex(ann_date, biz_date)。"
                 )
             ann_dates = pd.to_datetime(df_full.index.get_level_values("ann_date"))
-            start_ts = pd.Timestamp(dates[0])
             current_ts = pd.Timestamp(current_date)
-            sliced = df_full.loc[(ann_dates >= start_ts) & (ann_dates <= current_ts)]
+            sliced = df_full.loc[ann_dates <= current_ts]
             windows[dependency.field] = _slice_symbol_columns(sliced, dep_symbols)
             continue
         # 原 daily dep 切片 (含 pit_anchor / as_industry_dummy / sparse_ffill 已 reindex 到日历)

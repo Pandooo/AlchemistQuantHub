@@ -319,8 +319,9 @@ class Dependency:
     calendar_fill_value: float | int | str | None = None
     # ★ PIT 历史观测保留。用于财报类因子需要在 calc 内按公告日 + 报告期重建
     #   last_n_q / TTM / 年报过滤等业务序列的场景。True 时 execute_factor 不把
-    #   MultiIndex(ann_date, biz_date) 扁平化/日频化, 而是在每个 bar 按 ann_date
-    #   物理切到 [T-window+1, T] 后传给 calc。
+    #   MultiIndex(ann_date, biz_date) 扁平化/日频化, 而是在每个 bar 保留
+    #   ann_date <= T 的完整可见 PIT 历史后传给 calc。window 不作为公告日下界,
+    #   避免删掉仍可见的旧报告期版本；报告期窗口由 calc 按 biz_date 处理。
     # 典型: Dependency("ricequant_cn_eq_stock_fininfo_is_basic_earnings_per_share",
     #       window=1100, preserve_pit_history=True)
     preserve_pit_history: bool = False

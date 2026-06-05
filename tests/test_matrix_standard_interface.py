@@ -284,7 +284,7 @@ def test_matrix_adapter_load_frame_preserves_physical_index_and_lists_shards(tmp
         ],
         names=["ann_date", "biz_date"],
     )
-    frame = pd.DataFrame({"000001.SZ": [1.0, 1.2], "000002.SZ": [2.0, 2.2]}, index=idx)
+    frame = pd.DataFrame({"000001.SZ": [1.0, None], "000002.SZ": [2.0, 2.2]}, index=idx)
 
     MatrixBuilder(matrix_root=matrix_root, temp_matrix_root=temp_root).build_base_frame(
         matrix_df=frame,
@@ -335,7 +335,8 @@ def test_matrix_adapter_load_frame_preserves_physical_index_and_lists_shards(tmp
     pit = adapter.get_matrix("unit_cn_eq_stock_fin_pit_value", T="2024-05-31", warn_stale=False)
     assert not isinstance(pit.index, pd.MultiIndex)
     assert list(pit.index) == [pd.Timestamp("2024-03-31")]
-    assert float(pit.loc[pd.Timestamp("2024-03-31"), "000001.SZ"]) == 1.2
+    assert float(pit.loc[pd.Timestamp("2024-03-31"), "000001.SZ"]) == 1.0
+    assert float(pit.loc[pd.Timestamp("2024-03-31"), "000002.SZ"]) == 2.2
     assert list(adapter.list_matching("unit_cn_eq_stock_fin_pit_*_value")) == [
         "unit_cn_eq_stock_fin_pit_2024_value"
     ]

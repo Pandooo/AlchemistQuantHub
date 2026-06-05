@@ -454,8 +454,10 @@ class MatrixAdapter:
                 df = df[ann_dates <= T_ts]
             if not df.empty:
                 df = df.reset_index(level="ann_date", drop=True)
-                # 每个 biz_date 可能有多行 (同一业务期有多次可见版本)
-                # 需要 per-column 取最新非空值, 而非 row-level last
+                # 每个 biz_date 可能有多行 (同一业务期有多次可见版本)。
+                # 普通 PIT 宽表按列在同一 biz_date 内做公告版本 ffill,
+                # 再取最后可见版本；不能用整行 tail(1), 否则会把其他
+                # 股票在该公告日“无记录”的 NaN 误当成当前版本空值。
                 if event_state_snapshot:
                     # 完整状态快照中的 NaN 是显式状态, 不可列级 ffill 覆盖.
                     df = df.groupby(level=0).last()

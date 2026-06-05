@@ -66,6 +66,60 @@ def test_preserve_pit_history_slices_by_visible_ann_date():
     assert result.loc["2020-01-07", "000001.XSHE"] == 3.0
 
 
+def test_preserve_pit_history_keeps_older_visible_ann_versions():
+    calendar = pd.bdate_range("2020-01-02", periods=8)
+    symbols = ["000001.XSHE"]
+    pit_index = pd.MultiIndex.from_tuples(
+        [
+            (pd.Timestamp("2019-01-02"), pd.Timestamp("2018-12-31")),
+            (pd.Timestamp("2020-01-06"), pd.Timestamp("2019-03-31")),
+            (pd.Timestamp("2020-01-08"), pd.Timestamp("2019-06-30")),
+            (pd.Timestamp("2020-01-10"), pd.Timestamp("2019-09-30")),
+        ],
+        names=["ann_date", "biz_date"],
+    )
+    frames = {
+        "ricequant_cn_all_market_trading_calendar_1d_is_open": pd.DataFrame(
+            {"is_open": 1.0},
+            index=calendar,
+        ),
+        "financial_pit": pd.DataFrame(
+            [1.0, 2.0, 3.0, 4.0],
+            index=pit_index,
+            columns=pd.Index(symbols, name="symbol"),
+        ),
+    }
+
+    def loader(name):
+        return frames[name]
+
+    class PitHistoryVisibleHistoryFactor(BaseFactor):
+        factor_code = "TEST_PIT_VISIBLE_HISTORY"
+        factor_name = "test pit visible history"
+        author = "test"
+        version = "v1"
+        category = "test"
+        market = "cn"
+        frequency = "D"
+        description = "test"
+        dependencies = (
+            Dependency("financial_pit", window=2, preserve_pit_history=True),
+        )
+
+        def calc(self, data):
+            frame = data["financial_pit"]["000001.XSHE"].dropna()
+            return pd.Series({"000001.XSHE": float(frame.sum())})
+
+    result = execute_factor(
+        PitHistoryVisibleHistoryFactor,
+        start="2020-01-09",
+        end="2020-01-09",
+        data_loader=loader,
+    )
+
+    assert result.loc["2020-01-09", "000001.XSHE"] == 6.0
+
+
 def test_preserve_pit_history_does_not_clip_output_by_biz_date():
     calendar = pd.bdate_range("2020-01-02", periods=8)
     symbols = ["000001.XSHE"]

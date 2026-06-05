@@ -25,7 +25,9 @@ IS 99 数值列，CF 110 数值列，BS 约 180 数值列。
 
 ### 使用约束
 
-Wind 财务报表清洗会将修正报告合入历史版本，不能作为策略 / 因子回测的财务数据入口。A 股财务主线默认使用 [[raw/ricequant/README|RiceQuant]] raw→matrix；本目录仅用于 Wind 字段 schema 与口径验证。
+Wind 财务报表清洗会将修正报告合入历史版本，不能作为策略 / 因子回测的财务数据入口。A 股财务主线默认使用 [[raw/ricequant/README|RiceQuant]] raw→matrix；本目录仅用于 Wind 字段 schema、旧版公式和 legacy 样本口径验证。
+
+`ann_dt` 可能保留原始年报/季报日期，而 `actual_ann_dt` 才暴露修正实际发生日；但本 raw 已经没有修正前历史版本，不能只把 `ann_dt` 当严格 PIT 可见日。若仅用于公式排查，可用 `max(ann_dt, actual_ann_dt)` 做保守可见日探针；若用于正式财务因子，应回到 [[raw/ricequant/cn_cs_fin/README|RQ cn_cs_fin]] PIT 全版本。
 
 ### 口径说明
 
@@ -92,11 +94,9 @@ cn_eq_stock_fininfo/
 
 > **前视偏差警告 (Look-Ahead Bias)**
 >
-> 本数据集按 `statement_type=408001000` 过滤后无重复记录，但仍需注意披露时间。
-> `ann_dt` / `actual_ann_dt` 字段标识公告日期。
+> 本数据集按 `statement_type=408001000` 过滤后无重复记录，这意味着修正历史已被压成当前快照。`ann_dt` / `actual_ann_dt` 字段只能帮助识别披露日期和修正日期，不能恢复修正前版本。
 >
-> **构建因子/信号时必须按 `ann_dt <= signal_date` 过滤**，
-> 否则会使用到当时尚未披露的数据，引入前视偏差。
+> **正式因子/信号不得把本目录当严格 PIT 财务入口**。仅做公式或旧样本排查时，至少要同时检查 `actual_ann_dt`；需要可回测的 PIT 财务值时使用 [[raw/ricequant/cn_cs_fin/README|RQ cn_cs_fin]]。
 
 ## 公共元数据字段
 
@@ -119,9 +119,10 @@ import pandas as pd
 # 加载单季度利润表
 df = pd.read_parquet('.cache/wind/cn_eq_stock_fininfo/is/Q/2024.parquet')
 
-# 按公告日过滤（避免前视偏差）
+# 仅用于公式排查的保守过滤；正式因子请使用 RQ cn_cs_fin PIT matrix
 signal_date = '20240630'
-df_at_D = df[df['ann_dt'] <= signal_date]
+visible_date = df[['ann_dt', 'actual_ann_dt']].max(axis=1)
+df_at_D = df[visible_date <= signal_date]
 ```
 
 ## 衍生数据管线

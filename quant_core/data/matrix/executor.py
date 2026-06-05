@@ -1034,6 +1034,24 @@ def _apply_derive_field(
     date_col: str | None,
 ) -> pd.DataFrame:
     name = str(derive_field.get("name") or "")
+    if name == "coalesce":
+        sources = [str(col) for col in derive_field.get("sources") or []]
+        if not sources:
+            raise MatrixBuildError(f"{name} requires non-empty sources")
+        missing = [col for col in sources if col not in df.columns]
+        if missing:
+            raise MatrixBuildError(f"{name} missing raw columns: {missing}")
+        target = str(derive_field.get("field") or sources[0])
+        out = df.copy()
+        result = pd.Series(pd.NA, index=out.index, dtype="object")
+        for source in sources:
+            values = out[source].astype("object")
+            if pd.api.types.is_string_dtype(out[source].dtype) or out[source].dtype == object:
+                text = out[source].astype("string").str.strip()
+                values = values.mask(text.isin(["", "nan", "NaT", "None", "<NA>"]))
+            result = result.combine_first(values)
+        out[target] = result
+        return out
     if name == "date_days_since_epoch":
         source = str(derive_field.get("source") or date_col or "")
         if source not in df.columns:

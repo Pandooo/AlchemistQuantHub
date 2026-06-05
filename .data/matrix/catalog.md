@@ -2,7 +2,7 @@
 
 # Matrix CATALOG (派生, 勿手改)
 
-共 153 个 matrix 文件; 按数据源分组:
+共 166 个 matrix 文件; 按数据源分组:
 
 ## gild
 
@@ -155,6 +155,19 @@
 | `wind_cn_eq_stock_consensus_rolling_est_oper_revenue_yoy2` | [wind_cn_eq_stock_consensus_rolling_est_oper_revenue_yoy2.md](./wind_cn_eq_stock_consensus_rolling_est_oper_revenue_yoy2.md) |
 | `wind_cn_eq_stock_consensus_rolling_net_profit_yoy` | [wind_cn_eq_stock_consensus_rolling_net_profit_yoy.md](./wind_cn_eq_stock_consensus_rolling_net_profit_yoy.md) |
 | `wind_cn_eq_stock_consensus_rolling_net_profit_yoy2` | [wind_cn_eq_stock_consensus_rolling_net_profit_yoy2.md](./wind_cn_eq_stock_consensus_rolling_net_profit_yoy2.md) |
+| `wind_cn_eq_stock_fininfo_bs_mrq_bonds_payable` | [wind_cn_eq_stock_fininfo_bs_mrq_bonds_payable.md](./wind_cn_eq_stock_fininfo_bs_mrq_bonds_payable.md) |
+| `wind_cn_eq_stock_fininfo_bs_mrq_hfs_sales` | [wind_cn_eq_stock_fininfo_bs_mrq_hfs_sales.md](./wind_cn_eq_stock_fininfo_bs_mrq_hfs_sales.md) |
+| `wind_cn_eq_stock_fininfo_bs_mrq_lt_borrow` | [wind_cn_eq_stock_fininfo_bs_mrq_lt_borrow.md](./wind_cn_eq_stock_fininfo_bs_mrq_lt_borrow.md) |
+| `wind_cn_eq_stock_fininfo_bs_mrq_lt_payable` | [wind_cn_eq_stock_fininfo_bs_mrq_lt_payable.md](./wind_cn_eq_stock_fininfo_bs_mrq_lt_payable.md) |
+| `wind_cn_eq_stock_fininfo_bs_mrq_non_cur_liab_due_within_1y` | [wind_cn_eq_stock_fininfo_bs_mrq_non_cur_liab_due_within_1y.md](./wind_cn_eq_stock_fininfo_bs_mrq_non_cur_liab_due_within_1y.md) |
+| `wind_cn_eq_stock_fininfo_bs_mrq_st_bonds_payable` | [wind_cn_eq_stock_fininfo_bs_mrq_st_bonds_payable.md](./wind_cn_eq_stock_fininfo_bs_mrq_st_bonds_payable.md) |
+| `wind_cn_eq_stock_fininfo_bs_mrq_st_borrow` | [wind_cn_eq_stock_fininfo_bs_mrq_st_borrow.md](./wind_cn_eq_stock_fininfo_bs_mrq_st_borrow.md) |
+| `wind_cn_eq_stock_fininfo_bs_mrq_tot_assets` | [wind_cn_eq_stock_fininfo_bs_mrq_tot_assets.md](./wind_cn_eq_stock_fininfo_bs_mrq_tot_assets.md) |
+| `wind_cn_eq_stock_fininfo_bs_mrq_tot_liab` | [wind_cn_eq_stock_fininfo_bs_mrq_tot_liab.md](./wind_cn_eq_stock_fininfo_bs_mrq_tot_liab.md) |
+| `wind_cn_eq_stock_fininfo_bs_mrq_tradable_fin_liab` | [wind_cn_eq_stock_fininfo_bs_mrq_tradable_fin_liab.md](./wind_cn_eq_stock_fininfo_bs_mrq_tradable_fin_liab.md) |
+| `wind_cn_eq_stock_fininfo_is_mrq_inc_tax` | [wind_cn_eq_stock_fininfo_is_mrq_inc_tax.md](./wind_cn_eq_stock_fininfo_is_mrq_inc_tax.md) |
+| `wind_cn_eq_stock_fininfo_is_mrq_less_fin_exp` | [wind_cn_eq_stock_fininfo_is_mrq_less_fin_exp.md](./wind_cn_eq_stock_fininfo_is_mrq_less_fin_exp.md) |
+| `wind_cn_eq_stock_fininfo_is_mrq_oper_profit` | [wind_cn_eq_stock_fininfo_is_mrq_oper_profit.md](./wind_cn_eq_stock_fininfo_is_mrq_oper_profit.md) |
 | `wind_cn_eq_stock_fininfo_is_mrq_statement408001000_ann_event` | [wind_cn_eq_stock_fininfo_is_mrq_statement408001000_ann_event.md](./wind_cn_eq_stock_fininfo_is_mrq_statement408001000_ann_event.md) |
 | `wind_cn_eq_stock_fininfo_is_q_less_oper_cost` | [wind_cn_eq_stock_fininfo_is_q_less_oper_cost.md](./wind_cn_eq_stock_fininfo_is_q_less_oper_cost.md) |
 | `wind_cn_eq_stock_fininfo_is_q_net_profit_after_ded_nr_lp` | [wind_cn_eq_stock_fininfo_is_q_net_profit_after_ded_nr_lp.md](./wind_cn_eq_stock_fininfo_is_q_net_profit_after_ded_nr_lp.md) |

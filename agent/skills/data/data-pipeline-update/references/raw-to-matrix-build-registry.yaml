@@ -9,6 +9,7 @@ status_levels:
   auto_ready: "已有平台入口，可在计划 run 阶段自动执行"
   derived_auto_ready: "由上游 matrix 构建副产物自动刷新，不作为独立写入单元"
   contract_candidate: "raw_to_matrix 可承接，但仍需补字段级 fields_spec/loader 才能自动跑"
+  blocked_non_pit_snapshot: "raw 为追溯修正快照或缺少完整事件版本；不得作为严格 PIT 因子输入自动构建"
   blocked_custom_builder: "需要专用 transform/builder，不允许临时手写"
   blocked_contract_missing: "未登记构建契约，必须人工确认或补 registry"
   blocked_temp_migration_required: "已判定为消费层/研究层中间产物；冻结 base matrix 更新入口，需迁到 .data/temp_matrix 或 cache"
@@ -1038,9 +1039,56 @@ contracts:
           - "保留 RQData ALL 全版本 PIT；info_date 作为 ann_date 可见日期，quarter 字符串按季度末日期沉淀为 biz_date。"
     notes: "覆盖 RiceQuant 财务 ALL 直连字段；ann_date 为 info_date 可见日期，biz_date 为 quarter-end 报告期，消费层按 PIT 后的报告期计算 Q/TTM/同比等业务公式。"
 
+  - id: wind_fininfo_is_q_direct_fields
+    status: blocked_non_pit_snapshot
+    action: matrix_rebuild_candidate
+    runner: "MatrixBuilder.build_from_raw"
+    matrix_regex:
+      - "^wind_cn_eq_stock_fininfo_is_q_(?P<field>net_profit_after_ded_nr_lp|oper_rev|less_oper_cost)$"
+    raw_path_regex:
+      - "^\\.data/raw/wind/cn_eq_stock_fininfo/is/Q$"
+    build:
+      raw_dataset: wind_cn_eq_stock_fininfo_is_q
+      raw_cache_dir: wind/cn_eq_stock_fininfo/is/Q
+      raw_path: ".data/raw/wind/cn_eq_stock_fininfo/is/Q"
+      form: OTV
+      loader:
+        type: ParquetPartitionLoader
+        mode: full_history
+        select_columns: ["wind_code", "ann_dt", "actual_ann_dt", "report_period", "statement_type", "{field}"]
+        row_filter:
+          column: statement_type
+          equals: "408001000"
+        derive_fields:
+          - name: coalesce
+            sources: ["actual_ann_dt", "ann_dt"]
+            field: pit_ann_dt
+        dropna_subset: ["wind_code", "pit_ann_dt", "report_period", "{field}"]
+        drop_duplicates_subset: ["wind_code", "report_period", "pit_ann_dt"]
+      fields_spec:
+        date_col: pit_ann_dt
+        ann_date_col: pit_ann_dt
+        biz_date_col: report_period
+        symbol_col: wind_code
+        field: "{field}"
+      md_meta:
+        matrix_source: "wind.cn_eq_stock_fininfo/is/Q statement_type=408001000 - {field}"
+        transform_desc: "OTV PIT event: ann=coalesce(actual_ann_dt, ann_dt), biz=report_period; Wind IS/Q direct single-quarter field filtered to consolidated current statement_type=408001000"
+        raw_path: ".data/raw/wind/cn_eq_stock_fininfo/is/Q"
+        raw_fields: ["wind_code", "ann_dt", "actual_ann_dt", "report_period", "statement_type", "{field}"]
+        extract_snippet: "filter statement_type=408001000; pit_ann_dt=coalesce(actual_ann_dt, ann_dt); raw[['wind_code','pit_ann_dt','report_period','{field}']].dropna(...) -> pivot(ann=pit_ann_dt,biz=report_period)"
+        scope: "A 股全市场"
+        adjusted: "不复权"
+        frequency: "event"
+        known_limitations:
+          - "Wind 财务 raw 为追溯修正快照语义，不保留完整 PIT 事件版本；actual_ann_dt 只能暴露修正实际可见日，不能恢复修正前旧值。"
+          - "不得作为正式财务因子输入；正式财务因子以 RiceQuant PIT 为主，Gild 作对照，Wind 仅用于旧版样本/公式验证。"
+          - "Wind IS/Q 为供应商/上游单季口径；matrix 只保存原始事件字段，不做日频 ffill 或 TTM/同比业务处理。"
+    notes: "Wind IS/Q 单季直接字段候选；因 raw 非严格 PIT 快照，不进入自动构建，只保留为旧版公式验证/数据对照契约。"
+
   - id: wind_fininfo_is_ttm_yoy_deducted_net_profit
-    status: auto_ready
-    action: matrix_rebuild
+    status: blocked_non_pit_snapshot
+    action: matrix_rebuild_candidate
     runner: "MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^wind_cn_eq_stock_fininfo_is_ttm_yoy_net_profit_after_ded_nr_lp$"
@@ -1054,30 +1102,36 @@ contracts:
       loader:
         type: ParquetPartitionLoader
         mode: full_history
-        select_columns: ["wind_code", "ann_dt", "report_period", "net_profit_after_ded_nr_lp"]
+        select_columns: ["wind_code", "ann_dt", "actual_ann_dt", "report_period", "net_profit_after_ded_nr_lp"]
         row_filter:
           column: wind_code
           regex: "^[0-9]{6}\\.(SZ|SH|BJ)$"
-        dropna_subset: ["ann_dt", "report_period", "net_profit_after_ded_nr_lp"]
+        derive_fields:
+          - name: coalesce
+            sources: ["actual_ann_dt", "ann_dt"]
+            field: pit_ann_dt
+        dropna_subset: ["pit_ann_dt", "report_period", "net_profit_after_ded_nr_lp"]
       fields_spec:
-        date_col: ann_dt
-        ann_date_col: ann_dt
+        date_col: pit_ann_dt
+        ann_date_col: pit_ann_dt
         biz_date_col: report_period
         symbol_col: wind_code
         field: net_profit_after_ded_nr_lp
       md_meta:
         matrix_source: "wind.cn_eq_stock_fininfo/is/TTM_YOY - net_profit_after_ded_nr_lp"
-        transform_desc: "OTV PIT event: ann=ann_dt, biz=report_period; Wind TTM_YOY 扣非净利润同比增速"
+        transform_desc: "OTV PIT event: ann=coalesce(actual_ann_dt, ann_dt), biz=report_period; Wind TTM_YOY 扣非净利润同比增速"
         raw_path: ".data/raw/wind/cn_eq_stock_fininfo/is/TTM_YOY"
-        raw_fields: ["wind_code", "ann_dt", "report_period", "net_profit_after_ded_nr_lp"]
-        extract_snippet: "raw[['wind_code','ann_dt','report_period','net_profit_after_ded_nr_lp']].dropna(subset=['ann_dt','report_period','net_profit_after_ded_nr_lp']) -> pivot(ann=ann_dt,biz=report_period)"
+        raw_fields: ["wind_code", "ann_dt", "actual_ann_dt", "report_period", "net_profit_after_ded_nr_lp"]
+        extract_snippet: "pit_ann_dt=coalesce(actual_ann_dt, ann_dt); raw[['wind_code','pit_ann_dt','report_period','net_profit_after_ded_nr_lp']].dropna(...) -> pivot(ann=pit_ann_dt,biz=report_period)"
         scope: "A 股全市场"
         adjusted: "不复权"
         frequency: "event"
         known_limitations:
           - "Wind 原字段说明为扣非净利润 TTM 同比增速；用于替换 RiceQuant inc_net_profit_ttm 全空字段。"
+          - "Wind 财务 raw 为追溯修正快照语义，不保留完整 PIT 事件版本；actual_ann_dt 只能暴露修正实际可见日，不能恢复修正前旧值。"
+          - "不得作为正式财务因子输入；正式财务因子以 RiceQuant PIT 为主，Gild 作对照，Wind 仅用于旧版样本/公式验证。"
           - "matrix 只记录公告事件日；日频因子消费必须在 Dependency 中声明 sparse_ffill=True。"
-    notes: "ROE_PROTECTOR 的 Wind 替代链路；初始与后续 stale rebuild 均走 raw_to_matrix，全量保留公告日 PIT 事件。"
+    notes: "Wind TTM_YOY 扣非净利润同比候选；因 raw 非严格 PIT 快照，不进入自动构建，只保留为旧版公式验证/数据对照契约。"
 
   - id: gild_index_quote_1d_direct_fields
     status: auto_ready
@@ -1827,38 +1881,44 @@ contracts:
     raw_path_regex:
       - "^\\.data/raw/wind/cn_eq_stock_fininfo/is/MRQ$"
     build:
-      raw_dataset: wind_cn_eq_stock_fininfo_is_mrq
+      raw_dataset: wind_cn_eq_stock_fininfo_is
       raw_cache_dir: wind/cn_eq_stock_fininfo/is/MRQ
       raw_path: ".data/raw/wind/cn_eq_stock_fininfo/is/MRQ"
       form: OTV
       loader:
         type: ParquetPartitionLoader
         mode: full_history
-        select_columns: ["wind_code", "ann_dt", "report_period", "statement_type"]
+        select_columns: ["wind_code", "ann_dt", "actual_ann_dt", "report_period", "statement_type"]
         row_filter:
           column: statement_type
           equals: "408001000"
         add_constant_field:
           field: statement408001000_ann_event
           value: 1.0
-        dropna_subset: ["wind_code", "ann_dt", "report_period", "statement408001000_ann_event"]
-        drop_duplicates_subset: ["wind_code", "report_period", "ann_dt"]
+        derive_fields:
+          - name: coalesce
+            sources: ["actual_ann_dt", "ann_dt"]
+            field: pit_ann_dt
+        dropna_subset: ["wind_code", "pit_ann_dt", "report_period", "statement408001000_ann_event"]
+        drop_duplicates_subset: ["wind_code", "report_period", "pit_ann_dt"]
       fields_spec:
-        date_col: ann_dt
-        ann_date_col: ann_dt
+        date_col: pit_ann_dt
+        ann_date_col: pit_ann_dt
         biz_date_col: report_period
         symbol_col: wind_code
         field: statement408001000_ann_event
       md_meta:
         matrix_source: "wind.cn_eq_stock_fininfo/is/MRQ statement_type=408001000"
-        transform_desc: "OTV event flag: ann=ann_dt, biz=report_period, value=1 for statement_type=408001000"
+        transform_desc: "OTV event flag: ann=coalesce(actual_ann_dt, ann_dt), biz=report_period, value=1 for statement_type=408001000"
         raw_path: ".data/raw/wind/cn_eq_stock_fininfo/is/MRQ"
-        raw_fields: ["wind_code", "ann_dt", "report_period", "statement_type"]
-        extract_snippet: "filter statement_type=408001000; add event=1; pivot(ann=ann_dt,biz=report_period)"
+        raw_fields: ["wind_code", "ann_dt", "actual_ann_dt", "report_period", "statement_type"]
+        extract_snippet: "filter statement_type=408001000; pit_ann_dt=coalesce(actual_ann_dt, ann_dt); add event=1; pivot(ann=pit_ann_dt,biz=report_period)"
         scope: "Wind A 股利润表 MRQ 公告事件"
         adjusted: "not applicable"
         frequency: "event/report_period"
-    notes: "AOG 类旧因子使用的 Wind 财报公告事件旗标。"
+        known_limitations:
+          - "该契约仅保留公告事件旗标，不承载财务值语义。Wind 财务值 raw 为追溯修正快照，不得据此推断财务值具备严格 PIT 版本链。"
+    notes: "AOG 类旧因子使用的 Wind 财报公告事件旗标；仅作事件输入，不作为财务值 PIT 证据。"
 
   - id: wind_profitexpress_ann_event
     status: auto_ready
@@ -2330,8 +2390,8 @@ contracts:
     notes: "GILD derived/TTM 直接字段。"
 
   - id: wind_stock_fininfo_bs_mrq_direct_fields
-    status: auto_ready
-    action: matrix_rebuild
+    status: blocked_non_pit_snapshot
+    action: matrix_rebuild_candidate
     runner: "MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^wind_cn_eq_stock_fininfo_bs_mrq_(?P<alias>se|undistributed_profit)$"
@@ -2345,35 +2405,41 @@ contracts:
       loader:
         type: ParquetPartitionLoader
         mode: full_history
-        select_columns: ["wind_code", "ann_dt", "report_period", "{field}"]
-        dropna_subset: ["ann_dt", "report_period", "{field}"]
+        select_columns: ["wind_code", "ann_dt", "actual_ann_dt", "report_period", "{field}"]
+        derive_fields:
+          - name: coalesce
+            sources: ["actual_ann_dt", "ann_dt"]
+            field: pit_ann_dt
+        dropna_subset: ["pit_ann_dt", "report_period", "{field}"]
       fields_spec:
-        date_col: ann_dt
-        ann_date_col: ann_dt
+        date_col: pit_ann_dt
+        ann_date_col: pit_ann_dt
         biz_date_col: report_period
         symbol_col: wind_code
         field: "{field}"
       md_meta:
         matrix_source: "wind.AShareBalanceSheet MRQ - {field}"
-        transform_desc: "OTV PIT event: ann=ann_dt, biz=report_period; Wind BS/MRQ direct field"
+        transform_desc: "OTV PIT event: ann=coalesce(actual_ann_dt, ann_dt), biz=report_period; Wind BS/MRQ direct field"
         raw_path: ".data/raw/wind/cn_eq_stock_fininfo/bs/MRQ"
-        raw_fields: ["wind_code", "ann_dt", "report_period", "{field}"]
-        extract_snippet: "raw[['wind_code','ann_dt','report_period','{field}']].dropna(...) -> pivot(ann=ann_dt,biz=report_period)"
+        raw_fields: ["wind_code", "ann_dt", "actual_ann_dt", "report_period", "{field}"]
+        extract_snippet: "pit_ann_dt=coalesce(actual_ann_dt, ann_dt); raw[['wind_code','pit_ann_dt','report_period','{field}']].dropna(...) -> pivot(ann=pit_ann_dt,biz=report_period)"
         scope: "A 股全市场"
         adjusted: "不复权"
         frequency: "event"
         known_limitations:
-          - "Wind BS/MRQ 原始报表值；消费端按 ann_date <= T 做 PIT 切片。"
+          - "Wind 财务 raw 为追溯修正快照语义，不保留完整 PIT 事件版本；actual_ann_dt 只能暴露修正实际可见日，不能恢复修正前旧值。"
+          - "不得作为正式财务因子输入；正式财务因子以 RiceQuant PIT 为主，Gild 作对照，Wind 仅用于旧版样本/公式验证。"
+          - "Wind BS/MRQ 原始报表值候选；消费端不得将该契约标记为严格 PIT。"
       matrix_context:
         wind_cn_eq_stock_fininfo_bs_mrq_se:
           field: tot_shrhldr_eqy_excl_min_int
         wind_cn_eq_stock_fininfo_bs_mrq_undistributed_profit:
           field: undistributed_profit
-    notes: "Wind BS/MRQ 直接字段；se 为 tot_shrhldr_eqy_excl_min_int 别名。"
+    notes: "Wind BS/MRQ 直接字段候选；因 raw 非严格 PIT 快照，不进入自动构建，只保留为旧版公式验证/数据对照契约。"
 
   - id: wind_fininfo_is_ttm_net_profit_source_normalized
-    status: auto_ready
-    action: matrix_rebuild
+    status: blocked_non_pit_snapshot
+    action: matrix_rebuild_candidate
     runner: "MatrixBuilder.build_from_raw"
     matrix_class: source_normalized
     matrix_regex:
@@ -2383,36 +2449,136 @@ contracts:
     build:
       raw_cache_dir: wind/cn_eq_stock_fininfo/is/TTM
       raw_path: ".data/raw/wind/cn_eq_stock_fininfo/is/TTM"
-      date_col: ann_dt
-      unique_key: ["wind_code", "report_period", "ann_dt"]
+      date_col: pit_ann_dt
+      unique_key: ["wind_code", "report_period", "pit_ann_dt"]
       form: OTV
-      derivation: "source_normalized: Wind TTM net profit = upstream/vendor rolling latest-4-quarter net_profit_excl_min_int_inc; matrix deduplicates latest ann_dt per report_period and pivots ann=ann_dt,biz=report_period x wind_code."
+      derivation: "source_normalized: Wind TTM net profit = upstream/vendor rolling latest-4-quarter net_profit_excl_min_int_inc; matrix derives PIT ann_date as coalesce(actual_ann_dt, ann_dt), deduplicates latest PIT ann_date per report_period and pivots ann=pit_ann_dt,biz=report_period x wind_code."
       loader:
         type: ParquetPartitionLoader
         mode: full_history
-        select_columns: ["wind_code", "ann_dt", "report_period", "net_profit_excl_min_int_inc"]
-        drop_duplicates_subset: ["wind_code", "report_period", "ann_dt"]
-        dropna_subset: ["ann_dt", "report_period", "net_profit_excl_min_int_inc"]
+        select_columns: ["wind_code", "ann_dt", "actual_ann_dt", "report_period", "net_profit_excl_min_int_inc"]
+        derive_fields:
+          - name: coalesce
+            sources: ["actual_ann_dt", "ann_dt"]
+            field: pit_ann_dt
+        drop_duplicates_subset: ["wind_code", "report_period", "pit_ann_dt"]
+        dropna_subset: ["pit_ann_dt", "report_period", "net_profit_excl_min_int_inc"]
       fields_spec:
-        date_col: ann_dt
-        ann_date_col: ann_dt
+        date_col: pit_ann_dt
+        ann_date_col: pit_ann_dt
         biz_date_col: report_period
         symbol_col: wind_code
         field: net_profit_excl_min_int_inc
       md_meta:
         matrix_class: source_normalized
-        derivation: "source_normalized: Wind TTM net profit = upstream/vendor rolling latest-4-quarter net_profit_excl_min_int_inc; matrix deduplicates latest ann_dt per report_period and pivots ann=ann_dt,biz=report_period x wind_code."
+        derivation: "source_normalized: Wind TTM net profit = upstream/vendor rolling latest-4-quarter net_profit_excl_min_int_inc; matrix derives PIT ann_date as coalesce(actual_ann_dt, ann_dt), deduplicates latest PIT ann_date per report_period and pivots ann=pit_ann_dt,biz=report_period x wind_code."
         matrix_source: "wind.AShareIncomeStatement TTM - net_profit_excl_min_int_inc"
-        transform_desc: "OTV source_normalized: Wind TTM field pivot with PIT report_period/ann_dt dual index"
+        transform_desc: "OTV source_normalized: Wind TTM field pivot with PIT report_period/pit_ann_dt dual index"
         raw_path: ".data/raw/wind/cn_eq_stock_fininfo/is/TTM"
-        raw_fields: ["wind_code", "ann_dt", "report_period", "net_profit_excl_min_int_inc"]
-        extract_snippet: "raw[['wind_code','ann_dt','report_period','net_profit_excl_min_int_inc']].dropna(...) -> pivot(ann=ann_dt,biz=report_period)"
+        raw_fields: ["wind_code", "ann_dt", "actual_ann_dt", "report_period", "net_profit_excl_min_int_inc"]
+        extract_snippet: "pit_ann_dt=coalesce(actual_ann_dt, ann_dt); raw[['wind_code','pit_ann_dt','report_period','net_profit_excl_min_int_inc']].dropna(...) -> pivot(ann=pit_ann_dt,biz=report_period)"
         scope: "A 股全市场"
         adjusted: "不复权"
         frequency: "event"
         known_limitations:
-          - "TTM 口径来自 Wind 上游滚动 4 季/供应商字段，不是单季报表原值；消费端按 ann_date <= T 做 PIT 切片。"
-    notes: "Wind TTM 净利润为源内/供应商规范化字段，保留在 base matrix 但必须带 derivation。"
+          - "Wind 财务 raw 为追溯修正快照语义，不保留完整 PIT 事件版本；actual_ann_dt 只能暴露修正实际可见日，不能恢复修正前旧值。"
+          - "不得作为正式财务因子输入；正式财务因子以 RiceQuant PIT 为主，Gild 作对照，Wind 仅用于旧版样本/公式验证。"
+          - "TTM 口径来自 Wind 上游滚动 4 季/供应商字段，不是单季报表原值；不得标记为严格 PIT。"
+    notes: "Wind TTM 净利润源内规范化候选；因 raw 非严格 PIT 快照，不进入自动构建，只保留为旧版公式验证/数据对照契约。"
+
+  - id: wind_fininfo_is_mrq_roic_direct_fields
+    status: blocked_non_pit_snapshot
+    action: matrix_rebuild_candidate
+    runner: "MatrixBuilder.build_from_raw"
+    matrix_regex:
+      - "^wind_cn_eq_stock_fininfo_is_mrq_(?P<field>oper_profit|inc_tax|less_fin_exp)$"
+    raw_path_regex:
+      - "^\\.data/raw/wind/cn_eq_stock_fininfo/is/MRQ$"
+    build:
+      raw_dataset: wind_cn_eq_stock_fininfo_is
+      raw_cache_dir: wind/cn_eq_stock_fininfo/is/MRQ
+      raw_path: ".data/raw/wind/cn_eq_stock_fininfo/is/MRQ"
+      form: OTV
+      loader:
+        type: ParquetPartitionLoader
+        mode: full_history
+        select_columns: ["wind_code", "ann_dt", "actual_ann_dt", "report_period", "statement_type", "{field}"]
+        row_filter:
+          column: statement_type
+          equals: "408001000"
+        derive_fields:
+          - name: coalesce
+            sources: ["actual_ann_dt", "ann_dt"]
+            field: pit_ann_dt
+        dropna_subset: ["wind_code", "pit_ann_dt", "report_period", "{field}"]
+        drop_duplicates_subset: ["wind_code", "report_period", "pit_ann_dt"]
+      fields_spec:
+        date_col: pit_ann_dt
+        ann_date_col: pit_ann_dt
+        biz_date_col: report_period
+        symbol_col: wind_code
+        field: "{field}"
+      md_meta:
+        matrix_source: "wind.AShareIncomeStatement MRQ statement_type=408001000 - {field}"
+        transform_desc: "OTV PIT event: ann=coalesce(actual_ann_dt, ann_dt), biz=report_period; Wind IS/MRQ direct field filtered to consolidated current statement_type=408001000"
+        raw_path: ".data/raw/wind/cn_eq_stock_fininfo/is/MRQ"
+        raw_fields: ["wind_code", "ann_dt", "actual_ann_dt", "report_period", "statement_type", "{field}"]
+        extract_snippet: "filter statement_type=408001000; pit_ann_dt=coalesce(actual_ann_dt, ann_dt); raw[['wind_code','pit_ann_dt','report_period','{field}']].dropna(...) -> pivot(ann=pit_ann_dt,biz=report_period)"
+        scope: "A 股全市场"
+        adjusted: "不复权"
+        frequency: "event"
+        known_limitations:
+          - "Wind 财务 raw 为追溯修正快照语义，不保留完整 PIT 事件版本；actual_ann_dt 只能暴露修正实际可见日，不能恢复修正前旧值。"
+          - "不得作为正式财务因子输入；正式财务因子以 RiceQuant PIT 为主，Gild 作对照，Wind 仅用于旧版样本/公式验证。"
+          - "Wind IS/MRQ 原始报表累计值候选；消费端不得将该契约标记为严格 PIT。"
+    notes: "Wind IS/MRQ ROIC 直接字段候选；因 raw 非严格 PIT 快照，不进入自动构建，只保留为旧版公式验证/数据对照契约。"
+
+  - id: wind_fininfo_bs_mrq_roic_direct_fields
+    status: blocked_non_pit_snapshot
+    action: matrix_rebuild_candidate
+    runner: "MatrixBuilder.build_from_raw"
+    matrix_regex:
+      - "^wind_cn_eq_stock_fininfo_bs_mrq_(?P<field>tot_assets|tot_liab|st_borrow|tradable_fin_liab|non_cur_liab_due_within_1y|st_bonds_payable|lt_borrow|bonds_payable|lt_payable|hfs_sales)$"
+    raw_path_regex:
+      - "^\\.data/raw/wind/cn_eq_stock_fininfo/bs/MRQ$"
+    build:
+      raw_dataset: wind_cn_eq_stock_fininfo_bs
+      raw_cache_dir: wind/cn_eq_stock_fininfo/bs/MRQ
+      raw_path: ".data/raw/wind/cn_eq_stock_fininfo/bs/MRQ"
+      form: OTV
+      loader:
+        type: ParquetPartitionLoader
+        mode: full_history
+        select_columns: ["wind_code", "ann_dt", "actual_ann_dt", "report_period", "statement_type", "{field}"]
+        row_filter:
+          column: statement_type
+          equals: "408001000"
+        derive_fields:
+          - name: coalesce
+            sources: ["actual_ann_dt", "ann_dt"]
+            field: pit_ann_dt
+        dropna_subset: ["wind_code", "pit_ann_dt", "report_period", "{field}"]
+        drop_duplicates_subset: ["wind_code", "report_period", "pit_ann_dt"]
+      fields_spec:
+        date_col: pit_ann_dt
+        ann_date_col: pit_ann_dt
+        biz_date_col: report_period
+        symbol_col: wind_code
+        field: "{field}"
+      md_meta:
+        matrix_source: "wind.AShareBalanceSheet MRQ statement_type=408001000 - {field}"
+        transform_desc: "OTV PIT event: ann=coalesce(actual_ann_dt, ann_dt), biz=report_period; Wind BS/MRQ direct field filtered to consolidated current statement_type=408001000"
+        raw_path: ".data/raw/wind/cn_eq_stock_fininfo/bs/MRQ"
+        raw_fields: ["wind_code", "ann_dt", "actual_ann_dt", "report_period", "statement_type", "{field}"]
+        extract_snippet: "filter statement_type=408001000; pit_ann_dt=coalesce(actual_ann_dt, ann_dt); raw[['wind_code','pit_ann_dt','report_period','{field}']].dropna(...) -> pivot(ann=pit_ann_dt,biz=report_period)"
+        scope: "A 股全市场"
+        adjusted: "不复权"
+        frequency: "event"
+        known_limitations:
+          - "Wind 财务 raw 为追溯修正快照语义，不保留完整 PIT 事件版本；actual_ann_dt 只能暴露修正实际可见日，不能恢复修正前旧值。"
+          - "不得作为正式财务因子输入；正式财务因子以 RiceQuant PIT 为主，Gild 作对照，Wind 仅用于旧版样本/公式验证。"
+          - "Wind BS/MRQ 原始报表时点值候选；消费端不得将该契约标记为严格 PIT。"
+    notes: "Wind BS/MRQ ROIC 直接字段候选；因 raw 非严格 PIT 快照，不进入自动构建，只保留为旧版公式验证/数据对照契约。"
 
   - id: direct_otv_financial_pit
     status: contract_candidate

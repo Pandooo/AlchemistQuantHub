@@ -21,7 +21,7 @@
 - 时间范围: 2005-03-31 - 2026-03-31
 - 复权方式: 不复权
 - 频率: 1q
-- 已知局限: 保留 RQData cn_cs_fin ALL 全版本 PIT；info_date 作为 ann_date 可见日期，quarter 字符串按季度末日期沉淀为 biz_date。; matrix 只保存供应商 raw 字段状态；季度差分、TTM、同比等业务公式必须在消费端计算。
+- 已知局限: 保留 RQData cn_cs_fin ALL 全版本 PIT；info_date 作为 ann_date 可见日期，quarter 字符串按季度末日期沉淀为 biz_date。matrix 只保存供应商 raw 字段状态；季度差分、TTM、同比等业务公式必须在消费端计算。权益、资产、利润等多字段指标必须在消费层按同一 biz_date 成组对齐；若当前报告期字段组不完整, 回退到上一完整报告期, 不做跨报告期拼接。
 
 ## 4. 数据替代方向
 ### 4.1 同类型 (不同源)

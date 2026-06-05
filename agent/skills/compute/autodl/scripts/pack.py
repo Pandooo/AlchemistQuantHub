@@ -80,6 +80,7 @@ class TargetDeps:
     user: str
     entry_cmd: str | None = None
     runner_script: str | None = None
+    run_overrides: dict = field(default_factory=dict)
     data_warnings: list[str] = field(default_factory=list)
     matrix_deps: list[dict] = field(default_factory=list)
     gpu_packages: list[str] = field(default_factory=list)
@@ -251,13 +252,34 @@ def _scan_factor_class_dep_candidates(info: TargetInfo) -> tuple[dict[str, dict]
     return candidates, warnings
 
 
+def _detect_post_step_names(info: TargetInfo) -> list[str]:
+    factor_py = _target_factor_py(info)
+    if not factor_py:
+        return []
+    try:
+        from quant_core.factor.factor_class_registry import load_factor_classes
+        classes = load_factor_classes(factor_py)
+    except Exception:
+        return []
+    names: set[str] = set()
+    for cls in classes:
+        for step in getattr(cls, "post_processing", ()) or ():
+            name = getattr(step, "name", "")
+            if name:
+                names.add(str(name))
+    return sorted(names)
+
+
 def _scan_spec_dep_candidates(spec_path: Path) -> dict[str, dict]:
     candidates: dict[str, dict] = {}
     if not spec_path.exists():
         return candidates
     text = spec_path.read_text(encoding="utf-8")
     for m in re.finditer(r'`([a-z][a-z0-9_]+_[a-z0-9_]+)`', text):
-        _add_dep_candidate(candidates, m.group(1), source="spec")
+        name = m.group(1)
+        if name.startswith("manual_accept_"):
+            continue
+        _add_dep_candidate(candidates, name, source="spec")
     return candidates
 
 
@@ -374,7 +396,12 @@ def _detect_next_round(target_dir: Path, target_type: str) -> str:
     return str(latest_dir.relative_to(ROOT))
 
 
-def _detect_entry(info: TargetInfo) -> tuple[str | None, str | None]:
+def _detect_entry(
+    info: TargetInfo,
+    *,
+    score_skip_post: list[str] | None = None,
+    backtest_universe: str | None = None,
+) -> tuple[str | None, str | None]:
     """检测入口命令和 runner 脚本路径。
 
     Returns:
@@ -407,6 +434,8 @@ def _detect_entry(info: TargetInfo) -> tuple[str | None, str | None]:
             ]
             if spec_md.exists():
                 cmd_parts.append(f"--spec-md {spec_md.relative_to(ROOT)}")
+            if score_skip_post:
+                cmd_parts.append(f"--skip-post {','.join(score_skip_post)}")
             backtest_parts = [
                 "&&",
                 "run_python",
@@ -416,6 +445,8 @@ def _detect_entry(info: TargetInfo) -> tuple[str | None, str | None]:
             ]
             if spec_md.exists():
                 backtest_parts.append(f"--spec-md {spec_md.relative_to(ROOT)}")
+            if backtest_universe:
+                backtest_parts.append(f"--backtest-universe {backtest_universe}")
             return " ".join(cmd_parts + backtest_parts), runner
 
     elif info.target_type == "strategy":
@@ -426,7 +457,12 @@ def _detect_entry(info: TargetInfo) -> tuple[str | None, str | None]:
     return None, None
 
 
-def analyze(name: str) -> TargetDeps:
+def analyze(
+    name: str,
+    *,
+    score_raw_only: bool = False,
+    backtest_universe: str | None = None,
+) -> TargetDeps:
     """分析因子/策略的代码和数据依赖。"""
     info = find_target_dir(name)
     if not info:
@@ -434,7 +470,12 @@ def analyze(name: str) -> TargetDeps:
         print(f"  搜索路径: factor/research/*/{{name}}, strategy/research/*/{{name}}")
         sys.exit(1)
 
-    entry_cmd, runner_script = _detect_entry(info)
+    score_skip_post = _detect_post_step_names(info) if score_raw_only else []
+    entry_cmd, runner_script = _detect_entry(
+        info,
+        score_skip_post=score_skip_post,
+        backtest_universe=backtest_universe,
+    )
     ast_candidates = _scan_ast_matrix_dep_candidates(info.target_dir)
     class_candidates, class_warnings = _scan_factor_class_dep_candidates(info)
 
@@ -472,6 +513,11 @@ def analyze(name: str) -> TargetDeps:
         user=info.user,
         entry_cmd=entry_cmd,
         runner_script=runner_script,
+        run_overrides={
+            "score_raw_only": bool(score_raw_only),
+            "score_skip_post": score_skip_post,
+            "backtest_universe": backtest_universe,
+        },
         data_warnings=class_warnings + missing_warnings,
         matrix_deps=sorted(matrix_deps, key=lambda d: -d["size_mb"]),
         gpu_packages=_detect_gpu_packages(info.target_dir),
@@ -815,9 +861,19 @@ ls -lh "$RESULTS_DIR/"
     os.chmod(deploy_dir / "run.sh", 0o755)
 
 
-def pack(name: str, include_cache: bool = False):
+def pack(
+    name: str,
+    include_cache: bool = False,
+    *,
+    score_raw_only: bool = False,
+    backtest_universe: str | None = None,
+):
     """打包因子/策略代码和数据。"""
-    deps = analyze(name)
+    deps = analyze(
+        name,
+        score_raw_only=score_raw_only,
+        backtest_universe=backtest_universe,
+    )
 
     info = find_target_dir(name)
     if info is None:
@@ -937,6 +993,10 @@ def print_analysis(deps: TargetDeps):
         print(f"Runner 脚本: {deps.runner_script}")
     if deps.round_dir:
         print(f"输出轮次: {deps.round_dir}")
+    if deps.run_overrides:
+        active_overrides = {k: v for k, v in deps.run_overrides.items() if v}
+        if active_overrides:
+            print(f"运行覆盖: {active_overrides}")
 
     print(f"\n--- GPU 包 ---")
     if deps.gpu_packages:
@@ -981,19 +1041,36 @@ def main():
 
     p_analyze = sub.add_parser("analyze", help="分析目标依赖")
     p_analyze.add_argument("target", help="因子/策略名称 (目录名)")
+    p_analyze.add_argument("--score-raw-only", action="store_true",
+                           help="factor score 只保留原始 calc 输出，跳过全部 post_processing")
+    p_analyze.add_argument("--backtest-universe",
+                           help="临时覆盖 run_backtest.py --backtest-universe")
 
     p_pack = sub.add_parser("pack", help="打包目标")
     p_pack.add_argument("target", help="因子/策略名称 (目录名)")
     p_pack.add_argument("--include-cache", action="store_true",
                         help="包含预计算缓存")
+    p_pack.add_argument("--score-raw-only", action="store_true",
+                        help="factor score 只保留原始 calc 输出，跳过全部 post_processing")
+    p_pack.add_argument("--backtest-universe",
+                        help="临时覆盖 run_backtest.py --backtest-universe")
 
     args = parser.parse_args()
 
     if args.command == "analyze":
-        deps = analyze(args.target)
+        deps = analyze(
+            args.target,
+            score_raw_only=args.score_raw_only,
+            backtest_universe=args.backtest_universe,
+        )
         print_analysis(deps)
     elif args.command == "pack":
-        pack(args.target, include_cache=args.include_cache)
+        pack(
+            args.target,
+            include_cache=args.include_cache,
+            score_raw_only=args.score_raw_only,
+            backtest_universe=args.backtest_universe,
+        )
 
 
 if __name__ == "__main__":

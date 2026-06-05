@@ -21,11 +21,11 @@
 - 时间范围: 1990-06-30 - 2026-03-31
 - 复权方式: not applicable
 - 频率: event/report_period
-- 已知局限: (暂无)
+- 已知局限: 该 matrix 仅标识 Wind `statement_type=408001000` 记录存在性, 不是严格 PIT 财务版本表。Wind raw 对每个 `(wind_code, report_period)` 已压成快照, `ann_dt` 与 `actual_ann_dt` 可能分离, 因此该事件不能单独作为修正值可见日依据。正式财务因子仍应使用 [[raw/ricequant/cn_cs_fin/README|RQ cn_cs_fin]] PIT 全版本；本 matrix 只用于 Wind 旧版公式排查或 legacy 样本审计。
 
 ## 4. 数据替代方向
 ### 4.1 同类型 (不同源)
-- (待 agent 补充)
+- [[matrix/ricequant_cn_eq_stock_fin_is_all_net_profit_parent_company|ricequant_cn_eq_stock_fin_is_all_net_profit_parent_company]]: RQ PIT 全版本利润表字段, 正式财务因子优先源
 
 ### 4.2 同源其他可替代
 - (待 agent 补充)
