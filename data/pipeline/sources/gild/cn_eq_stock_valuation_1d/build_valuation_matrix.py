@@ -18,6 +18,9 @@ MATRIX_ROOT = ROOT / ".data" / "matrix"
 FIELDS = {
     "totalmv": "gild_cn_eq_stock_valuation_1d_totalmv",
     "negotiablemv": "gild_cn_eq_stock_valuation_1d_negotiablemv",
+    "pe": "gild_cn_eq_stock_valuation_1d_pe",
+    "pb": "gild_cn_eq_stock_valuation_1d_pb",
+    "dividendratio": "gild_cn_eq_stock_valuation_1d_dividendratio",
 }
 
 

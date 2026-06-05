@@ -4,10 +4,6 @@ matrix_schema:
   biz_date_col: date
   symbol_col: secu_code
   form: OTV
-  field_roles:
-    ann_date: date
-    biz_date: date
-    symbol: secu_code
 ---
 
 # cn_cs_factor_all_1d_chunk1000 — 米筐 A股 get_factor 全量因子日频落地
@@ -21,7 +17,7 @@ matrix_schema:
 - **API**: `rqdatac.get_factor(codes, factors, start_date, end_date, expect_df=True)`
 - **字段全集**: [[raw/ricequant/cn_cs_factor/FIELD_INDEX|cn_cs_factor FIELD_INDEX]]
 - **因子总数**: 13,482
-- **生成时间**: 2026-06-04T08:41:02
+- **生成时间**: 2026-06-05T10:37:51
 
 ## 分区结构
 
@@ -39,12 +35,12 @@ cn_cs_factor_all_1d_chunk1000/
 - **chunk 数**: 14
 - **每个 chunk 字段数**: 1000
 - **每批代码数**: 200
-- **并行进程数**: 4
+- **并行进程数**: 1
 - **股票池口径**: 年度有效 A 股股票池 (`listed_date <= year_end` 且 `de_listed_date` 为空或 `>= year_start`)
-- **年度下载顺序**: 2025
+- **年度下载顺序**: 2024, 2023, 2022, 2021, 2020, 2019, 2018, 2017, 2016, 2015, 2014, 2013, 2012, 2011, 2010
 - **主键**: `(secu_code, date)`
 
 ## 使用约束
 
-这是 raw 层全量落地，不可被因子、策略或 Web 直接消费。需要使用时，先根据 `manifest.json` 定位字段所在 chunk，再按年度读取该 chunk 下的 batch parquet，并通过 matrix-build 转成具体 matrix。
+这是 raw 层全量落地，不可被因子、策略或 Web 直接消费。需要使用时，先根据 `manifest.json` 定位字段所在 chunk，再按年度读取该 chunk 下的 batch parquet，并通过 `/auto-data:matrix` 或 `python -m quant_core.data.matrix build` 转成具体 matrix。
 

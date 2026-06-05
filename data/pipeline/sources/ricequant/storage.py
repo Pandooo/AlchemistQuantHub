@@ -183,6 +183,93 @@ class RqStorage:
                 merged = merged.rename(columns={new_col: field})
         return self._write_parquet(merged, path, key_cols, write_mode="replace")
 
+    def merge_wide_columns_by_date(
+        self,
+        df: pd.DataFrame,
+        dataset: str,
+        columns: list[str],
+        *,
+        year: int,
+        date_col: str = "date",
+        overwrite: bool = False,
+    ) -> int:
+        """把宽表缺失列按日期并回年度分区。
+
+        适用于 RQData 风险模型这类 `date + order_book_id columns` 形态。
+        只补请求列；API 未返回的请求列会以 NaN 补齐，使年度 parquet schema 对齐。
+        """
+        requested = sorted(dict.fromkeys(col for col in columns if col and col != date_col))
+        if not requested:
+            return 0
+
+        path = self.dataset_dir(dataset) / f"{year}.parquet"
+        existing = pd.DataFrame()
+        if path.exists():
+            existing = pd.read_parquet(path)
+            if date_col not in existing.columns:
+                raise ValueError(f"{dataset} {year}: existing data missing date column: {date_col}")
+            existing[date_col] = pd.to_datetime(existing[date_col], errors="coerce")
+
+        if df is None or df.empty:
+            incoming = pd.DataFrame(columns=[date_col, *requested])
+        else:
+            if date_col not in df.columns:
+                raise ValueError(f"{dataset} {year}: fetched data missing date column: {date_col}")
+            keep_cols = [date_col, *[col for col in requested if col in df.columns]]
+            incoming = df[keep_cols].copy()
+            incoming[date_col] = pd.to_datetime(incoming[date_col], errors="coerce")
+            incoming = incoming.dropna(subset=[date_col])
+            incoming = incoming.drop_duplicates(subset=[date_col], keep="last")
+            missing_incoming = [col for col in requested if col not in incoming.columns]
+            if missing_incoming:
+                incoming = pd.concat(
+                    [
+                        incoming,
+                        pd.DataFrame(float("nan"), index=incoming.index, columns=missing_incoming),
+                    ],
+                    axis=1,
+                )
+
+        existing_cols = set(existing.columns)
+        cols_to_merge = [col for col in requested if overwrite or col not in existing_cols]
+        if not cols_to_merge:
+            logger.info("%s %s: requested wide columns already exist, skipped", dataset, year)
+            return len(existing)
+
+        if existing.empty:
+            if incoming.empty:
+                return 0
+            merged = incoming[[date_col, *cols_to_merge]].copy()
+        elif incoming.empty:
+            merged = existing.copy()
+            cols_to_add = [col for col in cols_to_merge if overwrite or col not in merged.columns]
+            if cols_to_add:
+                merged = pd.concat(
+                    [
+                        merged,
+                        pd.DataFrame(float("nan"), index=merged.index, columns=cols_to_add),
+                    ],
+                    axis=1,
+                )
+        else:
+            incoming = incoming[[date_col, *cols_to_merge]]
+            merged = existing.merge(incoming, on=date_col, how="outer", suffixes=("", "__new"))
+            for col in cols_to_merge:
+                new_col = f"{col}__new"
+                if new_col not in merged.columns:
+                    if col not in merged.columns:
+                        merged[col] = float("nan")
+                    continue
+                if col in existing_cols and overwrite:
+                    merged[col] = merged[new_col].combine_first(merged[col])
+                    merged = merged.drop(columns=[new_col])
+                else:
+                    merged = merged.rename(columns={new_col: col})
+
+        ordered_cols = [date_col, *sorted(col for col in merged.columns if col != date_col)]
+        merged = merged[ordered_cols]
+        return self._write_parquet(merged, path, [date_col], write_mode="replace")
+
     def verify_dataset(self, dataset: str) -> dict:
         """检查数据集完整性: 文件可读性 + schema 一致性。"""
         d = self.cache_root / dataset

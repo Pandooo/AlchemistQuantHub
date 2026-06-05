@@ -5,4 +5,4 @@ status: alpha
 _proposed:
   core_version: 1.1.0a1
   bump: patch
-  reason: "清理 factor score backtest 重复 charts 输出并修复年度/自相关/漏斗展示"
+  reason: "清理 factor score backtest 重复 charts 输出并修复年度/自相关/漏斗展示；修复 FactorRunner post_process 对 temp_matrix 行业字段误走 state panel 的加载分支"

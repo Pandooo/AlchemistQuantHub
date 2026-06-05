@@ -25,6 +25,8 @@ _DIR = Path(__file__).resolve().parent
 _CONFIG_PATH = _DIR / "config.yaml"
 _CACHE_ROOT = Path(__file__).resolve().parents[4] / ".data" / "raw" / "ricequant"
 _PROGRESS_FILE = _CACHE_ROOT / ".quota" / "fetch_progress.json"
+FACTOR_ALL_DATASET_ROOT = "cn_cs_factor_all_1d_chunk1000"
+DEPRECATED_FACTOR_ALL_DATASET_ROOTS = {"cn_cs_factor_all_1d"}
 
 
 def _load_config() -> dict[str, Any]:
@@ -470,15 +472,140 @@ class RqPipeline:
             "year_status": {str(k): v for k, v in sorted(year_status.items())},
         }
 
+    def backfill_wide_columns(
+        self,
+        name: str,
+        *,
+        years: list[int] | None = None,
+        target_year: int | None = None,
+        columns: list[str] | None = None,
+        batch_size: int | None = None,
+        overwrite: bool = False,
+        dry_run: bool = False,
+    ) -> dict:
+        """宽表按列增量补齐年度 schema。
+
+        适用形态: 年度 parquet 为 `date + 多个资产代码列`，例如 RQData 风险模型表。
+        默认目标 schema 是现有年度 schema 的列名并集；每年只请求缺失资产列。
+        """
+        ds_cfg = self.resolve_dataset_config(name)
+        if ds_cfg.get("mode", "A") != "A":
+            raise ValueError(f"{name}: backfill-wide-columns 当前仅支持 mode=A 年度分区数据集")
+
+        date_col = self._update_date_col(ds_cfg) or ds_cfg.get("date_col") or "date"
+        cached_years = self.storage.get_cached_years(name)
+        if not cached_years:
+            raise ValueError(f"{name}: 未找到年度 parquet 分区")
+
+        if years is None:
+            years = cached_years
+        else:
+            years = sorted({int(year) for year in years})
+
+        schema_by_year: dict[int, set[str]] = {}
+        for year in cached_years:
+            info = self.storage.get_schema_info(name, int(year))
+            if info:
+                schema_by_year[int(year)] = set(info.get("columns") or [])
+        if not schema_by_year:
+            raise ValueError(f"{name}: 无法读取年度 schema")
+
+        if columns:
+            target_cols = {col.strip() for col in columns if col.strip()}
+        elif target_year is not None:
+            if int(target_year) not in schema_by_year:
+                raise ValueError(f"{name}: target_year={target_year} 无 schema")
+            target_cols = set(schema_by_year[int(target_year)])
+        else:
+            target_cols = set().union(*schema_by_year.values())
+        target_cols.add(date_col)
+        target_data_cols = sorted(target_cols - {date_col})
+
+        total_rows = 0
+        total_requested_columns = 0
+        year_status: dict[int, dict[str, Any]] = {}
+
+        for year in years:
+            if year not in schema_by_year:
+                year_status[year] = {"status": "missing_year", "requested_columns": 0, "rows": 0}
+                continue
+            missing_cols = sorted(target_cols - schema_by_year[year] - {date_col})
+            if not missing_cols:
+                year_status[year] = {"status": "up_to_date", "requested_columns": 0, "rows": 0}
+                continue
+            if dry_run:
+                year_status[year] = {
+                    "status": "dry_run",
+                    "requested_columns": len(missing_cols),
+                    "rows": 0,
+                }
+                total_requested_columns += len(missing_cols)
+                continue
+            if self.quota.should_stop():
+                year_status[year] = {
+                    "status": "quota_stopped",
+                    "requested_columns": len(missing_cols),
+                    "rows": 0,
+                }
+                break
+
+            fetch_cfg = ds_cfg.copy()
+            fetch_cfg["date_col"] = date_col
+            fetch_cfg["_codes"] = missing_cols
+            if batch_size:
+                fetch_cfg["batch_size"] = batch_size
+
+            parts = []
+            for result in self.fetcher.fetch(name, fetch_cfg, years=[year], skip_check=None):
+                if result.df is not None and not result.df.empty:
+                    parts.append(result.df)
+            incoming = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
+            rows = self.storage.merge_wide_columns_by_date(
+                incoming,
+                name,
+                missing_cols,
+                year=year,
+                date_col=date_col,
+                overwrite=overwrite,
+            )
+            total_rows += rows
+            total_requested_columns += len(missing_cols)
+            year_status[year] = {
+                "status": "merged",
+                "requested_columns": len(missing_cols),
+                "returned_columns": len([col for col in missing_cols if col in incoming.columns]),
+                "rows": rows,
+            }
+            self._mark_wide_column_backfill_done(name, year, missing_cols, rows)
+            logger.info(
+                "%s %s: 宽表缺列回填 requested=%d returned=%d rows=%d",
+                name,
+                year,
+                len(missing_cols),
+                year_status[year]["returned_columns"],
+                rows,
+            )
+
+        return {
+            "dataset": name,
+            "date_col": date_col,
+            "target_columns": len(target_cols),
+            "target_data_columns": len(target_data_cols),
+            "requested_columns": total_requested_columns,
+            "rows": total_rows,
+            "dry_run": dry_run,
+            "year_status": {str(k): v for k, v in sorted(year_status.items())},
+        }
+
     def run_all_factors(
         self,
         *,
         years: list[int] | None = None,
         start_year: int = 2010,
         end_year: int | None = None,
-        field_chunk_size: int = 25,
+        field_chunk_size: int = 1000,
         code_batch_size: int = 200,
-        dataset_root: str = "cn_cs_factor_all_1d",
+        dataset_root: str = FACTOR_ALL_DATASET_ROOT,
         limit_chunks: int | None = None,
         force: bool = False,
         workers: int = 1,
@@ -495,6 +622,13 @@ class RqPipeline:
             raise ValueError("code_batch_size 必须大于 0")
         if workers <= 0:
             raise ValueError("workers 必须大于 0")
+        dataset_root = str(dataset_root).strip()
+        if dataset_root in DEPRECATED_FACTOR_ALL_DATASET_ROOTS:
+            raise ValueError(
+                f"{dataset_root} 已废弃并禁止写入；全量因子续跑必须使用 {FACTOR_ALL_DATASET_ROOT}"
+            )
+        if not dataset_root:
+            raise ValueError("dataset_root 不能为空")
 
         end_year = end_year or date.today().year
         if years is None:
@@ -971,11 +1105,21 @@ class RqPipeline:
         year_entry["updated_at"] = datetime.now().isoformat(timespec="seconds")
         self._save_progress()
 
+    def _mark_wide_column_backfill_done(self, dataset: str, year: int, columns: list[str], rows: int):
+        backfills = self.progress.setdefault("wide_column_backfills", {})
+        ds = backfills.setdefault(dataset, {})
+        year_entry = ds.setdefault(str(year), {"columns": [], "rows": 0})
+        existing_columns = set(year_entry.get("columns", []))
+        year_entry["columns"] = sorted(existing_columns | set(columns))
+        year_entry["rows"] = rows
+        year_entry["updated_at"] = datetime.now().isoformat(timespec="seconds")
+        self._save_progress()
+
     def _find_phase_num(self, dataset: str, ds_cfg: dict) -> str:
         for p in self.cfg.get("phases", []):
             if dataset in p.get("datasets", []):
                 return str(p["phase_num"])
-        if str(dataset).startswith("cn_cs_factor_all_1d/"):
+        if str(dataset).startswith(f"{FACTOR_ALL_DATASET_ROOT}/"):
             return "factor_all"
         return "1"
 

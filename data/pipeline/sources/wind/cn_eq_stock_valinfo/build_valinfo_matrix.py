@@ -16,7 +16,14 @@ RAW_DIR = ROOT / ".data" / "raw" / "wind" / "cn_eq_stock_valinfo"
 MATRIX_ROOT = ROOT / ".data" / "matrix"
 
 FIELDS = {
+    "s_val_mv": "wind_cn_eq_stock_valinfo_1d_s_val_mv",
     "s_dq_mv": "wind_cn_eq_stock_valinfo_1d_s_dq_mv",
+    "s_val_pe_ttm": "wind_cn_eq_stock_valinfo_1d_s_val_pe_ttm",
+    "s_val_pb_new": "wind_cn_eq_stock_valinfo_1d_s_val_pb_new",
+    "s_price_div_dps": "wind_cn_eq_stock_valinfo_1d_s_price_div_dps",
+    "net_incr_cash_cash_equ_ttm": "wind_cn_eq_stock_valinfo_1d_net_incr_cash_cash_equ_ttm",
+    "net_profit_parent_comp_ttm": "wind_cn_eq_stock_valinfo_1d_net_profit_parent_comp_ttm",
+    "oper_rev_ttm": "wind_cn_eq_stock_valinfo_1d_oper_rev_ttm",
 }
 
 

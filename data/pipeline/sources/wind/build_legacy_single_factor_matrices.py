@@ -41,7 +41,12 @@ WANDA_QUOTE_FIELDS = [*QUOTE_FIELDS, "mv_total"]
 STOCK_VALINFO_FIELDS = [
     "s_val_mv",
     "s_dq_mv",
+    "s_val_pe_ttm",
+    "s_val_pb_new",
+    "s_price_div_dps",
     "net_incr_cash_cash_equ_ttm",
+    "net_profit_parent_comp_ttm",
+    "oper_rev_ttm",
 ]
 CONSENSUS_ROLLING_FIELDS = [
     "net_profit",
