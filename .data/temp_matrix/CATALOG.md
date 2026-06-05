@@ -8,8 +8,8 @@
 
 | matrix 名 | .md 链接 |
 |---|---|
-| `temp_legacy_single_factors_daily_fund_mktcap_chg_1d` | [temp_legacy_single_factors_daily_fund_mktcap_chg_1d.md](./temp_legacy_single_factors_daily_fund_mktcap_chg_1d.md) |
-| `temp_legacy_single_factors_daily_np_adjust_1d` | [temp_legacy_single_factors_daily_np_adjust_1d.md](./temp_legacy_single_factors_daily_np_adjust_1d.md) |
-| `temp_legacy_single_factors_daily_sw1_static_1d` | [temp_legacy_single_factors_daily_sw1_static_1d.md](./temp_legacy_single_factors_daily_sw1_static_1d.md) |
-| `temp_legacy_single_factors_daily_ueperc_1d` | [temp_legacy_single_factors_daily_ueperc_1d.md](./temp_legacy_single_factors_daily_ueperc_1d.md) |
+| `temp_gild_cn_fund_portfolio_q_top10_holding_mktcap_chg` | [temp_gild_cn_fund_portfolio_q_top10_holding_mktcap_chg.md](./temp_gild_cn_fund_portfolio_q_top10_holding_mktcap_chg.md) |
+| `temp_gogoal_cn_eq_stock_forecast_1d_net_profit_surprise` | [temp_gogoal_cn_eq_stock_forecast_1d_net_profit_surprise.md](./temp_gogoal_cn_eq_stock_forecast_1d_net_profit_surprise.md) |
+| `temp_gogoal_cn_eq_stock_forecast_1d_np_adjust_rate` | [temp_gogoal_cn_eq_stock_forecast_1d_np_adjust_rate.md](./temp_gogoal_cn_eq_stock_forecast_1d_np_adjust_rate.md) |
+| `temp_ricequant_cn_eq_stock_industry_1d_sw1_static_firstindustrycode` | [temp_ricequant_cn_eq_stock_industry_1d_sw1_static_firstindustrycode.md](./temp_ricequant_cn_eq_stock_industry_1d_sw1_static_firstindustrycode.md) |
 

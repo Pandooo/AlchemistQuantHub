@@ -8,9 +8,8 @@ from typing import Any, Iterable
 import pandas as pd
 import yaml
 
-from quant_core.data.adapter.catalog_builder import rebuild as rebuild_catalog
-from quant_core.data.adapter.catalog_builder import rebuild_temp as rebuild_temp_catalog
 from quant_core.data.adapter.matrix_governance import (
+    TEMP_MATRIX_NAME_HINT,
     default_temp_matrix_root,
     is_temp_matrix_name,
     validate_matrix_admission,
@@ -26,6 +25,7 @@ from quant_core.data.adapter.md_generator import (
     auto_alternatives_4_2,
 )
 from quant_core.data.adapter.raw_to_matrix import FormType, convert
+from quant_core.data.matrix.sync import post_matrix_operation
 
 
 class MatrixBuilder:
@@ -87,6 +87,9 @@ class MatrixBuilder:
         )
         if is_temp_matrix_name(matrix_name):
             self._ensure_temp_frontmatter(paths, matrix_name, md_meta)
+            post_matrix_operation(self.temp_matrix_root, layer="temp_matrix")
+        else:
+            post_matrix_operation(self.matrix_root, layer="matrix")
         return paths
 
     def build_base_matrix(
@@ -129,13 +132,12 @@ class MatrixBuilder:
     ) -> list[Path]:
         """Build an owner-rebuildable temp matrix under ``.data/temp_matrix``."""
         if not is_temp_matrix_name(matrix_name):
-            raise ValueError(
-                f"temp matrix 必须命名为 temp_<owner_code>_<indicator>_<freq>, 收到 {matrix_name!r}"
-            )
+            raise ValueError(f"temp matrix 必须命名为 {TEMP_MATRIX_NAME_HINT}, 收到 {matrix_name!r}")
         meta = {
             **md_meta,
             "matrix_class": "temp_matrix",
             "owner_code": owner_code or md_meta.get("owner_code"),
+            "research_project": md_meta.get("research_project") or md_meta.get("project"),
             "rebuild_hint": rebuild_hint or md_meta.get("rebuild_hint"),
             "upstream_matrices": list(upstream_matrices or md_meta.get("upstream_matrices") or []),
         }
@@ -150,6 +152,7 @@ class MatrixBuilder:
             version=version,
         )
         self._ensure_temp_frontmatter(paths, matrix_name, meta)
+        post_matrix_operation(self.temp_matrix_root, layer="temp_matrix")
         return paths
 
     def build_base_frame(
@@ -196,13 +199,12 @@ class MatrixBuilder:
     ) -> Path:
         """Write a pre-shaped temp matrix frame through the sanctioned gate."""
         if not is_temp_matrix_name(matrix_name):
-            raise ValueError(
-                f"temp matrix 必须命名为 temp_<owner_code>_<indicator>_<freq>, 收到 {matrix_name!r}"
-            )
+            raise ValueError(f"temp matrix 必须命名为 {TEMP_MATRIX_NAME_HINT}, 收到 {matrix_name!r}")
         meta = {
             **md_meta,
             "matrix_class": "temp_matrix",
             "owner_code": owner_code or md_meta.get("owner_code"),
+            "research_project": md_meta.get("research_project") or md_meta.get("project"),
             "rebuild_hint": rebuild_hint or md_meta.get("rebuild_hint"),
             "upstream_matrices": list(upstream_matrices or md_meta.get("upstream_matrices") or []),
         }
@@ -232,7 +234,7 @@ class MatrixBuilder:
         project_root: str | Path | None = None,
         force: bool = False,
     ):
-        """Build a missing base matrix by name using the raw-to-matrix registry."""
+        """Deprecated alias for explicit registry-backed matrix build."""
         from quant_core.data.matrix.ensure import ensure_matrix
 
         return ensure_matrix(
@@ -284,10 +286,8 @@ class MatrixBuilder:
             version=version,
         )
         if rebuild_catalog_after:
-            if is_temp_matrix_name(matrix_name):
-                rebuild_temp_catalog(matrix_root)
-            else:
-                rebuild_catalog(matrix_root)
+            layer = "temp_matrix" if is_temp_matrix_name(matrix_name) else "matrix"
+            post_matrix_operation(matrix_root, layer=layer)
         return path
 
     @staticmethod
@@ -296,15 +296,16 @@ class MatrixBuilder:
         matrix_name: str,
         md_meta: dict[str, Any],
     ) -> None:
-        payload = {
-            "temp_matrix": {
-                "owner_code": md_meta.get("owner_code") or _owner_from_temp_name(matrix_name),
-                "rebuild_hint": md_meta.get("rebuild_hint")
-                or f"运行 {_owner_from_temp_name(matrix_name)} 的 factor/strategy/research 管线重建 {matrix_name}",
-                "upstream_matrices": list(md_meta.get("upstream_matrices") or []),
-                "stale": bool(md_meta.get("stale", False)),
-            }
+        temp_payload = {
+            "owner_code": md_meta.get("owner_code") or _owner_from_temp_name(matrix_name),
+            "rebuild_hint": md_meta.get("rebuild_hint") or f"运行 owner pipeline 重建 {matrix_name}",
+            "upstream_matrices": list(md_meta.get("upstream_matrices") or []),
+            "stale": bool(md_meta.get("stale", False)),
         }
+        research_project = md_meta.get("research_project") or md_meta.get("project")
+        if research_project:
+            temp_payload["research_project"] = research_project
+        payload = {"temp_matrix": temp_payload}
         frontmatter = "---\n" + yaml.safe_dump(
             payload,
             allow_unicode=True,
@@ -323,9 +324,9 @@ class MatrixBuilder:
 def _owner_from_temp_name(matrix_name: str) -> str:
     stem = matrix_name.removeprefix("temp_")
     parts = [part for part in stem.split("_") if part]
-    if len(parts) >= 3:
-        return "_".join(parts[:-2])
-    return parts[0] if parts else "unknown"
+    if len(parts) == 3:
+        return parts[0]
+    return "unknown"
 
 
 def _frame_time_range(matrix_df: pd.DataFrame) -> str | None:

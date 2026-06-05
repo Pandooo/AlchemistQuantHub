@@ -890,6 +890,10 @@ def pack(name: str, include_cache: bool = False):
 
     # 5. 生成清单
     print("[4/5] 生成清单...")
+    data_layers: dict[str, int] = {}
+    for dep in linked_data:
+        layer = dep.get("layer", "matrix")
+        data_layers[layer] = data_layers.get(layer, 0) + 1
     manifest = {
         "target": name,
         "target_type": deps.target_type,
@@ -898,6 +902,7 @@ def pack(name: str, include_cache: bool = False):
         "code_files": len(code_files),
         "code_size_mb": round(code_size, 1),
         "data_linked": [d["path"] for d in linked_data],
+        "data_layers": data_layers,
         "include_cache": include_cache,
     }
     (deploy_dir / "manifest.json").write_text(
@@ -907,10 +912,7 @@ def pack(name: str, include_cache: bool = False):
     print(f"[5/5] 打包完成!\n")
     print(f"  部署包位置: {deploy_dir.relative_to(ROOT)}")
     print(f"  代码包: code.tar.gz ({code_size:.1f} MB)")
-    by_layer: dict[str, int] = {}
-    for dep in linked_data:
-        by_layer[dep.get("layer", "matrix")] = by_layer.get(dep.get("layer", "matrix"), 0) + 1
-    layer_text = ", ".join(f"{layer}={count}" for layer, count in sorted(by_layer.items())) or "无"
+    layer_text = ", ".join(f"{layer}={count}" for layer, count in sorted(data_layers.items())) or "无"
     print(f"  数据依赖: {len(linked_data)} 个 ({layer_text}), 总计 {deps.total_data_mb:.0f} MB")
     if include_cache:
         print(f"  预计算缓存: {deps.cache_size_mb:.0f} MB")

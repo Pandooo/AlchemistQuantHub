@@ -5,8 +5,8 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from quant_core.data.adapter.catalog_builder import rebuild, rebuild_temp
 from quant_core.data.adapter.matrix_governance import default_temp_matrix_root, is_temp_matrix_name
+from quant_core.data.matrix.sync import post_matrix_operation
 
 
 class MatrixDeleteError(RuntimeError):
@@ -32,12 +32,16 @@ class MatrixDeleteResult:
     plan: MatrixDeletePlan
     deleted_paths: tuple[str, ...]
     catalog_path: str | None = None
+    state_index_status: str | None = None
+    state_index_error: str | None = None
 
     def to_dict(self) -> dict[str, object]:
         return {
             "plan": self.plan.to_dict(),
             "deleted_paths": list(self.deleted_paths),
             "catalog_path": self.catalog_path,
+            "state_index_status": self.state_index_status,
+            "state_index_error": self.state_index_error,
         }
 
 
@@ -97,15 +101,20 @@ class MatrixDeleter:
                 path.unlink()
                 deleted.append(str(path))
         catalog_path = None
+        state_index_status = None
+        state_index_error = None
         if rebuild_catalog_after:
-            if plan.layer == "temp_matrix":
-                catalog_path = str(rebuild_temp(self.temp_matrix_root))
-            else:
-                catalog_path = str(rebuild(self.matrix_root))
+            root = self.temp_matrix_root if plan.layer == "temp_matrix" else self.matrix_root
+            sync = post_matrix_operation(root, layer=plan.layer)  # type: ignore[arg-type]
+            catalog_path = str(sync.catalog_path) if sync.catalog_path else None
+            state_index_status = sync.state_index_status
+            state_index_error = sync.state_index_error
         return MatrixDeleteResult(
             plan=plan,
             deleted_paths=tuple(deleted),
             catalog_path=catalog_path,
+            state_index_status=state_index_status,
+            state_index_error=state_index_error,
         )
 
 

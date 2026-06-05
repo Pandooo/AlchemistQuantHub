@@ -60,17 +60,6 @@ SOURCE_NORMALIZED_HINT_RE = re.compile(
     r"source_normalized|派生公式|derived_from_parent|复权价",
     re.I,
 )
-TEMP_OWNER_BY_CONTRACT = {
-    "gild_fund_portfolio_quarterly": "research_team_fund_flow",
-    "gild_fund_herding": "research_team_herding",
-    "gogoal_industry_analyst_monthly": "research_team_industry_analyst",
-    "gogoal_industry_analyst_monthly_ma7": "research_team_industry_analyst",
-    "internal_ms_matrix": "research_ms",
-    "ricequant_industry_financial_monthly_team": "research_team_industry_financial",
-    "wind_fund_stock_portfolio_team_derived": "research_team_fund_flow",
-}
-
-
 @dataclass(frozen=True)
 class ContractMatch:
     contract_id: str
@@ -185,11 +174,14 @@ def _freq_token(name: str, frequency: str) -> str:
 
 
 def _temp_target_name(name: str, frequency: str, contract: ContractMatch | None) -> str:
-    contract_id = contract.contract_id if contract else ""
-    owner = TEMP_OWNER_BY_CONTRACT.get(contract_id, "research_matrix_governance")
+    parts = [part for part in name.split("_") if part]
+    src = _slug_token(parts[0]) if len(parts) > 0 else "unknown"
+    region = _slug_token(parts[1]) if len(parts) > 1 else "unknown"
+    asset = _slug_token(parts[2]) if len(parts) > 2 else "unknown"
+    category = _slug_token(parts[3]) if len(parts) > 3 else "derived"
     indicator = _slug_token(name)
     freq = _freq_token(name, frequency)
-    return f"temp_{owner}_{indicator}_{freq}"
+    return f"temp_{src}_{region}_{asset}_{category}_{freq}_{indicator}"
 
 
 def _classify_matrix(

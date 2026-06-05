@@ -67,7 +67,10 @@ def test_matrix_adapter_auto_updates_known_universe_matrix(tmp_path: Path, monke
 
     monkeypatch.setattr(universe_membership, "build_membership_matrix_by_name", fake_build)
 
-    loaded = MatrixAdapter(tmp_path, code_style="wind").get_matrix(matrix_name, warn_stale=False)
+    loaded = MatrixAdapter(tmp_path, code_style="wind", auto_update=True).get_matrix(
+        matrix_name,
+        warn_stale=False,
+    )
 
     assert loaded.iloc[0, 0] == 1.0
     assert list(loaded.columns) == ["000001.SZ"]

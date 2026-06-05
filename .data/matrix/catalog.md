@@ -2,7 +2,7 @@
 
 # Matrix CATALOG (派生, 勿手改)
 
-共 152 个 matrix 文件; 按数据源分组:
+共 153 个 matrix 文件; 按数据源分组:
 
 ## gild
 
@@ -134,6 +134,7 @@
 
 | matrix 名 | .md 链接 |
 |---|---|
+| `wind_cn_eq_index_1d_s_dq_close` | [wind_cn_eq_index_1d_s_dq_close.md](./wind_cn_eq_index_1d_s_dq_close.md) |
 | `wind_cn_eq_index_mktinfo_1d_s_dq_close` | [wind_cn_eq_index_mktinfo_1d_s_dq_close.md](./wind_cn_eq_index_mktinfo_1d_s_dq_close.md) |
 | `wind_cn_eq_index_mktinfo_1d_s_dq_open` | [wind_cn_eq_index_mktinfo_1d_s_dq_open.md](./wind_cn_eq_index_mktinfo_1d_s_dq_open.md) |
 | `wind_cn_eq_index_mktinfo_1d_s_dq_preclose` | [wind_cn_eq_index_mktinfo_1d_s_dq_preclose.md](./wind_cn_eq_index_mktinfo_1d_s_dq_preclose.md) |

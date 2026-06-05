@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from quant_core.data.adapter.matrix_governance import is_temp_matrix_name
+from quant_core.data.adapter.matrix_governance import is_temp_matrix_name, parse_temp_matrix_metadata
 
 
 _MD_SECTION_HEADINGS = ("## 1.", "## 2.", "## 3.", "## 4.")
@@ -189,5 +189,9 @@ class TempMatrixCatalog(MatrixCatalog):
         super().__init__(matrix_root=matrix_root)
 
     def list_by_owner(self, owner_code: str) -> list[str]:
-        prefix = f"temp_{owner_code}_"
-        return [name for name in self.list() if name.startswith(prefix)]
+        result: list[str] = []
+        for name in self.list():
+            metadata = parse_temp_matrix_metadata(name, self.matrix_root / f"{name}.md")
+            if metadata.owner_code == owner_code:
+                result.append(name)
+        return result

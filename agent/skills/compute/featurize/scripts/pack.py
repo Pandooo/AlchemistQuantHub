@@ -31,6 +31,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[5]
 MATRIX_DIR = ROOT / ".data" / "matrix"
+TEMP_MATRIX_DIR = ROOT / ".data" / "temp_matrix"
+DATA_LAYER_DIRS = {
+    "matrix": MATRIX_DIR,
+    "temp_matrix": TEMP_MATRIX_DIR,
+}
 
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -156,10 +161,27 @@ def _scan_matrix_deps(target_dir: Path) -> list[str]:
 
     result = []
     for n in sorted(names):
-        parquet = MATRIX_DIR / f"{n}.parquet"
-        if parquet.exists():
+        if any((layer_dir / f"{n}.parquet").exists() for layer_dir in DATA_LAYER_DIRS.values()):
             result.append(n)
     return result
+
+
+def _resolve_data_dep(name: str) -> dict | None:
+    for layer, layer_dir in DATA_LAYER_DIRS.items():
+        parquet = layer_dir / f"{name}.parquet"
+        if not parquet.exists():
+            continue
+        md_path = parquet.with_suffix(".md")
+        return {
+            "name": name,
+            "layer": layer,
+            "path": str(parquet.relative_to(ROOT)),
+            "metadata_path": str(md_path.relative_to(ROOT)),
+            "size_mb": round(_file_size_mb(parquet), 1),
+            "exists": True,
+            "metadata_exists": md_path.exists(),
+        }
+    return None
 
 
 def _detect_gpu_packages(target_dir: Path) -> list[str]:
@@ -276,15 +298,10 @@ def analyze(name: str) -> TargetDeps:
     matrix_deps = []
     total_mb = 0.0
     for mn in matrix_names:
-        parquet = MATRIX_DIR / f"{mn}.parquet"
-        size = _file_size_mb(parquet)
-        matrix_deps.append({
-            "name": mn,
-            "path": f".data/matrix/{mn}.parquet",
-            "size_mb": round(size, 1),
-            "exists": parquet.exists(),
-        })
-        total_mb += size
+        dep = _resolve_data_dep(mn)
+        if dep:
+            matrix_deps.append(dep)
+            total_mb += float(dep["size_mb"])
 
     # SPEC.md 中声明但代码未直接引用的 matrix (从 §5 表格提取)
     spec_path = info.target_dir / "SPEC.md"
@@ -297,16 +314,10 @@ def analyze(name: str) -> TargetDeps:
             candidate = m.group(1)
             if candidate in existing_names:
                 continue
-            parquet = MATRIX_DIR / f"{candidate}.parquet"
-            if parquet.exists():
-                size = _file_size_mb(parquet)
-                matrix_deps.append({
-                    "name": candidate,
-                    "path": f".data/matrix/{candidate}.parquet",
-                    "size_mb": round(size, 1),
-                    "exists": True,
-                })
-                total_mb += size
+            dep = _resolve_data_dep(candidate)
+            if dep:
+                matrix_deps.append(dep)
+                total_mb += float(dep["size_mb"])
 
     # 预计算缓存
     cache_dir = None
@@ -452,7 +463,7 @@ SYSTEM_PY="/environment/miniconda3/bin/python"
 DATASET_UUID="{dataset_uuid}"
 
 echo "=== [1/6] 创建目录结构 ==="
-mkdir -p "$CODE_DIR" "$RESULTS_DIR" "$DATA_DIR/matrix" "$ENV_DIR" "$WORK_DIR/archive"
+mkdir -p "$CODE_DIR" "$RESULTS_DIR" "$DATA_DIR/matrix" "$DATA_DIR/temp_matrix" "$ENV_DIR" "$WORK_DIR/archive"
 
 echo "=== [2/6] 恢复数据集快照 ==="
 NFS_DIR="/tmp/data_nfs"
@@ -486,8 +497,13 @@ elif [ -n "$DATASET_UUID" ] && command -v featurize &> /dev/null; then
         rm -rf "$DATA_DIR/matrix" 2>/dev/null || true
         ln -sfn "$NFS_DATA/matrix" "$DATA_DIR/matrix"
         echo "  symlink: .data/matrix -> $NFS_DATA/matrix"
+        if [ -d "$NFS_DATA/temp_matrix" ]; then
+            rm -rf "$DATA_DIR/temp_matrix" 2>/dev/null || true
+            ln -sfn "$NFS_DATA/temp_matrix" "$DATA_DIR/temp_matrix"
+            echo "  symlink: .data/temp_matrix -> $NFS_DATA/temp_matrix"
+        fi
 
-        if ls "$DATA_DIR/matrix/"*.parquet 1>/dev/null 2>&1; then
+        if ls "$DATA_DIR/matrix/"*.parquet 1>/dev/null 2>&1 || ls "$DATA_DIR/temp_matrix/"*.parquet 1>/dev/null 2>&1; then
             echo "  数据集恢复成功"
         else
             echo "  [WARN] matrix/ 下未找到 .parquet 文件"
@@ -698,16 +714,19 @@ def pack(name: str, include_cache: bool = False):
     code_size = code_tar.stat().st_size / (1024 * 1024)
     print(f"  代码包: {code_size:.1f} MB ({len(code_files)} 文件)")
 
-    # 2. 组织数据 (matrix 文件符号链接)
+    # 2. 组织数据 (matrix/temp_matrix 文件符号链接)
     print("[2/5] 组织数据目录...")
-    data_dir = deploy_dir / "data" / "matrix"
-    data_dir.mkdir(parents=True)
+    data_root = deploy_dir / "data"
+    for layer in DATA_LAYER_DIRS:
+        (data_root / layer).mkdir(parents=True, exist_ok=True)
 
     linked_data = []
     for dep in deps.matrix_deps:
         if not dep["exists"]:
-            print(f"  [WARN] matrix 不存在: {dep['name']}")
+            print(f"  [WARN] 数据依赖不存在: {dep['name']}")
             continue
+        layer = dep.get("layer", "matrix")
+        data_dir = data_root / layer
         src = ROOT / dep["path"]
         dst = data_dir / f"{dep['name']}.parquet"
         if dst.exists() or dst.is_symlink():
@@ -715,13 +734,13 @@ def pack(name: str, include_cache: bool = False):
         dst.symlink_to(src)
         linked_data.append(dep)
         # 同时链接 .md 元数据
-        md_src = MATRIX_DIR / f"{dep['name']}.md"
+        md_src = src.with_suffix(".md")
         if md_src.exists():
             md_dst = data_dir / f"{dep['name']}.md"
             if md_dst.exists() or md_dst.is_symlink():
                 md_dst.unlink()
             md_dst.symlink_to(md_src)
-        print(f"  链接: {dep['name']} ({dep['size_mb']:.0f} MB)")
+        print(f"  链接: {layer}/{dep['name']} ({dep['size_mb']:.0f} MB)")
 
     # 3. 可选: 预计算缓存
     if include_cache and deps.cache_dir:
@@ -745,6 +764,10 @@ def pack(name: str, include_cache: bool = False):
 
     # 5. 生成清单
     print("[4/5] 生成清单...")
+    data_layers: dict[str, int] = {}
+    for dep in linked_data:
+        layer = dep.get("layer", "matrix")
+        data_layers[layer] = data_layers.get(layer, 0) + 1
     manifest = {
         "target": name,
         "target_type": deps.target_type,
@@ -752,7 +775,8 @@ def pack(name: str, include_cache: bool = False):
         "deps": asdict(deps),
         "code_files": len(code_files),
         "code_size_mb": round(code_size, 1),
-        "data_linked": [d["name"] for d in linked_data],
+        "data_linked": [d["path"] for d in linked_data],
+        "data_layers": data_layers,
         "include_cache": include_cache,
     }
     (deploy_dir / "manifest.json").write_text(
@@ -762,7 +786,8 @@ def pack(name: str, include_cache: bool = False):
     print(f"[5/5] 打包完成!\n")
     print(f"  部署包位置: {deploy_dir.relative_to(ROOT)}")
     print(f"  代码包: code.tar.gz ({code_size:.1f} MB)")
-    print(f"  数据依赖: {len(linked_data)} 个 matrix, 总计 {deps.total_data_mb:.0f} MB")
+    layer_text = ", ".join(f"{layer}={count}" for layer, count in sorted(data_layers.items())) or "无"
+    print(f"  数据依赖: {len(linked_data)} 个 ({layer_text}), 总计 {deps.total_data_mb:.0f} MB")
     if include_cache:
         print(f"  预计算缓存: {deps.cache_size_mb:.0f} MB")
     print(f"\n  下一步: sync.py deploy --target {name}")
@@ -797,7 +822,8 @@ def print_analysis(deps: TargetDeps):
     print(f"\n--- Matrix 数据依赖 ---")
     for dep in deps.matrix_deps:
         marker = "✓" if dep["exists"] else "✗"
-        print(f"  {marker} {dep['name']} ({dep['size_mb']:.0f} MB)")
+        layer = dep.get("layer", "matrix")
+        print(f"  {marker} {layer}/{dep['name']} ({dep['size_mb']:.0f} MB)")
     print(f"  总计: {deps.total_data_mb:.0f} MB")
 
     if deps.cache_dir:

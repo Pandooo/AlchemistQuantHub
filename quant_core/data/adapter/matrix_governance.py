@@ -20,6 +20,7 @@ MatrixClass = Literal["raw_direct", "raw_state", "source_normalized", "temp_matr
 BASE_MATRIX_CLASSES: set[str] = {"raw_direct", "raw_state", "source_normalized"}
 TEMP_MATRIX_CLASS = "temp_matrix"
 TEMP_MATRIX_PREFIX = "temp_"
+TEMP_MATRIX_NAME_HINT = "temp_<src>_<region>_<asset>_<category>_<freq>_<indicator>"
 
 _HIDDEN_PROCESSING_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"factor/research|strategy/research", re.I), "research path provenance"),
@@ -71,6 +72,7 @@ class TempMatrixMetadata:
     name: str
     owner_code: str
     rebuild_hint: str
+    research_project: str | None = None
     stale: bool = False
     upstream_matrices: tuple[str, ...] = ()
     raw_payload: dict[str, Any] = field(default_factory=dict)
@@ -97,11 +99,18 @@ def default_temp_matrix_root(matrix_root: str | Path = ".data/matrix") -> Path:
 
 
 def temp_owner_from_name(name: str) -> str:
+    """Return legacy owner-code fallback from old temp names.
+
+    New temp names are semantic and must carry owner_code in frontmatter.
+    Only the legacy ``temp_<owner>_<indicator>_<freq>`` shape is decoded from
+    the file name.
+    """
+
     stem = str(name).removeprefix(TEMP_MATRIX_PREFIX)
     parts = [part for part in stem.split("_") if part]
-    if len(parts) >= 3:
-        return "_".join(parts[:-2])
-    return parts[0] if parts else "unknown"
+    if len(parts) == 3:
+        return parts[0]
+    return "unknown"
 
 
 def matrix_class_from_meta(md_meta: dict[str, Any] | None, *, default: str = "raw_direct") -> str:
@@ -140,7 +149,7 @@ def validate_matrix_admission(
     if is_temp_matrix_root(root):
         if not is_temp_matrix_name(matrix_name):
             raise MatrixAdmissionError(
-                f"temp matrix root {root} 只允许写入 {TEMP_MATRIX_PREFIX}<owner>_<indicator>_<freq> 命名, "
+                f"temp matrix root {root} 只允许写入 {TEMP_MATRIX_NAME_HINT} 命名, "
                 f"收到 {matrix_name!r}"
             )
         return TEMP_MATRIX_CLASS
@@ -209,8 +218,10 @@ def parse_temp_matrix_metadata(name: str, md_path: str | Path | None = None) -> 
     rebuild_hint = str(
         payload.get("rebuild_hint")
         or payload.get("rebuild_command")
-        or f"运行 {owner} 的 factor/strategy/research 管线重建 {name}"
+        or f"运行 owner pipeline 重建 {name}"
     )
+    research_project_raw = payload.get("research_project") or payload.get("project")
+    research_project = str(research_project_raw) if research_project_raw else None
     stale = bool(payload.get("stale", False))
     status = str(payload.get("status", "")).lower()
     if status in {"stale", "expired", "invalid"}:
@@ -220,6 +231,7 @@ def parse_temp_matrix_metadata(name: str, md_path: str | Path | None = None) -> 
         name=name,
         owner_code=owner,
         rebuild_hint=rebuild_hint,
+        research_project=research_project,
         stale=stale,
         upstream_matrices=tuple(str(v) for v in upstream),
         raw_payload=payload,

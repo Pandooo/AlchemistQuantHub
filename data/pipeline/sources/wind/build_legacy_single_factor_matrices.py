@@ -38,6 +38,11 @@ QUOTE_FIELDS = [
 ]
 WIND_INDUSTRY_QUOTE_FIELDS = [*QUOTE_FIELDS, "mv_total"]
 WANDA_QUOTE_FIELDS = [*QUOTE_FIELDS, "mv_total"]
+ALL_INDEX_CLOSE_MATRIX = "wind_cn_eq_index_1d_s_dq_close"
+ALL_INDEX_CLOSE_SOURCES = [
+    "cn_eq_index_mktinfo_1d",
+    "cn_eq_index_wind_industries_mktinfo_1d",
+]
 STOCK_VALINFO_FIELDS = [
     "s_val_mv",
     "s_dq_mv",
@@ -192,6 +197,95 @@ def build_quote_matrices(
             )
         )
         print(f"wrote: {out_path}")
+    return written
+
+
+def build_all_index_close_matrix(*, overwrite: bool, dry_run: bool) -> list[Path]:
+    frames: list[pd.DataFrame] = []
+    source_rows: dict[str, int] = {}
+    for source_dataset in ALL_INDEX_CLOSE_SOURCES:
+        raw_dir = RAW_ROOT / source_dataset
+        raw = _normalize_quote(
+            _read_yearly(raw_dir, ["wind_code", "trade_dt", "s_dq_close"]),
+            ["s_dq_close"],
+        )[["wind_code", "trade_dt", "s_dq_close"]].dropna(subset=["s_dq_close"])
+        raw["source_dataset"] = source_dataset
+        source_rows[source_dataset] = int(len(raw))
+        frames.append(raw)
+    raw = pd.concat(frames, ignore_index=True)
+    before_dedup = len(raw)
+    raw = (
+        raw.sort_values(["trade_dt", "wind_code", "source_dataset"])
+        .drop_duplicates(subset=["trade_dt", "wind_code"], keep="last")
+        .copy()
+    )
+    summary = {
+        "matrix_name": ALL_INDEX_CLOSE_MATRIX,
+        "source_rows": source_rows,
+        "rows_before_dedup": int(before_dedup),
+        "rows": int(len(raw)),
+        "duplicate_keys_removed": int(before_dedup - len(raw)),
+        "codes": int(raw["wind_code"].nunique()) if len(raw) else 0,
+        "start": str(raw["trade_dt"].min().date()) if len(raw) else None,
+        "end": str(raw["trade_dt"].max().date()) if len(raw) else None,
+        "has_881001": bool(raw["wind_code"].eq("881001.WI").any()) if len(raw) else False,
+    }
+    print(summary)
+    if dry_run:
+        return []
+
+    out_path = _matrix_path(ALL_INDEX_CLOSE_MATRIX)
+    if out_path.exists() and not overwrite:
+        print(f"skip existing: {out_path}")
+        return []
+
+    today = _today()
+    symbols = sorted(raw["wind_code"].drop_duplicates())
+    written = MatrixBuilder(MATRIX_ROOT).build_from_raw(
+        raw_df=raw[["wind_code", "trade_dt", "s_dq_close"]],
+        matrix_name=ALL_INDEX_CLOSE_MATRIX,
+        form="OTV",
+        fields_spec={
+            "date_col": "trade_dt",
+            "ann_date_col": "trade_dt",
+            "biz_date_col": "trade_dt",
+            "symbol_col": "wind_code",
+            "field": "s_dq_close",
+            "symbols": symbols,
+        },
+        md_meta={
+            "matrix_source": "wind.cn_eq_index_mktinfo_1d + wind.cn_eq_index_wind_industries_mktinfo_1d — s_dq_close",
+            "matrix_class": "source_normalized",
+            "derivation": (
+                "同一 Wind 数据源内将普通指数 AIndexEODPrices 与 Wind 行业/自编指数 "
+                "AIndexWindIndustriesEOD 的同结构字段 (trade_dt, wind_code, s_dq_close) 合并为统一指数收盘价矩阵；"
+                "不做收益、筛选、滚动或因子层业务处理。重复 (trade_dt, wind_code) 按源顺序保留最后一条。"
+            ),
+            "transform_desc": "OTV source-normalized union of Wind ordinary and Wind self/industry index closes",
+            "initialized_at": today,
+            "updated_at": today,
+            "initialized_by": "agent",
+            "update_reason": "generic Wind index close matrix replacing legacy 881001-only close input",
+            "raw_path": ".data/raw/wind/cn_eq_index_mktinfo_1d/",
+            "raw_fields": ["wind_code", "trade_dt", "s_dq_close"],
+            "extract_snippet": (
+                "read cn_eq_index_mktinfo_1d and cn_eq_index_wind_industries_mktinfo_1d yearly partitions; "
+                "concat same-schema close rows; drop duplicate (trade_dt, wind_code); pivot field=s_dq_close"
+            ),
+            "scope": "Wind 普通指数 + Wind 行业/自编指数全量",
+            "time_range": "",
+            "adjusted": "不复权",
+            "frequency": "1d",
+            "known_limitations": [
+                "该矩阵合并同一 Wind 源内两张指数行情表的收盘价字段；raw 原始表结构仍分别保留。",
+                "第二个上游 raw 为 [[raw/wind/cn_eq_index_wind_industries_mktinfo_1d/README|cn_eq_index_wind_industries_mktinfo_1d]]。",
+                "需要特定指数时由消费侧按 wind_code 切列，例如 UMR 因子使用 881001.WI。",
+            ],
+        },
+        user="agent",
+        version="v1",
+    )
+    print(f"wrote: {out_path}")
     return written
 
 
@@ -772,6 +866,8 @@ def build_dataset(name: str, *, overwrite: bool, dry_run: bool) -> list[Path]:
             overwrite=overwrite,
             dry_run=dry_run,
         )
+    if name == "index_close_all":
+        return build_all_index_close_matrix(overwrite=overwrite, dry_run=dry_run)
     if name == "stock_valinfo":
         return build_quote_matrices(
             source_dataset="cn_eq_stock_valinfo",
@@ -809,6 +905,7 @@ def main() -> None:
             "index_mkt",
             "wanda",
             "wind_industry_mkt",
+            "index_close_all",
             "stock_valinfo",
             "consensus_rolling",
             "fininfo_is_q",
@@ -829,6 +926,7 @@ def main() -> None:
             "index_mkt",
             "wanda",
             "wind_industry_mkt",
+            "index_close_all",
             "stock_valinfo",
             "consensus_rolling",
             "fininfo_is_q",

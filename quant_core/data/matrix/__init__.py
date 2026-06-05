@@ -31,6 +31,13 @@ from quant_core.data.matrix.delete import (
     delete_matrix,
 )
 from quant_core.data.matrix.ensure import MatrixEnsureError, MatrixEnsureResult, ensure_matrix
+from quant_core.data.matrix.executor import (
+    MatrixBuildError,
+    MatrixBuildExecutor,
+    MatrixBuildRegistry,
+    MatrixBuildResult,
+)
+from quant_core.data.matrix.sync import MatrixSyncResult, post_matrix_operation
 
 __all__ = [
     "MatrixAdapter",
@@ -46,6 +53,12 @@ __all__ = [
     "MatrixDeleteResult",
     "MatrixDeleter",
     "delete_matrix",
+    "MatrixBuildError",
+    "MatrixBuildExecutor",
+    "MatrixBuildRegistry",
+    "MatrixBuildResult",
+    "MatrixSyncResult",
+    "post_matrix_operation",
     "ensure_matrix",
     "MatrixEnsureError",
     "MatrixEnsureResult",

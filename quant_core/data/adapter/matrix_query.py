@@ -3,7 +3,7 @@
 任何模块取数都走这里。内部:
 1. 找 .data/matrix/<name>.parquet
 2. 调 time_consistency.check (传入 raw_paths 时)
-3. 不一致 → 抛警告 (M1) / 自动 update (M2 接 raw loader 后)
+3. 不一致 → 抛警告并提示显式 build/update
 4. 返回 matrix DataFrame (按 start/end/universe/columns 切片)
 
 ★ 出口代码风格 (code_style)
@@ -165,7 +165,7 @@ class MatrixAdapter:
         *,
         temp_matrix_root: str | Path | None = None,
         code_style: CodeStyle | None = None,
-        auto_update: bool = True,
+        auto_update: bool = False,
     ) -> None:
         self.matrix_root = Path(matrix_root)
         self.temp_matrix_root = (
@@ -333,15 +333,19 @@ class MatrixAdapter:
 
     def _try_auto_update(self, name: str) -> bool:
         try:
-            from quant_core.data.matrix.ensure import ensure_matrix
+            from quant_core.data.matrix.executor import MatrixBuildExecutor
 
-            result = ensure_matrix(
-                name,
+            warnings.warn(
+                "MatrixAdapter(auto_update=True) is deprecated; use explicit "
+                "`python -m quant_core.data.matrix build --from-registry <name>`.",
+                DeprecationWarning,
+                stacklevel=3,
+            )
+            result = MatrixBuildExecutor(
                 matrix_root=self.matrix_root,
                 temp_matrix_root=self.temp_matrix_root,
                 project_root=self._project_root(),
-                force=True,
-            )
+            ).build(name, force=True)
             return bool(result.paths)
         except Exception as exc:  # noqa: BLE001
             warnings.warn(
@@ -365,7 +369,11 @@ class MatrixAdapter:
         if not path.exists() and self.auto_update:
             self._try_auto_update(name)
         if not path.exists():
-            raise FileNotFoundError(f"matrix {path} 不存在; 调用 raw_to_matrix() 先转换")
+            raise FileNotFoundError(
+                f"matrix {path} 不存在; 请显式运行 "
+                f"`python -m quant_core.data.matrix build --from-registry {name}` "
+                "或 data-pipeline-update"
+            )
 
         lineage_paths = list(raw_paths or ()) or self._raw_paths_from_md(path)
         if lineage_paths and warn_stale:
@@ -376,7 +384,9 @@ class MatrixAdapter:
                     report = check(name, self.matrix_root, lineage_paths)
                 if not report.is_consistent:
                     warnings.warn(
-                        f"[matrix_query] {name} 时间一致性警告: {report.issues}; 调用 update_matrix() 修复",
+                        f"[matrix_query] {name} 时间一致性警告: {report.issues}; "
+                        f"请显式运行 `python -m quant_core.data.matrix build --from-registry {name} --force` "
+                        "或 data-pipeline-update 修复",
                         stacklevel=3,
                     )
         return path
@@ -692,7 +702,7 @@ class MatrixAdapter:
         version: str = "v1",
     ) -> list[Path]:
         target_root = self.temp_matrix_root if is_temp_matrix_name(matrix_name) else self.matrix_root
-        return convert(
+        paths = convert(
             raw_df=raw_df,
             matrix_name=matrix_name,
             form=form,
@@ -702,6 +712,11 @@ class MatrixAdapter:
             user=user,
             version=version,
         )
+        from quant_core.data.matrix.sync import post_matrix_operation
+
+        layer = "temp_matrix" if is_temp_matrix_name(matrix_name) else "matrix"
+        post_matrix_operation(target_root, layer=layer)
+        return paths
 
     def update_matrix(self, name: str, *, rebuild_callback=None):
         return self.updater.update(name, mode="rebuild", rebuild_callback=rebuild_callback)
@@ -715,6 +730,13 @@ class MatrixAdapter:
     def list_temp(self, *, owner_prefix: str | None = None) -> list[str]:
         names = sorted(p.stem for p in self.temp_matrix_root.glob("*.parquet"))
         if owner_prefix:
-            prefix = f"temp_{owner_prefix}_"
-            names = [n for n in names if n.startswith(prefix)]
+            from quant_core.data.adapter.matrix_governance import parse_temp_matrix_metadata
+
+            names = [
+                name
+                for name in names
+                if parse_temp_matrix_metadata(name, self.temp_matrix_root / f"{name}.md")
+                .owner_code
+                .startswith(owner_prefix)
+            ]
         return names

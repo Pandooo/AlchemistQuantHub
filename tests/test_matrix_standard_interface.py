@@ -13,6 +13,7 @@ from quant_core.data.matrix import (
     MatrixDeleteError,
     MatrixDeleter,
     MatrixEnsureError,
+    TempMatrixCatalog,
     ensure_matrix,
 )
 from quant_core.matrix import MatrixAdapter as ShortMatrixAdapter
@@ -158,6 +159,42 @@ def test_matrix_builder_routes_and_builds_temp_with_metadata(tmp_path: Path) -> 
     )
     assert list(loaded.columns) == ["000001.SZ"]
     assert float(loaded.iloc[-1, 0]) == 2.0
+
+    semantic_name = "temp_unit_cn_eq_signal_1d_alpha"
+    semantic_paths = builder.build_temp_matrix(
+        raw_df=raw_df,
+        matrix_name=semantic_name,
+        form="OTV",
+        fields_spec={"date_col": "date", "symbol_col": "symbol", "field": "value"},
+        md_meta={
+            "matrix_source": "unit semantic temp pipeline",
+            "transform_desc": "OTV semantic temp signal",
+            "scope": "A 股",
+            "frequency": "1d",
+            "research_project": "factor.alpha",
+        },
+        owner_code="alpha",
+        rebuild_hint="python -m factor.alpha.build_temp",
+        upstream_matrices=["ricequant_cn_eq_stock_quote_1d_close"],
+    )
+    assert semantic_paths == [temp_root / f"{semantic_name}.parquet"]
+    semantic_md = (temp_root / f"{semantic_name}.md").read_text(encoding="utf-8")
+    assert "research_project: factor.alpha" in semantic_md
+    assert TempMatrixCatalog(temp_root).list_by_owner("alpha") == [
+        "temp_alpha_signal_1d",
+        semantic_name,
+    ]
+    assert semantic_name in MatrixAdapter(
+        matrix_root=matrix_root,
+        temp_matrix_root=temp_root,
+        code_style="wind",
+    ).list_temp(owner_prefix="alpha")
+
+
+def test_matrix_adapter_does_not_auto_build_by_default(tmp_path: Path) -> None:
+    adapter = MatrixAdapter(tmp_path / "matrix", code_style="wind")
+    with pytest.raises(FileNotFoundError, match="build --from-registry"):
+        adapter.get_matrix("unit_cn_eq_stock_quote_1d_close", warn_stale=False)
 
 
 def test_matrix_adapter_lists_columns_and_inspects_metadata(tmp_path: Path) -> None:

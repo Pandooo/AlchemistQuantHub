@@ -18,6 +18,7 @@ from quant_core.data.adapter.matrix_catalog import MatrixCatalog, TempMatrixCata
 from quant_core.data.adapter.matrix_governance import (
     BASE_MATRIX_CLASSES,
     TEMP_MATRIX_CLASS,
+    TEMP_MATRIX_NAME_HINT,
     MatrixAdmissionError,
     MatrixGovernanceError,
     TempMatrixMissing,
@@ -71,6 +72,7 @@ __all__ = [
     "rebuild_temp_catalog",
     "BASE_MATRIX_CLASSES",
     "TEMP_MATRIX_CLASS",
+    "TEMP_MATRIX_NAME_HINT",
     "MatrixAdmissionError",
     "MatrixGovernanceError",
     "TempMatrixMissing",

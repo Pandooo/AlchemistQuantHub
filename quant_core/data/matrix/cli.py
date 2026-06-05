@@ -12,10 +12,11 @@ import pandas as pd
 
 from quant_core.data.adapter.catalog_builder import rebuild, rebuild_temp
 from quant_core.data.adapter.matrix_catalog import MatrixCatalog, TempMatrixCatalog
+from quant_core.data.adapter.matrix_query import MatrixAdapter
 from quant_core.data.matrix.auditor import MatrixAuditor
 from quant_core.data.matrix.builder import MatrixBuilder
 from quant_core.data.matrix.delete import MatrixDeleter
-from quant_core.data.matrix import MatrixAdapter
+from quant_core.data.matrix.executor import MatrixBuildExecutor
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -58,12 +59,17 @@ def _build_parser() -> argparse.ArgumentParser:
     get.add_argument("--head", type=int, default=5)
     get.set_defaults(func=_cmd_get)
 
-    build = sub.add_parser("build", help="build matrix from one raw parquet file")
-    build.add_argument("--raw-parquet", required=True)
-    build.add_argument("--name", required=True)
-    build.add_argument("--form", required=True, choices=["OV", "OTV", "OOTV", "OTTV", "OTIV"])
-    build.add_argument("--fields-spec-json", required=True)
-    build.add_argument("--md-meta-json", required=True)
+    build = sub.add_parser("build", help="build matrix from registry or one raw parquet file")
+    build.add_argument("registry_name", nargs="?", help="matrix name when using --from-registry")
+    build.add_argument("--from-registry", action="store_true", help="build by raw-to-matrix registry contract")
+    build.add_argument("--registry-path")
+    build.add_argument("--project-root")
+    build.add_argument("--force", action="store_true")
+    build.add_argument("--raw-parquet")
+    build.add_argument("--name")
+    build.add_argument("--form", choices=["OV", "OTV", "OOTV", "OTTV", "OTIV"])
+    build.add_argument("--fields-spec-json")
+    build.add_argument("--md-meta-json")
     build.add_argument("--user", default="agent")
     build.add_argument("--version", default="v1")
     build.set_defaults(func=_cmd_build)
@@ -73,7 +79,10 @@ def _build_parser() -> argparse.ArgumentParser:
     stale.add_argument("--raw-path", action="append", default=[])
     stale.set_defaults(func=_cmd_stale)
 
-    ensure = sub.add_parser("ensure", help="build a missing base matrix by name from the raw-to-matrix registry")
+    ensure = sub.add_parser(
+        "ensure",
+        help="deprecated alias; use build --from-registry <name>",
+    )
     ensure.add_argument("name")
     ensure.add_argument("--registry-path")
     ensure.add_argument("--project-root")
@@ -147,6 +156,31 @@ def _cmd_get(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def _cmd_build(args: argparse.Namespace) -> dict[str, Any]:
+    if args.from_registry:
+        name = args.registry_name or args.name
+        if not name:
+            raise SystemExit("build --from-registry 需要传 matrix name")
+        result = MatrixBuildExecutor(
+            matrix_root=args.matrix_root,
+            temp_matrix_root=args.temp_matrix_root,
+            registry_path=args.registry_path,
+            project_root=args.project_root,
+        ).build(name, force=args.force)
+        return result.to_dict()
+
+    missing = [
+        option
+        for option, value in {
+            "--raw-parquet": args.raw_parquet,
+            "--name": args.name,
+            "--form": args.form,
+            "--fields-spec-json": args.fields_spec_json,
+            "--md-meta-json": args.md_meta_json,
+        }.items()
+        if not value
+    ]
+    if missing:
+        raise SystemExit(f"raw-parquet build 缺少参数: {', '.join(missing)}")
     raw_df = pd.read_parquet(args.raw_parquet)
     fields_spec = json.loads(args.fields_spec_json)
     md_meta = json.loads(args.md_meta_json)

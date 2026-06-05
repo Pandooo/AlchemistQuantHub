@@ -9,6 +9,7 @@ from quant_core.data.adapter.matrix_governance import (
     BASE_MATRIX_CLASSES,
     default_temp_matrix_root,
     is_temp_matrix_name,
+    parse_temp_matrix_metadata,
 )
 
 _DOC_STEMS = {"README", "CATALOG", "catalog"}
@@ -120,6 +121,42 @@ class MatrixAuditor:
                 findings.append(
                     MatrixAuditFinding("P1", "missing_temp_md", name, str(parquet), "temp matrix 缺少同名 .md")
                 )
+            if md.exists():
+                metadata = parse_temp_matrix_metadata(name, md)
+                if not metadata.raw_payload:
+                    findings.append(
+                        MatrixAuditFinding(
+                            "P2",
+                            "temp_metadata_missing",
+                            name,
+                            str(md),
+                            "temp matrix 需要在 frontmatter 写 temp_matrix.owner_code/rebuild_hint",
+                        )
+                    )
+                else:
+                    if not metadata.raw_payload.get("owner_code") or metadata.owner_code == "unknown":
+                        findings.append(
+                            MatrixAuditFinding(
+                                "P2",
+                                "temp_owner_missing",
+                                name,
+                                str(md),
+                                "temp matrix owner_code 必须来自 metadata/frontmatter, 不从语义化文件名推断",
+                            )
+                        )
+                    if not (
+                        metadata.raw_payload.get("rebuild_hint")
+                        or metadata.raw_payload.get("rebuild_command")
+                    ):
+                        findings.append(
+                            MatrixAuditFinding(
+                                "P2",
+                                "temp_rebuild_hint_missing",
+                                name,
+                                str(md),
+                                "temp matrix rebuild command/hint 必须来自 metadata/frontmatter",
+                            )
+                        )
 
         return MatrixAuditReport(
             matrix_root=str(self.matrix_root),

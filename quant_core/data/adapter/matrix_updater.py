@@ -79,11 +79,17 @@ class MatrixUpdater:
                 )
             if incremental_callback is None or fields_spec is None:
                 raise ValueError("incremental 模式必须传 incremental_callback + fields_spec")
-            return self._do_incremental(matrix_name, form_upper, fields_spec, incremental_callback)
+            paths = self._do_incremental(matrix_name, form_upper, fields_spec, incremental_callback)
+            if paths:
+                _post_matrix_operation(self.matrix_root)
+            return paths
         if mode == "rebuild":
             if rebuild_callback is None:
                 raise ValueError("rebuild 模式必须传 rebuild_callback")
-            return rebuild_callback()
+            paths = rebuild_callback()
+            if paths:
+                _post_matrix_operation(self.matrix_root)
+            return paths
         raise ValueError(f"未知 mode: {mode!r} (应为 rebuild / incremental)")
 
     def _do_incremental(
@@ -144,3 +150,9 @@ class MatrixUpdater:
     def _write_matrix(self, handler, df: pd.DataFrame, name: str) -> list[Path]:
         result = handler.write(df, name, self.matrix_root)
         return result if isinstance(result, list) else [result]
+
+
+def _post_matrix_operation(matrix_root: Path) -> None:
+    from quant_core.data.matrix.sync import post_matrix_operation
+
+    post_matrix_operation(matrix_root, layer="matrix")
