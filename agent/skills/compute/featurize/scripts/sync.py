@@ -47,8 +47,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[5]
 REMOTE_BASE = "/home/featurize/work/aqh"
 
-_CFG_PATH = ROOT / "config" / "featurize.yaml"
-_OLD_CFG_PATH = ROOT / "config" / "featurize_ssh.yaml"
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from agent.skills.compute.config import (  # noqa: E402
+    AUTO_COMPUTE_CONFIG,
+    get_platform_config,
+    save_platform_config,
+)
 
 
 # ── SSH 连接 & 平台配置 ─────────────────────────────────────────────────
@@ -97,28 +103,7 @@ def parse_ssh_string(ssh_str: str) -> SSHConfig:
 
 
 def load_featurize_config() -> FeaturizeConfig | None:
-    import yaml
-
-    data = None
-    if _CFG_PATH.exists():
-        with open(_CFG_PATH) as f:
-            data = yaml.safe_load(f) or {}
-    elif _OLD_CFG_PATH.exists():
-        try:
-            with open(_OLD_CFG_PATH) as f:
-                old = yaml.safe_load(f)
-            data = {
-                "ssh": {
-                    "host": old.get("host", ""),
-                    "port": old.get("port", 22),
-                    "user": old.get("user", "root"),
-                    "password": old.get("password", ""),
-                },
-            }
-            _OLD_CFG_PATH.unlink()
-        except Exception:
-            return None
-
+    data = get_platform_config("featurize")
     if not data:
         return None
 
@@ -138,29 +123,29 @@ def load_featurize_config() -> FeaturizeConfig | None:
 
 
 def save_featurize_config(fcfg: FeaturizeConfig):
-    lines = [
-        "# Featurize 云平台配置 (自动生成, gitignored)",
-        "",
-        f'api_token: "{fcfg.api_token}"',
-        f'user_id: "{fcfg.user_id}"',
-        f'dataset_uuid: "{fcfg.dataset_uuid}"',
-        "",
-        "ssh:",
-        f'  host: "{fcfg.ssh.host}"',
-        f"  port: {fcfg.ssh.port}",
-        f'  user: "{fcfg.ssh.user}"',
-    ]
+    payload = {
+        "api_token": fcfg.api_token,
+        "user_id": fcfg.user_id,
+        "dataset_uuid": fcfg.dataset_uuid,
+        "ssh": {
+            "host": fcfg.ssh.host,
+            "port": fcfg.ssh.port,
+            "user": fcfg.ssh.user,
+        },
+    }
     if fcfg.ssh.password:
-        lines.append(f'  password: "{fcfg.ssh.password}"')
-    lines.append("")
-    _CFG_PATH.write_text("\n".join(lines))
-    print(f"  配置已保存: {_CFG_PATH.relative_to(ROOT)}")
+        payload["ssh"]["password"] = fcfg.ssh.password
+    save_platform_config("featurize", payload)
+    print(f"  配置已保存: {AUTO_COMPUTE_CONFIG.relative_to(ROOT)}#featurize")
 
 
-def get_ssh_config(ssh_str: str | None) -> SSHConfig:
+def get_ssh_config(ssh_str: str | None, password: str | None = None) -> SSHConfig:
     saved = load_featurize_config()
+    password = password or os.environ.get("FEATURIZE_PASSWORD") or os.environ.get("AUTO_COMPUTE_PASSWORD")
     if ssh_str:
         cfg = parse_ssh_string(ssh_str)
+        if password:
+            cfg.password = password
         if saved:
             if not cfg.password and saved.ssh.password:
                 cfg.password = saved.ssh.password
@@ -170,10 +155,13 @@ def get_ssh_config(ssh_str: str | None) -> SSHConfig:
         save_featurize_config(saved)
         return cfg
     if saved and saved.ssh.host:
+        if password:
+            saved.ssh.password = password
+            save_featurize_config(saved)
         print(f"  使用保存的 SSH 配置: {saved.ssh.user}@{saved.ssh.host}:{saved.ssh.port}")
         return saved.ssh
     print("[ERROR] 未提供 SSH 连接信息")
-    print("  请使用 --ssh 'ssh -p PORT root@HOST' 参数")
+    print("  请使用 --ssh 'ssh -p PORT user@HOST' 参数；密码可用 FEATURIZE_PASSWORD/AUTO_COMPUTE_PASSWORD 或 --password-stdin 提供")
     sys.exit(1)
 
 
@@ -181,8 +169,11 @@ def get_ssh_config(ssh_str: str | None) -> SSHConfig:
 
 
 def _sshpass_prefix(cfg: SSHConfig) -> list[str]:
-    if cfg.password and shutil.which("sshpass"):
-        return ["sshpass", "-e"]
+    if cfg.password:
+        if shutil.which("sshpass"):
+            return ["sshpass", "-e"]
+        print("[ERROR] 已提供 SSH 密码，但本地未安装 sshpass；请安装 sshpass 或配置 SSH 公钥免密")
+        sys.exit(2)
     return []
 
 
@@ -744,58 +735,66 @@ def main():
     sub = parser.add_subparsers(dest="command", required=True)
 
     _ssh_help = "SSH 命令 (如: 'ssh -p 12345 root@host.com')"
+    _password_help = "从 stdin 读取 SSH 密码并保存到 config/auto_compute.yaml#featurize"
+
+    def add_ssh_args(p: argparse.ArgumentParser):
+        p.add_argument("--ssh", help=_ssh_help)
+        p.add_argument("--password-stdin", action="store_true", help=_password_help)
 
     p_deploy = sub.add_parser("deploy", help="部署代码到远端")
-    p_deploy.add_argument("--ssh", help=_ssh_help)
+    add_ssh_args(p_deploy)
     p_deploy.add_argument("--target", "-t", required=True)
 
     p_data = sub.add_parser("data", help="同步 matrix 数据到远端")
-    p_data.add_argument("--ssh", help=_ssh_help)
+    add_ssh_args(p_data)
     p_data.add_argument("--target", "-t", required=True)
 
     p_align = sub.add_parser("data-align", help="数据对齐 (增量同步)")
-    p_align.add_argument("--ssh", help=_ssh_help)
+    add_ssh_args(p_align)
     p_align.add_argument("--target", "-t", required=True)
     p_align.add_argument("--dry-run", action="store_true")
 
     p_setup = sub.add_parser("setup", help="远端环境初始化")
-    p_setup.add_argument("--ssh", help=_ssh_help)
+    add_ssh_args(p_setup)
 
     p_run = sub.add_parser("run", help="远端执行")
-    p_run.add_argument("--ssh", help=_ssh_help)
+    add_ssh_args(p_run)
     p_run.add_argument("--target", "-t", required=True)
 
     p_collect = sub.add_parser("collect", help="回收远端结果")
-    p_collect.add_argument("--ssh", help=_ssh_help)
+    add_ssh_args(p_collect)
     p_collect.add_argument("--target", "-t", required=True)
 
     p_status = sub.add_parser("status", help="查看远端状态")
-    p_status.add_argument("--ssh", help=_ssh_help)
+    add_ssh_args(p_status)
     p_status.add_argument("--target", "-t", help="可选: 检查目标 rounds/results 持久状态")
 
     p_probe = sub.add_parser("probe", help="检查远端云盘持久状态")
-    p_probe.add_argument("--ssh", help=_ssh_help)
+    add_ssh_args(p_probe)
     p_probe.add_argument("--target", "-t", required=True)
 
     p_ucache = sub.add_parser("upload-cache", help="上传 _cache 中间产物")
-    p_ucache.add_argument("--ssh", help=_ssh_help)
+    add_ssh_args(p_ucache)
     p_ucache.add_argument("--target", "-t", required=True)
     p_ucache.add_argument("--threshold", type=float,
                           default=_CACHE_UPLOAD_THRESHOLD_MB)
 
     p_full = sub.add_parser("full", help="全流程")
-    p_full.add_argument("--ssh", help=_ssh_help)
+    add_ssh_args(p_full)
     p_full.add_argument("--target", "-t", required=True)
     p_full.add_argument("--include-cache", action="store_true")
 
     p_handoff = sub.add_parser("handoff", help="一键 handoff")
-    p_handoff.add_argument("--ssh", help=_ssh_help)
+    add_ssh_args(p_handoff)
     p_handoff.add_argument("--target", "-t", required=True)
     p_handoff.add_argument("--threshold", type=float,
                            default=_CACHE_UPLOAD_THRESHOLD_MB)
 
     args = parser.parse_args()
-    cfg = get_ssh_config(args.ssh)
+    password = None
+    if getattr(args, "password_stdin", False):
+        password = sys.stdin.readline().rstrip("\n")
+    cfg = get_ssh_config(args.ssh, password=password)
 
     if args.command == "deploy":
         do_deploy(cfg, args.target)

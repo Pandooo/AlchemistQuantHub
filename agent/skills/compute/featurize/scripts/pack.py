@@ -32,6 +32,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[5]
 MATRIX_DIR = ROOT / ".data" / "matrix"
 
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from agent.skills.compute.config import get_platform_config  # noqa: E402
+
 
 # ── 目标发现 ──────────────────────────────────────────────────────────
 
@@ -383,13 +388,8 @@ def _collect_code_files(deps: TargetDeps) -> list[Path]:
 
 
 def _load_dataset_uuid() -> str:
-    cfg_path = ROOT / "config" / "featurize.yaml"
-    if not cfg_path.exists():
-        return ""
     try:
-        import yaml
-        with open(cfg_path) as f:
-            data = yaml.safe_load(f) or {}
+        data = get_platform_config("featurize")
         return data.get("dataset_uuid", "")
     except Exception:
         return ""

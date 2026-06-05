@@ -1,0 +1,1024 @@
+"""
+AutoDL 云GPU同步工具 — 通过 SSH 部署代码、执行因子/策略、回收结果。
+
+用法:
+    # 部署代码到远端
+    .venv/bin/python3 agent/skills/compute/autodl/scripts/sync.py deploy \
+        --target abcm_alpha_beta_comining
+
+    # 数据对齐（增量同步差异 matrix）
+    .venv/bin/python3 agent/skills/compute/autodl/scripts/sync.py data-align \
+        --target abcm_alpha_beta_comining [--dry-run]
+
+    # 同步数据（rsync 全量）
+    .venv/bin/python3 agent/skills/compute/autodl/scripts/sync.py data \
+        --target abcm_alpha_beta_comining
+
+    # 远程执行
+    .venv/bin/python3 agent/skills/compute/autodl/scripts/sync.py run \
+        --target abcm_alpha_beta_comining
+
+    # 回收结果
+    .venv/bin/python3 agent/skills/compute/autodl/scripts/sync.py collect \
+        --target abcm_alpha_beta_comining
+
+    # 全流程
+    .venv/bin/python3 agent/skills/compute/autodl/scripts/sync.py full \
+        --target abcm_alpha_beta_comining
+
+    # SSH 信息
+    .venv/bin/python3 agent/skills/compute/autodl/scripts/sync.py status \
+        --ssh "ssh -p 12345 root@host.com"
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import shlex
+import subprocess
+import sys
+import time
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[5]
+REMOTE_BASE = "/root/autodl-tmp/aqh"
+REMOTE_FS_BASE = "/root/autodl-fs/aqh"
+REMOTE_NAS_DIR = "/root/autodl-nas"
+
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from agent.skills.compute.config import (  # noqa: E402
+    AUTO_COMPUTE_CONFIG,
+    get_platform_config,
+    save_platform_config,
+)
+
+
+# ── SSH 连接 & 平台配置 ─────────────────────────────────────────────────
+
+
+@dataclass
+class SSHConfig:
+    host: str
+    port: int = 22
+    user: str = "root"
+    password: str | None = None
+
+    @property
+    def ssh_cmd(self) -> str:
+        return f"ssh -p {self.port} {self.user}@{self.host}"
+
+    @property
+    def rsync_ssh(self) -> str:
+        return f"ssh -p {self.port}"
+
+    @property
+    def remote_prefix(self) -> str:
+        return f"{self.user}@{self.host}"
+
+
+@dataclass
+class AutoDLConfig:
+    ssh: SSHConfig
+    remote_base: str = REMOTE_BASE
+    fs_base: str = REMOTE_FS_BASE
+
+
+def parse_ssh_string(ssh_str: str) -> SSHConfig:
+    port = 22
+    port_match = re.search(r'-p\s+(\d+)', ssh_str)
+    if port_match:
+        port = int(port_match.group(1))
+    user_host_match = re.search(r'(\w+)@([\w\.\-]+)', ssh_str)
+    if user_host_match:
+        return SSHConfig(host=user_host_match.group(2), port=port,
+                         user=user_host_match.group(1))
+
+    cleaned = re.sub(r'^\s*ssh\s+', '', ssh_str.strip())
+    cleaned = re.sub(r'-p\s+\d+', '', cleaned).strip()
+    parts = [p for p in cleaned.split() if not p.startswith("-")]
+    if not parts:
+        print(f"[ERROR] 无法解析 SSH 命令: {ssh_str}")
+        print(f"  期望格式: ssh -p PORT root@HOST")
+        sys.exit(1)
+    return SSHConfig(host=parts[-1], port=port, user="root")
+
+
+def _apply_autodl_paths(cfg: AutoDLConfig | None) -> None:
+    if cfg is None:
+        return
+    global REMOTE_BASE, REMOTE_FS_BASE
+    REMOTE_BASE = cfg.remote_base or REMOTE_BASE
+    REMOTE_FS_BASE = cfg.fs_base or REMOTE_FS_BASE
+
+
+def load_autodl_config() -> AutoDLConfig | None:
+    data = get_platform_config("autodl")
+    if not data:
+        return None
+
+    ssh_data = data.get("ssh", data)
+    ssh = SSHConfig(
+        host=ssh_data.get("host", ""),
+        port=ssh_data.get("port", 22),
+        user=ssh_data.get("user", "root"),
+        password=ssh_data.get("password"),
+    )
+    return AutoDLConfig(
+        ssh=ssh,
+        remote_base=data.get("remote_base", REMOTE_BASE),
+        fs_base=data.get("fs_base", REMOTE_FS_BASE),
+    )
+
+
+def save_autodl_config(fcfg: AutoDLConfig):
+    payload = {
+        "remote_base": fcfg.remote_base,
+        "fs_base": fcfg.fs_base,
+        "ssh": {
+            "host": fcfg.ssh.host,
+            "port": fcfg.ssh.port,
+            "user": fcfg.ssh.user,
+        },
+    }
+    if fcfg.ssh.password:
+        payload["ssh"]["password"] = fcfg.ssh.password
+    save_platform_config("autodl", payload)
+    _apply_autodl_paths(fcfg)
+    print(f"  配置已保存: {AUTO_COMPUTE_CONFIG.relative_to(ROOT)}#autodl")
+
+
+def get_ssh_config(ssh_str: str | None, password: str | None = None) -> SSHConfig:
+    saved = load_autodl_config()
+    _apply_autodl_paths(saved)
+    password = password or os.environ.get("AUTODL_PASSWORD")
+    if ssh_str:
+        cfg = parse_ssh_string(ssh_str)
+        if password:
+            cfg.password = password
+        elif saved and saved.ssh.password:
+            cfg.password = saved.ssh.password
+        if saved:
+            saved.ssh = cfg
+        else:
+            saved = AutoDLConfig(ssh=cfg)
+        save_autodl_config(saved)
+        return cfg
+    if saved and saved.ssh.host:
+        if password:
+            saved.ssh.password = password
+            save_autodl_config(saved)
+        _apply_autodl_paths(saved)
+        print(f"  使用保存的 SSH 配置: {saved.ssh.user}@{saved.ssh.host}:{saved.ssh.port}")
+        return saved.ssh
+    print("[ERROR] 未提供 SSH 连接信息")
+    print("  请使用 --ssh 'ssh -p PORT root@HOST' 参数；密码可用 AUTODL_PASSWORD 或 --password-stdin 提供")
+    sys.exit(1)
+
+
+# ── 远程命令执行 ──────────────────────────────────────────────────────
+
+
+def _sshpass_prefix(cfg: SSHConfig) -> list[str]:
+    if cfg.password:
+        if shutil.which("sshpass"):
+            return ["sshpass", "-e"]
+        print("[ERROR] 已提供 SSH 密码，但本地未安装 sshpass；请安装 sshpass 或配置 AutoDL SSH 公钥免密")
+        sys.exit(2)
+    return []
+
+
+def _ssh_env(cfg: SSHConfig) -> dict[str, str] | None:
+    if cfg.password and shutil.which("sshpass"):
+        env = os.environ.copy()
+        env["SSHPASS"] = cfg.password
+        return env
+    return None
+
+
+def ssh_exec(cfg: SSHConfig, cmd: str, check: bool = True,
+             stream: bool = True) -> subprocess.CompletedProcess:
+    full_cmd = _sshpass_prefix(cfg) + [
+        "ssh", "-p", str(cfg.port),
+        "-o", "StrictHostKeyChecking=no",
+        "-o", "ConnectTimeout=10",
+        f"{cfg.user}@{cfg.host}",
+        cmd,
+    ]
+    if stream:
+        return subprocess.run(full_cmd, check=check, env=_ssh_env(cfg))
+    return subprocess.run(full_cmd, capture_output=True, text=True, check=check,
+                          env=_ssh_env(cfg))
+
+
+def scp_upload(cfg: SSHConfig, local: str, remote: str):
+    ssh_cmd = _sshpass_prefix(cfg) + [
+        "ssh", "-p", str(cfg.port),
+        "-o", "StrictHostKeyChecking=no",
+        "-o", "ConnectTimeout=10",
+        f"{cfg.user}@{cfg.host}",
+        f"cat > {remote}",
+    ]
+    with open(local, "rb") as f:
+        subprocess.run(ssh_cmd, stdin=f, check=True, env=_ssh_env(cfg))
+
+
+def scp_download(cfg: SSHConfig, remote: str, local: str):
+    ssh_cmd = _sshpass_prefix(cfg) + [
+        "ssh", "-p", str(cfg.port),
+        "-o", "StrictHostKeyChecking=no",
+        "-o", "ConnectTimeout=10",
+        f"{cfg.user}@{cfg.host}",
+        f"tar cf - -C $(dirname {remote}) $(basename {remote}) 2>/dev/null",
+    ]
+    os.makedirs(local, exist_ok=True)
+    result = subprocess.run(ssh_cmd, capture_output=True, env=_ssh_env(cfg))
+    if result.returncode == 0 and result.stdout:
+        subprocess.run(["tar", "xf", "-", "-C", local],
+                       input=result.stdout, check=True)
+    else:
+        ssh_cmd[-1] = f"cat {remote}"
+        result = subprocess.run(ssh_cmd, capture_output=True, check=True,
+                                env=_ssh_env(cfg))
+        local_path = Path(local)
+        if local_path.is_dir():
+            local_path = local_path / Path(remote).name
+        local_path.write_bytes(result.stdout)
+
+
+def _rsync_with_sshpass(cfg: SSHConfig, src: str, dst: str,
+                        extra_args: list[str] | None = None) -> subprocess.CompletedProcess:
+    cmd = [
+        "rsync", "-avz", "--progress",
+        "-e", f"ssh -p {cfg.port} -o StrictHostKeyChecking=no",
+    ]
+    if extra_args:
+        cmd.extend(extra_args)
+    cmd.extend([src, dst])
+    env = os.environ.copy()
+    if cfg.password and shutil.which("sshpass"):
+        cmd = ["sshpass", "-e"] + cmd
+        env["SSHPASS"] = cfg.password
+    return subprocess.run(cmd, check=True, env=env)
+
+
+def ssh_ls(cfg: SSHConfig, remote_path: str) -> list[str]:
+    result = ssh_exec(cfg, f"ls -1 {remote_path} 2>/dev/null",
+                      check=False, stream=False)
+    if result.returncode != 0 or not result.stdout:
+        return []
+    return [line.strip() for line in result.stdout.strip().split("\n")
+            if line.strip()]
+
+
+def remote_path_exists(cfg: SSHConfig, remote_path: str) -> bool:
+    result = ssh_exec(cfg, f"test -e {remote_path}", check=False, stream=False)
+    return result.returncode == 0
+
+
+def rsync_remote_dir_if_exists(cfg: SSHConfig, remote_dir: str, local_dir: Path,
+                               label: str) -> bool:
+    if not remote_path_exists(cfg, remote_dir):
+        print(f"[WARN] 远端不存在，跳过 {label}: {remote_dir}")
+        return False
+    local_dir.mkdir(parents=True, exist_ok=True)
+    print(f"\n同步 {label}: {remote_dir} -> {local_dir.relative_to(ROOT)}")
+    _rsync_with_sshpass(
+        cfg,
+        f"{cfg.user}@{cfg.host}:{remote_dir.rstrip('/')}/",
+        str(local_dir).rstrip("/") + "/",
+    )
+    return True
+
+
+# ── 目标发现 & manifest ────────────────────────────────────────────────
+
+
+def _find_target_dir(name: str) -> Path | None:
+    """在 factor/research/ 和 strategy/research/ 下搜索目标目录。"""
+    for prefix in ("factor", "strategy"):
+        for p in (ROOT / prefix / "research").glob(f"*/{name}"):
+            if p.is_dir():
+                return p
+        for p in (ROOT / prefix / "research").glob(f"*/*/{name}"):
+            if p.is_dir():
+                return p
+    return None
+
+
+def load_manifest(target: str) -> dict:
+    """加载打包清单 (从目标目录的 cloud_deploy/ 下查找)。"""
+    target_dir = _find_target_dir(target)
+    if target_dir:
+        manifest_path = target_dir / "cloud_deploy" / "manifest.json"
+        if manifest_path.exists():
+            return json.loads(manifest_path.read_text())
+
+    print(f"[ERROR] 未找到部署包: {target}")
+    print(f"  请先运行: .venv/bin/python3 agent/skills/compute/autodl/scripts/pack.py pack {target}")
+    sys.exit(1)
+
+
+# ── 操作实现 ──────────────────────────────────────────────────────────
+
+
+def do_deploy(cfg: SSHConfig, target: str):
+    """部署代码到远端。"""
+    target_dir = _find_target_dir(target)
+    if not target_dir:
+        print(f"[ERROR] 找不到目标: {target}")
+        sys.exit(1)
+    deploy_dir = target_dir / "cloud_deploy"
+    load_manifest(target)
+
+    print(f"\n=== 部署代码: {target} ===\n")
+
+    print("[1/4] 创建远端目录...")
+    ssh_exec(cfg, f"mkdir -p {REMOTE_BASE}/code {REMOTE_BASE}/.data/matrix {REMOTE_BASE}/results {REMOTE_BASE}/envs {REMOTE_BASE}/archive {REMOTE_BASE}/run_state",
+             stream=False)
+
+    print("[2/4] 上传代码包...")
+    scp_upload(cfg, str(deploy_dir / "code.tar.gz"),
+               f"{REMOTE_BASE}/code.tar.gz")
+
+    print("[3/4] 上传启动脚本...")
+    scp_upload(cfg, str(deploy_dir / "setup.sh"), f"{REMOTE_BASE}/setup.sh")
+    scp_upload(cfg, str(deploy_dir / "run.sh"), f"{REMOTE_BASE}/run.sh")
+
+    print("[4/4] 远端解压...")
+    ssh_exec(cfg, f"cd {REMOTE_BASE} && tar xzf code.tar.gz -C code/")
+
+    settings_local = deploy_dir / "code" / "config" / "settings.yaml"
+    if settings_local.exists():
+        ssh_exec(cfg, f"mkdir -p {REMOTE_BASE}/code/config", stream=False)
+        scp_upload(cfg, str(settings_local),
+                   f"{REMOTE_BASE}/code/config/settings.yaml")
+
+    print(f"\n代码部署完成。下一步: sync.py setup 或 sync.py data-align")
+
+
+def do_data(cfg: SSHConfig, target: str):
+    """同步 matrix 数据到远端 (rsync, 跟随符号链接)。"""
+    manifest = load_manifest(target)
+    target_dir = _find_target_dir(target)
+    if not target_dir:
+        sys.exit(1)
+    data_dir = target_dir / "cloud_deploy" / "data" / "matrix"
+
+    if not data_dir.exists():
+        print("[ERROR] 数据目录不存在，请先 pack")
+        sys.exit(1)
+
+    print(f"\n=== 同步 matrix 数据: {target} ===\n")
+    print(f"数据源: {data_dir}")
+    print(f"远端目标: {REMOTE_BASE}/.data/matrix/\n")
+
+    _rsync_with_sshpass(
+        cfg,
+        str(data_dir) + "/",
+        f"{cfg.user}@{cfg.host}:{REMOTE_BASE}/.data/matrix/",
+        ["-L", "--exclude", "__pycache__"],
+    )
+    print(f"\n数据同步完成。")
+
+
+def do_setup(cfg: SSHConfig):
+    print(f"\n=== 初始化远端环境 ===\n")
+    ssh_exec(cfg, f"cd {REMOTE_BASE} && bash setup.sh")
+
+
+def _session_name(target: str) -> str:
+    safe = re.sub(r"[^A-Za-z0-9_]", "_", target)
+    return f"aqh_{safe}"[:80]
+
+
+def _read_remote_file(cfg: SSHConfig, remote_path: str) -> str:
+    result = ssh_exec(cfg, f"cat {shlex.quote(remote_path)} 2>/dev/null || true",
+                      check=False, stream=False)
+    return (result.stdout or "").strip()
+
+
+def wait_for_run(cfg: SSHConfig, target: str, interval: int = 30,
+                 timeout: int = 0) -> bool:
+    """等待远端守护任务完成。timeout=0 表示不超时。"""
+    state_dir = f"{REMOTE_BASE}/run_state/{target}"
+    started = time.time()
+    print(f"\n等待远端任务完成: {state_dir}\n")
+    while True:
+        probe = ssh_exec(
+            cfg,
+            f"test -f {shlex.quote(state_dir + '/done')} && echo DONE || echo RUNNING",
+            check=False,
+            stream=False,
+        )
+        status = (probe.stdout or "").strip()
+        latest_log = _read_remote_file(cfg, f"{state_dir}/latest_log")
+        if latest_log:
+            tail = ssh_exec(cfg, f"tail -20 {shlex.quote(latest_log)} 2>/dev/null || true",
+                            check=False, stream=False)
+            if tail.stdout:
+                print(tail.stdout.rstrip())
+        if status == "DONE":
+            code_text = _read_remote_file(cfg, f"{state_dir}/exit_code")
+            try:
+                return int(code_text or "1") == 0
+            except ValueError:
+                return False
+        if timeout and time.time() - started > timeout:
+            print(f"[WARN] 等待超时，任务仍在远端守护进程中运行: {target}")
+            return False
+        time.sleep(interval)
+
+
+def do_run(cfg: SSHConfig, target: str, wait: bool = False,
+           parallel: str | None = None) -> bool:
+    print(f"\n=== 启动远端守护训练: {target} ===\n")
+    session = _session_name(target)
+    run_env = ""
+    if parallel:
+        run_env = f"AQH_MAX_PARALLEL={shlex.quote(parallel)} "
+    guarded_cmd = (
+        f"cd {shlex.quote(REMOTE_BASE)} && "
+        f"{run_env}bash run.sh"
+    )
+    quoted_guarded = shlex.quote(guarded_cmd)
+    remote = f"""
+set -e
+mkdir -p {shlex.quote(REMOTE_BASE)}/run_state/{shlex.quote(target)}
+if command -v tmux >/dev/null 2>&1; then
+  if tmux has-session -t {shlex.quote(session)} 2>/dev/null; then
+    echo "tmux session already running: {session}"
+  else
+    tmux new-session -d -s {shlex.quote(session)} bash -lc {quoted_guarded}
+    echo "started tmux session: {session}"
+  fi
+elif command -v screen >/dev/null 2>&1; then
+  if screen -ls | grep -q '[.]'{shlex.quote(session)}; then
+    echo "screen session already running: {session}"
+  else
+    screen -dmS {shlex.quote(session)} bash -lc {quoted_guarded}
+    echo "started screen session: {session}"
+  fi
+else
+  nohup bash -lc {quoted_guarded} >/tmp/{shlex.quote(session)}.nohup 2>&1 &
+  echo "started nohup process: {session}"
+fi
+"""
+    result = ssh_exec(cfg, remote, check=False)
+    if result.returncode != 0:
+        return False
+    if wait:
+        return wait_for_run(cfg, target)
+    print(f"\n已启动守护训练。查看状态: sync.py status --target {target}")
+    return True
+
+
+def do_collect(cfg: SSHConfig, target: str):
+    """回收远端结果。"""
+    manifest = load_manifest(target)
+    deps = manifest.get("deps", {})
+
+    print(f"\n=== 回收结果: {target} ===\n")
+
+    # 目标: 拉回到本地 round 目录
+    target_dir = _find_target_dir(target)
+    if not target_dir:
+        sys.exit(1)
+
+    round_dir = deps.get("round_dir")
+    if round_dir:
+        local_output = ROOT / round_dir
+    else:
+        local_output = target_dir / "cloud_results"
+    local_output.mkdir(parents=True, exist_ok=True)
+
+    results_remote = f"{REMOTE_BASE}/results/{target}"
+    fs_results_remote = f"{REMOTE_FS_BASE}/results/{target}"
+
+    print("检查远端结果...")
+    result = ssh_exec(cfg, f"ls -lh {results_remote}/ 2>/dev/null || echo 'NO_RESULTS'",
+                      stream=False)
+    collected = False
+    if "NO_RESULTS" in (result.stdout or ""):
+        print("[WARN] results/ 下无结果文件，将检查 code/rounds 事实源")
+    else:
+        print(result.stdout)
+        print(f"\n下载 results 到: {local_output.relative_to(ROOT)}")
+        _rsync_with_sshpass(
+            cfg,
+            f"{cfg.user}@{cfg.host}:{results_remote}/",
+            str(local_output).rstrip("/") + "/",
+        )
+        collected = True
+
+    if not collected and remote_path_exists(cfg, fs_results_remote):
+        print(f"\nresults/ 为空，尝试从文件存储备份回收: {fs_results_remote}")
+        _rsync_with_sshpass(
+            cfg,
+            f"{cfg.user}@{cfg.host}:{fs_results_remote}/",
+            str(local_output).rstrip("/") + "/",
+        )
+        collected = True
+
+    round_dir = deps.get("round_dir")
+    if round_dir:
+        remote_round = f"{REMOTE_BASE}/code/{round_dir}"
+        print("\n检查 code/rounds 核心产物...")
+        probe = ssh_exec(
+            cfg,
+            " && ".join([
+                f"echo 'round={remote_round}'",
+                f"find {remote_round}/factors -maxdepth 2 -name score.parquet -print 2>/dev/null || true",
+                f"find {remote_round}/checkpoints -type f \\( -name '*.pt' -o -name '*manifest.json' \\) 2>/dev/null | wc -l | xargs -I{{}} echo 'checkpoint_files={{}}'",
+                f"find {remote_round}/logs -maxdepth 1 -type f -print 2>/dev/null || true",
+            ]),
+            check=False,
+            stream=False,
+        )
+        if probe.stdout:
+            print(probe.stdout)
+        if rsync_remote_dir_if_exists(cfg, remote_round, local_output,
+                                      "code/rounds 核心产物"):
+            collected = True
+
+    # 同步预计算缓存
+    cache_dir = deps.get("cache_dir")
+    if cache_dir:
+        local_cache = ROOT / cache_dir
+        local_cache.mkdir(parents=True, exist_ok=True)
+        remote_cache = f"{REMOTE_BASE}/code/{cache_dir}"
+        print(f"\n同步远端缓存: {remote_cache}")
+        if remote_path_exists(cfg, remote_cache):
+            cmd = [
+                "rsync", "-avz", "--progress",
+                "-e", f"ssh -p {cfg.port} -o StrictHostKeyChecking=no",
+                "--include", "*.parquet", "--include", "*.csv",
+                "--include", "*.json", "--include", "*.pkl",
+                "--include", "*/", "--include", "*.pt", "--include", "*.pth",
+                "--exclude", "*",
+                f"{cfg.user}@{cfg.host}:{remote_cache}/",
+                str(local_cache) + "/",
+            ]
+            if cfg.password and shutil.which("sshpass"):
+                cmd = ["sshpass", "-e"] + cmd
+                env = os.environ.copy()
+                env["SSHPASS"] = cfg.password
+            else:
+                env = None
+            subprocess.run(cmd, check=True, env=env)
+            collected = True
+        else:
+            print(f"[WARN] 远端缓存不存在: {remote_cache}")
+
+    if not collected:
+        print("[WARN] 未发现可回收产物。请先用 status --target 检查远端数据盘/文件存储状态。")
+        return
+
+    print(f"\n结果回收完成: {local_output.relative_to(ROOT)}")
+
+
+def do_data_align(cfg: SSHConfig, target: str, dry_run: bool = False):
+    """数据对齐: 对比远端 .data/matrix 与目标所需 matrix，增量同步差异。"""
+    manifest = load_manifest(target)
+    deps = manifest.get("deps", {})
+    matrix_deps = deps.get("matrix_deps", [])
+
+    if not matrix_deps:
+        print("[WARN] 目标无 matrix 数据依赖，跳过")
+        return
+
+    mode = "预览" if dry_run else "同步"
+    print(f"\n=== 数据对齐 ({mode}): {target} ===\n")
+    print(f"Matrix 依赖: {len(matrix_deps)} 个\n")
+
+    remote_files = ssh_ls(cfg, f"{REMOTE_BASE}/.data/matrix/")
+    remote_set = set(remote_files)
+
+    missing = []
+    for dep in matrix_deps:
+        fname = f"{dep['name']}.parquet"
+        if fname not in remote_set:
+            missing.append(dep)
+            print(f"  [缺] {dep['name']} ({dep.get('size_mb', '?')} MB)")
+        else:
+            print(f"  [有] {dep['name']}")
+
+    if not missing:
+        print(f"\n所有 matrix 已在远端，无需同步。")
+        return
+
+    total_missing = sum(d.get("size_mb", 0) for d in missing)
+    print(f"\n缺失: {len(missing)} 个 matrix, 总计 {total_missing:.0f} MB")
+
+    if dry_run:
+        print("(预览模式)")
+        return
+
+    # rsync 缺失的 matrix 文件
+    include_args = []
+    for dep in missing:
+        include_args.extend(["--include", f"{dep['name']}.parquet"])
+        include_args.extend(["--include", f"{dep['name']}.md"])
+    include_args.extend(["--exclude", "*"])
+
+    matrix_dir = ROOT / ".data" / "matrix"
+    _rsync_with_sshpass(
+        cfg,
+        str(matrix_dir) + "/",
+        f"{cfg.user}@{cfg.host}:{REMOTE_BASE}/.data/matrix/",
+        include_args,
+    )
+    print(f"\n对齐完成: 已同步 {len(missing)} 个 matrix")
+
+
+def do_status(cfg: SSHConfig, target: str | None = None):
+    print(f"\n=== 远端状态 ===\n")
+    ssh_exec(cfg, f"""
+echo "--- GPU ---"
+nvidia-smi --query-gpu=name,memory.total,memory.used,utilization.gpu --format=csv 2>/dev/null || echo "No GPU"
+echo ""
+echo "--- 磁盘 ---"
+df -h /root/autodl-tmp 2>/dev/null || df -h /
+df -h /root/autodl-fs 2>/dev/null || true
+echo ""
+echo "--- AutoDL 存储目录 ---"
+for p in /root/autodl-tmp /root/autodl-fs /root/autodl-nas /root/autodl-pub; do
+  if [ -e "$p" ]; then
+    echo "$p: present"
+  else
+    echo "$p: missing"
+  fi
+done
+echo ""
+echo "--- AQH 工作目录 ---"
+du -sh {REMOTE_BASE}/* 2>/dev/null || echo "目录不存在"
+echo ""
+echo "--- Matrix 数据 ---"
+ls {REMOTE_BASE}/.data/matrix/*.parquet 2>/dev/null | wc -l | xargs -I{{}} echo "{{}} 个 matrix 文件"
+echo ""
+echo "--- 守护会话 ---"
+tmux list-sessions 2>/dev/null || screen -ls 2>/dev/null || echo "无 tmux/screen 会话"
+echo ""
+echo "--- Python 进程 ---"
+ps aux | grep python | grep -v grep || echo "无 Python 进程"
+""")
+
+    if not target:
+        return
+
+    manifest = load_manifest(target)
+    deps = manifest.get("deps", {})
+    round_dir = deps.get("round_dir", "")
+    remote_round = f"{REMOTE_BASE}/code/{round_dir}" if round_dir else ""
+    results_remote = f"{REMOTE_BASE}/results/{target}"
+    fs_results_remote = f"{REMOTE_FS_BASE}/results/{target}"
+    state_dir = f"{REMOTE_BASE}/run_state/{target}"
+
+    print(f"\n=== 目标持久状态: {target} ===\n")
+    if not remote_round:
+        print("[WARN] manifest 无 round_dir，无法检查 rounds 事实源")
+        return
+
+    ssh_exec(cfg, f"""
+echo "--- results/ ---"
+test -d {results_remote} && find {results_remote} -maxdepth 2 -type f | head -80 || echo "NO_RESULTS"
+echo ""
+echo "--- fs backup results/ ---"
+test -d {fs_results_remote} && find {fs_results_remote} -maxdepth 2 -type f | head -80 || echo "NO_FS_RESULTS"
+echo ""
+echo "--- run_state ---"
+test -d {state_dir} && find {state_dir} -maxdepth 1 -type f -print -exec sh -c 'echo "  $(basename "$1")=$(cat "$1" 2>/dev/null | head -1)"' sh {{}} \\; || echo "NO_RUN_STATE"
+echo ""
+echo "--- code round ---"
+test -d {remote_round} && find {remote_round} -maxdepth 3 -type f | head -120 || echo "NO_ROUND"
+echo ""
+echo "--- score.parquet ---"
+find {remote_round}/factors -maxdepth 2 -name score.parquet -print 2>/dev/null || true
+echo ""
+echo "--- checkpoints ---"
+find {remote_round}/checkpoints -type f \\( -name "*.pt" -o -name "*manifest.json" \\) 2>/dev/null | wc -l | xargs -I{{}} echo "{{}} checkpoint/model files"
+echo ""
+echo "--- logs/status ---"
+find {remote_round} -maxdepth 2 -type f \\( -name "*.log" -o -name "*status.json" -o -name "progress*.json" \\) -print 2>/dev/null | head -120 || true
+""")
+
+
+def do_netdisk_status(cfg: SSHConfig):
+    """检查 AutoDL 公网网盘/文件存储/公共数据挂载状态。"""
+    print(f"\n=== AutoDL 网盘/文件存储状态 ===\n")
+    ssh_exec(cfg, """
+for p in /root/autodl-nas /root/autodl-fs /root/autodl-pub /root/autodl-tmp; do
+  echo "--- $p ---"
+  if [ -e "$p" ]; then
+    df -h "$p" 2>/dev/null || true
+    find "$p" -maxdepth 2 -mindepth 1 2>/dev/null | head -80 || true
+  else
+    echo "missing"
+  fi
+  echo ""
+done
+""")
+
+
+def do_stage_from_netdisk(cfg: SSHConfig, source: str,
+                          dest: str = ".data/matrix"):
+    """把 /root/autodl-nas 或 /root/autodl-fs 中的数据拷贝到 AQH 工作目录。"""
+    if not source.startswith(("/root/autodl-nas/", "/root/autodl-fs/", "/root/autodl-pub/")):
+        print("[ERROR] source 必须位于 /root/autodl-nas、/root/autodl-fs 或 /root/autodl-pub")
+        sys.exit(1)
+    if dest.startswith("/"):
+        print("[ERROR] dest 必须是相对 REMOTE_BASE 的路径，例如 .data/matrix")
+        sys.exit(1)
+    remote_dest = f"{REMOTE_BASE}/{dest.strip('/')}"
+    print(f"\n=== 从 AutoDL 网盘/文件存储 staging 数据 ===\n")
+    print(f"source: {source}")
+    print(f"dest:   {remote_dest}\n")
+    ssh_exec(
+        cfg,
+        " && ".join([
+            f"test -e {shlex.quote(source)}",
+            f"mkdir -p {shlex.quote(remote_dest)}",
+            (
+                f"rsync -a --info=progress2 {shlex.quote(source.rstrip('/') + '/')} "
+                f"{shlex.quote(remote_dest.rstrip('/') + '/')}"
+            ),
+        ]),
+    )
+
+
+# ── _cache 上传策略 ──────────────────────────────────────────────────
+
+_ALWAYS_UPLOAD_PATTERNS = {"model_", "optuna_", "train_log", "checkpoint", ".pth", ".pkl"}
+_RECOMPUTABLE_PATTERNS = {"factor_", "signal_", "pred_", "panel", "vwap_"}
+_CACHE_UPLOAD_THRESHOLD_MB = 200
+
+
+def _classify_cache_file(name: str, size_mb: float, threshold_mb: float) -> str:
+    name_lower = name.lower()
+    if any(p in name_lower for p in _ALWAYS_UPLOAD_PATTERNS):
+        return "upload"
+    if name.endswith((".json", ".csv")):
+        return "upload"
+    if any(p in name_lower for p in _RECOMPUTABLE_PATTERNS):
+        if size_mb > threshold_mb:
+            return "skip"
+        return "upload_small"
+    if size_mb > threshold_mb:
+        return "skip"
+    return "upload_small"
+
+
+def do_upload_cache(cfg: SSHConfig, target: str,
+                    threshold_mb: float = _CACHE_UPLOAD_THRESHOLD_MB):
+    """上传目标 _cache 中间产物到远端。"""
+    manifest = load_manifest(target)
+    deps = manifest.get("deps", {})
+    cache_dir = deps.get("cache_dir")
+
+    if not cache_dir:
+        print("[WARN] 目标无 _cache 目录，跳过")
+        return
+
+    local_cache = ROOT / cache_dir
+    if not local_cache.exists() or not any(local_cache.iterdir()):
+        print(f"[INFO] _cache 为空: {cache_dir}")
+        return
+
+    remote_cache = f"{REMOTE_BASE}/code/{cache_dir}"
+    print(f"\n=== 上传 _cache 中间产物 ===\n")
+
+    all_files = [f for f in local_cache.iterdir()
+                 if f.is_file() and f.suffix in (".parquet", ".csv", ".json", ".pkl", ".pth", ".pt")]
+    to_upload = []
+    to_skip = []
+
+    for f in all_files:
+        size_mb = f.stat().st_size / (1024 * 1024)
+        decision = _classify_cache_file(f.name, size_mb, threshold_mb)
+        if decision == "skip":
+            to_skip.append((f, size_mb))
+        else:
+            to_upload.append((f, size_mb, decision))
+
+    upload_total = sum(s for _, s, _ in to_upload)
+    skip_total = sum(s for _, s in to_skip)
+
+    for f, size_mb, reason in to_upload:
+        tag = "模型/训练" if reason == "upload" else "小文件"
+        print(f"  [上传] {f.name} ({size_mb:.1f} MB) — {tag}")
+    for f, size_mb in to_skip:
+        print(f"  [跳过] {f.name} ({size_mb:.1f} MB) — 远端重算")
+
+    print(f"\n  上传: {len(to_upload)} ({upload_total:.1f} MB)")
+    print(f"  跳过: {len(to_skip)} ({skip_total:.1f} MB)")
+
+    if not to_upload:
+        return
+
+    ssh_exec(cfg, f"mkdir -p {remote_cache}", stream=False)
+    include_args = []
+    for f, _, _ in to_upload:
+        include_args.extend(["--include", f.name])
+    include_args.extend(["--exclude", "*"])
+
+    _rsync_with_sshpass(
+        cfg,
+        str(local_cache).rstrip("/") + "/",
+        f"{cfg.user}@{cfg.host}:{remote_cache}/",
+        include_args,
+    )
+    print(f"\n  _cache 上传完成")
+
+
+def do_full(cfg: SSHConfig, target: str, include_cache: bool = False,
+            wait: bool = True, parallel: str | None = None):
+    """全流程: deploy → setup → [upload-cache] → data-align → run → collect。"""
+    print(f"\n{'='*60}")
+    print(f"全流程执行: {target}")
+    print(f"{'='*60}\n")
+
+    do_deploy(cfg, target)
+    do_setup(cfg)
+    if include_cache:
+        do_upload_cache(cfg, target)
+    do_data_align(cfg, target)
+    run_ok = do_run(cfg, target, wait=wait, parallel=parallel)
+    if wait:
+        do_collect(cfg, target)
+    else:
+        print("\n[INFO] 任务已在远端守护执行；完成后运行 collect 回收结果。")
+    if not run_ok:
+        print("\n[WARN] 远端 run.sh 退出非 0；核心产物已尝试回收，请查看日志定位收尾/训练错误。")
+        sys.exit(1)
+
+    print(f"\n{'='*60}")
+    print(f"全流程完成!")
+    print(f"{'='*60}")
+
+
+def do_handoff(cfg: SSHConfig, target: str,
+               threshold_mb: float = _CACHE_UPLOAD_THRESHOLD_MB,
+               wait: bool = True,
+               parallel: str | None = None):
+    """一键 handoff: 打包 → deploy → setup → upload-cache → data-align → run → collect。"""
+    print(f"\n{'='*60}")
+    print(f"Handoff: {target} → AutoDL")
+    print(f"{'='*60}\n")
+
+    # 重新打包
+    print("[Handoff 1/5] 打包...")
+    pack_script = Path(__file__).parent / "pack.py"
+    subprocess.run(
+        [sys.executable, str(pack_script), "pack", target, "--include-cache"],
+        cwd=str(ROOT), check=True,
+    )
+
+    print("\n[Handoff 2/5] 部署 + 初始化...")
+    do_deploy(cfg, target)
+    do_setup(cfg)
+
+    print("\n[Handoff 3/5] 上传 _cache...")
+    do_upload_cache(cfg, target, threshold_mb=threshold_mb)
+
+    print("\n[Handoff 4/5] 数据对齐...")
+    do_data_align(cfg, target)
+
+    print(f"\n[Handoff 5/5] 远端执行...")
+    run_ok = do_run(cfg, target, wait=wait, parallel=parallel)
+
+    if wait:
+        print("\n[Handoff] 回收结果...")
+        do_collect(cfg, target)
+    else:
+        print("\n[Handoff] 任务已在远端守护执行；完成后运行 collect 回收结果。")
+    if not run_ok:
+        print("\n[WARN] 远端 run.sh 退出非 0；核心产物已尝试回收，请查看日志定位收尾/训练错误。")
+        sys.exit(1)
+
+    print(f"\n{'='*60}")
+    print(f"Handoff 完成! 结果已回收到本地")
+    print(f"{'='*60}")
+
+
+# ── CLI ───────────────────────────────────────────────────────────────
+
+
+def main():
+    parser = argparse.ArgumentParser(description="云GPU同步工具 (因子/策略通用)")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    _ssh_help = "SSH 命令 (如: 'ssh -p 12345 root@host.com')"
+    _password_help = "从 stdin 读取 AutoDL SSH 密码并保存到 config/auto_compute.yaml#autodl"
+
+    def add_ssh_args(p: argparse.ArgumentParser):
+        p.add_argument("--ssh", help=_ssh_help)
+        p.add_argument("--password-stdin", action="store_true", help=_password_help)
+
+    p_deploy = sub.add_parser("deploy", help="部署代码到远端")
+    add_ssh_args(p_deploy)
+    p_deploy.add_argument("--target", "-t", required=True)
+
+    p_data = sub.add_parser("data", help="同步 matrix 数据到远端")
+    add_ssh_args(p_data)
+    p_data.add_argument("--target", "-t", required=True)
+
+    p_align = sub.add_parser("data-align", help="数据对齐 (增量同步)")
+    add_ssh_args(p_align)
+    p_align.add_argument("--target", "-t", required=True)
+    p_align.add_argument("--dry-run", action="store_true")
+
+    p_setup = sub.add_parser("setup", help="远端环境初始化")
+    add_ssh_args(p_setup)
+
+    p_run = sub.add_parser("run", help="远端执行")
+    add_ssh_args(p_run)
+    p_run.add_argument("--target", "-t", required=True)
+    p_run.add_argument("--wait", action="store_true", help="等待守护任务完成")
+    p_run.add_argument("--parallel", help="设置远端 AQH_MAX_PARALLEL")
+
+    p_collect = sub.add_parser("collect", help="回收远端结果")
+    add_ssh_args(p_collect)
+    p_collect.add_argument("--target", "-t", required=True)
+
+    p_status = sub.add_parser("status", help="查看远端状态")
+    add_ssh_args(p_status)
+    p_status.add_argument("--target", "-t", help="可选: 检查目标 rounds/results 持久状态")
+
+    p_probe = sub.add_parser("probe", help="检查远端数据盘/文件存储持久状态")
+    add_ssh_args(p_probe)
+    p_probe.add_argument("--target", "-t", required=True)
+
+    p_ucache = sub.add_parser("upload-cache", help="上传 _cache 中间产物")
+    add_ssh_args(p_ucache)
+    p_ucache.add_argument("--target", "-t", required=True)
+    p_ucache.add_argument("--threshold", type=float,
+                          default=_CACHE_UPLOAD_THRESHOLD_MB)
+
+    p_netdisk = sub.add_parser("netdisk-status", help="查看 AutoDL 网盘/文件存储挂载状态")
+    add_ssh_args(p_netdisk)
+
+    p_stage = sub.add_parser("stage-from-netdisk", help="从 /root/autodl-nas 或 /root/autodl-fs 拷贝数据到 AQH 工作目录")
+    add_ssh_args(p_stage)
+    p_stage.add_argument("--source", required=True, help="远端源路径，如 /root/autodl-nas/xxx")
+    p_stage.add_argument("--dest", default=".data/matrix", help="相对 REMOTE_BASE 的目标路径")
+
+    p_full = sub.add_parser("full", help="全流程")
+    add_ssh_args(p_full)
+    p_full.add_argument("--target", "-t", required=True)
+    p_full.add_argument("--include-cache", action="store_true")
+    p_full.add_argument("--no-wait", action="store_true", help="只启动守护训练，不等待/回收")
+    p_full.add_argument("--parallel", help="设置远端 AQH_MAX_PARALLEL")
+
+    p_handoff = sub.add_parser("handoff", help="一键 handoff")
+    add_ssh_args(p_handoff)
+    p_handoff.add_argument("--target", "-t", required=True)
+    p_handoff.add_argument("--threshold", type=float,
+                           default=_CACHE_UPLOAD_THRESHOLD_MB)
+    p_handoff.add_argument("--no-wait", action="store_true", help="只启动守护训练，不等待/回收")
+    p_handoff.add_argument("--parallel", help="设置远端 AQH_MAX_PARALLEL")
+
+    args = parser.parse_args()
+    password = None
+    if getattr(args, "password_stdin", False):
+        password = sys.stdin.readline().rstrip("\n")
+    cfg = get_ssh_config(args.ssh, password=password)
+
+    if args.command == "deploy":
+        do_deploy(cfg, args.target)
+    elif args.command == "data":
+        do_data(cfg, args.target)
+    elif args.command == "data-align":
+        do_data_align(cfg, args.target, dry_run=args.dry_run)
+    elif args.command == "setup":
+        do_setup(cfg)
+    elif args.command == "run":
+        do_run(cfg, args.target, wait=args.wait, parallel=args.parallel)
+    elif args.command == "collect":
+        do_collect(cfg, args.target)
+    elif args.command == "upload-cache":
+        do_upload_cache(cfg, args.target, threshold_mb=args.threshold)
+    elif args.command == "status":
+        do_status(cfg, target=args.target)
+    elif args.command == "probe":
+        do_status(cfg, target=args.target)
+    elif args.command == "netdisk-status":
+        do_netdisk_status(cfg)
+    elif args.command == "stage-from-netdisk":
+        do_stage_from_netdisk(cfg, source=args.source, dest=args.dest)
+    elif args.command == "full":
+        do_full(cfg, args.target, include_cache=args.include_cache,
+                wait=not args.no_wait, parallel=args.parallel)
+    elif args.command == "handoff":
+        do_handoff(cfg, args.target, threshold_mb=args.threshold,
+                   wait=not args.no_wait, parallel=args.parallel)
+
+
+if __name__ == "__main__":
+    main()

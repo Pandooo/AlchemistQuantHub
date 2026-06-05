@@ -2,7 +2,7 @@
 
 # Matrix CATALOG (派生, 勿手改)
 
-共 134 个 matrix 文件; 按数据源分组:
+共 138 个 matrix 文件; 按数据源分组:
 
 ## gild
 
@@ -145,7 +145,11 @@
 | `wind_cn_eq_stock_consensus_rolling_net_profit_yoy` | [wind_cn_eq_stock_consensus_rolling_net_profit_yoy.md](./wind_cn_eq_stock_consensus_rolling_net_profit_yoy.md) |
 | `wind_cn_eq_stock_consensus_rolling_net_profit_yoy2` | [wind_cn_eq_stock_consensus_rolling_net_profit_yoy2.md](./wind_cn_eq_stock_consensus_rolling_net_profit_yoy2.md) |
 | `wind_cn_eq_stock_fininfo_is_mrq_statement408001000_ann_event` | [wind_cn_eq_stock_fininfo_is_mrq_statement408001000_ann_event.md](./wind_cn_eq_stock_fininfo_is_mrq_statement408001000_ann_event.md) |
+| `wind_cn_eq_stock_fininfo_is_q_less_oper_cost` | [wind_cn_eq_stock_fininfo_is_q_less_oper_cost.md](./wind_cn_eq_stock_fininfo_is_q_less_oper_cost.md) |
+| `wind_cn_eq_stock_fininfo_is_q_oper_rev` | [wind_cn_eq_stock_fininfo_is_q_oper_rev.md](./wind_cn_eq_stock_fininfo_is_q_oper_rev.md) |
 | `wind_cn_eq_stock_fininfo_is_ttm_net_profit` | [wind_cn_eq_stock_fininfo_is_ttm_net_profit.md](./wind_cn_eq_stock_fininfo_is_ttm_net_profit.md) |
+| `wind_cn_eq_stock_fininfo_is_ttm_yoy_net_profit_after_ded_nr_lp` | [wind_cn_eq_stock_fininfo_is_ttm_yoy_net_profit_after_ded_nr_lp.md](./wind_cn_eq_stock_fininfo_is_ttm_yoy_net_profit_after_ded_nr_lp.md) |
+| `wind_cn_eq_stock_fininfo_is_ttm_yoy_net_profit_excl_min_int_inc` | [wind_cn_eq_stock_fininfo_is_ttm_yoy_net_profit_excl_min_int_inc.md](./wind_cn_eq_stock_fininfo_is_ttm_yoy_net_profit_excl_min_int_inc.md) |
 | `wind_cn_eq_stock_fininfo_is_ttm_yoy_oper_rev` | [wind_cn_eq_stock_fininfo_is_ttm_yoy_oper_rev.md](./wind_cn_eq_stock_fininfo_is_ttm_yoy_oper_rev.md) |
 | `wind_cn_eq_stock_profitexpress_ann_event` | [wind_cn_eq_stock_profitexpress_ann_event.md](./wind_cn_eq_stock_profitexpress_ann_event.md) |
 | `wind_cn_eq_stock_profitnotice_firstann_event` | [wind_cn_eq_stock_profitnotice_firstann_event.md](./wind_cn_eq_stock_profitnotice_firstann_event.md) |

@@ -47,7 +47,7 @@ agent/
 | quant_core | auto-quant-core: improve | align | archive |
 | 全局脚手架 | plugin-build | audit / plugin-contract-audit / workflow-audit | evolve |
 
-总 skill 数 ≈ 29+ (含 literature 2 + data 10 + factor 7 + strategy 6 + model 7 + web 2 + compute 1 + scaffold 5)
+总 skill 数 ≈ 30+ (含 literature 2 + data 10 + factor 7 + strategy 6 + model 7 + web 2 + compute 2 + scaffold 5)
 
 ## skill 路径约定
 

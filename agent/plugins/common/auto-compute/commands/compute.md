@@ -8,17 +8,16 @@ phase: forward
 depends-on:
   - "factor/construct 完成 + 因子代码含 GPU 调用 (target=factor 时)"
   - "strategy/construct 完成 + 策略代码含 GPU 调用 (target=strategy 时)"
-  - "config/featurize.yaml 已配置 (api_token / dataset_uuid / ssh)"
-  - "Featurize SSH 信息可获取 (开机后)"
+  - "目标云平台 SSH 信息可获取 (Featurize/AutoDL 开机后)"
 produces:
-  - "本 command 仅编排, 实际产物由 [[agent/skills/compute/featurize/SKILL.md|featurize]] skill 产出 (cloud_deploy/ + rounds/r{N}/ 训练产物)"
+  - "本 command 仅编排, 实际产物由 [[agent/skills/compute/featurize/SKILL.md|featurize]] 或 [[agent/skills/compute/autodl/SKILL.md|autodl]] skill 产出 (cloud_deploy/ + rounds/r{N}/ 训练产物)"
 ---
 
 # /auto-compute:compute — 云计算总控
 
 ## §1 用途
 
-将需要 GPU 加速的因子或策略部署到云计算平台 ([[agent/skills/compute/featurize/SKILL.md|featurize]])，远程执行训练，回收结果到本地。本 command 仅做编排和门槛检查，实际打包/部署/执行/回收委托给 [[agent/skills/compute/featurize/SKILL.md|featurize]] skill。
+将需要 GPU 加速的因子或策略部署到云计算平台 ([[agent/skills/compute/featurize/SKILL.md|featurize]] / [[agent/skills/compute/autodl/SKILL.md|autodl]])，远程执行训练，回收结果到本地。本 command 仅做编排和门槛检查，实际打包/部署/执行/回收委托给平台对应 skill。
 
 ## §2 前置硬门槛 — GPU 必要性 (不可跳过 — 开机即计费)
 
@@ -36,7 +35,7 @@ produces:
 
 > **事故记录 (引入本门槛的原因)**: 历史上有 AI 看到"378h 训练"就想当然走云 GPU, 实际代码纯 numpy, RTX 4090 GPU 利用率 2%, 单核 CPU 满载, 白付 GPU 费用。本硬门槛因此引入。
 
-详细分级原则与 GPU 并行资源规划见 [[agent/skills/compute/featurize/SKILL.md|featurize SKILL]] §2 / §3。
+详细分级原则与 GPU 并行资源规划见 [[agent/skills/compute/featurize/SKILL.md|featurize SKILL]] §2 / §3 或 [[agent/skills/compute/autodl/SKILL.md|autodl SKILL]] §3 / §4。
 
 ## §3 执行流程
 
@@ -50,7 +49,7 @@ produces:
     │
     └─ 有 GPU 代码 → 分析依赖 (analyze) → 打包 (pack)
                         │
-                        ├─ 无 SSH 配置 → 询问用户: 请提供 Featurize SSH 连接信息
+                        ├─ 无 SSH 配置 → 询问用户: 请提供目标平台 SSH 连接信息
                         │
                         └─ 有 SSH → deploy → setup → data → run → collect
                                                                     │
@@ -81,11 +80,28 @@ produces:
     --step model
 ```
 
-### 4.4 查看远端状态
+### 4.4 AutoDL 全流程执行 (需 SSH + 密码或免密)
+
+```bash
+.venv/bin/python3 agent/skills/compute/autodl/scripts/pack.py analyze {name}
+.venv/bin/python3 agent/skills/compute/autodl/scripts/pack.py pack {name} --include-cache
+
+.venv/bin/python3 agent/skills/compute/autodl/scripts/sync.py handoff \
+    --ssh "ssh -p PORT root@HOST" \
+    --password-stdin \
+    --target {name} \
+    --parallel {N}
+```
+
+### 4.5 查看远端状态
 
 ```bash
 .venv/bin/python3 agent/skills/compute/featurize/scripts/sync.py status \
     --ssh "ssh -p PORT root@HOST"
+
+.venv/bin/python3 agent/skills/compute/autodl/scripts/sync.py status \
+    --ssh "ssh -p PORT root@HOST" \
+    --target {name}
 ```
 
 ## §5 支持的云平台
@@ -93,10 +109,35 @@ produces:
 | 平台 | Skill | 状态 |
 |------|-------|------|
 | Featurize | [[agent/skills/compute/featurize/SKILL.md\|featurize]] | ✓ 已实现 |
-| AutoDL | autodl | 预留 (M3+) |
+| AutoDL | [[agent/skills/compute/autodl/SKILL.md\|autodl]] | ✓ 已实现 |
 | 恒源云 | gpushare | 预留 (M3+) |
 
-## §6 路由规则
+## §6 统一配置
+
+`config/auto_compute.yaml` 是唯一写入目标，旧 `config/featurize.yaml` / `config/autodl.yaml` 只做只读兼容源:
+
+```yaml
+featurize:
+  api_token: "xxx"
+  user_id: "xxx"
+  dataset_uuid: "xxx"
+  ssh:
+    host: "workspace.featurize.cn"
+    port: 23562
+    user: "featurize"
+    password: "xxx"
+
+autodl:
+  remote_base: "/root/autodl-tmp/aqh"
+  fs_base: "/root/autodl-fs/aqh"
+  ssh:
+    host: "connect.region.autodl.example"
+    port: 12345
+    user: "root"
+    password: "xxx"
+```
+
+## §7 路由规则
 
 | 触发条件 | 下一步 |
 |---------|--------|
@@ -104,15 +145,19 @@ produces:
 | 远端执行失败 | 检查日志，调整参数后重试 |
 | 数据不完整 | 建议 [[agent/skills/data/matrix/SKILL.md\|/auto-data:matrix]] (或对应数据源 skill) 补充数据后重新打包 |
 
-## §7 关联资源
+## §8 关联资源
 
 | 类型 | 资源 | 用途 |
 |------|------|------|
 | skill (主体实现) | [[agent/skills/compute/featurize/SKILL.md\|featurize]] | Featurize 平台完整打包/部署/执行/回收 (§1 / §3 / §4) |
+| skill (主体实现) | [[agent/skills/compute/autodl/SKILL.md\|autodl]] | AutoDL 平台 SSH 接管、网盘/文件存储、守护训练、回收 (§1 / §3 / §4) |
 | 脚本 | [[agent/skills/compute/featurize/scripts/pack.py\|pack.py]] | analyze (Phase 0 检查) + pack (打包) (§2 / §4.1 / §4.2) |
 | 脚本 | [[agent/skills/compute/featurize/scripts/sync.py\|sync.py]] | full (全流程) + status (远端状态) (§4.3 / §4.4) |
+| 脚本 | [[agent/skills/compute/autodl/scripts/pack.py\|autodl pack.py]] | AutoDL analyze + pack |
+| 脚本 | [[agent/skills/compute/autodl/scripts/sync.py\|autodl sync.py]] | AutoDL handoff/status/collect/netdisk |
 | skill (下游) | [[agent/skills/factor/backtest/SKILL.md\|/auto-factor-replicate:backtest]] | 训练完成后回测路由 (§3 / §6) |
 | skill (上游补数) | [[agent/skills/data/matrix/SKILL.md\|/auto-data:matrix]] | 数据不完整时补 matrix (§6) |
 | Python 工具 | `common.parallel.pmap / pstarmap` | Phase 0 ABORT 时本地多进程备选 (§2) |
-| 配置文件 | `config/featurize.yaml` | api_token / dataset_uuid / ssh (gitignored) |
+| 配置文件 | `config/auto_compute.yaml#featurize` | api_token / dataset_uuid / ssh (gitignored) |
+| 配置文件 | `config/auto_compute.yaml#autodl` | ssh host/port/user/password (gitignored) |
 | 派生产物 | `<target>/cloud_deploy/` + `rounds/r{N}/` | 实际由 [[agent/skills/compute/featurize/SKILL.md\|featurize]] §11 列出 |
