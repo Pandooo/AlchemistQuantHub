@@ -621,16 +621,29 @@ def do_data_align(cfg: SSHConfig, target: str, dry_run: bool = False):
     missing_by_layer: dict[str, list[dict]] = {}
     for layer, layer_deps in sorted(grouped.items()):
         remote_dir = f"{REMOTE_BASE}/.data/{layer}/"
-        remote_files = ssh_ls(cfg, remote_dir)
-        remote_set = set(remote_files)
+        remote_set = set(ssh_ls(cfg, remote_dir)) if layer != "raw" else set()
         print(f"--- {layer} ---")
         for dep in layer_deps:
-            fname = f"{dep['name']}.parquet"
-            if fname not in remote_set:
-                missing_by_layer.setdefault(layer, []).append(dep)
-                print(f"  [缺] {dep['name']} ({dep.get('size_mb', '?')} MB)")
+            if layer == "raw":
+                relative_path = dep.get("relative_path") or dep.get("name")
+                remote_path = f"{remote_dir.rstrip('/')}/{relative_path}"
+                exists_result = ssh_exec(
+                    cfg,
+                    f"test -e {shlex.quote(remote_path)}",
+                    check=False,
+                    stream=False,
+                )
+                exists = exists_result.returncode == 0
+                display_name = relative_path
             else:
-                print(f"  [有] {dep['name']}")
+                display_name = dep["name"]
+                exists = f"{dep['name']}.parquet" in remote_set
+
+            if not exists:
+                missing_by_layer.setdefault(layer, []).append(dep)
+                print(f"  [缺] {display_name} ({dep.get('size_mb', '?')} MB)")
+            else:
+                print(f"  [有] {display_name}")
 
     if not missing_by_layer:
         print(f"\n所有数据依赖已在远端，无需同步。")
@@ -646,6 +659,23 @@ def do_data_align(cfg: SSHConfig, target: str, dry_run: bool = False):
 
     # rsync 缺失的数据文件
     for layer, missing in sorted(missing_by_layer.items()):
+        if layer == "raw":
+            for dep in missing:
+                relative_path = dep.get("relative_path") or dep.get("name")
+                local_path = ROOT / dep["path"]
+                remote_path = f"{REMOTE_BASE}/.data/raw/{relative_path}"
+                if local_path.is_dir():
+                    ssh_exec(cfg, f"mkdir -p {shlex.quote(remote_path)}", stream=False)
+                    src = str(local_path) + "/"
+                    dst = f"{cfg.user}@{cfg.host}:{remote_path}/"
+                else:
+                    remote_parent = str(Path(remote_path).parent)
+                    ssh_exec(cfg, f"mkdir -p {shlex.quote(remote_parent)}", stream=False)
+                    src = str(local_path)
+                    dst = f"{cfg.user}@{cfg.host}:{remote_parent}/"
+                _rsync_with_sshpass(cfg, src, dst, ["-L", "--exclude", "__pycache__"])
+            continue
+
         include_args = []
         for dep in missing:
             include_args.extend(["--include", f"{dep['name']}.parquet"])

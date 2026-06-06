@@ -32,10 +32,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[5]
 MATRIX_DIR = ROOT / ".data" / "matrix"
 TEMP_MATRIX_DIR = ROOT / ".data" / "temp_matrix"
+RAW_DIR = ROOT / ".data" / "raw"
 DATA_LAYER_DIRS = {
     "matrix": MATRIX_DIR,
     "temp_matrix": TEMP_MATRIX_DIR,
 }
+RAW_DATA_LAYER = "raw"
 
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -161,6 +163,16 @@ def _scan_ast_matrix_dep_candidates(target_dir: Path) -> dict[str, dict]:
             continue
 
         for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                value = node.value
+                if (
+                    8 <= len(value) <= 180
+                    and re.fullmatch(r"[a-z][a-z0-9_]*", value)
+                    and any(value.startswith(prefix) for prefix in ("ricequant_", "wind_", "gild_", "gogoal_", "temp_"))
+                    and any((layer_dir / f"{value}.parquet").exists() for layer_dir in DATA_LAYER_DIRS.values())
+                ):
+                    _add_dep_candidate(candidates, value, source="ast.string_constant")
+                continue
             if not isinstance(node, ast.Call):
                 continue
             func = node.func
@@ -347,6 +359,97 @@ def _resolve_data_deps(candidates: dict[str, dict]) -> tuple[list[dict], list[st
     return sorted(output, key=lambda d: (-d["size_mb"], d["layer"], d["name"])), warnings
 
 
+def _raw_dep_name(path: Path) -> str:
+    try:
+        return str(path.relative_to(RAW_DIR))
+    except ValueError:
+        return str(path.relative_to(ROOT))
+
+
+def _resolve_extra_data_paths(paths: list[str] | None) -> tuple[list[dict], list[str]]:
+    deps: list[dict] = []
+    warnings: list[str] = []
+    seen: set[tuple[str, str]] = set()
+    for raw_value in paths or []:
+        value = raw_value.strip()
+        if not value:
+            continue
+        path = Path(value).expanduser()
+        if not path.is_absolute():
+            path = ROOT / path
+        path = path.resolve()
+        if not path.exists():
+            warnings.append(f"额外数据路径不存在: {value}")
+            continue
+
+        layer: str | None = None
+        relative_path = ""
+        metadata_path: str | None = None
+        metadata_exists = True
+        name = path.name
+        if path.is_relative_to(MATRIX_DIR):
+            layer = "matrix"
+            name = path.stem
+            relative_path = str(path.relative_to(ROOT))
+            metadata = path.with_suffix(".md")
+            metadata_path = str(metadata.relative_to(ROOT))
+            metadata_exists = metadata.exists()
+        elif path.is_relative_to(TEMP_MATRIX_DIR):
+            layer = "temp_matrix"
+            name = path.stem
+            relative_path = str(path.relative_to(ROOT))
+            metadata = path.with_suffix(".md")
+            metadata_path = str(metadata.relative_to(ROOT))
+            metadata_exists = metadata.exists()
+        elif path.is_relative_to(RAW_DIR):
+            layer = RAW_DATA_LAYER
+            name = _raw_dep_name(path)
+            relative_path = str(path.relative_to(RAW_DIR))
+        else:
+            warnings.append(f"额外数据路径不在 .data/matrix、.data/temp_matrix 或 .data/raw 下: {value}")
+            continue
+
+        key = (layer, relative_path or name)
+        if key in seen:
+            continue
+        seen.add(key)
+        deps.append({
+            "name": name,
+            "layer": layer,
+            "path": str(path.relative_to(ROOT)),
+            "relative_path": relative_path,
+            "metadata_path": metadata_path,
+            "size_mb": round(_file_size_mb(path), 1),
+            "exists": True,
+            "metadata_exists": metadata_exists,
+            "window": 1,
+            "sources": ["extra_data_path"],
+            "patterns": [],
+        })
+    return deps, warnings
+
+
+def _dedupe_data_deps(deps: list[dict]) -> list[dict]:
+    merged: dict[tuple[str, str], dict] = {}
+    for dep in deps:
+        layer = dep.get("layer", "matrix")
+        identity = dep.get("relative_path") or dep.get("name")
+        key = (layer, identity)
+        existing = merged.get(key)
+        if existing is None:
+            copied = dict(dep)
+            copied["sources"] = sorted(set(copied.get("sources", [])))
+            copied["patterns"] = sorted(set(copied.get("patterns", [])))
+            merged[key] = copied
+            continue
+        existing["size_mb"] = max(float(existing.get("size_mb", 0)), float(dep.get("size_mb", 0)))
+        existing["window"] = max(int(existing.get("window", 1) or 1), int(dep.get("window", 1) or 1))
+        existing["metadata_exists"] = bool(existing.get("metadata_exists", True)) and bool(dep.get("metadata_exists", True))
+        existing["sources"] = sorted(set(existing.get("sources", [])) | set(dep.get("sources", [])))
+        existing["patterns"] = sorted(set(existing.get("patterns", [])) | set(dep.get("patterns", [])))
+    return sorted(merged.values(), key=lambda d: (-float(d.get("size_mb", 0)), d.get("layer", ""), d.get("name", "")))
+
+
 def _detect_gpu_packages(target_dir: Path) -> list[str]:
     """检测目标使用的 GPU 相关包。"""
     GPU_PKG_MAP = {
@@ -401,6 +504,8 @@ def _detect_entry(
     *,
     score_skip_post: list[str] | None = None,
     backtest_universe: str | None = None,
+    skip_temp_matrix_preflight: bool = False,
+    skip_existing_scores: bool = False,
 ) -> tuple[str | None, str | None]:
     """检测入口命令和 runner 脚本路径。
 
@@ -436,6 +541,10 @@ def _detect_entry(
                 cmd_parts.append(f"--spec-md {spec_md.relative_to(ROOT)}")
             if score_skip_post:
                 cmd_parts.append(f"--skip-post {','.join(score_skip_post)}")
+            if skip_temp_matrix_preflight:
+                cmd_parts.append("--skip-temp-matrix-preflight")
+            if skip_existing_scores:
+                cmd_parts.append("--skip-existing")
             backtest_parts = [
                 "&&",
                 "run_python",
@@ -462,6 +571,9 @@ def analyze(
     *,
     score_raw_only: bool = False,
     backtest_universe: str | None = None,
+    extra_data_paths: list[str] | None = None,
+    skip_temp_matrix_preflight: bool = False,
+    skip_existing_scores: bool = False,
 ) -> TargetDeps:
     """分析因子/策略的代码和数据依赖。"""
     info = find_target_dir(name)
@@ -475,6 +587,8 @@ def analyze(
         info,
         score_skip_post=score_skip_post,
         backtest_universe=backtest_universe,
+        skip_temp_matrix_preflight=skip_temp_matrix_preflight,
+        skip_existing_scores=skip_existing_scores,
     )
     ast_candidates = _scan_ast_matrix_dep_candidates(info.target_dir)
     class_candidates, class_warnings = _scan_factor_class_dep_candidates(info)
@@ -493,6 +607,8 @@ def analyze(
         spec_candidates,
     )
     matrix_deps, missing_warnings = _resolve_data_deps(merged_candidates)
+    extra_deps, extra_warnings = _resolve_extra_data_paths(extra_data_paths)
+    matrix_deps = _dedupe_data_deps(matrix_deps + extra_deps)
     total_mb = sum(float(d.get("size_mb", 0)) for d in matrix_deps)
 
     # 预计算缓存
@@ -517,8 +633,10 @@ def analyze(
             "score_raw_only": bool(score_raw_only),
             "score_skip_post": score_skip_post,
             "backtest_universe": backtest_universe,
+            "skip_temp_matrix_preflight": bool(skip_temp_matrix_preflight),
+            "skip_existing_scores": bool(skip_existing_scores),
         },
-        data_warnings=class_warnings + missing_warnings,
+        data_warnings=class_warnings + missing_warnings + extra_warnings,
         matrix_deps=sorted(matrix_deps, key=lambda d: -d["size_mb"]),
         gpu_packages=_detect_gpu_packages(info.target_dir),
         total_data_mb=round(total_mb, 1),
@@ -539,6 +657,7 @@ def _collect_code_files(deps: TargetDeps) -> list[Path]:
     EXCLUDE_DIRS = {"_cache", "__pycache__", "output", "checkpoints",
                     "cloud_deploy", ".ipynb_checkpoints", "rounds"}
     EXCLUDE_SUFFIXES = {".parquet", ".pkl", ".pt", ".pth"}
+    CODE_SUFFIXES = (".py", ".md", ".yaml", ".yml", ".json", ".toml")
 
     # 1. 目标目录 (排除产出物和大文件)
     for f in target_dir.rglob("*"):
@@ -551,10 +670,22 @@ def _collect_code_files(deps: TargetDeps) -> list[Path]:
     if qc_dir.is_dir():
         for f in qc_dir.rglob("*"):
             if f.is_file() and "__pycache__" not in f.parts:
-                if f.suffix in (".py", ".md", ".yaml", ".json", ".toml"):
+                if f.suffix in CODE_SUFFIXES:
                     files.append(f)
 
-    # 3. runner 脚本
+    # 3. data pipeline 源码
+    #
+    # run_factor.py 会在加载依赖前执行 research-owned build_temp_matrices.py。
+    # 这类 preflight 只维护 temp_matrix，但可能导入 data.pipeline 下的 builder。
+    # 云端代码包需要携带这些源码；实际数据仍然只通过 matrix_deps 同步 .data/*。
+    data_dir = ROOT / "data"
+    if data_dir.is_dir():
+        for f in data_dir.rglob("*"):
+            if f.is_file() and "__pycache__" not in f.parts:
+                if f.suffix in CODE_SUFFIXES:
+                    files.append(f)
+
+    # 4. runner 脚本
     if deps.runner_script:
         runner = ROOT / deps.runner_script
         if runner.exists():
@@ -569,7 +700,7 @@ def _collect_code_files(deps: TargetDeps) -> list[Path]:
                 if init.exists():
                     files.append(init)
 
-    # 4. 配置文件
+    # 5. 配置文件
     for cfg in [
         ROOT / "config" / "settings.example.yaml",
         ROOT / "pyproject.toml",
@@ -605,7 +736,7 @@ def _create_setup_script(deps: TargetDeps, deploy_dir: Path):
         else:
             other_gpu_pkgs.append(f'"{p}"')
     extra_gpu_pkgs = " ".join(other_gpu_pkgs) if other_gpu_pkgs else ""
-    base_pkgs = '"pandas>=2.2" "numpy>=2.0" "pyarrow>=17.0" "pyyaml>=6.0" "loguru>=0.7" "matplotlib>=3.9"'
+    base_pkgs = '"pandas>=2.2" "numpy>=2.0" "pyarrow>=17.0" "scipy>=1.14" "pyyaml>=6.0" "loguru>=0.7" "matplotlib>=3.9"'
 
     gpu_import_checks = []
     for p in deps.gpu_packages:
@@ -613,7 +744,7 @@ def _create_setup_script(deps: TargetDeps, deploy_dir: Path):
         if import_name == "scikit_learn":
             import_name = "sklearn"
         gpu_import_checks.append(import_name)
-    import_checks = ["pandas", "numpy", "pyarrow", "yaml", "loguru", "matplotlib"]
+    import_checks = ["pandas", "numpy", "pyarrow", "scipy", "yaml", "loguru", "matplotlib"]
     for import_name in gpu_import_checks:
         if import_name not in import_checks:
             import_checks.append(import_name)
@@ -778,7 +909,7 @@ LOG_FILE="$RESULTS_DIR/run_$(date +%Y%m%d_%H%M%S).log"
 mkdir -p "$RESULTS_DIR" "$RUN_STATE"
 echo "$(date -Is)" > "$RUN_STATE/started_at"
 echo "$LOG_FILE" > "$RUN_STATE/latest_log"
-rm -f "$RUN_STATE/done" "$RUN_STATE/exit_code"
+rm -f "$RUN_STATE/done" "$RUN_STATE/exit_code" "$RUN_STATE/finished_at"
 
 finish() {{
     rc=$?
@@ -867,12 +998,18 @@ def pack(
     *,
     score_raw_only: bool = False,
     backtest_universe: str | None = None,
+    extra_data_paths: list[str] | None = None,
+    skip_temp_matrix_preflight: bool = False,
+    skip_existing_scores: bool = False,
 ):
     """打包因子/策略代码和数据。"""
     deps = analyze(
         name,
         score_raw_only=score_raw_only,
         backtest_universe=backtest_universe,
+        extra_data_paths=extra_data_paths,
+        skip_temp_matrix_preflight=skip_temp_matrix_preflight,
+        skip_existing_scores=skip_existing_scores,
     )
 
     info = find_target_dir(name)
@@ -896,10 +1033,10 @@ def pack(
     code_size = code_tar.stat().st_size / (1024 * 1024)
     print(f"  代码包: {code_size:.1f} MB ({len(code_files)} 文件)")
 
-    # 2. 组织数据 (matrix/temp_matrix 文件符号链接)
+    # 2. 组织数据 (matrix/temp_matrix/raw 文件符号链接)
     print("[2/5] 组织数据目录...")
     data_root = deploy_dir / "data"
-    for layer in DATA_LAYER_DIRS:
+    for layer in sorted({dep.get("layer", "matrix") for dep in deps.matrix_deps} | set(DATA_LAYER_DIRS)):
         (data_root / layer).mkdir(parents=True, exist_ok=True)
 
     linked_data = []
@@ -910,7 +1047,11 @@ def pack(
         layer = dep.get("layer", "matrix")
         data_dir = data_root / layer
         src = ROOT / dep["path"]
-        dst = data_dir / f"{dep['name']}.parquet"
+        if layer == RAW_DATA_LAYER:
+            dst = data_dir / (dep.get("relative_path") or dep["name"])
+        else:
+            dst = data_dir / f"{dep['name']}.parquet"
+        dst.parent.mkdir(parents=True, exist_ok=True)
         if dst.exists() or dst.is_symlink():
             dst.unlink()
         dst.symlink_to(src)
@@ -1045,6 +1186,22 @@ def main():
                            help="factor score 只保留原始 calc 输出，跳过全部 post_processing")
     p_analyze.add_argument("--backtest-universe",
                            help="临时覆盖 run_backtest.py --backtest-universe")
+    p_analyze.add_argument(
+        "--extra-data-path",
+        action="append",
+        default=[],
+        help="额外同步的数据文件路径，可指向 .data/raw、.data/matrix 或 .data/temp_matrix 下文件；可重复",
+    )
+    p_analyze.add_argument(
+        "--skip-temp-matrix-preflight",
+        action="store_true",
+        help="远端 run_factor.py 跳过 build_temp_matrices.py 水位检查和重建，只消费已同步 temp_matrix",
+    )
+    p_analyze.add_argument(
+        "--skip-existing-scores",
+        action="store_true",
+        help="远端 run_factor.py 跳过已存在 score.parquet 的因子，用于云端中断后续跑",
+    )
 
     p_pack = sub.add_parser("pack", help="打包目标")
     p_pack.add_argument("target", help="因子/策略名称 (目录名)")
@@ -1054,6 +1211,22 @@ def main():
                         help="factor score 只保留原始 calc 输出，跳过全部 post_processing")
     p_pack.add_argument("--backtest-universe",
                         help="临时覆盖 run_backtest.py --backtest-universe")
+    p_pack.add_argument(
+        "--extra-data-path",
+        action="append",
+        default=[],
+        help="额外同步的数据文件路径，可指向 .data/raw、.data/matrix 或 .data/temp_matrix 下文件；可重复",
+    )
+    p_pack.add_argument(
+        "--skip-temp-matrix-preflight",
+        action="store_true",
+        help="远端 run_factor.py 跳过 build_temp_matrices.py 水位检查和重建，只消费已同步 temp_matrix",
+    )
+    p_pack.add_argument(
+        "--skip-existing-scores",
+        action="store_true",
+        help="远端 run_factor.py 跳过已存在 score.parquet 的因子，用于云端中断后续跑",
+    )
 
     args = parser.parse_args()
 
@@ -1062,6 +1235,9 @@ def main():
             args.target,
             score_raw_only=args.score_raw_only,
             backtest_universe=args.backtest_universe,
+            extra_data_paths=args.extra_data_path,
+            skip_temp_matrix_preflight=args.skip_temp_matrix_preflight,
+            skip_existing_scores=args.skip_existing_scores,
         )
         print_analysis(deps)
     elif args.command == "pack":
@@ -1070,6 +1246,9 @@ def main():
             include_cache=args.include_cache,
             score_raw_only=args.score_raw_only,
             backtest_universe=args.backtest_universe,
+            extra_data_paths=args.extra_data_path,
+            skip_temp_matrix_preflight=args.skip_temp_matrix_preflight,
+            skip_existing_scores=args.skip_existing_scores,
         )
 
 

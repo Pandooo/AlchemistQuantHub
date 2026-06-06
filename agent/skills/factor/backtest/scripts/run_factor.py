@@ -262,6 +262,8 @@ def _child_command(args: argparse.Namespace, factor_code: str, *, round_dir: Pat
         cmd.append("--skip-existing-score-files")
     if args.preserve_existing_score_files:
         cmd.append("--preserve-existing-score-files")
+    if args.skip_temp_matrix_preflight:
+        cmd.append("--skip-temp-matrix-preflight")
     if args.collect_post_steps:
         cmd.append("--collect-post-steps")
         cmd.extend(["--post-output-mode", args.post_output_mode])
@@ -457,6 +459,11 @@ def main() -> int:
     parser.add_argument("--workers", type=int, default=1, help="Parallel factor subprocesses per topological layer")
     parser.add_argument("--skip-existing", action="store_true", help="Skip factors whose score.parquet already exists")
     parser.add_argument(
+        "--skip-temp-matrix-preflight",
+        action="store_true",
+        help="Skip research-owned build_temp_matrices.py freshness checks/rebuilds and consume existing temp_matrix files as-is.",
+    )
+    parser.add_argument(
         "--skip-existing-score-files",
         action="store_true",
         help=(
@@ -573,13 +580,23 @@ def main() -> int:
         if skipped:
             _info(f"skip-existing-score-files: 已跳过 {skipped} 个完整 score 文件集的 factor")
     factor_codes = [getattr(cls, "factor_code", cls.__name__) for cls in classes]
-    _run_temp_matrix_preflight(
-        factor_py,
-        factor_codes,
-        start=score_params.start,
-        end=score_params.end,
-        round_dir=round_dir,
-    )
+    if args.skip_temp_matrix_preflight:
+        _info("temp_matrix preflight: skipped by --skip-temp-matrix-preflight")
+        _append_progress_event(round_dir, {
+            "phase": "run_factor",
+            "event": "temp_matrix_preflight_skipped",
+            "factor_codes": factor_codes,
+            "start": score_params.start,
+            "end": score_params.end,
+        })
+    else:
+        _run_temp_matrix_preflight(
+            factor_py,
+            factor_codes,
+            start=score_params.start,
+            end=score_params.end,
+            round_dir=round_dir,
+        )
     _preflight_existing_outputs(
         round_dir,
         factor_codes,

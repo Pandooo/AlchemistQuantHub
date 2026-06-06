@@ -49,7 +49,7 @@ skip-allowed: true
 | factor | `factor/research/{user}/{name}/` | `exploration/factor.py` 或 `train.py` | `run_factor.py` + `run_backtest.py` |
 | strategy | `strategy/research/{user}/{style}/{name}/` | `exploration/strategy.py` | `run_backtest.py` |
 
-入口脚本: [[agent/skills/compute/autodl/scripts/pack.py|pack.py]] 自动检测目标类型、matrix/temp_matrix 依赖、GPU 依赖、round 目录和入口命令。对动态注册的多因子 `factor.py`，pack 会复用 `quant_core.factor.factor_class_registry.load_factor_classes()` 抽取真实 `dependencies/masks/post_processing`。
+入口脚本: [[agent/skills/compute/autodl/scripts/pack.py|pack.py]] 自动检测目标类型、matrix/temp_matrix 依赖、GPU 依赖、round 目录和入口命令。对动态注册的多因子 `factor.py`，pack 会复用 `quant_core.factor.factor_class_registry.load_factor_classes()` 抽取真实 `dependencies/masks/post_processing`。代码包会包含目标目录、`quant_core/`、runner 脚本和 `data/` 管线源码；实际数据只按 manifest 中的 matrix/temp_matrix 清单同步。
 
 ## §3 前置硬门槛 — GPU 必要性
 
@@ -83,6 +83,8 @@ deterministic 计算仍走 `quant_core.runtime.gpu_parallel`，入口为:
 - OOM 时降低 `--parallel`，不要改 SPEC 参数、训练窗口、batch 口径。
 - `sync.py run/full/handoff --parallel N` 会在远端设置 `AQH_MAX_PARALLEL=N`，由目标训练脚本或任务队列消费；目标没有并行入口时，不要虚构并行。
 - factor 默认入口会把 `AQH_MAX_PARALLEL` 传给 `run_factor.py --workers`，用于多因子按拓扑层的进程级并行。
+- `--skip-temp-matrix-preflight` 只跳过 research-owned `build_temp_matrices.py` 的水位检查/重建；已有 temp_matrix 仍作为普通依赖读取，缺文件或缺日期会由 runner 报错。
+- `--skip-existing-scores` 会把 `run_factor.py --skip-existing` 写入远端入口，用于 worker 调参、中断或 OOM 后续跑已完成的 score。
 
 ## §5 标准 Handoff 流程
 
@@ -98,6 +100,13 @@ deterministic 计算仍走 `quant_core.runtime.gpu_parallel`，入口为:
 # 分析 + 打包
 .venv/bin/python3 agent/skills/compute/autodl/scripts/pack.py analyze {name}
 .venv/bin/python3 agent/skills/compute/autodl/scripts/pack.py pack {name} --include-cache
+
+# 因子批量原始值 + 指定回测 universe
+.venv/bin/python3 agent/skills/compute/autodl/scripts/pack.py pack {name} \
+  --score-raw-only \
+  --backtest-universe all_market \
+  --skip-temp-matrix-preflight \
+  --skip-existing-scores
 
 # 一键执行: 打包 → deploy → setup → upload-cache → data-align → tmux/screen run → wait → collect
 .venv/bin/python3 agent/skills/compute/autodl/scripts/sync.py handoff \

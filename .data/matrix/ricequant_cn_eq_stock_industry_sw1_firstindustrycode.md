@@ -26,7 +26,7 @@
 
 ## 4. 数据替代方向
 ### 4.1 同类型 (不同源)
-- (待 agent 补充)
+- [[matrix/gild_cn_eq_stock_industry_sw1_firstindustrycode|gild_cn_eq_stock_industry_sw1_firstindustrycode]]: 不同源 (同 region/category/indicator): gild_cn_eq_stock_industry_sw1_firstindustrycode
 
 ### 4.2 同源其他可替代
 - (待 agent 补充)

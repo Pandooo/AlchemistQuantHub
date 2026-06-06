@@ -238,6 +238,76 @@ def run_all_factors(
     )
 
 
+@cli.command("update-all-factors")
+@click.option("--years", "-y", multiple=True, type=int, help="限定年份；默认当前年")
+@click.option("--field-chunk-size", type=int, default=1000, show_default=True, help="每个 chunk 的因子字段数")
+@click.option("--code-batch-size", type=int, default=200, show_default=True, help="每次请求的股票代码数")
+@click.option("--dataset-root", default="cn_cs_factor_all_1d_chunk1000", show_default=True, help="raw 落盘根目录")
+@click.option("--limit-chunks", type=int, default=None, help="仅运行前 N 个字段 chunk，用于 smoke/续跑")
+@click.option("--workers", type=int, default=1, show_default=True, help="同一 chunk 内并行拉取的进程数")
+def update_all_factors(
+    years: tuple[int, ...],
+    field_chunk_size: int,
+    code_batch_size: int,
+    dataset_root: str,
+    limit_chunks: int | None,
+    workers: int,
+):
+    """按已有 stockpart parquet 最大日期增量刷新 RQData get_factor 全量 A 股日频因子。"""
+    _setup_logging()
+    from data.pipeline.sources.ricequant.pipeline import RqPipeline
+
+    pipeline = RqPipeline()
+    result = pipeline.update_all_factors(
+        years=list(years) or None,
+        field_chunk_size=field_chunk_size,
+        code_batch_size=code_batch_size,
+        dataset_root=dataset_root,
+        limit_chunks=limit_chunks,
+        workers=workers,
+    )
+    click.echo(
+        f"全量因子增量刷新结束: factors={result['factor_count']:,} "
+        f"chunks={result['chunk_count']} completed={len(result['completed'])} "
+        f"skipped={len(result['skipped'])} empty={len(result['empty'])} "
+        f"quota_stopped={result['quota_stopped']}"
+    )
+
+
+@cli.command("split-factor-years")
+@click.option("--years", "-y", multiple=True, type=int, help="限定年份；默认拆分所有已有年度 parquet")
+@click.option("--field-chunk-size", type=int, default=1000, show_default=True, help="每个 chunk 的因子字段数")
+@click.option("--dataset-root", default="cn_cs_factor_all_1d_chunk1000", show_default=True, help="raw 落盘根目录")
+@click.option("--limit-chunks", type=int, default=None, help="仅处理前 N 个字段 chunk")
+@click.option("--code-batch-size", type=int, default=200, show_default=True, help="每个 stockpart 的股票代码数")
+@click.option("--keep-year-files", is_flag=True, help="拆分成功后保留年度 parquet/json")
+def split_factor_years(
+    years: tuple[int, ...],
+    field_chunk_size: int,
+    dataset_root: str,
+    limit_chunks: int | None,
+    code_batch_size: int,
+    keep_year_files: bool,
+):
+    """把 chunk_XXXX/YYYY.parquet 拆回 year=YYYY/batch_*.parquet。"""
+    _setup_logging()
+    from data.pipeline.sources.ricequant.pipeline import RqPipeline
+
+    pipeline = RqPipeline()
+    result = pipeline.split_all_factor_years(
+        years=list(years) or None,
+        field_chunk_size=field_chunk_size,
+        dataset_root=dataset_root,
+        limit_chunks=limit_chunks,
+        code_batch_size=code_batch_size,
+        drop_year_files=not keep_year_files,
+    )
+    click.echo(
+        f"因子年度文件拆分结束: split={len(result['split'])} "
+        f"skipped={len(result['skipped'])} errors={len(result['errors'])}"
+    )
+
+
 @cli.command()
 @click.argument("dataset")
 @click.option("--years", "-y", multiple=True, type=int, help="限定年份")

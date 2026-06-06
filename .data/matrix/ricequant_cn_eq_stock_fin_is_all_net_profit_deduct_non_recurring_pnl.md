@@ -9,7 +9,7 @@
 - 初始化时间: 2026-06-05
 - 更新时间: 2026-06-05
 - 初始化用户: agent
-- 当前版本: v1 (更新原因: 初始化)
+- 当前版本: v2 (更新原因: 初始化)
 
 ## 2. raw 使用描述
 - 来源 raw: [[raw/ricequant/cn_cs_fin/is/ALL/README|ALL]]
@@ -21,7 +21,7 @@
 - 时间范围: 2005-03-31 - 2026-03-31
 - 复权方式: 不复权
 - 频率: 1q
-- 已知局限: 保留 RQData cn_cs_fin ALL 全版本 PIT；info_date 作为 ann_date 可见日期，quarter 字符串按季度末日期沉淀为 biz_date。matrix 只保存供应商 raw 字段状态；季度差分、TTM、同比等业务公式必须在消费端计算。多字段财务指标必须在消费层按同一 biz_date 成组对齐，不能把不同报告期字段混拼；旧样本验收若因 RQ 与 legacy 供应商历史版本差异低于阈值，只能在 align 层登记破格，不改本 matrix 或因子公式。
+- 已知局限: 保留 RQData cn_cs_fin ALL 全版本 PIT；info_date 作为 ann_date 可见日期，quarter 字符串按季度末日期沉淀为 biz_date。; matrix 只保存供应商 raw 字段状态；季度差分、TTM、同比等业务公式必须在消费端计算。
 
 ## 4. 数据替代方向
 ### 4.1 同类型 (不同源)

@@ -9,7 +9,7 @@
 - 初始化时间: 2026-06-05
 - 更新时间: 2026-06-05
 - 初始化用户: agent
-- 当前版本: v1 (更新原因: 初始化)
+- 当前版本: v2 (更新原因: data-pipeline-update incremental overlap 10d)
 
 ## 2. raw 使用描述
 - 来源 raw: [[raw/ricequant/cn_cs_factor_valuation_1d/README|cn_cs_factor_valuation_1d]]
