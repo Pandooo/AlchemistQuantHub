@@ -83,8 +83,13 @@ deterministic 计算仍走 `quant_core.runtime.gpu_parallel`，入口为:
 - OOM 时降低 `--parallel`，不要改 SPEC 参数、训练窗口、batch 口径。
 - `sync.py run/full/handoff --parallel N` 会在远端设置 `AQH_MAX_PARALLEL=N`，由目标训练脚本或任务队列消费；目标没有并行入口时，不要虚构并行。
 - factor 默认入口会把 `AQH_MAX_PARALLEL` 传给 `run_factor.py --workers`，用于多因子按拓扑层的进程级并行。
+- 内存受限的 CPU 实例优先开启动态派发: `sync.py run|switch-workers --dynamic-workers --parallel <cap> --min-workers <floor> --memory-total-gb <GB> --factor-memory-gb 5 --memory-reserve-gb 5 --memory-safety 1`。调度器在每次派发新因子前按 `floor((可用内存 - 预留内存) / (单因子内存 * 安全系数))` 计算本轮可新增 worker，`--parallel` 只作为硬上限，`--min-workers` 是动态模式下的下限。配置了 `--memory-total-gb` 时，外部已运行子任务按真实 RSS 计已用内存；当前调度器新启动但 RSS 尚未升温的子任务按单因子估算补足占位，避免启动期连续补开过冲。
+- 动态派发默认启用 killed 子进程恢复: 心跳发现子进程被 SIGKILL/OOM 类退出且没有 `score.parquet` 时，重新排队该因子，并把预留内存按 `--memory-reserve-step-gb` 默认 1G 递增；不杀其他正在跑的因子子进程。
 - `--skip-temp-matrix-preflight` 只跳过 research-owned `build_temp_matrices.py` 的水位检查/重建；已有 temp_matrix 仍作为普通依赖读取，缺文件或缺日期会由 runner 报错。
 - `--skip-existing-scores` 会把 `run_factor.py --skip-existing` 写入远端入口，用于 worker 调参、中断或 OOM 后续跑已完成的 score。
+- 多远端 CPU/GPU 实例并行时，`sync.py` 使用 `--remote <alias>` 选择连接；配置落在 `config/auto_compute.yaml#autodl.remotes.<alias>`，旧单远端 `autodl.ssh` 仍作为兼容 fallback。
+- 因子分片运行时，`pack.py --factor-list-file <txt>` 或 `--factor-list A,B,C` 会把精确 factor_code 名单写入远端 `run_factor.py --filter-list`，适合两台实例跑互斥分组。
+- 长跑中需要调整 worker 时，优先用 `sync.py switch-workers --remote <alias> --target <name> --parallel N`。该命令只控制 factor 调度父进程，已派发的因子子进程继续运行；等待当前批次都产出 `score.parquet` 后再结束旧父进程并按新 worker 数续跑，避免直接杀掉当前批次。
 
 ## §5 标准 Handoff 流程
 
@@ -94,6 +99,7 @@ deterministic 计算仍走 `quant_core.runtime.gpu_parallel`，入口为:
 # 首次连接: 密码从 stdin 读取并保存到 config/auto_compute.yaml#autodl (gitignored)
 # 密码自动登录依赖本地 sshpass；无 sshpass 时先配置 AutoDL SSH 公钥免密
 .venv/bin/python3 agent/skills/compute/autodl/scripts/sync.py status \
+  --remote main \
   --ssh "ssh -p PORT root@HOST" \
   --password-stdin
 
@@ -110,6 +116,7 @@ deterministic 计算仍走 `quant_core.runtime.gpu_parallel`，入口为:
 
 # 一键执行: 打包 → deploy → setup → upload-cache → data-align → tmux/screen run → wait → collect
 .venv/bin/python3 agent/skills/compute/autodl/scripts/sync.py handoff \
+  --remote main \
   --target {name} \
   --parallel {N}
 ```
@@ -118,12 +125,54 @@ deterministic 计算仍走 `quant_core.runtime.gpu_parallel`，入口为:
 
 ```bash
 .venv/bin/python3 agent/skills/compute/autodl/scripts/sync.py handoff \
+  --remote main \
   --target {name} \
   --parallel {N} \
   --no-wait
 
-.venv/bin/python3 agent/skills/compute/autodl/scripts/sync.py status --target {name}
-.venv/bin/python3 agent/skills/compute/autodl/scripts/sync.py collect --target {name}
+.venv/bin/python3 agent/skills/compute/autodl/scripts/sync.py status --remote main --target {name}
+.venv/bin/python3 agent/skills/compute/autodl/scripts/sync.py collect --remote main --target {name}
+```
+
+长跑中调 worker，不直接杀当前子任务:
+
+```bash
+.venv/bin/python3 agent/skills/compute/autodl/scripts/sync.py switch-workers \
+  --remote main \
+  --target {name} \
+  --parallel 12 \
+  --min-workers 10 \
+  --interval 300 \
+  --dynamic-workers \
+  --memory-total-gb 64 \
+  --factor-memory-gb 5 \
+  --memory-reserve-gb 5 \
+  --memory-safety 1 \
+  --memory-reserve-step-gb 1
+```
+
+双实例分片示例:
+
+```bash
+.venv/bin/python3 agent/skills/compute/autodl/scripts/pack.py pack {name} \
+  --score-raw-only \
+  --backtest-universe all_market \
+  --skip-temp-matrix-preflight \
+  --skip-existing-scores \
+  --factor-list-file logs/runs/{name}_split/westb.txt
+.venv/bin/python3 agent/skills/compute/autodl/scripts/sync.py deploy --remote westb --target {name}
+.venv/bin/python3 agent/skills/compute/autodl/scripts/sync.py run --remote westb --target {name} --parallel 10
+
+.venv/bin/python3 agent/skills/compute/autodl/scripts/pack.py pack {name} \
+  --score-raw-only \
+  --backtest-universe all_market \
+  --skip-temp-matrix-preflight \
+  --skip-existing-scores \
+  --factor-list-file logs/runs/{name}_split/bjb1.txt
+.venv/bin/python3 agent/skills/compute/autodl/scripts/sync.py deploy --remote bjb1 --target {name}
+.venv/bin/python3 agent/skills/compute/autodl/scripts/sync.py setup --remote bjb1
+.venv/bin/python3 agent/skills/compute/autodl/scripts/sync.py data-align --remote bjb1 --target {name}
+.venv/bin/python3 agent/skills/compute/autodl/scripts/sync.py run --remote bjb1 --target {name} --parallel 10
 ```
 
 ## §6 远端目录纪律
@@ -157,6 +206,9 @@ deterministic 计算仍走 `quant_core.runtime.gpu_parallel`，入口为:
 ```
 
 `data-align` 按 manifest 只同步缺失的 matrix/temp_matrix，使用 `rsync -L` 跟随打包 symlink。
+matrix/temp_matrix 对齐按远端文件大小校验完整性；中断留下的半文件会重新同步。首次空远端推送使用整文件 rsync (`--whole-file --partial --inplace`)，parquet 不再做无效压缩。
+
+当本地到新实例链路很慢、且已有另一台远端持有完整 `.data/matrix` / `.data/temp_matrix` 时，可让新实例通过 SSH 从旧实例拉数据；这样不占本地网络，常见速度远高于本地上传。该操作只读旧远端数据，不应停止旧远端训练。
 
 ### 7.2 公网网盘 / AutoDL 网盘
 
@@ -228,6 +280,6 @@ run.sh 退出非 0 时，不直接判定白跑；先 collect 核心产物，再�
 | 脚本 | [[agent/skills/compute/autodl/scripts/pack.py\|pack.py]] | analyze + pack，生成 AutoDL 远端脚本 |
 | 脚本 | [[agent/skills/compute/autodl/scripts/sync.py\|sync.py]] | deploy/setup/data-align/run/status/collect/handoff |
 | 脚本 | [[agent/skills/compute/autodl/scripts/gpu_parallel_plan.py\|gpu_parallel_plan.py]] | GPU 多进程资源规划 |
-| 配置 | `config/auto_compute.yaml#autodl` | SSH host/port/user/password，gitignored |
+| 配置 | `config/auto_compute.yaml#autodl` | SSH host/port/user/password，支持 `remotes.<alias>` 多远端，gitignored |
 | 远端 | `/root/autodl-tmp/aqh/` | AutoDL 执行事实源 |
 | 远端 | `/root/autodl-fs/aqh/results/` | 文件存储备份结果 |

@@ -15,6 +15,7 @@
 - /matrix/**
 - /matrix_new/**
 - /temp_matrix/**
+- /raw/ricequant/cn_cs_factor_all_1d_chunk1000/**
 
 # Project data roots synced by default.
 + /cache/**

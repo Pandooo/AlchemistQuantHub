@@ -89,6 +89,7 @@ class AutoDLConfig:
     ssh: SSHConfig
     remote_base: str = REMOTE_BASE
     fs_base: str = REMOTE_FS_BASE
+    remote_name: str = "default"
 
 
 def parse_ssh_string(ssh_str: str) -> SSHConfig:
@@ -119,12 +120,14 @@ def _apply_autodl_paths(cfg: AutoDLConfig | None) -> None:
     REMOTE_FS_BASE = cfg.fs_base or REMOTE_FS_BASE
 
 
-def load_autodl_config() -> AutoDLConfig | None:
-    data = get_platform_config("autodl")
-    if not data:
-        return None
-
-    ssh_data = data.get("ssh", data)
+def _autodl_payload_to_config(
+    payload: dict,
+    *,
+    remote_name: str,
+    root_payload: dict | None = None,
+) -> AutoDLConfig:
+    root_payload = root_payload or {}
+    ssh_data = payload.get("ssh", payload)
     ssh = SSHConfig(
         host=ssh_data.get("host", ""),
         port=ssh_data.get("port", 22),
@@ -133,12 +136,13 @@ def load_autodl_config() -> AutoDLConfig | None:
     )
     return AutoDLConfig(
         ssh=ssh,
-        remote_base=data.get("remote_base", REMOTE_BASE),
-        fs_base=data.get("fs_base", REMOTE_FS_BASE),
+        remote_base=payload.get("remote_base", root_payload.get("remote_base", REMOTE_BASE)),
+        fs_base=payload.get("fs_base", root_payload.get("fs_base", REMOTE_FS_BASE)),
+        remote_name=remote_name,
     )
 
 
-def save_autodl_config(fcfg: AutoDLConfig):
+def _autodl_config_payload(fcfg: AutoDLConfig) -> dict:
     payload = {
         "remote_base": fcfg.remote_base,
         "fs_base": fcfg.fs_base,
@@ -150,25 +154,95 @@ def save_autodl_config(fcfg: AutoDLConfig):
     }
     if fcfg.ssh.password:
         payload["ssh"]["password"] = fcfg.ssh.password
-    save_platform_config("autodl", payload)
+    return payload
+
+
+def load_autodl_config(remote_name: str | None = None) -> AutoDLConfig | None:
+    data = get_platform_config("autodl")
+    if not data:
+        return None
+
+    remotes = data.get("remotes")
+    remotes = remotes if isinstance(remotes, dict) else {}
+    requested = remote_name or os.environ.get("AUTODL_REMOTE") or data.get("default_remote")
+    if requested and requested in remotes:
+        return _autodl_payload_to_config(
+            remotes[requested],
+            remote_name=requested,
+            root_payload=data,
+        )
+    if not requested and remotes:
+        first_name = sorted(remotes)[0]
+        return _autodl_payload_to_config(
+            remotes[first_name],
+            remote_name=first_name,
+            root_payload=data,
+        )
+    if data.get("ssh") or data.get("host"):
+        return _autodl_payload_to_config(
+            data,
+            remote_name=requested or "default",
+            root_payload=data,
+        )
+    return None
+
+
+def save_autodl_config(fcfg: AutoDLConfig):
+    data = get_platform_config("autodl")
+    payload = _autodl_config_payload(fcfg)
+    remote_name = fcfg.remote_name or "default"
+    if remote_name == "default" and not data.get("remotes"):
+        data.update(payload)
+    else:
+        data.setdefault("remote_base", fcfg.remote_base)
+        data.setdefault("fs_base", fcfg.fs_base)
+        data.setdefault("default_remote", remote_name)
+        remotes = data.setdefault("remotes", {})
+        remotes[remote_name] = payload
+    save_platform_config("autodl", data)
     _apply_autodl_paths(fcfg)
-    print(f"  配置已保存: {AUTO_COMPUTE_CONFIG.relative_to(ROOT)}#autodl")
+    print(f"  配置已保存: {AUTO_COMPUTE_CONFIG.relative_to(ROOT)}#autodl remote={remote_name}")
 
 
-def get_ssh_config(ssh_str: str | None, password: str | None = None) -> SSHConfig:
-    saved = load_autodl_config()
+def get_ssh_config(
+    ssh_str: str | None,
+    password: str | None = None,
+    *,
+    remote_name: str | None = None,
+) -> SSHConfig:
+    remote_name = remote_name or os.environ.get("AUTODL_REMOTE")
+    saved = load_autodl_config(remote_name)
     _apply_autodl_paths(saved)
-    password = password or os.environ.get("AUTODL_PASSWORD")
+    env_password_key = f"AUTODL_PASSWORD_{remote_name.upper()}" if remote_name else ""
+    password = password or (os.environ.get(env_password_key) if env_password_key else None) or os.environ.get("AUTODL_PASSWORD")
     if ssh_str:
         cfg = parse_ssh_string(ssh_str)
         if password:
             cfg.password = password
-        elif saved and saved.ssh.password:
+        elif (
+            saved
+            and saved.ssh.password
+            and saved.ssh.host == cfg.host
+            and int(saved.ssh.port) == int(cfg.port)
+            and saved.ssh.user == cfg.user
+        ):
             cfg.password = saved.ssh.password
+        else:
+            default_saved = load_autodl_config(None)
+            if (
+                default_saved
+                and default_saved.ssh.password
+                and default_saved.ssh.host == cfg.host
+                and int(default_saved.ssh.port) == int(cfg.port)
+                and default_saved.ssh.user == cfg.user
+            ):
+                cfg.password = default_saved.ssh.password
         if saved:
             saved.ssh = cfg
+            if remote_name:
+                saved.remote_name = remote_name
         else:
-            saved = AutoDLConfig(ssh=cfg)
+            saved = AutoDLConfig(ssh=cfg, remote_name=remote_name or "default")
         save_autodl_config(saved)
         return cfg
     if saved and saved.ssh.host:
@@ -176,10 +250,13 @@ def get_ssh_config(ssh_str: str | None, password: str | None = None) -> SSHConfi
             saved.ssh.password = password
             save_autodl_config(saved)
         _apply_autodl_paths(saved)
-        print(f"  使用保存的 SSH 配置: {saved.ssh.user}@{saved.ssh.host}:{saved.ssh.port}")
+        print(
+            f"  使用保存的 SSH 配置: remote={saved.remote_name} "
+            f"{saved.ssh.user}@{saved.ssh.host}:{saved.ssh.port}"
+        )
         return saved.ssh
     print("[ERROR] 未提供 SSH 连接信息")
-    print("  请使用 --ssh 'ssh -p PORT root@HOST' 参数；密码可用 AUTODL_PASSWORD 或 --password-stdin 提供")
+    print("  请使用 --remote NAME --ssh 'ssh -p PORT root@HOST' 参数；密码可用 AUTODL_PASSWORD 或 --password-stdin 提供")
     sys.exit(1)
 
 
@@ -256,7 +333,8 @@ def scp_download(cfg: SSHConfig, remote: str, local: str):
 def _rsync_with_sshpass(cfg: SSHConfig, src: str, dst: str,
                         extra_args: list[str] | None = None) -> subprocess.CompletedProcess:
     cmd = [
-        "rsync", "-avz", "--progress",
+        "rsync", "-a", "--whole-file", "--partial", "--inplace",
+        "--progress", "--stats",
         "-e", f"ssh -p {cfg.port} -o StrictHostKeyChecking=no",
     ]
     if extra_args:
@@ -276,6 +354,25 @@ def ssh_ls(cfg: SSHConfig, remote_path: str) -> list[str]:
         return []
     return [line.strip() for line in result.stdout.strip().split("\n")
             if line.strip()]
+
+
+def ssh_ls_sizes(cfg: SSHConfig, remote_path: str) -> dict[str, int]:
+    result = ssh_exec(
+        cfg,
+        f"find {shlex.quote(remote_path)} -maxdepth 1 -type f -printf '%f\\t%s\\n' 2>/dev/null",
+        check=False,
+        stream=False,
+    )
+    sizes: dict[str, int] = {}
+    if result.returncode != 0 or not result.stdout:
+        return sizes
+    for line in result.stdout.splitlines():
+        try:
+            name, size_text = line.rstrip("\n").split("\t", 1)
+            sizes[name] = int(size_text)
+        except ValueError:
+            continue
+    return sizes
 
 
 def remote_path_exists(cfg: SSHConfig, remote_path: str) -> bool:
@@ -456,13 +553,65 @@ def wait_for_run(cfg: SSHConfig, target: str, interval: int = 30,
         time.sleep(interval)
 
 
-def do_run(cfg: SSHConfig, target: str, wait: bool = False,
-           parallel: str | None = None) -> bool:
+def _run_env_prefix(
+    *,
+    parallel: str | None = None,
+    dynamic_workers: bool = False,
+    memory_total_gb: float | None = None,
+    factor_memory_gb: float | None = None,
+    memory_reserve_gb: float | None = None,
+    memory_safety: float | None = None,
+    restart_killed: bool = True,
+    memory_reserve_step_gb: float | None = None,
+    min_workers: int | None = None,
+) -> str:
+    parts: list[str] = []
+    if parallel:
+        parts.append(f"AQH_MAX_PARALLEL={shlex.quote(str(parallel))}")
+    if dynamic_workers:
+        parts.append("AQH_DYNAMIC_WORKERS=1")
+        parts.append(f"AQH_RESTART_KILLED={'1' if restart_killed else '0'}")
+    for name, value in (
+        ("AQH_MEMORY_TOTAL_GB", memory_total_gb),
+        ("AQH_FACTOR_MEMORY_GB", factor_memory_gb),
+        ("AQH_MEMORY_RESERVE_GB", memory_reserve_gb),
+        ("AQH_MEMORY_SAFETY", memory_safety),
+        ("AQH_MEMORY_RESERVE_STEP_GB", memory_reserve_step_gb),
+        ("AQH_MIN_WORKERS", min_workers),
+    ):
+        if value is not None:
+            parts.append(f"{name}={shlex.quote(str(value))}")
+    return (" ".join(parts) + " ") if parts else ""
+
+
+def do_run(
+    cfg: SSHConfig,
+    target: str,
+    wait: bool = False,
+    parallel: str | None = None,
+    *,
+    dynamic_workers: bool = False,
+    memory_total_gb: float | None = None,
+    factor_memory_gb: float | None = None,
+    memory_reserve_gb: float | None = None,
+    memory_safety: float | None = None,
+    restart_killed: bool = True,
+    memory_reserve_step_gb: float | None = None,
+    min_workers: int | None = None,
+) -> bool:
     print(f"\n=== 启动远端守护训练: {target} ===\n")
     session = _session_name(target)
-    run_env = ""
-    if parallel:
-        run_env = f"AQH_MAX_PARALLEL={shlex.quote(parallel)} "
+    run_env = _run_env_prefix(
+        parallel=parallel,
+        dynamic_workers=dynamic_workers,
+        memory_total_gb=memory_total_gb,
+        factor_memory_gb=factor_memory_gb,
+        memory_reserve_gb=memory_reserve_gb,
+        memory_safety=memory_safety,
+        restart_killed=restart_killed,
+        memory_reserve_step_gb=memory_reserve_step_gb,
+        min_workers=min_workers,
+    )
     guarded_cmd = (
         f"cd {shlex.quote(REMOTE_BASE)} && "
         f"{run_env}bash run.sh"
@@ -497,6 +646,183 @@ fi
         return wait_for_run(cfg, target)
     print(f"\n已启动守护训练。查看状态: sync.py status --target {target}")
     return True
+
+
+def do_switch_workers(
+    cfg: SSHConfig,
+    target: str,
+    *,
+    parallel: str,
+    interval: int = 300,
+    timeout: int = 0,
+    dynamic_workers: bool = False,
+    memory_total_gb: float | None = None,
+    factor_memory_gb: float | None = None,
+    memory_reserve_gb: float | None = None,
+    memory_safety: float | None = None,
+    restart_killed: bool = True,
+    memory_reserve_step_gb: float | None = None,
+    min_workers: int | None = None,
+) -> bool:
+    """等待当前 factor 子任务收尾后，用新的 worker 数续跑。
+
+    该命令只暂停 factor 调度父进程，已派发的子进程继续运行并落盘；
+    当前子进程全部有 score.parquet 后，结束父调度器并调用 run 续跑。
+    """
+    manifest = load_manifest(target)
+    round_dir = manifest.get("deps", {}).get("round_dir")
+    if not round_dir:
+        print("[ERROR] manifest 无 round_dir，无法执行 worker 切换")
+        return False
+    try:
+        interval = max(int(interval), 1)
+    except (TypeError, ValueError):
+        interval = 300
+    try:
+        timeout = max(int(timeout), 0)
+    except (TypeError, ValueError):
+        timeout = 0
+
+    print(f"\n=== 批次收尾后切换 worker: {target} -> {parallel} ===\n")
+    remote = f"""
+set -e
+TARGET={shlex.quote(target)}
+ROUND={shlex.quote(f"{REMOTE_BASE}/code/{round_dir}")}
+STATE={shlex.quote(f"{REMOTE_BASE}/run_state/{target}")}
+SESSION={shlex.quote(_session_name(target))}
+INTERVAL={interval}
+TIMEOUT={timeout}
+mkdir -p "$STATE"
+FAILED_CODES="$STATE/switch_workers_failed_codes.txt"
+: > "$FAILED_CODES"
+
+PARENT="$(ps -eo pid=,comm=,args= \\
+  | awk '$2 ~ /^python/ || $2 ~ /python[0-9.]*$/ {{print}}' \\
+  | grep 'agent/skills/factor/backtest/scripts/run_factor.py' \\
+  | grep -- '--workers ' \\
+  | grep -F -- {shlex.quote(round_dir)} \\
+  | grep -- '--filter-list' \\
+  | grep -v -- '--filter-exact' \\
+  | grep -v 'grep ' \\
+  | awk '{{print $1}}' \\
+  | head -1)"
+
+if [ -z "$PARENT" ]; then
+  echo "未发现可切换的 factor 调度父进程，直接按新 worker 启动续跑"
+  exit 0
+fi
+
+echo "$PARENT" > "$STATE/switch_workers_parent.pid"
+kill -STOP "$PARENT" 2>/dev/null || true
+echo "paused_parent=$PARENT"
+
+SNAPSHOT="$STATE/switch_workers_children.tsv"
+: > "$SNAPSHOT"
+for pid in $(pgrep -P "$PARENT" -f 'run_factor.py .*--filter-exact' 2>/dev/null || true); do
+  args="$(ps -o args= -p "$pid" 2>/dev/null || true)"
+  code="$(printf '%s\\n' "$args" | sed -n 's/.*--filter-exact \\([^ ]*\\).*/\\1/p')"
+  if [ -n "$code" ]; then
+    printf '%s\\t%s\\n' "$pid" "$code" >> "$SNAPSHOT"
+  fi
+done
+
+count="$(wc -l < "$SNAPSHOT" | tr -d ' ')"
+echo "active_children_snapshot=$count"
+if [ "$count" = "0" ]; then
+  kill -KILL "$PARENT" 2>/dev/null || true
+  exit 0
+fi
+
+start_ts="$(date +%s)"
+while true; do
+  pending=""
+  failed=""
+  while IFS="$(printf '\\t')" read -r pid code; do
+    [ -n "$code" ] || continue
+    score="$ROUND/factors/$code/score.parquet"
+    if [ -s "$score" ]; then
+      continue
+    fi
+    stat="$(ps -o stat= -p "$pid" 2>/dev/null | tr -d ' ' || true)"
+    if [ -z "$stat" ] || printf '%s' "$stat" | grep -q '^Z'; then
+      failed="$failed $code"
+    else
+      pending="$pending $code"
+    fi
+  done < "$SNAPSHOT"
+
+  done_count=0
+  while IFS="$(printf '\\t')" read -r _pid code; do
+    [ -n "$code" ] || continue
+    [ -s "$ROUND/factors/$code/score.parquet" ] && done_count=$((done_count + 1))
+  done < "$SNAPSHOT"
+  echo "switch_wait $(date -Is) done=$done_count/$count pending:${{pending:- none}} failed:${{failed:- none}}"
+
+  if [ -n "$failed" ]; then
+    for code in $failed; do
+      printf '%s\n' "$code" >> "$FAILED_CODES"
+    done
+    sort -u "$FAILED_CODES" -o "$FAILED_CODES"
+    echo "heartbeat_killed detected:$failed"
+  fi
+  if [ -z "$pending" ]; then
+    break
+  fi
+  if [ "$TIMEOUT" -gt 0 ]; then
+    now_ts="$(date +%s)"
+    if [ $((now_ts - start_ts)) -ge "$TIMEOUT" ]; then
+      echo "[ERROR] 等待当前子任务收尾超时"
+      kill -CONT "$PARENT" 2>/dev/null || true
+      exit 3
+    fi
+  fi
+  sleep "$INTERVAL"
+done
+
+echo "当前批次已全部落盘，结束旧父调度进程"
+kill -KILL "$PARENT" 2>/dev/null || true
+sleep 5
+if command -v tmux >/dev/null 2>&1 && tmux has-session -t "$SESSION" 2>/dev/null; then
+  tmux kill-session -t "$SESSION" 2>/dev/null || true
+fi
+if command -v screen >/dev/null 2>&1; then
+  screen -S "$SESSION" -X quit >/dev/null 2>&1 || true
+fi
+"""
+    result = ssh_exec(cfg, remote, check=False, stream=True)
+    if result.returncode != 0:
+        print("[ERROR] worker 切换前批次收尾失败，未启动新任务")
+        return False
+    failed_codes = [
+        code for code in _read_remote_file(
+            cfg,
+            f"{REMOTE_BASE}/run_state/{target}/switch_workers_failed_codes.txt",
+        ).splitlines()
+        if code.strip()
+    ]
+    effective_memory_reserve_gb = memory_reserve_gb
+    if failed_codes:
+        step = float(memory_reserve_step_gb if memory_reserve_step_gb is not None else 1.0)
+        base_reserve = float(memory_reserve_gb if memory_reserve_gb is not None else 2.0)
+        effective_memory_reserve_gb = base_reserve + step * len(failed_codes)
+        print(
+            "[WARN] 心跳发现子进程被 kill，续跑时提高预留内存: "
+            f"failed={','.join(failed_codes)} reserve={base_reserve:.1f}->{effective_memory_reserve_gb:.1f}GB"
+        )
+    return do_run(
+        cfg,
+        target,
+        wait=False,
+        parallel=parallel,
+        dynamic_workers=dynamic_workers,
+        memory_total_gb=memory_total_gb,
+        factor_memory_gb=factor_memory_gb,
+        memory_reserve_gb=effective_memory_reserve_gb,
+        memory_safety=memory_safety,
+        restart_killed=restart_killed,
+        memory_reserve_step_gb=memory_reserve_step_gb,
+        min_workers=min_workers,
+    )
 
 
 def do_collect(cfg: SSHConfig, target: str):
@@ -621,9 +947,10 @@ def do_data_align(cfg: SSHConfig, target: str, dry_run: bool = False):
     missing_by_layer: dict[str, list[dict]] = {}
     for layer, layer_deps in sorted(grouped.items()):
         remote_dir = f"{REMOTE_BASE}/.data/{layer}/"
-        remote_set = set(ssh_ls(cfg, remote_dir)) if layer != "raw" else set()
+        remote_sizes = ssh_ls_sizes(cfg, remote_dir) if layer != "raw" else {}
         print(f"--- {layer} ---")
         for dep in layer_deps:
+            note = ""
             if layer == "raw":
                 relative_path = dep.get("relative_path") or dep.get("name")
                 remote_path = f"{remote_dir.rstrip('/')}/{relative_path}"
@@ -637,11 +964,18 @@ def do_data_align(cfg: SSHConfig, target: str, dry_run: bool = False):
                 display_name = relative_path
             else:
                 display_name = dep["name"]
-                exists = f"{dep['name']}.parquet" in remote_set
+                parquet_name = f"{dep['name']}.parquet"
+                local_path = ROOT / dep["path"]
+                local_size = local_path.stat().st_size if local_path.exists() else -1
+                remote_size = remote_sizes.get(parquet_name)
+                exists = remote_size == local_size and local_size >= 0
+                if remote_size is not None and not exists:
+                    note = f" size={remote_size}/{local_size}"
 
             if not exists:
                 missing_by_layer.setdefault(layer, []).append(dep)
-                print(f"  [缺] {display_name} ({dep.get('size_mb', '?')} MB)")
+                marker = "差" if note else "缺"
+                print(f"  [{marker}] {display_name} ({dep.get('size_mb', '?')} MB){note}")
             else:
                 print(f"  [有] {display_name}")
 
@@ -894,8 +1228,22 @@ def do_upload_cache(cfg: SSHConfig, target: str,
     print(f"\n  _cache 上传完成")
 
 
-def do_full(cfg: SSHConfig, target: str, include_cache: bool = False,
-            wait: bool = True, parallel: str | None = None):
+def do_full(
+    cfg: SSHConfig,
+    target: str,
+    include_cache: bool = False,
+    wait: bool = True,
+    parallel: str | None = None,
+    *,
+    dynamic_workers: bool = False,
+    memory_total_gb: float | None = None,
+    factor_memory_gb: float | None = None,
+    memory_reserve_gb: float | None = None,
+    memory_safety: float | None = None,
+    restart_killed: bool = True,
+    memory_reserve_step_gb: float | None = None,
+    min_workers: int | None = None,
+):
     """全流程: deploy → setup → [upload-cache] → data-align → run → collect。"""
     print(f"\n{'='*60}")
     print(f"全流程执行: {target}")
@@ -906,7 +1254,20 @@ def do_full(cfg: SSHConfig, target: str, include_cache: bool = False,
     if include_cache:
         do_upload_cache(cfg, target)
     do_data_align(cfg, target)
-    run_ok = do_run(cfg, target, wait=wait, parallel=parallel)
+    run_ok = do_run(
+        cfg,
+        target,
+        wait=wait,
+        parallel=parallel,
+        dynamic_workers=dynamic_workers,
+        memory_total_gb=memory_total_gb,
+        factor_memory_gb=factor_memory_gb,
+        memory_reserve_gb=memory_reserve_gb,
+        memory_safety=memory_safety,
+        restart_killed=restart_killed,
+        memory_reserve_step_gb=memory_reserve_step_gb,
+        min_workers=min_workers,
+    )
     if wait:
         do_collect(cfg, target)
     else:
@@ -923,7 +1284,16 @@ def do_full(cfg: SSHConfig, target: str, include_cache: bool = False,
 def do_handoff(cfg: SSHConfig, target: str,
                threshold_mb: float = _CACHE_UPLOAD_THRESHOLD_MB,
                wait: bool = True,
-               parallel: str | None = None):
+               parallel: str | None = None,
+               *,
+               dynamic_workers: bool = False,
+               memory_total_gb: float | None = None,
+               factor_memory_gb: float | None = None,
+               memory_reserve_gb: float | None = None,
+               memory_safety: float | None = None,
+               restart_killed: bool = True,
+               memory_reserve_step_gb: float | None = None,
+               min_workers: int | None = None):
     """一键 handoff: 打包 → deploy → setup → upload-cache → data-align → run → collect。"""
     print(f"\n{'='*60}")
     print(f"Handoff: {target} → AutoDL")
@@ -948,7 +1318,20 @@ def do_handoff(cfg: SSHConfig, target: str,
     do_data_align(cfg, target)
 
     print(f"\n[Handoff 5/5] 远端执行...")
-    run_ok = do_run(cfg, target, wait=wait, parallel=parallel)
+    run_ok = do_run(
+        cfg,
+        target,
+        wait=wait,
+        parallel=parallel,
+        dynamic_workers=dynamic_workers,
+        memory_total_gb=memory_total_gb,
+        factor_memory_gb=factor_memory_gb,
+        memory_reserve_gb=memory_reserve_gb,
+        memory_safety=memory_safety,
+        restart_killed=restart_killed,
+        memory_reserve_step_gb=memory_reserve_step_gb,
+        min_workers=min_workers,
+    )
 
     if wait:
         print("\n[Handoff] 回收结果...")
@@ -975,8 +1358,25 @@ def main():
     _password_help = "从 stdin 读取 AutoDL SSH 密码并保存到 config/auto_compute.yaml#autodl"
 
     def add_ssh_args(p: argparse.ArgumentParser):
+        p.add_argument("--remote", help="AutoDL 远端别名，如 westb、bjb1；默认读取 autodl.default_remote")
         p.add_argument("--ssh", help=_ssh_help)
         p.add_argument("--password-stdin", action="store_true", help=_password_help)
+
+    def add_dynamic_worker_args(p: argparse.ArgumentParser):
+        p.add_argument("--dynamic-workers", action="store_true", help="按远端可用内存动态派发 factor worker")
+        p.add_argument("--memory-total-gb", type=float, help="远端真实总内存 GB；不填则由远端 /proc/meminfo 判断")
+        p.add_argument("--factor-memory-gb", type=float, default=5.0, help="单因子估算内存 GB")
+        p.add_argument("--memory-reserve-gb", type=float, default=2.0, help="动态调度预留内存 GB")
+        p.add_argument("--memory-safety", type=float, default=1.0, help="单因子内存安全系数")
+        p.add_argument("--memory-reserve-step-gb", type=float, default=1.0, help="子进程被 kill 后增加的预留内存 GB")
+        p.add_argument("--min-workers", type=int, default=0, help="动态调度最少保留的 factor worker 数，仍受 --parallel 硬上限约束")
+        p.add_argument(
+            "--no-restart-killed",
+            action="store_false",
+            dest="restart_killed",
+            default=True,
+            help="禁用动态调度下 killed 子进程自动重排",
+        )
 
     p_deploy = sub.add_parser("deploy", help="部署代码到远端")
     add_ssh_args(p_deploy)
@@ -999,6 +1399,15 @@ def main():
     p_run.add_argument("--target", "-t", required=True)
     p_run.add_argument("--wait", action="store_true", help="等待守护任务完成")
     p_run.add_argument("--parallel", help="设置远端 AQH_MAX_PARALLEL")
+    add_dynamic_worker_args(p_run)
+
+    p_switch = sub.add_parser("switch-workers", help="当前子任务收尾后切换远端 factor worker 数")
+    add_ssh_args(p_switch)
+    p_switch.add_argument("--target", "-t", required=True)
+    p_switch.add_argument("--parallel", required=True, help="新的 AQH_MAX_PARALLEL")
+    p_switch.add_argument("--interval", type=int, default=300, help="等待当前批次的检查间隔秒数")
+    p_switch.add_argument("--timeout", type=int, default=0, help="等待超时秒数；0 表示不超时")
+    add_dynamic_worker_args(p_switch)
 
     p_collect = sub.add_parser("collect", help="回收远端结果")
     add_ssh_args(p_collect)
@@ -1032,6 +1441,7 @@ def main():
     p_full.add_argument("--include-cache", action="store_true")
     p_full.add_argument("--no-wait", action="store_true", help="只启动守护训练，不等待/回收")
     p_full.add_argument("--parallel", help="设置远端 AQH_MAX_PARALLEL")
+    add_dynamic_worker_args(p_full)
 
     p_handoff = sub.add_parser("handoff", help="一键 handoff")
     add_ssh_args(p_handoff)
@@ -1040,12 +1450,13 @@ def main():
                            default=_CACHE_UPLOAD_THRESHOLD_MB)
     p_handoff.add_argument("--no-wait", action="store_true", help="只启动守护训练，不等待/回收")
     p_handoff.add_argument("--parallel", help="设置远端 AQH_MAX_PARALLEL")
+    add_dynamic_worker_args(p_handoff)
 
     args = parser.parse_args()
     password = None
     if getattr(args, "password_stdin", False):
         password = sys.stdin.readline().rstrip("\n")
-    cfg = get_ssh_config(args.ssh, password=password)
+    cfg = get_ssh_config(args.ssh, password=password, remote_name=getattr(args, "remote", None))
 
     if args.command == "deploy":
         do_deploy(cfg, args.target)
@@ -1056,7 +1467,36 @@ def main():
     elif args.command == "setup":
         do_setup(cfg)
     elif args.command == "run":
-        do_run(cfg, args.target, wait=args.wait, parallel=args.parallel)
+        do_run(
+            cfg,
+            args.target,
+            wait=args.wait,
+            parallel=args.parallel,
+            dynamic_workers=args.dynamic_workers,
+            memory_total_gb=args.memory_total_gb,
+            factor_memory_gb=args.factor_memory_gb,
+            memory_reserve_gb=args.memory_reserve_gb,
+            memory_safety=args.memory_safety,
+            restart_killed=args.restart_killed,
+            memory_reserve_step_gb=args.memory_reserve_step_gb,
+            min_workers=args.min_workers,
+        )
+    elif args.command == "switch-workers":
+        do_switch_workers(
+            cfg,
+            args.target,
+            parallel=args.parallel,
+            interval=args.interval,
+            timeout=args.timeout,
+            dynamic_workers=args.dynamic_workers,
+            memory_total_gb=args.memory_total_gb,
+            factor_memory_gb=args.factor_memory_gb,
+            memory_reserve_gb=args.memory_reserve_gb,
+            memory_safety=args.memory_safety,
+            restart_killed=args.restart_killed,
+            memory_reserve_step_gb=args.memory_reserve_step_gb,
+            min_workers=args.min_workers,
+        )
     elif args.command == "collect":
         do_collect(cfg, args.target)
     elif args.command == "upload-cache":
@@ -1071,10 +1511,26 @@ def main():
         do_stage_from_netdisk(cfg, source=args.source, dest=args.dest)
     elif args.command == "full":
         do_full(cfg, args.target, include_cache=args.include_cache,
-                wait=not args.no_wait, parallel=args.parallel)
+                wait=not args.no_wait, parallel=args.parallel,
+                dynamic_workers=args.dynamic_workers,
+                memory_total_gb=args.memory_total_gb,
+                factor_memory_gb=args.factor_memory_gb,
+                memory_reserve_gb=args.memory_reserve_gb,
+                memory_safety=args.memory_safety,
+                restart_killed=args.restart_killed,
+                memory_reserve_step_gb=args.memory_reserve_step_gb,
+                min_workers=args.min_workers)
     elif args.command == "handoff":
         do_handoff(cfg, args.target, threshold_mb=args.threshold,
-                   wait=not args.no_wait, parallel=args.parallel)
+                   wait=not args.no_wait, parallel=args.parallel,
+                   dynamic_workers=args.dynamic_workers,
+                   memory_total_gb=args.memory_total_gb,
+                   factor_memory_gb=args.factor_memory_gb,
+                   memory_reserve_gb=args.memory_reserve_gb,
+                   memory_safety=args.memory_safety,
+                   restart_killed=args.restart_killed,
+                   memory_reserve_step_gb=args.memory_reserve_step_gb,
+                   min_workers=args.min_workers)
 
 
 if __name__ == "__main__":

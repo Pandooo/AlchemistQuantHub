@@ -506,6 +506,7 @@ def _detect_entry(
     backtest_universe: str | None = None,
     skip_temp_matrix_preflight: bool = False,
     skip_existing_scores: bool = False,
+    factor_filter_codes: list[str] | None = None,
 ) -> tuple[str | None, str | None]:
     """检测入口命令和 runner 脚本路径。
 
@@ -539,6 +540,8 @@ def _detect_entry(
             ]
             if spec_md.exists():
                 cmd_parts.append(f"--spec-md {spec_md.relative_to(ROOT)}")
+            if factor_filter_codes:
+                cmd_parts.append(f"--filter-list {','.join(factor_filter_codes)}")
             if score_skip_post:
                 cmd_parts.append(f"--skip-post {','.join(score_skip_post)}")
             if skip_temp_matrix_preflight:
@@ -566,6 +569,35 @@ def _detect_entry(
     return None, None
 
 
+def _resolve_factor_filter_codes(
+    factor_list: str | None = None,
+    factor_list_file: str | None = None,
+) -> list[str]:
+    codes: list[str] = []
+    for raw in (factor_list or "").split(","):
+        item = raw.strip()
+        if item:
+            codes.append(item)
+    if factor_list_file:
+        path = Path(factor_list_file)
+        if not path.is_absolute():
+            path = ROOT / path
+        if not path.exists():
+            raise FileNotFoundError(f"factor list file 不存在: {path}")
+        for line in path.read_text(encoding="utf-8").splitlines():
+            item = line.strip()
+            if item and not item.startswith("#"):
+                codes.append(item)
+    seen: set[str] = set()
+    deduped: list[str] = []
+    for code in codes:
+        key = code.lower()
+        if key not in seen:
+            seen.add(key)
+            deduped.append(code)
+    return deduped
+
+
 def analyze(
     name: str,
     *,
@@ -574,6 +606,8 @@ def analyze(
     extra_data_paths: list[str] | None = None,
     skip_temp_matrix_preflight: bool = False,
     skip_existing_scores: bool = False,
+    factor_list: str | None = None,
+    factor_list_file: str | None = None,
 ) -> TargetDeps:
     """分析因子/策略的代码和数据依赖。"""
     info = find_target_dir(name)
@@ -583,12 +617,14 @@ def analyze(
         sys.exit(1)
 
     score_skip_post = _detect_post_step_names(info) if score_raw_only else []
+    factor_filter_codes = _resolve_factor_filter_codes(factor_list, factor_list_file)
     entry_cmd, runner_script = _detect_entry(
         info,
         score_skip_post=score_skip_post,
         backtest_universe=backtest_universe,
         skip_temp_matrix_preflight=skip_temp_matrix_preflight,
         skip_existing_scores=skip_existing_scores,
+        factor_filter_codes=factor_filter_codes,
     )
     ast_candidates = _scan_ast_matrix_dep_candidates(info.target_dir)
     class_candidates, class_warnings = _scan_factor_class_dep_candidates(info)
@@ -635,6 +671,8 @@ def analyze(
             "backtest_universe": backtest_universe,
             "skip_temp_matrix_preflight": bool(skip_temp_matrix_preflight),
             "skip_existing_scores": bool(skip_existing_scores),
+            "factor_filter_count": len(factor_filter_codes),
+            "factor_filter_codes": factor_filter_codes,
         },
         data_warnings=class_warnings + missing_warnings + extra_warnings,
         matrix_deps=sorted(matrix_deps, key=lambda d: -d["size_mb"]),
@@ -960,6 +998,12 @@ echo "时间: $(date)" | tee -a "$LOG_FILE"
 echo "GPU: $(nvidia-smi --query-gpu=name,memory.total --format=csv,noheader 2>/dev/null || echo 'N/A')" | tee -a "$LOG_FILE"
 echo "Python: $PY_BIN" | tee -a "$LOG_FILE"
 echo "AQH_MAX_PARALLEL: ${{AQH_MAX_PARALLEL:-auto}}" | tee -a "$LOG_FILE"
+echo "AQH_DYNAMIC_WORKERS: ${{AQH_DYNAMIC_WORKERS:-0}}" | tee -a "$LOG_FILE"
+echo "AQH_MEMORY_TOTAL_GB: ${{AQH_MEMORY_TOTAL_GB:-auto}}" | tee -a "$LOG_FILE"
+echo "AQH_FACTOR_MEMORY_GB: ${{AQH_FACTOR_MEMORY_GB:-5}}" | tee -a "$LOG_FILE"
+echo "AQH_MEMORY_RESERVE_GB: ${{AQH_MEMORY_RESERVE_GB:-2}}" | tee -a "$LOG_FILE"
+echo "AQH_MEMORY_SAFETY: ${{AQH_MEMORY_SAFETY:-1}}" | tee -a "$LOG_FILE"
+echo "AQH_MEMORY_RESERVE_STEP_GB: ${{AQH_MEMORY_RESERVE_STEP_GB:-1}}" | tee -a "$LOG_FILE"
 echo "" | tee -a "$LOG_FILE"
 
 run_python() {{
@@ -1001,6 +1045,8 @@ def pack(
     extra_data_paths: list[str] | None = None,
     skip_temp_matrix_preflight: bool = False,
     skip_existing_scores: bool = False,
+    factor_list: str | None = None,
+    factor_list_file: str | None = None,
 ):
     """打包因子/策略代码和数据。"""
     deps = analyze(
@@ -1010,6 +1056,8 @@ def pack(
         extra_data_paths=extra_data_paths,
         skip_temp_matrix_preflight=skip_temp_matrix_preflight,
         skip_existing_scores=skip_existing_scores,
+        factor_list=factor_list,
+        factor_list_file=factor_list_file,
     )
 
     info = find_target_dir(name)
@@ -1202,6 +1250,14 @@ def main():
         action="store_true",
         help="远端 run_factor.py 跳过已存在 score.parquet 的因子，用于云端中断后续跑",
     )
+    p_analyze.add_argument(
+        "--factor-list",
+        help="逗号分隔的 factor_code 精确名单；仅打包/运行该分组",
+    )
+    p_analyze.add_argument(
+        "--factor-list-file",
+        help="factor_code 文本名单文件，每行一个；仅打包/运行该分组",
+    )
 
     p_pack = sub.add_parser("pack", help="打包目标")
     p_pack.add_argument("target", help="因子/策略名称 (目录名)")
@@ -1227,6 +1283,14 @@ def main():
         action="store_true",
         help="远端 run_factor.py 跳过已存在 score.parquet 的因子，用于云端中断后续跑",
     )
+    p_pack.add_argument(
+        "--factor-list",
+        help="逗号分隔的 factor_code 精确名单；仅打包/运行该分组",
+    )
+    p_pack.add_argument(
+        "--factor-list-file",
+        help="factor_code 文本名单文件，每行一个；仅打包/运行该分组",
+    )
 
     args = parser.parse_args()
 
@@ -1238,6 +1302,8 @@ def main():
             extra_data_paths=args.extra_data_path,
             skip_temp_matrix_preflight=args.skip_temp_matrix_preflight,
             skip_existing_scores=args.skip_existing_scores,
+            factor_list=args.factor_list,
+            factor_list_file=args.factor_list_file,
         )
         print_analysis(deps)
     elif args.command == "pack":
@@ -1249,6 +1315,8 @@ def main():
             extra_data_paths=args.extra_data_path,
             skip_temp_matrix_preflight=args.skip_temp_matrix_preflight,
             skip_existing_scores=args.skip_existing_scores,
+            factor_list=args.factor_list,
+            factor_list_file=args.factor_list_file,
         )
 
 
