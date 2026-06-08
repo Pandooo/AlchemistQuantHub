@@ -56,6 +56,10 @@ matrix_schema:
 | settlement_date | 港股结算日 | varchar | 已停用 |
 | language | 研报用语 | int |  |
 | attention | 机构关注度 | varchar |  |
+| id | GoGoal 系统流水号 | int | 2026-06-08 PIT patch 补入 |
+| entrytime | GoGoal 入库时间 | datetime | 2026-06-08 PIT patch 补入；PIT 可见性优先使用 |
+| updatetime | GoGoal 最后更新时间 | datetime | 2026-06-08 PIT patch 补入 |
+| tmstamp | GoGoal 增量标识 | int | 2026-06-08 PIT patch 补入 |
 
 ## 枚举值定义与算法说明
 
@@ -160,7 +164,7 @@ NULL 未知
 1. 事件窗口、报告新旧排序可以使用 `create_date`。
 2. PIT 可见性应优先使用 `entrytime`；旧 WHF `UEPERC` 预处理同时要求 `CREATE_DATE` 与 `ENTRYTIME` 落在分析师预测窗口内。
 3. 同一 `report_id` 可能对应多个 `report_year` / `report_quarter` 预测行；导出和合并时不要只按 `report_id` 去重。
-4. 当前本地 parquet 尚未包含 `entrytime`。重拉 `rpt_forecast_stk` 后, 应保留 `id`, `entrytime`, `updatetime`, `tmstamp`, 并优先构建带入库可见时间过滤的 report-detail matrix。
+4. 当前本地 parquet 已通过 2026-06-08 PIT patch 补入 `id`, `entrytime`, `updatetime`, `tmstamp`；补列按 `report_id, report_year, report_quarter` left merge，未增加旧 raw 行数。
 
 推荐过滤形态:
 

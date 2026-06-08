@@ -6,10 +6,10 @@
 - matrix 来源: wind.cn_eq_stock_consensus_rolling - net_profit/YOY2
 - matrix 类型: raw_direct
 - 数据变形描述: OTV direct Wind rolling consensus field filtered by rolling_type=YOY2 (ann=biz=est_dt)
-- 初始化时间: 2026-06-04
-- 更新时间: 2026-06-04
+- 初始化时间: 2026-06-08
+- 更新时间: 2026-06-08
 - 初始化用户: agent
-- 当前版本: v1 (更新原因: 初始化)
+- 当前版本: v4 (更新原因: 初始化)
 
 ## 2. raw 使用描述
 - 来源 raw: [[raw/wind/cn_eq_stock_consensus_rolling/README|cn_eq_stock_consensus_rolling]]

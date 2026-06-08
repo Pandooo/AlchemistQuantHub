@@ -31,7 +31,7 @@ GoGoal 报告明细类 raw 同时存在两类时间语义:
 
 严格复现报告明细、盈利预测调整、卖方预测超预期等因子时, 不应只用 `create_date <= T` 或 `current_create_date <= T`。推荐做法是同时约束业务日期和入库可见时间, 例如旧 WHF 口径使用 `entrytime <= next_session(T) 09:00` 兜住 T 日盘后/次日早间入库边界。
 
-当前已落地的 [[raw/gogoal/report/README|report]] 和 [[raw/gogoal/earnings_adjust/README|earnings_adjust]] 历史 parquet 缺 `entrytime`。后续重拉这两张表时必须保留 `id`, `entrytime`, `updatetime`, `tmstamp`, 并避免只按 `report_id` 去重。
+当前已落地的 84 个 GoGoal raw parquet 早期均来自旧 export，曾缺 `id`, `entrytime`, `updatetime`, `tmstamp`。2026-06-08 首批 PIT patch 已为 [[raw/gogoal/report/README|report]]、[[raw/gogoal/earnings_adjust/README|earnings_adjust]]、[[raw/gogoal/report_event/README|report_event]] 补入系统列；其中 `report_event` 有 4 行因补丁缺少 `stock_code` 无法安全对齐, 系统列仍为空。其余 GoGoal raw 若涉及 PIT 可见性复核，仍需使用新版 `gogoal_export.py` 重拉或补列。
 
 ---
 

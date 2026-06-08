@@ -7,10 +7,10 @@
 - matrix 类型: source_normalized
 - 数据变形描述: OTV legacy visibility pivot: ann=enddate, biz=enddate, value=qfiiholdings
 - 派生公式: legacy audit visibility: use supplier enddate as both ann_date and biz_date only for old sample reproduction; strict PIT matrix keeps supplier visible ann_date separately.
-- 初始化时间: 2026-06-05
-- 更新时间: 2026-06-05
+- 初始化时间: 2026-06-08
+- 更新时间: 2026-06-08
 - 初始化用户: agent
-- 当前版本: v2 (更新原因: 初始化)
+- 当前版本: v5 (更新原因: 初始化)
 
 ## 2. raw 使用描述
 - 来源 raw: [[raw/gild/cn_eq_stock_holding_stat/README|cn_eq_stock_holding_stat]]

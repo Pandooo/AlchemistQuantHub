@@ -257,6 +257,10 @@
 - eps_adjust_rate: float — EPS调整比率
 - is_capital_different: int — 本次和上次预测股本是否有差异
 - eps_adjust_mark: int — EPS 调整标记
+- id: int — GoGoal 系统流水号
+- entrytime: datetime — GoGoal 入库时间
+- updatetime: datetime — GoGoal 最后更新时间
+- tmstamp: int — GoGoal 增量标识
 
 ## [[raw/gogoal/fin_main/README|fin_main]](主要财务数据表)
 - company_code: varchar — 公司代码 
@@ -510,6 +514,10 @@
 - settlement_date: varchar — 港股结算日
 - language: int — 研报用语
 - attention: varchar — 机构关注度
+- id: int — GoGoal 系统流水号
+- entrytime: datetime — GoGoal 入库时间
+- updatetime: datetime — GoGoal 最后更新时间
+- tmstamp: int — GoGoal 增量标识
 
 ## [[raw/gogoal/report_author/README|report_author]](研报与研究员对应表)
 - report_id: int — 报告ID
@@ -547,6 +555,10 @@
 - event_type: int — 事件类型
 - event_name: varchar — 事件名称
 - is_capital_change: int — 是否预测有股本变动
+- id: int — GoGoal 系统流水号
+- entrytime: datetime — GoGoal 入库时间
+- updatetime: datetime — GoGoal 最后更新时间
+- tmstamp: int — GoGoal 增量标识
 
 ## [[raw/gogoal/report_reliability/README|report_reliability]](非个股报告数据可信度)
 - report_id: int — 报告ID

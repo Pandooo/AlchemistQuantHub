@@ -27,6 +27,10 @@ matrix_schema:
 | event_type | 事件类型 | int |  |
 | event_name | 事件名称 | varchar |  |
 | is_capital_change | 是否预测有股本变动 | int |  |
+| id | GoGoal 系统流水号 | int | 2026-06-08 PIT patch 补入；2020 年 2 个重复 `report_id` 的 4 行因补丁缺 `stock_code` 未安全补齐 |
+| entrytime | GoGoal 入库时间 | datetime | 2026-06-08 PIT patch 补入；PIT 可见性优先使用 |
+| updatetime | GoGoal 最后更新时间 | datetime | 2026-06-08 PIT patch 补入 |
+| tmstamp | GoGoal 增量标识 | int | 2026-06-08 PIT patch 补入 |
 
 ## 枚举值定义与算法说明
 
@@ -60,6 +64,12 @@ matrix_schema:
 1 预期有股本变动，表示未来可能面临增发、债转股等事件，因此最新股本与预测年股本可能存在差异，并造成EPS摊薄差异
 NULL 未知
 ```
+
+## PIT 使用建议
+
+本表 `create_date` 是报告撰写日, `entrytime` 是 GoGoal 入库可见时间。用于报告活动度或事件窗口时, 推荐同时约束 `create_date <= T` 与 `entrytime <= next_session(T) 09:00`。
+
+2026-06-08 PIT patch 已按 `report_id` left merge 补入系统列, 未增加旧 raw 行数。例外: 2020 年 `report_id in {1262009, 1291119}` 各对应两只股票, 但补丁样例未包含 `stock_code`, 无法安全判定系统列归属；这 4 行保留系统列为空, 审计文件见 `logs/gogoal_pit_patch_audit/report_event_ambiguous_rows.csv`。后续若要补齐这 4 行, 需要重新导出 `report_event` 时包含 `stock_code` 或全字段。
 
 ## 使用示例
 

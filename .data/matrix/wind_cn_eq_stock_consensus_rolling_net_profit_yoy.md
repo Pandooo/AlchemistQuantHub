@@ -6,10 +6,10 @@
 - matrix 来源: wind.cn_eq_stock_consensus_rolling - net_profit/YOY
 - matrix 类型: raw_direct
 - 数据变形描述: OTV direct Wind rolling consensus field filtered by rolling_type=YOY (ann=biz=est_dt)
-- 初始化时间: 2026-06-04
-- 更新时间: 2026-06-04
+- 初始化时间: 2026-06-08
+- 更新时间: 2026-06-08
 - 初始化用户: agent
-- 当前版本: v1 (更新原因: 初始化)
+- 当前版本: v4 (更新原因: 初始化)
 
 ## 2. raw 使用描述
 - 来源 raw: [[raw/wind/cn_eq_stock_consensus_rolling/README|cn_eq_stock_consensus_rolling]]
@@ -30,3 +30,4 @@
 ### 4.2 同源其他可替代
 - [[matrix/wind_cn_eq_stock_consensus_rolling_est_oper_revenue_yoy2|wind_cn_eq_stock_consensus_rolling_est_oper_revenue_yoy2]]: 同 (源/大类/子类/类型) 不同 indicator: wind_cn_eq_stock_consensus_rolling_est_oper_revenue_yoy2
 - [[matrix/wind_cn_eq_stock_consensus_rolling_est_oper_revenue_yoy|wind_cn_eq_stock_consensus_rolling_est_oper_revenue_yoy]]: 同 (源/大类/子类/类型) 不同 indicator: wind_cn_eq_stock_consensus_rolling_est_oper_revenue_yoy
+- [[matrix/wind_cn_eq_stock_consensus_rolling_net_profit_yoy2|wind_cn_eq_stock_consensus_rolling_net_profit_yoy2]]: 同 (源/大类/子类/类型) 不同 indicator: wind_cn_eq_stock_consensus_rolling_net_profit_yoy2

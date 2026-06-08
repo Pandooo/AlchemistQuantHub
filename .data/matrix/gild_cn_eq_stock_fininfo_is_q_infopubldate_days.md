@@ -6,10 +6,10 @@
 - matrix 来源: gild.cn_eq_stock_fininfo/is/q — infopubldate days anchor
 - matrix 类型: raw_direct
 - 数据变形描述: OTV: value=(infopubldate - 1970-01-01).days, ann=infopubldate, biz=enddate
-- 初始化时间: 2026-06-05
-- 更新时间: 2026-06-05
+- 初始化时间: 2026-06-08
+- 更新时间: 2026-06-08
 - 初始化用户: agent
-- 当前版本: v2 (更新原因: 初始化)
+- 当前版本: v5 (更新原因: 初始化)
 
 ## 2. raw 使用描述
 - 来源 raw: [[raw/gild/cn_eq_stock_fininfo/is/q/README|q]]

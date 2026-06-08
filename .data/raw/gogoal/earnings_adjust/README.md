@@ -42,6 +42,10 @@ matrix_schema:
 | eps_adjust_rate | EPS调整比率 | float | 按股本变动摊薄后 |
 | is_capital_different | 本次和上次预测股本是否有差异 | int | 本次预测日期与上次预测日期之间是否发生股本变动 |
 | eps_adjust_mark | EPS 调整标记 | int | 按股本变动摊薄后 |
+| id | GoGoal 系统流水号 | int | 2026-06-08 PIT patch 补入 |
+| entrytime | GoGoal 入库时间 | datetime | 2026-06-08 PIT patch 补入；PIT 可见性优先使用 |
+| updatetime | GoGoal 最后更新时间 | datetime | 2026-06-08 PIT patch 补入 |
+| tmstamp | GoGoal 增量标识 | int | 2026-06-08 PIT patch 补入 |
 
 ## 枚举值定义与算法说明
 
@@ -98,7 +102,7 @@ NULL	未知
 - `current_forecast_eps` 与 `previous_forecast_eps` 非空
 - 预测年度晚于截至 T 最新可见正式财报期
 
-当前本地 parquet 尚未包含 `entrytime`。这会导致只能用 `current_create_date <= T` 近似可见性, 在报告入库滞后或盘后入库密集的截面上可能改变机构集合。后续重拉 `rpt_earnings_adjust` 时, 应保留 `id`, `entrytime`, `updatetime`, `tmstamp`。
+当前本地 parquet 已通过 2026-06-08 PIT patch 补入 `id`, `entrytime`, `updatetime`, `tmstamp`；补列按 `report_id, report_year, previous_create_date` left merge，未增加旧 raw 行数。后续构建 `PEPS_*` 明细口径时应补上 `entrytime <= next_session(T) 09:00` 过滤复核。
 
 导出和合并时不要只按 `report_id` 去重；本表同一报告可包含多个预测年度和上次预测日期。推荐保留键至少为:
 

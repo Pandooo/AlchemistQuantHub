@@ -71,11 +71,13 @@ STAGING_DIR = Path("./gogoal_staging")
 MAX_MB = 48
 _INCR_META: dict[str, dict] = {}
 
-# 所有表共有的系统列 — 默认导出时丢弃。
+# 所有表共有的系统列。
 #
-# 例外: 卖方报告明细类表的 entrytime 是 GoGoal 入库可见时间,
-# 用于 PIT 复现时不能丢弃。按数据集通过 preserve_system_cols 保留。
-DROP_COLS = {"id", "entrytime", "updatetime", "tmstamp"}
+# GoGoal 的 entrytime/updatetime/tmstamp 是 PIT 可见性与增量合并的关键元数据。
+# 历史版本曾默认丢弃这些列，导致报告/调整类因子无法复原旧 SQL 的
+# ENTRYTIME 过滤。新版默认保留系统列；如个别静态表确认无用，可在
+# 数据导入或 matrix 构建阶段显式裁剪。
+SYSTEM_COLS = {"id", "entrytime", "updatetime", "tmstamp"}
 
 # =============================================================================
 # 工具函数
@@ -566,11 +568,11 @@ def _get_engine():
 
 
 def _postprocess(df: pd.DataFrame, cfg: dict = None) -> pd.DataFrame:
-    """统一后处理: 丢弃系统列, 列名转小写。"""
-    preserve = {c.lower() for c in (cfg or {}).get("preserve_system_cols", [])}
+    """统一后处理: 列名转小写, 可按数据集显式丢弃系统列。"""
+    drop_system_cols = bool((cfg or {}).get("drop_system_cols", False))
     cols_to_drop = [
         c for c in df.columns
-        if c.lower() in DROP_COLS and c.lower() not in preserve
+        if drop_system_cols and c.lower() in SYSTEM_COLS
     ]
     if cols_to_drop:
         df = df.drop(columns=cols_to_drop)
