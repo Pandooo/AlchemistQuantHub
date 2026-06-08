@@ -71,7 +71,10 @@ STAGING_DIR = Path("./gogoal_staging")
 MAX_MB = 48
 _INCR_META: dict[str, dict] = {}
 
-# 所有表共有的系统列 — 导出时丢弃
+# 所有表共有的系统列 — 默认导出时丢弃。
+#
+# 例外: 卖方报告明细类表的 entrytime 是 GoGoal 入库可见时间,
+# 用于 PIT 复现时不能丢弃。按数据集通过 preserve_system_cols 保留。
 DROP_COLS = {"id", "entrytime", "updatetime", "tmstamp"}
 
 # =============================================================================
@@ -172,7 +175,8 @@ DATASETS: dict[str, dict] = {
         "table": "rpt_forecast_stk",
         "date_col": "create_date",
         "path": "{year}",
-        "dedup_keys": ["report_id"],
+        "dedup_keys": ["report_id", "report_year", "report_quarter"],
+        "preserve_system_cols": ["id", "entrytime", "updatetime", "tmstamp"],
         "year_start": 2003,
     },
     "rating_adjust": {
@@ -190,7 +194,8 @@ DATASETS: dict[str, dict] = {
         "table": "rpt_earnings_adjust",
         "date_col": "current_create_date",
         "path": "{year}",
-        "dedup_keys": ["report_id"],
+        "dedup_keys": ["report_id", "report_year", "previous_create_date"],
+        "preserve_system_cols": ["id", "entrytime", "updatetime", "tmstamp"],
         "year_start": 2003,
     },
     "target_price_adjust": {
@@ -560,9 +565,13 @@ def _get_engine():
     return create_engine(CONN_STR, pool_size=1, pool_pre_ping=True)
 
 
-def _postprocess(df: pd.DataFrame) -> pd.DataFrame:
+def _postprocess(df: pd.DataFrame, cfg: dict = None) -> pd.DataFrame:
     """统一后处理: 丢弃系统列, 列名转小写。"""
-    cols_to_drop = [c for c in df.columns if c.lower() in DROP_COLS]
+    preserve = {c.lower() for c in (cfg or {}).get("preserve_system_cols", [])}
+    cols_to_drop = [
+        c for c in df.columns
+        if c.lower() in DROP_COLS and c.lower() not in preserve
+    ]
     if cols_to_drop:
         df = df.drop(columns=cols_to_drop)
     df.columns = [c.lower() for c in df.columns]
@@ -596,7 +605,7 @@ def _export_by_year(engine, key: str, cfg: dict, years: list[int],
             return
         print(f"  增量模式: 最近 {incremental_days} 天")
         df = pd.read_sql(text(sql), engine)
-        df = _postprocess(df)
+        df = _postprocess(df, cfg)
         if df.empty:
             print(f"  无增量数据")
             return
@@ -619,7 +628,7 @@ def _export_by_year(engine, key: str, cfg: dict, years: list[int],
             print(f"  ✗ {year}: {e}")
             continue
 
-        df = _postprocess(df)
+        df = _postprocess(df, cfg)
         if df.empty:
             continue
 
@@ -648,7 +657,7 @@ def _export_snapshot(engine, key: str, cfg: dict, dry_run: bool = False):
         return
 
     df = pd.read_sql(text(sql), engine)
-    df = _postprocess(df)
+    df = _postprocess(df, cfg)
     out_path = staging / "all.parquet"
     df.to_parquet(out_path, compression="zstd", index=False)
     print(f"  ✓ all.parquet: {len(df)} rows ({_sizeof_fmt(out_path.stat().st_size)})")

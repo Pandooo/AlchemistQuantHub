@@ -121,7 +121,7 @@ def _render_charts(
             _plot_strategy_nav(
                 nav_frame,
                 path,
-                title=f"{title_prefix} Strategy / Benchmark / Excess NAV",
+                title=f"{title_prefix} Strategy / Benchmark / Relative NAV",
             )
             out[key] = path
 
@@ -323,7 +323,7 @@ def _plot_strategy_nav(frame: pd.DataFrame, path: Path, *, title: str) -> None:
     specs = [
         ("strategy_nav", "Strategy NAV", BLUE, 1.45),
         ("benchmark_nav", "Benchmark NAV", GRAY, 1.25),
-        ("excess_nav", "Excess NAV", RED, 1.35),
+        ("excess_nav", "Relative NAV", RED, 1.35),
     ]
     for col, label, color, width in specs:
         if col in frame:
@@ -336,7 +336,7 @@ def _plot_strategy_nav(frame: pd.DataFrame, path: Path, *, title: str) -> None:
     _style_axis(ax_nav)
 
     min_dd = 0.0
-    for col, label, color in (("strategy_nav", "Strategy DD", BLUE), ("excess_nav", "Excess DD", RED)):
+    for col, label, color in (("strategy_nav", "Strategy DD", BLUE), ("excess_nav", "Relative DD", RED)):
         if col not in frame:
             continue
         dd = _drawdown(frame[col])

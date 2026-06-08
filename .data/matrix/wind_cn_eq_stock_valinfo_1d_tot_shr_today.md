@@ -21,7 +21,7 @@
 - 时间范围: 1990-12-01 - 2026-06-04
 - 复权方式: 不复权
 - 频率: 1d
-- 已知局限: Wind 供应商估值衍生字段直落, 不做跨源融合或业务筛选; 行情估值类双 index 为 ann_date == biz_date == trade_dt; Wind 个股估值不是新研究默认主源, 主要用于严格复现和供应商口径对齐
+- 已知局限: Wind 供应商估值衍生字段直落, 不做跨源融合或业务筛选; 行情估值类双 index 为 ann_date == biz_date == trade_dt; Wind 个股估值不是新研究默认主源, 主要用于严格复现和供应商口径对齐。WHF 旧 `AShareEODDerivativeIndicatorDumper` 日更时存在 `TRADE_DT = dt - 1 calendar day` 并写前一交易日标签的处理, 复现旧日切因子前需核对日期标签。
 
 ## 4. 数据替代方向
 ### 4.1 同类型 (不同源)

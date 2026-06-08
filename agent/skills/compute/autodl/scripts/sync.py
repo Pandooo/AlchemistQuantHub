@@ -50,6 +50,7 @@ ROOT = Path(__file__).resolve().parents[5]
 REMOTE_BASE = "/root/autodl-tmp/aqh"
 REMOTE_FS_BASE = "/root/autodl-fs/aqh"
 REMOTE_NAS_DIR = "/root/autodl-nas"
+WAIT_FOR_RUN_INTERVAL_SECONDS_DEFAULT = 60
 
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -521,7 +522,7 @@ def _read_remote_file(cfg: SSHConfig, remote_path: str) -> str:
     return (result.stdout or "").strip()
 
 
-def wait_for_run(cfg: SSHConfig, target: str, interval: int = 30,
+def wait_for_run(cfg: SSHConfig, target: str, interval: int = WAIT_FOR_RUN_INTERVAL_SECONDS_DEFAULT,
                  timeout: int = 0) -> bool:
     """等待远端守护任务完成。timeout=0 表示不超时。"""
     state_dir = f"{REMOTE_BASE}/run_state/{target}"
@@ -589,6 +590,7 @@ def do_run(
     target: str,
     wait: bool = False,
     parallel: str | None = None,
+    wait_interval: int = WAIT_FOR_RUN_INTERVAL_SECONDS_DEFAULT,
     *,
     dynamic_workers: bool = False,
     memory_total_gb: float | None = None,
@@ -643,7 +645,7 @@ fi
     if result.returncode != 0:
         return False
     if wait:
-        return wait_for_run(cfg, target)
+        return wait_for_run(cfg, target, interval=wait_interval)
     print(f"\n已启动守护训练。查看状态: sync.py status --target {target}")
     return True
 
@@ -653,7 +655,7 @@ def do_switch_workers(
     target: str,
     *,
     parallel: str,
-    interval: int = 300,
+    interval: int = 1800,
     timeout: int = 0,
     dynamic_workers: bool = False,
     memory_total_gb: float | None = None,
@@ -677,7 +679,7 @@ def do_switch_workers(
     try:
         interval = max(int(interval), 1)
     except (TypeError, ValueError):
-        interval = 300
+        interval = 1800
     try:
         timeout = max(int(timeout), 0)
     except (TypeError, ValueError):
@@ -1398,6 +1400,12 @@ def main():
     add_ssh_args(p_run)
     p_run.add_argument("--target", "-t", required=True)
     p_run.add_argument("--wait", action="store_true", help="等待守护任务完成")
+    p_run.add_argument(
+        "--wait-interval",
+        type=int,
+        default=WAIT_FOR_RUN_INTERVAL_SECONDS_DEFAULT,
+        help="wait 模式下轮询远端完成状态的间隔秒数（默认 60）",
+    )
     p_run.add_argument("--parallel", help="设置远端 AQH_MAX_PARALLEL")
     add_dynamic_worker_args(p_run)
 
@@ -1405,7 +1413,7 @@ def main():
     add_ssh_args(p_switch)
     p_switch.add_argument("--target", "-t", required=True)
     p_switch.add_argument("--parallel", required=True, help="新的 AQH_MAX_PARALLEL")
-    p_switch.add_argument("--interval", type=int, default=300, help="等待当前批次的检查间隔秒数")
+    p_switch.add_argument("--interval", type=int, default=1800, help="等待当前批次的检查间隔秒数")
     p_switch.add_argument("--timeout", type=int, default=0, help="等待超时秒数；0 表示不超时")
     add_dynamic_worker_args(p_switch)
 
@@ -1471,6 +1479,7 @@ def main():
             cfg,
             args.target,
             wait=args.wait,
+            wait_interval=args.wait_interval,
             parallel=args.parallel,
             dynamic_workers=args.dynamic_workers,
             memory_total_gb=args.memory_total_gb,

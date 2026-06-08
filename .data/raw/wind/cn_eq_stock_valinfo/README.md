@@ -46,4 +46,4 @@ matrix_schema:
 - 行情/估值类数据 `ann_date == biz_date == trade_dt`; PIT 查询仍应通过 matrix 双 index。
 - Wind 个股估值不是平台默认 A 股估值源；除严格复现或字段口径对齐外, 新研究优先用 RiceQuant。
 - 原始 PE/PB/PS 等若干列落盘为 object, 转 matrix 前需显式数值化并记录字段口径。
-
+- WHF 旧 `AShareEODDerivativeIndicatorDumper` 在日更时用 `TRADE_DT = dt - 1 calendar day`, 并写到 `previous_session_label(dt)` 的文件标签。严格复现 `VOLUME_MOMENTUM`、EV 类因子或 turnover 类旧口径时, 需要先核对旧日切文件标签与当前 `trade_dt` 是否同日, 不能仅因字段同名就直接替换。

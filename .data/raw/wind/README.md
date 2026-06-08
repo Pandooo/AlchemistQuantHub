@@ -96,6 +96,19 @@ bs = (pd.read_parquet('.cache/wind/hk_eq_stock_fininfo/bs/MRQ/2024.parquet')
 **禁止在策略复现/因子构建中直接使用**。原因: wind 清洗逻辑将"修正财报"直接合入历史版本，失去 PIT 留痕；
 策略统一使用 RiceQuant 财务 / 财务因子 matrix；若需要 Wind 字段名口径，先补 RiceQuant 字段映射，不把 Wind 财务直接接入策略。
 
+### WHF legacy 财务处理链
+
+旧 WHF 基础因子不是直接读取 Wind 源表, 而是先用 dumper 每个交易日重放成 `Q0/Q1/...` 日切快照:
+
+- 正式财报: `AShareIncome` / `AShareBalanceSheet` / `AShareCashFlow` 同时导出普通口径 `STATEMENT_TYPE in (408001000, 408005000)` 和调整口径 `STATEMENT_TYPE in (408004000, 408050000)`。
+- 因子读取时先取 `Adjusted` 值, 再按报告期、缺失值、`ACTUAL_ANN_DT` 和同日 `STATEMENT_TYPE` 优先级回退到普通口径。
+- 快报: `AShareProfitExpress` 与 `AShareIncome` 拼接, 形成 `AShareExpressNP/OR/OP` 日切源。
+- 预告: `AShareProfitNotice`、`AShareProfitExpress`、`AShareIncome` 拼接, 形成 `AShareNoticeNPMin` / `AShareNoticeNPMinAdjusted` 日切源。
+
+这套日切处理能解释部分 legacy smoke 差异, 但不代表 Wind 应成为 AQH 基础财务源。抽样对比显示, 在 2015-06-26 和 2020-06-26 截面, 同一报告期下 Wind `tot_oper_rev/oper_rev/net_profit_excl_min_int_inc/net_profit_after_ded_nr_lp` 与 RQ `revenue/operating_revenue/net_profit_parent_company/net_profit_deduct_non_recurring_pnl` 基本一致；差异主要来自报告期选择、公告版本、普通/调整口径选择和快报/预告混合链。正式可回测财务仍优先 [[raw/ricequant/cn_cs_fin/README|RQ cn_cs_fin ALL]]。
+
+当前本地 Wind raw 覆盖还有历史缺口: [[raw/wind/cn_eq_stock_profitexpress/README|cn_eq_stock_profitexpress]] / [[raw/wind/cn_eq_stock_profitnotice/README|cn_eq_stock_profitnotice]] 仅 2025-2026, [[raw/wind/cn_eq_stock_mktinfo_1d/README|cn_eq_stock_mktinfo_1d]] 仅 2026, [[raw/wind/cn_eq_stock_finind/README|cn_eq_stock_finind]] 仅 2022-2026。2015/2018/2020 的 F2 smoke 不应在这些历史缺口上强行使用 Wind 近似。
+
 ## 典型使用案例
 
 ```python

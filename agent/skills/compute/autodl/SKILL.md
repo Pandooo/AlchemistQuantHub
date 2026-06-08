@@ -142,7 +142,7 @@ deterministic 计算仍走 `quant_core.runtime.gpu_parallel`，入口为:
   --target {name} \
   --parallel 12 \
   --min-workers 10 \
-  --interval 300 \
+  --interval 1800 \
   --dynamic-workers \
   --memory-total-gb 64 \
   --factor-memory-gb 5 \
@@ -264,6 +264,65 @@ matrix/temp_matrix 对齐按远端文件大小校验完整性；中断留下的�
 
 run.sh 退出非 0 时，不直接判定白跑；先 collect 核心产物，再看日志定位收尾/报告错误。
 
+### §9.1 多地状态表调度
+
+当本地 + 多个 AutoDL 实例同时跑同一批因子时，禁止再做三地 `score.parquet` 互推。结果文件同步只允许 **远端 → 本地 collect**；本地已完成的 score 只通过状态表广播给远端跳过，不把结果文件推到远端。
+
+值守频率约定：
+- `coordinator` 只做全局状态分发与汇总，建议每 1800 秒触发一次（减少无谓 token 消耗）。
+- 各机器 `worker` 负责本机因子巡检，建议每 60 秒检查一次机内正在运行任务。
+
+状态表调度入口:
+
+```bash
+.venv/bin/python3 agent/skills/compute/autodl/scripts/tri_site_factor_state.py coordinator \
+  --target {name} \
+  --round-rel factor/research/{user}/{name}/rounds/r{N} \
+  --round-dir factor/research/{user}/{name}/rounds/r{N} \
+  --factor-py factor/research/{user}/{name}/exploration/factor.py \
+  --spec-md factor/research/{user}/{name}/SPEC.md \
+  --state-dir logs/runs/{name}_tri_site_state \
+  --remote westb=root@HOST:PORT:PASSWORD \
+  --remote bjb1=root@HOST:PORT:PASSWORD \
+  --remote-memory-total-gb westb=60 \
+  --remote-memory-total-gb bjb1=64 \
+  --memory-reserve-gb 5 \
+  --factor-memory-gb 5 \
+  --local-min-workers 3 --local-max-workers 6 \
+  --remote-min-workers 8 --remote-max-workers 12 \
+  --interval 1800
+```
+
+每个计算点启动一个 worker:
+
+```bash
+.venv/bin/python3 agent/skills/compute/autodl/scripts/tri_site_factor_state.py worker \
+  --site local \
+  --target {name} \
+  --round-rel factor/research/{user}/{name}/rounds/r{N} \
+  --round-dir factor/research/{user}/{name}/rounds/r{N} \
+  --factor-py factor/research/{user}/{name}/exploration/factor.py \
+  --spec-md factor/research/{user}/{name}/SPEC.md \
+  --state-dir logs/runs/{name}_tri_site_state \
+  --min-workers 3 --max-workers 3 \
+  --worker-interval 60
+```
+
+规则:
+
+- coordinator 只同步 `factor_status.json` 与 `events/*.jsonl` 这类轻量状态文件。
+- worker 只读本机状态表派发 `run_factor.py --filter-exact` 子进程，并在启动/完成/失败时写本机事件日志。
+- 旧调度器升级时，先 `SIGSTOP` 旧父调度器；已经在跑的 `--filter-exact` 因子子进程不动。
+- 启动新方案后先做一次 worker 检查和补齐: 本地补到 3，远端按内存预算保持 10-12。
+- zombie (`Z`) 与停止态 (`T`) 父调度器不计入可运行 worker 数；正在跑的因子子进程按真实 RSS 计入。
+- `local-max-workers` 取 6 为上限；若你需临时缩并发可把 `local-min-workers/local-max-workers` 下调，但不应超过 6。
+- collect 只从远端拉回本地缺失结果；不要把本地新 score 反向推到远端。
+
+### 备注
+
+- `tri_site_factor_state.py` 的 `coordinator` 仍建议 1800s；`worker` 仍建议 60s（或用 `--worker-interval 60`）。
+- 需要在远端同步阻塞等待时，可直接调用 `sync.py run --wait --wait-interval 60`，默认也使用 60s 轮询。
+
 ## §10 ASK 触发点
 
 - 未提供 SSH 或密码且没有免密配置。
@@ -280,6 +339,7 @@ run.sh 退出非 0 时，不直接判定白跑；先 collect 核心产物，再�
 | 脚本 | [[agent/skills/compute/autodl/scripts/pack.py\|pack.py]] | analyze + pack，生成 AutoDL 远端脚本 |
 | 脚本 | [[agent/skills/compute/autodl/scripts/sync.py\|sync.py]] | deploy/setup/data-align/run/status/collect/handoff |
 | 脚本 | [[agent/skills/compute/autodl/scripts/gpu_parallel_plan.py\|gpu_parallel_plan.py]] | GPU 多进程资源规划 |
+| 脚本 | [[agent/skills/compute/autodl/scripts/tri_site_factor_state.py\|tri_site_factor_state.py]] | 多地状态表调度，只同步状态表，结果只远端回本地 |
 | 配置 | `config/auto_compute.yaml#autodl` | SSH host/port/user/password，支持 `remotes.<alias>` 多远端，gitignored |
 | 远端 | `/root/autodl-tmp/aqh/` | AutoDL 执行事实源 |
 | 远端 | `/root/autodl-fs/aqh/results/` | 文件存储备份结果 |

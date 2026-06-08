@@ -21,7 +21,7 @@
 - 时间范围: 1993-03-31 - 2026-03-31
 - 复权方式: 不复权
 - 频率: event
-- 已知局限: Wind IS/Q 为供应商/上游单季差分口径；matrix 只保存原始事件字段，不做日频 ffill。用于 legacy_single_factors_daily 旧财务 Q 链路候选复现。
+- 已知局限: Wind IS/Q 为供应商/上游单季差分口径；matrix 只保存原始事件字段，不做日频 ffill。用于旧财务 Q 链路候选排查。该矩阵不等价于 WHF `financial_statement.get_data()` 的普通/Adjusted 日切选择逻辑；正式基础财务源仍优先 [[raw/ricequant/cn_cs_fin/README|RQ cn_cs_fin ALL]]。
 
 ## 4. 数据替代方向
 ### 4.1 同类型 (不同源)

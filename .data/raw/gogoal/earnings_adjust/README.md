@@ -1,8 +1,13 @@
 ---
 matrix_schema:
+  ann_date_col: current_create_date
+  biz_date_col: report_year
   symbol_col: stock_code
-  form: OV
+  form: OTV
+  biz_date_is_year: true
   field_roles:
+    ann_date: current_create_date
+    biz_date: report_year
     symbol: stock_code
 ---
 
@@ -82,6 +87,32 @@ NULL 未知
 2	上调
 3	下调
 NULL	未知
+```
+
+## PIT 使用建议
+
+本表 `current_create_date` 是本次预测日期, 适合做调整事件窗口；`entrytime` 是 GoGoal 入库可见时间, 更适合做 PIT 安全过滤。旧 WHF 的 `PEPS_ADJUST_RETURN_3M` / `PEPS_UP_RATIO_3M` 类逻辑使用最近 63 个 SHSZ 交易日窗口, 同时要求:
+
+- `current_create_date in [start, T]`
+- `entrytime <= next_session(T) 09:00`
+- `current_forecast_eps` 与 `previous_forecast_eps` 非空
+- 预测年度晚于截至 T 最新可见正式财报期
+
+当前本地 parquet 尚未包含 `entrytime`。这会导致只能用 `current_create_date <= T` 近似可见性, 在报告入库滞后或盘后入库密集的截面上可能改变机构集合。后续重拉 `rpt_earnings_adjust` 时, 应保留 `id`, `entrytime`, `updatetime`, `tmstamp`。
+
+导出和合并时不要只按 `report_id` 去重；本表同一报告可包含多个预测年度和上次预测日期。推荐保留键至少为:
+
+```text
+report_id, report_year, previous_create_date
+```
+
+推荐过滤形态:
+
+```python
+visible = (
+    df["current_create_date"].between(start, T)
+    & (df["entrytime"] <= next_session_0900)
+)
 ```
 
 ## 使用示例

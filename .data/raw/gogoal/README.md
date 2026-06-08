@@ -22,6 +22,17 @@ matrix_schema:
 
 **gogoal 特例**: 该数据源设计模式是 **主表 (中心趋势 mean) + 衍生表 (离散度 std/dev / 关注度 focus / 强度 strength) 分立** — 标准差 / 覆盖机构数 / 调整速度等"统计指标"位于 `sentiment_*` / `stat_*` 衍生表, **不在 `consensus` / `report` 主表**. 历史教训案例见 CLAUDE.md.
 
+## 报告类 PIT 可见性字段
+
+GoGoal 报告明细类 raw 同时存在两类时间语义:
+
+- `create_date` / `current_create_date`: 报告撰写日或本次预测日期, 适合做业务事件窗口。
+- `entrytime`: GoGoal 系统入库时间, 是更接近下游可见性的 PIT 过滤字段。
+
+严格复现报告明细、盈利预测调整、卖方预测超预期等因子时, 不应只用 `create_date <= T` 或 `current_create_date <= T`。推荐做法是同时约束业务日期和入库可见时间, 例如旧 WHF 口径使用 `entrytime <= next_session(T) 09:00` 兜住 T 日盘后/次日早间入库边界。
+
+当前已落地的 [[raw/gogoal/report/README|report]] 和 [[raw/gogoal/earnings_adjust/README|earnings_adjust]] 历史 parquet 缺 `entrytime`。后续重拉这两张表时必须保留 `id`, `entrytime`, `updatetime`, `tmstamp`, 并避免只按 `report_id` 去重。
+
 ---
 
 ## 表分类导航 (84 表)

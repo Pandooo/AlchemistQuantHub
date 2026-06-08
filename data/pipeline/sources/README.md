@@ -15,6 +15,9 @@ sources/
 │   └── edb_tree/           EDB 指标树
 ├── ricequant/              米筐 RQData API (A 股行情/估值/财务/行业/指数等主源)
 │   ├── cn_indx_component/  指数成分事件快照 matrix 构建
+│   ├── cn_cs_connect_1d/   陆股通持股汇总 raw-direct matrix 构建
+│   ├── cn_cs_performance/  财务快报事件 matrix 构建
+│   ├── cn_cs_forecast/     业绩预告事件 matrix 构建
 │   └── cn_cs_factor_financial_1d/ 财务衍生因子 matrix 构建
 ├── gild/                   聚源 JYDB (指数成分/权重主源)
 │   ├── cn_eq_index_members/       指数成分进出记录

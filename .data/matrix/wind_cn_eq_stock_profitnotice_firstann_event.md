@@ -21,11 +21,11 @@
 - 时间范围: 2025-12-31 - 2026-12-31
 - 复权方式: not applicable
 - 频率: event/report_period
-- 已知局限: 本地 raw 目前仅覆盖已导入年份；旧样本若缺历史 raw，该事件矩阵无法凭空补齐。
+- 已知局限: 本地 raw 目前仅覆盖已导入年份；旧样本若缺历史 raw，该事件矩阵无法凭空补齐。该矩阵仅标识 Wind 预告首次公告事件, 不等价于 WHF `AShareNoticeNPMin` 的预告+快报+正式财报混合净利日切源。
 
 ## 4. 数据替代方向
 ### 4.1 同类型 (不同源)
-- (待 agent 补充)
+- [[raw/ricequant/cn_cs_forecast/README|RQ cn_cs_forecast]]: A 股业绩预告 PIT 事件, 新研究优先源。
 
 ### 4.2 同源其他可替代
 - (待 agent 补充)

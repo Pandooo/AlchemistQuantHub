@@ -153,6 +153,26 @@ NULL 未知
 一般报告 不属于首次评级、首次关注和首份报告的个股报告及非个股报告
 ```
 
+## PIT 使用建议
+
+本表 `create_date` 是研报撰写日, 不等同于数据可见时间。用于日频因子或历史复现时:
+
+1. 事件窗口、报告新旧排序可以使用 `create_date`。
+2. PIT 可见性应优先使用 `entrytime`；旧 WHF `UEPERC` 预处理同时要求 `CREATE_DATE` 与 `ENTRYTIME` 落在分析师预测窗口内。
+3. 同一 `report_id` 可能对应多个 `report_year` / `report_quarter` 预测行；导出和合并时不要只按 `report_id` 去重。
+4. 当前本地 parquet 尚未包含 `entrytime`。重拉 `rpt_forecast_stk` 后, 应保留 `id`, `entrytime`, `updatetime`, `tmstamp`, 并优先构建带入库可见时间过滤的 report-detail matrix。
+
+推荐过滤形态:
+
+```python
+visible = (
+    (df["create_date"] <= T)
+    & (df["entrytime"] <= next_session_0900)
+)
+```
+
+需要保留机构维度明细时, 不应先聚合成 by-year forecast matrix；应在消费端按 `stock_code, report_year, organ_id, create_date, entrytime, report_id` 排序后取每机构最新预测。
+
 ## 使用示例
 
 ```python
