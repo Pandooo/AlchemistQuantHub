@@ -163,3 +163,42 @@ rqdatac.init('license', '<your_key>')
 ```
 
 未初始化 → `RQDataError: not init` 或 silently 返回空。
+
+---
+
+## 11. ★ performance_forecast / current_performance 是 PIT 快照 API，不是历史全量 API
+
+❌ 错误理解 — 以为不带 `info_date` 调用就能拿到**所有历史**预告/快报:
+```python
+rqdatac.performance_forecast('000693.XSHE')
+# → 只返回 2 行 (当前最新预告), 而非全部历史预告
+```
+
+✅ 正确理解 — 这两个 API 是 **PIT (Point-in-Time) 快照查询**:
+- 不带 `info_date`: 返回每只股票**截至今天**的最新预告/快报 (仅最后一条)
+- 带 `info_date=X`: 返回每只股票**截至 X 日**的最新预告/快报
+
+**获取完整历史数据**需要 **rolling-date 策略**: 按月 (或更密) 设置查询日期网格, 逐月查询所有股票, 然后按 `(secu_code, info_date, end_date)` 去重:
+
+```python
+# 正确拉取完整历史
+date_grid = [f'{y}-{m:02d}-15' for y in range(2005, 2027) for m in range(1, 13)]
+for qdate in date_grid:
+    for batch in chunk_list(all_codes, 500):
+        df = rqdatac.performance_forecast(batch, info_date=qdate)
+        # ... 去重后落盘
+```
+
+**关键参数**:
+- `performance_forecast(order_book_ids, info_date=X)` — 支持批量股票列表 (500+/次), 0.2-4s/批
+- `current_performance(order_book_ids, info_date=X)` — 同上
+- 去重键: `(secu_code, info_date, end_date)` — info_date 是公告日, end_date 是报告期
+
+**历史教训 (2026-06)**:
+- 直接 per-symbol 调用 (Mode D) 得到 cn_cs_forecast 仅 5539 行, 实际应为 12.8 万行
+- cn_cs_performance 仅 4020 行, 实际应为 2.5 万行
+- 数据缺失导致因子 EP_Q_FAST 等 FAST 系列因子在 20 个 smoke 日期中仅 16 个通过
+
+**增量更新 (2026-06-09 修复)**:
+- pipeline fetcher Mode D 新增 `_fetch_per_code_pit_rolling`: 当 config 中 `pit_rolling_backfill: true` 时, 增量更新按交易日滚动调用 `api(codes, info_date=date)`, 而非一次性取最新快照
+- update_all.py 中 cn_cs_forecast / cn_cs_performance 从 SKIP_PATTERNS 移至 pipeline_pit tier, 委派给 pipeline 增量

@@ -26,7 +26,7 @@ temp_matrix:
 
 ## 3. 使用限制 + 数据局限
 - 适用范围: A 股全市场 legacy static SW1 classification
-- 时间范围: 1990-12-19 - 2026-06-05
+- 时间范围: 1990-12-19 - 2026-06-08
 - 复权方式: 不复权
 - 频率: 1d
 - 已知局限: 用于基础因子五口径 post_processing 的旧静态行业口径复现；matrix 名按数据语义命名，不绑定研究项目名; 故意不做 PIT 行业截断；旧脚本使用无日期维度的 basicinfo_all 静态行业; 公式内部需要 PIT 行业的因子仍直接依赖 RQ SW1 base matrix

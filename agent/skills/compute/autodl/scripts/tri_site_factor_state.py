@@ -965,6 +965,10 @@ def build_status(
             state = "failed"
             assigned_site = None
             running_site = None
+        elif prev_state == "done":
+            state = "done"
+            assigned_site = None
+            running_site = None
         else:
             state = "pending"
             assigned_site = None

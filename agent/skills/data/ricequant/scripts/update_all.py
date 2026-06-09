@@ -125,8 +125,9 @@ SKIP_PATTERNS = [
     "cn_cs_dividend",             # 历史 quarter 列 dtype 与米筐返回冲突, 需深度处理
     "cn_cs_industry_change",      # get_industry_change(industry, source, ...) 按行业类别, 非时段
     "cn_cs_symbol_change",        # get_symbol_change_info(codes, market) 无时段, snapshot 类
-    "cn_cs_forecast",             # performance_forecast(codes, info_date, end_date) 用 info_date, 非 start_date
-    "cn_cs_performance",          # current_performance(codes, info_date, quarter, ...) 用 quarter
+    # cn_cs_forecast / cn_cs_performance: 已切 PIT 模式, 走 pipeline 增量更新 (pit_rolling_backfill)
+    # "cn_cs_forecast",
+    # "cn_cs_performance",
 ]
 
 
@@ -182,6 +183,12 @@ GENERIC_MARKET_WIDE = {
 # tier 7: generic_per_symbol — 单标的逐次调用
 # (米筐 v3.5 API 多数接受 order_book_ids 复数, 真正单标的 API 罕见, 暂留空)
 GENERIC_PER_SYMBOL = {}
+
+# tier 8: pipeline_pit — PIT 滚动日期数据集, 委派给 pipeline 增量更新
+PIPELINE_PIT_DATASETS = [
+    "cn_cs_performance",
+    "cn_cs_forecast",
+]
 
 
 # ─── Schema 推断 ─────────────────────────────────────────────────────
@@ -257,13 +264,13 @@ def _classify(dataset: str) -> str:
     返回: 'price' | 'factor' | 'financial' |
           'by_date_indx_weight_agg' | 'generic_by_symbols' |
           'generic_market_wide' | 'generic_per_symbol' |
+          'pipeline_pit' |
           'SKIP' | 'UNSUPPORTED'
     """
     # SKIP 优先级最高.
     if dataset in SKIP_PATTERNS:
         return "SKIP"
     for pat in SKIP_PATTERNS:
-        # SKIP_PATTERNS 含完整 dataset 名和子串 (如 "_instrument"), 用包含匹配
         if pat.startswith("_") and pat in dataset:
             return "SKIP"
     if dataset in PRICE_DATASETS:
@@ -274,6 +281,8 @@ def _classify(dataset: str) -> str:
         return "financial"
     if dataset == "cn_indx_weight":
         return "by_date_indx_weight_agg"
+    if dataset in PIPELINE_PIT_DATASETS:
+        return "pipeline_pit"
     if dataset in GENERIC_BY_SYMBOLS:
         return "generic_by_symbols"
     if dataset in GENERIC_MARKET_WIDE:
@@ -440,6 +449,28 @@ def _update_generic_per_symbol(dataset: str, force: bool, meta: dict) -> dict:
     )
 
 
+def _update_pipeline_pit(dataset: str) -> dict:
+    """PIT 滚动日期数据集 — 委派给 pipeline 增量更新。"""
+    from rq_fetcher import _new_stats
+    stats = _new_stats()
+    print(f"\n────── [pipeline_pit] {dataset} ──────")
+    try:
+        PROJECT_ROOT = Path(__file__).resolve().parents[5]
+        sys.path.insert(0, str(PROJECT_ROOT))
+        from data.pipeline.sources.ricequant.pipeline import RqPipeline
+        pipeline = RqPipeline()
+        result = pipeline.update_dataset(dataset)
+        rows = result.get("rows", 0)
+        stats["ok"] += 1
+        stats["rows_written"] += rows
+        print(f"  ✓ {dataset}: pipeline 增量更新完成, {rows} rows")
+    except Exception as e:
+        from rq_fetcher import _record_fail
+        _record_fail(stats, e)
+        print(f"  ❌ {dataset}: pipeline 增量更新失败: {e}")
+    return stats
+
+
 def _update_indx_weight_agg(dataset: str, start: str, end: str, force: bool) -> dict:
     """cn_indx_weight 聚合 — 从历史数据读 index_id 列表 (申万 + 国证等混合)。
 
@@ -545,7 +576,7 @@ def plan(window: int = 20, tiers: set[str] | None = None,
     end = today.strftime("%Y-%m-%d")
 
     EXEC_TIERS = {"price", "factor", "financial",
-                  "by_date_indx_weight_agg",
+                  "by_date_indx_weight_agg", "pipeline_pit",
                   "generic_by_symbols", "generic_market_wide",
                   "generic_per_symbol"}
     by_tier = {t: [] for t in EXEC_TIERS}
@@ -592,7 +623,7 @@ def run_update(window: int = 20, tiers: set[str] | None = None,
 
     # 按 tier 顺序执行
     tier_order = ["price", "factor", "financial",
-                  "by_date_indx_weight_agg",
+                  "by_date_indx_weight_agg", "pipeline_pit",
                   "generic_by_symbols", "generic_market_wide",
                   "generic_per_symbol"]
     for tier in tier_order:
@@ -621,6 +652,8 @@ def run_update(window: int = 20, tiers: set[str] | None = None,
                     stats = _update_financial(ds, start, end, force, batch_size, meta)
                 elif tier == "by_date_indx_weight_agg":
                     stats = _update_indx_weight_agg(ds, start, end, force)
+                elif tier == "pipeline_pit":
+                    stats = _update_pipeline_pit(ds)
                 elif tier == "generic_by_symbols":
                     stats = _update_generic_by_symbols(ds, start, end, force, batch_size, meta)
                 elif tier == "generic_market_wide":
@@ -683,8 +716,9 @@ def _print_summary(summary: dict, by_tier: dict):
     print(f"  🔴 配额停: {summary['QUOTA_STOP']}")
     print(f"\n  本次涉及:")
     for tier in ["price", "factor", "financial",
-                 "by_date_indx_weight_agg", "generic_by_symbols",
-                 "generic_market_wide", "generic_per_symbol"]:
+                 "by_date_indx_weight_agg", "pipeline_pit",
+                 "generic_by_symbols", "generic_market_wide",
+                 "generic_per_symbol"]:
         items = by_tier.get(tier, [])
         if items:
             print(f"     - {tier}: {len(items)} 个 → {[i['dataset'] for i in items]}")
@@ -713,7 +747,7 @@ def print_plan(window: int = 20, tiers: set[str] | None = None,
     by_tier = p["by_tier"]
 
     for tier in ["price", "factor", "financial",
-                 "by_date_indx_weight_agg",
+                 "by_date_indx_weight_agg", "pipeline_pit",
                  "generic_by_symbols", "generic_market_wide",
                  "generic_per_symbol"]:
         items = by_tier.get(tier, [])

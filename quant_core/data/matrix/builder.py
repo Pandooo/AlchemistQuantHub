@@ -220,6 +220,66 @@ class MatrixBuilder:
         self._ensure_temp_frontmatter([path], matrix_name, meta)
         return path
 
+    def build_factor_frame(
+        self,
+        *,
+        matrix_df: pd.DataFrame,
+        matrix_name: str,
+        md_meta: dict[str, Any],
+        owner_code: str,
+        rebuild_hint: str = "",
+        upstream_matrices: Iterable[str] | None = None,
+        user: str = "agent",
+        version: str = "v1",
+        rebuild_catalog_after: bool = True,
+    ) -> Path:
+        """Write a factor-derived matrix through the sanctioned gate.
+
+        Factor matrices are pre-computed base indicators (e.g. ROE_TTM, GPM_TTM)
+        stored as first-class matrices in ``.data/matrix/``.  They are maintained
+        by a factor owner (``owner_code``) rather than a raw data pipeline.
+
+        Parameters
+        ----------
+        matrix_df : pd.DataFrame
+            Pre-shaped matrix frame, typically with ``MultiIndex(ann_date, biz_date)``.
+        matrix_name : str
+            Standard matrix name (no ``temp_`` prefix).
+        md_meta : dict
+            Metadata for .md generation.  ``matrix_class`` is force-set to
+            ``"factor"``; ``owner_code`` and ``rebuild_hint`` are injected.
+        owner_code : str
+            Factor/pipeline code that maintains this matrix.  Required.
+        rebuild_hint : str
+            Human-readable command to rebuild this matrix.
+        upstream_matrices : Iterable[str] | None
+            Names of upstream matrices consumed during build.
+        """
+        if is_temp_matrix_name(matrix_name):
+            raise ValueError(f"{matrix_name!r} 是 temp matrix 名称; factor matrix 必须写入 .data/matrix")
+        if not owner_code:
+            raise ValueError("factor matrix 必须指定 owner_code (维护者因子/管线代码)")
+
+        upstream_list = list(upstream_matrices or md_meta.get("upstream_matrices") or [])
+        meta = {
+            **md_meta,
+            "matrix_class": "factor",
+            "owner_code": owner_code,
+            "rebuild_hint": rebuild_hint or md_meta.get("rebuild_hint", ""),
+            "upstream_matrices": upstream_list,
+            # factor matrix 的 raw_fields 存放上游 matrix 名 (供 md_generator §2 渲染)
+            "raw_fields": upstream_list or md_meta.get("raw_fields", []),
+        }
+        return self._build_frame(
+            matrix_df=matrix_df,
+            matrix_name=matrix_name,
+            matrix_root=self.matrix_root,
+            md_meta=meta,
+            user=user,
+            version=version,
+            rebuild_catalog_after=rebuild_catalog_after,
+        )
+
     def update(self, matrix_name: str, *args: Any, **kwargs: Any) -> list[Path]:
         """Delegate base matrix update to MatrixUpdater."""
         if is_temp_matrix_name(matrix_name):
@@ -366,6 +426,8 @@ def _write_matrix_md(
             transform_desc=md_meta.get("transform_desc", "pre-shaped matrix frame write"),
             matrix_class=md_meta.get("matrix_class", "raw_direct"),
             derivation=md_meta.get("derivation", ""),
+            owner_code=md_meta.get("owner_code", ""),
+            rebuild_hint=md_meta.get("rebuild_hint", ""),
             initialized_at=md_meta.get("initialized_at", ""),
             updated_at=md_meta.get("updated_at", ""),
             initialized_by=md_meta.get("initialized_by", user),

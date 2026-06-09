@@ -15,9 +15,9 @@ from typing import Any, Literal
 
 import yaml
 
-MatrixClass = Literal["raw_direct", "raw_state", "source_normalized", "temp_matrix"]
+MatrixClass = Literal["raw_direct", "raw_state", "source_normalized", "factor", "temp_matrix"]
 
-BASE_MATRIX_CLASSES: set[str] = {"raw_direct", "raw_state", "source_normalized"}
+BASE_MATRIX_CLASSES: set[str] = {"raw_direct", "raw_state", "source_normalized", "factor"}
 TEMP_MATRIX_CLASS = "temp_matrix"
 TEMP_MATRIX_PREFIX = "temp_"
 TEMP_MATRIX_NAME_HINT = "temp_<src>_<region>_<asset>_<category>_<freq>_<indicator>"
@@ -167,16 +167,28 @@ def validate_matrix_admission(
         )
 
     reason = _hidden_processing_reason(meta)
-    if reason and matrix_class != "source_normalized":
+    if reason and matrix_class not in {"source_normalized", "factor"}:
         raise MatrixAdmissionError(
             f"base matrix {matrix_name!r} 的 transform metadata 命中隐藏消费层处理 ({reason}); "
-            "若确为源内规范化产物, 请显式 matrix_class=source_normalized 并写明 derivation。"
+            "若确为源内规范化产物, 请显式 matrix_class=source_normalized 并写明 derivation; "
+            "若为因子衍生 matrix, 请使用 matrix_class=factor。"
         )
 
     if matrix_class == "source_normalized" and not str(meta.get("derivation", "")).strip():
         raise MatrixAdmissionError(
             f"source_normalized matrix {matrix_name!r} 必须在 md_meta.derivation 写明可审计公式/规则。"
         )
+
+    if matrix_class == "factor":
+        if not str(meta.get("owner_code", "")).strip():
+            raise MatrixAdmissionError(
+                f"factor matrix {matrix_name!r} 必须在 md_meta.owner_code 指定维护者因子代码。"
+            )
+        derivation = str(meta.get("derivation", "") or meta.get("transform_desc", "")).strip()
+        if not derivation:
+            raise MatrixAdmissionError(
+                f"factor matrix {matrix_name!r} 必须在 md_meta.derivation 或 transform_desc 写明计算公式。"
+            )
     return matrix_class  # type: ignore[return-value]
 
 

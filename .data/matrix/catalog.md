@@ -2,7 +2,7 @@
 
 # Matrix CATALOG (派生, 勿手改)
 
-共 229 个 matrix 文件; 按数据源分组:
+共 235 个 matrix 文件; 按数据源分组:
 
 ## gild
 
@@ -153,6 +153,12 @@
 | `ricequant_cn_eq_stock_performance_event_np_parent_owners` | [ricequant_cn_eq_stock_performance_event_np_parent_owners.md](./ricequant_cn_eq_stock_performance_event_np_parent_owners.md) |
 | `ricequant_cn_eq_stock_performance_event_operating_profit` | [ricequant_cn_eq_stock_performance_event_operating_profit.md](./ricequant_cn_eq_stock_performance_event_operating_profit.md) |
 | `ricequant_cn_eq_stock_performance_event_operating_revenue` | [ricequant_cn_eq_stock_performance_event_operating_revenue.md](./ricequant_cn_eq_stock_performance_event_operating_revenue.md) |
+| `ricequant_cn_eq_stock_profit_1d_roa_q` | [ricequant_cn_eq_stock_profit_1d_roa_q.md](./ricequant_cn_eq_stock_profit_1d_roa_q.md) |
+| `ricequant_cn_eq_stock_profit_1d_roa_ttm` | [ricequant_cn_eq_stock_profit_1d_roa_ttm.md](./ricequant_cn_eq_stock_profit_1d_roa_ttm.md) |
+| `ricequant_cn_eq_stock_profit_1d_roe_q` | [ricequant_cn_eq_stock_profit_1d_roe_q.md](./ricequant_cn_eq_stock_profit_1d_roe_q.md) |
+| `ricequant_cn_eq_stock_profit_1d_roe_ttm` | [ricequant_cn_eq_stock_profit_1d_roe_ttm.md](./ricequant_cn_eq_stock_profit_1d_roe_ttm.md) |
+| `ricequant_cn_eq_stock_profit_1d_roic_q` | [ricequant_cn_eq_stock_profit_1d_roic_q.md](./ricequant_cn_eq_stock_profit_1d_roic_q.md) |
+| `ricequant_cn_eq_stock_profit_1d_roic_ttm` | [ricequant_cn_eq_stock_profit_1d_roic_ttm.md](./ricequant_cn_eq_stock_profit_1d_roic_ttm.md) |
 | `ricequant_cn_eq_stock_profitability_1d_inc_revenue_ttm` | [ricequant_cn_eq_stock_profitability_1d_inc_revenue_ttm.md](./ricequant_cn_eq_stock_profitability_1d_inc_revenue_ttm.md) |
 | `ricequant_cn_eq_stock_profitability_1d_net_profit_growth_ratio_ttm` | [ricequant_cn_eq_stock_profitability_1d_net_profit_growth_ratio_ttm.md](./ricequant_cn_eq_stock_profitability_1d_net_profit_growth_ratio_ttm.md) |
 | `ricequant_cn_eq_stock_quote_1d_adj_factor` | [ricequant_cn_eq_stock_quote_1d_adj_factor.md](./ricequant_cn_eq_stock_quote_1d_adj_factor.md) |
