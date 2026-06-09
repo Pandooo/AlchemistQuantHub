@@ -6,8 +6,8 @@
 - matrix 来源: wind.cn_fund_stock_portfolio + wind.cn_fund_basicinfo + wind stock valuation
 - matrix 类型: raw_direct
 - 数据变形描述: TEAM p21 strategy-derived leading-effect factor: stock_hot = holding fund count share - Wind market value share; IFL raw = W(t-1) dot delta_stock_hot(t); MA3 -> industry mean(delta_w * fund t_leading_score)
-- 初始化时间: 2026-06-08
-- 更新时间: 2026-06-08
+- 初始化时间: 2026-06-09
+- 更新时间: 2026-06-09
 - 初始化用户: agent
 - 当前版本: v1 (更新原因: TEAM strict Wind fund T factor data repair)
 

@@ -422,6 +422,23 @@ datasets:
     - secucode
     - enddate
     - infopubldate
+  gild_cn_eq_stock_forecast:
+    asset_col: secucode
+    backend: parquet
+    cache_dir: gild/cn_eq_stock_forecast
+    date_col: infopubldate
+    description: 'A 股业绩预告 (聚源 LC_PerformanceForecast)'
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: gild
+    table: gild_cn_eq_stock_forecast
+    tags:
+    - 业绩预告
+    unique_key:
+    - secucode
+    - enddate
+    - infopubldate
   gild_cn_eq_stock_fininfo_bs:
     asset_col: secucode
     backend: parquet
@@ -4094,6 +4111,40 @@ datasets:
     unique_key:
     - secu_code
     - date
+  ricequant_cn_cs_forecast:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_forecast
+    date_col: info_date
+    description: 'A 股业绩预告 (RiceQuant cn_cs_forecast PIT)'
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: ricequant_cn_cs_forecast
+    tags:
+    - 业绩预告
+    unique_key:
+    - secu_code
+    - end_date
+    - info_date
+  ricequant_cn_cs_performance:
+    asset_col: secu_code
+    backend: parquet
+    cache_dir: ricequant/cn_cs_performance
+    date_col: info_date
+    description: 'A 股业绩快报 (RiceQuant cn_cs_performance PIT)'
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: ricequant
+    table: ricequant_cn_cs_performance
+    tags:
+    - 业绩快报
+    unique_key:
+    - secu_code
+    - end_date
+    - info_date
   rq_cn_cs_fin_bs_all:
     asset_col: secu_code
     backend: parquet
@@ -5545,6 +5596,23 @@ datasets:
     unique_key:
     - wind_code
     - trade_dt
+  wind_cn_eq_stock_profitnotice:
+    asset_col: wind_code
+    backend: parquet
+    cache_dir: wind/cn_eq_stock_profitnotice
+    date_col: s_profitnotice_firstanndate
+    description: 'A 股业绩预告 (Wind AShareProfitNotice)'
+    exchange: null
+    fields: null
+    partition_pattern: '{year}.parquet'
+    source: wind
+    table: wind_cn_eq_stock_profitnotice
+    tags:
+    - 业绩预告
+    unique_key:
+    - wind_code
+    - s_profitnotice_period
+    - s_profitnotice_firstanndate
   wind_cn_fund_basicinfo:
     asset_col: wind_code
     backend: parquet

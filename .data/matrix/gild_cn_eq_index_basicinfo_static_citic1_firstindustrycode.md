@@ -6,10 +6,10 @@
 - matrix 来源: gild.cn_eq_index_basicinfo + gild.cn_eq_stock_industry standard=37
 - matrix 类型: raw_direct
 - 数据变形描述: OV static mapping: CITIC 2019 level-1 industry index code -> Gild stock-industry firstindustrycode, joined by current industry Chinese name.
-- 初始化时间: 2026-06-08
-- 更新时间: 2026-06-08
+- 初始化时间: 2026-06-09
+- 更新时间: 2026-06-09
 - 初始化用户: agent
-- 当前版本: v4 (更新原因: data-pipeline-update external refresh)
+- 当前版本: v5 (更新原因: data-pipeline-update external refresh)
 
 ## 2. raw 使用描述
 - 来源 raw: [[raw/gild/cn_eq_index_basicinfo/README|cn_eq_index_basicinfo]]

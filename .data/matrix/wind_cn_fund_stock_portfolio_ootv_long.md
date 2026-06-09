@@ -6,8 +6,8 @@
 - matrix 来源: wind.cn_fund_stock_portfolio — ChinaMutualFundStockPortfolio
 - matrix 类型: raw_state
 - 数据变形描述: OOTV-long: all raw rows retained; index=MultiIndex(ann_date=ann_date, biz_date=f_prt_enddate, fund_code=wind_code, stock_code=s_info_stockwindcode); columns keep Wind raw value fields
-- 初始化时间: 2026-06-08
-- 更新时间: 2026-06-08
+- 初始化时间: 2026-06-09
+- 更新时间: 2026-06-09
 - 初始化用户: agent
 - 当前版本: v1 (更新原因: TEAM strict Wind fund holding raw-state matrix)
 

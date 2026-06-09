@@ -147,7 +147,18 @@ def run(
     counts: dict[str, int] = {}
     for row in results:
         counts[row["status"]] = counts.get(row["status"], 0) + 1
-    return {"execute": execute, "counts": counts, "results": results}
+    skipped_temp = [
+        n for n in plan["matrix_nodes"]
+        if n.get("status") == "skipped_warn"
+    ]
+    warnings: list[dict[str, str]] = []
+    for n in skipped_temp:
+        warnings.append({
+            "code": n["code"],
+            "contract_status": n.get("contract_status", ""),
+            "message": f"temp_matrix '{n['code']}' 由消费侧维护，不随 raw 更新自动刷新。",
+        })
+    return {"execute": execute, "counts": counts, "results": results, "warnings": warnings}
 
 
 def main() -> int:
@@ -176,6 +187,8 @@ def main() -> int:
                 print(f"  time_range={row['time_range']}")
             if row.get("error"):
                 print(f"  error={row['error']}")
+    for w in payload.get("warnings", []):
+        print(f"- WARN: {w['message']}")
     return 0 if not any(row["status"] == "failed" for row in payload["results"]) else 1
 
 

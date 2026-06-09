@@ -6,10 +6,10 @@
 - matrix 来源: gild.cn_eq_stock_quote_1d - low_price
 - matrix 类型: raw_direct
 - 数据变形描述: OTV dual index (ann==biz=trading_day); direct stock quote field pivot
-- 初始化时间: 2026-06-08
-- 更新时间: 2026-06-08
+- 初始化时间: 2026-06-09
+- 更新时间: 2026-06-09
 - 初始化用户: agent
-- 当前版本: v4 (更新原因: 初始化)
+- 当前版本: v5 (更新原因: 初始化)
 
 ## 2. raw 使用描述
 - 来源 raw: [[raw/gild/cn_eq_stock_quote_1d/README|cn_eq_stock_quote_1d]]
@@ -18,7 +18,7 @@
 
 ## 3. 使用限制 + 数据局限
 - 适用范围: A 股全市场 (沪深，不含北交所)
-- 时间范围: 1990-12-19 - 2026-06-05
+- 时间范围: 1990-12-19 - 2026-06-08
 - 复权方式: 不复权；adj_factor 为比例复权因子字段本身
 - 频率: 1d
 - 已知局限: adj_factor 由离线 merge 注入；最新 incr 包可能缺 adj_factor，loader 会保留年度分区中的有效值。; 不含北交所和 B 股。
