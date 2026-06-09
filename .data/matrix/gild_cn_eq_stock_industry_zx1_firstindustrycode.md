@@ -6,8 +6,8 @@
 - matrix 来源: gild LC_ExgIndustry classification ZX1 standard=37
 - matrix 类型: raw_direct
 - 数据变形描述: event_state_snapshot: raw intervals -> event-date complete symbol industry state
-- 初始化时间: 2026-06-08
-- 更新时间: 2026-06-08
+- 初始化时间: 2026-06-09
+- 更新时间: 2026-06-09
 - 初始化用户: agent
 - 当前版本: v2 (更新原因: 修复稀疏事件 matrix 覆盖断点)
 

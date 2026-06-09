@@ -927,6 +927,20 @@ def _apply_loader_ops(
     for derive_field in derive_fields:
         df = _apply_derive_field(df, derive_field, date_col=date_col)
 
+    rename_field = loader.get("rename_field")
+    if rename_field:
+        col_from = str(rename_field["from"])
+        col_to = str(rename_field["to"])
+        if col_from in df.columns and col_from != col_to:
+            df = df.rename(columns={col_from: col_to})
+
+    unit_scale_spec = loader.get("unit_scale")
+    if unit_scale_spec:
+        scale_field = str(unit_scale_spec["field"])
+        scale_factor = float(unit_scale_spec.get("factor", 1.0))
+        if scale_field in df.columns and scale_factor != 1.0:
+            df[scale_field] = pd.to_numeric(df[scale_field], errors="coerce") * scale_factor
+
     dropna_subset = [col for col in loader.get("dropna_subset") or [] if col in df.columns]
     if dropna_subset:
         preserve_latest = pd.DataFrame()

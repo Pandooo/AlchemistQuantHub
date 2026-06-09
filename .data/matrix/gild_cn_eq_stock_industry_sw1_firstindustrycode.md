@@ -6,8 +6,8 @@
 - matrix 来源: gild LC_ExgIndustry + LC_ExgIndChange PIT stitched SW1/SW2021
 - matrix 类型: raw_direct
 - 数据变形描述: event_state_snapshot: raw intervals -> event-date complete symbol industry state
-- 初始化时间: 2026-06-08
-- 更新时间: 2026-06-08
+- 初始化时间: 2026-06-09
+- 更新时间: 2026-06-09
 - 初始化用户: agent
 - 当前版本: v3 (更新原因: 修复稀疏事件 matrix 覆盖断点)
 
@@ -18,7 +18,7 @@
 
 ## 3. 使用限制 + 数据局限
 - 适用范围: A 股全市场
-- 时间范围: 1984-05-09 - 2026-06-05
+- 时间范围: 1984-05-09 - 2026-06-08
 - 复权方式: 不复权
 - 频率: event_state_snapshot
 - 已知局限: PIT 拼接申万行业: standard=41 新版发布前沿用 9/24/38, 发布后由 41 接管; index 为行业事件发生日期, 不是日频交易日; NaN 表示该事件日无 active 行业状态, 消费端不得列级 ffill 覆盖

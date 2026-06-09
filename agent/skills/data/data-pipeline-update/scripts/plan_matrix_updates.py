@@ -25,6 +25,7 @@ def _load_registry(path: Path) -> dict[str, Any]:
 
 _EXACT_PLACEHOLDER_RE = re.compile(r"^\{([A-Za-z_][A-Za-z0-9_]*)\}$")
 _PLANNED_CONTRACT_STATUSES = {"auto_ready", "derived_auto_ready"}
+_SKIP_WARN_STATUSES = {"blocked_temp_migration_required"}
 _RICEQUANT_UNIVERSE_RE = re.compile(
     r"^ricequant_cn_eq_stock_universe_1d_index_[0-9]{6}_[a-z0-9]+_member$"
 )
@@ -237,7 +238,11 @@ def build_plan(project_root: Path, *, include_watermark: bool = True) -> dict[st
             "id": f"matrix:{row['name']}",
             "type": "matrix",
             "code": row["name"],
-            "status": "planned" if contract["status"] in _PLANNED_CONTRACT_STATUSES else "blocked",
+            "status": (
+                "planned" if contract["status"] in _PLANNED_CONTRACT_STATUSES
+                else "skipped_warn" if contract["status"] in _SKIP_WARN_STATUSES
+                else "blocked"
+            ),
             "action": contract["action"],
             "contract_status": contract["status"],
             "contract_id": contract["contract_id"],

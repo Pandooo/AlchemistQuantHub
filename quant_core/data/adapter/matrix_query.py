@@ -147,6 +147,29 @@ def _is_event_state_snapshot(path: Path) -> bool:
     return False
 
 
+_NON_PIT_KEYWORDS = ("追溯修正快照", "非严格 PIT", "不得作为正式财务因子")
+
+
+def _check_non_pit_warning(path: Path, name: str) -> None:
+    """Emit a RuntimeWarning when matrix metadata signals non-PIT data."""
+    md_path = path.with_suffix(".md")
+    if not md_path.exists():
+        return
+    try:
+        text = md_path.read_text(encoding="utf-8")
+    except OSError:
+        return
+    for kw in _NON_PIT_KEYWORDS:
+        if kw in text:
+            warnings.warn(
+                f"matrix '{name}' 元数据含非 PIT 标记 ('{kw}')。"
+                f"该 matrix 不适合作为正式 PIT 因子输入，请改用 RiceQuant/Gild PIT 源。",
+                RuntimeWarning,
+                stacklevel=4,
+            )
+            return
+
+
 class MatrixAdapter:
     """统一查询接口。
 
@@ -443,6 +466,7 @@ class MatrixAdapter:
         path = self._ensure_matrix_ready(name, raw_paths=raw_paths, warn_stale=warn_stale)
         df = pd.read_parquet(path)
         event_state_snapshot = _is_event_state_snapshot(path)
+        _check_non_pit_warning(path, name)
 
         # ★ 双 index 架构: MultiIndex(ann_date, biz_date) → PIT 视图.
         # ann_date 是事件/公告/可见日, 是 PIT 截断轴；biz_date 是数据
