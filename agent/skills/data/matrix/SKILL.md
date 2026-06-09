@@ -1,6 +1,6 @@
 ---
 name: matrix
-description: matrix 层唯一总入口 — 定义 base/temp matrix 边界, 调度 quant_core.data.matrix 的 MatrixAdapter / MatrixBuilder / MatrixUpdater / MatrixAuditor / delete_matrix / CLI。触发词：/auto-data:matrix、构建/查询/更新/删除/审计 matrix。插件：auto-data
+description: matrix 层唯一总入口 — 定义 base (raw_direct/raw_state/source_normalized/factor) / temp matrix 边界, 调度 quant_core.data.matrix 的 MatrixAdapter / MatrixBuilder (含 build_factor_frame) / MatrixUpdater / MatrixAuditor / delete_matrix / CLI。触发词：/auto-data:matrix、构建/查询/更新/删除/审计 matrix。插件：auto-data
 argument-hint: [操作: routes | list | inspect | get | build | stale | delete | audit | catalog-rebuild]
 allowed-tools: [Read, Glob, Grep, Bash, Edit, AskUserQuestion]
 phase: forward
@@ -45,13 +45,14 @@ CLI 统一入口:
 
 ## 1. Matrix 定义
 
-`.data/matrix/` 是 raw 与 factor/strategy/web 之间的稳定基础数据协议层, 只允许三类:
+`.data/matrix/` 是 raw 与 factor/strategy/web 之间的稳定基础数据协议层, 允许四类:
 
-| class | 语义 | 允许处理 |
-|---|---|---|
-| `raw_direct` | raw 字段机械转宽表 | 字段选择、日期/代码规范化、stack→pivot |
-| `raw_state` | raw 区间/事件状态的 PIT 安全表达 | 完整事件日快照、区间状态还原 |
-| `source_normalized` | 源内规范化或供应商/源内可审计派生 | 必须写 `derivation` |
+| class | 语义 | 允许处理 | 准入条件 |
+|---|---|---|---|
+| `raw_direct` | raw 字段机械转宽表 | 字段选择、日期/代码规范化、stack→pivot | — |
+| `raw_state` | raw 区间/事件状态的 PIT 安全表达 | 完整事件日快照、区间状态还原 | — |
+| `source_normalized` | 源内规范化或供应商/源内可审计派生 | 必须写 `derivation` | `derivation` 非空 |
+| `factor` | 因子预计算基础指标 (如 ROE_Q/ROA_TTM/ROIC_Q) | 由 factor owner 维护, 非 raw 直转; 上游是其他 matrix | `owner_code` + `derivation`/`transform_desc` 非空 |
 
 `.data/temp_matrix/` 是 owner 可重建中间产物层, 命名:
 
@@ -67,15 +68,17 @@ temp_<src>_<region>_<asset>_<category>_<freq>_<indicator>
 - 任何构建 base/temp matrix 的代码必须使用 `MatrixBuilder`。
 - base matrix 禁止研究特征、策略公式、滚动统计、跨源融合、业务 universe 裁剪。
 - temp matrix 必须有 owner 和 rebuild hint; 可删除、可重建, 不作为稳定公共数据资产。
+- **factor matrix** 必须通过 `MatrixBuilder.build_factor_frame()` 构建; 必须指定 `owner_code` (维护者因子/管线代码) + `derivation`/`transform_desc` (可审计公式); 上游是其他 matrix (写入 `upstream_matrices`), 不直接引用 raw。
 - factor score cache 不属于 matrix, 不进入 `MatrixAdapter` / `MatrixBuilder`; 它由 cache/factor 层单独治理。
-- raw 不可被 factor/strategy/web 直接消费; raw 只能作为 MatrixBuilder 的输入。
+- raw 不可被 factor/strategy/web 直接消费; raw 只能作为 MatrixBuilder 的输入 (factor matrix 的输入是其他 base matrix, 间接依赖 raw)。
 - 删除 base matrix 默认要求 metadata 标 deprecated; 否则必须显式 `--allow-active`。
 
 ## 3. 内部路由
 
 | 输入名 | 读入口 | 写入口 | 物理路径 | 更新入口 |
 |---|---|---|---|---|
-| 非 `temp_` | `MatrixAdapter.get_matrix()` | `MatrixBuilder.build_base_matrix()` | `.data/matrix/` | `MatrixBuilder.update()` / `MatrixUpdater` |
+| 非 `temp_` (raw 类) | `MatrixAdapter.get_matrix()` | `MatrixBuilder.build_base_matrix()` | `.data/matrix/` | `MatrixBuilder.update()` / `MatrixUpdater` |
+| 非 `temp_` (factor 类) | `MatrixAdapter.get_matrix()` | `MatrixBuilder.build_factor_frame()` | `.data/matrix/` | owner factor/research 管线重建 |
 | `temp_...` | `MatrixAdapter.get_matrix()` | `MatrixBuilder.build_temp_matrix()` | `.data/temp_matrix/` | owner factor/strategy/research 管线 |
 
 `MatrixBuilder.route(name)` 和 CLI `routes` 是路由事实源。
@@ -127,19 +130,43 @@ registry 构建入口:
 .venv/bin/python3 -m quant_core.data.matrix build --from-registry <matrix_name> --force --json
 ```
 
+factor matrix 构建入口 (Python API, 无 CLI 快捷命令):
+
+```python
+from quant_core.data.matrix import MatrixBuilder
+
+builder = MatrixBuilder()
+builder.build_factor_frame(
+    matrix_df=df,                # MultiIndex(ann_date, biz_date) 宽表
+    matrix_name="ricequant_cn_eq_stock_profit_1d_roe_q",
+    md_meta={
+        "matrix_source": "RiceQuant 财务数据",
+        "transform_desc": "quarter(NP_parent - NONREC) / equity_parent",
+        "scope": "A 股全市场",
+        "frequency": "1d (报告期驱动)",
+    },
+    owner_code="legacy_single_factors_daily",
+    rebuild_hint=".venv/bin/python3 build_temp_matrices.py --factors ROE_Q",
+    upstream_matrices=["ricequant_cn_eq_stock_fininfo_is_q_...", "..."],
+)
+```
+
+`build_factor_frame()` 自动设置 `matrix_class="factor"`, 校验 `owner_code` 非空, 将 `upstream_matrices` 填入 `.md` §2 的上游 wiki-links。
+
 ## 5. Agent 执行顺序
 
 1. 先读 raw README / registry, 明确字段角色和 matrix form。
 2. 用 `routes` 判断目标是 base matrix 还是 temp matrix。
-3. base matrix 先做准入门控: `raw_direct/raw_state/source_normalized`。
-4. temp matrix 先确认 owner、rebuild hint、upstream matrix。
-5. 消费侧遇到缺失 base matrix, 先用 CLI `build --from-registry <name>` 或 `MatrixBuildExecutor.build(name)` 按 registry 显式重建；`ensure` / `MatrixBuilder.ensure()` 仅作 deprecated 兼容。
-6. 如果旧 matrix 名无法匹配 registry, 不硬塞旧名; 回到 raw 语义生成 canonical matrix 名, 然后修改消费侧 dependency。
-7. 构建只调用 `MatrixBuilder` 或 CLI `build` / `ensure`。
-8. 消费只调用 `MatrixAdapter` 或 CLI `get`。
-9. 更新只让 data-pipeline-update 产出 plan, 执行 matrix 节点时调用 `MatrixBuildExecutor`。
-10. 删除先 dry-run, base matrix 未 deprecated 不删。
-11. 结束后跑 `audit` / `catalog-rebuild` / 相关单测。
+3. **raw 类** base matrix 先做准入门控: `raw_direct/raw_state/source_normalized`。
+4. **factor 类** base matrix 先确认: owner_code、derivation/transform_desc、upstream_matrices; 构建走 `build_factor_frame()`。
+5. temp matrix 先确认 owner、rebuild hint、upstream matrix。
+6. 消费侧遇到缺失 base matrix, 先用 CLI `build --from-registry <name>` 或 `MatrixBuildExecutor.build(name)` 按 registry 显式重建；`ensure` / `MatrixBuilder.ensure()` 仅作 deprecated 兼容。factor matrix 不走 registry, 由 owner 管线脚本重建。
+7. 如果旧 matrix 名无法匹配 registry, 不硬塞旧名; 回到 raw 语义生成 canonical matrix 名, 然后修改消费侧 dependency。
+8. 构建只调用 `MatrixBuilder` 或 CLI `build` / `ensure`。
+9. 消费只调用 `MatrixAdapter` 或 CLI `get`。
+10. 更新只让 data-pipeline-update 产出 plan, 执行 matrix 节点时调用 `MatrixBuildExecutor`。factor matrix 更新由 owner 脚本驱动, 不走 data-pipeline-update。
+11. 删除先 dry-run, base matrix 未 deprecated 不删。
+12. 结束后跑 `audit` / `catalog-rebuild` / 相关单测。
 
 ## 6. 禁止项
 
@@ -148,3 +175,4 @@ registry 构建入口:
 - 禁止把 `temp_*` 写入 `.data/matrix/`。
 - 禁止把 factor score cache 接到 MatrixAdapter/MatrixBuilder。
 - 禁止在本 skill 中复制 raw_to_matrix 细节; 细节属于 `quant_core.data.matrix` 与 registry。
+- 禁止 factor matrix 绕过 `build_factor_frame()` 直接调 `build_base_matrix()` — 后者不校验 factor 准入条件。

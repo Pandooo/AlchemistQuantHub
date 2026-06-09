@@ -29,16 +29,16 @@ quant_core/
 │   ├── retriever.py              main agent 经验检索 (替代旧版 subagent)
 │   └── citation.py               引用记录 (append-only citations.jsonl)
 ├── data/
-│   ├── matrix/                   ★ 稳定公共入口: MatrixAdapter / MatrixBuilder / MatrixUpdater / MatrixAuditor / delete_matrix + CLI
+│   ├── matrix/                   ★ 稳定公共入口: MatrixAdapter / MatrixBuilder (含 build_factor_frame) / MatrixUpdater / MatrixAuditor / delete_matrix + CLI
 │   ├── adapter/                  ★ 底层实现: raw/matrix 转换 + 查询
 │   │   ├── raw_to_matrix.py
 │   │   ├── matrix_updater.py     (含 OTV/OTTV/OTIV 增量)
 │   │   ├── catalog_builder.py
 │   │   ├── matrix_catalog.py     ★ 反向检索 (M1.5a)
-│   │   ├── matrix_governance.py  ★ base/temp matrix 准入 + temp 缺失/过期错误
+│   │   ├── matrix_governance.py  ★ base (raw_direct/raw_state/source_normalized/factor) / temp matrix 准入 + temp 缺失/过期错误
 │   │   ├── time_consistency.py
 │   │   ├── matrix_query.py       MatrixAdapter
-│   │   ├── md_generator.py
+│   │   ├── md_generator.py       ★ 4 节 .md 渲染 (factor 类: §1 含 owner_code/rebuild_hint, §2 渲染上游 matrix)
 │   │   ├── cache_writer.py       ★ cache 子目录式落地 + meta.md
 │   │   └── form_handlers/        5 形态: ov/otv/ootv/ottv/otiv
 │   ├── raw_layer/                ★ M1.5a: RawSpec / RawLoader / RawCatalog
@@ -202,8 +202,8 @@ from quant_core.runtime import (
 | 模块 | 职责 | 不做 |
 |------|------|------|
 | factor | BaseFactor 定义 (单一范式, 1.0.0a8 移除 DAG) + execute_factor 求值 + FactorRunner 标准计算器 + FactorClassRegistry 因子类发现 + validators / templates / dependency_graph + score 后标准评价 + 前视审计 | 不做因子研究本身 (在 factor/research/) |
-| data/matrix | matrix 标准增删改查入口；MatrixAdapter 对 `temp_*` 自动分流到 `.data/temp_matrix`; MatrixBuilder 包装 base/temp matrix 构建; MatrixBuildExecutor 统一 registry build/update/custom builder 执行; MatrixAuditor/delete_matrix 提供治理抓手; 写后同步 CATALOG/StateIndex | 不覆盖 factor score cache; 不直接拉 raw; 不承载研究/策略业务逻辑; 不自动改写 registry |
-| data/adapter | matrix 底层实现层: raw_to_matrix / form_handlers / catalog / governance / PIT query | 不作为 agent 和应用的新公共入口; 不做数据接入脚本 |
+| data/matrix | matrix 标准增删改查入口；MatrixAdapter 对 `temp_*` 自动分流到 `.data/temp_matrix`; MatrixBuilder 包装 base/temp/factor matrix 构建 (`build_base_matrix` + `build_temp_matrix` + `build_factor_frame`); MatrixBuildExecutor 统一 registry build/update/custom builder 执行; MatrixAuditor/delete_matrix 提供治理抓手; 写后同步 CATALOG/StateIndex | 不覆盖 factor score cache; 不直接拉 raw; 不承载研究/策略业务逻辑; 不自动改写 registry |
+| data/adapter | matrix 底层实现层: raw_to_matrix / form_handlers / catalog / governance (4 类 base: raw_direct/raw_state/source_normalized/factor + temp_matrix) / PIT query / md_generator (factor 类 §1 渲染 owner_code/rebuild_hint, §2 渲染上游 matrix) | 不作为 agent 和应用的新公共入口; 不做数据接入脚本 |
 | data/raw_layer | raw 元数据 + 加载抽象 | 不实际拉数据 (在 data/pipeline/) |
 | data/dq | 数据质量检查 | 不修复数据 (生成报告) |
 | data/align | 五方一致性审计 | 不强制阻塞流程 (生成警告) |
