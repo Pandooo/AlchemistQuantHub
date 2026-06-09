@@ -99,7 +99,7 @@ skip-allowed: false
 - 若设置 backtest `universe`, 必须同步声明截面预处理口径: `winsorize_sigma` / `standardize`; 行业中性化还必须给 `industry_scheme` 或 `industry_field`
 - 同一类 winsorize / neutralize / standardize 不得在 factor post_process 与 backtest preprocess 中无说明重复执行; 处理域不同才允许重复, 并需写入 SPEC.7.2.1
 - 模型类因子必须在 SPEC.7.4 声明 `training_mode`、`runtime_env`、`artifact_inputs`; `training_mode=inference_only` 且缺 artifact 时直接失败
-- 缺 matrix 时停止, 路由 `auto-data:ricequant` 或 `auto-data:gild` + `matrix-build`; 不在 backtest skill 内绕过 matrix 写数据
+- 缺 matrix 时停止, 路由 `auto-data:ricequant` 或 `auto-data:gild` + `matrix`; 不在 backtest skill 内绕过 matrix 写数据
 
 CLI 覆盖只用于用户临时测试, 必须在命令行显式出现; 不允许在脚本里悄悄补默认。
 

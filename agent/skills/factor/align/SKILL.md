@@ -99,6 +99,43 @@ skip-allowed: true                          # 无原始报告时自动跳过
 
 **输出聚合**: total_anchors / n_within / n_above / n_below / n_flag / n_unmatched. 任一 `flag` → AskUser 中断让用户决策迭代方向.
 
+#### §3.1.3 人工验收例外
+
+当新版实现严格按当前 PIT raw 与已确认公式计算, 但旧样本存在明确 legacy 数据异常、历史可见性异常或供应商 PIT 版本差异时, 允许在 align 验收层登记 `manual_accept_exceptions`。该机制只影响验收状态, 不得改因子公式、score 产物或后处理结果。
+
+财务因子特殊规则: 若公式已由旧脚本/R 脚本语义确认, 且正式输入按 RiceQuant PIT raw 计算；即使与旧版样本相关性低于阈值, 只要 RQ/Gild/Wind 三源 PIT debug 证明偏差来自供应商历史版本或 legacy 样本可见性差异, 也可登记人工破格。Wind 在这里仅用于旧版公式/样本验证, 不得反向替代 RQ 成为正式财务输入。
+
+每条例外必须包含:
+
+| 字段 | 含义 |
+|---|---|
+| `scope` | 受影响口径, 如 `n_raw` |
+| `dates` | 受影响切片日期 |
+| `symbols` | 受影响资产 |
+| `reason` | 人工破格原因 |
+| `evidence` | 可复查证据, 至少包含旧值/新值或交叉验证结果 |
+| `accept_type` | 例外类型, 如 `legacy_data_artifact` / `legacy_visibility_artifact` |
+
+验收报告必须同时保留 `raw_min_pearson` 与 `adjusted_min_pearson`; 若 raw 未过阈值但剔除登记例外后过线, 状态记为 `ACCEPTED_EXCEPTION`, 并记录 `exception_count`。破格条件必须收紧为:
+
+1. 新版公式更符合 SPEC、旧脚本或会计语义。
+2. 差异集中在少数 symbol/date, 不是全截面系统偏差。
+3. 至少一个独立数据源或原始脚本证据能证明不是新版公式胡算。
+4. 破格只影响 align pass/fail, 不改 score 产物。
+5. 每条破格都可由 `reason/evidence` 审计复查。
+
+#### §3.1.4 财务指标三源 PIT Debug
+
+完全依靠财务 raw 再加工的因子若与旧版低相关, 禁止先按相关性倒推替代源或改公式。必须先做数据层对齐:
+
+1. 从失败口径中定位一个代表异常值, 记录 `factor/scope/date/symbol/current/legacy/diff`。
+2. 沿公式拆到最小财务指标, 明确 `symbol/indicator/report_period`。
+3. 通过 `MatrixAdapter` 分别拉取 RQ、Wind、Gild 三源在同一 `T` 的完整 PIT 可见版本, 保留 `ann_date/biz_date/value/statement_type` 等版本字段。
+4. 判断三源分歧属于字段口径、报告期选择、公告日/实际公告日语义、修正版本, 还是旧样本异常。
+5. 只有三源 PIT 证据支持时才修改 SPEC/代码; 若新版严格 PIT 更合理而旧样本异常集中, 或公式正确但 RQ PIT 与旧样本存在供应商版本差异, 只登记 `manual_accept_exceptions`。
+
+对 Wind 财务 raw, 若同时存在 `ann_dt` 与 `actual_ann_dt`, 必须核查哪一个才是修正版本的实际可见日。发现 `ann_dt` 保留原报告公告日、`actual_ann_dt` 暴露修正公告日时, 不得把该 Wind matrix 当作严格 PIT 证据源。
+
 ### §3.2 数据合约复审
 
 根据 §3.1 锚点偏差方向, 重审数据差异是否为根因:

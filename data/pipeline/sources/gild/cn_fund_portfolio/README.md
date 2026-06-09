@@ -4,8 +4,9 @@
 
 从 `.data/raw/gild/cn_fund_portfolio/` 公募基金季报前十大重仓股明细，结合 `.data/raw/gild/cn_fund_basicinfo/` 基金基本信息和中信一级行业状态 matrix，生成 TEAM 行业轮动策略三需要的行业级基金调仓方向统计。
 
-当前入口生成四个 matrix:
+当前入口生成五类 matrix:
 
+- `.data/matrix/gild_cn_fund_portfolio_ootv_long.parquet`
 - `.data/matrix/gild_cn_eq_industry_fund_portfolio_quarterly_buy_ratio.parquet`
 - `.data/matrix/gild_cn_eq_industry_fund_portfolio_quarterly_n_count.parquet`
 - `.data/matrix/gild_cn_fund_portfolio_quarterly_t_leading_score.parquet`
@@ -30,6 +31,8 @@
 ## 使用
 
 ```bash
+.venv/bin/python3 data/pipeline/sources/gild/cn_fund_portfolio/build_portfolio_long_matrix.py --dry-run
+.venv/bin/python3 data/pipeline/sources/gild/cn_fund_portfolio/build_portfolio_long_matrix.py
 .venv/bin/python3 data/pipeline/sources/gild/cn_fund_portfolio/build_industry_flow_matrix.py --dry-run
 .venv/bin/python3 data/pipeline/sources/gild/cn_fund_portfolio/build_industry_flow_matrix.py
 .venv/bin/python3 data/pipeline/sources/gild/cn_fund_portfolio/build_team_fund_factor_matrix.py --dry-run

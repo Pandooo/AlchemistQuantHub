@@ -27,7 +27,7 @@ Featurize 数据集管理工具 — 上传、预检、列表、删除私有数�
 
 依赖:
     - featurize CLI (pip install featurize) — 上传时必须
-    - config/featurize.yaml 中配置 api_token + user_id（查询/删除时必须）
+    - config/auto_compute.yaml#featurize 中配置 api_token + user_id（查询/删除时必须）
 """
 
 from __future__ import annotations
@@ -50,6 +50,15 @@ DATA_DIR = ROOT / ".data"
 MATRIX_DIR = DATA_DIR / "matrix"
 CACHE_DIR = DATA_DIR  # 上传整个 .data 目录 (含 matrix/)
 
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from agent.skills.compute.config import (  # noqa: E402
+    get_platform_config,
+    save_platform_config,
+    update_platform_config,
+)
+
 # Featurize API
 API_BASE = "https://featurize.cn/bus/api/v1"
 
@@ -61,30 +70,22 @@ UPLOAD_EXCLUDES = {
 
 
 def _load_config() -> dict:
-    """加载 featurize.yaml 配置。"""
-    cfg_path = ROOT / "config" / "featurize.yaml"
-    if not cfg_path.exists():
-        print("[ERROR] 未找到配置文件: config/featurize.yaml")
+    """加载 Featurize 配置。"""
+    data = get_platform_config("featurize")
+    if not data:
+        print("[ERROR] 未找到配置: config/auto_compute.yaml#featurize")
         print("  请先通过 sync.py 保存配置")
         sys.exit(1)
-    import yaml
-    with open(cfg_path) as f:
-        return yaml.safe_load(f) or {}
+    return data
 
 
 def _save_config(updates: dict):
-    """更新 featurize.yaml 中的指定字段。"""
-    cfg_path = ROOT / "config" / "featurize.yaml"
-    import yaml
-    with open(cfg_path) as f:
-        data = yaml.safe_load(f) or {}
-    data.update(updates)
-    with open(cfg_path, "w") as f:
-        yaml.dump(data, f, default_flow_style=False, allow_unicode=True)
+    """更新 auto_compute.yaml#featurize 中的指定字段。"""
+    update_platform_config("featurize", updates)
 
 
 def _save_dataset_uuid(uuid: str):
-    """更新 featurize.yaml 中的 dataset_uuid。"""
+    """更新 auto_compute.yaml#featurize 中的 dataset_uuid。"""
     _save_config({"dataset_uuid": uuid})
     print(f"  dataset_uuid 已更新: {uuid}")
 
@@ -93,12 +94,9 @@ def _register_dataset(uuid: str, name: str = ""):
     """将新上传的数据集 UUID 注册到本地注册表。
 
     Featurize API 不支持枚举用户私有数据集，因此维护本地注册表
-    (featurize.yaml 中 uploaded_datasets 列表) 实现 list/cleanup。
+    (auto_compute.yaml#featurize 中 uploaded_datasets 列表) 实现 list/cleanup。
     """
-    cfg_path = ROOT / "config" / "featurize.yaml"
-    import yaml
-    with open(cfg_path) as f:
-        data = yaml.safe_load(f) or {}
+    data = get_platform_config("featurize")
     registry: list[dict] = data.get("uploaded_datasets") or []
     # 去重
     if any(r["uuid"] == uuid for r in registry):
@@ -109,20 +107,15 @@ def _register_dataset(uuid: str, name: str = ""):
         "uploaded": datetime.now().strftime("%Y-%m-%d %H:%M"),
     })
     data["uploaded_datasets"] = registry
-    with open(cfg_path, "w") as f:
-        yaml.dump(data, f, default_flow_style=False, allow_unicode=True)
+    save_platform_config("featurize", data)
 
 
 def _unregister_dataset(uuid: str):
     """从本地注册表移除指定数据集。"""
-    cfg_path = ROOT / "config" / "featurize.yaml"
-    import yaml
-    with open(cfg_path) as f:
-        data = yaml.safe_load(f) or {}
+    data = get_platform_config("featurize")
     registry: list[dict] = data.get("uploaded_datasets") or []
     data["uploaded_datasets"] = [r for r in registry if r["uuid"] != uuid]
-    with open(cfg_path, "w") as f:
-        yaml.dump(data, f, default_flow_style=False, allow_unicode=True)
+    save_platform_config("featurize", data)
 
 
 def _api_request(method: str, path: str, token: str,
@@ -360,7 +353,7 @@ def do_list(config: dict):
     """列出已知的私有数据集（基于本地注册表 + API 逐个查询）。
 
     Featurize API 不支持枚举用户私有数据集，因此使用
-    featurize.yaml 中的 uploaded_datasets 注册表 + dataset_uuid 逐个查询。
+    auto_compute.yaml#featurize 中的 uploaded_datasets 注册表 + dataset_uuid 逐个查询。
     """
     api_token = config.get("api_token", "")
     if not api_token:
@@ -427,7 +420,7 @@ def do_delete(config: dict, uuids: list[str]):
     for uid in uuids:
         if uid == cache_uuid:
             print(f"  [SKIP] {uid} — 这是当前 .cache 数据集，拒绝删除")
-            print(f"         如确需删除，请先更新 featurize.yaml 中的 dataset_uuid")
+            print(f"         如确需删除，请先更新 auto_compute.yaml#featurize 中的 dataset_uuid")
             continue
 
         # 先查询名称
@@ -562,7 +555,7 @@ def do_upload(path: Path | None, dry_run: bool, no_wait: bool, config: dict):
         print(f"\n{'='*50}")
         print(f".cache 数据集上传成功!")
         print(f"  UUID: {ds_id}")
-        print(f"  配置已自动更新 (config/featurize.yaml)")
+        print(f"  配置已自动更新 (config/auto_compute.yaml#featurize)")
         print(f"{'='*50}")
     else:
         print(f"\n{'='*50}")

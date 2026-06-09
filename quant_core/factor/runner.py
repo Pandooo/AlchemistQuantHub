@@ -24,7 +24,7 @@ from typing import Any, Callable
 
 import pandas as pd
 
-from quant_core.data.adapter import MatrixAdapter
+from quant_core.data.matrix import MatrixAdapter, is_temp_matrix_name
 from quant_core.data.adapter.event_state import sparse_observation_asof_to_calendar
 from quant_core.data.universe import (
     Universe,
@@ -256,156 +256,188 @@ class FactorRunner(Runner):
         post_steps = getattr(factor, "post_processing", ())
         post_results: dict[str, pd.DataFrame] | None = None
         if post_steps and not artifact_only:
-            from quant_core.factor.post_process import apply_post_processing
             active_post_steps = tuple(
                 step for step in sorted(post_steps, key=lambda p: p.index)
                 if not (skip_post and step.name in skip_post)
             )
-            post_fields = tuple(
-                dict.fromkeys(
-                    str(step.params.get("field", ""))
-                    for step in active_post_steps
-                    if step.params.get("field", "")
-                )
-            )
-            post_field_steps = {
-                field: tuple(
-                    step for step in active_post_steps
-                    if str(step.params.get("field", "")) == field
-                )
-                for field in post_fields
-            }
-            post_field_data: dict[str, pd.DataFrame] = {}
-            if data_loader:
-                for pp_field in post_fields:
-                    needs_state_panel = any(
-                        (
-                            step.method == "neutralize"
-                            and (
-                                bool(step.params.get("as_industry_dummy", False))
-                                or str(step.params.get("method", "")) == "group_zscore"
-                            )
-                        )
-                        or step.method == "industry_group_zscore"
-                        for step in post_field_steps.get(pp_field, ())
-                    )
-                    try:
-                        if needs_state_panel:
-                            post_field_data[pp_field] = MatrixAdapter().load_state_panel(
-                                pp_field,
-                                calendar=factor_values.index,
-                                universe=list(factor_values.columns),
-                            )
-                        else:
-                            post_field_data[pp_field] = data_loader(pp_field)
-                    except Exception:
-                        if needs_state_panel:
-                            try:
-                                post_field_data[pp_field] = data_loader(pp_field)
-                            except Exception:
-                                pass
-                        else:
-                            pass
-            needs_history = any(step.method == "ts_standardize" for step in active_post_steps)
-            if progress_callback:
-                progress_callback({
-                    "factor_code": factor_code,
-                    "event": "post_process_start",
-                    "total": int(len(factor_values.index)),
-                    "steps": [step.name for step in active_post_steps],
-                    "fields": list(post_field_data),
-                })
-            # 对每个 bar (日期) 逐行应用后处理。大型面板只收集调用方需要落盘的步骤；
-            # 未收集的中间步骤仍逐日参与计算，但不常驻内存。
             collect_names = (
                 {str(name) for name in collect_post_step_names}
                 if collect_post_step_names is not None
                 else None
             )
-            terminal_step_name = active_post_steps[-1].name if active_post_steps else ""
-            alias_final_to_terminal = (
-                bool(terminal_step_name)
-                and collect_post_steps
-                and (collect_names is None or terminal_step_name in collect_names)
-            )
-            processed_frames: dict[str, pd.DataFrame] = {}
-
-            def ensure_post_frame(name: str) -> pd.DataFrame:
-                frame = processed_frames.get(name)
-                if frame is None:
-                    frame = pd.DataFrame(
-                        index=factor_values.index,
-                        columns=factor_values.columns,
-                        dtype="float64",
-                    )
-                    processed_frames[name] = frame
-                return frame
-
-            if collect_post_steps:
-                for step in active_post_steps:
-                    if collect_names is None or step.name in collect_names:
-                        ensure_post_frame(step.name)
-            if not alias_final_to_terminal:
-                ensure_post_frame("final")
-
-            for pos, date_str in enumerate(factor_values.index, start=1):
-                raw_row = factor_values.loc[date_str]
-                # 构造 bar_data: 各 dep 取该日期行 (后处理 field 必须已在 dependency 中声明)
-                bar_data_proxy: dict[str, pd.DataFrame] = {}
-                for pp_field, full in post_field_data.items():
-                    try:
-                        bar_data_proxy[pp_field] = full.loc[:date_str].tail(1)
-                    except Exception:
-                        bar_data_proxy[pp_field] = full.reindex([date_str])
-                step_results = apply_post_processing(
-                    raw_row, active_post_steps, bar_data_proxy, skip=skip_post,
-                    history=factor_values.loc[:date_str] if needs_history else None,
-                )
-                for name, series in step_results.items():
-                    if name == "raw":
-                        continue
-                    if name == "final" and alias_final_to_terminal:
-                        continue
-                    if name != "final" and not collect_post_steps:
-                        continue
-                    if (
-                        name != "final"
-                        and collect_names is not None
-                        and name not in collect_names
-                    ):
-                        continue
-                    target = ensure_post_frame(name)
-                    common_columns = target.columns.intersection(series.index)
-                    if len(common_columns):
-                        target.loc[date_str, common_columns] = series.reindex(common_columns)
-                if progress_callback and progress_every and (
-                    pos == 1 or pos == len(factor_values.index) or pos % progress_every == 0
-                ):
+            if not active_post_steps:
+                if progress_callback:
                     progress_callback({
                         "factor_code": factor_code,
-                        "event": "post_process_progress",
-                        "done": int(pos),
+                        "event": "post_process_start",
                         "total": int(len(factor_values.index)),
-                        "current_date": str(date_str),
+                        "steps": [],
+                        "fields": [],
                     })
+                post_results = {}
+                if collect_post_steps and (collect_names is None or "raw" in collect_names):
+                    post_results["raw"] = factor_values
+                post_results["final"] = factor_values
+                if progress_callback:
+                    progress_callback({
+                        "factor_code": factor_code,
+                        "event": "post_process_done",
+                        "total": int(len(factor_values.index)),
+                        "outputs": list(post_results),
+                    })
+            else:
+                from quant_core.factor.post_process import apply_post_processing
 
-            # 合并为 DataFrame (每个步骤一个)
-            post_results = {}
-            if collect_post_steps and (collect_names is None or "raw" in collect_names):
-                post_results["raw"] = factor_values
-            post_results.update(processed_frames)
-            if alias_final_to_terminal and terminal_step_name in post_results:
-                post_results["final"] = post_results[terminal_step_name]
-            if progress_callback:
-                progress_callback({
-                    "factor_code": factor_code,
-                    "event": "post_process_done",
-                    "total": int(len(factor_values.index)),
-                    "outputs": list(post_results),
-                })
-            # 最终因子值用 "final" 版本
-            if "final" in post_results and not post_results["final"].empty:
-                factor_values = post_results["final"]
+                post_fields = tuple(
+                    dict.fromkeys(
+                        str(step.params.get("field", ""))
+                        for step in active_post_steps
+                        if step.params.get("field", "")
+                    )
+                )
+                post_field_steps = {
+                    field: tuple(
+                        step for step in active_post_steps
+                        if str(step.params.get("field", "")) == field
+                    )
+                    for field in post_fields
+                }
+                post_field_data: dict[str, pd.DataFrame] = {}
+                if data_loader:
+                    for pp_field in post_fields:
+                        needs_state_panel = any(
+                            (
+                                step.method == "neutralize"
+                                and (
+                                    bool(step.params.get("as_industry_dummy", False))
+                                    or str(step.params.get("method", "")) == "group_zscore"
+                                )
+                            )
+                            or step.method == "industry_group_zscore"
+                            for step in post_field_steps.get(pp_field, ())
+                        )
+                        use_state_panel = needs_state_panel and not is_temp_matrix_name(pp_field)
+                        try:
+                            if use_state_panel:
+                                post_field_data[pp_field] = MatrixAdapter().load_state_panel(
+                                    pp_field,
+                                    calendar=factor_values.index,
+                                    universe=list(factor_values.columns),
+                                )
+                            else:
+                                post_field_data[pp_field] = data_loader(pp_field)
+                        except Exception:
+                            if use_state_panel:
+                                try:
+                                    post_field_data[pp_field] = data_loader(pp_field)
+                                except Exception:
+                                    pass
+                            elif needs_state_panel:
+                                try:
+                                    post_field_data[pp_field] = MatrixAdapter().load_state_panel(
+                                        pp_field,
+                                        calendar=factor_values.index,
+                                        universe=list(factor_values.columns),
+                                    )
+                                except Exception:
+                                    pass
+                            else:
+                                pass
+                needs_history = any(step.method == "ts_standardize" for step in active_post_steps)
+                if progress_callback:
+                    progress_callback({
+                        "factor_code": factor_code,
+                        "event": "post_process_start",
+                        "total": int(len(factor_values.index)),
+                        "steps": [step.name for step in active_post_steps],
+                        "fields": list(post_field_data),
+                    })
+                # 对每个 bar (日期) 逐行应用后处理。大型面板只收集调用方需要落盘的步骤；
+                # 未收集的中间步骤仍逐日参与计算，但不常驻内存。
+                terminal_step_name = active_post_steps[-1].name
+                alias_final_to_terminal = (
+                    bool(terminal_step_name)
+                    and collect_post_steps
+                    and (collect_names is None or terminal_step_name in collect_names)
+                )
+                processed_frames: dict[str, pd.DataFrame] = {}
+
+                def ensure_post_frame(name: str) -> pd.DataFrame:
+                    frame = processed_frames.get(name)
+                    if frame is None:
+                        frame = pd.DataFrame(
+                            index=factor_values.index,
+                            columns=factor_values.columns,
+                            dtype="float64",
+                        )
+                        processed_frames[name] = frame
+                    return frame
+
+                if collect_post_steps:
+                    for step in active_post_steps:
+                        if collect_names is None or step.name in collect_names:
+                            ensure_post_frame(step.name)
+                if not alias_final_to_terminal:
+                    ensure_post_frame("final")
+
+                for pos, date_str in enumerate(factor_values.index, start=1):
+                    raw_row = factor_values.loc[date_str]
+                    # 构造 bar_data: 各 dep 取该日期行 (后处理 field 必须已在 dependency 中声明)
+                    bar_data_proxy: dict[str, pd.DataFrame] = {}
+                    for pp_field, full in post_field_data.items():
+                        try:
+                            bar_data_proxy[pp_field] = full.loc[:date_str].tail(1)
+                        except Exception:
+                            bar_data_proxy[pp_field] = full.reindex([date_str])
+                    step_results = apply_post_processing(
+                        raw_row, active_post_steps, bar_data_proxy, skip=skip_post,
+                        history=factor_values.loc[:date_str] if needs_history else None,
+                    )
+                    for name, series in step_results.items():
+                        if name == "raw":
+                            continue
+                        if name == "final" and alias_final_to_terminal:
+                            continue
+                        if name != "final" and not collect_post_steps:
+                            continue
+                        if (
+                            name != "final"
+                            and collect_names is not None
+                            and name not in collect_names
+                        ):
+                            continue
+                        target = ensure_post_frame(name)
+                        common_columns = target.columns.intersection(series.index)
+                        if len(common_columns):
+                            target.loc[date_str, common_columns] = series.reindex(common_columns)
+                    if progress_callback and progress_every and (
+                        pos == 1 or pos == len(factor_values.index) or pos % progress_every == 0
+                    ):
+                        progress_callback({
+                            "factor_code": factor_code,
+                            "event": "post_process_progress",
+                            "done": int(pos),
+                            "total": int(len(factor_values.index)),
+                            "current_date": str(date_str),
+                        })
+
+                # 合并为 DataFrame (每个步骤一个)
+                post_results = {}
+                if collect_post_steps and (collect_names is None or "raw" in collect_names):
+                    post_results["raw"] = factor_values
+                post_results.update(processed_frames)
+                if alias_final_to_terminal and terminal_step_name in post_results:
+                    post_results["final"] = post_results[terminal_step_name]
+                if progress_callback:
+                    progress_callback({
+                        "factor_code": factor_code,
+                        "event": "post_process_done",
+                        "total": int(len(factor_values.index)),
+                        "outputs": list(post_results),
+                    })
+                # 最终因子值用 "final" 版本
+                if "final" in post_results and not post_results["final"].empty:
+                    factor_values = post_results["final"]
             if isinstance(symbol_membership, pd.DataFrame):
                 aligned_membership = symbol_membership.reindex(
                     index=factor_values.index, columns=factor_values.columns,
@@ -756,13 +788,13 @@ class FactorRunner(Runner):
         if data_loader is not None:
             df = data_loader(self.close_field)
         else:
-            from quant_core.data.adapter.matrix_query import MatrixAdapter
+            from quant_core.data.matrix import MatrixAdapter
             # ★ field_registry 已弃用: close_field 直接是 matrix 全名
             df = MatrixAdapter().get_matrix(self.close_field, warn_stale=False)
         df = df.copy()
         # ★ 双 index 处理: MultiIndex(ann_date, biz_date) → 扁平化
         if isinstance(df.index, pd.MultiIndex) and df.index.nlevels == 2:
-            df = df.reset_index(level="ann_date", drop=True)
+            df = df.sort_index().reset_index(level="biz_date", drop=True)
             df = df[~df.index.duplicated(keep="last")]
         from quant_core.factor.execute import _normalize_date_index, _normalize_symbol_columns
         _normalize_date_index(df)
@@ -786,11 +818,11 @@ class FactorRunner(Runner):
             if data_loader is not None:
                 adj = data_loader(self.adj_factor_field)
             else:
-                from quant_core.data.adapter.matrix_query import MatrixAdapter
+                from quant_core.data.matrix import MatrixAdapter
                 adj = MatrixAdapter().get_matrix(self.adj_factor_field, warn_stale=False)
             adj = adj.copy()
             if isinstance(adj.index, pd.MultiIndex) and adj.index.nlevels == 2:
-                adj = adj.reset_index(level="ann_date", drop=True)
+                adj = adj.sort_index().reset_index(level="biz_date", drop=True)
                 adj = adj[~adj.index.duplicated(keep="last")]
             _normalize_date_index(adj)
             _normalize_symbol_columns(adj)
@@ -834,7 +866,7 @@ def make_loader(
     Q6 优先级: local_factor_codes > FactorClassRegistry > MatrixCatalog (always);
               命中 factor_code 后, research 优先 rounds, standard 仅 cache.
     """
-    from quant_core.data.adapter.matrix_query import MatrixAdapter
+    from quant_core.data.matrix import MatrixAdapter
     if registry is None:
         registry = FactorClassRegistry().discover()
     reg = registry
@@ -889,6 +921,7 @@ def make_loader(
         return adapter.get_matrix(field, warn_stale=False)
     setattr(loader, "_aqh_matrix_root", adapter.matrix_root)
     setattr(loader, "_aqh_code_style", adapter.code_style)
+    setattr(loader, "_aqh_matrix_adapter", adapter)
     return loader
 
 

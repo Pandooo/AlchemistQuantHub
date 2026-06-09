@@ -1,6 +1,6 @@
 """Build Wind matrix inputs required by legacy_single_factors_daily.
 
-The script only converts already-landed Wind raw tables through raw_to_matrix.
+The script only converts already-landed Wind raw tables through MatrixBuilder.
 It does not fetch raw data and does not combine supplier tables into factor
 features. Factor-specific aggregation stays in the consumer layer.
 """
@@ -14,11 +14,11 @@ from typing import Iterable
 
 import pandas as pd
 
-from quant_core.data.adapter import raw_to_matrix
 from quant_core.data.adapter.event_state import (
     build_event_state_snapshots,
     event_state_snapshots_to_otv,
 )
+from quant_core.data.matrix import MatrixBuilder
 
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -38,10 +38,21 @@ QUOTE_FIELDS = [
 ]
 WIND_INDUSTRY_QUOTE_FIELDS = [*QUOTE_FIELDS, "mv_total"]
 WANDA_QUOTE_FIELDS = [*QUOTE_FIELDS, "mv_total"]
+ALL_INDEX_CLOSE_MATRIX = "wind_cn_eq_index_1d_s_dq_close"
+ALL_INDEX_CLOSE_SOURCES = [
+    "cn_eq_index_mktinfo_1d",
+    "cn_eq_index_wind_industries_mktinfo_1d",
+]
 STOCK_VALINFO_FIELDS = [
     "s_val_mv",
     "s_dq_mv",
+    "s_val_pe_ttm",
+    "s_val_pb_new",
+    "s_price_div_dps",
     "net_incr_cash_cash_equ_ttm",
+    "net_profit_parent_comp_ttm",
+    "oper_rev_ttm",
+    "tot_shr_today",
 ]
 CONSENSUS_ROLLING_FIELDS = [
     "net_profit",
@@ -51,10 +62,20 @@ CONSENSUS_ROLLING_TYPES = [
     "YOY",
     "YOY2",
 ]
+FININFO_IS_Q_FIELDS = [
+    "net_profit_after_ded_nr_lp",
+]
+FININD_Q_FIELDS = [
+    "s_qfa_deductedprofit",
+]
 
 
 def _today() -> str:
     return datetime.now(UTC).date().isoformat()
+
+
+def _matrix_path(matrix_name: str) -> Path:
+    return Path(MatrixBuilder(MATRIX_ROOT).route(matrix_name)["parquet_path"])
 
 
 def _yearly_paths(raw_dir: Path) -> list[Path]:
@@ -146,12 +167,12 @@ def build_quote_matrices(
     written: list[Path] = []
     for field in fields:
         matrix_name = f"{matrix_prefix}_{field}"
-        out_path = MATRIX_ROOT / f"{matrix_name}.parquet"
+        out_path = _matrix_path(matrix_name)
         if out_path.exists() and not overwrite:
             print(f"skip existing: {out_path}")
             continue
         written.extend(
-            raw_to_matrix(
+            MatrixBuilder(MATRIX_ROOT).build_from_raw(
                 raw_df=raw[["wind_code", "trade_dt", field]],
                 matrix_name=matrix_name,
                 form="OTV",
@@ -171,12 +192,100 @@ def build_quote_matrices(
                     reason=reason,
                     limitations=limitations,
                 ),
-                matrix_root=MATRIX_ROOT,
                 user="agent",
                 version="v1",
             )
         )
         print(f"wrote: {out_path}")
+    return written
+
+
+def build_all_index_close_matrix(*, overwrite: bool, dry_run: bool) -> list[Path]:
+    frames: list[pd.DataFrame] = []
+    source_rows: dict[str, int] = {}
+    for source_dataset in ALL_INDEX_CLOSE_SOURCES:
+        raw_dir = RAW_ROOT / source_dataset
+        raw = _normalize_quote(
+            _read_yearly(raw_dir, ["wind_code", "trade_dt", "s_dq_close"]),
+            ["s_dq_close"],
+        )[["wind_code", "trade_dt", "s_dq_close"]].dropna(subset=["s_dq_close"])
+        raw["source_dataset"] = source_dataset
+        source_rows[source_dataset] = int(len(raw))
+        frames.append(raw)
+    raw = pd.concat(frames, ignore_index=True)
+    before_dedup = len(raw)
+    raw = (
+        raw.sort_values(["trade_dt", "wind_code", "source_dataset"])
+        .drop_duplicates(subset=["trade_dt", "wind_code"], keep="last")
+        .copy()
+    )
+    summary = {
+        "matrix_name": ALL_INDEX_CLOSE_MATRIX,
+        "source_rows": source_rows,
+        "rows_before_dedup": int(before_dedup),
+        "rows": int(len(raw)),
+        "duplicate_keys_removed": int(before_dedup - len(raw)),
+        "codes": int(raw["wind_code"].nunique()) if len(raw) else 0,
+        "start": str(raw["trade_dt"].min().date()) if len(raw) else None,
+        "end": str(raw["trade_dt"].max().date()) if len(raw) else None,
+        "has_881001": bool(raw["wind_code"].eq("881001.WI").any()) if len(raw) else False,
+    }
+    print(summary)
+    if dry_run:
+        return []
+
+    out_path = _matrix_path(ALL_INDEX_CLOSE_MATRIX)
+    if out_path.exists() and not overwrite:
+        print(f"skip existing: {out_path}")
+        return []
+
+    today = _today()
+    symbols = sorted(raw["wind_code"].drop_duplicates())
+    written = MatrixBuilder(MATRIX_ROOT).build_from_raw(
+        raw_df=raw[["wind_code", "trade_dt", "s_dq_close"]],
+        matrix_name=ALL_INDEX_CLOSE_MATRIX,
+        form="OTV",
+        fields_spec={
+            "date_col": "trade_dt",
+            "ann_date_col": "trade_dt",
+            "biz_date_col": "trade_dt",
+            "symbol_col": "wind_code",
+            "field": "s_dq_close",
+            "symbols": symbols,
+        },
+        md_meta={
+            "matrix_source": "wind.cn_eq_index_mktinfo_1d + wind.cn_eq_index_wind_industries_mktinfo_1d — s_dq_close",
+            "matrix_class": "source_normalized",
+            "derivation": (
+                "同一 Wind 数据源内将普通指数 AIndexEODPrices 与 Wind 行业/自编指数 "
+                "AIndexWindIndustriesEOD 的同结构字段 (trade_dt, wind_code, s_dq_close) 合并为统一指数收盘价矩阵；"
+                "不做收益、筛选、滚动或因子层业务处理。重复 (trade_dt, wind_code) 按源顺序保留最后一条。"
+            ),
+            "transform_desc": "OTV source-normalized union of Wind ordinary and Wind self/industry index closes",
+            "initialized_at": today,
+            "updated_at": today,
+            "initialized_by": "agent",
+            "update_reason": "generic Wind index close matrix replacing legacy 881001-only close input",
+            "raw_path": ".data/raw/wind/cn_eq_index_mktinfo_1d/",
+            "raw_fields": ["wind_code", "trade_dt", "s_dq_close"],
+            "extract_snippet": (
+                "read cn_eq_index_mktinfo_1d and cn_eq_index_wind_industries_mktinfo_1d yearly partitions; "
+                "concat same-schema close rows; drop duplicate (trade_dt, wind_code); pivot field=s_dq_close"
+            ),
+            "scope": "Wind 普通指数 + Wind 行业/自编指数全量",
+            "time_range": "",
+            "adjusted": "不复权",
+            "frequency": "1d",
+            "known_limitations": [
+                "该矩阵合并同一 Wind 源内两张指数行情表的收盘价字段；raw 原始表结构仍分别保留。",
+                "第二个上游 raw 为 [[raw/wind/cn_eq_index_wind_industries_mktinfo_1d/README|cn_eq_index_wind_industries_mktinfo_1d]]。",
+                "需要特定指数时由消费侧按 wind_code 切列，例如 UMR 因子使用 881001.WI。",
+            ],
+        },
+        user="agent",
+        version="v1",
+    )
+    print(f"wrote: {out_path}")
     return written
 
 
@@ -250,7 +359,7 @@ def build_consensus_rolling_matrices(*, overwrite: bool, dry_run: bool) -> list[
         typed = raw.loc[raw["rolling_type"].eq(rolling_type)].copy()
         for field in CONSENSUS_ROLLING_FIELDS:
             matrix_name = f"wind_cn_eq_stock_consensus_rolling_{field}_{rolling_type.lower()}"
-            out_path = MATRIX_ROOT / f"{matrix_name}.parquet"
+            out_path = _matrix_path(matrix_name)
             if out_path.exists() and not overwrite:
                 print(f"skip existing: {out_path}")
                 continue
@@ -264,7 +373,7 @@ def build_consensus_rolling_matrices(*, overwrite: bool, dry_run: bool) -> list[
                 print(f"skip empty: {matrix_name}")
                 continue
             written.extend(
-                raw_to_matrix(
+                MatrixBuilder(MATRIX_ROOT).build_from_raw(
                     raw_df=matrix_raw,
                     matrix_name=matrix_name,
                     form="OTV",
@@ -281,12 +390,179 @@ def build_consensus_rolling_matrices(*, overwrite: bool, dry_run: bool) -> list[
                         rolling_type=rolling_type,
                         today=today,
                     ),
-                    matrix_root=MATRIX_ROOT,
                     user="agent",
                     version="v1",
                 )
             )
             print(f"wrote: {out_path}")
+    return written
+
+
+def _normalize_fininfo(raw: pd.DataFrame, fields: Iterable[str]) -> pd.DataFrame:
+    df = raw.copy()
+    df["wind_code"] = df["wind_code"].astype(str).str.strip().str.upper()
+    df["ann_dt"] = pd.to_datetime(df["ann_dt"], errors="coerce").dt.normalize()
+    df["report_period"] = pd.to_datetime(df["report_period"], errors="coerce").dt.normalize()
+    if "statement_type" in df.columns:
+        df["statement_type"] = df["statement_type"].astype(str).str.strip()
+        df = df[df["statement_type"].eq("408001000")]
+    for field in fields:
+        df[field] = pd.to_numeric(df[field], errors="coerce")
+    return df.dropna(subset=["wind_code", "ann_dt", "report_period"])
+
+
+def _fininfo_meta(
+    *,
+    source_dataset: str,
+    field: str,
+    today: str,
+    include_statement_type: bool = True,
+) -> dict[str, object]:
+    raw_fields = ["wind_code", "ann_dt", "report_period", field]
+    if include_statement_type:
+        raw_fields.insert(3, "statement_type")
+    return {
+        "matrix_source": f"wind.{source_dataset} — {field}",
+        "transform_desc": (
+            "OTV dual-index pivot ann_dt/report_period x wind_code -> field; "
+            "filter statement_type=408001000 when available"
+        ),
+        "initialized_at": today,
+        "updated_at": today,
+        "initialized_by": "agent",
+        "update_reason": "legacy_single_factors_daily strict Wind financial PIT inputs",
+        "raw_path": f".data/raw/wind/{source_dataset}/",
+        "raw_fields": raw_fields,
+        "extract_snippet": (
+            "read all yearly partitions <= current year; "
+            "filter statement_type=408001000; pivot field by ann_dt/report_period"
+        ),
+        "scope": "Wind A 股全市场财务 PIT",
+        "time_range": "",
+        "adjusted": "不复权",
+        "frequency": "quarterly_report_pit",
+        "known_limitations": [
+            "matrix 仅机械透视已落地 Wind 财务 raw 分区字段, 不做因子层同比/环比/TTM 等业务处理",
+            "财务矩阵 index 为 MultiIndex(ann_date, biz_date); 因子消费必须通过 preserve_pit_history 保留公告日截断",
+            "Wind 财务 raw 的 Q 目录已经按源内单季口径落地; 本 matrix 不再二次做季度差分",
+        ],
+    }
+
+
+def build_fininfo_is_q_matrices(*, overwrite: bool, dry_run: bool) -> list[Path]:
+    source_dataset = "cn_eq_stock_fininfo/is/Q"
+    raw_dir = RAW_ROOT / "cn_eq_stock_fininfo" / "is" / "Q"
+    columns = ["wind_code", "ann_dt", "report_period", "statement_type", *FININFO_IS_Q_FIELDS]
+    raw = _normalize_fininfo(_read_yearly(raw_dir, columns), FININFO_IS_Q_FIELDS)
+    summary = {
+        "dataset": source_dataset,
+        "rows": int(len(raw)),
+        "codes": int(raw["wind_code"].nunique()) if len(raw) else 0,
+        "ann_start": str(raw["ann_dt"].min().date()) if len(raw) else None,
+        "ann_end": str(raw["ann_dt"].max().date()) if len(raw) else None,
+        "report_start": str(raw["report_period"].min().date()) if len(raw) else None,
+        "report_end": str(raw["report_period"].max().date()) if len(raw) else None,
+        "fields": FININFO_IS_Q_FIELDS,
+    }
+    print(summary)
+    if dry_run:
+        return []
+
+    today = _today()
+    symbols = sorted(raw["wind_code"].drop_duplicates())
+    written: list[Path] = []
+    for field in FININFO_IS_Q_FIELDS:
+        matrix_name = f"wind_cn_eq_stock_fininfo_is_q_{field}"
+        out_path = _matrix_path(matrix_name)
+        if out_path.exists() and not overwrite:
+            print(f"skip existing: {out_path}")
+            continue
+        matrix_raw = raw[["wind_code", "ann_dt", "report_period", field]].dropna(subset=[field])
+        if matrix_raw.empty:
+            print(f"skip empty: {matrix_name}")
+            continue
+        written.extend(
+            MatrixBuilder(MATRIX_ROOT).build_from_raw(
+                raw_df=matrix_raw,
+                matrix_name=matrix_name,
+                form="OTV",
+                fields_spec={
+                    "date_col": "ann_dt",
+                    "ann_date_col": "ann_dt",
+                    "biz_date_col": "report_period",
+                    "symbol_col": "wind_code",
+                    "field": field,
+                    "symbols": symbols,
+                },
+                md_meta=_fininfo_meta(
+                    source_dataset=source_dataset,
+                    field=field,
+                    today=today,
+                ),
+                user="agent",
+                version="v1",
+            )
+        )
+        print(f"wrote: {out_path}")
+    return written
+
+
+def build_finind_q_matrices(*, overwrite: bool, dry_run: bool) -> list[Path]:
+    source_dataset = "cn_eq_stock_finind"
+    raw_dir = RAW_ROOT / source_dataset
+    columns = ["wind_code", "ann_dt", "report_period", *FININD_Q_FIELDS]
+    raw = _normalize_fininfo(_read_yearly(raw_dir, columns), FININD_Q_FIELDS)
+    summary = {
+        "dataset": source_dataset,
+        "rows": int(len(raw)),
+        "codes": int(raw["wind_code"].nunique()) if len(raw) else 0,
+        "ann_start": str(raw["ann_dt"].min().date()) if len(raw) else None,
+        "ann_end": str(raw["ann_dt"].max().date()) if len(raw) else None,
+        "report_start": str(raw["report_period"].min().date()) if len(raw) else None,
+        "report_end": str(raw["report_period"].max().date()) if len(raw) else None,
+        "fields": FININD_Q_FIELDS,
+    }
+    print(summary)
+    if dry_run:
+        return []
+
+    today = _today()
+    symbols = sorted(raw["wind_code"].drop_duplicates())
+    written: list[Path] = []
+    for field in FININD_Q_FIELDS:
+        matrix_name = f"wind_cn_eq_stock_finind_q_{field}"
+        out_path = _matrix_path(matrix_name)
+        if out_path.exists() and not overwrite:
+            print(f"skip existing: {out_path}")
+            continue
+        matrix_raw = raw[["wind_code", "ann_dt", "report_period", field]].dropna(subset=[field])
+        if matrix_raw.empty:
+            print(f"skip empty: {matrix_name}")
+            continue
+        written.extend(
+            MatrixBuilder(MATRIX_ROOT).build_from_raw(
+                raw_df=matrix_raw,
+                matrix_name=matrix_name,
+                form="OTV",
+                fields_spec={
+                    "date_col": "ann_dt",
+                    "ann_date_col": "ann_dt",
+                    "biz_date_col": "report_period",
+                    "symbol_col": "wind_code",
+                    "field": field,
+                    "symbols": symbols,
+                },
+                md_meta=_fininfo_meta(
+                    source_dataset=source_dataset,
+                    field=field,
+                    today=today,
+                    include_statement_type=False,
+                ),
+                user="agent",
+                version="v1",
+            )
+        )
+        print(f"wrote: {out_path}")
     return written
 
 
@@ -346,12 +622,12 @@ def _write_event_matrix(
     print(summary)
     if dry_run:
         return []
-    out_path = MATRIX_ROOT / f"{matrix_name}.parquet"
+    out_path = _matrix_path(matrix_name)
     if out_path.exists() and not overwrite:
         print(f"skip existing: {out_path}")
         return []
     symbols = sorted(df["wind_code"].drop_duplicates())
-    return raw_to_matrix(
+    return MatrixBuilder(MATRIX_ROOT).build_from_raw(
         raw_df=df,
         matrix_name=matrix_name,
         form="OTV",
@@ -370,7 +646,6 @@ def _write_event_matrix(
             today=_today(),
             limitations=limitations,
         ),
-        matrix_root=MATRIX_ROOT,
         user="agent",
         version="v1",
     )
@@ -451,7 +726,7 @@ def _wind_l1_codes() -> pd.DataFrame:
 
 def build_wind_l1_member_matrix(*, overwrite: bool, dry_run: bool) -> list[Path]:
     matrix_name = "wind_cn_eq_stock_industry_wind_l1_index_code_id"
-    out_path = MATRIX_ROOT / f"{matrix_name}.parquet"
+    out_path = _matrix_path(matrix_name)
     codes = _wind_l1_codes()
     members = pd.read_parquet(
         RAW_ROOT / "cn_eq_index_wind_members" / "all.parquet",
@@ -497,7 +772,7 @@ def build_wind_l1_member_matrix(*, overwrite: bool, dry_run: bool) -> list[Path]
     if out_path.exists() and not overwrite:
         print(f"skip existing: {out_path}")
         return []
-    return raw_to_matrix(
+    return MatrixBuilder(MATRIX_ROOT).build_from_raw(
         raw_df=long_df,
         matrix_name=matrix_name,
         form="OTV",
@@ -543,7 +818,6 @@ def build_wind_l1_member_matrix(*, overwrite: bool, dry_run: bool) -> list[Path]
                 "index 为成员变更事件日, 不是日频交易日",
             ],
         },
-        matrix_root=MATRIX_ROOT,
         user="agent",
         version="v1",
     )
@@ -592,6 +866,8 @@ def build_dataset(name: str, *, overwrite: bool, dry_run: bool) -> list[Path]:
             overwrite=overwrite,
             dry_run=dry_run,
         )
+    if name == "index_close_all":
+        return build_all_index_close_matrix(overwrite=overwrite, dry_run=dry_run)
     if name == "stock_valinfo":
         return build_quote_matrices(
             source_dataset="cn_eq_stock_valinfo",
@@ -609,6 +885,10 @@ def build_dataset(name: str, *, overwrite: bool, dry_run: bool) -> list[Path]:
         )
     if name == "consensus_rolling":
         return build_consensus_rolling_matrices(overwrite=overwrite, dry_run=dry_run)
+    if name == "fininfo_is_q":
+        return build_fininfo_is_q_matrices(overwrite=overwrite, dry_run=dry_run)
+    if name == "finind_q":
+        return build_finind_q_matrices(overwrite=overwrite, dry_run=dry_run)
     if name == "aog_events":
         return build_aog_event_matrices(overwrite=overwrite, dry_run=dry_run)
     if name == "wind_l1_members":
@@ -625,8 +905,11 @@ def main() -> None:
             "index_mkt",
             "wanda",
             "wind_industry_mkt",
+            "index_close_all",
             "stock_valinfo",
             "consensus_rolling",
+            "fininfo_is_q",
+            "finind_q",
             "aog_events",
             "wind_l1_members",
             "all",
@@ -643,8 +926,11 @@ def main() -> None:
             "index_mkt",
             "wanda",
             "wind_industry_mkt",
+            "index_close_all",
             "stock_valinfo",
             "consensus_rolling",
+            "fininfo_is_q",
+            "finind_q",
             "aog_events",
             "wind_l1_members",
         ]

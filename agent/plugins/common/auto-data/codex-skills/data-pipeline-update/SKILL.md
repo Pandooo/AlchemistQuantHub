@@ -1,6 +1,6 @@
 ---
 name: data-pipeline-update
-description: "数据三级链路自动更新编排 skill。当 raw 已由供应商 skill、人工搬运、hook、cron 或 plugin 调度更新后，使用本 skill 根据 raw 水位和数据血缘发现受影响的 matrix、standard factor cache、standard strategy cache，生成拓扑增量更新 plan，按计划构建可并行执行单元，并完成 align/dq/StateIndex 校验。边界：不负责 raw 拉取，不绕过 matrix-build/factor-standard/strategy runner，不手写 matrix/cache 路径。"
+description: "数据三级链路自动更新编排 skill。当 raw 已由供应商 skill、人工搬运、hook、cron 或 plugin 调度更新后，使用本 skill 根据 raw 水位和数据血缘发现受影响的 matrix、standard factor cache、standard strategy cache，生成拓扑增量更新 plan，按计划构建可并行执行单元，并完成 align/dq/StateIndex 校验。边界：不负责 raw 拉取，不绕过 matrix/factor-standard/strategy runner，不手写 matrix/cache 路径。"
 ---
 
 # auto-data:data-pipeline-update

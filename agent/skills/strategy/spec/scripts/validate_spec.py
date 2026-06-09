@@ -377,7 +377,7 @@ def check_matrix_references(spec_md: str) -> list[tuple[str, str]]:
     """SPEC.5 数据合约引用的 matrix 名能在 MatrixCatalog 找到 (软警告)."""
     issues: list[tuple[str, str]] = []
     try:
-        from quant_core.data.adapter import MatrixCatalog
+        from quant_core.data.matrix import MatrixCatalog
         cat = MatrixCatalog()
         existing: set[str] = set()
         for src in ("gild", "gogoal", "ricequant", "wind", "ifind", "mysteel", "manual"):
@@ -394,7 +394,7 @@ def check_matrix_references(spec_md: str) -> list[tuple[str, str]]:
     missing = refs - existing
     if missing:
         issues.append(("WARN",
-            f"SPEC.5 引用 {len(missing)} 个 matrix 不在 catalog (matrix-build 未跑): "
+            f"SPEC.5 引用 {len(missing)} 个 matrix 不在 catalog (matrix 未跑): "
             f"{sorted(missing)[:3]}{'...' if len(missing) > 3 else ''}"
         ))
     return issues

@@ -8,7 +8,6 @@ from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
-from quant_core.data.adapter.matrix_catalog import MatrixCatalog
 from quant_core.data.adapter.md_generator import (
     AlternativeRefs,
     Limits,
@@ -18,6 +17,7 @@ from quant_core.data.adapter.md_generator import (
     auto_alternatives_4_1,
     auto_alternatives_4_2,
 )
+from quant_core.data.matrix import MatrixCatalog
 from quant_core.data.raw_layer import RawCatalog
 
 

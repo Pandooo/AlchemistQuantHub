@@ -6,6 +6,7 @@
     python cli.py ricequant phase 1
     python cli.py ricequant update cn_cs_quote_1d
     python cli.py ricequant backfill-fields cn_cs_factor_financial_1d --fields new_factor_a,new_factor_b
+    python cli.py ricequant backfill-wide-columns cn_risk_specific_return_1d --dry-run
     python cli.py ricequant run-all-factors --start-year 2010 --end-year 2026
     python cli.py ricequant clean cn_cs_fin/cf/ALL -y 2020 2021
     python cli.py ricequant verify cn_cs_fin/cf/ALL
@@ -151,13 +152,54 @@ def backfill_fields(
     )
 
 
+@cli.command("backfill-wide-columns")
+@click.argument("dataset")
+@click.option("--years", "-y", multiple=True, type=int, help="限定年份；不传则覆盖已有年度分区")
+@click.option("--target-year", type=int, help="用指定年份的 schema 作为目标；默认用所有年份列名并集")
+@click.option("--columns", help="逗号分隔目标列集合；优先级高于 --target-year")
+@click.option("--batch-size", type=int, help="覆盖 config.yaml 的批量代码数")
+@click.option("--overwrite", is_flag=True, help="已有列也用新拉数据覆盖非空值")
+@click.option("--dry-run", is_flag=True, help="只计算缺列，不请求 API、不写 parquet")
+def backfill_wide_columns(
+    dataset: str,
+    years: tuple[int, ...],
+    target_year: int | None,
+    columns: str | None,
+    batch_size: int | None,
+    overwrite: bool,
+    dry_run: bool,
+):
+    """宽表 schema 补齐，只请求年度缺失列并按 date 并回。"""
+    _setup_logging()
+    from data.pipeline.sources.ricequant.pipeline import RqPipeline
+
+    column_list = None
+    if columns:
+        column_list = [col.strip() for col in columns.split(",") if col.strip()]
+    pipeline = RqPipeline()
+    result = pipeline.backfill_wide_columns(
+        dataset,
+        years=list(years) or None,
+        target_year=target_year,
+        columns=column_list,
+        batch_size=batch_size,
+        overwrite=overwrite,
+        dry_run=dry_run,
+    )
+    action = "宽表缺列盘点" if dry_run else "宽表缺列补全"
+    click.echo(
+        f"{action}完成: {result['dataset']} target_cols={result['target_columns']} "
+        f"requested_cols={result['requested_columns']} rows={result['rows']:,}"
+    )
+
+
 @cli.command("run-all-factors")
 @click.option("--years", "-y", multiple=True, type=int, help="限定年份；多值时仍按倒序执行")
 @click.option("--start-year", type=int, default=2010, show_default=True, help="不传 --years 时的起始年份")
 @click.option("--end-year", type=int, default=None, help="不传 --years 时的结束年份，默认当前年")
-@click.option("--field-chunk-size", type=int, default=25, show_default=True, help="每个 chunk 的因子字段数")
+@click.option("--field-chunk-size", type=int, default=1000, show_default=True, help="每个 chunk 的因子字段数")
 @click.option("--code-batch-size", type=int, default=200, show_default=True, help="每次请求的股票代码数")
-@click.option("--dataset-root", default="cn_cs_factor_all_1d", show_default=True, help="raw 落盘根目录")
+@click.option("--dataset-root", default="cn_cs_factor_all_1d_chunk1000", show_default=True, help="raw 落盘根目录")
 @click.option("--limit-chunks", type=int, default=None, help="仅运行前 N 个字段 chunk，用于 smoke/续跑")
 @click.option("--workers", type=int, default=1, show_default=True, help="同一 chunk 内并行拉取的进程数")
 @click.option("--force", is_flag=True, help="忽略已有 schema，强制重拉")
@@ -193,6 +235,76 @@ def run_all_factors(
         f"chunks={result['chunk_count']} completed={len(result['completed'])} "
         f"skipped={len(result['skipped'])} empty={len(result['empty'])} "
         f"quota_stopped={result['quota_stopped']}"
+    )
+
+
+@cli.command("update-all-factors")
+@click.option("--years", "-y", multiple=True, type=int, help="限定年份；默认当前年")
+@click.option("--field-chunk-size", type=int, default=1000, show_default=True, help="每个 chunk 的因子字段数")
+@click.option("--code-batch-size", type=int, default=200, show_default=True, help="每次请求的股票代码数")
+@click.option("--dataset-root", default="cn_cs_factor_all_1d_chunk1000", show_default=True, help="raw 落盘根目录")
+@click.option("--limit-chunks", type=int, default=None, help="仅运行前 N 个字段 chunk，用于 smoke/续跑")
+@click.option("--workers", type=int, default=1, show_default=True, help="同一 chunk 内并行拉取的进程数")
+def update_all_factors(
+    years: tuple[int, ...],
+    field_chunk_size: int,
+    code_batch_size: int,
+    dataset_root: str,
+    limit_chunks: int | None,
+    workers: int,
+):
+    """按已有 stockpart parquet 最大日期增量刷新 RQData get_factor 全量 A 股日频因子。"""
+    _setup_logging()
+    from data.pipeline.sources.ricequant.pipeline import RqPipeline
+
+    pipeline = RqPipeline()
+    result = pipeline.update_all_factors(
+        years=list(years) or None,
+        field_chunk_size=field_chunk_size,
+        code_batch_size=code_batch_size,
+        dataset_root=dataset_root,
+        limit_chunks=limit_chunks,
+        workers=workers,
+    )
+    click.echo(
+        f"全量因子增量刷新结束: factors={result['factor_count']:,} "
+        f"chunks={result['chunk_count']} completed={len(result['completed'])} "
+        f"skipped={len(result['skipped'])} empty={len(result['empty'])} "
+        f"quota_stopped={result['quota_stopped']}"
+    )
+
+
+@cli.command("split-factor-years")
+@click.option("--years", "-y", multiple=True, type=int, help="限定年份；默认拆分所有已有年度 parquet")
+@click.option("--field-chunk-size", type=int, default=1000, show_default=True, help="每个 chunk 的因子字段数")
+@click.option("--dataset-root", default="cn_cs_factor_all_1d_chunk1000", show_default=True, help="raw 落盘根目录")
+@click.option("--limit-chunks", type=int, default=None, help="仅处理前 N 个字段 chunk")
+@click.option("--code-batch-size", type=int, default=200, show_default=True, help="每个 stockpart 的股票代码数")
+@click.option("--keep-year-files", is_flag=True, help="拆分成功后保留年度 parquet/json")
+def split_factor_years(
+    years: tuple[int, ...],
+    field_chunk_size: int,
+    dataset_root: str,
+    limit_chunks: int | None,
+    code_batch_size: int,
+    keep_year_files: bool,
+):
+    """把 chunk_XXXX/YYYY.parquet 拆回 year=YYYY/batch_*.parquet。"""
+    _setup_logging()
+    from data.pipeline.sources.ricequant.pipeline import RqPipeline
+
+    pipeline = RqPipeline()
+    result = pipeline.split_all_factor_years(
+        years=list(years) or None,
+        field_chunk_size=field_chunk_size,
+        dataset_root=dataset_root,
+        limit_chunks=limit_chunks,
+        code_batch_size=code_batch_size,
+        drop_year_files=not keep_year_files,
+    )
+    click.echo(
+        f"因子年度文件拆分结束: split={len(result['split'])} "
+        f"skipped={len(result['skipped'])} errors={len(result['errors'])}"
     )
 
 

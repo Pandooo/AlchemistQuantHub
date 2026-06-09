@@ -189,7 +189,7 @@ physics_factors = [e for e in entities if e.get("pipeline_method", {}).get("plug
 
 #### 3.2 数据缺口补齐子流程 (Phase 2 内嵌)
 
-与 auto-factor-replicate 相同: construct 发现缺 matrix 时路由到 [[agent/skills/data/matrix-build/SKILL.md|/auto-data:matrix-build]]。standard 节点校验 research 私有脚本不含 raw→matrix 实逻辑。
+与 auto-factor-replicate 相同: construct 发现缺 matrix 时路由到 [[agent/skills/data/matrix/SKILL.md|/auto-data:matrix]]。standard 节点校验 research 私有脚本不含 raw→matrix 实逻辑。
 
 #### 3.3 旁路由 (standard 完成后)
 
@@ -242,7 +242,7 @@ physics_factors = [e for e in entities if e.get("pipeline_method", {}).get("plug
 | skill (条件, 物理专属) | [[agent/skills/factor/physics-align/SKILL.md\|physics-align]] | Phase 3.5 理论对齐审计 |
 | skill (主线, 共享) | [[agent/skills/factor/standard/SKILL.md\|standard]] | Phase 4 标准化入库 |
 | skill (旁路由, 共享) | [[agent/skills/factor/experience/SKILL.md\|experience]] | 经验蒸馏 |
-| 跨插件 skill | [[agent/skills/data/matrix-build/SKILL.md\|matrix-build]] (auto-data) | 数据缺口补齐 |
+| 跨插件 skill | [[agent/skills/data/matrix/SKILL.md\|matrix]] (auto-data) | 数据缺口补齐 |
 | 派生产物 | `factor/research/<user>/<name>/manifest.json` | per-research 流水线方法事实源 |
 | 派生产物 | StateIndex (`query.list_entities("factor_research")`) | 全局状态仪表盘 |
 | 经验落点 | `.data/experience/auto-factor-physics/{user}/factors/` | standard 后旁路由写入 |

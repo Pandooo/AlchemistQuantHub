@@ -39,7 +39,7 @@ auto-web/
 ## 与 quant_core 的依赖
 
 - `quant_core.factor.runner.FactorRunner` — 因子计算 (通过沙箱 `run_factor()` 封装)
-- `quant_core.data.adapter.MatrixAdapter` — 数据读取 (通过沙箱 `read_matrix()` 封装)
+- `quant_core.data.matrix.MatrixAdapter` — 数据读取 (通过沙箱 `read_matrix()` 封装)
 
 ## 状态
 

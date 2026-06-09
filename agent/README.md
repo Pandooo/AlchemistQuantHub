@@ -39,7 +39,7 @@ agent/
 
 | 模块 | forward | align | backward |
 |------|---------|-------|---------|
-| 数据 | data-fetch / matrix-build | data-align / dq | matrix-update / catalog-rebuild / data-pool-update |
+| 数据 | data-fetch / matrix | data-align / dq | matrix-update / catalog-rebuild / data-pool-update |
 | 因子 private | auto-factor-replicate: spec / construct / backtest | align / plugin-contract-audit / workflow-audit | experience |
 | 因子 standard | factor-standardize | factor-standard-audit | factor-pool-update |
 | 策略 research | strategy / construct / backtest | align (7 层) | experience |
@@ -47,7 +47,7 @@ agent/
 | quant_core | auto-quant-core: improve | align | archive |
 | 全局脚手架 | plugin-build | audit / plugin-contract-audit / workflow-audit | evolve |
 
-总 skill 数 ≈ 29+ (含 literature 2 + data 10 + factor 7 + strategy 6 + model 7 + web 2 + compute 1 + scaffold 5)
+总 skill 数 ≈ 30+ (含 literature 2 + data 10 + factor 7 + strategy 6 + model 7 + web 2 + compute 2 + scaffold 5)
 
 ## skill 路径约定
 

@@ -39,7 +39,7 @@ skip-allowed: true
 | `load_factor_class` / `load_factor_classes` | `quant_core.factor.factor_class_registry` | 加载入口 |
 | `DEFAULT_TEMPLATE` / `render_default_template` | `quant_core.factor.templates` | 骨架模板 |
 | `execute_factor` | `quant_core.factor` | 冒烟执行 |
-| `MatrixAdapter` | `quant_core.data.adapter` | exploration/CP dry-load 取数, 不进入 factor.py |
+| `MatrixAdapter` | `quant_core.data.matrix` | exploration/CP dry-load 取数, 不进入 factor.py |
 
 **铁律**: factor.py 内**只**从 `quant_core.factor` 导入。
 
@@ -102,7 +102,7 @@ construct 的 CP0-2 与共享 construct 一致, 只是额外检查 `THEORY.md` �
 ### CP1: 数据 dry-load
 
 加载 factor.py, 验证所有 Dependency 与 Mask 声明的 matrix / 上游 factor 字段可获取。
-- FAIL → 数据缺口子流程 (路由到 `/auto-data:matrix-build`)
+- FAIL → 数据缺口子流程 (路由到 `/auto-data:matrix`)
 - 不允许在 physics-construct 内临时手写 raw→matrix 正式逻辑; 需要新 matrix 时遵循共享 construct 的数据支线路径
 
 ### CP2: 5-bar smoke

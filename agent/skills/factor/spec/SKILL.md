@@ -34,7 +34,7 @@ SPEC.md 是 factor.py 的"合约文件" — **它的每个字段最终落地到 
 | header **factor_code / factor_name / author / version / category / market / frequency / description** (§2.1) | `BaseFactor.{factor_code/factor_name/...}` 8 个 class 字段 (`base.py`) | `validate_spec.py` 结构校验 + `validate_factor()` 代码校验 |
 | `SPEC.3` 因子参数词汇表 + header `frequency` | `execute_factor` 内部 `_filter_rebal_dates` 控制 score 计算频率 (`execute.py`)；公式参数进入 `Factor.calc()` / `PostProcess` / `Dependency.window` | `validate_spec.py` 参数标注校验 + `validate_factor()` 代码校验 |
 | `SPEC.4` 因子定义的公式 / 伪代码 / 时序 | `Factor.calc(self, data)` 或 `calc(self, data, *, data_meta=None)` 实现 (签名由 `validators._validate_class` 检查; `data_meta` 含 `FieldMeta` resample 元信息) | `validate_factor()` |
-| `SPEC.5` 数据合约的字段名 + matrix 名 + mask 声明 | `Dependency(field, window)` + `Mask(field, rule, value, applies_to)` (`base.py`)；`MatrixAdapter.get_matrix(matrix_name)` (`data.adapter`) | `validate_spec.py` matrix 引用存在性 + align skill 比对 SPEC ↔ factor.py |
+| `SPEC.5` 数据合约的字段名 + matrix 名 + mask 声明 | `Dependency(field, window)` + `Mask(field, rule, value, applies_to)` (`base.py`)；`MatrixAdapter.get_matrix(matrix_name)` (`quant_core.data.matrix`) | `validate_spec.py` matrix 引用存在性 + align skill 比对 SPEC ↔ factor.py |
 | `SPEC.6` 因子集声明 | `FactorRunner.run_many(factors, score_dir, start, end, universe, ...)` 按 `FactorDependencyGraph`/registry 拓扑顺序跑多 Factor / matrix_derived 上游 | `validate_spec.py` 的 `check_factor_set_declaration` |
 | `SPEC.7` Backtest 参数表 | `FactorScoreBacktestParams(...)` + `run_score_backtest(score_path, output_dir, params, ...)` (`backtest.py`); `rebalance_period` 替代 legacy `horizons` | `validate_spec.py` 结构校验 + `post_spec_check.py` 参数表回检 |
 | `SPEC.8` Backtest 预期 + 中间锚点 | 读取 `run_score_backtest()` 标准产物 (`summary.parquet` / `ic_series.parquet` / `group_nav.parquet` 等) 后由 align(full) 对账 | **`align/scripts/spec_diff.py` 区间判定 (仅 align(full), construct 不验)** |
@@ -183,7 +183,7 @@ SPEC 编写前, 必须判定因子的**架构路径**, 此判定决定 SPEC 结�
 
 讨论数据需求时优先匹配本地缓存. **数据结构随管线迭代频繁变化** — 主 agent 不得预设数据源列表 / 路径结构 / 字段名 / 分区方式. 委派 auto-data-ops subagent 现场探索 (Read-only).
 
-**默认路径**: 单字段 / 少量需求, 主 agent 直接调 `quant_core.data.adapter.MatrixCatalog.get_by_field(...)` 现场查, 不委派.
+**默认路径**: 单字段 / 少量需求, 主 agent 直接调 `quant_core.data.matrix.MatrixCatalog.get_by_field(...)` 现场查, 不委派.
 
 **委派 auto-data-ops** 两种任务:
 
@@ -313,7 +313,7 @@ SPEC.md 文档结构扁平化, 全部使用整数顶级章节. 触发条件汇�
 |------|---------|---------|
 | 字段语义 | 读 .md 确认含义 + 单位 | 仅凭字段名推断 (字段名相似但语义不同的高频错误源) |
 | 字段对照 | 列原研报源字段 vs 实际 matrix 字段 + 语义差异 | 直接套, 不记录差异 |
-| 缺口处理 | 标 `[缺]` + 路由 `/auto-data:matrix-build` | 假设存在, construct 才发现 |
+| 缺口处理 | 标 `[缺]` + 路由 `/auto-data:matrix` | 假设存在, construct 才发现 |
 
 **数据源切换对照** (research_replication + 实际数据源 ≠ 原文数据源时必填):
 
@@ -456,7 +456,7 @@ SPEC 编写过程中, agent 必须按因子属性判定以下章节是否触发.
 |---------|------------|-------------------|------------|
 | 研报来源 | header `origin = research_replication` | `SPEC.1` 来源 + 溯源标注; `SPEC.4` 口径歧义消融; `SPEC.8` 中间锚点 | §2.3 / §2.6 / §2.10 |
 | 数据源切换 | 实际数据源 ≠ 原研报数据源 | `SPEC.5` 数据源切换对照表 | §2.7 |
-| matrix 字段缺口 | `SPEC.5` 引用字段不存在 | `[缺]` 标注 + 数据缺口表 → 路由 `/auto-data:matrix-build` | §2.7 |
+| matrix 字段缺口 | `SPEC.5` 引用字段不存在 | `[缺]` 标注 + 数据缺口表 → 路由 `/auto-data:matrix` | §2.7 |
 | 数据过滤需求 | 原文/作者要求过滤 ST / 停牌 / 涨跌停 / 流动性下限 | `SPEC.5` Mask 声明 | §2.7 |
 | 因子集 (多因子 OR 多阶段) | factor.py 内 ≥ 2 个 Factor 类 OR `架构路径 = multi_stage` (§1.3 判定) OR `origin = "matrix_derived"` | `SPEC.6` 因子集声明 (多因子基础 + matrix_derived 子段) | §2.8 |
 | Backtest 非默认参数 | 报告/用户指定调仓、建仓延迟、分组数、基准、行业中性、过滤、复权等口径 | `SPEC.7` Backtest 参数表 | §2.9 |
@@ -550,7 +550,7 @@ SPEC.9 前视清单: [N 项] ✓/✗
 | Python API | `quant_core.factor.BaseFactor` 8 字段 | SPEC header → factor.py 落点 (§0) |
 | Python API | `quant_core.factor.FactorClassRegistry().discover()` | 因子族检测动态发现 (§1.2) |
 | Python API | `quant_core.factor.ops` + `operators/*.md` + `catalog.yaml` | 算子术语对齐 (§3.1) |
-| Python API | `quant_core.data.adapter.MatrixCatalog` | 数据可用性盘点 (§1.6) |
+| Python API | `quant_core.data.matrix.MatrixCatalog` | 数据可用性盘点 (§1.6) |
 | Python API | `quant_core.experience.ExperienceRetriever` | 经验前视检索 (§1.4) |
 | 派生产物 | `factor/research/{user}/{name}/SPEC.md` | 本 skill 主输出 |
 | 派生产物 | StateIndex `factor_standard` 实体 | 因子族检测扫盘源 (§1.2) |

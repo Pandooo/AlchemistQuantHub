@@ -26,6 +26,6 @@
   },
   "depends_on_quant_core": [
     "quant_core.factor.runner.FactorRunner",
-    "quant_core.data.adapter.MatrixAdapter"
+    "quant_core.data.matrix.MatrixAdapter"
   ]
 }

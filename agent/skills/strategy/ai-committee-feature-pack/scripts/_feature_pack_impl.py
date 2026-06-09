@@ -851,7 +851,7 @@ def build_full_standard_feature_pack(
     score summaries, and MatrixAdapter for market/style state. All matrix inputs
     are accompanied by metadata md hashes in the returned resource manifest.
     """
-    from quant_core.data.adapter import MatrixAdapter
+    from quant_core.data.matrix import MatrixAdapter
 
     contract = normalize_research_input_contract(research_input_contract)
     adapter = MatrixAdapter(matrix_root=matrix_root, auto_update=False)
@@ -1075,7 +1075,7 @@ def _load_universe_from_matrix(name: str, asof_date: str, metadata_md: str) -> l
         raise FileNotFoundError(f"universe metadata md not found: {metadata_md}")
     # Reading metadata is a deliberate provenance gate before matrix consumption.
     md_path.read_text(encoding="utf-8")
-    from quant_core.data.adapter import MatrixAdapter
+    from quant_core.data.matrix import MatrixAdapter
 
     membership = MatrixAdapter(auto_update=False).state_at(name, asof_date)
     return sorted(str(sym) for sym, value in membership.dropna().items() if float(value) > 0)

@@ -788,19 +788,30 @@ datasets:
       - cash_flow_from_operating_activities_mrq_0
       - cash_equivalent_mrq_0
       - dividend_amount_ttm0
+      # legacy EPS 加速度候选口径
+      - adjusted_earnings_per_share
+      - adjusted_fully_diluted_earnings_per_share
     batch_size: 200
   cn_cs_performance:
     mode: D
     api: current_performance
     batch_size: 50
-    dedup_keys: [secu_code, info_date]
+    batch_call: true               # batch query: current_performance(stock_list, info_date=X)
+    dedup_keys: [secu_code, info_date, end_date]
     date_col: info_date
+    # ★ PIT rolling-date: API without info_date returns latest snapshot only.
+    # Full history requires rolling-date queries (monthly grid × batch stocks).
+    # 增量更新: fetcher._fetch_per_code_pit_rolling 按交易日滚动调用.
+    pit_rolling_backfill: true
   cn_cs_forecast:
     mode: D
     api: performance_forecast
     batch_size: 50
-    dedup_keys: [secu_code, info_date]
+    batch_call: true               # batch query: performance_forecast(stock_list, info_date=X)
+    dedup_keys: [secu_code, info_date, end_date]
     date_col: info_date
+    # ★ PIT rolling-date: same as cn_cs_performance above.
+    pit_rolling_backfill: true
   cn_cs_factor_valuation_1d:
     mode: A
     api: get_factor

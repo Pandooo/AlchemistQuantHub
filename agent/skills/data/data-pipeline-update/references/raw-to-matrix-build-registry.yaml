@@ -1,13 +1,15 @@
 version: 1
-updated_at: "2026-06-03"
+updated_at: "2026-06-04"
 purpose: >
-  Read-only planning registry for data-pipeline-update. It classifies stale
-  matrix nodes by the deterministic builder contract available today.
+  Read-only planning registry for data-pipeline-update. It first aligns raw
+  README matrix_schema forms to standard raw_to_matrix handlers, then classifies
+  stale matrix nodes by deterministic builder contracts available today.
 
 status_levels:
   auto_ready: "已有平台入口，可在计划 run 阶段自动执行"
   derived_auto_ready: "由上游 matrix 构建副产物自动刷新，不作为独立写入单元"
   contract_candidate: "raw_to_matrix 可承接，但仍需补字段级 fields_spec/loader 才能自动跑"
+  blocked_non_pit_snapshot: "raw 为追溯修正快照或缺少完整事件版本；不得作为严格 PIT 因子输入自动构建"
   blocked_custom_builder: "需要专用 transform/builder，不允许临时手写"
   blocked_contract_missing: "未登记构建契约，必须人工确认或补 registry"
   blocked_temp_migration_required: "已判定为消费层/研究层中间产物；冻结 base matrix 更新入口，需迁到 .data/temp_matrix 或 cache"
@@ -26,6 +28,218 @@ contract_required_fields:
   - loader
   - fields_spec
   - md_meta
+
+raw_alignment:
+  schema_source: ".data/raw/**/README.md#matrix_schema"
+  field_role_source: ".data/raw/**/README.md#matrix_schema.field_roles"
+  scope: >
+    Raw dataset coverage is defined by README matrix_schema + this registry's
+    form-level contracts. Individual executable matrix build specs remain in
+    contracts[] below.
+  convertible_forms: ["OV", "OTV", "OOTV", "OTTV", "OTIV"]
+  excluded_forms: ["INDEX", "PENDING"]
+  blocked_form_required_fields:
+    - raw_structure
+    - matrix_conversion
+    - conversion_note
+  data_file_suffixes:
+    - ".parquet"
+    - ".csv"
+    - ".json"
+    - ".jsonl"
+    - ".npz"
+    - ".feather"
+    - ".pkl"
+    - ".pickle"
+  status_levels:
+    generic_form_contract: "raw schema 已可由 form 级标准契约解释；进入自动更新前仍需具体 matrix contract"
+    explicit_matrix_contract: "已有 contracts[] 可执行或可判定的 matrix 构建契约"
+    excluded_index: "INDEX 文档只作为目录/元数据/日历/包索引，不进入 raw_to_matrix"
+    excluded_pending: "PENDING 文档暂不可转 matrix，必须先补 raw schema、拆分数据集或沉淀 handler"
+    excluded_group_readme: "分组/源级 README，不是 leaf raw dataset"
+  generic_raw_contracts:
+    - id: generic_ov_snapshot
+      applies_to_forms: ["OV"]
+      matrix_class: raw_direct
+      handler: "quant_core.data.adapter.form_handlers.ov_handler.OVHandler"
+      update_mode: "full_snapshot_rebuild"
+      overlap_days: 0
+      required_field_roles: ["symbol"]
+      allowed_transforms:
+        - "static_snapshot_to_single_index_matrix"
+        - "column_selection"
+        - "symbol_normalization"
+      forbidden_transforms:
+        - "rolling_window"
+        - "cross_source_fusion"
+        - "research_parameter_filter"
+      output_matrix_pattern: "<src>_<region>_<asset>_<cat>_static_<indicator>"
+      notes: "静态对象快照；时间语义来自 snapshot_date 或文件水位，不能伪造成 PIT 历史。"
+    - id: generic_otv_pivot
+      applies_to_forms: ["OTV"]
+      matrix_class: raw_direct
+      handler: "quant_core.data.adapter.form_handlers.otv_handler.OTVHandler"
+      update_mode: "incremental_with_overlap"
+      overlap_days: 10
+      required_field_roles: ["ann_date", "biz_date", "symbol"]
+      allowed_transforms:
+        - "stack_to_pivot"
+        - "wide_fields_to_indicator_matrices"
+        - "date_cast"
+        - "symbol_normalization"
+      forbidden_transforms:
+        - "rolling_window"
+        - "cross_source_fusion"
+        - "research_parameter_filter"
+      output_matrix_pattern: "<src>_<region>_<asset>_<cat>_<freq>_<indicator>"
+      notes: "标准对象-时间-值或宽字段 PIT 表；只允许字段抽取、日期/代码规范化和 pivot。"
+    - id: generic_ootv_state_or_pair_pivot
+      applies_to_forms: ["OOTV"]
+      matrix_class: raw_state
+      handler: "quant_core.data.adapter.form_handlers.ootv_handler.OOTVHandler"
+      update_mode: "full_history_or_event_overlap"
+      overlap_days: 30
+      required_field_roles: ["ann_date", "biz_date", "symbol", "object1", "object2"]
+      allowed_transforms:
+        - "multi_object_stack_to_pivot"
+        - "event_state_snapshot"
+        - "interval_state_reconstruction"
+        - "symbol_normalization"
+      forbidden_transforms:
+        - "implicit_consumer_ffill"
+        - "rolling_window"
+        - "cross_source_fusion"
+        - "research_parameter_filter"
+      output_matrix_pattern: "<src>_<region>_<asset>_<cat>_<freq>_<object_or_indicator>"
+      notes: "双对象/多对象关系表；区间或成分状态必须显式 raw_state 化，禁止 sparse pivot 后让消费端隐式前填。"
+    - id: generic_ottv_indicator_split
+      applies_to_forms: ["OTTV"]
+      matrix_class: raw_direct
+      handler: "quant_core.data.adapter.form_handlers.ottv_handler.OTTVHandler"
+      update_mode: "full_history_or_incremental_with_overlap"
+      overlap_days: 10
+      required_field_roles: ["ann_date", "biz_date", "symbol", "indicator", "value"]
+      allowed_transforms:
+        - "indicator_filter"
+        - "indicator_split_to_matrices"
+        - "stack_to_pivot"
+        - "symbol_normalization"
+      forbidden_transforms:
+        - "rolling_window"
+        - "cross_source_fusion"
+        - "research_parameter_filter"
+      output_matrix_pattern: "<src>_<region>_<asset>_<cat>_<freq>_<indicator>"
+      notes: "对象-时间-类型-值表；只能按供应商原始类型过滤或拆指标，不在 matrix 层做业务聚合。"
+    - id: generic_otiv_indicator_split
+      applies_to_forms: ["OTIV"]
+      matrix_class: raw_direct
+      handler: "quant_core.data.adapter.form_handlers.otiv_handler.OTIVHandler"
+      update_mode: "full_history_or_incremental_with_overlap"
+      overlap_days: 10
+      required_field_roles: ["ann_date", "biz_date", "symbol", "indicator", "value"]
+      allowed_transforms:
+        - "indicator_split_to_matrices"
+        - "stack_to_pivot"
+        - "symbol_normalization"
+      forbidden_transforms:
+        - "rolling_window"
+        - "cross_source_fusion"
+        - "research_parameter_filter"
+      output_matrix_pattern: "<src>_<region>_<asset>_<cat>_<freq>_<indicator>"
+      notes: "对象-时间-指标-值长表；一个 raw dataset 可拆出多个 raw_direct matrix。"
+  source_normalized_policy:
+    matrix_class: source_normalized
+    allowed_when:
+      - "source_local_only"
+      - "no_research_or_strategy_parameter"
+      - "derivation_written_to_md_meta"
+      - "upstream_raw_or_matrix_dependencies_declared"
+    examples:
+      - "复权价 = 源内价格 * 源内复权因子"
+      - "供应商预计算字段直接转译"
+  time_semantics:
+    ann_date_definition: "事件发生日/公告日/可见日；消费层 PIT 切片只能使用 ann_date <= T。"
+    biz_date_definition: "数据截止日/业务归属日/报告期；财报为报告期，一致预期为预测年度，不参与 PIT 可见性截断。"
+    dataset_policies:
+      - id: mysteel_publish_time_visible_timestamp
+        raw_path_regex:
+          - "^\\.data/raw/mysteel/cn_spot_.+"
+        applies_to_forms: ["OTV"]
+        required_schema:
+          ann_date_col: publish_time
+          biz_date_col: date
+          biz_time_col: publish_time
+          visibility_semantics: publish_time_is_vendor_release_timestamp
+          field_roles.ann_date: publish_time
+          field_roles.biz_date: date
+        builder_policy:
+          handler: "quant_core.data.adapter.form_handlers.otv_handler.OTVHandler"
+          note: "钢联 publish_time 是供应商发布时间戳；raw_to_matrix 不得回退到 date 作为可见日。"
+      - id: gild_macro_pub_date_primary_end_date_fallback
+        raw_path_regex:
+          - "^\\.data/raw/gild/cn_macro_key_series$"
+        applies_to_forms: ["OTV"]
+        required_schema:
+          ann_date_col: pub_date
+          biz_date_col: end_date
+          ann_date_fallback_col: end_date
+          visibility_semantics: pub_date_primary_end_date_delay_fallback
+          field_roles.ann_date: pub_date
+          field_roles.biz_date: end_date
+        builder_policy:
+          handler: "quant_core.data.adapter.form_handlers.otv_handler.OTVHandler"
+          note: "pub_date 早期缺失时只能显式使用业务延迟 fallback；禁止静默 ann=biz=end_date。"
+      - id: interval_effective_date_visible_assumption
+        raw_path_regex:
+          - "^\\.data/raw/gild/(cn_eq_index_members|cn_eq_stock_industry|cn_eq_stock_leader_position|cn_fund_manager|hk_eq_index_members|hk_eq_stock_industry)$"
+          - "^\\.data/raw/wind/(cn_eq_index_members|cn_eq_index_wind_members)$"
+        applies_to_forms: ["OOTV"]
+        required_schema:
+          visibility_semantics: effective_date_assumed_no_separate_announcement_date
+          state_semantics:
+            - interval_membership_state
+            - interval_classification_state
+            - interval_role_state
+        builder_policy:
+          handler: "quant_core.data.adapter.form_handlers.ootv_handler.OOTVHandler"
+          note: "区间状态 raw 未落独立公告日；当前 ann_date 使用区间起点近似可见日，matrix metadata 必须保留该假设。"
+      - id: ricequant_consensus_prob_record_date_visible
+        raw_path_regex:
+          - "^\\.data/raw/ricequant/cn_cs_consensus_prob$"
+        applies_to_forms: ["OTV"]
+        required_schema:
+          ann_date_col: date
+          biz_date_col: date
+          visibility_semantics: date_is_vendor_visible_record_date_info_date_duplicate_candidate
+          field_roles.ann_date: date
+          field_roles.biz_date: date
+        builder_policy:
+          handler: "quant_core.data.adapter.form_handlers.otv_handler.OTVHandler"
+          note: "默认以米筐记录日作为可见日和业务归属日；若按 report_date/info_date/report_year 建 PIT，必须另建专用 contract。"
+  raw_dataset_overrides:
+    - id: raw_root_and_source_indexes
+      status: excluded_group_readme
+      raw_path_regex:
+        - "^\\.data/raw$"
+        - "^\\.data/raw/(gild|gogoal|ifind|mysteel|ricequant|wind)$"
+      action: "do_not_build"
+      notes: "源级/总览 README 用于导航和字段索引，不是 leaf raw dataset；即使历史 header 是 OV/OTV，也不参与 raw_to_matrix。"
+    - id: managed_bundle_indexes
+      status: excluded_index
+      raw_path_regex:
+        - "^\\.data/raw/(internal|manual|mkt)(?:/|$)"
+        - "^\\.data/raw/ifind/edb_tree$"
+        - "^\\.data/raw/ricequant/cn_trading_calendar$"
+      action: "do_not_build"
+      notes: "内部包、人工包、指标树和交易日历为索引/锚点，不直接转基础 matrix。"
+    - id: pending_or_schema_absent_raw
+      status: excluded_pending
+      raw_path_regex:
+        - "^\\.data/raw/(gild/cn_eq_stock_margin_stat_1d|gild/cn_macro_data)$"
+        - "^\\.data/raw/ricequant/(cn_cs_close_auction|cn_cs_st_warning|cn_etf_components|cn_fund_.*|cn_fut_member_rank|cn_opt_greeks_1d|cn_options|cn_cbonds|hk_eq_stock_industry|global_index_quote)$"
+        - "^\\.data/raw/wind/cn_eq_opt_iv_1d$"
+      action: "blocked_until_raw_schema_or_handler_ready"
+      notes: "本地文件、对象轴或枚举口径未满足标准 raw_to_matrix 条件。"
 
 contracts:
   - id: builtin_universe_membership
@@ -52,6 +266,30 @@ contracts:
       - "^\\.data/raw/gild/cn_eq_stock_industry$"
     notes: "已有 source-specific builder；按 scheme 重建。"
 
+  - id: ricequant_industry_sw1_component_matrix
+    status: auto_ready
+    action: matrix_rebuild
+    runner: "data.pipeline.sources.ricequant.cn_indx_component.build_component_matrices.build_sw1_industry_matrix"
+    matrix_regex:
+      - "^ricequant_cn_eq_stock_industry_sw1_firstindustrycode$"
+    raw_path_regex:
+      - "^\\.data/raw/ricequant/cn_indx_component$"
+      - "^\\.data/raw/ricequant/cn_indx_instrument$"
+      - "^\\.data/raw/ricequant/cn_cs_instrument$"
+    notes: "使用 RiceQuant index_components 中 801xxx.INDX 申万一级行业指数成分构建股票行业归属；ann=biz=成分快照日。"
+
+  - id: ricequant_trading_calendar_matrix
+    status: auto_ready
+    action: matrix_rebuild
+    runner: "quant_core.data.matrix.ensure::_build_ricequant_trading_calendar_matrix"
+    matrix_class: source_normalized
+    derivation: "source_normalized: raw trading_calendar rows list open trading dates; matrix converts row existence for the requested market into is_open=1.0."
+    matrix_regex:
+      - "^ricequant_(?P<region>cn|hk)_all_market_trading_calendar_1d_is_open$"
+    raw_path_regex:
+      - "^\\.data/raw/ricequant/trading_calendar$"
+    notes: "FactorRunner 标准交易日历锚点；raw 只列开市日期, matrix 行为 ann=biz=trading_date, 列为 market, 值 1.0。"
+
   - id: gild_index_basicinfo_citic1_map
     status: auto_ready
     action: matrix_rebuild
@@ -75,6 +313,17 @@ contracts:
       - "^\\.data/raw/gild/cn_fund_portfolio$"
       - "^\\.data/raw/gild/cn_fund_basicinfo$"
     notes: "P0: 基金持仓流/领先效应属于消费层派生特征，冻结 base matrix 更新入口；迁移到 .data/temp_matrix 或 factor/strategy cache 后再由 owner 管线维护。"
+
+  - id: gild_fund_herding
+    status: blocked_temp_migration_required
+    action: temp_matrix_migration_required
+    runner: "pending: migrate Gild fund herding outputs to owner temp/cache pipeline"
+    matrix_class: temp_matrix
+    matrix_regex:
+      - "^gild_cn_fund_herding_(all|top10|top20|top50|top100)_(buy_ratio|n_count)$"
+    raw_path_regex:
+      - "^\\.data/raw/gild/cn_fund_portfolio_detail$"
+    notes: "P0: 基金 herding 为跨期持仓比较后的 B/(B+S) 或 B+S 研究特征，并做日频前填；冻结 base matrix 更新入口，迁移到 .data/temp_matrix 或 cache。"
 
   - id: gogoal_industry_analyst_monthly
     status: blocked_temp_migration_required
@@ -107,14 +356,27 @@ contracts:
     matrix_class: temp_matrix
     matrix_regex:
       - "^manual_cn_eq_stock_ms_1d_.+$"
+      - "^manual_cn_eq_stock_msnew_30min_(open|high|low|close|amount)_bar0[1-8]$"
     raw_path_regex:
-      - "^\\.data/raw/manual/cn_eq_stock_ms_1d$"
-    notes: "P0: manual 1min 聚合后的微观结构特征为消费层中间产物，冻结 base matrix 更新入口；高频原始/状态数据另行保留。"
+      - "^\\.data/raw/manual/cn_eq_stock_mktinfo_1min$"
+    notes: "P0: manual 1min 聚合后的微观结构/30min bar 特征为消费层中间产物，冻结 base matrix 更新入口；高频原始包只保留 raw INDEX 标签，不作为基础 matrix 自动构建源。"
+
+  - id: ricequant_industry_financial_monthly_team
+    status: blocked_temp_migration_required
+    action: temp_matrix_migration_required
+    runner: "pending: migrate RiceQuant TEAM industry financial monthly outputs to owner temp/cache pipeline"
+    matrix_class: temp_matrix
+    matrix_regex:
+      - "^ricequant_cn_eq_industry_financial_monthly_(n_count|net_profit_yoy_single_q|revenue_yoy_single_q|roe_single_q)$"
+    raw_path_regex:
+      - "^\\.data/raw/ricequant"
+      - "^\\.data/raw/gild/cn_eq_stock_industry$"
+    notes: "P0: TEAM 行业财务月频含单季衍生、预测/业绩预告覆盖、行业 MAD 与等权均值，属于研究/策略中间产物；迁移到 .data/temp_matrix 或 cache。"
 
   - id: ricequant_quote_1d_direct_fields
     status: auto_ready
     action: matrix_incremental
-    runner: "MatrixUpdater(mode=incremental) + quant_core.data.adapter.raw_to_matrix"
+    runner: "MatrixUpdater(mode=incremental) + MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^ricequant_cn_eq_stock_quote_1d_(?P<field>open|high|low|close|prev_close|limit_up|limit_down|volume|total_turnover)$"
     raw_path_regex:
@@ -153,7 +415,7 @@ contracts:
   - id: ricequant_quote_1d_adj_price_derived
     status: derived_auto_ready
     action: matrix_derived_with_parent
-    runner: "raw_to_matrix A1 price-adjusted side output"
+    runner: "MatrixBuilder/MatrixUpdater derived adjusted-price output"
     matrix_regex:
       - "^ricequant_cn_eq_stock_quote_1d_(?P<field>open|high|low|close)_adj$"
     raw_path_regex:
@@ -167,7 +429,7 @@ contracts:
   - id: ricequant_quote_1d_daily_adj_factor
     status: auto_ready
     action: matrix_rebuild
-    runner: "quant_core.data.adapter.raw_to_matrix"
+    runner: "MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^ricequant_cn_eq_stock_quote_1d_adj_factor$"
     raw_path_regex:
@@ -207,7 +469,7 @@ contracts:
   - id: ricequant_adj_factor_event_pit
     status: auto_ready
     action: matrix_rebuild
-    runner: "quant_core.data.adapter.raw_to_matrix"
+    runner: "MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^ricequant_cn_eq_stock_adj_factor$"
     raw_path_regex:
@@ -244,7 +506,7 @@ contracts:
   - id: ricequant_valuation_1d_direct_fields
     status: auto_ready
     action: matrix_incremental
-    runner: "MatrixUpdater(mode=incremental) + quant_core.data.adapter.raw_to_matrix"
+    runner: "MatrixUpdater(mode=incremental) + MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^ricequant_cn_eq_stock_valuation_1d_(?P<field>pe_ratio_ttm|pb_ratio_lyr|ps_ratio_ttm|market_cap|a_share_market_val|dividend_yield_ttm)$"
     raw_path_regex:
@@ -284,7 +546,7 @@ contracts:
   - id: ricequant_turnover_1d_direct_fields
     status: auto_ready
     action: matrix_incremental
-    runner: "MatrixUpdater(mode=incremental) + quant_core.data.adapter.raw_to_matrix"
+    runner: "MatrixUpdater(mode=incremental) + MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^ricequant_cn_eq_stock_turnover_1d_(?P<field>today|week|month|year|current_year)$"
     raw_path_regex:
@@ -323,7 +585,7 @@ contracts:
   - id: ricequant_sparse_status_flags
     status: auto_ready
     action: matrix_rebuild
-    runner: "quant_core.data.adapter.raw_to_matrix with registry preprocess"
+    runner: "MatrixBuilder.build_from_raw with registry preprocess"
     matrix_regex:
       - "^ricequant_cn_(?:eq_stock_quote_1d_suspended|cs_st)$"
     raw_path_regex:
@@ -377,7 +639,7 @@ contracts:
   - id: ricequant_basicinfo_listed_date_snapshot
     status: auto_ready
     action: matrix_rebuild
-    runner: "quant_core.data.adapter.raw_to_matrix"
+    runner: "MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^ricequant_cn_cs_basicinfo_listed_date$"
     raw_path_regex:
@@ -409,13 +671,15 @@ contracts:
     notes: "OV 静态属性可全量重建；不参与日频增量追加。"
 
   - id: ricequant_dividend_y_sum_annual
-    status: blocked_custom_builder
-    action: matrix_rebuild_blocked
+    status: contract_candidate
+    action: matrix_rebuild_candidate
     runner: "pending:ricequant dividend annual aggregation builder"
+    matrix_class: source_normalized
     matrix_regex:
       - "^ricequant_cn_eq_stock_dividend_y_sum$"
     raw_path_regex:
       - "^\\.data/raw/ricequant/cn_cs_dividend$"
+    derivation: "source_normalized: groupby(secu_code, year(ex_dividend_date)) sum(dividend_cash_before_tax); ann_date=biz_date=year_end, PIT 口径按除息日年度简化，严格公告日 PIT 需另建 raw_state/event 流。"
     required_transform:
       - "按 ex_dividend_date 所在自然年聚合 dividend_cash_before_tax"
       - "明确 ann_date 是否使用公告日、除息日或年度末简化口径"
@@ -425,7 +689,7 @@ contracts:
   - id: ricequant_profitability_1d_direct_fields
     status: auto_ready
     action: matrix_incremental
-    runner: "MatrixUpdater(mode=incremental) + quant_core.data.adapter.raw_to_matrix"
+    runner: "MatrixUpdater(mode=incremental) + MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^ricequant_cn_eq_stock_profitability_1d_(?P<field>return_on_equity_ttm|return_on_asset_net_profit_ttm|net_profit_margin_ttm|gross_profit_margin_ttm|inc_revenue_ttm|net_profit_growth_ratio_ttm|operating_revenue_growth_ratio_lyr|net_profit_growth_ratio_lyr)$"
     raw_path_regex:
@@ -465,7 +729,7 @@ contracts:
   - id: ricequant_vwap_1d_direct
     status: auto_ready
     action: matrix_incremental
-    runner: "MatrixUpdater(mode=incremental) + quant_core.data.adapter.raw_to_matrix"
+    runner: "MatrixUpdater(mode=incremental) + MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^ricequant_cn_eq_stock_vwap_1d_vwap$"
     raw_path_regex:
@@ -504,9 +768,10 @@ contracts:
   - id: ricequant_index_quote_1d_close_direct
     status: auto_ready
     action: matrix_incremental
-    runner: "MatrixUpdater(mode=incremental) + quant_core.data.adapter.raw_to_matrix"
+    runner: "MatrixUpdater(mode=incremental) + MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^ricequant_cn_eq_index_quote_1d_close(?:_csi_dividend)?$"
+      - "^ricequant_cn_indx_quote_1d_close$"
     raw_path_regex:
       - "^\\.data/raw/ricequant/cn_indx_quote_1d$"
     build:
@@ -527,6 +792,12 @@ contracts:
           extract_snippet: "load all yearly parquet partitions; pivot(index=date, columns=secu_code, values=close)"
           known_limitations:
             - "指数点位无复权概念；覆盖范围跟随本地 cn_indx_quote_1d raw 缓存。"
+        ricequant_cn_indx_quote_1d_close:
+          scope: "中国指数市场：本地 RiceQuant cn_indx_quote_1d 缓存内全部指数，保留 legacy cn_indx matrix 命名"
+          extract_snippet: "load all yearly parquet partitions; pivot(index=date, columns=secu_code, values=close)"
+          known_limitations:
+            - "指数点位无复权概念；覆盖范围跟随本地 cn_indx_quote_1d raw 缓存。"
+            - "该 matrix 保留历史 cn_indx 命名；新建指数行情 matrix 优先使用 cn_eq_index 命名。"
         ricequant_cn_eq_index_quote_1d_close_csi_dividend:
           row_filter:
             column: secu_code
@@ -553,12 +824,51 @@ contracts:
         known_limitations: "{known_limitations}"
     notes: "指数 close 为普通 OTV；CSI Dividend 版本是同 raw 的明确代码过滤，不需要专用 transform；执行时从 matrix 水位日期向前 10 日 overlap。"
 
+  - id: ricequant_financial_pit_raw_direct_fields
+    status: auto_ready
+    action: matrix_rebuild
+    runner: "MatrixBuilder.build_from_raw"
+    matrix_regex:
+      - "^ricequant_cn_eq_stock_fin_(?P<table>bs|is|cf)_all_(?P<field>.+)$"
+    raw_path_regex:
+      - "^\\.data/raw/ricequant/cn_cs_fin/(bs|is|cf)/ALL$"
+    build:
+      raw_dataset: "rq_cn_cs_fin_{table}_all"
+      raw_cache_dir: "ricequant/cn_cs_fin/{table}/ALL"
+      raw_path: ".data/raw/ricequant/cn_cs_fin/{table}/ALL"
+      form: OTV
+      loader:
+        type: ParquetPartitionLoader
+        mode: full_history
+        select_columns: ["secu_code", "quarter", "info_date", "{field}"]
+        dropna_subset: ["info_date", "quarter", "{field}"]
+      fields_spec:
+        date_col: info_date
+        ann_date_col: info_date
+        biz_date_col: quarter
+        biz_date_is_quarter: true
+        symbol_col: secu_code
+        field: "{field}"
+      md_meta:
+        matrix_source: "ricequant.cn_cs_fin/{table}/ALL - {field}"
+        transform_desc: "OTV dual index PIT: ann=info_date, biz=quarter-end, value={field}"
+        raw_path: ".data/raw/ricequant/cn_cs_fin/{table}/ALL"
+        raw_fields: ["secu_code", "quarter", "info_date", "{field}"]
+        extract_snippet: "raw[['secu_code','quarter','info_date','{field}']].dropna(subset=['info_date','quarter','{field}']) -> pivot(ann=info_date,biz=quarter.to_period('Q').end_time)"
+        scope: "A 股全市场财务 {table} 表 PIT 全版本"
+        adjusted: "不复权"
+        frequency: "1q"
+        known_limitations:
+          - "保留 RQData cn_cs_fin ALL 全版本 PIT；info_date 作为 ann_date 可见日期，quarter 字符串按季度末日期沉淀为 biz_date。"
+          - "matrix 只保存供应商 raw 字段状态；季度差分、TTM、同比等业务公式必须在消费端计算。"
+    notes: "RQ 财务 ALL raw 字段机械直转；仅匹配 matrix 名中 all_<raw_field> 与 raw 字段同名的场景。"
+
   - id: ricequant_financial_all_direct_fields
     status: auto_ready
     action: matrix_rebuild
-    runner: "quant_core.data.adapter.raw_to_matrix"
+    runner: "MatrixBuilder.build_from_raw"
     matrix_regex:
-      - "^ricequant_cn_eq_stock_fin_(bs_all_total_assets|bs_all_total_equity|bs_all_total_liabilities|cf_all_cash_flow_from_operating|is_ttm_np_parent_company_owners|is_ttm_operating_revenue|is_ttm_total_profit)$"
+      - "^ricequant_cn_eq_stock_fin_(bs_all_total_assets|bs_all_total_equity|bs_all_total_liabilities|bs_all_financial_liabilities|bs_all_non_current_liability_due_one_year|bs_all_bond_payable|bs_all_long_term_payable|bs_all_total_long_term_payable|bs_all_liabilities_hold_for_sale|bs_all_bill_accts_receivable|bs_all_bill_receivable|cf_all_cash_flow_from_operating|is_ttm_np_parent_company_owners|is_ttm_operating_revenue|is_ttm_total_profit|is_all_non_recurring_pnl|is_all_profit_from_operation|is_all_income_tax|is_all_financing_expense|is_all_cost_of_goods_sold)$"
     raw_path_regex:
       - "^\\.data/raw/ricequant/cn_cs_fin/(bs|is|cf)/ALL$"
     build:
@@ -590,6 +900,62 @@ contracts:
           field: total_liabilities
           matrix_source: "ricequant.cn_cs_fin/bs/ALL - total_liabilities"
           scope: "A 股全市场资产负债表 PIT 全版本"
+        ricequant_cn_eq_stock_fin_bs_all_financial_liabilities:
+          raw_dataset: rq_cn_cs_fin_bs_all
+          raw_cache_dir: ricequant/cn_cs_fin/bs/ALL
+          raw_path: ".data/raw/ricequant/cn_cs_fin/bs/ALL"
+          field: financial_liabilities
+          matrix_source: "ricequant.cn_cs_fin/bs/ALL - financial_liabilities"
+          scope: "A 股全市场资产负债表 PIT 全版本"
+        ricequant_cn_eq_stock_fin_bs_all_non_current_liability_due_one_year:
+          raw_dataset: rq_cn_cs_fin_bs_all
+          raw_cache_dir: ricequant/cn_cs_fin/bs/ALL
+          raw_path: ".data/raw/ricequant/cn_cs_fin/bs/ALL"
+          field: non_current_liability_due_one_year
+          matrix_source: "ricequant.cn_cs_fin/bs/ALL - non_current_liability_due_one_year"
+          scope: "A 股全市场资产负债表 PIT 全版本"
+        ricequant_cn_eq_stock_fin_bs_all_bond_payable:
+          raw_dataset: rq_cn_cs_fin_bs_all
+          raw_cache_dir: ricequant/cn_cs_fin/bs/ALL
+          raw_path: ".data/raw/ricequant/cn_cs_fin/bs/ALL"
+          field: bond_payable
+          matrix_source: "ricequant.cn_cs_fin/bs/ALL - bond_payable"
+          scope: "A 股全市场资产负债表 PIT 全版本"
+        ricequant_cn_eq_stock_fin_bs_all_long_term_payable:
+          raw_dataset: rq_cn_cs_fin_bs_all
+          raw_cache_dir: ricequant/cn_cs_fin/bs/ALL
+          raw_path: ".data/raw/ricequant/cn_cs_fin/bs/ALL"
+          field: long_term_payable
+          matrix_source: "ricequant.cn_cs_fin/bs/ALL - long_term_payable"
+          scope: "A 股全市场资产负债表 PIT 全版本"
+        ricequant_cn_eq_stock_fin_bs_all_total_long_term_payable:
+          raw_dataset: rq_cn_cs_fin_bs_all
+          raw_cache_dir: ricequant/cn_cs_fin/bs/ALL
+          raw_path: ".data/raw/ricequant/cn_cs_fin/bs/ALL"
+          field: total_long_term_payable
+          matrix_source: "ricequant.cn_cs_fin/bs/ALL - total_long_term_payable"
+          scope: "A 股全市场资产负债表 PIT 全版本"
+        ricequant_cn_eq_stock_fin_bs_all_liabilities_hold_for_sale:
+          raw_dataset: rq_cn_cs_fin_bs_all
+          raw_cache_dir: ricequant/cn_cs_fin/bs/ALL
+          raw_path: ".data/raw/ricequant/cn_cs_fin/bs/ALL"
+          field: liabilities_hold_for_sale
+          matrix_source: "ricequant.cn_cs_fin/bs/ALL - liabilities_hold_for_sale"
+          scope: "A 股全市场资产负债表 PIT 全版本"
+        ricequant_cn_eq_stock_fin_bs_all_bill_accts_receivable:
+          raw_dataset: rq_cn_cs_fin_bs_all
+          raw_cache_dir: ricequant/cn_cs_fin/bs/ALL
+          raw_path: ".data/raw/ricequant/cn_cs_fin/bs/ALL"
+          field: bill_accts_receivable
+          matrix_source: "ricequant.cn_cs_fin/bs/ALL - bill_accts_receivable"
+          scope: "A 股全市场资产负债表 PIT 全版本"
+        ricequant_cn_eq_stock_fin_bs_all_bill_receivable:
+          raw_dataset: rq_cn_cs_fin_bs_all
+          raw_cache_dir: ricequant/cn_cs_fin/bs/ALL
+          raw_path: ".data/raw/ricequant/cn_cs_fin/bs/ALL"
+          field: bill_receivable
+          matrix_source: "ricequant.cn_cs_fin/bs/ALL - bill_receivable"
+          scope: "A 股全市场资产负债表 PIT 全版本"
         ricequant_cn_eq_stock_fin_cf_all_cash_flow_from_operating:
           raw_dataset: rq_cn_cs_fin_cf_all
           raw_cache_dir: ricequant/cn_cs_fin/cf/ALL
@@ -618,29 +984,112 @@ contracts:
           field: total_profitTTM
           matrix_source: "ricequant.cn_cs_fin/is/ALL - total_profitTTM"
           scope: "A 股全市场利润表 TTM PIT 全版本"
+        ricequant_cn_eq_stock_fin_is_all_non_recurring_pnl:
+          raw_dataset: rq_cn_cs_fin_is_all
+          raw_cache_dir: ricequant/cn_cs_fin/is/ALL
+          raw_path: ".data/raw/ricequant/cn_cs_fin/is/ALL"
+          field: non_recurring_pnl
+          matrix_source: "ricequant.cn_cs_fin/is/ALL - non_recurring_pnl"
+          scope: "A 股全市场利润表 PIT 全版本"
+        ricequant_cn_eq_stock_fin_is_all_profit_from_operation:
+          raw_dataset: rq_cn_cs_fin_is_all
+          raw_cache_dir: ricequant/cn_cs_fin/is/ALL
+          raw_path: ".data/raw/ricequant/cn_cs_fin/is/ALL"
+          field: profit_from_operation
+          matrix_source: "ricequant.cn_cs_fin/is/ALL - profit_from_operation"
+          scope: "A 股全市场利润表 PIT 全版本"
+        ricequant_cn_eq_stock_fin_is_all_income_tax:
+          raw_dataset: rq_cn_cs_fin_is_all
+          raw_cache_dir: ricequant/cn_cs_fin/is/ALL
+          raw_path: ".data/raw/ricequant/cn_cs_fin/is/ALL"
+          field: income_tax
+          matrix_source: "ricequant.cn_cs_fin/is/ALL - income_tax"
+          scope: "A 股全市场利润表 PIT 全版本"
+        ricequant_cn_eq_stock_fin_is_all_financing_expense:
+          raw_dataset: rq_cn_cs_fin_is_all
+          raw_cache_dir: ricequant/cn_cs_fin/is/ALL
+          raw_path: ".data/raw/ricequant/cn_cs_fin/is/ALL"
+          field: financing_expense
+          matrix_source: "ricequant.cn_cs_fin/is/ALL - financing_expense"
+          scope: "A 股全市场利润表 PIT 全版本"
+        ricequant_cn_eq_stock_fin_is_all_cost_of_goods_sold:
+          raw_dataset: rq_cn_cs_fin_is_all
+          raw_cache_dir: ricequant/cn_cs_fin/is/ALL
+          raw_path: ".data/raw/ricequant/cn_cs_fin/is/ALL"
+          field: cost_of_goods_sold
+          matrix_source: "ricequant.cn_cs_fin/is/ALL - cost_of_goods_sold"
+          scope: "A 股全市场利润表 PIT 全版本"
       fields_spec:
         date_col: info_date
         ann_date_col: info_date
         biz_date_col: quarter
+        biz_date_is_quarter: true
         symbol_col: secu_code
         field: "{field}"
       md_meta:
         matrix_source: "{matrix_source}"
-        transform_desc: "OTV dual index PIT: ann=info_date, biz=quarter parsed by pandas, value={field}"
+        transform_desc: "OTV dual index PIT: ann=info_date, biz=quarter-end, value={field}"
         raw_path: "{raw_path}"
         raw_fields: ["secu_code", "quarter", "info_date", "{field}"]
-        extract_snippet: "raw[['secu_code','quarter','info_date','{field}']].dropna(subset=['info_date','quarter','{field}']) -> pivot(ann=info_date,biz=quarter)"
+        extract_snippet: "raw[['secu_code','quarter','info_date','{field}']].dropna(subset=['info_date','quarter','{field}']) -> pivot(ann=info_date,biz=quarter.to_period('Q').end_time)"
         scope: "{scope}"
         adjusted: "不复权"
         frequency: "1q"
         known_limitations:
-          - "保留 RQData ALL 全版本 PIT；quarter 字符串按现有 all/ttm 矩阵语义解析为季度起始日。quarter-end 语义的 *_pit_* / is_q_* 矩阵不走本契约。"
-    notes: "仅覆盖现有 biz=quarter 起始日语义的 RiceQuant 财务直连字段；quarter-end 语义矩阵需单独人工确认。"
+          - "保留 RQData ALL 全版本 PIT；info_date 作为 ann_date 可见日期，quarter 字符串按季度末日期沉淀为 biz_date。"
+    notes: "覆盖 RiceQuant 财务 ALL 直连字段；ann_date 为 info_date 可见日期，biz_date 为 quarter-end 报告期，消费层按 PIT 后的报告期计算 Q/TTM/同比等业务公式。"
+
+  - id: wind_fininfo_is_q_direct_fields
+    status: blocked_non_pit_snapshot
+    action: matrix_rebuild_candidate
+    runner: "MatrixBuilder.build_from_raw"
+    matrix_regex:
+      - "^wind_cn_eq_stock_fininfo_is_q_(?P<field>net_profit_after_ded_nr_lp|oper_rev|less_oper_cost)$"
+    raw_path_regex:
+      - "^\\.data/raw/wind/cn_eq_stock_fininfo/is/Q$"
+    build:
+      raw_dataset: wind_cn_eq_stock_fininfo_is_q
+      raw_cache_dir: wind/cn_eq_stock_fininfo/is/Q
+      raw_path: ".data/raw/wind/cn_eq_stock_fininfo/is/Q"
+      form: OTV
+      loader:
+        type: ParquetPartitionLoader
+        mode: full_history
+        select_columns: ["wind_code", "ann_dt", "actual_ann_dt", "report_period", "statement_type", "{field}"]
+        row_filter:
+          column: statement_type
+          equals: "408001000"
+        derive_fields:
+          - name: coalesce
+            sources: ["actual_ann_dt", "ann_dt"]
+            field: pit_ann_dt
+        dropna_subset: ["wind_code", "pit_ann_dt", "report_period", "{field}"]
+        drop_duplicates_subset: ["wind_code", "report_period", "pit_ann_dt"]
+      fields_spec:
+        date_col: pit_ann_dt
+        ann_date_col: pit_ann_dt
+        biz_date_col: report_period
+        symbol_col: wind_code
+        field: "{field}"
+      md_meta:
+        matrix_source: "wind.cn_eq_stock_fininfo/is/Q statement_type=408001000 - {field}"
+        transform_desc: "OTV PIT event: ann=coalesce(actual_ann_dt, ann_dt), biz=report_period; Wind IS/Q direct single-quarter field filtered to consolidated current statement_type=408001000"
+        raw_path: ".data/raw/wind/cn_eq_stock_fininfo/is/Q"
+        raw_fields: ["wind_code", "ann_dt", "actual_ann_dt", "report_period", "statement_type", "{field}"]
+        extract_snippet: "filter statement_type=408001000; pit_ann_dt=coalesce(actual_ann_dt, ann_dt); raw[['wind_code','pit_ann_dt','report_period','{field}']].dropna(...) -> pivot(ann=pit_ann_dt,biz=report_period)"
+        scope: "A 股全市场"
+        adjusted: "不复权"
+        frequency: "event"
+        known_limitations:
+          - "Wind 财务 raw 为追溯修正快照语义，不保留完整 PIT 事件版本；actual_ann_dt 只能暴露修正实际可见日，不能恢复修正前旧值。"
+          - "不得作为正式财务因子输入；正式财务因子以 RiceQuant PIT 为主，Gild 作对照，Wind 仅用于旧版样本/公式验证。"
+          - "Wind IS/Q 为供应商/上游单季口径；matrix 只保存原始事件字段，不做日频 ffill 或 TTM/同比业务处理。"
+    notes: "Wind IS/Q 单季直接字段候选；因 raw 非严格 PIT 快照，不进入自动构建，只保留为旧版公式验证/数据对照契约。"
 
   - id: wind_fininfo_is_ttm_yoy_deducted_net_profit
-    status: auto_ready
-    action: matrix_rebuild
-    runner: "quant_core.data.adapter.raw_to_matrix"
+    status: blocked_non_pit_snapshot
+    action: matrix_rebuild_candidate
+    runner: "MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^wind_cn_eq_stock_fininfo_is_ttm_yoy_net_profit_after_ded_nr_lp$"
     raw_path_regex:
@@ -653,35 +1102,41 @@ contracts:
       loader:
         type: ParquetPartitionLoader
         mode: full_history
-        select_columns: ["wind_code", "ann_dt", "report_period", "net_profit_after_ded_nr_lp"]
+        select_columns: ["wind_code", "ann_dt", "actual_ann_dt", "report_period", "net_profit_after_ded_nr_lp"]
         row_filter:
           column: wind_code
           regex: "^[0-9]{6}\\.(SZ|SH|BJ)$"
-        dropna_subset: ["ann_dt", "report_period", "net_profit_after_ded_nr_lp"]
+        derive_fields:
+          - name: coalesce
+            sources: ["actual_ann_dt", "ann_dt"]
+            field: pit_ann_dt
+        dropna_subset: ["pit_ann_dt", "report_period", "net_profit_after_ded_nr_lp"]
       fields_spec:
-        date_col: ann_dt
-        ann_date_col: ann_dt
+        date_col: pit_ann_dt
+        ann_date_col: pit_ann_dt
         biz_date_col: report_period
         symbol_col: wind_code
         field: net_profit_after_ded_nr_lp
       md_meta:
         matrix_source: "wind.cn_eq_stock_fininfo/is/TTM_YOY - net_profit_after_ded_nr_lp"
-        transform_desc: "OTV PIT event: ann=ann_dt, biz=report_period; Wind TTM_YOY 扣非净利润同比增速"
+        transform_desc: "OTV PIT event: ann=coalesce(actual_ann_dt, ann_dt), biz=report_period; Wind TTM_YOY 扣非净利润同比增速"
         raw_path: ".data/raw/wind/cn_eq_stock_fininfo/is/TTM_YOY"
-        raw_fields: ["wind_code", "ann_dt", "report_period", "net_profit_after_ded_nr_lp"]
-        extract_snippet: "raw[['wind_code','ann_dt','report_period','net_profit_after_ded_nr_lp']].dropna(subset=['ann_dt','report_period','net_profit_after_ded_nr_lp']) -> pivot(ann=ann_dt,biz=report_period)"
+        raw_fields: ["wind_code", "ann_dt", "actual_ann_dt", "report_period", "net_profit_after_ded_nr_lp"]
+        extract_snippet: "pit_ann_dt=coalesce(actual_ann_dt, ann_dt); raw[['wind_code','pit_ann_dt','report_period','net_profit_after_ded_nr_lp']].dropna(...) -> pivot(ann=pit_ann_dt,biz=report_period)"
         scope: "A 股全市场"
         adjusted: "不复权"
         frequency: "event"
         known_limitations:
           - "Wind 原字段说明为扣非净利润 TTM 同比增速；用于替换 RiceQuant inc_net_profit_ttm 全空字段。"
+          - "Wind 财务 raw 为追溯修正快照语义，不保留完整 PIT 事件版本；actual_ann_dt 只能暴露修正实际可见日，不能恢复修正前旧值。"
+          - "不得作为正式财务因子输入；正式财务因子以 RiceQuant PIT 为主，Gild 作对照，Wind 仅用于旧版样本/公式验证。"
           - "matrix 只记录公告事件日；日频因子消费必须在 Dependency 中声明 sparse_ffill=True。"
-    notes: "ROE_PROTECTOR 的 Wind 替代链路；初始与后续 stale rebuild 均走 raw_to_matrix，全量保留公告日 PIT 事件。"
+    notes: "Wind TTM_YOY 扣非净利润同比候选；因 raw 非严格 PIT 快照，不进入自动构建，只保留为旧版公式验证/数据对照契约。"
 
   - id: gild_index_quote_1d_direct_fields
     status: auto_ready
     action: matrix_incremental
-    runner: "MatrixUpdater(mode=incremental) + quant_core.data.adapter.raw_to_matrix"
+    runner: "MatrixUpdater(mode=incremental) + MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^gild_cn_eq_index_quote_1d_(?P<field>change_pct|close_price|high_price|low_price|open_price|prev_close|turnover_value|turnover_volume)$"
     raw_path_regex:
@@ -720,7 +1175,7 @@ contracts:
   - id: gild_index_quote_zz_all_close
     status: auto_ready
     action: matrix_incremental
-    runner: "MatrixUpdater(mode=incremental) + quant_core.data.adapter.raw_to_matrix"
+    runner: "MatrixUpdater(mode=incremental) + MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^gild_cn_eq_index_quote_zz_all_close$"
     raw_path_regex:
@@ -758,7 +1213,7 @@ contracts:
   - id: gild_stock_quote_adj_factor_full_rebuild
     status: auto_ready
     action: matrix_rebuild
-    runner: "quant_core.data.adapter.raw_to_matrix"
+    runner: "MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^gild_cn_eq_stock_quote_1d_adj_factor$"
     raw_path_regex:
@@ -796,7 +1251,7 @@ contracts:
   - id: gild_stock_quote_1d_direct_fields
     status: auto_ready
     action: matrix_incremental
-    runner: "MatrixUpdater(mode=incremental) + quant_core.data.adapter.raw_to_matrix"
+    runner: "MatrixUpdater(mode=incremental) + MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^gild_cn_eq_stock_quote_1d_(?P<field>close_price|high_price|low_price|open_price|prev_close|turnover_deals|turnover_value|turnover_volume)$"
     raw_path_regex:
@@ -835,7 +1290,7 @@ contracts:
   - id: gild_stock_valuation_1d_direct_fields
     status: auto_ready
     action: matrix_incremental
-    runner: "MatrixUpdater(mode=incremental) + quant_core.data.adapter.raw_to_matrix"
+    runner: "MatrixUpdater(mode=incremental) + MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^gild_cn_eq_stock_valuation_1d_(?P<field>negotiablemv|totalmv)$"
     raw_path_regex:
@@ -873,7 +1328,7 @@ contracts:
   - id: gild_stock_price_limit_direct_fields
     status: auto_ready
     action: matrix_incremental
-    runner: "MatrixUpdater(mode=incremental) + quant_core.data.adapter.raw_to_matrix"
+    runner: "MatrixUpdater(mode=incremental) + MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^gild_cn_eq_stock_price_limit_(?P<field>down_limit|up_limit)$"
     raw_path_regex:
@@ -911,7 +1366,7 @@ contracts:
   - id: gild_fund_nav_1d_direct_fields
     status: auto_ready
     action: matrix_incremental
-    runner: "MatrixUpdater(mode=incremental) + quant_core.data.adapter.raw_to_matrix"
+    runner: "MatrixUpdater(mode=incremental) + MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^gild_cn_fund_nav_1d_(?P<field>accumulatedunitnv|dailyprofit|growthratefactor|latestweeklyyield|nv|nvdailygrowthrate|reinvestratefactor|unitnv)$"
     raw_path_regex:
@@ -950,7 +1405,7 @@ contracts:
   - id: gild_fi_rate_curve_yield
     status: auto_ready
     action: matrix_incremental
-    runner: "MatrixUpdater(mode=incremental) + quant_core.data.adapter.raw_to_matrix"
+    runner: "MatrixUpdater(mode=incremental) + MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^gild_cn_fi_rate_1d_yield_rate$"
     raw_path_regex:
@@ -993,7 +1448,7 @@ contracts:
   - id: gild_index_weight_000906_snapshot
     status: auto_ready
     action: matrix_rebuild
-    runner: "quant_core.data.adapter.raw_to_matrix"
+    runner: "MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^gild_cn_eq_stock_index_weight_1d_index_000906_xshg_weight$"
     raw_path_regex:
@@ -1050,7 +1505,7 @@ contracts:
   - id: wind_index_wanda_close
     status: auto_ready
     action: matrix_incremental
-    runner: "MatrixUpdater(mode=incremental) + quant_core.data.adapter.raw_to_matrix"
+    runner: "MatrixUpdater(mode=incremental) + MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^wind_cn_eq_index_wanda_1d_close$"
     raw_path_regex:
@@ -1084,6 +1539,19 @@ contracts:
         known_limitations:
           - "Single-index close matrix for Wind All-A benchmark."
     notes: "Wind 万得全 A 指数收盘价直接字段。"
+
+  - id: wind_index_close_all_source_normalized
+    status: auto_ready
+    action: matrix_rebuild
+    runner: "data/pipeline/sources/wind/build_legacy_single_factor_matrices.py --dataset index_close_all"
+    matrix_class: source_normalized
+    derivation: "同一 Wind 数据源内合并普通指数 AIndexEODPrices 与 Wind 行业/自编指数 AIndexWindIndustriesEOD 的同结构收盘价字段，不做消费层业务处理。"
+    matrix_regex:
+      - "^wind_cn_eq_index_1d_s_dq_close$"
+    raw_path_regex:
+      - "^\\.data/raw/wind/cn_eq_index_mktinfo_1d$"
+      - "^\\.data/raw/wind/cn_eq_index_wind_industries_mktinfo_1d$"
+    notes: "Wind 泛化指数收盘价矩阵；消费侧按 wind_code 切列，例如 881001.WI。"
 
   - id: wind_stock_valinfo_direct
     status: auto_ready
@@ -1127,10 +1595,468 @@ contracts:
       - "^\\.data/raw/wind/cn_eq_index_wanda$"
     notes: "该矩阵是 881001.WI 收盘收益广播到股票轴，不是 raw 行的直接 OTV；需专用宽面板 builder，不能由通用 raw_to_matrix 长表猜。"
 
+  - id: ricequant_financial_1d_direct_fields
+    status: auto_ready
+    action: matrix_rebuild
+    runner: "MatrixBuilder.build_from_raw"
+    matrix_regex:
+      - "^ricequant_cn_eq_stock_financial_1d_(?P<field>net_profit_parent_company_mrq_0|net_profit_parent_company_ttm_0|operating_revenue_mrq_0|cash_flow_from_operating_activities_mrq_0|cash_equivalent_mrq_0|dividend_amount_ttm0|return_on_invested_capital|return_on_invested_capital_lyr|return_on_invested_capital_ttm|adjusted_earnings_per_share|adjusted_fully_diluted_earnings_per_share)$"
+    raw_path_regex:
+      - "^\\.data/raw/ricequant/cn_cs_factor_financial_1d$"
+    build:
+      raw_dataset: rq_cn_cs_factor_financial_1d
+      raw_cache_dir: ricequant/cn_cs_factor_financial_1d
+      raw_path: ".data/raw/ricequant/cn_cs_factor_financial_1d"
+      form: OTV
+      loader:
+        type: ParquetPartitionLoader
+        mode: full_history
+        select_columns: ["date", "secu_code", "{field}"]
+        dropna_subset: ["date", "secu_code", "{field}"]
+        drop_duplicates_subset: ["date", "secu_code"]
+      fields_spec:
+        date_col: date
+        ann_date_col: date
+        biz_date_col: date
+        symbol_col: secu_code
+        field: "{field}"
+      md_meta:
+        matrix_source: "ricequant.cn_cs_factor_financial_1d - {field}"
+        transform_desc: "OTV direct daily supplier financial factor (ann=biz=date)"
+        raw_path: ".data/raw/ricequant/cn_cs_factor_financial_1d"
+        raw_fields: ["date", "secu_code", "{field}"]
+        extract_snippet: "raw[['date','secu_code','{field}']].dropna(...) -> pivot(ann=biz=date)"
+        scope: "A 股全市场 RQData 预计算财务日频因子"
+        adjusted: "不复权"
+        frequency: "1d"
+        known_limitations:
+          - "供应商预计算日频字段；若旧版公式需要季度 PIT 财报，优先使用 cn_cs_fin/*/ALL raw-state matrix。"
+    notes: "RiceQuant financial_1d 直接字段，用于旧版基础因子中明确依赖供应商日频成品字段的项目。"
+
+  - id: ricequant_shares_1d_direct_fields
+    status: auto_ready
+    action: matrix_rebuild
+    runner: "MatrixBuilder.build_from_raw"
+    matrix_regex:
+      - "^ricequant_cn_eq_stock_shares_1d_(?P<field>total|circulation_a|free_circulation)$"
+    raw_path_regex:
+      - "^\\.data/raw/ricequant/cn_cs_shares_1d$"
+    build:
+      raw_dataset: rq_cn_cs_shares_1d
+      raw_cache_dir: ricequant/cn_cs_shares_1d
+      raw_path: ".data/raw/ricequant/cn_cs_shares_1d"
+      form: OTV
+      loader:
+        type: ParquetPartitionLoader
+        mode: full_history
+        select_columns: ["date", "secu_code", "{field}"]
+        dropna_subset: ["date", "secu_code", "{field}"]
+        drop_duplicates_subset: ["date", "secu_code"]
+      fields_spec:
+        date_col: date
+        ann_date_col: date
+        biz_date_col: date
+        symbol_col: secu_code
+        field: "{field}"
+      md_meta:
+        matrix_source: "ricequant.cn_cs_shares_1d - {field}"
+        transform_desc: "OTV direct daily share-capital field (ann=biz=date)"
+        raw_path: ".data/raw/ricequant/cn_cs_shares_1d"
+        raw_fields: ["date", "secu_code", "{field}"]
+        extract_snippet: "raw[['date','secu_code','{field}']].dropna(...) -> pivot(ann=biz=date)"
+        scope: "A 股全市场股本数据"
+        adjusted: "不复权"
+        frequency: "1d"
+        known_limitations:
+          - "股本字段单位为股；覆盖范围和字段非空区间跟随本地 RiceQuant cn_cs_shares_1d raw 缓存。"
+          - "日频股本数据 ann_date 与 biz_date 均使用 RiceQuant 返回日期。"
+    notes: "RiceQuant shares_1d 直接字段，用于 total/circulation_a/free_circulation 等基础股本 matrix。"
+
+  - id: ricequant_holder_number_direct_fields
+    status: auto_ready
+    action: matrix_rebuild
+    runner: "MatrixBuilder.build_from_raw"
+    matrix_regex:
+      - "^ricequant_cn_eq_stock_holder_number_(?P<field>share_holders|a_share_holders|avg_circulation_share_holders|avg_share_holders|avg_a_share_holders)$"
+    raw_path_regex:
+      - "^\\.data/raw/ricequant/cn_cs_holder_number$"
+    build:
+      raw_dataset: rq_cn_cs_holder_number
+      raw_cache_dir: ricequant/cn_cs_holder_number
+      raw_path: ".data/raw/ricequant/cn_cs_holder_number"
+      form: OTV
+      loader:
+        type: ParquetPartitionLoader
+        mode: full_history
+        select_columns: ["info_date", "end_date", "secu_code", "{field}"]
+        dropna_subset: ["info_date", "end_date", "secu_code", "{field}"]
+        drop_duplicates_subset: ["end_date", "info_date", "secu_code"]
+      fields_spec:
+        date_col: info_date
+        ann_date_col: info_date
+        biz_date_col: end_date
+        symbol_col: secu_code
+        field: "{field}"
+      md_meta:
+        matrix_source: "ricequant.cn_cs_holder_number - {field}"
+        transform_desc: "OTV PIT holder-number field: ann=info_date, biz=end_date"
+        raw_path: ".data/raw/ricequant/cn_cs_holder_number"
+        raw_fields: ["info_date", "end_date", "secu_code", "{field}"]
+        extract_snippet: "raw[['info_date','end_date','secu_code','{field}']].dropna(...) -> pivot(ann=info_date,biz=end_date)"
+        scope: "A 股全市场股东户数"
+        adjusted: "不复权"
+        frequency: "event/report_period"
+        known_limitations:
+          - "info_date 为可见日期；end_date 为数据归属期，消费层按 ann_date 做 PIT 截断。"
+    notes: "RiceQuant 股东户数字段直连。"
+
+  - id: wind_index_mktinfo_1d_direct_fields
+    status: auto_ready
+    action: matrix_rebuild
+    runner: "MatrixBuilder.build_from_raw"
+    matrix_regex:
+      - "^wind_cn_eq_index_mktinfo_1d_(?P<field>s_dq_preclose|s_dq_open|s_dq_high|s_dq_low|s_dq_close|s_dq_change|s_dq_pctchange|s_dq_volume|s_dq_amount)$"
+    raw_path_regex:
+      - "^\\.data/raw/wind/cn_eq_index_mktinfo_1d$"
+    build:
+      raw_dataset: wind_cn_eq_index_mktinfo_1d
+      raw_cache_dir: wind/cn_eq_index_mktinfo_1d
+      raw_path: ".data/raw/wind/cn_eq_index_mktinfo_1d"
+      form: OTV
+      loader:
+        type: ParquetPartitionLoader
+        mode: full_history
+        select_columns: ["trade_dt", "wind_code", "{field}"]
+        dropna_subset: ["trade_dt", "wind_code", "{field}"]
+        drop_duplicates_subset: ["trade_dt", "wind_code"]
+      fields_spec:
+        date_col: trade_dt
+        ann_date_col: trade_dt
+        biz_date_col: trade_dt
+        symbol_col: wind_code
+        field: "{field}"
+      md_meta:
+        matrix_source: "wind.cn_eq_index_mktinfo_1d - {field}"
+        transform_desc: "OTV direct index market field (ann=biz=trade_dt)"
+        raw_path: ".data/raw/wind/cn_eq_index_mktinfo_1d"
+        raw_fields: ["trade_dt", "wind_code", "{field}"]
+        extract_snippet: "raw[['trade_dt','wind_code','{field}']].dropna(...) -> pivot(ann=biz=trade_dt)"
+        scope: "Wind 指数日行情"
+        adjusted: "不复权"
+        frequency: "1d"
+    notes: "Wind 指数日行情直接字段。"
+
+  - id: wind_index_wanda_1d_direct_fields
+    status: auto_ready
+    action: matrix_rebuild
+    runner: "MatrixBuilder.build_from_raw"
+    matrix_regex:
+      - "^wind_cn_eq_index_wanda_1d_(?P<field>s_dq_preclose|s_dq_open|s_dq_high|s_dq_low|s_dq_close|s_dq_change|s_dq_pctchange|s_dq_volume|s_dq_amount|mv_total)$"
+    raw_path_regex:
+      - "^\\.data/raw/wind/cn_eq_index_wanda$"
+    build:
+      raw_dataset: wind_cn_eq_index_wanda
+      raw_cache_dir: wind/cn_eq_index_wanda
+      raw_path: ".data/raw/wind/cn_eq_index_wanda"
+      form: OTV
+      loader:
+        type: ParquetPartitionLoader
+        mode: full_history
+        select_columns: ["trade_dt", "wind_code", "{field}"]
+        dropna_subset: ["trade_dt", "wind_code", "{field}"]
+        drop_duplicates_subset: ["trade_dt", "wind_code"]
+      fields_spec:
+        date_col: trade_dt
+        ann_date_col: trade_dt
+        biz_date_col: trade_dt
+        symbol_col: wind_code
+        field: "{field}"
+      md_meta:
+        matrix_source: "wind.cn_eq_index_wanda - {field}"
+        transform_desc: "OTV direct Wind All-A index field (ann=biz=trade_dt)"
+        raw_path: ".data/raw/wind/cn_eq_index_wanda"
+        raw_fields: ["trade_dt", "wind_code", "{field}"]
+        extract_snippet: "raw[['trade_dt','wind_code','{field}']].dropna(...) -> pivot(ann=biz=trade_dt)"
+        scope: "Wind 万得全 A 指数"
+        adjusted: "不复权"
+        frequency: "1d"
+    notes: "Wind 万得全 A 指数直接字段。"
+
+  - id: wind_stock_valinfo_1d_direct_fields
+    status: auto_ready
+    action: matrix_rebuild
+    runner: "MatrixBuilder.build_from_raw"
+    matrix_regex:
+      - "^wind_cn_eq_stock_valinfo_1d_(?P<field>s_val_mv|s_dq_mv|s_val_pe_ttm|s_val_pb_new|s_price_div_dps|net_incr_cash_cash_equ_ttm|net_profit_parent_comp_ttm|oper_rev_ttm)$"
+    raw_path_regex:
+      - "^\\.data/raw/wind/cn_eq_stock_valinfo$"
+    build:
+      raw_dataset: wind_cn_eq_stock_valinfo
+      raw_cache_dir: wind/cn_eq_stock_valinfo
+      raw_path: ".data/raw/wind/cn_eq_stock_valinfo"
+      form: OTV
+      loader:
+        type: ParquetPartitionLoader
+        mode: full_history
+        select_columns: ["trade_dt", "wind_code", "{field}"]
+        dropna_subset: ["trade_dt", "wind_code", "{field}"]
+        drop_duplicates_subset: ["trade_dt", "wind_code"]
+      fields_spec:
+        date_col: trade_dt
+        ann_date_col: trade_dt
+        biz_date_col: trade_dt
+        symbol_col: wind_code
+        field: "{field}"
+      md_meta:
+        matrix_source: "wind.cn_eq_stock_valinfo - {field}"
+        transform_desc: "OTV direct Wind stock valuation field (ann=biz=trade_dt)"
+        raw_path: ".data/raw/wind/cn_eq_stock_valinfo"
+        raw_fields: ["trade_dt", "wind_code", "{field}"]
+        extract_snippet: "raw[['trade_dt','wind_code','{field}']].dropna(...) -> pivot(ann=biz=trade_dt)"
+        scope: "Wind A 股估值日频字段"
+        adjusted: "不复权"
+        frequency: "1d"
+    notes: "Wind 股票估值表直接字段；覆盖 s_dq_mv 以外的旧基础因子依赖字段。"
+
+  - id: wind_consensus_rolling_legacy_fields
+    status: auto_ready
+    action: matrix_rebuild
+    runner: "MatrixBuilder.build_from_raw"
+    matrix_regex:
+      - "^wind_cn_eq_stock_consensus_rolling_(net_profit_yoy|net_profit_yoy2|est_oper_revenue_yoy|est_oper_revenue_yoy2)$"
+    raw_path_regex:
+      - "^\\.data/raw/wind/cn_eq_stock_consensus_rolling$"
+    build:
+      raw_dataset: wind_cn_eq_stock_consensus_rolling
+      raw_cache_dir: wind/cn_eq_stock_consensus_rolling
+      raw_path: ".data/raw/wind/cn_eq_stock_consensus_rolling"
+      form: OTV
+      loader:
+        type: ParquetPartitionLoader
+        mode: full_history
+        select_columns: ["wind_code", "est_dt", "rolling_type", "{field}"]
+        row_filter:
+          column: rolling_type
+          equals: "{rolling_type}"
+        dropna_subset: ["wind_code", "est_dt", "{field}"]
+        drop_duplicates_subset: ["wind_code", "est_dt"]
+      fields_spec:
+        date_col: est_dt
+        ann_date_col: est_dt
+        biz_date_col: est_dt
+        symbol_col: wind_code
+        field: "{field}"
+      md_meta:
+        matrix_source: "wind.cn_eq_stock_consensus_rolling - {field}/{rolling_type}"
+        transform_desc: "OTV direct Wind rolling consensus field filtered by rolling_type={rolling_type} (ann=biz=est_dt)"
+        raw_path: ".data/raw/wind/cn_eq_stock_consensus_rolling"
+        raw_fields: ["wind_code", "est_dt", "rolling_type", "{field}"]
+        extract_snippet: "filter rolling_type={rolling_type}; raw[['wind_code','est_dt','{field}']] -> pivot(ann=biz=est_dt)"
+        scope: "Wind A 股 rolling consensus legacy fields"
+        adjusted: "不复权"
+        frequency: "1d"
+        known_limitations:
+          - "raw 表保留全 rolling_type；本 matrix 只按旧基础因子需要筛选 YOY/YOY2。"
+      matrix_context:
+        wind_cn_eq_stock_consensus_rolling_net_profit_yoy:
+          field: net_profit
+          rolling_type: YOY
+        wind_cn_eq_stock_consensus_rolling_net_profit_yoy2:
+          field: net_profit
+          rolling_type: YOY2
+        wind_cn_eq_stock_consensus_rolling_est_oper_revenue_yoy:
+          field: est_oper_revenue
+          rolling_type: YOY
+        wind_cn_eq_stock_consensus_rolling_est_oper_revenue_yoy2:
+          field: est_oper_revenue
+          rolling_type: YOY2
+    notes: "Wind rolling consensus 旧版基础因子字段；消费侧按旧 SQL 事实源选择 YOY/YOY2。"
+
+  - id: wind_fininfo_is_mrq_statement408001000_ann_event
+    status: auto_ready
+    action: matrix_rebuild
+    runner: "MatrixBuilder.build_from_raw"
+    matrix_regex:
+      - "^wind_cn_eq_stock_fininfo_is_mrq_statement408001000_ann_event$"
+    raw_path_regex:
+      - "^\\.data/raw/wind/cn_eq_stock_fininfo/is/MRQ$"
+    build:
+      raw_dataset: wind_cn_eq_stock_fininfo_is
+      raw_cache_dir: wind/cn_eq_stock_fininfo/is/MRQ
+      raw_path: ".data/raw/wind/cn_eq_stock_fininfo/is/MRQ"
+      form: OTV
+      loader:
+        type: ParquetPartitionLoader
+        mode: full_history
+        select_columns: ["wind_code", "ann_dt", "actual_ann_dt", "report_period", "statement_type"]
+        row_filter:
+          column: statement_type
+          equals: "408001000"
+        add_constant_field:
+          field: statement408001000_ann_event
+          value: 1.0
+        derive_fields:
+          - name: coalesce
+            sources: ["actual_ann_dt", "ann_dt"]
+            field: pit_ann_dt
+        dropna_subset: ["wind_code", "pit_ann_dt", "report_period", "statement408001000_ann_event"]
+        drop_duplicates_subset: ["wind_code", "report_period", "pit_ann_dt"]
+      fields_spec:
+        date_col: pit_ann_dt
+        ann_date_col: pit_ann_dt
+        biz_date_col: report_period
+        symbol_col: wind_code
+        field: statement408001000_ann_event
+      md_meta:
+        matrix_source: "wind.cn_eq_stock_fininfo/is/MRQ statement_type=408001000"
+        transform_desc: "OTV event flag: ann=coalesce(actual_ann_dt, ann_dt), biz=report_period, value=1 for statement_type=408001000"
+        raw_path: ".data/raw/wind/cn_eq_stock_fininfo/is/MRQ"
+        raw_fields: ["wind_code", "ann_dt", "actual_ann_dt", "report_period", "statement_type"]
+        extract_snippet: "filter statement_type=408001000; pit_ann_dt=coalesce(actual_ann_dt, ann_dt); add event=1; pivot(ann=pit_ann_dt,biz=report_period)"
+        scope: "Wind A 股利润表 MRQ 公告事件"
+        adjusted: "not applicable"
+        frequency: "event/report_period"
+        known_limitations:
+          - "该契约仅保留公告事件旗标，不承载财务值语义。Wind 财务值 raw 为追溯修正快照，不得据此推断财务值具备严格 PIT 版本链。"
+    notes: "AOG 类旧因子使用的 Wind 财报公告事件旗标；仅作事件输入，不作为财务值 PIT 证据。"
+
+  - id: wind_profitexpress_ann_event
+    status: auto_ready
+    action: matrix_rebuild
+    runner: "MatrixBuilder.build_from_raw"
+    matrix_regex:
+      - "^wind_cn_eq_stock_profitexpress_ann_event$"
+    raw_path_regex:
+      - "^\\.data/raw/wind/cn_eq_stock_profitexpress$"
+    build:
+      raw_dataset: wind_cn_eq_stock_profitexpress
+      raw_cache_dir: wind/cn_eq_stock_profitexpress
+      raw_path: ".data/raw/wind/cn_eq_stock_profitexpress"
+      form: OTV
+      loader:
+        type: ParquetPartitionLoader
+        mode: full_history
+        select_columns: ["wind_code", "ann_dt", "report_period"]
+        add_constant_field:
+          field: profitexpress_ann_event
+          value: 1.0
+        dropna_subset: ["wind_code", "ann_dt", "report_period", "profitexpress_ann_event"]
+        drop_duplicates_subset: ["wind_code", "report_period", "ann_dt"]
+      fields_spec:
+        date_col: ann_dt
+        ann_date_col: ann_dt
+        biz_date_col: report_period
+        symbol_col: wind_code
+        field: profitexpress_ann_event
+      md_meta:
+        matrix_source: "wind.cn_eq_stock_profitexpress"
+        transform_desc: "OTV event flag: ann=ann_dt, biz=report_period, value=1 for profit express announcement"
+        raw_path: ".data/raw/wind/cn_eq_stock_profitexpress"
+        raw_fields: ["wind_code", "ann_dt", "report_period"]
+        extract_snippet: "add event=1; pivot(ann=ann_dt,biz=report_period)"
+        scope: "Wind A 股业绩快报公告事件"
+        adjusted: "not applicable"
+        frequency: "event/report_period"
+        known_limitations:
+          - "本地 raw 目前仅覆盖已导入年份；旧样本若缺历史 raw，该事件矩阵无法凭空补齐。"
+    notes: "AOG 类旧因子使用的 Wind 业绩快报公告事件旗标。"
+
+  - id: wind_profitnotice_firstann_event
+    status: auto_ready
+    action: matrix_rebuild
+    runner: "MatrixBuilder.build_from_raw"
+    matrix_regex:
+      - "^wind_cn_eq_stock_profitnotice_firstann_event$"
+    raw_path_regex:
+      - "^\\.data/raw/wind/cn_eq_stock_profitnotice$"
+    build:
+      raw_dataset: wind_cn_eq_stock_profitnotice
+      raw_cache_dir: wind/cn_eq_stock_profitnotice
+      raw_path: ".data/raw/wind/cn_eq_stock_profitnotice"
+      form: OTV
+      loader:
+        type: ParquetPartitionLoader
+        mode: full_history
+        select_columns: ["wind_code", "s_profitnotice_firstanndate", "s_profitnotice_period"]
+        add_constant_field:
+          field: profitnotice_firstann_event
+          value: 1.0
+        dropna_subset: ["wind_code", "s_profitnotice_firstanndate", "s_profitnotice_period", "profitnotice_firstann_event"]
+        drop_duplicates_subset: ["wind_code", "s_profitnotice_period", "s_profitnotice_firstanndate"]
+      fields_spec:
+        date_col: s_profitnotice_firstanndate
+        ann_date_col: s_profitnotice_firstanndate
+        biz_date_col: s_profitnotice_period
+        symbol_col: wind_code
+        field: profitnotice_firstann_event
+      md_meta:
+        matrix_source: "wind.cn_eq_stock_profitnotice"
+        transform_desc: "OTV event flag: ann=s_profitnotice_firstanndate, biz=s_profitnotice_period, value=1 for first profit notice announcement"
+        raw_path: ".data/raw/wind/cn_eq_stock_profitnotice"
+        raw_fields: ["wind_code", "s_profitnotice_firstanndate", "s_profitnotice_period"]
+        extract_snippet: "add event=1; pivot(ann=s_profitnotice_firstanndate,biz=s_profitnotice_period)"
+        scope: "Wind A 股业绩预告首次公告事件"
+        adjusted: "not applicable"
+        frequency: "event/report_period"
+        known_limitations:
+          - "本地 raw 目前仅覆盖已导入年份；旧样本若缺历史 raw，该事件矩阵无法凭空补齐。"
+    notes: "AOG 类旧因子使用的 Wind 业绩预告首次公告事件旗标。"
+
+  - id: gild_holding_stat_legacy_reportdate_fields
+    status: auto_ready
+    action: matrix_rebuild
+    runner: "MatrixBuilder.build_from_raw"
+    matrix_regex:
+      - "^gild_cn_eq_stock_holding_stat_legacy_reportdate_(qfiiholdings|fundsholdings)$"
+    raw_path_regex:
+      - "^\\.data/raw/gild/cn_eq_stock_holding_stat$"
+    build:
+      raw_dataset: gild_cn_eq_stock_holding_stat
+      raw_cache_dir: gild/cn_eq_stock_holding_stat
+      raw_path: ".data/raw/gild/cn_eq_stock_holding_stat"
+      form: OTV
+      matrix_class: source_normalized
+      loader:
+        type: ParquetPartitionLoader
+        mode: full_history
+        select_columns: ["secu_code", "exchange", "enddate", "{field}"]
+        derive_field:
+          name: symbol_from_code_exchange
+          code: secu_code
+          exchange: exchange
+          field: trade_code
+        dropna_subset: ["trade_code", "enddate", "{field}"]
+        drop_duplicates_subset: ["trade_code", "enddate"]
+      fields_spec:
+        date_col: enddate
+        ann_date_col: enddate
+        biz_date_col: enddate
+        symbol_col: trade_code
+        field: "{field}"
+      md_meta:
+        matrix_source: "gild.cn_eq_stock_holding_stat legacy report-date visibility - {field}"
+        matrix_class: source_normalized
+        derivation: "legacy audit visibility: use supplier enddate as both ann_date and biz_date only for old sample reproduction; strict PIT matrix keeps supplier visible ann_date separately."
+        transform_desc: "OTV legacy visibility pivot: ann=enddate, biz=enddate, value={field}"
+        raw_path: ".data/raw/gild/cn_eq_stock_holding_stat"
+        raw_fields: ["secu_code", "exchange", "enddate", "{field}"]
+        extract_snippet: "trade_code=secu_code.exchange; pivot(ann=enddate,biz=enddate)"
+        scope: "A 股全市场持股统计 legacy visibility"
+        adjusted: "not applicable"
+        frequency: "quarterly/legacy"
+        known_limitations:
+          - "仅用于旧版抽样复现审计；严格 PIT 使用 gild_cn_eq_stock_holding_stat_qfiiholdings 等专用 builder 产物。"
+      matrix_context:
+        gild_cn_eq_stock_holding_stat_legacy_reportdate_qfiiholdings:
+          field: qfiiholdings
+        gild_cn_eq_stock_holding_stat_legacy_reportdate_fundsholdings:
+          field: fundsholdings
+    notes: "Gild 持股统计旧样本可见性兼容矩阵，不替代严格 PIT 持股统计矩阵。"
+
   - id: direct_otv_daily_market_data
     status: contract_candidate
     action: matrix_incremental_candidate
-    runner: "quant_core.data.adapter.raw_to_matrix + MatrixUpdater"
+    runner: "MatrixBuilder.build_from_raw + MatrixUpdater"
     matrix_regex:
       - "^(ricequant|gild|wind)_cn_(eq|cs)_(stock|index|fund)_.+_1d_.+$"
     raw_path_regex:
@@ -1150,7 +2076,7 @@ contracts:
   - id: gild_financial_bs_pit_direct_fields
     status: auto_ready
     action: matrix_rebuild
-    runner: "quant_core.data.adapter.raw_to_matrix"
+    runner: "MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^gild_cn_eq_stock_fininfo_bs_pit_(?P<field>bondspayable|cashequivalents|fixedassets|goodwill|inventories|totalassets|totalliability)$"
     raw_path_regex:
@@ -1188,7 +2114,7 @@ contracts:
   - id: gild_financial_cf_q_direct_fields
     status: auto_ready
     action: matrix_rebuild
-    runner: "quant_core.data.adapter.raw_to_matrix"
+    runner: "MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^gild_cn_eq_stock_fininfo_cf_q_(?P<field>netoperatecashflow)$"
     raw_path_regex:
@@ -1226,7 +2152,7 @@ contracts:
   - id: gild_financial_is_q_infopubldate_days
     status: auto_ready
     action: matrix_rebuild
-    runner: "quant_core.data.adapter.raw_to_matrix"
+    runner: "MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^gild_cn_eq_stock_fininfo_is_q_infopubldate_days$"
     raw_path_regex:
@@ -1268,7 +2194,7 @@ contracts:
   - id: gild_financial_is_q_direct_fields
     status: auto_ready
     action: matrix_rebuild
-    runner: "quant_core.data.adapter.raw_to_matrix"
+    runner: "MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^gild_cn_eq_stock_fininfo_is_q_(?P<field>npparentcompanyowners|totaloperatingrevenue)$"
     raw_path_regex:
@@ -1306,7 +2232,7 @@ contracts:
   - id: gild_financial_is_ttm_direct_fields
     status: auto_ready
     action: matrix_rebuild
-    runner: "quant_core.data.adapter.raw_to_matrix"
+    runner: "MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^gild_cn_eq_stock_fininfo_is_ttm_(?P<field>npparentcompanyowners|totaloperatingrevenue|totalprofit)$"
     raw_path_regex:
@@ -1344,7 +2270,7 @@ contracts:
   - id: gild_financial_is_y_pit_direct_fields
     status: auto_ready
     action: matrix_rebuild
-    runner: "quant_core.data.adapter.raw_to_matrix"
+    runner: "MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^gild_cn_eq_stock_fininfo_is_y_(?P<field>npparentcompanyowners)$"
     raw_path_regex:
@@ -1382,7 +2308,8 @@ contracts:
   - id: gild_financial_derived_pit_direct_fields
     status: auto_ready
     action: matrix_rebuild
-    runner: "quant_core.data.adapter.raw_to_matrix"
+    runner: "MatrixBuilder.build_from_raw"
+    matrix_class: source_normalized
     matrix_regex:
       - "^gild_cn_eq_stock_fininfo_derived_pit_(?P<field>npdeductnonrecurringpl)$"
     raw_path_regex:
@@ -1393,6 +2320,7 @@ contracts:
       date_col: infopubldate
       unique_key: ["secu_code", "enddate", "infopubldate"]
       form: OTV
+      derivation: "source_normalized: vendor/source derived PIT field npdeductnonrecurringpl; matrix only pivots secu_code, infopubldate, enddate, value and preserves PIT versions."
       loader:
         type: ParquetPartitionLoader
         mode: full_history
@@ -1405,6 +2333,8 @@ contracts:
         symbol_col: secu_code
         field: "{field}"
       md_meta:
+        matrix_class: source_normalized
+        derivation: "source_normalized: vendor/source derived PIT field npdeductnonrecurringpl; matrix only pivots secu_code, infopubldate, enddate, value and preserves PIT versions."
         matrix_source: "gild 财务衍生 PIT - {field}"
         transform_desc: "OTV dual index: pivot(ann=infopubldate, biz=enddate x secu_code) -> {field}"
         raw_path: ".data/raw/gild/cn_eq_stock_fininfo/derived/pit"
@@ -1420,7 +2350,8 @@ contracts:
   - id: gild_financial_derived_ttm_direct_fields
     status: auto_ready
     action: matrix_rebuild
-    runner: "quant_core.data.adapter.raw_to_matrix"
+    runner: "MatrixBuilder.build_from_raw"
+    matrix_class: source_normalized
     matrix_regex:
       - "^gild_cn_eq_stock_fininfo_derived_ttm_(?P<field>netprofitcut)$"
     raw_path_regex:
@@ -1431,6 +2362,7 @@ contracts:
       date_col: infopubldate
       unique_key: ["secu_code", "enddate", "infopubldate"]
       form: OTV
+      derivation: "source_normalized: vendor/source derived TTM field netprofitcut; TTM computation is upstream of matrix, matrix only pivots secu_code, infopubldate, enddate, value."
       loader:
         type: ParquetPartitionLoader
         mode: full_history
@@ -1443,6 +2375,8 @@ contracts:
         symbol_col: secu_code
         field: "{field}"
       md_meta:
+        matrix_class: source_normalized
+        derivation: "source_normalized: vendor/source derived TTM field netprofitcut; TTM computation is upstream of matrix, matrix only pivots secu_code, infopubldate, enddate, value."
         matrix_source: "gild 财务衍生 TTM - {field}"
         transform_desc: "OTV dual index: pivot(ann=infopubldate, biz=enddate x secu_code) -> {field}"
         raw_path: ".data/raw/gild/cn_eq_stock_fininfo/derived/ttm"
@@ -1456,9 +2390,9 @@ contracts:
     notes: "GILD derived/TTM 直接字段。"
 
   - id: wind_stock_fininfo_bs_mrq_direct_fields
-    status: auto_ready
-    action: matrix_rebuild
-    runner: "quant_core.data.adapter.raw_to_matrix"
+    status: blocked_non_pit_snapshot
+    action: matrix_rebuild_candidate
+    runner: "MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^wind_cn_eq_stock_fininfo_bs_mrq_(?P<alias>se|undistributed_profit)$"
     raw_path_regex:
@@ -1471,36 +2405,185 @@ contracts:
       loader:
         type: ParquetPartitionLoader
         mode: full_history
-        select_columns: ["wind_code", "ann_dt", "report_period", "{field}"]
-        dropna_subset: ["ann_dt", "report_period", "{field}"]
+        select_columns: ["wind_code", "ann_dt", "actual_ann_dt", "report_period", "{field}"]
+        derive_fields:
+          - name: coalesce
+            sources: ["actual_ann_dt", "ann_dt"]
+            field: pit_ann_dt
+        dropna_subset: ["pit_ann_dt", "report_period", "{field}"]
       fields_spec:
-        date_col: ann_dt
-        ann_date_col: ann_dt
+        date_col: pit_ann_dt
+        ann_date_col: pit_ann_dt
         biz_date_col: report_period
         symbol_col: wind_code
         field: "{field}"
       md_meta:
         matrix_source: "wind.AShareBalanceSheet MRQ - {field}"
-        transform_desc: "OTV PIT event: ann=ann_dt, biz=report_period; Wind BS/MRQ direct field"
+        transform_desc: "OTV PIT event: ann=coalesce(actual_ann_dt, ann_dt), biz=report_period; Wind BS/MRQ direct field"
         raw_path: ".data/raw/wind/cn_eq_stock_fininfo/bs/MRQ"
-        raw_fields: ["wind_code", "ann_dt", "report_period", "{field}"]
-        extract_snippet: "raw[['wind_code','ann_dt','report_period','{field}']].dropna(...) -> pivot(ann=ann_dt,biz=report_period)"
+        raw_fields: ["wind_code", "ann_dt", "actual_ann_dt", "report_period", "{field}"]
+        extract_snippet: "pit_ann_dt=coalesce(actual_ann_dt, ann_dt); raw[['wind_code','pit_ann_dt','report_period','{field}']].dropna(...) -> pivot(ann=pit_ann_dt,biz=report_period)"
         scope: "A 股全市场"
         adjusted: "不复权"
         frequency: "event"
         known_limitations:
-          - "Wind BS/MRQ 原始报表值；消费端按 ann_date <= T 做 PIT 切片。"
+          - "Wind 财务 raw 为追溯修正快照语义，不保留完整 PIT 事件版本；actual_ann_dt 只能暴露修正实际可见日，不能恢复修正前旧值。"
+          - "不得作为正式财务因子输入；正式财务因子以 RiceQuant PIT 为主，Gild 作对照，Wind 仅用于旧版样本/公式验证。"
+          - "Wind BS/MRQ 原始报表值候选；消费端不得将该契约标记为严格 PIT。"
       matrix_context:
         wind_cn_eq_stock_fininfo_bs_mrq_se:
           field: tot_shrhldr_eqy_excl_min_int
         wind_cn_eq_stock_fininfo_bs_mrq_undistributed_profit:
           field: undistributed_profit
-    notes: "Wind BS/MRQ 直接字段；se 为 tot_shrhldr_eqy_excl_min_int 别名。"
+    notes: "Wind BS/MRQ 直接字段候选；因 raw 非严格 PIT 快照，不进入自动构建，只保留为旧版公式验证/数据对照契约。"
+
+  - id: wind_fininfo_is_ttm_net_profit_source_normalized
+    status: blocked_non_pit_snapshot
+    action: matrix_rebuild_candidate
+    runner: "MatrixBuilder.build_from_raw"
+    matrix_class: source_normalized
+    matrix_regex:
+      - "^wind_cn_eq_stock_fininfo_is_ttm_net_profit$"
+    raw_path_regex:
+      - "^\\.data/raw/wind/cn_eq_stock_fininfo/is/TTM$"
+    build:
+      raw_cache_dir: wind/cn_eq_stock_fininfo/is/TTM
+      raw_path: ".data/raw/wind/cn_eq_stock_fininfo/is/TTM"
+      date_col: pit_ann_dt
+      unique_key: ["wind_code", "report_period", "pit_ann_dt"]
+      form: OTV
+      derivation: "source_normalized: Wind TTM net profit = upstream/vendor rolling latest-4-quarter net_profit_excl_min_int_inc; matrix derives PIT ann_date as coalesce(actual_ann_dt, ann_dt), deduplicates latest PIT ann_date per report_period and pivots ann=pit_ann_dt,biz=report_period x wind_code."
+      loader:
+        type: ParquetPartitionLoader
+        mode: full_history
+        select_columns: ["wind_code", "ann_dt", "actual_ann_dt", "report_period", "net_profit_excl_min_int_inc"]
+        derive_fields:
+          - name: coalesce
+            sources: ["actual_ann_dt", "ann_dt"]
+            field: pit_ann_dt
+        drop_duplicates_subset: ["wind_code", "report_period", "pit_ann_dt"]
+        dropna_subset: ["pit_ann_dt", "report_period", "net_profit_excl_min_int_inc"]
+      fields_spec:
+        date_col: pit_ann_dt
+        ann_date_col: pit_ann_dt
+        biz_date_col: report_period
+        symbol_col: wind_code
+        field: net_profit_excl_min_int_inc
+      md_meta:
+        matrix_class: source_normalized
+        derivation: "source_normalized: Wind TTM net profit = upstream/vendor rolling latest-4-quarter net_profit_excl_min_int_inc; matrix derives PIT ann_date as coalesce(actual_ann_dt, ann_dt), deduplicates latest PIT ann_date per report_period and pivots ann=pit_ann_dt,biz=report_period x wind_code."
+        matrix_source: "wind.AShareIncomeStatement TTM - net_profit_excl_min_int_inc"
+        transform_desc: "OTV source_normalized: Wind TTM field pivot with PIT report_period/pit_ann_dt dual index"
+        raw_path: ".data/raw/wind/cn_eq_stock_fininfo/is/TTM"
+        raw_fields: ["wind_code", "ann_dt", "actual_ann_dt", "report_period", "net_profit_excl_min_int_inc"]
+        extract_snippet: "pit_ann_dt=coalesce(actual_ann_dt, ann_dt); raw[['wind_code','pit_ann_dt','report_period','net_profit_excl_min_int_inc']].dropna(...) -> pivot(ann=pit_ann_dt,biz=report_period)"
+        scope: "A 股全市场"
+        adjusted: "不复权"
+        frequency: "event"
+        known_limitations:
+          - "Wind 财务 raw 为追溯修正快照语义，不保留完整 PIT 事件版本；actual_ann_dt 只能暴露修正实际可见日，不能恢复修正前旧值。"
+          - "不得作为正式财务因子输入；正式财务因子以 RiceQuant PIT 为主，Gild 作对照，Wind 仅用于旧版样本/公式验证。"
+          - "TTM 口径来自 Wind 上游滚动 4 季/供应商字段，不是单季报表原值；不得标记为严格 PIT。"
+    notes: "Wind TTM 净利润源内规范化候选；因 raw 非严格 PIT 快照，不进入自动构建，只保留为旧版公式验证/数据对照契约。"
+
+  - id: wind_fininfo_is_mrq_roic_direct_fields
+    status: blocked_non_pit_snapshot
+    action: matrix_rebuild_candidate
+    runner: "MatrixBuilder.build_from_raw"
+    matrix_regex:
+      - "^wind_cn_eq_stock_fininfo_is_mrq_(?P<field>oper_profit|inc_tax|less_fin_exp)$"
+    raw_path_regex:
+      - "^\\.data/raw/wind/cn_eq_stock_fininfo/is/MRQ$"
+    build:
+      raw_dataset: wind_cn_eq_stock_fininfo_is
+      raw_cache_dir: wind/cn_eq_stock_fininfo/is/MRQ
+      raw_path: ".data/raw/wind/cn_eq_stock_fininfo/is/MRQ"
+      form: OTV
+      loader:
+        type: ParquetPartitionLoader
+        mode: full_history
+        select_columns: ["wind_code", "ann_dt", "actual_ann_dt", "report_period", "statement_type", "{field}"]
+        row_filter:
+          column: statement_type
+          equals: "408001000"
+        derive_fields:
+          - name: coalesce
+            sources: ["actual_ann_dt", "ann_dt"]
+            field: pit_ann_dt
+        dropna_subset: ["wind_code", "pit_ann_dt", "report_period", "{field}"]
+        drop_duplicates_subset: ["wind_code", "report_period", "pit_ann_dt"]
+      fields_spec:
+        date_col: pit_ann_dt
+        ann_date_col: pit_ann_dt
+        biz_date_col: report_period
+        symbol_col: wind_code
+        field: "{field}"
+      md_meta:
+        matrix_source: "wind.AShareIncomeStatement MRQ statement_type=408001000 - {field}"
+        transform_desc: "OTV PIT event: ann=coalesce(actual_ann_dt, ann_dt), biz=report_period; Wind IS/MRQ direct field filtered to consolidated current statement_type=408001000"
+        raw_path: ".data/raw/wind/cn_eq_stock_fininfo/is/MRQ"
+        raw_fields: ["wind_code", "ann_dt", "actual_ann_dt", "report_period", "statement_type", "{field}"]
+        extract_snippet: "filter statement_type=408001000; pit_ann_dt=coalesce(actual_ann_dt, ann_dt); raw[['wind_code','pit_ann_dt','report_period','{field}']].dropna(...) -> pivot(ann=pit_ann_dt,biz=report_period)"
+        scope: "A 股全市场"
+        adjusted: "不复权"
+        frequency: "event"
+        known_limitations:
+          - "Wind 财务 raw 为追溯修正快照语义，不保留完整 PIT 事件版本；actual_ann_dt 只能暴露修正实际可见日，不能恢复修正前旧值。"
+          - "不得作为正式财务因子输入；正式财务因子以 RiceQuant PIT 为主，Gild 作对照，Wind 仅用于旧版样本/公式验证。"
+          - "Wind IS/MRQ 原始报表累计值候选；消费端不得将该契约标记为严格 PIT。"
+    notes: "Wind IS/MRQ ROIC 直接字段候选；因 raw 非严格 PIT 快照，不进入自动构建，只保留为旧版公式验证/数据对照契约。"
+
+  - id: wind_fininfo_bs_mrq_roic_direct_fields
+    status: blocked_non_pit_snapshot
+    action: matrix_rebuild_candidate
+    runner: "MatrixBuilder.build_from_raw"
+    matrix_regex:
+      - "^wind_cn_eq_stock_fininfo_bs_mrq_(?P<field>tot_assets|tot_liab|st_borrow|tradable_fin_liab|non_cur_liab_due_within_1y|st_bonds_payable|lt_borrow|bonds_payable|lt_payable|hfs_sales)$"
+    raw_path_regex:
+      - "^\\.data/raw/wind/cn_eq_stock_fininfo/bs/MRQ$"
+    build:
+      raw_dataset: wind_cn_eq_stock_fininfo_bs
+      raw_cache_dir: wind/cn_eq_stock_fininfo/bs/MRQ
+      raw_path: ".data/raw/wind/cn_eq_stock_fininfo/bs/MRQ"
+      form: OTV
+      loader:
+        type: ParquetPartitionLoader
+        mode: full_history
+        select_columns: ["wind_code", "ann_dt", "actual_ann_dt", "report_period", "statement_type", "{field}"]
+        row_filter:
+          column: statement_type
+          equals: "408001000"
+        derive_fields:
+          - name: coalesce
+            sources: ["actual_ann_dt", "ann_dt"]
+            field: pit_ann_dt
+        dropna_subset: ["wind_code", "pit_ann_dt", "report_period", "{field}"]
+        drop_duplicates_subset: ["wind_code", "report_period", "pit_ann_dt"]
+      fields_spec:
+        date_col: pit_ann_dt
+        ann_date_col: pit_ann_dt
+        biz_date_col: report_period
+        symbol_col: wind_code
+        field: "{field}"
+      md_meta:
+        matrix_source: "wind.AShareBalanceSheet MRQ statement_type=408001000 - {field}"
+        transform_desc: "OTV PIT event: ann=coalesce(actual_ann_dt, ann_dt), biz=report_period; Wind BS/MRQ direct field filtered to consolidated current statement_type=408001000"
+        raw_path: ".data/raw/wind/cn_eq_stock_fininfo/bs/MRQ"
+        raw_fields: ["wind_code", "ann_dt", "actual_ann_dt", "report_period", "statement_type", "{field}"]
+        extract_snippet: "filter statement_type=408001000; pit_ann_dt=coalesce(actual_ann_dt, ann_dt); raw[['wind_code','pit_ann_dt','report_period','{field}']].dropna(...) -> pivot(ann=pit_ann_dt,biz=report_period)"
+        scope: "A 股全市场"
+        adjusted: "不复权"
+        frequency: "event"
+        known_limitations:
+          - "Wind 财务 raw 为追溯修正快照语义，不保留完整 PIT 事件版本；actual_ann_dt 只能暴露修正实际可见日，不能恢复修正前旧值。"
+          - "不得作为正式财务因子输入；正式财务因子以 RiceQuant PIT 为主，Gild 作对照，Wind 仅用于旧版样本/公式验证。"
+          - "Wind BS/MRQ 原始报表时点值候选；消费端不得将该契约标记为严格 PIT。"
+    notes: "Wind BS/MRQ ROIC 直接字段候选；因 raw 非严格 PIT 快照，不进入自动构建，只保留为旧版公式验证/数据对照契约。"
 
   - id: direct_otv_financial_pit
     status: contract_candidate
     action: matrix_rebuild_candidate
-    runner: "quant_core.data.adapter.raw_to_matrix"
+    runner: "MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^(ricequant|gild|wind)_cn_eq_stock_fin(info)?_.+$"
     raw_path_regex:
@@ -1520,7 +2603,7 @@ contracts:
   - id: gild_dividend_event_direct_fields
     status: auto_ready
     action: matrix_rebuild
-    runner: "quant_core.data.adapter.raw_to_matrix"
+    runner: "MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^gild_cn_eq_stock_dividinfo_event_(?P<field>totalcashdivicomrmb|ifdividend|eventprocedure)$"
     raw_path_regex:
@@ -1564,7 +2647,7 @@ contracts:
   - id: gild_dividend_event_exdividate_days
     status: auto_ready
     action: matrix_rebuild
-    runner: "quant_core.data.adapter.raw_to_matrix"
+    runner: "MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^gild_cn_eq_stock_dividinfo_event_exdividate_days$"
     raw_path_regex:
@@ -1621,7 +2704,7 @@ contracts:
   - id: direct_otv_misc_registered_raw
     status: contract_candidate
     action: matrix_rebuild_candidate
-    runner: "quant_core.data.adapter.raw_to_matrix"
+    runner: "MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^gild_cn_eq_index_quote_.+$"
       - "^gild_cn_eq_stock_dividinfo_.+$"
@@ -1644,19 +2727,25 @@ contracts:
     notes: "raw 已注册且可由 raw_to_matrix 承接，但缺字段级构建契约。"
 
   - id: ricequant_split_event_stream
-    status: blocked_custom_builder
-    action: matrix_rebuild_blocked
-    runner: "pending:rqalpha split event builder"
+    status: contract_candidate
+    action: matrix_rebuild_candidate
+    runner: "pending:rqalpha split raw_state event-stream builder"
+    matrix_class: raw_state
     matrix_regex:
       - "^ricequant_cn_eq_stock_split_event$"
     raw_path_regex:
       - "^\\.data/raw/ricequant/cn_cs_split$"
-    notes: "事件长表，不是标准 OTV；需明确 runner 消费契约。"
+    required_transform:
+      - "过滤 cum_factor / split_factor 有效事件"
+      - "secu_code 标准化为 order_book_id"
+      - "ex_dividend_date 映射为 ex_date"
+      - "保持事件长表 raw_state，不做 OTV 宽表 pivot"
+    notes: "送转事件流作为 raw_state base matrix 保留；不是普通 OTV，进入自动更新前需沉淀 event-stream builder。"
 
   - id: mkt_barra_cne5_official
     status: auto_ready
     action: matrix_rebuild
-    runner: "quant_core.data.adapter.raw_to_matrix"
+    runner: "MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^mkt_cn_eq_stock_barra_cne5_1d_(?P<field>beta|btop|earnyild|growth|leverage|liquidty|momentum|resvol|size|sizenl)$"
     raw_path_regex:
@@ -1699,7 +2788,7 @@ contracts:
   - id: gogoal_consensus_by_year_direct_fields
     status: auto_ready
     action: matrix_rebuild
-    runner: "quant_core.data.adapter.raw_to_matrix"
+    runner: "MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^gogoal_cn_eq_stock_consensus_by_year_(?P<field>con_np|con_np_yoy|con_or_yoy|con_pb|con_pe|con_np_type)$"
     raw_path_regex:
@@ -1740,7 +2829,7 @@ contracts:
   - id: gogoal_consensus_roll_raw_direct_fields
     status: auto_ready
     action: matrix_rebuild
-    runner: "quant_core.data.adapter.raw_to_matrix"
+    runner: "MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^gogoal_cn_eq_stock_consensus_roll_raw_1d_(?P<field>con_np_roll)$"
     raw_path_regex:
@@ -1777,7 +2866,7 @@ contracts:
   - id: gogoal_report_forecast_by_year_fields
     status: auto_ready
     action: matrix_rebuild
-    runner: "quant_core.data.adapter.raw_to_matrix"
+    runner: "MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^gogoal_cn_eq_stock_report_forecast_by_year_(?P<field>forecast_np|forecast_eps|forecast_dps)$"
     raw_path_regex:
@@ -1848,19 +2937,25 @@ contracts:
     notes: "需要单篇研报过滤、日频前填、180D rolling median；必须沉淀为专用 builder。"
 
   - id: dividend_event_stream
-    status: blocked_custom_builder
-    action: matrix_rebuild_blocked
-    runner: "pending:rqalpha dividend event builder"
+    status: contract_candidate
+    action: matrix_rebuild_candidate
+    runner: "pending:rqalpha dividend raw_state event-stream builder"
+    matrix_class: raw_state
     matrix_regex:
       - "^ricequant_cn_eq_stock_dividend_event$"
     raw_path_regex:
       - "^\\.data/raw/ricequant/cn_cs_dividend$"
-    notes: "这是事件长表，不是 5 形态标准 matrix；更新前需明确 runner 消费契约。"
+    required_transform:
+      - "过滤 ex_dividend_date 非空且 dividend_cash_before_tax > 0 的事件"
+      - "secu_code 标准化为 order_book_id"
+      - "保留 announcement_date / ex_dividend_date / payable_date / round_lot 等事件字段"
+      - "保持事件长表 raw_state，不做 OTV 宽表 pivot"
+    notes: "分红事件流作为 raw_state base matrix 保留；不是普通 OTV，进入自动更新前需沉淀 event-stream builder。"
 
   - id: wind_consensus_90d_fy1_direct_fields
     status: auto_ready
     action: matrix_rebuild
-    runner: "quant_core.data.adapter.raw_to_matrix"
+    runner: "MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^wind_cn_eq_stock_consensus_90d_fy1_(?P<alias>net_profit_avg|dps_avg)$"
     raw_path_regex:

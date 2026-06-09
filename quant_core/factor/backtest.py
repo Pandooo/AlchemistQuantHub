@@ -125,11 +125,11 @@ SCORE_BACKTEST_OUTPUT_FILES = {
 }
 
 INDUSTRY_SCHEME_FIELD_ALIASES = {
-    "sw": "gild_cn_eq_stock_industry_sw1_firstindustrycode",
-    "sw1": "gild_cn_eq_stock_industry_sw1_firstindustrycode",
-    "sws": "gild_cn_eq_stock_industry_sw1_firstindustrycode",
-    "shenwan": "gild_cn_eq_stock_industry_sw1_firstindustrycode",
-    "申万": "gild_cn_eq_stock_industry_sw1_firstindustrycode",
+    "sw": "ricequant_cn_eq_stock_industry_sw1_firstindustrycode",
+    "sw1": "ricequant_cn_eq_stock_industry_sw1_firstindustrycode",
+    "sws": "ricequant_cn_eq_stock_industry_sw1_firstindustrycode",
+    "shenwan": "ricequant_cn_eq_stock_industry_sw1_firstindustrycode",
+    "申万": "ricequant_cn_eq_stock_industry_sw1_firstindustrycode",
     "citic": "gild_cn_eq_stock_industry_zx1_firstindustrycode",
     "zx": "gild_cn_eq_stock_industry_zx1_firstindustrycode",
     "zx1": "gild_cn_eq_stock_industry_zx1_firstindustrycode",
@@ -1036,7 +1036,7 @@ def _load_matrix_field(
     if data_loader is not None:
         return _normalize_frame(data_loader(field_name), name)
 
-    from quant_core.data.adapter.matrix_query import MatrixAdapter
+    from quant_core.data.matrix import MatrixAdapter
 
     adapter = MatrixAdapter()
     if name == "industry":
@@ -1071,11 +1071,11 @@ def _load_matrix_field(
 
 def _missing_matrix_hint(field_name: str, usage: str) -> str:
     if field_name.startswith("ricequant_"):
-        source_hint = "请先走 /auto-data:ricequant 拉 raw, 再走 /auto-data:matrix-build 转 matrix"
+        source_hint = "请先走 /auto-data:ricequant 拉 raw, 再走 /auto-data:matrix 转 matrix"
     elif field_name.startswith("gild_"):
-        source_hint = "请先走 /auto-data:gild 准备 raw/成分, 再走 /auto-data:matrix-build 转 matrix"
+        source_hint = "请先走 /auto-data:gild 准备 raw/成分, 再走 /auto-data:matrix 转 matrix"
     else:
-        source_hint = "请先走对应数据源 skill 准备 raw, 再走 /auto-data:matrix-build 转 matrix"
+        source_hint = "请先走对应数据源 skill 准备 raw, 再走 /auto-data:matrix 转 matrix"
     return (
         f"score backtest 需要的 matrix {field_name!r} ({usage}) 不存在。"
         f"{source_hint}; quant_core 不直接拉 raw 或写 matrix。"
@@ -1156,7 +1156,7 @@ def _load_close_frame(
     elif data_loader is not None:
         close_df = data_loader(params.close_field)
     else:
-        from quant_core.data.adapter.matrix_query import MatrixAdapter
+        from quant_core.data.matrix import MatrixAdapter
 
         adapter = MatrixAdapter()
         start = _date_for_loader(score.index.min(), before_days=10)
@@ -1186,7 +1186,7 @@ def _load_close_frame(
         if data_loader is not None:
             adj = data_loader(params.adj_factor_field)
         else:
-            from quant_core.data.adapter.matrix_query import MatrixAdapter
+            from quant_core.data.matrix import MatrixAdapter
 
             adapter = MatrixAdapter()
             adj = adapter.get_matrix(

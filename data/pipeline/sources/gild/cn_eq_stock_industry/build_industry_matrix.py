@@ -8,11 +8,11 @@ from pathlib import Path
 
 import pandas as pd
 
-from quant_core.data.adapter import raw_to_matrix
 from quant_core.data.adapter.event_state import (
     build_event_state_snapshots,
     event_state_snapshots_to_otv,
 )
+from quant_core.data.matrix import MatrixBuilder
 
 
 ROOT = Path(__file__).resolve().parents[5]
@@ -134,7 +134,7 @@ def build_matrix(scheme: str, *, dry_run: bool = False) -> dict[str, object]:
         return summary
 
     today = datetime.now(UTC).date().isoformat()
-    raw_to_matrix(
+    MatrixBuilder(MATRIX_ROOT).build_from_raw(
         raw_df=long_df,
         matrix_name=str(cfg["matrix_name"]),
         form="OTV",
@@ -179,7 +179,6 @@ def build_matrix(scheme: str, *, dry_run: bool = False) -> dict[str, object]:
                 "NaN 表示该事件日无 active 行业状态, 消费端不得列级 ffill 覆盖",
             ],
         },
-        matrix_root=MATRIX_ROOT,
         user="agent",
         version="v3" if scheme == "sw1" else "v2",
     )

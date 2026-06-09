@@ -43,8 +43,10 @@ def _matrix_path_wikilink(matrix_path: str) -> str:
 class SourceInfo:
     matrix_source: str  # 数据源 + 接口/表名
     transform_desc: str  # O × T → matrix 的转换规则
-    matrix_class: str = "raw_direct"  # raw_direct / raw_state / source_normalized / temp_matrix
-    derivation: str = ""  # source_normalized 或 temp_matrix 的可审计公式/规则
+    matrix_class: str = "raw_direct"  # raw_direct / raw_state / source_normalized / factor / temp_matrix
+    derivation: str = ""  # source_normalized / factor 的可审计公式/规则
+    owner_code: str = ""  # factor: 维护者因子/管线代码
+    rebuild_hint: str = ""  # factor: 重建命令
     initialized_at: str = field(default_factory=lambda: datetime.now(UTC).date().isoformat())
     updated_at: str = field(default_factory=lambda: datetime.now(UTC).date().isoformat())
     initialized_by: str = "agent"
@@ -54,9 +56,9 @@ class SourceInfo:
 
 @dataclass
 class RawUsage:
-    raw_path: str  # .data/raw/... 路径
-    raw_fields: list[str] = field(default_factory=list)
-    extract_snippet: str = ""  # SQL/查询逻辑
+    raw_path: str  # .data/raw/... 路径 (factor 类型使用上游 matrix 路径)
+    raw_fields: list[str] = field(default_factory=list)  # factor 类型为上游 matrix 名
+    extract_snippet: str = ""  # SQL/查询逻辑 / factor 构建脚本
 
 
 @dataclass
@@ -91,11 +93,17 @@ class MatrixMd:
             errors.append("source_info.matrix_source 不能空")
         if not self.source_info.transform_desc:
             errors.append("source_info.transform_desc 不能空")
-        requires_raw = self.source_info.matrix_class != "temp_matrix"
+        is_factor = self.source_info.matrix_class == "factor"
+        requires_raw = self.source_info.matrix_class not in {"temp_matrix", "factor"}
         if requires_raw and not self.raw_usage.raw_path:
             errors.append("raw_usage.raw_path 不能空")
         if requires_raw and not self.raw_usage.raw_fields:
             errors.append("raw_usage.raw_fields 不能空 (至少 1 个字段)")
+        if is_factor:
+            if not self.source_info.owner_code:
+                errors.append("factor matrix 必须指定 source_info.owner_code")
+            if not self.raw_usage.raw_fields:
+                errors.append("factor matrix 必须在 raw_usage.raw_fields 列出上游 matrix 名")
         if not self.limits.scope:
             errors.append("limits.scope 不能空")
         if not self.limits.frequency:
@@ -109,36 +117,52 @@ class MatrixMd:
         ru = self.raw_usage
         lm = self.limits
         alt = self.alternatives
+        is_factor = si.matrix_class == "factor"
 
         s = f"# {self.matrix_name}\n\n"
 
         # ── > 上游: wiki-link header (web group 锚 / Obsidian graph 链接)
         upstream_links: list[str] = []
-        raw_path = (ru.raw_path or "").strip()
-        m = re.match(r"\.data/raw/([^/]+)/([^/]+)/?", raw_path)
-        if m:
-            src_name, ds_name = m.group(1), m.group(2)
-            upstream_links.append(f"[[raw/{src_name}/{ds_name}/README|{ds_name}]]")
-        # 派生 matrix 可通过 ru.extract_snippet 之外的字段传 matrix_upstream
-        # (当前 dataclass 没有此字段, 用户可在 render 后手动补; 这里仅支持 raw 上游)
+        if is_factor:
+            # factor matrix: 上游是其他 matrix, 不是 raw
+            for upstream_name in ru.raw_fields:
+                upstream_links.append(f"[[matrix/{upstream_name}|{upstream_name}]]")
+        else:
+            raw_path = (ru.raw_path or "").strip()
+            m = re.match(r"\.data/raw/([^/]+)/([^/]+)/?", raw_path)
+            if m:
+                src_name, ds_name = m.group(1), m.group(2)
+                upstream_links.append(f"[[raw/{src_name}/{ds_name}/README|{ds_name}]]")
         if upstream_links:
             s += f"> 上游: {' · '.join(upstream_links)}\n\n"
 
         s += "## 1. 来源信息\n"
         s += f"- matrix 来源: {si.matrix_source}\n"
-        s += f"- matrix 类型: {si.matrix_class}\n"
+        s += f"- matrix 类型: {si.matrix_class}"
+        if is_factor:
+            s += " (因子衍生 matrix，由 factor owner 维护，非 raw 直转)"
+        s += "\n"
+        if is_factor and si.owner_code:
+            s += f"- owner_code: {si.owner_code}\n"
         s += f"- 数据变形描述: {si.transform_desc}\n"
         if si.derivation:
             s += f"- 派生公式: {si.derivation}\n"
+        if is_factor and si.rebuild_hint:
+            s += f"- rebuild_hint: `{si.rebuild_hint}`\n"
         s += f"- 初始化时间: {si.initialized_at}\n"
         s += f"- 更新时间: {si.updated_at}\n"
         s += f"- 初始化用户: {si.initialized_by}\n"
         s += f"- 当前版本: {si.version} (更新原因: {si.update_reason})\n\n"
 
-        s += "## 2. raw 使用描述\n"
-        s += f"- 来源 raw: {_raw_path_wikilink(ru.raw_path)}\n"
-        s += f"- raw 字段: {', '.join(ru.raw_fields)}\n"
-        s += f"- 提取片段: {ru.extract_snippet or '(无)'}\n\n"
+        if is_factor:
+            s += "## 2. 上游 matrix 描述\n"
+            s += f"- 上游 matrix: {', '.join(ru.raw_fields)}\n"
+            s += f"- 构建脚本: {ru.extract_snippet or '(无)'}\n\n"
+        else:
+            s += "## 2. raw 使用描述\n"
+            s += f"- 来源 raw: {_raw_path_wikilink(ru.raw_path)}\n"
+            s += f"- raw 字段: {', '.join(ru.raw_fields)}\n"
+            s += f"- 提取片段: {ru.extract_snippet or '(无)'}\n\n"
 
         s += "## 3. 使用限制 + 数据局限\n"
         s += f"- 适用范围: {lm.scope}\n"

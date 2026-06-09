@@ -85,6 +85,18 @@ def _add_artifact_args(parser) -> None:
     )
 
 
+def _csv_tuple(value, *, cast=str) -> tuple:
+    if value is None:
+        return ()
+    raw = value.replace("|", ",").split(",") if isinstance(value, str) else list(value)
+    out = []
+    for item in raw:
+        text = str(item).strip()
+        if text:
+            out.append(cast(text))
+    return tuple(out)
+
+
 def _make_backtest_spec(args):
     from data.pipeline.sources.factor_standard.pipeline import FactorBacktestSpec
 

@@ -177,9 +177,14 @@ class StrategyRunner:
         if benchmark:
             _bench_ok = False
             if index_fields:
-                # 显式 index_fields → 检查 matrix 文件是否存在
-                _mr = Path(matrix_root or ".data/matrix")
-                _bench_ok = any((_mr / f"{v}.parquet").exists() for v in index_fields.values())
+                # 显式 index_fields → 通过 MatrixAdapter 检查 routed matrix 是否存在
+                from quant_core.data.matrix import MatrixAdapter as _MatrixAdapter
+
+                _adapter = _MatrixAdapter(
+                    matrix_root=Path(matrix_root or ".data/matrix"),
+                    auto_update=False,
+                )
+                _bench_ok = any(_adapter.exists(v) for v in index_fields.values())
             else:
                 # 无显式 index_fields → 依赖 auto_discover 结果
                 _discovered = _auto_discover_index_fields(benchmark, matrix_root)
@@ -530,20 +535,21 @@ def _auto_discover_index_fields(
     import logging
 
     try:
-        from quant_core.data.adapter import MatrixAdapter
+        from quant_core.data.matrix import MatrixAdapter, MatrixCatalog
         from quant_core.data.rqalpha_bridge.field_mapping import to_obid
     except ImportError:
         return None
 
     obid = to_obid(benchmark_obid)
     root = Path(matrix_root or ".data/matrix")
-    candidates = sorted(root.glob("*index*close*.parquet")) + sorted(
-        root.glob("*indx*close*.parquet")
-    )
+    candidates = [
+        name
+        for name in MatrixCatalog(root).list()
+        if ("index" in name or "indx" in name) and "close" in name
+    ]
 
-    adapter = MatrixAdapter()
-    for p in candidates:
-        name = p.stem
+    adapter = MatrixAdapter(matrix_root=root)
+    for name in sorted(candidates):
         try:
             df = adapter.get_matrix(name, warn_stale=False)
             if obid in df.columns:

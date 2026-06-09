@@ -164,7 +164,7 @@ N 日等每日样本过滤仍应由因子自己的依赖和 mask 处理。
 | `sparse_ffill` | Dependency(sparse_ffill=True) | 稀疏 OTV → 日历 dense as-of; `event_state_snapshot` 保留显式 NaN |
 | `calendar_fill` | Dependency(calendar_fill_value=...) | ST/停牌等日频状态矩阵 → 主日历 reindex 后按“缺失即默认值”补齐 |
 | `industry_dummy` | Dependency(as_industry_dummy=True) | 行业状态 → OOTV one-hot + as-of |
-| `pit_history` | Dependency(preserve_pit_history=True) | 保留 MultiIndex(ann_date, biz_date), 每个 bar 按 ann_date 物理切片后传给 calc |
+| `pit_history` | Dependency(preserve_pit_history=True) | 保留 MultiIndex(ann_date, biz_date), 每个 bar 按 `ann_date <= T` 保留可见历史后传给 calc |
 | `pit_asof` | Dependency(pit_anchor=...) (deprecated) | 季度/年度 → asof 日频 |
 | `""` | 未 resample | 日频原生字段 |
 
@@ -191,8 +191,8 @@ def calc(self, data, *, data_meta=None):
 需要在 calc 内重建财报报告期序列的因子，应显式使用
 `Dependency(..., preserve_pit_history=True)`。该模式不会把财报矩阵日频前填，
 calc 收到的窗口仍是 `MultiIndex(ann_date, biz_date)`；执行器只按公告日
-`ann_date <= T` 做物理切片，报告期过滤、`last_n_q`、TTM 等业务逻辑由因子代码
-在窗口内完成。
+`ann_date <= T` 做 PIT 可见性截断，不用交易日窗口下界删掉旧公告版本。报告期过滤、
+`last_n_q`、TTM 等业务逻辑由因子代码在窗口内按 `biz_date` 完成。
 
 ### 前视防御
 
@@ -317,7 +317,7 @@ FactorRunner().run(MyModelFactor, start="2020-01-01", end="2020-12-31", artifact
 - `barra_fields`: Barra/CNE5 风格暴露 matrix 名集合；提供后按 `group_top` / `top50` / `top100` 等多头成员截面计算风格相关性与多元标准化回归 beta，并汇总进 `period_labels.parquet`。
 - `output_items`: 标准回测产物选择，默认 `all` 保持旧行为；可显式传 `summary`、`barra_regression`、`style`、`diagnostics`、`charts` 等名称/别名，只计算和落盘所需产物。只选 `style` / `barra_regression` 时不加载价格、不重算 NAV/IC。
 - `close_field` / `adj_factor_field`: score 后标准回测默认按米筐 `adj_factor` 生成后复权收益；只有原文明确要求原始收盘价时, skill 层才传 `adj_factor_field=None` 或 CLI `--disable-adj-factor`。
-- `st_field` / `suspended_field` / `listed_date_field`: ST、停牌、IPO mask 默认指向米筐 matrix；缺失 matrix 的生成必须在 factor backtest skill / data skill 层走 `auto-data:ricequant` + `matrix-build`, 不在 `quant_core` 内直接拉 raw 或写 matrix。
+- `st_field` / `suspended_field` / `listed_date_field`: ST、停牌、IPO mask 默认指向米筐 matrix；缺失 matrix 的生成必须在 factor backtest skill / data skill 层走 `auto-data:ricequant` + `/auto-data:matrix`, 不在 `quant_core` 内直接拉 raw 或写 matrix。
 
 这样做是为了避免把 score 生成频率、RankIC 抽样频率、组合调仓频率和分组数混进同一个 runner 入口, 造成研报复现口径偏差。
 
@@ -467,7 +467,7 @@ classes = load_factor_classes(path)
 |---|---|
 | `runner.FactorRunner` | score 计算: 逐日 calc + universe 标准化 + `FactorScoreResult` |
 | `execute.execute_factor` | BaseFactor 严格逐 bar 物理切片, calc 必返 Series; 自动收集 FieldMeta (resample 元信息) 传递 data_meta |
-| `data.adapter.MatrixAdapter` (loader) | matrix-only 数据访问入口 (含 PIT 重采样能力, 2026-05-12 后) |
+| `data.matrix.MatrixAdapter` (loader) | matrix-only 数据访问入口 (含 PIT 重采样能力, 2026-05-12 后) |
 | `registry.load_factor_module` / `load_factor_class` | 动态 import factor.py, 不污染 sys.modules |
 | `data.materialization.materialize` | matrix 物化为热 parquet 缓存 |
 | `data.universe.Universe.members_for_date(s)` | matrix-only 股票池, 成员 matrix 落地后激活 |

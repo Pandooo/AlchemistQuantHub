@@ -138,7 +138,7 @@ skip-allowed: true
 | skill (主线) | [[agent/skills/strategy/align/SKILL.md\|align]] | spec-only / full 对齐审计 (条件触发) |
 | skill (主线) | [[agent/skills/strategy/standard/SKILL.md\|standard]] | Phase 4 标准化入库 |
 | skill (旁路由) | [[agent/skills/strategy/experience/SKILL.md\|experience]] | 经验蒸馏 (standard 后强制) |
-| skill (跨插件) | [[agent/skills/data/matrix-build/SKILL.md\|matrix-build]] | 数据缺口补齐 |
+| skill (跨插件) | [[agent/skills/data/matrix/SKILL.md\|matrix]] | 数据缺口补齐 |
 | skill (跨插件) | [[agent/skills/factor/standard/SKILL.md\|factor/standard]] | 上游因子入库 (策略 cache_inputs 引用) |
 | 脚本 | [[agent/plugins/private/auto-strategy-replicate/scripts/rebuild_catalog.py\|rebuild_catalog.py]] | manifest 刷新 + StateIndex 扫描 |
 | 派生产物 | `strategy/research/<user>/<cat>/<name>/manifest.json` | per-research 流水线方法事实源 |

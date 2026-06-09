@@ -10,7 +10,7 @@ from typing import Iterable
 import numpy as np
 import pandas as pd
 
-from quant_core.data.adapter import MatrixAdapter, raw_to_matrix
+from quant_core.data.matrix import MatrixAdapter, MatrixBuilder
 
 
 ROOT = Path(__file__).resolve().parents[5]
@@ -230,7 +230,10 @@ def _month_end_calendar(max_date: pd.Timestamp) -> pd.DatetimeIndex:
 
 
 def _industry_code_to_index() -> dict[float, str]:
-    df = pd.read_parquet(MATRIX_ROOT / f"{INDUSTRY_INDEX_MAP_MATRIX}.parquet")
+    df = MatrixAdapter(MATRIX_ROOT, code_style="wind", auto_update=False).get_matrix(
+        INDUSTRY_INDEX_MAP_MATRIX,
+        warn_stale=False,
+    )
     row = df.iloc[0]
     return {float(v): str(k) for k, v in row.dropna().items()}
 
@@ -324,7 +327,7 @@ def _frame_to_long(frame: pd.DataFrame, field: str) -> pd.DataFrame:
 def _write_matrix(frame: pd.DataFrame, *, matrix_name: str, field: str, today: str) -> list[Path]:
     industry_symbols = [f"CI005{i:03d}" for i in range(1, 31)]
     long_df = _frame_to_long(frame, field)
-    return raw_to_matrix(
+    return MatrixBuilder(MATRIX_ROOT).build_from_raw(
         raw_df=long_df,
         matrix_name=matrix_name,
         form="OTV",
@@ -373,7 +376,6 @@ def _write_matrix(frame: pd.DataFrame, *, matrix_name: str, field: str, today: s
                 "Formal single-quarter derivation uses the latest stored prior-quarter/year-ago version for subtraction; the current report info_date is still used as the visibility date.",
             ],
         },
-        matrix_root=MATRIX_ROOT,
         user="agent",
         version="v1",
     )

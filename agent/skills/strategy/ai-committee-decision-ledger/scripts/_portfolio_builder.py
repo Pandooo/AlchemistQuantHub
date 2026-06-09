@@ -114,7 +114,7 @@ def load_universe_symbols(
     asof_date: str,
 ) -> list[str]:
     _read_metadata_gate(metadata_md)
-    from quant_core.data.adapter import MatrixAdapter
+    from quant_core.data.matrix import MatrixAdapter
 
     membership = MatrixAdapter(auto_update=False).state_at(universe_matrix, asof_date)
     return sorted(str(sym) for sym, value in membership.dropna().items() if float(value) > 0)
@@ -128,7 +128,7 @@ def load_cap_weight_proxy(
     universe_symbols: list[str],
 ) -> pd.Series:
     _read_metadata_gate(metadata_md)
-    from quant_core.data.adapter import MatrixAdapter
+    from quant_core.data.matrix import MatrixAdapter
 
     cap = MatrixAdapter(auto_update=False).state_at(market_cap_matrix, asof_date, universe=universe_symbols)
     cap = pd.to_numeric(cap, errors="coerce").reindex(universe_symbols).clip(lower=0).fillna(0.0)
@@ -155,7 +155,7 @@ def load_covariance(
     lookback_days: int,
 ) -> pd.DataFrame:
     _read_metadata_gate(metadata_md)
-    from quant_core.data.adapter import MatrixAdapter
+    from quant_core.data.matrix import MatrixAdapter
 
     asof = pd.Timestamp(asof_date)
     start = (asof - pd.Timedelta(days=max(lookback_days * 3, 180))).date().isoformat()

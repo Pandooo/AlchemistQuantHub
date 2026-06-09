@@ -270,6 +270,7 @@ def build_plan(project_root: Path, *, include_watermark: bool = True) -> dict[st
             "ok": scan["category_counts"].get("ok", 0),
             "stale": scan["category_counts"].get("stale", 0),
             "metadata": scan["category_counts"].get("metadata", 0),
+            "deprecated": scan.get("deprecated_count", 0),
             "watermark_checked": scan["watermark_checked"],
             "top_stale_raw": [
                 {"raw_path": raw_path, "matrix_count": len(names)}
@@ -299,12 +300,13 @@ def build_plan(project_root: Path, *, include_watermark: bool = True) -> dict[st
 def _print_text(plan: dict[str, Any], *, top: int) -> None:
     summary = plan["scan_summary"]
     print(
-        "matrix_total=%s ok=%s stale=%s metadata=%s watermark_checked=%s"
+        "matrix_total=%s ok=%s stale=%s metadata=%s deprecated=%s watermark_checked=%s"
         % (
             summary["matrix_total"],
             summary["ok"],
             summary["stale"],
             summary["metadata"],
+            summary.get("deprecated", 0),
             summary["watermark_checked"],
         )
     )

@@ -13,7 +13,7 @@ from quant_core.data.adapter import (
     TempMatrixStale,
     validate_matrix_admission,
 )
-from quant_core.data.adapter.validate_raw_header import parse_header
+from quant_core.data.adapter.validate_raw_header import parse_header, validate_header
 
 
 def test_raw_matrix_schema_accepts_legacy_and_field_roles(tmp_path: Path) -> None:
@@ -69,6 +69,22 @@ matrix_schema:
     assert schema.missing_semantics == "explicit_absent"
     assert schema.state_semantics == "interval_state"
     assert schema.vendor_computed is True
+
+    pending = tmp_path / "pending.md"
+    pending.write_text(
+        """---
+matrix_schema:
+  form: PENDING
+  raw_structure: no_local_raw_or_schema_unconfirmed
+  matrix_conversion: blocked_until_contract_ready
+---
+# pending
+""",
+        encoding="utf-8",
+    )
+    schema = validate_header(pending)
+    assert schema.form == "PENDING"
+    assert schema.symbol_col == ""
 
 
 def test_base_matrix_admission_rejects_temp_and_consumer_features(tmp_path: Path) -> None:
@@ -241,6 +257,70 @@ temp_matrix:
             "dep_type": "matrix_to_temp_matrix",
         }
     ]
+
+
+def test_data_pipeline_update_skips_deprecated_matrix_alias(tmp_path: Path) -> None:
+    project = tmp_path
+    matrix_root = project / ".data" / "matrix"
+    raw_root = project / ".data" / "raw" / "ricequant" / "cn_cs_quote_1d"
+    matrix_root.mkdir(parents=True)
+    raw_root.mkdir(parents=True)
+
+    matrix_name = "ricequant_cn_eq_stock_quote_1d_close"
+    pd.DataFrame({"000001.SZ": [9.0]}, index=pd.to_datetime(["2024-01-01"])).to_parquet(
+        matrix_root / f"{matrix_name}.parquet"
+    )
+    pd.DataFrame(
+        {
+            "date": pd.to_datetime(["2024-01-02"]),
+            "secu_code": ["000001.XSHE"],
+            "close": [10.0],
+        }
+    ).to_parquet(raw_root / "2024.parquet")
+    (matrix_root / f"{matrix_name}.md").write_text(
+        f"""---
+matrix_alias:
+  status: deprecated
+  replacement: temp_alpha_signal_1d
+  target_layer: temp_matrix
+---
+# {matrix_name}
+
+## 1. 来源信息
+- matrix 来源: ricequant.cn_cs_quote_1d
+- 数据变形描述: deprecated alias
+
+## 2. raw 使用描述
+- 来源 raw: .data/raw/ricequant/cn_cs_quote_1d
+- raw 字段: date, secu_code, close
+- 提取片段: pivot
+
+## 3. 使用限制 + 数据局限
+- 适用范围: A 股
+- 时间范围: 2024-01-01 - 2024-01-01
+- 复权方式: 不复权
+- 频率: 1d
+- 已知局限: deprecated
+
+## 4. 数据替代方向
+### 4.1 同类型 (不同源)
+- (待 agent 补充)
+
+### 4.2 同源其他可替代
+- (待 agent 补充)
+""",
+        encoding="utf-8",
+    )
+
+    script = Path("agent/skills/data/data-pipeline-update/scripts/plan_matrix_updates.py").resolve()
+    spec = importlib.util.spec_from_file_location("plan_matrix_updates_for_test_deprecated", script)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    plan = module.build_plan(project, include_watermark=True)
+    assert plan["scan_summary"]["deprecated"] == 1
+    assert plan["matrix_nodes"] == []
 
 
 def test_state_index_dependency_type_distinguishes_temp_matrix() -> None:

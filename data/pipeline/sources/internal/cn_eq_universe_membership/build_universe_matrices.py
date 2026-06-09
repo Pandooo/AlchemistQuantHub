@@ -14,8 +14,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from quant_core.data.adapter.catalog_builder import rebuild as rebuild_catalog
-from quant_core.data.adapter.raw_to_matrix import convert
+from quant_core.data.matrix import MatrixAdapter, MatrixBuilder, rebuild_catalog
 from quant_core.data.raw_layer import ParquetPartitionLoader, RawCatalog
 from quant_core.data.universe import (
     RICEQUANT_ALL_MARKET_MATRIX,
@@ -51,10 +50,10 @@ def _matrix_name(pool: str) -> str:
 
 
 def _load_calendar() -> pd.DatetimeIndex:
-    path = MATRIX_ROOT / f"{CALENDAR_MATRIX}.parquet"
-    if not path.exists():
-        raise FileNotFoundError(f"calendar matrix 不存在: {path}")
-    df = pd.read_parquet(path)
+    df = MatrixAdapter(MATRIX_ROOT, code_style="wind", auto_update=False).get_matrix(
+        CALENDAR_MATRIX,
+        warn_stale=False,
+    )
     idx = df.index
     if isinstance(idx, pd.MultiIndex):
         level = "biz_date" if "biz_date" in idx.names else idx.names[-1]
@@ -188,12 +187,13 @@ def _convert_events(
     md_meta: dict[str, object],
     force: bool,
 ) -> None:
-    matrix_path = MATRIX_ROOT / f"{matrix_name}.parquet"
+    builder = MatrixBuilder(MATRIX_ROOT)
+    matrix_path = Path(builder.route(matrix_name)["parquet_path"])
     if matrix_path.exists() and not force:
         print(f"[skip] matrix exists: {matrix_name}", flush=True)
         return
     print(f"[convert] {matrix_name} events={len(raw_df):,}", flush=True)
-    convert(
+    builder.build_from_raw(
         raw_df=raw_df,
         matrix_name=matrix_name,
         form="OTV",
@@ -207,11 +207,10 @@ def _convert_events(
             "fill_value": 0.0,
         },
         md_meta=md_meta,
-        matrix_root=MATRIX_ROOT,
         user="codex",
         version="v2",
     )
-    _patch_md(MATRIX_ROOT / f"{matrix_name}.md")
+    _patch_md(Path(builder.route(matrix_name)["md_path"]))
 
 
 def build_index_pool(

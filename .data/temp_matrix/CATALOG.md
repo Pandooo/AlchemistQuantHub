@@ -1,0 +1,61 @@
+<!-- AUTO-GENERATED — 由 quant_core.data.adapter.catalog_builder.rebuild() 派生, 勿手改 -->
+
+# Matrix CATALOG (派生, 勿手改)
+
+共 50 个 matrix 文件; 按数据源分组:
+
+## temp
+
+| matrix 名 | .md 链接 |
+|---|---|
+| `temp_gild_cn_eq_stock_growth_1d_sale_g_yoy_pit_oprev_cum_all_versions` | [temp_gild_cn_eq_stock_growth_1d_sale_g_yoy_pit_oprev_cum_all_versions.md](./temp_gild_cn_eq_stock_growth_1d_sale_g_yoy_pit_oprev_cum_all_versions.md) |
+| `temp_gild_cn_eq_stock_growth_1d_sale_g_yoy_pit_oprev_cum_formal` | [temp_gild_cn_eq_stock_growth_1d_sale_g_yoy_pit_oprev_cum_formal.md](./temp_gild_cn_eq_stock_growth_1d_sale_g_yoy_pit_oprev_cum_formal.md) |
+| `temp_gild_cn_eq_stock_growth_1d_sale_g_yoy_pit_totalrev_cum_all_versions` | [temp_gild_cn_eq_stock_growth_1d_sale_g_yoy_pit_totalrev_cum_all_versions.md](./temp_gild_cn_eq_stock_growth_1d_sale_g_yoy_pit_totalrev_cum_all_versions.md) |
+| `temp_gild_cn_eq_stock_growth_1d_sale_g_yoy_pit_totalrev_cum_formal` | [temp_gild_cn_eq_stock_growth_1d_sale_g_yoy_pit_totalrev_cum_formal.md](./temp_gild_cn_eq_stock_growth_1d_sale_g_yoy_pit_totalrev_cum_formal.md) |
+| `temp_gild_cn_eq_stock_growth_1d_sale_q_g_yoy_pit_oprev_qdiff_all_versions` | [temp_gild_cn_eq_stock_growth_1d_sale_q_g_yoy_pit_oprev_qdiff_all_versions.md](./temp_gild_cn_eq_stock_growth_1d_sale_q_g_yoy_pit_oprev_qdiff_all_versions.md) |
+| `temp_gild_cn_eq_stock_growth_1d_sale_q_g_yoy_pit_oprev_qdiff_formal` | [temp_gild_cn_eq_stock_growth_1d_sale_q_g_yoy_pit_oprev_qdiff_formal.md](./temp_gild_cn_eq_stock_growth_1d_sale_q_g_yoy_pit_oprev_qdiff_formal.md) |
+| `temp_gild_cn_eq_stock_growth_1d_sale_q_g_yoy_pit_totalrev_qdiff_all_versions` | [temp_gild_cn_eq_stock_growth_1d_sale_q_g_yoy_pit_totalrev_qdiff_all_versions.md](./temp_gild_cn_eq_stock_growth_1d_sale_q_g_yoy_pit_totalrev_qdiff_all_versions.md) |
+| `temp_gild_cn_eq_stock_growth_1d_sale_q_g_yoy_pit_totalrev_qdiff_formal` | [temp_gild_cn_eq_stock_growth_1d_sale_q_g_yoy_pit_totalrev_qdiff_formal.md](./temp_gild_cn_eq_stock_growth_1d_sale_q_g_yoy_pit_totalrev_qdiff_formal.md) |
+| `temp_gild_cn_eq_stock_growth_1d_sale_q_g_yoy_q_oprev_all_versions` | [temp_gild_cn_eq_stock_growth_1d_sale_q_g_yoy_q_oprev_all_versions.md](./temp_gild_cn_eq_stock_growth_1d_sale_q_g_yoy_q_oprev_all_versions.md) |
+| `temp_gild_cn_eq_stock_growth_1d_sale_q_g_yoy_q_oprev_formal` | [temp_gild_cn_eq_stock_growth_1d_sale_q_g_yoy_q_oprev_formal.md](./temp_gild_cn_eq_stock_growth_1d_sale_q_g_yoy_q_oprev_formal.md) |
+| `temp_gild_cn_eq_stock_growth_1d_sale_q_g_yoy_q_totalrev_all_versions` | [temp_gild_cn_eq_stock_growth_1d_sale_q_g_yoy_q_totalrev_all_versions.md](./temp_gild_cn_eq_stock_growth_1d_sale_q_g_yoy_q_totalrev_all_versions.md) |
+| `temp_gild_cn_eq_stock_growth_1d_sale_q_g_yoy_q_totalrev_formal` | [temp_gild_cn_eq_stock_growth_1d_sale_q_g_yoy_q_totalrev_formal.md](./temp_gild_cn_eq_stock_growth_1d_sale_q_g_yoy_q_totalrev_formal.md) |
+| `temp_gild_cn_eq_stock_profit_1d_gpm_ttm_oprev_opcost_all_versions` | [temp_gild_cn_eq_stock_profit_1d_gpm_ttm_oprev_opcost_all_versions.md](./temp_gild_cn_eq_stock_profit_1d_gpm_ttm_oprev_opcost_all_versions.md) |
+| `temp_gild_cn_eq_stock_profit_1d_gpm_ttm_oprev_opcost_formal` | [temp_gild_cn_eq_stock_profit_1d_gpm_ttm_oprev_opcost_formal.md](./temp_gild_cn_eq_stock_profit_1d_gpm_ttm_oprev_opcost_formal.md) |
+| `temp_gild_cn_eq_stock_profit_1d_gpm_ttm_totalrev_opcost_all_versions` | [temp_gild_cn_eq_stock_profit_1d_gpm_ttm_totalrev_opcost_all_versions.md](./temp_gild_cn_eq_stock_profit_1d_gpm_ttm_totalrev_opcost_all_versions.md) |
+| `temp_gild_cn_eq_stock_profit_1d_gpm_ttm_totalrev_opcost_formal` | [temp_gild_cn_eq_stock_profit_1d_gpm_ttm_totalrev_opcost_formal.md](./temp_gild_cn_eq_stock_profit_1d_gpm_ttm_totalrev_opcost_formal.md) |
+| `temp_gild_cn_eq_stock_profit_1d_roa_ex_q_delta_derived_deduct_bs_avg` | [temp_gild_cn_eq_stock_profit_1d_roa_ex_q_delta_derived_deduct_bs_avg.md](./temp_gild_cn_eq_stock_profit_1d_roa_ex_q_delta_derived_deduct_bs_avg.md) |
+| `temp_gild_cn_eq_stock_profit_1d_roa_ex_q_delta_derived_deduct_bs_direct` | [temp_gild_cn_eq_stock_profit_1d_roa_ex_q_delta_derived_deduct_bs_direct.md](./temp_gild_cn_eq_stock_profit_1d_roa_ex_q_delta_derived_deduct_bs_direct.md) |
+| `temp_gild_cn_eq_stock_profit_1d_roa_q_delta_ispit_parent_bs_direct` | [temp_gild_cn_eq_stock_profit_1d_roa_q_delta_ispit_parent_bs_direct.md](./temp_gild_cn_eq_stock_profit_1d_roa_q_delta_ispit_parent_bs_direct.md) |
+| `temp_gild_cn_eq_stock_profit_1d_roa_q_delta_isq_netprofit_bs_direct` | [temp_gild_cn_eq_stock_profit_1d_roa_q_delta_isq_netprofit_bs_direct.md](./temp_gild_cn_eq_stock_profit_1d_roa_q_delta_isq_netprofit_bs_direct.md) |
+| `temp_gild_cn_eq_stock_profit_1d_roa_q_delta_isq_parent_bs_avg` | [temp_gild_cn_eq_stock_profit_1d_roa_q_delta_isq_parent_bs_avg.md](./temp_gild_cn_eq_stock_profit_1d_roa_q_delta_isq_parent_bs_avg.md) |
+| `temp_gild_cn_eq_stock_profit_1d_roa_q_delta_isq_parent_bs_direct` | [temp_gild_cn_eq_stock_profit_1d_roa_q_delta_isq_parent_bs_direct.md](./temp_gild_cn_eq_stock_profit_1d_roa_q_delta_isq_parent_bs_direct.md) |
+| `temp_gild_cn_fund_portfolio_q_top10_holding_mktcap_chg` | [temp_gild_cn_fund_portfolio_q_top10_holding_mktcap_chg.md](./temp_gild_cn_fund_portfolio_q_top10_holding_mktcap_chg.md) |
+| `temp_gild_wind_cn_eq_stock_spread_bias_1d_120` | [temp_gild_wind_cn_eq_stock_spread_bias_1d_120.md](./temp_gild_wind_cn_eq_stock_spread_bias_1d_120.md) |
+| `temp_gild_wind_cn_eq_stock_spread_bias_1d_180` | [temp_gild_wind_cn_eq_stock_spread_bias_1d_180.md](./temp_gild_wind_cn_eq_stock_spread_bias_1d_180.md) |
+| `temp_gild_wind_cn_eq_stock_spread_bias_1d_20` | [temp_gild_wind_cn_eq_stock_spread_bias_1d_20.md](./temp_gild_wind_cn_eq_stock_spread_bias_1d_20.md) |
+| `temp_gild_wind_cn_eq_stock_spread_bias_1d_250` | [temp_gild_wind_cn_eq_stock_spread_bias_1d_250.md](./temp_gild_wind_cn_eq_stock_spread_bias_1d_250.md) |
+| `temp_gild_wind_cn_eq_stock_spread_bias_1d_5` | [temp_gild_wind_cn_eq_stock_spread_bias_1d_5.md](./temp_gild_wind_cn_eq_stock_spread_bias_1d_5.md) |
+| `temp_gild_wind_cn_eq_stock_spread_bias_1d_60` | [temp_gild_wind_cn_eq_stock_spread_bias_1d_60.md](./temp_gild_wind_cn_eq_stock_spread_bias_1d_60.md) |
+| `temp_gogoal_cn_eq_stock_eps_adjust_1d_up_ratio_3m` | [temp_gogoal_cn_eq_stock_eps_adjust_1d_up_ratio_3m.md](./temp_gogoal_cn_eq_stock_eps_adjust_1d_up_ratio_3m.md) |
+| `temp_gogoal_cn_eq_stock_forecast_1d_net_profit_surprise` | [temp_gogoal_cn_eq_stock_forecast_1d_net_profit_surprise.md](./temp_gogoal_cn_eq_stock_forecast_1d_net_profit_surprise.md) |
+| `temp_gogoal_cn_eq_stock_forecast_1d_np_adjust_rate` | [temp_gogoal_cn_eq_stock_forecast_1d_np_adjust_rate.md](./temp_gogoal_cn_eq_stock_forecast_1d_np_adjust_rate.md) |
+| `temp_gogoal_cn_eq_stock_report_activity_1d_organ_num_10d` | [temp_gogoal_cn_eq_stock_report_activity_1d_organ_num_10d.md](./temp_gogoal_cn_eq_stock_report_activity_1d_organ_num_10d.md) |
+| `temp_gogoal_cn_eq_stock_report_activity_1d_organ_num_20d` | [temp_gogoal_cn_eq_stock_report_activity_1d_organ_num_20d.md](./temp_gogoal_cn_eq_stock_report_activity_1d_organ_num_20d.md) |
+| `temp_gogoal_cn_eq_stock_report_activity_1d_organ_num_25d` | [temp_gogoal_cn_eq_stock_report_activity_1d_organ_num_25d.md](./temp_gogoal_cn_eq_stock_report_activity_1d_organ_num_25d.md) |
+| `temp_gogoal_cn_eq_stock_report_activity_1d_organ_num_60d` | [temp_gogoal_cn_eq_stock_report_activity_1d_organ_num_60d.md](./temp_gogoal_cn_eq_stock_report_activity_1d_organ_num_60d.md) |
+| `temp_gogoal_cn_eq_stock_report_activity_1d_organ_num_75d` | [temp_gogoal_cn_eq_stock_report_activity_1d_organ_num_75d.md](./temp_gogoal_cn_eq_stock_report_activity_1d_organ_num_75d.md) |
+| `temp_gogoal_cn_eq_stock_report_activity_1d_relative_report_num_10d` | [temp_gogoal_cn_eq_stock_report_activity_1d_relative_report_num_10d.md](./temp_gogoal_cn_eq_stock_report_activity_1d_relative_report_num_10d.md) |
+| `temp_gogoal_cn_eq_stock_report_activity_1d_relative_report_num_20d` | [temp_gogoal_cn_eq_stock_report_activity_1d_relative_report_num_20d.md](./temp_gogoal_cn_eq_stock_report_activity_1d_relative_report_num_20d.md) |
+| `temp_gogoal_cn_eq_stock_report_activity_1d_relative_report_num_25d` | [temp_gogoal_cn_eq_stock_report_activity_1d_relative_report_num_25d.md](./temp_gogoal_cn_eq_stock_report_activity_1d_relative_report_num_25d.md) |
+| `temp_gogoal_cn_eq_stock_report_activity_1d_relative_report_num_60d` | [temp_gogoal_cn_eq_stock_report_activity_1d_relative_report_num_60d.md](./temp_gogoal_cn_eq_stock_report_activity_1d_relative_report_num_60d.md) |
+| `temp_gogoal_cn_eq_stock_report_activity_1d_relative_report_num_75d` | [temp_gogoal_cn_eq_stock_report_activity_1d_relative_report_num_75d.md](./temp_gogoal_cn_eq_stock_report_activity_1d_relative_report_num_75d.md) |
+| `temp_manual_cn_eq_stock_hf_1d_amihud_mean_5` | [temp_manual_cn_eq_stock_hf_1d_amihud_mean_5.md](./temp_manual_cn_eq_stock_hf_1d_amihud_mean_5.md) |
+| `temp_manual_cn_eq_stock_hf_1d_amihud_std_5` | [temp_manual_cn_eq_stock_hf_1d_amihud_std_5.md](./temp_manual_cn_eq_stock_hf_1d_amihud_std_5.md) |
+| `temp_manual_cn_eq_stock_hf_1d_price_spike_moment_mean_5` | [temp_manual_cn_eq_stock_hf_1d_price_spike_moment_mean_5.md](./temp_manual_cn_eq_stock_hf_1d_price_spike_moment_mean_5.md) |
+| `temp_manual_cn_eq_stock_hf_1d_turnover_spike_moment_mean_5` | [temp_manual_cn_eq_stock_hf_1d_turnover_spike_moment_mean_5.md](./temp_manual_cn_eq_stock_hf_1d_turnover_spike_moment_mean_5.md) |
+| `temp_manual_cn_eq_stock_hf_1d_turnover_spike_moment_std_5` | [temp_manual_cn_eq_stock_hf_1d_turnover_spike_moment_std_5.md](./temp_manual_cn_eq_stock_hf_1d_turnover_spike_moment_std_5.md) |
+| `temp_manual_cn_eq_stock_hf_1d_vol_spike_moment_mean_5` | [temp_manual_cn_eq_stock_hf_1d_vol_spike_moment_mean_5.md](./temp_manual_cn_eq_stock_hf_1d_vol_spike_moment_mean_5.md) |
+| `temp_manual_cn_eq_stock_hf_1d_vol_spike_moment_std_5` | [temp_manual_cn_eq_stock_hf_1d_vol_spike_moment_std_5.md](./temp_manual_cn_eq_stock_hf_1d_vol_spike_moment_std_5.md) |
+| `temp_ricequant_cn_eq_stock_industry_1d_sw1_static_firstindustrycode` | [temp_ricequant_cn_eq_stock_industry_1d_sw1_static_firstindustrycode.md](./temp_ricequant_cn_eq_stock_industry_1d_sw1_static_firstindustrycode.md) |
+

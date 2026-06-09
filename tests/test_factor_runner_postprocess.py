@@ -2,7 +2,7 @@ import pandas as pd
 import pytest
 
 import quant_core.factor.runner as runner_module
-from quant_core.data.adapter.matrix_query import MatrixAdapter
+from quant_core.data.matrix import MatrixAdapter
 from quant_core.data.adapter.event_state import (
     build_event_state_snapshots,
     event_state_asof_to_calendar,
@@ -83,6 +83,69 @@ def test_industry_postprocess_uses_state_panel(monkeypatch):
     )
 
     assert calls == [("industry", tuple(dates), tuple(symbols))]
+    assert int(result.factor_values.loc["2020-01-03"].notna().sum()) == 40
+    assert int(result.post_processing_results["neutralize_industry"].loc["2020-01-03"].notna().sum()) == 40
+
+
+def test_temp_industry_postprocess_prefers_data_loader(monkeypatch):
+    dates = pd.Index(["2020-01-02", "2020-01-03"], name="date")
+    symbols = [f"{i:06d}.SZ" for i in range(40)]
+    close = pd.DataFrame(
+        [[float(i + row) for i in range(40)] for row in range(len(dates))],
+        index=dates,
+        columns=symbols,
+    )
+    temp_industry = pd.DataFrame(index=dates, columns=symbols, dtype=object)
+    temp_industry.loc[:, symbols[:20]] = "A"
+    temp_industry.loc[:, symbols[20:]] = "B"
+    calls = []
+
+    class FakeMatrixAdapter:
+        def load_state_panel(self, name, *, calendar, universe=None, **kwargs):
+            raise AssertionError("temp industry matrix should be loaded through data_loader")
+
+    def loader(name):
+        calls.append(name)
+        if name == "close":
+            return close
+        if name == "temp_demo_industry_1d":
+            return temp_industry
+        raise FileNotFoundError(name)
+
+    class DemoFactor(BaseFactor):
+        factor_code = "DEMO_TEMP_INDUSTRY_POSTPROCESS"
+        factor_name = "demo temp industry postprocess"
+        author = "test"
+        version = "v1"
+        category = "test"
+        market = "cn"
+        frequency = "D"
+        description = "demo"
+        dependencies = (Dependency("close", window=1),)
+        post_processing = (
+            PostProcess(
+                "neutralize_industry",
+                "industry_group_zscore",
+                {"field": "temp_demo_industry_1d", "ddof": 1},
+                index=10,
+            ),
+        )
+
+        def calc(self, data):
+            return data["close"].iloc[-1]
+
+    monkeypatch.setattr(runner_module, "MatrixAdapter", FakeMatrixAdapter)
+
+    result = FactorRunner().run(
+        DemoFactor,
+        start="2020-01-02",
+        end="2020-01-03",
+        ids=symbols,
+        data_loader=loader,
+        collect_post_steps=True,
+    )
+
+    assert "temp_demo_industry_1d" in calls
     assert int(result.factor_values.loc["2020-01-03"].notna().sum()) == 40
     assert int(result.post_processing_results["neutralize_industry"].loc["2020-01-03"].notna().sum()) == 40
 

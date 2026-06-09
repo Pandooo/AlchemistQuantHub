@@ -258,7 +258,7 @@ def _load_stock_close(
     symbols: list[str],
 ) -> pd.DataFrame:
     _read_metadata_gate(metadata_md)
-    from quant_core.data.adapter import MatrixAdapter
+    from quant_core.data.matrix import MatrixAdapter
 
     return MatrixAdapter(auto_update=False).load_panel(
         matrix_name,
@@ -277,7 +277,7 @@ def _load_benchmark_close(
     benchmark_symbol: str,
 ) -> pd.Series:
     _read_metadata_gate(metadata_md)
-    from quant_core.data.adapter import MatrixAdapter
+    from quant_core.data.matrix import MatrixAdapter
 
     panel = MatrixAdapter(auto_update=False).load_panel(
         matrix_name,

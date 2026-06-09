@@ -142,7 +142,7 @@ class MyFactor(BaseFactor):
 | 涨停价 | `gild_cn_eq_stock_price_limit_up_limit` | gild | **缺** matrix |
 | 涨/跌停一字板 | callable rule (high==low & close==up_limit) | 派生 | 用 callable rule + 上述价格字段 |
 
-> 缺失的 mask matrix 需要按 `auto-data:matrix-build` 流程 build, 不在 factor 框架范围内.
+> 缺失的 mask matrix 需要按 `/auto-data:matrix` 流程 build, 不在 factor 框架范围内.
 
 ## Cache 输出
 

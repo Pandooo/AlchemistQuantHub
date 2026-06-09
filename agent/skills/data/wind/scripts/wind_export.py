@@ -881,9 +881,10 @@ DATASET_GROUPS = {
         "members": ["index_basic", "index_eod", "index_valuation", "index_members"],
     },
     "legacy_single_factors_daily": {
-        "desc": "旧版基础因子池 Wind 全量依赖: AShareEODDerivativeIndicator + AShareConsensusRollingData + 全量指数包",
+        "desc": "旧版基础因子池 Wind 全量依赖: AShareEODDerivativeIndicator + AShareFinancialIndicator + AShareConsensusRollingData + 全量指数包",
         "members": [
             "eod_derivative",
+            "fin_indicator",
             "consensus_rolling",
             "index_basic",
             "index_eod",

@@ -29,7 +29,7 @@ x_neutral = x - industry_mean
 
 ## 稀疏 OTV 数据处理 (★ 2026-05-12 增补 PIT 注释)
 
-行业归属数据 (gild zx1 / sw1 等 `<src>_cn_eq_stock_industry_*_firstindustrycode`) 在 raw/matrix 层常以**稀疏事件型 OTV** 存储 (只在行业调整事件日有记录, ~21 行/3 年), 这是节省资源的合理设计而非降维误存。直接当 daily Dependency 会让 `quant_core.factor.execute_factor.common_idx` 严重缩水 (e.g. 21 行 ∩ 4000+ 日频行 = 21-34 行), 导致训练截面 OLS 无足够样本。
+行业归属数据 (ricequant sw1 / gild zx1 等 `<src>_cn_eq_stock_industry_*_firstindustrycode`) 在 raw/matrix 层常以**稀疏事件型 OTV** 存储 (只在行业调整事件日有记录, ~21 行/3 年), 这是节省资源的合理设计而非降维误存。直接当 daily Dependency 会让 `quant_core.factor.execute_factor.common_idx` 严重缩水 (e.g. 21 行 ∩ 4000+ 日频行 = 21-34 行), 导致训练截面 OLS 无足够样本。
 
 **消费推荐路径** (按场景选):
 

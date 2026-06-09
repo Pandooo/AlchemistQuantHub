@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from quant_core.data.adapter import raw_to_matrix
+from quant_core.data.matrix import MatrixBuilder
 
 
 ROOT = Path(__file__).resolve().parents[5]
@@ -16,7 +16,14 @@ RAW_DIR = ROOT / ".data" / "raw" / "wind" / "cn_eq_stock_valinfo"
 MATRIX_ROOT = ROOT / ".data" / "matrix"
 
 FIELDS = {
+    "s_val_mv": "wind_cn_eq_stock_valinfo_1d_s_val_mv",
     "s_dq_mv": "wind_cn_eq_stock_valinfo_1d_s_dq_mv",
+    "s_val_pe_ttm": "wind_cn_eq_stock_valinfo_1d_s_val_pe_ttm",
+    "s_val_pb_new": "wind_cn_eq_stock_valinfo_1d_s_val_pb_new",
+    "s_price_div_dps": "wind_cn_eq_stock_valinfo_1d_s_price_div_dps",
+    "net_incr_cash_cash_equ_ttm": "wind_cn_eq_stock_valinfo_1d_net_incr_cash_cash_equ_ttm",
+    "net_profit_parent_comp_ttm": "wind_cn_eq_stock_valinfo_1d_net_profit_parent_comp_ttm",
+    "oper_rev_ttm": "wind_cn_eq_stock_valinfo_1d_oper_rev_ttm",
 }
 
 
@@ -98,7 +105,7 @@ def write_matrices(raw: pd.DataFrame) -> list[Path]:
     symbols = sorted(raw["wind_code"].drop_duplicates().astype(str))
     for field, matrix_name in FIELDS.items():
         paths.extend(
-            raw_to_matrix(
+            MatrixBuilder(MATRIX_ROOT).build_from_raw(
                 raw_df=raw,
                 matrix_name=matrix_name,
                 form="OTV",
@@ -111,7 +118,6 @@ def write_matrices(raw: pd.DataFrame) -> list[Path]:
                     "symbols": symbols,
                 },
                 md_meta=_md_meta(field, today),
-                matrix_root=MATRIX_ROOT,
                 user="agent",
                 version="v1",
             )

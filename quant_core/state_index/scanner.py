@@ -749,72 +749,105 @@ def scan_strategy_research() -> int:
 # ── matrix scanner ────────────────────────────────────────────────────────
 
 
-def scan_matrix() -> int:
-    """扫描 .data/matrix/*.parquet, 注册 matrix 实体."""
-    matrix_root = _PROJECT_ROOT / ".data" / "matrix"
-    if not matrix_root.exists():
+def scan_matrix(root: Path | None = None) -> int:
+    """扫描 .data/matrix 与 .data/temp_matrix parquet, 注册 matrix 实体."""
+    project_root = Path(root).resolve() if root is not None else _PROJECT_ROOT
+    matrix_root = project_root / ".data" / "matrix"
+    temp_matrix_root = project_root / ".data" / "temp_matrix"
+    if not matrix_root.exists() and not temp_matrix_root.exists():
         return 0
 
     session = get_session()
     count = 0
     now = _NOW()
     try:
-        for pq in matrix_root.glob("*.parquet"):
-            name = pq.stem
-            try:
-                entity = session.query(Entity).filter_by(
-                    entity_type="matrix", entity_code=name,
-                ).first()
-                if entity is None:
-                    entity = Entity(
-                        entity_type="matrix",
-                        entity_code=name,
-                        registered_at=now,
-                        scanned_at=now,
-                    )
-                    session.add(entity)
-
-                entity.display_name = name
-                entity.source_path = f".data/matrix/{pq.name}"
-                entity.code_file_mtime = pq.stat().st_mtime
-                entity.scanned_at = now
-
-                session.flush()
-                session.query(EntityArtifact).filter_by(
-                    entity_id=entity.id, artifact_type="data",
-                ).delete()
-                session.add(EntityArtifact(
-                    entity_id=entity.id,
-                    artifact_type="data",
-                    path_pattern=f".data/matrix/{pq.name}",
-                    file_mtime=pq.stat().st_mtime,
-                    file_exists=1,
-                    scanned_at=now,
-                ))
-                md_path = pq.with_suffix(".md")
-                session.query(EntityArtifact).filter_by(
-                    entity_id=entity.id, artifact_type="metadata",
-                ).delete()
-                session.add(EntityArtifact(
-                    entity_id=entity.id,
-                    artifact_type="metadata",
-                    path_pattern=f".data/matrix/{md_path.name}",
-                    file_mtime=md_path.stat().st_mtime if md_path.exists() else None,
-                    file_exists=1 if md_path.exists() else 0,
-                    scanned_at=now,
-                ))
-
-                count += 1
-            except Exception:
-                logger.exception("scan matrix %s failed", pq)
+        count += _scan_matrix_root(
+            session=session,
+            root=matrix_root,
+            entity_type="matrix",
+            source_prefix=".data/matrix",
+            now=now,
+        )
+        count += _scan_matrix_root(
+            session=session,
+            root=temp_matrix_root,
+            entity_type="temp_matrix",
+            source_prefix=".data/temp_matrix",
+            now=now,
+        )
 
         _prune_missing_type(session, "matrix", matrix_root, ".parquet")
+        _prune_missing_type(session, "temp_matrix", temp_matrix_root, ".parquet")
         session.commit()
     except Exception:
         session.rollback()
         raise
     finally:
         session.close()
+    return count
+
+
+def _scan_matrix_root(
+    *,
+    session: Session,
+    root: Path,
+    entity_type: str,
+    source_prefix: str,
+    now: str,
+) -> int:
+    if not root.exists():
+        return 0
+    count = 0
+    for pq in root.glob("*.parquet"):
+        name = pq.stem
+        try:
+            entity = session.query(Entity).filter_by(
+                entity_type=entity_type,
+                entity_code=name,
+            ).first()
+            if entity is None:
+                entity = Entity(
+                    entity_type=entity_type,
+                    entity_code=name,
+                    registered_at=now,
+                    scanned_at=now,
+                )
+                session.add(entity)
+
+            entity.display_name = name
+            entity.source_path = f"{source_prefix}/{pq.name}"
+            entity.code_file_mtime = pq.stat().st_mtime
+            entity.scanned_at = now
+
+            session.flush()
+            session.query(EntityArtifact).filter_by(
+                entity_id=entity.id,
+                artifact_type="data",
+            ).delete()
+            session.add(EntityArtifact(
+                entity_id=entity.id,
+                artifact_type="data",
+                path_pattern=f"{source_prefix}/{pq.name}",
+                file_mtime=pq.stat().st_mtime,
+                file_exists=1,
+                scanned_at=now,
+            ))
+            md_path = pq.with_suffix(".md")
+            session.query(EntityArtifact).filter_by(
+                entity_id=entity.id,
+                artifact_type="metadata",
+            ).delete()
+            session.add(EntityArtifact(
+                entity_id=entity.id,
+                artifact_type="metadata",
+                path_pattern=f"{source_prefix}/{md_path.name}",
+                file_mtime=md_path.stat().st_mtime if md_path.exists() else None,
+                file_exists=1 if md_path.exists() else 0,
+                scanned_at=now,
+            ))
+            count += 1
+        except Exception:
+            logger.exception("scan %s %s failed", entity_type, pq)
     return count
 
 

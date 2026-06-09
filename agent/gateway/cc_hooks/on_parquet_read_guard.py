@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """CC Hook: PreToolUse -> Read
 
-消费 .data/matrix/*.parquet 或 .data/raw/**/*.parquet 前,
-强制 agent 先读对应文档 (.md / FIELD_INDEX.md / README.md)。
+消费 .data/raw/**/*.parquet 前, 强制 agent 先读对应文档。
+直接 Read .data/matrix 或 .data/temp_matrix parquet 会被阻断, 必须走
+MatrixAdapter / quant_core.data.matrix CLI。
 
 机制: 维护 session 级状态文件记录已读文档, parquet Read 时检查。
 未读 → block + 提示; 已读 → allow。
@@ -19,6 +20,8 @@ import os
 import sys
 from datetime import datetime
 from pathlib import Path
+
+from matrix_access_guard import guard_read
 
 STATE_DIR = Path(__file__).resolve().parent / ".state"
 STATE_DIR.mkdir(parents=True, exist_ok=True)
@@ -134,11 +137,16 @@ def main():
         _save_state(state)
         return
 
-    # 读 .parquet → 检查前置文档
+    # 读 .parquet → matrix 直接阻断; raw 检查前置文档
     if not rel.endswith(".parquet"):
         return
 
-    if not (rel.startswith(".data/matrix/") or rel.startswith(".data/raw/")):
+    matrix_decision = guard_read(file_path, ROOT)
+    if matrix_decision.block:
+        print(json.dumps({"decision": "block", "reason": matrix_decision.reason}, ensure_ascii=False))
+        return
+
+    if not rel.startswith(".data/raw/"):
         return
 
     required, recommended = _required_docs(rel)
@@ -152,23 +160,15 @@ def main():
         return
 
     # 构建 block 消息
-    if rel.startswith(".data/matrix/"):
-        hint = (
-            f"[DATA DISCIPLINE] 消费 matrix 前必须先读同名 .md。\n"
-            f"请先执行: Read {missing[0]}\n"
-            f"了解分区方式 / 时间覆盖 / 使用限制 / 字段语义后再消费 .parquet。\n"
-            f"(规则: CLAUDE.md §数据层消费纪律)"
-        )
-    else:
-        read_cmds = "\n".join(f"  Read {m}" for m in missing)
-        hint = (
-            f"[DATA DISCIPLINE] 消费 raw 数据前必须先读相关文档。\n"
-            f"请先执行:\n{read_cmds}\n"
-        )
-        unrec_rec = _check_read(recommended, state)
-        if unrec_rec:
-            hint += "建议也读:\n" + "\n".join(f"  Read {m}" for m in unrec_rec) + "\n"
-        hint += "(规则: CLAUDE.md §数据层消费纪律)"
+    read_cmds = "\n".join(f"  Read {m}" for m in missing)
+    hint = (
+        f"[DATA DISCIPLINE] 消费 raw 数据前必须先读相关文档。\n"
+        f"请先执行:\n{read_cmds}\n"
+    )
+    unrec_rec = _check_read(recommended, state)
+    if unrec_rec:
+        hint += "建议也读:\n" + "\n".join(f"  Read {m}" for m in unrec_rec) + "\n"
+    hint += "(规则: CLAUDE.md §数据层消费纪律)"
 
     print(json.dumps({"decision": "block", "reason": hint}))
 

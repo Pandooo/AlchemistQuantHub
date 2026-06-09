@@ -59,7 +59,7 @@ skip-allowed: true  # 周期巡检无 FAIL 时可跳过
 | StateIndex `strategy_research` | `strategy/research/<user>/<cat>/<name>/manifest.json` + `SPEC.md` + `rounds/r*/_metadata.json` | `scanner.scan_strategy_research()` |
 | StateIndex `factor_standard` | `factor/standard/<cat>/<name>/v{N}/factor.py` 类属性 | `scanner.scan_factor_standard()` |
 | StateIndex `strategy_standard` | `strategy/standard/<cat>/<name>/v{N}/strategy.py` + `tags.yaml` | `scanner.scan_strategy_standard()` |
-| `.data/matrix/CATALOG.md` | `.data/matrix/<name>.parquet + .md` | 调 `quant_core.data.adapter.MatrixCatalog.rebuild()` |
+| `.data/matrix/CATALOG.md` | `.data/matrix/<name>.parquet + .md` | 调 `quant_core.data.matrix.rebuild_catalog()` |
 
 ### 2.2 重建原则
 

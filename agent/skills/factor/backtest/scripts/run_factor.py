@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -30,6 +32,23 @@ from quant_core.factor.runner import FactorRunner, topological_layers  # noqa: E
 from quant_core.utils.round_manager import save_round_metadata  # noqa: E402
 
 from run_params_from_spec import _add_common_overrides, params_from_args  # noqa: E402
+
+
+def _env_bool(name: str, default: bool = False) -> bool:
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _env_float(name: str, default: float) -> float:
+    value = os.environ.get(name)
+    if value is None or not value.strip():
+        return default
+    try:
+        return float(value)
+    except ValueError:
+        return default
 
 
 def _info(message: str) -> None:
@@ -79,6 +98,48 @@ def _preflight_existing_outputs(round_dir: Path, factor_codes: list[str], *, ove
 
 def _score_path(round_dir: Path, factor_code: str) -> Path:
     return round_dir / "factors" / factor_code / "score.parquet"
+
+
+def _run_temp_matrix_preflight(
+    factor_py: Path,
+    factor_codes: list[str],
+    *,
+    start: str,
+    end: str,
+    round_dir: Path,
+) -> None:
+    """Run project-owned temp-matrix maintenance before dependency loading."""
+    preflight = factor_py.parent / "build_temp_matrices.py"
+    if not preflight.exists() or not factor_codes:
+        return
+    preflight_abs = preflight.resolve()
+    preflight_display = str(preflight_abs.relative_to(PROJECT_ROOT))
+    cmd = [
+        sys.executable,
+        str(preflight_abs),
+        "--factors",
+        ",".join(factor_codes),
+    ]
+    if start:
+        cmd.extend(["--start", start])
+    if end:
+        cmd.extend(["--end", end])
+    _info(f"temp_matrix preflight: {preflight_display} factors={len(factor_codes)}")
+    _append_progress_event(round_dir, {
+        "phase": "run_factor",
+        "event": "temp_matrix_preflight_start",
+        "script": preflight_display,
+        "factor_codes": factor_codes,
+        "start": start,
+        "end": end,
+    })
+    subprocess.run(cmd, cwd=str(PROJECT_ROOT), check=True)
+    _append_progress_event(round_dir, {
+        "phase": "run_factor",
+        "event": "temp_matrix_preflight_done",
+        "script": preflight_display,
+        "factor_codes": factor_codes,
+    })
 
 
 _PUBLIC_POST_OUTPUT_ALIASES = {
@@ -220,6 +281,8 @@ def _child_command(args: argparse.Namespace, factor_code: str, *, round_dir: Pat
         cmd.append("--skip-existing-score-files")
     if args.preserve_existing_score_files:
         cmd.append("--preserve-existing-score-files")
+    if args.skip_temp_matrix_preflight:
+        cmd.append("--skip-temp-matrix-preflight")
     if args.collect_post_steps:
         cmd.append("--collect-post-steps")
         cmd.extend(["--post-output-mode", args.post_output_mode])
@@ -272,6 +335,148 @@ def _available_score_codes(round_dir: Path, factor_codes: list[str]) -> list[str
     return sorted(code for code in factor_codes if _score_path(round_dir, code).exists())
 
 
+def _process_rss_gb(pid: int) -> float:
+    try:
+        with Path(f"/proc/{pid}/statm").open("r", encoding="utf-8") as f:
+            parts = f.read().split()
+        if len(parts) < 2:
+            return 0.0
+        page_size = os.sysconf("SC_PAGE_SIZE")
+        return int(parts[1]) * page_size / (1024 ** 3)
+    except Exception:
+        return 0.0
+
+
+def _mem_available_gb() -> float | None:
+    meminfo = Path("/proc/meminfo")
+    if not meminfo.exists():
+        return None
+    try:
+        for line in meminfo.read_text(encoding="utf-8").splitlines():
+            if line.startswith("MemAvailable:"):
+                return float(line.split()[1]) / (1024 ** 2)
+    except Exception:
+        return None
+    return None
+
+
+def _dynamic_dispatch_budget(
+    args: argparse.Namespace,
+    running: list[tuple[str, subprocess.Popen]],
+    *,
+    workers_cap: int,
+) -> dict[str, float | int | str]:
+    running_pids = [proc.pid for _, proc in running if proc.poll() is None]
+    external_running = _running_factor_processes(args, exclude_pids={os.getpid(), *running_pids})
+    external_pids = [pid for pid, _ in external_running]
+    running_count = len(running_pids)
+    external_count = len(external_pids)
+    per_factor_gb = max(float(args.factor_memory_gb), 0.1) * max(float(args.memory_safety), 1.0)
+    reserve_gb = max(float(args.memory_reserve_gb), 0.0)
+    min_workers = min(max(int(args.min_workers or 0), 0), max(int(workers_cap), 0))
+    parent_rss_gb = _process_rss_gb(os.getpid())
+    local_child_rss_gb = [_process_rss_gb(pid) for pid in running_pids]
+    external_child_rss_gb = [_process_rss_gb(pid) for pid in external_pids]
+    rss_gb = parent_rss_gb + sum(local_child_rss_gb) + sum(external_child_rss_gb)
+    local_pending_charge_gb = sum(max(per_factor_gb - rss, 0.0) for rss in local_child_rss_gb)
+    total_running_count = running_count + external_count
+    estimated_running_gb = total_running_count * per_factor_gb
+
+    memory_total_gb = max(float(args.memory_total_gb or 0.0), 0.0)
+    if memory_total_gb > 0:
+        used_gb = rss_gb + local_pending_charge_gb
+        available_gb = max(memory_total_gb - used_gb, 0.0)
+        source = "total_minus_rss_plus_local_pending"
+    else:
+        mem_available_gb = _mem_available_gb()
+        if mem_available_gb is None:
+            slots = max(workers_cap - running_count, 0)
+            return {
+                "slots": slots,
+                "available_gb": -1.0,
+                "rss_gb": rss_gb,
+                "charged_used_gb": rss_gb,
+                "local_pending_charge_gb": local_pending_charge_gb,
+                "estimated_running_gb": estimated_running_gb,
+                "per_factor_gb": per_factor_gb,
+                "external_running": external_count,
+                "total_running": total_running_count,
+                "min_workers": min_workers,
+                "source": "fixed_fallback",
+            }
+        future_estimate_gap = max(estimated_running_gb - rss_gb, 0.0)
+        available_gb = max(mem_available_gb - future_estimate_gap, 0.0)
+        used_gb = rss_gb + future_estimate_gap
+        source = "mem_available"
+
+    slots_by_memory = math.floor((available_gb - reserve_gb) / per_factor_gb)
+    slots = max(int(slots_by_memory), 0)
+    max_new_slots = max(workers_cap - total_running_count, 0)
+    slots = min(slots, max_new_slots)
+    if min_workers > 0 and total_running_count < min_workers:
+        slots = max(slots, min_workers - total_running_count)
+        slots = min(slots, max_new_slots)
+    if slots == 0 and total_running_count == 0 and workers_cap > 0:
+        slots = 1
+    return {
+        "slots": slots,
+        "available_gb": available_gb,
+        "rss_gb": rss_gb,
+        "charged_used_gb": used_gb,
+        "local_pending_charge_gb": local_pending_charge_gb,
+        "estimated_running_gb": estimated_running_gb,
+        "per_factor_gb": per_factor_gb,
+        "external_running": external_count,
+        "total_running": total_running_count,
+        "min_workers": min_workers,
+        "source": source,
+    }
+
+
+def _running_factor_processes(
+    args: argparse.Namespace,
+    *,
+    exclude_pids: set[int] | None = None,
+) -> list[tuple[int, str]]:
+    exclude_pids = exclude_pids or set()
+    try:
+        output = subprocess.check_output(
+            ["ps", "-eo", "pid=,args="],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        )
+    except Exception:
+        return []
+    round_token = f"--round-dir {args.round_dir}"
+    processes: list[tuple[int, str]] = []
+    for line in output.splitlines():
+        line = line.strip()
+        if "run_factor.py" not in line or "--filter-exact" not in line:
+            continue
+        if round_token not in line:
+            continue
+        try:
+            pid_text, cmdline = line.split(maxsplit=1)
+            pid = int(pid_text)
+        except ValueError:
+            continue
+        if pid in exclude_pids:
+            continue
+        match = re.search(r"--filter-exact\s+(\S+)", cmdline)
+        if not match:
+            continue
+        processes.append((pid, match.group(1)))
+    return processes
+
+
+def _running_factor_codes(args: argparse.Namespace, *, exclude_pids: set[int] | None = None) -> set[str]:
+    return {code for _, code in _running_factor_processes(args, exclude_pids=exclude_pids)}
+
+
+def _looks_killed(returncode: int) -> bool:
+    return returncode in {-9, 137}
+
+
 def _run_parallel_children(
     args: argparse.Namespace,
     *,
@@ -282,24 +487,73 @@ def _run_parallel_children(
 ) -> int:
     workers = max(int(args.workers), 1)
     layers = topological_layers(classes)
-    _info(f"并行 factor 调度: workers={workers} layers={[len(layer) for layer in layers]}")
+    dynamic_workers = bool(args.dynamic_workers)
+    dynamic_config = {
+        "enabled": dynamic_workers,
+        "memory_total_gb": float(args.memory_total_gb or 0.0),
+        "factor_memory_gb": float(args.factor_memory_gb),
+        "memory_reserve_gb": float(args.memory_reserve_gb),
+        "memory_safety": float(args.memory_safety),
+        "restart_killed": bool(args.restart_killed),
+        "memory_reserve_step_gb": float(args.memory_reserve_step_gb),
+        "skip_running": bool(args.skip_running),
+        "min_workers": int(args.min_workers or 0),
+    }
+    mode = "dynamic" if dynamic_workers else "fixed"
+    _info(f"并行 factor 调度: workers_cap={workers} mode={mode} layers={[len(layer) for layer in layers]}")
     _append_progress_event(round_dir, {
         "phase": "run_factor",
         "event": "parallel_start",
         "total": len(classes),
         "workers": workers,
+        "worker_mode": mode,
+        "dynamic_workers": dynamic_config,
         "layers": [len(layer) for layer in layers],
     })
 
     failures: list[tuple[str, int]] = []
     completed: list[str] = []
     skipped: list[str] = []
+    killed_restarts: list[dict[str, Any]] = []
     for layer_idx, layer in enumerate(layers, start=1):
+        classes_by_code = {getattr(cls, "factor_code", cls.__name__): cls for cls in layer}
         queue = list(layer)
         running: list[tuple[str, subprocess.Popen]] = []
         _info(f"parallel layer {layer_idx}/{len(layers)} factors={len(queue)}")
+        last_dynamic_log_ts = 0.0
         while queue or running:
-            while queue and len(running) < workers:
+            if dynamic_workers:
+                budget = _dynamic_dispatch_budget(args, running, workers_cap=workers)
+                dispatch_quota = int(budget["slots"])
+                now = time.time()
+                if dispatch_quota > 0 or now - last_dynamic_log_ts >= 60:
+                    _info(
+                        "dynamic workers: "
+                        f"running={len(running)} start_slots={dispatch_quota} "
+                        f"available={float(budget['available_gb']):.1f}G "
+                        f"rss={float(budget['rss_gb']):.1f}G "
+                        f"charged={float(budget['charged_used_gb']):.1f}G "
+                        f"pending_charge={float(budget['local_pending_charge_gb']):.1f}G "
+                        f"estimated_running={float(budget['estimated_running_gb']):.1f}G "
+                        f"per_factor={float(budget['per_factor_gb']):.1f}G "
+                        f"external={int(budget['external_running'])} "
+                        f"min_workers={int(budget['min_workers'])} "
+                        f"source={budget['source']}"
+                    )
+                    _append_progress_event(round_dir, {
+                        "phase": "run_factor",
+                        "event": "dynamic_worker_budget",
+                        "running": len(running),
+                        **budget,
+                    })
+                    last_dynamic_log_ts = now
+            else:
+                dispatch_quota = max(workers - len(running), 0)
+
+            dispatched = 0
+            deferred_running = 0
+            max_deferred = len(queue)
+            while queue and dispatched < dispatch_quota and len(running) < workers:
                 cls = queue.pop(0)
                 code = getattr(cls, "factor_code", cls.__name__)
                 if args.skip_existing and _score_path(round_dir, code).exists():
@@ -311,6 +565,14 @@ def _run_parallel_children(
                         "factor_code": code,
                     })
                     continue
+                if args.skip_running:
+                    own_pids = {proc.pid for _, proc in running if proc.poll() is None}
+                    if code in _running_factor_codes(args, exclude_pids={os.getpid(), *own_pids}):
+                        queue.append(cls)
+                        deferred_running += 1
+                        if deferred_running >= max_deferred:
+                            break
+                        continue
                 if args.skip_existing_score_files and _has_required_score_files(args, round_dir, code):
                     skipped.append(code)
                     _info(f"skip complete score files {code}")
@@ -323,6 +585,7 @@ def _run_parallel_children(
                 cmd = _child_command(args, code, round_dir=round_dir)
                 proc = subprocess.Popen(cmd, cwd=str(PROJECT_ROOT))
                 running.append((code, proc))
+                dispatched += 1
                 _append_progress_event(round_dir, {
                     "phase": "run_factor",
                     "event": "parallel_child_start",
@@ -348,6 +611,35 @@ def _run_parallel_children(
                     })
                     _info(f"child done {code}")
                 else:
+                    if (
+                        dynamic_workers
+                        and args.restart_killed
+                        and _looks_killed(int(ret))
+                        and not _score_path(round_dir, code).exists()
+                    ):
+                        old_reserve = float(args.memory_reserve_gb)
+                        args.memory_reserve_gb = old_reserve + float(args.memory_reserve_step_gb)
+                        restarted = {
+                            "factor_code": code,
+                            "returncode": ret,
+                            "old_memory_reserve_gb": old_reserve,
+                            "new_memory_reserve_gb": float(args.memory_reserve_gb),
+                        }
+                        killed_restarts.append(restarted)
+                        cls = classes_by_code.get(code)
+                        if cls is not None:
+                            queue.insert(0, cls)
+                        _append_progress_event(round_dir, {
+                            "phase": "run_factor",
+                            "event": "parallel_child_killed_restart",
+                            **restarted,
+                        })
+                        _info(
+                            "child killed; requeue "
+                            f"{code} returncode={ret} "
+                            f"memory_reserve_gb={old_reserve:.1f}->{float(args.memory_reserve_gb):.1f}"
+                        )
+                        continue
                     failures.append((code, ret))
                     _append_progress_event(round_dir, {
                         "phase": "run_factor",
@@ -385,6 +677,9 @@ def _run_parallel_children(
         factor_score_params=score_params.to_dict(),
         factor_score_parallel={
             "workers": workers,
+            "worker_mode": mode,
+            "dynamic_workers": dynamic_config,
+            "killed_restarts": killed_restarts,
             "completed": sorted(completed),
             "skipped_existing": sorted(skipped),
         },
@@ -394,6 +689,7 @@ def _run_parallel_children(
         "event": "parallel_done",
         "completed": sorted(completed),
         "skipped_existing": sorted(skipped),
+        "killed_restarts": killed_restarts,
         "available": available_codes,
     })
     _info(f"完成并行 factor 调度: completed={len(completed)} skipped={len(skipped)} available={len(available_codes)}")
@@ -410,10 +706,71 @@ def main() -> int:
     parser.add_argument("--stage", default="research", choices=["research", "standard"])
     parser.add_argument("--filter", default="", help="Only run factor_code/class names containing this text")
     parser.add_argument("--filter-exact", default="", help="Only run the exact factor_code/class name")
+    parser.add_argument("--filter-list", default="", help="Comma-separated exact factor_code/class names to run")
+    parser.add_argument("--filter-list-file", default="", help="Text file with one exact factor_code/class name per line")
     parser.add_argument("--progress-file", default="")
     parser.add_argument("--progress-every", type=int, default=20, help="Emit intra-factor progress every N output dates; 0 disables")
     parser.add_argument("--workers", type=int, default=1, help="Parallel factor subprocesses per topological layer")
+    parser.add_argument(
+        "--min-workers",
+        type=int,
+        default=int(_env_float("AQH_MIN_WORKERS", 0)),
+        help="Minimum running factor subprocesses to keep in dynamic mode, still capped by --workers.",
+    )
+    parser.add_argument(
+        "--dynamic-workers",
+        action="store_true",
+        default=_env_bool("AQH_DYNAMIC_WORKERS"),
+        help="Dynamically dispatch factor subprocesses according to available memory.",
+    )
+    parser.add_argument(
+        "--memory-total-gb",
+        type=float,
+        default=_env_float("AQH_MEMORY_TOTAL_GB", 0.0),
+        help="Override real machine memory in GB for dynamic worker dispatch; 0 uses /proc/meminfo.",
+    )
+    parser.add_argument(
+        "--factor-memory-gb",
+        type=float,
+        default=_env_float("AQH_FACTOR_MEMORY_GB", 5.0),
+        help="Estimated memory per factor subprocess in GB for dynamic worker dispatch.",
+    )
+    parser.add_argument(
+        "--memory-reserve-gb",
+        type=float,
+        default=_env_float("AQH_MEMORY_RESERVE_GB", 2.0),
+        help="Memory reserve in GB kept free before dispatching more factor subprocesses.",
+    )
+    parser.add_argument(
+        "--memory-safety",
+        type=float,
+        default=_env_float("AQH_MEMORY_SAFETY", 1.0),
+        help="Safety multiplier applied to --factor-memory-gb for dynamic worker dispatch.",
+    )
+    parser.add_argument(
+        "--restart-killed",
+        action="store_true",
+        default=_env_bool("AQH_RESTART_KILLED", True),
+        help="When dynamic workers are enabled, requeue SIGKILL/OOM-like child exits and increase memory reserve.",
+    )
+    parser.add_argument(
+        "--skip-running",
+        action="store_true",
+        default=_env_bool("AQH_SKIP_RUNNING", False),
+        help="Skip factor codes already running in another run_factor child process for the same round.",
+    )
+    parser.add_argument(
+        "--memory-reserve-step-gb",
+        type=float,
+        default=_env_float("AQH_MEMORY_RESERVE_STEP_GB", 1.0),
+        help="Extra memory reserve GB added after each killed child restart in dynamic mode.",
+    )
     parser.add_argument("--skip-existing", action="store_true", help="Skip factors whose score.parquet already exists")
+    parser.add_argument(
+        "--skip-temp-matrix-preflight",
+        action="store_true",
+        help="Skip research-owned build_temp_matrices.py freshness checks/rebuilds and consume existing temp_matrix files as-is.",
+    )
     parser.add_argument(
         "--skip-existing-score-files",
         action="store_true",
@@ -473,6 +830,25 @@ def main() -> int:
             cls for cls in classes
             if needle == cls.__name__.lower() or needle == getattr(cls, "factor_code", "").lower()
         ]
+    elif args.filter_list or args.filter_list_file:
+        allowed = set()
+        if args.filter_list:
+            allowed.update(
+                item.strip().lower()
+                for item in args.filter_list.split(",")
+                if item.strip()
+            )
+        if args.filter_list_file:
+            filter_file = Path(args.filter_list_file)
+            allowed.update(
+                line.strip().lower()
+                for line in filter_file.read_text(encoding="utf-8").splitlines()
+                if line.strip() and not line.lstrip().startswith("#")
+            )
+        classes = [
+            cls for cls in classes
+            if cls.__name__.lower() in allowed or getattr(cls, "factor_code", "").lower() in allowed
+        ]
     elif args.filter:
         needle = args.filter.lower()
         classes = [
@@ -531,6 +907,23 @@ def main() -> int:
         if skipped:
             _info(f"skip-existing-score-files: 已跳过 {skipped} 个完整 score 文件集的 factor")
     factor_codes = [getattr(cls, "factor_code", cls.__name__) for cls in classes]
+    if args.skip_temp_matrix_preflight:
+        _info("temp_matrix preflight: skipped by --skip-temp-matrix-preflight")
+        _append_progress_event(round_dir, {
+            "phase": "run_factor",
+            "event": "temp_matrix_preflight_skipped",
+            "factor_codes": factor_codes,
+            "start": score_params.start,
+            "end": score_params.end,
+        })
+    else:
+        _run_temp_matrix_preflight(
+            factor_py,
+            factor_codes,
+            start=score_params.start,
+            end=score_params.end,
+            round_dir=round_dir,
+        )
     _preflight_existing_outputs(
         round_dir,
         factor_codes,
@@ -554,6 +947,7 @@ def main() -> int:
     } if args.preserve_existing_score_files else set()
     if (
         (int(args.workers) > 1 and len(classes) > 1)
+        or (args.dynamic_workers and len(classes) > 1)
         or (args.preserve_existing_score_files and len(classes) > 1 and preserve_existing_codes)
     ):
         return _run_parallel_children(

@@ -1,6 +1,6 @@
 # rqalpha_bridge 默认字段映射 — 在 RQAlphaPlusRunner.run 不传字段映射时生效.
 # 调用方可在 run(stock_fields={...}, index_fields={...}) 完整或部分覆盖.
-# matrix_name 不含 .parquet 后缀, 走 quant_core.data.adapter.MatrixAdapter.get_matrix 读.
+# matrix_name 不含 .parquet 后缀, 走 quant_core.data.matrix.MatrixAdapter.get_matrix 读.
 
 instrument_field_mapping:
   CS:                                                  # 股票

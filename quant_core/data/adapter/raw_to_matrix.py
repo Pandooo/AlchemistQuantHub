@@ -117,6 +117,10 @@ def convert(
             fields_spec.setdefault("ann_date_col", schema.ann_date_col)
             fields_spec.setdefault("biz_date_col", schema.biz_date_col)
             fields_spec.setdefault("symbol_col", schema.symbol_col)
+            if schema.ann_date_is_year:
+                fields_spec["ann_date_is_year"] = True
+            if schema.ann_date_is_quarter:
+                fields_spec["ann_date_is_quarter"] = True
             if schema.biz_date_is_year:
                 fields_spec["biz_date_is_year"] = True
             if schema.biz_date_is_quarter:

@@ -27,18 +27,18 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[5]
 
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from agent.skills.compute.config import get_platform_config  # noqa: E402
+
 
 def _is_sunday() -> bool:
     return date.today().weekday() == 6
 
 
 def _load_config() -> dict:
-    cfg_path = ROOT / "config" / "featurize.yaml"
-    if not cfg_path.exists():
-        return {}
-    import yaml
-    with open(cfg_path) as f:
-        return yaml.safe_load(f) or {}
+    return get_platform_config("featurize")
 
 
 def _run_upload() -> int:
@@ -72,7 +72,7 @@ def main():
 
     if not api_token or not user_id:
         print("[WARN] Featurize API 凭证未配置，跳过自动上传")
-        print("  请在 config/featurize.yaml 中配置 api_token 和 user_id")
+        print("  请在 config/auto_compute.yaml#featurize 中配置 api_token 和 user_id")
         sys.exit(1)  # YELLOW
 
     # 执行上传

@@ -7,7 +7,7 @@ def test_raw_to_matrix_converts_quarter_biz_date_to_quarter_end(tmp_path):
     raw = pd.DataFrame(
         {
             "symbol": ["000001.SZ", "000001.SZ"],
-            "ann_date": ["2020-04-30", "2020-08-31"],
+            "visible_date": ["2020-04-30", "2020-08-31"],
             "quarter": ["2020q1", "2020q2"],
             "value": [1.0, 2.0],
         }
@@ -18,7 +18,7 @@ def test_raw_to_matrix_converts_quarter_biz_date_to_quarter_end(tmp_path):
         matrix_name="ricequant_cn_eq_stock_fininfo_is_demo_eps",
         form="OTV",
         fields_spec={
-            "ann_date_col": "ann_date",
+            "ann_date_col": "visible_date",
             "biz_date_col": "quarter",
             "symbol_col": "symbol",
             "field": "value",
@@ -28,7 +28,7 @@ def test_raw_to_matrix_converts_quarter_biz_date_to_quarter_end(tmp_path):
             "matrix_source": "unit-test",
             "transform_desc": "OTV quarter conversion",
             "raw_path": ".data/raw/ricequant/unit",
-            "raw_fields": ["symbol", "ann_date", "quarter", "value"],
+            "raw_fields": ["symbol", "visible_date", "quarter", "value"],
             "scope": "unit",
             "frequency": "1q",
             "adjusted": "N/A",
@@ -37,6 +37,10 @@ def test_raw_to_matrix_converts_quarter_biz_date_to_quarter_end(tmp_path):
     )
 
     matrix = pd.read_parquet(paths[0])
+    assert matrix.index.get_level_values("ann_date").tolist() == [
+        pd.Timestamp("2020-04-30"),
+        pd.Timestamp("2020-08-31"),
+    ]
     assert matrix.index.get_level_values("biz_date").tolist() == [
         pd.Timestamp("2020-03-31"),
         pd.Timestamp("2020-06-30"),

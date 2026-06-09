@@ -402,13 +402,13 @@ class Universe:
     # ----- 内部 -----
 
     def _load_membership_matrix(self) -> pd.DataFrame:
-        from quant_core.data.adapter.matrix_query import MatrixAdapter
+        from quant_core.data.matrix import MatrixAdapter
 
         adapter = MatrixAdapter()
         return adapter.load_panel(self.matrix_name_for_membership())
 
     def _load_legacy_membership_matrix(self) -> pd.DataFrame:
-        from quant_core.data.adapter.matrix_query import MatrixAdapter
+        from quant_core.data.matrix import MatrixAdapter
 
         adapter = MatrixAdapter()
         return adapter.get_matrix(

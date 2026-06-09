@@ -3,7 +3,7 @@
 任何模块取数都走这里。内部:
 1. 找 .data/matrix/<name>.parquet
 2. 调 time_consistency.check (传入 raw_paths 时)
-3. 不一致 → 抛警告 (M1) / 自动 update (M2 接 raw loader 后)
+3. 不一致 → 抛警告并提示显式 build/update
 4. 返回 matrix DataFrame (按 start/end/universe/columns 切片)
 
 ★ 出口代码风格 (code_style)
@@ -112,7 +112,7 @@ def _otv_to_industry_dummy(
 def _event_state_snapshot_frame(df: pd.DataFrame) -> pd.DataFrame:
     """Flatten an event_state_snapshot matrix without column-level filling."""
     if isinstance(df.index, pd.MultiIndex) and df.index.nlevels == 2:
-        flat = df.sort_index().reset_index(level="ann_date", drop=True)
+        flat = df.sort_index().reset_index(level="biz_date", drop=True)
         flat.index = pd.DatetimeIndex(pd.to_datetime(flat.index), name="date")
         return flat[~flat.index.duplicated(keep="last")]
     if not isinstance(df.index, pd.DatetimeIndex):
@@ -165,7 +165,7 @@ class MatrixAdapter:
         *,
         temp_matrix_root: str | Path | None = None,
         code_style: CodeStyle | None = None,
-        auto_update: bool = True,
+        auto_update: bool = False,
     ) -> None:
         self.matrix_root = Path(matrix_root)
         self.temp_matrix_root = (
@@ -188,6 +188,124 @@ class MatrixAdapter:
     def _matrix_path(self, name: str) -> Path:
         root = self.temp_matrix_root if is_temp_matrix_name(name) else self.matrix_root
         return root / f"{name}.parquet"
+
+    def matrix_path(self, name: str, *, warn_stale: bool = False) -> Path:
+        """Return the routed parquet path after normal matrix readiness checks."""
+        return self._ensure_matrix_ready(name, warn_stale=warn_stale)
+
+    def exists(self, name: str) -> bool:
+        """Return whether a base/temp matrix parquet exists on its routed path."""
+        return self._matrix_path(name).exists()
+
+    def list_matching(self, pattern: str) -> list[str]:
+        """List routed matrix names matching a stem glob pattern.
+
+        This is the sanctioned replacement for caller-side
+        ``Path('.data/matrix').glob('*.parquet')`` when a dependency is stored
+        in physical shards such as yearly intraday matrices.
+        """
+        root = self.temp_matrix_root if is_temp_matrix_name(pattern) else self.matrix_root
+        return sorted(path.stem for path in root.glob(f"{pattern}.parquet"))
+
+    def load_frame(
+        self,
+        name: str,
+        *,
+        columns: list[str] | None = None,
+        raw_paths: Iterable[str | Path] | None = None,
+        warn_stale: bool = True,
+        translate_output: bool = True,
+    ) -> pd.DataFrame:
+        """Load the routed parquet while preserving its physical index.
+
+        Unlike ``get_matrix()``, this does not flatten ``MultiIndex(ann_date,
+        biz_date)`` into a PIT view and does not resample state panels. It is
+        intended for internal engines that need the full matrix history but
+        still must pass through MatrixAdapter routing, temp readiness and stale
+        checks.
+        """
+        path = self._ensure_matrix_ready(name, raw_paths=raw_paths, warn_stale=warn_stale)
+        parquet_columns = None
+        if columns is not None:
+            requested = [translate(str(col), "wind") for col in columns]
+            try:
+                import pyarrow.parquet as pq
+
+                available = set(pq.ParquetFile(path).schema.names)
+                parquet_columns = [col for col in requested if col in available]
+            except Exception:
+                parquet_columns = requested
+        try:
+            df = pd.read_parquet(path, columns=parquet_columns)
+        except (KeyError, ValueError):
+            if not parquet_columns:
+                raise
+            df = pd.read_parquet(path)
+        if translate_output:
+            df = translate_columns(df, self.code_style)
+        return df
+
+    def list_columns(
+        self,
+        name: str,
+        *,
+        warn_stale: bool = False,
+        include_index: bool = False,
+    ) -> dict[str, Any]:
+        """List matrix data columns through the sanctioned adapter gate.
+
+        This reads only parquet schema/metadata. Callers should still use
+        ``get_matrix`` / ``load_panel`` / ``state_at`` for actual values.
+        """
+        import json as _json
+
+        import pyarrow.parquet as pq
+
+        path = self._ensure_matrix_ready(name, warn_stale=warn_stale)
+        schema = pq.read_schema(str(path))
+        all_columns = [str(col) for col in schema.names]
+        index_columns: set[str] = set()
+        try:
+            meta = pq.read_metadata(str(path)).metadata or {}
+            pd_meta_raw = meta.get(b"pandas")
+            if pd_meta_raw:
+                pd_meta = _json.loads(pd_meta_raw.decode("utf-8"))
+                for item in pd_meta.get("index_columns", []):
+                    if isinstance(item, str):
+                        index_columns.add(item)
+        except Exception:
+            index_columns = set()
+
+        data_columns = [
+            col
+            for col in all_columns
+            if (include_index or col not in index_columns) and not col.startswith("__")
+        ]
+        return {
+            "matrix_name": name,
+            "parquet_path": str(path),
+            "columns": data_columns,
+            "data_columns": data_columns,
+            "index_columns": sorted(index_columns),
+            "all_columns": all_columns,
+        }
+
+    def inspect(self, name: str, *, warn_stale: bool = False) -> dict[str, Any]:
+        """Return lightweight matrix metadata through the sanctioned adapter gate."""
+        import pyarrow.parquet as pq
+
+        path = self._ensure_matrix_ready(name, warn_stale=warn_stale)
+        md_path = path.with_suffix(".md")
+        meta = pq.read_metadata(str(path))
+        return {
+            "matrix_name": name,
+            "parquet_path": str(path),
+            "md_path": str(md_path) if md_path.exists() else None,
+            "rows": int(meta.num_rows),
+            "cols": int(meta.num_columns),
+            "size_bytes": int(path.stat().st_size),
+            "mtime": path.stat().st_mtime,
+        }
 
     def _raw_paths_from_md(self, matrix_path: Path) -> list[Path]:
         md_path = matrix_path.with_suffix(".md")
@@ -215,15 +333,20 @@ class MatrixAdapter:
 
     def _try_auto_update(self, name: str) -> bool:
         try:
-            from quant_core.data.universe_membership import build_membership_matrix_by_name
+            from quant_core.data.matrix.executor import MatrixBuildExecutor
 
-            paths = build_membership_matrix_by_name(
-                name,
-                project_root=self._project_root(),
-                matrix_root=self.matrix_root,
-                force=True,
+            warnings.warn(
+                "MatrixAdapter(auto_update=True) is deprecated; use explicit "
+                "`python -m quant_core.data.matrix build --from-registry <name>`.",
+                DeprecationWarning,
+                stacklevel=3,
             )
-            return bool(paths)
+            result = MatrixBuildExecutor(
+                matrix_root=self.matrix_root,
+                temp_matrix_root=self.temp_matrix_root,
+                project_root=self._project_root(),
+            ).build(name, force=True)
+            return bool(result.paths)
         except Exception as exc:  # noqa: BLE001
             warnings.warn(
                 f"[matrix_query] {name} 自动更新失败: {type(exc).__name__}: {exc}",
@@ -246,7 +369,11 @@ class MatrixAdapter:
         if not path.exists() and self.auto_update:
             self._try_auto_update(name)
         if not path.exists():
-            raise FileNotFoundError(f"matrix {path} 不存在; 调用 raw_to_matrix() 先转换")
+            raise FileNotFoundError(
+                f"matrix {path} 不存在; 请显式运行 "
+                f"`python -m quant_core.data.matrix build --from-registry {name}` "
+                "或 data-pipeline-update"
+            )
 
         lineage_paths = list(raw_paths or ()) or self._raw_paths_from_md(path)
         if lineage_paths and warn_stale:
@@ -257,7 +384,9 @@ class MatrixAdapter:
                     report = check(name, self.matrix_root, lineage_paths)
                 if not report.is_consistent:
                     warnings.warn(
-                        f"[matrix_query] {name} 时间一致性警告: {report.issues}; 调用 update_matrix() 修复",
+                        f"[matrix_query] {name} 时间一致性警告: {report.issues}; "
+                        f"请显式运行 `python -m quant_core.data.matrix build --from-registry {name} --force` "
+                        "或 data-pipeline-update 修复",
                         stacklevel=3,
                     )
         return path
@@ -306,7 +435,7 @@ class MatrixAdapter:
                 适用: gild zx1/sw1 行业状态快照, gild HS300/ZZ500 成分股 OTV 等
                 "调整事件 + 状态在调整间稳定" 的 membership 类数据.
 
-        PIT 行为: backward merge_asof — 每个 target_date t 取 anndate ≤ t 的最近一期 value,
+        PIT 行为: backward merge_asof — 每个 target_date t 只取 ann_date <= t 的可见数据,
         不引入 t+1 之后信息.
         Industry dummy 行为: backward as-of — t 时刻 industry 取 ≤ t 的最近一次有效状态,
         不引入 t+1 调整; event_state_snapshot 的显式 NaN 不会被列级填充覆盖.
@@ -315,7 +444,9 @@ class MatrixAdapter:
         df = pd.read_parquet(path)
         event_state_snapshot = _is_event_state_snapshot(path)
 
-        # ★ 双 index 架构: MultiIndex(ann_date, biz_date) → PIT 视图
+        # ★ 双 index 架构: MultiIndex(ann_date, biz_date) → PIT 视图.
+        # ann_date 是事件/公告/可见日, 是 PIT 截断轴；biz_date 是数据
+        # 归属日/报告期/预测年度, 是消费侧的业务时间轴。
         if isinstance(df.index, pd.MultiIndex) and df.index.nlevels == 2:
             if T is not None:
                 T_ts = pd.Timestamp(T)
@@ -323,8 +454,10 @@ class MatrixAdapter:
                 df = df[ann_dates <= T_ts]
             if not df.empty:
                 df = df.reset_index(level="ann_date", drop=True)
-                # 每个 biz_date 可能有多行 (不同 stock 在不同 ann_date 公告)
-                # 需要 per-column 取最新非空值, 而非 row-level last
+                # 每个 biz_date 可能有多行 (同一业务期有多次可见版本)。
+                # 普通 PIT 宽表按列在同一 biz_date 内做公告版本 ffill,
+                # 再取最后可见版本；不能用整行 tail(1), 否则会把其他
+                # 股票在该公告日“无记录”的 NaN 误当成当前版本空值。
                 if event_state_snapshot:
                     # 完整状态快照中的 NaN 是显式状态, 不可列级 ffill 覆盖.
                     df = df.groupby(level=0).last()
@@ -397,7 +530,7 @@ class MatrixAdapter:
         """加载 dense 日频 matrix (行情类, ann==biz).
 
         返回 date × symbol DataFrame, index=DatetimeIndex.
-        双 index matrix 直接 drop ann_date (行情数据 ann==biz 无 PIT 问题).
+        双 index matrix 直接保留 biz_date (行情数据 ann==biz 无 PIT 问题).
         """
         path = self._ensure_matrix_ready(name)
         df = pd.read_parquet(path)
@@ -432,7 +565,7 @@ class MatrixAdapter:
         """稀疏 PIT matrix → dense 日频 panel (财务/事件/一致预期).
 
         对双 index (ann_date, biz_date) 数据做 PIT 安全展开:
-        每个日历日 T 只看 ann_date <= T 的数据, 取每个 symbol 的最新值.
+        每个日历日 T 只看 ann_date <= T 的数据, 取每个 symbol 的最新可见值.
 
         算法:
         - 普通 PIT/稀疏观测: sort → 按列保留最新非空观测 → as-of 到日历。
@@ -448,8 +581,8 @@ class MatrixAdapter:
 
         if isinstance(df.index, pd.MultiIndex) and df.index.nlevels == 2:
             if event_state_snapshot:
-                state_at_ann = _event_state_snapshot_frame(df)
-                panel = event_state_asof_to_calendar(state_at_ann, cal)
+                state_at_visible = _event_state_snapshot_frame(df)
+                panel = event_state_asof_to_calendar(state_at_visible, cal)
             else:
                 df = df.sort_index()
                 flat = df.droplevel("biz_date")
@@ -571,7 +704,7 @@ class MatrixAdapter:
         version: str = "v1",
     ) -> list[Path]:
         target_root = self.temp_matrix_root if is_temp_matrix_name(matrix_name) else self.matrix_root
-        return convert(
+        paths = convert(
             raw_df=raw_df,
             matrix_name=matrix_name,
             form=form,
@@ -581,6 +714,11 @@ class MatrixAdapter:
             user=user,
             version=version,
         )
+        from quant_core.data.matrix.sync import post_matrix_operation
+
+        layer = "temp_matrix" if is_temp_matrix_name(matrix_name) else "matrix"
+        post_matrix_operation(target_root, layer=layer)
+        return paths
 
     def update_matrix(self, name: str, *, rebuild_callback=None):
         return self.updater.update(name, mode="rebuild", rebuild_callback=rebuild_callback)
@@ -594,6 +732,13 @@ class MatrixAdapter:
     def list_temp(self, *, owner_prefix: str | None = None) -> list[str]:
         names = sorted(p.stem for p in self.temp_matrix_root.glob("*.parquet"))
         if owner_prefix:
-            prefix = f"temp_{owner_prefix}_"
-            names = [n for n in names if n.startswith(prefix)]
+            from quant_core.data.adapter.matrix_governance import parse_temp_matrix_metadata
+
+            names = [
+                name
+                for name in names
+                if parse_temp_matrix_metadata(name, self.temp_matrix_root / f"{name}.md")
+                .owner_code
+                .startswith(owner_prefix)
+            ]
         return names

@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from quant_core.data.adapter.matrix_query import MatrixAdapter
+from quant_core.data.matrix import MatrixAdapter
 from quant_core.runtime.cache_dir import materialization_cache_dir
 
 

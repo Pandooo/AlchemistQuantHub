@@ -2,7 +2,7 @@
 
 This is an internal derived-data pipeline for the RNN multifrequency factor
 family. It reads the frozen manual raw snapshot and writes final matrices only
-through raw_to_matrix.convert.
+through MatrixBuilder.
 """
 
 from __future__ import annotations
@@ -15,8 +15,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from quant_core.data.adapter.catalog_builder import rebuild as rebuild_catalog
-from quant_core.data.adapter.raw_to_matrix import convert
+from quant_core.data.matrix import MatrixBuilder, rebuild_catalog
 
 
 ROOT = Path(__file__).resolve().parents[5]
@@ -259,9 +258,10 @@ def _patch_md(md_path: Path) -> None:
 
 def convert_features(part_paths: list[Path], force: bool) -> None:
     matrix_root = ROOT / ".data/matrix"
+    builder = MatrixBuilder(matrix_root)
     for feature in FEATURES:
         matrix_name = f"manual_cn_eq_stock_ms_1d_{feature}"
-        matrix_path = matrix_root / f"{matrix_name}.parquet"
+        matrix_path = Path(builder.route(matrix_name)["parquet_path"])
         if matrix_path.exists() and not force:
             print(f"[skip] matrix exists: {matrix_name}", flush=True)
             continue
@@ -271,7 +271,7 @@ def convert_features(part_paths: list[Path], force: bool) -> None:
             ignore_index=True,
         )
         raw_df = raw_df.dropna(subset=["date", "ts_code"])
-        convert(
+        builder.build_from_raw(
             raw_df=raw_df,
             matrix_name=matrix_name,
             form="OTV",
@@ -294,7 +294,7 @@ def convert_features(part_paths: list[Path], force: bool) -> None:
             user="codex",
             version="r1",
         )
-        _patch_md(matrix_root / f"{matrix_name}.md")
+        _patch_md(Path(builder.route(matrix_name)["md_path"]))
 
 
 def parse_years(value: str) -> list[int]:

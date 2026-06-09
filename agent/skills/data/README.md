@@ -9,7 +9,7 @@ data domain 下的 skill 集合。详见各 skill 子目录的 SKILL.md。
 参见 agent/README.md 总矩阵。data domain 主要负责:
 
 - 源接入: gild / ricequant / ifind / wind / mysteel / gogoal / mkt
-- matrix 层: matrix-build
+- matrix 层: matrix (统一调度 `quant_core.data.matrix`)
 - standard factor 运维: factor-standard
 - raw 更新后的血缘调度: data-pipeline-update
 - 审计与质量: align / dq

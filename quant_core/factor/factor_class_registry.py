@@ -293,7 +293,7 @@ class FactorClassRegistry:
     def assert_no_matrix_collision(self) -> None:
         """★ v2 Q6: 校验 factor_code 与已有 matrix 名不冲突 (loader 内 FactorClassRegistry > MatrixCatalog 优先, 但命名冲突会埋雷)."""
         try:
-            from quant_core.data.adapter.matrix_catalog import MatrixCatalog
+            from quant_core.data.matrix import MatrixCatalog
             mat_names = set(MatrixCatalog().list())
         except Exception:  # noqa: BLE001
             return

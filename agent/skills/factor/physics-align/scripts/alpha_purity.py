@@ -36,7 +36,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(ROOT))
 
-from quant_core.data.adapter.matrix_query import MatrixAdapter
+from quant_core.data.matrix import MatrixAdapter
 
 # ── Barra 7 因子 ──────────────────────────────────────────
 

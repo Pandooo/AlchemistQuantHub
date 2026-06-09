@@ -359,6 +359,14 @@ class RqFetcher:
             return
 
         api_func = self._resolve_api(rq, api_name)
+
+        # PIT 滚动日期增量: 按交易日逐日调用 API(codes, info_date=date)
+        if cfg.get("pit_rolling_backfill") and incremental_start and date_col:
+            yield from self._fetch_per_code_pit_rolling(
+                dataset, cfg, codes, api_func, api_name, api_kwargs,
+                code_source, batch_size, date_col, incremental_start)
+            return
+
         supports_date_range = bool(incremental_start and date_col and _supports_date_range(api_func))
         date_kwargs = {}
         if supports_date_range:
@@ -461,6 +469,71 @@ class RqFetcher:
                 return
             yield FetchResult(df=combined, year=None, dataset=dataset,
                               metadata={"rows": len(combined), "date_col": date_col, "tail_flush": True})
+
+    # ── Mode D 辅助: PIT 滚动日期增量 ──────────────────────────────
+
+    def _fetch_per_code_pit_rolling(
+        self, dataset, cfg, codes, api_func, api_name, api_kwargs,
+        code_source, batch_size, date_col, incremental_start,
+    ):
+        """PIT 滚动日期增量: 按交易日逐日调用 API(codes, date_col=date)。
+
+        用于 current_performance / performance_forecast 等 API——
+        它们不支持 start_date/end_date, 只接受单日 info_date 参数。
+        不传 info_date 时仅返回最新快照, 无法捕获增量窗口内的全部发布。
+        """
+        rq = self.quota.rq
+        try:
+            trading_dates = rq.get_trading_dates(incremental_start, _today_str())
+        except Exception:
+            trading_dates = pd.date_range(incremental_start, _today_str(), freq="B")
+
+        if not hasattr(trading_dates, "__len__") or len(trading_dates) == 0:
+            return
+
+        logger.info(
+            "%s: PIT 滚动增量 %s → %s (%d 交易日)",
+            dataset, incremental_start, _today_str(), len(trading_dates),
+        )
+
+        day_parts = []
+        for td in trading_dates:
+            if self.quota.should_stop():
+                break
+            td_str = td.strftime("%Y-%m-%d") if hasattr(td, "strftime") else str(td)[:10]
+
+            for batch in _chunk_list(codes, batch_size):
+                if self.quota.should_stop():
+                    break
+                try:
+                    df = api_func(batch, **{date_col: td_str}, **api_kwargs)
+                    if df is None or (hasattr(df, "empty") and df.empty):
+                        continue
+                    df = df.reset_index() if getattr(df, "index", None) is not None and df.index.names != [None] else df
+                    structured = self._structure(df, cfg)
+                    if structured.empty:
+                        continue
+                    df_bytes = structured.memory_usage(deep=True).sum()
+                    self.quota.record(api_name, dataset, len(batch), len(structured), int(df_bytes))
+                    day_parts.append(structured)
+                except Exception as e:
+                    self.quota.check_network_error(e)
+                    if self.quota.is_quota_error(e):
+                        if not self.quota.handle_api_quota_error():
+                            if day_parts:
+                                combined = pd.concat(day_parts, ignore_index=True)
+                                yield FetchResult(df=combined, year=None, dataset=dataset,
+                                                  metadata={"rows": len(combined), "date_col": date_col,
+                                                            "pit_rolling": True})
+                            return
+                    else:
+                        logger.warning("%s %s batch error: %s", dataset, td_str, e)
+
+        if day_parts:
+            combined = pd.concat(day_parts, ignore_index=True)
+            yield FetchResult(df=combined, year=None, dataset=dataset,
+                              metadata={"rows": len(combined), "date_col": date_col,
+                                        "pit_rolling": True})
 
     # ── Mode E: PIT 季度 ────────────────────────────────────────────
 

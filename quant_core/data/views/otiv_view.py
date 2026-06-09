@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from quant_core.data.adapter.matrix_query import MatrixAdapter
+from quant_core.data.matrix import MatrixAdapter
 
 
 class OTIVView:

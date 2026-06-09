@@ -25,6 +25,8 @@ _DIR = Path(__file__).resolve().parent
 _CONFIG_PATH = _DIR / "config.yaml"
 _CACHE_ROOT = Path(__file__).resolve().parents[4] / ".data" / "raw" / "ricequant"
 _PROGRESS_FILE = _CACHE_ROOT / ".quota" / "fetch_progress.json"
+FACTOR_ALL_DATASET_ROOT = "cn_cs_factor_all_1d_chunk1000"
+DEPRECATED_FACTOR_ALL_DATASET_ROOTS = {"cn_cs_factor_all_1d"}
 
 
 def _load_config() -> dict[str, Any]:
@@ -81,7 +83,7 @@ def _fetch_factor_batch_process(task: dict[str, Any]) -> dict[str, Any]:
                 df,
                 part_path,
                 ["secu_code", "date"],
-                write_mode="replace",
+                write_mode=str(task.get("write_mode", "replace")),
             )
             return {"batch_idx": batch_idx, "rows": saved, "part": 1}
         except Exception as e:
@@ -470,15 +472,140 @@ class RqPipeline:
             "year_status": {str(k): v for k, v in sorted(year_status.items())},
         }
 
+    def backfill_wide_columns(
+        self,
+        name: str,
+        *,
+        years: list[int] | None = None,
+        target_year: int | None = None,
+        columns: list[str] | None = None,
+        batch_size: int | None = None,
+        overwrite: bool = False,
+        dry_run: bool = False,
+    ) -> dict:
+        """宽表按列增量补齐年度 schema。
+
+        适用形态: 年度 parquet 为 `date + 多个资产代码列`，例如 RQData 风险模型表。
+        默认目标 schema 是现有年度 schema 的列名并集；每年只请求缺失资产列。
+        """
+        ds_cfg = self.resolve_dataset_config(name)
+        if ds_cfg.get("mode", "A") != "A":
+            raise ValueError(f"{name}: backfill-wide-columns 当前仅支持 mode=A 年度分区数据集")
+
+        date_col = self._update_date_col(ds_cfg) or ds_cfg.get("date_col") or "date"
+        cached_years = self.storage.get_cached_years(name)
+        if not cached_years:
+            raise ValueError(f"{name}: 未找到年度 parquet 分区")
+
+        if years is None:
+            years = cached_years
+        else:
+            years = sorted({int(year) for year in years})
+
+        schema_by_year: dict[int, set[str]] = {}
+        for year in cached_years:
+            info = self.storage.get_schema_info(name, int(year))
+            if info:
+                schema_by_year[int(year)] = set(info.get("columns") or [])
+        if not schema_by_year:
+            raise ValueError(f"{name}: 无法读取年度 schema")
+
+        if columns:
+            target_cols = {col.strip() for col in columns if col.strip()}
+        elif target_year is not None:
+            if int(target_year) not in schema_by_year:
+                raise ValueError(f"{name}: target_year={target_year} 无 schema")
+            target_cols = set(schema_by_year[int(target_year)])
+        else:
+            target_cols = set().union(*schema_by_year.values())
+        target_cols.add(date_col)
+        target_data_cols = sorted(target_cols - {date_col})
+
+        total_rows = 0
+        total_requested_columns = 0
+        year_status: dict[int, dict[str, Any]] = {}
+
+        for year in years:
+            if year not in schema_by_year:
+                year_status[year] = {"status": "missing_year", "requested_columns": 0, "rows": 0}
+                continue
+            missing_cols = sorted(target_cols - schema_by_year[year] - {date_col})
+            if not missing_cols:
+                year_status[year] = {"status": "up_to_date", "requested_columns": 0, "rows": 0}
+                continue
+            if dry_run:
+                year_status[year] = {
+                    "status": "dry_run",
+                    "requested_columns": len(missing_cols),
+                    "rows": 0,
+                }
+                total_requested_columns += len(missing_cols)
+                continue
+            if self.quota.should_stop():
+                year_status[year] = {
+                    "status": "quota_stopped",
+                    "requested_columns": len(missing_cols),
+                    "rows": 0,
+                }
+                break
+
+            fetch_cfg = ds_cfg.copy()
+            fetch_cfg["date_col"] = date_col
+            fetch_cfg["_codes"] = missing_cols
+            if batch_size:
+                fetch_cfg["batch_size"] = batch_size
+
+            parts = []
+            for result in self.fetcher.fetch(name, fetch_cfg, years=[year], skip_check=None):
+                if result.df is not None and not result.df.empty:
+                    parts.append(result.df)
+            incoming = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
+            rows = self.storage.merge_wide_columns_by_date(
+                incoming,
+                name,
+                missing_cols,
+                year=year,
+                date_col=date_col,
+                overwrite=overwrite,
+            )
+            total_rows += rows
+            total_requested_columns += len(missing_cols)
+            year_status[year] = {
+                "status": "merged",
+                "requested_columns": len(missing_cols),
+                "returned_columns": len([col for col in missing_cols if col in incoming.columns]),
+                "rows": rows,
+            }
+            self._mark_wide_column_backfill_done(name, year, missing_cols, rows)
+            logger.info(
+                "%s %s: 宽表缺列回填 requested=%d returned=%d rows=%d",
+                name,
+                year,
+                len(missing_cols),
+                year_status[year]["returned_columns"],
+                rows,
+            )
+
+        return {
+            "dataset": name,
+            "date_col": date_col,
+            "target_columns": len(target_cols),
+            "target_data_columns": len(target_data_cols),
+            "requested_columns": total_requested_columns,
+            "rows": total_rows,
+            "dry_run": dry_run,
+            "year_status": {str(k): v for k, v in sorted(year_status.items())},
+        }
+
     def run_all_factors(
         self,
         *,
         years: list[int] | None = None,
         start_year: int = 2010,
         end_year: int | None = None,
-        field_chunk_size: int = 25,
+        field_chunk_size: int = 1000,
         code_batch_size: int = 200,
-        dataset_root: str = "cn_cs_factor_all_1d",
+        dataset_root: str = FACTOR_ALL_DATASET_ROOT,
         limit_chunks: int | None = None,
         force: bool = False,
         workers: int = 1,
@@ -495,6 +622,13 @@ class RqPipeline:
             raise ValueError("code_batch_size 必须大于 0")
         if workers <= 0:
             raise ValueError("workers 必须大于 0")
+        dataset_root = str(dataset_root).strip().strip("/")
+        if dataset_root in DEPRECATED_FACTOR_ALL_DATASET_ROOTS:
+            raise ValueError(
+                f"{dataset_root} 已废弃并禁止写入；全量因子续跑必须使用 {FACTOR_ALL_DATASET_ROOT}"
+            )
+        if not dataset_root:
+            raise ValueError("dataset_root 不能为空")
 
         end_year = end_year or date.today().year
         if years is None:
@@ -546,6 +680,7 @@ class RqPipeline:
                 continue
             logger.info("%s %s: year_universe=%d stocks", dataset_root, year, len(codes))
 
+            failed = False
             for chunk_idx, fields in enumerate(chunks):
                 if self.quota.should_stop():
                     summary["quota_stopped"] = True
@@ -593,6 +728,7 @@ class RqPipeline:
                     entry["error"] = result["error"]
                     summary["errors"].append(entry)
                     summary["quota_stopped"] = bool(result.get("quota_stopped"))
+                    failed = True
                     break
                 if result.get("quota_stopped"):
                     summary["quota_stopped"] = True
@@ -604,8 +740,325 @@ class RqPipeline:
                 else:
                     summary["empty"].append(entry)
 
+            if failed or summary["quota_stopped"]:
+                break
+
+        return summary
+
+    def update_all_factors(
+        self,
+        *,
+        years: list[int] | None = None,
+        field_chunk_size: int = 1000,
+        code_batch_size: int = 200,
+        dataset_root: str = FACTOR_ALL_DATASET_ROOT,
+        limit_chunks: int | None = None,
+        workers: int = 1,
+    ) -> dict:
+        """增量刷新米筐 get_factor 全量 A 股日频因子。
+
+        与 ``run_all_factors(..., force=True)`` 不同，本方法按每个
+        chunk/year/stockpart parquet 的已有最大 date 计算尾部缺口，只请求
+        ``max(date)+1`` 到该年份当前可见最新交易日的数据并 merge 回原 stockpart。
+        缺失 stockpart 会自动从年初补齐。
+        """
+        if field_chunk_size <= 0:
+            raise ValueError("field_chunk_size 必须大于 0")
+        if code_batch_size <= 0:
+            raise ValueError("code_batch_size 必须大于 0")
+        if workers <= 0:
+            raise ValueError("workers 必须大于 0")
+        dataset_root = str(dataset_root).strip().strip("/")
+        if dataset_root in DEPRECATED_FACTOR_ALL_DATASET_ROOTS:
+            raise ValueError(
+                f"{dataset_root} 已废弃并禁止写入；全量因子续跑必须使用 {FACTOR_ALL_DATASET_ROOT}"
+            )
+        if not dataset_root:
+            raise ValueError("dataset_root 不能为空")
+
+        if years is None:
+            years = [date.today().year]
+        else:
+            years = sorted({int(y) for y in years}, reverse=True)
+
+        factors = sorted(str(f) for f in self.quota.rq.get_all_factor_names())
+        chunks = [
+            factors[i: i + field_chunk_size]
+            for i in range(0, len(factors), field_chunk_size)
+        ]
+        if limit_chunks is not None:
+            chunks = chunks[:limit_chunks]
+
+        self._write_factor_all_manifest(
+            dataset_root=dataset_root,
+            factors=factors,
+            field_chunk_size=field_chunk_size,
+            code_batch_size=code_batch_size,
+            workers=workers,
+            years=years,
+            chunks=chunks,
+        )
+
+        summary: dict[str, Any] = {
+            "dataset_root": dataset_root,
+            "factor_count": len(factors),
+            "field_chunk_size": field_chunk_size,
+            "chunk_count": len(chunks),
+            "workers": workers,
+            "years": years,
+            "completed": [],
+            "skipped": [],
+            "empty": [],
+            "errors": [],
+            "quota_stopped": False,
+        }
+
+        for year in years:
+            if self.quota.should_stop():
+                summary["quota_stopped"] = True
+                break
+
+            codes = self._get_factor_year_codes(year)
+            if not codes:
+                summary["errors"].append({"year": year, "error": "empty_year_universe"})
+                logger.warning("%s %s: 年度有效股票池为空，跳过", dataset_root, year)
+                continue
+
+            target_end = self._factor_target_end_date(year)
+            logger.info(
+                "%s %s: incremental year_universe=%d stocks target_end=%s",
+                dataset_root,
+                year,
+                len(codes),
+                target_end,
+            )
+
+            for chunk_idx, fields in enumerate(chunks):
+                if self.quota.should_stop():
+                    summary["quota_stopped"] = True
+                    break
+
+                chunk_name = f"{dataset_root}/chunk_{chunk_idx:04d}"
+                logger.info(
+                    "%s %s: incremental chunk %04d/%04d fields=%d",
+                    dataset_root,
+                    year,
+                    chunk_idx + 1,
+                    len(chunks),
+                    len(fields),
+                )
+                result = self._update_factor_chunk_year_parts(
+                    dataset_root=dataset_root,
+                    chunk_idx=chunk_idx,
+                    year=year,
+                    fields=fields,
+                    codes=codes,
+                    code_batch_size=code_batch_size,
+                    target_end=target_end,
+                    workers=workers,
+                )
+                entry = {
+                    "dataset": chunk_name,
+                    "year": year,
+                    "rows": result.get("rows", 0),
+                    "parts": result.get("parts", 0),
+                    "new_parts": result.get("new_parts", 0),
+                    "skipped_parts": result.get("skipped_parts", 0),
+                    "target_end": target_end,
+                }
+                if result.get("error"):
+                    entry["error"] = result["error"]
+                    summary["errors"].append(entry)
+                    summary["quota_stopped"] = bool(result.get("quota_stopped"))
+                    break
+                if result.get("quota_stopped"):
+                    summary["quota_stopped"] = True
+                    if result.get("rows", 0) > 0 or result.get("parts", 0) > 0:
+                        summary["completed"].append(entry)
+                    break
+                if result.get("new_parts", 0) > 0:
+                    summary["completed"].append(entry)
+                elif result.get("parts", 0) > 0:
+                    summary["skipped"].append(entry)
+                else:
+                    summary["empty"].append(entry)
+
             if summary["quota_stopped"]:
                 break
+
+        return summary
+
+    def split_all_factor_years(
+        self,
+        *,
+        years: list[int] | None = None,
+        field_chunk_size: int = 1000,
+        dataset_root: str = FACTOR_ALL_DATASET_ROOT,
+        limit_chunks: int | None = None,
+        code_batch_size: int = 200,
+        drop_year_files: bool = True,
+    ) -> dict:
+        """把 chunk/year 年度 parquet 拆回 year=*/batch_*.parquet stockpart。"""
+        if field_chunk_size <= 0:
+            raise ValueError("field_chunk_size 必须大于 0")
+        if code_batch_size <= 0:
+            raise ValueError("code_batch_size 必须大于 0")
+        dataset_root = str(dataset_root).strip().strip("/")
+        if not dataset_root:
+            raise ValueError("dataset_root 不能为空")
+
+        factors = sorted(str(f) for f in self.quota.rq.get_all_factor_names())
+        chunks = [
+            factors[i: i + field_chunk_size]
+            for i in range(0, len(factors), field_chunk_size)
+        ]
+        if limit_chunks is not None:
+            chunks = chunks[:limit_chunks]
+
+        requested_years = None if years is None else {int(y) for y in years}
+        summary: dict[str, Any] = {
+            "dataset_root": dataset_root,
+            "chunk_count": len(chunks),
+            "split": [],
+            "skipped": [],
+            "errors": [],
+        }
+
+        for chunk_idx, fields in enumerate(chunks):
+            chunk_dir = self._factor_chunk_dir(dataset_root, chunk_idx)
+            if not chunk_dir.exists():
+                summary["skipped"].append({"chunk": f"chunk_{chunk_idx:04d}", "reason": "missing_chunk_dir"})
+                continue
+
+            year_files = []
+            for path in sorted(chunk_dir.glob("*.parquet")):
+                try:
+                    year = int(path.stem)
+                except Exception:
+                    summary["skipped"].append({"path": str(path), "reason": "invalid_year_file"})
+                    continue
+                if requested_years is not None and year not in requested_years:
+                    continue
+                year_files.append((year, path))
+
+            for year, parquet_path in year_files:
+                if not parquet_path.exists():
+                    summary["skipped"].append({
+                        "chunk": f"chunk_{chunk_idx:04d}",
+                        "year": year,
+                        "reason": "missing_year_file",
+                    })
+                    continue
+
+                try:
+                    marker = self._factor_chunk_year_marker(dataset_root, chunk_idx, year)
+                    info: dict[str, Any] = {}
+                    if marker.exists():
+                        try:
+                            info = json.loads(marker.read_text("utf-8"))
+                        except Exception:
+                            info = {}
+
+                    df = pd.read_parquet(parquet_path)
+                    if "secu_code" not in df.columns or "date" not in df.columns:
+                        raise ValueError(f"{parquet_path} missing secu_code/date")
+                    df_symbol = df["secu_code"].astype(str)
+
+                    codes = self._get_factor_year_codes(year)
+                    if not codes:
+                        codes = sorted(df["secu_code"].dropna().astype(str).unique().tolist())
+                    batches = [codes[i: i + code_batch_size] for i in range(0, len(codes), code_batch_size)]
+
+                    year_dir = self._factor_chunk_year_dir(dataset_root, chunk_idx, year)
+                    year_dir.mkdir(parents=True, exist_ok=True)
+                    for old_part in year_dir.glob("batch_*.parquet"):
+                        old_part.unlink()
+                    old_success = year_dir / "_SUCCESS.json"
+                    if old_success.exists():
+                        old_success.unlink()
+
+                    total_rows = 0
+                    part_count = 0
+                    for batch_idx, batch in enumerate(batches):
+                        batch_keys = set(batch)
+                        batch_keys.update(str(code).split(".", 1)[0] for code in batch)
+                        batch_df = df[df_symbol.isin(batch_keys)]
+                        if batch_df.empty:
+                            continue
+                        saved = self.storage._write_parquet(
+                            batch_df,
+                            year_dir / f"batch_{batch_idx:04d}.parquet",
+                            ["secu_code", "date"],
+                            write_mode="replace",
+                        )
+                        total_rows += saved
+                        part_count += 1
+
+                    if not df.empty and total_rows != len(df):
+                        for part in year_dir.glob("batch_*.parquet"):
+                            part.unlink()
+                        raise ValueError(
+                            f"{parquet_path} split row mismatch: wrote {total_rows}, expected {len(df)}"
+                        )
+
+                    code_count = int(info.get("code_count") or df["secu_code"].nunique())
+                    success_payload = {
+                        "dataset": dataset_root,
+                        "chunk": f"chunk_{chunk_idx:04d}",
+                        "year": year,
+                        "fields": fields,
+                        "field_count": len(fields),
+                        "code_batch_size": code_batch_size,
+                        "code_count": code_count,
+                        "workers": 1,
+                        "parts": part_count,
+                        "new_parts": part_count,
+                        "skipped_parts": 0,
+                        "empty_batches": 0,
+                        "rows": total_rows,
+                        "empty": part_count == 0,
+                        "mode": "split_from_year_file",
+                        "source_file": parquet_path.name,
+                        "completed_at": datetime.now().isoformat(timespec="seconds"),
+                    }
+                    old_success.write_bytes(
+                        json.dumps(success_payload, ensure_ascii=False, indent=2).encode("utf-8")
+                    )
+                    self._mark_year_done(
+                        f"{dataset_root}/chunk_{chunk_idx:04d}",
+                        year,
+                        total_rows,
+                        0,
+                        {"name": f"{dataset_root}/chunk_{chunk_idx:04d}"},
+                        {"col_count": len(fields) + 2, "col_hash": hashlib.sha256(",".join(sorted(["secu_code", "date"] + fields)).encode()).hexdigest()[:8]},
+                    )
+
+                    if drop_year_files:
+                        parquet_path.unlink()
+                        if marker.exists():
+                            marker.unlink()
+
+                    summary["split"].append({
+                        "chunk": f"chunk_{chunk_idx:04d}",
+                        "year": year,
+                        "rows": total_rows,
+                        "parts": part_count,
+                        "source_file": parquet_path.name,
+                    })
+                    del df
+                except Exception as e:
+                    logger.warning(
+                        "%s chunk_%04d %s split failed: %s",
+                        dataset_root,
+                        chunk_idx,
+                        year,
+                        e,
+                    )
+                    summary["errors"].append({
+                        "chunk": f"chunk_{chunk_idx:04d}",
+                        "year": year,
+                        "error": str(e),
+                    })
 
         return summary
 
@@ -732,6 +1185,12 @@ class RqPipeline:
     def _factor_chunk_year_dir(self, dataset_root: str, chunk_idx: int, year: int) -> Path:
         return self._factor_chunk_dir(dataset_root, chunk_idx) / f"year={year}"
 
+    def _factor_chunk_year_path(self, dataset_root: str, chunk_idx: int, year: int) -> Path:
+        return self._factor_chunk_dir(dataset_root, chunk_idx) / f"{year}.parquet"
+
+    def _factor_chunk_year_marker(self, dataset_root: str, chunk_idx: int, year: int) -> Path:
+        return self._factor_chunk_dir(dataset_root, chunk_idx) / f"{year}.json"
+
     def _get_factor_year_codes(self, year: int) -> list[str]:
         """返回指定年份内有效的 A 股 RQ order_book_id。
 
@@ -763,6 +1222,22 @@ class RqPipeline:
         )
         codes = df.loc[active, "order_book_id"].dropna().astype(str).tolist()
         return sorted(dict.fromkeys(codes))
+
+    def _factor_target_end_date(self, year: int) -> str:
+        year_end = date(year, 12, 31)
+        today = date.today()
+        upper = min(year_end, today)
+        try:
+            cal_path = self.storage.cache_root / "trading_calendar" / "calendar.parquet"
+            cal = pd.read_parquet(cal_path, columns=["market", "trading_date"])
+            cal = cal[cal["market"].astype(str).str.lower() == "cn"]
+            dates = pd.to_datetime(cal["trading_date"], errors="coerce").dropna().dt.date
+            dates = sorted({d for d in dates.tolist() if date(year, 1, 1) <= d <= upper})
+            if dates:
+                return dates[-1].isoformat()
+        except Exception as e:
+            logger.warning("读取交易日历失败，因子增量目标日降级为自然日: %s", e)
+        return upper.isoformat()
 
     def _factor_chunk_year_complete(
         self,
@@ -833,13 +1308,13 @@ class RqPipeline:
                     part.unlink()
                 success.unlink()
 
-        sd = f"{year}-01-01"
-        ed = f"{year}-12-31" if year < date.today().year else date.today().strftime("%Y-%m-%d")
         total_rows = 0
         part_count = 0
         skipped_parts = 0
         empty_batches = 0
         quota_stopped = False
+        sd = f"{year}-01-01"
+        ed = f"{year}-12-31" if year < date.today().year else date.today().strftime("%Y-%m-%d")
         batches = [codes[i: i + code_batch_size] for i in range(0, len(codes), code_batch_size)]
 
         pending: list[tuple[int, list[str]]] = []
@@ -933,6 +1408,162 @@ class RqPipeline:
         )
         return {"rows": total_rows, "parts": part_count, "skipped_parts": skipped_parts}
 
+    def _update_factor_chunk_year_parts(
+        self,
+        *,
+        dataset_root: str,
+        chunk_idx: int,
+        year: int,
+        fields: list[str],
+        codes: list[str],
+        code_batch_size: int,
+        target_end: str,
+        workers: int,
+    ) -> dict[str, Any]:
+        year_dir = self._factor_chunk_year_dir(dataset_root, chunk_idx, year)
+        year_dir.mkdir(parents=True, exist_ok=True)
+
+        target_end_date = date.fromisoformat(str(target_end)[:10])
+        year_start = date(year, 1, 1)
+        batches = [codes[i: i + code_batch_size] for i in range(0, len(codes), code_batch_size)]
+        expected_names = {f"batch_{idx:04d}.parquet" for idx in range(len(batches))}
+        for stale_part in year_dir.glob("batch_*.parquet"):
+            if stale_part.name not in expected_names:
+                logger.info(
+                    "%s chunk_%04d %s: remove stale batch outside current universe: %s",
+                    dataset_root,
+                    chunk_idx,
+                    year,
+                    stale_part.name,
+                )
+                stale_part.unlink()
+
+        pending: list[dict[str, Any]] = []
+        skipped_parts = 0
+
+        for batch_idx, batch in enumerate(batches):
+            part_path = year_dir / f"batch_{batch_idx:04d}.parquet"
+            start_date = year_start
+            if part_path.exists():
+                try:
+                    existing_dates = pd.read_parquet(part_path, columns=["date"])
+                    if not existing_dates.empty:
+                        last_date = pd.to_datetime(
+                            existing_dates["date"],
+                            errors="coerce",
+                        ).dropna().max()
+                        if pd.notna(last_date):
+                            last = last_date.date()
+                            if last >= target_end_date:
+                                skipped_parts += 1
+                                continue
+                            start_date = last + timedelta(days=1)
+                except Exception as e:
+                    logger.warning(
+                        "%s chunk_%04d %s batch_%04d 读取已有日期失败，将从年初重拉合并: %s",
+                        dataset_root,
+                        chunk_idx,
+                        year,
+                        batch_idx,
+                        e,
+                    )
+            if start_date > target_end_date:
+                skipped_parts += 1
+                continue
+            pending.append(
+                {
+                    "cache_root": str(self.storage.cache_root),
+                    "dataset_root": dataset_root,
+                    "chunk_idx": chunk_idx,
+                    "year": year,
+                    "fields": fields,
+                    "batch_idx": batch_idx,
+                    "batch": batch,
+                    "start_date": start_date.isoformat(),
+                    "end_date": target_end_date.isoformat(),
+                    "part_path": str(part_path),
+                    "write_mode": "merge",
+                }
+            )
+
+        total_rows = 0
+        new_parts = 0
+        empty_batches = 0
+        quota_stopped = False
+        if pending:
+            if workers == 1:
+                results = [_fetch_factor_batch_process(task) for task in pending]
+            else:
+                results = []
+                with ProcessPoolExecutor(max_workers=workers) as executor:
+                    futures = [executor.submit(_fetch_factor_batch_process, task) for task in pending]
+                    for future in as_completed(futures):
+                        try:
+                            results.append(future.result())
+                        except Exception as e:
+                            results.append({"batch_idx": -1, "error": str(e)})
+
+            errors = []
+            for item in sorted(results, key=lambda x: x.get("batch_idx", -1)):
+                if item.get("quota_stopped"):
+                    quota_stopped = True
+                if item.get("part"):
+                    new_parts += int(item["part"])
+                    total_rows += int(item.get("rows", 0))
+                elif item.get("empty"):
+                    empty_batches += 1
+                elif item.get("error"):
+                    errors.append(item)
+            if errors:
+                return {
+                    "rows": total_rows,
+                    "parts": len(list(year_dir.glob("batch_*.parquet"))),
+                    "new_parts": new_parts,
+                    "skipped_parts": skipped_parts,
+                    "error": errors[0]["error"],
+                }
+            if quota_stopped:
+                return {
+                    "rows": total_rows,
+                    "parts": len(list(year_dir.glob("batch_*.parquet"))),
+                    "new_parts": new_parts,
+                    "skipped_parts": skipped_parts,
+                    "quota_stopped": True,
+                }
+
+        total_parts = len(list(year_dir.glob("batch_*.parquet")))
+        success_payload = {
+            "dataset": dataset_root,
+            "chunk": f"chunk_{chunk_idx:04d}",
+            "year": year,
+            "fields": fields,
+            "field_count": len(fields),
+            "code_batch_size": code_batch_size,
+            "code_count": len(codes),
+            "workers": workers,
+            "parts": total_parts,
+            "new_parts": new_parts,
+            "skipped_parts": skipped_parts,
+            "empty_batches": empty_batches,
+            "rows": total_rows,
+            "empty": total_parts == 0,
+            "incremental": True,
+            "target_end_date": target_end_date.isoformat(),
+            "completed_at": datetime.now().isoformat(timespec="seconds"),
+        }
+        (year_dir / "_SUCCESS.json").write_bytes(
+            json.dumps(success_payload, ensure_ascii=False, indent=2).encode("utf-8")
+        )
+        self._mark_year_done(
+            f"{dataset_root}/chunk_{chunk_idx:04d}",
+            year,
+            total_rows,
+            0,
+            {"name": f"{dataset_root}/chunk_{chunk_idx:04d}"},
+            {"col_count": len(fields) + 2, "col_hash": hashlib.sha256(",".join(sorted(["secu_code", "date"] + fields)).encode()).hexdigest()[:8]},
+        )
+        return {"rows": total_rows, "parts": total_parts, "new_parts": new_parts, "skipped_parts": skipped_parts}
+
     def _mark_year_done(self, dataset: str, year: int, rows: int, mb: float,
                         ds_cfg: dict, col_info: dict | None = None):
         phase_num = self._find_phase_num(dataset, ds_cfg)
@@ -971,11 +1602,21 @@ class RqPipeline:
         year_entry["updated_at"] = datetime.now().isoformat(timespec="seconds")
         self._save_progress()
 
+    def _mark_wide_column_backfill_done(self, dataset: str, year: int, columns: list[str], rows: int):
+        backfills = self.progress.setdefault("wide_column_backfills", {})
+        ds = backfills.setdefault(dataset, {})
+        year_entry = ds.setdefault(str(year), {"columns": [], "rows": 0})
+        existing_columns = set(year_entry.get("columns", []))
+        year_entry["columns"] = sorted(existing_columns | set(columns))
+        year_entry["rows"] = rows
+        year_entry["updated_at"] = datetime.now().isoformat(timespec="seconds")
+        self._save_progress()
+
     def _find_phase_num(self, dataset: str, ds_cfg: dict) -> str:
         for p in self.cfg.get("phases", []):
             if dataset in p.get("datasets", []):
                 return str(p["phase_num"])
-        if str(dataset).startswith("cn_cs_factor_all_1d/"):
+        if str(dataset).startswith(f"{FACTOR_ALL_DATASET_ROOT}/"):
             return "factor_all"
         return "1"
 
@@ -1045,7 +1686,7 @@ matrix_schema:
 
 ## 分区结构
 
-全量字段过宽，按字段 chunk + 年度 + 代码批次分区落盘，保证每批取到即写入:
+全量字段过宽，按字段 chunk + 年度 + 股票代码批次分区落盘，保证每个 stockpart 取到即写入:
 
 ```text
 {dataset_root}/
@@ -1066,7 +1707,7 @@ matrix_schema:
 
 ## 使用约束
 
-这是 raw 层全量落地，不可被因子、策略或 Web 直接消费。需要使用时，先根据 `manifest.json` 定位字段所在 chunk，再按年度读取该 chunk 下的 batch parquet，并通过 matrix-build 转成具体 matrix。
+这是 raw 层全量落地，不可被因子、策略或 Web 直接消费。需要使用时，先根据 `manifest.json` 定位字段所在 chunk，再按年度读取该 chunk 下的 batch parquet，并通过 `/auto-data:matrix` 或 `python -m quant_core.data.matrix build` 转成具体 matrix。
 
 """
         (root / "README.md").write_text(readme, encoding="utf-8")

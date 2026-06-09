@@ -60,7 +60,7 @@ bin/start.sh web       # 启动 Web 旁路由 (前端 :5173 + 后端 :8100)
 | 层 | 命名 | 谁能写 | 谁能读 |
 |----|------|-------|-------|
 | raw | 按数据源原生路径 | data/pipeline/<source>/ 接入脚本 | 仅 adapter |
-| matrix | `<src>_<region>_<asset>_<cat>_<dt>_<ind>.parquet` + 同名 `.md` (4 节强制) | quant_core.data.adapter.raw_to_matrix | 因子 / 策略 / Web / agent |
+| matrix | `<src>_<region>_<asset>_<cat>_<dt>_<ind>.parquet` + 同名 `.md` (4 节强制) | `quant_core.data.matrix.MatrixBuilder` | `quant_core.data.matrix.MatrixAdapter` |
 | cache | standard 默认 `<module>/<style>/<name>/<indicator>.parquet`; research/临时运行可用 `<user>_<module>_<name>/<indicator>.parquet` + `meta.md` | quant_core runner / CacheWriter | 全模块 |
 
 > raw 不可被因子/策略/Web 直接消费; 所有消费必经 matrix 层 (统一格式 + 时间切分防未来信息)。
@@ -146,7 +146,7 @@ forward (执行) ── align (审计) ── backward (沉淀)
 
 | 模块 | forward | align | backward |
 |------|---------|-------|---------|
-| 数据 | data-fetch / matrix-build | data-align / dq | matrix-update / catalog-rebuild |
+| 数据 | data-fetch / matrix | data-align / dq | matrix-update / catalog-rebuild |
 | 因子 research | factor-research / factor-quick-test | factor-align (本轮+全局) | factor-experience |
 | 因子 standard | factor-standardize | factor-standard-audit | factor-pool-update |
 | 策略 research | strategy / construct / backtest | align (7 层) | experience |

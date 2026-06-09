@@ -168,11 +168,13 @@ python3 gogoal_export.py -i 30 --only consensus_roll
 
 ## 公共字段约定
 
-所有表共有的系统字段 (导出时自动丢弃):
+所有表共有的系统字段 (新版导出默认保留):
 - `id` — 自增流水号
 - `entrytime` — 入库时间
 - `updatetime` — 最后更新时间
 - `tmstamp` — 增量下载标识 (bigint, 自增, 增量查询用)
+
+历史版本曾默认丢弃这些系统列；涉及 PIT 复现、增量合并或供应商可见时间复核的数据，应使用新版 `gogoal_export.py` 全量重导。
 
 ## 增量策略
 

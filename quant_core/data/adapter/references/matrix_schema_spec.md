@@ -9,14 +9,14 @@
 
 所有带时序 (T) 的 matrix 统一使用 **MultiIndex(ann_date, biz_date)** 作为行索引:
 
-- **ann_date** (公告/可见日期): 数据何时可被观察者获知
-- **biz_date** (业务/报告期日期): 数据描述的业务时间点
+- **ann_date** (事件/公告/可见日期): 数据何时发生或可被观察者获知，用于 PIT 截断
+- **biz_date** (数据截止/归属日期): 数据描述的业务时间点，例如财报报告期、预测年度
 
 对于行情等 `ann_date == biz_date` 的数据, 两层 index 值相同 (架构统一性优先)。
 
 消费时, `MatrixAdapter.get_matrix(name, T=截面日期)` 自动执行:
 1. `ann_date <= T` 切片 (PIT 安全)
-2. `groupby(biz_date).last()` (每个业务日期取最新公告)
+2. `groupby(biz_date).last()` (每个数据归属期取最新可见版本)
 3. 返回 `index=biz_date` 的单 index DataFrame
 
 ---
@@ -28,8 +28,8 @@
 ```yaml
 ---
 matrix_schema:
-  ann_date_col: infopubldate     # raw 中的公告/可见日期列名
-  biz_date_col: enddate          # raw 中的业务/报告期列名
+  ann_date_col: infopubldate     # raw 中的事件/公告/可见日期列名
+  biz_date_col: enddate          # raw 中的数据截止/归属期列名
   symbol_col: secu_code          # 资产代码列名
   form: OTV                      # 数据形态 (OTV/OOTV/OTTV/OTIV/OV)
   field_roles:                   # 可选; 用于多对象/状态/指标型 raw 的精确映射
@@ -51,8 +51,8 @@ matrix_schema:
 
 | 字段 | 含义 | 必填 | 默认值 |
 |------|------|------|--------|
-| `ann_date_col` | 公告/可见日期列名 | 是 (非 OV) | — |
-| `biz_date_col` | 业务/报告期列名 | 是 (非 OV) | — |
+| `ann_date_col` | 事件/公告/可见日期列名 | 是 (非 OV) | — |
+| `biz_date_col` | 数据截止/归属期列名 | 是 (非 OV) | — |
 | `symbol_col` | 资产代码列名 | 是 | — |
 | `form` | 数据形态 | 是 | — |
 | `field_roles` | 字段角色映射, 用于 object1/object2/indicator/value/start/end 等复杂结构 | 否 | — |

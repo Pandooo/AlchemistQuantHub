@@ -84,7 +84,7 @@ data_env:
 
 | 失败 | 路由 |
 |------|------|
-| matrix / 因子 cache 缺失 | 路由 [[agent/skills/data/matrix-build/SKILL.md\|matrix-build]] 或 [[agent/skills/factor/standard/SKILL.md\|factor/standard]] 先准备 |
+| matrix / 因子 cache 缺失 | 路由 [[agent/skills/data/matrix/SKILL.md\|matrix]] 或 [[agent/skills/factor/standard/SKILL.md\|factor/standard]] 先准备 |
 | backtest 未跑 | 拒绝标准化, 路由 [[agent/skills/strategy/backtest/SKILL.md\|backtest]] |
 | construct CP 未通过 | AskUserQuestion: 修复 vs 跳过 (标注 audit_status: construct_skipped) |
 | align 差距 > 5% (research_replication) | 拒绝, 路由 [[agent/skills/strategy/align/SKILL.md\|align]] `(full)` 复审 |
@@ -422,7 +422,7 @@ entities = query.list_entities(entity_type="strategy_standard")
 | skill (上游) | [[agent/skills/strategy/construct/SKILL.md\|construct]] | strategy.py + CONSTRUCT_LOG (§2.1) | — |
 | skill (上游) | [[agent/skills/strategy/backtest/SKILL.md\|backtest]] | rounds/r{N}/ + BACKTEST_REPORT (§2.1) | — |
 | skill (上游) | [[agent/skills/strategy/align/SKILL.md\|align]] | research_replication 路径 align(full) 通过 (§2.2) | — |
-| skill (上游) | [[agent/skills/data/matrix-build/SKILL.md\|matrix-build]] | matrix 数据就绪 (§2.1 / §2.3 失败路由) | — |
+| skill (上游) | [[agent/skills/data/matrix/SKILL.md\|matrix]] | matrix 数据就绪 (§2.1 / §2.3 失败路由) | — |
 | skill (上游) | [[agent/skills/factor/standard/SKILL.md\|factor/standard]] | 上游因子入库 (cache_inputs 引用, §2.2.A) | — |
 | skill (下游) | [[agent/skills/strategy/experience/SKILL.md\|experience]] | 旁路由经验沉淀 (§10) | — |
 | Python API | `quant_core.strategy.StrategyBase` | strategy.py 唯一允许的基类 (§2.1 / §8) | — |

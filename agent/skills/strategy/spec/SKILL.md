@@ -162,7 +162,7 @@ for p in glob.glob("strategy/research/*/*/*/SPEC.md") + glob.glob("strategy/stan
 
 讨论数据需求时优先匹配本地缓存. **数据结构随管线迭代频繁变化** — 主 agent 不得预设数据源列表 / 路径结构 / 字段名 / 分区方式.
 
-**默认路径**: 单字段 / 少量需求, 主 agent 直接调 `quant_core.data.adapter.MatrixCatalog.get_by_field(...)` 现场查.
+**默认路径**: 单字段 / 少量需求, 主 agent 直接调 `quant_core.data.matrix.MatrixCatalog.get_by_field(...)` 现场查.
 
 **委派 auto-data-ops** 两种任务:
 
@@ -335,7 +335,7 @@ SPEC.md 文档结构扁平化, 全部使用整数顶级章节. 触发条件汇�
 |---|---|---|
 | 字段语义 | 读 .md 确认含义 + 单位 | 仅凭字段名推断 (字段名相似但语义不同的高频错误源) |
 | 字段对照 | 列原研报源字段 vs 实际 matrix 字段 + 语义差异 | 直接套, 不记录差异 |
-| 缺口处理 | 标 `[缺]` + 路由 `/auto-data:matrix-build` | 假设存在, construct 才发现 |
+| 缺口处理 | 标 `[缺]` + 路由 `/auto-data:matrix` | 假设存在, construct 才发现 |
 
 **数据源切换对照** (research_replication + 实际数据源 ≠ 原文数据源时必填):
 
@@ -470,7 +470,7 @@ SPEC 编写过程中, agent 必须按策略属性判定以下章节是否触发.
 |---|---|---|---|
 | 研报来源 | header `来源类型 = research_replication` | `SPEC.1` 来源 + 溯源标注; `SPEC.4` 语义决策表; `SPEC.9` 中间锚点 | §2.4 / §2.7 / §2.12 |
 | 数据源切换 | 实际数据源 ≠ 原研报数据源 | `SPEC.5` 数据源切换对照表 | §2.8 |
-| matrix 字段缺口 | `SPEC.5` 引用字段不存在 | `[缺]` 标注 + 数据缺口表 → 路由 `/auto-data:matrix-build` | §2.8 |
+| matrix 字段缺口 | `SPEC.5` 引用字段不存在 | `[缺]` 标注 + 数据缺口表 → 路由 `/auto-data:matrix` | §2.8 |
 | 多策略 / 工具策略 | strategy.py 内 ≥ 2 个 Strategy 类 OR `research_type ∈ {tool_framework / fof_research / ...}` | `SPEC.8` 策略集声明 | §2.11 |
 | handle_bar 频率 ≠ 1d | `SPEC.7` 声明 1m / tick | 验证当前 MatrixDataSource 支持度 + 改用 1d 兜底 | §2.10 |
 | 调仓时点 = scheduler | `SPEC.7` 选项 A (mod_scheduler) | 显式声明 mod_scheduler 启用 + 备选 B 兜底 | §2.10 |
@@ -590,7 +590,7 @@ SPEC.10 前视清单: [N 项] ✓/✗
 | Python API | `quant_core.strategy.StrategyBase` (含 8 元数据 + tags + prepare/init/handle_bar) | SPEC header → strategy.py 落点 (§0 / §2.1) |
 | Python API | `quant_core.strategy.RQAlphaPlusRunner` | SPEC §4/§5/§6/§7 → run() 参数化执行入口 (§0 / §2.10) |
 | Python API | `quant_core.data.rqalpha_bridge.BacktestConstraints` (+ 子配置) | SPEC §6 落点 (§2.9) |
-| Python API | `quant_core.data.adapter.MatrixCatalog` | 数据可用性盘点 (§1.6) |
+| Python API | `quant_core.data.matrix.MatrixCatalog` | 数据可用性盘点 (§1.6) |
 | Python API | `rqalpha.apis.*` (order_target_percent / history_bars / scheduler) | SPEC §7 引用 API 校验 (§3.2) |
 | Python API | `quant_core.factor.ops` + `operators/*.md` + `catalog.yaml` | 算子术语对齐 (§3.1) |
 | 派生产物 | `strategy/research/{user}/{category}/{name}/SPEC.md` | 本 skill 主输出 |

@@ -47,10 +47,10 @@ skip-allowed: true
 | `DEFAULT_TEMPLATE` / `render_default_template` | `quant_core.factor.templates` | factor.py 骨架模板 | scaffold.py render |
 | `MULTI_FACTOR_CLASS_TEMPLATE` / `render_multi_factor_template` | `quant_core.factor.templates` | 多因子骨架 (单文件多 Factor 类) | scaffold.py render (`SPEC.7` 触发) |
 | `execute_factor` | `quant_core.factor` | 逐 bar 冒烟执行, 不算 IC/分组 | CP2 smoke |
-| `MatrixAdapter.get_matrix` / `make_loader` | `quant_core.data.adapter` / `quant_core.factor.runner` | matrix + 本文件上游 factor score 加载 | CP1/CP2 smoke |
-| `MatrixAdapter.load_panel` | `quant_core.data.adapter` | dense 日频 matrix 消费 (行情类, ann==biz) — 返回 date × symbol DataFrame | exploration 脚本 (非 factor.py) |
-| `MatrixAdapter.load_state_panel` | `quant_core.data.adapter` | 稀疏 PIT matrix → dense 日频 panel (财务/事件) — PIT 安全展开 | exploration 脚本 (非 factor.py) |
-| `MatrixAdapter.state_at` | `quant_core.data.adapter` | 单截面 PIT 查询 — 截至 T 每个 symbol 最新可见值 | exploration 脚本 (非 factor.py) |
+| `MatrixAdapter.get_matrix` / `make_loader` | `quant_core.data.matrix` / `quant_core.factor.runner` | matrix + 本文件上游 factor score 加载 | CP1/CP2 smoke |
+| `MatrixAdapter.load_panel` | `quant_core.data.matrix` | dense 日频 matrix 消费 (行情类, ann==biz) — 返回 date × symbol DataFrame | exploration 脚本 (非 factor.py) |
+| `MatrixAdapter.load_state_panel` | `quant_core.data.matrix` | 稀疏 PIT matrix → dense 日频 panel (财务/事件) — PIT 安全展开 | exploration 脚本 (非 factor.py) |
+| `MatrixAdapter.state_at` | `quant_core.data.matrix` | 单截面 PIT 查询 — 截至 T 每个 symbol 最新可见值 | exploration 脚本 (非 factor.py) |
 
 **铁律**: factor.py 内**只**从 `quant_core.factor` 导入因子声明符号 (BaseFactor / Dependency / Mask / PostProcess / 预定义后处理步骤). 其他 quant_core 模块由 backtest 阶段的 FactorRunner 内部用, agent 不在 factor.py 内 import 内部模块.
 
@@ -85,16 +85,16 @@ skip-allowed: true
 
 > **★ 包含 mask 字段**: 若 `SPEC.6` 声明了 mask, 把 mask 矩阵字段一起列入盘点 (与 Dependency 字段同等对待). mask matrix 走与 dep 字段完全一致的 MatrixAdapter 加载路径, 数据缺失会在 CP1 dry-load 阶段暴露 — 提前盘点避免到 CP1 才报错.
 
-**默认路径 — 主 agent 直接调 matrix-build skill 盘点** (适合 ≤ 5 项数据需求):
+**默认路径 — 主 agent 直接调 matrix skill 盘点** (适合 ≤ 5 项数据需求):
 
-读 `agent/skills/data/matrix-build/SKILL.md` §4 search 章节, 直接 import `MatrixCatalog.suggest / search_md / get_by_field` 现场盘点.
+读 `agent/skills/data/matrix/SKILL.md` §4 search 章节, 直接 import `MatrixCatalog.suggest / search_md / get_by_field` 现场盘点.
 
 **可选: 委派 auto-data-ops subagent** (仅 `SPEC.5` 数据需求 ≥ 6 项 / 上下文压力大):
 
 1. 从 `SPEC.5` 数据合约逐项提取需求 (资产 / 字段 / 频率 / 年份 / 特殊口径)
 2. Agent 工具 + `subagent_type="auto-data-ops"` 发起 read-only 盘点 — subagent 只返 HIT/MISS 列表, 不执行 fetch/build
 3. HIT → 记 matrix 名; PARTIAL → AskUser; MISS → AskUser (照搬 subagent 建议源)
-4. 用户选源 → `/auto-data:{源}` 落 raw → `/auto-data:matrix-build` 转 matrix → 复验
+4. 用户选源 → `/auto-data:{源}` 落 raw → `/auto-data:matrix` 转 matrix → 复验
 
 **输出格式**: `[x]` HIT / `[~]` PARTIAL / `[ ]` MISS — 需求描述 — 访问信息或缺失说明.
 
@@ -474,7 +474,7 @@ construct 完成 (CP0-2 全 PASS + r{N} 创建) 后:
 | 脚本 (跨 skill) | [[agent/skills/factor/spec/scripts/validate_spec.py\|validate_spec.py]] | SPEC 结构合规前置 (§1.1) |
 | skill (上游) | [[agent/skills/factor/spec/SKILL.md\|spec]] | SPEC.md 来源 (Phase 1) |
 | skill (下游) | [[agent/skills/factor/backtest/SKILL.md\|backtest]] | 完整 FactorRunner + 8 字段产物 (§5) |
-| skill (跨插件) | [[agent/skills/data/matrix-build/SKILL.md\|matrix-build]] | 数据缺口补齐 (§2.1.A 路径 A) |
+| skill (跨插件) | [[agent/skills/data/matrix/SKILL.md\|matrix]] | 数据缺口补齐 (§2.1.A 路径 A) |
 | skill (跨插件) | [[agent/skills/compute/featurize/SKILL.md\|featurize]] | 云 GPU 路由 (§2.3, >2h 阈值) |
 | reference (跨 skill) | [[agent/skills/factor/experience/references/retrieval_protocol.md\|retrieval_protocol.md]] | CP 失败时经验辅助 (§4.4) |
 | Subagent | `auto-data-ops` | 大批量数据盘点 (§2.1) |
@@ -484,7 +484,7 @@ construct 完成 (CP0-2 全 PASS + r{N} 创建) 后:
 | Python API | `quant_core.factor.templates.render_default_template` / `render_multi_factor_template` | factor.py 骨架模板 (§0 / §4.1) |
 | Python API | `quant_core.factor.execute_factor` | 5-bar smoke 调度入口 (CP2, §4.3) |
 | Python API | `quant_core.factor.runner.topological_layers` | 拓扑校验 (§3.1) |
-| Python API | `quant_core.data.adapter.MatrixAdapter` (load_panel / load_state_panel / state_at) | exploration 脚本数据消费安全入口 (§0 数据消费硬约束) |
+| Python API | `quant_core.data.matrix.MatrixAdapter` (load_panel / load_state_panel / state_at) | exploration 脚本数据消费安全入口 (§0 数据消费硬约束) |
 | Python API | `quant_core.utils.round_manager` (next_round_dir / save_round_metadata) | rounds/r{N} 创建 (§4.2) |
 | 派生产物 | `factor/research/{user}/{name}/exploration/factor.py` | 主稳定本 (§4.5) |
 | 派生产物 | `factor/research/{user}/{name}/rounds/r{N}/_metadata.json` | round 级 phases 状态 (§4.2) |

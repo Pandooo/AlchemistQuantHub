@@ -1,7 +1,7 @@
 """MatrixDataSource — rqalpha AbstractDataSource 适配器.
 
 数据访问:
-- 统一走 quant_core.data.adapter.matrix_query.MatrixAdapter (与 factor.runner 一致)
+- 统一走 quant_core.data.matrix.MatrixAdapter (与 factor.runner 一致)
 - 字段映射通过 mod_config 注入, 不写死 Python 常量
 
 ★ 符号格式假设
@@ -37,7 +37,7 @@ from rqalpha.model.instrument import Instrument
 from rqalpha.utils.datetime_func import convert_date_to_int
 from rqalpha.utils.typing import DateLike
 
-from quant_core.data.adapter.matrix_query import MatrixAdapter
+from quant_core.data.matrix import MatrixAdapter
 from quant_core.data.rqalpha_bridge.constraints import (
     BacktestConstraints,
     infer_board_type,

@@ -2,7 +2,7 @@
 
 ## 用途
 
-维护 25+ 数据源的接入脚本, 落地到 `.data/raw/` (第 1 层)。adapter 不在本目录, 全部在 `quant_core/data/adapter/`。
+维护 25+ 数据源的接入脚本, 落地到 `.data/raw/` (第 1 层)。matrix 标准入口在 `quant_core/data/matrix/`, 底层 adapter 在 `quant_core/data/adapter/`。
 
 ## 目录
 
@@ -21,7 +21,7 @@ data/
 |----|------|------|---------|
 | **raw** | `.data/raw/<source>/...` | 按数据源原生路径 | **不可直接消费** |
 | **matrix** | `.data/matrix/<unique_name>.parquet` + `.md` | `<src>_<region>_<asset>_<cat>_<dt>_<ind>` | 共享基础数据协议; 只允许 raw_direct / raw_state / source_normalized |
-| **temp_matrix** | `.data/temp_matrix/temp_<owner_code>_<indicator>_<freq>.parquet` + `.md` | `temp_...` | 因子/策略/research owner 可重建中间产物; 不进 raw→matrix data pipeline |
+| **temp_matrix** | `.data/temp_matrix/temp_<src>_<region>_<asset>_<category>_<freq>_<indicator>.parquet` + `.md` | 语义命名; owner_code / research_project / rebuild command 只写 metadata/frontmatter | 因子/策略/research owner 可重建中间产物; 不进 raw→matrix data pipeline |
 | **cache** | 由 `config/settings.yaml` 的 `paths.cache.*` 与 runner 派生; standard 示例 `.data/cache/factor/<style>/<name>/<indicator>.parquet` | 子目录式 + 多指标 | 自由使用 |
 
 ## raw 元数据维护流程
@@ -40,7 +40,7 @@ raw 元数据由 **机读 + 人读 双形式** 维护, 不再有单独 DATA.md:
 
 ## raw → matrix 转换
 
-调用 `quant_core/data/adapter/raw_to_matrix.py`, 支持 5 种数据形态:
+应用和 agent 统一调用 `quant_core.data.matrix.MatrixBuilder` 或 `python -m quant_core.data.matrix build`。registry 驱动的显式构建入口是 `python -m quant_core.data.matrix build --from-registry <name>` / `MatrixBuildExecutor.build(name)`；旧 `ensure` 仅作兼容 alias。底层仍由 `quant_core/data/adapter/raw_to_matrix.py` 支持 5 种数据形态:
 
 | 形态 | 含义 | 例子 | matrix 设计 |
 |------|------|------|------------|
@@ -58,7 +58,15 @@ raw 元数据由 **机读 + 人读 双形式** 维护, 不再有单独 DATA.md:
 - `raw_state`: 区间/事件 raw 还原为 PIT 安全状态表达
 - `source_normalized`: 源内规范化或供应商/源内可审计派生, 必须在 `.md` 写明 `derivation`
 
-研究特征、策略公式、滚动统计、跨源融合和 owner 私有中间产物必须落 `.data/temp_matrix/` 或 `.data/cache/`, 不进入基础 matrix catalog。
+研究特征、策略公式、滚动统计、跨源融合和 owner 私有中间产物必须落 `.data/temp_matrix/` 或 `.data/cache/`, 不进入基础 matrix catalog。temp matrix 文件名按数据/经济语义命名, 不携带研究项目名; 项目归属、owner 与 rebuild command 只在 `.md` frontmatter/metadata 中记录。
+
+## 职责边界
+
+| 入口 | 负责 | 不负责 |
+|---|---|---|
+| source skill / source builder | raw 落地、字段字典、源内 deterministic transform | 写 base/temp matrix、调 factor/strategy |
+| matrix skill / `quant_core.data.matrix` | 单 matrix 增删改查、准入、CATALOG/StateIndex 同步、registry build executor | raw 拉取、批量血缘调度、factor/strategy cache |
+| data-pipeline-update | raw/matrix 变化后的批量血缘计划、拓扑调度、影响传播、align/dq 收尾 | 复制 raw→matrix 执行逻辑、手写 matrix/cache 路径 |
 
 ## 上下游
 
@@ -75,7 +83,7 @@ raw 元数据由 **机读 + 人读 双形式** 维护, 不再有单独 DATA.md:
 
 ## 禁忌
 
-- 禁止直接写 `.data/matrix/` (必须经 adapter)
+- 禁止直接写 `.data/matrix/` (必须经 `MatrixBuilder`)
 - 禁止把 `temp_*` 或研究/策略中间特征写进 `.data/matrix/` (应写 `.data/temp_matrix/` 或 cache)
 - 禁止在本目录放 matrix 转换代码 (那是 quant_core/data/adapter/ 的职责)
 - 禁止依赖 `.data/cache/` 中的内容 (cache 是下游产物)

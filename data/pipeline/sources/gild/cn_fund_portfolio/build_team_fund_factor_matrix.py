@@ -17,7 +17,7 @@ from build_industry_flow_matrix import (
     _load_active_equity_funds,
     _load_portfolio,
 )
-from quant_core.data.adapter import MatrixAdapter, raw_to_matrix
+from quant_core.data.matrix import MatrixAdapter, MatrixBuilder
 
 
 NEGOTIABLE_MV_MATRIX = "gild_cn_eq_stock_valuation_1d_negotiablemv"
@@ -222,7 +222,7 @@ def write_matrices(fund_scores: pd.DataFrame, industry_scores: pd.DataFrame) -> 
     paths: list[Path] = []
     fund_symbols = sorted(fund_scores["fund_symbol"].drop_duplicates())
     paths.extend(
-        raw_to_matrix(
+        MatrixBuilder(MATRIX_ROOT).build_from_raw(
             raw_df=fund_scores,
             matrix_name=MATRIX_FUND_T_SCORE,
             form="OTV",
@@ -235,7 +235,6 @@ def write_matrices(fund_scores: pd.DataFrame, industry_scores: pd.DataFrame) -> 
                 "symbols": fund_symbols,
             },
             md_meta=_md_meta("fund t_leading_score", today),
-            matrix_root=MATRIX_ROOT,
             user="agent",
             version="v1",
         )
@@ -243,7 +242,7 @@ def write_matrices(fund_scores: pd.DataFrame, industry_scores: pd.DataFrame) -> 
 
     industry_symbols = [f"CI005{i:03d}" for i in range(1, 31)]
     paths.extend(
-        raw_to_matrix(
+        MatrixBuilder(MATRIX_ROOT).build_from_raw(
             raw_df=industry_scores,
             matrix_name=MATRIX_INDUSTRY_T_SCORE,
             form="OTV",
@@ -256,7 +255,6 @@ def write_matrices(fund_scores: pd.DataFrame, industry_scores: pd.DataFrame) -> 
                 "symbols": industry_symbols,
             },
             md_meta=_md_meta("industry mean(delta_w * fund t_leading_score)", today),
-            matrix_root=MATRIX_ROOT,
             user="agent",
             version="v1",
         )

@@ -309,7 +309,7 @@
 ## D11 — 跨 plugin 边界正确性
 
 ### 检查项
-- [ ] 扫描 plugin SKILL.md 中对其他 plugin 的引用 (如 `/auto-data:matrix-build`)
+- [ ] 扫描 plugin SKILL.md 中对其他 plugin 的引用 (如 `/auto-data:matrix`)
 - [ ] 检查引用是否通过标准接口 (skill 调用 / quant_core API), 而非直接读写其他 plugin 的内部文件
 - [ ] 检查 marketplace.json 的 `depends_on_quant_core` 是否覆盖所有实际跨模块依赖
 - [ ] 检查是否有 skill 直接 import 其他 plugin 域的 script (违反 P4)

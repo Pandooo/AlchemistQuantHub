@@ -66,6 +66,7 @@ PLUGIN_DEFAULT_PROMPTS = {
     "auto-compute": [
         "判断这次因子回测是否需要上云跑",
         "打包当前研究任务到 Featurize",
+        "用 AutoDL SSH 接管远端训练并回收结果",
     ],
     "auto-data": [
         "盘点一个数据需求的 cache/matrix/raw 命中情况",
