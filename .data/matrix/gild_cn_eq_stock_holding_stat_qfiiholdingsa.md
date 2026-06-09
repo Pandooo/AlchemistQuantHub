@@ -6,8 +6,8 @@
 - matrix 来源: gild.cn_eq_stock_holding_stat — qfiiholdingsa
 - matrix 类型: raw_direct
 - 数据变形描述: OTV: pivot MultiIndex(ann_date,enddate) x secu_code -> supplier QFII statistic field
-- 初始化时间: 2026-06-08
-- 更新时间: 2026-06-08
+- 初始化时间: 2026-06-09
+- 更新时间: 2026-06-09
 - 初始化用户: agent
 - 当前版本: v1 (更新原因: enable legacy_single_factors_daily QFII_MKTCAP replication)
 

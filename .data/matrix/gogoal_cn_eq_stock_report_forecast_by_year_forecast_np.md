@@ -6,10 +6,10 @@
 - matrix 来源: gogoal.report raw-state by report_year - forecast_np
 - matrix 类型: raw_direct
 - 数据变形描述: OTV PIT event: ann=create_date, biz=report_year-12-31; direct forecast field, no FY1 filtering or rolling median
-- 初始化时间: 2026-06-08
-- 更新时间: 2026-06-08
+- 初始化时间: 2026-06-09
+- 更新时间: 2026-06-09
 - 初始化用户: agent
-- 当前版本: v5 (更新原因: 初始化)
+- 当前版本: v6 (更新原因: 初始化)
 
 ## 2. raw 使用描述
 - 来源 raw: [[raw/gogoal/report/README|report]]

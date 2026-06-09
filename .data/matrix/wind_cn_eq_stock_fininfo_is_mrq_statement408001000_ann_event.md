@@ -6,10 +6,10 @@
 - matrix 来源: wind.cn_eq_stock_fininfo/is/MRQ statement_type=408001000
 - matrix 类型: raw_direct
 - 数据变形描述: OTV event flag: ann=coalesce(actual_ann_dt, ann_dt), biz=report_period, value=1 for statement_type=408001000
-- 初始化时间: 2026-06-08
-- 更新时间: 2026-06-08
+- 初始化时间: 2026-06-09
+- 更新时间: 2026-06-09
 - 初始化用户: agent
-- 当前版本: v4 (更新原因: 初始化)
+- 当前版本: v5 (更新原因: 初始化)
 
 ## 2. raw 使用描述
 - 来源 raw: [[raw/wind/cn_eq_stock_fininfo/is/MRQ/README|MRQ]]
@@ -38,13 +38,21 @@
 - [[matrix/wind_cn_eq_stock_fininfo_bs_mrq_st_bonds_payable|wind_cn_eq_stock_fininfo_bs_mrq_st_bonds_payable]]: 同 (源/大类/子类/类型) 不同 indicator: wind_cn_eq_stock_fininfo_bs_mrq_st_bonds_payable
 - [[matrix/wind_cn_eq_stock_fininfo_bs_mrq_tot_assets|wind_cn_eq_stock_fininfo_bs_mrq_tot_assets]]: 同 (源/大类/子类/类型) 不同 indicator: wind_cn_eq_stock_fininfo_bs_mrq_tot_assets
 - [[matrix/wind_cn_eq_stock_fininfo_bs_mrq_lt_borrow|wind_cn_eq_stock_fininfo_bs_mrq_lt_borrow]]: 同 (源/大类/子类/类型) 不同 indicator: wind_cn_eq_stock_fininfo_bs_mrq_lt_borrow
+- [[matrix/wind_cn_eq_stock_fininfo_is_oa_pit_oper_rev|wind_cn_eq_stock_fininfo_is_oa_pit_oper_rev]]: 同 (源/大类/子类/类型) 不同 indicator: wind_cn_eq_stock_fininfo_is_oa_pit_oper_rev
 - [[matrix/wind_cn_eq_stock_fininfo_is_mrq_oper_profit|wind_cn_eq_stock_fininfo_is_mrq_oper_profit]]: 同 (源/大类/子类/类型) 不同 indicator: wind_cn_eq_stock_fininfo_is_mrq_oper_profit
+- [[matrix/wind_cn_eq_stock_fininfo_is_adjusted_pit_net_profit|wind_cn_eq_stock_fininfo_is_adjusted_pit_net_profit]]: 同 (源/大类/子类/类型) 不同 indicator: wind_cn_eq_stock_fininfo_is_adjusted_pit_net_profit
 - [[matrix/wind_cn_eq_stock_fininfo_is_q_less_oper_cost|wind_cn_eq_stock_fininfo_is_q_less_oper_cost]]: 同 (源/大类/子类/类型) 不同 indicator: wind_cn_eq_stock_fininfo_is_q_less_oper_cost
 - [[matrix/wind_cn_eq_stock_fininfo_bs_mrq_hfs_sales|wind_cn_eq_stock_fininfo_bs_mrq_hfs_sales]]: 同 (源/大类/子类/类型) 不同 indicator: wind_cn_eq_stock_fininfo_bs_mrq_hfs_sales
 - [[matrix/wind_cn_eq_stock_fininfo_bs_mrq_tot_liab|wind_cn_eq_stock_fininfo_bs_mrq_tot_liab]]: 同 (源/大类/子类/类型) 不同 indicator: wind_cn_eq_stock_fininfo_bs_mrq_tot_liab
 - [[matrix/wind_cn_eq_stock_fininfo_bs_mrq_tradable_fin_liab|wind_cn_eq_stock_fininfo_bs_mrq_tradable_fin_liab]]: 同 (源/大类/子类/类型) 不同 indicator: wind_cn_eq_stock_fininfo_bs_mrq_tradable_fin_liab
 - [[matrix/wind_cn_eq_stock_fininfo_bs_mrq_st_borrow|wind_cn_eq_stock_fininfo_bs_mrq_st_borrow]]: 同 (源/大类/子类/类型) 不同 indicator: wind_cn_eq_stock_fininfo_bs_mrq_st_borrow
+- [[matrix/wind_cn_eq_stock_fininfo_is_pit_oper_rev|wind_cn_eq_stock_fininfo_is_pit_oper_rev]]: 同 (源/大类/子类/类型) 不同 indicator: wind_cn_eq_stock_fininfo_is_pit_oper_rev
+- [[matrix/wind_cn_eq_stock_fininfo_is_pit_net_profit|wind_cn_eq_stock_fininfo_is_pit_net_profit]]: 同 (源/大类/子类/类型) 不同 indicator: wind_cn_eq_stock_fininfo_is_pit_net_profit
 - [[matrix/wind_cn_eq_stock_fininfo_is_ttm_yoy_net_profit_excl_min_int_inc|wind_cn_eq_stock_fininfo_is_ttm_yoy_net_profit_excl_min_int_inc]]: 同 (源/大类/子类/类型) 不同 indicator: wind_cn_eq_stock_fininfo_is_ttm_yoy_net_profit_excl_min_int_inc
+- [[matrix/wind_cn_eq_stock_fininfo_is_oa_pit_net_profit|wind_cn_eq_stock_fininfo_is_oa_pit_net_profit]]: 同 (源/大类/子类/类型) 不同 indicator: wind_cn_eq_stock_fininfo_is_oa_pit_net_profit
 - [[matrix/wind_cn_eq_stock_fininfo_is_ttm_net_profit|wind_cn_eq_stock_fininfo_is_ttm_net_profit]]: 同 (源/大类/子类/类型) 不同 indicator: wind_cn_eq_stock_fininfo_is_ttm_net_profit
 - [[matrix/wind_cn_eq_stock_fininfo_is_q_oper_rev|wind_cn_eq_stock_fininfo_is_q_oper_rev]]: 同 (源/大类/子类/类型) 不同 indicator: wind_cn_eq_stock_fininfo_is_q_oper_rev
+- [[matrix/wind_cn_eq_stock_fininfo_is_adjusted_pit_oper_rev|wind_cn_eq_stock_fininfo_is_adjusted_pit_oper_rev]]: 同 (源/大类/子类/类型) 不同 indicator: wind_cn_eq_stock_fininfo_is_adjusted_pit_oper_rev
+- [[matrix/wind_cn_eq_stock_fininfo_is_original_pit_net_profit|wind_cn_eq_stock_fininfo_is_original_pit_net_profit]]: 同 (源/大类/子类/类型) 不同 indicator: wind_cn_eq_stock_fininfo_is_original_pit_net_profit
+- [[matrix/wind_cn_eq_stock_fininfo_is_original_pit_oper_rev|wind_cn_eq_stock_fininfo_is_original_pit_oper_rev]]: 同 (源/大类/子类/类型) 不同 indicator: wind_cn_eq_stock_fininfo_is_original_pit_oper_rev
 - [[matrix/wind_cn_eq_stock_fininfo_is_mrq_less_fin_exp|wind_cn_eq_stock_fininfo_is_mrq_less_fin_exp]]: 同 (源/大类/子类/类型) 不同 indicator: wind_cn_eq_stock_fininfo_is_mrq_less_fin_exp

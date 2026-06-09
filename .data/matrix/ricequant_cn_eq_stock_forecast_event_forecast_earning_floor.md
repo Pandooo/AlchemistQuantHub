@@ -3,25 +3,25 @@
 > 上游: [[raw/ricequant/cn_cs_forecast/README|cn_cs_forecast]]
 
 ## 1. 来源信息
-- matrix 来源: ricequant.cn_cs_forecast
+- matrix 来源: ricequant.cn_cs_forecast - forecast_earning_floor
 - matrix 类型: raw_direct
-- 数据变形描述: OTV PIT event: ann=info_date, biz=end_date, field=forecast_earning_floor
-- 初始化时间: 2026-06-08
-- 更新时间: 2026-06-08
+- 数据变形描述: OTV PIT event: ann=info_date, biz=end_date; RQ 业绩预告直接字段
+- 初始化时间: 2026-06-09
+- 更新时间: 2026-06-09
 - 初始化用户: agent
-- 当前版本: v2 (更新原因: v2: rebuilt from complete rolling-date PIT re-pull (127810 rows vs original 5539))
+- 当前版本: v3 (更新原因: 初始化)
 
 ## 2. raw 使用描述
 - 来源 raw: [[raw/ricequant/cn_cs_forecast/README|cn_cs_forecast]]
 - raw 字段: secu_code, info_date, end_date, rice_create_tm, forecast_earning_floor
-- 提取片段: read all yearly partitions; sort by secu_code,end_date,info_date,rice_create_tm; pivot field=forecast_earning_floor
+- 提取片段: sort by secu_code,end_date,info_date,rice_create_tm; dedup keep last; pivot(ann=info_date,biz=end_date)
 
 ## 3. 使用限制 + 数据局限
-- 适用范围: A 股业绩预告披露股票
+- 适用范围: A 股业绩预告披露事件
 - 时间范围: 2002-09-30 - 2030-12-31
 - 复权方式: not adjusted
 - 频率: event/PIT
-- 已知局限: 业绩预告为披露事件，非全市场完整截面; 不在 matrix 层与正式财报或财务快报合并；消费端按复现公式决定覆盖顺序; 同一 ann_date/biz_date/symbol 多条记录按排序后的最后一条保留
+- 已知局限: 业绩预告为披露事件，非全市场截面; 消费端按公式决定覆盖顺序。
 
 ## 4. 数据替代方向
 ### 4.1 同类型 (不同源)

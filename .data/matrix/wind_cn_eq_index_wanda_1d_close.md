@@ -6,10 +6,10 @@
 - matrix 来源: wind.cn_eq_index_wanda 881001.WI close
 - matrix 类型: raw_direct
 - 数据变形描述: OTV: pivot trade_dt x wind_code -> s_dq_close
-- 初始化时间: 2026-06-08
-- 更新时间: 2026-06-08
+- 初始化时间: 2026-06-09
+- 更新时间: 2026-06-09
 - 初始化用户: agent
-- 当前版本: v4 (更新原因: 初始化)
+- 当前版本: v5 (更新原因: 初始化)
 
 ## 2. raw 使用描述
 - 来源 raw: [[raw/wind/cn_eq_index_wanda/README|cn_eq_index_wanda]]
@@ -18,7 +18,7 @@
 
 ## 3. 使用限制 + 数据局限
 - 适用范围: Wind All-A index 881001.WI
-- 时间范围: 1990-12-19 - 2026-06-05
+- 时间范围: 1990-12-19 - 2026-06-08
 - 复权方式: 不复权
 - 频率: 1d
 - 已知局限: Single-index close matrix for Wind All-A benchmark.

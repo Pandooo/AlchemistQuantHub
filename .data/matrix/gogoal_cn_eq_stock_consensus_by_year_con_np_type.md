@@ -9,19 +9,19 @@
 - 初始化时间: 2026-06-09
 - 更新时间: 2026-06-09
 - 初始化用户: agent
-- 当前版本: v1 (更新原因: enable legacy_whf_factors_daily consensus factor replication)
+- 当前版本: v2 (更新原因: 初始化)
 
 ## 2. raw 使用描述
 - 来源 raw: [[raw/gogoal/consensus/README|consensus]]
 - raw 字段: stock_code, con_date, con_year, con_np_type
-- 提取片段: read all yearly partitions; sort by stock_code,con_year,con_date; pivot field=con_np_type, ann_date=con_date, biz_date=con_year-12-31
+- 提取片段: con_year_date=YYYY-12-31; raw direct field -> pivot(ann=con_date,biz=con_year_date)
 
 ## 3. 使用限制 + 数据局限
 - 适用范围: A 股全市场 GoGoal 一致预期
 - 时间范围: 2004-12-31 - 2028-12-31
 - 复权方式: 不复权
 - 频率: 1d/by_year
-- 已知局限: matrix 保留 con_year 业务期；FY0/FY1/FY2 选择由消费端按旧公式处理; 同一 ann_date/biz_date/symbol 多条记录按 raw 排序后的最后一条保留; 不在 matrix 层做财报实际值或 Wind/RQ 一致预期替代
+- 已知局限: matrix 保留 con_year 业务期；FY0/FY1/FY2 选择和跨年 blend 必须由消费端计算。
 
 ## 4. 数据替代方向
 ### 4.1 同类型 (不同源)

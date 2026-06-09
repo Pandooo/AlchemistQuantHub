@@ -6,10 +6,10 @@
 - matrix 来源: gild.cn_eq_stock_valuation_1d - negotiablemv
 - matrix 类型: raw_direct
 - 数据变形描述: OTV dual index (ann==biz=tradingday); direct valuation field pivot
-- 初始化时间: 2026-06-08
-- 更新时间: 2026-06-08
+- 初始化时间: 2026-06-09
+- 更新时间: 2026-06-09
 - 初始化用户: agent
-- 当前版本: v6 (更新原因: 初始化)
+- 当前版本: v7 (更新原因: 初始化)
 
 ## 2. raw 使用描述
 - 来源 raw: [[raw/gild/cn_eq_stock_valuation_1d/README|cn_eq_stock_valuation_1d]]
@@ -18,7 +18,7 @@
 
 ## 3. 使用限制 + 数据局限
 - 适用范围: A 股全市场
-- 时间范围: 1990-12-19 - 2026-06-07
+- 时间范围: 1990-12-19 - 2026-06-08
 - 复权方式: 不复权
 - 频率: 1d
 - 已知局限: 聚源原始单位为元；2027 future placeholder partition excluded by value/date filtering.
