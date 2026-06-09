@@ -2,7 +2,7 @@
 
 # Matrix CATALOG (派生, 勿手改)
 
-共 239 个 matrix 文件; 按数据源分组:
+共 249 个 matrix 文件; 按数据源分组:
 
 ## gild
 
@@ -67,7 +67,17 @@
 | `gogoal_cn_eq_stock_consensus_by_year_con_ps` | [gogoal_cn_eq_stock_consensus_by_year_con_ps.md](./gogoal_cn_eq_stock_consensus_by_year_con_ps.md) |
 | `gogoal_cn_eq_stock_consensus_by_year_con_roe` | [gogoal_cn_eq_stock_consensus_by_year_con_roe.md](./gogoal_cn_eq_stock_consensus_by_year_con_roe.md) |
 | `gogoal_cn_eq_stock_consensus_roll_raw_1d_con_eps_roll` | [gogoal_cn_eq_stock_consensus_roll_raw_1d_con_eps_roll.md](./gogoal_cn_eq_stock_consensus_roll_raw_1d_con_eps_roll.md) |
+| `gogoal_cn_eq_stock_consensus_roll_raw_1d_con_na_roll` | [gogoal_cn_eq_stock_consensus_roll_raw_1d_con_na_roll.md](./gogoal_cn_eq_stock_consensus_roll_raw_1d_con_na_roll.md) |
 | `gogoal_cn_eq_stock_consensus_roll_raw_1d_con_np_roll` | [gogoal_cn_eq_stock_consensus_roll_raw_1d_con_np_roll.md](./gogoal_cn_eq_stock_consensus_roll_raw_1d_con_np_roll.md) |
+| `gogoal_cn_eq_stock_consensus_roll_raw_1d_con_np_yoy_roll` | [gogoal_cn_eq_stock_consensus_roll_raw_1d_con_np_yoy_roll.md](./gogoal_cn_eq_stock_consensus_roll_raw_1d_con_np_yoy_roll.md) |
+| `gogoal_cn_eq_stock_consensus_roll_raw_1d_con_npcgrate_2y_roll` | [gogoal_cn_eq_stock_consensus_roll_raw_1d_con_npcgrate_2y_roll.md](./gogoal_cn_eq_stock_consensus_roll_raw_1d_con_npcgrate_2y_roll.md) |
+| `gogoal_cn_eq_stock_consensus_roll_raw_1d_con_or_roll` | [gogoal_cn_eq_stock_consensus_roll_raw_1d_con_or_roll.md](./gogoal_cn_eq_stock_consensus_roll_raw_1d_con_or_roll.md) |
+| `gogoal_cn_eq_stock_consensus_roll_raw_1d_con_or_yoy_roll` | [gogoal_cn_eq_stock_consensus_roll_raw_1d_con_or_yoy_roll.md](./gogoal_cn_eq_stock_consensus_roll_raw_1d_con_or_yoy_roll.md) |
+| `gogoal_cn_eq_stock_consensus_roll_raw_1d_con_pb_roll` | [gogoal_cn_eq_stock_consensus_roll_raw_1d_con_pb_roll.md](./gogoal_cn_eq_stock_consensus_roll_raw_1d_con_pb_roll.md) |
+| `gogoal_cn_eq_stock_consensus_roll_raw_1d_con_pe_roll` | [gogoal_cn_eq_stock_consensus_roll_raw_1d_con_pe_roll.md](./gogoal_cn_eq_stock_consensus_roll_raw_1d_con_pe_roll.md) |
+| `gogoal_cn_eq_stock_consensus_roll_raw_1d_con_peg_roll` | [gogoal_cn_eq_stock_consensus_roll_raw_1d_con_peg_roll.md](./gogoal_cn_eq_stock_consensus_roll_raw_1d_con_peg_roll.md) |
+| `gogoal_cn_eq_stock_consensus_roll_raw_1d_con_ps_roll` | [gogoal_cn_eq_stock_consensus_roll_raw_1d_con_ps_roll.md](./gogoal_cn_eq_stock_consensus_roll_raw_1d_con_ps_roll.md) |
+| `gogoal_cn_eq_stock_consensus_roll_raw_1d_con_roe_roll` | [gogoal_cn_eq_stock_consensus_roll_raw_1d_con_roe_roll.md](./gogoal_cn_eq_stock_consensus_roll_raw_1d_con_roe_roll.md) |
 | `gogoal_cn_eq_stock_forecast_adjust_num_down_num_q` | [gogoal_cn_eq_stock_forecast_adjust_num_down_num_q.md](./gogoal_cn_eq_stock_forecast_adjust_num_down_num_q.md) |
 | `gogoal_cn_eq_stock_forecast_adjust_num_up_num_q` | [gogoal_cn_eq_stock_forecast_adjust_num_up_num_q.md](./gogoal_cn_eq_stock_forecast_adjust_num_up_num_q.md) |
 | `gogoal_cn_eq_stock_report_forecast_by_year_forecast_np` | [gogoal_cn_eq_stock_report_forecast_by_year_forecast_np.md](./gogoal_cn_eq_stock_report_forecast_by_year_forecast_np.md) |

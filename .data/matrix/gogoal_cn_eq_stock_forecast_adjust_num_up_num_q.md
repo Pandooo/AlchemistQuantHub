@@ -6,8 +6,8 @@
 - matrix 来源: gogoal.stat_forecast_adjust_num by con_year - up_num_q
 - matrix 类型: raw_direct
 - 数据变形描述: OTV PIT event: ann=con_date, biz=con_year-12-31; direct forecast adjust count field=up_num_q
-- 初始化时间: 2026-06-06
-- 更新时间: 2026-06-06
+- 初始化时间: 2026-06-09
+- 更新时间: 2026-06-09
 - 初始化用户: agent
 - 当前版本: v1 (更新原因: legacy WHF PEPS adjustment factor candidate smoke validation)
 
@@ -28,4 +28,4 @@
 - (待 agent 补充)
 
 ### 4.2 同源其他可替代
-- (待 agent 补充)
+- [[matrix/gogoal_cn_eq_stock_forecast_adjust_num_down_num_q|gogoal_cn_eq_stock_forecast_adjust_num_down_num_q]]: 同 (源/大类/子类/类型) 不同 indicator: gogoal_cn_eq_stock_forecast_adjust_num_down_num_q
