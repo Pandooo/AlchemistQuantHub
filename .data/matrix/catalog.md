@@ -2,7 +2,7 @@
 
 # Matrix CATALOG (派生, 勿手改)
 
-共 235 个 matrix 文件; 按数据源分组:
+共 239 个 matrix 文件; 按数据源分组:
 
 ## gild
 
@@ -246,6 +246,10 @@
 | `wind_cn_eq_stock_fininfo_is_ttm_yoy_net_profit_excl_min_int_inc` | [wind_cn_eq_stock_fininfo_is_ttm_yoy_net_profit_excl_min_int_inc.md](./wind_cn_eq_stock_fininfo_is_ttm_yoy_net_profit_excl_min_int_inc.md) |
 | `wind_cn_eq_stock_fininfo_is_ttm_yoy_oper_rev` | [wind_cn_eq_stock_fininfo_is_ttm_yoy_oper_rev.md](./wind_cn_eq_stock_fininfo_is_ttm_yoy_oper_rev.md) |
 | `wind_cn_eq_stock_profitexpress_ann_event` | [wind_cn_eq_stock_profitexpress_ann_event.md](./wind_cn_eq_stock_profitexpress_ann_event.md) |
+| `wind_cn_eq_stock_profitexpress_event_net_profit` | [wind_cn_eq_stock_profitexpress_event_net_profit.md](./wind_cn_eq_stock_profitexpress_event_net_profit.md) |
+| `wind_cn_eq_stock_profitexpress_event_oper_profit` | [wind_cn_eq_stock_profitexpress_event_oper_profit.md](./wind_cn_eq_stock_profitexpress_event_oper_profit.md) |
+| `wind_cn_eq_stock_profitexpress_event_oper_rev` | [wind_cn_eq_stock_profitexpress_event_oper_rev.md](./wind_cn_eq_stock_profitexpress_event_oper_rev.md) |
+| `wind_cn_eq_stock_profitnotice_event_netprofitmin` | [wind_cn_eq_stock_profitnotice_event_netprofitmin.md](./wind_cn_eq_stock_profitnotice_event_netprofitmin.md) |
 | `wind_cn_eq_stock_profitnotice_firstann_event` | [wind_cn_eq_stock_profitnotice_firstann_event.md](./wind_cn_eq_stock_profitnotice_firstann_event.md) |
 | `wind_cn_eq_stock_valinfo_1d_net_incr_cash_cash_equ_ttm` | [wind_cn_eq_stock_valinfo_1d_net_incr_cash_cash_equ_ttm.md](./wind_cn_eq_stock_valinfo_1d_net_incr_cash_cash_equ_ttm.md) |
 | `wind_cn_eq_stock_valinfo_1d_net_profit_parent_comp_ttm` | [wind_cn_eq_stock_valinfo_1d_net_profit_parent_comp_ttm.md](./wind_cn_eq_stock_valinfo_1d_net_profit_parent_comp_ttm.md) |

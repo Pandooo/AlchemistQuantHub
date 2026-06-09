@@ -47,7 +47,7 @@
   "id": "matrix:ricequant_cn_eq_stock_quote_1d_close",
   "type": "raw|matrix|temp_matrix|factor|strategy|align|dq|state_index",
   "code": "实体代码",
-  "action": "noop|matrix_build|matrix_incremental|matrix_rebuild|temp_matrix_update|factor_update|strategy_update|align|dq|state_rebuild",
+  "action": "noop|matrix_build|matrix_rebuild|temp_matrix_update|factor_update|strategy_update|align|dq|state_rebuild",
   "status": "planned|running|done|skipped|blocked|failed",
   "contract_status": "auto_ready|derived_auto_ready|contract_candidate|blocked_custom_builder|blocked_contract_missing|owner_pipeline|null",
   "contract_id": "raw-to-matrix-build-registry id|null",

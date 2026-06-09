@@ -6,10 +6,10 @@
 - matrix 来源: ricequant.cn_indx_quote_1d - close
 - matrix 类型: raw_direct
 - 数据变形描述: OTV direct index close pivot (ann==biz=date)
-- 初始化时间: 2026-06-07
-- 更新时间: 2026-06-07
+- 初始化时间: 2026-06-09
+- 更新时间: 2026-06-09
 - 初始化用户: agent
-- 当前版本: v1 (更新原因: 初始化)
+- 当前版本: v2 (更新原因: 初始化)
 
 ## 2. raw 使用描述
 - 来源 raw: [[raw/ricequant/cn_indx_quote_1d/README|cn_indx_quote_1d]]
@@ -18,7 +18,7 @@
 
 ## 3. 使用限制 + 数据局限
 - 适用范围: 中国指数市场：本地 RiceQuant cn_indx_quote_1d 缓存内全部指数
-- 时间范围: 2005-01-03 - 2026-06-05
+- 时间范围: 2005-01-03 - 2026-06-08
 - 复权方式: 不复权
 - 频率: 1d
 - 已知局限: 指数点位无复权概念；覆盖范围跟随本地 cn_indx_quote_1d raw 缓存。

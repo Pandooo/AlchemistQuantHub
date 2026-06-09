@@ -75,6 +75,7 @@ function buildSyntheticNode(
         size_mb: m.size_mb,
         mtime: m.mtime,
         matrix: m,
+        matrixClass: m.matrix_class || 'raw_direct',
       },
     } as Node;
   }

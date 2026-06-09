@@ -30,6 +30,7 @@
 - (待 agent 补充)
 
 ### 4.2 同源其他可替代
+- [[matrix/ricequant_cn_eq_stock_profit_1d_roic_ttm|ricequant_cn_eq_stock_profit_1d_roic_ttm]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_profit_1d_roic_ttm
 - [[matrix/ricequant_cn_eq_stock_profit_1d_roa_q|ricequant_cn_eq_stock_profit_1d_roa_q]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_profit_1d_roa_q
 - [[matrix/ricequant_cn_eq_stock_profit_1d_roa_ttm|ricequant_cn_eq_stock_profit_1d_roa_ttm]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_profit_1d_roa_ttm
 - [[matrix/ricequant_cn_eq_stock_profit_1d_roe_q|ricequant_cn_eq_stock_profit_1d_roe_q]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_profit_1d_roe_q

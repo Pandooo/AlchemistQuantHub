@@ -6,22 +6,22 @@
 - matrix 来源: ricequant.cn_cs_fin/is/ALL - revenue
 - matrix 类型: raw_direct
 - 数据变形描述: OTV dual index PIT: ann=info_date, biz=quarter-end, value=revenue
-- 初始化时间: 2026-06-07
-- 更新时间: 2026-06-07
+- 初始化时间: 2026-06-09
+- 更新时间: 2026-06-09
 - 初始化用户: agent
-- 当前版本: v1 (更新原因: legacy WHF factor reconstruction field coverage)
+- 当前版本: v2 (更新原因: 初始化)
 
 ## 2. raw 使用描述
 - 来源 raw: [[raw/ricequant/cn_cs_fin/is/ALL/README|ALL]]
 - raw 字段: secu_code, quarter, info_date, revenue
-- 提取片段: data/pipeline/sources/ricequant/cn_cs_fin/build_fin_statement_matrices.py --statement is --fields revenue
+- 提取片段: raw[['secu_code','quarter','info_date','revenue']].dropna(subset=['info_date','quarter','revenue']) -> pivot(ann=info_date,biz=quarter.to_period('Q').end_time)
 
 ## 3. 使用限制 + 数据局限
-- 适用范围: A stock full market financial statement PIT events
+- 适用范围: A 股全市场财务 is 表 PIT 全版本
 - 时间范围: 2005-03-31 - 2026-03-31
-- 复权方式: not adjusted
+- 复权方式: 不复权
 - 频率: 1q
-- 已知局限: 保留 RiceQuant cn_cs_fin ALL 全版本 PIT；info_date 为可见日期。; quarter 字段按季度末沉淀为 biz_date。; matrix 只保存供应商 raw 字段状态；TTM、单季差分、同比和组合公式必须在消费端计算。
+- 已知局限: 保留 RQData cn_cs_fin ALL 全版本 PIT；info_date 作为 ann_date 可见日期，quarter 字符串按季度末日期沉淀为 biz_date。; matrix 只保存供应商 raw 字段状态；季度差分、TTM、同比等业务公式必须在消费端计算。
 
 ## 4. 数据替代方向
 ### 4.1 同类型 (不同源)

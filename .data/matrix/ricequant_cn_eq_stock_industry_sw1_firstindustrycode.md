@@ -7,8 +7,8 @@
 - matrix 类型: source_normalized
 - 数据变形描述: event_state_snapshot: SW1 industry-index component snapshots -> event-date stock firstindustrycode state
 - 派生公式: source_normalized: filter RiceQuant cn_indx_component to SW1 first-level industry indices; maintain each industry index complete component state; combine active SW1 indices by event date into stock -> 801xxx industry code.
-- 初始化时间: 2026-06-05
-- 更新时间: 2026-06-05
+- 初始化时间: 2026-06-09
+- 更新时间: 2026-06-09
 - 初始化用户: agent
 - 当前版本: v1 (更新原因: 使用 RiceQuant index_components 替换 Gild 申万一级行业成分)
 

@@ -201,7 +201,7 @@ def _parse_matrix_md(md_path: Path) -> dict:
     - Obsidian wiki-link (current): `> 上游: [[raw/<source>/<dataset>/README|...]]`
       with markdown table for 频率 / 时间范围 and `**来源**: <source>` bold pattern
     """
-    info: dict = {"source": "", "time_range": "", "frequency": "", "scope": "", "raw_path": ""}
+    info: dict = {"source": "", "time_range": "", "frequency": "", "scope": "", "raw_path": "", "matrix_class": ""}
     if not md_path.exists():
         return info
     text = md_path.read_text(encoding="utf-8")
@@ -263,6 +263,16 @@ def _parse_matrix_md(md_path: Path) -> dict:
     m = re.search(r"更新时间[:：]\s*(\S+)", text)
     if m:
         info["update_time"] = m.group(1).strip()
+
+    m = re.search(r"matrix 类型[:：]\s*(\S+)", text)
+    if m:
+        raw_class = m.group(1).strip()
+        if raw_class.startswith("factor"):
+            info["matrix_class"] = "factor"
+        elif raw_class in ("raw_direct", "raw_state", "source_normalized", "temp_matrix"):
+            info["matrix_class"] = raw_class
+        else:
+            info["matrix_class"] = raw_class
 
     return info
 
@@ -355,13 +365,13 @@ async def overview():
 
 @router.get("/matrices")
 async def matrices(q: str = Query("", description="search")):
-    """List all base matrix files with metadata through MatrixAdapter."""
+    """List all base + temp matrix files with metadata."""
     names = MatrixCatalog(MATRIX_DIR).list()
-    if not names:
-        return {"items": [], "total": 0}
 
     items = []
     adapter = _matrix_adapter()
+
+    # base matrices
     for name in names:
         if q and q.lower() not in name.lower():
             continue
@@ -377,6 +387,10 @@ async def matrices(q: str = Query("", description="search")):
         except Exception:
             rows, cols, size_mb, mtime = 0, 0, 0.0, ""
 
+        matrix_class = md_info.get("matrix_class", "")
+        if not matrix_class:
+            matrix_class = "raw_direct"
+
         items.append({
             "name": name,
             "source": md_info.get("source", name.split("_")[0]),
@@ -391,7 +405,49 @@ async def matrices(q: str = Query("", description="search")):
             "matrix_upstream": md_info.get("matrix_upstream", []),
             "has_md": md_path.exists(),
             "update_time": md_info.get("update_time", ""),
+            "matrix_class": matrix_class,
         })
+
+    # temp matrices
+    if TEMP_MATRIX_DIR.exists():
+        for pq in sorted(TEMP_MATRIX_DIR.glob("*.parquet")):
+            name = pq.stem
+            if q and q.lower() not in name.lower():
+                continue
+            md_path = pq.with_suffix(".md")
+            md_info = _parse_matrix_md(md_path)
+
+            try:
+                import pyarrow.parquet as _pq
+                pf = _pq.ParquetFile(pq)
+                rows = pf.metadata.num_rows
+                cols = pf.metadata.num_columns
+                size_mb = round(pq.stat().st_size / 1024**2, 1)
+                mtime = _mtime_str(pq)
+            except Exception:
+                rows, cols, size_mb, mtime = 0, 0, 0.0, ""
+
+            source = md_info.get("source", "")
+            if not source:
+                parts = name.removeprefix("temp_").split("_")
+                source = parts[0] if parts else ""
+
+            items.append({
+                "name": name,
+                "source": source,
+                "rows": rows,
+                "cols": cols,
+                "size_mb": size_mb,
+                "mtime": mtime,
+                "time_range": md_info.get("time_range", ""),
+                "frequency": md_info.get("frequency", ""),
+                "scope": md_info.get("scope", ""),
+                "raw_path": md_info.get("raw_path", ""),
+                "matrix_upstream": md_info.get("matrix_upstream", []),
+                "has_md": md_path.exists(),
+                "update_time": md_info.get("update_time", ""),
+                "matrix_class": "temp_matrix",
+            })
 
     return {"items": items, "total": len(items)}
 
@@ -514,12 +570,30 @@ async def raw_sources():
     return {"items": items}
 
 
+def _get_research_map() -> dict[str, str]:
+    """factor_code → research_project from StateIndex (research_path column)."""
+    from quant_core.state_index import query as si_query
+    mapping: dict[str, str] = {}
+    try:
+        entities = si_query.list_entities("factor_standard")
+        for e in entities:
+            rp = e.get("research_path") or ""
+            if rp:
+                proj = rp.rstrip("/").rsplit("/", 1)[-1]
+                mapping[e["entity_code"]] = proj
+    except Exception:
+        pass
+    return mapping
+
+
 @router.get("/cache/factors")
 async def cache_factors():
     """List cached factor data with status from meta.md."""
     factor_cache = CACHE_DIR / "factor"
     if not factor_cache.exists():
         return {"items": []}
+
+    research_map = _get_research_map()
 
     items = []
     for style_dir in sorted(factor_cache.iterdir()):
@@ -560,12 +634,14 @@ async def cache_factors():
             else:
                 status = "stale"
 
+            fc = meta.get("factor_code", factor_dir.name.upper())
             items.append({
                 "factor_name": factor_dir.name,
                 "style": style,
-                "factor_code": meta.get("factor_code", factor_dir.name.upper()),
+                "factor_code": fc,
                 "display_name": meta.get("factor_name", ""),
                 "origin": meta.get("origin", ""),
+                "research_project": research_map.get(fc, ""),
                 "status": status,
                 "last_update": last_update,
                 "last_date": last_date,
@@ -1297,3 +1373,60 @@ async def locate_hint_get(hint_id: str):
     if payload is None:
         raise HTTPException(404, f"hint_id 未命中 (LRU 已淘汰或服务重启): {hint_id}")
     return LocateHintResponse(**payload)
+
+
+# ---------------------------------------------------------------------------
+# matrix update — detached agent call
+# ---------------------------------------------------------------------------
+
+class MatrixUpdateRequest(BaseModel):
+    matrix_name: str
+    engine: AgentEngine | None = None
+    model: str | None = None
+
+@router.post("/matrix-update")
+async def matrix_update(body: MatrixUpdateRequest):
+    """Trigger a detached agent to rebuild a single matrix."""
+    import os as _os
+    import subprocess as _subprocess
+    import uuid as _uuid
+
+    from web.backend.agent_runtime import detached_cmd
+
+    engine = body.engine or get_default_agent_engine()
+    model = body.model or "sonnet"
+    name = body.matrix_name
+
+    prompt = (
+        f"/auto-data:matrix 请重建 matrix `{name}`。"
+        f"使用 `build --from-registry {name} --force` 全量重建，"
+        f"重建后验证水位和元数据。"
+    )
+
+    run_id = f"matrix_update__{name}__{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+    runs_dir = PROJECT_ROOT / "logs" / "runs"
+    runs_dir.mkdir(parents=True, exist_ok=True)
+    log_file = runs_dir / f"{run_id}__session.log"
+    log_fh = open(log_file, "w", encoding="utf-8")
+
+    child_env = dict(_os.environ)
+    child_env["AQH_RUN_ID"] = run_id
+
+    session_id = str(_uuid.uuid4()) if engine == "claude" else ""
+    cmd = detached_cmd(engine, prompt, model=model, session_id=session_id)
+
+    try:
+        _subprocess.Popen(
+            cmd,
+            cwd=str(PROJECT_ROOT),
+            stdout=log_fh,
+            stderr=_subprocess.STDOUT,
+            stdin=_subprocess.DEVNULL,
+            env=child_env,
+            start_new_session=True,
+        )
+    except FileNotFoundError as e:
+        log_fh.close()
+        raise HTTPException(500, f"{engine} CLI 未找到: {e}")
+
+    return {"run_id": run_id, "matrix_name": name, "engine": engine, "model": model}

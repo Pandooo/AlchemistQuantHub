@@ -3,13 +3,14 @@ import { Handle, Position, type NodeProps } from '@xyflow/react';
 import { Tag } from 'antd';
 import { TableOutlined } from '@ant-design/icons';
 import type { MatrixNodeData } from '../buildGraph';
+import { MATRIX_CLASS_COLORS, MATRIX_CLASS_LABELS } from '../types';
 
 interface Props extends NodeProps {
   data: MatrixNodeData;
 }
 
 const MatrixNode: React.FC<Props> = ({ data, selected }) => {
-  const accent = '#0d9488';
+  const accent = MATRIX_CLASS_COLORS[data.matrixClass] || '#0d9488';
   const shortName = data.label.length > 28 ? data.label.slice(0, 26) + '…' : data.label;
 
   return (
