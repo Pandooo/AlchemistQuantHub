@@ -375,7 +375,7 @@ contracts:
 
   - id: ricequant_quote_1d_direct_fields
     status: auto_ready
-    action: matrix_incremental
+    action: matrix_rebuild
     runner: "MatrixUpdater(mode=incremental) + MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^ricequant_cn_eq_stock_quote_1d_(?P<field>open|high|low|close|prev_close|limit_up|limit_down|volume|total_turnover)$"
@@ -505,7 +505,7 @@ contracts:
 
   - id: ricequant_valuation_1d_direct_fields
     status: auto_ready
-    action: matrix_incremental
+    action: matrix_rebuild
     runner: "MatrixUpdater(mode=incremental) + MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^ricequant_cn_eq_stock_valuation_1d_(?P<field>pe_ratio_ttm|pb_ratio_lyr|ps_ratio_ttm|market_cap|a_share_market_val|dividend_yield_ttm)$"
@@ -545,7 +545,7 @@ contracts:
 
   - id: ricequant_turnover_1d_direct_fields
     status: auto_ready
-    action: matrix_incremental
+    action: matrix_rebuild
     runner: "MatrixUpdater(mode=incremental) + MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^ricequant_cn_eq_stock_turnover_1d_(?P<field>today|week|month|year|current_year)$"
@@ -688,7 +688,7 @@ contracts:
 
   - id: ricequant_profitability_1d_direct_fields
     status: auto_ready
-    action: matrix_incremental
+    action: matrix_rebuild
     runner: "MatrixUpdater(mode=incremental) + MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^ricequant_cn_eq_stock_profitability_1d_(?P<field>return_on_equity_ttm|return_on_asset_net_profit_ttm|net_profit_margin_ttm|gross_profit_margin_ttm|inc_revenue_ttm|net_profit_growth_ratio_ttm|operating_revenue_growth_ratio_lyr|net_profit_growth_ratio_lyr)$"
@@ -728,7 +728,7 @@ contracts:
 
   - id: ricequant_vwap_1d_direct
     status: auto_ready
-    action: matrix_incremental
+    action: matrix_rebuild
     runner: "MatrixUpdater(mode=incremental) + MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^ricequant_cn_eq_stock_vwap_1d_vwap$"
@@ -767,7 +767,7 @@ contracts:
 
   - id: ricequant_index_quote_1d_close_direct
     status: auto_ready
-    action: matrix_incremental
+    action: matrix_rebuild
     runner: "MatrixUpdater(mode=incremental) + MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^ricequant_cn_eq_index_quote_1d_close(?:_csi_dividend)?$"
@@ -1135,7 +1135,7 @@ contracts:
 
   - id: gild_index_quote_1d_direct_fields
     status: auto_ready
-    action: matrix_incremental
+    action: matrix_rebuild
     runner: "MatrixUpdater(mode=incremental) + MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^gild_cn_eq_index_quote_1d_(?P<field>change_pct|close_price|high_price|low_price|open_price|prev_close|turnover_value|turnover_volume)$"
@@ -1174,7 +1174,7 @@ contracts:
 
   - id: gild_index_quote_zz_all_close
     status: auto_ready
-    action: matrix_incremental
+    action: matrix_rebuild
     runner: "MatrixUpdater(mode=incremental) + MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^gild_cn_eq_index_quote_zz_all_close$"
@@ -1250,7 +1250,7 @@ contracts:
 
   - id: gild_stock_quote_1d_direct_fields
     status: auto_ready
-    action: matrix_incremental
+    action: matrix_rebuild
     runner: "MatrixUpdater(mode=incremental) + MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^gild_cn_eq_stock_quote_1d_(?P<field>close_price|high_price|low_price|open_price|prev_close|turnover_deals|turnover_value|turnover_volume)$"
@@ -1289,7 +1289,7 @@ contracts:
 
   - id: gild_stock_valuation_1d_direct_fields
     status: auto_ready
-    action: matrix_incremental
+    action: matrix_rebuild
     runner: "MatrixUpdater(mode=incremental) + MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^gild_cn_eq_stock_valuation_1d_(?P<field>negotiablemv|totalmv)$"
@@ -1327,7 +1327,7 @@ contracts:
 
   - id: gild_stock_price_limit_direct_fields
     status: auto_ready
-    action: matrix_incremental
+    action: matrix_rebuild
     runner: "MatrixUpdater(mode=incremental) + MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^gild_cn_eq_stock_price_limit_(?P<field>down_limit|up_limit)$"
@@ -1365,7 +1365,7 @@ contracts:
 
   - id: gild_fund_nav_1d_direct_fields
     status: auto_ready
-    action: matrix_incremental
+    action: matrix_rebuild
     runner: "MatrixUpdater(mode=incremental) + MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^gild_cn_fund_nav_1d_(?P<field>accumulatedunitnv|dailyprofit|growthratefactor|latestweeklyyield|nv|nvdailygrowthrate|reinvestratefactor|unitnv)$"
@@ -1404,7 +1404,7 @@ contracts:
 
   - id: gild_fi_rate_curve_yield
     status: auto_ready
-    action: matrix_incremental
+    action: matrix_rebuild
     runner: "MatrixUpdater(mode=incremental) + MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^gild_cn_fi_rate_1d_yield_rate$"
@@ -1504,7 +1504,7 @@ contracts:
 
   - id: wind_index_wanda_close
     status: auto_ready
-    action: matrix_incremental
+    action: matrix_rebuild
     runner: "MatrixUpdater(mode=incremental) + MatrixBuilder.build_from_raw"
     matrix_regex:
       - "^wind_cn_eq_index_wanda_1d_close$"

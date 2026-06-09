@@ -6,22 +6,22 @@
 - matrix 来源: ricequant.cn_cs_fin/is/ALL - r_n_d
 - matrix 类型: raw_direct
 - 数据变形描述: OTV dual index PIT: ann=info_date, biz=quarter-end, value=r_n_d
-- 初始化时间: 2026-06-06
-- 更新时间: 2026-06-06
+- 初始化时间: 2026-06-09
+- 更新时间: 2026-06-09
 - 初始化用户: agent
-- 当前版本: v1 (更新原因: legacy WHF factor reconstruction field coverage)
+- 当前版本: v2 (更新原因: 初始化)
 
 ## 2. raw 使用描述
 - 来源 raw: [[raw/ricequant/cn_cs_fin/is/ALL/README|ALL]]
 - raw 字段: secu_code, quarter, info_date, r_n_d
-- 提取片段: data/pipeline/sources/ricequant/cn_cs_fin/build_fin_statement_matrices.py --statement is --fields r_n_d
+- 提取片段: raw[['secu_code','quarter','info_date','r_n_d']].dropna(subset=['info_date','quarter','r_n_d']) -> pivot(ann=info_date,biz=quarter.to_period('Q').end_time)
 
 ## 3. 使用限制 + 数据局限
-- 适用范围: A stock full market financial statement PIT events
-- 时间范围: 2005-03-31 - 2026-03-31
-- 复权方式: not adjusted
+- 适用范围: A 股全市场财务 is 表 PIT 全版本
+- 时间范围: 2006-03-31 - 2026-03-31
+- 复权方式: 不复权
 - 频率: 1q
-- 已知局限: 保留 RiceQuant cn_cs_fin ALL 全版本 PIT；info_date 为可见日期。; quarter 字段按季度末沉淀为 biz_date。; matrix 只保存供应商 raw 字段状态；TTM、单季差分、同比和组合公式必须在消费端计算。
+- 已知局限: 保留 RQData cn_cs_fin ALL 全版本 PIT；info_date 作为 ann_date 可见日期，quarter 字符串按季度末日期沉淀为 biz_date。; matrix 只保存供应商 raw 字段状态；季度差分、TTM、同比等业务公式必须在消费端计算。
 
 ## 4. 数据替代方向
 ### 4.1 同类型 (不同源)
@@ -72,6 +72,7 @@
 - [[matrix/ricequant_cn_eq_stock_fin_bs_all_short_term_debt|ricequant_cn_eq_stock_fin_bs_all_short_term_debt]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_bs_all_short_term_debt
 - [[matrix/ricequant_cn_eq_stock_fin_bs_all_net_fixed_assets|ricequant_cn_eq_stock_fin_bs_all_net_fixed_assets]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_bs_all_net_fixed_assets
 - [[matrix/ricequant_cn_eq_stock_fin_bs_all_total_liabilities|ricequant_cn_eq_stock_fin_bs_all_total_liabilities]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_bs_all_total_liabilities
+- [[matrix/ricequant_cn_eq_stock_fin_is_all_revenue|ricequant_cn_eq_stock_fin_is_all_revenue]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_is_all_revenue
 - [[matrix/ricequant_cn_eq_stock_fin_cf_all_cash_flow_from_operating_activities|ricequant_cn_eq_stock_fin_cf_all_cash_flow_from_operating_activities]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_cf_all_cash_flow_from_operating_activities
 - [[matrix/ricequant_cn_eq_stock_fin_is_all_net_profit_deduct_non_recurring_pnl|ricequant_cn_eq_stock_fin_is_all_net_profit_deduct_non_recurring_pnl]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_is_all_net_profit_deduct_non_recurring_pnl
 - [[matrix/ricequant_cn_eq_stock_fin_cf_all_fixed_asset_depreciation|ricequant_cn_eq_stock_fin_cf_all_fixed_asset_depreciation]]: 同 (源/大类/子类/类型) 不同 indicator: ricequant_cn_eq_stock_fin_cf_all_fixed_asset_depreciation

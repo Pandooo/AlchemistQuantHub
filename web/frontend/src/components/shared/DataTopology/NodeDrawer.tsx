@@ -3,7 +3,7 @@ import { Drawer, Typography, Tag, Descriptions, Spin, Empty, Button, Space } fro
 import {
   HddOutlined, TableOutlined, ExperimentOutlined,
   CheckCircleOutlined, WarningOutlined, CloseCircleOutlined,
-  ExportOutlined, LineChartOutlined,
+  ExportOutlined, LineChartOutlined, SyncOutlined,
 } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
@@ -11,7 +11,7 @@ import { apiFetch } from '../../../api/client';
 import DocPreview from '../DocPreview';
 import type { Node } from '@xyflow/react';
 import type { RawNodeData, MatrixNodeData, CacheNodeData } from './buildGraph';
-import { SOURCE_LABELS, STYLE_COLORS } from './types';
+import { SOURCE_LABELS, STYLE_COLORS, MATRIX_CLASS_LABELS, MATRIX_CLASS_COLORS } from './types';
 
 const { Title, Text } = Typography;
 
@@ -99,10 +99,16 @@ const MatrixPanel: React.FC<{ data: MatrixNodeData }> = ({ data }) => {
     queryFn: () => apiFetch<MatrixDetail>(`/data/matrix/${encodeURIComponent(data.label)}`),
   });
 
+  const classColor = MATRIX_CLASS_COLORS[data.matrixClass] || '#0d9488';
+  const classLabel = MATRIX_CLASS_LABELS[data.matrixClass] || data.matrixClass;
+
   return (
     <>
       <Descriptions size="small" column={1} bordered>
         <Descriptions.Item label="名称"><Text style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>{data.label}</Text></Descriptions.Item>
+        <Descriptions.Item label="类型">
+          <Tag style={{ color: classColor, borderColor: classColor, background: 'transparent', margin: 0 }}>{classLabel}</Tag>
+        </Descriptions.Item>
         <Descriptions.Item label="源"><Tag color="blue">{data.source}</Tag></Descriptions.Item>
         <Descriptions.Item label="行×列">{data.matrix.rows.toLocaleString()} × {data.matrix.cols.toLocaleString()}</Descriptions.Item>
         <Descriptions.Item label="频率">{data.frequency || '-'}</Descriptions.Item>
@@ -194,6 +200,8 @@ const TITLE_ICON: Record<string, React.ReactNode> = {
 };
 
 const NodeDrawer: React.FC<Props> = ({ node, onClose, onOpenPreview, previewActive }) => {
+  const [updating, setUpdating] = React.useState(false);
+
   if (!node) {
     return <Drawer open={false} onClose={onClose} width={480} />;
   }
@@ -201,6 +209,22 @@ const NodeDrawer: React.FC<Props> = ({ node, onClose, onOpenPreview, previewActi
   const data = node.data as RawNodeData | MatrixNodeData | CacheNodeData;
   const kind = data.kind;
   const canPreview = PREVIEWABLE_KINDS.has(kind);
+  const isMatrix = kind === 'matrix';
+
+  const handleUpdate = async () => {
+    setUpdating(true);
+    try {
+      await apiFetch('/data/matrix-update', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ matrix_name: data.label }),
+      });
+    } finally {
+      setUpdating(false);
+    }
+  };
+
+  const showActionBar = (canPreview && onOpenPreview) || isMatrix;
 
   return (
     <Drawer
@@ -216,21 +240,33 @@ const NodeDrawer: React.FC<Props> = ({ node, onClose, onOpenPreview, previewActi
       mask={false}
     >
       {/* 操作区 */}
-      {canPreview && onOpenPreview && (
+      {showActionBar && (
         <div style={{
           marginBottom: 12, padding: '8px 10px',
           background: 'var(--bg-sidebar)', border: '1px solid var(--line)',
           borderRadius: 4, display: 'flex', alignItems: 'center', gap: 8,
         }}>
           <Text type="secondary" style={{ fontSize: 12 }}>操作:</Text>
-          <Button
-            type={previewActive ? 'default' : 'primary'}
-            size="small"
-            icon={<LineChartOutlined />}
-            onClick={() => onOpenPreview(node)}
-          >
-            {previewActive ? '刷新预览' : '数据预览'}
-          </Button>
+          {canPreview && onOpenPreview && (
+            <Button
+              type={previewActive ? 'default' : 'primary'}
+              size="small"
+              icon={<LineChartOutlined />}
+              onClick={() => onOpenPreview(node)}
+            >
+              {previewActive ? '刷新预览' : '数据预览'}
+            </Button>
+          )}
+          {isMatrix && (
+            <Button
+              size="small"
+              icon={<SyncOutlined spin={updating} />}
+              loading={updating}
+              onClick={handleUpdate}
+            >
+              数据更新
+            </Button>
+          )}
           {previewActive && (
             <Tag color="processing" style={{ fontSize: 10 }}>预览面板已展开</Tag>
           )}

@@ -130,8 +130,7 @@ matrix_event = {matrix_name, previous_watermark, current_watermark, trigger}
 | 条件 | action |
 |---|---|
 | matrix 不存在，但 raw+转换契约明确 | `matrix_build` |
-| OTV / OTTV / OTIV 且 raw 有新增水位 | `matrix_incremental` |
-| OV / OOTV / event_state_snapshot / 元数据不完整 | `matrix_rebuild` |
+| raw 有新增水位 (任何 form) | `matrix_rebuild` |
 | raw 水位未超过 matrix 水位 | `noop` |
 | 转换契约不清楚 | `blocked_ask_user` |
 

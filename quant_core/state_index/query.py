@@ -266,6 +266,7 @@ def _entity_to_dict(
         "source_type": entity.source_type,
         "migration_source": entity.migration_source,
         "migrated_at": entity.migrated_at,
+        "research_path": entity.research_path,
         "source_report": entity.source_report,
         "literature_id": entity.literature_id,
         "core_version": entity.core_version,

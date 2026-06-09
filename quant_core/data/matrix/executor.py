@@ -21,14 +21,12 @@ import yaml
 from quant_core.data.adapter.event_state import sparse_observation_asof_to_calendar
 from quant_core.data.adapter.matrix_governance import is_temp_matrix_name
 from quant_core.data.adapter.matrix_query import MatrixAdapter
-from quant_core.data.adapter.matrix_updater import MatrixUpdater
 from quant_core.data.matrix.builder import MatrixBuilder
 from quant_core.data.matrix.sync import MatrixSyncResult, infer_project_root, post_matrix_operation
 from quant_core.data.raw_layer import RawCatalog
 
 
 PLANNED_STATUSES = {"auto_ready", "derived_auto_ready"}
-DEFAULT_OVERLAP_DAYS = 10
 MULTI_OUTPUT_EXTERNAL_CONTRACTS = {
     "gild_fund_portfolio_quarterly",
     "gild_holding_stat_qfii",
@@ -210,9 +208,6 @@ class MatrixBuildExecutor:
             return detail
 
         if build_spec:
-            action = str(node.get("action") or "")
-            if action == "matrix_incremental":
-                return self._run_incremental_plan_node(code, build_spec, execute=execute)
             return self._run_rebuild_plan_node(code, build_spec, execute=execute)
 
         custom = self._build_custom(code, contract_id, execute=execute)
@@ -278,57 +273,6 @@ class MatrixBuildExecutor:
             "status": "done",
             "paths": [str(path) for path in paths],
             "time_range": self._matrix_time_range(self.matrix_root / f"{code}.parquet"),
-            "sync": sync.to_dict(),
-        }
-
-    def _run_incremental_plan_node(
-        self,
-        code: str,
-        build_spec: dict[str, Any],
-        *,
-        execute: bool,
-    ) -> dict[str, Any]:
-        loader = build_spec.get("loader") or {}
-        overlap_days = int(loader.get("overlap_days", DEFAULT_OVERLAP_DAYS))
-        fields_spec = self._prepare_fields_spec(build_spec.get("fields_spec") or {}, seen=set())
-
-        def callback(last_date: str | None) -> pd.DataFrame:
-            start = None
-            if last_date:
-                start = pd.Timestamp(last_date).normalize() - pd.Timedelta(days=overlap_days)
-            return self._load_raw(build_spec=build_spec, start=start, require_files=False)
-
-        matrix_path = self.matrix_root / f"{code}.parquet"
-        if not execute:
-            last_date = None
-            if matrix_path.exists():
-                dates = _matrix_dates(self._read_matrix(code))
-                if len(dates):
-                    last_date = str(dates.max().date())
-            preview = callback(last_date)
-            return {
-                "status": "dry_run",
-                "overlap_days": overlap_days,
-                "last_date": last_date,
-                "raw_rows_overlap_preview": int(len(preview)),
-            }
-
-        paths = MatrixUpdater(self.matrix_root).update(
-            code,
-            mode="incremental",
-            form=str(build_spec["form"]),
-            fields_spec=fields_spec,
-            incremental_callback=callback,
-        )
-        self._update_existing_md(
-            matrix_name=code,
-            update_reason=f"data-pipeline-update incremental overlap {overlap_days}d",
-        )
-        sync = post_matrix_operation(self.matrix_root, project_root=self.project_root)
-        return {
-            "status": "done",
-            "paths": [str(path) for path in paths],
-            "time_range": self._matrix_time_range(matrix_path),
             "sync": sync.to_dict(),
         }
 
@@ -399,24 +343,14 @@ class MatrixBuildExecutor:
     ) -> dict[str, Any]:
         parent_name = str(build_spec["derived_from_parent"])
         adj_name = str(build_spec["requires_matrix"])
-        target_path = self.matrix_root / f"{code}.parquet"
-        last_date = None
-        if target_path.exists():
-            target = self._read_matrix(code)
-            dates = _matrix_dates(target)
-            if len(dates):
-                last_date = dates.max()
-        start = last_date.normalize() - pd.Timedelta(days=DEFAULT_OVERLAP_DAYS) if last_date is not None else None
-        long = self._make_derived_long(parent_name=parent_name, adj_name=adj_name, start=start)
+        long = self._make_derived_long(parent_name=parent_name, adj_name=adj_name, start=None)
         if not execute:
             return {"status": "dry_run", "raw_rows": int(len(long)), "parent": parent_name, "adj": adj_name}
 
-        def callback(_: str | None) -> pd.DataFrame:
-            return long
-
-        paths = MatrixUpdater(self.matrix_root).update(
-            code,
-            mode="incremental",
+        target_path = self.matrix_root / f"{code}.parquet"
+        paths = MatrixBuilder(self.matrix_root, temp_matrix_root=self.temp_matrix_root).build_from_raw(
+            raw_df=long,
+            matrix_name=code,
             form="OTV",
             fields_spec={
                 "date_col": "date",
@@ -425,11 +359,26 @@ class MatrixBuildExecutor:
                 "symbol_col": "symbol",
                 "field": "value",
             },
-            incremental_callback=callback,
-        )
-        self._update_existing_md(
-            matrix_name=code,
-            update_reason=f"data-pipeline-update derived overlap {DEFAULT_OVERLAP_DAYS}d",
+            md_meta={
+                "matrix_source": f"derived adjusted price: {parent_name} * {adj_name}",
+                "matrix_class": "source_normalized",
+                "derivation": str(build_spec.get("derivation") or f"{parent_name} * {adj_name}"),
+                "transform_desc": (
+                    "source_normalized adjusted price derived from parent price matrix "
+                    "and daily adjustment-factor matrix"
+                ),
+                "raw_path": str(self.matrix_root / f"{parent_name}.parquet"),
+                "raw_fields": [parent_name, adj_name],
+                "extract_snippet": "parent price * adjustment factor aligned by calendar",
+                "scope": "A 股全市场",
+                "adjusted": "后复权/复权因子口径",
+                "frequency": "1d",
+                "known_limitations": [
+                    "source_normalized matrix; parent and adjustment-factor matrices must be rebuilt first.",
+                ],
+            },
+            user="agent",
+            version=_next_version((self.matrix_root / f"{code}.parquet").with_suffix(".md")),
         )
         sync = post_matrix_operation(self.matrix_root, project_root=self.project_root)
         return {
@@ -696,25 +645,6 @@ class MatrixBuildExecutor:
         if dates.empty:
             return None
         return f"{dates.min().date()} - {dates.max().date()}"
-
-    def _update_existing_md(self, *, matrix_name: str, update_reason: str) -> None:
-        md_path = self.matrix_root / f"{matrix_name}.md"
-        matrix_path = self.matrix_root / f"{matrix_name}.parquet"
-        if not md_path.exists() or not matrix_path.exists():
-            return
-        today = datetime.now(UTC).date().isoformat()
-        version = _next_version(md_path)
-        time_range = self._matrix_time_range(matrix_path)
-        text = md_path.read_text(encoding="utf-8")
-        text = re.sub(r"- 更新时间: .+", f"- 更新时间: {today}", text)
-        text = re.sub(
-            r"- 当前版本: .+",
-            f"- 当前版本: {version} (更新原因: {update_reason})",
-            text,
-        )
-        if time_range:
-            text = re.sub(r"- 时间范围: .+", f"- 时间范围: {time_range}", text)
-        md_path.write_text(text, encoding="utf-8")
 
     def _build_ricequant_trading_calendar_matrix(self, name: str) -> Path:
         match = re.match(r"^ricequant_(?P<region>cn|hk)_all_market_trading_calendar_1d_is_open$", name)

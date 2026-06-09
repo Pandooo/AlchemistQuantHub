@@ -23,10 +23,13 @@ import {
 import RawNode from './nodes/RawNode';
 import MatrixNode from './nodes/MatrixNode';
 import MatrixGroupNode from './nodes/MatrixGroupNode';
+import MatrixClassHeaderNode from './nodes/MatrixClassHeaderNode';
 import CacheNode from './nodes/CacheNode';
+import CacheGroupNode from './nodes/CacheGroupNode';
 import { buildGraph, findRelatedNodes } from './buildGraph';
 import type { GraphFilter } from './buildGraph';
 import type { MatrixItem, CacheFactorItem, RawSourceItem } from './types';
+import { MATRIX_CLASS_COLORS } from './types';
 import { useThemeStore } from '../../../stores/themeStore';
 
 const { Text } = Typography;
@@ -37,7 +40,9 @@ const NODE_TYPES = {
   raw: RawNode,
   matrix: MatrixNode,
   matrix_group: MatrixGroupNode,
+  matrix_class_header: MatrixClassHeaderNode,
   cache: CacheNode,
+  cache_group: CacheGroupNode,
 };
 
 interface NodeData {
@@ -119,6 +124,7 @@ const InnerCanvas: React.FC<DataTopologyCanvasProps> = ({
 
   const [expandedSources, setExpandedSources] = useState<Set<string>>(new Set());
   const [expandedMatrixGroups, setExpandedMatrixGroups] = useState<Set<string>>(new Set());
+  const [expandedCacheGroups, setExpandedCacheGroups] = useState<Set<string>>(new Set());
   // 锁定模式下: selectedNodeId 不再预填 lockedIds[0], 留空表示"基线联合 BFS";
   // 用户点选业务节点后, 它将成为二级 anchor, 在锁定子图基础上进一步缩小
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(
@@ -139,6 +145,7 @@ const InnerCanvas: React.FC<DataTopologyCanvasProps> = ({
     setMatchIdx(0);
     setExpandedSources(new Set());
     setExpandedMatrixGroups(new Set());
+    setExpandedCacheGroups(new Set());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lockedKey]);
 
@@ -151,12 +158,29 @@ const InnerCanvas: React.FC<DataTopologyCanvasProps> = ({
     setMatchIdx(0);
     setExpandedSources(new Set());
     setExpandedMatrixGroups(new Set());
+    setExpandedCacheGroups(new Set());
   }, [initialAnchorId, defaultFilterMode, isLocked]);
 
   const ready = rawItems && matrixItems && cacheItems;
 
-  // 所有 source 名 (用于 exhaustive 图全展开)
-  const allSourceNames = useMemo(() => new Set(rawItems.map((s) => s.source)), [rawItems]);
+  // 所有 matrix group 复合键 "class:source" (用于 exhaustive 图全展开)
+  const allMatrixGroupKeys = useMemo(() => {
+    const keys = new Set<string>();
+    matrixItems.forEach((m) => {
+      const cls = m.matrix_class || 'raw_direct';
+      const src = m.source || '_derived';
+      keys.add(`${cls}:${src}`);
+    });
+    return keys;
+  }, [matrixItems]);
+
+  const allCacheGroupKeys = useMemo(() => {
+    const keys = new Set<string>();
+    cacheItems.forEach((c) => {
+      keys.add(c.research_project || '_standalone');
+    });
+    return keys;
+  }, [cacheItems]);
 
   // exhaustive 全展开图: matrix 全部独立呈现, 用于 BFS / 搜索 — 保证关联完整
   const exhaustiveGraph = useMemo(() => {
@@ -166,9 +190,10 @@ const InnerCanvas: React.FC<DataTopologyCanvasProps> = ({
       matrices: matrixItems,
       cache: cacheItems,
       expandedSources,
-      expandedMatrixGroups: allSourceNames,
+      expandedMatrixGroups: allMatrixGroupKeys,
+      expandedCacheGroups: allCacheGroupKeys,
     }) as { nodes: Node[]; edges: Edge[] };
-  }, [ready, rawItems, matrixItems, cacheItems, expandedSources, allSourceNames]);
+  }, [ready, rawItems, matrixItems, cacheItems, expandedSources, allMatrixGroupKeys, allCacheGroupKeys]);
 
   // 视觉图: 按用户当前展开状态生成
   const fullGraph = useMemo(() => {
@@ -179,8 +204,9 @@ const InnerCanvas: React.FC<DataTopologyCanvasProps> = ({
       cache: cacheItems,
       expandedSources,
       expandedMatrixGroups,
+      expandedCacheGroups,
     }) as { nodes: Node[]; edges: Edge[] };
-  }, [ready, rawItems, matrixItems, cacheItems, expandedSources, expandedMatrixGroups]);
+  }, [ready, rawItems, matrixItems, cacheItems, expandedSources, expandedMatrixGroups, expandedCacheGroups]);
 
   const matchedIds = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -207,8 +233,16 @@ const InnerCanvas: React.FC<DataTopologyCanvasProps> = ({
     let node = fullGraph.nodes.find((n) => n.id === searchFocusId);
     if (!node && searchFocusId.startsWith('matrix:')) {
       const exNode = exhaustiveGraph.nodes.find((n) => n.id === searchFocusId);
-      const src = (exNode?.data as { source?: string } | undefined)?.source;
-      if (src) node = fullGraph.nodes.find((n) => n.id === `mgroup:${src}`);
+      const exData = exNode?.data as { source?: string; matrixClass?: string } | undefined;
+      const src = exData?.source;
+      const cls = exData?.matrixClass || 'raw_direct';
+      if (src) node = fullGraph.nodes.find((n) => n.id === `mgroup:${cls}:${src}`);
+    }
+    if (!node && searchFocusId.startsWith('cache:')) {
+      const exNode = exhaustiveGraph.nodes.find((n) => n.id === searchFocusId);
+      const exData = exNode?.data as { cache?: { research_project?: string } } | undefined;
+      const proj = exData?.cache?.research_project || '_standalone';
+      node = fullGraph.nodes.find((n) => n.id === `cgroup:${proj}`);
     }
     if (!node) return;
     let absX = node.position.x;
@@ -229,7 +263,7 @@ const InnerCanvas: React.FC<DataTopologyCanvasProps> = ({
     for (const anchorId of filterAnchorIds) {
       related.add(anchorId);
       const bfsAnchor = anchorId.startsWith('mgroup:')
-        ? `raw:${anchorId.slice(7)}`
+        ? `raw:${anchorId.split(':').slice(2).join(':')}`
         : anchorId;
       const { related: r } = findRelatedNodes(bfsAnchor, exhaustiveGraph.edges);
       r.forEach((id) => related.add(id));
@@ -246,6 +280,12 @@ const InnerCanvas: React.FC<DataTopologyCanvasProps> = ({
       } else if (id.startsWith('raw:')) rawSources.add(id.slice(4));
       else if (id.startsWith('matrix:')) matrices.add(id.slice(7));
       else if (id.startsWith('cache:')) caches.add(id.slice(6));
+      else if (id.startsWith('cgroup:')) {
+        const proj = id.slice(7);
+        cacheItems.forEach((c) => {
+          if ((c.research_project || '_standalone') === proj) caches.add(c.factor_name);
+        });
+      }
     });
     return { rawSources, rawDatasets, matrices, caches };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -259,9 +299,10 @@ const InnerCanvas: React.FC<DataTopologyCanvasProps> = ({
       cache: cacheItems,
       expandedSources,
       expandedMatrixGroups,
+      expandedCacheGroups,
       filter: filterSets,
     }) as { nodes: Node[]; edges: Edge[] };
-  }, [filterSets, ready, rawItems, matrixItems, cacheItems, expandedSources, expandedMatrixGroups]);
+  }, [filterSets, ready, rawItems, matrixItems, cacheItems, expandedSources, expandedMatrixGroups, expandedCacheGroups]);
 
   const { nodes, edges } = (filterMode && compactGraph) ? compactGraph : fullGraph;
 
@@ -330,11 +371,24 @@ const InnerCanvas: React.FC<DataTopologyCanvasProps> = ({
       });
       return;
     }
-    if (data.kind === 'matrix_group' && data.source) {
+    if (data.kind === 'matrix_group') {
+      const groupData = node.data as { matrixClass?: string; source?: string };
+      const key = `${groupData.matrixClass || 'raw_direct'}:${groupData.source || ''}`;
       setExpandedMatrixGroups((prev) => {
         const next = new Set(prev);
-        if (next.has(data.source!)) next.delete(data.source!);
-        else next.add(data.source!);
+        if (next.has(key)) next.delete(key);
+        else next.add(key);
+        return next;
+      });
+      return;
+    }
+    if (data.kind === 'cache_group') {
+      const groupData = node.data as { researchProject?: string };
+      const key = groupData.researchProject || '_standalone';
+      setExpandedCacheGroups((prev) => {
+        const next = new Set(prev);
+        if (next.has(key)) next.delete(key);
+        else next.add(key);
         return next;
       });
       return;
@@ -382,6 +436,7 @@ const InnerCanvas: React.FC<DataTopologyCanvasProps> = ({
     setMatchIdx(0);
     setExpandedSources(new Set());
     setExpandedMatrixGroups(new Set());
+    setExpandedCacheGroups(new Set());
     setViewport(initialViewport, { duration: 400 });
   }, [setViewport, initialViewport, isLocked]);
 
@@ -423,9 +478,13 @@ const InnerCanvas: React.FC<DataTopologyCanvasProps> = ({
               if (n.type === 'group') return 'transparent';
               const data = n.data as NodeData;
               if (data.kind === 'raw_source' || data.kind === 'raw_dataset') return '#64748b';
-              if (data.kind === 'matrix') return '#0d9488';
-              if (data.kind === 'matrix_group') return '#0d9488';
+              if (data.kind === 'matrix' || data.kind === 'matrix_group') {
+                const mc = (data as { matrixClass?: string }).matrixClass;
+                return mc ? (MATRIX_CLASS_COLORS as Record<string, string>)[mc] || '#0d9488' : '#0d9488';
+              }
+              if (data.kind === 'matrix_class_header') return 'transparent';
               if (data.kind === 'cache') return '#10b981';
+              if (data.kind === 'cache_group') return '#3b82f6';
               return 'transparent';
             }}
             nodeStrokeColor={(n) => {
@@ -433,6 +492,7 @@ const InnerCanvas: React.FC<DataTopologyCanvasProps> = ({
               const data = n.data as NodeData;
               if (data.kind === 'raw_source' || data.kind === 'raw_dataset') return '#475569';
               if (data.kind === 'matrix' || data.kind === 'matrix_group') return '#0f766e';
+              if (data.kind === 'matrix_class_header') return 'transparent';
               if (data.kind === 'cache') return '#059669';
               return 'transparent';
             }}
@@ -513,10 +573,15 @@ const InnerCanvas: React.FC<DataTopologyCanvasProps> = ({
           position: 'absolute', left: 12, top: 12, zIndex: 10,
           background: 'var(--bg-panel)', border: '1px solid var(--line)',
           borderRadius: 6, padding: '6px 10px', fontSize: 11, color: 'var(--muted)',
-          display: 'flex', alignItems: 'center', gap: 12, pointerEvents: 'none',
+          display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', pointerEvents: 'none',
+          maxWidth: 520,
         }}>
           <span><span style={{ display: 'inline-block', width: 8, height: 8, background: '#64748b', borderRadius: 2, marginRight: 4 }} />Raw</span>
-          <span><span style={{ display: 'inline-block', width: 8, height: 8, background: '#0d9488', borderRadius: 2, marginRight: 4 }} />Matrix</span>
+          <span><span style={{ display: 'inline-block', width: 8, height: 8, background: '#0d9488', borderRadius: 2, marginRight: 4 }} />原始直转</span>
+          <span><span style={{ display: 'inline-block', width: 8, height: 8, background: '#1f8f86', borderRadius: 2, marginRight: 4 }} />状态还原</span>
+          <span><span style={{ display: 'inline-block', width: 8, height: 8, background: '#358a83', borderRadius: 2, marginRight: 4 }} />源内规范化</span>
+          <span><span style={{ display: 'inline-block', width: 8, height: 8, background: '#4d8580', borderRadius: 2, marginRight: 4 }} />因子衍生</span>
+          <span><span style={{ display: 'inline-block', width: 8, height: 8, background: '#66807d', borderRadius: 2, marginRight: 4 }} />临时 Matrix</span>
           <span><span style={{ display: 'inline-block', width: 8, height: 8, background: '#10b981', borderRadius: 2, marginRight: 4 }} />Cache 因子</span>
         </div>
       )}

@@ -96,11 +96,46 @@ def scan_entity(entity_code: str) -> None:
 # ── factor_standard scanner ────────────────────────────────────────────────
 
 
+def _build_research_path_map() -> dict[str, str]:
+    """Scan factor/research/*/factor.py → {FACTOR_CODE: 'factor/research/<author>/<project>'}."""
+    research_root = _PROJECT_ROOT / "factor" / "research"
+    mapping: dict[str, str] = {}
+    if not research_root.exists():
+        return mapping
+    for author_dir in research_root.iterdir():
+        if not author_dir.is_dir():
+            continue
+        for proj_dir in author_dir.iterdir():
+            if not proj_dir.is_dir():
+                continue
+            rel = str(proj_dir.relative_to(_PROJECT_ROOT))
+            for fp in proj_dir.rglob("factor.py"):
+                try:
+                    src = fp.read_text(encoding="utf-8")
+                    tree = ast.parse(src)
+                except Exception:
+                    continue
+                for node in tree.body:
+                    if not isinstance(node, ast.ClassDef):
+                        continue
+                    for stmt in node.body:
+                        if (isinstance(stmt, ast.Assign)
+                                and len(stmt.targets) == 1
+                                and isinstance(stmt.targets[0], ast.Name)
+                                and stmt.targets[0].id == "factor_code"):
+                            val = _eval_literal(stmt.value)
+                            if isinstance(val, str) and val:
+                                mapping[val] = rel
+    return mapping
+
+
 def scan_factor_standard() -> int:
     """扫描 factor/standard/ 下所有 factor.py, 写入 entity + entity_artifact + entity_dependency."""
     standard_root = _PROJECT_ROOT / "factor" / "standard"
     if not standard_root.exists():
         return 0
+
+    research_map = _build_research_path_map()
 
     session = get_session()
     count = 0
@@ -110,6 +145,9 @@ def scan_factor_standard() -> int:
                 meta = _extract_factor_meta(factor_py)
                 if not meta.get("factor_code"):
                     continue
+                fc = meta["factor_code"]
+                if fc in research_map:
+                    meta["_research_path"] = research_map[fc]
                 _upsert_factor_entity(session, "factor_standard", meta, factor_py)
                 count += 1
             except Exception:
@@ -311,6 +349,8 @@ def _upsert_factor_entity(
         entity.has_model_update_policy = 1
     entity.schedule = meta.get("schedule", "0 21 * * *")
     entity.incremental_ready = 1 if meta.get("incremental_ready", True) else 0
+    if "_research_path" in meta:
+        entity.research_path = meta["_research_path"]
     indicators = meta.get("indicators")
     if indicators:
         entity.indicators = json.dumps(list(indicators), ensure_ascii=False)

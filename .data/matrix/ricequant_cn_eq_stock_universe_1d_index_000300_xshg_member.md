@@ -6,19 +6,19 @@
 - matrix 来源: ricequant.cn_indx_component — 沪深300 000300.XSHG
 - matrix 类型: raw_direct
 - 数据变形描述: per-index OTV membership: component snapshots → diff events (enter=1, exit=0) → trading-calendar as-of → date × symbol 0/1
-- 初始化时间: 2026-06-07
-- 更新时间: 2026-06-07
+- 初始化时间: 2026-06-09
+- 更新时间: 2026-06-09
 - 初始化用户: codex
-- 当前版本: v2 (更新原因: 指数池成分事实源切换到 RiceQuant index_components)
+- 当前版本: v3 (更新原因: 指数池成分事实源切换到 RiceQuant index_components)
 
 ## 2. raw 使用描述
 - 来源 raw: [[raw/ricequant/cn_indx_component/README|cn_indx_component]]
 - raw 字段: index_id, secu_code, date
-- 提取片段: data/pipeline/sources/internal/cn_eq_universe_membership/build_universe_matrices.py
+- 提取片段: quant_core/data/universe_membership.py
 
 ## 3. 使用限制 + 数据局限
 - 适用范围: A股 沪深300 (000300.XSHG) 历史成分
-- 时间范围: 2000-01-04 - 2026-06-05
+- 时间范围: 2000-01-04 - 2026-06-08
 - 复权方式: 不复权
 - 频率: 1d
 - 已知局限: 每个 RiceQuant index_components 采样日按完整成分截面解释; 若 raw 采样不是日频, 调仓日内变更以最近一次可见快照为准; 日历锚使用 ricequant_cn_eq_stock_quote_1d_close; 每个 RiceQuant 指数代码单独落 matrix, 不生成 index × symbol OOTV 超宽表
