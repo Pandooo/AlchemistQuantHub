@@ -13,7 +13,8 @@ build/
 dist/
 tmp/
 
-# 例外: scaffold/build 是 skill 目录, 非 Python build 产物
+# 例外: scaffold/build 是 skill 目录, scripts/dist 是发布管线源码, 非 Python build 产物
+!scripts/dist/
 !agent/skills/scaffold/build/
 !agent/skills/scaffold/build/**
 
@@ -62,6 +63,8 @@ agent/skills/data/**/.session.json
 .cache/
 tests/*
 !tests/*.py
+!tests/smoke/
+!tests/smoke/*.py
 !tests/quant_core/
 !tests/quant_core/runtime/
 !tests/quant_core/runtime/*.py

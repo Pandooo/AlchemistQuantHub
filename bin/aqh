@@ -1,0 +1,452 @@
+#!/usr/bin/env python3
+"""aqh — 研究员工作区 CLI (随 aqh-dist 分发)。
+
+命令面 (治理方案 §5.3):
+    aqh init [--user NAME --pool PATH -y]     初始化工作区 (settings + CLAUDE.local.md)
+    aqh doctor                                环境自检
+    aqh data pull [--core|--matrix N...|--standard]   数据池 → 本地镜像同步
+    aqh smoke                                 冒烟 (读 matrix → demo 因子 → IC)
+    aqh plugin list|install NAME|publish PATH 插件市场操作
+    aqh submit factor|strategy PATH           产物投稿 (P2 准入门启用前为占位)
+    aqh upgrade                               升级托管区 (git pull dist)
+
+设计约束: 仅标准库 + (venv 内) yaml; init 阶段无 venv 时只做文本替换。
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+from datetime import datetime
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+VENV_PY = ROOT / ".venv" / "bin" / "python"
+DEFAULT_PLUGINS_REPO = "git@github.com:Pandooo/aqh-plugins.git"
+DEFAULT_DIST_REPO = "git@github.com:Pandooo/aqh-dist.git"
+
+C_OK, C_BAD, C_END = "\033[32m", "\033[31m", "\033[0m"
+
+
+def _reexec_in_venv() -> None:
+    """venv 存在且当前解释器不是它 → 用 venv python 重启自身 (yaml 等依赖可用)。"""
+    if VENV_PY.exists() and Path(sys.executable).resolve() != VENV_PY.resolve():
+        os.execv(str(VENV_PY), [str(VENV_PY), str(Path(__file__).resolve()), *sys.argv[1:]])
+
+
+def _settings() -> dict:
+    import yaml  # venv 内
+
+    merged: dict = {}
+    for fname in ("settings.example.yaml", "settings.yaml"):
+        p = ROOT / "config" / fname
+        if p.exists():
+            cfg = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+            for k, v in cfg.items():
+                if isinstance(v, dict) and isinstance(merged.get(k), dict):
+                    merged[k] = {**merged[k], **v}
+                else:
+                    merged[k] = v
+    return merged
+
+
+def _run(cmd: list[str], **kw) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, cwd=str(ROOT), **kw)
+
+
+def _ok(msg: str) -> None:
+    print(f"  {C_OK}✓{C_END} {msg}")
+
+
+def _bad(msg: str) -> None:
+    print(f"  {C_BAD}✗{C_END} {msg}")
+
+
+# ── init ──────────────────────────────────────────────────────────────────
+
+def cmd_init(args: argparse.Namespace) -> int:
+    print("🚀 aqh init — 研究员工作区初始化")
+    user = args.user or (input("  研究员标识 (author, 用于 factor/<author>/ 隔离): ").strip() if not args.yes else "")
+    pool = args.pool or (input("  数据池路径 (本地/SMB 挂载, 留空稍后填): ").strip() if not args.yes else "")
+    if not user:
+        print("  ✗ --user 必填 (或交互输入)")
+        return 1
+
+    settings = ROOT / "config" / "settings.yaml"
+    example = ROOT / "config" / "settings.example.yaml"
+    if settings.exists() and not args.force:
+        print("  → config/settings.yaml 已存在 (用 --force 覆盖)")
+    else:
+        text = example.read_text(encoding="utf-8")
+        text = text.replace("user: panyue", f"user: {user}")
+        text = text.replace('remote: ""', f'remote: "{pool}"')
+        settings.write_text(text, encoding="utf-8")
+        _ok(f"config/settings.yaml (user={user}, pool={pool or '(待填)'})")
+
+    local_md = ROOT / "CLAUDE.local.md"
+    if not local_md.exists():
+        local_md.write_text(
+            f"# CLAUDE.local.md — {user} 的个人 agent 偏好 (不入 git, 不被 upgrade 覆盖)\n\n"
+            f"- 研究员: {user}\n"
+            f"- 研究主战场: `factor/{user}/` 与 `strategy/{user}/`\n"
+            f"- 个人 skill: `agent/skills/mine/` (自由区)\n",
+            encoding="utf-8",
+        )
+        _ok("CLAUDE.local.md")
+
+    for d in (f"factor/{user}", f"strategy/{user}", "agent/skills/mine", "agent/plugins/installed", ".data/matrix"):
+        (ROOT / d).mkdir(parents=True, exist_ok=True)
+    _ok(f"目录骨架 (factor/{user}/, strategy/{user}/, agent/skills/mine/, agent/plugins/installed/)")
+
+    print("\n下一步: uv sync && bin/aqh doctor && bin/aqh data pull --core && bin/aqh smoke")
+    return 0
+
+
+# ── doctor ────────────────────────────────────────────────────────────────
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    print("🩺 aqh doctor — 工作区自检")
+    failures = 0
+
+    v = sys.version_info
+    if (v.major, v.minor) >= (3, 13):
+        _ok(f"python {v.major}.{v.minor}.{v.micro}")
+    else:
+        _bad(f"python {v.major}.{v.minor} < 3.13")
+        failures += 1
+
+    if VENV_PY.exists():
+        _ok(".venv 就位")
+    else:
+        _bad(".venv 缺失 — 先跑 uv sync")
+        failures += 1
+
+    try:
+        r = _run([str(VENV_PY), "-c", "import quant_core, pandas, rqalpha; print(quant_core.__version__)"],
+                 capture_output=True, text=True)
+        if r.returncode == 0:
+            _ok(f"quant_core import OK (v{r.stdout.strip()})")
+        else:
+            _bad(f"quant_core import 失败: {r.stderr.strip()[:120]}")
+            failures += 1
+    except FileNotFoundError:
+        _bad("venv python 不可执行")
+        failures += 1
+
+    if (ROOT / "config" / "settings.yaml").exists():
+        cfg = _settings()
+        user = (cfg.get("project") or {}).get("user", "")
+        _ok(f"settings.yaml (user={user})")
+        pool = ((cfg.get("data_pool") or {}).get("remote") or "").strip()
+        if pool and Path(pool).exists():
+            _ok(f"数据池可达: {pool}")
+        elif pool:
+            _bad(f"数据池不可达: {pool}")
+            failures += 1
+        else:
+            _bad("data_pool.remote 未配置 (aqh init --pool 或编辑 settings.yaml)")
+            failures += 1
+    else:
+        _bad("config/settings.yaml 缺失 — 先跑 aqh init")
+        failures += 1
+
+    r = _run(["git", "rev-parse", "--is-inside-work-tree"], capture_output=True, text=True)
+    if r.returncode == 0:
+        _ok("git 仓库")
+    else:
+        _bad("不在 git 仓库内")
+        failures += 1
+
+    n_matrix = len(list((ROOT / ".data" / "matrix").glob("*.parquet"))) if (ROOT / ".data" / "matrix").exists() else 0
+    if n_matrix:
+        _ok(f"本地 matrix 镜像: {n_matrix} 个 parquet")
+    else:
+        print(f"  → 本地 matrix 镜像为空 — 跑 aqh data pull --core (首次初始化属正常)")
+
+    print(f"\n{'✅ 全部通过' if failures == 0 else f'❌ {failures} 项未过'}")
+    return 0 if failures == 0 else 1
+
+
+# ── data pull ─────────────────────────────────────────────────────────────
+
+def _rsync(src: Path, dst: Path, *patterns: str) -> int:
+    """rsync 数据池 → 本地镜像 (只读拉取)。patterns 为 --include 文件名模式。"""
+    dst.mkdir(parents=True, exist_ok=True)
+    cmd = ["rsync", "-a", "--prune-empty-dirs"]
+    if patterns:
+        cmd += ["--include=*/"]
+        cmd += [f"--include={p}" for p in patterns]
+        cmd += ["--exclude=*"]
+    cmd += [str(src) + "/", str(dst) + "/"]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0:
+        print(r.stderr.strip()[:300], file=sys.stderr)
+    return r.returncode
+
+
+def cmd_data(args: argparse.Namespace) -> int:
+    if args.action != "pull":
+        print("当前支持: aqh data pull")
+        return 1
+    cfg = _settings()
+    pool = Path(((cfg.get("data_pool") or {}).get("remote") or "").strip() or "/nonexistent")
+    if not pool.exists():
+        print(f"✗ 数据池不可达: {pool} (settings.yaml data_pool.remote)")
+        return 1
+
+    print(f"📥 aqh data pull ← {pool}")
+    failures = 0
+
+    names: list[str] = []
+    if args.matrix:
+        names = args.matrix
+    elif args.core or not args.standard:
+        names = ((cfg.get("data_pool") or {}).get("pull") or {}).get("core_matrix") or []
+        if not names:
+            print("✗ settings data_pool.pull.core_matrix 为空")
+            return 1
+
+    for name in names:
+        src_pq = pool / "matrix" / f"{name}.parquet"
+        if not src_pq.exists():
+            _bad(f"matrix 池中不存在: {name}")
+            failures += 1
+            continue
+        dst = ROOT / ".data" / "matrix"
+        dst.mkdir(parents=True, exist_ok=True)
+        for suffix in (".parquet", ".md"):
+            src = pool / "matrix" / f"{name}{suffix}"
+            if src.exists():
+                shutil.copy2(src, dst / src.name)
+        _ok(name)
+
+    if args.standard:
+        for mod in ("factor", "strategy"):
+            src = pool / mod
+            if src.exists():
+                rc = _rsync(src, ROOT / ".data" / mod)
+                (_ok if rc == 0 else _bad)(f"standard 两域镜像: {mod} (code+result)")
+                failures += rc != 0
+
+    # state_index 重建 (镜像变化后)
+    r = _run([str(VENV_PY), "-m", "quant_core.state_index", "rebuild"], capture_output=True, text=True)
+    (_ok if r.returncode == 0 else _bad)("StateIndex rebuild")
+    failures += r.returncode != 0
+
+    print(f"\n{'✅ pull 完成' if failures == 0 else f'⚠️ {failures} 项异常'}")
+    return 0 if failures == 0 else 1
+
+
+# ── smoke ─────────────────────────────────────────────────────────────────
+
+def cmd_smoke(args: argparse.Namespace) -> int:
+    print("🔥 aqh smoke — 读 matrix → demo 因子 → IC")
+    r = _run([str(VENV_PY), "-m", "pytest", "tests/smoke", "-q", "-s"])
+    print("✅ smoke 通过" if r.returncode == 0 else "❌ smoke 失败")
+    return r.returncode
+
+
+# ── plugin ────────────────────────────────────────────────────────────────
+
+def _plugins_repo_url() -> str:
+    cfg = _settings()
+    return ((cfg.get("team") or {}).get("plugins_repo") or DEFAULT_PLUGINS_REPO)
+
+
+def _plugins_clone(update: bool = True) -> Path:
+    cache = ROOT / ".data" / "_plugins_registry"
+    if not cache.exists():
+        subprocess.run(["git", "clone", "--quiet", _plugins_repo_url(), str(cache)], check=True)
+    elif update:
+        # publish 会把 cache 留在 plugin 分支上 — 读注册表前强制回 main 再 pull
+        subprocess.run(["git", "-C", str(cache), "checkout", "--quiet", "main"], check=False)
+        subprocess.run(["git", "-C", str(cache), "pull", "--quiet", "origin", "main"], check=False)
+    return cache
+
+
+def _plugin_preaudit(plugin_dir: Path) -> list[str]:
+    """本地预审 (治理方案 §3.1) — 与管理员审计同口径的最小集。"""
+    errors: list[str] = []
+    pj = plugin_dir / "plugin.json"
+    if not pj.exists():
+        errors.append("缺 plugin.json")
+        return errors
+    try:
+        meta = json.loads(pj.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as e:
+        return [f"plugin.json 不是合法 JSON: {e}"]
+    for field in ("name", "version", "author", "quant_core_compat", "description"):
+        if not meta.get(field):
+            errors.append(f"plugin.json 缺必填字段: {field}")
+    if not (plugin_dir / "commands").is_dir() and not (plugin_dir / "skills").is_dir():
+        errors.append("缺 commands/ 或 skills/ (空插件)")
+    # 输入边界: 不直接消费 raw / 不引用他人 research 内部
+    for py in plugin_dir.rglob("*.py"):
+        text = py.read_text(encoding="utf-8", errors="ignore")
+        if ".data/raw" in text:
+            errors.append(f"{py.relative_to(plugin_dir)}: 直接引用 .data/raw (输入只能是 matrix/result/standard)")
+    return errors
+
+
+def cmd_plugin(args: argparse.Namespace) -> int:
+    if args.action == "list":
+        cache = _plugins_clone()
+        mp = cache / "marketplace.json"
+        if not mp.exists():
+            print("(注册表为空)")
+            return 0
+        data = json.loads(mp.read_text(encoding="utf-8"))
+        for p in data.get("plugins", []):
+            print(f"  {p.get('name')}@{p.get('version', '?')}  — {p.get('description', '')[:60]}")
+        return 0
+
+    if args.action == "install":
+        if not args.target:
+            print("用法: aqh plugin install <name>")
+            return 1
+        cache = _plugins_clone()
+        src = cache / args.target
+        if not src.is_dir():
+            print(f"✗ 注册表中无插件: {args.target}")
+            return 1
+        dst = ROOT / "agent" / "plugins" / "installed" / args.target
+        if dst.exists():
+            shutil.rmtree(dst)
+        shutil.copytree(src, dst, ignore=shutil.ignore_patterns(".git", "__pycache__"))
+        _ok(f"已安装 → agent/plugins/installed/{args.target}")
+        return 0
+
+    if args.action == "publish":
+        if not args.target:
+            print("用法: aqh plugin publish <plugin_dir>")
+            return 1
+        plugin_dir = Path(args.target).resolve()
+        if not plugin_dir.is_dir():
+            print(f"✗ 目录不存在: {plugin_dir}")
+            return 1
+        print(f"📦 aqh plugin publish {plugin_dir.name}")
+        errors = _plugin_preaudit(plugin_dir)
+        if errors:
+            print("❌ 本地预审未过:")
+            for e in errors:
+                _bad(e)
+            return 1
+        _ok("本地预审通过 (plugin.json / 结构 / 输入边界)")
+
+        meta = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
+        name, version = meta["name"], meta["version"]
+        branch = f"plugin/{name}@{version}"
+        cache = _plugins_clone()
+        subprocess.run(["git", "-C", str(cache), "checkout", "-B", branch, "origin/main"],
+                       check=True, capture_output=True)
+        dst = cache / name
+        if dst.exists():
+            shutil.rmtree(dst)
+        shutil.copytree(plugin_dir, dst, ignore=shutil.ignore_patterns(".git", "__pycache__", ".DS_Store"))
+        subprocess.run(["git", "-C", str(cache), "add", name], check=True)
+        r = subprocess.run(["git", "-C", str(cache), "commit", "-m", f"plugin: {name}@{version} ({meta['author']})"],
+                           capture_output=True, text=True)
+        if r.returncode != 0 and "nothing to commit" in (r.stdout + r.stderr):
+            print("  → 与注册表已有内容一致, 无需提交")
+            return 0
+        subprocess.run(["git", "-C", str(cache), "push", "-u", "origin", branch, "--force"], check=True)
+        _ok(f"已推分支 {branch}")
+
+        if shutil.which("gh"):
+            r = subprocess.run(
+                ["gh", "pr", "create", "--repo", _plugins_repo_url().split(":")[-1].removesuffix(".git"),
+                 "--base", "main", "--head", branch,
+                 "--title", f"plugin: {name}@{version}",
+                 "--body", f"作者: {meta['author']}\nquant_core 兼容: {meta['quant_core_compat']}\n\n{meta['description']}\n\n本地预审已通过 (plugin.json / 结构 / 输入边界)。"],
+                cwd=str(cache), capture_output=True, text=True,
+            )
+            if r.returncode == 0:
+                _ok(f"PR 已创建: {r.stdout.strip()}")
+            else:
+                print(f"  → PR 创建失败 ({r.stderr.strip()[:120]}), 请手动开 PR: 分支 {branch}")
+        else:
+            print(f"  → 未装 gh, 请手动开 PR: 分支 {branch}")
+        return 0
+
+    print("用法: aqh plugin {list|install <name>|publish <dir>}")
+    return 1
+
+
+# ── submit / upgrade ──────────────────────────────────────────────────────
+
+def cmd_submit(args: argparse.Namespace) -> int:
+    print("📮 aqh submit — P2 准入门 (inbox + ingest) 尚未启用; 当前请联系管理员代收。")
+    print(f"   待投稿: kind={args.kind} path={args.path}")
+    return 2
+
+
+def cmd_upgrade(args: argparse.Namespace) -> int:
+    print("⬆️  aqh upgrade — 拉取 dist 最新版")
+    r = _run(["git", "status", "--porcelain"], capture_output=True, text=True)
+    dirty = [ln for ln in r.stdout.splitlines() if ln.strip()]
+    if dirty:
+        print(f"  ⚠️ 工作区有 {len(dirty)} 处未提交改动 (托管区私改会被准入门拦截):")
+        for ln in dirty[:10]:
+            print(f"    {ln}")
+        if not args.yes and input("  继续 pull? [y/N] ").strip().lower() != "y":
+            return 1
+    r = _run(["git", "pull", "--ff-only"])
+    if r.returncode != 0:
+        print("  ✗ pull 失败 (本地提交与 dist 分叉?)")
+        return 1
+    _run(["uv", "sync"])
+    print("  → 完成; 建议跑 aqh doctor")
+    return 0
+
+
+# ── main ──────────────────────────────────────────────────────────────────
+
+def main() -> int:
+    ap = argparse.ArgumentParser(prog="aqh", description="AQH 研究员工作区 CLI")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    p = sub.add_parser("init", help="初始化工作区")
+    p.add_argument("--user")
+    p.add_argument("--pool", help="数据池路径")
+    p.add_argument("-y", "--yes", action="store_true", help="非交互")
+    p.add_argument("--force", action="store_true")
+    p.set_defaults(func=cmd_init)
+
+    p = sub.add_parser("doctor", help="环境自检")
+    p.set_defaults(func=cmd_doctor)
+
+    p = sub.add_parser("data", help="数据池同步")
+    p.add_argument("action", choices=["pull"])
+    p.add_argument("--core", action="store_true", help="拉核心 matrix 集")
+    p.add_argument("--matrix", nargs="*", help="指定 matrix 名")
+    p.add_argument("--standard", action="store_true", help="同步 factor|strategy 两域 (code+result)")
+    p.set_defaults(func=cmd_data)
+
+    p = sub.add_parser("smoke", help="冒烟测试")
+    p.set_defaults(func=cmd_smoke)
+
+    p = sub.add_parser("plugin", help="插件市场")
+    p.add_argument("action", choices=["list", "install", "publish"])
+    p.add_argument("target", nargs="?")
+    p.set_defaults(func=cmd_plugin)
+
+    p = sub.add_parser("submit", help="产物投稿 (P2)")
+    p.add_argument("kind", choices=["factor", "strategy", "experience"])
+    p.add_argument("path")
+    p.set_defaults(func=cmd_submit)
+
+    p = sub.add_parser("upgrade", help="升级托管区")
+    p.add_argument("-y", "--yes", action="store_true")
+    p.set_defaults(func=cmd_upgrade)
+
+    args = ap.parse_args()
+    if args.cmd not in ("init",):  # init 阶段可能还没 venv
+        _reexec_in_venv()
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
