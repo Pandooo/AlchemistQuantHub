@@ -36,12 +36,14 @@ router = APIRouter(tags=["factor"])
 class SaveCodePayload(BaseModel):
     code: str
 
+from quant_core.runtime.paths import factor_code_root, factor_result_root
+
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
-STANDARD_DIR = PROJECT_ROOT / "factor" / "standard"
+STANDARD_DIR = factor_code_root()      # settings paths.factor.code 派生
 RESEARCH_DIR = PROJECT_ROOT / "factor" / "research"
 OPERATORS_DIR = PROJECT_ROOT / "quant_core" / "factor" / "ops" / "operators"
 MATRIX_DIR = PROJECT_ROOT / ".data" / "matrix"
-CACHE_ROOT = PROJECT_ROOT / ".data" / "cache" / "factor"
+CACHE_ROOT = factor_result_root()      # settings paths.factor.result 派生
 
 
 def _list_standard_factors() -> list[dict]:
@@ -469,9 +471,9 @@ def _scan_research_factors() -> list[dict]:
                 round_count = len(round_dirs)
                 latest_round = max((int(rd.name[1:]) for rd in round_dirs), default=0)
 
-            # has_standard: 扫 factor/standard 看是否有同名因子目录 (任何 category 下)
+            # has_standard: 扫 code 域看是否有同名因子目录 (任何 category 下)
             has_standard = False
-            standard_dir = PROJECT_ROOT / "factor" / "standard"
+            standard_dir = STANDARD_DIR
             if standard_dir.exists():
                 for cat_dir in standard_dir.iterdir():
                     if cat_dir.is_dir() and (cat_dir / name).is_dir():

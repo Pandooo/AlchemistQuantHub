@@ -6,7 +6,7 @@ FactorScoreResult(factor_values, coverage_series, universe_context, metrics)。
 `quant_core.factor.backtest` 负责。
 
 P1: deterministic 计算落点; LLM 不直接做计算, 必走 runner。
-P3: cache 第三层由 factor_standard pipeline 落 .data/cache/factor/<style>/<name>/ (runner 不直接写 cache)。
+P3: standard 结果由 factor_standard pipeline 落 {paths.factor.result}/<cat>/<name>/ (runner 不直接写 result)。
 P7: forward (此 runner) → align 阶段审计 → backward 经验沉淀。
 
 核心能力: 逐日 score 计算 + universe 标准化 + meta.md 4 节落地。
@@ -44,6 +44,7 @@ from quant_core.factor.base import (
     parse_factor_artifact_commands,
 )
 from quant_core.factor.factor_class_registry import FactorClassRegistry
+from quant_core.runtime.paths import factor_code_root
 from quant_core.runtime import Runner
 
 
@@ -168,7 +169,7 @@ class FactorRunner(Runner):
         if save_cache:
             raise ValueError(
                 "save_cache=True 已废弃 — cache 第三层由 factor_standard pipeline 负责落 "
-                "(.data/cache/factor/<style>/<name>/), FactorRunner 不再直接写 cache 以避免孤儿产物。"
+                "({paths.factor.result}/<cat>/<name>/), FactorRunner 不再直接写结果域以避免孤儿产物。"
             )
         replay_args = {"replay", "replay_cache", "replay_data_source", "force"} & set(extra)
         if replay_args:
@@ -504,7 +505,7 @@ class FactorRunner(Runner):
         - 内部按 Dependency 拓扑排序; 上游 factor (依赖中的 factor_code) 先跑
         - 每个 factor 的 score 落 score_dir/<FACTOR_CODE>/score.parquet
         - 下游 factor 跑时, data_loader 自动从 score_dir/<UPSTREAM_FC>/ 读取
-        - 上游 factor 如果是已 standard 入库的, data_loader 自动 fallback .data/cache/<cat>/<FC>/
+        - 上游 factor 如果是已 standard 入库的, data_loader 自动 fallback {paths.factor.result}/<cat>/<FC>/
 
         Args:
             factors: BaseFactor 子类列表; 含全部 research_replication + matrix_derived
@@ -856,8 +857,8 @@ def make_loader(
     """data_loader v2 — 自动识别 factor_code vs matrix 名.
 
     Args:
-        stage: "research" — 优先读 score_dir/<FC>/score.parquet, fallback .data/cache/<cat>/<FC>/
-               "standard" — 仅读 .data/cache/<cat>/<FC>/score.parquet
+        stage: "research" — 优先读 score_dir/<FC>/score.parquet, fallback {paths.factor.result}/<cat>/<FC>/
+               "standard" — 仅读 {paths.factor.result}/<cat>/<FC>/score.parquet
         score_dir: research 阶段的 rounds/r[N]/factors/ 路径 (research 必填, standard 忽略)
         registry: 注入 FactorClassRegistry, 不传则自动 discover
         local_factor_codes: 本次 run_many 内的 factor codes — 这些 factor 必然走 score_dir
@@ -1049,7 +1050,7 @@ def infer_standard_factor_universe(
             return None
         path = (root / source_path / "factor.py").resolve()
         try:
-            path.relative_to((root / "factor" / "standard").resolve())
+            path.relative_to(factor_code_root().resolve())
         except ValueError:
             return None
         return path if path.exists() else None

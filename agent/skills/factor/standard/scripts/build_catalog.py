@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""扫描 factor/standard/ 重建 StateIndex 实体索引.
+"""扫描 standard code 域 (.data/factor/code/) 重建 StateIndex 实体索引.
 
 用法:
     .venv/bin/python3 agent/skills/factor/standard/scripts/build_catalog.py [--json]
@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT))
 
 def main() -> int:
     import argparse
-    parser = argparse.ArgumentParser(description="扫描 factor/standard/ 刷新 StateIndex")
+    parser = argparse.ArgumentParser(description="扫描 standard code 域刷新 StateIndex")
     parser.add_argument("--json", action="store_true", help="输出 JSON 摘要")
     parser.add_argument("--check", action="store_true", help="(兼容旧接口) 检查 StateIndex 是否有数据")
     args = parser.parse_args()

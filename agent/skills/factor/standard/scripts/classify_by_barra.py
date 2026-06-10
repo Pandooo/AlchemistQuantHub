@@ -6,7 +6,7 @@ reference 的月度截面 rank IC + OLS β + 暴露 zscore, 输出 暴露矩阵 
 
 用法:
     .venv/bin/python3 agent/skills/factor/standard/scripts/classify_by_barra.py \\
-        --factor-cache .data/cache/factor/<style>/<factor_name> \\
+        --factor-cache .data/factor/result/<style>/<factor_name> \\
         [--sub-factor FACTOR_CODE]    # 多 Factor 类时选一个
         [--start 2011-12-01] [--end 2018-09-30]
 
@@ -34,7 +34,7 @@ warnings.filterwarnings("ignore")
 ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(ROOT))
 
-SCHEMA_PATH = ROOT / "factor" / "standard" / "_tags_schema.yaml"
+SCHEMA_PATH = ROOT / "config" / "factor_tags_schema.yaml"
 
 
 def load_schema() -> dict:
@@ -88,12 +88,11 @@ def _load_standard_factor_score(std_path: Path, target_index: pd.Index, target_c
     factor_py = std_path / "factor.py"
     if not factor_py.exists():
         return None
-    settings_path = ROOT / "config" / "settings.yaml"
-    if settings_path.exists():
-        cfg = yaml.safe_load(settings_path.read_text(encoding="utf-8")) or {}
-        cache_root = ROOT / (cfg.get("paths", {}).get("cache", {}).get("factor") or ".data/cache/factor")
-    else:
-        cache_root = ROOT / ".data" / "cache" / "factor"
+    import sys as _sys
+    if str(ROOT) not in _sys.path:
+        _sys.path.insert(0, str(ROOT))
+    from quant_core.runtime.paths import factor_result_root
+    cache_root = factor_result_root()
     category = std_path.parent.parent.name.lower()
     factor_code = std_path.parent.name.lower()
     cache_score = cache_root / category / factor_code / "score.parquet"

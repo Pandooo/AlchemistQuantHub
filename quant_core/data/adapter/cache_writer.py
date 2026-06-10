@@ -1,6 +1,6 @@
 """CacheWriter — cache 子目录式落地。
 
-约定: .data/cache/<user>_<module>_<name>/<indicator>.parquet + meta.md
+约定: factor/strategy 域 → {paths.<module>.result}/research/<user>/<name>/; 杂项 → .data/cache/<user>_<module>_<name>/ (<indicator>.parquet + meta.md)
 
 用法:
     cw = CacheWriter('zhang', 'factor', 'mom20')

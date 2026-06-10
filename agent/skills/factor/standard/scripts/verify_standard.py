@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""factor/standard/<cat>/<name>/v{N}/ 契约校验 (SKILL §8).
+""".data/factor/code/<cat>/<name>/v{N}/ 契约校验 (SKILL §8).
 
 入口: 独立调用 (audit) 或 standardize.py 内部 Step 11.
 
 用法:
     .venv/bin/python3 agent/skills/factor/standard/scripts/verify_standard.py \\
-        factor/standard/value/bp_mrq/v1/
+        .data/factor/code/value/bp_mrq/v1/
 
 退出码: 0 = PASS; 1 = 任一 FAIL (报告写到 stderr).
 """
@@ -34,14 +34,12 @@ RESEARCH_IMPORT_BAN = (
 
 
 def factor_cache_root() -> Path:
-    """读取标准因子 cache 根路径; 根路径事实源在 config/settings.yaml."""
-    settings_path = ROOT / "config" / "settings.yaml"
-    if settings_path.exists():
-        cfg = yaml.safe_load(settings_path.read_text(encoding="utf-8")) or {}
-        configured = cfg.get("paths", {}).get("cache", {}).get("factor")
-        if configured:
-            return ROOT / configured
-    return ROOT / ".data" / "cache" / "factor"
+    """standard 因子结果根 (settings paths.factor.result 派生)."""
+    import sys as _sys
+    if str(ROOT) not in _sys.path:
+        _sys.path.insert(0, str(ROOT))
+    from quant_core.runtime.paths import factor_result_root
+    return factor_result_root()
 
 
 def cache_dir_for_registry_entry(entry: dict) -> Path:
@@ -359,9 +357,9 @@ def check_dep_graph(std_dir: Path) -> tuple[bool, str]:
 
 
 def check_cache_third_layer(std_dir: Path) -> tuple[bool, str]:
-    """★ 第 8 项: 检查 cache 第三层是否含必备产物 (由 factor_standard pipeline 落).
+    """★ result 域校验: raw score 存在 + meta.md 锚定与 code 版本一致 (由 factor_standard pipeline 落).
 
-    cache 根路径从 config/settings.yaml 读取; 实体信息从 StateIndex 查询.
+    result 根路径从 settings paths.factor.result 读取; 实体信息从 StateIndex 查询.
     """
     factor_code = _extract_factor_code(std_dir)
     if not factor_code:
@@ -380,7 +378,7 @@ def check_cache_third_layer(std_dir: Path) -> tuple[bool, str]:
         return False, f"StateIndex 中无 factor_code={factor_code!r}"
     cache_dir = cache_dir_for_registry_entry(entry)
     if not cache_dir.exists():
-        return False, f"cache 第三层目录不存在: {cache_dir.relative_to(ROOT)} (factor_standard pipeline init 未跑)"
+        return False, f"result 域目录不存在: {cache_dir.relative_to(ROOT)} (factor_standard pipeline init 未跑)"
 
     score_top = cache_dir / "score.parquet"
     if score_top.exists():
@@ -388,13 +386,27 @@ def check_cache_third_layer(std_dir: Path) -> tuple[bool, str]:
     else:
         subs = [p for p in cache_dir.iterdir() if p.is_dir() and (p / "score.parquet").exists()]
         if not subs:
-            return False, f"cache 既无顶层 score.parquet 也无子目录 score (factor_standard init 未完成)"
+            return False, "result 域既无顶层 score.parquet 也无子目录 score (factor_standard init 未完成)"
         required = []
 
     missing = [f for f in required if not (cache_dir / f).exists()]
     if missing:
-        return False, f"cache 缺 {missing}"
-    return True, f"cache 第三层 OK ({cache_dir.relative_to(ROOT)})"
+        return False, f"result 域缺 {missing}"
+
+    # meta 锚定校验: code_version 必须与当前 std_dir 版本一致 (防 result↔code 漂移)
+    meta_path = cache_dir / "meta.md"
+    if meta_path.exists():
+        import re as _re
+        meta_text = meta_path.read_text(encoding="utf-8")
+        m = _re.search(r"^- code_version: (\S+)$", meta_text, _re.M)
+        if not m:
+            return False, f"result meta.md 缺 code_version 锚定字段: {meta_path.relative_to(ROOT)}"
+        if m.group(1) != std_dir.name:
+            return False, (
+                f"result meta 锚定 code_version={m.group(1)} 与校验版本 {std_dir.name} 不一致 "
+                "(result 来自其他版本, 需 pipeline 重算或确认)"
+            )
+    return True, f"result 域 OK ({cache_dir.relative_to(ROOT)})"
 
 
 def check_dependency_projection(std_dir: Path) -> tuple[bool, str]:
@@ -501,7 +513,7 @@ CHECKS = [
     ("6. incremental_ready", check_incremental_ready),
     ("7. FactorDependencyGraph", check_dep_graph),
     ("8. StateIndex 依赖投影", check_dependency_projection),
-    ("9. cache 第三层 (factor_standard pipeline)", check_cache_third_layer),
+    ("9. result 域 raw score + meta 锚定", check_cache_third_layer),
     ("10. StateIndex 编目", check_catalog_entry),
     ("11. cache 路径一致性 (settings.yaml 同步)", check_cache_path_consistency),
 ]
@@ -509,7 +521,7 @@ CHECKS = [
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="标准包契约校验")
-    parser.add_argument("standard_path", type=Path, help="factor/standard/<cat>/<name>/v{N}/ 路径")
+    parser.add_argument("standard_path", type=Path, help=".data/factor/code/<cat>/<name>/v{N}/ 路径")
     parser.add_argument("--json", action="store_true", help="输出 JSON 报告")
     args = parser.parse_args()
     std_dir = args.standard_path

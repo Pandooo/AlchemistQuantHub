@@ -31,7 +31,12 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[5]
 SCRIPTS_DIR = Path(__file__).parent
-STANDARD_ROOT = ROOT / "strategy" / "standard"
+import sys as _sys  # noqa: E402
+if str(ROOT) not in _sys.path:
+    _sys.path.insert(0, str(ROOT))
+from quant_core.runtime.paths import strategy_code_root, strategy_result_root  # noqa: E402
+
+STANDARD_ROOT = strategy_code_root()  # settings paths.strategy.code 派生 (.data/strategy/code)
 
 REQUIRED_TAG_KEYS = ("category", "style", "horizon", "capacity", "freshness", "origin")
 VALID_CATEGORIES = ("active", "rotation", "enhancement", "timing", "arbitrage", "other")
@@ -195,7 +200,7 @@ def write_files(target: Path, *, strategy_py_src: Path, spec_md_src: Path | None
             f"## 用途\n\n{strategy_name}, 自研策略.\n\n"
             f"## 信号逻辑\n\n(待补 — 由用户 / agent 在 standardize 时填入)\n\n"
             f"## 数据合约\n\n(由 strategy.py dependencies / cache_inputs 解析)\n\n"
-            f"## 输出\n\n`.data/cache/strategy/{{category}}/{strategy_name}/nav.parquet`\n\n"
+            f"## 输出\n\n`.data/strategy/result/{{category}}/{strategy_name}/nav.parquet`\n\n"
             f"## 局限\n\n- self_research 路径不含研报对齐, 未做前视偏差深度检验\n",
             encoding="utf-8",
         )

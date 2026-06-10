@@ -40,7 +40,13 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[5]
 SCRIPTS_DIR = Path(__file__).parent
-STANDARD_ROOT = ROOT / "factor" / "standard"
+
+import sys as _sys  # noqa: E402
+if str(ROOT) not in _sys.path:
+    _sys.path.insert(0, str(ROOT))
+from quant_core.runtime.paths import factor_code_root, factor_result_root  # noqa: E402
+
+STANDARD_ROOT = factor_code_root()  # settings paths.factor.code 派生 (.data/factor/code)
 
 VALID_CATEGORIES = (
     "size",
@@ -1087,13 +1093,8 @@ def _extract_last_json_object(text: str) -> dict | None:
 
 
 def _factor_cache_root() -> Path:
-    settings_path = ROOT / "config" / "settings.yaml"
-    if settings_path.exists():
-        cfg = yaml.safe_load(settings_path.read_text(encoding="utf-8")) or {}
-        configured = cfg.get("paths", {}).get("cache", {}).get("factor")
-        if configured:
-            return ROOT / configured
-    return ROOT / ".data" / "cache" / "factor"
+    """standard 因子结果根 (settings paths.factor.result 派生)."""
+    return factor_result_root()
 
 
 def _resolve_input_path(raw: str) -> Path:
@@ -1210,7 +1211,7 @@ def write_third_party_factor_source(
     """Write a temporary BaseFactor-compatible score-only source package."""
     external_policy = {
         "kind": "score_only",
-        "score_cache": f".data/cache/factor/{category}/{factor_code.lower()}/score.parquet",
+        "score_cache": f".data/factor/result/{category}/{factor_code.lower()}/score.parquet",
         "recompute": "disabled",
         "refresh": "replace score seed from licensed third-party delivery",
         "source_summary": source_summary,
@@ -1257,7 +1258,7 @@ class Factor(BaseFactor):
     def calc(self, data, *, data_meta=None) -> pd.Series:
         raise RuntimeError(
             f"{{self.factor_code}} is a third_party_score factor. "
-            "Use .data/cache/factor/{category}/{factor_code.lower()}/score.parquet; "
+            "Use .data/factor/result/{category}/{factor_code.lower()}/score.parquet; "
             "there is no reproducible calc path."
         )
 ''',
@@ -1427,9 +1428,9 @@ def standardize_research(args: argparse.Namespace) -> int:
     research_dir = find_research_factor(args.factor_name)
     round_dir = find_round(research_dir, getattr(args, "round", None))
     if args.score_only_provisional:
-        if not args.skip_standard_backtest:
+        if getattr(args, "run_standard_backtest", False):
             raise RuntimeError(
-                "--score-only-provisional 必须同时传 --skip-standard-backtest"
+                "--score-only-provisional 不可与 --run-standard-backtest 同时使用"
             )
         print("⚠️  score-only provisional: 跳过 backtest/align gate, 仅沉淀 score cache; StateIndex 标 pending")
     else:
@@ -1514,7 +1515,7 @@ def standardize_research(args: argparse.Namespace) -> int:
         seed_score_path=seed_score_path,
         seed_score_scopes=seed_score_scopes,
         seed_update_after=not args.score_only_provisional,
-        run_standard_backtest=not args.skip_standard_backtest,
+        run_standard_backtest=bool(getattr(args, 'run_standard_backtest', False)),
     )
     if status_code != 0:
         return status_code
@@ -1529,7 +1530,7 @@ def _emit_standardize_report(factor_code: str, v_n: int, target: Path,
     pipeline_emoji = {"done": "✅", "skipped": "⏭", "failed": "❌"}.get(pipeline_status, "⚠️")
     state_emoji = "✅" if state_ok else "❌"
     seed_payload = pipeline_result.get("seed") or {}
-    cache_line = "score.parquet + meta.md; analysis_* 可重复派生"
+    cache_line = "raw score (score.parquet + meta.md, 锚定 code 版本); analysis/backtest 派生按需重算, 不入池"
     if seed_payload:
         scope_names = sorted((seed_payload.get("score_scopes") or {}).keys())
         scope_suffix = f"; scopes={scope_names}" if scope_names else ""
@@ -1549,12 +1550,7 @@ def _emit_standardize_report(factor_code: str, v_n: int, target: Path,
                 f"seed 覆盖 {seed_payload.get('first_date')}~{seed_payload.get('last_date')}{scope_suffix}"
             )
 
-    settings_path = ROOT / "config" / "settings.yaml"
-    if settings_path.exists():
-        cfg = yaml.safe_load(settings_path.read_text(encoding="utf-8")) or {}
-        cache_root = ROOT / (cfg.get("paths", {}).get("cache", {}).get("factor") or ".data/cache/factor")
-    else:
-        cache_root = ROOT / ".data" / "cache" / "factor"
+    cache_root = factor_result_root()
     cache_dir = cache_root / target.parent.parent.name / factor_code.lower()
     model_artifacts = {}
     try:
@@ -1578,7 +1574,7 @@ def _emit_standardize_report(factor_code: str, v_n: int, target: Path,
 ║ ✅ {factor_code} 标准化完成 v{v_n}
 ╠══════════════════════════════════════════════════════════════════════╣
 ║ 产物清单:
-║   ✅ factor/standard/{target.parent.parent.name}/{target.parent.name}/v{v_n}/
+║   ✅ .data/factor/code/{target.parent.parent.name}/{target.parent.name}/v{v_n}/
 ║       (factor.py + model_artifacts: {artifact_line})
 ║   {pipeline_emoji} {cache_dir.relative_to(ROOT)}
 ║       ({cache_line})
@@ -1650,7 +1646,7 @@ def standardize_derived(args: argparse.Namespace) -> int:
         eval_start=args.eval_start,
         eval_end=args.eval_end,
         round_dir=None,
-        run_standard_backtest=not args.skip_standard_backtest,
+        run_standard_backtest=bool(getattr(args, 'run_standard_backtest', False)),
     )
     if status_code != 0:
         return status_code
@@ -1764,7 +1760,7 @@ def standardize_third_party_score(args: argparse.Namespace) -> int:
         seed_score_path=source_score,
         seed_update_after=False,
         pipeline_source_label=source_label,
-        run_standard_backtest=not args.skip_standard_backtest,
+        run_standard_backtest=bool(getattr(args, 'run_standard_backtest', False)),
     )
     if status_code != 0:
         return status_code
@@ -1795,7 +1791,9 @@ def main() -> int:
     parser.add_argument("--no-seed-cache", action="store_true", help="research/self_built 入库时禁用 rounds score seed, 改走 pipeline init 全量重算")
     parser.add_argument("--seed-all-score-scopes", action="store_true", help="同时沉淀 round 内四口径 score_*.parquet 到标准 cache")
     parser.add_argument("--score-only-provisional", action="store_true", help="临时只沉淀 score cache: 跳过 backtest/align gate, StateIndex 标 pending")
-    parser.add_argument("--skip-standard-backtest", action="store_true", help="只初始化标准 score cache, 暂不刷新 analysis_* 标准分析")
+    parser.add_argument("--skip-standard-backtest", action="store_true", help="[默认行为, 保留兼容] 只初始化标准 score; analysis_* 派生默认不生成 (§0.5 简化原则)")
+    parser.add_argument("--run-standard-backtest", action="store_true", help="opt-in: 入库后立即刷新 analysis_* 标准分析 (默认关闭, 派生物可由 pipeline 按需重算)")
+    parser.add_argument("--submit", action="store_true", help="[预留] 团队投稿模式: 打包 + 投递 inbox, 由治理方案 P2 接管 (当前未实现)")
     # third_party_score 专属
     parser.add_argument("--score-path", help="第三方已整理好的 date x symbol score.parquet")
     parser.add_argument("--score-csv-dir", help="第三方按 YYYYMMDD.csv 拆分的 score CSV 目录")
@@ -1806,6 +1804,10 @@ def main() -> int:
     parser.add_argument("--source-description", help="third_party_score 来源描述")
     parser.add_argument("--training-universe", help="third_party_score 训练股票池描述")
     args = parser.parse_args()
+
+    if getattr(args, "submit", False):
+        print("❌ --submit 团队投稿模式尚未实现 (预留给团队化治理方案 P2: aqh submit → inbox → ingest)", file=sys.stderr)
+        return 2
 
     try:
         if args.origin in {"research_replication", "self_built"}:

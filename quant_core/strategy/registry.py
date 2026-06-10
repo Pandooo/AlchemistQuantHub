@@ -1,7 +1,7 @@
 """StrategyRegistry — 策略注册器 + StateIndex 索引
 
 扫描两条路径加载 Strategy 类:
-- standard: strategy/standard/<category>/<name>/v{N}/strategy.py
+- standard: {paths.strategy.code}/<category>/<name>/v{N}/strategy.py (即 .data/strategy/code/)
 - research: strategy/research/<user>/<category>/<name>/exploration/strategy.py
 
 接口:
@@ -26,11 +26,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterator
 
+from quant_core.runtime.paths import strategy_code_root
 from quant_core.strategy.strategy_base import StrategyBase
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_STANDARD_ROOT = REPO_ROOT / "strategy" / "standard"
+DEFAULT_STANDARD_ROOT = strategy_code_root()  # settings paths.strategy.code 派生 (.data/strategy/code)
 DEFAULT_RESEARCH_ROOT = REPO_ROOT / "strategy" / "research"
 
 

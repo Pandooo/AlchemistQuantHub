@@ -4,10 +4,10 @@ entity_types:
 
   factor_standard:
     display: "标准因子"
-    code_source: "factor/standard/{category}/{name}/v{version}/factor.py"
+    code_source: ".data/factor/code/{category}/{name}/v{version}/factor.py"
     artifacts:
-      cache: ".data/cache/factor/{category}/{name}/"
-      checkpoint: ".data/cache/factor/{category}/{name}/artifacts/"
+      result: ".data/factor/result/{category}/{name}/"
+      checkpoint: ".data/factor/code/{category}/{name}/{version}/artifacts/"
     dependencies: [matrix, factor_standard]
     lifecycle: [registered, computing, ready, stale, drift]
     scanner: "scan_factor_standard"
@@ -25,9 +25,9 @@ entity_types:
 
   strategy_standard:
     display: "标准策略"
-    code_source: "strategy/standard/{category}/{name}/v{version}/strategy.py"
+    code_source: ".data/strategy/code/{category}/{name}/v{version}/strategy.py"
     artifacts:
-      cache: ".data/cache/strategy/{category}/{name}/"
+      result: ".data/strategy/result/{category}/{name}/"
     dependencies: [factor_standard, matrix]
     lifecycle: [registered, computing, ready, stale, drift]
     scanner: "scan_strategy_standard"

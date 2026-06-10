@@ -38,6 +38,7 @@ from quant_core.factor.factor_class_registry import (
     REPO_ROOT,
     _factor_cache_root,
 )
+from quant_core.runtime.paths import factor_code_root
 
 META_KEYS: tuple[str, ...] = (
     "factor_code", "factor_name", "category", "origin", "author", "description",
@@ -216,14 +217,18 @@ def plan_relocation(
     cur = Path(current_standard_path)
     if not cur.is_absolute():
         cur = REPO_ROOT / cur
-    parts = cur.relative_to(REPO_ROOT).parts
-    if len(parts) < 5 or parts[:2] != ("factor", "standard"):
+    code_root = factor_code_root()
+    try:
+        rel_parts = cur.resolve().relative_to(code_root.resolve()).parts
+    except ValueError:
+        rel_parts = ()
+    if len(rel_parts) < 3:
         raise ValueError(
-            f"路径不符合 factor/standard/<cat>/<name>/v{{N}} 结构: {current_standard_path}"
+            f"路径不符合 {{paths.factor.code}}/<cat>/<name>/v{{N}} 结构: {current_standard_path}"
         )
-    old_cat = parts[-3]
-    old_name = parts[-2]
-    vdir = parts[-1]
+    old_cat = rel_parts[-3]
+    old_name = rel_parts[-2]
+    vdir = rel_parts[-1]
 
     new_cat_lc = new_category.strip().lower()
     new_name = _slug_from_code(new_factor_code)
@@ -235,12 +240,12 @@ def plan_relocation(
     return RelocationPlan(
         rename_dir=rename_dir,
         move_category=move_category,
-        old_standard_dir=REPO_ROOT / "factor" / "standard" / old_cat / old_name,
-        new_standard_dir=REPO_ROOT / "factor" / "standard" / new_cat_lc / new_name,
+        old_standard_dir=code_root / old_cat / old_name,
+        new_standard_dir=code_root / new_cat_lc / new_name,
         old_cache_dir=cache_root / old_cat / old_name,
         new_cache_dir=cache_root / new_cat_lc / new_name,
         old_standard_path=cur,
-        new_standard_path=REPO_ROOT / "factor" / "standard" / new_cat_lc / new_name / vdir,
+        new_standard_path=code_root / new_cat_lc / new_name / vdir,
     )
 
 

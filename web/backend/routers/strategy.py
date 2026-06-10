@@ -35,12 +35,14 @@ from web.backend.agent_runtime import (
 
 router = APIRouter(tags=["strategy"])
 
+from quant_core.runtime.paths import strategy_code_root, strategy_result_root
+
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
-STANDARD_DIR = PROJECT_ROOT / "strategy" / "standard"
+STANDARD_DIR = strategy_code_root()    # settings paths.strategy.code 派生
 RESEARCH_DIR = PROJECT_ROOT / "strategy" / "research"
 PIPELINE_DIR = PROJECT_ROOT / "data" / "pipeline" / "sources" / "strategy_standard"
-CACHE_DIR = PROJECT_ROOT / ".data" / "cache" / "strategy"
-TAGS_SCHEMA_PATH = STANDARD_DIR / "_tags_schema.yaml"
+CACHE_DIR = strategy_result_root()     # settings paths.strategy.result 派生
+TAGS_SCHEMA_PATH = PROJECT_ROOT / "config" / "strategy_tags_schema.yaml"
 
 FUND_BASIC_PARQUET = PROJECT_ROOT / ".data" / "raw" / "gild" / "cn_fund_basicinfo" / "all.parquet"
 WORKTREES_ROOT = PROJECT_ROOT / ".claude" / "worktrees"

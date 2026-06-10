@@ -1,7 +1,7 @@
 """FactorClassRegistry — 因子类发现与加载索引。
 
 扫描两条路径加载 Factor 类:
-- standard: factor/standard/<category>/<name>/latest/factor.py (默认只取活跃版本)
+- standard: {paths.factor.code}/<category>/<name>/latest/factor.py (默认只取活跃版本, 即 .data/factor/code/)
 - research: factor/research/<user>/<name>/exploration/factor.py
             或 factor/research/<user>/<name>/factor.py
 
@@ -34,25 +34,19 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterator
 
-import yaml
 
 from quant_core.factor.base import BaseFactor
+from quant_core.runtime.paths import factor_code_root, factor_result_root
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_STANDARD_ROOT = REPO_ROOT / "factor" / "standard"
+DEFAULT_STANDARD_ROOT = factor_code_root()  # settings paths.factor.code 派生 (.data/factor/code)
 DEFAULT_RESEARCH_ROOT = REPO_ROOT / "factor" / "research"
 
 
 def _factor_cache_root() -> Path:
-    """从 config/settings.yaml 读取 factor cache 根路径, 默认 .data/cache/factor."""
-    settings_path = REPO_ROOT / "config" / "settings.yaml"
-    if settings_path.exists():
-        cfg = yaml.safe_load(settings_path.read_text(encoding="utf-8")) or {}
-        factor_cache = cfg.get("paths", {}).get("cache", {}).get("factor")
-        if factor_cache:
-            return REPO_ROOT / factor_cache
-    return REPO_ROOT / ".data" / "cache" / "factor"
+    """standard 因子结果根 (settings paths.factor.result 派生), 旧名保留兼容既有调用方."""
+    return factor_result_root()
 
 
 def _infer_user_from_manifest(manifest: dict) -> str:
@@ -93,24 +87,23 @@ class FactorEntry:
 
     @property
     def cache_dir(self) -> Path:
-        """标准化后的 cache 路径 (.data/cache/factor/<category>/<factor_code_lower>/).
+        """标准化后的结果路径 ({paths.factor.result}/<category>/<factor_code_lower>/).
 
         ★ 由 FactorRunner data_loader 用于解析 Dependency("<factor_code>") 的存储位置.
-        路径由 config/settings.yaml paths.cache.factor 配置, 默认 .data/cache/factor.
+        路径由 config/settings.yaml paths.factor.result 配置, 默认 .data/factor/result.
 
         路径计算策略:
-        - category: standard entries 优先用 standard 目录的 cat (从 path 推断); research entries 用 cls.category
+        - category: standard entries 优先用 code 域目录的 cat (path 相对 code root 解析); research entries 用 cls.category
         - factor_code: lowercase 避免 macOS APFS case 冲突
         """
-        path_parts = Path(self.path).parts
         cat = self.category  # fallback
         try:
-            std_idx = path_parts.index("standard")
-            if std_idx + 1 < len(path_parts):
-                cat = path_parts[std_idx + 1]
+            rel = Path(self.path).resolve().relative_to(factor_code_root().resolve())
+            if rel.parts:
+                cat = rel.parts[0]
         except ValueError:
             pass
-        return _factor_cache_root() / cat / self.factor_code.lower()
+        return factor_result_root() / cat / self.factor_code.lower()
 
 
 def load_factor_module(file_path: str | Path) -> types.ModuleType:
