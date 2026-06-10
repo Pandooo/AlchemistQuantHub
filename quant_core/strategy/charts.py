@@ -137,6 +137,13 @@ def _render_charts(
         if _plot_annual_summary(nav_frame, path, title=f"{title_prefix} Yearly Summary"):
             out["annual_table_actual"] = path
 
+        path = out_dir / "period_stats_table.png"
+        if _plot_period_stats_table(
+            nav_frame, trades, positions, portfolio, path,
+            title=f"{title_prefix} Period Stats (Full + Yearly)",
+        ):
+            out["period_stats_table"] = path
+
         path = out_dir / "rolling_metrics.png"
         if _plot_rolling_metrics(nav_frame, path, title=f"{title_prefix} Rolling Metrics"):
             out["rolling_metrics"] = path
@@ -447,6 +454,117 @@ def _plot_annual_summary(frame: pd.DataFrame, path: Path, *, title: str) -> bool
     handles, labels = ax.get_legend_handles_labels()
     if handles or line_handles:
         ax.legend(handles + line_handles, labels + line_labels, loc="upper left", frameon=False, ncol=min(4, len(handles) + len(line_handles)))
+    _safe_tight_layout(fig)
+    fig.savefig(path, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+    return True
+
+
+def _plot_period_stats_table(
+    nav_frame: pd.DataFrame,
+    trades: pd.DataFrame | None,
+    positions: pd.DataFrame | None,
+    portfolio: pd.DataFrame | None,
+    path: Path,
+    *,
+    title: str,
+) -> bool:
+    """全区间 + 分年度统计表: 累计/年化/超额(年化)/最大回撤/Sharpe/Calmar/换手率/平均持仓数."""
+    nav = nav_frame["strategy_nav"].dropna().astype(float)
+    if len(nav) < 2:
+        return False
+    bench = nav_frame["benchmark_nav"].dropna().astype(float) if "benchmark_nav" in nav_frame else None
+    tr = None
+    if trades is not None and not trades.empty and {"last_quantity", "last_price"} <= set(trades.columns):
+        tr = trades.copy()
+        dt_col = "datetime" if "datetime" in tr.columns else tr.columns[0]
+        tr.index = pd.DatetimeIndex(pd.to_datetime(tr[dt_col]))
+        tr["__amt"] = tr["last_quantity"].astype(float) * tr["last_price"].astype(float)
+    pos = None
+    if positions is not None and not positions.empty:
+        pos = positions.copy()
+        if not isinstance(pos.index, pd.DatetimeIndex):
+            pos.index = pd.DatetimeIndex(pd.to_datetime(pos.index))
+    pf = None
+    if portfolio is not None and not portfolio.empty and "total_value" in portfolio.columns:
+        pf = portfolio.copy()
+        if not isinstance(pf.index, pd.DatetimeIndex):
+            pf.index = pd.DatetimeIndex(pd.to_datetime(pf.index))
+
+    def _seg(label: str, lo: pd.Timestamp, hi: pd.Timestamp) -> list[Any] | None:
+        seg_nav = nav.loc[lo:hi]
+        if len(seg_nav) < 2:
+            return None
+        cum = seg_nav.iloc[-1] / seg_nav.iloc[0] - 1.0
+        ar = (1.0 + cum) ** (252.0 / max(len(seg_nav) - 1, 1)) - 1.0
+        dd = float((seg_nav / seg_nav.cummax() - 1.0).min())
+        ret = seg_nav.pct_change().dropna()
+        sharpe = float(ret.mean() / ret.std() * np.sqrt(252.0)) if len(ret) > 1 and ret.std() > 0 else np.nan
+        calmar = ar / abs(dd) if dd < 0 else np.nan
+        exc = np.nan
+        if bench is not None:
+            seg_b = bench.loc[lo:hi]
+            if len(seg_b) >= 2:
+                bcum = seg_b.iloc[-1] / seg_b.iloc[0] - 1.0
+                bar_ = (1.0 + bcum) ** (252.0 / max(len(seg_b) - 1, 1)) - 1.0
+                exc = ar - bar_
+        tov = np.nan
+        if tr is not None and pf is not None:
+            seg_amt = float(tr.loc[lo:hi, "__amt"].sum()) / 2.0  # 单边
+            seg_tv = pf.loc[lo:hi, "total_value"]
+            years = max((seg_nav.index[-1] - seg_nav.index[0]).days / 365.25, 1.0 / 252)
+            if len(seg_tv) and float(seg_tv.mean()) > 0:
+                tov = seg_amt / float(seg_tv.mean()) / years  # 年化单边换手 (倍)
+        nh = np.nan
+        if pos is not None:
+            daily_n = pos.loc[lo:hi].groupby(level=0).size()
+            nh = float(daily_n.reindex(seg_nav.index).fillna(0).mean())
+        return [label, cum, ar, exc, dd, sharpe, calmar, tov, nh]
+
+    rows: list[list[Any]] = []
+    full = _seg("全区间", nav.index[0], nav.index[-1])
+    if full:
+        rows.append(full)
+    for year in sorted(set(nav.index.year)):
+        seg = _seg(str(year), pd.Timestamp(year=year, month=1, day=1), pd.Timestamp(year=year, month=12, day=31))
+        if seg:
+            rows.append(seg)
+    if not rows:
+        return False
+
+    headers = ["区间", "累计收益", "年化收益", "超额(年化)", "最大回撤", "Sharpe", "Calmar", "换手率(年化)", "平均持仓数"]
+    cells: list[list[str]] = []
+    for r in rows:
+        cells.append([
+            r[0],
+            f"{r[1]:+.1%}" if r[1] == r[1] else "—",
+            f"{r[2]:+.1%}" if r[2] == r[2] else "—",
+            f"{r[3]:+.1%}" if r[3] == r[3] else "—",
+            f"{r[4]:.1%}" if r[4] == r[4] else "—",
+            f"{r[5]:.2f}" if r[5] == r[5] else "—",
+            f"{r[6]:.2f}" if r[6] == r[6] else "—",
+            f"{r[7]:.2f}x" if r[7] == r[7] else "—",
+            f"{r[8]:.1f}" if r[8] == r[8] else "—",
+        ])
+
+    fig_h = 0.62 + 0.42 * (len(cells) + 1)
+    fig, ax = plt.subplots(figsize=(13.5, fig_h))
+    ax.axis("off")
+    table = ax.table(cellText=cells, colLabels=headers, loc="center", cellLoc="center")
+    table.auto_set_font_size(False)
+    table.set_fontsize(10.5)
+    table.scale(1.0, 1.55)
+    for (row, _col), cell in table.get_celld().items():
+        cell.set_edgecolor("#d9d9d9")
+        if row == 0:
+            cell.set_facecolor("#2f5597")
+            cell.set_text_props(color="white", fontweight="bold")
+        elif cells[row - 1][0] == "全区间":
+            cell.set_facecolor("#dce6f4")
+            cell.set_text_props(fontweight="bold")
+        elif row % 2 == 0:
+            cell.set_facecolor("#f5f7fa")
+    ax.set_title(title, pad=14)
     _safe_tight_layout(fig)
     fig.savefig(path, dpi=150, bbox_inches="tight")
     plt.close(fig)

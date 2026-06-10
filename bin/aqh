@@ -216,9 +216,9 @@ def cmd_data(args: argparse.Namespace) -> int:
 
     # 注册声明 (raw + matrix 回放契约) — 池侧 registry-export 快照 → 本地库 import
     if args.registry or args.core:
-        src = pool / "registry_export"
+        src = pool / "_registry" / "export"
         if src.exists():
-            dst = ROOT / ".data" / "registry_export"
+            dst = ROOT / ".data" / "_registry" / "export"
             rc = _rsync(src, dst)
             (_ok if rc == 0 else _bad)("注册快照同步 (.data/registry_export/)")
             failures += rc != 0
@@ -230,7 +230,7 @@ def cmd_data(args: argparse.Namespace) -> int:
                         (_ok if r.returncode == 0 else _bad)(f"registry-import {kind} → 本地状态库")
                         failures += r.returncode != 0
         else:
-            _bad("池中无 registry_export/ (管理员侧跑 `state_index registry-export --out .data/registry_export`)")
+            _bad("池中无 _registry/export/ (管理员侧跑 bin/backup_state_db.sh 生成快照)")
             failures += 1
 
     # raw 只读镜像 (研究员自建 matrix 的输入; 接入/更新仍归管理员)

@@ -157,6 +157,14 @@ def cmd_registry_import(args: argparse.Namespace) -> int:
     else:
         n = import_matrix_contracts(path, stage=args.stage)
     print(f"✅ registry-import ({args.kind}, stage={args.stage if args.kind == 'matrix' else '-'}): {n} 条 upsert 入库")
+    if args.consume and path.is_file():
+        path.unlink()
+        # inbox/<user>/ 空目录顺手清, 保持 .data 整洁 (瞬时投稿介质语义)
+        parent = path.parent
+        while parent.name and not any(parent.iterdir()) and parent.name != ".data":
+            parent.rmdir()
+            parent = parent.parent
+        print(f"  → 已消费源文件 (inbox 瞬时介质): {path}")
     return 0
 
 
@@ -219,10 +227,12 @@ def main() -> int:
     p_imp.add_argument("path", help="yaml 文件或分片目录")
     p_imp.add_argument("--stage", choices=["published", "draft"], default="published",
                        help="matrix contract 阶段: draft=研究员本地草稿 (即写即用)")
+    p_imp.add_argument("--consume", action="store_true",
+                       help="import 成功后删除源文件 (inbox 投稿瞬时介质场景)")
     p_imp.set_defaults(func=cmd_registry_import)
 
     p_exp = sub.add_parser("registry-export", help="状态库 → yaml 快照 (审计/灾备)")
-    p_exp.add_argument("--out", default=".data/_registry_export", help="导出目录")
+    p_exp.add_argument("--out", default=".data/_registry/export", help="导出目录 (PG 派生快照, 与 pg_dump 同收 _registry/)")
     p_exp.set_defaults(func=cmd_registry_export)
 
     p_rebuild = sub.add_parser("rebuild", help="重建索引")
