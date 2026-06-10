@@ -32,6 +32,7 @@ skip-allowed: true
 | `MatrixAdapter.load_state_panel` | `quant_core.data.matrix` | 稀疏 PIT matrix → dense 日频 panel (财务/事件) — PIT 安全 | **prepare() 预加载 PIT panel → self._xxx**; handle_bar `self._xxx.loc[:context.now].iloc[-1]` 截面消费 |
 | `MatrixAdapter.state_at` | `quant_core.data.matrix` | 单截面 PIT 查询 | **prepare() 取静态截面**; 或调仓极稀疏时在 handle_bar 调仓分支内 `self._ma.state_at(name, T)` (仍 PIT 安全) |
 | `MatrixAdapter.get_matrix` | `quant_core.data.matrix` | 取整张 matrix (静态宽表 / 多 index 双层) | **prepare() 取静态信息** (e.g. listed_date 一行宽表) |
+| `MatrixAdapter.get_matrix(name, keep_ann=True)` | `quant_core.data.matrix` | 双 index matrix 保留 `MultiIndex(ann_date, biz_date)` 完整 PIT 历史 — "任意截面 S 回看 K 个已披露报告期"类多截面消费 (e.g. 月末判断"最近 3 个已披露财年 CFO 为正") | **prepare() 一次 IO 加载 → self._xxx**; handle_bar 调仓分支对截面 S 做 `ann_date<=S` 过滤 + 按 biz_date 取最新版本 (禁逐截面调 `get_matrix(T=S)` 重复全表 IO) |
 | `MatrixAdapter.load_raw_view` | `quant_core.data.matrix` | raw OOTV 非持久化 view (过宽表不落盘) | exploration 脚本 |
 | `rqalpha.apis.*` (`order_target_percent / order_target_portfolio / order_value / order_shares / history_bars / get_position / scheduler / logger`) | `rqalpha.apis` (5.6.5) | rqalpha 约定 API; 策略代码内 `from rqalpha.apis import ...` 用 | `strategy.py` 内调用 |
 | [[agent/skills/strategy/spec/scripts/validate_spec.py\|validate_spec.py]] / [[agent/skills/strategy/spec/scripts/post_spec_check.py\|post_spec_check.py]] | `agent/skills/strategy/spec/scripts/` | SPEC 结构 + 深度合规 (前置) | §2.0 前置门控 |
@@ -50,7 +51,7 @@ skip-allowed: true
 
 | 生命周期 | 触发时机 | 允许的数据访问 | 禁用 | 前视安全保证 |
 |---|---|---|---|---|
-| `prepare(self, context)` | rqalpha event loop **启动前**, 由 StrategyRunner 调用一次 | ✅ `MatrixAdapter.load_panel(name, start, end)` (行情) / `load_state_panel(name, calendar)` (财务/事件 PIT) / `state_at(name, T)` / `get_matrix(name, T=)` → 存 `self._xxx` | ❌ `pd.read_parquet` / 自己 groupby+ffill 双 index matrix | adapter 自动按 ann_date≤T 切, panel 索引就是"截面 T 可见的最新信息" |
+| `prepare(self, context)` | rqalpha event loop **启动前**, 由 StrategyRunner 调用一次 | ✅ `MatrixAdapter.load_panel(name, start, end)` (行情) / `load_state_panel(name, calendar)` (财务/事件 PIT) / `state_at(name, T)` / `get_matrix(name, T=)` / `get_matrix(name, keep_ann=True)` (多截面回看 K 报告期, 一次 IO) → 存 `self._xxx` | ❌ `pd.read_parquet` / 自己对双 index matrix 做 ffill/resample 展开 (那是 load_state_panel 的职责) / 逐截面循环调 `get_matrix(T=S)` (每截面重复全表 IO, 78 月度截面 ≈ 19 min — 用 keep_ann=True 替代) | adapter 自动按 ann_date≤T 切, panel 索引就是"截面 T 可见的最新信息"; keep_ann 路径消费端自行 `ann_date<=S` 过滤 (与逐截面结果一致, 有单测保证) |
 | `handle_bar(self, context, bar_dict)` | 每根 bar 触发 | ✅ `history_bars(obid, N, "1d", ...)` / `bar_dict[obid]` / `context.portfolio` / `self._xxx.loc[context.now]` (prepare 预存 panel 的截面切片) | ❌ MatrixAdapter / pd.read_parquet / 任何 `self._panel.tail()` / `self._panel.sort_values()` 等不按 `context.now` 切片的全量访问 | rqalpha 物理切片 + panel.loc[context.now] PIT 切片 |
 
 > **历史教训**: 曾因把"strategy.py 不 import 数据层"理解成"prepare 也不能 import" → 转头 `pd.read_parquet` 绕过, 反而违反 P3 (跳过 matrix PIT 切片). 修正认知: **prepare 是 MatrixAdapter 的合法且唯一正确落点**; 禁的是"运行时事件回放中临时去读外部全量"而不是"启动前预加载".
@@ -291,6 +292,18 @@ class Strategy(StrategyBase):
         # — load_state_panel 自动 ann_date<=T groupby biz_date.last, panel 索引就是
         #   "截面 T 时刻可见的最新信息", handle_bar 内 .loc[context.now] 直接拿即可
 
+        # ── 财务多报告期回看 (任意截面 S 回看 K 个已披露报告期) — get_matrix(keep_ann=True) ──
+        # self._cfo_pit = ma.get_matrix("ricequant_cn_eq_stock_fin_cf_pit_cfo",
+        #                               T=spec.get("end_date"), keep_ann=True)
+        # — 一次 IO 保留 MultiIndex(ann_date, biz_date) 完整 PIT 历史; 调仓日截面 S:
+        #   visible = self._cfo_pit[self._cfo_pit.index.get_level_values("ann_date") <= S]
+        #   panel_S = (visible.reset_index("ann_date", drop=True)
+        #              .groupby(level=0).agg(每列最后非空))   # == get_matrix(T=S) 截面
+        #   recent_k = panel_S.tail(K)                        # 最近 K 个已披露报告期
+        # — ❌ 禁逐截面循环 ma.get_matrix(name, T=S) (每截面重复全表 IO + groupby, 78
+        #   月度截面 ≈ 19 min); ❌ 禁对 keep_ann 结果做 ffill/resample 展开到日历
+        #   (那是 load_state_panel 的职责)
+
         # ── 静态/单截面 — get_matrix / state_at ──
         # self._listed = ma.get_matrix("ricequant_cn_cs_basicinfo_listed_date")  # 一行宽表
         # 调仓极稀疏且 matrix 极大时, 可改在 handle_bar 调仓分支内调 ma.state_at(name, T)
@@ -345,13 +358,14 @@ class Strategy(StrategyBase):
 > **★ strategy.py 只定义 Strategy 类, 严禁写 `if __name__ == "__main__"` 自跑!** 跑回测统一由 `StrategyRunner.run(Strategy, spec_md_path=...)` 调度.
 
 > **★ prepare() hook = MatrixAdapter 的唯一合法落点** (按职责对号入座):
-> - **加载什么**: 行情/分钟 → `load_panel(name, start, end)`; 财务/事件 PIT → `load_state_panel(name, calendar=...)`; 静态宽表 → `get_matrix(name)`; 单截面 PIT → `state_at(name, T)` (留 handle_bar 调仓日)
+> - **加载什么**: 行情/分钟 → `load_panel(name, start, end)`; 财务/事件 PIT → `load_state_panel(name, calendar=...)`; 静态宽表 → `get_matrix(name)`; 单截面 PIT → `state_at(name, T)` (留 handle_bar 调仓日); 多截面回看 K 个已披露报告期 → `get_matrix(name, T=end_date, keep_ann=True)` (一次 IO 保留双 index)
 > - **存到哪里**: `self._xxx` 属性 (NOT `context.xxx` — context 不持久)
-> - **怎么消费 (handle_bar 内)**: `self._xxx.loc[context.now]` 或 `self._xxx.loc[:context.now].iloc[-1]` 做截面切片 — 等价于"截面 T 时刻可见的最新信息" (PIT 安全)
+> - **怎么消费 (handle_bar 内)**: `self._xxx.loc[context.now]` 或 `self._xxx.loc[:context.now].iloc[-1]` 做截面切片 — 等价于"截面 T 时刻可见的最新信息" (PIT 安全); keep_ann 双 index panel 则按 `ann_date <= context.now` 过滤后 groupby biz_date 取最新版本 (与逐截面 `get_matrix(T)` / `state_at` 结果一致, 单测保证)
 > - **常见反模式**:
 >   - ❌ `pd.read_parquet('.data/matrix/xxx.parquet')` → 跳过 PIT 切片 (违 P3) → 应改 MatrixAdapter
 >   - ❌ prepare 里 `top_10 = panel.sort_values().tail(10)` → 没按 T 切, 全区间排名泄漏未来 → 排名必须放 handle_bar 按 context.now 切片后做
 >   - ❌ 把 prepare 当 init 的延伸 (只放 universe 参数 / 全空 pass) 然后在 handle_bar 临时去读 matrix → 低效又危险 → 该预加载就预加载
+>   - ❌ 调仓日循环 `ma.get_matrix(name, T=S)` 逐截面取"已披露报告期面板" → 每截面重复全表 IO + groupby (实测单截面 ~15s, 78 月度截面 ≈ 19 min, construct/backtest 各付一次) → prepare 内 `keep_ann=True` 一次加载, 截面内存切片
 
 #### ★ 多策略模式 (单 strategy.py 多 Strategy 类)
 

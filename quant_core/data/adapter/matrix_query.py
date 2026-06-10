@@ -425,6 +425,8 @@ class MatrixAdapter:
         columns: list[str] | None = None,
         raw_paths: Iterable[str | Path] | None = None,
         warn_stale: bool = True,
+        # ★ PIT 历史保留 (双 index matrix 多截面消费: 一次 IO, 消费端自行切片)
+        keep_ann: bool = False,
         # ★ PIT 重采样 (季度/年度 → 日频) — deprecated, 双 index 架构下用 T 参数替代
         pit_anchor_matrix: str | None = None,
         target_calendar: list[str] | pd.DatetimeIndex | None = None,
@@ -445,6 +447,20 @@ class MatrixAdapter:
             universe/columns: 列筛选
             raw_paths: 时间一致性检查 (可选)
             warn_stale: 是否在 raw 不一致时 warn
+            keep_ann: True 时双 index matrix 保留 ``MultiIndex(ann_date, biz_date)``
+                完整 PIT 历史返回 (sort_index 后), 不展开为单截面 biz_date 宽表。
+                **适用场景**: "任意截面 S 回看 K 个历史报告期" 类多截面消费
+                (e.g. 每个月末判断"最近 3 个已披露财年 CFO 为正") — 一次 IO 加载,
+                消费端对每个截面 S 自行做 ``ann_date <= S`` 过滤 + 按 biz_date 取
+                最新可见版本, 避免逐截面调 ``get_matrix(T=S)`` 重复全表 IO。
+                与 factor 域 ``Dependency(preserve_pit_history=True)`` 语义对齐。
+                **约束**:
+                - 仅双 index matrix 可用; 单 index matrix 传 keep_ann=True 抛 ValueError
+                - 与 start/end 互斥 (切 ann_date 轴会丢早年公告的历史报告期, PIT 陷阱;
+                  可见性上界用 T, biz_date 业务期窗口在消费端切片时处理)
+                - 与 pit_anchor_matrix / as_industry_dummy 互斥
+                - T 仍生效: 只保留 ``ann_date <= T`` 的行 (e.g. T=回测终点)
+                - event_state_snapshot matrix 的 NaN 是显式状态, 消费端不得列级 ffill
             pit_anchor_matrix: 配套 PIT matrix 名 (e.g. infopubldate_days_q).
                 非空时把本 matrix (enddate 索引) 按 anchor 重采样到 target_calendar 日频.
                 走 quant_core.data.adapter.pit_resampler.asof_resample_to_daily.
@@ -460,9 +476,26 @@ class MatrixAdapter:
 
         PIT 行为: backward merge_asof — 每个 target_date t 只取 ann_date <= t 的可见数据,
         不引入 t+1 之后信息.
+        keep_ann 消费端切片配方 (与默认 PIT 视图等价, 单测保证):
+            ``visible = full[full.index.get_level_values("ann_date") <= S]`` 之后
+            按 biz_date 分组、每列取最后非空观测 → 即 ``get_matrix(T=S)`` 的截面;
+            再沿报告期轴取尾部 K 期 → "截面 S 已披露的最近 K 个报告期"。
         Industry dummy 行为: backward as-of — t 时刻 industry 取 ≤ t 的最近一次有效状态,
         不引入 t+1 调整; event_state_snapshot 的显式 NaN 不会被列级填充覆盖.
         """
+        if keep_ann:
+            if pit_anchor_matrix is not None or as_industry_dummy:
+                raise ValueError(
+                    f"get_matrix({name!r}) keep_ann=True 与 pit_anchor_matrix / "
+                    "as_industry_dummy 互斥 — keep_ann 返回未展开的 PIT 历史, "
+                    "重采样/转换应在消费端切片后自行处理"
+                )
+            if start is not None or end is not None:
+                raise ValueError(
+                    f"get_matrix({name!r}) keep_ann=True 不支持 start/end: "
+                    "按 ann_date 轴截断会丢失早年公告的历史报告期 (PIT 陷阱)。"
+                    "可见性上界用 T=回测终点; biz_date 业务期窗口请在消费端切片时处理"
+                )
         path = self._ensure_matrix_ready(name, raw_paths=raw_paths, warn_stale=warn_stale)
         df = pd.read_parquet(path)
         event_state_snapshot = _is_event_state_snapshot(path)
@@ -476,7 +509,11 @@ class MatrixAdapter:
                 T_ts = pd.Timestamp(T)
                 ann_dates = df.index.get_level_values("ann_date")
                 df = df[ann_dates <= T_ts]
-            if not df.empty:
+            if keep_ann:
+                # 保留 (ann_date, biz_date) 完整 PIT 历史 — 多截面消费的一次 IO
+                # 入口; 排序后消费端可对任意截面 S 做 ann_date<=S 二分切片。
+                df = df.sort_index()
+            elif not df.empty:
                 df = df.reset_index(level="ann_date", drop=True)
                 # 每个 biz_date 可能有多行 (同一业务期有多次可见版本)。
                 # 普通 PIT 宽表按列在同一 biz_date 内做公告版本 ffill,
@@ -487,7 +524,13 @@ class MatrixAdapter:
                     df = df.groupby(level=0).last()
                 else:
                     df = df.groupby(level=0).apply(_last_non_null_by_column)
-            # df 现在 index=biz_date, columns=symbol
+            # df 现在: keep_ann=False → index=biz_date; keep_ann=True → 双 index 原样
+        elif keep_ann:
+            raise ValueError(
+                f"get_matrix({name!r}) keep_ann=True 要求 matrix index 为 "
+                f"MultiIndex(ann_date, biz_date), 实际 {type(df.index).__name__}。"
+                "单 index matrix 请走默认 get_matrix / load_panel"
+            )
 
         # OV 快照: index=[0] → 替换为 parquet 文件 mtime 的日期 Timestamp
         if len(df) == 1 and not isinstance(df.index, (pd.DatetimeIndex, pd.MultiIndex)):
