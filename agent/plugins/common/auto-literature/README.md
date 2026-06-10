@@ -35,7 +35,7 @@ skill 物理位置在 `agent/skills/literature/`:
    └─────┬──────┘    └──────────┘
          ↓ literature-review (粗读)
    ┌────────────┐
-   │  research  │  ──▶ 关联到 factor/research/<n> 或 strategy/research/<n>
+   │  research  │  ──▶ 关联到 factor/<n> 或 strategy/<n>
    └────────────┘
 ```
 
@@ -65,7 +65,7 @@ skill 物理位置在 `agent/skills/literature/`:
 | forward | `literature-screen` | 上游 → triage / discard |
 | forward | `literature-review` | triage → research / discard |
 | align | (隐式) | screen 三层规则 + review 评估口径在 SKILL.md 显式; agent 严格遵循, 不自行修改 config.yaml |
-| backward | (隐式) | research 池条目被 `auto-factor-replicate` / `auto-strategy-replicate` 派发后, 由对应 plugin 在 `factor/research/<n>` 或 `strategy/research/<n>` 留痕; 研究池本身不维护状态 |
+| backward | (隐式) | research 池条目被 `auto-factor-replicate` / `auto-strategy-replicate` 派发后, 由对应 plugin 在 `factor/<n>` 或 `strategy/<n>` 留痕; 研究池本身不维护状态 |
 
 ## 数据使用流程
 

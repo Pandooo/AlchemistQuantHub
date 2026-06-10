@@ -62,7 +62,7 @@
 ```
 任何数据需求:
 1. 优先查 matrix → /auto-data:matrix (search 操作)
-2. 查 cache → 看 `config/settings.yaml` 的 `paths.cache.*` 派生目录 (standard factor/strategy)；research/临时产物再查 legacy `<user>_<module>_<name>/`
+2. 查结果域 → 看 `config/settings.yaml` 的 `paths.factor.result` / `paths.strategy.result` 派生目录 (standard); research/临时产物查 `result/research/<author>/<name>/`, 杂项查 `.data/cache/<user>_<module>_<name>/`
 3. 都没 → 到 raw 检索, 找候选给用户判断
 4. 用户同意 → /auto-data:matrix (build 操作) 转换
 5. 三层都没 → 调源 skill 落 raw → 转 matrix

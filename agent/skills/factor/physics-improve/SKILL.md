@@ -7,8 +7,8 @@ phase: 2.5
 depends-on:
   - "backtest 完成 (rounds/r{N}/factors/ 已产出)"
 produces:
-  - "factor/research/{user}/{name}/exploration/factor.py (改进版)"
-  - "factor/research/{user}/{name}/rounds/r{N+1}/ (新 round)"
+  - "factor/{user}/{name}/exploration/factor.py (改进版)"
+  - "factor/{user}/{name}/rounds/r{N+1}/ (新 round)"
 next: backtest (重跑) → physics-align 或 standard
 skip-allowed: true
 ---
@@ -25,8 +25,8 @@ skip-allowed: true
 1. `rounds/r{N}/_metadata.json.phases.factor_scores = "done"` 且 `backtest_factors = "done"`
 2. `rounds/r{N}/factors/{FACTOR_CODE}/` 下共享 backtest 标准产物齐全: `score.parquet`、`summary.parquet`、`group_summary.parquet`、`ic_series.parquet`、`autocorrelation.parquet`、`params.json`、`preprocess_lineage.json`、`leakage_audit.json`、`factor_quick_check.json`
 3. `agent/skills/factor/backtest/scripts/validate_artifacts.py` 已按 `SPEC.7` 的 `rebalance_period` 回检通过
-4. `factor/research/{user}/{name}/SPEC.md` 存在
-5. `factor/research/{user}/{name}/THEORY.md` 存在 (物理推导参考)
+4. `factor/{user}/{name}/SPEC.md` 存在
+5. `factor/{user}/{name}/THEORY.md` 存在 (物理推导参考)
 
 若前置产物不齐, 先回共享 backtest 补 `run_factor.py` + `run_backtest.py`, 不在 physics-improve 内自跑简化回测。
 
@@ -149,9 +149,9 @@ skip-allowed: true
 
 | 产物 | 路径 | 说明 |
 |------|------|------|
-| factor.py (改进版) | `factor/research/{user}/{name}/exploration/factor.py` | 最优变体 |
+| factor.py (改进版) | `factor/{user}/{name}/exploration/factor.py` | 最优变体 |
 | 新 round | `rounds/r{N+1}/` | 由后续 backtest 填充 |
-| SPEC.md (更新) | `factor/research/{user}/{name}/SPEC.md` | version bump + 改进记录 |
+| SPEC.md (更新) | `factor/{user}/{name}/SPEC.md` | version bump + 改进记录 |
 | _metadata.json | `rounds/r{N+1}/_metadata.json` | 含 improve_summary |
 
 ## §7 关联资源
@@ -161,6 +161,6 @@ skip-allowed: true
 | 专属脚本 | [[agent/skills/factor/physics-improve/scripts/bottleneck_diagnosis.py\|bottleneck_diagnosis.py]] | 8 维瓶颈诊断 + 理论驱动改进建议 |
 | 上游 | [[agent/skills/factor/backtest/SKILL.md\|backtest]] | 回测结果 (诊断输入) |
 | 下游 | [[agent/skills/factor/backtest/SKILL.md\|backtest]] | 重跑验证 |
-| 理论参考 | `factor/research/{user}/{name}/THEORY.md` | 物理模型参考 |
+| 理论参考 | `factor/{user}/{name}/THEORY.md` | 物理模型参考 |
 | 经验辅助 | `retrieve_for_phase.py` (phase=physics-improve) | 历史改进经验 |
 | quant_core | `validate_factor()` + `execute_factor` | 变体快速校验 |

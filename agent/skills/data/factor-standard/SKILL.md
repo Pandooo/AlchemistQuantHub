@@ -5,16 +5,16 @@ argument-hint: "[list|state|status|plan|init|init-all|update|update-all|backtest
 allowed-tools: [Read, Glob, Grep, Bash, AskUserQuestion]
 phase: "forward/align/backward"
 depends-on:
-  - "factor/standard/<style>/<factor_name>/latest/factor.py 已存在，或 auto-factor-replicate:standard 刚完成入库"
+  - ".data/factor/code/<style>/<factor_name>/latest/factor.py 已存在，或 auto-factor-replicate:standard 刚完成入库"
   - "data/pipeline/sources/factor_standard/cli.py"
   - "quant_core.factor.FactorRunner + quant_core.factor.backtest"
   - "quant_core.state_index"
 produces:
   - ".data/state_index.sqlite (scan_factor_standard 同步标准因子实体)"
-  - "{paths.cache.factor}/<style>/<factor_name>/score.parquet"
-  - "{paths.cache.factor}/<style>/<factor_name>/meta.md"
-  - "{paths.cache.factor}/<style>/<factor_name>/analysis[_<groups>g]/<pool>/<raw|neutralized>/rebalance_{h}d/"
-  - "{paths.cache.factor}/<style>/<factor_name>/artifacts/ (模型类因子可选)"
+  - "{paths.factor.result}/<style>/<factor_name>/score.parquet"
+  - "{paths.factor.result}/<style>/<factor_name>/meta.md"
+  - "{paths.factor.result}/<style>/<factor_name>/analysis[_<groups>g]/<pool>/<raw|neutralized>/rebalance_{h}d/"
+  - "{paths.factor.result}/<style>/<factor_name>/artifacts/ (模型类因子可选)"
 ---
 
 # /auto-data:factor-standard — 标准因子运维调度
@@ -27,8 +27,8 @@ produces:
 
 | 入口 | 职责 | 主要产物 |
 |---|---|---|
-| `/auto-factor-replicate:standard` | 把 research 因子固化为 `factor/standard/.../factor.py`，做入库门控 | standard 代码包 + StateIndex 基本注册 |
-| `/auto-data:factor-standard` | 调度已入库 standard factor 的持续生产与状态维护 | `.data/cache/factor/...` + 回测/图表 + 状态投影 |
+| `/auto-factor-replicate:standard` | 把 research 因子固化为 `.data/factor/code/.../factor.py`，做入库门控 | standard 代码包 + StateIndex 基本注册 |
+| `/auto-data:factor-standard` | 调度已入库 standard factor 的持续生产与状态维护 | `.data/factor/result/...` + 回测/图表 + 状态投影 |
 
 本 skill **只调度**，不手写计算逻辑；deterministic 计算必须走 `data/pipeline/sources/factor_standard/cli.py`，由其内部调用 `FactorStandardPipeline`、`FactorRunner` 与 `quant_core.factor.backtest`。
 
@@ -40,7 +40,7 @@ produces:
 .venv/bin/python3 -m data.pipeline.sources.factor_standard.cli <command> [args...]
 ```
 
-不要直接改 `.data/state_index.sqlite`，不要手写 `.data/cache/factor/...`，不要手动删改 `analysis_*` 目录来伪造状态。
+不要直接改 `.data/state_index.sqlite`，不要手写 `.data/factor/result/...`，不要手动删改 `analysis_*` 目录来伪造状态。
 
 ## 调度决策表
 

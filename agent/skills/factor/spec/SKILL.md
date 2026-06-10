@@ -6,7 +6,7 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion, Agent]
 # ── 流程编排 (详见 /auto-factor-replicate:factor) ──
 phase: 1
 depends-on: []
-produces: ["factor/research/{user}/{name}/SPEC.md"]
+produces: ["factor/{user}/{name}/SPEC.md"]
 next: /auto-factor-replicate:align --mode spec-only 或 /auto-factor-replicate:construct  # 条件路由
 skip-allowed: false  # 入口阶段, 不可跳过
 ---
@@ -21,7 +21,7 @@ skip-allowed: false  # 入口阶段, 不可跳过
 将因子想法、研报、或口头描述转化为精确的 SPEC.md 规约文件。通过苏格拉底式对话（类似量化因子路演），逐步澄清经济逻辑、参数定义、因子构建、Backtest 参数、回测预期和前视偏差风险。
 
 - **输入**: 研报 PDF / 因子想法描述 / 持仓数据 / 现有代码
-- **输出**: `factor/research/{user}/{factor_name}/SPEC.md`
+- **输出**: `factor/{user}/{factor_name}/SPEC.md`
 
 ---
 
@@ -76,7 +76,7 @@ for factor_code in score_results:
 
 SPEC 创建前确认因子作者用户，据此确定目录位置：
 
-**目标路径**: `factor/research/{user}/{factor_name}/SPEC.md`
+**目标路径**: `factor/{user}/{factor_name}/SPEC.md`
 
 > 资产类型作为 SPEC header 元数据保留（`> **资产类型**: ...`），不影响目录位置。
 
@@ -92,7 +92,7 @@ SPEC 创建前确认因子作者用户，据此确定目录位置：
    - 在 `index.csv` 追加记录（补全 author/institution/tags 等元数据）
    - 入池完成后将 `doc_id` 透传到 SPEC header 的 `文献ID` 字段
 
-> **literature 与研究阶段解耦**: 文献池只负责"这篇研报是否在研究队列里 (triage/research/discard 三态)", **不**记录"基于该研报的因子目前处于什么研究阶段 (researching/archived/paused 等)"。research 是否真正发生由 `factor/research/<author>/<factor_name>/` 目录的存在性反映, 不在文献池冗余。
+> **literature 与研究阶段解耦**: 文献池只负责"这篇研报是否在研究队列里 (triage/research/discard 三态)", **不**记录"基于该研报的因子目前处于什么研究阶段 (researching/archived/paused 等)"。research 是否真正发生由 `factor/<author>/<factor_name>/` 目录的存在性反映, 不在文献池冗余。
 
 **历史依赖报告闭包（研报复现必须）**:
 
@@ -112,7 +112,7 @@ SPEC 创建时检查是否属于已有因子族, **走 `quant_core.factor.Factor
 from quant_core.factor import FactorClassRegistry
 
 reg = FactorClassRegistry()
-reg.discover(refresh=True)  # 扫 factor/research/ + factor/standard/
+reg.discover(refresh=True)  # 扫 factor/ + .data/factor/code/
 existing = reg.list_factors()  # 返 [FactorEntry(factor_code, factor_name, category, source, user, path, factor_cls), ...]
 ```
 
@@ -174,8 +174,8 @@ SPEC 编写前, 必须判定因子的**架构路径**, 此判定决定 SPEC 结�
 
 | 工具 | 用途 | 用法 |
 |------|------|------|
-| [[agent/skills/factor/spec/scripts/validate_spec.py\|validate_spec.py]] | 结构合规校验 (必填章节齐 + BaseFactor 8 字段齐 + 📖/[假设] 标注规范 + `SPEC.7` Backtest 参数表 + `SPEC.8` 锚点存在性 + 来源类型一致性 + 数据合约引用 matrix 校验) — 不验数值, 仅验结构 | `.venv/bin/python3 agent/skills/factor/spec/scripts/validate_spec.py factor/research/{user}/{name}/SPEC.md` |
-| [[agent/skills/factor/spec/scripts/post_spec_check.py\|post_spec_check.py]] | §4.1 强制回检 (9 类深度内容检查: 摘录页码 + 参数跨章节一致 + Backtest 参数表 + 预期数值范围 + 锚点页码 + 数据合约/因子定义一致 + 前视清单覆盖 + 暂停/废弃一致 + `SPEC.5` 字段语义 Task C 验证) | `.venv/bin/python3 agent/skills/factor/spec/scripts/post_spec_check.py factor/research/{user}/{name}/SPEC.md` |
+| [[agent/skills/factor/spec/scripts/validate_spec.py\|validate_spec.py]] | 结构合规校验 (必填章节齐 + BaseFactor 8 字段齐 + 📖/[假设] 标注规范 + `SPEC.7` Backtest 参数表 + `SPEC.8` 锚点存在性 + 来源类型一致性 + 数据合约引用 matrix 校验) — 不验数值, 仅验结构 | `.venv/bin/python3 agent/skills/factor/spec/scripts/validate_spec.py factor/{user}/{name}/SPEC.md` |
+| [[agent/skills/factor/spec/scripts/post_spec_check.py\|post_spec_check.py]] | §4.1 强制回检 (9 类深度内容检查: 摘录页码 + 参数跨章节一致 + Backtest 参数表 + 预期数值范围 + 锚点页码 + 数据合约/因子定义一致 + 前视清单覆盖 + 暂停/废弃一致 + `SPEC.5` 字段语义 Task C 验证) | `.venv/bin/python3 agent/skills/factor/spec/scripts/post_spec_check.py factor/{user}/{name}/SPEC.md` |
 
 > 退出码: 0=PASS / 1=路径错 / 2=FAIL / 3=PASS_WITH_WARN. `--strict` 模式 WARN 也算失败.
 
@@ -475,11 +475,11 @@ SPEC 初稿完成后，生成确认摘要之前：
 ```bash
 # 1. 结构合规校验 (必填章节齐 + BaseFactor 8 字段齐 + 标注规范)
 .venv/bin/python3 agent/skills/factor/spec/scripts/validate_spec.py \
-    factor/research/{user}/{name}/SPEC.md
+    factor/{user}/{name}/SPEC.md
 
 # 2. 深度内容回检 (9 类: 摘录页码 + 参数跨章节 + Backtest参数表 + 数值范围 + 锚点 + 数据合约 + 前视 + 暂停/废弃 + SPEC.5 字段语义 Task C)
 .venv/bin/python3 agent/skills/factor/spec/scripts/post_spec_check.py \
-    factor/research/{user}/{name}/SPEC.md
+    factor/{user}/{name}/SPEC.md
 ```
 
 二者退出码 ≠ 0 → 停止 + 修正 SPEC + 重跑直至 PASS (或 PASS_WITH_WARN 经用户授权放行).
@@ -552,5 +552,5 @@ SPEC.9 前视清单: [N 项] ✓/✗
 | Python API | `quant_core.factor.ops` + `operators/*.md` + `catalog.yaml` | 算子术语对齐 (§3.1) |
 | Python API | `quant_core.data.matrix.MatrixCatalog` | 数据可用性盘点 (§1.6) |
 | Python API | `quant_core.experience.ExperienceRetriever` | 经验前视检索 (§1.4) |
-| 派生产物 | `factor/research/{user}/{name}/SPEC.md` | 本 skill 主输出 |
+| 派生产物 | `factor/{user}/{name}/SPEC.md` | 本 skill 主输出 |
 | 派生产物 | StateIndex `factor_standard` 实体 | 因子族检测扫盘源 (§1.2) |

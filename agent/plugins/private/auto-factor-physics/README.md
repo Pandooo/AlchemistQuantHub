@@ -45,7 +45,7 @@ auto-factor-physics/
 - 同属 `private` tier, 同一 `factor` 研究域
 - 共享 backtest / standard / experience 3 个 skill
 - 共享 quant_core 耦合层 (FactorRunner / `run_score_backtest` / StateIndex / MatrixAdapter)
-- 研究产物落同一 `factor/research/{user}/{name}/` 目录, 通过 `manifest.json#pipeline_method.plugin` 区分
+- 研究产物落同一 `factor/{user}/{name}/` 目录, 通过 `manifest.json#pipeline_method.plugin` 区分
 
 ## 状态
 

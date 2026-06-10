@@ -33,7 +33,7 @@ skip-allowed: false
 | 4 | **research manifest ↔ 目录** | factor/strategy research per-project manifest 与实际目录一致; StateIndex 实体与文件系统对账 | os.scandir + StateIndex query |
 | 5 | **matrix CATALOG ↔ 文件** | `.data/matrix/CATALOG.md` 列出的 matrix 与实际 `.parquet + .md` 一一对应, 且 .md 4 节强制 | shared/lineage 校验 |
 | 6 | **standard 包完整性** | factor standard 必备 `factor.py`; strategy standard 必备 `strategy.py + SPEC.md + tags.yaml + metrics.json` | StateIndex drift 检测 |
-| 7 | **cache 孤儿** | `.data/cache/factor/<style>/<name>/`、`.data/cache/strategy/<style>/<name>/` 与 legacy `<user>_<module>_<name>/` 必须能反查到对应 standard 包 / research 条目 | scan + match |
+| 7 | **cache 孤儿** | `.data/factor/result/<style>/<name>/`、`.data/strategy/result/<style>/<name>/` 与 legacy `<user>_<module>_<name>/` 必须能反查到对应 standard 包 / research 条目 | scan + match |
 | 8 | **factor quant_core 收敛** | Web 沙盒/Factor 页/factor_standard CLI/construct 文档不得暴露旧 `horizons`/`Phase A` 入口, 必须使用 `rebalance_period` + `quant_core.factor` 标准产物 | `check_factor_core.py` |
 
 ### 1.2 严格模式 (`--strict`)
@@ -149,7 +149,7 @@ factor / strategy research 均以 per-project `manifest.json` 为流程路由事
 
 校验:
 - StateIndex 中 research 实体路径对应目录存在
-- 反向: 每个 `factor/research/<user>/<name>/SPEC.md` / `strategy/research/<user>/<cat>/<name>/SPEC.md` 均在 StateIndex 中
+- 反向: 每个 `factor/<user>/<name>/SPEC.md` / `strategy/<user>/<cat>/<name>/SPEC.md` 均在 StateIndex 中
 - 每个 research 目录有 `manifest.json`, 且 `pipeline_method.plugin / method / workflow_kind / entry_command` 齐
 - StateIndex 聚合 `manifest_path` 与 `pipeline_method`
 - 没有"幽灵条目" (StateIndex 有但目录没有) 也没有"野生条目" (目录有但 StateIndex 无)
@@ -165,10 +165,10 @@ factor / strategy research 均以 per-project `manifest.json` 为流程路由事
 
 ### 3.6 standard 包完整性
 
-`factor/standard/<cat>/<name>/v{N}/` 必备:
+`.data/factor/code/<cat>/<name>/v{N}/` 必备:
 - `factor.py` (Python 文件, 代码事实源, 类属性包含 factor_code / origin / category 等元信息)
 
-`strategy/standard/<cat>/<name>/v{N}/` 仍按 strategy-standard 契约检查:
+`.data/strategy/code/<cat>/<name>/v{N}/` 仍按 strategy-standard 契约检查:
 - `strategy.py`
 - `SPEC.md`
 - `tags.yaml`
@@ -177,8 +177,8 @@ factor / strategy research 均以 per-project `manifest.json` 为流程路由事
 ### 3.7 cache 孤儿
 
 cache 反查:
-- standard factor: `.data/cache/factor/<style>/<name>/` → `factor/standard/<style>/<name>/v{N}/`
-- standard strategy: `.data/cache/strategy/<style>/<name>/` → `strategy/standard/<style>/<name>/v{N}/`
+- standard factor: `.data/factor/result/<style>/<name>/` → `.data/factor/code/<style>/<name>/v{N}/`
+- standard strategy: `.data/strategy/result/<style>/<name>/` → `.data/strategy/code/<style>/<name>/v{N}/`
 - legacy/research: `.data/cache/<user>_<module>_<name>/` → FactorClassRegistry 或 strategy research 目录
 
 否则标记为 **孤儿**, 进入 evolve 处置候选清单.

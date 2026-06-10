@@ -6,7 +6,7 @@ allowed-tools: [Read]
 phase: orchestrator
 depends-on: []
 produces:
-  - "factor/research/<user>/<name>/manifest.json (pipeline_method 事实源)"
+  - "factor/<user>/<name>/manifest.json (pipeline_method 事实源)"
   - "StateIndex factor_research 实体 (本 command 唯一维护)"
 next: 条件路由 — spec / construct / backtest / align / standard / experience 之一  # 详见 §4.3
 skip-allowed: true  # 无新输入时本 command 仅做状态扫描
@@ -16,7 +16,7 @@ skip-allowed: true  # 无新输入时本 command 仅做状态扫描
 
 `auto-factor` 已降级为旧入口兼容别名。新的因子复现私域插件事实源是 `/auto-factor-replicate:factor`。
 
-扫描 `factor/research/` 下所有因子的流程状态，以仪表盘形式展示进度，并基于**条件路由**自动执行下一步：检测到下一步后直接调用对应 skill，不等待用户确认；每个 skill 执行完毕后自动重新扫描状态，继续路由，直到流程完成或遇到中断条件。
+扫描 `factor/` 下所有因子的流程状态，以仪表盘形式展示进度，并基于**条件路由**自动执行下一步：检测到下一步后直接调用对应 skill，不等待用户确认；每个 skill 执行完毕后自动重新扫描状态，继续路由，直到流程完成或遇到中断条件。
 
 **中断条件** (仅以下情况使用 AskUserQuestion 中断)：
 
@@ -66,7 +66,7 @@ spec (Phase 1) ←── 经验前视检索 (§0.5, 读 .data/experience/)
 
 ## §3 状态仪表盘 (StateIndex)
 
-**流程事实源**: `factor/research/<user>/<name>/manifest.json` — 每个研究项目一份, 记录 `pipeline_method` (哪个 private plugin / 哪套方法驱动)。当前默认是 `auto-factor-replicate / research_replication`; 未来 `auto-factor-*` plugin 可写入自己的方法。
+**流程事实源**: `factor/<user>/<name>/manifest.json` — 每个研究项目一份, 记录 `pipeline_method` (哪个 private plugin / 哪套方法驱动)。当前默认是 `auto-factor-replicate / research_replication`; 未来 `auto-factor-*` plugin 可写入自己的方法。
 
 **仪表盘**: StateIndex (entity 表 + pipeline_run 表) — 由本 command **唯一维护**，各 skill (spec/construct/...) 不直接写入，完成自身阶段后由本 command 触发 StateIndex 扫描更新。
 
@@ -107,12 +107,12 @@ entity = query.get_entity("factor_research", "EXAMPLE_FACTOR")
 
 | 阶段 | 完成标志 | 说明 |
 |------|----------|------|
-| Phase 1 (SPEC) | `factor/research/{path}/SPEC.md` 存在 | `{path}` = `{user}/{name}` |
-| Phase 2 (construct) | `factor/research/{path}/exploration/factor.py` + `rounds/r*/_metadata.json` 存在 | r{N} 由 construct 创建 |
+| Phase 1 (SPEC) | `factor/{path}/SPEC.md` 存在 | `{path}` = `{user}/{name}` |
+| Phase 2 (construct) | `factor/{path}/exploration/factor.py` + `rounds/r*/_metadata.json` 存在 | r{N} 由 construct 创建 |
 | Phase 2 数据支线 | `data/pipeline/sources/<group>/<dataset>/` 或 research 临时 `exploration/build*matrix*.py` | raw→matrix 构建脚本属于数据缺口补齐，不属于 construct 标准产物 |
 | Phase 3 (backtest) | `rounds/r*/factors/{FACTOR_CODE}/factor_quick_check.json` 存在 | FactorRunner，每个 Factor 类一目录 |
 | Phase 3 顶层 | `rounds/r*/BACKTEST_REPORT.md` 存在 | 因子核心结果汇总 |
-| Phase 4 (标准化) | `factor/standard/{cat}/{name}/v*/` 下有版本目录 | |
+| Phase 4 (标准化) | `.data/factor/code/{cat}/{name}/v*/` 下有版本目录 | |
 | 经验 | `.data/experience/auto-factor-replicate/{user}/factors/{name}_{version}.md` 存在 | 旁路由 |
 
 **目标因子上下文属性**:
@@ -127,7 +127,7 @@ entity = query.get_entity("factor_research", "EXAMPLE_FACTOR")
 | `origin` | SPEC.md 的 `## 来源类型` 字段：`research_replication` 或 `matrix_derived` |
 | `pipeline_method` | `manifest.json#pipeline_method`: `plugin / method / workflow_kind / entry_command` |
 
-> **路径查找**: 始终通过 `FactorClassRegistry().discover()` 动态扫盘获取 `FactorEntry.path` → research 因子定位到 `factor/research/{user}/{name}/exploration/factor.py`，standard 因子定位到 `factor/standard/{cat}/{name}/v{N}/factor.py`。`_path_index.yaml` 范式已废弃。
+> **路径查找**: 始终通过 `FactorClassRegistry().discover()` 动态扫盘获取 `FactorEntry.path` → research 因子定位到 `factor/{user}/{name}/exploration/factor.py`，standard 因子定位到 `.data/factor/code/{cat}/{name}/v{N}/factor.py`。`_path_index.yaml` 范式已废弃。
 
 ### Step 2: 输出状态仪表盘
 
@@ -153,7 +153,7 @@ entity = query.get_entity("factor_research", "EXAMPLE_FACTOR")
 研究启动前，如果 prompt 中携带 `文献ID`（doc_id），执行查重 (literature 与研究阶段已解耦，文献池不再记录 linked_factor):
 
 ```bash
-grep -r "文献ID.*{doc_id}" factor/research/*/SPEC.md
+grep -r "文献ID.*{doc_id}" factor/*/SPEC.md
 ```
 
 - **命中** → AskUserQuestion: "该文献已有对应因子 `{factor_name}`（路径: {path}），要查看现有因子进度还是新建独立研究？"
@@ -240,7 +240,7 @@ standard 节点会校验: 若 research 私有脚本仍含 raw→matrix 实逻辑
 | 跨插件 skill | [[agent/skills/data/matrix/SKILL.md\|matrix]] (auto-data) | 数据缺口补齐 (§3.3) |
 | reference | [[agent/skills/factor/align/references/iteration_principles.md\|iteration_principles.md]] | r2+ 迭代核心理念 (align full 后必读) |
 | reference | [[agent/skills/factor/experience/references/retrieval_protocol.md\|retrieval_protocol.md]] | 经验读写闭环协议 |
-| 派生产物 | `factor/research/<user>/<name>/manifest.json` | per-research 流水线方法事实源 |
+| 派生产物 | `factor/<user>/<name>/manifest.json` | per-research 流水线方法事实源 |
 | 派生产物 | StateIndex (`query.list_entities("factor_research")`) | 全局状态仪表盘 (本 command 维护) |
 | 派生产物 | `rounds/r{N}/_metadata.json` | round 级阶段进度 |
 | 经验落点 | `.data/experience/auto-factor-replicate/{user}/factors/` | standard 后旁路由写入 |

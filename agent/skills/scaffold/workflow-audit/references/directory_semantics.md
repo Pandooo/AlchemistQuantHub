@@ -8,10 +8,10 @@
 
 | 目录 | 语义 | 可写方 | 可读方 | 自动化写入? | 审计要点 |
 |------|------|--------|--------|------------|---------|
-| `factor/research/<user>/<name>/` | 因子研究 — 脚本 + SPEC + 探索产物 | agent (spec/construct/backtest) | agent + 人 | Yes | 临时研究产物, 不达标也无所谓 |
-| `factor/standard/<style>/<name>/v{N}/` | 因子成熟产物库 — 不可变版本包 | standardize.py (原子事务) | FactorClassRegistry / 所有消费方 | Yes (脚本化) | P5: 必须严格审核才能入; 禁止手动 cp/mv |
-| `strategy/research/<user>/<cat>/<name>/` | 策略研究 | agent (spec/construct/backtest) | agent + 人 | Yes | 同 factor/research |
-| `strategy/standard/<cat>/<name>/v{N}/` | 策略成熟产物库 | standardize 脚本 | StrategyRegistry | Yes | 同 factor/standard |
+| `factor/<user>/<name>/` | 因子研究 — 脚本 + SPEC + 探索产物 | agent (spec/construct/backtest) | agent + 人 | Yes | 临时研究产物, 不达标也无所谓 |
+| `.data/factor/code/<style>/<name>/v{N}/` | 因子成熟产物库 — 不可变版本包 | standardize.py (原子事务) | FactorClassRegistry / 所有消费方 | Yes (脚本化) | P5: 必须严格审核才能入; 禁止手动 cp/mv |
+| `strategy/<user>/<cat>/<name>/` | 策略研究 | agent (spec/construct/backtest) | agent + 人 | Yes | 同 factor (一级即 research) |
+| `.data/strategy/code/<cat>/<name>/v{N}/` | 策略成熟产物库 | standardize 脚本 | StrategyRegistry | Yes | 同 .data/factor/code |
 | `.data/raw/<source>/` | 原始数据 (重, OSS 共享) | data plugin fetcher | MatrixBuilder | Yes | **不可直接消费**; 必须经 matrix 层转换 |
 | `.data/matrix/<name>.parquet + .md` | 消费入口 (重, OSS 共享) | MatrixBuilder | 所有消费方 (factor/strategy/web) | Yes | 唯一消费入口; .md 4 节强制 |
 | `.data/cache/<indicator>.parquet` | 计算缓存 (重, OSS 共享) | Runner (save_cache=True) / CacheWriter | 自由读 | Yes (runner 自动) | 不手写路径; 不在 factor/strategy 外创建 |
@@ -37,7 +37,7 @@
 |------|---------|------|
 | `quant_core/` | 任何 auto-* plugin 的自动化脚本 | P1: 工具箱需人审, 不接受自动化更新 |
 | `.data/raw/` | 因子/策略代码 | P3: raw 不可直接消费, 更不可被研究代码写入 |
-| `factor/standard/` | 非 standardize.py 路径 | P5: 入库必须走 10 步原子事务 |
+| `.data/factor/code/` | 非 standardize.py 路径 | P5: 入库必须走 10 步原子事务 |
 | 其他 plugin 的 `agent/skills/` | 跨 plugin skill 脚本 | P4: 模块间引用不串内部细节 |
 
 ### 重数据路径约束
@@ -53,10 +53,10 @@
   .data/raw/ → raw_to_matrix → .data/matrix/ → factor/strategy 消费
 
 因子链:
-  factor/research/ → [spec→construct→backtest→align] → factor/standard/ → .data/cache/factor/
+  factor/ → [spec→construct→backtest→align] → .data/factor/code/ → .data/factor/result/
 
 策略链:
-  strategy/research/ → [spec→construct→backtest→align] → strategy/standard/ → .data/cache/strategy/
+  strategy/ → [spec→construct→backtest→align] → .data/strategy/code/ → .data/strategy/result/
 
 经验链:
   研究过程 → .data/experience/<pipeline>/ → ExperienceRetriever 检索 → 下次研究

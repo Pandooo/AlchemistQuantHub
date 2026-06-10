@@ -69,7 +69,7 @@ screen (清单筛选) → [triage 非空?] → review (粗读评估) → [值得
 | 废弃池 (discard) | 42 | 2026-05-08 Agent 粗读 |
 ```
 
-> 研究池**只反映"值得研究"的候选**, 不区分"已分配 / 未分配 / 已完成"; 是否真正研究, 看 `factor/research/<n>` 或 `strategy/research/<n>` 目录是否存在。
+> 研究池**只反映"值得研究"的候选**, 不区分"已分配 / 未分配 / 已完成"; 是否真正研究, 看 `factor/<n>` 或 `strategy/<n>` 目录是否存在。
 
 4. 显示清单层概况: gangtise 条目数 + manual 条目数
 

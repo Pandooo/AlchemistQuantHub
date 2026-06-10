@@ -1,6 +1,6 @@
 ---
 name: standard
-description: "策略标准化入库工具 — 把策略产物按 strategy/standard/<cat>/<name>/v{N}/ 标准包结构入库, 接入数据维护管线 (cache 第三层) + 注册定时跑批. 触发词：/auto-strategy-replicate:standard、标准化、入库、定版"
+description: "策略标准化入库工具 — 把策略产物按 .data/strategy/code/<cat>/<name>/v{N}/ 标准包结构入库, 接入数据维护管线 (result 域) + 注册定时跑批. 触发词：/auto-strategy-replicate:standard、标准化、入库、定版"
 ---
 
 # auto-strategy-replicate:standard

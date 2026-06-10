@@ -5,7 +5,7 @@
 ## 入库路径
 
 ```
-strategy/standard/{{CATEGORY}}/{{STRATEGY_CODE_LOWER}}/v{{VERSION}}/
+.data/strategy/code/{{CATEGORY}}/{{STRATEGY_CODE_LOWER}}/v{{VERSION}}/
 ├── strategy.py
 ├── SPEC.md
 ├── tags.yaml
@@ -34,4 +34,4 @@ strategy/standard/{{CATEGORY}}/{{STRATEGY_CODE_LOWER}}/v{{VERSION}}/
 ## 派生链更新
 
 - [ ] StateIndex 已扫描更新
-- [ ] cache 第三层已初始化
+- [ ] result 域已初始化

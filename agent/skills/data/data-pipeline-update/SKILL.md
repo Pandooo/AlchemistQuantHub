@@ -20,8 +20,8 @@ depends-on:
 produces:
   - 增量更新 plan (matrix/factor/strategy 拓扑层 + 并行单元)
   - .data/matrix/<name>.parquet + .md (通过 matrix)
-  - .data/cache/factor/... (通过 factor-standard)
-  - .data/cache/strategy/... (仅在已有策略维护入口可执行时)
+  - .data/factor/result/... (通过 factor-standard)
+  - .data/strategy/result/... (仅在已有策略维护入口可执行时)
   - .data/dq_reports/* (align/dq 报告)
   - .data/state_index.sqlite (通过 scanner/actions 重建或投影)
 ```
@@ -34,7 +34,7 @@ produces:
 |---|---|---|
 | raw | 各供应商 skill / 人工 / hook / cron | 只接收“已更新”事件和水位，不拉 raw |
 | matrix | `/auto-data:matrix` + `MatrixBuildExecutor` | 找受影响 matrix，决定 incremental/rebuild，调用 core executor 执行后验收 |
-| temp matrix | owner factor/strategy/research 管线 | 仅当 temp metadata 声明的上游 matrix 命中本轮更新时生成 L2 节点；不走 raw→matrix |
+| temp matrix | owner factor/strategy (一级即 research) 管线 | 仅当 temp metadata 声明的上游 matrix 命中本轮更新时生成 L2 节点；不走 raw→matrix |
 | factor cache | `/auto-data:factor-standard` | 用 matrix/temp_matrix 影响反查找因子，按拓扑更新 score/cache/analysis |
 | strategy cache | `StateIndex` + strategy runner/gateway | 找受影响策略；已有维护入口则执行，否则产出阻塞计划 |
 | align/dq | `/auto-data:align` + `/auto-data:dq` | 每轮更新后做一致性与质量检查 |
@@ -44,7 +44,7 @@ produces:
 - 不管理 raw 周期任务。raw 的供应商频率、quota、交易日历和抓取策略仍归 7 源 skill。
 - 不直接写 `.data/matrix`；matrix 节点执行只能通过 `/auto-data:matrix` / `MatrixBuildExecutor`，底层再调用 MatrixBuilder/MatrixUpdater。
 - 不把 `temp_*` 当基础 matrix 更新；temp matrix 物理落 `.data/temp_matrix/`, 由 owner 管线更新。
-- 不手写 `.data/cache/factor` 或 `.data/cache/strategy` 路径；factor 走 `factor-standard`，strategy 走现有 strategy runner/standard 维护入口。
+- 不手写 `.data/factor/result` 或 `.data/strategy/result` 路径；factor 走 `factor-standard`，strategy 走现有 strategy runner/standard 维护入口。
 - 不自行降窗口、改区间、跳过字段。遇到数据缺失或 matrix 越界，按 AGENTS.md 的数据妥协流程问用户。
 
 ## 输入

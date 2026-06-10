@@ -7,8 +7,8 @@ phase: 2
 depends-on:
   - "/auto-factor-physics:physics-extract → SPEC.md + THEORY.md"
 produces:
-  - "factor/research/{user}/{name}/exploration/factor.py"
-  - "factor/research/{user}/{name}/rounds/r{N}/"
+  - "factor/{user}/{name}/exploration/factor.py"
+  - "factor/{user}/{name}/rounds/r{N}/"
 next: backtest (共享)
 skip-allowed: true
 ---
@@ -115,8 +115,8 @@ construct 的 CP0-2 与共享 construct 一致, 只是额外检查 `THEORY.md` �
 
 | 产物 | 路径 |
 |------|------|
-| factor.py | `factor/research/{user}/{name}/exploration/factor.py` |
-| round 目录 | `factor/research/{user}/{name}/rounds/r{N}/` |
+| factor.py | `factor/{user}/{name}/exploration/factor.py` |
+| round 目录 | `factor/{user}/{name}/rounds/r{N}/` |
 | _metadata.json | `rounds/r{N}/_metadata.json` |
 
 ## §4 关联资源

@@ -106,13 +106,13 @@ Action 路由:
 
 ## §4 前置条件
 
-- `FactorClassRegistry().discover()` 能发现该因子, 或 `factor/standard/{cat}/{name}/v{N}/` 已落 (任一即可)
+- `FactorClassRegistry().discover()` 能发现该因子, 或 `.data/factor/code/{cat}/{name}/v{N}/` 已落 (任一即可)
 - 当前因子已有可读的研究轮次报告或标准化材料
 - 至少能读到以下材料中的两类:
-  - `factor/research/{user}/{name}/SPEC.md`
+  - `factor/{user}/{name}/SPEC.md`
   - 最新 `BACKTEST_REPORT.md`
   - 最新 `ALIGN_REPORT.md`
-  - 标准化版本目录 `factor/standard/{cat}/{name}/v{N}/` 内的 `factor.py` 类属性 + StateIndex 实体信息
+  - 标准化版本目录 `.data/factor/code/{cat}/{name}/v{N}/` 内的 `factor.py` 类属性 + StateIndex 实体信息
 
 ## §5 经验分类规则
 
@@ -181,15 +181,15 @@ USER_NAME=$(git config user.name 2>/dev/null || echo "$USER")
 - 确保 `.data/experience/INDEX.md` 存在
 - 确保用户目录结构存在: `.data/experience/auto-factor-replicate/{user}/entries/`、`.data/experience/auto-factor-replicate/{user}/factors/`、`.data/experience/auto-factor-replicate/{user}/SUMMARY.md`
 - 为当前用户和因子版本创建经验笔记模板: `.data/experience/auto-factor-replicate/{user}/factors/{name}_{version}.md`
-- 自动推断最新版本（若未显式传 `--version`，从 `factor/standard/{cat}/{name}/` 取 `latest` symlink 指向的 v{N}）
+- 自动推断最新版本（若未显式传 `--version`，从 `.data/factor/code/{cat}/{name}/` 取 `latest` symlink 指向的 v{N}）
 
 ### Step 2: 收集本次研究证据
 
 至少通读以下材料:
 
-1. `factor/research/{user}/{name}/SPEC.md`
+1. `factor/{user}/{name}/SPEC.md`
 2. 最新轮次报告（BACKTEST/ALIGN）
-3. 当前标准化版本目录 `factor/standard/{cat}/{name}/v{N}/` 内的 `factor.py` + StateIndex 实体信息
+3. 当前标准化版本目录 `.data/factor/code/{cat}/{name}/v{N}/` 内的 `factor.py` + StateIndex 实体信息
 
 目标不是重写报告，而是回答四个问题:
 - 这次**哪些改进**真正让结果更可信或更接近目标？

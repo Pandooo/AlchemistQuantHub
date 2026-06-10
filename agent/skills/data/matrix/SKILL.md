@@ -78,8 +78,8 @@ temp_<src>_<region>_<asset>_<category>_<freq>_<indicator>
 | 输入名 | 读入口 | 写入口 | 物理路径 | 更新入口 |
 |---|---|---|---|---|
 | 非 `temp_` (raw 类) | `MatrixAdapter.get_matrix()` | `MatrixBuilder.build_base_matrix()` | `.data/matrix/` | `MatrixBuilder.update()` / `MatrixUpdater` |
-| 非 `temp_` (factor 类) | `MatrixAdapter.get_matrix()` | `MatrixBuilder.build_factor_frame()` | `.data/matrix/` | owner factor/research 管线重建 |
-| `temp_...` | `MatrixAdapter.get_matrix()` | `MatrixBuilder.build_temp_matrix()` | `.data/temp_matrix/` | owner factor/strategy/research 管线 |
+| 非 `temp_` (factor 类) | `MatrixAdapter.get_matrix()` | `MatrixBuilder.build_factor_frame()` | `.data/matrix/` | owner factor (一级即 research) 管线重建 |
+| `temp_...` | `MatrixAdapter.get_matrix()` | `MatrixBuilder.build_temp_matrix()` | `.data/temp_matrix/` | owner factor/strategy (一级即 research) 管线 |
 
 `MatrixBuilder.route(name)` 和 CLI `routes` 是路由事实源。
 

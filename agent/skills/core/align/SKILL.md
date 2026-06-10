@@ -73,7 +73,7 @@ skip-allowed: false
 ### 3.2 standard 契约测试
 
 ```python
-# 遍历 factor/standard/<cat>/<name>/v{N}/tests/test_contract.py
+# 遍历 .data/factor/code/<cat>/<name>/v{N}/tests/test_contract.py
 # 每个跑: pytest <test_path> -q
 # 失败 → 记录 standard 包路径 + 错误摘要
 ```
@@ -138,7 +138,7 @@ def public_symbols(init_path: Path) -> set[str]:
   "core_version_proposed": "1.0.0a7",
   "checks": {
     "tests": {"status": "PASS", "passed": 153, "failed": 0},
-    "standard": {"status": "FAIL", "broken_packages": ["factor/standard/value/bp_mrq/v1"], "errors": [...]},
+    "standard": {"status": "FAIL", "broken_packages": [".data/factor/code/value/bp_mrq/v1"], "errors": [...]},
     "cache": {"status": "PASS", "compared": 5, "max_abs_diff": 3.2e-7},
     "interfaces": {"status": "PASS", "added": ["NNScorer.fit_partial"], "removed": [], "changed": []}
   },

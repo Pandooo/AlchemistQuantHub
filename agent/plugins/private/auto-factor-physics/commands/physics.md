@@ -6,7 +6,7 @@ allowed-tools: [Read]
 phase: orchestrator
 depends-on: []
 produces:
-  - "factor/research/<user>/<name>/manifest.json (pipeline_method 事实源)"
+  - "factor/<user>/<name>/manifest.json (pipeline_method 事实源)"
   - "StateIndex factor_research 实体 (本 command 唯一维护)"
 next: 条件路由 — arxiv-fetch / physics-extract / physics-construct / backtest / physics-improve / physics-align / standard / experience 之一
 skip-allowed: true
@@ -14,7 +14,7 @@ skip-allowed: true
 
 # /auto-factor-physics:physics — 物理因子研究流程总控
 
-扫描 `factor/research/` 下所有物理因子的流程状态，以仪表盘形式展示进度，并基于**条件路由**自动执行下一步：检测到下一步后直接调用对应 skill，不等待用户确认；每个 skill 执行完毕后自动重新扫描状态，继续路由，直到流程完成或遇到中断条件。
+扫描 `factor/` 下所有物理因子的流程状态，以仪表盘形式展示进度，并基于**条件路由**自动执行下一步：检测到下一步后直接调用对应 skill，不等待用户确认；每个 skill 执行完毕后自动重新扫描状态，继续路由，直到流程完成或遇到中断条件。
 
 **中断条件** (仅以下情况使用 AskUserQuestion 中断)：
 
@@ -30,7 +30,7 @@ skip-allowed: true
 | arXiv ID | 匹配 `\d{4}\.\d{4,5}` | → Step 3 (arxiv-fetch, 论文模式) |
 | 本地 PDF | 文件路径存在且 `.pdf` 结尾 | → Step 3 (arxiv-fetch, 论文模式) |
 | 主题描述 | 引号包裹的物理概念 | → Step 3 (physics-extract, 理论模式, 跳过 arxiv-fetch) |
-| 因子名 | `factor/research/{user}/{name}/` 存在 | → Step 2 (状态扫描 + 恢复路由) |
+| 因子名 | `factor/{user}/{name}/` 存在 | → Step 2 (状态扫描 + 恢复路由) |
 | `status` / 无参数 | — | → Step 2 (仪表盘模式) |
 
 ## §2 流程图（条件路由）
@@ -90,7 +90,7 @@ skip-allowed: true
 
 ## §3 状态仪表盘 (StateIndex)
 
-**流程事实源**: `factor/research/<user>/<name>/manifest.json` — 每个研究项目一份, 记录 `pipeline_method`。物理因子默认是 `auto-factor-physics / physics_research`。
+**流程事实源**: `factor/<user>/<name>/manifest.json` — 每个研究项目一份, 记录 `pipeline_method`。物理因子默认是 `auto-factor-physics / physics_research`。
 
 **仪表盘**: StateIndex (entity 表 + pipeline_run 表) — 由本 command **唯一维护**，各 skill 不直接写入，完成自身阶段后由本 command 触发 StateIndex 扫描更新。
 
@@ -126,14 +126,14 @@ physics_factors = [e for e in entities if e.get("pipeline_method", {}).get("plug
 | 阶段 | 完成标志 | 说明 |
 |------|----------|------|
 | Phase 0.1 (arxiv-fetch) | `.data/literature/arxiv/{arxiv_id}/paper.pdf` 存在 | 有论文时 |
-| Phase 0.2 (physics-extract) | `factor/research/{path}/SPEC.md` + `THEORY.md` 存在 | `{path}` = `{user}/{name}` |
-| Phase 2 (construct) | `factor/research/{path}/exploration/factor.py` + `rounds/r*/_metadata.json` 存在 | |
+| Phase 0.2 (physics-extract) | `factor/{path}/SPEC.md` + `THEORY.md` 存在 | `{path}` = `{user}/{name}` |
+| Phase 2 (construct) | `factor/{path}/exploration/factor.py` + `rounds/r*/_metadata.json` 存在 | |
 | Phase 2 数据支线 | `data/pipeline/sources/<group>/<dataset>/` 或 research 临时 `exploration/build*matrix*.py` | 数据缺口补齐 |
 | Phase 3 score | `_metadata.json.phases.factor_scores = done` + `score.parquet` / `score_params.json` | 共享 `run_factor.py` |
 | Phase 3 backtest | `_metadata.json.phases.backtest_factors = done` + `params.json` / `summary.parquet` / `factor_quick_check.json` | 共享 `run_backtest.py` + `run_score_backtest` |
 | Phase 3 顶层 | `rounds/r*/BACKTEST_REPORT.md` 存在 | 回测汇总 |
 | Phase 2.5 (improve) | `rounds/r{N+1}/_metadata.json` 含 `improve_summary` | 改进后新 round |
-| Phase 4 (标准化) | `factor/standard/{cat}/{name}/v*/` 下有版本目录 | |
+| Phase 4 (标准化) | `.data/factor/code/{cat}/{name}/v*/` 下有版本目录 | |
 | 经验 | `.data/experience/auto-factor-physics/{user}/factors/{name}_{version}.md` 存在 | 旁路由 |
 
 **目标因子上下文属性**:
@@ -243,6 +243,6 @@ physics_factors = [e for e in entities if e.get("pipeline_method", {}).get("plug
 | skill (主线, 共享) | [[agent/skills/factor/standard/SKILL.md\|standard]] | Phase 4 标准化入库 |
 | skill (旁路由, 共享) | [[agent/skills/factor/experience/SKILL.md\|experience]] | 经验蒸馏 |
 | 跨插件 skill | [[agent/skills/data/matrix/SKILL.md\|matrix]] (auto-data) | 数据缺口补齐 |
-| 派生产物 | `factor/research/<user>/<name>/manifest.json` | per-research 流水线方法事实源 |
+| 派生产物 | `factor/<user>/<name>/manifest.json` | per-research 流水线方法事实源 |
 | 派生产物 | StateIndex (`query.list_entities("factor_research")`) | 全局状态仪表盘 |
 | 经验落点 | `.data/experience/auto-factor-physics/{user}/factors/` | standard 后旁路由写入 |

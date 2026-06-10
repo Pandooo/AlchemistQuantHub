@@ -21,7 +21,7 @@ codex:
 - **默认模式**: Codex explorer。读取 SPEC / 原始报告 / `factor.py` / `strategy.py` / round 产物, 输出偏差报告和修复范围。
 - **可写模式**: 仅当用户明确要求“按审计结果修复代码”且主 agent 给出单一写入范围时, 可切换 Codex worker。worker 必须声明写入路径, 不得碰 raw / matrix / cache / standard 包。
 - **SPEC 优先**: 如果实现与 SPEC 不一致, 先停下来说明差异; 用户确认后先改 SPEC 版本记录, 再改代码。
-- **受限写入范围**: 仅限用户请求对应的 `factor/research/<user>/<name>/` 或 `strategy/research/<user>/<cat>/<name>/` 目录, 以及该轮审计报告。跨目录改动必须交还主 agent。
+- **受限写入范围**: 仅限用户请求对应的 `factor/<user>/<name>/` 或 `strategy/<user>/<cat>/<name>/` 目录, 以及该轮审计报告。跨目录改动必须交还主 agent。
 
 ## 审计流程（严格按序执行）
 

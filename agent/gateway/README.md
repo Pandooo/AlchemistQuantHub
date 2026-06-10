@@ -4,7 +4,7 @@
 
 ## 用途
 
-把 `factor/standard/` 和 `strategy/standard/` 在 StateIndex 中注册的 cron 表达式真正驱动起来. **没有 gateway 的话, 标准化只是冻结了一个版本, 数据不会随行情自动延展.**
+把 `.data/factor/code/` 和 `.data/strategy/code/` 在 StateIndex 中注册的 cron 表达式真正驱动起来. **没有 gateway 的话, 标准化只是冻结了一个版本, 数据不会随行情自动延展.**
 
 ## 目录结构
 
@@ -71,19 +71,19 @@ gateway:
 ```bash
 .venv/bin/python3 -m agent.gateway.tasks.strategy_increment --only <strategy>
 # task wrapper 从 registry + config/settings.yaml 解析 runner 参数:
-# start_date=2026-05-09, end_date=2026-05-10, cache_root={paths.cache.strategy}
+# start_date=2026-05-09, end_date=2026-05-10, cache_root={paths.strategy.result}
 ```
 
 - **隔离安全**: 任一标准包代码 bug 不会拖垮调度器主进程
 - **失败处理**: subprocess 退出码 ≠ 0 → notifier 通知 + 结果对象落 settings 派生 cache 子目录
-- **增量窗口推断**: 读 `{paths.cache.strategy}/{style}/{name}/nav.parquet` 末日, `start_date = last + 1`, `end_date = today`
+- **增量窗口推断**: 读 `{paths.strategy.result}/{style}/{name}/nav.parquet` 末日, `start_date = last + 1`, `end_date = today`
 
 ## 与因子/策略流水线协同
 
 | skill | 何时把任务交给 gateway |
 |---|---|
-| `factor/standard` | `standardize.py` 触发 `scan_factor_standard()` 写入 StateIndex, gateway 自动接管增量 |
-| `strategy/standard` | 同款, 触发 `scan_strategy_standard()` 写入 StateIndex |
+| `.data/factor/code` | `standardize.py` 触发 `scan_factor_standard()` 写入 StateIndex, gateway 自动接管增量 |
+| `.data/strategy/code` | 同款, 触发 `scan_strategy_standard()` 写入 StateIndex |
 
 ## CC Hooks 守卫
 
@@ -104,7 +104,7 @@ gateway:
 |---|---|---|---|
 | StateIndex 变更检测 | 手动触发 | hook: StateIndex entity 新增/变更 → 自动 init_factor | 高 |
 | matrix 更新级联 | 无 | hook: matrix 落地 → 级联触发依赖该 matrix 的所有 factor 增量 | 高 |
-| cache 路径迁移 | 无 | settings.yaml `paths.cache.factor` 变更后自动迁移已有 cache | 中 |
+| cache 路径迁移 | 无 | settings.yaml `paths.factor.result` 变更后自动迁移已有 cache | 中 |
 | Web API 状态查询 | CLI `status` | HTTP endpoint `/api/gateway/status` (web 模块就绪后启用) | 中 |
 | 任务队列 | file-based (subprocess) | Redis queue + 优先级 | 低 |
 | 跨 worker 分布式 | 单机 asyncio | worker pool + 优先级抢占 | 低 |
@@ -123,4 +123,4 @@ gateway:
 
 - ❌ **手工改 `.data/cache/<...>/nav.parquet`** 后再跑 daemon (会与 gateway 增量窗口推断冲突)
 - ❌ **subprocess 调用方式不要改 import** (因子/策略代码 bug 会拖垮调度器)
-- ❌ **不要在 gateway 里直接 import factor/standard 代码** (走 subprocess 隔离)
+- ❌ **不要在 gateway 里直接 import .data/factor/code 代码** (走 subprocess 隔离)

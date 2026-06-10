@@ -36,7 +36,7 @@ CLAUDE.md P3: raw (不可消费) → matrix (统一入口) → cache (自由读)
 
 | 层 | 路径 | 优先级 | 探索方式 |
 |---|---|---|---|
-| **L3 cache** | `.data/cache/factor/<style>/<name>/<indicator>.parquet` / `.data/cache/strategy/<style>/<name>/<indicator>.parquet` / legacy `<user>_<module>_<name>` | 1️⃣ | `ls .data/cache/` → Read 子目录 README/manifest → 确认覆盖 |
+| **L3 cache** | `.data/factor/result/<style>/<name>/<indicator>.parquet` / `.data/strategy/result/<style>/<name>/<indicator>.parquet` / legacy `<user>_<module>_<name>` | 1️⃣ | `ls .data/cache/` → Read 子目录 README/manifest → 确认覆盖 |
 | **L2 matrix** | `.data/matrix/<name>.parquet` + 同名 `.md` (4 节强制) | 2️⃣ | Read `.data/matrix/catalog.md` → 命中后 Read `.md` 4 节; 语义模糊时 `MatrixCatalog.suggest/search_md/get_by_field` 二次检索 |
 | **L1 raw** | `.data/raw/<source>/...` | 3️⃣ | Read `.data/raw/README.md` + `.data/raw/FIELD_INDEX.md` + 数据集 README |
 | **外部源** | `/auto-data:<source>` | 4️⃣ | 三层都缺时建议主 agent 路由 (你不拉) |

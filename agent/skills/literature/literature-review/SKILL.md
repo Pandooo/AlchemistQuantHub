@@ -183,4 +183,4 @@ pm.discard_from_any(doc_id=doc_id, reason="...", by="agent")
 ## 上下游
 
 - 上游: `literature-screen` 推送的 triage 条目
-- 下游: research 池条目 → `auto-factor-replicate` / `auto-strategy-replicate` 派发研究复现; research 池本身**不维护**研究状态 (不再有 link_strategy / assign_worker), 是否真正研究由 `factor/research/<n>` 或 `strategy/research/<n>` 目录存在性反映
+- 下游: research 池条目 → `auto-factor-replicate` / `auto-strategy-replicate` 派发研究复现; research 池本身**不维护**研究状态 (不再有 link_strategy / assign_worker), 是否真正研究由 `factor/<n>` 或 `strategy/<n>` 目录存在性反映

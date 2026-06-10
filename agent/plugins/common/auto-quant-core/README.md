@@ -34,7 +34,7 @@ auto-quant-core/
 - **`/auto-factor-replicate:backtest` 业务嗅探 SUSPECT / `/auto-strategy-replicate:align`** 反馈 quant_core bug → 路由本插件 improve
 - **`/auto-data:dq`** 暴露 align 算法缺陷 → 路由本插件 improve
 - **`/auto-scaffold:audit --check standard`** 暴露 standard 包不兼容 → 路由本插件 align
-- **任何 quant_core 改动 archive 后**, 上游 standard 包 (factor/standard, strategy/standard) 在下次标准化时同步 core_version
+- **任何 quant_core 改动 archive 后**, 上游 standard 包 (.data/factor/code, .data/strategy/code) 在下次标准化时同步 core_version
 
 ## 与 quant_core 的依赖
 
@@ -47,7 +47,7 @@ agent/skills/core/{improve,align,archive}/scripts/*.py
    ↓
 读/写 quant_core/<sub>/*.py
 读 quant_core/version/{current,compatibility}.yaml + 9 个子模块单测
-读 factor/standard + strategy/standard 契约测试
+读 .data/factor/code + .data/strategy/code 契约测试
 读 settings 派生 cache 路径复算
    ↓
 写 quant_core/version/current.yaml (archive)

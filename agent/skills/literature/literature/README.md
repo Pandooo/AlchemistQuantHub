@@ -45,7 +45,7 @@ entries = cat.list_all(source="gangtise", date_start="20260101")
 - **路径解析**: `pool_manager._PROJECT_ROOT = parents[4]` (skills/shared/literature → AQH 项目根)
 - **`unified_view._PROJECT_ROOT = parents[5]` (因多了 catalog 一层)
 - **零 OSS 依赖**: 与 AAQ 不同, AQH 当前未启用 OSS 同步, write 操作不再触发 sync_push (按 `feedback_oss_defer` 备忘)
-- **research 池只存候选**: 不再含 `linked_research` / `worker_assigned` 状态字段, 也不再提供 `link_research` / `assign_worker` / `link_strategy` 等状态变更方法; 研究是否真正发生由 `factor/research/<n>` 或 `strategy/research/<n>` 目录的存在性反映, 不在池内冗余
+- **research 池只存候选**: 不再含 `linked_research` / `worker_assigned` 状态字段, 也不再提供 `link_research` / `assign_worker` / `link_strategy` 等状态变更方法; 研究是否真正发生由 `factor/<n>` 或 `strategy/<n>` 目录的存在性反映, 不在池内冗余
 
 ## 运行 enrich (一次性)
 

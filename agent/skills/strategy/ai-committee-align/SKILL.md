@@ -24,7 +24,7 @@ skip-allowed: false
 
 ```bash
 .venv/bin/python3 agent/skills/strategy/ai-committee-align/scripts/align_audit.py \
-  --strategy-py strategy/research/<user>/<cat>/<name>/exploration/strategy.py \
+  --strategy-py strategy/<user>/<cat>/<name>/exploration/strategy.py \
   --feature-pack rounds/r1/feature_packs/2024-02-01.json \
   --ledger-dir rounds/r1/decision_ledger
 ```

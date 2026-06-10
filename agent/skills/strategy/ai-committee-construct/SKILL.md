@@ -5,7 +5,7 @@ argument-hint: [research_dir] --round rN
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 phase: 5
 depends-on: ["decision_ledger 已存在并校验通过"]
-produces: ["strategy/research/<user>/<cat>/<name>/exploration/strategy.py"]
+produces: ["strategy/<user>/<cat>/<name>/exploration/strategy.py"]
 next: /auto-strategy-ai-committee:backtest
 skip-allowed: false
 ---
@@ -25,7 +25,7 @@ skip-allowed: false
 
 ```bash
 .venv/bin/python3 agent/skills/strategy/ai-committee-construct/scripts/construct_replay_strategy.py \
-  strategy/research/<user>/<cat>/<name> \
+  strategy/<user>/<cat>/<name> \
   --round r1
 ```
 
@@ -37,11 +37,11 @@ skip-allowed: false
 
 ```bash
 .venv/bin/python3 agent/skills/strategy/ai-committee-construct/scripts/replay_ledger_nav.py \
-  --ledger-dir strategy/research/<user>/<cat>/<name>/rounds/rN/decision_ledger \
+  --ledger-dir strategy/<user>/<cat>/<name>/rounds/rN/decision_ledger \
   --start-date 2024-01-31 \
   --end-date 2025-12-31 \
-  --output-csv strategy/research/<user>/<cat>/<name>/rounds/rN/results/nav.csv \
-  --output-json strategy/research/<user>/<cat>/<name>/rounds/rN/results/nav_metrics.json
+  --output-csv strategy/<user>/<cat>/<name>/rounds/rN/results/nav.csv \
+  --output-json strategy/<user>/<cat>/<name>/rounds/rN/results/nav_metrics.json
 ```
 
 默认股票收益用 `ricequant_cn_eq_stock_quote_1d_close`, 基准用 `ricequant_cn_eq_index_quote_1d_close` 的 `000906.XSHG`。如需正式复权收益口径, 显式传入 `--stock-close-matrix ricequant_cn_eq_stock_quote_1d_close_adj --stock-close-metadata-md .data/matrix/ricequant_cn_eq_stock_quote_1d_close_adj.md`。

@@ -46,8 +46,8 @@ skip-allowed: true
 
 | 类型 | 搜索路径 | 入口脚本 | Runner |
 |---|---|---|---|
-| factor | `factor/research/{user}/{name}/` | `exploration/factor.py` 或 `train.py` | `run_factor.py` + `run_backtest.py` |
-| strategy | `strategy/research/{user}/{style}/{name}/` | `exploration/strategy.py` | `run_backtest.py` |
+| factor | `factor/{user}/{name}/` | `exploration/factor.py` 或 `train.py` | `run_factor.py` + `run_backtest.py` |
+| strategy | `strategy/{user}/{style}/{name}/` | `exploration/strategy.py` | `run_backtest.py` |
 
 入口脚本: [[agent/skills/compute/autodl/scripts/pack.py|pack.py]] 自动检测目标类型、matrix/temp_matrix 依赖、GPU 依赖、round 目录和入口命令。对动态注册的多因子 `factor.py`，pack 会复用 `quant_core.factor.factor_class_registry.load_factor_classes()` 抽取真实 `dependencies/masks/post_processing`。代码包会包含目标目录、`quant_core/`、runner 脚本和 `data/` 管线源码；实际数据只按 manifest 中的 matrix/temp_matrix 清单同步。
 
@@ -277,10 +277,10 @@ run.sh 退出非 0 时，不直接判定白跑；先 collect 核心产物，再�
 ```bash
 .venv/bin/python3 agent/skills/compute/autodl/scripts/tri_site_factor_state.py coordinator \
   --target {name} \
-  --round-rel factor/research/{user}/{name}/rounds/r{N} \
-  --round-dir factor/research/{user}/{name}/rounds/r{N} \
-  --factor-py factor/research/{user}/{name}/exploration/factor.py \
-  --spec-md factor/research/{user}/{name}/SPEC.md \
+  --round-rel factor/{user}/{name}/rounds/r{N} \
+  --round-dir factor/{user}/{name}/rounds/r{N} \
+  --factor-py factor/{user}/{name}/exploration/factor.py \
+  --spec-md factor/{user}/{name}/SPEC.md \
   --state-dir logs/runs/{name}_tri_site_state \
   --remote westb=root@HOST:PORT:PASSWORD \
   --remote bjb1=root@HOST:PORT:PASSWORD \
@@ -299,10 +299,10 @@ run.sh 退出非 0 时，不直接判定白跑；先 collect 核心产物，再�
 .venv/bin/python3 agent/skills/compute/autodl/scripts/tri_site_factor_state.py worker \
   --site local \
   --target {name} \
-  --round-rel factor/research/{user}/{name}/rounds/r{N} \
-  --round-dir factor/research/{user}/{name}/rounds/r{N} \
-  --factor-py factor/research/{user}/{name}/exploration/factor.py \
-  --spec-md factor/research/{user}/{name}/SPEC.md \
+  --round-rel factor/{user}/{name}/rounds/r{N} \
+  --round-dir factor/{user}/{name}/rounds/r{N} \
+  --factor-py factor/{user}/{name}/exploration/factor.py \
+  --spec-md factor/{user}/{name}/SPEC.md \
   --state-dir logs/runs/{name}_tri_site_state \
   --min-workers 3 --max-workers 3 \
   --worker-interval 60

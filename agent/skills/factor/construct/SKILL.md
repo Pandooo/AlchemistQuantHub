@@ -7,8 +7,8 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion, Agent]
 phase: 2
 depends-on: ["/auto-factor-replicate:spec → SPEC.md"]
 produces:
-  - "factor/research/{user}/{name}/exploration/factor.py"
-  - "factor/research/{user}/{name}/rounds/r{N}/"
+  - "factor/{user}/{name}/exploration/factor.py"
+  - "factor/{user}/{name}/rounds/r{N}/"
 next: /auto-factor-replicate:backtest
 skip-allowed: true
 ---
@@ -65,15 +65,15 @@ skip-allowed: true
 
 ### §1.1 前置条件
 
-- `factor/research/{user}/{factor_name}/SPEC.md` 存在 (通过 `FactorClassRegistry().discover()` 动态发现, `_path_index.yaml` 范式已废弃)
+- `factor/{user}/{factor_name}/SPEC.md` 存在 (通过 `FactorClassRegistry().discover()` 动态发现, `_path_index.yaml` 范式已废弃)
 - SPEC 已通过 [[agent/skills/factor/spec/scripts/validate_spec.py|validate_spec.py]] 校验
 
 ### §1.2 配套工具
 
 | 工具 | 用途 | 用法 |
 |------|------|------|
-| [[agent/skills/factor/construct/scripts/scaffold.py\|scaffold.py]] | 从 SPEC.md header 渲染 factor.py (走 `quant_core.factor.templates`) | `.venv/bin/python3 agent/skills/factor/construct/scripts/scaffold.py factor/research/{user}/{name}/SPEC.md` |
-| [[agent/skills/factor/construct/scripts/run_checkpoints.py\|run_checkpoints.py]] | 跑 CP0-2 (validate / topology / execute_factor 5-bar smoke), 通过后创建/复用 rounds/rN 并写 `_metadata.json` | `.venv/bin/python3 agent/skills/factor/construct/scripts/run_checkpoints.py factor/research/{user}/{name}` |
+| [[agent/skills/factor/construct/scripts/scaffold.py\|scaffold.py]] | 从 SPEC.md header 渲染 factor.py (走 `quant_core.factor.templates`) | `.venv/bin/python3 agent/skills/factor/construct/scripts/scaffold.py factor/{user}/{name}/SPEC.md` |
+| [[agent/skills/factor/construct/scripts/run_checkpoints.py\|run_checkpoints.py]] | 跑 CP0-2 (validate / topology / execute_factor 5-bar smoke), 通过后创建/复用 rounds/rN 并写 `_metadata.json` | `.venv/bin/python3 agent/skills/factor/construct/scripts/run_checkpoints.py factor/{user}/{name}` |
 
 ---
 
@@ -105,7 +105,7 @@ skip-allowed: true
 | 路径 | 何时使用 | 落点 | 后续要求 |
 |---|---|---|---|
 | **A. 直接注册到 data pipeline** | matrix 语义已清楚、会被多个因子/策略复用、或 raw→matrix 逻辑稳定 | `data/pipeline/sources/<group>/<dataset>/` + README/CLI/CATALOG | SPEC §5 直接记录 pipeline provenance; factor.py 只声明 `Dependency` |
-| **B. research 临时草稿 → standard 迁移** | 研报字段披露不足、特征清单仍在探索、需要先跑 r1 验证 | `factor/research/<user>/<name>/exploration/build*matrix*.py` | SPEC 必须标明 `provisional_matrix_builder`; 进入 `/auto-factor-replicate:standard` 前迁移到 data pipeline, research 旧脚本改 wrapper |
+| **B. research 临时草稿 → standard 迁移** | 研报字段披露不足、特征清单仍在探索、需要先跑 r1 验证 | `factor/<user>/<name>/exploration/build*matrix*.py` | SPEC 必须标明 `provisional_matrix_builder`; 进入 `/auto-factor-replicate:standard` 前迁移到 data pipeline, research 旧脚本改 wrapper |
 
 **禁止**: r1 成功后直接把带有 raw→matrix 实逻辑的 `exploration/build*matrix*.py` 留在 research 中标准化。standard 包不会携带 exploration helper, 这样会丢失 matrix 可复现链路。
 
@@ -286,10 +286,10 @@ from quant_core.scorer import ic_score             # 仅 runner 内部用
 ### §4.1 因子代码骨架 (exploration/factor.py)
 
 ```python
-# factor/research/{user}/{name}/exploration/factor.py
+# factor/{user}/{name}/exploration/factor.py
 """
 Factor: {factor_code}
-SPEC: factor/research/{user}/{name}/SPEC.md (v{N})
+SPEC: factor/{user}/{name}/SPEC.md (v{N})
 """
 
 from __future__ import annotations
@@ -358,7 +358,7 @@ from quant_core.utils.round_manager import get_current_round_dir, next_round_dir
 
 round_dir = get_current_round_dir(base_dir)  # 若 latest 尚未进入 backtest, 复用
 round_dir = round_dir or next_round_dir(base_dir)
-# → factor/research/{user}/{name}/rounds/r1/  (或 r2 / r3 / ... 按已有轮次递增)
+# → factor/{user}/{name}/rounds/r1/  (或 r2 / r3 / ... 按已有轮次递增)
 save_round_metadata(round_dir, phases={"construct": "done"}, factor_codes=[...])
 ```
 
@@ -433,11 +433,11 @@ CP1 (数据 dry-load):    PASS — close (5×300) bp_mrq (5×300), 5 bar shape O
 CP2 (5-bar smoke):      PASS — factor_values 非空 + cs_std=0.45 + null_rate=3.2%
 
 生成文件:
-  factor/research/{user}/{name}/exploration/factor.py            ← 主稳定本
-  factor/research/{user}/{name}/rounds/r{N}/                     ← 轮次目录
-  factor/research/{user}/{name}/rounds/r{N}/_metadata.json       ← {factor_codes, phases}
+  factor/{user}/{name}/exploration/factor.py            ← 主稳定本
+  factor/{user}/{name}/rounds/r{N}/                     ← 轮次目录
+  factor/{user}/{name}/rounds/r{N}/_metadata.json       ← {factor_codes, phases}
 
-下一步: /auto-factor-replicate:backtest factor/research/{user}/{name} --round r{N}
+下一步: /auto-factor-replicate:backtest factor/{user}/{name} --round r{N}
 ```
 
 ### §4.6 ASK 触发点
@@ -486,5 +486,5 @@ construct 完成 (CP0-2 全 PASS + r{N} 创建) 后:
 | Python API | `quant_core.factor.runner.topological_layers` | 拓扑校验 (§3.1) |
 | Python API | `quant_core.data.matrix.MatrixAdapter` (load_panel / load_state_panel / state_at) | exploration 脚本数据消费安全入口 (§0 数据消费硬约束) |
 | Python API | `quant_core.utils.round_manager` (next_round_dir / save_round_metadata) | rounds/r{N} 创建 (§4.2) |
-| 派生产物 | `factor/research/{user}/{name}/exploration/factor.py` | 主稳定本 (§4.5) |
-| 派生产物 | `factor/research/{user}/{name}/rounds/r{N}/_metadata.json` | round 级 phases 状态 (§4.2) |
+| 派生产物 | `factor/{user}/{name}/exploration/factor.py` | 主稳定本 (§4.5) |
+| 派生产物 | `factor/{user}/{name}/rounds/r{N}/_metadata.json` | round 级 phases 状态 (§4.2) |

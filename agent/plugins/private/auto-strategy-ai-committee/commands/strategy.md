@@ -6,10 +6,10 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 phase: orchestrator
 depends-on: []
 produces:
-  - "strategy/research/<user>/<cat>/<name>/manifest.json (pipeline_method 事实源)"
+  - "strategy/<user>/<cat>/<name>/manifest.json (pipeline_method 事实源)"
   - "rounds/r{N}/feature_packs/"
   - "rounds/r{N}/decision_ledger/"
-  - "strategy/standard/<cat>/<name>/v{N}/"
+  - ".data/strategy/code/<cat>/<name>/v{N}/"
 next: 条件路由 — ai-committee-spec / ai-committee-feature-pack / ai-committee-committee-run / ai-committee-decision-ledger / ai-committee-construct / backtest / ai-committee-align / ai-committee-standard / experience
 skip-allowed: true
 ---
@@ -74,7 +74,7 @@ spec
 | construct | `exploration/strategy.py` + `rounds/r{N}/CONSTRUCT_LOG.md` |
 | backtest | `rounds/r{N}/BACKTEST_REPORT.md` |
 | align | `rounds/r{N}/ALIGN_REPORT.md` |
-| standard | `strategy/standard/<cat>/<name>/v{N}/` |
+| standard | `.data/strategy/code/<cat>/<name>/v{N}/` |
 | experience | `.data/experience/auto-strategy-ai-committee/<user>/` |
 
 ## §5 ASK 触发点

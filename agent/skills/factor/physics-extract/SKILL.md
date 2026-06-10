@@ -6,9 +6,9 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion, Agent]
 phase: 0.2
 depends-on: ["/auto-factor-physics:arxiv-fetch → 论文 PDF (可选)"]
 produces:
-  - "factor/research/{user}/{name}/SPEC.md"
-  - "factor/research/{user}/{name}/THEORY.md"
-  - "factor/research/{user}/{name}/manifest.json"
+  - "factor/{user}/{name}/SPEC.md"
+  - "factor/{user}/{name}/THEORY.md"
+  - "factor/{user}/{name}/manifest.json"
 next: /auto-factor-physics:physics-construct
 skip-allowed: false
 ---
@@ -156,9 +156,9 @@ SPEC header 必须包含:
 
 | 产物 | 路径 | 说明 |
 |------|------|------|
-| SPEC.md | `factor/research/{user}/{name}/SPEC.md` | 正式因子规约 |
-| THEORY.md | `factor/research/{user}/{name}/THEORY.md` | 物理推导记录 |
-| manifest.json | `factor/research/{user}/{name}/manifest.json` | pipeline_method = auto-factor-physics |
+| SPEC.md | `factor/{user}/{name}/SPEC.md` | 正式因子规约 |
+| THEORY.md | `factor/{user}/{name}/THEORY.md` | 物理推导记录 |
+| manifest.json | `factor/{user}/{name}/manifest.json` | pipeline_method = auto-factor-physics |
 
 ## §5 关联资源
 

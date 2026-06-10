@@ -40,8 +40,8 @@ skip-allowed: false
 | 改 attribution | 新增 BarraStyle / 修 BHB 闭包 | ✅ |
 | 改 optimizer | 新增 cvxpy 约束, 修 MV 协方差估计 | ✅ |
 | **改算子公式** (`quant_core/factor/ops/operators/*.md`) | P8 公式文档评审, 不走本 skill ❌ | |
-| 修业务因子代码 (`factor/research/`) | 走 `/auto-factor-replicate:construct` ❌ | |
-| 修业务策略代码 (`strategy/research/`) | 走 `/auto-strategy-replicate:construct` ❌ | |
+| 修业务因子代码 (`factor/`) | 走 `/auto-factor-replicate:construct` ❌ | |
+| 修业务策略代码 (`strategy/`) | 走 `/auto-strategy-replicate:construct` ❌ | |
 | 接入新数据源 | 走 `/auto-data:<source>` ❌ | |
 
 ---
@@ -71,7 +71,7 @@ Step 1: 解析意图
 
 Step 2: 契约影响自检 (★ 关键)
         - 跑 check_contract.py: diff quant_core/__init__.py 与 quant_core/README.md "Public Interfaces" 章节
-        - 跑 grep, 反查改动符号在 factor/standard / strategy/standard / agent/skills 中的引用
+        - 跑 grep, 反查改动符号在 .data/factor/code / .data/strategy/code / agent/skills 中的引用
         - 方案必须先回答: 是否能泛化为模块能力 / 参数 / registry / adapter, 是否默认静默且兼容旧行为
         - 影响范围 → AskUser:
           [1] 不破坏向后兼容 (新增功能 / 修 bug) → minor / patch bump
