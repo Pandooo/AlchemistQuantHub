@@ -1,5 +1,8 @@
 """check_matrix — .data/matrix/CATALOG.md ↔ 实际 .parquet + .md 一致, 且 .md 4 节强制.
 
+4 节定义与 quant_core/data/adapter/md_generator.py 的 render() 对齐 (唯一事实源):
+  ## 1. 来源信息 / ## 2. raw 使用描述|上游 matrix 描述 / ## 3. 使用限制 + 数据局限 / ## 4. 数据替代方向
+
 优先调 quant_core.data.align.audit (若可用), 否则降级为简单 walk 检查.
 """
 from __future__ import annotations
@@ -7,7 +10,12 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-REQUIRED_SECTIONS = ("## 来源", "## 字段", "## 时间口径", "## 局限")
+REQUIRED_SECTION_PATTERNS: tuple[tuple[str, re.Pattern], ...] = (
+    ("## 1. 来源信息", re.compile(r"^## 1\. 来源信息", re.M)),
+    ("## 2. raw 使用描述 (或 上游 matrix 描述)", re.compile(r"^## 2\. (raw 使用描述|上游 matrix 描述)", re.M)),
+    ("## 3. 使用限制 + 数据局限", re.compile(r"^## 3\. 使用限制", re.M)),
+    ("## 4. 数据替代方向", re.compile(r"^## 4\. 数据替代方向", re.M)),
+)
 
 
 def run(repo_root: Path) -> dict:
@@ -41,9 +49,9 @@ def run(repo_root: Path) -> dict:
             violations.append(f"{pq.name} 缺同名 .md")
             continue
         text = md.read_text(encoding="utf-8", errors="ignore")
-        for section in REQUIRED_SECTIONS:
-            if section not in text:
-                violations.append(f"{md.name} 缺章节: {section}")
+        for label, pattern in REQUIRED_SECTION_PATTERNS:
+            if not pattern.search(text):
+                violations.append(f"{md.name} 缺章节: {label}")
 
     catalog = matrix_root / "CATALOG.md"
     if catalog.exists():

@@ -2,29 +2,24 @@
 name: data-pipeline-update
 description: 数据三级链路自动更新编排 skill。当 raw 已由供应商 skill、人工搬运、hook、cron 或 plugin 调度更新后，使用本 skill 根据 raw 水位和数据血缘发现受影响的 matrix、standard factor cache、standard strategy cache，生成拓扑增量更新 plan，按计划构建可并行执行单元，并完成 align/dq/StateIndex 校验。边界：不负责 raw 拉取，不绕过 matrix/factor-standard/strategy runner，不手写 matrix/cache 路径。
 allowed-tools: [Read, Glob, Grep, Bash, AskUserQuestion]
+argument-hint: "[plan|run|resume|status] (--raw RAW_DATASET... | --matrix MATRIX...) [--since YYYY-MM-DD] [-j N]"
+phase: forward/align/backward
+depends-on:
+  - "raw 已由 auto-data 源 skill / 人工 / hook / cron 更新完成"
+  - "agent/skills/data/matrix/SKILL.md"
+  - "agent/skills/data/factor-standard/SKILL.md"
+  - "quant_core.data.matrix.MatrixBuildExecutor"
+  - "quant_core.state_index"
+produces:
+  - "增量更新 plan (matrix/factor/strategy 拓扑层 + 并行单元)"
+  - ".data/matrix/<name>.parquet + .md (通过 matrix)"
+  - ".data/factor/result/... (通过 factor-standard)"
+  - ".data/strategy/result/... (仅在已有策略维护入口可执行时)"
+  - ".data/dq_reports/* (align/dq 报告)"
+  - ".data/state_index.sqlite (通过 scanner/actions 重建或投影)"
 ---
 
 # /auto-data:data-pipeline-update — 数据血缘更新编排
-
-## 契约摘要
-
-```text
-argument-hint: [plan|run|resume|status] (--raw RAW_DATASET... | --matrix MATRIX...) [--since YYYY-MM-DD] [-j N]
-phase: forward/align/backward
-depends-on:
-  - raw 已由 auto-data 源 skill / 人工 / hook / cron 更新完成
-  - agent/skills/data/matrix/SKILL.md
-  - agent/skills/data/factor-standard/SKILL.md
-  - quant_core.data.matrix.MatrixBuildExecutor
-  - quant_core.state_index
-produces:
-  - 增量更新 plan (matrix/factor/strategy 拓扑层 + 并行单元)
-  - .data/matrix/<name>.parquet + .md (通过 matrix)
-  - .data/factor/result/... (通过 factor-standard)
-  - .data/strategy/result/... (仅在已有策略维护入口可执行时)
-  - .data/dq_reports/* (align/dq 报告)
-  - .data/state_index.sqlite (通过 scanner/actions 重建或投影)
-```
 
 ## 定位
 

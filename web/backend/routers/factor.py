@@ -1096,7 +1096,7 @@ async def factor_backtest_report(
     preprocess_mode: str = "raw",
     analysis_name: str = "analysis",
     long_method: str = "group_top",
-    horizon: str = "1y",
+    label_horizon: str = "1y",
     start: str | None = None,
     end: str | None = None,
 ):
@@ -1267,22 +1267,22 @@ async def factor_backtest_report(
     available_groups = sorted({g for _, g in available_pairs}, reverse=True) or [groups]
     available_pools = sorted({str(item["pool"]) for item in available_cells}) or [str(cell["pool"])]
     available_modes = sorted({str(item["preprocess_mode"]) for item in available_cells}) or [str(cell["preprocess_mode"])]
-    available_horizons: list[str] = []
+    available_label_horizons: list[str] = []
     label_rows: list[dict] = []
     if not period_labels.empty:
         label_frame = period_labels.reset_index()
         if "long_method" in label_frame.columns:
             label_frame = label_frame[label_frame["long_method"].astype(str) == requested_long]
         if "horizon" in label_frame.columns:
-            available_horizons = [str(v) for v in label_frame["horizon"].dropna().unique().tolist()]
-            if horizon and str(horizon).lower() != "all":
-                label_frame = label_frame[label_frame["horizon"].astype(str) == str(horizon)]
+            available_label_horizons = [str(v) for v in label_frame["horizon"].dropna().unique().tolist()]
+            if label_horizon and str(label_horizon).lower() != "all":
+                label_frame = label_frame[label_frame["horizon"].astype(str) == str(label_horizon)]
         label_frame = label_frame.sort_values("date", ascending=False).head(200)
         for _, row in label_frame.iterrows():
             row_dict = row.to_dict()
             row_dict = _ensure_annualized_fields(
                 row_dict,
-                horizon=str(row_dict.get("horizon") or horizon),
+                horizon=str(row_dict.get("horizon") or label_horizon),
                 metric_date=str(row_dict.get("date", ""))[:10],
             )
             item = {}
@@ -1342,7 +1342,7 @@ async def factor_backtest_report(
         "pool": cell["pool"],
         "preprocess_mode": cell["preprocess_mode"],
         "long_method": requested_long,
-        "label_horizon": horizon,
+        "label_horizon": label_horizon,
         "rebalance_period": int(cell["rebalance_period"]),
         "groups": int(cell["groups"] or groups),
         "available_rebalance_periods": available_rebalance_periods,
@@ -1350,7 +1350,7 @@ async def factor_backtest_report(
         "available_pools": available_pools,
         "available_preprocess_modes": available_modes,
         "available_long_methods": available_long_methods,
-        "available_label_horizons": available_horizons or ["1w", "1m", "1q", "half_year", "1y", "ytd", "3y"],
+        "available_label_horizons": available_label_horizons or ["1w", "1m", "1q", "half_year", "1y", "ytd", "3y"],
         "date_range": {"start": date_min, "end": date_max},
         "warnings": warnings,
         "summary": selected_summary,
