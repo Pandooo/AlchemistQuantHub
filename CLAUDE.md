@@ -36,8 +36,8 @@
 | # | 模块 | 路径 | 你的工作落点 |
 |---|------|------|------------|
 | ① | 数据 | `data/` | 接入新数据源 / 维护 raw 字典 / 跑 raw→matrix adapter |
-| ② | 因子 | `factor/research/<user>/<name>/` 或 `factor/standard/<cat>/<name>/v{N}/` | 因子 SPEC + 探索 + IC 测试 / 标准化打包 |
-| ③ | 策略 **(beta)** | `strategy/research/<user>/<cat>/<name>/` 或 `strategy/standard/<cat>/<name>/v{N}/` | 策略 SPEC + construct + 回测 + align / 标准化打包 |
+| ② | 因子 | `factor/<author>/<name>/` (一级即 research) → standard 入池 `.data/factor/code/<cat>/<name>/v{N}/` | 因子 SPEC + 探索 + IC 测试 / 标准化打包 |
+| ③ | 策略 **(beta)** | `strategy/<author>/<cat>/<name>/` (一级即 research) → standard 入池 `.data/strategy/code/<cat>/<name>/v{N}/` | 策略 SPEC + construct + 回测 + align / 标准化打包 |
 | ④ | Agent | `agent/plugins/{common,private}/` + `agent/skills/<domain>/<skill>/` | 维护 plugin 分层 / skill 源码 / SKILL.md / 脚本模板 |
 | ⑤ | Web | `web/{backend,frontend}/` | API 路由 / 前端组件 / 主题 |
 | ⑥ | quant_core | `quant_core/{factor,data,strategy,scorer,optimizer,attribution,runtime,spec,version,state_index}/` | 横向收束工具改进 (P1 计算落点) + StateIndex 统一状态管理 (P12) |
@@ -53,13 +53,16 @@
 |----|------|------|---------|-------|
 | raw | `.data/raw/<source>/...` | 按数据源原生路径 | **不可直接消费** (任何场景, 包括因子/策略/web) | **`auto-data` plugin 路由 + `agent/skills/data/<source>/` skill + `data/pipeline/` 运维脚本**; agent 不在 skill/pipeline 外自写 raw 拉取 / 转 parquet 脚本 |
 | matrix | `.data/matrix/<unique_name>.parquet` + 同名 `.md` (4 节强制) | `<src>_<region>_<asset>_<cat>_<dt>_<ind>` | 所有消费的唯一入口 | **`quant_core.data.adapter.MatrixAdapter`** (查询, 支持 `T=截面日期` PIT 切片) + **`raw_to_matrix.convert()`** (构建, 走 form_handlers + md_generator) + **`MatrixUpdater`** (增量/全量更新); agent 不绕过这些 API 直接 `df.to_parquet` 或手写 .md |
-| cache | 由 `config/settings.yaml` 的 `paths.cache.*` 派生; standard 因子示例: `.data/cache/factor/<style>/<name>/<indicator>.parquet`; research/临时运行可保留 `<user>_<module>_<name>` 子目录 | 子目录式, 多指标 | 自由读 / 由 runner 或 CacheWriter 写 | **`quant_core.factor.FactorRunner`** + **`quant_core.strategy.RQAlphaPlusRunner`** 自动写 / **`CacheWriter`** 手动写; agent 不手写 cache 路径管理 |
+| factor/strategy 两域 | `paths.factor|strategy.code` → `.data/<mod>/code/<cat>/<name>/v{N}/` (standard 包, 代码事实源); `paths.factor|strategy.result` → `.data/<mod>/result/<cat>/<name>/` (raw score / nav 等原始结果, meta 锚定 code 版本) + `result/research/<author>/<name>/` (探索期临时) | code 包版本化, result 子目录式 | code 由 standardize 写入; result 自由读 / 由 factor_standard pipeline 或 CacheWriter 写 | **`quant_core.runtime.paths`** 唯一路径解析入口 + **`FactorRunner`**/**`RQAlphaPlusRunner`** 自动写 / **`CacheWriter`** 手动写; agent 不手写路径管理 |
+| cache (杂项) | `paths.cache` → `.data/cache/<user>_<module>_<name>/` (factor/strategy 之外的临时) | 子目录式, 多指标 | 自由读写 | CacheWriter; 不承载 factor/strategy 域产物 |
 
 > **★ 反模式 (脱离 skill/plugin 自造轮子, 一律禁止)**:
 > - ❌ 在 plugin 外自写 raw 拉取脚本 (用 `auto-data:<source>` skill)
 > - ❌ 自调 `df.to_parquet('.data/matrix/xxx.parquet')` 跳过 `raw_to_matrix.convert` (导致 .md 缺失、catalog 不同步、form 信息丢失)
 > - ❌ 手写 cache parquet 路径 (用 FactorRunner.save_cache=True 或 CacheWriter)
 > - ❌ 在 factor.py 内 import `MatrixAdapter` 直接绕过 `Dependency` 取数 (违反 P0 铁律: factor.py 只从 `quant_core.factor` 导入)
+>
+> **★ standard 入池简化原则 (2026-06-10)**: standard 入池只落 **raw score** (factor calc 原始输出) —— postprocess 口径 / analysis IC/分组 / backtest 结果均为 deterministic 派生物, 不入池, 消费端按需重算 (P1/P8)。两例外: ① 模型类因子 checkpoint 随 code 包落 `v{N}/artifacts/` (代码资产); ② round gate 审计 verdict 摘要写 StateIndex, 重型审计产物不入池。
 >
 > **★ 双 index 架构 (2026-05-19)**: 所有时序 matrix 使用 `MultiIndex(ann_date, biz_date)` — ann_date (公告/可见日) + biz_date (业务/报告期)。行情等 ann==biz 的数据两层值相同。消费端 `MatrixAdapter.get_matrix(name, T=截面日期)` 自动做 PIT 切片 (ann_date <= T + groupby biz_date.last)，factor calc 天然拿到 PIT 安全 + 保留 biz_date 的数据。raw README.md 必须含 `matrix_schema` YAML header 声明 ann/biz 列映射 (参考 `quant_core/data/adapter/references/matrix_schema_spec.md`)。`Dependency.pit_anchor` 已 deprecated。
 
@@ -139,8 +142,8 @@ private plugin 的禁止项:
 
 research 项目必须显式声明流水线方法:
 
-- factor: `factor/research/<author>/<factor_name>/manifest.json#pipeline_method`
-- strategy: `strategy/research/<author>/<cat>/<strategy_name>/manifest.json#pipeline_method`
+- factor: `factor/<author>/<factor_name>/manifest.json#pipeline_method`
+- strategy: `strategy/<author>/<cat>/<strategy_name>/manifest.json#pipeline_method`
 - 必填语义: `plugin` 表示由哪个 private plugin 驱动; `method` 表示插件内哪套方法; `workflow_kind` 表示复现 / 自研 / 变体等工作流; `entry_command` 表示用户入口; `skills` 表示关键步骤
 - research 项目状态由 StateIndex 聚合 (`scanner.scan_research()`), 出错时 `python -m quant_core.state_index rebuild` 重建
 
@@ -171,16 +174,16 @@ research 项目必须显式声明流水线方法:
 
 **P1 — Agent / Runner 严格分离**: LLM 只判断和路由, deterministic 计算 (因子值/IC/优化/归因/打包) 由 `quant_core` runner 执行。
 
-**P2 — 两个事实源**: 代码文件 (factor.py / strategy.py) = "怎么算" (代码事实源); `.data/state_index.sqlite` = "有什么、状态如何、产物在哪" (状态事实源, 由 `quant_core.state_index.scanner` 扫描代码/产物写入, 出错可从文件系统重建)。`.data/raw/ matrix/ cache/ experience/` 是数据事实源。读取实体状态统一走 `quant_core.state_index.query`。
+**P2 — 两个事实源**: 代码文件 (factor.py / strategy.py) = "怎么算" (代码事实源; standard 包物理落点在数据池 code 域 `.data/<mod>/code/`, 仍是代码事实源); `.data/state_index.sqlite` = "有什么、状态如何、产物在哪" (状态事实源, 由 `quant_core.state_index.scanner` 扫描代码/产物写入, 出错可从文件系统重建)。`.data/raw/ matrix/ cache/ experience/` 是数据事实源。读取实体状态统一走 `quant_core.state_index.query`。
 
 **P3 — 数据使用三规范**:
 - raw 不可直接消费 (任何场景包括因子/策略/web)
 - 消费必经 matrix 层 (统一格式 + 时间切分防未来信息)
-- cache 可自由使用 (因结构统一)
+- 结果消费走两域 result (standard) 与杂项 cache (临时), 结构统一可自由读; 写入走 runner/pipeline/CacheWriter
 
 **P4 — 模块内闭环, 模块间引用**: 跨模块只通过 standard 包 + matrix 引用, 不串内部细节。
 
-**P5 — research / standard 两层分离 + standalone 铁律**: research 服务 agent 探索, 不达标也无所谓, 可承载不同研究员和 private plugin 的方法差异; standard 是不可变成熟产物库, 严格审核才能入。**★ standard factor.py 必须 standalone** — 禁止 `from factor.research...import` / `import factor.research` / 任何对 `factor/research/` 的运行时依赖。standard 在 research 目录不存在时仍必须能独立 import + 运行。违反此条的 standard 包视为无效, 必须用 `quant_core.factor.ast_extractor` 重新拆散。
+**P5 — research / standard 两层分离 + standalone 铁律**: research 服务 agent 探索 (git 层 `factor|strategy/<author>/`, 一级目录即 research), 不达标也无所谓, 可承载不同研究员和 private plugin 的方法差异; standard 是不可变成熟产物库 (数据池 code|result 两域), 严格审核才能入。**★ standard factor.py 必须 standalone** — 禁止 import 任何 research 目录代码 / 任何对 `factor/<author>/` 的运行时依赖。standard 在 research 目录不存在时仍必须能独立 import + 运行 (这也使其可作为数据资产分发)。违反此条的 standard 包视为无效, 必须用 `quant_core.factor.ast_extractor` 重新拆散。
 
 **P6 — Web 是协作中心, 不替代 IDE/终端**: Web 上收 配置/触发/监控/查看/轻编辑; 深度对话 / 代码深度调试 / 本地 IDE 工作流不上 Web。
 
@@ -241,7 +244,7 @@ research 项目必须显式声明流水线方法:
 
 ### SPEC 强制对齐 (因子/策略代码专项, 最高优先级)
 
-任何 `factor/research/<author>/<factor_name>/` 或 `strategy/research/<author>/<cat>/<strategy_name>/` 代码修改前, **无例外**:
+任何 `factor/<author>/<factor_name>/` 或 `strategy/<author>/<cat>/<strategy_name>/` 代码修改前, **无例外**:
 
 1. **Read SPEC.md 全文** — 每次动代码前重新读
 2. **逐条比对** — 公式、参数值、流程顺序与 SPEC 对照

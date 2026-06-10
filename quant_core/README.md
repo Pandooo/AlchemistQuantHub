@@ -83,7 +83,8 @@ quant_core/
 │   └── visualizer.py
 ├── runtime/
 │   ├── runner_base.py            Runner ABC (deterministic 计算基类)
-│   ├── cache_dir.py              research/ad-hoc cache helper；standard root 走 settings
+│   ├── paths.py                  ★ factor|strategy 两域 (code|result) 路径唯一解析入口 (settings paths.*)
+│   ├── cache_dir.py              research/ad-hoc cache helper (factor/strategy 域自动分流 result/research/)
 │   ├── checkpoint_registry.py    模型权重清单登记 (year/seed/manifest 覆盖检查)
 │   ├── model_update.py           模型类 standard factor 持续更新规划 (推理区间 / 缺失训练任务 / 年份 alias; alias 默认禁用, 需 allow_year_alias=true)
 │   └── gpu_parallel.py           GPU 进程级并行规划器 (容量估算 + waves + slot env)
@@ -201,7 +202,7 @@ from quant_core.runtime import (
 
 | 模块 | 职责 | 不做 |
 |------|------|------|
-| factor | BaseFactor 定义 (单一范式, 1.0.0a8 移除 DAG) + execute_factor 求值 + FactorRunner 标准计算器 + FactorClassRegistry 因子类发现 + validators / templates / dependency_graph + score 后标准评价 + 前视审计 | 不做因子研究本身 (在 factor/research/) |
+| factor | BaseFactor 定义 (单一范式, 1.0.0a8 移除 DAG) + execute_factor 求值 + FactorRunner 标准计算器 + FactorClassRegistry 因子类发现 + validators / templates / dependency_graph + score 后标准评价 + 前视审计 | 不做因子研究本身 (在 factor/<author>/) |
 | data/matrix | matrix 标准增删改查入口；MatrixAdapter 对 `temp_*` 自动分流到 `.data/temp_matrix`; MatrixBuilder 包装 base/temp/factor matrix 构建 (`build_base_matrix` + `build_temp_matrix` + `build_factor_frame`); MatrixBuildExecutor 统一 registry build/update/custom builder 执行; MatrixAuditor/delete_matrix 提供治理抓手; 写后同步 CATALOG/StateIndex | 不覆盖 factor score cache; 不直接拉 raw; 不承载研究/策略业务逻辑; 不自动改写 registry |
 | data/adapter | matrix 底层实现层: raw_to_matrix / form_handlers / catalog / governance (4 类 base: raw_direct/raw_state/source_normalized/factor + temp_matrix) / PIT query / md_generator (factor 类 §1 渲染 owner_code/rebuild_hint, §2 渲染上游 matrix) | 不作为 agent 和应用的新公共入口; 不做数据接入脚本 |
 | data/raw_layer | raw 元数据 + 加载抽象 | 不实际拉数据 (在 data/pipeline/) |
@@ -219,7 +220,7 @@ from quant_core.runtime import (
 
 任何 quant_core 改动遵循三步飞轮:
 1. forward: 写代码 + changelog + version bump 提议
-2. align: 跑 settings 派生 cache + factor/standard/ + strategy/standard/ 验证不破坏 (含 `pytest quant_core/`、Public Interfaces 不变性、cache 复算抽样)
+2. align: 跑 settings 派生两域 (.data/factor|strategy/code|result) 验证不破坏 (含 `pytest quant_core/`、Public Interfaces 不变性、result 复算抽样)
 3. backward: 通过 → merge + version bump + compatibility 更新
 
 ## 变更设计原则

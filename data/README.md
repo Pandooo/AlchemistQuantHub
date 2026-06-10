@@ -22,7 +22,7 @@ data/
 | **raw** | `.data/raw/<source>/...` | 按数据源原生路径 | **不可直接消费** |
 | **matrix** | `.data/matrix/<unique_name>.parquet` + `.md` | `<src>_<region>_<asset>_<cat>_<dt>_<ind>` | 共享基础数据协议; 只允许 raw_direct / raw_state / source_normalized |
 | **temp_matrix** | `.data/temp_matrix/temp_<src>_<region>_<asset>_<category>_<freq>_<indicator>.parquet` + `.md` | 语义命名; owner_code / research_project / rebuild command 只写 metadata/frontmatter | 因子/策略/research owner 可重建中间产物; 不进 raw→matrix data pipeline |
-| **cache** | 由 `config/settings.yaml` 的 `paths.cache.*` 与 runner 派生; standard 示例 `.data/cache/factor/<style>/<name>/<indicator>.parquet` | 子目录式 + 多指标 | 自由使用 |
+| **factor/strategy 两域** | `paths.<mod>.code` → standard 包; `paths.<mod>.result` → raw score/nav (standard) 与 `result/research/<author>/` (探索期); 杂项临时走 `paths.cache` (`.data/cache/<user>_<module>_<name>/`) | code 版本化 + result 子目录式 | result/cache 自由读; 写走 pipeline/runner/CacheWriter |
 
 ## raw 元数据维护流程
 

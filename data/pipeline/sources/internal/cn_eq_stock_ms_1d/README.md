@@ -39,7 +39,7 @@ manual_cn_eq_stock_ms_1d_{feature}
 | 上游 raw | `.data/raw/manual/cn_eq_stock_mktinfo_1min/{year}/{date}.parquet` |
 | 转换入口 | `build_ms_matrices.py` / `cli.py` |
 | 下游 matrix | `.data/matrix/manual_cn_eq_stock_ms_1d_*.parquet` |
-| 主要消费方 | `factor/research/panyue/rnn_multifreq_factor` 及后续 standard 因子 |
+| 主要消费方 | `factor/panyue/rnn_multifreq_factor` 及后续 standard 因子 |
 
 ## 限制
 
