@@ -106,12 +106,10 @@ class MatrixBuildRegistry:
 
     @classmethod
     def load(cls, path: Path) -> dict[str, Any]:
-        if not path.exists():
-            raise MatrixBuildError(
-                f"raw-to-matrix registry 不存在: {path} (注册层在数据池 — 研究员侧先跑 aqh data pull --registry)"
-            )
-        if path.is_dir():
-            return cls._load_dir(path)
+        if not path.exists() and path.suffix in (".yaml", ".yml"):
+            raise MatrixBuildError(f"raw-to-matrix registry 文件不存在: {path}")
+        if path.is_dir() or not path.suffix:
+            return cls._load_dir(path)  # 目录 (可不存在 — 状态库 + 内置 schema 兜底)
         return cls._load_file(path)
 
     @staticmethod
@@ -129,6 +127,8 @@ class MatrixBuildRegistry:
         状态库为空 (未 sync / dist 工作区) 时 fallback 纯文件聚合。
         """
         schema_path = root / "_schema.yaml"
+        if not schema_path.exists():
+            schema_path = Path(__file__).resolve().parent / "registry_schema.yaml"  # 平台契约内置 (代码资产)
         payload: dict[str, Any] = cls._load_file(schema_path) if schema_path.exists() else {}
         payload.setdefault("contracts", [])
 
@@ -151,9 +151,11 @@ class MatrixBuildRegistry:
         shards = sorted(
             (p for p in root.glob("*.yaml") if p.name != "_schema.yaml"),
             key=lambda p: (p.name != "core.yaml", p.name),  # core.yaml 优先
-        )
+        ) if root.exists() else []
         if not shards and not db_contracts:
-            raise MatrixBuildError(f"raw-to-matrix registry 为空: 状态库无 contracts 且目录无分片 ({root})")
+            raise MatrixBuildError(
+                f"raw-to-matrix registry 为空: 状态库无 contracts 且 {root} 无草稿分片 — 先跑 bin/init_state_db.sh"
+            )
         for shard in shards:
             data = cls._load_file(shard)
             for contract in data.get("contracts", []) or []:

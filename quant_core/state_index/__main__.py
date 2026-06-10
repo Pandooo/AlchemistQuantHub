@@ -142,14 +142,32 @@ def cmd_rebuild(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_registry_sync(args: argparse.Namespace) -> int:
-    """注册声明文件 → 统一状态库 (raw_registry + matrix_contract)。"""
-    from quant_core.state_index.registry_sync import registry_sync_all
+def cmd_registry_import(args: argparse.Namespace) -> int:
+    """yaml 声明 (datasets:/contracts:) → 状态库增量 upsert。"""
+    from pathlib import Path as _P
 
-    result = registry_sync_all()
-    print(f"raw_registry: {result['raw_datasets']} datasets")
-    print(f"matrix_contract: {result['matrix_contracts']} contracts")
-    print("✅ registry-sync 完成 (状态库为运行时唯一读取口)")
+    from quant_core.state_index.registry_sync import import_matrix_contracts, import_raw_datasets
+
+    path = _P(args.path)
+    if not path.exists():
+        print(f"✗ 文件/目录不存在: {path}")
+        return 1
+    if args.kind == "raw":
+        n = import_raw_datasets(path)
+    else:
+        n = import_matrix_contracts(path)
+    print(f"✅ registry-import ({args.kind}): {n} 条 upsert 入库")
+    return 0
+
+
+def cmd_registry_export(args: argparse.Namespace) -> int:
+    """状态库 → yaml 快照导出 (审计/灾备/迁移)。"""
+    from pathlib import Path as _P
+
+    from quant_core.state_index.registry_sync import export_registry
+
+    result = export_registry(_P(args.out))
+    print(f"✅ registry-export: raw {result['raw_datasets']} + contracts {result['matrix_contracts']} → {result['out']}")
     return 0
 
 
@@ -196,8 +214,14 @@ def main() -> int:
     p_drift.add_argument("--json", action="store_true", help="JSON 输出")
     p_drift.set_defaults(func=cmd_drift)
 
-    p_sync = sub.add_parser("registry-sync", help="注册声明文件 → 状态库 (raw registry + matrix contracts)")
-    p_sync.set_defaults(func=cmd_registry_sync)
+    p_imp = sub.add_parser("registry-import", help="yaml 声明增量 upsert 入状态库 (编辑流)")
+    p_imp.add_argument("kind", choices=["raw", "matrix"])
+    p_imp.add_argument("path", help="yaml 文件或分片目录")
+    p_imp.set_defaults(func=cmd_registry_import)
+
+    p_exp = sub.add_parser("registry-export", help="状态库 → yaml 快照 (审计/灾备)")
+    p_exp.add_argument("--out", default=".data/_registry_export", help="导出目录")
+    p_exp.set_defaults(func=cmd_registry_export)
 
     p_rebuild = sub.add_parser("rebuild", help="重建索引")
     p_rebuild.add_argument("--type", "-t", choices=ENTITY_TYPES, help="仅重建指定类型 (默认全量)")

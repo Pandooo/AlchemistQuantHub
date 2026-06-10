@@ -1,11 +1,11 @@
-"""registry_sync — 注册声明文件 → 统一状态库导入。
+"""registry_sync — 统一状态库的注册声明 import / export。
 
-统一收口 (2026-06-10): PG/状态库是运行时唯一读取口, 文件是编辑/投稿/审计格式:
-- data/registry.yaml (raw 数据集声明, git)            → raw_registry 表
-- .data/matrix_registry/*.yaml (matrix 构建契约分片)  → matrix_contract 表
+注册文件退役后 (2026-06-10), 状态库是 raw_registry / matrix_contract 的**唯一事实源**:
+- 编辑流: 写临时/草稿 yaml → `registry-import <file|dir>` 增量 upsert 入库
+- 审计/灾备: `registry-export [--out DIR]` 导出 yaml 快照; 每日 pg_dump 兜底 (bin/backup_state_db.sh)
+- 研究员草稿: .data/matrix_registry/<author>__*.yaml 未入库分片在读取层自动叠加 (MatrixBuildRegistry)
 
-幂等全量同步: 每次按文件全量重灌对应表 (文件是声明源, 表是投影 — 可随时重建, P2)。
-CLI: `python -m quant_core.state_index registry-sync`
+CLI: `python -m quant_core.state_index {registry-import,registry-export}`
 """
 
 from __future__ import annotations
@@ -27,21 +27,33 @@ def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
 
 
-def sync_raw_registry(registry_yaml: Path | None = None) -> int:
-    """data/registry.yaml datasets → raw_registry 表 (全量重灌)。"""
-    path = registry_yaml or (_PROJECT_ROOT / "data" / "registry.yaml")
-    if not path.exists():
-        raise FileNotFoundError(f"raw registry 声明文件不存在: {path}")
+def import_raw_datasets(path: Path) -> int:
+    """yaml (含 datasets: 节或顶层平铺) → raw_registry 增量 upsert。"""
     payload = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    datasets: dict = payload.get("datasets") or {}
+    datasets: dict = payload.get("datasets") or {
+        k: v for k, v in payload.items() if isinstance(v, dict)
+    }
 
     ensure_db()
     session = get_session()
     now = _now()
+    count = 0
     try:
-        session.query(RawRegistry).delete()
+        existing = {r.dataset: r for r in session.query(RawRegistry).all()}
         for name, spec in sorted(datasets.items()):
             spec = spec or {}
+            if name in existing:
+                row = existing[name]
+                row.payload_json = json.dumps(spec, ensure_ascii=False, default=str)
+                row.source = str(spec.get("source") or row.source or "")
+                row.cache_dir = str(spec.get("cache_dir") or row.cache_dir or "")
+                row.date_col = str(spec.get("date_col") or row.date_col or "")
+                row.asset_col = str(spec.get("asset_col") or row.asset_col or "")
+                row.backend = str(spec.get("backend") or row.backend or "")
+                row.synced_at = now
+                count += 1
+                continue
+            count += 1
             session.add(RawRegistry(
                 dataset=str(name),
                 source=str(spec.get("source") or ""),
@@ -56,7 +68,7 @@ def sync_raw_registry(registry_yaml: Path | None = None) -> int:
                 synced_at=now,
             ))
         session.commit()
-        return len(datasets)
+        return count
     except Exception:
         session.rollback()
         raise
@@ -64,50 +76,83 @@ def sync_raw_registry(registry_yaml: Path | None = None) -> int:
         session.close()
 
 
-def sync_matrix_contracts(registry_dir: Path | None = None) -> int:
-    """.data/matrix_registry/*.yaml contracts → matrix_contract 表 (全量重灌)。
+def import_matrix_contracts(path: Path, *, shard_name: str | None = None) -> int:
+    """contracts yaml (单文件或目录分片) → matrix_contract 增量 upsert。
 
-    分片即作者命名空间; contract id 跨分片重复直接报错 (与文件聚合 loader 同语义)。
+    分片即作者命名空间; 同 id 重导 = 覆盖更新 (来源分片记录在 shard 列)。
     """
-    root = registry_dir or matrix_registry_root()
-    if not root.exists():
-        raise FileNotFoundError(f"matrix registry 分片目录不存在: {root}")
-    shards = sorted(
-        (p for p in root.glob("*.yaml") if p.name != "_schema.yaml"),
-        key=lambda p: (p.name != "core.yaml", p.name),
+    files = (
+        sorted(p for p in path.glob("*.yaml") if p.name != "_schema.yaml")
+        if path.is_dir() else [path]
     )
-
     ensure_db()
     session = get_session()
     now = _now()
-    seen: dict[str, str] = {}
     count = 0
     try:
-        session.query(MatrixContract).delete()
-        for shard in shards:
+        existing = {r.contract_id: r for r in session.query(MatrixContract).all()}
+        for shard in files:
             data = yaml.safe_load(shard.read_text(encoding="utf-8")) or {}
+            sname = shard_name or shard.name
             for contract in data.get("contracts", []) or []:
                 cid = str(contract.get("id") or "")
                 if not cid:
                     continue
-                if cid in seen:
-                    raise ValueError(f"contract id 跨分片重复: {cid!r} ({seen[cid]} vs {shard.name})")
-                seen[cid] = shard.name
-                session.add(MatrixContract(
-                    contract_id=cid,
-                    shard=shard.name,
-                    status=str(contract.get("status") or ""),
-                    matrix_class=str(contract.get("matrix_class") or ""),
-                    matrix_regex_json=json.dumps(contract.get("matrix_regex") or [], ensure_ascii=False),
-                    payload_json=json.dumps(contract, ensure_ascii=False, default=str),
-                    synced_at=now,
-                ))
+                payload = json.dumps(contract, ensure_ascii=False, default=str)
+                if cid in existing:
+                    row = existing[cid]
+                    row.shard = sname
+                    row.status = str(contract.get("status") or "")
+                    row.matrix_class = str(contract.get("matrix_class") or "")
+                    row.matrix_regex_json = json.dumps(contract.get("matrix_regex") or [], ensure_ascii=False)
+                    row.payload_json = payload
+                    row.synced_at = now
+                else:
+                    session.add(MatrixContract(
+                        contract_id=cid, shard=sname,
+                        status=str(contract.get("status") or ""),
+                        matrix_class=str(contract.get("matrix_class") or ""),
+                        matrix_regex_json=json.dumps(contract.get("matrix_regex") or [], ensure_ascii=False),
+                        payload_json=payload, synced_at=now,
+                    ))
                 count += 1
         session.commit()
         return count
     except Exception:
         session.rollback()
         raise
+    finally:
+        session.close()
+
+
+def export_registry(out_dir: Path) -> dict:
+    """状态库 → yaml 快照导出 (审计/灾备/迁移)。"""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    ensure_db()
+    session = get_session()
+    try:
+        datasets = {
+            r.dataset: json.loads(r.payload_json)
+            for r in session.query(RawRegistry).order_by(RawRegistry.dataset).all()
+        }
+        (out_dir / "raw_registry.yaml").write_text(
+            "# 状态库 raw_registry 导出快照 (registry-export)\n"
+            + yaml.safe_dump({"datasets": datasets}, allow_unicode=True, sort_keys=True, width=120),
+            encoding="utf-8",
+        )
+        shards: dict[str, list] = {}
+        for r in session.query(MatrixContract).order_by(MatrixContract.id).all():
+            shards.setdefault(r.shard, []).append(json.loads(r.payload_json))
+        contracts_dir = out_dir / "matrix_contracts"
+        contracts_dir.mkdir(exist_ok=True)
+        for shard, contracts in shards.items():
+            (contracts_dir / shard).write_text(
+                "# 状态库 matrix_contract 导出快照 (registry-export)\n"
+                + yaml.safe_dump({"contracts": contracts}, allow_unicode=True, sort_keys=False, width=120),
+                encoding="utf-8",
+            )
+        return {"raw_datasets": len(datasets), "matrix_contracts": sum(len(v) for v in shards.values()),
+                "out": str(out_dir)}
     finally:
         session.close()
 
@@ -135,7 +180,13 @@ def load_raw_registry_from_db() -> dict[str, dict]:
 
 
 def registry_sync_all() -> dict:
-    """全量同步两类注册声明; 返回计数摘要。"""
-    n_raw = sync_raw_registry()
-    n_contract = sync_matrix_contracts()
+    """rebuild 联动: 扫描已知声明文件位置, 存在则增量 import (文件退役后通常为 no-op)。"""
+    n_raw = 0
+    legacy_yaml = _PROJECT_ROOT / "data" / "registry.yaml"
+    if legacy_yaml.exists():
+        n_raw = import_raw_datasets(legacy_yaml)
+    n_contract = 0
+    reg_dir = matrix_registry_root()
+    if reg_dir.exists() and any(p.name != "_schema.yaml" for p in reg_dir.glob("*.yaml")):
+        n_contract = import_matrix_contracts(reg_dir)
     return {"raw_datasets": n_raw, "matrix_contracts": n_contract}

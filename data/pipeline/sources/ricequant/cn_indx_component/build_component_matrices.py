@@ -46,7 +46,7 @@ SW1_INDEX_CODES = tuple(
 
 
 def _load_dataset(name: str) -> pd.DataFrame:
-    catalog = RawCatalog(registry_path=ROOT / "data" / "registry.yaml", raw_root=RAW_ROOT)
+    catalog = RawCatalog(raw_root=RAW_ROOT)  # 统一状态库读取
     spec = catalog.get(name)
     loader = ParquetPartitionLoader(RAW_ROOT)
     return loader.load_range(spec)

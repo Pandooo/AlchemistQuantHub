@@ -52,12 +52,12 @@ class RawCatalog:
 
         datasets = load_raw_registry_from_db()
         if not datasets:
-            # 状态库未同步 — fallback yaml (兼容初始化前/dist 工作区), 并提示 sync
+            # 状态库为空 (未初始化) — legacy yaml 在则 fallback (迁移兼容), 否则空 catalog
             if REGISTRY_PATH.exists():
                 import warnings
                 warnings.warn(
-                    "raw_registry 状态库为空, fallback data/registry.yaml — "
-                    "运行 `python -m quant_core.state_index registry-sync` 收口",
+                    "raw_registry 状态库为空, fallback legacy data/registry.yaml — "
+                    "运行 bin/init_state_db.sh 或 `state_index registry-import raw <yaml>` 收口",
                     stacklevel=3,
                 )
                 self._load_from_yaml(REGISTRY_PATH)
