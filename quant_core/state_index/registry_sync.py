@@ -75,6 +75,48 @@ def import_raw_datasets(path: Path) -> int:
         session.close()
 
 
+def upsert_raw_dataset(dataset: str, spec: dict, *, preserve_existing: bool = True) -> str:
+    """单 dataset 声明 upsert (生产管线落地后的自动注册入口)。
+
+    preserve_existing: 已有条目的人工标注字段 (tags/description/exchange 等) 不被
+    生产侧推导值覆盖 — 只补缺失键与生产侧权威键 (cache_dir/date_col/asset_col/unique_key)。
+    返回 'created' / 'updated'。
+    """
+    ensure_db()
+    session = get_session()
+    now = _now()
+    AUTHORITATIVE = {"cache_dir", "date_col", "asset_col", "unique_key", "backend", "source", "table"}
+    try:
+        row = session.query(RawRegistry).filter(RawRegistry.dataset == dataset).first()
+        if row is None:
+            session.add(RawRegistry(
+                dataset=dataset, source=str(spec.get("source") or ""),
+                cache_dir=str(spec.get("cache_dir") or ""), date_col=str(spec.get("date_col") or ""),
+                asset_col=str(spec.get("asset_col") or ""), backend=str(spec.get("backend") or ""),
+                partition_pattern=str(spec.get("partition_pattern") or ""),
+                table_name=str(spec.get("table") or ""), description=str(spec.get("description") or ""),
+                payload_json=json.dumps(spec, ensure_ascii=False, default=str), synced_at=now,
+            ))
+            session.commit()
+            return "created"
+        payload = json.loads(row.payload_json)
+        for k, v in spec.items():
+            if not preserve_existing or k in AUTHORITATIVE or k not in payload or payload[k] in (None, "", []):
+                payload[k] = v
+        row.payload_json = json.dumps(payload, ensure_ascii=False, default=str)
+        row.cache_dir = str(payload.get("cache_dir") or row.cache_dir or "")
+        row.date_col = str(payload.get("date_col") or row.date_col or "")
+        row.asset_col = str(payload.get("asset_col") or row.asset_col or "")
+        row.synced_at = now
+        session.commit()
+        return "updated"
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+
+
 def import_matrix_contracts(path: Path, *, shard_name: str | None = None, stage: str = "published") -> int:
     """contracts yaml (单文件或目录分片) → matrix_contract 增量 upsert。
 
