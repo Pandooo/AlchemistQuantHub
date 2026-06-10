@@ -14,11 +14,11 @@ entity_types:
 
   factor_research:
     display: "研究因子"
-    code_source: "factor/research/{author}/{name}/"
+    code_source: "factor/{author}/{name}/"
     artifacts:
-      rounds: "factor/research/{author}/{name}/rounds/"
-      spec: "factor/research/{author}/{name}/SPEC.md"
-      manifest: "factor/research/{author}/{name}/manifest.json"
+      rounds: "factor/{author}/{name}/rounds/"
+      spec: "factor/{author}/{name}/SPEC.md"
+      manifest: "factor/{author}/{name}/manifest.json"
     dependencies: [matrix, factor_standard]
     lifecycle: [spec, construct, backtest, align, standard_done]
     scanner: "scan_factor_research"
@@ -34,11 +34,11 @@ entity_types:
 
   strategy_research:
     display: "研究策略"
-    code_source: "strategy/research/{author}/{category}/{name}/"
+    code_source: "strategy/{author}/{category}/{name}/"
     artifacts:
-      rounds: "strategy/research/{author}/{category}/{name}/rounds/"
-      spec: "strategy/research/{author}/{category}/{name}/SPEC.md"
-      manifest: "strategy/research/{author}/{category}/{name}/manifest.json"
+      rounds: "strategy/{author}/{category}/{name}/rounds/"
+      spec: "strategy/{author}/{category}/{name}/SPEC.md"
+      manifest: "strategy/{author}/{category}/{name}/manifest.json"
     dependencies: [factor_standard, matrix]
     lifecycle: [spec, construct, backtest, align, standard_done]
     scanner: "scan_strategy_research"

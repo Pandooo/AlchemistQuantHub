@@ -1,7 +1,7 @@
 """
 AutoDL 云GPU部署打包工具 — 分析因子/策略依赖并创建部署包。
 
-支持 factor/research/ 和 strategy/research/ 两种研究目录结构。
+支持 factor/ 和 strategy/ 两种研究目录结构。
 自动检测目标类型、扫描 matrix 数据依赖、生成远端执行脚本。
 
 用法:
@@ -55,7 +55,7 @@ class TargetInfo:
 
 
 def find_target_dir(name: str) -> TargetInfo | None:
-    """在 factor/research/ 和 strategy/research/ 下搜索目标目录。"""
+    """在 factor/ 和 strategy/ 下搜索目标目录。"""
     for prefix in ("factor", "strategy"):
         # {prefix}/research/{user}/{name}
         for p in (ROOT / prefix / "research").glob(f"*/{name}"):
@@ -613,7 +613,7 @@ def analyze(
     info = find_target_dir(name)
     if not info:
         print(f"[ERROR] 找不到目标: {name}")
-        print(f"  搜索路径: factor/research/*/{{name}}, strategy/research/*/{{name}}")
+        print(f"  搜索路径: factor/*/{{name}}, strategy/*/{{name}}")
         sys.exit(1)
 
     score_skip_post = _detect_post_step_names(info) if score_raw_only else []

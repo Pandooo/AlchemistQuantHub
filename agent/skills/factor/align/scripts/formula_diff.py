@@ -6,8 +6,8 @@ subagent 只审 diff 项, 不需要全量人工逐行对比.
 
 用法:
     .venv/bin/python3 agent/skills/factor/align/scripts/formula_diff.py \\
-        factor/research/{user}/{name}/SPEC.md \\
-        factor/research/{user}/{name}/exploration/factor.py \\
+        factor/{user}/{name}/SPEC.md \\
+        factor/{user}/{name}/exploration/factor.py \\
         [--json]
 
 输出:

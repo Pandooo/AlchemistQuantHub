@@ -9,8 +9,8 @@ SPEC header 强制 8 字段 (factor_code/factor_name/author/version/category/mar
 
 用法:
     .venv/bin/python3 agent/skills/factor/construct/scripts/scaffold.py \\
-        factor/research/{user}/{name}/SPEC.md \\
-        [--output factor/research/{user}/{name}/exploration/factor.py]
+        factor/{user}/{name}/SPEC.md \\
+        [--output factor/{user}/{name}/exploration/factor.py]
         [--dry-run]
 
 退出码: 0=PASS / 1=SPEC 不存在 / 2=校验失败 / 3=目标 factor.py 已存在 (拒绝覆盖)

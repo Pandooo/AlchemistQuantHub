@@ -98,8 +98,8 @@ def scan_entity(entity_code: str) -> None:
 
 
 def _build_research_path_map() -> dict[str, str]:
-    """Scan factor/research/*/factor.py → {FACTOR_CODE: 'factor/research/<author>/<project>'}."""
-    research_root = _PROJECT_ROOT / "factor" / "research"
+    """Scan factor/<author>/*/factor.py → {FACTOR_CODE: 'factor/<author>/<project>'}."""
+    research_root = _PROJECT_ROOT / "factor"
     mapping: dict[str, str] = {}
     if not research_root.exists():
         return mapping
@@ -555,8 +555,8 @@ def _scan_single_cache(session: Session, factor_dir: Path, now: str) -> None:
 
 
 def scan_factor_research() -> int:
-    """扫描 factor/research/<author>/<name>/manifest.json."""
-    root = _PROJECT_ROOT / "factor" / "research"
+    """扫描 factor/<author>/<name>/manifest.json."""
+    root = _PROJECT_ROOT / "factor"
     if not root.exists():
         return 0
 
@@ -735,8 +735,8 @@ def scan_strategy_standard() -> int:
 
 
 def scan_strategy_research() -> int:
-    """扫描 strategy/research/<author>/<cat>/<name>/manifest.json."""
-    root = _PROJECT_ROOT / "strategy" / "research"
+    """扫描 strategy/<author>/<cat>/<name>/manifest.json."""
+    root = _PROJECT_ROOT / "strategy"
     if not root.exists():
         return 0
 

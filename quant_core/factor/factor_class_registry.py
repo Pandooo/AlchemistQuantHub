@@ -2,8 +2,8 @@
 
 扫描两条路径加载 Factor 类:
 - standard: {paths.factor.code}/<category>/<name>/latest/factor.py (默认只取活跃版本, 即 .data/factor/code/)
-- research: factor/research/<user>/<name>/exploration/factor.py
-            或 factor/research/<user>/<name>/factor.py
+- research: factor/<user>/<name>/exploration/factor.py
+            或 factor/<user>/<name>/factor.py
 
 接口:
 - discover(): 扫盘建索引
@@ -41,7 +41,7 @@ from quant_core.runtime.paths import factor_code_root, factor_result_root
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_STANDARD_ROOT = factor_code_root()  # settings paths.factor.code 派生 (.data/factor/code)
-DEFAULT_RESEARCH_ROOT = REPO_ROOT / "factor" / "research"
+DEFAULT_RESEARCH_ROOT = REPO_ROOT / "factor"  # 一级目录即 research (author 直隔离)
 
 
 def _factor_cache_root() -> Path:
@@ -52,10 +52,13 @@ def _factor_cache_root() -> Path:
 def _infer_user_from_manifest(manifest: dict) -> str:
     source_path = manifest.get("source_path") or manifest.get("source_research_path") or ""
     parts = str(source_path).split("/")
-    if "research" in parts:
+    if "research" in parts:  # 兼容旧 manifest 的 factor/research/<author>/ 路径
         idx = parts.index("research")
         if idx + 1 < len(parts):
             return parts[idx + 1]
+    # author 直隔离结构: factor/<author>/<name> 或 strategy/<author>/<cat>/<name>
+    if len(parts) >= 2 and parts[0] in ("factor", "strategy"):
+        return parts[1]
     return "system"
 
 
@@ -430,7 +433,7 @@ class FactorClassRegistry:
         return entries
 
     def _scan_research(self, root: Path) -> list[FactorEntry]:
-        """factor/research/<user>/<name>/{exploration/,}factor.py — v2 多类拆散.
+        """factor/<user>/<name>/{exploration/,}factor.py — v2 多类拆散.
 
         v2: 用 load_factor_classes 加载所有 BaseFactor 子类, 每个返回一个 FactorEntry.
         """

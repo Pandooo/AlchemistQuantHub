@@ -36,8 +36,8 @@ LITERATURE_ROOT = PROJECT_ROOT / ".data" / "literature"
 POOLS_DIR = LITERATURE_ROOT / "pools"
 CATALOG_CSV = LITERATURE_ROOT / "catalog" / "manual" / "index.csv"
 DOCS_ROOT = LITERATURE_ROOT / "docs"
-FACTOR_RESEARCH = PROJECT_ROOT / "factor" / "research"
-STRATEGY_RESEARCH = PROJECT_ROOT / "strategy" / "research"
+FACTOR_RESEARCH = PROJECT_ROOT / "factor"  # 一级目录即 research
+STRATEGY_RESEARCH = PROJECT_ROOT / "strategy"
 
 WORKTREES_ROOT = PROJECT_ROOT / ".claude" / "worktrees"
 
@@ -221,7 +221,7 @@ async def research(
     """Return enriched research pool literature items.
 
     已复现 (factor_match or strategy_match) 的报告在 web 端不再展示, 也不参与搜索/筛选.
-    判断完全基于 factor/research 与 strategy/research 目录的扫描结果, 不修改池子或 catalog.
+    判断完全基于 factor/<author> 与 strategy/<author> 目录的扫描结果, 不修改池子或 catalog.
     """
     items = [
         it for it in _load_research_pool()
@@ -340,7 +340,7 @@ def _build_prompt(meta: dict, *, classification: str, slug: str, rationale: str)
             - factor.py 只能 `from quant_core.factor import ...` (P0)
             - 数据消费必经 matrix 层 (P3); 缺失 matrix → 走 auto-data 接入, 不绕过
             - 严格遵循报告参数; 任何偏离需先改 SPEC 并停下询问 (SPEC 强制对齐)
-            - 默认目录: `factor/research/panyue/{slug}/`
+            - 默认目录: `factor/panyue/{slug}/`
 
             开始吧.
             """
@@ -362,7 +362,7 @@ def _build_prompt(meta: dict, *, classification: str, slug: str, rationale: str)
             ## 约束
             - 走 RQAlphaPlusRunner, 不自造引擎
             - 数据消费必经 matrix 层 (P3)
-            - 默认目录: `strategy/research/panyue/<cat>/{slug}/`
+            - 默认目录: `strategy/panyue/<cat>/{slug}/`
 
             开始吧.
             """
@@ -382,7 +382,7 @@ def _build_prompt(meta: dict, *, classification: str, slug: str, rationale: str)
 
             ## 约束
             - factor / strategy 必须分两个 SPEC + 两个 standard 包
-            - 默认目录: `factor/research/panyue/{slug}/` + `strategy/research/panyue/<cat>/{slug}/`
+            - 默认目录: `factor/panyue/{slug}/` + `strategy/panyue/<cat>/{slug}/`
 
             开始吧.
             """

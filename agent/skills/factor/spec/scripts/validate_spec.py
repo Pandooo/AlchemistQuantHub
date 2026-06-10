@@ -28,7 +28,7 @@
 
 用法:
     .venv/bin/python3 agent/skills/factor/spec/scripts/validate_spec.py \\
-        factor/research/{user}/{name}/SPEC.md \\
+        factor/{user}/{name}/SPEC.md \\
         [--strict]  # strict 模式: WARN 也算失败
 
 退出码: 0=PASS / 1=SPEC 路径错 / 2=FAIL / 3=PASS_WITH_WARN

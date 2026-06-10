@@ -5,16 +5,16 @@ agent/skills/strategy/align/scripts/check_fitting_behavior.py
 
 扫描目标:
   1. SPEC.md — 参数词汇表"来源页"是否为空；"假设/经验值/调参"等可疑话术
-  2. 策略代码 (strategy/research/{user}/{name}/*.py) — 网格搜索/枚举扫描/假设性注释/可疑文件名
+  2. 策略代码 (strategy/{user}/{name}/*.py) — 网格搜索/枚举扫描/假设性注释/可疑文件名
   3. SPEC 版本历史 — 变更记录中是否有"为匹配目标指标/调至 SR X"等拟合意图
   4. BACKTEST_REPORT.md 迭代记录 (full 模式, 若存在)
 
 输出结构化 JSON, 每条发现含: kind / location / evidence / risk (高/中/低)
 
 用法:
-  python agent/skills/strategy/align/scripts/check_fitting_behavior.py strategy/research/{user}/{name}
-  python agent/skills/strategy/align/scripts/check_fitting_behavior.py strategy/research/{user}/{name} --json
-  python agent/skills/strategy/align/scripts/check_fitting_behavior.py strategy/research/{user}/{name} --round r3
+  python agent/skills/strategy/align/scripts/check_fitting_behavior.py strategy/{user}/{name}
+  python agent/skills/strategy/align/scripts/check_fitting_behavior.py strategy/{user}/{name} --json
+  python agent/skills/strategy/align/scripts/check_fitting_behavior.py strategy/{user}/{name} --round r3
 """
 from __future__ import annotations
 

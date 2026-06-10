@@ -84,7 +84,7 @@ def check_p11(std_dir: Path) -> tuple[bool, str]:
     if research_hits:
         return False, (
             f"★ P0 违规: standard factor.py 引用了 research 代码 ({research_hits}). "
-            f"standard 必须 standalone, 禁止对 factor/research/ 有运行时依赖. "
+            f"standard 必须 standalone, 禁止对 factor/ 有运行时依赖. "
             f"请用 ast_extractor 重新拆散为完整独立代码"
         )
     hits = [s for s in P11_BAN if s.lower() in factor_py.lower()]

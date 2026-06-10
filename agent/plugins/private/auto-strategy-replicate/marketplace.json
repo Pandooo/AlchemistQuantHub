@@ -61,6 +61,6 @@
   "differs_from_auto_factor": {
     "output": "strategy 输出 NavFrame (完整 NAV / 夏普 / 归因), factor 输出截面分数 + IC/分组",
     "code_template": "strategy.py 走 StrategyBase + prepare() hook (init/handle_bar 等), factor 走 Factor.calc 逐 bar + 临时 strategy_for_factor.py adapter",
-    "cache_inputs": "strategy 可消费多个 factor/standard 因子 cache 作为信号输入"
+    "cache_inputs": "strategy 可消费多个 standard 因子 result score 作为信号输入"
   }
 }

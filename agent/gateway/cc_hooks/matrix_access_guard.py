@@ -65,7 +65,7 @@ def guard_write(file_path: str, root: Path) -> GuardDecision:
     if layer == "temp_matrix":
         build_hint = (
             f".venv/bin/python3 -m quant_core.data.matrix build --name {stem} ...\n"
-            "或由 owner factor/strategy/research 管线通过 MatrixBuilder.build_temp_matrix() 重建。"
+            "或由 owner factor|strategy/<author> 研究管线通过 MatrixBuilder.build_temp_matrix() 重建。"
         )
     else:
         build_hint = (

@@ -23,7 +23,9 @@ TEMP_MATRIX_PREFIX = "temp_"
 TEMP_MATRIX_NAME_HINT = "temp_<src>_<region>_<asset>_<category>_<freq>_<indicator>"
 
 _HIDDEN_PROCESSING_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"factor/research|strategy/research", re.I), "research path provenance"),
+    # author 直隔离后研究路径 = factor|strategy/<author>/ (排除数据池 code|result 两域);
+    # 兼容旧 factor/research 字样 (历史 .md 文本)
+    (re.compile(r"(?<![\w/])(factor|strategy)/(?!code/|result/)[a-z0-9_]+/", re.I), "research path provenance"),
     (re.compile(r"\bresearch\s+feature\b|\bstrategy\s+feature\b", re.I), "consumer feature"),
     (re.compile(r"\bneutraliz|\b中性化\b", re.I), "neutralization"),
     (re.compile(r"\brank\b|\bzscore\b|\bz-score\b", re.I), "cross-sectional ranking/standardization"),

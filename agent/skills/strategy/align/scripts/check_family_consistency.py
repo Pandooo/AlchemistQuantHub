@@ -8,7 +8,7 @@ check_family_consistency.py — 跨策略一致性扫描
 3. 参数命名是否一致
 
 用法:
-    python agent/skills/strategy/align/scripts/check_family_consistency.py strategy/research/{user}/{name}/
+    python agent/skills/strategy/align/scripts/check_family_consistency.py strategy/{user}/{name}/
     python agent/skills/strategy/align/scripts/check_family_consistency.py --all
 """
 from __future__ import annotations

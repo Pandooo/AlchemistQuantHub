@@ -1,9 +1,9 @@
-# factor/standard 风格标签 schema (★ v2.0 — Barra 风格对齐)
+# standard 因子风格标签 schema (★ v2.0 — Barra 风格对齐)
 #
 # 设计原则:
-#   1. standard 因子按 Barra 风格分类, 不按研报标题. 风格目录名 = style key (e.g. factor/standard/sentiment/).
+#   1. standard 因子按 Barra 风格分类, 不按研报标题. 风格目录名 = style key (e.g. .data/factor/code/sentiment/).
 #   2. 每个风格指定 reference (基准因子或 matrix 公式), 用于计算待分类因子的暴露:
-#      - type=standard: 引用 factor/standard/<style>/<name>/v{N}/ 已有标准因子
+#      - type=standard: 引用 .data/factor/code/<style>/<name>/v{N}/ 已有标准因子
 #      - type=matrix_derived: 用 matrix 直接计算 (一句话 pandas 公式)
 #   3. 计算方法: 月度截面 rank IC + OLS β + zscore 暴露, 综合三维度
 #   4. 慎用 other — 只在所有 Barra 风格暴露均不显著 (|IC|<0.05) + 经济学语义不属于任一风格时归 other
@@ -65,7 +65,7 @@ styles:
     barra_factor: "MOMENTUM"
     reference:
       type: standard
-      path: factor/standard/momentum/momentum_1m/v2
+      path: .data/factor/code/momentum/momentum_1m/v2
     direction: "因子值大 = 强动量"
     economic_semantics_keywords:
       - momentum
@@ -111,7 +111,7 @@ styles:
     barra_factor: "BOOK_TO_PRICE"
     reference:
       type: standard
-      path: factor/standard/value/bp_mrq/v2
+      path: .data/factor/code/value/bp_mrq/v2
     direction: "因子值大 = 估值低"
     economic_semantics_keywords:
       - value
@@ -125,7 +125,7 @@ styles:
     barra_factor: "LIQUIDITY"
     reference:
       type: standard
-      path: factor/standard/liquidity/turnover_1m/v2
+      path: .data/factor/code/liquidity/turnover_1m/v2
     direction: "因子值大 = 高流动性"
     economic_semantics_keywords:
       - liquidity
@@ -138,7 +138,7 @@ styles:
     barra_factor: "GROWTH"
     reference:
       type: standard
-      path: factor/standard/growth/np_ttm_yoy_stb_2y/v1
+      path: .data/factor/code/growth/np_ttm_yoy_stb_2y/v1
     direction: "因子值大 = 高成长"
     economic_semantics_keywords:
       - growth
@@ -151,7 +151,7 @@ styles:
     barra_factor: "PROFITABILITY"
     reference:
       type: standard
-      path: factor/standard/profit/roe_ttm/v2
+      path: .data/factor/code/profit/roe_ttm/v2
     direction: "因子值大 = 高盈利能力"
     economic_semantics_keywords:
       - quality

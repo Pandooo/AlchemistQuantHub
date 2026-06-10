@@ -12,7 +12,7 @@
 
 用法:
     .venv/bin/python3 agent/skills/factor/physics-align/scripts/theory_anchor_check.py \\
-        factor/research/{user}/{name} \\
+        factor/{user}/{name} \\
         --round r1
 
 退出码: 0=全部一致 / 1=路径错 / 2=产物缺失 / 3=有不一致

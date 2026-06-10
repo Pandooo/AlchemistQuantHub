@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""rebuild_catalog.py — 刷新 strategy/research StateIndex 索引
+"""rebuild_catalog.py — 刷新 strategy research StateIndex 索引
 
-扫描 strategy/research/ 下所有 research 项目, 确保 manifest.json 存在且字段完整,
+扫描 strategy/<author>/ 下所有 research 项目, 确保 manifest.json 存在且字段完整,
 然后触发 StateIndex scan_strategy_research() 写入 SQLite.
 """
 
@@ -258,8 +258,8 @@ def _sync_state_index() -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="刷新 strategy/research manifest + StateIndex")
-    parser.add_argument("--root", default="strategy/research", help="research 根目录 (默认 strategy/research)")
+    parser = argparse.ArgumentParser(description="刷新 strategy research manifest + StateIndex")
+    parser.add_argument("--root", default="strategy", help="research 根目录 (默认 strategy; 一级目录即 research)")
     parser.add_argument("--user", default=None, help="只重建某 user 的策略 (默认全用户)")
     args = parser.parse_args()
     rc = rebuild(Path(args.root), args.user)

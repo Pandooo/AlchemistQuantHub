@@ -10,7 +10,7 @@
         next_round_dir, get_current_round_dir, save_round_metadata,
     )
 
-    round_dir = next_round_dir(f"factor/research/{user}/{name}")
+    round_dir = next_round_dir(f"factor/{user}/{name}")
     save_round_metadata(
         round_dir,
         spec_version="v0.1.0",
@@ -32,10 +32,10 @@ def next_round_dir(base_dir: str | Path) -> Path:
     """在 `base_dir/rounds/` 下创建下一轮 r{N+1} 目录, 更新 `latest` symlink.
 
     Args:
-        base_dir: 研究根目录, e.g. `factor/research/{user}/{name}/`
+        base_dir: 研究根目录, e.g. `factor/{user}/{name}/`
 
     Returns:
-        新轮次目录绝对路径, e.g. `factor/research/{user}/{name}/rounds/r3/`
+        新轮次目录绝对路径, e.g. `factor/{user}/{name}/rounds/r3/`
     """
     rounds_dir = Path(base_dir) / "rounds"
     rounds_dir.mkdir(parents=True, exist_ok=True)

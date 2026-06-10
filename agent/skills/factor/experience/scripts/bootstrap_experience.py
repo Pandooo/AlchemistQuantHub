@@ -96,8 +96,8 @@ def ensure_index() -> bool:
 
 
 def _has_research_dir(factor_name: str, user: str | None = None) -> bool:
-    """探测 factor/research/<user?>/<factor_name>/SPEC.md 是否存在."""
-    research_root = Path("factor/research")
+    """探测 factor/<user?>/<factor_name>/SPEC.md 是否存在."""
+    research_root = Path("factor")
     if not research_root.exists():
         return False
     if user:
@@ -121,7 +121,7 @@ def ensure_note(
         if not _has_research_dir(factor_name, user):
             raise FileNotFoundError(
                 f"未在 StateIndex 找到 {factor_name}, "
-                f"且 factor/research/{user}/{factor_name}/SPEC.md 也不存在; "
+                f"且 factor/{user}/{factor_name}/SPEC.md 也不存在; "
                 f"请先 spec 或确认 factor_name 拼写"
             )
 

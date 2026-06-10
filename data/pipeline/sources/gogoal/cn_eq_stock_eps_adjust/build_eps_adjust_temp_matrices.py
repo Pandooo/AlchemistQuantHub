@@ -25,7 +25,7 @@ MATRIX_ROOT = ROOT / ".data" / "matrix"
 TEMP_ROOT = ROOT / ".data" / "temp_matrix"
 
 OWNER_CODE = "legacy_whf_factors_daily"
-RESEARCH_PROJECT = "factor/research/panyue/legacy_whf_factors_daily"
+RESEARCH_PROJECT = "factor/panyue/legacy_whf_factors_daily"
 REBUILD_HINT = (
     ".venv/bin/python3 "
     "data/pipeline/sources/gogoal/cn_eq_stock_eps_adjust/"

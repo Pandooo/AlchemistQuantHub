@@ -84,7 +84,7 @@ def alloc_version(category: str, name: str) -> int:
 
 
 def find_research_factor(factor_name: str) -> Path:
-    """通过 FactorClassRegistry 动态发现 factor/research 路径 (_path_index.yaml 范式已废弃)."""
+    """通过 FactorClassRegistry 动态发现 factor research 路径 (_path_index.yaml 范式已废弃)."""
     # 优先走 FactorClassRegistry 动态扫盘 (CLAUDE.md 强约束: research 因子不再维护 _path_index.yaml)
     try:
         from quant_core.factor import FactorClassRegistry
@@ -99,13 +99,13 @@ def find_research_factor(factor_name: str) -> Path:
                 return Path(entry.path).parent.parent  # exploration/ → factor 根目录
     except Exception:
         pass
-    # 回退: 直接按 factor/research/*/factor_name 扫
-    candidates = list(ROOT.glob(f"factor/research/*/{factor_name}"))
+    # 回退: 直接按 factor/*/factor_name 扫
+    candidates = list(ROOT.glob(f"factor/*/{factor_name}"))
     if candidates:
         return candidates[0]
     raise FileNotFoundError(
         f"FactorClassRegistry + 路径扫盘均未找到 factor_name={factor_name!r}; "
-        f"确认 factor/research/<user>/{factor_name}/exploration/factor.py 含 Factor 类"
+        f"确认 factor/<user>/{factor_name}/exploration/factor.py 含 Factor 类"
     )
 
 

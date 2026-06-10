@@ -13,7 +13,7 @@ agent/skills/factor/align/scripts/check_fitting_behavior.py
 
 用法:
     python agent/skills/factor/align/scripts/check_fitting_behavior.py \\
-        factor/research/{user}/{name} [--round rN] [--json]
+        factor/{user}/{name} [--round rN] [--json]
 """
 from __future__ import annotations
 

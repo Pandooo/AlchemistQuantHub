@@ -2,7 +2,7 @@
 agent/skills/strategy/align/scripts/check_result_gaps.py
 
 解析 BACKTEST_REPORT.md 中结果汇总表的指标偏差，输出结构化差距分析。
-用法: python agent/skills/strategy/align/scripts/check_result_gaps.py strategy/research/{user}/{name}/rounds/r{N}/BACKTEST_REPORT.md
+用法: python agent/skills/strategy/align/scripts/check_result_gaps.py strategy/{user}/{name}/rounds/r{N}/BACKTEST_REPORT.md
 """
 from __future__ import annotations
 

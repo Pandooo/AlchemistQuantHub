@@ -847,7 +847,7 @@ def stale_cap_from_previous_status(status: dict[str, Any], site: str, fallback_r
 
 def memory_budget_local(total_gb: float, reserve_gb: float, factor_gb: float, min_workers: int, max_workers: int) -> dict[str, Any]:
     if os.name == "nt":
-        running = local_running(Path("factor/research/panyue/legacy_single_factors_daily/rounds/r109"))
+        running = local_running(Path("factor/panyue/legacy_single_factors_daily/rounds/r109"))
         running_rss_gb = sum(float(info.get("rss_kb") or 0) for info in running.values()) / 1024 / 1024
         running_count = len(running)
         slots_by_mem = max(math.floor((float(total_gb) - float(reserve_gb) - running_rss_gb) / max(float(factor_gb), 0.1)), 0)
@@ -883,7 +883,7 @@ def memory_budget_remote(
     factor_gb: float,
     min_workers: int,
     max_workers: int,
-    round_rel: str = "factor/research/panyue/legacy_single_factors_daily/rounds/r109",
+    round_rel: str = "factor/panyue/legacy_single_factors_daily/rounds/r109",
 ) -> dict[str, Any]:
     if is_windows_remote(remote):
         scan = remote_scan_windows(remote, "legacy_single_factors_daily", round_rel)

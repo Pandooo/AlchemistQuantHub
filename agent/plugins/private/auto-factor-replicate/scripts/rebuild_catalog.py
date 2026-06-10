@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""rebuild_catalog.py — 刷新 factor/research StateIndex 索引
+"""rebuild_catalog.py — 刷新 factor research StateIndex 索引
 
-扫描 factor/research/ 下所有 research 项目, 确保 manifest.json 存在且字段完整,
+扫描 factor/<author>/ 下所有 research 项目, 确保 manifest.json 存在且字段完整,
 然后触发 StateIndex scan_factor_research() 写入 SQLite.
 
 退出码: 0=成功, 2=路径错误
@@ -255,8 +255,8 @@ def _sync_state_index() -> None:
 
 
 def main() -> int:
-    p = argparse.ArgumentParser(description="刷新 factor/research manifest + StateIndex")
-    p.add_argument("--root", default="factor/research", help="research 根目录 (默认 factor/research)")
+    p = argparse.ArgumentParser(description="刷新 factor research manifest + StateIndex")
+    p.add_argument("--root", default="factor", help="research 根目录 (默认 factor; 一级目录即 research)")
     p.add_argument("--user", default=None, help="只重建某 user 的因子 (默认全用户)")
     args = p.parse_args()
     rc = rebuild(Path(args.root), args.user)

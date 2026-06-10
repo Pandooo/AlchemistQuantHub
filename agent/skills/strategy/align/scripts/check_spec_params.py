@@ -2,7 +2,7 @@
 agent/skills/strategy/align/scripts/check_spec_params.py
 
 从 SPEC.md 中提取参数词汇表为结构化 JSON，方便 Layer 1 对齐检查。
-用法: python agent/skills/strategy/align/scripts/check_spec_params.py strategy/research/{user}/{name}/SPEC.md
+用法: python agent/skills/strategy/align/scripts/check_spec_params.py strategy/{user}/{name}/SPEC.md
 """
 from __future__ import annotations
 

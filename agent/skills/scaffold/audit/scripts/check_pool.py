@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 def _scan_factor_dirs(repo_root: Path) -> set[str]:
-    root = repo_root / "factor" / "research"
+    root = repo_root / "factor"
     found: set[str] = set()
     if not root.exists():
         return found
@@ -16,12 +16,12 @@ def _scan_factor_dirs(repo_root: Path) -> set[str]:
             continue
         for factor_dir in user_dir.iterdir():
             if factor_dir.is_dir() and (factor_dir / "SPEC.md").exists():
-                found.add(f"factor/research/{user_dir.name}/{factor_dir.name}")
+                found.add(f"factor/{user_dir.name}/{factor_dir.name}")
     return found
 
 
 def _scan_strategy_dirs(repo_root: Path) -> set[str]:
-    root = repo_root / "strategy" / "research"
+    root = repo_root / "strategy"
     found: set[str] = set()
     if not root.exists():
         return found
@@ -34,7 +34,7 @@ def _scan_strategy_dirs(repo_root: Path) -> set[str]:
             for s_dir in cat_dir.iterdir():
                 if s_dir.is_dir() and (s_dir / "SPEC.md").exists():
                     found.add(
-                        f"strategy/research/{user_dir.name}/{cat_dir.name}/{s_dir.name}"
+                        f"strategy/{user_dir.name}/{cat_dir.name}/{s_dir.name}"
                     )
     return found
 
