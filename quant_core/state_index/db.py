@@ -84,13 +84,35 @@ def get_session() -> Session:
     return get_session_factory()()
 
 
+# schema 演进的轻量列迁移 (create_all 不给存量表加列; 双后端通用 DDL)
+# draft contracts 是本地库唯一非派生数据 — 演进必须走迁移, 不可 drop 重建
+_SCHEMA_MIGRATIONS: tuple[tuple[str, str, str], ...] = (
+    ("matrix_contract", "stage",
+     "ALTER TABLE matrix_contract ADD COLUMN stage TEXT NOT NULL DEFAULT 'published'"),
+)
+
+
 def ensure_db() -> None:
-    """建表 (如果不存在). 幂等."""
-    Base.metadata.create_all(bind=_get_engine())
+    """建表 (如果不存在) + 演进列迁移. 幂等."""
+    engine = _get_engine()
+    Base.metadata.create_all(bind=engine)
+    from sqlalchemy import inspect, text
+
+    inspector = inspect(engine)
+    for table, column, ddl in _SCHEMA_MIGRATIONS:
+        if table in inspector.get_table_names():
+            cols = {c["name"] for c in inspector.get_columns(table)}
+            if column not in cols:
+                with engine.begin() as conn:
+                    conn.execute(text(ddl))
 
 
 def rebuild_db() -> None:
-    """删库重建. 数据库损坏时的恢复手段."""
+    """删库重建. 数据库损坏时的恢复手段.
+
+    ★ 会丢失 draft contracts (本地库唯一非派生数据) — 执行前先
+    `registry-export` 或 `export_draft_contracts` 备份。
+    """
     engine = _get_engine()
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)

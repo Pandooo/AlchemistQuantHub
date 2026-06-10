@@ -52,7 +52,7 @@
 | 层 | 路径 | 命名 | 消费规则 | ★ 运维入口 (agent 必走) |
 |----|------|------|---------|-------|
 | raw | `.data/raw/<source>/...` | 按数据源原生路径 | **不可直接消费** (任何场景, 包括因子/策略/web) | **`auto-data` plugin 路由 + `agent/skills/data/<source>/` skill + `data/pipeline/` 运维脚本**; agent 不在 skill/pipeline 外自写 raw 拉取 / 转 parquet 脚本 |
-| matrix | `.data/matrix/<unique_name>.parquet` + 同名 `.md` (4 节强制) | `<src>_<region>_<asset>_<cat>_<dt>_<ind>` | 所有消费的唯一入口 | **`quant_core.data.adapter.MatrixAdapter`** (查询, 支持 `T=截面日期` PIT 切片) + **`raw_to_matrix.convert()`** (构建, 走 form_handlers + md_generator) + **`MatrixUpdater`** (增量/全量更新); 构建契约统一登记 `.data/matrix_registry/` (settings paths.matrix_registry, 分片聚合 — 回放能力载体, 注册文件随数据池上收/分发); agent 不绕过这些 API 直接 `df.to_parquet` 或手写 .md |
+| matrix | `.data/matrix/<unique_name>.parquet` + 同名 `.md` (4 节强制) | `<src>_<region>_<asset>_<cat>_<dt>_<ind>` | 所有消费的唯一入口 | **`quant_core.data.adapter.MatrixAdapter`** (查询, 支持 `T=截面日期` PIT 切片) + **`raw_to_matrix.convert()`** (构建, 走 form_handlers + md_generator) + **`MatrixUpdater`** (增量/全量更新); 构建契约统一登记状态库 `matrix_contract` 表 (回放能力载体; draft/published 两阶段, registry-export 分发); agent 不绕过这些 API 直接 `df.to_parquet` 或手写 .md |
 | factor/strategy 两域 | `paths.factor|strategy.code` → `.data/<mod>/code/<cat>/<name>/v{N}/` (standard 包, 代码事实源); `paths.factor|strategy.result` → `.data/<mod>/result/<cat>/<name>/` (raw score / nav 等原始结果, meta 锚定 code 版本) + `result/research/<author>/<name>/` (探索期临时) | code 包版本化, result 子目录式 | code 由 standardize 写入; result 自由读 / 由 factor_standard pipeline 或 CacheWriter 写 | **`quant_core.runtime.paths`** 唯一路径解析入口 + **`FactorRunner`**/**`RQAlphaPlusRunner`** 自动写 / **`CacheWriter`** 手动写; agent 不手写路径管理 |
 | cache (杂项) | `paths.cache` → `.data/cache/<user>_<module>_<name>/` (factor/strategy 之外的临时) | 子目录式, 多指标 | 自由读写 | CacheWriter; 不承载 factor/strategy 域产物 |
 
@@ -197,7 +197,7 @@ research 项目必须显式声明流水线方法:
 
 **P11 — 项目独立性 (零外部仓库依赖)**: AQH 是独立项目, 运行时**零依赖外部仓库**。
 
-**P12 — StateIndex 统一状态管理**: 实体状态与注册声明的唯一读写入口是 `quant_core/state_index/` (统一状态库 — settings `state_db.url`: 主仓库/池侧 PostgreSQL `aqh_state`, 工作区留空 fallback `.data/state_index.sqlite`; 可重建)。注册声明的**唯一事实源是状态库** (raw_registry / matrix_contract 表, 注册 yaml 文件已退役): 新增/修改走 `registry-import {raw|matrix} <yaml>` (临时声明文件 upsert 入库); 审计/灾备走 `registry-export` + 每日 `bin/backup_state_db.sh` (pg_dump); 研究员草稿分片 (`.data/matrix_registry/<author>__*.yaml`) 读取层自动叠加, 上收后管理员 import。
+**P12 — StateIndex 统一状态管理**: 实体状态与注册声明的唯一读写入口是 `quant_core/state_index/` (统一状态库 — settings `state_db.url`: 主仓库/池侧 PostgreSQL `aqh_state`, 工作区留空 fallback `.data/state_index.sqlite`; 可重建)。注册声明的**唯一事实源是状态库** (raw_registry / matrix_contract 表, 注册 yaml 文件已退役): 新增/修改走 `registry-import {raw|matrix} <yaml>` (临时声明文件 upsert 入库); 审计/灾备走 `registry-export` + 每日 `bin/backup_state_db.sh` (pg_dump); 研究员草稿统一走库 stage 标记 (`registry-import matrix <yaml> --stage draft` 即写即用; `aqh data push-registry` 库导出上收, 管理员 import 转正)。
 - **读取**: 统一用 `query.list_entities()` / `query.get_entity()` 获取实体列表或状态
 - **写入**: 不直接改 SQLite, 状态变更走 `scanner.scan_*()` (从文件系统扫描) 或 `actions.*()` (程序化操作)
 - **漂移检测**: `drift.detect_all()` 比对 SQLite 与文件系统, 发现代码/产物变更自动记录 drift_event

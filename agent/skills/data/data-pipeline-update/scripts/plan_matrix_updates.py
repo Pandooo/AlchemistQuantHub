@@ -220,9 +220,7 @@ def _scan_temp_matrix_nodes(
 
 def build_plan(project_root: Path, *, include_watermark: bool = True) -> dict[str, Any]:
     from quant_core.data.matrix.executor import MatrixBuildRegistry
-    from quant_core.runtime.paths import matrix_registry_root
-    registry_path = matrix_registry_root()
-    registry = MatrixBuildRegistry.load(registry_path)
+    registry = MatrixBuildRegistry.load(None)  # 统一状态库读取
     scan = lineage_scan.scan(project_root, include_watermark=include_watermark)
 
     matrix_nodes: list[dict[str, Any]] = []

@@ -170,22 +170,22 @@ builder.build_factor_frame(
 
 ## 6. 注册层与研究员自建 matrix (2026-06-10)
 
-**注册层 = matrix 的回放能力载体**: 唯一事实源是**统一状态库** `matrix_contract` 表 (常驻注册文件已退役); `.data/matrix_registry/<author>__*.yaml` 仅作研究员草稿/投稿分片 (读取层自动叠加, 上收后管理员 `registry-import matrix` 入库); 平台契约头内置 `quant_core/data/matrix/registry_schema.yaml`:
+**注册层 = matrix 的回放能力载体**: 唯一事实源是**统一状态库** `matrix_contract` 表, 草稿统一走 `stage` 标记 (draft=本地草稿/published=正式, 文件草稿机制已退役); 平台契约头内置 `quant_core/data/matrix/registry_schema.yaml`:
 
 ```
-.data/matrix_registry/
-├── _schema.yaml             平台契约头 (status_levels / matrix_classes / contract_required_fields / raw_alignment)
-├── core.yaml                管理员维护的存量 contracts + default
-└── <author>__<topic>.yaml   研究员自建 matrix 的上收分片 (仅 contracts 列表; id 跨分片重复直接报错)
+matrix_contract 表 (统一状态库)
+├── stage=published          正式契约 (池侧入库; registry-export 分发快照)
+└── stage=draft              研究员本地草稿 (即写即用; push-registry 库导出上收, 管理员 import 转正)
+契约头: quant_core/data/matrix/registry_schema.yaml (内置代码资产)
 ```
 
 **研究员自建 matrix 流程** (工作区):
 
 1. `aqh data pull --registry` 同步注册层; `aqh data pull --raw <dataset>` 拉所需 raw 只读镜像
-2. 写 contract 分片 `.data/matrix_registry/<我>__<topic>.yaml` (字段见 `_schema.yaml#contract_required_fields`)
+2. 起草 contract yaml (字段见 `registry_schema.yaml#contract_required_fields`) → `python -m quant_core.state_index registry-import matrix <yaml> --stage draft` 入本地库
 3. `python -m quant_core.data.matrix build --from-registry <matrix_name>` 本地构建 → 本地消费 (factor Dependency)
-4. 研究成熟后 `aqh data push-registry` 把 contract 分片上收数据池 — **matrix parquet 本身不上收**;
-   管理员 `registry-import matrix <分片>` 入库后凭 contract 即可在池上回放重建 (raw 更新时 factor 依赖链不断)
+4. 研究成熟后 `aqh data push-registry` (本地库 draft → 池 inbox) — **matrix parquet 本身不上收**;
+   管理员 `registry-import matrix <inbox文件>` 转正后凭 contract 即可在池上回放重建 (raw 更新时 factor 依赖链不断)
 
 **管理员侧回放**: raw 更新 → `affected-by-matrix` 反查受影响 factor → 对其依赖的研究员自建 matrix
 直接 `build --from-registry` 回放 (contract 已在池中) → factor-standard 增量照常。

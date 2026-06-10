@@ -287,36 +287,32 @@ def cmd_data(args: argparse.Namespace) -> int:
 
 
 def _push_registry(cfg: dict, pool: Path) -> int:
-    """上收研究员命名空间的注册分片 (<user>__*.yaml) 到数据池。
+    """上收本地库 draft contracts 到数据池 inbox (文件仅作瞬时投稿介质)。
 
-    仅推送小文本 contract 文件 — matrix parquet 不上收, 池侧凭 contract 回放重建。
+    草稿统一走库标记 (stage=draft, 2026-06-10 文件草稿机制退役):
+    本地 `registry-import matrix <yaml> --stage draft` 即写即用 → 本命令导出上收
+    → 管理员 `registry-import matrix <inbox文件>` 转正 (published)。
+    matrix parquet 不上收 — 池侧凭 contract 回放重建。
     """
     user = ((cfg.get("project") or {}).get("user") or "").strip()
     if not user:
         print("✗ settings project.user 未配置")
         return 1
-    local = ROOT / ".data" / "matrix_registry"
-    shards = sorted(local.glob(f"{user}__*.yaml"))
-    if not shards:
-        print(f"(无待上收分片: {local}/{user}__*.yaml)")
+    from datetime import datetime
+    out = pool / "inbox" / user / f"matrix_contracts_{datetime.now().strftime('%Y%m%d_%H%M%S')}.yaml"
+    r = _run([str(VENV_PY), "-c",
+              f"from pathlib import Path; from quant_core.state_index.registry_sync import export_draft_contracts; "
+              f"print(export_draft_contracts(Path({str(out)!r})))"],
+             capture_output=True, text=True)
+    if r.returncode != 0:
+        print(f"✗ 草稿导出失败: {r.stderr.strip()[:200]}")
+        return 1
+    n = int(r.stdout.strip() or 0)
+    if n == 0:
+        print("(本地库无 draft contracts — registry-import matrix <yaml> --stage draft 起草)")
         return 0
-    dst = pool / "matrix_registry"
-    if not dst.exists():
-        print(f"✗ 池注册层不存在: {dst}")
-        return 1
-    print(f"📤 aqh data push-registry → {dst}")
-    # 上收前聚合校验 (本地全量 + 即将推送的分片在池侧聚合不冲突)
-    try:
-        from quant_core.data.matrix.executor import MatrixBuildRegistry
-        MatrixBuildRegistry.load(local)
-    except Exception as exc:
-        print(f"✗ 本地注册层聚合校验失败: {exc}")
-        return 1
-    for shard in shards:
-        shutil.copy2(shard, dst / shard.name)
-        _ok(f"{shard.name}")
-    print("→ 池侧已获得回放契约分片; 管理员 `python -m quant_core.state_index registry-sync` 入库后")
-    print("  即可 build --from-registry 回放重建 (统一状态库为运行时唯一读取口)")
+    print(f"📤 aqh data push-registry: {n} 个 draft contract → {out}")
+    print("→ 管理员 `python -m quant_core.state_index registry-import matrix <该文件>` 转正后即可池侧回放")
     return 0
 
 

@@ -16,7 +16,6 @@ paths:
     code: .data/strategy/code        # standard 策略包根 ({strategy.code}/{category}/{name}/v{N}/)
     result: .data/strategy/result    # 策略结果根 (standard: {category}/{name}/; research: research/{author}/{name}/)
   cache: .data/cache           # 仅 factor/strategy 之外的杂项临时 cache
-  matrix_registry: .data/matrix_registry   # raw-to-matrix 构建注册层 (回放契约, 分片聚合; 注册文件随数据池上收/分发)
 
 # 统一状态库 (因子/策略/raw/matrix 四类快照 + raw_registry/matrix_contracts 注册声明)
 # url 留空 → sqlite fallback (.data/state_index.sqlite, 研究员工作区零 PG 依赖)

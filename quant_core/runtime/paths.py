@@ -83,15 +83,6 @@ def research_result_dir(module: str, author: str, name: str) -> Path:
     return root / "research" / author / name
 
 
-def matrix_registry_root() -> Path:
-    """matrix 构建注册层根 (raw-to-matrix contracts, 分片聚合目录)。
-
-    注册层是 matrix 的"回放能力"载体: 研究员自建 matrix 的 contract 上收到数据池后,
-    管理员侧 raw 更新时可直接 `build --from-registry` 回放重建。
-    """
-    return _resolve(_paths_cfg().get("matrix_registry"), ".data/matrix_registry")
-
-
 def misc_cache_root() -> Path:
     """factor/strategy 之外的杂项临时 cache 根 (.data/cache)。"""
     value = _paths_cfg().get("cache")

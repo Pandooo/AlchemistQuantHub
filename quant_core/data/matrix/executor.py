@@ -76,16 +76,13 @@ class MatrixBuildContract:
 class MatrixBuildRegistry:
     """Loader and matcher for the raw-to-matrix build registry.
 
-    注册层 = matrix 的"回放能力"载体 (settings ``paths.matrix_registry``,
-    默认 ``.data/matrix_registry/`` 分片聚合目录):
+    注册层唯一事实源 = 统一状态库 ``matrix_contract`` 表 (文件草稿机制已退役 2026-06-10):
+    - published: 正式契约 (池侧入库, registry-export 分发)
+    - draft: 研究员本地草稿 (`registry-import matrix <yaml> --stage draft` 即写即用,
+      `aqh data push-registry` 从库导出上收, 管理员 import 转正)
 
-    - ``_schema.yaml``           平台契约头 (status_levels / matrix_classes / raw_alignment ...)
-    - ``core.yaml``              管理员维护的存量 contracts + default
-    - ``<author>__<topic>.yaml`` 研究员自建 matrix 的上收分片 (仅 contracts 列表)
-
-    聚合规则: ``_schema.yaml`` 为 base; 其余 ``*.yaml`` 按文件名排序 (core 优先),
-    contracts 顺序拼接; contract id 跨分片重复时直接报错 (宁报错不静默覆盖)。
-    显式传入 ``registry_path`` 指向单文件时保持旧行为 (测试/工具兼容)。
+    平台契约头内置 ``quant_core/data/matrix/registry_schema.yaml`` (代码资产)。
+    显式传入 ``registry_path`` 指向单 yaml 文件时走纯文件加载 (测试/工具兼容)。
     """
 
     def __init__(
@@ -95,22 +92,18 @@ class MatrixBuildRegistry:
         project_root: str | Path | None = None,
     ) -> None:
         self.project_root = Path(project_root).resolve() if project_root else Path.cwd().resolve()
-        self.path = Path(registry_path) if registry_path is not None else self.default_path(self.project_root)
+        self.path = Path(registry_path) if registry_path is not None else None
         self.payload = self.load(self.path)
 
-    @staticmethod
-    def default_path(project_root: Path) -> Path:
-        from quant_core.runtime.paths import matrix_registry_root
-
-        return matrix_registry_root()
-
     @classmethod
-    def load(cls, path: Path) -> dict[str, Any]:
-        if not path.exists() and path.suffix in (".yaml", ".yml"):
-            raise MatrixBuildError(f"raw-to-matrix registry 文件不存在: {path}")
-        if path.is_dir() or not path.suffix:
-            return cls._load_dir(path)  # 目录 (可不存在 — 状态库 + 内置 schema 兜底)
-        return cls._load_file(path)
+    def load(cls, path: Path | None) -> dict[str, Any]:
+        if path is not None and path.suffix in (".yaml", ".yml"):
+            if not path.exists():
+                raise MatrixBuildError(f"raw-to-matrix registry 文件不存在: {path}")
+            return cls._load_file(path)
+        if path is not None and path.is_dir():
+            return cls._load_legacy_dir(path)  # 测试/迁移兼容: 目录聚合
+        return cls._load_db()
 
     @staticmethod
     def _load_file(path: Path) -> dict[str, Any]:
@@ -121,48 +114,45 @@ class MatrixBuildRegistry:
         return payload
 
     @classmethod
-    def _load_dir(cls, root: Path) -> dict[str, Any]:
-        """统一收口 (2026-06-10): 状态库 matrix_contract 表为 base, 本地分片中
-        未入库的 contract 作为草稿叠加 (研究员本地新建即用, push 上收后管理员 sync 入库)。
-        状态库为空 (未 sync / dist 工作区) 时 fallback 纯文件聚合。
-        """
-        schema_path = root / "_schema.yaml"
-        if not schema_path.exists():
-            schema_path = Path(__file__).resolve().parent / "registry_schema.yaml"  # 平台契约内置 (代码资产)
-        payload: dict[str, Any] = cls._load_file(schema_path) if schema_path.exists() else {}
-        payload.setdefault("contracts", [])
+    def _builtin_schema(cls) -> dict[str, Any]:
+        schema_path = Path(__file__).resolve().parent / "registry_schema.yaml"
+        return cls._load_file(schema_path) if schema_path.exists() else {}
 
-        db_contracts: list[dict[str, Any]] = []
+    @classmethod
+    def _load_db(cls) -> dict[str, Any]:
+        """唯一正路: 内置平台契约头 + 状态库全量 contracts (published + 本地 draft)。"""
+        payload = cls._builtin_schema()
+        payload.setdefault("contracts", [])
         try:
             from quant_core.state_index.registry_sync import load_matrix_contracts_from_db
 
-            db_contracts = load_matrix_contracts_from_db()
-        except Exception:  # noqa: BLE001 — 状态库不可达时走文件聚合
-            db_contracts = []
+            payload["contracts"].extend(load_matrix_contracts_from_db())
+        except Exception as exc:  # noqa: BLE001
+            raise MatrixBuildError(f"统一状态库不可达: {exc} — 先跑 bin/init_state_db.sh (或工作区 aqh data pull --registry)") from exc
+        if not payload["contracts"]:
+            raise MatrixBuildError(
+                "matrix_contract 表为空 — 池侧跑 bin/init_state_db.sh; 工作区跑 aqh data pull --registry"
+            )
+        return payload
 
+    @classmethod
+    def _load_legacy_dir(cls, root: Path) -> dict[str, Any]:
+        """迁移/测试兼容: 目录分片纯文件聚合 (不再用于生产路径)。"""
+        payload = cls._builtin_schema()
+        schema_path = root / "_schema.yaml"
+        if schema_path.exists():
+            payload.update(cls._load_file(schema_path))
+        payload.setdefault("contracts", [])
         seen_ids: dict[str, str] = {}
-        if db_contracts:
-            for contract in db_contracts:
-                cid = str(contract.get("id") or "")
-                if cid:
-                    seen_ids[cid] = "state_db"
-                payload["contracts"].append(contract)
-
         shards = sorted(
             (p for p in root.glob("*.yaml") if p.name != "_schema.yaml"),
-            key=lambda p: (p.name != "core.yaml", p.name),  # core.yaml 优先
-        ) if root.exists() else []
-        if not shards and not db_contracts:
-            raise MatrixBuildError(
-                f"raw-to-matrix registry 为空: 状态库无 contracts 且 {root} 无草稿分片 — 先跑 bin/init_state_db.sh"
-            )
+            key=lambda p: (p.name != "core.yaml", p.name),
+        )
         for shard in shards:
             data = cls._load_file(shard)
             for contract in data.get("contracts", []) or []:
                 cid = str(contract.get("id") or "")
                 if cid and cid in seen_ids:
-                    if seen_ids[cid] == "state_db":
-                        continue  # 已入库 — 文件分片是其编辑源, 跳过 (库为运行时口)
                     raise MatrixBuildError(
                         f"registry contract id 跨分片重复: {cid!r} ({seen_ids[cid]} vs {shard.name})"
                     )
