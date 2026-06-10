@@ -955,6 +955,19 @@ def _apply_loader_ops(
     date_col: str | None,
 ) -> pd.DataFrame:
     df = _apply_row_filters(df, _loader_row_filters(loader))
+
+    # melt: 宽表 (id_col + N 指标列) → 长表 (id_col, var_col, value_col)。
+    # 对应 raw README matrix_schema 的 `symbol_col: _wide_indicator` 宽表形态,
+    # melt 后即可走标准 OTV handler (var 维当 symbol)。
+    melt_spec = loader.get("melt")
+    if melt_spec:
+        id_col = str(melt_spec["id_col"])
+        var_col = str(melt_spec.get("var_col", "indicator"))
+        value_col = str(melt_spec.get("value_col", "value"))
+        value_columns = melt_spec.get("value_columns")  # 省略 = id_col 外全部列
+        cols = [c for c in (value_columns or [c for c in df.columns if c != id_col]) if c in df.columns]
+        df = df.melt(id_vars=[id_col], value_vars=cols, var_name=var_col, value_name=value_col)
+
     add_constant = loader.get("add_constant_field")
     if add_constant:
         df = df.copy()
