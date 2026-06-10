@@ -9,7 +9,7 @@
 ```
 data/
 ├── README.md                 本文档 (含操作规范 — 给人 + agent 共读)
-├── registry.yaml             ★ raw 层全局元数据 (机读, 由 quant_core.data.raw_layer.RawCatalog 加载)
+├── registry.yaml             ★ raw 层全局元数据声明 (编辑格式 — registry-sync 导入统一状态库, RawCatalog 运行时从库读)
 └── pipeline/                 25+ 数据源接入脚本
     ├── tushare/  gild/  ricequant/  ifind/  wind/  mysteel/  ...
     └── README.md
@@ -28,7 +28,7 @@ data/
 
 raw 元数据由 **机读 + 人读 双形式** 维护, 不再有单独 DATA.md:
 
-1. **机读 (data/registry.yaml)** — `RawCatalog` 加载, 每个 dataset 含 `(source, table, cache_dir, date_col, asset_col, unique_key, exchange, fields, description, tags, partition_pattern)`
+1. **机读 (data/registry.yaml → 状态库 raw_registry 表)** — 编辑 yaml 后 `python -m quant_core.state_index registry-sync` 入库, `RawCatalog` 运行时从库读, 每个 dataset 含 `(source, table, cache_dir, date_col, asset_col, unique_key, exchange, fields, description, tags, partition_pattern)`
 2. **人读 (.data/raw/<source>/README.md)** — gitignore 例外, 由 agent 在拉数据时一并维护; 含字段业务含义 / 更新频率 / 接口限制 / 异常处理
 
 新增 raw 数据集流程:
@@ -79,7 +79,7 @@ raw 元数据由 **机读 + 人读 双形式** 维护, 不再有单独 DATA.md:
 2. **新数据源接入** → `data/pipeline/<source>/`, 按原生路径落 `.data/raw/<source>/...`
 3. **raw 不可直接被因子/策略读取** — 必须先调 adapter 转 matrix
 4. **每个 raw 子目录必须配 README.md** (gitignore 例外) 形成数据字典 — 用途/字段/更新频率/限制
-5. **registry.yaml 是机读 SSOT**, 任何新 dataset 落地必须同步在 registry 注册
+5. **registry.yaml 是声明编辑源, 统一状态库是运行时读取口**: 任何新 dataset 落地必须在 registry.yaml 注册 + `registry-sync` 入库 (rebuild 自动联动)
 
 ## 禁忌
 

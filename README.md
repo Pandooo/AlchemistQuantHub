@@ -74,7 +74,7 @@ bin/start.sh web       # 启动 Web 旁路由 (前端 :5173 + 后端 :8100)
 
 ```
 AlchemistQuantHub/
-├── data/               ① 数据接入脚本 (25+ 数据源 raw 落地) + registry.yaml
+├── data/               ① 数据接入脚本 (25+ 数据源 raw 落地) + registry.yaml (编辑格式, registry-sync 入库)
 ├── factor/             ② 因子 research (一级即 research, factor/<author>/<name>/)
 ├── strategy/           ③ 策略 research (strategy/<author>/<cat>/<name>/)
 ├── agent/              ④ Agent 编排层
@@ -91,7 +91,7 @@ AlchemistQuantHub/
 ├── logs/               运行日志
 │
 │── 本地数据 / 产出 ─────────────────────────────
-├── .data/
+├── .data/              (状态快照与注册声明统一收口 PostgreSQL aqh_state — state_db.url)
 │   ├── raw/            数据源原生落地
 │   ├── matrix/         统一格式 (唯一消费入口)
 │   ├── factor/         因子两域 (code: standard 包 / result: raw score)
@@ -205,7 +205,7 @@ bin/start.sh web                                       # Web 平台 (后台研�
 | 顶层架构 / 设计原则 | 本文件 |
 | agent 行为规范 / 约束 | `CLAUDE.md` (= `AGENTS.md`) |
 | 模块用途与操作规范 | `<module>/README.md` (data / factor / strategy / agent / web / quant_core) |
-| 数据源元数据 (机读) | `data/registry.yaml` |
+| 数据源元数据 (机读) | `data/registry.yaml` (编辑格式) → 统一状态库 `aqh_state.raw_registry` (运行时读取口, `registry-sync` 导入) |
 | matrix 元数据 | `.data/matrix/<name>.md` (4 节强制) + `.data/matrix/CATALOG.md` |
 | skill 入口文档 | `agent/skills/<domain>/<skill>/SKILL.md` |
 | 插件清单 | Claude: `.claude-plugin/marketplace.json`; Codex: `.agents/plugins/marketplace.json` + `agent/plugins/{common,private}/*/.codex-plugin/plugin.json` |

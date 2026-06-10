@@ -1,4 +1,8 @@
-"""RawCatalog — raw 层元数据查询 (扫描 data/registry.yaml + .data/raw/)。
+"""RawCatalog — raw 层元数据查询 (统一状态库 raw_registry 表 + .data/raw/)。
+
+统一收口 (2026-06-10): 默认从状态库 (settings state_db) 读取 raw 数据集声明;
+data/registry.yaml 是编辑/审计格式, 经 `python -m quant_core.state_index registry-sync`
+导入状态库。显式传 registry_path 时保持 yaml 直读 (测试/工具兼容)。
 
 提供:
 - list / list_by_source / list_by_tag — 列举
@@ -28,7 +32,8 @@ class RawCatalog:
         registry_path: str | Path | None = None,
         raw_root: str | Path = ".data/raw",
     ) -> None:
-        self.registry_path = Path(registry_path) if registry_path else REGISTRY_PATH
+        # 显式传 registry_path → yaml 直读 (测试/工具); 不传 → 状态库
+        self.registry_path = Path(registry_path) if registry_path else None
         self.raw_root = Path(raw_root)
         self._specs: dict[str, RawSpec] = {}
         self._loaded = False
@@ -36,17 +41,41 @@ class RawCatalog:
     def _ensure_loaded(self) -> None:
         if self._loaded:
             return
-        if not self.registry_path.exists():
-            self._loaded = True
+        if self.registry_path is None:
+            self._load_from_state_db()
+        else:
+            self._load_from_yaml(self.registry_path)
+        self._loaded = True
+
+    def _load_from_state_db(self) -> None:
+        from quant_core.state_index.registry_sync import load_raw_registry_from_db
+
+        datasets = load_raw_registry_from_db()
+        if not datasets:
+            # 状态库未同步 — fallback yaml (兼容初始化前/dist 工作区), 并提示 sync
+            if REGISTRY_PATH.exists():
+                import warnings
+                warnings.warn(
+                    "raw_registry 状态库为空, fallback data/registry.yaml — "
+                    "运行 `python -m quant_core.state_index registry-sync` 收口",
+                    stacklevel=3,
+                )
+                self._load_from_yaml(REGISTRY_PATH)
+            return
+        for dataset_name, entry in datasets.items():
+            spec = RawSpec.from_dict(entry, dataset=dataset_name)
+            self._specs[spec.dataset] = spec
+
+    def _load_from_yaml(self, path: Path) -> None:
+        if not path.exists():
             return
         try:
-            payload = yaml.safe_load(self.registry_path.read_text(encoding="utf-8")) or {}
+            payload = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
         except yaml.YAMLError as exc:
             raise RuntimeError(f"registry.yaml 解析失败: {exc}") from exc
         for dataset_name, entry in (payload.get("datasets") or {}).items():
             spec = RawSpec.from_dict(entry, dataset=dataset_name)
             self._specs[spec.dataset] = spec
-        self._loaded = True
 
     def reload(self) -> None:
         self._loaded = False
@@ -72,7 +101,7 @@ class RawCatalog:
     def get(self, dataset: str) -> RawSpec:
         self._ensure_loaded()
         if dataset not in self._specs:
-            raise KeyError(f"dataset {dataset!r} 不在 registry.yaml")
+            raise KeyError(f"dataset {dataset!r} 不在 raw_registry (状态库/registry.yaml)")
         return self._specs[dataset]
 
     def by_field(self, field_name: str) -> list[RawSpec]:

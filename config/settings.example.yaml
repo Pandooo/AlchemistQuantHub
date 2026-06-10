@@ -18,6 +18,11 @@ paths:
   cache: .data/cache           # 仅 factor/strategy 之外的杂项临时 cache
   matrix_registry: .data/matrix_registry   # raw-to-matrix 构建注册层 (回放契约, 分片聚合; 注册文件随数据池上收/分发)
 
+# 统一状态库 (因子/策略/raw/matrix 四类快照 + raw_registry/matrix_contracts 注册声明)
+# url 留空 → sqlite fallback (.data/state_index.sqlite, 研究员工作区零 PG 依赖)
+state_db:
+  url: "postgresql+psycopg://localhost/aqh_state"
+
 # 数据消费默认行为 (MatrixAdapter 出口翻译 + 全局默认)
 data:
   # matrix 出口代码风格 — 物理列名永远 .SH/.SZ (Wind), 由 MatrixAdapter 在出口翻译

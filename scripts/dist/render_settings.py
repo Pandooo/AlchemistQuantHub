@@ -62,6 +62,11 @@ def main() -> int:
         "# 数据消费默认行为 (MatrixAdapter 出口翻译 + 全局默认)",
         DATA_POOL_BLOCK + "\n# 数据消费默认行为 (MatrixAdapter 出口翻译 + 全局默认)",
     )
+    # 工作区默认 sqlite fallback (零 PG 依赖); 接中央状态库时填只读账号 url
+    text = text.replace(
+        'state_db:\n  url: "postgresql+psycopg://localhost/aqh_state"',
+        'state_db:\n  url: ""    # 留空 = 本地 sqlite; 接中央状态库填 postgresql+psycopg://<只读账号>@<host>/aqh_state',
+    )
     out.write_text(text, encoding="utf-8")
     print(f"[render_settings] → {out}")
     return 0
