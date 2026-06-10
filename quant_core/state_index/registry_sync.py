@@ -3,7 +3,7 @@
 注册文件退役后 (2026-06-10), 状态库是 raw_registry / matrix_contract 的**唯一事实源**:
 - 编辑流: 写临时/草稿 yaml → `registry-import <file|dir>` 增量 upsert 入库
 - 审计/灾备: `registry-export [--out DIR]` 导出 yaml 快照; 每日 pg_dump 兜底 (bin/backup_state_db.sh)
-- 研究员草稿: .data/matrix_registry/<author>__*.yaml 未入库分片在读取层自动叠加 (MatrixBuildRegistry)
+- 研究员草稿: `registry-import matrix <yaml> --stage draft` 入本地库即写即用; push-registry 库导出上收
 
 CLI: `python -m quant_core.state_index {registry-import,registry-export}`
 """
@@ -16,7 +16,6 @@ from pathlib import Path
 
 import yaml
 
-from quant_core.runtime.paths import matrix_registry_root
 from quant_core.state_index.db import ensure_db, get_session
 from quant_core.state_index.models import MatrixContract, RawRegistry
 
@@ -76,10 +75,11 @@ def import_raw_datasets(path: Path) -> int:
         session.close()
 
 
-def import_matrix_contracts(path: Path, *, shard_name: str | None = None) -> int:
+def import_matrix_contracts(path: Path, *, shard_name: str | None = None, stage: str = "published") -> int:
     """contracts yaml (单文件或目录分片) → matrix_contract 增量 upsert。
 
-    分片即作者命名空间; 同 id 重导 = 覆盖更新 (来源分片记录在 shard 列)。
+    stage: published=正式 (池侧/管理员); draft=研究员本地草稿 (即写即用, push 上收后转正)。
+    同 id 重导 = 覆盖更新 (draft 被 published import 覆盖 = 上收转正的自然收敛)。
     """
     files = (
         sorted(p for p in path.glob("*.yaml") if p.name != "_schema.yaml")
@@ -102,6 +102,7 @@ def import_matrix_contracts(path: Path, *, shard_name: str | None = None) -> int
                 if cid in existing:
                     row = existing[cid]
                     row.shard = sname
+                    row.stage = stage
                     row.status = str(contract.get("status") or "")
                     row.matrix_class = str(contract.get("matrix_class") or "")
                     row.matrix_regex_json = json.dumps(contract.get("matrix_regex") or [], ensure_ascii=False)
@@ -109,7 +110,7 @@ def import_matrix_contracts(path: Path, *, shard_name: str | None = None) -> int
                     row.synced_at = now
                 else:
                     session.add(MatrixContract(
-                        contract_id=cid, shard=sname,
+                        contract_id=cid, shard=sname, stage=stage,
                         status=str(contract.get("status") or ""),
                         matrix_class=str(contract.get("matrix_class") or ""),
                         matrix_regex_json=json.dumps(contract.get("matrix_regex") or [], ensure_ascii=False),
@@ -141,7 +142,10 @@ def export_registry(out_dir: Path) -> dict:
             encoding="utf-8",
         )
         shards: dict[str, list] = {}
-        for r in session.query(MatrixContract).order_by(MatrixContract.id).all():
+        rows = session.query(MatrixContract).filter(
+            MatrixContract.stage == "published"
+        ).order_by(MatrixContract.id).all()
+        for r in rows:
             shards.setdefault(r.shard, []).append(json.loads(r.payload_json))
         contracts_dir = out_dir / "matrix_contracts"
         contracts_dir.mkdir(exist_ok=True)
@@ -179,14 +183,32 @@ def load_raw_registry_from_db() -> dict[str, dict]:
         session.close()
 
 
+def export_draft_contracts(out_file: Path) -> int:
+    """本地库 draft contracts → 单 yaml (push-registry 上收介质, 瞬时文件)。"""
+    ensure_db()
+    session = get_session()
+    try:
+        rows = session.query(MatrixContract).filter(
+            MatrixContract.stage == "draft"
+        ).order_by(MatrixContract.id).all()
+        if not rows:
+            return 0
+        contracts = [json.loads(r.payload_json) for r in rows]
+        out_file.parent.mkdir(parents=True, exist_ok=True)
+        out_file.write_text(
+            "# 研究员草稿 contracts 上收 (export_draft_contracts)\n"
+            + yaml.safe_dump({"contracts": contracts}, allow_unicode=True, sort_keys=False, width=120),
+            encoding="utf-8",
+        )
+        return len(rows)
+    finally:
+        session.close()
+
+
 def registry_sync_all() -> dict:
-    """rebuild 联动: 扫描已知声明文件位置, 存在则增量 import (文件退役后通常为 no-op)。"""
+    """rebuild 联动 (legacy 兼容): 旧声明文件仍存在则增量 import; 正常环境为 no-op。"""
     n_raw = 0
     legacy_yaml = _PROJECT_ROOT / "data" / "registry.yaml"
     if legacy_yaml.exists():
         n_raw = import_raw_datasets(legacy_yaml)
-    n_contract = 0
-    reg_dir = matrix_registry_root()
-    if reg_dir.exists() and any(p.name != "_schema.yaml" for p in reg_dir.glob("*.yaml")):
-        n_contract = import_matrix_contracts(reg_dir)
-    return {"raw_datasets": n_raw, "matrix_contracts": n_contract}
+    return {"raw_datasets": n_raw, "matrix_contracts": 0}

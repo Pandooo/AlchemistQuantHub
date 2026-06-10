@@ -215,9 +215,8 @@ matrix_schema:
 
 def test_real_registry_keeps_biz_as_visible_date_and_ann_as_business_date() -> None:
     from quant_core.data.matrix.executor import MatrixBuildRegistry
-    from quant_core.runtime.paths import matrix_registry_root
 
-    data = MatrixBuildRegistry.load(matrix_registry_root())
+    data = MatrixBuildRegistry.load(None)  # 统一状态库读取
 
     def find_build(contract_id: str) -> dict:
         for contract in data["contracts"]:

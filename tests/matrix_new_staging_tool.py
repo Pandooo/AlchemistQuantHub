@@ -29,9 +29,7 @@ PIPELINE_SCRIPTS_DIR = (
     / "data-pipeline-update"
     / "scripts"
 )
-from quant_core.runtime.paths import matrix_registry_root
-
-REGISTRY_PATH = matrix_registry_root()  # 分片聚合目录 (.data/matrix_registry)
+REGISTRY_PATH = None  # None = 统一状态库读取 (MatrixBuildRegistry.load)
 
 sys.path.insert(0, str(PIPELINE_SCRIPTS_DIR))
 import lineage_scan

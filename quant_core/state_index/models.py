@@ -240,7 +240,7 @@ class RawRegistry(Base):
 
 
 class MatrixContract(Base):
-    """matrix 构建契约 (源: .data/matrix_registry/*.yaml contracts — registry-sync 导入)。
+    """matrix 构建契约 (唯一事实源; registry-import 入库, registry-export 分发)。
 
     回放能力载体: 管理员/池侧凭本表 build --from-registry 重建任意已登记 matrix。
     shard 列保留作者命名空间 (core / <author>__<topic>), 研究员上收分片 sync 后入库。
@@ -250,7 +250,8 @@ class MatrixContract(Base):
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     contract_id = Column(Text, nullable=False, unique=True)
-    shard = Column(Text, nullable=False)                   # 来源分片文件名 (作者命名空间)
+    shard = Column(Text, nullable=False)                   # 来源命名空间 (core / <author>__<topic>)
+    stage = Column(Text, nullable=False, default="published")  # published=正式 / draft=研究员本地草稿
     status = Column(Text)                                  # auto_ready / blocked_* ...
     matrix_class = Column(Text)
     matrix_regex_json = Column(Text)                       # JSON array

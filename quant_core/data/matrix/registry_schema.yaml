@@ -275,3 +275,9 @@ raw_alignment:
     - ^\.data/raw/wind/cn_eq_opt_iv_1d$
     action: blocked_until_raw_schema_or_handler_ready
     notes: 本地文件、对象轴或枚举口径未满足标准 raw_to_matrix 条件。
+
+# 未匹配 contract 的 fallback (原 core.yaml default 节, 随契约头内置)
+default:
+  status: blocked_contract_missing
+  action: blocked_ask_user
+  notes: "未匹配 registry；先补构建契约或人工确认。"

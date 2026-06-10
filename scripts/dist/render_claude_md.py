@@ -24,8 +24,9 @@ DIST_BANNER = """\
 > 研究员边界 (治理方案 §6):
 > - **raw 只读消费, 不做 raw 运维**: 可 `aqh data pull --raw <dataset>` 拉只读镜像, 基于 matrix skill /
 >   quant_core 自建 matrix 本地消费; 但数据源接入/更新/凭证是管理员侧 — 池里没有的 raw 提**数据需求单** (inbox)
-> - **自建 matrix 必登记注册层**: contract 写 `.data/matrix_registry/<我>__<topic>.yaml`, 成熟后
->   `aqh data push-registry` 上收 — matrix parquet 不上收, 管理员凭 contract 在池侧回放重建
+> - **自建 matrix 必登记注册层**: contract 写临时 yaml → `registry-import matrix <yaml> --stage draft`
+>   入本地库即写即用; 成熟后 `aqh data push-registry` 上收 (库导草稿→池 inbox) — matrix parquet
+>   不上收, 管理员转正后凭 contract 在池侧回放重建
 > - **数据问题不得绕道改参数** 硬约束原样生效 — 缺数据时停下来走需求单, 不降参数/缩窗口
 > - **托管区勿私改**: quant_core / base skill 私改后产物过不了准入门 hash 校验; 诉求走 RFC issue
 > - **产物上收**: 研究成熟走 `aqh submit` (P2 启用前由管理员代收), 方法分享走 `aqh plugin publish`
@@ -63,9 +64,9 @@ def main() -> int:
         """3. 都没 → 到 raw 检索, 找候选 → AskUserQuestion 给用户判断
 4. 用户同意 → 调 quant_core.data.adapter.raw_to_matrix → 落 matrix + .md
 5. 三层都没 → 探索数据源 → data/pipeline/ 落 raw → 再转 matrix""",
-        """3. 都没 → `aqh data pull --registry` 同步注册层, `aqh data pull --raw <dataset>` 拉 raw 只读镜像
-4. 写 contract 分片 (`.data/matrix_registry/<我>__<topic>.yaml`) → `build --from-registry` 本地构建消费
-   → 成熟后 `aqh data push-registry` 上收 contract (池侧获得回放能力)
+        """3. 都没 → `aqh data pull --registry` 同步注册快照, `aqh data pull --raw <dataset>` 拉 raw 只读镜像
+4. 起草 contract yaml → `registry-import matrix <yaml> --stage draft` 入本地库 → `build --from-registry`
+   本地构建消费 → 成熟后 `aqh data push-registry` 上收 (池侧获得回放能力)
 5. 池里无该 raw → **提数据需求单** (inbox), 由管理员路由 auto-data 接入 — 工作区不自拉数据源""",
     )
 

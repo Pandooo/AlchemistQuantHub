@@ -155,8 +155,8 @@ def cmd_registry_import(args: argparse.Namespace) -> int:
     if args.kind == "raw":
         n = import_raw_datasets(path)
     else:
-        n = import_matrix_contracts(path)
-    print(f"✅ registry-import ({args.kind}): {n} 条 upsert 入库")
+        n = import_matrix_contracts(path, stage=args.stage)
+    print(f"✅ registry-import ({args.kind}, stage={args.stage if args.kind == 'matrix' else '-'}): {n} 条 upsert 入库")
     return 0
 
 
@@ -217,6 +217,8 @@ def main() -> int:
     p_imp = sub.add_parser("registry-import", help="yaml 声明增量 upsert 入状态库 (编辑流)")
     p_imp.add_argument("kind", choices=["raw", "matrix"])
     p_imp.add_argument("path", help="yaml 文件或分片目录")
+    p_imp.add_argument("--stage", choices=["published", "draft"], default="published",
+                       help="matrix contract 阶段: draft=研究员本地草稿 (即写即用)")
     p_imp.set_defaults(func=cmd_registry_import)
 
     p_exp = sub.add_parser("registry-export", help="状态库 → yaml 快照 (审计/灾备)")
