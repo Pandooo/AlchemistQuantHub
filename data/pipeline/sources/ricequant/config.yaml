@@ -48,10 +48,8 @@ phases:
       - cn_cs_fin/cf/ALL
       - cn_cs_performance
       - cn_cs_forecast
-      - cn_cs_factor_valuation_1d
-      - cn_cs_factor_profitability_1d
-      - cn_cs_factor_financial_1d
-      - cn_cs_factor_technical_1d
+      # cn_cs_factor_{valuation,profitability,financial,technical}_1d 已退役
+      # → 全量因子库 cn_cs_factor_1d (13,482 因子, 13 类型, 从 chunk 重组)
       - cn_cs_shares_1d
       - cn_cs_dividend
       - cn_cs_suspended_1d
@@ -748,50 +746,11 @@ datasets:
 
 
   # ── 衍生财务因子 (日频, get_factor 提供) ────────────────────
-  # 字段名经 2026-06-03 实测验证 (get_all_factor_names + get_factor 取值确认)
-  cn_cs_factor_financial_1d:
-    mode: A
-    api: get_factor
-    api_kwargs:
-      expect_df: true
-    fields:
-      # 盈利质量
-      - ebit
-      - ebitda
-      - fcff
-      - fcfe
-      - return_on_invested_capital
-      - return_on_invested_capital_lyr
-      - return_on_invested_capital_ttm
-      - ocf_to_debt
-      - operating_cash_flow_per_share
-      # 偿债
-      - debt_to_asset_ratio
-      - current_ratio
-      - quick_ratio
-      - debt_to_equity_ratio
-      # 估值补充
-      - pe_ratio_lyr
-      - pb_ratio_ttm
-      - pcf_ratio_lyr
-      - pcf_ratio_ttm
-      - ev_to_ebitda
-      # 成长 (必须带口径后缀)
-      - inc_revenue
-      - operating_profit_growth_ratio_ttm
-      - net_profit_growth_ratio_ttm
-      - net_asset_growth_ratio_lyr
-      # 基本面重构复现替代口径 (2026-06-02): 从 GILD 财务/估值切换到 RiceQuant
-      - net_profit_parent_company_mrq_0
-      - net_profit_parent_company_ttm_0
-      - operating_revenue_mrq_0
-      - cash_flow_from_operating_activities_mrq_0
-      - cash_equivalent_mrq_0
-      - dividend_amount_ttm0
-      # legacy EPS 加速度候选口径
-      - adjusted_earnings_per_share
-      - adjusted_fully_diluted_earnings_per_share
-    batch_size: 200
+  # ★ 已退役 (2026-06-10): cn_cs_factor_{financial,valuation,profitability,technical}_1d
+  #   这 4 个部分因子集已被 cn_cs_factor_1d 全量因子库 (13,482 因子, 13 类型) 替代。
+  #   全量库从 cn_cs_factor_all_1d_chunk1000 重组而来, 覆盖所有字段。
+  #   注意: REVS5/10/20/60/120/250 仅存在于旧 technical_1d (pipeline 独立拉取),
+  #   不在 get_all_factor_names() 返回范围内, 因此不在全量库中。如需使用需单独拉取。
   cn_cs_performance:
     mode: D
     api: current_performance
@@ -812,59 +771,9 @@ datasets:
     date_col: info_date
     # ★ PIT rolling-date: same as cn_cs_performance above.
     pit_rolling_backfill: true
-  cn_cs_factor_valuation_1d:
-    mode: A
-    api: get_factor
-    api_kwargs:
-      expect_df: true
-    fields:
-      - pe_ratio_ttm
-      - pb_ratio_lyr
-      - ps_ratio_ttm
-      - market_cap
-      - a_share_market_val
-      - dividend_yield_ttm
-    start_year: 1990   # 同 quote_1d 对齐; 米筐 get_factor 实际可能受财报起点限制 (~2007), pipeline 会自动截断
-    batch_size: 200
-  cn_cs_factor_profitability_1d:
-    mode: A
-    api: get_factor
-    api_kwargs:
-      expect_df: true
-    fields:
-      - return_on_equity_ttm
-      - return_on_asset_net_profit_ttm
-      - net_profit_margin_ttm
-      - gross_profit_margin_ttm
-      - inc_revenue_ttm
-      - net_profit_growth_ratio_ttm
-      - operating_revenue_growth_ratio_lyr
-      - net_profit_growth_ratio_lyr
-    start_year: 1990   # 同上 (财报派生因子)
-    batch_size: 200
-  cn_cs_factor_technical_1d:
-    mode: A
-    api: get_factor
-    api_kwargs:
-      expect_df: true
-    fields:
-      - REVS5
-      - REVS10
-      - REVS20
-      - REVS60
-      - REVS120
-      - REVS250
-      - VOL5
-      - VOL10
-      - VOL20
-      - VOL60
-      - VOL120
-      - VOL240
-      - DAVOL5
-      - DAVOL10
-      - DAVOL20
-    start_year: 1990   # 纯价格派生 → 应可与 quote_1d 同起点 2000
-    batch_size: 200
+  # cn_cs_factor_valuation_1d: 已退役 → cn_cs_factor_1d/eod_indicator
+  # cn_cs_factor_profitability_1d: 已退役 → cn_cs_factor_1d/{operational,growth}_indicator
+  # cn_cs_factor_technical_1d: 已退役 → cn_cs_factor_1d/moving_average_indicator (REVS 系列除外)
   cn_cs_shares_1d:
     mode: A
     api: get_shares

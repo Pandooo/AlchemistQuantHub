@@ -5,7 +5,7 @@
     python cli.py ricequant run "cn_cs_fin/cf/ALL" --force --replace
     python cli.py ricequant phase 1
     python cli.py ricequant update cn_cs_quote_1d
-    python cli.py ricequant backfill-fields cn_cs_factor_financial_1d --fields new_factor_a,new_factor_b
+    python cli.py ricequant backfill-fields cn_cs_fin/bs/ALL --fields new_field_a,new_field_b
     python cli.py ricequant backfill-wide-columns cn_risk_specific_return_1d --dry-run
     python cli.py ricequant run-all-factors --start-year 2010 --end-year 2026
     python cli.py ricequant clean cn_cs_fin/cf/ALL -y 2020 2021

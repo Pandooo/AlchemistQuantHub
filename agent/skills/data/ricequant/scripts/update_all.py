@@ -78,12 +78,10 @@ PRICE_DATASETS = {
     "cn_opt_quote_1d":            {"asset_type": "Option",      "frequency": "1d"},
 }
 
-# tier 2: factor (get_factor 类) — factors 从 schema 自动推断
-FACTOR_DATASETS = [
-    "cn_cs_factor_valuation_1d",
-    "cn_cs_factor_profitability_1d",
-    "cn_cs_factor_technical_1d",
-]
+# tier 2: factor (get_factor 类)
+# ★ 已退役 (2026-06-10): cn_cs_factor_{valuation,profitability,technical}_1d
+#   被 cn_cs_factor_1d 全量因子库替代 (13,482 因子, 从 chunk 重组)
+FACTOR_DATASETS = []
 
 # tier 3: financial (get_pit_financials_ex) — fields 从 schema 自动推断
 FINANCIAL_DATASETS = [

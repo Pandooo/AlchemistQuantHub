@@ -18,7 +18,7 @@ sources/
 │   ├── cn_cs_connect_1d/   陆股通持股汇总 raw-direct matrix 构建
 │   ├── cn_cs_performance/  财务快报事件 matrix 构建
 │   ├── cn_cs_forecast/     业绩预告事件 matrix 构建
-│   └── cn_cs_factor_financial_1d/ 财务衍生因子 matrix 构建
+│   └── cn_cs_factor_financial_1d/ (已退役 → cn_cs_factor_1d 全量因子库)
 ├── gild/                   聚源 JYDB (指数成分/权重主源)
 │   ├── cn_eq_index_members/       指数成分进出记录
 │   └── cn_eq_index_weight/        指数成分权重
