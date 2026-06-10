@@ -29,7 +29,7 @@ produces: [".data/dq_reports/{mode}_{source}_{timestamp}.md"]
 
 | ID | 检查项 | 模式 | 说明 |
 |----|--------|------|------|
-| a | 交易日历交叉检验 | full | 市场数据 trade_date 与交易日历数据交叉比对（日历路径从 `data/pipeline/registry.yaml` 查询） |
+| a | 交易日历交叉检验 | full | 市场数据 trade_date 与交易日历数据交叉比对（日历路径从 `统一状态库 raw_registry 表 (registry-import raw 接入)` 查询） |
 | b | 年度数据量趋势 | full | 按年聚合记录数，正常应逐年递增，递减需咨询用户 |
 | c | 资产数量口径变化 | incremental | 最近 5 期的资产数 + MOM + YOY |
 | d | 指标数量口径变化 | incremental | 最近 5 期的完全非空列数 + 变化趋势 |
@@ -168,7 +168,7 @@ FORMULA_REGISTRY = {
 
 ## 新数据源接入
 
-质检方案设计为通用框架，新数据源只需在 `data/pipeline/registry.yaml` 中添加配置即可接入全部检查：
+质检方案设计为通用框架，新数据源只需在 `统一状态库 raw_registry 表 (registry-import raw 接入)` 中添加配置即可接入全部检查：
 
 ```yaml
 new_source_name:

@@ -38,7 +38,6 @@ def default_project_root() -> Path:
 def load_raw_dataset(dataset: str, *, project_root: Path | None = None) -> pd.DataFrame:
     root = Path(project_root) if project_root is not None else default_project_root()
     catalog = RawCatalog(
-        registry_path=root / "data/registry.yaml",
         raw_root=root / ".data/raw",
     )
     spec = catalog.get(dataset)

@@ -174,7 +174,7 @@ research 项目必须显式声明流水线方法:
 
 **P1 — Agent / Runner 严格分离**: LLM 只判断和路由, deterministic 计算 (因子值/IC/优化/归因/打包) 由 `quant_core` runner 执行。
 
-**P2 — 两个事实源**: 代码文件 (factor.py / strategy.py) = "怎么算" (代码事实源; standard 包物理落点在数据池 code 域 `.data/<mod>/code/`, 仍是代码事实源); **统一状态库** (settings `state_db.url`: 主仓库/池侧 PostgreSQL `aqh_state`, 工作区 fallback sqlite) = "有什么、状态如何、产物在哪" (状态事实源 — 因子/策略/raw/matrix 四类快照 + raw_registry/matrix_contracts 注册声明统一收口, 由 `quant_core.state_index.scanner` 扫描 + `registry-sync` 导入, 出错可从文件系统重建)。`.data/raw/ matrix/ cache/ experience/` 是数据事实源。读取实体状态统一走 `quant_core.state_index.query`。
+**P2 — 两个事实源**: 代码文件 (factor.py / strategy.py) = "怎么算" (代码事实源; standard 包物理落点在数据池 code 域 `.data/<mod>/code/`, 仍是代码事实源); **统一状态库** (settings `state_db.url`: 主仓库/池侧 PostgreSQL `aqh_state`, 工作区 fallback sqlite) = "有什么、状态如何、产物在哪" (状态事实源 — 因子/策略/raw/matrix 四类快照 + raw_registry/matrix_contracts 注册声明统一收口, 由 `quant_core.state_index.scanner` 扫描 + `registry-import` 导入; 实体快照可从文件系统重建, 注册声明靠 pg_dump/registry-export 灾备)。`.data/raw/ matrix/ cache/ experience/` 是数据事实源。读取实体状态统一走 `quant_core.state_index.query`。
 
 **P3 — 数据使用三规范**:
 - raw 不可直接消费 (任何场景包括因子/策略/web)
@@ -197,11 +197,11 @@ research 项目必须显式声明流水线方法:
 
 **P11 — 项目独立性 (零外部仓库依赖)**: AQH 是独立项目, 运行时**零依赖外部仓库**。
 
-**P12 — StateIndex 统一状态管理**: 实体状态与注册声明的唯一读写入口是 `quant_core/state_index/` (统一状态库 — settings `state_db.url`: 主仓库/池侧 PostgreSQL `aqh_state`, 工作区留空 fallback `.data/state_index.sqlite`; 可重建)。注册声明 (raw `data/registry.yaml` + matrix `.data/matrix_registry/*.yaml`) 是**编辑/投稿格式**, 经 `registry-sync` 导入状态库后, 运行时 (RawCatalog / MatrixBuildRegistry) 一律从库读取 — 文件改完必须 sync。
+**P12 — StateIndex 统一状态管理**: 实体状态与注册声明的唯一读写入口是 `quant_core/state_index/` (统一状态库 — settings `state_db.url`: 主仓库/池侧 PostgreSQL `aqh_state`, 工作区留空 fallback `.data/state_index.sqlite`; 可重建)。注册声明的**唯一事实源是状态库** (raw_registry / matrix_contract 表, 注册 yaml 文件已退役): 新增/修改走 `registry-import {raw|matrix} <yaml>` (临时声明文件 upsert 入库); 审计/灾备走 `registry-export` + 每日 `bin/backup_state_db.sh` (pg_dump); 研究员草稿分片 (`.data/matrix_registry/<author>__*.yaml`) 读取层自动叠加, 上收后管理员 import。
 - **读取**: 统一用 `query.list_entities()` / `query.get_entity()` 获取实体列表或状态
 - **写入**: 不直接改 SQLite, 状态变更走 `scanner.scan_*()` (从文件系统扫描) 或 `actions.*()` (程序化操作)
 - **漂移检测**: `drift.detect_all()` 比对 SQLite 与文件系统, 发现代码/产物变更自动记录 drift_event
-- **CLI**: `python -m quant_core.state_index {list,search,drift,rebuild,summary,registry-sync}`
+- **CLI**: `python -m quant_core.state_index {list,search,drift,rebuild,summary,registry-import,registry-export}`
 - **Web**: `/api/state/summary` + `/api/state/entities` + `/api/state/types` + `/api/state/drift`
 - **钩子**: on_write.py (Write/Edit) + on_bash_entity_check.py (Bash) 自动提醒实体文件变更
 
@@ -364,7 +364,7 @@ Obsidian 已过滤 `.parquet`/`.jsonl`/`.json`/`.csv` 等数据文件, 只暴露
 
 - 顶层架构 / 用户视角: `README.md`
 - 模块规范 (操作 / 禁忌 / 上下游): `<module>/README.md` (data / factor / strategy / agent / web / quant_core)
-- 数据源机读元数据: `data/registry.yaml` (编辑格式; 运行时从统一状态库 raw_registry 表读, 改完跑 `registry-sync`)
+- 数据源机读元数据: 统一状态库 `raw_registry` 表 (registry yaml 已退役; 新增数据集 `registry-import raw <声明yaml>`)
 - raw 数据字典 (人读): `.data/raw/<source>/README.md` (随数据池维护, 不入 git)
 - matrix 元数据: `.data/matrix/<name>.md` (4 节强制) + `.data/matrix/CATALOG.md` (派生)
 - skill 入口: `agent/skills/<domain>/<skill>/SKILL.md`

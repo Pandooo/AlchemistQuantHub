@@ -66,7 +66,6 @@ def _load_calendar() -> pd.DatetimeIndex:
 
 def _load_raw(dataset: str) -> pd.DataFrame:
     catalog = RawCatalog(
-        registry_path=ROOT / "data/registry.yaml",
         raw_root=ROOT / ".data/raw",
     )
     spec = catalog.get(dataset)

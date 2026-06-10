@@ -99,7 +99,6 @@ def _index_instrument_frame() -> pd.DataFrame:
 
     root = _project_root()
     catalog = RawCatalog(
-        registry_path=root / "data/registry.yaml",
         raw_root=root / ".data/raw",
     )
     spec = catalog.get(RICEQUANT_INDEX_INSTRUMENT_DATASET)

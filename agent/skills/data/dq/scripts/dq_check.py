@@ -24,7 +24,7 @@ from datetime import date, datetime, timedelta
 # ── Constants ────────────────────────────────────────────────────────────────
 
 from common.cache_path import CACHE_ROOT, DQ_REPORTS_DIR as REPORT_DIR
-REGISTRY_PATH = PROJECT_ROOT / "data" / "pipeline" / "registry.yaml"
+# 注册源已收口统一状态库 raw_registry 表 (2026-06-10, data/pipeline/registry.yaml 退役)
 
 # ── Data classes ─────────────────────────────────────────────────────────────
 
@@ -39,18 +39,26 @@ class CheckResult:
 
 
 # ── Source Registry ──────────────────────────────────────────────────────────
-# 从 data/pipeline/registry.yaml 加载，新数据源在 YAML 中添加即可接入质检。
+# 从统一状态库 raw_registry 加载; 新数据源经 `state_index registry-import raw <yaml>` 入库即接入质检。
 
 
 def _load_registry() -> dict[str, dict]:
-    """从 registry.yaml 加载数据源注册表，将 cache_dir 转为绝对路径。"""
-    if not REGISTRY_PATH.exists():
-        click.echo(f"注册表不存在: {REGISTRY_PATH}", err=True)
+    """从统一状态库 raw_registry 加载数据源注册表，将 cache_dir 转为绝对路径。"""
+    import sys as _sys
+    if str(PROJECT_ROOT) not in _sys.path:
+        _sys.path.insert(0, str(PROJECT_ROOT))
+    try:
+        from quant_core.state_index.registry_sync import load_raw_registry_from_db
+        raw = load_raw_registry_from_db()
+    except Exception as exc:  # noqa: BLE001
+        click.echo(f"统一状态库不可达: {exc} — 先跑 bin/init_state_db.sh", err=True)
         sys.exit(1)
-    with open(REGISTRY_PATH) as f:
-        raw = yaml.safe_load(f) or {}
+    if not raw:
+        click.echo("raw_registry 为空 — 先跑 bin/init_state_db.sh 或 registry-import", err=True)
+        sys.exit(1)
     registry: dict[str, dict] = {}
     for key, meta in raw.items():
+        meta = dict(meta)
         if meta.get("backend") == "parquet" and "cache_dir" in meta:
             meta["cache_dir"] = CACHE_ROOT / meta["cache_dir"]
         registry[key] = meta
