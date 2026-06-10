@@ -37,5 +37,6 @@ exclude:
   - "**/*.pyc"
 
 transform:
+  README.md: scripts/dist/render_readme.py
   CLAUDE.md: scripts/dist/render_claude_md.py
   config/settings.example.yaml: scripts/dist/render_settings.py

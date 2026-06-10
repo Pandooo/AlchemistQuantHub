@@ -161,7 +161,10 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         failures += 1
 
     n_matrix = len(list((ROOT / ".data" / "matrix").glob("*.parquet"))) if (ROOT / ".data" / "matrix").exists() else 0
-    (_ok if n_matrix else _bad)(f"本地 matrix 镜像: {n_matrix} 个 parquet" + ("" if n_matrix else " — 跑 aqh data pull --core"))
+    if n_matrix:
+        _ok(f"本地 matrix 镜像: {n_matrix} 个 parquet")
+    else:
+        print(f"  → 本地 matrix 镜像为空 — 跑 aqh data pull --core (首次初始化属正常)")
 
     print(f"\n{'✅ 全部通过' if failures == 0 else f'❌ {failures} 项未过'}")
     return 0 if failures == 0 else 1
@@ -258,7 +261,9 @@ def _plugins_clone(update: bool = True) -> Path:
     if not cache.exists():
         subprocess.run(["git", "clone", "--quiet", _plugins_repo_url(), str(cache)], check=True)
     elif update:
-        subprocess.run(["git", "-C", str(cache), "pull", "--quiet"], check=False)
+        # publish 会把 cache 留在 plugin 分支上 — 读注册表前强制回 main 再 pull
+        subprocess.run(["git", "-C", str(cache), "checkout", "--quiet", "main"], check=False)
+        subprocess.run(["git", "-C", str(cache), "pull", "--quiet", "origin", "main"], check=False)
     return cache
 
 
