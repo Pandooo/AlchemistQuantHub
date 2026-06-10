@@ -48,25 +48,8 @@ agent/skills/data/**/references/**/*.json
 agent/skills/data/**/.auth_state.json
 agent/skills/data/**/.session.json
 
-# 事实源 .data/ — 数据文件 gitignored, Markdown 元数据入库
-# parquet/json/csv/sqlite 等数据产物跨机器走 OSS; raw/matrix/experience/literature 等 .md
-# 文档是可审计治理事实源, 需要走 Git diff/review.
-.data/**
-!.data/
-!.data/**/
-!.data/MOC.md
-!.data/raw/*.md
-!.data/raw/**/*.md
-!.data/matrix/*.md
-!.data/matrix/**/*.md
-!.data/matrix_new/*.md
-!.data/matrix_new/**/*.md
-!.data/temp_matrix/*.md
-!.data/temp_matrix/**/*.md
-!.data/experience/*.md
-!.data/experience/**/*.md
-!.data/cache/README.md
-!.data/literature/README.md
+# 事实源 .data/ — 全量 gitignored (2026-06-10 起 .md 文档退出 git, 治理随数据池走 oss_sync / aqh data pull)
+.data/
 
 # 派生索引 .platform/ — 全部 gitignored
 # scaffold_reports/audit/improve/core_align 等是时点产物, debt_report/lineage_index/migration_inventory 也由 agent 本地维护

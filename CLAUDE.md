@@ -365,7 +365,7 @@ Obsidian 已过滤 `.parquet`/`.jsonl`/`.json`/`.csv` 等数据文件, 只暴露
 - 顶层架构 / 用户视角: `README.md`
 - 模块规范 (操作 / 禁忌 / 上下游): `<module>/README.md` (data / factor / strategy / agent / web / quant_core)
 - 数据源机读元数据: `data/registry.yaml`
-- raw 数据字典 (人读): `.data/raw/<source>/README.md` (gitignore 例外, 由 agent 维护)
+- raw 数据字典 (人读): `.data/raw/<source>/README.md` (随数据池维护, 不入 git)
 - matrix 元数据: `.data/matrix/<name>.md` (4 节强制) + `.data/matrix/CATALOG.md` (派生)
 - skill 入口: `agent/skills/<domain>/<skill>/SKILL.md`
 - subagent 规范: `agent/subagents/<name>.md` (含 `auto-data-ops` 三层数据盘点 / 获取统一入口)
