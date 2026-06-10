@@ -7,6 +7,7 @@ phase: forward/align/backward
 depends-on:
   - "raw 已由 auto-data 源 skill / 人工 / hook / cron 更新完成"
   - "agent/skills/data/matrix/SKILL.md"
+  - ".data/matrix_registry/ (raw-to-matrix 回放契约, 分片聚合)"
   - "agent/skills/data/factor-standard/SKILL.md"
   - "quant_core.data.matrix.MatrixBuildExecutor"
   - "quant_core.state_index"
@@ -64,9 +65,9 @@ produces:
 ```
 
 `lineage_scan.py` 只读 `.data/matrix/*.md`、matrix parquet 水位和 raw 水位；`--mtime-only` 是快速巡检，会漏掉 raw watermark 大于 matrix watermark 但 mtime 不晚于 matrix 的情况。不得在该阶段触发 `MatrixBuilder`、`factor-standard update` 或 strategy runner。
-`audit_raw_registry_alignment.py` 只读 `.data/raw/**/README.md` 与 `references/raw-to-matrix-build-registry.yaml`，校验 raw form 标签、字段角色、INDEX/PENDING 排除说明、form 级 handler 契约和现有 matrix contracts 的 raw_path 覆盖关系；该脚本不写 matrix/cache。
+`audit_raw_registry_alignment.py` 只读 `.data/raw/**/README.md` 与 `.data/matrix_registry/` (分片聚合)，校验 raw form 标签、字段角色、INDEX/PENDING 排除说明、form 级 handler 契约和现有 matrix contracts 的 raw_path 覆盖关系；该脚本不写 matrix/cache。
 `matrix_new` 全量分类是阶段性治理验收工具, 不作为本 skill 的生产入口；当前只保留在根目录 `tests/matrix_new_staging_tool.py`, 用于审计 staging 文档, 不复制 parquet、不替换 `.data/matrix/`。
-`plan_matrix_updates.py` 在扫描结果上叠加 `references/raw-to-matrix-build-registry.yaml`，只输出哪些 matrix 已有自动构建入口、哪些只是候选、哪些必须补专用 builder；已补齐的契约会在 plan 节点中带出 `loader / fields_spec / md_meta`，供后续 run 阶段交给 `MatrixBuildExecutor` 使用。
+`plan_matrix_updates.py` 在扫描结果上叠加 `.data/matrix_registry/` 聚合契约，只输出哪些 matrix 已有自动构建入口、哪些只是候选、哪些必须补专用 builder；已补齐的契约会在 plan 节点中带出 `loader / fields_spec / md_meta`，供后续 run 阶段交给 `MatrixBuildExecutor` 使用。
 
 ## 必读事实源
 
@@ -80,7 +81,7 @@ produces:
 | matrix 列表/形态 | `MatrixCatalog` / `MatrixCatalog.inspect()` |
 | factor 依赖 | `factor-standard affected-by-matrix`，不要手写因子排序 |
 | strategy 依赖 | `quant_core.state_index.query.list_entities("strategy_standard", with_deps=True)` |
-| matrix 构建可执行性 | `references/raw-to-matrix-build-registry.yaml` |
+| matrix 构建可执行性 | `.data/matrix_registry/` (settings paths.matrix_registry, 分片聚合) |
 
 需要输出完整计划时，读取 `references/update-plan-contract.md`。
 

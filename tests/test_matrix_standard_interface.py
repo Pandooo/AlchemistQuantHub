@@ -32,16 +32,8 @@ def test_matrix_ensure_builds_known_registry_contract_and_rejects_unknown_name(t
     temp_root = project / ".data" / "temp_matrix"
     raw_dir = project / ".data" / "raw" / "unit" / "quote_1d"
     raw_dir.mkdir(parents=True)
-    (project / "agent" / "skills" / "data" / "data-pipeline-update" / "references").mkdir(parents=True)
-    registry_path = (
-        project
-        / "agent"
-        / "skills"
-        / "data"
-        / "data-pipeline-update"
-        / "references"
-        / "raw-to-matrix-build-registry.yaml"
-    )
+    (project / ".data" / "matrix_registry").mkdir(parents=True)
+    registry_path = project / ".data" / "matrix_registry" / "core.yaml"
     registry_path.write_text(
         """
 contracts:

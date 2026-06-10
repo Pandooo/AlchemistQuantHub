@@ -7,7 +7,7 @@ phase: forward
 depends-on:
   - "quant_core.data.matrix (standard matrix tools)"
   - "quant_core.data.raw_layer (RawCatalog / ParquetPartitionLoader)"
-  - "agent/skills/data/data-pipeline-update/references/raw-to-matrix-build-registry.yaml"
+  - ".data/matrix_registry/ (raw-to-matrix 回放契约, settings paths.matrix_registry 分片聚合)"
 produces:
   - ".data/matrix/<name>.parquet + .md"
   - ".data/temp_matrix/temp_<src>_<region>_<asset>_<category>_<freq>_<indicator>.parquet + .md"
@@ -168,7 +168,31 @@ builder.build_factor_frame(
 11. 删除先 dry-run, base matrix 未 deprecated 不删。
 12. 结束后跑 `audit` / `catalog-rebuild` / 相关单测。
 
-## 6. 禁止项
+## 6. 注册层与研究员自建 matrix (2026-06-10)
+
+**注册层 = matrix 的回放能力载体**, 物理落点 `.data/matrix_registry/` (settings `paths.matrix_registry`, 分片聚合):
+
+```
+.data/matrix_registry/
+├── _schema.yaml             平台契约头 (status_levels / matrix_classes / contract_required_fields / raw_alignment)
+├── core.yaml                管理员维护的存量 contracts + default
+└── <author>__<topic>.yaml   研究员自建 matrix 的上收分片 (仅 contracts 列表; id 跨分片重复直接报错)
+```
+
+**研究员自建 matrix 流程** (工作区):
+
+1. `aqh data pull --registry` 同步注册层; `aqh data pull --raw <dataset>` 拉所需 raw 只读镜像
+2. 写 contract 分片 `.data/matrix_registry/<我>__<topic>.yaml` (字段见 `_schema.yaml#contract_required_fields`)
+3. `python -m quant_core.data.matrix build --from-registry <matrix_name>` 本地构建 → 本地消费 (factor Dependency)
+4. 研究成熟后 `aqh data push-registry` 把 contract 分片上收数据池 — **matrix parquet 本身不上收**,
+   管理员侧凭 contract 即可在池上回放重建 (raw 更新时 factor 依赖链不断)
+
+**管理员侧回放**: raw 更新 → `affected-by-matrix` 反查受影响 factor → 对其依赖的研究员自建 matrix
+直接 `build --from-registry` 回放 (contract 已在池中) → factor-standard 增量照常。
+
+## 7. 禁止项
+
+- 禁止绕过注册层手写 matrix 构建脚本 (contract 缺失 → 先补 `.data/matrix_registry/` 分片, 否则池侧无法回放)
 
 - 禁止脚本直接 `pd.read_parquet(".data/matrix/...")` 作为消费路径。
 - 禁止脚本直接 `df.to_parquet(".data/matrix/...")` 写基础 matrix。

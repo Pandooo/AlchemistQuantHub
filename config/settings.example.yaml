@@ -16,6 +16,7 @@ paths:
     code: .data/strategy/code        # standard 策略包根 ({strategy.code}/{category}/{name}/v{N}/)
     result: .data/strategy/result    # 策略结果根 (standard: {category}/{name}/; research: research/{author}/{name}/)
   cache: .data/cache           # 仅 factor/strategy 之外的杂项临时 cache
+  matrix_registry: .data/matrix_registry   # raw-to-matrix 构建注册层 (回放契约, 分片聚合; 注册文件随数据池上收/分发)
 
 # 数据消费默认行为 (MatrixAdapter 出口翻译 + 全局默认)
 data:
