@@ -124,21 +124,43 @@ class MatrixBuildRegistry:
 
     @classmethod
     def _load_dir(cls, root: Path) -> dict[str, Any]:
+        """统一收口 (2026-06-10): 状态库 matrix_contract 表为 base, 本地分片中
+        未入库的 contract 作为草稿叠加 (研究员本地新建即用, push 上收后管理员 sync 入库)。
+        状态库为空 (未 sync / dist 工作区) 时 fallback 纯文件聚合。
+        """
         schema_path = root / "_schema.yaml"
         payload: dict[str, Any] = cls._load_file(schema_path) if schema_path.exists() else {}
         payload.setdefault("contracts", [])
+
+        db_contracts: list[dict[str, Any]] = []
+        try:
+            from quant_core.state_index.registry_sync import load_matrix_contracts_from_db
+
+            db_contracts = load_matrix_contracts_from_db()
+        except Exception:  # noqa: BLE001 — 状态库不可达时走文件聚合
+            db_contracts = []
+
         seen_ids: dict[str, str] = {}
+        if db_contracts:
+            for contract in db_contracts:
+                cid = str(contract.get("id") or "")
+                if cid:
+                    seen_ids[cid] = "state_db"
+                payload["contracts"].append(contract)
+
         shards = sorted(
             (p for p in root.glob("*.yaml") if p.name != "_schema.yaml"),
             key=lambda p: (p.name != "core.yaml", p.name),  # core.yaml 优先
         )
-        if not shards:
-            raise MatrixBuildError(f"raw-to-matrix registry 目录无分片: {root}")
+        if not shards and not db_contracts:
+            raise MatrixBuildError(f"raw-to-matrix registry 为空: 状态库无 contracts 且目录无分片 ({root})")
         for shard in shards:
             data = cls._load_file(shard)
             for contract in data.get("contracts", []) or []:
                 cid = str(contract.get("id") or "")
                 if cid and cid in seen_ids:
+                    if seen_ids[cid] == "state_db":
+                        continue  # 已入库 — 文件分片是其编辑源, 跳过 (库为运行时口)
                     raise MatrixBuildError(
                         f"registry contract id 跨分片重复: {cid!r} ({seen_ids[cid]} vs {shard.name})"
                     )

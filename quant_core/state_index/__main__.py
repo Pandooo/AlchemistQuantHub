@@ -132,7 +132,24 @@ def cmd_rebuild(args: argparse.Namespace) -> int:
 
     from quant_core.state_index.path_index import rebuild_path_index
     n_paths = rebuild_path_index()
+    try:
+        from quant_core.state_index.registry_sync import registry_sync_all
+        reg = registry_sync_all()
+        print(f"registry-sync: raw {reg['raw_datasets']} / contracts {reg['matrix_contracts']}")
+    except Exception as exc:  # noqa: BLE001 — 注册声明缺失不阻塞实体重建
+        print(f"registry-sync 跳过: {exc}")
     print(f"path_index: {n_paths} 条映射")
+    return 0
+
+
+def cmd_registry_sync(args: argparse.Namespace) -> int:
+    """注册声明文件 → 统一状态库 (raw_registry + matrix_contract)。"""
+    from quant_core.state_index.registry_sync import registry_sync_all
+
+    result = registry_sync_all()
+    print(f"raw_registry: {result['raw_datasets']} datasets")
+    print(f"matrix_contract: {result['matrix_contracts']} contracts")
+    print("✅ registry-sync 完成 (状态库为运行时唯一读取口)")
     return 0
 
 
@@ -178,6 +195,9 @@ def main() -> int:
     p_drift.add_argument("--unresolved", "-u", action="store_true", help="仅未解决")
     p_drift.add_argument("--json", action="store_true", help="JSON 输出")
     p_drift.set_defaults(func=cmd_drift)
+
+    p_sync = sub.add_parser("registry-sync", help="注册声明文件 → 状态库 (raw registry + matrix contracts)")
+    p_sync.set_defaults(func=cmd_registry_sync)
 
     p_rebuild = sub.add_parser("rebuild", help="重建索引")
     p_rebuild.add_argument("--type", "-t", choices=ENTITY_TYPES, help="仅重建指定类型 (默认全量)")

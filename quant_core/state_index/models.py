@@ -210,3 +210,54 @@ class DriftEvent(Base):
         Index("idx_drift_entity", "entity_id"),
         Index("idx_drift_unresolved", "resolved_at"),
     )
+
+
+class RawRegistry(Base):
+    """raw 数据集注册声明 (源: data/registry.yaml datasets — registry-sync 导入)。
+
+    统一收口 (2026-06-10): 运行时 RawCatalog 从本表读取; yaml 文件保留为编辑/审计格式。
+    """
+
+    __tablename__ = "raw_registry"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    dataset = Column(Text, nullable=False, unique=True)   # registry.yaml datasets 键
+    source = Column(Text)                                  # gild / ricequant / ...
+    cache_dir = Column(Text)                               # raw 相对路径
+    date_col = Column(Text)
+    asset_col = Column(Text)
+    backend = Column(Text)
+    partition_pattern = Column(Text)
+    table_name = Column(Text)
+    description = Column(Text)
+    payload_json = Column(Text)                            # 完整声明 (含 unique_key/fields/tags 等)
+    synced_at = Column(Text, nullable=False)
+
+    __table_args__ = (
+        Index("idx_raw_registry_dataset", "dataset"),
+        Index("idx_raw_registry_source", "source"),
+    )
+
+
+class MatrixContract(Base):
+    """matrix 构建契约 (源: .data/matrix_registry/*.yaml contracts — registry-sync 导入)。
+
+    回放能力载体: 管理员/池侧凭本表 build --from-registry 重建任意已登记 matrix。
+    shard 列保留作者命名空间 (core / <author>__<topic>), 研究员上收分片 sync 后入库。
+    """
+
+    __tablename__ = "matrix_contract"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    contract_id = Column(Text, nullable=False, unique=True)
+    shard = Column(Text, nullable=False)                   # 来源分片文件名 (作者命名空间)
+    status = Column(Text)                                  # auto_ready / blocked_* ...
+    matrix_class = Column(Text)
+    matrix_regex_json = Column(Text)                       # JSON array
+    payload_json = Column(Text, nullable=False)            # 完整 contract (含 build spec)
+    synced_at = Column(Text, nullable=False)
+
+    __table_args__ = (
+        Index("idx_matrix_contract_id", "contract_id"),
+        Index("idx_matrix_contract_shard", "shard"),
+    )

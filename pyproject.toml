@@ -45,6 +45,7 @@ dependencies = [
   "rqdatac-fund>=1.0.43",
   "pymysql>=1.2.0",
   "factor-reader>=0.1.0",
+  "psycopg[binary]>=3.3.4",
 ]
 
 [project.optional-dependencies]

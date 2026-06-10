@@ -170,7 +170,7 @@ builder.build_factor_frame(
 
 ## 6. 注册层与研究员自建 matrix (2026-06-10)
 
-**注册层 = matrix 的回放能力载体**, 物理落点 `.data/matrix_registry/` (settings `paths.matrix_registry`, 分片聚合):
+**注册层 = matrix 的回放能力载体**: 分片文件 `.data/matrix_registry/` 是编辑/投稿格式, `registry-sync` 导入**统一状态库** `matrix_contract` 表后运行时从库读 (本地未入库分片自动叠加为草稿):
 
 ```
 .data/matrix_registry/
@@ -184,8 +184,8 @@ builder.build_factor_frame(
 1. `aqh data pull --registry` 同步注册层; `aqh data pull --raw <dataset>` 拉所需 raw 只读镜像
 2. 写 contract 分片 `.data/matrix_registry/<我>__<topic>.yaml` (字段见 `_schema.yaml#contract_required_fields`)
 3. `python -m quant_core.data.matrix build --from-registry <matrix_name>` 本地构建 → 本地消费 (factor Dependency)
-4. 研究成熟后 `aqh data push-registry` 把 contract 分片上收数据池 — **matrix parquet 本身不上收**,
-   管理员侧凭 contract 即可在池上回放重建 (raw 更新时 factor 依赖链不断)
+4. 研究成熟后 `aqh data push-registry` 把 contract 分片上收数据池 — **matrix parquet 本身不上收**;
+   管理员 `registry-sync` 入库后凭 contract 即可在池上回放重建 (raw 更新时 factor 依赖链不断)
 
 **管理员侧回放**: raw 更新 → `affected-by-matrix` 反查受影响 factor → 对其依赖的研究员自建 matrix
 直接 `build --from-registry` 回放 (contract 已在池中) → factor-standard 增量照常。
