@@ -35,6 +35,7 @@ config/settings.*.yaml
 config/secrets.yaml
 config/auto_compute.yaml
 config/featurize.yaml
+data/pipeline/sources/remote_factor/config.yaml
 config/autodl.yaml
 config/featurize_ssh.yaml
 !config/settings.example.yaml
