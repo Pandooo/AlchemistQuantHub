@@ -342,7 +342,7 @@ def _factor_cache_dir_from_entity(cache_root: Path, entity: dict[str, Any]) -> P
 
 def discover_standard_factor_cache_entries(
     *,
-    cache_root: str | Path = ".data/cache/factor",
+    cache_root: str | Path = ".data/factor/result",
 ) -> list[dict[str, Any]]:
     """Discover standard factor score cache entries from StateIndex."""
     from quant_core.state_index import query
@@ -836,7 +836,7 @@ def build_full_standard_feature_pack(
     rebalance_date: str,
     strategy_boundary: dict[str, Any] | None = None,
     matrix_root: str | Path = ".data/matrix",
-    factor_cache_root: str | Path = ".data/cache/factor",
+    factor_cache_root: str | Path = ".data/factor/result",
     universe_matrix: str = DEFAULT_UNIVERSE_MATRIX,
     benchmark_weight_matrix: str = DEFAULT_BENCHMARK_WEIGHT_MATRIX,
     benchmark_symbol: str = DEFAULT_BENCHMARK_SYMBOL,
@@ -1087,7 +1087,7 @@ def main() -> int:
     parser.add_argument("--rebalance-date", required=True)
     parser.add_argument("--full-standard-factor-pool", action="store_true", help="Discover all factor_standard entries and summarize standard score cache")
     parser.add_argument("--matrix-root", default=".data/matrix")
-    parser.add_argument("--factor-cache-root", default=".data/cache/factor")
+    parser.add_argument("--factor-cache-root", default=".data/factor/result")
     parser.add_argument("--benchmark-symbol", default=DEFAULT_BENCHMARK_SYMBOL)
     parser.add_argument("--benchmark-weight-matrix", default=DEFAULT_BENCHMARK_WEIGHT_MATRIX)
     parser.add_argument("--analysis-universe", default=DEFAULT_FACTOR_ANALYSIS_UNIVERSE)

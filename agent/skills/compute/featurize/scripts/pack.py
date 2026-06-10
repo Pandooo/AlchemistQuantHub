@@ -413,9 +413,13 @@ def _create_remote_settings(deploy_dir: Path):
 paths:
   data_root: "/home/featurize/work/aqh/.data"
   platform_root: "/home/featurize/work/aqh/.platform"
-  cache:
-    factor: "/home/featurize/work/aqh/.data/cache/factor"
-    strategy: "/home/featurize/work/aqh/.data/cache/strategy"
+  factor:
+    code: "/home/featurize/work/aqh/.data/factor/code"
+    result: "/home/featurize/work/aqh/.data/factor/result"
+  strategy:
+    code: "/home/featurize/work/aqh/.data/strategy/code"
+    result: "/home/featurize/work/aqh/.data/strategy/result"
+  cache: "/home/featurize/work/aqh/.data/cache"
 """
     (deploy_dir / "code" / "config").mkdir(parents=True, exist_ok=True)
     (deploy_dir / "code" / "config" / "settings.yaml").write_text(content)

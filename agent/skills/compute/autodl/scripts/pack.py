@@ -756,9 +756,13 @@ def _create_remote_settings(deploy_dir: Path):
 paths:
   data_root: "/root/autodl-tmp/aqh/.data"
   platform_root: "/root/autodl-tmp/aqh/.platform"
-  cache:
-    factor: "/root/autodl-tmp/aqh/.data/cache/factor"
-    strategy: "/root/autodl-tmp/aqh/.data/cache/strategy"
+  factor:
+    code: "/root/autodl-tmp/aqh/.data/factor/code"
+    result: "/root/autodl-tmp/aqh/.data/factor/result"
+  strategy:
+    code: "/root/autodl-tmp/aqh/.data/strategy/code"
+    result: "/root/autodl-tmp/aqh/.data/strategy/result"
+  cache: "/root/autodl-tmp/aqh/.data/cache"
 """
     (deploy_dir / "code" / "config").mkdir(parents=True, exist_ok=True)
     (deploy_dir / "code" / "config" / "settings.yaml").write_text(content)

@@ -1,4 +1,4 @@
-"""check_standard — 遍历 factor/standard + strategy/standard 的 tests/test_contract.py 全部跑一遍."""
+"""check_standard — 遍历 standard code 域 (.data/{factor,strategy}/code/) 的 tests/test_contract.py 全部跑一遍."""
 from __future__ import annotations
 
 import subprocess
@@ -6,9 +6,12 @@ from pathlib import Path
 
 
 def _find_contract_tests(repo_root: Path) -> list[Path]:
+    import sys
+    if str(repo_root) not in sys.path:
+        sys.path.insert(0, str(repo_root))
+    from quant_core.runtime.paths import factor_code_root, strategy_code_root
     tests: list[Path] = []
-    for kind in ("factor", "strategy"):
-        std_root = repo_root / kind / "standard"
+    for std_root in (factor_code_root(), strategy_code_root()):
         if not std_root.exists():
             continue
         for path in std_root.rglob("tests/test_contract.py"):
@@ -21,7 +24,7 @@ def run(repo_root: Path) -> dict:
     if not contract_tests:
         return {
             "status": "PASS",
-            "summary": "无 standard 包契约测试 (factor/standard / strategy/standard 均空)",
+            "summary": "无 standard 包契约测试 (code 域均空)",
             "tested": 0,
         }
 

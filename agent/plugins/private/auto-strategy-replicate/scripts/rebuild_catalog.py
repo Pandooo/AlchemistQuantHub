@@ -194,7 +194,8 @@ def scan_strategy_dir(strategy_dir: Path, user: str, category: str) -> dict | No
     phases["spec"] = "completed"
     if (strategy_dir / "ALIGN_REPORT.md").exists():
         phases["align_spec_only"] = "completed"
-    std_dir = Path("strategy/standard") / category / strategy_dir.name
+    from quant_core.runtime.paths import strategy_code_root
+    std_dir = strategy_code_root() / category / strategy_dir.name
     if std_dir.exists() and any(d.is_dir() and d.name.startswith("v") for d in std_dir.iterdir()):
         phases["standardize"] = "completed"
     # experience: 看 .data/experience/auto-strategy-replicate/<user>/strategies/<name>_v*.md

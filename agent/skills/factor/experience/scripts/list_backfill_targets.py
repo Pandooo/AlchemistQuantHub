@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""列出 factor/standard 中需要补录 experience 的版本。"""
+"""列出 standard code 域中需要补录 experience 的版本。"""
 
 from __future__ import annotations
 

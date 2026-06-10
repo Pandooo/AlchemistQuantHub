@@ -183,9 +183,10 @@ def scan_factor_dir(factor_dir: Path, user: str) -> dict | None:
     phases["spec"] = "completed"
     if aligned_spec_only:
         phases["align_spec_only"] = "completed"
-    # standardize: 看 factor/standard/<cat>/<name>/v* 是否存在
+    # standardize: 看 code 域 <cat>/<name>/v* 是否存在
     cat = header.get("category", "other")
-    std_dir = Path("factor/standard") / cat / factor_dir.name
+    from quant_core.runtime.paths import factor_code_root
+    std_dir = factor_code_root() / cat / factor_dir.name
     if std_dir.exists() and any(d.is_dir() and d.name.startswith("v") for d in std_dir.iterdir()):
         phases["standardize"] = "completed"
     # experience: 看 .data/experience/auto-factor-replicate/<user>/factors/<name>_v*.md

@@ -187,7 +187,8 @@ def scan_factor_dir(factor_dir: Path, user: str) -> dict | None:
     if aligned_spec_only:
         phases["align_spec_only"] = "completed"
     cat = header.get("category", "other")
-    std_dir = Path("factor/standard") / cat / factor_dir.name
+    from quant_core.runtime.paths import factor_code_root
+    std_dir = factor_code_root() / cat / factor_dir.name
     if std_dir.exists() and any(d.is_dir() and d.name.startswith("v") for d in std_dir.iterdir()):
         phases["standardize"] = "completed"
     exp_dir = Path(".data/experience/auto-factor-physics") / user / "factors"
