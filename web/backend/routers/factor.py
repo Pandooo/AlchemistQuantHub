@@ -2503,7 +2503,7 @@ def _existing_research_strategies(user: str) -> set[str]:
     """user 名下当前仍存在的 strategy research 目录名集合 (小写).
     支持嵌套两层结构: strategy/<user>/<category>/<name>/.
     """
-    sdir = PROJECT_ROOT / "strategy" / "research" / user
+    sdir = PROJECT_ROOT / "strategy" / user
     if not sdir.is_dir():
         return set()
     names: set[str] = set()

@@ -373,7 +373,7 @@ class FactorClassRegistry:
         *,
         include_inactive_versions: bool = False,
     ) -> list[FactorEntry]:
-        """扫描当前 standard 结构: factor/standard/<category>/<name>/v{N}/factor.py.
+        """扫描当前 standard 结构: {paths.factor.code}/<category>/<name>/v{N}/factor.py.
 
         默认只扫描每个包的 latest 活跃版本; 历史 v{N} 目录保留在文件系统中,
         但不进入默认注册表, 避免同一 factor_code 在 standard source 内重复。

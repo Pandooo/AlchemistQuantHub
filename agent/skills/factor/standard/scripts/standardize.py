@@ -813,14 +813,17 @@ from pathlib import Path
 
 
 def _project_root() -> Path:
-    return Path(__file__).resolve().parents[5]
+    # 沿目录树向上找项目根 marker, 不依赖固定层级 (standalone: 包可位于任意数据池镜像)
+    p = Path(__file__).resolve()
+    for parent in p.parents:
+        if (parent / "quant_core").is_dir() and (parent / "config" / "settings.example.yaml").exists():
+            return parent
+    raise RuntimeError(f"project root not found from {p}")
 
 
-def _cache_dir() -> Path:
-    version_dir = Path(__file__).resolve().parent
-    factor_dir = version_dir.parent
-    style_dir = factor_dir.parent
-    return _project_root() / ".data" / "cache" / "factor" / style_dir.name / factor_dir.name
+def _artifact_root() -> Path:
+    # checkpoint 随 standard code 包: v{N}/artifacts/
+    return Path(__file__).resolve().parent / "artifacts"
 
 
 def _load_plan(path: Path) -> dict:
@@ -835,9 +838,9 @@ def main() -> int:
 
     root = _project_root()
     sys.path.insert(0, str(root))
-    cache_dir = _cache_dir()
-    checkpoint_dir = cache_dir / "artifacts" / "checkpoints"
-    runtime_dir = cache_dir / "artifacts" / "logs"
+    artifact_root = _artifact_root()
+    checkpoint_dir = artifact_root / "checkpoints"
+    runtime_dir = artifact_root / "logs"
     plan = _load_plan(Path(args.plan))
     factor_code = str(plan.get("factor_code") or "")
     tasks = [task for task in (plan.get("training_tasks") or []) if task.get("factor_code") == factor_code]
@@ -892,7 +895,7 @@ def main() -> int:
 
     expected = int(len(tasks[0].get("seeds") or []) or 3)
     registry = write_checkpoint_registry(checkpoint_dir, expected_seed_count=expected, factor_code=factor_code)
-    status_path = cache_dir / "artifacts" / "model_training_status.json"
+    status_path = artifact_root / "model_training_status.json"
     status_path.write_text(
         json.dumps({
             "status": registry.status,
@@ -1604,7 +1607,7 @@ def standardize_derived(args: argparse.Namespace) -> int:
 
     factor_name = args.factor_name
     print(f"⚠️ matrix_derived 路径需要 factor.py 已存在 (建议 agent 在调本脚本前先生成).")
-    factor_py_src = ROOT / "factor" / "research" / args.user / factor_name / "exploration" / "factor.py"
+    factor_py_src = ROOT / "factor" / args.user / factor_name / "exploration" / "factor.py"
     if not factor_py_src.exists():
         raise FileNotFoundError(
             f"factor.py 不存在: {factor_py_src} — 请先调 agent 生成 (按 SKILL §4.2 Step 3)"

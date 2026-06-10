@@ -262,7 +262,7 @@ class StrategyRegistry:
             self.discover()
 
     def _scan_standard(self, root: Path) -> list[StrategyEntry]:
-        """strategy/standard/<category>/<name>/v{N}/strategy.py."""
+        """{paths.strategy.code}/<category>/<name>/v{N}/strategy.py."""
         entries: list[StrategyEntry] = []
         for strategy_py in sorted(root.rglob("strategy.py")):
             try:

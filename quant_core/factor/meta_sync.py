@@ -184,8 +184,8 @@ def _slug_from_code(factor_code: str) -> str:
 class RelocationPlan:
     rename_dir: bool
     move_category: bool
-    old_standard_dir: Path        # factor/standard/<old_cat>/<old_name>/
-    new_standard_dir: Path        # factor/standard/<new_cat>/<new_name>/
+    old_standard_dir: Path        # {paths.factor.code}/<old_cat>/<old_name>/
+    new_standard_dir: Path        # {paths.factor.code}/<new_cat>/<new_name>/
     old_cache_dir: Path           # .data/cache/factor/<old_cat>/<old_name>/
     new_cache_dir: Path
     old_standard_path: Path       # .../v{N}

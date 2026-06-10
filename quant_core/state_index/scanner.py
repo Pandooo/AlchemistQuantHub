@@ -169,7 +169,7 @@ def scan_factor_standard() -> int:
 def _iter_active_standard_factor_files(standard_root: Path) -> list[Path]:
     """Return only the active standard factor.py per factor directory.
 
-    factor/standard keeps historical vN directories. StateIndex is an execution
+    standard code 域 keeps historical vN directories. StateIndex is an execution
     registry, so scanning every historical version can let an older vN overwrite
     the active package depending on filesystem traversal order. Prefer the
     latest symlink; if absent, use the highest numeric vN directory.
@@ -655,7 +655,7 @@ def _extract_strategy_meta(strategy_py: Path) -> dict[str, Any]:
 
 
 def scan_strategy_standard() -> int:
-    """扫描 strategy/standard/<cat>/<name>/v<N>/strategy.py 类属性."""
+    """扫描 {paths.strategy.code}/<cat>/<name>/v<N>/strategy.py 类属性."""
     root = strategy_code_root()
     if not root.exists():
         return 0

@@ -71,7 +71,7 @@ def find_research_strategy(strategy_name: str) -> Path:
 
     # 退化: 文件系统扫盘
     if not candidates:
-        for spec in (ROOT / "strategy" / "research").glob("*/*/*/SPEC.md"):
+        for spec in (ROOT / "strategy").glob("*/*/*/SPEC.md"):
             if spec.parent.name == strategy_name:
                 candidates.append(spec.parent)
     candidates = [p for p in candidates if p.exists()]
@@ -373,7 +373,7 @@ def standardize_derived(args: argparse.Namespace) -> int:
     strategy_name = args.strategy_name
     strategy_code = strategy_name.upper().replace("-", "_")
     print(f"⚠️ self_research 路径需要 strategy.py 已存在 (建议 agent 在调本脚本前先生成).")
-    strategy_py_src = ROOT / "strategy" / "research" / args.user / strategy_name / "exploration" / "strategy.py"
+    strategy_py_src = ROOT / "strategy" / args.user / strategy_name / "exploration" / "strategy.py"
     if not strategy_py_src.exists():
         raise FileNotFoundError(
             f"strategy.py 不存在: {strategy_py_src} — 请先调 agent 生成 (按 SKILL §4.2 Step 3)"

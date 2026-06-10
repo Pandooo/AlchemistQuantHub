@@ -58,12 +58,12 @@ def find_target_dir(name: str) -> TargetInfo | None:
     """在 factor/ 和 strategy/ 下搜索目标目录。"""
     for prefix in ("factor", "strategy"):
         # {prefix}/research/{user}/{name}
-        for p in (ROOT / prefix / "research").glob(f"*/{name}"):
+        for p in (ROOT / prefix).glob(f"*/{name}"):
             if p.is_dir():
                 return TargetInfo(name=name, target_type=prefix,
                                  target_dir=p, user=p.parent.name)
         # {prefix}/research/{user}/{style}/{name}
-        for p in (ROOT / prefix / "research").glob(f"*/*/{name}"):
+        for p in (ROOT / prefix).glob(f"*/*/{name}"):
             if p.is_dir():
                 return TargetInfo(name=name, target_type=prefix,
                                  target_dir=p, user=p.parent.parent.name)

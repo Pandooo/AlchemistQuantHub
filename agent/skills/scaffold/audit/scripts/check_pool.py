@@ -45,7 +45,7 @@ def _query_state_index(repo_root: Path, entity_type: str) -> list[dict]:
         if str(repo_root) not in sys.path:
             sys.path.insert(0, str(repo_root))
         from quant_core.state_index.query import list_entities
-        return list_entities(entity_type)
+        return list_entities(entity_type, active_only=True)  # retired/withdrawn 不算幽灵
     except Exception:
         return []
 

@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[5]
-RESEARCH_DIR = PROJECT_ROOT / "strategy" / "research"
+RESEARCH_DIR = PROJECT_ROOT / "strategy"  # 一级目录即 research
 
 # 公式 markdown 算子 / 代码组件的 import 模式 (AQH: quant_core.factor.ops + quant_core.optimizer + quant_core.data.universe)
 SHARED_COMPONENTS = {
