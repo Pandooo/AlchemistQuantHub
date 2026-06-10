@@ -20,11 +20,12 @@
 │       ├── Q/                      # [待建]
 │       └── TTM/                    # [待建]
 │
-├── cn_cs_factor_financial_1d/      # 衍生财务因子 (日频, get_factor)
-│   └── {year}.parquet              # EBIT/FCFF/偿债/成长 20因子
-│
-├── cn_cs_factor_valuation_1d/      # 估值因子 (已有)
-├── cn_cs_factor_profitability_1d/  # 盈利因子 (已有)
+├── cn_cs_factor_1d/                # 全量因子库 (13,482 因子, 13 类型, 从 chunk 重组)
+│   ├── eod_indicator/              # 估值 (PE/PB/PS/市值/股息率)
+│   ├── financial_indicator/        # 财务衍生
+│   ├── growth_indicator/           # 增长
+│   ├── operational_indicator/      # 经营
+│   └── ...                         # 共 13 个子类型
 ├── cn_cs_performance/              # 业绩快报
 └── cn_cs_forecast/                 # 业绩预告
 ```
@@ -69,7 +70,7 @@
 | `cn_cs_fin/cf/ALL` | `cn_eq_stock_fininfo/cf/MRQ` | `cn_eq_stock_fininfo/cf/MRQ` |
 | `cn_cs_fin/is/Q` [待建] | `cn_eq_stock_fininfo/is/Q` | `cn_eq_stock_fininfo/is/Q` |
 | `cn_cs_fin/is/TTM` [待建] | `cn_eq_stock_fininfo/is/TTM` | `cn_eq_stock_fininfo/is/TTM` |
-| `cn_cs_factor_financial_1d` | `cn_eq_stock_fininfo/fin_derived` | `cn_eq_stock_finderiv` |
+| `cn_cs_factor_1d` (全量因子库) | `cn_eq_stock_fininfo/fin_derived` | `cn_eq_stock_finderiv` |
 | (无, API不提供) | `cn_eq_stock_fininfo/notes_bs` | (无) |
 | (无, API不提供) | `cn_eq_stock_fininfo/notes_is` | (无) |
 

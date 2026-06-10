@@ -225,8 +225,10 @@ Phase 3 — 宏观/风险因子/Alt-data
 .venv/bin/python3 data/pipeline/sources/ricequant/cli.py update "cn_cs_quote_1d"
 
 # 字段侧历史补全 (大表按需落库新增指标; 只请求指定字段并并回已有年度 parquet)
-.venv/bin/python3 data/pipeline/sources/ricequant/cli.py backfill-fields "cn_cs_factor_financial_1d" \
-  --fields "new_factor_a,new_factor_b"
+# 注: cn_cs_factor_{financial,valuation,profitability,technical}_1d 已退役
+#     全量因子库 cn_cs_factor_1d (13,482 因子) 替代
+.venv/bin/python3 data/pipeline/sources/ricequant/cli.py backfill-fields "cn_cs_fin/bs/ALL" \
+  --fields "new_field_a,new_field_b"
 
 # schema 损坏或需要全量重建时才强制 replace；字段扩展优先用 backfill-fields
 .venv/bin/python3 data/pipeline/sources/ricequant/cli.py run "cn_cs_fin/cf/ALL" --force --replace
@@ -686,7 +688,7 @@ data_sources:
 │   ├── README.md
 │   └── {year}.parquet            # 2005~当年
 ├── cn_cs_adj_factor/             # A股复权因子
-├── cn_cs_factor_valuation_1d/    # 估值因子 (PE/PB/PS/市值/股息率)
+├── cn_cs_factor_1d/              # 全量因子库 (13,482 因子, 13 类型, 按类型子目录分库)
 │
 │── 指数/宏观 ───────────────────────────────────
 ├── cn_indx_component/            # 指数成分事件快照 (变化日 + watermark 完整成分集合)

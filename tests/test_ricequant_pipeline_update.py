@@ -61,7 +61,7 @@ def test_update_all_respects_exclude(tmp_path):
 
 def test_storage_merge_fields_by_key_preserves_existing_columns(tmp_path):
     storage = RqStorage(tmp_path)
-    dataset = "cn_cs_factor_financial_1d"
+    dataset = "cn_cs_fin/bs/ALL"
     base = pd.DataFrame(
         {
             "secu_code": ["000001.SZ", "000002.SZ"],
