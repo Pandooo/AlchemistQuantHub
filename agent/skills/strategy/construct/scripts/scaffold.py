@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """scaffold.py — 从 SPEC.md 渲染 strategy.py 骨架.
 
-输入: strategy/research/{user}/{category}/{name}/SPEC.md
-输出: strategy/research/{user}/{category}/{name}/exploration/strategy.py
+输入: strategy/{user}/{category}/{name}/SPEC.md
+输出: strategy/{user}/{category}/{name}/exploration/strategy.py
 
 产出 strategy.py .
 SPEC 参数提取 + RQAlphaPlusRunner 调用已提级到quant_core.strategy.StrategyRunner, 由 backtest skill 的 run_backtest.py 调用.
@@ -11,7 +11,7 @@ SPEC 参数提取 + RQAlphaPlusRunner 调用已提级到quant_core.strategy.Stra
 
 用法:
     .venv/bin/python3 agent/skills/strategy/construct/scripts/scaffold.py \\
-        strategy/research/{user}/{category}/{name}/SPEC.md \\
+        strategy/{user}/{category}/{name}/SPEC.md \\
         [--force]
 
 退出码: 0=成功 / 1=路径错 / 2=SPEC 解析失败 / 3=输出已存在 (用 --force 覆盖)

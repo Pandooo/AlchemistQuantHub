@@ -17,7 +17,7 @@ skip-allowed: false
 在调仓日 `rebalance_date` 前, 以 `asof_date` 为信息截止点构建 AI 委员会输入包。插件只固定 PIT、hash、resource manifest 和 schema 外壳; 具体交给 agent 的字段必须由策略 SPEC 的 `research_input_contract` 约定。输入包只允许来自:
 
 - StateIndex 的 `factor_standard`
-- `.data/cache/factor/*/score.parquet`
+- `.data/factor/result/*/score.parquet`
 - `.data/matrix/*.parquet` / `.data/temp_matrix/*.parquet` 且必须先读同名 `.md`, 实际取数必须走 `quant_core.data.matrix.MatrixAdapter`
 - 已入库 `strategy.standard`
 
@@ -31,14 +31,14 @@ skip-allowed: false
   --rebalance-date 2024-02-01 \
   --universe-matrix ricequant_cn_eq_stock_universe_1d_index_000906_xshg_member \
   --universe-metadata-md .data/matrix/ricequant_cn_eq_stock_universe_1d_index_000906_xshg_member.md \
-  --factor-score MOM_12M=.data/cache/factor/momentum/momentum_12m/score.parquet \
-  --output strategy/research/<user>/<cat>/<name>/rounds/r1/feature_packs/2024-02-01.json
+  --factor-score MOM_12M=.data/factor/result/momentum/momentum_12m/score.parquet \
+  --output strategy/<user>/<cat>/<name>/rounds/r1/feature_packs/2024-02-01.json
 ```
 
 ### 全量标准因子池
 
 用于正式会议输入。脚本从 StateIndex 发现全部 `factor_standard`, 从
-`.data/cache/factor/*/score.parquet` 与 `analysis/000906_xshg/raw/rebalance_20d`
+`.data/factor/result/*/score.parquet` 与 `analysis/000906_xshg/raw/rebalance_20d`
 生成 PIT 安全摘要, 并从 matrix 派生估值/FED/换手/收益/行业/CNE5 风格状态:
 
 ```bash

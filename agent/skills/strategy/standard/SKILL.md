@@ -1,14 +1,14 @@
 ---
 name: standard
-description: 策略标准化入库工具 — 把策略产物按 strategy/standard/<cat>/<name>/v{N}/ 标准包结构入库, 接入数据维护管线 (cache 第三层) + 注册定时跑批. 触发词：/auto-strategy-replicate:standard、标准化、入库、定版
+description: 策略标准化入库工具 — 把策略产物按 .data/strategy/code/<cat>/<name>/v{N}/ 标准包结构入库, 接入数据维护管线 (result 域) + 注册定时跑批. 触发词：/auto-strategy-replicate:standard、标准化、入库、定版
 argument-hint: [strategy_name] [--bump major|minor|patch]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 # ── 流程编排 (详见 /auto-strategy-replicate:strategy) ──
 phase: 5
 depends-on: ["align(full) 通过 (有研报) | backtest 通过 (自研)"]
 produces:
-  - "strategy/standard/<cat>/<name>/v{N}/ (strategy.py + SPEC.md + tags.yaml + metrics.json + tests/)"
-  - "{paths.cache.strategy}/{category}/{name}/ (nav / returns / positions / meta.md)"
+  - ".data/strategy/code/<cat>/<name>/v{N}/ (strategy.py + SPEC.md + tags.yaml + metrics.json + tests/)"
+  - "{paths.strategy.result}/{category}/{name}/ (nav / returns / positions / meta.md)"
   - "StateIndex (注册到管线)"
 next: /auto-strategy-replicate:experience  # 旁路由
 skip-allowed: false
@@ -16,17 +16,17 @@ data_env:
   matrix_inputs: []                 # 由 strategy.py.matrix_inputs 解析得来
   cache_inputs: []                  # 由 strategy.py.cache_inputs 解析 (引用因子 cache)
   cache_outputs:
-    - "{paths.cache.strategy}/{category}/{strategy_name}/nav.parquet"
-    - "{paths.cache.strategy}/{category}/{strategy_name}/returns.parquet"
-    - "{paths.cache.strategy}/{category}/{strategy_name}/positions.parquet"
-    - "{paths.cache.strategy}/{category}/{strategy_name}/meta.md"
+    - "{paths.strategy.result}/{category}/{strategy_name}/nav.parquet"
+    - "{paths.strategy.result}/{category}/{strategy_name}/returns.parquet"
+    - "{paths.strategy.result}/{category}/{strategy_name}/positions.parquet"
+    - "{paths.strategy.result}/{category}/{strategy_name}/meta.md"
   prevent_self_loop: true
   origin: any                       # research_replication | self_research
 ---
 
 # /auto-strategy-replicate:standard — 策略标准化入库 (Phase 4)
 
-> **核心定位**: 把已通过验证的策略冻结为不可变 standard 版本 + 接入数据维护管线 + 进入 cache 第三层 + 注册定时跑批. **不是简单归档**, 是把策略真正"上架"为持续生产 NAV 的资产.
+> **核心定位**: 把已通过验证的策略冻结为不可变 standard 版本 + 接入数据维护管线 + 进入 result 域 + 注册定时跑批. **不是简单归档**, 是把策略真正"上架"为持续生产 NAV 的资产.
 >
 > **强约束**: 标准化作业**必须**通过 `scripts/standardize.py` 执行. 文字描述无强约束力, 脚本是唯一执行通道.
 
@@ -38,10 +38,10 @@ data_env:
 
 | # | 目的 | 落地形态 |
 |---|------|---------|
-| 1 | **冻结代码 + 规约** | `strategy/standard/<cat>/<name>/v{N}/` 不可变包 (StateIndex drift 检测) |
+| 1 | **冻结代码 + 规约** | `.data/strategy/code/<cat>/<name>/v{N}/` 不可变包 (StateIndex drift 检测) |
 | 2 | **沉淀核心指标** | `metrics.json` (年化 / 夏普 / 最大回撤 / 月胜率 / 换手 / 容量等) |
 | 3 | **接入数据维护管线** | StateIndex 注册策略, 后续增量管线维护 NAV |
-| 4 | **进入 cache 第三层 + 定时跑批** | `{paths.cache.strategy}/{category}/{name}/` 落库 + cron 注册 (gateway 待补) |
+| 4 | **进入 result 域 + 定时跑批** | `{paths.strategy.result}/{category}/{name}/` 落库 + cron 注册 (gateway 待补) |
 
 ### §1.2 双路径适用性
 
@@ -50,7 +50,7 @@ data_env:
 | **research_replication** | 研报复现策略, 走完整 5 步流水线 | spec → construct → backtest → align (全 PASS) |
 | **self_research** | 自研策略 (无研报对齐需求), 走 4 步 | spec → construct → backtest (跳过 align) |
 
-> 与 factor/standard 的 matrix_derived 不同 — 策略不存在"由 matrix 公式直接衍生"短路径, 任何策略都需要至少跑 backtest 验证 NAV.
+> 与 .data/factor/code 的 matrix_derived 不同 — 策略不存在"由 matrix 公式直接衍生"短路径, 任何策略都需要至少跑 backtest 验证 NAV.
 
 ---
 
@@ -58,7 +58,7 @@ data_env:
 
 ### §2.1 通用前置 (双路径都需)
 
-- ✅ StateIndex 能反查到 `strategy/research/{user}/{category}/{name}/SPEC.md`, 且对应 `manifest.json#pipeline_method` 完整
+- ✅ StateIndex 能反查到 `strategy/{user}/{category}/{name}/SPEC.md`, 且对应 `manifest.json#pipeline_method` 完整
 - ✅ `strategy.py` 实现了 `quant_core.strategy.strategy_base.StrategyBase` 子类 + 完整 RQAlphaPlus 生命周期 (`init` / `before_trading` / `handle_bar` / `after_trading`)
 - ✅ `matrix_inputs` + `cache_inputs` 数据就绪 (主 agent 调 `MatrixCatalog.get_by_field()` 自检 PASS; 大批量需求可委派 auto-data-ops 做 read-only 盘点)
 - ✅ `rounds/r{N}/CONSTRUCT_LOG.md` 存在 + 总体 PASS (CP1-3 全 PASS)
@@ -84,17 +84,17 @@ data_env:
 
 | 失败 | 路由 |
 |------|------|
-| matrix / 因子 cache 缺失 | 路由 [[agent/skills/data/matrix/SKILL.md\|matrix]] 或 [[agent/skills/factor/standard/SKILL.md\|factor/standard]] 先准备 |
+| matrix / 因子 cache 缺失 | 路由 [[agent/skills/data/matrix/SKILL.md\|matrix]] 或 [[agent/skills/factor/standard/SKILL.md\|.data/factor/code]] 先准备 |
 | backtest 未跑 | 拒绝标准化, 路由 [[agent/skills/strategy/backtest/SKILL.md\|backtest]] |
 | construct CP 未通过 | AskUserQuestion: 修复 vs 跳过 (标注 audit_status: construct_skipped) |
 | align 差距 > 5% (research_replication) | 拒绝, 路由 [[agent/skills/strategy/align/SKILL.md\|align]] `(full)` 复审 |
 
 ---
 
-## §3 标准包结构 (strategy/standard/&lt;cat&gt;/&lt;name&gt;/v{N}/)
+## §3 标准包结构 (.data/strategy/code/&lt;cat&gt;/&lt;name&gt;/v{N}/)
 
 ```
-strategy/standard/<category>/<name>/
+.data/strategy/code/<category>/<name>/
 ├── latest -> v{N}                  # symlink 指向最新版本
 └── v{N}/
     ├── strategy.py                 # P11 StrategyBase 子类 + init/before_trading/handle_bar/after_trading
@@ -130,7 +130,7 @@ strategy/standard/<category>/<name>/
 **步骤** (全部由 `standardize.py --origin research_replication` 执行, §7 详细列表):
 
 ```
-Step 1: 读 strategy/research/{user}/{name}/ + rounds/r{N}/ 主轮次产物
+Step 1: 读 strategy/{user}/{name}/ + rounds/r{N}/ 主轮次产物
 Step 2: 检子策略 (sub_strategies/ 目录, 详见 §5) — 有则递归处理
 Step 3: 分配 v{N+1}
 Step 4: 复制 strategy.py + SPEC.md (+ 子策略)
@@ -138,7 +138,7 @@ Step 5: 抽 metrics (8 字段)
 Step 6: 生成 tags.yaml (origin = research_replication)
 Step 7: 注册 StateIndex (entity + audit_status)
 Step 8: 生成 tests/test_contract.py
-Step 9: 落 {paths.cache.strategy}/{category}/{name}/ (nav/returns/positions/meta.md)
+Step 9: 落 {paths.strategy.result}/{category}/{name}/ (nav/returns/positions/meta.md)
 Step 10: 注册 StateIndex 管线配置
 Step 11: 跑 verify_standard.py (7/7 PASS 才继续)
 Step 12: 更新 latest -> v{N+1} symlink
@@ -164,7 +164,7 @@ Step 13: 输出标准化报告 + 路由 experience 旁路由
 | metrics 来源 | backtest 产物复用 | 同 |
 | tags.origin | research_replication | self_research |
 
-> **共用入库路径**: 双路径都进 `strategy/standard/<cat>/<name>/v{N}/`. origin 仅作为 tags.yaml 标记, 不影响目录结构.
+> **共用入库路径**: 双路径都进 `.data/strategy/code/<cat>/<name>/v{N}/`. origin 仅作为 tags.yaml 标记, 不影响目录结构.
 
 ---
 
@@ -176,7 +176,7 @@ Step 13: 输出标准化报告 + 路由 experience 旁路由
 
 `standardize.py` **强制**扫描:
 
-1. `strategy/research/{user}/{name}/exploration/sub_strategies/` 目录
+1. `strategy/{user}/{name}/exploration/sub_strategies/` 目录
 2. `strategy.py` 中的 `cache_inputs` 中的子策略 CacheRef
 3. 二者必须**完全一致** — 不一致 raise SubStrategyMismatchError
 
@@ -185,7 +185,7 @@ Step 13: 输出标准化报告 + 路由 experience 旁路由
 **核心规则**: 子策略**不**独立成 standard 包, 随主策略一起入主包的 `sub_strategies/` 子目录:
 
 ```
-strategy/standard/<cat>/<main_name>/v{N}/
+.data/strategy/code/<cat>/<main_name>/v{N}/
 ├── strategy.py                   # 主策略
 ├── SPEC.md                       # 主策略 SPEC (含 §3 子策略清单)
 ├── tags.yaml                     # 含 sub_strategies: [name_1, name_2] 字段
@@ -198,7 +198,7 @@ strategy/standard/<cat>/<main_name>/v{N}/
 
 ### §5.3 子策略 vs 因子层 sub_factors 区别
 
-| 维度 | factor/standard sub_factors | strategy/standard sub_strategies |
+| 维度 | .data/factor/code sub_factors | .data/strategy/code sub_strategies |
 |------|---------------------------|----------------------------------|
 | 何时拆 | 中间量被多因子复用 / 计算成本高 | 多空对冲 / 策略组合 / 风险预算配置 |
 | 输出 | 截面分数 (date×symbol DataFrame) | 仓位 (WeightFrame) 或 NAV |
@@ -220,7 +220,7 @@ strategy/standard/<cat>/<main_name>/v{N}/
 
 ---
 
-## §6 接入数据维护管线 (cache 第三层 + 定时跑批)
+## §6 接入数据维护管线 (result 域 + 定时跑批)
 
 ### §6.1 数据管线注册
 
@@ -231,7 +231,7 @@ strategy/standard/<cat>/<main_name>/v{N}/
 # quant_core.state_index.actions.register_entity(
 #     entity_type="strategy_standard",
 #     entity_code="MOMENTUM_HS300",
-#     standard_path="strategy/standard/timing/momentum_hs300/v1/",
+#     standard_path=".data/strategy/code/timing/momentum_hs300/v1/",
 #     user="lty",
 #     matrix_inputs=[...],
 #     cache_inputs=[...],
@@ -250,15 +250,15 @@ strategy/standard/<cat>/<main_name>/v{N}/
 | 不在策略代码内硬编码 start/end, 由 standard pipeline 传参 | `verify_standard.py` 加载策略并检查 runner 调用契约 | ✅ true |
 | 策略代码内硬编码日期 / 资金 / benchmark 且无法覆盖 | 静态扫描 + dry-run 失败 | ❌ false (拒绝标准化) |
 
-### §6.3 cache 第三层
+### §6.3 result 域
 
-> **三层 cache 体系** (与 factor/standard §6.3 对齐):
+> **三层 cache 体系** (与 .data/factor/code §6.3 对齐):
 > - **第一层** — 临时计算缓存 (research/exploration 内部)
 > - **第二层** — backtest round 级中间产物 (`rounds/r{N}/`)
-> - **第三层** — 标准策略持续生产 NAV (`{paths.cache.strategy}/{style}/{name}/`, 全局共享; `paths.cache.strategy` 来自 `config/settings.yaml`)
+> - **第三层** — 标准策略持续生产 NAV (`{paths.strategy.result}/{style}/{name}/`, 全局共享; `paths.strategy.result` 来自 `config/settings.yaml`)
 
 ```
-.data/cache/strategy/timing/momentum_hs300/
+.data/strategy/result/timing/momentum_hs300/
 ├── nav.parquet                  # 日度净值 + 累计收益
 ├── returns.parquet              # 日度收益
 ├── positions.parquet            # 持仓权重明细
@@ -270,7 +270,7 @@ strategy/standard/<cat>/<main_name>/v{N}/
 
 > ⚠️ **当前状态**: gateway 调度功能尚未建好. 标准化时仅在 StateIndex 注册 schedule, 实际 cron 触发由 gateway 落地后启用.
 
-**目标态执行链路** (与 factor/standard §6.4 同构, strategy 在 factor 之后跑):
+**目标态执行链路** (与 .data/factor/code §6.4 同构, strategy 在 factor 之后跑):
 
 ```
 gateway cron (每日 21:30, 在 factor cron 21:00 之后, 等因子 score 完整)
@@ -283,7 +283,7 @@ gateway cron (每日 21:30, 在 factor cron 21:00 之后, 等因子 score 完整
   3. 调 StrategyRunner.run(strategy, start_date=..., end_date=...) 跑增量
   4. 增量结果 append 到 cache
   5. 重算 attribution (基于完整时间序列)
-  6. emit 结果对象 落 `{paths.cache.strategy}/{style}/{name}/`
+  6. emit 结果对象 落 `{paths.strategy.result}/{style}/{name}/`
 ```
 
 ---
@@ -310,7 +310,7 @@ gateway cron (每日 21:30, 在 factor cron 21:00 之后, 等因子 score 完整
 ... --dry-run
 
 # 校验已存在的标准包
-.venv/bin/python3 agent/skills/strategy/standard/scripts/verify_standard.py strategy/standard/timing/momentum_hs300/v1/
+.venv/bin/python3 agent/skills/strategy/standard/scripts/verify_standard.py .data/strategy/code/timing/momentum_hs300/v1/
 ```
 
 ### §7.2 13 步原子事务
@@ -382,7 +382,7 @@ entities = query.list_entities(entity_type="strategy_standard")
 标准化完成 (verify_standard.py 7/7 PASS) 后, AskUserQuestion:
 
 ```
-策略标准化完成. v{N} 已落 strategy/standard/<cat>/<name>/.
+策略标准化完成. v{N} 已落 .data/strategy/code/<cat>/<name>/.
 
 经验沉淀 — 把本次研究/标准化的成功/失败/理论经验写入 .data/experience/auto-strategy-replicate/{user}/
 → /auto-strategy-replicate:experience
@@ -423,11 +423,11 @@ entities = query.list_entities(entity_type="strategy_standard")
 | skill (上游) | [[agent/skills/strategy/backtest/SKILL.md\|backtest]] | rounds/r{N}/ + BACKTEST_REPORT (§2.1) | — |
 | skill (上游) | [[agent/skills/strategy/align/SKILL.md\|align]] | research_replication 路径 align(full) 通过 (§2.2) | — |
 | skill (上游) | [[agent/skills/data/matrix/SKILL.md\|matrix]] | matrix 数据就绪 (§2.1 / §2.3 失败路由) | — |
-| skill (上游) | [[agent/skills/factor/standard/SKILL.md\|factor/standard]] | 上游因子入库 (cache_inputs 引用, §2.2.A) | — |
+| skill (上游) | [[agent/skills/factor/standard/SKILL.md\|.data/factor/code]] | 上游因子入库 (cache_inputs 引用, §2.2.A) | — |
 | skill (下游) | [[agent/skills/strategy/experience/SKILL.md\|experience]] | 旁路由经验沉淀 (§10) | — |
 | Python API | `quant_core.strategy.StrategyBase` | strategy.py 唯一允许的基类 (§2.1 / §8) | — |
 | Python API | `quant_core.strategy.StrategyRunner.run(strategy, start_date=..., end_date=..., ...)` | 增量管线参数化重跑入口 (§6.2 incremental_ready) | — |
-| 派生产物 | `strategy/standard/<cat>/<name>/v{N}/{strategy.py + SPEC.md + tags.yaml + metrics.json + tests/ + sub_strategies/}` | 标准包 (§3) | — |
+| 派生产物 | `.data/strategy/code/<cat>/<name>/v{N}/{strategy.py + SPEC.md + tags.yaml + metrics.json + tests/ + sub_strategies/}` | 标准包 (§3) | — |
 | 派生产物 | StateIndex (`strategy_standard` entity) | 全局索引 + 管线注册 (§6.1 / §8.2) | — |
-| 派生产物 | `{paths.cache.strategy}/{category}/{name}/{nav,returns,positions,attribution,meta.md}` | cache 第三层 (§6.3); 边界信息由 StateIndex 管理 | — |
-| 派生产物 | `strategy/standard/<cat>/<name>/latest -> v{N}` symlink | 当前活跃版本指针 (§3) | — |
+| 派生产物 | `{paths.strategy.result}/{category}/{name}/{nav,returns,positions,attribution,meta.md}` | result 域 (§6.3); 边界信息由 StateIndex 管理 | — |
+| 派生产物 | `.data/strategy/code/<cat>/<name>/latest -> v{N}` symlink | 当前活跃版本指针 (§3) | — |

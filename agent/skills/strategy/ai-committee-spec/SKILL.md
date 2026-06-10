@@ -5,7 +5,7 @@ argument-hint: [strategy_name]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 phase: 1
 depends-on: []
-produces: ["strategy/research/<user>/<cat>/<name>/SPEC.md"]
+produces: ["strategy/<user>/<cat>/<name>/SPEC.md"]
 next: /auto-strategy-ai-committee:feature-pack
 skip-allowed: false
 ---

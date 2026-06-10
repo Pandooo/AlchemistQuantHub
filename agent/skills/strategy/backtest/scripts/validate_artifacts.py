@@ -6,7 +6,7 @@
 
 用法:
     .venv/bin/python3 agent/skills/strategy/backtest/scripts/validate_artifacts.py \\
-        strategy/research/{user}/{cat}/{name}/rounds/r1/
+        strategy/{user}/{cat}/{name}/rounds/r1/
 
 退出码: 0 = 全部 PASS; 1 = 存在 FAIL
 """

@@ -75,7 +75,7 @@ web/
 - 所有 Agent 深度对话 (终端 Claude Code / Codex)
 - 所有策略代码深度调试 (研究员自己 IDE 的断点/变量检查)
 - 研究员本地 IDE 工作流 (jupyter / VS Code / 任意工具)
-- 因子值计算 / score 回测 / 图表落库不在 Web 请求线程内执行; Web 只派发 `factor_standard` pipeline run, 并读取 `.data/cache/factor/.../analysis_*` 标准产物
+- 因子值计算 / score 回测 / 图表落库不在 Web 请求线程内执行; Web 只派发 `factor_standard` pipeline run, 并读取 `.data/factor/result/.../analysis_*` 按需派生产物 (未生成时返回 404 提示)
 
 ## 后端 router 路径约定
 

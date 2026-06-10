@@ -17,7 +17,7 @@ ic_series.parquet / coverage.parquet / factor_quick_check.json 等), 对照 8 �
 
 用法:
     .venv/bin/python3 agent/skills/factor/physics-improve/scripts/bottleneck_diagnosis.py \\
-        factor/research/{user}/{name} \\
+        factor/{user}/{name} \\
         --round r1
 
 退出码: 0=无瓶颈 / 1=路径错 / 2=产物缺失 / 3=有瓶颈

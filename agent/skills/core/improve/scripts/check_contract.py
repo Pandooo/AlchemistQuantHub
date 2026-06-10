@@ -6,7 +6,7 @@
 策略:
   1. parse quant_core/__init__.py + 子模块 __init__.py 抽 public symbols
   2. parse quant_core/README.md "Public Interfaces" 章节 (在 ## ## 之间) 抽 declared 符号
-  3. grep factor/standard / strategy/standard / agent/skills / quant_core/<其它> 中对各符号的引用次数
+  3. grep standard code 域 / agent/skills / quant_core/<其它> 中对各符号的引用次数
 """
 from __future__ import annotations
 

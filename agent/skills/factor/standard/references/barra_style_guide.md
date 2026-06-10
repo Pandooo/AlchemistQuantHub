@@ -4,7 +4,7 @@
 
 ## 分类流程
 
-1. 读取 `factor/standard/_tags_schema.yaml` 中每个 style 的 reference 定义
+1. 读取 `.data/factor/code/_tags_schema.yaml` 中每个 style 的 reference 定义
 2. 对目标因子 score 与每个 style reference 计算三个指标:
    - **月度截面 Rank IC**: 因子 score 与 reference score 的 Spearman 相关系数月均值
    - **OLS Beta**: 因子收益 ~ reference 收益 的回归斜率

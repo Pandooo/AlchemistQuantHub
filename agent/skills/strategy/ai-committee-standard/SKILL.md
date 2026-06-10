@@ -5,7 +5,7 @@ argument-hint: [strategy_name] [--round rN]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 phase: 8
 depends-on: ["ai-committee-align PASS"]
-produces: ["strategy/standard/<cat>/<name>/v{N}/ + frozen decision_ledger"]
+produces: [".data/strategy/code/<cat>/<name>/v{N}/ + frozen decision_ledger"]
 next: /auto-strategy-ai-committee:experience
 skip-allowed: false
 ---
@@ -14,7 +14,7 @@ skip-allowed: false
 
 ## 用途
 
-在普通 `strategy/standard` 入库前执行 AI 委员会专项前置:
+在普通 `.data/strategy/code` 入库前执行 AI 委员会专项前置:
 
 1. 确认 `rounds/r{N}/decision_ledger/` schema 校验通过。
 2. 确认 `exploration/strategy.py` 是 ledger replay 策略。
@@ -23,7 +23,7 @@ skip-allowed: false
 
 ## 禁忌
 
-- 不允许把 research 阶段的实时 LLM 调用带入 `strategy/standard`。
+- 不允许把 research 阶段的实时 LLM 调用带入 `.data/strategy/code`。
 - 不允许 ledger 未冻结就发布 latest。
 - 不允许跳过 `ai-committee-align`。
 

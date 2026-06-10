@@ -5,7 +5,7 @@
 ## 入库路径
 
 ```
-factor/standard/{{STYLE}}/{{FACTOR_CODE_LOWER}}/v{{VERSION}}/
+.data/factor/code/{{STYLE}}/{{FACTOR_CODE_LOWER}}/v{{VERSION}}/
 └── factor.py
 ```
 
@@ -40,7 +40,7 @@ factor/standard/{{STYLE}}/{{FACTOR_CODE_LOWER}}/v{{VERSION}}/
 ## 派生链更新
 
 - [ ] StateIndex 已扫描更新
-- [ ] cache 第三层已初始化
+- [ ] result 域已初始化
 
 ## Barra 风格分类
 

@@ -7,8 +7,8 @@ phase: 3
 depends-on:
   - "construct 已产出 factor.py + rounds/r{N}/ 目录"
 produces:
-  - "factor/research/{user}/{name}/rounds/r{N}/factors/{FACTOR_CODE}/"
-  - "factor/research/{user}/{name}/rounds/r{N}/BACKTEST_REPORT.md"
+  - "factor/{user}/{name}/rounds/r{N}/factors/{FACTOR_CODE}/"
+  - "factor/{user}/{name}/rounds/r{N}/BACKTEST_REPORT.md"
 next: /auto-factor-replicate:align 或 /auto-factor-replicate:standard
 skip-allowed: false
 ---
@@ -31,7 +31,7 @@ skip-allowed: false
 
 ### §1.1 前置条件
 
-- `factor/research/{user}/{name}/SPEC.md` 存在, 且包含 `## 7 Backtest参数表`
+- `factor/{user}/{name}/SPEC.md` 存在, 且包含 `## 7 Backtest参数表`
 - `exploration/factor.py` 已通过 construct CP0-2 (validate / dry-load / smoke)
 - `rounds/r{N}/` 已由 construct 创建, 或通过 `scripts/init_round.py` 基于现有 research 产物新建
 - SPEC.7 必须按 [[agent/skills/factor/spec/templates/backtest_params.md|backtest_params.md]] 模板声明 score 参数和标准 Backtest 参数
@@ -42,7 +42,7 @@ skip-allowed: false
 
 ```bash
 .venv/bin/python3 agent/skills/factor/backtest/scripts/init_round.py \
-    --spec-md factor/research/{user}/{name}/SPEC.md \
+    --spec-md factor/{user}/{name}/SPEC.md \
     --from-round latest \
     --purpose backtest_variant \
     --print-path
@@ -76,7 +76,7 @@ skip-allowed: false
 
 ```bash
 .venv/bin/python3 agent/skills/factor/backtest/scripts/run_params_from_spec.py \
-    factor/research/{user}/{name}/SPEC.md \
+    factor/{user}/{name}/SPEC.md \
     --require-valid
 ```
 
@@ -113,18 +113,18 @@ CLI 覆盖只用于用户临时测试, 必须在命令行显式出现; 不允许
 
 ```bash
 .venv/bin/python3 agent/skills/factor/backtest/scripts/run_factor.py \
-    --factor-py factor/research/{user}/{name}/exploration/factor.py \
-    --round-dir factor/research/{user}/{name}/rounds/r{N} \
-    --spec-md factor/research/{user}/{name}/SPEC.md
+    --factor-py factor/{user}/{name}/exploration/factor.py \
+    --round-dir factor/{user}/{name}/rounds/r{N} \
+    --spec-md factor/{user}/{name}/SPEC.md
 ```
 
 临时覆盖示例:
 
 ```bash
 .venv/bin/python3 agent/skills/factor/backtest/scripts/run_factor.py \
-    --factor-py factor/research/{user}/{name}/exploration/factor.py \
-    --round-dir factor/research/{user}/{name}/rounds/r{N} \
-    --spec-md factor/research/{user}/{name}/SPEC.md \
+    --factor-py factor/{user}/{name}/exploration/factor.py \
+    --round-dir factor/{user}/{name}/rounds/r{N} \
+    --spec-md factor/{user}/{name}/SPEC.md \
     --start 2016-01-01 --end 2024-12-31 \
     --universe hs300 \
     --filter MAIN_FACTOR \
@@ -136,9 +136,9 @@ CLI 覆盖只用于用户临时测试, 必须在命令行显式出现; 不允许
 
 ```bash
 .venv/bin/python3 agent/skills/factor/backtest/scripts/run_factor.py \
-    --factor-py factor/research/{user}/{name}/exploration/factor.py \
-    --round-dir factor/research/{user}/{name}/rounds/r{N} \
-    --spec-md factor/research/{user}/{name}/SPEC.md \
+    --factor-py factor/{user}/{name}/exploration/factor.py \
+    --round-dir factor/{user}/{name}/rounds/r{N} \
+    --spec-md factor/{user}/{name}/SPEC.md \
     --artifact train:2020 \
     --artifact infer:2021 \
     --filter RNN_MAIN \
@@ -169,18 +169,18 @@ CLI 覆盖只用于用户临时测试, 必须在命令行显式出现; 不允许
 
 ```bash
 .venv/bin/python3 agent/skills/factor/backtest/scripts/run_backtest.py \
-    --round-dir factor/research/{user}/{name}/rounds/r{N} \
-    --factor-py factor/research/{user}/{name}/exploration/factor.py \
-    --spec-md factor/research/{user}/{name}/SPEC.md
+    --round-dir factor/{user}/{name}/rounds/r{N} \
+    --factor-py factor/{user}/{name}/exploration/factor.py \
+    --spec-md factor/{user}/{name}/SPEC.md
 ```
 
 临时覆盖示例:
 
 ```bash
 .venv/bin/python3 agent/skills/factor/backtest/scripts/run_backtest.py \
-    --round-dir factor/research/{user}/{name}/rounds/r{N} \
-    --factor-py factor/research/{user}/{name}/exploration/factor.py \
-    --spec-md factor/research/{user}/{name}/SPEC.md \
+    --round-dir factor/{user}/{name}/rounds/r{N} \
+    --factor-py factor/{user}/{name}/exploration/factor.py \
+    --spec-md factor/{user}/{name}/SPEC.md \
     --rebalance-period 10 --entry-lag 1 --n-groups 20 \
     --backtest-universe hs300 \
     --benchmark 偏股混合基金指数 \
@@ -217,7 +217,7 @@ CLI 覆盖只用于用户临时测试, 必须在命令行显式出现; 不允许
 
 ```bash
 .venv/bin/python3 agent/skills/factor/backtest/scripts/validate_artifacts.py \
-    factor/research/{user}/{name}/rounds/r{N} \
+    factor/{user}/{name}/rounds/r{N} \
     --rebalance-period <SPEC.7值>
 ```
 

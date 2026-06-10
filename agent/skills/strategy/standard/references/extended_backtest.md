@@ -9,7 +9,7 @@
 
 ## 执行步骤
 
-1. **定位归档版本**: 读取 `strategy/standard/{cat}/{name}/{name}/` 下最新版本（或用户指定版本）
+1. **定位归档版本**: 读取 `.data/strategy/code/{cat}/{name}/{name}/` 下最新版本（或用户指定版本）
 2. **加载冻结代码**: 从 `code/` 目录读取策略脚本，从 `SPEC.md` 读取参数
 3. **设置回测区间**: 起始日期 2005-01-01，结束日期为当前最新可用数据日期
 4. **执行回测**: 使用冻结代码和参数运行回测，**不做任何参数调整**
@@ -17,7 +17,7 @@
 6. **股票池维度扩展**: 如果 `factor.parquet` 存在（因子策略），对标准池列表（000300.SH、000016.SH、000905.SH、000906.SH）逐一计算分组净值和 IC 序列，写入 `results_extended/pools/{code}/`，并更新 `_metadata.json` 的 `pools` 字段。使用 `scripts/compute_pool_results.py` 或 `common/pool_groups.py` 中的计算逻辑。
 
 ```
-strategy/standard/{cat}/{name}/{name}/v{N}_{timestamp}/
+.data/strategy/code/{cat}/{name}/{name}/v{N}_{timestamp}/
 ├── SPEC.md                # 不变
 ├── code/                  # 不变
 ├── results/               # 原始回测结果（不变）

@@ -13,7 +13,7 @@
 
 用法:
     .venv/bin/python3 agent/skills/factor/construct/scripts/run_checkpoints.py \\
-        factor/research/{user}/{name} \\
+        factor/{user}/{name} \\
         [--smoke-bars 5]
 
 退出码: 0=3/3 PASS / 1=因子目录不存在 / 2=load Factor 失败 / 3=有 FAIL

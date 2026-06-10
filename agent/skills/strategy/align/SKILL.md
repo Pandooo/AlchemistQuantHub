@@ -23,7 +23,7 @@ skip-allowed: true                          # 无原始报告时自动跳过
 
 ## §1 前置条件
 
-1. `strategy/research/{user}/{cat}/{name}/SPEC.md` 存在, 含 `## 来源` 章节 (报告标题 / 作者 / 地址 / 关键摘录)
+1. `strategy/{user}/{cat}/{name}/SPEC.md` 存在, 含 `## 来源` 章节 (报告标题 / 作者 / 地址 / 关键摘录)
 2. 无来源引用 → 报告 "align 不适用", 终止
 3. **full 模式额外要求**:
    - `rounds/r{N}/_metadata.json.phases.backtest = "done"` (backtest 已完成)
@@ -38,8 +38,8 @@ skip-allowed: true                          # 无原始报告时自动跳过
 
 | 模式 | 触发时机 | 执行范围 | 输出位置 |
 |------|---------|---------|---------|
-| `spec-only` | spec 之后 | §4 SPEC 审计 (跳过 §3 / §5 / §6) | `strategy/research/{user}/{cat}/{name}/ALIGN_REPORT.md` |
-| `full` | backtest 之后 | §3 → §4 → §5 → §6 全链路 | `strategy/research/{user}/{cat}/{name}/rounds/r{N}/ALIGN_REPORT.md` |
+| `spec-only` | spec 之后 | §4 SPEC 审计 (跳过 §3 / §5 / §6) | `strategy/{user}/{cat}/{name}/ALIGN_REPORT.md` |
+| `full` | backtest 之后 | §3 → §4 → §5 → §6 全链路 | `strategy/{user}/{cat}/{name}/rounds/r{N}/ALIGN_REPORT.md` |
 
 **默认**: 存在 `rounds/r{N}/strategies/` 产物 → `full`; 否则 → `spec-only`. `full` 模式更新 `_metadata.json.phases.align`.
 
@@ -192,7 +192,7 @@ SPEC.9 中间锚点 列出的 "关键年份累计 / 分年度细分 / 特定调�
 
 **触发**: SPEC 标注策略族 (e.g. `策略族: 国信CTA`).
 
-通过目录扫盘 (`strategy/research/*/*/*/SPEC.md` + `strategy/standard/*/*/v*/SPEC.md`) 遍历同族策略, 对每个共享组件 (ATR / 杠杆 / Vol 目标 / 品种筛选 / BacktestConstraints 子项 mode) 检查:
+通过目录扫盘 (`strategy/*/*/*/SPEC.md` + `.data/strategy/code/*/*/v*/SPEC.md`) 遍历同族策略, 对每个共享组件 (ATR / 杠杆 / Vol 目标 / 品种筛选 / BacktestConstraints 子项 mode) 检查:
 - 是否使用 `quant_core.factor.ops` 公式 (P8: 算子是公式不是代码)
 - 参数值是否一致 (或有显式覆盖声明)
 - 命名是否一致
@@ -322,9 +322,9 @@ SPEC.9 中间锚点 列出的 "关键年份累计 / 分年度细分 / 特定调�
 
 | 类型 | 资源 | 用途 (对应章节) | CLI / 用法 |
 |------|------|----------------|------------|
-| 脚本 (本 skill) | [[agent/skills/strategy/align/scripts/spec_diff.py\|spec_diff.py]] | 终态指标锚点对账 — 优先读 backtest `strategies/{STRATEGY_CODE}/{summary.json, statistic_all.csv}` (§3.1.1) | `python agent/skills/strategy/align/scripts/spec_diff.py strategy/research/{user}/{cat}/{name} --round rN` |
+| 脚本 (本 skill) | [[agent/skills/strategy/align/scripts/spec_diff.py\|spec_diff.py]] | 终态指标锚点对账 — 优先读 backtest `strategies/{STRATEGY_CODE}/{summary.json, statistic_all.csv}` (§3.1.1) | `python agent/skills/strategy/align/scripts/spec_diff.py strategy/{user}/{cat}/{name} --round rN` |
 | 脚本 (本 skill) | [[agent/skills/strategy/align/scripts/check_result_gaps.py\|check_result_gaps.py]] | BACKTEST_REPORT 指标偏差提取 + per-anchor 审计草稿 (§3.6) | `python agent/skills/strategy/align/scripts/check_result_gaps.py rounds/r{N}/BACKTEST_REPORT.md` |
-| 脚本 (本 skill) | [[agent/skills/strategy/align/scripts/check_family_consistency.py\|check_family_consistency.py]] | 跨策略族一致性检查 (§4.1) | `python agent/skills/strategy/align/scripts/check_family_consistency.py strategy/research/{user}/{cat}/{name}` |
+| 脚本 (本 skill) | [[agent/skills/strategy/align/scripts/check_family_consistency.py\|check_family_consistency.py]] | 跨策略族一致性检查 (§4.1) | `python agent/skills/strategy/align/scripts/check_family_consistency.py strategy/{user}/{cat}/{name}` |
 | 脚本 (本 skill) | [[agent/skills/strategy/align/scripts/check_spec_params.py\|check_spec_params.py]] | SPEC 参数词汇表结构化 (§4.2) | `python agent/skills/strategy/align/scripts/check_spec_params.py {SPEC.md} [--json]` |
 | 脚本 (本 skill) | [[agent/skills/strategy/align/scripts/check_impl_details.py\|check_impl_details.py]] | 6 维度实现细节扫描 (§4.3) | `python agent/skills/strategy/align/scripts/check_impl_details.py {SPEC.md} [--json]` |
 | 脚本 (本 skill) | [[agent/skills/strategy/align/scripts/check_fitting_behavior.py\|check_fitting_behavior.py]] | 拟合行为审计 4 类扫描 (§4.4) | `python agent/skills/strategy/align/scripts/check_fitting_behavior.py {research_dir} [--round rN] [--json]` |
@@ -341,7 +341,7 @@ SPEC.9 中间锚点 列出的 "关键年份累计 / 分年度细分 / 特定调�
 | Subagent | **`dependency-report-auditor`** (2026-05-27 加) | spec-only 并行审计 §DEP — SPEC 全部 [假设]/[借鉴]/[经验值] 标注 vs 依赖报告链 + transitive 追溯 (§2.1) | Agent tool + `subagent_type="dependency-report-auditor"` |
 | Python API | `quant_core.experience.ExperienceRetriever.retrieve(phase="align", ...)` | 经验启示检索 (§6) | — |
 | 输入产物 | `rounds/r{N}/strategies/{STRATEGY_CODE}/{summary.json, statistic_all.csv, statistic_by_year.csv}` | 锚点对账数据源 (§3.1) | — |
-| 输出产物 | `rounds/r{N}/ALIGN_REPORT.md` (full) 或 `strategy/research/{user}/{cat}/{name}/ALIGN_REPORT.md` (spec-only) | 本 skill 主输出 (§2 / §8) | — |
+| 输出产物 | `rounds/r{N}/ALIGN_REPORT.md` (full) 或 `strategy/{user}/{cat}/{name}/ALIGN_REPORT.md` (spec-only) | 本 skill 主输出 (§2 / §8) | — |
 | 输出产物 | `rounds/r{N}/ALIGN_DIFF_{STRATEGY_CODE}.md` | spec_diff.py 中间产物 (§3.1.1) | — |
 
 > 策略路径优先走 StateIndex 发现, 必要时退化目录扫盘. §3.2-§3.5 数据/显性/隐含/代码差距 由 agent 综合 Read / Grep / Bash 现场判定, 无独立脚本.

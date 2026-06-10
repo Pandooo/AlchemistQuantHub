@@ -26,7 +26,7 @@
 
 用法:
     .venv/bin/python3 agent/skills/strategy/spec/scripts/post_spec_check.py \\
-        strategy/research/{user}/{category}/{name}/SPEC.md
+        strategy/{user}/{category}/{name}/SPEC.md
 
 退出码: 0=PASS / 1=路径错 / 2=FAIL / 3=PASS_WITH_WARN
 """

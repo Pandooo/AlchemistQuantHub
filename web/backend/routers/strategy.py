@@ -1,6 +1,6 @@
 """strategy router — 策略页 API
 
-读取真实平台数据: StateIndex + strategy/research/ + pipeline/strategy_standard/
+读取真实平台数据: StateIndex + strategy/<author>/ + pipeline/strategy_standard/
 
 附加:
 - /funds/categories + /funds/search + /funds/{secucode}: gild cn_fund_basicinfo 二级搜索
@@ -35,12 +35,14 @@ from web.backend.agent_runtime import (
 
 router = APIRouter(tags=["strategy"])
 
+from quant_core.runtime.paths import strategy_code_root, strategy_result_root
+
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
-STANDARD_DIR = PROJECT_ROOT / "strategy" / "standard"
-RESEARCH_DIR = PROJECT_ROOT / "strategy" / "research"
+STANDARD_DIR = strategy_code_root()    # settings paths.strategy.code 派生
+RESEARCH_DIR = PROJECT_ROOT / "strategy"  # 一级目录即 research (author 直隔离)
 PIPELINE_DIR = PROJECT_ROOT / "data" / "pipeline" / "sources" / "strategy_standard"
-CACHE_DIR = PROJECT_ROOT / ".data" / "cache" / "strategy"
-TAGS_SCHEMA_PATH = STANDARD_DIR / "_tags_schema.yaml"
+CACHE_DIR = strategy_result_root()     # settings paths.strategy.result 派生
+TAGS_SCHEMA_PATH = PROJECT_ROOT / "config" / "strategy_tags_schema.yaml"
 
 FUND_BASIC_PARQUET = PROJECT_ROOT / ".data" / "raw" / "gild" / "cn_fund_basicinfo" / "all.parquet"
 WORKTREES_ROOT = PROJECT_ROOT / ".claude" / "worktrees"
@@ -156,7 +158,7 @@ def _parse_spec_header(spec_path: Path) -> dict:
 
 
 def _scan_research_strategies() -> list[dict]:
-    """Scan strategy/research/ for all research strategies."""
+    """Scan strategy/<author>/ for all research strategies."""
     items = []
     if not RESEARCH_DIR.exists():
         return items
@@ -291,7 +293,7 @@ async def catalog():
 
 @router.get("/research")
 async def research():
-    """Scan strategy/research/ for all research strategies."""
+    """Scan strategy/<author>/ for all research strategies."""
     items = _scan_research_strategies()
     return {"items": items, "total": len(items)}
 
@@ -2375,7 +2377,7 @@ async def strategy_research_dispatch(body: StrategyDispatchRequest):
     engine = body.agent or get_default_agent_engine()
     name_slug = _slugify(body.name)
     cat_slug = _slugify(body.category, fallback="active")
-    target_rel = f"strategy/research/panyue/{cat_slug}/{name_slug}/"
+    target_rel = f"strategy/panyue/{cat_slug}/{name_slug}/"
 
     ts = datetime.now().strftime("%Y%m%d-%H%M%S")
     task_id = f"selfbuilt-{cat_slug}-{name_slug[:24]}-{ts}"

@@ -6,7 +6,7 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 # ── 流程编排 (详见 /auto-strategy-replicate:strategy) ──
 phase: 2
 depends-on: ["/auto-strategy-replicate:spec → SPEC.md"]
-produces: ["strategy/research/{user}/{category}/{name}/exploration/strategy.py"]
+produces: ["strategy/{user}/{category}/{name}/exploration/strategy.py"]
 next: /auto-strategy-replicate:backtest
 skip-allowed: true
 ---
@@ -66,15 +66,15 @@ skip-allowed: true
 
 ### §1.1 前置条件
 
-- `strategy/research/{user}/{category}/{name}/SPEC.md` 存在, 且 StateIndex 可发现对应条目
+- `strategy/{user}/{category}/{name}/SPEC.md` 存在, 且 StateIndex 可发现对应条目
 - SPEC 已通过 [[agent/skills/strategy/spec/scripts/validate_spec.py|validate_spec.py]] (9 类) + [[agent/skills/strategy/spec/scripts/post_spec_check.py|post_spec_check.py]] (10 类) 校验 — 见 spec SKILL §1.5
 
 ### §1.2 配套工具
 
 | 工具 | 用途 | 用法 |
 |------|------|------|
-| [[agent/skills/strategy/construct/scripts/scaffold.py\|scaffold.py]] | 从 SPEC.md header 渲染 `strategy.py` (StrategyBase 子类, 含 prepare() hook + 8 元数据字段) | `.venv/bin/python3 agent/skills/strategy/construct/scripts/scaffold.py strategy/research/{user}/{category}/{name}/SPEC.md` |
-| [[agent/skills/strategy/construct/scripts/run_checkpoints.py\|run_checkpoints.py]] | 走 StrategyRunner 跑 CP1-3 (短区间空跑 → 完整区间跑通 → 约束模式跑通) | `.venv/bin/python3 agent/skills/strategy/construct/scripts/run_checkpoints.py strategy/research/{user}/{category}/{name}` |
+| [[agent/skills/strategy/construct/scripts/scaffold.py\|scaffold.py]] | 从 SPEC.md header 渲染 `strategy.py` (StrategyBase 子类, 含 prepare() hook + 8 元数据字段) | `.venv/bin/python3 agent/skills/strategy/construct/scripts/scaffold.py strategy/{user}/{category}/{name}/SPEC.md` |
+| [[agent/skills/strategy/construct/scripts/run_checkpoints.py\|run_checkpoints.py]] | 走 StrategyRunner 跑 CP1-3 (短区间空跑 → 完整区间跑通 → 约束模式跑通) | `.venv/bin/python3 agent/skills/strategy/construct/scripts/run_checkpoints.py strategy/{user}/{category}/{name}` |
 
 ---
 
@@ -235,7 +235,7 @@ scaffold 自动渲染. 每个策略 `exploration/` 含一个文件 `strategy.py`
 #### `strategy.py` — Strategy 类定义
 
 ```python
-# strategy/research/{user}/{category}/{name}/exploration/strategy.py
+# strategy/{user}/{category}/{name}/exploration/strategy.py
 """
 Strategy: {strategy_code}
 SPEC: (see SPEC.md)
@@ -420,8 +420,8 @@ Checkpoint 2 (完整跑通):    PASS — {start}~{end}, trades={N}, nav start=1.
 Checkpoint 3 (约束模式):    PASS — constraints=realistic, trades={M} (vs CP2: {N}), 拒单 {N-M} 单
 
 生成文件:
-  strategy/research/{user}/{category}/{name}/exploration/strategy.py
-  strategy/research/{user}/{category}/{name}/rounds/r{N}/CONSTRUCT_LOG.md
+  strategy/{user}/{category}/{name}/exploration/strategy.py
+  strategy/{user}/{category}/{name}/rounds/r{N}/CONSTRUCT_LOG.md
 ```
 
 ### §4.5 ASK 触发点
@@ -502,7 +502,7 @@ construct 完成 (CP 1-3 全 PASS) 后, 自动进入下一阶段:
 | Python API | `quant_core.data.matrix.MatrixAdapter` (load_panel / load_state_panel / state_at / get_matrix) | ★ prepare() 内合法落点 — 加载 panel 到 self._xxx (§0 / §3.1) |
 | Python API | `quant_core.data.rqalpha_bridge.BacktestConstraints` (+ PriceLimit/Suspension/ST/Delist/Dividend/Split Config) | 回测约束配置 (§2.2 / SPEC §6) |
 | Python API | `rqalpha.apis` (order_target_percent / history_bars / get_position / scheduler / logger) | handle_bar 内允许的下单 / 数据 API (§0) |
-| 派生产物 | `strategy/research/{user}/{cat}/{name}/exploration/strategy.py` | 单文件主产物 (§4.1) |
-| 派生产物 | `strategy/research/{user}/{cat}/{name}/rounds/r{N}/CONSTRUCT_LOG.md` | CP1-3 结果摘要 (§4.4) |
+| 派生产物 | `strategy/{user}/{cat}/{name}/exploration/strategy.py` | 单文件主产物 (§4.1) |
+| 派生产物 | `strategy/{user}/{cat}/{name}/rounds/r{N}/CONSTRUCT_LOG.md` | CP1-3 结果摘要 (§4.4) |
 | 派生产物 | `rounds/r{N}/_metadata.json.phases.construct` | round 状态 |
 | 派生产物 | `rounds/latest -> r{N}` | 最新研究轮次指针, 由 `quant_core.utils.round_manager.next_round_dir()` 维护 |

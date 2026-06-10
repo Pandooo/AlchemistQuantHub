@@ -5,7 +5,7 @@
 
 用法:
     .venv/bin/python3 agent/skills/strategy/standard/scripts/register_pipeline.py \\
-        strategy/standard/momentum/momentum_hs300/v1/ \\
+        .data/strategy/code/momentum/momentum_hs300/v1/ \\
         --user panyue \\
         --schedule "30 21 * * *"
 """
@@ -80,7 +80,7 @@ def register(standard_path: Path, user: str, schedule: str = "30 21 * * *", *, d
 
     strategy_name = standard_path.parent.name  # <name>/v{N}/ -> name
     category = tags.get("category", standard_path.parent.parent.name)
-    cache_root = ".data/cache/strategy/"
+    cache_root = ".data/strategy/result/"
 
     entry = {
         "strategy_code": strategy_code,

@@ -23,7 +23,7 @@ skip-allowed: true                          # 无原始报告时自动跳过
 
 ## §1 前置条件
 
-1. `factor/research/{user}/{name}/SPEC.md` 存在, 含 `SPEC.1 来源` 章节 (报告标题 / 作者 / 地址 / 关键摘录)
+1. `factor/{user}/{name}/SPEC.md` 存在, 含 `SPEC.1 来源` 章节 (报告标题 / 作者 / 地址 / 关键摘录)
 2. 无来源引用 → 报告 "align 不适用", 终止
 3. **full 模式额外要求**:
    - `rounds/r{N}/_metadata.json.phases.factor_scores = "done"` 且 `backtest_factors = "done"`
@@ -40,8 +40,8 @@ skip-allowed: true                          # 无原始报告时自动跳过
 
 | 模式 | 触发时机 | 执行范围 | 输出位置 |
 |------|---------|---------|---------|
-| `spec-only` | SPEC 完成、尚无 backtest 产物 | §4 SPEC 审计 | `factor/research/{user}/{name}/ALIGN_REPORT.md` |
-| `full` | `rounds/r{N}` backtest 完成 | §3 结果差距审查 → §4 SPEC 审计 → §5 引擎合规 → §6 经验启示 | `factor/research/{user}/{name}/rounds/r{N}/ALIGN_REPORT.md` |
+| `spec-only` | SPEC 完成、尚无 backtest 产物 | §4 SPEC 审计 | `factor/{user}/{name}/ALIGN_REPORT.md` |
+| `full` | `rounds/r{N}` backtest 完成 | §3 结果差距审查 → §4 SPEC 审计 → §5 引擎合规 → §6 经验启示 | `factor/{user}/{name}/rounds/r{N}/ALIGN_REPORT.md` |
 
 **默认**: 存在标准 score/backtest 产物 → `full`; 否则 → `spec-only`. `full` 模式更新 `_metadata.json.phases.align_full`.
 
@@ -279,7 +279,7 @@ skip-allowed: true                          # 无原始报告时自动跳过
 
 ```bash
 .venv/bin/python3 agent/skills/factor/backtest/scripts/run_params_from_spec.py \
-    factor/research/{user}/{name}/SPEC.md \
+    factor/{user}/{name}/SPEC.md \
     --require-valid
 ```
 
@@ -432,7 +432,7 @@ D 组专职检查 SPEC 标注是否低估了依赖报告证据。审计对象是
 
 | 类型 | 资源 | 用途 (对应章节) | CLI / 用法 |
 |------|------|----------------|------------|
-| 脚本 (本 skill) | [[agent/skills/factor/align/scripts/spec_diff.py\|spec_diff.py]] | 终态指标锚点对账 — 优先读 backtest `factor_quick_check.json` (不 re-run FactorRunner); 解析 `SPEC.8` 区间 + 中间锚点; 输出 ALIGN_DIFF_*.md (§3.1.1) | `python agent/skills/factor/align/scripts/spec_diff.py factor/research/{user}/{name} --round rN` |
+| 脚本 (本 skill) | [[agent/skills/factor/align/scripts/spec_diff.py\|spec_diff.py]] | 终态指标锚点对账 — 优先读 backtest `factor_quick_check.json` (不 re-run FactorRunner); 解析 `SPEC.8` 区间 + 中间锚点; 输出 ALIGN_DIFF_*.md (§3.1.1) | `python agent/skills/factor/align/scripts/spec_diff.py factor/{user}/{name} --round rN` |
 | 脚本 (本 skill) | [[agent/skills/factor/align/scripts/check_spec_params.py\|check_spec_params.py]] | SPEC 参数词汇表结构化 JSON 输出 + 来源信息 (§4.2) | `python agent/skills/factor/align/scripts/check_spec_params.py {SPEC.md} [--json]` |
 | 脚本 (本 skill) | [[agent/skills/factor/align/scripts/check_impl_details.py\|check_impl_details.py]] | 6 维度实现细节关键词扫描 (数据预处理/参数优化/标的筛选/调仓/资金/评价) (§4.4) | `python agent/skills/factor/align/scripts/check_impl_details.py {SPEC.md} [--json]` |
 | 脚本 (本 skill) | [[agent/skills/factor/align/scripts/check_fitting_behavior.py\|check_fitting_behavior.py]] | 拟合行为审计 4 类扫描 (SPEC 参数源/版本话术/扫描类 API/可疑文件名) (§4.5) | `python agent/skills/factor/align/scripts/check_fitting_behavior.py {research_dir} [--round rN] [--json]` |
@@ -456,7 +456,7 @@ D 组专职检查 SPEC 标注是否低估了依赖报告证据。审计对象是
 | 输入产物 | `rounds/r{N}/factors/{FACTOR_CODE}/params.json` | `FactorScoreBacktestParams` 实际回测参数 (§4.3) | — |
 | 输入产物 | `rounds/r{N}/factors/{FACTOR_CODE}/factor_quick_check.json` | 锚点对账数据源 (§3.1) | — |
 | 输入产物 | `rounds/r{N}/factors/{FACTOR_CODE}/leakage_audit.json` | EXEC_LEAKAGE 排查 (§3.1 / §3.5) | — |
-| 输出产物 | `rounds/r{N}/ALIGN_REPORT.md` (full) 或 `factor/research/{user}/{name}/ALIGN_REPORT.md` (spec-only) | 本 skill 主输出 (§2 / §8) | — |
+| 输出产物 | `rounds/r{N}/ALIGN_REPORT.md` (full) 或 `factor/{user}/{name}/ALIGN_REPORT.md` (spec-only) | 本 skill 主输出 (§2 / §8) | — |
 | 输出产物 | `rounds/r{N}/ALIGN_DIFF_{FACTOR_CODE}.md` | spec_diff.py 中间产物 (§3.1.1) | — |
 
 > §3.2-§3.5 数据/显性/隐含/代码差距, §4 SPEC 审计部分跨章节, §5 引擎合规, §6 经验启示 **由 agent 综合 Read / Grep / Bash + quant_core API 现场判定**, 无独立脚本.

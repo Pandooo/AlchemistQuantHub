@@ -42,7 +42,7 @@ improve (forward) ──→ align (align hard gate) ──→ archive (backward)
 ## 与其他 domain 的边界
 
 - **不重叠 `factor/ops`** — ops 公式 markdown 按 P8 作为公式文档评审, 不走本插件
-- **不重叠 业务 factor / strategy** — 改 `factor/research/<>/factor.py` 走 `/auto-factor-replicate:construct`, 改 `strategy/research/<>/strategy.py` 走 `/auto-strategy-replicate:construct`
+- **不重叠 业务 factor / strategy** — 改 `factor/<>/factor.py` 走 `/auto-factor-replicate:construct`, 改 `strategy/<>/strategy.py` 走 `/auto-strategy-replicate:construct`
 - **不重叠 数据接入** — 接入新数据源走 `/auto-data:<source>`
 
 详见 agent/plugins/common/auto-quant-core/commands/quant_core.md.

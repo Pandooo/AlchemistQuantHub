@@ -2,7 +2,7 @@
 agent/skills/strategy/align/scripts/check_impl_details.py
 
 输出 6 维度实现细节检查清单，标注 SPEC 各维度覆盖情况。
-用法: python agent/skills/strategy/align/scripts/check_impl_details.py strategy/research/{user}/{name}/SPEC.md
+用法: python agent/skills/strategy/align/scripts/check_impl_details.py strategy/{user}/{name}/SPEC.md
 """
 from __future__ import annotations
 

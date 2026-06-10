@@ -66,8 +66,8 @@ def _read_source_summary(source_round: Path | None) -> dict[str, Any]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Create a new factor backtest round")
-    parser.add_argument("--research-dir", default="", help="factor/research/{user}/{name}")
-    parser.add_argument("--spec-md", default="", help="factor/research/{user}/{name}/SPEC.md")
+    parser.add_argument("--research-dir", default="", help="factor/{user}/{name}")
+    parser.add_argument("--spec-md", default="", help="factor/{user}/{name}/SPEC.md")
     parser.add_argument("--from-round", default="", help="source round path, rN, or latest")
     parser.add_argument(
         "--purpose",

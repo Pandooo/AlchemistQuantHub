@@ -69,7 +69,7 @@ def main() -> int:
     parser.add_argument("--close-matrix", default="ricequant_cn_eq_index_quote_1d_close")
     parser.add_argument("--close-metadata-md", default=".data/matrix/ricequant_cn_eq_index_quote_1d_close.md")
     parser.add_argument("--matrix-root", default=".data/matrix")
-    parser.add_argument("--factor-cache-root", default=".data/cache/factor")
+    parser.add_argument("--factor-cache-root", default=".data/factor/result")
     parser.add_argument("--universe-matrix", default=DEFAULT_UNIVERSE_MATRIX)
     parser.add_argument("--benchmark-weight-matrix", default=DEFAULT_BENCHMARK_WEIGHT_MATRIX)
     parser.add_argument("--benchmark-symbol", default=DEFAULT_BENCHMARK_SYMBOL)

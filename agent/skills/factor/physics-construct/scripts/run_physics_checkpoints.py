@@ -15,7 +15,7 @@
 
 用法:
     .venv/bin/python3 agent/skills/factor/physics-construct/scripts/run_physics_checkpoints.py \\
-        factor/research/{user}/{name} \\
+        factor/{user}/{name} \\
         [--smoke-bars 5] [--allow-fdp-fail]
 
 退出码: 0=全部 PASS / 1=因子目录不存在 / 2=load 失败 / 3=有 FAIL

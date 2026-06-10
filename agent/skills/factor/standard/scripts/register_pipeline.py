@@ -5,7 +5,7 @@ CLI 薄壳 — 核心逻辑在 quant_core.factor.standard_register。
 
 用法:
     .venv/bin/python3 agent/skills/factor/standard/scripts/register_pipeline.py \\
-        factor/standard/value/bp_mrq/v1/ \\
+        .data/factor/code/value/bp_mrq/v1/ \\
         --user lty \\
         --schedule "0 21 * * *"
 """

@@ -3,7 +3,7 @@
 
 用法:
     .venv/bin/python3 agent/plugins/private/auto-strategy-replicate/skills/backtest/scripts/generate_report.py \\
-        strategy/research/{user}/{cat}/{name}/rounds/r{N}
+        strategy/{user}/{cat}/{name}/rounds/r{N}
 
 行为: 读 strategies/_summary.csv + 各子 BACKTEST_REPORT.md, 重写顶层 BACKTEST_REPORT.md.
 """

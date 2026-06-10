@@ -157,7 +157,7 @@ breaking_changes:
 
 ### 5.1 结果对象 落点
 
-由 `config/settings.yaml` 的 `paths.cache.*` 派生；core archive 属于 M3+ 结果对象，启用 gateway 后再确定具体子路径。
+由 `config/settings.yaml` 的 `paths.cache` (杂项) 派生；core archive 属于 M3+ 结果对象，启用 gateway 后再确定具体子路径。
 
 ### 5.2 字段
 
@@ -222,4 +222,4 @@ emit-record **暂仅写本地文件** (gateway 未接入), M3+ gateway 落地后
 ## §9 上下游
 
 - **上游**: `/auto-quant-core:align` (必须通过, archive_allowed=true)
-- **下游**: 终态. 沉淀的经验进入 `.data/experience/core/`, 后续被跨 domain 经验沉淀 skill 引用. 上游 standard 包 (factor/standard, strategy/standard) 的 MANIFEST.json 在下次标准化时同步 core_version.
+- **下游**: 终态. 沉淀的经验进入 `.data/experience/core/`, 后续被跨 domain 经验沉淀 skill 引用. 上游 standard 包 (.data/factor/code, .data/strategy/code) 的 MANIFEST.json 在下次标准化时同步 core_version.

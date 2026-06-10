@@ -18,7 +18,7 @@ Barra 7 因子:
 
 用法:
     .venv/bin/python3 agent/skills/factor/physics-align/scripts/alpha_purity.py \\
-        factor/research/{user}/{name} \\
+        factor/{user}/{name} \\
         --round r1
 
 退出码: 0=PASS / 1=路径错 / 2=数据/产物缺失 / 3=FAIL (Alpha 不显著)

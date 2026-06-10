@@ -44,7 +44,7 @@
 | score 后分析入口 | IC / 分组 / NAV / drawdown / charts 统一由 `run_score_backtest(...)` 或其标准产物提供 | 自写 forward return、IC、分组净值或 Web 请求线程实时计算 |
 | 参数命名 | 公开执行面使用 `rebalance_period` | 公开执行面仍暴露旧 `horizons` / `available_horizons` / `--horizon` |
 | 阶段命名 | 当前文档使用 `score 计算` / `标准回测产物` | 当前工作流文档仍用 `Phase A` 指代新版 backtest 产物 |
-| Web 边界 | Web 只派发 `factor_standard` runner 或读取 `.data/cache/factor/.../analysis_*` 标准产物 | Web chart sandbox / router 自行生成因子值、IC、NAV 或旧格式兼容成为主路径 |
+| Web 边界 | Web 只派发 `factor_standard` runner 或读取 `.data/factor/result/.../analysis_*` 标准产物 | Web chart sandbox / router 自行生成因子值、IC、NAV 或旧格式兼容成为主路径 |
 
 命中任一 FAIL 时, D1 直接判 FAIL, 并要求先跑 `/auto-scaffold:audit --check factor_core --strict` 定位公开执行面残留。
 
@@ -299,7 +299,7 @@
 ### 信息源
 - 读: standard skill SKILL.md + scripts/
 - 查: `python -m quant_core.state_index drift` + `grep -rn "scanner\|pipeline" agent/skills/<domain>/standard/`
-- 比: auto-factor-replicate standard: StateIndex scanner + FactorStandardPipeline + cache 第三层
+- 比: auto-factor-replicate standard: StateIndex scanner + FactorStandardPipeline + result 域
 
 ### 典型发现 (参考)
 - 早期 private plugin: 仅事实源, StateIndex + cache 均空; 缺 StandardPipeline

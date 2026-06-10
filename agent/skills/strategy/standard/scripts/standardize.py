@@ -31,7 +31,12 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[5]
 SCRIPTS_DIR = Path(__file__).parent
-STANDARD_ROOT = ROOT / "strategy" / "standard"
+import sys as _sys  # noqa: E402
+if str(ROOT) not in _sys.path:
+    _sys.path.insert(0, str(ROOT))
+from quant_core.runtime.paths import strategy_code_root, strategy_result_root  # noqa: E402
+
+STANDARD_ROOT = strategy_code_root()  # settings paths.strategy.code 派生 (.data/strategy/code)
 
 REQUIRED_TAG_KEYS = ("category", "style", "horizon", "capacity", "freshness", "origin")
 VALID_CATEGORIES = ("active", "rotation", "enhancement", "timing", "arbitrage", "other")
@@ -66,7 +71,7 @@ def find_research_strategy(strategy_name: str) -> Path:
 
     # 退化: 文件系统扫盘
     if not candidates:
-        for spec in (ROOT / "strategy" / "research").glob("*/*/*/SPEC.md"):
+        for spec in (ROOT / "strategy").glob("*/*/*/SPEC.md"):
             if spec.parent.name == strategy_name:
                 candidates.append(spec.parent)
     candidates = [p for p in candidates if p.exists()]
@@ -195,7 +200,7 @@ def write_files(target: Path, *, strategy_py_src: Path, spec_md_src: Path | None
             f"## 用途\n\n{strategy_name}, 自研策略.\n\n"
             f"## 信号逻辑\n\n(待补 — 由用户 / agent 在 standardize 时填入)\n\n"
             f"## 数据合约\n\n(由 strategy.py dependencies / cache_inputs 解析)\n\n"
-            f"## 输出\n\n`.data/cache/strategy/{{category}}/{strategy_name}/nav.parquet`\n\n"
+            f"## 输出\n\n`.data/strategy/result/{{category}}/{strategy_name}/nav.parquet`\n\n"
             f"## 局限\n\n- self_research 路径不含研报对齐, 未做前视偏差深度检验\n",
             encoding="utf-8",
         )
@@ -368,7 +373,7 @@ def standardize_derived(args: argparse.Namespace) -> int:
     strategy_name = args.strategy_name
     strategy_code = strategy_name.upper().replace("-", "_")
     print(f"⚠️ self_research 路径需要 strategy.py 已存在 (建议 agent 在调本脚本前先生成).")
-    strategy_py_src = ROOT / "strategy" / "research" / args.user / strategy_name / "exploration" / "strategy.py"
+    strategy_py_src = ROOT / "strategy" / args.user / strategy_name / "exploration" / "strategy.py"
     if not strategy_py_src.exists():
         raise FileNotFoundError(
             f"strategy.py 不存在: {strategy_py_src} — 请先调 agent 生成 (按 SKILL §4.2 Step 3)"

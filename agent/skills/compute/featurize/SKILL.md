@@ -30,8 +30,8 @@ skip-allowed: true
 
 | 类型 | 搜索路径 | 入口脚本 | Runner |
 |------|---------|---------|--------|
-| factor | `factor/research/{user}/{name}/` | `exploration/factor.py` | `run_factor.py` + `run_backtest.py` |
-| strategy | `strategy/research/{user}/{style}/{name}/` | `exploration/strategy.py` | `run_backtest.py` |
+| factor | `factor/{user}/{name}/` | `exploration/factor.py` | `run_factor.py` + `run_backtest.py` |
+| strategy | `strategy/{user}/{style}/{name}/` | `exploration/strategy.py` | `run_backtest.py` |
 
 [[agent/skills/compute/featurize/scripts/pack.py|pack.py]] 自动检测目标类型，无需手动指定。
 
@@ -45,7 +45,7 @@ skip-allowed: true
 快速自检:
 
 ```bash
-TARGET_DIR="factor/research/{user}/{name}/exploration"   # 或 strategy/...
+TARGET_DIR="factor/{user}/{name}/exploration"   # 或 strategy/...
 grep -rE "^import (torch|cupy|tensorflow|jax|mlx)|^from (torch|cupy|tensorflow|jax|mlx)" "$TARGET_DIR" | head -3
 ```
 
@@ -117,7 +117,7 @@ PYTHONDONTWRITEBYTECODE=1 .venv/bin/python3 -m data.pipeline.sources.factor_stan
 - `status=requires_training`: 读取 `model_plan_path`, 打包对应 standard factor 的 `train.py`、matrix、cache artifacts, 在远端执行 `train.py --plan <plan.json>`。
 - `status=blocked`: 不上云, 先修 MANIFEST/model_update_policy/checkpoint_registry。
 
-训练回收后必须把 checkpoint、year manifest、`checkpoint_registry.json`、logs/status 回收到 `.data/cache/factor/<style>/<factor>/artifacts/`, 再跑 `factor_standard update {FACTOR_CODE}` 生产 score。
+训练回收后必须把 checkpoint、year manifest、`checkpoint_registry.json`、logs/status 回收到 `.data/factor/code/<style>/<factor>/v{N}/artifacts/`, 再跑 `factor_standard update {FACTOR_CODE}` 生产 score。
 
 ## §4 两阶段模型: 离线准备 → 在线执行
 
@@ -327,7 +327,7 @@ nvidia-smi --query-gpu=memory.total,memory.used,utilization.gpu --format=csv,noh
 collect 失败或 run 退出码非 0 时, 不得直接判断“白跑/需要重训”。必须先只读检查远端云盘:
 
 ```bash
-ROUND=/home/featurize/work/aqh/code/factor/research/{user}/{name}/rounds/r{N}
+ROUND=/home/featurize/work/aqh/code/factor/{user}/{name}/rounds/r{N}
 find "$ROUND/factors" -maxdepth 2 -name score.parquet -print
 find "$ROUND/checkpoints" -type f \( -name "*.pt" -o -name "*manifest.json" \) | wc -l
 find "$ROUND/logs" -maxdepth 1 -type f -print
@@ -360,7 +360,7 @@ find "$ROUND/logs" -maxdepth 1 -type f -print
 /home/featurize/work/aqh/
 ├── code/                      # code.tar.gz 解压
 │   ├── quant_core/
-│   ├── factor/research/...    # 或 strategy/research/...
+│   ├── factor/...    # 或 strategy/...
 │   ├── agent/skills/.../scripts/run_factor.py
 │   ├── agent/skills/.../scripts/run_backtest.py
 │   ├── config/settings.yaml

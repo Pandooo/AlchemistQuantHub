@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""strategy/standard/<cat>/<name>/v{N}/ 7 项契约校验 (SKILL §8).
+""".data/strategy/code/<cat>/<name>/v{N}/ 7 项契约校验 (SKILL §8).
 
 入口: 独立调用 (audit) 或 standardize.py 内部 Step 11.
 
 用法:
     .venv/bin/python3 agent/skills/strategy/standard/scripts/verify_standard.py \\
-        strategy/standard/value/bp_mrq/v1/
+        .data/strategy/code/value/bp_mrq/v1/
 
 退出码: 0 = 7/7 PASS; 1 = 任一 FAIL (报告写到 stderr).
 """
@@ -140,7 +140,7 @@ CHECKS = [
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="标准包 7 项契约校验")
-    parser.add_argument("standard_path", type=Path, help="strategy/standard/<cat>/<name>/v{N}/ 路径")
+    parser.add_argument("standard_path", type=Path, help=".data/strategy/code/<cat>/<name>/v{N}/ 路径")
     parser.add_argument("--json", action="store_true", help="输出 JSON 报告")
     args = parser.parse_args()
     std_dir = args.standard_path

@@ -3,7 +3,7 @@
 
 session 结束时, 若当前 cwd 位于 git worktree 子目录 (.claude/worktrees/<name>/),
 调 quant_core.runtime.worktree_sync 跑 dry-run, 若发现未同步到 main 的 gitignored
-产物 (factor/research / strategy/research / log /...), 打印醒目 banner + apply 命令.
+产物 (factor/<author> / strategy/<author> / log /...), 打印醒目 banner + apply 命令.
 
 仅提示, 不实际写. 用户自行决定是否跑 --apply.
 

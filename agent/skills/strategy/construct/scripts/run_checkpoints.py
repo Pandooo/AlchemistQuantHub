@@ -9,7 +9,7 @@ CP3: 完整区间, SPEC §6 声明的目标模式 (verify 约束按数据可得�
 
 用法:
     .venv/bin/python3 agent/skills/strategy/construct/scripts/run_checkpoints.py \\
-        strategy/research/{user}/{category}/{name}
+        strategy/{user}/{category}/{name}
 
 退出码: 0=PASS / 1=路径错 / 2=策略加载失败 / 3=CP FAIL
 """
@@ -119,7 +119,7 @@ def write_log(strategy_dir: Path, cp1: dict, cp2: dict, cp3: dict,
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="跑 construct CP1-3")
-    parser.add_argument("strategy_dir", help="strategy/research/{user}/{cat}/{name}")
+    parser.add_argument("strategy_dir", help="strategy/{user}/{cat}/{name}")
     args = parser.parse_args()
 
     sdir = Path(args.strategy_dir)

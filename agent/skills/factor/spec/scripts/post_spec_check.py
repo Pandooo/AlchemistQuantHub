@@ -22,7 +22,7 @@ validate_spec 校验结构合规 (章节齐, 字段齐); 本脚本校验内容�
 
 用法:
     .venv/bin/python3 agent/skills/factor/spec/scripts/post_spec_check.py \\
-        factor/research/{user}/{name}/SPEC.md
+        factor/{user}/{name}/SPEC.md
 
 退出码: 0=PASS / 1=路径错 / 2=FAIL / 3=PASS_WITH_WARN
 """

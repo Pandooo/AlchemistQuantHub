@@ -11,7 +11,7 @@
 
 用法:
     .venv/bin/python3 agent/skills/strategy/backtest/scripts/run_backtest.py \\
-        strategy/research/{user}/{cat}/{name} \\
+        strategy/{user}/{cat}/{name} \\
         [--round rN]   # 默认用最新 r{N}; 显式指定时覆盖
 
 退出码: 0=PASS / 1=路径错 / 2=策略加载失败 / 3=回测失败 / 4=SUSPECT 触发
@@ -454,7 +454,7 @@ def update_round_metadata(round_dir: Path, results: list[dict]) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="strategy.backtest 主入口")
-    parser.add_argument("strategy_dir", help="strategy/research/{user}/{cat}/{name}")
+    parser.add_argument("strategy_dir", help="strategy/{user}/{cat}/{name}")
     parser.add_argument("--round", dest="round_name", help="复用指定 r{N}, 默认用最新")
     args = parser.parse_args()
 

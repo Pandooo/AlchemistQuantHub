@@ -1,7 +1,7 @@
 """
 云GPU部署打包工具 — 分析因子/策略依赖并创建部署包。
 
-支持 factor/research/ 和 strategy/research/ 两种研究目录结构。
+支持 factor/ 和 strategy/ 两种研究目录结构。
 自动检测目标类型、扫描 matrix 数据依赖、生成远端执行脚本。
 
 用法:
@@ -55,15 +55,15 @@ class TargetInfo:
 
 
 def find_target_dir(name: str) -> TargetInfo | None:
-    """在 factor/research/ 和 strategy/research/ 下搜索目标目录。"""
+    """在 factor/ 和 strategy/ 下搜索目标目录。"""
     for prefix in ("factor", "strategy"):
         # {prefix}/research/{user}/{name}
-        for p in (ROOT / prefix / "research").glob(f"*/{name}"):
+        for p in (ROOT / prefix).glob(f"*/{name}"):
             if p.is_dir():
                 return TargetInfo(name=name, target_type=prefix,
                                  target_dir=p, user=p.parent.name)
         # {prefix}/research/{user}/{style}/{name}
-        for p in (ROOT / prefix / "research").glob(f"*/*/{name}"):
+        for p in (ROOT / prefix).glob(f"*/*/{name}"):
             if p.is_dir():
                 return TargetInfo(name=name, target_type=prefix,
                                  target_dir=p, user=p.parent.parent.name)
@@ -289,7 +289,7 @@ def analyze(name: str) -> TargetDeps:
     info = find_target_dir(name)
     if not info:
         print(f"[ERROR] 找不到目标: {name}")
-        print(f"  搜索路径: factor/research/*/{{name}}, strategy/research/*/{{name}}")
+        print(f"  搜索路径: factor/*/{{name}}, strategy/*/{{name}}")
         sys.exit(1)
 
     entry_cmd, runner_script = _detect_entry(info)
@@ -413,9 +413,13 @@ def _create_remote_settings(deploy_dir: Path):
 paths:
   data_root: "/home/featurize/work/aqh/.data"
   platform_root: "/home/featurize/work/aqh/.platform"
-  cache:
-    factor: "/home/featurize/work/aqh/.data/cache/factor"
-    strategy: "/home/featurize/work/aqh/.data/cache/strategy"
+  factor:
+    code: "/home/featurize/work/aqh/.data/factor/code"
+    result: "/home/featurize/work/aqh/.data/factor/result"
+  strategy:
+    code: "/home/featurize/work/aqh/.data/strategy/code"
+    result: "/home/featurize/work/aqh/.data/strategy/result"
+  cache: "/home/featurize/work/aqh/.data/cache"
 """
     (deploy_dir / "code" / "config").mkdir(parents=True, exist_ok=True)
     (deploy_dir / "code" / "config" / "settings.yaml").write_text(content)

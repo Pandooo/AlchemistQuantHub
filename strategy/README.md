@@ -3,30 +3,35 @@
 ## 用途
 
 策略两层架构:
-- **research** (第 1 层): 探索性策略 (主动量化/资产轮动/指数增强/择时), 风险收益 + 换手率 + 资产比例
-- **standard** (第 2 层): RQAlphaPlus 风格 init+handle_bar Class 封装, 与 factor 标签结构对齐
+- **research** (git 层): `strategy/<author>/<cat>/<name>/` — 一级目录即 research, 探索性策略 (主动量化/资产轮动/指数增强/择时); 个人研究过程不入主仓库 git
+- **standard** (数据池层): `.data/strategy/code/` (策略包) + `.data/strategy/result/` (nav/returns/positions) 两域 — RQAlphaPlus 风格 init+handle_bar Class 封装
 
 ## 目录
 
 ```
-strategy/
+strategy/                                git 层 — 整个目录即 research (author 直隔离)
 ├── README.md                            本文档 (含操作规范 — 给人 + agent 共读)
-├── research/                            第 1 层
-│   └── <user>/<cat>/<name>/             (cat: timing/rotation/enhancement/active...)
-│       ├── manifest.json
-│       ├── SPEC.md
-│       ├── ALIGN_REPORT.md
-│       ├── rounds/r{N}/{BACKTEST,ALIGN}_REPORT.md + results/ + snapshots/
-│       └── exploration/
-│           ├── strategy.py
-│           ├── notebook.ipynb
-│           └── notes.md
-├── standard/                            第 2 层 (策略库)
-│   └── <category>/<name>/v{N}/
-│       ├── strategy.py                  Class (init + handle_bar, 继承 quant_core.strategy.StrategyBase)
-│       ├── SPEC.md
-│       ├── tags.yaml                    strategy 自有标签 schema
-│       └── metrics.json
+└── <author>/<cat>/<name>/               (cat: timing/rotation/enhancement/active...; gitignore)
+    ├── manifest.json
+    ├── SPEC.md
+    ├── ALIGN_REPORT.md
+    ├── rounds/r{N}/{BACKTEST,ALIGN}_REPORT.md + results/ + snapshots/
+    └── exploration/
+        ├── strategy.py
+        ├── notebook.ipynb
+        └── notes.md
+
+.data/strategy/                          数据池层 — standard 唯一落点 (settings paths.strategy.*)
+├── code/<category>/<name>/
+│   ├── v{N}/                            版本目录 (不可变)
+│   │   ├── strategy.py                  Class (init + handle_bar, 继承 quant_core.strategy.StrategyBase)
+│   │   ├── SPEC.md
+│   │   ├── tags.yaml                    strategy 自有标签 schema (config/strategy_tags_schema.yaml)
+│   │   └── metrics.json
+│   └── latest -> v{N}
+└── result/
+    ├── <category>/<name>/               nav/returns/positions.parquet + meta.md (锚定 code v{N})
+    └── research/<author>/<name>/        探索期临时结果 (research 为保留字)
 ```
 
 ## 两层分离的原因
@@ -39,10 +44,10 @@ strategy/
 
 - 输入只能来自 `.data/matrix` / `.data/cache` / 已入库 standard 因子或策略产物
 - 中间过程必须写入 `manifest.json#pipeline_method`, 并能被 StateIndex 扫描发现
-- 最终入库必须走 `standard` skill, 落 `strategy/standard/` 与 `.data/cache/strategy/`
+- 最终入库必须走 `standard` skill, 落 `.data/strategy/code/` (包) 与 `.data/strategy/result/` (结果)
 - plugin 只能单向依赖 `quant_core`, 禁止 `quant_core` 反向依赖任意 plugin
 
-## research 内部结构 (强制, 同 factor/research)
+## research 内部结构 (强制, 同 factor)
 
 ```
 manifest.json  SPEC.md  ALIGN_REPORT.md
@@ -53,12 +58,12 @@ exploration/{strategy.py, notebook.ipynb, notes.md}
 research 层的状态管理:
 
 ```
-strategy/research/<user>/<cat>/<name>/manifest.json + SPEC.md + rounds/r*/_metadata.json
+strategy/<author>/<cat>/<name>/manifest.json + SPEC.md + rounds/r*/_metadata.json
   ↓ quant_core.state_index.scanner.scan_research()
 .data/state_index.sqlite (StateIndex 统一聚合 pipeline_method + 阶段状态)
 ```
 
-## standard/<cat>/<name>/v{N}/ 结构
+## standard 包结构 (.data/strategy/code/<cat>/<name>/v{N}/)
 
 ```
 strategy.py        Class 继承 StrategyBase (init + handle_bar)
@@ -105,9 +110,9 @@ class SectorRotationStrategy(StrategyBase):
 
 ## Cache 输出
 
-`strategy/standard/<name>/v{N}/` 入库时自动落:
+`.data/strategy/code/<cat>/<name>/v{N}/` 入库时自动落:
 ```
-{paths.cache.strategy}/{category}/{name}/
+{paths.strategy.result}/{category}/{name}/
 ├── nav.parquet
 ├── attribution.parquet
 ├── positions.parquet
@@ -117,11 +122,11 @@ class SectorRotationStrategy(StrategyBase):
 ## 操作规范 (给 agent / 自己)
 
 1. **research / standard 严格分离**
-2. **research/<user>/<cat>/<name>/ 内部结构强制** (与 factor/research 对齐): SPEC + ALIGN_REPORT + rounds + exploration
+2. **<author>/<cat>/<name>/ 内部结构强制** (与 factor 对齐): SPEC + ALIGN_REPORT + rounds + exploration
 3. **standard 必须用 RQAlphaPlus 风格** (init + handle_bar, 继承 StrategyBase)
-4. **standard tags.yaml 必须符合 strategy-standard 自有标签结构** (不再绑定 factor/standard 的 MANIFEST-only 结构)
+4. **standard tags.yaml 必须符合 strategy-standard 自有标签结构** (schema 见 config/strategy_tags_schema.yaml)
 5. **回测必须经 quant_core.strategy.BacktestRunner**, 不直接调底层引擎
-6. **standard 入库 → 自动写 `{paths.cache.strategy}/{category}/{name}/`**
+6. **standard 入库 → 自动写 `{paths.strategy.result}/{category}/{name}/`**
 7. **research manifest 是流程路由事实源**: `pipeline_method` 记录由哪个 private plugin / 哪套方法驱动; StateIndex 从 manifest 扫描聚合
 
 ## 禁忌
@@ -133,7 +138,7 @@ class SectorRotationStrategy(StrategyBase):
 
 ## 上下游
 
-- 上游: `factor/standard/` (因子消费), `.data/matrix/` (数据), `quant_core/strategy/`
+- 上游: `.data/factor/code|result/` (standard 因子消费), `.data/matrix/` (数据), `quant_core/strategy/`
 - 下游: `web/` 策略页面, 未来 product 模块 (v5.1+)
 
 ## 路线图

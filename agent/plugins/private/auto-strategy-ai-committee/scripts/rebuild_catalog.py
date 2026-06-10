@@ -149,7 +149,7 @@ def _sync_state_index() -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Refresh AI committee strategy manifests")
-    parser.add_argument("--root", default="strategy/research")
+    parser.add_argument("--root", default="strategy")
     parser.add_argument("--user", default=None)
     args = parser.parse_args()
     rc = rebuild(Path(args.root), args.user)

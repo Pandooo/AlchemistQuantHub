@@ -8,8 +8,8 @@ phase: 3
 depends-on:
   - "construct 已产出 strategy.py + rounds/r{N}/CONSTRUCT_LOG.md (CP1-3 PASS)"
 produces:
-  - "strategy/research/{user}/{cat}/{name}/rounds/r{N}/strategies/{STRATEGY_CODE}/  ← 单策略产物"
-  - "strategy/research/{user}/{cat}/{name}/rounds/r{N}/BACKTEST_REPORT.md  ← round 顶层汇总"
+  - "strategy/{user}/{cat}/{name}/rounds/r{N}/strategies/{STRATEGY_CODE}/  ← 单策略产物"
+  - "strategy/{user}/{cat}/{name}/rounds/r{N}/BACKTEST_REPORT.md  ← round 顶层汇总"
 next: /auto-strategy-replicate:align 或 /auto-strategy-replicate:standard
 skip-allowed: false
 ---
@@ -53,7 +53,7 @@ skip-allowed: false
 
 ### §1.1 前置条件
 
-- `strategy/research/{user}/{cat}/{name}/SPEC.md` 存在 + 通过 `validate_spec.py` / `post_spec_check.py`
+- `strategy/{user}/{cat}/{name}/SPEC.md` 存在 + 通过 `validate_spec.py` / `post_spec_check.py`
 - `exploration/strategy.py` 存在 + 通过 `/auto-strategy-replicate:construct` (CP1-3 全 PASS)
 - `rounds/r{N}/CONSTRUCT_LOG.md` 存在 + 总体 PASS
 
@@ -323,7 +323,7 @@ backtest 完成后:
 | 业务嗅探 SUSPECT | 询问用户 → 修代码 / 排查 quant_core / 显式覆盖 | 阻 standard 直至 SUSPECT 解决 |
 | 结果异常 (指标超 SPEC 预期 2×+ / 单调反向) | [[agent/skills/strategy/align/SKILL.md\|align]] `--mode full` | 走 align 4 层归因 (DATA / IMPLICIT / CODE) |
 | 有研报 + 显著差距 | 询问用户 → [[agent/skills/strategy/align/SKILL.md\|align]] `--mode full` | 差距分析后可迭代 construct |
-| 结果可接受 或 无研报 | 询问用户 → [[agent/skills/strategy/standard/SKILL.md\|standard]] | 入库 `strategy/standard/<cat>/<name>/v{N}/` |
+| 结果可接受 或 无研报 | 询问用户 → [[agent/skills/strategy/standard/SKILL.md\|standard]] | 入库 `.data/strategy/code/<cat>/<name>/v{N}/` |
 
 > **完整流程**: spec → construct → backtest → align(条件) → standard.
 > **backtest 边界**: 跑 `RQAlphaPlusRunner` 落标准产物 + 业务嗅探. 不做数值对账 (归 align), 无独立 debug 阶段.

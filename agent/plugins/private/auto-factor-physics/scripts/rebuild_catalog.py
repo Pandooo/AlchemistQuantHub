@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""rebuild_catalog.py — 刷新 factor/research StateIndex 索引 (auto-factor-physics)
+"""rebuild_catalog.py — 刷新 factor research StateIndex 索引 (auto-factor-physics)
 
-扫描 factor/research/ 下 pipeline_method.plugin == "auto-factor-physics" 的项目,
+扫描 factor/<author>/ 下 pipeline_method.plugin == "auto-factor-physics" 的项目,
 确保 manifest.json 存在且字段完整, 然后触发 StateIndex scan_factor_research() 写入 SQLite.
 
 退出码: 0=成功, 2=路径错误
@@ -187,7 +187,8 @@ def scan_factor_dir(factor_dir: Path, user: str) -> dict | None:
     if aligned_spec_only:
         phases["align_spec_only"] = "completed"
     cat = header.get("category", "other")
-    std_dir = Path("factor/standard") / cat / factor_dir.name
+    from quant_core.runtime.paths import factor_code_root
+    std_dir = factor_code_root() / cat / factor_dir.name
     if std_dir.exists() and any(d.is_dir() and d.name.startswith("v") for d in std_dir.iterdir()):
         phases["standardize"] = "completed"
     exp_dir = Path(".data/experience/auto-factor-physics") / user / "factors"
@@ -253,8 +254,8 @@ def _sync_state_index() -> None:
 
 
 def main() -> int:
-    p = argparse.ArgumentParser(description="刷新 factor/research manifest + StateIndex (auto-factor-physics)")
-    p.add_argument("--root", default="factor/research", help="research 根目录")
+    p = argparse.ArgumentParser(description="刷新 factor research manifest + StateIndex (auto-factor-physics)")
+    p.add_argument("--root", default="factor", help="research 根目录")
     p.add_argument("--user", default=None, help="只重建某 user 的因子")
     args = p.parse_args()
     rc = rebuild(Path(args.root), args.user)

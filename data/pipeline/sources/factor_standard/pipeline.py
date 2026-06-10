@@ -52,21 +52,11 @@ def _emit_progress(step_key: str, message: str = "", *, payload: dict | None = N
 
 _DIR = Path(__file__).resolve().parent
 _PROJECT_ROOT = Path(__file__).resolve().parents[4]
-_STANDARD_ROOT = _PROJECT_ROOT / "factor" / "standard"
 
+from quant_core.runtime.paths import factor_code_root, factor_result_root  # noqa: E402
 
-def _load_factor_cache_root() -> Path:
-    """从 config/settings.yaml 读取 factor cache 根路径, 落 .data/cache/factor/."""
-    settings_path = _PROJECT_ROOT / "config" / "settings.yaml"
-    if settings_path.exists():
-        cfg = yaml.safe_load(settings_path.read_text(encoding="utf-8")) or {}
-        factor_cache = cfg.get("paths", {}).get("cache", {}).get("factor")
-        if factor_cache:
-            return _PROJECT_ROOT / factor_cache
-    return _PROJECT_ROOT / ".data" / "cache" / "factor"
-
-
-_FACTOR_CACHE_ROOT = _load_factor_cache_root()
+_STANDARD_ROOT = factor_code_root()      # settings paths.factor.code 派生
+_FACTOR_CACHE_ROOT = factor_result_root()  # settings paths.factor.result 派生
 
 _DEFAULT_CLOSE_FIELD = "ricequant_cn_eq_stock_quote_1d_close"
 _DEFAULT_SIZE_FIELD = "ricequant_cn_eq_stock_valuation_1d_a_share_market_val"
@@ -2756,6 +2746,8 @@ class FactorStandardPipeline:
         for top in self.cache_root.iterdir():
             if not top.is_dir() or top.name.startswith("_") or top.name.startswith("."):
                 continue
+            if top.name == "research":
+                continue  # research/ 是探索期临时结果保留字, 不算孤儿
             # 一级路径 e.g. panyue_factor_xxx → 检查是否在 registered_paths
             if top.name in registered_paths:
                 continue
@@ -3027,6 +3019,18 @@ class FactorStandardPipeline:
         out.index.name = out.index.name or "date"
         out.to_parquet(path)
 
+    @staticmethod
+    def _anchor_lines(source_path: str) -> str:
+        """result meta 的 code 锚定行: code_path + code_version + quant_core_ver."""
+        from quant_core import __version__ as quant_core_ver
+        sp = str(source_path or "")
+        version = sp.rstrip("/").rsplit("/", 1)[-1] if sp else "v?"
+        return (
+            f"- code_path: {sp}\n"
+            f"- code_version: {version}\n"
+            f"- quant_core_ver: {quant_core_ver}"
+        )
+
     def _render_meta_md(self, cls, entry: dict, result) -> str:
         deps = ", ".join(d.field for d in cls.dependencies)
         return f"""# {cls.factor_code} cache meta
@@ -3035,7 +3039,7 @@ class FactorStandardPipeline:
 
 - factor_code: {cls.factor_code}
 - factor_name: {cls.factor_name}
-- standard_path: {entry.get("standard_path")}
+{self._anchor_lines(entry.get("standard_path"))}
 - user: {entry.get("user")}
 - origin: {entry.get("origin")}
 - category: {entry.get("category")}
@@ -3117,7 +3121,7 @@ cache 第三层由 `data/pipeline/sources/factor_standard/pipeline.py` 维护.
 
 - factor_code: {factor_code}
 - factor_name: {factor_name}
-- standard_path: {entry.get("standard_path")}
+{self._anchor_lines(entry.get("standard_path"))}
 - user: {entry.get("user")}
 - origin: {entry.get("origin")}
 - category: {entry.get("category")}

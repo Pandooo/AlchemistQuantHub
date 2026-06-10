@@ -4,7 +4,7 @@
 **Web 仪表板依赖以下文件进行可视化**，按类别分为必选和条件必选：
 
 ```
-strategy/research/{user}/{name}/rounds/
+strategy/{user}/{name}/rounds/
 ├── r1/
 │   ├── _metadata.json              # [必选] 轮次元数据（含 strategy_type, backtest_start/end）
 │   ├── BACKTEST_REPORT.md          # [必选] 回测报告（含图表引用）

@@ -2,7 +2,7 @@
 
 > round: r{{N}} | strategy_name: {{STRATEGY_NAME}} | category: {{CATEGORY}} | version: {{VERSION}}
 > universe: {{UNIVERSE}} | frequency: {{FREQUENCY}} | 区间: {{START}} ~ {{END}}
-> 生成时间: {{GENERATED_AT}} | 来源: `strategy/research/{{USER}}/{{CAT}}/{{NAME}}/exploration/strategy.py::{{STRATEGY_CODE}}`
+> 生成时间: {{GENERATED_AT}} | 来源: `strategy/{{USER}}/{{CAT}}/{{NAME}}/exploration/strategy.py::{{STRATEGY_CODE}}`
 
 ---
 

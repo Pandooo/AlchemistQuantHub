@@ -30,7 +30,7 @@ skip-allowed: true
 
 ## §1 前置条件
 
-1. `factor/research/{user}/{name}/SPEC.md` 存在, 含 `## 来源` 章节 (论文标题 / arXiv ID / 关键公式)
+1. `factor/{user}/{name}/SPEC.md` 存在, 含 `## 来源` 章节 (论文标题 / arXiv ID / 关键公式)
 2. 无来源引用 → 报告 "physics-align 不适用 (physics_theory origin)", 终止
 3. **full 模式额外要求**:
    - `rounds/r{N}/_metadata.json.phases.factor_scores = "done"` 且 `backtest_factors = "done"`
@@ -45,8 +45,8 @@ skip-allowed: true
 
 | 模式 | 触发时机 | 执行范围 | 输出位置 |
 |------|---------|---------|---------|
-| `spec-only` | physics-extract 之后 | §3 理论审计 | `factor/research/{user}/{name}/ALIGN_REPORT.md` |
-| `full` | backtest 之后 | §3 → §4 → §5 → §6 全链路 | `factor/research/{user}/{name}/rounds/r{N}/ALIGN_REPORT.md` |
+| `spec-only` | physics-extract 之后 | §3 理论审计 | `factor/{user}/{name}/ALIGN_REPORT.md` |
+| `full` | backtest 之后 | §3 → §4 → §5 → §6 全链路 | `factor/{user}/{name}/rounds/r{N}/ALIGN_REPORT.md` |
 
 ## §3 理论对齐审计 (spec-only + full)
 
@@ -126,8 +126,8 @@ skip-allowed: true
 
 | 产物 | 路径 |
 |------|------|
-| ALIGN_REPORT.md | spec-only: `factor/research/{user}/{name}/ALIGN_REPORT.md` |
-| ALIGN_REPORT.md | full: `factor/research/{user}/{name}/rounds/r{N}/ALIGN_REPORT.md` |
+| ALIGN_REPORT.md | spec-only: `factor/{user}/{name}/ALIGN_REPORT.md` |
+| ALIGN_REPORT.md | full: `factor/{user}/{name}/rounds/r{N}/ALIGN_REPORT.md` |
 
 报告结构:
 1. 理论对齐总结 (公式映射 + 参数映射 + 假设检查)

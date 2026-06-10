@@ -12,6 +12,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from quant_core.runtime.paths import factor_code_root, factor_result_root, strategy_code_root
 from quant_core.state_index.db import ensure_db, get_session
 from quant_core.state_index.models import (
     CacheSnapshot, Entity, EntityArtifact, EntityDependency,
@@ -97,8 +98,8 @@ def scan_entity(entity_code: str) -> None:
 
 
 def _build_research_path_map() -> dict[str, str]:
-    """Scan factor/research/*/factor.py → {FACTOR_CODE: 'factor/research/<author>/<project>'}."""
-    research_root = _PROJECT_ROOT / "factor" / "research"
+    """Scan factor/<author>/*/factor.py → {FACTOR_CODE: 'factor/<author>/<project>'}."""
+    research_root = _PROJECT_ROOT / "factor"
     mapping: dict[str, str] = {}
     if not research_root.exists():
         return mapping
@@ -130,8 +131,8 @@ def _build_research_path_map() -> dict[str, str]:
 
 
 def scan_factor_standard() -> int:
-    """扫描 factor/standard/ 下所有 factor.py, 写入 entity + entity_artifact + entity_dependency."""
-    standard_root = _PROJECT_ROOT / "factor" / "standard"
+    """扫描 {paths.factor.code} 下所有 factor.py, 写入 entity + entity_artifact + entity_dependency."""
+    standard_root = factor_code_root()
     if not standard_root.exists():
         return 0
 
@@ -168,7 +169,7 @@ def scan_factor_standard() -> int:
 def _iter_active_standard_factor_files(standard_root: Path) -> list[Path]:
     """Return only the active standard factor.py per factor directory.
 
-    factor/standard keeps historical vN directories. StateIndex is an execution
+    standard code 域 keeps historical vN directories. StateIndex is an execution
     registry, so scanning every historical version can let an older vN overwrite
     the active package depending on filesystem traversal order. Prefer the
     latest symlink; if absent, use the highest numeric vN directory.
@@ -461,8 +462,8 @@ def _prune_missing(session: Session, entity_type: str, root: Path) -> int:
 
 
 def scan_cache() -> int:
-    """扫描 .data/cache/factor/ 下的缓存状态, 更新 entity 运行时字段 + cache_snapshot."""
-    cache_root = _PROJECT_ROOT / ".data" / "cache" / "factor"
+    """扫描 {paths.factor.result} 下的结果状态, 更新 entity 运行时字段 + cache_snapshot."""
+    cache_root = factor_result_root()
     if not cache_root.exists():
         return 0
 
@@ -472,8 +473,8 @@ def scan_cache() -> int:
 
     try:
         for category_dir in cache_root.iterdir():
-            if not category_dir.is_dir():
-                continue
+            if not category_dir.is_dir() or category_dir.name == "research":
+                continue  # research/ 是探索期临时结果保留字, 不属于 standard 实体
             for factor_dir in category_dir.iterdir():
                 if not factor_dir.is_dir():
                     continue
@@ -495,8 +496,8 @@ def scan_cache() -> int:
 def _scan_single_cache(session: Session, factor_dir: Path, now: str) -> None:
     """扫描单个因子的 cache 目录, 更新 entity 运行时状态 + cache_snapshot."""
     # try to find matching entity by directory structure
-    # cache path: .data/cache/factor/<category>/<name>/
-    parts = factor_dir.relative_to(_PROJECT_ROOT / ".data" / "cache" / "factor").parts
+    # result path: {paths.factor.result}/<category>/<name>/
+    parts = factor_dir.relative_to(factor_result_root()).parts
     if len(parts) < 2:
         return
 
@@ -554,8 +555,8 @@ def _scan_single_cache(session: Session, factor_dir: Path, now: str) -> None:
 
 
 def scan_factor_research() -> int:
-    """扫描 factor/research/<author>/<name>/manifest.json."""
-    root = _PROJECT_ROOT / "factor" / "research"
+    """扫描 factor/<author>/<name>/manifest.json."""
+    root = _PROJECT_ROOT / "factor"
     if not root.exists():
         return 0
 
@@ -654,8 +655,8 @@ def _extract_strategy_meta(strategy_py: Path) -> dict[str, Any]:
 
 
 def scan_strategy_standard() -> int:
-    """扫描 strategy/standard/<cat>/<name>/v<N>/strategy.py 类属性."""
-    root = _PROJECT_ROOT / "strategy" / "standard"
+    """扫描 {paths.strategy.code}/<cat>/<name>/v<N>/strategy.py 类属性."""
+    root = strategy_code_root()
     if not root.exists():
         return 0
 
@@ -734,8 +735,8 @@ def scan_strategy_standard() -> int:
 
 
 def scan_strategy_research() -> int:
-    """扫描 strategy/research/<author>/<cat>/<name>/manifest.json."""
-    root = _PROJECT_ROOT / "strategy" / "research"
+    """扫描 strategy/<author>/<cat>/<name>/manifest.json."""
+    root = _PROJECT_ROOT / "strategy"
     if not root.exists():
         return 0
 

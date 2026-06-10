@@ -11,7 +11,7 @@
 
 用法:
     .venv/bin/python3 agent/skills/factor/physics-extract/scripts/validate_physics_spec.py \\
-        factor/research/{user}/{name}/SPEC.md \\
+        factor/{user}/{name}/SPEC.md \\
         [--strict]
 
 退出码: 0=PASS / 1=SPEC 路径错 / 2=FAIL / 3=PASS_WITH_WARN

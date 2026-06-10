@@ -10,8 +10,8 @@ CODE_ROOTS = (
     ROOT / "quant_core" / "factor",
     ROOT / "quant_core" / "strategy",
     ROOT / "quant_core" / "data" / "rqalpha_bridge",
-    ROOT / "factor" / "standard",
-    ROOT / "strategy" / "standard",
+    ROOT / ".data" / "factor" / "code",
+    ROOT / ".data" / "strategy" / "code",
     ROOT / "agent" / "skills" / "factor",
     ROOT / "agent" / "skills" / "strategy",
 )
@@ -26,8 +26,8 @@ OLD_DOC_TOKENS = (
     "quant_core.data.adapter.MatrixCatalog",
 )
 RESEARCH_ROOTS = (
-    ROOT / "factor" / "research",
-    ROOT / "strategy" / "research",
+    ROOT / "factor",
+    ROOT / "strategy",
 )
 RESEARCH_OLD_MATRIX_PATTERN = re.compile(
     r"from quant_core\.data\.adapter import MatrixAdapter|"

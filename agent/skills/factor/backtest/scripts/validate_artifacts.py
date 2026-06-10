@@ -20,7 +20,7 @@ rebalance_period 必须由调用方按 SPEC.7 显式传入, 用于回检 params.
 
 用法:
     .venv/bin/python3 agent/skills/factor/backtest/scripts/validate_artifacts.py \\
-        factor/research/{user}/{name}/rounds/r{N} \\
+        factor/{user}/{name}/rounds/r{N} \\
         --rebalance-period 10 \\
         [--strict]
 

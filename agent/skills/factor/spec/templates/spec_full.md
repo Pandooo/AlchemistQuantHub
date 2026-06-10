@@ -1,6 +1,6 @@
 # 完整 SPEC.md 模板 (SPEC.1-9)
 
-> **使用**: 新建 `factor/research/{user}/{factor_name}/SPEC.md` 时优先复制本模板。分块模板仍可作为局部参考。
+> **使用**: 新建 `factor/{user}/{factor_name}/SPEC.md` 时优先复制本模板。分块模板仍可作为局部参考。
 
 ````markdown
 # SPEC — {factor_name_snake}

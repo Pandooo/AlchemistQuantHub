@@ -1,4 +1,4 @@
-"""check_standard — factor/standard + strategy/standard 包必备文件齐."""
+"""check_standard — standard code 域 (.data/{factor,strategy}/code/) 包必备文件齐."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -14,8 +14,16 @@ def _check_pkg(pkg_dir: Path, kind: str) -> list[str]:
     required = REQUIRED_FILES[kind]
     for fname in required:
         if not (pkg_dir / fname).exists():
-            violations.append(f"{pkg_dir.relative_to(pkg_dir.parents[3])} 缺 {fname}")
+            violations.append(f"{pkg_dir.parents[2].name}/{pkg_dir.parents[1].name}/{pkg_dir.parent.name}/{pkg_dir.name} 缺 {fname}")
     return violations
+
+
+def _code_root(repo_root: Path, kind: str) -> Path:
+    import sys
+    if str(repo_root) not in sys.path:
+        sys.path.insert(0, str(repo_root))
+    from quant_core.runtime.paths import factor_code_root, strategy_code_root
+    return factor_code_root() if kind == "factor" else strategy_code_root()
 
 
 def run(repo_root: Path) -> dict:
@@ -23,7 +31,7 @@ def run(repo_root: Path) -> dict:
     pkg_count = 0
 
     for kind in ("factor", "strategy"):
-        std_root = repo_root / kind / "standard"
+        std_root = _code_root(repo_root, kind)
         if not std_root.exists():
             continue
         for cat_dir in std_root.iterdir():

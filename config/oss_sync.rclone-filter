@@ -18,6 +18,8 @@
 - /raw/ricequant/cn_cs_factor_all_1d_chunk1000/**
 
 # Project data roots synced by default.
++ /factor/**
++ /strategy/**
 + /cache/**
 + /experience/**
 + /literature/**

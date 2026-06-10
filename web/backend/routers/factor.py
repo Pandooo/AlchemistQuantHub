@@ -36,12 +36,14 @@ router = APIRouter(tags=["factor"])
 class SaveCodePayload(BaseModel):
     code: str
 
+from quant_core.runtime.paths import factor_code_root, factor_result_root
+
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
-STANDARD_DIR = PROJECT_ROOT / "factor" / "standard"
-RESEARCH_DIR = PROJECT_ROOT / "factor" / "research"
+STANDARD_DIR = factor_code_root()      # settings paths.factor.code 派生
+RESEARCH_DIR = PROJECT_ROOT / "factor"  # 一级目录即 research (author 直隔离)
 OPERATORS_DIR = PROJECT_ROOT / "quant_core" / "factor" / "ops" / "operators"
 MATRIX_DIR = PROJECT_ROOT / ".data" / "matrix"
-CACHE_ROOT = PROJECT_ROOT / ".data" / "cache" / "factor"
+CACHE_ROOT = factor_result_root()      # settings paths.factor.result 派生
 
 
 def _list_standard_factors() -> list[dict]:
@@ -469,9 +471,9 @@ def _scan_research_factors() -> list[dict]:
                 round_count = len(round_dirs)
                 latest_round = max((int(rd.name[1:]) for rd in round_dirs), default=0)
 
-            # has_standard: 扫 factor/standard 看是否有同名因子目录 (任何 category 下)
+            # has_standard: 扫 code 域看是否有同名因子目录 (任何 category 下)
             has_standard = False
-            standard_dir = PROJECT_ROOT / "factor" / "standard"
+            standard_dir = STANDARD_DIR
             if standard_dir.exists():
                 for cat_dir in standard_dir.iterdir():
                     if cat_dir.is_dir() and (cat_dir / name).is_dir():
@@ -540,7 +542,7 @@ def _find_research_factor(factor_key: str) -> dict | None:
 
 @router.get("/research")
 async def research():
-    """Scan factor/research/ for all research factors."""
+    """Scan factor/<author>/ for all research factors."""
     items = _scan_research_factors()
     return {"items": items, "total": len(items)}
 
@@ -582,7 +584,7 @@ def _resolve_research_factor_py(factor_name: str) -> Path:
 
 @router.post("/research-detail/{factor_name}/save")
 async def save_research_detail(factor_name: str, payload: SaveCodePayload):
-    """保存 research 因子代码 — 覆写 factor/research/<user>/<name>/exploration/factor.py.
+    """保存 research 因子代码 — 覆写 factor/<user>/<name>/exploration/factor.py.
 
     若文件不存在则创建 (research 因子可能尚未 construct).
     """
@@ -2499,9 +2501,9 @@ def _existing_research_factors(user: str) -> set[str]:
 
 def _existing_research_strategies(user: str) -> set[str]:
     """user 名下当前仍存在的 strategy research 目录名集合 (小写).
-    支持嵌套两层结构: strategy/research/<user>/<category>/<name>/.
+    支持嵌套两层结构: strategy/<user>/<category>/<name>/.
     """
-    sdir = PROJECT_ROOT / "strategy" / "research" / user
+    sdir = PROJECT_ROOT / "strategy" / user
     if not sdir.is_dir():
         return set()
     names: set[str] = set()
@@ -3032,12 +3034,18 @@ async def research_init_dispatch(body: ResearchInitDispatchRequest):
             ) from fallback_exc
 
     # gitignore 共享资产 symlink — 与 .data/.venv 同理, 避免 session 结束后手动迁移
-    for shared_dir in ("factor/research", "strategy/research", "model/research"):
-        src = PROJECT_ROOT / shared_dir
-        dst = worktree_path / shared_dir
-        if src.exists() and not dst.exists():
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            dst.symlink_to(src)
+    # author 直隔离: factor|strategy/<author>/ 是 gitignore 的, 逐 author 建 symlink
+    for module in ("factor", "strategy", "model"):
+        src_root = PROJECT_ROOT / module
+        if not src_root.exists():
+            continue
+        for author_dir in src_root.iterdir():
+            if not author_dir.is_dir() or author_dir.name.startswith("."):
+                continue  # README.md 等 git 跟踪文件由 checkout 提供
+            dst = worktree_path / module / author_dir.name
+            if not dst.exists():
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                dst.symlink_to(author_dir)
 
     full_prompt = textwrap.dedent(
         f"""\

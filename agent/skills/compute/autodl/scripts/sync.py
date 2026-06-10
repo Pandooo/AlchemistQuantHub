@@ -400,12 +400,12 @@ def rsync_remote_dir_if_exists(cfg: SSHConfig, remote_dir: str, local_dir: Path,
 
 
 def _find_target_dir(name: str) -> Path | None:
-    """在 factor/research/ 和 strategy/research/ 下搜索目标目录。"""
+    """在 factor/ 和 strategy/ 下搜索目标目录。"""
     for prefix in ("factor", "strategy"):
-        for p in (ROOT / prefix / "research").glob(f"*/{name}"):
+        for p in (ROOT / prefix).glob(f"*/{name}"):
             if p.is_dir():
                 return p
-        for p in (ROOT / prefix / "research").glob(f"*/*/{name}"):
+        for p in (ROOT / prefix).glob(f"*/*/{name}"):
             if p.is_dir():
                 return p
     return None

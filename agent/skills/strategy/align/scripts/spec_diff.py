@@ -19,7 +19,7 @@
 
 用法:
     .venv/bin/python3 agent/skills/strategy/align/scripts/spec_diff.py \\
-        strategy/research/{user}/{cat}/{name} \\
+        strategy/{user}/{cat}/{name} \\
         --round r1 \\
         [--re-run]                # 强制 re-run RQAlphaPlusRunner
 
@@ -295,7 +295,7 @@ def fmt_val(v) -> str:
 # ---- 主流程 ---------------------------------------------------------
 def main() -> int:
     parser = argparse.ArgumentParser(description="strategy.align spec_diff — 锚点自动对账")
-    parser.add_argument("strategy_dir", help="strategy/research/{user}/{cat}/{name}")
+    parser.add_argument("strategy_dir", help="strategy/{user}/{cat}/{name}")
     parser.add_argument("--round", dest="round_name", required=True, help="r1 / r2 / ...")
     parser.add_argument("--re-run", action="store_true", help="强制 re-run RQAlphaPlusRunner")
     parser.add_argument("--anchor-pool", default=None,

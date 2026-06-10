@@ -19,7 +19,7 @@
 
 用法:
     .venv/bin/python3 agent/skills/factor/align/scripts/spec_diff.py \\
-        factor/research/{user}/{name} \\
+        factor/{user}/{name} \\
         --round r1 \\
         [--re-run]                # 强制 re-run FactorRunner (即使标准产物已存在)
 

@@ -1,9 +1,9 @@
 """FactorClassRegistry — 因子类发现与加载索引。
 
 扫描两条路径加载 Factor 类:
-- standard: factor/standard/<category>/<name>/latest/factor.py (默认只取活跃版本)
-- research: factor/research/<user>/<name>/exploration/factor.py
-            或 factor/research/<user>/<name>/factor.py
+- standard: {paths.factor.code}/<category>/<name>/latest/factor.py (默认只取活跃版本, 即 .data/factor/code/)
+- research: factor/<user>/<name>/exploration/factor.py
+            或 factor/<user>/<name>/factor.py
 
 接口:
 - discover(): 扫盘建索引
@@ -34,34 +34,31 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterator
 
-import yaml
 
 from quant_core.factor.base import BaseFactor
+from quant_core.runtime.paths import factor_code_root, factor_result_root
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_STANDARD_ROOT = REPO_ROOT / "factor" / "standard"
-DEFAULT_RESEARCH_ROOT = REPO_ROOT / "factor" / "research"
+DEFAULT_STANDARD_ROOT = factor_code_root()  # settings paths.factor.code 派生 (.data/factor/code)
+DEFAULT_RESEARCH_ROOT = REPO_ROOT / "factor"  # 一级目录即 research (author 直隔离)
 
 
 def _factor_cache_root() -> Path:
-    """从 config/settings.yaml 读取 factor cache 根路径, 默认 .data/cache/factor."""
-    settings_path = REPO_ROOT / "config" / "settings.yaml"
-    if settings_path.exists():
-        cfg = yaml.safe_load(settings_path.read_text(encoding="utf-8")) or {}
-        factor_cache = cfg.get("paths", {}).get("cache", {}).get("factor")
-        if factor_cache:
-            return REPO_ROOT / factor_cache
-    return REPO_ROOT / ".data" / "cache" / "factor"
+    """standard 因子结果根 (settings paths.factor.result 派生), 旧名保留兼容既有调用方."""
+    return factor_result_root()
 
 
 def _infer_user_from_manifest(manifest: dict) -> str:
     source_path = manifest.get("source_path") or manifest.get("source_research_path") or ""
     parts = str(source_path).split("/")
-    if "research" in parts:
+    if "research" in parts:  # 兼容旧 manifest 的 factor/research/<author>/ 路径
         idx = parts.index("research")
         if idx + 1 < len(parts):
             return parts[idx + 1]
+    # author 直隔离结构: factor/<author>/<name> 或 strategy/<author>/<cat>/<name>
+    if len(parts) >= 2 and parts[0] in ("factor", "strategy"):
+        return parts[1]
     return "system"
 
 
@@ -93,24 +90,23 @@ class FactorEntry:
 
     @property
     def cache_dir(self) -> Path:
-        """标准化后的 cache 路径 (.data/cache/factor/<category>/<factor_code_lower>/).
+        """标准化后的结果路径 ({paths.factor.result}/<category>/<factor_code_lower>/).
 
         ★ 由 FactorRunner data_loader 用于解析 Dependency("<factor_code>") 的存储位置.
-        路径由 config/settings.yaml paths.cache.factor 配置, 默认 .data/cache/factor.
+        路径由 config/settings.yaml paths.factor.result 配置, 默认 .data/factor/result.
 
         路径计算策略:
-        - category: standard entries 优先用 standard 目录的 cat (从 path 推断); research entries 用 cls.category
+        - category: standard entries 优先用 code 域目录的 cat (path 相对 code root 解析); research entries 用 cls.category
         - factor_code: lowercase 避免 macOS APFS case 冲突
         """
-        path_parts = Path(self.path).parts
         cat = self.category  # fallback
         try:
-            std_idx = path_parts.index("standard")
-            if std_idx + 1 < len(path_parts):
-                cat = path_parts[std_idx + 1]
+            rel = Path(self.path).resolve().relative_to(factor_code_root().resolve())
+            if rel.parts:
+                cat = rel.parts[0]
         except ValueError:
             pass
-        return _factor_cache_root() / cat / self.factor_code.lower()
+        return factor_result_root() / cat / self.factor_code.lower()
 
 
 def load_factor_module(file_path: str | Path) -> types.ModuleType:
@@ -380,7 +376,7 @@ class FactorClassRegistry:
         *,
         include_inactive_versions: bool = False,
     ) -> list[FactorEntry]:
-        """扫描当前 standard 结构: factor/standard/<category>/<name>/v{N}/factor.py.
+        """扫描当前 standard 结构: {paths.factor.code}/<category>/<name>/v{N}/factor.py.
 
         默认只扫描每个包的 latest 活跃版本; 历史 v{N} 目录保留在文件系统中,
         但不进入默认注册表, 避免同一 factor_code 在 standard source 内重复。
@@ -440,7 +436,7 @@ class FactorClassRegistry:
         return entries
 
     def _scan_research(self, root: Path) -> list[FactorEntry]:
-        """factor/research/<user>/<name>/{exploration/,}factor.py — v2 多类拆散.
+        """factor/<user>/<name>/{exploration/,}factor.py — v2 多类拆散.
 
         v2: 用 load_factor_classes 加载所有 BaseFactor 子类, 每个返回一个 FactorEntry.
         """

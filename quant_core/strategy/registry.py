@@ -1,8 +1,8 @@
 """StrategyRegistry — 策略注册器 + StateIndex 索引
 
 扫描两条路径加载 Strategy 类:
-- standard: strategy/standard/<category>/<name>/v{N}/strategy.py
-- research: strategy/research/<user>/<category>/<name>/exploration/strategy.py
+- standard: {paths.strategy.code}/<category>/<name>/v{N}/strategy.py (即 .data/strategy/code/)
+- research: strategy/<user>/<category>/<name>/exploration/strategy.py
 
 接口:
 - discover(): 扫盘建索引
@@ -26,12 +26,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterator
 
+from quant_core.runtime.paths import strategy_code_root
 from quant_core.strategy.strategy_base import StrategyBase
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_STANDARD_ROOT = REPO_ROOT / "strategy" / "standard"
-DEFAULT_RESEARCH_ROOT = REPO_ROOT / "strategy" / "research"
+DEFAULT_STANDARD_ROOT = strategy_code_root()  # settings paths.strategy.code 派生 (.data/strategy/code)
+DEFAULT_RESEARCH_ROOT = REPO_ROOT / "strategy"  # 一级目录即 research (author 直隔离)
 
 
 @dataclass(frozen=True)
@@ -261,7 +262,7 @@ class StrategyRegistry:
             self.discover()
 
     def _scan_standard(self, root: Path) -> list[StrategyEntry]:
-        """strategy/standard/<category>/<name>/v{N}/strategy.py."""
+        """{paths.strategy.code}/<category>/<name>/v{N}/strategy.py."""
         entries: list[StrategyEntry] = []
         for strategy_py in sorted(root.rglob("strategy.py")):
             try:
@@ -301,7 +302,7 @@ class StrategyRegistry:
         return entries
 
     def _scan_research(self, root: Path) -> list[StrategyEntry]:
-        """strategy/research/<user>/<category>/<name>/exploration/strategy.py."""
+        """strategy/<user>/<category>/<name>/exploration/strategy.py."""
         entries: list[StrategyEntry] = []
         seen: set[Path] = set()
         for strategy_py in sorted(root.rglob("strategy.py")):

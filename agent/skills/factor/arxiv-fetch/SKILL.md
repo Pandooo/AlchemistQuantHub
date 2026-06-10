@@ -7,7 +7,7 @@ phase: 0.1
 depends-on: []
 produces:
   - ".data/literature/arxiv/{arxiv_id}/ (PDF + 元信息)"
-  - "factor/research/{user}/{name}/ 目录初始化 (可选)"
+  - "factor/{user}/{name}/ 目录初始化 (可选)"
 next: /auto-factor-physics:physics-extract
 skip-allowed: true
 ---
@@ -63,7 +63,7 @@ curl -L "https://arxiv.org/pdf/{arxiv_id}" -o .data/literature/arxiv/{arxiv_id}/
 
 ### 3.3 研究目录初始化 (可选)
 
-如果初筛通过, 可预创建 `factor/research/{user}/{name}/` 目录:
+如果初筛通过, 可预创建 `factor/{user}/{name}/` 目录:
 - 创建 `manifest.json` (pipeline_method = auto-factor-physics)
 - 记录 `arxiv_id` + 论文元信息
 

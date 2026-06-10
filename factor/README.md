@@ -2,32 +2,37 @@
 
 ## 用途
 
-因子两层架构:
-- **research** (第 1 层): agent 驱动的因子探索, 关注 IC + 简单因子策略化回测, 不缓存
-- **standard** (第 2 层): 标准化因子库, 只关注 IC + 标签化, 入 `.data/cache/`
+因子两层架构 (2026-06-10 重构后):
+- **research** (git 层): `factor/<author>/<name>/` — 一级目录即 research, agent 驱动的因子探索, 关注 IC + 简单因子策略化回测; 个人研究过程不入主仓库 git
+- **standard** (数据池层): `.data/factor/code/` (因子包) + `.data/factor/result/` (raw score) 两域 — 标准化因子库, 只关注 IC + 标签化
 
 ## 目录
 
 ```
-factor/
+factor/                                git 层 — 整个目录即 research (author 直隔离)
 ├── README.md                          本文档 (含操作规范 — 给人 + agent 共读)
-├── research/                          第 1 层
-│   └── <user>/<name>/                 每个因子一目录
-│       ├── manifest.json              研究项目机读元信息 (pipeline_method 等)
-│       ├── SPEC.md                    规约 (源/公式/锚点/IC 阈值)
-│       ├── ALIGN_REPORT.md            全局 SPEC 对齐审计
-│       ├── rounds/                    多轮迭代
-│       │   └── r{N}/{BACKTEST,DEBUG,ALIGN}_REPORT.md + results/ + snapshots/
-│       └── exploration/
-│           ├── factor.py              因子代码 (任意风格)
-│           ├── notebook.ipynb         (可选)
-│           └── notes.md               (可选)
-├── standard/                          第 2 层 (因子库)
-│   ├── _tags_schema.yaml              Barra 风格分类配置
-│   └── <style>/<factor_name>/         按 Barra 风格分类
-│       ├── v{N}/                      版本目录 (不可变)
-│       │   └── factor.py              BaseFactor 子类 (单类, 类属性声明元信息, 从 research 拆散)
-│       └── latest -> v{N}             symlink 指向活跃版本
+└── <author>/<name>/                   每个因子一目录 (gitignore, 个人研究过程)
+    ├── manifest.json                  研究项目机读元信息 (pipeline_method 等)
+    ├── SPEC.md                        规约 (源/公式/锚点/IC 阈值)
+    ├── ALIGN_REPORT.md                全局 SPEC 对齐审计
+    ├── rounds/                        多轮迭代
+    │   └── r{N}/{BACKTEST,DEBUG,ALIGN}_REPORT.md + results/ + snapshots/
+    └── exploration/
+        ├── factor.py                  因子代码 (任意风格)
+        ├── notebook.ipynb             (可选)
+        └── notes.md                   (可选)
+
+.data/factor/                          数据池层 — standard 唯一落点 (settings paths.factor.*)
+├── code/<style>/<factor_name>/        standard 因子包, 按 Barra 风格分类
+│   ├── v{N}/                          版本目录 (不可变)
+│   │   ├── factor.py                  BaseFactor 子类 (单类, 类属性声明元信息, 从 research 拆散)
+│   │   └── artifacts/                 模型类因子可选: checkpoints / plans / logs
+│   └── latest -> v{N}                 symlink 指向活跃版本
+└── result/
+    ├── <style>/<factor_name>/         raw score.parquet + meta.md (锚定 code v{N} + quant_core 版本)
+    └── research/<author>/<name>/      探索期临时结果 (research 为保留字)
+
+(Barra 风格分类配置: config/factor_tags_schema.yaml)
 ```
 
 ## 两层分离的原因
@@ -43,7 +48,7 @@ factor/
 
 - 输入只能来自 `.data/matrix` / `.data/cache` / 已入库 standard 产物
 - 中间过程必须写入 `manifest.json#pipeline_method`, 并能被 StateIndex (`scanner.scan_research()`) 发现
-- 最终入库必须走 `standard` skill, 落 `factor/standard/`、`data/pipeline/sources/factor_standard/` 与 `.data/cache/factor/`
+- 最终入库必须走 `standard` skill, 落 `.data/factor/code/` (包) 与 `.data/factor/result/` (raw score), 由 `data/pipeline/sources/factor_standard/` 维护增量
 - plugin 只能单向依赖 `quant_core`, 禁止 `quant_core` 反向依赖任意 plugin
 
 ## 三步飞轮 (forward / align / backward)
@@ -54,7 +59,7 @@ factor/
 | align | factor-align (本轮 + 全局) | factor-standard-audit |
 | backward | factor-experience | factor-pool-update |
 
-## research/<user>/<name>/ 内部结构 (强制)
+## <author>/<name>/ 内部结构 (强制)
 
 ```
 SPEC.md                   规约 (源/公式/锚点/IC 阈值)
@@ -71,11 +76,12 @@ exploration/
   └── notes.md             (可选) 笔记
 ```
 
-## standard/<style>/<factor_name>/v{N}/ 结构 (强制 3 层 + latest)
+## standard 包结构 (.data/factor/code/<style>/<factor_name>/v{N}/, 强制 3 层 + latest)
 
 ```
 v{N}/
-└── factor.py              BaseFactor 子类 (单类, calc(data) 或 calc(data, *, data_meta=None) 返 pd.Series; 类属性声明元信息)
+├── factor.py              BaseFactor 子类 (单类, calc(data) 或 calc(data, *, data_meta=None) 返 pd.Series; 类属性声明元信息)
+└── artifacts/             (模型类) checkpoints / plans / logs — checkpoint 随 code 包 (§0.5 例外)
 latest -> v{N}             symlink 指向活跃版本
 ```
 
@@ -144,20 +150,19 @@ class MyFactor(BaseFactor):
 
 > 缺失的 mask matrix 需要按 `/auto-data:matrix` 流程 build, 不在 factor 框架范围内.
 
-## Cache 输出
+## Result 输出 (入池只落 raw score, §0.5 简化原则)
 
-入库时由 `data/pipeline/sources/factor_standard/` 管线自动跑 `FactorRunner` 落 score cache,
-并调用 `quant_core.factor.backtest.run_score_backtest()` 刷新回测与图表:
+入库时由 `data/pipeline/sources/factor_standard/` 管线自动跑 `FactorRunner` 落 raw score:
 
 ```
-.data/cache/factor/<style>/<factor_name>/
-├── score.parquet           因子值矩阵 (date × symbol)
-├── meta.md                 lineage + shape + 覆盖率
-├── analysis_{h}d_{g}g/     标准 score backtest 产物 (parquet / params / warnings / charts)
-└── artifacts/              模型类因子可选: checkpoints / plans / logs / status
+.data/factor/result/<style>/<factor_name>/
+├── score.parquet           因子值矩阵 (date × symbol) — raw score, calc 原始输出
+└── meta.md                 lineage + code_path/code_version/quant_core_ver 锚定 + 覆盖率
 ```
 
-cache 路径与 standard 路径对齐 (都是 2 层 `<style>/<factor_name>/`)。cache 边界信息 (init_start/init_end/last_date) 由 StateIndex 管理。
+analysis_{h}d_{g}g (IC/分组/图表) 与 backtest 结果为 deterministic 派生物, **不入池**, 由 pipeline `backtest`/`analysis` 命令按需重算 (standardize 默认不生成, `--run-standard-backtest` opt-in)。模型 checkpoint 随 code 包 `v{N}/artifacts/`。
+
+result 路径与 code 路径对齐 (都是 2 层 `<style>/<factor_name>/`)。result 边界信息 (init_start/init_end/last_date) 由 StateIndex 管理。
 
 ## 注册与状态管理
 
@@ -170,7 +175,7 @@ factor.py 类属性 (per-factor 代码事实源)
 research 层:
 
 ```
-factor/research/<user>/<name>/manifest.json + SPEC.md + rounds/r*/_metadata.json
+factor/<author>/<name>/manifest.json + SPEC.md + rounds/r*/_metadata.json
   ↓ quant_core.state_index.scanner.scan_research()
 .data/state_index.sqlite (research 实体同样纳入 StateIndex)
 ```
@@ -196,9 +201,9 @@ factor/research/<user>/<name>/manifest.json + SPEC.md + rounds/r*/_metadata.json
 ## 操作规范 (给 agent / 自己)
 
 1. **research / standard 严格分离**: 不能跨层混放代码或缓存
-2. **research 不缓存到 .data/cache/** — 只在 `factor/research/<user>/<name>/rounds/r{N}/results/` 沉淀
+2. **research 重产物不入杂项 cache** — 在 `factor/<author>/<name>/rounds/r{N}/results/` 沉淀; 需跨 round 复用的临时结果落 `.data/factor/result/research/<author>/<name>/`
 3. **standard 入库前必须**: factor.py 类属性完整; `research_replication` 需通过 align, `self_built` 需通过 backtest gate, `matrix_derived` 需确认 matrix 字段就绪
-4. **入 standard 即自动写 cache**: StateIndex 驱动 FactorRunner → 落 `.data/cache/factor/<style>/<factor_name>/`
+4. **入 standard 即自动写 result**: StateIndex 驱动 FactorRunner → 落 `.data/factor/result/<style>/<factor_name>/` (raw score + meta 锚定)
 5. **StateIndex 是唯一状态索引**: 实体注册、状态查询统一走 `quant_core.state_index`
 6. **research manifest 是流程路由事实源**: `pipeline_method` 记录由哪个 private plugin / 哪套方法驱动; StateIndex 从 manifest 扫描聚合
 7. **复杂模型因子先规划后更新**: `model_update_policy` 因子由 `ModelUpdatePlanner` 判断直接推理 / 需要训练 / 阻塞, 不允许 standard update 隐式冷启动训练；模型权重必须通过 checkpoint registry 的 PIT manifest 审计，缺 universe/label/serving 时间戳或时间穿越的 checkpoint 不能进入推理
@@ -207,7 +212,7 @@ factor/research/<user>/<name>/manifest.json + SPEC.md + rounds/r*/_metadata.json
 ## 禁忌
 
 - 禁止 standard 层直接读 raw (必须经 matrix)
-- 禁止 research 跨用户 (`<user>/` 隔离)
+- 禁止 research 跨用户 (`factor/<author>/` 一级隔离)
 - 禁止跳过 align 直接 pack (factor-align hard gate)
 - 禁止 standard 包内 factor.py 残缺 (类属性声明元信息, 不可省略)
 - 禁止直接改 `.data/state_index.sqlite` (由 scanner 扫描写入, 可从文件系统重建)
@@ -215,7 +220,7 @@ factor/research/<user>/<name>/manifest.json + SPEC.md + rounds/r*/_metadata.json
 
 ## 上下游
 
-- 上游: `.data/matrix/` (因子计算输入), `quant_core/factor/` (BaseFactor + 算子公式)
+- 上游: `.data/matrix/` (因子计算输入), `quant_core/factor/` (BaseFactor + 算子公式), `quant_core/runtime/paths.py` (两域路径唯一解析)
 - 下游: `strategy/` (策略消费 standard 因子), `web/` 因子模块页面
 
 ## 路线图

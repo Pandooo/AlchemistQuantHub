@@ -13,7 +13,7 @@
 - discard: 不予研究的废弃池
 
 研究是否真正发生 / 由谁推进 / 链接到哪个 factor/strategy, 这些由
-factor/research/<n> 与 strategy/research/<n> 目录的存在性自然反映,
+factor/<n> 与 strategy/<n> 目录的存在性自然反映,
 不再在本池内冗余记录。
 
 路径布局 (AQH):

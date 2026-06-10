@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""rebuild_catalog.py — 刷新 strategy/research StateIndex 索引
+"""rebuild_catalog.py — 刷新 strategy research StateIndex 索引
 
-扫描 strategy/research/ 下所有 research 项目, 确保 manifest.json 存在且字段完整,
+扫描 strategy/<author>/ 下所有 research 项目, 确保 manifest.json 存在且字段完整,
 然后触发 StateIndex scan_strategy_research() 写入 SQLite.
 """
 
@@ -194,7 +194,8 @@ def scan_strategy_dir(strategy_dir: Path, user: str, category: str) -> dict | No
     phases["spec"] = "completed"
     if (strategy_dir / "ALIGN_REPORT.md").exists():
         phases["align_spec_only"] = "completed"
-    std_dir = Path("strategy/standard") / category / strategy_dir.name
+    from quant_core.runtime.paths import strategy_code_root
+    std_dir = strategy_code_root() / category / strategy_dir.name
     if std_dir.exists() and any(d.is_dir() and d.name.startswith("v") for d in std_dir.iterdir()):
         phases["standardize"] = "completed"
     # experience: 看 .data/experience/auto-strategy-replicate/<user>/strategies/<name>_v*.md
@@ -258,8 +259,8 @@ def _sync_state_index() -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="刷新 strategy/research manifest + StateIndex")
-    parser.add_argument("--root", default="strategy/research", help="research 根目录 (默认 strategy/research)")
+    parser = argparse.ArgumentParser(description="刷新 strategy research manifest + StateIndex")
+    parser.add_argument("--root", default="strategy", help="research 根目录 (默认 strategy; 一级目录即 research)")
     parser.add_argument("--user", default=None, help="只重建某 user 的策略 (默认全用户)")
     args = parser.parse_args()
     rc = rebuild(Path(args.root), args.user)
