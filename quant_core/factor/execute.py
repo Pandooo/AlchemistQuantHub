@@ -719,7 +719,11 @@ def _execute_basefactor(
         # 1d. sparse_ffill 字段 — 复用 MatrixAdapter.load_state_panel 公共 API
         #   处理双 index PIT 安全展开、普通稀疏观测 as-of、event_state row-asof.
         if sparse_ffill_deps:
-            sfill_adapter = MatrixAdapter()
+            sfill_adapter = MatrixAdapter(
+                matrix_root=getattr(loader, "_aqh_matrix_root", ".data/matrix"),
+                code_style=getattr(loader, "_aqh_code_style", None),
+                auto_update=False,
+            )
         for dep in sparse_ffill_deps:
             orig_df = loader(dep.field)
             orig_idx = orig_df.index.copy() if hasattr(orig_df.index, "copy") else None

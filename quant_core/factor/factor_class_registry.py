@@ -164,6 +164,9 @@ def load_factor_classes(file_path: str | Path) -> list[type[BaseFactor]]:
         # 只取本模块定义的, 排除 import 进来的 BaseFactor 子类 (e.g. 从 quant_core 复用)
         if obj.__module__ != module.__name__:
             continue
+        # 跳过下划线开头的内部基类 (e.g. _WHFBase), 它们只是中间层不含 factor_code
+        if name.startswith("_"):
+            continue
         classes.append(obj)
 
     if not classes:
