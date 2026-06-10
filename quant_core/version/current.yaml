@@ -4,5 +4,5 @@ released_at: '2026-05-25'
 status: alpha
 _proposed:
   core_version: 1.1.0a1
-  bump: patch
-  reason: "清理 factor score backtest 重复 charts 输出并修复年度/自相关/漏斗展示；修复 FactorRunner post_process 对 temp_matrix 行业字段误走 state panel 的加载分支；修复 preserve_pit_history 误用交易日窗口下界截断已可见 PIT 历史"
+  bump: minor
+  reason: "清理 factor score backtest 重复 charts 输出并修复年度/自相关/漏斗展示；修复 FactorRunner post_process 对 temp_matrix 行业字段误走 state panel 的加载分支；修复 preserve_pit_history 误用交易日窗口下界截断已可见 PIT 历史；MatrixAdapter.get_matrix 新增 keep_ann=True 参数 (双 index matrix 保留 MultiIndex(ann_date, biz_date) 完整 PIT 历史, 多截面回看类消费一次 IO, 与 factor 域 preserve_pit_history 语义对齐; 默认 False 行为不变)"

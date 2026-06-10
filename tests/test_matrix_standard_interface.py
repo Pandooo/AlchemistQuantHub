@@ -334,6 +334,183 @@ def test_matrix_adapter_load_frame_preserves_physical_index_and_lists_shards(tmp
     ]
 
 
+def _build_pit_fin_matrix(matrix_root: Path, temp_root: Path, matrix_name: str) -> pd.DataFrame:
+    """合成双 index 财报 matrix: 含修订版本 / 同日多报告期 / 跨 symbol 缺失 / 乱序写入."""
+    rows = [
+        # (ann_date, biz_date, 000001.SZ, 000002.SZ) — 故意乱序
+        ("2024-08-30", "2024-06-30", 2.0, None),    # 000001 Q2
+        ("2024-04-26", "2023-12-31", 10.0, None),   # 000001 FY23 首发
+        ("2024-06-15", "2023-12-31", 10.5, None),   # 000001 FY23 修订版本
+        ("2024-04-26", "2024-03-31", 1.0, None),    # 000001 Q1 (与 FY23 同日披露)
+        ("2024-04-30", "2023-12-31", None, -5.0),   # 000002 FY23
+        ("2024-08-25", "2024-06-30", None, 3.0),    # 000002 Q2 (Q1 始终缺失)
+    ]
+    idx = pd.MultiIndex.from_arrays(
+        [
+            pd.to_datetime([r[0] for r in rows]),
+            pd.to_datetime([r[1] for r in rows]),
+        ],
+        names=["ann_date", "biz_date"],
+    )
+    frame = pd.DataFrame(
+        {"000001.SZ": [r[2] for r in rows], "000002.SZ": [r[3] for r in rows]},
+        index=idx,
+    )
+    MatrixBuilder(matrix_root=matrix_root, temp_matrix_root=temp_root).build_base_frame(
+        matrix_df=frame,
+        matrix_name=matrix_name,
+        md_meta={
+            "matrix_source": "unit raw",
+            "matrix_class": "raw_direct",
+            "transform_desc": "pre-shaped PIT fin frame",
+            "raw_path": ".data/raw/unit/fin",
+            "raw_fields": ["ann_date", "biz_date", "000001.SZ", "000002.SZ"],
+            "scope": "unit",
+            "frequency": "quarterly/PIT",
+        },
+    )
+    return frame
+
+
+def _last_non_null(col: pd.Series) -> float:
+    observed = col.dropna()
+    return float(observed.iloc[-1]) if len(observed) else float("nan")
+
+
+def test_matrix_adapter_get_matrix_keep_ann_matches_per_section_pit_views(tmp_path: Path) -> None:
+    """keep_ann=True 一次 IO 的完整 PIT 历史, 消费端切片与逐截面 get_matrix(T=S) / state_at(S) 一致."""
+    matrix_root = tmp_path / "matrix"
+    temp_root = tmp_path / "temp_matrix"
+    name = "unit_cn_eq_stock_fin_pit_cfo"
+    frame = _build_pit_fin_matrix(matrix_root, temp_root, name)
+
+    adapter = MatrixAdapter(
+        matrix_root=matrix_root,
+        temp_matrix_root=temp_root,
+        code_style="wind",
+        auto_update=False,
+    )
+
+    full = adapter.get_matrix(name, keep_ann=True, warn_stale=False)
+    assert isinstance(full.index, pd.MultiIndex)
+    assert list(full.index.names) == ["ann_date", "biz_date"]
+    assert len(full) == len(frame)
+    assert full.index.is_monotonic_increasing  # 乱序物理行 → keep_ann 返回前排序
+
+    # 截面集: 首发日 / 000002 披露日 / 修订日 / 全披露后
+    sections = ["2024-04-26", "2024-04-30", "2024-06-15", "2024-09-30"]
+    ann_level = full.index.get_level_values("ann_date")
+    for S in sections:
+        S_ts = pd.Timestamp(S)
+        visible = full[ann_level <= S_ts]
+
+        # (a) 消费端配方"报告期面板" ≡ 逐截面 get_matrix(T=S):
+        #     ann_date<=S 过滤后按 biz_date 分组, 每列取最后非空 (公告版本序)
+        derived_panel = (
+            visible.reset_index(level="ann_date", drop=True)
+            .groupby(level=0)
+            .agg(_last_non_null)
+        )
+        expected_panel = adapter.get_matrix(name, T=S, warn_stale=False)
+        pd.testing.assert_frame_equal(
+            derived_panel.astype(float),
+            expected_panel.astype(float),
+            check_names=False,
+        )
+
+        # (b) 消费端配方"最新可见值" ≡ 逐截面 state_at(S):
+        #     跨报告期按 ann_date 序, 每列取最后非空观测
+        derived_latest = visible.droplevel("biz_date").apply(_last_non_null)
+        expected_latest = adapter.state_at(name, S)
+        pd.testing.assert_series_equal(
+            derived_latest.astype(float),
+            expected_latest.astype(float),
+            check_names=False,
+        )
+
+    # 修订语义抽查: 修订日前 FY23 取首发值, 修订日起取修订版本
+    pre_revision = adapter.get_matrix(name, T="2024-04-30", warn_stale=False)
+    assert float(pre_revision.loc[pd.Timestamp("2023-12-31"), "000001.SZ"]) == 10.0
+    post_revision = adapter.get_matrix(name, T="2024-06-15", warn_stale=False)
+    assert float(post_revision.loc[pd.Timestamp("2023-12-31"), "000001.SZ"]) == 10.5
+
+    # 空截面 (任何披露前): 两条路径都为空
+    early_full = adapter.get_matrix(name, T="2024-04-25", keep_ann=True, warn_stale=False)
+    assert early_full.empty
+    assert adapter.state_at(name, "2024-04-25").empty
+
+    # 默认行为不变 (向后兼容): 不传 keep_ann → 单 index biz_date 宽表, 含修订后版本
+    default_view = adapter.get_matrix(name, warn_stale=False)
+    assert not isinstance(default_view.index, pd.MultiIndex)
+    assert float(default_view.loc[pd.Timestamp("2023-12-31"), "000001.SZ"]) == 10.5
+
+
+def test_matrix_adapter_get_matrix_keep_ann_guards_and_slicing(tmp_path: Path) -> None:
+    matrix_root = tmp_path / "matrix"
+    temp_root = tmp_path / "temp_matrix"
+    name = "unit_cn_eq_stock_fin_pit_cfo"
+    _build_pit_fin_matrix(matrix_root, temp_root, name)
+
+    daily_name = "unit_cn_eq_stock_quote_1d_close"
+    MatrixBuilder(matrix_root=matrix_root, temp_matrix_root=temp_root).build_base_frame(
+        matrix_df=pd.DataFrame(
+            {"000001.SZ": [10.0, 11.0]},
+            index=pd.DatetimeIndex(["2024-01-02", "2024-01-03"], name="date"),
+        ),
+        matrix_name=daily_name,
+        md_meta={
+            "matrix_source": "unit raw",
+            "matrix_class": "raw_direct",
+            "transform_desc": "daily close",
+            "raw_path": ".data/raw/unit/quote_1d",
+            "raw_fields": ["date", "000001.SZ"],
+            "scope": "unit",
+            "frequency": "1d",
+        },
+    )
+
+    adapter = MatrixAdapter(
+        matrix_root=matrix_root,
+        temp_matrix_root=temp_root,
+        code_style="wind",
+        auto_update=False,
+    )
+
+    # T 上界截断仍生效 (e.g. T=回测终点)
+    truncated = adapter.get_matrix(name, T="2024-04-30", keep_ann=True, warn_stale=False)
+    assert isinstance(truncated.index, pd.MultiIndex)
+    assert truncated.index.get_level_values("ann_date").max() <= pd.Timestamp("2024-04-30")
+    assert len(truncated) == 3  # 04-26 两行 + 04-30 一行
+
+    # universe 列筛选 (normalize 到物理 wind 列)
+    sliced = adapter.get_matrix(name, keep_ann=True, universe=["000001.SZ"], warn_stale=False)
+    assert list(sliced.columns) == ["000001.SZ"]
+
+    # 出口 code_style 翻译照常生效
+    rq_adapter = MatrixAdapter(
+        matrix_root=matrix_root,
+        temp_matrix_root=temp_root,
+        code_style="ricequant",
+        auto_update=False,
+    )
+    rq_full = rq_adapter.get_matrix(name, keep_ann=True, warn_stale=False)
+    assert "000001.XSHE" in rq_full.columns
+
+    # 互斥 guards
+    with pytest.raises(ValueError, match="start/end"):
+        adapter.get_matrix(name, keep_ann=True, start="2024-01-01", warn_stale=False)
+    with pytest.raises(ValueError, match="start/end"):
+        adapter.get_matrix(name, keep_ann=True, end="2024-12-31", warn_stale=False)
+    with pytest.raises(ValueError, match="互斥"):
+        adapter.get_matrix(name, keep_ann=True, as_industry_dummy=True, warn_stale=False)
+    with pytest.raises(ValueError, match="互斥"):
+        adapter.get_matrix(name, keep_ann=True, pit_anchor_matrix="anchor", warn_stale=False)
+
+    # 单 index matrix 不适用 keep_ann
+    with pytest.raises(ValueError, match="MultiIndex"):
+        adapter.get_matrix(daily_name, keep_ann=True, warn_stale=False)
+
+
 def test_matrix_delete_is_dry_run_and_protects_active_base(tmp_path: Path) -> None:
     matrix_root = tmp_path / "matrix"
     matrix_root.mkdir()

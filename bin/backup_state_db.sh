@@ -17,7 +17,7 @@ done
 pg_dump "$DB" | gzip > "$OUT/aqh_state_$(date +%Y%m%d).sql.gz"
 ls -t "$OUT"/aqh_state_*.sql.gz | tail -n +8 | xargs rm -f 2>/dev/null || true  # 保留 7 天
 
-# 分发/审计快照 (研究员 aqh data pull --registry 的同步源)
-.venv/bin/python -m quant_core.state_index registry-export --out .data/registry_export
+# 分发/审计快照 (研究员 aqh data pull --registry 的同步源) — 与 pg_dump 同收 _registry/
+.venv/bin/python -m quant_core.state_index registry-export --out .data/_registry/export
 
-echo "✅ 状态库备份: $OUT/aqh_state_$(date +%Y%m%d).sql.gz + .data/registry_export/ 快照"
+echo "✅ 状态库备份: $OUT/aqh_state_$(date +%Y%m%d).sql.gz + .data/_registry/export/ 快照"

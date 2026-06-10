@@ -554,12 +554,17 @@ class MatrixDataSource(AbstractDataSource):
         sub = df[df["order_book_id"] == instrument.order_book_id]
         if sub.empty:
             return None
+        sub = sub.sort_values("book_closure_date")  # searchsorted 要求单调
         arr = np.empty(len(sub), dtype=_DIVIDEND_DTYPE)
+        # ★ DataProxy.get_dividend_by_book_date 用 8 位 yyyymmdd (y*10000+m*100+d) 做
+        #   searchsorted 匹配 — 不可用 convert_date_to_int (14 位分钟时间戳, 永远匹配不上,
+        #   导致分红全程不入账; 2026-06-10 修复). get_split 消费端用 14 位, 不受影响.
         for col in ("announcement_date", "ex_dividend_date", "book_closure_date", "payable_date"):
             if col in sub.columns:
-                arr[col] = sub[col].apply(
-                    lambda d: convert_date_to_int(pd.Timestamp(d).to_pydatetime())
-                ).to_numpy(dtype=np.uint64)
+                ts = pd.to_datetime(sub[col])
+                arr[col] = (
+                    ts.dt.year * 10000 + ts.dt.month * 100 + ts.dt.day
+                ).fillna(0).to_numpy(dtype=np.uint64)
             else:
                 arr[col] = 0
         arr["dividend_cash_before_tax"] = sub.get(
