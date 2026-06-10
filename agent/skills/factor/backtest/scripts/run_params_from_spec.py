@@ -345,7 +345,7 @@ def _resolve_adj_factor_field(
 
 
 def _extract_spec7(text: str) -> str:
-    match = re.search(r"^##\s*7\b.*?(?=^##\s*\d+\b|\Z)", text, flags=re.M | re.S)
+    match = re.search(r"^##\s*(?:SPEC\.)?7\b.*?(?=^##\s*(?:SPEC\.)?\d+\b|\Z)", text, flags=re.M | re.S)
     if not match:
         raise ValueError("SPEC.md 缺少 `## 7 Backtest参数表`; 请按 templates/backtest_params.md 补齐")
     return match.group(0)

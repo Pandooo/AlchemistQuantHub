@@ -68,7 +68,7 @@ interface BacktestReport {
 }
 
 const DEFAULT_POOLS = ['all_market', 'csi2000', 'csi1000', 'csi800', 'csi500', 'hs300', 'sse50', 'a500'];
-const DEFAULT_REBALANCE_PERIODS = [5, 10, 20, 60];
+const REBALANCE_PERIOD_OPTIONS = [5, 10, 20, 60];
 const DEFAULT_GROUPS = [20, 10, 5];
 const DEFAULT_LONG_METHODS = ['group_top', 'top50', 'top100'];
 const DEFAULT_MODES = ['raw', 'neutralized'];
@@ -319,7 +319,7 @@ const FactorQuickCheck: React.FC<Props> = ({ factor, focus = 'backtest' }) => {
     p.set('pool', selectedPool);
     p.set('preprocess_mode', selectedMode);
     p.set('long_method', selectedLong);
-    p.set('horizon', selectedHorizon);
+    p.set('label_horizon', selectedHorizon);
     p.set('start', selectedStart);
     p.set('end', selectedEnd);
     return p.toString();
@@ -336,7 +336,7 @@ const FactorQuickCheck: React.FC<Props> = ({ factor, focus = 'backtest' }) => {
   const optionSets = (report?: BacktestReport) => {
     const pools = report?.available_pools?.length ? report.available_pools : DEFAULT_POOLS;
     const modes = report?.available_preprocess_modes?.length ? report.available_preprocess_modes : DEFAULT_MODES;
-    const periods = report?.available_rebalance_periods?.length ? report.available_rebalance_periods : DEFAULT_REBALANCE_PERIODS;
+    const periods = report?.available_rebalance_periods?.length ? report.available_rebalance_periods : REBALANCE_PERIOD_OPTIONS;
     const groups = Array.from(new Set([...DEFAULT_GROUPS, ...(report?.available_groups || [])])).sort((a, b) => b - a);
     const longs = report?.available_long_methods?.length ? report.available_long_methods : DEFAULT_LONG_METHODS;
     return {
