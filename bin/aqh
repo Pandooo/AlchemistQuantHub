@@ -4,7 +4,8 @@
 命令面 (治理方案 §5.3):
     aqh init [--user NAME --pool PATH -y]     初始化工作区 (settings + CLAUDE.local.md)
     aqh doctor                                环境自检
-    aqh data pull [--core|--matrix N...|--standard]   数据池 → 本地镜像同步
+    aqh data pull [--core|--matrix N...|--standard|--registry|--raw DS...]   数据池 → 本地镜像同步
+    aqh data push-registry                    上收我的 matrix 注册分片 (回放契约)
     aqh smoke                                 冒烟 (读 matrix → demo 因子 → IC)
     aqh plugin list|install NAME|publish PATH 插件市场操作
     aqh submit factor|strategy PATH           产物投稿 (P2 准入门启用前为占位)
@@ -188,26 +189,53 @@ def _rsync(src: Path, dst: Path, *patterns: str) -> int:
 
 
 def cmd_data(args: argparse.Namespace) -> int:
-    if args.action != "pull":
-        print("当前支持: aqh data pull")
-        return 1
     cfg = _settings()
     pool = Path(((cfg.get("data_pool") or {}).get("remote") or "").strip() or "/nonexistent")
     if not pool.exists():
         print(f"✗ 数据池不可达: {pool} (settings.yaml data_pool.remote)")
         return 1
 
+    if args.action == "push-registry":
+        return _push_registry(cfg, pool)
+    if args.action != "pull":
+        print("当前支持: aqh data {pull|push-registry}")
+        return 1
+
     print(f"📥 aqh data pull ← {pool}")
     failures = 0
+
+    # 注册层 (回放契约) — --registry 或默认随 core 同步
+    if args.registry or args.core:
+        src = pool / "matrix_registry"
+        if src.exists():
+            rc = _rsync(src, ROOT / ".data" / "matrix_registry", "*.yaml")
+            (_ok if rc == 0 else _bad)("matrix 注册层 (.data/matrix_registry/)")
+            failures += rc != 0
+        else:
+            _bad("池中无 matrix_registry/ (管理员侧未初始化)")
+            failures += 1
+
+    # raw 只读镜像 (研究员自建 matrix 的输入; 接入/更新仍归管理员)
+    for ds in args.raw or []:
+        src = pool / "raw" / ds
+        if not src.exists():
+            _bad(f"raw 池中不存在: {ds} — 提数据需求单 (inbox)")
+            failures += 1
+            continue
+        rc = _rsync(src, ROOT / ".data" / "raw" / ds)
+        (_ok if rc == 0 else _bad)(f"raw 只读镜像: {ds}")
+        failures += rc != 0
 
     names: list[str] = []
     if args.matrix:
         names = args.matrix
-    elif args.core or not args.standard:
+    elif args.core:
         names = ((cfg.get("data_pool") or {}).get("pull") or {}).get("core_matrix") or []
         if not names:
             print("✗ settings data_pool.pull.core_matrix 为空")
             return 1
+    elif not (args.standard or args.registry or args.raw):
+        names = ((cfg.get("data_pool") or {}).get("pull") or {}).get("core_matrix") or []
 
     for name in names:
         src_pq = pool / "matrix" / f"{name}.parquet"
@@ -238,6 +266,39 @@ def cmd_data(args: argparse.Namespace) -> int:
 
     print(f"\n{'✅ pull 完成' if failures == 0 else f'⚠️ {failures} 项异常'}")
     return 0 if failures == 0 else 1
+
+
+def _push_registry(cfg: dict, pool: Path) -> int:
+    """上收研究员命名空间的注册分片 (<user>__*.yaml) 到数据池。
+
+    仅推送小文本 contract 文件 — matrix parquet 不上收, 池侧凭 contract 回放重建。
+    """
+    user = ((cfg.get("project") or {}).get("user") or "").strip()
+    if not user:
+        print("✗ settings project.user 未配置")
+        return 1
+    local = ROOT / ".data" / "matrix_registry"
+    shards = sorted(local.glob(f"{user}__*.yaml"))
+    if not shards:
+        print(f"(无待上收分片: {local}/{user}__*.yaml)")
+        return 0
+    dst = pool / "matrix_registry"
+    if not dst.exists():
+        print(f"✗ 池注册层不存在: {dst}")
+        return 1
+    print(f"📤 aqh data push-registry → {dst}")
+    # 上收前聚合校验 (本地全量 + 即将推送的分片在池侧聚合不冲突)
+    try:
+        from quant_core.data.matrix.executor import MatrixBuildRegistry
+        MatrixBuildRegistry.load(local)
+    except Exception as exc:
+        print(f"✗ 本地注册层聚合校验失败: {exc}")
+        return 1
+    for shard in shards:
+        shutil.copy2(shard, dst / shard.name)
+        _ok(f"{shard.name}")
+    print("→ 池侧已获得回放契约; 管理员 raw 更新时可直接 build --from-registry 重建")
+    return 0
 
 
 # ── smoke ─────────────────────────────────────────────────────────────────
@@ -419,10 +480,12 @@ def main() -> int:
     p.set_defaults(func=cmd_doctor)
 
     p = sub.add_parser("data", help="数据池同步")
-    p.add_argument("action", choices=["pull"])
-    p.add_argument("--core", action="store_true", help="拉核心 matrix 集")
+    p.add_argument("action", choices=["pull", "push-registry"])
+    p.add_argument("--core", action="store_true", help="拉核心 matrix 集 (含注册层)")
     p.add_argument("--matrix", nargs="*", help="指定 matrix 名")
     p.add_argument("--standard", action="store_true", help="同步 factor|strategy 两域 (code+result)")
+    p.add_argument("--registry", action="store_true", help="同步 matrix 注册层 (回放契约)")
+    p.add_argument("--raw", nargs="*", help="拉 raw 数据集只读镜像 (自建 matrix 输入)")
     p.set_defaults(func=cmd_data)
 
     p = sub.add_parser("smoke", help="冒烟测试")

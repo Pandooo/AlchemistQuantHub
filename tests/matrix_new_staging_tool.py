@@ -29,15 +29,9 @@ PIPELINE_SCRIPTS_DIR = (
     / "data-pipeline-update"
     / "scripts"
 )
-REGISTRY_PATH = (
-    Path(__file__).resolve().parents[1]
-    / "agent"
-    / "skills"
-    / "data"
-    / "data-pipeline-update"
-    / "references"
-    / "raw-to-matrix-build-registry.yaml"
-)
+from quant_core.runtime.paths import matrix_registry_root
+
+REGISTRY_PATH = matrix_registry_root()  # 分片聚合目录 (.data/matrix_registry)
 
 sys.path.insert(0, str(PIPELINE_SCRIPTS_DIR))
 import lineage_scan
@@ -71,8 +65,9 @@ class ContractMatch:
 
 
 def _load_registry(path: Path) -> dict[str, Any]:
-    with path.open("r", encoding="utf-8") as fh:
-        return yaml.safe_load(fh) or {}
+    from quant_core.data.matrix.executor import MatrixBuildRegistry
+
+    return MatrixBuildRegistry.load(Path(path))
 
 
 def _match_any(patterns: list[str] | None, value: str) -> bool:

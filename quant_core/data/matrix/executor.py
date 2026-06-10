@@ -74,7 +74,19 @@ class MatrixBuildContract:
 
 
 class MatrixBuildRegistry:
-    """Loader and matcher for ``raw-to-matrix-build-registry.yaml``."""
+    """Loader and matcher for the raw-to-matrix build registry.
+
+    注册层 = matrix 的"回放能力"载体 (settings ``paths.matrix_registry``,
+    默认 ``.data/matrix_registry/`` 分片聚合目录):
+
+    - ``_schema.yaml``           平台契约头 (status_levels / matrix_classes / raw_alignment ...)
+    - ``core.yaml``              管理员维护的存量 contracts + default
+    - ``<author>__<topic>.yaml`` 研究员自建 matrix 的上收分片 (仅 contracts 列表)
+
+    聚合规则: ``_schema.yaml`` 为 base; 其余 ``*.yaml`` 按文件名排序 (core 优先),
+    contracts 顺序拼接; contract id 跨分片重复时直接报错 (宁报错不静默覆盖)。
+    显式传入 ``registry_path`` 指向单文件时保持旧行为 (测试/工具兼容)。
+    """
 
     def __init__(
         self,
@@ -88,24 +100,53 @@ class MatrixBuildRegistry:
 
     @staticmethod
     def default_path(project_root: Path) -> Path:
-        return (
-            project_root
-            / "agent"
-            / "skills"
-            / "data"
-            / "data-pipeline-update"
-            / "references"
-            / "raw-to-matrix-build-registry.yaml"
-        )
+        from quant_core.runtime.paths import matrix_registry_root
+
+        return matrix_registry_root()
+
+    @classmethod
+    def load(cls, path: Path) -> dict[str, Any]:
+        if not path.exists():
+            raise MatrixBuildError(
+                f"raw-to-matrix registry 不存在: {path} (注册层在数据池 — 研究员侧先跑 aqh data pull --registry)"
+            )
+        if path.is_dir():
+            return cls._load_dir(path)
+        return cls._load_file(path)
 
     @staticmethod
-    def load(path: Path) -> dict[str, Any]:
-        if not path.exists():
-            raise MatrixBuildError(f"raw-to-matrix registry 不存在: {path}")
+    def _load_file(path: Path) -> dict[str, Any]:
         with path.open("r", encoding="utf-8") as fh:
             payload = yaml.safe_load(fh) or {}
         if not isinstance(payload, dict):
             raise MatrixBuildError(f"raw-to-matrix registry 格式错误: {path}")
+        return payload
+
+    @classmethod
+    def _load_dir(cls, root: Path) -> dict[str, Any]:
+        schema_path = root / "_schema.yaml"
+        payload: dict[str, Any] = cls._load_file(schema_path) if schema_path.exists() else {}
+        payload.setdefault("contracts", [])
+        seen_ids: dict[str, str] = {}
+        shards = sorted(
+            (p for p in root.glob("*.yaml") if p.name != "_schema.yaml"),
+            key=lambda p: (p.name != "core.yaml", p.name),  # core.yaml 优先
+        )
+        if not shards:
+            raise MatrixBuildError(f"raw-to-matrix registry 目录无分片: {root}")
+        for shard in shards:
+            data = cls._load_file(shard)
+            for contract in data.get("contracts", []) or []:
+                cid = str(contract.get("id") or "")
+                if cid and cid in seen_ids:
+                    raise MatrixBuildError(
+                        f"registry contract id 跨分片重复: {cid!r} ({seen_ids[cid]} vs {shard.name})"
+                    )
+                if cid:
+                    seen_ids[cid] = shard.name
+                payload["contracts"].append(contract)
+            if "default" in data and "default" not in payload:
+                payload["default"] = data["default"]
         return payload
 
     def match(self, matrix_name: str) -> MatrixBuildContract:

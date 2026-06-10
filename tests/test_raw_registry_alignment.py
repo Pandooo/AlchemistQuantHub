@@ -214,10 +214,10 @@ matrix_schema:
 
 
 def test_real_registry_keeps_biz_as_visible_date_and_ann_as_business_date() -> None:
-    registry = Path(
-        "agent/skills/data/data-pipeline-update/references/raw-to-matrix-build-registry.yaml"
-    )
-    data = yaml.safe_load(registry.read_text(encoding="utf-8"))
+    from quant_core.data.matrix.executor import MatrixBuildRegistry
+    from quant_core.runtime.paths import matrix_registry_root
+
+    data = MatrixBuildRegistry.load(matrix_registry_root())
 
     def find_build(contract_id: str) -> dict:
         for contract in data["contracts"]:

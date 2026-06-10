@@ -152,12 +152,13 @@ def audit_registry_alignment(
 ) -> dict[str, Any]:
     project_root = project_root.resolve()
     if registry_path is None:
-        registry_path = (
-            Path(__file__).resolve().parents[1]
-            / "references"
-            / "raw-to-matrix-build-registry.yaml"
-        )
-    registry = _load_yaml(registry_path)
+        from quant_core.runtime.paths import matrix_registry_root
+        registry_path = matrix_registry_root()
+    if Path(registry_path).is_dir():
+        from quant_core.data.matrix.executor import MatrixBuildRegistry
+        registry = MatrixBuildRegistry.load(Path(registry_path))
+    else:
+        registry = _load_yaml(registry_path)
     raw_alignment = registry.get("raw_alignment") or {}
     raw_root = project_root / ".data" / "raw"
     readmes = sorted(raw_root.rglob("README.md"))
