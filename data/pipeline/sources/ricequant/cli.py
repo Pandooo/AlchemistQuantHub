@@ -11,6 +11,7 @@
     python cli.py ricequant clean cn_cs_fin/cf/ALL -y 2020 2021
     python cli.py ricequant verify cn_cs_fin/cf/ALL
     python cli.py ricequant status --schema
+    python cli.py ricequant register-all   # config → raw_registry 全量对账
 """
 
 from __future__ import annotations
@@ -65,6 +66,19 @@ def phase(phase_num: str, force: bool, replace: bool):
     result = pipeline.run_phase(phase_num, force=force, replace=replace)
     total = sum(d["rows"] for d in result.get("datasets", []))
     click.echo(f"Phase {phase_num} 完成: {len(result.get('datasets', []))} 数据集, {total:,} rows")
+
+
+@cli.command("register-all")
+def register_all():
+    """全量对账: config.yaml 全部 datasets 声明刷入统一状态库 raw_registry。"""
+    _setup_logging()
+    from data.pipeline.sources.ricequant.pipeline import RqPipeline
+
+    result = RqPipeline().register_all_declarations()
+    click.echo(f"✅ register-all: created={result['created']} updated={result['updated']}")
+    for f in result["failed"]:
+        click.echo(f"  ✗ {f}", err=True)
+    sys.exit(1 if result["failed"] else 0)
 
 
 @cli.command("run-all")

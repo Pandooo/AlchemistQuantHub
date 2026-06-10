@@ -136,6 +136,59 @@ class RqPipeline:
             self._progress = self._load_progress()
         return self._progress
 
+    def _register_declaration(self, name: str, ds_cfg: dict) -> None:
+        """生产配置驱动注册: 拉取落地后把消费侧声明 upsert 入统一状态库 raw_registry。
+
+        单向流 config.yaml → 库, 消除生产配置与消费注册的字段漂移;
+        已有条目的人工标注 (tags/description/exchange) 由 upsert 保留。
+        注册失败只 warning, 不阻塞拉取主流程。
+        """
+        try:
+            date_col = ds_cfg.get("date_col") or "date"
+            dedup = list(ds_cfg.get("dedup_keys") or ())
+            asset_col = next((k for k in dedup if k != date_col), "")
+            spec = {
+                "source": "ricequant",
+                "backend": "parquet",
+                "cache_dir": f"ricequant/{name}",
+                "date_col": date_col,
+                "asset_col": asset_col,
+                "unique_key": dedup,
+                "table": "rq_" + name.replace("/", "_").lower(),
+                "partition_pattern": "{year}.parquet",
+            }
+            from quant_core.state_index.registry_sync import upsert_raw_dataset
+
+            action = upsert_raw_dataset("rq_" + name.replace("/", "_").lower(), spec)
+            logger.info("%s: raw_registry 声明已注册 (%s)", name, action)
+        except Exception as exc:  # noqa: BLE001 — 注册失败不阻塞拉取
+            logger.warning("%s: raw_registry 注册失败 (拉取不受影响): %s", name, exc)
+
+    def register_all_declarations(self) -> dict:
+        """全量对账: config.yaml 全部 datasets 声明刷入统一状态库 (初始化/漂移修复)。"""
+        results = {"created": 0, "updated": 0, "failed": []}
+        for name in sorted(self.cfg.get("datasets", {})):
+            try:
+                ds_cfg = self.resolve_dataset_config(name)
+                date_col = ds_cfg.get("date_col") or "date"
+                dedup = list(ds_cfg.get("dedup_keys") or ())
+                from quant_core.state_index.registry_sync import upsert_raw_dataset
+
+                action = upsert_raw_dataset("rq_" + name.replace("/", "_").lower(), {
+                    "source": "ricequant",
+                    "backend": "parquet",
+                    "cache_dir": f"ricequant/{name}",
+                    "date_col": date_col,
+                    "asset_col": next((k for k in dedup if k != date_col), ""),
+                    "unique_key": dedup,
+                    "table": "rq_" + name.replace("/", "_").lower(),
+                    "partition_pattern": "{year}.parquet",
+                })
+                results[action] += 1
+            except Exception as exc:  # noqa: BLE001
+                results["failed"].append(f"{name}: {exc}")
+        return results
+
     def resolve_dataset_config(self, name: str) -> dict:
         """合并数据集配置与全局默认值, 处理 inherit_fields_from。"""
         datasets = self.cfg.get("datasets", {})
@@ -279,6 +332,7 @@ class RqPipeline:
                     mb = result.df.memory_usage(deep=True).sum() / 1024 / 1024
                     self._mark_year_done(name, key, saved, mb, ds_cfg, ci)
 
+        self._register_declaration(name, ds_cfg)
         return {"dataset": name, "rows": total_rows}
 
     def run_phase(self, phase_num: int | str, force: bool = False, replace: bool = False) -> dict:
@@ -385,6 +439,7 @@ class RqPipeline:
 
         if not years_to_fetch and not incremental_start:
             logger.info("%s: 已是最新", name)
+            self._register_declaration(name, ds_cfg)
             return {"dataset": name, "rows": 0, "status": "up_to_date"}
 
         logger.info("%s: 增量更新 %d 个年份: %s", name, len(years_to_fetch), years_to_fetch)

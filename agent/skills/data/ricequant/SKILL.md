@@ -20,6 +20,17 @@ produces:
 
 **通用规则见 `CLAUDE.md` "数据使用流程 → ★ raw 字段判断硬约束"**: 字段判断前必扫 `.data/raw/ricequant/FIELD_INDEX.md` 或等价 API 索引, 不允许只读单表 README 外推. ricequant 特例: 全品类 API (股票/期货/期权/基金/指数/可转债/宏观), 不同品类的字段命名空间分离, 跨品类不可类比.
 
+## ⚠ README 字段描述完整性硬约束
+
+**生成或修改 dataset README 的字段定义表时, 字段说明列必须对齐官方文档完整描述, 不得省略语义细节**:
+
+1. **括号注释不可省略**: 官方文档中的括号注释（取值说明、空值语义、数据范围、计算公式、适用范围等）是字段语义的关键部分, 必须完整保留
+   - ❌ `write_off_date | datetime64 | 回购注销公告日`
+   - ✅ `write_off_date | datetime64 | 回购注销公告日（该字段为空的时候代表这行记录尚未完成注销，有日期的时候代表已完成注销）`
+2. **官方文档查阅顺序**: `.cache/online_docs/*.md` (本地缓存) → `references/api_catalog.md` → 在线 `curl` 拉取 (见 `references/online_docs.md`)
+3. **文档-API 映射**: 通过 `data/pipeline/sources/ricequant/config.yaml` 中 dataset 的 `api` 字段定位对应 API 函数, 再在官方文档中定位返回值表
+4. **存量审计**: `.cache/field_audit_report_20260610.txt` 记录了 47 个数据集 202 个字段的描述缺失清单 (2026-06-10 审计), 修复存量时参照此报告
+
 ## 用途
 
 AI 辅助的米筐 RQData 全品类数据运维工具。覆盖场景：
