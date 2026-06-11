@@ -245,10 +245,135 @@ def build_buy_back_event(matrix_root: Path) -> Path:
     return _write_event_matrix(df, "ricequant_cn_eq_stock_buy_back_event", md, matrix_root)
 
 
+def _build_cancel_amount_wide(matrix_root: Path, basis: str) -> Path:
+    """注销回购金额日度宽表 (date×symbol, 值=当日有效注销事件 buy_back_value 合计, 元).
+
+    口径复用 strategy/panyue/active/persistent_buyback_cancel SPEC v0.3.2 D1 已验证规则:
+    - fact: write_off_date (注销登记日) 锚定 + 排除激励/业绩承诺 + percent>=0.5%
+    - int : 实施完成公告日 date 锚定 + 强注销文本 + 排除激励/条件性注销 + percent>=0.5%
+    稀疏宽表 (无事件日为 NaN), ann==biz=事件日 (公告/登记即可见, PIT 干净)。
+    消费端: factor Dependency(window=N) 窗口切片后 sum 即滚动累计金额。
+    """
+    raw = _load_raw_all("cn_cs_buy_back")
+    done = raw[raw["procedure"] == "实施完成"].copy()
+    purpose = done["purpose"].fillna("")
+    not_incentive = ~purpose.str.contains("激励对象|限制性股票")
+    pct_ok = done["buy_back_percent"] >= 0.005
+    if basis == "fact":
+        sel = done[
+            done["write_off_date"].notna()
+            & not_incentive
+            & ~purpose.str.contains("业绩承诺|业绩补偿")
+            & pct_ok
+        ].copy()
+        sel["event_date"] = pd.to_datetime(sel["write_off_date"])
+        basis_desc = "事实口径: write_off_date (注销登记日) 锚定, 排除激励对象/限制性股票/业绩承诺, percent>=0.5%"
+    elif basis == "int":
+        strong = purpose.str.contains("减少注册资本|用于注销|予以注销|全部注销|注销减资")
+        cond_only = (
+            purpose.str.contains("未能|逾期|尚未|未使用完毕|未转让|未出售")
+            & purpose.str.contains("员工持股|股权激励")
+            & ~purpose.str.contains("减少注册资本")
+        )
+        sel = done[strong & not_incentive & ~cond_only & pct_ok].copy()
+        sel["event_date"] = pd.to_datetime(sel["date"])
+        basis_desc = "意图口径: 实施完成公告日 date 锚定, 强注销文本匹配, 排除激励/条件性注销, percent>=0.5%"
+    else:
+        raise ValueError(f"未知 basis: {basis}")
+
+    sel["symbol"] = sel["secu_code"].map(lambda s: normalize_symbol(s, "stock"))
+    sel = sel[sel["buy_back_value"].notna() & (sel["buy_back_value"] > 0)]
+    wide = (
+        sel.groupby(["event_date", "symbol"])["buy_back_value"].sum().unstack("symbol").sort_index()
+    )
+    # ★ 密集化到 A 股交易日历 (非事件日=NaN 行):
+    #   execute_factor 的 Dependency 窗口按交易日 .loc 切片, 稀疏 index 会触发逐 bar
+    #   KeyError 回退 + warning 噪音; 密集化后走连续 iloc 快路径, 语义不变 (sum skipna)。
+    #   非交易日事件 (登记日偶落周末) 顺延到下一交易日 (可见性保守方向)。
+    cal_df = pd.read_parquet(PROJECT_ROOT / ".data/matrix/ricequant_cn_all_market_trading_calendar_1d_is_open.parquet")
+    if isinstance(cal_df.index, pd.MultiIndex):
+        cal_df.index = pd.DatetimeIndex(cal_df.index.get_level_values("biz_date"))
+    cal = pd.DatetimeIndex(cal_df[cal_df["cn"] == 1].index.unique()).sort_values()
+    cal = cal[(cal >= wide.index.min()) & (cal <= max(wide.index.max(), cal[-1]))]
+    off_cal = wide.index.difference(cal)
+    if len(off_cal):
+        next_td = pd.Series(cal, index=cal).reindex(
+            wide.index.union(cal)).bfill().reindex(off_cal)
+        mapped = wide.index.to_series()
+        mapped.loc[off_cal] = next_td
+        wide = wide.groupby(mapped.values).sum(min_count=1)
+        wide.index = pd.DatetimeIndex(wide.index)
+    wide = wide.reindex(cal)
+    wide.index.name = "biz_date"
+
+    name = f"ricequant_cn_eq_stock_buyback_1d_cancel_amount_{basis}"
+    md = MatrixMd(
+        matrix_name=name,
+        source_info=SourceInfo(
+            matrix_source="ricequant.cn_cs_buy_back - 注销回购金额日度宽表",
+            transform_desc=(
+                f"source_normalized 稀疏宽表: {basis_desc}; "
+                "同日多事件金额求和 pivot 为 date×symbol; 无事件日为 NaN (消费端勿填 0 — 事件池语义); "
+                "事件日=公告/登记日即可见日 (ann==biz, PIT 干净)。"
+            ),
+            matrix_class="source_normalized",
+            derivation=(
+                "filter(procedure=='实施完成' & 口径规则) → groupby(event_date,symbol).buy_back_value.sum() → pivot"
+            ),
+            rebuild_hint=(
+                ".venv/bin/python3 data/pipeline/sources/ricequant/"
+                f"build_event_stream_matrices.py --only cancel_amount_{basis}"
+            ),
+        ),
+        raw_usage=RawUsage(
+            raw_path=".data/raw/ricequant/cn_cs_buy_back",
+            raw_fields=[
+                "secu_code", "date", "procedure", "purpose",
+                "buy_back_value", "buy_back_percent", "write_off_date",
+            ],
+            extract_snippet=f"basis={basis}; 口径详见 strategy persistent_buyback_cancel SPEC D1",
+        ),
+        limits=Limits(
+            scope="A 股全市场",
+            time_range=_time_range(sel["event_date"]),
+            adjusted="不复权 (事件金额)",
+            frequency="1d (稀疏)",
+            known_limitations=[
+                "稀疏宽表: 仅事件日有值, 全 NaN 行不补 — 消费端窗口 sum 后 0 应转 NaN (事件池外)",
+                "buy_back_value 单位元; 与 wind s_val_mv (万元) 运算需 ×1e4",
+                "供应商 2019-2023 段为 2024 年批量回填, 回测有效, 实盘可得性需另验",
+            ],
+        ),
+        alternatives=AlternativeRefs(
+            same_source_other=[{
+                "path": "matrix/ricequant_cn_eq_stock_buy_back_event",
+                "diff_desc": "事件长表 (全 procedure 行, 通用资产); 本宽表为其口径化派生, 供 factor Dependency 消费",
+            }],
+        ),
+    )
+    md.validate_complete()
+    matrix_root.mkdir(parents=True, exist_ok=True)
+    pq = matrix_root / f"{name}.parquet"
+    wide.to_parquet(pq)
+    md.write(root=matrix_root)
+    print(f"[OK] {name}: {wide.shape[0]} 事件日 × {wide.shape[1]} 股票 → {pq}")
+    return pq
+
+
+def build_cancel_amount_fact(matrix_root: Path) -> Path:
+    return _build_cancel_amount_wide(matrix_root, "fact")
+
+
+def build_cancel_amount_int(matrix_root: Path) -> Path:
+    return _build_cancel_amount_wide(matrix_root, "int")
+
+
 BUILDERS = {
     "dividend": build_dividend_event,
     "split": build_split_event,
     "buy_back": build_buy_back_event,
+    "cancel_amount_fact": build_cancel_amount_fact,
+    "cancel_amount_int": build_cancel_amount_int,
 }
 
 
