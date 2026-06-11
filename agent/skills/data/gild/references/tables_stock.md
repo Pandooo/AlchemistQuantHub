@@ -978,3 +978,14 @@ ORDER BY sm.SecuCode, bs.EndDate
 > **注**: construct 阶段将 `analyst_rating` 和 `analyst_target_price` 合并为单一 `cn_eq_stock_analyst_rating` 目录，
 > 或分开两个目录后在代码中 JOIN。SPEC §5.2 已声明两表合并存储为同一 dataset_key 方案。
 > 若采用分开存储方案，construct 阶段需按 (secucode, enddate) JOIN 两个 dataset。
+
+## 股份回购 (2026-06-11 接入, 交叉验证米筐 cn_cs_buy_back)
+
+| 表 | 字典ID | 用途 | 关键字段 |
+|---|---|---|---|
+| LC_Buyback | 312 | 回购方案 (计划级, 1994至今, 含科创板) | ID (计划主键) / BuybackPurpose (LB=2560 结构化目的: 1/2/3/5-激励类, 9-业绩补偿, 6-市值管理) / EventProcedure (LB=1059, 1022-实施完成) / **WriteOffPublDate (注销公告书发布日)** / ChangeRegDate (工商登记日) / BuybackSum/BuybackMoney/Percentage (实际) / Volume·Value Floor/Ceiling (计划区间→完成率) / ShareType (LB=1040, 5-流通A股 6-B股) |
+| LC_BuybackAttach | 319 | 逐次回购进度明细 | BuybackID→LC_Buyback.ID / InfoPublDate / 本次·累计数量/资金/价格区间 |
+
+- **关联键**: CompanyCode (非 InnerCode) JOIN SecuMain — 一司多证券时注意 ShareType 区分回购标的
+- **vs 米筐 cn_cs_buy_back**: 米筐无计划ID/无结构化目的 (purpose 自由文本, 召回率 71%)/write_off 为登记日; 聚源全部结构化且注销时点更早 (公告书发布日)
+- export keys: `lc_buyback` / `lc_buyback_attach` (snapshot, 支持 -i 增量)

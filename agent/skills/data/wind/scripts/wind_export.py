@@ -227,6 +227,31 @@ WHERE SUBSTR(S_PROFITNOTICE_PERIOD, 1, 4) = :year
 ORDER BY S_INFO_WINDCODE, S_PROFITNOTICE_DATE, S_PROFITNOTICE_PERIOD"""
 
 
+def _sql_stock_repo():
+    """A股股份回购 (ASHARESTOCKREPO, 2026-06-11 接入, 交叉验证米筐/聚源).
+
+    EVENT_ID=事件级关联键; STATUS=进度类型代码; STOCK_REPO_OBJECTIVE_CODE=
+    结构化回购目的码; REPURCHASE_FUNDS_RATIO/SHARES_RATIO=占预计比例 (完成率);
+    枚举解码走 ASHARETYPECODE (type_code 数据集)。事件表全量小, snapshot。
+    """
+    return """
+SELECT OBJECT_ID, S_INFO_WINDCODE, EVENT_ID,
+    ANN_DT, END_DT, EXP_DT, STATUS,
+    QTY, AMT, S_DQ_HIGH, S_DQ_LOW, CRNCY_CODE,
+    STOCK_REPO_OBJECTIVE_CODE, S_SHARE_LSTTYPECODE,
+    TOTAL_SHARE_RATIO, REPURCHASE_FUNDS_RATIO, REPURCHASE_SHARES_RATIO,
+    EXP_QTY, OPDATE
+FROM ASHARESTOCKREPO
+ORDER BY ANN_DT, S_INFO_WINDCODE"""
+
+
+def _sql_type_code():
+    """Wind 全库类型码字典 (ASHARETYPECODE) — 解码 STATUS/OBJECTIVE_CODE 等枚举。"""
+    return """
+SELECT * FROM ASHARETYPECODE
+ORDER BY S_TYPCODE"""
+
+
 def _sql_index_basic():
     return """
 SELECT * FROM AIndexDescription
@@ -721,6 +746,19 @@ DATASETS = {
         "params": "year_substr",
         "incr_pub_col": "S_PROFITNOTICE_DATE",  # 预告发布日
         "date_col": "s_profitnotice_period",
+    },
+    "stock_repo": {
+        "desc": "A股股份回购 (ASHARESTOCKREPO, EVENT_ID+结构化目的码+完成率比例, 交叉验证米筐/聚源)",
+        "type": "snapshot",
+        "sql_fn": _sql_stock_repo,
+        "path": "cn_eq_stock_repo/all",
+        "incr_pub_col": "OPDATE",
+    },
+    "type_code": {
+        "desc": "Wind 类型码字典 (ASHARETYPECODE, 解码 STATUS/OBJECTIVE_CODE 枚举)",
+        "type": "snapshot",
+        "sql_fn": _sql_type_code,
+        "path": "cn_meta_wind_typecode/all",
     },
     "index_basic": {
         "desc": "指数基本信息 (AIndexDescription)",

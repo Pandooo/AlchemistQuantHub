@@ -2456,6 +2456,44 @@ WHERE sm.SecuCategory = 4
 ORDER BY d.TradingDay, sm.SecuCode"""
 
 
+def _sql_lc_buyback():
+    """股份回购方案表 (LC_Buyback, 计划级主键 ID, 1994至今, 含科创板).
+
+    关联键: CompanyCode (非 InnerCode) — 一司多证券 (A/B 股) 时取 A 股代码行,
+    ShareType 字段保留回购标的类别 (5-流通A股 6-B股等, LB=1040)。
+    结构化字段: BuybackPurpose (LB=2560: 1/2/3/5-激励类 9-业绩补偿 6-市值管理),
+    EventProcedure (LB=1059: 1022-实施完成), WriteOffPublDate (注销公告书发布日),
+    ChangeRegDate (工商变更登记日)。
+    """
+    # ★ b.* 全列导出: 落地库 schema 与线上字典有版本差 (实测缺 FundsSourceCode),
+    #   显式列清单会 ORA-00904; 全列免疫差异, 事件表量小 (~3万行) 含 clob 可承受。
+    return f"""
+SELECT sm.SecuCode, sm.SecuAbbr,
+    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' END AS exchange,
+    b.*
+FROM {T('LC_Buyback')} b
+JOIN {T('SecuMain')} sm ON b.CompanyCode = sm.CompanyCode
+WHERE sm.SecuCategory = 1 AND sm.SecuMarket IN (83, 90)
+ORDER BY b.FirstPublDate, sm.SecuCode"""
+
+
+def _sql_lc_buyback_attach():
+    """股份回购进度明细表 (LC_BuybackAttach, 逐次回购进度, BuybackID 关联主表).
+
+    本次/累计回购数量、资金、价格区间 — 米筐无此能力, 可重建实施进度时间线。
+    """
+    # ★ a.* 全列导出 (同 lc_buyback: 免疫落地库 schema 版本差)
+    return f"""
+SELECT sm.SecuCode, sm.SecuAbbr,
+    CASE sm.SecuMarket WHEN 83 THEN 'SH' WHEN 90 THEN 'SZ' END AS exchange,
+    a.*
+FROM {T('LC_BuybackAttach')} a
+JOIN {T('LC_Buyback')} b ON a.BuybackID = b.ID
+JOIN {T('SecuMain')} sm ON b.CompanyCode = sm.CompanyCode
+WHERE sm.SecuCategory = 1 AND sm.SecuMarket IN (83, 90)
+ORDER BY a.InfoPublDate, sm.SecuCode"""
+
+
 def _sql_dividend():
     """公司分红（含送股/转增/派现/面值拆分, LC_Dividend, 1990至今）。"""
     return f"""
@@ -4033,6 +4071,21 @@ DATASETS = {
         "stib_sql_fn": _sql_stib_dividend,
         "path": "cn_eq_stock_dividinfo/all",
         "since_col": "d.XGRQ",  # LC_Dividend 行更新时间
+    },
+    # ── 股份回购 (2026-06-11, 交叉验证米筐 cn_cs_buy_back; LC_Buyback 自身含科创板, Type B 无需 STIB 分表) ──
+    "lc_buyback": {
+        "desc": "股份回购方案 (LC_Buyback, 计划级 ID + 结构化目的/进程代码 + 注销公告/工商登记双时点, 1994至今含科创板)",
+        "type": "snapshot",
+        "sql_fn": _sql_lc_buyback,
+        "path": "cn_eq_stock_buyback/all",
+        "since_col": "b.XGRQ",
+    },
+    "lc_buyback_attach": {
+        "desc": "股份回购进度明细 (LC_BuybackAttach, 逐次回购进度, BuybackID 关联主表)",
+        "type": "snapshot",
+        "sql_fn": _sql_lc_buyback_attach,
+        "path": "cn_eq_stock_buyback_attach/all",
+        "since_col": "a.UpdateTime",
     },
     # ── 美股 ──
     "us_stock_basic": {
