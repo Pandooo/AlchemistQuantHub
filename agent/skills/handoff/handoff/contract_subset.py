@@ -14,6 +14,7 @@ import yaml
 from quant_core.data.matrix.executor import (
     MatrixBuildRegistry,
     PLANNED_STATUSES,
+    supports_custom_build,
 )
 
 
@@ -26,12 +27,23 @@ def load_registry(
 def find_contract(registry: MatrixBuildRegistry, matrix_name: str) -> tuple[dict | None, str]:
     """按 matrix 名匹配契约 (含 matrix_regex 多指标规则)。
 
+    build 节缺失不直接否决: custom builder 路径契约 (universe membership /
+    trading calendar / 行业矩阵等) 由 MatrixBuildExecutor 按 CUSTOM_BUILDER_CONTRACTS
+    白名单重建, 同样可走 contract 交付; 白名单外 (event-stream 等依赖 owner 管线,
+    executor 返回 skipped_unsupported_external) 接收侧无法自动回放, 返回 None
+    触发降级 bundle (status 复用注册层既有词汇 blocked_custom_builder)。
+
     Returns:
-        (contract_payload | None, status) — None 表示无契约 (status 为 default 占位状态)
+        (contract_payload | None, status) — None 表示无契约或不可自动回放
     """
     matched = registry.match(matrix_name)
-    if matched.build_spec is None or matched.id in ("", "default"):
+    if matched.id in ("", "default"):
         return None, matched.status or "blocked_contract_missing"
+    if matched.build_spec is None and matched.status in PLANNED_STATUSES:
+        # status 声称可自动构建但无标准 build 节 → 仅 executor custom 白名单可在接收侧重建
+        # (derived_auto_ready 缺 build_spec 时 executor.build 直接报错, 同样不可回放)
+        if matched.status == "derived_auto_ready" or not supports_custom_build(matched.id):
+            return None, "blocked_custom_builder"
     return matched.contract, matched.status
 
 

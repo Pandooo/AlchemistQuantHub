@@ -35,6 +35,21 @@ MULTI_OUTPUT_EXTERNAL_CONTRACTS = {
     "wind_fund_stock_portfolio_team",
     "wind_stock_valinfo_direct",
 }
+# build 节缺失时 _build_custom 可自动重建的契约白名单 (与其分发分支一一对应)。
+# 白名单外 (event-stream 等依赖 owner 管线手跑) 返回 skipped_unsupported_external。
+# handoff contract 交付预检经 supports_custom_build 消费此集合。
+CUSTOM_BUILDER_CONTRACTS = frozenset({
+    "builtin_universe_membership",
+    "gild_industry_matrix",
+    "ricequant_industry_sw1_component_matrix",
+    "ricequant_trading_calendar_matrix",
+    "gild_index_basicinfo_citic1_map",
+}) | MULTI_OUTPUT_EXTERNAL_CONTRACTS
+
+
+def supports_custom_build(contract_id: str) -> bool:
+    """build 节缺失的契约能否由 MatrixBuildExecutor 自动重建 (custom builder 路径)。"""
+    return contract_id in CUSTOM_BUILDER_CONTRACTS
 _EXACT_PLACEHOLDER_RE = re.compile(r"^\{([A-Za-z_][A-Za-z0-9_]*)\}$")
 
 
@@ -528,6 +543,10 @@ class MatrixBuildExecutor:
             paths = [Path(path) for path in multi_detail.get("paths") or []]
             return self._custom_result(name, contract_id, paths, detail=multi_detail)
 
+        if contract_id in CUSTOM_BUILDER_CONTRACTS:
+            raise MatrixBuildError(
+                f"contract {contract_id!r} 已列入 CUSTOM_BUILDER_CONTRACTS 但 _build_custom 缺分发分支"
+            )
         return MatrixBuildResult(
             name=name,
             status="skipped_unsupported_external",

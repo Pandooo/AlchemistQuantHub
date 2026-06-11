@@ -1,7 +1,8 @@
 """handoff-pack 单测 (合成数据, registry 用文件加载路径, 不碰状态库)。
 
-覆盖: hybrid 分流 / auto_ready 缺失自动降级 / strategy 确认门 / manifest schema /
-校验和 / rounds 过滤 / temp_matrix 强制 bundle。
+覆盖: hybrid 分流 / auto_ready 缺失自动降级 / custom-builder 契约 (无 build 节)
+contract 交付与白名单外降级 / strategy 确认门 / manifest schema / 校验和 /
+rounds 过滤 / temp_matrix 强制 bundle。
 """
 
 from __future__ import annotations
@@ -27,6 +28,19 @@ from agent.skills.handoff.handoff import contract_subset as cs  # noqa: E402
 BASE_MATRIX = "ricequant_cn_eq_stock_quote_1d_close"
 NO_CONTRACT_MATRIX = "gild_cn_eq_stock_industry_zx1_code"
 TEMP_MATRIX = "temp_alice_cn_eq_signal_1d_alpha"
+# custom builder 路径 (契约无 build 节): 白名单内 → contract 交付; 白名单外 → 降级 bundle
+CUSTOM_MATRIX = "ricequant_cn_eq_stock_universe_1d_index_000300_xshg_member"
+UNSUPPORTED_CUSTOM_MATRIX = "ricequant_cn_eq_stock_buy_back_event"
+
+
+def load_pack_module():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("handoff_pack", PACK)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["handoff_pack"] = mod
+    spec.loader.exec_module(mod)
+    return mod
 
 
 @pytest.fixture
@@ -58,16 +72,31 @@ def synth_root(tmp_path: Path) -> Path:
     (target / "rounds" / "r1" / "BACKTEST_REPORT.md").write_text("# report\n", encoding="utf-8")
     (target / "rounds" / "r1" / "results" / "score.parquet").write_bytes(b"y" * 32)  # 默认排除
 
-    # contract registry (文件加载路径): 只有 BASE_MATRIX 有 auto_ready 契约
+    # contract registry (文件加载路径): BASE_MATRIX 标准 build 节契约 +
+    # 两份无 build 节的 custom builder 契约 (白名单内/外, 镜像状态库真实形态)
     registry_file = tmp_path / "registry.yaml"
     registry_file.write_text(yaml.safe_dump({
-        "contracts": [{
-            "id": BASE_MATRIX,
-            "status": "auto_ready",
-            "matrix_class": "raw_direct",
-            "matrix_regex": [BASE_MATRIX],
-            "build": {"form": "OTV", "fields_spec": {}, "md_meta": {}},
-        }],
+        "contracts": [
+            {
+                "id": BASE_MATRIX,
+                "status": "auto_ready",
+                "matrix_class": "raw_direct",
+                "matrix_regex": [BASE_MATRIX],
+                "build": {"form": "OTV", "fields_spec": {}, "md_meta": {}},
+            },
+            {
+                "id": "builtin_universe_membership",  # executor CUSTOM_BUILDER_CONTRACTS 白名单内
+                "status": "auto_ready",
+                "matrix_class": "raw_state",
+                "matrix_regex": [r"^ricequant_cn_eq_stock_universe_1d_index_[0-9]{6}_[a-z0-9]+_member$"],
+            },
+            {
+                "id": "ricequant_buy_back_event_stream",  # 白名单外: 重建依赖 owner 管线
+                "status": "auto_ready",
+                "matrix_class": "raw_state",
+                "matrix_regex": [r"^ricequant_cn_eq_stock_buy_back_event$"],
+            },
+        ],
     }, allow_unicode=True), encoding="utf-8")
     return tmp_path
 
@@ -90,20 +119,8 @@ def _extract(synth_root: Path, dest: Path) -> tuple[Path, dict]:
 
 
 class TestHybridFlow:
-    @pytest.fixture(autouse=True)
-    def _patched_registry(self, synth_root: Path, monkeypatch):
-        # pack.py 子进程无法 monkeypatch — 这里直接走库内函数级测试分流逻辑
-        pass
-
     def test_classify_hybrid_contract_and_downgrade(self, synth_root: Path):
-        sys.path.insert(0, str(REPO))
-        import importlib.util
-
-        spec = importlib.util.spec_from_file_location("handoff_pack", PACK)
-        mod = importlib.util.module_from_spec(spec)
-        sys.modules["handoff_pack"] = mod
-        spec.loader.exec_module(mod)
-
+        mod = load_pack_module()
         deps = [
             {"name": BASE_MATRIX, "layer": "matrix", "path": f".data/matrix/{BASE_MATRIX}.parquet",
              "sources": ["spec"], "window": 1, "size_mb": 0.1},
@@ -126,6 +143,32 @@ class TestHybridFlow:
         assert by_name[TEMP_MATRIX]["delivery"] == "bundle"
         assert [c["id"] for c in contracts] == [BASE_MATRIX]
         assert any(NO_CONTRACT_MATRIX in w for w in warnings)
+
+    def test_classify_custom_builder_contract_delivery(self, synth_root: Path):
+        """无 build 节的 custom builder 契约: 白名单内走 contract 交付, 白名单外降级 bundle。"""
+        mod = load_pack_module()
+        deps = [
+            {"name": CUSTOM_MATRIX, "layer": "matrix",
+             "path": f".data/matrix/{CUSTOM_MATRIX}.parquet",
+             "sources": ["factor_class"], "window": 1, "size_mb": 0.1},
+            {"name": UNSUPPORTED_CUSTOM_MATRIX, "layer": "matrix",
+             "path": f".data/matrix/{UNSUPPORTED_CUSTOM_MATRIX}.parquet",
+             "sources": ["factor_class"], "window": 1, "size_mb": 0.1},
+        ]
+        registry = cs.load_registry(synth_root / "registry.yaml", project_root=synth_root)
+        out, contracts, warnings = mod.classify_deliveries(
+            deps, data_mode="hybrid", registry_loader=lambda: registry
+        )
+        by_name = {d["name"]: d for d in out}
+        # 白名单内 (builtin_universe_membership): 不再因 build_spec=None 被降级
+        assert by_name[CUSTOM_MATRIX]["delivery"] == "contract"
+        assert by_name[CUSTOM_MATRIX]["contract_id"] == "builtin_universe_membership"
+        assert by_name[CUSTOM_MATRIX]["downgraded_reason"] is None
+        assert [c["id"] for c in contracts] == ["builtin_universe_membership"]
+        # 白名单外 (event-stream, executor 返回 skipped_unsupported_external): 必须降级
+        assert by_name[UNSUPPORTED_CUSTOM_MATRIX]["delivery"] == "bundle"
+        assert "blocked_custom_builder" in by_name[UNSUPPORTED_CUSTOM_MATRIX]["downgraded_reason"]
+        assert any(UNSUPPORTED_CUSTOM_MATRIX in w for w in warnings)
 
 
 def test_pack_bundle_mode_end_to_end(synth_root: Path, tmp_path: Path):
