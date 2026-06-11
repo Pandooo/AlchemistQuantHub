@@ -1140,11 +1140,12 @@ def _build_cell_on_demand(
 
     with _cell_build_lock(str(cell_dir)):
         score_mtime = score_path.stat().st_mtime
+        # 并发幂等: meta 窗口覆盖 + 水位一致, 且 (无补列要求或列已存在) → 已被先行请求构建
+        skip = should_skip_cell(cell_dir, cell, start=start, end=end, score_mtime=score_mtime)
         if ensure_long_method:
-            if ensure_long_method in _cell_long_methods(cell_dir):
-                return cell_dir  # 并发请求已补齐
-        elif should_skip_cell(cell_dir, cell, start=start, end=end, score_mtime=score_mtime):
-            return cell_dir  # 并发请求已构建
+            skip = skip and ensure_long_method in _cell_long_methods(cell_dir)
+        if skip:
+            return cell_dir
         score = _normalize_frame(_load_frame(score_path), "score")
         score_last_date = str(score.index.max())[:10] if len(score.index) else ""
         panels = _ondemand_shared_panels(start, end)
@@ -1338,17 +1339,28 @@ async def factor_backtest_report(
                 analysis_name=analysis_name,
             )
     else:
-        # cell 已缓存但缺所选多头口径列 (引擎 long_methods 集合扩展后旧 cell) → 强制重建补齐
+        # cell 已缓存 → 检查是否需按需补齐: ① 请求窗口超出缓存窗口 (修改起止时间);
+        # ② 缺所选多头口径列 (引擎 long_methods 集合扩展后旧 cell)。重建窗口只扩不缩。
+        from quant_core.factor.analysis_build import read_cell_meta, resolve_build_window
         from quant_core.factor.backtest import DEFAULT_LONG_METHODS as ENGINE_LONG_METHODS
 
+        cell_dir_path = Path(cell["path"])
+        cell_meta_json = read_cell_meta(cell_dir_path)
+        meta_start = str(cell_meta_json.get("start") or "")[:10]
+        meta_end = str(cell_meta_json.get("end") or "")[:10]
+        window_expand = bool(meta_start and window_start < meta_start) or bool(meta_end and window_end > meta_end)
         requested_long_q = str(long_method or "group_top").strip().lower() or "group_top"
+        long_missing = (
+            requested_long_q in ENGINE_LONG_METHODS
+            and requested_long_q != "group_top"
+            and requested_long_q not in _cell_long_methods(cell_dir_path)
+        )
         if (
             cell["layout"] == "grid"
-            and requested_long_q in ENGINE_LONG_METHODS
-            and requested_long_q != "group_top"
-            and requested_long_q not in _cell_long_methods(Path(cell["path"]))
+            and (window_expand or long_missing)
             and _on_demand_reject_reason(desired_pool, desired_mode, int(rebalance_period), int(groups)) is None
         ):
+            build_start, build_end = resolve_build_window(cell_dir_path, window_start, window_end)
             try:
                 await asyncio.to_thread(
                     _build_cell_on_demand,
@@ -1361,13 +1373,15 @@ async def factor_backtest_report(
                         forward=int(rebalance_period),
                         groups=int(groups),
                     ),
-                    start=window_start,
-                    end=window_end,
-                    ensure_long_method=requested_long_q,
+                    start=build_start,
+                    end=build_end,
+                    ensure_long_method=requested_long_q if long_missing else None,
                 )
                 computed_on_demand = True
+                window_start, window_end = build_start, build_end
             except Exception as exc:  # noqa: BLE001
-                on_demand_warning = f"补齐多头口径 {requested_long_q} 失败 ({type(exc).__name__}: {exc})；已回落展示已有口径。"
+                reason = "扩展时间窗口" if window_expand else f"补齐多头口径 {requested_long_q}"
+                on_demand_warning = f"{reason}失败 ({type(exc).__name__}: {exc})；已回落展示已缓存区间/口径。"
     out_dir = Path(cell["path"]) if cell is not None else cache_dir / analysis_name / pool / preprocess_mode / f"rebalance_{int(rebalance_period)}d"
     if cell is None or not out_dir.exists():
         raise HTTPException(

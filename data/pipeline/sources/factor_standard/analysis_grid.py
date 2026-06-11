@@ -42,7 +42,11 @@ def _init_worker(start: str, end: str) -> None:
 
 def _run_factor(task: dict) -> dict:
     """单因子 x 全部 cell。返回 {factor_code, built, skipped, errors}."""
-    from quant_core.factor.analysis_build import build_factor_cell, should_skip_cell
+    from quant_core.factor.analysis_build import (
+        build_factor_cell,
+        resolve_build_window,
+        should_skip_cell,
+    )
     from quant_core.factor.analysis_store import AnalysisCell
     from quant_core.factor.backtest import (
         _listed_days_from_dates,
@@ -73,6 +77,12 @@ def _run_factor(task: dict) -> dict:
         if not force and should_skip_cell(cell_dir, cell, start=start, end=end, score_mtime=score_mtime):
             result["skipped"] += 1
             continue
+        # 重建窗口只扩不缩 (web 按需扩窗的 cell 不被跑批缩回); force 显式重置为跑批窗口
+        build_start, build_end = (start, end) if force else resolve_build_window(cell_dir, start, end)
+        if build_start < start:
+            # 既有窗口早于跑批面板窗口, worker 面板无法支撑 → 交给 web 按需路径维护
+            result["skipped"] += 1
+            continue
         try:
             build_factor_cell(
                 score,
@@ -80,8 +90,8 @@ def _run_factor(task: dict) -> dict:
                 cell_dir,
                 _PANELS,
                 factor_code=factor_code,
-                start=start,
-                end=end,
+                start=build_start,
+                end=build_end,
                 score_mtime=score_mtime,
                 score_last_date=score_last_date,
                 listed_days=listed_days,

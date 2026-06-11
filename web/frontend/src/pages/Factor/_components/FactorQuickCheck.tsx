@@ -505,7 +505,7 @@ const FactorQuickCheck: React.FC<Props> = ({ factor, focus = 'backtest' }) => {
           <Alert
             type="info"
             showIcon
-            title="正在加载所选参数集…未缓存的参数组合会实时回测（首次约 10~60 秒），完成后自动缓存，后续切换秒开。"
+            title="正在加载所选参数集…未缓存的参数组合或超出已缓存范围的时间窗口会实时回测（首次约 10~60 秒），完成后自动缓存，后续切换秒开。"
             style={{ marginBottom: 16 }}
           />
         )}

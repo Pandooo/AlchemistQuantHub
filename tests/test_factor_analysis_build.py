@@ -8,6 +8,7 @@ from quant_core.factor.analysis_build import (
     SIZE_FIELD,
     UNIVERSE_SPECS,
     cell_meta,
+    resolve_build_window,
     should_skip_cell,
     supported_universes,
 )
@@ -85,9 +86,26 @@ def test_should_skip_cell_idempotency(tmp_path):
 
     cell_dir = _write_cell(tmp_path, cell, start="2026-01-01", end="2026-06-11", score_mtime=10.0)
     assert should_skip_cell(cell_dir, cell, start="2026-01-01", end="2026-06-11", score_mtime=10.0)
-    # 窗口 / score 水位漂移 → 必须重算
+    # 请求窗口超出缓存窗口 / score 水位漂移 → 必须重算
     assert not should_skip_cell(cell_dir, cell, start="2020-01-01", end="2026-06-11", score_mtime=10.0)
+    assert not should_skip_cell(cell_dir, cell, start="2026-01-01", end="2026-12-31", score_mtime=10.0)
     assert not should_skip_cell(cell_dir, cell, start="2026-01-01", end="2026-06-11", score_mtime=99.0)
+    # 覆盖语义: 缓存窗口宽于请求窗口 → 命中 (按需扩窗后的 cell 不被窄请求/跑批缩回)
+    assert should_skip_cell(cell_dir, cell, start="2026-03-01", end="2026-06-01", score_mtime=10.0)
+
+
+def test_resolve_build_window_only_expands(tmp_path):
+    cell = AnalysisCell(universe="hs300", type="raw", forward=10, groups=20)
+    # 无 meta → 直接用请求窗口
+    assert resolve_build_window(tmp_path / cell.name, "2026-01-01", "2026-06-11") == ("2026-01-01", "2026-06-11")
+
+    cell_dir = _write_cell(tmp_path, cell, start="2026-01-01", end="2026-06-11", score_mtime=10.0)
+    # 请求更早起点 → 起点扩展, 终点保留既有
+    assert resolve_build_window(cell_dir, "2021-01-01", "2026-03-01") == ("2021-01-01", "2026-06-11")
+    # 请求更晚终点 → 终点扩展
+    assert resolve_build_window(cell_dir, "2026-02-01", "2026-12-31") == ("2026-01-01", "2026-12-31")
+    # 请求窗口在既有范围内 → 不缩
+    assert resolve_build_window(cell_dir, "2026-02-01", "2026-03-01") == ("2026-01-01", "2026-06-11")
 
 
 def test_should_skip_cell_invalidates_on_neutralize_source_change(tmp_path):

@@ -217,19 +217,49 @@ def cell_meta(
     }
 
 
-def should_skip_cell(cell_dir: Path, cell: "AnalysisCell", *, start: str, end: str, score_mtime: float) -> bool:
-    """幂等判断: meta 与 (窗口, score 水位, 中性化数据源) 全部一致时跳过重算。"""
+def read_cell_meta(cell_dir: Path) -> dict:
     meta_path = cell_dir / "meta.json"
-    if not meta_path.exists() or not (cell_dir / "group_nav.parquet").exists():
-        return False
+    if not meta_path.exists():
+        return {}
     try:
-        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        return json.loads(meta_path.read_text(encoding="utf-8"))
     except Exception:  # noqa: BLE001
+        return {}
+
+
+def resolve_build_window(cell_dir: Path, start: str, end: str) -> tuple[str, str]:
+    """重建窗口 = 请求窗口 ∪ cell 既有窗口 (只扩不缩)。
+
+    Web 按需扩窗 (用户拉长起止时间) 与跑批增量 (end 推进) 共用: 跑批每日重算
+    不会把用户扩出的宽窗口缩回, 用户缩短区间也不会丢已缓存的长历史。
+    """
+    meta = read_cell_meta(cell_dir)
+    meta_start = str(meta.get("start") or "")[:10]
+    meta_end = str(meta.get("end") or "")[:10]
+    build_start = min(start, meta_start) if meta_start else start
+    build_end = max(end, meta_end) if meta_end else end
+    return build_start, build_end
+
+
+def should_skip_cell(cell_dir: Path, cell: "AnalysisCell", *, start: str, end: str, score_mtime: float) -> bool:
+    """幂等判断: meta 窗口覆盖请求窗口且 (score 水位, 中性化数据源) 一致时跳过重算。
+
+    窗口用覆盖语义 (meta.start <= start 且 meta.end >= end) 而非完全相等 —
+    cell 窗口被按需扩宽后, 更窄的请求 (含每日跑批的 canonical 窗口) 直接命中。
+    """
+    if not (cell_dir / "group_nav.parquet").exists():
         return False
+    meta = read_cell_meta(cell_dir)
+    if not meta:
+        return False
+    meta_start = str(meta.get("start") or "")[:10]
+    meta_end = str(meta.get("end") or "")[:10]
     neutralized = cell.type == "neutralized"
     return (
-        meta.get("start") == start
-        and meta.get("end") == end
+        bool(meta_start)
+        and bool(meta_end)
+        and meta_start <= start
+        and meta_end >= end
         and abs(float(meta.get("score_mtime", -1)) - float(score_mtime)) < 0.5
         # 中性化数据源变更时旧 cell 自动失效重跑 (旧 meta 缺字段 → 不匹配)
         and meta.get("size_field") == (SIZE_FIELD if neutralized else None)
