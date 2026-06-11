@@ -130,3 +130,13 @@ SELECT * FROM AShareRegInv
 WHERE S_INFO_WINDCODE = '{wind_code}'
 ORDER BY STR_DATE
 ```
+
+## 股份回购 (2026-06-11 接入, 用户已购, DDL 由用户提供 — 本地 md-csv 字典无此表)
+
+| 表 | 用途 | 关键字段 |
+|---|---|---|
+| ASHARESTOCKREPO | A股回购事件 (事件级) | EVENT_ID (事件关联键) / ANN_DT (公告日, 8位字符串) / STATUS (进度类型代码→ASHARETYPECODE 解码) / **STOCK_REPO_OBJECTIVE_CODE (结构化回购目的码)** / QTY/AMT (实际数量/金额) / TOTAL_SHARE_RATIO (占总股本比) / **REPURCHASE_FUNDS_RATIO / REPURCHASE_SHARES_RATIO (占预计比例=完成率)** / EXP_QTY (预计总数) / OPDATE (落库时间) |
+| ASHARETYPECODE | 全库类型码字典 | S_TYPCODE / S_TYPNAME — 解码 STATUS / OBJECTIVE_CODE / S_SHARE_LSTTYPECODE 枚举 |
+
+- export keys: `stock_repo` / `type_code` (snapshot)
+- **vs 米筐/聚源**: Wind 有 EVENT_ID 事件链 + 完成率比例直接给出; 与聚源 LC_Buyback (计划级 ID + 注销公告/登记双时点) 互补 — Wind 无注销日期字段, 注销判定需靠 OBJECTIVE_CODE 枚举或与聚源 WriteOffPublDate 交叉

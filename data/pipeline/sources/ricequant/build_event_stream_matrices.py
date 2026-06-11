@@ -368,12 +368,210 @@ def build_cancel_amount_int(matrix_root: Path) -> Path:
     return _build_cancel_amount_wide(matrix_root, "int")
 
 
+def build_cancel_amount_gild(matrix_root: Path) -> Path:
+    """聚源口径注销回购金额宽表 (三源交叉验证后的权威口径, 2026-06-12).
+
+    源: .data/raw/gild/cn_eq_stock_buyback (LC_Buyback 计划级)
+    口径: WriteOffPublDate 非空 (注销公告书发布日锚定 — 比米筐工商登记日早且回填更全)
+          + 排除 purpose∈{5 未达激励条件, 9 业绩补偿} (纯被动回收)
+          + percentage>=0.5% (与米筐 FACT 口径同门槛, 可比)
+    事件日 = WriteOffPublDate; 金额 = BuybackMoney (计划级回购总金额, 元)。
+    """
+    raw = pd.read_parquet(PROJECT_ROOT / ".data/raw/gild/cn_eq_stock_buyback/all.parquet")
+    raw["wo"] = pd.to_datetime(raw["writeoffpubldate"])
+    sel = raw[
+        raw["wo"].notna()
+        & ~raw["buybackpurpose"].isin([5, 9])
+        & (raw["percentage"] >= 0.005)
+        & raw["buybackmoney"].notna() & (raw["buybackmoney"] > 0)
+    ].copy()
+    sel["event_date"] = sel["wo"]
+    code = sel["secucode"].astype(str).str.zfill(6)
+    sel["symbol"] = code + "." + sel["exchange"].astype(str)
+    sel["symbol"] = sel["symbol"].map(lambda s: normalize_symbol(s, "stock"))
+    sel["buy_back_value"] = sel["buybackmoney"].astype(float)
+
+    wide = (
+        sel.groupby(["event_date", "symbol"])["buy_back_value"].sum().unstack("symbol").sort_index()
+    )
+    cal_df = pd.read_parquet(PROJECT_ROOT / ".data/matrix/ricequant_cn_all_market_trading_calendar_1d_is_open.parquet")
+    if isinstance(cal_df.index, pd.MultiIndex):
+        cal_df.index = pd.DatetimeIndex(cal_df.index.get_level_values("biz_date"))
+    cal = pd.DatetimeIndex(cal_df[cal_df["cn"] == 1].index.unique()).sort_values()
+    cal = cal[(cal >= wide.index.min()) & (cal <= max(wide.index.max(), cal[-1]))]
+    off_cal = wide.index.difference(cal)
+    if len(off_cal):
+        next_td = pd.Series(cal, index=cal).reindex(wide.index.union(cal)).bfill().reindex(off_cal)
+        mapped = wide.index.to_series()
+        mapped.loc[off_cal] = next_td
+        wide = wide.groupby(mapped.values).sum(min_count=1)
+        wide.index = pd.DatetimeIndex(wide.index)
+    wide = wide.reindex(cal)
+    wide.index.name = "biz_date"
+
+    name = "gild_cn_eq_stock_buyback_1d_cancel_amount"
+    md = MatrixMd(
+        matrix_name=name,
+        source_info=SourceInfo(
+            matrix_source="gild.cn_eq_stock_buyback (LC_Buyback) - 注销回购金额日度宽表 (权威口径)",
+            transform_desc=(
+                "source_normalized 稀疏宽表: WriteOffPublDate (注销公告书发布日) 锚定 + "
+                "结构化目的码排除 purpose∈{5,9} + percentage>=0.5%; 同日多计划金额求和 pivot; "
+                "密集化到 A 股交易日历 (非事件日 NaN); ann==biz=注销公告日 (PIT 干净)。"
+                "三源交叉验证 (2026-06-12): 2024/2025 与米筐互证 (297vs268/334vs307), "
+                "时点早于米筐登记日且回填更全 (徐工 2026-05 案例米筐未回填)。"
+            ),
+            matrix_class="source_normalized",
+            derivation=(
+                "filter(WriteOffPublDate notna & purpose not in (5,9) & percentage>=0.005) "
+                "→ groupby(WriteOffPublDate,symbol).BuybackMoney.sum() → pivot → reindex(交易日历)"
+            ),
+            rebuild_hint=(
+                ".venv/bin/python3 data/pipeline/sources/ricequant/"
+                "build_event_stream_matrices.py --only cancel_amount_gild"
+            ),
+        ),
+        raw_usage=RawUsage(
+            raw_path=".data/raw/gild/cn_eq_stock_buyback",
+            raw_fields=[
+                "secucode", "exchange", "writeoffpubldate", "buybackpurpose",
+                "percentage", "buybackmoney",
+            ],
+            extract_snippet="LC_Buyback 计划级; 口径详见 factor buyback_cancel_intensity SPEC r4",
+        ),
+        limits=Limits(
+            scope="A 股全市场 (含科创板)",
+            time_range=_time_range(sel["event_date"]),
+            adjusted="不复权 (事件金额)",
+            frequency="1d (稀疏)",
+            known_limitations=[
+                "稀疏宽表: 窗口 sum 后 0 应转 NaN (事件池外)",
+                "BuybackMoney 为计划级回购总金额 — purpose=3 (激励或持股) 且实际部分注销时高估注销金额 (美的百亿案例)",
+                "buybackmoney 缺失率 ~2% 的计划已剔除",
+            ],
+        ),
+        alternatives=AlternativeRefs(
+            same_type_diff_source=[{
+                "path": "matrix/ricequant_cn_eq_stock_buyback_1d_cancel_amount_fact",
+                "diff_desc": "米筐事实口径 (登记日锚定, 文本排除): 时点晚 ~2 天, 2026 年覆盖少 36% (回填滞后)",
+            }],
+        ),
+    )
+    md.validate_complete()
+    matrix_root.mkdir(parents=True, exist_ok=True)
+    pq = matrix_root / f"{name}.parquet"
+    wide.to_parquet(pq)
+    md.write(root=matrix_root)
+    print(f"[OK] {name}: {wide.shape[0]} 交易日 × {wide.shape[1]} 股票 → {pq}")
+    return pq
+
+
+def build_cancel_amount_wind(matrix_root: Path) -> Path:
+    """Wind 口径注销回购金额宽表 (r5 杂交口径的天然实现, 2026-06-12).
+
+    源: .data/raw/wind/cn_eq_stock_repo (ASHARESTOCKREPO 事件流)
+    口径: objective=289001000 (市值管理注销, 预案时即声明 — PIT 干净)
+          + status∈{324004000 实施完成, 324004001 完成后续态} 取每 event 完成态首行
+          + total_share_ratio>=0.5 (★Wind 为百分比单位: 0.5%=0.5, 区别于米筐/聚源小数)
+    事件日 = 完成态首行 ann_dt (完成公告日锚定 — 与 INT 同时点层级, 判定却是结构化)。
+    ⚠ Wind 落地库数据止于 2025-01 — 因子 2025-01 后窗口逐渐失血, 对比限共同区间。
+    """
+    raw = pd.read_parquet(PROJECT_ROOT / ".data/raw/wind/cn_eq_stock_repo/all.parquet")
+    raw["d"] = pd.to_datetime(raw["ann_dt"], format="%Y%m%d", errors="coerce")
+    done = raw[
+        raw["status"].isin([324004000, 324004001])
+        & (raw["stock_repo_objective_code"] == 289001000)
+        & (raw["total_share_ratio"] >= 0.5)
+        & raw["amt"].notna() & (raw["amt"] > 0)
+        & raw["d"].notna()
+    ].copy()
+    # 每 event 完成态首行: 最早完成公告日 + 该 event 完成态最大金额 (累计口径)
+    grp = done.sort_values("d").groupby("event_id")
+    sel = grp.agg(event_date=("d", "first"), amt=("amt", "max"),
+                  wind_code=("wind_code", "first")).reset_index()
+    sel["symbol"] = sel["wind_code"].map(lambda s: normalize_symbol(str(s), "stock"))
+    sel["buy_back_value"] = sel["amt"].astype(float)
+
+    wide = (
+        sel.groupby(["event_date", "symbol"])["buy_back_value"].sum().unstack("symbol").sort_index()
+    )
+    cal_df = pd.read_parquet(PROJECT_ROOT / ".data/matrix/ricequant_cn_all_market_trading_calendar_1d_is_open.parquet")
+    if isinstance(cal_df.index, pd.MultiIndex):
+        cal_df.index = pd.DatetimeIndex(cal_df.index.get_level_values("biz_date"))
+    cal = pd.DatetimeIndex(cal_df[cal_df["cn"] == 1].index.unique()).sort_values()
+    cal = cal[(cal >= wide.index.min()) & (cal <= max(wide.index.max(), cal[-1]))]
+    off_cal = wide.index.difference(cal)
+    if len(off_cal):
+        next_td = pd.Series(cal, index=cal).reindex(wide.index.union(cal)).bfill().reindex(off_cal)
+        mapped = wide.index.to_series()
+        mapped.loc[off_cal] = next_td
+        wide = wide.groupby(mapped.values).sum(min_count=1)
+        wide.index = pd.DatetimeIndex(wide.index)
+    wide = wide.reindex(cal)
+    wide.index.name = "biz_date"
+
+    name = "wind_cn_eq_stock_buyback_1d_cancel_amount"
+    md = MatrixMd(
+        matrix_name=name,
+        source_info=SourceInfo(
+            matrix_source="wind.cn_eq_stock_repo (ASHARESTOCKREPO) - 注销回购金额日度宽表 (结构化判定×完成公告时点)",
+            transform_desc=(
+                "source_normalized 稀疏宽表: objective_code=289001000 (市值管理注销, 预案声明 PIT 干净) + "
+                "status 完成态 {324004000,324004001} 每 event 首行 ann_dt 锚定 + total_share_ratio>=0.5 (百分比单位); "
+                "金额取 event 完成态 max(amt); 密集化到交易日历。码义经聚源列联反推 (2026-06-12)。"
+                "⚠ 落地库数据止于 2025-01, 因子对比限共同区间。"
+            ),
+            matrix_class="source_normalized",
+            derivation=(
+                "filter(status in (324004000,324004001) & objective=289001000 & ratio>=0.5) "
+                "→ groupby(event_id).first(ann_dt)/max(amt) → pivot → reindex(交易日历)"
+            ),
+            rebuild_hint=(
+                ".venv/bin/python3 data/pipeline/sources/ricequant/"
+                "build_event_stream_matrices.py --only cancel_amount_wind"
+            ),
+        ),
+        raw_usage=RawUsage(
+            raw_path=".data/raw/wind/cn_eq_stock_repo",
+            raw_fields=["wind_code", "event_id", "ann_dt", "status",
+                        "stock_repo_objective_code", "amt", "total_share_ratio"],
+            extract_snippet="码义反推与口径详见 factor buyback_cancel_intensity SPEC r5",
+        ),
+        limits=Limits(
+            scope="A 股全市场",
+            time_range=_time_range(sel["event_date"]),
+            adjusted="不复权 (事件金额)",
+            frequency="1d (稀疏)",
+            known_limitations=[
+                "★落地库同步水位 2025-01 — 此后事件缺失, W12 窗口因子 2026-01 后枯竭",
+                "total_share_ratio 百分比单位 (0.5%=0.5), 区别于米筐/聚源小数单位",
+                "objective=289001000 纯市值管理口径; 289005000 (维护股东权益型, 部分注销) 未含 — 偏保守",
+            ],
+        ),
+        alternatives=AlternativeRefs(
+            same_type_diff_source=[{
+                "path": "matrix/gild_cn_eq_stock_buyback_1d_cancel_amount",
+                "diff_desc": "聚源权威口径 (注销公告书锚定, 时点晚 1-3 月但数据到 2026-06)",
+            }],
+        ),
+    )
+    md.validate_complete()
+    matrix_root.mkdir(parents=True, exist_ok=True)
+    pq = matrix_root / f"{name}.parquet"
+    wide.to_parquet(pq)
+    md.write(root=matrix_root)
+    print(f"[OK] {name}: {wide.shape[0]} 交易日 × {wide.shape[1]} 股票 → {pq}")
+    return pq
+
+
 BUILDERS = {
     "dividend": build_dividend_event,
     "split": build_split_event,
     "buy_back": build_buy_back_event,
     "cancel_amount_fact": build_cancel_amount_fact,
     "cancel_amount_int": build_cancel_amount_int,
+    "cancel_amount_gild": build_cancel_amount_gild,
+    "cancel_amount_wind": build_cancel_amount_wind,
 }
 
 
