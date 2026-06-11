@@ -35,8 +35,9 @@ from pathlib import Path
 
 CELL_OUTPUT_ITEMS = ("summary", "group_nav", "long_nav", "ic_series", "coverage")
 
-# 中性化数据源 (ricequant 估值 matrix 已退役 → gild 流通市值)
-SIZE_FIELD = "gild_cn_eq_stock_valuation_1d_negotiablemv"
+# 中性化数据源: type-neutralized = 市值 + 行业 (申万一级) 双中性化
+# 市值用 RQ 总市值 (cn_cs_factor_1d 全量库, log 后截面 OLS 残差化, 同 Barra SIZE 口径)
+SIZE_FIELD = "ricequant_cn_eq_stock_valuation_1d_market_cap"
 INDUSTRY_SCHEME = "sw"
 
 # universe → (成分 matrix 列表 取并集, benchmark 标签, benchmark close matrix, benchmark 列)
@@ -169,6 +170,7 @@ def _init_worker(start: str, end: str) -> None:
 
 
 def _cell_meta(cell, *, factor_code: str, start: str, end: str, score_mtime: float, score_last_date: str, universe_source: str) -> dict:
+    neutralized = cell.type == "neutralized"
     return {
         "factor_code": factor_code,
         "cell": cell.name,
@@ -178,6 +180,8 @@ def _cell_meta(cell, *, factor_code: str, start: str, end: str, score_mtime: flo
         "score_mtime": round(float(score_mtime), 3),
         "score_last_date": score_last_date,
         "universe_source": universe_source,
+        "size_field": SIZE_FIELD if neutralized else None,
+        "industry_scheme": INDUSTRY_SCHEME if neutralized else None,
         "engine": "quant_core.factor.backtest.run_score_backtest",
         "engine_version": _engine_version(),
         "output_items": list(CELL_OUTPUT_ITEMS),
@@ -185,7 +189,7 @@ def _cell_meta(cell, *, factor_code: str, start: str, end: str, score_mtime: flo
     }
 
 
-def _should_skip(cell_dir: Path, *, start: str, end: str, score_mtime: float) -> bool:
+def _should_skip(cell_dir: Path, cell, *, start: str, end: str, score_mtime: float) -> bool:
     meta_path = cell_dir / "meta.json"
     if not meta_path.exists() or not (cell_dir / "group_nav.parquet").exists():
         return False
@@ -193,10 +197,14 @@ def _should_skip(cell_dir: Path, *, start: str, end: str, score_mtime: float) ->
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
     except Exception:  # noqa: BLE001
         return False
+    neutralized = cell.type == "neutralized"
     return (
         meta.get("start") == start
         and meta.get("end") == end
         and abs(float(meta.get("score_mtime", -1)) - float(score_mtime)) < 0.5
+        # 中性化数据源变更时旧 cell 自动失效重跑 (旧 meta 缺字段 → 不匹配)
+        and meta.get("size_field") == (SIZE_FIELD if neutralized else None)
+        and meta.get("industry_scheme") == (INDUSTRY_SCHEME if neutralized else None)
     )
 
 
@@ -233,7 +241,7 @@ def _run_factor(task: dict) -> dict:
 
     for cell in cells:
         cell_dir = analysis_dir / cell.name
-        if not force and _should_skip(cell_dir, start=start, end=end, score_mtime=score_mtime):
+        if not force and _should_skip(cell_dir, cell, start=start, end=end, score_mtime=score_mtime):
             result["skipped"] += 1
             continue
         spec = UNIVERSE_SPECS[cell.universe]
