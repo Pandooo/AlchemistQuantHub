@@ -42,6 +42,8 @@ RAW_DATA_LAYER = "raw"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from quant_core.factor import dep_scan  # noqa: E402  (依赖发现已下沉, 见 quant_core/factor/dep_scan.py)
+
 
 # ── 目标发现 ──────────────────────────────────────────────────────────
 
@@ -128,68 +130,6 @@ def _scan_imports(py_file: Path) -> set[str]:
     return modules
 
 
-def _add_dep_candidate(
-    candidates: dict[str, dict],
-    name: str,
-    *,
-    window: int = 1,
-    source: str,
-):
-    if not name:
-        return
-    item = candidates.setdefault(
-        name,
-        {"name": name, "window": 0, "sources": set()},
-    )
-    item["window"] = max(int(item.get("window") or 0), int(window or 1))
-    item["sources"].add(source)
-
-
-def _scan_ast_matrix_dep_candidates(target_dir: Path) -> dict[str, dict]:
-    """扫描目标 .py 文件中的数据依赖候选。
-
-    从以下模式提取 matrix 名:
-    - Dependency("matrix_name", ...) — BaseFactor 声明
-    - get_matrix("matrix_name") — MatrixAdapter 调用
-    """
-    candidates: dict[str, dict] = {}
-    for py_file in target_dir.rglob("*.py"):
-        if "__pycache__" in py_file.parts:
-            continue
-        try:
-            text = py_file.read_text(encoding="utf-8")
-            tree = ast.parse(text)
-        except Exception:
-            continue
-
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Constant) and isinstance(node.value, str):
-                value = node.value
-                if (
-                    8 <= len(value) <= 180
-                    and re.fullmatch(r"[a-z][a-z0-9_]*", value)
-                    and any(value.startswith(prefix) for prefix in ("ricequant_", "wind_", "gild_", "gogoal_", "temp_"))
-                    and any((layer_dir / f"{value}.parquet").exists() for layer_dir in DATA_LAYER_DIRS.values())
-                ):
-                    _add_dep_candidate(candidates, value, source="ast.string_constant")
-                continue
-            if not isinstance(node, ast.Call):
-                continue
-            func = node.func
-            is_dep = (isinstance(func, ast.Name) and func.id == "Dependency") or \
-                     (isinstance(func, ast.Attribute) and func.attr == "Dependency")
-            is_get = isinstance(func, ast.Attribute) and func.attr == "get_matrix"
-            if (is_dep or is_get) and node.args:
-                arg = node.args[0]
-                if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
-                    _add_dep_candidate(candidates, arg.value, source="ast")
-
-        for m in re.finditer(r'get_matrix\s*\(\s*["\']([^"\']+)["\']', text):
-            _add_dep_candidate(candidates, m.group(1), source="regex")
-
-    return candidates
-
-
 def _target_factor_py(info: TargetInfo) -> Path | None:
     if info.target_type != "factor":
         return None
@@ -200,68 +140,6 @@ def _target_factor_py(info: TargetInfo) -> Path | None:
         if candidate.exists():
             return candidate
     return None
-
-
-def _scan_factor_class_dep_candidates(info: TargetInfo) -> tuple[dict[str, dict], list[str]]:
-    """通过 BaseFactor 加载入口抽取运行时动态 dependencies/masks/post_processing。
-
-    legacy_single_factors_daily 等项目会用 type(...) 动态注册大量因子类，AST 扫描看不到
-    _dependencies_for() 的结果。这里复用 quant_core 的标准加载入口，保证 pack 与 runner
-    看到的是同一批类声明。
-    """
-    candidates: dict[str, dict] = {}
-    warnings: list[str] = []
-    factor_py = _target_factor_py(info)
-    if not factor_py:
-        return candidates, warnings
-
-    try:
-        from quant_core.factor.factor_class_registry import load_factor_classes
-    except Exception as exc:
-        warnings.append(f"无法导入 load_factor_classes: {type(exc).__name__}: {exc}")
-        return candidates, warnings
-
-    try:
-        classes = load_factor_classes(factor_py)
-    except Exception as exc:
-        warnings.append(
-            f"load_factor_classes 失败: {factor_py.relative_to(ROOT)}: {type(exc).__name__}: {exc}"
-        )
-        return candidates, warnings
-
-    for cls in classes:
-        for dep in getattr(cls, "dependencies", ()) or ():
-            field = getattr(dep, "field", None)
-            if field is None:
-                field = str(dep)
-            _add_dep_candidate(
-                candidates,
-                str(field),
-                window=int(getattr(dep, "window", 1) or 1),
-                source="factor_class.dependencies",
-            )
-        for mask in getattr(cls, "masks", ()) or ():
-            field = getattr(mask, "field", None)
-            if field:
-                _add_dep_candidate(
-                    candidates,
-                    str(field),
-                    window=1,
-                    source="factor_class.masks",
-                )
-        for step in getattr(cls, "post_processing", ()) or ():
-            params = getattr(step, "params", None) or {}
-            if isinstance(params, dict):
-                field = params.get("field")
-                if field:
-                    _add_dep_candidate(
-                        candidates,
-                        str(field),
-                        window=1,
-                        source="factor_class.post_processing",
-                    )
-
-    return candidates, warnings
 
 
 def _detect_post_step_names(info: TargetInfo) -> list[str]:
@@ -280,174 +158,6 @@ def _detect_post_step_names(info: TargetInfo) -> list[str]:
             if name:
                 names.add(str(name))
     return sorted(names)
-
-
-def _scan_spec_dep_candidates(spec_path: Path) -> dict[str, dict]:
-    candidates: dict[str, dict] = {}
-    if not spec_path.exists():
-        return candidates
-    text = spec_path.read_text(encoding="utf-8")
-    for m in re.finditer(r'`([a-z][a-z0-9_]+_[a-z0-9_]+)`', text):
-        name = m.group(1)
-        if name.startswith("manual_accept_"):
-            continue
-        _add_dep_candidate(candidates, name, source="spec")
-    return candidates
-
-
-def _merge_dep_candidates(*items: dict[str, dict]) -> dict[str, dict]:
-    merged: dict[str, dict] = {}
-    for candidates in items:
-        for name, item in candidates.items():
-            for source in item.get("sources", set()) or {"unknown"}:
-                _add_dep_candidate(
-                    merged,
-                    name,
-                    window=int(item.get("window", 1) or 1),
-                    source=str(source),
-                )
-    return merged
-
-
-def _resolve_data_deps(candidates: dict[str, dict]) -> tuple[list[dict], list[str]]:
-    resolved: dict[tuple[str, str], dict] = {}
-    warnings: list[str] = []
-    for name, item in sorted(candidates.items()):
-        matched = False
-        has_glob = any(ch in name for ch in "*?[")
-        for layer, layer_dir in DATA_LAYER_DIRS.items():
-            if has_glob:
-                paths = sorted(layer_dir.glob(f"{name}.parquet"))
-            else:
-                paths = [layer_dir / f"{name}.parquet"]
-            for parquet in paths:
-                if not parquet.exists():
-                    continue
-                matched = True
-                actual_name = parquet.stem
-                key = (layer, actual_name)
-                dep = resolved.setdefault(
-                    key,
-                    {
-                        "name": actual_name,
-                        "layer": layer,
-                        "path": str(parquet.relative_to(ROOT)),
-                        "metadata_path": str(parquet.with_suffix(".md").relative_to(ROOT)),
-                        "size_mb": 0.0,
-                        "exists": True,
-                        "metadata_exists": parquet.with_suffix(".md").exists(),
-                        "window": 0,
-                        "sources": set(),
-                        "patterns": set(),
-                    },
-                )
-                dep["size_mb"] = round(_file_size_mb(parquet), 1)
-                dep["metadata_exists"] = parquet.with_suffix(".md").exists()
-                dep["window"] = max(int(dep.get("window") or 0), int(item.get("window", 1) or 1))
-                dep["sources"].update(item.get("sources", set()) or {"unknown"})
-                if has_glob:
-                    dep["patterns"].add(name)
-        if not matched and any(name.startswith(prefix) for prefix in ("ricequant_", "wind_", "gild_", "gogoal_", "temp_", "manual_")):
-            sources = ",".join(sorted(item.get("sources", set()) or {"unknown"}))
-            warnings.append(f"未找到数据依赖文件: {name} (sources={sources})")
-
-    output: list[dict] = []
-    for dep in resolved.values():
-        dep["sources"] = sorted(dep["sources"])
-        dep["patterns"] = sorted(dep["patterns"])
-        output.append(dep)
-    return sorted(output, key=lambda d: (-d["size_mb"], d["layer"], d["name"])), warnings
-
-
-def _raw_dep_name(path: Path) -> str:
-    try:
-        return str(path.relative_to(RAW_DIR))
-    except ValueError:
-        return str(path.relative_to(ROOT))
-
-
-def _resolve_extra_data_paths(paths: list[str] | None) -> tuple[list[dict], list[str]]:
-    deps: list[dict] = []
-    warnings: list[str] = []
-    seen: set[tuple[str, str]] = set()
-    for raw_value in paths or []:
-        value = raw_value.strip()
-        if not value:
-            continue
-        path = Path(value).expanduser()
-        if not path.is_absolute():
-            path = ROOT / path
-        path = path.resolve()
-        if not path.exists():
-            warnings.append(f"额外数据路径不存在: {value}")
-            continue
-
-        layer: str | None = None
-        relative_path = ""
-        metadata_path: str | None = None
-        metadata_exists = True
-        name = path.name
-        if path.is_relative_to(MATRIX_DIR):
-            layer = "matrix"
-            name = path.stem
-            relative_path = str(path.relative_to(ROOT))
-            metadata = path.with_suffix(".md")
-            metadata_path = str(metadata.relative_to(ROOT))
-            metadata_exists = metadata.exists()
-        elif path.is_relative_to(TEMP_MATRIX_DIR):
-            layer = "temp_matrix"
-            name = path.stem
-            relative_path = str(path.relative_to(ROOT))
-            metadata = path.with_suffix(".md")
-            metadata_path = str(metadata.relative_to(ROOT))
-            metadata_exists = metadata.exists()
-        elif path.is_relative_to(RAW_DIR):
-            layer = RAW_DATA_LAYER
-            name = _raw_dep_name(path)
-            relative_path = str(path.relative_to(RAW_DIR))
-        else:
-            warnings.append(f"额外数据路径不在 .data/matrix、.data/temp_matrix 或 .data/raw 下: {value}")
-            continue
-
-        key = (layer, relative_path or name)
-        if key in seen:
-            continue
-        seen.add(key)
-        deps.append({
-            "name": name,
-            "layer": layer,
-            "path": str(path.relative_to(ROOT)),
-            "relative_path": relative_path,
-            "metadata_path": metadata_path,
-            "size_mb": round(_file_size_mb(path), 1),
-            "exists": True,
-            "metadata_exists": metadata_exists,
-            "window": 1,
-            "sources": ["extra_data_path"],
-            "patterns": [],
-        })
-    return deps, warnings
-
-
-def _dedupe_data_deps(deps: list[dict]) -> list[dict]:
-    merged: dict[tuple[str, str], dict] = {}
-    for dep in deps:
-        layer = dep.get("layer", "matrix")
-        identity = dep.get("relative_path") or dep.get("name")
-        key = (layer, identity)
-        existing = merged.get(key)
-        if existing is None:
-            copied = dict(dep)
-            copied["sources"] = sorted(set(copied.get("sources", [])))
-            copied["patterns"] = sorted(set(copied.get("patterns", [])))
-            merged[key] = copied
-            continue
-        existing["size_mb"] = max(float(existing.get("size_mb", 0)), float(dep.get("size_mb", 0)))
-        existing["window"] = max(int(existing.get("window", 1) or 1), int(dep.get("window", 1) or 1))
-        existing["metadata_exists"] = bool(existing.get("metadata_exists", True)) and bool(dep.get("metadata_exists", True))
-        existing["sources"] = sorted(set(existing.get("sources", [])) | set(dep.get("sources", [])))
-        existing["patterns"] = sorted(set(existing.get("patterns", [])) | set(dep.get("patterns", [])))
-    return sorted(merged.values(), key=lambda d: (-float(d.get("size_mb", 0)), d.get("layer", ""), d.get("name", "")))
 
 
 def _detect_gpu_packages(target_dir: Path) -> list[str]:
@@ -626,8 +336,10 @@ def analyze(
         skip_existing_scores=skip_existing_scores,
         factor_filter_codes=factor_filter_codes,
     )
-    ast_candidates = _scan_ast_matrix_dep_candidates(info.target_dir)
-    class_candidates, class_warnings = _scan_factor_class_dep_candidates(info)
+    ast_candidates = dep_scan.scan_ast_matrix_dep_candidates(info.target_dir, root=ROOT)
+    class_candidates, class_warnings = dep_scan.scan_factor_class_dep_candidates(
+        _target_factor_py(info), root=ROOT
+    )
 
     # SPEC.md 中声明但代码未直接引用的数据依赖 (从 §5 表格提取)
     spec_path = info.target_dir / "SPEC.md"
@@ -635,16 +347,16 @@ def analyze(
     spec_candidates: dict[str, dict] = {}
     if spec_path.exists():
         spec_rel = str(spec_path.relative_to(ROOT))
-        spec_candidates = _scan_spec_dep_candidates(spec_path)
+        spec_candidates = dep_scan.scan_spec_dep_candidates(spec_path)
 
-    merged_candidates = _merge_dep_candidates(
+    merged_candidates = dep_scan.merge_dep_candidates(
         ast_candidates,
         class_candidates,
         spec_candidates,
     )
-    matrix_deps, missing_warnings = _resolve_data_deps(merged_candidates)
-    extra_deps, extra_warnings = _resolve_extra_data_paths(extra_data_paths)
-    matrix_deps = _dedupe_data_deps(matrix_deps + extra_deps)
+    matrix_deps, missing_warnings = dep_scan.resolve_data_deps(merged_candidates, root=ROOT)
+    extra_deps, extra_warnings = dep_scan.resolve_extra_data_paths(extra_data_paths, root=ROOT)
+    matrix_deps = dep_scan.dedupe_data_deps(matrix_deps + extra_deps)
     total_mb = sum(float(d.get("size_mb", 0)) for d in matrix_deps)
 
     # 预计算缓存

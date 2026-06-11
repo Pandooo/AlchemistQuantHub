@@ -83,6 +83,7 @@ from quant_core.factor.templates import (
     render_multi_factor_template,
 )
 from quant_core.factor.ast_extractor import extract_single_factor_class
+from quant_core.factor.dep_scan import scan_research_deps
 from quant_core.factor.meta_sync import (
     META_KEYS,
     RelocationPlan,
@@ -177,6 +178,8 @@ __all__ = [
     "rebuild_pipeline_registry",
     # AST 拆散
     "extract_single_factor_class",
+    # research 依赖发现 (compute 云打包 + handoff 研究交付共用)
+    "scan_research_deps",
     # 元数据同步 (Web/CLI 共用)
     "META_KEYS",
     "RelocationPlan",
