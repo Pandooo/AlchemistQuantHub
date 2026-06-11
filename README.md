@@ -78,7 +78,7 @@ AlchemistQuantHub/
 ├── factor/             ② 因子 research (一级即 research, factor/<author>/<name>/)
 ├── strategy/           ③ 策略 research (strategy/<author>/<cat>/<name>/)
 ├── agent/              ④ Agent 编排层
-│   ├── plugins/        common + private 插件 (公共平台能力 + 私域研究范式)
+│   ├── plugins/        common + public + private 三层 (平台能力 / 团队标准范式 / 个人自留)
 │   ├── skills/         skill 源码, 按 domain 分组 (data / factor / strategy / scaffold / shared / compute / web)
 │   ├── subagents/      专属 subagent (quant-spec-auditor / auto-data-ops)
 │   └── gateway/        scheduler + task_queue
@@ -103,7 +103,7 @@ AlchemistQuantHub/
 
 ## Plugin 分层
 
-plugin 按物理目录分层: `agent/plugins/common/` 放公共平台能力, `agent/plugins/private/` 放私域研究范式。每个 plugin 的 `marketplace.json#tier` 必须与所在目录一致:
+plugin 按物理目录三层: `agent/plugins/common/` 平台能力, `agent/plugins/public/` 团队公开维护的标准范式 (aqh-plugins 注册表分发), `agent/plugins/private/` 个人自留。`marketplace.json#tier` 与目录一致:
 
 - **common plugin**: 公共 AI 能力, 如 `auto-data` / `auto-scaffold` / `auto-literature` / `auto-compute` / `auto-web`
 - **private plugin**: 研究范式插件, 如 `auto-factor-replicate` / `auto-strategy-replicate`; 过程开放, 但输入只能来自 `.data/matrix` / `.data/cache` / standard 产物, 输出必须收敛到 standard factor / strategy

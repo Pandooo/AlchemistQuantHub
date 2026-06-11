@@ -93,14 +93,15 @@ def cmd_init(args: argparse.Namespace) -> int:
             f"# CLAUDE.local.md — {user} 的个人 agent 偏好 (不入 git, 不被 upgrade 覆盖)\n\n"
             f"- 研究员: {user}\n"
             f"- 研究主战场: `factor/{user}/` 与 `strategy/{user}/`\n"
-            f"- 个人 skill: `agent/skills/mine/` (自由区)\n",
+            f"- 个人 skill: `agent/skills/mine/`; 个人 plugin 草稿: `agent/plugins/mine/` (自由区)\n"
+            f"- public plugins (`agent/plugins/public/`) 由 aqh plugin install 维护, 勿手改\n",
             encoding="utf-8",
         )
         _ok("CLAUDE.local.md")
 
-    for d in (f"factor/{user}", f"strategy/{user}", "agent/skills/mine", "agent/plugins/public", ".data/matrix"):
+    for d in (f"factor/{user}", f"strategy/{user}", "agent/skills/mine", "agent/plugins/public", "agent/plugins/mine", ".data/matrix"):
         (ROOT / d).mkdir(parents=True, exist_ok=True)
-    _ok(f"目录骨架 (factor/{user}/, strategy/{user}/, agent/skills/mine/, agent/plugins/public/)")
+    _ok(f"目录骨架 (factor/{user}/, strategy/{user}/, skills/mine/, plugins/{{public,mine}}/)")
 
     if not args.no_plugins:
         print("  → 安装 public plugins (注册表 recommended 集)…")
@@ -388,21 +389,23 @@ def _install_plugin_from_registry(cache: Path, name: str) -> bool:
 
 
 def _regen_claude_marketplace() -> int:
-    """扫 agent/plugins/public/ 重建工作区 Claude 发现面 (.claude-plugin/marketplace.json)。"""
-    public_root = ROOT / "agent" / "plugins" / "public"
+    """扫 public/ (注册表分发副本) + mine/ (个人草稿) 重建工作区 Claude 发现面。"""
     plugins = []
-    if public_root.exists():
-        for pdir in sorted(p for p in public_root.iterdir() if p.is_dir()):
+    for tier in ("public", "mine"):
+        root = ROOT / "agent" / "plugins" / tier
+        if not root.exists():
+            continue
+        for pdir in sorted(p for p in root.iterdir() if p.is_dir()):
             pj_path = pdir / "plugin.json"
             if not pj_path.exists():
-                continue
+                continue  # mine 草稿补齐 plugin.json 后即被发现
             pj = json.loads(pj_path.read_text(encoding="utf-8"))
             plugins.append({
                 "name": pj["name"],
-                "source": f"./agent/plugins/public/{pdir.name}",
+                "source": f"./agent/plugins/{tier}/{pdir.name}",
                 "description": pj.get("description", ""),
                 "version": pj.get("version", ""),
-                "tier": "public",
+                "tier": tier,
                 "research_domain": pj.get("research_domain"),
                 "workflow_kind": pj.get("workflow_kind"),
             })
@@ -414,7 +417,7 @@ def _regen_claude_marketplace() -> int:
         "metadata": {
             "description": "AQH 研究员工作区 — 已安装 public plugins (aqh plugin install 维护, 勿手编)",
             "pluginRoot": "./agent/plugins/public",
-            "pluginRoots": ["./agent/plugins/public"],
+            "pluginRoots": ["./agent/plugins/public", "./agent/plugins/mine"],
         },
         "plugins": plugins,
     }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

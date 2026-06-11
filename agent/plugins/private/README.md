@@ -1,4 +1,8 @@
-# Private plugins
+# agent/plugins/private — 个人自留研究范式
+
+> 三层语义见 [public/README.md](../public/README.md)。本目录由各作者自治, **不入注册表**;
+> 范式被团队稳定使用后由管理员收编升格 public。
+
 
 ## 用途
 

@@ -42,7 +42,8 @@ claude                        # 进入 agent 工作流 (CLAUDE.md 已内置研�
 - **托管区勿私改**: `quant_core/` `common/` `agent/skills/` `bin/aqh` 由 `aqh upgrade` 覆盖;
   私改后的产物会被准入门 hash 校验拦截。诉求走 RFC。
 - **无 raw 接入**: 数据缺失提数据需求单, 不自拉数据; "数据问题不得绕道改参数" 原样生效。
-- **自由区**: `factor|strategy/<你>/`、`agent/skills/mine/`、`agent/plugins/public/`、`CLAUDE.local.md` — 完全自治。
+- **自由区**: `factor|strategy/<你>/`、`agent/skills/mine/`、`agent/plugins/mine/` (个人 plugin 草稿)、`CLAUDE.local.md` — 完全自治。
+- **public plugins** (`agent/plugins/public/`): 注册表分发副本, 由 `aqh plugin install` 维护 — 想魔改先 fork 到 `mine/`。
 """
 
 

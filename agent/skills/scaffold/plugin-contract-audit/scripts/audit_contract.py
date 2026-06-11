@@ -39,7 +39,7 @@ def _iter_text_files(root: Path):
 def _plugin_dir_by_name() -> dict[str, Path]:
     plugins_root = REPO_ROOT / "agent" / "plugins"
     plugin_dirs: dict[str, Path] = {}
-    for tier_dir in (plugins_root / "common", plugins_root / "private"):
+    for tier_dir in (plugins_root / "common", plugins_root / "public", plugins_root / "private"):
         if not tier_dir.is_dir():
             continue
         for plugin_dir in tier_dir.iterdir():
@@ -48,7 +48,7 @@ def _plugin_dir_by_name() -> dict[str, Path]:
     for plugin_dir in plugins_root.iterdir():
         if (
             plugin_dir.is_dir()
-            and plugin_dir.name not in {"common", "private"}
+            and plugin_dir.name not in {"common", "public", "private"}
             and (plugin_dir / "marketplace.json").is_file()
         ):
             plugin_dirs[plugin_dir.name] = plugin_dir
@@ -85,12 +85,12 @@ def audit_plugin(plugin_name: str) -> dict:
         }
 
     tier = meta.get("tier")
-    if tier not in {"common", "private"}:
+    if tier not in {"common", "public", "private"}:
         failures.append("tier 必须为 common 或 private")
     plugins_root = REPO_ROOT / "agent" / "plugins"
     if plugin_dir.parent == plugins_root:
-        failures.append("plugin 必须位于 agent/plugins/common/ 或 agent/plugins/private/, 禁止放在根目录")
-    if plugin_dir.parent.name in {"common", "private"} and tier != plugin_dir.parent.name:
+        failures.append("plugin 必须位于 agent/plugins/{common,public,private}/ 之一, 禁止放在根目录")
+    if plugin_dir.parent.name in {"common", "public", "private"} and tier != plugin_dir.parent.name:
         failures.append(
             f"marketplace.json#tier={tier!r} 与目录 agent/plugins/{plugin_dir.parent.name}/ 不一致"
         )

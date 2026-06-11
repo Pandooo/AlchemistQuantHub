@@ -38,7 +38,7 @@
 | ① | 数据 | `data/` | 接入新数据源 / 维护 raw 字典 / 跑 raw→matrix adapter |
 | ② | 因子 | `factor/<author>/<name>/` (一级即 research) → standard 入池 `.data/factor/code/<cat>/<name>/v{N}/` | 因子 SPEC + 探索 + IC 测试 / 标准化打包 |
 | ③ | 策略 **(beta)** | `strategy/<author>/<cat>/<name>/` (一级即 research) → standard 入池 `.data/strategy/code/<cat>/<name>/v{N}/` | 策略 SPEC + construct + 回测 + align / 标准化打包 |
-| ④ | Agent | `agent/plugins/{common,private}/` + `agent/skills/<domain>/<skill>/` | 维护 plugin 分层 / skill 源码 / SKILL.md / 脚本模板 |
+| ④ | Agent | `agent/plugins/{common,public,private}/` + `agent/skills/<domain>/<skill>/` | 维护 plugin 三层 / skill 源码 / SKILL.md / 脚本模板 |
 | ⑤ | Web | `web/{backend,frontend}/` | API 路由 / 前端组件 / 主题 |
 | ⑥ | quant_core | `quant_core/{factor,data,strategy,scorer,optimizer,attribution,runtime,spec,version,state_index}/` | 横向收束工具改进 (P1 计算落点) + StateIndex 统一状态管理 (P12) |
 | ⑦ | logs | `logs/` (gitignore) | 长跑任务运行态 (run progress + claude session log + dispatch 元数据) + 离线审计 HTML — **非持久化**, 仅本地排障; 任何代码不应假定旧 run 一直存在, 不入版本, 不走 OSS 同步. 落点统一在 `logs/runs/<run_id>{.json,__dispatch.json,__session.log}` |
@@ -116,10 +116,11 @@
 
 ### Plugin 分层 (common / private)
 
-plugin 按物理目录分层: `agent/plugins/common/` 放公共平台能力, `agent/plugins/private/` 放私域研究范式。`marketplace.json#tier` 必须与所在目录一致:
+plugin 按物理目录三层: `agent/plugins/common/` 公共平台能力 (随 dist 分发), `agent/plugins/public/` 团队公开维护的标准研究范式 (经 aqh-plugins 注册表分发, 研究员 init 自动安装), `agent/plugins/private/` 个人自留范式 (作者自治, 不入注册表)。`marketplace.json#tier` 必须与所在目录一致:
 
 - **common plugin**: 提供公共 AI 能力, 例如数据运维、脚手架治理、文献池、Web、云计算
-- **private plugin**: 提供一套研究范式, 例如 `auto-factor-replicate`; 研究过程可开放, 但最终必须落 standard 产物
+- **public plugin**: 团队公开维护的标准研究范式 (`auto-factor-replicate` / `auto-strategy-replicate`); 编辑源在本仓库, 注册表 (aqh-plugins) 为分发面
+- **private plugin**: 个人自留研究范式 (如 `auto-factor-physics`); 研究过程可开放, 但最终必须落 standard 产物; 升格 public 由管理员收编
 - **private 约束**: 输入只能是 `.data/matrix` / `.data/cache` / standard 产物; 输出必须包含 `factor.standard` / `strategy.standard` / `model.standard`; 必须有 `standard` skill; 每个 research 项目必须在 `manifest.json#pipeline_method` 写明 `plugin / method / workflow_kind / entry_command`, 并由 StateIndex 聚合; plugin 只能单向依赖 `quant_core`
 
 ### 个性化研究方法接入模型
@@ -369,4 +370,4 @@ Obsidian 已过滤 `.parquet`/`.jsonl`/`.json`/`.csv` 等数据文件, 只暴露
 - matrix 元数据: `.data/matrix/<name>.md` (4 节强制) + `.data/matrix/CATALOG.md` (派生)
 - skill 入口: `agent/skills/<domain>/<skill>/SKILL.md`
 - subagent 规范: `agent/subagents/<name>.md` (含 `auto-data-ops` 三层数据盘点 / 获取统一入口)
-- 插件清单: Claude 用 `.claude-plugin/marketplace.json`; Codex 用 `.agents/plugins/marketplace.json` + `agent/plugins/{common,private}/*/.codex-plugin/plugin.json`
+- 插件清单: Claude 用 `.claude-plugin/marketplace.json`; Codex 用 `.agents/plugins/marketplace.json` + `agent/plugins/{common,public,private}/*/.codex-plugin/plugin.json`

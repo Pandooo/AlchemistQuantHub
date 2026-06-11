@@ -2,9 +2,9 @@
 """注册 agent/plugins + agent/subagents 到 Claude 与 Codex 的本地发现面。
 
 参考 AAQ bin/sync_agent_context.py 做法, AQH 简化版:
-- agent/plugins/{common,private}/*/marketplace.json → .claude-plugin/marketplace.json (Claude 注册)
+- agent/plugins/{common,public,private}/*/marketplace.json → .claude-plugin/marketplace.json (Claude 注册)
 - agent/plugins/{common,private}/*/.codex-plugin/plugin.json → Codex plugin manifest
-- agent/plugins/{common,private}/* → .agents/plugins/marketplace.json (Codex repo-local marketplace)
+- agent/plugins/{common,public,private}/* → .agents/plugins/marketplace.json (Codex repo-local marketplace)
 - agent/skills/* 暴露给 Claude → .claude/skills/<skill> symlink (集中可发现)
 - agent/subagents/*.md → .claude/agents/<sub>.md symlink (Claude 自动按这个目录加载 subagent)
 
@@ -183,7 +183,7 @@ def _iter_plugin_dirs() -> list[Path]:
     if not PLUGINS_SRC.exists():
         return []
     plugin_dirs: list[Path] = []
-    for tier_dir in (PLUGINS_SRC / "common", PLUGINS_SRC / "private"):
+    for tier_dir in (PLUGINS_SRC / "common", PLUGINS_SRC / "public", PLUGINS_SRC / "private"):
         if not tier_dir.is_dir():
             continue
         plugin_dirs.extend(
@@ -449,7 +449,7 @@ def sync_plugin_marketplace() -> dict:
             "description": "AlchemistQuantHub — agent + 人共治的量化研究平台 2.0",
             "version": PROJECT_VERSION,
             "pluginRoot": "./agent/plugins",
-            "pluginRoots": ["./agent/plugins/common", "./agent/plugins/private"],
+            "pluginRoots": ["./agent/plugins/common", "./agent/plugins/public", "./agent/plugins/private"],
         },
         "plugins": plugins,
     }
