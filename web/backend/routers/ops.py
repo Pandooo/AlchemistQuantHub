@@ -31,18 +31,23 @@ async def index():
 
 @router.get("/plugins")
 async def list_plugins(tier: str | None = None, domain: str | None = None):
-    """返回 plugin registry, 供 Web 菜单按 common/private 和研究域派生。"""
+    """返回 plugin registry, 供 Web 菜单按三层 (common/public/private) 和研究域派生。
+
+    tier 支持逗号分隔多值, 如 ?tier=public,private (研究范式 = 团队标准 + 个人自留)。
+    """
     items = []
     if not PLUGIN_ROOT.exists():
         return {"items": items, "total": 0}
     market_paths = sorted(PLUGIN_ROOT.glob("common/*/marketplace.json"))
+    market_paths += sorted(PLUGIN_ROOT.glob("public/*/marketplace.json"))
     market_paths += sorted(PLUGIN_ROOT.glob("private/*/marketplace.json"))
+    tiers = {t.strip() for t in tier.split(",") if t.strip()} if tier else None
     for market_path in market_paths:
         try:
             meta = json.loads(market_path.read_text(encoding="utf-8"))
         except Exception:  # noqa: BLE001
             continue
-        if tier and meta.get("tier") != tier:
+        if tiers and meta.get("tier") not in tiers:
             continue
         if domain and meta.get("research_domain") != domain:
             continue
@@ -65,7 +70,7 @@ async def list_plugins(tier: str | None = None, domain: str | None = None):
 
 
 def _find_plugin_dir(name: str) -> Path | None:
-    for tier in ("common", "private"):
+    for tier in ("common", "public", "private"):
         candidate = PLUGIN_ROOT / tier / name
         if candidate.is_dir():
             return candidate
