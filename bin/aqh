@@ -102,6 +102,10 @@ def cmd_init(args: argparse.Namespace) -> int:
         (ROOT / d).mkdir(parents=True, exist_ok=True)
     _ok(f"目录骨架 (factor/{user}/, strategy/{user}/, agent/skills/mine/, agent/plugins/installed/)")
 
+    if not args.no_plugins:
+        print("  → 安装 public plugins (注册表 recommended 集)…")
+        _install_recommended_plugins()
+
     print("\n下一步: uv sync && bin/aqh doctor && bin/aqh data pull --core && bin/aqh smoke")
     return 0
 
@@ -328,7 +332,10 @@ def cmd_smoke(args: argparse.Namespace) -> int:
 # ── plugin ────────────────────────────────────────────────────────────────
 
 def _plugins_repo_url() -> str:
-    cfg = _settings()
+    try:
+        cfg = _settings()  # init 阶段 venv/yaml 可能未就绪 → fallback 默认
+    except Exception:  # noqa: BLE001
+        return DEFAULT_PLUGINS_REPO
     return ((cfg.get("team") or {}).get("plugins_repo") or DEFAULT_PLUGINS_REPO)
 
 
@@ -367,6 +374,71 @@ def _plugin_preaudit(plugin_dir: Path) -> list[str]:
     return errors
 
 
+def _install_plugin_from_registry(cache: Path, name: str) -> bool:
+    """注册表 → agent/plugins/installed/<name> (含校验)。"""
+    src = cache / name
+    if not src.is_dir():
+        _bad(f"注册表中无插件: {name}")
+        return False
+    dst = ROOT / "agent" / "plugins" / "installed" / name
+    if dst.exists():
+        shutil.rmtree(dst)
+    shutil.copytree(src, dst, ignore=shutil.ignore_patterns(".git", "__pycache__", ".DS_Store"))
+    return True
+
+
+def _regen_claude_marketplace() -> int:
+    """扫 agent/plugins/installed/ 重建工作区 Claude 发现面 (.claude-plugin/marketplace.json)。"""
+    installed_root = ROOT / "agent" / "plugins" / "installed"
+    plugins = []
+    if installed_root.exists():
+        for pdir in sorted(p for p in installed_root.iterdir() if p.is_dir()):
+            pj_path = pdir / "plugin.json"
+            if not pj_path.exists():
+                continue
+            pj = json.loads(pj_path.read_text(encoding="utf-8"))
+            plugins.append({
+                "name": pj["name"],
+                "source": f"./agent/plugins/installed/{pdir.name}",
+                "description": pj.get("description", ""),
+                "version": pj.get("version", ""),
+                "tier": "public",
+                "research_domain": pj.get("research_domain"),
+                "workflow_kind": pj.get("workflow_kind"),
+            })
+    out = ROOT / ".claude-plugin" / "marketplace.json"
+    out.parent.mkdir(exist_ok=True)
+    out.write_text(json.dumps({
+        "name": "aqh-workspace",
+        "owner": {"name": "aqh"},
+        "metadata": {
+            "description": "AQH 研究员工作区 — 已安装 public plugins (aqh plugin install 维护, 勿手编)",
+            "pluginRoot": "./agent/plugins/installed",
+            "pluginRoots": ["./agent/plugins/installed"],
+        },
+        "plugins": plugins,
+    }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return len(plugins)
+
+
+def _install_recommended_plugins() -> None:
+    """init 接入: 安装注册表 recommended 集 + 重建 Claude 发现面 (失败不阻塞 init)。"""
+    try:
+        cache = _plugins_clone()
+        mp = json.loads((cache / "marketplace.json").read_text(encoding="utf-8"))
+        rec = [p["name"] for p in mp.get("plugins", []) if p.get("recommended")]
+        if not rec:
+            print("  → 注册表无 recommended 插件, 跳过")
+            return
+        for name in rec:
+            if _install_plugin_from_registry(cache, name):
+                _ok(f"plugin: {name}")
+        n = _regen_claude_marketplace()
+        _ok(f"Claude 发现面: .claude-plugin/marketplace.json ({n} 个插件)")
+    except Exception as exc:  # noqa: BLE001
+        print(f"  → 插件安装跳过 ({str(exc)[:80]}); 稍后可 bin/aqh plugin install <name>")
+
+
 def cmd_plugin(args: argparse.Namespace) -> int:
     if args.action == "list":
         cache = _plugins_clone()
@@ -384,15 +456,10 @@ def cmd_plugin(args: argparse.Namespace) -> int:
             print("用法: aqh plugin install <name>")
             return 1
         cache = _plugins_clone()
-        src = cache / args.target
-        if not src.is_dir():
-            print(f"✗ 注册表中无插件: {args.target}")
+        if not _install_plugin_from_registry(cache, args.target):
             return 1
-        dst = ROOT / "agent" / "plugins" / "installed" / args.target
-        if dst.exists():
-            shutil.rmtree(dst)
-        shutil.copytree(src, dst, ignore=shutil.ignore_patterns(".git", "__pycache__"))
-        _ok(f"已安装 → agent/plugins/installed/{args.target}")
+        n = _regen_claude_marketplace()
+        _ok(f"已安装 → agent/plugins/installed/{args.target} (Claude 发现面 {n} 个插件)")
         return 0
 
     if args.action == "publish":
@@ -489,6 +556,7 @@ def main() -> int:
     p.add_argument("--pool", help="数据池路径")
     p.add_argument("-y", "--yes", action="store_true", help="非交互")
     p.add_argument("--force", action="store_true")
+    p.add_argument("--no-plugins", action="store_true", help="跳过 public plugins 安装")
     p.set_defaults(func=cmd_init)
 
     p = sub.add_parser("doctor", help="环境自检")

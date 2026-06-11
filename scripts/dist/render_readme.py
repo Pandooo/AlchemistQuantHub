@@ -18,7 +18,7 @@ README = """\
 
 ```bash
 git clone <dist-repo> aqh-ws-<你的名字> && cd aqh-ws-<你的名字>
-bin/aqh init                  # 交互: 研究员标识 + 数据池路径 → settings.yaml + CLAUDE.local.md
+bin/aqh init                  # 交互: 研究员标识 + 数据池路径 → settings + 自动安装 public plugins
 uv sync                       # Python 3.13 + 锁定依赖 (rqalpha/pandas/cvxpy...)
 bin/aqh doctor                # 自检: python/venv/quant_core/数据池连通/git
 bin/aqh data pull --core      # 拉核心 matrix 到本地镜像 (.data/matrix/)
@@ -32,7 +32,7 @@ claude                        # 进入 agent 工作流 (CLAUDE.md 已内置研�
 |---|---|
 | 晨间同步数据 | `bin/aqh data pull --core` (或 `--matrix <name>` / `--standard`) |
 | 研究 | 在 `factor/<你>/` `strategy/<你>/` 下走 agent 流程 (spec → construct → backtest → align) |
-| 装研究范式插件 | `bin/aqh plugin list` / `bin/aqh plugin install <name>` |
+| 装研究范式插件 | init 已自动装 recommended 集; 增装 `bin/aqh plugin list` / `install <name>` (自动维护 Claude 发现面) |
 | 分享方法 | `bin/aqh plugin publish agent/plugins/mine/<my-plugin>` → 自动 PR |
 | 上收产物 | `bin/aqh submit factor <path>` (P2 准入门启用前联系管理员) |
 | 升级框架 | `bin/aqh upgrade` → `bin/aqh doctor` |
