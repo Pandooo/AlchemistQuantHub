@@ -31,7 +31,7 @@ DEFAULT_RQ_ST_FIELD = "ricequant_cn_cs_st"
 DEFAULT_RQ_SUSPENDED_FIELD = "ricequant_cn_eq_stock_quote_1d_suspended"
 DEFAULT_RQ_TRADEABLE_FIELD = "ricequant_cn_eq_stock_universe_1d_all_market_member"
 DEFAULT_RQ_SIZE_FIELD = "ricequant_cn_eq_stock_valuation_1d_market_cap"
-DEFAULT_LONG_METHODS = ("group_top", "top50", "top100")
+DEFAULT_LONG_METHODS = ("group_top", "top30", "top50", "top100")
 DEFAULT_LABEL_WINDOWS = ("1w", "1m", "1q", "half_year", "1y", "ytd", "3y")
 LABEL_WINDOW_TRADING_DAYS = {
     "1w": 5,
@@ -178,7 +178,7 @@ class FactorScoreBacktestParams:
     suspended_field: str | None = _param(DEFAULT_RQ_SUSPENDED_FIELD, "停牌状态 matrix 名；exclude_suspended=True 且 suspended 未传入时使用。")
     listed_date_field: str | None = _param(DEFAULT_RQ_LISTED_DATE_FIELD, "上市日期 matrix 名；min_listing_days 非空且 listed_days 未传入时用它计算上市天数。")
     autocorr_lags: tuple[int, ...] = _param((1, 5, 20), "因子自相关统计的滞后期，单位为 score 行频。")
-    long_methods: tuple[str, ...] | str = _param(DEFAULT_LONG_METHODS, "多头定义方式：group_top、top50、top100；topN 表示按因子截面取前 N 只。")
+    long_methods: tuple[str, ...] | str = _param(DEFAULT_LONG_METHODS, "多头定义方式：group_top、top30、top50、top100；topN 表示按因子截面取前 N 只 (等权持有)。")
     label_windows: tuple[str, ...] | str = _param(DEFAULT_LABEL_WINDOWS, "每期截面标签回看窗口：1w、1m、1q、half_year、1y、ytd、3y。")
     barra_fields: tuple[str, ...] | str | None = _param(None, "Barra/CNE5 风格暴露 matrix 名集合；提供后会在各多头截面内计算因子值与风格暴露相关性。")
     output_items: tuple[str, ...] | str | None = _param(None, "标准回测产物选择；None/all 表示全量，可用 summary、barra_regression、style、diagnostics、charts 等名称或别名。")

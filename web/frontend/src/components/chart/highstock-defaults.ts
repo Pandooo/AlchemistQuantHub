@@ -14,6 +14,21 @@ const DASH_STYLES: Highcharts.DashStyleValue[] = [
   "Dash", "DashDot", "LongDash", "LongDashDot", "ShortDash", "ShortDashDot",
 ];
 
+/** 时序图 x/y 轴统一 dash 引导线 (用户口径: x 轴与 y 轴都要有引导线, 且都是虚线) */
+const AXIS_GRID_DEFAULTS: Partial<Highcharts.XAxisOptions & Highcharts.YAxisOptions> = {
+  gridLineWidth: 1,
+  gridLineDashStyle: "Dash",
+  gridLineColor: "rgba(125, 125, 125, 0.22)",
+};
+
+function applyAxisGridDefaults(
+  axes: Highcharts.XAxisOptions | Highcharts.XAxisOptions[] | undefined,
+): Highcharts.XAxisOptions | Highcharts.XAxisOptions[] {
+  if (!axes) return { ...AXIS_GRID_DEFAULTS };
+  if (Array.isArray(axes)) return axes.map((a) => ({ ...AXIS_GRID_DEFAULTS, ...a }));
+  return { ...AXIS_GRID_DEFAULTS, ...axes };
+}
+
 export function applySeriesColors(options: Highcharts.Options): Highcharts.Options {
   const series = options.series;
   if (!series?.length) return options;
@@ -119,5 +134,8 @@ export function mergeWithDefaults(userOptions: Highcharts.Options, renderType: R
     scrollbar: { enabled: false },
   };
   const merged = deepMerge(base as Record<string, unknown>, userOptions as Record<string, unknown>) as Highcharts.Options;
+  // 轴默认 (dash 引导线) 单独浅合并: deepMerge 对数组轴 (双 y 轴等) 直接覆盖, 不能携带默认值
+  merged.xAxis = applyAxisGridDefaults(merged.xAxis as Highcharts.XAxisOptions | Highcharts.XAxisOptions[] | undefined);
+  merged.yAxis = applyAxisGridDefaults(merged.yAxis as Highcharts.YAxisOptions | Highcharts.YAxisOptions[] | undefined);
   return applySeriesColors(merged);
 }

@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from quant_core.state_index.db import ensure_db, get_session
+from quant_core.state_index.db import ensure_db, get_session, rel_to_project
 from quant_core.state_index.models import DriftEvent, Entity, EntityArtifact
 
 logger = logging.getLogger(__name__)
@@ -130,7 +130,7 @@ def _check_code_drift(session, entity: Entity, now: str) -> list[dict]:
                 event = DriftEvent(
                     entity_id=entity.id,
                     drift_type="code_changed",
-                    artifact_path=str(code_path.relative_to(_PROJECT_ROOT)),
+                    artifact_path=rel_to_project(code_path),
                     detail=f"mtime {entity.code_file_mtime}->{current_mtime}, hash {entity.code_file_hash}->{current_hash}",
                     detected_at=now,
                 )
@@ -216,7 +216,7 @@ def _detect_orphan_artifacts(session, events: list[dict], now: str) -> None:
             if not factor_dir.is_dir():
                 continue
             if factor_dir.name.lower() not in known_codes:
-                rel = str(factor_dir.relative_to(_PROJECT_ROOT))
+                rel = rel_to_project(factor_dir)
                 if not _has_unresolved(session, None, "artifact_orphan", rel):
                     event = DriftEvent(
                         entity_id=None,

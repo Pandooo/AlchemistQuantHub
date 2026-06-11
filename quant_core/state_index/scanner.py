@@ -13,7 +13,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from quant_core.runtime.paths import factor_code_root, factor_result_root, strategy_code_root
-from quant_core.state_index.db import ensure_db, get_session
+from quant_core.state_index.db import ensure_db, get_session, rel_to_project
 from quant_core.state_index.models import (
     CacheSnapshot, Entity, EntityArtifact, EntityDependency,
 )
@@ -109,7 +109,7 @@ def _build_research_path_map() -> dict[str, str]:
         for proj_dir in author_dir.iterdir():
             if not proj_dir.is_dir():
                 continue
-            rel = str(proj_dir.relative_to(_PROJECT_ROOT))
+            rel = rel_to_project(proj_dir)
             for fp in proj_dir.rglob("factor.py"):
                 try:
                     src = fp.read_text(encoding="utf-8")
@@ -315,7 +315,7 @@ def _upsert_factor_entity(
     stat = factor_py.stat()
 
     # relative source_path (directory, not file)
-    rel_dir = str(factor_py.parent.relative_to(_PROJECT_ROOT))
+    rel_dir = rel_to_project(factor_py.parent)
 
     # upsert entity
     entity = session.query(Entity).filter_by(
@@ -366,7 +366,7 @@ def _upsert_factor_entity(
     session.query(EntityArtifact).filter_by(entity_id=entity.id).delete()
 
     # code source artifact
-    code_rel = str(factor_py.relative_to(_PROJECT_ROOT))
+    code_rel = rel_to_project(factor_py)
     session.add(EntityArtifact(
         entity_id=entity.id,
         artifact_type="code_source",
@@ -573,7 +573,7 @@ def scan_factor_research() -> int:
                 code = data.get("factor_code", "")
                 if not code:
                     continue
-                rel_dir = str(manifest.parent.relative_to(_PROJECT_ROOT))
+                rel_dir = rel_to_project(manifest.parent)
                 entity = session.query(Entity).filter_by(
                     entity_type="factor_research", entity_code=code,
                 ).first()
@@ -673,7 +673,7 @@ def scan_strategy_standard() -> int:
                 code = meta.get("strategy_code", "")
                 if not code:
                     continue
-                rel_dir = str(strategy_py.parent.relative_to(_PROJECT_ROOT))
+                rel_dir = rel_to_project(strategy_py.parent)
                 stat = strategy_py.stat()
 
                 entity = session.query(Entity).filter_by(
@@ -753,7 +753,7 @@ def scan_strategy_research() -> int:
                 code = data.get("strategy_code", "")
                 if not code:
                     continue
-                rel_dir = str(manifest.parent.relative_to(_PROJECT_ROOT))
+                rel_dir = rel_to_project(manifest.parent)
                 entity = session.query(Entity).filter_by(
                     entity_type="strategy_research", entity_code=code,
                 ).first()
@@ -926,7 +926,7 @@ def scan_raw() -> int:
                         session.add(entity)
                     entity.display_name = dataset_dir.name
                     entity.category = source_dir.name
-                    entity.source_path = str(dataset_dir.relative_to(_PROJECT_ROOT))
+                    entity.source_path = rel_to_project(dataset_dir)
                     entity.scanned_at = now
                     count += 1
                 except Exception:
