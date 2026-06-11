@@ -73,7 +73,7 @@ interface BacktestReport {
 const DEFAULT_POOLS = ['all_market', 'csi800', 'hs300', 'csi500', 'csi1000'];
 const REBALANCE_PERIOD_OPTIONS = [5, 10, 20, 60];
 const DEFAULT_GROUPS = [20, 10, 5];
-const DEFAULT_LONG_METHODS = ['group_top', 'top50', 'top100'];
+const DEFAULT_LONG_METHODS = ['group_top', 'top30', 'top50', 'top100'];
 const DEFAULT_MODES = ['raw', 'neutralized'];
 const POOL_LABELS: Record<string, string> = {
   all_market: '全A',
@@ -95,6 +95,7 @@ const POOL_LABELS: Record<string, string> = {
 };
 const LONG_LABELS: Record<string, string> = {
   group_top: '分组多头',
+  top30: 'Top30',
   top50: 'Top50',
   top100: 'Top100',
 };

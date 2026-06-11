@@ -1099,6 +1099,20 @@ def _cell_build_lock(key: str) -> threading.Lock:
         return _CELL_BUILD_LOCKS.setdefault(key, threading.Lock())
 
 
+def _cell_long_methods(out_dir: Path) -> set[str]:
+    """cell 产物中已包含的多头口径 (long_nav.parquet 列名轻量探测)。"""
+    path = out_dir / "long_nav.parquet"
+    if not path.exists():
+        return set()
+    try:
+        import pyarrow.parquet as pq
+
+        cols = pq.read_schema(path).names
+    except Exception:  # noqa: BLE001
+        return set()
+    return {str(c)[: -len("_long_nav")] for c in cols if str(c).endswith("_long_nav") and str(c) != "long_nav"}
+
+
 def _build_cell_on_demand(
     meta: dict,
     cache_dir: Path,
@@ -1107,8 +1121,13 @@ def _build_cell_on_demand(
     *,
     start: str,
     end: str,
+    ensure_long_method: str | None = None,
 ) -> Path:
-    """同步构建单个缺失 cell (跑在 asyncio.to_thread 上), 落标准 analysis 域目录。"""
+    """同步构建单个 cell (跑在 asyncio.to_thread 上), 落标准 analysis 域目录。
+
+    ensure_long_method: 已有 cell 缺该多头口径列时强制重建补齐 (引擎默认
+    long_methods 集合扩展后旧 cell 的按需追平路径); 为 None 时按 meta 幂等跳过。
+    """
     from quant_core.factor.analysis_build import build_factor_cell, should_skip_cell
     from quant_core.factor.backtest import _load_frame, _normalize_frame
 
@@ -1121,7 +1140,10 @@ def _build_cell_on_demand(
 
     with _cell_build_lock(str(cell_dir)):
         score_mtime = score_path.stat().st_mtime
-        if should_skip_cell(cell_dir, cell, start=start, end=end, score_mtime=score_mtime):
+        if ensure_long_method:
+            if ensure_long_method in _cell_long_methods(cell_dir):
+                return cell_dir  # 并发请求已补齐
+        elif should_skip_cell(cell_dir, cell, start=start, end=end, score_mtime=score_mtime):
             return cell_dir  # 并发请求已构建
         score = _normalize_frame(_load_frame(score_path), "score")
         score_last_date = str(score.index.max())[:10] if len(score.index) else ""
@@ -1269,6 +1291,8 @@ async def factor_backtest_report(
     )
     computed_on_demand = False
     on_demand_warning: str | None = None
+    window_start = (start or ON_DEMAND_DEFAULT_START)[:10]
+    window_end = (end or datetime.now().date().isoformat())[:10]
     if cell is None:
         # 参数集未缓存 → 按需实时构建 (用户已确认接受单因子计算耗时)
         reject = _on_demand_reject_reason(desired_pool, desired_mode, int(rebalance_period), int(groups))
@@ -1279,8 +1303,6 @@ async def factor_backtest_report(
                 forward=int(rebalance_period),
                 groups=int(groups),
             )
-            window_start = (start or ON_DEMAND_DEFAULT_START)[:10]
-            window_end = (end or datetime.now().date().isoformat())[:10]
             try:
                 await asyncio.to_thread(
                     _build_cell_on_demand,
@@ -1315,6 +1337,37 @@ async def factor_backtest_report(
                 preprocess_mode=preprocess_mode,
                 analysis_name=analysis_name,
             )
+    else:
+        # cell 已缓存但缺所选多头口径列 (引擎 long_methods 集合扩展后旧 cell) → 强制重建补齐
+        from quant_core.factor.backtest import DEFAULT_LONG_METHODS as ENGINE_LONG_METHODS
+
+        requested_long_q = str(long_method or "group_top").strip().lower() or "group_top"
+        if (
+            cell["layout"] == "grid"
+            and requested_long_q in ENGINE_LONG_METHODS
+            and requested_long_q != "group_top"
+            and requested_long_q not in _cell_long_methods(Path(cell["path"]))
+            and _on_demand_reject_reason(desired_pool, desired_mode, int(rebalance_period), int(groups)) is None
+        ):
+            try:
+                await asyncio.to_thread(
+                    _build_cell_on_demand,
+                    meta,
+                    cache_dir,
+                    factor_code,
+                    AnalysisCell(
+                        universe=desired_pool,
+                        type=desired_mode,
+                        forward=int(rebalance_period),
+                        groups=int(groups),
+                    ),
+                    start=window_start,
+                    end=window_end,
+                    ensure_long_method=requested_long_q,
+                )
+                computed_on_demand = True
+            except Exception as exc:  # noqa: BLE001
+                on_demand_warning = f"补齐多头口径 {requested_long_q} 失败 ({type(exc).__name__}: {exc})；已回落展示已有口径。"
     out_dir = Path(cell["path"]) if cell is not None else cache_dir / analysis_name / pool / preprocess_mode / f"rebalance_{int(rebalance_period)}d"
     if cell is None or not out_dir.exists():
         raise HTTPException(
@@ -1375,6 +1428,13 @@ async def factor_backtest_report(
         ]
     if requested_long not in available_long_methods:
         requested_long = "group_top" if "group_top" in available_long_methods else (available_long_methods[0] if available_long_methods else "long")
+    # 下拉选项 = 实际产物口径 ∪ 引擎默认集 (缺失项选中时按需重建补齐); fallback 判断仍基于实际产物
+    from quant_core.factor.backtest import DEFAULT_LONG_METHODS as _ENGINE_LONGS
+
+    def _long_sort_key(m: str) -> tuple[int, int]:
+        return (0, 0) if m == "group_top" else (1, int(m[3:]) if m[3:].isdigit() else 9999)
+
+    available_long_methods = sorted(set(available_long_methods) | set(_ENGINE_LONGS), key=_long_sort_key)
 
     long_nav_col = f"{requested_long}_long_nav" if f"{requested_long}_long_nav" in long_df_raw.columns else "long_nav"
     benchmark_nav_col = f"{requested_long}_benchmark_nav" if f"{requested_long}_benchmark_nav" in long_df_raw.columns else "benchmark_nav"
