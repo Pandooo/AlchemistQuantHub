@@ -16,6 +16,8 @@ include:
   - agent/skills/strategy/**
   - agent/skills/data/matrix/**
   - agent/skills/data/dq/**
+  # 研究产物点对点共享 (pack 交付 / unpack 验收 — 研究员协作标准能力)
+  - agent/skills/handoff/**
   # 研究目录骨架 (git 层仅 README 规范; <author>/ 个人研究过程绝不入 dist)
   - factor/README.md
   - strategy/README.md

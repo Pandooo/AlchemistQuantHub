@@ -111,7 +111,7 @@ def _l1_compat(manifest: dict, root: Path, report: Report) -> None:
             continue
         lines.append(f"contract 依赖: {dep['name']} (contract_id={dep['contract_id']})")
     if not raw_root.exists() and any(d["delivery"] == "contract" for d in manifest["matrix_deps"]):
-        report.warn(".data/raw 不存在 — contract 重建前请先 bin/oss_sync.sh pull")
+        report.warn(".data/raw 不存在 — contract 重建前先同步 raw 镜像 (管理员: bin/oss_sync.sh pull; 研究员工作区: aqh data pull --raw <dataset>)")
     report.gate("L1 环境兼容", "PASS", lines)
 
 
