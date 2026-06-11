@@ -108,10 +108,12 @@ def _make_run_factor():
 
 
 def _resolve_factor_cache(match: dict, factor_code: str) -> Path:
-    """Resolve standard score cache; never starts calculation from Web sandbox."""
+    """Resolve standard score from the result domain; never starts calculation from Web sandbox."""
+    from quant_core.runtime.paths import factor_result_root
+
     style = match.get("style", match.get("category", "other"))
     name = match.get("name", factor_code.lower())
-    root = DATA_ROOT / "cache" / "factor" / style / name
+    root = factor_result_root() / style / name
     if (root / "score.parquet").exists():
         return root
     candidate = root / factor_code.upper()
@@ -121,8 +123,8 @@ def _resolve_factor_cache(match: dict, factor_code: str) -> Path:
     if len(candidates) == 1:
         return candidates[0].parent
     raise FileNotFoundError(
-        f"{factor_code} 缺少标准 score cache。Web 沙盒不实时计算因子；"
-        "请先通过因子页 Run 或 factor_standard CLI 生成 .data/cache/factor 产物。"
+        f"{factor_code} 缺少标准 score。Web 沙盒不实时计算因子；"
+        "请先通过因子页 Run 或 factor_standard CLI 生成 .data/factor/result 产物。"
     )
 
 

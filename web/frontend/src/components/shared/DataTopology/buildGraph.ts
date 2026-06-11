@@ -1,6 +1,6 @@
 import type { Node, Edge } from '@xyflow/react';
 import type { MatrixItem, MatrixClass, CacheFactorItem, RawSourceItem, RawDataset } from './types';
-import { MATRIX_CLASS_ORDER, MATRIX_CLASS_LABELS, MATRIX_CLASS_COLORS, RESEARCH_PROJECT_LABELS } from './types';
+import { MATRIX_CLASS_LABELS, MATRIX_CLASS_COLORS, RESEARCH_PROJECT_LABELS } from './types';
 
 export interface RawNodeData extends Record<string, unknown> {
   kind: 'raw_source' | 'raw_dataset';

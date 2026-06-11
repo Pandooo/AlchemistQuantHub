@@ -5,7 +5,6 @@ import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import type { Dayjs } from 'dayjs';
 import { apiFetch } from '../../../api/client';
-import FactorStyleTrajectoryChart from './FactorStyleTrajectoryChart';
 
 const { RangePicker } = DatePicker;
 const { Text } = Typography;
@@ -66,6 +65,13 @@ type DashboardResp = {
     style_count: number;
     avg_sharpe: number | null;
     avg_ic: number | null;
+  };
+  coverage?: {
+    score_only_count: number;
+    score_only_factors: string[];
+    no_score_count: number;
+    no_score_factors: string[];
+    backfill_command: string;
   };
   styles: { style: string; count: number }[];
   risk_return: MetricRow[];
@@ -446,7 +452,7 @@ const FactorGlobalDashboard: React.FC<Props> = ({ params, statusByCode = {}, onP
     <div style={{ height: '100%', minHeight: 0, overflow: 'auto', padding: 16, background: 'var(--bg)' }}>
       <div style={{ marginBottom: 12 }}>
         <Typography.Title level={4} style={{ margin: 0 }}>标准因子全局统计</Typography.Title>
-        <Text type="secondary">基于 factor_standard cache 的风格暴露与区间风险收益</Text>
+        <Text type="secondary">基于 factor_standard 标准回测产物的横截面风险收益统计 — 结构参数按需派生, 区间在线切片</Text>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 12, marginBottom: 16 }}>
         <Panel title="当前样本"><div style={{ padding: 12 }}><Statistic value={riskRows.length} loading={isFetching} /></div></Panel>
@@ -509,15 +515,27 @@ const FactorGlobalDashboard: React.FC<Props> = ({ params, statusByCode = {}, onP
         <Alert
           type="warning"
           showIcon
-          title={(data.warnings || []).join('；')}
+          message={(data.warnings || []).join('；')}
           style={{ marginBottom: 16 }}
         />
       )}
 
-      <FactorStyleTrajectoryChart
-        params={params}
-        onOpenFactor={onOpenFactor}
-      />
+      {(data.coverage?.score_only_count ?? 0) > 0 && data.coverage?.backfill_command && (
+        <Alert
+          type="info"
+          showIcon
+          message={`${data.coverage.score_only_count} 个因子在当前参数口径下仅有 score, 可通过 factor_standard pipeline 补齐回测产物`}
+          description={
+            <Text
+              copyable={{ text: data.coverage.backfill_command }}
+              style={{ fontFamily: 'var(--font-mono)', fontSize: 12, wordBreak: 'break-all' }}
+            >
+              {data.coverage.backfill_command}
+            </Text>
+          }
+          style={{ marginBottom: 16 }}
+        />
+      )}
 
       <Panel title="区间风险收益统计" extra={<Text type="secondary" style={{ fontSize: 11 }}>{params.startDate} - {params.endDate}</Text>}>
         <Table

@@ -195,8 +195,10 @@ def _check_artifact_drift(session, entity: Entity, now: str) -> list[dict]:
 
 
 def _detect_orphan_artifacts(session, events: list[dict], now: str) -> None:
-    """检测孤立缓存目录 (有 cache 但无对应 entity)."""
-    cache_root = _PROJECT_ROOT / ".data" / "cache" / "factor"
+    """检测孤立结果目录 (result 域有 score 但无对应 entity)."""
+    from quant_core.runtime.paths import factor_result_root
+
+    cache_root = factor_result_root()
     if not cache_root.exists():
         return
 
@@ -207,7 +209,8 @@ def _detect_orphan_artifacts(session, events: list[dict], now: str) -> None:
     }
 
     for cat_dir in cache_root.iterdir():
-        if not cat_dir.is_dir():
+        # research 是探索期临时结果保留目录, 不参与 orphan 检测
+        if not cat_dir.is_dir() or cat_dir.name == "research" or cat_dir.name.startswith("."):
             continue
         for factor_dir in cat_dir.iterdir():
             if not factor_dir.is_dir():

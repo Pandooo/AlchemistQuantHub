@@ -3,7 +3,7 @@ import { Handle, Position, type NodeProps } from '@xyflow/react';
 import { Tag } from 'antd';
 import { TableOutlined } from '@ant-design/icons';
 import type { MatrixNodeData } from '../buildGraph';
-import { MATRIX_CLASS_COLORS, MATRIX_CLASS_LABELS } from '../types';
+import { MATRIX_CLASS_COLORS } from '../types';
 
 interface Props extends NodeProps {
   data: MatrixNodeData;
