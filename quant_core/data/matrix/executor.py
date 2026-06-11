@@ -642,7 +642,6 @@ class MatrixBuildExecutor:
         raw_spec = None
         if build_spec.get("raw_dataset"):
             raw_spec = RawCatalog(
-                registry_path=self.project_root / "data" / "registry.yaml",
                 raw_root=self.project_root / ".data" / "raw",
             ).get(str(build_spec["raw_dataset"]))
 
