@@ -69,6 +69,8 @@ tests/*
 !tests/quant_core/
 !tests/quant_core/runtime/
 !tests/quant_core/runtime/*.py
+!tests/handoff/
+!tests/handoff/*.py
 !quant_core/factor/tests/
 !quant_core/factor/tests/*.py
 logs

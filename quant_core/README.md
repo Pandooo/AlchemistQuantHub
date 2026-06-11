@@ -19,6 +19,7 @@ quant_core/
 │   ├── validators.py             ★ validate_factor: AST 安全 + 元信息 + calc 签名 静态合规
 │   ├── templates.py              ★ DEFAULT_TEMPLATE + MULTI_FACTOR_* + render_default_template / render_multi_factor_template
 │   ├── dependency_graph.py       ★ FactorDependencyGraph / CacheRef / FactorDAGError 泛化依赖图原语
+│   ├── dep_scan.py               ★ research 目录数据依赖发现 (AST + 因子类加载 + SPEC 三层; compute/handoff 共用)
 │   ├── standard_register.py      ★ 标准因子注册 + StateIndex 写入 (register_factor_to_state_index)
 │   ├── ast_extractor.py          ★ 多因子 AST 拆散 (extract_single_factor_class, 标准化入库时用)
 │   └── ops/                      ★ 纯公式文档库 (无代码封装, P8; agent 在 calc 内手写 pandas)

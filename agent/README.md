@@ -28,7 +28,8 @@ agent/
 │   ├── web/
 │   ├── scaffold/                    plugin-build / audit / contract-audit / workflow-audit / evolve
 │   ├── core/                        quant_core improve / align / archive
-│   └── literature/                  文献筛选 / 粗读 + 三池 PoolManager (literature domain)
+│   ├── literature/                  文献筛选 / 粗读 + 三池 PoolManager (literature domain)
+│   └── handoff/                     研究交付 pack / unpack (gitignore 的 research + matrix 依赖点对点交付; 设计 DESIGN.md)
 ├── subagents/                       Claude/Codex 共用 subagent profile
 └── gateway/                         调度网关
     ├── scheduler.py
@@ -47,7 +48,7 @@ agent/
 | quant_core | auto-quant-core: improve | align | archive |
 | 全局脚手架 | plugin-build | audit / plugin-contract-audit / workflow-audit | evolve |
 
-总 skill 数 ≈ 30+ (含 literature 2 + data 10 + factor 7 + strategy 6 + model 7 + web 2 + compute 2 + scaffold 5)
+总 skill 数 ≈ 30+ (含 literature 2 + data 10 + factor 7 + strategy 6 + model 7 + web 2 + compute 2 + scaffold 5 + handoff 2)
 
 ## skill 路径约定
 
@@ -58,7 +59,7 @@ agent/skills/<domain>/<skill-name>/
 └── templates/              (可选) 文档模板
 ```
 
-`<domain>` ∈ data / factor / strategy / model / compute / web / scaffold / core / literature
+`<domain>` ∈ data / factor / strategy / model / compute / web / scaffold / core / literature / handoff
 
 ## plugin 路径约定
 

@@ -41,6 +41,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from agent.skills.compute.config import get_platform_config  # noqa: E402
+from quant_core.factor import dep_scan  # noqa: E402  (依赖发现已下沉, 见 quant_core/factor/dep_scan.py)
 
 
 # ── 目标发现 ──────────────────────────────────────────────────────────
@@ -124,64 +125,6 @@ def _scan_imports(py_file: Path) -> set[str]:
             if node.module:
                 modules.add(node.module.split(".")[0])
     return modules
-
-
-def _scan_matrix_deps(target_dir: Path) -> list[str]:
-    """扫描目标 .py 文件中的 matrix 数据依赖。
-
-    从以下模式提取 matrix 名:
-    - Dependency("matrix_name", ...) — BaseFactor 声明
-    - get_matrix("matrix_name") — MatrixAdapter 调用
-    - 字符串字面量匹配已有 matrix 文件
-    """
-    names: set[str] = set()
-    for py_file in target_dir.rglob("*.py"):
-        if "__pycache__" in py_file.parts:
-            continue
-        try:
-            text = py_file.read_text(encoding="utf-8")
-            tree = ast.parse(text)
-        except Exception:
-            continue
-
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.Call):
-                continue
-            func = node.func
-            is_dep = (isinstance(func, ast.Name) and func.id == "Dependency") or \
-                     (isinstance(func, ast.Attribute) and func.attr == "Dependency")
-            is_get = isinstance(func, ast.Attribute) and func.attr == "get_matrix"
-            if (is_dep or is_get) and node.args:
-                arg = node.args[0]
-                if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
-                    names.add(arg.value)
-
-        for m in re.finditer(r'get_matrix\s*\(\s*["\']([^"\']+)["\']', text):
-            names.add(m.group(1))
-
-    result = []
-    for n in sorted(names):
-        if any((layer_dir / f"{n}.parquet").exists() for layer_dir in DATA_LAYER_DIRS.values()):
-            result.append(n)
-    return result
-
-
-def _resolve_data_dep(name: str) -> dict | None:
-    for layer, layer_dir in DATA_LAYER_DIRS.items():
-        parquet = layer_dir / f"{name}.parquet"
-        if not parquet.exists():
-            continue
-        md_path = parquet.with_suffix(".md")
-        return {
-            "name": name,
-            "layer": layer,
-            "path": str(parquet.relative_to(ROOT)),
-            "metadata_path": str(md_path.relative_to(ROOT)),
-            "size_mb": round(_file_size_mb(parquet), 1),
-            "exists": True,
-            "metadata_exists": md_path.exists(),
-        }
-    return None
 
 
 def _detect_gpu_packages(target_dir: Path) -> list[str]:
@@ -293,31 +236,14 @@ def analyze(name: str) -> TargetDeps:
         sys.exit(1)
 
     entry_cmd, runner_script = _detect_entry(info)
-    matrix_names = _scan_matrix_deps(info.target_dir)
 
-    matrix_deps = []
-    total_mb = 0.0
-    for mn in matrix_names:
-        dep = _resolve_data_dep(mn)
-        if dep:
-            matrix_deps.append(dep)
-            total_mb += float(dep["size_mb"])
-
-    # SPEC.md 中声明但代码未直接引用的 matrix (从 §5 表格提取)
+    # 三层依赖发现 (AST + 因子类加载 + SPEC 兜底) — 已下沉 quant_core.factor.dep_scan
     spec_path = info.target_dir / "SPEC.md"
-    spec_rel = None
-    if spec_path.exists():
-        spec_rel = str(spec_path.relative_to(ROOT))
-        existing_names = {d["name"] for d in matrix_deps}
-        text = spec_path.read_text(encoding="utf-8")
-        for m in re.finditer(r'`([a-z][a-z0-9_]+_[a-z0-9_]+)`', text):
-            candidate = m.group(1)
-            if candidate in existing_names:
-                continue
-            dep = _resolve_data_dep(candidate)
-            if dep:
-                matrix_deps.append(dep)
-                total_mb += float(dep["size_mb"])
+    spec_rel = str(spec_path.relative_to(ROOT)) if spec_path.exists() else None
+    matrix_deps, dep_warnings = dep_scan.scan_research_deps(info.target_dir, root=ROOT)
+    for warning in dep_warnings:
+        print(f"[WARN] {warning}")
+    total_mb = sum(float(d.get("size_mb", 0)) for d in matrix_deps)
 
     # 预计算缓存
     cache_dir = None
