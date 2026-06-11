@@ -149,9 +149,13 @@ CLI:
 4. **交付方式判定** (hybrid 默认):
    - base matrix → **contract**: 用 `load_matrix_contracts_from_db()` + 名称匹配
      (含 `matrix_regex_json` 的 OTIV 多指标规则) 找到契约；
-     **预检**: 契约存在且 `status=auto_ready` → 进 `contracts/matrix_contracts.yaml`；
-     不满足 → **自动降级为 bundle** 并在 manifest 记 `downgraded_reason` (避免接收侧才发现
-     重建不了)。
+     **预检**: 契约存在、`status=auto_ready` 且接收侧可自动回放 — 有标准 build 节，
+     或 build 节缺失但 contract_id 在 `MatrixBuildExecutor` 的 `CUSTOM_BUILDER_CONTRACTS`
+     custom builder 白名单内 (universe membership / trading calendar / 行业矩阵等)
+     → 进 `contracts/matrix_contracts.yaml`；
+     不满足 (含 event-stream 等白名单外 custom 契约 — executor 对其返回
+     `skipped_unsupported_external` 不构建) → **自动降级为 bundle** 并在 manifest 记
+     `downgraded_reason` (避免接收侧才发现重建不了)。
    - temp_matrix → **一律 bundle** (重建依赖 owner 管线在场，契约不可独立回放)。
    - `--data-mode bundle`: 全部 parquet+.md 进包 (开箱即用，U 盘级交付)；
      `--data-mode contract`: 全部走契约，temp_matrix 仍强制 bundle 并警告。

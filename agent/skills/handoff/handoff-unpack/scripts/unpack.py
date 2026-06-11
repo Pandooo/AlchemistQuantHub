@@ -261,6 +261,12 @@ def _l2_import_contracts_and_build(
                 f"contract 重建失败: {dep['name']}: {exc}\n"
                 "  多为 raw 缺失 — 先 bin/oss_sync.sh pull 再重跑 unpack"
             )) from exc
+        if not dest.exists():
+            # executor 对白名单外 custom 契约返回 skipped_unsupported_external 而非报错 — 不许静默过门
+            raise GateFailure(6, (
+                f"contract 重建未产出 {dest.name} (status={result.status}, "
+                f"contract_id={result.contract_id}) — 契约不可自动回放, 请发送侧降级 bundle 重新打包"
+            ))
         lines.append(f"{dep['name']}: 凭契约重建 ({result.status})")
         # 重建区间 vs 发送侧实测区间比对 (R2: 不静默)
         sent_range = dep.get("date_range")

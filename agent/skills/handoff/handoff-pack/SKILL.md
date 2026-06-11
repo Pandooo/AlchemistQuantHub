@@ -49,8 +49,12 @@ depends-on:
   AST + SPEC 启发, 不完备。脚本打印候选清单后停下 — agent 必须 `AskUserQuestion`
   让用户确认/补充 (`--extra-matrix`), 确认后加 `--deps-confirmed` 重跑。
   factor 目标依赖来自类属性声明, 可信, 无此门。
-- **contract 预检自动降级**: 契约缺失或非 `auto_ready` 的 base matrix 自动降级 bundle
-  并记录 `downgraded_reason` (避免接收侧才发现重建不了); 摘要中的降级警告须转告用户。
+- **contract 预检自动降级**: 契约缺失、非 `auto_ready`、或不可自动回放 (build 节缺失
+  且 contract_id 不在 executor `CUSTOM_BUILDER_CONTRACTS` custom builder 白名单 —
+  如 event-stream 类依赖 owner 管线) 的 base matrix 自动降级 bundle 并记录
+  `downgraded_reason` (避免接收侧才发现重建不了); 摘要中的降级警告须转告用户。
+  白名单内的无 build 节契约 (universe membership / trading calendar / 行业矩阵等)
+  正常走 contract 交付。
 
 ## 输出
 
