@@ -21,6 +21,20 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DB_PATH = _PROJECT_ROOT / ".data" / "state_index.sqlite"  # sqlite fallback 落点
 
+
+def rel_to_project(path: Path | str) -> str:
+    """实体快照路径字段的统一序列化: 项目根内 → 相对路径 (既有格式),
+    根外 (worktree / paths.* 配绝对路径的数据池) → 绝对路径字符串。
+
+    历史教训 (2026-06-11): scanner/drift 直接 relative_to(_PROJECT_ROOT) 在
+    .data 指向项目外时抛 ValueError, 扫描中途崩溃可能把共享状态库的实体快照
+    清掉一半 — 路径序列化必须对项目外数据池容错。
+    """
+    try:
+        return str(Path(path).relative_to(_PROJECT_ROOT))
+    except ValueError:
+        return str(path)
+
 _engine: Engine | None = None
 _session_factory: sessionmaker | None = None
 

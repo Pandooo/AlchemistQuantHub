@@ -48,6 +48,7 @@ interface BacktestReport {
   available_label_horizons: string[];
   date_range: { start: string | null; end: string | null };
   warnings: string[];
+  computed_on_demand?: boolean;
   summary: Record<string, number | string | null>;
   period_labels: Record<string, number | string | null>[];
   coverage_meta?: {
@@ -67,7 +68,9 @@ interface BacktestReport {
   };
 }
 
-const DEFAULT_POOLS = ['all_market', 'csi2000', 'csi1000', 'csi800', 'csi500', 'hs300', 'sse50', 'a500'];
+// 与后端按需计算支持集对齐 (quant_core.factor.analysis_build.UNIVERSE_SPECS):
+// 选中未缓存的组合时后端实时回测并缓存
+const DEFAULT_POOLS = ['all_market', 'csi800', 'hs300', 'csi500', 'csi1000'];
 const REBALANCE_PERIOD_OPTIONS = [5, 10, 20, 60];
 const DEFAULT_GROUPS = [20, 10, 5];
 const DEFAULT_LONG_METHODS = ['group_top', 'top50', 'top100'];
@@ -109,25 +112,38 @@ const HORIZON_LABELS: Record<string, string> = {
   '3y': '3年',
 };
 
+// Highcharts 12 不支持 '{value:.0%}' 百分比 format spec (输出字面量 '.0%'), 统一用 formatter
+const VIZ_PCT_HELPERS = `
+const pct = (v, d) => (v == null || !isFinite(v) ? '-' : (v * 100).toFixed(d) + '%');
+const pctAxis = (d) => function () { return pct(this.value, d); };
+const pctPoint = (d) => function () {
+  return '<span style="color:' + this.color + '">\\u25CF</span> ' + this.series.name +
+    ': <b>' + pct(this.y, d) + '</b><br/>';
+};
+`;
+
 const VIZ_LONG = `
+${VIZ_PCT_HELPERS}
 return {
   chart: { type: 'line' },
   yAxis: [
-    { title: { text: '净值' }, opposite: false },
-    { title: { text: '回撤' }, opposite: true, labels: { format: '{value:.0%}' } }
+    { title: { text: '累计收益' }, opposite: false, labels: { formatter: pctAxis(0) } },
+    { title: { text: '回撤' }, opposite: true, labels: { formatter: pctAxis(0) } }
   ],
-  tooltip: { valueDecimals: 4 },
   plotOptions: { area: { fillOpacity: 0.18, lineWidth: 1 } },
   series: (result.series || []).map((s) => ({
     ...s,
     type: s.type || 'line',
     yAxis: s.yAxis || 0,
-    tooltip: { valueDecimals: s.yAxis === 1 ? 2 : 4, valueSuffix: s.yAxis === 1 ? '%' : '' }
+    // 净值序列 (yAxis 0) → 累计收益率; 回撤序列 (yAxis 1) 本身已是比率
+    data: (s.yAxis || 0) === 0 ? (s.data || []).map((p) => [p[0], p[1] - 1]) : s.data,
+    tooltip: { pointFormatter: pctPoint(2) }
   }))
 };
 `;
 
 const VIZ_GROUP_NAV = `
+${VIZ_PCT_HELPERS}
 const parseGroupIndex = (name, fallback) => {
   const text = String(name || '');
   const match = text.match(/(?:^|[^0-9])g(?:roup)?\\s*0*(\\d+)/i) || text.match(/0*(\\d+)$/);
@@ -140,7 +156,11 @@ const groupColor = (index, total) => {
   const end = [220, 38, 38];
   return 'rgb(' + lerp(start[0], end[0], t) + ',' + lerp(start[1], end[1], t) + ',' + lerp(start[2], end[2], t) + ')';
 };
-const seriesRaw = result.series || [];
+// 净值序列 → 累计收益率 (坐标轴/图例统一百分比口径)
+const seriesRaw = (result.series || []).map((s) => ({
+  ...s,
+  data: (s.data || []).map((p) => Array.isArray(p) ? [p[0], p[1] - 1] : p)
+}));
 const groupTotal = Math.max(
   seriesRaw.length,
   ...seriesRaw.map((s, i) => parseGroupIndex(s.name, i)).filter(Number.isFinite)
@@ -153,8 +173,7 @@ const yValues = seriesRaw.flatMap((s) => (s.data || []).map((point) => {
 const yMin = yValues.length ? Math.min(...yValues) : undefined;
 return {
   chart: { type: 'line' },
-  yAxis: { title: { text: '分组净值' }, min: yMin, startOnTick: false },
-  tooltip: { valueDecimals: 4 },
+  yAxis: { title: { text: '累计收益' }, min: yMin, startOnTick: false, labels: { formatter: pctAxis(0) } },
   legend: { enabled: true },
   series: seriesRaw.map((s, i) => {
     const groupIndex = parseGroupIndex(s.name, i);
@@ -165,13 +184,15 @@ return {
       dashStyle: middleGroup ? 'ShortDash' : 'Solid',
       lineWidth: middleGroup ? 1.4 : 2.2,
       opacity: middleGroup ? 0.5 : 1,
-      states: { hover: { lineWidthPlus: 1.4 } }
+      states: { hover: { lineWidthPlus: 1.4 } },
+      tooltip: { pointFormatter: pctPoint(2) }
     };
   })
 };
 `;
 
 const VIZ_GROUP_BAR = `
+${VIZ_PCT_HELPERS}
 const parseGroupIndex = (name, fallback) => {
   const text = String(name || '');
   const match = text.match(/(?:^|[^0-9])g(?:roup)?\\s*0*(\\d+)/i) || text.match(/0*(\\d+)$/);
@@ -196,8 +217,8 @@ const data = rows.map((d, i) => {
 return {
   chart: { type: 'column' },
   xAxis: { type: 'category', labels: { rotation: -45 } },
-  yAxis: { title: { text: '区间累计收益' }, labels: { format: '{value:.1%}' } },
-  tooltip: { pointFormat: '<b>{point.y:.2%}</b>' },
+  yAxis: { title: { text: '区间累计收益' }, labels: { formatter: pctAxis(1) } },
+  tooltip: { pointFormatter: pctPoint(2) },
   series: [{ name: '分组累计收益', data }]
 };
 `;
@@ -215,11 +236,11 @@ return {
 `;
 
 const VIZ_COVERAGE = `
+${VIZ_PCT_HELPERS}
 return {
   chart: { type: 'line' },
-  yAxis: { title: { text: '覆盖率' }, labels: { format: '{value:.0%}' }, min: 0, max: 1 },
-  tooltip: { valueDecimals: 4 },
-  series: result.series || []
+  yAxis: { title: { text: '覆盖率' }, labels: { formatter: pctAxis(0) }, min: 0, max: 1 },
+  series: (result.series || []).map((s) => ({ ...s, tooltip: { pointFormatter: pctPoint(1) } }))
 };
 `;
 
@@ -252,18 +273,19 @@ const FilterField: React.FC<{ label: string; children: React.ReactNode; width?: 
 
 const ChartBox: React.FC<{
   title: string;
-  height: number;
+  height?: number;
+  /** CSS aspect-ratio (如 '16 / 9'), 设置后高度随容器宽度自适应, height 退化为 minHeight */
+  aspect?: string;
   vizCode: string;
   result: Record<string, unknown>;
   empty?: boolean;
   renderType?: 'highstock' | 'highcharts';
-}> = ({ title, height, vizCode, result, empty, renderType = 'highstock' }) => (
+}> = ({ title, height = 320, aspect, vizCode, result, empty, renderType = 'highstock' }) => (
   <div style={{
     border: '1px solid var(--line)',
     borderRadius: 6,
     overflow: 'hidden',
     background: 'var(--bg-panel)',
-    minHeight: height + 34,
   }}>
     <div style={{
       height: 34,
@@ -276,7 +298,7 @@ const ChartBox: React.FC<{
     }}>
       {title}
     </div>
-    <div style={{ height }}>
+    <div style={aspect ? { aspectRatio: aspect, minHeight: height } : { height }}>
       {empty ? (
         <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="无可用产物" />
@@ -443,7 +465,7 @@ const FactorQuickCheck: React.FC<Props> = ({ factor, focus = 'backtest' }) => {
     return (
       <div style={{ height: '100%', overflow: 'auto', background: 'var(--bg)' }}>
         {renderToolbar()}
-        <Alert type="warning" showIcon title="暂无标准回测报告" description={msg} style={{ margin: 16 }} />
+        <Alert type="warning" showIcon title="回测报告加载失败" description={msg} style={{ margin: 16 }} />
       </div>
     );
   }
@@ -478,6 +500,14 @@ const FactorQuickCheck: React.FC<Props> = ({ factor, focus = 'backtest' }) => {
       {renderToolbar(report)}
 
       <div style={{ padding: 16 }}>
+        {isFetching && (
+          <Alert
+            type="info"
+            showIcon
+            title="正在加载所选参数集…未缓存的参数组合会实时回测（首次约 10~60 秒），完成后自动缓存，后续切换秒开。"
+            style={{ marginBottom: 16 }}
+          />
+        )}
         {report.warnings.length > 0 && (
           <Alert
             type="warning"
@@ -502,8 +532,9 @@ const FactorQuickCheck: React.FC<Props> = ({ factor, focus = 'backtest' }) => {
           <>
             <div style={{ marginBottom: 16 }}>
               <ChartBox
-                title="多头绝对收益 / 相对基准收益 / 回撤"
-                height={420}
+                title="多头累计收益 / 相对基准收益 / 回撤"
+                aspect="16 / 9"
+                height={480}
                 vizCode={VIZ_LONG}
                 result={chartResult({ series: longSeries })}
                 empty={longSeries.length === 0}
@@ -517,7 +548,7 @@ const FactorQuickCheck: React.FC<Props> = ({ factor, focus = 'backtest' }) => {
               marginBottom: 16,
             }}>
               <ChartBox
-                title={`${report.groups}组收益时序`}
+                title={`${report.groups}组累计收益时序`}
                 height={370}
                 vizCode={VIZ_GROUP_NAV}
                 result={chartResult({ series: groupSeries })}

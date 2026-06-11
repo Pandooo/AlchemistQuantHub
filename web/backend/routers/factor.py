@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import ast
+import asyncio
 import csv
 import json
 import math
@@ -13,6 +14,7 @@ import signal
 import shlex
 import sys
 import textwrap
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -36,7 +38,12 @@ router = APIRouter(tags=["factor"])
 class SaveCodePayload(BaseModel):
     code: str
 
-from quant_core.factor.analysis_store import decode_cell, factor_analysis_dir, is_cell_name
+from quant_core.factor.analysis_store import (
+    AnalysisCell,
+    decode_cell,
+    factor_analysis_dir,
+    is_cell_name,
+)
 from quant_core.runtime.paths import factor_analysis_root, factor_code_root, factor_result_root
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -46,6 +53,14 @@ OPERATORS_DIR = PROJECT_ROOT / "quant_core" / "factor" / "ops" / "operators"
 MATRIX_DIR = PROJECT_ROOT / ".data" / "matrix"
 CACHE_ROOT = factor_result_root()      # settings paths.factor.result 派生
 ANALYSIS_ROOT = factor_analysis_root() # settings paths.factor.analysis 派生 (参数网格回测缓存)
+
+
+def _rel_display(path: Path) -> str:
+    """展示用路径: 项目根内 → 相对路径; 根外 (paths.* 配绝对路径数据池) → 绝对路径。"""
+    try:
+        return str(Path(path).relative_to(PROJECT_ROOT))
+    except ValueError:
+        return str(path)
 
 
 def _list_standard_factors() -> list[dict]:
@@ -320,7 +335,7 @@ async def save_detail(factor_code: str, payload: SaveCodeConfirmPayload):
     return {
         "ok": True,
         "factor_code": src_meta["factor_code"],
-        "path": str(final_fp.relative_to(PROJECT_ROOT)),
+        "path": _rel_display(final_fp),
         "bytes": len(payload.code.encode("utf-8")),
         "mtime": datetime.fromtimestamp(final_fp.stat().st_mtime).isoformat(timespec="seconds"),
         "meta": src_meta,
@@ -501,7 +516,7 @@ def _scan_research_factors() -> list[dict]:
             if has_standard:
                 phase = "standard"
 
-            rel_path = str(factor_dir.relative_to(PROJECT_ROOT))
+            rel_path = _rel_display(factor_dir)
             merged = {**spec_info}
             merged.update({
                 "name": name,
@@ -864,7 +879,7 @@ def _standard_cache_dir_for(factor_code: str) -> tuple[Path, dict]:
         else:
             raise HTTPException(
                 status_code=404,
-                detail=f"{factor_code} 缺少标准缓存 score.parquet: {cache_dir.relative_to(PROJECT_ROOT)}",
+                detail=f"{factor_code} 缺少标准缓存 score.parquet: {_rel_display(cache_dir)}",
             )
     return cache_dir, meta
 
@@ -1016,6 +1031,115 @@ def _select_analysis_cell_from_cells(
     return best
 
 
+def _exact_cell_match(
+    cells: list[dict],
+    *,
+    pool: str,
+    preprocess_mode: str,
+    rebalance_period: int,
+    groups: int,
+) -> dict | None:
+    """结构参数四元组在 grid/analysis 布局中的精确命中 (按需计算的 miss 判定)。"""
+    for cell in cells:
+        if cell["layout"] not in ("grid", "analysis"):
+            continue
+        if (
+            str(cell["pool"]) == pool
+            and str(cell["preprocess_mode"]) == preprocess_mode
+            and int(cell["rebalance_period"]) == int(rebalance_period)
+            and _cell_group(cell) == int(groups)
+        ):
+            return cell
+    return None
+
+
+# ── 按需实时计算 (用户选中未缓存参数集时, 单 cell 同步构建) ──
+# 共享面板按 (start, end) 窗口缓存最近一份 (全市场面板约数百 MB, 只留一窗口);
+# per-cell 锁防止同一参数集并发重算。
+_ONDEMAND_STATE: dict = {"window": None, "panels": None}
+_ONDEMAND_PANELS_LOCK = threading.Lock()
+_CELL_BUILD_LOCKS: dict[str, threading.Lock] = {}
+_CELL_BUILD_GUARD = threading.Lock()
+
+ON_DEMAND_TYPES = ("raw", "neutralized")
+ON_DEMAND_FORWARD_RANGE = (1, 120)
+ON_DEMAND_GROUPS_RANGE = (2, 50)
+ON_DEMAND_DEFAULT_START = "2026-01-01"  # 与 analysis_grid 首批 YTD 跑批窗口一致
+
+
+def _on_demand_reject_reason(pool: str, preprocess_mode: str, rebalance_period: int, groups: int) -> str | None:
+    """返回 None 表示该参数集可按需构建, 否则给出拒绝理由。"""
+    from quant_core.factor.analysis_build import supported_universes
+
+    if pool not in supported_universes():
+        return f"universe {pool!r} 本地无成分 matrix (支持: {', '.join(supported_universes())})"
+    if preprocess_mode not in ON_DEMAND_TYPES:
+        return f"处理口径 {preprocess_mode!r} 不支持 (raw / neutralized)"
+    if not (ON_DEMAND_FORWARD_RANGE[0] <= int(rebalance_period) <= ON_DEMAND_FORWARD_RANGE[1]):
+        return f"窗口期 {rebalance_period} 超出范围 {ON_DEMAND_FORWARD_RANGE}"
+    if not (ON_DEMAND_GROUPS_RANGE[0] <= int(groups) <= ON_DEMAND_GROUPS_RANGE[1]):
+        return f"分组数 {groups} 超出范围 {ON_DEMAND_GROUPS_RANGE}"
+    return None
+
+
+def _ondemand_shared_panels(start: str, end: str) -> dict:
+    """共享面板缓存 (最近一个窗口); 持锁加载, 并发请求等待同一份。"""
+    from quant_core.factor.analysis_build import load_shared_panels
+
+    key = (start, end)
+    with _ONDEMAND_PANELS_LOCK:
+        if _ONDEMAND_STATE["window"] != key or _ONDEMAND_STATE["panels"] is None:
+            _ONDEMAND_STATE["panels"] = load_shared_panels(start, end)
+            _ONDEMAND_STATE["window"] = key
+        return _ONDEMAND_STATE["panels"]
+
+
+def _cell_build_lock(key: str) -> threading.Lock:
+    with _CELL_BUILD_GUARD:
+        return _CELL_BUILD_LOCKS.setdefault(key, threading.Lock())
+
+
+def _build_cell_on_demand(
+    meta: dict,
+    cache_dir: Path,
+    factor_code: str,
+    cell: AnalysisCell,
+    *,
+    start: str,
+    end: str,
+) -> Path:
+    """同步构建单个缺失 cell (跑在 asyncio.to_thread 上), 落标准 analysis 域目录。"""
+    from quant_core.factor.analysis_build import build_factor_cell, should_skip_cell
+    from quant_core.factor.backtest import _load_frame, _normalize_frame
+
+    category = str(meta.get("category") or meta.get("style") or "other").lower()
+    name = str(meta.get("name") or factor_code.lower())
+    cell_dir = factor_analysis_dir(category, name) / cell.name
+    score_path = cache_dir / "score.parquet"
+    if not score_path.exists():
+        raise FileNotFoundError(f"score 缺失: {score_path}")
+
+    with _cell_build_lock(str(cell_dir)):
+        score_mtime = score_path.stat().st_mtime
+        if should_skip_cell(cell_dir, cell, start=start, end=end, score_mtime=score_mtime):
+            return cell_dir  # 并发请求已构建
+        score = _normalize_frame(_load_frame(score_path), "score")
+        score_last_date = str(score.index.max())[:10] if len(score.index) else ""
+        panels = _ondemand_shared_panels(start, end)
+        build_factor_cell(
+            score,
+            cell,
+            cell_dir,
+            panels,
+            factor_code=factor_code,
+            start=start,
+            end=end,
+            score_mtime=score_mtime,
+            score_last_date=score_last_date,
+        )
+    return cell_dir
+
+
 def _shared_artifact_path(out_dir: Path, name: str) -> Path:
     """Resolve deduped analysis artifacts from period/mode/pool levels."""
     candidates = [
@@ -1055,7 +1179,7 @@ def _backtest_report_missing_detail(factor_code: str, out_dir: Path) -> str:
         rel = out_dir
     return (
         f"{factor_code} 缺少标准回测产物: {rel}。"
-        "Web 不在请求线程内实时计算因子/回测；请运行 "
+        "常见原因: score.parquet 缺失或实时计算不可用；可运行 "
         "`python -m data.pipeline.sources.factor_standard.analysis_grid "
         f"--start <YYYY-MM-DD> --factors {factor_code}` 生成参数网格缓存。"
     )
@@ -1100,8 +1224,7 @@ def _analysis_missing_detail(
         return (
             f"{factor_code} 暂无 {pool}/{preprocess_mode}/{rebalance_period}D/{groups}组 标准回测产物；"
             f"当前该口径已生成分组: {', '.join(str(g) for g in available_groups)}。"
-            "Web 不在请求线程内实时计算因子/回测；请切换到已有分组，或通过 factor_standard backtest "
-            f"生成 {groups} 组产物。"
+            f"实时计算未能补齐该参数集；请切换到已有分组，或通过 analysis_grid 生成 {groups} 组产物。"
         )
     if cells:
         facets = _analysis_facets(cells)
@@ -1135,14 +1258,63 @@ async def factor_backtest_report(
     root_cache_dir, meta = _standard_cache_dir_for(factor_code)
     cache_dir = _score_cache_dir_for_report(root_cache_dir, factor_code)
     factor_cells = _all_cells_for_factor(meta, cache_dir)
-    cell = _select_analysis_cell_from_cells(
+    desired_pool = (pool or "all_market").strip()
+    desired_mode = (preprocess_mode or "raw").strip()
+    cell = _exact_cell_match(
         factor_cells,
-        rebalance_period=rebalance_period,
-        groups=groups,
-        pool=pool,
-        preprocess_mode=preprocess_mode,
-        analysis_name=analysis_name,
+        pool=desired_pool,
+        preprocess_mode=desired_mode,
+        rebalance_period=int(rebalance_period),
+        groups=int(groups),
     )
+    computed_on_demand = False
+    on_demand_warning: str | None = None
+    if cell is None:
+        # 参数集未缓存 → 按需实时构建 (用户已确认接受单因子计算耗时)
+        reject = _on_demand_reject_reason(desired_pool, desired_mode, int(rebalance_period), int(groups))
+        if reject is None:
+            build_cell = AnalysisCell(
+                universe=desired_pool,
+                type=desired_mode,
+                forward=int(rebalance_period),
+                groups=int(groups),
+            )
+            window_start = (start or ON_DEMAND_DEFAULT_START)[:10]
+            window_end = (end or datetime.now().date().isoformat())[:10]
+            try:
+                await asyncio.to_thread(
+                    _build_cell_on_demand,
+                    meta,
+                    cache_dir,
+                    factor_code,
+                    build_cell,
+                    start=window_start,
+                    end=window_end,
+                )
+            except Exception as exc:  # noqa: BLE001
+                raise HTTPException(
+                    status_code=500,
+                    detail=f"{factor_code} 参数集 {build_cell.name} 实时计算失败: {type(exc).__name__}: {exc}",
+                ) from exc
+            computed_on_demand = True
+            factor_cells = _all_cells_for_factor(meta, cache_dir)
+            cell = _exact_cell_match(
+                factor_cells,
+                pool=desired_pool,
+                preprocess_mode=desired_mode,
+                rebalance_period=int(rebalance_period),
+                groups=int(groups),
+            )
+        else:
+            on_demand_warning = f"所选参数集无法实时计算: {reject}；已回落展示最接近的已缓存口径。"
+            cell = _select_analysis_cell_from_cells(
+                factor_cells,
+                rebalance_period=rebalance_period,
+                groups=groups,
+                pool=pool,
+                preprocess_mode=preprocess_mode,
+                analysis_name=analysis_name,
+            )
     out_dir = Path(cell["path"]) if cell is not None else cache_dir / analysis_name / pool / preprocess_mode / f"rebalance_{int(rebalance_period)}d"
     if cell is None or not out_dir.exists():
         raise HTTPException(
@@ -1214,9 +1386,9 @@ async def factor_backtest_report(
         long_df,
         long_chart_cols,
         {
-            long_nav_col: f"{requested_long} 多头净值",
-            benchmark_nav_col: "基准净值",
-            relative_nav_col: "相对基准净值",
+            long_nav_col: f"{requested_long} 多头累计收益",
+            benchmark_nav_col: "基准累计收益",
+            relative_nav_col: "相对基准累计收益",
         },
     )
     for col, name in [
@@ -1287,15 +1459,20 @@ async def factor_backtest_report(
             date_min = d0 if date_min is None else min(date_min, d0)
             date_max = d1 if date_max is None else max(date_max, d1)
 
+    from quant_core.factor.analysis_build import supported_universes
+
     available_cells = factor_cells
     available_pairs = [
         (int(item["rebalance_period"]), int(item["groups"] or groups))
         for item in available_cells
     ]
-    available_rebalance_periods = sorted({p for p, _ in available_pairs}) or [rebalance_period]
-    available_groups = sorted({g for _, g in available_pairs}, reverse=True) or [groups]
-    available_pools = sorted({str(item["pool"]) for item in available_cells}) or [str(cell["pool"])]
-    available_modes = sorted({str(item["preprocess_mode"]) for item in available_cells}) or [str(cell["preprocess_mode"])]
+    # facets = 已缓存口径 ∪ 可按需实时计算口径 (universe 以本地成分 matrix 支持集为准)
+    available_rebalance_periods = sorted({p for p, _ in available_pairs} | {5, 10, 20, 60})
+    available_groups = sorted({g for _, g in available_pairs} | {5, 10, 20}, reverse=True)
+    available_pools = sorted(
+        ({str(item["pool"]) for item in available_cells} - {"legacy"}) | set(supported_universes())
+    )
+    available_modes = sorted({str(item["preprocess_mode"]) for item in available_cells} | set(ON_DEMAND_TYPES))
     available_label_horizons: list[str] = []
     label_rows: list[dict] = []
     if not period_labels.empty:
@@ -1360,13 +1537,18 @@ async def factor_backtest_report(
                     selected_summary["relative_annualized_return"] = relative_annualized
 
     warnings = list(warnings or [])
-    warnings.append("Web 仅读取 factor_standard 标准产物；因子值计算与 score 回测由 quant_core.factor pipeline 调度完成。")
+    if on_demand_warning:
+        warnings.append(on_demand_warning)
+    if computed_on_demand:
+        warnings.append(
+            f"该参数集为本次请求实时计算 (窗口 {window_start}~{window_end})，已缓存到 analysis 域，后续访问直接命中。"
+        )
 
     return {
         "factor_code": str(meta.get("factor_code") or factor_code).upper(),
         "factor_name": meta.get("factor_name") or meta.get("name") or factor_code,
         "round": "standard_cache",
-        "result_path": str(out_dir.relative_to(PROJECT_ROOT)),
+        "result_path": _rel_display(out_dir),
         "analysis_name": cell["analysis_name"],
         "pool": cell["pool"],
         "preprocess_mode": cell["preprocess_mode"],
@@ -1382,6 +1564,7 @@ async def factor_backtest_report(
         "available_label_horizons": available_label_horizons or ["1w", "1m", "1q", "half_year", "1y", "ytd", "3y"],
         "date_range": {"start": date_min, "end": date_max},
         "warnings": warnings,
+        "computed_on_demand": computed_on_demand,
         "summary": selected_summary,
         "period_labels": label_rows,
         "coverage_meta": {
@@ -1706,8 +1889,8 @@ def _period_snapshot_rows_for_factor(
                         "metric_horizon": metric_horizon,
                         "metric_date": year,
                         "metric_source": "summary_by_year",
-                        "result_path": str(out_dir.relative_to(PROJECT_ROOT)),
-                        "cache_path": str(cache_dir.relative_to(PROJECT_ROOT)),
+                        "result_path": _rel_display(out_dir),
+                        "cache_path": _rel_display(cache_dir),
                         "cumulative_return": _metric_value(selected, "cumulative_return", "long_cumulative_return"),
                         "relative_return": _metric_value(selected, "relative_return", "long_relative_return"),
                         "annualized_return": _metric_value(selected, "annualized_return", "long_annualized_return"),
@@ -1773,8 +1956,8 @@ def _period_snapshot_rows_for_factor(
             "metric_horizon": horizon,
             "metric_date": str(selected.get("date", ""))[:10],
             "metric_source": "period_labels",
-            "result_path": str(out_dir.relative_to(PROJECT_ROOT)),
-            "cache_path": str(cache_dir.relative_to(PROJECT_ROOT)),
+            "result_path": _rel_display(out_dir),
+            "cache_path": _rel_display(cache_dir),
             "cumulative_return": _metric_value(selected, "cumulative_return", "long_cumulative_return"),
             "relative_return": _metric_value(selected, "relative_return", "long_relative_return"),
             "annualized_return": _metric_value(selected, "annualized_return", "long_annualized_return"),
@@ -1871,8 +2054,8 @@ def _analysis_metric_row(
         "metric_horizon": selected.get("metric_horizon") or horizon,
         "metric_date": selected.get("metric_date") or "",
         "metric_source": selected.get("metric_source") or "",
-        "result_path": str(out_dir.relative_to(PROJECT_ROOT)),
-        "cache_path": str(cache_dir.relative_to(PROJECT_ROOT)),
+        "result_path": _rel_display(out_dir),
+        "cache_path": _rel_display(cache_dir),
         "cumulative_return": _metric_value(selected, "cumulative_return", "long_cumulative_return"),
         "relative_return": _metric_value(selected, "relative_return", "long_relative_return"),
         "annualized_return": _metric_value(selected, "annualized_return", "long_annualized_return"),

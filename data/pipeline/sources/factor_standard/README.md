@@ -8,7 +8,7 @@
 |---|---|---|
 | `agent/skills/factor/standard/` (skill) | 写入当前标准包结构 `factor.py` / 可选 `train.py`, 通过 StateIndex 维护实体属性与模型策略 | 用户跑 `/auto-factor-replicate:standard` |
 | **`data/pipeline/sources/factor_standard/`** (本模块) | `scan_factor_standard()` 落 SQLite → 跑 `FactorRunner` 落 score cache → 跑 `run_score_backtest()` 落回测 parquet + charts | standardize.py 自动调; 后续 cli 手动 / gateway cron 触发 |
-| **`analysis_grid.py`** (本模块) | 参数网格回测跑批: 全部 standard 因子 raw score × canonical 网格 (3 universe × 2 type × 3 forward × 2 groups, 见 `quant_core.factor.analysis_store`) → `{paths.factor.analysis}/<cat>/<name>/<cell>/` 落 group_nav/ic_series/meta; 共享面板摊薄 IO, meta 幂等跳过, legacy 单一回测口径 | `python -m data.pipeline.sources.factor_standard.analysis_grid --start <YYYY-MM-DD>` (Web dashboard 缺口提示同此命令) |
+| **`analysis_grid.py`** (本模块) | 参数网格回测跑批: 全部 standard 因子 raw score × canonical 网格 (3 universe × 2 type × 3 forward × 2 groups, 见 `quant_core.factor.analysis_store`) → `{paths.factor.analysis}/<cat>/<name>/<cell>/` 落 group_nav/ic_series/meta; 单 cell 构建核心 (面板加载/回测参数/meta/幂等) 在 `quant_core.factor.analysis_build`, 与 Web backtest-report 按需实时计算共用, 本脚本只做任务列举 + multiprocessing 编排 | `python -m data.pipeline.sources.factor_standard.analysis_grid --start <YYYY-MM-DD>` (Web dashboard 缺口提示同此命令; Web 选中未缓存参数集时按需单 cell 实时补齐) |
 
 ## 触发链 (M2 当前态)
 
