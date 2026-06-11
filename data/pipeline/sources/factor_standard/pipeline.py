@@ -59,7 +59,7 @@ _STANDARD_ROOT = factor_code_root()      # settings paths.factor.code 派生
 _FACTOR_CACHE_ROOT = factor_result_root()  # settings paths.factor.result 派生
 
 _DEFAULT_CLOSE_FIELD = "ricequant_cn_eq_stock_quote_1d_close"
-_DEFAULT_SIZE_FIELD = "ricequant_cn_eq_stock_valuation_1d_a_share_market_val"
+_DEFAULT_SIZE_FIELD = "ricequant_cn_eq_stock_valuation_1d_market_cap"
 _DEFAULT_ANALYSIS_NAME = "analysis"
 _DEFAULT_ANALYSIS_POOLS = (
     "all_market",

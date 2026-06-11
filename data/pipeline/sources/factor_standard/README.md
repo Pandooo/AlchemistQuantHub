@@ -8,6 +8,7 @@
 |---|---|---|
 | `agent/skills/factor/standard/` (skill) | 写入当前标准包结构 `factor.py` / 可选 `train.py`, 通过 StateIndex 维护实体属性与模型策略 | 用户跑 `/auto-factor-replicate:standard` |
 | **`data/pipeline/sources/factor_standard/`** (本模块) | `scan_factor_standard()` 落 SQLite → 跑 `FactorRunner` 落 score cache → 跑 `run_score_backtest()` 落回测 parquet + charts | standardize.py 自动调; 后续 cli 手动 / gateway cron 触发 |
+| **`analysis_grid.py`** (本模块) | 参数网格回测跑批: 全部 standard 因子 raw score × canonical 网格 (3 universe × 2 type × 3 forward × 2 groups, 见 `quant_core.factor.analysis_store`) → `{paths.factor.analysis}/<cat>/<name>/<cell>/` 落 group_nav/ic_series/meta; 共享面板摊薄 IO, meta 幂等跳过, legacy 单一回测口径 | `python -m data.pipeline.sources.factor_standard.analysis_grid --start <YYYY-MM-DD>` (Web dashboard 缺口提示同此命令) |
 
 ## 触发链 (M2 当前态)
 
@@ -25,7 +26,7 @@ standardize.py
         ↓   → 只建立 score cache 与回测产物; incremental_ready=false, 不触发 FactorRunner 重算
         ↓ matrix_derived / 显式区间 / 禁用 seed: init_factor(factor_code)
         ↓   → FactorRunner.run(start, end) 跑完整区间
-        ↓ 落 .data/cache/factor/{style}/{factor_name}/score.parquet + meta.md
+        ↓ 落 {paths.factor.result}/{category}/{factor_name}/score.parquet + meta.md
         ↓ run_score_backtest(score.parquet, analysis_{rebalance_period}d_{n_groups}g/) — 回测与图表
   ↓ Step N+2: verify_standard.py 契约校验 (cache + StateIndex; backtest 产物由本 pipeline 维护)
 ```

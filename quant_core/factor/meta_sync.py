@@ -186,7 +186,7 @@ class RelocationPlan:
     move_category: bool
     old_standard_dir: Path        # {paths.factor.code}/<old_cat>/<old_name>/
     new_standard_dir: Path        # {paths.factor.code}/<new_cat>/<new_name>/
-    old_cache_dir: Path           # .data/cache/factor/<old_cat>/<old_name>/
+    old_cache_dir: Path           # {paths.factor.result}/<old_cat>/<old_name>/
     new_cache_dir: Path
     old_standard_path: Path       # .../v{N}
     new_standard_path: Path

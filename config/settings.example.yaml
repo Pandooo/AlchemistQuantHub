@@ -12,9 +12,11 @@ paths:
   factor:
     code: .data/factor/code          # standard 因子包根 ({factor.code}/{category}/{name}/v{N}/)
     result: .data/factor/result      # 因子结果根 (standard: {category}/{name}/; research: research/{author}/{name}/)
+    analysis: .data/factor/analysis  # 参数网格回测缓存 ({category}/{name}/{cell}/, cell 命名见 quant_core.factor.analysis_store; 可重建派生物)
   strategy:
     code: .data/strategy/code        # standard 策略包根 ({strategy.code}/{category}/{name}/v{N}/)
     result: .data/strategy/result    # 策略结果根 (standard: {category}/{name}/; research: research/{author}/{name}/)
+    analysis: .data/strategy/analysis # 策略参数网格回测缓存 (与 factor 对称, 预留)
   cache: .data/cache           # 仅 factor/strategy 之外的杂项临时 cache
 
 # 统一状态库 (因子/策略/raw/matrix 四类快照 + raw_registry/matrix_contracts 注册声明)

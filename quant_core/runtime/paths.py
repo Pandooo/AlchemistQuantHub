@@ -5,7 +5,9 @@
 - paths.factor.code   → .data/factor/code/<cat>/<name>/v{N}/          standard 因子包 (factor.py + SPEC + meta; 模型类含 artifacts/)
 - paths.factor.result → .data/factor/result/<cat>/<name>/             standard raw score (score.parquet + meta.md, 锚定 code v{N})
                         .data/factor/result/research/<author>/<name>/  探索期临时结果 (research 为保留字)
-- paths.strategy.code|result → 对称
+- paths.factor.analysis → .data/factor/analysis/<cat>/<name>/<cell>/  参数网格回测缓存 (可重建派生物; cell 扁平命名见
+                        quant_core.factor.analysis_store, 产物 group_nav/ic_series 等序列)
+- paths.strategy.code|result|analysis → 对称
 - paths.cache         → .data/cache                                    仅 factor/strategy 之外的杂项临时
 
 唯一事实源是 config/settings.yaml#paths (fallback settings.example.yaml)。
@@ -57,6 +59,15 @@ def factor_result_root() -> Path:
     return _resolve((_paths_cfg().get("factor") or {}).get("result"), ".data/factor/result")
 
 
+def factor_analysis_root() -> Path:
+    """因子参数网格回测缓存根: {paths.factor.analysis}/<category>/<name>/<cell>/
+
+    可重建派生物 (区别于 result 域 raw score 事实源), 由 factor_standard
+    analysis 跑批维护; cell 命名与网格定义见 quant_core.factor.analysis_store。
+    """
+    return _resolve((_paths_cfg().get("factor") or {}).get("analysis"), ".data/factor/analysis")
+
+
 def strategy_code_root() -> Path:
     """standard 策略包根: {paths.strategy.code}/<category>/<name>/v{N}/"""
     return _resolve((_paths_cfg().get("strategy") or {}).get("code"), ".data/strategy/code")
@@ -65,6 +76,11 @@ def strategy_code_root() -> Path:
 def strategy_result_root() -> Path:
     """standard 策略结果根: {paths.strategy.result}/<category>/<name>/"""
     return _resolve((_paths_cfg().get("strategy") or {}).get("result"), ".data/strategy/result")
+
+
+def strategy_analysis_root() -> Path:
+    """策略参数网格回测缓存根 (与 factor_analysis_root 对称)。"""
+    return _resolve((_paths_cfg().get("strategy") or {}).get("analysis"), ".data/strategy/analysis")
 
 
 def research_result_dir(module: str, author: str, name: str) -> Path:

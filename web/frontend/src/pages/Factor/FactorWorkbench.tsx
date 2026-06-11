@@ -261,7 +261,7 @@ const FactorWorkbench: React.FC = () => {
           }}
         >
           <Text strong style={{ fontSize: 12 }}>全局统计</Text>
-          <div><Text type="secondary" style={{ fontSize: 11 }}>风险收益 · 两两相关性 · 风格暴露</Text></div>
+          <div><Text type="secondary" style={{ fontSize: 11 }}>横截面风险收益 · 多周期快照</Text></div>
         </div>
 
         <div style={{ flex: 1, overflow: 'auto', padding: '0 4px', minHeight: 0 }}>

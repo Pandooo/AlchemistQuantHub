@@ -1,7 +1,8 @@
 """data router — 数据三层状态 + pipeline 概览
 
-读取 .data/matrix/ .data/raw/ .data/cache/ data/pipeline/ 的真实文件系统状态。
+读取 .data/matrix/ .data/raw/ .data/factor/result/ data/pipeline/ 的真实文件系统状态。
 matrix 预览/读取统一走 quant_core.data.matrix.MatrixAdapter。
+standard 因子结果走 result 域 (quant_core.runtime.paths.factor_result_root)。
 附加 /locate-hint: sonnet 协助把"自然语言数据问题"映射到具体节点+列, 驱动前端自动定位。
 """
 from __future__ import annotations
@@ -21,6 +22,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
 from quant_core.data.matrix import MatrixAdapter, MatrixBuilder, MatrixCatalog
+from quant_core.runtime.paths import factor_result_root
 from web.backend.agent_runtime import AgentEngine, extract_agent_text, get_default_agent_engine, run_one_shot
 
 router = APIRouter(tags=["data"])
@@ -59,8 +61,22 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 MATRIX_DIR = PROJECT_ROOT / ".data" / "matrix"
 TEMP_MATRIX_DIR = PROJECT_ROOT / ".data" / "temp_matrix"
 RAW_DIR = PROJECT_ROOT / ".data" / "raw"
-CACHE_DIR = PROJECT_ROOT / ".data" / "cache"
+# standard 因子 raw score 落 result 域 (.data/factor/result/<cat>/<name>/), 2026-06-10 起替代旧 .data/cache/factor/
+FACTOR_RESULT_DIR = factor_result_root()
 PIPELINE_DIR = PROJECT_ROOT / "data" / "pipeline" / "sources"
+
+# result 域下的保留子目录 (research 探索期临时结果), 不属于 standard 因子
+_RESULT_SKIP_DIRS = {"research"}
+
+
+def _result_category_dirs() -> list[Path]:
+    """factor result 域下的 category 目录 (排除 research 保留目录)."""
+    if not FACTOR_RESULT_DIR.exists():
+        return []
+    return sorted(
+        d for d in FACTOR_RESULT_DIR.iterdir()
+        if d.is_dir() and not d.name.startswith(".") and d.name not in _RESULT_SKIP_DIRS
+    )
 
 
 def _matrix_adapter() -> MatrixAdapter:
@@ -339,13 +355,10 @@ async def overview():
 
     cache_factor_count = 0
     cache_styles: dict[str, int] = {}
-    factor_cache = CACHE_DIR / "factor"
-    if factor_cache.exists():
-        for style_dir in factor_cache.iterdir():
-            if style_dir.is_dir():
-                factors = [d for d in style_dir.iterdir() if d.is_dir()]
-                cache_styles[style_dir.name] = len(factors)
-                cache_factor_count += len(factors)
+    for style_dir in _result_category_dirs():
+        factors = [d for d in style_dir.iterdir() if d.is_dir()]
+        cache_styles[style_dir.name] = len(factors)
+        cache_factor_count += len(factors)
 
     pipeline_sources = []
     if PIPELINE_DIR.exists():
@@ -588,17 +601,11 @@ def _get_research_map() -> dict[str, str]:
 
 @router.get("/cache/factors")
 async def cache_factors():
-    """List cached factor data with status from meta.md."""
-    factor_cache = CACHE_DIR / "factor"
-    if not factor_cache.exists():
-        return {"items": []}
-
+    """List standard factor result-domain score data with status from meta.md."""
     research_map = _get_research_map()
 
     items = []
-    for style_dir in sorted(factor_cache.iterdir()):
-        if not style_dir.is_dir():
-            continue
+    for style_dir in _result_category_dirs():
         style = style_dir.name
         for factor_dir in sorted(style_dir.iterdir()):
             if not factor_dir.is_dir():
@@ -1083,7 +1090,6 @@ async def factor_data_status():
     except Exception:  # noqa: BLE001
         return {"items": []}
 
-    factor_cache = CACHE_DIR / "factor"
     items = []
     for e in entities:
         fc = e.get("entity_code", "")
@@ -1128,22 +1134,17 @@ async def factor_data_status():
         source_path = str(e.get("source_path") or "")
         if source_path:
             package_dir = (PROJECT_ROOT / source_path).resolve()
-            standard_updated_at = _latest_mtime_iso([
-                package_dir / "factor.py",
-                package_dir / "MANIFEST.json",
-                package_dir / "SPEC.md",
-                package_dir / "tags.yaml",
-            ]) or _mtime_iso(package_dir)
+            # standard 包当前结构只含 factor.py (类属性 + StateIndex)
+            standard_updated_at = _latest_mtime_iso([package_dir / "factor.py"]) or _mtime_iso(package_dir)
         name_lower = fc.lower()
-        if factor_cache.exists():
-            cache_path = factor_cache / style / name_lower
+        if FACTOR_RESULT_DIR.exists():
+            cache_path = FACTOR_RESULT_DIR / style / name_lower
             if not cache_path.exists():
-                for s_dir in factor_cache.iterdir():
-                    if s_dir.is_dir():
-                        candidate = s_dir / name_lower
-                        if candidate.exists():
-                            cache_path = candidate
-                            break
+                for s_dir in _result_category_dirs():
+                    candidate = s_dir / name_lower
+                    if candidate.exists():
+                        cache_path = candidate
+                        break
             if cache_path.exists():
                 cache_dirs = [cache_path]
                 child_dir = cache_path / fc.upper()

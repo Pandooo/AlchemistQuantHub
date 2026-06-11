@@ -36,7 +36,8 @@ router = APIRouter(tags=["factor"])
 class SaveCodePayload(BaseModel):
     code: str
 
-from quant_core.runtime.paths import factor_code_root, factor_result_root
+from quant_core.factor.analysis_store import decode_cell, factor_analysis_dir, is_cell_name
+from quant_core.runtime.paths import factor_analysis_root, factor_code_root, factor_result_root
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 STANDARD_DIR = factor_code_root()      # settings paths.factor.code 派生
@@ -44,6 +45,7 @@ RESEARCH_DIR = PROJECT_ROOT / "factor"  # 一级目录即 research (author 直�
 OPERATORS_DIR = PROJECT_ROOT / "quant_core" / "factor" / "ops" / "operators"
 MATRIX_DIR = PROJECT_ROOT / ".data" / "matrix"
 CACHE_ROOT = factor_result_root()      # settings paths.factor.result 派生
+ANALYSIS_ROOT = factor_analysis_root() # settings paths.factor.analysis 派生 (参数网格回测缓存)
 
 
 def _list_standard_factors() -> list[dict]:
@@ -924,6 +926,48 @@ def _analysis_cells_for_cache(cache_dir: Path) -> list[dict]:
     return cells
 
 
+def _grid_cells_for_factor(category: str, name: str) -> list[dict]:
+    """扫描 analysis 域参数网格 cell (扁平命名, 见 quant_core.factor.analysis_store)."""
+    cells: list[dict] = []
+    grid_dir = factor_analysis_dir(category, name)
+    if not grid_dir.exists():
+        return cells
+    for cell_dir in sorted(p for p in grid_dir.iterdir() if p.is_dir() and is_cell_name(p.name)):
+        if not (cell_dir / "group_nav.parquet").exists():
+            continue
+        try:
+            params = decode_cell(cell_dir.name)
+        except ValueError:
+            continue
+        try:
+            forward = int(params.get("forward", 0))
+            groups = int(params["groups"]) if params.get("groups") else None
+        except (TypeError, ValueError):
+            continue
+        if forward <= 0:
+            continue
+        cells.append({
+            "layout": "grid",
+            "analysis_name": "analysis",
+            "pool": params.get("universe", "all_market"),
+            "preprocess_mode": params.get("type", "raw"),
+            "rebalance_period": forward,
+            "groups": groups,
+            "path": cell_dir,
+        })
+    return cells
+
+
+def _all_cells_for_factor(meta: dict, cache_dir: Path | None) -> list[dict]:
+    """合并 analysis 域 grid cells (优先) 与 result 域旧布局 cells."""
+    category = str(meta.get("category") or meta.get("style") or "other").lower()
+    name = str(meta.get("name") or str(meta.get("factor_code", "")).lower())
+    cells = _grid_cells_for_factor(category, name)
+    if cache_dir is not None:
+        cells.extend(_analysis_cells_for_cache(cache_dir))
+    return cells
+
+
 def _select_analysis_cell_from_cells(
     cells: list[dict],
     *,
@@ -962,7 +1006,7 @@ def _select_analysis_cell_from_cells(
         pool_hit = int(cell["pool"] == desired_pool)
         mode_hit = int(cell["preprocess_mode"] == desired_mode)
         legacy_ok = int(cell["layout"] == "legacy" and desired_pool in {"", "all_market", "legacy"})
-        return (period_hit, group_score, analysis_hit, pool_hit or legacy_ok, mode_hit, int(cell["layout"] == "analysis"))
+        return (period_hit, group_score, analysis_hit, pool_hit or legacy_ok, mode_hit, int(cell["layout"] in ("analysis", "grid")))
 
     best = sorted(cells, key=score, reverse=True)[0]
     if best["rebalance_period"] != int(rebalance_period):
@@ -970,25 +1014,6 @@ def _select_analysis_cell_from_cells(
         if exact_period:
             best = sorted(exact_period, key=score, reverse=True)[0]
     return best
-
-
-def _select_analysis_cell(
-    cache_dir: Path,
-    *,
-    rebalance_period: int,
-    groups: int,
-    pool: str | None,
-    preprocess_mode: str | None,
-    analysis_name: str | None,
-) -> dict | None:
-    return _select_analysis_cell_from_cells(
-        _analysis_cells_for_cache(cache_dir),
-        rebalance_period=rebalance_period,
-        groups=groups,
-        pool=pool,
-        preprocess_mode=preprocess_mode,
-        analysis_name=analysis_name,
-    )
 
 
 def _shared_artifact_path(out_dir: Path, name: str) -> Path:
@@ -1024,11 +1049,15 @@ def _group_display_name(col) -> str:
 
 
 def _backtest_report_missing_detail(factor_code: str, out_dir: Path) -> str:
+    try:
+        rel = out_dir.relative_to(PROJECT_ROOT)
+    except ValueError:
+        rel = out_dir
     return (
-        f"{factor_code} 缺少标准回测产物: {out_dir.relative_to(PROJECT_ROOT)}。"
-        "Web 不在请求线程内实时计算因子/回测；请点击因子详情页 Run，"
-        "或运行 `python -m data.pipeline.sources.factor_standard.cli backtest "
-        f"{factor_code} --backtest-periods <N> --pools all_market,csi1000 --preprocess-modes raw,neutralized` 生成。"
+        f"{factor_code} 缺少标准回测产物: {rel}。"
+        "Web 不在请求线程内实时计算因子/回测；请运行 "
+        "`python -m data.pipeline.sources.factor_standard.analysis_grid "
+        f"--start <YYYY-MM-DD> --factors {factor_code}` 生成参数网格缓存。"
     )
 
 
@@ -1052,7 +1081,7 @@ def _format_facet_values(values: list | tuple | set) -> str:
 
 def _analysis_missing_detail(
     factor_code: str,
-    cache_dir: Path,
+    cells: list[dict],
     out_dir: Path,
     *,
     rebalance_period: int,
@@ -1060,7 +1089,6 @@ def _analysis_missing_detail(
     pool: str,
     preprocess_mode: str,
 ) -> str:
-    cells = _analysis_cells_for_cache(cache_dir)
     scoped = [
         cell for cell in cells
         if int(cell["rebalance_period"]) == int(rebalance_period)
@@ -1106,8 +1134,9 @@ async def factor_backtest_report(
 
     root_cache_dir, meta = _standard_cache_dir_for(factor_code)
     cache_dir = _score_cache_dir_for_report(root_cache_dir, factor_code)
-    cell = _select_analysis_cell(
-        cache_dir,
+    factor_cells = _all_cells_for_factor(meta, cache_dir)
+    cell = _select_analysis_cell_from_cells(
+        factor_cells,
         rebalance_period=rebalance_period,
         groups=groups,
         pool=pool,
@@ -1120,7 +1149,7 @@ async def factor_backtest_report(
             status_code=404,
             detail=_analysis_missing_detail(
                 factor_code,
-                cache_dir,
+                factor_cells,
                 out_dir,
                 rebalance_period=int(rebalance_period),
                 groups=int(groups),
@@ -1258,7 +1287,7 @@ async def factor_backtest_report(
             date_min = d0 if date_min is None else min(date_min, d0)
             date_max = d1 if date_max is None else max(date_max, d1)
 
-    available_cells = _analysis_cells_for_cache(cache_dir)
+    available_cells = factor_cells
     available_pairs = [
         (int(item["rebalance_period"]), int(item["groups"] or groups))
         for item in available_cells
@@ -1809,6 +1838,22 @@ def _analysis_metric_row(
             selected = {}
 
     if not selected:
+        # grid cell 最小产物集: summary.parquet 单行全量指标 (long_* 前缀键)
+        try:
+            import pandas as pd
+
+            summary_path = out_dir / "summary.parquet"
+            if summary_path.exists():
+                frame = pd.read_parquet(summary_path)
+                if not frame.empty:
+                    selected = frame.iloc[0].to_dict()
+                    selected["metric_horizon"] = "full_history"
+                    selected["metric_date"] = ""
+                    selected["metric_source"] = "summary_parquet"
+        except Exception:  # noqa: BLE001
+            selected = {}
+
+    if not selected:
         selected = dict(metrics)
         selected["metric_horizon"] = "full_history"
         selected["metric_date"] = ""
@@ -1900,290 +1945,69 @@ def _dashboard_style_cluster_graph(metric_rows: list[dict]) -> dict:
     }
 
 
-STYLE_TRAJECTORY_ALIASES = {
-    "large_cap": ("size", "size_", "size_l1", "large", "large_cap"),
-    "small_cap": ("sizenl", "size_nl", "non_linear_size", "mid_capitalization", "mid_cap", "small", "small_cap"),
-    "growth": ("growth", "growth_l1"),
-    "value": ("btop", "bp", "book_to_price", "book_to_market", "book-to-price", "value", "value_l1"),
-}
+# ─────────────────────────────────────────────────────────────────────────
+# 全局统计 cells 快照: 552+ 因子的目录扫描在视图参数 (start/end/horizon) 变化时
+# 不应重复执行 — 结构参数 (pool/mode/period/groups) 只决定 cell 选择, 快照本身参数无关.
+# ─────────────────────────────────────────────────────────────────────────
+_CELLS_SNAPSHOT_TTL_SECONDS = 60.0
+_cells_snapshot_state: dict = {"ts": 0.0, "data": None}
 
 
-def _normalized_axis_name(value) -> str:
-    text = re.sub(r"[^0-9a-zA-Z]+", "_", str(value)).strip("_").lower()
-    return text
+def _locate_score_dir(factor: dict) -> Path | None:
+    """从已有 factor dict 定位 result 域 score 目录, 不再单查 StateIndex."""
+    factor_code = str(factor.get("factor_code") or "")
+    name = str(factor.get("name") or factor_code.lower())
+    category = str(factor.get("category") or factor.get("style") or "other")
+    cache_dir = CACHE_ROOT / category / name
+    if not cache_dir.exists():
+        candidates = [p for p in CACHE_ROOT.glob(f"*/{name}") if p.is_dir()]
+        if not candidates:
+            return None
+        cache_dir = candidates[0]
+    if (cache_dir / "score.parquet").exists():
+        return cache_dir
+    child = cache_dir / factor_code.upper()
+    if (child / "score.parquet").exists():
+        return child
+    children = sorted(p for p in cache_dir.iterdir() if p.is_dir() and (p / "score.parquet").exists())
+    return children[0] if len(children) == 1 else None
 
 
-def _axis_alias_match(column: str, alias: str) -> bool:
-    col = _normalized_axis_name(column)
-    target = _normalized_axis_name(alias)
-    if not col or not target:
-        return False
-    padded = f"_{col}_"
-    return col == target or col.endswith(f"_{target}") or f"_{target}_" in padded
+def _factor_cells_snapshot(*, force: bool = False) -> list[dict]:
+    """全部 standard 因子的 {factor, cache_dir, cells} 快照 (进程内 TTL 缓存)."""
+    now = time.time()
+    cached = _cells_snapshot_state["data"]
+    if not force and cached is not None and now - _cells_snapshot_state["ts"] < _CELLS_SNAPSHOT_TTL_SECONDS:
+        return cached
+    snapshot: list[dict] = []
+    for factor in _list_standard_factors():
+        cache_dir = _locate_score_dir(factor)
+        snapshot.append({
+            "factor": factor,
+            "cache_dir": cache_dir,
+            "cells": _all_cells_for_factor(factor, cache_dir),
+        })
+    _cells_snapshot_state.update(ts=now, data=snapshot)
+    return snapshot
 
 
-def _pick_style_axis_column(columns, aliases: tuple[str, ...], *, long_method: str) -> str | None:
-    candidates: list[tuple[int, int, str]] = []
-    method_prefix = f"{long_method}__"
-    for col in columns:
-        text = str(col)
-        method_score = 1
-        base = text
-        if "__" in text:
-            method, base = text.split("__", 1)
-            method_score = 3 if method == long_method else 0
-        if base.startswith("barra_corr_"):
-            base = base[len("barra_corr_") :]
-        if base.startswith("beta__"):
-            base = base[len("beta__") :]
-        if base.startswith("barra_beta_"):
-            base = base[len("barra_beta_") :]
-        for idx, alias in enumerate(aliases):
-            if _axis_alias_match(base, alias):
-                if text.startswith(method_prefix):
-                    method_score = max(method_score, 3)
-                candidates.append((method_score, -idx, text))
-                break
-    if not candidates:
-        return None
-    return sorted(candidates, reverse=True)[0][2]
-
-
-def _style_axis_columns(columns, *, long_method: str) -> dict[str, str | None]:
-    return {
-        key: _pick_style_axis_column(columns, aliases, long_method=long_method)
-        for key, aliases in STYLE_TRAJECTORY_ALIASES.items()
-    }
-
-
-def _style_axis_point(row: dict, colmap: dict[str, str | None]) -> dict | None:
-    large = _finite(row.get(colmap["large_cap"])) if colmap.get("large_cap") else None
-    small = _finite(row.get(colmap["small_cap"])) if colmap.get("small_cap") else None
-    growth = _finite(row.get(colmap["growth"])) if colmap.get("growth") else None
-    value = _finite(row.get(colmap["value"])) if colmap.get("value") else None
-
-    if large is not None and small is not None:
-        x = large - small
-    elif large is not None:
-        x = large
-    elif small is not None:
-        x = -small
-    else:
-        return None
-
-    if growth is not None and value is not None:
-        y = growth - value
-    elif growth is not None:
-        y = growth
-    elif value is not None:
-        y = -value
-    else:
-        return None
-
-    if _finite(x) is None or _finite(y) is None:
-        return None
-    return {
-        "x": float(x),
-        "y": float(y),
-        "large_cap_exposure": large,
-        "small_cap_exposure": small,
-        "growth_exposure": growth,
-        "value_exposure": value,
-    }
-
-
-def _interval_long_return(out_dir: Path, *, long_method: str, start: str | None, end: str | None):
-    long_nav = _slice_frame(_read_frame(out_dir / "long_nav.parquet"), start, end)
-    if long_nav is None or long_nav.empty:
-        return None
-    preferred = f"{long_method}_long_nav"
-    col = preferred if preferred in long_nav.columns else ("long_nav" if "long_nav" in long_nav.columns else None)
-    if col is None:
-        nav_cols = [c for c in long_nav.columns if str(c).endswith("_long_nav")]
-        col = nav_cols[0] if nav_cols else None
-    if col is None:
-        return None
-    series = long_nav[col].dropna()
-    if len(series) < 2:
-        return None
-    first = _finite(series.iloc[0])
-    last = _finite(series.iloc[-1])
-    if first is None or last is None or abs(first) <= 1e-12:
-        return None
-    return _finite(last / first - 1.0)
-
-
-def _style_trajectory_for_factor(
-    factor: dict,
+def _backfill_command(
+    factor_codes: list[str],
     *,
     pool: str,
     preprocess_mode: str,
     rebalance_period: int,
     groups: int,
-    long_method: str,
-    start: str | None,
-    end: str | None,
-) -> tuple[dict | None, str | None]:
-    try:
-        root_cache_dir, _ = _standard_cache_dir_for(str(factor.get("factor_code")))
-        cache_dir = _score_cache_dir_for_report(root_cache_dir, str(factor.get("factor_code")))
-    except HTTPException:
-        return None, "missing_cache"
-
-    cell = _select_analysis_cell(
-        cache_dir,
-        rebalance_period=rebalance_period,
-        groups=groups,
-        pool=pool,
-        preprocess_mode=preprocess_mode,
-        analysis_name="analysis",
+) -> str:
+    """生成补齐参数网格缓存的 analysis_grid CLI 命令 (Web 不在请求线程内计算)."""
+    if len(factor_codes) > 8:
+        factors_arg = ""  # 缺口面大时直接全量跑批 (幂等, 已有 cell 自动跳过)
+    else:
+        factors_arg = f" --factors {','.join(factor_codes)}"
+    return (
+        "python -m data.pipeline.sources.factor_standard.analysis_grid "
+        f"--start 2026-01-01{factors_arg}"
     )
-    if cell is None:
-        return None, "missing_analysis"
-
-    out_dir = Path(cell["path"])
-    barra_path = _shared_artifact_path(out_dir, "barra_regression.parquet")
-    if not barra_path.exists():
-        return None, "missing_barra_regression"
-
-    try:
-        barra = _read_frame(barra_path)
-    except Exception as exc:  # noqa: BLE001
-        return None, f"read_barra_failed:{type(exc).__name__}"
-    if barra is None or barra.empty or len(barra.columns) == 0:
-        return None, "empty_barra_regression"
-
-    scoped = _slice_frame(barra, start, end) if (start or end) else barra.tail(252)
-    if scoped is None or scoped.empty:
-        return None, "empty_date_range"
-
-    colmap = _style_axis_columns(scoped.columns, long_method=long_method)
-    if not (colmap.get("large_cap") or colmap.get("small_cap")) or not (colmap.get("growth") or colmap.get("value")):
-        return None, "missing_axis_columns"
-
-    points: list[dict] = []
-    for dt, row in scoped.iterrows():
-        point = _style_axis_point(row.to_dict(), colmap)
-        if point is None:
-            continue
-        point["date"] = str(dt)[:10]
-        points.append(point)
-    if len(points) < 2:
-        return None, "insufficient_points"
-
-    cumulative_return = _interval_long_return(
-        out_dir,
-        long_method=long_method,
-        start=points[0]["date"],
-        end=points[-1]["date"],
-    )
-    return {
-        "factor_code": factor.get("factor_code"),
-        "factor_name": factor.get("factor_name") or factor.get("name") or factor.get("factor_code"),
-        "style": factor.get("style") or factor.get("category") or "other",
-        "analysis_name": cell["analysis_name"],
-        "pool": cell["pool"],
-        "preprocess_mode": cell["preprocess_mode"],
-        "rebalance_period": int(cell["rebalance_period"]),
-        "long_method": long_method,
-        "cumulative_return": cumulative_return,
-        "axis_columns": colmap,
-        "result_path": str(out_dir.relative_to(PROJECT_ROOT)),
-        "points": points,
-    }, None
-
-
-@router.get("/dashboard/style-trajectory")
-async def factor_style_trajectory(
-    pool: str = "all_market",
-    preprocess_mode: str = "raw",
-    rebalance_period: int = 10,
-    groups: int = 20,
-    long_method: str = "group_top",
-    start: str | None = None,
-    end: str | None = None,
-    limit: int = 120,
-):
-    """标准因子风格轨迹: 读取 factor_standard Barra 回归 beta 暴露并聚合为二维轨迹."""
-    factors = _list_standard_factors()
-    rows: list[dict] = []
-    skip_reasons: dict[str, int] = {}
-    max_items = max(int(limit), 1)
-    for factor in factors:
-        row, reason = _style_trajectory_for_factor(
-            factor,
-            pool=pool,
-            preprocess_mode=preprocess_mode,
-            rebalance_period=int(rebalance_period),
-            groups=int(groups),
-            long_method=long_method,
-            start=start,
-            end=end,
-        )
-        if row is None:
-            reason_key = reason or "unknown"
-            skip_reasons[reason_key] = skip_reasons.get(reason_key, 0) + 1
-            continue
-        rows.append(row)
-
-    rows = sorted(
-        rows,
-        key=lambda row: (
-            abs(row.get("cumulative_return") or 0.0),
-            str(row.get("style") or ""),
-            str(row.get("factor_code") or ""),
-        ),
-        reverse=True,
-    )[:max_items]
-
-    all_dates = [point["date"] for row in rows for point in row.get("points", [])]
-    styles: dict[str, int] = {}
-    for row in rows:
-        style = str(row.get("style") or "other")
-        styles[style] = styles.get(style, 0) + 1
-    warnings: list[str] = []
-    if skip_reasons.get("missing_analysis"):
-        warnings.append("当前筛选口径没有匹配的标准回测产物；请切换到已有分组/窗口，或先生成对应产物。")
-    if skip_reasons.get("empty_barra_regression"):
-        warnings.append(
-            "部分标准因子的 barra_regression.parquet 为空；需要用包含 barra_fields 和 style/barra_regression 输出的 factor_standard backtest 重新生成。"
-        )
-    if skip_reasons.get("missing_barra_regression"):
-        warnings.append("部分标准因子缺少 barra_regression.parquet，已跳过。")
-    if skip_reasons.get("missing_axis_columns"):
-        warnings.append("部分 Barra 回归暴露产物缺少 Size/Growth/Value 轴所需字段，已跳过。")
-    if not rows:
-        warnings.append("当前区间没有可绘制的风格轨迹；请先生成含 Barra 回归暴露的标准回测产物。")
-
-    return {
-        "params": {
-            "pool": pool,
-            "preprocess_mode": preprocess_mode,
-            "rebalance_period": int(rebalance_period),
-            "groups": int(groups),
-            "long_method": long_method,
-            "start": start,
-            "end": end,
-            "limit": max_items,
-        },
-        "meta": {
-            "status": "ok" if rows else "empty",
-            "factor_count": len(rows),
-            "date_range": {
-                "start": min(all_dates) if all_dates else None,
-                "end": max(all_dates) if all_dates else None,
-            },
-            "skip_reasons": skip_reasons,
-            "source": "factor_standard barra_regression.parquet",
-            "axis_formula": {
-                "x": "large_cap_beta - small_cap_beta; fallback: Size beta",
-                "y": "growth_beta - value_beta; fallback: Growth beta or -Value beta",
-            },
-            "warnings": warnings,
-        },
-        "styles": [{"style": key, "count": value} for key, value in sorted(styles.items())],
-        "series": rows,
-    }
 
 
 @router.get("/dashboard")
@@ -2197,25 +2021,33 @@ async def factor_dashboard(
     start: str | None = None,
     end: str | None = None,
     limit: int = 80,
+    refresh: bool = False,
 ):
-    """全局标准因子统计页: 区间风险收益与多周期快照."""
-    factors = _list_standard_factors()
+    """全局标准因子统计页: 区间风险收益与多周期快照.
+
+    结构参数 (pool/preprocess_mode/rebalance_period/groups) 选择 analysis cell;
+    视图参数 (start/end/horizon/long_method) 从 cell 序列产物在线切片, 不触发重算.
+    """
     metric_rows: list[dict] = []
     period_snapshot_rows: list[dict] = []
     cache_ready = 0
     analysis_ready = 0
     available_cells: list[dict] = []
     style_counts: dict[str, int] = {}
-    for factor in factors:
+    score_only_codes: list[str] = []
+    no_score_codes: list[str] = []
+    snapshot = _factor_cells_snapshot(force=refresh)
+    factors = [entry["factor"] for entry in snapshot]
+    for entry in snapshot:
+        factor = entry["factor"]
+        cache_dir = entry["cache_dir"]
+        factor_cells = entry["cells"]
         style = str(factor.get("style") or factor.get("category") or "other")
         style_counts[style] = style_counts.get(style, 0) + 1
-        try:
-            root_cache_dir, _ = _standard_cache_dir_for(str(factor.get("factor_code")))
-            cache_dir = _score_cache_dir_for_report(root_cache_dir, str(factor.get("factor_code")))
-            cache_ready += 1
-        except HTTPException:
+        if cache_dir is None:
+            no_score_codes.append(str(factor.get("factor_code")))
             continue
-        factor_cells = _analysis_cells_for_cache(cache_dir)
+        cache_ready += 1
         available_cells.extend(factor_cells)
         cell = _select_analysis_cell_from_cells(
             factor_cells,
@@ -2226,6 +2058,7 @@ async def factor_dashboard(
             analysis_name="analysis",
         )
         if cell is None:
+            score_only_codes.append(str(factor.get("factor_code")))
             continue
         analysis_ready += 1
         metric_rows.append(_analysis_metric_row(
@@ -2256,11 +2089,34 @@ async def factor_dashboard(
     facets = _analysis_facets(available_cells)
     warnings: list[str] = []
     if cache_ready and not analysis_ready:
+        if available_cells:
+            warnings.append(
+                "当前筛选口径没有匹配的标准回测产物；"
+                f"可用分组: {_format_facet_values(facets['groups'])}，"
+                f"可用窗口: {_format_facet_values(facets['rebalance_periods'])}。"
+            )
+        else:
+            warnings.append(
+                "标准因子池当前只有 raw score (标准入池简化原则)；"
+                "回测产物按参数口径按需派生，请通过下方补齐命令或因子详情页 Run 生成。"
+            )
+    elif score_only_codes:
         warnings.append(
-            "当前筛选口径没有匹配的标准回测产物；"
-            f"可用分组: {_format_facet_values(facets['groups'])}，"
-            f"可用窗口: {_format_facet_values(facets['rebalance_periods'])}。"
+            f"该参数口径下 {analysis_ready}/{cache_ready} 个因子已有回测产物，"
+            f"其余 {len(score_only_codes)} 个为 score-only，可按需补齐。"
         )
+
+    backfill_command = (
+        _backfill_command(
+            score_only_codes,
+            pool=pool,
+            preprocess_mode=preprocess_mode,
+            rebalance_period=int(rebalance_period),
+            groups=int(groups),
+        )
+        if score_only_codes
+        else ""
+    )
 
     sharpe_vals = [row["sharpe"] for row in metric_rows if row.get("sharpe") is not None]
     ic_vals = [row["ic"] for row in metric_rows if row.get("ic") is not None]
@@ -2287,6 +2143,13 @@ async def factor_dashboard(
             "style_count": len(style_counts),
             "avg_sharpe": sum(sharpe_vals) / len(sharpe_vals) if sharpe_vals else None,
             "avg_ic": sum(ic_vals) / len(ic_vals) if ic_vals else None,
+        },
+        "coverage": {
+            "score_only_count": len(score_only_codes),
+            "score_only_factors": score_only_codes[:50],
+            "no_score_count": len(no_score_codes),
+            "no_score_factors": no_score_codes[:20],
+            "backfill_command": backfill_command,
         },
         "styles": [{"style": key, "count": value} for key, value in sorted(style_counts.items())],
         "risk_return": metric_rows[: max(int(limit), 1)],
@@ -3179,9 +3042,6 @@ def _describe_factor_topology(factor_code: str) -> str:
         else:
             lines.append(f"- [MISS] `{mname}` — 需要从 raw 通过 raw_to_matrix 构建")
     # cache 现状
-    cat = match.get("category") or match.get("style") or "other"
-    name = match.get("name") or str(match.get("factor_code", "")).lower()
-    cache_dir = PROJECT_ROOT / ".data" / "cache" / "factor" / cat / name
     lines.append("")
     lines.append("### Cache 状态")
     from quant_core.state_index import query as sq
