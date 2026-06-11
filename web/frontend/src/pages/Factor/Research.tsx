@@ -180,7 +180,7 @@ const Research: React.FC = () => {
 
   const { data: pluginData, isLoading: loadingPlugins } = useQuery({
     queryKey: ['factor-init-plugins'],
-    queryFn: () => apiFetch<PluginListResp>('/ops/plugins?tier=private'),
+    queryFn: () => apiFetch<PluginListResp>('/ops/plugins?tier=public,private'),
   });
 
   const { data: literatureData, isLoading: loadingLiterature } = useQuery({
@@ -386,7 +386,7 @@ const Research: React.FC = () => {
     <div style={{ maxWidth: 920 }}>
       <div style={{ marginBottom: 16 }}>
         <Title level={4} style={{ margin: 0 }}>选择研究方法</Title>
-        <Text type="secondary">研究方法来自私域研究插件, 当前仅展示因子方向的 auto-factor-* 管线。</Text>
+        <Text type="secondary">研究方法来自研究范式插件 (public 团队标准 + private 个人自留), 当前仅展示因子方向的 auto-factor-* 管线。</Text>
       </div>
 
       {loadingPlugins ? (

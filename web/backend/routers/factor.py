@@ -2555,7 +2555,7 @@ def _slugify_research_init(value: str, max_len: int = 32) -> str:
 def _find_plugin_dir(plugin: str) -> Path | None:
     if "/" in plugin or "\\" in plugin or plugin.startswith("."):
         return None
-    for tier in ("private", "common"):
+    for tier in ("public", "private", "common"):
         candidate = PLUGIN_ROOT / tier / plugin
         if candidate.is_dir():
             return candidate

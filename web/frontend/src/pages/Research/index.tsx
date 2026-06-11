@@ -989,8 +989,8 @@ const PluginFlow: React.FC<{ pluginName: string }> = ({ pluginName }) => {
 
 const ResearchPage: React.FC = () => {
   const { data, isLoading, isError } = useQuery<PluginListResp>({
-    queryKey: ['ops', 'plugins', 'private'],
-    queryFn: () => apiFetch<PluginListResp>('/ops/plugins?tier=private'),
+    queryKey: ['ops', 'plugins', 'research-paradigm'],
+    queryFn: () => apiFetch<PluginListResp>('/ops/plugins?tier=public,private'),
   });
 
   const groups = useMemo(() => groupPlugins(data?.items ?? []), [data]);
