@@ -152,27 +152,6 @@
       }
     },
     {
-      "name": "auto-factor-replicate",
-      "source": {
-        "source": "local",
-        "path": "./agent/plugins/private/auto-factor-replicate"
-      },
-      "policy": {
-        "installation": "AVAILABLE",
-        "authentication": "ON_INSTALL"
-      },
-      "category": "Productivity",
-      "tier": "private",
-      "research_domain": "factor",
-      "workflow_kind": "replication",
-      "web_monitor": {
-        "domain": "factor",
-        "menu": "研究插件",
-        "route_id": "factor.plugin.auto-factor-replicate",
-        "status": "registered"
-      }
-    },
-    {
       "name": "auto-strategy-ai-committee",
       "source": {
         "source": "local",
@@ -194,17 +173,38 @@
       }
     },
     {
-      "name": "auto-strategy-replicate",
+      "name": "auto-factor-replicate",
       "source": {
         "source": "local",
-        "path": "./agent/plugins/private/auto-strategy-replicate"
+        "path": "./agent/plugins/public/auto-factor-replicate"
       },
       "policy": {
         "installation": "AVAILABLE",
         "authentication": "ON_INSTALL"
       },
       "category": "Productivity",
-      "tier": "private",
+      "tier": "public",
+      "research_domain": "factor",
+      "workflow_kind": "replication",
+      "web_monitor": {
+        "domain": "factor",
+        "menu": "研究插件",
+        "route_id": "factor.plugin.auto-factor-replicate",
+        "status": "registered"
+      }
+    },
+    {
+      "name": "auto-strategy-replicate",
+      "source": {
+        "source": "local",
+        "path": "./agent/plugins/public/auto-strategy-replicate"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity",
+      "tier": "public",
       "research_domain": "strategy",
       "workflow_kind": "replication",
       "web_monitor": {

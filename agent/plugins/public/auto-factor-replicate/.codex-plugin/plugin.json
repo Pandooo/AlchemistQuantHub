@@ -10,7 +10,7 @@
     "aqh",
     "quant",
     "agent",
-    "private",
+    "public",
     "factor",
     "auto-factor-replicate"
   ],
@@ -32,7 +32,7 @@
     "brandColor": "#0F766E"
   },
   "skills": "./codex-skills/",
-  "tier": "private",
+  "tier": "public",
   "research_domain": "factor",
   "workflow_kind": "replication",
   "input_contracts": [

@@ -9,6 +9,7 @@
     "pluginRoot": "./agent/plugins",
     "pluginRoots": [
       "./agent/plugins/common",
+      "./agent/plugins/public",
       "./agent/plugins/private"
     ]
   },
@@ -119,21 +120,6 @@
       }
     },
     {
-      "name": "auto-factor-replicate",
-      "source": "./agent/plugins/private/auto-factor-replicate",
-      "description": "因子复现私域插件 — 6 skill (spec/construct/backtest/align/standard/experience) + 2 subagent (auto-data-ops/quant-spec-auditor). 研究过程开放, 最终只落标准 factor 产物.",
-      "version": "2.6.0",
-      "tier": "private",
-      "research_domain": "factor",
-      "workflow_kind": "replication",
-      "web_monitor": {
-        "domain": "factor",
-        "menu": "研究插件",
-        "route_id": "factor.plugin.auto-factor-replicate",
-        "status": "registered"
-      }
-    },
-    {
       "name": "auto-strategy-ai-committee",
       "source": "./agent/plugins/private/auto-strategy-ai-committee",
       "description": "AI 委员会制策略研究私域插件 — manager agent + 成长/价值/大盘/小盘风格研究员, 以 decision ledger 固化调仓日因子配置意见, replay 后入 strategy.standard.",
@@ -149,11 +135,26 @@
       }
     },
     {
+      "name": "auto-factor-replicate",
+      "source": "./agent/plugins/public/auto-factor-replicate",
+      "description": "因子复现私域插件 — 6 skill (spec/construct/backtest/align/standard/experience) + 2 subagent (auto-data-ops/quant-spec-auditor). 研究过程开放, 最终只落标准 factor 产物.",
+      "version": "2.6.0",
+      "tier": "public",
+      "research_domain": "factor",
+      "workflow_kind": "replication",
+      "web_monitor": {
+        "domain": "factor",
+        "menu": "研究插件",
+        "route_id": "factor.plugin.auto-factor-replicate",
+        "status": "registered"
+      }
+    },
+    {
       "name": "auto-strategy-replicate",
-      "source": "./agent/plugins/private/auto-strategy-replicate",
+      "source": "./agent/plugins/public/auto-strategy-replicate",
       "description": "策略模块编排插件 — 6 skill (spec/construct/backtest/align/standard/experience) + 共享 subagent (auto-data-ops / quant-spec-auditor). 策略层走 StrategyRunner 编排: strategy.py 单文件 (StrategyBase + prepare() hook + handle_bar), construct 只产出 strategy.py (无 run.py). research_replication 走完整 5 步, self_research 走 4 步 (跳过 align)",
       "version": "2.2.0",
-      "tier": "private",
+      "tier": "public",
       "research_domain": "strategy",
       "workflow_kind": "replication",
       "web_monitor": {

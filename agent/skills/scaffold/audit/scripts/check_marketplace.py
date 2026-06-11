@@ -25,7 +25,7 @@ TOP_PLUGIN_REQUIRED = {"name", "source", "description", "version"}
 CODEX_PLUGIN_REQUIRED = {"name", "source", "policy", "category"}
 CODEX_POLICY_REQUIRED = {"installation", "authentication"}
 CODEX_MANIFEST_REQUIRED = {"name", "version", "description", "interface"}
-VALID_TIERS = {"common", "private"}
+VALID_TIERS = {"common", "public", "private"}
 VALID_PRIVATE_DOMAINS = {"factor", "strategy", "model"}
 PRIVATE_ALLOWED_INPUTS = {
     "data.matrix",
@@ -155,7 +155,7 @@ def run(repo_root: Path) -> dict:
             )
         if plugin_dir.parent == plugins_root:
             violations.append(
-                f"{plugin_dir.name} 必须位于 agent/plugins/common/ 或 agent/plugins/private/, "
+                f"{plugin_dir.name} 必须位于 agent/plugins/{{common,public,private}}/ 之一, "
                 "禁止继续放在 agent/plugins/ 根目录"
             )
         if plugin_dir.parent.name in VALID_TIERS and sub.get("tier") != plugin_dir.parent.name:
