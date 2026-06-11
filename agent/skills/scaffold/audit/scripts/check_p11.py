@@ -25,7 +25,7 @@ EXTERNAL_REPO_PREFIXES = {
     "anyalpha_quant",
 }
 
-_EXCLUDE_DIRS = {".git", ".venv", "__pycache__", "node_modules", ".data", ".platform"}
+_EXCLUDE_DIRS = {".git", ".venv", "__pycache__", "node_modules", ".data", ".platform", ".claude", ".codex"}  # .claude/.codex 是本地 harness 配置 (gitignore), 非运行依赖
 
 _EXTERNAL_PATH_RE = re.compile(r"/Users/[^/]+/Projects/(?!AlchemistQuantHub\b)\w+")
 _SYSPATH_EXTERNAL_RE = re.compile(
