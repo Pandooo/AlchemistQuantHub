@@ -524,6 +524,75 @@ def inject_standard_attrs(
     _normalize_factor_class_attrs(factor_py, factor_code=factor_code, payload=payload)
 
 
+def _generate_dynamic_standalone(source_code: str, factor_code: str,
+                                  cls: type) -> str:
+    """Generate standalone factor.py for a dynamically created (type()) class.
+
+    Strips the final type()-creation loop and appends a static class definition
+    so that AST-based tools (normalization, StateIndex scanner) work correctly.
+    """
+    import re as _re
+
+    lines = source_code.splitlines()
+    cut_line = None
+    for i, line in enumerate(lines):
+        stripped = line.strip()
+        if (stripped.startswith("for _spec in _build_specs()")
+                or (stripped.startswith("for ") and "globals()[" in source_code[
+                    sum(len(l) + 1 for l in lines[:i]):
+                    sum(len(l) + 1 for l in lines[:min(i + 15, len(lines))])])):
+            cut_line = i
+            break
+
+    if cut_line is None:
+        for i, line in enumerate(lines):
+            if "globals()[" in line and "= type(" in line:
+                for j in range(i, max(i - 20, -1), -1):
+                    if lines[j].strip().startswith("for "):
+                        cut_line = j
+                        break
+                break
+
+    infrastructure = "\n".join(lines[:cut_line]) if cut_line is not None else source_code
+
+    spec_repr = "None"
+    if hasattr(cls.calc, "__closure__") and cls.calc.__closure__:
+        for cell in cls.calc.__closure__:
+            try:
+                val = cell.cell_contents
+                if isinstance(val, dict) and "formula" in val:
+                    spec_repr = repr(val)
+                    break
+            except ValueError:
+                pass
+
+    deps_repr = repr(cls.dependencies)
+    pp_repr = repr(getattr(cls, "post_processing", ()))
+
+    static_class = (
+        "\n\n# --- Standard factor entry point (generated from dynamic type() class) ---\n"
+        f"_FACTOR_SPEC = {spec_repr}\n\n\n"
+        "class Factor(BaseFactor):\n"
+        f"    factor_code = {repr(cls.factor_code)}\n"
+        f"    factor_name = {repr(getattr(cls, 'factor_name', cls.factor_code.lower()))}\n"
+        f"    category = {repr(cls.category)}\n"
+        f"    origin = {repr(getattr(cls, 'origin', 'matrix_derived'))}\n"
+        f"    version = {repr(getattr(cls, 'version', '0.1.0'))}\n"
+        f"    frequency = {repr(getattr(cls, 'frequency', 'D'))}\n"
+        f"    market = {repr(getattr(cls, 'market', 'CN_STOCK'))}\n"
+        f"    description = {repr(getattr(cls, 'description', ''))}\n"
+        f"    dependencies = {deps_repr}\n"
+        f"    post_processing = {pp_repr}\n\n"
+        "    def calc(self, data, *, data_meta=None):\n"
+        "        base = _calc_base(_FACTOR_SPEC, data)\n"
+        "        out = _apply_derivative(base, _FACTOR_SPEC, data)\n"
+        "        out.name = self.factor_code\n"
+        "        return out.replace([np.inf, -np.inf], np.nan)\n"
+    )
+
+    return infrastructure.rstrip() + static_class
+
+
 def write_files(target: Path, *, factor_py_src: Path, attrs: dict,
                 factor_code: str, factor_name: str,
                 origin: str, source_path: str,
@@ -539,9 +608,15 @@ def write_files(target: Path, *, factor_py_src: Path, attrs: dict,
             extracted = extract_single_factor_class(source_code, factor_code, rename_to="Factor")
             (target / "factor.py").write_text(extracted, encoding="utf-8")
         except Exception as exc:
-            import warnings
-            warnings.warn(f"AST 拆散失败 ({exc}), 回退为整体复制 factor.py", stacklevel=2)
-            shutil.copy2(factor_py_src, target / "factor.py")
+            target_cls = next((c for c in classes if c.factor_code == factor_code), None)
+            if target_cls is not None:
+                source_code = factor_py_src.read_text(encoding="utf-8")
+                standalone = _generate_dynamic_standalone(source_code, factor_code, target_cls)
+                (target / "factor.py").write_text(standalone, encoding="utf-8")
+            else:
+                import warnings
+                warnings.warn(f"AST 拆散失败 ({exc}), 回退为整体复制 factor.py", stacklevel=2)
+                shutil.copy2(factor_py_src, target / "factor.py")
     else:
         shutil.copy2(factor_py_src, target / "factor.py")
 
@@ -1455,24 +1530,33 @@ def standardize_research(args: argparse.Namespace) -> int:
     # ★ multi-factor 支持: --factor-code 显式指定 (优先) / 默认取第一个
     text = factor_py_src.read_text(encoding="utf-8")
     import re
+    from quant_core.factor import load_factor_classes
     requested_code = getattr(args, "factor_code", None)
     if requested_code:
-        # 验证 factor.py 含该 factor_code
         all_codes = re.findall(r"factor_code\s*=\s*[\"']([^\"']+)[\"']", text)
         if requested_code not in all_codes:
-            raise ValueError(f"--factor-code {requested_code!r} 不在 factor.py 中 (含: {all_codes})")
+            classes = load_factor_classes(factor_py_src)
+            all_codes = [c.factor_code for c in classes]
+            if requested_code not in all_codes:
+                raise ValueError(f"--factor-code {requested_code!r} 不在 factor.py 中 (含: {all_codes})")
         code = requested_code
-        # 从 factor.py AST 找该 factor_code 所在类的 category
-        from quant_core.factor import load_factor_classes
         classes = load_factor_classes(factor_py_src)
         target_cls = next((c for c in classes if c.factor_code == code), None)
         if target_cls is None:
             raise ValueError(f"load_factor_classes 未找到 factor_code={code}")
         category = normalize_category(target_cls.category or "other")
     else:
-        code = re.search(r"factor_code\s*=\s*[\"']([^\"']+)[\"']", text).group(1)
-        cat_m = re.search(r"category\s*=\s*[\"']([^\"']+)[\"']", text)
-        category = normalize_category(cat_m.group(1) if cat_m else "other")
+        m = re.search(r"factor_code\s*=\s*[\"']([^\"']+)[\"']", text)
+        if m:
+            code = m.group(1)
+            cat_m = re.search(r"category\s*=\s*[\"']([^\"']+)[\"']", text)
+            category = normalize_category(cat_m.group(1) if cat_m else "other")
+        else:
+            classes = load_factor_classes(factor_py_src)
+            if not classes:
+                raise ValueError("factor.py 中未发现 BaseFactor 子类")
+            code = classes[0].factor_code
+            category = normalize_category(classes[0].category or "other")
     if category not in VALID_CATEGORIES:
         raise ValueError(f"category {category!r} 非法 (允许 {VALID_CATEGORIES})")
 

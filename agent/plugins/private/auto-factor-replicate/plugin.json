@@ -1,0 +1,15 @@
+{
+  "name": "auto-factor-replicate",
+  "version": "2.6.0",
+  "author": "panyue",
+  "quant_core_compat": ">=1.0.0a12,<2",
+  "description": "因子复现私域插件 — 6 skill (spec/construct/backtest/align/standard/experience) + 2 subagent (auto-data-ops/quant-spec-auditor). 研究过程开放, 最终只落标准 factor 产物.",
+  "tier": "public",
+  "kind": "research_paradigm",
+  "research_domain": "factor",
+  "workflow_kind": "replication",
+  "required_skills": [
+    "standard"
+  ],
+  "entry_command": "/auto-factor-replicate:factor"
+}

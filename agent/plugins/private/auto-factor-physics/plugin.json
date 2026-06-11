@@ -1,0 +1,15 @@
+{
+  "name": "auto-factor-physics",
+  "version": "1.1.0",
+  "author": "panyue",
+  "quant_core_compat": ">=1.0.0a12,<2",
+  "description": "物理因子研究私域插件 — 5 专属 skill (arxiv-fetch/physics-extract/physics-construct/physics-improve/physics-align) + 3 共享 skill (backtest/standard/experience). 从物理学视角构建因子, 并对齐 SPEC.7 + 两段式标准 backtest, 最终只落标准 factor 产物.",
+  "tier": "public",
+  "kind": "research_paradigm",
+  "research_domain": "factor",
+  "workflow_kind": "physics_research",
+  "required_skills": [
+    "standard"
+  ],
+  "entry_command": "/auto-factor-physics:factor"
+}
