@@ -77,6 +77,42 @@ def _time_range(series: pd.Series) -> str:
     return f"{d.min().date()} - {d.max().date()}"
 
 
+def _fx_cny_convert(amounts: pd.Series, dates: pd.Series, currency_units: pd.Series) -> pd.Series:
+    """外币回购金额折算人民币 (D9 补充裁决 2026-06-12: 外币事件纳入+历史汇率折算).
+
+    currency_unit 聚源币种码: 1420=人民币(原值) / 1100=港币 / 1000=美元。
+    汇率: HKDCNY 米筐 get_exchange_rate 中间价 (2014-01 起);
+          USDCNY ifind EDB 外汇交易中心中间价 (2011-01 起)。
+    as-of backward 取事件日最近可得中间价; 早于汇率起点的事件用最早可得值回填
+    (仅 6 笔 2009-2013 事件, 均在 2020 起回测窗口外, 影响为零)。
+    """
+    fx = pd.read_parquet(PROJECT_ROOT / ".data/raw/ricequant/cn_fx_exchange_rate/snapshot.parquet")
+    hkd = (fx[fx["currency_pair"] == "HKDCNY"][["date", "middle_referrence_rate"]]
+           .dropna().sort_values("date"))
+    hkd["date"] = pd.to_datetime(hkd["date"])
+    usd = pd.read_parquet(PROJECT_ROOT / ".data/raw/ifind/edb_data/cn_fx_usdcny_mid_1d.parquet")
+    usd = usd[["date", "value"]].dropna().sort_values("date")
+    usd["date"] = pd.to_datetime(usd["date"])
+
+    def asof_rate(table: pd.DataFrame, col: str, ts: pd.Timestamp) -> float:
+        sub = table[table["date"] <= ts]
+        return float(sub.iloc[-1][col]) if len(sub) else float(table.iloc[0][col])
+
+    out = amounts.astype(float).copy()
+    for i in amounts.index:
+        cu = currency_units.loc[i]
+        if pd.isna(cu) or cu == 1420:
+            continue
+        ts = pd.to_datetime(dates.loc[i])
+        if cu == 1100:
+            out.loc[i] = amounts.loc[i] * asof_rate(hkd, "middle_referrence_rate", ts)
+        elif cu == 1000:
+            out.loc[i] = amounts.loc[i] * asof_rate(usd, "value", ts)
+        else:  # 未知币种码: 保守置 NaN (勿混入未折算金额)
+            out.loc[i] = float("nan")
+    return out
+
+
 def build_dividend_event(matrix_root: Path) -> Path:
     raw = _load_raw_all("cn_cs_dividend")
     df = raw.rename(columns={"declaration_announcement_date": "announcement_date"})
@@ -277,7 +313,11 @@ def _build_cancel_amount_wide(matrix_root: Path, basis: str) -> Path:
         )
         sel = done[strong & not_incentive & ~cond_only & pct_ok].copy()
         sel["event_date"] = pd.to_datetime(sel["date"])
-        basis_desc = "意图口径: 实施完成公告日 date 锚定, 强注销文本匹配, 排除激励/条件性注销, percent>=0.5%"
+        basis_desc = (
+            "意图口径 ✗作废 (r6 巨潮对账): date 实为方案首公告日 (非完成公告日), "
+            "完成行 procedure/buy_back_value 为终态回填 → 本口径=方案公告日使用终态金额=双重前视; "
+            "强注销文本匹配, 排除激励/条件性注销, percent>=0.5%"
+        )
     else:
         raise ValueError(f"未知 basis: {basis}")
 
@@ -314,7 +354,8 @@ def _build_cancel_amount_wide(matrix_root: Path, basis: str) -> Path:
             transform_desc=(
                 f"source_normalized 稀疏宽表: {basis_desc}; "
                 "同日多事件金额求和 pivot 为 date×symbol; 无事件日为 NaN (消费端勿填 0 — 事件池语义); "
-                "事件日=公告/登记日即可见日 (ann==biz, PIT 干净)。"
+                + ("事件日=注销公告/登记日即可见日 (ann==biz, PIT 干净)。" if basis == "fact" else
+                   "★事件日=方案首公告日, 行内金额为终态回填 — 非 PIT, 消费即前视 (仅留审计对照)。")
             ),
             matrix_class="source_normalized",
             derivation=(
@@ -369,19 +410,29 @@ def build_cancel_amount_int(matrix_root: Path) -> Path:
 
 
 def build_cancel_amount_gild(matrix_root: Path) -> Path:
-    """聚源口径注销回购金额宽表 (三源交叉验证后的权威口径, 2026-06-12).
+    """聚源口径注销回购金额宽表 (权威生产口径 v3, 2026-06-12 外币折算纳入).
 
-    源: .data/raw/gild/cn_eq_stock_buyback (LC_Buyback 计划级)
-    口径: WriteOffPublDate 非空 (注销公告书发布日锚定 — 比米筐工商登记日早且回填更全)
+    背景: Wind 落地库断更 (水位 2025-01-25, 不再采购) → 聚源确立为唯一权威生产源。
+    字段语义经巨潮金标准验证 (002001 新和成 / 000925 众合科技 全生命周期对账):
+        WriteOffPublDate = 注销完成公告日 (ann_date, 市场可见)  — 锚定日
+        ChangeRegDate    = 注销登记日     (biz_date, 业务发生; 三源中唯一记录真 biz 的字段)
+        BuybackSum       = 实际注销股数   (002001: 17,485,676 与公告逐位一致)
+        BuybackMoney     = 实际回购金额   (002001: 500,019,703.22 精确到分, 终态补全为实际值)
+    口径 v3 (D9 补充裁决: v2 的'剔除外币'改为'折算纳入'):
+          WriteOffPublDate 非空 (注销公告事实锚定)
           + 排除 purpose∈{5 未达激励条件, 9 业绩补偿} (纯被动回收)
+        ★ + 外币 (H 股港币/B 股美元) 事件保留, 金额按注销公告日历史汇率中间价折算人民币
+            (H/B 股注销对 A 股股东的股本收缩增厚真实 — 中石化/中远海/张裕等 A+H/A+B 案例)
+          + eventprocedure==1022 (实施完成 — 防御 8 行'实施中'+1 行'提前终止'却带注销日期的脏行)
           + percentage>=0.5% (与米筐 FACT 口径同门槛, 可比)
-    事件日 = WriteOffPublDate; 金额 = BuybackMoney (计划级回购总金额, 元)。
+    事件日 = WriteOffPublDate (ann==biz 保守口径: 公告日才可见); 金额 = BuybackMoney 折算人民币 (元)。
     """
     raw = pd.read_parquet(PROJECT_ROOT / ".data/raw/gild/cn_eq_stock_buyback/all.parquet")
     raw["wo"] = pd.to_datetime(raw["writeoffpubldate"])
     sel = raw[
         raw["wo"].notna()
         & ~raw["buybackpurpose"].isin([5, 9])
+        & (raw["eventprocedure"] == 1022)
         & (raw["percentage"] >= 0.005)
         & raw["buybackmoney"].notna() & (raw["buybackmoney"] > 0)
     ].copy()
@@ -389,7 +440,9 @@ def build_cancel_amount_gild(matrix_root: Path) -> Path:
     code = sel["secucode"].astype(str).str.zfill(6)
     sel["symbol"] = code + "." + sel["exchange"].astype(str)
     sel["symbol"] = sel["symbol"].map(lambda s: normalize_symbol(s, "stock"))
-    sel["buy_back_value"] = sel["buybackmoney"].astype(float)
+    sel["buy_back_value"] = _fx_cny_convert(
+        sel["buybackmoney"], sel["wo"], sel["currencyunit"])
+    sel = sel[sel["buy_back_value"].notna()]
 
     wide = (
         sel.groupby(["event_date", "symbol"])["buy_back_value"].sum().unstack("symbol").sort_index()
@@ -413,18 +466,24 @@ def build_cancel_amount_gild(matrix_root: Path) -> Path:
     md = MatrixMd(
         matrix_name=name,
         source_info=SourceInfo(
-            matrix_source="gild.cn_eq_stock_buyback (LC_Buyback) - 注销回购金额日度宽表 (权威口径)",
+            matrix_source="gild.cn_eq_stock_buyback (LC_Buyback) - 注销回购金额日度宽表 (权威生产口径 v3)",
             transform_desc=(
-                "source_normalized 稀疏宽表: WriteOffPublDate (注销公告书发布日) 锚定 + "
-                "结构化目的码排除 purpose∈{5,9} + percentage>=0.5%; 同日多计划金额求和 pivot; "
-                "密集化到 A 股交易日历 (非事件日 NaN); ann==biz=注销公告日 (PIT 干净)。"
-                "三源交叉验证 (2026-06-12): 2024/2025 与米筐互证 (297vs268/334vs307), "
-                "时点早于米筐登记日且回填更全 (徐工 2026-05 案例米筐未回填)。"
+                "source_normalized 稀疏宽表: WriteOffPublDate (注销完成公告日, ann) 锚定 + "
+                "结构化目的码排除 purpose∈{5,9} + 外币 (H/B 股) 金额按注销公告日历史汇率折算人民币 "
+                "(D9 补充裁决: 股本收缩增厚真实, 中石化/中远海/张裕等 A+H/A+B 案例纳入) + "
+                "eventprocedure==1022 (实施完成) + percentage>=0.5%; 同日多计划金额求和 pivot; "
+                "密集化到 A 股交易日历 (非事件日 NaN); ann==biz=注销公告日 (公告日才可见, 保守 PIT)。"
+                "字段语义经巨潮金标准验证 (2026-06-12, 002001/000925 全生命周期对账): "
+                "WriteOffPublDate=注销公告(ann) / ChangeRegDate=注销登记(真 biz, 本表未用但可追溯) / "
+                "BuybackSum=实际注销股数(逐位一致) / BuybackMoney=实际回购金额(精确到分)。"
+                "Wind 落地库断更 (水位 2025-01-25 不再采购) → 聚源为唯一权威生产源。"
             ),
             matrix_class="source_normalized",
             derivation=(
-                "filter(WriteOffPublDate notna & purpose not in (5,9) & percentage>=0.005) "
-                "→ groupby(WriteOffPublDate,symbol).BuybackMoney.sum() → pivot → reindex(交易日历)"
+                "filter(WriteOffPublDate notna & purpose not in (5,9) "
+                "& eventprocedure==1022 & percentage>=0.005) "
+                "→ fx_cny_convert(BuybackMoney, currencyunit, 汇率 as-of WriteOffPublDate) "
+                "→ groupby(WriteOffPublDate,symbol).sum() → pivot → reindex(交易日历)"
             ),
             rebuild_hint=(
                 ".venv/bin/python3 data/pipeline/sources/ricequant/"
@@ -435,25 +494,32 @@ def build_cancel_amount_gild(matrix_root: Path) -> Path:
             raw_path=".data/raw/gild/cn_eq_stock_buyback",
             raw_fields=[
                 "secucode", "exchange", "writeoffpubldate", "buybackpurpose",
-                "percentage", "buybackmoney",
+                "percentage", "buybackmoney", "currencyunit", "eventprocedure",
             ],
-            extract_snippet="LC_Buyback 计划级; 口径详见 factor buyback_cancel_intensity SPEC r4",
+            extract_snippet="LC_Buyback 计划级快照表 (一计划一行渐进补全, 14 个日期列显式映射生命周期节点); 口径详见 factor buyback_cancel_intensity SPEC r6",
         ),
         limits=Limits(
-            scope="A 股全市场 (含科创板)",
+            scope="A 股全市场 (含科创板; 含 H/B 股外币回购 — 金额已按历史汇率折算人民币)",
             time_range=_time_range(sel["event_date"]),
-            adjusted="不复权 (事件金额)",
+            adjusted="不复权 (事件金额, 外币已折算人民币)",
             frequency="1d (稀疏)",
             known_limitations=[
                 "稀疏宽表: 窗口 sum 后 0 应转 NaN (事件池外)",
-                "BuybackMoney 为计划级回购总金额 — purpose=3 (激励或持股) 且实际部分注销时高估注销金额 (美的百亿案例)",
-                "buybackmoney 缺失率 ~2% 的计划已剔除",
+                "BuybackMoney 多数案例为终态补全的实际回购金额 (002001 精确到分验证); "
+                "但'变更用途部分注销'案例 (美的型: 大额回购计划仅部分股份注销) 仍按整计划金额高估",
+                "快照表结构: purpose/eventprocedure 为终态值 — 仅在 WriteOffPublDate 锚定下 PIT 安全; "
+                "若改用 FirstPublDate 锚定则构成前视 (终态码在方案公告日不可知)",
+                "外币折算 (D9 补充): HKD 米筐中间价 (2014-01 起) / USD ifind EDB (2011-01 起); "
+                "2014 前 6 笔用最早可得汇率回填 (均在 2020 起回测窗口外, 影响为零)",
             ],
         ),
         alternatives=AlternativeRefs(
             same_type_diff_source=[{
                 "path": "matrix/ricequant_cn_eq_stock_buyback_1d_cancel_amount_fact",
-                "diff_desc": "米筐事实口径 (登记日锚定, 文本排除): 时点晚 ~2 天, 2026 年覆盖少 36% (回填滞后)",
+                "diff_desc": "米筐事实口径 (登记日锚定, 文本排除): 时点同日率 96%, 但 2026 年回填滞后少 36%",
+            }, {
+                "path": "matrix/wind_cn_eq_stock_buyback_1d_cancel_amount",
+                "diff_desc": "Wind 口径 (回购完毕公告锚定, 早注销公告 ~52 天): 数据止 2025-01-25 已断更, 仅存档对照",
             }],
         ),
     )
@@ -564,6 +630,117 @@ def build_cancel_amount_wind(matrix_root: Path) -> Path:
     return pq
 
 
+def build_gild_buyback_event(matrix_root: Path) -> Path:
+    """聚源回购计划事件长表 (通用资产, 策略级消费入口, 2026-06-12).
+
+    背景: Wind 落地库断更 (水位 2025-01-25) → 聚源 LC_Buyback 确立为权威生产源;
+    策略 persistent_buyback_cancel 数据源自米筐切换至此表 (SPEC D7)。
+    字段语义经巨潮金标准全生命周期对账 (002001 新和成 / 000925 众合科技):
+        first_publ_date    = 方案首次公告日 (ann; 与米筐 date 同日率 96%)
+        write_off_publ_date = 注销完成公告日 (ann — 信号安全锚点)
+        change_reg_date    = 注销登记日 (真 biz; 三源唯一)
+        buyback_sum / buyback_money = 实际注销股数 / 实际回购金额 (终态补全, 002001 逐位验证)
+        buyback_purpose    = 结构化目的码 (1转让 2注销 3有条件 4其他 5未达激励 6市值管理 9业绩补偿)
+        event_procedure    = 进程码 (1022=实施完成)
+        currency_unit      = 计价货币 (1420=人民币 1100=港币[H股] 1000=美元)
+    保留全部计划行 (含未注销/外币) — 通用资产不绑定单一策略过滤;
+    消费端自过滤 (注销策略: write_off_publ_date notna & purpose∉{5,9}
+    & currency_unit==1420 & event_procedure==1022 & percentage>=门槛)。
+    ★ 快照表 PIT 纪律: purpose/procedure/金额为终态值, 仅在 write_off_publ_date
+    锚定下安全; 以 first_publ_date 锚定+终态字段过滤 = 结构性前视 (米筐 INT 教训)。
+    """
+    raw = pd.read_parquet(PROJECT_ROOT / ".data/raw/gild/cn_eq_stock_buyback/all.parquet")
+    df = raw[raw["firstpubldate"].notna() & raw["secucode"].notna()].copy()
+    code = df["secucode"].astype(str).str.zfill(6)
+    df["symbol"] = (code + "." + df["exchange"].astype(str)).map(
+        lambda s: normalize_symbol(s, "stock"))
+    rename = {
+        "firstpubldate": "first_publ_date",
+        "advancedate": "advance_date",
+        "meetpassdate": "meet_pass_date",
+        "startdate": "start_date",
+        "enddate": "end_date",
+        "writeoffpubldate": "write_off_publ_date",
+        "changeregdate": "change_reg_date",
+        "buybacksum": "buyback_sum",
+        "buybackmoney": "buyback_money",
+        "buybackprice": "buyback_price",
+        "buybackpurpose": "buyback_purpose",
+        "eventprocedure": "event_procedure",
+        "eventprocedesc": "event_proc_desc",
+        "sharetype": "share_type",
+        "currencyunit": "currency_unit",
+    }
+    df = df.rename(columns=rename)
+    cols = ["symbol", *rename.values(), "percentage"]
+    df = df[cols].sort_values(["symbol", "first_publ_date"]).reset_index(drop=True)
+    # D9 补充裁决 (2026-06-12): 外币 (H/B 股) 回购金额按注销公告日历史汇率折算人民币
+    #   — H/B 股注销对 A 股股东的股本收缩增厚真实, 仅金额币种需折算; 折算列供下游统一消费
+    has_wo = df["write_off_publ_date"].notna()
+    df["buyback_money_cny"] = df["buyback_money"].astype(float)
+    df.loc[has_wo, "buyback_money_cny"] = _fx_cny_convert(
+        df.loc[has_wo, "buyback_money"],
+        df.loc[has_wo, "write_off_publ_date"],
+        df.loc[has_wo, "currency_unit"],
+    )
+
+    name = "gild_cn_eq_stock_buyback_event"
+    md = MatrixMd(
+        matrix_name=name,
+        source_info=SourceInfo(
+            matrix_source="gild.cn_eq_stock_buyback (LC_Buyback) - A股回购计划事件长表 (权威生产源)",
+            transform_desc=(
+                "事件长表 raw_state (非 OTV pivot): 保留全部计划行 (含未注销/外币计价 — "
+                "通用资产不绑定策略过滤), symbol 归一 Wind 格式, 列名 snake_case。"
+                "字段语义经巨潮金标准验证 (2026-06-12, 002001/000925 全生命周期对账): "
+                "write_off_publ_date=注销完成公告日(ann, 信号安全锚点) / change_reg_date=注销登记日(真 biz) / "
+                "buyback_sum=实际注销股数(逐位一致) / buyback_money=实际回购金额(精确到分)。"
+                "★ buyback_money_cny=人民币折算金额 (D9 补充裁决: H/B 股外币回购注销的股本收缩"
+                "增厚真实, 按注销公告日历史汇率中间价折算 — HKD 米筐 get_exchange_rate / "
+                "USD ifind EDB; 下游统一消费此列)。"
+                "★ 快照表 PIT 纪律: purpose/procedure/金额为终态补全值, 仅在 write_off_publ_date "
+                "锚定下 PIT 安全; first_publ_date 锚定+终态字段过滤=结构性前视 (米筐 INT 教训)。"
+            ),
+            matrix_class="raw_state",
+            rebuild_hint=(
+                ".venv/bin/python3 data/pipeline/sources/ricequant/"
+                "build_event_stream_matrices.py --only gild_buyback_event"
+            ),
+        ),
+        raw_usage=RawUsage(
+            raw_path=".data/raw/gild/cn_eq_stock_buyback",
+            raw_fields=list(rename) + ["secucode", "exchange", "percentage"],
+            extract_snippet="load all.parquet; keep all plan rows; rename snake_case; normalize symbol",
+        ),
+        limits=Limits(
+            scope="A 股全市场 (含科创板; 含 H/B 股回购行 — 金额已折算入 buyback_money_cny)",
+            time_range=_time_range(df["first_publ_date"]),
+            adjusted="不复权 (事件流)",
+            frequency="event",
+            known_limitations=[
+                "快照表 (一计划一行渐进补全): 终态字段以 write_off_publ_date 锚定才 PIT 安全",
+                "buyback_money 在'变更用途部分注销'案例 (美的型) 按整计划金额高估",
+                "注销策略口径 (D9): write_off_publ_date notna & buyback_purpose∉{5,9} & "
+                "event_procedure==1022 & percentage>=0.005, 金额用 buyback_money_cny",
+                "percentage 为小数 (0.005=0.5%); buyback_money 原币元, buyback_money_cny 人民币元",
+                "外币折算: 2014 前 6 笔 (2009-2013) 用最早可得汇率回填 — 均在 2020 起回测窗口外; "
+                "USDCNY 截至 2026-04, 新 USD 事件 as-of 用末值 (B 股美元回购近年绝迹, 风险可忽略)",
+            ],
+        ),
+        alternatives=AlternativeRefs(
+            same_source_other=[{
+                "path": "matrix/gild_cn_eq_stock_buyback_1d_cancel_amount",
+                "diff_desc": "本表的注销口径化派生宽表 (date×symbol 金额), 供 factor Dependency 消费",
+            }],
+            same_type_diff_source=[{
+                "path": "matrix/ricequant_cn_eq_stock_buy_back_event",
+                "diff_desc": "米筐事件长表 (文本 purpose 无结构化码, write_off_date 2026 回填滞后): 退为对照源",
+            }],
+        ),
+    )
+    return _write_event_matrix(df, name, md, matrix_root)
+
+
 BUILDERS = {
     "dividend": build_dividend_event,
     "split": build_split_event,
@@ -572,6 +749,7 @@ BUILDERS = {
     "cancel_amount_int": build_cancel_amount_int,
     "cancel_amount_gild": build_cancel_amount_gild,
     "cancel_amount_wind": build_cancel_amount_wind,
+    "gild_buyback_event": build_gild_buyback_event,
 }
 
 

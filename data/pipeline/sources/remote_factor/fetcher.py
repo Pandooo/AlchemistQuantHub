@@ -263,7 +263,19 @@ def refresh_standard_seeds(
     results = {"done": [], "no_new": [], "failed": {}}
     for code, broker, factor in targets:
         try:
-            raw_path, added = fetch_to_raw_incremental(broker, factor, lookback_days=lookback_days)
+            # 每因子拉取超时兜底 (FZ SDK 无 socket 超时, 曾卡死 40min 阻塞整批)。
+            # 不用 with: shutdown(wait=False) 避免退出时等卡死线程 (线程泄漏可接受,
+            # 超时即跳过该因子, 整批不被单点拖死)。
+            from concurrent.futures import ThreadPoolExecutor, TimeoutError as _Timeout
+            _pool = ThreadPoolExecutor(max_workers=1)
+            _fut = _pool.submit(fetch_to_raw_incremental, broker, factor, lookback_days=lookback_days)
+            try:
+                raw_path, added = _fut.result(timeout=300)
+            except _Timeout:
+                results["failed"][code] = "fetch timeout (300s) — 远端无响应, 跳过"
+                continue
+            finally:
+                _pool.shutdown(wait=False, cancel_futures=True)
             if added == 0:
                 results["no_new"].append(code)
                 continue

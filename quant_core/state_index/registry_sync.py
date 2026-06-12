@@ -254,3 +254,64 @@ def registry_sync_all() -> dict:
     if legacy_yaml.exists():
         n_raw = import_raw_datasets(legacy_yaml)
     return {"raw_datasets": n_raw, "matrix_contracts": 0}
+
+
+def upsert_matrix_contract(
+    contract: dict,
+    *,
+    stage: str = "draft",
+    shard: str = "auto_registered.yaml",
+) -> str:
+    """单契约程序化 upsert (build 即登记入口)。
+
+    返回: inserted / updated / skipped_published。
+    已存在且 stage=published 的契约不被 draft 覆盖 (转正后人工口径优先)。
+    """
+    cid = str(contract.get("id") or "")
+    if not cid:
+        raise ValueError("contract.id 必填")
+    ensure_db()
+    session = get_session()
+    now = _now()
+    try:
+        row = session.query(MatrixContract).filter(MatrixContract.contract_id == cid).one_or_none()
+        payload = json.dumps(contract, ensure_ascii=False, default=str)
+        if row is not None:
+            if row.stage == "published" and stage != "published":
+                return "skipped_published"
+            row.shard = shard
+            row.stage = stage
+            row.status = str(contract.get("status") or "")
+            row.matrix_class = str(contract.get("matrix_class") or "")
+            row.matrix_regex_json = json.dumps(contract.get("matrix_regex") or [], ensure_ascii=False)
+            row.payload_json = payload
+            row.synced_at = now
+            session.commit()
+            return "updated"
+        session.add(MatrixContract(
+            contract_id=cid, shard=shard, stage=stage,
+            status=str(contract.get("status") or ""),
+            matrix_class=str(contract.get("matrix_class") or ""),
+            matrix_regex_json=json.dumps(contract.get("matrix_regex") or [], ensure_ascii=False),
+            payload_json=payload, synced_at=now,
+        ))
+        session.commit()
+        return "inserted"
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+
+
+def find_contract_for_matrix(matrix_name: str) -> dict | None:
+    """按 matrix_regex 匹配查找已登记契约 (build 即登记的防重入口)。"""
+    import re as _re
+    for contract in load_matrix_contracts_from_db():
+        for rx in contract.get("matrix_regex") or []:
+            try:
+                if _re.match(rx, matrix_name):
+                    return contract
+            except _re.error:
+                continue
+    return None

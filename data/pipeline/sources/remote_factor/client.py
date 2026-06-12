@@ -73,6 +73,11 @@ class RemoteFactorClient:
                 "user": self.cfg["user"],
                 "passwd": self.cfg["passwd"],
                 "charset": self.cfg.get("charset", "utf8"),
+                # 超时保护 (2026-06-12): 远端慢查询/网络挂起不允许无限阻塞 —
+                # 定时链 (seed 刷新) 依赖此兜底; FZ SDK 卡死 40min 的同类教训
+                "connect_timeout": int(self.cfg.get("connect_timeout", 15)),
+                "read_timeout": int(self.cfg.get("read_timeout", 300)),
+                "write_timeout": int(self.cfg.get("write_timeout", 60)),
             }
             if self.cfg.get("db"):
                 kwargs["db"] = self.cfg["db"]

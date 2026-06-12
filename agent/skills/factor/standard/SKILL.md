@@ -89,6 +89,10 @@ StateIndex 中 `validation_status` 字段标识因子的验证程度:
 - `strategy_validated` / `accepted_with_residual` → 直接入库
 - `provisional_pass` → 需用户显式批准 (`AskUserQuestion`: "该因子无原文单因子锚点, IC 方向正确但精度未验证, 是否入库?")
 - `pending` → 拒绝入库, 路由 `/auto-factor-replicate:backtest`
+- **★ 依赖契约完备性 (2026-06-12)**: `register_factor_to_pipeline` 返回的 entry 含
+  `contract_gaps` (依赖 matrix 无可重放契约) 时, **不得静默入库** — 必须先补契约
+  (`registry-import matrix` 或人工补全 build 即登记的 auto_* 草稿) 或 `AskUserQuestion`
+  让用户显式接受"该依赖为手动维护, 不进日更链路"。否则该因子日更必报 contract_missing。
 
 **StateIndex 字段**:
 ```python
