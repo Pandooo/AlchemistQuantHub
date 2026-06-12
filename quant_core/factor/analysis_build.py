@@ -302,13 +302,15 @@ def build_factor_cell(
         listed_days = _listed_days_from_dates(panels["listed_date"], panels["close"].index, score.columns)
 
     params = FactorScoreBacktestParams(
-        rebalance_period=int(cell.forward),
+        rebalance_mode=cell.rebalance_mode,
+        rebalance_period=int(cell.forward) if cell.rebalance_mode == "fixed_interval" else None,
         n_groups=int(cell.groups),
         start=start,
         end=end,
         universe=None if cell.universe == "all_market" else cell.universe,
         benchmark=spec["benchmark"],
         benchmark_field=spec["benchmark_field"],
+        winsorize_sigma=3.0 if neutralized else None,
         neutralize_industry=neutralized,
         neutralize_size=neutralized,
         industry_scheme=INDUSTRY_SCHEME if neutralized else None,

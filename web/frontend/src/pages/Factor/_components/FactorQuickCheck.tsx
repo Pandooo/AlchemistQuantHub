@@ -1,10 +1,11 @@
-import React, { useMemo } from 'react';
-import { Alert, DatePicker, Empty, Select, Spin, Statistic, Table, Typography } from 'antd';
+import React, { useCallback, useMemo, useState } from 'react';
+import { Alert, Button, DatePicker, Empty, Select, Spin, Statistic, Table, Typography } from 'antd';
+import { ThunderboltOutlined } from '@ant-design/icons';
 import type { TableColumnsType } from 'antd';
 import dayjs from 'dayjs';
 import type { Dayjs } from 'dayjs';
 import { useSearchParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '../../../api/client';
 import { ChartRenderer } from '../../../components/chart/ChartRenderer';
 
@@ -38,8 +39,10 @@ interface BacktestReport {
   preprocess_mode: string;
   long_method: string;
   label_horizon: string;
+  rebalance_mode: string;
   rebalance_period: number;
   groups: number;
+  available_rebalance_modes: string[];
   available_rebalance_periods: number[];
   available_groups: number[];
   available_pools: string[];
@@ -65,12 +68,17 @@ interface BacktestReport {
     group_bar: { data: GroupBarItem[] };
     ic: { series: ChartSeries[] };
     coverage: { series: ChartSeries[] };
+    start_offset_long_nav: { series: ChartSeries[] };
   };
 }
 
 // 与后端按需计算支持集对齐 (quant_core.factor.analysis_build.UNIVERSE_SPECS):
 // 选中未缓存的组合时后端实时回测并缓存
 const DEFAULT_POOLS = ['all_market', 'csi800', 'hs300', 'csi500', 'csi1000'];
+const REBALANCE_MODE_OPTIONS = [
+  { value: 'month_end', label: '月末调仓' },
+  { value: 'fixed_interval', label: '固定间隔' },
+];
 const REBALANCE_PERIOD_OPTIONS = [5, 10, 20, 60];
 const DEFAULT_GROUPS = [20, 10, 5];
 const DEFAULT_LONG_METHODS = ['group_top', 'top30', 'top50', 'top100'];
@@ -249,6 +257,21 @@ return {
 };
 `;
 
+const VIZ_OFFSET = `
+${VIZ_PCT_HELPERS}
+return {
+  chart: { type: 'line' },
+  yAxis: { title: { text: '累计收益' }, labels: { formatter: cmpAxis } },
+  legend: { enabled: true },
+  series: (result.series || []).map((s) => ({
+    ...s,
+    compare: 'percent',
+    compareStart: true,
+    tooltip: { pointFormatter: cmpPoint(2) }
+  }))
+};
+`;
+
 function chartResult(payload: Record<string, unknown>): Record<string, unknown> {
   return payload;
 }
@@ -317,9 +340,12 @@ const ChartBox: React.FC<{
 
 const FactorQuickCheck: React.FC<Props> = ({ factor, focus = 'backtest' }) => {
   const [searchParams, setSearchParams] = useSearchParams();
+  const queryClient = useQueryClient();
+  const [forceToken, setForceToken] = useState<number | null>(null);
 
   const selectedPool = searchParams.get('pool') || 'all_market';
   const selectedMode = searchParams.get('mode') || 'raw';
+  const selectedRebalanceMode = searchParams.get('rebalance_mode') || 'month_end';
   const selectedPeriod = Number(searchParams.get('period') || 20);
   const selectedLong = searchParams.get('long') || 'group_top';
   const selectedHorizon = 'all';
@@ -341,6 +367,7 @@ const FactorQuickCheck: React.FC<Props> = ({ factor, focus = 'backtest' }) => {
 
   const query = useMemo(() => {
     const p = new URLSearchParams();
+    p.set('rebalance_mode', selectedRebalanceMode);
     p.set('rebalance_period', String(selectedPeriod));
     p.set('groups', String(selectedGroups));
     p.set('pool', selectedPool);
@@ -349,14 +376,23 @@ const FactorQuickCheck: React.FC<Props> = ({ factor, focus = 'backtest' }) => {
     p.set('label_horizon', selectedHorizon);
     p.set('start', selectedStart);
     p.set('end', selectedEnd);
+    if (forceToken) p.set('force', 'true');
     return p.toString();
-  }, [selectedPeriod, selectedGroups, selectedPool, selectedMode, selectedLong, selectedHorizon, selectedStart, selectedEnd]);
+  }, [selectedRebalanceMode, selectedPeriod, selectedGroups, selectedPool, selectedMode, selectedLong, selectedHorizon, selectedStart, selectedEnd, forceToken]);
 
   const { data, isLoading, isFetching, error } = useQuery({
-    queryKey: ['factor-backtest-report', factor.name, query],
-    queryFn: () => apiFetch<BacktestReport>(`/factor/detail/${factor.name}/backtest-report?${query}`),
+    queryKey: ['factor-backtest-report', factor.name, query, forceToken],
+    queryFn: async () => {
+      const result = await apiFetch<BacktestReport>(`/factor/detail/${factor.name}/backtest-report?${query}`);
+      if (forceToken) setForceToken(null);
+      return result;
+    },
     enabled: !!factor.name,
   });
+
+  const handleForceCompute = useCallback(() => {
+    setForceToken(Date.now());
+  }, []);
 
   const rangeValue: [Dayjs, Dayjs] = [dayjs(selectedStart), dayjs(selectedEnd)];
 
@@ -392,8 +428,8 @@ const FactorQuickCheck: React.FC<Props> = ({ factor, focus = 'backtest' }) => {
           <Text strong>{report?.factor_name || report?.factor_code || factor.name}</Text>
           <Text type="secondary" style={{ fontSize: 11 }}>
             {report
-              ? `${poolLabel(report.pool)} · ${modeLabel(report.preprocess_mode)} · ${longLabel(report.long_method)} · ${report.result_path}`
-              : `${poolLabel(selectedPool)} · ${modeLabel(selectedMode)} · ${longLabel(selectedLong)} · ${selectedPeriod}D · ${selectedGroups}组`}
+              ? `${poolLabel(report.pool)} · ${modeLabel(report.preprocess_mode)} · ${report.rebalance_mode === 'month_end' ? '月末' : report.rebalance_period + 'D'} · ${longLabel(report.long_method)} · ${report.result_path}`
+              : `${poolLabel(selectedPool)} · ${modeLabel(selectedMode)} · ${selectedRebalanceMode === 'month_end' ? '月末' : selectedPeriod + 'D'} · ${longLabel(selectedLong)} · ${selectedGroups}组`}
           </Text>
         </div>
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
@@ -428,14 +464,24 @@ const FactorQuickCheck: React.FC<Props> = ({ factor, focus = 'backtest' }) => {
               onChange={(mode) => patchParams({ mode })}
             />
           </FilterField>
-          <FilterField label="窗口期" width={88}>
+          <FilterField label="调仓模式" width={108}>
             <Select
               size="small"
-              value={report?.rebalance_period || selectedPeriod}
-              options={periodOptions}
-              onChange={(period) => patchParams({ period })}
+              value={report?.rebalance_mode || selectedRebalanceMode}
+              options={REBALANCE_MODE_OPTIONS}
+              onChange={(rebalance_mode) => patchParams({ rebalance_mode })}
             />
           </FilterField>
+          {(report?.rebalance_mode || selectedRebalanceMode) === 'fixed_interval' && (
+            <FilterField label="调仓周期" width={88}>
+              <Select
+                size="small"
+                value={report?.rebalance_period || selectedPeriod}
+                options={periodOptions}
+                onChange={(period) => patchParams({ period })}
+              />
+            </FilterField>
+          )}
           <FilterField label="分组" width={82}>
             <Select
               size="small"
@@ -452,11 +498,17 @@ const FactorQuickCheck: React.FC<Props> = ({ factor, focus = 'backtest' }) => {
               onChange={(long) => patchParams({ long })}
             />
           </FilterField>
+          <Button
+            size="small"
+            type="primary"
+            icon={<ThunderboltOutlined />}
+            loading={isFetching && !!forceToken}
+            onClick={handleForceCompute}
+            style={{ alignSelf: 'flex-end', marginBottom: 1 }}
+          >
+            计算
+          </Button>
         </div>
-        <Text type="secondary" style={{ marginLeft: 0, fontSize: 11 }}>
-          当前区间 {report?.date_range.start || selectedStart || '-'} 至 {report?.date_range.end || selectedEnd || '-'}
-          {isFetching ? ' · 更新中' : ''}
-        </Text>
       </div>
     );
   };
@@ -483,6 +535,7 @@ const FactorQuickCheck: React.FC<Props> = ({ factor, focus = 'backtest' }) => {
   const groupBar = report.charts.group_bar.data;
   const icSeries = report.charts.ic.series;
   const coverageSeries = report.charts.coverage.series;
+  const offsetSeries = report.charts.start_offset_long_nav?.series || [];
   const coverageTitle = report.coverage_meta?.diagnostic
     ? `因子覆盖度（${report.coverage_meta.target_universe || '目标 universe'} / 全市场）`
     : '因子覆盖度';
@@ -571,7 +624,7 @@ const FactorQuickCheck: React.FC<Props> = ({ factor, focus = 'backtest' }) => {
 
             <div style={{ marginBottom: 16 }}>
               <ChartBox
-                title={`IC 主线 (${report.rebalance_period}d)`}
+                title={report.rebalance_mode === 'month_end' ? 'IC 主线 (月末)' : `IC 主线 (${report.rebalance_period}d)`}
                 height={320}
                 vizCode={VIZ_IC}
                 result={chartResult({ series: icSeries })}
@@ -586,6 +639,19 @@ const FactorQuickCheck: React.FC<Props> = ({ factor, focus = 'backtest' }) => {
               result={chartResult({ series: coverageSeries })}
               empty={coverageSeries.length === 0}
             />
+
+            {report.rebalance_mode === 'fixed_interval' && offsetSeries.length > 0 && (
+              <div style={{ marginTop: 16 }}>
+                <ChartBox
+                  title="交错入场多头净值对比"
+                  aspect="16 / 6"
+                  height={320}
+                  vizCode={VIZ_OFFSET}
+                  result={chartResult({ series: offsetSeries })}
+                  empty={offsetSeries.length === 0}
+                />
+              </div>
+            )}
           </>
         )}
 

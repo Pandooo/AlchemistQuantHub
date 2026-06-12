@@ -959,7 +959,8 @@ def _grid_cells_for_factor(category: str, name: str) -> list[dict]:
             groups = int(params["groups"]) if params.get("groups") else None
         except (TypeError, ValueError):
             continue
-        if forward <= 0:
+        rebalance_mode = params.get("rebalance_mode", "fixed_interval")
+        if forward <= 0 and rebalance_mode != "month_end":
             continue
         cells.append({
             "layout": "grid",
@@ -967,6 +968,7 @@ def _grid_cells_for_factor(category: str, name: str) -> list[dict]:
             "pool": params.get("universe", "all_market"),
             "preprocess_mode": params.get("type", "raw"),
             "rebalance_period": forward,
+            "rebalance_mode": rebalance_mode,
             "groups": groups,
             "path": cell_dir,
         })
@@ -1038,8 +1040,9 @@ def _exact_cell_match(
     preprocess_mode: str,
     rebalance_period: int,
     groups: int,
+    rebalance_mode: str = "month_end",
 ) -> dict | None:
-    """结构参数四元组在 grid/analysis 布局中的精确命中 (按需计算的 miss 判定)。"""
+    """结构参数五元组在 grid/analysis 布局中的精确命中 (按需计算的 miss 判定)。"""
     for cell in cells:
         if cell["layout"] not in ("grid", "analysis"):
             continue
@@ -1048,6 +1051,7 @@ def _exact_cell_match(
             and str(cell["preprocess_mode"]) == preprocess_mode
             and int(cell["rebalance_period"]) == int(rebalance_period)
             and _cell_group(cell) == int(groups)
+            and str(cell.get("rebalance_mode", "fixed_interval")) == rebalance_mode
         ):
             return cell
     return None
@@ -1067,7 +1071,9 @@ ON_DEMAND_GROUPS_RANGE = (2, 50)
 ON_DEMAND_DEFAULT_START = "2026-01-01"  # 与 analysis_grid 首批 YTD 跑批窗口一致
 
 
-def _on_demand_reject_reason(pool: str, preprocess_mode: str, rebalance_period: int, groups: int) -> str | None:
+def _on_demand_reject_reason(
+    pool: str, preprocess_mode: str, rebalance_period: int, groups: int, rebalance_mode: str = "month_end",
+) -> str | None:
     """返回 None 表示该参数集可按需构建, 否则给出拒绝理由。"""
     from quant_core.factor.analysis_build import supported_universes
 
@@ -1075,7 +1081,9 @@ def _on_demand_reject_reason(pool: str, preprocess_mode: str, rebalance_period: 
         return f"universe {pool!r} 本地无成分 matrix (支持: {', '.join(supported_universes())})"
     if preprocess_mode not in ON_DEMAND_TYPES:
         return f"处理口径 {preprocess_mode!r} 不支持 (raw / neutralized)"
-    if not (ON_DEMAND_FORWARD_RANGE[0] <= int(rebalance_period) <= ON_DEMAND_FORWARD_RANGE[1]):
+    if rebalance_mode not in ("month_end", "fixed_interval"):
+        return f"调仓模式 {rebalance_mode!r} 不支持 (month_end / fixed_interval)"
+    if rebalance_mode == "fixed_interval" and not (ON_DEMAND_FORWARD_RANGE[0] <= int(rebalance_period) <= ON_DEMAND_FORWARD_RANGE[1]):
         return f"窗口期 {rebalance_period} 超出范围 {ON_DEMAND_FORWARD_RANGE}"
     if not (ON_DEMAND_GROUPS_RANGE[0] <= int(groups) <= ON_DEMAND_GROUPS_RANGE[1]):
         return f"分组数 {groups} 超出范围 {ON_DEMAND_GROUPS_RANGE}"
@@ -1122,11 +1130,13 @@ def _build_cell_on_demand(
     start: str,
     end: str,
     ensure_long_method: str | None = None,
+    force: bool = False,
 ) -> Path:
     """同步构建单个 cell (跑在 asyncio.to_thread 上), 落标准 analysis 域目录。
 
     ensure_long_method: 已有 cell 缺该多头口径列时强制重建补齐 (引擎默认
     long_methods 集合扩展后旧 cell 的按需追平路径); 为 None 时按 meta 幂等跳过。
+    force: 跳过幂等检查, 强制重算。
     """
     from quant_core.factor.analysis_build import build_factor_cell, should_skip_cell
     from quant_core.factor.backtest import _load_frame, _normalize_frame
@@ -1140,12 +1150,12 @@ def _build_cell_on_demand(
 
     with _cell_build_lock(str(cell_dir)):
         score_mtime = score_path.stat().st_mtime
-        # 并发幂等: meta 窗口覆盖 + 水位一致, 且 (无补列要求或列已存在) → 已被先行请求构建
-        skip = should_skip_cell(cell_dir, cell, start=start, end=end, score_mtime=score_mtime)
-        if ensure_long_method:
-            skip = skip and ensure_long_method in _cell_long_methods(cell_dir)
-        if skip:
-            return cell_dir
+        if not force:
+            skip = should_skip_cell(cell_dir, cell, start=start, end=end, score_mtime=score_mtime)
+            if ensure_long_method:
+                skip = skip and ensure_long_method in _cell_long_methods(cell_dir)
+            if skip:
+                return cell_dir
         score = _normalize_frame(_load_frame(score_path), "score")
         score_last_date = str(score.index.max())[:10] if len(score.index) else ""
         panels = _ondemand_shared_panels(start, end)
@@ -1216,6 +1226,7 @@ def _cell_group(cell: dict) -> int:
 def _analysis_facets(cells: list[dict]) -> dict:
     return {
         "rebalance_periods": sorted({int(cell["rebalance_period"]) for cell in cells}),
+        "rebalance_modes": sorted({str(cell.get("rebalance_mode", "fixed_interval")) for cell in cells}),
         "groups": sorted({_cell_group(cell) for cell in cells}, reverse=True),
         "pools": sorted({str(cell["pool"]) for cell in cells}),
         "preprocess_modes": sorted({str(cell["preprocess_mode"]) for cell in cells}),
@@ -1264,7 +1275,8 @@ def _analysis_missing_detail(
 @router.get("/detail/{factor_code}/backtest-report")
 async def factor_backtest_report(
     factor_code: str,
-    rebalance_period: int = 10,
+    rebalance_mode: str = "month_end",
+    rebalance_period: int = 20,
     groups: int = 20,
     pool: str = "all_market",
     preprocess_mode: str = "raw",
@@ -1273,10 +1285,13 @@ async def factor_backtest_report(
     label_horizon: str = "1y",
     start: str | None = None,
     end: str | None = None,
+    force: bool = False,
 ):
     """Return standard factor report data from factor_standard artifacts only."""
-    if int(rebalance_period) <= 0:
-        raise HTTPException(status_code=400, detail="rebalance_period 必须为正整数")
+    desired_rebalance_mode = (rebalance_mode or "month_end").strip()
+    if desired_rebalance_mode == "fixed_interval" and int(rebalance_period) <= 0:
+        raise HTTPException(status_code=400, detail="fixed_interval 模式 rebalance_period 必须为正整数")
+    cell_forward = 0 if desired_rebalance_mode == "month_end" else int(rebalance_period)
 
     root_cache_dir, meta = _standard_cache_dir_for(factor_code)
     cache_dir = _score_cache_dir_for_report(root_cache_dir, factor_code)
@@ -1287,22 +1302,25 @@ async def factor_backtest_report(
         factor_cells,
         pool=desired_pool,
         preprocess_mode=desired_mode,
-        rebalance_period=int(rebalance_period),
+        rebalance_period=cell_forward,
         groups=int(groups),
+        rebalance_mode=desired_rebalance_mode,
     )
     computed_on_demand = False
     on_demand_warning: str | None = None
     window_start = (start or ON_DEMAND_DEFAULT_START)[:10]
     window_end = (end or datetime.now().date().isoformat())[:10]
-    if cell is None:
-        # 参数集未缓存 → 按需实时构建 (用户已确认接受单因子计算耗时)
-        reject = _on_demand_reject_reason(desired_pool, desired_mode, int(rebalance_period), int(groups))
+    if cell is None or force:
+        reject = _on_demand_reject_reason(
+            desired_pool, desired_mode, int(rebalance_period), int(groups), desired_rebalance_mode,
+        )
         if reject is None:
             build_cell = AnalysisCell(
                 universe=desired_pool,
                 type=desired_mode,
-                forward=int(rebalance_period),
+                forward=cell_forward,
                 groups=int(groups),
+                rebalance_mode=desired_rebalance_mode,
             )
             try:
                 await asyncio.to_thread(
@@ -1313,6 +1331,7 @@ async def factor_backtest_report(
                     build_cell,
                     start=window_start,
                     end=window_end,
+                    force=force,
                 )
             except Exception as exc:  # noqa: BLE001
                 raise HTTPException(
@@ -1325,8 +1344,9 @@ async def factor_backtest_report(
                 factor_cells,
                 pool=desired_pool,
                 preprocess_mode=desired_mode,
-                rebalance_period=int(rebalance_period),
+                rebalance_period=cell_forward,
                 groups=int(groups),
+                rebalance_mode=desired_rebalance_mode,
             )
         else:
             on_demand_warning = f"所选参数集无法实时计算: {reject}；已回落展示最接近的已缓存口径。"
@@ -1358,7 +1378,7 @@ async def factor_backtest_report(
         if (
             cell["layout"] == "grid"
             and (window_expand or long_missing)
-            and _on_demand_reject_reason(desired_pool, desired_mode, int(rebalance_period), int(groups)) is None
+            and _on_demand_reject_reason(desired_pool, desired_mode, int(rebalance_period), int(groups), desired_rebalance_mode) is None
         ):
             build_start, build_end = resolve_build_window(cell_dir_path, window_start, window_end)
             try:
@@ -1370,8 +1390,9 @@ async def factor_backtest_report(
                     AnalysisCell(
                         universe=desired_pool,
                         type=desired_mode,
-                        forward=int(rebalance_period),
+                        forward=cell_forward,
                         groups=int(groups),
+                        rebalance_mode=desired_rebalance_mode,
                     ),
                     start=build_start,
                     end=build_end,
@@ -1382,7 +1403,7 @@ async def factor_backtest_report(
             except Exception as exc:  # noqa: BLE001
                 reason = "扩展时间窗口" if window_expand else f"补齐多头口径 {requested_long_q}"
                 on_demand_warning = f"{reason}失败 ({type(exc).__name__}: {exc})；已回落展示已缓存区间/口径。"
-    out_dir = Path(cell["path"]) if cell is not None else cache_dir / analysis_name / pool / preprocess_mode / f"rebalance_{int(rebalance_period)}d"
+    out_dir = Path(cell["path"]) if cell is not None else cache_dir / analysis_name / pool / preprocess_mode / f"rebalance_{cell_forward}d"
     if cell is None or not out_dir.exists():
         raise HTTPException(
             status_code=404,
@@ -1390,7 +1411,7 @@ async def factor_backtest_report(
                 factor_code,
                 factor_cells,
                 out_dir,
-                rebalance_period=int(rebalance_period),
+                rebalance_period=cell_forward,
                 groups=int(groups),
                 pool=pool,
                 preprocess_mode=preprocess_mode,
@@ -1495,9 +1516,10 @@ async def factor_backtest_report(
 
     ic_series = []
     if ic_df is not None and not ic_df.empty:
-        report_period = int(cell["rebalance_period"])
+        report_period = int(cell["rebalance_period"]) or 21
         ic_col = f"ic_{report_period}d" if f"ic_{report_period}d" in ic_df.columns else ic_df.columns[0]
-        ic_series = _series_from_frame(ic_df, [ic_col], {ic_col: f"IC({rebalance_period}d)"})
+        ic_label = "IC(月末)" if desired_rebalance_mode == "month_end" else f"IC({rebalance_period}d)"
+        ic_series = _series_from_frame(ic_df, [ic_col], {ic_col: ic_label})
         if ic_col in ic_df.columns:
             cumulative_ic = ic_df[[ic_col]].cumsum()
             cum_col = ic_col
@@ -1541,12 +1563,15 @@ async def factor_backtest_report(
         for item in available_cells
     ]
     # facets = 已缓存口径 ∪ 可按需实时计算口径 (universe 以本地成分 matrix 支持集为准)
-    available_rebalance_periods = sorted({p for p, _ in available_pairs} | {5, 10, 20, 60})
+    available_rebalance_periods = sorted({p for p, _ in available_pairs if p > 0} | {5, 10, 20, 60})
     available_groups = sorted({g for _, g in available_pairs} | {5, 10, 20}, reverse=True)
     available_pools = sorted(
         ({str(item["pool"]) for item in available_cells} - {"legacy"}) | set(supported_universes())
     )
     available_modes = sorted({str(item["preprocess_mode"]) for item in available_cells} | set(ON_DEMAND_TYPES))
+    available_rebalance_modes = sorted(
+        {str(item.get("rebalance_mode", "fixed_interval")) for item in available_cells} | {"month_end", "fixed_interval"}
+    )
     available_label_horizons: list[str] = []
     label_rows: list[dict] = []
     if not period_labels.empty:
@@ -1578,11 +1603,11 @@ async def factor_backtest_report(
         long_method=requested_long,
         start=start,
         end=end,
-        rebalance_period=int(cell["rebalance_period"]),
+        rebalance_period=int(cell["rebalance_period"]) or 21,
     )
     if selected_summary:
         selected_summary["long_method"] = requested_long
-        selected_summary["rebalance_period"] = int(cell["rebalance_period"])
+        selected_summary["rebalance_period"] = int(cell["rebalance_period"]) or 21
 
     if not selected_summary and long_method_summary is not None and not long_method_summary.empty:
         rows = (
@@ -1618,6 +1643,18 @@ async def factor_backtest_report(
             f"该参数集为本次请求实时计算 (窗口 {window_start}~{window_end})，已缓存到 analysis 域，后续访问直接命中。"
         )
 
+    offset_series = []
+    offset_path = out_dir / "start_offset_long_nav.parquet"
+    if desired_rebalance_mode == "fixed_interval" and offset_path.exists():
+        offset_df = _slice_frame(_read_frame(offset_path), start, end)
+        if offset_df is not None and not offset_df.empty:
+            offset_df = _rebase_nav_frame(offset_df, list(offset_df.columns))
+            offset_series = _series_from_frame(
+                offset_df,
+                list(offset_df.columns),
+                {c: c.replace("_long_nav", "").replace("_", " ") for c in offset_df.columns},
+            )
+
     return {
         "factor_code": str(meta.get("factor_code") or factor_code).upper(),
         "factor_name": meta.get("factor_name") or meta.get("name") or factor_code,
@@ -1628,8 +1665,10 @@ async def factor_backtest_report(
         "preprocess_mode": cell["preprocess_mode"],
         "long_method": requested_long,
         "label_horizon": label_horizon,
-        "rebalance_period": int(cell["rebalance_period"]),
+        "rebalance_mode": str(cell.get("rebalance_mode", "fixed_interval")),
+        "rebalance_period": int(cell["rebalance_period"]) or 21,
         "groups": int(cell["groups"] or groups),
+        "available_rebalance_modes": available_rebalance_modes,
         "available_rebalance_periods": available_rebalance_periods,
         "available_groups": available_groups,
         "available_pools": available_pools,
@@ -1656,6 +1695,7 @@ async def factor_backtest_report(
             "group_bar": {"data": group_bar},
             "ic": {"series": ic_series},
             "coverage": {"series": coverage_series},
+            "start_offset_long_nav": {"series": offset_series},
         },
     }
 

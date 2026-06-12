@@ -28,11 +28,12 @@ from quant_core.runtime.paths import factor_analysis_root
 # 已知结构参数的 canonical 顺序; 新参数 (不在此列) 编码时按字母序排在其后
 CELL_KEY_ORDER: tuple[str, ...] = ("universe", "type", "forward", "groups")
 
-# canonical 跑批网格 (3 universe x 2 type x 3 forward x 2 groups = 36 cells)
+# canonical 跑批网格
 CANONICAL_UNIVERSES: tuple[str, ...] = ("all_market", "csi800", "hs300")
 CANONICAL_TYPES: tuple[str, ...] = ("raw", "neutralized")
 CANONICAL_FORWARDS: tuple[int, ...] = (5, 10, 20)
 CANONICAL_GROUPS: tuple[int, ...] = (10, 20)
+CANONICAL_REBALANCE_MODES: tuple[str, ...] = ("month_end", "fixed_interval")
 
 
 @dataclass(frozen=True)
@@ -43,14 +44,18 @@ class AnalysisCell:
     type: str
     forward: int
     groups: int
+    rebalance_mode: str = "month_end"
 
     def to_dict(self) -> dict:
-        return {
+        d: dict = {
             "universe": self.universe,
             "type": self.type,
             "forward": int(self.forward),
             "groups": int(self.groups),
         }
+        if self.rebalance_mode != "fixed_interval":
+            d["rebalance_mode"] = self.rebalance_mode
+        return d
 
     @property
     def name(self) -> str:
@@ -58,13 +63,17 @@ class AnalysisCell:
 
 
 def canonical_grid() -> tuple[AnalysisCell, ...]:
-    """canonical 跑批网格的全部 cell 组合。"""
-    return tuple(
-        AnalysisCell(universe=u, type=t, forward=f, groups=g)
-        for u, t, f, g in product(
-            CANONICAL_UNIVERSES, CANONICAL_TYPES, CANONICAL_FORWARDS, CANONICAL_GROUPS
-        )
-    )
+    """canonical 跑批网格的全部 cell 组合。
+
+    月末 cells: forward=0 (占位), rebalance_mode=month_end
+    固定间隔 cells: forward=N, rebalance_mode=fixed_interval (旧兼容)
+    """
+    cells: list[AnalysisCell] = []
+    for u, t, g in product(CANONICAL_UNIVERSES, CANONICAL_TYPES, CANONICAL_GROUPS):
+        cells.append(AnalysisCell(universe=u, type=t, forward=0, groups=g, rebalance_mode="month_end"))
+        for f in CANONICAL_FORWARDS:
+            cells.append(AnalysisCell(universe=u, type=t, forward=f, groups=g, rebalance_mode="fixed_interval"))
+    return tuple(cells)
 
 
 def _normalize_value(value) -> str:

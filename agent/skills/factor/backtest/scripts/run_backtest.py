@@ -458,7 +458,7 @@ def _group_monotonicity(group_summary: pd.DataFrame) -> dict[str, Any]:
 def _quick_check(code: str, cls: type | None, output, score: pd.DataFrame, *, branch: str) -> dict[str, Any]:
     md = _metadata_for(code, cls)
     summary_row = output.summary.iloc[0].to_dict() if not output.summary.empty else {}
-    h = int(output.params.rebalance_period)
+    h = int(output.params.main_rebalance_period())
     ic_col = f"ic_{h}d"
     ic_series = output.ic_series[ic_col] if ic_col in output.ic_series else (
         output.ic_series.iloc[:, 0] if not output.ic_series.empty else pd.Series(dtype=float)
@@ -511,7 +511,7 @@ def _quick_check(code: str, cls: type | None, output, score: pd.DataFrame, *, br
             "status": "PASS",
             "entry_lag": int(output.params.entry_lag),
             "frequency": "D",
-            "rebalance_period": int(output.params.rebalance_period),
+            "rebalance_period": int(output.params.main_rebalance_period()),
             "reason": "score T uses entry_lag>=1 forward window and leakage audit is attached before standardization gate",
         },
         "summary": {
@@ -776,13 +776,13 @@ def _write_skipped_backtest_branch(
             "status": "SKIPPED",
             "entry_lag": int(branch_params.entry_lag),
             "frequency": "D",
-            "rebalance_period": int(branch_params.rebalance_period),
+            "rebalance_period": int(branch_params.main_rebalance_period()),
             "reason": reason,
         },
         "summary": {
-            "avg_window_ic": {f"{int(branch_params.rebalance_period)}d": None},
-            "icir_window": {f"{int(branch_params.rebalance_period)}d": None},
-            "annualized_icir": {f"{int(branch_params.rebalance_period)}d": None},
+            "avg_window_ic": {f"{int(branch_params.main_rebalance_period())}d": None},
+            "icir_window": {f"{int(branch_params.main_rebalance_period())}d": None},
+            "annualized_icir": {f"{int(branch_params.main_rebalance_period())}d": None},
         },
         "statistics": {
             "histogram": {"bins": [], "counts": []},
@@ -790,8 +790,8 @@ def _write_skipped_backtest_branch(
             "monotonicity": None,
         },
         "ic": {
-            "rebalance_period": int(branch_params.rebalance_period),
-            "label": f"{int(branch_params.rebalance_period)}日调仓周期",
+            "rebalance_period": int(branch_params.main_rebalance_period()),
+            "label": f"{int(branch_params.main_rebalance_period())}日调仓周期",
             "series": {"dates": [], "values": [], "cumulative": []},
             "n_periods": 0,
         },
@@ -920,7 +920,7 @@ def _run_one_backtest(
             output_dir,
             score,
             entry_lag=int(branch_params.entry_lag),
-            rebalance_period=int(branch_params.rebalance_period),
+            rebalance_period=int(branch_params.main_rebalance_period()),
         )
         qc["checks"]["preprocess_duplicate_check"] = preprocess_lineage["duplicate_check"]
         qc["checks"]["preprocess_duplicates"] = preprocess_lineage["duplicates"]
