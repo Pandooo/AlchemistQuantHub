@@ -54,6 +54,47 @@ def fetch_to_raw(
     return raw_path
 
 
+def fetch_to_raw_incremental(
+    broker: str,
+    factor_code: str,
+    *,
+    lookback_days: int = 5,
+) -> tuple[Path, int]:
+    """增量拉取: 从现有 raw 末日期回看 lookback_days 起拉新数据, append 去重写回。
+
+    回看窗口用于幂等 + 吸收远端对最近几日的修订 (keep='last' 新值覆盖)。
+    raw 不存在时退化为全量 (start=20250101, 与既有 seed 口径一致)。
+    返回 (raw_path, 新增行数)。
+    """
+    data_root = _get_data_root()
+    raw_dir = data_root / "raw" / "remote_factor" / broker / factor_code.lower()
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    raw_path = raw_dir / "score.parquet"
+
+    if not raw_path.exists():
+        return fetch_to_raw(broker, factor_code, start="20250101", overwrite=False), -1
+
+    old = pd.read_parquet(raw_path)
+    old.index = old.index.astype(str)
+    last = pd.Timestamp(str(old.index.max()))
+    start = (last - pd.Timedelta(days=lookback_days)).strftime("%Y%m%d")
+
+    with RemoteFactorClient(broker) as client:
+        new = client.fetch_factor(factor_code, start=start, end="20991231")
+
+    if new.empty:
+        logger.info("%s.%s 增量区间无数据 (start=%s)", broker, factor_code, start)
+        return raw_path, 0
+
+    new.index = new.index.astype(str)
+    merged = pd.concat([old, new])
+    merged = merged[~merged.index.duplicated(keep="last")].sort_index()
+    added = len(merged) - len(old)
+    merged.to_parquet(raw_path)
+    logger.info("%s.%s 增量 +%d 行 → %s (末日期 %s)", broker, factor_code, added, raw_path, merged.index.max())
+    return raw_path, added
+
+
 def build_matrix(
     broker: str,
     factor_code: str,
@@ -182,4 +223,60 @@ def batch_fetch_and_build(
         except Exception as e:
             logger.error("❌ %s.%s 失败: %s", broker, fc, e)
             results[fc] = None
+    return results
+
+
+def refresh_standard_seeds(
+    brokers: list[str] | None = None,
+    *,
+    lookback_days: int = 5,
+    run_backtest: bool = False,
+) -> dict:
+    """批量刷新 REMOTE_* 标准因子的外部 score seed (增量拉取 → seed 替换 → StateIndex 同步)。
+
+    标准链路 (与 standard 包 external_score_policy.refresh 语义一致):
+      1. fetch_to_raw_incremental: 远端库增量 → .data/raw/remote_factor/<broker>/<factor>/score.parquet
+      2. FactorStandardPipeline.seed_factor_from_score(force=True): raw 整文件替换 result score
+         (历史 = 本地 raw 既有内容, 仅尾部追加 + lookback 窗内修订, 无代际重写)
+
+    brokers=None 刷全部五家。返回每因子状态 dict, 供维护链/cron 汇总。
+    """
+    from data.pipeline.sources.factor_standard.pipeline import FactorStandardPipeline
+
+    pipeline = FactorStandardPipeline()
+    entries = pipeline.list_factors()
+    targets = []
+    for e in entries:
+        code = e["factor_code"]
+        if not code.startswith("REMOTE_"):
+            continue
+        parts = code.split("_", 2)  # REMOTE / <BROKER> / <FACTOR...>
+        if len(parts) < 3:
+            continue
+        broker, factor = parts[1].lower(), parts[2].lower()
+        if brokers and broker not in brokers:
+            continue
+        targets.append((code, broker, factor))
+
+    results = {"done": [], "no_new": [], "failed": {}}
+    for code, broker, factor in targets:
+        try:
+            raw_path, added = fetch_to_raw_incremental(broker, factor, lookback_days=lookback_days)
+            if added == 0:
+                results["no_new"].append(code)
+                continue
+            r = pipeline.seed_factor_from_score(
+                code,
+                source_score=raw_path,
+                source_label=f"remote_factor:{broker}:{factor} (incremental refresh)",
+                force=True,
+                update_after=False,
+                run_backtest=run_backtest,
+            )
+            if r.get("status") in ("done", "seeded"):
+                results["done"].append(code)
+            else:
+                results["failed"][code] = f"{r.get('status')}: {str(r.get('error') or '')[:80]}"
+        except Exception as e:  # noqa: BLE001
+            results["failed"][code] = f"{type(e).__name__}: {str(e)[:80]}"
     return results

@@ -38,7 +38,7 @@ AI 辅助的米筐 RQData 全品类数据运维工具。覆盖场景：
 1. **数据探索** — 用户描述数据需求 → 在 API 目录中定位 → 确认字段和结构 → 执行取数
 2. **批量取数** — 分批拉取历史数据，每批即刻落盘 parquet，防止配额超限丢失
 3. **增量更新** — 在已有数据基础上仅拉取缺失日期的增量数据
-4. **配额管控** — 多账号接力，每账号每日 1GB 配额追踪、预警、自动切换
+4. **配额管控** — 多账号接力：账号耗尽以 **API 真实返回 Quota exceeded 的显式标记** (`api_exhausted`) 为唯一事实源，标记后自动切换下一账号；本地估算记账仅作观测参考，**不做预防性限额 gate** (账号官方配额差异大 — 4×1G + 1×20G，估算 gate 会假到量)
 5. **状态检查** — 检查已缓存数据的完整性和覆盖范围
 6. **官方文档查询** — 在线兜底拉取米筐官方文档（含 RQData / RQAlphaPlus / RQFactor / RQOptimizer / RQPAttr）
 
@@ -60,7 +60,7 @@ AI 辅助的米筐 RQData 全品类数据运维工具。覆盖场景：
 
 | 约束项 | 说明 |
 |--------|------|
-| 每日流量 | **1GB/账号/天**（多账号接力总计 = N × 1GB） |
+| 每日流量 | 账号间差异大（当前 4×1GB + 1×20GB）；**不做本地限额 gate**，API 报 Quota exceeded 即标记该账号当日耗尽并接力下一账号，全部标记后停止等次日重置 |
 | 港股 | **不可用** (`market='hk'` 返回 0 行) |
 | A股/期货/期权 | 无时间区间限制，历史数据可按需抽样 |
 | 试用 0 行 API | BARRA 风险因子 / 期权 Greeks / 部分一致预期 (详见 api_catalog 中 `(试用0行)` 标注) |
@@ -129,7 +129,7 @@ head -5 .data/raw/ricequant/README.md  # 数据源总览
 任何一步失败 → 必须先解决，禁止继续:
 - license 失败 → 提示用户检查 `config/settings.yaml` 的 `ricequant.license_key(s)` 或申请试用 `https://www.ricequant.com/welcome/trial/rqsdk-cloud`
 - 网络失败 → 检查 `ping www.ricequant.com`，配置代理后重试
-- 配额已耗尽 → 等次日 0 点重置 或 切换账号 (见 `rq_quota.py status` 输出建议)
+- 配额已耗尽 (全部账号被 API 标记 api_exhausted) → 等次日 0 点重置; 若 RQ 端已重置但本地标记/记账残留, 把 `.data/raw/ricequant/.quota/<今日>*.json` 归档到 `stale_<日期>_after_quota_refresh/` (有先例目录)
 
 ---
 

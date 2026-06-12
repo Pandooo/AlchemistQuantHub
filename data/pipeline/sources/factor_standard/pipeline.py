@@ -938,6 +938,147 @@ class FactorStandardPipeline:
             return "", ""
         return executable_start, common_end.strftime("%Y-%m-%d")
 
+    # 依赖边界离散容忍 (日): 超过该跨度才加载 factor 类用稀疏标志甄别
+    _SPARSE_END_TOLERANCE_DAYS = 5
+
+    def _matrix_visibility_end(self, field: str) -> pd.Timestamp | None:
+        """matrix 数据可见性边界 = max(ann_date); 单层 index 取 max(index).
+
+        财务 PIT 矩阵 (biz=报告期) 不被报告期截断: 截面 T 的 as-of 值随公告推进,
+        可见边界由 ann_date 决定。只读 parquet 索引 (columns=[]), 进程级缓存;
+        文件缺失返回 None。
+        """
+        cache = getattr(self, "_matrix_end_cache", None)
+        if cache is None:
+            cache = {}
+            self._matrix_end_cache = cache
+        if field in cache:
+            return cache[field]
+        from quant_core.data.matrix import MatrixAdapter
+
+        adapter = getattr(self, "_light_adapter", None)
+        if adapter is None:
+            adapter = MatrixAdapter()
+            self._light_adapter = adapter
+        end: pd.Timestamp | None = None
+        for root in (adapter.matrix_root, adapter.temp_matrix_root):
+            path = Path(root) / f"{field}.parquet"
+            if not path.exists():
+                continue
+            try:
+                idx = pd.read_parquet(path, columns=[]).index
+                if isinstance(idx, pd.MultiIndex):
+                    level = "ann_date" if "ann_date" in (idx.names or []) else (idx.names or [None])[0]
+                    values = pd.to_datetime(idx.get_level_values(level), errors="coerce")
+                else:
+                    values = pd.to_datetime(idx, errors="coerce")
+                values = values[~pd.isna(values)]
+                end = pd.Timestamp(values.max()) if len(values) else None
+            except Exception:  # noqa: BLE001
+                end = None
+            break
+        cache[field] = end
+        return end
+
+    def _score_cache_end(self, factor_code: str) -> pd.Timestamp | None:
+        """上游因子 score cache 的可见边界 (只读 parquet 索引, 进程级缓存)."""
+        cache = getattr(self, "_score_end_cache", None)
+        if cache is None:
+            cache = {}
+            self._score_end_cache = cache
+        key = str(factor_code).upper()
+        if key in cache:
+            return cache[key]
+        end: pd.Timestamp | None = None
+        entry = self._find_entry(factor_code)
+        if entry is not None:
+            path = self._cache_dir_for(entry) / "score.parquet"
+            if path.exists():
+                try:
+                    idx = pd.read_parquet(path, columns=[]).index
+                    if isinstance(idx, pd.MultiIndex):
+                        level = "ann_date" if "ann_date" in (idx.names or []) else (idx.names or [None])[0]
+                        values = pd.to_datetime(idx.get_level_values(level), errors="coerce")
+                    else:
+                        values = pd.to_datetime(idx, errors="coerce")
+                    values = values[~pd.isna(values)]
+                    end = pd.Timestamp(values.max()) if len(values) else None
+                except Exception:  # noqa: BLE001
+                    end = None
+        cache[key] = end
+        return end
+
+    def invalidate_light_caches(self, factor_code: str | None = None) -> None:
+        """增量执行后失效轻量边界缓存 (score 端点会随更新前移)."""
+        if factor_code is None:
+            self._score_end_cache = {}
+            self._matrix_end_cache = {}
+            return
+        cache = getattr(self, "_score_end_cache", None)
+        if cache is not None:
+            cache.pop(str(factor_code).upper(), None)
+
+    def _sparse_dependency_fields(self, entry: dict) -> set[str]:
+        """从 factor 类读取稀疏依赖字段 (sparse_ffill / industry_dummy / calendar_fill)."""
+        try:
+            classes = self._load_standard_classes(entry)
+        except Exception:  # noqa: BLE001
+            return set()
+        if not classes:
+            return set()
+        sparse: set[str] = set()
+        for dep in getattr(classes[0], "dependencies", ()) or ():
+            field = dep.field if hasattr(dep, "field") else str(dep)
+            if (
+                getattr(dep, "sparse_ffill", False)
+                or getattr(dep, "as_industry_dummy", False)
+                or getattr(dep, "calendar_fill_value", None) is not None
+            ):
+                sparse.add(str(field))
+        return sparse
+
+    def _dependency_end_light(self, entry: dict) -> tuple[str, str]:
+        """轻量解析增量 dependency_end, 不加载矩阵数据本体.
+
+        end = min over 依赖可见边界 (matrix: max(ann_date); 上游因子: score max)。
+        依赖缺失 → ("", 原因) — 调用方应 blocked, 禁止 fallback 到 today()。
+        依赖边界离散超容忍时, 用 Dependency 稀疏标志剔除低频快照依赖再取 min,
+        避免行业/静态快照截断日频因子。
+        Returns: (end_str | "", reason)
+        """
+        ends: dict[str, pd.Timestamp] = {}
+        missing: list[str] = []
+        for item in entry.get("matrix_inputs") or []:
+            field = str(item.get("field") or "")
+            if not field:
+                continue
+            end = self._matrix_visibility_end(field)
+            if end is None:
+                missing.append(field)
+            else:
+                ends[field] = end
+        for upstream in entry.get("upstream_factor_codes") or []:
+            code = str(upstream).upper()
+            if code == str(entry.get("factor_code") or "").upper():
+                continue
+            end = self._score_cache_end(code)
+            if end is None:
+                missing.append(f"factor:{code}")
+            else:
+                ends[f"factor:{code}"] = end
+        if missing:
+            return "", f"依赖缺失无法解析水位: {sorted(missing)}"
+        if not ends:
+            return "", "无 matrix/factor 依赖, 无法解析水位"
+        max_end = max(ends.values())
+        min_end = min(ends.values())
+        if (max_end - min_end) > pd.Timedelta(days=self._SPARSE_END_TOLERANCE_DAYS):
+            sparse_fields = self._sparse_dependency_fields(entry)
+            regular = {f: ts for f, ts in ends.items() if f not in sparse_fields}
+            if regular:
+                ends = regular
+        return min(ends.values()).strftime("%Y-%m-%d"), ""
+
     def _cache_score_time_range(self, entry: dict) -> tuple[pd.Timestamp, pd.Timestamp]:
         df = self._load_cache_score_frame(entry)
         if df is not None and len(df):
@@ -1148,6 +1289,14 @@ class FactorStandardPipeline:
         si_entity = sq.get_entity("factor_standard", factor_code.upper())
         si_last_date = si_entity.get("last_date") if si_entity else None
 
+        # score cache 存在但 StateIndex 缺运行记录 → 自动修复注册, 不静默 fallback 全量 init
+        if not si_last_date and (cache_dir / "score.parquet").exists():
+            repair = self.repair_cache_registry(factor_code)
+            if repair.get("status") == "done":
+                logger.info(f"[plan_update] {factor_code} StateIndex 运行记录缺失, 已从 score.parquet 自动修复")
+                si_entity = sq.get_entity("factor_standard", factor_code.upper())
+                si_last_date = si_entity.get("last_date") if si_entity else None
+
         if not si_last_date:
             classes = self._load_standard_classes(entry)
             start, end = self._resolve_matrix_time_range(classes[0]) if classes else ("", "")
@@ -1194,20 +1343,31 @@ class FactorStandardPipeline:
                 )
             return FactorRunSpec(factor_code, "init", start, end, reason="cache last_date missing", model_plan=model_plan)
 
-        classes = self._load_standard_classes(entry)
-        _, dependency_end = self._resolve_matrix_time_range(classes[0]) if classes else ("", "")
+        # 增量分支: 轻量 dependency_end (只读 parquet 索引 + 进程级缓存, 不加载矩阵全量)。
+        # 解析失败必须 blocked — 禁止 fallback 到 today(), 否则伪造超过实际数据的水位
+        # (历史 bug: UMR_6M 计划区间 [06-05, 06-12] 实际数据止于 06-04 → calc 报无可用交易日)。
+        dependency_end, end_reason = self._dependency_end_light(entry)
         if not dependency_end:
-            dependency_end = date.today().strftime("%Y-%m-%d")
-        refresh_plan = (
-            self._stale_model_artifact_refresh_plan(
-                entry,
-                classes[0],
-                dependency_end=dependency_end,
-                last_date=str(last_date),
+            return FactorRunSpec(
+                factor_code,
+                "blocked",
+                "",
+                "",
+                reason=end_reason or "dependency_end 无法解析",
             )
-            if classes
-            else None
-        )
+        refresh_plan = None
+        if self._model_artifacts_have_version_gate(entry):
+            classes = self._load_standard_classes(entry)
+            refresh_plan = (
+                self._stale_model_artifact_refresh_plan(
+                    entry,
+                    classes[0],
+                    dependency_end=dependency_end,
+                    last_date=str(last_date),
+                )
+                if classes
+                else None
+            )
         if refresh_plan:
             refresh_start, model_plan = refresh_plan
             return FactorRunSpec(
@@ -1556,17 +1716,29 @@ class FactorStandardPipeline:
             return {"status": "failed", "error": spec.reason or f"无法规划 {factor_code} 增量"}
 
         logger.info(f"[update_factor] {factor_code} 增量 {spec.start} ~ {spec.end} ({spec.reason})")
-        result = self.init_factor(
-            factor_code,
-            start=spec.start,
-            end=spec.end,
-            force=spec.force,
-            merge=spec.merge_cache,
-            model_plan=spec.model_plan,
-            run_backtest=run_backtest,
-            backtest_spec=backtest_spec_obj,
-            artifacts=artifacts,
-        )
+        try:
+            result = self.init_factor(
+                factor_code,
+                start=spec.start,
+                end=spec.end,
+                force=spec.force,
+                merge=spec.merge_cache,
+                model_plan=spec.model_plan,
+                run_backtest=run_backtest,
+                backtest_spec=backtest_spec_obj,
+                artifacts=artifacts,
+            )
+        except ValueError as exc:
+            # 计划区间内全为非交易日 (如跨周末/假日的窄增量) 属正常空窗, 不算失败
+            if "没有可用交易日" in str(exc):
+                return {
+                    "status": "skipped",
+                    "reason": f"区间无新交易日: {spec.start}~{spec.end}",
+                    "run_spec": spec.__dict__,
+                }
+            raise
+        # score 端点已前移, 失效轻量缓存避免同进程批量更新时下游读到旧水位
+        self.invalidate_light_caches(factor_code)
         result["run_spec"] = spec.__dict__
         return result
 
@@ -1794,6 +1966,118 @@ class FactorStandardPipeline:
             "status": "done",
             "cache_dir": str(cache_dir),
             "factors": summaries,
+        }
+
+    def watermark_report(self, factor_codes: list[str] | None = None) -> dict:
+        """全池数据水位 + 连续性投影 (只读, 轻量).
+
+        每因子: score cache 末日 vs dependency_end (轻量解析) vs 全市场最新交易日;
+        近 60 个交易日窗口内做日期缺口检测 (仅对日频密度 score 生效)。
+        分类: at_watermark / data_bounded / lagging / blocked / no_cache。
+        """
+        from quant_core.data.matrix import MatrixAdapter
+
+        adapter = getattr(self, "_light_adapter", None)
+        if adapter is None:
+            adapter = MatrixAdapter()
+            self._light_adapter = adapter
+        calendar_matrix = "ricequant_cn_eq_stock_quote_1d_close"
+        calendar_end = self._matrix_visibility_end(calendar_matrix)
+        recent_calendar: list[pd.Timestamp] = []
+        try:
+            idx = pd.read_parquet(
+                Path(adapter.matrix_root) / f"{calendar_matrix}.parquet", columns=[]
+            ).index
+            level = "ann_date" if "ann_date" in (idx.names or []) else (idx.names or [None])[0]
+            cal = pd.to_datetime(idx.get_level_values(level)).unique().sort_values()
+            recent_calendar = list(cal[-60:])
+        except Exception:  # noqa: BLE001
+            recent_calendar = []
+
+        wanted = {c.upper() for c in factor_codes} if factor_codes else None
+        rows: list[dict] = []
+        for entry in self.list_factors():
+            code = str(entry.get("factor_code") or "")
+            if wanted and code.upper() not in wanted:
+                continue
+            score_end = self._score_cache_end(code)
+            # 外部 seed 因子 (incremental_ready=false / 无依赖声明): score 即水位事实源
+            is_external_seed = entry.get("incremental_ready") is False or not (
+                (entry.get("matrix_inputs") or []) or (entry.get("upstream_factor_codes") or [])
+            )
+            if is_external_seed:
+                # seed 完整 ≠ 交付已消化: score_end 落后行情日历 > 容忍天数 → stale_seed,
+                # 提示外部交付未拉取/未导入 (refresh 走 remote_factor.refresh_standard_seeds)。
+                seed_status = "no_cache"
+                lag_days: int | None = None
+                if score_end is not None:
+                    seed_status = "external_seed"
+                    if calendar_end is not None and recent_calendar:
+                        lag_days = int(sum(1 for d in recent_calendar if d > score_end))
+                        if lag_days > 2:
+                            seed_status = "stale_seed"
+                rows.append(
+                    {
+                        "factor_code": code,
+                        "status": seed_status,
+                        "score_end": score_end.strftime("%Y-%m-%d") if score_end is not None else None,
+                        "dependency_end": None,
+                        "blocked_reason": (
+                            f"外部 seed 落后行情日历 {lag_days} 交易日, 需刷新第三方交付"
+                            if seed_status == "stale_seed"
+                            else None
+                        ),
+                        "recent_gaps": [],
+                    }
+                )
+                continue
+            dep_end_str, dep_reason = self._dependency_end_light(entry)
+            dep_end = pd.Timestamp(dep_end_str) if dep_end_str else None
+            gaps: list[str] = []
+            if score_end is not None and recent_calendar:
+                try:
+                    sidx = pd.read_parquet(
+                        self._cache_dir_for(entry) / "score.parquet", columns=[]
+                    ).index
+                    lvl = "ann_date" if "ann_date" in (sidx.names or []) else (sidx.names or [None])[0]
+                    sdates = set(pd.to_datetime(sidx.get_level_values(lvl)).unique())
+                    window = [d for d in recent_calendar if d <= score_end]
+                    # 仅日频密度 score 做缺口检测 (低频/月频因子不适用)
+                    if window and len([d for d in window if d in sdates]) >= len(window) * 0.5:
+                        covered = [d for d in window if d >= min(sdates)]
+                        gaps = [
+                            d.strftime("%Y-%m-%d") for d in covered if d not in sdates
+                        ]
+                except Exception:  # noqa: BLE001
+                    gaps = []
+            if score_end is None:
+                status = "no_cache"
+            elif dep_end is None:
+                status = "blocked"
+            elif score_end < dep_end:
+                status = "lagging"
+            elif calendar_end is not None and dep_end < calendar_end:
+                status = "data_bounded"
+            else:
+                status = "at_watermark"
+            rows.append(
+                {
+                    "factor_code": code,
+                    "status": status,
+                    "score_end": score_end.strftime("%Y-%m-%d") if score_end is not None else None,
+                    "dependency_end": dep_end_str or None,
+                    "blocked_reason": dep_reason or None,
+                    "recent_gaps": gaps,
+                }
+            )
+        summary: dict[str, int] = {}
+        for row in rows:
+            summary[row["status"]] = summary.get(row["status"], 0) + 1
+        return {
+            "calendar_end": calendar_end.strftime("%Y-%m-%d") if calendar_end is not None else None,
+            "summary": summary,
+            "gap_factors": [r["factor_code"] for r in rows if r["recent_gaps"]],
+            "factors": rows,
         }
 
     def plan_all(self, factor_codes: list[str] | None = None) -> dict:
@@ -2979,9 +3263,25 @@ class FactorStandardPipeline:
                 encoding="utf-8",
             )
         artifact_only = bool(result.metrics.get("artifact_only"))
-        # score.parquet
+        # score.parquet — ★ standard 池只落 raw score (factor calc 原始输出, 2026-06-10 原则):
+        # FactorRunner.factor_values 是 postprocess final 版本, 入池会与池侧 raw 口径断层
+        # (实测 AMOUNT_1M raw 元 vs zscore 边界相关掉到 0.20), postprocess 属消费端派生物。
         if not artifact_only:
-            self._write_frame(cache_dir / "score.parquet", result.factor_values, merge=merge)
+            post_results = getattr(result, "post_processing_results", None) or {}
+            raw_frame = post_results.get("raw")
+            if isinstance(raw_frame, pd.DataFrame) and not raw_frame.empty:
+                membership = result.factor_values.attrs.get("symbol_membership")
+                if isinstance(membership, pd.DataFrame):
+                    aligned = (
+                        membership.reindex(index=raw_frame.index, columns=raw_frame.columns)
+                        .fillna(False)
+                        .astype(bool)
+                    )
+                    raw_frame = raw_frame.where(aligned)
+                score_frame = raw_frame
+            else:
+                score_frame = result.factor_values
+            self._write_frame(cache_dir / "score.parquet", score_frame, merge=merge)
 
         # meta.md (lineage)
         meta = self._render_meta_md(cls, entry, result)

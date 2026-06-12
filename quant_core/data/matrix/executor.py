@@ -34,6 +34,7 @@ MULTI_OUTPUT_EXTERNAL_CONTRACTS = {
     "gogoal_industry_analyst_monthly_ma7",
     "wind_fund_stock_portfolio_team",
     "wind_stock_valinfo_direct",
+    "wind_index_close_all_source_normalized",
 }
 # build 节缺失时 _build_custom 可自动重建的契约白名单 (与其分发分支一一对应)。
 # 白名单外 (event-stream 等依赖 owner 管线手跑) 返回 skipped_unsupported_external。
@@ -179,6 +180,9 @@ class MatrixBuildRegistry:
         return payload
 
     def match(self, matrix_name: str) -> MatrixBuildContract:
+        # 可执行契约 (auto_ready/derived_auto_ready) 优先于候选/占位契约 —
+        # contract_candidate 是宽 regex 的文档性占位, 不应按插入序拦截后注册的可执行契约。
+        fallback: MatrixBuildContract | None = None
         for contract in self.payload.get("contracts", []) or []:
             matched, context = _match_any(contract.get("matrix_regex"), matrix_name)
             if not matched:
@@ -189,7 +193,13 @@ class MatrixBuildRegistry:
                 build_spec["md_meta"].setdefault("matrix_class", matrix_class or "raw_direct")
                 if matrix_class == "source_normalized":
                     build_spec["md_meta"].setdefault("derivation", contract.get("derivation", ""))
-            return MatrixBuildContract(contract=contract, build_spec=build_spec)
+            candidate = MatrixBuildContract(contract=contract, build_spec=build_spec)
+            if candidate.status in PLANNED_STATUSES:
+                return candidate
+            if fallback is None:
+                fallback = candidate
+        if fallback is not None:
+            return fallback
 
         default = self.payload.get("default", {})
         return MatrixBuildContract(
@@ -634,6 +644,15 @@ class MatrixBuildExecutor:
                 return {"status": "dry_run_external", "summary": summary}
             paths = builder.write_matrices(raw)
             return {"status": "done", "paths": [str(path) for path in paths], "summary": summary}
+
+        if contract_id == "wind_index_close_all_source_normalized":
+            script_dir = self.project_root / "data" / "pipeline" / "sources" / "wind"
+            builder = _import_from_script_dir(script_dir, "build_legacy_single_factor_matrices")
+            if not execute:
+                summary = builder.build_all_index_close_matrix(overwrite=False, dry_run=True)
+                return {"status": "dry_run_external", "summary": {"paths": [str(p) for p in summary]}}
+            paths = builder.build_all_index_close_matrix(overwrite=True, dry_run=False)
+            return {"status": "done", "paths": [str(path) for path in paths]}
 
         if contract_id == "wind_fund_stock_portfolio_team":
             script_dir = self.project_root / "data" / "pipeline" / "sources" / "wind" / "cn_fund_stock_portfolio"

@@ -89,8 +89,14 @@ python -m data.pipeline.sources.factor_standard.cli status ANALYST_FORECAST_BIAS
 
 | 文件 | 内容 | 写入方 |
 |---|---|---|
-| `score.parquet` | factor_values (date × symbol) | `FactorStandardPipeline.seed_factor_from_score()` / `init_factor()` / `update_factor()` |
+| `score.parquet` | **raw score** (factor calc 原始输出, date × symbol) | `FactorStandardPipeline.seed_factor_from_score()` / `init_factor()` / `update_factor()` |
 | `meta.md` | lineage (factor_code / standard_path / dependencies / shape / coverage / 增量边界说明) | 同上 |
+
+> ★ **score.parquet 只落 raw score** (2026-06-10 入池简化原则): FactorRunner 的
+> `factor_values` 是 postprocess final 版本, 但入池统一取
+> `post_processing_results["raw"]` (membership 掩码对齐后) — postprocess /
+> analysis 均为消费端 deterministic 派生物。混入 postprocess 值会与池侧 seed 的
+> raw 历史形成代际断层 (检测手段: 增量边界截面相关 vs 区域内相邻日基线)。
 
 research/self_built 入库时, `standardize.py` 默认不会无脑全量重算 `score.parquet`。
 若最新通过 gate 的 round 中存在
