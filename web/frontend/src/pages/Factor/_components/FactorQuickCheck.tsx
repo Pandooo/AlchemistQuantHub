@@ -113,13 +113,24 @@ const HORIZON_LABELS: Record<string, string> = {
   '3y': '3年',
 };
 
-// Highcharts 12 不支持 '{value:.0%}' 百分比 format spec (输出字面量 '.0%'), 统一用 formatter
+// Highcharts 12 不支持 '{value:.0%}' 百分比 format spec (输出字面量 '.0%'), 统一用 formatter。
+// 收益序列走 Highstock compare='percent': zoom / 切换区间时以可见区间起点重新归一对比,
+// 此时轴值与 point.change 已是百分数 (5 = 5%), 与小数比率口径 (pct*) 区分开。
 const VIZ_PCT_HELPERS = `
 const pct = (v, d) => (v == null || !isFinite(v) ? '-' : (v * 100).toFixed(d) + '%');
 const pctAxis = (d) => function () { return pct(this.value, d); };
 const pctPoint = (d) => function () {
   return '<span style="color:' + this.color + '">\\u25CF</span> ' + this.series.name +
     ': <b>' + pct(this.y, d) + '</b><br/>';
+};
+const cmpAxis = function () {
+  const v = Number(this.value);
+  return (v > 0 ? '+' : '') + v.toFixed(0) + '%';
+};
+const cmpPoint = (d) => function () {
+  const v = this.change;
+  return '<span style="color:' + this.color + '">\\u25CF</span> ' + this.series.name +
+    ': <b>' + (v == null || !isFinite(v) ? '-' : (v > 0 ? '+' : '') + v.toFixed(d) + '%') + '</b><br/>';
 };
 `;
 
@@ -128,18 +139,18 @@ ${VIZ_PCT_HELPERS}
 return {
   chart: { type: 'line' },
   yAxis: [
-    { title: { text: '累计收益' }, opposite: false, labels: { formatter: pctAxis(0) } },
+    { title: { text: '累计收益' }, opposite: false, labels: { formatter: cmpAxis } },
     { title: { text: '回撤' }, opposite: true, labels: { formatter: pctAxis(0) } }
   ],
   plotOptions: { area: { fillOpacity: 0.18, lineWidth: 1 } },
-  series: (result.series || []).map((s) => ({
-    ...s,
-    type: s.type || 'line',
-    yAxis: s.yAxis || 0,
-    // 净值序列 (yAxis 0) → 累计收益率; 回撤序列 (yAxis 1) 本身已是比率
-    data: (s.yAxis || 0) === 0 ? (s.data || []).map((p) => [p[0], p[1] - 1]) : s.data,
-    tooltip: { pointFormatter: pctPoint(2) }
-  }))
+  series: (result.series || []).map((s) => (
+    (s.yAxis || 0) === 0
+      // 净值序列: compare 模式下随可见区间起点重新归一 (数据保持净值原值)
+      ? { ...s, type: s.type || 'line', yAxis: 0, compare: 'percent', compareStart: true,
+          tooltip: { pointFormatter: cmpPoint(2) } }
+      // 回撤序列 (yAxis 1) 是全区间口径的比率, 不参与 compare
+      : { ...s, type: s.type || 'line', yAxis: 1, tooltip: { pointFormatter: pctPoint(2) } }
+  ))
 };
 `;
 
@@ -157,36 +168,29 @@ const groupColor = (index, total) => {
   const end = [220, 38, 38];
   return 'rgb(' + lerp(start[0], end[0], t) + ',' + lerp(start[1], end[1], t) + ',' + lerp(start[2], end[2], t) + ')';
 };
-// 净值序列 → 累计收益率 (坐标轴/图例统一百分比口径)
-const seriesRaw = (result.series || []).map((s) => ({
-  ...s,
-  data: (s.data || []).map((p) => Array.isArray(p) ? [p[0], p[1] - 1] : p)
-}));
+// 净值序列走 compare='percent': zoom 时各组从可见区间起点重新归一对比
+const seriesRaw = result.series || [];
 const groupTotal = Math.max(
   seriesRaw.length,
   ...seriesRaw.map((s, i) => parseGroupIndex(s.name, i)).filter(Number.isFinite)
 );
-const yValues = seriesRaw.flatMap((s) => (s.data || []).map((point) => {
-  if (Array.isArray(point)) return Number(point[1]);
-  if (point && typeof point === 'object') return Number(point.y);
-  return Number(point);
-})).filter(Number.isFinite);
-const yMin = yValues.length ? Math.min(...yValues) : undefined;
 return {
   chart: { type: 'line' },
-  yAxis: { title: { text: '累计收益' }, min: yMin, startOnTick: false, labels: { formatter: pctAxis(0) } },
+  yAxis: { title: { text: '累计收益' }, labels: { formatter: cmpAxis } },
   legend: { enabled: true },
   series: seriesRaw.map((s, i) => {
     const groupIndex = parseGroupIndex(s.name, i);
     const middleGroup = groupIndex > 1 && groupIndex < groupTotal;
     return {
       ...s,
+      compare: 'percent',
+      compareStart: true,
       color: groupColor(groupIndex, groupTotal),
       dashStyle: middleGroup ? 'ShortDash' : 'Solid',
       lineWidth: middleGroup ? 1.4 : 2.2,
       opacity: middleGroup ? 0.5 : 1,
       states: { hover: { lineWidthPlus: 1.4 } },
-      tooltip: { pointFormatter: pctPoint(2) }
+      tooltip: { pointFormatter: cmpPoint(2) }
     };
   })
 };
@@ -534,8 +538,8 @@ const FactorQuickCheck: React.FC<Props> = ({ factor, focus = 'backtest' }) => {
             <div style={{ marginBottom: 16 }}>
               <ChartBox
                 title="多头累计收益 / 相对基准收益 / 回撤"
-                aspect="16 / 9"
-                height={480}
+                aspect="16 / 6"
+                height={320}
                 vizCode={VIZ_LONG}
                 result={chartResult({ series: longSeries })}
                 empty={longSeries.length === 0}

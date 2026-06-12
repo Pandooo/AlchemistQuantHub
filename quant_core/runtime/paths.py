@@ -49,6 +49,14 @@ def _resolve(value: str | None, default: str) -> Path:
     return p if p.is_absolute() else REPO_ROOT / p
 
 
+def data_root() -> Path:
+    """数据池根: {paths.data_root}, 默认 .data — raw/matrix/experience/literature
+    等非 code|result|analysis 域的物理父目录 (web 与脚本消费侧统一从这里派生,
+    支持 worktree / 外置数据池等绝对路径配置)。"""
+    value = _paths_cfg().get("data_root")
+    return _resolve(value if isinstance(value, str) else None, ".data")
+
+
 def factor_code_root() -> Path:
     """standard 因子包根: {paths.factor.code}/<category>/<name>/v{N}/"""
     return _resolve((_paths_cfg().get("factor") or {}).get("code"), ".data/factor/code")

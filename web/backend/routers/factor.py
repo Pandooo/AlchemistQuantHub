@@ -44,13 +44,13 @@ from quant_core.factor.analysis_store import (
     factor_analysis_dir,
     is_cell_name,
 )
-from quant_core.runtime.paths import factor_analysis_root, factor_code_root, factor_result_root
+from quant_core.runtime.paths import data_root, factor_analysis_root, factor_code_root, factor_result_root
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 STANDARD_DIR = factor_code_root()      # settings paths.factor.code 派生
 RESEARCH_DIR = PROJECT_ROOT / "factor"  # 一级目录即 research (author 直隔离)
 OPERATORS_DIR = PROJECT_ROOT / "quant_core" / "factor" / "ops" / "operators"
-MATRIX_DIR = PROJECT_ROOT / ".data" / "matrix"
+MATRIX_DIR = data_root() / "matrix"
 CACHE_ROOT = factor_result_root()      # settings paths.factor.result 派生
 ANALYSIS_ROOT = factor_analysis_root() # settings paths.factor.analysis 派生 (参数网格回测缓存)
 
@@ -410,7 +410,7 @@ async def topology():
 async def test_config():
     """返回因子测试框架配置 (框架ID等)."""
     import json
-    config_path = PROJECT_ROOT / ".data" / "web_cache" / "factor_test_config.json"
+    config_path = data_root() / "web_cache" / "factor_test_config.json"
     if config_path.exists():
         return json.loads(config_path.read_text(encoding="utf-8"))
     return {"error": "config not found"}
@@ -2549,7 +2549,7 @@ async def research_factors(factor_name: str):
 #   以及给前端高亮"与本因子相关"的条目 (按 frontmatter `factor:` 或文件名前缀).
 # ─────────────────────────────────────────────────────────────────────────
 
-EXPERIENCE_ROOT = PROJECT_ROOT / ".data" / "experience" / "auto-factor-replicate"
+EXPERIENCE_ROOT = data_root() / "experience" / "auto-factor-replicate"
 _FRONTMATTER_RE = re.compile(r"^---\n(.*?)\n---\n", re.DOTALL)
 
 
@@ -2795,8 +2795,8 @@ RUN_EXPECTED_STEPS = 4  # plan / model_plan / update / complete
 RUN_TERMINAL_VISIBLE_SECONDS = 30 * 60
 WORKTREES_ROOT = PROJECT_ROOT / ".claude" / "worktrees"
 PLUGIN_ROOT = PROJECT_ROOT / "agent" / "plugins"
-LITERATURE_CATALOG_ROOT = PROJECT_ROOT / ".data" / "literature" / "catalog"
-LITERATURE_DOCS_ROOT = PROJECT_ROOT / ".data" / "literature" / "docs"
+LITERATURE_CATALOG_ROOT = data_root() / "literature" / "catalog"
+LITERATURE_DOCS_ROOT = data_root() / "literature" / "docs"
 
 
 _RESEARCH_INIT_SLUG_RE = re.compile(r"[^a-z0-9_]+")

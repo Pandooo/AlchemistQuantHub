@@ -35,7 +35,7 @@ from web.backend.agent_runtime import (
 
 router = APIRouter(tags=["strategy"])
 
-from quant_core.runtime.paths import strategy_code_root, strategy_result_root
+from quant_core.runtime.paths import data_root, strategy_code_root, strategy_result_root
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 STANDARD_DIR = strategy_code_root()    # settings paths.strategy.code 派生
@@ -44,11 +44,11 @@ PIPELINE_DIR = PROJECT_ROOT / "data" / "pipeline" / "sources" / "strategy_standa
 CACHE_DIR = strategy_result_root()     # settings paths.strategy.result 派生
 TAGS_SCHEMA_PATH = PROJECT_ROOT / "config" / "strategy_tags_schema.yaml"
 
-FUND_BASIC_PARQUET = PROJECT_ROOT / ".data" / "raw" / "gild" / "cn_fund_basicinfo" / "all.parquet"
+FUND_BASIC_PARQUET = data_root() / "raw" / "gild" / "cn_fund_basicinfo" / "all.parquet"
 WORKTREES_ROOT = PROJECT_ROOT / ".claude" / "worktrees"
 PLUGIN_ROOT = PROJECT_ROOT / "agent" / "plugins"
-LITERATURE_CATALOG_ROOT = PROJECT_ROOT / ".data" / "literature" / "catalog"
-LITERATURE_DOCS_ROOT = PROJECT_ROOT / ".data" / "literature" / "docs"
+LITERATURE_CATALOG_ROOT = data_root() / "literature" / "catalog"
+LITERATURE_DOCS_ROOT = data_root() / "literature" / "docs"
 
 ZX1_INDUSTRY_NAMES: dict[str, str] = {
     "10": "石油石化",
@@ -708,7 +708,7 @@ def _positive_normalized(weights):
 def _benchmark_weights_at(matrix_adapter, asof_date: str):
     import pandas as pd
 
-    (PROJECT_ROOT / ".data/matrix" / f"{CSI800_BENCHMARK_WEIGHT_MATRIX}.md").read_text(encoding="utf-8")
+    (data_root() / "matrix" / f"{CSI800_BENCHMARK_WEIGHT_MATRIX}.md").read_text(encoding="utf-8")
     try:
         weights = matrix_adapter.state_at(CSI800_BENCHMARK_WEIGHT_MATRIX, asof_date)
     except Exception:  # noqa: BLE001
@@ -724,7 +724,7 @@ def _benchmark_weights_at(matrix_adapter, asof_date: str):
 def _zx1_industry_state(matrix_adapter, asof_date: str, symbols: list[str]):
     import pandas as pd
 
-    (PROJECT_ROOT / ".data/matrix" / f"{ZX1_INDUSTRY_MATRIX}.md").read_text(encoding="utf-8")
+    (data_root() / "matrix" / f"{ZX1_INDUSTRY_MATRIX}.md").read_text(encoding="utf-8")
     if not symbols:
         return pd.Series(dtype=object)
     try:
@@ -775,7 +775,7 @@ def _industry_profile(strategy_weights, benchmark_weights, strategy_industry, be
 def _load_stock_names(symbols: list[str]) -> dict[str, str]:
     if not symbols:
         return {}
-    md_path = PROJECT_ROOT / ".data/matrix/ricequant_cn_eq_stock_basic_static_symbol.md"
+    md_path = data_root() / "matrix/ricequant_cn_eq_stock_basic_static_symbol.md"
     if not md_path.exists():
         return {}
     try:
@@ -852,7 +852,7 @@ def _strategy_style_raw(matrix_adapter, asof_date: str, weights) -> dict[str, fl
         return {key: 0.0 for key in STYLE_DIMENSION_LABELS}
     exposures: dict[str, float] = {}
     for style_key, matrix_name in STYLE_MATRIX_NAMES.items():
-        md_path = PROJECT_ROOT / ".data" / "matrix" / f"{matrix_name}.md"
+        md_path = data_root() / "matrix" / f"{matrix_name}.md"
         md_path.read_text(encoding="utf-8")
         try:
             series = matrix_adapter.state_at(matrix_name, asof_date, universe=symbols)
@@ -908,7 +908,7 @@ def _full_period_style_profile(records: list[dict[str, Any]], round_dir: Path, m
     end = max(pd.Timestamp(asof_date) for _record, _weights, asof_date in prepared).strftime("%Y-%m-%d")
     panels: dict[str, Any] = {}
     for style_key, matrix_name in STYLE_MATRIX_NAMES.items():
-        md_path = PROJECT_ROOT / ".data" / "matrix" / f"{matrix_name}.md"
+        md_path = data_root() / "matrix" / f"{matrix_name}.md"
         md_path.read_text(encoding="utf-8")
         try:
             panels[style_key] = matrix_adapter.load_panel(
@@ -969,7 +969,7 @@ def _full_period_industry_profile(records: list[dict[str, Any]], matrix_adapter)
 
     start = min(pd.Timestamp(asof_date) for _weights, asof_date in prepared).strftime("%Y-%m-%d")
     end = max(pd.Timestamp(asof_date) for _weights, asof_date in prepared).strftime("%Y-%m-%d")
-    (PROJECT_ROOT / ".data/matrix" / f"{CSI800_BENCHMARK_WEIGHT_MATRIX}.md").read_text(encoding="utf-8")
+    (data_root() / "matrix" / f"{CSI800_BENCHMARK_WEIGHT_MATRIX}.md").read_text(encoding="utf-8")
     try:
         benchmark_panel = matrix_adapter.load_panel(CSI800_BENCHMARK_WEIGHT_MATRIX, start=start, end=end)
     except Exception:  # noqa: BLE001
@@ -977,7 +977,7 @@ def _full_period_industry_profile(records: list[dict[str, Any]], matrix_adapter)
     if not benchmark_panel.empty:
         all_symbols.update(str(col) for col in benchmark_panel.columns)
 
-    (PROJECT_ROOT / ".data/matrix" / f"{ZX1_INDUSTRY_MATRIX}.md").read_text(encoding="utf-8")
+    (data_root() / "matrix" / f"{ZX1_INDUSTRY_MATRIX}.md").read_text(encoding="utf-8")
     try:
         industry_panel = matrix_adapter.load_panel(ZX1_INDUSTRY_MATRIX, start=start, end=end, universe=sorted(all_symbols))
     except Exception:  # noqa: BLE001
@@ -1195,7 +1195,7 @@ async def research_tracking_event(
     matrix_adapter = MatrixAdapter(auto_update=False)
     close = pd.DataFrame()
     if symbols:
-        (PROJECT_ROOT / ".data/matrix/ricequant_cn_eq_stock_quote_1d_close.md").read_text(encoding="utf-8")
+        (data_root() / "matrix/ricequant_cn_eq_stock_quote_1d_close.md").read_text(encoding="utf-8")
         close = matrix_adapter.load_panel(
             "ricequant_cn_eq_stock_quote_1d_close",
             start=rebalance_date,

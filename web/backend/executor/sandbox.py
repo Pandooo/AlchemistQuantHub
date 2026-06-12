@@ -21,8 +21,10 @@ import numpy as np
 import pandas as pd
 from datetime import datetime
 
+from quant_core.runtime.paths import data_root
+
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
-DATA_ROOT = PROJECT_ROOT / ".data"
+DATA_ROOT = data_root()
 
 _BLOCKED = frozenset(["open", "exec", "eval", "compile", "breakpoint", "input", "memoryview", "bytearray"])
 _BLOCKED_MODULES = frozenset(["os", "sys", "subprocess", "shutil", "socket", "pathlib", "importlib", "ctypes", "signal"])

@@ -74,6 +74,11 @@ function AutoSize({ children }: { children: (w: number, h: number) => React.Reac
 
   useEffect(() => {
     if (!ref.current) return;
+    // 挂载时主动测量一次: 不依赖 ResizeObserver 的初始派发 (部分 headless/嵌入环境不触发)
+    const rect = ref.current.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      setDims({ w: Math.floor(rect.width), h: Math.floor(rect.height) });
+    }
     const ro = new ResizeObserver((entries) => {
       const { width, height } = entries[0].contentRect;
       if (width > 0 && height > 0) setDims({ w: Math.floor(width), h: Math.floor(height) });
