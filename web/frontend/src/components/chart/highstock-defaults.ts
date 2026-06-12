@@ -98,11 +98,12 @@ export const highstockDefaults: Highcharts.Options = {
   rangeSelector: {
     buttons: [
       { type: "month", count: 6, text: "6m" },
+      { type: "ytd", text: "YTD" },
       { type: "year", count: 1, text: "1y" },
       { type: "year", count: 3, text: "3y" },
       { type: "all", text: "全部" },
     ],
-    selected: 3,
+    selected: 4,
     inputEnabled: false,
     buttonPosition: { align: "right", y: -2 },
     y: -2,
