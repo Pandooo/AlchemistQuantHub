@@ -9,7 +9,8 @@ CP3: 完整区间, SPEC §6 声明的目标模式 (verify 约束按数据可得�
 
 用法:
     .venv/bin/python3 agent/skills/strategy/construct/scripts/run_checkpoints.py \\
-        strategy/{user}/{category}/{name}
+        strategy/{user}/{category}/{name} \\
+        [--round rN]   # 复用已存在的 r{N} 写 CONSTRUCT_LOG (预计算面板等已占轮场景); 默认开新轮
 
 退出码: 0=PASS / 1=路径错 / 2=策略加载失败 / 3=CP FAIL
 """
@@ -26,7 +27,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(ROOT))
 
-from quant_core.utils.round_manager import next_round_dir, save_round_metadata
+from quant_core.utils.round_manager import (
+    next_round_dir,
+    save_round_metadata,
+    set_latest_round_dir,
+)
 
 
 def short_window(start: str, days: int = 5) -> str:
@@ -78,8 +83,13 @@ def evaluate(cp1: dict, cp2: dict, cp3: dict) -> tuple[bool, list[str]]:
 
 
 def write_log(strategy_dir: Path, cp1: dict, cp2: dict, cp3: dict,
-              passed: bool, issues: list[str], strategy_code: str) -> Path:
-    rdir = next_round_dir(strategy_dir)
+              passed: bool, issues: list[str], strategy_code: str,
+              round_dir: Path | None = None) -> Path:
+    if round_dir is not None:
+        rdir = round_dir
+        set_latest_round_dir(rdir)
+    else:
+        rdir = next_round_dir(strategy_dir)
     log_path = rdir / "CONSTRUCT_LOG.md"
     sections = [
         f"# Construct CP Log — {strategy_code}",
@@ -120,6 +130,8 @@ def write_log(strategy_dir: Path, cp1: dict, cp2: dict, cp3: dict,
 def main() -> int:
     parser = argparse.ArgumentParser(description="跑 construct CP1-3")
     parser.add_argument("strategy_dir", help="strategy/{user}/{cat}/{name}")
+    parser.add_argument("--round", dest="round_name",
+                        help="复用已存在的 r{N} 写 CONSTRUCT_LOG (预计算面板等已占轮场景); 默认开新轮")
     args = parser.parse_args()
 
     sdir = Path(args.strategy_dir)
@@ -133,6 +145,16 @@ def main() -> int:
     if not spec_path.exists() or not strategy_py.exists():
         print(f"缺 SPEC.md 或 exploration/strategy.py: {sdir}", file=sys.stderr)
         return 1
+
+    round_dir: Path | None = None
+    if args.round_name:
+        if not re.match(r"^r\d+$", args.round_name):
+            print(f"--round 须为 r{{N}} 格式: {args.round_name}", file=sys.stderr)
+            return 1
+        round_dir = sdir / "rounds" / args.round_name
+        if not round_dir.is_dir():
+            print(f"round 目录不存在: {round_dir}", file=sys.stderr)
+            return 1
 
     from quant_core.strategy import BacktestConstraints, StrategyRunner
     from quant_core.strategy.registry import load_strategy_class
@@ -174,7 +196,8 @@ def main() -> int:
     print()
 
     passed, issues = evaluate(cp1, cp2, cp3)
-    log_path = write_log(sdir, cp1, cp2, cp3, passed, issues, strat_cls.strategy_code)
+    log_path = write_log(sdir, cp1, cp2, cp3, passed, issues, strat_cls.strategy_code,
+                         round_dir=round_dir)
     try:
         print(f"log: {log_path.relative_to(ROOT)}")
     except ValueError:
