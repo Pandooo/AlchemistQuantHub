@@ -45,6 +45,7 @@ CUSTOM_BUILDER_CONTRACTS = frozenset({
     "ricequant_industry_sw1_component_matrix",
     "ricequant_trading_calendar_matrix",
     "gild_index_basicinfo_citic1_map",
+    "remote_factor_pool_score_matrix",
 }) | MULTI_OUTPUT_EXTERNAL_CONTRACTS
 
 
@@ -514,6 +515,17 @@ class MatrixBuildExecutor:
                 force=True,
             )
             return self._custom_result(name, contract_id, paths or [])
+
+        if contract_id == "remote_factor_pool_score_matrix":
+            # remote_<broker>_<factor>: 本地 raw score 直转 (不远程 fetch;
+            # raw 水位由 remote_factor.refresh_standard_seeds 维护)
+            m = re.match(r"^remote_(gf|zxjt|hy|df|fz)_([a-z0-9_]+)$", name)
+            if not m:
+                raise MatrixBuildError(f"matrix 名不符合 remote_<broker>_<factor> 规约: {name}")
+            from data.pipeline.sources.remote_factor.fetcher import build_matrix as _remote_build
+
+            path = _remote_build(m.group(1), m.group(2), overwrite=True)
+            return self._custom_result(name, contract_id, [path])
 
         if contract_id == "gild_industry_matrix":
             from data.pipeline.sources.gild.cn_eq_stock_industry.build_industry_matrix import build_matrix

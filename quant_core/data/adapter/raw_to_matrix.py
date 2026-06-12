@@ -284,4 +284,61 @@ def convert(
             alternatives=alt,
         )
         md.write(matrix_root)
+
+    # ★ build 即登记: 构建成功自动 upsert 契约草稿 (配方持久化, 新 matrix 不再产生
+    #   "建得出来、日更找不到配方" 的孤儿)。temp matrix (消费侧维护) 不登记;
+    #   已有契约命中 (含 published 人工口径) 不重复登记; 失败不阻塞构建。
+    if "temp_matrix" not in str(matrix_root):
+        try:
+            _auto_register_contract(
+                matrix_names=[p.stem for p in parquet_paths],
+                form=str(form),
+                fields_spec=fields_spec,
+                md_meta=md_meta,
+                user=user,
+            )
+        except Exception as exc:  # noqa: BLE001
+            import warnings as _w
+
+            _w.warn(f"[raw_to_matrix] 契约自动登记失败 (不阻塞构建): {exc}", stacklevel=2)
     return parquet_paths
+
+
+def _auto_register_contract(
+    *,
+    matrix_names: list[str],
+    form: str,
+    fields_spec: dict[str, Any],
+    md_meta: dict[str, Any],
+    user: str,
+) -> None:
+    """构建配方 → matrix_contract 草稿 (stage=draft, status=contract_candidate)。
+
+    convert() 拿到的是调用方已加载的内存 DataFrame, raw 装载方式 (多文件 concat /
+    行过滤) 不在视野内 — 因此登记的是**部分配方** (form / fields_spec / raw_path),
+    诚实标 contract_candidate, 由巡检提示人工补全 build 节后转 auto_ready。
+    """
+    import re as _re
+
+    from quant_core.state_index.registry_sync import find_contract_for_matrix, upsert_matrix_contract
+
+    raw_path = str(md_meta.get("raw_path", ""))
+    for name in matrix_names:
+        if find_contract_for_matrix(name) is not None:
+            continue  # 已有契约 (含人工 published) — 不造重复
+        contract = {
+            "id": f"auto_{name}",
+            "status": "contract_candidate",
+            "action": "matrix_rebuild",
+            "matrix_class": str(md_meta.get("matrix_class", "raw_direct")),
+            "matrix_regex": [f"^{_re.escape(name)}$"],
+            "raw_path_regex": [f"^{_re.escape(raw_path)}$"] if raw_path else [],
+            "build": {
+                "form": form,
+                "fields_spec": {k: v for k, v in fields_spec.items() if isinstance(v, (str, int, float, bool, list))},
+                "raw_path": raw_path,
+                "registered_by": user,
+            },
+            "notes": "build 即登记自动草稿: raw 装载方式需人工补全 build 节后转 auto_ready。",
+        }
+        upsert_matrix_contract(contract, stage="draft", shard="auto_registered.yaml")

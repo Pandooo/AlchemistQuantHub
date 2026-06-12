@@ -232,6 +232,22 @@ def register_factor_to_pipeline(
     if dep_spec["warnings"]:
         entry["dependency_warnings"] = dep_spec["warnings"]
 
+    # ★ 依赖 matrix 契约完备性检查 (制度缺口堵口 2026-06-12):
+    #   research 期 matrix 被 standard 因子依赖后, 此前没有任何环节强制补契约,
+    #   导致日更链路 contract_missing。入库时即检查: 无契约依赖列入 contract_gaps,
+    #   skill 层必须把 gaps 呈现给用户 (补契约 / 显式接受为手动维护) 后才能入库。
+    gaps = []
+    try:
+        from quant_core.state_index.registry_sync import find_contract_for_matrix
+        for dep in dependencies:
+            dep_name = dep.get("field") if isinstance(dep, dict) else str(dep)
+            if dep_name and find_contract_for_matrix(dep_name) is None:
+                gaps.append(dep_name)
+    except Exception:  # noqa: BLE001
+        pass  # 状态库不可达时不阻塞注册 (工作区降级场景)
+    if gaps:
+        entry["contract_gaps"] = gaps
+
     if dry_run:
         return entry
 

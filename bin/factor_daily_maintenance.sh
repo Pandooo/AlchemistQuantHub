@@ -3,7 +3,10 @@
 #
 # 前置: raw 已由各源 skill/人工按自身节奏更新 (本脚本不拉 raw, 边界同
 #       agent/skills/data/data-pipeline-update/SKILL.md)。
-# 链路: [1] matrix 巡检+重建 (仅 auto_ready 契约) → [2] 因子拓扑增量 (轻量水位计划)
+#       例外: [0] remote seed 刷新属于外部交付消化 (五家券商 score 池),
+#       涉及远端库增量拉取 — 每因子 300s 超时兜底, 单点不拖死整链。
+# 链路: [0] remote seed 增量刷新 (REMOTE_* 外部交付消化)
+#       → [1] matrix 巡检+重建 (仅 auto_ready 契约) → [2] 因子拓扑增量 (轻量水位计划)
 #       → [3] 全池水位/缺口校验 → [4] StateIndex 摘要
 # 产物: logs/runs/factor_daily_maintenance_<ts>.log + watermark JSON
 # 调度: crontab 示例 (周一~周五 21:00, 与 StateIndex 因子 schedule 声明一致):
@@ -26,6 +29,19 @@ RC=0
 log() { printf '%s %s\n' "$(date '+%F %T')" "$*" | tee -a "$LOG"; }
 
 log "=== AQH 因子每日维护链 start (jobs=$JOBS) ==="
+
+log "[0/4] remote seed 增量刷新 (五家券商 REMOTE_* 外部交付消化)"
+"$PY" - >> "$LOG" 2>&1 <<'PYEOF' || { log "WARN: remote seed 刷新存在失败 (见日志)"; RC=1; }
+import sys
+sys.path.insert(0, ".")
+from data.pipeline.sources.remote_factor.fetcher import refresh_standard_seeds
+r = refresh_standard_seeds()
+print(f"remote seeds: done={len(r['done'])} no_new={len(r['no_new'])} failed={len(r['failed'])}")
+for code, err in r["failed"].items():
+    print(f"  FAIL {code}: {err}")
+if r["failed"]:
+    raise SystemExit(1)
+PYEOF
 
 log "[1/4] matrix 巡检 + auto_ready 重建"
 "$PY" agent/skills/data/data-pipeline-update/scripts/run_matrix_updates.py \
