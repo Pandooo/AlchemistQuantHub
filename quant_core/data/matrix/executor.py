@@ -32,6 +32,7 @@ MULTI_OUTPUT_EXTERNAL_CONTRACTS = {
     "gild_holding_stat_qfii",
     "gogoal_industry_analyst_monthly",
     "gogoal_industry_analyst_monthly_ma7",
+    "wind_consensus_rolling_180d_rebuild",
     "wind_fund_stock_portfolio_team",
     "wind_stock_valinfo_direct",
     "wind_index_close_all_source_normalized",
@@ -665,6 +666,20 @@ class MatrixBuildExecutor:
                 return {"status": "dry_run_external", "summary": {"paths": [str(p) for p in summary]}}
             paths = builder.build_all_index_close_matrix(overwrite=True, dry_run=False)
             return {"status": "done", "paths": [str(path) for path in paths]}
+
+        if contract_id == "wind_consensus_rolling_180d_rebuild":
+            # 复刻已停更 AShareConsensusRollingData 的滚动同比 (4 输出: NP/REV x YOY/YOY2,
+            # consensus 180d + 业绩快报 ∪ RQ 年报 PIT 基准, 公式/口径实证见 builder docstring)
+            script_dir = self.project_root / "data" / "pipeline" / "sources" / "wind" / "cn_eq_stock_consensus"
+            builder = _import_from_script_dir(script_dir, "build_rolling_yoy_matrix")
+            if not execute:
+                return {"status": "dry_run_external", "summary": builder.build(dry_run=True)}
+            summary = builder.build()
+            paths = [
+                str(self.matrix_root / f"{spec['matrix']}.parquet")
+                for spec in builder.OUTPUTS.values()
+            ]
+            return {"status": "done", "paths": paths, "summary": summary}
 
         if contract_id == "wind_fund_stock_portfolio_team":
             script_dir = self.project_root / "data" / "pipeline" / "sources" / "wind" / "cn_fund_stock_portfolio"

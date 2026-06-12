@@ -251,6 +251,7 @@ def convert(
             matrix_source=actual_md_meta.get("matrix_source", ""),
             transform_desc=actual_md_meta.get("transform_desc", f"{form} form fit"),
             matrix_class=actual_md_meta.get("matrix_class", "raw_direct"),
+            owner_code=actual_md_meta.get("owner_code", ""),
             derivation=actual_md_meta.get("derivation", ""),
             initialized_at=actual_md_meta.get("initialized_at") or datetime.now(UTC).date().isoformat(),
             updated_at=actual_md_meta.get("updated_at") or datetime.now(UTC).date().isoformat(),
