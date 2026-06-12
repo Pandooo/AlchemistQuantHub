@@ -35,6 +35,10 @@ produces:
 | strategy cache | `StateIndex` + strategy runner/gateway | 找受影响策略；已有维护入口则执行，否则产出阻塞计划 |
 | align/dq | `/auto-data:align` + `/auto-data:dq` | 每轮更新后做一致性与质量检查 |
 
+> **每日例行链 (deterministic, 无需 LLM)**: matrix 巡检重建 → factor update-all → watermark 体检
+> 已固化为 `bin/factor_daily_maintenance.sh` (crontab `30 21 * * 1-5`)。本 skill 用于例行链之外的
+> 人工触发 / 异常分诊 / 新血缘接入场景; 例行链的 watermark JSON 异常项按本 skill 流程处置。
+
 ## 边界
 
 - 不管理 raw 周期任务。raw 的供应商频率、quota、交易日历和抓取策略仍归 7 源 skill。

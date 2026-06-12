@@ -216,7 +216,9 @@ def _save_global_day(day: str = None):
             "total_bytes": acct["total_bytes"],
             "quota_limit": get_daily_limit_bytes(i),
             "usage_pct": acct["usage_pct"],
-            "level": _check_level_for_pct(acct["usage_pct"]),
+            "level": _acct_level(acct),
+            "est_level": _check_level_for_pct(acct["usage_pct"]),
+            "api_exhausted": bool(acct.get("api_exhausted")),
             "batch_count": len(acct["batches"]),
         })
 
@@ -236,13 +238,34 @@ def _save_global_day(day: str = None):
 
 
 # ─── 配额检查 ──────────────────────────────────────────────────────
+# ★ 2026-06-12 语义变更: 账号之间官方配额差异大 (4×1G + 1×20G), 本地按
+#   df_bytes//3 估算的限额 gate 会产生"假到量" (估算偏差累积 / 与官方口径脱节)。
+#   现在账号耗尽的唯一事实源是 API 真实返回 Quota exceeded 后的显式标记
+#   (api_exhausted, 由 mark_api_exhausted 写入)。估算记账仅保留为观测参考,
+#   不再触发 WARN/STOP 预防性停止。
+
 
 def _check_level_for_pct(pct: float) -> str:
+    """估算用量分级 — 仅展示参考, 不参与 gate (见上方语义变更注记)。"""
     if pct >= STOP_THRESHOLD:
-        return "STOP"
+        return "EST_HIGH"
     if pct >= WARN_THRESHOLD:
-        return "WARN"
+        return "EST_WARN"
     return "INFO"
+
+
+def _acct_level(acct: dict) -> str:
+    """账号 gate 级别: 仅 api_exhausted 产生 STOP。"""
+    return "STOP" if acct.get("api_exhausted") else "INFO"
+
+
+def mark_api_exhausted(acct_idx: int = None):
+    """API 端确认 Quota exceeded → 显式标记该账号当日耗尽 (gate 唯一事实源)。"""
+    acct = _load_acct_day(acct_idx)
+    acct["api_exhausted"] = True
+    acct["api_exhausted_at"] = datetime.now().isoformat(timespec="seconds")
+    _save_acct_day(acct)
+    _save_global_day()
 
 
 def record_batch(api: str, dataset: str, symbols_count: int,
@@ -269,11 +292,10 @@ def record_batch(api: str, dataset: str, symbols_count: int,
 
 
 def check_level(data: dict = None) -> str:
-    """返回当前活跃账号的配额级别: INFO / WARN / STOP。"""
+    """返回当前活跃账号的 gate 级别: INFO / STOP (仅 api_exhausted 产生 STOP)。"""
     if data is not None:
-        return _check_level_for_pct(data.get("usage_pct", 0))
-    acct = _load_acct_day()
-    return _check_level_for_pct(acct["usage_pct"])
+        return _acct_level(data)
+    return _acct_level(_load_acct_day())
 
 
 def get_remaining_bytes(acct_idx: int = None) -> int:
@@ -292,11 +314,11 @@ def get_total_remaining_all() -> int:
 
 
 def find_available_account() -> int | None:
-    """找到第一个未达 STOP 阈值的账号。返回 idx 或 None。"""
+    """找到第一个未被 API 标记耗尽的账号。返回 idx 或 None。"""
     n = get_account_count() or 1
     for i in range(n):
         acct = _load_acct_day(i)
-        if _check_level_for_pct(acct["usage_pct"]) != "STOP":
+        if not acct.get("api_exhausted"):
             return i
     return None
 
@@ -365,12 +387,13 @@ def print_status():
         total_used += used
         limit = get_daily_limit_bytes(i)
         pct = acct["usage_pct"]
-        level = _check_level_for_pct(pct)
-        indicators = {"INFO": "🟢", "WARN": "🟡", "STOP": "🔴"}
+        exhausted = bool(acct.get("api_exhausted"))
+        icon = "🔴" if exhausted else "🟢"
+        gate = "EXHAUSTED(api)" if exhausted else "OK"
         active = " ← 活跃" if i == _active_account_idx else ""
-        print(f"  {indicators[level]} acct{i} ({key_label(i)}): "
-              f"{used / 1024 / 1024:.1f} / {limit / 1024 / 1024:.0f} MB "
-              f"({pct * 100:.1f}%) [{level}]{active}")
+        print(f"  {icon} acct{i} ({key_label(i)}): "
+              f"估算 {used / 1024 / 1024:.1f} MB (参考限额 {limit / 1024 / 1024:.0f} MB, {pct * 100:.1f}%) "
+              f"[{gate}]{active}")
 
     total_pct = total_used / total_limit * 100 if total_limit > 0 else 0
     print(f"\n  合计: {total_used / 1024 / 1024:.1f} / {total_limit / 1024 / 1024:.0f} MB ({total_pct:.1f}%)")

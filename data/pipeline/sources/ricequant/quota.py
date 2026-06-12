@@ -127,19 +127,17 @@ class QuotaManager:
         return level == "STOP"
 
     def handle_api_quota_error(self) -> bool:
-        """API 端返回 Quota exceeded 时: 强制标记 STOP + 尝试切换。返回是否成功继续。"""
-        from rq_quota import (
-            _load_acct_day, _save_acct_day, get_active_account_idx,
-            STOP_THRESHOLD, get_daily_limit_bytes, try_switch_account,
-        )
+        """API 端返回 Quota exceeded 时: 显式标记当日耗尽 + 账号接力。返回是否成功继续。
+
+        ★ 账号耗尽的唯一事实源是 api_exhausted 标记 (API 真实报错驱动);
+          本地估算记账不再产生预防性 STOP — 账号官方配额差异大 (4×1G + 1×20G),
+          估算 gate 会假到量。
+        """
+        from rq_quota import get_active_account_idx, mark_api_exhausted, try_switch_account
 
         with _quota_file_lock():
-            acct = _load_acct_day()
-            limit = get_daily_limit_bytes(acct.get("account_idx", get_active_account_idx()))
-            acct["total_bytes"] = int(limit * STOP_THRESHOLD) + 1
-            acct["usage_pct"] = STOP_THRESHOLD + 0.01
-            _save_acct_day(acct)
-        logger.info("API Quota exceeded → acct%d 强制标记 STOP", get_active_account_idx())
+            mark_api_exhausted()
+        logger.info("API Quota exceeded → acct%d 标记 api_exhausted", get_active_account_idx())
 
         if try_switch_account():
             self.reinit()

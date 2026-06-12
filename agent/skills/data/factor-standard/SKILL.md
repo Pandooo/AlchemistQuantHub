@@ -57,6 +57,36 @@ produces:
 | matrix 更新后查影响面 | 输入 matrix field/name | `affected-by-matrix FIELD...` |
 | score cache 已有但 StateIndex 运行记录缺失 | 先 `status/state` 验证 | `repair-registry FACTOR_CODE` |
 | 模型类因子缺权重/需训练计划 | 先看普通 `plan` | `plan-model FACTOR_CODE [--write]` |
+| 全池数据水位/缺口体检 (批量更新后必跑) | 只读查询 | `watermark [--json]` |
+
+## 增量水位语义 (2026-06-12 起)
+
+`plan/update/update-all/watermark` 的 `dependency_end` 统一为**轻量可见性边界**：
+
+- 每个依赖 matrix 的边界 = `max(ann_date)` (公告可见日)，只读 parquet 索引并做进程级缓存，
+  不加载矩阵数据本体。财务 PIT 矩阵不再被报告期 (biz_date) 截断 —— 季报间隙照常推进日度 as-of 值。
+- 因子 `dependency_end` = 所有常规依赖边界的 `min`；依赖边界离散超过 5 天时按 Dependency
+  稀疏标志 (sparse_ffill / as_industry_dummy / calendar_fill_value) 剔除低频快照依赖再取 min。
+- 任一依赖 matrix 缺失 → `blocked` + 缺失清单，**绝不 fallback 到 today()** 伪造水位。
+- StateIndex 运行记录缺失但 score.parquet 存在 → plan 自动执行 repair-registry 后继续增量，
+  不再静默 fallback 全量 init。
+- 计划区间内无新交易日 (跨周末/假日窄增量) → `skipped`，不算失败。
+
+`watermark` 分类: `at_watermark` (达到依赖水位且依赖在全市场最新交易日) / `data_bounded`
+(达到依赖水位但依赖数据自身落后, 如上游 raw 停更) / `lagging` (待增量) / `blocked` / `no_cache`；
+并对日频 score 检测近 60 个交易日内的日期缺口 (`recent_gaps`)。
+
+## 每日定时维护 (deterministic, 无需 LLM)
+
+```bash
+bin/factor_daily_maintenance.sh        # matrix 巡检重建 → update-all → watermark → StateIndex 摘要
+AQH_FACTOR_MAINT_JOBS=4 bin/factor_daily_maintenance.sh   # 因子层并行 4 进程
+```
+
+- 前置: raw 已由各源 skill/人工更新 (脚本不拉 raw, 边界同 `/auto-data:data-pipeline-update`)。
+- crontab 示例: `30 21 * * 1-5 /Users/panyue/Projects/AlchemistQuantHub/bin/factor_daily_maintenance.sh`
+- 产物: `logs/runs/factor_daily_maintenance_<ts>.log` + `factor_watermark_<ts>.json`；
+  watermark JSON 中 lagging/blocked/gap 项由晨间会话分诊，不在脚本内自动绕过。
 
 ## 标准流程
 
@@ -184,6 +214,12 @@ matrix 更新后，先查影响面再更新：
 ```bash
 .venv/bin/python3 -m data.pipeline.sources.factor_standard.cli status FACTOR_CODE
 .venv/bin/python3 -m data.pipeline.sources.factor_standard.cli state FACTOR_CODE
+```
+
+批量更新 (update-all / 每日维护链) 之后必须跑全池水位体检并解释每一类非 at_watermark 项：
+
+```bash
+.venv/bin/python3 -m data.pipeline.sources.factor_standard.cli watermark
 ```
 
 验收重点：

@@ -338,6 +338,13 @@ def main():
 
     sub.add_parser("state-summary", help="按 next_action 聚合标准因子状态")
 
+    p_watermark = sub.add_parser(
+        "watermark",
+        help="全池数据水位 + 连续性投影 (score 末日 vs dependency_end vs 最新交易日 + 近 60 交易日缺口)",
+    )
+    p_watermark.add_argument("factor_codes", nargs="*", help="可选: 只看指定 factor_code")
+    p_watermark.add_argument("--json", action="store_true", help="输出完整 JSON")
+
     p_backtest = sub.add_parser(
         "backtest",
         aliases=["analysis"],
@@ -554,6 +561,25 @@ def main():
     elif args.cmd == "state-summary":
         result = pipeline.state_summary()
         print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
+    elif args.cmd == "watermark":
+        codes = [str(c).upper() for c in (args.factor_codes or [])] or None
+        report = pipeline.watermark_report(codes)
+        if args.json:
+            print(json.dumps(report, ensure_ascii=False, indent=2, default=str))
+        else:
+            print(f"全市场最新交易日: {report.get('calendar_end')}")
+            print(f"分类汇总: {report.get('summary')}")
+            interesting = [
+                r for r in report["factors"]
+                if r["status"] not in {"at_watermark"} or r["recent_gaps"]
+            ]
+            for r in interesting:
+                extra = f" gaps={r['recent_gaps'][:5]}" if r["recent_gaps"] else ""
+                reason = f" ({r['blocked_reason']})" if r.get("blocked_reason") else ""
+                print(
+                    f"  [{r['status']}] {r['factor_code']}: score_end={r['score_end']} "
+                    f"dep_end={r['dependency_end']}{reason}{extra}"
+                )
 
 
 if __name__ == "__main__":
