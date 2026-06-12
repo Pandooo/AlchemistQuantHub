@@ -47,6 +47,7 @@ def test_run_score_backtest_writes_standard_outputs(tmp_path: Path) -> None:
     universe = pd.DataFrame(True, index=score.index, columns=score.columns)
     tradeable = pd.DataFrame(True, index=close.index, columns=close.columns)
     params = FactorScoreBacktestParams(
+        rebalance_mode="fixed_interval",  # 合成数据合约测试: 保留交错偏移产物断言
         rebalance_period=5,
         n_groups=3,
         universe="all_market",

@@ -71,6 +71,8 @@ def render_score_backtest_charts(
     params = _read_json(root / "params.json")
     title_prefix = _title_prefix(root, params)
     rebalance_period = _int_or_none(params.get("rebalance_period"))
+    if rebalance_period is None and params.get("rebalance_mode") == "month_end":
+        rebalance_period = 21  # 月末调仓: 月均交易日 (ICIR 年化折算与 ic_21d 列对齐)
     n_groups = _int_or_none(params.get("n_groups"))
 
     long_nav = _read_frame(root / "long_nav.parquet")
@@ -840,19 +842,15 @@ def _plot_funnel(
     valid = score.notna().sum(axis=1).astype(float)
     if valid.dropna().empty:
         return False
-    group_count = valid / max(int(n_groups or 1), 1)
+    # 每组股票数 = 总数/n_groups, 与总数是同一条曲线的线性缩放 — 历史版本画两条线
+    # 在双轴上像素级重合 (蓝线被红线盖死)。改为单曲线 + 右侧换算刻度 (secondary_yaxis)。
+    groups_div = float(max(int(n_groups or 1), 1))
     fig, ax = plt.subplots(figsize=(18, 5.4))
     ax.plot(valid.index, valid.values, color=BLUE, linewidth=1.2, label="Scored stocks")
-    ax_group = ax.twinx()
-    ax_group.plot(
-        group_count.index,
-        group_count.values,
-        color=RED,
-        linewidth=1.1,
-        label="Estimated stocks per group",
+    ax_group = ax.secondary_yaxis(
+        "right", functions=(lambda x: x / groups_div, lambda x: x * groups_div)
     )
-    ax_group.set_ylabel("Stocks per group")
-    ax_group.spines["top"].set_visible(False)
+    ax_group.set_ylabel(f"Stocks per group (÷{int(groups_div)})")
     ax_group.spines["right"].set_color(RED)
     ax_group.tick_params(axis="y", colors=RED)
     ax_group.yaxis.label.set_color(RED)
@@ -874,9 +872,6 @@ def _plot_funnel(
     ax.set_title(title, pad=10)
     ax.set_ylabel("Scored stock count")
     lines, labels = ax.get_legend_handles_labels()
-    lines2, labels2 = ax_group.get_legend_handles_labels()
-    lines += lines2
-    labels += labels2
     if ax_cov is not None:
         lines3, labels3 = ax_cov.get_legend_handles_labels()
         lines += lines3

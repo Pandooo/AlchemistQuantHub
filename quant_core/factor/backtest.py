@@ -150,8 +150,9 @@ class FactorScoreBacktestParams:
     window, ranking direction, and cross-sectional preprocessing.
     """
 
-    rebalance_period: int | None = _param(None, "因子调仓周期/收益评价窗口，单位为交易日；例如 20 表示用 T 日 score 评价 T+entry_lag 起未来 20 个交易日收益。")
-    benchmark: str = _param(DEFAULT_BENCHMARK_NAME, "基准名称或基准矩阵列名；默认接受“偏股混合基金指数”，缺少基准数据时会退化为等权基准并写入 warnings。")
+    rebalance_mode: str = _param("month_end", "调仓模式: month_end (每月末最后交易日调仓) 或 fixed_interval (固定N日调仓). 月末模式忽略 rebalance_period.")
+    rebalance_period: int | None = _param(None, "因子调仓周期/收益评价窗口, 单位为交易日; 仅 fixed_interval 模式使用.")
+    benchmark: str = _param(DEFAULT_BENCHMARK_NAME, "基准名称或基准矩阵列名; 默认接受偏股混合基金指数, 缺少基准数据时退化为等权基准并写入 warnings.")
     benchmark_field: str | None = _param(None, "基准收盘价 matrix 名；用于从 MatrixAdapter 自动加载指数/基金指数收盘价。")
     n_groups: int = _param(10, "分组数量；10 表示十分组，最高/最低组由 direction 决定。")
     universe: str | None = _param(None, "测试股票池；先按此池裁剪 score，再在池内做极值、中性化和标准化。")
@@ -186,8 +187,10 @@ class FactorScoreBacktestParams:
     write_processed_score: bool = _param(True, "是否落盘 processed_score.parquet；批量 no-png 分析可关闭以避免重复保存大面板。")
 
     def normalized_rebalance_periods(self) -> tuple[int, ...]:
+        if self.rebalance_mode == "month_end":
+            return (21,)
         if self.rebalance_period is None:
-            raise ValueError("rebalance_period must be explicit")
+            raise ValueError("rebalance_period must be explicit for fixed_interval mode")
         period = int(self.rebalance_period)
         if period <= 0:
             raise ValueError("rebalance_period must be positive")
@@ -203,7 +206,10 @@ class FactorScoreBacktestParams:
         return _normalize_label_windows(self.label_windows)
 
     def validate(self) -> None:
-        self.normalized_rebalance_periods()
+        if self.rebalance_mode not in ("month_end", "fixed_interval"):
+            raise ValueError("rebalance_mode must be 'month_end' or 'fixed_interval'")
+        if self.rebalance_mode == "fixed_interval":
+            self.normalized_rebalance_periods()
         self.normalized_long_methods()
         self.normalized_label_windows()
         if int(self.n_groups) <= 1:
@@ -228,7 +234,8 @@ class FactorScoreBacktestParams:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "rebalance_period": int(self.main_rebalance_period()),
+            "rebalance_mode": self.rebalance_mode,
+            "rebalance_period": int(self.rebalance_period) if self.rebalance_period is not None else None,
             "benchmark": self.benchmark,
             "benchmark_field": self.benchmark_field,
             "n_groups": int(self.n_groups),
@@ -481,6 +488,7 @@ def run_score_backtest(
     data_loader: Any | None = None,
     write_legacy: bool = False,
     write_charts: bool = True,
+    matrix_root: str | None = None,
 ) -> FactorScoreBacktestOutput:
     """Run the standardized score-based factor backtest and persist dataframes.
 
@@ -684,13 +692,15 @@ def run_score_backtest(
     if needs_price:
         if close is None:
             raise ValueError("selected score backtest outputs require close data")
-        combined = _build_daily_staggered_nav(
+        from quant_core.factor.rqalpha_group_backtest import run_factor_group_backtests
+
+        combined = run_factor_group_backtests(
             processed_score,
-            close,
             params=params,
             tradeable=tradeable_for_eval,
             target_universe=target_universe,
             benchmark_close=benchmark_close,
+            matrix_root=matrix_root,
         )
         warnings.extend(combined["warnings"])
         ic_series = _compute_ic_frame(
@@ -1335,7 +1345,7 @@ def group_labels(row: pd.Series, groups: int) -> pd.Series:
     return _group_labels(row, int(groups))
 
 
-def build_staggered_backtest(
+def build_staggered_backtest(  # deprecated: replaced by rqalpha_group_backtest.run_factor_group_backtests
     score: pd.DataFrame,
     adj_close: pd.DataFrame,
     *,
@@ -2169,7 +2179,7 @@ def _average_nav_frames(frames: list[pd.DataFrame]) -> pd.DataFrame:
     return sum(aligned) / len(aligned)
 
 
-def _build_daily_staggered_nav(
+def _build_daily_staggered_nav(  # deprecated: replaced by rqalpha_group_backtest.run_factor_group_backtests
     score: pd.DataFrame,
     close: pd.DataFrame,
     *,
