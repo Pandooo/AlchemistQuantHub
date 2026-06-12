@@ -75,7 +75,7 @@ skip-allowed: true
 | 工具 | 用途 | 用法 |
 |------|------|------|
 | [[agent/skills/strategy/construct/scripts/scaffold.py\|scaffold.py]] | 从 SPEC.md header 渲染 `strategy.py` (StrategyBase 子类, 含 prepare() hook + 8 元数据字段) | `.venv/bin/python3 agent/skills/strategy/construct/scripts/scaffold.py strategy/{user}/{category}/{name}/SPEC.md` |
-| [[agent/skills/strategy/construct/scripts/run_checkpoints.py\|run_checkpoints.py]] | 走 StrategyRunner 跑 CP1-3 (短区间空跑 → 完整区间跑通 → 约束模式跑通) | `.venv/bin/python3 agent/skills/strategy/construct/scripts/run_checkpoints.py strategy/{user}/{category}/{name}` |
+| [[agent/skills/strategy/construct/scripts/run_checkpoints.py\|run_checkpoints.py]] | 走 StrategyRunner 跑 CP1-3 (短区间空跑 → 完整区间跑通 → 约束模式跑通) | `.venv/bin/python3 agent/skills/strategy/construct/scripts/run_checkpoints.py strategy/{user}/{category}/{name} [--round rN]` |
 
 ---
 
@@ -377,7 +377,7 @@ AQH 支持单文件多策略, 适合 SPEC.8 声明的对照实验 / 参数化变
 
 ### §4.2 Checkpoint 协议 (1-3)
 
-全自动运行, 不暂停. 失败时 AI 自行修复后重跑. 结果写入 `rounds/r{N}/CONSTRUCT_LOG.md`.
+全自动运行, 不暂停. 失败时 AI 自行修复后重跑. 结果写入 `rounds/r{N}/CONSTRUCT_LOG.md`. 默认开新轮; 当本轮已被 exploration 预计算产物占用 (如 `rounds/r{N}/results/panel/` 预计算面板) 时, 用 `--round rN` 复用该轮写 CONSTRUCT_LOG 并指回 latest, 避免与同轮面板/回测产物割裂 (语义对齐 backtest `run_backtest.py --round`).
 
 #### Checkpoint 1: 短区间空跑 (数据通)
 
