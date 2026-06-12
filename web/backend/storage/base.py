@@ -3,8 +3,10 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from quant_core.runtime.paths import data_root
+
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
-WEB_CACHE_BASE = PROJECT_ROOT / ".data" / "web_cache"
+WEB_CACHE_BASE = data_root() / "web_cache"
 
 
 def cache(path: str) -> Path:

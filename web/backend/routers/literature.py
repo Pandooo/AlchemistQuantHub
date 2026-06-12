@@ -18,6 +18,8 @@ from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile
+
+from quant_core.runtime.paths import data_root
 from pydantic import BaseModel
 
 from web.backend.agent_runtime import (
@@ -32,7 +34,7 @@ from web.backend.agent_runtime import (
 router = APIRouter(tags=["literature"])
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
-LITERATURE_ROOT = PROJECT_ROOT / ".data" / "literature"
+LITERATURE_ROOT = data_root() / "literature"
 POOLS_DIR = LITERATURE_ROOT / "pools"
 CATALOG_CSV = LITERATURE_ROOT / "catalog" / "manual" / "index.csv"
 DOCS_ROOT = LITERATURE_ROOT / "docs"

@@ -14,10 +14,12 @@ from pathlib import Path
 import yaml
 from fastapi import APIRouter, HTTPException, Query
 
+from quant_core.runtime.paths import data_root
+
 router = APIRouter(tags=["experience"])
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
-EXP_ROOT = PROJECT_ROOT / ".data" / "experience"
+EXP_ROOT = data_root() / "experience"
 DOMAIN_TO_PIPELINE = {
     "factor": "auto-factor-replicate",
     "strategy": "auto-strategy-replicate",

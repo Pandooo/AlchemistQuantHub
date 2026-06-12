@@ -22,7 +22,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
 from quant_core.data.matrix import MatrixAdapter, MatrixBuilder, MatrixCatalog
-from quant_core.runtime.paths import factor_result_root
+from quant_core.runtime.paths import data_root, factor_result_root
 from web.backend.agent_runtime import AgentEngine, extract_agent_text, get_default_agent_engine, run_one_shot
 
 router = APIRouter(tags=["data"])
@@ -58,9 +58,10 @@ _PREVIEW_MAX_POINTS = 5000
 _PREVIEW_DISTINCT_LIMIT = 500
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
-MATRIX_DIR = PROJECT_ROOT / ".data" / "matrix"
-TEMP_MATRIX_DIR = PROJECT_ROOT / ".data" / "temp_matrix"
-RAW_DIR = PROJECT_ROOT / ".data" / "raw"
+# 数据池域统一从 settings paths.data_root 派生 (支持 worktree / 外置数据池绝对路径)
+MATRIX_DIR = data_root() / "matrix"
+TEMP_MATRIX_DIR = data_root() / "temp_matrix"
+RAW_DIR = data_root() / "raw"
 # standard 因子 raw score 落 result 域 (.data/factor/result/<cat>/<name>/), 2026-06-10 起替代旧 .data/cache/factor/
 FACTOR_RESULT_DIR = factor_result_root()
 PIPELINE_DIR = PROJECT_ROOT / "data" / "pipeline" / "sources"
