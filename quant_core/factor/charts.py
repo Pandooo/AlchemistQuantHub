@@ -159,6 +159,19 @@ def render_score_backtest_charts(
 
     coverage = _read_frame(root / "coverage.parquet")
 
+    coverage_series = _read_frame(root / "coverage_series.parquet")
+    if long_nav is not None and len(long_nav.dropna(how="all")) >= 2:
+        path = out_dir / "period_stats_table.png"
+        if _plot_period_stats_table(
+            long_nav,
+            ic_series,
+            coverage_series,
+            path,
+            title=f"{title_prefix} Period Stats (Full + Yearly)",
+            rebalance_period=rebalance_period,
+        ):
+            out["period_stats_table"] = path
+
     summary_by_year = _read_frame(root / "summary_by_year.parquet")
     if summary_by_year is not None and not summary_by_year.empty:
         path = out_dir / "annual_table_actual.png"
@@ -875,6 +888,111 @@ def _plot_funnel(
     fig.savefig(path, dpi=150, bbox_inches="tight")
     plt.close(fig)
     return True
+
+
+def _plot_period_stats_table(
+    long_nav: pd.DataFrame,
+    ic_series: pd.DataFrame | None,
+    coverage_series: pd.DataFrame | None,
+    path: Path,
+    *,
+    title: str,
+    rebalance_period: int | None,
+) -> bool:
+    """全区间 + 分年度统计表 (因子语义): 多头累计/年化/超额/回撤/Sharpe/Calmar/IC/ICIR/覆盖率.
+
+    与 strategy Period Stats 表同构 (共用 quant_core.utils.mpl_table 渲染);
+    策略侧换手/持仓列在因子语义下替换为 IC/ICIR/覆盖率。
+    """
+    from quant_core.utils.mpl_table import render_stats_table
+
+    nav_col = _first_existing(long_nav, ("long_nav", "group_top_long_nav"))
+    if nav_col is None:
+        cands = [c for c in long_nav.columns if str(c).endswith("_long_nav")]
+        nav_col = cands[0] if cands else None
+    if nav_col is None:
+        return False
+    prefix = str(nav_col).removesuffix("long_nav")
+    bench_col = _first_existing(long_nav, (f"{prefix}benchmark_nav", "benchmark_nav"))
+
+    nav = long_nav[nav_col].dropna().astype(float)
+    if len(nav) < 2:
+        return False
+    if not isinstance(nav.index, pd.DatetimeIndex):
+        nav.index = pd.DatetimeIndex(pd.to_datetime(nav.index))
+    bench = None
+    if bench_col is not None:
+        bench = long_nav[bench_col].dropna().astype(float)
+        bench.index = pd.DatetimeIndex(pd.to_datetime(bench.index))
+
+    ic = None
+    if ic_series is not None and not ic_series.empty:
+        ic_col = next((c for c in ic_series.columns if str(c).startswith("ic")), None)
+        if ic_col is not None:
+            ic = ic_series[ic_col].dropna().astype(float)
+            ic.index = pd.DatetimeIndex(pd.to_datetime(ic.index))
+    cov = None
+    if coverage_series is not None and not coverage_series.empty and "coverage" in coverage_series.columns:
+        cov = coverage_series["coverage"].dropna().astype(float)
+        cov.index = pd.DatetimeIndex(pd.to_datetime(cov.index))
+    # ICIR 年化系数: 日频 IC 序列按调仓周期独立样本数折算
+    icir_scale = np.sqrt(252.0 / float(rebalance_period or 20))
+
+    def _seg(label: str, lo: pd.Timestamp, hi: pd.Timestamp) -> list[Any] | None:
+        seg_nav = nav.loc[lo:hi]
+        if len(seg_nav) < 2:
+            return None
+        cum = seg_nav.iloc[-1] / seg_nav.iloc[0] - 1.0
+        ar = (1.0 + cum) ** (252.0 / max(len(seg_nav) - 1, 1)) - 1.0
+        dd = float((seg_nav / seg_nav.cummax() - 1.0).min())
+        ret = seg_nav.pct_change().dropna()
+        sharpe = float(ret.mean() / ret.std() * np.sqrt(252.0)) if len(ret) > 1 and ret.std() > 0 else np.nan
+        calmar = ar / abs(dd) if dd < 0 else np.nan
+        exc = np.nan
+        if bench is not None:
+            seg_b = bench.loc[lo:hi]
+            if len(seg_b) >= 2:
+                bcum = seg_b.iloc[-1] / seg_b.iloc[0] - 1.0
+                bar_ = (1.0 + bcum) ** (252.0 / max(len(seg_b) - 1, 1)) - 1.0
+                exc = ar - bar_
+        seg_ic = ic.loc[lo:hi] if ic is not None else pd.Series(dtype=float)
+        ic_mean = float(seg_ic.mean()) if len(seg_ic) else np.nan
+        icir = (
+            float(seg_ic.mean() / seg_ic.std() * icir_scale)
+            if len(seg_ic) > 1 and seg_ic.std() > 0
+            else np.nan
+        )
+        cov_mean = float(cov.loc[lo:hi].mean()) if cov is not None and len(cov.loc[lo:hi]) else np.nan
+        return [label, cum, ar, exc, dd, sharpe, calmar, ic_mean, icir, cov_mean]
+
+    rows: list[list[Any]] = []
+    full = _seg("全区间", nav.index[0], nav.index[-1])
+    if full:
+        rows.append(full)
+    for year in sorted(set(nav.index.year)):
+        seg = _seg(str(year), pd.Timestamp(year=year, month=1, day=1), pd.Timestamp(year=year, month=12, day=31))
+        if seg:
+            rows.append(seg)
+    if not rows:
+        return False
+
+    headers = ["区间", "多头累计", "多头年化", "超额(年化)", "最大回撤", "Sharpe", "Calmar", "IC", "ICIR", "覆盖率"]
+    cells = [
+        [
+            r[0],
+            f"{r[1]:+.1%}" if r[1] == r[1] else "—",
+            f"{r[2]:+.1%}" if r[2] == r[2] else "—",
+            f"{r[3]:+.1%}" if r[3] == r[3] else "—",
+            f"{r[4]:.1%}" if r[4] == r[4] else "—",
+            f"{r[5]:.2f}" if r[5] == r[5] else "—",
+            f"{r[6]:.2f}" if r[6] == r[6] else "—",
+            f"{r[7]:+.4f}" if r[7] == r[7] else "—",
+            f"{r[8]:.2f}" if r[8] == r[8] else "—",
+            f"{r[9]:.1%}" if r[9] == r[9] else "—",
+        ]
+        for r in rows
+    ]
+    return render_stats_table(headers, cells, path, title=title)
 
 
 def _first_existing(frame: pd.DataFrame, names: tuple[str | None, ...]) -> str | None:

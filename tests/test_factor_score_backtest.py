@@ -107,7 +107,7 @@ def test_run_score_backtest_writes_standard_outputs(tmp_path: Path) -> None:
     assert "target_coverage" in output.coverage.columns
     assert "ic_5d" in output.ic_series.columns
     assert "annualized_return" in output.group_summary.columns
-    assert set(output.long_method_summary["long_method"]) == {"group_top", "top50", "top100"}
+    assert set(output.long_method_summary["long_method"]) == {"group_top", "top30", "top50", "top100"}
     assert {"cumulative_return", "relative_return", "sharpe", "calmar"}.issubset(
         output.period_labels.columns
     )
@@ -128,6 +128,7 @@ def test_run_score_backtest_writes_standard_outputs(tmp_path: Path) -> None:
         "funnel.png",
         "factor_distribution.png",
         "autocorrelation.png",
+        "period_stats_table.png",
     }
     removed_charts = {
         "ic_cum_ic.png",

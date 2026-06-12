@@ -547,28 +547,10 @@ def _plot_period_stats_table(
             f"{r[8]:.1f}" if r[8] == r[8] else "—",
         ])
 
-    fig_h = 0.62 + 0.42 * (len(cells) + 1)
-    fig, ax = plt.subplots(figsize=(13.5, fig_h))
-    ax.axis("off")
-    table = ax.table(cellText=cells, colLabels=headers, loc="center", cellLoc="center")
-    table.auto_set_font_size(False)
-    table.set_fontsize(10.5)
-    table.scale(1.0, 1.55)
-    for (row, _col), cell in table.get_celld().items():
-        cell.set_edgecolor("#d9d9d9")
-        if row == 0:
-            cell.set_facecolor("#2f5597")
-            cell.set_text_props(color="white", fontweight="bold")
-        elif cells[row - 1][0] == "全区间":
-            cell.set_facecolor("#dce6f4")
-            cell.set_text_props(fontweight="bold")
-        elif row % 2 == 0:
-            cell.set_facecolor("#f5f7fa")
-    ax.set_title(title, pad=14)
-    _safe_tight_layout(fig)
-    fig.savefig(path, dpi=150, bbox_inches="tight")
-    plt.close(fig)
-    return True
+    from quant_core.utils.mpl_table import render_stats_table
+
+    highlight = tuple(i for i, c in enumerate(cells) if c[0] == "全区间")
+    return render_stats_table(headers, cells, path, title=title, highlight_rows=highlight)
 
 
 def _yearly_metrics(frame: pd.DataFrame) -> pd.DataFrame:
