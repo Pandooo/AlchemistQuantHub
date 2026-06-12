@@ -2000,6 +2000,19 @@ class FactorStandardPipeline:
             code = str(entry.get("factor_code") or "")
             if wanted and code.upper() not in wanted:
                 continue
+            if self._withdrawn_reason(entry):
+                # 已退役因子 (如上游交付永久停更): 不参与水位/缺口报警, 仅计数
+                rows.append(
+                    {
+                        "factor_code": code,
+                        "status": "retired",
+                        "score_end": None,
+                        "dependency_end": None,
+                        "blocked_reason": None,
+                        "recent_gaps": [],
+                    }
+                )
+                continue
             score_end = self._score_cache_end(code)
             # 外部 seed 因子 (incremental_ready=false / 无依赖声明): score 即水位事实源
             is_external_seed = entry.get("incremental_ready") is False or not (

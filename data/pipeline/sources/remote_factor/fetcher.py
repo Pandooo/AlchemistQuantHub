@@ -250,6 +250,8 @@ def refresh_standard_seeds(
         code = e["factor_code"]
         if not code.startswith("REMOTE_"):
             continue
+        if str(e.get("lifecycle_state") or "").lower() in {"withdrawn", "retracted", "retired"}:
+            continue  # 已退役 (如上游交付永久停更), 不再拉取
         parts = code.split("_", 2)  # REMOTE / <BROKER> / <FACTOR...>
         if len(parts) < 3:
             continue
