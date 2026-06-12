@@ -850,6 +850,14 @@ datasets:
   cn_cs_buy_back:
     mode: A
     api: get_buy_back
+  cn_fx_exchange_rate:
+    # 外汇参考汇率 (HKDCNY/USDCNY 等全币种对, 中间价+港股通结算价);
+    # 用途: 回购事件外币金额折算人民币 (gild buyback D9 口径, 2026-06-12)
+    mode: B
+    api: get_exchange_rate
+    api_kwargs: {start_date: "2014-01-01", end_date: "2026-12-31"}
+    date_col: date
+    dedup_keys: [date, currency_pair]
   cn_cs_private_placement:
     mode: A
     api: get_private_placement
