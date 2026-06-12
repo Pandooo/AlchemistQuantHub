@@ -534,8 +534,8 @@ const FactorQuickCheck: React.FC<Props> = ({ factor, focus = 'backtest' }) => {
             <div style={{ marginBottom: 16 }}>
               <ChartBox
                 title="多头累计收益 / 相对基准收益 / 回撤"
-                aspect="16 / 9"
-                height={480}
+                aspect="16 / 6"
+                height={320}
                 vizCode={VIZ_LONG}
                 result={chartResult({ series: longSeries })}
                 empty={longSeries.length === 0}
