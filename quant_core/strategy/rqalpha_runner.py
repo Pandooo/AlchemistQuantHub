@@ -202,6 +202,9 @@ class RQAlphaPlusRunner(BacktestRunner):
         """
         from rqalpha import run_func
 
+        # 同进程多次 run 防御: 清掉 rqalpha api dispatch 闭包里上一轮的 DataProxy
+        _reset_rqalpha_api_dispatch_cache()
+
         accounts: dict[str, float] = {}
         if stock_starting_cash is not None:
             accounts["stock"] = float(stock_starting_cash)
@@ -350,6 +353,52 @@ class RQAlphaPlusRunner(BacktestRunner):
                 RQAlphaPlusRunner._deep_merge(dst[k], v)
             else:
                 dst[k] = v
+
+
+def _reset_rqalpha_api_dispatch_cache() -> int:
+    """重置 rqalpha apis 闭包内缓存的 DataProxy (同进程多次 run 的必要前置).
+
+    rqalpha 5.x `instype_singledispatch` (rqalpha/utils/functools.py) 的 dispatch
+    闭包用 `nonlocal data_proxy` 缓存**首次** run 的 DataProxy, 之后不再刷新 —
+    同进程第二次 run() 起, order_* 等 API 仍按第一次 run 的 universe 解析
+    instrument, 凡首轮 universe 外的标的一律 RQInvalidArgument
+    ("invalid id_or_ins ... expected ... types ['CS', ...]").
+    CP1(短窗)→CP2(全区间) 与多策略类顺序回测均会触发.
+
+    递归下钻 __wrapped__ / 闭包函数, 将 DataProxy cell 置 None →
+    下次 dispatch 重新取 Environment.get_instance().data_proxy.
+    """
+    import rqalpha.apis as _apis
+
+    seen: set[int] = set()
+    n_reset = 0
+
+    def _visit(f) -> None:
+        nonlocal n_reset
+        if id(f) in seen:
+            return
+        seen.add(id(f))
+        wrapped = getattr(f, "__wrapped__", None)
+        if callable(wrapped):
+            _visit(wrapped)
+        for cell in getattr(f, "__closure__", None) or ():
+            try:
+                v = cell.cell_contents
+            except ValueError:
+                continue
+            if type(v).__name__ == "DataProxy":
+                cell.cell_contents = None
+                n_reset += 1
+            elif callable(v) and (
+                getattr(v, "__closure__", None) or hasattr(v, "__wrapped__")
+            ):
+                _visit(v)
+
+    for name in dir(_apis):
+        f = getattr(_apis, name, None)
+        if callable(f):
+            _visit(f)
+    return n_reset
 
 
 def _bind(strategy: StrategyBase, name: str):
