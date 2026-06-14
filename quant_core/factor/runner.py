@@ -257,9 +257,10 @@ class FactorRunner(Runner):
         post_steps = getattr(factor, "post_processing", ())
         post_results: dict[str, pd.DataFrame] | None = None
         if post_steps and not artifact_only:
+            skip_all = skip_post and "*" in skip_post
             active_post_steps = tuple(
                 step for step in sorted(post_steps, key=lambda p: p.index)
-                if not (skip_post and step.name in skip_post)
+                if not (skip_all or (skip_post and step.name in skip_post))
             )
             collect_names = (
                 {str(name) for name in collect_post_step_names}

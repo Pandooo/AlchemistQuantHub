@@ -12,7 +12,9 @@
 用法:
     .venv/bin/python3 agent/skills/strategy/backtest/scripts/run_backtest.py \\
         strategy/{user}/{cat}/{name} \\
-        [--round rN]   # 默认用最新 r{N}; 显式指定时覆盖
+        [--round rN]        # 默认用最新 r{N}; 显式指定时覆盖
+        [--only "FMT_H3_*"] # fnmatch 过滤 strategy_code (参数矩阵分批跑)
+        [--jobs 6]          # 跨 Strategy 进程并行 (单策略内仍串行; 参数网格 ≥50 类场景)
 
 退出码: 0=PASS / 1=路径错 / 2=策略加载失败 / 3=回测失败 / 4=SUSPECT 触发
 """
@@ -20,6 +22,7 @@
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import math
 import sys
@@ -354,6 +357,29 @@ def run_single_strategy(strategy_cls, round_dir: Path, runner, spec_path: Path) 
         }
 
 
+def _run_strategy_by_code(strategy_py: str, code: str, round_dir: str, spec_path: str) -> dict:
+    """子进程 worker: 按 strategy_code 重新加载类后跑单策略.
+
+    类工厂动态生成的 Strategy 类不可跨进程 pickle, 故传 code 在子进程内重载.
+    """
+    from quant_core.strategy import StrategyRunner
+    from quant_core.strategy.registry import load_strategy_classes
+
+    classes = {c.strategy_code: c for c in load_strategy_classes(Path(strategy_py))}
+    return run_single_strategy(classes[code], Path(round_dir), StrategyRunner(), Path(spec_path))
+
+
+def _worker_star(payload: tuple) -> dict:
+    try:
+        return _run_strategy_by_code(*payload)
+    except Exception as e:  # worker 兜底, 保证结果行不丢
+        return {"strategy_code": payload[1], "status": "FAIL", "elapsed": 0.0,
+                "start_date": None, "end_date": None, "benchmark": None, "stat_all": {},
+                "has_suspect": False, "has_warn": False,
+                "suspect_breaches": [], "warn_breaches": [],
+                "error": f"{type(e).__name__}: {e}"}
+
+
 def write_summary_csv(results: list[dict], round_dir: Path) -> None:
     import pandas as pd
     rows = []
@@ -456,6 +482,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="strategy.backtest 主入口")
     parser.add_argument("strategy_dir", help="strategy/{user}/{cat}/{name}")
     parser.add_argument("--round", dest="round_name", help="复用指定 r{N}, 默认用最新")
+    parser.add_argument("--only", help="fnmatch 过滤 strategy_code (如 'FMT_H3_*')")
+    parser.add_argument("--jobs", type=int, default=1, help="跨 Strategy 进程并行数 (默认 1 串行)")
+    parser.add_argument("--skip-existing", action="store_true",
+                        help="跳过 strategies/{code}/summary.json 已存在的类 (断点续跑)")
     args = parser.parse_args()
 
     sdir = Path(args.strategy_dir)
@@ -492,20 +522,59 @@ def main() -> int:
         print(f"策略加载失败: {e}", file=sys.stderr)
         return 2
 
-    runner = StrategyRunner()
+    if args.only:
+        strategy_classes = [c for c in strategy_classes
+                            if fnmatch.fnmatch(c.strategy_code, args.only)]
+        if not strategy_classes:
+            print(f"--only '{args.only}' 未匹配任何 strategy_code", file=sys.stderr)
+            return 2
+    if args.skip_existing:
+        before = len(strategy_classes)
+        strategy_classes = [
+            c for c in strategy_classes
+            if not (round_dir / "strategies" / c.strategy_code / "summary.json").exists()
+        ]
+        print(f"--skip-existing: 跳过 {before - len(strategy_classes)} 个已完成类")
+        if not strategy_classes:
+            print("全部类已有产物, 无需补跑 (汇总请用磁盘重建)")
+            return 0
 
     print(f"=== strategy.backtest — {round_dir.name} ===")
-    print(f"strategies: {[c.strategy_code for c in strategy_classes]}")
+    print(f"strategies ({len(strategy_classes)}): "
+          f"{[c.strategy_code for c in strategy_classes[:6]]}{'...' if len(strategy_classes) > 6 else ''}")
     print()
 
     results = []
-    for cls in strategy_classes:
-        print(f"[{cls.strategy_code}] running ...")
-        r = run_single_strategy(cls, round_dir, runner, spec_path)
-        print(f"  {r['status']}  elapsed={r['elapsed']:.2f}s  suspect={r['has_suspect']}  warn={r['has_warn']}")
-        if r["status"] == "FAIL":
-            print(f"  error: {r['error']}")
-        results.append(r)
+    if args.jobs > 1:
+        import multiprocessing as mp
+
+        payloads = [(str(strategy_py), c.strategy_code, str(round_dir), str(spec_path))
+                    for c in strategy_classes]
+        t_par = time.time()
+        ctx = mp.get_context("spawn")
+        # maxtasksperchild=1: 每个 Strategy 一个全新 worker, 跑完即销毁 —
+        # 防 rqalpha/pandas 缓存跨任务累积内存 (曾连续两次被系统 OOM 杀)
+        with ctx.Pool(args.jobs, maxtasksperchild=1) as pool:
+            for i, r in enumerate(pool.imap_unordered(_worker_star, payloads), 1):
+                avg = (time.time() - t_par) / i
+                eta = (len(payloads) - i) * avg / 60
+                print(f"[{i}/{len(payloads)}] {r['strategy_code']}  {r['status']}  "
+                      f"elapsed={r['elapsed']:.0f}s  suspect={r['has_suspect']}  "
+                      f"| ETA ~{eta:.1f} 分", flush=True)
+                if r["status"] == "FAIL":
+                    print(f"  error: {r['error']}", flush=True)
+                results.append(r)
+        order = {c.strategy_code: i for i, c in enumerate(strategy_classes)}
+        results.sort(key=lambda r: order.get(r["strategy_code"], 1 << 30))
+    else:
+        runner = StrategyRunner()
+        for cls in strategy_classes:
+            print(f"[{cls.strategy_code}] running ...")
+            r = run_single_strategy(cls, round_dir, runner, spec_path)
+            print(f"  {r['status']}  elapsed={r['elapsed']:.2f}s  suspect={r['has_suspect']}  warn={r['has_warn']}")
+            if r["status"] == "FAIL":
+                print(f"  error: {r['error']}")
+            results.append(r)
 
     write_summary_csv(results, round_dir)
     write_round_report(results, round_dir, spec_path)
