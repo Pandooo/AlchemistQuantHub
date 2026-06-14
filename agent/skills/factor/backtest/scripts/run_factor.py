@@ -283,6 +283,10 @@ def _child_command(args: argparse.Namespace, factor_code: str, *, round_dir: Pat
         cmd.append("--preserve-existing-score-files")
     if args.skip_temp_matrix_preflight:
         cmd.append("--skip-temp-matrix-preflight")
+    if args.no_post and not args.with_post:
+        cmd.append("--no-post")
+    elif args.with_post:
+        cmd.append("--with-post")
     if args.collect_post_steps:
         cmd.append("--collect-post-steps")
         cmd.extend(["--post-output-mode", args.post_output_mode])
@@ -791,6 +795,18 @@ def main() -> int:
         help="Comma-separated replication_status values to run, e.g. replicable",
     )
     parser.add_argument(
+        "--no-post",
+        action="store_true",
+        default=True,
+        help="Skip all post-processing steps (default). score.parquet contains raw calc output. Use --with-post to enable.",
+    )
+    parser.add_argument(
+        "--with-post",
+        action="store_true",
+        default=False,
+        help="Enable post-processing pipeline (winsorize/neutralize/standardize). Overrides --no-post.",
+    )
+    parser.add_argument(
         "--collect-post-steps",
         action="store_true",
         help="Persist FactorRunner post_processing intermediate score panels for alignment/audit.",
@@ -969,6 +985,12 @@ def main() -> int:
             runner_score_dir = temp_score_root / "factors"
             runner_score_dir.mkdir(parents=True, exist_ok=True)
             _info(f"preserve score files: {only_code} 将在临时目录计算后只补缺失口径")
+    if args.no_post and not args.with_post:
+        if not score_params.skip_post or "*" not in score_params.skip_post:
+            from dataclasses import replace as _dc_replace
+            score_params = _dc_replace(score_params, skip_post=("*",))
+            _info("--no-post: skip all post-processing, score.parquet = raw calc output")
+
     progress_file = Path(args.progress_file) if args.progress_file else round_dir / "run_factor_progress.json"
     progress = {
         "started_at": datetime.now().isoformat(timespec="seconds"),
