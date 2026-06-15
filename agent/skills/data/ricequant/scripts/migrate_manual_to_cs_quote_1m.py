@@ -1,6 +1,8 @@
-"""manual cn_eq_stock_mktinfo_1min → ricequant cn_cs_quote_1m 结构转译迁移 (一次性).
+"""manual cn_eq_stock_mktinfo_1min → ricequant cn_cs_quote_1m 结构转译迁移 (已退役).
 
 依据: .data/cache/panyue_data_rq1m_ablation/ABLATION_REPORT.md (2026-06-12 跨源消融)
+状态: 一次性转译已完成；manual raw 已于 2026-06-15 删除，本脚本仅保留为历史 provenance，
+      不再作为 active pipeline 使用。
 口径 (用户确认):
   1. 列名: ts_code→secu_code, trade_time→datetime, vol→volume, amount→total_turnover
   2. 241→240 bar: 09:30 竞价 bar 并入 09:31 (open 取 09:30, high/low 极值, 量额加和)
@@ -133,6 +135,11 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--years", nargs="*", type=int, default=list(range(2010, 2027)))
     args = ap.parse_args()
+    if not MANUAL.exists():
+        raise FileNotFoundError(
+            f"{MANUAL} 已删除；migrate_manual_to_cs_quote_1m.py 已退役，请使用 "
+            "agent/skills/data/ricequant/scripts/bootstrap_cs_quote_1m.py 维护 cn_cs_quote_1m"
+        )
     print(f"转译年份: {args.years}", flush=True)
     for y in args.years:
         run_year(y)
