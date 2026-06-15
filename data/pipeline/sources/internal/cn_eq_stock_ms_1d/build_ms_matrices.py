@@ -1,27 +1,39 @@
-"""Build 22 daily microstructure matrices from manual A-share 1min raw bars.
+"""Build 22 daily microstructure matrices from RiceQuant A-share 1min bars.
 
 This is an internal derived-data pipeline for the RNN multifrequency factor
-family. It reads the frozen manual raw snapshot and writes final matrices only
-through MatrixBuilder.
+family. It reads the RiceQuant cn_cs_quote_1m raw dataset and writes final
+matrices only through MatrixBuilder.
 """
 
 from __future__ import annotations
 
 import argparse
 import os
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pyarrow.parquet as pq
 
 from quant_core.data.matrix import MatrixBuilder, rebuild_catalog
 
 
 ROOT = Path(__file__).resolve().parents[5]
-RAW_ROOT = ROOT / ".data/raw/manual/cn_eq_stock_mktinfo_1min"
-TMP_ROOT = Path(os.environ.get("AQH_RNN_MS_TMP", "/private/tmp/aqh_rnn_ms_features"))
+RAW_DATASET = "cn_cs_quote_1m"
+RAW_ROOT = ROOT / ".data/raw/ricequant" / RAW_DATASET
+TMP_ROOT = Path(os.environ.get("AQH_RNN_MS_TMP", "/private/tmp/aqh_rq_ms_features"))
 PIPELINE_REL_PATH = "data/pipeline/sources/internal/cn_eq_stock_ms_1d/build_ms_matrices.py"
+MATRIX_PREFIX = "ricequant_cn_eq_stock_ms_1d"
+RAW_COLUMNS = [
+    "secu_code",
+    "datetime",
+    "open",
+    "close",
+    "high",
+    "low",
+    "volume",
+    "total_turnover",
+]
 
 FEATURES = (
     "ret_mean",
@@ -68,45 +80,44 @@ def _corr_from_means(
     return cov / np.sqrt(vx * vy).replace(0, np.nan)
 
 
-def _process_day(path_str: str) -> pd.DataFrame:
-    path = Path(path_str)
-    date = pd.Timestamp(path.stem).strftime("%Y-%m-%d")
-    df = pd.read_parquet(
-        path,
-        columns=["ts_code", "open", "close", "high", "low", "vol", "amount"],
-    )
-    df = df.dropna(subset=["ts_code"])
+def _process_intraday_frame(df: pd.DataFrame) -> pd.DataFrame:
+    df = df.dropna(subset=["secu_code", "datetime"])
     if df.empty:
         return pd.DataFrame()
 
-    g = df.groupby("ts_code", sort=False)
+    df = df.sort_values(["secu_code", "datetime"], kind="mergesort").reset_index(drop=True)
+    df["date"] = pd.to_datetime(df["datetime"]).dt.strftime("%Y-%m-%d")
+
+    group_keys = ["secu_code", "date"]
+    g = df.groupby(group_keys, sort=False)
     ret = g["close"].pct_change().replace([np.inf, -np.inf], np.nan)
-    dvol = g["vol"].diff().replace([np.inf, -np.inf], np.nan)
-    pos_vol = df["vol"].where(ret > 0, 0.0)
+    dvol = g["volume"].diff().replace([np.inf, -np.inf], np.nan)
+    pos_vol = df["volume"].where(ret > 0, 0.0)
     row_no = g.cumcount()
     row_count = g["close"].transform("size")
-    morning_vol = df["vol"].where(row_no < 120, 0.0)
-    close_vol = df["vol"].where(row_no >= (row_count - 30), 0.0)
+    morning_vol = df["volume"].where(row_no < 120, 0.0)
+    close_vol = df["volume"].where(row_no >= (row_count - 30), 0.0)
 
-    vol_sum = g["vol"].transform("sum").replace(0, np.nan)
-    ret_std_row = ret.groupby(df["ts_code"], sort=False).transform("std")
+    vol_sum = g["volume"].transform("sum").replace(0, np.nan)
+    ret_std_row = ret.groupby([df["secu_code"], df["date"]], sort=False).transform("std")
     extreme_mask = ret.abs() > (3.0 * ret_std_row)
 
     work = pd.DataFrame(
         {
-            "ts_code": df["ts_code"],
+            "secu_code": df["secu_code"],
+            "date": df["date"],
             "ret": ret,
             "ret2": ret * ret,
             "ret3": ret * ret * ret,
             "ret4": ret * ret * ret * ret,
-            "vol": df["vol"],
-            "vol2": df["vol"] * df["vol"],
+            "volume": df["volume"],
+            "vol2": df["volume"] * df["volume"],
             "dvol": dvol,
             "dvol2": dvol * dvol,
-            "ret_vol": ret * df["vol"],
+            "ret_vol": ret * df["volume"],
             "ret_dvol": ret * dvol,
-            "vol_for_ret": df["vol"].where(ret.notna()),
-            "vol2_for_ret": (df["vol"] * df["vol"]).where(ret.notna()),
+            "vol_for_ret": df["volume"].where(ret.notna()),
+            "vol2_for_ret": (df["volume"] * df["volume"]).where(ret.notna()),
             "dvol_for_ret": dvol.where(ret.notna()),
             "dvol2_for_ret": (dvol * dvol).where(ret.notna()),
             "pos_vol": pos_vol,
@@ -114,7 +125,7 @@ def _process_day(path_str: str) -> pd.DataFrame:
             "close_vol": close_vol,
             "extreme_ret": ret.where(extreme_mask, 0.0),
             "jump": extreme_mask.astype("float32"),
-            "vol_share2": (df["vol"] / vol_sum) ** 2,
+            "vol_share2": (df["volume"] / vol_sum) ** 2,
         }
     )
 
@@ -123,13 +134,13 @@ def _process_day(path_str: str) -> pd.DataFrame:
         close_last=("close", "last"),
         high_max=("high", "max"),
         low_min=("low", "min"),
-        volume_sum=("vol", "sum"),
-        volume_mean=("vol", "mean"),
-        volume_std_raw=("vol", "std"),
-        amount_sum=("amount", "sum"),
+        volume_sum=("volume", "sum"),
+        volume_mean=("volume", "mean"),
+        volume_std_raw=("volume", "std"),
+        amount_sum=("total_turnover", "sum"),
     )
-    stats = work.groupby("ts_code", sort=False).mean(numeric_only=True)
-    sums = work.groupby("ts_code", sort=False)[
+    stats = work.groupby(group_keys, sort=False).mean(numeric_only=True)
+    sums = work.groupby(group_keys, sort=False)[
         ["pos_vol", "morning_vol", "close_vol", "extreme_ret", "jump", "vol_share2"]
     ].sum()
     out = base.join(stats, how="left").join(sums, rsuffix="_sum", how="left")
@@ -147,7 +158,6 @@ def _process_day(path_str: str) -> pd.DataFrame:
     vwap = _safe_div(out["amount_sum"], out["volume_sum"])
 
     result = pd.DataFrame(index=out.index)
-    result["date"] = date
     result["ret_mean"] = mu
     result["ret_std"] = ret_std
     result["ret_skew"] = m3 / (m2 ** 1.5).replace(0, np.nan)
@@ -172,37 +182,64 @@ def _process_day(path_str: str) -> pd.DataFrame:
     result["extreme_ret_sum"] = out["extreme_ret_sum"]
     result["jump_count"] = out["jump_sum"]
     result["sdvhhi"] = out["vol_share2_sum"]
-    result["sdvvol"] = _safe_div(dvol.groupby(df["ts_code"], sort=False).std(), out["volume_mean"])
+    result["sdvvol"] = _safe_div(dvol.groupby([df["secu_code"], df["date"]], sort=False).std(), out["volume_mean"])
     result["_open_first"] = out["open_first"]
     result["_close_last"] = out["close_last"]
 
-    result = result.reset_index().rename(columns={"index": "ts_code"})
-    numeric = [c for c in result.columns if c not in ("date", "ts_code")]
+    result = result.reset_index()
+    numeric = [c for c in result.columns if c not in ("date", "secu_code")]
     result[numeric] = result[numeric].astype("float32")
     return result.replace([np.inf, -np.inf], np.nan)
 
 
-def _year_paths(year: int) -> list[Path]:
-    return sorted((RAW_ROOT / str(year)).glob("*.parquet"))
+def _year_path(year: int) -> Path:
+    return RAW_ROOT / f"{year}.parquet"
 
 
-def _build_year(year: int, workers: int) -> pd.DataFrame:
-    paths = _year_paths(year)
-    if not paths:
+def _split_complete_symbols(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    if df.empty:
+        return df, df
+    last_code = df["secu_code"].iloc[-1]
+    tail_mask = df["secu_code"].eq(last_code)
+    return df.loc[~tail_mask].copy(), df.loc[tail_mask].copy()
+
+
+def _build_year(year: int, batch_size: int) -> pd.DataFrame:
+    path = _year_path(year)
+    if not path.exists():
         return pd.DataFrame()
+
     frames: list[pd.DataFrame] = []
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        futures = {pool.submit(_process_day, str(p)): p for p in paths}
-        for i, fut in enumerate(as_completed(futures), start=1):
-            frames.append(fut.result())
-            if i % 20 == 0 or i == len(futures):
-                print(f"  {year}: {i}/{len(futures)} days", flush=True)
+    carry = pd.DataFrame()
+    pf = pq.ParquetFile(path)
+
+    for i, batch in enumerate(pf.iter_batches(columns=RAW_COLUMNS, batch_size=batch_size), start=1):
+        df = batch.to_pandas()
+        if not carry.empty:
+            df = pd.concat([carry, df], ignore_index=True)
+        df = df.dropna(subset=["secu_code", "datetime"])
+        if df.empty:
+            carry = df
+            continue
+        df = df.sort_values(["secu_code", "datetime"], kind="mergesort").reset_index(drop=True)
+        complete, carry = _split_complete_symbols(df)
+        if not complete.empty:
+            frames.append(_process_intraday_frame(complete))
+        if i % 20 == 0:
+            print(f"  {year}: {i} batches", flush=True)
+
+    if not carry.empty:
+        frames.append(_process_intraday_frame(carry))
+
+    if not frames:
+        return pd.DataFrame()
+
     year_df = pd.concat(frames, ignore_index=True)
     year_df["date"] = pd.to_datetime(year_df["date"])
-    return year_df.sort_values(["date", "ts_code"], kind="mergesort").reset_index(drop=True)
+    return year_df.sort_values(["date", "secu_code"], kind="mergesort").reset_index(drop=True)
 
 
-def build_year_parts(years: list[int], workers: int, force: bool) -> list[Path]:
+def build_year_parts(years: list[int], batch_size: int, force: bool) -> list[Path]:
     out_dir = TMP_ROOT / "year_parts"
     out_dir.mkdir(parents=True, exist_ok=True)
     prev_close: pd.Series | None = None
@@ -211,29 +248,29 @@ def build_year_parts(years: list[int], workers: int, force: bool) -> list[Path]:
     for year in years:
         out_path = out_dir / f"{year}.parquet"
         if out_path.exists() and not force:
-            df_tail = pd.read_parquet(out_path, columns=["date", "ts_code", "_close_last"])
+            df_tail = pd.read_parquet(out_path, columns=["date", "secu_code", "_close_last"])
             if not df_tail.empty:
                 last_date = df_tail["date"].max()
-                prev_close = df_tail.loc[df_tail["date"] == last_date].set_index("ts_code")["_close_last"]
+                prev_close = df_tail.loc[df_tail["date"] == last_date].set_index("secu_code")["_close_last"]
             part_paths.append(out_path)
             print(f"[skip] {year} feature part exists: {out_path}", flush=True)
             continue
 
         print(f"[build] {year}", flush=True)
-        year_df = _build_year(year, workers)
+        year_df = _build_year(year, batch_size)
         if year_df.empty:
             continue
 
-        shifted = year_df.groupby("ts_code", sort=False)["_close_last"].shift(1)
+        shifted = year_df.groupby("secu_code", sort=False)["_close_last"].shift(1)
         if prev_close is not None and not prev_close.empty:
             first_mask = shifted.isna()
-            shifted.loc[first_mask] = year_df.loc[first_mask, "ts_code"].map(prev_close)
+            shifted.loc[first_mask] = year_df.loc[first_mask, "secu_code"].map(prev_close)
         year_df["overnight_ret"] = (
             year_df["_open_first"] / shifted.replace(0, np.nan) - 1.0
         ).astype("float32")
 
         last_date = year_df["date"].max()
-        prev_close = year_df.loc[year_df["date"] == last_date].set_index("ts_code")["_close_last"]
+        prev_close = year_df.loc[year_df["date"] == last_date].set_index("secu_code")["_close_last"]
         year_df["date"] = year_df["date"].dt.strftime("%Y-%m-%d")
         year_df.to_parquet(out_path, index=False)
         part_paths.append(out_path)
@@ -246,12 +283,12 @@ def _patch_md(md_path: Path) -> None:
         return
     text = md_path.read_text(encoding="utf-8")
     text = text.replace(
-        "> 上游: [[raw/manual/cn_eq_stock_mktinfo_1min/README|cn_eq_stock_mktinfo_1min]]",
-        "> 上游: [[raw/manual/cn_eq_stock_mktinfo_1min/README|cn_eq_stock_mktinfo_1min]] · 下游: [[matrix/CATALOG|Matrix CATALOG]]",
+        "> 上游: [[raw/ricequant/cn_cs_quote_1m/README|cn_cs_quote_1m]]",
+        "> 上游: [[raw/ricequant/cn_cs_quote_1m/README|cn_cs_quote_1m]] · 下游: [[matrix/CATALOG|Matrix CATALOG]]",
     )
     text = text.replace(
-        "- 来源 raw: .data/raw/manual/cn_eq_stock_mktinfo_1min",
-        "- 来源 raw: [[raw/manual/cn_eq_stock_mktinfo_1min/README|cn_eq_stock_mktinfo_1min]]",
+        "- 来源 raw: .data/raw/ricequant/cn_cs_quote_1m",
+        "- 来源 raw: [[raw/ricequant/cn_cs_quote_1m/README|cn_cs_quote_1m]]",
     )
     md_path.write_text(text, encoding="utf-8")
 
@@ -260,35 +297,43 @@ def convert_features(part_paths: list[Path], force: bool) -> None:
     matrix_root = ROOT / ".data/matrix"
     builder = MatrixBuilder(matrix_root)
     for feature in FEATURES:
-        matrix_name = f"manual_cn_eq_stock_ms_1d_{feature}"
+        matrix_name = f"{MATRIX_PREFIX}_{feature}"
         matrix_path = Path(builder.route(matrix_name)["parquet_path"])
         if matrix_path.exists() and not force:
             print(f"[skip] matrix exists: {matrix_name}", flush=True)
             continue
         print(f"[convert] {matrix_name}", flush=True)
         raw_df = pd.concat(
-            (pd.read_parquet(p, columns=["date", "ts_code", feature]) for p in part_paths),
+            (pd.read_parquet(p, columns=["date", "secu_code", feature]) for p in part_paths),
             ignore_index=True,
         )
-        raw_df = raw_df.dropna(subset=["date", "ts_code"])
+        raw_df = raw_df.dropna(subset=["date", "secu_code"])
         builder.build_from_raw(
             raw_df=raw_df,
             matrix_name=matrix_name,
             form="OTV",
-            fields_spec={"date_col": "date", "symbol_col": "ts_code", "field": feature},
+            fields_spec={"date_col": "date", "symbol_col": "secu_code", "field": feature},
             md_meta={
-                "matrix_source": "manual cn_eq_stock_mktinfo_1min",
+                "matrix_source": "ricequant cn_cs_quote_1m",
                 "transform_desc": f"1min daily aggregation to ms feature {feature}",
-                "raw_path": ".data/raw/manual/cn_eq_stock_mktinfo_1min",
-                "raw_fields": ["ts_code", "trade_time", "open", "close", "high", "low", "vol", "amount"],
+                "raw_path": ".data/raw/ricequant/cn_cs_quote_1m",
+                "raw_fields": [
+                    "secu_code",
+                    "datetime",
+                    "open",
+                    "close",
+                    "high",
+                    "low",
+                    "volume",
+                    "total_turnover",
+                ],
                 "extract_snippet": PIPELINE_REL_PATH,
                 "scope": "A股全市场",
                 "frequency": "1d",
                 "adjusted": "不复权; 特征为日内结构, factor.py 与 day rawbar 分开标准化",
                 "known_limitations": [
-                    "manual frozen snapshot, no programmatic refresh",
+                    "cn_cs_quote_1m is mixed true RiceQuant and translated historical minute bars; read raw README before use",
                     "feature list is a report-informed r1 reconstruction of disclosed ms feature families",
-                    "raw starts from 2010, later than the report's 2006 stated start for day/ms",
                 ],
             },
             user="codex",
@@ -306,10 +351,11 @@ def parse_years(value: str) -> list[int]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Build manual_cn_eq_stock_ms_1d_* matrices from manual 1min raw bars."
+        description="Build ricequant_cn_eq_stock_ms_1d_* matrices from RiceQuant 1min raw bars."
     )
-    parser.add_argument("--years", default="2010-2026")
-    parser.add_argument("--workers", type=int, default=max(1, min(4, (os.cpu_count() or 2) - 1)))
+    parser.add_argument("--years", default="2005-2026")
+    parser.add_argument("--batch-size", type=int, default=2_000_000)
+    parser.add_argument("--workers", type=int, default=None, help="Deprecated; kept for old CLI compatibility.")
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--parts-only", action="store_true")
     parser.add_argument("--convert-only", action="store_true")
@@ -322,7 +368,7 @@ def main() -> int:
         if missing:
             raise FileNotFoundError(f"missing feature parts: {missing[:5]}")
     else:
-        part_paths = build_year_parts(years, workers=args.workers, force=args.force)
+        part_paths = build_year_parts(years, batch_size=args.batch_size, force=args.force)
     if not args.parts_only:
         convert_features(part_paths, force=args.force)
         print(f"[catalog] {rebuild_catalog(ROOT / '.data/matrix')}", flush=True)

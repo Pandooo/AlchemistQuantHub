@@ -1,13 +1,13 @@
 # factor_standard 运维管线
 
-> **定位**: 标准因子的运维入口. 与 `ricequant/` / `gild/` 等数据源 pipeline **责任相似但内容不同** — 数据源 pipeline 接入外部 raw, 本 pipeline 调度 `quant_core.factor` 完成标准因子注册、score cache、score backtest 与图表落库.
+> **定位**: 标准因子的运维入口. 与 `ricequant/` / `gild/` 等数据源 pipeline **责任相似但内容不同** — 数据源 pipeline 接入外部 raw, 本 pipeline 调度 `quant_core.factor` 完成标准因子注册与 score cache 落库；回测与图表是显式派生步骤.
 
 ## 责任划分
 
 | 模块 | 职责 | 何时调用 |
 |---|---|---|
 | `agent/skills/factor/standard/` (skill) | 写入当前标准包结构 `factor.py` / 可选 `train.py`, 通过 StateIndex 维护实体属性与模型策略 | 用户跑 `/auto-factor-replicate:standard` |
-| **`data/pipeline/sources/factor_standard/`** (本模块) | `scan_factor_standard()` 落 SQLite → 跑 `FactorRunner` 落 score cache → 跑 `run_score_backtest()` 落回测 parquet + charts | standardize.py 自动调; 后续 cli 手动 / gateway cron 触发 |
+| **`data/pipeline/sources/factor_standard/`** (本模块) | `scan_factor_standard()` 落 SQLite → 跑 `FactorRunner` 落 score cache；用户显式要求时才跑 `run_score_backtest()` 落回测 parquet + charts | standardize.py 自动调; 后续 cli 手动 / gateway cron 触发 |
 | **`analysis_grid.py`** (本模块) | 参数网格回测跑批: 全部 standard 因子 raw score × canonical 网格 (3 universe × 2 type × 3 forward × 2 groups, 见 `quant_core.factor.analysis_store`) → `{paths.factor.analysis}/<cat>/<name>/<cell>/` 落 group_nav/ic_series/meta; 单 cell 构建核心 (面板加载/回测参数/meta/幂等) 在 `quant_core.factor.analysis_build`, 与 Web backtest-report 按需实时计算共用, 本脚本只做任务列举 + multiprocessing 编排 | `python -m data.pipeline.sources.factor_standard.analysis_grid --start <YYYY-MM-DD>` (Web dashboard 缺口提示同此命令; Web 选中未缓存参数集时按需单 cell 实时补齐) |
 
 ## 触发链 (M2 当前态)
@@ -23,11 +23,11 @@ standardize.py
         ↓   → 用已验收 research 原始 score 建立 cache 水位
         ↓   → update_factor() 只补 seed end 之后的增量
         ↓ third_party_score: seed_factor_from_score(外部授权 score)
-        ↓   → 只建立 score cache 与回测产物; incremental_ready=false, 不触发 FactorRunner 重算
+        ↓   → 只建立 score cache; incremental_ready=false, 不触发 FactorRunner 重算
         ↓ matrix_derived / 显式区间 / 禁用 seed: init_factor(factor_code)
         ↓   → FactorRunner.run(start, end) 跑完整区间
         ↓ 落 {paths.factor.result}/{category}/{factor_name}/score.parquet + meta.md
-        ↓ run_score_backtest(score.parquet, analysis_{rebalance_period}d_{n_groups}g/) — 回测与图表
+        ↓ [显式回测时] run_score_backtest(score.parquet, analysis_{rebalance_period}d_{n_groups}g/) — 回测与图表
   ↓ Step N+2: verify_standard.py 契约校验 (cache + StateIndex; backtest 产物由本 pipeline 维护)
 ```
 
@@ -38,7 +38,7 @@ gateway hook on StateIndex entity 变化
   ↓ → FactorStandardPipeline.init_factor (自动初始化)
 
 gateway cron 每日 matrix 更新后 (e.g. 21:00)
-  ↓ → FactorStandardPipeline.update_all (增量更新所有 incremental_ready=true)
+  ↓ → FactorStandardPipeline.update_all() (score-only 默认; 只增量更新所有 incremental_ready=true 的 score)
   ↓ → /auto-data:align 补齐数据上下游文档
 ```
 
@@ -48,14 +48,14 @@ gateway cron 每日 matrix 更新后 (e.g. 21:00)
 # 列出 StateIndex 全部标准因子
 python -m data.pipeline.sources.factor_standard.cli list
 
-# 初始化单因子: SQLite 注册 + score cache + 回测/图表
+# 初始化单因子: SQLite 注册 + score cache (数据维护默认不刷新回测)
 python -m data.pipeline.sources.factor_standard.cli init ANALYST_FORECAST_BIAS
 python -m data.pipeline.sources.factor_standard.cli init ANALYST_FORECAST_BIAS --start 2011-12-01 --end 2018-09-30
 python -m data.pipeline.sources.factor_standard.cli init ANALYST_FORECAST_BIAS --force  # cache 已存在时覆盖
-python -m data.pipeline.sources.factor_standard.cli init ANALYST_FORECAST_BIAS --skip-backtest
-python -m data.pipeline.sources.factor_standard.cli init RNN_DAY_UNI --artifact train:2020 --skip-backtest
+python -m data.pipeline.sources.factor_standard.cli init ANALYST_FORECAST_BIAS
+python -m data.pipeline.sources.factor_standard.cli init RNN_DAY_UNI --artifact train:2020
 
-# 增量更新单因子 (cache 最新日期 → matrix 最新 enddate), 更新后自动刷新回测/图表
+# 增量更新单因子 (cache 最新日期 → matrix 最新 enddate), 只刷新 score cache
 python -m data.pipeline.sources.factor_standard.cli update ANALYST_FORECAST_BIAS
 python -m data.pipeline.sources.factor_standard.cli update RNN_DAY_UNI --artifact infer:2024
 python -m data.pipeline.sources.factor_standard.cli repair-registry ANALYST_FORECAST_BIAS_TS
@@ -63,7 +63,7 @@ python -m data.pipeline.sources.factor_standard.cli repair-registry ANALYST_FORE
 # 批量增量更新全部
 python -m data.pipeline.sources.factor_standard.cli update-all
 python -m data.pipeline.sources.factor_standard.cli update-all -j 4  # 拓扑分层, 同层并行
-python -m data.pipeline.sources.factor_standard.cli update-all CMC MKT_CAP --skip-backtest  # 只更新指定子集
+python -m data.pipeline.sources.factor_standard.cli update-all CMC MKT_CAP  # 只更新指定子集
 
 # 查看调度计划 / 标准化状态投影
 python -m data.pipeline.sources.factor_standard.cli plan ANALYST_FORECAST_BIAS
@@ -72,7 +72,7 @@ python -m data.pipeline.sources.factor_standard.cli plan-all
 python -m data.pipeline.sources.factor_standard.cli state ANALYST_FORECAST_BIAS
 python -m data.pipeline.sources.factor_standard.cli state-summary
 
-# 基于已有 score cache 只刷新标准回测与图表 (不重算 score)
+# 基于已有 score cache 只刷新标准回测与图表 (不重算 score; 需显式触发)
 python -m data.pipeline.sources.factor_standard.cli backtest RNN_MULTIFREQ_AVG --backtest-period 10 --backtest-groups 20 --force
 
 # 反查 matrix 更新影响哪些因子 (含下游 factor 传递)
@@ -206,7 +206,7 @@ from data.pipeline.sources.factor_standard.pipeline import FactorStandardPipelin
 
 pipeline = FactorStandardPipeline()
 # Step N: init_factor 内部先 scan_factor_standard() 落 SQLite 基本信息
-# Step N+1: 落 score cache 第三层 + 标准 score backtest/charts
+# Step N+1: 落 score cache 第三层; 标准回测/charts 由显式 backtest 命令维护
 init_result = pipeline.init_factor(factor_code, force=True)
 ```
 
@@ -224,6 +224,6 @@ verify_standard.py 校验中:
   - gateway cron (每日 matrix 更新后 → 自动 update_all)
   - /auto-data:align 补齐文档钩子
 
-注意: 当前 update_factor 已按依赖覆盖水位 (matrix 字段 + 上游 factor cache) 规划 end date, 并将新区间结果 merge 回旧 cache; update-all 按 upstream_factor_codes 拓扑分层执行, `-j` 只在同一拓扑层内并行。交易日历精确增量窗口仍留给 M3+ gateway / calendar planner 细化。
+注意: 当前 update_factor 已按依赖覆盖水位 (matrix 字段 + 上游 factor cache) 规划 end date, 并将新区间结果 merge 回旧 cache; 数据维护链中的 update/update-all 默认只更新 score 与 meta。若要随 score 更新同步刷新回测, 必须显式传 `--with-backtest`；通常应改走 `backtest/backtest-all`。update-all 按 upstream_factor_codes 拓扑分层执行, `-j` 只在同一拓扑层内并行。交易日历精确增量窗口仍留给 M3+ gateway / calendar planner 细化。
 
 边界说明: 本 pipeline 与 `FactorRunner` 都不读取 `SPEC.md`。需要按 SPEC 研报窗口初始化时, 由 factor backtest/standard skill 先把 SPEC 解析成显式 `start/end` 后再调用 `init_factor`; `time_strategy=spec` 不再在 pipeline 内做隐式解析。

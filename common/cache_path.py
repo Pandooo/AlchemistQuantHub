@@ -1,7 +1,7 @@
-"""缓存路径集中管理模块。
+"""raw 数据路径集中管理模块。
 
-所有需要访问 .cache/ 的代码统一从此模块导入路径常量或使用工具函数，
-避免各处硬编码 .cache 路径。
+所有需要访问 .data/raw/ 的代码统一从此模块导入路径常量或使用工具函数，
+避免各处硬编码 raw 路径。
 
 缓存根目录可通过 settings.yaml 配置:
     storage:
@@ -25,7 +25,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# ── 从 settings.yaml 读取 cache_root，避免循环导入用延迟加载 ──
+# ── 从 settings.yaml 读取 raw cache root，避免循环导入用延迟加载 ──
 
 def _resolve_cache_root() -> Path:
     """读取 storage.cache_root 配置，支持相对/绝对路径。"""
@@ -53,7 +53,7 @@ STRAT_CACHE = CACHE_ROOT / "strat"
 # pipeline source_name → cache source tier
 
 PIPELINE_SOURCE_MAP: dict[str, str] = {
-    # tushare pipeline 已全面退役; 仅存量 1min 高频数据保留在 .cache/tushare/
+    # tushare pipeline 已全面退役; 仅存量 1min 高频数据保留在 .data/raw/tushare/
     # (cn_cm_contract_mktinfo_1min / cn_cm_index_mktinfo_1min / cn_cm_index_factors /
     #  cn_eq_stock_mktinfo_1min) 由 loader 直读, 无 pipeline 映射需求
     # ifind 数据
@@ -98,7 +98,7 @@ ROOT_LEVEL_KEEP = {"README.md", "BLUEPRINT.md", "FIELD_INDEX.md", "dq_reports"}
 
 
 def get_source_cache_root(source: str = "gild") -> Path:
-    """返回 .cache/{source}/ 路径，不存在时自动创建。"""
+    """返回 .data/raw/{source}/ 路径，不存在时自动创建。"""
     p = CACHE_ROOT / source
     p.mkdir(parents=True, exist_ok=True)
     return p

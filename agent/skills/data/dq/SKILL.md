@@ -5,14 +5,20 @@ argument-hint: [full|incremental] [--source SOURCE] [--stale]
 allowed-tools: [Read, Glob, Grep, Bash, AskUserQuestion]
 phase: align
 depends-on: ["raw / matrix 数据已落地 (任一数据源 skill + matrix 完成)"]
-produces: [".data/dq_reports/{mode}_{source}_{timestamp}.md"]
+produces: [".data/raw/dq_reports/{mode}_{source}_{timestamp}.md"]
 ---
 
 # /auto-data:dq — 数据质量检测
 
 ## 用途
 
-对已有的本地数据缓存（parquet）和数据库表执行系统化的数据质量检查，生成可读的质检报告并持久化到 `.data/dq_reports/`。
+对已有的本地 raw 数据缓存（parquet）和数据库表执行系统化的数据质量检查，生成可读的质检报告并持久化到 `.data/raw/dq_reports/`。
+
+路径口径（事实源）：
+- raw DQ 报告：`.data/raw/dq_reports/`
+- standard factor code/result：`.data/factor/code/<cat>/<name>/v{N}/` / `.data/factor/result/<cat>/<name>/`
+- standard strategy code/result：`.data/strategy/code/<cat>/<name>/v{N}/` / `.data/strategy/result/<cat>/<name>/`
+- 杂项临时 cache 才使用 `.data/cache/<user>_<module>_<name>/`；本 skill 不指向旧 raw cache 根目录。
 
 支持两种模式：
 
@@ -72,7 +78,7 @@ FORMULA_REGISTRY = {
     --all-fininfo-x --year 2024 -n 10 --save-report
 ```
 
-**报告产出**: `.data/dq_reports/provenance_{dataset}_{year}_{ts}.md`
+**报告产出**: `.data/raw/dq_reports/provenance_{dataset}_{year}_{ts}.md`
 
 **扩展新派生管道**: 在 `FORMULA_REGISTRY` 加条目 + 实现 `recompute_fn(stmt, secu_code, end_date, col, infopubldate)` 即可. 其他派生管道 (fininfo_wind, barra_cne6, transform) 可复用本框架.
 
@@ -113,7 +119,7 @@ FORMULA_REGISTRY = {
 .venv/bin/python3 agent/skills/data/dq/scripts/dq_check.py {mode} [--source {source}] [--stale]
 ```
 
-脚本按模式路由执行对应检查项，输出 Markdown 报告到 stdout，同时保存到 `.data/dq_reports/`。
+脚本按模式路由执行对应检查项，输出 Markdown 报告到 stdout，同时保存到 `.data/raw/dq_reports/`。
 
 ### Step 3: 解读报告与决策
 
@@ -152,7 +158,7 @@ FORMULA_REGISTRY = {
 
 ## 报告存储
 
-质检报告持久化到 `.data/dq_reports/`，文件名格式：
+质检报告持久化到 `.data/raw/dq_reports/`，文件名格式：
 
 ```
 {mode}_{source}_{YYYYMMDD_HHMMSS}.md
@@ -162,7 +168,7 @@ FORMULA_REGISTRY = {
 - `full_cn_eq_stock_mktinfo_1d_20260326_143000.md`
 - `incremental_all_20260326_150000.md`
 
-历史报告可通过 `ls .data/dq_reports/` 查看，方便回溯对比。
+历史报告可通过 `ls .data/raw/dq_reports/` 查看，方便回溯对比。
 
 ---
 
@@ -219,10 +225,10 @@ report = check("gild_cn_eq_index_quote_1d_close", mode="full",
 # 2. 增量 dq (基于上次 report.last_index)
 report = check("gild_cn_eq_index_quote_1d_close", mode="incremental",
                matrix_root=".data/matrix",
-               last_report_path=".data/dq_reports/clean__2024-12-31.json")
+               last_report_path=".data/raw/dq_reports/clean__2024-12-31.json")
 
 # 3. 落地 dq 报告
-write_report(report, root=".data/dq_reports")
+write_report(report, root=".data/raw/dq_reports")
 ```
 
 **检查项** (M1.5a 已实现):

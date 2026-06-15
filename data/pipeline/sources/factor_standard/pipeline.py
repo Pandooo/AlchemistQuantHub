@@ -3,7 +3,7 @@
 ★ 责任范围 (与 standard skill 责任分离):
     - standard skill (standardize.py): 固化 factor.py / 模型资产, 注册 StateIndex
     - factor_standard pipeline (本模块): 扫 standard → 写 StateIndex → 跑 FactorRunner → 落 cache 第三层
-      → 跑 score backtest / charts
+      → 用户显式要求时跑 score backtest / charts
 
 ★ 三个核心动作:
     - init_factor(factor_code): 注册标准包 + 首次落 cache + 首次回测图表
@@ -941,19 +941,21 @@ class FactorStandardPipeline:
     # 依赖边界离散容忍 (日): 超过该跨度才加载 factor 类用稀疏标志甄别
     _SPARSE_END_TOLERANCE_DAYS = 5
 
-    def _matrix_visibility_end(self, field: str) -> pd.Timestamp | None:
+    def _matrix_visibility_end(self, field: str, *, level_preference: str = "ann_date") -> pd.Timestamp | None:
         """matrix 数据可见性边界 = max(ann_date); 单层 index 取 max(index).
 
-        财务 PIT 矩阵 (biz=报告期) 不被报告期截断: 截面 T 的 as-of 值随公告推进,
-        可见边界由 ann_date 决定。只读 parquet 索引 (columns=[]), 进程级缓存;
-        文件缺失返回 None。
+        ``level_preference='biz_date'`` 用于普通 Dependency 调度边界, 与
+        execute_factor 当前 data_range_end 语义保持一致; ``ann_date`` 用于
+        sparse/calendar 类依赖的可见性边界。只读 parquet 索引 (columns=[]),
+        进程级缓存; 文件缺失返回 None。
         """
         cache = getattr(self, "_matrix_end_cache", None)
         if cache is None:
             cache = {}
             self._matrix_end_cache = cache
-        if field in cache:
-            return cache[field]
+        cache_key = (field, level_preference)
+        if cache_key in cache:
+            return cache[cache_key]
         from quant_core.data.matrix import MatrixAdapter
 
         adapter = getattr(self, "_light_adapter", None)
@@ -968,7 +970,13 @@ class FactorStandardPipeline:
             try:
                 idx = pd.read_parquet(path, columns=[]).index
                 if isinstance(idx, pd.MultiIndex):
-                    level = "ann_date" if "ann_date" in (idx.names or []) else (idx.names or [None])[0]
+                    names = idx.names or []
+                    if level_preference == "biz_date" and "biz_date" in names:
+                        level = "biz_date"
+                    elif "ann_date" in names:
+                        level = "ann_date"
+                    else:
+                        level = (names or [None])[0]
                     values = pd.to_datetime(idx.get_level_values(level), errors="coerce")
                 else:
                     values = pd.to_datetime(idx, errors="coerce")
@@ -977,7 +985,7 @@ class FactorStandardPipeline:
             except Exception:  # noqa: BLE001
                 end = None
             break
-        cache[field] = end
+        cache[cache_key] = end
         return end
 
     def _score_cache_end(self, factor_code: str) -> pd.Timestamp | None:
@@ -1046,13 +1054,17 @@ class FactorStandardPipeline:
         避免行业/静态快照截断日频因子。
         Returns: (end_str | "", reason)
         """
+        sparse_fields = self._sparse_dependency_fields(entry)
         ends: dict[str, pd.Timestamp] = {}
         missing: list[str] = []
         for item in entry.get("matrix_inputs") or []:
             field = str(item.get("field") or "")
             if not field:
                 continue
-            end = self._matrix_visibility_end(field)
+            end = self._matrix_visibility_end(
+                field,
+                level_preference="ann_date" if field in sparse_fields else "biz_date",
+            )
             if end is None:
                 missing.append(field)
             else:
@@ -1073,7 +1085,6 @@ class FactorStandardPipeline:
         max_end = max(ends.values())
         min_end = min(ends.values())
         if (max_end - min_end) > pd.Timedelta(days=self._SPARSE_END_TOLERANCE_DAYS):
-            sparse_fields = self._sparse_dependency_fields(entry)
             regular = {f: ts for f, ts in ends.items() if f not in sparse_fields}
             if regular:
                 ends = regular
@@ -1418,7 +1429,7 @@ class FactorStandardPipeline:
         merge: bool = False,
         time_strategy: str = "latest",
         model_plan: dict | None = None,
-        run_backtest: bool = True,
+        run_backtest: bool = False,
         backtest_spec: FactorBacktestSpec | dict | None = None,
         artifacts: str | list[str] | tuple[str, ...] | dict[str, Any] | None = None,
     ) -> dict:
@@ -1432,7 +1443,7 @@ class FactorStandardPipeline:
                 - "latest" (默认): 用 matrix 数据实际覆盖范围 (突破研报窗口, 生产管线默认)
                 - "spec": 用 SPEC.md §2.1 start_date_repro/end_date_repro (回测对齐)
 
-            run_backtest: 是否在 score 落库后刷新标准 score 回测与 charts
+            run_backtest: 是否在 score 落库后刷新标准 score 回测与 charts; 默认 False, 只维护 raw score
             backtest_spec: score 回测参数, 默认走 FactorBacktestSpec
             artifacts: 可选 ``COMMAND:VALUE`` 手工调度指令, 传给 factor.py handle_artifacts
 
@@ -1636,7 +1647,7 @@ class FactorStandardPipeline:
         self,
         factor_code: str,
         *,
-        run_backtest: bool = True,
+        run_backtest: bool = False,
         backtest_spec: FactorBacktestSpec | dict | None = None,
         artifacts: str | list[str] | tuple[str, ...] | dict[str, Any] | None = None,
     ) -> dict:
@@ -1752,7 +1763,7 @@ class FactorStandardPipeline:
         source_round: str = "",
         force: bool = False,
         update_after: bool = True,
-        run_backtest: bool = True,
+        run_backtest: bool = False,
         backtest_spec: FactorBacktestSpec | dict | None = None,
     ) -> dict:
         """用已验收 research score 初始化标准 cache, 再按 pipeline 做增量追平.
@@ -2068,7 +2079,11 @@ class FactorStandardPipeline:
             elif dep_end is None:
                 status = "blocked"
             elif score_end < dep_end:
-                status = "lagging"
+                trading_lag = [d for d in recent_calendar if score_end < d <= dep_end]
+                if recent_calendar and not trading_lag:
+                    status = "data_bounded" if calendar_end is not None and dep_end < calendar_end else "at_watermark"
+                else:
+                    status = "lagging"
             elif calendar_end is not None and dep_end < calendar_end:
                 status = "data_bounded"
             else:
@@ -2115,7 +2130,7 @@ class FactorStandardPipeline:
         self,
         factor_codes: list[str] | None = None,
         *,
-        run_backtest: bool = True,
+        run_backtest: bool = False,
         backtest_spec: FactorBacktestSpec | dict | None = None,
         artifacts: str | list[str] | tuple[str, ...] | dict[str, Any] | None = None,
     ) -> dict:

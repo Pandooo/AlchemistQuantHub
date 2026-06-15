@@ -19,6 +19,8 @@ const AXIS_GRID_DEFAULTS: Partial<Highcharts.XAxisOptions & Highcharts.YAxisOpti
   gridLineWidth: 1,
   gridLineDashStyle: "Dash",
   gridLineColor: "rgba(125, 125, 125, 0.22)",
+  endOnTick: false,
+  startOnTick: false,
 };
 
 function applyAxisGridDefaults(

@@ -30,7 +30,9 @@ def _setup_logging():
 
 def _add_backtest_args(parser, *, include_skip: bool = True) -> None:
     if include_skip:
-        parser.add_argument("--skip-backtest", action="store_true", help="只落 score cache, 不刷新回测与图表")
+        group = parser.add_mutually_exclusive_group()
+        group.add_argument("--with-backtest", action="store_true", help="随 score 更新后刷新回测与图表")
+        group.add_argument("--skip-backtest", action="store_true", help="兼容旧脚本; 默认已只落 score cache")
     parser.add_argument("--backtest-period", type=int, default=10, help="score 回测调仓/收益评价周期")
     parser.add_argument("--backtest-periods", help="扩容回测调仓周期集合, 逗号或 | 分隔; 默认 5,10,20")
     parser.add_argument("--backtest-groups", type=int, default=20, help="score 回测分组数")
@@ -73,6 +75,11 @@ def _add_backtest_args(parser, *, include_skip: bool = True) -> None:
         parser.add_argument("--force-backtest", action="store_true", help="即使已有回测产物也重跑")
     else:
         parser.add_argument("--force", action="store_true", help="即使已有回测产物也重跑")
+
+
+def _run_backtest_for_score_update(args) -> bool:
+    """Score 更新默认不刷新 analysis; 只有显式 --with-backtest 才跑。"""
+    return bool(getattr(args, "with_backtest", False))
 
 
 def _add_artifact_args(parser) -> None:
@@ -379,7 +386,7 @@ def main():
         result = pipeline.init_factor(
             args.factor_code, start=args.start, end=args.end,
             force=args.force, time_strategy=args.time_strategy,
-            run_backtest=not args.skip_backtest,
+            run_backtest=_run_backtest_for_score_update(args),
             backtest_spec=backtest_spec,
             artifacts=args.artifact,
         )
@@ -392,7 +399,7 @@ def main():
                 codes,
                 force=args.force,
                 time_strategy=args.time_strategy,
-                run_backtest=not args.skip_backtest,
+                run_backtest=_run_backtest_for_score_update(args),
                 backtest_spec=backtest_spec,
                 artifacts=args.artifact,
                 n_workers=args.parallel,
@@ -405,7 +412,7 @@ def main():
                         code,
                         force=args.force,
                         time_strategy=args.time_strategy,
-                        run_backtest=not args.skip_backtest,
+                        run_backtest=_run_backtest_for_score_update(args),
                         backtest_spec=backtest_spec,
                         artifacts=args.artifact,
                     )
@@ -428,7 +435,7 @@ def main():
     elif args.cmd == "update":
         result = pipeline.update_factor(
             args.factor_code,
-            run_backtest=not args.skip_backtest,
+            run_backtest=_run_backtest_for_score_update(args),
             backtest_spec=_make_backtest_spec(args),
             artifacts=args.artifact,
         )
@@ -509,7 +516,7 @@ def main():
                 layer_result = (
                     _update_layer_parallel(
                         runnable,
-                        run_backtest=not args.skip_backtest,
+                        run_backtest=_run_backtest_for_score_update(args),
                         backtest_spec=_make_backtest_spec(args),
                         artifacts=args.artifact,
                         n_workers=args.parallel,
@@ -524,7 +531,7 @@ def main():
         else:
             result = pipeline.update_all(
                 factor_codes,
-                run_backtest=not args.skip_backtest,
+                run_backtest=_run_backtest_for_score_update(args),
                 backtest_spec=_make_backtest_spec(args),
                 artifacts=args.artifact,
             )

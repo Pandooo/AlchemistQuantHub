@@ -2471,3 +2471,786 @@ async def strategy_research_dispatch(body: StrategyDispatchRequest):
         resume_command=resume_command,
         resume_hint=resume_hint,
     )
+
+
+# ── Backtest API ──────────────────────────────────────────────────
+
+
+_MIN_BACKTEST_ROUND = 4
+
+
+def _resolve_strategy_code(round_dir: Path, strategy_code: str) -> str:
+    """Resolve bare config code to prefixed strategy_code if needed.
+
+    E.g. IC_K50_LB12 in round r7 → R7_IC_K50_LB12 when the prefixed
+    directory exists but the bare one does not.
+    """
+    if (round_dir / "strategies" / strategy_code).is_dir():
+        return strategy_code
+    m = re.fullmatch(r"r(\d+)", round_dir.name)
+    if m:
+        prefixed = f"R{m.group(1)}_{strategy_code}"
+        if (round_dir / "strategies" / prefixed).is_dir():
+            return prefixed
+    return strategy_code
+
+
+def _backtest_round_dir(strategy_path: Path, round_id: str) -> Path:
+    """Return round directory, raise 404 if missing."""
+    rd = strategy_path / "rounds" / round_id
+    if not rd.is_dir():
+        raise HTTPException(404, f"round {round_id} not found")
+    return rd
+
+
+@router.get("/backtest-rounds/{strategy_name}")
+async def backtest_rounds(strategy_name: str):
+    """Available backtest rounds (>= r4) with metadata."""
+    match = _find_research_strategy(strategy_name)
+    if not match:
+        raise HTTPException(404, "strategy not found")
+    rounds_dir = PROJECT_ROOT / match["path"] / "rounds"
+    if not rounds_dir.is_dir():
+        raise HTTPException(404, "no rounds directory")
+
+    items: list[dict] = []
+    available: list[str] = []
+    for d in sorted(rounds_dir.iterdir()):
+        if not d.is_dir():
+            continue
+        m = re.fullmatch(r"r(\d+)", d.name)
+        if not m or int(m.group(1)) < _MIN_BACKTEST_ROUND:
+            continue
+        meta: dict = {}
+        meta_file = d / "_metadata.json"
+        if meta_file.exists():
+            try:
+                meta = json.loads(meta_file.read_text("utf-8"))
+            except (json.JSONDecodeError, OSError):
+                pass
+        items.append({"round": d.name, "metadata": meta})
+        available.append(d.name)
+
+    return {"rounds": items, "available_rounds": available}
+
+
+@router.get("/backtest-report-summary/{strategy_name}/{round_id}")
+async def backtest_report_summary(strategy_name: str, round_id: str):
+    """Extract key sections from round-level BACKTEST_REPORT.md."""
+    match = _find_research_strategy(strategy_name)
+    if not match:
+        raise HTTPException(404, "strategy not found")
+    rd = _backtest_round_dir(PROJECT_ROOT / match["path"], round_id)
+    report_path = rd / "BACKTEST_REPORT.md"
+    if not report_path.exists():
+        return {"sections": []}
+
+    text = report_path.read_text("utf-8")
+    sections: list[dict] = []
+    for target in ("§0", "§2", "§3", "§4", "§5"):
+        pattern = rf"(## {target}\s+.*?)(?=\n## §|\Z)"
+        m = re.search(pattern, text, re.DOTALL)
+        if m:
+            sections.append({"id": target, "content": m.group(1).strip()})
+    return {"sections": sections}
+
+
+@router.get("/backtest-nav/{strategy_name}/{round_id}/{strategy_code}")
+async def backtest_nav(strategy_name: str, round_id: str, strategy_code: str):
+    """NAV time-series for Highcharts."""
+    match = _find_research_strategy(strategy_name)
+    if not match:
+        raise HTTPException(404, "strategy not found")
+    rd = _backtest_round_dir(PROJECT_ROOT / match["path"], round_id)
+    strategy_code = _resolve_strategy_code(rd, strategy_code)
+
+    # Try standard strategy dir first
+    strat_dir = rd / "strategies" / strategy_code
+    if strat_dir.is_dir():
+        nav_file = strat_dir / "nav.csv"
+        if not nav_file.exists():
+            raise HTTPException(404, "nav.csv not found")
+        nav_rows: dict[str, dict] = {}
+        with open(nav_file, newline="", encoding="utf-8") as f:
+            for row in csv.DictReader(f):
+                nav_rows[row["date"]] = row
+        bmk_file = strat_dir / "benchmark_nav.csv"
+        bmk_map: dict[str, str] = {}
+        if bmk_file.exists():
+            with open(bmk_file, newline="", encoding="utf-8") as f:
+                for row in csv.DictReader(f):
+                    bmk_map[row["date"]] = row["benchmark_nav"]
+        dates = sorted(nav_rows)
+        nav_vals = [float(nav_rows[d]["unit_net_value"]) for d in dates]
+        dd_vals = [float(nav_rows[d].get("drawdown", 0)) for d in dates]
+        bmk_vals = [float(bmk_map[d]) if d in bmk_map else None for d in dates]
+        # Excess nav & relative drawdown
+        excess_nav_vals = [nav_vals[i] / bmk_vals[i] if bmk_vals[i] and bmk_vals[i] > 0 else nav_vals[i] for i in range(len(nav_vals))]
+        rel_dd: list[float] = []
+        if any(b is not None for b in bmk_vals):
+            excess_peak = 0.0
+            for i, d in enumerate(dates):
+                b = bmk_vals[i]
+                excess = (nav_vals[i] / b) if b and b > 0 else nav_vals[i]
+                excess_peak = max(excess_peak, excess)
+                rel_dd.append((excess - excess_peak) / excess_peak if excess_peak > 0 else 0.0)
+        return {"dates": dates, "nav": nav_vals, "benchmark_nav": bmk_vals, "excess_nav": excess_nav_vals, "drawdown": dd_vals, "relative_drawdown": rel_dd}
+
+    # Fallback: consensus_nav CSV
+    cn_file = rd / "results" / "panel" / f"consensus_nav_{strategy_code}.csv"
+    if not cn_file.exists():
+        raise HTTPException(404, f"strategy code {strategy_code} not found")
+    dates, nav_vals, bmk_vals, dd_vals, excess_vals = [], [], [], [], []
+    with open(cn_file, newline="", encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            dates.append(row["date"])
+            nav_vals.append(float(row["port_nav"]))
+            bmk_vals.append(float(row["bmk_nav"]) if row.get("bmk_nav") else None)
+            excess_vals.append(float(row.get("excess_nav", 0)))
+    peak = 0.0
+    for v in nav_vals:
+        peak = max(peak, v)
+        dd_vals.append((v - peak) / peak if peak > 0 else 0.0)
+    rel_dd_cn: list[float] = []
+    if any(b is not None for b in bmk_vals):
+        excess_peak = 0.0
+        for i in range(len(nav_vals)):
+            b = bmk_vals[i]
+            excess = (nav_vals[i] / b) if b and b > 0 else nav_vals[i]
+            excess_peak = max(excess_peak, excess)
+            rel_dd_cn.append((excess - excess_peak) / excess_peak if excess_peak > 0 else 0.0)
+    return {"dates": dates, "nav": nav_vals, "benchmark_nav": bmk_vals, "excess_nav": excess_vals, "drawdown": dd_vals, "relative_drawdown": rel_dd_cn}
+
+
+@router.get("/backtest-stats/{strategy_name}/{round_id}/{strategy_code}")
+async def backtest_stats(strategy_name: str, round_id: str, strategy_code: str):
+    """Period statistics (overall + by-year)."""
+    match = _find_research_strategy(strategy_name)
+    if not match:
+        raise HTTPException(404, "strategy not found")
+    rd = _backtest_round_dir(PROJECT_ROOT / match["path"], round_id)
+    strategy_code = _resolve_strategy_code(rd, strategy_code)
+    strat_dir = rd / "strategies" / strategy_code
+
+    if strat_dir.is_dir():
+        overall: dict = {}
+        all_file = strat_dir / "statistic_all.csv"
+        if all_file.exists():
+            with open(all_file, newline="", encoding="utf-8") as f:
+                rows = list(csv.DictReader(f))
+                if rows:
+                    overall = {k: _try_float(v) for k, v in rows[0].items()}
+        by_year: list[dict] = []
+        year_file = strat_dir / "statistic_by_year.csv"
+        if year_file.exists():
+            with open(year_file, newline="", encoding="utf-8") as f:
+                for row in csv.DictReader(f):
+                    by_year.append({k: _try_float(v) for k, v in row.items()})
+        if not overall and not by_year:
+            raise HTTPException(404, "no statistics found")
+        return {"overall": overall, "by_year": by_year}
+
+    # Fallback: compute from consensus_nav
+    cn_file = rd / "results" / "panel" / f"consensus_nav_{strategy_code}.csv"
+    if not cn_file.exists():
+        raise HTTPException(404, f"strategy code {strategy_code} not found")
+    return {"overall": _stats_from_consensus_nav(cn_file), "by_year": []}
+
+
+def _stats_from_consensus_nav(path: Path) -> dict:
+    """Compute basic stats from consensus_nav CSV (monthly)."""
+    import math
+    dates, navs, bmks = [], [], []
+    with open(path, newline="", encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            dates.append(row["date"])
+            navs.append(float(row["port_nav"]))
+            bmks.append(float(row["bmk_nav"]) if row.get("bmk_nav") else None)
+    if len(navs) < 2:
+        return {}
+    n_months = len(navs) - 1
+    years = n_months / 12.0
+    cum_ret = navs[-1] / navs[0] - 1
+    ann_ret = (navs[-1] / navs[0]) ** (1 / years) - 1 if years > 0 else 0
+    rets = [(navs[i] / navs[i - 1] - 1) for i in range(1, len(navs))]
+    vol = (sum(r ** 2 for r in rets) / len(rets) - (sum(rets) / len(rets)) ** 2) ** 0.5 * math.sqrt(12)
+    sharpe = ann_ret / vol if vol > 0 else 0
+    peak, mdd = navs[0], 0
+    for v in navs:
+        peak = max(peak, v)
+        mdd = min(mdd, (v - peak) / peak)
+    calmar = ann_ret / abs(mdd) if mdd != 0 else 0
+    bmk_ann = 0
+    if bmks and bmks[0] and bmks[-1]:
+        bmk_ann = (bmks[-1] / bmks[0]) ** (1 / years) - 1 if years > 0 else 0
+    return {
+        "annualized_return": ann_ret, "cum_return": cum_ret,
+        "annualized_vol": vol, "sharpe": sharpe,
+        "max_drawdown": mdd, "calmar": calmar,
+        "benchmark_annualized_return": bmk_ann,
+        "excess_annualized_return": ann_ret - bmk_ann,
+        "turnover": 0,
+    }
+
+
+def _try_float(v: str) -> float | str:
+    """Try converting to float, return original string on failure."""
+    try:
+        return float(v)
+    except (ValueError, TypeError):
+        return v
+
+
+def _compute_excess_mdd(strat_dir: Path) -> float | None:
+    """Compute excess max drawdown from nav + benchmark files."""
+    nav_file = strat_dir / "nav.csv"
+    bmk_file = strat_dir / "benchmark_nav.csv"
+    if not nav_file.exists() or not bmk_file.exists():
+        return None
+    try:
+        nav_map: dict[str, float] = {}
+        with open(nav_file, newline="", encoding="utf-8") as f:
+            for row in csv.DictReader(f):
+                nav_map[row["date"]] = float(row["unit_net_value"])
+        bmk_map: dict[str, float] = {}
+        with open(bmk_file, newline="", encoding="utf-8") as f:
+            for row in csv.DictReader(f):
+                bmk_map[row["date"]] = float(row["benchmark_nav"])
+        dates = sorted(set(nav_map) & set(bmk_map))
+        if len(dates) < 2:
+            return None
+        peak = 0.0
+        mdd = 0.0
+        for d in dates:
+            b = bmk_map[d]
+            rel = nav_map[d] / b if b > 0 else nav_map[d]
+            peak = max(peak, rel)
+            dd = (rel - peak) / peak if peak > 0 else 0.0
+            mdd = min(mdd, dd)
+        return mdd
+    except (ValueError, KeyError, ZeroDivisionError):
+        return None
+
+
+def _fill_excess_mdd(strategies: list[dict], strats_dir: Path) -> None:
+    """Fill excess_max_drawdown for strategies missing it, reading from statistic_all or nav files."""
+    for s in strategies:
+        if s.get("excess_max_drawdown") is not None:
+            v = s["excess_max_drawdown"]
+            if isinstance(v, str) and v.strip() == "":
+                s["excess_max_drawdown"] = None
+            continue
+        code = s.get("strategy_code", "")
+        sd = strats_dir / code
+        if not sd.is_dir():
+            continue
+        stat_file = sd / "statistic_all.csv"
+        if stat_file.exists():
+            try:
+                with open(stat_file, newline="", encoding="utf-8") as f:
+                    rows = list(csv.DictReader(f))
+                    if rows and "excess_max_drawdown" in rows[0]:
+                        s["excess_max_drawdown"] = _try_float(rows[0]["excess_max_drawdown"])
+                        continue
+            except OSError:
+                pass
+        v = _compute_excess_mdd(sd)
+        if v is not None:
+            s["excess_max_drawdown"] = v
+
+
+@router.get("/backtest-strategies/{strategy_name}/{round_id}")
+async def backtest_strategies(strategy_name: str, round_id: str):
+    """Strategies with PASS status for a round."""
+    match = _find_research_strategy(strategy_name)
+    if not match:
+        raise HTTPException(404, "strategy not found")
+    rd = _backtest_round_dir(PROJECT_ROOT / match["path"], round_id)
+
+    strategies: list[dict] = []
+    summary_file = rd / "strategies" / "_summary.csv"
+
+    if summary_file.exists():
+        with open(summary_file, newline="", encoding="utf-8") as f:
+            for row in csv.DictReader(f):
+                if row.get("status") != "PASS":
+                    continue
+                strategies.append({k: _try_float(v) for k, v in row.items()})
+        # Also include strategy dirs not in _summary.csv
+        summary_codes = {s["strategy_code"] for s in strategies}
+        strats_dir = rd / "strategies"
+        for d in sorted(strats_dir.iterdir()):
+            if not d.is_dir() or d.name.startswith("_") or d.name in summary_codes:
+                continue
+            if not (d / "nav.csv").exists():
+                continue
+            entry: dict = {"strategy_code": d.name, "status": "PASS"}
+            stat_file = d / "statistic_all.csv"
+            if stat_file.exists():
+                try:
+                    with open(stat_file, newline="", encoding="utf-8") as f2:
+                        rows = list(csv.DictReader(f2))
+                        if rows:
+                            for k in ("annualized_return", "sharpe", "max_drawdown", "calmar",
+                                      "turnover", "excess_annualized_return", "excess_max_drawdown",
+                                      "benchmark_annualized_return"):
+                                if k in rows[0]:
+                                    entry[k] = _try_float(rows[0][k])
+                except OSError:
+                    pass
+            if "annualized_return" not in entry:
+                sj = d / "summary.json"
+                if sj.exists():
+                    try:
+                        sdata = json.loads(sj.read_text("utf-8"))
+                        for k in ("annualized_return", "sharpe", "max_drawdown", "calmar", "turnover",
+                                  "excess_annualized_return", "benchmark_annualized_return"):
+                            if k in sdata and sdata[k] is not None:
+                                entry[k] = sdata[k]
+                    except (json.JSONDecodeError, OSError):
+                        pass
+            strategies.append(entry)
+        # Also include consensus_nav strategies not already covered
+        panel_dir = rd / "results" / "panel"
+        if panel_dir.is_dir():
+            existing_codes = {s["strategy_code"] for s in strategies}
+            for f in sorted(panel_dir.iterdir()):
+                m_cn = re.match(r"consensus_nav_(.+)\.csv$", f.name)
+                if not m_cn or m_cn.group(1) in existing_codes:
+                    continue
+                code = m_cn.group(1)
+                stats = _stats_from_consensus_nav(f)
+                strategies.append({
+                    "strategy_code": code, "status": "PASS",
+                    "annualized_return": stats.get("annualized_return", 0),
+                    "sharpe": stats.get("sharpe", 0),
+                    "max_drawdown": stats.get("max_drawdown", 0),
+                    "calmar": stats.get("calmar", 0),
+                    "excess_annualized_return": stats.get("excess_annualized_return", 0),
+                })
+    else:
+        # Fallback: strategy dirs with statistic_all.csv or nav.csv
+        strats_dir = rd / "strategies"
+        if strats_dir.is_dir():
+            for d in sorted(strats_dir.iterdir()):
+                if not d.is_dir() or d.name.startswith("_"):
+                    continue
+                if not (d / "nav.csv").exists():
+                    continue
+                entry: dict = {"strategy_code": d.name, "status": "PASS"}
+                stat_file = d / "statistic_all.csv"
+                if stat_file.exists():
+                    try:
+                        with open(stat_file, newline="", encoding="utf-8") as f2:
+                            rows = list(csv.DictReader(f2))
+                            if rows:
+                                for k in ("annualized_return", "sharpe", "max_drawdown", "calmar",
+                                          "turnover", "excess_annualized_return", "excess_max_drawdown",
+                                          "benchmark_annualized_return"):
+                                    if k in rows[0]:
+                                        entry[k] = _try_float(rows[0][k])
+                    except OSError:
+                        pass
+                if "annualized_return" not in entry:
+                    sj = d / "summary.json"
+                    if sj.exists():
+                        try:
+                            sdata = json.loads(sj.read_text("utf-8"))
+                            for k in ("annualized_return", "sharpe", "max_drawdown", "calmar", "turnover",
+                                      "excess_annualized_return", "benchmark_annualized_return"):
+                                if k in sdata and sdata[k] is not None:
+                                    entry[k] = sdata[k]
+                        except (json.JSONDecodeError, OSError):
+                            pass
+                strategies.append(entry)
+        # Also check consensus_nav files
+        panel_dir = rd / "results" / "panel"
+        if panel_dir.is_dir():
+            existing_codes = {s["strategy_code"] for s in strategies}
+            for f in sorted(panel_dir.iterdir()):
+                m = re.match(r"consensus_nav_(.+)\.csv$", f.name)
+                if not m or m.group(1) in existing_codes:
+                    continue
+                code = m.group(1)
+                stats = _stats_from_consensus_nav(f)
+                strategies.append({
+                    "strategy_code": code, "status": "PASS",
+                    "annualized_return": stats.get("annualized_return", 0),
+                    "sharpe": stats.get("sharpe", 0),
+                    "max_drawdown": stats.get("max_drawdown", 0),
+                    "calmar": stats.get("calmar", 0),
+                    "excess_annualized_return": stats.get("excess_annualized_return", 0),
+                })
+
+    _fill_excess_mdd(strategies, rd / "strategies")
+
+    meta: dict = {}
+    meta_file = rd / "_metadata.json"
+    if meta_file.exists():
+        try:
+            meta = json.loads(meta_file.read_text("utf-8"))
+        except (json.JSONDecodeError, OSError):
+            pass
+
+    return {
+        "strategies": strategies,
+        "metadata": {
+            "profiles": meta.get("profiles", {}),
+            "universe": meta.get("universe", ""),
+            "default_benchmark": meta.get("default_benchmark", {}),
+            "data_format": meta.get("data_format", "standard"),
+        },
+    }
+
+
+_FACTOR_CATEGORY_RULES: list[tuple[str, list[str]]] = [
+    ("价值", ["bp_", "ep_", "sp_", "cfp_", "div_ratio", "dividend_rate", "expected_dividend",
+              "recon_bp", "recon_epttm", "recon_con_ep", "recon_cash_val",
+              "recon_quart_ep", "recon_quart_sp", "recon_quart_cfp", "recon_div_yield",
+              "recon_pb_roe"]),
+    ("盈利", ["gpm_", "npm_", "roe_", "roa_", "roic_", "recon_quart_roe", "recon_delta_roe",
+              "roe_protector", "roe_rank"]),
+    ("成长", ["np_", "np2_", "op_", "eps_", "forecast_", "net_cash_", "sue", "sur",
+              "recon_quart_np_yoy", "con_forecast_"]),
+    ("动量", ["momentum_", "long_momentum", "reverse_", "umr_", "winrate_"]),
+    ("波动", ["vol_", "std_"]),
+    ("规模", ["sm_mkt_cap", "mkt_cap"]),
+    ("流动性", ["amount_", "min_amount_", "takeup", "fund_mktcap_chg"]),
+    ("技术/AI", ["remote_", "rnn_"]),
+    ("复合", ["composite_", "abcm_", "icm", "vicm", "vicr", "idoa", "cmc", "aog",
+              "kuramoto"]),
+]
+
+
+def _classify_factor(name: str) -> str:
+    for cat, prefixes in _FACTOR_CATEGORY_RULES:
+        for pfx in prefixes:
+            if name == pfx or name.startswith(pfx):
+                return cat
+    return "其他"
+
+
+@router.get("/backtest-factors/{strategy_name}/{round_id}")
+async def backtest_factors(strategy_name: str, round_id: str, strategy_code: str | None = None):
+    """Factor category composition over time (stacked area chart)."""
+    match = _find_research_strategy(strategy_name)
+    if not match:
+        raise HTTPException(404, "strategy not found")
+    rd = _backtest_round_dir(PROJECT_ROOT / match["path"], round_id)
+    if strategy_code:
+        strategy_code = _resolve_strategy_code(rd, strategy_code)
+
+    panel_dir = rd / "results" / "panel"
+    sf_file = None
+    if strategy_code:
+        per_config = panel_dir / f"selected_factors_{strategy_code}.csv"
+        if per_config.exists():
+            sf_file = per_config
+    if sf_file is None:
+        sf_file = panel_dir / "selected_factors.csv"
+    if not sf_file.exists():
+        return {"months": [], "categories": [], "series": {}}
+
+    months: list[str] = []
+    month_factors: list[list[str]] = []
+    with open(sf_file, newline="", encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            months.append(row["month_end"])
+            try:
+                top_k = json.loads(row["top_k"])
+            except (json.JSONDecodeError, KeyError):
+                top_k = []
+            month_factors.append(top_k)
+
+    all_cats: set[str] = set()
+    month_cat_counts: list[dict[str, int]] = []
+    for factors in month_factors:
+        counts: dict[str, int] = {}
+        for f in factors:
+            cat = _classify_factor(f)
+            counts[cat] = counts.get(cat, 0) + 1
+            all_cats.add(cat)
+        month_cat_counts.append(counts)
+
+    cats = sorted(all_cats)
+    series: dict[str, list[int]] = {c: [] for c in cats}
+    for counts in month_cat_counts:
+        for c in cats:
+            series[c].append(counts.get(c, 0))
+
+    return {"months": months, "categories": cats, "series": series}
+
+
+_SW1_NAMES: dict[int, str] = {
+    801010: "农林牧渔", 801020: "采掘", 801030: "化工", 801040: "钢铁",
+    801050: "有色金属", 801060: "建筑建材", 801070: "机械设备", 801080: "电子",
+    801090: "汽车", 801100: "交通运输", 801110: "信息服务", 801120: "房地产",
+    801130: "金融服务", 801140: "商业贸易", 801150: "医药生物", 801160: "公用事业",
+    801170: "餐饮旅游", 801180: "综合", 801190: "建筑材料", 801200: "家用电器",
+    801210: "纺织服装", 801220: "国防军工", 801230: "计算机", 801710: "建筑装饰",
+    801720: "电气设备", 801730: "通信", 801740: "银行", 801750: "非银金融",
+    801760: "汽车", 801770: "机械设备", 801780: "银行", 801790: "非银金融",
+    801880: "电子", 801890: "机械设备", 801950: "煤炭", 801960: "石油石化",
+    801970: "环保", 801980: "美容护理",
+}
+
+
+def _load_stock_names() -> dict[str, str]:
+    """Load stock Chinese names from raw basic info. Cached."""
+    if not hasattr(_load_stock_names, "_cache"):
+        try:
+            import pandas as pd
+            p = PROJECT_ROOT / ".data" / "raw" / "ricequant" / "cn_cs_basic_info" / "snapshot.parquet"
+            if p.exists():
+                df = pd.read_parquet(p)
+                _load_stock_names._cache = (
+                    df.drop_duplicates("secu_code", keep="last")
+                    .set_index("secu_code")["symbol"]
+                    .to_dict()
+                )
+            else:
+                _load_stock_names._cache = {}
+        except Exception:
+            _load_stock_names._cache = {}
+    return _load_stock_names._cache
+
+
+def _load_factor_names() -> dict[str, str]:
+    """Load factor Chinese names from standard factor pool. Cached."""
+    if not hasattr(_load_factor_names, "_cache"):
+        import ast
+        base = PROJECT_ROOT / ".data" / "factor" / "code"
+        name_map: dict[str, str] = {}
+        if base.is_dir():
+            for cat_dir in base.iterdir():
+                if not cat_dir.is_dir():
+                    continue
+                for fdir in cat_dir.iterdir():
+                    if not fdir.is_dir():
+                        continue
+                    for vdir in sorted(fdir.iterdir(), reverse=True):
+                        fp = vdir / "factor.py"
+                        if not fp.exists():
+                            continue
+                        try:
+                            tree = ast.parse(fp.read_text("utf-8"))
+                            for node in ast.walk(tree):
+                                if isinstance(node, ast.ClassDef) and node.name == "Factor":
+                                    for item in node.body:
+                                        if isinstance(item, ast.Assign):
+                                            for t in item.targets:
+                                                if isinstance(t, ast.Name) and t.id == "factor_name":
+                                                    if isinstance(item.value, ast.Constant):
+                                                        name_map[fdir.name] = item.value.value
+                        except Exception:
+                            pass
+                        break
+        _load_factor_names._cache = name_map
+    return _load_factor_names._cache
+
+
+def _load_industry_map(date_str: str | None = None) -> dict[str, str]:
+    """Load SW1 industry for each stock. Returns {rq_code: industry_name}."""
+    try:
+        import pandas as pd
+        p = PROJECT_ROOT / ".data" / "matrix" / "ricequant_cn_eq_stock_industry_sw1_firstindustrycode.parquet"
+        if not p.exists():
+            return {}
+        df = pd.read_parquet(p)
+        if date_str:
+            ts = pd.Timestamp(date_str)
+            mask = df.index.get_level_values("ann_date") <= ts
+            row = df[mask].iloc[-1] if mask.any() else df.iloc[-1]
+        else:
+            row = df.iloc[-1]
+        result: dict[str, str] = {}
+        for col in row.index:
+            v = row[col]
+            if pd.notna(v):
+                rq_code = col.replace(".SZ", ".XSHE").replace(".SH", ".XSHG")
+                result[rq_code] = _SW1_NAMES.get(int(v), str(int(v)))
+        return result
+    except Exception:
+        return {}
+
+
+def _rq_to_raw(rq_code: str) -> str:
+    return rq_code.replace(".XSHE", ".SZ").replace(".XSHG", ".SH")
+
+
+@router.get("/backtest-holdings/{strategy_name}/{round_id}/{strategy_code}")
+async def backtest_holdings(
+    strategy_name: str, round_id: str, strategy_code: str, date: str | None = None
+):
+    """Stock holdings + factor weights with enriched metadata."""
+    match = _find_research_strategy(strategy_name)
+    if not match:
+        raise HTTPException(404, "strategy not found")
+    rd = _backtest_round_dir(PROJECT_ROOT / match["path"], round_id)
+    strategy_code = _resolve_strategy_code(rd, strategy_code)
+
+    try:
+        import pandas as pd
+    except ImportError:
+        raise HTTPException(500, "pandas not available")
+
+    strat_dir = rd / "strategies" / strategy_code
+    positions_file = strat_dir / "positions.parquet" if strat_dir.is_dir() else None
+    targets_file = rd / "results" / "panel" / "targets" / f"{strategy_code}.parquet"
+    sf_per_config = rd / "results" / "panel" / f"selected_factors_{strategy_code}.csv"
+    sf_file = sf_per_config if sf_per_config.exists() else rd / "results" / "panel" / "selected_factors.csv"
+
+    has_positions = (positions_file and positions_file.exists()) or targets_file.exists()
+    has_factors = sf_file.exists()
+    if not has_positions and not has_factors:
+        return {"date": "", "stocks": [], "factors": [], "available_dates": []}
+
+    result: dict = {"date": "", "stocks": [], "factors": [], "available_dates": []}
+
+    name_map = _load_stock_names()
+    industry_map = _load_industry_map(date)
+
+    # --- Stock holdings ---
+    if positions_file and positions_file.exists():
+        df = pd.read_parquet(positions_file)
+        df.index = pd.to_datetime(df.index)
+        avail = sorted(df.index.unique())
+        result["available_dates"] = [str(d.date()) for d in avail]
+
+        target_date = pd.Timestamp(date) if date else (avail[-1] if avail else None)
+
+        if target_date is not None:
+            day = df.loc[df.index == target_date]
+            if day.empty and avail:
+                target_date = max(d for d in avail if d <= target_date) if any(d <= target_date for d in avail) else avail[-1]
+                day = df.loc[df.index == target_date]
+
+            if not day.empty:
+                result["date"] = str(target_date.date())
+                total_mv = day["market_value"].sum()
+
+                # Previous MONTH-END positions for status detection (not previous day)
+                prev_month_date = None
+                cur_month = target_date.to_period("M")
+                for d in reversed(avail):
+                    if d < target_date and d.to_period("M") < cur_month:
+                        prev_month_date = d
+                        break
+                prev_obids: set[str] = set()
+                if prev_month_date is not None:
+                    prev_day = df.loc[df.index == prev_month_date]
+                    prev_obids = set(str(r["order_book_id"]) for _, r in prev_day.iterrows())
+
+                # Target obids from targets parquet for this period
+                target_obids: set[str] = set()
+                if targets_file.exists():
+                    tdf_all = pd.read_parquet(targets_file)
+                    tdf_all["exec_date"] = pd.to_datetime(tdf_all["exec_date"])
+                    nearest_exec = tdf_all.loc[tdf_all["exec_date"] <= target_date, "exec_date"].max()
+                    if pd.notna(nearest_exec):
+                        target_obids = set(str(r["obid"]) for _, r in tdf_all[tdf_all["exec_date"] == nearest_exec].iterrows())
+
+                # Period return: compare to previous month-end prices
+                prev_prices: dict[str, float] = {}
+                if prev_month_date is not None:
+                    for _, r in df.loc[df.index == prev_month_date].iterrows():
+                        prev_prices[str(r["order_book_id"])] = float(r["last_price"])
+
+                stocks = []
+                for _, r in day.iterrows():
+                    obid = str(r["order_book_id"])
+                    raw_code = _rq_to_raw(obid)
+                    cn_name = name_map.get(raw_code, "")
+                    industry = industry_map.get(obid, "")
+                    weight = round(float(r["market_value"]) / total_mv, 4) if total_mv else 0
+
+                    # Status: with targets → 3-way (持有/新增/缓冲); without → 2-way (持有/新增)
+                    in_prev = obid in prev_obids
+                    if target_obids:
+                        in_target = obid in target_obids
+                        if in_prev and in_target:
+                            status = "持有"
+                        elif not in_prev and in_target:
+                            status = "新增"
+                        elif in_prev and not in_target:
+                            status = "缓冲"
+                        else:
+                            status = "新增"
+                    else:
+                        status = "持有" if in_prev else "新增"
+
+                    # Period return
+                    cur_price = float(r["last_price"])
+                    pp = prev_prices.get(obid)
+                    period_ret = round((cur_price - pp) / pp, 4) if pp and pp > 0 else None
+
+                    stocks.append({
+                        "obid": obid,
+                        "name": cn_name,
+                        "market_value": round(float(r["market_value"]), 2),
+                        "weight": weight,
+                        "industry": industry,
+                        "period_return": period_ret,
+                        "status": status,
+                    })
+                result["stocks"] = stocks
+
+    # --- Factor weights from selected_factors ---
+    if sf_file.exists():
+        target_date_str = result.get("date", date or "")
+        factors: list[dict] = []
+        with open(sf_file, newline="", encoding="utf-8") as f:
+            rows = list(csv.DictReader(f))
+        if not result["available_dates"] and rows:
+            result["available_dates"] = [r["month_end"] for r in rows]
+        if rows:
+            if target_date_str:
+                td = pd.Timestamp(target_date_str)
+                chosen = None
+                for row in reversed(rows):
+                    me = pd.Timestamp(row["month_end"])
+                    if me <= td:
+                        chosen = row
+                        break
+                if not chosen:
+                    chosen = rows[-1]
+            else:
+                chosen = rows[-1]
+
+            # Find previous row for factor status detection
+            chosen_idx = rows.index(chosen)
+            prev_top_k_set: set[str] = set()
+            if chosen_idx > 0:
+                prev_row = rows[chosen_idx - 1]
+                try:
+                    prev_top_k_set = set(json.loads(prev_row["top_k"]))
+                except (json.JSONDecodeError, KeyError):
+                    pass
+
+            try:
+                sharpe_dict = json.loads(chosen.get("top_k_sharpe", "{}"))
+            except (json.JSONDecodeError, TypeError):
+                sharpe_dict = {}
+            try:
+                top_k = json.loads(chosen["top_k"])
+            except (json.JSONDecodeError, KeyError):
+                top_k = list(sharpe_dict.keys()) if sharpe_dict else []
+
+            factor_names = _load_factor_names()
+            total_sharpe = sum(abs(v) for v in sharpe_dict.values()) if sharpe_dict else len(top_k)
+            for fname in top_k:
+                s = sharpe_dict.get(fname, 1.0)
+                w = round(abs(s) / total_sharpe, 4) if total_sharpe else round(1.0 / len(top_k), 4)
+                f_status = "持有" if fname in prev_top_k_set else "新增"
+                factors.append({
+                    "name": fname,
+                    "cn_name": factor_names.get(fname, ""),
+                    "category": _classify_factor(fname),
+                    "weight": w,
+                    "sharpe": round(s, 4) if isinstance(s, float) else s,
+                    "status": f_status,
+                })
+            result["factors"] = factors
+            result["factor_date"] = chosen.get("month_end", "")
+
+    return result

@@ -559,6 +559,122 @@ DATASETS: dict[str, dict] = {
 }
 
 
+def _set_dedup_keys(names: list[str], keys: list[str]) -> None:
+    """Patch DATASETS merge keys for DQ and incremental merge manifests."""
+    for name in names:
+        if name in DATASETS:
+            DATASETS[name]["dedup_keys"] = list(keys)
+
+
+# GoGoal derived tables are often multi-dimensional. The historical default
+# stock_code/con_date key is too narrow and can collapse valid rows during
+# incremental merge; DQ also reports those valid dimensions as duplicates.
+_set_dedup_keys(["consensus_rating", "consensus_target_price"], ["stock_code", "con_date"])
+_set_dedup_keys(["rating_adjust", "target_price_adjust"], ["report_id", "previous_create_date"])
+_set_dedup_keys(["report_capital"], ["report_id", "report_year"])
+_set_dedup_keys(["cap_structure"], ["stock_code", "declare_date", "chg_startdate", "chg_type"])
+_set_dedup_keys(
+    ["distribution"],
+    ["stock_code", "declare_date", "distri_year", "distridate_type", "distri_type", "object_type", "scheme_type", "spedistri_number"],
+)
+_set_dedup_keys(["fin_main"], ["stock_code", "report_year", "report_quarter", "report_type", "declare_date"])
+_set_dedup_keys(
+    ["idx_constituents"],
+    ["index_code", "stock_code", "into_date", "out_date", "first_entrydate", "is_valid", "use_status"],
+)
+_set_dedup_keys(
+    ["indus_constituents"],
+    ["stock_code", "industry_code", "standard_code", "into_date", "out_date", "use_status"],
+)
+_set_dedup_keys(["perf_express"], ["stock_code", "declare_date", "report_year", "report_period"])
+_set_dedup_keys(["perf_forecast"], ["stock_code", "declare_date", "report_year", "report_period", "announce_type"])
+_set_dedup_keys(
+    ["prob_below", "prob_excess"],
+    ["stock_code", "declare_date", "report_year", "report_quarter", "information_code", "information_description"],
+)
+_set_dedup_keys(
+    ["risk_ann"],
+    ["stock_code", "trade_date", "report_date", "label_code", "title", "ann_type", "event_type"],
+)
+_set_dedup_keys(
+    ["risk_delisting"],
+    ["stock_code", "trade_date", "report_date", "label_code", "change_reason", "notice_type", "audit_opinions"],
+)
+_set_dedup_keys(["risk_dflt", "risk_mgmt", "risk_perf"], ["stock_code", "trade_date", "report_date", "label_code"])
+
+_set_dedup_keys(
+    ["sentiment_conf", "sentiment_diver", "sentiment_con_dev",
+     "stat_forecast_adjust_num", "stat_forecast_rank", "stat_report_extre"],
+    ["stock_code", "con_date", "con_year"],
+)
+_set_dedup_keys(
+    ["sentiment_focus", "sentiment_con_dev_roll",
+     "stat_forecast_roll_rank", "stat_rating_adjust_num", "stat_rating_strength_rank", "stat_report_num"],
+    ["stock_code", "con_date"],
+)
+_set_dedup_keys(
+    ["sentiment_adjust_speed_idx", "sentiment_con_dev_idx", "sentiment_conf_idx",
+     "sentiment_const_adjust_idx", "sentiment_diver_idx"],
+    ["index_code", "con_date", "con_year"],
+)
+_set_dedup_keys(
+    ["sentiment_focus_idx", "sentiment_rating_strength_idx", "sentiment_con_dev_roll_idx"],
+    ["index_code", "con_date"],
+)
+_set_dedup_keys(["sentiment_organ_focus_idx"], ["index_code", "organ_id", "con_date"])
+
+_set_dedup_keys(
+    ["sentiment_con_dev_citic", "sentiment_con_dev_gics", "sentiment_con_dev_cicc", "sentiment_con_dev_sw",
+     "sentiment_conf_citic", "sentiment_conf_gics", "sentiment_conf_cicc", "sentiment_conf_sw",
+     "sentiment_const_adjust_citic", "sentiment_const_adjust_gics", "sentiment_const_adjust_cicc", "sentiment_const_adjust_sw"],
+    ["industry_code", "industry_level", "index_code", "con_date", "con_year"],
+)
+_set_dedup_keys(
+    ["sentiment_con_dev_roll_citic", "sentiment_con_dev_roll_gics",
+     "sentiment_con_dev_roll_cicc", "sentiment_con_dev_roll_sw"],
+    ["industry_code", "industry_level", "index_code", "con_date"],
+)
+_set_dedup_keys(
+    ["sentiment_adjust_speed_citic", "sentiment_adjust_speed_gics", "sentiment_adjust_speed_cicc", "sentiment_adjust_speed_sw",
+     "sentiment_diver_citic", "sentiment_diver_gics", "sentiment_diver_cicc", "sentiment_diver_sw"],
+    ["industry_code", "industry_level", "con_date", "con_year"],
+)
+_set_dedup_keys(
+    ["sentiment_focus_citic", "sentiment_focus_gics", "sentiment_focus_cicc", "sentiment_focus_sw",
+     "sentiment_rating_strength_citic", "sentiment_rating_strength_gics",
+     "sentiment_rating_strength_cicc", "sentiment_rating_strength_sw"],
+    ["industry_code", "industry_level", "con_date"],
+)
+_set_dedup_keys(
+    ["sentiment_organ_focus_citic", "sentiment_organ_focus_gics",
+     "sentiment_organ_focus_cicc", "sentiment_organ_focus_sw"],
+    ["industry_code", "industry_level", "organ_id", "con_date"],
+)
+_set_dedup_keys(["organ_forecast"], ["group_code", "group_type", "organ_id", "con_date", "con_year"])
+
+_set_dedup_keys(["author_acc_eval", "author_rating_eval"], ["author_id", "organ_id", "stock_code", "stock_type", "report_year"])
+_set_dedup_keys(["author_honor"], ["author_id", "organ_id", "stock_code", "stock_type", "honor_type", "begin_date", "end_date"])
+_set_dedup_keys(["author_info"], ["author_id", "organ_id", "y1", "m1"])
+_set_dedup_keys(["core_author"], ["author_id", "organ_id", "stock_code", "report_year", "character_type"])
+_set_dedup_keys(
+    ["crystalball_author"],
+    ["author_id", "organ_id", "report_year", "list_type", "industry_code", "prize_awarded", "is_in_team"],
+)
+_set_dedup_keys(
+    ["new_fortune_author"],
+    ["author_id", "organ_id", "report_year", "industry_code", "prize_awarded", "is_in_team"],
+)
+_set_dedup_keys(["stk_info"], ["id"])
+_set_dedup_keys(["organ_info"], ["organ_id"])
+_set_dedup_keys(["gogoal_rating"], ["gg_rating_code"])
+_set_dedup_keys(["indus_categories"], ["standard_code", "industry_code", "industry_level"])
+_set_dedup_keys(["rating_compare"], ["organ_id", "organ_rating_code", "gg_rating_code"])
+_set_dedup_keys(["report_author"], ["report_id", "author_id"])
+_set_dedup_keys(["report_reliability"], ["report_id"])
+_set_dedup_keys(["report_type"], ["report_type"])
+_set_dedup_keys(["trade_date"], ["exchange", "trade_date"])
+
+
 # =============================================================================
 # 导出引擎
 # =============================================================================

@@ -23,12 +23,12 @@
 ## 用法
 
 ```bash
-.venv/bin/python3 skills/data-dq/scripts/provenance_check.py \\
+.venv/bin/python3 agent/skills/data/dq/scripts/provenance_check.py \\
     --dataset gild_fininfo_is_ttm \\
     --year 2024 \\
     --n-samples 10
 
-.venv/bin/python3 skills/data-dq/scripts/provenance_check.py \\
+.venv/bin/python3 agent/skills/data/dq/scripts/provenance_check.py \\
     --all-fininfo-x  # 批量跑 fininfo_x 15 个口径
 ```
 """
@@ -44,12 +44,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
+PROJECT_ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(PROJECT_ROOT))
-from common.cache_path import GILD_CACHE
+from common.cache_path import DQ_REPORTS_DIR, GILD_CACHE
 
 FININFO = GILD_CACHE / "cn_eq_stock_fininfo"
-REPORTS_DIR = PROJECT_ROOT / ".cache" / "dq_reports"
+REPORTS_DIR = DQ_REPORTS_DIR
 
 
 # =============================================================================

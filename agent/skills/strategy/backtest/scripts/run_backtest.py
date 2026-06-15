@@ -61,14 +61,16 @@ def _series_perf_stats(series, annualizer: int) -> dict[str, float]:
 
     s = pd.to_numeric(series, errors="coerce").dropna()
     if len(s) < 2:
-        return {"cum_return": 0.0, "annualized_return": 0.0}
+        return {"cum_return": 0.0, "annualized_return": 0.0, "max_drawdown": 0.0}
     first = float(s.iloc[0])
     last = float(s.iloc[-1])
     if not math.isfinite(first) or abs(first) < 1e-12 or not math.isfinite(last):
-        return {"cum_return": 0.0, "annualized_return": 0.0}
+        return {"cum_return": 0.0, "annualized_return": 0.0, "max_drawdown": 0.0}
     cum_return = last / first - 1.0
     annualized_return = (1.0 + cum_return) ** (annualizer / max(len(s) - 1, 1)) - 1.0
-    return {"cum_return": float(cum_return), "annualized_return": float(annualized_return)}
+    dd = (s / s.cummax() - 1.0).min()
+    max_drawdown = float(dd) if math.isfinite(dd) else 0.0
+    return {"cum_return": float(cum_return), "annualized_return": float(annualized_return), "max_drawdown": max_drawdown}
 
 
 def _relative_nav(strategy_nav, benchmark_nav):
@@ -224,6 +226,7 @@ def save_strategy_artifacts(result, strat_dir: Path) -> dict[str, Any]:
             "benchmark_annualized_return": bstats["annualized_return"],
             "excess_cum_return": xstats["cum_return"],
             "excess_annualized_return": xstats["annualized_return"],
+            "excess_max_drawdown": xstats["max_drawdown"],
         })
     pd.DataFrame([stat_all]).to_csv(strat_dir / "statistic_all.csv", index=False)
 
@@ -395,6 +398,7 @@ def write_summary_csv(results: list[dict], round_dir: Path) -> None:
             "annualized_return": s.get("annualized_return"),
             "benchmark_annualized_return": s.get("benchmark_annualized_return"),
             "excess_annualized_return": s.get("excess_annualized_return"),
+            "excess_max_drawdown": s.get("excess_max_drawdown"),
             "sharpe": s.get("sharpe"),
             "max_drawdown": s.get("max_drawdown"),
             "calmar": s.get("calmar"),

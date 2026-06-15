@@ -31,11 +31,11 @@ produces:
 | raw | 各供应商 skill / 人工 / hook / cron | 只接收“已更新”事件和水位，不拉 raw |
 | matrix | `/auto-data:matrix` + `MatrixBuildExecutor` | 找受影响 matrix，决定 incremental/rebuild，调用 core executor 执行后验收 |
 | temp matrix | owner factor/strategy (一级即 research) 管线 | 仅当 temp metadata 声明的上游 matrix 命中本轮更新时生成 L2 节点；不走 raw→matrix |
-| factor cache | `/auto-data:factor-standard` | 用 matrix/temp_matrix 影响反查找因子，按拓扑更新 score/cache/analysis |
+| factor cache | `/auto-data:factor-standard` | 用 matrix/temp_matrix 影响反查找因子，按拓扑更新 score cache；不刷新 analysis/backtest |
 | strategy cache | `StateIndex` + strategy runner/gateway | 找受影响策略；已有维护入口则执行，否则产出阻塞计划 |
 | align/dq | `/auto-data:align` + `/auto-data:dq` | 每轮更新后做一致性与质量检查 |
 
-> **每日例行链 (deterministic, 无需 LLM)**: matrix 巡检重建 → factor update-all → watermark 体检
+> **每日例行链 (deterministic, 无需 LLM)**: matrix 巡检重建 → factor update-all (score-only 默认) → watermark 体检
 > 已固化为 `bin/factor_daily_maintenance.sh` (crontab `30 21 * * 1-5`)。本 skill 用于例行链之外的
 > 人工触发 / 异常分诊 / 新血缘接入场景; 例行链的 watermark JSON 异常项按本 skill 流程处置。
 
@@ -149,6 +149,7 @@ matrix 更新完成后，用 factor-standard 反查：
 规则：
 
 - 使用 `affected-by-matrix` 返回的 `affected_factors` 顺序；不要自己重排。
+- 数据链路中的 `update` / `update-all` 默认只维护 raw score 与 meta；回测/图表由用户显式要求时另走 `/auto-data:factor-standard backtest` / `backtest-all`，或显式传 `--with-backtest`。
 - `incremental_ready=false` 或 `requires_training/blocked` 只写进计划，不静默训练。
 - 大批量更新时，用户显式给 `-j` 才并行；并行只允许同一拓扑层内执行。
 - 更新后立刻跑 `status` + `state` 验收每个 factor。
@@ -207,7 +208,7 @@ L5: align_dq_stateindex
 并按影响范围执行：
 
 - matrix 有写入：路由 `/auto-data:align` 检查 registry/raw/matrix.md/CATALOG；路由 `/auto-data:dq incremental` 检查质量。
-- factor 有写入：逐个 `factor-standard status/state`；如回测派生产物刷新，检查 `analysis*/summary.json` 或 CLI 返回。
+- factor 有写入：逐个 `factor-standard status/state`；本 skill 默认 score-only，不检查 `analysis*/summary.json`。只有用户显式触发回测时才检查回测派生产物。
 - strategy 有写入：检查 strategy cache 水位、`metrics/meta` 与 StateIndex。
 
 ## ASK 触发点

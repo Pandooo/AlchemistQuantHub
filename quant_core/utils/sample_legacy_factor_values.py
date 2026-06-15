@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sample legacy factor CSV files and package them for local smoke tests.
+"""Package legacy factor CSV files for local smoke tests.
 
 This script is intentionally standalone so it can be copied to the legacy
 remote machine. It expects legacy factor values in this layout:
@@ -10,11 +10,17 @@ Example:
 
     python3 sample_legacy_factor_values.py /remote/factor/root \
         -o legacy_factor_samples \
-        --calendar-file trade_dates.txt \
         --chunk-size 48M
 
-By default it samples 5 trading days ending at the first trading day on or
-after each anchor date:
+By default it packages all historical YYYYMMDD.csv files for all factor
+folders and all dialect folders. Use --factors / --dialects to restrict the
+selection by folder name. Use --date-mode window to sample 5 trading days
+ending at the first trading day on or after each anchor date:
+
+    python3 sample_legacy_factor_values.py /remote/factor/root \
+        -o legacy_factor_samples \
+        --date-mode window \
+        --calendar-file trade_dates.txt
 
     2015/07/02, 2018/07/02, 2020/07/02, 2025/07/02
 
@@ -40,8 +46,8 @@ from typing import Iterable
 
 
 DEFAULT_ANCHORS = ("2015/07/02", "2018/07/02", "2020/07/02", "2025/07/02")
-DEFAULT_DIALECTS = ("n_raw", "n_close", "n_close_nn", "pct", "pct_nn")
 DEFAULT_CHUNK_SIZE = "48M"
+ALL_SELECTOR = "all"
 BUFFER_SIZE = 1024 * 1024
 DATE_TOKEN_RE = re.compile(r"\b(\d{4})[-/]?(\d{2})[-/]?(\d{2})\b")
 CSV_DATE_RE = re.compile(r"^\d{8}$")
@@ -130,8 +136,22 @@ def read_name_file(path: Path) -> list[str]:
         line = raw_line.strip()
         if not line or line.startswith("#"):
             continue
-        names.append(line)
+        names.extend(split_name_tokens([line]))
     return names
+
+
+def split_name_tokens(values: Iterable[str]) -> list[str]:
+    names: list[str] = []
+    for value in values:
+        for token in value.split(","):
+            name = token.strip()
+            if name:
+                names.append(name)
+    return names
+
+
+def has_all_selector(values: Iterable[str]) -> bool:
+    return any(value.lower() == ALL_SELECTOR for value in values)
 
 
 def unique_preserve_order(values: Iterable[str]) -> list[str]:
@@ -152,6 +172,20 @@ def discover_factor_names(source_root: Path) -> list[str]:
     )
 
 
+def resolve_factor_names(
+    source_root: Path,
+    factor_args: Iterable[str] | None,
+    factor_list: Path | None,
+) -> list[str]:
+    requested = split_name_tokens(factor_args or [])
+    if factor_list is not None:
+        requested.extend(read_name_file(factor_list))
+
+    if not requested or has_all_selector(requested):
+        return discover_factor_names(source_root)
+    return unique_preserve_order(requested)
+
+
 def discover_dialects_for_factor(factor_dir: Path) -> list[str]:
     if not factor_dir.is_dir():
         return []
@@ -169,12 +203,32 @@ def discover_all_dialects(source_root: Path, factors: Iterable[str]) -> list[str
     return sorted(dialects)
 
 
+def resolve_dialect_names(
+    dialect_args: Iterable[str] | None,
+    *,
+    all_dialects: bool,
+) -> list[str] | None:
+    requested = split_name_tokens(dialect_args or [])
+    if all_dialects or not requested or has_all_selector(requested):
+        return None
+    return unique_preserve_order(requested)
+
+
 def parse_csv_date(path: Path) -> date | None:
     if path.suffix.lower() != ".csv":
         return None
     if not CSV_DATE_RE.match(path.stem):
         return None
     return parse_date_token(path.stem)
+
+
+def list_csv_date_files(dialect_dir: Path) -> list[Path]:
+    dated_paths: list[tuple[date, Path]] = []
+    for child in dialect_dir.iterdir():
+        parsed = parse_csv_date(child)
+        if parsed is not None and child.is_file():
+            dated_paths.append((parsed, child))
+    return [path for _, path in sorted(dated_paths, key=lambda item: (item[0], item[1].name))]
 
 
 def load_calendar_file(path: Path) -> list[date]:
@@ -300,6 +354,29 @@ def copy_file_with_stats(source: Path, target: Path) -> CopyStats:
     )
 
 
+def copy_or_describe_csv(
+    source: Path,
+    staging_root: Path | None,
+    *,
+    archive_root_name: str,
+    factor: str,
+    dialect: str,
+) -> dict[str, object]:
+    if staging_root is None:
+        return {
+            "path": str(Path(factor) / dialect / source.name),
+            "factor": factor,
+            "dialect": dialect,
+            "date": source.stem,
+            "size": source.stat().st_size,
+            "rows": None,
+            "sha256": None,
+        }
+
+    target = staging_root / archive_root_name / factor / dialect / source.name
+    return asdict(copy_file_with_stats(source, target))
+
+
 def collect_or_copy_samples(
     source_root: Path,
     staging_root: Path | None,
@@ -348,25 +425,91 @@ def collect_or_copy_samples(
                     )
                     continue
 
-                if staging_root is None:
-                    size = source.stat().st_size
-                    copied.append(
-                        {
-                            "path": str(Path(factor) / dialect / source.name),
-                            "factor": factor,
-                            "dialect": dialect,
-                            "date": sample_date,
-                            "size": size,
-                            "rows": None,
-                            "sha256": None,
-                        }
+                copied.append(
+                    copy_or_describe_csv(
+                        source,
+                        staging_root,
+                        archive_root_name=archive_root_name,
+                        factor=factor,
+                        dialect=dialect,
                     )
-                    continue
-
-                target = staging_root / archive_root_name / factor / dialect / source.name
-                copied.append(asdict(copy_file_with_stats(source, target)))
+                )
 
     return copied, missing, expected
+
+
+def collect_or_copy_all_history(
+    source_root: Path,
+    staging_root: Path | None,
+    *,
+    archive_root_name: str,
+    factors: list[str],
+    dialects: list[str] | None,
+) -> tuple[list[dict[str, object]], list[dict[str, str]], int, list[str]]:
+    copied: list[dict[str, object]] = []
+    missing: list[dict[str, str]] = []
+    expected = 0
+    dates: set[str] = set()
+
+    for factor in factors:
+        factor_dir = source_root / factor
+        if dialects is None:
+            dialect_names = discover_dialects_for_factor(factor_dir)
+            if not dialect_names:
+                missing.append(
+                    {
+                        "factor": factor,
+                        "dialect": "",
+                        "date": "",
+                        "path": str(factor_dir),
+                        "reason": "factor directory missing or has no dialect directories",
+                    }
+                )
+                continue
+        else:
+            dialect_names = dialects
+
+        for dialect in dialect_names:
+            dialect_dir = factor_dir / dialect
+            if not dialect_dir.is_dir():
+                missing.append(
+                    {
+                        "factor": factor,
+                        "dialect": dialect,
+                        "date": "",
+                        "path": str(dialect_dir),
+                        "reason": "dialect directory missing",
+                    }
+                )
+                continue
+
+            csv_files = list_csv_date_files(dialect_dir)
+            if not csv_files:
+                missing.append(
+                    {
+                        "factor": factor,
+                        "dialect": dialect,
+                        "date": "",
+                        "path": str(dialect_dir),
+                        "reason": "no YYYYMMDD.csv files",
+                    }
+                )
+                continue
+
+            for source in csv_files:
+                expected += 1
+                dates.add(source.stem)
+                copied.append(
+                    copy_or_describe_csv(
+                        source,
+                        staging_root,
+                        archive_root_name=archive_root_name,
+                        factor=factor,
+                        dialect=dialect,
+                    )
+                )
+
+    return copied, missing, expected, sorted(dates)
 
 
 def hash_file(path: Path) -> str:
@@ -452,9 +595,23 @@ def write_json(path: Path, payload: dict[str, object]) -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
+def format_values(values: Iterable[str], *, limit: int = 20) -> str:
+    items = list(values)
+    if not items:
+        return ""
+    if len(items) <= limit:
+        return ", ".join(items)
+
+    head_count = max(1, limit // 2)
+    tail_count = max(1, limit - head_count)
+    head = ", ".join(items[:head_count])
+    tail = ", ".join(items[-tail_count:])
+    return f"{head}, ... ({len(items) - limit} more), {tail}"
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Sample legacy factor values and package a trans-like tree.",
+        description="Package legacy factor values into a trans-like tree.",
     )
     parser.add_argument(
         "source_root",
@@ -475,16 +632,36 @@ def build_parser() -> argparse.ArgumentParser:
         help="Temporary staging directory, defaults under output-dir",
     )
     parser.add_argument(
+        "--date-mode",
+        choices=["all", "window"],
+        default="all",
+        help="Date selection mode: all copies every historical CSV; window uses anchors/window sampling",
+    )
+    parser.add_argument(
+        "--all-history",
+        dest="date_mode",
+        action="store_const",
+        const="all",
+        help="Copy every historical YYYYMMDD.csv file (default)",
+    )
+    parser.add_argument(
+        "--sample-window",
+        dest="date_mode",
+        action="store_const",
+        const="window",
+        help="Compatibility shortcut for --date-mode window",
+    )
+    parser.add_argument(
         "--anchors",
         nargs="+",
         default=list(DEFAULT_ANCHORS),
-        help="Anchor dates, supports YYYYMMDD, YYYY-MM-DD, or YYYY/MM/DD",
+        help="Anchor dates for --date-mode window, supports YYYYMMDD, YYYY-MM-DD, or YYYY/MM/DD",
     )
     parser.add_argument(
         "--window",
         type=int,
         default=5,
-        help="Number of trading dates to keep per anchor, inclusive of selected date",
+        help="Number of trading dates to keep per anchor in --date-mode window",
     )
     parser.add_argument(
         "--anchor-policy",
@@ -496,13 +673,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--calendar-file",
         type=Path,
         default=None,
-        help="Optional trading calendar file. If omitted, infer dates from YYYYMMDD.csv names",
+        help="Optional trading calendar file for --date-mode window. If omitted, infer dates from CSV names",
     )
     parser.add_argument(
         "--factors",
         nargs="+",
         default=None,
-        help="Optional factor names. Defaults to all directories under source_root",
+        help="Factor folder names, comma or space separated. Use all or omit for every factor directory",
     )
     parser.add_argument(
         "--factor-list",
@@ -513,13 +690,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--dialects",
         nargs="+",
-        default=list(DEFAULT_DIALECTS),
-        help=f"Dialects to sample (default: {' '.join(DEFAULT_DIALECTS)})",
+        default=None,
+        help="Dialect folder names, comma or space separated. Use all or omit for every dialect directory",
     )
     parser.add_argument(
         "--all-dialects",
         action="store_true",
-        help="Discover dialect directories per factor instead of using --dialects",
+        help="Compatibility alias for --dialects all",
     )
     parser.add_argument(
         "--archive-root-name",
@@ -575,37 +752,16 @@ def main(argv: list[str] | None = None) -> int:
     )
     chunk_size = args.max_mb * 1024 * 1024 if args.max_mb is not None else args.chunk_size
 
-    factors = list(args.factors or [])
-    if args.factor_list is not None:
-        factors.extend(read_name_file(args.factor_list))
-    if not factors:
-        factors = discover_factor_names(source_root)
-    factors = unique_preserve_order(factors)
+    factors = resolve_factor_names(source_root, args.factors, args.factor_list)
     if not factors:
         parser.error(f"no factor directories found under {source_root}")
 
-    dialects = None if args.all_dialects else list(args.dialects)
-    if args.all_dialects:
+    dialects = resolve_dialect_names(args.dialects, all_dialects=args.all_dialects)
+    if dialects is None:
         discovered = discover_all_dialects(source_root, factors)
         if not discovered:
             parser.error("no dialect directories found")
-        print(f"[dialects] discovered {len(discovered)} dialects: {', '.join(discovered)}")
-
-    if args.calendar_file is not None:
-        calendar = load_calendar_file(args.calendar_file)
-        calendar_source = str(args.calendar_file.expanduser().resolve())
-    else:
-        calendar = infer_calendar_dates(source_root, factors, dialects)
-        calendar_source = "inferred-from-csv-names"
-
-    windows = build_windows(
-        args.anchors,
-        calendar,
-        window=args.window,
-        policy=args.anchor_policy,
-        allow_short_window=args.allow_short_window,
-    )
-    sample_dates = unique_preserve_order(day for plan in windows for day in plan.sample_dates)
+        print(f"[dialects] using all discovered dialects: {format_values(discovered)}")
 
     staging_root = None if args.dry_run else staging_dir
     if staging_root is not None:
@@ -616,28 +772,63 @@ def main(argv: list[str] | None = None) -> int:
         staging_root.mkdir(parents=True)
         output_dir.mkdir(parents=True, exist_ok=True)
 
-    copied, missing, expected = collect_or_copy_samples(
-        source_root,
-        staging_root,
-        archive_root_name=args.archive_root_name,
-        factors=factors,
-        dialects=dialects,
-        sample_dates=sample_dates,
-    )
+    if args.date_mode == "window":
+        if args.calendar_file is not None:
+            calendar = load_calendar_file(args.calendar_file)
+            calendar_source = str(args.calendar_file.expanduser().resolve())
+        else:
+            calendar = infer_calendar_dates(source_root, factors, dialects)
+            calendar_source = "inferred-from-csv-names"
+
+        windows = build_windows(
+            args.anchors,
+            calendar,
+            window=args.window,
+            policy=args.anchor_policy,
+            allow_short_window=args.allow_short_window,
+        )
+        sample_dates = unique_preserve_order(day for plan in windows for day in plan.sample_dates)
+        copied, missing, expected = collect_or_copy_samples(
+            source_root,
+            staging_root,
+            archive_root_name=args.archive_root_name,
+            factors=factors,
+            dialects=dialects,
+            sample_dates=sample_dates,
+        )
+        calendar_dates = len(calendar)
+        calendar_start = date_text(calendar[0])
+        calendar_end = date_text(calendar[-1])
+    else:
+        windows = []
+        calendar_source = "discovered-from-selected-csv-files"
+        copied, missing, expected, sample_dates = collect_or_copy_all_history(
+            source_root,
+            staging_root,
+            archive_root_name=args.archive_root_name,
+            factors=factors,
+            dialects=dialects,
+        )
+        if expected == 0:
+            parser.error("no YYYYMMDD.csv files found for selected factors/dialects")
+        calendar_dates = len(sample_dates)
+        calendar_start = sample_dates[0] if sample_dates else None
+        calendar_end = sample_dates[-1] if sample_dates else None
 
     manifest: dict[str, object] = {
         "created_at": datetime.now().isoformat(timespec="seconds"),
         "source_root": str(source_root),
         "archive_root_name": args.archive_root_name,
+        "date_mode": args.date_mode,
         "calendar": {
             "source": calendar_source,
-            "dates": len(calendar),
-            "start": date_text(calendar[0]),
-            "end": date_text(calendar[-1]),
+            "dates": calendar_dates,
+            "start": calendar_start,
+            "end": calendar_end,
         },
-        "anchors": list(args.anchors),
-        "anchor_policy": args.anchor_policy,
-        "window": args.window,
+        "anchors": list(args.anchors) if args.date_mode == "window" else [],
+        "anchor_policy": args.anchor_policy if args.date_mode == "window" else None,
+        "window": args.window if args.date_mode == "window" else None,
         "windows": [asdict(item) for item in windows],
         "sample_dates": sample_dates,
         "factor_count": len(factors),
@@ -653,11 +844,12 @@ def main(argv: list[str] | None = None) -> int:
     print("=" * 72)
     print("Legacy factor sample plan")
     print(f"source_root: {source_root}")
-    print(f"calendar: {len(calendar)} dates ({date_text(calendar[0])}..{date_text(calendar[-1])}), {calendar_source}")
+    print(f"date_mode: {args.date_mode}")
+    print(f"calendar: {calendar_dates} dates ({calendar_start}..{calendar_end}), {calendar_source}")
     print(f"factors: {len(factors)}")
-    print(f"sample_dates: {', '.join(sample_dates)}")
+    print(f"dates: {format_values(sample_dates)}")
     for plan in windows:
-        print(f"  anchor {plan.anchor} -> {plan.selected_date}: {', '.join(plan.sample_dates)}")
+        print(f"  anchor {plan.anchor} -> {plan.selected_date}: {format_values(plan.sample_dates)}")
     print(f"expected_files: {expected}")
     print(f"available_files: {len(copied)}")
     print(f"missing_files: {len(missing)}")

@@ -59,6 +59,7 @@ def fetch_to_raw_incremental(
     factor_code: str,
     *,
     lookback_days: int = 5,
+    end: str | None = None,
 ) -> tuple[Path, int]:
     """增量拉取: 从现有 raw 末日期回看 lookback_days 起拉新数据, append 去重写回。
 
@@ -70,9 +71,10 @@ def fetch_to_raw_incremental(
     raw_dir = data_root / "raw" / "remote_factor" / broker / factor_code.lower()
     raw_dir.mkdir(parents=True, exist_ok=True)
     raw_path = raw_dir / "score.parquet"
+    safe_end = end or pd.Timestamp.today().strftime("%Y%m%d")
 
     if not raw_path.exists():
-        return fetch_to_raw(broker, factor_code, start="20250101", overwrite=False), -1
+        return fetch_to_raw(broker, factor_code, start="20250101", end=safe_end, overwrite=False), -1
 
     old = pd.read_parquet(raw_path)
     old.index = old.index.astype(str)
@@ -80,7 +82,7 @@ def fetch_to_raw_incremental(
     start = (last - pd.Timedelta(days=lookback_days)).strftime("%Y%m%d")
 
     with RemoteFactorClient(broker) as client:
-        new = client.fetch_factor(factor_code, start=start, end="20991231")
+        new = client.fetch_factor(factor_code, start=start, end=safe_end)
 
     if new.empty:
         logger.info("%s.%s 增量区间无数据 (start=%s)", broker, factor_code, start)
@@ -230,6 +232,7 @@ def refresh_standard_seeds(
     brokers: list[str] | None = None,
     *,
     lookback_days: int = 5,
+    end: str | None = None,
     run_backtest: bool = False,
 ) -> dict:
     """批量刷新 REMOTE_* 标准因子的外部 score seed (增量拉取 → seed 替换 → StateIndex 同步)。
@@ -268,7 +271,7 @@ def refresh_standard_seeds(
             # 超时即跳过该因子, 整批不被单点拖死)。
             from concurrent.futures import ThreadPoolExecutor, TimeoutError as _Timeout
             _pool = ThreadPoolExecutor(max_workers=1)
-            _fut = _pool.submit(fetch_to_raw_incremental, broker, factor, lookback_days=lookback_days)
+            _fut = _pool.submit(fetch_to_raw_incremental, broker, factor, lookback_days=lookback_days, end=end)
             try:
                 raw_path, added = _fut.result(timeout=300)
             except _Timeout:

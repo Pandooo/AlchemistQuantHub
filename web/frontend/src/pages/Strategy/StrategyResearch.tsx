@@ -1,10 +1,12 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Typography, Tag, Empty, Spin, Input, Tabs, Tooltip, Button } from 'antd';
 import {
   SearchOutlined, FileTextOutlined, CodeOutlined,
   CheckCircleOutlined, ExperimentOutlined, AimOutlined,
   LineChartOutlined, MenuFoldOutlined, MenuUnfoldOutlined,
   OrderedListOutlined, UpOutlined, DownOutlined,
+  BarChartOutlined,
 } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '../../api/client';
@@ -12,6 +14,8 @@ import RoundsViewer from '../../components/shared/RoundsViewer';
 import DocPreview from '../../components/shared/DocPreview';
 import ResearchProgress from '../../components/shared/ResearchProgress';
 import StrategyTracking from './StrategyTracking';
+
+const StrategyBacktest = React.lazy(() => import('./StrategyBacktest'));
 
 const { Text } = Typography;
 
@@ -58,9 +62,16 @@ const PHASE_CONFIG: Record<string, { label: string; color: string; icon: React.R
   align: { label: '对齐', color: 'success', icon: <CheckCircleOutlined /> },
 };
 
+const DEFAULT_STRATEGY_NAME = 'factor_momentum_tracking';
+
+const isHorseRacingStrategy = (s?: ResearchStrategy | StrategyDetail | null) =>
+  s?.name === 'factor_momentum_tracking';
+
 const StrategyResearch: React.FC = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const urlStrategy = searchParams.get('code') || '';
   const [search, setSearch] = useState('');
-  const [selectedKey, setSelectedKey] = useState<string>('');
+  const [selectedKey, setSelectedKey] = useState<string>(urlStrategy);
   const [detailTab, setDetailTab] = useState('spec');
   const [listCollapsed, setListCollapsed] = useState(false);
   const [progressCollapsed, setProgressCollapsed] = useState(false);
@@ -104,12 +115,37 @@ const StrategyResearch: React.FC = () => {
     [items, selectedKey],
   );
 
+  const selectStrategy = (key: string) => {
+    setSelectedKey(key);
+    const s = items.find((it) => itemKeyOf(it) === key);
+    const code = s?.name || key;
+    setSearchParams({ code }, { replace: true });
+  };
+
   useEffect(() => {
-    if (!items.length || selectedKey) return;
-    const preferred = items.find((s) => isCommitteeStrategy(s)) || items[0];
-    setSelectedKey(itemKeyOf(preferred));
-    setDetailTab(isCommitteeStrategy(preferred) ? 'tracking' : 'spec');
-  }, [items, selectedKey]);
+    if (!items.length) return;
+    if (selectedKey) {
+      const current = items.find((s) => itemKeyOf(s) === selectedKey || s.name === selectedKey);
+      if (current && detailTab === 'spec') {
+        if (isHorseRacingStrategy(current)) setDetailTab('backtest');
+        else if (isCommitteeStrategy(current)) setDetailTab('tracking');
+      }
+      return;
+    }
+    const fromUrl = urlStrategy
+      ? items.find((s) => s.name === urlStrategy || itemKeyOf(s) === urlStrategy)
+      : null;
+    const preferred = fromUrl
+      || items.find((s) => s.name === DEFAULT_STRATEGY_NAME)
+      || items.find((s) => isCommitteeStrategy(s))
+      || items[0];
+    const key = itemKeyOf(preferred);
+    setSelectedKey(key);
+    const defaultTab = isHorseRacingStrategy(preferred) ? 'backtest'
+      : isCommitteeStrategy(preferred) ? 'tracking' : 'spec';
+    setDetailTab(defaultTab);
+    setSearchParams({ code: preferred.name }, { replace: true });
+  }, [items]);
 
   if (isLoading) {
     return <div style={{ flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'center' }}><Spin /></div>;
@@ -154,7 +190,10 @@ const StrategyResearch: React.FC = () => {
                   return (
                     <div
                       key={itemKey}
-                      onClick={() => { setSelectedKey(itemKey); setDetailTab(isCommitteeStrategy(s) ? 'tracking' : 'spec'); }}
+                      onClick={() => {
+                        selectStrategy(itemKey);
+                        setDetailTab(isHorseRacingStrategy(s) ? 'backtest' : isCommitteeStrategy(s) ? 'tracking' : 'spec');
+                      }}
                       style={{
                         padding: '6px 8px', borderRadius: 4, cursor: 'pointer',
                         background: selectedKey === itemKey ? 'var(--accent-soft)' : 'transparent',
@@ -230,16 +269,15 @@ const StrategyResearch: React.FC = () => {
               </div>
             </div>
 
-            {/* 进度面板 (标题下方, tabs 上方) — antd Steps 替代 auto-strategy-replicate:strategy ASCII 表格 */}
             {!progressCollapsed && <ResearchProgress itemName={selectedKey} apiPrefix="/strategy" />}
 
-            {/* Tab 切换 */}
             <div style={{ padding: '4px 16px 0', borderBottom: '1px solid var(--line)', flexShrink: 0 }}>
               <Tabs
                 activeKey={detailTab}
                 onChange={setDetailTab}
                 size="small"
                 items={[
+                  ...(isHorseRacingStrategy(detailData || selectedStrategy) ? [{ key: 'backtest', label: '回测', icon: <BarChartOutlined /> }] : []),
                   ...(isCommitteeStrategy(detailData || selectedStrategy) ? [{ key: 'tracking', label: '跟踪', icon: <LineChartOutlined /> }] : []),
                   { key: 'spec', label: 'SPEC' },
                   { key: 'code', label: '代码' },
@@ -249,7 +287,11 @@ const StrategyResearch: React.FC = () => {
                 style={{ marginBottom: 0 }}
               />
             </div>
-            {detailTab === 'tracking' ? (
+            {detailTab === 'backtest' ? (
+              <Suspense fallback={<div style={{ flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'center' }}><Spin /></div>}>
+                <StrategyBacktest strategyKey={selectedKey} initialRound={searchParams.get('round') || undefined} />
+              </Suspense>
+            ) : detailTab === 'tracking' ? (
               <StrategyTracking strategyKey={selectedKey} />
             ) : detailTab === 'rounds' ? (
               <RoundsViewer itemName={selectedKey} apiPrefix="/strategy" />
