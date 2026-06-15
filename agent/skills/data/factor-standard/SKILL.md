@@ -1,19 +1,19 @@
 ---
 name: factor-standard
-description: 标准因子运维调度工具。围绕 data/pipeline/sources/factor_standard 的 CLI 调度 standard factor 的 StateIndex 注册、score cache 初始化、增量更新、标准回测/图表刷新、状态查询与 matrix 影响反查。触发词：/auto-data:factor-standard、标准因子更新、factor standard cache、因子运维。插件：auto-data
+description: 标准因子运维调度工具。围绕 data/pipeline/sources/factor_standard 的 CLI 调度 standard factor 的 StateIndex 注册、score cache 初始化、增量更新、状态查询与 matrix 影响反查；默认只维护 score，回测/图表必须由用户显式触发。触发词：/auto-data:factor-standard、标准因子更新、factor standard cache、因子运维。插件：auto-data
 argument-hint: "[list|state|status|plan|init|init-all|update|update-all|backtest|affected-by-matrix|repair-registry] [factor_code]"
 allowed-tools: [Read, Glob, Grep, Bash, AskUserQuestion]
 phase: "forward/align/backward"
 depends-on:
   - ".data/factor/code/<style>/<factor_name>/latest/factor.py 已存在，或 auto-factor-replicate:standard 刚完成入库"
   - "data/pipeline/sources/factor_standard/cli.py"
-  - "quant_core.factor.FactorRunner + quant_core.factor.backtest"
+  - "quant_core.factor.FactorRunner"
   - "quant_core.state_index"
 produces:
   - ".data/state_index.sqlite (scan_factor_standard 同步标准因子实体)"
   - "{paths.factor.result}/<style>/<factor_name>/score.parquet"
   - "{paths.factor.result}/<style>/<factor_name>/meta.md"
-  - "{paths.factor.result}/<style>/<factor_name>/analysis[_<groups>g]/<pool>/<raw|neutralized>/rebalance_{h}d/"
+  - "{paths.factor.result}/<style>/<factor_name>/analysis[_<groups>g]/<pool>/<raw|neutralized>/rebalance_{h}d/ (仅显式 backtest/backtest-all 时)"
   - "{paths.factor.result}/<style>/<factor_name>/artifacts/ (模型类因子可选)"
 ---
 
@@ -21,16 +21,18 @@ produces:
 
 ## 定位
 
-本 skill 负责 **standard factor 入库后的数据运维调度**：扫描标准因子、初始化或增量维护 score cache、刷新标准 score 回测与图表、查看状态、反查 matrix 更新影响面。
+本 skill 负责 **standard factor 入库后的数据运维调度**：扫描标准因子、初始化或增量维护 score cache、查看状态、反查 matrix 更新影响面。
+
+**默认规则 (2026-06-15)**: `init` / `update` / `update-all` 默认只计算并落库 raw score，不刷新回测/图表；`--skip-backtest` 仅作为旧脚本兼容参数保留。标准回测与图表是 score 的 deterministic 派生物，只能在用户明确要求“刷新回测/图表/analysis”时走 `backtest` / `backtest-all`，或显式在 score 更新命令加 `--with-backtest`。
 
 它不是 `/auto-factor-replicate:standard` 的替代品：
 
 | 入口 | 职责 | 主要产物 |
 |---|---|---|
 | `/auto-factor-replicate:standard` | 把 research 因子固化为 `.data/factor/code/.../factor.py`，做入库门控 | standard 代码包 + StateIndex 基本注册 |
-| `/auto-data:factor-standard` | 调度已入库 standard factor 的持续生产与状态维护 | `.data/factor/result/...` + 回测/图表 + 状态投影 |
+| `/auto-data:factor-standard` | 调度已入库 standard factor 的持续生产与状态维护 | `.data/factor/result/.../score.parquet` + `meta.md` + 状态投影 |
 
-本 skill **只调度**，不手写计算逻辑；deterministic 计算必须走 `data/pipeline/sources/factor_standard/cli.py`，由其内部调用 `FactorStandardPipeline`、`FactorRunner` 与 `quant_core.factor.backtest`。
+本 skill **只调度**，不手写计算逻辑；score 计算必须走 `data/pipeline/sources/factor_standard/cli.py`，由其内部调用 `FactorStandardPipeline` 与 `FactorRunner`。回测只在显式 `backtest` / `backtest-all` 阶段调用 `quant_core.factor.backtest`。
 
 ## 入口命令
 
@@ -79,7 +81,7 @@ produces:
 ## 每日定时维护 (deterministic, 无需 LLM)
 
 ```bash
-bin/factor_daily_maintenance.sh        # matrix 巡检重建 → update-all → watermark → StateIndex 摘要
+bin/factor_daily_maintenance.sh        # matrix 巡检重建 → update-all (score-only 默认) → watermark → StateIndex 摘要
 AQH_FACTOR_MAINT_JOBS=4 bin/factor_daily_maintenance.sh   # 因子层并行 4 进程
 ```
 
@@ -118,7 +120,8 @@ AQH_FACTOR_MAINT_JOBS=4 bin/factor_daily_maintenance.sh   # 因子层并行 4 �
 |---|---|
 | `--start YYYY-MM-DD --end YYYY-MM-DD` | 用户明确要求按某段历史窗口初始化 |
 | `--force` | 覆盖已有 score cache，必须先向用户确认 |
-| `--skip-backtest` | 只补 score，用户明确允许稍后刷新分析 |
+| `--skip-backtest` | 兼容旧脚本；当前数据维护默认已只补 score、不刷新 analysis |
+| `--with-backtest` | 显式要求在 score 更新后同步刷新 analysis；普通数据维护禁止使用 |
 | `--backtest-period N --backtest-groups N` | 用户明确要求非默认评估口径 |
 | `--artifact COMMAND:VALUE` | 模型类因子 `factor.py` 顶部注释或用户明确给出 artifact 语义 |
 
@@ -139,7 +142,7 @@ AQH_FACTOR_MAINT_JOBS=4 bin/factor_daily_maintenance.sh   # 因子层并行 4 �
 .venv/bin/python3 -m data.pipeline.sources.factor_standard.cli update-all -j 4
 ```
 
-`update-all -j` 只在 CLI 的拓扑层内并行。并行数未由用户指定时，保守使用串行；不要为了提速擅自开大。
+数据维护链直接使用 `init/update/update-all` 即为 score-only。只有用户明确要求时，才可用 `backtest/backtest-all` 或 `--with-backtest` 刷新回测派生产物。`update-all -j` 只在 CLI 的拓扑层内并行；并行数未由用户指定时，保守使用串行，不要为了提速擅自开大。
 
 ### 4. 回测与图表刷新
 
@@ -216,7 +219,7 @@ matrix 更新后，先查影响面再更新：
 .venv/bin/python3 -m data.pipeline.sources.factor_standard.cli state FACTOR_CODE
 ```
 
-批量更新 (update-all / 每日维护链) 之后必须跑全池水位体检并解释每一类非 at_watermark 项：
+批量 score 更新 (`update-all` / 每日维护链) 之后必须跑全池水位体检并解释每一类非 at_watermark 项：
 
 ```bash
 .venv/bin/python3 -m data.pipeline.sources.factor_standard.cli watermark
@@ -225,7 +228,7 @@ matrix 更新后，先查影响面再更新：
 验收重点：
 - `score.parquet` 存在，日期范围符合计划。
 - `meta.md` 已更新。
-- `analysis/<pool>/<raw|neutralized>/rebalance_{h}d/` 在需要回测时存在。
+- `analysis/<pool>/<raw|neutralized>/rebalance_{h}d/` 只在本次显式回测时检查；score-only 更新不得把 analysis 缺失视为失败。
   默认 20 组位于 `analysis/`; 5/10 组等非默认分组位于 `analysis_<groups>g/`。
 - `state` 中的 `next_action`、阻塞原因和运行记录与本次结果一致。
 - 批量任务需要汇总 done / skipped / failed，并把 failed 的错误逐项列出。
@@ -255,7 +258,7 @@ FACTOR_CODE:
 - action: init/update/backtest/status
 - status: done/skipped/failed/requires_training/blocked
 - score: path + date range + shape
-- analysis: analysis_10d_20g 是否刷新
+- analysis: score-only 时填 skipped_by_request；显式 backtest 时填 analysis 是否刷新
 - next_action: state 投影
 - follow-up: 需要用户判断的问题或下一步
 ```

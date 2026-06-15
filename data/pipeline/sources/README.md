@@ -32,7 +32,7 @@ sources/
     ├── cn_eq_barra_cne6/           BARRA CNE6 风险因子 (国君对齐)
     ├── cn_eq_barra_cne6_jianghai/  BARRA CNE6 (江海版本)
     ├── cn_eq_universe_membership/  A 股 universe 日频 membership matrix
-    └── cn_eq_stock_ms_1d/          A 股 1min → 日频微观结构 matrix
+    └── cn_eq_stock_ms_1d/          RiceQuant A 股 1min → 日频微观结构 matrix
 ```
 
 ## 新增数据源
@@ -86,7 +86,7 @@ L3 加密 API 逆向拉取, 代码不入 git (`skills/mysteel/scripts/fetch_data
 |--------|------|---------|
 | cn_eq_barra_cne6 | BARRA CNE6 风险因子 | `.cache/internal/cn_eq_barra_cne6/` |
 | cn_eq_universe_membership | RiceQuant 指数代码作全局 key、GILD 指数成分作默认事实源的日频成分矩阵 | `.data/matrix/gild_cn_eq_stock_universe_1d_*_member.parquet` |
-| cn_eq_stock_ms_1d | manual 1min raw 派生的 22 个日频微观结构 matrix | `.data/matrix/manual_cn_eq_stock_ms_1d_*.parquet` |
+| cn_eq_stock_ms_1d | RiceQuant `cn_cs_quote_1m` 派生的 22 个日频微观结构 matrix | `.data/matrix/ricequant_cn_eq_stock_ms_1d_*.parquet` |
 
 ## gangtise — 港股通开放平台
 

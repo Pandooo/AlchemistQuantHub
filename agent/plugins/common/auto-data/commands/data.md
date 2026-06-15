@@ -30,7 +30,7 @@
 | 入口 | 用途 | 阶段 |
 |---|---|---|
 | `/auto-data:matrix` | matrix 层唯一总入口 — routes/list/inspect/get/build/stale/delete/audit/catalog-rebuild | forward / lookup |
-| `/auto-data:factor-standard` | standard factor 运维调度 — score cache 初始化/增量更新/标准回测/状态/影响反查 | forward / align / backward |
+| `/auto-data:factor-standard` | standard factor 运维调度 — score cache 初始化/增量更新/状态/影响反查；标准回测需显式触发 | forward / align / backward |
 | `/auto-data:data-pipeline-update` | raw 更新后按血缘规划并执行 matrix → factor → strategy 全局增量更新 | forward / align / backward |
 | `/auto-data:align` | 五方一致性审计 (registry/raw/parquet/.md/CATALOG) | align |
 | `/auto-data:dq` | 数据质量检查 (full/incremental) | align |
@@ -44,13 +44,13 @@
   3. 若 raw 也不存在 → 调对应源 skill (gild/ricequant/...) 拉数据
   4. raw 拉好 → /auto-data:matrix (build) → matrix + .md 4 节
   5. raw 已更新后的全链路维护 → /auto-data:data-pipeline-update 规划 matrix/factor/strategy 拓扑更新
-  6. standard factor cache 维护 → /auto-data:factor-standard 调度 FactorRunner / score backtest
+  6. standard factor cache 维护 → /auto-data:factor-standard 调度 FactorRunner，只更新 score
 
 [align]
   7. /auto-data:factor-standard status/state 校验 score cache 与 StateIndex
   8. /auto-data:align 审计五方一致性
   9. /auto-data:dq 检查 matrix 数据质量
-  10. 报告写入 .data/dq_reports/<>__YYYY-MM-DD.json
+  10. 报告写入 .data/raw/dq_reports/<>__YYYY-MM-DD.json
 
 [backward]
   11. align/dq/status 通过 → 更新 data/registry.yaml + .data/raw/<source>/README.md + 状态投影
@@ -62,7 +62,7 @@
 ```
 任何数据需求:
 1. 优先查 matrix → /auto-data:matrix (search 操作)
-2. 查结果域 → 看 `config/settings.yaml` 的 `paths.factor.result` / `paths.strategy.result` 派生目录 (standard); research/临时产物查 `result/research/<author>/<name>/`, 杂项查 `.data/cache/<user>_<module>_<name>/`
+2. 查结果域 → 看 `config/settings.yaml` 的 `paths.factor.result` / `paths.strategy.result` 派生目录 (standard, 当前为 `.data/factor/result/` / `.data/strategy/result/`); research/临时产物查 `result/research/<author>/<name>/`, 杂项查 `.data/cache/<user>_<module>_<name>/`
 3. 都没 → 到 raw 检索, 找候选给用户判断
 4. 用户同意 → /auto-data:matrix (build 操作) 转换
 5. 三层都没 → 调源 skill 落 raw → 转 matrix
@@ -154,7 +154,7 @@ matrix 有写入时必须闭环:
 .venv/bin/python3 -m quant_core.state_index drift --unresolved
 ```
 
-然后用 `quant_core.data.align.audit()` 写 `.data/dq_reports/align__YYYY-MM-DD.json`, 并对本轮更新的 matrix 逐个跑 `quant_core.data.dq.check(..., mode="full")` 写 `.data/dq_reports/<matrix>__YYYY-MM-DD.json`。
+然后用 `quant_core.data.align.audit()` 写 `.data/raw/dq_reports/align__YYYY-MM-DD.json`, 并对本轮更新的 matrix 逐个跑 `quant_core.data.dq.check(..., mode="full")` 写 `.data/raw/dq_reports/<matrix>__YYYY-MM-DD.json`。
 
 汇报必须包含: raw 导入 source 与行数/文件数、matrix updated/blocked 数量、align 是否有 error、DQ 是否有 error、阻塞项下一步需要补哪个构建契约。
 

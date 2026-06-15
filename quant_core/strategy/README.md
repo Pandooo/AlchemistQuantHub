@@ -191,7 +191,7 @@ result = BuyAndHold().run(
 
 ## 已知缺口 (M2.x)
 
-- [ ] 1m 频率: 接 `.data/matrix/manual_cn_eq_stock_quote_1m_*`
+- [ ] 1m 频率: 接 `.data/matrix/ricequant_cn_eq_stock_quote_1m_*`
 - [ ] dividend/split 事件流 matrix 落地 (接口已就绪, 等 data 域接 raw)
 - [ ] is_suspended / is_st / delist_date matrix 字段落地 (接口已就绪)
 - [ ] 期货 / 主力合约切换

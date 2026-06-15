@@ -580,7 +580,7 @@ def check_duplicates(key: str, meta: dict) -> CheckResult:
 
     # 统计重复详情
     dup_df = df[dup_mask]
-    dup_groups = dup_df.groupby(unique_key).size()
+    dup_groups = dup_df.groupby(unique_key, dropna=False).size()
     num_groups = len(dup_groups)
 
     lines = [
