@@ -527,8 +527,9 @@ def main() -> int:
         return 2
 
     if args.only:
+        patterns = [p.strip() for p in args.only.split(",") if p.strip()]
         strategy_classes = [c for c in strategy_classes
-                            if fnmatch.fnmatch(c.strategy_code, args.only)]
+                            if any(fnmatch.fnmatch(c.strategy_code, p) for p in patterns)]
         if not strategy_classes:
             print(f"--only '{args.only}' 未匹配任何 strategy_code", file=sys.stderr)
             return 2

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Select, Spin, Empty, Tag, Table, Typography, DatePicker, Button } from 'antd';
+import { Select, Spin, Empty, Tag, Table, Typography, Button, DatePicker } from 'antd';
 import { UpOutlined, DownOutlined } from '@ant-design/icons';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -73,6 +73,7 @@ interface HoldingsData {
   stocks: StockHolding[];
   factors: FactorHolding[];
   available_dates: string[];
+  rebal_dates?: string[];
   factor_date?: string;
 }
 
@@ -101,6 +102,47 @@ const fmt2 = (v: number | string | null | undefined) => {
   if (isNaN(n)) return '-';
   return n.toFixed(2);
 };
+
+// ── Wave 分组定义 (Excess Return vs Excess MDD 散点配色; 模块级常量保证引用稳定) ──
+const WAVE_DEFS: { key: string; label: string; color: string; codes: string[] }[] = [
+  { key: 'w1', label: 'W1 基线·打分法', color: '#8c8c8c',
+    codes: ['R8_IC_K30', 'R8_ICIR_K30', 'R8_ICIR_WGT_K30', 'R8_EWM_WGT_K30',
+            'R8_COMP_WGT_K30', 'R8_COMP_WGT_K50', 'R8_EWMIR_WGT_K30', 'R8_ADAPT_WGT'] },
+  { key: 'w2', label: 'W2 因子数/窗口', color: '#2563eb',
+    codes: ['R8_ICIR_WGT_K20', 'R8_ICIR_WGT_K15', 'R8_ICIR_WGT_K40',
+            'R8_ICIR_WGT_K30_LB6', 'R8_COMP_WGT_K20', 'R8_ICIR_WGT_K30_N20'] },
+  { key: 'w3', label: 'W3 得分加权', color: '#52c41a',
+    codes: ['R8_ICIR_SW_K30', 'R8_COMP_SW_K20', 'R8_COMP_WGT_K25', 'R8_ICIR_WGT_K25',
+            'R8_ICIR_WGT_K30_LB18', 'R8_ICIR_SW_K25'] },
+  { key: 'w4', label: 'W4 收益夏普融合', color: '#fa541c',
+    codes: ['R8_RETSH_WGT_K30', 'R8_RETSH_SW_K30', 'R8_BLEND50_SW_K30', 'R8_BLEND70_SW_K30',
+            'R8_BLEND30_SW_K30', 'R8_BLEND50_SW_K20', 'R8_RETSH_SW_K20'] },
+  { key: 'w5', label: 'W5 交叉优选', color: '#722ed1',
+    codes: ['R8_COMP_SW_K25', 'R8_COMP_SW_K15', 'R8_ICIR_SW_K20', 'R8_COMP_SW_K20_N40',
+            'R8_COMP_WGT_K20_N40', 'R8_COMP_SW_K20_LB6', 'R8_BLEND30_SW_K25', 'R8_COMP_SW_K20_EWM2'] },
+  { key: 'w6', label: 'W6 趋势·极致K', color: '#d4380d',
+    codes: ['R8_SLOPE_SW_K20', 'R8_TSTAT_SW_K20', 'R8_SCOMP_SW_K20', 'R8_SCOMP_SW_K20_EWM2',
+            'R8_MULTIZ_SW_K20', 'R8_ICMOM_SW_K20', 'R8_COMP_SW_K10_EWM2', 'R8_COMP_SW_K7_EWM2',
+            'R8_COMP_SW_K5_EWM2', 'R8_SCOMP_SW_K10_EWM2', 'R8_SCOMP_SW_K5', 'R8_MDDADJ_SW_K20'] },
+  { key: 'w7', label: 'W7 锐度提升', color: '#13c2c2',
+    codes: ['R8_ZTHRESH_SW', 'R8_ZTHRESH_TIGHT_SW',
+            'R8_DUALMOM_SW_K15', 'R8_DUALMOM_SW_K10', 'R8_DUALMOM_SW_K7',
+            'R8_HITRATE_SW_K15', 'R8_HITRATE_SW_K10', 'R8_HITRATE_TIGHT_SW_K10',
+            'R8_ROBUST_SW_K15', 'R8_ROBUST_SW_K10',
+            'R8_COMP_SW_K7', 'R8_MULTIZ_SW_K10', 'R8_MULTIZ_SW_K7'] },
+  { key: 'w8', label: 'W8 结构杠杆', color: '#eb2f96',
+    codes: ['R8_ASYM_SW_K20', 'R8_ASYM_SW_K15',
+            'R8_CROWD_SW_K20', 'R8_CROWD_SW_K15', 'R8_CROWD_HI_SW_K20',
+            'R8_REGIME_SW_K20', 'R8_REGIME_SW_K15', 'R8_REGIME_BETA_SW_K20',
+            'R8_COMP_CSN_SW_K20', 'R8_COMP_DEDUP_SW_K20', 'R8_COMP_DEDUP_SW_K15'] },
+  { key: 'w9', label: 'W9 精简·高频微调', color: '#fa8c16',
+    codes: ['R8_COMP_SW_K3_EWM2', 'R8_COMP_CSN_SW_K3_EWM2', 'R8_COMP_CSN_SW_K5_EWM2',
+            'R8_ICIR_SW_K3', 'R8_ICIR_SW_K5', 'R8_ZTHRESH_U_SW', 'R8_COMP_SW_K3', 'R8_COMP_SW_K5',
+            'R8_COMP_SW_K10_EWM2_W5', 'R8_COMP_SW_K10_EWM2_W10', 'R8_COMP_SW_K10_EWM2_W20',
+            'R8_COMP_CSN_SW_K5_EWM2_W10', 'R8_BLEND30_SW_K30_W10',
+            'R8_COMP_SW_K10_EWM2_BM', 'R8_COMP_CSN_SW_K5_EWM2_BM',
+            'R8_COMP_SW_K10_EWM2_BM_W10', 'R8_COMP_CSN_SW_K5_EWM2_BM_W10'] },
+];
 
 const StrategyBacktest: React.FC<BacktestProps> = ({ strategyKey, initialRound }) => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -328,45 +370,6 @@ const StrategyBacktest: React.FC<BacktestProps> = ({ strategyKey, initialRound }
   }, [factorsData]);
 
   // ── Excess Return vs Excess MDD Scatter ──
-  const WAVE_DEFS: { key: string; label: string; color: string; codes: string[] }[] = [
-    { key: 'w1', label: 'W1 baseline', color: '#8c8c8c',
-      codes: ['R8_IC_K30', 'R8_ICIR_K30', 'R8_ICIR_WGT_K30', 'R8_EWM_WGT_K30',
-              'R8_COMP_WGT_K30', 'R8_COMP_WGT_K50', 'R8_EWMIR_WGT_K30', 'R8_ADAPT_WGT'] },
-    { key: 'w2', label: 'W2 K/LB/N', color: '#2563eb',
-      codes: ['R8_ICIR_WGT_K20', 'R8_ICIR_WGT_K15', 'R8_ICIR_WGT_K40',
-              'R8_ICIR_WGT_K30_LB6', 'R8_COMP_WGT_K20', 'R8_ICIR_WGT_K30_N20'] },
-    { key: 'w3', label: 'W3 score-wgt', color: '#52c41a',
-      codes: ['R8_ICIR_SW_K30', 'R8_COMP_SW_K20', 'R8_COMP_WGT_K25', 'R8_ICIR_WGT_K25',
-              'R8_ICIR_WGT_K30_LB18', 'R8_ICIR_SW_K25'] },
-    { key: 'w4', label: 'W4 fret+blend', color: '#fa541c',
-      codes: ['R8_RETSH_WGT_K30', 'R8_RETSH_SW_K30', 'R8_BLEND50_SW_K30', 'R8_BLEND70_SW_K30',
-              'R8_BLEND30_SW_K30', 'R8_BLEND50_SW_K20', 'R8_RETSH_SW_K20'] },
-    { key: 'w5', label: 'W5 cross-opt', color: '#722ed1',
-      codes: ['R8_COMP_SW_K25', 'R8_COMP_SW_K15', 'R8_ICIR_SW_K20', 'R8_COMP_SW_K20_N40',
-              'R8_COMP_WGT_K20_N40', 'R8_COMP_SW_K20_LB6', 'R8_BLEND30_SW_K25', 'R8_COMP_SW_K20_EWM2'] },
-    { key: 'w6', label: 'W6 trend+extremeK', color: '#d4380d',
-      codes: ['R8_SLOPE_SW_K20', 'R8_TSTAT_SW_K20', 'R8_SCOMP_SW_K20', 'R8_SCOMP_SW_K20_EWM2',
-              'R8_MULTIZ_SW_K20', 'R8_ICMOM_SW_K20', 'R8_COMP_SW_K10_EWM2', 'R8_COMP_SW_K7_EWM2',
-              'R8_COMP_SW_K5_EWM2', 'R8_SCOMP_SW_K10_EWM2', 'R8_SCOMP_SW_K5', 'R8_MDDADJ_SW_K20'] },
-    { key: 'w7', label: 'W7 sharpness', color: '#13c2c2',
-      codes: ['R8_ZTHRESH_SW', 'R8_ZTHRESH_TIGHT_SW',
-              'R8_DUALMOM_SW_K15', 'R8_DUALMOM_SW_K10', 'R8_DUALMOM_SW_K7',
-              'R8_HITRATE_SW_K15', 'R8_HITRATE_SW_K10', 'R8_HITRATE_TIGHT_SW_K10',
-              'R8_ROBUST_SW_K15', 'R8_ROBUST_SW_K10',
-              'R8_COMP_SW_K7', 'R8_MULTIZ_SW_K10', 'R8_MULTIZ_SW_K7'] },
-    { key: 'w8', label: 'W8 structural', color: '#eb2f96',
-      codes: ['R8_ASYM_SW_K20', 'R8_ASYM_SW_K15',
-              'R8_CROWD_SW_K20', 'R8_CROWD_SW_K15', 'R8_CROWD_HI_SW_K20',
-              'R8_REGIME_SW_K20', 'R8_REGIME_SW_K15', 'R8_REGIME_BETA_SW_K20',
-              'R8_COMP_CSN_SW_K20', 'R8_COMP_DEDUP_SW_K20', 'R8_COMP_DEDUP_SW_K15'] },
-    { key: 'w9', label: 'W9 concentr+weekly', color: '#fa8c16',
-      codes: ['R8_COMP_SW_K3_EWM2', 'R8_COMP_CSN_SW_K3_EWM2', 'R8_COMP_CSN_SW_K5_EWM2',
-              'R8_ICIR_SW_K3', 'R8_ICIR_SW_K5', 'R8_ZTHRESH_U_SW', 'R8_COMP_SW_K3', 'R8_COMP_SW_K5',
-              'R8_COMP_SW_K10_EWM2_W5', 'R8_COMP_SW_K10_EWM2_W10', 'R8_COMP_SW_K10_EWM2_W20',
-              'R8_COMP_CSN_SW_K5_EWM2_W10', 'R8_BLEND30_SW_K30_W10',
-              'R8_COMP_SW_K10_EWM2_BM', 'R8_COMP_CSN_SW_K5_EWM2_BM',
-              'R8_COMP_SW_K10_EWM2_BM_W10', 'R8_COMP_CSN_SW_K5_EWM2_BM_W10'] },
-  ];
   const WAVE_MAP = useMemo(() => {
     const m: Record<string, typeof WAVE_DEFS[0]> = {};
     for (const w of WAVE_DEFS) for (const c of w.codes) m[c] = w;
@@ -452,7 +455,7 @@ const StrategyBacktest: React.FC<BacktestProps> = ({ strategyKey, initialRound }
       credits: { enabled: false },
       legend: {
         enabled: true, layout: 'horizontal', align: 'left', verticalAlign: 'top',
-        floating: true, x: 0, y: 16,
+        floating: false, x: 0, y: 0, margin:0,
         itemStyle: { fontSize: '10px' }, symbolWidth: 10, itemDistance: 10,
       },
       xAxis: {
@@ -625,14 +628,18 @@ const StrategyBacktest: React.FC<BacktestProps> = ({ strategyKey, initialRound }
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
             <Text strong style={{ fontSize: 13 }}>持仓明细</Text>
             <DatePicker size="small"
-              value={holdingsDate ? dayjs(holdingsDate) : (holdingsData.date ? dayjs(holdingsData.date) : undefined)}
+              placeholder="调仓日(月末)"
+              value={holdingsDate ? dayjs(holdingsDate) : (holdingsData.factor_date ? dayjs(holdingsData.factor_date) : (holdingsData.date ? dayjs(holdingsData.date) : undefined))}
               onChange={(d) => setHoldingsDate(d ? d.format('YYYY-MM-DD') : '')}
+              disabledDate={holdingsData.rebal_dates && holdingsData.rebal_dates.length > 0
+                ? (cur) => !holdingsData.rebal_dates!.includes(cur.format('YYYY-MM-DD'))
+                : undefined}
               style={{ width: 140 }} />
             <Text type="secondary" style={{ fontSize: 11 }}>
-              {holdingsData.stocks.length} 只个股 · {holdingsData.factors.length} 只因子
+              调仓日 {holdingsData.factor_date || holdingsData.date} · {holdingsData.stocks.length} 只个股 · {holdingsData.factors.length} 只因子
             </Text>
           </div>
-          <div style={{ display: 'flex', gap: 12 }}>
+          <div className="holdings-tables" style={{ display: 'flex', gap: 12 }}>
             {/* 个股持仓 3/4 */}
             <div style={{ flex: 3, minWidth: 0 }}>
               {holdingsData.stocks.length > 0 && (
@@ -695,7 +702,7 @@ const StrategyBacktest: React.FC<BacktestProps> = ({ strategyKey, initialRound }
                       render: (v: string | undefined) => v ? <Tag color={STATUS_COLORS[v] || 'default'} style={{ fontSize: 9, margin: 0, padding: '0 3px' }}>{v}</Tag> : null,
                     },
                   ]}
-                  size="small" pagination={false} scroll={{ y: 300 }}
+                  size="small" pagination={false} scroll={{ x: 'max-content', y: 300 }}
                 />
               )}
             </div>
