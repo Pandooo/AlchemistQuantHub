@@ -7,7 +7,7 @@
     python cli.py ricequant update cn_cs_quote_1d
     python cli.py ricequant backfill-fields cn_cs_fin/bs/ALL --fields new_field_a,new_field_b
     python cli.py ricequant backfill-wide-columns cn_risk_specific_return_1d --dry-run
-    python cli.py ricequant run-all-factors --start-year 2010 --end-year 2026
+    python cli.py ricequant run-all-factors --start-year 2010 --end-year 2026 --category eod_indicator
     python cli.py ricequant clean cn_cs_fin/cf/ALL -y 2020 2021
     python cli.py ricequant verify cn_cs_fin/cf/ALL
     python cli.py ricequant status --schema
@@ -211,11 +211,14 @@ def backfill_wide_columns(
 @click.option("--years", "-y", multiple=True, type=int, help="限定年份；多值时仍按倒序执行")
 @click.option("--start-year", type=int, default=2010, show_default=True, help="不传 --years 时的起始年份")
 @click.option("--end-year", type=int, default=None, help="不传 --years 时的结束年份，默认当前年")
-@click.option("--field-chunk-size", type=int, default=1000, show_default=True, help="每个 chunk 的因子字段数")
+@click.option("--field-chunk-size", type=int, default=1000, show_default=True, help="每次 API 请求的因子字段数")
 @click.option("--code-batch-size", type=int, default=200, show_default=True, help="每次请求的股票代码数")
-@click.option("--dataset-root", default="cn_cs_factor_all_1d_chunk1000", show_default=True, help="raw 落盘根目录")
-@click.option("--limit-chunks", type=int, default=None, help="仅运行前 N 个字段 chunk，用于 smoke/续跑")
-@click.option("--workers", type=int, default=1, show_default=True, help="同一 chunk 内并行拉取的进程数")
+@click.option("--dataset-root", default="cn_cs_factor_1d", show_default=True, help="raw 落盘根目录")
+@click.option("--layout", type=click.Choice(["auto", "category", "chunk"]), default="auto", show_default=True, help="all-factor 物理布局")
+@click.option("--category", "categories", multiple=True, help="仅运行指定因子分类；可重复传入或逗号分隔")
+@click.option("--limit-categories", type=int, default=None, help="仅运行前 N 个因子分类，用于 smoke/续跑")
+@click.option("--limit-chunks", type=int, default=None, help="chunk 布局下仅运行前 N 个字段 chunk")
+@click.option("--workers", type=int, default=1, show_default=True, help="同一分类字段块内并行拉取的进程数")
 @click.option("--force", is_flag=True, help="忽略已有 schema，强制重拉")
 def run_all_factors(
     years: tuple[int, ...],
@@ -224,11 +227,14 @@ def run_all_factors(
     field_chunk_size: int,
     code_batch_size: int,
     dataset_root: str,
+    layout: str,
+    categories: tuple[str, ...],
+    limit_categories: int | None,
     limit_chunks: int | None,
     workers: int,
     force: bool,
 ):
-    """按字段 chunk 下载 RQData get_factor 全量 A 股日频因子。"""
+    """按因子分类维护 RQData get_factor 全量 A 股日频因子。"""
     _setup_logging()
     from data.pipeline.sources.ricequant.pipeline import RqPipeline
 
@@ -240,13 +246,17 @@ def run_all_factors(
         field_chunk_size=field_chunk_size,
         code_batch_size=code_batch_size,
         dataset_root=dataset_root,
+        layout=layout,
+        categories=list(categories) or None,
+        limit_categories=limit_categories,
         limit_chunks=limit_chunks,
         workers=workers,
         force=force,
     )
     click.echo(
         f"全量因子下载结束: factors={result['factor_count']:,} "
-        f"chunks={result['chunk_count']} completed={len(result['completed'])} "
+        f"pipelines={result.get('pipeline_count', result['chunk_count'])} "
+        f"completed={len(result['completed'])} "
         f"skipped={len(result['skipped'])} empty={len(result['empty'])} "
         f"quota_stopped={result['quota_stopped']}"
     )
@@ -254,20 +264,26 @@ def run_all_factors(
 
 @cli.command("update-all-factors")
 @click.option("--years", "-y", multiple=True, type=int, help="限定年份；默认当前年")
-@click.option("--field-chunk-size", type=int, default=1000, show_default=True, help="每个 chunk 的因子字段数")
+@click.option("--field-chunk-size", type=int, default=1000, show_default=True, help="每次 API 请求的因子字段数")
 @click.option("--code-batch-size", type=int, default=200, show_default=True, help="每次请求的股票代码数")
-@click.option("--dataset-root", default="cn_cs_factor_all_1d_chunk1000", show_default=True, help="raw 落盘根目录")
-@click.option("--limit-chunks", type=int, default=None, help="仅运行前 N 个字段 chunk，用于 smoke/续跑")
-@click.option("--workers", type=int, default=1, show_default=True, help="同一 chunk 内并行拉取的进程数")
+@click.option("--dataset-root", default="cn_cs_factor_1d", show_default=True, help="raw 落盘根目录")
+@click.option("--layout", type=click.Choice(["auto", "category", "chunk"]), default="auto", show_default=True, help="all-factor 物理布局")
+@click.option("--category", "categories", multiple=True, help="仅更新指定因子分类；可重复传入或逗号分隔")
+@click.option("--limit-categories", type=int, default=None, help="仅更新前 N 个因子分类，用于 smoke/续跑")
+@click.option("--limit-chunks", type=int, default=None, help="chunk 布局下仅运行前 N 个字段 chunk")
+@click.option("--workers", type=int, default=1, show_default=True, help="同一分类字段块内并行拉取的进程数")
 def update_all_factors(
     years: tuple[int, ...],
     field_chunk_size: int,
     code_batch_size: int,
     dataset_root: str,
+    layout: str,
+    categories: tuple[str, ...],
+    limit_categories: int | None,
     limit_chunks: int | None,
     workers: int,
 ):
-    """按已有 stockpart parquet 最大日期增量刷新 RQData get_factor 全量 A 股日频因子。"""
+    """按因子分类增量刷新 RQData get_factor 全量 A 股日频因子。"""
     _setup_logging()
     from data.pipeline.sources.ricequant.pipeline import RqPipeline
 
@@ -277,12 +293,16 @@ def update_all_factors(
         field_chunk_size=field_chunk_size,
         code_batch_size=code_batch_size,
         dataset_root=dataset_root,
+        layout=layout,
+        categories=list(categories) or None,
+        limit_categories=limit_categories,
         limit_chunks=limit_chunks,
         workers=workers,
     )
     click.echo(
         f"全量因子增量刷新结束: factors={result['factor_count']:,} "
-        f"chunks={result['chunk_count']} completed={len(result['completed'])} "
+        f"pipelines={result.get('pipeline_count', result['chunk_count'])} "
+        f"completed={len(result['completed'])} "
         f"skipped={len(result['skipped'])} empty={len(result['empty'])} "
         f"quota_stopped={result['quota_stopped']}"
     )

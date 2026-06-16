@@ -344,6 +344,28 @@ const StrategyBacktest: React.FC<BacktestProps> = ({ strategyKey, initialRound }
     { key: 'w5', label: 'W5 cross-opt', color: '#722ed1',
       codes: ['R8_COMP_SW_K25', 'R8_COMP_SW_K15', 'R8_ICIR_SW_K20', 'R8_COMP_SW_K20_N40',
               'R8_COMP_WGT_K20_N40', 'R8_COMP_SW_K20_LB6', 'R8_BLEND30_SW_K25', 'R8_COMP_SW_K20_EWM2'] },
+    { key: 'w6', label: 'W6 trend+extremeK', color: '#d4380d',
+      codes: ['R8_SLOPE_SW_K20', 'R8_TSTAT_SW_K20', 'R8_SCOMP_SW_K20', 'R8_SCOMP_SW_K20_EWM2',
+              'R8_MULTIZ_SW_K20', 'R8_ICMOM_SW_K20', 'R8_COMP_SW_K10_EWM2', 'R8_COMP_SW_K7_EWM2',
+              'R8_COMP_SW_K5_EWM2', 'R8_SCOMP_SW_K10_EWM2', 'R8_SCOMP_SW_K5', 'R8_MDDADJ_SW_K20'] },
+    { key: 'w7', label: 'W7 sharpness', color: '#13c2c2',
+      codes: ['R8_ZTHRESH_SW', 'R8_ZTHRESH_TIGHT_SW',
+              'R8_DUALMOM_SW_K15', 'R8_DUALMOM_SW_K10', 'R8_DUALMOM_SW_K7',
+              'R8_HITRATE_SW_K15', 'R8_HITRATE_SW_K10', 'R8_HITRATE_TIGHT_SW_K10',
+              'R8_ROBUST_SW_K15', 'R8_ROBUST_SW_K10',
+              'R8_COMP_SW_K7', 'R8_MULTIZ_SW_K10', 'R8_MULTIZ_SW_K7'] },
+    { key: 'w8', label: 'W8 structural', color: '#eb2f96',
+      codes: ['R8_ASYM_SW_K20', 'R8_ASYM_SW_K15',
+              'R8_CROWD_SW_K20', 'R8_CROWD_SW_K15', 'R8_CROWD_HI_SW_K20',
+              'R8_REGIME_SW_K20', 'R8_REGIME_SW_K15', 'R8_REGIME_BETA_SW_K20',
+              'R8_COMP_CSN_SW_K20', 'R8_COMP_DEDUP_SW_K20', 'R8_COMP_DEDUP_SW_K15'] },
+    { key: 'w9', label: 'W9 concentr+weekly', color: '#fa8c16',
+      codes: ['R8_COMP_SW_K3_EWM2', 'R8_COMP_CSN_SW_K3_EWM2', 'R8_COMP_CSN_SW_K5_EWM2',
+              'R8_ICIR_SW_K3', 'R8_ICIR_SW_K5', 'R8_ZTHRESH_U_SW', 'R8_COMP_SW_K3', 'R8_COMP_SW_K5',
+              'R8_COMP_SW_K10_EWM2_W5', 'R8_COMP_SW_K10_EWM2_W10', 'R8_COMP_SW_K10_EWM2_W20',
+              'R8_COMP_CSN_SW_K5_EWM2_W10', 'R8_BLEND30_SW_K30_W10',
+              'R8_COMP_SW_K10_EWM2_BM', 'R8_COMP_CSN_SW_K5_EWM2_BM',
+              'R8_COMP_SW_K10_EWM2_BM_W10', 'R8_COMP_CSN_SW_K5_EWM2_BM_W10'] },
   ];
   const WAVE_MAP = useMemo(() => {
     const m: Record<string, typeof WAVE_DEFS[0]> = {};
@@ -436,7 +458,7 @@ const StrategyBacktest: React.FC<BacktestProps> = ({ strategyKey, initialRound }
       xAxis: {
         title: { text: '超额年化 (%)' },
         gridLineWidth: 1, gridLineDashStyle: 'Dash', gridLineColor: 'rgba(125,125,125,0.22)',
-        min: xMin, max: xMax,
+        // min: xMin, max: xMax,
         startOnTick: false, endOnTick: false,
         plotLines: [
           { value: 0, color: 'rgba(125,125,125,0.4)', width: 1, dashStyle: 'Dash', zIndex: 1 },
@@ -459,7 +481,7 @@ const StrategyBacktest: React.FC<BacktestProps> = ({ strategyKey, initialRound }
       yAxis: {
         title: { text: '超额回撤 (%)' },
         gridLineWidth: 1, gridLineDashStyle: 'Dash', gridLineColor: 'rgba(125,125,125,0.22)',
-        min: yMin, max: yMax,
+        // min: yMin, max: yMax,
         startOnTick: false, endOnTick: false,
         plotLines: [
           { value: 0, color: 'rgba(125,125,125,0.4)', width: 1, dashStyle: 'Dash', zIndex: 1 },
