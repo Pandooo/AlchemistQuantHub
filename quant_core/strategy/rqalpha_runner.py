@@ -123,7 +123,9 @@ class RQAlphaPlusRunner(BacktestRunner):
         frequency: str = "1d",
         matching_type: str = "current_bar",
         slippage_model: str = "PriceRatioSlippage",
-        # 交易成本
+        # 交易成本 — 默认走平台统一单边费率 (回测铁律: 单边千 1.5, 见 rqalpha_bridge.cost)
+        single_side_cost: Optional[float] = None,
+        use_flat_rate_cost: bool = True,
         commission_multiplier: float = 1.0,
         tax_multiplier: float = 1.0,
         # 账户行为
@@ -171,8 +173,14 @@ class RQAlphaPlusRunner(BacktestRunner):
         slippage_model : "PriceRatioSlippage" (默认) / "TickSizeSlippage"
 
         — 交易成本 (sys_transaction_cost) —
-        commission_multiplier : 佣金乘数, 同时作用 stock / futures (1.0 = 万三佣金 + 千一印花税)
-        tax_multiplier : 印花税乘数 (1.0 = 千一; 临时降税场景调小)
+        single_side_cost : 平台统一单边综合费率 (买卖对称, 含税, 纯比例). None=用回测铁律默认 0.0015
+            (单边千 1.5); 0.0=零费率; 传具体比例=自定义. use_flat_rate_cost=True 时生效,
+            此时忽略 commission_multiplier / tax_multiplier.
+        use_flat_rate_cost : True (默认) 走单边对称固定费率 (回测铁律, 禁用 rqalpha 乘数模型);
+            False 回退 rqalpha 乘数费率模型 (逃生口, 仅特殊兼容场景)
+        commission_multiplier : [仅 use_flat_rate_cost=False 生效] 佣金乘数, 作用 stock / futures
+            (rqalpha cn stock 默认佣金率 0.0008/万8, 双边收取)
+        tax_multiplier : [仅 use_flat_rate_cost=False 生效] 印花税乘数 (rqalpha 默认 tax_rate 0.0005, 仅卖出)
 
         — 账户行为 (sys_accounts) —
         stock_t1 : A 股 T+1 默认 True; 高频测试 / 港股 / 期货可置 False
@@ -248,6 +256,33 @@ class RQAlphaPlusRunner(BacktestRunner):
         elif getattr(strategy, "strategy_code", None):
             analyser_cfg["strategy_name"] = strategy.strategy_code
 
+        # 交易成本 mod — 默认走平台统一单边费率 (回测铁律), 禁用 rqalpha 乘数模型
+        if use_flat_rate_cost:
+            from quant_core.data.rqalpha_bridge.cost import (
+                FLAT_RATE_COST_MOD_LIB,
+                SINGLE_SIDE_COST,
+            )
+
+            rate = SINGLE_SIDE_COST if single_side_cost is None else float(single_side_cost)
+            cost_mods: dict[str, Any] = {
+                "sys_transaction_cost": {"enabled": False},
+                "flat_rate_cost": {
+                    "lib": FLAT_RATE_COST_MOD_LIB,
+                    "enabled": True,
+                    "single_side_cost": rate,
+                    "priority": 60,
+                },
+            }
+        else:
+            cost_mods = {
+                "sys_transaction_cost": {
+                    "enabled": True,
+                    "stock_commission_multiplier": commission_multiplier,
+                    "futures_commission_multiplier": commission_multiplier,
+                    "tax_multiplier": tax_multiplier,
+                },
+            }
+
         config: dict[str, Any] = {
             "base": {
                 "start_date": _as_date_str(start_date),
@@ -261,12 +296,7 @@ class RQAlphaPlusRunner(BacktestRunner):
                 "sys_analyser": analyser_cfg,
                 "sys_progress": {"enabled": False},
                 "sys_simulation": sim_cfg,
-                "sys_transaction_cost": {
-                    "enabled": True,
-                    "stock_commission_multiplier": commission_multiplier,
-                    "futures_commission_multiplier": commission_multiplier,
-                    "tax_multiplier": tax_multiplier,
-                },
+                **cost_mods,
                 "sys_accounts": {
                     "enabled": True,
                     "stock_t1": stock_t1,

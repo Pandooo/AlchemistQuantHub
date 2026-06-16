@@ -457,7 +457,7 @@ RQAlphaPlusRunner.run 命名暴露 ~24 个常用参数 (覆盖 rqalpha 总 ~60 �
 | 区间/资金 | `start_date / end_date / initial_cash / stock_starting_cash / future_starting_cash / init_positions` | 区间, 主账户初始资金, 分账户, 初始持仓 |
 | 基准/universe | `benchmark / universe` | 基准 obid + universe 限定 |
 | 撮合 (sys_simulation) | `frequency / matching_type / slippage_model` | 频率 / 撮合方式 (current_bar/vwap/next_bar) / 滑点模型 (PriceRatio/TickSize) |
-| 成本 (sys_transaction_cost) | `commission_multiplier / tax_multiplier` | 佣金 / 印花税 乘数 |
+| 成本 (费率铁律 P13) | `single_side_cost / use_flat_rate_cost` | 默认单边千 1.5 对称含税纯比例 (use_flat_rate_cost=True); `commission_multiplier / tax_multiplier` 仅逃生口 (use_flat_rate_cost=False) 生效 |
 | 账户 (sys_accounts) | `stock_t1 / dividend_reinvestment / validate_cash` | T+1 开关 / 分红再投资 / 现金风控 (做空时关) |
 | 输出 (sys_analyser) | `strategy_name / output_file / report_save_path / log_level / plot / plot_save_file` | 报告名 / 结果 pickle / CSV 报告目录 / 日志级 / 图 |
 | 数据合约 | `matrix_root / stock_fields / index_fields / listed_date_mapping` | matrix 根 + 字段映射覆盖 |

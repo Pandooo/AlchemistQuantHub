@@ -217,8 +217,7 @@ def _run_single(spec: _RunSpec) -> tuple[str, pd.Series | None]:
             initial_cash=100_000_000.0,
             benchmark=None,
             universe=spec.universe,
-            commission_multiplier=0.0,
-            tax_multiplier=0.0,
+            # 费率统一铁律: 走 RQAlphaPlusRunner 默认单边千 1.5 (use_flat_rate_cost), 因子分层不再零费率
             constraints=BacktestConstraints.optimistic(),
             stock_fields=STOCK_FIELDS,
             listed_date_mapping=LISTED_DATE_MAPPING,
