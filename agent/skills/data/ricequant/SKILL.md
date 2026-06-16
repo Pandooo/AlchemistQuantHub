@@ -226,9 +226,20 @@ Phase 3 — 宏观/风险因子/Alt-data
 
 # 字段侧历史补全 (大表按需落库新增指标; 只请求指定字段并并回已有年度 parquet)
 # 注: cn_cs_factor_{financial,valuation,profitability,technical}_1d 已退役
-#     全量因子库 cn_cs_factor_1d (13,482 因子) 替代
+#     全量因子库 cn_cs_factor_1d (13,482 因子, 按官方类型子目录分库) 替代
 .venv/bin/python3 data/pipeline/sources/ricequant/cli.py backfill-fields "cn_cs_fin/bs/ALL" \
   --fields "new_field_a,new_field_b"
+
+# 全量因子库分类增量更新 (默认维护 cn_cs_factor_1d/<category>/{year}.parquet)
+.venv/bin/python3 data/pipeline/sources/ricequant/cli.py update-all-factors
+
+# 只更新指定分类；可重复传入 --category 或用逗号分隔
+.venv/bin/python3 data/pipeline/sources/ricequant/cli.py update-all-factors \
+  --category eod_indicator --category financial_indicator
+
+# 旧 chunk 根目录仅作兼容/备份续跑，需显式指定
+.venv/bin/python3 data/pipeline/sources/ricequant/cli.py update-all-factors \
+  --layout chunk --dataset-root cn_cs_factor_all_1d_chunk1000
 
 # schema 损坏或需要全量重建时才强制 replace；字段扩展优先用 backfill-fields
 .venv/bin/python3 data/pipeline/sources/ricequant/cli.py run "cn_cs_fin/cf/ALL" --force --replace

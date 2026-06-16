@@ -69,10 +69,9 @@
 
 ### 6.5 commission 设置
 
-- commission_multiplier: `{1.0 | 自定义值}`
-- rqalpha 基础佣金率 = 0.0008/side, multiplier 仅缩放佣金不缩放印花税
-- 双边实际费率 = {计算说明}
-- 与报告目标费率的偏差: {说明}
+- 交易费率: 平台铁律 (CLAUDE.md P13) — 单边千 1.5 (0.0015), 买卖对称、含印花税、纯比例, round-trip = 0.003
+- 落地: `RQAlphaPlusRunner(use_flat_rate_cost=True)` 统一注入, **SPEC 不声明 commission_multiplier**
+- 与报告目标费率的偏差: {报告 X vs 铁律 30bps round-trip, 只记录方向}
 
 ### 6.6 extra_mods (rqalpha mod 覆盖)
 

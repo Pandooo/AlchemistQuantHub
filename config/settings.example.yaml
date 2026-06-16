@@ -76,9 +76,9 @@ quant_core:
   backtest:
     default_engine: rqalpha    # rqalpha / qlib
     cost_model:
-      stamp_tax: 0.001
-      commission: 0.0003
-      min_commission: 5.0
+      # 回测铁律: 单边综合费率 (买卖对称, 含税, 纯比例, 无最低佣金). 一次调仓 round-trip = 2 × single_side_cost.
+      # 落地源: quant_core.data.rqalpha_bridge.cost.SINGLE_SIDE_COST (rqalpha 引擎统一注入).
+      single_side_cost: 0.0015
 
 # Web 平台 (M3+)
 web:

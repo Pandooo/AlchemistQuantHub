@@ -1,8 +1,8 @@
 # cn_eq_stock_ms_1d — A 股分钟线日度微观结构特征
 
-本目录是内部计算型 matrix 派生管线。它读取 `.data/raw/ricequant/cn_cs_quote_1m/` 的 1 分钟行情，压缩为 22 个日频 microstructure 特征，并通过 `quant_core.data.matrix.MatrixBuilder` 写入 `.data/matrix/ricequant_cn_eq_stock_ms_1d_*.parquet`。
+本目录是内部计算型 matrix 派生管线。它读取 `.data/raw/ricequant/cn_cs_quote_1m/` 的 1 分钟行情，压缩为 22 个日频 microstructure 特征，并通过 `quant_core.data.matrix.MatrixBuilder` 写入 `.data/matrix/manual_cn_eq_stock_ms_1d_*.parquet`。
 
-注意：上游 raw 由 RiceQuant 管线维护；本管线只负责在 raw 已经落地后，把 raw 安全转换成可被 factor/strategy 消费的 matrix。
+注意：上游 raw 由 RiceQuant 管线维护；matrix 前缀暂保留 `manual_` 只为兼容既有 `Dependency`，不再表示 raw 来源。
 
 ## 使用
 
@@ -27,7 +27,7 @@
 输出 matrix 命名为：
 
 ```text
-ricequant_cn_eq_stock_ms_1d_{feature}
+manual_cn_eq_stock_ms_1d_{feature}
 ```
 
 其中 feature 包含 `ret_mean`、`ret_std`、`ret_skew`、`ret_kurt`、`intraday_ret`、`overnight_ret`、`high_low_range`、`upper_shadow`、`lower_shadow`、`body_pct`、`volume_mean`、`volume_std`、`volume_morning_pct`、`volume_close_pct`、`vwap_close_ratio`、`corr_ret_vol`、`corr_ret_dvol`、`up_vol_ratio`、`extreme_ret_sum`、`jump_count`、`sdvhhi`、`sdvvol`。
@@ -38,7 +38,7 @@ ricequant_cn_eq_stock_ms_1d_{feature}
 |---|---|
 | 上游 raw | `.data/raw/ricequant/cn_cs_quote_1m/{year}.parquet` |
 | 转换入口 | `build_ms_matrices.py` / `cli.py` |
-| 下游 matrix | `.data/matrix/ricequant_cn_eq_stock_ms_1d_*.parquet` |
+| 下游 matrix | `.data/matrix/manual_cn_eq_stock_ms_1d_*.parquet` |
 | 主要消费方 | `factor/panyue/rnn_multifreq_factor` 及后续 standard 因子 |
 
 ## 限制

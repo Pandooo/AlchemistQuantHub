@@ -171,7 +171,7 @@ research 项目必须显式声明流水线方法:
 
 ---
 
-## 核心架构原则 (P1-P11)
+## 核心架构原则 (P1-P13)
 
 **P1 — Agent / Runner 严格分离**: LLM 只判断和路由, deterministic 计算 (因子值/IC/优化/归因/打包) 由 `quant_core` runner 执行。
 
@@ -220,6 +220,14 @@ research 项目必须显式声明流水线方法:
 运维测试:
 - 始终在 AQH 工作目录运行 (`cd ~/Projects/AlchemistQuantHub`)
 - 必要时显式 `PYTHONPATH=/Users/panyue/Projects/AlchemistQuantHub`
+
+**P13 — 回测口径铁律 (时点 + 费率)**: 任何回测的调仓时点与交易费率口径统一固定, 不接受"实现细节"绕过; 偏离须先 `AskUserQuestion` 并在 SPEC 标注 (等同"数据问题不得绕道改策略参数"), 不得 agent 自行决定。
+
+**① 时点** — 一律 **T0 出信号, T+1 收盘 (close) 调仓**: 信号生成日的下一交易日收盘成交执行调仓, **禁止信号日当日成交 / 当日收盘成交** (杜绝未来信息)。默认调仓频率时点 (均按**交易日历**对齐, 节假日/停牌顺延, 不按自然日):
+- **月度调仓**: 月末最后一个交易日计算信号, **次月第一个交易日**收盘调仓
+- **周度调仓**: 每周最后一个交易日 (一般周五, 遇节假日往前推) 出信号, **下周第一个交易日** (一般周一, 遇节假日顺延) 收盘调仓
+
+**② 费率** — 单边综合费率 **千 1.5 (0.0015)**: 买卖**对称**、**含印花税** (不再单列)、**纯比例** (无最低佣金); 一次完整调仓 round-trip = 0.003。**策略回测与因子分层回测统一适用** (因子分层不再零费率); IC 等相关系数口径无费率维度, 不受影响。落地源 `quant_core.data.rqalpha_bridge.cost.SINGLE_SIDE_COST`, 经 `RQAlphaPlusRunner(use_flat_rate_cost=True)` 统一注入 (禁用 rqalpha 乘数费率模型); SPEC 不再声明 `commission_multiplier` (仅 `use_flat_rate_cost=False` 逃生口生效, 限特殊兼容场景)。
 
 ---
 

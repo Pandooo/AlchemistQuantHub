@@ -359,7 +359,7 @@ SPEC.md 文档结构扁平化, 全部使用整数顶级章节. 触发条件汇�
 | 拆股 | `SplitConfig` | `off` / `matrix` | `matrix_name` (事件流) |
 | 单笔体量限制 | `BacktestConstraints.volume_limit_pct` (float / None) | None=关 / float | rqalpha 原生 |
 | 滑点 | `BacktestConstraints.slippage_bps` (float) | 0=关 / float | rqalpha 原生 |
-| 佣金乘数 | `commission_multiplier` (float) | 1.0=默认 / 自定义 | StrategyRunner 透传 rqalpha `stock_commission_multiplier` (仅缩放佣金, 不缩放印花税) |
+| 交易费率 | 平台铁律 (P13): 单边千 1.5, 买卖对称含税纯比例 | 固定, SPEC 不声明 | `RQAlphaPlusRunner(use_flat_rate_cost=True)` 统一注入; `commission_multiplier` 仅逃生口 (`use_flat_rate_cost=False`) 生效 |
 | extra_mods | `extra_mods` (dict) | Python dict literal | StrategyRunner 透传 rqalpha mod 覆盖, 如 `{"sys_transaction_cost": {"pit_tax": True}}` |
 
 **目标模式** (顶层选 1, 再覆盖单项): `realistic` (推荐生产) / `optimistic` (全关) / `strict` (要求全 matrix 数据).
@@ -370,7 +370,7 @@ SPEC.md 文档结构扁平化, 全部使用整数顶级章节. 触发条件汇�
 3. 选 derived → 关键参数 (板别 % / 阈值) 是否沿用默认?
 4. 约束**不开启时**的偏差方向 + 量级估计
 
-**§6.5 commission 设置**: 声明 `commission_multiplier` 值 (StrategyRunner 自动解析). rqalpha 基础佣金率 = 0.0008/side, multiplier 仅缩放佣金不缩放印花税. 例: multiplier=1.875 → 双边 40bps (千四). 需说明与报告目标费率的偏差方向.
+**§6.5 commission 设置**: 交易费率走平台铁律 (CLAUDE.md P13) — **单边千 1.5 (0.0015), 买卖对称、含印花税、纯比例**, 由 `RQAlphaPlusRunner(use_flat_rate_cost=True)` 统一注入, **SPEC 无需也不应声明 `commission_multiplier`**. 若研报费率与铁律不同, 在本节**只记录偏差方向**(报告 X bps vs 平台铁律 30bps round-trip), 不改费率. 仅特殊兼容场景需回退 rqalpha 乘数模型时, 才用逃生口 `use_flat_rate_cost=False` + `commission_multiplier` (rqalpha 基础佣金率 0.0008/side, 仅缩放佣金不缩放印花税), 且须 AskUserQuestion.
 
 **§6.6 extra_mods (可选)**: 以 Python 代码块声明 `extra_mods = {...}`, StrategyRunner 用 `ast.literal_eval` 安全解析. 典型用例: `pit_tax=True` (印花税按政策时点适用).
 

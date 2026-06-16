@@ -23,7 +23,7 @@ RAW_DATASET = "cn_cs_quote_1m"
 RAW_ROOT = ROOT / ".data/raw/ricequant" / RAW_DATASET
 TMP_ROOT = Path(os.environ.get("AQH_RNN_MS_TMP", "/private/tmp/aqh_rq_ms_features"))
 PIPELINE_REL_PATH = "data/pipeline/sources/internal/cn_eq_stock_ms_1d/build_ms_matrices.py"
-MATRIX_PREFIX = "ricequant_cn_eq_stock_ms_1d"
+MATRIX_PREFIX = "manual_cn_eq_stock_ms_1d"
 RAW_COLUMNS = [
     "secu_code",
     "datetime",
@@ -332,6 +332,7 @@ def convert_features(part_paths: list[Path], force: bool) -> None:
                 "frequency": "1d",
                 "adjusted": "不复权; 特征为日内结构, factor.py 与 day rawbar 分开标准化",
                 "known_limitations": [
+                    "matrix name keeps the legacy manual prefix for downstream Dependency compatibility",
                     "cn_cs_quote_1m is mixed true RiceQuant and translated historical minute bars; read raw README before use",
                     "feature list is a report-informed r1 reconstruction of disclosed ms feature families",
                 ],
@@ -351,7 +352,7 @@ def parse_years(value: str) -> list[int]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Build ricequant_cn_eq_stock_ms_1d_* matrices from RiceQuant 1min raw bars."
+        description="Build legacy manual_cn_eq_stock_ms_1d_* matrices from RiceQuant 1min raw bars."
     )
     parser.add_argument("--years", default="2005-2026")
     parser.add_argument("--batch-size", type=int, default=2_000_000)

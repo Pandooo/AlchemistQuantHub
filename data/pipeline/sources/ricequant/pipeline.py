@@ -6,12 +6,15 @@ import hashlib
 import json
 import logging
 import math
+import tempfile
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
 import yaml
 
 from data.pipeline.sources.ricequant.fetcher import RqFetcher
@@ -25,7 +28,9 @@ _DIR = Path(__file__).resolve().parent
 _CONFIG_PATH = _DIR / "config.yaml"
 _CACHE_ROOT = Path(__file__).resolve().parents[4] / ".data" / "raw" / "ricequant"
 _PROGRESS_FILE = _CACHE_ROOT / ".quota" / "fetch_progress.json"
-FACTOR_ALL_DATASET_ROOT = "cn_cs_factor_all_1d_chunk1000"
+FACTOR_CATEGORY_DATASET_ROOT = "cn_cs_factor_1d"
+FACTOR_CHUNK_DATASET_ROOT = "cn_cs_factor_all_1d_chunk1000"
+FACTOR_ALL_DATASET_ROOT = FACTOR_CATEGORY_DATASET_ROOT
 DEPRECATED_FACTOR_ALL_DATASET_ROOTS = {"cn_cs_factor_all_1d"}
 
 
@@ -661,15 +666,17 @@ class RqPipeline:
         field_chunk_size: int = 1000,
         code_batch_size: int = 200,
         dataset_root: str = FACTOR_ALL_DATASET_ROOT,
+        layout: str = "auto",
+        categories: list[str] | None = None,
+        limit_categories: int | None = None,
         limit_chunks: int | None = None,
         force: bool = False,
         workers: int = 1,
     ) -> dict:
         """下载米筐 get_factor 全量 A 股日频因子。
 
-        全量因子字段过宽，按字段 chunk 拆成:
-        `.data/raw/ricequant/{dataset_root}/chunk_XXXX/{year}.parquet`。
-        年份按倒序执行，满足 2026 → 2010 这类配额耗尽式回补。
+        默认按 `cn_cs_factor_1d/<category>/{year}.parquet` 分类维护；
+        显式 `layout=chunk` 时保留旧 chunk 根目录兼容续跑。
         """
         if field_chunk_size <= 0:
             raise ValueError("field_chunk_size 必须大于 0")
@@ -678,9 +685,23 @@ class RqPipeline:
         if workers <= 0:
             raise ValueError("workers 必须大于 0")
         dataset_root = str(dataset_root).strip().strip("/")
+        factor_layout = self._resolve_factor_all_layout(dataset_root, layout)
+        if factor_layout == "category":
+            return self._run_all_factor_categories(
+                years=years,
+                start_year=start_year,
+                end_year=end_year,
+                field_chunk_size=field_chunk_size,
+                code_batch_size=code_batch_size,
+                dataset_root=dataset_root,
+                categories=categories,
+                limit_categories=limit_categories,
+                force=force,
+                workers=workers,
+            )
         if dataset_root in DEPRECATED_FACTOR_ALL_DATASET_ROOTS:
             raise ValueError(
-                f"{dataset_root} 已废弃并禁止写入；全量因子续跑必须使用 {FACTOR_ALL_DATASET_ROOT}"
+                f"{dataset_root} 已废弃并禁止写入；全量因子续跑必须使用 {FACTOR_CATEGORY_DATASET_ROOT}"
             )
         if not dataset_root:
             raise ValueError("dataset_root 不能为空")
@@ -807,15 +828,16 @@ class RqPipeline:
         field_chunk_size: int = 1000,
         code_batch_size: int = 200,
         dataset_root: str = FACTOR_ALL_DATASET_ROOT,
+        layout: str = "auto",
+        categories: list[str] | None = None,
+        limit_categories: int | None = None,
         limit_chunks: int | None = None,
         workers: int = 1,
     ) -> dict:
         """增量刷新米筐 get_factor 全量 A 股日频因子。
 
-        与 ``run_all_factors(..., force=True)`` 不同，本方法按每个
-        chunk/year/stockpart parquet 的已有最大 date 计算尾部缺口，只请求
-        ``max(date)+1`` 到该年份当前可见最新交易日的数据并 merge 回原 stockpart。
-        缺失 stockpart 会自动从年初补齐。
+        默认按因子分类年度宽表的最大 date 计算尾部缺口；显式
+        `layout=chunk` 时沿用旧 stockpart 增量逻辑。
         """
         if field_chunk_size <= 0:
             raise ValueError("field_chunk_size 必须大于 0")
@@ -824,9 +846,20 @@ class RqPipeline:
         if workers <= 0:
             raise ValueError("workers 必须大于 0")
         dataset_root = str(dataset_root).strip().strip("/")
+        factor_layout = self._resolve_factor_all_layout(dataset_root, layout)
+        if factor_layout == "category":
+            return self._update_factor_categories(
+                years=years,
+                field_chunk_size=field_chunk_size,
+                code_batch_size=code_batch_size,
+                dataset_root=dataset_root,
+                categories=categories,
+                limit_categories=limit_categories,
+                workers=workers,
+            )
         if dataset_root in DEPRECATED_FACTOR_ALL_DATASET_ROOTS:
             raise ValueError(
-                f"{dataset_root} 已废弃并禁止写入；全量因子续跑必须使用 {FACTOR_ALL_DATASET_ROOT}"
+                f"{dataset_root} 已废弃并禁止写入；全量因子续跑必须使用 {FACTOR_CATEGORY_DATASET_ROOT}"
             )
         if not dataset_root:
             raise ValueError("dataset_root 不能为空")
@@ -942,6 +975,193 @@ class RqPipeline:
                 break
 
         return summary
+
+    def _run_all_factor_categories(
+        self,
+        *,
+        years: list[int] | None,
+        start_year: int,
+        end_year: int | None,
+        field_chunk_size: int,
+        code_batch_size: int,
+        dataset_root: str,
+        categories: list[str] | None,
+        limit_categories: int | None,
+        force: bool,
+        workers: int,
+    ) -> dict:
+        """按官方因子类型维护 `cn_cs_factor_1d/<category>/{year}.parquet`。"""
+        if field_chunk_size <= 0:
+            raise ValueError("field_chunk_size 必须大于 0")
+        if code_batch_size <= 0:
+            raise ValueError("code_batch_size 必须大于 0")
+        if workers <= 0:
+            raise ValueError("workers 必须大于 0")
+        if not dataset_root:
+            raise ValueError("dataset_root 不能为空")
+        if dataset_root in DEPRECATED_FACTOR_ALL_DATASET_ROOTS:
+            raise ValueError(f"{dataset_root} 已废弃并禁止写入；分类因子库使用 {FACTOR_CATEGORY_DATASET_ROOT}")
+
+        end_year = end_year or date.today().year
+        if years is None:
+            years = list(range(end_year, start_year - 1, -1))
+        else:
+            years = sorted({int(y) for y in years}, reverse=True)
+
+        factors = sorted(str(f) for f in self.quota.rq.get_all_factor_names())
+        pipelines = self._factor_category_pipelines(
+            dataset_root=dataset_root,
+            api_factors=factors,
+            categories=categories,
+            limit_categories=limit_categories,
+        )
+        self._write_factor_category_manifest(
+            dataset_root=dataset_root,
+            factors=factors,
+            code_batch_size=code_batch_size,
+            field_chunk_size=field_chunk_size,
+            workers=workers,
+            years=years,
+            pipelines=pipelines,
+        )
+
+        summary: dict[str, Any] = {
+            "dataset_root": dataset_root,
+            "layout": "category",
+            "factor_count": len(factors),
+            "category_count": len(pipelines),
+            "pipeline_count": len(pipelines),
+            "chunk_count": len(pipelines),
+            "field_chunk_size": field_chunk_size,
+            "workers": workers,
+            "years": years,
+            "completed": [],
+            "skipped": [],
+            "empty": [],
+            "errors": [],
+            "quota_stopped": False,
+        }
+
+        for year in years:
+            if self.quota.should_stop():
+                summary["quota_stopped"] = True
+                break
+
+            codes = self._get_factor_year_codes(year)
+            if not codes:
+                summary["errors"].append({"year": year, "error": "empty_year_universe"})
+                logger.warning("%s %s: 年度有效股票池为空，跳过", dataset_root, year)
+                continue
+            target_end = self._factor_target_end_date(year)
+            logger.info(
+                "%s %s: category layout year_universe=%d stocks target_end=%s",
+                dataset_root,
+                year,
+                len(codes),
+                target_end,
+            )
+
+            for idx, item in enumerate(pipelines):
+                category = item["category"]
+                fields = item["fields"]
+                dataset = f"{dataset_root}/{category}"
+                if self.quota.should_stop():
+                    summary["quota_stopped"] = True
+                    break
+
+                start_date, start_reason = self._factor_category_start_date(
+                    dataset=dataset,
+                    year=year,
+                    fields=fields,
+                    target_end=target_end,
+                    force=force,
+                )
+                entry = {
+                    "dataset": dataset,
+                    "category": category,
+                    "year": year,
+                    "field_count": len(fields),
+                    "target_end": target_end,
+                }
+                if start_date is None:
+                    entry["reason"] = start_reason
+                    summary["skipped"].append(entry)
+                    continue
+
+                logger.info(
+                    "%s %s: category %04d/%04d %s fields=%d start=%s reason=%s",
+                    dataset_root,
+                    year,
+                    idx + 1,
+                    len(pipelines),
+                    category,
+                    len(fields),
+                    start_date,
+                    start_reason,
+                )
+                result = self._download_factor_category_year(
+                    dataset_root=dataset_root,
+                    category=category,
+                    year=year,
+                    fields=fields,
+                    codes=codes,
+                    start_date=start_date,
+                    end_date=target_end,
+                    field_chunk_size=field_chunk_size,
+                    code_batch_size=code_batch_size,
+                    workers=workers,
+                    replace=force or start_date <= f"{year}-01-01",
+                )
+                entry.update({
+                    "rows": result.get("rows", 0),
+                    "parts": result.get("parts", 0),
+                    "field_chunks": result.get("field_chunks", 0),
+                    "start_date": start_date,
+                })
+                if result.get("error"):
+                    entry["error"] = result["error"]
+                    summary["errors"].append(entry)
+                    summary["quota_stopped"] = bool(result.get("quota_stopped"))
+                    break
+                if result.get("quota_stopped"):
+                    summary["quota_stopped"] = True
+                    break
+                if result.get("rows", 0) > 0:
+                    summary["completed"].append(entry)
+                else:
+                    summary["empty"].append(entry)
+
+            if summary["quota_stopped"]:
+                break
+
+        return summary
+
+    def _update_factor_categories(
+        self,
+        *,
+        years: list[int] | None,
+        field_chunk_size: int,
+        code_batch_size: int,
+        dataset_root: str,
+        categories: list[str] | None,
+        limit_categories: int | None,
+        workers: int,
+    ) -> dict:
+        """分类版增量刷新，默认只维护当前年。"""
+        if years is None:
+            years = [date.today().year]
+        return self._run_all_factor_categories(
+            years=years,
+            start_year=min(years),
+            end_year=max(years),
+            field_chunk_size=field_chunk_size,
+            code_batch_size=code_batch_size,
+            dataset_root=dataset_root,
+            categories=categories,
+            limit_categories=limit_categories,
+            force=False,
+            workers=workers,
+        )
 
     def split_all_factor_years(
         self,
@@ -1234,6 +1454,141 @@ class RqPipeline:
         cols = set(info.get("columns") or [])
         return set(key_cols).issubset(cols) and set(fields).issubset(cols)
 
+    def _resolve_factor_all_layout(self, dataset_root: str, layout: str) -> str:
+        value = str(layout or "auto").strip().lower()
+        if value not in {"auto", "category", "chunk"}:
+            raise ValueError(f"未知 all-factor layout: {layout}")
+        root = str(dataset_root).strip().strip("/")
+        if value == "chunk" and root == FACTOR_CATEGORY_DATASET_ROOT:
+            raise ValueError(
+                f"chunk 布局不能写入 {FACTOR_CATEGORY_DATASET_ROOT}; "
+                f"请指定 --dataset-root {FACTOR_CHUNK_DATASET_ROOT}"
+            )
+        if value == "category" and root == FACTOR_CHUNK_DATASET_ROOT:
+            raise ValueError(
+                f"category 布局不能写入 {FACTOR_CHUNK_DATASET_ROOT}; "
+                f"请指定 --dataset-root {FACTOR_CATEGORY_DATASET_ROOT}"
+            )
+        if value != "auto":
+            return value
+        if root == FACTOR_CHUNK_DATASET_ROOT:
+            return "chunk"
+        return "category"
+
+    def _normalise_factor_category_filter(self, categories: list[str] | None) -> list[str] | None:
+        if not categories:
+            return None
+        selected: list[str] = []
+        for item in categories:
+            selected.extend(part.strip() for part in str(item).split(",") if part.strip())
+        return sorted(dict.fromkeys(selected)) or None
+
+    def _factor_category_pipelines(
+        self,
+        *,
+        dataset_root: str,
+        api_factors: list[str],
+        categories: list[str] | None,
+        limit_categories: int | None,
+    ) -> list[dict[str, Any]]:
+        root = self.storage.cache_root / dataset_root
+        mapping_path = root / "_factor_type_mapping.json"
+        api_factor_set = set(api_factors)
+        groups: dict[str, list[str]] = {}
+        category_order: list[str] = []
+
+        if mapping_path.exists():
+            payload = json.loads(mapping_path.read_text("utf-8"))
+            raw_mapping = payload.get("mapping", payload)
+            type_summary = payload.get("type_summary") or {}
+            category_order = [str(name) for name in type_summary.keys()]
+            for factor, category in raw_mapping.items():
+                factor_name = str(factor)
+                if factor_name not in api_factor_set:
+                    continue
+                category_name = str(category or "other")
+                groups.setdefault(category_name, []).append(factor_name)
+            missing = sorted(api_factor_set - {str(f) for f in raw_mapping.keys()})
+            if missing:
+                groups.setdefault("other", []).extend(missing)
+                if "other" not in category_order:
+                    category_order.append("other")
+                logger.warning("%s: %d 个 API 因子不在类型映射中，归入 other", dataset_root, len(missing))
+        else:
+            groups["other"] = list(api_factors)
+            category_order = ["other"]
+            logger.warning("%s: 未找到 _factor_type_mapping.json，降级为 other 单分类", dataset_root)
+
+        selected = self._normalise_factor_category_filter(categories)
+        if selected:
+            unknown = sorted(set(selected) - set(groups))
+            if unknown:
+                raise ValueError(f"未知因子分类: {unknown}; 可用分类: {sorted(groups)}")
+            groups = {name: groups[name] for name in selected}
+            category_order = selected
+        else:
+            category_order = [name for name in category_order if name in groups]
+            category_order.extend(sorted(set(groups) - set(category_order)))
+
+        if limit_categories is not None:
+            if limit_categories <= 0:
+                raise ValueError("limit_categories 必须大于 0")
+            category_order = category_order[:limit_categories]
+
+        pipelines = [
+            {
+                "category": name,
+                "dataset": f"{dataset_root}/{name}",
+                "fields": sorted(dict.fromkeys(groups[name])),
+            }
+            for name in category_order
+            if groups.get(name)
+        ]
+        if not pipelines:
+            raise ValueError("没有可更新的因子分类")
+        return pipelines
+
+    def _factor_category_start_date(
+        self,
+        *,
+        dataset: str,
+        year: int,
+        fields: list[str],
+        target_end: str,
+        force: bool,
+    ) -> tuple[str | None, str]:
+        year_start = date(year, 1, 1)
+        if force:
+            return year_start.isoformat(), "force"
+
+        path = self.storage.cache_root / dataset / f"{year}.parquet"
+        if not path.exists():
+            return year_start.isoformat(), "missing_year"
+
+        info = self.storage.get_schema_info(dataset, year)
+        cols = set(info.get("columns") or []) if info else set()
+        missing_cols = sorted({"secu_code", "date", *fields} - cols)
+        if missing_cols:
+            logger.warning("%s %s: schema 缺少 %d 列，将从年初重写", dataset, year, len(missing_cols))
+            return year_start.isoformat(), "schema_incomplete"
+
+        try:
+            dates = pd.read_parquet(path, columns=["date"])
+            if dates.empty:
+                return year_start.isoformat(), "empty_existing"
+            last = pd.to_datetime(dates["date"], errors="coerce").dropna().max()
+            if pd.isna(last):
+                return year_start.isoformat(), "invalid_existing_dates"
+            last_date = last.date()
+        except Exception as exc:
+            logger.warning("%s %s: 读取已有日期失败，将从年初重写: %s", dataset, year, exc)
+            return year_start.isoformat(), "read_existing_failed"
+
+        target_end_date = date.fromisoformat(str(target_end)[:10])
+        if last_date >= target_end_date:
+            return None, "up_to_date"
+        return (last_date + timedelta(days=1)).isoformat(), "tail_incremental"
+
     def _factor_chunk_dir(self, dataset_root: str, chunk_idx: int) -> Path:
         return self.storage.cache_root / dataset_root / f"chunk_{chunk_idx:04d}"
 
@@ -1293,6 +1648,394 @@ class RqPipeline:
         except Exception as e:
             logger.warning("读取交易日历失败，因子增量目标日降级为自然日: %s", e)
         return upper.isoformat()
+
+    def _download_factor_category_year(
+        self,
+        *,
+        dataset_root: str,
+        category: str,
+        year: int,
+        fields: list[str],
+        codes: list[str],
+        start_date: str,
+        end_date: str,
+        field_chunk_size: int,
+        code_batch_size: int,
+        workers: int,
+        replace: bool,
+    ) -> dict[str, Any]:
+        """拉取一个因子分类的年度增量，并原子写回年度宽表。"""
+        dataset = f"{dataset_root}/{category}"
+        start = date.fromisoformat(str(start_date)[:10])
+        end = date.fromisoformat(str(end_date)[:10])
+        if start > end:
+            return {"rows": 0, "parts": 0, "field_chunks": 0}
+
+        field_groups = [
+            fields[i: i + field_chunk_size]
+            for i in range(0, len(fields), field_chunk_size)
+        ]
+        tmp_root = self.storage.cache_root / ".tmp_factor_categories"
+        tmp_root.mkdir(parents=True, exist_ok=True)
+
+        incoming: pd.DataFrame | None = None
+        total_parts = 0
+        total_api_rows = 0
+        with tempfile.TemporaryDirectory(prefix=f"{category}_{year}_", dir=tmp_root) as tmp_name:
+            tmp_dir = Path(tmp_name)
+            for group_idx, group_fields in enumerate(field_groups):
+                group_result = self._fetch_factor_field_group_to_frame(
+                    dataset=dataset,
+                    group_idx=group_idx,
+                    year=year,
+                    fields=group_fields,
+                    codes=codes,
+                    start_date=start.isoformat(),
+                    end_date=end.isoformat(),
+                    code_batch_size=code_batch_size,
+                    workers=workers,
+                    tmp_dir=tmp_dir,
+                )
+                if group_result.get("error") or group_result.get("quota_stopped"):
+                    return {
+                        "rows": 0,
+                        "parts": total_parts,
+                        "field_chunks": group_idx,
+                        "error": group_result.get("error"),
+                        "quota_stopped": bool(group_result.get("quota_stopped")),
+                    }
+                total_parts += int(group_result.get("parts", 0))
+                total_api_rows += int(group_result.get("api_rows", 0))
+                frame = group_result.get("df")
+                if frame is None or frame.empty:
+                    continue
+                if incoming is None:
+                    incoming = frame
+                else:
+                    incoming = incoming.merge(frame, on=["secu_code", "date"], how="outer")
+
+        if incoming is None or incoming.empty:
+            return {"rows": 0, "parts": total_parts, "field_chunks": len(field_groups), "api_rows": total_api_rows}
+
+        incoming = self._prepare_factor_category_frame(incoming, fields)
+        rewrite_from_start = replace or start <= date(year, 1, 1)
+        rows = self._write_factor_category_year(
+            dataset=dataset,
+            year=year,
+            frame=incoming,
+            fields=fields,
+            replace=rewrite_from_start,
+            overlap_start=None if rewrite_from_start else start.isoformat(),
+        )
+        self._write_factor_category_success(
+            dataset=dataset,
+            category=category,
+            year=year,
+            fields=fields,
+            code_batch_size=code_batch_size,
+            code_count=len(codes),
+            workers=workers,
+            field_chunks=len(field_groups),
+            parts=total_parts,
+            api_rows=total_api_rows,
+            rows=rows,
+            start_date=start.isoformat(),
+            end_date=end.isoformat(),
+        )
+        self._register_factor_category_declaration(dataset, category)
+        mb = (self.storage.cache_root / dataset / f"{year}.parquet").stat().st_size / 1024 / 1024
+        self._mark_year_done(
+            dataset,
+            year,
+            rows,
+            mb,
+            {"name": dataset},
+            {"col_count": len(fields) + 2, "col_hash": self._factor_field_hash(fields)},
+        )
+        return {"rows": rows, "parts": total_parts, "field_chunks": len(field_groups), "api_rows": total_api_rows}
+
+    def _fetch_factor_field_group_to_frame(
+        self,
+        *,
+        dataset: str,
+        group_idx: int,
+        year: int,
+        fields: list[str],
+        codes: list[str],
+        start_date: str,
+        end_date: str,
+        code_batch_size: int,
+        workers: int,
+        tmp_dir: Path,
+    ) -> dict[str, Any]:
+        batches = [codes[i: i + code_batch_size] for i in range(0, len(codes), code_batch_size)]
+        tasks = [
+            {
+                "cache_root": str(self.storage.cache_root),
+                "dataset_root": dataset,
+                "chunk_idx": group_idx,
+                "year": year,
+                "fields": fields,
+                "batch_idx": batch_idx,
+                "batch": batch,
+                "start_date": start_date,
+                "end_date": end_date,
+                "part_path": str(tmp_dir / f"group_{group_idx:04d}_batch_{batch_idx:04d}.parquet"),
+                "write_mode": "replace",
+            }
+            for batch_idx, batch in enumerate(batches)
+        ]
+
+        if workers == 1:
+            results = [self._fetch_factor_batch_inline(task) for task in tasks]
+        else:
+            results = []
+            with ProcessPoolExecutor(max_workers=workers) as executor:
+                futures = [executor.submit(_fetch_factor_batch_process, task) for task in tasks]
+                for future in as_completed(futures):
+                    try:
+                        results.append(future.result())
+                    except Exception as exc:  # noqa: BLE001
+                        results.append({"batch_idx": -1, "error": str(exc)})
+
+        errors = []
+        quota_stopped = False
+        parts = 0
+        api_rows = 0
+        for item in sorted(results, key=lambda x: x.get("batch_idx", -1)):
+            if item.get("quota_stopped"):
+                quota_stopped = True
+            if item.get("part"):
+                parts += int(item["part"])
+                api_rows += int(item.get("rows", 0))
+            elif item.get("error"):
+                errors.append(item)
+        if errors:
+            return {"error": errors[0]["error"], "parts": parts, "api_rows": api_rows}
+        if quota_stopped:
+            return {"quota_stopped": True, "parts": parts, "api_rows": api_rows}
+
+        part_paths = sorted(tmp_dir.glob(f"group_{group_idx:04d}_batch_*.parquet"))
+        if not part_paths:
+            return {"df": pd.DataFrame(), "parts": 0, "api_rows": api_rows}
+
+        frames = [pd.read_parquet(path) for path in part_paths]
+        frame = pd.concat(frames, ignore_index=True, sort=False)
+        frame = frame.drop_duplicates(subset=["secu_code", "date"], keep="last")
+        frame = frame.sort_values(["secu_code", "date"]).reset_index(drop=True)
+        keep_cols = ["secu_code", "date", *[field for field in fields if field in frame.columns]]
+        return {"df": frame[keep_cols], "parts": parts, "api_rows": api_rows}
+
+    def _fetch_factor_batch_inline(self, task: dict[str, Any]) -> dict[str, Any]:
+        """串行分类更新复用当前 RQ 连接，避免每个 batch 重新 init。"""
+        batch_idx = int(task["batch_idx"])
+        dataset_root = str(task["dataset_root"])
+        chunk_idx = int(task["chunk_idx"])
+        year = int(task["year"])
+        batch = list(task["batch"])
+        fields = list(task["fields"])
+        part_path = Path(task["part_path"])
+
+        if self.quota.should_stop():
+            return {"batch_idx": batch_idx, "quota_stopped": True}
+
+        batch_error: str | None = None
+        for _ in range(5):
+            try:
+                df = self.quota.rq.get_factor(
+                    batch,
+                    start_date=str(task["start_date"]),
+                    end_date=str(task["end_date"]),
+                    factor=fields,
+                    expect_df=True,
+                )
+                if df is None or (hasattr(df, "empty") and df.empty):
+                    return {"batch_idx": batch_idx, "rows": 0, "empty": True}
+
+                df = self.structurer.structure(df)
+                if df.empty:
+                    return {"batch_idx": batch_idx, "rows": 0, "empty": True}
+
+                df_bytes = df.memory_usage(deep=True).sum()
+                self.quota.record("get_factor", dataset_root, len(batch), len(df), int(df_bytes))
+                saved = self.storage._write_parquet(
+                    df,
+                    part_path,
+                    ["secu_code", "date"],
+                    write_mode=str(task.get("write_mode", "replace")),
+                )
+                return {"batch_idx": batch_idx, "rows": saved, "part": 1}
+            except Exception as exc:  # noqa: BLE001
+                try:
+                    if self.quota.check_network_error(exc):
+                        continue
+                except SystemExit:
+                    return {"batch_idx": batch_idx, "error": f"network_error_limit: {exc}"}
+                if self.quota.is_quota_error(exc):
+                    if self.quota.handle_api_quota_error():
+                        continue
+                    return {"batch_idx": batch_idx, "quota_stopped": True}
+                batch_error = str(exc)
+                logger.warning(
+                    "%s chunk_%04d %s batch_%04d error: %s",
+                    dataset_root,
+                    chunk_idx,
+                    year,
+                    batch_idx,
+                    exc,
+                )
+                break
+
+        return {"batch_idx": batch_idx, "error": batch_error or "unknown batch error"}
+
+    def _prepare_factor_category_frame(self, frame: pd.DataFrame, fields: list[str]) -> pd.DataFrame:
+        frame = frame.copy()
+        frame["date"] = pd.to_datetime(frame["date"], errors="coerce")
+        frame = frame.dropna(subset=["secu_code", "date"])
+        for field in fields:
+            if field not in frame.columns:
+                frame[field] = float("nan")
+        ordered = ["secu_code", "date", *fields]
+        frame = frame[ordered]
+        frame = frame.drop_duplicates(subset=["secu_code", "date"], keep="last")
+        return frame.sort_values(["secu_code", "date"]).reset_index(drop=True)
+
+    def _write_factor_category_year(
+        self,
+        *,
+        dataset: str,
+        year: int,
+        frame: pd.DataFrame,
+        fields: list[str],
+        replace: bool,
+        overlap_start: str | None,
+    ) -> int:
+        path = self.storage.cache_root / dataset / f"{year}.parquet"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        expected_cols = ["secu_code", "date", *fields]
+        frame = frame[expected_cols]
+        if replace or not path.exists():
+            return self.storage._write_parquet(
+                frame,
+                path,
+                ["secu_code", "date"],
+                write_mode="replace",
+            )
+
+        schema = pq.read_schema(path)
+        schema_cols = list(schema.names)
+        if set(schema_cols) != set(expected_cols):
+            logger.warning("%s: schema 变化，回退到 pandas merge 重写", path)
+            existing = pd.read_parquet(path)
+            if overlap_start and "date" in existing.columns:
+                existing = existing[pd.to_datetime(existing["date"], errors="coerce") < pd.Timestamp(overlap_start)]
+            combined = pd.concat([existing, frame], ignore_index=True, sort=False)
+            for col in expected_cols:
+                if col not in combined.columns:
+                    combined[col] = float("nan")
+            return self.storage._write_parquet(
+                combined[expected_cols],
+                path,
+                ["secu_code", "date"],
+                write_mode="replace",
+            )
+
+        frame = frame[schema_cols]
+        tmp = path.with_suffix(".tmp")
+        writer = pq.ParquetWriter(str(tmp), schema, compression="snappy")
+        total_rows = 0
+        try:
+            parquet_file = pq.ParquetFile(path)
+            cutoff = pd.Timestamp(overlap_start) if overlap_start else None
+            for idx in range(parquet_file.num_row_groups):
+                table = parquet_file.read_row_group(idx)
+                if cutoff is not None:
+                    existing_part = table.to_pandas()
+                    existing_part = existing_part[
+                        pd.to_datetime(existing_part["date"], errors="coerce") < cutoff
+                    ]
+                    if existing_part.empty:
+                        continue
+                    table = pa.Table.from_pandas(existing_part[schema_cols], preserve_index=False).cast(
+                        schema,
+                        safe=False,
+                    )
+                writer.write_table(table)
+                total_rows += table.num_rows
+            incoming = pa.Table.from_pandas(frame, preserve_index=False).cast(schema, safe=False)
+            writer.write_table(incoming)
+            total_rows += incoming.num_rows
+        except Exception:
+            writer.close()
+            if tmp.exists():
+                tmp.unlink()
+            raise
+        else:
+            writer.close()
+            tmp.replace(path)
+        return total_rows
+
+    def _write_factor_category_success(
+        self,
+        *,
+        dataset: str,
+        category: str,
+        year: int,
+        fields: list[str],
+        code_batch_size: int,
+        code_count: int,
+        workers: int,
+        field_chunks: int,
+        parts: int,
+        api_rows: int,
+        rows: int,
+        start_date: str,
+        end_date: str,
+    ) -> None:
+        payload = {
+            "dataset": dataset,
+            "category": category,
+            "year": year,
+            "fields": fields,
+            "field_count": len(fields),
+            "field_chunks": field_chunks,
+            "code_batch_size": code_batch_size,
+            "code_count": code_count,
+            "workers": workers,
+            "parts": parts,
+            "api_rows": api_rows,
+            "rows": rows,
+            "start_date": start_date,
+            "end_date": end_date,
+            "layout": "category",
+            "completed_at": datetime.now().isoformat(timespec="seconds"),
+        }
+        marker = self.storage.cache_root / dataset / f"{year}.json"
+        marker.write_bytes(json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8"))
+
+    def _register_factor_category_declaration(self, dataset: str, category: str) -> None:
+        try:
+            from quant_core.state_index.registry_sync import upsert_raw_dataset
+
+            spec = {
+                "source": "ricequant",
+                "backend": "parquet",
+                "cache_dir": f"ricequant/{dataset}",
+                "date_col": "date",
+                "asset_col": "secu_code",
+                "unique_key": ["secu_code", "date"],
+                "table": "rq_" + dataset.replace("/", "_").lower(),
+                "partition_pattern": "{year}.parquet",
+                "tags": ["factor_all", "factor_category", category],
+            }
+            action = upsert_raw_dataset("rq_" + dataset.replace("/", "_").lower(), spec)
+            logger.info("%s: raw_registry 分类声明已注册 (%s)", dataset, action)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("%s: raw_registry 分类声明注册失败 (拉取不受影响): %s", dataset, exc)
+
+    def _factor_field_hash(self, fields: list[str]) -> str:
+        cols = sorted(["secu_code", "date", *fields])
+        return hashlib.sha256(",".join(cols).encode()).hexdigest()[:8]
 
     def _factor_chunk_year_complete(
         self,
@@ -1396,7 +2139,7 @@ class RqPipeline:
                 for batch_idx, batch in pending
             ]
             if workers == 1:
-                results = [_fetch_factor_batch_process(task) for task in tasks]
+                results = [self._fetch_factor_batch_inline(task) for task in tasks]
             else:
                 results = []
                 with ProcessPoolExecutor(max_workers=workers) as executor:
@@ -1547,7 +2290,7 @@ class RqPipeline:
         quota_stopped = False
         if pending:
             if workers == 1:
-                results = [_fetch_factor_batch_process(task) for task in pending]
+                results = [self._fetch_factor_batch_inline(task) for task in pending]
             else:
                 results = []
                 with ProcessPoolExecutor(max_workers=workers) as executor:
@@ -1671,9 +2414,55 @@ class RqPipeline:
         for p in self.cfg.get("phases", []):
             if dataset in p.get("datasets", []):
                 return str(p["phase_num"])
-        if str(dataset).startswith(f"{FACTOR_ALL_DATASET_ROOT}/"):
+        if (
+            str(dataset).startswith(f"{FACTOR_CATEGORY_DATASET_ROOT}/")
+            or str(dataset).startswith(f"{FACTOR_CHUNK_DATASET_ROOT}/")
+        ):
             return "factor_all"
         return "1"
+
+    def _write_factor_category_manifest(
+        self,
+        *,
+        dataset_root: str,
+        factors: list[str],
+        code_batch_size: int,
+        field_chunk_size: int,
+        workers: int,
+        years: list[int],
+        pipelines: list[dict[str, Any]],
+    ) -> None:
+        root = self.storage.cache_root / dataset_root
+        root.mkdir(parents=True, exist_ok=True)
+        manifest = {
+            "dataset": dataset_root,
+            "api": "rqdatac.get_factor",
+            "layout": "category",
+            "factor_count": len(factors),
+            "category_count": len(pipelines),
+            "field_chunk_size": field_chunk_size,
+            "code_batch_size": code_batch_size,
+            "workers": workers,
+            "worker_type": "process",
+            "universe_mode": "year_effective_cs",
+            "universe_rule": "listed_date <= year_end and (de_listed_date is empty or de_listed_date >= year_start)",
+            "years_requested": years,
+            "generated_at": datetime.now().isoformat(timespec="seconds"),
+            "categories": [
+                {
+                    "category": item["category"],
+                    "dataset": item["dataset"],
+                    "field_count": len(item["fields"]),
+                    "first_field": item["fields"][0],
+                    "last_field": item["fields"][-1],
+                    "fields": item["fields"],
+                }
+                for item in pipelines
+            ],
+        }
+        (root / "manifest.json").write_bytes(
+            json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8")
+        )
 
     def _write_factor_all_manifest(
         self,

@@ -218,3 +218,11 @@
   min-width: 0;
   overflow: hidden;
 }
+
+/* 持仓明细 / 因子持仓表: 表头不换行 + 横向滚动 (W10-9) */
+.holdings-tables .ant-table-thead > tr > th {
+  white-space: nowrap;
+}
+.holdings-tables .ant-table-cell {
+  white-space: nowrap;
+}

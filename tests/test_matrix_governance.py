@@ -99,7 +99,7 @@ def test_base_matrix_admission_rejects_temp_and_consumer_features(tmp_path: Path
 
     with pytest.raises(MatrixAdmissionError):
         validate_matrix_admission(
-            "ricequant_cn_eq_stock_ms_1d_body_pct",
+            "manual_cn_eq_stock_ms_1d_body_pct",
             matrix_root=matrix_root,
             md_meta={"matrix_class": "research_feature"},
         )

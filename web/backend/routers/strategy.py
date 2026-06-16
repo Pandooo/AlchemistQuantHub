@@ -2545,8 +2545,19 @@ async def backtest_report_summary(strategy_name: str, round_id: str):
     if not report_path.exists():
         return {"sections": []}
 
-    text = report_path.read_text("utf-8")
     sections: list[dict] = []
+
+    # Evolution narrative (EVOLUTION.md) — persistent W-by-W summary, shown first.
+    # Separate from the auto-generated BACKTEST_REPORT.md so it survives re-runs.
+    evo_path = rd / "EVOLUTION.md"
+    if evo_path.exists():
+        evo_text = evo_path.read_text("utf-8")
+        for target in ("§1", "§2", "§0", "§4", "§5"):
+            m = re.search(rf"(## {target}\s+.*?)(?=\n## §|\Z)", evo_text, re.DOTALL)
+            if m:
+                sections.append({"id": f"evo-{target}", "content": m.group(1).strip()})
+
+    text = report_path.read_text("utf-8")
     for target in ("§0", "§2", "§3", "§4", "§5"):
         pattern = rf"(## {target}\s+.*?)(?=\n## §|\Z)"
         m = re.search(pattern, text, re.DOTALL)
@@ -3201,8 +3212,22 @@ async def backtest_holdings(
         factors: list[dict] = []
         with open(sf_file, newline="", encoding="utf-8") as f:
             rows = list(csv.DictReader(f))
+        # Adjustment dates for the holdings date picker:
+        #  - month-end rebalance dates (always, from selected_factors)
+        #  - weekly fine-tune strategies (_W5/_W10/_W20) also change holdings at
+        #    week-ends → expose those time points too.
+        month_ends = [r["month_end"] for r in rows]
+        rebal_dates = set(month_ends)
+        if re.search(r"_W\d+", strategy_code) and result.get("available_dates"):
+            try:
+                daily = pd.to_datetime(result["available_dates"])
+                wk = pd.Series(daily, index=daily).groupby(daily.to_period("W")).max()
+                rebal_dates |= {str(pd.Timestamp(d).date()) for d in wk.values}
+            except Exception:
+                pass
+        result["rebal_dates"] = sorted(rebal_dates)
         if not result["available_dates"] and rows:
-            result["available_dates"] = [r["month_end"] for r in rows]
+            result["available_dates"] = month_ends
         if rows:
             if target_date_str:
                 td = pd.Timestamp(target_date_str)
