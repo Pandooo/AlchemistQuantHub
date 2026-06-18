@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 import sys
+import warnings
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -728,9 +729,25 @@ class MatrixBuildExecutor:
             dates = pd.to_datetime(df[date_col], errors="coerce")
             df = df[dates >= start]
         unique_key = raw_spec.unique_key if raw_spec is not None else build_spec.get("unique_key", [])
-        keys = [key for key in unique_key if key in df.columns]
-        if keys and not df.empty:
-            df = df.drop_duplicates(subset=keys, keep="last")
+        present = [key for key in unique_key if key in df.columns]
+        missing = [key for key in unique_key if key not in df.columns]
+        if present and not df.empty:
+            if missing:
+                # ★ 截断键去重防塌缩: 配置的 unique_key 引用了 (按列裁剪后的) df 中
+                # 不存在的列 —— 典型是 raw_registry 沿用 A 股口径的 `secu_code` 键, 而本
+                # matrix 实际按 `underlying_symbol` (期货品种) 等其它列分维。此时若用截断后
+                # 的部分键去重, 残键可能退化成 `[date]` 单键, 静默把 symbol 维度塌缩成每个
+                # 截面日期仅留一行。改为跳过这次冗余去重, 交由 form handler 按其权威 grain
+                # (ann/biz + symbol_col) 在 pivot 前去重 (5 个 handler 均自带去重)。
+                warnings.warn(
+                    f"[_load_raw] unique_key {list(unique_key)} 含 df 不存在的列 {missing} "
+                    f"(df 列: {list(df.columns)}); 跳过截断键去重以免塌缩维度, "
+                    f"交由 form handler 按 (date, symbol) grain 去重。请核对 raw_registry "
+                    f"unique_key 与本 matrix 的 symbol_col 是否一致。",
+                    stacklevel=2,
+                )
+            else:
+                df = df.drop_duplicates(subset=present, keep="last")
         return _apply_loader_ops(df, loader, date_col=date_col)
 
     def _prepare_fields_spec(self, fields_spec: dict[str, Any], *, seen: set[str]) -> dict[str, Any]:
