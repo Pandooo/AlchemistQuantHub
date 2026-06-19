@@ -262,7 +262,11 @@ class StrategyRunner:
         | None = None,
         **kwargs: Any,
     ) -> dict[str, StrategyResult]:
-        """顺序执行多个 Strategy 类, 每个完成后调 callback."""
+        """顺序执行多个 Strategy 类, 每个完成后调 callback.
+
+        ⚠ 同进程多次 run_func 之间 rqalpha 进程级全局态会残留 (~0.5% nav 漂移).
+        批量回测应优先用 subprocess 隔离 (Pool + maxtasksperchild=1).
+        """
         results: dict[str, StrategyResult] = {}
         for cls in strategies:
             result = self.run(cls, spec_md_path=spec_md_path, **kwargs)

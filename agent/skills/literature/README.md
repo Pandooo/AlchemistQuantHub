@@ -20,8 +20,11 @@ agent/skills/literature/
 │   └── README.md             lib 使用说明
 ├── literature-screen/        skill: 清单筛选 (forward)
 │   └── SKILL.md
-└── literature-review/        skill: 粗读评估 (forward)
-    └── SKILL.md
+├── literature-review/        skill: 粗读评估 (forward)
+│   └── SKILL.md
+└── literature-arxiv/         skill: arXiv 检索接入 (forward)
+    ├── SKILL.md
+    └── scripts/arxiv_client.py
 ```
 
 ## skill 清单
@@ -30,6 +33,7 @@ agent/skills/literature/
 |-------|------|------|------|
 | `literature-screen` | forward | 从数据源拉清单，按规则筛选 → triage 池 / discard 池 | `/auto-literature:literature-screen` |
 | `literature-review` | forward | 从 triage 池取报告，下载正文 + 粗读评估 → research 池 / discard 池 | `/auto-literature:literature-review` |
+| `literature-arxiv` | forward | arXiv 检索/查看/下载，作为第三个清单来源 → catalog/arxiv + triage 池 | `/auto-literature:literature-arxiv` |
 
 ## 共享 Python lib
 

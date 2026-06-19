@@ -126,6 +126,7 @@ phases:
   - phase_num: 3
     name: "基金"
     datasets:
+      - cn_etf_quote_1d
       - cn_fund_nav
       - cn_fund_holdings
       - cn_etf_components
@@ -171,6 +172,7 @@ phases:
       - cn_fut_trading_params
       - cn_fut_multiplier
       - cn_fut_continuous
+      - cn_fut_index_continuous_1d
       - cn_fut_dividend_point
       - cn_fut_commission_margin
 
@@ -1106,6 +1108,16 @@ datasets:
     batch_size: 100
     dedup_keys: [secu_code, date]
     date_col: date
+  cn_etf_quote_1d:
+    # ETF 日线行情 (OHLCV + total_turnover) — 趋势择时策略可交易标的
+    # adjust_type=post (后复权): ETF 是 tradeable, 后复权保证量价信号连续 (无除息跳空) +
+    #   PIT 稳定 (增量更新不重写历史) + 总收益口径; 异于 cn_cs/cn_indx 的 none, 见 README
+    mode: A
+    api: get_price
+    api_kwargs: {frequency: "1d", adjust_type: "post", expect_df: true}
+    asset_type: ETF
+    start_year: 2004
+    batch_size: 200
   cn_etf_components:
     mode: custom
     custom_handler: fetch_etf_components_snapshot
@@ -1270,6 +1282,18 @@ datasets:
     code_source: future_underlying
     batch_call: true
     batch_size: 20
+    date_col: date
+  cn_fut_index_continuous_1d:
+    # 股指期货主力连续合约 (prev_close_spread 回补, 连续收益序列, 处理换月+基差/展期)
+    # 仅 IF/IC/IH/IM (避开 future_underlying 全量); 两仪四象空头腿研究叠加用
+    # mode D 无年度迭代, start/end 直接进 api_kwargs (全历史回填; 增量更新时重设 end_date)
+    mode: D
+    api: futures.get_dominant_price
+    api_kwargs: {frequency: "1d", adjust_method: "prev_close_ratio", start_date: "2015-01-01", end_date: "2026-06-17"}
+    asset_type: Future
+    _codes: ["IF", "IC", "IH", "IM"]
+    batch_call: true
+    batch_size: 4
     date_col: date
   cn_fut_exchange_daily:
     mode: D

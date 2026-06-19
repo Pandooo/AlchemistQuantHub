@@ -312,6 +312,20 @@ def write_single_report(strategy_code: str, stat_all: dict, sanity_report: dict,
     (strat_dir / "BACKTEST_REPORT.md").write_text("\n".join(lines), encoding="utf-8")
 
 
+def _save_factor_log(strategy_cls, round_dir: Path) -> None:
+    """Write selected_factors CSV from strategy class _factor_log (if any)."""
+    log = getattr(strategy_cls, "_factor_log", None)
+    if not log:
+        return
+    import pandas as pd
+    panel_dir = round_dir / "results" / "panel"
+    panel_dir.mkdir(parents=True, exist_ok=True)
+    df = pd.DataFrame(log, columns=["month_end", "top_k", "top_k_sharpe"])
+    out = panel_dir / f"selected_factors_{strategy_cls.strategy_code}.csv"
+    df.to_csv(out, index=False)
+    print(f"  factor log → {out} ({len(df)} rows)")
+
+
 def run_single_strategy(strategy_cls, round_dir: Path, runner, spec_path: Path) -> dict:
     from agent.skills.strategy.backtest.scripts.sanity_check import run_all_checks
 
@@ -332,6 +346,7 @@ def run_single_strategy(strategy_cls, round_dir: Path, runner, spec_path: Path) 
         benchmark_meta = attach_declared_benchmark_nav(result, strategy_cls)
         stat_all = save_strategy_artifacts(result, strat_dir)
         render_charts(result, strat_dir)
+        _save_factor_log(strategy_cls, round_dir)
         sanity_report = run_all_checks(result)
         write_single_report(strategy_cls.strategy_code, stat_all, sanity_report, strat_dir)
         return {
@@ -517,7 +532,6 @@ def main() -> int:
         return 1
     set_latest_round_dir(round_dir)
 
-    from quant_core.strategy import StrategyRunner
     from quant_core.strategy.registry import load_strategy_classes
 
     try:
@@ -549,19 +563,31 @@ def main() -> int:
           f"{[c.strategy_code for c in strategy_classes[:6]]}{'...' if len(strategy_classes) > 6 else ''}")
     print()
 
+    payloads = [(str(strategy_py), c.strategy_code, str(round_dir), str(spec_path))
+                for c in strategy_classes]
+    t_start = time.time()
     results = []
-    if args.jobs > 1:
-        import multiprocessing as mp
 
-        payloads = [(str(strategy_py), c.strategy_code, str(round_dir), str(spec_path))
-                    for c in strategy_classes]
-        t_par = time.time()
+    if args.jobs == 1:
+        for i, payload in enumerate(payloads, 1):
+            r = _worker_star(payload)
+            avg = (time.time() - t_start) / i
+            eta = (len(payloads) - i) * avg / 60
+            print(f"[{i}/{len(payloads)}] {r['strategy_code']}  {r['status']}  "
+                  f"elapsed={r['elapsed']:.0f}s  suspect={r['has_suspect']}  "
+                  f"| ETA ~{eta:.1f} 分", flush=True)
+            if r["status"] == "FAIL":
+                print(f"  error: {r['error']}", flush=True)
+            results.append(r)
+    else:
+        import multiprocessing as mp
         ctx = mp.get_context("spawn")
-        # maxtasksperchild=1: 每个 Strategy 一个全新 worker, 跑完即销毁 —
-        # 防 rqalpha/pandas 缓存跨任务累积内存 (曾连续两次被系统 OOM 杀)
+        # maxtasksperchild=1: 一进程一回测, 跑完即销毁 — 防 rqalpha 进程级全局态
+        # (Environment 单例 / instype_singledispatch 闭包 / lru_cache) 跨策略残留,
+        # 消除批次顺序敏感 ~0.5% nav 漂移 (P13 计算环境独立性)
         with ctx.Pool(args.jobs, maxtasksperchild=1) as pool:
             for i, r in enumerate(pool.imap_unordered(_worker_star, payloads), 1):
-                avg = (time.time() - t_par) / i
+                avg = (time.time() - t_start) / i
                 eta = (len(payloads) - i) * avg / 60
                 print(f"[{i}/{len(payloads)}] {r['strategy_code']}  {r['status']}  "
                       f"elapsed={r['elapsed']:.0f}s  suspect={r['has_suspect']}  "
@@ -569,17 +595,8 @@ def main() -> int:
                 if r["status"] == "FAIL":
                     print(f"  error: {r['error']}", flush=True)
                 results.append(r)
-        order = {c.strategy_code: i for i, c in enumerate(strategy_classes)}
-        results.sort(key=lambda r: order.get(r["strategy_code"], 1 << 30))
-    else:
-        runner = StrategyRunner()
-        for cls in strategy_classes:
-            print(f"[{cls.strategy_code}] running ...")
-            r = run_single_strategy(cls, round_dir, runner, spec_path)
-            print(f"  {r['status']}  elapsed={r['elapsed']:.2f}s  suspect={r['has_suspect']}  warn={r['has_warn']}")
-            if r["status"] == "FAIL":
-                print(f"  error: {r['error']}")
-            results.append(r)
+    order = {c.strategy_code: i for i, c in enumerate(strategy_classes)}
+    results.sort(key=lambda r: order.get(r["strategy_code"], 1 << 30))
 
     write_summary_csv(results, round_dir)
     write_round_report(results, round_dir, spec_path)

@@ -52,6 +52,7 @@ class UnifiedCatalog:
     def __init__(self, catalog_dir: Path | None = None) -> None:
         self.catalog_dir = catalog_dir or _CATALOG_DIR
         self._gangtise_df: Any = None  # pandas DataFrame 缓存
+        self._arxiv_df: Any = None  # arxiv parquet 缓存
 
     def _get_gangtise_df(self):
         """加载并缓存 gangtise parquet 为 DataFrame。"""
@@ -198,6 +199,91 @@ class UnifiedCatalog:
         page_df = filtered.iloc[start: start + page_size]
         return total, self._df_to_records(page_df)
 
+    # -- arxiv 来源 --
+
+    def _get_arxiv_df(self):
+        """加载并缓存 arxiv parquet (catalog/arxiv/*.parquet) 为 DataFrame。"""
+        if self._arxiv_df is not None:
+            return self._arxiv_df
+        import pandas as pd
+
+        arxiv_dir = self.catalog_dir / "arxiv"
+        parquet_files = sorted(arxiv_dir.glob("*.parquet")) if arxiv_dir.exists() else []
+        if not parquet_files:
+            self._arxiv_df = pd.DataFrame()
+            return self._arxiv_df
+        try:
+            frames = [pd.read_parquet(p) for p in parquet_files]
+            df = pd.concat(frames, ignore_index=True)
+            df = df.drop_duplicates(subset=["arxiv_id"], keep="first")
+            df["published"] = df["published"].astype(str)
+            self._arxiv_df = df
+            logger.info("arxiv parquet 已加载: %d 条", len(df))
+            return df
+        except Exception as e:  # noqa: BLE001
+            logger.error("加载 arxiv parquet 失败: %s", e)
+            self._arxiv_df = pd.DataFrame()
+            return self._arxiv_df
+
+    @staticmethod
+    def _arxiv_row_to_record(row) -> dict:
+        cats = str(row.get("categories", "") or "")
+        tags = [c.strip() for c in cats.split(",") if c.strip()]
+        return {
+            "doc_id": str(row.get("arxiv_id", "")),
+            "source": "arxiv",
+            "title": str(row.get("title", "")),
+            "author": str(row.get("authors", "")) or None,
+            "institution": None,
+            "publish_date": str(row.get("published", "")),
+            "tags": tags,
+            "category": str(row.get("primary_category", "")) or None,
+            "file_path": f"arxiv/{row.get('arxiv_id', '')}.pdf",
+            "file_available": False,
+            "report_pages": 0,
+            "security_codes": None,
+            "industry_name": None,
+            "rating": None,
+            "rating_change": None,
+            "strategy_type": None,
+            "data_tags": None,
+            "abstract": str(row.get("abstract", "")) or None,
+            "pdf_url": str(row.get("pdf_url", "")) or None,
+        }
+
+    def _query_arxiv(
+        self,
+        keyword: str | None = None,
+        category: str | None = None,
+        date_start: str | None = None,
+        date_end: str | None = None,
+    ) -> list[dict]:
+        """在 pandas 层面过滤 arxiv 数据, 返回 dict 列表。"""
+        import pandas as pd
+
+        df = self._get_arxiv_df()
+        if df.empty:
+            return []
+        mask = pd.Series([True] * len(df), index=df.index)
+        if category:
+            mask = mask & (
+                df["primary_category"].astype(str).str.contains(category, case=False, na=False)
+                | df["categories"].astype(str).str.contains(category, case=False, na=False)
+            )
+        if keyword:
+            kw = keyword.lower()
+            mask = mask & (
+                df["title"].astype(str).str.lower().str.contains(kw, na=False)
+                | df["abstract"].astype(str).str.lower().str.contains(kw, na=False)
+                | df["authors"].astype(str).str.lower().str.contains(kw, na=False)
+            )
+        if date_start:
+            mask = mask & (df["published"] >= date_start.replace("-", ""))
+        if date_end:
+            mask = mask & (df["published"] <= date_end.replace("-", ""))
+        filtered = df[mask].sort_values("published", ascending=False)
+        return [self._arxiv_row_to_record(r) for _, r in filtered.iterrows()]
+
     def _load_manual(
         self,
         keyword: str | None = None,
@@ -273,6 +359,11 @@ class UnifiedCatalog:
             ))
         if source is None or source == "manual":
             results.extend(self._load_manual(keyword=keyword, category=category))
+        if source is None or source == "arxiv":
+            results.extend(self._query_arxiv(
+                keyword=keyword, category=category,
+                date_start=date_start, date_end=date_end,
+            ))
 
         if source is None:
             results.sort(key=lambda e: e.get("publish_date", ""), reverse=True)
@@ -313,13 +404,18 @@ class UnifiedCatalog:
         for entry in self._load_manual():
             if entry["doc_id"] == doc_id:
                 return entry
+        adf = self._get_arxiv_df()
+        if not adf.empty and "arxiv_id" in adf.columns:
+            match = adf[adf["arxiv_id"] == doc_id]
+            if len(match) > 0:
+                return self._arxiv_row_to_record(match.iloc[0])
         return None
 
     def get_meta(self) -> dict[str, Any]:
         """获取筛选字段枚举值。"""
         df = self._get_gangtise_df()
         if df.empty:
-            return {"sources": ["gangtise", "manual"], "institutions": [], "categories": [], "tags": []}
+            return {"sources": ["gangtise", "manual", "arxiv"], "institutions": [], "categories": [], "tags": []}
 
         institutions = sorted(df["broker_name"].dropna().unique().tolist())
         categories = sorted(df["category"].dropna().unique().tolist())
@@ -332,7 +428,7 @@ class UnifiedCatalog:
                 all_tags.update(s.strip() for s in t.split(",") if s.strip())
 
         return {
-            "sources": ["gangtise", "manual"],
+            "sources": ["gangtise", "manual", "arxiv"],
             "institutions": institutions,
             "categories": categories,
             "tags": sorted(all_tags),
