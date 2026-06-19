@@ -144,6 +144,56 @@ const WAVE_DEFS: { key: string; label: string; color: string; codes: string[] }[
             'R8_COMP_SW_K10_EWM2_BM_W10', 'R8_COMP_CSN_SW_K5_EWM2_BM_W10'] },
 ];
 
+// 散点图自动分组调色板 (非 r8 轮次按场景 token 分组时循环取色)
+const GROUP_PALETTE = ['#2563eb', '#52c41a', '#fa541c', '#722ed1', '#13c2c2', '#eb2f96',
+  '#fa8c16', '#185FA5', '#A32D2D', '#0F6E56', '#d4380d', '#8c8c8c'];
+
+// 场景 token: R10_MKTZ_BLEND30_SW_K15_BM_D1 → MKTZ; R11_ICCALMAR_... → ICCALMAR
+// 用于 r8 之外的轮次自动分组 (这些轮次没有 r8 的 W 波次概念)
+const scenarioToken = (code: string): string => {
+  const m = code.match(/^R\d+_([A-Z0-9]+)/);
+  return m ? m[1] : '其他';
+};
+
+// ── r12 起的多池方案: 码形如 R{n}_<池>_<算法>_<SW|NSW>_K..._BM_<W|D 微调> ──
+// 等权过滤: NSW = Not-Score-Weighted = 等权, 全页面隐藏 (只看非等权 SW)。
+// 仅匹配 NSW token (r12+ 专属), 不误伤 r6/r7 的 WGT(加权共识) 与 r8 的 WGT(等权) —— 三者语义不同。
+const isEqualWeightHidden = (code: string): boolean => /(^|_)NSW(_|$)/.test(code);
+
+// 解析码 → 股票池 / 算法 / 权重 / 微调 四维 (结构 token K../BM/EWM./CS./N. 跳过)
+interface SchemeParts { universe: string | null; algo: string; weight: string | null; finetune: string | null; }
+const parseScheme = (code: string): SchemeParts => {
+  const parts = code.split('_');
+  let universe: string | null = null, weight: string | null = null, finetune: string | null = null;
+  const mid: string[] = [];
+  for (let i = 1; i < parts.length; i++) {
+    const p = parts[i];
+    if (universe === null && (/^\d{3,4}$/.test(p) || p === 'allA')) universe = p;
+    else if (p === 'SW' || p === 'NSW' || p === 'WGT') weight = p;
+    else if (/^[WD]\d+$/.test(p)) finetune = p;
+    else if (p === 'BM' || /^K\d+$/.test(p) || /^EWM\d+$/.test(p) || /^CS\d+$/.test(p) || /^N\d+$/.test(p) || /^LB\d+$/.test(p)) { /* 结构 token, 跳过 */ }
+    else mid.push(p);
+  }
+  return { universe, weight, finetune, algo: mid.join('_') || '?' };
+};
+
+// 股票池 → 颜色 (300/500/800/1000 已知, 其余回落到 GROUP_PALETTE); 形状随算法循环分配
+const UNIVERSE_META: Record<string, { label: string; color: string }> = {
+  '300': { label: '沪深300', color: '#2563eb' },
+  '500': { label: '中证500', color: '#52c41a' },
+  '800': { label: '中证800', color: '#fa8c16' },
+  '1000': { label: '中证1000', color: '#722ed1' },
+  '1800': { label: '中证1800', color: '#13c2c2' },
+  'allA': { label: '全A', color: '#eb2f96' },
+};
+const universeLabel = (u: string | null): string => (u ? (UNIVERSE_META[u]?.label ?? `池${u}`) : '未知池');
+const universeColor = (u: string | null): string => {
+  if (u && UNIVERSE_META[u]) return UNIVERSE_META[u].color;
+  // 未知池: 按数值稳定散列到调色板, 避免随渲染抖动
+  const n = u ? parseInt(u, 10) || 0 : 0;
+  return GROUP_PALETTE[n % GROUP_PALETTE.length];
+};
+
 const StrategyBacktest: React.FC<BacktestProps> = ({ strategyKey, initialRound }) => {
   const [searchParams, setSearchParams] = useSearchParams();
   const [selectedRound, setSelectedRound] = useState<string>(
@@ -191,16 +241,24 @@ const StrategyBacktest: React.FC<BacktestProps> = ({ strategyKey, initialRound }
     enabled: !!selectedRound,
   });
 
+  // 全页面只展示非等权策略 (隐藏 NSW 等权) — 散点/下拉/对比表/默认选中统一消费此列表
+  const displayStrats = useMemo(
+    () => (strategiesData?.strategies ?? []).filter((s) => !isEqualWeightHidden(s.strategy_code)),
+    [strategiesData],
+  );
+
   useEffect(() => {
-    if (!strategiesData?.strategies.length) return;
-    const profiles = strategiesData.metadata?.profiles;
+    if (!displayStrats.length) return;
+    // 已选中合法非等权策略 → 不动; 否则 (空 / URL 带入 NSW 等权 / 该码不存在) 一律重置,
+    // 防止 ?strategy=...NSW... 绕过过滤让 nav/stats/因子/持仓渲染被隐藏的等权策略。
+    if (selectedStrategy && displayStrats.some((s) => s.strategy_code === selectedStrategy)) return;
+    const profiles = strategiesData?.metadata?.profiles;
     const recommendedCode = profiles?.recommended?.code;
-    if (recommendedCode && strategiesData.strategies.some((s) => s.strategy_code === recommendedCode)) {
-      if (!selectedStrategy) setSelectedStrategy(recommendedCode);
-    } else if (!selectedStrategy) {
-      setSelectedStrategy(strategiesData.strategies[0].strategy_code);
-    }
-  }, [strategiesData, selectedStrategy, selectedRound]);
+    const next = (recommendedCode && displayStrats.some((s) => s.strategy_code === recommendedCode))
+      ? recommendedCode
+      : displayStrats[0].strategy_code;
+    setSelectedStrategy(next);
+  }, [strategiesData, displayStrats, selectedStrategy, selectedRound]);
 
   useEffect(() => {
     if (prevRoundRef.current === selectedRound) return;
@@ -377,7 +435,7 @@ const StrategyBacktest: React.FC<BacktestProps> = ({ strategyKey, initialRound }
   }, []);
 
   const scatterOptions = useMemo((): Highcharts.Options | null => {
-    const strats = strategiesData?.strategies;
+    const strats = displayStrats;
     if (!strats || strats.length < 2) return null;
     const valid = strats.filter(
       (s) => s.excess_annualized_return != null && s.excess_max_drawdown != null
@@ -401,18 +459,75 @@ const StrategyBacktest: React.FC<BacktestProps> = ({ strategyKey, initialRound }
     const xPad = xSpan * 0.12;
     const yPad = ySpan * 0.12;
 
-    const waveSeries: Highcharts.SeriesOptionsType[] = WAVE_DEFS.map((w) => {
-      const pts = allPts.filter((p) => WAVE_MAP[p.code]?.key === w.key);
-      return {
+    // ── 序列编码 ──
+    // r12 起的多池方案 (码含 数字股票池 token + W/D 微调): 三维编码
+    //   颜色=股票池(300/500/800) · 形状=因子动量算法 · 大小=微调方案(W 周度小 / D 日度大)
+    //   series 按 (池×算法) 拆 → legend 同时呈现 颜色+形状; 大小另用两个 legend-only 占位说明。
+    // 其他轮次: 沿用 r8 W 波次分组 / 场景 token 自动分组 (空组隐藏)。
+    const schemes = allPts.map((p) => ({ p, s: parseScheme(p.code) }));
+    // 触发条件只看 universe (多池方案的定义特征); 个别码缺 W/D 微调不否决整轮,
+    // 缺微调的点按默认小点(周度档)兜底渲染, 避免一颗基线码让三维图无声退化。
+    const isDimScheme = allPts.length > 0 && schemes.every((x) => x.s.universe);
+
+    let finalSeries: Highcharts.SeriesOptionsType[];
+
+    if (isDimScheme) {
+      // 默认效果: 只按 universe 区分颜色, 统一形状(circle)与大小, 不区分算法/微调。
+      const byUni: Record<string, typeof schemes> = {};
+      for (const x of schemes) (byUni[x.s.universe!] ||= []).push(x);
+      finalSeries = Object.keys(byUni)
+        .sort((a, b) => a.localeCompare(b))
+        .map((u) => ({
+          type: 'scatter' as const,
+          name: `${universeLabel(u)} (${byUni[u].length})`,
+          color: universeColor(u),
+          marker: { symbol: 'circle', radius: 5 },
+          zIndex: 2,
+          data: byUni[u].map(({ p }) => ({
+            x: p.x, y: p.y, name: p.code,
+            marker: p.code === selectedStrategy
+              ? { radius: 8, lineColor: '#000', lineWidth: 2 }
+              : undefined,
+            dataLabels: { enabled: p.code === selectedStrategy },
+          })),
+          dataLabels: {
+            format: '{point.name}  {point.x}%',
+            style: { fontSize: '10px', fontWeight: '600', textOutline: '2px white', color: '#333' },
+            y: -12,
+          },
+        }));
+    } else {
+      // 分组: 能匹配 r8 W 波次的用 W 分组; 匹配不上的轮次 (r10/r11…) 按场景 token 自动分组。
+      // 两种模式都过滤掉 0 个点的组 (legend 不显示空组)。
+      type Grp = { label: string; color: string; pts: typeof allPts };
+      let groups: Grp[];
+      const anyWaveMatch = allPts.some((p) => WAVE_MAP[p.code]);
+      if (anyWaveMatch) {
+        groups = WAVE_DEFS.map((w) => ({
+          label: w.label, color: w.color,
+          pts: allPts.filter((p) => WAVE_MAP[p.code]?.key === w.key),
+        }));
+        const unmatched = allPts.filter((p) => !WAVE_MAP[p.code]);
+        if (unmatched.length) groups.push({ label: '其他', color: '#bfbfbf', pts: unmatched });
+      } else {
+        const byKey: Record<string, typeof allPts> = {};
+        for (const p of allPts) (byKey[scenarioToken(p.code)] ||= []).push(p);
+        groups = Object.keys(byKey).sort().map((k, i) => ({
+          label: k, color: GROUP_PALETTE[i % GROUP_PALETTE.length], pts: byKey[k],
+        }));
+      }
+      groups = groups.filter((g) => g.pts.length > 0);  // 0 个的组不显示
+
+      finalSeries = groups.map((g) => ({
         type: 'scatter' as const,
-        name: `${w.label} (${pts.length})`,
-        color: w.color,
+        name: `${g.label} (${g.pts.length})`,
+        color: g.color,
         marker: { symbol: 'circle', radius: 5 },
         zIndex: 2,
-        data: pts.map((p) => ({
+        data: g.pts.map((p) => ({
           x: p.x, y: p.y, name: p.code,
           marker: p.code === selectedStrategy
-            ? { radius: 8, symbol: 'diamond', fillColor: w.color, lineColor: '#000', lineWidth: 2 }
+            ? { radius: 8, symbol: 'diamond', fillColor: g.color, lineColor: '#000', lineWidth: 2 }
             : undefined,
           dataLabels: { enabled: p.code === selectedStrategy },
         })),
@@ -421,30 +536,7 @@ const StrategyBacktest: React.FC<BacktestProps> = ({ strategyKey, initialRound }
           style: { fontSize: '10px', fontWeight: '600', textOutline: '2px white', color: '#333' },
           y: -12,
         },
-      };
-    });
-
-    const unmatched = allPts.filter((p) => !WAVE_MAP[p.code]);
-    if (unmatched.length) {
-      waveSeries.push({
-        type: 'scatter' as const,
-        name: `其他 (${unmatched.length})`,
-        color: '#bfbfbf',
-        marker: { symbol: 'circle', radius: 4 },
-        zIndex: 2,
-        data: unmatched.map((p) => ({
-          x: p.x, y: p.y, name: p.code,
-          marker: p.code === selectedStrategy
-            ? { radius: 8, symbol: 'diamond', fillColor: '#bfbfbf', lineColor: '#000', lineWidth: 2 }
-            : undefined,
-          dataLabels: { enabled: p.code === selectedStrategy },
-        })),
-        dataLabels: {
-          format: '{point.name}  {point.x}%',
-          style: { fontSize: '10px', fontWeight: '600', textOutline: '2px white' },
-          y: -12,
-        },
-      });
+      }));
     }
 
     return {
@@ -456,6 +548,9 @@ const StrategyBacktest: React.FC<BacktestProps> = ({ strategyKey, initialRound }
       legend: {
         enabled: true, layout: 'horizontal', align: 'left', verticalAlign: 'top',
         floating: false, x: 0, y: 0, margin:0,
+        // symbolHeight=18 → legend marker 半径上限 9, 使大小占位点(周度5/日度9)在图例可区分
+        // (默认上限被钳到 symbolHeight/2=5, 大小两点会画成同样大); 真实组合点(半径6)不受影响
+        symbolHeight: 18,
         itemStyle: { fontSize: '10px' }, symbolWidth: 10, itemDistance: 10,
       },
       xAxis: {
@@ -526,9 +621,9 @@ const StrategyBacktest: React.FC<BacktestProps> = ({ strategyKey, initialRound }
           },
         },
       },
-      series: waveSeries,
+      series: finalSeries,
     };
-  }, [strategiesData, selectedStrategy, selectedRound, syncUrl, WAVE_MAP]);
+  }, [displayStrats, selectedStrategy, selectedRound, syncUrl, WAVE_MAP]);
 
   const statsColumns = useMemo(() => [
     { title: '年份', dataIndex: 'date', key: 'date', width: 60, render: (v: string) => v },
@@ -540,6 +635,19 @@ const StrategyBacktest: React.FC<BacktestProps> = ({ strategyKey, initialRound }
     { title: 'Sharpe', dataIndex: 'sharpe', key: 'sharpe', width: 70, render: fmt2 },
     { title: '最大回撤', dataIndex: 'max_drawdown', key: 'mdd', width: 90, render: pct },
   ], []);
+
+  // 回测区间实际年数 (用选中策略 nav 首尾, 同轮策略共用) — 把累计单边换手折算为单边年化
+  const backtestYears = useMemo(() => {
+    const ds = navData?.dates;
+    if (!ds || ds.length < 2) return null;
+    const y = (new Date(ds[ds.length - 1]).getTime() - new Date(ds[0]).getTime()) / (365.25 * 86400000);
+    return y > 0.5 ? y : null;
+  }, [navData]);
+  // 入参兼容 number 与 StatsData.overall 的 string|number (内部归一), 避免散落 as number
+  const annTO = (cum: number | string): number => {
+    const n = typeof cum === 'string' ? parseFloat(cum) : cum;
+    return backtestYears ? n / backtestYears : n;
+  };
 
   if (roundsLoading) {
     return <div style={{ flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'center' }}><Spin /></div>;
@@ -565,7 +673,7 @@ const StrategyBacktest: React.FC<BacktestProps> = ({ strategyKey, initialRound }
           <Select size="small" value={selectedStrategy}
             onChange={(v) => { setSelectedStrategy(v); setSelectedRange(null); syncUrl(selectedRound, v); }}
             style={{ width: 220 }} showSearch optionFilterProp="label"
-            options={(strategiesData?.strategies || []).map((s) => {
+            options={displayStrats.map((s) => {
               const profile = Object.entries(profiles).find(([, p]) => p.code === s.strategy_code);
               const tag = profile ? ` [${profile[1].label}]` : '';
               return { value: s.strategy_code, label: `${s.strategy_code}${tag}` };
@@ -573,7 +681,9 @@ const StrategyBacktest: React.FC<BacktestProps> = ({ strategyKey, initialRound }
         </div>
         {currentRoundMeta?.universe && <Tag style={{ fontSize: 11 }}>股票池: {currentRoundMeta.universe}</Tag>}
         {isConsensus && <Tag color="geekblue" style={{ fontSize: 11 }}>月度共识</Tag>}
-        {Object.entries(profiles).map(([key, prof]) => (
+        {Object.entries(profiles)
+          .filter(([, prof]) => displayStrats.some((s) => s.strategy_code === prof.code))
+          .map(([key, prof]) => (
           <Tag key={key} color={PROFILE_COLORS[key]} style={{ cursor: 'pointer', fontSize: 11 }}
             onClick={() => { setSelectedStrategy(prof.code); setSelectedRange(null); syncUrl(selectedRound, prof.code); }}>
             {prof.label}: {prof.code}
@@ -615,12 +725,12 @@ const StrategyBacktest: React.FC<BacktestProps> = ({ strategyKey, initialRound }
         </div>
       ) : null}
 
-      {/* 因子类型面积图 */}
-      {factorAreaOptions && (
+      {/* 因子类型面积图 — 暂时隐藏 */}
+      {/* {factorAreaOptions && (
         <div style={{ border: '1px solid var(--line)', borderRadius: 6, padding: 4 }}>
           <HighchartsReact highcharts={Highcharts} options={factorAreaOptions} />
         </div>
-      )}
+      )} */}
 
       {/* 持仓明细 & 因子权重 — 3:1 并排 */}
       {holdingsData && (holdingsData.stocks.length > 0 || holdingsData.factors.length > 0) && (
@@ -646,6 +756,8 @@ const StrategyBacktest: React.FC<BacktestProps> = ({ strategyKey, initialRound }
                 <Table
                   dataSource={holdingsData.stocks.map((s) => ({ ...s, key: s.obid }))}
                   columns={[
+                    { title: '#', key: 'idx', width: 32, align: 'center' as const,
+                      render: (_: unknown, __: unknown, i: number) => <Text type="secondary" style={{ fontSize: 10 }}>{i + 1}</Text> },
                     { title: '代码', dataIndex: 'obid', key: 'obid', width: 95,
                       render: (v: string) => <Text code style={{ fontSize: 11 }}>{v}</Text> },
                     { title: '名称', dataIndex: 'name', key: 'name', width: 60,
@@ -683,6 +795,8 @@ const StrategyBacktest: React.FC<BacktestProps> = ({ strategyKey, initialRound }
                 <Table
                   dataSource={holdingsData.factors.map((f) => ({ ...f, key: f.name }))}
                   columns={[
+                    { title: '#', key: 'idx', width: 28, align: 'center' as const,
+                      render: (_: unknown, __: unknown, i: number) => <Text type="secondary" style={{ fontSize: 10 }}>{i + 1}</Text> },
                     { title: '因子', dataIndex: 'name', key: 'name', ellipsis: true,
                       render: (v: string, r: FactorHolding) => (
                         <div style={{ lineHeight: 1.3 }}>
@@ -723,7 +837,7 @@ const StrategyBacktest: React.FC<BacktestProps> = ({ strategyKey, initialRound }
             <StatCell label="Sharpe" value={fmt2(statsData.overall.sharpe)} />
             <StatCell label="最大回撤" value={pct(statsData.overall.max_drawdown)} />
             <StatCell label="Calmar" value={fmt2(statsData.overall.calmar)} />
-            <StatCell label="年化换手" value={fmt2(statsData.overall.turnover)} />
+            <StatCell label="年化换手(单边)" value={fmt2(annTO(statsData.overall.turnover))} />
             <StatCell label="基准年化" value={pct(statsData.overall.benchmark_annualized_return)} />
             <StatCell label="超额年化" value={pct(statsData.overall.excess_annualized_return)} />
           </div>
@@ -738,11 +852,11 @@ const StrategyBacktest: React.FC<BacktestProps> = ({ strategyKey, initialRound }
       )}
 
       {/* 策略对比 */}
-      {strategiesData?.strategies && strategiesData.strategies.length > 1 && (
+      {displayStrats.length > 1 && (
         <div style={{ border: '1px solid var(--line)', borderRadius: 6, padding: '8px 12px' }}>
           <Text strong style={{ fontSize: 13, display: 'block', marginBottom: 8 }}>策略对比</Text>
           <Table
-            dataSource={strategiesData.strategies.map((s) => ({ ...s, key: s.strategy_code }))}
+            dataSource={displayStrats.map((s) => ({ ...s, key: s.strategy_code }))}
             rowClassName={(record) => record.strategy_code === selectedStrategy ? 'ant-table-row-selected' : ''}
             columns={[
               {
@@ -762,9 +876,13 @@ const StrategyBacktest: React.FC<BacktestProps> = ({ strategyKey, initialRound }
               { title: 'Sharpe', dataIndex: 'sharpe', key: 'sharpe', width: 70, render: fmt2,
                 sorter: (a: StrategySummary, b: StrategySummary) => (a.sharpe as number) - (b.sharpe as number) },
               { title: '最大回撤', dataIndex: 'max_drawdown', key: 'mdd', width: 90, render: pct },
-              { title: 'Calmar', dataIndex: 'calmar', key: 'calmar', width: 70, render: fmt2 },
-              { title: '超额年化', dataIndex: 'excess_annualized_return', key: 'ear', width: 90, render: pct },
-              { title: '换手', dataIndex: 'turnover', key: 'to', width: 70, render: fmt2 },
+              { title: 'Calmar', dataIndex: 'calmar', key: 'calmar', width: 70, render: fmt2,
+                sorter: (a: StrategySummary, b: StrategySummary) => (a.calmar as number) - (b.calmar as number) },
+              { title: '超额年化', dataIndex: 'excess_annualized_return', key: 'ear', width: 90, render: pct,
+                sorter: (a: StrategySummary, b: StrategySummary) => (a.excess_annualized_return as number) - (b.excess_annualized_return as number) },
+              { title: '换手(单边年化)', dataIndex: 'turnover', key: 'to', width: 110,
+                render: (v: number) => fmt2(annTO(v as number)),
+                sorter: (a: StrategySummary, b: StrategySummary) => annTO(a.turnover as number) - annTO(b.turnover as number) },
             ]}
             size="small" pagination={false} scroll={{ y: 240 }}
           />

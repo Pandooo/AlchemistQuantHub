@@ -2478,6 +2478,84 @@ async def strategy_research_dispatch(body: StrategyDispatchRequest):
 
 _MIN_BACKTEST_ROUND = 4
 
+# 自定义对比基准: round results 下若存在 benchmark_<tag>.csv (date,nav), web 用它
+# 替代各策略 benchmark_nav.csv (指数) 作为该 round 所有策略的对比基准。
+# r12: benchmark_hyv3_top30_ew.csv = remote_hy_scores_v3/沪深300/月度/top30等权/T+1/千1.5。
+_BENCHMARK_OVERRIDE_FILES = [
+    ("benchmark_hyv3_top30_ew.csv", "remote_hy_scores_v3 沪深300 top30 等权"),
+]
+
+
+def _load_round_benchmark_override(round_dir: Path) -> dict[str, Any] | None:
+    """返回 {'nav': {date: nav}, 'label': str} 或 None (无覆盖基准)。"""
+    for fname, label in _BENCHMARK_OVERRIDE_FILES:
+        f = round_dir / "results" / fname
+        if not f.exists():
+            continue
+        nav: dict[str, float] = {}
+        try:
+            with open(f, newline="", encoding="utf-8") as fh:
+                for row in csv.DictReader(fh):
+                    nav[row["date"]] = float(row["nav"])
+        except (OSError, ValueError, KeyError):
+            return None
+        if nav:
+            return {"nav": nav, "label": label}
+    return None
+
+
+def _override_bmk_map(override: dict[str, Any], first_date: str) -> dict[str, str]:
+    """把覆盖基准重归一到策略首日 = 1.0, 返回 {date: nav_str}。"""
+    nav = override["nav"]
+    base = nav.get(first_date)
+    if base is None:
+        earlier = [d for d in nav if d <= first_date]
+        base = nav[max(earlier)] if earlier else None
+    if not base or base <= 0:
+        return {d: str(v) for d, v in nav.items()}
+    return {d: str(v / base) for d, v in nav.items()}
+
+
+def _excess_vs_override(strat_dir: Path, override: dict[str, Any]) -> dict[str, float]:
+    """用覆盖基准重算策略超额年化/回撤/夏普 (替代 statistic_all 里 vs 指数的超额)。"""
+    import math as _m
+    nav_file = strat_dir / "nav.csv"
+    if not nav_file.exists():
+        return {}
+    s: dict[str, float] = {}
+    with open(nav_file, newline="", encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            s[row["date"]] = float(row["unit_net_value"])
+    bnav = override["nav"]
+    common = sorted(d for d in s if d in bnav)
+    if len(common) < 2:
+        return {}
+    s0, b0 = s[common[0]], bnav[common[0]]
+    if s0 <= 0 or b0 <= 0:
+        return {}
+    rel = [(s[d] / s0) / (bnav[d] / b0) for d in common]
+    n = len(rel)
+    rel_ann = rel[-1] ** (252 / (n - 1)) - 1 if rel[-1] > 0 else 0.0
+    peak, mdd = 0.0, 0.0
+    for v in rel:
+        peak = max(peak, v)
+        if peak > 0:
+            mdd = min(mdd, v / peak - 1)
+    rr = [rel[i] / rel[i - 1] - 1 for i in range(1, n)]
+    mu = sum(rr) / len(rr) if rr else 0.0
+    var = sum((x - mu) ** 2 for x in rr) / len(rr) if rr else 0.0
+    sd = _m.sqrt(var)
+    rel_sh = (mu / sd * _m.sqrt(252)) if sd > 0 else 0.0
+    bn = [bnav[d] / b0 for d in common]
+    bench_ann = bn[-1] ** (252 / (n - 1)) - 1 if bn[-1] > 0 else 0.0
+    return {
+        "excess_annualized_return": rel_ann,
+        "excess_max_drawdown": mdd,
+        "excess_sharpe": rel_sh,
+        "benchmark_annualized_return": bench_ann,
+        "benchmark_label": override["label"],
+    }
+
 
 def _resolve_strategy_code(round_dir: Path, strategy_code: str) -> str:
     """Resolve bare config code to prefixed strategy_code if needed.
@@ -2552,7 +2630,7 @@ async def backtest_report_summary(strategy_name: str, round_id: str):
     evo_path = rd / "EVOLUTION.md"
     if evo_path.exists():
         evo_text = evo_path.read_text("utf-8")
-        for target in ("§1", "§2", "§0", "§4", "§5"):
+        for target in ("§7", "§1", "§2", "§0", "§4", "§5", "§6"):
             m = re.search(rf"(## {target}\s+.*?)(?=\n## §|\Z)", evo_text, re.DOTALL)
             if m:
                 sections.append({"id": f"evo-{target}", "content": m.group(1).strip()})
@@ -2585,13 +2663,17 @@ async def backtest_nav(strategy_name: str, round_id: str, strategy_code: str):
         with open(nav_file, newline="", encoding="utf-8") as f:
             for row in csv.DictReader(f):
                 nav_rows[row["date"]] = row
-        bmk_file = strat_dir / "benchmark_nav.csv"
-        bmk_map: dict[str, str] = {}
-        if bmk_file.exists():
-            with open(bmk_file, newline="", encoding="utf-8") as f:
-                for row in csv.DictReader(f):
-                    bmk_map[row["date"]] = row["benchmark_nav"]
         dates = sorted(nav_rows)
+        bmk_map: dict[str, str] = {}
+        override = _load_round_benchmark_override(rd)
+        if override and dates:
+            bmk_map = _override_bmk_map(override, dates[0])
+        else:
+            bmk_file = strat_dir / "benchmark_nav.csv"
+            if bmk_file.exists():
+                with open(bmk_file, newline="", encoding="utf-8") as f:
+                    for row in csv.DictReader(f):
+                        bmk_map[row["date"]] = row["benchmark_nav"]
         nav_vals = [float(nav_rows[d]["unit_net_value"]) for d in dates]
         dd_vals = [float(nav_rows[d].get("drawdown", 0)) for d in dates]
         bmk_vals = [float(bmk_map[d]) if d in bmk_map else None for d in dates]
@@ -2659,6 +2741,12 @@ async def backtest_stats(strategy_name: str, round_id: str, strategy_code: str):
                     by_year.append({k: _try_float(v) for k, v in row.items()})
         if not overall and not by_year:
             raise HTTPException(404, "no statistics found")
+        # 自定义对比基准: 重算超额年化/回撤/夏普 (替代 statistic_all 里 vs 指数的超额)
+        override = _load_round_benchmark_override(rd)
+        if override:
+            ex = _excess_vs_override(strat_dir, override)
+            if ex:
+                overall.update(ex)
         return {"overall": overall, "by_year": by_year}
 
     # Fallback: compute from consensus_nav
@@ -3214,13 +3302,16 @@ async def backtest_holdings(
             rows = list(csv.DictReader(f))
         # Adjustment dates for the holdings date picker:
         #  - month-end rebalance dates (always, from selected_factors)
-        #  - weekly fine-tune strategies (_W5/_W10/_W20) also change holdings at
-        #    week-ends → expose those time points too.
+        #  - weekly fine-tune (_W5/_W10/...) also change holdings at week-ends
+        #  - daily fine-tune (_D1/_D2/...) change holdings every trading day
         month_ends = [r["month_end"] for r in rows]
         rebal_dates = set(month_ends)
-        if re.search(r"_W\d+", strategy_code) and result.get("available_dates"):
+        avail = result.get("available_dates")
+        if re.search(r"_D\d+", strategy_code) and avail:
+            rebal_dates |= set(avail)                       # daily → all trading days
+        elif re.search(r"_W\d+", strategy_code) and avail:
             try:
-                daily = pd.to_datetime(result["available_dates"])
+                daily = pd.to_datetime(avail)
                 wk = pd.Series(daily, index=daily).groupby(daily.to_period("W")).max()
                 rebal_dates |= {str(pd.Timestamp(d).date()) for d in wk.values}
             except Exception:

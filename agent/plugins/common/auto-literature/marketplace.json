@@ -4,11 +4,12 @@
   "tier": "common",
   "research_domain": null,
   "workflow_kind": "platform_ops",
-  "description": "文献运维编排插件 — 三池 (triage/research/discard) + 两 skill (literature-screen 清单筛选 / literature-review 粗读评估), 为中游因子/策略研究复现提供素材。数据落 .data/literature/, 共享代码在 agent/skills/literature/literature/.",
+  "description": "文献运维编排插件 — 三池 (triage/research/discard) + 三 skill (literature-screen 清单筛选 / literature-review 粗读评估 / literature-arxiv arXiv 检索接入), 为中游因子/策略研究复现提供素材。数据落 .data/literature/, 共享代码在 agent/skills/literature/literature/.",
   "commands_dir": "commands",
   "skills": [
     "literature-screen",
-    "literature-review"
+    "literature-review",
+    "literature-arxiv"
   ],
   "required_skills": [],
   "input_contracts": [

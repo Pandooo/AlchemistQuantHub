@@ -16,6 +16,7 @@ allowed-tools: [Read, Glob, Grep, Bash, AskUserQuestion]
 ```
 /literature                      → 资料库状态仪表盘
 /literature status               → 资料库状态仪表盘
+/literature arxiv [options]      → 路由到 arxiv skill (arXiv 检索/查看/下载)
 /literature screen [options]     → 路由到 screen skill (清单筛选)
 /literature review [options]     → 路由到 review skill (粗读评估)
 ```
@@ -50,6 +51,7 @@ screen (清单筛选) → [triage 非空?] → review (粗读评估) → [值得
 |---|---|---|
 | `/literature` (无参) | 状态仪表盘 | 展示三池统计 + 最近操作 |
 | `/literature status` | 状态仪表盘 | 同上 |
+| `/literature arxiv` | `/auto-literature:literature-arxiv` | arXiv 检索/查看/下载: 拉论文 → 落 catalog → 入 triage |
 | `/literature screen` | `/auto-literature:literature-screen` | 清单筛选: 拉新增 → 规则筛选 → 分流 |
 | `/literature review` | `/auto-literature:literature-review` | 粗读评估: 下载正文 → 评估 → 分流 |
 

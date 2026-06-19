@@ -10,7 +10,7 @@ literature/
 ├── pool_manager.py         # 三池 (triage/research/discard) 管理 + 文献↔策略关联
 └── catalog/
     ├── __init__.py
-    ├── unified_view.py     # gangtise (parquet) + manual (CSV) 跨来源统一视图
+    ├── unified_view.py     # gangtise (parquet) + manual (CSV) + arxiv (parquet) 跨来源统一视图
     └── enrich.py           # manual/index.csv 字段批量补全 (PDF metadata + 规则分类)
 ```
 
