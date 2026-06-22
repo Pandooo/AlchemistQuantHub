@@ -190,8 +190,7 @@ def _detect_entry(info: TargetInfo) -> tuple[str | None, str | None]:
         for custom in ("train.py", "run_full.py", "main.py"):
             custom_path = exploration / custom
             if custom_path.exists():
-                module_path = str(custom_path.relative_to(ROOT)).replace("/", ".").removesuffix(".py")
-                return f"-m {module_path}", None
+                return str(custom_path.relative_to(ROOT)), None
 
         # 默认: 先用 run_factor.py 计算 score, 再用 run_backtest.py 生成标准回测产物.
         factor_py = exploration / "factor.py"
@@ -327,6 +326,11 @@ def _collect_code_files(deps: TargetDeps) -> list[Path]:
 def _load_dataset_uuid() -> str:
     try:
         data = get_platform_config("featurize")
+        remotes = data.get("remotes")
+        remotes = remotes if isinstance(remotes, dict) else {}
+        remote_name = os.environ.get("FEATURIZE_REMOTE") or data.get("default_remote")
+        if remote_name and remote_name in remotes:
+            return remotes[remote_name].get("dataset_uuid", data.get("dataset_uuid", ""))
         return data.get("dataset_uuid", "")
     except Exception:
         return ""
@@ -361,7 +365,7 @@ def _create_setup_script(deps: TargetDeps, deploy_dir: Path):
         else:
             other_gpu_pkgs.append(f'"{p}"')
     extra_gpu_pkgs = " ".join(other_gpu_pkgs) if other_gpu_pkgs else ""
-    base_pkgs = '"pandas>=2.2" "numpy>=2.0" "pyarrow>=17.0" "pyyaml>=6.0" "loguru>=0.7" "matplotlib>=3.9"'
+    base_pkgs = '"pandas>=2.2" "numpy>=1.26,<2.0" "pyarrow>=17.0" "pyyaml>=6.0" "loguru>=0.7" "matplotlib>=3.9"'
     dataset_uuid = _load_dataset_uuid()
 
     gpu_import_checks = []
