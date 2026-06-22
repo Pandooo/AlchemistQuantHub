@@ -11,7 +11,6 @@ defaults:
 
 update:
   exclude:
-    - cn_indx_weight
     - cn_cs_connect_quota_sh_to_hk
     - cn_cs_connect_quota_hk_to_sh
     - cn_cs_connect_quota_sz_to_hk
@@ -56,7 +55,6 @@ phases:
       - cn_cs_st
       - cn_cs_turnover_1d
       - cn_indx_component
-      - cn_indx_weight
       - cn_cs_margin_1d
       - cn_cs_connect_1d
 
@@ -817,12 +815,6 @@ datasets:
     sample_freq: event
     event_mode: true
     watermark_snapshot: true
-    dedup_keys: [secu_code, index_id, date]
-    indices: all
-  cn_indx_weight:
-    mode: F
-    api: index_weights
-    sample_freq: monthly
     dedup_keys: [secu_code, index_id, date]
     indices: all
   cn_cs_margin_1d:

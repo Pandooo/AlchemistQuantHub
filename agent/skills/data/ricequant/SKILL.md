@@ -703,7 +703,6 @@ data_sources:
 │
 │── 指数/宏观 ───────────────────────────────────
 ├── cn_indx_component/            # 指数成分事件快照 (变化日 + watermark 完整成分集合)
-├── cn_indx_weight/               # 指数成分权重
 ├── cn_macro_yield_curve/         # 国债收益率曲线
 ├── cn_macro_shibor/              # Shibor 利率
 └── trading_calendar/             # 全市场交易日历 (market=cn/hk)

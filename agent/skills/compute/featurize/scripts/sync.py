@@ -86,6 +86,7 @@ class FeaturizeConfig:
     api_token: str = ""
     user_id: str = ""
     dataset_uuid: str = ""
+    remote_name: str = "default"
 
 
 def parse_ssh_string(ssh_str: str) -> SSHConfig:
@@ -102,12 +103,14 @@ def parse_ssh_string(ssh_str: str) -> SSHConfig:
                      user=user_host_match.group(1))
 
 
-def load_featurize_config() -> FeaturizeConfig | None:
-    data = get_platform_config("featurize")
-    if not data:
-        return None
-
-    ssh_data = data.get("ssh", data)
+def _featurize_payload_to_config(
+    payload: dict,
+    *,
+    remote_name: str,
+    root_payload: dict | None = None,
+) -> FeaturizeConfig:
+    root_payload = root_payload or {}
+    ssh_data = payload.get("ssh", payload)
     ssh = SSHConfig(
         host=ssh_data.get("host", ""),
         port=ssh_data.get("port", 22),
@@ -116,52 +119,133 @@ def load_featurize_config() -> FeaturizeConfig | None:
     )
     return FeaturizeConfig(
         ssh=ssh,
-        api_token=data.get("api_token", ""),
-        user_id=data.get("user_id", ""),
-        dataset_uuid=data.get("dataset_uuid", ""),
+        api_token=payload.get("api_token", root_payload.get("api_token", "")),
+        user_id=payload.get("user_id", root_payload.get("user_id", "")),
+        dataset_uuid=payload.get("dataset_uuid", root_payload.get("dataset_uuid", "")),
+        remote_name=remote_name,
     )
 
 
-def save_featurize_config(fcfg: FeaturizeConfig):
+def _featurize_config_payload(fcfg: FeaturizeConfig) -> dict:
     payload = {
-        "api_token": fcfg.api_token,
-        "user_id": fcfg.user_id,
-        "dataset_uuid": fcfg.dataset_uuid,
         "ssh": {
             "host": fcfg.ssh.host,
             "port": fcfg.ssh.port,
             "user": fcfg.ssh.user,
         },
     }
+    if fcfg.api_token:
+        payload["api_token"] = fcfg.api_token
+    if fcfg.user_id:
+        payload["user_id"] = fcfg.user_id
+    if fcfg.dataset_uuid:
+        payload["dataset_uuid"] = fcfg.dataset_uuid
     if fcfg.ssh.password:
         payload["ssh"]["password"] = fcfg.ssh.password
-    save_platform_config("featurize", payload)
-    print(f"  配置已保存: {AUTO_COMPUTE_CONFIG.relative_to(ROOT)}#featurize")
+    return payload
 
 
-def get_ssh_config(ssh_str: str | None, password: str | None = None) -> SSHConfig:
-    saved = load_featurize_config()
-    password = password or os.environ.get("FEATURIZE_PASSWORD") or os.environ.get("AUTO_COMPUTE_PASSWORD")
+def load_featurize_config(remote_name: str | None = None) -> FeaturizeConfig | None:
+    data = get_platform_config("featurize")
+    if not data:
+        return None
+
+    remotes = data.get("remotes")
+    remotes = remotes if isinstance(remotes, dict) else {}
+    requested = remote_name or os.environ.get("FEATURIZE_REMOTE") or data.get("default_remote")
+    if requested and requested in remotes:
+        return _featurize_payload_to_config(
+            remotes[requested],
+            remote_name=requested,
+            root_payload=data,
+        )
+    if not requested and remotes:
+        first_name = sorted(remotes)[0]
+        return _featurize_payload_to_config(
+            remotes[first_name],
+            remote_name=first_name,
+            root_payload=data,
+        )
+    if data.get("ssh") or data.get("host"):
+        return _featurize_payload_to_config(
+            data,
+            remote_name=requested or "default",
+            root_payload=data,
+        )
+    return None
+
+
+def save_featurize_config(fcfg: FeaturizeConfig):
+    data = get_platform_config("featurize")
+    payload = _featurize_config_payload(fcfg)
+    remote_name = fcfg.remote_name or "default"
+    if remote_name == "default" and not data.get("remotes"):
+        data.update(payload)
+    else:
+        data.setdefault("default_remote", remote_name)
+        remotes = data.setdefault("remotes", {})
+        remotes[remote_name] = payload
+    save_platform_config("featurize", data)
+    print(f"  配置已保存: {AUTO_COMPUTE_CONFIG.relative_to(ROOT)}#featurize remote={remote_name}")
+
+
+def get_ssh_config(
+    ssh_str: str | None,
+    password: str | None = None,
+    *,
+    remote_name: str | None = None,
+) -> SSHConfig:
+    remote_name = remote_name or os.environ.get("FEATURIZE_REMOTE")
+    saved = load_featurize_config(remote_name)
+    env_remote = re.sub(r"\W+", "_", remote_name.upper()) if remote_name else ""
+    env_password_key = f"FEATURIZE_PASSWORD_{env_remote}" if env_remote else ""
+    password = (
+        password
+        or (os.environ.get(env_password_key) if env_password_key else None)
+        or os.environ.get("FEATURIZE_PASSWORD")
+        or os.environ.get("AUTO_COMPUTE_PASSWORD")
+    )
     if ssh_str:
         cfg = parse_ssh_string(ssh_str)
         if password:
             cfg.password = password
-        if saved:
-            if not cfg.password and saved.ssh.password:
-                cfg.password = saved.ssh.password
-            saved.ssh = cfg
+        elif (
+            saved
+            and saved.ssh.password
+            and saved.ssh.host == cfg.host
+            and int(saved.ssh.port) == int(cfg.port)
+            and saved.ssh.user == cfg.user
+        ):
+            cfg.password = saved.ssh.password
         else:
-            saved = FeaturizeConfig(ssh=cfg)
+            default_saved = load_featurize_config(None)
+            if (
+                default_saved
+                and default_saved.ssh.password
+                and default_saved.ssh.host == cfg.host
+                and int(default_saved.ssh.port) == int(cfg.port)
+                and default_saved.ssh.user == cfg.user
+            ):
+                cfg.password = default_saved.ssh.password
+        if saved:
+            saved.ssh = cfg
+            if remote_name:
+                saved.remote_name = remote_name
+        else:
+            saved = FeaturizeConfig(ssh=cfg, remote_name=remote_name or "default")
         save_featurize_config(saved)
         return cfg
     if saved and saved.ssh.host:
         if password:
             saved.ssh.password = password
             save_featurize_config(saved)
-        print(f"  使用保存的 SSH 配置: {saved.ssh.user}@{saved.ssh.host}:{saved.ssh.port}")
+        print(
+            f"  使用保存的 SSH 配置: remote={saved.remote_name} "
+            f"{saved.ssh.user}@{saved.ssh.host}:{saved.ssh.port}"
+        )
         return saved.ssh
     print("[ERROR] 未提供 SSH 连接信息")
-    print("  请使用 --ssh 'ssh -p PORT user@HOST' 参数；密码可用 FEATURIZE_PASSWORD/AUTO_COMPUTE_PASSWORD 或 --password-stdin 提供")
+    print("  请使用 --remote NAME --ssh 'ssh -p PORT user@HOST' 参数；密码可用 FEATURIZE_PASSWORD 或 --password-stdin 提供")
     sys.exit(1)
 
 
@@ -744,6 +828,7 @@ def main():
     _password_help = "从 stdin 读取 SSH 密码并保存到 config/auto_compute.yaml#featurize"
 
     def add_ssh_args(p: argparse.ArgumentParser):
+        p.add_argument("--remote", help="Featurize 远端别名，如 nvda40901、nvda40902；默认读取 featurize.default_remote")
         p.add_argument("--ssh", help=_ssh_help)
         p.add_argument("--password-stdin", action="store_true", help=_password_help)
 
@@ -800,7 +885,7 @@ def main():
     password = None
     if getattr(args, "password_stdin", False):
         password = sys.stdin.readline().rstrip("\n")
-    cfg = get_ssh_config(args.ssh, password=password)
+    cfg = get_ssh_config(args.ssh, password=password, remote_name=getattr(args, "remote", None))
 
     if args.command == "deploy":
         do_deploy(cfg, args.target)

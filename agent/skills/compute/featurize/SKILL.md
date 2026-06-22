@@ -264,6 +264,7 @@ ssh -p {port} featurize@workspace.featurize.cn \
 
 ```bash
 .venv/bin/python3 agent/skills/compute/featurize/scripts/sync.py deploy \
+    --remote {alias} \
     --ssh "ssh -p {port} {user}@{host}" \
     --target {name}
 
@@ -382,15 +383,26 @@ find "$ROUND/logs" -maxdepth 1 -type f -print
 
 ```yaml
 featurize:
+  default_remote: nvda40902
   api_token: "xxx"
   user_id: "xxx"
   dataset_uuid: "e4048896-..."
-  ssh:
-    host: "workspace.featurize.cn"
-    port: 23562
-    user: "featurize"
-    password: "xxx"
+  remotes:
+    nvda40901:
+      ssh:
+        host: "workspace.featurize.cn"
+        port: 23562
+        user: "featurize"
+        password: "xxx"
+    nvda40902:
+      ssh:
+        host: "workspace.featurize.cn"
+        port: 34963
+        user: "featurize"
+        password: "xxx"
 ```
+
+`sync.py` 所有子命令支持 `--remote <alias>`；未显式传入时读取 `featurize.default_remote`，再 fallback 到第一个 `remotes` 条目，最后兼容旧版单远端 `featurize.ssh`。`pack.py` 会按 `FEATURIZE_REMOTE` 或 `default_remote` 读取远端专属 `dataset_uuid`，没有远端专属值时 fallback 到顶层 `featurize.dataset_uuid`。
 
 ## §10 ASK 触发点
 
@@ -413,7 +425,7 @@ featurize:
 | Python API | `quant_core.runtime.checkpoint_registry` | 模型类因子回迁前注册 checkpoint 清单 (§3.3 围栏) |
 | Python 模块 | `quant_core.runtime.gpu_parallel` | gpu_parallel_plan.py 的核心计算后端 (§3.2) |
 | Python 工具 | `common.parallel.pmap / pstarmap` | 门槛 A FAIL 时的本地多进程备选 (§2) |
-| 配置文件 | `config/auto_compute.yaml#featurize` | api_token / dataset_uuid / ssh (gitignored, §9) |
+| 配置文件 | `config/auto_compute.yaml#featurize` | api_token / dataset_uuid / remotes / ssh (gitignored, §9) |
 | 派生产物 | `<target>/cloud_deploy/manifest.json` | 打包清单 + 依赖分析 + 入口命令 (§5.3) |
 | 派生产物 | `<target>/cloud_deploy/code.tar.gz` | 代码包 (§5.3) |
 | 派生产物 | `<target>/cloud_deploy/setup.sh + run.sh` | 远端入口脚本 (§5.3) |

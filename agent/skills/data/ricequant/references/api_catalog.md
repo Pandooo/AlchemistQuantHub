@@ -118,7 +118,7 @@
 | 函数 | 返回 | 说明 | 覆盖 |
 |------|------|------|------|
 | `index_components(id, date, start, end, market, return_create_tm)` | list/dict | 成分股列表；`cn_indx_component` 使用 `start_date/end_date + return_create_tm=True` 后本地压缩为事件快照，并写区间末日 watermark | ✅ cn_indx_component |
-| `index_weights(id, date, start, end)` | Series | 成分权重 | ✅ cn_indx_weight |
+| `index_weights(id, date, start, end)` | Series | 成分权重 | 未接入（已从管线删除） |
 
 ### 融资融券/陆股通
 

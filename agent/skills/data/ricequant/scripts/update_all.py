@@ -30,7 +30,6 @@ _write_parquet 机制 (先读 existing → concat → dedup_keys 去重 → 重�
 - price       → fetch_price_data        (cn_*_quote_1d, asset_type 自动推断)
 - factor      → fetch_factor_data       (cn_cs_factor_*_1d, factors 从 schema 推断)
 - financial   → fetch_financial_data    (cn_cs_fin_pit, fields 从 schema 推断, 改用季度窗)
-- by_date     → fetch_by_date(index_weights) (cn_indx_weight*, 只支持指数权重类)
 """
 
 import argparse
@@ -41,13 +40,19 @@ from pathlib import Path
 
 import pandas as pd
 
+try:
+    import yaml
+except ImportError:  # pragma: no cover - pipeline 环境应安装 PyYAML
+    yaml = None
+
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
+PROJECT_ROOT = Path(__file__).resolve().parents[5]
+PIPELINE_CONFIG = PROJECT_ROOT / "data/pipeline/sources/ricequant/config.yaml"
 
 from rq_fetcher import (  # noqa: E402
     CACHE_ROOT,
     PROGRESS_DIR,
-    fetch_by_date,
     fetch_factor_data,
     fetch_financial_data,
     fetch_price_data,
@@ -87,10 +92,6 @@ FACTOR_DATASETS = []
 FINANCIAL_DATASETS = [
     "cn_cs_fin_pit",
 ]
-
-# tier 4: cn_indx_weight 聚合数据集 — 历史数据可能含申万行业 + 多套体系, 不能 hardcode.
-# 在 _update_indx_weight_agg 里从最新 parquet 自动读 index_id 列表用作 update 范围.
-
 
 # 已知不可直接增量的 (跳过, 列在 SKIPPED):
 SKIP_PATTERNS = [
@@ -256,11 +257,20 @@ def _reset_progress(dataset: str):
 
 # ─── Dataset 路由 ────────────────────────────────────────────────────
 
+def _configured_excludes() -> set[str]:
+    """读取 pipeline config 的 update.exclude, 保持脚本计划与生产配置一致。"""
+    if yaml is None or not PIPELINE_CONFIG.exists():
+        return set()
+    with open(PIPELINE_CONFIG, encoding="utf-8") as f:
+        cfg = yaml.safe_load(f) or {}
+    return set(cfg.get("update", {}).get("exclude") or ())
+
+
 def _classify(dataset: str) -> str:
     """根据 dataset 名分类到 tier。
 
     返回: 'price' | 'factor' | 'financial' |
-          'by_date_indx_weight_agg' | 'generic_by_symbols' |
+          'generic_by_symbols' |
           'generic_market_wide' | 'generic_per_symbol' |
           'pipeline_pit' |
           'SKIP' | 'UNSUPPORTED'
@@ -277,8 +287,6 @@ def _classify(dataset: str) -> str:
         return "factor"
     if dataset in FINANCIAL_DATASETS:
         return "financial"
-    if dataset == "cn_indx_weight":
-        return "by_date_indx_weight_agg"
     if dataset in PIPELINE_PIT_DATASETS:
         return "pipeline_pit"
     if dataset in GENERIC_BY_SYMBOLS:
@@ -469,93 +477,6 @@ def _update_pipeline_pit(dataset: str) -> dict:
     return stats
 
 
-def _update_indx_weight_agg(dataset: str, start: str, end: str, force: bool) -> dict:
-    """cn_indx_weight 聚合 — 从历史数据读 index_id 列表 (申万 + 国证等混合)。
-
-    fetch_by_date 默认 Series 模式不会自动写 index_id 列, 但历史 cn_indx_weight 是
-    多 index 聚合 (申万 + 国证 + 中证). 单纯 fetch_by_date 拉到的数据 index_id 列会缺失,
-    污染历史 schema. 因此每个 index 我手动包一层, fetch 后写入并补齐 index_id.
-    """
-    from rq_fetcher import _new_stats, _record_fail
-    stats = _new_stats()
-    rq = _init_rq()
-    ds_dir = CACHE_ROOT / dataset
-
-    # 从历史数据读出实际用过的 index_id 列表
-    files = sorted(ds_dir.glob("*.parquet"))
-    if not files:
-        print(f"  ⚠️ {dataset}: 无历史数据, 跳过 (无法推断 index 列表)")
-        _record_fail(stats, RuntimeError("无历史数据, 无法推断 index 列表"))
-        return stats
-    hist = pd.read_parquet(files[-1])
-    if "index_id" not in hist.columns:
-        print(f"  ⚠️ {dataset}: 无 index_id 列, 跳过")
-        _record_fail(stats, RuntimeError("历史 parquet 无 index_id 列"))
-        return stats
-    indices = hist["index_id"].dropna().unique().tolist()
-    print(f"\n────── [by_date.index_weight_agg] {dataset} ──────")
-    print(f"  从历史推断 {len(indices)} 个 index, window: {start} ~ {end}")
-
-    # 项目代码 → 米筐代码: .SH → .XSHG, .SZ → .XSHE, .INDX 保留
-    EX_BACK = {"SH": "XSHG", "SZ": "XSHE"}
-    def to_rq(c):
-        if "." not in c:
-            return c
-        code, ex = c.rsplit(".", 1)
-        return f"{code}.{EX_BACK.get(ex, ex)}"
-
-    trading_dates = rq.get_trading_dates(start, end)
-    print(f"  交易日: {len(trading_dates)} 天")
-
-    for idx_proj in indices:
-        stats["total"] += 1
-        idx_rq = to_rq(idx_proj)
-        # 逐日拉, 拼出 (secu_code, weight, index_id, date)
-        all_rows = []
-        day_errors = 0
-        for td in trading_dates:
-            day_str = td.strftime("%Y-%m-%d")
-            try:
-                ser = rq.index_weights(order_book_id=idx_rq, date=day_str)
-                if ser is None or (hasattr(ser, "empty") and ser.empty):
-                    continue
-                df = ser.reset_index()
-                df.columns = ["secu_code", "weight"]
-                # normalize 米筐代码 → 项目标准
-                from rq_fetcher import normalize_code
-                df["secu_code"] = df["secu_code"].map(normalize_code)
-                df["index_id"] = idx_proj
-                df["date"] = pd.to_datetime(day_str)
-                all_rows.append(df)
-            except Exception as e:
-                if "quota" in str(e).lower() or "flow" in str(e).lower():
-                    print(f"    🔴 {idx_proj} {day_str}: 配额超限")
-                    _record_fail(stats, e)
-                    return stats
-                day_errors += 1
-                # 部分 index 可能在某些日期不存在, 静默跳过
-
-        if not all_rows:
-            print(f"    {idx_proj}: 无新数据")
-            stats["empty"] += 1
-            continue
-        new_df = pd.concat(all_rows, ignore_index=True)
-
-        # 直接走 _partition_by_year (会调 _write_parquet 的 dedup)
-        from rq_fetcher import _partition_by_year, _record_quota
-        df_bytes = new_df.memory_usage(deep=True).sum()
-        _partition_by_year(new_df, "date", ds_dir,
-                           dedup_keys=["secu_code", "index_id", "date"])
-        _record_quota("index_weights_agg", dataset, len(new_df),
-                      len(new_df), int(df_bytes))
-        stats["ok"] += 1
-        stats["rows_written"] += len(new_df)
-        print(f"    ✓ {idx_proj}: {len(new_df)} 行")
-
-    print(f"  (stats: ok={stats['ok']}, failed={stats['failed']}, empty={stats['empty']})")
-    return stats
-
-
 # ─── 主流程 ──────────────────────────────────────────────────────────
 
 def list_datasets() -> list[str]:
@@ -574,15 +495,18 @@ def plan(window: int = 20, tiers: set[str] | None = None,
     end = today.strftime("%Y-%m-%d")
 
     EXEC_TIERS = {"price", "factor", "financial",
-                  "by_date_indx_weight_agg", "pipeline_pit",
-                  "generic_by_symbols", "generic_market_wide",
-                  "generic_per_symbol"}
+                  "pipeline_pit", "generic_by_symbols",
+                  "generic_market_wide", "generic_per_symbol"}
     by_tier = {t: [] for t in EXEC_TIERS}
     by_tier["SKIP"] = []
     by_tier["UNSUPPORTED"] = []
+    configured_excludes = _configured_excludes()
 
     for ds in list_datasets():
         if only_datasets and ds not in only_datasets:
+            continue
+        if ds in configured_excludes:
+            by_tier["SKIP"].append({"dataset": ds, "meta": None})
             continue
         tier = _classify(ds)
         if tiers and tier not in tiers and tier in EXEC_TIERS:
@@ -621,9 +545,8 @@ def run_update(window: int = 20, tiers: set[str] | None = None,
 
     # 按 tier 顺序执行
     tier_order = ["price", "factor", "financial",
-                  "by_date_indx_weight_agg", "pipeline_pit",
-                  "generic_by_symbols", "generic_market_wide",
-                  "generic_per_symbol"]
+                  "pipeline_pit", "generic_by_symbols",
+                  "generic_market_wide", "generic_per_symbol"]
     for tier in tier_order:
         items = by_tier.get(tier, [])
         if not items:
@@ -648,8 +571,6 @@ def run_update(window: int = 20, tiers: set[str] | None = None,
                         summary["SKIPPED"].append(ds)
                         continue
                     stats = _update_financial(ds, start, end, force, batch_size, meta)
-                elif tier == "by_date_indx_weight_agg":
-                    stats = _update_indx_weight_agg(ds, start, end, force)
                 elif tier == "pipeline_pit":
                     stats = _update_pipeline_pit(ds)
                 elif tier == "generic_by_symbols":
@@ -714,9 +635,8 @@ def _print_summary(summary: dict, by_tier: dict):
     print(f"  🔴 配额停: {summary['QUOTA_STOP']}")
     print(f"\n  本次涉及:")
     for tier in ["price", "factor", "financial",
-                 "by_date_indx_weight_agg", "pipeline_pit",
-                 "generic_by_symbols", "generic_market_wide",
-                 "generic_per_symbol"]:
+                 "pipeline_pit", "generic_by_symbols",
+                 "generic_market_wide", "generic_per_symbol"]:
         items = by_tier.get(tier, [])
         if items:
             print(f"     - {tier}: {len(items)} 个 → {[i['dataset'] for i in items]}")
@@ -745,9 +665,8 @@ def print_plan(window: int = 20, tiers: set[str] | None = None,
     by_tier = p["by_tier"]
 
     for tier in ["price", "factor", "financial",
-                 "by_date_indx_weight_agg", "pipeline_pit",
-                 "generic_by_symbols", "generic_market_wide",
-                 "generic_per_symbol"]:
+                 "pipeline_pit", "generic_by_symbols",
+                 "generic_market_wide", "generic_per_symbol"]:
         items = by_tier.get(tier, [])
         if not items:
             continue
@@ -784,7 +703,6 @@ def main():
                     help="lookback 窗口 (自然日, 默认 20)")
     ap.add_argument("--tier", type=str, default=None,
                     help="只跑指定 tier (逗号分隔: price,factor,financial,"
-                         "by_date_indx_weight_agg,"
                          "generic_by_symbols,generic_market_wide,generic_per_symbol)")
     ap.add_argument("--datasets", type=str, default=None,
                     help="只跑指定 dataset (逗号分隔)")
