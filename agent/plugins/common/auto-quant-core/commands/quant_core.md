@@ -28,7 +28,7 @@ quant_core 自迭代的统一入口, 路由到 3 个 skill, 编排三步飞轮 (
 | `/auto-quant-core:improve <sub> --bump minor --status alpha` | 同上 + 指定 bump 级别 | 同上 |
 | `.venv/bin/python3 agent/skills/core/improve/scripts/check_contract.py` | 仅契约自检 (Public Interfaces 影响范围) | 终端输出 |
 
-**`<sub>` ∈** {attribution, data, factor, optimizer, runtime, scorer, spec, strategy, version}
+**`<sub>` ∈** {data, factor, optimizer, runtime, scorer, spec, strategy, version}
 
 > 改 ops markdown (`quant_core/factor/ops/operators/*.md`) **不走本入口**；P8 下算子是公式文档, 需要作为独立 quant_core 文档评审处理.
 

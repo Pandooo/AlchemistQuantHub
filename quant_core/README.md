@@ -76,12 +76,6 @@ quant_core/
 │   ├── cvxpy_general_optimizer.py
 │   ├── index_enhancement_optimizer.py
 │   └── constraints.py / bounds.py / cov_models.py
-├── attribution/
-│   ├── core.py                   performance_attribute 路由
-│   ├── brinson.py                BHB / BF (闭包 < 1e-7)
-│   ├── barra.py
-│   ├── multi_period.py           Carino smoothing
-│   └── visualizer.py
 ├── runtime/
 │   ├── runner_base.py            Runner ABC (deterministic 计算基类)
 │   ├── paths.py                  ★ factor|strategy 两域 (code|result) 路径唯一解析入口 (settings paths.*)
@@ -111,7 +105,6 @@ quant_core ←─→ 各模块结果可比
   ★ 组合优化器 (MV/RP/TE/cvxpy/IndexEnh)                广义化
   标准化数据 adapter (raw → matrix → 查询 + dq + align)
   ★ BacktestRunner (RQAlphaPlus 引擎)
-  标准化归因器 (Brinson + Barra + multi_period)
   标准化运行时 (Runner ABC + settings 派生 cache root + GPU 并行规划 + 模型权重登记)
   ★ raw 层抽象 (RawCatalog + RawLoader)                 M1.5a
   ★ matrix 反向检索 + dq + align + 形态视图 + PIT       M1.5a
@@ -168,7 +161,7 @@ from quant_core.data import (
     normalize_index_order_book_id, index_membership_matrix_name,
 )
 
-# 策略 / 打分 / 优化 / 归因 / 运行时
+# 策略 / 打分 / 优化 / 运行时
 from quant_core.strategy import (
     StrategyBase, RQAlphaPlusRunner, BacktestResult,
     NavFrame, BacktestRunner,
@@ -183,8 +176,6 @@ from quant_core.scorer import ic_score, ir_score, grouping_test
 from quant_core.scorer import LinearScorer, NNScorer, TreeScorer, CombineScorer
 
 from quant_core.optimizer import portfolio_optimize
-
-from quant_core.attribution import performance_attribute, BrinsonBHB, BrinsonBF, BarraStyle
 
 from quant_core.runtime import (
     Runner,
@@ -213,7 +204,6 @@ from quant_core.runtime import (
 | strategy | 引擎 + StrategyBase + WeightFrame | 不写具体策略 (在 strategy/) |
 | scorer | 打分器 (统计 + 资产打分) | 不做特征工程 |
 | optimizer | 组合优化 | 不做信号生成 |
-| attribution | Brinson + Barra | 不做事前归因预测 |
 | runtime | Runner ABC + cache helper (standard root 由 settings 提供) + GPU 进程级并行规划 + 模型权重 registry + 模型 manifest PIT 审计 | 不做业务调度 / 不启动进程 (gateway / skill 的事) |
 | version | 版本管理 + 兼容 | 不强制业务模块版本 |
 
@@ -254,7 +244,7 @@ from quant_core.runtime import (
 - M1: factor + data/adapter (5 形态) + scorer + optimizer (5) + BacktestRunner (RQAlphaPlus) + runtime + version ✅
 - M1.5a: raw_layer + matrix_catalog + dq + align + matrix_updater 增量 + cache_writer + views + PIT ✅
 - M1.5b: 真实数据回测 M1.5a 全部新模块
-- M2: scorer NN/树, attribution Barra 真实数据, 数据飞轮首次演练
+- M2: scorer NN/树, 数据飞轮首次演练
   - ✅ M2-factor: 因子链完整建设 (P0 持久化 parquet + P1 标准计算器 + P2 注册器 + dependency_graph + 严格逐 bar 物理切片; 详见 factor/README.md)
   - ⬜ M2-scorer: `scorer.grouping_test` 合成基准单测 (从原 factor-debug L4 迁入: 随机基准 + 前移基准对比, 验证组合构建层无前视)
   - ⬜ M2-strategy: `strategy.RQAlphaPlusRunner` T+1 持仓时序一致性单测 (从原 factor-debug L7 迁入: 换仓日分组变化是否从下一交易日才生效)

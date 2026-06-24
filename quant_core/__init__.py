@@ -6,7 +6,6 @@
 - strategy: WeightFrame + NavFrame + StrategyBase + BacktestRunner (RQAlphaPlus 引擎)
 - scorer: 资产打分器 (统计 + 线性/NN/树/组合)
 - optimizer: portfolio_optimize (mv/risk_parity/te/cvxpy/index_enhancement)
-- attribution: performance_attribute (Brinson BHB/BF + Barra)
 - runtime: Runner ABC + cache_dir
 - version: 数据飞轮版本管理
 

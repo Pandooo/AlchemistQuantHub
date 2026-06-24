@@ -15,7 +15,7 @@ import re
 from pathlib import Path
 
 QUANT_CORE_SUBMODULES = (
-    "attribution", "data", "factor", "optimizer",
+    "data", "factor", "optimizer",
     "runtime", "scorer", "spec", "strategy", "version",
 )
 

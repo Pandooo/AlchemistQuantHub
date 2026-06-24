@@ -51,7 +51,6 @@
  },
  "planned_integrations": [
   "quant_core.optimizer",
-  "quant_core.attribution",
   "quant_core.runtime"
  ],
  "two_origins": {

@@ -116,7 +116,7 @@ data_env:
 | `strategy.py` | StrategyBase 子类 + init/handle_bar 等 | 复制自 research/exploration/strategy.py |
 | `SPEC.md` | 公式 + 数据合约 + 锚点 + 局限 | 复制自 research/SPEC.md |
 | `tags.yaml` | origin + category + market + frequency + capacity + horizon | `standardize.py` 生成 |
-| `metrics.json` | 8 字段 (metadata/params/summary/statistics/nav/returns/performance/attribution) | 复用 backtest 产物 / 重跑 quant_core.scorer + quant_core.attribution |
+| `metrics.json` | 8 字段 (metadata/params/summary/statistics/nav/returns/performance/attribution) | 复用 backtest 产物 / 重跑 quant_core.scorer；attribution 字段保留 schema 兼容占位 |
 | `tests/test_contract.py` | 契约测试 | `verify_standard.py` 模板生成 |
 
 ---
@@ -262,7 +262,7 @@ Step 13: 输出标准化报告 + 路由 experience 旁路由
 ├── nav.parquet                  # 日度净值 + 累计收益
 ├── returns.parquet              # 日度收益
 ├── positions.parquet            # 持仓权重明细
-├── attribution.parquet          # 归因结果 (Brinson / Barra, M2+ 待补)
+├── attribution.parquet          # 归因结果 (可选外部产物；当前无 quant_core 内置归因器)
 └── meta.md                      # lineage
 ```
 
@@ -282,7 +282,7 @@ gateway cron (每日 21:30, 在 factor cron 21:00 之后, 等因子 score 完整
   2. 计算 start_date = (last_date + 1), end_date = T
   3. 调 StrategyRunner.run(strategy, start_date=..., end_date=...) 跑增量
   4. 增量结果 append 到 cache
-  5. 重算 attribution (基于完整时间序列)
+  5. 刷新 attribution 字段/产物 (有外部归因产物时同步, 否则保持空占位)
   6. emit 结果对象 落 `{paths.strategy.result}/{style}/{name}/`
 ```
 

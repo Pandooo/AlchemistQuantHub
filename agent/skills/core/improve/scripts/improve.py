@@ -25,7 +25,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 QUANT_CORE_ROOT = REPO_ROOT / "quant_core"
 
 VALID_SUBMODULES = (
-    "attribution", "data", "factor", "optimizer",
+    "data", "factor", "optimizer",
     "runtime", "scorer", "spec", "strategy", "version",
 )
 

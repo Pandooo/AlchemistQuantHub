@@ -661,7 +661,7 @@ data_sources:
 | **RQAlphaPlus** | `strategy/` 引用 (回测) | 通过 `quant_core/data/rqalpha_bridge/` 引用本数据 |
 | **RQFactor** | `factor/` 可选引用 | 自定义算子用 `quant_core/factor/ops/`，不直接引米筐 |
 | **RQOptimizer** | `quant_core/optimizer/` 可选 | 替代 cvxpy 的备选方案 |
-| **RQPAttr** | `quant_core/attribution/` 可选 | Brinson / 因子归因 |
+| **RQPAttr** | 未接入 | 如需引入需新建独立模块评审 |
 
 跨组件文档查询见 [references/online_docs.md](references/online_docs.md) §4.
 

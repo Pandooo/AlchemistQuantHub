@@ -37,7 +37,6 @@ skip-allowed: false
 | 添 form_handler | matrix 新形态 (如 OHLC bar form) | ✅ |
 | 改 结果对象 schema | 新增字段, 修 lineage 强制项 | ✅ |
 | 改 raw_loader | 新增 RawSpec / 修 ParquetPartitionLoader | ✅ |
-| 改 attribution | 新增 BarraStyle / 修 BHB 闭包 | ✅ |
 | 改 optimizer | 新增 cvxpy 约束, 修 MV 协方差估计 | ✅ |
 | **改算子公式** (`quant_core/factor/ops/operators/*.md`) | P8 公式文档评审, 不走本 skill ❌ | |
 | 修业务因子代码 (`factor/`) | 走 `/auto-factor-replicate:construct` ❌ | |

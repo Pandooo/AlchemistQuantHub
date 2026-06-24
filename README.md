@@ -46,7 +46,7 @@ bin/start.sh web       # 启动 Web 旁路由 (前端 :5173 + 后端 :8100)
 | ③ | 策略 | `strategy/` | 一级目录即 research (`strategy/<author>/`); standard 入池 `.data/strategy/code|result` (RQAlphaPlus 风格 init+handle_bar) |
 | ④ | Agent | `agent/` | common/private plugins + skills + gateway 集中管理, 60+ skill |
 | ⑤ | Web | `web/` | 旁路由可视化 (三级菜单 + 多主题), 不替代 IDE |
-| ⑥ | quant_core | `quant_core/` | 横向标准化收束 (factor BaseFactor + 算子公式 / data adapter / strategy 引擎 / scorer / optimizer / attribution / runtime) |
+| ⑥ | quant_core | `quant_core/` | 横向标准化收束 (factor BaseFactor + 算子公式 / data adapter / strategy 引擎 / scorer / optimizer / runtime) |
 
 ## 数据三层
 
@@ -83,7 +83,7 @@ AlchemistQuantHub/
 │   ├── subagents/      专属 subagent (quant-spec-auditor / auto-data-ops)
 │   └── gateway/        scheduler + task_queue
 ├── web/                ⑤ React + FastAPI 旁路由
-├── quant_core/         ⑥ 横向收束工具 (factor / data / strategy / scorer / optimizer / attribution / runtime / spec / version)
+├── quant_core/         ⑥ 横向收束工具 (factor / data / strategy / scorer / optimizer / runtime / spec / version)
 ├── common/             跨模块共享 (config / db / cache_path / parallel / pool_groups)
 ├── config/             settings.example.yaml → settings.yaml
 ├── bin/                start.sh + sync_agent_context.py
