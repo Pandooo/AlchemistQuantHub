@@ -13,7 +13,7 @@ import warnings
 
 import pandas as pd
 
-from quant_core.data.matrix.executor import MatrixBuildExecutor
+from quant_core.data.matrix.executor import MatrixBuildExecutor, supports_custom_build
 
 
 def _write_raw(tmp_path, *, cache_dir: str, df: pd.DataFrame) -> None:
@@ -23,10 +23,25 @@ def _write_raw(tmp_path, *, cache_dir: str, df: pd.DataFrame) -> None:
 
 
 def _executor(tmp_path) -> MatrixBuildExecutor:
+    registry_path = tmp_path / "matrix_registry.yaml"
+    registry_path.write_text(
+        "contracts: []\n"
+        "default:\n"
+        "  status: blocked_contract_missing\n"
+        "  action: blocked_ask_user\n",
+        encoding="utf-8",
+    )
     return MatrixBuildExecutor(
         matrix_root=str(tmp_path / ".data" / "matrix"),
         project_root=str(tmp_path),
+        registry_path=registry_path,
     )
+
+
+def test_custom_builder_supports_ricequant_event_and_industry_builders() -> None:
+    assert supports_custom_build("ricequant_split_event_stream")
+    assert supports_custom_build("ricequant_buy_back_event_stream")
+    assert supports_custom_build("ricequant_industry_change_matrix")
 
 
 def test_load_raw_truncated_unique_key_preserves_symbol_dimension(tmp_path):

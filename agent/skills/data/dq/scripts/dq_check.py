@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+import re
 
 PROJECT_ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(PROJECT_ROOT))
@@ -51,8 +52,19 @@ def _load_registry() -> dict[str, dict]:
         from quant_core.state_index.registry_sync import load_raw_registry_from_db
         raw = load_raw_registry_from_db()
     except Exception as exc:  # noqa: BLE001
-        click.echo(f"统一状态库不可达: {exc} — 先跑 bin/init_state_db.sh", err=True)
-        sys.exit(1)
+        snapshot = PROJECT_ROOT / ".data" / "_registry" / "export" / "raw_registry.yaml"
+        if not snapshot.exists():
+            click.echo(f"统一状态库不可达: {exc} — 先跑 bin/init_state_db.sh", err=True)
+            sys.exit(1)
+        payload = yaml.safe_load(snapshot.read_text(encoding="utf-8")) or {}
+        if isinstance(payload.get("datasets"), dict):
+            raw = payload["datasets"]
+        else:
+            raw = {
+                str(key): value
+                for key, value in payload.items()
+                if isinstance(value, dict) and "cache_dir" in value
+            }
     if not raw:
         click.echo("raw_registry 为空 — 先跑 bin/init_state_db.sh 或 registry-import", err=True)
         sys.exit(1)
@@ -128,6 +140,82 @@ def _list_parquet_files(meta: dict) -> list[Path]:
     return files
 
 
+def _normalize_col_name(name: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", str(name).lower())
+
+
+def _available_parquet_columns(meta: dict) -> list[str]:
+    files = _list_parquet_files(meta)
+    if not files:
+        return []
+    try:
+        return list(pq.ParquetFile(files[0]).schema.names)
+    except Exception:
+        try:
+            return list(pd.read_parquet(files[0]).columns)
+        except Exception:
+            return []
+
+
+def _doc_column_candidates(meta: dict, requested: str) -> list[str]:
+    cache_dir = Path(meta.get("cache_dir", ""))
+    candidates: list[str] = []
+    target = _normalize_col_name(requested)
+    for doc in (cache_dir / "README.md", cache_dir.parent / "FIELD_INDEX.md"):
+        if not doc.exists():
+            continue
+        try:
+            text = doc.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        for line in text.splitlines():
+            if not line.lstrip().startswith("|"):
+                continue
+            cells = [cell.strip().strip("`") for cell in line.strip().strip("|").split("|")]
+            if not any(_normalize_col_name(cell) == target for cell in cells):
+                continue
+            for cell in cells:
+                if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", cell):
+                    candidates.append(cell)
+    return candidates
+
+
+def _resolve_column(meta: dict, column: str | None, available_cols: list[str]) -> str | None:
+    if not column:
+        return column
+    if column in available_cols:
+        return column
+    norm_map = {_normalize_col_name(col): col for col in available_cols}
+    normalized = _normalize_col_name(column)
+    if normalized in norm_map:
+        return norm_map[normalized]
+    for candidate in _doc_column_candidates(meta, column):
+        if candidate in available_cols:
+            return candidate
+        normalized_candidate = _normalize_col_name(candidate)
+        if normalized_candidate in norm_map:
+            return norm_map[normalized_candidate]
+    return column
+
+
+def _resolved_meta(meta: dict) -> dict:
+    if meta.get("backend") != "parquet":
+        return meta
+    available = _available_parquet_columns(meta)
+    if not available:
+        return meta
+    resolved = dict(meta)
+    for key in ("date_col", "asset_col"):
+        resolved[key] = _resolve_column(meta, meta.get(key), available)
+    unique_key = meta.get("unique_key") or []
+    if isinstance(unique_key, str):
+        unique_key = [unique_key]
+    resolved["unique_key"] = [
+        col for col in (_resolve_column(meta, col, available) for col in unique_key) if col
+    ]
+    return resolved
+
+
 def _get_db_engine():
     """获取数据库引擎，不可用时返回 None。"""
     try:
@@ -168,6 +256,7 @@ def _calendar_market_for_exchange(exchange: str) -> str | None:
 
 def check_calendar(key: str, meta: dict) -> CheckResult | None:
     """[a] 与交易日历交叉检验，检测系统性日期缺失。"""
+    meta = _resolved_meta(meta)
     exchange = meta.get("exchange")
     if not exchange:
         return None  # 无日历映射，跳过
@@ -203,7 +292,9 @@ def check_calendar(key: str, meta: dict) -> CheckResult | None:
         )
 
     # 收集数据中的所有日期
-    date_col = meta["date_col"]
+    date_col = meta.get("date_col")
+    if not date_col:
+        return CheckResult("calendar", key, "PASS", "快照型或无日期列数据，跳过日历检查")
     data_dates: set[int] = set()
 
     if meta["backend"] == "parquet":
@@ -277,6 +368,7 @@ def check_calendar(key: str, meta: dict) -> CheckResult | None:
 
 def check_volume_trend(key: str, meta: dict) -> CheckResult:
     """[b] 按年度聚合数据量，检测递减趋势。"""
+    meta = _resolved_meta(meta)
     yearly: dict[int, int] = {}
 
     if meta["backend"] == "parquet":
@@ -370,8 +462,9 @@ def check_volume_trend(key: str, meta: dict) -> CheckResult:
 
 def check_asset_count(key: str, meta: dict) -> CheckResult:
     """[c] 最近 5 期的资产数量 + MOM + YOY。"""
-    date_col = meta["date_col"]
-    asset_col = meta["asset_col"]
+    meta = _resolved_meta(meta)
+    date_col = meta.get("date_col")
+    asset_col = meta.get("asset_col")
     if not date_col or not asset_col:
         return CheckResult("asset_count", key, "PASS", "快照型或无资产列数据，跳过资产趋势检查")
 
@@ -477,7 +570,8 @@ def check_asset_count(key: str, meta: dict) -> CheckResult:
 
 def check_column_coverage(key: str, meta: dict) -> CheckResult:
     """[d] 最近 5 期的完全非空列数变化。"""
-    date_col = meta["date_col"]
+    meta = _resolved_meta(meta)
+    date_col = meta.get("date_col")
     if not date_col:
         return CheckResult("column_coverage", key, "PASS", "快照型数据无日期列，跳过指标趋势检查")
 
@@ -549,7 +643,8 @@ def check_column_coverage(key: str, meta: dict) -> CheckResult:
 
 def check_duplicates(key: str, meta: dict) -> CheckResult:
     """[e] 按唯一键检查重复记录。"""
-    unique_key = meta["unique_key"]
+    meta = _resolved_meta(meta)
+    unique_key = meta.get("unique_key") or []
     if not unique_key:
         return CheckResult("duplicates", key, "PASS", "未配置唯一键，跳过重复检查")
 
@@ -607,8 +702,9 @@ def check_duplicates(key: str, meta: dict) -> CheckResult:
 
 def check_stale_values(key: str, meta: dict) -> CheckResult:
     """[f] 同一资产连续 3+ 期数值完全一致（假更新检测）。"""
-    date_col = meta["date_col"]
-    asset_col = meta["asset_col"]
+    meta = _resolved_meta(meta)
+    date_col = meta.get("date_col")
+    asset_col = meta.get("asset_col")
     if not date_col or not asset_col:
         return CheckResult("stale_values", key, "PASS", "快照型或无资产列数据，跳过静默不变检查")
 

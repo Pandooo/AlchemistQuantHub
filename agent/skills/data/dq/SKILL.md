@@ -190,6 +190,11 @@ new_source_name:
 
 数据源 skill 在创建管线后会自动更新此文件。
 
+字段解析纪律：
+- DQ 脚本不得硬编码任何具体数据集的日期列、资产列或唯一键。
+- 运行时先从 `raw_registry` 读取 `date_col / asset_col / unique_key`，再以 parquet schema 为实际列名事实源解析命名漂移（例如 `listeddate` ↔ `listed_date`、`secucode` ↔ `secu_code`）。
+- README / FIELD_INDEX 只作为别名辅助；若 schema 与 registry 无法对齐，应产出 WARN/FAIL 元数据问题，不得在代码中写表级特例。
+
 ---
 
 ## 工具脚本

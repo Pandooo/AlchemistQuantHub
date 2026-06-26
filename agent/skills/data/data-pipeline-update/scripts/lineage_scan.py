@@ -2,8 +2,10 @@
 """Read-only global lineage scanner for data-pipeline-update.
 
 The scanner discovers matrix -> raw lineage from matrix metadata, compares raw
-mtime/watermark with matrix mtime/watermark, and emits a governance summary.
-It never writes matrix/cache/state files.
+business watermarks with matrix watermarks, and emits a governance summary.
+Raw file modification time is recorded only as diagnostic information; it is
+not a freshness decision input. The scanner never writes matrix/cache/state
+files.
 """
 
 from __future__ import annotations
@@ -27,6 +29,11 @@ from quant_core.data.adapter.time_consistency import (
 
 WIKI_RAW_RE = re.compile(r"\[\[raw/([^|\]]+)")
 PLAIN_RAW_RE = re.compile(r"(\.data/raw/[^\s,;，；]+)")
+MARKET_WATERMARK_FALLBACKS = {
+    "ricequant_cn_eq_stock_quote_1d_close",
+    "wind_cn_eq_stock_mktinfo_1d_s_dq_close",
+    "gild_cn_eq_stock_quote_1d_close",
+}
 
 
 def _frontmatter_payload(text: str) -> dict[str, Any]:
@@ -43,10 +50,16 @@ def _frontmatter_payload(text: str) -> dict[str, Any]:
     return payload if isinstance(payload, dict) else {}
 
 
-def _is_deprecated_matrix_md(md_path: Path) -> bool:
+def _read_md_text(md_path: Path) -> str:
     try:
-        text = md_path.read_text(encoding="utf-8")
+        return md_path.read_text(encoding="utf-8")
     except OSError:
+        return ""
+
+
+def _is_deprecated_matrix_md(md_path: Path) -> bool:
+    text = _read_md_text(md_path)
+    if not text:
         return False
     payload = _frontmatter_payload(text)
     alias = payload.get("matrix_alias")
@@ -55,6 +68,40 @@ def _is_deprecated_matrix_md(md_path: Path) -> bool:
     if str(payload.get("status", "")).lower() == "deprecated":
         return True
     return "MATRIX_GOVERNANCE_DEPRECATION_START" in text
+
+
+def _maintenance_scope(md_path: Path | None) -> dict[str, str]:
+    if md_path is None:
+        return {"scope": "raw_matrix", "reason": ""}
+    text = _read_md_text(md_path)
+    lowered = text.lower()
+    matrix_class = ""
+    owner_code = ""
+    rebuild_hint = ""
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("- matrix 类型:"):
+            matrix_class = stripped.split(":", 1)[1].strip().split()[0]
+        elif stripped.startswith("- owner_code:"):
+            owner_code = stripped.split(":", 1)[1].strip().strip("`")
+        elif stripped.startswith("- rebuild_hint:"):
+            rebuild_hint = stripped.split(":", 1)[1].strip().strip("`")
+
+    if matrix_class in {"factor", "temp_matrix"} or owner_code or rebuild_hint:
+        return {
+            "scope": "owner_pipeline",
+            "reason": f"matrix_class={matrix_class or 'unknown'} owner={owner_code}".strip(),
+            "owner_code": owner_code,
+            "rebuild_hint": rebuild_hint,
+        }
+    if "strategy-derived" in lowered or "策略派生矩阵" in text or "不是基础 raw-state matrix" in text:
+        return {
+            "scope": "consumer_pipeline",
+            "reason": "consumer/strategy derived matrix; not raw-to-matrix base maintenance",
+            "owner_code": "",
+            "rebuild_hint": "",
+        }
+    return {"scope": "raw_matrix", "reason": "", "owner_code": "", "rebuild_hint": ""}
 
 
 def _rel(path: Path, root: Path) -> str:
@@ -120,6 +167,57 @@ def _cached_mtime(path_text: str) -> float | None:
     return _latest_mtime(Path(path_text))
 
 
+@lru_cache(maxsize=None)
+def _calendar_watermark_through_today(path_text: str) -> str | None:
+    path = Path(path_text)
+    try:
+        df = pd.read_parquet(path)
+    except Exception:  # noqa: BLE001
+        return None
+    if isinstance(df.index, pd.MultiIndex):
+        level = "biz_date" if "biz_date" in df.index.names else df.index.names[-1]
+        raw_dates = df.index.get_level_values(level)
+    else:
+        raw_dates = df.index
+    dates = pd.DatetimeIndex(pd.to_datetime(raw_dates, errors="coerce")).dropna().unique()
+    if len(dates) == 0:
+        return None
+    today = pd.Timestamp.today().normalize()
+    dates = pd.DatetimeIndex(dates)
+    dates = dates[dates <= today]
+    if len(dates) == 0:
+        return None
+    return dates.max().date().isoformat()
+
+
+def _latest_market_data_watermark(project_root: Path) -> str | None:
+    matrix_root = project_root / ".data" / "matrix"
+    for name in (
+        "ricequant_cn_all_market_trading_calendar_1d_is_open",
+        "wind_cn_all_market_trading_calendar_1d_is_open",
+    ):
+        path = matrix_root / f"{name}.parquet"
+        if path.exists():
+            try:
+                watermark = _calendar_watermark_through_today(str(path))
+                if watermark:
+                    return watermark
+            except Exception:  # noqa: BLE001
+                continue
+    for name in (
+        "ricequant_cn_eq_stock_quote_1d_close",
+        "wind_cn_eq_stock_mktinfo_1d_s_dq_close",
+        "gild_cn_eq_stock_quote_1d_close",
+    ):
+        path = matrix_root / f"{name}.parquet"
+        if path.exists():
+            try:
+                return _cached_matrix_watermark(str(path))
+            except Exception:  # noqa: BLE001
+                continue
+    return None
+
+
 def _stale_issues(
     *,
     matrix_name: str,
@@ -128,6 +226,7 @@ def _stale_issues(
     raw_paths: list[Path],
     project_root: Path,
     include_watermark: bool,
+    latest_market_watermark: str | None,
 ) -> tuple[list[str], list[dict[str, Any]]]:
     issues: list[str] = []
     raw_stats: list[dict[str, Any]] = []
@@ -139,6 +238,7 @@ def _stale_issues(
             "path": _rel(raw_path, project_root),
             "exists": raw_path.exists(),
             "watermark": None,
+            "effective_watermark": None,
             "mtime": None,
         }
         if not raw_path.exists():
@@ -149,17 +249,28 @@ def _stale_issues(
         raw_mtime = _cached_mtime(str(raw_path))
         raw_info["mtime"] = raw_mtime
         if raw_mtime is not None and raw_mtime > matrix_mtime:
-            issues.append(f"raw_mtime_gt_matrix:{_rel(raw_path, project_root)}")
+            issues.append(f"raw_mtime_after_matrix_info:{_rel(raw_path, project_root)}")
 
         if include_watermark:
             raw_watermark = _cached_raw_watermark(str(raw_path))
             raw_info["watermark"] = raw_watermark
             if raw_watermark and matrix_wm is not None:
                 raw_wm = pd.Timestamp(raw_watermark)
-                if raw_wm > matrix_wm:
+                effective_wm = raw_wm
+                if latest_market_watermark and matrix_name not in MARKET_WATERMARK_FALLBACKS:
+                    latest_market_wm = pd.Timestamp(latest_market_watermark)
+                    if raw_wm > latest_market_wm:
+                        effective_wm = latest_market_wm
+                raw_info["effective_watermark"] = effective_wm.date().isoformat()
+                if effective_wm > matrix_wm:
                     issues.append(
                         f"raw_watermark_gt_matrix:{_rel(raw_path, project_root)}:"
-                        f"{raw_watermark}>{matrix_watermark}"
+                        f"{raw_info['effective_watermark']}>{matrix_watermark}"
+                    )
+                elif raw_wm > matrix_wm:
+                    issues.append(
+                        f"raw_watermark_after_market_bound_info:{_rel(raw_path, project_root)}:"
+                        f"{raw_watermark}>{matrix_watermark};effective={raw_info['effective_watermark']}"
                     )
         raw_stats.append(raw_info)
     return issues, raw_stats
@@ -182,6 +293,7 @@ def scan(project_root: Path, *, include_watermark: bool = True) -> dict[str, Any
         name for name, md_path in mds.items() if _is_deprecated_matrix_md(md_path)
     }
     all_names = sorted((set(parquets) | set(mds)) - deprecated_names)
+    latest_market_watermark = _latest_market_data_watermark(project_root) if include_watermark else None
 
     rows: list[dict[str, Any]] = []
     for name in all_names:
@@ -194,13 +306,15 @@ def scan(project_root: Path, *, include_watermark: bool = True) -> dict[str, Any
             issues.append("parquet_missing")
         if md_path is None:
             issues.append("md_missing")
+            scope = {"scope": "raw_matrix", "reason": ""}
         else:
+            scope = _maintenance_scope(md_path)
             raw_paths, parse_errors = _parse_raw_paths(md_path, project_root)
             issues.extend(parse_errors)
 
         matrix_watermark = None
         raw_stats: list[dict[str, Any]] = []
-        if matrix_path is not None:
+        if matrix_path is not None and scope["scope"] == "raw_matrix":
             try:
                 if include_watermark:
                     matrix_watermark = _cached_matrix_watermark(str(matrix_path))
@@ -213,11 +327,19 @@ def scan(project_root: Path, *, include_watermark: bool = True) -> dict[str, Any
                 raw_paths=raw_paths,
                 project_root=project_root,
                 include_watermark=include_watermark,
+                latest_market_watermark=latest_market_watermark,
             )
             issues.extend(stale_issues)
+        elif matrix_path is not None and include_watermark:
+            try:
+                matrix_watermark = _cached_matrix_watermark(str(matrix_path))
+            except Exception as exc:  # noqa: BLE001
+                issues.append(f"matrix_watermark_error:{type(exc).__name__}")
 
         category = "ok"
-        if any(issue.startswith(("raw_mtime_gt_matrix", "raw_watermark_gt_matrix")) for issue in issues):
+        if scope["scope"] != "raw_matrix":
+            category = "owner_pipeline"
+        elif any(issue.startswith("raw_watermark_gt_matrix") for issue in issues):
             category = "stale"
         elif any(
             issue in {"md_missing", "parquet_missing", "raw_line_missing", "raw_line_unparsed"}
@@ -233,6 +355,10 @@ def scan(project_root: Path, *, include_watermark: bool = True) -> dict[str, Any
                 "matrix_watermark": matrix_watermark,
                 "raws": raw_stats,
                 "issues": issues,
+                "maintenance_scope": scope["scope"],
+                "maintenance_reason": scope["reason"],
+                "owner_code": scope.get("owner_code", ""),
+                "rebuild_hint": scope.get("rebuild_hint", ""),
             }
         )
 
@@ -252,6 +378,7 @@ def scan(project_root: Path, *, include_watermark: bool = True) -> dict[str, Any
         "md_count": len(mds),
         "deprecated_count": len(deprecated_names),
         "deprecated_names": sorted(deprecated_names),
+        "latest_market_watermark": latest_market_watermark,
         "watermark_checked": include_watermark,
         "category_counts": dict(category_counts),
         "issue_counts": dict(issue_counts),
@@ -263,6 +390,7 @@ def scan(project_root: Path, *, include_watermark: bool = True) -> dict[str, Any
             )
         },
         "stale": [row for row in rows if row["category"] == "stale"],
+        "owner_pipeline": [row for row in rows if row["category"] == "owner_pipeline"],
         "metadata_issues": [row for row in rows if row["category"] == "metadata"],
     }
 
@@ -270,14 +398,16 @@ def scan(project_root: Path, *, include_watermark: bool = True) -> dict[str, Any
 def _print_text(payload: dict[str, Any], *, top: int) -> None:
     counts = payload["category_counts"]
     print(
-        "matrix=%s parquet=%s md=%s watermark_checked=%s ok=%s stale=%s metadata=%s"
+        "matrix=%s parquet=%s md=%s watermark_checked=%s latest_market=%s ok=%s stale=%s owner_pipeline=%s metadata=%s"
         % (
             payload["total_matrix_names"],
             payload["parquet_count"],
             payload["md_count"],
             payload["watermark_checked"],
+            payload.get("latest_market_watermark"),
             counts.get("ok", 0),
             counts.get("stale", 0),
+            counts.get("owner_pipeline", 0),
             counts.get("metadata", 0),
         )
     )

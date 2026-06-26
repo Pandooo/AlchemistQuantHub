@@ -68,7 +68,7 @@ produces:
 .venv/bin/python3 agent/skills/data/data-pipeline-update/scripts/plan_matrix_updates.py --top 30
 ```
 
-`lineage_scan.py` 只读 `.data/matrix/*.md`、matrix parquet 水位和 raw 水位；`--mtime-only` 是快速巡检，会漏掉 raw watermark 大于 matrix watermark 但 mtime 不晚于 matrix 的情况。不得在该阶段触发 `MatrixBuilder`、`factor-standard update` 或 strategy runner。
+`lineage_scan.py` 只读 `.data/matrix/*.md`、matrix parquet 水位和 raw 水位；文件修改时间只作为诊断信息，不作为 stale 主判断。stale 主判断 = 上游 raw 业务水位按最新市场数据交易日截断后的有效水位是否超过 matrix 业务水位。`--mtime-only` 仅用于排查文件落盘先后，不能作为更新计划依据。不得在该阶段触发 `MatrixBuilder`、`factor-standard update` 或 strategy runner。
 `audit_raw_registry_alignment.py` 只读 `.data/raw/**/README.md` 与 `.data/matrix_registry/` (分片聚合)，校验 raw form 标签、字段角色、INDEX/PENDING 排除说明、form 级 handler 契约和现有 matrix contracts 的 raw_path 覆盖关系；该脚本不写 matrix/cache。
 `matrix_new` 全量分类是阶段性治理验收工具, 不作为本 skill 的生产入口；当前只保留在根目录 `tests/matrix_new_staging_tool.py`, 用于审计 staging 文档, 不复制 parquet、不替换 `.data/matrix/`。
 `plan_matrix_updates.py` 在扫描结果上叠加 `.data/matrix_registry/` 聚合契约，只输出哪些 matrix 已有自动构建入口、哪些只是候选、哪些必须补专用 builder；已补齐的契约会在 plan 节点中带出 `loader / fields_spec / md_meta`，供后续 run 阶段交给 `MatrixBuildExecutor` 使用。
@@ -109,7 +109,7 @@ matrix_event = {matrix_name, previous_watermark, current_watermark, trigger}
 
 不要直接改 `.data/state_index.sqlite`。
 
-若触发是全局或模糊触发，先使用 `scripts/lineage_scan.py` 生成 `scan_summary`，再用 `scripts/plan_matrix_updates.py` 叠加构建 registry，把 stale raw 分组映射成候选 `changed_raw[]` / `changed_matrix[]`。如果扫描结果显示大量 matrix 仅因 raw mtime 更新而 stale、但 raw watermark 不可判定，优先把它归为 `matrix_rebuild_candidate`，不要立刻执行。
+若触发是全局或模糊触发，先使用 `scripts/lineage_scan.py` 生成 `scan_summary`，再用 `scripts/plan_matrix_updates.py` 叠加构建 registry，把业务水位 stale raw 分组映射成候选 `changed_raw[]` / `changed_matrix[]`。如果扫描结果仅显示 raw mtime 晚于 matrix，但 raw 业务水位未超过 matrix 有效水位，归为诊断信息，不生成 L1 更新节点。
 
 ### 2. raw → matrix 影响发现
 
@@ -181,7 +181,7 @@ strategies = query.list_entities("strategy_standard", with_deps=True, with_cache
 ```text
 L0: metadata_refresh
 L1: matrix_build_or_update
-L2: temp_matrix_update
+L2: owner_pipeline_matrix_update / temp_matrix_update
 L3: factor_cache_update
 L4: strategy_cache_update
 L5: align_dq_stateindex
@@ -193,6 +193,7 @@ L5: align_dq_stateindex
 - 共享同一 raw 分区且需要 rebuild 的 matrix，默认串行；用户确认后才并行。
 - factor 只在 `factor-standard` 判断为同层独立时并行。
 - strategy 必须等其 matrix 与 factor/cache 上游完成。
+- temp matrix / factor-derived matrix 不走 raw→matrix L1。若已有 standard factor/strategy 消费者，放入 L2 owner_pipeline 节点，交由消费侧 MatrixBuilder 代码或 standard 更新入口维护；若只存在 research 消费者，标为 `skipped_no_standard_consumer`。
 - temp matrix 必须等其上游 base matrix 完成; 若 owner rebuild_hint 缺失或 metadata 标 stale, 标为 blocked。
 - 任一单元失败后，停止其下游；其他无依赖分支可继续，但最终汇报失败闭包。
 

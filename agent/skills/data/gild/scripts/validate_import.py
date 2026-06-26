@@ -15,14 +15,16 @@
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
+PROJECT_ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(PROJECT_ROOT))
 from common.cache_path import GILD_CACHE as CACHE_DIR
+import yaml
 
-# 数据集定义: {dataset_name: {path_pattern, pk_columns, expected_columns_subset}}
+# 旧兼容 fallback。正常验证清单来自 raw_registry / registry-export 快照。
 DATASETS = {
     "cn_eq_stock_basicinfo": {
         "pattern": "cn_eq_stock_basicinfo/all.parquet",
@@ -95,24 +97,159 @@ DATASETS = {
 }
 
 
-def validate_dataset(name: str, spec: dict, dry_run: bool = False) -> list[str]:
-    """验证单个数据集，返回问题列表。"""
-    issues = []
-    pattern = spec["pattern"]
+def _load_raw_registry() -> dict:
+    try:
+        from quant_core.state_index.registry_sync import load_raw_registry_from_db
 
-    # 查找文件
+        return load_raw_registry_from_db()
+    except Exception:
+        snapshot = PROJECT_ROOT / ".data" / "_registry" / "export" / "raw_registry.yaml"
+        if not snapshot.exists():
+            return {}
+        payload = yaml.safe_load(snapshot.read_text(encoding="utf-8")) or {}
+        if isinstance(payload.get("datasets"), dict):
+            return payload["datasets"]
+        if isinstance(payload, dict):
+            return {
+                str(key): value
+                for key, value in payload.items()
+                if isinstance(value, dict) and "cache_dir" in value
+            }
+        return {}
+
+
+def _normalize_col_name(name: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", str(name).lower())
+
+
+def _doc_column_candidates(spec: dict, column: str) -> list[str]:
+    candidates: list[str] = []
+    target = _normalize_col_name(column)
+    docs: list[Path] = []
+    cache_dir = spec.get("cache_dir")
+    if cache_dir:
+        cache_path = Path(cache_dir)
+        docs.extend([cache_path / "README.md", cache_path.parent / "FIELD_INDEX.md"])
+    elif spec.get("pattern"):
+        first = str(spec["pattern"]).split("/", 1)[0]
+        docs.extend([CACHE_DIR / first / "README.md", CACHE_DIR / "FIELD_INDEX.md"])
+    for doc in docs:
+        if not doc.exists():
+            continue
+        try:
+            text = doc.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        for line in text.splitlines():
+            if not line.lstrip().startswith("|"):
+                continue
+            cells = [cell.strip().strip("`") for cell in line.strip().strip("|").split("|")]
+            if not any(_normalize_col_name(cell) == target for cell in cells):
+                continue
+            for cell in cells:
+                if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", cell):
+                    candidates.append(cell)
+    return candidates
+
+
+def _resolve_column(column: str | None, columns: list[str], spec: dict) -> str | None:
+    if not column:
+        return column
+    if column in columns:
+        return column
+    norm_map = {_normalize_col_name(col): col for col in columns}
+    normalized = _normalize_col_name(column)
+    if normalized in norm_map:
+        return norm_map[normalized]
+    for candidate in _doc_column_candidates(spec, column):
+        if candidate in columns:
+            return candidate
+        normalized_candidate = _normalize_col_name(candidate)
+        if normalized_candidate in norm_map:
+            return norm_map[normalized_candidate]
+    return column
+
+
+def _registry_specs() -> dict[str, dict]:
+    specs: dict[str, dict] = {}
+    for key, meta in _load_raw_registry().items():
+        if meta.get("source") != "gild" or meta.get("backend") != "parquet":
+            continue
+        cache_dir = str(meta.get("cache_dir") or "")
+        prefix = "gild/"
+        if not cache_dir.startswith(prefix):
+            continue
+        rel = cache_dir.removeprefix(prefix)
+        expected = []
+        for col in [meta.get("date_col"), meta.get("asset_col"), *(meta.get("unique_key") or [])]:
+            if col and col not in expected:
+                expected.append(col)
+        fields = meta.get("fields")
+        if isinstance(fields, dict):
+            expected.extend(col for col in fields if col not in expected)
+        elif isinstance(fields, list):
+            expected.extend(col for col in fields if col not in expected)
+        specs[str(key)] = {
+            "cache_dir": CACHE_DIR / rel,
+            "pk": list(meta.get("unique_key") or []),
+            "expected_cols": expected,
+        }
+    return specs
+
+
+def _target_specs() -> dict[str, dict]:
+    return _registry_specs() or DATASETS
+
+
+def _matches_requested_path(name: str, spec: dict, requested: Path) -> bool:
+    requested_text = str(requested)
+    requested_abs = str((PROJECT_ROOT / requested).resolve()) if not requested.is_absolute() else str(requested)
+    spec_path = str(spec.get("cache_dir") or spec.get("pattern") or "")
+    leaf = str(Path(spec_path).name) if spec_path else ""
+    candidates = {
+        name,
+        name.removeprefix("gild_"),
+        spec_path,
+        leaf if len(leaf) >= 4 else "",
+    }
+    if spec.get("cache_dir"):
+        try:
+            rel_cache = str(Path(spec["cache_dir"]).relative_to(CACHE_DIR))
+            candidates.add(rel_cache)
+            candidates.add(rel_cache.split("/", 1)[0])
+        except ValueError:
+            pass
+    return any(
+        candidate and len(candidate) >= 4
+        and (candidate in requested_text or candidate in requested_abs or requested_abs in candidate)
+        for candidate in candidates
+    )
+
+
+def _files_for_spec(spec: dict) -> list[Path]:
+    if spec.get("cache_dir"):
+        cache_dir = Path(spec["cache_dir"])
+        if not cache_dir.exists():
+            return []
+        return sorted(p for p in cache_dir.rglob("*.parquet") if not p.name.startswith("incr"))
+    pattern = spec["pattern"]
     if "*" in pattern:
         parts = pattern.split("/")
         base_dir = CACHE_DIR / parts[0] if len(parts) > 1 else CACHE_DIR
-        for i, part in enumerate(parts[1:-1], 1):
+        for part in parts[1:-1]:
             base_dir = base_dir / part
-        files = sorted(base_dir.glob(parts[-1])) if base_dir.exists() else []
-    else:
-        f = CACHE_DIR / pattern
-        files = [f] if f.exists() else []
+        return sorted(base_dir.glob(parts[-1])) if base_dir.exists() else []
+    f = CACHE_DIR / pattern
+    return [f] if f.exists() else []
+
+
+def validate_dataset(name: str, spec: dict, dry_run: bool = False) -> list[str]:
+    """验证单个数据集，返回问题列表。"""
+    issues = []
+    files = _files_for_spec(spec)
 
     if not files:
-        issues.append(f"文件不存在: {pattern}")
+        issues.append(f"文件不存在: {spec.get('cache_dir') or spec.get('pattern')}")
         return issues
 
     print(f"  找到 {len(files)} 个文件")
@@ -132,14 +269,23 @@ def validate_dataset(name: str, spec: dict, dry_run: bool = False) -> list[str]:
         try:
             df = pd.read_parquet(f)
             total_rows += len(df)
+            columns = list(df.columns)
+            expected_cols = [
+                resolved for resolved in (_resolve_column(c, columns, spec) for c in spec.get("expected_cols", []))
+                if resolved
+            ]
+            pk = [
+                resolved for resolved in (_resolve_column(c, columns, spec) for c in spec.get("pk", []))
+                if resolved
+            ]
 
             # 检查必要列
-            missing_cols = [c for c in spec["expected_cols"] if c not in df.columns]
+            missing_cols = [c for c in expected_cols if c not in df.columns]
             if missing_cols:
                 issues.append(f"  {f.name}: 缺少列 {missing_cols}")
 
             # 检查主键唯一性
-            pk_cols = [c for c in spec["pk"] if c in df.columns]
+            pk_cols = [c for c in pk if c in df.columns]
             if pk_cols:
                 dup_count = df.duplicated(subset=pk_cols).sum()
                 if dup_count > 0:
@@ -147,12 +293,13 @@ def validate_dataset(name: str, spec: dict, dry_run: bool = False) -> list[str]:
 
             # 检查空值比例
             nullable_cols = set(spec.get("nullable_cols", []))
-            null_check_cols = [c for c in spec["expected_cols"] if c not in nullable_cols]
-            null_pct = df[null_check_cols].isnull().mean()
-            high_null = null_pct[null_pct > 0.5]
-            if len(high_null) > 0:
-                for col, pct in high_null.items():
-                    issues.append(f"  {f.name}: 列 {col} 空值率 {pct:.1%}")
+            null_check_cols = [c for c in expected_cols if c in df.columns and c not in nullable_cols]
+            if null_check_cols:
+                null_pct = df[null_check_cols].isnull().mean()
+                high_null = null_pct[null_pct > 0.5]
+                if len(high_null) > 0:
+                    for col, pct in high_null.items():
+                        issues.append(f"  {f.name}: 列 {col} 空值率 {pct:.1%}")
 
         except Exception as e:
             issues.append(f"  {f.name}: 读取失败 — {e}")
@@ -174,13 +321,13 @@ def main():
 
     # 确定要验证的数据集
     if args.all:
-        targets = DATASETS
+        targets = _target_specs()
     else:
         # 根据路径匹配数据集
         p = Path(args.path)
         targets = {}
-        for name, spec in DATASETS.items():
-            if name in str(p) or spec["pattern"].split("/")[0] in str(p):
+        for name, spec in _target_specs().items():
+            if _matches_requested_path(name, spec, p):
                 targets[name] = spec
         if not targets:
             print(f"未找到匹配的数据集: {args.path}")

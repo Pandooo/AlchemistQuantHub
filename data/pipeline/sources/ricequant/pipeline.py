@@ -115,6 +115,36 @@ def _fetch_factor_batch_process(task: dict[str, Any]) -> dict[str, Any]:
     return {"batch_idx": batch_idx, "error": batch_error or "unknown batch error"}
 
 
+def _download_factor_category_year_process(task: dict[str, Any]) -> dict[str, Any]:
+    """分类级 worker: 一个进程只写一个 cn_cs_factor_1d/<category>/<year> 分区。"""
+    category = str(task["category"])
+    year = int(task["year"])
+    try:
+        pipeline = RqPipeline()
+        result = pipeline._download_factor_category_year(
+            dataset_root=str(task["dataset_root"]),
+            category=category,
+            year=year,
+            fields=list(task["fields"]),
+            codes=list(task["codes"]),
+            start_date=str(task["start_date"]),
+            end_date=str(task["end_date"]),
+            field_chunk_size=int(task["field_chunk_size"]),
+            code_batch_size=int(task["code_batch_size"]),
+            workers=int(task["workers"]),
+            replace=bool(task["replace"]),
+            sync_state=False,
+        )
+        return {
+            "category": category,
+            "year": year,
+            **result,
+        }
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("cn_cs_factor_1d/%s %s 并行 worker 失败", category, year)
+        return {"category": category, "year": year, "error": str(exc)}
+
+
 class RqPipeline:
     """可配置米筐数据管道。
 
@@ -672,6 +702,7 @@ class RqPipeline:
         limit_chunks: int | None = None,
         force: bool = False,
         workers: int = 1,
+        category_workers: int = 4,
     ) -> dict:
         """下载米筐 get_factor 全量 A 股日频因子。
 
@@ -684,6 +715,8 @@ class RqPipeline:
             raise ValueError("code_batch_size 必须大于 0")
         if workers <= 0:
             raise ValueError("workers 必须大于 0")
+        if category_workers <= 0:
+            raise ValueError("category_workers 必须大于 0")
         dataset_root = str(dataset_root).strip().strip("/")
         factor_layout = self._resolve_factor_all_layout(dataset_root, layout)
         if factor_layout == "category":
@@ -698,6 +731,7 @@ class RqPipeline:
                 limit_categories=limit_categories,
                 force=force,
                 workers=workers,
+                category_workers=category_workers,
             )
         if dataset_root in DEPRECATED_FACTOR_ALL_DATASET_ROOTS:
             raise ValueError(
@@ -833,6 +867,7 @@ class RqPipeline:
         limit_categories: int | None = None,
         limit_chunks: int | None = None,
         workers: int = 1,
+        category_workers: int = 4,
     ) -> dict:
         """增量刷新米筐 get_factor 全量 A 股日频因子。
 
@@ -845,6 +880,8 @@ class RqPipeline:
             raise ValueError("code_batch_size 必须大于 0")
         if workers <= 0:
             raise ValueError("workers 必须大于 0")
+        if category_workers <= 0:
+            raise ValueError("category_workers 必须大于 0")
         dataset_root = str(dataset_root).strip().strip("/")
         factor_layout = self._resolve_factor_all_layout(dataset_root, layout)
         if factor_layout == "category":
@@ -856,6 +893,7 @@ class RqPipeline:
                 categories=categories,
                 limit_categories=limit_categories,
                 workers=workers,
+                category_workers=category_workers,
             )
         if dataset_root in DEPRECATED_FACTOR_ALL_DATASET_ROOTS:
             raise ValueError(
@@ -989,6 +1027,7 @@ class RqPipeline:
         limit_categories: int | None,
         force: bool,
         workers: int,
+        category_workers: int,
     ) -> dict:
         """按官方因子类型维护 `cn_cs_factor_1d/<category>/{year}.parquet`。"""
         if field_chunk_size <= 0:
@@ -997,6 +1036,8 @@ class RqPipeline:
             raise ValueError("code_batch_size 必须大于 0")
         if workers <= 0:
             raise ValueError("workers 必须大于 0")
+        if category_workers <= 0:
+            raise ValueError("category_workers 必须大于 0")
         if not dataset_root:
             raise ValueError("dataset_root 不能为空")
         if dataset_root in DEPRECATED_FACTOR_ALL_DATASET_ROOTS:
@@ -1021,6 +1062,7 @@ class RqPipeline:
             code_batch_size=code_batch_size,
             field_chunk_size=field_chunk_size,
             workers=workers,
+            category_workers=category_workers,
             years=years,
             pipelines=pipelines,
         )
@@ -1034,6 +1076,7 @@ class RqPipeline:
             "chunk_count": len(pipelines),
             "field_chunk_size": field_chunk_size,
             "workers": workers,
+            "category_workers": category_workers,
             "years": years,
             "completed": [],
             "skipped": [],
@@ -1060,6 +1103,9 @@ class RqPipeline:
                 len(codes),
                 target_end,
             )
+
+            pending_entries: list[dict[str, Any]] = []
+            pending_tasks: list[dict[str, Any]] = []
 
             for idx, item in enumerate(pipelines):
                 category = item["category"]
@@ -1099,39 +1145,88 @@ class RqPipeline:
                     start_date,
                     start_reason,
                 )
-                result = self._download_factor_category_year(
-                    dataset_root=dataset_root,
-                    category=category,
-                    year=year,
-                    fields=fields,
-                    codes=codes,
-                    start_date=start_date,
-                    end_date=target_end,
-                    field_chunk_size=field_chunk_size,
-                    code_batch_size=code_batch_size,
-                    workers=workers,
-                    replace=force or start_date <= f"{year}-01-01",
-                )
+                pending_entries.append({**entry, "start_date": start_date, "fields": fields})
+                pending_tasks.append({
+                    "dataset_root": dataset_root,
+                    "category": category,
+                    "year": year,
+                    "fields": fields,
+                    "codes": codes,
+                    "start_date": start_date,
+                    "end_date": target_end,
+                    "field_chunk_size": field_chunk_size,
+                    "code_batch_size": code_batch_size,
+                    "workers": workers,
+                    "replace": force or start_date <= f"{year}-01-01",
+                })
+
+            if summary["quota_stopped"]:
+                break
+
+            if category_workers == 1 or len(pending_tasks) <= 1:
+                category_results = [
+                    self._download_factor_category_year(
+                        dataset_root=str(task["dataset_root"]),
+                        category=str(task["category"]),
+                        year=int(task["year"]),
+                        fields=list(task["fields"]),
+                        codes=list(task["codes"]),
+                        start_date=str(task["start_date"]),
+                        end_date=str(task["end_date"]),
+                        field_chunk_size=int(task["field_chunk_size"]),
+                        code_batch_size=int(task["code_batch_size"]),
+                        workers=int(task["workers"]),
+                        replace=bool(task["replace"]),
+                        sync_state=False,
+                    )
+                    for task in pending_tasks
+                ]
+            else:
+                category_results = []
+                with ProcessPoolExecutor(max_workers=category_workers) as executor:
+                    future_to_idx = {
+                        executor.submit(_download_factor_category_year_process, task): idx
+                        for idx, task in enumerate(pending_tasks)
+                    }
+                    for future in as_completed(future_to_idx):
+                        idx = future_to_idx[future]
+                        try:
+                            category_results.append((idx, future.result()))
+                        except Exception as exc:  # noqa: BLE001
+                            category_results.append((idx, {"error": str(exc)}))
+                category_results = [result for _, result in sorted(category_results, key=lambda x: x[0])]
+
+            year_failed = False
+            for entry, result in zip(pending_entries, category_results, strict=True):
+                fields = list(entry.pop("fields"))
                 entry.update({
                     "rows": result.get("rows", 0),
                     "parts": result.get("parts", 0),
                     "field_chunks": result.get("field_chunks", 0),
-                    "start_date": start_date,
                 })
                 if result.get("error"):
                     entry["error"] = result["error"]
                     summary["errors"].append(entry)
                     summary["quota_stopped"] = bool(result.get("quota_stopped"))
-                    break
+                    year_failed = True
+                    continue
                 if result.get("quota_stopped"):
                     summary["quota_stopped"] = True
-                    break
+                    year_failed = True
+                    continue
                 if result.get("rows", 0) > 0:
                     summary["completed"].append(entry)
+                    self._sync_factor_category_state(
+                        dataset=entry["dataset"],
+                        category=entry["category"],
+                        year=year,
+                        fields=fields,
+                        rows=int(result.get("rows", 0)),
+                    )
                 else:
                     summary["empty"].append(entry)
 
-            if summary["quota_stopped"]:
+            if year_failed or summary["quota_stopped"]:
                 break
 
         return summary
@@ -1146,6 +1241,7 @@ class RqPipeline:
         categories: list[str] | None,
         limit_categories: int | None,
         workers: int,
+        category_workers: int,
     ) -> dict:
         """分类版增量刷新，默认只维护当前年。"""
         if years is None:
@@ -1161,6 +1257,7 @@ class RqPipeline:
             limit_categories=limit_categories,
             force=False,
             workers=workers,
+            category_workers=category_workers,
         )
 
     def split_all_factor_years(
@@ -1663,6 +1760,7 @@ class RqPipeline:
         code_batch_size: int,
         workers: int,
         replace: bool,
+        sync_state: bool = True,
     ) -> dict[str, Any]:
         """拉取一个因子分类的年度增量，并原子写回年度宽表。"""
         dataset = f"{dataset_root}/{category}"
@@ -1742,6 +1840,26 @@ class RqPipeline:
             start_date=start.isoformat(),
             end_date=end.isoformat(),
         )
+        if sync_state:
+            self._sync_factor_category_state(
+                dataset=dataset,
+                category=category,
+                year=year,
+                fields=fields,
+                rows=rows,
+            )
+        return {"rows": rows, "parts": total_parts, "field_chunks": len(field_groups), "api_rows": total_api_rows}
+
+    def _sync_factor_category_state(
+        self,
+        *,
+        dataset: str,
+        category: str,
+        year: int,
+        fields: list[str],
+        rows: int,
+    ) -> None:
+        """父进程同步分类 raw registry 与全局 progress，避免并行 worker 互相覆盖。"""
         self._register_factor_category_declaration(dataset, category)
         mb = (self.storage.cache_root / dataset / f"{year}.parquet").stat().st_size / 1024 / 1024
         self._mark_year_done(
@@ -1752,7 +1870,6 @@ class RqPipeline:
             {"name": dataset},
             {"col_count": len(fields) + 2, "col_hash": self._factor_field_hash(fields)},
         )
-        return {"rows": rows, "parts": total_parts, "field_chunks": len(field_groups), "api_rows": total_api_rows}
 
     def _fetch_factor_field_group_to_frame(
         self,
@@ -2429,6 +2546,7 @@ class RqPipeline:
         code_batch_size: int,
         field_chunk_size: int,
         workers: int,
+        category_workers: int,
         years: list[int],
         pipelines: list[dict[str, Any]],
     ) -> None:
@@ -2443,7 +2561,12 @@ class RqPipeline:
             "field_chunk_size": field_chunk_size,
             "code_batch_size": code_batch_size,
             "workers": workers,
+            "category_workers": category_workers,
             "worker_type": "process",
+            "parallelism": {
+                "category_workers": category_workers,
+                "batch_workers_per_category": workers,
+            },
             "universe_mode": "year_effective_cs",
             "universe_rule": "listed_date <= year_end and (de_listed_date is empty or de_listed_date >= year_start)",
             "years_requested": years,

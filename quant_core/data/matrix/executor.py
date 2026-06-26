@@ -38,8 +38,55 @@ MULTI_OUTPUT_EXTERNAL_CONTRACTS = {
     "wind_stock_valinfo_direct",
     "wind_index_close_all_source_normalized",
 }
+RICEQUANT_EVENT_STREAM_CONTRACTS = {
+    "dividend_event_stream": "dividend",
+    "ricequant_split_event_stream": "split",
+    "ricequant_buy_back_event_stream": "buy_back",
+}
+BUILTIN_CUSTOM_CONTRACTS = [
+    {
+        "id": "dividend_event_stream",
+        "status": "auto_ready",
+        "action": "matrix_rebuild",
+        "runner": "data/pipeline/sources/ricequant/build_event_stream_matrices.py --only dividend",
+        "matrix_class": "raw_state",
+        "matrix_regex": [r"^ricequant_cn_eq_stock_dividend_event$"],
+        "raw_path_regex": [r"^\.data/raw/ricequant/cn_cs_dividend$"],
+        "notes": "内置事件流专用 builder; 事件长表不走 raw_to_matrix pivot。",
+    },
+    {
+        "id": "ricequant_split_event_stream",
+        "status": "auto_ready",
+        "action": "matrix_rebuild",
+        "runner": "data/pipeline/sources/ricequant/build_event_stream_matrices.py --only split",
+        "matrix_class": "raw_state",
+        "matrix_regex": [r"^ricequant_cn_eq_stock_split_event$"],
+        "raw_path_regex": [r"^\.data/raw/ricequant/cn_cs_split$"],
+        "notes": "内置事件流专用 builder; 送转事件长表不走 raw_to_matrix pivot。",
+    },
+    {
+        "id": "ricequant_buy_back_event_stream",
+        "status": "auto_ready",
+        "action": "matrix_rebuild",
+        "runner": "data/pipeline/sources/ricequant/build_event_stream_matrices.py --only buy_back",
+        "matrix_class": "raw_state",
+        "matrix_regex": [r"^ricequant_cn_eq_stock_buy_back_event$"],
+        "raw_path_regex": [r"^\.data/raw/ricequant/cn_cs_buy_back$"],
+        "notes": "内置事件流专用 builder; 回购事件长表由消费端按 procedure/purpose/date 自过滤。",
+    },
+    {
+        "id": "ricequant_industry_change_matrix",
+        "status": "auto_ready",
+        "action": "matrix_rebuild",
+        "runner": "data/pipeline/sources/ricequant/cn_cs_industry_change/build_industry_matrix.py",
+        "matrix_class": "raw_state",
+        "matrix_regex": [r"^ricequant_cn_eq_stock_industry_change_industry_code$"],
+        "raw_path_regex": [r"^\.data/raw/ricequant/cn_cs_industry_change$"],
+        "notes": "RiceQuant 行业区间记录还原为 PIT event-state snapshot; 被 standard factor 行业中性化消费。",
+    },
+]
 # build 节缺失时 _build_custom 可自动重建的契约白名单 (与其分发分支一一对应)。
-# 白名单外 (event-stream 等依赖 owner 管线手跑) 返回 skipped_unsupported_external。
+# 白名单外依赖 owner 管线手跑, 返回 skipped_unsupported_external。
 # handoff contract 交付预检经 supports_custom_build 消费此集合。
 CUSTOM_BUILDER_CONTRACTS = frozenset({
     "builtin_universe_membership",
@@ -48,7 +95,8 @@ CUSTOM_BUILDER_CONTRACTS = frozenset({
     "ricequant_trading_calendar_matrix",
     "gild_index_basicinfo_citic1_map",
     "remote_factor_pool_score_matrix",
-}) | MULTI_OUTPUT_EXTERNAL_CONTRACTS
+    "ricequant_industry_change_matrix",
+}) | MULTI_OUTPUT_EXTERNAL_CONTRACTS | frozenset(RICEQUANT_EVENT_STREAM_CONTRACTS)
 
 
 def supports_custom_build(contract_id: str) -> bool:
@@ -145,6 +193,7 @@ class MatrixBuildRegistry:
         try:
             from quant_core.state_index.registry_sync import load_matrix_contracts_from_db
 
+            payload["contracts"].extend(BUILTIN_CUSTOM_CONTRACTS)
             payload["contracts"].extend(load_matrix_contracts_from_db())
         except Exception as exc:  # noqa: BLE001
             raise MatrixBuildError(f"统一状态库不可达: {exc} — 先跑 bin/init_state_db.sh (或工作区 aqh data pull --registry)") from exc
@@ -561,6 +610,32 @@ class MatrixBuildExecutor:
             detail = self._build_gild_citic_index_map(execute=True)
             paths = [Path(path) for path in detail.get("paths") or []]
             return self._custom_result(name, contract_id, paths, detail=detail)
+
+        if contract_id in RICEQUANT_EVENT_STREAM_CONTRACTS:
+            from data.pipeline.sources.ricequant import build_event_stream_matrices
+
+            builder_name = RICEQUANT_EVENT_STREAM_CONTRACTS[contract_id]
+            path = build_event_stream_matrices.BUILDERS[builder_name](self.matrix_root)
+            return self._custom_result(
+                name,
+                contract_id,
+                [path],
+                detail={"status": "done", "builder": builder_name},
+            )
+
+        if contract_id == "ricequant_industry_change_matrix":
+            from data.pipeline.sources.ricequant.cn_cs_industry_change.build_industry_matrix import (
+                build_matrix,
+            )
+
+            summary = build_matrix(dry_run=False, matrix_root=self.matrix_root)
+            built_path = self.matrix_root / f"{name}.parquet"
+            if not built_path.exists():
+                raise MatrixBuildError(
+                    "ricequant_industry_change_matrix builder finished "
+                    f"but did not create {built_path}"
+                )
+            return self._custom_result(name, contract_id, [built_path], detail={"summary": summary})
 
         multi_detail = self._run_multi_output_custom(contract_id, execute=True)
         if multi_detail is not None:

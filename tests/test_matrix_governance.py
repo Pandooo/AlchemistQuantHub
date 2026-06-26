@@ -248,7 +248,7 @@ temp_matrix:
     spec.loader.exec_module(module)
 
     plan = module.build_plan(project, include_watermark=True)
-    assert any(layer["name"] == "temp_matrix_update" for layer in plan["layers"])
+    assert any(layer["name"] == "owner_pipeline_matrix_update" for layer in plan["layers"])
     assert [node["code"] for node in plan["temp_matrix_nodes"]] == [temp_name]
     assert plan["edges"] == [
         {
@@ -321,6 +321,124 @@ matrix_alias:
     plan = module.build_plan(project, include_watermark=True)
     assert plan["scan_summary"]["deprecated"] == 1
     assert plan["matrix_nodes"] == []
+
+
+def test_lineage_scan_uses_business_watermark_not_raw_mtime(tmp_path: Path) -> None:
+    project = tmp_path
+    matrix_root = project / ".data" / "matrix"
+    raw_root = project / ".data" / "raw" / "ricequant" / "cn_cs_dummy"
+    matrix_root.mkdir(parents=True)
+    raw_root.mkdir(parents=True)
+
+    quote_name = "ricequant_cn_eq_stock_quote_1d_close"
+    matrix_name = "ricequant_cn_eq_stock_dummy_1d_value"
+    idx = pd.to_datetime(["2024-01-02"])
+    pd.DataFrame({"000001.SZ": [1.0]}, index=idx).to_parquet(
+        matrix_root / f"{quote_name}.parquet"
+    )
+    pd.DataFrame({"000001.SZ": [1.0]}, index=idx).to_parquet(
+        matrix_root / f"{matrix_name}.parquet"
+    )
+    pd.DataFrame(
+        {
+            "date": pd.to_datetime(["2024-01-03"]),
+            "secu_code": ["000001.XSHE"],
+            "value": [2.0],
+        }
+    ).to_parquet(raw_root / "2024.parquet")
+    (matrix_root / f"{matrix_name}.md").write_text(
+        f"""# {matrix_name}
+
+## 1. 来源信息
+- matrix 来源: ricequant.cn_cs_dummy
+- 数据变形描述: OTV direct
+
+## 2. raw 使用描述
+- 来源 raw: .data/raw/ricequant/cn_cs_dummy
+- raw 字段: date, secu_code, value
+- 提取片段: pivot
+
+## 3. 使用限制 + 数据局限
+- 适用范围: A 股
+- 时间范围: 2024-01-02 - 2024-01-02
+- 复权方式: 不复权
+- 频率: 1d
+- 已知局限: (暂无)
+
+## 4. 数据替代方向
+### 4.1 同类型 (不同源)
+- (待 agent 补充)
+
+### 4.2 同源其他可替代
+- (待 agent 补充)
+""",
+        encoding="utf-8",
+    )
+    (matrix_root / f"{quote_name}.md").write_text(
+        f"""# {quote_name}
+
+## 1. 来源信息
+- matrix 来源: ricequant.cn_cs_quote_1d
+- 数据变形描述: quote close
+
+## 2. raw 使用描述
+- 来源 raw: .data/raw/ricequant/cn_cs_quote_1d
+- raw 字段: date, secu_code, close
+- 提取片段: pivot
+
+## 3. 使用限制 + 数据局限
+- 适用范围: A 股
+- 时间范围: 2024-01-02 - 2024-01-02
+- 复权方式: 不复权
+- 频率: 1d
+- 已知局限: (暂无)
+
+## 4. 数据替代方向
+### 4.1 同类型 (不同源)
+- (待 agent 补充)
+
+### 4.2 同源其他可替代
+- (待 agent 补充)
+""",
+        encoding="utf-8",
+    )
+
+    script = Path("agent/skills/data/data-pipeline-update/scripts/lineage_scan.py").resolve()
+    spec = importlib.util.spec_from_file_location("lineage_scan_for_test", script)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    payload = module.scan(project, include_watermark=True)
+    stale_names = {row["name"] for row in payload["stale"]}
+    assert matrix_name not in stale_names
+    assert payload["category_counts"].get("stale", 0) == 0
+
+
+def test_owner_pipeline_matrix_without_standard_consumer_is_skipped(tmp_path: Path) -> None:
+    project = tmp_path
+    script = Path("agent/skills/data/data-pipeline-update/scripts/plan_matrix_updates.py").resolve()
+    spec = importlib.util.spec_from_file_location("plan_matrix_updates_owner_for_test", script)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    scan = {
+        "owner_pipeline": [
+            {
+                "name": "wind_cn_eq_industry_fund_portfolio_quarterly_t_leading_score",
+                "matrix_watermark": "2026-03-31",
+                "maintenance_scope": "consumer_pipeline",
+                "owner_code": "",
+                "rebuild_hint": "",
+                "issues": [],
+            }
+        ]
+    }
+    nodes = module._owner_pipeline_nodes(project, scan)
+    assert nodes[0]["status"] == "skipped_no_standard_consumer"
+    assert nodes[0]["action"] == "no_daily_maintenance"
+    assert nodes[0]["blockers"] == ["standard_consumer_missing"]
 
 
 def test_state_index_dependency_type_distinguishes_temp_matrix() -> None:

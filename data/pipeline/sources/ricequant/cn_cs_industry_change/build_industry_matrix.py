@@ -92,7 +92,7 @@ def _load_raw(raw_path: Path = RAW_PATH) -> tuple[pd.DataFrame, int]:
     return df, int(dropped_duplicates)
 
 
-def build_matrix(*, dry_run: bool = False) -> dict[str, object]:
+def build_matrix(*, dry_run: bool = False, matrix_root: Path = MATRIX_ROOT) -> dict[str, object]:
     raw_df, dropped_duplicates = _load_raw()
     snapshots = build_event_state_snapshots(
         raw_df,
@@ -126,7 +126,7 @@ def build_matrix(*, dry_run: bool = False) -> dict[str, object]:
         return summary
 
     today = datetime.now(UTC).date().isoformat()
-    MatrixBuilder(MATRIX_ROOT).build_from_raw(
+    MatrixBuilder(matrix_root).build_from_raw(
         raw_df=long_df,
         matrix_name=MATRIX_NAME,
         form="OTV",

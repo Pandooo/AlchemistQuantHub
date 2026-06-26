@@ -218,10 +218,81 @@ def _scan_temp_matrix_nodes(
     return nodes, edges
 
 
+def _find_standard_consumers(project_root: Path, matrix_code: str) -> list[dict[str, str]]:
+    consumers: list[dict[str, str]] = []
+    roots = [
+        ("factor_standard", project_root / ".data" / "factor" / "code"),
+        ("strategy_standard", project_root / ".data" / "strategy" / "code"),
+    ]
+    for entity_type, root in roots:
+        if not root.exists():
+            continue
+        for path in sorted(root.rglob("*")):
+            if not path.is_file() or path.suffix not in {".py", ".md", ".yaml", ".yml", ".json"}:
+                continue
+            try:
+                text = path.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            if matrix_code not in text:
+                continue
+            consumers.append(
+                {
+                    "entity_type": entity_type,
+                    "path": str(path.relative_to(project_root)),
+                }
+            )
+    return consumers
+
+
+def _owner_pipeline_nodes(project_root: Path, scan: dict[str, Any]) -> list[dict[str, Any]]:
+    nodes: list[dict[str, Any]] = []
+    for row in scan.get("owner_pipeline", []) or []:
+        code = row["name"]
+        consumers = _find_standard_consumers(project_root, code)
+        has_standard_consumer = bool(consumers)
+        nodes.append(
+            {
+                "id": f"owner_pipeline_matrix:{code}",
+                "type": "owner_pipeline_matrix",
+                "code": code,
+                "status": "planned" if has_standard_consumer else "skipped_no_standard_consumer",
+                "action": "owner_pipeline_update" if has_standard_consumer else "no_daily_maintenance",
+                "contract_status": row.get("maintenance_scope"),
+                "contract_id": f"owner_pipeline:{row.get('owner_code') or 'consumer'}",
+                "runner": row.get("rebuild_hint") or "",
+                "previous_watermark": row.get("matrix_watermark"),
+                "target_watermark": None,
+                "standard_consumers": consumers,
+                "issues": row.get("issues", []),
+                "blockers": [] if has_standard_consumer else ["standard_consumer_missing"],
+                "build_spec": None,
+                "notes": (
+                    "由 standard factor/strategy 消费侧维护; 不进入 raw→matrix L1。"
+                    if has_standard_consumer
+                    else "未发现 standard factor/strategy 消费者; research 派生产物不做每日维护。"
+                ),
+            }
+        )
+    return nodes
+
+
 def build_plan(project_root: Path, *, include_watermark: bool = True) -> dict[str, Any]:
-    from quant_core.data.matrix.executor import MatrixBuildRegistry
-    registry = MatrixBuildRegistry.load(None)  # 统一状态库读取
     scan = lineage_scan.scan(project_root, include_watermark=include_watermark)
+
+    from quant_core.data.matrix.executor import BUILTIN_CUSTOM_CONTRACTS, MatrixBuildError, MatrixBuildRegistry
+
+    try:
+        registry = MatrixBuildRegistry.load(None)  # 统一状态库读取
+    except MatrixBuildError as exc:
+        registry = {
+            "contracts": BUILTIN_CUSTOM_CONTRACTS,
+            "default": {
+                "status": "blocked_registry_unavailable",
+                "action": "blocked_registry_refresh",
+                "notes": f"统一状态库不可达, plan 仅保留内置 custom contract: {exc}",
+            },
+        }
 
     matrix_nodes: list[dict[str, Any]] = []
     for row in scan["stale"]:
@@ -262,6 +333,7 @@ def build_plan(project_root: Path, *, include_watermark: bool = True) -> dict[st
         project_root,
         changed_matrix_codes=changed_matrix_codes,
     )
+    owner_nodes = _owner_pipeline_nodes(project_root, scan)
 
     counts = Counter(node["contract_status"] for node in matrix_nodes)
     by_contract: dict[str, list[str]] = defaultdict(list)
@@ -273,8 +345,10 @@ def build_plan(project_root: Path, *, include_watermark: bool = True) -> dict[st
             "matrix_total": scan["total_matrix_names"],
             "ok": scan["category_counts"].get("ok", 0),
             "stale": scan["category_counts"].get("stale", 0),
+            "owner_pipeline": scan["category_counts"].get("owner_pipeline", 0),
             "metadata": scan["category_counts"].get("metadata", 0),
             "deprecated": scan.get("deprecated_count", 0),
+            "latest_market_watermark": scan.get("latest_market_watermark"),
             "watermark_checked": scan["watermark_checked"],
             "top_stale_raw": [
                 {"raw_path": raw_path, "matrix_count": len(names)}
@@ -287,12 +361,13 @@ def build_plan(project_root: Path, *, include_watermark: bool = True) -> dict[st
             for contract_id, names in sorted(by_contract.items(), key=lambda item: (-len(item[1]), item[0]))
         },
         "matrix_nodes": matrix_nodes,
+        "owner_pipeline_nodes": owner_nodes,
         "temp_matrix_nodes": temp_nodes,
         "edges": temp_edges,
         "layers": [
             {"id": "L0", "name": "metadata_refresh", "node_types": ["raw"]},
             {"id": "L1", "name": "matrix_build_or_update", "node_types": ["matrix"]},
-            {"id": "L2", "name": "temp_matrix_update", "node_types": ["temp_matrix"]},
+            {"id": "L2", "name": "owner_pipeline_matrix_update", "node_types": ["owner_pipeline_matrix", "temp_matrix"]},
             {"id": "L3", "name": "factor_cache_update", "node_types": ["factor"]},
             {"id": "L4", "name": "strategy_cache_update", "node_types": ["strategy"]},
             {"id": "L5", "name": "align_dq_stateindex", "node_types": ["align", "dq", "state_index"]},
@@ -304,17 +379,20 @@ def build_plan(project_root: Path, *, include_watermark: bool = True) -> dict[st
 def _print_text(plan: dict[str, Any], *, top: int) -> None:
     summary = plan["scan_summary"]
     print(
-        "matrix_total=%s ok=%s stale=%s metadata=%s deprecated=%s watermark_checked=%s"
+        "matrix_total=%s ok=%s stale=%s owner_pipeline=%s metadata=%s deprecated=%s latest_market=%s watermark_checked=%s"
         % (
             summary["matrix_total"],
             summary["ok"],
             summary["stale"],
+            summary.get("owner_pipeline", 0),
             summary["metadata"],
             summary.get("deprecated", 0),
+            summary.get("latest_market_watermark"),
             summary["watermark_checked"],
         )
     )
     print("contract_counts=" + json.dumps(plan["contract_counts"], ensure_ascii=False, sort_keys=True))
+    print(f"owner_pipeline_nodes={len(plan.get('owner_pipeline_nodes') or [])}")
     print(f"temp_matrix_nodes={len(plan.get('temp_matrix_nodes') or [])}")
     print()
     print("top contracts:")

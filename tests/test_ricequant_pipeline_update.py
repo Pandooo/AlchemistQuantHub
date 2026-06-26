@@ -1,10 +1,12 @@
 import inspect
+from concurrent.futures import Future
 
 import pandas as pd
 import pytest
 
 from data.pipeline.sources.ricequant.fetcher import FetchResult
 from data.pipeline.sources.ricequant.pipeline import FACTOR_ALL_DATASET_ROOT, RqPipeline
+from data.pipeline.sources.ricequant import pipeline as rq_pipeline_module
 from data.pipeline.sources.ricequant.storage import RqStorage
 
 
@@ -13,6 +15,13 @@ def test_run_all_factors_defaults_to_chunk1000_root():
 
     assert params["dataset_root"].default == FACTOR_ALL_DATASET_ROOT
     assert params["field_chunk_size"].default == 1000
+    assert params["category_workers"].default == 4
+
+
+def test_update_all_factors_defaults_to_four_category_workers():
+    params = inspect.signature(RqPipeline.update_all_factors).parameters
+
+    assert params["category_workers"].default == 4
 
 
 def test_run_all_factors_rejects_deprecated_root():
@@ -20,6 +29,76 @@ def test_run_all_factors_rejects_deprecated_root():
 
     with pytest.raises(ValueError, match="已废弃"):
         pipeline.run_all_factors(dataset_root="cn_cs_factor_all_1d")
+
+
+def test_factor_category_parallel_dispatches_independent_categories(monkeypatch, tmp_path):
+    pipeline = RqPipeline.__new__(RqPipeline)
+    pipeline.cfg = {}
+    pipeline.storage = type("Storage", (), {"cache_root": tmp_path})()
+
+    class Rq:
+        def get_all_factor_names(self):
+            return ["factor_a", "factor_b"]
+
+    class Quota:
+        rq = Rq()
+
+        def should_stop(self):
+            return False
+
+    pipeline.quota = Quota()
+    pipeline._factor_category_pipelines = lambda **kwargs: [
+        {"category": "cat_a", "dataset": "cn_cs_factor_1d/cat_a", "fields": ["factor_a"]},
+        {"category": "cat_b", "dataset": "cn_cs_factor_1d/cat_b", "fields": ["factor_b"]},
+    ]
+    pipeline._write_factor_category_manifest = lambda **kwargs: None
+    pipeline._get_factor_year_codes = lambda year: ["000001.XSHE"]
+    pipeline._factor_target_end_date = lambda year: "2026-01-02"
+    pipeline._factor_category_start_date = lambda **kwargs: ("2026-01-01", "missing_year")
+
+    synced = []
+    pipeline._sync_factor_category_state = lambda **kwargs: synced.append(kwargs)
+
+    created_workers = []
+    submitted_tasks = []
+
+    class ImmediateExecutor:
+        def __init__(self, max_workers):
+            created_workers.append(max_workers)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+        def submit(self, fn, task):
+            submitted_tasks.append(task)
+            future = Future()
+            future.set_result({"rows": 10, "parts": 1, "field_chunks": 1})
+            return future
+
+    monkeypatch.setattr(rq_pipeline_module, "ProcessPoolExecutor", ImmediateExecutor)
+
+    result = pipeline._run_all_factor_categories(
+        years=[2026],
+        start_year=2026,
+        end_year=2026,
+        field_chunk_size=1000,
+        code_batch_size=200,
+        dataset_root="cn_cs_factor_1d",
+        categories=None,
+        limit_categories=None,
+        force=False,
+        workers=1,
+        category_workers=4,
+    )
+
+    assert created_workers == [4]
+    assert [task["category"] for task in submitted_tasks] == ["cat_a", "cat_b"]
+    assert {item["category"] for item in result["completed"]} == {"cat_a", "cat_b"}
+    assert {item["category"] for item in synced} == {"cat_a", "cat_b"}
+    assert result["category_workers"] == 4
 
 
 def test_update_all_respects_exclude(tmp_path):

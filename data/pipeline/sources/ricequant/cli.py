@@ -218,7 +218,8 @@ def backfill_wide_columns(
 @click.option("--category", "categories", multiple=True, help="仅运行指定因子分类；可重复传入或逗号分隔")
 @click.option("--limit-categories", type=int, default=None, help="仅运行前 N 个因子分类，用于 smoke/续跑")
 @click.option("--limit-chunks", type=int, default=None, help="chunk 布局下仅运行前 N 个字段 chunk")
-@click.option("--workers", type=int, default=1, show_default=True, help="同一分类字段块内并行拉取的进程数")
+@click.option("--workers", type=int, default=1, show_default=True, help="同一分类内股票 batch 并行进程数")
+@click.option("--category-workers", type=int, default=4, show_default=True, help="category 布局下并行下载的分类进程数")
 @click.option("--force", is_flag=True, help="忽略已有 schema，强制重拉")
 def run_all_factors(
     years: tuple[int, ...],
@@ -232,6 +233,7 @@ def run_all_factors(
     limit_categories: int | None,
     limit_chunks: int | None,
     workers: int,
+    category_workers: int,
     force: bool,
 ):
     """按因子分类维护 RQData get_factor 全量 A 股日频因子。"""
@@ -251,11 +253,13 @@ def run_all_factors(
         limit_categories=limit_categories,
         limit_chunks=limit_chunks,
         workers=workers,
+        category_workers=category_workers,
         force=force,
     )
     click.echo(
         f"全量因子下载结束: factors={result['factor_count']:,} "
         f"pipelines={result.get('pipeline_count', result['chunk_count'])} "
+        f"category_workers={result.get('category_workers', category_workers)} "
         f"completed={len(result['completed'])} "
         f"skipped={len(result['skipped'])} empty={len(result['empty'])} "
         f"quota_stopped={result['quota_stopped']}"
@@ -271,7 +275,8 @@ def run_all_factors(
 @click.option("--category", "categories", multiple=True, help="仅更新指定因子分类；可重复传入或逗号分隔")
 @click.option("--limit-categories", type=int, default=None, help="仅更新前 N 个因子分类，用于 smoke/续跑")
 @click.option("--limit-chunks", type=int, default=None, help="chunk 布局下仅运行前 N 个字段 chunk")
-@click.option("--workers", type=int, default=1, show_default=True, help="同一分类字段块内并行拉取的进程数")
+@click.option("--workers", type=int, default=1, show_default=True, help="同一分类内股票 batch 并行进程数")
+@click.option("--category-workers", type=int, default=4, show_default=True, help="category 布局下并行下载的分类进程数")
 def update_all_factors(
     years: tuple[int, ...],
     field_chunk_size: int,
@@ -282,6 +287,7 @@ def update_all_factors(
     limit_categories: int | None,
     limit_chunks: int | None,
     workers: int,
+    category_workers: int,
 ):
     """按因子分类增量刷新 RQData get_factor 全量 A 股日频因子。"""
     _setup_logging()
@@ -298,10 +304,12 @@ def update_all_factors(
         limit_categories=limit_categories,
         limit_chunks=limit_chunks,
         workers=workers,
+        category_workers=category_workers,
     )
     click.echo(
         f"全量因子增量刷新结束: factors={result['factor_count']:,} "
         f"pipelines={result.get('pipeline_count', result['chunk_count'])} "
+        f"category_workers={result.get('category_workers', category_workers)} "
         f"completed={len(result['completed'])} "
         f"skipped={len(result['skipped'])} empty={len(result['empty'])} "
         f"quota_stopped={result['quota_stopped']}"

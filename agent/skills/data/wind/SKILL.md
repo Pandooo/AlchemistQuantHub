@@ -211,8 +211,8 @@ osascript -e 'tell app "Finder" to set the clipboard to (POSIX file "/Users/pany
 
 验证项：
 - 文件存在性 + parquet 可读性
-- 列名匹配 FIELD_INDEX.md
-- 主键唯一性
+- 列名按 `raw_registry` + parquet schema + README/FIELD_INDEX 别名解析，不在脚本中硬编码表级列名
+- 主键唯一性按 `raw_registry.unique_key` 解析后的实际列检查
 - 行数和日期范围合理性
 
 ### Phase 5: 收尾

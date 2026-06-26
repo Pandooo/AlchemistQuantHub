@@ -1,6 +1,6 @@
 ---
 name: factor-standard
-description: "标准因子运维调度工具。围绕 data/pipeline/sources/factor_standard 的 CLI 调度 standard factor 的 StateIndex 注册、score cache 初始化、增量更新、标准回测/图表刷新、状态查询与 matrix 影响反查。触发词：/auto-data:factor-standard、标准因子更新、factor standard cache、因子运维。插件：auto-data"
+description: "标准因子运维调度工具。围绕 data/pipeline/sources/factor_standard 的 CLI 调度 standard factor 的 StateIndex 注册、score cache 初始化、增量更新、状态查询与 matrix 影响反查；默认只维护 score，回测/图表必须由用户显式触发。触发词：/auto-data:factor-standard、标准因子更新、factor standard cache、因子运维。插件：auto-data"
 ---
 
 # auto-data:factor-standard

@@ -1,7 +1,7 @@
 """handoff-pack 单测 (合成数据, registry 用文件加载路径, 不碰状态库)。
 
 覆盖: hybrid 分流 / auto_ready 缺失自动降级 / custom-builder 契约 (无 build 节)
-contract 交付与白名单外降级 / strategy 确认门 / manifest schema / 校验和 /
+contract 交付与 synthetic 白名单外降级 / strategy 确认门 / manifest schema / 校验和 /
 rounds 过滤 / temp_matrix 强制 bundle。
 """
 
@@ -30,7 +30,8 @@ NO_CONTRACT_MATRIX = "gild_cn_eq_stock_industry_zx1_code"
 TEMP_MATRIX = "temp_alice_cn_eq_signal_1d_alpha"
 # custom builder 路径 (契约无 build 节): 白名单内 → contract 交付; 白名单外 → 降级 bundle
 CUSTOM_MATRIX = "ricequant_cn_eq_stock_universe_1d_index_000300_xshg_member"
-UNSUPPORTED_CUSTOM_MATRIX = "ricequant_cn_eq_stock_buy_back_event"
+EVENT_STREAM_MATRIX = "ricequant_cn_eq_stock_buy_back_event"
+UNSUPPORTED_CUSTOM_MATRIX = "ricequant_cn_eq_stock_unsupported_event"
 
 
 def load_pack_module():
@@ -91,10 +92,16 @@ def synth_root(tmp_path: Path) -> Path:
                 "matrix_regex": [r"^ricequant_cn_eq_stock_universe_1d_index_[0-9]{6}_[a-z0-9]+_member$"],
             },
             {
-                "id": "ricequant_buy_back_event_stream",  # 白名单外: 重建依赖 owner 管线
+                "id": "ricequant_buy_back_event_stream",  # executor event-stream builder 白名单内
                 "status": "auto_ready",
                 "matrix_class": "raw_state",
                 "matrix_regex": [r"^ricequant_cn_eq_stock_buy_back_event$"],
+            },
+            {
+                "id": "synthetic_owner_event_stream",  # synthetic 白名单外: 保留降级覆盖
+                "status": "auto_ready",
+                "matrix_class": "raw_state",
+                "matrix_regex": [r"^ricequant_cn_eq_stock_unsupported_event$"],
             },
         ],
     }, allow_unicode=True), encoding="utf-8")
@@ -151,6 +158,9 @@ class TestHybridFlow:
             {"name": CUSTOM_MATRIX, "layer": "matrix",
              "path": f".data/matrix/{CUSTOM_MATRIX}.parquet",
              "sources": ["factor_class"], "window": 1, "size_mb": 0.1},
+            {"name": EVENT_STREAM_MATRIX, "layer": "matrix",
+             "path": f".data/matrix/{EVENT_STREAM_MATRIX}.parquet",
+             "sources": ["factor_class"], "window": 1, "size_mb": 0.1},
             {"name": UNSUPPORTED_CUSTOM_MATRIX, "layer": "matrix",
              "path": f".data/matrix/{UNSUPPORTED_CUSTOM_MATRIX}.parquet",
              "sources": ["factor_class"], "window": 1, "size_mb": 0.1},
@@ -164,8 +174,14 @@ class TestHybridFlow:
         assert by_name[CUSTOM_MATRIX]["delivery"] == "contract"
         assert by_name[CUSTOM_MATRIX]["contract_id"] == "builtin_universe_membership"
         assert by_name[CUSTOM_MATRIX]["downgraded_reason"] is None
-        assert [c["id"] for c in contracts] == ["builtin_universe_membership"]
-        # 白名单外 (event-stream, executor 返回 skipped_unsupported_external): 必须降级
+        assert by_name[EVENT_STREAM_MATRIX]["delivery"] == "contract"
+        assert by_name[EVENT_STREAM_MATRIX]["contract_id"] == "ricequant_buy_back_event_stream"
+        assert by_name[EVENT_STREAM_MATRIX]["downgraded_reason"] is None
+        assert [c["id"] for c in contracts] == [
+            "builtin_universe_membership",
+            "ricequant_buy_back_event_stream",
+        ]
+        # synthetic 白名单外: 必须降级
         assert by_name[UNSUPPORTED_CUSTOM_MATRIX]["delivery"] == "bundle"
         assert "blocked_custom_builder" in by_name[UNSUPPORTED_CUSTOM_MATRIX]["downgraded_reason"]
         assert any(UNSUPPORTED_CUSTOM_MATRIX in w for w in warnings)

@@ -233,6 +233,10 @@ Phase 3 — 宏观/风险因子/Alt-data
 # 全量因子库分类增量更新 (默认维护 cn_cs_factor_1d/<category>/{year}.parquet)
 .venv/bin/python3 data/pipeline/sources/ricequant/cli.py update-all-factors
 
+# 分类级 4 进程并行 (默认): 4 个 category worker 分别写 cn_cs_factor_1d/<category>/，互不共享 parquet 输出
+# --workers 仍表示单个 category 内股票 batch 并行数；默认 1，避免嵌套进程暴增
+.venv/bin/python3 data/pipeline/sources/ricequant/cli.py update-all-factors --category-workers 4
+
 # 只更新指定分类；可重复传入 --category 或用逗号分隔
 .venv/bin/python3 data/pipeline/sources/ricequant/cli.py update-all-factors \
   --category eod_indicator --category financial_indicator
