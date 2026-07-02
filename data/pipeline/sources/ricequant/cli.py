@@ -376,7 +376,11 @@ def verify(dataset: str | None, fix: bool):
 
     issues = 0
     for ds in datasets:
-        info = pipeline.storage.verify_dataset(ds)
+        ds_cfg = pipeline.resolve_dataset_config(ds)
+        info = pipeline.storage.verify_dataset(
+            ds,
+            allow_schema_drift=bool(ds_cfg.get("allow_schema_drift", False)),
+        )
         if not info.get("exists"):
             continue
 

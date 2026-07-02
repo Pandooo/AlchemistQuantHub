@@ -270,7 +270,7 @@ class RqStorage:
         merged = merged[ordered_cols]
         return self._write_parquet(merged, path, [date_col], write_mode="replace")
 
-    def verify_dataset(self, dataset: str) -> dict:
+    def verify_dataset(self, dataset: str, *, allow_schema_drift: bool = False) -> dict:
         """检查数据集完整性: 文件可读性 + schema 一致性。"""
         d = self.cache_root / dataset
         if not d.exists():
@@ -289,7 +289,7 @@ class RqStorage:
                 corrupt.append({"file": f.name, "error": str(e)})
 
         col_counts = set(schemas.values())
-        inconsistent = len(col_counts) > 1
+        inconsistent = (not allow_schema_drift) and len(col_counts) > 1
 
         return {
             "exists": True,
@@ -297,6 +297,7 @@ class RqStorage:
             "corrupt": corrupt,
             "schemas": schemas,
             "inconsistent": inconsistent,
+            "schema_drift_allowed": allow_schema_drift,
             "col_counts": dict(sorted(schemas.items())) if inconsistent else None,
         }
 

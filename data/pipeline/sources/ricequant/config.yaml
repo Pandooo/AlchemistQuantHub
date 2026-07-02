@@ -1415,14 +1415,17 @@ datasets:
     mode: A
     api: get_specific_return
     batch_size: 300
+    allow_schema_drift: true  # date + 股票代码宽列，年度列数随上市股票池变化
   cn_risk_specific_risk_1d:
     mode: A
     api: get_specific_risk
     batch_size: 300
+    allow_schema_drift: true  # date + 股票代码宽列，年度列数随上市股票池变化
   cn_risk_stock_beta_1d:
     mode: A
     api: get_stock_beta
     batch_size: 300
+    allow_schema_drift: true  # date + 股票代码宽列，年度列数随上市股票池变化
   cn_risk_factor_return_1d:
     mode: G
     api: get_factor_return

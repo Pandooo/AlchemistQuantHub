@@ -106,11 +106,14 @@ produces:
 
 ## §5 支持的云平台
 
-| 平台 | Skill | 状态 |
-|------|-------|------|
-| Featurize | [[agent/skills/compute/featurize/SKILL.md\|featurize]] | ✓ 已实现 |
-| AutoDL | [[agent/skills/compute/autodl/SKILL.md\|autodl]] | ✓ 已实现 |
-| 恒源云 | gpushare | 预留 (M3+) |
+| 平台 | Skill | 用途 | 状态 |
+|------|-------|------|------|
+| Featurize | [[agent/skills/compute/featurize/SKILL.md\|featurize]] | GPU 训练批处理 | ✓ 已实现 |
+| AutoDL | [[agent/skills/compute/autodl/SKILL.md\|autodl]] | GPU 训练批处理 | ✓ 已实现 |
+| 阿里云堡垒机 | [[agent/skills/compute/aliyuncs/SKILL.md\|aliyuncs]] | 堡垒机后 CPU 资产机交互式远端运维 (MFA + 持久 PTY 会话) | ✓ 已实现 |
+| 恒源云 | gpushare | GPU 训练批处理 | 预留 (M3+) |
+
+> **本 command (compute) 只管 GPU 打包流水线** (Featurize/AutoDL); 「云子运维 / 堡垒机连机 / 非训练远端 ops」直接走 [[agent/skills/compute/aliyuncs/SKILL.md\|/auto-compute:aliyuncs]], 不经本 GPU 硬门槛。
 
 ## §6 统一配置
 
