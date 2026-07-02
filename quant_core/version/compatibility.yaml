@@ -1,4 +1,4 @@
-core_version: 1.1.0a0
+core_version: 1.1.0a1
 compatible_with:
   factor_standard: '>=1.0.0a0'
   strategy_standard: '>=1.0.0a0'
@@ -10,6 +10,9 @@ compatible:
     strategy: &id002
     - 1.0.0a0
   1.1.0a0:
+    factor: *id001
+    strategy: *id002
+  1.1.0a1:
     factor: *id001
     strategy: *id002
 breaking_changes: []

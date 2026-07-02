@@ -168,8 +168,87 @@ def import_matrix_contracts(path: Path, *, shard_name: str | None = None, stage:
         session.close()
 
 
+def project_class_contracts(*, stage: str = "published", shard: str = "class_projection.yaml") -> dict:
+    """matrix/ class 注册 → matrix_contract 投影契约 (class = 唯一事实源, contract 降级为投影)。
+
+    每个 BaseMatrix 类 upsert 一条 ``class__<matrix_name>`` 契约:
+    - raw_direct (声明式): 附完整 build 节 (raw_dataset/loader/form/fields_spec/md_meta),
+      池侧无 class 环境也可凭契约回放 (handoff 轻交付)
+    - build() 覆盖类 (raw_state/source_normalized/factor): 无 build 节, runner 落点 =
+      ``python -m quant_core.matrix build <name>``, 回放依赖 class 代码
+    - raw_path_regex 从 raw 依赖投影 (data-pipeline-update ``affected-by-matrix`` 反查消费)
+
+    幂等 (再跑 = updated); matrix/ 目录不存在时返回空统计。
+    """
+    import re as _re
+
+    try:
+        from quant_core.matrix.matrix_class_registry import REPO_ROOT as _REPO, MatrixClassRegistry
+        from quant_core.matrix.meta_sync import md_meta_from_matrix_class
+    except Exception as exc:  # noqa: BLE001
+        return {"error": f"class 层不可用: {exc}", "projected": 0}
+
+    registry = MatrixClassRegistry()
+    if not registry.root.exists():
+        return {"projected": 0, "note": "matrix/ 不存在"}
+    registry.discover(strict=True)
+
+    stats = {"inserted": 0, "updated": 0, "skipped_published": 0, "projected": 0}
+    for entry in registry.list_matrices():
+        cls = entry.matrix_cls
+        defn = cls.definition()
+        raw_paths: list[str] = []
+        for dep in defn.dependencies:
+            if dep.ref_type != "raw":
+                continue
+            ref = dep.ref.strip().rstrip("/")
+            if not ref.startswith(".data/raw"):
+                ref = f".data/raw/{ref}" if "/" in ref else ref
+            raw_paths.append(f"^{_re.escape(ref)}$")
+        try:
+            class_path = str(Path(entry.path).resolve().relative_to(_REPO))
+        except ValueError:
+            class_path = entry.path
+        contract: dict = {
+            "id": f"class__{entry.matrix_name}",
+            "status": "auto_ready",
+            "action": "matrix_rebuild",
+            "matrix_class": entry.matrix_class,
+            "matrix_regex": [f"^{_re.escape(entry.matrix_name)}$"],
+            "derived_from_class": True,
+            "class_path": class_path,
+            "runner": f".venv/bin/python3 -m quant_core.matrix build {entry.matrix_name}",
+            "notes": "class 投影契约 (project_class_contracts 自动生成); 事实源 = class_path, 手工编辑会被下次投影覆盖。",
+        }
+        if raw_paths:
+            contract["raw_path_regex"] = raw_paths
+        if entry.matrix_cls.build is _base_build_method():  # 声明式 raw_direct: 附可回放 build 节
+            contract["build"] = {
+                "raw_dataset": cls.raw_dataset,
+                "raw_cache_dir": cls.raw_cache_dir,
+                "date_col": cls.date_col,
+                "unique_key": list(cls.unique_key),
+                "loader": dict(cls.loader),
+                "form": cls.form,
+                "fields_spec": dict(cls.fields_spec),
+                "md_meta": md_meta_from_matrix_class(cls),
+            }
+        result = upsert_matrix_contract(contract, stage=stage, shard=shard)
+        stats[result] = stats.get(result, 0) + 1
+        stats["projected"] += 1
+    return stats
+
+
+def _base_build_method():
+    """BaseMatrix.build 原始函数 (判断子类是否覆盖 build — 未覆盖 = 声明式)。"""
+    from quant_core.matrix.base import BaseMatrix
+
+    return BaseMatrix.build
+
+
 def export_registry(out_dir: Path) -> dict:
-    """状态库 → yaml 快照导出 (审计/灾备/迁移)。"""
+    """状态库 → yaml 快照导出 (审计/灾备/迁移)。导出前先从 class 投影刷新契约。"""
+    projection = project_class_contracts()
     out_dir.mkdir(parents=True, exist_ok=True)
     ensure_db()
     session = get_session()
@@ -198,7 +277,7 @@ def export_registry(out_dir: Path) -> dict:
                 encoding="utf-8",
             )
         return {"raw_datasets": len(datasets), "matrix_contracts": sum(len(v) for v in shards.values()),
-                "out": str(out_dir)}
+                "class_projection": projection, "out": str(out_dir)}
     finally:
         session.close()
 

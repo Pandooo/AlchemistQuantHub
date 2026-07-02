@@ -59,9 +59,9 @@ def _build_parser() -> argparse.ArgumentParser:
     get.add_argument("--head", type=int, default=5)
     get.set_defaults(func=_cmd_get)
 
-    build = sub.add_parser("build", help="build matrix from registry or one raw parquet file")
-    build.add_argument("registry_name", nargs="?", help="matrix name when using --from-registry")
-    build.add_argument("--from-registry", action="store_true", help="build by raw-to-matrix registry contract")
+    build = sub.add_parser("build", help="build matrix (class-first dispatch → registry fallback), or one raw parquet file")
+    build.add_argument("registry_name", nargs="?", help="matrix name (class-first → registry contract)")
+    build.add_argument("--from-registry", action="store_true", help="compat alias; `build <name>` already dispatches class-first → registry")
     build.add_argument("--registry-path")
     build.add_argument("--project-root")
     build.add_argument("--force", action="store_true")
@@ -172,10 +172,12 @@ def _cmd_get(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def _cmd_build(args: argparse.Namespace) -> dict[str, Any]:
-    if args.from_registry:
-        name = args.registry_name or args.name
-        if not name:
-            raise SystemExit("build --from-registry 需要传 matrix name")
+    # 标准路径: `build <name>` → executor (class-first 分派, 未命中回退 registry 契约)。
+    # --from-registry 保留为兼容别名 (行为相同); 传 --raw-parquet 时走手动 raw 模式。
+    name = args.registry_name or args.name
+    if args.from_registry and not name:
+        raise SystemExit("build --from-registry 需要传 matrix name")
+    if name and not args.raw_parquet:
         result = MatrixBuildExecutor(
             matrix_root=args.matrix_root,
             temp_matrix_root=args.temp_matrix_root,

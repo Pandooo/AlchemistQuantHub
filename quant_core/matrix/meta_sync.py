@@ -59,7 +59,12 @@ def md_meta_from_matrix_class(
         raw_path = _primary_raw_path(cls, defn)
         raw_fields = _raw_fields(defn)
 
+    from datetime import UTC, datetime
+
+    today = datetime.now(UTC).date().isoformat()
     md_meta: dict[str, Any] = {
+        "initialized_at": today,  # 与契约路径对齐: 每次重建刷新为构建日
+        "updated_at": today,
         "matrix_source": meta.matrix_source,
         "transform_desc": meta.transform_desc or "class-based matrix build",
         "matrix_class": meta.matrix_class,
