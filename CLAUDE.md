@@ -52,7 +52,7 @@
 | 层 | 路径 | 命名 | 消费规则 | ★ 运维入口 (agent 必走) |
 |----|------|------|---------|-------|
 | raw | `.data/raw/<source>/...` | 按数据源原生路径 | **不可直接消费** (任何场景, 包括因子/策略/web) | **`auto-data` plugin 路由 + `agent/skills/data/<source>/` skill + `data/pipeline/` 运维脚本**; agent 不在 skill/pipeline 外自写 raw 拉取 / 转 parquet 脚本 |
-| matrix | `.data/matrix/<unique_name>.parquet` + 同名 `.md` (4 节强制) | `<src>_<region>_<asset>_<cat>_<dt>_<ind>` | 所有消费的唯一入口 | **`quant_core.data.adapter.MatrixAdapter`** (查询, 支持 `T=截面日期` PIT 切片) + **`raw_to_matrix.convert()`** (构建, 走 form_handlers + md_generator) + **`MatrixUpdater`** (增量/全量更新); 构建契约统一登记状态库 `matrix_contract` 表 (回放能力载体; draft/published 两阶段, registry-export 分发); agent 不绕过这些 API 直接 `df.to_parquet` 或手写 .md |
+| matrix | `.data/matrix/<unique_name>.parquet` + 同名 `.md` (4 节强制) | `<src>_<region>_<asset>_<cat>_<dt>_<ind>` | 所有消费的唯一入口 | **`quant_core.matrix.MatrixAdapter`** (查询, 支持 `T=截面日期` PIT 切片) + **`raw_to_matrix.convert()`** (构建, 走 form_handlers + md_generator) + **`MatrixUpdater`** (增量/全量更新); 构建契约统一登记状态库 `matrix_contract` 表 (回放能力载体; draft/published 两阶段, registry-export 分发); agent 不绕过这些 API 直接 `df.to_parquet` 或手写 .md |
 | factor/strategy 两域 | `paths.factor|strategy.code` → `.data/<mod>/code/<cat>/<name>/v{N}/` (standard 包, 代码事实源); `paths.factor|strategy.result` → `.data/<mod>/result/<cat>/<name>/` (raw score / nav 等原始结果, meta 锚定 code 版本) + `result/research/<author>/<name>/` (探索期临时) | code 包版本化, result 子目录式 | code 由 standardize 写入; result 自由读 / 由 factor_standard pipeline 或 CacheWriter 写 | **`quant_core.runtime.paths`** 唯一路径解析入口 + **`FactorRunner`**/**`RQAlphaPlusRunner`** 自动写 / **`CacheWriter`** 手动写; agent 不手写路径管理 |
 | cache (杂项) | `paths.cache` → `.data/cache/<user>_<module>_<name>/` (factor/strategy 之外的临时) | 子目录式, 多指标 | 自由读写 | CacheWriter; 不承载 factor/strategy 域产物 |
 
@@ -64,7 +64,7 @@
 >
 > **★ standard 入池简化原则 (2026-06-10)**: standard 入池只落 **raw score** (factor calc 原始输出) —— postprocess 口径 / analysis IC/分组 / backtest 结果均为 deterministic 派生物, 不入池, 消费端按需重算 (P1/P8)。两例外: ① 模型类因子 checkpoint 随 code 包落 `v{N}/artifacts/` (代码资产); ② round gate 审计 verdict 摘要写 StateIndex, 重型审计产物不入池。
 >
-> **★ 双 index 架构 (2026-05-19)**: 所有时序 matrix 使用 `MultiIndex(ann_date, biz_date)` — ann_date (公告/可见日) + biz_date (业务/报告期)。行情等 ann==biz 的数据两层值相同。消费端 `MatrixAdapter.get_matrix(name, T=截面日期)` 自动做 PIT 切片 (ann_date <= T + groupby biz_date.last)，factor calc 天然拿到 PIT 安全 + 保留 biz_date 的数据。raw README.md 必须含 `matrix_schema` YAML header 声明 ann/biz 列映射 (参考 `quant_core/data/adapter/references/matrix_schema_spec.md`)。`Dependency.pit_anchor` 已 deprecated。
+> **★ 双 index 架构 (2026-05-19)**: 所有时序 matrix 使用 `MultiIndex(ann_date, biz_date)` — ann_date (公告/可见日) + biz_date (业务/报告期)。行情等 ann==biz 的数据两层值相同。消费端 `MatrixAdapter.get_matrix(name, T=截面日期)` 自动做 PIT 切片 (ann_date <= T + groupby biz_date.last)，factor calc 天然拿到 PIT 安全 + 保留 biz_date 的数据。raw README.md 必须含 `matrix_schema` YAML header 声明 ann/biz 列映射 (参考 `quant_core/matrix/references/matrix_schema_spec.md`)。`Dependency.pit_anchor` 已 deprecated。
 
 ### 数据使用流程 (你做任何需要数据的事都跑这个流程)
 
@@ -72,7 +72,7 @@
 1. 优先查 matrix → 有 → 返回 (检查时间一致性)
 2. 查 cache → 有 → 返回
 3. 都没 → 到 raw 检索, 找候选 → AskUserQuestion 给用户判断
-4. 用户同意 → 调 quant_core.data.adapter.raw_to_matrix → 落 matrix + .md
+4. 用户同意 → 调 quant_core.matrix.raw_to_matrix → 落 matrix + .md
 5. 三层都没 → 探索数据源 → data/pipeline/ 落 raw → 再转 matrix
 ```
 
@@ -89,7 +89,7 @@
 
 ### ★ 数据治理执行模型 (P10)
 
-**主 agent 是数据运维的默认执行人** (直接调 `quant_core.data.matrix`), `auto-data-ops` subagent 仅做 read-only 盘点 (≥ 6 项需求时可委派). subagent 不执行 fetch / build / write — 越权时回复 "out of scope".
+**主 agent 是数据运维的默认执行人** (直接调 `quant_core.matrix`), `auto-data-ops` subagent 仅做 read-only 盘点 (≥ 6 项需求时可委派). subagent 不执行 fetch / build / write — 越权时回复 "out of scope".
 
 详细规范见 `agent/subagents/auto-data-ops.md` 与 `agent/skills/data/matrix/SKILL.md`.
 

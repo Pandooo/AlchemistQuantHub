@@ -3,7 +3,7 @@
 matrix 层的 class-base 事实源: 每个 matrix 的完整构建配方由一个 ``BaseMatrix``
 子类声明 (类比 ``quant_core.factor.BaseFactor``)。底层落盘管线 (form_handlers /
 raw_to_matrix.convert / md_generator / catalog + StateIndex sync) 完全复用
-``quant_core.data.matrix.MatrixBuilder``, 本模块只声明"配方从哪来"。
+``quant_core.matrix.MatrixBuilder``, 本模块只声明"配方从哪来"。
 
 四类 matrix (``matrix_class`` 分派):
 - ``raw_direct``: raw 字段机械 pivot — 只声明 ``form`` + ``fields_spec`` +

@@ -1,6 +1,6 @@
 # ① Matrix 层 (matrix/)
 
-> 导航: [[README|← 项目根]] · 消费入口 `quant_core.data.adapter.MatrixAdapter` · 底层 `quant_core.matrix`
+> 导航: [[README|← 项目根]] · 消费入口 `quant_core.matrix.MatrixAdapter` · 底层 `quant_core.matrix`
 > 平级子项目: [factor/](../factor/README.md) · [strategy/](../strategy/README.md)
 
 ## 用途
@@ -11,7 +11,7 @@ matrix **构建代码的 class-base 事实源** —— 每个 matrix 由一个 `
 
 - **git 层 (`matrix/`)**: 构建代码 (class 注册), 入 git, 按**数据源**组织。
 - **数据池 (`.data/matrix` / `.data/temp_matrix`)**: 落地产物 (parquet + 4 节 .md), gitignore。
-- **底层运行时 (`quant_core.matrix` + `quant_core.data.matrix`)**: `BaseMatrix` / `MatrixRunner` /
+- **底层运行时 (`quant_core.matrix`, 2026-07-02 起统一模块; 旧 `quant_core.data.matrix` 为兼容 shim)**: `BaseMatrix` / `MatrixRunner` /
   `MatrixClassRegistry` / `MatrixBuilder` / form_handlers / md_generator —— matrix.py 只声明配方,
   落盘管线全部上收 quant_core。
 
@@ -104,7 +104,7 @@ class MyMatrix(BaseMatrix):
 
 ## 与 quant_core 的依赖边界
 
-- **单向依赖** `quant_core` (matrix.py 可 import `quant_core.matrix` / `quant_core.data.*` 的构建
+- **单向依赖** `quant_core` (matrix.py 可 import `quant_core.matrix` 的构建
   工具, 如 `symbol_normalize`; 它是**平台构建代码**, 非 standalone factor.py)。
 - **禁止** `quant_core` 反向 import `matrix/`; **禁止** matrix.py import `factor/` / `strategy/` 研究代码。
 - **禁止**在 matrix 类里塞研究特征 / 策略公式 / 跨源融合 / 滚动统计 (那是 factor/strategy 的事)。

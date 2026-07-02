@@ -17,11 +17,11 @@ from typing import Any
 
 import pandas as pd
 
-from quant_core.data.adapter.matrix_query import MatrixAdapter
-from quant_core.data.matrix.builder import MatrixBuilder
-from quant_core.data.matrix.raw_loader import load_raw_frame
 from quant_core.matrix.base import BaseMatrix, MatrixDependency
+from quant_core.matrix.builder import MatrixBuilder
+from quant_core.matrix.matrix_query import MatrixAdapter
 from quant_core.matrix.meta_sync import md_meta_from_matrix_class
+from quant_core.matrix.raw_loader import load_raw_frame
 
 
 @dataclass

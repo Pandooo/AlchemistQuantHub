@@ -8,10 +8,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from quant_core.data.matrix.executor import MatrixBuildError, MatrixBuildResult
-from quant_core.data.matrix.sync import infer_project_root
 from quant_core.matrix.base import BaseMatrix
 from quant_core.matrix.execute import MatrixBuildContext, execute_matrix
+from quant_core.matrix.executor import MatrixBuildError, MatrixBuildResult
+from quant_core.matrix.sync import infer_project_root
 from quant_core.runtime.runner_base import Runner
 
 

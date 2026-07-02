@@ -1,11 +1,11 @@
 ---
 name: matrix
-description: matrix 层唯一总入口 — class-base 注册 (matrix/<source>/*.py BaseMatrix 子类) + 定义 base (raw_direct/raw_state/source_normalized/factor) / temp matrix 边界, 调度 quant_core.matrix (MatrixRunner / MatrixClassRegistry) 与 quant_core.data.matrix (MatrixAdapter / MatrixBuilder / MatrixUpdater / MatrixAuditor / delete_matrix) / CLI。触发词：/auto-data:matrix、构建/查询/更新/删除/审计 matrix、写 matrix 脚本。插件：auto-data
+description: matrix 层唯一总入口 — class-base 注册 (matrix/<source>/*.py BaseMatrix 子类) + 定义 base (raw_direct/raw_state/source_normalized/factor) / temp matrix 边界, 调度 quant_core.matrix (MatrixRunner / MatrixClassRegistry / MatrixAdapter / MatrixBuilder / MatrixUpdater / MatrixAuditor / delete_matrix) / CLI。触发词：/auto-data:matrix、构建/查询/更新/删除/审计 matrix、写 matrix 脚本。插件：auto-data
 argument-hint: [操作: routes | list | inspect | get | build | stale | delete | audit | catalog-rebuild]
 allowed-tools: [Read, Glob, Grep, Bash, Edit, AskUserQuestion]
 phase: forward
 depends-on:
-  - "quant_core.data.matrix (standard matrix tools)"
+  - "quant_core.matrix (standard matrix tools)"
   - "quant_core.data.raw_layer (RawCatalog / ParquetPartitionLoader)"
   - ".data/matrix_registry/ (raw-to-matrix 回放契约, settings paths.matrix_registry 分片聚合)"
 produces:
@@ -16,10 +16,10 @@ produces:
 
 # /auto-data:matrix — matrix 层总入口
 
-本 skill 只描述 matrix 系统的定义、约束、内部路由和 CLI 调度。实际增删改查由 `quant_core.data.matrix` 提供的确定性工具完成:
+本 skill 只描述 matrix 系统的定义、约束、内部路由和 CLI 调度。实际增删改查由 `quant_core.matrix` 提供的确定性工具完成:
 
 ```python
-from quant_core.data.matrix import (
+from quant_core.matrix import (
     MatrixAdapter,
     MatrixBuilder,
     MatrixBuildRegistry,
@@ -30,16 +30,15 @@ from quant_core.data.matrix import (
 )
 ```
 
-短入口也可用:
+旧路径仍兼容 (shim re-export, 2026-07-02 起实现统一在 `quant_core.matrix`, 新代码请用新路径):
 
 ```python
-from quant_core.matrix import MatrixAdapter, MatrixBuilder
+from quant_core.data.matrix import MatrixAdapter, MatrixBuilder  # deprecated shim
 ```
 
-CLI 统一入口:
+CLI 统一入口 (旧命令 `python3 -m quant_core.data.matrix` 仍兼容):
 
 ```bash
-.venv/bin/python3 -m quant_core.data.matrix <command> ...
 .venv/bin/python3 -m quant_core.matrix <command> ...
 ```
 
@@ -146,22 +145,22 @@ temp_<src>_<region>_<asset>_<category>_<freq>_<indicator>
 常用命令:
 
 ```bash
-.venv/bin/python3 -m quant_core.data.matrix routes ricequant_cn_eq_stock_quote_1d_close --json
-.venv/bin/python3 -m quant_core.data.matrix list --source ricequant --json
-.venv/bin/python3 -m quant_core.data.matrix list --temp --owner alpha --json
-.venv/bin/python3 -m quant_core.data.matrix inspect ricequant_cn_eq_stock_quote_1d_close --json
-.venv/bin/python3 -m quant_core.data.matrix get ricequant_cn_eq_stock_quote_1d_close --start 2024-01-01 --end 2024-01-31 --json
-.venv/bin/python3 -m quant_core.data.matrix build --from-registry ricequant_cn_eq_stock_quote_1d_close --json
-.venv/bin/python3 -m quant_core.data.matrix stale ricequant_cn_eq_stock_quote_1d_close --raw-path .data/raw/ricequant/cn_cs_quote_1d --json
-.venv/bin/python3 -m quant_core.data.matrix delete temp_unit_cn_eq_signal_1d_alpha --json
-.venv/bin/python3 -m quant_core.data.matrix delete temp_unit_cn_eq_signal_1d_alpha --confirm --json
-.venv/bin/python3 -m quant_core.data.matrix audit --json
+.venv/bin/python3 -m quant_core.matrix routes ricequant_cn_eq_stock_quote_1d_close --json
+.venv/bin/python3 -m quant_core.matrix list --source ricequant --json
+.venv/bin/python3 -m quant_core.matrix list --temp --owner alpha --json
+.venv/bin/python3 -m quant_core.matrix inspect ricequant_cn_eq_stock_quote_1d_close --json
+.venv/bin/python3 -m quant_core.matrix get ricequant_cn_eq_stock_quote_1d_close --start 2024-01-01 --end 2024-01-31 --json
+.venv/bin/python3 -m quant_core.matrix build --from-registry ricequant_cn_eq_stock_quote_1d_close --json
+.venv/bin/python3 -m quant_core.matrix stale ricequant_cn_eq_stock_quote_1d_close --raw-path .data/raw/ricequant/cn_cs_quote_1d --json
+.venv/bin/python3 -m quant_core.matrix delete temp_unit_cn_eq_signal_1d_alpha --json
+.venv/bin/python3 -m quant_core.matrix delete temp_unit_cn_eq_signal_1d_alpha --confirm --json
+.venv/bin/python3 -m quant_core.matrix audit --json
 ```
 
 构建命令只接收已确认 raw parquet 和显式 JSON 契约:
 
 ```bash
-.venv/bin/python3 -m quant_core.data.matrix build \
+.venv/bin/python3 -m quant_core.matrix build \
   --raw-parquet .data/raw/<source>/<dataset>/<part>.parquet \
   --name <matrix_name> \
   --form OTV \
@@ -172,14 +171,14 @@ temp_<src>_<region>_<asset>_<category>_<freq>_<indicator>
 registry 构建入口:
 
 ```bash
-.venv/bin/python3 -m quant_core.data.matrix build --from-registry <matrix_name> --json
-.venv/bin/python3 -m quant_core.data.matrix build --from-registry <matrix_name> --force --json
+.venv/bin/python3 -m quant_core.matrix build --from-registry <matrix_name> --json
+.venv/bin/python3 -m quant_core.matrix build --from-registry <matrix_name> --force --json
 ```
 
 factor matrix 构建入口 (Python API, 无 CLI 快捷命令):
 
 ```python
-from quant_core.data.matrix import MatrixBuilder
+from quant_core.matrix import MatrixBuilder
 
 builder = MatrixBuilder()
 builder.build_factor_frame(
@@ -216,20 +215,20 @@ builder.build_factor_frame(
 
 ## 6. 注册层与研究员自建 matrix (2026-06-10)
 
-**注册层 = matrix 的回放能力载体**: 唯一事实源是**统一状态库** `matrix_contract` 表, 草稿统一走 `stage` 标记 (draft=本地草稿/published=正式, 文件草稿机制已退役); 平台契约头内置 `quant_core/data/matrix/registry_schema.yaml`:
+**注册层 = matrix 的回放能力载体**: 唯一事实源是**统一状态库** `matrix_contract` 表, 草稿统一走 `stage` 标记 (draft=本地草稿/published=正式, 文件草稿机制已退役); 平台契约头内置 `quant_core/matrix/registry_schema.yaml`:
 
 ```
 matrix_contract 表 (统一状态库)
 ├── stage=published          正式契约 (池侧入库; registry-export 分发快照)
 └── stage=draft              研究员本地草稿 (即写即用; push-registry 库导出上收, 管理员 import 转正)
-契约头: quant_core/data/matrix/registry_schema.yaml (内置代码资产)
+契约头: quant_core/matrix/registry_schema.yaml (内置代码资产)
 ```
 
 **研究员自建 matrix 流程** (工作区):
 
 1. `aqh data pull --registry` 同步注册层; `aqh data pull --raw <dataset>` 拉所需 raw 只读镜像
 2. 起草 contract yaml (字段见 `registry_schema.yaml#contract_required_fields`) → `python -m quant_core.state_index registry-import matrix <yaml> --stage draft` 入本地库
-3. `python -m quant_core.data.matrix build --from-registry <matrix_name>` 本地构建 → 本地消费 (factor Dependency)
+3. `python -m quant_core.matrix build --from-registry <matrix_name>` 本地构建 → 本地消费 (factor Dependency)
 4. 研究成熟后 `aqh data push-registry` (本地库 draft → 池 inbox) — **matrix parquet 本身不上收**;
    管理员 `registry-import matrix <inbox文件>` 转正后凭 contract 即可在池上回放重建 (raw 更新时 factor 依赖链不断)
 
@@ -244,5 +243,5 @@ matrix_contract 表 (统一状态库)
 - 禁止脚本直接 `df.to_parquet(".data/matrix/...")` 写基础 matrix。
 - 禁止把 `temp_*` 写入 `.data/matrix/`。
 - 禁止把 factor score cache 接到 MatrixAdapter/MatrixBuilder。
-- 禁止在本 skill 中复制 raw_to_matrix 细节; 细节属于 `quant_core.data.matrix` 与 registry。
+- 禁止在本 skill 中复制 raw_to_matrix 细节; 细节属于 `quant_core.matrix` 与 registry。
 - 禁止 factor matrix 绕过 `build_factor_frame()` 直接调 `build_base_matrix()` — 后者不校验 factor 准入条件。
