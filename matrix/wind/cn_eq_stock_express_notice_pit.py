@@ -192,42 +192,11 @@ class _WhfCombinedPitBase(BaseMatrix):
         return _combine_whf(mats)
 
 
-class FinExpressPitNetProfitMatrix(_WhfCombinedPitBase):
-    matrix_name = "wind_cn_eq_stock_finexpress_pit_net_profit"
-    matrix_source = "wind 快报NP + 正式NP(408001000) 二源合并 (WHF get_express_data Original 口径)"
-    known_limitations = (
-        "formal 上游 fininfo_is_pit_net_profit 契约状态 blocked_non_pit_snapshot (Wind 追溯修正快照, 非严格 PIT), 仅旧公式对照用",
-        "仅 Original (408001000) 口径; OA 合并口径见 wind_cn_eq_stock_finexpress_oa_pit_net_profit",
-    )
-    same_source_other = (
-        {
-            "path": "matrix/wind_cn_eq_stock_finexpress_oa_pit_net_profit",
-            "diff_desc": "OA (Original+Adjusted merged) 正式财报口径版本",
-        },
-    )
-    _sources = (
-        ("wind_cn_eq_stock_profitexpress_pit_net_profit", 0),
-        ("wind_cn_eq_stock_fininfo_is_pit_net_profit", 2),
-    )
-
-
-class FinExpressPitOperRevMatrix(_WhfCombinedPitBase):
-    matrix_name = "wind_cn_eq_stock_finexpress_pit_oper_rev"
-    matrix_source = "wind 快报OR + 正式OR(408001000) 二源合并 (WHF get_express_data Original 口径)"
-    known_limitations = (
-        "formal 上游 fininfo_is_pit_oper_rev 契约状态 blocked_non_pit_snapshot (Wind 追溯修正快照, 非严格 PIT), 仅旧公式对照用",
-        "仅 Original (408001000) 口径; OA 合并口径见 wind_cn_eq_stock_finexpress_oa_pit_oper_rev",
-    )
-    same_source_other = (
-        {
-            "path": "matrix/wind_cn_eq_stock_finexpress_oa_pit_oper_rev",
-            "diff_desc": "OA (Original+Adjusted merged) 正式财报口径版本",
-        },
-    )
-    _sources = (
-        ("wind_cn_eq_stock_profitexpress_pit_oper_rev", 0),
-        ("wind_cn_eq_stock_fininfo_is_pit_oper_rev", 2),
-    )
+# ★ 非 OA (Original 408001000) 组合系列已于 2026-07-02 治理退役 (用户裁决):
+#   formal 上游 wind_cn_eq_stock_fininfo_is_pit_* 属 blocked_non_pit_snapshot (Wind 追溯
+#   修正快照, 非严格 PIT), 连同其下游组合 finexpress_pit_net_profit / _pit_oper_rev /
+#   finnoticeexpress_pit_net_profit 一并退役删除 (消费方仅历史 r0_smoke 消融脚本)。
+#   OA 版 (下方) 为唯一保留主线; 历史类代码见 git fa0701d6。
 
 
 class FinExpressOaPitNetProfitMatrix(_WhfCombinedPitBase):
@@ -283,32 +252,4 @@ class FinNoticeExpressOaPitNetProfitMatrix(_WhfCombinedPitBase):
         ("whf_cn_eq_stock_profitnotice_pit_netprofitmin", -1),
         ("wind_cn_eq_stock_profitexpress_pit_net_profit", 0),
         ("wind_cn_eq_stock_fininfo_is_oa_pit_net_profit", 2),
-    )
-
-
-class FinNoticeExpressPitNetProfitMatrix(_WhfCombinedPitBase):
-    """非 OA 版三源合并 — 2026-07-02 按当前上游重定义 (治理裁决)。
-
-    原产物 (2026-06-09) 无现行构建源码, 重建残差不可归因; 本类为重定义: 与 OA 版
-    同构逻辑, formal 上游用 Original (408001000) 口径。产物与历史版本不逐字节可比。
-    """
-
-    matrix_name = "wind_cn_eq_stock_finnoticeexpress_pit_net_profit"
-    matrix_source = "wind 预告NP(WHF口径) + 快报NP + 正式NP(408001000) 三源合并 (WHF get_notice_data Original 口径)"
-    known_limitations = (
-        "2026-07-02 按当前上游重定义 (原 2026-06-09 产物无现行源码, 残差不可归因); 与历史产物不逐字节可比",
-        "formal 上游 fininfo_is_pit_net_profit 契约状态 blocked_non_pit_snapshot (Wind 追溯修正快照, 非严格 PIT), 仅旧公式对照用",
-        "notice 上游用 WHF 旧口径版 whf_cn_eq_stock_profitnotice_pit_netprofitmin (与 OA 版同链一致)",
-        "仅 Original (408001000) 口径; OA 合并口径见 wind_cn_eq_stock_finnoticeexpress_oa_pit_net_profit",
-    )
-    same_source_other = (
-        {
-            "path": "matrix/wind_cn_eq_stock_finnoticeexpress_oa_pit_net_profit",
-            "diff_desc": "OA (Original+Adjusted merged) 正式财报口径版本 (推荐)",
-        },
-    )
-    _sources = (
-        ("whf_cn_eq_stock_profitnotice_pit_netprofitmin", -1),
-        ("wind_cn_eq_stock_profitexpress_pit_net_profit", 0),
-        ("wind_cn_eq_stock_fininfo_is_pit_net_profit", 2),
     )

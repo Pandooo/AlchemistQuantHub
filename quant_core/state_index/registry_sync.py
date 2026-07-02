@@ -241,6 +241,28 @@ def project_class_contracts(*, stage: str = "published", shard: str = "class_pro
         result = upsert_matrix_contract(contract, stage=stage, shard=shard)
         stats[result] = stats.get(result, 0) + 1
         stats["projected"] += 1
+
+    # prune: 类已删除 (退役/改名) 的投影契约残留清理 (仅投影 shard 内, 不碰手工契约)
+    ensure_db()
+    session = get_session()
+    try:
+        valid_ids = {f"class__{e.matrix_name}" for e in registry.list_matrices()}
+        stale_rows = (
+            session.query(MatrixContract)
+            .filter(MatrixContract.shard == shard)
+            .filter(~MatrixContract.contract_id.in_(valid_ids))
+            .all()
+        )
+        for row in stale_rows:
+            session.delete(row)
+        if stale_rows:
+            session.commit()
+        stats["pruned"] = len(stale_rows)
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
     return stats
 
 
