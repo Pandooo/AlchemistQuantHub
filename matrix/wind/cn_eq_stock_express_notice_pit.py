@@ -268,9 +268,9 @@ class FinExpressOaPitOperRevMatrix(_WhfCombinedPitBase):
 
 class FinNoticeExpressOaPitNetProfitMatrix(_WhfCombinedPitBase):
     matrix_name = "wind_cn_eq_stock_finnoticeexpress_oa_pit_net_profit"
-    matrix_source = "wind 预告NP + 快报NP + 正式NP(OA merged) 三源合并 (WHF get_notice_data + get_data OA 口径)"
+    matrix_source = "wind 预告NP(WHF口径) + 快报NP + 正式NP(OA merged) 三源合并 (WHF get_notice_data + get_data OA 口径)"
     known_limitations = (
-        "上游 wind_cn_eq_stock_profitnotice_pit_netprofitmin 2026-06-25 契约化重建 (直取 netprofitmin, 无 NVL(min,max) / ann-biz>=-90d 过滤); 2026-06-09 版组合产物锚定旧上游, 本类按当前上游重算即刷新",
+        "notice 上游用 WHF 旧口径版 whf_cn_eq_stock_profitnotice_pit_netprofitmin (双版本共存治理裁决 2026-07-02: NVL 回填 + -90d 过滤, 与 2026-06-09 历史组合产物口径一致); 忠实 raw 版预告见 wind_cn_eq_stock_profitnotice_pit_netprofitmin",
         "Wind formal 可能含后验修正合并, 严格 PIT 应优先 RQ 全版本财报",
     )
     same_type_diff_source = (
@@ -280,7 +280,35 @@ class FinNoticeExpressOaPitNetProfitMatrix(_WhfCombinedPitBase):
         },
     )
     _sources = (
-        ("wind_cn_eq_stock_profitnotice_pit_netprofitmin", -1),
+        ("whf_cn_eq_stock_profitnotice_pit_netprofitmin", -1),
         ("wind_cn_eq_stock_profitexpress_pit_net_profit", 0),
         ("wind_cn_eq_stock_fininfo_is_oa_pit_net_profit", 2),
+    )
+
+
+class FinNoticeExpressPitNetProfitMatrix(_WhfCombinedPitBase):
+    """非 OA 版三源合并 — 2026-07-02 按当前上游重定义 (治理裁决)。
+
+    原产物 (2026-06-09) 无现行构建源码, 重建残差不可归因; 本类为重定义: 与 OA 版
+    同构逻辑, formal 上游用 Original (408001000) 口径。产物与历史版本不逐字节可比。
+    """
+
+    matrix_name = "wind_cn_eq_stock_finnoticeexpress_pit_net_profit"
+    matrix_source = "wind 预告NP(WHF口径) + 快报NP + 正式NP(408001000) 三源合并 (WHF get_notice_data Original 口径)"
+    known_limitations = (
+        "2026-07-02 按当前上游重定义 (原 2026-06-09 产物无现行源码, 残差不可归因); 与历史产物不逐字节可比",
+        "formal 上游 fininfo_is_pit_net_profit 契约状态 blocked_non_pit_snapshot (Wind 追溯修正快照, 非严格 PIT), 仅旧公式对照用",
+        "notice 上游用 WHF 旧口径版 whf_cn_eq_stock_profitnotice_pit_netprofitmin (与 OA 版同链一致)",
+        "仅 Original (408001000) 口径; OA 合并口径见 wind_cn_eq_stock_finnoticeexpress_oa_pit_net_profit",
+    )
+    same_source_other = (
+        {
+            "path": "matrix/wind_cn_eq_stock_finnoticeexpress_oa_pit_net_profit",
+            "diff_desc": "OA (Original+Adjusted merged) 正式财报口径版本 (推荐)",
+        },
+    )
+    _sources = (
+        ("whf_cn_eq_stock_profitnotice_pit_netprofitmin", -1),
+        ("wind_cn_eq_stock_profitexpress_pit_net_profit", 0),
+        ("wind_cn_eq_stock_fininfo_is_pit_net_profit", 2),
     )
