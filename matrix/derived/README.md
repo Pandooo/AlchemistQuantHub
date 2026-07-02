@@ -40,7 +40,22 @@ class RoeTtmMatrix(BaseMatrix):
 factor-derived 执行路径 (`build_factor_frame` 分派 + owner_code/rebuild_hint/upstream 注入) 已由
 `tests/matrix/test_matrix_runner_dispatch.py` 合成单测确定性验证。
 
-**真实 legacy ROE 系列迁移待 P2** —— 其原研究脚本
-`factor/research/panyue/legacy_single_factors_daily/exploration/build_temp_matrices.py`
-当前不在工作区磁盘 (factor/ 一级 gitignore), TTM-from-YTD + rolling_4q 财务口径需凭原脚本
-逐字节复现, 不臆造。源脚本回归后按上例迁入本目录。
+**已迁 — `mamba_factorvae.py`** (2026-07-02): `mamba_fvae_intraday_*` 22 产出单类
+(owner=`MAMBA_FVAE_INTRADAY`, 上游 ricequant 1m raw 按年分块 + 1d open/close matrix),
+原研究脚本 `factor/panyue/mamba_factorvae/exploration/build_intraday_matrix.py` 逻辑真搬;
+parity: 2005 短窗口旧 vs 新 22/22 逐字节 + 生产 2005 切片 22/22 exact (SAMPLED, 全量重建数小时未跑)。
+1m raw 单帧 concat 不可行 (~50 亿行), build 内按年文件分块装载 — 属"文件级 raw 选择"允许场景, 见类 docstring。
+
+**已迁 — `legacy_single_factors_daily.py`** (2026-07-02 孤儿消融): ROE/ROA/ROIC 6 类
+(`ricequant_cn_eq_stock_profit_1d_{roe,roa,roic}_{q,ttm}`, owner=`legacy_single_factors_daily`)。
+源脚本 `factor/panyue/legacy_single_factors_daily/exploration/build_temp_matrices.py` 已回归磁盘,
+TTM-from-YTD + rolling_4q + 扣非组合 + DEBT 8 项口径按原脚本真搬; parity: 旧脚本 vs 新类
+同当前上游双 scratch `assert_frame_equal(check_exact)` + sha256 逐字节一致 6/6 PASS。
+
+**已迁 — `legacy_whf_factors_daily.py` 追加 WHF 基础财务指标 27 类** (2026-07-02 孤儿消融):
+`whf_cn_eq_stock_{profit,growth}_1d_*` (ttm 5 / 单季 5 / TTM 同比 5 / 单季同比 4 / 增速 zscore 4 /
+单季比率 4, owner=`legacy_whf_factors_daily`), 源脚本
+`factor/panyue/legacy_whf_factors_daily/exploration/build_factor_matrices.py` 真搬,
+`_Base + __init_subclass__` 同构展开; parity 双 scratch 逐字节 27/27 PASS。
+同批 ricequant 源内 3 个 (connect_1d 2 个 + dividend_event_cash_before_tax_per_share) 迁至
+`matrix/ricequant/cn_cs_connect_1d.py` / `matrix/ricequant/cn_cs_dividend.py` (非 derived)。
