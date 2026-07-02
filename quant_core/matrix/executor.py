@@ -9,9 +9,7 @@ do not drift across tools.
 from __future__ import annotations
 
 import re
-import sys
 from dataclasses import asdict, dataclass
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -47,80 +45,25 @@ from quant_core.matrix.raw_loader import (
 from quant_core.matrix.sync import MatrixSyncResult, infer_project_root, post_matrix_operation
 
 PLANNED_STATUSES = {"auto_ready", "derived_auto_ready"}
-MULTI_OUTPUT_EXTERNAL_CONTRACTS = {
-    "gild_fund_portfolio_quarterly",
-    "gild_holding_stat_qfii",
-    "gogoal_industry_analyst_monthly",
-    "gogoal_industry_analyst_monthly_ma7",
-    "wind_consensus_rolling_180d_rebuild",
-    "wind_fund_stock_portfolio_team",
-    "wind_stock_valinfo_direct",
-    "wind_index_close_all_source_normalized",
-}
-RICEQUANT_EVENT_STREAM_CONTRACTS = {
-    "dividend_event_stream": "dividend",
-    "ricequant_split_event_stream": "split",
-    "ricequant_buy_back_event_stream": "buy_back",
-}
-BUILTIN_CUSTOM_CONTRACTS = [
-    {
-        "id": "dividend_event_stream",
-        "status": "auto_ready",
-        "action": "matrix_rebuild",
-        "runner": "data/pipeline/sources/ricequant/build_event_stream_matrices.py --only dividend",
-        "matrix_class": "raw_state",
-        "matrix_regex": [r"^ricequant_cn_eq_stock_dividend_event$"],
-        "raw_path_regex": [r"^\.data/raw/ricequant/cn_cs_dividend$"],
-        "notes": "内置事件流专用 builder; 事件长表不走 raw_to_matrix pivot。",
-    },
-    {
-        "id": "ricequant_split_event_stream",
-        "status": "auto_ready",
-        "action": "matrix_rebuild",
-        "runner": "data/pipeline/sources/ricequant/build_event_stream_matrices.py --only split",
-        "matrix_class": "raw_state",
-        "matrix_regex": [r"^ricequant_cn_eq_stock_split_event$"],
-        "raw_path_regex": [r"^\.data/raw/ricequant/cn_cs_split$"],
-        "notes": "内置事件流专用 builder; 送转事件长表不走 raw_to_matrix pivot。",
-    },
-    {
-        "id": "ricequant_buy_back_event_stream",
-        "status": "auto_ready",
-        "action": "matrix_rebuild",
-        "runner": "data/pipeline/sources/ricequant/build_event_stream_matrices.py --only buy_back",
-        "matrix_class": "raw_state",
-        "matrix_regex": [r"^ricequant_cn_eq_stock_buy_back_event$"],
-        "raw_path_regex": [r"^\.data/raw/ricequant/cn_cs_buy_back$"],
-        "notes": "内置事件流专用 builder; 回购事件长表由消费端按 procedure/purpose/date 自过滤。",
-    },
-    {
-        "id": "ricequant_industry_change_matrix",
-        "status": "auto_ready",
-        "action": "matrix_rebuild",
-        "runner": "data/pipeline/sources/ricequant/cn_cs_industry_change/build_industry_matrix.py",
-        "matrix_class": "raw_state",
-        "matrix_regex": [r"^ricequant_cn_eq_stock_industry_change_industry_code$"],
-        "raw_path_regex": [r"^\.data/raw/ricequant/cn_cs_industry_change$"],
-        "notes": "RiceQuant 行业区间记录还原为 PIT event-state snapshot; 被 standard factor 行业中性化消费。",
-    },
-]
-# build 节缺失时 _build_custom 可自动重建的契约白名单 (与其分发分支一一对应)。
-# 白名单外依赖 owner 管线手跑, 返回 skipped_unsupported_external。
-# handoff contract 交付预检经 supports_custom_build 消费此集合。
-CUSTOM_BUILDER_CONTRACTS = frozenset({
-    "builtin_universe_membership",
-    "gild_industry_matrix",
-    "ricequant_industry_sw1_component_matrix",
-    "ricequant_trading_calendar_matrix",
-    "gild_index_basicinfo_citic1_map",
-    "remote_factor_pool_score_matrix",
-    "ricequant_industry_change_matrix",
-}) | MULTI_OUTPUT_EXTERNAL_CONTRACTS | frozenset(RICEQUANT_EVENT_STREAM_CONTRACTS)
+
+# ★ 2026-07-02 matrix 管线收束: 全部 custom builder (事件流/行业/日历/universe/多产出/
+#   remote 池等) 已迁 matrix/<source>/*.py BaseMatrix 类, executor 不再 import 任何
+#   data/pipeline 构建脚本 — 构建统一走 class-first 分派 (resolve_matrix_class)。
+#   以下符号保留为空是向后兼容 (plan_matrix_updates fallback / 旧调用方 import 不炸)。
+BUILTIN_CUSTOM_CONTRACTS: list[dict[str, Any]] = []
+CUSTOM_BUILDER_CONTRACTS: frozenset[str] = frozenset()
 
 
 def supports_custom_build(contract_id: str) -> bool:
-    """build 节缺失的契约能否由 MatrixBuildExecutor 自动重建 (custom builder 路径)。"""
+    """Deprecated (2026-07-02): custom builder 白名单已清空 (全部 class 化)。
+
+    build 节缺失的契约能否重建, 现在取决于是否有对应 BaseMatrix 类 —
+    用 ``quant_core.matrix.resolve_matrix_class(matrix_name) is not None`` 判断
+    (handoff contract_subset 已切换该语义)。本函数恒返回 False, 仅存兼容。
+    """
     return contract_id in CUSTOM_BUILDER_CONTRACTS
+
+
 _EXACT_PLACEHOLDER_RE = re.compile(r"^\{([A-Za-z_][A-Za-z0-9_]*)\}$")
 
 
@@ -632,6 +575,12 @@ class MatrixBuildExecutor:
         return long.rename(columns=rename_map)[["date", "symbol", "value"]]
 
     def _build_custom(self, name: str, contract_id: str, *, execute: bool) -> MatrixBuildResult:
+        """无 build 节契约的通用兜底 (2026-07-02 起无任何专用分支)。
+
+        全部 custom builder 已迁 matrix/ BaseMatrix 类 — class-first 分派在本方法
+        之前命中; 走到这里说明既无 class 也无 build 节, 不可自动构建 (owner 管线
+        手跑或补 class), 返回 skipped_unsupported_external。
+        """
         if not execute:
             return MatrixBuildResult(
                 name=name,
@@ -639,223 +588,16 @@ class MatrixBuildExecutor:
                 contract_id=contract_id,
                 detail={"runner": contract_id},
             )
-
-        if contract_id == "builtin_universe_membership":
-            from quant_core.data.universe_membership import build_membership_matrix_by_name
-
-            paths = build_membership_matrix_by_name(
-                name,
-                project_root=self.project_root,
-                matrix_root=self.matrix_root,
-                force=True,
-            )
-            return self._custom_result(name, contract_id, paths or [])
-
-        if contract_id == "remote_factor_pool_score_matrix":
-            # remote_<broker>_<factor>: 本地 raw score 直转 (不远程 fetch;
-            # raw 水位由 remote_factor.refresh_standard_seeds 维护)
-            m = re.match(r"^remote_(gf|zxjt|hy|df|fz)_([a-z0-9_]+)$", name)
-            if not m:
-                raise MatrixBuildError(f"matrix 名不符合 remote_<broker>_<factor> 规约: {name}")
-            from data.pipeline.sources.remote_factor.fetcher import build_matrix as _remote_build
-
-            path = _remote_build(m.group(1), m.group(2), overwrite=True)
-            return self._custom_result(name, contract_id, [path])
-
-        if contract_id == "gild_industry_matrix":
-            from data.pipeline.sources.gild.cn_eq_stock_industry.build_industry_matrix import build_matrix
-
-            scheme = "zx1" if "_zx1_" in name else "sw1"
-            summary = build_matrix(scheme, dry_run=False)
-            built_path = self.matrix_root / f"{name}.parquet"
-            if not built_path.exists():
-                raise MatrixBuildError(f"gild_industry_matrix builder finished but did not create {built_path}")
-            return self._custom_result(name, contract_id, [built_path], detail={"summary": summary})
-
-        if contract_id == "ricequant_industry_sw1_component_matrix":
-            from data.pipeline.sources.ricequant.cn_indx_component.build_component_matrices import (
-                build_sw1_industry_matrix,
-            )
-
-            build_sw1_industry_matrix(dry_run=False)
-            built_path = self.matrix_root / f"{name}.parquet"
-            if not built_path.exists():
-                raise MatrixBuildError(
-                    "ricequant_industry_sw1_component_matrix builder finished "
-                    f"but did not create {built_path}"
-                )
-            return self._custom_result(name, contract_id, [built_path])
-
-        if contract_id == "ricequant_trading_calendar_matrix":
-            path = self._build_ricequant_trading_calendar_matrix(name)
-            return self._custom_result(name, contract_id, [path])
-
-        if contract_id == "gild_index_basicinfo_citic1_map":
-            detail = self._build_gild_citic_index_map(execute=True)
-            paths = [Path(path) for path in detail.get("paths") or []]
-            return self._custom_result(name, contract_id, paths, detail=detail)
-
-        if contract_id in RICEQUANT_EVENT_STREAM_CONTRACTS:
-            from data.pipeline.sources.ricequant import build_event_stream_matrices
-
-            builder_name = RICEQUANT_EVENT_STREAM_CONTRACTS[contract_id]
-            path = build_event_stream_matrices.BUILDERS[builder_name](self.matrix_root)
-            return self._custom_result(
-                name,
-                contract_id,
-                [path],
-                detail={"status": "done", "builder": builder_name},
-            )
-
-        if contract_id == "ricequant_industry_change_matrix":
-            from data.pipeline.sources.ricequant.cn_cs_industry_change.build_industry_matrix import (
-                build_matrix,
-            )
-
-            summary = build_matrix(dry_run=False, matrix_root=self.matrix_root)
-            built_path = self.matrix_root / f"{name}.parquet"
-            if not built_path.exists():
-                raise MatrixBuildError(
-                    "ricequant_industry_change_matrix builder finished "
-                    f"but did not create {built_path}"
-                )
-            return self._custom_result(name, contract_id, [built_path], detail={"summary": summary})
-
-        multi_detail = self._run_multi_output_custom(contract_id, execute=True)
-        if multi_detail is not None:
-            paths = [Path(path) for path in multi_detail.get("paths") or []]
-            return self._custom_result(name, contract_id, paths, detail=multi_detail)
-
-        if contract_id in CUSTOM_BUILDER_CONTRACTS:
-            raise MatrixBuildError(
-                f"contract {contract_id!r} 已列入 CUSTOM_BUILDER_CONTRACTS 但 _build_custom 缺分发分支"
-            )
         return MatrixBuildResult(
             name=name,
             status="skipped_unsupported_external",
             contract_id=contract_id,
-            detail={"runner": contract_id},
+            detail={
+                "runner": contract_id,
+                "hint": "无 BaseMatrix 类且契约无 build 节; 在 matrix/<source>/ 补 class 后重试",
+            },
         )
 
-    def _custom_result(
-        self,
-        name: str,
-        contract_id: str,
-        paths: list[str | Path],
-        *,
-        detail: dict[str, Any] | None = None,
-    ) -> MatrixBuildResult:
-        path_tuple = tuple(Path(path) for path in paths)
-        sync = post_matrix_operation(self.matrix_root, project_root=self.project_root)
-        return MatrixBuildResult(
-            name=name,
-            status="done" if detail is not None else "built",
-            paths=path_tuple,
-            contract_id=contract_id,
-            sync=sync,
-            detail=detail,
-        )
-
-    def _run_multi_output_custom(self, contract_id: str, *, execute: bool) -> dict[str, Any] | None:
-        if contract_id == "gild_fund_portfolio_quarterly":
-            script_dir = self.project_root / "data" / "pipeline" / "sources" / "gild" / "cn_fund_portfolio"
-            flow = _import_from_script_dir(script_dir, "build_industry_flow_matrix")
-            team = _import_from_script_dir(script_dir, "build_team_fund_factor_matrix")
-            long, flow_summary = flow.build_long_frame()
-            fund_scores, industry_scores, team_summary = team.build_frames()
-            summary = {"flow": flow_summary, "team": team_summary}
-            if not execute:
-                return {"status": "dry_run_external", "summary": summary}
-            paths = []
-            paths.extend(flow.write_matrices(long))
-            paths.extend(team.write_matrices(fund_scores, industry_scores))
-            return {"status": "done", "paths": [str(path) for path in paths], "summary": summary}
-
-        if contract_id == "gild_holding_stat_qfii":
-            script_dir = (
-                self.project_root / "data" / "pipeline" / "sources" / "gild" / "cn_eq_stock_holding_stat"
-            )
-            builder = _import_from_script_dir(script_dir, "build_holding_stat_matrices")
-            raw = builder._load_raw()
-            summary = builder.build_summary(raw)
-            if not execute:
-                return {"status": "dry_run_external", "summary": summary}
-            paths = builder.write_matrices(raw)
-            return {"status": "done", "paths": [str(path) for path in paths], "summary": summary}
-
-        if contract_id in {"gogoal_industry_analyst_monthly", "gogoal_industry_analyst_monthly_ma7"}:
-            script_dir = (
-                self.project_root
-                / "data"
-                / "pipeline"
-                / "sources"
-                / "gogoal"
-                / "cn_eq_industry_analyst_prosperity"
-            )
-            builder = _import_from_script_dir(script_dir, "build_analyst_base_matrices")
-            ma_window = 7 if contract_id.endswith("_ma7") else 1
-            suffix = "ma7" if ma_window == 7 else ""
-            frames, panel, selected, summary = builder.build_frames(ma_window=ma_window)
-            if not execute:
-                return {"status": "dry_run_external", "summary": summary}
-            paths = builder.write_matrices(
-                frames,
-                panel,
-                selected,
-                summary,
-                suffix=suffix,
-                ma_window=ma_window,
-            )
-            return {"status": "done", "paths": [str(path) for path in paths], "summary": summary}
-
-        if contract_id == "wind_stock_valinfo_direct":
-            script_dir = self.project_root / "data" / "pipeline" / "sources" / "wind" / "cn_eq_stock_valinfo"
-            builder = _import_from_script_dir(script_dir, "build_valinfo_matrix")
-            raw = builder._load_raw()
-            summary = builder.build_summary(raw)
-            if not execute:
-                return {"status": "dry_run_external", "summary": summary}
-            paths = builder.write_matrices(raw)
-            return {"status": "done", "paths": [str(path) for path in paths], "summary": summary}
-
-        if contract_id == "wind_index_close_all_source_normalized":
-            script_dir = self.project_root / "data" / "pipeline" / "sources" / "wind"
-            builder = _import_from_script_dir(script_dir, "build_legacy_single_factor_matrices")
-            if not execute:
-                summary = builder.build_all_index_close_matrix(overwrite=False, dry_run=True)
-                return {"status": "dry_run_external", "summary": {"paths": [str(p) for p in summary]}}
-            paths = builder.build_all_index_close_matrix(overwrite=True, dry_run=False)
-            return {"status": "done", "paths": [str(path) for path in paths]}
-
-        if contract_id == "wind_consensus_rolling_180d_rebuild":
-            # 复刻已停更 AShareConsensusRollingData 的滚动同比 (4 输出: NP/REV x YOY/YOY2,
-            # consensus 180d + 业绩快报 ∪ RQ 年报 PIT 基准, 公式/口径实证见 builder docstring)
-            script_dir = self.project_root / "data" / "pipeline" / "sources" / "wind" / "cn_eq_stock_consensus"
-            builder = _import_from_script_dir(script_dir, "build_rolling_yoy_matrix")
-            if not execute:
-                return {"status": "dry_run_external", "summary": builder.build(dry_run=True)}
-            summary = builder.build()
-            paths = [
-                str(self.matrix_root / f"{spec['matrix']}.parquet")
-                for spec in builder.OUTPUTS.values()
-            ]
-            return {"status": "done", "paths": paths, "summary": summary}
-
-        if contract_id == "wind_fund_stock_portfolio_team":
-            script_dir = self.project_root / "data" / "pipeline" / "sources" / "wind" / "cn_fund_stock_portfolio"
-            long_builder = _import_from_script_dir(script_dir, "build_portfolio_long_matrix")
-            team_builder = _import_from_script_dir(script_dir, "build_team_fund_factor_matrix")
-            raw = long_builder._load_raw()
-            long_summary = long_builder.build_summary(raw)
-            fund_scores, industry_scores, team_summary = team_builder.build_frames()
-            summary = {"long": long_summary, "team": team_summary}
-            if not execute:
-                return {"status": "dry_run_external", "summary": summary}
-            paths = [long_builder.write_matrix(raw)]
-            paths.extend(team_builder.write_matrices(fund_scores, industry_scores))
-            return {"status": "done", "paths": [str(path) for path in paths], "summary": summary}
-
-        return None
 
     def _load_raw(
         self,
@@ -903,156 +645,6 @@ class MatrixBuildExecutor:
         if dates.empty:
             return None
         return f"{dates.min().date()} - {dates.max().date()}"
-
-    def _build_ricequant_trading_calendar_matrix(self, name: str) -> Path:
-        match = re.match(r"^ricequant_(?P<region>cn|hk)_all_market_trading_calendar_1d_is_open$", name)
-        if not match:
-            raise MatrixBuildError(f"无法从 matrix 名推断交易日历市场: {name}")
-        region = match.group("region")
-        raw_path = self.project_root / ".data" / "raw" / "ricequant" / "trading_calendar" / "calendar.parquet"
-        if not raw_path.exists():
-            raise MatrixBuildError(f"RiceQuant trading_calendar raw 不存在: {raw_path}")
-        raw = pd.read_parquet(raw_path, columns=["market", "trading_date"])
-        raw = raw.loc[raw["market"].astype(str).str.lower() == region, ["trading_date"]].copy()
-        if raw.empty:
-            raise MatrixBuildError(f"RiceQuant trading_calendar raw 中无 market={region!r}")
-        dates = pd.DatetimeIndex(pd.to_datetime(raw["trading_date"], errors="coerce").dropna().unique()).sort_values()
-        if dates.empty:
-            raise MatrixBuildError(f"RiceQuant trading_calendar raw 中 market={region!r} 无有效 trading_date")
-        index = pd.MultiIndex.from_arrays([dates, dates], names=["ann_date", "biz_date"])
-        matrix_df = pd.DataFrame(
-            1.0,
-            index=index,
-            columns=pd.Index([region], name="symbol"),
-            dtype="float32",
-        )
-        today = datetime.now(UTC).date().isoformat()
-        return MatrixBuilder(self.matrix_root, temp_matrix_root=self.temp_matrix_root).build_base_frame(
-            matrix_df=matrix_df,
-            matrix_name=name,
-            md_meta={
-                "matrix_source": "ricequant.get_trading_dates — trading_calendar",
-                "matrix_class": "source_normalized",
-                "derivation": (
-                    "source_normalized: raw trading_calendar rows list open trading dates; "
-                    "matrix converts row existence for the requested market into is_open=1.0."
-                ),
-                "transform_desc": (
-                    "market trading_date list -> MultiIndex(ann_date=biz_date=trading_date) x market is_open"
-                ),
-                "initialized_at": today,
-                "updated_at": today,
-                "initialized_by": "agent",
-                "update_reason": "补齐 FactorRunner 标准交易日历锚点",
-                "raw_path": ".data/raw/ricequant/trading_calendar",
-                "raw_fields": ["market", "trading_date"],
-                "extract_snippet": "quant_core.matrix.executor::_build_ricequant_trading_calendar_matrix",
-                "scope": f"RiceQuant {region} market trading days",
-                "time_range": f"{dates.min().date()} - {dates.max().date()}",
-                "adjusted": "not applicable",
-                "frequency": "1d",
-                "known_limitations": [
-                    "raw 只列出开市日期；matrix 值 1.0 表示该 market 当日开市。",
-                    "不包含自然日闭市行，也不包含日内交易时段。",
-                ],
-            },
-            user="agent",
-            version=_next_version((self.matrix_root / f"{name}.parquet").with_suffix(".md")),
-        )
-
-    def _build_gild_citic_index_map(self, *, execute: bool) -> dict[str, Any]:
-        raw_index = pd.read_parquet(
-            self.project_root / ".data" / "raw" / "gild" / "cn_eq_index_basicinfo" / "all.parquet"
-        )
-        industry = pd.read_parquet(
-            self.project_root / ".data" / "raw" / "gild" / "cn_eq_stock_industry" / "classification.parquet"
-        )
-        code_map = (
-            industry.loc[
-                industry["standard"].eq(37) & industry["ifperformed"].eq(1),
-                ["firstindustrycode", "firstindustryname"],
-            ]
-            .drop_duplicates()
-            .copy()
-        )
-        code_map["industry_name_key"] = code_map["firstindustryname"].astype(str).str.strip()
-        selected = raw_index.loc[
-            raw_index["industrystandard"].eq(37)
-            & raw_index["indextype"].eq(30)
-            & raw_index["componenttype"].eq(1001)
-            & raw_index["indexdesigntype"].eq(1)
-            & raw_index["relationship"].eq(5)
-            & raw_index["enddate"].isna(),
-            ["secucode", "secuabbr"],
-        ].copy()
-        selected = selected[selected["secucode"].astype(str).str.fullmatch(r"CI005\d{3}", na=False)]
-        selected["industry_name_key"] = selected["secuabbr"].astype(str).str.replace(
-            r"^中信",
-            "",
-            regex=True,
-        ).str.strip()
-        mapped = selected.merge(code_map, on="industry_name_key", how="left")
-        mapped["firstindustrycode"] = pd.to_numeric(mapped["firstindustrycode"], errors="coerce")
-        mapped = mapped.dropna(subset=["firstindustrycode"]).sort_values("secucode")
-        if not execute:
-            return {
-                "status": "dry_run_external",
-                "mapped_rows": int(len(mapped)),
-                "missing_rows": int(len(selected) - len(mapped)),
-            }
-
-        today = datetime.now(UTC).date().isoformat()
-        paths = MatrixBuilder(self.matrix_root, temp_matrix_root=self.temp_matrix_root).build_from_raw(
-            raw_df=mapped,
-            matrix_name="gild_cn_eq_index_basicinfo_static_citic1_firstindustrycode",
-            form="OV",
-            fields_spec={"symbol_col": "secucode", "field": "firstindustrycode"},
-            md_meta={
-                "matrix_source": "gild.cn_eq_index_basicinfo + gild.cn_eq_stock_industry standard=37",
-                "transform_desc": (
-                    "OV static mapping: CITIC 2019 level-1 industry index code -> "
-                    "Gild stock-industry firstindustrycode, joined by current industry Chinese name."
-                ),
-                "initialized_at": today,
-                "updated_at": today,
-                "initialized_by": "agent",
-                "update_reason": "data-pipeline-update external refresh",
-                "raw_path": ".data/raw/gild/cn_eq_index_basicinfo/",
-                "raw_fields": [
-                    "secucode",
-                    "secuabbr",
-                    "industrystandard",
-                    "industrytype",
-                    "indextype",
-                    "componenttype",
-                    "indexdesigntype",
-                    "relationship",
-                    "firstindustrycode",
-                    "firstindustryname",
-                ],
-                "extract_snippet": (
-                    "filter industrystandard=37, indextype=30, componenttype=1001, "
-                    "indexdesigntype=1, relationship=5, active CI005*** first-level indexes; "
-                    "join current standard=37 firstindustryname after removing prefix."
-                ),
-                "scope": "CITIC 2019 level-1 A-share industry indexes, 30 industries",
-                "time_range": f"static snapshot, current raw as of {today}",
-                "adjusted": "not applicable",
-                "frequency": "static",
-                "known_limitations": [
-                    "Static dictionary mapping; historical stock membership still comes from "
-                    "gild_cn_eq_stock_industry_zx1_firstindustrycode event_state_snapshot.",
-                    "Index quote CI005030 starts in 2017; before that date the industry can be "
-                    "present in stock industry mapping but has no tradable index quote.",
-                ],
-            },
-            user="agent",
-            version=_next_version(
-                self.matrix_root / "gild_cn_eq_index_basicinfo_static_citic1_firstindustrycode.md"
-            ),
-        )
-        return {"status": "done", "paths": [str(path) for path in paths], "mapped_rows": int(len(mapped))}
-
 
 def _match_any(patterns: list[str] | None, value: str) -> tuple[bool, dict[str, Any]]:
     if not patterns:
@@ -1129,16 +721,3 @@ def _next_version(md_path: Path) -> str:
     if not match:
         return "v1"
     return f"v{int(match.group(1)) + 1}"
-
-
-def _import_from_script_dir(script_dir: Path, module_name: str) -> Any:
-    sys.path.insert(0, str(script_dir))
-    try:
-        if module_name in sys.modules:
-            del sys.modules[module_name]
-        return __import__(module_name)
-    finally:
-        try:
-            sys.path.remove(str(script_dir))
-        except ValueError:
-            pass

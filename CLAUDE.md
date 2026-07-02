@@ -52,13 +52,14 @@
 | 层 | 路径 | 命名 | 消费规则 | ★ 运维入口 (agent 必走) |
 |----|------|------|---------|-------|
 | raw | `.data/raw/<source>/...` | 按数据源原生路径 | **不可直接消费** (任何场景, 包括因子/策略/web) | **`auto-data` plugin 路由 + `agent/skills/data/<source>/` skill + `data/pipeline/` 运维脚本**; agent 不在 skill/pipeline 外自写 raw 拉取 / 转 parquet 脚本 |
-| matrix | `.data/matrix/<unique_name>.parquet` + 同名 `.md` (4 节强制) | `<src>_<region>_<asset>_<cat>_<dt>_<ind>` | 所有消费的唯一入口 | **`quant_core.matrix.MatrixAdapter`** (查询, 支持 `T=截面日期` PIT 切片) + **`raw_to_matrix.convert()`** (构建, 走 form_handlers + md_generator) + **`MatrixUpdater`** (增量/全量更新); 构建契约统一登记状态库 `matrix_contract` 表 (回放能力载体; draft/published 两阶段, registry-export 分发); agent 不绕过这些 API 直接 `df.to_parquet` 或手写 .md |
+| matrix | `.data/matrix/<unique_name>.parquet` + 同名 `.md` (4 节强制, 由类属性生成) | `<src>_<region>_<asset>_<cat>_<dt>_<ind>` | 所有消费的唯一入口 | **`quant_core.matrix.MatrixAdapter`** (查询, 支持 `T=截面日期` PIT 切片) + **构建 = class-base**: `matrix/<source>/<dataset>.py` 写 `BaseMatrix` 类 (事实源, 见 `matrix/README.md` harness) → `-m quant_core.matrix build <name>` (class-first 分派) 落 matrix + .md; **`MatrixUpdater`** (增量/全量更新); `matrix_contract` 表由 class 自动投影 (回放能力载体, plan/registry-export 时刷新); agent 不绕过这些 API 直接 `df.to_parquet` 或手写 .md |
 | factor/strategy 两域 | `paths.factor|strategy.code` → `.data/<mod>/code/<cat>/<name>/v{N}/` (standard 包, 代码事实源); `paths.factor|strategy.result` → `.data/<mod>/result/<cat>/<name>/` (raw score / nav 等原始结果, meta 锚定 code 版本) + `result/research/<author>/<name>/` (探索期临时) | code 包版本化, result 子目录式 | code 由 standardize 写入; result 自由读 / 由 factor_standard pipeline 或 CacheWriter 写 | **`quant_core.runtime.paths`** 唯一路径解析入口 + **`FactorRunner`**/**`RQAlphaPlusRunner`** 自动写 / **`CacheWriter`** 手动写; agent 不手写路径管理 |
 | cache (杂项) | `paths.cache` → `.data/cache/<user>_<module>_<name>/` (factor/strategy 之外的临时) | 子目录式, 多指标 | 自由读写 | CacheWriter; 不承载 factor/strategy 域产物 |
 
 > **★ 反模式 (脱离 skill/plugin 自造轮子, 一律禁止)**:
 > - ❌ 在 plugin 外自写 raw 拉取脚本 (用 `auto-data:<source>` skill)
-> - ❌ 自调 `df.to_parquet('.data/matrix/xxx.parquet')` 跳过 `raw_to_matrix.convert` (导致 .md 缺失、catalog 不同步、form 信息丢失)
+> - ❌ 自调 `df.to_parquet('.data/matrix/xxx.parquet')` 跳过 class-base 构建管线 (导致 .md 缺失、catalog 不同步、form 信息丢失)
+> - ❌ 在 `data/pipeline/` 写 matrix 构建脚本 (matrix 构建代码唯一落点是 `matrix/<source>/*.py` 的 BaseMatrix 类; data/pipeline 只负责 raw)
 > - ❌ 手写 cache parquet 路径 (用 FactorRunner.save_cache=True 或 CacheWriter)
 > - ❌ 在 factor.py 内 import `MatrixAdapter` 直接绕过 `Dependency` 取数 (违反 P0 铁律: factor.py 只从 `quant_core.factor` 导入)
 >
@@ -72,8 +73,9 @@
 1. 优先查 matrix → 有 → 返回 (检查时间一致性)
 2. 查 cache → 有 → 返回
 3. 都没 → 到 raw 检索, 找候选 → AskUserQuestion 给用户判断
-4. 用户同意 → 调 quant_core.matrix.raw_to_matrix → 落 matrix + .md
-5. 三层都没 → 探索数据源 → data/pipeline/ 落 raw → 再转 matrix
+4. 用户同意 → 在 matrix/<source>/<dataset>.py 新建/追加 BaseMatrix 类 (读 matrix/README.md harness)
+   → `-m quant_core.matrix build <name>` 落 matrix + .md (class-first; 类即事实源, 自动投影契约)
+5. 三层都没 → 探索数据源 → data/pipeline/ 落 raw → 再回步骤 4 写类转 matrix
 ```
 
 ### ★ 数据层消费纪律 (raw + matrix 对称约束)

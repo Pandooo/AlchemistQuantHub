@@ -22,7 +22,7 @@ matrix **构建代码的 class-base 事实源** —— 每个 matrix 由一个 `
 
 | matrix_class | 语义 | build() | 类声明重点 | 落点 |
 |---|---|---|---|---|
-| `raw_direct` | raw 字段机械 pivot | 不覆盖 (返回 None) | `form` + `fields_spec` + `raw_dataset`/`raw_cache_dir` + `dependencies(raw)` | `.data/matrix` |
+| `raw_direct` | raw 字段机械 pivot | 通常不覆盖 (返回 None); 需文件级 raw 选择/多产出循环等声明式装载覆盖不了的场景可覆盖 (返回 frame/dict, 语义仍是机械直转) | `form` + `fields_spec` + `raw_dataset`/`raw_cache_dir` + `dependencies(raw)` | `.data/matrix` |
 | `raw_state` | raw 区间/事件状态长表 (非 pivot) | 覆盖, 返回事件长表 | `dependencies(raw, fields=…)` + transform 代码 | `.data/matrix` |
 | `source_normalized` | 源内规范化/供应商派生 | 覆盖, 返回派生宽表 | `derivation` (必填) + `dependencies` | `.data/matrix` |
 | `factor` | 因子预计算基础指标 (上游是其他 matrix) | 覆盖, 返回 `MultiIndex(ann,biz)` 宽表 | `owner_code` + `rebuild_hint` (必填) + `dependencies(matrix)` | `.data/matrix` |
@@ -135,6 +135,9 @@ class MyMatrix(BaseMatrix):
   matrix 构建是全量矢量计算 (pandas/numpy 面板操作一次成形), 逐 bar 防前视是 factor
   `execute_factor` 的事; 代码归一用 `normalize_symbol_series` (unique 值矢量化)。
 - ❌ `matrix_name` 用计算值 (f-string/拼接) — 必须是字符串字面量 (AST 分派/审计事实源依赖字面量)。
+- ❌ 多产出类的 `outputs` 用生成式/推导式 — 必须类体内**内联展开** (逐项字面量调用, 如
+  `outputs = (_make_output("name_a", ...), _make_output("name_b", ...))`), 产出名才能被
+  AST 分派 (`resolve_matrix_class`) 与契约投影按名命中; 生成式声明的非主名会断供。
 
 ## 上下游
 

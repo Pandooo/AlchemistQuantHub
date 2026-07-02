@@ -115,6 +115,7 @@ def find_matrix_file(matrix_name: str, root: str | Path | None = None) -> Path |
     """AST 扫描 matrix/ 定位声明 matrix_name 的文件 (不 import, 不执行任何模块代码)。
 
     要求 matrix_name 为类体内字符串字面量 (P2 事实源纪律; extract_matrix_meta 同约束)。
+    多产出类的非主名 (``outputs`` 内 MatrixOutput 字面量) 同样可定位。
     """
     root_path = Path(root) if root else DEFAULT_MATRIX_ROOT
     if not root_path.exists():
@@ -128,8 +129,9 @@ def find_matrix_file(matrix_name: str, root: str | Path | None = None) -> Path |
             metas = extract_matrix_meta(py)
         except Exception:  # noqa: BLE001 — 单文件读取/解析失败不阻塞定位
             continue
-        if any(meta.get("matrix_name") == matrix_name for meta in metas):
-            return py
+        for meta in metas:
+            if meta.get("matrix_name") == matrix_name or matrix_name in (meta.get("output_names") or []):
+                return py
     return None
 
 
@@ -139,12 +141,16 @@ def resolve_matrix_class(matrix_name: str, root: str | Path | None = None) -> ty
     相比 ``MatrixClassRegistry().discover()`` (import 执行全部 matrix/*.py), 本函数在
     每次 build 分派时只执行目标文件的模块代码 — 更快 (AST parse ≪ import exec) 也更安全
     (构建 A 不触发无关文件 B 的模块级副作用)。未命中返回 None (回退 registry 契约路径)。
+
+    多产出类: 目标名命中 ``outputs`` 内任一产出名时返回该类 (build 一次产出全部)。
     """
     py = find_matrix_file(matrix_name, root)
     if py is None:
         return None
     for cls in load_matrix_classes(py):
         if cls.matrix_name == matrix_name:
+            return cls
+        if any(out.matrix_name == matrix_name for out in cls.outputs):
             return cls
     return None
 
@@ -203,10 +209,17 @@ class MatrixClassRegistry:
         return rel.parts[0] if len(rel.parts) > 1 else ""
 
     def assert_no_name_collision(self, *, strict: bool = True) -> None:
-        """matrix_name 跨类全局唯一 (git 去重: 禁止两个类定义同名 matrix)。"""
+        """matrix_name 跨类全局唯一 (git 去重: 禁止两个类定义同名 matrix)。
+
+        多产出类的 ``outputs`` 产出名同样纳入唯一域 (与主名 / 其他类的任何名互斥;
+        主名 == 自身某产出名视为同一产出, 不算冲突)。
+        """
         by_name: dict[str, list[MatrixEntry]] = defaultdict(list)
         for entry in self._entries:
-            by_name[entry.matrix_name].append(entry)
+            names = {entry.matrix_name}
+            names.update(out.matrix_name for out in entry.matrix_cls.outputs)
+            for name in names:
+                by_name[name].append(entry)
         collisions = {name: items for name, items in by_name.items() if len(items) > 1}
         if not collisions:
             return

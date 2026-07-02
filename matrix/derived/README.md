@@ -12,6 +12,10 @@
 - 类必填 `owner_code` + `rebuild_hint`, 依赖用 `MatrixDependency(ref="<上游 matrix 名>", ref_type="matrix")`。
 - `build(ctx)` 用 `ctx.load_matrix("<上游名>")` 读上游, 返回 `MultiIndex(ann_date, biz_date)` 宽表;
   runner 走 `MatrixBuilder.build_factor_frame` 落盘 (owner_code/rebuild_hint/upstream 注入 .md §1/§2)。
+- **例外 — 远端因子池 (`remote_*`)**: 按 broker 分 5 文件 `remote_{gf,zxjt,hy,df,fz}.py`
+  (共 264 类, `matrix_class="source_normalized"`, 上游是 `.data/raw/remote_factor/` 而非 matrix)。
+  每文件自带同一份 `_RemoteScoreBase` (registry 逐文件独立 load, 跨文件 import 不可靠),
+  **改基类须 5 份同步**; raw 水位由 `remote_factor.refresh_standard_seeds` 维护, 类只做直转。
 
 ```python
 class RoeTtmMatrix(BaseMatrix):

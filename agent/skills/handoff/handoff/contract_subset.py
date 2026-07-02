@@ -11,10 +11,10 @@ from pathlib import Path
 
 import yaml
 
-from quant_core.data.matrix.executor import (
-    MatrixBuildRegistry,
+from quant_core.matrix import resolve_matrix_class
+from quant_core.matrix.executor import (
     PLANNED_STATUSES,
-    supports_custom_build,
+    MatrixBuildRegistry,
 )
 
 
@@ -27,22 +27,25 @@ def load_registry(
 def find_contract(registry: MatrixBuildRegistry, matrix_name: str) -> tuple[dict | None, str]:
     """按 matrix 名匹配契约 (含 matrix_regex 多指标规则)。
 
-    build 节缺失不直接否决: custom builder 路径契约 (universe membership /
-    trading calendar / 行业矩阵等) 由 MatrixBuildExecutor 按 CUSTOM_BUILDER_CONTRACTS
-    白名单重建, 同样可走 contract 交付; 白名单外 (event-stream 等依赖 owner 管线,
-    executor 返回 skipped_unsupported_external) 接收侧无法自动回放, 返回 None
-    触发降级 bundle (status 复用注册层既有词汇 blocked_custom_builder)。
+    build 节缺失不直接否决: 2026-07-02 起 custom builder 已全部 class 化 —
+    若 matrix/ 存在对应 BaseMatrix 类 (resolve_matrix_class 命中, 接收侧 git 工作区
+    自带 matrix/ 目录, executor class-first 分派可重建), 契约照常轻交付;
+    既无 build 节也无 class → 接收侧无法自动回放, 返回 None 触发降级 bundle
+    (status 复用注册层既有词汇 blocked_custom_builder)。
 
     Returns:
         (contract_payload | None, status) — None 表示无契约或不可自动回放
     """
     matched = registry.match(matrix_name)
     if matched.id in ("", "default"):
+        # 无契约但有 class → 仍可轻交付 (接收侧 class-first 直接重建)
+        if resolve_matrix_class(matrix_name) is not None:
+            return None, "class_resolvable_no_contract"
         return None, matched.status or "blocked_contract_missing"
     if matched.build_spec is None and matched.status in PLANNED_STATUSES:
-        # status 声称可自动构建但无标准 build 节 → 仅 executor custom 白名单可在接收侧重建
-        # (derived_auto_ready 缺 build_spec 时 executor.build 直接报错, 同样不可回放)
-        if matched.status == "derived_auto_ready" or not supports_custom_build(matched.id):
+        # status 声称可自动构建但无标准 build 节 → 看接收侧能否凭 class 重建
+        # (derived_auto_ready 缺 build_spec 时 executor.build 直接报错, 同样看 class)
+        if resolve_matrix_class(matrix_name) is None:
             return None, "blocked_custom_builder"
     return matched.contract, matched.status
 

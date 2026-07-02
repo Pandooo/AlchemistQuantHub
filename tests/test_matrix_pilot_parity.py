@@ -29,31 +29,28 @@ def _load_pilot_classes(rel):
     reason="ricequant 事件流 raw 数据池不在本机",
 )
 @pytest.mark.parametrize(
-    "matrix_name,builder_key",
+    "matrix_name",
     [
-        ("ricequant_cn_eq_stock_dividend_event", "dividend"),
-        ("ricequant_cn_eq_stock_split_event", "split"),
-        ("ricequant_cn_eq_stock_buy_back_event", "buy_back"),
+        "ricequant_cn_eq_stock_dividend_event",
+        "ricequant_cn_eq_stock_split_event",
+        "ricequant_cn_eq_stock_buy_back_event",
     ],
 )
-def test_event_stream_code_parity(tmp_path, matrix_name, builder_key):
-    """旧脚本 build_event_stream_matrices vs 新 class, 同一当前 raw → 逐字节一致。"""
-    from data.pipeline.sources.ricequant import build_event_stream_matrices as old
-    from quant_core.matrix import MatrixRunner
+def test_event_stream_class_build_smoke(tmp_path, matrix_name):
+    """事件流 class 构建自洽冒烟 (原 vs 旧脚本 parity 已在迁移期逐字节验证,
+    旧脚本 build_event_stream_matrices.py 于 2026-07-02 管线收束时删除)。"""
+    from quant_core.matrix import MatrixRunner, resolve_matrix_class
 
-    classes = _load_pilot_classes("matrix/ricequant/cn_eq_stock_event_stream.py")
-
-    old_root = tmp_path / "old"
-    old_root.mkdir()
+    cls = resolve_matrix_class(matrix_name)
+    assert cls is not None, f"{matrix_name} class 不可解析"
     new_root = tmp_path / "new" / ".data" / "matrix"
     new_root.mkdir(parents=True)
-
-    old.BUILDERS[builder_key](old_root)
-    MatrixRunner(matrix_root=new_root, project_root=PROJECT).run(classes[matrix_name])
-
-    old_df = pd.read_parquet(old_root / f"{matrix_name}.parquet")
+    MatrixRunner(matrix_root=new_root, project_root=PROJECT).run(cls)
     new_df = pd.read_parquet(new_root / f"{matrix_name}.parquet")
-    pd.testing.assert_frame_equal(new_df, old_df, check_like=False)
+    assert len(new_df) > 1000  # 事件长表非空且规模合理
+    md_text = (new_root / f"{matrix_name}.md").read_text(encoding="utf-8")
+    assert "## 1. 来源信息" in md_text and "## 4. 数据替代方向" in md_text
+    assert "raw_state" in md_text
 
 
 def _registry_available():

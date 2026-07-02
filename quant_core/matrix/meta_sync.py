@@ -121,14 +121,17 @@ def _default_rebuild_hint(matrix_name: str) -> str:
     return f".venv/bin/python3 -m quant_core.matrix build {matrix_name}"
 
 
-def extract_matrix_meta(matrix_py: Path | str) -> list[dict[str, str]]:
+def extract_matrix_meta(matrix_py: Path | str) -> list[dict[str, Any]]:
     """从 matrix.py 抽取所有 BaseMatrix 子类的字符串类属性 (AST, 不执行代码)。
 
     Returns:
         list[dict] — 每个类一条; 缺失字段填空串。跳过下划线开头的中间基类。
+        多产出类额外带 ``output_names`` (从 ``outputs=(MatrixOutput(matrix_name="..."),...)``
+        的字面量抽取) — AST 分派 (find_matrix_file/resolve_matrix_class) 与契约投影
+        据此覆盖非主名产出。
     """
     src = Path(matrix_py).read_text(encoding="utf-8")
-    out: list[dict[str, str]] = []
+    out: list[dict[str, Any]] = []
     try:
         tree = ast.parse(src)
     except SyntaxError:
@@ -138,7 +141,8 @@ def extract_matrix_meta(matrix_py: Path | str) -> list[dict[str, str]]:
             continue
         if node.name.startswith("_"):
             continue
-        attrs = {key: "" for key in STR_META_KEYS}
+        attrs: dict[str, Any] = {key: "" for key in STR_META_KEYS}
+        output_names: list[str] = []
         found = False
         for stmt in node.body:
             if not (
@@ -156,6 +160,29 @@ def extract_matrix_meta(matrix_py: Path | str) -> list[dict[str, str]]:
                 attrs[tgt] = stmt.value.value
                 if tgt == "matrix_name":
                     found = True
+            elif tgt == "outputs":
+                output_names.extend(_output_names_from_ast(stmt.value))
         if found:
+            attrs["output_names"] = output_names
             out.append(attrs)
     return out
+
+
+def _output_names_from_ast(value: ast.expr) -> list[str]:
+    """``outputs = (MatrixOutput(matrix_name="..."), ...)`` → matrix_name 字面量列表。"""
+    names: list[str] = []
+    elts = value.elts if isinstance(value, (ast.Tuple, ast.List)) else []
+    for elt in elts:
+        if not isinstance(elt, ast.Call):
+            continue
+        for kw in elt.keywords:
+            if (
+                kw.arg == "matrix_name"
+                and isinstance(kw.value, ast.Constant)
+                and isinstance(kw.value.value, str)
+            ):
+                names.append(kw.value.value)
+        # 位置参数形式 MatrixOutput("name", ...)
+        if elt.args and isinstance(elt.args[0], ast.Constant) and isinstance(elt.args[0].value, str):
+            names.append(elt.args[0].value)
+    return names

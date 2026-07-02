@@ -209,12 +209,17 @@ def project_class_contracts(*, stage: str = "published", shard: str = "class_pro
             class_path = str(Path(entry.path).resolve().relative_to(_REPO))
         except ValueError:
             class_path = entry.path
+        # 多产出类: matrix_regex 覆盖主名 + 全部 outputs 产出名 (plan 血缘 / handoff 反查按名命中)
+        all_names = [entry.matrix_name]
+        all_names.extend(
+            out.matrix_name for out in cls.outputs if out.matrix_name != entry.matrix_name
+        )
         contract: dict = {
             "id": f"class__{entry.matrix_name}",
             "status": "auto_ready",
             "action": "matrix_rebuild",
             "matrix_class": entry.matrix_class,
-            "matrix_regex": [f"^{_re.escape(entry.matrix_name)}$"],
+            "matrix_regex": [f"^{_re.escape(name)}$" for name in all_names],
             "derived_from_class": True,
             "class_path": class_path,
             "runner": f".venv/bin/python3 -m quant_core.matrix build {entry.matrix_name}",
