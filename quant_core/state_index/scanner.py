@@ -801,6 +801,7 @@ def scan_matrix(root: Path | None = None) -> int:
     session = get_session()
     count = 0
     now = _NOW()
+    class_paths = _matrix_class_paths(project_root)
     try:
         count += _scan_matrix_root(
             session=session,
@@ -808,6 +809,7 @@ def scan_matrix(root: Path | None = None) -> int:
             entity_type="matrix",
             source_prefix=".data/matrix",
             now=now,
+            class_paths=class_paths,
         )
         count += _scan_matrix_root(
             session=session,
@@ -815,6 +817,7 @@ def scan_matrix(root: Path | None = None) -> int:
             entity_type="temp_matrix",
             source_prefix=".data/temp_matrix",
             now=now,
+            class_paths=class_paths,
         )
 
         _prune_missing_type(session, "matrix", matrix_root, ".parquet")
@@ -828,6 +831,45 @@ def scan_matrix(root: Path | None = None) -> int:
     return count
 
 
+def _read_matrix_md_meta(md_path: Path) -> dict[str, Any]:
+    """从 matrix .md §1/§2 解析 matrix_class / owner_code / upstream (轻量行扫描)。"""
+    out: dict[str, Any] = {"matrix_class": "", "owner_code": "", "upstream_matrices": []}
+    if not md_path.exists():
+        return out
+    try:
+        text = md_path.read_text(encoding="utf-8")
+    except Exception:  # noqa: BLE001
+        return out
+    for line in text.splitlines():
+        s = line.strip()
+        if s.startswith("- matrix 类型:") and not out["matrix_class"]:
+            # "- matrix 类型: factor (...)" → 取首 token
+            out["matrix_class"] = s.split(":", 1)[1].strip().split()[0].strip()
+        elif s.startswith("- owner_code:") and not out["owner_code"]:
+            out["owner_code"] = s.split(":", 1)[1].strip()
+        elif s.startswith("- 上游 matrix:") and not out["upstream_matrices"]:
+            names = s.split(":", 1)[1].strip()
+            out["upstream_matrices"] = [n.strip() for n in names.split(",") if n.strip()]
+    return out
+
+
+def _matrix_class_paths(project_root: Path) -> dict[str, str]:
+    """best-effort: matrix_name → matrix/<source>/*.py 代码路径 (class 事实源关联)。
+
+    matrix/ 目录不存在 / 发现出错时返回空 dict (不阻塞 scan)。
+    """
+    matrix_root = project_root / "matrix"
+    if not matrix_root.exists():
+        return {}
+    try:
+        from quant_core.matrix.matrix_class_registry import MatrixClassRegistry
+
+        reg = MatrixClassRegistry(root=matrix_root).discover(strict=False)
+        return {e.matrix_name: rel_to_project(Path(e.path)) for e in reg.list_matrices()}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
 def _scan_matrix_root(
     *,
     session: Session,
@@ -835,9 +877,11 @@ def _scan_matrix_root(
     entity_type: str,
     source_prefix: str,
     now: str,
+    class_paths: dict[str, str] | None = None,
 ) -> int:
     if not root.exists():
         return 0
+    class_paths = class_paths or {}
     count = 0
     for pq in root.glob("*.parquet"):
         name = pq.stem
@@ -859,6 +903,23 @@ def _scan_matrix_root(
             entity.source_path = f"{source_prefix}/{pq.name}"
             entity.code_file_mtime = pq.stat().st_mtime
             entity.scanned_at = now
+
+            # ★ 富化: 解析 .md 拿 matrix_class/owner_code/upstream + 关联 class 代码事实源
+            md_meta = _read_matrix_md_meta(pq.with_suffix(".md"))
+            if md_meta.get("matrix_class"):
+                entity.category = md_meta["matrix_class"]
+            if md_meta.get("owner_code"):
+                entity.author = md_meta["owner_code"]
+            code_path = class_paths.get(name)
+            entity.results_json = json.dumps(
+                {
+                    "matrix_class": md_meta.get("matrix_class", ""),
+                    "owner_code": md_meta.get("owner_code", ""),
+                    "upstream_matrices": md_meta.get("upstream_matrices", []),
+                    "code_path": code_path or "",
+                },
+                ensure_ascii=False,
+            )
 
             session.flush()
             session.query(EntityArtifact).filter_by(

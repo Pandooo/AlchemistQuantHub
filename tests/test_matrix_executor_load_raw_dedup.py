@@ -38,10 +38,19 @@ def _executor(tmp_path) -> MatrixBuildExecutor:
     )
 
 
-def test_custom_builder_supports_ricequant_event_and_industry_builders() -> None:
-    assert supports_custom_build("ricequant_split_event_stream")
-    assert supports_custom_build("ricequant_buy_back_event_stream")
-    assert supports_custom_build("ricequant_industry_change_matrix")
+def test_custom_builder_whitelist_retired_and_classes_resolvable() -> None:
+    """2026-07-02 收束: custom 白名单清空 (恒 False), 原白名单 matrix 全部 class 可解析。"""
+    from quant_core.matrix import resolve_matrix_class
+
+    assert not supports_custom_build("ricequant_split_event_stream")
+    assert not supports_custom_build("ricequant_buy_back_event_stream")
+    assert not supports_custom_build("ricequant_industry_change_matrix")
+    for name in (
+        "ricequant_cn_eq_stock_split_event",
+        "ricequant_cn_eq_stock_buy_back_event",
+        "ricequant_cn_eq_stock_industry_change_industry_code",
+    ):
+        assert resolve_matrix_class(name) is not None, name
 
 
 def test_load_raw_truncated_unique_key_preserves_symbol_dimension(tmp_path):

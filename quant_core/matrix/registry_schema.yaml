@@ -16,6 +16,7 @@ status_levels:
   blocked_custom_builder: 需要专用 transform/builder，不允许临时手写
   blocked_contract_missing: 未登记构建契约，必须人工确认或补 registry
   blocked_temp_migration_required: 消费层/研究层中间产物；跳过 raw 驱动的自动刷新 (warn)，由消费侧 owner 管线维护
+  retired: 产物已退役删除 (语义重复/被替代)；契约保留为历史记录，禁止任何自动重建，notes 写明替代 matrix
 matrix_classes:
   raw_direct: raw 字段机械转宽表; 不改变指标语义
   raw_state: raw 区间/事件状态还原为 PIT 安全状态表达
@@ -69,7 +70,7 @@ raw_alignment:
     applies_to_forms:
     - OV
     matrix_class: raw_direct
-    handler: quant_core.data.adapter.form_handlers.ov_handler.OVHandler
+    handler: quant_core.matrix.form_handlers.ov_handler.OVHandler
     update_mode: full_snapshot_rebuild
     overlap_days: 0
     required_field_roles:
@@ -88,7 +89,7 @@ raw_alignment:
     applies_to_forms:
     - OTV
     matrix_class: raw_direct
-    handler: quant_core.data.adapter.form_handlers.otv_handler.OTVHandler
+    handler: quant_core.matrix.form_handlers.otv_handler.OTVHandler
     update_mode: incremental_with_overlap
     overlap_days: 10
     required_field_roles:
@@ -110,7 +111,7 @@ raw_alignment:
     applies_to_forms:
     - OOTV
     matrix_class: raw_state
-    handler: quant_core.data.adapter.form_handlers.ootv_handler.OOTVHandler
+    handler: quant_core.matrix.form_handlers.ootv_handler.OOTVHandler
     update_mode: full_history_or_event_overlap
     overlap_days: 30
     required_field_roles:
@@ -135,7 +136,7 @@ raw_alignment:
     applies_to_forms:
     - OTTV
     matrix_class: raw_direct
-    handler: quant_core.data.adapter.form_handlers.ottv_handler.OTTVHandler
+    handler: quant_core.matrix.form_handlers.ottv_handler.OTTVHandler
     update_mode: full_history_or_incremental_with_overlap
     overlap_days: 10
     required_field_roles:
@@ -159,7 +160,7 @@ raw_alignment:
     applies_to_forms:
     - OTIV
     matrix_class: raw_direct
-    handler: quant_core.data.adapter.form_handlers.otiv_handler.OTIVHandler
+    handler: quant_core.matrix.form_handlers.otiv_handler.OTIVHandler
     update_mode: full_history_or_incremental_with_overlap
     overlap_days: 10
     required_field_roles:
@@ -205,7 +206,7 @@ raw_alignment:
         field_roles.ann_date: publish_time
         field_roles.biz_date: date
       builder_policy:
-        handler: quant_core.data.adapter.form_handlers.otv_handler.OTVHandler
+        handler: quant_core.matrix.form_handlers.otv_handler.OTVHandler
         note: 钢联 publish_time 是供应商发布时间戳；raw_to_matrix 不得回退到 date 作为可见日。
     - id: gild_macro_pub_date_primary_end_date_fallback
       raw_path_regex:
@@ -220,7 +221,7 @@ raw_alignment:
         field_roles.ann_date: pub_date
         field_roles.biz_date: end_date
       builder_policy:
-        handler: quant_core.data.adapter.form_handlers.otv_handler.OTVHandler
+        handler: quant_core.matrix.form_handlers.otv_handler.OTVHandler
         note: pub_date 早期缺失时只能显式使用业务延迟 fallback；禁止静默 ann=biz=end_date。
     - id: interval_effective_date_visible_assumption
       raw_path_regex:
@@ -235,7 +236,7 @@ raw_alignment:
         - interval_classification_state
         - interval_role_state
       builder_policy:
-        handler: quant_core.data.adapter.form_handlers.ootv_handler.OOTVHandler
+        handler: quant_core.matrix.form_handlers.ootv_handler.OOTVHandler
         note: 区间状态 raw 未落独立公告日；当前 ann_date 使用区间起点近似可见日，matrix metadata 必须保留该假设。
     - id: ricequant_consensus_prob_record_date_visible
       raw_path_regex:
@@ -249,7 +250,7 @@ raw_alignment:
         field_roles.ann_date: date
         field_roles.biz_date: date
       builder_policy:
-        handler: quant_core.data.adapter.form_handlers.otv_handler.OTVHandler
+        handler: quant_core.matrix.form_handlers.otv_handler.OTVHandler
         note: 默认以米筐记录日作为可见日和业务归属日；若按 report_date/info_date/report_year 建 PIT，必须另建专用 contract。
   raw_dataset_overrides:
   - id: raw_root_and_source_indexes

@@ -1,0 +1,192 @@
+"""execute_matrix — BaseMatrix 子类 → 落库 (对齐 quant_core.factor.execute)。
+
+只做"实例化类 → 取 frame → 选对 builder 方法"; pivot / 落盘 / catalog / StateIndex
+同步全部复用 ``MatrixBuilder`` (内部已触发)。
+
+- ``build()`` 返回 None: 声明式 raw_direct — ``load_raw_frame`` 装 raw →
+  ``MatrixBuilder.build_from_raw`` (走 form handler pivot, OTIV 多产出天然支持)。
+- 返回 DataFrame / dict: raw_state / source_normalized / factor — 逐个走
+  ``build_base_frame`` / ``build_factor_frame``。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+
+from quant_core.matrix.base import BaseMatrix, MatrixDependency
+from quant_core.matrix.builder import MatrixBuilder
+from quant_core.matrix.matrix_query import MatrixAdapter
+from quant_core.matrix.meta_sync import md_meta_from_matrix_class
+from quant_core.matrix.raw_loader import load_raw_frame
+
+
+@dataclass
+class MatrixBuildContext:
+    """build() 执行上下文 — 装 raw / 读上游 matrix。"""
+
+    matrix_root: Path
+    project_root: Path
+    temp_matrix_root: Path | None = None
+    code_style: str = "wind"
+
+    def load_raw(
+        self,
+        dep: MatrixDependency,
+        *,
+        loader: dict[str, Any] | None = None,
+        date_col: str = "",
+        unique_key: tuple[str, ...] | list[str] = (),
+        start: pd.Timestamp | None = None,
+        require_files: bool = True,
+    ) -> pd.DataFrame:
+        """按 raw 依赖装载全量 raw DataFrame (全量铁律: 不切时间窗)。"""
+        if dep.ref_type != "raw":
+            raise ValueError(f"load_raw 只接受 ref_type='raw' 依赖, 收到 {dep!r}")
+        build_spec = _raw_dep_to_build_spec(dep, loader=loader, date_col=date_col, unique_key=unique_key)
+        return load_raw_frame(
+            build_spec,
+            project_root=self.project_root,
+            start=start,
+            require_files=require_files,
+        )
+
+    def load_matrix(self, name: str, **kwargs: Any) -> pd.DataFrame:
+        """读上游 matrix (source_normalized / factor 派生用)。"""
+        return MatrixAdapter(matrix_root=self.matrix_root, code_style=self.code_style).get_matrix(
+            name, **kwargs
+        )
+
+
+def execute_matrix(
+    matrix_cls: type[BaseMatrix],
+    *,
+    ctx: MatrixBuildContext,
+    builder: MatrixBuilder | None = None,
+) -> list[Path]:
+    """构建单个 BaseMatrix 子类, 返回落地 parquet 路径列表。"""
+    matrix_cls.validate()
+    instance = matrix_cls()
+    frame = instance.build(ctx)
+    builder = builder or MatrixBuilder(ctx.matrix_root, temp_matrix_root=ctx.temp_matrix_root)
+
+    if frame is None:
+        # 声明式 raw_direct: load raw → convert (form handler)
+        build_spec = _raw_direct_build_spec(matrix_cls)
+        raw_df = load_raw_frame(build_spec, project_root=ctx.project_root, require_files=True)
+        paths = builder.build_from_raw(
+            raw_df=raw_df,
+            matrix_name=matrix_cls.matrix_name,
+            form=matrix_cls.form,
+            fields_spec=dict(matrix_cls.fields_spec),
+            md_meta=md_meta_from_matrix_class(matrix_cls),
+        )
+        return [Path(p) for p in paths]
+
+    if isinstance(frame, dict):
+        frames = frame
+    elif isinstance(frame, pd.DataFrame):
+        frames = {matrix_cls.matrix_name: frame}
+    else:
+        raise TypeError(
+            f"{matrix_cls.__name__}.build() 必须返回 None / DataFrame / dict, 收到 {type(frame)}"
+        )
+
+    defn = matrix_cls.definition()
+    outputs_by_name = {out.matrix_name: out for out in defn.outputs}
+    upstream = [dep.ref for dep in defn.dependencies if dep.ref_type == "matrix"]
+
+    paths: list[Path] = []
+    for name, df in frames.items():
+        if df is None or df.empty:
+            raise ValueError(f"{matrix_cls.__name__}.build() 产出 {name!r} 为空 frame")
+        md_meta = md_meta_from_matrix_class(matrix_cls, output=outputs_by_name.get(name))
+        time_range = _time_range_from_col(df, matrix_cls.time_range_col)
+        if time_range:
+            md_meta["time_range"] = time_range
+        if matrix_cls.matrix_class == "factor":
+            path = builder.build_factor_frame(
+                matrix_df=df,
+                matrix_name=name,
+                md_meta=md_meta,
+                owner_code=matrix_cls.owner_code,
+                rebuild_hint=matrix_cls.rebuild_hint,
+                upstream_matrices=upstream,
+            )
+        else:
+            path = builder.build_base_frame(
+                matrix_df=df,
+                matrix_name=name,
+                md_meta=md_meta,
+            )
+        paths.append(Path(path))
+    return paths
+
+
+def _raw_direct_build_spec(matrix_cls: type[BaseMatrix]) -> dict[str, Any]:
+    """raw_direct 类属性 → load_raw_frame build_spec (走 registry 同一装载实现)。"""
+    defn = matrix_cls.definition()
+    raw_deps = [dep for dep in defn.dependencies if dep.ref_type == "raw"]
+    loader = dict(matrix_cls.loader)
+    spec: dict[str, Any] = {
+        "raw_dataset": matrix_cls.raw_dataset,
+        "raw_cache_dir": matrix_cls.raw_cache_dir,
+        "date_col": matrix_cls.date_col,
+        "unique_key": list(matrix_cls.unique_key),
+        "loader": loader,
+        "form": matrix_cls.form,
+    }
+    if raw_deps:
+        primary = raw_deps[0]
+        if primary.row_filter and not loader.get("row_filter"):
+            spec["row_filter"] = primary.row_filter
+        if not spec["raw_dataset"] and not spec["raw_cache_dir"]:
+            spec["raw_cache_dir"] = _ref_to_cache_dir(primary.ref, matrix_cls.source)
+    return spec
+
+
+def _raw_dep_to_build_spec(
+    dep: MatrixDependency,
+    *,
+    loader: dict[str, Any] | None,
+    date_col: str,
+    unique_key: tuple[str, ...] | list[str],
+) -> dict[str, Any]:
+    # dep.fields 仅作 md §2 文档 (raw_fields), 不限制读列 —— 全量读保证与散落脚本
+    # _load_raw_all 的 parity (列裁剪会改 dtype/对齐)。需裁列时 caller 显式传 loader。
+    merged_loader = dict(loader or {})
+    if dep.row_filter and not merged_loader.get("row_filter"):
+        merged_loader["row_filter"] = dep.row_filter
+    ref = dep.ref.strip()
+    spec: dict[str, Any] = {
+        "date_col": date_col,
+        "unique_key": list(unique_key),
+        "loader": merged_loader,
+    }
+    if "/" in ref or ref.startswith(".data/raw"):
+        spec["raw_cache_dir"] = _ref_to_cache_dir(ref, "")
+    else:
+        spec["raw_dataset"] = ref
+    return spec
+
+
+def _time_range_from_col(df: pd.DataFrame, col: str) -> str:
+    """从事件长表指定日期列推断 time_range (RangeIndex frame 用)。"""
+    if not col or col not in df.columns:
+        return ""
+    dates = pd.to_datetime(df[col], errors="coerce").dropna()
+    if dates.empty:
+        return ""
+    return f"{dates.min().date()} - {dates.max().date()}"
+
+
+def _ref_to_cache_dir(ref: str, source: str) -> str:
+    ref = ref.strip().rstrip("/")
+    if ref.startswith(".data/raw/"):
+        return ref[len(".data/raw/") :]
+    if "/" in ref:
+        return ref
+    return f"{source}/{ref}" if source else ref

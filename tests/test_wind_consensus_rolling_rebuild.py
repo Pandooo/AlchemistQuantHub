@@ -1,32 +1,38 @@
-"""wind consensus rolling 复刻 builder 纯逻辑单测 (合成数据, 不触达真实 matrix/raw)。
+"""wind consensus rolling 180d 复刻逻辑纯单测 (合成数据, 不触达真实 matrix/raw)。
 
-口径背景见 data/pipeline/sources/wind/cn_eq_stock_consensus/build_rolling_yoy_matrix.py:
-YOY=(FY1-FY0)/|FY0|x100 (负基数分母取绝对值, 对齐旧表 688515 实证), FY0 事件流 =
-业绩快报 ∪ 年报 PIT 按 (symbol, 目标年-1) merge_asof。
+2026-07-02 起复刻逻辑随 matrix 管线收束迁至 matrix/wind/cn_eq_stock_consensus_rolling_180d.py
+(BaseMatrix 多产出类, 迁移时旧脚本 vs 新类 4 产出 MD5 逐字节 parity 通过后旧脚本删除)。
+口径背景 (原脚本 docstring 保留在类文件): YOY=(FY1-FY0)/|FY0|x100 (负基数分母取绝对值,
+对齐旧表 688515 实证), FY0 事件流 = 业绩快报 ∪ 年报 PIT 按 (symbol, 目标年-1) merge_asof。
 """
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pandas as pd
 import pytest
 
-from data.pipeline.sources.wind.cn_eq_stock_consensus.build_rolling_yoy_matrix import (
-    FFILL_LIMIT_DAYS,
-    OUTPUTS,
-    _attach_fy0,
-    _to_daily_grid,
-)
+from quant_core.matrix import load_matrix_module
+
+_PROJECT = Path(__file__).resolve().parents[1]
+_mod = load_matrix_module(_PROJECT / "matrix/wind/cn_eq_stock_consensus_rolling_180d.py")
+FFILL_LIMIT_DAYS = _mod.FFILL_LIMIT_DAYS
+_attach_fy0 = _mod._attach_fy0
+_to_daily_grid = _mod._to_daily_grid
 
 
-def test_outputs_cover_four_legacy_fields():
-    legacy = {spec["legacy"] for spec in OUTPUTS.values()}
-    assert legacy == {
-        "wind_cn_eq_stock_consensus_rolling_net_profit_yoy",
-        "wind_cn_eq_stock_consensus_rolling_net_profit_yoy2",
-        "wind_cn_eq_stock_consensus_rolling_est_oper_revenue_yoy",
-        "wind_cn_eq_stock_consensus_rolling_est_oper_revenue_yoy2",
+def test_outputs_cover_four_180d_matrices():
+    cls = _mod.ConsensusRolling180dYoyMatrix
+    names = {out.matrix_name for out in cls.outputs}
+    assert names == {
+        "wind_cn_eq_stock_consensus_net_profit_yoy_180d",
+        "wind_cn_eq_stock_consensus_net_profit_yoy2_180d",
+        "wind_cn_eq_stock_consensus_oper_revenue_yoy_180d",
+        "wind_cn_eq_stock_consensus_oper_revenue_yoy2_180d",
     }
-    assert all(spec["owner"].startswith("FORECAST_") for spec in OUTPUTS.values())
+    assert set(_mod._OUTPUT_MATRIX.values()) == names
+    assert cls.matrix_name in names  # 主名是产出之一
 
 
 def test_negative_base_yoy_matches_legacy_convention():

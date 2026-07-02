@@ -15,6 +15,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lineage_scan
+
 from quant_core.data.adapter.matrix_governance import parse_temp_matrix_metadata
 
 
@@ -129,10 +130,11 @@ def _calendar_anchor_for_node(node: dict[str, Any]) -> str | None:
     anchor = fields_spec.get("calendar_dates_from_matrix")
     if anchor:
         return str(anchor)
-    if (
-        node.get("contract_id") == "builtin_universe_membership"
-        and _RICEQUANT_UNIVERSE_RE.fullmatch(str(node.get("code") or ""))
-    ):
+    # universe membership 日历锚定按 code 名模式判断 (不依赖 contract_id —
+    # 2026-07-02 起该系 matrix 已 class 化, 契约 id 为 class__ 投影)
+    if _RICEQUANT_UNIVERSE_RE.fullmatch(str(node.get("code") or "")) or str(
+        node.get("code") or ""
+    ) == "ricequant_cn_eq_stock_universe_1d_all_market_member":
         return "ricequant_cn_eq_stock_quote_1d_close"
     return None
 
@@ -281,6 +283,16 @@ def build_plan(project_root: Path, *, include_watermark: bool = True) -> dict[st
     scan = lineage_scan.scan(project_root, include_watermark=include_watermark)
 
     from quant_core.data.matrix.executor import BUILTIN_CUSTOM_CONTRACTS, MatrixBuildError, MatrixBuildRegistry
+
+    # ★ 血缘发现前先刷新 class 投影契约 (幂等): 新落地的 matrix/ 类即刻具备
+    #   matrix_regex × raw_path_regex, 无需人工跑 registry-export 即可被本 plan 纳入。
+    try:
+        from quant_core.state_index.registry_sync import project_class_contracts
+
+        projection = project_class_contracts()
+        print(f"[plan] class 投影刷新: {projection}", file=sys.stderr)
+    except Exception as exc:  # noqa: BLE001 — 投影失败不阻塞 plan (退化为已入库契约)
+        print(f"[plan] class 投影跳过: {exc}", file=sys.stderr)
 
     try:
         registry = MatrixBuildRegistry.load(None)  # 统一状态库读取

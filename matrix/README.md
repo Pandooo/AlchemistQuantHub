@@ -1,0 +1,152 @@
+# ① Matrix 层 (matrix/)
+
+> 导航: [[README|← 项目根]] · 消费入口 `quant_core.matrix.MatrixAdapter` · 底层 `quant_core.matrix`
+> 平级子项目: [factor/](../factor/README.md) · [strategy/](../strategy/README.md)
+
+## 用途
+
+matrix 是 **raw 与 factor/strategy/web 之间的稳定基础数据协议层**。本目录 (`matrix/`) 是
+matrix **构建代码的 class-base 事实源** —— 每个 matrix 由一个 `class XXX(BaseMatrix)` 声明式
+注册, 写、用分离、过程可审计、git 去重。
+
+- **git 层 (`matrix/`)**: 构建代码 (class 注册), 入 git, 按**数据源**组织。
+- **数据池 (`.data/matrix` / `.data/temp_matrix`)**: 落地产物 (parquet + 4 节 .md), gitignore。
+- **底层运行时 (`quant_core.matrix`, 2026-07-02 起统一模块; 旧 `quant_core.data.matrix` 为兼容 shim)**: `BaseMatrix` / `MatrixRunner` /
+  `MatrixClassRegistry` / `MatrixBuilder` / form_handlers / md_generator —— matrix.py 只声明配方,
+  落盘管线全部上收 quant_core。
+
+> **消费不变**: factor/strategy/web 仍走 `MatrixAdapter.get_matrix(name, T=截面日期)`,
+> `.data/matrix` 布局与访问方式**零改动**。本层只重构"构建代码从哪来"。
+
+## Matrix 4+1 类定义
+
+| matrix_class | 语义 | build() | 类声明重点 | 落点 |
+|---|---|---|---|---|
+| `raw_direct` | raw 字段机械 pivot | 通常不覆盖 (返回 None); 需文件级 raw 选择/多产出循环等声明式装载覆盖不了的场景可覆盖 (返回 frame/dict, 语义仍是机械直转) | `form` + `fields_spec` + `raw_dataset`/`raw_cache_dir` + `dependencies(raw)` | `.data/matrix` |
+| `raw_state` | raw 区间/事件状态长表 (非 pivot) | 覆盖, 返回事件长表 | `dependencies(raw, fields=…)` + transform 代码 | `.data/matrix` |
+| `source_normalized` | 源内规范化/供应商派生 | 覆盖, 返回派生宽表 | `derivation` (必填) + `dependencies` | `.data/matrix` |
+| `factor` | 因子预计算基础指标 (上游是其他 matrix) | 覆盖, 返回 `MultiIndex(ann,biz)` 宽表 | `owner_code` + `rebuild_hint` (必填) + `dependencies(matrix)` | `.data/matrix` |
+| `temp_matrix` (+1) | owner 可重建中间产物 | (增量阶段处理) | 命名 `temp_*` | `.data/temp_matrix` |
+
+> `raw_direct` 纯声明不写代码 (框架用 `form` + `fields_spec` 走 `raw_to_matrix.convert`);
+> 其余三类覆盖 `build()` 返回预成形 frame, runner 委托 `MatrixBuilder.build_base_frame` /
+> `build_factor_frame` 落盘。**禁止在 build() 里直接 `df.to_parquet`。**
+
+## 目录
+
+```
+matrix/
+├── README.md                       ← 本文档 (harness 上下文, 给 agent + 人共读)
+├── <source>/                       ← 按数据源组织 (ricequant/gild/wind/gogoal/ifind/mysteel/mkt)
+│   └── <dataset>.py                ← 一 raw dataset 一文件, 内含多个 BaseMatrix 类 (同构 factor 单文件多因子)
+└── derived/                        ← 不来自数据源的 matrix (factor-derived / remote_ / whf_ / mamba_)
+    └── <owner_code>.py             ← 以维护者 (factor owner code) 为文件名
+```
+
+- **粒度**: 一 dataset 一 `.py` 多类 —— 单个 raw dataset 常炸开成几十个字段 matrix (共享 raw 加载),
+  放一个文件复用装载逻辑。
+- **按数据源, 不区分用户** —— matrix 是团队共享基础资产, 命名空间是 `<source>`, 不出现 author。
+- **derived/** —— factor-derived / 远端因子池 / 模型输出等 source-less matrix, 按 `owner_code` 归档。
+
+## 公共 vs 个人管线 (本层特有, factor/strategy 无)
+
+matrix **不在项目目录区分公共/个人**, 靠 **git 生命周期 + 部署位置**区分:
+
+- **个人 (研究阶段)**: 研究员在本地 workspace 增量写 matrix 类 → 本地构建验证 (可先落 temp_matrix)。
+  此阶段是本地未 merge 的类文件。
+- **公共 (注册后)**: `git push` + MR → 合入公共池 → 公共 matrix 代码部署到**公共机器定时处理**。
+
+因此 matrix 是基础资产, 用 **git 做版本管理 + 去重** (`MatrixClassRegistry` 强制 `matrix_name` 全局
+唯一, 禁止重复定义)。转正 = 人把类从本地分支 push 上收, 非自动 promote。
+
+## 为何单层 (与 factor/strategy 双层的差异)
+
+factor/strategy 有 research→standard 双层, 因为 research **可能失败、非标、要迭代**。matrix 不同:
+matrix **定义上就是"稳定标准数据资产"** —— 一个 pivot 要么正确要么错误, 没有 IC 阈值晋升过程。
+所以 matrix 是 **代码 (`matrix/*.py`) → 数据 (`.data/matrix`) 一层映射**, 不设 research→standard 晋升。
+
+## BaseMatrix 类注册规范
+
+```python
+from quant_core.matrix import BaseMatrix, MatrixDependency
+
+class MyMatrix(BaseMatrix):
+    matrix_name = "<src>_<region>_<asset>_<cat>_<dt>_<ind>"   # 全局唯一 = .data/matrix 文件名
+    matrix_class = "raw_state"                                 # 分派键
+    source = "ricequant"
+    author = "panyue"
+    matrix_source = "ricequant.cn_cs_xxx"                      # §1
+    transform_desc = "..."                                     # §1
+    # source_normalized 必填 derivation; factor 必填 owner_code + rebuild_hint
+    scope = "A 股全市场"; frequency = "event"                   # §3
+    known_limitations = ("...",)                               # §3
+    dependencies = (MatrixDependency(ref=".data/raw/ricequant/cn_cs_xxx",
+                                     ref_type="raw", fields=("col_a", "col_b")),)
+
+    def build(self, ctx):
+        raw = ctx.load_raw(self.dependencies[0])   # 全量 raw (全量铁律)
+        # ... transform ...
+        return df   # 预成形 frame (raw_state 长表 / source_normalized 宽表 / factor MultiIndex 宽表)
+```
+
+- 类属性 → `.data/matrix/*.md` 4 节由 `quant_core.matrix.md_meta_from_matrix_class` 映射, 现有
+  `md_generator.MatrixMd` 渲染 (不新写渲染逻辑)。
+- `raw_state`/`source_normalized` 必须在 raw 依赖声明 `fields` (md §2 raw_fields, 硬校验非空)。
+- 运行: `MatrixRunner().run(MyMatrix)` 或 `.venv/bin/python3 -m quant_core.matrix build <matrix_name>`。
+
+## 三步飞轮 (映射 auto-data)
+
+| 阶段 | 动作 |
+|---|---|
+| forward | 写/改 `matrix/<source>/<dataset>.py` → `MatrixRunner` 构建 → 落 `.data/matrix` |
+| align | `/auto-data:dq` 数据质检 + `/auto-data:align` 五方一致性 |
+| backward | `/auto-data:data-pipeline-update` raw 更新后血缘增量; 经验沉淀 |
+
+## 与 quant_core 的依赖边界
+
+- **单向依赖** `quant_core` (matrix.py 可 import `quant_core.matrix` 的构建
+  工具, 如 `symbol_normalize`; 它是**平台构建代码**, 非 standalone factor.py)。
+- **禁止** `quant_core` 反向 import `matrix/`; **禁止** matrix.py import `factor/` / `strategy/` 研究代码。
+- **禁止**在 matrix 类里塞研究特征 / 策略公式 / 跨源融合 / 滚动统计 (那是 factor/strategy 的事)。
+
+## 注册与状态管理
+
+- **事实源**: `matrix/*.py` 类属性 (代码) → `MatrixClassRegistry.discover()` 发现 → StateIndex
+  `scan_matrix()` 聚合 (matrix_class/owner_code/upstream) → `matrix_contract` 表 = 池侧回放契约
+  (从 class 投影)。
+- **class-first 分派**: `MatrixBuildExecutor.build(name)` 先查 `MatrixClassRegistry`, 命中走
+  `MatrixRunner`, 未命中回退 registry 契约 (共存迁移, 存量 matrix 触碰即迁)。
+
+## 目录纪律 / 操作规范 (给 agent + 人共读)
+
+1. 动任何 `matrix/<source>/*.py` 前先读本 README + 该 source 已有 dataset 文件, 判断新建 vs 追加类。
+2. 一个 matrix 对应一个全局唯一 `matrix_name`; 新增前确认不与既有 `.data/matrix` 产物 / 其他类重名。
+3. 构建走 `MatrixRunner` / `-m quant_core.matrix build`, **不手写 parquet/md 路径**。
+4. 消费走 `MatrixAdapter.get_matrix`, **不直接 `pd.read_parquet('.data/matrix/...')`**。
+
+## 禁忌
+
+- ❌ 在 `build()` 内 `df.to_parquet` / 手写 `.md` (必须 return frame 交 runner 落盘)。
+- ❌ 直接 `pd.read_parquet` / `to_parquet` `.data/matrix` 做消费或构建。
+- ❌ factor matrix 绕过 `build_factor_frame` (owner_code/rebuild_hint 会丢)。
+- ❌ 在 matrix 类里做跨源融合 / 滚动统计 / 中性化等研究特征。
+- ❌ 重复定义同 `matrix_name` (git 去重硬门, `MatrixClassRegistry` 会 raise)。
+- ❌ **在 `build()` 内逐日/逐 bar/逐行循环** (`iterrows` / `.apply(axis=1)` / `.map(lambda)`) —
+  matrix 构建是全量矢量计算 (pandas/numpy 面板操作一次成形), 逐 bar 防前视是 factor
+  `execute_factor` 的事; 代码归一用 `normalize_symbol_series` (unique 值矢量化)。
+- ❌ `matrix_name` 用计算值 (f-string/拼接) — 必须是字符串字面量 (AST 分派/审计事实源依赖字面量)。
+- ❌ 多产出类的 `outputs` 用生成式/推导式 — 必须类体内**内联展开** (逐项字面量调用, 如
+  `outputs = (_make_output("name_a", ...), _make_output("name_b", ...))`), 产出名才能被
+  AST 分派 (`resolve_matrix_class`) 与契约投影按名命中; 生成式声明的非主名会断供。
+
+## 上下游
+
+- **上游**: `.data/raw/<source>/` (raw dataset) + 其他 matrix (source_normalized/factor 依赖)。
+- **下游**: factor / strategy / web —— 只经 `MatrixAdapter.get_matrix`, 不 import matrix/ 构建代码。
+
+## 路线图
+
+- **M0 框架**: `quant_core.matrix` BaseMatrix + MatrixRunner + MatrixClassRegistry + meta_sync ✅
+- **M1 pilot**: raw_direct + raw_state 事件流 + factor-derived 各 1 个, 新旧产物数值对齐 ✅
+- **M2 增量迁移**: 触碰即迁 (raw 更新 / factor 依赖的活跃 matrix 优先)
+- **M3 全量收束**: 存量 matrix (含 remote_/whf_/mamba_ 归 derived) 全部 class 化 + contract 降级为投影

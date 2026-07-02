@@ -155,7 +155,7 @@ AQH_FACTOR_MAINT_JOBS=4 bin/factor_daily_maintenance.sh   # 因子层并行 4 �
 扩容后的默认网格会按 `all_market/000985.XSHG/932000.INDX/000852.XSHG/000906.XSHG/000905.XSHG/000300.XSHG/000016.XSHG/000510.XSHG`
 × `raw/neutralized` × `5D/10D/20D` 生成产物。需要缩小范围时显式传:
 调用侧 universe key 仍是 RiceQuant 指数代码；当前默认 membership 事实源回切到 GILD `cn_eq_index_members`。
-`all_market` 相对收益默认使用 `wind_cn_eq_index_wanda_1d_close`；指数池相对收益默认使用 `ricequant_cn_eq_index_quote_1d_close` 中的对应指数列。
+`all_market` 相对收益默认使用 `wind_cn_eq_index_wanda_1d_s_dq_close`；指数池相对收益默认使用 `ricequant_cn_eq_index_quote_1d_close` 中的对应指数列。
 默认固定首个可用调仓起点；如需多起点交错平均，显式加 `--fuzzy-rebalance-start`。
 
 ```bash

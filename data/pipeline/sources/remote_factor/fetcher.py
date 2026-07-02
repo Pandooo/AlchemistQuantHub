@@ -1,9 +1,11 @@
-"""远程三方因子拉取 + matrix 写入。
+"""远程三方因子拉取 (纯 raw 职责)。
 
-将远程因子值拉取到 AQH 数据层:
+将远程因子值拉取到 AQH raw 层:
   1. 从远程 MySQL 拉取 wide DataFrame (date × stock)
   2. 写入 .data/raw/remote_factor/<broker>/<factor>/score.parquet
-  3. 构建 matrix parquet + .md (MultiIndex(ann_date, biz_date))
+
+matrix 构建 (2026-07-02 起) 不在本模块: remote_* matrix 由 matrix/derived/remote_<broker>.py
+的 BaseMatrix 类构建 (executor class-first 分派), raw 更新后经 data-pipeline-update 血缘刷新。
 """
 
 from __future__ import annotations
@@ -97,137 +99,6 @@ def fetch_to_raw_incremental(
     return raw_path, added
 
 
-def build_matrix(
-    broker: str,
-    factor_code: str,
-    raw_path: Path | None = None,
-    overwrite: bool = False,
-) -> Path:
-    """从 raw 构建 matrix (MultiIndex(ann_date, biz_date))。返回 matrix parquet 路径。"""
-    data_root = _get_data_root()
-    matrix_name = f"remote_{broker}_{factor_code.lower()}"
-    matrix_path = data_root / "matrix" / f"{matrix_name}.parquet"
-
-    if matrix_path.exists() and not overwrite:
-        logger.info("Matrix 已存在: %s, 跳过", matrix_path)
-        return matrix_path
-
-    if raw_path is None:
-        raw_path = data_root / "raw" / "remote_factor" / broker / factor_code.lower() / "score.parquet"
-    if not raw_path.exists():
-        raise FileNotFoundError(f"Raw 不存在: {raw_path}")
-
-    wide = pd.read_parquet(raw_path)
-    wide.index = wide.index.astype(str)
-
-    mi = pd.MultiIndex.from_arrays(
-        [wide.index, wide.index],
-        names=["ann_date", "biz_date"],
-    )
-    wide.index = mi
-
-    matrix_path.parent.mkdir(parents=True, exist_ok=True)
-    wide.to_parquet(matrix_path)
-    logger.info("Matrix 写入: %s (%d dates × %d stocks)", matrix_path, *wide.shape)
-
-    _write_matrix_md(matrix_name, broker, factor_code, wide, data_root)
-    return matrix_path
-
-
-def _write_matrix_md(
-    matrix_name: str,
-    broker: str,
-    factor_code: str,
-    wide: pd.DataFrame,
-    data_root: Path,
-) -> None:
-    """写 matrix 的 .md 元数据文档 (4 节强制)。"""
-    md_path = data_root / "matrix" / f"{matrix_name}.md"
-    dates = wide.index.get_level_values("ann_date")
-    n_stocks = wide.shape[1]
-
-    broker_names = {"gf": "广发证券", "zxjt": "中信建投", "hy": "华源证券", "df": "东方证券", "fz": "方正证券"}
-    broker_cn = broker_names.get(broker, broker)
-
-    content = f"""---
-matrix_name: {matrix_name}
-source: remote_factor/{broker}
-category: third_party_score
-frequency: D
-market: cn
-asset: eq_stock
----
-
-> 上游: [[remote_factor/{broker}/{factor_code.lower()}/README|raw 数据]]
-
-## 1. 概要
-
-| 属性 | 值 |
-|------|-----|
-| 名称 | `{matrix_name}` |
-| 数据源 | {broker_cn} 远程因子池 |
-| 因子代码 | `{factor_code}` |
-| 频率 | 日频 |
-| 分区 | 无 (单文件) |
-| Index | `MultiIndex(ann_date, biz_date)` (ann==biz, 因子无公告延迟) |
-
-## 2. 字段
-
-| 列 | 类型 | 说明 |
-|-----|------|------|
-| `<stock_code>` | float64 | 股票 Wind 代码作列名, 值为因子值 |
-
-## 3. 时间覆盖
-
-| 指标 | 值 |
-|------|-----|
-| 起始日期 | {dates.min()} |
-| 结束日期 | {dates.max()} |
-| 交易日数 | {len(dates)} |
-| 股票数 | {n_stocks} |
-
-## 4. 使用限制
-
-- 第三方预计算因子值, origin=`third_party_score`
-- ann_date == biz_date (无公告延迟, 因子值当日可用)
-- 股票代码为 Wind 格式 (XXXXXX.SZ/SH)
-"""
-    md_path.write_text(content, encoding="utf-8")
-    logger.info("Matrix .md 写入: %s", md_path)
-
-
-def fetch_and_build(
-    broker: str,
-    factor_code: str,
-    start: str = "20100101",
-    end: str = "20261231",
-    overwrite: bool = False,
-) -> Path:
-    """一步完成: 拉取 → raw → matrix。返回 matrix 路径。"""
-    raw_path = fetch_to_raw(broker, factor_code, start=start, end=end, overwrite=overwrite)
-    return build_matrix(broker, factor_code, raw_path=raw_path, overwrite=overwrite)
-
-
-def batch_fetch_and_build(
-    broker: str,
-    factor_codes: list[str],
-    start: str = "20100101",
-    end: str = "20261231",
-    overwrite: bool = False,
-) -> dict[str, Path]:
-    """批量拉取多个因子。"""
-    results = {}
-    for fc in factor_codes:
-        try:
-            path = fetch_and_build(broker, fc, start=start, end=end, overwrite=overwrite)
-            results[fc] = path
-            logger.info("✅ %s.%s → %s", broker, fc, path)
-        except Exception as e:
-            logger.error("❌ %s.%s 失败: %s", broker, fc, e)
-            results[fc] = None
-    return results
-
-
 def refresh_standard_seeds(
     brokers: list[str] | None = None,
     *,
@@ -269,7 +140,8 @@ def refresh_standard_seeds(
             # 每因子拉取超时兜底 (FZ SDK 无 socket 超时, 曾卡死 40min 阻塞整批)。
             # 不用 with: shutdown(wait=False) 避免退出时等卡死线程 (线程泄漏可接受,
             # 超时即跳过该因子, 整批不被单点拖死)。
-            from concurrent.futures import ThreadPoolExecutor, TimeoutError as _Timeout
+            from concurrent.futures import ThreadPoolExecutor
+            from concurrent.futures import TimeoutError as _Timeout
             _pool = ThreadPoolExecutor(max_workers=1)
             _fut = _pool.submit(fetch_to_raw_incremental, broker, factor, lookback_days=lookback_days, end=end)
             try:

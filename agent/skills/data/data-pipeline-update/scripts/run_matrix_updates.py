@@ -24,16 +24,7 @@ import plan_matrix_updates
 
 from quant_core.data.matrix.executor import MatrixBuildExecutor
 
-
 PLANNED_STATUSES = {"auto_ready", "derived_auto_ready"}
-MULTI_OUTPUT_EXTERNAL_CONTRACTS = {
-    "gild_fund_portfolio_quarterly",
-    "gild_holding_stat_qfii",
-    "gogoal_industry_analyst_monthly",
-    "gogoal_industry_analyst_monthly_ma7",
-    "wind_fund_stock_portfolio_team",
-    "wind_stock_valinfo_direct",
-}
 
 
 def _matrix_root(project_root: Path) -> Path:
@@ -111,7 +102,9 @@ def run(
     nodes = [node for node in nodes if _node_changed_since(node, since)]
     nodes = sorted(nodes, key=_priority)
     results: list[dict[str, Any]] = []
-    external_results_by_contract: dict[str, dict[str, Any]] = {}
+    # 多产出去重 (通用): 一次 run_plan_node 可能落多个 parquet (class 多产出 / 多输出契约),
+    # 后续 node 的 code 若已被之前某次构建覆盖 → 直接复用, 不重复 build 整类。
+    built_codes: set[str] = set()
     executor = MatrixBuildExecutor(
         matrix_root=_matrix_root(project_root),
         temp_matrix_root=project_root / ".data" / "temp_matrix",
@@ -119,16 +112,13 @@ def run(
     )
     for node in nodes:
         try:
-            contract_id = str(node.get("contract_id") or "")
-            if execute and contract_id in external_results_by_contract:
-                detail = {
-                    "status": "done_reused_external",
-                    "original": external_results_by_contract[contract_id],
-                }
+            if execute and node["code"] in built_codes:
+                detail = {"status": "done_reused_multi_output"}
             else:
                 detail = executor.run_plan_node(node, execute=execute)
-                if execute and contract_id in MULTI_OUTPUT_EXTERNAL_CONTRACTS:
-                    external_results_by_contract[contract_id] = detail.copy()
+                if execute:
+                    for path in detail.get("paths") or []:
+                        built_codes.add(Path(path).stem)
             status = detail.pop("status", "done")
         except Exception as exc:  # noqa: BLE001
             status = "failed"

@@ -1,43 +1,16 @@
-"""Stable matrix interface.
+# shim (2026-07-02): 实现已迁 quant_core.matrix; 本文件仅向后兼容, 新代码请用新路径。
+# ruff: noqa: F403, F405 — shim 依赖 star re-export, __all__ 名单由 quant_core.matrix 保证
+"""Deprecated shim — matrix 层实现已统一迁至 ``quant_core.matrix``。
 
-This package is the public matrix gate for applications and agents.  Existing
-``quant_core.data.adapter`` modules remain the low-level implementation layer.
+本包 (含各子模块 ``quant_core.data.matrix.<mod>``) 仅保留 re-export 以兼容
+存量 import; 新代码请直接使用 ``quant_core.matrix``。
 """
 
-from quant_core.data.adapter import (
-    BASE_MATRIX_CLASSES,
-    TEMP_MATRIX_CLASS,
-    MatrixAdapter,
-    MatrixAdmissionError,
-    MatrixCatalog,
-    MatrixGovernanceError,
-    MatrixUpdater,
-    TempMatrixCatalog,
-    TempMatrixMissing,
-    TempMatrixStale,
-    default_temp_matrix_root,
-    is_temp_matrix_name,
-    rebuild_catalog,
-    rebuild_temp_catalog,
-    validate_matrix_admission,
-)
-from quant_core.data.matrix.auditor import MatrixAuditFinding, MatrixAuditReport, MatrixAuditor
-from quant_core.data.matrix.builder import MatrixBuilder
-from quant_core.data.matrix.delete import (
-    MatrixDeleteError,
-    MatrixDeletePlan,
-    MatrixDeleteResult,
-    MatrixDeleter,
-    delete_matrix,
-)
-from quant_core.data.matrix.ensure import MatrixEnsureError, MatrixEnsureResult, ensure_matrix
-from quant_core.data.matrix.executor import (
-    MatrixBuildError,
-    MatrixBuildExecutor,
-    MatrixBuildRegistry,
-    MatrixBuildResult,
-)
-from quant_core.data.matrix.sync import MatrixSyncResult, post_matrix_operation
+from quant_core.matrix import *  # noqa: F401,F403
+
+# 旧路径语义保持: 本包历史导出 governance 校验版 BASE_MATRIX_CLASSES (set);
+# quant_core.matrix 包级导出的是 class-base 契约版 (tuple), 此处显式覆盖回旧语义。
+from quant_core.matrix.matrix_governance import BASE_MATRIX_CLASSES, TEMP_MATRIX_CLASS  # noqa: F401
 
 __all__ = [
     "MatrixAdapter",
