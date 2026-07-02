@@ -417,7 +417,7 @@ class RqPipeline:
 
         # Schema 一致性检查
         cached_years = self.storage.get_cached_years(name)
-        if cached_years:
+        if cached_years and not ds_cfg.get("allow_schema_drift", False):
             schemas = {}
             for y in cached_years:
                 info = self.storage.get_schema_info(name, y)

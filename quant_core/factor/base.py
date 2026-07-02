@@ -385,7 +385,7 @@ class BaseFactor:
     market: str = ""
     frequency: str = ""
     description: str = ""
-    # ★ 2026-05-12: 因子来源 (类属性, 默认 'matrix_derived').
+    # ★ 因子来源 (类属性, 默认 'matrix_derived').
     # research/standard 因子在 factor.py 内显式覆盖, 与 StateIndex 中 origin 字段保持一致.
     # 取值: 'research_replication' / 'matrix_derived' / 'self_built' / 'third_party_score'.
     origin: str = "matrix_derived"

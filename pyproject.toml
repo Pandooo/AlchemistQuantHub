@@ -46,6 +46,7 @@ dependencies = [
   "pymysql>=1.2.0",
   "factor-reader>=0.1.0",
   "psycopg[binary]>=3.3.4",
+  "pandas-stubs~=2.3.3",
 ]
 
 [project.optional-dependencies]
