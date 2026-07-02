@@ -104,7 +104,23 @@ def _build_parser() -> argparse.ArgumentParser:
     catalog = sub.add_parser("catalog-rebuild", help="rebuild base or temp matrix catalog")
     catalog.add_argument("--temp", action="store_true")
     catalog.set_defaults(func=_cmd_catalog_rebuild)
+
+    classes = sub.add_parser("classes", help="list registered class-base matrices (matrix/<source>/*.py)")
+    classes.add_argument("--source", default=None, help="filter by data source")
+    classes.set_defaults(func=_cmd_classes)
     return parser
+
+
+def _cmd_classes(args: argparse.Namespace) -> dict[str, Any]:
+    from quant_core.matrix.matrix_class_registry import MatrixClassRegistry
+
+    reg = MatrixClassRegistry().discover(strict=False)
+    entries = [
+        e.to_catalog_dict()
+        for e in reg.list_matrices()
+        if not args.source or e.source == args.source
+    ]
+    return {"count": len(entries), "classes": entries}
 
 
 def _cmd_routes(args: argparse.Namespace) -> dict[str, str]:

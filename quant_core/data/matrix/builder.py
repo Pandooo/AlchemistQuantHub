@@ -401,6 +401,10 @@ def _frame_time_range(matrix_df: pd.DataFrame) -> str | None:
         else:
             values = idx.get_level_values(idx.names[-1])
     else:
+        # 非日期索引 (RangeIndex / 整数位置索引, 如事件长表) 不推断时间范围 —
+        # 否则 pd.to_datetime 会把 0,1,2... 误当纳秒推出 1970 的伪范围。
+        if isinstance(idx, pd.RangeIndex) or pd.api.types.is_integer_dtype(idx):
+            return None
         values = idx
     try:
         dates = pd.DatetimeIndex(pd.to_datetime(values)).dropna()

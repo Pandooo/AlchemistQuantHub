@@ -1,6 +1,6 @@
 ---
 name: matrix
-description: matrix 层唯一总入口 — 定义 base (raw_direct/raw_state/source_normalized/factor) / temp matrix 边界, 调度 quant_core.data.matrix 的 MatrixAdapter / MatrixBuilder (含 build_factor_frame) / MatrixUpdater / MatrixAuditor / delete_matrix / CLI。触发词：/auto-data:matrix、构建/查询/更新/删除/审计 matrix。插件：auto-data
+description: matrix 层唯一总入口 — class-base 注册 (matrix/<source>/*.py BaseMatrix 子类) + 定义 base (raw_direct/raw_state/source_normalized/factor) / temp matrix 边界, 调度 quant_core.matrix (MatrixRunner / MatrixClassRegistry) 与 quant_core.data.matrix (MatrixAdapter / MatrixBuilder / MatrixUpdater / MatrixAuditor / delete_matrix) / CLI。触发词：/auto-data:matrix、构建/查询/更新/删除/审计 matrix、写 matrix 脚本。插件：auto-data
 argument-hint: [操作: routes | list | inspect | get | build | stale | delete | audit | catalog-rebuild]
 allowed-tools: [Read, Glob, Grep, Bash, Edit, AskUserQuestion]
 phase: forward
@@ -42,6 +42,52 @@ CLI 统一入口:
 .venv/bin/python3 -m quant_core.data.matrix <command> ...
 .venv/bin/python3 -m quant_core.matrix <command> ...
 ```
+
+## 0. class-base 构建 (matrix/ 子项目) — 首选路径
+
+matrix 构建代码收敛到 git 层 `matrix/` 子项目 (按数据源组织, 与 factor/strategy 平级)。
+每个 matrix 由一个 `class XXX(BaseMatrix)` 声明式注册, 写、用分离、可审计、git 去重。
+**完整 harness 规范见 [`matrix/README.md`](../../../../matrix/README.md)** —— 动 matrix.py 前必读。
+
+三块操作指引:
+
+**(1) 写 matrix.py 脚本** (`matrix/<source>/<dataset>.py`, 一 dataset 一文件多类):
+- `raw_direct`: 不覆盖 `build()`, 声明 `form` + `fields_spec` + `raw_dataset`/`raw_cache_dir` + `dependencies(raw)`。
+- `raw_state` / `source_normalized` / `factor`: 覆盖 `build(self, ctx)` 返回预成形 frame
+  (`ctx.load_raw(dep)` 装全量 raw / `ctx.load_matrix(name)` 读上游)。
+  `source_normalized` 必填 `derivation`; `factor` 必填 `owner_code` + `rebuild_hint`, 依赖用 `ref_type="matrix"`。
+- **禁止**在 `build()` 内 `df.to_parquet` —— return frame 交 `MatrixRunner` 落盘。
+- **全量矢量计算**: build 一次拿全量 raw, pandas/numpy 面板操作一次成形; 禁止逐日/逐行循环
+  (`iterrows`/`.apply(axis=1)`/`.map(lambda)`); 代码归一用 `normalize_symbol_series`。
+  `matrix_name` 必须是字符串字面量 (AST 分派依赖)。
+- 运行: `MatrixRunner().run(Cls)` 或 `.venv/bin/python3 -m quant_core.matrix build <matrix_name>`。
+
+```python
+from quant_core.matrix import BaseMatrix, MatrixDependency
+
+class DividendEventMatrix(BaseMatrix):
+    matrix_name = "ricequant_cn_eq_stock_dividend_event"
+    matrix_class = "raw_state"; source = "ricequant"; author = "panyue"
+    matrix_source = "ricequant.cn_cs_dividend - 分红事件流"; transform_desc = "..."
+    time_range_col = "ex_dividend_date"
+    dependencies = (MatrixDependency(ref=".data/raw/ricequant/cn_cs_dividend",
+                                     ref_type="raw", fields=("secu_code", "ex_dividend_date", ...)),)
+    def build(self, ctx):
+        raw = ctx.load_raw(self.dependencies[0]); ...; return df
+```
+
+**(2) *.md & *.parquet 探测** (消费/新建前先探):
+- `-m quant_core.matrix classes [--source S]` 列已注册 class; `list` 列 .data/matrix 产物名。
+- `inspect <name>` / `get <name> --T <date>` 查产物; **读 `.data/matrix/<name>.md` 4 节** 判断字段语义 / PIT / 局限 / 替代源。
+- 判断某 matrix 是已存在 (查 list) 还是需新建 (查 classes + `MatrixClassRegistry`)。
+
+**(3) quant_core.matrix 工具**:
+- `MatrixRunner` (class 构建) / `MatrixClassRegistry` (类发现, 全局 matrix_name 唯一去重) / `md_meta_from_matrix_class`。
+- `MatrixAdapter` (读) / `MatrixBuilder` (底层写) / `MatrixBuildExecutor` (registry 回放, `build` 已 class-first 分派) / `MatrixUpdater` / `MatrixAuditor` / `delete_matrix`。
+
+> **class-first 分派**: `-m quant_core.matrix build <name>` 与 `MatrixBuildExecutor.build` 先查
+> `MatrixClassRegistry` 命中走 class, 未命中回退 registry 契约 (共存迁移; 存量 matrix 触碰即迁)。
+> 下面 §1-§7 是 registry 契约路径 (存量) 的定义与 CLI, 新 matrix 优先走本节 class-base。
 
 ## 1. Matrix 定义
 

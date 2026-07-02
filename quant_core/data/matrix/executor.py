@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import re
 import sys
-import warnings
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -23,9 +22,29 @@ from quant_core.data.adapter.event_state import sparse_observation_asof_to_calen
 from quant_core.data.adapter.matrix_governance import is_temp_matrix_name
 from quant_core.data.adapter.matrix_query import MatrixAdapter
 from quant_core.data.matrix.builder import MatrixBuilder
+from quant_core.data.matrix.raw_loader import (
+    MatrixBuildError,
+    load_raw_frame,
+)
+from quant_core.data.matrix.raw_loader import (
+    apply_derive_field as _apply_derive_field,  # noqa: F401 — 旧私有名 re-export (测试/外部兼容)
+)
+from quant_core.data.matrix.raw_loader import (
+    apply_loader_ops as _apply_loader_ops,  # noqa: F401
+)
+from quant_core.data.matrix.raw_loader import (
+    apply_row_filters as _apply_row_filters,  # noqa: F401
+)
+from quant_core.data.matrix.raw_loader import (
+    complete_snapshot_symbols as _complete_snapshot_symbols,  # noqa: F401
+)
+from quant_core.data.matrix.raw_loader import (
+    loader_row_filters as _loader_row_filters,  # noqa: F401
+)
+from quant_core.data.matrix.raw_loader import (
+    read_raw_files as _read_raw_files,  # noqa: F401
+)
 from quant_core.data.matrix.sync import MatrixSyncResult, infer_project_root, post_matrix_operation
-from quant_core.data.raw_layer import RawCatalog
-
 
 PLANNED_STATUSES = {"auto_ready", "derived_auto_ready"}
 MULTI_OUTPUT_EXTERNAL_CONTRACTS = {
@@ -103,10 +122,6 @@ def supports_custom_build(contract_id: str) -> bool:
     """build 节缺失的契约能否由 MatrixBuildExecutor 自动重建 (custom builder 路径)。"""
     return contract_id in CUSTOM_BUILDER_CONTRACTS
 _EXACT_PLACEHOLDER_RE = re.compile(r"^\{([A-Za-z_][A-Za-z0-9_]*)\}$")
-
-
-class MatrixBuildError(RuntimeError):
-    """Raised when a registry-backed matrix build cannot be executed."""
 
 
 @dataclass(frozen=True)
@@ -304,6 +319,12 @@ class MatrixBuildExecutor:
         if path.exists() and not force:
             return MatrixBuildResult(name=name, status="exists", paths=(path,))
 
+        # ★ class-first 分派: git 层 matrix/<source>/*.py 注册了 BaseMatrix 类 → 走
+        #   MatrixRunner (class = 事实源); 未命中则回退 registry 契约路径 (共存迁移)。
+        class_result = self._try_class_build(name, force=force)
+        if class_result is not None:
+            return class_result
+
         seen = set(_seen or set())
         if name in seen:
             raise MatrixBuildError(f"matrix build dependency cycle: {' -> '.join([*seen, name])}")
@@ -326,6 +347,30 @@ class MatrixBuildExecutor:
 
         return self._build_custom(name, matched.id, execute=True)
 
+    def _try_class_build(self, name: str, *, force: bool) -> MatrixBuildResult | None:
+        """class-first 分派: matrix/<source>/*.py 命中 BaseMatrix 类 → MatrixRunner。
+
+        走 AST 定位快路径 (resolve_matrix_class): 只 import 命中的单个文件, 不执行
+        无关 matrix/*.py 的模块代码。未命中 / matrix 目录不存在 / 定位出错 → 返回
+        None (回退 registry 契约路径)。
+        """
+        try:
+            from quant_core.matrix.matrix_class_registry import resolve_matrix_class
+
+            matrix_cls = resolve_matrix_class(name)
+        except Exception:  # noqa: BLE001 — class 层不可用不应拖垮 registry 路径
+            return None
+        if matrix_cls is None:
+            return None
+        from quant_core.matrix.runner import MatrixRunner
+
+        runner = MatrixRunner(
+            matrix_root=self.matrix_root,
+            temp_matrix_root=self.temp_matrix_root,
+            project_root=self.project_root,
+        )
+        return runner.run(matrix_cls, force=force)
+
     def run_plan_node(self, node: dict[str, Any], *, execute: bool) -> dict[str, Any]:
         """Execute a data-pipeline-update matrix node through the core executor."""
 
@@ -333,6 +378,14 @@ class MatrixBuildExecutor:
         status = str(node.get("contract_status") or "")
         contract_id = str(node.get("contract_id") or "")
         build_spec = node.get("build_spec")
+
+        # ★ class-first 分派 (与 build() 对齐): 已 class 化的 matrix, 增量更新也必须
+        #   走 class 路径 — 否则 data-pipeline-update 会用旧契约/旧脚本配方悄悄覆盖
+        #   类产物 (双轨漂移)。dry-run 只报告命中, 不执行。
+        class_detail = self._try_class_plan_node(code, execute=execute)
+        if class_detail is not None:
+            class_detail.setdefault("contract_id", contract_id)
+            return class_detail
 
         if status == "derived_auto_ready":
             detail = self._run_derived_plan_node(code, build_spec or {}, execute=execute)
@@ -350,6 +403,37 @@ class MatrixBuildExecutor:
         if custom.sync:
             detail.setdefault("sync", custom.sync.to_dict())
         return detail
+
+    def _try_class_plan_node(self, code: str, *, execute: bool) -> dict[str, Any] | None:
+        """run_plan_node 的 class-first 前置: 命中 BaseMatrix 类 → MatrixRunner 重建。
+
+        未命中 / class 层不可用 → None (回退契约路径)。
+        """
+        try:
+            from quant_core.matrix.matrix_class_registry import resolve_matrix_class
+
+            matrix_cls = resolve_matrix_class(code)
+        except Exception:  # noqa: BLE001
+            return None
+        if matrix_cls is None:
+            return None
+        if not execute:
+            return {"status": "dry_run_class", "class": matrix_cls.__name__}
+        from quant_core.matrix.runner import MatrixRunner
+
+        runner = MatrixRunner(
+            matrix_root=self.matrix_root,
+            temp_matrix_root=self.temp_matrix_root,
+            project_root=self.project_root,
+        )
+        result = runner.run(matrix_cls)
+        return {
+            "status": "done",
+            "built_via": "class",
+            "class": matrix_cls.__name__,
+            "paths": [str(path) for path in result.paths],
+            "time_range": self._matrix_time_range(self.matrix_root / f"{code}.parquet"),
+        }
 
     def _build_raw_full(
         self,
@@ -780,50 +864,13 @@ class MatrixBuildExecutor:
         start: pd.Timestamp | None,
         require_files: bool,
     ) -> pd.DataFrame:
-        raw_spec = None
-        if build_spec.get("raw_dataset"):
-            raw_spec = RawCatalog(
-                raw_root=self.project_root / ".data" / "raw",
-            ).get(str(build_spec["raw_dataset"]))
-
-        loader = dict(build_spec.get("loader") or {})
-        if build_spec.get("row_filter") and not loader.get("row_filter"):
-            loader["row_filter"] = build_spec["row_filter"]
-        columns = loader.get("select_columns")
-        raw_cache_dir = str(raw_spec.cache_dir) if raw_spec is not None else str(build_spec["raw_cache_dir"])
-        dataset_dir = self.project_root / ".data" / "raw" / raw_cache_dir
-        df = _read_raw_files(
-            dataset_dir,
-            columns=columns,
+        """Thin wrapper — 装载实现已抽到 ``raw_loader.load_raw_frame`` (class-base runner 共用)。"""
+        return load_raw_frame(
+            build_spec,
+            project_root=self.project_root,
             start=start,
-            row_filters=_loader_row_filters(loader),
             require_files=require_files,
         )
-        date_col = str(raw_spec.date_col) if raw_spec is not None else str(build_spec.get("date_col") or "")
-        if start is not None and date_col and date_col in df.columns and not df.empty:
-            dates = pd.to_datetime(df[date_col], errors="coerce")
-            df = df[dates >= start]
-        unique_key = raw_spec.unique_key if raw_spec is not None else build_spec.get("unique_key", [])
-        present = [key for key in unique_key if key in df.columns]
-        missing = [key for key in unique_key if key not in df.columns]
-        if present and not df.empty:
-            if missing:
-                # ★ 截断键去重防塌缩: 配置的 unique_key 引用了 (按列裁剪后的) df 中
-                # 不存在的列 —— 典型是 raw_registry 沿用 A 股口径的 `secu_code` 键, 而本
-                # matrix 实际按 `underlying_symbol` (期货品种) 等其它列分维。此时若用截断后
-                # 的部分键去重, 残键可能退化成 `[date]` 单键, 静默把 symbol 维度塌缩成每个
-                # 截面日期仅留一行。改为跳过这次冗余去重, 交由 form handler 按其权威 grain
-                # (ann/biz + symbol_col) 在 pivot 前去重 (5 个 handler 均自带去重)。
-                warnings.warn(
-                    f"[_load_raw] unique_key {list(unique_key)} 含 df 不存在的列 {missing} "
-                    f"(df 列: {list(df.columns)}); 跳过截断键去重以免塌缩维度, "
-                    f"交由 form handler 按 (date, symbol) grain 去重。请核对 raw_registry "
-                    f"unique_key 与本 matrix 的 symbol_col 是否一致。",
-                    stacklevel=2,
-                )
-            else:
-                df = df.drop_duplicates(subset=present, keep="last")
-        return _apply_loader_ops(df, loader, date_col=date_col)
 
     def _prepare_fields_spec(self, fields_spec: dict[str, Any], *, seen: set[str]) -> dict[str, Any]:
         spec = dict(fields_spec)
@@ -1051,265 +1098,6 @@ def _render_value(value: Any, context: dict[str, Any]) -> Any:
     if isinstance(value, dict):
         return {key: _render_value(item, context) for key, item in value.items()}
     return value
-
-
-def _read_raw_files(
-    dataset_dir: Path,
-    *,
-    columns: list[str] | None,
-    start: pd.Timestamp | None,
-    row_filters: list[dict[str, Any]] | None,
-    require_files: bool,
-) -> pd.DataFrame:
-    files = sorted(dataset_dir.glob("*.parquet"))
-    if start is not None:
-        selected: list[Path] = []
-        for path in files:
-            if path.stem.isdigit():
-                if int(path.stem) >= int(start.year):
-                    selected.append(path)
-            else:
-                selected.append(path)
-        files = selected
-    if not files:
-        if require_files:
-            raise MatrixBuildError(f"raw 目录无 parquet: {dataset_dir}")
-        return pd.DataFrame(columns=columns or [])
-    frames: list[pd.DataFrame] = []
-    for path in files:
-        if columns is None:
-            part = pd.read_parquet(path)
-        else:
-            import pyarrow.parquet as pq
-
-            names = set(pq.read_schema(path).names)
-            available = [col for col in columns if col in names]
-            part = pd.read_parquet(path, columns=available) if available else pd.DataFrame()
-            for col in columns:
-                if col not in part.columns:
-                    part[col] = pd.NA
-            part = part[columns]
-        if row_filters:
-            part = _apply_row_filters(part, row_filters)
-        frames.append(part)
-    return pd.concat(frames, ignore_index=True) if len(frames) > 1 else frames[0].copy()
-
-
-def _loader_row_filters(loader: dict[str, Any]) -> list[dict[str, Any]]:
-    row_filters: list[dict[str, Any]] = []
-    row_filter = loader.get("row_filter")
-    if row_filter:
-        row_filters.append(row_filter)
-    row_filters.extend(loader.get("row_filters") or [])
-    return row_filters
-
-
-def _apply_row_filters(df: pd.DataFrame, row_filters: list[dict[str, Any]]) -> pd.DataFrame:
-    for row_filter in row_filters:
-        column = row_filter.get("column")
-        if column in df.columns:
-            series = df[column].astype(str)
-            if "contains" in row_filter:
-                df = df[series.str.contains(str(row_filter["contains"]), na=False)]
-            if "equals" in row_filter:
-                df = df[series == str(row_filter["equals"])]
-            if "regex" in row_filter:
-                df = df[series.str.match(str(row_filter["regex"]), na=False)]
-    return df
-
-
-def _apply_loader_ops(
-    df: pd.DataFrame,
-    loader: dict[str, Any],
-    *,
-    date_col: str | None,
-) -> pd.DataFrame:
-    df = _apply_row_filters(df, _loader_row_filters(loader))
-
-    # melt: 宽表 (id_col + N 指标列) → 长表 (id_col, var_col, value_col)。
-    # 对应 raw README matrix_schema 的 `symbol_col: _wide_indicator` 宽表形态,
-    # melt 后即可走标准 OTV handler (var 维当 symbol)。
-    melt_spec = loader.get("melt")
-    if melt_spec:
-        id_col = str(melt_spec["id_col"])
-        var_col = str(melt_spec.get("var_col", "indicator"))
-        value_col = str(melt_spec.get("value_col", "value"))
-        value_columns = melt_spec.get("value_columns")  # 省略 = id_col 外全部列
-        cols = [c for c in (value_columns or [c for c in df.columns if c != id_col]) if c in df.columns]
-        df = df.melt(id_vars=[id_col], value_vars=cols, var_name=var_col, value_name=value_col)
-
-    add_constant = loader.get("add_constant_field")
-    if add_constant:
-        df = df.copy()
-        df[str(add_constant["field"])] = add_constant.get("value", 1.0)
-
-    derive_fields = []
-    derive_field = loader.get("derive_field")
-    if derive_field:
-        derive_fields.append(derive_field)
-    derive_fields.extend(loader.get("derive_fields") or [])
-    for derive_field in derive_fields:
-        df = _apply_derive_field(df, derive_field, date_col=date_col)
-
-    rename_field = loader.get("rename_field")
-    if rename_field:
-        col_from = str(rename_field["from"])
-        col_to = str(rename_field["to"])
-        if col_from in df.columns and col_from != col_to:
-            df = df.rename(columns={col_from: col_to})
-
-    unit_scale_spec = loader.get("unit_scale")
-    if unit_scale_spec:
-        scale_field = str(unit_scale_spec["field"])
-        scale_factor = float(unit_scale_spec.get("factor", 1.0))
-        if scale_field in df.columns and scale_factor != 1.0:
-            df[scale_field] = pd.to_numeric(df[scale_field], errors="coerce") * scale_factor
-
-    dropna_subset = [col for col in loader.get("dropna_subset") or [] if col in df.columns]
-    if dropna_subset:
-        preserve_latest = pd.DataFrame()
-        if loader.get("preserve_watermark_rows") and date_col and date_col in df.columns and not df.empty:
-            dates = pd.to_datetime(df[date_col], errors="coerce")
-            latest = dates.max()
-            if pd.notna(latest):
-                preserve_latest = df.loc[dates == latest].copy()
-        df = df.dropna(subset=dropna_subset)
-        if not preserve_latest.empty:
-            remaining_dates = (
-                pd.to_datetime(df[date_col], errors="coerce")
-                if date_col in df.columns and not df.empty
-                else pd.Series(dtype="datetime64[ns]")
-            )
-            latest = pd.to_datetime(preserve_latest[date_col], errors="coerce").max()
-            if pd.notna(latest) and (remaining_dates.empty or not bool((remaining_dates == latest).any())):
-                df = pd.concat([df, preserve_latest], ignore_index=True)
-
-    dedupe_subset = [col for col in loader.get("drop_duplicates_subset") or [] if col in df.columns]
-    if dedupe_subset:
-        df = df.drop_duplicates(subset=dedupe_subset, keep="last")
-
-    complete = loader.get("complete_snapshot_symbols")
-    if complete:
-        df = _complete_snapshot_symbols(df, complete, date_col=date_col)
-
-    return df.reset_index(drop=True)
-
-
-def _apply_derive_field(
-    df: pd.DataFrame,
-    derive_field: dict[str, Any],
-    *,
-    date_col: str | None,
-) -> pd.DataFrame:
-    name = str(derive_field.get("name") or "")
-    if name == "coalesce":
-        sources = [str(col) for col in derive_field.get("sources") or []]
-        if not sources:
-            raise MatrixBuildError(f"{name} requires non-empty sources")
-        missing = [col for col in sources if col not in df.columns]
-        if missing:
-            raise MatrixBuildError(f"{name} missing raw columns: {missing}")
-        target = str(derive_field.get("field") or sources[0])
-        out = df.copy()
-        result = pd.Series(pd.NA, index=out.index, dtype="object")
-        for source in sources:
-            values = out[source].astype("object")
-            if pd.api.types.is_string_dtype(out[source].dtype) or out[source].dtype == object:
-                text = out[source].astype("string").str.strip()
-                values = values.mask(text.isin(["", "nan", "NaT", "None", "<NA>"]))
-            result = result.combine_first(values)
-        out[target] = result
-        return out
-    if name == "date_days_since_epoch":
-        source = str(derive_field.get("source") or date_col or "")
-        if source not in df.columns:
-            raise MatrixBuildError(f"{name} missing raw column: {source}")
-        target = str(derive_field.get("field") or f"{source}_days")
-        dates = pd.to_datetime(df[source], errors="coerce")
-        out = df.copy()
-        out[target] = (dates - pd.Timestamp("1970-01-01")).dt.days
-        return out
-    if name == "year_end_date_from_year":
-        source = str(derive_field.get("source") or "")
-        if source not in df.columns:
-            raise MatrixBuildError(f"{name} missing raw column: {source}")
-        target = str(derive_field.get("field") or f"{source}_date")
-        years = pd.to_numeric(df[source], errors="coerce").astype("Int64")
-        out = df.copy()
-        out[target] = pd.to_datetime(years.astype("string") + "-12-31", errors="coerce")
-        return out
-    if name == "symbol_from_code_exchange":
-        code_col = str(derive_field.get("code") or "")
-        exchange_col = str(derive_field.get("exchange") or "")
-        if code_col not in df.columns or exchange_col not in df.columns:
-            raise MatrixBuildError(f"{name} missing raw columns: {[code_col, exchange_col]}")
-        target = str(derive_field.get("field") or "symbol")
-        codes = df[code_col].astype(str).str.strip().str.zfill(6)
-        exchanges = df[exchange_col].astype(str).str.strip().str.upper()
-        out = df.copy()
-        out[target] = codes + "." + exchanges
-        return out
-    if name == "report_key_from_year_id":
-        year_col = str(derive_field.get("year") or "")
-        id_col = str(derive_field.get("id") or "")
-        if year_col not in df.columns or id_col not in df.columns:
-            raise MatrixBuildError(f"{name} missing raw columns: {[year_col, id_col]}")
-        target = str(derive_field.get("field") or "report_key")
-        years_num = pd.to_numeric(df[year_col], errors="coerce").astype("Int64")
-        ids_num = pd.to_numeric(df[id_col], errors="coerce").astype("Int64")
-        valid = years_num.notna() & ids_num.notna()
-        keys = pd.Series(pd.NA, index=df.index, dtype="string")
-        keys.loc[valid] = years_num.astype("string").loc[valid] + ":" + ids_num.astype("string").loc[valid]
-        out = df.copy()
-        out[target] = keys
-        return out
-    if name == "curve_key_from_curve_term":
-        required = {"curve_code", "yield_type_code", "years_to_maturity"}
-        missing = sorted(required.difference(df.columns))
-        if missing:
-            raise MatrixBuildError(f"{name} missing raw columns: {missing}")
-        out = df.copy()
-        target = str(derive_field.get("field") or "curve_key")
-        curve = pd.to_numeric(out["curve_code"], errors="coerce").astype("Int64").astype(str)
-        ytype = pd.to_numeric(out["yield_type_code"], errors="coerce").astype("Int64").astype(str)
-        term = out["years_to_maturity"].map(_format_term)
-        out[target] = "curve" + curve + "_yt" + ytype + "_" + term + "y"
-        return out
-    raise MatrixBuildError(f"unsupported derive_field: {name}")
-
-
-def _complete_snapshot_symbols(
-    df: pd.DataFrame,
-    complete: dict[str, Any],
-    *,
-    date_col: str | None,
-) -> pd.DataFrame:
-    snapshot_date_col = str(complete.get("date_col") or date_col or "")
-    symbol_col = str(complete.get("symbol_col") or "")
-    field = str(complete.get("field") or "")
-    required = {snapshot_date_col, symbol_col, field}
-    missing = sorted(col for col in required if col not in df.columns)
-    if missing:
-        raise MatrixBuildError(f"complete_snapshot_symbols missing raw columns: {missing}")
-    fill_value = complete.get("fill_value", 0.0)
-    dates = pd.DatetimeIndex(pd.to_datetime(df[snapshot_date_col], errors="coerce").dropna().unique()).sort_values()
-    symbols = pd.Index(df[symbol_col].dropna().astype(str).drop_duplicates().sort_values())
-    base = pd.MultiIndex.from_product([dates, symbols], names=[snapshot_date_col, symbol_col]).to_frame(index=False)
-    current = df.copy()
-    current[snapshot_date_col] = pd.to_datetime(current[snapshot_date_col], errors="coerce")
-    current[symbol_col] = current[symbol_col].astype(str)
-    current = current.drop_duplicates([snapshot_date_col, symbol_col], keep="last")
-    out = base.merge(current, on=[snapshot_date_col, symbol_col], how="left")
-    out[field] = out[field].fillna(fill_value)
-    return out
-
-
-def _format_term(value: object) -> str:
-    number = pd.to_numeric(pd.Series([value]), errors="coerce").iloc[0]
-    if pd.isna(number):
-        return str(value)
-    number = float(number)
-    return str(int(number)) if number.is_integer() else f"{number:g}"
 
 
 def _matrix_dates(df: pd.DataFrame) -> pd.DatetimeIndex:

@@ -40,7 +40,7 @@ UNIVERSE_SPECS: dict[str, dict] = {
     "all_market": {
         "member_matrices": (),
         "benchmark": "881001.WI",
-        "benchmark_field": "wind_cn_eq_index_wanda_1d_close",
+        "benchmark_field": "wind_cn_eq_index_wanda_1d_s_dq_close",
         "benchmark_col": "881001.WI",
     },
     "csi800": {

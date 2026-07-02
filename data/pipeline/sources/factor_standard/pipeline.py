@@ -85,7 +85,7 @@ _SHARED_BACKTEST_OUTPUT_ITEMS = {
 }
 
 _POOL_BENCHMARKS = {
-    "all_market": {"benchmark": "881001.WI", "benchmark_field": "wind_cn_eq_index_wanda_1d_close"},
+    "all_market": {"benchmark": "881001.WI", "benchmark_field": "wind_cn_eq_index_wanda_1d_s_dq_close"},
     "000985.xshg": {"benchmark": "000985.SH", "benchmark_field": "ricequant_cn_eq_index_quote_1d_close"},
     "932000.indx": {"benchmark": "932000.INDX", "benchmark_field": "ricequant_cn_eq_index_quote_1d_close"},
     "000852.xshg": {"benchmark": "000852.SH", "benchmark_field": "ricequant_cn_eq_index_quote_1d_close"},

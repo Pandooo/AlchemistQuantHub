@@ -111,6 +111,29 @@ def normalize_symbol(raw: str, asset_cat: str = "stock") -> str:
     return s
 
 
+def normalize_symbol_series(series: pd.Series, asset_cat: str = "stock") -> pd.Series:
+    """矢量化标准化长表代码列: 只对唯一值各算一次 normalize_symbol, 再 dict 映射回全列。
+
+    事件长表常见 5 万+ 行但仅几千个唯一代码, 逐行 ``.map(lambda s: normalize_symbol(s))``
+    每行跑一遍正则; 本函数把正则匹配次数降到唯一值数量级。normalize_symbol 是纯确定性
+    函数, 输出与逐行 map 逐字节一致 (含 NaN — pandas dict-map 对 NaN 键正常命中)。
+
+    Parameters
+    ----------
+    series : pd.Series
+        原始代码列 (任意格式, 可含 NaN)
+    asset_cat : str
+        资产子类别 (stock/index/fund)
+
+    Returns
+    -------
+    pd.Series
+        Wind 格式代码列 (index 不变)
+    """
+    mapping = {value: normalize_symbol(value, asset_cat) for value in series.unique()}
+    return series.map(mapping)
+
+
 def normalize_columns(
     df: pd.DataFrame,
     asset_cat: str = "stock",
