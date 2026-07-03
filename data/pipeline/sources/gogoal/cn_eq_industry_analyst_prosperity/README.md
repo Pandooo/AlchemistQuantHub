@@ -31,9 +31,9 @@
 ## 使用
 
 ```bash
-.venv/bin/python3 data/pipeline/sources/gogoal/cn_eq_industry_analyst_prosperity/build_analyst_base_matrices.py --dry-run
-.venv/bin/python3 data/pipeline/sources/gogoal/cn_eq_industry_analyst_prosperity/build_analyst_base_matrices.py
-.venv/bin/python3 data/pipeline/sources/gogoal/cn_eq_industry_analyst_prosperity/build_analyst_base_matrices.py --ma-window 3 --matrix-suffix ma3
+# 旧 matrix/cache 构建线路已退役 (2026-07-03: 产物未入 base 池且无消费, 脚本已删,
+# 逻辑可从 git 历史 build_analyst_base_matrices.py 找回)。本目录只负责 raw。
+# 如需 matrix 化: 在 matrix/gogoal/ 写 BaseMatrix 类 (读 matrix/README.md harness)
 ```
 
 ## 已知限制

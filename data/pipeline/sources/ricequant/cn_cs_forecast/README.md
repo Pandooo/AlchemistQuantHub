@@ -14,8 +14,8 @@
 ## 构建
 
 ```bash
-.venv/bin/python3 data/pipeline/sources/ricequant/cn_cs_forecast/build_forecast_matrices.py --dry-run
-.venv/bin/python3 data/pipeline/sources/ricequant/cn_cs_forecast/build_forecast_matrices.py
+# matrix 构建已收束 class-base 线路 (事实源: matrix/ricequant/cn_cs_forecast.py)
+.venv/bin/python3 -m quant_core.matrix build ricequant_cn_eq_stock_forecast_event_forecast_np_floor
 ```
 
 ## 口径说明

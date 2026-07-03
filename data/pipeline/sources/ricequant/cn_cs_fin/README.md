@@ -16,7 +16,8 @@
 ## 用法
 
 ```bash
-.venv/bin/python3 data/pipeline/sources/ricequant/cn_cs_fin/build_fin_statement_matrices.py --statement bs --fields notes_payable
+# matrix 构建已收束 class-base 线路 (事实源: matrix/ricequant/cn_cs_fin_{bs,cf,is}_ALL.py)
+.venv/bin/python3 -m quant_core.matrix build ricequant_cn_eq_stock_fin_bs_all_accts_payable
 ```
 
-脚本只做 raw-direct PIT pivot，不在 matrix 层实现 TTM、单季差分、同比或业务组合公式。
+matrix 层只做 raw-direct PIT pivot，不实现 TTM、单季差分、同比或业务组合公式。

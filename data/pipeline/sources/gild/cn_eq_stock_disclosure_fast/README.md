@@ -19,11 +19,11 @@
 ## 使用方式
 
 ```bash
-.venv/bin/python3 data/pipeline/sources/gild/cn_eq_stock_disclosure_fast/build_disclosure_fast_matrices.py --dry-run
-.venv/bin/python3 data/pipeline/sources/gild/cn_eq_stock_disclosure_fast/build_disclosure_fast_matrices.py
+# matrix 构建已收束 class-base 线路 (事实源: matrix/gild/cn_eq_stock_disclosure_fast.py)
+.venv/bin/python3 -m quant_core.matrix build gild_cn_eq_stock_express_event_npparentcompanyowners
 ```
 
-`--fields` 可指定逗号分隔字段；`--force` 覆盖已有 matrix。
+全部产物名见 `matrix/gild/cn_eq_stock_disclosure_fast.py` 各类 `matrix_name`；本目录只负责 raw。
 
 ## 注意事项
 

@@ -20,11 +20,11 @@
 ## 运行
 
 ```bash
-.venv/bin/python3 data/pipeline/sources/gogoal/cn_eq_stock_consensus_by_year/build_consensus_by_year_matrices.py --dry-run
-.venv/bin/python3 data/pipeline/sources/gogoal/cn_eq_stock_consensus_by_year/build_consensus_by_year_matrices.py
+# matrix 构建已收束 class-base 线路 (事实源: matrix/gogoal/consensus.py)
+.venv/bin/python3 -m quant_core.matrix build gogoal_cn_eq_stock_consensus_by_year_con_eps
 ```
 
-默认只构建当前缺失字段；已存在 matrix 会跳过，除非显式传入 `--force`。
+全部产物名见 `matrix/gogoal/consensus.py` 各类 `matrix_name`；本目录只负责 raw。
 
 ## 约束
 

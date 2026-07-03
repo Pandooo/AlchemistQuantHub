@@ -15,8 +15,8 @@
 ## 构建
 
 ```bash
-.venv/bin/python3 data/pipeline/sources/ricequant/cn_cs_performance/build_performance_matrices.py --dry-run
-.venv/bin/python3 data/pipeline/sources/ricequant/cn_cs_performance/build_performance_matrices.py
+# matrix 构建已收束 class-base 线路 (事实源: matrix/ricequant/cn_cs_performance.py)
+.venv/bin/python3 -m quant_core.matrix build ricequant_cn_eq_stock_performance_event_np_parent_owners
 ```
 
 ## 口径说明

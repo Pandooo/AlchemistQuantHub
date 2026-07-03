@@ -18,8 +18,8 @@
 ## 使用
 
 ```bash
-.venv/bin/python3 data/pipeline/sources/gild/cn_fund_portfolio_detail/build_portfolio_detail_long_matrix.py --dry-run
-.venv/bin/python3 data/pipeline/sources/gild/cn_fund_portfolio_detail/build_portfolio_detail_long_matrix.py
+# matrix 构建已收束 class-base 线路 (事实源: matrix/gild/cn_fund_portfolio.py)
+.venv/bin/python3 -m quant_core.matrix build gild_cn_fund_portfolio_detail_ootv_long
 ```
 
 ## 已知限制

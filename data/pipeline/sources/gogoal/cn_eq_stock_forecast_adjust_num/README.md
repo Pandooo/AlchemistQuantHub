@@ -16,7 +16,7 @@
 ## 用法
 
 ```bash
-.venv/bin/python3 data/pipeline/sources/gogoal/cn_eq_stock_forecast_adjust_num/build_forecast_adjust_num_matrices.py --fields up_num_q down_num_q
+# 旧 matrix 构建线路已退役 (2026-07-03: 产物未入 base 池, 脚本已删,
+# 逻辑可从 git 历史 build_forecast_adjust_num_matrices.py 找回)。本目录只负责 raw。
+# 如需 matrix 化: 在 matrix/gogoal/ 写 BaseMatrix 类 (读 matrix/README.md harness)
 ```
-
-脚本只做 raw-direct PIT pivot，不在 matrix 层实现具体因子公式。

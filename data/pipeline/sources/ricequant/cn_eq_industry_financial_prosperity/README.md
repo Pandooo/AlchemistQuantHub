@@ -24,8 +24,9 @@
 ## 使用
 
 ```bash
-.venv/bin/python3 data/pipeline/sources/ricequant/cn_eq_industry_financial_prosperity/build_financial_base_matrices.py --dry-run
-.venv/bin/python3 data/pipeline/sources/ricequant/cn_eq_industry_financial_prosperity/build_financial_base_matrices.py
+# 旧 matrix 构建线路已退役 (2026-07-03: 产物未入 base 池, 脚本已删,
+# 逻辑可从 git 历史 build_financial_base_matrices.py 找回)。本目录只负责 raw。
+# 如需 matrix 化: 在 matrix/ricequant/ 写 BaseMatrix 类 (读 matrix/README.md harness)
 ```
 
 ## 已知限制

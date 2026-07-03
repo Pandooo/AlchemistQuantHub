@@ -40,7 +40,7 @@ gild_cn_eq_stock_universe_1d_csi_a500_member
 | 方向 | 内容 |
 |---|---|
 | 上游 raw | 默认 `.data/raw/gild/cn_eq_index_members/`；补充 `.data/raw/ricequant/cn_indx_component/`、`.data/raw/ricequant/cn_indx_instrument/`、`.data/raw/ricequant/cn_cs_instrument/` |
-| 转换入口 | `build_universe_matrices.py` / `cli.py` |
+| 转换入口 | class-base 线路: `matrix/ricequant/cn_eq_stock_universe_membership.py` → `.venv/bin/python3 -m quant_core.matrix build ricequant_cn_eq_stock_universe_1d_all_market_member` |
 | 共享转换 | `quant_core.data.universe_membership` |
 | 日历锚 | `.data/matrix/ricequant_cn_eq_stock_quote_1d_close.parquet` |
 | 下游消费 | `quant_core.data.Universe.members_for_dates()`、`quant_core.factor.execute_factor()` |

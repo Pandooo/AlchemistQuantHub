@@ -37,7 +37,7 @@ manual_cn_eq_stock_ms_1d_{feature}
 | 方向 | 内容 |
 |---|---|
 | 上游 raw | `.data/raw/ricequant/cn_cs_quote_1m/{year}.parquet` |
-| 转换入口 | `build_ms_matrices.py` / `cli.py` |
+| 转换入口 | class-base 线路: `matrix/derived/rnn_multifreq_ms_1d.py` → `.venv/bin/python3 -m quant_core.matrix build manual_cn_eq_stock_ms_1d_ret_mean` |
 | 下游 matrix | `.data/matrix/manual_cn_eq_stock_ms_1d_*.parquet` |
 | 主要消费方 | `factor/panyue/rnn_multifreq_factor` 及后续 standard 因子 |
 

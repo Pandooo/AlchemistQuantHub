@@ -31,12 +31,10 @@
 ## 使用
 
 ```bash
-.venv/bin/python3 data/pipeline/sources/gild/cn_fund_portfolio/build_portfolio_long_matrix.py --dry-run
-.venv/bin/python3 data/pipeline/sources/gild/cn_fund_portfolio/build_portfolio_long_matrix.py
-.venv/bin/python3 data/pipeline/sources/gild/cn_fund_portfolio/build_industry_flow_matrix.py --dry-run
-.venv/bin/python3 data/pipeline/sources/gild/cn_fund_portfolio/build_industry_flow_matrix.py
-.venv/bin/python3 data/pipeline/sources/gild/cn_fund_portfolio/build_team_fund_factor_matrix.py --dry-run
-.venv/bin/python3 data/pipeline/sources/gild/cn_fund_portfolio/build_team_fund_factor_matrix.py
+# matrix 构建已收束 class-base 线路 (事实源: matrix/gild/cn_fund_portfolio.py)
+.venv/bin/python3 -m quant_core.matrix build gild_cn_fund_portfolio_ootv_long
+# 旧 industry_flow / team_fund 构建线路已退役 (产物未入 base 池);
+# 如需 matrix 化, 在 matrix/gild/ 写 BaseMatrix 类 (读 matrix/README.md harness)
 ```
 
 ## 已知限制

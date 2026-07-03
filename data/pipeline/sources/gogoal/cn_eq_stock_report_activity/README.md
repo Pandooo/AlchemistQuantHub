@@ -29,3 +29,7 @@
 .venv/bin/python3 data/pipeline/sources/gogoal/cn_eq_stock_report_activity/build_report_activity_temp_matrices.py --dry-run
 .venv/bin/python3 data/pipeline/sources/gogoal/cn_eq_stock_report_activity/build_report_activity_temp_matrices.py
 ```
+
+> ★ 边界 (2026-07-03): 本脚本产出 **temp_matrix** (`.data/temp_matrix/temp_gogoal_..._organ_num_*`),
+> 是 temp 域唯一构建路径, 暂保留脚本形态 — temp 域 class 化是后续独立工作。
+> **base matrix 一律不走本目录脚本**, 统一 `matrix/<source>/*.py` BaseMatrix 类 + `-m quant_core.matrix build`。

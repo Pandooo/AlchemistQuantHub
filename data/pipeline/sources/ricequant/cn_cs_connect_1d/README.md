@@ -15,8 +15,8 @@
 ## 构建
 
 ```bash
-.venv/bin/python3 data/pipeline/sources/ricequant/cn_cs_connect_1d/build_connect_matrices.py --dry-run
-.venv/bin/python3 data/pipeline/sources/ricequant/cn_cs_connect_1d/build_connect_matrices.py
+# matrix 构建已收束 class-base 线路 (事实源: matrix/ricequant/cn_cs_connect_1d.py)
+.venv/bin/python3 -m quant_core.matrix build ricequant_cn_eq_stock_connect_1d_holding_ratio
 ```
 
 ## 口径说明

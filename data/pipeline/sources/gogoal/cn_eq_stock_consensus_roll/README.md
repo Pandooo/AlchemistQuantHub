@@ -22,6 +22,6 @@
 ## 运行
 
 ```bash
-.venv/bin/python3 data/pipeline/sources/gogoal/cn_eq_stock_consensus_roll/build_consensus_roll_matrices.py --dry-run
-.venv/bin/python3 data/pipeline/sources/gogoal/cn_eq_stock_consensus_roll/build_consensus_roll_matrices.py
+# matrix 构建已收束 class-base 线路 (事实源: matrix/gogoal/consensus_roll.py)
+.venv/bin/python3 -m quant_core.matrix build gogoal_cn_eq_stock_consensus_roll_raw_1d_con_eps_roll
 ```
