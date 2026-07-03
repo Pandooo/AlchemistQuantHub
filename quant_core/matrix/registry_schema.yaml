@@ -17,6 +17,7 @@ status_levels:
   blocked_contract_missing: 未登记构建契约，必须人工确认或补 registry
   blocked_temp_migration_required: 消费层/研究层中间产物；跳过 raw 驱动的自动刷新 (warn)，由消费侧 owner 管线维护
   retired: 产物已退役删除 (语义重复/被替代)；契约保留为历史记录，禁止任何自动重建，notes 写明替代 matrix
+  superseded_by_class: 构建已全量迁移 matrix/ BaseMatrix 类 (class 投影契约 class__<name> 为现行唯一形态)；本契约保留为历史/灾备 payload，match 不返回可执行状态
 matrix_classes:
   raw_direct: raw 字段机械转宽表; 不改变指标语义
   raw_state: raw 区间/事件状态还原为 PIT 安全状态表达

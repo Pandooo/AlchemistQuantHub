@@ -58,6 +58,11 @@ def md_meta_from_matrix_class(
     else:
         raw_path = _primary_raw_path(cls, defn)
         raw_fields = _raw_fields(defn)
+        if not raw_path and upstream:
+            # source_normalized 纯 matrix 派生 (如 adj 价格): §2 用上游 matrix 表达
+            # (对齐契约 derived 路径的 md_meta 行为: raw_path=parent parquet, raw_fields=上游名)
+            raw_path = f".data/matrix/{upstream[0]}.parquet"
+            raw_fields = list(upstream)
 
     from datetime import UTC, datetime
 

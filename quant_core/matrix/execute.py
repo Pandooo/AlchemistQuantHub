@@ -77,11 +77,12 @@ def execute_matrix(
         # 声明式 raw_direct: load raw → convert (form handler)
         build_spec = _raw_direct_build_spec(matrix_cls)
         raw_df = load_raw_frame(build_spec, project_root=ctx.project_root, require_files=True)
+        fields_spec = _resolve_fields_spec_refs(dict(matrix_cls.fields_spec), ctx)
         paths = builder.build_from_raw(
             raw_df=raw_df,
             matrix_name=matrix_cls.matrix_name,
             form=matrix_cls.form,
-            fields_spec=dict(matrix_cls.fields_spec),
+            fields_spec=fields_spec,
             md_meta=md_meta_from_matrix_class(matrix_cls),
         )
         return [Path(p) for p in paths]
@@ -171,6 +172,25 @@ def _raw_dep_to_build_spec(
     else:
         spec["raw_dataset"] = ref
     return spec
+
+
+def _resolve_fields_spec_refs(fields_spec: dict[str, Any], ctx: MatrixBuildContext) -> dict[str, Any]:
+    """解析 fields_spec 的上游 matrix 引用键 (executor._prepare_fields_spec 等价语义)。
+
+    - ``calendar_dates_from_matrix``: 读该 matrix 的 biz 日期列表 → ``calendar_dates``
+    - ``symbols_from_matrix``: 读该 matrix 的 columns → ``symbols``
+    class 路径不递归 build 上游 (拓扑/data-pipeline-update 保证); 上游缺失时
+    MatrixAdapter 抛带 rebuild_hint 的错误, 语义清晰。
+    """
+    calendar_from = fields_spec.pop("calendar_dates_from_matrix", None)
+    if calendar_from:
+        cal_df = ctx.load_matrix(str(calendar_from))
+        fields_spec["calendar_dates"] = list(pd.DatetimeIndex(pd.to_datetime(cal_df.index)).unique().sort_values())
+    symbols_from = fields_spec.pop("symbols_from_matrix", None)
+    if symbols_from:
+        sym_df = ctx.load_matrix(str(symbols_from))
+        fields_spec["symbols"] = [str(col) for col in sym_df.columns]
+    return fields_spec
 
 
 def _time_range_from_col(df: pd.DataFrame, col: str) -> str:
