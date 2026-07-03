@@ -115,6 +115,67 @@ def render_default_template(
     )
 
 
+# ── function 形态 (@factor_def 装饰器, XRQ 风格) ──────────────────
+
+FUNCTION_FACTOR_TEMPLATE = '''from quant_core.factor import Dependency, factor_def
+from quant_core.factor import MAD_WINSORIZE_3SIGMA, STANDARDIZE_RANK
+
+# function 形态: 纯函数收「逐 bar 只读窗口」返「当日截面 Series」。
+# 位置参数按 dependencies 声明顺序一一对应 (或单一 data 参数收整包 dict)。
+# 约束: 装饰器元数据 keyword 必须是 str 字面量或模块级常量 (StateIndex AST 可见);
+# 需要 handle_artifacts hook 的因子请用 class 形态。个人算子: from ops.<user> import fn。
+
+
+@factor_def(
+    factor_code="{factor_code}",
+    factor_name="{factor_name}",
+    author="{author}",
+    version="{version}",
+    category="{category}",
+    market="{market}",
+    frequency="{frequency}",
+    description="{description}",
+    origin="{origin}",
+    dependencies=(
+        Dependency("close", window=20),
+        Dependency("turnover_d", window=20),
+    ),
+    post_processing=(MAD_WINSORIZE_3SIGMA, STANDARDIZE_RANK),
+)
+def {fn_name}(close, turnover_d):
+    """{description}"""
+    # data 为窗口 DataFrame (window 行 × symbols 列); .iloc[-1] 取当日截面
+    return close.iloc[-1] / close.iloc[0] - 1.0
+'''
+
+
+def render_function_factor_template(
+    *,
+    factor_code: str,
+    factor_name: str,
+    author: str,
+    category: str,
+    market: str,
+    frequency: str,
+    description: str,
+    version: str = "0.1.0",
+    origin: str = "matrix_derived",
+) -> str:
+    """渲染 FUNCTION_FACTOR_TEMPLATE 为装饰器因子骨架 (fn 名 = factor_code 小写)。"""
+    return FUNCTION_FACTOR_TEMPLATE.format(
+        factor_code=factor_code,
+        factor_name=factor_name,
+        author=author,
+        version=version,
+        category=category,
+        market=market,
+        frequency=frequency,
+        description=description,
+        origin=origin,
+        fn_name=factor_code.lower(),
+    )
+
+
 # ── 多因子模式 (单 factor.py 多 Factor 类) ──────────────────
 
 MULTI_FACTOR_HEADER = """from quant_core.factor import BaseFactor, Dependency, FactorArtifactResponse, PostProcess

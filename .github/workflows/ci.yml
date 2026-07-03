@@ -1,0 +1,55 @@
+name: CI
+
+# 质量门 — 每个 PR 与 main 推送都跑全量测试。
+# 测试失败 → job 红 → (配 branch protection required check 后) 阻止合并。
+# ★ 不屏蔽任何失败测试: 基线红就该修, 不是 deselect/xfail/skip 掩盖。
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# 同一分支的旧 run 在新 push 时取消, 省 CI 时间
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint (ruff)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.13"
+          enable-cache: true
+      - name: Ruff check
+        run: uvx ruff@0.7 check .
+
+  test:
+    name: Test (pytest 全量)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.13"
+          enable-cache: true
+      - name: Create venv
+        run: uv venv
+      # rqalpha 5.6.5 versioneer 构建期 import pkg_resources — no-build-isolation
+      # 需环境预装 setuptools<80 + wheel (对齐 pyproject [tool.uv])
+      - name: Pre-install build deps (rqalpha no-build-isolation)
+        run: uv pip install "setuptools<80" wheel
+      - name: Sync deps (core + dev; ml/torch 不装 — 无测试直接依赖)
+        run: uv sync --extra dev
+      - name: Run full test suite
+        run: uv run pytest tests/ -q --durations=10

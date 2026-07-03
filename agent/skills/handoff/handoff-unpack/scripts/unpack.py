@@ -163,6 +163,33 @@ def _l2_place_research(work_dir: Path, root: Path, manifest: dict, report: Repor
     return lines
 
 
+def _l2_place_ops(work_dir: Path, root: Path, manifest: dict, report: Report) -> list[str]:
+    """ops/<user> 个人算子落位 — 保持原作者命名空间; 冲突落 .incoming 不静默覆盖。"""
+    lines: list[str] = []
+    for item in manifest.get("ops_modules", []):
+        rel = Path(item["path"])
+        src = work_dir / rel
+        if not src.exists():
+            report.warn(f"包内缺 ops 模块 {rel} (manifest 声明但文件不存在)")
+            continue
+        dest = root / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if dest.exists():
+            if bf.sha256_file(dest) == item["sha256"]:
+                lines.append(f"ops → {rel} (已存在且内容一致, 跳过)")
+                continue
+            incoming = dest.with_name(dest.name + ".incoming")
+            shutil.copy2(src, incoming)
+            report.warn(
+                f"ops 冲突: {rel} 本地已存在且内容不同 — 包内版本落 {incoming.name}, 请人工合并"
+            )
+            lines.append(f"ops → {rel}.incoming (冲突, 未覆盖)")
+            continue
+        shutil.copy2(src, dest)
+        lines.append(f"ops → {rel} (保持原作者命名空间)")
+    return lines
+
+
 def _matrix_diff_lines(local: Path, bundled: Path) -> list[str]:
     l_range, b_range = bf.parquet_date_range(local), bf.parquet_date_range(bundled)
     return [
@@ -401,6 +428,7 @@ def main() -> int:
 
             _l2_preflight(work_dir, root, manifest, force=args.force, prefer=args.prefer)
             lines = _l2_place_research(work_dir, root, manifest, report)
+            lines += _l2_place_ops(work_dir, root, manifest, report)
             lines += _l2_place_bundle_matrices(work_dir, root, manifest, prefer=args.prefer, report=report)
             lines += _l2_import_contracts_and_build(work_dir, root, manifest, report)
             lines += _l2_place_result(work_dir, root, manifest)

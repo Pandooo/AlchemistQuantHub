@@ -2,6 +2,7 @@
 
 公开接口:
 - 因子定义: BaseFactor (类属性元信息 + Dependency + Mask + FieldMeta + calc(data, *, data_meta=None) + optional handle_artifacts)
+- function 形态: factor_def 装饰器 (纯函数 → 动态生成 BaseFactor 子类, 单一执行路径)
 - 执行: execute_factor (底层求值, 逐日回放; 自动在 calc 前注入 Mask), FactorRunner / FactorScoreResult (score 计算器)
 - 因子类发现: FactorClassRegistry, FactorEntry, load_factor_class, load_factor_classes (多因子), load_factor_module
 - 校验 + 模板: validate_factor, DEFAULT_TEMPLATE, render_default_template, MULTI_FACTOR_*
@@ -34,6 +35,7 @@ from quant_core.factor.factor_class_registry import (
     load_factor_classes,
     load_factor_module,
 )
+from quant_core.factor.functional import factor_def
 from quant_core.factor.leakage_audit import (
     LeakageAuditReport,
     LeakageFinding,
@@ -77,9 +79,11 @@ from quant_core.factor.runner import (
 )
 from quant_core.factor.templates import (
     DEFAULT_TEMPLATE,
+    FUNCTION_FACTOR_TEMPLATE,
     MULTI_FACTOR_CLASS_TEMPLATE,
     MULTI_FACTOR_HEADER,
     render_default_template,
+    render_function_factor_template,
     render_multi_factor_template,
 )
 from quant_core.factor.ast_extractor import extract_single_factor_class
@@ -93,6 +97,8 @@ from quant_core.factor.meta_sync import (
     extract_meta,
     plan_relocation,
     rewrite_class_attrs,
+    rewrite_factor_def_kwargs,
+    rewrite_meta_attrs,
     sync_meta,
 )
 from quant_core.factor.standard_register import (
@@ -106,6 +112,7 @@ __all__ = [
     # 因子定义
     "BaseFactor",
     "Dependency",
+    "factor_def",
     "FactorArtifactRequest",
     "FactorArtifactResponse",
     "FieldMeta",
@@ -168,7 +175,9 @@ __all__ = [
     # 合规 + 模板
     "validate_factor",
     "DEFAULT_TEMPLATE",
+    "FUNCTION_FACTOR_TEMPLATE",
     "render_default_template",
+    "render_function_factor_template",
     "MULTI_FACTOR_HEADER",
     "MULTI_FACTOR_CLASS_TEMPLATE",
     "render_multi_factor_template",
@@ -189,5 +198,7 @@ __all__ = [
     "extract_meta",
     "plan_relocation",
     "rewrite_class_attrs",
+    "rewrite_factor_def_kwargs",
+    "rewrite_meta_attrs",
     "sync_meta",
 ]

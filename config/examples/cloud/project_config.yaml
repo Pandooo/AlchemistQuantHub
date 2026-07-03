@@ -1,0 +1,20 @@
+# project_config.yaml — 项目级 settings 覆盖示例
+# 正式落点: <cloud_root>/aqh/config/project_config.yaml (+同名 .sha256 sidecar)
+# 更新后必须重生成 sidecar: shasum -a 256 project_config.yaml | awk '{print $1}' > project_config.yaml.sha256
+
+schema_version: 1
+
+# 与 config/settings.yaml 同 schema 的稀疏覆盖 (全 profile 生效)
+settings_overlay: {}
+# settings_overlay:
+#   data:
+#     code_style: ricequant
+#   team:
+#     plugins_repo: "git@github.com:Pandooo/aqh-plugins.git"
+
+# 仅 pool profile 合并 (工作站 settings 不落 secret)
+secrets_overlay: {}
+# secrets_overlay:
+#   oss:
+#     enabled: true
+#     remote_name: aqh

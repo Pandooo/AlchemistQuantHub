@@ -457,6 +457,17 @@ def _normalize_factor_class_attrs(
             target = node
             break
     if target is None:
+        # function 形态 (@factor_def): 归一化走装饰器 keyword 重写;
+        # STATE_INDEX_ONLY_ATTRS 不是 factor_def 参数, 天然不存在, 无需删除
+        from quant_core.factor.ast_decorator import iter_factor_def_functions
+        from quant_core.factor.meta_sync import rewrite_factor_def_kwargs
+
+        if any(True for _ in iter_factor_def_functions(tree)):
+            attrs = {k: str(v) for k, v in payload.items() if v is not None}
+            new_src, _missing = rewrite_factor_def_kwargs(src, attrs)
+            if new_src != src:
+                factor_py.write_text(new_src, encoding="utf-8")
+            return
         raise RuntimeError(f"未找到可规范元信息的 Factor 类: {factor_code}")
 
     replacements: dict[int, str] = {}
@@ -621,11 +632,27 @@ def write_files(target: Path, *, factor_py_src: Path, attrs: dict,
         shutil.copy2(factor_py_src, target / "factor.py")
 
     written = (target / "factor.py").read_text(encoding="utf-8")
+
+    # ops/<user> 个人算子内联 (P5 standalone) — 复杂形态 OpsInlineError 直接失败,
+    # 宁拒绝不错内联 (见 quant_core/factor/ops_inline.py 与 ops/README.md)
+    from quant_core.factor.ops_inline import inline_ops_imports
+
+    inlined_src, inlined_symbols = inline_ops_imports(written)
+    if inlined_symbols:
+        (target / "factor.py").write_text(inlined_src, encoding="utf-8")
+        written = inlined_src
+
     if "from factor.research" in written or "import factor.research" in written:
         raise RuntimeError(
             f"★ P0 违规: 生成的 standard factor.py 引用了 research 代码. "
             f"standard 必须 standalone. 请确保 ast_extractor 正确拆散, "
             f"或手工将 research 代码完整复制到 standard factor.py 中"
+        )
+    if re.search(r"^\s*(from ops[.\s]|import ops\b)", written, re.MULTILINE):
+        raise RuntimeError(
+            "★ P0 违规: 生成的 standard factor.py 残留 ops/<user> 引用. "
+            "standard 必须 standalone — 个人算子应已由 ops_inline 内联; "
+            "请检查 OpsInlineError 提示或手工内联后重跑"
         )
 
     from quant_core.factor.standard_register import normalize_standard_dependency_spec

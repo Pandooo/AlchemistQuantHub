@@ -1,0 +1,44 @@
+# init_config.yaml — 云端引导主配置示例
+# 正式落点: <cloud_root>/aqh/bootstrap/init_config.yaml (+同名 .sha256 sidecar)
+# 更新后必须重生成 sidecar: shasum -a 256 init_config.yaml | awk '{print $1}' > init_config.yaml.sha256
+
+schema_version: 1                # 结构版本门 (当前仅支持 1)
+min_cli_version: "2.1.0"         # CLI 版本门: 低于此版本的 aqh 拒绝 init (先 aqh upgrade)
+team: alchemist
+
+defaults:
+  profile: workstation           # 默认安装形态: workstation (研究员) / pool (公共运维环境)
+
+data_pool:
+  remote: /Volumes/AQH-DATA/pool # 数据池根 (本地/SMB 挂载路径; 研究员 settings data_pool.remote 来源)
+  core_matrix: []                # 空 = 沿用 settings.example.yaml 内清单; 非空 = 覆盖
+
+mounts:                          # 声明式挂载 (init mounts 步, 仅 workstation profile)
+  # dst 硬约束: 必须是 .data/ 下一级子目录 (拒绝 .data 本体 / 更深层 / 任意其他路径)
+  # 占位符: {data_pool.remote} → 上方 data_pool.remote (可被 --pool / answers.pool 覆盖)
+  - {src: "{data_pool.remote}/raw", dst: .data/raw, mode: symlink, optional: true}
+
+profiles:
+  workstation:
+    state_db_url: ""             # 空 → sqlite fallback (.data/state_index.sqlite, 零 PG 依赖)
+    settings_overlay: {}         # 与 settings.yaml 同 schema 的稀疏覆盖
+  pool:
+    state_db_url: "postgresql+psycopg://aqh@pool-host/aqh_state"
+    data_root: /srv/aqh/.data    # pool 形态数据根 (渲染进 settings paths.data_root)
+    settings_overlay:
+      oss:
+        enabled: true
+
+team_repos:
+  plugins_repo: "git@github.com:Pandooo/aqh-plugins.git"
+
+project_config:
+  path: config/project_config.yaml  # 相对 <cloud_root>/aqh/ 的项目级配置路径
+
+machines: {}                     # 结构与 config/auto_compute.yaml 一致, init machines 步原样落盘
+# machines:
+#   featurize:
+#     remote_base: /work/aqh
+#     remotes:
+#       nvda4090a:
+#         ssh: {host: workspace.featurize.cn, port: 22648, user: featurize}

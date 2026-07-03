@@ -24,6 +24,25 @@ paths:
 state_db:
   url: "postgresql+psycopg://localhost/aqh_state"
 
+# 数据池 (研究员只读镜像源 — aqh data pull 同步到本地 .data)
+# remote 形态: 本地/SMB 挂载路径 (局域网) 或 oss:// 前缀 (远程成员, 复用 rclone remote)
+data_pool:
+  remote: ""                   # aqh init 时填写, 例: /Volumes/AQH-DATA 或 /path/to/pool
+  pull:
+    core_matrix:               # aqh data pull --core 的最小集 (smoke + 常用行情)
+      - ricequant_cn_eq_stock_quote_1d_close
+      - ricequant_cn_eq_stock_quote_1d_adj_factor
+      - ricequant_cn_eq_stock_quote_1d_volume
+      - ricequant_cn_eq_stock_valuation_1d_market_cap
+      - ricequant_cn_all_market_trading_calendar_1d_is_open
+      - ricequant_cn_cs_st
+      - ricequant_cn_eq_stock_quote_1d_suspended
+      - ricequant_cn_eq_stock_universe_1d_all_market_member
+
+# 团队协作端点 (插件注册表 — aqh plugin list/install/publish)
+team:
+  plugins_repo: git@github.com:Pandooo/aqh-plugins.git
+
 # 数据消费默认行为 (MatrixAdapter 出口翻译 + 全局默认)
 data:
   # matrix 出口代码风格 — 物理列名永远 .SH/.SZ (Wind), 由 MatrixAdapter 在出口翻译

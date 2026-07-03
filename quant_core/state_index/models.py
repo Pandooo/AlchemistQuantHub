@@ -31,6 +31,8 @@ class Entity(Base):
     source_path = Column(Text)
     author = Column(Text)
     origin = Column(Text)
+    # factor.py 声明形态: "class" (BaseFactor 子类) | "function" (@factor_def 装饰器)
+    form = Column(Text)
 
     # lifecycle
     lifecycle_state = Column(Text, default="registered")
@@ -253,7 +255,6 @@ class MatrixContract(Base):
     shard = Column(Text, nullable=False)                   # 来源命名空间 (core / <author>__<topic>)
     stage = Column(Text, nullable=False, default="published")  # published=正式 / draft=研究员本地草稿
     status = Column(Text)                                  # auto_ready / blocked_* ...
-    matrix_class = Column(Text)
     matrix_regex_json = Column(Text)                       # JSON array
     payload_json = Column(Text, nullable=False)            # 完整 contract (含 build spec)
     synced_at = Column(Text, nullable=False)

@@ -21,6 +21,9 @@ depends-on:
   (多人多方案治理"人隔离", 不迁移到接收者 author 下)
 - bundle matrix 落位 (parquet+.md 成对) / contract 依赖 `registry-import --stage draft` +
   凭契约重建; CATALOG 与 StateIndex 自动同步
+- ops/&lt;user&gt; 个人算子落位 (`_l2_place_ops`) — manifest `ops_modules` 按发送方原命名空间落回
+  `ops/<user>/...`; 本地已有同名不同内容文件 → 落 `<name>.py.incoming` + 告警**不覆盖**,
+  内容一致则幂等跳过
 - 产出 `UNPACK_REPORT.md` 验收单 (落位后的 research 目录顶层)
 
 > 反模式边界: 包内 parquet 是发送侧 `raw_to_matrix.convert()` 的产物 (".md 成对 + 契约随包"),
@@ -46,7 +49,7 @@ depends-on:
 |---|---|---|
 | L0 包完整性 | tar 安全解包 (`filter='data'`) + 全文件 sha256 | 2 |
 | L1 环境兼容 | core_version 漂移 warn; contract 依赖 raw 水位预检 (warn, 提示 `bin/oss_sync.sh pull`) | — |
-| L2 落位 | research / bundle matrix / contract import+重建 / result 域 / StateIndex+CATALOG | 4 / 5 / 6 |
+| L2 落位 | research / bundle matrix / contract import+重建 / result 域 / ops 模块 / StateIndex+CATALOG | 4 / 5 / 6 |
 | L3 dry-load | 每个 matrix 依赖经 `MatrixAdapter.get_matrix` 实际加载 | 7 |
 | L4 smoke | factor: construct `run_checkpoints.py` CP0-2; strategy: strategy.py 可加载 | 7 |
 

@@ -188,6 +188,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="从 SPEC.md 渲染 factor.py 骨架")
     parser.add_argument("spec", help="SPEC.md 路径 (绝对或相对 ROOT)")
     parser.add_argument("--output", default=None, help="factor.py 输出路径 (默认 {spec_dir}/exploration/factor.py)")
+    parser.add_argument("--form", choices=["class", "function"], default=None,
+                        help="骨架形态: class (BaseFactor 子类, 默认) | function (@factor_def 装饰器); "
+                             "省略时读 SPEC header 的 form: 字段, 无则 class")
     parser.add_argument("--dry-run", action="store_true", help="只校验 + 打印, 不写文件")
     args = parser.parse_args()
 
@@ -233,19 +236,36 @@ def main() -> None:
         )
         mode = f"多因子 ({len(multi_factors)} 类)"
     else:
-        # 单因子模板
-        code = render_default_template(
-            factor_code=fields["factor_code"],
-            factor_name=fields["factor_name"],
-            author=fields["author"],
-            version=fields["version"],
-            category=fields["category"],
-            market=fields["market"],
-            frequency=fields["frequency"],
-            description=fields["description"],
-            origin=origin,
-        )
-        mode = "单因子"
+        # 单因子模板 (class / function 双形态)
+        form = args.form or fields.get("form") or "class"
+        if form == "function":
+            from quant_core.factor.templates import render_function_factor_template
+
+            code = render_function_factor_template(
+                factor_code=fields["factor_code"],
+                factor_name=fields["factor_name"],
+                author=fields["author"],
+                version=fields["version"],
+                category=fields["category"],
+                market=fields["market"],
+                frequency=fields["frequency"],
+                description=fields["description"],
+                origin=origin,
+            )
+            mode = "单因子 (function 形态 @factor_def)"
+        else:
+            code = render_default_template(
+                factor_code=fields["factor_code"],
+                factor_name=fields["factor_name"],
+                author=fields["author"],
+                version=fields["version"],
+                category=fields["category"],
+                market=fields["market"],
+                frequency=fields["frequency"],
+                description=fields["description"],
+                origin=origin,
+            )
+            mode = "单因子"
 
     if args.output:
         out_path = Path(args.output)
