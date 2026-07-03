@@ -27,7 +27,6 @@ from quant_core.matrix.symbol_normalize import normalize_columns
 
 class IndexBasicinfoStaticCitic1FirstIndustryCodeMatrix(BaseMatrix):
     matrix_name = "gild_cn_eq_index_basicinfo_static_citic1_firstindustrycode"
-    matrix_class = "raw_direct"
     source = "gild"
     author = "panyue"
     form = "OV"

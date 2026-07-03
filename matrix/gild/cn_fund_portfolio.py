@@ -72,7 +72,6 @@ def _load_portfolio_long(ctx, dep: MatrixDependency) -> pd.DataFrame:
 
 class KeyFundPortfolioOotvLongMatrix(BaseMatrix):
     matrix_name = "gild_cn_fund_portfolio_ootv_long"
-    matrix_class = "raw_state"
     source = "gild"
     author = "panyue"
     matrix_source = "gild.cn_fund_portfolio — MF_KeyStockPortfolio"
@@ -113,7 +112,6 @@ class KeyFundPortfolioOotvLongMatrix(BaseMatrix):
 
 class FundPortfolioDetailOotvLongMatrix(BaseMatrix):
     matrix_name = "gild_cn_fund_portfolio_detail_ootv_long"
-    matrix_class = "raw_state"
     source = "gild"
     author = "panyue"
     matrix_source = "gild.cn_fund_portfolio_detail — MF_StockPortfolioDetail"

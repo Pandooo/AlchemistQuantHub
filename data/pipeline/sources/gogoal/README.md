@@ -2,16 +2,18 @@
 
 ## 概述
 
-GoGoal 原始数据由 `/auto-data:gogoal` skill 负责在授权 Oracle 环境导出并落到 `.data/raw/gogoal/`。本目录只放已落地 raw 的 matrix 派生脚本，不直连 Oracle。
+GoGoal 原始数据由 `/auto-data:gogoal` skill 负责在授权 Oracle 环境导出并落到 `.data/raw/gogoal/`。本目录现为源文档占位，不放 matrix 构建代码，不直连 Oracle。
 
-## 当前子管线
+## matrix 构建落点
 
-- `cn_eq_industry_analyst_prosperity/`: TEAM 行业轮动分析师景气扩散基础矩阵。
-- `cn_eq_stock_consensus_by_year/`: GoGoal 个股一致预期年度预测字段，按 `con_year` 生成 PIT by-year 矩阵。
-- `cn_eq_stock_consensus_roll/`: GoGoal 个股 TTM 滚动一致预期字段，按 `con_date` 生成日频 raw_direct 矩阵。
-- `cn_eq_stock_eps_adjust/`: GoGoal EPS 盈利预测调整明细 temp matrix，复刻 WHF 旧版 PEPS 调整因子。
-- `cn_eq_stock_forecast_adjust_num/`: GoGoal 个股一致预期调整报告数，按 `con_year` 生成 PIT by-year 矩阵。
-- `cn_eq_stock_report_activity/`: GoGoal 研报事件活动度 temp matrix，复刻旧版报告数/机构数窗口统计。
+GoGoal raw 的 matrix / temp matrix 构建已全部 class 化, 落在 `matrix/gogoal/`:
+
+- `matrix/gogoal/consensus.py` · `consensus_roll.py` · `report.py`: 一致预期 / 滚动 / 研报 matrix。
+- `matrix/gogoal/cn_eq_stock_eps_adjust.py`: EPS 盈利预测调整明细 temp matrix (WHF 旧版 PEPS, 1 产物)。
+- `matrix/gogoal/cn_eq_stock_report_activity.py`: 研报事件活动度 temp matrix (报告数/机构数滑窗, 10 产物)。
+
+> 2026-07-03: 原 `data/pipeline/sources/gogoal/*` 派生脚本 (含两个 temp matrix owner 脚本) 已随
+> matrix 去类型区分随 temp-class 化全部迁 `matrix/gogoal/` 并删除; 本目录不再有构建代码。
 
 ## 约束
 

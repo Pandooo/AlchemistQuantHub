@@ -8,10 +8,6 @@
 
 from quant_core.matrix import *  # noqa: F401,F403
 
-# 旧路径语义保持: 本包历史导出 governance 校验版 BASE_MATRIX_CLASSES (set);
-# quant_core.matrix 包级导出的是 class-base 契约版 (tuple), 此处显式覆盖回旧语义。
-from quant_core.matrix.matrix_governance import BASE_MATRIX_CLASSES, TEMP_MATRIX_CLASS  # noqa: F401
-
 __all__ = [
     "MatrixAdapter",
     "MatrixBuilder",
@@ -37,8 +33,6 @@ __all__ = [
     "MatrixEnsureResult",
     "rebuild_catalog",
     "rebuild_temp_catalog",
-    "BASE_MATRIX_CLASSES",
-    "TEMP_MATRIX_CLASS",
     "MatrixAdmissionError",
     "MatrixGovernanceError",
     "TempMatrixMissing",

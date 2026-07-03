@@ -216,10 +216,4 @@
 - 新增/扩展数据源后, 必须更新本文件对应章节
 - 由 `/auto_data:*` skill 在 Step 7 完成后自动维护
 - 手动创建的管线也应补充到本文件
-- 新数据源接入后, 必须在 `data_pipeline/registry.yaml` 中注册以接入质检
-
----
-
-## 附录 A — gild registry key 完整清单 (机读)
-
-详见 `gild_registry_keys.md` (~100 个 registry key 完整列表, 机读用).
+- 新数据源接入后, 必须 `registry-import raw <声明yaml>` 入统一状态库 `raw_registry` 表 (registry.yaml 已退役) 以接入质检

@@ -13,7 +13,6 @@ from quant_core.matrix import BaseMatrix, MatrixDependency
 
 class RicequantCnEqStockShares1dCirculationAMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_shares_1d_circulation_a"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -50,7 +49,6 @@ class RicequantCnEqStockShares1dCirculationAMatrix(BaseMatrix):
 
 class RicequantCnEqStockShares1dTotalMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_shares_1d_total"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"

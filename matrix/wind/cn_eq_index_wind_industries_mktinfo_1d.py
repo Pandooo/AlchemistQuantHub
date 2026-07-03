@@ -15,7 +15,6 @@ from quant_core.matrix import BaseMatrix, MatrixDependency
 
 class WindIndustriesMktInfoCloseMatrix(BaseMatrix):
     matrix_name = "wind_cn_eq_index_wind_industries_mktinfo_1d_s_dq_close"
-    matrix_class = "raw_direct"
     source = "wind"
     author = "panyue"
     form = "OTV"

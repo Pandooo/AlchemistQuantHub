@@ -5,9 +5,6 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import Any
 
-from common.config import get_config
-from common.constants import StorageBackend
-
 
 class BaseStorage(ABC):
     """
@@ -15,8 +12,7 @@ class BaseStorage(ABC):
 
     职责：将 Structurer 输出的标准记录持久化到存储介质（本地文件 or 数据库）。
 
-    通过工厂方法 BaseStorage.create(source_name) 按配置自动选择后端实现，
-    无需在业务代码中硬编码存储类型。
+    子类实现 save/load/clear；由各 source pipeline 在 __init__ 中直接实例化。
     """
 
     def __init__(self, source_name: str, config: dict[str, Any] | None = None) -> None:
@@ -43,29 +39,6 @@ class BaseStorage(ABC):
     @abstractmethod
     def clear(self, **kwargs: Any) -> None:
         """清空存储（谨慎使用）。"""
-
-    # ── 工厂方法 ──────────────────────────────────────────────────
-
-    @classmethod
-    def create(cls, source_name: str, override_backend: str | None = None) -> "BaseStorage":
-        """
-        按配置创建对应的存储后端实例。
-
-        :param source_name:       数据源名称
-        :param override_backend:  强制指定后端（local | database），忽略配置
-        """
-        from data.pipeline.storage.local_storage import LocalStorage
-        from data.pipeline.storage.db_storage import DBStorage
-
-        cfg = get_config()
-        backend = override_backend or cfg.storage_backend
-
-        if backend == StorageBackend.LOCAL:
-            return LocalStorage(source_name)
-        elif backend == StorageBackend.DATABASE:
-            return DBStorage(source_name)
-        else:
-            raise ValueError(f"未知的存储后端: {backend!r}，可选值: local | database")
 
 
 class StorageError(Exception):

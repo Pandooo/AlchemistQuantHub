@@ -47,7 +47,6 @@ def _densify_to_calendar(wide: pd.DataFrame, cal_raw: pd.DataFrame) -> pd.DataFr
 class _CancelAmountBase(BaseMatrix):
     """共享声明基类 (下划线开头 → 不被 MatrixClassRegistry 发现)。"""
 
-    matrix_class = "source_normalized"
     source = "ricequant"
     author = "panyue"
     matrix_source = "ricequant.cn_cs_buy_back - 注销回购金额日度宽表"

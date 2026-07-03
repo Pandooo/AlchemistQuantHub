@@ -19,7 +19,6 @@ class ProfitExpressAnnEventMatrix(BaseMatrix):
     """业绩快报公告事件旗标 (AOG 类旧因子消费)。"""
 
     matrix_name = "wind_cn_eq_stock_profitexpress_ann_event"
-    matrix_class = "raw_direct"
     source = "wind"
     author = "panyue"
     form = "OTV"

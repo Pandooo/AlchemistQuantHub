@@ -35,7 +35,6 @@ _TENORS = (
 
 class MacroYieldTenorMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_macro_yield_1d_tenor"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     matrix_source = "ricequant.cn_macro_yield_curve (中债登国债收益率曲线)"

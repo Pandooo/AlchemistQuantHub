@@ -18,19 +18,22 @@ matrix **构建代码的 class-base 事实源** —— 每个 matrix 由一个 `
 > **消费不变**: factor/strategy/web 仍走 `MatrixAdapter.get_matrix(name, T=截面日期)`,
 > `.data/matrix` 布局与访问方式**零改动**。本层只重构"构建代码从哪来"。
 
-## Matrix 4+1 类定义
+## Matrix 统一模型 (无类型区分, 2026-07-03)
 
-| matrix_class | 语义 | build() | 类声明重点 | 落点 |
-|---|---|---|---|---|
-| `raw_direct` | raw 字段机械 pivot | 通常不覆盖 (返回 None); 需文件级 raw 选择/多产出循环等声明式装载覆盖不了的场景可覆盖 (返回 frame/dict, 语义仍是机械直转) | `form` + `fields_spec` + `raw_dataset`/`raw_cache_dir` + `dependencies(raw)` | `.data/matrix` |
-| `raw_state` | raw 区间/事件状态长表 (非 pivot) | 覆盖, 返回事件长表 | `dependencies(raw, fields=…)` + transform 代码 | `.data/matrix` |
-| `source_normalized` | 源内规范化/供应商派生 | 覆盖, 返回派生宽表 | `derivation` (必填) + `dependencies` | `.data/matrix` |
-| `factor` | 因子预计算基础指标 (上游是其他 matrix) | 覆盖, 返回 `MultiIndex(ann,biz)` 宽表 | `owner_code` + `rebuild_hint` (必填) + `dependencies(matrix)` | `.data/matrix` |
-| `temp_matrix` (+1) | owner 可重建中间产物 | (增量阶段处理) | 命名 `temp_*` | `.data/temp_matrix` |
+> matrix 去类型区分 —— `matrix_class` 已降级为**惰性描述符** (仅作 .md §1 标签, 不再驱动
+> 分派/校验; `BASE_MATRIX_CLASSES` 已失去意义)。matrix 是**单一标准结构的 raw→consumer 事实源**。
+> 构建分派只看两点: ① `build()` 是否覆盖 (返回 None = 声明式装载; 返回 frame/dict = 预成形);
+> ② matrix_name 是否 `temp_*` 前缀 (是 → 落 `.data/temp_matrix`, owner 可重建; 否 → `.data/matrix`)。
 
-> `raw_direct` 纯声明不写代码 (框架用 `form` + `fields_spec` 走 `raw_to_matrix.convert`);
-> 其余三类覆盖 `build()` 返回预成形 frame, runner 委托 `MatrixBuilder.build_base_frame` /
-> `build_factor_frame` 落盘。**禁止在 build() 里直接 `df.to_parquet`。**
+| 构建方式 | build() | 类声明重点 | 落点 |
+|---|---|---|---|
+| 声明式装载 (raw 机械 pivot) | 不覆盖 (返回 None) | `form` + `fields_spec` + `raw_dataset`/`raw_cache_dir` + `dependencies(raw)` | `.data/matrix` |
+| 预成形 frame (事件长表/规范化/派生/因子) | 覆盖, 返回 frame 或 dict(多产出) | `dependencies` + transform 代码; 可选 `derivation`/`owner_code`/`rebuild_hint` | `.data/matrix` |
+| temp (owner 可重建中间产物) | 覆盖, 返回 frame/dict | 命名 `temp_*` + 可选 `owner_code`/`rebuild_hint` | `.data/temp_matrix` |
+
+> 描述符值 (raw_direct/raw_state/source_normalized/factor/temp_matrix) 仍可声明作 .md 标签, 但
+> **非必填、不校验、不分派**。runner 统一委托 `MatrixBuilder.build_class_frame` 落盘 (temp 按名字
+> 前缀路由)。**禁止在 build() 里直接 `df.to_parquet`。**
 
 ## 目录
 
@@ -72,12 +75,12 @@ from quant_core.matrix import BaseMatrix, MatrixDependency
 
 class MyMatrix(BaseMatrix):
     matrix_name = "<src>_<region>_<asset>_<cat>_<dt>_<ind>"   # 全局唯一 = .data/matrix 文件名
-    matrix_class = "raw_state"                                 # 分派键
+    matrix_class = "raw_state"                                 # 惰性描述符 (仅 .md 标签, 不分派/不校验; 可省)
     source = "ricequant"
     author = "panyue"
     matrix_source = "ricequant.cn_cs_xxx"                      # §1
     transform_desc = "..."                                     # §1
-    # source_normalized 必填 derivation; factor 必填 owner_code + rebuild_hint
+    # derivation / owner_code / rebuild_hint 均可选 (matrix 无类型区分); temp_* 名 → 落 temp_matrix
     scope = "A 股全市场"; frequency = "event"                   # §3
     known_limitations = ("...",)                               # §3
     dependencies = (MatrixDependency(ref=".data/raw/ricequant/cn_cs_xxx",
@@ -91,7 +94,7 @@ class MyMatrix(BaseMatrix):
 
 - 类属性 → `.data/matrix/*.md` 4 节由 `quant_core.matrix.md_meta_from_matrix_class` 映射, 现有
   `md_generator.MatrixMd` 渲染 (不新写渲染逻辑)。
-- `raw_state`/`source_normalized` 必须在 raw 依赖声明 `fields` (md §2 raw_fields, 硬校验非空)。
+- 覆盖 `build()` 的类若有 raw 依赖, 应在 dependency 声明 `fields` (md §2 raw_fields 渲染)。
 - 运行: `MatrixRunner().run(MyMatrix)` 或 `.venv/bin/python3 -m quant_core.matrix build <matrix_name>`。
 
 ## 三步飞轮 (映射 auto-data)

@@ -61,7 +61,6 @@ def _pit_group_pivot(raw: pd.DataFrame, types: tuple[str, ...], field: str) -> p
 class _FininfoStGroupBase(BaseMatrix):
     """共享声明基类 (下划线开头 → 不被 MatrixClassRegistry 发现)。"""
 
-    matrix_class = "source_normalized"
     source = "wind"
     author = "panyue"
     scope = "A 股全市场 (正式财报披露公司)"
@@ -186,7 +185,6 @@ class FininfoIsAdjustedPitOperRevMatrix(_FininfoStGroupBase):
 class _FininfoOaMergeBase(BaseMatrix):
     """共享声明基类: WHF get_data() OA 合并 (下划线开头 → 不被发现)。"""
 
-    matrix_class = "factor"
     source = "wind"
     author = "panyue"
     owner_code = "LEGACY_WHF_FACTORS_DAILY"

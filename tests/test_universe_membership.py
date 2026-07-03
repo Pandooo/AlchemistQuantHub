@@ -48,29 +48,40 @@ def test_index_component_snapshots_emit_enter_and_exit_events() -> None:
     assert ("2024-02-29", "000003.SZ", 1.0) in rows
 
 
-def test_matrix_adapter_auto_updates_known_universe_matrix(tmp_path: Path, monkeypatch) -> None:
-    matrix_name = "gild_cn_eq_stock_universe_1d_hs300_member"
+def test_matrix_adapter_auto_update_builds_universe_via_class_route(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """M3 终态 (2026-07-02 收束): MatrixAdapter(auto_update=True) 对有 BaseMatrix 类的
+    universe 名走 class-first 分派 (executor -> resolve_matrix_class -> MatrixRunner.run);
+    已退役的 build_membership_matrix_by_name 不再参与自动构建 (旧 monkeypatch 路径删除)。
+    """
+    matrix_name = "ricequant_cn_eq_stock_universe_1d_index_000300_xshg_member"
 
-    def fake_build(name, *, project_root=None, matrix_root=None, force=True):
-        assert name == matrix_name
+    from quant_core.matrix import runner as matrix_runner
+    from quant_core.matrix.executor import MatrixBuildResult
+
+    built_via_class: dict[str, str] = {}
+
+    def fake_run(self, matrix_cls, *, force=False):
+        # class-first 已命中真实 ricequant universe 类; 用 fake 落盘替代 raw 依赖的实际构建
+        built_via_class["name"] = matrix_cls.matrix_name
         idx = pd.MultiIndex.from_arrays(
             [pd.to_datetime(["2024-01-02"]), pd.to_datetime(["2024-01-02"])],
             names=["ann_date", "biz_date"],
         )
         df = pd.DataFrame({"000001.SZ": [1.0]}, index=idx)
-        out = Path(matrix_root) / f"{name}.parquet"
+        out = Path(self.matrix_root) / f"{matrix_cls.matrix_name}.parquet"
         out.parent.mkdir(parents=True, exist_ok=True)
         df.to_parquet(out)
-        return [out]
+        return MatrixBuildResult(name=matrix_cls.matrix_name, status="built", paths=(out,))
 
-    import quant_core.data.universe_membership as universe_membership
-
-    monkeypatch.setattr(universe_membership, "build_membership_matrix_by_name", fake_build)
+    monkeypatch.setattr(matrix_runner.MatrixRunner, "run", fake_run)
 
     loaded = MatrixAdapter(tmp_path, code_style="wind", auto_update=True).get_matrix(
         matrix_name,
         warn_stale=False,
     )
 
+    assert built_via_class["name"] == matrix_name  # 经 class-first 命中真实 BaseMatrix 类
     assert loaded.iloc[0, 0] == 1.0
     assert list(loaded.columns) == ["000001.SZ"]

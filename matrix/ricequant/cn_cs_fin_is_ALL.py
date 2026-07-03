@@ -13,7 +13,6 @@ from quant_core.matrix import BaseMatrix, MatrixDependency
 
 class RicequantCnEqStockFinIsAllAdjustedNetProfitMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_is_all_adjusted_net_profit"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -50,7 +49,6 @@ class RicequantCnEqStockFinIsAllAdjustedNetProfitMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinIsAllBasicEarningsPerShareMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_is_all_basic_earnings_per_share"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -87,7 +85,6 @@ class RicequantCnEqStockFinIsAllBasicEarningsPerShareMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinIsAllCostOfGoodsSoldMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_is_all_cost_of_goods_sold"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -124,7 +121,6 @@ class RicequantCnEqStockFinIsAllCostOfGoodsSoldMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinIsAllFinancialExpensettmMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_is_all_financial_expenseTTM"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -161,7 +157,6 @@ class RicequantCnEqStockFinIsAllFinancialExpensettmMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinIsAllFinancingExpenseMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_is_all_financing_expense"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -198,7 +193,6 @@ class RicequantCnEqStockFinIsAllFinancingExpenseMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinIsAllIncomeTaxMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_is_all_income_tax"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -235,7 +229,6 @@ class RicequantCnEqStockFinIsAllIncomeTaxMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinIsAllNetProfitMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_is_all_net_profit"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -272,7 +265,6 @@ class RicequantCnEqStockFinIsAllNetProfitMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinIsAllNetProfitttmMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_is_all_net_profitTTM"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -309,7 +301,6 @@ class RicequantCnEqStockFinIsAllNetProfitttmMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinIsAllNetProfitDeductNonRecurringPnlMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_is_all_net_profit_deduct_non_recurring_pnl"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -346,7 +337,6 @@ class RicequantCnEqStockFinIsAllNetProfitDeductNonRecurringPnlMatrix(BaseMatrix)
 
 class RicequantCnEqStockFinIsAllNetProfitParentCompanyMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_is_all_net_profit_parent_company"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -383,7 +373,6 @@ class RicequantCnEqStockFinIsAllNetProfitParentCompanyMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinIsAllNonRecurringPnlMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_is_all_non_recurring_pnl"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -420,7 +409,6 @@ class RicequantCnEqStockFinIsAllNonRecurringPnlMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinIsAllNpParentCompanyOwnersttmMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_is_all_np_parent_company_ownersTTM"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -457,7 +445,6 @@ class RicequantCnEqStockFinIsAllNpParentCompanyOwnersttmMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinIsAllOperatingProfitttmMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_is_all_operating_profitTTM"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -494,7 +481,6 @@ class RicequantCnEqStockFinIsAllOperatingProfitttmMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinIsAllOperatingRevenueMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_is_all_operating_revenue"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -531,7 +517,6 @@ class RicequantCnEqStockFinIsAllOperatingRevenueMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinIsAllOperatingRevenuettmMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_is_all_operating_revenueTTM"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -568,7 +553,6 @@ class RicequantCnEqStockFinIsAllOperatingRevenuettmMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinIsAllProfitFromOperationMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_is_all_profit_from_operation"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -605,7 +589,6 @@ class RicequantCnEqStockFinIsAllProfitFromOperationMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinIsAllRNDMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_is_all_r_n_d"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -642,7 +625,6 @@ class RicequantCnEqStockFinIsAllRNDMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinIsAllRevenueMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_is_all_revenue"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -679,7 +661,6 @@ class RicequantCnEqStockFinIsAllRevenueMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinIsAllTotalProfitttmMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_is_all_total_profitTTM"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -716,7 +697,6 @@ class RicequantCnEqStockFinIsAllTotalProfitttmMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinIsTtmOperatingRevenueMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_is_ttm_operating_revenue"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"

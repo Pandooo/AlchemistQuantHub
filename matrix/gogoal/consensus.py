@@ -13,7 +13,6 @@ from quant_core.matrix import BaseMatrix, MatrixDependency
 
 class GogoalCnEqStockConsensusByYearConEpsMatrix(BaseMatrix):
     matrix_name = "gogoal_cn_eq_stock_consensus_by_year_con_eps"
-    matrix_class = "raw_direct"
     source = "gogoal"
     author = "panyue"
     form = "OTV"
@@ -54,7 +53,6 @@ class GogoalCnEqStockConsensusByYearConEpsMatrix(BaseMatrix):
 
 class GogoalCnEqStockConsensusByYearConEpsTypeMatrix(BaseMatrix):
     matrix_name = "gogoal_cn_eq_stock_consensus_by_year_con_eps_type"
-    matrix_class = "raw_direct"
     source = "gogoal"
     author = "panyue"
     form = "OTV"
@@ -95,7 +93,6 @@ class GogoalCnEqStockConsensusByYearConEpsTypeMatrix(BaseMatrix):
 
 class GogoalCnEqStockConsensusByYearConNaMatrix(BaseMatrix):
     matrix_name = "gogoal_cn_eq_stock_consensus_by_year_con_na"
-    matrix_class = "raw_direct"
     source = "gogoal"
     author = "panyue"
     form = "OTV"
@@ -136,7 +133,6 @@ class GogoalCnEqStockConsensusByYearConNaMatrix(BaseMatrix):
 
 class GogoalCnEqStockConsensusByYearConNpMatrix(BaseMatrix):
     matrix_name = "gogoal_cn_eq_stock_consensus_by_year_con_np"
-    matrix_class = "raw_direct"
     source = "gogoal"
     author = "panyue"
     form = "OTV"
@@ -177,7 +173,6 @@ class GogoalCnEqStockConsensusByYearConNpMatrix(BaseMatrix):
 
 class GogoalCnEqStockConsensusByYearConNpTypeMatrix(BaseMatrix):
     matrix_name = "gogoal_cn_eq_stock_consensus_by_year_con_np_type"
-    matrix_class = "raw_direct"
     source = "gogoal"
     author = "panyue"
     form = "OTV"
@@ -218,7 +213,6 @@ class GogoalCnEqStockConsensusByYearConNpTypeMatrix(BaseMatrix):
 
 class GogoalCnEqStockConsensusByYearConNpYoyMatrix(BaseMatrix):
     matrix_name = "gogoal_cn_eq_stock_consensus_by_year_con_np_yoy"
-    matrix_class = "raw_direct"
     source = "gogoal"
     author = "panyue"
     form = "OTV"
@@ -259,7 +253,6 @@ class GogoalCnEqStockConsensusByYearConNpYoyMatrix(BaseMatrix):
 
 class GogoalCnEqStockConsensusByYearConNpcgrate2yMatrix(BaseMatrix):
     matrix_name = "gogoal_cn_eq_stock_consensus_by_year_con_npcgrate_2y"
-    matrix_class = "raw_direct"
     source = "gogoal"
     author = "panyue"
     form = "OTV"
@@ -300,7 +293,6 @@ class GogoalCnEqStockConsensusByYearConNpcgrate2yMatrix(BaseMatrix):
 
 class GogoalCnEqStockConsensusByYearConNpgrate13wMatrix(BaseMatrix):
     matrix_name = "gogoal_cn_eq_stock_consensus_by_year_con_npgrate_13w"
-    matrix_class = "raw_direct"
     source = "gogoal"
     author = "panyue"
     form = "OTV"
@@ -341,7 +333,6 @@ class GogoalCnEqStockConsensusByYearConNpgrate13wMatrix(BaseMatrix):
 
 class GogoalCnEqStockConsensusByYearConNpgrate1wMatrix(BaseMatrix):
     matrix_name = "gogoal_cn_eq_stock_consensus_by_year_con_npgrate_1w"
-    matrix_class = "raw_direct"
     source = "gogoal"
     author = "panyue"
     form = "OTV"
@@ -382,7 +373,6 @@ class GogoalCnEqStockConsensusByYearConNpgrate1wMatrix(BaseMatrix):
 
 class GogoalCnEqStockConsensusByYearConNpgrate26wMatrix(BaseMatrix):
     matrix_name = "gogoal_cn_eq_stock_consensus_by_year_con_npgrate_26w"
-    matrix_class = "raw_direct"
     source = "gogoal"
     author = "panyue"
     form = "OTV"
@@ -423,7 +413,6 @@ class GogoalCnEqStockConsensusByYearConNpgrate26wMatrix(BaseMatrix):
 
 class GogoalCnEqStockConsensusByYearConNpgrate4wMatrix(BaseMatrix):
     matrix_name = "gogoal_cn_eq_stock_consensus_by_year_con_npgrate_4w"
-    matrix_class = "raw_direct"
     source = "gogoal"
     author = "panyue"
     form = "OTV"
@@ -464,7 +453,6 @@ class GogoalCnEqStockConsensusByYearConNpgrate4wMatrix(BaseMatrix):
 
 class GogoalCnEqStockConsensusByYearConNpgrate52wMatrix(BaseMatrix):
     matrix_name = "gogoal_cn_eq_stock_consensus_by_year_con_npgrate_52w"
-    matrix_class = "raw_direct"
     source = "gogoal"
     author = "panyue"
     form = "OTV"
@@ -505,7 +493,6 @@ class GogoalCnEqStockConsensusByYearConNpgrate52wMatrix(BaseMatrix):
 
 class GogoalCnEqStockConsensusByYearConOrMatrix(BaseMatrix):
     matrix_name = "gogoal_cn_eq_stock_consensus_by_year_con_or"
-    matrix_class = "raw_direct"
     source = "gogoal"
     author = "panyue"
     form = "OTV"
@@ -546,7 +533,6 @@ class GogoalCnEqStockConsensusByYearConOrMatrix(BaseMatrix):
 
 class GogoalCnEqStockConsensusByYearConOrTypeMatrix(BaseMatrix):
     matrix_name = "gogoal_cn_eq_stock_consensus_by_year_con_or_type"
-    matrix_class = "raw_direct"
     source = "gogoal"
     author = "panyue"
     form = "OTV"
@@ -587,7 +573,6 @@ class GogoalCnEqStockConsensusByYearConOrTypeMatrix(BaseMatrix):
 
 class GogoalCnEqStockConsensusByYearConOrYoyMatrix(BaseMatrix):
     matrix_name = "gogoal_cn_eq_stock_consensus_by_year_con_or_yoy"
-    matrix_class = "raw_direct"
     source = "gogoal"
     author = "panyue"
     form = "OTV"
@@ -628,7 +613,6 @@ class GogoalCnEqStockConsensusByYearConOrYoyMatrix(BaseMatrix):
 
 class GogoalCnEqStockConsensusByYearConPbMatrix(BaseMatrix):
     matrix_name = "gogoal_cn_eq_stock_consensus_by_year_con_pb"
-    matrix_class = "raw_direct"
     source = "gogoal"
     author = "panyue"
     form = "OTV"
@@ -669,7 +653,6 @@ class GogoalCnEqStockConsensusByYearConPbMatrix(BaseMatrix):
 
 class GogoalCnEqStockConsensusByYearConPeMatrix(BaseMatrix):
     matrix_name = "gogoal_cn_eq_stock_consensus_by_year_con_pe"
-    matrix_class = "raw_direct"
     source = "gogoal"
     author = "panyue"
     form = "OTV"
@@ -710,7 +693,6 @@ class GogoalCnEqStockConsensusByYearConPeMatrix(BaseMatrix):
 
 class GogoalCnEqStockConsensusByYearConPegMatrix(BaseMatrix):
     matrix_name = "gogoal_cn_eq_stock_consensus_by_year_con_peg"
-    matrix_class = "raw_direct"
     source = "gogoal"
     author = "panyue"
     form = "OTV"
@@ -751,7 +733,6 @@ class GogoalCnEqStockConsensusByYearConPegMatrix(BaseMatrix):
 
 class GogoalCnEqStockConsensusByYearConPsMatrix(BaseMatrix):
     matrix_name = "gogoal_cn_eq_stock_consensus_by_year_con_ps"
-    matrix_class = "raw_direct"
     source = "gogoal"
     author = "panyue"
     form = "OTV"
@@ -792,7 +773,6 @@ class GogoalCnEqStockConsensusByYearConPsMatrix(BaseMatrix):
 
 class GogoalCnEqStockConsensusByYearConRoeMatrix(BaseMatrix):
     matrix_name = "gogoal_cn_eq_stock_consensus_by_year_con_roe"
-    matrix_class = "raw_direct"
     source = "gogoal"
     author = "panyue"
     form = "OTV"

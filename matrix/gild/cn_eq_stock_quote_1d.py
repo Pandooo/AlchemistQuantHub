@@ -13,7 +13,6 @@ from quant_core.matrix import BaseMatrix, MatrixDependency
 
 class GildCnEqStockQuote1dClosePriceMatrix(BaseMatrix):
     matrix_name = "gild_cn_eq_stock_quote_1d_close_price"
-    matrix_class = "raw_direct"
     source = "gild"
     author = "panyue"
     form = "OTV"
@@ -50,7 +49,6 @@ class GildCnEqStockQuote1dClosePriceMatrix(BaseMatrix):
 
 class GildCnEqStockQuote1dHighPriceMatrix(BaseMatrix):
     matrix_name = "gild_cn_eq_stock_quote_1d_high_price"
-    matrix_class = "raw_direct"
     source = "gild"
     author = "panyue"
     form = "OTV"
@@ -87,7 +85,6 @@ class GildCnEqStockQuote1dHighPriceMatrix(BaseMatrix):
 
 class GildCnEqStockQuote1dLowPriceMatrix(BaseMatrix):
     matrix_name = "gild_cn_eq_stock_quote_1d_low_price"
-    matrix_class = "raw_direct"
     source = "gild"
     author = "panyue"
     form = "OTV"
@@ -124,7 +121,6 @@ class GildCnEqStockQuote1dLowPriceMatrix(BaseMatrix):
 
 class GildCnEqStockQuote1dPrevCloseMatrix(BaseMatrix):
     matrix_name = "gild_cn_eq_stock_quote_1d_prev_close"
-    matrix_class = "raw_direct"
     source = "gild"
     author = "panyue"
     form = "OTV"
@@ -161,7 +157,6 @@ class GildCnEqStockQuote1dPrevCloseMatrix(BaseMatrix):
 
 class GildCnEqStockQuote1dTurnoverValueMatrix(BaseMatrix):
     matrix_name = "gild_cn_eq_stock_quote_1d_turnover_value"
-    matrix_class = "raw_direct"
     source = "gild"
     author = "panyue"
     form = "OTV"
@@ -198,7 +193,6 @@ class GildCnEqStockQuote1dTurnoverValueMatrix(BaseMatrix):
 
 class GildCnEqStockQuote1dTurnoverVolumeMatrix(BaseMatrix):
     matrix_name = "gild_cn_eq_stock_quote_1d_turnover_volume"
-    matrix_class = "raw_direct"
     source = "gild"
     author = "panyue"
     form = "OTV"

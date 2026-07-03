@@ -13,7 +13,6 @@ from quant_core.matrix import BaseMatrix, MatrixDependency
 
 class GildCnEqStockDividinfoEventEventprocedureMatrix(BaseMatrix):
     matrix_name = "gild_cn_eq_stock_dividinfo_event_eventprocedure"
-    matrix_class = "raw_direct"
     source = "gild"
     author = "panyue"
     form = "OTV"
@@ -56,7 +55,6 @@ class GildCnEqStockDividinfoEventEventprocedureMatrix(BaseMatrix):
 
 class GildCnEqStockDividinfoEventExdividateDaysMatrix(BaseMatrix):
     matrix_name = "gild_cn_eq_stock_dividinfo_event_exdividate_days"
-    matrix_class = "raw_direct"
     source = "gild"
     author = "panyue"
     form = "OTV"
@@ -103,7 +101,6 @@ class GildCnEqStockDividinfoEventExdividateDaysMatrix(BaseMatrix):
 
 class GildCnEqStockDividinfoEventIfdividendMatrix(BaseMatrix):
     matrix_name = "gild_cn_eq_stock_dividinfo_event_ifdividend"
-    matrix_class = "raw_direct"
     source = "gild"
     author = "panyue"
     form = "OTV"
@@ -146,7 +143,6 @@ class GildCnEqStockDividinfoEventIfdividendMatrix(BaseMatrix):
 
 class GildCnEqStockDividinfoEventTotalcashdivicomrmbMatrix(BaseMatrix):
     matrix_name = "gild_cn_eq_stock_dividinfo_event_totalcashdivicomrmb"
-    matrix_class = "raw_direct"
     source = "gild"
     author = "panyue"
     form = "OTV"

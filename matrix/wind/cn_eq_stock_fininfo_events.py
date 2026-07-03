@@ -21,7 +21,6 @@ class FininfoIsMrqStatement408001000AnnEventMatrix(BaseMatrix):
     """利润表 MRQ statement_type=408001000 公告事件旗标 (AOG 类旧因子消费)。"""
 
     matrix_name = "wind_cn_eq_stock_fininfo_is_mrq_statement408001000_ann_event"
-    matrix_class = "raw_direct"
     source = "wind"
     author = "panyue"
     form = "OTV"

@@ -26,7 +26,6 @@ from quant_core.matrix import BaseMatrix, MatrixDependency
 class _RemoteScoreBase(BaseMatrix):
     """远端因子池 score 直转基类 (下划线开头 → 不被 registry 发现; 5 文件同构, 改一处须同步)。"""
 
-    matrix_class = "source_normalized"
     source = "remote_factor"
     author = "panyue"
     transform_desc = (

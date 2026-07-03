@@ -47,7 +47,7 @@ class MatrixRunner(Runner):
             name=matrix_cls.matrix_name,
             status="built",
             paths=tuple(paths),
-            detail={"class": matrix_cls.__name__, "matrix_class": matrix_cls.matrix_class},
+            detail={"class": matrix_cls.__name__},
         )
 
     def run_many(

@@ -13,7 +13,6 @@ from quant_core.matrix import BaseMatrix, MatrixDependency
 
 class RicequantCnFutIndexContinuous1dCloseMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_fut_index_continuous_1d_close"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"

@@ -19,7 +19,6 @@ from quant_core.matrix import BaseMatrix, MatrixDependency
 
 class DividendEventMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_dividend_event"
-    matrix_class = "raw_state"
     source = "ricequant"
     author = "panyue"
     matrix_source = "ricequant.cn_cs_dividend - 分红事件流"
@@ -78,7 +77,6 @@ class DividendEventMatrix(BaseMatrix):
 
 class SplitEventMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_split_event"
-    matrix_class = "raw_state"
     source = "ricequant"
     author = "panyue"
     matrix_source = "ricequant.cn_cs_split - 送转事件流"
@@ -126,7 +124,6 @@ class SplitEventMatrix(BaseMatrix):
 
 class BuyBackEventMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_buy_back_event"
-    matrix_class = "raw_state"
     source = "ricequant"
     author = "panyue"
     matrix_source = "ricequant.cn_cs_buy_back (rqdatac.get_buy_back) - A股股份回购事件流"

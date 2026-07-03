@@ -6,7 +6,6 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from quant_core.matrix.matrix_governance import (
-    BASE_MATRIX_CLASSES,
     default_temp_matrix_root,
     is_temp_matrix_name,
     parse_temp_matrix_metadata,
@@ -92,17 +91,7 @@ class MatrixAuditor:
                 findings.append(
                     MatrixAuditFinding("P2", "missing_parquet", name, str(md), "matrix .md 缺少同名 parquet")
                 )
-            matrix_class = _read_matrix_class(md)
-            if matrix_class and matrix_class not in BASE_MATRIX_CLASSES:
-                findings.append(
-                    MatrixAuditFinding(
-                        "P1",
-                        "invalid_base_matrix_class",
-                        name,
-                        str(md),
-                        f"base matrix 只允许 {sorted(BASE_MATRIX_CLASSES)}, 当前为 {matrix_class}",
-                    )
-                )
+            # matrix 无类型区分: 不再校验 matrix_class 白名单 (已降级为惰性描述符)
 
         for name in sorted(temp_names):
             parquet = self.temp_matrix_root / f"{name}.parquet"
@@ -202,17 +191,3 @@ class MatrixAuditor:
         return {stem for stem in stems if stem not in _DOC_STEMS}
 
 
-def _read_matrix_class(md_path: Path) -> str | None:
-    if not md_path.exists():
-        return None
-    try:
-        text = md_path.read_text(encoding="utf-8")
-    except OSError:
-        return None
-    for line in text.splitlines():
-        stripped = line.strip()
-        if stripped.startswith("- matrix 类型:"):
-            return stripped.split(":", 1)[1].strip()
-        if stripped.startswith("matrix_class:"):
-            return stripped.split(":", 1)[1].strip()
-    return None

@@ -13,7 +13,6 @@ from quant_core.matrix import BaseMatrix, MatrixDependency
 
 class GildCnEqStockForecastObject10EprofitfloorMatrix(BaseMatrix):
     matrix_name = "gild_cn_eq_stock_forecast_object10_eprofitfloor"
-    matrix_class = "raw_direct"
     source = "gild"
     author = "panyue"
     form = "OTV"

@@ -76,7 +76,6 @@ class WhfProfitnoticePitNetprofitminMatrix(BaseMatrix):
     """业绩预告净利下限 — WHF 旧口径 (NVL 回填 + -90d 过滤)。"""
 
     matrix_name = "whf_cn_eq_stock_profitnotice_pit_netprofitmin"
-    matrix_class = "source_normalized"
     source = "whf"  # WHF 复现管线命名空间 (raw 实际来自 wind)
     author = "panyue"
     matrix_source = "wind.AShareProfitNotice (cn_eq_stock_profitnotice) - WHF 口径预告净利下限"
@@ -410,7 +409,6 @@ class _WhfFactorDerivedBase(BaseMatrix):
     rebuild_hint / dependencies 由 ``__init_subclass__`` 推导。
     """
 
-    matrix_class = "factor"
     source = "whf"
     author = "panyue"
     owner_code = "legacy_whf_factors_daily"

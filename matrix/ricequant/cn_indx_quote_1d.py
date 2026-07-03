@@ -13,7 +13,6 @@ from quant_core.matrix import BaseMatrix, MatrixDependency
 
 class RicequantCnEqIndexQuote1dCloseMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_index_quote_1d_close"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -51,7 +50,6 @@ class RicequantCnEqIndexQuote1dCloseMatrix(BaseMatrix):
 
 class RicequantCnIndxQuote1dCloseMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_indx_quote_1d_close"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"

@@ -87,9 +87,13 @@ matrix_schema:
     assert schema.symbol_col == ""
 
 
-def test_base_matrix_admission_rejects_temp_and_consumer_features(tmp_path: Path) -> None:
+def test_base_matrix_admission_routes_temp_names_only(tmp_path: Path) -> None:
+    # matrix 无类型区分 (2026-07-03): admission 只强制 temp 命名↔temp 根一致,
+    # 不再按 matrix_class 白名单 / consumer-feature / derivation 校验 (matrix_class 已降级惰性描述符)。
     matrix_root = tmp_path / "matrix"
+    temp_root = tmp_path / "temp_matrix"
 
+    # temp 名写入 base 根 → 拒绝
     with pytest.raises(MatrixAdmissionError):
         validate_matrix_admission(
             "temp_factor_x_feature_1d",
@@ -97,30 +101,31 @@ def test_base_matrix_admission_rejects_temp_and_consumer_features(tmp_path: Path
             md_meta={"matrix_class": "temp_matrix"},
         )
 
-    with pytest.raises(MatrixAdmissionError):
-        validate_matrix_admission(
-            "manual_cn_eq_stock_ms_1d_body_pct",
-            matrix_root=matrix_root,
-            md_meta={"matrix_class": "research_feature"},
-        )
-
+    # base 名写入 temp 根 → 拒绝
     with pytest.raises(MatrixAdmissionError):
         validate_matrix_admission(
             "ricequant_cn_eq_stock_quote_1d_close_adj",
-            matrix_root=matrix_root,
-            md_meta={"matrix_class": "source_normalized"},
+            matrix_root=temp_root,
+            md_meta={},
         )
 
+    # base 名写入 base 根 → 放行 (返回 None, 无需 derivation), 不抛
     assert (
         validate_matrix_admission(
             "ricequant_cn_eq_stock_quote_1d_close_adj",
             matrix_root=matrix_root,
-            md_meta={
-                "matrix_class": "source_normalized",
-                "derivation": "close * adj_factor",
-            },
+            md_meta={},
         )
-        == "source_normalized"
+        is None
+    )
+    # 曾被拒的 consumer-feature 名现放行 (matrix 无类型区分, 不再校验)
+    assert (
+        validate_matrix_admission(
+            "manual_cn_eq_stock_ms_1d_body_pct",
+            matrix_root=matrix_root,
+            md_meta={},
+        )
+        is None
     )
 
 

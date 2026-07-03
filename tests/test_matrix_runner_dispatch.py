@@ -83,14 +83,12 @@ def _run(cls, tmp_path):
 def test_raw_state_routes_to_base_frame(tmp_path):
     result, md, df = _run(_EventMatrix, tmp_path)
     assert result.status == "built"
-    assert "matrix 类型: raw_state" in md
     assert "## 1. 来源信息" in md and "## 4. 数据替代方向" in md
     assert list(df.columns) == ["symbol", "date", "value"]
 
 
 def test_source_normalized_renders_derivation(tmp_path):
     _, md, df = _run(_NormMatrix, tmp_path)
-    assert "matrix 类型: source_normalized" in md
     assert "派生公式: value = a * b" in md
     assert df.index.names == ["ann_date", "biz_date"]
 
@@ -98,7 +96,6 @@ def test_source_normalized_renders_derivation(tmp_path):
 def test_factor_injects_owner_and_upstream(tmp_path):
     """factor-derived 路径: build_factor_frame 注入 owner_code / rebuild_hint / upstream。"""
     _, md, df = _run(_FactorMatrix, tmp_path)
-    assert "matrix 类型: factor" in md
     assert "owner_code: syn_pipeline" in md
     assert "rebuild_hint:" in md
     # §2 渲染上游 matrix (非 raw)
@@ -106,15 +103,19 @@ def test_factor_injects_owner_and_upstream(tmp_path):
     assert df.index.names == ["ann_date", "biz_date"]
 
 
-def test_missing_owner_code_factor_rejected(tmp_path):
-    class BadFactor(BaseMatrix):
-        matrix_name = "syn_bad_factor"
-        matrix_class = "factor"
+def test_owner_code_optional_matrix_derived_builds(tmp_path):
+    # matrix 无类型区分: owner_code 可选, 缺 owner 的 matrix 派生产物照常构建
+    class NoOwner(BaseMatrix):
+        matrix_name = "syn_no_owner"
+        source = "syn"
+        matrix_source = "syn derived"
+        transform_desc = "matrix derived"
+        dependencies = (MatrixDependency(ref="syn_np", ref_type="matrix"),)
 
         def build(self, ctx):
             return _ann_biz_wide()
 
     root = tmp_path / ".data" / "matrix"
     root.mkdir(parents=True)
-    with pytest.raises(ValueError, match="owner_code"):
-        MatrixRunner(matrix_root=root, project_root=tmp_path).run(BadFactor)
+    result = MatrixRunner(matrix_root=root, project_root=tmp_path).run(NoOwner)
+    assert result.status == "built"

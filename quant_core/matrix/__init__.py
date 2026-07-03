@@ -12,14 +12,10 @@ catalog / governance / PIT query / md_generator 等) 物理统一收束于本包
 2. class-base 注册层: BaseMatrix 契约 + MatrixRunner + MatrixClassRegistry
    + meta_sync — git 层 ``matrix/<source>/*.py`` 声明式 matrix 的执行/发现底座。
 
-注: ``BASE_MATRIX_CLASSES`` 本包导出 class-base 契约版 (``base.py``, tuple);
-governance 校验版 (set) 请从 ``quant_core.matrix.matrix_governance`` 显式引用
-(旧路径 ``quant_core.data.matrix`` / ``quant_core.data.adapter`` shim 仍保持 set 语义)。
 """
 
 from quant_core.matrix.auditor import MatrixAuditFinding, MatrixAuditor, MatrixAuditReport
 from quant_core.matrix.base import (
-    BASE_MATRIX_CLASSES,
     BaseMatrix,
     MatrixDefinition,
     MatrixDependency,
@@ -59,7 +55,6 @@ from quant_core.matrix.matrix_class_registry import (
     resolve_matrix_class,
 )
 from quant_core.matrix.matrix_governance import (
-    TEMP_MATRIX_CLASS,
     MatrixAdmissionError,
     MatrixGovernanceError,
     TempMatrixMissing,
@@ -100,8 +95,6 @@ __all__ = [
     "MatrixEnsureResult",
     "rebuild_catalog",
     "rebuild_temp_catalog",
-    "BASE_MATRIX_CLASSES",
-    "TEMP_MATRIX_CLASS",
     "MatrixAdmissionError",
     "MatrixGovernanceError",
     "TempMatrixMissing",

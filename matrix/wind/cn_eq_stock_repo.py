@@ -24,7 +24,6 @@ _CAL_MATRIX = "ricequant_cn_all_market_trading_calendar_1d_is_open"
 
 class BuybackCancelAmountMatrix(BaseMatrix):
     matrix_name = "wind_cn_eq_stock_buyback_1d_cancel_amount"
-    matrix_class = "source_normalized"
     source = "wind"
     author = "panyue"
     matrix_source = (

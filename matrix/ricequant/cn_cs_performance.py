@@ -13,7 +13,6 @@ from quant_core.matrix import BaseMatrix, MatrixDependency
 
 class RicequantCnEqStockPerformanceEventNpParentOwnersMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_performance_event_np_parent_owners"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -52,7 +51,6 @@ class RicequantCnEqStockPerformanceEventNpParentOwnersMatrix(BaseMatrix):
 
 class RicequantCnEqStockPerformanceEventOperatingProfitMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_performance_event_operating_profit"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -91,7 +89,6 @@ class RicequantCnEqStockPerformanceEventOperatingProfitMatrix(BaseMatrix):
 
 class RicequantCnEqStockPerformanceEventOperatingRevenueMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_performance_event_operating_revenue"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"

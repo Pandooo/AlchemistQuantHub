@@ -25,7 +25,6 @@ _CLOSE_COLUMNS = ["wind_code", "trade_dt", "s_dq_close"]
 
 class IndexCloseAllMatrix(BaseMatrix):
     matrix_name = "wind_cn_eq_index_1d_s_dq_close"
-    matrix_class = "source_normalized"
     source = "wind"
     author = "panyue"
     matrix_source = (

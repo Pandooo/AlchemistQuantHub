@@ -13,7 +13,6 @@ from quant_core.matrix import BaseMatrix, MatrixDependency
 
 class GogoalCnEqStockConsensusRollRaw1dConEpsRollMatrix(BaseMatrix):
     matrix_name = "gogoal_cn_eq_stock_consensus_roll_raw_1d_con_eps_roll"
-    matrix_class = "raw_direct"
     source = "gogoal"
     author = "panyue"
     form = "OTV"
@@ -49,7 +48,6 @@ class GogoalCnEqStockConsensusRollRaw1dConEpsRollMatrix(BaseMatrix):
 
 class GogoalCnEqStockConsensusRollRaw1dConNpRollMatrix(BaseMatrix):
     matrix_name = "gogoal_cn_eq_stock_consensus_roll_raw_1d_con_np_roll"
-    matrix_class = "raw_direct"
     source = "gogoal"
     author = "panyue"
     form = "OTV"

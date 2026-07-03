@@ -108,21 +108,15 @@ def execute_matrix(
         time_range = _time_range_from_col(df, matrix_cls.time_range_col)
         if time_range:
             md_meta["time_range"] = time_range
-        if matrix_cls.matrix_class == "factor":
-            path = builder.build_factor_frame(
-                matrix_df=df,
-                matrix_name=name,
-                md_meta=md_meta,
-                owner_code=matrix_cls.owner_code,
-                rebuild_hint=matrix_cls.rebuild_hint,
-                upstream_matrices=upstream,
-            )
-        else:
-            path = builder.build_base_frame(
-                matrix_df=df,
-                matrix_name=name,
-                md_meta=md_meta,
-            )
+        # matrix 无类型区分: 统一落盘 (temp 名按前缀路由; owner_code/rebuild_hint/upstream 有则带)
+        path = builder.build_class_frame(
+            matrix_df=df,
+            matrix_name=name,
+            md_meta=md_meta,
+            owner_code=matrix_cls.owner_code or None,
+            rebuild_hint=matrix_cls.rebuild_hint or None,
+            upstream_matrices=upstream,
+        )
         paths.append(Path(path))
     return paths
 

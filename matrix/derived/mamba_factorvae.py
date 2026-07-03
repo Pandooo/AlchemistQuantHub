@@ -308,7 +308,6 @@ class MambaFvaeIntradayMatrix(BaseMatrix):
     """
 
     matrix_name = "mamba_fvae_intraday_ret_mean"
-    matrix_class = "factor"
     source = "mamba"  # mamba factorvae 管线命名空间 (raw 实际来自 ricequant)
     author = "panyue"
     owner_code = "MAMBA_FVAE_INTRADAY"

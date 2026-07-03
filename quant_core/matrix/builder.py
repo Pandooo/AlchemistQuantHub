@@ -135,7 +135,6 @@ class MatrixBuilder:
             raise ValueError(f"temp matrix 必须命名为 {TEMP_MATRIX_NAME_HINT}, 收到 {matrix_name!r}")
         meta = {
             **md_meta,
-            "matrix_class": "temp_matrix",
             "owner_code": owner_code or md_meta.get("owner_code"),
             "research_project": md_meta.get("research_project") or md_meta.get("project"),
             "rebuild_hint": rebuild_hint or md_meta.get("rebuild_hint"),
@@ -154,6 +153,53 @@ class MatrixBuilder:
         self._ensure_temp_frontmatter(paths, matrix_name, meta)
         post_matrix_operation(self.temp_matrix_root, layer="temp_matrix")
         return paths
+
+    def build_class_frame(
+        self,
+        *,
+        matrix_df: pd.DataFrame,
+        matrix_name: str,
+        md_meta: dict[str, Any],
+        owner_code: str | None = None,
+        rebuild_hint: str | None = None,
+        upstream_matrices: Iterable[str] | None = None,
+        user: str = "agent",
+        version: str = "v1",
+        rebuild_catalog_after: bool = True,
+    ) -> Path:
+        """统一 class-base frame 落盘 (matrix 无类型区分)。
+
+        temp 名按前缀路由到 ``temp_matrix_root`` 并写 temp frontmatter; base 名写
+        ``matrix_root``。``owner_code`` / ``rebuild_hint`` / ``upstream_matrices`` 均可选
+        (有则带入 .md; 纯 matrix 派生用 upstream 作 §2 raw_fields)。
+        """
+        upstream_list = list(upstream_matrices or md_meta.get("upstream_matrices") or [])
+        meta: dict[str, Any] = {
+            **md_meta,
+            "owner_code": owner_code or md_meta.get("owner_code") or "",
+            "rebuild_hint": rebuild_hint or md_meta.get("rebuild_hint") or "",
+            "upstream_matrices": upstream_list,
+        }
+        if upstream_list and not meta.get("raw_fields"):
+            meta["raw_fields"] = upstream_list
+        is_temp = is_temp_matrix_name(matrix_name)
+        if is_temp:
+            meta.setdefault(
+                "research_project", md_meta.get("research_project") or md_meta.get("project")
+            )
+        root = self.temp_matrix_root if is_temp else self.matrix_root
+        path = self._build_frame(
+            matrix_df=matrix_df,
+            matrix_name=matrix_name,
+            matrix_root=root,
+            md_meta=meta,
+            user=user,
+            version=version,
+            rebuild_catalog_after=rebuild_catalog_after,
+        )
+        if is_temp:
+            self._ensure_temp_frontmatter([path], matrix_name, meta)
+        return path
 
     def build_base_frame(
         self,
@@ -202,7 +248,6 @@ class MatrixBuilder:
             raise ValueError(f"temp matrix 必须命名为 {TEMP_MATRIX_NAME_HINT}, 收到 {matrix_name!r}")
         meta = {
             **md_meta,
-            "matrix_class": "temp_matrix",
             "owner_code": owner_code or md_meta.get("owner_code"),
             "research_project": md_meta.get("research_project") or md_meta.get("project"),
             "rebuild_hint": rebuild_hint or md_meta.get("rebuild_hint"),
@@ -263,7 +308,6 @@ class MatrixBuilder:
         upstream_list = list(upstream_matrices or md_meta.get("upstream_matrices") or [])
         meta = {
             **md_meta,
-            "matrix_class": "factor",
             "owner_code": owner_code,
             "rebuild_hint": rebuild_hint or md_meta.get("rebuild_hint", ""),
             "upstream_matrices": upstream_list,
@@ -325,12 +369,9 @@ class MatrixBuilder:
     ) -> Path:
         if matrix_df.empty:
             raise ValueError(f"matrix_df 为空, 无法写入 matrix={matrix_name}")
-        matrix_class = validate_matrix_admission(
-            matrix_name,
-            matrix_root=matrix_root,
-            md_meta=md_meta,
-        )
-        meta = {**md_meta, "matrix_class": matrix_class}
+        # 仅强制 temp 命名↔根 一致 (matrix 无类型区分, 返回值不再用于 matrix_class)
+        validate_matrix_admission(matrix_name, matrix_root=matrix_root, md_meta=md_meta)
+        meta = dict(md_meta)
         inferred_range = _frame_time_range(matrix_df)
         if inferred_range:
             meta["time_range"] = inferred_range
@@ -428,7 +469,6 @@ def _write_matrix_md(
         source_info=SourceInfo(
             matrix_source=md_meta.get("matrix_source", ""),
             transform_desc=md_meta.get("transform_desc", "pre-shaped matrix frame write"),
-            matrix_class=md_meta.get("matrix_class", "raw_direct"),
             derivation=md_meta.get("derivation", ""),
             owner_code=md_meta.get("owner_code", ""),
             rebuild_hint=md_meta.get("rebuild_hint", ""),

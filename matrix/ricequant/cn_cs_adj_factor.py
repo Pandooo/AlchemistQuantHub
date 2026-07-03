@@ -13,7 +13,6 @@ from quant_core.matrix import BaseMatrix, MatrixDependency
 
 class RicequantCnEqStockQuote1dAdjFactorMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_quote_1d_adj_factor"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"

@@ -24,7 +24,6 @@ from quant_core.matrix import BaseMatrix, MatrixDependency
 
 class IndxValuationPbMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_indx_valuation_1d_pb"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     matrix_source = "ricequant.cn_indx_valuation (指数 PB lyr)"

@@ -65,7 +65,6 @@ INDUSTRY_CODE_MAP = {
 
 class IndustryChangeIndustryCodeMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_industry_change_industry_code"
-    matrix_class = "raw_state"
     source = "ricequant"
     author = "panyue"
     matrix_source = "ricequant.get_industry_change()"

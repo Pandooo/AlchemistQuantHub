@@ -251,7 +251,6 @@ class ConsensusRolling180dYoyMatrix(BaseMatrix):
     """
 
     matrix_name = "wind_cn_eq_stock_consensus_net_profit_yoy_180d"
-    matrix_class = "factor"
     source = "wind"
     author = "panyue"
     owner_code = "WIND_CONSENSUS_ROLLING_180D_REBUILD"

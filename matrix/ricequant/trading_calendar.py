@@ -21,7 +21,6 @@ from quant_core.matrix.raw_loader import MatrixBuildError
 
 class TradingCalendarCnIsOpenMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_all_market_trading_calendar_1d_is_open"
-    matrix_class = "source_normalized"
     source = "ricequant"
     author = "panyue"
     matrix_source = "ricequant.get_trading_dates — trading_calendar"
