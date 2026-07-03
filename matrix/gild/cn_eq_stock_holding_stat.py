@@ -111,3 +111,50 @@ class HoldingStatQfiiMatrix(BaseMatrix):
             )
             frames[name] = normalize_columns(wide, "stock")
         return frames
+
+
+# ── 声明式契约直译追加 (2026-07-03 全量 class 化, 契约: gild_holding_stat_legacy_reportdate_fields) ──
+
+
+class GildCnEqStockHoldingStatLegacyReportdateQfiiholdingsMatrix(BaseMatrix):
+    matrix_name = "gild_cn_eq_stock_holding_stat_legacy_reportdate_qfiiholdings"
+    matrix_class = "source_normalized"
+    source = "gild"
+    author = "panyue"
+    form = "OTV"
+    raw_dataset = "gild_cn_eq_stock_holding_stat"
+    raw_cache_dir = "gild/cn_eq_stock_holding_stat"
+    matrix_source = "gild.cn_eq_stock_holding_stat legacy report-date visibility - qfiiholdings"
+    transform_desc = "OTV legacy visibility pivot: ann=enddate, biz=enddate, value=qfiiholdings"
+    derivation = "legacy audit visibility: use supplier enddate as both ann_date and biz_date only for old sample reproduction; strict PIT matrix keeps supplier visible ann_date separately."
+    scope = "A 股全市场持股统计 legacy visibility"
+    adjusted = "not applicable"
+    frequency = "quarterly/legacy"
+    known_limitations = ("仅用于旧版抽样复现审计；严格 PIT 使用 gild_cn_eq_stock_holding_stat_qfiiholdings 等专用 builder 产物。",)
+    fields_spec = {
+        "date_col": "enddate",
+        "ann_date_col": "enddate",
+        "biz_date_col": "enddate",
+        "symbol_col": "trade_code",
+        "field": "qfiiholdings",
+    }  # noqa: RUF012
+    loader = {
+        "type": "ParquetPartitionLoader",
+        "mode": "full_history",
+        "select_columns": ["secu_code", "exchange", "enddate", "qfiiholdings"],
+        "derive_field": {
+            "name": "symbol_from_code_exchange",
+            "code": "secu_code",
+            "exchange": "exchange",
+            "field": "trade_code",
+        },
+        "dropna_subset": ["trade_code", "enddate", "qfiiholdings"],
+        "drop_duplicates_subset": ["trade_code", "enddate"],
+    }  # noqa: RUF012
+    dependencies = (
+        MatrixDependency(
+            ref=".data/raw/gild/cn_eq_stock_holding_stat",
+            ref_type="raw",
+            fields=("secu_code", "exchange", "enddate", "qfiiholdings"),
+        ),
+    )

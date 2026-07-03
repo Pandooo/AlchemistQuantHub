@@ -43,6 +43,8 @@ def load_raw_frame(
     if build_spec.get("row_filter") and not loader.get("row_filter"):
         loader["row_filter"] = build_spec["row_filter"]
     columns = loader.get("select_columns")
+    if isinstance(columns, tuple):
+        columns = list(columns)  # df[tuple] 是单键索引; 类属性 tuple 声明容错为多列选择
     raw_cache_dir = str(raw_spec.cache_dir) if raw_spec is not None else str(build_spec["raw_cache_dir"])
     dataset_dir = project_root / ".data" / "raw" / raw_cache_dir
     df = read_raw_files(
