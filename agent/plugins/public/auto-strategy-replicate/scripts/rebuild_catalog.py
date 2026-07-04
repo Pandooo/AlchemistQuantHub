@@ -13,7 +13,6 @@ import re
 import sys
 from pathlib import Path
 
-
 SPEC_HEADER_FIELDS = [
     "strategy_code",
     "strategy_name",

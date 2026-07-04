@@ -39,7 +39,7 @@ def _detect_worktree(payload: dict) -> Path | None:
 def _emit_banner(report: dict, worktree: Path) -> None:
     line = "═" * 72
     print(f"\n\033[33m{line}\033[0m", file=sys.stderr)
-    print(f"\033[33m⚠️  worktree 有未同步到 main 的产物 — session 结束前请确认\033[0m", file=sys.stderr)
+    print("\033[33m⚠️  worktree 有未同步到 main 的产物 — session 结束前请确认\033[0m", file=sys.stderr)
     print(f"\033[33m{line}\033[0m", file=sys.stderr)
     print(f"  worktree : {worktree}", file=sys.stderr)
     print(f"  main     : {report['dst']}", file=sys.stderr)
@@ -56,10 +56,10 @@ def _emit_banner(report: dict, worktree: Path) -> None:
         if len(info["files"]) > 5:
             print(f"      ... 还有 {len(info['files']) - 5} 个文件", file=sys.stderr)
     print("", file=sys.stderr)
-    print(f"\033[36m  ▸ 执行同步 (推荐先 dry-run --verbose 看完整 diff):\033[0m", file=sys.stderr)
-    print(f"    .venv/bin/python3 -m quant_core.runtime.worktree_sync \\", file=sys.stderr)
+    print("\033[36m  ▸ 执行同步 (推荐先 dry-run --verbose 看完整 diff):\033[0m", file=sys.stderr)
+    print("    .venv/bin/python3 -m quant_core.runtime.worktree_sync \\", file=sys.stderr)
     print(f"        --worktree {worktree.relative_to(report['dst']) if str(worktree).startswith(report['dst']) else worktree} \\", file=sys.stderr)
-    print(f"        --apply", file=sys.stderr)
+    print("        --apply", file=sys.stderr)
     print(f"\033[33m{line}\033[0m\n", file=sys.stderr)
 
 

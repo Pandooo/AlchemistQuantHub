@@ -44,7 +44,8 @@ jobs:
           python-version: "3.13"
           enable-cache: true
       - name: Create venv
-        run: uv venv
+        # setup-uv@v5 (python-version) 已建 .venv; --clear 避免 "已存在" 报错
+        run: uv venv --clear
       # rqalpha 5.6.5 versioneer 构建期 import pkg_resources — no-build-isolation
       # 需环境预装 setuptools<80 + wheel (对齐 pyproject [tool.uv])
       - name: Pre-install build deps (rqalpha no-build-isolation)

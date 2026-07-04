@@ -21,11 +21,10 @@ import argparse
 import ast
 import json
 import os
-import re
 import shutil
 import sys
 import tarfile
-from dataclasses import dataclass, field, asdict
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
 
@@ -43,7 +42,6 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from quant_core.factor import dep_scan  # noqa: E402  (依赖发现已下沉, 见 quant_core/factor/dep_scan.py)
-
 
 # ── 目标发现 ──────────────────────────────────────────────────────────
 
@@ -162,7 +160,7 @@ def _detect_post_step_names(info: TargetInfo) -> list[str]:
 
 def _detect_gpu_packages(target_dir: Path) -> list[str]:
     """检测目标使用的 GPU 相关包。"""
-    GPU_PKG_MAP = {
+    GPU_PKG_MAP = {  # noqa: N806
         "torch": "torch>=2.6",
         "lightgbm": "lightgbm>=4.6.0",
         "optuna": "optuna>=4.8.0",
@@ -245,7 +243,7 @@ def _detect_entry(
             cmd_parts = [
                 runner,
                 f"--factor-py {factor_py.relative_to(ROOT)}",
-                f"--round-dir {{ROUND_DIR}}",
+                "--round-dir {ROUND_DIR}",
                 "--workers ${AQH_MAX_PARALLEL:-1}",
             ]
             if spec_md.exists():
@@ -262,7 +260,7 @@ def _detect_entry(
                 "&&",
                 "run_python",
                 backtest_runner,
-                f"--round-dir {{ROUND_DIR}}",
+                "--round-dir {ROUND_DIR}",
                 f"--factor-py {factor_py.relative_to(ROOT)}",
             ]
             if spec_md.exists():
@@ -323,7 +321,7 @@ def analyze(
     info = find_target_dir(name)
     if not info:
         print(f"[ERROR] 找不到目标: {name}")
-        print(f"  搜索路径: factor/*/{{name}}, strategy/*/{{name}}")
+        print("  搜索路径: factor/*/{name}, strategy/*/{name}")
         sys.exit(1)
 
     score_skip_post = _detect_post_step_names(info) if score_raw_only else []
@@ -404,10 +402,10 @@ def _collect_code_files(deps: TargetDeps) -> list[Path]:
     """收集需要打包的代码文件。"""
     files = []
     target_dir = ROOT / deps.target_dir
-    EXCLUDE_DIRS = {"_cache", "__pycache__", "output", "checkpoints",
+    EXCLUDE_DIRS = {"_cache", "__pycache__", "output", "checkpoints",  # noqa: N806
                     "cloud_deploy", ".ipynb_checkpoints", "rounds"}
-    EXCLUDE_SUFFIXES = {".parquet", ".pkl", ".pt", ".pth"}
-    CODE_SUFFIXES = (".py", ".md", ".yaml", ".yml", ".json", ".toml")
+    EXCLUDE_SUFFIXES = {".parquet", ".pkl", ".pt", ".pth"}  # noqa: N806
+    CODE_SUFFIXES = (".py", ".md", ".yaml", ".yml", ".json", ".toml")  # noqa: N806
 
     # 1. 目标目录 (排除产出物和大文件)
     for f in target_dir.rglob("*"):
@@ -740,7 +738,7 @@ if [ -d "$CODE_DIR/{rd}" ]; then
     cp -a "$CODE_DIR/{rd}/." "$RESULTS_DIR/"
 fi
 """
-    script += f"""
+    script += """
 echo ""
 echo "结果已保存到: $RESULTS_DIR"
 if [ -d "/root/autodl-fs" ]; then
@@ -870,7 +868,7 @@ def pack(
         json.dumps(manifest, indent=2, ensure_ascii=False)
     )
 
-    print(f"[5/5] 打包完成!\n")
+    print("[5/5] 打包完成!\n")
     print(f"  部署包位置: {deploy_dir.relative_to(ROOT)}")
     print(f"  代码包: code.tar.gz ({code_size:.1f} MB)")
     layer_text = ", ".join(f"{layer}={count}" for layer, count in sorted(data_layers.items())) or "无"
@@ -903,14 +901,14 @@ def print_analysis(deps: TargetDeps):
         if active_overrides:
             print(f"运行覆盖: {active_overrides}")
 
-    print(f"\n--- GPU 包 ---")
+    print("\n--- GPU 包 ---")
     if deps.gpu_packages:
         for pkg in deps.gpu_packages:
             print(f"  {pkg}")
     else:
         print("  无 (⚠️ Phase 0 检查: 可能不需要 GPU)")
 
-    print(f"\n--- 数据依赖 ---")
+    print("\n--- 数据依赖 ---")
     for dep in deps.matrix_deps:
         marker = "✓" if dep["exists"] else "✗"
         layer = dep.get("layer", "matrix")
@@ -920,18 +918,18 @@ def print_analysis(deps: TargetDeps):
     print(f"  总计: {deps.total_data_mb:.0f} MB")
 
     if deps.data_warnings:
-        print(f"\n--- 数据依赖警告 ---")
+        print("\n--- 数据依赖警告 ---")
         for warning in deps.data_warnings[:80]:
             print(f"  [WARN] {warning}")
         if len(deps.data_warnings) > 80:
             print(f"  ... 还有 {len(deps.data_warnings) - 80} 条")
 
     if deps.cache_dir:
-        print(f"\n--- 预计算缓存 ---")
+        print("\n--- 预计算缓存 ---")
         print(f"  {deps.cache_dir} ({deps.cache_size_mb:.0f} MB)")
 
     if deps.spec_path:
-        print(f"\n--- SPEC ---")
+        print("\n--- SPEC ---")
         print(f"  {deps.spec_path}")
 
     print()

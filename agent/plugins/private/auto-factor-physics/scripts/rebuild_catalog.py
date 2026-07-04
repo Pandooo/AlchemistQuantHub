@@ -15,7 +15,6 @@ import re
 import sys
 from pathlib import Path
 
-
 SPEC_HEADER_FIELDS = [
     "factor_code", "factor_name", "author", "version", "category", "market", "frequency",
 ]

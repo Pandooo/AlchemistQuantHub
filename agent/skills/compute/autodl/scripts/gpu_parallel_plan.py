@@ -14,8 +14,7 @@ ROOT = Path(__file__).resolve().parents[5]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from quant_core.runtime.gpu_parallel import main
-
+from quant_core.runtime.gpu_parallel import main  # noqa: E402
 
 if __name__ == "__main__":
     raise SystemExit(main())

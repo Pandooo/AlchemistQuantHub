@@ -146,7 +146,6 @@ def process_raw_source_readme(path: Path) -> bool:
     content = path.read_text(encoding="utf-8")
     modified = False
     source = path.parent.name
-    source_display = SOURCE_NAMES.get(source, source)
 
     # 添加导航
     if not has_nav(content):
@@ -179,7 +178,6 @@ def process_raw_source_readme(path: Path) -> bool:
 
 def _convert_inline_md_links(content: str, origin: Path) -> str:
     """转换 origin 文件中的 [text](relative.md) 为 [[wiki-link]]."""
-    source_dir = None
     rel = origin.relative_to(VAULT_ROOT / "raw")
     source = rel.parts[0]
 
@@ -443,7 +441,7 @@ def process_raw_root_readme(path: Path) -> bool:
         modified = True
 
     # 转换数据源名为 wiki-link: ### gild (聚源 JYDB) → ### [[raw/gild/README|gild]] (聚源 JYDB)
-    for src, display in SOURCE_NAMES.items():
+    for src, _display in SOURCE_NAMES.items():
         src_readme = VAULT_ROOT / "raw" / src / "README.md"
         if src_readme.exists():
             pattern = re.compile(rf'(###\s+){src}(\s+[\(（])', re.IGNORECASE)
@@ -622,7 +620,7 @@ def main():
 
     total = sum(v for k, v in stats.items() if k != "skipped")
     print(f"\n{'='*50}")
-    print(f"完成 wiki-link 转换:")
+    print("完成 wiki-link 转换:")
     print(f"  raw 数据集 README:  {stats['raw_dataset']}")
     print(f"  raw 数据源 README:  {stats['raw_source']}")
     print(f"  FIELD_INDEX:        {stats['field_index']}")

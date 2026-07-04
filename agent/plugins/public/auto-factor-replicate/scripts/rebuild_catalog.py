@@ -15,7 +15,6 @@ import re
 import sys
 from pathlib import Path
 
-
 SPEC_HEADER_FIELDS = [
     "factor_code", "factor_name", "author", "version", "category", "market", "frequency",
 ]
@@ -175,7 +174,6 @@ def scan_factor_dir(factor_dir: Path, user: str) -> dict | None:
     rounds = scan_rounds(factor_dir)
     latest_round = rounds[-1]["round"] if rounds else None
     factor_code = header.get("factor_code", factor_dir.name)
-    factor_name = header.get("factor_name", factor_dir.name)
 
     # spec 一定 completed (SPEC.md 存在); align_spec_only 看 ALIGN_REPORT.md (因子根目录)
     aligned_spec_only = (factor_dir / "ALIGN_REPORT.md").exists()
