@@ -1,14 +1,22 @@
 """多因子 AST 拆散工具。
 
-从含多个 Factor 类的 factor.py 中提取单个 factor_code 对应的类,
-保留共享 imports 和被目标类引用的 module-level helpers。
+从含多个因子的 factor.py 中提取单个 factor_code 对应的声明,
+保留共享 imports 和被目标声明引用的 module-level helpers。
+
+双形态支持:
+- class 形态: ``class Xxx(BaseFactor): factor_code = "..."`` — 提取后可 rename_to
+- function 形态: ``@factor_def(factor_code="...", ...)`` 装饰的函数 — 不改名
+  (standard 包入口 = 模块级函数名, load_factor_classes 不依赖 "Factor" 名);
+  装饰器表达式引用的常量 / helper / import 与 class 形态同机制保留
+  (_collect_names_used 用 ast.walk, decorator_list 天然在遍历范围内)。
 """
 
 from __future__ import annotations
 
 import ast
-import textwrap
 from typing import Set
+
+from quant_core.factor.ast_decorator import find_factor_code, find_factor_def_call
 
 
 def _collect_names_used(node: ast.AST) -> Set[str]:
@@ -33,13 +41,23 @@ def _find_factor_code(class_node: ast.ClassDef) -> str | None:
     return None
 
 
+def _find_factor_code_any(node: ast.stmt) -> str | None:
+    """双形态 factor_code 提取: ClassDef 读类体; 装饰器函数读 keyword 字面量。"""
+    if isinstance(node, ast.ClassDef):
+        return _find_factor_code(node)
+    call = find_factor_def_call(node)
+    if call is not None:
+        return find_factor_code(call)
+    return None
+
+
 def extract_single_factor_class(
     source_code: str,
     target_factor_code: str,
     *,
     rename_to: str = "Factor",
 ) -> str:
-    """从多 Factor 类的 source_code 中提取单个 factor_code 对应的类。
+    """从多因子 source_code 中提取单个 factor_code 对应的声明 (class 或装饰器函数)。
 
     Parameters
     ----------
@@ -48,12 +66,12 @@ def extract_single_factor_class(
     target_factor_code : str
         目标 factor_code (大写, 如 "HF_TECH_MONEY_FLOW_HF_DECAY")
     rename_to : str
-        输出类名 (默认 "Factor")
+        输出类名 (默认 "Factor"); 仅对 class 形态生效, 装饰器函数不改名
 
     Returns
     -------
     str
-        完整可执行的单类 factor.py 源码
+        完整可执行的单因子 factor.py 源码
 
     Raises
     ------
@@ -63,7 +81,7 @@ def extract_single_factor_class(
     tree = ast.parse(source_code)
 
     imports: list[ast.stmt] = []
-    class_defs: list[ast.ClassDef] = []
+    factor_defs: list[ast.stmt] = []  # 因子声明候选 (ClassDef 或 @factor_def 函数)
     top_level_defs: list[ast.stmt] = []
     top_level_names: dict[str, ast.stmt] = {}
 
@@ -72,13 +90,17 @@ def extract_single_factor_class(
             imports.append(node)
         elif isinstance(node, ast.ClassDef):
             if _find_factor_code(node):
-                class_defs.append(node)
+                factor_defs.append(node)
             else:
                 top_level_defs.append(node)
                 top_level_names[node.name] = node
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            top_level_defs.append(node)
-            top_level_names[node.name] = node
+            # 装饰器因子归入目标候选, 不当作 helper (否则会被误内联进别的因子)
+            if find_factor_def_call(node) is not None:
+                factor_defs.append(node)
+            else:
+                top_level_defs.append(node)
+                top_level_names[node.name] = node
         elif isinstance(node, ast.Assign):
             top_level_defs.append(node)
             for target in node.targets:
@@ -89,21 +111,20 @@ def extract_single_factor_class(
             if isinstance(node.target, ast.Name):
                 top_level_names[node.target.id] = node
 
-    target_class: ast.ClassDef | None = None
-    for cls in class_defs:
-        fc = _find_factor_code(cls)
-        if fc == target_factor_code:
-            target_class = cls
+    target: ast.stmt | None = None
+    for candidate in factor_defs:
+        if _find_factor_code_any(candidate) == target_factor_code:
+            target = candidate
             break
 
-    if target_class is None:
-        available = [_find_factor_code(c) for c in class_defs]
+    if target is None:
+        available = [_find_factor_code_any(c) for c in factor_defs]
         raise ValueError(
             f"factor_code '{target_factor_code}' 未在源码中找到。"
             f"可用: {[a for a in available if a]}"
         )
 
-    names_used = _collect_names_used(target_class)
+    names_used = _collect_names_used(target)
     needed_helpers: list[ast.stmt] = []
     resolved: Set[str] = set()
 
@@ -122,10 +143,14 @@ def extract_single_factor_class(
 
     ordered_helpers = [h for h in top_level_defs if h in needed_helpers]
 
-    if rename_to and target_class.name != rename_to:
-        target_class = _rename_class(target_class, rename_to)
+    form = "class"
+    if isinstance(target, ast.ClassDef):
+        if rename_to and target.name != rename_to:
+            target = _rename_class(target, rename_to)
+    else:
+        form = "function"  # 装饰器因子不改名 (入口 = 模块级函数名)
 
-    output_nodes = imports + ordered_helpers + [target_class]
+    output_nodes = imports + ordered_helpers + [target]
     lines: list[str] = []
     for node in output_nodes:
         try:
@@ -139,6 +164,7 @@ def extract_single_factor_class(
 
     header = (
         f'"""\nFactor: {target_factor_code}\n'
+        f'Form: {form}\n'
         f'Extracted from multi-factor source by ast_extractor.\n"""\n'
     )
     return header + "\n\n".join(lines) + "\n"

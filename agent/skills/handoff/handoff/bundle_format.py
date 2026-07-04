@@ -25,6 +25,7 @@ CONTRACTS_DIRNAME = "contracts"
 CONTRACTS_FILENAME = "matrix_contracts.yaml"
 DATA_DIRNAME = "data"
 RESULT_DIRNAME = "result"
+OPS_DIRNAME = "ops"  # 个人算子模块镜像 (repo 相对路径, 与 ops/ 目录同构)
 
 # research 镜像排除规则 (rounds 单独按 include_rounds 处理)
 EXCLUDE_DIRS = {"_cache", "__pycache__", "checkpoints", "cloud_deploy", ".ipynb_checkpoints"}

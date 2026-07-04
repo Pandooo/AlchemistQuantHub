@@ -354,9 +354,13 @@ class FactorClassRegistry:
         return self.get(factor_code, version=version, source=source).factor_cls
 
     def load_from_path(self, path: str | Path) -> FactorEntry:
-        """临时加载一个 factor.py (不进 _entries 索引)。"""
+        """临时加载一个 factor.py (不进 _entries 索引)。
+
+        用 load_factor_classes 取首类 (主类 Factor 排首) — 兼容 class 形态与
+        factor_def 装饰器形态 (装饰器文件没有名为 Factor 的类)。
+        """
         absolute = Path(path).resolve()
-        cls = load_factor_class(absolute)
+        cls = load_factor_classes(absolute)[0]
         return _entry_from_class(cls, path=absolute, source="adhoc", user=str(cls.author or "unknown"))
 
     def rebuild_catalog(self) -> None:

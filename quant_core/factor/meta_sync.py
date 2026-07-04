@@ -10,8 +10,9 @@
   - category 变化 → 因子目录整体搬到新 category 下, cache 目录同步搬迁
 
 入口:
-  - extract_meta(factor_py)
-  - rewrite_class_attrs(src, attrs)
+  - extract_meta(factor_py) — 双形态 (class Factor 类体 / @factor_def keyword)
+  - rewrite_meta_attrs(src, attrs) — 双形态统一重写 (自动分发)
+  - rewrite_class_attrs(src, attrs) / rewrite_factor_def_kwargs(src, attrs)
   - check_factor_code_available(new_code, exclude_path=None)
   - plan_relocation(...)
   - execute_relocation(plan)
@@ -32,6 +33,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from quant_core.factor.ast_decorator import (
+    factor_def_keywords,
+    iter_factor_def_functions,
+    str_keyword,
+)
 from quant_core.factor.factor_class_registry import (
     DEFAULT_STANDARD_ROOT,
     FactorClassRegistry,
@@ -77,7 +83,14 @@ def _extract_from_source(src: str) -> dict[str, str]:
                     and isinstance(stmt.value.value, str)
                 ):
                     out[tgt] = stmt.value.value
-            break
+            return out
+    # function 形态回退: 首个 @factor_def(...) 装饰函数的 keyword 字面量
+    for _fn, call in iter_factor_def_functions(tree):
+        for tgt in META_KEYS:
+            val = str_keyword(call, tgt)
+            if val is not None:
+                out[tgt] = val
+        break
     return out
 
 
@@ -126,6 +139,80 @@ def rewrite_class_attrs(
 
     missing = [k for k in attrs if (k not in present) or (k in skipped)]
     return out, missing
+
+
+def rewrite_factor_def_kwargs(src: str, attrs: dict[str, str]) -> tuple[str, list[str]]:
+    """function 形态重写 — 首个 @factor_def(...) 调用中已有的 str 字面量 keyword.
+
+    基于 AST 节点位置做源码切片替换 (从后往前, 避免 offset 漂移); 保留缩进 /
+    注释 / 装饰器其余参数。★ ast 的 col_offset 是 UTF-8 字节偏移, 中文字符串
+    (description 等) 必须在 bytes 层替换, 最后统一 decode。
+    返回 ``(new_src, missing)``; missing = keyword 缺失或值非 str 字面量。
+    写入前会用 ast.parse 校验新源码, 失败抛 ValueError (同 rewrite_class_attrs 防御)。
+    """
+    tree = ast.parse(src)
+    call: ast.Call | None = None
+    for _fn, c in iter_factor_def_functions(tree):
+        call = c  # standard 包单因子单文件 — 取首个 (与 class 形态取 Factor 类同语义)
+        break
+    if call is None:
+        return src, list(attrs)
+
+    kws = factor_def_keywords(call)
+    data = src.encode("utf-8")
+    line_starts = [0]
+    for line in data.splitlines(keepends=True):
+        line_starts.append(line_starts[-1] + len(line))
+
+    def _offset(lineno: int, col: int) -> int:
+        return line_starts[lineno - 1] + col
+
+    replacements: list[tuple[int, int, bytes]] = []
+    missing: list[str] = []
+    for k, v in attrs.items():
+        node = kws.get(k)
+        if (
+            node is None
+            or not isinstance(node, ast.Constant)
+            or not isinstance(node.value, str)
+            or node.end_lineno is None
+            or node.end_col_offset is None
+        ):
+            missing.append(k)
+            continue
+        start = _offset(node.lineno, node.col_offset)
+        end = _offset(node.end_lineno, node.end_col_offset)
+        replacements.append((start, end, json.dumps(v, ensure_ascii=False).encode("utf-8")))
+
+    for start, end, new in sorted(replacements, reverse=True):
+        data = data[:start] + new + data[end:]
+    out = data.decode("utf-8")
+
+    try:
+        ast.parse(out)
+    except SyntaxError as e:
+        raise ValueError(f"重写后 factor.py 语法错误: {e}") from e
+    return out, missing
+
+
+def rewrite_meta_attrs(
+    src: str, attrs: dict[str, str], *, class_name: str = "Factor"
+) -> tuple[str, list[str]]:
+    """双形态统一重写入口 — 自动探测形态分发.
+
+    优先 class 形态 (存在 ``class <class_name>``); 否则若存在 @factor_def 装饰
+    函数走 keyword 重写; 都没有则退回 class 路径 (missing 全量返回, 保持旧行为)。
+    """
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:
+        return rewrite_class_attrs(src, attrs, class_name=class_name)
+    has_class = any(
+        isinstance(node, ast.ClassDef) and node.name == class_name for node in tree.body
+    )
+    if not has_class and any(True for _ in iter_factor_def_functions(tree)):
+        return rewrite_factor_def_kwargs(src, attrs)
+    return rewrite_class_attrs(src, attrs, class_name=class_name)
 
 
 # ─────────────────────────────────────────────────────────────────────────
@@ -397,12 +484,12 @@ def sync_meta(
     report: dict[str, Any] = {"ok": True, "moved": False}
     missing: list[str] = []
 
-    # 1. factor.py (代码事实源)
+    # 1. factor.py (代码事实源) — 双形态统一入口 (class / @factor_def)
     if rewrite_factor_py:
         src = factor_py.read_text(encoding="utf-8")
         py_attrs = dict(new_meta)
         py_attrs["category"] = new_meta["category"].upper()
-        new_src, missing = rewrite_class_attrs(src, py_attrs)
+        new_src, missing = rewrite_meta_attrs(src, py_attrs)
         if new_src != src:
             factor_py.write_text(new_src, encoding="utf-8")
         report["factor_py"] = {

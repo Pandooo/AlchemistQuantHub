@@ -80,7 +80,7 @@ exploration/
 
 ```
 v{N}/
-├── factor.py              BaseFactor 子类 (单类, calc(data) 或 calc(data, *, data_meta=None) 返 pd.Series; 类属性声明元信息)
+├── factor.py              单因子声明 (class BaseFactor 子类 或 @factor_def 装饰函数; calc 返 pd.Series; 元信息在类属性/装饰器 keyword; ops 引用已内联)
 └── artifacts/             (模型类) checkpoints / plans / logs — checkpoint 随 code 包 (§0.5 例外)
 latest -> v{N}             symlink 指向活跃版本
 ```
@@ -89,9 +89,32 @@ latest -> v{N}             symlink 指向活跃版本
 
 多因子项目入库时拆散为多个独立目录, 按 Barra 风格分配, 不以报告名聚类。版本升级时新建 v{N+1}/, 旧版本保留不可变。
 
-## 算子使用
+## factor.py 双形态 (class / function 等价)
 
-调 `quant_core/factor/` (BaseFactor)。算子是 markdown 公式描述, 不是封装函数 — agent 看公式自己写 pandas/numpy。完整算子目录: `quant_core/factor/ops/` (34 个公式 markdown)。
+factor.py 有两种等价声明形态, **单一执行路径** (function 形态内部 `type()` 生成 BaseFactor 子类, FactorRunner/execute_factor 全链路一致), standard 池双形态并存:
+
+| | class 形态 | function 形态 (`@factor_def`, XRQ 风格) |
+|---|---|---|
+| 写法 | `class Factor(BaseFactor)`: 类属性 + `calc(self, data)` | `@factor_def(factor_code=..., dependencies=(...), ...)` 装饰纯函数 |
+| 参数 | `data` = dict[field → 窗口 DataFrame] | 位置参数按 dependencies 声明顺序解包 (或单一 `data` 参数收整包 dict) |
+| 返回 | 当日截面 `pd.Series` | 同左 |
+| 适用 | 需要 `handle_artifacts` hook / 复杂多方法 / 中间基类 | 单表达式 / 无状态因子, 快速迭代 |
+| 模板 | `render_default_template` | `render_function_factor_template` (`scaffold.py --form function`) |
+
+**function 形态可解析子集约束** (StateIndex AST 扫描 / standard 拆包 / meta 同步依赖静态可见性, CP0 与 standard 门禁强制):
+
+| 装饰器参数 | 约束 |
+|---|---|
+| factor_code / factor_name / author / version / category / market / frequency / description / origin | str 字面量, 或模块级 str 常量 Name |
+| dependencies | 内联 Tuple/List (元素 `Dependency(...)` / str 字面量), 或模块级 tuple 常量 Name |
+| masks / post_processing / inject_universe / universe / arg_mode / class_name | 不受限 (不进静态视图) |
+
+keyword-only 参数 `data_meta` / `universe` (inject_universe=True 时) 由 wrapper 自动转发; 装饰后名字绑定的是生成类, 不能再被其他函数直调 — 因子间依赖走 `Dependency("<FACTOR_CODE>")`, 逻辑复用抽 `_` helper 或 `ops/<user>/`。
+
+## 算子使用 (P8 分层)
+
+- **公共级**: 算子是 markdown 公式描述, 不是封装函数 — agent 看公式自己写 pandas/numpy。完整算子目录: `quant_core/factor/ops/` (34 个公式 markdown)。
+- **个人级**: `ops/<author>/` 纯函数库 (自编自管, 平台不评审), factor.py 内 `from ops.<author> import fn` 引用; standard 入库自动内联 (`quant_core.factor.ops_inline`), handoff 随包携带。编写约束见 `ops/README.md`。
 
 ## Mask 过滤器 (声明式数据过滤)
 

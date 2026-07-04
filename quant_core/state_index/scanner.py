@@ -98,7 +98,12 @@ def scan_entity(entity_code: str) -> None:
 
 
 def _build_research_path_map() -> dict[str, str]:
-    """Scan factor/<author>/*/factor.py → {FACTOR_CODE: 'factor/<author>/<project>'}."""
+    """Scan factor/<author>/*/factor.py → {FACTOR_CODE: 'factor/<author>/<project>'}.
+
+    class 形态读类体 factor_code 字面量; function 形态读 @factor_def keyword。
+    """
+    from quant_core.factor import ast_decorator  # 延迟导入 (helper 本身纯 stdlib)
+
     research_root = _PROJECT_ROOT / "factor"
     mapping: dict[str, str] = {}
     if not research_root.exists():
@@ -117,16 +122,22 @@ def _build_research_path_map() -> dict[str, str]:
                 except Exception:
                     continue
                 for node in tree.body:
-                    if not isinstance(node, ast.ClassDef):
+                    if isinstance(node, ast.ClassDef):
+                        for stmt in node.body:
+                            if (isinstance(stmt, ast.Assign)
+                                    and len(stmt.targets) == 1
+                                    and isinstance(stmt.targets[0], ast.Name)
+                                    and stmt.targets[0].id == "factor_code"):
+                                val = _eval_literal(stmt.value)
+                                if isinstance(val, str) and val:
+                                    mapping[val] = rel
                         continue
-                    for stmt in node.body:
-                        if (isinstance(stmt, ast.Assign)
-                                and len(stmt.targets) == 1
-                                and isinstance(stmt.targets[0], ast.Name)
-                                and stmt.targets[0].id == "factor_code"):
-                            val = _eval_literal(stmt.value)
-                            if isinstance(val, str) and val:
-                                mapping[val] = rel
+                    # function 形态: @factor_def(factor_code="...", ...)
+                    call = ast_decorator.find_factor_def_call(node)
+                    if call is not None:
+                        val = ast_decorator.find_factor_code(call)
+                        if val:
+                            mapping[val] = rel
     return mapping
 
 
@@ -204,8 +215,19 @@ def _iter_active_standard_factor_files(standard_root: Path) -> list[Path]:
 
 
 def _extract_factor_meta(factor_py: Path) -> dict[str, Any]:
-    """从 factor.py 用 AST 提取类属性 + dependencies."""
-    src = factor_py.read_text(encoding="utf-8")
+    """从 factor.py 用 AST 提取元数据 + dependencies (class / function 双形态)."""
+    return _extract_factor_meta_from_source(factor_py.read_text(encoding="utf-8"))
+
+
+def _extract_factor_meta_from_source(src: str) -> dict[str, Any]:
+    """source 级双形态元数据提取 (validators 的 AST/runtime 对拍也复用本口径).
+
+    class 形态读 ``class Factor(BaseFactor)`` 类体字面量;
+    function 形态读 ``@factor_def(...)`` 装饰器 keyword 字面量 (共享 helper
+    quant_core.factor.ast_decorator 统一识别)。meta["_form"] 记录形态。
+    """
+    from quant_core.factor import ast_decorator  # 延迟导入 (helper 本身纯 stdlib)
+
     meta: dict[str, Any] = {}
     deps: list[dict] = []
 
@@ -228,30 +250,49 @@ def _extract_factor_meta(factor_py: Path) -> dict[str, Any]:
                 if parsed_deps:
                     module_dependency_consts[t.id] = parsed_deps
 
+    def _parse_deps_expr(expr: ast.expr) -> list[dict]:
+        if isinstance(expr, ast.Name) and expr.id in module_dependency_consts:
+            return module_dependency_consts[expr.id]
+        return _parse_dependencies_ast(expr, module_consts)
+
     for node in tree.body:
-        if not isinstance(node, ast.ClassDef):
-            continue
-        is_factor = node.name == "Factor" or any(
-            (isinstance(b, ast.Name) and b.id == "BaseFactor")
-            or (isinstance(b, ast.Attribute) and b.attr == "BaseFactor")
-            for b in node.bases
-        )
-        if not is_factor:
+        if isinstance(node, ast.ClassDef):
+            if not ast_decorator.is_factor_class(node):
+                continue
+            for stmt in node.body:
+                if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
+                    target = stmt.targets[0]
+                    if isinstance(target, ast.Name):
+                        name = target.id
+                        value = _eval_literal(stmt.value)
+                        if name == "dependencies":
+                            deps = _parse_deps_expr(stmt.value)
+                        elif value is not None:
+                            meta[name] = value
+            meta["_form"] = "class"
             continue
 
-        for stmt in node.body:
-            if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
-                target = stmt.targets[0]
-                if isinstance(target, ast.Name):
-                    name = target.id
-                    value = _eval_literal(stmt.value)
-                    if name == "dependencies":
-                        if isinstance(stmt.value, ast.Name) and stmt.value.id in module_dependency_consts:
-                            deps = module_dependency_consts[stmt.value.id]
-                        else:
-                            deps = _parse_dependencies_ast(stmt.value, module_consts)
-                    elif value is not None:
-                        meta[name] = value
+        # function 形态: @factor_def(factor_code="...", dependencies=(...), ...)
+        call = ast_decorator.find_factor_def_call(node)
+        if call is None:
+            continue
+        for name, expr in ast_decorator.factor_def_keywords(call).items():
+            if name == "dependencies":
+                deps = _parse_deps_expr(expr)
+                continue
+            value = _eval_literal(expr)
+            if value is None and isinstance(expr, ast.Name):
+                value = module_consts.get(expr.id)
+            if value is not None:
+                meta[name] = value
+        # 与 functional.factor_def 的 runtime 默认对齐: factor_name/description 缺省回填
+        if not meta.get("factor_name"):
+            meta["factor_name"] = node.name
+        if not meta.get("description"):
+            doc_line = ast_decorator.first_docstring_line(node)
+            if doc_line:
+                meta["description"] = doc_line
+        meta["_form"] = "function"
 
     meta["_dependencies"] = deps
     return meta
@@ -338,6 +379,7 @@ def _upsert_factor_entity(
     entity.source_path = rel_dir
     entity.author = meta.get("author", "")
     entity.origin = meta.get("origin", "matrix_derived")
+    entity.form = meta.get("_form", "class")
     if "audit_status" in meta:
         entity.audit_status = meta.get("audit_status")
     if "validation_status" in meta:
@@ -832,8 +874,8 @@ def scan_matrix(root: Path | None = None) -> int:
 
 
 def _read_matrix_md_meta(md_path: Path) -> dict[str, Any]:
-    """从 matrix .md §1/§2 解析 matrix_class / owner_code / upstream (轻量行扫描)。"""
-    out: dict[str, Any] = {"matrix_class": "", "owner_code": "", "upstream_matrices": []}
+    """从 matrix .md §1/§2 解析 owner_code / upstream (轻量行扫描; matrix 无类型区分)。"""
+    out: dict[str, Any] = {"owner_code": "", "upstream_matrices": []}
     if not md_path.exists():
         return out
     try:
@@ -842,10 +884,7 @@ def _read_matrix_md_meta(md_path: Path) -> dict[str, Any]:
         return out
     for line in text.splitlines():
         s = line.strip()
-        if s.startswith("- matrix 类型:") and not out["matrix_class"]:
-            # "- matrix 类型: factor (...)" → 取首 token
-            out["matrix_class"] = s.split(":", 1)[1].strip().split()[0].strip()
-        elif s.startswith("- owner_code:") and not out["owner_code"]:
+        if s.startswith("- owner_code:") and not out["owner_code"]:
             out["owner_code"] = s.split(":", 1)[1].strip()
         elif s.startswith("- 上游 matrix:") and not out["upstream_matrices"]:
             names = s.split(":", 1)[1].strip()
@@ -904,16 +943,13 @@ def _scan_matrix_root(
             entity.code_file_mtime = pq.stat().st_mtime
             entity.scanned_at = now
 
-            # ★ 富化: 解析 .md 拿 matrix_class/owner_code/upstream + 关联 class 代码事实源
+            # ★ 富化: 解析 .md 拿 owner_code/upstream + 关联 class 代码事实源 (matrix 无类型区分)
             md_meta = _read_matrix_md_meta(pq.with_suffix(".md"))
-            if md_meta.get("matrix_class"):
-                entity.category = md_meta["matrix_class"]
             if md_meta.get("owner_code"):
                 entity.author = md_meta["owner_code"]
             code_path = class_paths.get(name)
             entity.results_json = json.dumps(
                 {
-                    "matrix_class": md_meta.get("matrix_class", ""),
                     "owner_code": md_meta.get("owner_code", ""),
                     "upstream_matrices": md_meta.get("upstream_matrices", []),
                     "code_path": code_path or "",

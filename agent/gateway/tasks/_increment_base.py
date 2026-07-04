@@ -7,12 +7,11 @@ main() 入口, 传入 4 个时间环境变量.
 """
 from __future__ import annotations
 
-import json
 import logging
 import os
 import subprocess
 import sys
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 

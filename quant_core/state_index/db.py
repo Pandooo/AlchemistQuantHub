@@ -103,6 +103,8 @@ def get_session() -> Session:
 _SCHEMA_MIGRATIONS: tuple[tuple[str, str, str], ...] = (
     ("matrix_contract", "stage",
      "ALTER TABLE matrix_contract ADD COLUMN stage TEXT NOT NULL DEFAULT 'published'"),
+    ("entity", "form",
+     "ALTER TABLE entity ADD COLUMN form TEXT"),
 )
 
 

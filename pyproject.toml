@@ -63,12 +63,16 @@ dev = [
   "mypy>=1.13",
 ]
 
+[project.scripts]
+aqh = "AQH.cli:main"
+
 [build-system]
 requires = ["hatchling>=1.25"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["quant_core", "common"]
+# AQH 包体在 bin/cli/AQH (hatch 取末段 AQH 作分发包名 → import AQH / python -m AQH 不变)
+packages = ["quant_core", "common", "bin/cli/AQH"]
 
 [tool.uv]
 # rqalpha 5.6.5 versioneer.py 在构建期 import pkg_resources, 关闭 build isolation 用项目 venv 的 setuptools<80

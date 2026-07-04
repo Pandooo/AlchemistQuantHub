@@ -255,6 +255,14 @@ class Factor(BaseFactor):
 
 **可复算 origin 一视同仁** — research_replication / matrix_derived / self_built 走同一拆散流程, 用 factor.py 类属性 `origin` 区分。third_party_score 是 score-only 分支, 只生成虚拟 BaseFactor 包并 seed cache。
 
+**★ 双形态拆散**: class 形态主类重命名为 `Factor`; `@factor_def` 装饰器因子保持函数形态**不改名**, 标准包入口 = 模块级函数名。`ast_extractor` 经 `quant_core.factor.ast_decorator` 归一识别两形态, 装饰器元数据/dependencies 受可解析字面量子集门禁约束 (见 quant_core/factor/README.md "双形态与个人算子")。
+
+### §3.4 ops/&lt;user&gt; 个人算子内联
+
+research factor.py 若 `from ops.<user> import fn` 引用个人算子, `standardize.py` 的 `write_files` 在 AST 拆包后自动调 `quant_core.factor.ops_inline.inline_ops_imports`: 被引函数/常量内联为同文件 helper, 三方 import 合并去重, 保证 standard 包 standalone (P5)。
+
+不可安全内联 (类 / 被装饰函数 / re-export / `as` 重命名 / 通配 / 名字冲突 / 引用 quant_core) → `OpsInlineError` 中止入库 — 宁拒绝不错内联。处理指引: 把该符号改写为 factor.py 内局部实现, 或把 ops 函数简化为可内联的纯函数/模块级常量后重跑; **禁止手工 cp 绕过**。P0 门禁: 产物残留 `from ops.` / `import ops` → RuntimeError 废包 (verify_standard.py RESEARCH_IMPORT_BAN 同步拦截)。
+
 ---
 
 ## §4 双路径分支
@@ -676,6 +684,7 @@ B) 跳过
 ## §12 禁忌
 
 - ❌ **★ standard factor.py 引用 research 代码 (P0 铁律, 违反即废包)** — standard 必须是 standalone 的, factor.py 内禁止 `from factor.research...import` / `import factor.research` / 任何对 `factor/` 路径的运行时依赖. standard 删掉 research 目录后仍必须能独立 import + 运行. 违反此条的 standard 包视为无效, 必须用 `ast_extractor` 重新拆散为完整独立代码
+- ❌ **★ 产物残留 `from ops.` / `import ops` (P0 废包)** — 个人算子必须经 `ops_inline.inline_ops_imports` 内联为同文件 helper (§3.4); write_files 后仍残留 ops import 即 RuntimeError 废包, verify_standard.py RESEARCH_IMPORT_BAN 同步拦截
 - ❌ **手工 cp / mv / Edit 文件** 完成标准化 (必须走 standardize.py)
 - ❌ **跳过 verify_standard.py** 直接发布 (契约检查不通过禁止入库)
 - ❌ **新增 standard 包不走当前版本化结构** (必须 `<style>/<factor_code_lower>/v{N}/`; 不主动迁移历史包)

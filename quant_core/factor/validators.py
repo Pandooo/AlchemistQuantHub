@@ -59,6 +59,8 @@ def validate_factor(source_code: str, factor_cls: type[BaseFactor]) -> list[str]
     errors = _validate_source(source_code)
     errors.extend(_validate_class(factor_cls))
     errors.extend(_validate_origin_explicit(source_code, factor_cls))
+    if getattr(factor_cls, "__factor_def__", False):
+        errors.extend(_validate_factor_def_literals(source_code, factor_cls))
     return errors
 
 
@@ -93,10 +95,111 @@ def _validate_origin_explicit(source_code: str, factor_cls: type[BaseFactor]) ->
                     seen_origin_classes.add(node.name)
                     break
     if factor_cls.__name__ not in seen_origin_classes:
+        # function 形态: origin 在 @factor_def keyword 中显式声明 (装饰期已强制必填,
+        # 此处只校验它是 AST 可见的 str 字面量 — 与 class 形态"类体字面量"同级要求)
+        if getattr(factor_cls, "__factor_def__", False):
+            call = _find_factor_def_call_for(tree, factor_cls)
+            if call is not None:
+                from quant_core.factor.ast_decorator import str_keyword
+
+                if str_keyword(call, "origin") in ALLOWED_ORIGINS:
+                    return errors
+            errors.append(
+                f"{factor_cls.__name__} (@factor_def) 的 origin 必须是装饰器内的字符串字面量 "
+                f"(取值 {sorted(ALLOWED_ORIGINS)}); 不允许变量/表达式"
+            )
+            return errors
         errors.append(
             f"{factor_cls.__name__} 必须在类体内显式声明 origin "
             f"(取值 {sorted(ALLOWED_ORIGINS)}); 不允许走基类默认值"
         )
+    return errors
+
+
+def _find_factor_def_call_for(tree: ast.Module, factor_cls: type[BaseFactor]) -> ast.Call | None:
+    """在模块顶层定位 factor_cls 对应的 @factor_def 调用 (按 factor_code 字面量锚定;
+    单装饰器文件退化为唯一候选)。"""
+    from quant_core.factor.ast_decorator import find_factor_code, iter_factor_def_functions
+
+    candidates = list(iter_factor_def_functions(tree))
+    for _fn, call in candidates:
+        if find_factor_code(call) == factor_cls.factor_code:
+            return call
+    if len(candidates) == 1:
+        return candidates[0][1]
+    return None
+
+
+# @factor_def 的「可解析字面量子集」— 这些 keyword 进 StateIndex / meta 同步,
+# 必须是 str 字面量或模块级 str 常量 Name; 违反 → construct CP0 / standard 门禁报错
+_FACTOR_DEF_LITERAL_KEYS = (
+    "factor_code", "factor_name", "author", "version", "category",
+    "market", "frequency", "description", "origin",
+)
+
+
+def _validate_factor_def_literals(
+    source_code: str, factor_cls: type[BaseFactor]
+) -> list[str]:
+    """function 形态可解析子集校验 (AST 静态可见性, 防 StateIndex 静默失明).
+
+    - 元数据 keyword: str 字面量 或 模块级 str 常量 Name
+    - dependencies: 内联 Tuple/List (元素 Dependency(...)/str 字面量) 或模块级常量 Name;
+      并做 AST/runtime 依赖数对拍 (AST 解析出的 dep 数 != 生成类 dependencies 数 → 报错)
+    """
+    try:
+        tree = ast.parse(source_code)
+    except SyntaxError:
+        return []
+    from quant_core.factor.ast_decorator import factor_def_keywords
+
+    call = _find_factor_def_call_for(tree, factor_cls)
+    if call is None:
+        return [
+            f"{factor_cls.__name__} (@factor_def) 在源码中找不到对应装饰器调用 — "
+            "factor_code 必须是装饰器内的字符串字面量"
+        ]
+    errors: list[str] = []
+    module_str_consts: set[str] = set()
+    for node in tree.body:
+        if (isinstance(node, ast.Assign) and len(node.targets) == 1
+                and isinstance(node.targets[0], ast.Name)
+                and isinstance(node.value, ast.Constant)
+                and isinstance(node.value.value, str)):
+            module_str_consts.add(node.targets[0].id)
+
+    kws = factor_def_keywords(call)
+    for key in _FACTOR_DEF_LITERAL_KEYS:
+        node = kws.get(key)
+        if node is None:
+            continue  # 缺省走 runtime 默认 (factor_name/description 等), REQUIRED_FIELDS 另查
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            continue
+        if isinstance(node, ast.Name) and node.id in module_str_consts:
+            continue
+        errors.append(
+            f"@factor_def({factor_cls.factor_code}): 参数 {key} 必须是 str 字面量或"
+            "模块级 str 常量 (StateIndex AST 扫描不可见的表达式会导致元数据失明)"
+        )
+
+    deps_node = kws.get("dependencies")
+    if deps_node is not None and not isinstance(deps_node, (ast.Tuple, ast.List, ast.Name)):
+        errors.append(
+            f"@factor_def({factor_cls.factor_code}): dependencies 必须是内联 Tuple/List "
+            "或模块级常量引用 (Name)"
+        )
+    else:
+        # AST/runtime 依赖数对拍 — 复用 StateIndex scanner 的解析器保证同一口径
+        from quant_core.state_index.scanner import _extract_factor_meta_from_source
+
+        ast_deps = _extract_factor_meta_from_source(source_code).get("_dependencies", [])
+        runtime_deps = factor_cls.definition().dependencies
+        if len(ast_deps) != len(runtime_deps):
+            errors.append(
+                f"@factor_def({factor_cls.factor_code}): AST 解析出 {len(ast_deps)} 个依赖, "
+                f"runtime 实际 {len(runtime_deps)} 个 — dependencies 含 AST 不可解析元素 "
+                "(仅支持 Dependency(...) 调用 / str 字面量 / 模块级常量)"
+            )
     return errors
 
 

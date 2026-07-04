@@ -21,6 +21,8 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[5]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 REQUIRED_FILES = ("factor.py",)
 VALID_ORIGINS = ("research_replication", "matrix_derived", "self_built", "third_party_score")
@@ -30,6 +32,9 @@ RESEARCH_IMPORT_BAN = (
     "from factor.research",
     "import factor.research",
     "from factor.research.",
+    # ops/<user> 个人算子必须已由 ops_inline 内联 (P5 standalone)
+    "from ops.",
+    "import ops.",
 )
 
 
@@ -56,8 +61,16 @@ def _extract_factor_code(std_dir: Path) -> str:
         tree = ast.parse(src)
     except SyntaxError:
         return ""
+    from quant_core.factor.ast_decorator import find_factor_code, find_factor_def_call
+
     for node in tree.body:
         if not isinstance(node, ast.ClassDef):
+            # function 形态: @factor_def(factor_code="...")
+            call = find_factor_def_call(node)
+            if call is not None:
+                code = find_factor_code(call)
+                if code:
+                    return code
             continue
         for stmt in node.body:
             if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
@@ -107,9 +120,19 @@ def check_entity_meta(std_dir: Path) -> tuple[bool, str]:
     import ast
     src = (std_dir / "factor.py").read_text(encoding="utf-8")
     tree = ast.parse(src)
+    from quant_core.factor.ast_decorator import factor_def_keywords, find_factor_def_call
+
     attrs: dict[str, str] = {}
     for node in tree.body:
         if not isinstance(node, ast.ClassDef):
+            # function 形态: 从装饰器 keyword 字面量取元数据
+            call = find_factor_def_call(node)
+            if call is not None:
+                for name, expr in factor_def_keywords(call).items():
+                    try:
+                        attrs[name] = ast.literal_eval(expr)
+                    except (ValueError, TypeError):
+                        pass
             continue
         for stmt in node.body:
             if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:

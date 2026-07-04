@@ -2535,9 +2535,28 @@ def _parse_research_factor_classes(factor_py: Path) -> list[dict]:
                 if isinstance(target, ast.Name):
                     top[target.id] = stmt.value
 
+    from quant_core.factor.ast_decorator import factor_def_keywords, find_factor_def_call
+
     factors: list[dict] = []
     for cls in tree.body:
         if not isinstance(cls, ast.ClassDef) or not _is_basefactor_subclass(cls):
+            # function 形态: @factor_def 装饰函数 (form 标记供前端 badge)
+            call = None if isinstance(cls, ast.ClassDef) else find_factor_def_call(cls)
+            if call is not None:
+                kw = factor_def_keywords(call)
+                deps_fn = _eval_deps(kw.get("dependencies"), top)
+                seen_fn: set[str] = set()
+                deps_fn = [d for d in deps_fn if not (d in seen_fn or seen_fn.add(d))]
+                factors.append({
+                    "class_name": cls.name,
+                    "factor_code": _str_attr(kw.get("factor_code"), cls.name),
+                    "factor_name": _str_attr(kw.get("factor_name"), cls.name),
+                    "category": _str_attr(kw.get("category"), "other"),
+                    "frequency": _str_attr(kw.get("frequency"), "D"),
+                    "description": _str_attr(kw.get("description")),
+                    "deps": deps_fn,
+                    "form": "function",
+                })
             continue
         # 收集类体顶层赋值 (含分号连写: a = 1; b = 2 也展开为两条 Assign)
         attrs: dict[str, ast.AST] = {}
@@ -2563,6 +2582,7 @@ def _parse_research_factor_classes(factor_py: Path) -> list[dict]:
             "frequency": _str_attr(attrs.get("frequency")),
             "description": _str_attr(attrs.get("description")),
             "deps": deps_unique,
+            "form": "class",
         })
 
     return factors

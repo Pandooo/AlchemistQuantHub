@@ -34,7 +34,7 @@ def main() -> int:
     if args.json:
         print(json.dumps(summary, ensure_ascii=False, indent=2))
     else:
-        print(f"\n=== strategy 增量跑批汇总 ===")
+        print("\n=== strategy 增量跑批汇总 ===")
         print(f"总计: {summary['total']} / OK: {summary.get('ok', 0)} / "
               f"skipped: {summary.get('skipped', 0)} / failed: {summary.get('failed', 0)}")
         for r in summary["results"]:

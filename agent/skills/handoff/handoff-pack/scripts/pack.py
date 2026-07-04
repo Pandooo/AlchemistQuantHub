@@ -168,6 +168,22 @@ def main() -> int:
         tar_items.append((f, arc))
         files_index.append({"path": arc, "sha256": bf.sha256_file(f)})
 
+    # ── ops/<user> 个人算子携带 (research 代码 `from ops.*` 的被引模块闭包) ──
+    from quant_core.factor.ops_inline import collect_ops_module_files
+
+    ops_files, ops_warnings = collect_ops_module_files(target_dir, repo_root=root)
+    for w in ops_warnings:
+        print(f"[WARN] {w}")
+    ops_modules_manifest: list[dict] = []
+    for rel in ops_files:
+        arc = rel.as_posix()  # repo 相对路径即 arcname (ops/<user>/...)
+        sha = bf.sha256_file(root / rel)
+        tar_items.append((root / rel, arc))
+        files_index.append({"path": arc, "sha256": sha})
+        ops_modules_manifest.append({"path": arc, "sha256": sha})
+    if ops_modules_manifest:
+        print(f"[pack] ops 个人算子携带 {len(ops_modules_manifest)} 个模块文件")
+
     matrix_deps_manifest: list[dict] = []
     for dep in deps:
         entry = {
@@ -233,6 +249,7 @@ def main() -> int:
                 "include_result": bool(args.include_result),
             },
             "matrix_deps": matrix_deps_manifest,
+            "ops_modules": ops_modules_manifest,
             "files": files_index,
         }
         manifest_file = tmp_dir / bf.MANIFEST_NAME

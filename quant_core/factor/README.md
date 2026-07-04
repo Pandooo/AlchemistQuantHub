@@ -18,6 +18,7 @@ P1 (LLM 不直接做计算) + P3 (cache 子目录式 + parquet) + P5 (research /
 | 文件 | 角色 | 关键导出 |
 |---|---|---|
 | `base.py` | 因子基类 (命令式, 唯一范式) | `BaseFactor` / `Dependency` / `FieldMeta` / `PostProcess` / `FactorMetadata` / `FactorDefinition` |
+| `functional.py` | 装饰器因子形态 (`@factor_def` 纯函数 → `type()` 动态生成 BaseFactor 子类, 双形态之 function, 单一执行路径) | `factor_def` |
 | `execute.py` | 求值底层 (逐日回放 + frequency 语义) | `execute_factor` |
 | `runner.py` | **score 标准计算器** (逐日 score + universe 标准化, Runner 子类) | `FactorRunner` / `FactorScoreResult` / `FactorResult` |
 | `backtest.py` | **score 后分析入口** (统一 score 文件 → 标准回测产物; forward returns / IC / 分组 / 覆盖率 / staggered) | `run_score_backtest` / `FactorScoreBacktestParams` / `compute_forward_returns` / `build_staggered_backtest` / `rank_ic_series` / `coverage_frame` |
@@ -25,12 +26,27 @@ P1 (LLM 不直接做计算) + P3 (cache 子目录式 + parquet) + P5 (research /
 | `leakage_audit.py` | **前视/时序审计** (score + forward_returns 产物检查) | `audit_factor_artifacts` / `audit_factor_timing` |
 | `factor_class_registry.py` | **因子类发现/加载注册表** (扫盘 factor.py → BaseFactor class) | `FactorClassRegistry` / `FactorEntry` / `load_factor_class` / `load_factor_classes` / `load_factor_module` |
 | `validators.py` | 合规校验 (AST 安全 + 元信息 + 签名) | `validate_factor` |
-| `templates.py` | 新建因子骨架单一源 (单 / 多因子模式) | `DEFAULT_TEMPLATE` / `MULTI_FACTOR_*` / `render_default_template` / `render_multi_factor_template` |
+| `ast_decorator.py` | 双形态 AST 归一 helper (StateIndex scanner / ast_extractor / meta_sync / validators / verify_standard / web router 统一走它识别 function 形态, 纯 stdlib) | `find_factor_def_call` / `factor_def_keywords` / `find_factor_code` / `iter_factor_def_functions` / `is_factor_class` |
+| `templates.py` | 新建因子骨架单一源 (单 / 多因子 / 装饰器模式) | `DEFAULT_TEMPLATE` / `MULTI_FACTOR_*` / `FUNCTION_FACTOR_TEMPLATE` / `render_default_template` / `render_multi_factor_template` / `render_function_factor_template` |
 | `dependency_graph.py` | 泛化依赖图 + 循环检测原语 | `FactorDependencyGraph` / `CacheRef` / `FactorDAGError` |
 | `dep_scan.py` | research 目录数据依赖发现 (AST + 因子类加载 + SPEC 三层; compute 云打包 + handoff 研究交付共用) | `scan_research_deps` / `resolve_data_deps` / `dedupe_data_deps` |
 | `standard_register.py` | 标准包依赖规范化 + StateIndex 管线注册 | `normalize_standard_dependency_spec` / `register_factor_to_pipeline` / `rebuild_pipeline_registry` |
+| `ops_inline.py` | standard 入库 `ops/<user>` 个人算子内联 + handoff ops 模块闭包收集 | `inline_ops_imports` / `collect_ops_module_files` / `OpsInlineError` |
 | `ops/` | **算子公式库** (34 个 markdown, 无代码封装, P8) | `ops/catalog.yaml` + `ops/operators/*.md` |
 | `__init__.py` | 统一导出 | 上述全部 |
+
+### 双形态与个人算子 (2026-07)
+
+- **factor.py 双形态**: class (BaseFactor 子类) 与 function (`@factor_def` 装饰纯函数) 等价 — `factor_def` 经 `type()` 动态生成 BaseFactor 子类, 与 class 走同一逐 bar 执行路径。function 形态支持 positional 模式 (位置参数按 dependencies 声明顺序解包) / dict 模式 (单一 `data` 参数); keyword-only `data_meta` / `universe` 自动转发; `handle_artifacts` 不支持 (需要时用 class)。StateIndex entity 表以 `form` 列 (`"class"` / `"function"`) 区分两形态。
+- **可解析字面量子集** (CP0 / standard 门禁强制, `validators._validate_factor_def_literals` 校验 + AST/runtime 依赖数对拍):
+
+| 位置 | 约束 |
+|---|---|
+| 装饰器元数据 keyword (factor_code / category 等) | 必须 str 字面量或模块级 str 常量 |
+| `dependencies` | 必须内联 Tuple/List 或模块级常量 Name |
+| `masks` / `post_processing` 等 | 不受限 |
+
+- **ops/&lt;user&gt; 个人算子**: 根目录 `ops/` (README + `__init__.py` 入 git, `ops/<user>/` gitignored, `bin/aqh init` 建骨架) 承载个人复用函数, research factor.py 可 `from ops.<user> import fn`。standard 入库由 `ops_inline.inline_ops_imports` 自动把被引函数/常量内联为同文件 helper (三方 import 合并去重); 不可安全内联 (类 / 被装饰函数 / re-export / `as` 重命名 / 通配 / 名字冲突 / 引用 quant_core) → `OpsInlineError` 要求手工处理, 宁拒绝不错内联; 产物残留 `from ops.` / `import ops` = P0 废包。handoff 打包经 `collect_ops_module_files` 携带被引 ops 模块闭包。
 
 ### 膨胀保护
 

@@ -37,7 +37,6 @@ def _read_stdin_payload() -> dict:
 def main():
     payload = _read_stdin_payload()
 
-    cc_pid = os.getpid()
     parent_pid = os.getppid()
 
     # 向上遍历进程树找到 PTY shell pid

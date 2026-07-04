@@ -11,24 +11,9 @@ CMD="${1:-help}"
 
 case "$CMD" in
   init)
-    echo "🚀 AQH 环境初始化"
-    # Step 1: Python venv
-    if [ ! -d ".venv" ]; then
-      echo "  → 创建 .venv (uv sync)"
-      uv sync
-    else
-      echo "  → .venv 已存在"
-    fi
-    # Step 2: settings.yaml
-    if [ ! -f "config/settings.yaml" ] && [ -f "config/settings.example.yaml" ]; then
-      cp config/settings.example.yaml config/settings.yaml
-      echo "  → 已创建 config/settings.yaml (从 example, 请按需修改)"
-    fi
-    # Step 3: 注册 agent 上下文到 Claude / Codex 本地发现面
-    echo ""
-    .venv/bin/python3 bin/sync_agent_context.py
-    echo ""
-    echo "✅ 初始化完成"
+    # 收敛到 aqh init 状态机 (AQH/init/, 幂等可续跑); 透传其余参数
+    shift
+    exec "$SCRIPT_DIR/aqh" init "$@"
     ;;
 
   sync)
@@ -78,7 +63,7 @@ case "$CMD" in
     cat <<EOF
 用法: bin/start.sh {init|sync|web|claude|codex}
 
-  init    — 环境初始化 (uv sync + 配置生成 + agent 注册到 Claude/Codex)
+  init    — 环境初始化 (收敛到 bin/aqh init 10 步状态机, 参数透传)
   sync    — 仅重跑 agent 注册 (不重建 venv)
   web     — 启动 Web 平台 (M3+)
   claude  — 启动 Claude Code 终端

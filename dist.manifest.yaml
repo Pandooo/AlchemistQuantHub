@@ -21,12 +21,16 @@ include:
   # 研究目录骨架 (git 层仅 README 规范; <author>/ 个人研究过程绝不入 dist)
   - factor/README.md
   - strategy/README.md
+  # 个人算子命名空间骨架 (README + __init__; ops/<user>/ 个人算子绝不入 dist)
+  - ops/README.md
+  - ops/__init__.py
   # 配置 (settings.example 走 transform)
   - config/entity_types.yaml
   - config/factor_tags_schema.yaml
   - config/strategy_tags_schema.yaml
-  # 研究员 CLI 与冒烟
+  # 研究员 CLI 与冒烟 (bin/aqh 薄 wrapper + bin/cli/AQH 包实现体)
   - bin/aqh
+  - bin/cli/AQH/**
   - tests/smoke/**
   # 依赖锁定
   - pyproject.toml

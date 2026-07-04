@@ -138,7 +138,7 @@ def cmd_login(a: argparse.Namespace) -> int:
 
 
 def cmd_mfa(a: argparse.Namespace) -> int:
-    ssh = load_remote(a.remote)
+    load_remote(a.remote)
     rundir = a.run or default_rundir(a.remote)
     since = _log_size(rundir)
     _write_fifo(rundir, a.code.encode() + b"\r")
@@ -175,7 +175,7 @@ def cmd_run(a: argparse.Namespace) -> int:
     since = _log_size(rundir)
     payload = f"{a.command}; {_EOC_EMIT}".encode() + b"\r"
     _write_fifo(rundir, payload)
-    m = _wait(rundir, r"__AQH_EOC__\d+", timeout=a.timeout, since=since)
+    _wait(rundir, r"__AQH_EOC__\d+", timeout=a.timeout, since=since)
     new = _read_new(rundir, since)
     sm = _EOC_RE.search(new)
     if not sm:

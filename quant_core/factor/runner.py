@@ -1163,9 +1163,19 @@ def _parse_universe_pool(factor_py: Path) -> str | None:
     except SyntaxError:
         return None
 
+    from quant_core.factor.ast_decorator import factor_def_keywords, find_factor_def_call
+
     module_values = _module_string_values(tree)
     for node in tree.body:
         if not isinstance(node, ast.ClassDef):
+            # function 形态: @factor_def(..., universe="...") keyword
+            call = find_factor_def_call(node)
+            if call is not None:
+                expr = factor_def_keywords(call).get("universe")
+                if expr is not None:
+                    value = _eval_string_expr(expr, module_values)
+                    if value:
+                        return value.strip().lower()
             continue
         is_factor = node.name == "Factor" or any(_is_base_factor(base) for base in node.bases)
         if not is_factor:

@@ -21,6 +21,9 @@ depends-on:
   matrix 依赖 (contract 轻交付 / bundle 重交付) + `BUNDLE_MANIFEST.json` (校验和/版本/区间)
 - 依赖发现走 `quant_core.factor.dep_scan` 三层 (AST + 因子类加载 + SPEC 兜底), 与
   auto-compute 云打包同一套逻辑
+- **ops/&lt;user&gt; 个人算子自动携带**: 自动扫描 research 代码的 `from ops.<user> import ...`,
+  被引模块 (含跨文件闭包 + 命名空间 `__init__.py`, 经 `quant_core.factor.ops_inline.collect_ops_module_files`)
+  进 bundle (arcname = repo 相对路径 `ops/<user>/...`), manifest 记 `ops_modules` 字段
 - **不打包**: quant_core 源码 (接收方有 AQH checkout)、raw 层 (走 OSS 共享)、standard 包
 
 ## 入口指令
@@ -59,7 +62,7 @@ depends-on:
 ## 输出
 
 - `tmp/handoff_out/aqh_handoff_<type>_<author>_<name>_<时间戳>.tar.gz`
-- 包结构: `BUNDLE_MANIFEST.json` + `research/` + `contracts/matrix_contracts.yaml` + `data/{matrix,temp_matrix,result}/`
+- 包结构: `BUNDLE_MANIFEST.json` + `research/` + `contracts/matrix_contracts.yaml` + `data/{matrix,temp_matrix,result}/` + `ops/<user>/...` (被引个人算子模块, 有则带)
 - 终端摘要: 包大小 / 依赖分流 (contract vs bundle) / 降级清单
 
 ## 上下游

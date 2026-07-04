@@ -385,23 +385,30 @@ def render_screen(data: bytes, rows: int = 52, cols: int = 200) -> tuple[list[st
                         rev = [[False] * cols for _ in range(rows)]
                     elif p0 == 1:
                         for rr in range(r):
-                            grid[rr] = [" "] * cols; rev[rr] = [False] * cols
+                            grid[rr] = [" "] * cols
+                            rev[rr] = [False] * cols
                         for cc in range(c + 1):
-                            grid[r][cc] = " "; rev[r][cc] = False
+                            grid[r][cc] = " "
+                            rev[r][cc] = False
                     else:
                         for cc in range(c, cols):
-                            grid[r][cc] = " "; rev[r][cc] = False
+                            grid[r][cc] = " "
+                            rev[r][cc] = False
                         for rr in range(r + 1, rows):
-                            grid[rr] = [" "] * cols; rev[rr] = [False] * cols
+                            grid[rr] = [" "] * cols
+                            rev[rr] = [False] * cols
                 elif final == "K":
                     if p0 == 2:
-                        grid[r] = [" "] * cols; rev[r] = [False] * cols
+                        grid[r] = [" "] * cols
+                        rev[r] = [False] * cols
                     elif p0 == 1:
                         for cc in range(c + 1):
-                            grid[r][cc] = " "; rev[r][cc] = False
+                            grid[r][cc] = " "
+                            rev[r][cc] = False
                     else:
                         for cc in range(c, cols):
-                            grid[r][cc] = " "; rev[r][cc] = False
+                            grid[r][cc] = " "
+                            rev[r][cc] = False
                 elif final == "m":
                     for code in (nums or [0]):
                         if code == 0:

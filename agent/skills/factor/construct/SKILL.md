@@ -35,6 +35,7 @@ skip-allowed: true
 | API | 模块 | 用途 | 本 skill 落点 |
 |---|---|---|---|
 | `BaseFactor` | `quant_core.factor` | 因子基类 (8 metadata + dependencies + masks + post_processing + calc) | factor.py 子类化 |
+| `factor_def` | `quant_core.factor` | 装饰器因子形态: 纯函数 → `type()` 动态生成 BaseFactor 子类 (双形态之 function, 同一执行路径) | factor.py 装饰模块级函数 (选型见 §3.3) |
 | `Dependency(field, window)` | `quant_core.factor` | matrix 字段依赖 + lookback | factor.py Factor.dependencies |
 | `Mask(field, rule, value, applies_to, name)` | `quant_core.factor` | 数据过滤器 (ST/停牌/涨跌停 → calc 前在 dep 中 NaN 化, "left-join right 项" 不改结构) | factor.py Factor.masks (`SPEC.6` 触发) |
 | `FieldMeta` | `quant_core.factor` | 数据字段 resample 元信息 (was_resampled / resample_method / original_index); calc(data_meta=...) 接收 | 新签名 calc 按需使用 |
@@ -46,6 +47,7 @@ skip-allowed: true
 | `FactorClassRegistry` | `quant_core.factor.factor_class_registry` | 因子动态发现 (替代 `_path_index.yaml`) | 路径定位 |
 | `DEFAULT_TEMPLATE` / `render_default_template` | `quant_core.factor.templates` | factor.py 骨架模板 | scaffold.py render |
 | `MULTI_FACTOR_CLASS_TEMPLATE` / `render_multi_factor_template` | `quant_core.factor.templates` | 多因子骨架 (单文件多 Factor 类) | scaffold.py render (`SPEC.7` 触发) |
+| `FUNCTION_FACTOR_TEMPLATE` / `render_function_factor_template` | `quant_core.factor.templates` | 装饰器因子骨架 (`@factor_def` 纯函数) | `scaffold.py ... --form function` render (也读 SPEC header `form:` 字段) |
 | `execute_factor` | `quant_core.factor` | 逐 bar 冒烟执行, 不算 IC/分组 | CP2 smoke |
 | `MatrixAdapter.get_matrix` / `make_loader` | `quant_core.data.matrix` / `quant_core.factor.runner` | matrix + 本文件上游 factor score 加载 | CP1/CP2 smoke |
 | `MatrixAdapter.load_panel` | `quant_core.data.matrix` | dense 日频 matrix 消费 (行情类, ann==biz) — 返回 date × symbol DataFrame | exploration 脚本 (非 factor.py) |
@@ -278,6 +280,17 @@ from quant_core.scorer import ic_score             # 仅 runner 内部用
 #### 时间参数化 (废弃 main() 范式)
 
 > factor.py **不再** 自写 `main()` + 环境变量读. 任意 start/end 由 `FactorRunner.run(start=X, end=Y)` 接管 (在 backtest 阶段执行). `incremental_ready` 等价于"FactorRunner 接口任意区间可重跑".
+
+### §3.3 双形态选型 (class / @factor_def)
+
+factor.py 支持两种等价形态 — `@factor_def` 装饰纯函数经 `type()` 动态生成 BaseFactor 子类, 与 class 走同一逐 bar 执行路径, CP0-2 / backtest / standard 全链路同等对待:
+
+| 形态 | 适用 | 说明 |
+|------|------|------|
+| `@factor_def` 装饰纯函数 | 单表达式 / 无状态快速迭代 | positional 模式 (位置参数按 dependencies 声明顺序解包) 或 dict 模式 (单一 `data` 参数); keyword-only `data_meta` / `universe` 自动转发; 骨架走 `scaffold.py ... --form function` (或 SPEC header `form: function`) |
+| class (BaseFactor 子类) | `handle_artifacts` / 多方法 / 中间基类 | 装饰器不支持 handle_artifacts — 模型训练 / 手工调度 / 复杂结构必须用 class |
+
+**可解析字面量子集** (CP0 强制, 约束表见 [[quant_core/factor/README.md|quant_core.factor README]] "双形态与个人算子"): 装饰器元数据 keyword 必须 str 字面量或模块级 str 常量; dependencies 必须内联 Tuple/List 或模块级常量 Name; masks / post_processing 等不受限.
 
 ---
 

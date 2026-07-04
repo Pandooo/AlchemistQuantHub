@@ -36,7 +36,7 @@
 | # | 模块 | 路径 | 你的工作落点 |
 |---|------|------|------------|
 | ① | 数据 | `data/` | 接入新数据源 / 维护 raw 字典 / 跑 raw→matrix adapter |
-| ② | 因子 | `factor/<author>/<name>/` (一级即 research) → standard 入池 `.data/factor/code/<cat>/<name>/v{N}/` | 因子 SPEC + 探索 + IC 测试 / 标准化打包 |
+| ② | 因子 | `factor/<author>/<name>/` (一级即 research) → standard 入池 `.data/factor/code/<cat>/<name>/v{N}/`; 个人算子 `ops/<author>/` (P8) | 因子 SPEC + 探索 (factor.py 双形态: class `BaseFactor` / function `@factor_def` 装饰器, 等价单执行路径) + IC 测试 / 标准化打包 |
 | ③ | 策略 **(beta)** | `strategy/<author>/<cat>/<name>/` (一级即 research) → standard 入池 `.data/strategy/code/<cat>/<name>/v{N}/` | 策略 SPEC + construct + 回测 + align / 标准化打包 |
 | ④ | Agent | `agent/plugins/{common,public,private}/` + `agent/skills/<domain>/<skill>/` | 维护 plugin 三层 / skill 源码 / SKILL.md / 脚本模板 |
 | ⑤ | Web | `web/{backend,frontend}/` | API 路由 / 前端组件 / 主题 |
@@ -192,7 +192,7 @@ research 项目必须显式声明流水线方法:
 
 **P7 — 三步飞轮**: 任何流程 forward / align / backward 三步闭环, 包括 quant_core 自身的迭代。
 
-**P8 — 算子 = 公式文档**: `quant_core/factor/ops/operators/*.md` 是已有 markdown 公式参考, 不做代码封装; agent 看公式自己写 pandas/numpy 代码。因子/策略流程不再设算子沉淀旁路由; 新公式优先留在 SPEC / factor.py|strategy.py / 经验记录中, 需要提升为平台级公式库时作为独立 `quant_core` 改动评审。
+**P8 — 算子分层 (公共=公式文档, 个人=ops/<user> 自治)**: **公共级算子** `quant_core/factor/ops/operators/*.md` 是 markdown 公式参考, 不做代码封装; agent 看公式自己写 pandas/numpy 代码; 提升为平台级公式库须作为独立 `quant_core` 改动评审。**个人级算子**放根目录 `ops/<user>/` (author 直隔离, gitignore 不入主仓库; 研究员自编自管 — 正确性/合理性/效率全部个人负责, 平台不评审不统一管理); factor.py 内 `from ops.<user> import <fn>` 显式名引用; 平台只在三个边界介入: ① standard 入库由 `quant_core.factor.ops_inline` 自动内联进 factor.py (P5 standalone, 复杂形态报错要求手工处理) ② handoff-pack 随包携带 ③ dist 只分发骨架。编写约束见 `ops/README.md` (纯函数 / 禁 I/O / 禁 import quant_core 与 research)。不引入平台级表达式/DAG 层。
 
 **P9 — 信任靠文档**: 每模块 `<module>/README.md` 含操作规范, 给人 + agent 共读; 每 skill 必须有 `SKILL.md`。
 
