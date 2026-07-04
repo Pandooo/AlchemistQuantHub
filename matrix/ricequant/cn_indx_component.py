@@ -65,7 +65,6 @@ def _sw1_index_meta(instruments: pd.DataFrame) -> pd.DataFrame:
 
 class IndustrySw1FirstIndustryCodeMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_industry_sw1_firstindustrycode"
-    matrix_class = "source_normalized"
     source = "ricequant"
     author = "panyue"
     matrix_source = "ricequant.index_components — 申万一级行业指数 801xxx.INDX"

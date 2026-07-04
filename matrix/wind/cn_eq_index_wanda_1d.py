@@ -20,7 +20,6 @@ class WandaIndexSDqCloseMatrix(BaseMatrix):
     """契约 wind_index_wanda_1d_direct_fields — 万得全 A 收盘价 (881001.WI 基准)。"""
 
     matrix_name = "wind_cn_eq_index_wanda_1d_s_dq_close"
-    matrix_class = "raw_direct"
     source = "wind"
     author = "panyue"
     form = "OTV"

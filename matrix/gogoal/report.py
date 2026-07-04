@@ -13,7 +13,6 @@ from quant_core.matrix import BaseMatrix, MatrixDependency
 
 class GogoalCnEqStockReportForecastByYearForecastNpMatrix(BaseMatrix):
     matrix_name = "gogoal_cn_eq_stock_report_forecast_by_year_forecast_np"
-    matrix_class = "raw_direct"
     source = "gogoal"
     author = "panyue"
     form = "OTV"

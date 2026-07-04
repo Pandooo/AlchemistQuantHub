@@ -296,7 +296,6 @@ def _load_biz(ctx, matrix_name: str) -> pd.DataFrame:
 class _LegacySingleFactorBase(BaseMatrix):
     """legacy_single ROE/ROA/ROIC 基类 (下划线开头 → 不被 registry 发现)。"""
 
-    matrix_class = "factor"
     source = "ricequant"
     author = "panyue"
     owner_code = "legacy_single_factors_daily"

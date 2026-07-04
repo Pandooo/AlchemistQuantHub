@@ -13,7 +13,6 @@ from quant_core.matrix import BaseMatrix, MatrixDependency
 
 class RicequantCnEqStockFinBsAllAcctsPayableMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_bs_all_accts_payable"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -50,7 +49,6 @@ class RicequantCnEqStockFinBsAllAcctsPayableMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinBsAllAdvanceFromCustomersMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_bs_all_advance_from_customers"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -87,7 +85,6 @@ class RicequantCnEqStockFinBsAllAdvanceFromCustomersMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinBsAllBillAcctsReceivableMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_bs_all_bill_accts_receivable"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -124,7 +121,6 @@ class RicequantCnEqStockFinBsAllBillAcctsReceivableMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinBsAllBillReceivableMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_bs_all_bill_receivable"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -161,7 +157,6 @@ class RicequantCnEqStockFinBsAllBillReceivableMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinBsAllBondPayableMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_bs_all_bond_payable"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -198,7 +193,6 @@ class RicequantCnEqStockFinBsAllBondPayableMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinBsAllBorrowingsFromCentralBanksMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_bs_all_borrowings_from_central_banks"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -235,7 +229,6 @@ class RicequantCnEqStockFinBsAllBorrowingsFromCentralBanksMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinBsAllCashEquivalentMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_bs_all_cash_equivalent"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -272,7 +265,6 @@ class RicequantCnEqStockFinBsAllCashEquivalentMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinBsAllConstructionInProgressMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_bs_all_construction_in_progress"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -309,7 +301,6 @@ class RicequantCnEqStockFinBsAllConstructionInProgressMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinBsAllContractLiabilitiesMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_bs_all_contract_liabilities"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -346,7 +337,6 @@ class RicequantCnEqStockFinBsAllContractLiabilitiesMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinBsAllEquityParentCompanyMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_bs_all_equity_parent_company"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -383,7 +373,6 @@ class RicequantCnEqStockFinBsAllEquityParentCompanyMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinBsAllFinancialLiabilitiesMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_bs_all_financial_liabilities"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -420,7 +409,6 @@ class RicequantCnEqStockFinBsAllFinancialLiabilitiesMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinBsAllInventoryMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_bs_all_inventory"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -457,7 +445,6 @@ class RicequantCnEqStockFinBsAllInventoryMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinBsAllLiabilitiesHoldForSaleMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_bs_all_liabilities_hold_for_sale"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -494,7 +481,6 @@ class RicequantCnEqStockFinBsAllLiabilitiesHoldForSaleMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinBsAllLongTermLoansMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_bs_all_long_term_loans"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -531,7 +517,6 @@ class RicequantCnEqStockFinBsAllLongTermLoansMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinBsAllLongTermPayableMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_bs_all_long_term_payable"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -568,7 +553,6 @@ class RicequantCnEqStockFinBsAllLongTermPayableMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinBsAllMinorityInterestMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_bs_all_minority_interest"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -605,7 +589,6 @@ class RicequantCnEqStockFinBsAllMinorityInterestMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinBsAllNetAcctsReceivableMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_bs_all_net_accts_receivable"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -642,7 +625,6 @@ class RicequantCnEqStockFinBsAllNetAcctsReceivableMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinBsAllNetFixedAssetsMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_bs_all_net_fixed_assets"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -679,7 +661,6 @@ class RicequantCnEqStockFinBsAllNetFixedAssetsMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinBsAllNonCurrentLiabilityDueOneYearMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_bs_all_non_current_liability_due_one_year"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -716,7 +697,6 @@ class RicequantCnEqStockFinBsAllNonCurrentLiabilityDueOneYearMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinBsAllNotesPayableMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_bs_all_notes_payable"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -753,7 +733,6 @@ class RicequantCnEqStockFinBsAllNotesPayableMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinBsAllPrepaymentMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_bs_all_prepayment"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -790,7 +769,6 @@ class RicequantCnEqStockFinBsAllPrepaymentMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinBsAllShortTermDebtMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_bs_all_short_term_debt"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -827,7 +805,6 @@ class RicequantCnEqStockFinBsAllShortTermDebtMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinBsAllShortTermLoansMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_bs_all_short_term_loans"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -864,7 +841,6 @@ class RicequantCnEqStockFinBsAllShortTermLoansMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinBsAllTotalAssetsMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_bs_all_total_assets"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -901,7 +877,6 @@ class RicequantCnEqStockFinBsAllTotalAssetsMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinBsAllTotalEquityMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_bs_all_total_equity"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -938,7 +913,6 @@ class RicequantCnEqStockFinBsAllTotalEquityMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinBsAllTotalLiabilitiesMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_bs_all_total_liabilities"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -975,7 +949,6 @@ class RicequantCnEqStockFinBsAllTotalLiabilitiesMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinBsPitSewithoutmiMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_bs_pit_sewithoutmi"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"

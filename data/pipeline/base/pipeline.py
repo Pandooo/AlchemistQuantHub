@@ -29,7 +29,7 @@ class BasePipeline:
                 self.fetcher = MyFetcher()
                 self.recognizer = MyRecognizer()
                 self.structurer = MyStructurer()
-                self.storage = BaseStorage.create("my_source")
+                self.storage = MyStorage()
     """
 
     source_name: str = "unknown"

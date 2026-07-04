@@ -13,7 +13,6 @@ from quant_core.matrix import BaseMatrix, MatrixDependency
 
 class GildCnEqStockFininfoIsTtmNpparentcompanyownersMatrix(BaseMatrix):
     matrix_name = "gild_cn_eq_stock_fininfo_is_ttm_npparentcompanyowners"
-    matrix_class = "raw_direct"
     source = "gild"
     author = "panyue"
     form = "OTV"

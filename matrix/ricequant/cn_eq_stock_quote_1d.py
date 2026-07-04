@@ -16,7 +16,6 @@ from quant_core.matrix import BaseMatrix, MatrixDependency
 class _QuoteBase(BaseMatrix):
     """共享声明基类 (下划线开头 → 不被 MatrixClassRegistry 发现)。"""
 
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"

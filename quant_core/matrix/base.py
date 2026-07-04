@@ -5,15 +5,12 @@ matrix 层的 class-base 事实源: 每个 matrix 的完整构建配方由一个
 raw_to_matrix.convert / md_generator / catalog + StateIndex sync) 完全复用
 ``quant_core.matrix.MatrixBuilder``, 本模块只声明"配方从哪来"。
 
-四类 matrix (``matrix_class`` 分派):
-- ``raw_direct``: raw 字段机械 pivot — 只声明 ``form`` + ``fields_spec`` +
-  ``dependencies`` (raw), 不覆盖 ``build()`` (返回 None → runner 走声明式
-  ``raw_to_matrix.convert`` 路径)。
-- ``raw_state``: raw 区间/事件状态长表 — 覆盖 ``build()`` 返回预成形长表 frame。
-- ``source_normalized``: 源内规范化/供应商派生 — 覆盖 ``build()`` 返回派生宽表;
-  ``derivation`` 必填。
-- ``factor``: 因子预计算基础指标 (上游是其他 matrix) — 覆盖 ``build()`` 返回
-  ``MultiIndex(ann_date, biz_date)`` 宽表; ``owner_code`` + ``rebuild_hint`` 必填。
+matrix 无类型区分 (2026-07-03): matrix 是单一标准结构的 raw→consumer 事实源。
+构建分派只看两点: ① ``build()`` 是否覆盖 (返回 None = 声明式装载走
+``raw_to_matrix.convert``; 返回 frame/dict = 预成形, runner 委托
+``MatrixBuilder.build_class_frame`` 落盘); ② matrix_name 是否 ``temp_*`` 前缀
+(是 → 落 ``.data/temp_matrix``, owner 可重建; 否 → ``.data/matrix``)。
+``derivation`` / ``owner_code`` / ``rebuild_hint`` 均可选。
 
 P1: deterministic 计算 — ``build()`` 由 MatrixRunner 调度, LLM 不直接执行。
 P2: 文件 = 事实源 — matrix.py 类属性是事实源, ``.data/matrix/*.md`` 与 StateIndex 派生。
@@ -24,13 +21,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Any
-
-BASE_MATRIX_CLASSES: tuple[str, ...] = (
-    "raw_direct",
-    "raw_state",
-    "source_normalized",
-    "factor",
-)
 
 
 @dataclass(frozen=True)
@@ -75,7 +65,6 @@ class MatrixMetadata:
     """BaseMatrix 类属性快照 (对齐 md_generator 的 SourceInfo/Limits/AlternativeRefs)。"""
 
     matrix_name: str
-    matrix_class: str
     source: str
     author: str
     version: str
@@ -106,7 +95,6 @@ class MatrixDefinition:
 class BaseMatrix:
     # ── 身份 (matrix_name 全局唯一 = 去重锚点, 即 .data/matrix 文件名) ────────
     matrix_name: str = ""
-    matrix_class: str = "raw_direct"
     source: str = ""  # 数据源 (= matrix/<source>/ 目录名); derived 类可留空
     author: str = ""
     version: str = "v1"
@@ -149,7 +137,6 @@ class BaseMatrix:
     def metadata(cls) -> MatrixMetadata:
         return MatrixMetadata(
             matrix_name=cls.matrix_name,
-            matrix_class=cls.matrix_class,
             source=cls.source,
             author=cls.author,
             version=cls.version,
@@ -185,24 +172,21 @@ class BaseMatrix:
 
     @classmethod
     def validate(cls) -> None:
-        """类声明静态合规校验 (MatrixRunner / registry 加载时调用)。"""
+        """类声明静态合规校验 (MatrixRunner / registry 加载时调用)。
+
+        matrix 不再区分类型 (matrix_class 已移除, 不做校验/分派)。
+        唯一结构校验: 未覆盖 build() 的类走声明式装载路径, 必须声明 form + raw 源。
+        """
         errors: list[str] = []
         if not cls.matrix_name:
             errors.append("matrix_name 不能为空")
-        if cls.matrix_class not in BASE_MATRIX_CLASSES:
-            errors.append(
-                f"matrix_class={cls.matrix_class!r} 不合法 (允许 {BASE_MATRIX_CLASSES})"
-            )
-        if cls.matrix_class == "source_normalized" and not cls.derivation:
-            errors.append("source_normalized matrix 必须声明 derivation (可审计派生公式)")
-        if cls.matrix_class == "factor" and not cls.owner_code:
-            errors.append("factor matrix 必须声明 owner_code (维护者因子/管线代码)")
-        if cls.matrix_class == "raw_direct":
+        # 未覆盖 build() (build 返回 None) → 声明式装载路径 (form + fields_spec → raw_to_matrix.convert)
+        if cls.build is BaseMatrix.build:
             if not cls.form:
-                errors.append("raw_direct matrix 必须声明 form")
+                errors.append("声明式 matrix (未覆盖 build) 必须声明 form")
             if not (cls.raw_dataset or cls.raw_cache_dir):
-                errors.append("raw_direct matrix 必须声明 raw_dataset 或 raw_cache_dir")
-        # 覆盖 build() 的类 (raw_state/source_normalized/factor) 由 runner 校验返回 frame
+                errors.append("声明式 matrix (未覆盖 build) 必须声明 raw_dataset 或 raw_cache_dir")
+        # 覆盖 build() 的类由 runner 校验返回 frame (owner_code/derivation 均可选)
         if errors:
             raise ValueError(f"{cls.__name__} 声明不合规: {errors}")
 
@@ -212,8 +196,8 @@ class BaseMatrix:
 
         - 返回 ``None`` (默认): 声明式 raw_direct 路径 — runner 用 ``form`` +
           ``fields_spec`` 走 ``raw_to_matrix.convert``。
-        - 返回 ``pd.DataFrame``: 单产出 — runner 走 ``build_base_frame`` /
-          ``build_factor_frame`` (按 matrix_class)。
+        - 返回 ``pd.DataFrame``: 单产出 — runner 走 ``build_class_frame`` 落盘
+          (temp_* 名按前缀路由 temp_matrix)。
         - 返回 ``dict[matrix_name -> DataFrame]``: 多产出 — runner 逐个落。
 
         ★ 全量矢量计算铁律: build 一次拿到全量 raw / 上游 matrix, 用 pandas/numpy

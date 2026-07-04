@@ -56,7 +56,6 @@ def _express_output(matrix_name: str, field: str) -> MatrixOutput:
 
 class DisclosureFastExpressEventMatrix(BaseMatrix):
     matrix_name = "gild_cn_eq_stock_express_event_npparentcompanyowners"
-    matrix_class = "raw_direct"
     source = "gild"
     author = "panyue"
     form = "OTV"

@@ -34,7 +34,6 @@ _BID_VOL_COLS = ("b1_v", "b2_v", "b3_v", "b4_v", "b5_v")
 
 class OpenAuctionWeibiMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_openauction_1d_weibi"
-    matrix_class = "source_normalized"
     source = "ricequant"
     author = "panyue"
     matrix_source = "RiceQuant cn_cs_open_auction 集合竞价五档"

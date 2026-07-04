@@ -36,7 +36,6 @@ class MatrixEntry:
     """单个 matrix 类的索引条目。"""
 
     matrix_name: str
-    matrix_class: str
     source: str
     author: str
     version: str
@@ -46,7 +45,6 @@ class MatrixEntry:
     def to_catalog_dict(self) -> dict:
         return {
             "matrix_name": self.matrix_name,
-            "matrix_class": self.matrix_class,
             "source": self.source,
             "author": self.author,
             "version": self.version,
@@ -187,7 +185,6 @@ class MatrixClassRegistry:
                     entries.append(
                         MatrixEntry(
                             matrix_name=cls.matrix_name,
-                            matrix_class=cls.matrix_class,
                             source=cls.source or source,
                             author=cls.author,
                             version=cls.version,

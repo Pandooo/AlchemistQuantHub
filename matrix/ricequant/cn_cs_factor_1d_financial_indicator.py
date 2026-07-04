@@ -13,7 +13,6 @@ from quant_core.matrix import BaseMatrix, MatrixDependency
 
 class RicequantCnEqStockFinancial1dDividendAmountTtm0Matrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_financial_1d_dividend_amount_ttm0"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"

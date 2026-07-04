@@ -13,7 +13,6 @@ from quant_core.matrix import BaseMatrix, MatrixDependency
 
 class RicequantCnEqStockFinancial1dNetProfitParentCompanyMrq0Matrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_financial_1d_net_profit_parent_company_mrq_0"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -50,7 +49,6 @@ class RicequantCnEqStockFinancial1dNetProfitParentCompanyMrq0Matrix(BaseMatrix):
 
 class RicequantCnEqStockFinancial1dNetProfitParentCompanyTtm0Matrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_financial_1d_net_profit_parent_company_ttm_0"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -87,7 +85,6 @@ class RicequantCnEqStockFinancial1dNetProfitParentCompanyTtm0Matrix(BaseMatrix):
 
 class RicequantCnEqStockFinancial1dOperatingRevenueMrq0Matrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_financial_1d_operating_revenue_mrq_0"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"

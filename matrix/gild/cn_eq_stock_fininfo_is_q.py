@@ -13,7 +13,6 @@ from quant_core.matrix import BaseMatrix, MatrixDependency
 
 class GildCnEqStockFininfoIsQInfopubldateDaysMatrix(BaseMatrix):
     matrix_name = "gild_cn_eq_stock_fininfo_is_q_infopubldate_days"
-    matrix_class = "raw_direct"
     source = "gild"
     author = "panyue"
     form = "OTV"
@@ -55,7 +54,6 @@ class GildCnEqStockFininfoIsQInfopubldateDaysMatrix(BaseMatrix):
 
 class GildCnEqStockFininfoIsQNpparentcompanyownersMatrix(BaseMatrix):
     matrix_name = "gild_cn_eq_stock_fininfo_is_q_npparentcompanyowners"
-    matrix_class = "raw_direct"
     source = "gild"
     author = "panyue"
     form = "OTV"

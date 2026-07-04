@@ -50,38 +50,25 @@ python -m data_pipeline.sources.ifind.edb.cli run
 data_pipeline/
 ├── README.md               # 本说明
 ├── CATALOG.md              # 数据源索引（字段/缓存路径/文件清单）
-├── registry.yaml           # 数据源注册表（质检机读配置）
-├── base/                   # 基类
+├── base/                   # 四阶段管线基类
 │   ├── fetcher.py          #   Fetcher 基类
 │   ├── recognizer.py       #   Recognizer 基类
 │   ├── structurer.py       #   Structurer 基类
 │   ├── storage.py          #   Storage 基类
 │   ├── pipeline.py         #   Pipeline 基类
 │   └── logger.py           #   Pipeline 执行日志
-├── storage/                # 通用存储后端
-│   ├── local_storage.py    #   本地 parquet 存储
-│   └── db_storage.py       #   数据库存储
 ├── clients/                # API 客户端
 │   ├── ths_client.py       #   同花顺 iFinD 客户端
+│   ├── mysteel_client.py   #   钢联 Mysteel 客户端
 │   └── gangtise_client.py  #   gangtise 开放平台客户端
-├── references/             # 参考文档
-│   └── module_file_index.md
 └── sources/                # 各数据源实现（按提供者分组）
-    ├── ifind/              # 同花顺 iFinD (6 个模块)
-    │   ├── cn_eq_stock/            # A股基本信息
-    │   ├── cn_eq_index/            # 指数基本信息
-    │   ├── cn_eq_stock_fininfo/    # A股财务报表
-    │   ├── cn_fund/                # 公募基金
-    │   ├── edb/                    # EDB 宏观经济数据
-    │   └── edb_tree/               # EDB 指标树
-    ├── gild/               # 聚源 JYDB 衍生 (1 个模块)
-    │   └── cn_eq_stock_fininfo_x/  # A股财务衍生 (Q/TTM)
-    ├── internal/           # 内部计算 (3+ 个模块)
-    │   ├── cn_eq_barra_cne6/       # BARRA CNE6 风险因子
-    │   ├── cn_eq_universe_membership/ # A 股 universe 日频 membership matrix
-    │   └── cn_eq_stock_ms_1d/      # A股 1min → 日频微观结构 matrix
-    └── gangtise/           # gangtise 开放平台 (1 个模块)
-        └── cn_eq_brokerreport/     # A股券商研究报告
+    ├── ifind/              # 同花顺 iFinD (cn_eq_stock/cn_eq_index/cn_eq_stock_fininfo/cn_fund/edb/edb_tree)
+    ├── ricequant/          # 米筐 RQData 主源 (根四阶段代码 + config.yaml 驱动 160+ dataset)
+    ├── gild/               # 聚源 JYDB 财务衍生 (cn_eq_stock_fininfo_wind/x) + 指数成分 README
+    ├── gogoal/             # GoGoal raw 派生 temp matrix (cn_eq_stock_eps_adjust / cn_eq_stock_report_activity)
+    ├── gangtise/           # gangtise 开放平台 (cn_eq_brokerreport 券商研报 → literature/catalog)
+    ├── remote_factor/      # 远端因子池 raw 拉取 (matrix/derived/remote_*.py 的 raw 生产者)
+    └── factor_standard/    # standard factor score cache 调度 CLI (/auto-data:factor-standard 后端)
 ```
 
 ## 数据源说明
@@ -90,8 +77,8 @@ data_pipeline/
 
 详细索引（含文件清单）见 `CATALOG.md`。
 
-> 注: 聚源/Wind/MKT 等落地数据库的大部分数据集通过外部脚本搬运，不在 `sources/` 目录下有管线代码。
-> 这些数据集的缓存已在 `registry.yaml` 注册并接入质检，详见 `CATALOG.md` 的「脚本搬运数据集」章节。
+> 注: 聚源/Wind/MKT 等落地数据库的大部分数据集通过 skill (如 wind_export / gild_export) 搬运，不在 `sources/` 目录下有管线代码。
+> 这些数据集的注册事实源是统一状态库 `raw_registry` 表 (registry.yaml 已退役)，详见 `CATALOG.md`。
 
 ## 配置
 

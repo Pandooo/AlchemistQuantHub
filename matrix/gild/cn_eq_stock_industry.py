@@ -64,7 +64,6 @@ def _normalize_classification(
 class _IndustryStateBase(BaseMatrix):
     """共享声明基类 (下划线开头 → 不被 MatrixClassRegistry 发现)。"""
 
-    matrix_class = "raw_direct"
     source = "gild"
     author = "panyue"
     form = "OTV"

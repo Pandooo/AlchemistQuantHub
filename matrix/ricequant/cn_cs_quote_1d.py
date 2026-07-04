@@ -13,7 +13,6 @@ from quant_core.matrix import BaseMatrix, MatrixDependency
 
 class RicequantCnEqStockQuote1dLimitDownMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_quote_1d_limit_down"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -51,7 +50,6 @@ class RicequantCnEqStockQuote1dLimitDownMatrix(BaseMatrix):
 
 class RicequantCnEqStockQuote1dLimitUpMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_quote_1d_limit_up"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -89,7 +87,6 @@ class RicequantCnEqStockQuote1dLimitUpMatrix(BaseMatrix):
 
 class RicequantCnEqStockQuote1dPrevCloseMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_quote_1d_prev_close"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"

@@ -23,8 +23,6 @@ from quant_core.matrix.event_state import (
 )
 from quant_core.matrix.matrix_catalog import MatrixCatalog, TempMatrixCatalog
 from quant_core.matrix.matrix_governance import (
-    BASE_MATRIX_CLASSES,
-    TEMP_MATRIX_CLASS,
     TEMP_MATRIX_NAME_HINT,
     MatrixAdmissionError,
     MatrixGovernanceError,
@@ -71,8 +69,6 @@ __all__ = [
     "ConsistencyReport",
     "rebuild_catalog",
     "rebuild_temp_catalog",
-    "BASE_MATRIX_CLASSES",
-    "TEMP_MATRIX_CLASS",
     "TEMP_MATRIX_NAME_HINT",
     "MatrixAdmissionError",
     "MatrixGovernanceError",

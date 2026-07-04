@@ -21,7 +21,6 @@ from quant_core.matrix.base import BaseMatrix, MatrixOutput
 # 抽取的字符串类属性 (AST 回填/审计用)
 STR_META_KEYS: tuple[str, ...] = (
     "matrix_name",
-    "matrix_class",
     "source",
     "author",
     "version",
@@ -49,20 +48,15 @@ def md_meta_from_matrix_class(
     """
     meta = cls.metadata()
     defn = cls.definition()
-    is_factor = meta.matrix_class == "factor"
 
     upstream = [dep.ref for dep in defn.dependencies if dep.ref_type == "matrix"]
-    if is_factor:
-        raw_path = ""
+    raw_path = _primary_raw_path(cls, defn)
+    raw_fields = _raw_fields(defn)
+    if not raw_path and upstream:
+        # 纯 matrix 派生 (无 raw 依赖, 如 adj 价格 / 因子衍生): §2 用上游 matrix 名表达
+        # (matrix 不区分类型 — factor / source_normalized-derived 统一此渲染)
+        raw_path = f".data/matrix/{upstream[0]}.parquet"
         raw_fields = list(upstream)
-    else:
-        raw_path = _primary_raw_path(cls, defn)
-        raw_fields = _raw_fields(defn)
-        if not raw_path and upstream:
-            # source_normalized 纯 matrix 派生 (如 adj 价格): §2 用上游 matrix 表达
-            # (对齐契约 derived 路径的 md_meta 行为: raw_path=parent parquet, raw_fields=上游名)
-            raw_path = f".data/matrix/{upstream[0]}.parquet"
-            raw_fields = list(upstream)
 
     from datetime import UTC, datetime
 
@@ -72,7 +66,6 @@ def md_meta_from_matrix_class(
         "updated_at": today,
         "matrix_source": meta.matrix_source,
         "transform_desc": meta.transform_desc or "class-based matrix build",
-        "matrix_class": meta.matrix_class,
         "derivation": meta.derivation,
         "owner_code": meta.owner_code,
         "rebuild_hint": meta.rebuild_hint or _default_rebuild_hint(meta.matrix_name),

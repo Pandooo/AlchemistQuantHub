@@ -13,7 +13,6 @@ from quant_core.matrix import BaseMatrix, MatrixDependency
 
 class GildCnEqStockValuation1dDividendratioMatrix(BaseMatrix):
     matrix_name = "gild_cn_eq_stock_valuation_1d_dividendratio"
-    matrix_class = "raw_direct"
     source = "gild"
     author = "panyue"
     form = "OTV"
@@ -50,7 +49,6 @@ class GildCnEqStockValuation1dDividendratioMatrix(BaseMatrix):
 
 class GildCnEqStockValuation1dNegotiablemvMatrix(BaseMatrix):
     matrix_name = "gild_cn_eq_stock_valuation_1d_negotiablemv"
-    matrix_class = "raw_direct"
     source = "gild"
     author = "panyue"
     form = "OTV"
@@ -87,7 +85,6 @@ class GildCnEqStockValuation1dNegotiablemvMatrix(BaseMatrix):
 
 class GildCnEqStockValuation1dPbMatrix(BaseMatrix):
     matrix_name = "gild_cn_eq_stock_valuation_1d_pb"
-    matrix_class = "raw_direct"
     source = "gild"
     author = "panyue"
     form = "OTV"
@@ -124,7 +121,6 @@ class GildCnEqStockValuation1dPbMatrix(BaseMatrix):
 
 class GildCnEqStockValuation1dPeMatrix(BaseMatrix):
     matrix_name = "gild_cn_eq_stock_valuation_1d_pe"
-    matrix_class = "raw_direct"
     source = "gild"
     author = "panyue"
     form = "OTV"
@@ -161,7 +157,6 @@ class GildCnEqStockValuation1dPeMatrix(BaseMatrix):
 
 class GildCnEqStockValuation1dTotalmvMatrix(BaseMatrix):
     matrix_name = "gild_cn_eq_stock_valuation_1d_totalmv"
-    matrix_class = "raw_direct"
     source = "gild"
     author = "panyue"
     form = "OTV"

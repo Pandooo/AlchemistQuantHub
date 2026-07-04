@@ -81,8 +81,6 @@ CACHE_DIR_SOURCE_MAP: dict[str, str] = {
     "cn_cm_index_factors": "tushare",
     "cn_cm_index_mktinfo_1min": "tushare",
     "cn_eq_stock_mktinfo_1min": "tushare",
-    # internal 产出
-    "cn_eq_barra_cne6": "internal",
     # ifind 数据
     "cn_fund_basicinfo_ifind": "ifind",
     "cn_eq_stock_basicinfo_ifind": "ifind",

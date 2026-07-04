@@ -31,7 +31,6 @@ _INDICATORS = ("m2", "m1", "m0", "m2_growth_yoy", "m1_growth_yoy", "m0_growth_yo
 
 class MacroMoneySupplyIndicatorMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_macro_money_supply_1d_indicator"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     matrix_source = "ricequant.cn_macro_money_supply (中国货币供应量 M0/M1/M2)"

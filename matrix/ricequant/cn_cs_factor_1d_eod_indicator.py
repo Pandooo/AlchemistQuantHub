@@ -13,7 +13,6 @@ from quant_core.matrix import BaseMatrix, MatrixDependency
 
 class RicequantCnEqStockValuation1dDividendYieldTtmMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_valuation_1d_dividend_yield_ttm"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -52,7 +51,6 @@ class RicequantCnEqStockValuation1dDividendYieldTtmMatrix(BaseMatrix):
 
 class RicequantCnEqStockValuation1dMarketCapMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_valuation_1d_market_cap"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -91,7 +89,6 @@ class RicequantCnEqStockValuation1dMarketCapMatrix(BaseMatrix):
 
 class RicequantCnEqStockValuation1dPbRatioLyrMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_valuation_1d_pb_ratio_lyr"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -130,7 +127,6 @@ class RicequantCnEqStockValuation1dPbRatioLyrMatrix(BaseMatrix):
 
 class RicequantCnEqStockValuation1dPeRatioTtmMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_valuation_1d_pe_ratio_ttm"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"

@@ -81,12 +81,7 @@ def convert(
     handler = handler_cls()
     if len(raw_df) == 0:
         raise ValueError(f"raw_df 为空, 无法转换为 matrix={matrix_name}")
-    matrix_class = validate_matrix_admission(
-        matrix_name,
-        matrix_root=matrix_root,
-        md_meta=md_meta,
-    )
-    md_meta = {**md_meta, "matrix_class": matrix_class}
+    validate_matrix_admission(matrix_name, matrix_root=matrix_root, md_meta=md_meta)
 
     # ★ 全量铁律自动推断 time_range: 从 raw_df 的 date 列 min/max 计算, 覆盖用户硬编码.
     # 防止历史 build 误把 time_range 写成 "2010-01-01 - present" 而 raw 实际从 1990 起的问题.
@@ -209,7 +204,6 @@ def convert(
                         matrix_root=matrix_root,
                         md_meta={
                             **md_meta,
-                            "matrix_class": "source_normalized",
                             "derivation": f"{pp.stem} * {adj_matrix_field}",
                             "transform_desc": (
                                 f"{md_meta.get('transform_desc', '')}; "
@@ -233,7 +227,6 @@ def convert(
             base_name = actual_name.removesuffix("_adj")
             actual_md_meta.update(
                 {
-                    "matrix_class": "source_normalized",
                     "derivation": f"{base_name} * {adj_matrix_field}",
                     "transform_desc": (
                         f"{md_meta.get('transform_desc', '')}; "
@@ -250,7 +243,6 @@ def convert(
         si = SourceInfo(
             matrix_source=actual_md_meta.get("matrix_source", ""),
             transform_desc=actual_md_meta.get("transform_desc", f"{form} form fit"),
-            matrix_class=actual_md_meta.get("matrix_class", "raw_direct"),
             owner_code=actual_md_meta.get("owner_code", ""),
             derivation=actual_md_meta.get("derivation", ""),
             initialized_at=actual_md_meta.get("initialized_at") or datetime.now(UTC).date().isoformat(),
@@ -331,7 +323,6 @@ def _auto_register_contract(
             "id": f"auto_{name}",
             "status": "contract_candidate",
             "action": "matrix_rebuild",
-            "matrix_class": str(md_meta.get("matrix_class", "raw_direct")),
             "matrix_regex": [f"^{_re.escape(name)}$"],
             "raw_path_regex": [f"^{_re.escape(raw_path)}$"] if raw_path else [],
             "build": {

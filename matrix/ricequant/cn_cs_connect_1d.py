@@ -49,7 +49,6 @@ def _load_clean_field(ctx, dep: MatrixDependency, field: str) -> pd.DataFrame:
 class _ConnectFieldBase(BaseMatrix):
     """陆股通字段直转基类 (下划线开头 → 不被 registry 发现)。"""
 
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"

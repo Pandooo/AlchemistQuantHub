@@ -28,7 +28,6 @@ _TENORS = ("ON", "1W", "2W", "1M", "3M", "6M", "9M", "1Y")
 
 class MacroShiborTenorMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_macro_shibor_1d_tenor"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     matrix_source = "ricequant.cn_macro_shibor (Shibor 银行间同业拆放利率)"

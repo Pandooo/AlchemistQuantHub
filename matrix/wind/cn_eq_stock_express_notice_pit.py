@@ -90,7 +90,6 @@ def _combine_whf(source_list: list[tuple[pd.DataFrame, int]]) -> pd.DataFrame:
 class _ExpressPitBase(BaseMatrix):
     """共享声明基类 (下划线开头 → 不被 MatrixClassRegistry 发现)。"""
 
-    matrix_class = "source_normalized"
     source = "wind"
     author = "panyue"
     scope = "A 股全市场 (业绩快报披露公司)"
@@ -151,7 +150,6 @@ class ProfitExpressPitOperRevMatrix(_ExpressPitBase):
 class _WhfCombinedPitBase(BaseMatrix):
     """共享声明基类: WHF concat + 优先级去重合并 (下划线开头 → 不被发现)。"""
 
-    matrix_class = "factor"
     source = "wind"
     author = "panyue"
     owner_code = "LEGACY_WHF_FACTORS_DAILY"

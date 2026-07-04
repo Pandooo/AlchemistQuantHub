@@ -32,7 +32,6 @@ def _single_index_by_biz(df: pd.DataFrame) -> pd.DataFrame:
 class _QuoteAdjBase(BaseMatrix):
     """共享派生基类 (下划线开头 → 不被 MatrixClassRegistry 发现)。"""
 
-    matrix_class = "source_normalized"
     source = "ricequant"
     author = "panyue"
     scope = "A 股全市场"

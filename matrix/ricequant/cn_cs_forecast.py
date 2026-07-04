@@ -13,7 +13,6 @@ from quant_core.matrix import BaseMatrix, MatrixDependency
 
 class RicequantCnEqStockForecastEventForecastEarningFloorMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_forecast_event_forecast_earning_floor"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -52,7 +51,6 @@ class RicequantCnEqStockForecastEventForecastEarningFloorMatrix(BaseMatrix):
 
 class RicequantCnEqStockForecastEventForecastNpFloorMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_forecast_event_forecast_np_floor"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"

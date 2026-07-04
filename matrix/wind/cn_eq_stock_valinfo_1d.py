@@ -29,7 +29,6 @@ _RAW_PATH = ".data/raw/wind/cn_eq_stock_valinfo"
 class _ValInfoBase(BaseMatrix):
     """共享声明基类 (下划线开头 → 不被 MatrixClassRegistry 发现)。"""
 
-    matrix_class = "raw_direct"
     source = "wind"
     author = "panyue"
     form = "OTV"

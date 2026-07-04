@@ -88,7 +88,6 @@ def _vol30_from_year_file(path: Path) -> pd.DataFrame:
 
 class Quote1mVol30minMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_quote_1m_vol30min"
-    matrix_class = "source_normalized"
     source = "ricequant"
     author = "panyue"
     matrix_source = "RiceQuant cn_cs_quote_1m 分钟行情"

@@ -13,7 +13,6 @@ from quant_core.matrix import BaseMatrix, MatrixDependency
 
 class RicequantCnCsBasicinfoListedDateMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_cs_basicinfo_listed_date"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OV"

@@ -13,7 +13,6 @@ from quant_core.matrix import BaseMatrix, MatrixDependency
 
 class RicequantCnEqStockTurnover1dMonthMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_turnover_1d_month"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -51,7 +50,6 @@ class RicequantCnEqStockTurnover1dMonthMatrix(BaseMatrix):
 
 class RicequantCnEqStockTurnover1dTodayMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_turnover_1d_today"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"

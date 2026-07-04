@@ -146,7 +146,6 @@ def import_matrix_contracts(path: Path, *, shard_name: str | None = None, stage:
                     row.shard = sname
                     row.stage = stage
                     row.status = str(contract.get("status") or "")
-                    row.matrix_class = str(contract.get("matrix_class") or "")
                     row.matrix_regex_json = json.dumps(contract.get("matrix_regex") or [], ensure_ascii=False)
                     row.payload_json = payload
                     row.synced_at = now
@@ -154,7 +153,6 @@ def import_matrix_contracts(path: Path, *, shard_name: str | None = None, stage:
                     session.add(MatrixContract(
                         contract_id=cid, shard=sname, stage=stage,
                         status=str(contract.get("status") or ""),
-                        matrix_class=str(contract.get("matrix_class") or ""),
                         matrix_regex_json=json.dumps(contract.get("matrix_regex") or [], ensure_ascii=False),
                         payload_json=payload, synced_at=now,
                     ))
@@ -218,7 +216,6 @@ def project_class_contracts(*, stage: str = "published", shard: str = "class_pro
             "id": f"class__{entry.matrix_name}",
             "status": "auto_ready",
             "action": "matrix_rebuild",
-            "matrix_class": entry.matrix_class,
             "matrix_regex": [f"^{_re.escape(name)}$" for name in all_names],
             "derived_from_class": True,
             "class_path": class_path,
@@ -388,7 +385,6 @@ def upsert_matrix_contract(
             row.shard = shard
             row.stage = stage
             row.status = str(contract.get("status") or "")
-            row.matrix_class = str(contract.get("matrix_class") or "")
             row.matrix_regex_json = json.dumps(contract.get("matrix_regex") or [], ensure_ascii=False)
             row.payload_json = payload
             row.synced_at = now
@@ -397,7 +393,6 @@ def upsert_matrix_contract(
         session.add(MatrixContract(
             contract_id=cid, shard=shard, stage=stage,
             status=str(contract.get("status") or ""),
-            matrix_class=str(contract.get("matrix_class") or ""),
             matrix_regex_json=json.dumps(contract.get("matrix_regex") or [], ensure_ascii=False),
             payload_json=payload, synced_at=now,
         ))

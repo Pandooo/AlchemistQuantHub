@@ -31,7 +31,6 @@ _RAW_DIVIDEND = ".data/raw/ricequant/cn_cs_dividend"
 
 class DividendCashBeforeTaxPerShareMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_dividend_event_cash_before_tax_per_share"
-    matrix_class = "source_normalized"
     source = "ricequant"
     author = "panyue"
     matrix_source = "ricequant.cn_cs_dividend — dividend_cash_before_tax / 10"

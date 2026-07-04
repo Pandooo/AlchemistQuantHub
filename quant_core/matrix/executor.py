@@ -198,11 +198,8 @@ class MatrixBuildRegistry:
             if not matched:
                 continue
             build_spec = _render_build_spec(contract.get("build"), matrix_name=matrix_name, context=context)
-            matrix_class = contract.get("matrix_class")
             if build_spec and isinstance(build_spec.get("md_meta"), dict):
-                build_spec["md_meta"].setdefault("matrix_class", matrix_class or "raw_direct")
-                if matrix_class == "source_normalized":
-                    build_spec["md_meta"].setdefault("derivation", contract.get("derivation", ""))
+                build_spec["md_meta"].setdefault("derivation", contract.get("derivation", ""))
             candidate = MatrixBuildContract(contract=contract, build_spec=build_spec)
             if candidate.status in PLANNED_STATUSES:
                 return candidate
@@ -253,9 +250,13 @@ class MatrixBuildExecutor:
             path = self.temp_matrix_root / f"{name}.parquet"
             if path.exists() and not force:
                 return MatrixBuildResult(name=name, status="exists", paths=(path,))
+            # class-first: temp matrix 若有 BaseMatrix 类 (matrix/<source>/*.py) → MatrixRunner 重建
+            class_result = self._try_class_build(name, force=force)
+            if class_result is not None:
+                return class_result
             raise MatrixBuildError(
-                f"temp matrix {name!r} 缺失; temp_matrix 必须由 owner pipeline 重建, "
-                "不走 registry build/ensure"
+                f"temp matrix {name!r} 缺失且无 BaseMatrix 类; "
+                "temp_matrix 必须由 owner class/pipeline 重建, 不走 registry build/ensure"
             )
 
         path = self.matrix_root / f"{name}.parquet"
@@ -465,7 +466,6 @@ class MatrixBuildExecutor:
             },
             md_meta={
                 "matrix_source": f"derived adjusted price: {parent_name} * {adj_name}",
-                "matrix_class": "source_normalized",
                 "derivation": str(build_spec.get("derivation") or f"{parent_name} * {adj_name}"),
                 "transform_desc": (
                     "source_normalized adjusted price derived from parent price matrix "
@@ -520,7 +520,6 @@ class MatrixBuildExecutor:
             },
             md_meta={
                 "matrix_source": f"derived adjusted price: {parent_name} * {adj_name}",
-                "matrix_class": "source_normalized",
                 "derivation": str(build_spec.get("derivation") or f"{parent_name} * {adj_name}"),
                 "transform_desc": (
                     "source_normalized adjusted price derived from parent price matrix "

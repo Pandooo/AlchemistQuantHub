@@ -44,7 +44,6 @@ def _qfii_output(matrix_name: str, field: str) -> MatrixOutput:
 
 class HoldingStatQfiiMatrix(BaseMatrix):
     matrix_name = "gild_cn_eq_stock_holding_stat_qfiiholdings"
-    matrix_class = "raw_direct"
     source = "gild"
     author = "panyue"
     form = "OTV"
@@ -118,7 +117,6 @@ class HoldingStatQfiiMatrix(BaseMatrix):
 
 class GildCnEqStockHoldingStatLegacyReportdateQfiiholdingsMatrix(BaseMatrix):
     matrix_name = "gild_cn_eq_stock_holding_stat_legacy_reportdate_qfiiholdings"
-    matrix_class = "source_normalized"
     source = "gild"
     author = "panyue"
     form = "OTV"

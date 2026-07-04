@@ -67,7 +67,6 @@ NUMERIC_FIELDS: tuple[str, ...] = (
 
 class FundStockPortfolioOotvLongMatrix(BaseMatrix):
     matrix_name = "wind_cn_fund_stock_portfolio_ootv_long"
-    matrix_class = "raw_state"
     source = "wind"
     author = "panyue"
     matrix_source = "wind.cn_fund_stock_portfolio — ChinaMutualFundStockPortfolio"
@@ -536,7 +535,6 @@ class TeamFundTLeadingScoreMatrix(BaseMatrix):
     """
 
     matrix_name = "wind_cn_fund_portfolio_quarterly_t_leading_score"
-    matrix_class = "raw_direct"  # 对齐现存 .md §1 (matrix 类型: raw_direct)
     source = "wind"
     author = "panyue"
     form = "OTV"

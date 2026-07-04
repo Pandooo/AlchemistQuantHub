@@ -23,7 +23,6 @@ _KEY_COLS = ["wind_code", "s_profitnotice_firstanndate", "s_profitnotice_period"
 class _ProfitNoticeBase(BaseMatrix):
     """共享声明基类 (下划线开头 → 不被 MatrixClassRegistry 发现)。"""
 
-    matrix_class = "raw_direct"
     source = "wind"
     author = "panyue"
     form = "OTV"

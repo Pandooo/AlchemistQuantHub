@@ -249,7 +249,6 @@ def test_matrix_builder_builds_pre_shaped_base_frame(tmp_path: Path) -> None:
         matrix_name="unit_cn_fund_portfolio_ootv_long",
         md_meta={
             "matrix_source": "unit raw",
-            "matrix_class": "raw_state",
             "transform_desc": "OOTV-long pre-shaped frame",
             "raw_path": ".data/raw/unit/portfolio",
             "raw_fields": ["ann_date", "biz_date", "fund_code", "stock_code", "weight"],
@@ -261,7 +260,6 @@ def test_matrix_builder_builds_pre_shaped_base_frame(tmp_path: Path) -> None:
     assert path == matrix_root / "unit_cn_fund_portfolio_ootv_long.parquet"
     assert path.exists()
     md_text = (matrix_root / "unit_cn_fund_portfolio_ootv_long.md").read_text(encoding="utf-8")
-    assert "- matrix 类型: raw_state" in md_text
     assert "- 时间范围: 2024-03-31 - 2024-03-31" in md_text
     assert (matrix_root / "CATALOG.md").exists()
 

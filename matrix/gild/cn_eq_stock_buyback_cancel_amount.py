@@ -107,7 +107,6 @@ def _densify_to_calendar(wide: pd.DataFrame, cal_raw: pd.DataFrame) -> pd.DataFr
 
 class GildCancelAmountMatrix(BaseMatrix):
     matrix_name = "gild_cn_eq_stock_buyback_1d_cancel_amount"
-    matrix_class = "source_normalized"
     source = "gild"
     author = "panyue"
     matrix_source = "gild.cn_eq_stock_buyback (LC_Buyback) - 注销回购金额日度宽表 (权威生产口径 v3)"
@@ -233,7 +232,6 @@ class GildBuybackEventMatrix(BaseMatrix):
     """
 
     matrix_name = "gild_cn_eq_stock_buyback_event"
-    matrix_class = "raw_state"
     source = "gild"
     author = "panyue"
     matrix_source = "gild.cn_eq_stock_buyback (LC_Buyback) - A股回购计划事件长表 (权威生产源)"

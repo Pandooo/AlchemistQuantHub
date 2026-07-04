@@ -13,7 +13,6 @@ from quant_core.matrix import BaseMatrix, MatrixDependency
 
 class RicequantCnEqStockFinCfAllCashFlowFromOperatingActivitiesMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_cf_all_cash_flow_from_operating_activities"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -50,7 +49,6 @@ class RicequantCnEqStockFinCfAllCashFlowFromOperatingActivitiesMatrix(BaseMatrix
 
 class RicequantCnEqStockFinCfAllDeferredExpenseAmortizationMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_cf_all_deferred_expense_amortization"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -87,7 +85,6 @@ class RicequantCnEqStockFinCfAllDeferredExpenseAmortizationMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinCfAllFixedAssetDepreciationMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_cf_all_fixed_asset_depreciation"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -124,7 +121,6 @@ class RicequantCnEqStockFinCfAllFixedAssetDepreciationMatrix(BaseMatrix):
 
 class RicequantCnEqStockFinCfAllIntangibleAssetAmortizationMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_fin_cf_all_intangible_asset_amortization"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"

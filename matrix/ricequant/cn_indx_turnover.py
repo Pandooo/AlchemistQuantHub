@@ -25,7 +25,6 @@ from quant_core.matrix import BaseMatrix, MatrixDependency
 
 class IndxTurnoverRateMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_indx_turnover_1d_rate"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     matrix_source = "ricequant.cn_indx_turnover (指数日换手率, 派生)"

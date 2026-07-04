@@ -1,12 +1,12 @@
 """ricequant universe membership matrix (source_normalized, class-base)。
 
-考证源 (契约 builtin_universe_membership; 逻辑真搬进 build(), 不 import 落盘段):
-``quant_core/data/universe_membership.py`` 的 ``build_all_market_membership_matrix`` /
-``build_index_membership_matrix``。其 frame 生成段 (``all_market_events`` /
-``index_component_events`` / ``load_calendar``) 是 quant_core 公共 helper — 保留不动,
-本文件直接 import 调用; 落盘段 (``convert_membership_events`` → ``build_from_raw``) 的
-OTV pivot + 日历 as-of 用同一实现 (``OTVHandler.fit`` + ``normalize_columns``) 在
-build() 内显式内联, 产物与旧路径逐字节一致。
+考证源 (原契约 builtin_universe_membership, 现 superseded_by_class): frame 生成段
+``quant_core/data/universe_membership.py`` 的 ``all_market_events`` /
+``index_component_events`` / ``load_calendar`` 是 quant_core 公共 helper — 保留不动,
+本文件直接 import 调用; 原落盘段 ``build_all_market_membership_matrix`` /
+``build_index_membership_matrix`` / ``convert_membership_events`` 的 OTV pivot + 日历
+as-of 用同一实现 (``OTVHandler.fit`` + ``normalize_columns``) 在 build() 内显式内联,
+产物与旧路径逐字节一致 (旧 build_* 落盘函数已随 class 化退役 2026-07-03)。
 
 4 个产物 (共享 _UniverseMembershipBase):
 - ricequant_cn_eq_stock_universe_1d_all_market_member      ← raw cn_cs_instrument
@@ -14,8 +14,8 @@ build() 内显式内联, 产物与旧路径逐字节一致。
 - ricequant_cn_eq_stock_universe_1d_index_000905_xshg_member
 - ricequant_cn_eq_stock_universe_1d_index_000852_xshg_member
 
-parity 结论 (2026-07-02, 同当前 raw / 同日历锚): build_membership_matrix_by_name ==
-新类, 4 个产物均逐字节一致 (all_market 6413×5526 / 000300 6413×948 /
+parity 结论 (2026-07-02, 同当前 raw / 同日历锚): 旧 build 路径 == 新类,
+4 个产物均逐字节一致 (all_market 6413×5526 / 000300 6413×948 /
 000905 6413×1803 / 000852 6413×2840)。
 """
 
@@ -50,7 +50,6 @@ _CAL_DEP = MatrixDependency(ref=_CAL_MATRIX, ref_type="matrix")
 class _UniverseMembershipBase(BaseMatrix):
     """共享落盘配方: 事件长表 → OTV pivot → 交易日历 backward as-of + fillna(0)。"""
 
-    matrix_class = "source_normalized"
     source = "ricequant"
     author = "panyue"
     scope = "A股全市场"

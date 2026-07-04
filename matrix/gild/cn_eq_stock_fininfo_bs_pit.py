@@ -13,7 +13,6 @@ from quant_core.matrix import BaseMatrix, MatrixDependency
 
 class GildCnEqStockFininfoBsPitSewithoutmiMatrix(BaseMatrix):
     matrix_name = "gild_cn_eq_stock_fininfo_bs_pit_sewithoutmi"
-    matrix_class = "raw_direct"
     source = "gild"
     author = "panyue"
     form = "OTV"

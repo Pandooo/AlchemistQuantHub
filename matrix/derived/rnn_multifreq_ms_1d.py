@@ -280,7 +280,6 @@ def _assemble_daily_features(raw_dir: Path, batch_size: int) -> pd.DataFrame:
 
 class RnnMultifreqMs1dMatrix(BaseMatrix):
     matrix_name = "manual_cn_eq_stock_ms_1d_ret_mean"
-    matrix_class = "raw_direct"  # 对齐现存 .md §1 (matrix 类型: raw_direct)
     source = "ricequant"
     author = "panyue"
     form = "OTV"

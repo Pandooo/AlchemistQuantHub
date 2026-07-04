@@ -13,26 +13,12 @@ sources/
 │   ├── cn_fund/            公募基金
 │   ├── edb/                宏观经济数据库
 │   └── edb_tree/           EDB 指标树
-├── ricequant/              米筐 RQData API (A 股行情/估值/财务/行业/指数等主源)
-│   ├── cn_indx_component/  指数成分事件快照 matrix 构建
-│   ├── cn_cs_connect_1d/   陆股通持股汇总 raw-direct matrix 构建
-│   ├── cn_cs_performance/  财务快报事件 matrix 构建
-│   ├── cn_cs_forecast/     业绩预告事件 matrix 构建
-│   └── cn_cs_factor_financial_1d/ (已退役 → cn_cs_factor_1d 全量因子库)
-├── gild/                   聚源 JYDB (指数成分/权重主源)
-│   ├── cn_eq_index_members/       指数成分进出记录
-│   └── cn_eq_index_weight/        指数成分权重
-├── wind/                   Wind 落地 Oracle (人工搬运, 含若干衍生 pipeline)
-│   ├── cn_eq_stock_moneyflow_1d/  Wind 资金流 (拓宽口径)
-│   ├── cn_eq_strange_trade_1d/    Wind 异常交易
-│   └── cn_eq_opt_valuation_1d/    Wind 期权估值
-├── gangtise/               港股通开放平台 (1 source)
-│   └── cn_eq_brokerreport/ 券商研报
-└── internal/               内部计算 (BARRA 系列)
-    ├── cn_eq_barra_cne6/           BARRA CNE6 风险因子 (国君对齐)
-    ├── cn_eq_barra_cne6_jianghai/  BARRA CNE6 (江海版本)
-    ├── cn_eq_universe_membership/  A 股 universe 日频 membership matrix
-    └── cn_eq_stock_ms_1d/          RiceQuant A 股 1min → 日频微观结构 matrix
+├── ricequant/              米筐 RQData API 主源 (根四阶段代码 + config.yaml 驱动 160+ dataset)
+├── gild/                   聚源 JYDB (指数成分/权重主源 + 财务衍生 cn_eq_stock_fininfo_wind/x)
+├── gogoal/                 GoGoal raw 派生 temp matrix (cn_eq_stock_eps_adjust / cn_eq_stock_report_activity)
+├── gangtise/               港股通开放平台 (cn_eq_brokerreport 券商研报)
+├── remote_factor/          远端因子池 raw 拉取 (matrix/derived/remote_*.py 的 raw 生产者)
+└── factor_standard/        standard factor score cache 调度 CLI (/auto-data:factor-standard 后端)
 ```
 
 ## 新增数据源
@@ -79,14 +65,6 @@ L3 加密 API 逆向拉取, 代码不入 git (`skills/mysteel/scripts/fetch_data
 `.cache/mysteel/` 下按 4 级结构组织: `cn_{spot|fut}_{variety}/{indicator}/data.parquet`.
 
 使用 `/auto_data:mysteel` 管理. 详见 `skills/mysteel/SKILL.md` 与 `.cache/mysteel/README.md`.
-
-## internal — 内部计算
-
-| 数据源 | 内容 | 缓存路径 |
-|--------|------|---------|
-| cn_eq_barra_cne6 | BARRA CNE6 风险因子 | `.cache/internal/cn_eq_barra_cne6/` |
-| cn_eq_universe_membership | RiceQuant 指数代码作全局 key、GILD 指数成分作默认事实源的日频成分矩阵 | `.data/matrix/gild_cn_eq_stock_universe_1d_*_member.parquet` |
-| cn_eq_stock_ms_1d | RiceQuant `cn_cs_quote_1m` 派生的 22 个日频微观结构 matrix | `.data/matrix/manual_cn_eq_stock_ms_1d_*.parquet` (legacy 前缀兼容) |
 
 ## gangtise — 港股通开放平台
 

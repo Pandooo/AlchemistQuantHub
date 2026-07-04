@@ -13,7 +13,6 @@ from quant_core.matrix import BaseMatrix, MatrixDependency
 
 class RicequantCnEqStockProfitability1dIncRevenueTtmMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_profitability_1d_inc_revenue_ttm"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"
@@ -50,7 +49,6 @@ class RicequantCnEqStockProfitability1dIncRevenueTtmMatrix(BaseMatrix):
 
 class RicequantCnEqStockProfitability1dNetProfitGrowthRatioTtmMatrix(BaseMatrix):
     matrix_name = "ricequant_cn_eq_stock_profitability_1d_net_profit_growth_ratio_ttm"
-    matrix_class = "raw_direct"
     source = "ricequant"
     author = "panyue"
     form = "OTV"

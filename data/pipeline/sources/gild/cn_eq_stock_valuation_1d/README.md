@@ -12,8 +12,8 @@
 ## 使用
 
 ```bash
-.venv/bin/python3 data/pipeline/sources/gild/cn_eq_stock_valuation_1d/build_valuation_matrix.py --dry-run
-.venv/bin/python3 data/pipeline/sources/gild/cn_eq_stock_valuation_1d/build_valuation_matrix.py
+# matrix 构建已收束 class-base 线路 (事实源: matrix/gild/cn_eq_stock_valuation_1d.py)
+.venv/bin/python3 -m quant_core.matrix build gild_cn_eq_stock_valuation_1d_totalmv
 ```
 
 ## 已知限制

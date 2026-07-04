@@ -11,26 +11,13 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 import yaml
 
-MatrixClass = Literal["raw_direct", "raw_state", "source_normalized", "factor", "temp_matrix"]
-
-BASE_MATRIX_CLASSES: set[str] = {"raw_direct", "raw_state", "source_normalized", "factor"}
-TEMP_MATRIX_CLASS = "temp_matrix"
+# matrix 无类型区分 (2026-07-03): matrix_class 概念已移除; 仅保留 temp 命名约定。
 TEMP_MATRIX_PREFIX = "temp_"
 TEMP_MATRIX_NAME_HINT = "temp_<src>_<region>_<asset>_<category>_<freq>_<indicator>"
-
-_HIDDEN_PROCESSING_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
-    # author 直隔离后研究路径 = factor|strategy/<author>/ (排除数据池 code|result 两域);
-    # 兼容旧 factor/research 字样 (历史 .md 文本)
-    (re.compile(r"(?<![\w/])(factor|strategy)/(?!code/|result/)[a-z0-9_]+/", re.I), "research path provenance"),
-    (re.compile(r"\bresearch\s+feature\b|\bstrategy\s+feature\b", re.I), "consumer feature"),
-    (re.compile(r"\bneutraliz|\b中性化\b", re.I), "neutralization"),
-    (re.compile(r"\brank\b|\bzscore\b|\bz-score\b", re.I), "cross-sectional ranking/standardization"),
-    (re.compile(r"\brolling\s+window\b|\b滚动窗口\b", re.I), "rolling-window feature"),
-)
 
 
 class MatrixGovernanceError(ValueError):
@@ -115,38 +102,17 @@ def temp_owner_from_name(name: str) -> str:
     return "unknown"
 
 
-def matrix_class_from_meta(md_meta: dict[str, Any] | None, *, default: str = "raw_direct") -> str:
-    meta = md_meta or {}
-    value = meta.get("matrix_class") or meta.get("matrix_type") or default
-    return str(value)
-
-
-def _hidden_processing_reason(md_meta: dict[str, Any]) -> str | None:
-    haystack = "\n".join(
-        str(md_meta.get(key, ""))
-        for key in ("matrix_source", "transform_desc", "extract_snippet", "derivation")
-    )
-    haystack += "\n" + "\n".join(str(v) for v in md_meta.get("known_limitations", []) or [])
-    for pattern, reason in _HIDDEN_PROCESSING_PATTERNS:
-        if pattern.search(haystack):
-            return reason
-    return None
-
-
 def validate_matrix_admission(
     matrix_name: str,
     *,
     matrix_root: str | Path = ".data/matrix",
-    md_meta: dict[str, Any] | None = None,
-) -> MatrixClass:
-    """Validate write admission and return the normalized matrix class.
+    md_meta: dict[str, Any] | None = None,  # noqa: ARG001 — 保留签名兼容 (调用方仍传)
+) -> None:
+    """Validate write admission (temp 命名↔temp 根 一致性)。
 
-    Defaults are backward compatible for ordinary raw direct matrix writes.
-    Stricter checks only trigger when callers attempt to write temp matrices to
-    the base root or explicitly declare a consumer/research class.
+    matrix 无类型区分 (2026-07-03): 仅强制 ``temp_*`` 名写入 temp_matrix 根、非 temp 名写入
+    base 根; 不再按 matrix_class 校验隐藏处理 / derivation / owner_code。
     """
-
-    meta = md_meta or {}
     root = Path(matrix_root)
     if is_temp_matrix_root(root):
         if not is_temp_matrix_name(matrix_name):
@@ -154,44 +120,11 @@ def validate_matrix_admission(
                 f"temp matrix root {root} 只允许写入 {TEMP_MATRIX_NAME_HINT} 命名, "
                 f"收到 {matrix_name!r}"
             )
-        return TEMP_MATRIX_CLASS
-
+        return
     if is_temp_matrix_name(matrix_name):
         raise MatrixAdmissionError(
             f"{matrix_name!r} 是 temp matrix 命名, 必须写入 .data/temp_matrix, 不允许写入 {root}"
         )
-
-    matrix_class = matrix_class_from_meta(meta)
-    if matrix_class not in BASE_MATRIX_CLASSES:
-        raise MatrixAdmissionError(
-            f"base matrix {matrix_name!r} matrix_class={matrix_class!r} 不允许; "
-            f"仅允许 {sorted(BASE_MATRIX_CLASSES)}. 研究/策略中间产物请写入 .data/temp_matrix。"
-        )
-
-    reason = _hidden_processing_reason(meta)
-    if reason and matrix_class not in {"source_normalized", "factor"}:
-        raise MatrixAdmissionError(
-            f"base matrix {matrix_name!r} 的 transform metadata 命中隐藏消费层处理 ({reason}); "
-            "若确为源内规范化产物, 请显式 matrix_class=source_normalized 并写明 derivation; "
-            "若为因子衍生 matrix, 请使用 matrix_class=factor。"
-        )
-
-    if matrix_class == "source_normalized" and not str(meta.get("derivation", "")).strip():
-        raise MatrixAdmissionError(
-            f"source_normalized matrix {matrix_name!r} 必须在 md_meta.derivation 写明可审计公式/规则。"
-        )
-
-    if matrix_class == "factor":
-        if not str(meta.get("owner_code", "")).strip():
-            raise MatrixAdmissionError(
-                f"factor matrix {matrix_name!r} 必须在 md_meta.owner_code 指定维护者因子代码。"
-            )
-        derivation = str(meta.get("derivation", "") or meta.get("transform_desc", "")).strip()
-        if not derivation:
-            raise MatrixAdmissionError(
-                f"factor matrix {matrix_name!r} 必须在 md_meta.derivation 或 transform_desc 写明计算公式。"
-            )
-    return matrix_class  # type: ignore[return-value]
 
 
 def _parse_frontmatter(text: str) -> dict[str, Any]:
