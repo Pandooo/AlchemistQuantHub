@@ -13,8 +13,7 @@ build/
 dist/
 tmp/
 
-# 例外: scaffold/build 是 skill 目录, scripts/dist 是发布管线源码, 非 Python build 产物
-!scripts/dist/
+# 例外: scaffold/build 是 skill 目录, 非 Python build 产物
 !agent/skills/scaffold/build/
 !agent/skills/scaffold/build/**
 
