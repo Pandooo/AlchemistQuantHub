@@ -125,6 +125,8 @@ def _list_parquet_files(meta: dict) -> list[Path]:
 
     排除 incr.parquet / incr_*.parquet — 临时增量包, 数据已合并到年度文件,
     若一起统计会产生虚假重复 (incr 行 × 2 文件 → dq 报告假重复)。
+    若同一目录已存在 YYYY.parquet 年度分区, 则年度文件是事实源; 遗留
+    data.parquet 等单文件快照不参与 DQ, 避免与年度分区重复计数。
     """
     cache_dir = Path(meta["cache_dir"])
     if not cache_dir.exists():
@@ -137,6 +139,10 @@ def _list_parquet_files(meta: dict) -> list[Path]:
         if name == "incr.parquet" or name.startswith("incr_") or name.endswith(".incr.parquet"):
             continue
         files.append(f)
+    if not meta.get("nested"):
+        year_files = [f for f in files if re.fullmatch(r"\d{4}\.parquet", f.name)]
+        if year_files:
+            return year_files
     return files
 
 

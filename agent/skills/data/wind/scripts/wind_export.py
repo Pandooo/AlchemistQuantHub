@@ -772,6 +772,7 @@ DATASETS = {
         "sql_fn": _sql_index_eod,
         "path": "cn_eq_index_mktinfo_1d/{year}",
         "params": "year_range",
+        "merge_key": ["wind_code", "trade_dt"],
     },
     "index_members": {
         "desc": "指数成分 (AIndexMembers)",
@@ -785,6 +786,7 @@ DATASETS = {
         "sql_fn": _sql_index_valuation,
         "path": "cn_eq_index_valinfo/{year}",
         "params": "year_range",
+        "merge_key": ["wind_code", "trade_dt"],
     },
     "index_wind_industries_eod": {
         "desc": "Wind行业/自编指数日行情全表 (AIndexWindIndustriesEOD)",
@@ -792,6 +794,7 @@ DATASETS = {
         "sql_fn": _sql_index_wind_industries_eod,
         "path": "cn_eq_index_wind_industries_mktinfo_1d/{year}",
         "params": "year_range",
+        "merge_key": ["wind_code", "trade_dt"],
     },
     "index_wind_members": {
         "desc": "万得自编指数成分全量 (AIndexMembersWIND)",
@@ -805,6 +808,7 @@ DATASETS = {
         "sql_fn": _sql_index_eod_wanda,
         "path": "cn_eq_index_wanda/{year}",
         "params": "year_range",
+        "merge_key": ["wind_code", "trade_dt"],
     },
     "hk_stock_basic": {
         "desc": "港股基本信息 (HKShareDescription, 含 compcode JOIN 键)",

@@ -90,6 +90,11 @@ PK_EXCLUDE = {
     "author_name",
     "indexname",
     "index_name",
+    "crncy",
+    "crncycode",
+    "currency",
+    "currencycode",
+    "currcode",
     "title",
 }
 
