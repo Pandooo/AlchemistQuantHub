@@ -626,7 +626,7 @@ def _execute_basefactor(
                 frames.append(df_y)
             if not frames:
                 raise FileNotFoundError(
-                    f"intraday_1min {pattern!r} year_range={intraday_year_range} 无匹配"
+                    f"intraday_1min {pattern!r} year_range={start}~{end} 无匹配"
                 )
             df_concat = pd.concat(frames, axis=0).sort_index()
             df_concat = df_concat[~df_concat.index.duplicated(keep="last")]

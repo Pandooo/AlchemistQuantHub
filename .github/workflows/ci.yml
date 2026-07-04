@@ -50,7 +50,11 @@ jobs:
       # 需环境预装 setuptools<80 + wheel (对齐 pyproject [tool.uv])
       - name: Pre-install build deps (rqalpha no-build-isolation)
         run: uv pip install "setuptools<80" wheel
-      - name: Sync deps (core + dev; ml/torch 不装 — 无测试直接依赖)
-        run: uv sync --extra dev
+      # rqdatac 3.5.1.1 在 PyPI 仅有 aarch64 Linux wheel, 无 x86_64 (GH 默认 runner) →
+      # --no-install-package 跳过它; 项目内 rqdatac 全为惰性 import (field_mapping 函数内),
+      # tests/ 0 处依赖, 跳过不影响测试收集/运行 (ml/torch 同样不装 — 无测试直接依赖)
+      - name: Sync deps (core + dev; rqdatac 跳过 — 无 x86_64 wheel 且测试不需)
+        run: uv sync --extra dev --no-install-package rqdatac
+      # --no-sync: 上一步已显式 sync (跳过 rqdatac); uv run 默认会隐式重 sync 把 rqdatac 拉回 → 失败
       - name: Run full test suite
-        run: uv run pytest tests/ -q --durations=10
+        run: uv run --no-sync pytest tests/ -q --durations=10

@@ -373,7 +373,7 @@ def _call_api_sample(rq, api_name: str, symbol: str, days: int = 5):
 
     # 基金模块
     if api_name.startswith("fund."):
-        fund_symbol = args_symbol if not symbol.endswith((".XSHE", ".XSHG")) else "000001.OF"
+        fund_symbol = symbol if not symbol.endswith((".XSHE", ".XSHG")) else "000001.OF"
         fund_apis = {
             "fund.get_nav": lambda: rq.fund.get_nav(
                 fund_symbol, start_date=start_date.isoformat(),
