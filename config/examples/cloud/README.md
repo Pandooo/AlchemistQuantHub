@@ -47,5 +47,3 @@ settings.example.yaml
   < [仅 pool] project_config.secrets_overlay
   < answers 层 (project.user / data_pool.remote / state_db.url / paths.data_root)
 ```
-
-端到端验证: `bash scripts/dist/verify_init_e2e.sh --offline` (本示例即 fixture 模板)。

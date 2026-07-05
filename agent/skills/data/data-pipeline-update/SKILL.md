@@ -69,9 +69,7 @@ produces:
 ```
 
 `lineage_scan.py` 只读 `.data/matrix/*.md`、matrix parquet 水位和 raw 水位；文件修改时间只作为诊断信息，不作为 stale 主判断。stale 主判断 = 上游 raw 业务水位按最新市场数据交易日截断后的有效水位是否超过 matrix 业务水位。`--mtime-only` 仅用于排查文件落盘先后，不能作为更新计划依据。不得在该阶段触发 `MatrixBuilder`、`factor-standard update` 或 strategy runner。
-`audit_raw_registry_alignment.py` 只读 `.data/raw/**/README.md` 与 `.data/matrix_registry/` (分片聚合)，校验 raw form 标签、字段角色、INDEX/PENDING 排除说明、form 级 handler 契约和现有 matrix contracts 的 raw_path 覆盖关系；该脚本不写 matrix/cache。
-`matrix_new` 全量分类是阶段性治理验收工具, 不作为本 skill 的生产入口；当前只保留在根目录 `tests/matrix_new_staging_tool.py`, 用于审计 staging 文档, 不复制 parquet、不替换 `.data/matrix/`。
-`plan_matrix_updates.py` 在扫描结果上叠加 `.data/matrix_registry/` 聚合契约，只输出哪些 matrix 已有自动构建入口、哪些只是候选、哪些必须补专用 builder；已补齐的契约会在 plan 节点中带出 `loader / fields_spec / md_meta`，供后续 run 阶段交给 `MatrixBuildExecutor` 使用。
+`audit_raw_registry_alignment.py` 只读 `.data/raw/**/README.md` 与 `.data/matrix_registry/` (分片聚合)，校验 raw form 标签、字段角色、INDEX/PENDING 排除说明、form 级 handler 契约和现有 matrix contracts 的 raw_path 覆盖关系；该脚本不写 matrix/cache。`plan_matrix_updates.py` 在扫描结果上叠加 `.data/matrix_registry/` 聚合契约，只输出哪些 matrix 已有自动构建入口、哪些只是候选、哪些必须补专用 builder；已补齐的契约会在 plan 节点中带出 `loader / fields_spec / md_meta`，供后续 run 阶段交给 `MatrixBuildExecutor` 使用。
 
 ## 必读事实源
 
