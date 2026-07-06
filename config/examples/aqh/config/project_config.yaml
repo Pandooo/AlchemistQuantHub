@@ -1,0 +1,109 @@
+# project_config.yaml — 项目级 settings 覆盖示例
+# 正式落点: <cloud_root>/aqh/config/project_config.yaml (+同名 .sha256 sidecar)
+# 更新后必须重生成 sidecar: shasum -a 256 project_config.yaml | awk '{print $1}' > project_config.yaml.sha256
+
+schema_version: 1
+
+# 与 config/settings.yaml 同 schema 的稀疏覆盖 (全 profile 生效)
+settings_overlay:
+  project:
+    name: AlchemistQuantHub
+    version: 2.0.0a0
+    user: xugonglei                 # 当前用户标识 (用于 explore/<user>/ 隔离)
+
+  # OSS 同步 (rclone)
+  oss:
+    enabled: false               #
+    remote_name: aqh             # rclone remote 名
+    bucket: alchemist-quant-hub             # 桶名
+    paths:
+      raw: raw/
+      cache: cache/
+      experience: experience/
+    sync:
+      debounce_seconds: 600
+      check_mode: strict         # rclone --check 严格模式
+
+  # 数据源
+  data_sources:
+    tushare:
+      enabled: false
+      token_env: TUSHARE_TOKEN
+    gild:
+      enabled: false
+      base_url: ""
+      token_env: GILD_TOKEN
+    ricequant:
+      enabled: true
+      # 多账号接力: license_key + license_keys 合并去重后按账号独立追踪每日配额
+      # 当前账号配额耗尽时自动切换到下一个, 总可用配额 = 各账号每日限额之和
+      # license_key (单数) 保留向后兼容, 等价于 license_keys[0]
+      # ★ 真实 key 不入 git — 由 <cloud_root>/aqh/config/project_config.yaml 部署侧提供
+      license_key: "<RICEQUANT_LICENSE_KEY>"
+      license_keys: []
+      daily_quota_bytes: 1073741824  # 默认每账号每日流量限额 (1 GiB)
+      daily_quota_bytes_by_account:
+        - 21474836480  # acct0 主账号: 20 GiB/天
+      quota_warn_pct: 0.70       # 配额警告阈值
+      quota_stop_pct: 0.98       # 配额停止阈值
+    ifind:
+      enabled: false
+    wind:
+      enabled: false
+    mysteel:
+      enabled: false
+    gogoal:
+      db_type: "oracle"
+      oracle:
+        hosts: [ "10.70.13.30" ]
+        port: 1521
+        service_name: "hqdbadg"
+        username: "<GOGOAL_DB_USER>"
+        password: "<GOGOAL_DB_PASSWORD>"
+      dict_url: "https://gogoaldata.go-goal.cn/html/Index.html?code=135"
+      dict_username: "<GOGOAL_DICT_USER>"
+      dict_password: "<GOGOAL_DICT_PASSWORD>"
+
+  # Agent 配置
+  agent:
+    default_engine: codex          # claude / codex; Web agent 指令按钮默认引擎
+    gateway:
+      task_queue_backend: file   # file (M0-M2) / redis (M3+)
+      max_concurrent_tasks: 4
+      pause_threshold: 600         # 秒, 超此时间无输出视为暂停
+      health_check_interval: 300   # 秒, 健康检查轮询间隔
+      hooks:
+        registry_change:
+          enabled: true
+          cooldown: 120            # 秒
+        matrix_cascade:
+          enabled: true
+          cooldown: 600            # 秒
+      cc_hooks:
+        ask_user_timeout: 600      # 秒, AskUserQuestion 超时通知阈值
+        state_cleanup_max_age: 24  # 小时, 过期状态文件清理
+      notification:
+        channels:
+          imessage:
+            enabled: false
+            method: "applescript"
+            target: "<NOTIFY_PHONE>"
+          macos_notify:
+            enabled: true
+            sound: true
+    experience:
+      auto_rag_enabled: false    # M3+ 启用
+      domains: [ quant, product, shared ]
+
+# settings_overlay:
+#   data:
+#     code_style: ricequant
+#   team:
+#     plugins_repo: "git@github.com:Pandooo/aqh-plugins.git"
+
+# 仅 pool profile 合并 (工作站 settings 不落 secret)
+secrets_overlay: {}
+# secrets_overlay:
+#   oss:
+#     enabled: true
+#     remote_name: aqh

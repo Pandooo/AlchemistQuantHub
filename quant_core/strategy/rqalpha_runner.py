@@ -411,7 +411,10 @@ def _reset_rqalpha_api_dispatch_cache() -> int:
         wrapped = getattr(f, "__wrapped__", None)
         if callable(wrapped):
             _visit(wrapped)
-        for cell in getattr(f, "__closure__", None) or ():
+        closure = getattr(f, "__closure__", None)
+        if closure is not None and not isinstance(closure, tuple):
+            return
+        for cell in closure or ():
             try:
                 v = cell.cell_contents
             except ValueError:
