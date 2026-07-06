@@ -1,0 +1,20 @@
+# schedule.example.yaml — 池侧任务调度配置示例
+# 实机覆盖: config/schedule.yaml (gitignore, 与 settings.yaml 同套语义 — 顶层键整体覆盖)
+# 消费方: python -m quant_core.scheduler (daemon / plan / run)
+
+scheduler:
+  poll_seconds: 300          # daemon 轮询周期
+  patience_minutes: 20       # 窗口内 stale 集合收敛观察期 (相邻 raw 到货合批)
+  workers_matrix: 8          # Wave1 matrix 重建并行度 (PolarFS I/O 显式限流)
+  workers_factor: 8          # Wave2/3 factor CLI --parallel
+  task_timeout: 3600         # 单 matrix 任务超时 (秒)
+  wave_timeout: 14400        # factor / backtest 整 wave 超时 (秒)
+
+  # 调度线: window 线在窗口内水位轮询 + patience 合批 (一窗一批);
+  # at 线定点触发。factor/backtest 控制该线是否推进 Wave2/Wave3。
+  lines:
+    - {name: cn-eq-postmarket, window: "16:00-18:30", factor: true,  backtest: false}
+    - {name: cn-fund-evening,  window: "19:30-23:30", factor: true,  backtest: false}
+    - {name: overseas-morning, window: "05:30-07:30", factor: true,  backtest: false}
+    # 兜底线: 全图扫尾 + 每日增量回测 (Wave3 只在这里开, 幂等: 已有产物跳过)
+    - {name: t1-sweep,         at: "08:00",           factor: true,  backtest: true}

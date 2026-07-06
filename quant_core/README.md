@@ -44,6 +44,11 @@ quant_core/
 │   ├── references/               matrix_schema_spec.md (raw README matrix_schema header 规范)
 │   ├── base.py / runner.py / matrix_class_registry.py / execute.py / meta_sync.py  ★ class-base: BaseMatrix + MatrixRunner + MatrixClassRegistry (git 层 matrix/<source>/*.py 底座)
 │   └── cli.py                    python -m quant_core.matrix
+├── scheduler/                    ★ 池侧企业级任务调度 (P1 确定性 daemon; 见 scheduler/README.md)
+│   ├── config.py / dag.py / planner.py   调度线配置 + matrix stale 扫描/契约反查 + 三 wave 组批
+│   ├── engine.py / daemon.py     子进程隔离执行 (重试/隔离/PolarFS 探针) + 时间窗/patience 常驻循环
+│   ├── journal.py                统一状态库记账 (schedule_run/task/trigger 三表, web /api/schedule 直读)
+│   └── __main__.py               python -m quant_core.scheduler {plan|run|daemon|status|trigger}
 ├── data/
 │   ├── matrix/                   (deprecated shim → quant_core/matrix/, 仅向后兼容 re-export; 旧命令 python -m quant_core.data.matrix 仍可用)
 │   ├── adapter/                  (matrix 部分已迁 quant_core/matrix/, 各子模块留 shim; cache_writer 留守)

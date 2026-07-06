@@ -1,0 +1,16 @@
+# aqh-scheduler.service — AQH 池侧任务调度 daemon (quant_core.scheduler)
+[Unit]
+Description=AQH pool scheduler daemon
+After=lakebase-mount.service postgresql.service
+Requires=lakebase-mount.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+WorkingDirectory=/root/Projects/AlchemistQuantHub
+ExecStart=/root/venv/aqh/bin/python3 -m quant_core.scheduler daemon
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

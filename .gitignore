@@ -30,6 +30,7 @@ web/frontend/dist/
 
 # 配置 (本地, gitignored; example 入库)
 config/settings.yaml
+config/schedule.yaml
 config/settings.*.yaml
 config/secrets.yaml
 config/auto_compute.yaml
@@ -73,6 +74,8 @@ tests/*
 !tests/quant_core/runtime/*.py
 !tests/handoff/
 !tests/handoff/*.py
+!tests/scheduler/
+!tests/scheduler/*.py
 !quant_core/factor/tests/
 !quant_core/factor/tests/*.py
 logs
