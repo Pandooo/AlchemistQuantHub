@@ -34,15 +34,15 @@ dependencies = [
     { name = "rclone-python" },
     { name = "requests" },
     { name = "rqalpha" },
-    { name = "rqdatac" },
-    { name = "rqdatac-fund" },
+    { name = "rqdatac", marker = "platform_machine != 'x86_64' or sys_platform != 'linux'" },
+    { name = "rqdatac-fund", marker = "platform_machine != 'x86_64' or sys_platform != 'linux'" },
     { name = "scikit-learn" },
     { name = "scipy" },
     { name = "setuptools" },
     { name = "sqlalchemy" },
     { name = "sse-starlette" },
     { name = "statsmodels" },
-    { name = "torch" },
+    { name = "torch", marker = "platform_machine != 'x86_64' or sys_platform != 'linux'" },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
@@ -55,7 +55,7 @@ dev = [
 ]
 ml = [
     { name = "lightgbm" },
-    { name = "torch" },
+    { name = "torch", marker = "platform_machine != 'x86_64' or sys_platform != 'linux'" },
     { name = "xgboost" },
 ]
 
@@ -87,8 +87,8 @@ requires-dist = [
     { name = "rclone-python", specifier = ">=0.1.5" },
     { name = "requests", specifier = ">=2.32" },
     { name = "rqalpha", specifier = ">=5.4" },
-    { name = "rqdatac", specifier = ">=3.5.1.1" },
-    { name = "rqdatac-fund", specifier = ">=1.0.43" },
+    { name = "rqdatac", marker = "platform_machine != 'x86_64' or sys_platform != 'linux'", specifier = ">=3.5.1.1" },
+    { name = "rqdatac-fund", marker = "platform_machine != 'x86_64' or sys_platform != 'linux'", specifier = ">=1.0.43" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.7" },
     { name = "scikit-learn", specifier = ">=1.5" },
     { name = "scipy", specifier = ">=1.14" },
@@ -96,8 +96,8 @@ requires-dist = [
     { name = "sqlalchemy", specifier = ">=2.0" },
     { name = "sse-starlette", specifier = ">=2.1" },
     { name = "statsmodels", specifier = ">=0.14" },
-    { name = "torch", specifier = ">=2.11.0" },
-    { name = "torch", marker = "extra == 'ml'", specifier = ">=2.5" },
+    { name = "torch", marker = "platform_machine != 'x86_64' or sys_platform != 'linux'", specifier = ">=2.11.0" },
+    { name = "torch", marker = "(platform_machine != 'x86_64' and extra == 'ml') or (sys_platform != 'linux' and extra == 'ml')", specifier = ">=2.5" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.32" },
     { name = "xgboost", marker = "extra == 'ml'", specifier = ">=2.1" },
 ]
