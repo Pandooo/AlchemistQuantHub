@@ -49,7 +49,8 @@ DEFAULT_INVENTORY = (
     / "panyue_data_rq1m_ablation"
     / "gap_inventory.parquet"
 )
-PROGRESS_PATH = TARGET / ".gap_backfill_progress.json"
+# 进度属运行态日志, 落 logs/ 不污染数据目录 (2026-07-08 从 TARGET 下迁出)
+PROGRESS_PATH = PROJECT_ROOT / "logs" / "ricequant" / ".progress" / "gap_backfill_cs_quote_1m.json"
 DEDUP_KEYS = ["secu_code", "datetime"]
 EMPTY_PLAN_COLUMNS = ["year", "secu_code", "start", "end"]
 

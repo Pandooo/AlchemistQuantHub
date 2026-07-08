@@ -10,7 +10,7 @@ depends-on:
 produces:
   - ".data/raw/ricequant/<dataset>/{year}.parquet (按年分区)"
   - ".data/raw/ricequant/FIELD_INDEX.md (扫描派生)"
-  - ".data/raw/ricequant/.quota/<date>.json (配额日志)"
+  - "logs/ricequant/.quota/<date>.json (配额日志)"
   - "data/pipeline/sources/ricequant/config.yaml (新数据集注册)"
 ---
 
@@ -129,7 +129,7 @@ head -5 .data/raw/ricequant/README.md  # 数据源总览
 任何一步失败 → 必须先解决，禁止继续:
 - license 失败 → 提示用户检查 `config/settings.yaml` 的 `ricequant.license_key(s)` 或申请试用 `https://www.ricequant.com/welcome/trial/rqsdk-cloud`
 - 网络失败 → 检查 `ping www.ricequant.com`，配置代理后重试
-- 配额已耗尽 (全部账号被 API 标记 api_exhausted) → 等次日 0 点重置; 若 RQ 端已重置但本地标记/记账残留, 把 `.data/raw/ricequant/.quota/<今日>*.json` 归档到 `stale_<日期>_after_quota_refresh/` (有先例目录)
+- 配额已耗尽 (全部账号被 API 标记 api_exhausted) → 等次日 0 点重置; 若 RQ 端已重置但本地标记/记账残留, 把 `logs/ricequant/.quota/<今日>*.json` 归档到 `stale_<日期>_after_quota_refresh/` (有先例目录)
 
 ---
 
@@ -437,7 +437,7 @@ datasets:
 
 核心原则 (无论走哪条路径都保证):
 - **一取一落** — 每个 batch 取到后立即写入 parquet，不在内存中积累
-- **配额实时追踪** — 每批写入后更新 `.data/raw/ricequant/.quota/` 日志
+- **配额实时追踪** — 每批写入后更新 `logs/ricequant/.quota/` 日志
 - **断点续传** — 下次运行自动检测已有数据，跳过已取批次
 - **超限自动切换** — 当前账号接近 STOP_THRESHOLD 时自动切下一个账号
 - **全部账号耗尽** → 自动暂停，写明日 0 点恢复计划
@@ -644,7 +644,7 @@ data_sources:
 ### 配额日志
 
 ```
-.data/raw/ricequant/.quota/
+logs/ricequant/.quota/
 ├── 2026-05-12.json           # 全局聚合日志
 ├── 2026-05-12_acct0.json     # 账号 0 单独日志
 ├── 2026-05-12_acct1.json     # 账号 1 单独日志

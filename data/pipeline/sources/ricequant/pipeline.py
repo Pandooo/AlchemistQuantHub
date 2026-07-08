@@ -28,7 +28,8 @@ logger = logging.getLogger(__name__)
 _DIR = Path(__file__).resolve().parent
 _CONFIG_PATH = _DIR / "config.yaml"
 _CACHE_ROOT = Path(__file__).resolve().parents[4] / ".data" / "raw" / "ricequant"
-_PROGRESS_FILE = _CACHE_ROOT / ".quota" / "fetch_progress.json"
+# 运行态日志统一落 logs/ricequant (2026-07-08 从 raw/.quota 迁出)
+_PROGRESS_FILE = Path(__file__).resolve().parents[4] / "logs" / "ricequant" / ".quota" / "fetch_progress.json"
 FACTOR_CATEGORY_DATASET_ROOT = "cn_cs_factor_1d"
 FACTOR_CHUNK_DATASET_ROOT = "cn_cs_factor_all_1d_chunk1000"
 FACTOR_ALL_DATASET_ROOT = FACTOR_CATEGORY_DATASET_ROOT

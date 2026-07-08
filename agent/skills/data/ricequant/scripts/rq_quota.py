@@ -6,10 +6,10 @@
 - 当前账号达 STOP 阈值时自动切换到下一个
 - 总可用配额 = 各账号每日限额之和
 
-配额日志结构:
-  .quota/2026-04-30.json — 全局日志 (所有账号聚合)
-  .quota/2026-04-30_acct0.json — 账号 0 单独日志
-  .quota/2026-04-30_acct1.json — 账号 1 单独日志
+配额日志结构 (运行态日志, 统一落 logs/ 不污染数据源):
+  logs/ricequant/.quota/2026-04-30.json — 全局日志 (所有账号聚合)
+  logs/ricequant/.quota/2026-04-30_acct0.json — 账号 0 单独日志
+  logs/ricequant/.quota/2026-04-30_acct1.json — 账号 1 单独日志
 """
 
 import json
@@ -20,7 +20,8 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[5]
-QUOTA_DIR = PROJECT_ROOT / ".data" / "raw" / "ricequant" / ".quota"
+# 配额记账属运行态日志, 统一落 logs/ (2026-07-08 从 .data/raw/ricequant/.quota 迁出)
+QUOTA_DIR = PROJECT_ROOT / "logs" / "ricequant" / ".quota"
 QUOTA_LOCK_PATH = QUOTA_DIR / "quota.lock"
 
 # ─── 跨进程锁 (2026-07 下沉到本模块) ─────────────────────────────────

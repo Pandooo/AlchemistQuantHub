@@ -147,7 +147,7 @@ rqdatac.get_factor(ids, ['pe_ratio_ttm'], start, end, expect_df=True)
 ✅ 必须用 `rq_quota.py` + `rq_fetcher.py`:
 - 多账号在 `config/settings.yaml` 的 `ricequant.license_keys` 列表中
 - 当前账号达 90% (`STOP_THRESHOLD`) 自动切下一个
-- 配额日志位于 `.data/raw/ricequant/.quota/`
+- 配额日志位于 `logs/ricequant/.quota/`
 
 ---
 
@@ -238,4 +238,4 @@ for qdate in date_grid:
 - existing 读取失败必须显式抛错指引恢复, **绝不静默当作不存在** — 这是丢数据的放大器
 - 停止长跑取数进程尽量等 batch 边界; 事后第一件事检查目标 parquet 可读性
 - `cn_cs_quote_1m` 不在 update_all.py 覆盖内 (UNSUPPORTED), 尾部水位要单独用
-  `rq_fetcher.py fetch --frequency 1m` 补, 补前先 `rm .progress/cn_cs_quote_1m.json`
+  `rq_fetcher.py fetch --frequency 1m` 补, 补前先 `rm logs/ricequant/.progress/cn_cs_quote_1m.json`

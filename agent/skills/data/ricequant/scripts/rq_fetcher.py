@@ -39,7 +39,8 @@ import pyarrow.parquet as pq
 
 PROJECT_ROOT = Path(__file__).resolve().parents[5]
 CACHE_ROOT = PROJECT_ROOT / ".data" / "raw" / "ricequant"
-PROGRESS_DIR = CACHE_ROOT / ".progress"
+# 取数进度属运行态日志, 统一落 logs/ 不污染数据源 (2026-07-08 从 raw/.progress 迁出)
+PROGRESS_DIR = PROJECT_ROOT / "logs" / "ricequant" / ".progress"
 
 _rq = None
 _current_acct_idx = 0
