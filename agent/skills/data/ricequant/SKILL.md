@@ -553,6 +553,29 @@ datasets:
   --dataset cn_eq_stock_quote_1d
 ```
 
+#### fetch-daily — 按交易日切任务的多账号并行取数 (行情类首选, 2026-07-08)
+
+单交易日 = 单任务: worker 拉一天全市场 → 原子写 `.daily_parts/<date>.parquet`
+(整日完整才落盘, part 存在 = 断点完成); 父进程收尾把 parts **流式 unique merge**
+进按年文件 (按日整体替换, 逐 row-group 处理, 1.3 亿行年文件 merge 峰值 <1GB)。
+
+优势 vs `fetch` (按标的×整段范围): ① 单 worker 内存 ~单日数据量 (1m 全市场约
+125 万行 / 150MB), 不随日期范围增长; ② 默认每账号 1 进程 (5 账号 = 5 并行);
+③ 年文件全程原子, 只在 merge 时被单写者触碰一次。
+
+```bash
+# quote_1m 增量补拉 (推荐日常用法; 06-12 半天水位日直接含入, merge 按日替换去重)
+.venv/bin/python3 agent/skills/data/ricequant/scripts/rq_fetcher.py fetch-daily \
+  --dataset cn_cs_quote_1m --start-date 2026-06-12 --end-date 2026-07-07 \
+  --frequency 1m
+
+# 拉取与合并分离 (错峰 IO: 先拉 parts, 空闲时再合并)
+... fetch-daily --dataset cn_cs_quote_1m --start-date ... --end-date ... --no-merge
+... fetch-daily --dataset cn_cs_quote_1m --start-date ... --end-date ... --merge-only
+
+# --workers 0 (默认) = 账号数 (每账号 1 进程); --batch-size 500 = 单日内按标的批大小
+```
+
 ### rq_quota.py — 多账号配额管理
 
 ```bash

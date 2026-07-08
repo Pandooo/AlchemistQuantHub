@@ -241,7 +241,14 @@ def _write_parquet(df: pd.DataFrame, path: Path, dedup_keys: list = None):
 
     df = df.sort_values(by=dedup_keys or df.columns[:2].tolist())
 
-    table = pa.Table.from_pandas(df, preserve_index=False)
+    _atomic_write_table(pa.Table.from_pandas(df, preserve_index=False), path)
+
+
+def _atomic_write_table(table: "pa.Table", path: Path):
+    """tmp + os.replace 原子落盘 (kill 任意时刻目标文件完好)。"""
+    import os
+    import tempfile
+
     fd, tmp_name = tempfile.mkstemp(prefix=f".{path.stem}_", suffix=".parquet.tmp", dir=path.parent)
     os.close(fd)
     tmp = Path(tmp_name)
@@ -426,6 +433,287 @@ def fetch_price_data(api_name: str, dataset: str, start_date: str, end_date: str
           f"(stats: ok={stats['ok']}, failed={stats['failed']}, empty={stats['empty']})")
     progress["status"] = "completed"
     _save_progress(dataset, progress)
+    return stats
+
+
+# ─── fetch-daily: 按交易日切任务的多账号并行取数 ──────────────────
+
+def _daily_parts_dir(dataset: str) -> Path:
+    return _ensure_dataset_dir(dataset) / ".daily_parts"
+
+
+def _fetch_one_day_task(task: dict) -> dict:
+    """daily pool worker: 拉单个交易日全市场行情 → 原子写 part 文件。
+
+    整日全部批次成功才写 part (part 存在 = 该日完整), 任一批次重试 3 次仍
+    失败则整日不落盘下次重拉 — 保证 merge 时按日整体替换的 unique 语义。
+    账号绑定经 rq_parallel.pool_initializer 的 env 穿透 (_init_rq 自动读)。
+    单日全市场 1m 约 130 万行 / ~200MB, worker 内存峰值不随日期范围增长。
+    """
+    day = task["date"]
+    part_path = Path(task["part_path"])
+    date_col = task["date_col"]
+    try:
+        rq = _init_rq()
+        symbols = task.get("symbols") or _get_all_stock_codes(rq, task["asset_type"], day)
+        if not symbols:
+            return {"date": day, "status": "empty"}
+
+        frames = []
+        for batch_symbols in _chunk_list(symbols, task["batch_size"]):
+            level, _ = _check_quota_before()
+            if level == "STOP" and not task.get("force"):
+                return {"date": day, "status": "quota_stopped"}
+
+            df, last_err = None, None
+            for attempt in range(3):
+                try:
+                    kwargs = {
+                        "order_book_ids": batch_symbols,
+                        "start_date": day,
+                        "end_date": day,
+                        "frequency": task["frequency"],
+                        "adjust_type": task["adjust_type"],
+                        "expect_df": True,
+                    }
+                    if task.get("fields"):
+                        kwargs["fields"] = task["fields"]
+                    df = getattr(_rq, task["api_name"])(**kwargs)
+                    last_err = None
+                    break
+                except Exception as e:
+                    last_err = e
+                    if "quota" in str(e).lower() or "flow" in str(e).lower():
+                        if not _switch_account():
+                            return {"date": day, "status": "quota_stopped"}
+                    time.sleep(1 + attempt)
+            if last_err is not None:
+                return {"date": day, "status": "failed",
+                        "error": f"{type(last_err).__name__}: {str(last_err)[:200]}"}
+            if df is not None and not df.empty:
+                frames.append(df.reset_index())
+
+        if not frames:
+            return {"date": day, "status": "empty"}
+
+        day_df = pd.concat(frames, ignore_index=True)
+        day_df = normalize_codes_in_df(day_df)
+        sort_keys = [k for k in ("secu_code", date_col) if k in day_df.columns]
+        if sort_keys:
+            day_df = day_df.sort_values(sort_keys)
+
+        df_bytes = int(day_df.memory_usage(deep=True).sum())
+        part_path.parent.mkdir(parents=True, exist_ok=True)
+        _atomic_write_table(pa.Table.from_pandas(day_df, preserve_index=False), part_path)
+        _record_quota(task["api_name"], task["dataset"], len(symbols), len(day_df), df_bytes)
+        return {"date": day, "status": "ok", "rows": len(day_df), "bytes": df_bytes}
+    except Exception as e:
+        return {"date": day, "status": "failed",
+                "error": f"{type(e).__name__}: {str(e)[:200]}"}
+
+
+def _merge_daily_parts(dataset: str, date_col: str) -> dict:
+    """把 .daily_parts/ 下单日 part 流式 unique merge 进按年 parquet。
+
+    unique 语义 = 按日整体替换: 旧年文件中属于 part 日期集的行全部剔除,
+    再按日期序追加 part 数据 (worker 保证 part = 该日完整数据)。
+    逐 row-group 流式处理, 内存 O(row_group + 单 part) — 1.3 亿行年文件
+    merge 峰值从整表加载的 ~10GB 降到 <1GB。
+
+    ★ 继承 _write_parquet 事故语义 (2026-07-07): 旧年文件读取失败显式抛错,
+    绝不静默重建; 写 tmp + os.replace 原子换, kill 任意时刻旧文件完好。
+    注: merge 后年文件不再保证全局行序 (旧序 + 按日追加), 下游自行排序。
+    """
+    import os
+    import pyarrow.compute as pc
+
+    parts_dir = _daily_parts_dir(dataset)
+    dataset_dir = parts_dir.parent
+    part_files = sorted(p for p in parts_dir.glob("*.parquet") if not p.name.startswith("."))
+    result = {"merged_parts": 0, "rows_added": 0, "rows_replaced": 0}
+    if not part_files:
+        return result
+
+    by_year: dict[int, list[Path]] = {}
+    for p in part_files:
+        by_year.setdefault(int(p.stem[:4]), []).append(p)
+
+    import tempfile
+
+    for year, parts in sorted(by_year.items()):
+        year_file = dataset_dir / f"{year}.parquet"
+        merge_days = pd.to_datetime(sorted(p.stem for p in parts))
+
+        fd, tmp_name = tempfile.mkstemp(prefix=f".{year}_merge_", suffix=".parquet.tmp",
+                                        dir=dataset_dir)
+        os.close(fd)
+        tmp = Path(tmp_name)
+        writer = None
+        try:
+            if year_file.exists():
+                try:
+                    old = pq.ParquetFile(year_file)
+                    schema = old.schema_arrow.remove_metadata()
+                except Exception as exc:
+                    raise RuntimeError(
+                        f"{year_file} 已存在但读取失败 ({exc}); 疑似上次写入中断留下的损坏文件。"
+                        f"拒绝静默覆盖 — 请先从 OSS/池侧恢复该文件后再重跑 merge"
+                    ) from exc
+                writer = pq.ParquetWriter(str(tmp), schema, compression="snappy")
+                day_set = pa.array(merge_days, type=pa.timestamp("ns"))
+                for rg in range(old.num_row_groups):
+                    t = old.read_row_group(rg).replace_schema_metadata(None)
+                    col = t[date_col]
+                    if pa.types.is_timestamp(col.type):
+                        days = pc.floor_temporal(col.cast(pa.timestamp("ns")), unit="day")
+                    elif pa.types.is_date(col.type):
+                        days = col.cast(pa.timestamp("ns"))
+                    else:
+                        raise RuntimeError(
+                            f"{year_file.name} 的 {date_col} 列类型 {col.type} 不支持按日替换 "
+                            f"(需 timestamp/date); 拒绝 merge 以免旧行残留产生重复")
+                    keep = pc.invert(pc.is_in(days, value_set=day_set))
+                    kept = t.filter(keep)
+                    result["rows_replaced"] += len(t) - len(kept)
+                    t = kept
+                    if len(t):
+                        writer.write_table(t)
+            for p in parts:
+                t = pq.read_table(p).replace_schema_metadata(None)
+                if writer is None:
+                    schema = t.schema
+                    writer = pq.ParquetWriter(str(tmp), schema, compression="snappy")
+                if set(t.schema.names) != set(schema.names):
+                    missing = set(schema.names) ^ set(t.schema.names)
+                    raise RuntimeError(
+                        f"part {p.name} 列集与 {year_file.name} 不一致 (差异: {sorted(missing)}); "
+                        f"拒绝 merge — 请人工核对 schema 漂移")
+                t = t.select(schema.names).cast(schema)
+                writer.write_table(t)
+                result["rows_added"] += len(t)
+            writer.close()
+            writer = None
+            os.replace(tmp, year_file)
+        finally:
+            if writer is not None:
+                writer.close()
+            tmp.unlink(missing_ok=True)
+
+        for p in parts:
+            p.unlink(missing_ok=True)
+        result["merged_parts"] += len(parts)
+        print(f"  📦 {year_file.name}: +{len(parts)} 日 part 合并完成")
+
+    try:
+        parts_dir.rmdir()
+    except OSError:
+        pass
+    return result
+
+
+def fetch_price_daily_pool(api_name: str, dataset: str, start_date: str, end_date: str,
+                           frequency: str = "1m", batch_size: int = 500,
+                           workers: int = 0, asset_type: str = "CS",
+                           adjust_type: str = "none", fields: list = None,
+                           force: bool = False, merge: bool = True) -> dict:
+    """fetch-daily 模式: 预期日期范围 → 单交易日任务池 → 多账号并行 → unique merge。
+
+    与 fetch_price_data (按标的×整段范围) 的区别:
+    - 任务粒度 = 单交易日全市场, 单 worker 内存峰值 ~ 单日数据量, 不随范围增长
+    - workers=0 默认每账号 1 进程 (5 账号 = 5 并行), 规避连接数超限与内存叠加
+    - worker 只写 .daily_parts/<date>.parquet, 父进程收尾统一流式 merge 进
+      按年文件 — 单写者, 无并发写冲突, 年文件全程原子
+    - 断点续传: part 已存在 = 该日完成, 跳过; merge 失败 parts 留盘可单独重跑
+    """
+    import multiprocessing as mp
+    from concurrent.futures import ProcessPoolExecutor, as_completed
+
+    from rq_parallel import build_account_slots, pool_initializer
+    from rq_quota import get_account_count
+
+    stats = _new_stats()
+    rq = _init_rq()
+
+    level, remaining = _check_quota_before()
+    if level == "STOP" and not force:
+        print(f"🔴 配额已达 STOP 阈值，剩余 {remaining // 1024 // 1024} MB。使用 --force 强制继续。")
+        return stats
+
+    trading_days = [pd.Timestamp(d).strftime("%Y-%m-%d")
+                    for d in rq.get_trading_dates(start_date, end_date)]
+    date_col = "datetime" if frequency in ("1m", "5m", "15m", "30m", "60m", "tick") else "date"
+
+    parts_dir = _daily_parts_dir(dataset)
+    parts_dir.mkdir(parents=True, exist_ok=True)
+    pending = []
+    for day in trading_days:
+        if (parts_dir / f"{day}.parquet").exists():
+            stats["skipped"] += 1
+            continue
+        pending.append({
+            "api_name": api_name, "dataset": dataset, "date": day,
+            "date_col": date_col, "frequency": frequency,
+            "batch_size": batch_size, "asset_type": asset_type,
+            "adjust_type": adjust_type, "fields": fields, "force": force,
+            "part_path": str(parts_dir / f"{day}.parquet"),
+        })
+
+    if workers <= 0:
+        workers = max(1, get_account_count() or 1)  # 每账号 1 进程
+    workers = max(1, min(workers, len(pending) or 1))
+
+    print(f"\n📥 fetch-daily 计划: {api_name} / {dataset}")
+    print(f"  日期: {start_date} ~ {end_date} → 交易日 {len(trading_days)} 天 "
+          f"(待拉 {len(pending)}, 已有 part {stats['skipped']})")
+    print(f"  并行: {workers} workers (每账号 1 进程), 单日批次 {batch_size} 标的")
+    print(f"  配额: {level}, 剩余 {remaining // 1024 // 1024} MB\n")
+
+    quota_stopped = False
+    if pending:
+        ctx = mp.get_context("spawn")
+        manager = ctx.Manager()
+        slot_q = manager.Queue()
+        for i, acct in enumerate(build_account_slots(workers)):
+            slot_q.put((i, acct))
+        with ProcessPoolExecutor(max_workers=workers, mp_context=ctx,
+                                 initializer=pool_initializer,
+                                 initargs=(slot_q,)) as ex:
+            futs = {ex.submit(_fetch_one_day_task, t): t["date"] for t in pending}
+            done_n = 0
+            for fut in as_completed(futs):
+                r = fut.result()
+                done_n += 1
+                stats["total"] += 1
+                st = r["status"]
+                if st == "ok":
+                    stats["ok"] += 1
+                    stats["rows_written"] += r["rows"]
+                    print(f"  [{done_n}/{len(pending)}] ✅ {r['date']}: {r['rows']:,} 行, "
+                          f"{r['bytes'] // 1024 // 1024} MB", flush=True)
+                elif st == "empty":
+                    stats["empty"] += 1
+                    print(f"  [{done_n}/{len(pending)}] ⬜ {r['date']}: 空结果", flush=True)
+                elif st == "quota_stopped":
+                    quota_stopped = True
+                    print(f"  [{done_n}/{len(pending)}] 🔴 {r['date']}: 配额耗尽", flush=True)
+                else:
+                    _record_fail(stats, RuntimeError(r.get("error", "unknown")))
+                    print(f"  [{done_n}/{len(pending)}] ❌ {r['date']}: {r.get('error')}", flush=True)
+
+    if merge:
+        m = _merge_daily_parts(dataset, date_col)
+        print(f"\n📦 merge: {m['merged_parts']} 日 part → 按年文件 "
+              f"(+{m['rows_added']:,} 行, 替换旧行 {m['rows_replaced']:,})")
+    else:
+        n_parts = len(list(parts_dir.glob("*.parquet")))
+        print(f"\n⏸ --no-merge: {n_parts} 个 part 留在 {parts_dir}, "
+              f"后续用 fetch-daily --merge-only 合并")
+
+    if quota_stopped:
+        print("🔴 部分任务因配额耗尽未完成, 下次运行自动续传 (part 断点)")
+    print(f"\n✅ fetch-daily 完成: ok={stats['ok']}, failed={stats['failed']}, "
+          f"empty={stats['empty']}, skipped={stats['skipped']}, "
+          f"rows={stats['rows_written']:,}")
     return stats
 
 
@@ -1076,6 +1364,27 @@ def main():
     p_fetch.add_argument("--fields", nargs="*", help="指定字段列表")
     p_fetch.add_argument("--force", action="store_true")
 
+    p_fd = sub.add_parser(
+        "fetch-daily",
+        help="按交易日切任务的多账号并行取数 (行情类; 单日粒度 part + 流式 unique merge)")
+    p_fd.add_argument("--api", default="get_price")
+    p_fd.add_argument("--dataset", required=True)
+    p_fd.add_argument("--start-date", required=True)
+    p_fd.add_argument("--end-date", required=True)
+    p_fd.add_argument("--frequency", default="1m")
+    p_fd.add_argument("--batch-size", type=int, default=500,
+                      help="单日内按标的分批的批大小 (单日数据小, 可比 fetch 大)")
+    p_fd.add_argument("--workers", type=int, default=0,
+                      help="并行进程数; 0=账号数 (每账号 1 进程)")
+    p_fd.add_argument("--asset-type", default="CS")
+    p_fd.add_argument("--adjust-type", default="none")
+    p_fd.add_argument("--fields", nargs="*")
+    p_fd.add_argument("--force", action="store_true")
+    p_fd.add_argument("--no-merge", action="store_true",
+                      help="只拉 parts 不合并进按年文件")
+    p_fd.add_argument("--merge-only", action="store_true",
+                      help="只合并 .daily_parts/ 已有 parts, 不拉取")
+
     p_update = sub.add_parser("update", help="增量更新")
     p_update.add_argument("--dataset", required=True)
     p_update.add_argument("--force", action="store_true")
@@ -1120,6 +1429,22 @@ def main():
             print("已支持: get_price, get_factor, get_pit_financials_ex")
             print("其他 API 请通过 Python 脚本直接调用 fetch_by_date/fetch_snapshot")
             sys.exit(1)
+
+    elif args.cmd == "fetch-daily":
+        if args.merge_only:
+            date_col = "datetime" if args.frequency in (
+                "1m", "5m", "15m", "30m", "60m", "tick") else "date"
+            m = _merge_daily_parts(args.dataset, date_col)
+            print(f"📦 merge-only: {m['merged_parts']} 日 part 合并 "
+                  f"(+{m['rows_added']:,} 行, 替换旧行 {m['rows_replaced']:,})")
+        else:
+            fetch_price_daily_pool(
+                api_name=args.api, dataset=args.dataset,
+                start_date=args.start_date, end_date=args.end_date,
+                frequency=args.frequency, batch_size=args.batch_size,
+                workers=args.workers, asset_type=args.asset_type,
+                adjust_type=args.adjust_type, fields=args.fields,
+                force=args.force, merge=not args.no_merge)
 
     elif args.cmd == "update":
         dataset_dir = CACHE_ROOT / args.dataset
