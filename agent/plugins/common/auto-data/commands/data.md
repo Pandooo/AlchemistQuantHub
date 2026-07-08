@@ -35,6 +35,23 @@
 | `/auto-data:align` | 五方一致性审计 (registry/raw/parquet/.md/CATALOG) | align |
 | `/auto-data:dq` | 数据质量检查 (full/incremental) | align |
 
+### 外部 SaaS 投研数据 skill (旁路 — 直接产出可读产物, 不落 raw/matrix)
+
+> Gangtise 系走 Gangtise Open API (`open.gangtise.com` / `openapi.gangtise.com`), 需配置 `GTS_ACCESS_KEY` / `GTS_SECRET_KEY` (或各 skill `scripts/.authorization`, 已 gitignore)。**产物已重定向到数据池, 绝不落 workspace** (各 skill `scripts/utils.py` 经 AQH 补丁改写 `gangtise_workspace_path`):
+> - `gangtise-data` → `.data/raw/gangtise/<method>/` (CSV; 题材为 Markdown)
+> - `gangtise-file` → `.data/literature/gangtise/`
+> - `gangtise-kb` / `gangtise-agent` / `gangtise-private` → `.data/cache/gangtise_<skill>/` (暂存, 家目录待用到时再定)
+>
+> ⚠ gangtise-data 虽落 `.data/raw/`, 但**尚未做 raw 源注册** (无 README/FIELD_INDEX/registry/matrix 契约), 属按标的的即席查询产物; **若要供因子/策略消费, 仍须按 P3 补齐 raw → matrix 落地, 不能直接消费**。
+
+| 入口 | 用途 | 产物 |
+|---|---|---|
+| `/auto-data:gangtise-data` | 结构化量化数据: 日K/资金流/财务三表/主营构成/行业指标/估值分位/题材成分股 (证券解析已内嵌) | CSV (题材为 Markdown) |
+| `/auto-data:gangtise-file` | 文件中心定位: 研报/公告/纪要等按类型检索 + 按 ID 下载 | 文件 ID / 元数据 + 下载件 |
+| `/auto-data:gangtise-kb` | 内部知识库向量检索, 返回高相关研报/纪要片段 (读内容, 非定位) | 片段文本 |
+| `/auto-data:gangtise-agent` | Agent 投研文本: 一页通/投资逻辑/同业对比/绩点评/主题跟踪/热点/线索列表 | Markdown |
+| `/auto-data:gangtise-private` | 终端个人私域: 自选股池/微信群消息/我的会议/录音速记/AI 云盘 (仅本人授权数据) | CSV / Markdown |
+
 ## 三步飞轮 (P7) — 数据模块完整链路
 
 ```

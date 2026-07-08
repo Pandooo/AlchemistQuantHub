@@ -2,7 +2,7 @@
 
 ## 用途
 
-数据模块编排插件 — 路由用户意图到 7 源 skill + 5 数据 skill, 编排三步飞轮 (forward → align → backward)。
+数据模块编排插件 — 路由用户意图到 7 源 skill + 5 数据 skill + 5 Gangtise SaaS skill, 编排三步飞轮 (forward → align → backward)。
 
 ## 结构
 
@@ -13,7 +13,7 @@ auto-data/
 └── marketplace.json      Claude/Codex 自动发现 (含 skills 清单 + quant_core 依赖)
 ```
 
-## skill 清单 (12 个)
+## skill 清单 (17 个)
 
 **7 源 skill** (在 `agent/skills/data/<source>/`, 物理迁自 AAQ skills/):
 - `gild` — 聚源 JYDB 本地落库
@@ -30,6 +30,21 @@ auto-data/
 - `data-pipeline-update` — raw 更新后按血缘规划 matrix → factor → strategy 全局增量更新
 - `align` — 五方一致性审计 (物理迁自 AAQ data-align, 接 quant_core.data.align)
 - `dq` — 数据质量检查 (物理迁自 AAQ data-dq, 接 quant_core.data.dq)
+
+**5 Gangtise SaaS skill** (在 `agent/skills/data/gangtise-*/`, 外部 Open API 旁路; 需 `GTS_ACCESS_KEY`/`GTS_SECRET_KEY` 或 `scripts/.authorization`):
+- `gangtise-data` — 结构化量化数据 (日K/资金流/财务三表/主营/行业指标/估值分位/题材成分)
+- `gangtise-file` — 文件中心检索定位 (研报/公告/纪要) + 按 ID 下载
+- `gangtise-kb` — 内部知识库向量检索 (读研报/纪要内容片段)
+- `gangtise-agent` — Agent 投研文本 (一页通/投资逻辑/同业对比/绩点评/主题/热点/线索)
+- `gangtise-private` — 终端个人私域 (自选股池/微信群消息/会议/录音速记/AI 云盘, 仅本人)
+
+**Gangtise 落点 (AQH 补丁, 绝不落 workspace)** — 上游 skill 原将产物写 `<agent>/workspace/gangtise/`, 已由各 `scripts/utils.py` 的 AQH 补丁重定向到数据池:
+- `gangtise-data` → `.data/raw/gangtise/`
+- `gangtise-file` → `.data/literature/gangtise/`
+- `gangtise-kb` / `gangtise-agent` / `gangtise-private` → `.data/cache/gangtise_<skill>/` (暂存, 家目录待用到时再定)
+
+> ⚠️ **补丁维护**: 落点重定向是改写第三方脚本 `utils.py` 中 `gangtise_workspace_path` 的解析块 (原逻辑向上找 `skills` 目录拼 `workspace/gangtise`)。若从 SKILL.md `latestVersionUrl` 更新覆盖了 `utils.py`, **必须重新套用该补丁** (root 探测 `CLAUDE.md`+`.data` → 拼数据池子路径)。
+> ⚠️ gangtise-data 虽落 `.data/raw/`, 但尚未做 raw 源注册 (无 README/FIELD_INDEX/registry/matrix 契约), 属即席查询产物; 若要供因子/策略消费, 仍须按 P3 补齐 raw → matrix, 不能直接消费。
 
 ## 数据三层 + skill 串联 (P3)
 

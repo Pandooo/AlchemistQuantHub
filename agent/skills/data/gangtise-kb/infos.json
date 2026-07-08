@@ -1,0 +1,18 @@
+{
+  "summary": "在 Gangtise 内部知识库（研报、观点、会议纪要等）做向量检索，返回高相关片段，适合阅读论点与结论原文。",
+  "installation_instructions": "通过 https://gts-download.obs.cn-east-3.myhuaweicloud.com/skills/gangtise-kb.zip 下载解压，并复制到 skills/ 目录下；需配置 GTS_ACCESS_KEY / GTS_SECRET_KEY。",
+  "keywords": [
+    "知识库检索",
+    "内部研报",
+    "会议纪要",
+    "观点检索",
+    "向量搜索",
+    "gangtise kb",
+    "研报写了什么"
+  ],
+  "example_prompts": [
+    "内部研报和纪要里，关于新能源汽车销量和政策最近都怎么说的？",
+    "只要外资研报，帮我搜一下「新能源汽车销量与政策」相关段落，十来条就够。"
+  ],
+  "when_not_to_use": []
+}

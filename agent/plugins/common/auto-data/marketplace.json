@@ -1,14 +1,15 @@
 {
   "name": "auto-data",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "tier": "common",
   "research_domain": null,
   "workflow_kind": "platform_ops",
-  "description": "数据模块编排插件 — 7 源 skill (gild/ricequant/ifind/wind/mysteel/gogoal/mkt) + 5 数据 skill (matrix/factor-standard/data-pipeline-update/align/dq). matrix 是 matrix 层唯一总入口; factor-standard 调度标准因子 score cache / 回测 / 状态维护; data-pipeline-update 在 raw 更新后按血缘规划 matrix → factor → strategy 全局增量更新. 走 raw → matrix → cache → align/dq 数据飞轮",
+  "description": "数据模块编排插件 — 7 源 skill (gild/ricequant/ifind/wind/mysteel/gogoal/mkt) + 5 数据 skill (matrix/factor-standard/data-pipeline-update/align/dq) + 5 Gangtise SaaS skill (gangtise-data/gangtise-file/gangtise-kb/gangtise-agent/gangtise-private). matrix 是 matrix 层唯一总入口; factor-standard 调度标准因子 score cache / 回测 / 状态维护; data-pipeline-update 在 raw 更新后按血缘规划 matrix → factor → strategy 全局增量更新. 走 raw → matrix → cache → align/dq 数据飞轮. Gangtise 系为外部 Open API 便捷投研数据/文档旁路 (需 GTS_ACCESS_KEY/GTS_SECRET_KEY), 直接产出 CSV/Markdown 到 workspace/gangtise/, 不落 raw/matrix; 若要供因子/策略消费仍须按 P3 经 raw → matrix 落地",
   "commands_dir": "commands",
   "skills": [
     "gild", "ricequant", "ifind", "wind", "mysteel", "gogoal", "mkt",
-    "matrix", "factor-standard", "data-pipeline-update", "align", "dq"
+    "matrix", "factor-standard", "data-pipeline-update", "align", "dq",
+    "gangtise-data", "gangtise-file", "gangtise-kb", "gangtise-agent", "gangtise-private"
   ],
   "required_skills": [],
   "input_contracts": [
