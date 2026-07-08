@@ -2,7 +2,7 @@
 # AQH 标准因子每日维护链 (deterministic cron 入口, 无需 LLM)
 #
 # 前置: raw 已由各源 skill/人工按自身节奏更新 (本脚本不拉 raw, 边界同
-#       agent/skills/data/data-pipeline-update/SKILL.md)。
+#       agent/plugins/common/auto-data/commands/data.md §血缘更新流程)。
 #       例外: [0] remote seed 刷新属于外部交付消化 (五家券商 score 池),
 #       涉及远端库增量拉取 — 每因子 300s 超时兜底, 单点不拖死整链。
 # 链路: [0] remote seed 增量刷新 (REMOTE_* 外部交付消化)
@@ -44,7 +44,7 @@ if r["failed"]:
 PYEOF
 
 log "[1/4] matrix 巡检 + auto_ready 重建"
-"$PY" agent/skills/data/data-pipeline-update/scripts/run_matrix_updates.py \
+"$PY" agent/plugins/common/auto-data/scripts/run_matrix_updates.py \
   --execute --json >> "$LOG" 2>&1 || { log "WARN: matrix 更新阶段存在失败 (见日志)"; RC=1; }
 
 log "[2/4] 标准因子拓扑增量更新 (skip-backtest)"

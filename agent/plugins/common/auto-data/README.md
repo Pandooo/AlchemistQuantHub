@@ -2,18 +2,20 @@
 
 ## 用途
 
-数据模块编排插件 — 路由用户意图到 7 源 skill + 5 数据 skill + 5 Gangtise SaaS skill, 编排三步飞轮 (forward → align → backward)。
+数据模块编排插件 — 路由用户意图到 7 源 skill + 4 数据 skill + 5 Gangtise SaaS skill, 编排三步飞轮 (forward → align → backward)。
 
 ## 结构
 
 ```
 auto-data/
 ├── README.md             本文档
-├── commands/data.md      /data 主入口指令 + 路由表
+├── commands/data.md      /data 主入口指令 + 路由表 + 血缘更新流程 (data-pipeline-update 内联)
+├── scripts/              血缘更新流程 deterministic 引擎 (lineage_scan / plan_matrix_updates / run_matrix_updates / audit_raw_registry_alignment)
+├── references/           update-plan-contract.md (血缘更新 plan 机读字段)
 └── marketplace.json      Claude/Codex 自动发现 (含 skills 清单 + quant_core 依赖)
 ```
 
-## skill 清单 (17 个)
+## skill 清单 (16 个)
 
 **7 源 skill** (在 `agent/skills/data/<source>/`, 物理迁自 AAQ skills/):
 - `gild` — 聚源 JYDB 本地落库
@@ -24,12 +26,13 @@ auto-data/
 - `gogoal` — 朝阳永续
 - `mkt` — 内部 MKT Oracle 库
 
-**5 数据 skill** (在 `agent/skills/data/`):
+**4 数据 skill** (在 `agent/skills/data/`):
 - `matrix` — matrix 增删改查与审计总入口 (包装 `quant_core.data.matrix`)
 - `factor-standard` — 标准因子 score cache / 标准回测 / 状态维护调度 (包装 data/pipeline/sources/factor_standard CLI)
-- `data-pipeline-update` — raw 更新后按血缘规划 matrix → factor → strategy 全局增量更新
-- `align` — 五方一致性审计 (物理迁自 AAQ data-align, 接 quant_core.data.align)
+- `align` — 三方对齐审计 (物理迁自 AAQ data-align, 接 quant_core.data.align)
 - `dq` — 数据质量检查 (物理迁自 AAQ data-dq, 接 quant_core.data.dq)
+
+> **血缘更新流程 (data-pipeline-update)** — raw 更新后按血缘规划 matrix → factor → strategy 全局增量更新, 已从独立 skill 内联为 `commands/data.md` 的子流程 (2026-07-08), deterministic 引擎脚本落 `scripts/`。见 `commands/data.md` §血缘更新流程。
 
 **5 Gangtise SaaS skill** (在 `agent/skills/data/gangtise-*/`, 外部 Open API 旁路; 需 `GTS_ACCESS_KEY`/`GTS_SECRET_KEY` 或 `scripts/.authorization`):
 - `gangtise-data` — 结构化量化数据 (日K/资金流/财务三表/主营/行业指标/估值分位/题材成分)
@@ -51,18 +54,18 @@ auto-data/
 ```
 .data/raw/  ← 7 源 skill (forward 拉数据)
    ↓ matrix (raw → matrix 5 形态转换)
-.data/matrix/  ← matrix (检索/提取/更新/反查/视图) + data-pipeline-update (血缘调度)
+.data/matrix/  ← matrix (检索/提取/更新/反查/视图) + 血缘更新流程 (data-pipeline-update, /data 内联)
    ↓ factor/strategy 调 quant_core 算法
 .data/cache/  ← factor-standard / FactorRunner / CacheWriter 自动落地
 
-横向: align (五方一致性) + dq (质量审计) 周期性巡检
+横向: align (三方对齐) + dq (质量审计) 周期性巡检
 ```
 
 ## 三步飞轮 (P7) skill 矩阵 (本插件)
 
 | 阶段 | skill |
 |---|---|
-| forward | 7 源 skill (拉 raw) + matrix (raw → matrix) + data-pipeline-update (raw 更新后全链路调度) + factor-standard (standard factor cache/update/backtest) |
+| forward | 7 源 skill (拉 raw) + matrix (raw → matrix) + 血缘更新流程 (data-pipeline-update, /data 内联, raw 更新后全链路调度) + factor-standard (standard factor cache/update/backtest) |
 | align | align (一致性) + dq (质量) |
 | backward | matrix.update (增量) + factor-standard affected/status 投影 + regenerate_md_alternatives (修复) |
 

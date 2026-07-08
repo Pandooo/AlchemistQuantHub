@@ -137,7 +137,7 @@ temp_<src>_<region>_<asset>_<category>_<freq>_<indicator>
 | 消费侧缺失 base matrix | `build --from-registry <name>` | 按 raw-to-matrix registry 单名显式重建; 只支持 auto_ready / derived_auto_ready |
 | 旧调用兼容 | `ensure` | deprecated alias, 内部委托 `MatrixBuildExecutor` |
 | raw 已确认且 registry 契约明确 | `build` | 从 raw parquet 构建 base/temp matrix, 或按 registry 显式构建 |
-| raw 更新后判断水位 | `stale` | 只判断是否 stale; 批量更新仍由 data-pipeline-update 规划 |
+| raw 更新后判断水位 | `stale` | 只判断是否 stale; 批量更新仍由血缘更新流程 (data-pipeline-update, `/auto-data` 内联) 规划 |
 | matrix catalog 漂移 | `catalog-rebuild` | 重建 base/temp catalog |
 | 退役或清理 temp | `delete` | 默认 dry-run; 真删必须 `--confirm` |
 | 治理审计 | `audit` | 扫 base/temp 根目录和可选源码直读引用 |
@@ -209,7 +209,7 @@ builder.build_factor_frame(
 7. 如果旧 matrix 名无法匹配 registry, 不硬塞旧名; 回到 raw 语义生成 canonical matrix 名, 然后修改消费侧 dependency。
 8. 构建只调用 `MatrixBuilder` 或 CLI `build` / `ensure`。
 9. 消费只调用 `MatrixAdapter` 或 CLI `get`。
-10. 更新只让 data-pipeline-update 产出 plan, 执行 matrix 节点时调用 `MatrixBuildExecutor`。factor matrix 更新由 owner 脚本驱动, 不走 data-pipeline-update。
+10. 更新只让血缘更新流程 (data-pipeline-update, `/auto-data` 内联) 产出 plan, 执行 matrix 节点时调用 `MatrixBuildExecutor`。factor matrix 更新由 owner 脚本驱动, 不走血缘更新流程。
 11. 删除先 dry-run, base matrix 未 deprecated 不删。
 12. 结束后跑 `audit` / `catalog-rebuild` / 相关单测。
 

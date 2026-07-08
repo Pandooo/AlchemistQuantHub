@@ -103,7 +103,7 @@ class MyMatrix(BaseMatrix):
 |---|---|
 | forward | 写/改 `matrix/<source>/<dataset>.py` → `MatrixRunner` 构建 → 落 `.data/matrix` |
 | align | `/auto-data:dq` 数据质检 + `/auto-data:align` 五方一致性 |
-| backward | `/auto-data:data-pipeline-update` raw 更新后血缘增量; 经验沉淀 |
+| backward | `/auto-data` §血缘更新流程 (data-pipeline-update) raw 更新后血缘增量; 经验沉淀 |
 
 ## 与 quant_core 的依赖边界
 
