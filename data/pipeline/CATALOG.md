@@ -207,7 +207,7 @@
 .venv/bin/python3 agent/skills/data/dq/scripts/dq_check.py full --stale      # 含静默不变检测
 ```
 
-质检报告持久化到 `.data/raw/dq_reports/`.
+质检报告持久化到 `logs/dq_reports/<type>/` (`logs/` 为 gitignore 非持久化目录, 不落 `.data/` 污染数据源): `dq/` 全量/增量, `provenance/` 派生溯源.
 
 ---
 

@@ -15,8 +15,10 @@
     ├── wind/           Wind 数据
     ├── ricequant/      米筐 RQData 数据
     ├── mysteel/        钢联 Mysteel 商品数据
-    ├── mkt/            内部市场数据
-    └── dq_reports/     跨源质检报告
+    └── mkt/            内部市场数据
+
+质检报告不落 cache_root (避免污染数据源 / 被 OSS 同步)，统一落项目根
+logs/dq_reports/<type>/ (gitignore 非持久化)，见下方 DQ_REPORTS_DIR。
 """
 
 from __future__ import annotations
@@ -46,8 +48,12 @@ MYSTEEL_CACHE = CACHE_ROOT / "mysteel"
 RICEQUANT_CACHE = CACHE_ROOT / "ricequant"
 MKT_CACHE = CACHE_ROOT / "mkt"
 GOGOAL_CACHE = CACHE_ROOT / "gogoal"
-DQ_REPORTS_DIR = CACHE_ROOT / "dq_reports"
 STRAT_CACHE = CACHE_ROOT / "strat"
+
+# ── 质检报告落项目根 logs/ (不落 .data, 避免污染数据源 / 被 OSS 同步) ──
+# logs/ 为 gitignore 非持久化目录; 报告按 <type> 子目录分组 (dq / provenance / align ...)
+LOGS_ROOT = ROOT / "logs"
+DQ_REPORTS_DIR = LOGS_ROOT / "dq_reports"
 
 # ── 数据源层级映射 ──
 # pipeline source_name → cache source tier
