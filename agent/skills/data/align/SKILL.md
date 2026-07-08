@@ -1,205 +1,122 @@
 ---
 name: align
-description: 数据管线对齐检查工具。在数据源 skill (ifind/gild/ricequant/wind/mysteel/gogoal) 执行完毕后，系统化校验 pipeline 代码、缓存产物、文档注册是否满足 skill 规范。触发词：/auto-data:align、数据对齐、管线检查。插件：auto-data
-argument-hint: [source_name]
+description: 数据层对齐审计工具。matrix 三方对齐 (class↔md↔parquet) + raw 质检对齐 (README↔parquet)。在数据源 skill (ifind/gild/ricequant/wind/mysteel/gogoal) 或 matrix 构建执行完毕后，系统化校验三个事实层是否一致。触发词：/auto-data:align、数据对齐、管线检查。插件：auto-data
+argument-hint: "[--deep]"
 allowed-tools: [Read, Glob, Grep, Bash, AskUserQuestion]
 phase: align
-depends-on: ["任一数据源 skill (ifind/gild/ricequant/wind/mysteel/gogoal) 执行完毕"]
-produces: [".data/dq_reports/align_{source}_{timestamp}.md"]
+depends-on: ["任一数据源 skill 执行完毕 或 matrix 构建 (-m quant_core.matrix build)"]
+produces: ["logs/dq_reports/align/align__{date}.json"]
 ---
 
-# /auto-data:align — 数据管线对齐检查
+# /auto-data:align — 数据层对齐审计
 
-> **定位**: 数据源 skill 的验收关卡。在 ifind/gild/ricequant/wind/mysteel/gogoal skill 执行完毕后，逐项核验产物是否满足 skill 规范。
-> **触发**: **强制** — 任何数据源 skill 执行完毕后，由 `/data` 路由总控自动引导到本 skill。
-> **输入**: 刚完成的数据源名称（如 `cn_eq_stock`）
+> **定位**: 数据层三事实层一致性关卡。在数据源 skill (raw 拉取) 或 matrix 构建执行后，
+> 校验 **class ↔ .md ↔ .parquet** (matrix) 与 **README ↔ parquet** (raw) 是否对齐。
+> **触发**: 数据源 skill / matrix 构建执行完毕后，由 `/data` 路由总控引导到本 skill。
+> **输入**: 无参 (审计全池) 或 `--deep` (开启读 parquet 的深检)。
 
 ## 概述
 
-数据源 skill 定义了从代码生成到文档注册的完整规范。但执行过程中可能遗漏步骤、文档不完整、产物不合规。本 skill 作为"验收层"，逐一核对执行结果与 skill 规范的差距。
+matrix 层已从"依赖 data/ 数据管线 + registry.yaml 的 agent 隐形注册"改为
+**独立 class-base 显式硬注册** —— `matrix/<source>/<dataset>.py` 的 `BaseMatrix` 子类是事实源,
+`.data/matrix/<name>/` 是目录式单日存储 (`YYYY-MM-DD.parquet`) + 同名 `<name>.md`。
 
-> **落地数据库类源 (gild/wind/gogoal/mysteel) 特殊说明**: 这类源为本地落地数据库 / Client API 模式，pipeline 代码层 (维度 A) 仅做轻量校验，重点在缓存产物 (B)、文档 (C/D) 与数据完整性。
-> **API 类源 (ifind/ricequant)**: 走完整 pipeline 框架 (`data/pipeline/sources/<source>/`)，维度 A 全套校验。
+因此审计不再是"registry / raw / matrix.parquet / matrix.md / CATALOG.md"五方模型, 而是
+**两个数据层各自的事实层一致性**:
 
-检查分为 **5 个维度**，每个维度包含若干检查项：
+| 层 | 事实层 | 对齐关系 |
+|----|--------|---------|
+| **matrix** | ① class (`matrix/<source>/*.py`) ② `.md` (`.data/matrix/<name>.md`) ③ `.parquet` (`.data/matrix/<name>/` 日文件) | **三方**: class 提供计算逻辑 + 注册属性, .md 继承类属性 + 提供数据状态 (时间范围), .parquet 是状态事实层 |
+| **raw** | ① `README.md` (`.data/raw/<source>/<dataset>/README.md`) ② `.parquet` | **两方**: README 声明字段/口径, parquet 是数据事实层 |
 
-| 维度 | 检查内容 | 对应 skill 规范 |
-|------|---------|----------------|
-| A. Pipeline 代码完整性 | 文件结构、基类继承、CLI 命令 | 各 skill 代码规范 |
-| B. 缓存产物完整性 | parquet 文件、目录结构、命名约定 | 各 skill 缓存规范 |
-| C. 缓存文档完整性 | .data/raw/{dir}/README.md 各段落 | 各 skill 文档规范 |
-| D. 注册与全局文档 | CATALOG.md、registry.yaml、.data/raw/README.md、FIELD_INDEX.md | 各 skill 注册规范 |
-| E. 执行过程合规性 | 用户确认点、测试执行、增量逻辑 | 各 skill 的 ASK 触发点 + 强制规则 |
+> **class 抽取走 AST, 不执行代码**: `quant_core.matrix.meta_sync.extract_matrix_meta` 抽类字符串属性
+> (matrix_name / matrix_source / frequency / scope + 多产出 output_names), 快且无副作用。
+> **数据状态走 store, 不读全量**: `quant_core.matrix.store.watermark` O(1) 取水位。
 
 ---
 
 ## 前置条件
 
-1. 用户刚通过 `/auto-data:ifind` / `/auto-data:gild` / `/auto-data:ricequant` / `/auto-data:wind` / `/auto-data:mysteel` / `/auto-data:gogoal` 完成了一个数据源的搭建
-2. 需要提供数据源名称（pipeline 目录名，如 `cn_eq_stock`、`cn_fund`）
+1. 用户刚通过某数据源 skill 完成 raw 拉取, 或通过 `-m quant_core.matrix build <name>` 构建 matrix
+2. 无需指定 source —— 默认审计全池 (matrix + raw)
 
-**ASK**: 如果用户未指定 source_name → 扫描 `data/pipeline/sources/` (或源 skill 对应 raw 子目录) 找到最近修改的目录，向用户确认
+**ASK**: 无 (全池审计); 若审计发现大量 FAIL 需路由修复时, 按"后续行动"表逐项确认。
+
+---
+
+## 审计维度
+
+### A. matrix 三方对齐 (class ↔ .md ↔ .parquet)
+
+| code | 严重度 | 判定 | 修复 |
+|------|--------|------|------|
+| `matrix_not_built` | warning | class 声明 name X (主名或 output 名), 但 `.data/matrix/X` 无落地产物 | `-m quant_core.matrix build X` |
+| `matrix_no_class` | warning | `.data/matrix/X` 有产物, 但无任何 class 声明 X (孤儿 / 仅契约 legacy 残留) | 补写 `matrix/<source>/*.py` class 或删除孤儿产物 |
+| `missing_md` | **error** | 存储存在但缺 `<name>.md` | `-m quant_core.matrix build X` (重建即刷 .md) |
+| `missing_parquet` | warning | `.md` 存在但无落地 parquet | `-m quant_core.matrix build X` 或删除孤儿 .md |
+| `md_section_missing` | **error** | `.md` 缺 `## 1./## 2./## 3./## 4.` 任一节 | `-m quant_core.matrix build X` 重生 或手补 4 节 |
+| `md_class_drift` | warning | class `matrix_source`/`frequency`/`scope` 与 `.md` 实际值不符 (md 相对代码事实源过期) | `-m quant_core.matrix build X` 从 class 重投影 .md |
+| `md_time_stale` | info (`--deep`) | `.md` §3 时间范围末端 ≠ `store.watermark` 实际末日 (数据已推进, md 未刷) | `-m quant_core.matrix build X` 刷新时间范围 |
+| `illegal_day_file_name` / `dual_layout_residue` / `building_dir_residue` / `temp_name_in_base_matrix` | (`--deep`) | 目录式布局异常 / 迁移残留 / temp 命名越界 (复用 `MatrixAuditor`) | 清理残留目录 / 收尾迁移 |
+
+> **多产出类**: `matrix_source` 常被 per-output `md_overrides` 覆盖 (且 override 藏在 outputs 辅助函数内,
+> AST 抽不到) → 多产出类跳过 `matrix_source` 漂移, 只比对 `frequency`/`scope`, 避免假阳性。
+
+### B. raw 质检对齐 (README ↔ parquet)
+
+| code | 严重度 | 判定 | 修复 |
+|------|--------|------|------|
+| `raw_readme_missing` | **error** | dataset 目录含 `*.parquet` 但无 `README.md` | 调对应源 skill 补 README (ifind/gild/ricequant/wind/mysteel/gogoal) |
+| `raw_parquet_missing` | info | 有 `README.md` 但无 parquet (声明未拉取) | 调对应源 skill 拉数据 |
+| `raw_parquet_empty` | error (`--deep`) | parquet 行数为 0 | 重新拉取 |
+| `raw_parquet_unreadable` | error (`--deep`) | parquet 读取失败 | 重新拉取 / 排查损坏 |
+| `raw_field_drift` | warning (`--deep`) | README 字段表声明"已导出(✅)的本地列名"在 parquet schema 缺失 (best-effort) | 修 README 字段表 或重拉补字段 |
+
+> raw dataset 由 `README.md` 锚定 (depth 2-3 `<source>/<dataset>` 或 `<source>/<组>/<dataset>`);
+> 分区目录 (year/symbol) 不算独立 dataset。
 
 ---
 
 ## 执行步骤
 
-### Step 0: 收集上下文
+### Step 1: 跑审计
 
-1. **确定数据源 skill 类型**: 检查 `data/pipeline/sources/{source_name}/config.yaml` (API 类) 或 `.data/raw/{source}/README.md` (落地数据库类), 判断使用的数据源 skill (ifind/gild/ricequant/wind/mysteel/gogoal)
-2. **读取对应 skill 规范**: Read 对应 skill 的 SKILL.md
-3. **读取 pipeline 配置**: Read `data/pipeline/sources/{source_name}/config.yaml` (若适用)
-4. **读取 registry**: Read `data/pipeline/registry.yaml`
+```python
+from quant_core.data.align import audit, audit_md_4_sections, regenerate_md_alternatives, write_report
 
-### Step 1: 检查维度 A — Pipeline 代码完整性
+# 全池三方 + raw 质检 (默认结构级, 秒级返回)
+report = audit(matrix_root=".data/matrix", raw_root=".data/raw")
 
-逐项检查 `data/pipeline/sources/{source_name}/` 下的文件：
+# 深检 (读 parquet: 布局逐日文件扫描 / 数据状态 / raw 字段漂移 / 空表), 慢
+report = audit(matrix_root=".data/matrix", raw_root=".data/raw", deep=True)
 
-| ID | 检查项 | 方法 | 判定 |
-|----|--------|------|------|
-| A1 | 必需文件存在 | Glob 检查 10 个文件: config.yaml, fetcher.py, recognizer.py, structurer.py, storage.py, pipeline.py, cli.py, \_\_init\_\_.py, adapters/base.py, adapters/*.py | 缺文件 → FAIL |
-| A2 | 基类继承正确 | Grep 检查 fetcher 继承 BaseFetcher, recognizer 继承 BaseRecognizer, structurer 继承 BaseStructurer, pipeline 继承 BasePipeline | 未继承 → FAIL |
-| A3 | CLI 注册 run/status 命令 | Grep `cli.py` 中包含 `run` 和 `status` 子命令定义 | 缺命令 → FAIL |
-| A4 | 共享 Client 使用 | 检查有合理的 client 导入（如 ifind/gild/ricequant 对应 SDK） | 未使用共享 client → WARN |
-| A5 | 增量更新逻辑 | Read `recognizer.py`，确认包含: 缓存扫描、缺失检测、当前年份刷新判断、force 参数支持 | 缺少增量逻辑 → FAIL |
-| A6 | 错误容忍机制 | Grep fetcher/pipeline 中的 try-except 或错误处理逻辑，确认单品种失败不终止全流程 | 无容错 → WARN |
+# 仅校验 matrix .md 4 节齐 (轻量)
+issues = audit_md_4_sections(matrix_root=".data/matrix")
 
-### Step 2: 检查维度 B — 缓存产物完整性
+# 反向回填 .md 第 4 节 4.1/4.2 cross-link (修复发散的替代方向)
+n_updated = regenerate_md_alternatives(matrix_root=".data/matrix")
 
-检查 `.data/raw/` 下的数据产物：
-
-| ID | 检查项 | 方法 | 判定 |
-|----|--------|------|------|
-| B1 | 缓存目录存在 | Glob `.data/raw/{cache_dir}/` 是否存在 | 不存在 → FAIL |
-| B2 | 命名约定合规 | 检查目录名是否符合 `{地区}_{大类}_{资产}_{类型}_{频率}` 格式 | 不合规 → WARN |
-| B3 | parquet 文件存在 | Glob `.data/raw/{cache_dir}/**/*.parquet`，确认有数据文件 | 无文件 → FAIL |
-| B4 | 分区结构合理 | 对照 config.yaml 中定义的分区方式（按年/按代码/快照），检查实际目录层级 | 结构不一致 → WARN |
-| B5 | parquet 可读性 | 用 python 抽样读取一个 parquet 文件，检查: 非空、列名存在、行数 > 0 | 读取失败或空文件 → FAIL |
-| B6 | 字段名规范 | 抽样读取 parquet，检查列名是否全部为英文小写+下划线（符合项目惯例） | 含中文或大写 → WARN |
-
-### Step 3: 检查维度 C — 缓存文档完整性
-
-**C0: 数据源根目录 README**
-
-检查 `.data/raw/{source}/README.md`（如 `.data/raw/gild/README.md`）：
-
-| ID | 检查项 | 方法 | 判定 |
-|----|--------|------|------|
-| C0a | 数据源 README 存在 | 检查 `.data/raw/{source}/README.md` 是否存在 | 不存在 → FAIL |
-| C0b | 数据源说明 | Grep README 中包含数据源来源、接入方式说明 | 缺失 → FAIL |
-| C0c | 数据集清单 | Grep README 中包含该数据源下所有数据集的列表及链接 | 缺失 → WARN |
-
-**C1-C8: 数据集目录 README**
-
-检查 `.data/raw/{cache_dir}/README.md`：
-
-> **深层目录扫描规则**: `{cache_dir}` 必须从 **registry.yaml 的所有条目**遍历，而非仅扫描 `.data/raw/{source}/` 的一级子目录。registry 中的 `cache_dir` 可能指向多级路径（如 `gild/cn_eq_stock_fininfo/notes_bs`），这些深层目录同样需要 README。
->
-> **正确做法**: 遍历 registry 中所有匹配当前数据源的条目，取每个条目的 `cache_dir`，去重后逐个检查 README 存在性。
-> **错误做法**: 仅 `os.listdir('.data/raw/{source}/')` 扫描一级子目录 — 会遗漏所有嵌套路径。
-
-| ID | 检查项 | 方法 | 判定 |
-|----|--------|------|------|
-| C1 | README 存在 | 遍历 registry 中当前数据源的所有 `cache_dir`，检查 `.data/raw/{cache_dir}/README.md` 是否存在 | 不存在 → FAIL |
-| C2 | 数据说明段落 | Grep README 中包含数据来源、用途描述 | 缺失 → FAIL |
-| C3 | 目录结构段落 | Grep README 中包含目录结构说明（分区方式） | 缺失 → WARN |
-| C4 | 字段定义表 | Grep README 中包含字段定义表（列名 + 类型 + 说明） | 缺失 → FAIL |
-| C5 | 主键说明 | Grep README 中包含主键/唯一键说明 | 缺失 → WARN |
-| C6 | 已知限制段落 | Grep README 中包含"已知限制"段落 | 缺失 → WARN |
-| C7 | 使用示例 | Grep README 中包含 python/pandas 使用示例代码 | 缺失 → WARN |
-| C8 | 字段与实际数据一致 | 对比 README 中定义的字段列表与 parquet 实际列名，检查是否一致 | 不一致 → FAIL |
-
-### Step 4: 检查维度 D — 注册与全局文档
-
-| ID | 检查项 | 方法 | 判定 |
-|----|--------|------|------|
-| D1 | CATALOG.md 已更新 | Grep `data/pipeline/CATALOG.md` 中包含 {source_name} 或 {cache_dir} | 未注册 → FAIL |
-| D2 | registry.yaml 已注册 | Grep `data/pipeline/registry.yaml` 中包含 {cache_dir} 条目 | 未注册 → FAIL |
-| D3 | registry 字段完整 | Read registry.yaml 对应条目，检查包含 backend, cache_dir, date_col, asset_col, unique_key | 缺字段 → FAIL |
-| D4 | .data/raw/README.md 能力矩阵 | Grep `.data/raw/README.md` 中包含新数据集条目 | 未更新 → WARN |
-| D5 | FIELD_INDEX.md 已更新 | Grep `.data/raw/FIELD_INDEX.md` 中包含新数据集的字段条目 | 未更新 → WARN |
-
-### Step 5: 检查维度 E — 执行过程合规性
-
-> 本维度基于对产物的间接推断，检查 skill 流程中的关键约束是否被遵守。
-
-| ID | 检查项 | 方法 | 判定 |
-|----|--------|------|------|
-| E1 | 数据结构经用户确认 | 缓存目录名与 config.yaml 中定义一致（间接证明经过协商） | 不一致 → WARN |
-| E2 | 小范围测试已执行 | 检查缓存中是否存在多个分区的数据（若只有一个分区可能未全量执行） | 仅 1 个分区 → INFO |
-| E3 | 探索产物 | 检查 `skills/{source}/references/*_api_catalog.md` 是否存在 | 不存在 → WARN |
-| E4 | 多缓存目录覆盖 | 对照 config.yaml 中定义的 datasets，检查每个 dataset 在 .data/raw/ 下是否都有对应目录 | 有 dataset 缺目录 → FAIL |
-
-### Step 6: 汇总报告
-
-将所有检查结果汇总为对齐报告，保存到 `.data/raw/dq_reports/align_{source}_{timestamp}.md`。
-
-报告格式：
-
-```markdown
-# 数据管线对齐报告: {source_name}
-
-**检查时间**: {timestamp}
-**数据源 skill**: ifind / gild / ricequant
-**Pipeline 路径**: data/pipeline/sources/{source_name}/
-**缓存目录**: .data/raw/{cache_dir}/
-
-## 检查总览
-
-| 维度 | 总项数 | PASS | WARN | FAIL | INFO |
-|------|--------|------|------|------|------|
-| A. Pipeline 代码 | 6 | ... | ... | ... | ... |
-| B. 缓存产物 | 6 | ... | ... | ... | ... |
-| C. 缓存文档 | 8 | ... | ... | ... | ... |
-| D. 注册文档 | 5 | ... | ... | ... | ... |
-| E. 执行合规 | 4 | ... | ... | ... | ... |
-| **合计** | **29** | ... | ... | ... | ... |
-
-## 检查明细
-
-### A. Pipeline 代码完整性
-
-| ID | 检查项 | 状态 | 说明 |
-|----|--------|------|------|
-| A1 | 必需文件存在 | ✅ PASS | 10/10 文件齐全 |
-| ... | ... | ... | ... |
-
-### B. 缓存产物完整性
-...
-
-### C. 缓存文档完整性
-...
-
-### D. 注册与全局文档
-...
-
-### E. 执行过程合规性
-...
-
-## 待修复项
-
-> 按优先级排列，FAIL 优先于 WARN
-
-1. **[FAIL] C1**: .data/raw/{dir}/README.md 不存在 → 需创建
-2. **[WARN] B2**: 目录名 xxx 不符合命名约定 → 建议重命名为 yyy
-...
-
-## 结论
-
-- **PASS**: 所有检查通过，管线验收合格
-- **WARN**: 存在 N 项警告，建议修复但不阻塞使用
-- **FAIL**: 存在 N 项失败，必须修复后方可视为完成
+# 落地 align 报告 → logs/dq_reports/align/align__{date}.json (不落 .data, 避免污染数据源)
+write_report(report, root="logs/dq_reports/align")
 ```
 
-### Step 7: 后续行动
+**AlignReport 字段**: `matrix_root / raw_root / deep / n_matrix_classes / n_matrix_data / n_matrix_md /
+n_raw_datasets / n_raw_readme / issues[] / passed`。`passed = 无 error`。
 
-根据报告结论引导用户：
+### Step 2: 汇总报告
+
+`write_report` 落地 JSON。若需人读 Markdown, 按 issue code 分组呈现 (error 优先于 warning 优先于 info)。
+
+### Step 3: 后续行动
 
 | 结论 | 行动 |
 |------|------|
-| 全部 PASS | 提示"管线验收通过"，建议运行 `/auto-data:dq full --source {source}` 做数据质量检测 |
-| 有 WARN 无 FAIL | 逐项展示 WARN，询问用户是否需要修复 |
-| 有 FAIL | 逐项展示 FAIL，**必须修复**。修复完成后重新执行 `/auto-data:align {source}` 复检 |
+| `passed=True` (无 error) | 提示"数据层对齐通过", 可继续 `/auto-data:dq` 数据质检 |
+| 有 `missing_md`/`md_section_missing` | matrix .md 缺失/残缺 → `-m quant_core.matrix build <name>` 重建 |
+| 有 `matrix_no_class` | 孤儿产物 → 补 class 或删产物 (触碰即迁: 优先补 `matrix/<source>/*.py`) |
+| 有 `md_class_drift` | md 相对 class 过期 → `-m quant_core.matrix build <name>` 从 class 重投影 |
+| 有 `raw_readme_missing` | raw 缺文档 → 路由对应源 skill 补 README |
+| warning/info | 逐项展示, 询问用户是否修复 (不阻塞) |
 
 ---
 
@@ -207,65 +124,37 @@ produces: [".data/dq_reports/align_{source}_{timestamp}.md"]
 
 | 场景 | 操作 |
 |------|------|
-| 未指定 source_name | 扫描最近修改的 pipeline，展示候选列表让用户选 |
-| FAIL 项涉及结构性问题（命名/分区） | 展示问题 + 修复方案，确认后再改 |
-| 字段不一致（C8）| 展示 README 定义 vs parquet 实际列名的 diff，询问以哪个为准 |
-| config 中定义了多个 dataset 但部分未建缓存（E4）| 询问是否为有意为之（分批接入）还是遗漏 |
+| `matrix_no_class` 大量出现 | 展示孤儿清单, 询问补 class 还是清理产物 (不擅自删数据) |
+| `raw_field_drift` (`--deep`) | 展示 README 声明 vs parquet 实际列的 diff, 询问以哪个为准 |
+| `md_class_drift` 涉及口径字段 (matrix_source) | 展示 class vs md diff, 确认是 md 过期 (重建) 还是 class 误改 |
 
 ---
 
 ## 与其他 skill 的关系
 
 ```
-/auto-data:ifind     ──┐
-/auto-data:gild      ──┤
-/auto-data:ricequant ──┼──→ /auto-data:align ──→ /auto-data:dq
-/auto-data:wind      ──┤        (验收)            (质检)
-/auto-data:mysteel   ──┤
-/auto-data:gogoal    ──┘
+数据源 skill (raw)  ──┐
+matrix 构建         ──┼──→ /auto-data:align ──→ /auto-data:dq
+(-m quant_core.matrix)         (三方对齐)         (数据质检)
 ```
 
-- **上游**: 任一数据源 skill (ifind/gild/ricequant/wind/mysteel/gogoal) 完成后触发
-- **下游**: align 通过后，建议执行 dq 做数据质量检测
-- **区别于 dq**: dq 检查的是"数据本身的质量"（日历缺失、重复、趋势），align 检查的是"管线搭建是否合规"（代码/产物/文档是否满足 skill 规范）
+- **上游**: 数据源 skill (raw 拉取) 或 matrix 构建 (`-m quant_core.matrix build`) 完成后触发
+- **下游**: align 通过后, 建议执行 `dq` 做数据质量检测
+- **区别于 dq**: dq 检查"数据本身的质量"(日历缺失/重复/趋势); align 检查"三个事实层是否一致"
+  (class↔md↔parquet 注册状态对齐 + raw README↔parquet 文档对齐)
+- **区别于 scaffold check_matrix**: scaffold 全局审计只取 matrix 三方的 error 级 (不含 raw); 本 skill 全覆盖
 
 ---
 
-## ★ AQH 实现指引 (M1.5b 后)
+## 实现指引
 
-本 skill 在 AQH 中**优先调 quant_core 模块**, 不再用旧 AAQ 内部脚本:
+本 skill **优先调 quant_core 模块**:
 
-```python
-from quant_core.data.align import audit, audit_md_4_sections, regenerate_md_alternatives, write_report
+- 三方对齐 + raw 质检: `quant_core.data.align.{audit, audit_md_4_sections, regenerate_md_alternatives, write_report}`
+- class 抽取 (AST): `quant_core.matrix.meta_sync.extract_matrix_meta`
+- 数据状态 (水位/列): `quant_core.matrix.store.{watermark, list_matrices, matrix_dir}`
+- 目录式布局/temp 元数据 (deep): `quant_core.matrix.MatrixAuditor.audit_roots`
+- class → .md 重投影 (修复 drift): `-m quant_core.matrix build <name>` (走 `meta_sync.md_meta_from_matrix_class` + `md_generator.MatrixMd`)
 
-# 1. 五方一致性审计 (registry / raw / matrix.parquet / matrix.md / CATALOG.md)
-report = audit(matrix_root=".data/matrix",
-               raw_root=".data/raw",
-               registry_path="data/registry.yaml")
-
-# 2. 仅校验 matrix .md 4 节齐
-issues = audit_md_4_sections(matrix_root=".data/matrix")
-
-# 3. 反向回填 4.1/4.2 cross-link (修复发散的 .md)
-n_updated = regenerate_md_alternatives(matrix_root=".data/matrix")
-
-# 4. 落地 align 报告
-write_report(report, root=".data/dq_reports")
-```
-
-**审计维度** (M1.5a 已实现):
-
-1. data/registry.yaml 声明 vs .data/raw/<cache_dir>/ 实际落地 (raw_dir_missing / raw_dir_unregistered)
-2. matrix.parquet vs .md 一一对应 (missing_md / orphan_md)
-3. matrix .md 4 节齐 (md_section_missing)
-4. matrix 命名第 1 段 vs registry sources (matrix_unknown_source)
-5. CATALOG.md 派生与现实一致 (catalog_outdated)
-
-**修复方式**:
-- raw_dir_missing → 调对应源 skill 拉数据 (ifind/gild/ricequant 等)
-- missing_md → 调 matrix skill 重生 .md
-- md_section_missing → 修对应 .md 4 节内容
-- catalog_outdated → 调 quant_core.data.matrix.rebuild_catalog
-- 4.1/4.2 cross-link 散乱 → 调 regenerate_md_alternatives
-
-不再用 AAQ 旧逻辑 (本地脚本扫 pipeline 代码), align 完全由 quant_core 提供。
+**不要**手写 raw/matrix 目录遍历或 .md 解析 —— 上述工具已处理目录式存储、多产出 override、
+文档 stem 跳过、有界深度 raw 遍历 (避免超大分区树退化) 等边界。

@@ -1,6 +1,6 @@
 ---
 name: audit
-description: 全局健康治理审计工具 — 8 项检查 (P11 独立性 / SKILL.md 全覆盖 / marketplace.json + common/private plugin schema / 池索引↔目录 / matrix CATALOG↔文件 / standard 包完整性 / cache 孤儿 / factor quant_core 收敛). 触发词：/auto-scaffold:audit、全局审计、治理巡检
+description: 全局健康治理审计工具 — 8 项检查 (P11 独立性 / SKILL.md 全覆盖 / marketplace.json + common/private plugin schema / 池索引↔目录 / matrix 三方对齐 (class↔md↔parquet) / standard 包完整性 / cache 孤儿 / factor quant_core 收敛). 触发词：/auto-scaffold:audit、全局审计、治理巡检
 argument-hint: [--check all|p11|skills|marketplace|pool|matrix|standard|cache|factor_core] [--strict]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 # ── 流程编排 ──
@@ -31,7 +31,7 @@ skip-allowed: false
 | 2 | **SKILL.md 全覆盖** | 每个 `agent/skills/<domain>/<name>/` 都有 SKILL.md；frontmatter 必填字段齐；正文段落语义结构合规；引用脚本/文档用 wiki-link；页脚关联资源表完整 | yaml.safe_load + schema 校验 + 段落/wiki-link/footer 启发式扫描 |
 | 3 | **marketplace / manifest schema** | Claude 顶层 + 每 plugin 的 marketplace.json; common/private 契约字段; Codex 顶层 + `.codex-plugin/plugin.json` 字段齐 | jsonschema |
 | 4 | **research manifest ↔ 目录** | factor/strategy research per-project manifest 与实际目录一致; StateIndex 实体与文件系统对账 | os.scandir + StateIndex query |
-| 5 | **matrix CATALOG ↔ 文件** | `.data/matrix/CATALOG.md` 列出的 matrix 与实际 `.parquet + .md` 一一对应, 且 .md 4 节强制 | shared/lineage 校验 |
+| 5 | **matrix 三方对齐** | `matrix/<source>/*.py` class ↔ `.data/matrix/<name>.md` ↔ `.parquet` (目录式日文件) 三个事实层一致, 且 .md 4 节强制 | `check_matrix.py` → `quant_core.data.align.audit` (matrix error 级) |
 | 6 | **standard 包完整性** | factor standard 必备 `factor.py`; strategy standard 必备 `strategy.py + SPEC.md + tags.yaml + metrics.json` | StateIndex drift 检测 |
 | 7 | **cache 孤儿** | `.data/factor/result/<style>/<name>/`、`.data/strategy/result/<style>/<name>/` 与 legacy `<user>_<module>_<name>/` 必须能反查到对应 standard 包 / research 条目 | scan + match |
 | 8 | **factor quant_core 收敛** | Web 沙盒/Factor 页/factor_standard CLI/construct 文档不得暴露旧 `horizons`/`Phase A` 入口, 必须使用 `rebalance_period` + `quant_core.factor` 标准产物 | `check_factor_core.py` |
@@ -154,14 +154,18 @@ factor / strategy research 均以 per-project `manifest.json` 为流程路由事
 - StateIndex 聚合 `manifest_path` 与 `pipeline_method`
 - 没有"幽灵条目" (StateIndex 有但目录没有) 也没有"野生条目" (目录有但 StateIndex 无)
 
-### 3.5 matrix CATALOG ↔ 文件
+### 3.5 matrix 三方对齐 (class ↔ .md ↔ .parquet)
 
-`.data/matrix/CATALOG.md` 是派生索引. 校验:
-- 列出的每个 matrix 对应 `.parquet + .md` 都存在
-- 反向: 每个 matrix 文件在 CATALOG 都有条目
-- 每个 `.md` 含 4 节 (`## 来源` / `## 字段` / `## 时间口径` / `## 局限`)
+matrix 已改为独立 class-base 硬注册 (`matrix/<source>/*.py` BaseMatrix 子类 = 事实源,
+`.data/matrix/<name>/` 目录式单日存储). 校验三个事实层一致:
+- **class → 数据**: class 声明 matrix_name 都有 `.data/matrix/<name>/` 落地 (否则 `matrix_not_built`)
+- **数据 → class**: 每个落地 matrix 都有 class 声明 (否则 `matrix_no_class` 孤儿/legacy 残留)
+- **数据 ↔ .md**: 落地产物有同名 `.md` (否则 `missing_md`, error), .md 有落地 (否则 `missing_parquet`)
+- **.md 4 节强制** (`## 1.` / `## 2.` / `## 3.` / `## 4.`) + class 属性无漂移 (`md_class_drift`)
 
-调用 `quant_core.data.align.audit()`.
+调 `check_matrix.py` → `quant_core.data.align.audit()`; scaffold 全局审计只取 **matrix error 级**
+(missing_md / md_section_missing) 为 FAIL, warning (drift/not_built/no_class) 归软提示;
+raw README↔parquet 对齐由 `/auto-data:align` 负责, 不纳入全局审计.
 
 ### 3.6 standard 包完整性
 
@@ -266,7 +270,7 @@ cache 反查:
 | `scripts/check_skills.py` | audit 内部 | §3.2 A frontmatter schema + B 段落结构 + C wiki-link 引用 + D 页脚关联资源表 |
 | `scripts/check_marketplace.py` | audit 内部 | §3.3 marketplace.json schema |
 | `scripts/check_pool.py` | audit 内部 | §3.4 池索引 ↔ 目录 |
-| `scripts/check_matrix.py` | audit 内部 | §3.5 调 quant_core.data.align |
+| `scripts/check_matrix.py` | audit 内部 | §3.5 matrix 三方对齐 (调 quant_core.data.align) |
 | `scripts/check_standard.py` | audit 内部 | §3.6 standard 包完整性 |
 | `scripts/check_cache.py` | audit 内部 | §3.7 cache 孤儿 |
 | `scripts/check_factor_core.py` | audit 内部 | §3.8 factor quant_core 收敛 |

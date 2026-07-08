@@ -864,11 +864,12 @@ def format_report(results: list[CheckResult], mode: str, scope: str) -> str:
 
 
 def save_report(report: str, mode: str, scope: str) -> Path:
-    """保存报告到 .data/raw/dq_reports/。"""
-    REPORT_DIR.mkdir(parents=True, exist_ok=True)
+    """保存报告到 logs/dq_reports/dq/ (不落 .data, 避免污染数据源)。"""
+    out_dir = REPORT_DIR / "dq"
+    out_dir.mkdir(parents=True, exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     filename = f"{mode}_{scope}_{ts}.md"
-    path = REPORT_DIR / filename
+    path = out_dir / filename
     path.write_text(report, encoding="utf-8")
     return path
 

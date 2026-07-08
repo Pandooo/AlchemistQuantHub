@@ -242,8 +242,8 @@ def check(
     raise ValueError(f"未知 mode: {mode!r}")
 
 
-def write_report(report: DQReport, root: str | Path = ".data/dq_reports") -> Path:
-    """落地 DQReport 到 .data/dq_reports/<matrix>__<yyyy-mm-dd>.json"""
+def write_report(report: DQReport, root: str | Path = "logs/dq_reports/dq") -> Path:
+    """落地 DQReport 到 logs/dq_reports/dq/<matrix>__<yyyy-mm-dd>.json (不落 .data, 避免污染数据源)"""
     root_path = Path(root)
     root_path.mkdir(parents=True, exist_ok=True)
     date_part = report.timestamp[:10]
