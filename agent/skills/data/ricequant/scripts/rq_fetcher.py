@@ -46,8 +46,14 @@ _current_acct_idx = 0
 
 
 def _init_rq(account_idx: int = None):
-    """初始化米筐连接。支持指定账号索引，或自动选择可用账号。"""
+    """初始化米筐连接。支持指定账号索引，或自动选择可用账号。
+
+    account_idx=None 时先读 env ``AQH__RICEQUANT__PINNED_ACCOUNT``
+    (rq_parallel 多进程 worker 绑定穿透), 再回退全局活跃账号。
+    """
     global _rq, _current_acct_idx
+    import os
+
     import rqdatac
     from rq_quota import load_license_keys, get_active_account_idx, set_active_account_idx
 
@@ -57,6 +63,11 @@ def _init_rq(account_idx: int = None):
             rqdatac.init()
             _rq = rqdatac
         return _rq
+
+    if account_idx is None:
+        raw = os.environ.get("AQH__RICEQUANT__PINNED_ACCOUNT", "")
+        if raw.isdigit():
+            account_idx = int(raw)
 
     if account_idx is not None:
         idx = account_idx
@@ -76,8 +87,24 @@ def _init_rq(account_idx: int = None):
 
 
 def _switch_account() -> bool:
-    """当前账号配额耗尽时切换到下一个可用账号。返回是否成功。"""
+    """当前账号配额耗尽时切换到下一个可用账号。返回是否成功。
+
+    pinned worker (env 绑定) 走 rq_parallel.rebind_account 确定性打散;
+    非绑定模式保持 try_switch_account (切到首个可用)。
+    """
+    import os
+
     from rq_quota import try_switch_account, get_active_account_idx
+
+    if os.environ.get("AQH__RICEQUANT__PINNED_ACCOUNT", "").isdigit():
+        import rq_parallel
+
+        new_idx = rq_parallel.rebind_account()
+        if new_idx is None:
+            return False
+        _init_rq(new_idx)
+        return True
+
     if try_switch_account():
         _init_rq(get_active_account_idx())
         return True
@@ -184,12 +211,29 @@ def _ensure_dataset_dir(dataset: str) -> Path:
 
 
 def _write_parquet(df: pd.DataFrame, path: Path, dedup_keys: list = None):
-    """写入 parquet，自动去重和合并已有数据。"""
+    """写入 parquet，自动去重和合并已有数据。
+
+    ★ 原子性 (2026-07-07 事故修复): 直接 pq.write_table 覆盖目标, 进程被杀
+    会留下截断文件; 下次合并读 existing 失败又静默当"无旧数据"从零重建 →
+    cn_cs_quote_1m/2026.parquet 1.3 亿行被 4.8MB 覆盖 (靠 OSS 副本恢复)。
+    现在: ① existing 损坏 → 显式抛错, 指引人工从 OSS/池侧恢复, 绝不静默重建;
+    ② 写入走 tmp + os.replace, kill 任意时刻旧文件完好。
+    """
+    import os
+    import tempfile
+
     if df.empty:
         return
 
     if path.exists():
-        existing = pd.read_parquet(path)
+        try:
+            existing = pd.read_parquet(path)
+        except Exception as exc:
+            raise RuntimeError(
+                f"{path} 已存在但读取失败 ({exc}); 疑似上次写入中断留下的损坏文件。"
+                f"拒绝静默覆盖 — 请先从 OSS/池侧恢复该文件 "
+                f"(rclone copyto oss:.../{path.name}) 或人工确认后删除再重跑"
+            ) from exc
         df = pd.concat([existing, df], ignore_index=True)
 
     if dedup_keys and all(k in df.columns for k in dedup_keys):
@@ -198,7 +242,14 @@ def _write_parquet(df: pd.DataFrame, path: Path, dedup_keys: list = None):
     df = df.sort_values(by=dedup_keys or df.columns[:2].tolist())
 
     table = pa.Table.from_pandas(df, preserve_index=False)
-    pq.write_table(table, str(path), compression="snappy")
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.stem}_", suffix=".parquet.tmp", dir=path.parent)
+    os.close(fd)
+    tmp = Path(tmp_name)
+    try:
+        pq.write_table(table, str(tmp), compression="snappy")
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def _partition_by_year(df: pd.DataFrame, date_col: str, dataset_dir: Path,

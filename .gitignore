@@ -67,6 +67,8 @@ agent/skills/data/**/.session.json
 .cache/
 tests/*
 !tests/*.py
+!tests/matrix/
+!tests/matrix/*.py
 !tests/smoke/
 !tests/smoke/*.py
 !tests/quant_core/

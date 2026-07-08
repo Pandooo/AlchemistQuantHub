@@ -22,6 +22,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
 from quant_core.data.matrix import MatrixAdapter, MatrixBuilder, MatrixCatalog
+from quant_core.matrix import store
 from quant_core.runtime.paths import data_root, factor_result_root
 from web.backend.agent_runtime import AgentEngine, extract_agent_text, get_default_agent_engine, run_one_shot
 
@@ -150,6 +151,18 @@ def _mtime_str(p: Path) -> str:
         return datetime.fromtimestamp(p.stat().st_mtime).strftime("%Y-%m-%d")
     except OSError:
         return ""
+
+
+def _matrix_mtime_str(p: Path) -> str:
+    """matrix 数据 mtime 展示: 目录式取日文件 max, legacy 单文件取自身。"""
+    if p.is_dir():
+        files = store.list_day_files(p)
+        if files:
+            try:
+                return datetime.fromtimestamp(max(f.stat().st_mtime for f in files)).strftime("%Y-%m-%d")
+            except OSError:
+                return ""
+    return _mtime_str(p)
 
 
 def _mtime_iso(p: Path) -> str:
@@ -397,7 +410,7 @@ async def matrices(q: str = Query("", description="search")):
             rows = meta["rows"]
             cols = meta["cols"]
             size_mb = round(meta["size_bytes"] / 1024**2, 1)
-            mtime = _mtime_str(pq_path)
+            mtime = _matrix_mtime_str(pq_path)
         except Exception:
             rows, cols, size_mb, mtime = 0, 0, 0.0, ""
 
@@ -422,22 +435,33 @@ async def matrices(q: str = Query("", description="search")):
             "matrix_class": matrix_class,
         })
 
-    # temp matrices
+    # temp matrices (目录式优先 + 迁移窗口 legacy 单文件)
     if TEMP_MATRIX_DIR.exists():
-        for pq in sorted(TEMP_MATRIX_DIR.glob("*.parquet")):
-            name = pq.stem
+        temp_storages = {
+            n: store.matrix_dir(TEMP_MATRIX_DIR, n) for n in store.list_matrices(TEMP_MATRIX_DIR)
+        }
+        for pq in TEMP_MATRIX_DIR.glob("*.parquet"):
+            temp_storages.setdefault(pq.stem, pq)
+        for name, storage in sorted(temp_storages.items()):
             if q and q.lower() not in name.lower():
                 continue
-            md_path = pq.with_suffix(".md")
+            md_path = TEMP_MATRIX_DIR / f"{name}.md"
             md_info = _parse_matrix_md(md_path)
 
             try:
                 import pyarrow.parquet as _pq
-                pf = _pq.ParquetFile(pq)
-                rows = pf.metadata.num_rows
-                cols = pf.metadata.num_columns
-                size_mb = round(pq.stat().st_size / 1024**2, 1)
-                mtime = _mtime_str(pq)
+                if storage.is_dir():
+                    day_files = store.list_day_files(storage)
+                    rows = sum(_pq.read_metadata(str(f)).num_rows for f in day_files)
+                    schema = store.last_file_schema(storage)
+                    cols = len(schema.names) if schema is not None else 0
+                    size_mb = round(sum(f.stat().st_size for f in day_files) / 1024**2, 1)
+                else:
+                    pf = _pq.ParquetFile(storage)
+                    rows = pf.metadata.num_rows
+                    cols = pf.metadata.num_columns
+                    size_mb = round(storage.stat().st_size / 1024**2, 1)
+                mtime = _matrix_mtime_str(storage)
             except Exception:
                 rows, cols, size_mb, mtime = 0, 0, 0.0, ""
 
@@ -495,7 +519,7 @@ async def matrix_detail(name: str):
         "rows": rows,
         "cols": cols,
         "size_mb": size_mb,
-        "mtime": _mtime_str(pq_path),
+        "mtime": _matrix_mtime_str(pq_path),
         "first_date": first_date,
         "last_date": last_date,
         "md_content": md_content,
@@ -1107,7 +1131,7 @@ async def factor_data_status():
         for dep in matrix_deps:
             pq, md = _matrix_asset_paths(dep)
             exists = adapter.exists(dep)
-            mtime = _mtime_str(pq) if exists else ""
+            mtime = _matrix_mtime_str(pq) if exists else ""
             md_info = _parse_matrix_md(md) if exists else {}
             watermark = _watermark_from_time_range(str(md_info.get("time_range", "")))
             if watermark:

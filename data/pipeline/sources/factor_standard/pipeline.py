@@ -40,6 +40,14 @@ logger = logging.getLogger(__name__)
 
 # Web Run 按钮触发的 pipeline 进度埋点 — 通过 env AQH_RUN_ID 单向透传, 不修改主流程签名.
 # 缺 env 或模块不可用时静默, 保持本管线在 CLI / cron 场景的纯净.
+def _matrix_storage_exists(matrix_name: str) -> bool:
+    """base matrix 存在性 (目录式单日存储 + 迁移窗口旧单文件)。"""
+    from quant_core.matrix import store
+
+    root = _PROJECT_ROOT / ".data" / "matrix"
+    return store.exists(store.matrix_dir(root, matrix_name)) or (root / f"{matrix_name}.parquet").exists()
+
+
 def _emit_progress(step_key: str, message: str = "", *, payload: dict | None = None, increment: int = 1) -> None:
     run_id = os.environ.get("AQH_RUN_ID")
     if not run_id:
@@ -1996,9 +2004,7 @@ class FactorStandardPipeline:
         calendar_end = self._matrix_visibility_end(calendar_matrix)
         recent_calendar: list[pd.Timestamp] = []
         try:
-            idx = pd.read_parquet(
-                Path(adapter.matrix_root) / f"{calendar_matrix}.parquet", columns=[]
-            ).index
+            idx = adapter.load_frame(calendar_matrix, columns=[], warn_stale=False).index
             level = "ann_date" if "ann_date" in (idx.names or []) else (idx.names or [None])[0]
             cal = pd.to_datetime(idx.get_level_values(level)).unique().sort_values()
             recent_calendar = list(cal[-60:])
@@ -2404,7 +2410,7 @@ class FactorStandardPipeline:
             rq_matrix_name = None
         matrix_name = (
             rq_matrix_name
-            if rq_matrix_name and (_PROJECT_ROOT / ".data" / "matrix" / f"{rq_matrix_name}.parquet").exists()
+            if rq_matrix_name and _matrix_storage_exists(rq_matrix_name)
             else fallback_matrix_name
         )
         if matrix_name is None:

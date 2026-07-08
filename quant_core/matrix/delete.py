@@ -65,14 +65,17 @@ class MatrixDeleter:
         _validate_name(name)
         layer = "temp_matrix" if is_temp_matrix_name(name) else "matrix"
         root = self.temp_matrix_root if layer == "temp_matrix" else self.matrix_root
-        parquet = root / f"{name}.parquet"
+        matrix_dir = root / name  # 目录式存储 (日文件在其下)
+        legacy_parquet = root / f"{name}.parquet"  # 迁移窗口旧单文件
         md = root / f"{name}.md"
-        existing = tuple(str(p) for p in (parquet, md) if p.exists())
+        existing = tuple(
+            str(p) for p in (matrix_dir, legacy_parquet, md) if p.exists()
+        )
         deprecated = _metadata_is_deprecated(md)
         return MatrixDeletePlan(
             name=name,
             layer=layer,
-            parquet_path=str(parquet),
+            parquet_path=str(matrix_dir),
             md_path=str(md),
             existing_paths=existing,
             deprecated=deprecated,
@@ -94,10 +97,15 @@ class MatrixDeleter:
             raise MatrixDeleteError(
                 f"base matrix {name!r} 未标 deprecated, 删除需显式 allow_active=True"
             )
+        import shutil
+
         deleted: list[str] = []
         for value in plan.existing_paths:
             path = Path(value)
-            if path.exists():
+            if path.is_dir():
+                shutil.rmtree(path)
+                deleted.append(str(path))
+            elif path.exists():
                 path.unlink()
                 deleted.append(str(path))
         catalog_path = None

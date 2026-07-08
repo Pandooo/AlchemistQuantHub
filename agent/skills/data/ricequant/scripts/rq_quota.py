@@ -14,11 +14,48 @@
 
 import json
 import sys
+import threading
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[5]
 QUOTA_DIR = PROJECT_ROOT / ".data" / "raw" / "ricequant" / ".quota"
+QUOTA_LOCK_PATH = QUOTA_DIR / "quota.lock"
+
+# ─── 跨进程锁 (2026-07 下沉到本模块) ─────────────────────────────────
+# record_batch / mark_api_exhausted 是 read-modify-write, 多进程并发会丢更新。
+# 锁在本模块内部收口后, pipeline (QuotaManager) 与 rq_fetcher 两套体系自动互斥,
+# 调用方不需要 (也不应该) 再自行包锁。
+# 重入计数用 threading.local: flock 对同进程内的第二个 fd 同样互斥,
+# 同线程嵌套调用 (如未来 record 内部触发 mark) 不加计数会自锁死。
+
+_lock_state = threading.local()
+
+
+@contextmanager
+def _quota_lock():
+    """fcntl 跨进程互斥 + 同线程重入。保护 .quota/*.json 的读改写全过程。"""
+    import fcntl
+
+    depth = getattr(_lock_state, "depth", 0)
+    if depth > 0:
+        _lock_state.depth = depth + 1
+        try:
+            yield
+        finally:
+            _lock_state.depth -= 1
+        return
+
+    QUOTA_LOCK_PATH.parent.mkdir(parents=True, exist_ok=True)
+    with QUOTA_LOCK_PATH.open("a+") as f:
+        fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+        _lock_state.depth = 1
+        try:
+            yield
+        finally:
+            _lock_state.depth = 0
+            fcntl.flock(f.fileno(), fcntl.LOCK_UN)
 
 DAILY_LIMIT_BYTES = 1_073_741_824  # default per-account quota
 ACCOUNT_LIMIT_BYTES: list[int] = []
@@ -177,11 +214,21 @@ def _save_acct_day(data: dict):
 
 
 def _atomic_write(path: Path, data: dict):
-    """原子写入 JSON，防止并发写入导致文件损坏。"""
+    """原子写入 JSON，防止并发写入导致文件损坏。
+
+    tmp 名用 mkstemp 唯一化: 固定 `.tmp` 名在多进程并发时会互相覆盖半成品。
+    """
+    import os
     import tempfile
-    tmp = path.with_suffix(".tmp")
-    tmp.write_bytes(json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8"))
-    tmp.replace(path)
+
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.stem}_", suffix=".tmp", dir=path.parent)
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8"))
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def _load_day(day: str = None) -> dict:
@@ -261,34 +308,36 @@ def _acct_level(acct: dict) -> str:
 
 def mark_api_exhausted(acct_idx: int = None):
     """API 端确认 Quota exceeded → 显式标记该账号当日耗尽 (gate 唯一事实源)。"""
-    acct = _load_acct_day(acct_idx)
-    acct["api_exhausted"] = True
-    acct["api_exhausted_at"] = datetime.now().isoformat(timespec="seconds")
-    _save_acct_day(acct)
-    _save_global_day()
+    with _quota_lock():
+        acct = _load_acct_day(acct_idx)
+        acct["api_exhausted"] = True
+        acct["api_exhausted_at"] = datetime.now().isoformat(timespec="seconds")
+        _save_acct_day(acct)
+        _save_global_day()
 
 
 def record_batch(api: str, dataset: str, symbols_count: int,
                  rows_fetched: int, bytes_estimated: int):
     """记录一次取数批次的配额消耗 (记到当前活跃账号)。"""
-    data = _load_acct_day()
-    limit = get_daily_limit_bytes(data.get("account_idx", _active_account_idx))
-    batch = {
-        "timestamp": datetime.now().isoformat(timespec="seconds"),
-        "api": api,
-        "dataset": dataset,
-        "symbols_count": int(symbols_count),
-        "rows_fetched": int(rows_fetched),
-        "bytes_estimated": int(bytes_estimated),
-        "cumulative_bytes": int(data["total_bytes"] + bytes_estimated),
-    }
-    data["batches"].append(batch)
-    data["total_bytes"] += bytes_estimated
-    data["quota_limit"] = limit
-    data["usage_pct"] = round(data["total_bytes"] / limit, 4) if limit > 0 else 0.0
-    _save_acct_day(data)
-    _save_global_day()
-    return check_level()
+    with _quota_lock():
+        data = _load_acct_day()
+        limit = get_daily_limit_bytes(data.get("account_idx", _active_account_idx))
+        batch = {
+            "timestamp": datetime.now().isoformat(timespec="seconds"),
+            "api": api,
+            "dataset": dataset,
+            "symbols_count": int(symbols_count),
+            "rows_fetched": int(rows_fetched),
+            "bytes_estimated": int(bytes_estimated),
+            "cumulative_bytes": int(data["total_bytes"] + bytes_estimated),
+        }
+        data["batches"].append(batch)
+        data["total_bytes"] += bytes_estimated
+        data["quota_limit"] = limit
+        data["usage_pct"] = round(data["total_bytes"] / limit, 4) if limit > 0 else 0.0
+        _save_acct_day(data)
+        _save_global_day()
+        return check_level()
 
 
 def check_level(data: dict = None) -> str:
@@ -315,12 +364,14 @@ def get_total_remaining_all() -> int:
 
 def find_available_account() -> int | None:
     """找到第一个未被 API 标记耗尽的账号。返回 idx 或 None。"""
+    available = list_available_accounts()
+    return available[0] if available else None
+
+
+def list_available_accounts() -> list[int]:
+    """全部未被 API 标记耗尽的账号 idx (升序); 多 worker 重绑打散用。"""
     n = get_account_count() or 1
-    for i in range(n):
-        acct = _load_acct_day(i)
-        if not acct.get("api_exhausted"):
-            return i
-    return None
+    return [i for i in range(n) if not _load_acct_day(i).get("api_exhausted")]
 
 
 def try_switch_account() -> bool:
@@ -450,7 +501,8 @@ def sync_from_api():
             acct["api_bytes_limit"] = quota.get("bytes_limit", limit)
             acct["api_remaining_days"] = quota.get("remaining_days")
             acct["api_license_type"] = quota.get("license_type")
-            _save_acct_day(acct)
+            with _quota_lock():
+                _save_acct_day(acct)
         return quota
     except Exception as e:
         return {"error": str(e)}

@@ -235,8 +235,13 @@ class MatrixClassRegistry:
         Returns:
             {"migrating": [...已存在, 属迁移], "new": [...新增]}
         """
+        from quant_core.matrix import store
+
         root = Path(matrix_root)
-        existing = {p.stem for p in root.glob("*.parquet")} if root.exists() else set()
+        existing: set[str] = set()
+        if root.exists():
+            existing = set(store.list_matrices(root))
+            existing.update(p.stem for p in root.glob("*.parquet"))  # 迁移窗口 legacy
         migrating, new = [], []
         for entry in self._entries:
             (migrating if entry.matrix_name in existing else new).append(entry.matrix_name)

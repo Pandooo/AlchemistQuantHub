@@ -920,10 +920,22 @@ def _scan_matrix_root(
 ) -> int:
     if not root.exists():
         return 0
+    from quant_core.matrix import store
+
     class_paths = class_paths or {}
     count = 0
+
+    # 目录式 (新布局): source_path 用目录相对路径, mtime 从日文件聚合 (max)
+    records: dict[str, tuple[str, float]] = {}
+    for name in store.list_matrices(root):
+        day_files = store.list_day_files(store.matrix_dir(root, name))
+        mtime = max(f.stat().st_mtime for f in day_files)
+        records[name] = (f"{source_prefix}/{name}", mtime)
+    # 迁移窗口 legacy 单文件 (目录式优先, 并存时以目录为准)
     for pq in root.glob("*.parquet"):
-        name = pq.stem
+        records.setdefault(pq.stem, (f"{source_prefix}/{pq.name}", pq.stat().st_mtime))
+
+    for name, (data_pattern, data_mtime) in sorted(records.items()):
         try:
             entity = session.query(Entity).filter_by(
                 entity_type=entity_type,
@@ -939,12 +951,13 @@ def _scan_matrix_root(
                 session.add(entity)
 
             entity.display_name = name
-            entity.source_path = f"{source_prefix}/{pq.name}"
-            entity.code_file_mtime = pq.stat().st_mtime
+            entity.source_path = data_pattern
+            entity.code_file_mtime = data_mtime
             entity.scanned_at = now
 
             # ★ 富化: 解析 .md 拿 owner_code/upstream + 关联 class 代码事实源 (matrix 无类型区分)
-            md_meta = _read_matrix_md_meta(pq.with_suffix(".md"))
+            md_path = root / f"{name}.md"
+            md_meta = _read_matrix_md_meta(md_path)
             if md_meta.get("owner_code"):
                 entity.author = md_meta["owner_code"]
             code_path = class_paths.get(name)
@@ -965,12 +978,11 @@ def _scan_matrix_root(
             session.add(EntityArtifact(
                 entity_id=entity.id,
                 artifact_type="data",
-                path_pattern=f"{source_prefix}/{pq.name}",
-                file_mtime=pq.stat().st_mtime,
+                path_pattern=data_pattern,
+                file_mtime=data_mtime,
                 file_exists=1,
                 scanned_at=now,
             ))
-            md_path = pq.with_suffix(".md")
             session.query(EntityArtifact).filter_by(
                 entity_id=entity.id,
                 artifact_type="metadata",
@@ -985,7 +997,7 @@ def _scan_matrix_root(
             ))
             count += 1
         except Exception:
-            logger.exception("scan %s %s failed", entity_type, pq)
+            logger.exception("scan %s %s failed", entity_type, name)
     return count
 
 
@@ -1039,15 +1051,24 @@ def scan_raw() -> int:
 
 
 def _prune_missing_type(session, entity_type: str, root: Path, suffix: str) -> int:
-    """删除文件已不存在的实体."""
+    """删除文件已不存在的实体 (matrix 目录式 + 迁移窗口旧单文件双读判断)."""
+    from quant_core.matrix import store
+
     pruned = 0
     entities = session.query(Entity).filter_by(entity_type=entity_type).all()
     for ent in entities:
-        if ent.source_path:
-            full = _PROJECT_ROOT / ent.source_path
-            if not full.exists():
-                session.delete(ent)
-                pruned += 1
+        if not ent.source_path:
+            continue
+        full = _PROJECT_ROOT / ent.source_path
+        if full.exists():
+            continue
+        # source_path 记录的布局不存在时, 按 matrix 名做目录式/旧单文件双读兜底,
+        # 避免布局迁移瞬间误清仍存在的实体
+        name = Path(ent.source_path).name.removesuffix(suffix)
+        if store.exists(store.matrix_dir(root, name)) or (root / f"{name}{suffix}").exists():
+            continue
+        session.delete(ent)
+        pruned += 1
     return pruned
 
 

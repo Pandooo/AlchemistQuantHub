@@ -33,6 +33,28 @@ def _setup_logging():
     )
 
 
+def _resolve_legacy_factor_workers(
+    *,
+    scheduler: str,
+    layout: str,
+    workers: int | None,
+    category_workers: int | None,
+) -> tuple[int, int]:
+    """旧并行参数兼容: subtask 调度下显式传入 --workers/--category-workers 打印弃用告警并忽略。
+
+    chunk 布局不走 subtask 调度 (沿用旧路径), workers 仍生效, 不告警。
+    """
+    if scheduler == "subtask" and layout != "chunk" and (workers is not None or category_workers is not None):
+        click.echo(
+            "⚠️ deprecation: --workers/--category-workers 仅 --scheduler category (或 chunk 布局) 生效, "
+            "subtask 调度下已忽略, 请改用 --pool-workers",
+            err=True,
+        )
+        workers = None
+        category_workers = None
+    return (1 if workers is None else workers, 4 if category_workers is None else category_workers)
+
+
 @click.group()
 def cli():
     """米筐 RiceQuant 数据管线"""
@@ -218,8 +240,12 @@ def backfill_wide_columns(
 @click.option("--category", "categories", multiple=True, help="仅运行指定因子分类；可重复传入或逗号分隔")
 @click.option("--limit-categories", type=int, default=None, help="仅运行前 N 个因子分类，用于 smoke/续跑")
 @click.option("--limit-chunks", type=int, default=None, help="chunk 布局下仅运行前 N 个字段 chunk")
-@click.option("--workers", type=int, default=1, show_default=True, help="同一分类内股票 batch 并行进程数")
-@click.option("--category-workers", type=int, default=4, show_default=True, help="category 布局下并行下载的分类进程数")
+@click.option("--scheduler", type=click.Choice(["subtask", "category"]), default="subtask", show_default=True,
+              help="调度方式: subtask=子任务池动态分派 (默认); category=旧路径整分类分进程 (回退开关)")
+@click.option("--pool-workers", type=int, default=0, show_default=True,
+              help="subtask 调度进程池大小; 0=按 settings ricequant.parallel 自动 (账号数×2)")
+@click.option("--workers", type=int, default=None, help="[category/chunk 调度] 同一分类内股票 batch 并行进程数 (默认 1)")
+@click.option("--category-workers", type=int, default=None, help="[category 调度] 并行下载的分类进程数 (默认 4)")
 @click.option("--force", is_flag=True, help="忽略已有 schema，强制重拉")
 def run_all_factors(
     years: tuple[int, ...],
@@ -232,14 +258,19 @@ def run_all_factors(
     categories: tuple[str, ...],
     limit_categories: int | None,
     limit_chunks: int | None,
-    workers: int,
-    category_workers: int,
+    scheduler: str,
+    pool_workers: int,
+    workers: int | None,
+    category_workers: int | None,
     force: bool,
 ):
     """按因子分类维护 RQData get_factor 全量 A 股日频因子。"""
     _setup_logging()
     from data.pipeline.sources.ricequant.pipeline import RqPipeline
 
+    workers, category_workers = _resolve_legacy_factor_workers(
+        scheduler=scheduler, layout=layout, workers=workers, category_workers=category_workers,
+    )
     pipeline = RqPipeline()
     result = pipeline.run_all_factors(
         years=list(years) or None,
@@ -254,12 +285,15 @@ def run_all_factors(
         limit_chunks=limit_chunks,
         workers=workers,
         category_workers=category_workers,
+        scheduler=scheduler,
+        pool_workers=pool_workers,
         force=force,
     )
     click.echo(
         f"全量因子下载结束: factors={result['factor_count']:,} "
         f"pipelines={result.get('pipeline_count', result['chunk_count'])} "
-        f"category_workers={result.get('category_workers', category_workers)} "
+        f"scheduler={result.get('scheduler', scheduler)} "
+        f"pool_workers={result.get('pool_workers', pool_workers)} "
         f"completed={len(result['completed'])} "
         f"skipped={len(result['skipped'])} empty={len(result['empty'])} "
         f"quota_stopped={result['quota_stopped']}"
@@ -275,8 +309,12 @@ def run_all_factors(
 @click.option("--category", "categories", multiple=True, help="仅更新指定因子分类；可重复传入或逗号分隔")
 @click.option("--limit-categories", type=int, default=None, help="仅更新前 N 个因子分类，用于 smoke/续跑")
 @click.option("--limit-chunks", type=int, default=None, help="chunk 布局下仅运行前 N 个字段 chunk")
-@click.option("--workers", type=int, default=1, show_default=True, help="同一分类内股票 batch 并行进程数")
-@click.option("--category-workers", type=int, default=4, show_default=True, help="category 布局下并行下载的分类进程数")
+@click.option("--scheduler", type=click.Choice(["subtask", "category"]), default="subtask", show_default=True,
+              help="调度方式: subtask=子任务池动态分派 (默认); category=旧路径整分类分进程 (回退开关)")
+@click.option("--pool-workers", type=int, default=0, show_default=True,
+              help="subtask 调度进程池大小; 0=按 settings ricequant.parallel 自动 (账号数×2)")
+@click.option("--workers", type=int, default=None, help="[category/chunk 调度] 同一分类内股票 batch 并行进程数 (默认 1)")
+@click.option("--category-workers", type=int, default=None, help="[category 调度] 并行下载的分类进程数 (默认 4)")
 def update_all_factors(
     years: tuple[int, ...],
     field_chunk_size: int,
@@ -286,13 +324,18 @@ def update_all_factors(
     categories: tuple[str, ...],
     limit_categories: int | None,
     limit_chunks: int | None,
-    workers: int,
-    category_workers: int,
+    scheduler: str,
+    pool_workers: int,
+    workers: int | None,
+    category_workers: int | None,
 ):
     """按因子分类增量刷新 RQData get_factor 全量 A 股日频因子。"""
     _setup_logging()
     from data.pipeline.sources.ricequant.pipeline import RqPipeline
 
+    workers, category_workers = _resolve_legacy_factor_workers(
+        scheduler=scheduler, layout=layout, workers=workers, category_workers=category_workers,
+    )
     pipeline = RqPipeline()
     result = pipeline.update_all_factors(
         years=list(years) or None,
@@ -305,11 +348,14 @@ def update_all_factors(
         limit_chunks=limit_chunks,
         workers=workers,
         category_workers=category_workers,
+        scheduler=scheduler,
+        pool_workers=pool_workers,
     )
     click.echo(
         f"全量因子增量刷新结束: factors={result['factor_count']:,} "
         f"pipelines={result.get('pipeline_count', result['chunk_count'])} "
-        f"category_workers={result.get('category_workers', category_workers)} "
+        f"scheduler={result.get('scheduler', scheduler)} "
+        f"pool_workers={result.get('pool_workers', pool_workers)} "
         f"completed={len(result['completed'])} "
         f"skipped={len(result['skipped'])} empty={len(result['empty'])} "
         f"quota_stopped={result['quota_stopped']}"

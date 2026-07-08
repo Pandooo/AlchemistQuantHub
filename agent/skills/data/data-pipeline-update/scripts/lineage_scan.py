@@ -26,6 +26,7 @@ from quant_core.data.adapter.time_consistency import (
     _matrix_watermark,
     _raw_watermark,
 )
+from quant_core.matrix import store
 
 WIKI_RAW_RE = re.compile(r"\[\[raw/([^|\]]+)")
 PLAIN_RAW_RE = re.compile(r"(\.data/raw/[^\s,;，；]+)")
@@ -152,8 +153,21 @@ def _parse_raw_paths(md_path: Path, project_root: Path) -> tuple[list[Path], lis
 
 @lru_cache(maxsize=None)
 def _cached_matrix_watermark(path_text: str) -> str | None:
-    value = _matrix_watermark(Path(path_text))
+    path = Path(path_text)
+    if path.is_dir():
+        value = store.watermark(path)  # 目录式 O(1): max 日文件名, 不读数据
+    else:
+        value = _matrix_watermark(path)  # 迁移窗口 legacy 单文件
     return value.date().isoformat() if value is not None else None
+
+
+def _matrix_data_mtime(matrix_path: Path) -> float:
+    """matrix 数据 mtime: 目录式取日文件 max, legacy 单文件取自身。"""
+    if matrix_path.is_dir():
+        files = store.list_day_files(matrix_path)
+        if files:
+            return max(f.stat().st_mtime for f in files)
+    return matrix_path.stat().st_mtime
 
 
 @lru_cache(maxsize=None)
@@ -171,7 +185,7 @@ def _cached_mtime(path_text: str) -> float | None:
 def _calendar_watermark_through_today(path_text: str) -> str | None:
     path = Path(path_text)
     try:
-        df = pd.read_parquet(path)
+        df = store.read_all(path) if path.is_dir() else pd.read_parquet(path)
     except Exception:  # noqa: BLE001
         return None
     if isinstance(df.index, pd.MultiIndex):
@@ -190,14 +204,25 @@ def _calendar_watermark_through_today(path_text: str) -> str | None:
     return dates.max().date().isoformat()
 
 
+def _matrix_storage_path(matrix_root: Path, name: str) -> Path | None:
+    """目录式 (新) 优先, 迁移窗口旧单文件 fallback; 均不存在返回 None。"""
+    matrix_dir = store.matrix_dir(matrix_root, name)
+    if store.exists(matrix_dir):
+        return matrix_dir
+    legacy = matrix_root / f"{name}.parquet"
+    if legacy.exists():
+        return legacy
+    return None
+
+
 def _latest_market_data_watermark(project_root: Path) -> str | None:
     matrix_root = project_root / ".data" / "matrix"
     for name in (
         "ricequant_cn_all_market_trading_calendar_1d_is_open",
         "wind_cn_all_market_trading_calendar_1d_is_open",
     ):
-        path = matrix_root / f"{name}.parquet"
-        if path.exists():
+        path = _matrix_storage_path(matrix_root, name)
+        if path is not None:
             try:
                 watermark = _calendar_watermark_through_today(str(path))
                 if watermark:
@@ -209,8 +234,8 @@ def _latest_market_data_watermark(project_root: Path) -> str | None:
         "wind_cn_eq_stock_mktinfo_1d_s_dq_close",
         "gild_cn_eq_stock_quote_1d_close",
     ):
-        path = matrix_root / f"{name}.parquet"
-        if path.exists():
+        path = _matrix_storage_path(matrix_root, name)
+        if path is not None:
             try:
                 return _cached_matrix_watermark(str(path))
             except Exception:  # noqa: BLE001
@@ -230,7 +255,7 @@ def _stale_issues(
 ) -> tuple[list[str], list[dict[str, Any]]]:
     issues: list[str] = []
     raw_stats: list[dict[str, Any]] = []
-    matrix_mtime = matrix_path.stat().st_mtime
+    matrix_mtime = _matrix_data_mtime(matrix_path)
     matrix_wm = pd.Timestamp(matrix_watermark) if matrix_watermark else None
 
     for raw_path in raw_paths:
@@ -279,10 +304,13 @@ def _stale_issues(
 def scan(project_root: Path, *, include_watermark: bool = True) -> dict[str, Any]:
     matrix_root = project_root / ".data" / "matrix"
     parquets = {
-        path.stem: path
-        for path in matrix_root.glob("*.parquet")
-        if not path.stem.startswith("temp_")
+        name: store.matrix_dir(matrix_root, name)
+        for name in store.list_matrices(matrix_root)
+        if not name.startswith("temp_")
     }
+    for path in matrix_root.glob("*.parquet"):  # 迁移窗口 legacy (目录式优先)
+        if not path.stem.startswith("temp_"):
+            parquets.setdefault(path.stem, path)
     mds = {
         path.stem: path
         for path in matrix_root.glob("*.md")

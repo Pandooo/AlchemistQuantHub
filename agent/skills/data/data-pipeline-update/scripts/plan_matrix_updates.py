@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lineage_scan
 
 from quant_core.data.adapter.matrix_governance import parse_temp_matrix_metadata
+from quant_core.matrix import store
 
 
 def _load_registry(path: Path) -> dict[str, Any]:
@@ -146,8 +147,9 @@ def _apply_calendar_anchor_guard(node: dict[str, Any], project_root: Path) -> No
     target = node.get("target_watermark")
     if not anchor or not target:
         return
-    anchor_path = project_root / ".data" / "matrix" / f"{anchor}.parquet"
-    if not anchor_path.exists():
+    # 目录式优先 + 迁移窗口旧单文件双读
+    anchor_path = lineage_scan._matrix_storage_path(project_root / ".data" / "matrix", anchor)
+    if anchor_path is None:
         return
     anchor_watermark = lineage_scan._cached_matrix_watermark(str(anchor_path))
     if anchor_watermark and str(target) > str(anchor_watermark):
@@ -174,24 +176,32 @@ def _scan_temp_matrix_nodes(
     if not temp_root.exists() or not changed_matrix_codes:
         return [], []
 
+    temp_storages = {
+        name: store.matrix_dir(temp_root, name)
+        for name in store.list_matrices(temp_root)
+        if name.startswith("temp_")
+    }
+    for parquet in temp_root.glob("temp_*.parquet"):  # 迁移窗口 legacy (目录式优先)
+        temp_storages.setdefault(parquet.stem, parquet)
+
     nodes: list[dict[str, Any]] = []
     edges: list[dict[str, str]] = []
-    for parquet in sorted(temp_root.glob("temp_*.parquet")):
-        meta = parse_temp_matrix_metadata(parquet.stem, parquet.with_suffix(".md"))
+    for stem, storage in sorted(temp_storages.items()):
+        meta = parse_temp_matrix_metadata(stem, temp_root / f"{stem}.md")
         upstream_hits = sorted(set(meta.upstream_matrices).intersection(changed_matrix_codes))
         if not upstream_hits:
             continue
         watermark = None
         try:
-            watermark = lineage_scan._cached_matrix_watermark(str(parquet))
+            watermark = lineage_scan._cached_matrix_watermark(str(storage))
         except Exception:  # noqa: BLE001
             watermark = None
         status = "blocked" if meta.stale else "planned"
         blockers = ["temp_matrix_marked_stale"] if meta.stale else []
         node = {
-            "id": f"temp_matrix:{parquet.stem}",
+            "id": f"temp_matrix:{stem}",
             "type": "temp_matrix",
-            "code": parquet.stem,
+            "code": stem,
             "status": status,
             "action": "temp_matrix_update",
             "contract_status": "owner_pipeline",

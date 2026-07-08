@@ -572,6 +572,13 @@ datasets:
 ```bash
 # 跑全部已注册数据集的增量更新 (适合每日 cron / gateway)
 .venv/bin/python3 agent/skills/data/ricequant/scripts/update_all.py
+
+# 多账号任务池并行 (推荐): --workers 0 = 读 settings parallel 段 (账号数×2, 当前 10)
+# worker 绑定账号 round-robin, 规避单账号连接数超限 (见 pitfall.md §11)
+.venv/bin/python3 agent/skills/data/ricequant/scripts/update_all.py --workers 0
+
+# 调试: 全程 pin 单账号
+.venv/bin/python3 agent/skills/data/ricequant/scripts/update_all.py --datasets cn_cs_vwap_1d --account 1
 ```
 
 ### bootstrap_cs_quote_1m.py — 分钟线批量回补

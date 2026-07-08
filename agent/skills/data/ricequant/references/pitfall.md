@@ -202,3 +202,40 @@ for qdate in date_grid:
 **增量更新 (2026-06-09 修复)**:
 - pipeline fetcher Mode D 新增 `_fetch_per_code_pit_rolling`: 当 config 中 `pit_rolling_backfill: true` 时, 增量更新按交易日滚动调用 `api(codes, info_date=date)`, 而非一次性取最新快照
 - update_all.py 中 cn_cs_forecast / cn_cs_performance 从 SKIP_PATTERNS 移至 pipeline_pit tier, 委派给 pipeline 增量
+
+---
+
+## 11. 单账号并发连接数上限 — 多进程必须账号绑定 (2026-07-07)
+
+**现象**: `update-all-factors --category-workers 4` 与另一 rq fetch 进程并发时, 服务端大量返回
+`error: connection number exceeds` (270+ batch 失败)。rqdatac 官方文档无连接数上限记载。
+
+**根因**: pipeline 侧 `quota.py _init_rq()` 无 account_idx 参数, 所有 worker 进程
+`find_available_account()` 确定性返回**首个未耗尽账号 (acct0)** → N 个进程的连接池全部堆在
+单账号上, 撞服务端单 license 连接数上限。症结是「多连接堆单账号」, 不是配额 (byte) 超限。
+
+**修复 (2026-07-07 落地)**:
+- `rq_parallel.py`: 账号槽位 round-robin + `pool_initializer` + env `AQH__RICEQUANT__PINNED_ACCOUNT` 穿透
+- `QuotaManager(account_idx=N)` / `rq_fetcher._init_rq` 均支持绑定; 账号耗尽 `rebind_account` 确定性打散重绑
+- settings `data_sources.ricequant.parallel: {workers_per_account: 2, max_workers: 0}` (0=账号数×2)
+
+**规约**:
+- 多进程取数**必须**走账号绑定 (update_all.py `--workers N` / pipeline 子任务池), 禁止裸起多进程共抢 acct0
+- 每 worker 进程 init 一次整池复用 (`rq_parallel.get_worker_quota()`), 禁止 per-task 重连
+- 实测安全值: 每账号 ≤2 并发 worker (5 账号 × 2 = 10 并发全绿)
+
+---
+
+## 12. read-concat-rewrite 非原子写 = 中断即丢数据 (2026-07-07 事故)
+
+**事故**: `cn_cs_quote_1m/2026.parquet` (1.3 亿行) 被 4.8MB 覆盖。链路: kill 正在
+`_write_parquet` 重写的进程 → 截断文件 → 续传读 existing 失败被静默当"无旧数据"
+→ 从零重建只含新批次。靠 OSS `raw/**` 同步副本 (06-14 快照) 单文件恢复:
+`rclone copyto oss:alchemist-quant-hub/data/raw/ricequant/cn_cs_quote_1m/2026.parquet <本地路径>`。
+
+**规约** (已在 rq_fetcher._write_parquet 落地, 其他 read-concat-rewrite 落库路径同样适用):
+- 写 parquet 必须 tmp + `os.replace` 原子替换, 任意时刻被 kill 旧文件完好
+- existing 读取失败必须显式抛错指引恢复, **绝不静默当作不存在** — 这是丢数据的放大器
+- 停止长跑取数进程尽量等 batch 边界; 事后第一件事检查目标 parquet 可读性
+- `cn_cs_quote_1m` 不在 update_all.py 覆盖内 (UNSUPPORTED), 尾部水位要单独用
+  `rq_fetcher.py fetch --frequency 1m` 补, 补前先 `rm .progress/cn_cs_quote_1m.json`

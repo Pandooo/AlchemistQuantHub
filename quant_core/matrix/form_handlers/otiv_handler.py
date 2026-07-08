@@ -53,18 +53,16 @@ class OTIVHandler:
         name: str,
         root: str | Path = ".data/matrix",
     ) -> list[Path]:
-        """OTIV 把 indicators 拆成多个 OTV 文件落地。name 应含 <indicator> 占位符。"""
+        """OTIV 把 indicators 拆成多个 OTV 目录落地。name 应含 <indicator> 占位符。"""
+        from quant_core.matrix import store
+
         root = Path(root)
         root.mkdir(parents=True, exist_ok=True)
         if isinstance(matrix_df, dict):
             paths: list[Path] = []
             for ind, df in matrix_df.items():
                 fname = name.replace("<indicator>", ind) if "<indicator>" in name else f"{name}_{ind}"
-                p = root / f"{fname}.parquet"
-                df.to_parquet(p)
-                paths.append(p)
+                paths.append(store.write_full(store.matrix_dir(root, fname), df))
             return paths
         # 单 df 直接落
-        p = root / f"{name}.parquet"
-        matrix_df.to_parquet(p)
-        return [p]
+        return [store.write_full(store.matrix_dir(root, name), matrix_df)]

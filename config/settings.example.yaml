@@ -76,6 +76,9 @@ data_sources:
   ricequant:
     enabled: false
     license_env: RQDATA_LICENSE
+    parallel:
+      workers_per_account: 2   # 每账号并发进程上限 (连接数防御)
+      max_workers: 0           # 0 = 账号数 × workers_per_account
   ifind:
     enabled: false
   wind:
