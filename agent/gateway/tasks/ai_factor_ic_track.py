@@ -77,12 +77,12 @@ TRACKED_SERIES = [
     },
     {
         "broker": "国金证券",
-        "factor": "TSGRU+LGBM",
+        "factor": "MBGRU+LGBM",
         "js_var": "J",
         "metric_label": "IC均值",
         "queries": [
             "国金证券 主动量化组合跟踪 机器学习 IC",
-            "国金证券 TSGRU LGBM 机器学习因子 IC",
+            "国金证券 MBGRU LGBM 机器学习因子 IC",
         ],
         "frequency": "m",
     },
