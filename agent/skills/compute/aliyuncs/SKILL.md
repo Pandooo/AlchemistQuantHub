@@ -141,7 +141,35 @@ aliyuncs:
         machines: { num: 001, name: launch-advisor-20260626, ip: 192.168.1.86, port: 22 }
 ```
 
-## §9 关联资源 / 反模式
+## §9 深度学习训练工程标准 (P14)
+
+> 对应 [[agents.md#P14\|P14 硬约束]]。部署到此平台的深度模型训练器 (`train_*.py`) 必须满足以下两项, 否则不得上云。
+
+### ep 级中继保护
+
+- 每个 (model_unit, seed) 训练单元, epoch 末保存 `<ckpt>.resume.pt` (model + optimizer + epoch + best_state + best_r2 + best_epoch + patience)
+- 原子写入: `tmp → os.replace`, 新 ep 覆盖旧文件
+- 重启时: resume 存在 → 加载并从 `epoch+1` 续训 (优先于 warm-start); resume 不存在 → 走 warm-start
+- 正式 checkpoint 保存后 `resume.unlink(missing_ok=True)`
+- 参考实现: `factor/panyue/abcm_research/exploration/train_r2.py` (`_resume_path` / `_save_resume` / `train_one`)
+
+### GPU 全调度
+
+- `_GpuPack`: pack 常驻 GPU (fields/close/labels/scaler 一次性 `to(device)`)
+- `_batch_gpu`: torch 版 sample 构建 (无 numpy), 全在 GPU 完成窗口切片/÷close/clip/normalize
+- 训练循环: GPU tensor 累积 loss, epoch 末 `.cpu()` 一次同步
+- CPU fallback: 仅 `device.type != "cuda"` 时走旧 numpy 路径 (selftest/无 GPU)
+- 参考实现: 同上 (`_GpuPack` / `_batch_gpu` / `train_one`)
+
+### 部署前检查清单
+
+- [ ] `_resume_path` + `_save_resume` 存在且被 `train_one` 调用
+- [ ] resume 加载优先于 warm-start (start_epoch 从 resume 恢复)
+- [ ] `_GpuPack` 在 `device.type == "cuda"` 时创建
+- [ ] `_batch_gpu` 返回全 GPU tensor (无 `torch.from_numpy`)
+- [ ] CPU fallback 路径保留 (selftest 可跑)
+
+## §10 关联资源 / 反模式
 
 - 底层驱动器: [[agent/skills/compute/aliyuncs/scripts/bastion_session.py|bastion_session.py]] (通用持久 PTY: start/send/key/read/screen/wait/status/stop)
 - 编排器: [[agent/skills/compute/aliyuncs/scripts/bastion.py|bastion.py]] (login/mfa/select/run/screen/logout)

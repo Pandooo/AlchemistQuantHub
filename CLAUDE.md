@@ -173,7 +173,7 @@ research 项目必须显式声明流水线方法:
 
 ---
 
-## 核心架构原则 (P1-P13)
+## 核心架构原则 (P1-P14)
 
 **P1 — Agent / Runner 严格分离**: LLM 只判断和路由, deterministic 计算 (因子值/IC/优化/归因/打包) 由 `quant_core` runner 执行。
 
@@ -229,6 +229,14 @@ research 项目必须显式声明流水线方法:
 - **周度调仓**: 每周最后一个交易日 (一般周五, 遇节假日往前推) 出信号, **下周第一个交易日** (一般周一, 遇节假日顺延) 收盘调仓
 
 **② 费率** — 单边综合费率 **千 1.5 (0.0015)**: 买卖**对称**、**含印花税** (不再单列)、**纯比例** (无最低佣金); 一次完整调仓 round-trip = 0.003。**策略回测与因子分层回测统一适用** (因子分层不再零费率); IC 等相关系数口径无费率维度, 不受影响。落地源 `quant_core.data.rqalpha_bridge.cost.SINGLE_SIDE_COST`, 经 `RQAlphaPlusRunner(use_flat_rate_cost=True)` 统一注入 (禁用 rqalpha 乘数费率模型); SPEC 不再声明 `commission_multiplier` (仅 `use_flat_rate_cost=False` 逃生口生效, 限特殊兼容场景)。
+
+**P14 — 深度学习训练工程标准**: 任何含 `train_*.py` 的深度模型研究项目 (factor/strategy), 其训练器**必须**实现两项工程能力, 不可降级为"实现细节"或"工程优化":
+
+1. **ep 级中继保护**: 每个 epoch 末保存 `.resume.pt` (model + optimizer + early-stop 状态, 原子写入 `tmp → os.replace`), 新 ep 覆盖旧文件; 进程中断后重启自动检测 resume 并从断点续训 (优先于 warm-start), 正式 checkpoint 保存后删除 resume。**无此保护的训练器不得上云** — 长跑被杀即从 ep=1 重跑, 浪费 GPU 时长。
+
+2. **GPU 全调度**: 训练数据常驻 GPU (`_GpuPack` 模式: fields/close/labels/scaler 一次性 `to(device)`), per-step 采样/前处理全 torch 算子在 GPU 完成, 消除 host→device 传输和 CPU/GPU 交替空转; epoch 内 loss/metric 累积为 GPU tensor, epoch 末 `.cpu()` 同步一次。CPU 路径仅作 selftest fallback (`device.type != "cuda"` 时走旧 numpy 路径)。
+
+> 详细模式规范 (代码结构/检查清单/参考实现) 见各 compute skill 的「深度学习训练工程标准」章节; construct skill 的「深度学习模型构建指引」章节。参考实现: `factor/panyue/abcm_research/exploration/train_r2.py`。
 
 ---
 

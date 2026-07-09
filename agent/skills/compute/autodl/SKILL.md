@@ -1,6 +1,6 @@
 ---
 name: autodl
-description: 云GPU计算工具 (AutoDL 平台)。将 AQH 因子/策略代码+matrix/temp_matrix/cache 打包，经 SSH/密码连接 AutoDL，上传数据、配置环境、守护进程多进程训练并回收结果。触发词：/auto-compute:autodl、AutoDL、云计算、GPU训练、SSH接管
+description: 云GPU计算工具 (AutoDL 平台)。将 AQH 因子/策略代码+matrix/cache 打包，经 SSH/密码连接 AutoDL，上传数据、配置环境、守护进程多进程训练并回收结果。触发词：/auto-compute:autodl、AutoDL、云计算、GPU训练、SSH接管
 argument-hint: [name] [--ssh "ssh -p PORT root@HOST"]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 phase: forward
@@ -13,7 +13,7 @@ produces:
   - "<target>/cloud_deploy/code.tar.gz (代码包)"
   - "<target>/cloud_deploy/setup.sh + run.sh (AutoDL 远端入口脚本)"
   - "<target>/cloud_deploy/results/ 或 rounds/r{N}/ (collect 后回收的产物)"
-  - "/root/autodl-tmp/aqh/{code,.data,results,run_state}/ (远端执行事实源, 含 .data/matrix + .data/temp_matrix)"
+  - "/root/autodl-tmp/aqh/{code,.data,results,run_state}/ (远端执行事实源, 含 .data/matrix)"
   - "/root/autodl-fs/aqh/results/ (如挂载文件存储则备份结果)"
 skip-allowed: true
 ---
@@ -49,7 +49,7 @@ skip-allowed: true
 | factor | `factor/{user}/{name}/` | `exploration/factor.py` 或 `train.py` | `run_factor.py` + `run_backtest.py` |
 | strategy | `strategy/{user}/{style}/{name}/` | `exploration/strategy.py` | `run_backtest.py` |
 
-入口脚本: [[agent/skills/compute/autodl/scripts/pack.py|pack.py]] 自动检测目标类型、matrix/temp_matrix 依赖、GPU 依赖、round 目录和入口命令。对动态注册的多因子 `factor.py`，pack 会复用 `quant_core.factor.factor_class_registry.load_factor_classes()` 抽取真实 `dependencies/masks/post_processing`。代码包会包含目标目录、`quant_core/`、runner 脚本和 `data/` 管线源码；实际数据只按 manifest 中的 matrix/temp_matrix 清单同步。
+入口脚本: [[agent/skills/compute/autodl/scripts/pack.py|pack.py]] 自动检测目标类型、matrix 依赖、GPU 依赖、round 目录和入口命令。对动态注册的多因子 `factor.py`，pack 会复用 `quant_core.factor.factor_class_registry.load_factor_classes()` 抽取真实 `dependencies/masks/post_processing`。代码包会包含目标目录、`quant_core/`、runner 脚本和 `data/` 管线源码；实际数据只按 manifest 中的 matrix 清单同步。
 
 ## §3 前置硬门槛 — GPU 必要性
 
@@ -85,7 +85,6 @@ deterministic 计算仍走 `quant_core.runtime.gpu_parallel`，入口为:
 - factor 默认入口会把 `AQH_MAX_PARALLEL` 传给 `run_factor.py --workers`，用于多因子按拓扑层的进程级并行。
 - 内存受限的 CPU 实例优先开启动态派发: `sync.py run|switch-workers --dynamic-workers --parallel <cap> --min-workers <floor> --memory-total-gb <GB> --factor-memory-gb 5 --memory-reserve-gb 5 --memory-safety 1`。调度器在每次派发新因子前按 `floor((可用内存 - 预留内存) / (单因子内存 * 安全系数))` 计算本轮可新增 worker，`--parallel` 只作为硬上限，`--min-workers` 是动态模式下的下限。配置了 `--memory-total-gb` 时，外部已运行子任务按真实 RSS 计已用内存；当前调度器新启动但 RSS 尚未升温的子任务按单因子估算补足占位，避免启动期连续补开过冲。
 - 动态派发默认启用 killed 子进程恢复: 心跳发现子进程被 SIGKILL/OOM 类退出且没有 `score.parquet` 时，重新排队该因子，并把预留内存按 `--memory-reserve-step-gb` 默认 1G 递增；不杀其他正在跑的因子子进程。
-- `--skip-temp-matrix-preflight` 只跳过 research-owned `build_temp_matrices.py` 的水位检查/重建；已有 temp_matrix 仍作为普通依赖读取，缺文件或缺日期会由 runner 报错。
 - `--skip-existing-scores` 会把 `run_factor.py --skip-existing` 写入远端入口，用于 worker 调参、中断或 OOM 后续跑已完成的 score。
 - 多远端 CPU/GPU 实例并行时，`sync.py` 使用 `--remote <alias>` 选择连接；配置落在 `config/auto_compute.yaml#autodl.remotes.<alias>`，旧单远端 `autodl.ssh` 仍作为兼容 fallback。
 - 因子分片运行时，`pack.py --factor-list-file <txt>` 或 `--factor-list A,B,C` 会把精确 factor_code 名单写入远端 `run_factor.py --filter-list`，适合两台实例跑互斥分组。
@@ -111,7 +110,6 @@ deterministic 计算仍走 `quant_core.runtime.gpu_parallel`，入口为:
 .venv/bin/python3 agent/skills/compute/autodl/scripts/pack.py pack {name} \
   --score-raw-only \
   --backtest-universe all_market \
-  --skip-temp-matrix-preflight \
   --skip-existing-scores
 
 # 一键执行: 打包 → deploy → setup → upload-cache → data-align → tmux/screen run → wait → collect
@@ -157,7 +155,6 @@ deterministic 计算仍走 `quant_core.runtime.gpu_parallel`，入口为:
 .venv/bin/python3 agent/skills/compute/autodl/scripts/pack.py pack {name} \
   --score-raw-only \
   --backtest-universe all_market \
-  --skip-temp-matrix-preflight \
   --skip-existing-scores \
   --factor-list-file logs/runs/{name}_split/westb.txt
 .venv/bin/python3 agent/skills/compute/autodl/scripts/sync.py deploy --remote westb --target {name}
@@ -166,7 +163,6 @@ deterministic 计算仍走 `quant_core.runtime.gpu_parallel`，入口为:
 .venv/bin/python3 agent/skills/compute/autodl/scripts/pack.py pack {name} \
   --score-raw-only \
   --backtest-universe all_market \
-  --skip-temp-matrix-preflight \
   --skip-existing-scores \
   --factor-list-file logs/runs/{name}_split/bjb1.txt
 .venv/bin/python3 agent/skills/compute/autodl/scripts/sync.py deploy --remote bjb1 --target {name}
@@ -181,7 +177,6 @@ deterministic 计算仍走 `quant_core.runtime.gpu_parallel`，入口为:
 /root/autodl-tmp/aqh/
 ├── code/                 # code.tar.gz 解压后的 AQH 代码
 ├── .data/matrix/         # matrix 数据，data-align 增量同步
-├── .data/temp_matrix/    # research 临时矩阵，data-align 增量同步
 ├── envs/aqh-system-site/ # 持久 venv，优先继承系统 Python/PyTorch
 ├── results/{target}/     # run.sh 收集的结果
 ├── run_state/{target}/   # started_at / latest_log / done / exit_code
@@ -205,10 +200,10 @@ deterministic 计算仍走 `quant_core.runtime.gpu_parallel`，入口为:
 .venv/bin/python3 agent/skills/compute/autodl/scripts/sync.py collect --target {name}
 ```
 
-`data-align` 按 manifest 只同步缺失的 matrix/temp_matrix，使用 `rsync -L` 跟随打包 symlink。
-matrix/temp_matrix 对齐按远端文件大小校验完整性；中断留下的半文件会重新同步。首次空远端推送使用整文件 rsync (`--whole-file --partial --inplace`)，parquet 不再做无效压缩。
+`data-align` 按 manifest 只同步缺失的 matrix，使用 `rsync -L` 跟随打包 symlink。
+matrix 对齐按远端文件大小校验完整性；中断留下的半文件会重新同步。首次空远端推送使用整文件 rsync (`--whole-file --partial --inplace`)，parquet 不再做无效压缩。
 
-当本地到新实例链路很慢、且已有另一台远端持有完整 `.data/matrix` / `.data/temp_matrix` 时，可让新实例通过 SSH 从旧实例拉数据；这样不占本地网络，常见速度远高于本地上传。该操作只读旧远端数据，不应停止旧远端训练。
+当本地到新实例链路很慢、且已有另一台远端持有完整 `.data/matrix` 时，可让新实例通过 SSH 从旧实例拉数据；这样不占本地网络，常见速度远高于本地上传。该操作只读旧远端数据，不应停止旧远端训练。
 
 ### 7.2 公网网盘 / AutoDL 网盘
 
@@ -225,7 +220,7 @@ matrix/temp_matrix 对齐按远端文件大小校验完整性；中断留下的�
 原则:
 
 - `/root/autodl-nas`、公网网盘、`/root/autodl-fs` 只做中转/备份。
-- 训练前把高 IO 数据 staging 到 `/root/autodl-tmp/aqh/.data/matrix` 或 `/root/autodl-tmp/aqh/.data/temp_matrix`。
+- 训练前把高 IO 数据 staging 到 `/root/autodl-tmp/aqh/.data/matrix`。
 - 小文件多时压缩或 rsync；不要逐文件 scp。
 
 ## §8 环境配置
@@ -323,7 +318,35 @@ run.sh 退出非 0 时，不直接判定白跑；先 collect 核心产物，再�
 - `tri_site_factor_state.py` 的 `coordinator` 仍建议 1800s；`worker` 仍建议 60s（或用 `--worker-interval 60`）。
 - 需要在远端同步阻塞等待时，可直接调用 `sync.py run --wait --wait-interval 60`，默认也使用 60s 轮询。
 
-## §10 ASK 触发点
+## §10 深度学习训练工程标准 (P14)
+
+> 对应 [[agents.md#P14\|P14 硬约束]]。部署到此平台的深度模型训练器 (`train_*.py`) 必须满足以下两项, 否则不得上云。
+
+### ep 级中继保护
+
+- 每个 (model_unit, seed) 训练单元, epoch 末保存 `<ckpt>.resume.pt` (model + optimizer + epoch + best_state + best_r2 + best_epoch + patience)
+- 原子写入: `tmp → os.replace`, 新 ep 覆盖旧文件
+- 重启时: resume 存在 → 加载并从 `epoch+1` 续训 (优先于 warm-start); resume 不存在 → 走 warm-start
+- 正式 checkpoint 保存后 `resume.unlink(missing_ok=True)`
+- 参考实现: `factor/panyue/abcm_research/exploration/train_r2.py` (`_resume_path` / `_save_resume` / `train_one`)
+
+### GPU 全调度
+
+- `_GpuPack`: pack 常驻 GPU (fields/close/labels/scaler 一次性 `to(device)`)
+- `_batch_gpu`: torch 版 sample 构建 (无 numpy), 全在 GPU 完成窗口切片/÷close/clip/normalize
+- 训练循环: GPU tensor 累积 loss, epoch 末 `.cpu()` 一次同步
+- CPU fallback: 仅 `device.type != "cuda"` 时走旧 numpy 路径 (selftest/无 GPU)
+- 参考实现: 同上 (`_GpuPack` / `_batch_gpu` / `train_one`)
+
+### 部署前检查清单
+
+- [ ] `_resume_path` + `_save_resume` 存在且被 `train_one` 调用
+- [ ] resume 加载优先于 warm-start (start_epoch 从 resume 恢复)
+- [ ] `_GpuPack` 在 `device.type == "cuda"` 时创建
+- [ ] `_batch_gpu` 返回全 GPU tensor (无 `torch.from_numpy`)
+- [ ] CPU fallback 路径保留 (selftest 可跑)
+
+## §11 ASK 触发点
 
 - 未提供 SSH 或密码且没有免密配置。
 - `pack analyze` 无 GPU 依赖。
@@ -332,7 +355,7 @@ run.sh 退出非 0 时，不直接判定白跑；先 collect 核心产物，再�
 - 需要人工初始化公网网盘/文件存储/开关机。
 - 用户要求清理远端 `/root/autodl-tmp/aqh` 或 `/root/autodl-fs/aqh`。
 
-## §11 关联资源
+## §12 关联资源
 
 | 类型 | 资源 | 用途 |
 |---|---|---|

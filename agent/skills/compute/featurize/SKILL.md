@@ -201,7 +201,28 @@ PYTHONDONTWRITEBYTECODE=1 .venv/bin/python3 -m data.pipeline.sources.factor_stan
 
 ## §6 在线执行阶段
 
-### 6.0A 远端持久化与云盘纪律 (开机后第一步, 不可跳过)
+### §6.0 SSH 指令约束 (Featurize 平台, 不可跳过)
+
+Featurize SSH 服务**只接受简单单行指令**。复杂命令（heredoc、多层引号嵌套、长 `python -c "..."`）会导致密码认证失败或连接被拒（实测 `sshpass -p` + heredoc 首次成功、第二次即 `Permission denied`；含双引号嵌套的 `python -c` 同样失败）。所有在线 SSH 操作必须遵守:
+
+1. **每条 SSH 命令只做一件事**: 单行、不嵌套引号、不用 heredoc。
+2. **复杂命令封装到本地脚本**: 用 `base64` 编码后 `echo $B64 | base64 -d | bash` 远端解码执行 (无引号问题, 可传任意复杂脚本含 heredoc/python EOF)。
+3. **密码用 `SSHPASS` 环境变量 + `sshpass -e`**: 比 `sshpass -p 'pw'` 直接传更稳定 (scp `-p` 方式实测认证失败, 改 `-e` 即成功)。
+4. **scp 上传文件用 `SSHPASS='pw' sshpass -e scp -P {port}`**: 若仍认证失败, 改用 base64 管道传输文本文件; 二进制包优先 scp。
+5. **避免短时间频繁重连**: Featurize 对高频连接有限流, 复杂操作合并到一个脚本一次执行。
+
+base64 传输模板 (复杂脚本首选):
+```bash
+B64=$(base64 -i /path/local_script.sh | tr -d '\n')
+SSHPASS='pw' sshpass -e ssh -o PreferredAuthentications=password -o PubkeyAuthentication=no -p {port} {user}@{host} "echo $B64 | base64 -d | bash"
+```
+
+反模式 (实测会失败):
+- `sshpass -p 'pw' ssh ... 'bash -s' <<'EOF' ... EOF` (heredoc, 高频连接易限流)
+- `ssh ... 'python -c "import x; print(\"y\")"'` (引号嵌套致密码注入错乱)
+- `sshpass -p 'pw' scp ...` (scp `-p` 传密码不稳, 用 `-e`)
+
+### §6.0A 远端持久化与云盘纪律 (开机后第一步, 不可跳过)
 
 Featurize 的 `/home/featurize/work` 是云盘语义的持久目录。实例重置/归还会清理云盘以外的数据；官方文档要求重要模型或代码必须存储在 `/home/featurize/work` 或下载到本地。维护导致的关机一般等价于机器重启, 磁盘数据通常不受影响。结论:
 
@@ -404,7 +425,35 @@ featurize:
 
 `sync.py` 所有子命令支持 `--remote <alias>`；未显式传入时读取 `featurize.default_remote`，再 fallback 到第一个 `remotes` 条目，最后兼容旧版单远端 `featurize.ssh`。`pack.py` 会按 `FEATURIZE_REMOTE` 或 `default_remote` 读取远端专属 `dataset_uuid`，没有远端专属值时 fallback 到顶层 `featurize.dataset_uuid`。
 
-## §10 ASK 触发点
+## §10 深度学习训练工程标准 (P14)
+
+> 对应 [[agents.md#P14\|P14 硬约束]]。部署到此平台的深度模型训练器 (`train_*.py`) 必须满足以下两项, 否则不得上云。
+
+### ep 级中继保护
+
+- 每个 (model_unit, seed) 训练单元, epoch 末保存 `<ckpt>.resume.pt` (model + optimizer + epoch + best_state + best_r2 + best_epoch + patience)
+- 原子写入: `tmp → os.replace`, 新 ep 覆盖旧文件
+- 重启时: resume 存在 → 加载并从 `epoch+1` 续训 (优先于 warm-start); resume 不存在 → 走 warm-start
+- 正式 checkpoint 保存后 `resume.unlink(missing_ok=True)`
+- 参考实现: `factor/panyue/abcm_research/exploration/train_r2.py` (`_resume_path` / `_save_resume` / `train_one`)
+
+### GPU 全调度
+
+- `_GpuPack`: pack 常驻 GPU (fields/close/labels/scaler 一次性 `to(device)`)
+- `_batch_gpu`: torch 版 sample 构建 (无 numpy), 全在 GPU 完成窗口切片/÷close/clip/normalize
+- 训练循环: GPU tensor 累积 loss, epoch 末 `.cpu()` 一次同步
+- CPU fallback: 仅 `device.type != "cuda"` 时走旧 numpy 路径 (selftest/无 GPU)
+- 参考实现: 同上 (`_GpuPack` / `_batch_gpu` / `train_one`)
+
+### 部署前检查清单
+
+- [ ] `_resume_path` + `_save_resume` 存在且被 `train_one` 调用
+- [ ] resume 加载优先于 warm-start (start_epoch 从 resume 恢复)
+- [ ] `_GpuPack` 在 `device.type == "cuda"` 时创建
+- [ ] `_batch_gpu` 返回全 GPU tensor (无 `torch.from_numpy`)
+- [ ] CPU fallback 路径保留 (selftest 可跑)
+
+## §11 ASK 触发点
 
 - 数据集上传完成 → "请在 Web 端触发预解压"
 - 预检未通过 → "数据集尚未预解压完成"
@@ -413,7 +462,7 @@ featurize:
 - 用户要求关机/暂停但远端核心产物尚未 collect → 必须汇报远端产物是否已在 `/home/featurize/work/aqh` 持久落盘, 并提示“可重开同 workspace 回收 / 不需要重训”或“尚未完成, 不建议关机”
 - 用户要求清理远端状态 → 必须列出将删除的 `/home/featurize/work/aqh` 子目录和不可恢复影响后再执行
 
-## §11 关联资源
+## §12 关联资源
 
 | 类型 | 资源 | 用途 |
 |------|------|------|

@@ -462,6 +462,34 @@ CP2 (5-bar smoke):      PASS — factor_values 非空 + cs_std=0.45 + null_rate=
 | 共享公式语义不完全匹配 | 使用已有公式名称并适配定义 vs 改为本因子局部术语 |
 | 预估总耗时 > 2 小时 (高频/全市场/ML) | 云端路由 vs 本地 (详见 §2.3) |
 
+### §4.7 深度学习模型构建指引 (P14)
+
+> 对应 [[agents.md#P14\|P14 硬约束]]。当因子包含深度学习模型 (`nn.Module` / `train_*.py`) 时, 除标准 construct 流程外, 训练器骨架必须满足 P14 两项工程能力。
+
+**适用判定**: factor.py 或 exploration/ 下存在 `train_*.py` / `nn.Module` 子类 → 触发本节; 纯 pandas/numpy 因子不适用。
+
+**train_*.py 骨架要求** (construct 阶段生成时即包含, 非后补):
+
+1. **ep 级中继保护** — 必须包含:
+   - `_resume_path(year, seed)` → `<ckpt>.resume.pt`
+   - `_save_resume(path, model, opt, epoch, best_state, best_r2, best_epoch, patience)` — 原子写入 `tmp → os.replace`
+   - `train_one` 内: resume 检测优先于 warm-start, `start_epoch` 从 resume 恢复
+   - 每 epoch 末 `_save_resume`, 正式 checkpoint 保存后 `resume.unlink(missing_ok=True)`
+
+2. **GPU 全调度** — 必须包含:
+   - `_GpuPack(pack, device)`: pack 常驻 GPU (fields/close/labels/scaler)
+   - `_batch_gpu(gp, t)`: torch 版 sample 构建, 返回全 GPU tensor
+   - 训练循环: GPU tensor 累积 loss, epoch 末 `.cpu()` 同步一次
+   - CPU fallback: `device.type != "cuda"` 时走旧 numpy 路径 (selftest)
+
+**CP2 smoke 扩展** (深度学习因子):
+- smoke 须验证 resume 读写: 写 resume → 模拟中断 → 重启续训 → ep 号连续
+- smoke 须验证 GPU 路径: `_batch_gpu` 输出与 `build_day_sample` (numpy) 数值一致 (<1e-5)
+
+**参考实现**: `factor/panyue/abcm_research/exploration/train_r2.py` — 完整的 ep resume + GPU dispatch + CPU fallback + selftest, 可作为骨架模板。
+
+**上云前检查**: compute skill (featurize/autodl/aliyuncs) §「深度学习训练工程标准」中的部署前检查清单。
+
 ---
 
 ## §5 下一步路由
