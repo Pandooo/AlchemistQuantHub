@@ -310,6 +310,7 @@ skip-allowed: true                          # 无原始报告时自动跳过
 | 资金管理 | 杠杆、风险预算、波动率目标、仓位约束 |
 | 评价方式 | 年化基数、费用、基准、统计区间 |
 | 数据过滤 mask | `SPEC.5` Mask ↔ factor.py `BaseFactor.masks` ↔ `SPEC.7` universe preprocess |
+| **训练工程合规 (P14)** | **触发条件**: 项目含 `train_*.py` 文件. 审计: (1) ep级中继保护 (`.resume.pt` 原子写入 + `start_epoch = state['epoch']+1`) (2) GPU全调度 (epoch_loss GPU tensor + 训练循环无 `.item()`/`.cpu().numpy()`). FAIL/WARN → 阻塞上云训练, 回 construct. 见 [[agent/skills/factor/align/references/reinforced_audit_protocol.md\|reinforced_audit_protocol.md]] §P14 |
 
 mask 静态对账: 逐条比对 `field / rule / value / applies_to / name`, 再核对 `params.json` 中实际剔除参数。不一致时按 §3.5 标签归因: `[FACTOR_SPEC]` / `[CALC_LOGIC]` / `[EXEC_CONSTRAINT]`。
 
@@ -351,6 +352,7 @@ D 组专职检查 SPEC 标注是否低估了依赖报告证据。审计对象是
 1. **静态扫描**: 扫 `rounds/r{N}/factors/*` 与 backtest 脚本调用记录, 检查是否走 `FactorRunner.run_many` + `run_score_backtest`, 命中违规 (自写 NAV 累乘 / 自定义引擎旁路 / qlib import / 手写 forward return) 报告路径/行/类型
 2. **参数一致性**: `score_params.json` / `params.json` 必须能由 `run_params_from_spec.py --require-valid` 还原; 不一致先归 §4.3, 不解释锚点
 3. **Parity Check** (可选): 用 `run_score_backtest` 在临时目录按 `params.json` 重跑标准 DataFrame 产物, 与 round 内 `summary.parquet` / `ic_series.parquet` / `group_nav.parquet` 摘要级对比. PASS ≤ 1bp / WARN 1-100bp / FAIL > 100bp
+4. **★ P14 深度学习训练工程合规** (条件触发): `glob **/train_*.py` 命中时, 主进程直接 Read 训练器源码, 逐条核验: (a) ep级中继保护 (`.resume.pt` 原子写入 + `start_epoch = state['epoch']+1` + 正式 ckpt 后清理) (b) GPU全调度 (epoch_loss GPU tensor + 训练循环无 `.item()`/`.cpu().numpy()` + CPU 路径仅 selftest fallback). 审计清单与执行步骤见 [[agent/skills/factor/align/references/reinforced_audit_protocol.md\|reinforced_audit_protocol.md]] §P14 + Phase C C.7. **FAIL/WARN → 阻塞上云训练, 路由回 construct 修复**
 
 > 由 align skill 主动校验, 不走 cc_hooks 拦截路线.
 
@@ -390,6 +392,7 @@ D 组专职检查 SPEC 标注是否低估了依赖报告证据。审计对象是
 - §4.5 参数词汇表或 Backtest 参数表缺"来源页" → 补录原文位置 / 标注"原文授权样本内优化"
 - **§4.6 [已修正] 漏报项 ≥ 3 项** → 请用户决定是否批量修 SPEC ([假设] → 📖 dep p*); 单项也可逐一确认
 - **§4.6 [需补全] 依赖报告** → SPEC.1 缺关键依赖报告 (e.g. 系列91), 请用户决定是否补 SPEC.1 表 + 重新标该参数来源
+- **§4.4/§5 P14 训练工程合规 FAIL/WARN** → 列出具体缺陷项 (缺 ep 保护 / 缺 GPU 全调度 / 实现错误), 阻塞上云训练, 请确认回 construct 修复
 
 ---
 

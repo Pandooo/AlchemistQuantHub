@@ -23,6 +23,7 @@
 | SPEC.8 | Backtest 预期 | 预期指标和中间锚点来源是否可追溯; full 模式重点追失败锚点 | **C** |
 | §FIT | 参数拟合行为审计 | 反过拟合: SPEC 参数出处可追溯 / 代码与 SPEC 一致 / 扫描类 API 合规 / 拟合意图话术 | **C** |
 | §DEP | **依赖报告链审计** | **追溯 SPEC 每个 [假设]/[借鉴]/[经验值] 标注, 检查是否在 SPEC §1 依赖报告链中其实有原文支撑 (页码/表格/消融实验)** | **D** (依赖组) |
+| §P14 | **深度学习训练工程合规审计** | 当项目含 `train_*.py` (深度学习训练器) 时必须审计: (1) ep级中继保护 — `.resume.pt` 原子写入 + `start_epoch = state['epoch']+1`; (2) GPU全调度 — epoch_loss 累积为 GPU tensor + 训练循环无 `.cpu().numpy()`/`.item()` host 传输 | **主进程** (C 组补充) |
 | 版本历史 | 版本记录 | — | **跳过** |
 
 > **★ subagent 分组说明 (3 → 4 组, 2026-05-27 加 D 组)**:
@@ -325,6 +326,40 @@ Agent({
 - 必须实际 Read PDF 表格, 不能仅看 SPEC 中嵌入的简短摘录
 - 输出仅是建议表 (不写 SPEC), 由主进程综合复审后决定是否采纳
 
+### §P14 深度学习训练工程合规审计 (主进程执行, 非 subagent)
+
+> **触发条件**: 项目目录 (含子目录) 存在 `train_*.py` 文件。无训练器 → 跳过本节。
+>
+> **执行方**: 主进程在 Phase C 综合复审中直接执行, 不派发 subagent。原因: 需要读取训练器源码做代码级审查, 不适合 SPEC-vs-报告 对比模式。
+>
+> **依据**: AGENTS.md P14 — "任何含 train_*.py 的深度模型研究项目, 其训练器**必须**实现两项工程能力, 不可降级为'实现细节'或'工程优化'"。
+
+审计检查清单:
+
+```
+- [ ] 触发判定: glob `**/train_*.py` 在 research 目录下是否存在; 不存在 → 跳过本节, 标 "N/A (非深度学习项目)"
+- [ ] **ep级中继保护**:
+    - [ ] 训练循环内每个 epoch 末保存 `.resume.pt` (model + optimizer + early-stop 状态)
+    - [ ] `.resume.pt` 使用原子写入: 写 `.tmp` → `os.replace` (不能直接 `torch.save` 覆盖)
+    - [ ] 重启时 `start_epoch = state['epoch'] + 1` (不能用 `patience_counter + 1` — 后者在训练顺利时 patience=0 导致从 ep1 重跑)
+    - [ ] 正式 checkpoint 保存后删除 `.resume.pt` (避免残留)
+    - [ ] _atomic_save helper 或等价原子写入函数存在
+- [ ] **GPU全调度**:
+    - [ ] 训练数据常驻 GPU (pack features/y → device, 不在循环内反复传输)
+    - [ ] epoch_loss 累积为 GPU tensor (`epoch_loss + loss.detach()`), epoch 末 `.cpu().item()` 同步一次 (不能每 batch `loss.item()` 触发 CPU-GPU 同步)
+    - [ ] 训练循环内无 `.cpu().numpy()` 调用 (样本构建/数据预处理全 torch 算子, CPU 路径仅作 selftest fallback)
+    - [ ] 无 `np.isfinite(tensor.cpu().numpy())` 模式 (用 `torch.isfinite(tensor)` 替代)
+    - [ ] CPU/GPU bifurcation: `device.type != "cuda"` 时走 numpy/CPU 路径 (selftest 场景), GPU 可用时全 GPU
+- [ ] **selftest 覆盖**: selftest 命令包含训练循环验证 (不止模型前向传播), 验证 atomic save + resume 加载
+```
+
+判定:
+- ❌ FAIL: 缺 ep 级中继保护 或 缺 GPU 全调度 → 阻塞上云训练, 必须回 construct 修复
+- ⚠️ WARN: 有框架但实现有缺陷 (如 `start_epoch` 用 `patience_counter` 或非原子写入) → 阻塞上云, 回 construct 修复
+- ✅ PASS: 两项均正确实现
+
+> **历史教训** (2026-07-09): ht_fullfreq_chip 项目 construct 阶段写了 `resume_path` 和 `epoch_loss` 框架, 但 (1) `start_epoch = patience_counter + 1` 导致训练顺利时从 ep1 重跑 (2) `torch.save` 无原子写入 (3) `epoch_loss += loss.item()` 每 batch 同步. 三项在 align 被用户发现而非 agent 自查. 根因: construct 时未将 P14 当作硬约束逐条核验。
+
 ---
 
 ## 4. 执行流程
@@ -402,6 +437,35 @@ dependency-report-auditor subagent 已对每个 [假设]/[借鉴]/[经验值] �
   - subagent 标 ❌ 但主进程在原文中找到明确支撑 → 升级为 ✅ 并在 "[综合复审覆盖]" 中说明
 
 复审输出写入 ALIGN_REPORT **§4.5 参数拟合行为审计**。
+
+#### C.7 ★ 深度学习训练工程合规审计 (§P14, 2026-07-09 加)
+
+> **触发条件**: `glob **/train_*.py` 在 `factor/{user}/{name}/` 下命中任何文件。非深度学习项目跳过本节。
+
+主进程直接 Read 每个 `train_*.py` 文件, 逐条核对 §P14 审计清单:
+
+1. **ep级中继保护**:
+   - Grep `resume_path` / `.resume.pt` — 确认存在
+   - Grep `torch.save` — 检查是否直接写 `.resume.pt` (应通过 `_atomic_save` 写 tmp→os.replace)
+   - Grep `start_epoch` / `start_ep` — 确认用 `state['epoch'] + 1` 而非 `patience_counter + 1`
+   - Grep `resume_path.unlink()` — 确认正式 checkpoint 后清理
+
+2. **GPU全调度**:
+   - Grep `\.item\(\)` — 训练循环内不应出现 (仅 epoch 末 val_ic 或 logging 允许)
+   - Grep `\.cpu\(\)\.numpy\(\)` — 训练循环和样本构建函数内不应出现
+   - Grep `epoch_loss` — 确认初始化为 `torch.tensor(0.0, device=device)` 而非 `0.0`
+   - Grep `np\.isfinite.*\.cpu` — 不应出现 (应用 `torch.isfinite`)
+
+3. **selftest 覆盖**:
+   - 确认 selftest 函数包含训练循环验证 (不止模型前向传播)
+   - 确认 selftest 验证 atomic save + resume 加载
+
+判定:
+- 任一项 ❌ FAIL → ALIGN_REPORT §4.4 标 FAIL, 路由建议回 construct 修复, **阻塞上云训练**
+- 有框架但实现缺陷 → ⚠️ WARN, 同样阻塞上云
+- 全部 ✅ → 标 PASS
+
+复审输出写入 ALIGN_REPORT **§4.4 数据合约与实现细节** 的训练工程合规行。
 
 ### Phase D: 报告生成
 
