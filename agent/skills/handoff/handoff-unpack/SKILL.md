@@ -64,7 +64,7 @@ depends-on:
 ## 输出
 
 - research 落位 + `UNPACK_REPORT.md` 验收单 (L0-L4 结果 / 落位清单 / 警告)
-- bundle matrix → `.data/{matrix,temp_matrix}/`; contract matrix 凭契约重建
+- bundle matrix → `.data/matrix/`; contract matrix 凭契约重建
 - StateIndex `factor_research|strategy_research` 实体可查 (`python -m quant_core.state_index list`)
 
 ## 上下游

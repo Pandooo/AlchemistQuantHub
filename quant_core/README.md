@@ -32,8 +32,8 @@ quant_core/
 ├── matrix/                       ★ matrix 层唯一公共入口 (2026-07-02 起 data/matrix + data/adapter 的 matrix 部分统一收束于此)
 │   ├── matrix_query.py           MatrixAdapter (PIT 查询)
 │   ├── builder.py                MatrixBuilder (含 build_factor_frame)
-│   ├── executor.py               MatrixBuildExecutor / MatrixBuildRegistry (registry build/update/custom builder)
-│   ├── matrix_updater.py         MatrixUpdater (含 OTV/OTTV/OTIV 增量)
+│   ├── executor.py               MatrixBuildExecutor / MatrixBuildRegistry (class-first 增量更新 + 全量重建)
+│   ├── matrix_updater.py         MatrixUpdater (OTV/OTTV/OTIV 增量; 3 交易日 overload 窗口)
 │   ├── auditor.py / delete.py    MatrixAuditor / delete_matrix 治理抓手
 │   ├── raw_to_matrix.py          5 形态 raw → matrix 转换
 │   ├── matrix_governance.py      ★ base (raw_direct/raw_state/source_normalized/factor) / temp matrix 准入 + temp 缺失/过期错误
@@ -158,10 +158,8 @@ from quant_core.factor.dependency_graph import (
 from quant_core.matrix import (
     MatrixAdapter, MatrixBuilder, MatrixUpdater, MatrixBuildRegistry, MatrixBuildExecutor,
     MatrixAuditor,
-    MatrixCatalog, TempMatrixCatalog, delete_matrix,
-    validate_matrix_admission, is_temp_matrix_name,
-    TempMatrixMissing, TempMatrixStale, MatrixAdmissionError,
-    rebuild_catalog, rebuild_temp_catalog, post_matrix_operation,
+    MatrixCatalog, delete_matrix,
+    rebuild_catalog, post_matrix_operation,
 )
 from quant_core.matrix.pit_resampler import asof_resample_to_daily  # 季度/年度→日频 PIT
 from quant_core.data.raw_layer import RawSpec, RawLoader, RawCatalog, ParquetPartitionLoader
@@ -207,7 +205,7 @@ from quant_core.runtime import (
 | 模块 | 职责 | 不做 |
 |------|------|------|
 | factor | BaseFactor 定义 (单一范式, 1.0.0a8 移除 DAG) + execute_factor 求值 + FactorRunner 标准计算器 + FactorClassRegistry 因子类发现 + validators / templates / dependency_graph + score 后标准评价 + 前视审计 | 不做因子研究本身 (在 factor/<author>/) |
-| matrix | matrix 层统一模块 (2026-07-02 收束): 标准增删改查入口 (MatrixAdapter 对 `temp_*` 自动分流到 `.data/temp_matrix`; MatrixBuilder 包装 base/temp/factor matrix 构建 `build_base_matrix` + `build_temp_matrix` + `build_factor_frame`; MatrixBuildExecutor 统一 registry build/update/custom builder 执行; MatrixAuditor/delete_matrix 治理抓手; 写后同步 CATALOG/StateIndex) + 底层实现 (raw_to_matrix / form_handlers / catalog / governance 4 类 base: raw_direct/raw_state/source_normalized/factor + temp_matrix / PIT query / md_generator) + class-base 注册层 (BaseMatrix / MatrixRunner / MatrixClassRegistry) | 不覆盖 factor score cache; 不直接拉 raw; 不承载研究/策略业务逻辑; 不自动改写 registry; 不做数据接入脚本 |
+| matrix | matrix 层统一模块 (2026-07-02 收束, 2026-07-09 移除 temp_matrix 双根): 标准增删改查入口 (MatrixAdapter 统一查询 `.data/matrix/`; MatrixBuilder 统一构建 base/factor matrix; MatrixBuildExecutor 统一 registry build/update/custom builder 执行; MatrixAuditor/delete_matrix 治理抓手; 写后同步 CATALOG/StateIndex) + 底层实现 (raw_to_matrix / form_handlers / catalog / governance 3 类 base: raw_direct/raw_state/source_normalized + PIT query / md_generator) + class-base 注册层 (BaseMatrix / MatrixRunner / MatrixClassRegistry) | 不覆盖 factor score cache; 不直接拉 raw; 不承载研究/策略业务逻辑; 不自动改写 registry; 不做数据接入脚本 |
 | data/matrix, data/adapter | deprecated shim → `quant_core.matrix` re-export (旧 import / 旧 CLI 向后兼容); data/adapter 仅 cache_writer 留守为实现事实源 | 不新增实现代码; 新代码不引用 |
 | data/raw_layer | raw 元数据 + 加载抽象 | 不实际拉数据 (在 data/pipeline/) |
 | data/dq | 数据质量检查 | 不修复数据 (生成报告) |

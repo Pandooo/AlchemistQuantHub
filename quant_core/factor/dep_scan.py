@@ -1,4 +1,4 @@
-"""dep_scan — research 目录数据依赖发现 (matrix / temp_matrix)
+"""dep_scan — research 目录数据依赖发现 (matrix / raw)
 
 三层递进扫描 + 解析, pack 与 runner 看到同一批依赖声明:
 
@@ -9,7 +9,7 @@
 3. SPEC.md 兜底    — 反引号包裹的 matrix 名提取 (声明了但代码未直接引用)
 
 DepCandidate (dict) 字段:
-    name / layer ("matrix"|"temp_matrix"|"raw") / path / metadata_path /
+    name / layer ("matrix"|"raw") / path / metadata_path /
     size_mb / exists / metadata_exists / window / sources (溯源) / patterns
 
 下沉自 agent/skills/compute/{autodl,featurize}/scripts/pack.py (handoff 设计
@@ -35,7 +35,6 @@ def data_layer_dirs(root: Path | None = None) -> dict[str, Path]:
     root = root or REPO_ROOT
     return {
         "matrix": root / ".data" / "matrix",
-        "temp_matrix": root / ".data" / "temp_matrix",
     }
 
 
@@ -72,7 +71,7 @@ def scan_ast_matrix_dep_candidates(
     从以下模式提取 matrix 名:
     - Dependency("matrix_name", ...) — BaseFactor 声明
     - get_matrix("matrix_name") — MatrixAdapter 调用
-    - 已知源前缀字符串常量 (须在 matrix/temp_matrix 层物理存在)
+    - 已知源前缀字符串常量 (须在 matrix 层物理存在)
     """
     layer_dirs = data_layer_dirs(root)
     candidates: dict[str, dict] = {}
@@ -283,7 +282,7 @@ def resolve_data_deps(
 def resolve_extra_data_paths(
     paths: list[str] | None, *, root: Path | None = None
 ) -> tuple[list[dict], list[str]]:
-    """手工声明的额外数据路径 (matrix / temp_matrix / raw) → DepCandidate。"""
+    """手工声明的额外数据路径 (matrix / raw) → DepCandidate。"""
     root = root or REPO_ROOT
     layer_dirs = data_layer_dirs(root)
     raw_dir = root / ".data" / "raw"
@@ -314,19 +313,12 @@ def resolve_extra_data_paths(
             metadata = path.with_suffix(".md")
             metadata_path = str(metadata.relative_to(root))
             metadata_exists = metadata.exists()
-        elif path.is_relative_to(layer_dirs["temp_matrix"]):
-            layer = "temp_matrix"
-            name = path.stem
-            relative_path = str(path.relative_to(root))
-            metadata = path.with_suffix(".md")
-            metadata_path = str(metadata.relative_to(root))
-            metadata_exists = metadata.exists()
         elif path.is_relative_to(raw_dir):
             layer = "raw"
             name = str(path.relative_to(raw_dir))
             relative_path = str(path.relative_to(raw_dir))
         else:
-            warnings.append(f"额外数据路径不在 .data/matrix、.data/temp_matrix 或 .data/raw 下: {value}")
+            warnings.append(f"额外数据路径不在 .data/matrix 或 .data/raw 下: {value}")
             continue
 
         key = (layer, relative_path or name)
@@ -384,7 +376,7 @@ def scan_research_deps(
         target_dir: research 目录 (factor/<author>/<name> 或 strategy/<author>/<cat>/<name>)
         spec_path: SPEC.md 路径, 默认 target_dir/SPEC.md
         extra_names: 手工补充的 matrix 名 (未解析到文件时必警告)
-        extra_paths: 手工补充的数据路径 (matrix/temp_matrix/raw)
+        extra_paths: 手工补充的数据路径 (matrix/raw)
         root: 项目根, 默认 REPO_ROOT
 
     Returns:

@@ -449,7 +449,7 @@ def do_deploy(cfg: SSHConfig, target: str):
     print(f"\n=== 部署代码: {target} ===\n")
 
     print("[1/4] 创建远端目录...")
-    ssh_exec(cfg, f"mkdir -p {REMOTE_BASE}/code {REMOTE_BASE}/.data/matrix {REMOTE_BASE}/.data/temp_matrix {REMOTE_BASE}/results {REMOTE_BASE}/envs {REMOTE_BASE}/archive {REMOTE_BASE}/run_state",
+    ssh_exec(cfg, f"mkdir -p {REMOTE_BASE}/code {REMOTE_BASE}/.data/matrix {REMOTE_BASE}/results {REMOTE_BASE}/envs {REMOTE_BASE}/archive {REMOTE_BASE}/run_state",
              stream=False)
 
     print("[2/4] 上传代码包...")
@@ -1054,7 +1054,6 @@ du -sh {REMOTE_BASE}/* 2>/dev/null || echo "目录不存在"
 echo ""
 echo "--- Matrix 数据 (目录式 + legacy 单文件) ---"
 find {REMOTE_BASE}/.data/matrix -maxdepth 1 -mindepth 1 \\( -type d -o -name '*.parquet' \\) 2>/dev/null | wc -l | xargs -I{{}} echo "{{}} 个 matrix"
-find {REMOTE_BASE}/.data/temp_matrix -maxdepth 1 -mindepth 1 \\( -type d -o -name '*.parquet' \\) 2>/dev/null | wc -l | xargs -I{{}} echo "{{}} 个 temp_matrix"
 echo ""
 echo "--- 守护会话 ---"
 tmux list-sessions 2>/dev/null || screen -ls 2>/dev/null || echo "无 tmux/screen 会话"

@@ -34,7 +34,6 @@ class MatrixBuildContext:
 
     matrix_root: Path
     project_root: Path
-    temp_matrix_root: Path | None = None
     code_style: str = "wind"
     since: pd.Timestamp | None = None
 
@@ -82,7 +81,7 @@ def execute_matrix(
     matrix_cls.validate()
     instance = matrix_cls()
     frame = instance.build(ctx)
-    builder = builder or MatrixBuilder(ctx.matrix_root, temp_matrix_root=ctx.temp_matrix_root)
+    builder = builder or MatrixBuilder(ctx.matrix_root)
     incremental = ctx.since is not None
 
     if frame is None:

@@ -42,9 +42,10 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 @dataclass
 class CronTaskDef:
-    """Cron 定时任务定义。仅支持 '分 时 * * *' 格式（每日定时）。"""
+    """Cron 定时任务定义。支持 '分 时 * * *' (每日) 或 '分 时 * * 周' (每周) 格式。
+    第 5 字段为周几 (cron 约定: 0=周日, 1=周一, ..., 6=周六, 7=周日)。"""
     name: str
-    schedule: str               # cron 表达式 (如 "0 10 * * *")
+    schedule: str               # cron 表达式 (如 "0 10 * * *" 或 "0 20 * * 0")
     command: list[str]          # subprocess 命令
     description: str = ""
     notify_on_red: bool = True  # 返回码 2 时发通知
@@ -58,7 +59,17 @@ class CronTaskDef:
         try:
             parts = self.schedule.split()
             minute, hour = int(parts[0]), int(parts[1])
-            return now.hour == hour and now.minute == minute
+            if now.hour != hour or now.minute != minute:
+                return False
+            # 支持第 5 字段 (周几): 0/7=周日, 1=周一, ..., 6=周六
+            if len(parts) >= 5 and parts[4] != "*":
+                cron_dow = int(parts[4])
+                # Python weekday(): 0=周一, ..., 6=周日
+                # cron: 0=周日 → python 6, 1=周一 → python 0, ...
+                python_dow = (cron_dow - 1) % 7
+                if now.weekday() != python_dow:
+                    return False
+            return True
         except (IndexError, ValueError):
             return False
 
@@ -304,6 +315,20 @@ class GatewayScheduler:
                 notify_on_red=cache_refresh_config.get("notify_on_red", True),
             ))
             logger.info("已注册 cron 任务: cache_refresh (%s)", cache_refresh_config.get("schedule", "30 0 * * *"))
+
+        # 5. ai_factor_ic_track: AI因子IC跟踪报告自动更新 (周日 20:00)
+        aic_config = self._cron_config.get("ai_factor_ic_track", {})
+        if aic_config.get("enabled", True):
+            self._cron_tasks.append(CronTaskDef(
+                name="ai_factor_ic_track",
+                schedule=aic_config.get("schedule", "0 20 * * 0"),
+                command=[
+                    venv_python, "-m", "agent.gateway.tasks.ai_factor_ic_track",
+                ],
+                description="AI因子IC跟踪报告自动更新 (gangtise-kb + gangtise-file → HTML)",
+                notify_on_red=aic_config.get("notify_on_red", True),
+            ))
+            logger.info("已注册 cron 任务: ai_factor_ic_track (%s)", aic_config.get("schedule", "0 20 * * 0"))
 
     def start(self) -> None:
         """启动后台调度循环。"""

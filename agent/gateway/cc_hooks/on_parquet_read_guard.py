@@ -2,7 +2,7 @@
 """CC Hook: PreToolUse -> Read
 
 消费 .data/raw/**/*.parquet 前, 强制 agent 先读对应文档。
-直接 Read .data/matrix 或 .data/temp_matrix parquet 会被阻断, 必须走
+直接 Read .data/matrix parquet 会被阻断, 必须走
 MatrixAdapter / quant_core.data.matrix CLI。
 
 机制: 维护 session 级状态文件记录已读文档, parquet Read 时检查。

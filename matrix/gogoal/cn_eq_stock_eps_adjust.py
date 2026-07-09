@@ -1,12 +1,12 @@
-"""GoGoal EPS 盈利预测调整明细 temp matrix (owner: legacy_whf_factors_daily, class-base)。
+"""GoGoal EPS 盈利预测调整明细 matrix (owner: legacy_whf_factors_daily, class-base)。
 
 考证源 (逻辑真搬, 不 import 原脚本): 原
 ``data/pipeline/sources/gogoal/cn_eq_stock_eps_adjust/build_eps_adjust_temp_matrices.py``
-(2026-07-03 temp matrix class 化: matrix 去类型区分后 temp 作为 BaseMatrix 类构建;
+(2026-07-03 matrix class 化;
 WHF 旧版 PEPS_UP_RATIO_3M 口径逐字节复现 — 63 交易日窗口 + report_id/year/organ 去重
 + RQ PIT 最新财报期过滤)。
 
-产出 (temp matrix, owner 可重建, 落 .data/temp_matrix):
+产出 (owner 可重建, 落 .data/matrix):
 - temp_gogoal_cn_eq_stock_eps_adjust_1d_up_ratio_3m
 """
 

@@ -121,9 +121,9 @@ def validate(file_path: str, project_root: str | Path | None = None) -> Validate
 
 
 def _matrix_rel_parts(p: Path) -> list[str] | None:
-    """返回 .data/{matrix,temp_matrix}/ 之后的路径段; 不在 matrix 根下返回 None。"""
+    """返回 .data/matrix/ 之后的路径段; 不在 matrix 根下返回 None。"""
     parts = p.parts
     for i in range(len(parts) - 1):
-        if parts[i] == ".data" and parts[i + 1] in ("matrix", "temp_matrix"):
+        if parts[i] == ".data" and parts[i + 1] == "matrix":
             return list(parts[i + 2:])
     return None

@@ -91,7 +91,7 @@ export interface BuildGraphInput {
 const RAW_X = 0;
 const MATRIX_GAP = 120;
 const CACHE_GAP = 120;
-const MATRIX_ZONE_GAP = 80;      // 左区 (raw_direct/raw_state/source_normalized) 与右区 (factor/temp_matrix) 间距
+const MATRIX_ZONE_GAP = 80;      // 左区 (raw_direct/raw_state/source_normalized) 与右区 (factor) 间距
 const NODE_W = 220;
 const Y_GAP_TIGHT = 8;
 const Y_GAP_GROUP = 28;
@@ -139,7 +139,7 @@ function parseSourcePrefix(name: string, validSources: Set<string>): string | nu
 // 左区 class (直接来自 raw, 拓扑靠左)
 const LEFT_CLASSES: MatrixClass[] = ['raw_direct', 'raw_state', 'source_normalized'];
 // 右区 class (依赖其他 matrix / factor, 拓扑靠右)
-const RIGHT_CLASSES: MatrixClass[] = ['factor', 'temp_matrix'];
+const RIGHT_CLASSES: MatrixClass[] = ['factor'];
 
 export function buildGraph(input: BuildGraphInput): { nodes: GraphNode[]; edges: Edge[] } {
   const { raw, matrices: matricesInput, cache: cacheInput, expandedSources, expandedMatrixGroups, expandedCacheGroups, filter } = input;
@@ -394,7 +394,7 @@ export function buildGraph(input: BuildGraphInput): { nodes: GraphNode[]; edges:
   const leftMatrixX = maxGroupRight + MATRIX_GAP;
   const { maxY: leftMaxY } = renderMatrixZone(LEFT_CLASSES, leftMatrixX, 0);
 
-  // 右区仅在有 factor / temp_matrix 时渲染
+  // 右区仅在有 factor 时渲染
   const hasRightClasses = RIGHT_CLASSES.some((cls) => matrixByClassSource.has(cls));
   const rightMatrixX = hasRightClasses ? leftMatrixX + NODE_W + MATRIX_ZONE_GAP : leftMatrixX;
   let rightMaxY = 0;

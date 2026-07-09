@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import http.client
 import os
 import re
 import sys
@@ -103,7 +104,13 @@ def request(
             except Exception:
                 pass
             raise RuntimeError(f"FMP HTTP {e.code} [{endpoint}]: {detail}") from None
-        except (urllib.error.URLError, TimeoutError) as e:
+        except (
+            urllib.error.URLError,
+            TimeoutError,
+            http.client.IncompleteRead,
+            http.client.RemoteDisconnected,
+            ConnectionResetError,
+        ) as e:
             if attempt < max_retries:
                 wait = 2 ** (attempt + 1)
                 print(f"[fmp] 网络错误 {type(e).__name__}, {wait}s 后重试 ({attempt + 1}/{max_retries})", file=sys.stderr)

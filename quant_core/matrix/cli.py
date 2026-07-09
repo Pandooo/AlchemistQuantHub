@@ -11,10 +11,10 @@ import pandas as pd
 
 from quant_core.matrix.auditor import MatrixAuditor
 from quant_core.matrix.builder import MatrixBuilder
-from quant_core.matrix.catalog_builder import rebuild, rebuild_temp
+from quant_core.matrix.catalog_builder import rebuild
 from quant_core.matrix.delete import MatrixDeleter
 from quant_core.matrix.executor import MatrixBuildExecutor
-from quant_core.matrix.matrix_catalog import MatrixCatalog, TempMatrixCatalog
+from quant_core.matrix.matrix_catalog import MatrixCatalog
 from quant_core.matrix.matrix_query import MatrixAdapter
 
 
@@ -31,7 +31,6 @@ def main(argv: list[str] | None = None) -> int:
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m quant_core.matrix", description="AQH matrix CLI")
     parser.add_argument("--matrix-root", default=".data/matrix")
-    parser.add_argument("--temp-matrix-root", default=None)
     parser.add_argument("--json", action="store_true", help="emit JSON")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -40,9 +39,7 @@ def _build_parser() -> argparse.ArgumentParser:
     routes.set_defaults(func=_cmd_routes)
 
     list_p = sub.add_parser("list", help="list matrix names")
-    list_p.add_argument("--temp", action="store_true")
     list_p.add_argument("--source")
-    list_p.add_argument("--owner")
     list_p.set_defaults(func=_cmd_list)
 
     inspect = sub.add_parser("inspect", help="inspect a matrix parquet/md pair")
@@ -84,7 +81,7 @@ def _build_parser() -> argparse.ArgumentParser:
     update.add_argument("--project-root", default=None)
     update.set_defaults(func=_cmd_update)
 
-    stale = sub.add_parser("stale", help="check base matrix raw watermark consistency")
+    stale = sub.add_parser("stale", help="check matrix raw watermark consistency")
     stale.add_argument("name")
     stale.add_argument("--raw-path", action="append", default=[])
     stale.set_defaults(func=_cmd_stale)
@@ -106,13 +103,12 @@ def _build_parser() -> argparse.ArgumentParser:
     delete.add_argument("--no-catalog", action="store_true")
     delete.set_defaults(func=_cmd_delete)
 
-    audit = sub.add_parser("audit", help="audit matrix/temp_matrix roots")
+    audit = sub.add_parser("audit", help="audit matrix roots")
     audit.add_argument("--access", action="store_true", help="also scan Python source for direct matrix paths")
     audit.add_argument("--repo-root", default=".")
     audit.set_defaults(func=_cmd_audit)
 
-    catalog = sub.add_parser("catalog-rebuild", help="rebuild base or temp matrix catalog")
-    catalog.add_argument("--temp", action="store_true")
+    catalog = sub.add_parser("catalog-rebuild", help="rebuild matrix catalog")
     catalog.set_defaults(func=_cmd_catalog_rebuild)
 
     classes = sub.add_parser("classes", help="list registered class-base matrices (matrix/<source>/*.py)")
@@ -134,25 +130,19 @@ def _cmd_classes(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def _cmd_routes(args: argparse.Namespace) -> dict[str, str]:
-    return MatrixBuilder(args.matrix_root, temp_matrix_root=args.temp_matrix_root).route(args.name)
+    return MatrixBuilder(args.matrix_root).route(args.name)
 
 
 def _cmd_list(args: argparse.Namespace) -> dict[str, Any]:
-    if args.temp:
-        catalog = TempMatrixCatalog(args.temp_matrix_root or ".data/temp_matrix")
-        names = catalog.list_by_owner(args.owner) if args.owner else catalog.list()
-        layer = "temp_matrix"
-    else:
-        catalog = MatrixCatalog(args.matrix_root)
-        names = catalog.list_by_source(args.source) if args.source else catalog.list()
-        layer = "matrix"
-    return {"layer": layer, "count": len(names), "names": names}
+    catalog = MatrixCatalog(args.matrix_root)
+    names = catalog.list_by_source(args.source) if args.source else catalog.list()
+    return {"count": len(names), "names": names}
 
 
 def _cmd_inspect(args: argparse.Namespace) -> dict[str, Any]:
-    builder = MatrixBuilder(args.matrix_root, temp_matrix_root=args.temp_matrix_root)
+    builder = MatrixBuilder(args.matrix_root)
     route = builder.route(args.name)
-    catalog = TempMatrixCatalog(route["root"]) if route["layer"] == "temp_matrix" else MatrixCatalog(route["root"])
+    catalog = MatrixCatalog(route["root"])
     return catalog.inspect(args.name)
 
 
@@ -160,7 +150,6 @@ def _cmd_get(args: argparse.Namespace) -> dict[str, Any]:
     columns = _split_csv(args.columns)
     adapter = MatrixAdapter(
         matrix_root=args.matrix_root,
-        temp_matrix_root=args.temp_matrix_root,
         auto_update=False,
     )
     df = adapter.get_matrix(
@@ -182,15 +171,12 @@ def _cmd_get(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def _cmd_build(args: argparse.Namespace) -> dict[str, Any]:
-    # 标准路径: `build <name>` → executor (class-first 分派, 未命中回退 registry 契约)。
-    # --from-registry 保留为兼容别名 (行为相同); 传 --raw-parquet 时走手动 raw 模式。
     name = args.registry_name or args.name
     if args.from_registry and not name:
         raise SystemExit("build --from-registry 需要传 matrix name")
     if name and not args.raw_parquet:
         result = MatrixBuildExecutor(
             matrix_root=args.matrix_root,
-            temp_matrix_root=args.temp_matrix_root,
             registry_path=args.registry_path,
             project_root=args.project_root,
         ).build(name, force=args.force)
@@ -212,7 +198,7 @@ def _cmd_build(args: argparse.Namespace) -> dict[str, Any]:
     raw_df = pd.read_parquet(args.raw_parquet)
     fields_spec = json.loads(args.fields_spec_json)
     md_meta = json.loads(args.md_meta_json)
-    builder = MatrixBuilder(args.matrix_root, temp_matrix_root=args.temp_matrix_root)
+    builder = MatrixBuilder(args.matrix_root)
     paths = builder.build_from_raw(
         raw_df=raw_df,
         matrix_name=args.name,
@@ -228,7 +214,6 @@ def _cmd_build(args: argparse.Namespace) -> dict[str, Any]:
 def _cmd_update(args: argparse.Namespace) -> dict[str, Any]:
     result = MatrixBuildExecutor(
         matrix_root=args.matrix_root,
-        temp_matrix_root=args.temp_matrix_root,
         registry_path=args.registry_path,
         project_root=args.project_root,
     ).update(args.name, since=args.since, dry_run=args.dry_run)
@@ -236,13 +221,13 @@ def _cmd_update(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def _cmd_stale(args: argparse.Namespace) -> dict[str, Any]:
-    builder = MatrixBuilder(args.matrix_root, temp_matrix_root=args.temp_matrix_root)
+    builder = MatrixBuilder(args.matrix_root)
     stale = builder.detect_stale(args.name, args.raw_path)
     return {"name": args.name, "stale": stale, "raw_paths": args.raw_path}
 
 
 def _cmd_ensure(args: argparse.Namespace) -> dict[str, Any]:
-    builder = MatrixBuilder(args.matrix_root, temp_matrix_root=args.temp_matrix_root)
+    builder = MatrixBuilder(args.matrix_root)
     result = builder.ensure(
         args.name,
         registry_path=args.registry_path,
@@ -255,7 +240,6 @@ def _cmd_ensure(args: argparse.Namespace) -> dict[str, Any]:
 def _cmd_delete(args: argparse.Namespace) -> dict[str, Any]:
     result = MatrixDeleter(
         args.matrix_root,
-        temp_matrix_root=args.temp_matrix_root,
     ).delete(
         args.name,
         confirm=args.confirm,
@@ -266,7 +250,7 @@ def _cmd_delete(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def _cmd_audit(args: argparse.Namespace) -> dict[str, Any]:
-    auditor = MatrixAuditor(args.matrix_root, temp_matrix_root=args.temp_matrix_root)
+    auditor = MatrixAuditor(args.matrix_root)
     report = auditor.audit_roots().to_dict()
     if args.access:
         report["access_findings"] = [
@@ -276,11 +260,8 @@ def _cmd_audit(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def _cmd_catalog_rebuild(args: argparse.Namespace) -> dict[str, str]:
-    if args.temp:
-        path = rebuild_temp(args.temp_matrix_root or ".data/temp_matrix")
-        return {"layer": "temp_matrix", "catalog_path": str(path)}
     path = rebuild(args.matrix_root)
-    return {"layer": "matrix", "catalog_path": str(path)}
+    return {"catalog_path": str(path)}
 
 
 def _split_csv(value: str | None) -> list[str] | None:
@@ -292,7 +273,7 @@ def _split_csv(value: str | None) -> list[str] | None:
 def _normalize_global_args(argv: list[str]) -> list[str]:
     """Allow global options before or after the subcommand."""
     flags = {"--json"}
-    with_values = {"--matrix-root", "--temp-matrix-root"}
+    with_values = {"--matrix-root"}
     global_args: list[str] = []
     rest: list[str] = []
     i = 0

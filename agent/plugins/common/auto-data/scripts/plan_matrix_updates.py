@@ -16,9 +16,6 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lineage_scan
 
-from quant_core.data.adapter.matrix_governance import parse_temp_matrix_metadata
-from quant_core.matrix import store
-
 
 def _load_registry(path: Path) -> dict[str, Any]:
     with path.open("r", encoding="utf-8") as fh:
@@ -165,71 +162,6 @@ def _apply_calendar_anchor_guard(node: dict[str, Any], project_root: Path) -> No
         ).strip()
 
 
-def _scan_temp_matrix_nodes(
-    project_root: Path,
-    *,
-    changed_matrix_codes: set[str],
-) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
-    """Create temp-matrix owner-pipeline nodes affected by base matrix updates."""
-
-    temp_root = project_root / ".data" / "temp_matrix"
-    if not temp_root.exists() or not changed_matrix_codes:
-        return [], []
-
-    temp_storages = {
-        name: store.matrix_dir(temp_root, name)
-        for name in store.list_matrices(temp_root)
-        if name.startswith("temp_")
-    }
-    for parquet in temp_root.glob("temp_*.parquet"):  # 迁移窗口 legacy (目录式优先)
-        temp_storages.setdefault(parquet.stem, parquet)
-
-    nodes: list[dict[str, Any]] = []
-    edges: list[dict[str, str]] = []
-    for stem, storage in sorted(temp_storages.items()):
-        meta = parse_temp_matrix_metadata(stem, temp_root / f"{stem}.md")
-        upstream_hits = sorted(set(meta.upstream_matrices).intersection(changed_matrix_codes))
-        if not upstream_hits:
-            continue
-        watermark = None
-        try:
-            watermark = lineage_scan._cached_matrix_watermark(str(storage))
-        except Exception:  # noqa: BLE001
-            watermark = None
-        status = "blocked" if meta.stale else "planned"
-        blockers = ["temp_matrix_marked_stale"] if meta.stale else []
-        node = {
-            "id": f"temp_matrix:{stem}",
-            "type": "temp_matrix",
-            "code": stem,
-            "status": status,
-            "action": "temp_matrix_update",
-            "contract_status": "owner_pipeline",
-            "contract_id": f"temp_owner:{meta.owner_code}",
-            "runner": meta.rebuild_hint,
-            "previous_watermark": watermark,
-            "target_watermark": None,
-            "upstream_matrices": upstream_hits,
-            "issues": [],
-            "blockers": blockers,
-            "build_spec": None,
-            "notes": (
-                "temp matrix 由 owner 管线维护, 不走 raw→matrix data pipeline; "
-                f"owner={meta.owner_code}"
-            ),
-        }
-        nodes.append(node)
-        for upstream in upstream_hits:
-            edges.append(
-                {
-                    "from": f"matrix:{upstream}",
-                    "to": node["id"],
-                    "dep_type": "matrix_to_temp_matrix",
-                }
-            )
-    return nodes, edges
-
-
 def _find_standard_consumers(project_root: Path, matrix_code: str) -> list[dict[str, str]]:
     consumers: list[dict[str, str]] = []
     roots = [
@@ -350,11 +282,6 @@ def build_plan(project_root: Path, *, include_watermark: bool = True) -> dict[st
         _apply_calendar_anchor_guard(node, project_root)
         matrix_nodes.append(node)
 
-    changed_matrix_codes = {node["code"] for node in matrix_nodes}
-    temp_nodes, temp_edges = _scan_temp_matrix_nodes(
-        project_root,
-        changed_matrix_codes=changed_matrix_codes,
-    )
     owner_nodes = _owner_pipeline_nodes(project_root, scan)
 
     counts = Counter(node["contract_status"] for node in matrix_nodes)
@@ -384,12 +311,10 @@ def build_plan(project_root: Path, *, include_watermark: bool = True) -> dict[st
         },
         "matrix_nodes": matrix_nodes,
         "owner_pipeline_nodes": owner_nodes,
-        "temp_matrix_nodes": temp_nodes,
-        "edges": temp_edges,
         "layers": [
             {"id": "L0", "name": "metadata_refresh", "node_types": ["raw"]},
             {"id": "L1", "name": "matrix_build_or_update", "node_types": ["matrix"]},
-            {"id": "L2", "name": "owner_pipeline_matrix_update", "node_types": ["owner_pipeline_matrix", "temp_matrix"]},
+            {"id": "L2", "name": "owner_pipeline_matrix_update", "node_types": ["owner_pipeline_matrix"]},
             {"id": "L3", "name": "factor_cache_update", "node_types": ["factor"]},
             {"id": "L4", "name": "strategy_cache_update", "node_types": ["strategy"]},
             {"id": "L5", "name": "align_dq_stateindex", "node_types": ["align", "dq", "state_index"]},
@@ -415,7 +340,6 @@ def _print_text(plan: dict[str, Any], *, top: int) -> None:
     )
     print("contract_counts=" + json.dumps(plan["contract_counts"], ensure_ascii=False, sort_keys=True))
     print(f"owner_pipeline_nodes={len(plan.get('owner_pipeline_nodes') or [])}")
-    print(f"temp_matrix_nodes={len(plan.get('temp_matrix_nodes') or [])}")
     print()
     print("top contracts:")
     for contract_id, names in list(plan["by_contract"].items())[:top]:

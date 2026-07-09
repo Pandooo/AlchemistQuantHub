@@ -282,7 +282,7 @@ def _audit_matrix(report: AlignReport, matrix_root: Path, src_root: Path, deep: 
                         f"{name}.md 时间范围末端 {md_end} ≠ 实际水位 {wm_day}",
                     )
 
-    # 5. deep: 复用 MatrixAuditor 做目录式布局 / 迁移残留 / temp_matrix 元数据
+    # 5. deep: 复用 MatrixAuditor 做目录式布局 / 迁移残留检查
     if deep:
         from quant_core.matrix.auditor import MatrixAuditor
 

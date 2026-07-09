@@ -18,5 +18,5 @@ GoGoal raw 的 matrix / temp matrix 构建已全部 class 化, 落在 `matrix/go
 ## 约束
 
 - 不在本目录新增 raw 拉取逻辑。
-- 策略/因子不得直接消费 `.data/raw/gogoal/`，必须先转入 `.data/matrix/`、`.data/temp_matrix/` 或 `.data/cache/`。
+- 策略/因子不得直接消费 `.data/raw/gogoal/`，必须先转入 `.data/matrix/` 或 `.data/cache/`。
 - GoGoal 成品情绪/统计表可用于 align 参考，但严格复现时优先用底层 `rpt_*`、研究员、机构表构造。

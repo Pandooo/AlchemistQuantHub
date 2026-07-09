@@ -92,8 +92,7 @@ raw 更新后的 **matrix → factor → strategy 全局更新编排层**。只�
 |---|---|---|
 | raw | 各源 skill / 人工 / hook / cron | 只接收"已更新"事件和水位, **不拉 raw** |
 | matrix | `/auto-data:matrix` + `MatrixBuildExecutor` | 找受影响 matrix, 决定 incremental/rebuild, 调 core executor 后验收 |
-| temp matrix | owner factor/strategy 管线 (一级即 research) | 仅当 temp metadata 声明的上游 matrix 命中本轮更新时生成 L2 节点; 不走 raw→matrix |
-| factor cache | `/auto-data:factor-standard` | 用 matrix/temp_matrix 影响反查找因子, 按拓扑更新 score cache; 不刷新 analysis/backtest |
+| factor cache | `/auto-data:factor-standard` | 用 matrix 影响反查找因子, 按拓扑更新 score cache; 不刷新 analysis/backtest |
 | strategy cache | `StateIndex` + strategy runner/gateway | 找受影响策略; 已有维护入口则执行, 否则产出阻塞计划 |
 | align/dq | `/auto-data:align` + `/auto-data:dq` | 每轮更新后做一致性与质量检查 |
 
@@ -113,7 +112,7 @@ raw 更新后的 **matrix → factor → strategy 全局更新编排层**。只�
     │   执行经 /auto-data:matrix + MatrixBuildExecutor (禁在本流程复制 raw→matrix 细节)
     │   matrix .md 缺失/4 节不全 → 先路由 /auto-data:align 修元数据, 不凭名继续
     ▼
-[L2] temp / factor-derived matrix (owner 管线)  ←── 仅上游 base matrix 命中本轮更新时
+[L2] factor-derived matrix (owner 管线)  ←── 仅上游 base matrix 命中本轮更新时
     │   有 standard 消费者 → owner_pipeline 节点; 只有 research 消费者 → skipped_no_standard_consumer
     ▼
 [L3] matrix → factor 影响发现 + score cache 更新
@@ -138,7 +137,6 @@ raw 更新后的 **matrix → factor → strategy 全局更新编排层**。只�
 
 - 不管理 raw 周期任务 (频率/quota/日历/抓取仍归 8 源 skill)。
 - 不直接写 `.data/matrix`; matrix 节点执行只能经 `/auto-data:matrix` / `MatrixBuildExecutor`。
-- 不把 `temp_*` 当基础 matrix 更新; temp matrix 落 `.data/temp_matrix/`, 由 owner 管线更新。
 - 不手写 `.data/factor/result` / `.data/strategy/result` 路径; factor 走 `factor-standard`, strategy 走现有 runner/standard 入口。
 - 不自行降窗口、改区间、跳过字段 (遇缺失/越界按 P13 数据妥协流程问用户, 见 §7)。
 
@@ -225,21 +223,26 @@ cp -p "$received_dir"/mkt_export.tar.gz "$tmpdir/mkt/"
 
 | 条件 | action |
 |---|---|
-| matrix 不存在, 但 raw+转换契约明确 | `matrix_build` |
-| raw 有新增水位 (任何 form) | `matrix_rebuild` |
+| matrix 不存在, 但 raw+转换契约明确 | `matrix_build` (全量首建) |
+| raw 有新增水位 (任何 form) | `matrix_incremental_update` (增量, 默认) |
+| schema 损坏 / 显式重置 | `matrix_rebuild` (全量, `--force`) |
 | raw 水位未超过 matrix 水位 | `noop` |
 | 转换契约不清楚 | `blocked_ask_user` (见 §7) |
 
 > **stale 主判断** = 上游 raw 业务水位 (按最新市场交易日截断后的有效水位) 是否超过 matrix 业务水位。
 > 文件 mtime (`--mtime-only`) 只作诊断信息, **不作 stale 主判断**; raw mtime 晚于 matrix 但业务水位未超过 → 归诊断, 不生成 L1 节点。
+>
+> **3 交易日 overload 窗口** (`store.OVERLOAD_WINDOW_DAYS=3`): 增量更新默认从水位前 3 个交易日起写,
+> 最近 3 个交易日的日文件可覆写 (纠错数据商延迟修正), 更早的日文件物理不可变 (PIT 安全)。
+> `build --force` 绕过过载窗口强制全量重建, 仅用于 schema 损坏或数据重置场景。
 
 **L3 / L4 / 拓扑并行规则**:
 
 - factor 用 `affected-by-matrix` 返回顺序, 不自己重排; 数据链默认 score-only, 回测/图表须用户显式触发 (`--with-backtest`)。
 - 同一 matrix 不并发写; 共享同一 raw 分区且需 rebuild 的 matrix 默认串行 (用户确认后才并行)。
-- strategy 必须等其 matrix 与 factor/cache 上游完成; temp matrix 必须等其上游 base matrix 完成。
+- strategy 必须等其 matrix 与 factor/cache 上游完成。
 - 任一单元失败 → 停其下游; 其他无依赖分支可继续, 最终汇报失败闭包。
-- 拓扑层: `L0 metadata_refresh → L1 matrix_build_or_update → L2 owner_pipeline/temp_matrix → L3 factor_cache → L4 strategy_cache → L5 align_dq_stateindex`。
+- 拓扑层: `L0 metadata_refresh → L1 matrix_build_or_update → L2 owner_pipeline → L3 factor_cache → L4 strategy_cache → L5 align_dq_stateindex`。
 
 ---
 
@@ -255,7 +258,7 @@ cp -p "$received_dir"/mkt_export.tar.gz "$tmpdir/mkt/"
 | `contract_candidate` | 疑似可自动化但契约未补齐 | 只汇报阻塞, 需补构建契约 |
 | `blocked_custom_builder` | 需专用 builder | 只汇报阻塞, 路由 owner 补 BaseMatrix 类 |
 | `blocked_contract_missing` | 无 raw→matrix 契约 | 只汇报阻塞, 路由 /auto-data:matrix 补契约 |
-| `skipped_no_standard_consumer` | temp/derived 只有 research 消费者 | 跳过, 记录 |
+| `skipped_no_standard_consumer` | derived 只有 research 消费者 | 跳过, 记录 |
 | `blocked_strategy_runner_pending` | 策略仅注册 StateIndex, 无增量维护入口 | 输出待执行清单, 不手写 cache |
 | `requires_training` / `incremental_ready=false` | 模型类 factor 需训练/补 artifact | 只写计划, 不静默训练; 问用户 (见 §7) |
 

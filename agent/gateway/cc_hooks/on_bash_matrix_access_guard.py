@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """CC Hook: PreToolUse -> Bash
 
-Block direct matrix/temp_matrix parquet IO in Bash commands.  Metadata grep and
+Block direct matrix parquet IO in Bash commands.  Metadata grep and
 standard ``python -m quant_core.data.matrix`` CLI usage remain allowed.
 """
 

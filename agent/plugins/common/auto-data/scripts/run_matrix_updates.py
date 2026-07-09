@@ -24,7 +24,7 @@ import plan_matrix_updates
 
 from quant_core.data.matrix.executor import MatrixBuildExecutor
 
-PLANNED_STATUSES = {"auto_ready", "derived_auto_ready"}
+PLANNED_STATUSES = {"auto_ready", "derived_auto_ready", "superseded_by_class"}
 
 
 def _matrix_root(project_root: Path) -> Path:
@@ -107,7 +107,6 @@ def run(
     built_codes: set[str] = set()
     executor = MatrixBuildExecutor(
         matrix_root=_matrix_root(project_root),
-        temp_matrix_root=project_root / ".data" / "temp_matrix",
         project_root=project_root,
     )
     for node in nodes:
@@ -137,18 +136,7 @@ def run(
     counts: dict[str, int] = {}
     for row in results:
         counts[row["status"]] = counts.get(row["status"], 0) + 1
-    skipped_temp = [
-        n for n in plan["matrix_nodes"]
-        if n.get("status") == "skipped_warn"
-    ]
-    warnings: list[dict[str, str]] = []
-    for n in skipped_temp:
-        warnings.append({
-            "code": n["code"],
-            "contract_status": n.get("contract_status", ""),
-            "message": f"temp_matrix '{n['code']}' 由消费侧维护，不随 raw 更新自动刷新。",
-        })
-    return {"execute": execute, "counts": counts, "results": results, "warnings": warnings}
+    return {"execute": execute, "counts": counts, "results": results}
 
 
 def main() -> int:

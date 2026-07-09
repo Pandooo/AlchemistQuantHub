@@ -4,12 +4,8 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Literal
 
 from quant_core.matrix.catalog_builder import rebuild as rebuild_matrix_catalog
-from quant_core.matrix.catalog_builder import rebuild_temp as rebuild_temp_catalog
-
-MatrixLayer = Literal["matrix", "temp_matrix"]
 
 
 @dataclass(slots=True)
@@ -27,18 +23,12 @@ class MatrixSyncResult:
 
 
 def infer_project_root(matrix_root: Path) -> Path:
-    """Infer project root from ``.data/<layer>`` style matrix roots."""
+    """Infer project root from ``.data/matrix`` style matrix root."""
 
     root = matrix_root.resolve()
-    if root.name in {"matrix", "temp_matrix"} and root.parent.name == ".data":
+    if root.name == "matrix" and root.parent.name == ".data":
         return root.parent.parent
     return Path.cwd()
-
-
-def infer_layer(matrix_root: Path) -> MatrixLayer:
-    if matrix_root.name == "temp_matrix":
-        return "temp_matrix"
-    return "matrix"
 
 
 def _scan_state_index(project_root: Path) -> tuple[str, str | None]:
@@ -54,7 +44,7 @@ def _scan_state_index(project_root: Path) -> tuple[str, str | None]:
 def post_matrix_operation(
     matrix_root: Path,
     *,
-    layer: MatrixLayer | None = None,
+    layer: str | None = None,
     project_root: Path | None = None,
     rebuild_catalog_after: bool = True,
     scan_state: bool = True,
@@ -66,17 +56,13 @@ def post_matrix_operation(
     """
 
     resolved_root = matrix_root.resolve()
-    resolved_layer = layer or infer_layer(resolved_root)
     resolved_project_root = project_root.resolve() if project_root else infer_project_root(resolved_root)
 
     catalog_path: Path | None = None
     if rebuild_catalog_after:
-        if resolved_layer == "temp_matrix":
-            catalog_path = rebuild_temp_catalog(resolved_root)
-        else:
-            catalog_path = rebuild_matrix_catalog(resolved_root)
+        catalog_path = rebuild_matrix_catalog(resolved_root)
 
-    expected_root = resolved_project_root / ".data" / resolved_layer
+    expected_root = resolved_project_root / ".data" / "matrix"
     is_project_layer_root = resolved_root == expected_root.resolve()
 
     state_status = "skipped"

@@ -89,7 +89,6 @@ quant_core/factor/dep_scan.py  (新增, §7) ← autodl/featurize/handoff 三处
 │   └── matrix_contracts.yaml     contract 模式 matrix 的契约子集 (registry-import 可直接消费)
 └── data/
     ├── matrix/                   bundle 模式的 base matrix: <name>.parquet + <name>.md 成对
-    ├── temp_matrix/              temp matrix: parquet + .md (含 owner_code/rebuild_hint) 成对
     └── result/                   (--include-result 时) result 域 research 产物镜像
                                   (`.data/<mod>/result/research/<author>/<name>/` 原样)
 ```
@@ -108,7 +107,7 @@ quant_core/factor/dep_scan.py  (新增, §7) ← autodl/featurize/handoff 三处
   "matrix_deps": [
     {
       "name": "ricequant_cn_eq_stock_quote_1d_close",
-      "layer": "matrix",                              // matrix | temp_matrix
+      "layer": "matrix",                              // matrix
       "delivery": "contract | bundle",                // 该依赖的交付方式
       "sources": ["factor_class.dependencies"],       // 依赖发现溯源 (ast/factor_class/spec/manual)
       "window": 250,
@@ -156,9 +155,8 @@ CLI:
      不满足 (含 event-stream 等白名单外 custom 契约 — executor 对其返回
      `skipped_unsupported_external` 不构建) → **自动降级为 bundle** 并在 manifest 记
      `downgraded_reason` (避免接收侧才发现重建不了)。
-   - temp_matrix → **一律 bundle** (重建依赖 owner 管线在场，契约不可独立回放)。
    - `--data-mode bundle`: 全部 parquet+.md 进包 (开箱即用，U 盘级交付)；
-     `--data-mode contract`: 全部走契约，temp_matrix 仍强制 bundle 并警告。
+     `--data-mode contract`: 全部走契约。
 5. **research 镜像**: 复制目录，排除 `_cache/ __pycache__/ checkpoints/ cloud_deploy/
    .ipynb_checkpoints/` 与 `*.parquet/*.pkl/*.pt`；rounds 按 §4 规则。
 6. **manifest + 校验和**: 全文件 sha256；bundle parquet 实测 date_range 写入。
@@ -181,7 +179,7 @@ CLI:
 |---|---|
 | **L0 包完整性** | 解包 (tarfile `filter='data'` 防路径穿越) + 全文件 sha256 比对 |
 | **L1 环境兼容** | `core_version` 比对本地 (不一致仅 **warn**，靠 L3/L4 兜底)；contract 模式依赖逐条预检: 契约 `registry-import matrix contracts/matrix_contracts.yaml --stage draft` 导入 + 对应 `raw_dataset` 在 `.data/raw/` 的水位覆盖检查，raw 缺失 → 提示先 `bin/oss_sync.sh pull` 再续跑 |
-| **L2 落位** | ① research → `<research_relpath>/` — **严格保持发送方原作者命名空间** `<factor\|strategy>/<原author>/<name>` (strategy 为 `strategy/<原author>/<cat>/<name>`)，不迁移到接收者 author 目录下 (多人多方案治理"人隔离"原则: SPEC / rounds / 经验归属原作者)；同名已存在 → **停** (skill 层 AskUserQuestion；`--force` 时旧目录移 `.bak_<ts>`)；② bundle matrix → `.data/matrix/` 与 `.data/temp_matrix/` (parquet+.md 成对落位；同名已存在且 sha256 一致 → skip，不一致 → 报告两侧行数/日期区间差异并停，按 `--prefer` 决断)；③ contract matrix → `build <name> --from-registry` 逐个重建；④ `python -m quant_core.state_index rebuild --type factor_research|strategy_research` + matrix CATALOG 同步 |
+| **L2 落位** | ① research → `<research_relpath>/` — **严格保持发送方原作者命名空间** `<factor\|strategy>/<原author>/<name>` (strategy 为 `strategy/<原author>/<cat>/<name>`)，不迁移到接收者 author 目录下 (多人多方案治理"人隔离"原则: SPEC / rounds / 经验归属原作者)；同名已存在 → **停** (skill 层 AskUserQuestion；`--force` 时旧目录移 `.bak_<ts>`)；② bundle matrix → `.data/matrix/` (parquet+.md 成对落位；同名已存在且 sha256 一致 → skip，不一致 → 报告两侧行数/日期区间差异并停，按 `--prefer` 决断)；③ contract matrix → `build <name> --from-registry` 逐个重建；④ `python -m quant_core.state_index rebuild --type factor_research|strategy_research` + matrix CATALOG 同步 |
 | **L3 dry-load** | 复现 construct skill 的数据 dry-load: 每个 Dependency 经 `MatrixAdapter` 实际加载，窗口/字段可用 |
 | **L4 smoke** | factor: 5-bar smoke (复用 construct 校验脚本)；strategy: `prepare()` smoke |
 
@@ -229,7 +227,7 @@ handoff 用现成 `load_matrix_contracts_from_db()` 在 domain lib (`contract_su
 
 1. `test_dep_scan.py` — 合成 factor.py (静态类 + `type()` 动态类 + masks/post_processing)
    断言三层发现与溯源；featurize/autodl 改造回归 (现有行为快照对比)。
-2. `test_pack.py` — mini research 目录 + 合成 matrix/temp_matrix + 内存 sqlite contract:
+2. `test_pack.py` — mini research 目录 + 合成 matrix + 内存 sqlite contract:
    hybrid 分流正确 / auto_ready 缺失自动降级 / manifest schema / 校验和 / rounds 过滤。
 3. `test_unpack.py` — tmp 目录模拟接收端 `.data/`: L0 篡改检测 / L2 同名冲突三分支
    (skip、停、`--prefer`) / contract 重建调用 / StateIndex rebuild 调用 / 报告生成。

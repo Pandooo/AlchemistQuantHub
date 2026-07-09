@@ -86,7 +86,7 @@ Bulk CSV endpoint:
   --raw-csv /tmp/fmp_ratios_ttm_part0.csv
 ```
 
-验证/拉取美股基础信息与日度行情。默认 universe 为 NASDAQ/NYSE/AMEX 的 US common stocks，不含 ETF/Fund，包含 inactive，并补 `delisted-companies` 以降低幸存者偏差:
+验证/拉取美股基础信息与日度行情。默认 universe 为 NASDAQ/NYSE/AMEX 的 US common stocks，不含 ETF/Fund，并用名称/后缀启发式排除明显的单位、权证、权利、优先证券、债券/票据、基金等非普通股候选；包含 inactive，并补 `delisted-companies` 以降低幸存者偏差:
 
 ```bash
 .venv/bin/python3 agent/skills/data/fmp/scripts/fmp_us_eod.py \
@@ -115,6 +115,8 @@ FMP 有两条不同路线:
 - 若交易日数 `<= 250 * 15`，使用 date 路由: 逐交易日调用 `eod-bulk?date=...`，按 `us_acs_info` universe 过滤，再 stitch 成 `{year}.parquet`。
 
 理由: 15 年约 `250*15≈3750` 个交易日，与 4000+ 美股数量相当；长历史按标的循环更有性价比，短历史按交易日 bulk 更有性价比。
+
+长跑运维时若需要先完成 cache、再人工检查 universe 或 stitch 口径，使用 `--no-stitch` 断点续跑；确认后再运行 `--stitch-only`。`--stitch-only` 会按当前 `us_acs_info` 的 symbol 集过滤 `_symbol_cache`，所以旧 cache 中的非 universe 标的不会写入年度 parquet。
 
 ## 工作流
 

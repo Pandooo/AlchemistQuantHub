@@ -38,6 +38,3 @@ def rebuild(matrix_root: str | Path = ".data/matrix") -> Path:
     return out
 
 
-def rebuild_temp(matrix_root: str | Path = ".data/temp_matrix") -> Path:
-    """Rebuild temp matrix catalog separately from base matrix catalog."""
-    return rebuild(matrix_root)

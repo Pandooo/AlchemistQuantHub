@@ -76,10 +76,7 @@ def classify_deliveries(
             )
             continue
         dep["downgraded_reason"] = None
-        if layer == "temp_matrix":
-            # temp matrix 重建依赖 owner 管线, 契约不可独立回放 → 一律 bundle
-            dep["delivery"] = "bundle"
-        elif data_mode == "bundle":
+        if data_mode == "bundle":
             dep["delivery"] = "bundle"
         else:  # hybrid / contract: base matrix 优先走契约, 预检失败自动降级
             if registry is None:

@@ -30,11 +30,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[5]
 MATRIX_DIR = ROOT / ".data" / "matrix"
-TEMP_MATRIX_DIR = ROOT / ".data" / "temp_matrix"
 RAW_DIR = ROOT / ".data" / "raw"
 DATA_LAYER_DIRS = {
     "matrix": MATRIX_DIR,
-    "temp_matrix": TEMP_MATRIX_DIR,
 }
 RAW_DATA_LAYER = "raw"
 
@@ -212,7 +210,6 @@ def _detect_entry(
     *,
     score_skip_post: list[str] | None = None,
     backtest_universe: str | None = None,
-    skip_temp_matrix_preflight: bool = False,
     skip_existing_scores: bool = False,
     factor_filter_codes: list[str] | None = None,
 ) -> tuple[str | None, str | None]:
@@ -252,8 +249,6 @@ def _detect_entry(
                 cmd_parts.append(f"--filter-list {','.join(factor_filter_codes)}")
             if score_skip_post:
                 cmd_parts.append(f"--skip-post {','.join(score_skip_post)}")
-            if skip_temp_matrix_preflight:
-                cmd_parts.append("--skip-temp-matrix-preflight")
             if skip_existing_scores:
                 cmd_parts.append("--skip-existing")
             backtest_parts = [
@@ -312,7 +307,6 @@ def analyze(
     score_raw_only: bool = False,
     backtest_universe: str | None = None,
     extra_data_paths: list[str] | None = None,
-    skip_temp_matrix_preflight: bool = False,
     skip_existing_scores: bool = False,
     factor_list: str | None = None,
     factor_list_file: str | None = None,
@@ -330,7 +324,6 @@ def analyze(
         info,
         score_skip_post=score_skip_post,
         backtest_universe=backtest_universe,
-        skip_temp_matrix_preflight=skip_temp_matrix_preflight,
         skip_existing_scores=skip_existing_scores,
         factor_filter_codes=factor_filter_codes,
     )
@@ -379,7 +372,6 @@ def analyze(
             "score_raw_only": bool(score_raw_only),
             "score_skip_post": score_skip_post,
             "backtest_universe": backtest_universe,
-            "skip_temp_matrix_preflight": bool(skip_temp_matrix_preflight),
             "skip_existing_scores": bool(skip_existing_scores),
             "factor_filter_count": len(factor_filter_codes),
             "factor_filter_codes": factor_filter_codes,
@@ -423,8 +415,7 @@ def _collect_code_files(deps: TargetDeps) -> list[Path]:
 
     # 3. data pipeline 源码
     #
-    # run_factor.py 会在加载依赖前执行 research-owned build_temp_matrices.py。
-    # 这类 preflight 只维护 temp_matrix，但可能导入 data.pipeline 下的 builder。
+    # data.pipeline 下的 builder 可能被因子加载流程导入。
     # 云端代码包需要携带这些源码；实际数据仍然只通过 matrix_deps 同步 .data/*。
     data_dir = ROOT / "data"
     if data_dir.is_dir():
@@ -520,7 +511,7 @@ FS_BACKUP="/root/autodl-fs/aqh"
 NAS_DIR="/root/autodl-nas"
 
 echo "=== [1/6] 创建目录结构 ==="
-mkdir -p "$CODE_DIR" "$RESULTS_DIR" "$DATA_DIR/matrix" "$DATA_DIR/temp_matrix" "$ENV_DIR" "$WORK_DIR/archive" "$WORK_DIR/run_state"
+mkdir -p "$CODE_DIR" "$RESULTS_DIR" "$DATA_DIR/matrix" "$ENV_DIR" "$WORK_DIR/archive" "$WORK_DIR/run_state"
 
 echo "=== [2/6] 检查 AutoDL 存储目录 ==="
 echo "  工作目录: $WORK_DIR"
@@ -757,7 +748,6 @@ def pack(
     score_raw_only: bool = False,
     backtest_universe: str | None = None,
     extra_data_paths: list[str] | None = None,
-    skip_temp_matrix_preflight: bool = False,
     skip_existing_scores: bool = False,
     factor_list: str | None = None,
     factor_list_file: str | None = None,
@@ -768,7 +758,6 @@ def pack(
         score_raw_only=score_raw_only,
         backtest_universe=backtest_universe,
         extra_data_paths=extra_data_paths,
-        skip_temp_matrix_preflight=skip_temp_matrix_preflight,
         skip_existing_scores=skip_existing_scores,
         factor_list=factor_list,
         factor_list_file=factor_list_file,
@@ -795,7 +784,7 @@ def pack(
     code_size = code_tar.stat().st_size / (1024 * 1024)
     print(f"  代码包: {code_size:.1f} MB ({len(code_files)} 文件)")
 
-    # 2. 组织数据 (matrix/temp_matrix/raw 文件符号链接)
+    # 2. 组织数据 (matrix/raw 文件符号链接)
     print("[2/5] 组织数据目录...")
     data_root = deploy_dir / "data"
     for layer in sorted({dep.get("layer", "matrix") for dep in deps.matrix_deps} | set(DATA_LAYER_DIRS)):
@@ -952,12 +941,7 @@ def main():
         "--extra-data-path",
         action="append",
         default=[],
-        help="额外同步的数据文件路径，可指向 .data/raw、.data/matrix 或 .data/temp_matrix 下文件；可重复",
-    )
-    p_analyze.add_argument(
-        "--skip-temp-matrix-preflight",
-        action="store_true",
-        help="远端 run_factor.py 跳过 build_temp_matrices.py 水位检查和重建，只消费已同步 temp_matrix",
+        help="额外同步的数据文件路径，可指向 .data/raw、.data/matrix 下文件；可重复",
     )
     p_analyze.add_argument(
         "--skip-existing-scores",
@@ -985,12 +969,7 @@ def main():
         "--extra-data-path",
         action="append",
         default=[],
-        help="额外同步的数据文件路径，可指向 .data/raw、.data/matrix 或 .data/temp_matrix 下文件；可重复",
-    )
-    p_pack.add_argument(
-        "--skip-temp-matrix-preflight",
-        action="store_true",
-        help="远端 run_factor.py 跳过 build_temp_matrices.py 水位检查和重建，只消费已同步 temp_matrix",
+        help="额外同步的数据文件路径，可指向 .data/raw、.data/matrix 下文件；可重复",
     )
     p_pack.add_argument(
         "--skip-existing-scores",
@@ -1014,7 +993,6 @@ def main():
             score_raw_only=args.score_raw_only,
             backtest_universe=args.backtest_universe,
             extra_data_paths=args.extra_data_path,
-            skip_temp_matrix_preflight=args.skip_temp_matrix_preflight,
             skip_existing_scores=args.skip_existing_scores,
             factor_list=args.factor_list,
             factor_list_file=args.factor_list_file,
@@ -1027,7 +1005,6 @@ def main():
             score_raw_only=args.score_raw_only,
             backtest_universe=args.backtest_universe,
             extra_data_paths=args.extra_data_path,
-            skip_temp_matrix_preflight=args.skip_temp_matrix_preflight,
             skip_existing_scores=args.skip_existing_scores,
             factor_list=args.factor_list,
             factor_list_file=args.factor_list_file,

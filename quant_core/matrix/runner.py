@@ -24,11 +24,9 @@ class MatrixRunner(Runner):
         self,
         *,
         matrix_root: str | Path = ".data/matrix",
-        temp_matrix_root: str | Path | None = None,
         project_root: str | Path | None = None,
     ) -> None:
         self.matrix_root = Path(matrix_root)
-        self.temp_matrix_root = Path(temp_matrix_root) if temp_matrix_root is not None else None
         self.project_root = (
             Path(project_root).resolve()
             if project_root is not None
@@ -39,7 +37,6 @@ class MatrixRunner(Runner):
         return MatrixBuildContext(
             matrix_root=self.matrix_root,
             project_root=self.project_root,
-            temp_matrix_root=self.temp_matrix_root,
         )
 
     def run(

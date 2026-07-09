@@ -1,4 +1,4 @@
-export type MatrixClass = 'raw_direct' | 'raw_state' | 'source_normalized' | 'factor' | 'temp_matrix';
+export type MatrixClass = 'raw_direct' | 'raw_state' | 'source_normalized' | 'factor';
 
 export interface MatrixItem {
   name: string;
@@ -79,7 +79,6 @@ export const MATRIX_CLASS_LABELS: Record<MatrixClass, string> = {
   raw_state: '状态还原',
   source_normalized: '源内规范化',
   factor: '因子衍生',
-  temp_matrix: '临时 Matrix',
 };
 
 export const MATRIX_CLASS_COLORS: Record<MatrixClass, string> = {
@@ -87,11 +86,10 @@ export const MATRIX_CLASS_COLORS: Record<MatrixClass, string> = {
   raw_state: '#1f8f86',
   source_normalized: '#358a83',
   factor: '#4d8580',
-  temp_matrix: '#66807d',
 };
 
 export const MATRIX_CLASS_ORDER: MatrixClass[] = [
-  'raw_direct', 'raw_state', 'source_normalized', 'factor', 'temp_matrix',
+  'raw_direct', 'raw_state', 'source_normalized', 'factor',
 ];
 
 export const STYLE_COLORS: Record<string, string> = {

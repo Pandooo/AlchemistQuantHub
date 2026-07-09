@@ -104,7 +104,7 @@ web/
 
 - 禁止开放任意 shell 触发
 - 禁止前端直接读 `.data/` 文件 (必须经 backend API)
-- 禁止后端绕过 `MatrixAdapter` 直接读取 `.data/matrix/` / `.data/temp_matrix/` parquet
+- 禁止后端绕过 `MatrixAdapter` 直接读取 `.data/matrix/` parquet
 - 禁止把业务逻辑写到 router 里 (router 只做参数解析 + 调 skill)
 - 禁止 Web 平台引入大型 IDE 体验 (Monaco 也仅作组件)
 

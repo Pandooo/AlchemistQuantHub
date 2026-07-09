@@ -24,7 +24,6 @@
   "changed_raw": [],
   "changed_matrix": [],
   "nodes": [],
-  "temp_matrix_nodes": [],
   "edges": [],
   "layers": [],
   "parallelism": {
@@ -45,9 +44,9 @@
 ```json
 {
   "id": "matrix:ricequant_cn_eq_stock_quote_1d_close",
-  "type": "raw|matrix|temp_matrix|factor|strategy|align|dq|state_index",
+  "type": "raw|matrix|factor|strategy|align|dq|state_index",
   "code": "实体代码",
-  "action": "noop|matrix_build|matrix_rebuild|temp_matrix_update|factor_update|strategy_update|align|dq|state_rebuild",
+  "action": "noop|matrix_build|matrix_rebuild|factor_update|strategy_update|align|dq|state_rebuild",
   "status": "planned|running|done|skipped|blocked|failed",
   "contract_status": "auto_ready|derived_auto_ready|contract_candidate|blocked_custom_builder|blocked_contract_missing|owner_pipeline|null",
   "contract_id": "matrix_registry contract id|null",
@@ -77,7 +76,7 @@
 {
   "from": "matrix:...",
   "to": "factor:...",
-  "dep_type": "raw_to_matrix|matrix_to_temp_matrix|matrix_to_factor|temp_matrix_to_factor|factor_to_factor|matrix_to_strategy|temp_matrix_to_strategy|factor_to_strategy|validation"
+  "dep_type": "raw_to_matrix|matrix_to_factor|factor_to_factor|matrix_to_strategy|factor_to_strategy|validation"
 }
 ```
 
@@ -99,4 +98,3 @@
 3. `factor_update` 节点必须引用 `factor-standard plan/status/state` 结果。
 4. `strategy_update` 节点必须引用 strategy StateIndex entity 和 runner 入口；若 runner 不存在，使用 `blocked_strategy_runner_pending`。
 5. 每个 `run` plan 都必须包含 `align`、`dq` 和 `state_rebuild` 节点，即使本轮没有数据节点发生写入。
-6. `temp_matrix_update` 节点必须引用 owner `runner`/`rebuild_hint`; 不允许把 temp 写入 `.data/matrix` 或使用 raw_to_matrix data pipeline 执行。

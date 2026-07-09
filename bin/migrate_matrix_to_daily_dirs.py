@@ -14,13 +14,12 @@
 
 用法:
   .venv/bin/python3 bin/migrate_matrix_to_daily_dirs.py --dry-run
-  .venv/bin/python3 bin/migrate_matrix_to_daily_dirs.py --root .data/temp_matrix   # temp 先行
-  .venv/bin/python3 bin/migrate_matrix_to_daily_dirs.py --workers 4                # base 全量
+  .venv/bin/python3 bin/migrate_matrix_to_daily_dirs.py --workers 4
   .venv/bin/python3 bin/migrate_matrix_to_daily_dirs.py --only <name>
   .venv/bin/python3 bin/migrate_matrix_to_daily_dirs.py --rollback <name|all>
 
 迁移前务必备份:
-  rsync -a .data/matrix .data/temp_matrix /Volumes/panyue_ssd/.backup/matrix_pre_migration_<date>/
+  rsync -a .data/matrix /Volumes/panyue_ssd/.backup/matrix_pre_migration_<date>/
 """
 
 from __future__ import annotations
@@ -76,6 +75,29 @@ def migrate_one(root: str, name: str, *, delete_legacy: bool = True) -> tuple[st
             return (name, "missing", "单文件与目录均不存在")
 
         legacy_df = pd.read_parquet(legacy)
+
+        # 旧 matrix 可能有字符串日期 index level (如 '20200102'), 转为 datetime
+        if isinstance(legacy_df.index, pd.MultiIndex):
+            new_levels = []
+            converted = False
+            for i in range(legacy_df.index.nlevels):
+                lv = legacy_df.index.get_level_values(i)
+                if not isinstance(lv, pd.DatetimeIndex):
+                    try:
+                        lv = pd.to_datetime(lv)
+                        converted = True
+                    except (ValueError, TypeError):
+                        pass
+                new_levels.append(lv)
+            if converted:
+                legacy_df.index = pd.MultiIndex.from_arrays(
+                    new_levels, names=legacy_df.index.names
+                )
+        elif not isinstance(legacy_df.index, pd.DatetimeIndex):
+            try:
+                legacy_df.index = pd.to_datetime(legacy_df.index)
+            except (ValueError, TypeError):
+                pass
 
         if has_dir:
             # 态 2: 并存 (上次删除前中断) → 重校验
@@ -203,7 +225,6 @@ def main() -> int:
         print(
             "\n收尾 checklist:\n"
             "  .venv/bin/python3 -m quant_core.matrix catalog-rebuild\n"
-            "  .venv/bin/python3 -m quant_core.matrix catalog-rebuild --temp\n"
             "  .venv/bin/python3 -m quant_core.state_index rebuild\n"
             "  .venv/bin/python3 -m quant_core.matrix audit"
         )

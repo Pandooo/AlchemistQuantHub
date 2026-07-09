@@ -68,6 +68,30 @@ BUILDING_SUFFIX = ".__building__"
 #: 识别并清理历史残留。
 _LEGACY_CONSOLIDATED_RE = re.compile(r"^_consolidated_(\d{4}-\d{2}-\d{2})\.parquet$")
 
+#: 增量更新时可覆写的历史交易日数 — 最近 N 个交易日的日文件允许重写,
+#: 用于纠错数据商延迟修正; 更早的日文件物理不可变 (PIT 安全)。
+OVERLOAD_WINDOW_DAYS = 3
+
+
+def overload_cutoff(
+    matrix_dir: str | Path,
+    *,
+    window: int = OVERLOAD_WINDOW_DAYS,
+) -> pd.Timestamp | None:
+    """计算增量更新的 since = 水位前 window 个交易日。
+
+    用 matrix 目录中的日文件名作为交易日参考 (水位年总有日文件)。
+    不足 window 个日文件时返回最早的日文件 (或 None = 全量)。
+    """
+    d = Path(matrix_dir)
+    wm = watermark(d)
+    if wm is None:
+        return None
+    day_stems = sorted(p.stem for p in d.iterdir() if DAY_FILE_RE.match(p.name))
+    if len(day_stems) <= window:
+        return pd.Timestamp(day_stems[0]) if day_stems else None
+    return pd.Timestamp(day_stems[-window])
+
 
 # ---------------------------------------------------------------------------
 # 路径与列举
@@ -433,8 +457,6 @@ def split_by_day(df: pd.DataFrame) -> dict[str, pd.DataFrame] | None:
     - 无日期轴 (OV 快照等) → 返回 None (由调用方决定 snapshot_day)
     """
     if isinstance(df.index, pd.MultiIndex):
-        if df.index.nlevels != 2:
-            raise ValueError(f"split_by_day: 仅支持 2-level MultiIndex, 收到 {df.index.nlevels}")
         days = df.index.get_level_values(0).normalize()
     elif isinstance(df.index, pd.DatetimeIndex):
         days = df.index.normalize()
@@ -515,8 +537,6 @@ def _day_run_lengths(df: pd.DataFrame) -> list[tuple[str, int, int]] | None:
     import numpy as np
 
     if isinstance(df.index, pd.MultiIndex):
-        if df.index.nlevels != 2:
-            raise ValueError(f"write_full: 仅支持 2-level MultiIndex, 收到 {df.index.nlevels}")
         days = df.index.get_level_values(0).normalize()
     elif isinstance(df.index, pd.DatetimeIndex):
         days = df.index.normalize()
@@ -700,6 +720,6 @@ def append_days(
             merged_cols = sorted(set(existing_cols) | set(map(str, sub.columns)))
             if list(sub.columns) != merged_cols:
                 sub = sub.reindex(columns=pd.Index(merged_cols, name=sub.columns.name))
-        allow = wm is None or day_ts >= wm
+        allow = wm is None or day_ts >= cutoff
         written.append(write_day(d, day_str, sub, allow_rewrite=allow))
     return written

@@ -26,9 +26,6 @@ from quant_core.matrix.builder import MatrixBuilder
 from quant_core.matrix.catalog_builder import (
     rebuild as rebuild_catalog,
 )
-from quant_core.matrix.catalog_builder import (
-    rebuild_temp as rebuild_temp_catalog,
-)
 from quant_core.matrix.delete import (
     MatrixDeleteError,
     MatrixDeletePlan,
@@ -44,7 +41,7 @@ from quant_core.matrix.executor import (
     MatrixBuildRegistry,
     MatrixBuildResult,
 )
-from quant_core.matrix.matrix_catalog import MatrixCatalog, TempMatrixCatalog
+from quant_core.matrix.matrix_catalog import MatrixCatalog
 from quant_core.matrix.matrix_class_registry import (
     DEFAULT_MATRIX_ROOT,
     MatrixClassRegistry,
@@ -53,15 +50,6 @@ from quant_core.matrix.matrix_class_registry import (
     load_matrix_classes,
     load_matrix_module,
     resolve_matrix_class,
-)
-from quant_core.matrix.matrix_governance import (
-    MatrixAdmissionError,
-    MatrixGovernanceError,
-    TempMatrixMissing,
-    TempMatrixStale,
-    default_temp_matrix_root,
-    is_temp_matrix_name,
-    validate_matrix_admission,
 )
 from quant_core.matrix.matrix_query import MatrixAdapter
 from quant_core.matrix.matrix_updater import MatrixUpdater
@@ -79,7 +67,6 @@ __all__ = [
     "MatrixUpdater",
     "MatrixAuditor",
     "MatrixCatalog",
-    "TempMatrixCatalog",
     "MatrixAuditFinding",
     "MatrixAuditReport",
     "MatrixDeleteError",
@@ -97,14 +84,6 @@ __all__ = [
     "MatrixEnsureError",
     "MatrixEnsureResult",
     "rebuild_catalog",
-    "rebuild_temp_catalog",
-    "MatrixAdmissionError",
-    "MatrixGovernanceError",
-    "TempMatrixMissing",
-    "TempMatrixStale",
-    "default_temp_matrix_root",
-    "is_temp_matrix_name",
-    "validate_matrix_admission",
     # ── class-base 注册层 ────────────────────────────────────────────────────
     "BaseMatrix",
     "MatrixBuildContext",

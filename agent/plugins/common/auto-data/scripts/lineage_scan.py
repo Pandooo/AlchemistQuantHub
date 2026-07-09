@@ -88,7 +88,7 @@ def _maintenance_scope(md_path: Path | None) -> dict[str, str]:
         elif stripped.startswith("- rebuild_hint:"):
             rebuild_hint = stripped.split(":", 1)[1].strip().strip("`")
 
-    if matrix_class in {"factor", "temp_matrix"} or owner_code or rebuild_hint:
+    if matrix_class == "factor" or owner_code or rebuild_hint:
         return {
             "scope": "owner_pipeline",
             "reason": f"matrix_class={matrix_class or 'unknown'} owner={owner_code}".strip(),

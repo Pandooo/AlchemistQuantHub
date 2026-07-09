@@ -31,10 +31,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[5]
 MATRIX_DIR = ROOT / ".data" / "matrix"
-TEMP_MATRIX_DIR = ROOT / ".data" / "temp_matrix"
 DATA_LAYER_DIRS = {
     "matrix": MATRIX_DIR,
-    "temp_matrix": TEMP_MATRIX_DIR,
 }
 
 if str(ROOT) not in sys.path:
@@ -397,14 +395,14 @@ SYSTEM_PY="/environment/miniconda3/bin/python"
 DATASET_UUID="{dataset_uuid}"
 
 echo "=== [1/6] 创建目录结构 ==="
-mkdir -p "$CODE_DIR" "$RESULTS_DIR" "$DATA_DIR/matrix" "$DATA_DIR/temp_matrix" "$ENV_DIR" "$WORK_DIR/archive"
+mkdir -p "$CODE_DIR" "$RESULTS_DIR" "$DATA_DIR/matrix" "$ENV_DIR" "$WORK_DIR/archive"
 
 echo "=== [2/6] 恢复数据集快照 ==="
 NFS_DIR="/tmp/data_nfs"
 
-if [ -L "$DATA_DIR/matrix" ] && [ -d "$DATA_DIR/matrix" ] && { ls "$DATA_DIR/matrix/"*.parquet 1>/dev/null 2>&1 || ls -d "$DATA_DIR/matrix/"*/ 1>/dev/null 2>&1; }; then
+if [ -L "$DATA_DIR/matrix" ] && [ -d "$DATA_DIR/matrix" ] && {{ ls "$DATA_DIR/matrix/"*.parquet 1>/dev/null 2>&1 || ls -d "$DATA_DIR/matrix/"*/ 1>/dev/null 2>&1; }}; then
     echo "  .data/matrix 已就绪 (symlink → $(readlink "$DATA_DIR/matrix")), 跳过"
-elif [ -d "$DATA_DIR/matrix" ] && { ls "$DATA_DIR/matrix/"*.parquet 1>/dev/null 2>&1 || ls -d "$DATA_DIR/matrix/"*/ 1>/dev/null 2>&1; }; then
+elif [ -d "$DATA_DIR/matrix" ] && {{ ls "$DATA_DIR/matrix/"*.parquet 1>/dev/null 2>&1 || ls -d "$DATA_DIR/matrix/"*/ 1>/dev/null 2>&1; }}; then
     echo "  .data/matrix 已就绪 (目录), 跳过"
 elif [ -n "$DATASET_UUID" ] && command -v featurize &> /dev/null; then
     echo "  数据集 UUID: $DATASET_UUID"
@@ -431,13 +429,8 @@ elif [ -n "$DATASET_UUID" ] && command -v featurize &> /dev/null; then
         rm -rf "$DATA_DIR/matrix" 2>/dev/null || true
         ln -sfn "$NFS_DATA/matrix" "$DATA_DIR/matrix"
         echo "  symlink: .data/matrix -> $NFS_DATA/matrix"
-        if [ -d "$NFS_DATA/temp_matrix" ]; then
-            rm -rf "$DATA_DIR/temp_matrix" 2>/dev/null || true
-            ln -sfn "$NFS_DATA/temp_matrix" "$DATA_DIR/temp_matrix"
-            echo "  symlink: .data/temp_matrix -> $NFS_DATA/temp_matrix"
-        fi
 
-        if ls "$DATA_DIR/matrix/"*.parquet 1>/dev/null 2>&1 || ls -d "$DATA_DIR/matrix/"*/ 1>/dev/null 2>&1 || ls "$DATA_DIR/temp_matrix/"*.parquet 1>/dev/null 2>&1 || ls -d "$DATA_DIR/temp_matrix/"*/ 1>/dev/null 2>&1; then
+        if ls "$DATA_DIR/matrix/"*.parquet 1>/dev/null 2>&1 || ls -d "$DATA_DIR/matrix/"*/ 1>/dev/null 2>&1; then
             echo "  数据集恢复成功"
         else
             echo "  [WARN] matrix/ 下未找到 .parquet 文件"
@@ -648,7 +641,7 @@ def pack(name: str, include_cache: bool = False):
     code_size = code_tar.stat().st_size / (1024 * 1024)
     print(f"  代码包: {code_size:.1f} MB ({len(code_files)} 文件)")
 
-    # 2. 组织数据 (matrix/temp_matrix 文件符号链接)
+    # 2. 组织数据 (matrix 文件符号链接)
     print("[2/5] 组织数据目录...")
     data_root = deploy_dir / "data"
     for layer in DATA_LAYER_DIRS:

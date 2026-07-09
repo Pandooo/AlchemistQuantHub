@@ -34,11 +34,6 @@ from quant_core.matrix.event_state import (
     event_state_at,
     sparse_observation_asof_to_calendar,
 )
-from quant_core.matrix.matrix_governance import (
-    default_temp_matrix_root,
-    ensure_temp_matrix_ready,
-    is_temp_matrix_name,
-)
 from quant_core.matrix import store
 from quant_core.matrix.matrix_updater import MatrixUpdater
 from quant_core.matrix.raw_to_matrix import FormType, convert
@@ -224,16 +219,10 @@ class MatrixAdapter:
         self,
         matrix_root: str | Path = ".data/matrix",
         *,
-        temp_matrix_root: str | Path | None = None,
         code_style: CodeStyle | None = None,
         auto_update: bool = False,
     ) -> None:
         self.matrix_root = Path(matrix_root)
-        self.temp_matrix_root = (
-            Path(temp_matrix_root)
-            if temp_matrix_root is not None
-            else default_temp_matrix_root(self.matrix_root)
-        )
         self.updater = MatrixUpdater(self.matrix_root)
         self.code_style: CodeStyle = resolve_code_style(code_style)
         self.auto_update = bool(auto_update)
@@ -242,14 +231,11 @@ class MatrixAdapter:
         root = self.matrix_root.resolve()
         if root.name == "matrix" and root.parent.name == ".data":
             return root.parent.parent
-        if root.name == "temp_matrix" and root.parent.name == ".data":
-            return root.parent.parent
         return Path.cwd()
 
     def _matrix_path(self, name: str) -> Path:
         """matrix 名 → 目录式存储路径 (root/<name>/, 日文件在其下)。"""
-        root = self.temp_matrix_root if is_temp_matrix_name(name) else self.matrix_root
-        return store.matrix_dir(root, name)
+        return store.matrix_dir(self.matrix_root, name)
 
     def matrix_path(self, name: str, *, warn_stale: bool = False) -> Path:
         """Return the routed matrix directory after normal readiness checks."""
@@ -260,17 +246,11 @@ class MatrixAdapter:
         return _matrix_storage_exists(self._matrix_path(name))
 
     def list_matching(self, pattern: str) -> list[str]:
-        """List routed matrix names matching a stem glob pattern.
-
-        This is the sanctioned replacement for caller-side
-        ``Path('.data/matrix').glob('*.parquet')`` when a dependency is stored
-        in physical shards such as yearly intraday matrices.
-        """
+        """List matrix names matching a stem glob pattern."""
         import fnmatch
 
-        root = self.temp_matrix_root if is_temp_matrix_name(pattern) else self.matrix_root
-        names = set(store.list_matrices(root))
-        names.update(p.stem for p in root.glob(f"{pattern}.parquet"))  # 迁移窗口 legacy
+        names = set(store.list_matrices(self.matrix_root))
+        names.update(p.stem for p in self.matrix_root.glob(f"{pattern}.parquet"))  # 迁移窗口 legacy
         return sorted(n for n in names if fnmatch.fnmatch(n, pattern))
 
     def load_frame(
@@ -423,7 +403,6 @@ class MatrixAdapter:
             )
             result = MatrixBuildExecutor(
                 matrix_root=self.matrix_root,
-                temp_matrix_root=self.temp_matrix_root,
                 project_root=self._project_root(),
             ).build(name, force=True)
             return bool(result.paths)
@@ -442,9 +421,6 @@ class MatrixAdapter:
         warn_stale: bool = True,
     ) -> Path:
         path = self._matrix_path(name)
-        if is_temp_matrix_name(name):
-            ensure_temp_matrix_ready(name, path)
-            return path
 
         if not _matrix_storage_exists(path) and self.auto_update:
             self._try_auto_update(name)
@@ -841,21 +817,19 @@ class MatrixAdapter:
         user: str = "agent",
         version: str = "v1",
     ) -> list[Path]:
-        target_root = self.temp_matrix_root if is_temp_matrix_name(matrix_name) else self.matrix_root
         paths = convert(
             raw_df=raw_df,
             matrix_name=matrix_name,
             form=form,
             fields_spec=fields_spec,
             md_meta=md_meta,
-            matrix_root=target_root,
+            matrix_root=self.matrix_root,
             user=user,
             version=version,
         )
         from quant_core.matrix.sync import post_matrix_operation
 
-        layer = "temp_matrix" if is_temp_matrix_name(matrix_name) else "matrix"
-        post_matrix_operation(target_root, layer=layer)
+        post_matrix_operation(self.matrix_root)
         return paths
 
     def update_matrix(self, name: str, *, rebuild_callback=None):
@@ -867,20 +841,4 @@ class MatrixAdapter:
         names = sorted(names)
         if source_prefix:
             names = [n for n in names if n.startswith(f"{source_prefix}_")]
-        return names
-
-    def list_temp(self, *, owner_prefix: str | None = None) -> list[str]:
-        names = set(store.list_matrices(self.temp_matrix_root))
-        names.update(p.stem for p in self.temp_matrix_root.glob("*.parquet"))
-        names = sorted(names)
-        if owner_prefix:
-            from quant_core.matrix.matrix_governance import parse_temp_matrix_metadata
-
-            names = [
-                name
-                for name in names
-                if parse_temp_matrix_metadata(name, self.temp_matrix_root / f"{name}.md")
-                .owner_code
-                .startswith(owner_prefix)
-            ]
         return names

@@ -22,12 +22,12 @@ def normalize_path(file_path: str, root: Path) -> str:
 
 def is_matrix_asset_path(rel_path: str) -> bool:
     parts = Path(rel_path).parts
-    return len(parts) >= 3 and parts[0] == ".data" and parts[1] in {"matrix", "temp_matrix"}
+    return len(parts) >= 3 and parts[0] == ".data" and parts[1] == "matrix"
 
 
 def matrix_layer(rel_path: str) -> str | None:
     parts = Path(rel_path).parts
-    if len(parts) >= 3 and parts[0] == ".data" and parts[1] in {"matrix", "temp_matrix"}:
+    if len(parts) >= 3 and parts[0] == ".data" and parts[1] == "matrix":
         return parts[1]
     return None
 
@@ -36,7 +36,7 @@ def matrix_name(rel_path: str) -> str:
     """matrix 名: 目录式两级路径 (.data/matrix/<name>/<日文件>.parquet) 取目录名,
     legacy 单文件 (.data/matrix/<name>.parquet) 取 stem。"""
     parts = Path(rel_path).parts
-    if len(parts) >= 4 and parts[0] == ".data" and parts[1] in {"matrix", "temp_matrix"}:
+    if len(parts) >= 4 and parts[0] == ".data" and parts[1] == "matrix":
         return parts[2]
     return Path(rel_path).stem
 
@@ -71,16 +71,10 @@ def guard_write(file_path: str, root: Path) -> GuardDecision:
         return GuardDecision(False)
     layer = matrix_layer(rel) or "matrix"
     stem = matrix_name(rel)
-    if layer == "temp_matrix":
-        build_hint = (
-            f".venv/bin/python3 -m quant_core.data.matrix build --name {stem} ...\n"
-            "或由 owner factor|strategy/<author> 研究管线通过 MatrixBuilder.build_temp_matrix() 重建。"
-        )
-    else:
-        build_hint = (
-            f".venv/bin/python3 -m quant_core.data.matrix build --name {stem} ...\n"
-            "或在代码中使用 MatrixBuilder.build_base_matrix()。"
-        )
+    build_hint = (
+        f".venv/bin/python3 -m quant_core.data.matrix build --name {stem} ...\n"
+        "或在代码中使用 MatrixBuilder.build_base_matrix()。"
+    )
     return GuardDecision(
         True,
         (
@@ -97,7 +91,7 @@ def guard_write(file_path: str, root: Path) -> GuardDecision:
 
 
 def guard_bash(command: str) -> GuardDecision:
-    if ".data/matrix" not in command and ".data/temp_matrix" not in command:
+    if ".data/matrix" not in command:
         return GuardDecision(False)
     if "python -m quant_core.data.matrix" in command or "python -m quant_core.matrix" in command:
         return GuardDecision(False)
@@ -108,7 +102,7 @@ def guard_bash(command: str) -> GuardDecision:
     return GuardDecision(
         True,
         (
-            "[MATRIX BASH BLOCK] Bash 命令疑似直接读写 matrix/temp_matrix parquet 或资产文件。\n"
+            "[MATRIX BASH BLOCK] Bash 命令疑似直接读写 matrix parquet 或资产文件。\n"
             f"- command: {command}\n"
             "matrix 数据消费请用:\n"
             "  .venv/bin/python3 -m quant_core.data.matrix get <name> --json\n"
@@ -140,13 +134,13 @@ def _looks_like_direct_matrix_io(command: str) -> bool:
         r"\bread_text\s*\(",
         r"\bwrite_bytes\s*\(",
         r"\bwrite_text\s*\(",
-        r"\bcat\s+.*\.data/(?:matrix|temp_matrix)/.*\.parquet",
-        r"\bopen\s+.*\.data/(?:matrix|temp_matrix)/.*\.parquet",
-        r"\brm\s+.*\.data/(?:matrix|temp_matrix)/",
-        r"\bmv\s+.*\.data/(?:matrix|temp_matrix)/",
-        r"\bcp\s+.*\.data/(?:matrix|temp_matrix)/",
-        r"\btouch\s+.*\.data/(?:matrix|temp_matrix)/",
-        r">\s*[^&\s]*\.data/(?:matrix|temp_matrix)/",
-        r"\btee\s+.*\.data/(?:matrix|temp_matrix)/",
+        r"\bcat\s+.*\.data/matrix/.*\.parquet",
+        r"\bopen\s+.*\.data/matrix/.*\.parquet",
+        r"\brm\s+.*\.data/matrix/",
+        r"\bmv\s+.*\.data/matrix/",
+        r"\bcp\s+.*\.data/matrix/",
+        r"\btouch\s+.*\.data/matrix/",
+        r">\s*[^&\s]*\.data/matrix/",
+        r"\btee\s+.*\.data/matrix/",
     )
     return any(re.search(pattern, command, flags=re.S) for pattern in patterns)

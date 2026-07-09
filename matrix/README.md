@@ -10,7 +10,7 @@ matrix **构建代码的 class-base 事实源** —— 每个 matrix 由一个 `
 注册, 写、用分离、过程可审计、git 去重。
 
 - **git 层 (`matrix/`)**: 构建代码 (class 注册), 入 git, 按**数据源**组织。
-- **数据池 (`.data/matrix` / `.data/temp_matrix`)**: 落地产物 (parquet + 4 节 .md), gitignore。
+- **数据池 (`.data/matrix`)**: 落地产物 (parquet + 4 节 .md), gitignore。
 - **底层运行时 (`quant_core.matrix`, 2026-07-02 起统一模块; 旧 `quant_core.data.matrix` 为兼容 shim)**: `BaseMatrix` / `MatrixRunner` /
   `MatrixClassRegistry` / `MatrixBuilder` / form_handlers / md_generator —— matrix.py 只声明配方,
   落盘管线全部上收 quant_core。
@@ -22,18 +22,17 @@ matrix **构建代码的 class-base 事实源** —— 每个 matrix 由一个 `
 
 > matrix 去类型区分 —— `matrix_class` 已降级为**惰性描述符** (仅作 .md §1 标签, 不再驱动
 > 分派/校验; `BASE_MATRIX_CLASSES` 已失去意义)。matrix 是**单一标准结构的 raw→consumer 事实源**。
-> 构建分派只看两点: ① `build()` 是否覆盖 (返回 None = 声明式装载; 返回 frame/dict = 预成形);
-> ② matrix_name 是否 `temp_*` 前缀 (是 → 落 `.data/temp_matrix`, owner 可重建; 否 → `.data/matrix`)。
+> 构建分派只看一点: `build()` 是否覆盖 (返回 None = 声明式装载; 返回 frame/dict = 预成形)。
+> 所有 matrix 统一落 `.data/matrix/`。
 
 | 构建方式 | build() | 类声明重点 | 落点 |
 |---|---|---|---|
 | 声明式装载 (raw 机械 pivot) | 不覆盖 (返回 None) | `form` + `fields_spec` + `raw_dataset`/`raw_cache_dir` + `dependencies(raw)` | `.data/matrix` |
-| 预成形 frame (事件长表/规范化/派生/因子) | 覆盖, 返回 frame 或 dict(多产出) | `dependencies` + transform 代码; 可选 `derivation`/`owner_code`/`rebuild_hint` | `.data/matrix` |
-| temp (owner 可重建中间产物) | 覆盖, 返回 frame/dict | 命名 `temp_*` + 可选 `owner_code`/`rebuild_hint` | `.data/temp_matrix` |
+| 预成形 frame (事件长表/规范化/派生/因子/owner 中间产物) | 覆盖, 返回 frame 或 dict(多产出) | `dependencies` + transform 代码; 可选 `derivation`/`owner_code`/`rebuild_hint` | `.data/matrix` |
 
-> 描述符值 (raw_direct/raw_state/source_normalized/factor/temp_matrix) 仍可声明作 .md 标签, 但
-> **非必填、不校验、不分派**。runner 统一委托 `MatrixBuilder.build_class_frame` 落盘 (temp 按名字
-> 前缀路由)。**禁止在 build() 里直接 `df.to_parquet`。**
+> 描述符值 (raw_direct/raw_state/source_normalized/factor) 仍可声明作 .md 标签, 但
+> **非必填、不校验、不分派**。runner 统一委托 `MatrixBuilder.build_class_frame` 落盘。
+> **禁止在 build() 里直接 `df.to_parquet`。**
 
 ## 目录
 
@@ -55,7 +54,7 @@ matrix/
 
 matrix **不在项目目录区分公共/个人**, 靠 **git 生命周期 + 部署位置**区分:
 
-- **个人 (研究阶段)**: 研究员在本地 workspace 增量写 matrix 类 → 本地构建验证 (可先落 temp_matrix)。
+- **个人 (研究阶段)**: 研究员在本地 workspace 增量写 matrix 类 → 本地构建验证。
   此阶段是本地未 merge 的类文件。
 - **公共 (注册后)**: `git push` + MR → 合入公共池 → 公共 matrix 代码部署到**公共机器定时处理**。
 
@@ -80,7 +79,7 @@ class MyMatrix(BaseMatrix):
     author = "panyue"
     matrix_source = "ricequant.cn_cs_xxx"                      # §1
     transform_desc = "..."                                     # §1
-    # derivation / owner_code / rebuild_hint 均可选 (matrix 无类型区分); temp_* 名 → 落 temp_matrix
+    # derivation / owner_code / rebuild_hint 均可选 (matrix 无类型区分)
     scope = "A 股全市场"; frequency = "event"                   # §3
     known_limitations = ("...",)                               # §3
     dependencies = (MatrixDependency(ref=".data/raw/ricequant/cn_cs_xxx",

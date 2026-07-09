@@ -11,9 +11,6 @@ from quant_core.data.adapter.cache_writer import CacheWriter
 from quant_core.matrix.catalog_builder import (
     rebuild as rebuild_catalog,
 )
-from quant_core.matrix.catalog_builder import (
-    rebuild_temp as rebuild_temp_catalog,
-)
 from quant_core.matrix.event_state import (
     build_event_state_snapshots,
     event_state_asof_to_calendar,
@@ -21,18 +18,7 @@ from quant_core.matrix.event_state import (
     event_state_snapshots_to_otv,
     sparse_observation_asof_to_calendar,
 )
-from quant_core.matrix.matrix_catalog import MatrixCatalog, TempMatrixCatalog
-from quant_core.matrix.matrix_governance import (
-    TEMP_MATRIX_NAME_HINT,
-    MatrixAdmissionError,
-    MatrixGovernanceError,
-    TempMatrixMissing,
-    TempMatrixStale,
-    default_temp_matrix_root,
-    is_temp_matrix_name,
-    parse_temp_matrix_metadata,
-    validate_matrix_admission,
-)
+from quant_core.matrix.matrix_catalog import MatrixCatalog
 from quant_core.matrix.matrix_query import MatrixAdapter
 from quant_core.matrix.matrix_updater import MatrixUpdater
 from quant_core.matrix.md_generator import (
@@ -50,7 +36,6 @@ from quant_core.matrix.time_consistency import check as check_consistency
 __all__ = [
     "MatrixAdapter",
     "MatrixCatalog",
-    "TempMatrixCatalog",
     "MatrixUpdater",
     "CacheWriter",
     "MatrixMd",
@@ -68,16 +53,6 @@ __all__ = [
     "check_consistency",
     "ConsistencyReport",
     "rebuild_catalog",
-    "rebuild_temp_catalog",
-    "TEMP_MATRIX_NAME_HINT",
-    "MatrixAdmissionError",
-    "MatrixGovernanceError",
-    "TempMatrixMissing",
-    "TempMatrixStale",
-    "default_temp_matrix_root",
-    "is_temp_matrix_name",
-    "parse_temp_matrix_metadata",
-    "validate_matrix_admission",
     # ★ 公共消费 API 的模块级便捷函数 (实际方法在 MatrixAdapter 实例上):
     #   adapter = MatrixAdapter()
     #   adapter.load_panel(name, ...)

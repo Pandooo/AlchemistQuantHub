@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """CC Hook: PreToolUse/PostToolUse -> Write/Edit
 
-PreToolUse 阻断 matrix/temp_matrix 资产直写。
+PreToolUse 阻断 matrix 资产直写。
 PostToolUse 记录所有文件写入操作到 logs/writes.jsonl, 供脚手架新鲜度追踪使用。
 
 用法 (在 .claude/settings.local.json 中配置):

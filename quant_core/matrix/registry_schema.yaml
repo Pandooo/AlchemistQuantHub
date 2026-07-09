@@ -22,7 +22,6 @@ matrix_classes:
   raw_direct: raw 字段机械转宽表; 不改变指标语义
   raw_state: raw 区间/事件状态还原为 PIT 安全状态表达
   source_normalized: 源内规范化或供应商/源内可审计派生; 必须写明 derivation
-  temp_matrix: factor|strategy 研究 owner 管线可重建的中间产物; 物理落点 .data/temp_matrix
 contract_required_fields:
 - matrix_class
 - raw_dataset

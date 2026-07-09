@@ -36,7 +36,6 @@ def ensure_matrix(
     name: str,
     *,
     matrix_root: str | Path = ".data/matrix",
-    temp_matrix_root: str | Path | None = None,
     registry_path: str | Path | None = None,
     project_root: str | Path | None = None,
     force: bool = False,
@@ -56,7 +55,6 @@ def ensure_matrix(
     )
     executor = MatrixBuildExecutor(
         matrix_root=matrix_root,
-        temp_matrix_root=temp_matrix_root,
         registry_path=registry_path,
         project_root=project_root,
     )

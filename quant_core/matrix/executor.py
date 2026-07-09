@@ -19,7 +19,6 @@ import yaml
 from quant_core.matrix import store
 from quant_core.matrix.builder import MatrixBuilder
 from quant_core.matrix.event_state import sparse_observation_asof_to_calendar
-from quant_core.matrix.matrix_governance import is_temp_matrix_name
 from quant_core.matrix.matrix_query import MatrixAdapter
 from quant_core.matrix.raw_loader import (
     MatrixBuildError,
@@ -232,16 +231,10 @@ class MatrixBuildExecutor:
         self,
         *,
         matrix_root: str | Path = ".data/matrix",
-        temp_matrix_root: str | Path | None = None,
         registry_path: str | Path | None = None,
         project_root: str | Path | None = None,
     ) -> None:
         self.matrix_root = Path(matrix_root)
-        self.temp_matrix_root = (
-            Path(temp_matrix_root)
-            if temp_matrix_root is not None
-            else self.matrix_root.parent / "temp_matrix"
-        )
         self.project_root = (
             Path(project_root).resolve()
             if project_root is not None
@@ -252,22 +245,9 @@ class MatrixBuildExecutor:
     def build(self, name: str, *, force: bool = False, _seen: set[str] | None = None) -> MatrixBuildResult:
         """Build one matrix from the registry contract."""
 
-        if is_temp_matrix_name(name):
-            path = store.matrix_dir(self.temp_matrix_root, name)
-            if _storage_exists(path) and not force:
-                return MatrixBuildResult(name=name, status="exists", paths=(path,))
-            # class-first: temp matrix 若有 BaseMatrix 类 (matrix/<source>/*.py) → MatrixRunner 重建
-            class_result = self._try_class_build(name, force=force)
-            if class_result is not None:
-                return class_result
-            raise MatrixBuildError(
-                f"temp matrix {name!r} 缺失且无 BaseMatrix 类; "
-                "temp_matrix 必须由 owner class/pipeline 重建, 不走 registry build/ensure"
-            )
-
         path = store.matrix_dir(self.matrix_root, name)
         if _storage_exists(path) and not force:
-            return MatrixBuildResult(name=name, status="exists", paths=(path,))
+            return self.update(name)
 
         # ★ class-first 分派: git 层 matrix/<source>/*.py 注册了 BaseMatrix 类 → 走
         #   MatrixRunner (class = 事实源); 未命中则回退 registry 契约路径 (共存迁移)。
@@ -314,11 +294,10 @@ class MatrixBuildExecutor:
         """
         import pandas as pd
 
-        root = self.temp_matrix_root if is_temp_matrix_name(name) else self.matrix_root
-        matrix_dir = store.matrix_dir(root, name)
+        matrix_dir = store.matrix_dir(self.matrix_root, name)
         wm = store.watermark(matrix_dir)
         if wm is None:
-            if (root / f"{name}.parquet").exists():
+            if (self.matrix_root / f"{name}.parquet").exists():
                 raise MatrixBuildError(
                     f"matrix {name!r} 仍是旧单文件布局, 先跑 "
                     "bin/migrate_matrix_to_daily_dirs.py 迁移后再增量更新"
@@ -327,7 +306,7 @@ class MatrixBuildExecutor:
                 f"matrix {name!r} 不存在, 增量无水位可依; 请先 "
                 f"`python -m quant_core.matrix build {name}`"
             )
-        effective_since = pd.Timestamp(since) if since else wm
+        effective_since = pd.Timestamp(since) if since else store.overload_cutoff(matrix_dir)
 
         if dry_run:
             return MatrixBuildResult(
@@ -352,7 +331,6 @@ class MatrixBuildExecutor:
 
         runner = MatrixRunner(
             matrix_root=self.matrix_root,
-            temp_matrix_root=self.temp_matrix_root,
             project_root=self.project_root,
         )
         result = runner.run(matrix_cls, since=effective_since)
@@ -388,7 +366,6 @@ class MatrixBuildExecutor:
 
         runner = MatrixRunner(
             matrix_root=self.matrix_root,
-            temp_matrix_root=self.temp_matrix_root,
             project_root=self.project_root,
         )
         return runner.run(matrix_cls, force=force)
@@ -439,25 +416,26 @@ class MatrixBuildExecutor:
             return None
         if matrix_cls is None:
             return None
-        # 增量优先 (2026-07 目录式存储): 有水位 → 从水位起只写新日文件;
+        # 增量优先 (2026-07 目录式存储): 有水位 → 从 overload cutoff 起只写新/重写近 3 交易日日文件;
         # 无水位 (未迁移/首建) → 全量 build。历史日文件零变动 (PIT 物理不可变)。
-        root = self.temp_matrix_root if is_temp_matrix_name(code) else self.matrix_root
-        wm = store.watermark(store.matrix_dir(root, code))
+        matrix_dir = store.matrix_dir(self.matrix_root, code)
+        wm = store.watermark(matrix_dir)
+        overload_since = store.overload_cutoff(matrix_dir)
         if not execute:
             return {
                 "status": "dry_run_class",
                 "class": matrix_cls.__name__,
                 "mode": "incremental" if wm is not None else "full_build",
                 "watermark": str(wm.date()) if wm is not None else None,
+                "overload_since": str(overload_since.date()) if overload_since is not None else None,
             }
         from quant_core.matrix.runner import MatrixRunner
 
         runner = MatrixRunner(
             matrix_root=self.matrix_root,
-            temp_matrix_root=self.temp_matrix_root,
             project_root=self.project_root,
         )
-        result = runner.run(matrix_cls, since=wm)
+        result = runner.run(matrix_cls, since=overload_since)
         return {
             "status": "done",
             "built_via": "class",
@@ -465,6 +443,7 @@ class MatrixBuildExecutor:
             "class": matrix_cls.__name__,
             "paths": [str(path) for path in result.paths],
             "new_day_files": len(result.paths) if wm is not None else None,
+            "overload_since": str(overload_since.date()) if overload_since is not None else None,
             "time_range": self._matrix_time_range(self.matrix_root / f"{code}.parquet"),
         }
 
@@ -478,7 +457,7 @@ class MatrixBuildExecutor:
     ) -> MatrixBuildResult:
         raw_df = self._load_raw(build_spec=build_spec, start=None, require_files=True)
         fields_spec = self._prepare_fields_spec(build_spec.get("fields_spec") or {}, seen=seen)
-        paths = MatrixBuilder(self.matrix_root, temp_matrix_root=self.temp_matrix_root).build_from_raw(
+        paths = MatrixBuilder(self.matrix_root).build_from_raw(
             raw_df=raw_df,
             matrix_name=name,
             form=str(build_spec["form"]),
@@ -508,7 +487,7 @@ class MatrixBuildExecutor:
         if not execute:
             return {"status": "dry_run", "raw_rows": int(len(raw_df))}
 
-        paths = MatrixBuilder(self.matrix_root, temp_matrix_root=self.temp_matrix_root).build_from_raw(
+        paths = MatrixBuilder(self.matrix_root).build_from_raw(
             raw_df=raw_df,
             matrix_name=code,
             form=str(build_spec["form"]),
@@ -542,7 +521,7 @@ class MatrixBuildExecutor:
             adj_name=adj_name,
             start=None,
         )
-        paths = MatrixBuilder(self.matrix_root, temp_matrix_root=self.temp_matrix_root).build_from_raw(
+        paths = MatrixBuilder(self.matrix_root).build_from_raw(
             raw_df=long,
             matrix_name=name,
             form="OTV",
@@ -596,7 +575,7 @@ class MatrixBuildExecutor:
             return {"status": "dry_run", "raw_rows": int(len(long)), "parent": parent_name, "adj": adj_name}
 
         target_path = self.matrix_root / f"{code}.parquet"
-        paths = MatrixBuilder(self.matrix_root, temp_matrix_root=self.temp_matrix_root).build_from_raw(
+        paths = MatrixBuilder(self.matrix_root).build_from_raw(
             raw_df=long,
             matrix_name=code,
             form="OTV",

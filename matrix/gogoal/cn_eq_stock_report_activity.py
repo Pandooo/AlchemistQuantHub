@@ -1,11 +1,11 @@
-"""GoGoal 研报事件活动度 temp matrix (owner: legacy_whf_factors_daily, class-base 多产出)。
+"""GoGoal 研报事件活动度 matrix (owner: legacy_whf_factors_daily, class-base 多产出)。
 
 考证源 (逻辑真搬, 不 import 原脚本): 原
 ``data/pipeline/sources/gogoal/cn_eq_stock_report_activity/build_report_activity_temp_matrices.py``
-(2026-07-03 temp matrix class 化: matrix 去类型区分后 temp 作为多产出 BaseMatrix 类构建;
+(2026-07-03 matrix class 化;
 WHF 旧版滚动唯一研报数/机构数口径逐字节复现 — 交易日历滑窗 unique count + RQ close 活跃 mask)。
 
-产出 (10 = 2 kind × 5 window, temp matrix, owner 可重建, 落 .data/temp_matrix):
+产出 (10 = 2 kind × 5 window, owner 可重建, 落 .data/matrix):
 - temp_gogoal_cn_eq_stock_report_activity_1d_{organ_num,relative_report_num}_{10,20,25,60,75}d
 """
 

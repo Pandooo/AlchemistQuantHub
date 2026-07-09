@@ -1,6 +1,6 @@
 ---
 name: handoff-pack
-description: 研究交付打包工具。把 research 项目 (因子/策略) 连同 matrix 依赖打成自描述 tar.gz 点对点交付给同事 (research 被 gitignore, git 无法分享)。base matrix 默认走 contract 轻交付, temp_matrix 走 bundle。触发词：/handoff-pack、打包研究、分享研究、研究交付、交付给同事
+description: 研究交付打包工具。把 research 项目 (因子/策略) 连同 matrix 依赖打成自描述 tar.gz 点对点交付给同事 (research 被 gitignore, git 无法分享)。base matrix 默认走 contract 轻交付。触发词：/handoff-pack、打包研究、分享研究、研究交付、交付给同事
 argument-hint: <factor/<author>/<name> | strategy/<author>/<cat>/<name> | 裸名> [--data-mode hybrid|bundle|contract] [--include-rounds] [--include-result] [--extra-matrix NAME]
 allowed-tools: [Read, Glob, Grep, Bash]
 phase: forward
@@ -38,11 +38,11 @@ depends-on:
 
 | 参数 | 默认 | 说明 |
 |---|---|---|
-| `--data-mode hybrid\|bundle\|contract` | `hybrid` | hybrid: base matrix 走 contract (接收侧 `build --from-registry` 重建)、temp_matrix 走 bundle; bundle: 全部 parquet 进包 (开箱即用, 包大); contract: 全契约 (temp 仍强制 bundle) |
+| `--data-mode hybrid\|bundle\|contract` | `hybrid` | hybrid: base matrix 走 contract (接收侧 `build --from-registry` 重建); bundle: 全部 parquet 进包 (开箱即用, 包大); contract: 全契约 |
 | `--include-rounds` | 关 | rounds 全量 (默认只带 `rounds/**/*.md` 报告) |
 | `--include-result` | 关 | 打包 result 域 `.data/<mod>/result/research/<author>/<name>/` (raw score 等; 默认不带, 接收方重算) |
 | `--extra-matrix <name>` | — | 依赖发现遗漏时手工补充 (可多次) |
-| `--extra-data-path <path>` | — | 手工补充数据路径 (matrix/temp_matrix/raw; raw 仅警告不入包) |
+| `--extra-data-path <path>` | — | 手工补充数据路径 (matrix/raw; raw 仅警告不入包) |
 | `--deps-confirmed` | 关 | strategy 确认门放行 (见下) |
 | `--out <dir>` | `tmp/handoff_out/` | 包输出目录 (gitignore) |
 
@@ -62,7 +62,7 @@ depends-on:
 ## 输出
 
 - `tmp/handoff_out/aqh_handoff_<type>_<author>_<name>_<时间戳>.tar.gz`
-- 包结构: `BUNDLE_MANIFEST.json` + `research/` + `contracts/matrix_contracts.yaml` + `data/{matrix,temp_matrix,result}/` + `ops/<user>/...` (被引个人算子模块, 有则带)
+- 包结构: `BUNDLE_MANIFEST.json` + `research/` + `contracts/matrix_contracts.yaml` + `data/{matrix,result}/` + `ops/<user>/...` (被引个人算子模块, 有则带)
 - 终端摘要: 包大小 / 依赖分流 (contract vs bundle) / 降级清单
 
 ## 上下游

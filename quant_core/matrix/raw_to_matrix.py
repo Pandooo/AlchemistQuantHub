@@ -26,7 +26,6 @@ import pandas as pd
 from quant_core.matrix import store
 from quant_core.matrix.event_state import sparse_observation_asof_to_calendar
 from quant_core.matrix.form_handlers import HANDLERS
-from quant_core.matrix.matrix_governance import validate_matrix_admission
 from quant_core.matrix.md_generator import (
     AlternativeRefs,
     Limits,
@@ -82,7 +81,6 @@ def convert(
     handler = handler_cls()
     if len(raw_df) == 0:
         raise ValueError(f"raw_df 为空, 无法转换为 matrix={matrix_name}")
-    validate_matrix_admission(matrix_name, matrix_root=matrix_root, md_meta=md_meta)
 
     # ★ 全量铁律自动推断 time_range: 从 raw_df 的 date 列 min/max 计算, 覆盖用户硬编码.
     # 防止历史 build 误把 time_range 写成 "2010-01-01 - present" 而 raw 实际从 1990 起的问题.
@@ -199,18 +197,6 @@ def convert(
                 if len(common_cols) > 0:
                     adj_price = price_df[common_cols] * adj_aligned[common_cols]
                     adj_name = pp.stem + "_adj"
-                    validate_matrix_admission(
-                        adj_name,
-                        matrix_root=matrix_root,
-                        md_meta={
-                            **md_meta,
-                            "derivation": f"{pp.stem} * {adj_matrix_field}",
-                            "transform_desc": (
-                                f"{md_meta.get('transform_desc', '')}; "
-                                f"source_normalized adjusted price = {pp.stem} * {adj_matrix_field}"
-                            ).strip("; "),
-                        },
-                    )
                     adj_out = store.write_full(
                         store.matrix_dir(matrix_root, adj_name), adj_price
                     )
@@ -236,11 +222,6 @@ def convert(
                     "adjusted": "后复权/复权因子口径",
                 }
             )
-        validate_matrix_admission(
-            actual_name,
-            matrix_root=matrix_root,
-            md_meta=actual_md_meta,
-        )
         si = SourceInfo(
             matrix_source=actual_md_meta.get("matrix_source", ""),
             transform_desc=actual_md_meta.get("transform_desc", f"{form} form fit"),
@@ -280,21 +261,20 @@ def convert(
         md.write(matrix_root)
 
     # ★ build 即登记: 构建成功自动 upsert 契约草稿 (配方持久化, 新 matrix 不再产生
-    #   "建得出来、日更找不到配方" 的孤儿)。temp matrix (消费侧维护) 不登记;
-    #   已有契约命中 (含 published 人工口径) 不重复登记; 失败不阻塞构建。
-    if "temp_matrix" not in str(matrix_root):
-        try:
-            _auto_register_contract(
-                matrix_names=[p.stem for p in parquet_paths],
-                form=str(form),
-                fields_spec=fields_spec,
-                md_meta=md_meta,
-                user=user,
-            )
-        except Exception as exc:  # noqa: BLE001
-            import warnings as _w
+    #   "建得出来、日更找不到配方" 的孤儿)。已有契约命中 (含 published 人工口径)
+    #   不重复登记; 失败不阻塞构建。
+    try:
+        _auto_register_contract(
+            matrix_names=[p.stem for p in parquet_paths],
+            form=str(form),
+            fields_spec=fields_spec,
+            md_meta=md_meta,
+            user=user,
+        )
+    except Exception as exc:  # noqa: BLE001
+        import warnings as _w
 
-            _w.warn(f"[raw_to_matrix] 契约自动登记失败 (不阻塞构建): {exc}", stacklevel=2)
+        _w.warn(f"[raw_to_matrix] 契约自动登记失败 (不阻塞构建): {exc}", stacklevel=2)
     return parquet_paths
 
 

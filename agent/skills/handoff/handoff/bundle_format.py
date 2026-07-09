@@ -4,7 +4,7 @@
     BUNDLE_MANIFEST.json
     research/...                  research 目录镜像
     contracts/matrix_contracts.yaml
-    data/{matrix,temp_matrix}/<name>.parquet + .md
+    data/matrix/<name>.parquet + .md
     data/result/...               (--include-result 时) result 域 research 产物镜像
 """
 

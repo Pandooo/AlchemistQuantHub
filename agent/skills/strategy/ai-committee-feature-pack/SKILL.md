@@ -18,7 +18,7 @@ skip-allowed: false
 
 - StateIndex 的 `factor_standard`
 - `.data/factor/result/*/score.parquet`
-- `.data/matrix/*.parquet` / `.data/temp_matrix/*.parquet` 且必须先读同名 `.md`, 实际取数必须走 `quant_core.data.matrix.MatrixAdapter`
+- `.data/matrix/*.parquet` 且必须先读同名 `.md`, 实际取数必须走 `quant_core.data.matrix.MatrixAdapter`
 - 已入库 `strategy.standard`
 
 ## 脚本入口

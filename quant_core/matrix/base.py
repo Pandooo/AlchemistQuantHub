@@ -6,10 +6,9 @@ raw_to_matrix.convert / md_generator / catalog + StateIndex sync) 完全复用
 ``quant_core.matrix.MatrixBuilder``, 本模块只声明"配方从哪来"。
 
 matrix 无类型区分 (2026-07-03): matrix 是单一标准结构的 raw→consumer 事实源。
-构建分派只看两点: ① ``build()`` 是否覆盖 (返回 None = 声明式装载走
+构建分派只看一点: ``build()`` 是否覆盖 (返回 None = 声明式装载走
 ``raw_to_matrix.convert``; 返回 frame/dict = 预成形, runner 委托
-``MatrixBuilder.build_class_frame`` 落盘); ② matrix_name 是否 ``temp_*`` 前缀
-(是 → 落 ``.data/temp_matrix``, owner 可重建; 否 → ``.data/matrix``)。
+``MatrixBuilder.build_class_frame`` 落盘)。所有 matrix 统一落 ``.data/matrix/``。
 ``derivation`` / ``owner_code`` / ``rebuild_hint`` 均可选。
 
 P1: deterministic 计算 — ``build()`` 由 MatrixRunner 调度, LLM 不直接执行。
@@ -196,8 +195,7 @@ class BaseMatrix:
 
         - 返回 ``None`` (默认): 声明式 raw_direct 路径 — runner 用 ``form`` +
           ``fields_spec`` 走 ``raw_to_matrix.convert``。
-        - 返回 ``pd.DataFrame``: 单产出 — runner 走 ``build_class_frame`` 落盘
-          (temp_* 名按前缀路由 temp_matrix)。
+        - 返回 ``pd.DataFrame``: 单产出 — runner 走 ``build_class_frame`` 落盘。
         - 返回 ``dict[matrix_name -> DataFrame]``: 多产出 — runner 逐个落。
 
         ★ 全量矢量计算铁律: build 一次拿到全量 raw / 上游 matrix, 用 pandas/numpy

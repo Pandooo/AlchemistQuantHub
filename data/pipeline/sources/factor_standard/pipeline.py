@@ -366,9 +366,8 @@ class FactorStandardPipeline:
             matrix_inputs = [
                 {"field": d["dep_code"], "window": d.get("window"), "dep_type": d.get("dep_type")}
                 for d in dependencies
-                if d.get("dep_type") in {"matrix", "temp_matrix"}
+                if d.get("dep_type") == "matrix"
             ]
-            temp_matrix_inputs = [m for m in matrix_inputs if m.get("dep_type") == "temp_matrix"]
             upstream_factor_codes = [
                 str(d["dep_code"]).upper()
                 for d in dependencies
@@ -388,7 +387,6 @@ class FactorStandardPipeline:
                 "incremental_ready": e.get("incremental_ready", True),
                 "indicators": e.get("indicators", ["score", "ic", "groups"]),
                 "matrix_inputs": matrix_inputs,
-                "temp_matrix_inputs": temp_matrix_inputs,
                 "upstream_factor_codes": upstream_factor_codes,
                 "model_artifacts": _json_dict(e.get("model_artifacts")),
                 "model_update_policy": _json_dict(e.get("model_update_policy")),
@@ -409,9 +407,8 @@ class FactorStandardPipeline:
         matrix_inputs = [
             {"field": d["dep_code"], "window": d.get("window"), "dep_type": d.get("dep_type")}
             for d in dependencies
-            if d.get("dep_type") in {"matrix", "temp_matrix"}
+            if d.get("dep_type") == "matrix"
         ]
-        temp_matrix_inputs = [m for m in matrix_inputs if m.get("dep_type") == "temp_matrix"]
         upstream_factor_codes = [
             str(d["dep_code"]).upper()
             for d in dependencies
@@ -431,7 +428,6 @@ class FactorStandardPipeline:
             "incremental_ready": entity.get("incremental_ready", True),
             "indicators": entity.get("indicators", ["score", "ic", "groups"]),
             "matrix_inputs": matrix_inputs,
-            "temp_matrix_inputs": temp_matrix_inputs,
             "upstream_factor_codes": upstream_factor_codes,
             "model_artifacts": _json_dict(entity.get("model_artifacts")),
             "model_update_policy": _json_dict(entity.get("model_update_policy")),
@@ -971,10 +967,8 @@ class FactorStandardPipeline:
             adapter = MatrixAdapter()
             self._light_adapter = adapter
         end: pd.Timestamp | None = None
-        for root in (adapter.matrix_root, adapter.temp_matrix_root):
-            path = Path(root) / f"{field}.parquet"
-            if not path.exists():
-                continue
+        path = Path(adapter.matrix_root) / f"{field}.parquet"
+        if path.exists():
             try:
                 idx = pd.read_parquet(path, columns=[]).index
                 if isinstance(idx, pd.MultiIndex):
@@ -992,7 +986,6 @@ class FactorStandardPipeline:
                 end = pd.Timestamp(values.max()) if len(values) else None
             except Exception:  # noqa: BLE001
                 end = None
-            break
         cache[cache_key] = end
         return end
 

@@ -24,7 +24,7 @@ from typing import Any, Callable
 
 import pandas as pd
 
-from quant_core.data.matrix import MatrixAdapter, is_temp_matrix_name
+from quant_core.data.matrix import MatrixAdapter
 from quant_core.data.adapter.event_state import sparse_observation_asof_to_calendar
 from quant_core.data.universe import (
     Universe,
@@ -318,7 +318,7 @@ class FactorRunner(Runner):
                             or step.method == "industry_group_zscore"
                             for step in post_field_steps.get(pp_field, ())
                         )
-                        use_state_panel = needs_state_panel and not is_temp_matrix_name(pp_field)
+                        use_state_panel = needs_state_panel
                         try:
                             if use_state_panel:
                                 post_field_data[pp_field] = MatrixAdapter().load_state_panel(

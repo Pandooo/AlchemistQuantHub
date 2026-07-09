@@ -61,7 +61,6 @@ _PREVIEW_DISTINCT_LIMIT = 500
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 # 数据池域统一从 settings paths.data_root 派生 (支持 worktree / 外置数据池绝对路径)
 MATRIX_DIR = data_root() / "matrix"
-TEMP_MATRIX_DIR = data_root() / "temp_matrix"
 RAW_DIR = data_root() / "raw"
 # standard 因子 raw score 落 result 域 (.data/factor/result/<cat>/<name>/), 2026-06-10 起替代旧 .data/cache/factor/
 FACTOR_RESULT_DIR = factor_result_root()
@@ -84,14 +83,13 @@ def _result_category_dirs() -> list[Path]:
 def _matrix_adapter() -> MatrixAdapter:
     return MatrixAdapter(
         matrix_root=MATRIX_DIR,
-        temp_matrix_root=TEMP_MATRIX_DIR,
         code_style="wind",
         auto_update=False,
     )
 
 
 def _matrix_asset_paths(name: str) -> tuple[Path, Path]:
-    route = MatrixBuilder(MATRIX_DIR, temp_matrix_root=TEMP_MATRIX_DIR).route(name)
+    route = MatrixBuilder(MATRIX_DIR).route(name)
     return Path(route["parquet_path"]), Path(route["md_path"])
 
 # ---------------------------------------------------------------------------
@@ -299,7 +297,7 @@ def _parse_matrix_md(md_path: Path) -> dict:
         raw_class = m.group(1).strip()
         if raw_class.startswith("factor"):
             info["matrix_class"] = "factor"
-        elif raw_class in ("raw_direct", "raw_state", "source_normalized", "temp_matrix"):
+        elif raw_class in ("raw_direct", "raw_state", "source_normalized"):
             info["matrix_class"] = raw_class
         else:
             info["matrix_class"] = raw_class
@@ -392,7 +390,7 @@ async def overview():
 
 @router.get("/matrices")
 async def matrices(q: str = Query("", description="search")):
-    """List all base + temp matrix files with metadata."""
+    """List all matrix files with metadata."""
     names = MatrixCatalog(MATRIX_DIR).list()
 
     items = []
@@ -434,58 +432,6 @@ async def matrices(q: str = Query("", description="search")):
             "update_time": md_info.get("update_time", ""),
             "matrix_class": matrix_class,
         })
-
-    # temp matrices (目录式优先 + 迁移窗口 legacy 单文件)
-    if TEMP_MATRIX_DIR.exists():
-        temp_storages = {
-            n: store.matrix_dir(TEMP_MATRIX_DIR, n) for n in store.list_matrices(TEMP_MATRIX_DIR)
-        }
-        for pq in TEMP_MATRIX_DIR.glob("*.parquet"):
-            temp_storages.setdefault(pq.stem, pq)
-        for name, storage in sorted(temp_storages.items()):
-            if q and q.lower() not in name.lower():
-                continue
-            md_path = TEMP_MATRIX_DIR / f"{name}.md"
-            md_info = _parse_matrix_md(md_path)
-
-            try:
-                import pyarrow.parquet as _pq
-                if storage.is_dir():
-                    data_files = store.list_data_files(storage)
-                    rows = sum(_pq.read_metadata(str(f)).num_rows for f in data_files)
-                    schema = store.last_file_schema(storage)
-                    cols = len(schema.names) if schema is not None else 0
-                    size_mb = round(sum(f.stat().st_size for f in data_files) / 1024**2, 1)
-                else:
-                    pf = _pq.ParquetFile(storage)
-                    rows = pf.metadata.num_rows
-                    cols = pf.metadata.num_columns
-                    size_mb = round(storage.stat().st_size / 1024**2, 1)
-                mtime = _matrix_mtime_str(storage)
-            except Exception:
-                rows, cols, size_mb, mtime = 0, 0, 0.0, ""
-
-            source = md_info.get("source", "")
-            if not source:
-                parts = name.removeprefix("temp_").split("_")
-                source = parts[0] if parts else ""
-
-            items.append({
-                "name": name,
-                "source": source,
-                "rows": rows,
-                "cols": cols,
-                "size_mb": size_mb,
-                "mtime": mtime,
-                "time_range": md_info.get("time_range", ""),
-                "frequency": md_info.get("frequency", ""),
-                "scope": md_info.get("scope", ""),
-                "raw_path": md_info.get("raw_path", ""),
-                "matrix_upstream": md_info.get("matrix_upstream", []),
-                "has_md": md_path.exists(),
-                "update_time": md_info.get("update_time", ""),
-                "matrix_class": "temp_matrix",
-            })
 
     return {"items": items, "total": len(items)}
 

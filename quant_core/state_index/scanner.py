@@ -481,7 +481,7 @@ def _standard_dependency_type(field: str) -> str:
     factors connected without a MANIFEST/catalog side channel.
     """
     if str(field).startswith("temp_"):
-        return "temp_matrix"
+        return "matrix"
     if field and field == field.upper() and any(ch.isalpha() for ch in field):
         return "factor"
     return "matrix"
@@ -756,7 +756,7 @@ def scan_strategy_standard() -> int:
                 for dep_name in meta.get("_matrix_deps", []):
                     session.add(EntityDependency(
                         entity_id=entity.id,
-                        dep_type="temp_matrix" if str(dep_name).startswith("temp_") else "matrix",
+                        dep_type="matrix",
                         dep_code=dep_name,
                     ))
 
@@ -833,11 +833,10 @@ def scan_strategy_research() -> int:
 
 
 def scan_matrix(root: Path | None = None) -> int:
-    """扫描 .data/matrix 与 .data/temp_matrix parquet, 注册 matrix 实体."""
+    """扫描 .data/matrix parquet, 注册 matrix 实体."""
     project_root = Path(root).resolve() if root is not None else _PROJECT_ROOT
     matrix_root = project_root / ".data" / "matrix"
-    temp_matrix_root = project_root / ".data" / "temp_matrix"
-    if not matrix_root.exists() and not temp_matrix_root.exists():
+    if not matrix_root.exists():
         return 0
 
     session = get_session()
@@ -853,17 +852,9 @@ def scan_matrix(root: Path | None = None) -> int:
             now=now,
             class_paths=class_paths,
         )
-        count += _scan_matrix_root(
-            session=session,
-            root=temp_matrix_root,
-            entity_type="temp_matrix",
-            source_prefix=".data/temp_matrix",
-            now=now,
-            class_paths=class_paths,
-        )
 
         _prune_missing_type(session, "matrix", matrix_root, ".parquet")
-        _prune_missing_type(session, "temp_matrix", temp_matrix_root, ".parquet")
+        _prune_missing_type(session, "temp_matrix", project_root / ".data" / "temp_matrix", ".parquet")
         session.commit()
     except Exception:
         session.rollback()

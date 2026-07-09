@@ -1173,7 +1173,6 @@ def child_command(args: argparse.Namespace, code: str) -> list[str]:
         f"{args.round_dir}/run_factor_progress_{code}.json",
         "--no-round-metadata",
         "--skip-existing",
-        "--skip-temp-matrix-preflight",
         "--skip-post",
         "final_neutralized,industry_group_zscore,market_industry_neutralized,market_neutralized,non_neutralized,pct,pct_nn",
     ]

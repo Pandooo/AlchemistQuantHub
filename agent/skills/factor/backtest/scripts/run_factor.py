@@ -100,48 +100,6 @@ def _score_path(round_dir: Path, factor_code: str) -> Path:
     return round_dir / "factors" / factor_code / "score.parquet"
 
 
-def _run_temp_matrix_preflight(
-    factor_py: Path,
-    factor_codes: list[str],
-    *,
-    start: str,
-    end: str,
-    round_dir: Path,
-) -> None:
-    """Run project-owned temp-matrix maintenance before dependency loading."""
-    preflight = factor_py.parent / "build_temp_matrices.py"
-    if not preflight.exists() or not factor_codes:
-        return
-    preflight_abs = preflight.resolve()
-    preflight_display = str(preflight_abs.relative_to(PROJECT_ROOT))
-    cmd = [
-        sys.executable,
-        str(preflight_abs),
-        "--factors",
-        ",".join(factor_codes),
-    ]
-    if start:
-        cmd.extend(["--start", start])
-    if end:
-        cmd.extend(["--end", end])
-    _info(f"temp_matrix preflight: {preflight_display} factors={len(factor_codes)}")
-    _append_progress_event(round_dir, {
-        "phase": "run_factor",
-        "event": "temp_matrix_preflight_start",
-        "script": preflight_display,
-        "factor_codes": factor_codes,
-        "start": start,
-        "end": end,
-    })
-    subprocess.run(cmd, cwd=str(PROJECT_ROOT), check=True)
-    _append_progress_event(round_dir, {
-        "phase": "run_factor",
-        "event": "temp_matrix_preflight_done",
-        "script": preflight_display,
-        "factor_codes": factor_codes,
-    })
-
-
 _PUBLIC_POST_OUTPUT_ALIASES = {
     "raw": ("original", "n_raw"),
     "non_neutralized": ("non_neutralized", "n_close_nn"),
@@ -281,8 +239,6 @@ def _child_command(args: argparse.Namespace, factor_code: str, *, round_dir: Pat
         cmd.append("--skip-existing-score-files")
     if args.preserve_existing_score_files:
         cmd.append("--preserve-existing-score-files")
-    if args.skip_temp_matrix_preflight:
-        cmd.append("--skip-temp-matrix-preflight")
     if args.no_post and not args.with_post:
         cmd.append("--no-post")
     elif args.with_post:
@@ -771,11 +727,6 @@ def main() -> int:
     )
     parser.add_argument("--skip-existing", action="store_true", help="Skip factors whose score.parquet already exists")
     parser.add_argument(
-        "--skip-temp-matrix-preflight",
-        action="store_true",
-        help="Skip research-owned build_temp_matrices.py freshness checks/rebuilds and consume existing temp_matrix files as-is.",
-    )
-    parser.add_argument(
         "--skip-existing-score-files",
         action="store_true",
         help=(
@@ -923,23 +874,6 @@ def main() -> int:
         if skipped:
             _info(f"skip-existing-score-files: 已跳过 {skipped} 个完整 score 文件集的 factor")
     factor_codes = [getattr(cls, "factor_code", cls.__name__) for cls in classes]
-    if args.skip_temp_matrix_preflight:
-        _info("temp_matrix preflight: skipped by --skip-temp-matrix-preflight")
-        _append_progress_event(round_dir, {
-            "phase": "run_factor",
-            "event": "temp_matrix_preflight_skipped",
-            "factor_codes": factor_codes,
-            "start": score_params.start,
-            "end": score_params.end,
-        })
-    else:
-        _run_temp_matrix_preflight(
-            factor_py,
-            factor_codes,
-            start=score_params.start,
-            end=score_params.end,
-            round_dir=round_dir,
-        )
     _preflight_existing_outputs(
         round_dir,
         factor_codes,

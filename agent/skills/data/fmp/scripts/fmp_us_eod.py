@@ -4,7 +4,8 @@
 - source: fmp
 - info dataset: us_acs_info
 - EOD dataset: us_acs_eod
-- universe: NASDAQ/NYSE/AMEX, country=US, 非 ETF, 非 Fund, 包含 inactive + delisted
+- universe: NASDAQ/NYSE/AMEX, country=US, 非 ETF/Fund, 排除明显非普通股候选,
+  包含 inactive + delisted
 - 路由: 区间交易日数 > 250*15 时按 symbol 拉历史; 否则按 date 拉 eod-bulk
 """
 
@@ -30,6 +31,75 @@ from fmp_client import mask_key, request  # noqa: E402
 DEFAULT_EXCHANGES = ("NASDAQ", "NYSE", "AMEX")
 INFO_DATASET = "us_acs_info"
 EOD_DATASET = "us_acs_eod"
+EOD_NUMERIC_COLUMNS = ("open", "high", "low", "close", "volume", "change", "changePercent", "vwap")
+
+
+def _text_col(df: pd.DataFrame, column: str) -> pd.Series:
+    if column not in df.columns:
+        return pd.Series("", index=df.index, dtype="string")
+    return df[column].fillna("").astype(str)
+
+
+def _bool_col(df: pd.DataFrame, column: str) -> pd.Series:
+    if column not in df.columns:
+        return pd.Series(False, index=df.index, dtype=bool)
+    return df[column].fillna(False).astype(bool)
+
+
+def filter_us_acs_common_stocks(info: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, Any]]:
+    """Filter FMP's loose equity universe down to common-stock-like US listings."""
+    if info.empty:
+        return info.copy(), {"input_rows": 0, "kept_rows": 0, "excluded_rows": 0, "exclude_reasons": {}}
+
+    out = info.copy()
+    symbol = _text_col(out, "symbol").str.upper()
+    name = _text_col(out, "companyName").str.upper()
+    normalized_name = name.str.replace(r"[^A-Z0-9]+", "", regex=True)
+    reason = pd.Series("", index=out.index, dtype=object)
+
+    def mark(mask: pd.Series, label: str) -> None:
+        reason.loc[mask.fillna(False) & reason.eq("")] = label
+
+    mark(_bool_col(out, "isEtf"), "isEtf")
+    mark(_bool_col(out, "isFund"), "isFund")
+    mark(symbol.str.contains(r"-(?:P[A-Z0-9]*|PR[A-Z0-9]*|UN|U|WT|WS|W|RT|R)$", regex=True), "symbol_suffix_non_common")
+    mark(name.str.contains(r"\bWARRANTS?\b|\bWTS?\b|\bRIGHTS?\b|\bUNITS?\b", regex=True), "name_unit_warrant_right")
+    mark(
+        name.str.contains(
+            r"\bPREFERRED\s+(?:STOCK|SHARES?|SECURIT(?:Y|IES))\b"
+            r"|\bPREFERENCE\s+SHARES?\b"
+            r"|\bDEPOSITARY\s+SHARES?\b",
+            regex=True,
+        ),
+        "name_preferred_security",
+    )
+    mark(
+        name.str.contains(r"\b(?:SENIOR|SUBORDINATED)?\s*NOTES?\b|\bDEBENTURES?\b|\bBONDS?\b", regex=True),
+        "name_debt",
+    )
+    mark(name.str.contains(r"\bFUND\b|\bETF\b|EXCHANGE TRADED FUND", regex=True), "name_fund")
+    mark(
+        symbol.str.endswith(("U", "W", "R"))
+        & name.str.contains(r"\b(?:ACQUISITION|ACQUIR|SPAC|BLANK CHECK)\b", regex=True),
+        "spac_suffix_unit_warrant_right",
+    )
+    name_by_symbol = dict(zip(symbol, normalized_name, strict=False))
+    root_symbol = symbol.str[:-1]
+    root_name = root_symbol.map(name_by_symbol)
+    mark(
+        symbol.str.endswith(("U", "W", "R", "P")) & root_name.notna() & normalized_name.eq(root_name),
+        "same_name_suffix_non_common",
+    )
+
+    excluded = reason.ne("")
+    filtered = out.loc[~excluded].sort_values("symbol").reset_index(drop=True)
+    audit = {
+        "input_rows": int(len(out)),
+        "kept_rows": int(len(filtered)),
+        "excluded_rows": int(excluded.sum()),
+        "exclude_reasons": {str(k): int(v) for k, v in reason.loc[excluded].value_counts().sort_index().items()},
+    }
+    return filtered, audit
 
 
 def parse_csv(value: str) -> list[str]:
@@ -56,6 +126,16 @@ def safe_symbol_filename(symbol: str) -> str:
 def normalize_dates(df: pd.DataFrame, column: str = "date") -> pd.DataFrame:
     out = df.copy()
     out[column] = pd.to_datetime(out[column]).dt.normalize()
+    return out
+
+
+def normalize_eod_frame(df: pd.DataFrame) -> pd.DataFrame:
+    out = normalize_dates(df, "date")
+    if "symbol" in out.columns:
+        out["symbol"] = out["symbol"].astype(str)
+    for column in EOD_NUMERIC_COLUMNS:
+        if column in out.columns:
+            out[column] = pd.to_numeric(out[column], errors="coerce").astype("float64")
     return out
 
 
@@ -142,6 +222,7 @@ def build_info(
     delisted_max_pages: int,
     delisted_page_limit: int,
     sleep: float,
+    include_non_common: bool,
 ) -> pd.DataFrame:
     screener = fetch_screener_universe(
         exchanges,
@@ -182,6 +263,14 @@ def build_info(
     info["_rank"] = info["universe_source"].map({"company-screener": 0, "delisted-companies": 1}).fillna(9)
     info = info.sort_values(["symbol", "_rank"]).drop_duplicates("symbol", keep="first").drop(columns=["_rank"])
     info = info.sort_values("symbol").reset_index(drop=True)
+    candidate_rows = int(len(info))
+    common_filter: dict[str, Any] | None = None
+    if not include_non_common:
+        info, common_filter = filter_us_acs_common_stocks(info)
+        print(
+            f"[fmp-us-eod] us_acs common filter: {common_filter['kept_rows']}/{common_filter['input_rows']} kept, "
+            f"excluded={common_filter['excluded_rows']}"
+        )
 
     out_dir = raw_root / INFO_DATASET
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -197,6 +286,9 @@ def build_info(
             "include_fund": include_fund,
             "active_only": active_only,
             "include_delisted": include_delisted,
+            "include_non_common": include_non_common,
+            "candidate_rows": candidate_rows,
+            "common_stock_filter": common_filter,
             "rows": int(len(info)),
             "symbols": int(info["symbol"].nunique()),
         },
@@ -209,6 +301,14 @@ def load_or_build_info(args: argparse.Namespace, raw_root: Path) -> pd.DataFrame
     info_path = raw_root / INFO_DATASET / "snapshot.parquet"
     if info_path.exists() and not args.refresh_info:
         info = pd.read_parquet(info_path)
+        if not args.include_non_common:
+            filtered, audit = filter_us_acs_common_stocks(info)
+            if audit["excluded_rows"]:
+                print(
+                    f"[fmp-us-eod] info loaded {info_path} ({len(info)} rows), "
+                    f"common filter kept {audit['kept_rows']} rows"
+                )
+                return filtered
         print(f"[fmp-us-eod] info loaded {info_path} ({len(info)} rows)")
         return info
     return build_info(
@@ -223,6 +323,7 @@ def load_or_build_info(args: argparse.Namespace, raw_root: Path) -> pd.DataFrame
         delisted_max_pages=args.delisted_max_pages,
         delisted_page_limit=args.delisted_page_limit,
         sleep=args.sleep,
+        include_non_common=args.include_non_common,
     )
 
 
@@ -292,7 +393,7 @@ def fetch_symbol_history(symbol: str, start: str, end: str, *, window_years: int
         df["symbol"] = symbol
     if "date" not in df.columns:
         raise RuntimeError(f"{symbol} 缺少 date 列: {list(df.columns)}")
-    df = normalize_dates(df, "date")
+    df = normalize_eod_frame(df)
     df = df.drop_duplicates(subset=["symbol", "date"], keep="last")
     return df.sort_values(["symbol", "date"]).reset_index(drop=True)
 
@@ -374,8 +475,21 @@ def pull_by_symbol(
     state["symbol_workers_last"] = symbol_workers
     state["start"] = start
     state["end"] = end
-    completed = set(state.get("completed", []))
-    empty = set(state.get("empty", []))
+    symbol_set = set(symbols)
+    raw_completed = set(state.get("completed", []))
+    raw_empty = set(state.get("empty", []))
+    raw_errors = dict(state.get("errors", {}))
+    completed = raw_completed & symbol_set
+    empty = raw_empty & symbol_set
+    state["completed"] = sorted(completed)
+    state["empty"] = sorted(empty)
+    state["errors"] = {symbol: raw_errors[symbol] for symbol in sorted(raw_errors) if symbol in symbol_set}
+    state["universe_symbols"] = len(symbols)
+    state["pruned_from_state"] = {
+        "completed": int(len(raw_completed) - len(completed)),
+        "empty": int(len(raw_empty) - len(empty)),
+        "errors": int(len(raw_errors) - len(state["errors"])),
+    }
 
     pending: list[tuple[int, str, Path]] = []
     for i, symbol in enumerate(symbols, start=1):
@@ -457,13 +571,13 @@ def fetch_eod_bulk(date_value: str) -> pd.DataFrame:
     df = pd.read_csv(io.StringIO(body))
     if "symbol" not in df.columns or "date" not in df.columns:
         raise RuntimeError(f"eod-bulk {date_value} 缺少 symbol/date 列: {list(df.columns)}")
-    return normalize_dates(df, "date")
+    return normalize_eod_frame(df)
 
 
 def write_year_partition_parts(df: pd.DataFrame, parts_dir: Path, *, part_prefix: str) -> int:
     if df.empty:
         return 0
-    df = normalize_dates(df, "date")
+    df = normalize_eod_frame(df)
     written = 0
     for year, chunk in df.groupby(df["date"].dt.year):
         year_dir = parts_dir / str(int(year))
@@ -497,7 +611,13 @@ def pull_by_date(
             time.sleep(sleep)
 
 
-def stitch_symbol_cache(output_dir: Path, *, start: str, end: str) -> dict[str, Any]:
+def stitch_symbol_cache(
+    output_dir: Path,
+    *,
+    start: str,
+    end: str,
+    allowed_symbols: set[str] | None = None,
+) -> dict[str, Any]:
     cache_dir = output_dir / "_symbol_cache"
     if not cache_dir.exists():
         raise RuntimeError(f"symbol cache 不存在: {cache_dir}")
@@ -511,10 +631,19 @@ def stitch_symbol_cache(output_dir: Path, *, start: str, end: str) -> dict[str, 
         df = pd.read_parquet(path)
         if df.empty:
             continue
+        if allowed_symbols is not None:
+            df = df[df["symbol"].astype(str).isin(allowed_symbols)].copy()
+            if df.empty:
+                continue
         write_year_partition_parts(df, parts_dir, part_prefix=f"symbol_{i:06d}_{path.stem}")
         if i % 200 == 0:
             print(f"[fmp-us-eod] staged {i}/{len(cache_files)} symbol files")
-    return finalize_year_partitions(output_dir, parts_dir, start=start, end=end)
+    summary = finalize_year_partitions(output_dir, parts_dir, start=start, end=end)
+    summary["stitch_symbol_filter"] = {
+        "allowed_symbols": int(len(allowed_symbols)) if allowed_symbols is not None else None,
+    }
+    atomic_write_json(output_dir / "run_summary.json", summary)
+    return summary
 
 
 def finalize_year_partitions(output_dir: Path, parts_dir: Path, *, start: str, end: str) -> dict[str, Any]:
@@ -527,7 +656,7 @@ def finalize_year_partitions(output_dir: Path, parts_dir: Path, *, start: str, e
             continue
         chunks = [pd.read_parquet(path) for path in part_files]
         df = pd.concat(chunks, ignore_index=True)
-        df = normalize_dates(df, "date")
+        df = normalize_eod_frame(df)
         df = df.drop_duplicates(subset=["symbol", "date"], keep="last")
         df = df.sort_values(["symbol", "date"]).reset_index(drop=True)
         out = output_dir / f"{year_dir.name}.parquet"
@@ -564,6 +693,7 @@ def main() -> int:
     parser.add_argument("--threshold-years", type=int, default=15)
     parser.add_argument("--include-etf", action="store_true")
     parser.add_argument("--include-fund", action="store_true")
+    parser.add_argument("--include-non-common", action="store_true", help="保留 ETF/Fund/单位/权证/优先股/债券/基金等非普通股候选")
     parser.add_argument("--active-only", action="store_true", help="只保留 active 标的; 默认包含 inactive")
     parser.add_argument("--no-delisted", action="store_true", help="不补 delisted-companies")
     parser.add_argument("--refresh-info", action="store_true")
@@ -588,11 +718,14 @@ def main() -> int:
     output_dir.mkdir(parents=True, exist_ok=True)
 
     if args.stitch_only:
-        summary = stitch_symbol_cache(output_dir, start=args.start, end=args.end)
+        info = load_or_build_info(args, raw_root)
+        allowed_symbols = set(str(s) for s in info["symbol"].dropna().drop_duplicates())
+        summary = stitch_symbol_cache(output_dir, start=args.start, end=args.end, allowed_symbols=allowed_symbols)
         print(json.dumps(summary, ensure_ascii=False, indent=2))
         return 0
 
     info = load_or_build_info(args, raw_root)
+    allowed_symbols = set(str(s) for s in info["symbol"].dropna().drop_duplicates())
     if args.info_only:
         return 0
     if not args.eod_only and args.info_only:
@@ -619,7 +752,7 @@ def main() -> int:
             symbol_workers=args.symbol_workers,
         )
         if not args.no_stitch and not state.get("errors"):
-            summary = stitch_symbol_cache(output_dir, start=args.start, end=args.end)
+            summary = stitch_symbol_cache(output_dir, start=args.start, end=args.end, allowed_symbols=allowed_symbols)
             print(json.dumps(summary, ensure_ascii=False, indent=2))
         elif state.get("errors"):
             print(f"[fmp-us-eod] 有 {len(state['errors'])} 个 symbol 错误; 修复/重跑后再 stitch", file=sys.stderr)

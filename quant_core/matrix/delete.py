@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from quant_core.matrix.matrix_governance import default_temp_matrix_root, is_temp_matrix_name
 from quant_core.matrix.sync import post_matrix_operation
 
 
@@ -46,40 +45,31 @@ class MatrixDeleteResult:
 
 
 class MatrixDeleter:
-    """Delete matrix assets with base/temp routing and active-use safety."""
+    """Delete matrix assets with active-use safety."""
 
     def __init__(
         self,
         matrix_root: str | Path = ".data/matrix",
-        *,
-        temp_matrix_root: str | Path | None = None,
     ) -> None:
         self.matrix_root = Path(matrix_root)
-        self.temp_matrix_root = (
-            Path(temp_matrix_root)
-            if temp_matrix_root is not None
-            else default_temp_matrix_root(self.matrix_root)
-        )
 
     def plan(self, name: str) -> MatrixDeletePlan:
         _validate_name(name)
-        layer = "temp_matrix" if is_temp_matrix_name(name) else "matrix"
-        root = self.temp_matrix_root if layer == "temp_matrix" else self.matrix_root
-        matrix_dir = root / name  # 目录式存储 (日文件在其下)
-        legacy_parquet = root / f"{name}.parquet"  # 迁移窗口旧单文件
-        md = root / f"{name}.md"
+        matrix_dir = self.matrix_root / name  # 目录式存储 (日文件在其下)
+        legacy_parquet = self.matrix_root / f"{name}.parquet"  # 迁移窗口旧单文件
+        md = self.matrix_root / f"{name}.md"
         existing = tuple(
             str(p) for p in (matrix_dir, legacy_parquet, md) if p.exists()
         )
         deprecated = _metadata_is_deprecated(md)
         return MatrixDeletePlan(
             name=name,
-            layer=layer,
+            layer="matrix",
             parquet_path=str(matrix_dir),
             md_path=str(md),
             existing_paths=existing,
             deprecated=deprecated,
-            requires_allow_active=layer == "matrix" and not deprecated,
+            requires_allow_active=not deprecated,
         )
 
     def delete(
@@ -95,7 +85,7 @@ class MatrixDeleter:
             return MatrixDeleteResult(plan=plan, deleted_paths=())
         if plan.requires_allow_active and not allow_active:
             raise MatrixDeleteError(
-                f"base matrix {name!r} 未标 deprecated, 删除需显式 allow_active=True"
+                f"matrix {name!r} 未标 deprecated, 删除需显式 allow_active=True"
             )
         import shutil
 
@@ -112,8 +102,7 @@ class MatrixDeleter:
         state_index_status = None
         state_index_error = None
         if rebuild_catalog_after:
-            root = self.temp_matrix_root if plan.layer == "temp_matrix" else self.matrix_root
-            sync = post_matrix_operation(root, layer=plan.layer)  # type: ignore[arg-type]
+            sync = post_matrix_operation(self.matrix_root)
             catalog_path = str(sync.catalog_path) if sync.catalog_path else None
             state_index_status = sync.state_index_status
             state_index_error = sync.state_index_error
@@ -130,7 +119,6 @@ def delete_matrix(
     name: str,
     *,
     matrix_root: str | Path = ".data/matrix",
-    temp_matrix_root: str | Path | None = None,
     confirm: bool = False,
     allow_active: bool = False,
     rebuild_catalog_after: bool = True,
@@ -138,7 +126,6 @@ def delete_matrix(
     """Convenience function for protected matrix deletion."""
     return MatrixDeleter(
         matrix_root=matrix_root,
-        temp_matrix_root=temp_matrix_root,
     ).delete(
         name,
         confirm=confirm,
