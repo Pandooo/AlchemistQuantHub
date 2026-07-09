@@ -19,7 +19,7 @@ import pyarrow.parquet as pq
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 
-from common.cache_path import GOGOAL_CACHE  # noqa: E402
+from data.pipeline.base.cache_path import GOGOAL_CACHE  # noqa: E402
 
 
 def _sizeof_fmt(num: float) -> str:

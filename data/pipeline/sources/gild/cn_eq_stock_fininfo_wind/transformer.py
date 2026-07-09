@@ -29,7 +29,7 @@ import yaml
 
 # 复用原管道的 PIT 计算核心
 from data.pipeline.sources.gild.cn_eq_stock_fininfo_x import transformer as base_mod
-from common.cache_path import GILD_CACHE
+from data.pipeline.base.cache_path import GILD_CACHE
 
 logger = logging.getLogger(__name__)
 

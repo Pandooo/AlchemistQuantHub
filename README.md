@@ -84,7 +84,6 @@ AlchemistQuantHub/
 │   └── gateway/        scheduler + task_queue
 ├── web/                ⑤ React + FastAPI 旁路由
 ├── quant_core/         ⑥ 横向收束工具 (factor / data / strategy / scorer / optimizer / runtime / spec / version)
-├── common/             跨模块共享 (config / db / cache_path / parallel / pool_groups)
 ├── config/             settings.example.yaml → settings.yaml
 ├── bin/                start.sh + sync_agent_context.py
 ├── logs/               运行日志

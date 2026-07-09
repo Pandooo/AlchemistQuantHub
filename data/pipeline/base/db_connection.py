@@ -15,7 +15,7 @@ from typing import Generator
 from sqlalchemy import create_engine, Engine, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
-from common.config import get_config
+from data.pipeline.base.config import get_config
 
 
 _engine: Engine | None = None

@@ -30,7 +30,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(ROOT))
 
-from common.cache_path import GOGOAL_CACHE  # noqa: E402
+from data.pipeline.base.cache_path import GOGOAL_CACHE  # noqa: E402
 
 
 def _md5(path: Path) -> str:

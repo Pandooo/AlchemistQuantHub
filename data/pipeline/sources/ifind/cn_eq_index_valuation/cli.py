@@ -39,7 +39,7 @@ def cmd_run(args: argparse.Namespace) -> None:
 def cmd_status(args: argparse.Namespace) -> None:
     import pandas as pd
 
-    from common.cache_path import IFIND_CACHE
+    from data.pipeline.base.cache_path import IFIND_CACHE
 
     cache_dir = IFIND_CACHE / "cn_eq_index_valuation"
 

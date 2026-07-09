@@ -9,7 +9,7 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(PROJECT_ROOT))
-from common.cache_path import IFIND_CACHE as CACHE_DIR
+from data.pipeline.base.cache_path import IFIND_CACHE as CACHE_DIR
 
 
 def _human_size(nbytes: int) -> str:

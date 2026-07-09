@@ -9,7 +9,7 @@ from typing import Any
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from common.cache_path import GILD_CACHE
+from data.pipeline.base.cache_path import GILD_CACHE
 
 logger = logging.getLogger(__name__)
 

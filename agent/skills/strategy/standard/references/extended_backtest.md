@@ -14,7 +14,7 @@
 3. **设置回测区间**: 起始日期 2005-01-01，结束日期为当前最新可用数据日期
 4. **执行回测**: 使用冻结代码和参数运行回测，**不做任何参数调整**
 5. **写入结果**: 产出写入同版本目录下的 `results_extended/`
-6. **股票池维度扩展**: 如果 `factor.parquet` 存在（因子策略），对标准池列表（000300.SH、000016.SH、000905.SH、000906.SH）逐一计算分组净值和 IC 序列，写入 `results_extended/pools/{code}/`，并更新 `_metadata.json` 的 `pools` 字段。使用 `scripts/compute_pool_results.py` 或 `common/pool_groups.py` 中的计算逻辑。
+6. **股票池维度扩展**: 如果 `factor.parquet` 存在（因子策略），对标准池列表（000300.SH、000016.SH、000905.SH、000906.SH）逐一计算分组净值和 IC 序列，写入 `results_extended/pools/{code}/`，并更新 `_metadata.json` 的 `pools` 字段。使用 `scripts/compute_pool_results.py` 中的计算逻辑。
 
 ```
 .data/strategy/code/{cat}/{name}/{name}/v{N}_{timestamp}/

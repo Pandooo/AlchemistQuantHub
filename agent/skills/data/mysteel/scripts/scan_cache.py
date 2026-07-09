@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 
-from common.cache_path import MYSTEEL_CACHE
+from data.pipeline.base.cache_path import MYSTEEL_CACHE
 
 
 def human_size(nbytes: int) -> str:

@@ -3,7 +3,7 @@
 from pathlib import Path
 
 # 项目根目录
-PROJECT_ROOT: Path = Path(__file__).parent.parent
+PROJECT_ROOT: Path = Path(__file__).parents[3]
 
 # 数据目录
 DATA_DIR: Path = PROJECT_ROOT / "data"

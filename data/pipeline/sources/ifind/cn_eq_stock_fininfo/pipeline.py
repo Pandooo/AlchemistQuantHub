@@ -54,14 +54,14 @@ class FinfoPipeline:
 
     @property
     def cache_dir(self) -> Path:
-        from common.cache_path import IFIND_CACHE
+        from data.pipeline.base.cache_path import IFIND_CACHE
         d = IFIND_CACHE / self.cfg["storage"]["base_dir"]
         d.mkdir(parents=True, exist_ok=True)
         return d
 
     @property
     def ifind_cache(self) -> Path:
-        from common.cache_path import IFIND_CACHE
+        from data.pipeline.base.cache_path import IFIND_CACHE
         return IFIND_CACHE
 
     def _fetcher(self):

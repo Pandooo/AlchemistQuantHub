@@ -9,7 +9,7 @@ from typing import Literal
 
 from fastapi import HTTPException
 
-from common.config import get_config
+from data.pipeline.base.config import get_config
 
 AgentEngine = Literal["claude", "codex"]
 

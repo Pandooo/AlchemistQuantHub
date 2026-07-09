@@ -50,13 +50,18 @@ python -m data_pipeline.sources.ifind.edb.cli run
 data_pipeline/
 ├── README.md               # 本说明
 ├── CATALOG.md              # 数据源索引（字段/缓存路径/文件清单）
-├── base/                   # 四阶段管线基类
+├── base/                   # 管线基类 + 数据接入基础设施
 │   ├── fetcher.py          #   Fetcher 基类
 │   ├── recognizer.py       #   Recognizer 基类
 │   ├── structurer.py       #   Structurer 基类
 │   ├── storage.py          #   Storage 基类
 │   ├── pipeline.py         #   Pipeline 基类
-│   └── logger.py           #   Pipeline 执行日志
+│   ├── logger.py           #   Pipeline 执行日志
+│   ├── config.py           #   settings.yaml 统一配置 (AppConfig)
+│   ├── cache_path.py       #   raw 数据源路径常量
+│   ├── constants.py        #   TaskStatus / PipelineStep 常量
+│   ├── db_connection.py    #   SQLAlchemy Engine/Session
+│   └── raw_incremental.py  #   raw 数据年度增量合并
 ├── clients/                # API 客户端
 │   ├── ths_client.py       #   同花顺 iFinD 客户端
 │   ├── mysteel_client.py   #   钢联 Mysteel 客户端

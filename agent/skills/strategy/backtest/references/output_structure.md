@@ -109,7 +109,7 @@ rounds/r{N}/
 - 每个子目录包含与对应类型的单一策略完全一致的标准文件集
 - `_metadata.json` 必须包含 `"strategy_mode"`、`"sub_names": [列表]`、`"representative": "最优子单元名"`
 - 汇总 CSV 汇总所有子单元核心指标，提供横向对比视图
-- 各子单元彼此独立，回测脚本应以 `common.parallel` 并行执行
+- 各子单元彼此独立，回测脚本应以 `concurrent.futures.ProcessPoolExecutor` 并行执行
 - Web 框架根据子目录路径独立展示每个子单元
 
 ## 轮次管理

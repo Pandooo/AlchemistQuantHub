@@ -557,7 +557,7 @@ def create_ths_client(**overrides: Any) -> ThsClient:
     # 尝试从全局配置读取
     ifind_cfg: dict[str, Any] = {}
     try:
-        from common.config import get_config
+        from data.pipeline.base.config import get_config
         cfg = get_config()
         ifind_cfg = cfg.get("ifind") or {}
         if isinstance(ifind_cfg, str):

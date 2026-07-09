@@ -59,7 +59,7 @@ class EdbDataPipeline:
 
     @property
     def cache_dir(self) -> Path:
-        from common.cache_path import IFIND_CACHE
+        from data.pipeline.base.cache_path import IFIND_CACHE
         d = IFIND_CACHE / self.cfg["datasets"]["edb_data"]["cache_dir"]
         d.mkdir(parents=True, exist_ok=True)
         return d

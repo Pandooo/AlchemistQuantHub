@@ -44,7 +44,7 @@ class IndexBasicinfoPipeline:
 
     @property
     def cache_dir(self) -> Path:
-        from common.cache_path import IFIND_CACHE
+        from data.pipeline.base.cache_path import IFIND_CACHE
         d = IFIND_CACHE / self.cfg["datasets"]["basicinfo"]["cache_dir"]
         d.mkdir(parents=True, exist_ok=True)
         return d
@@ -57,7 +57,7 @@ class IndexBasicinfoPipeline:
 
     def fetch_index_codes(self) -> list[str]:
         """从 gild 缓存读取指数代码列表。"""
-        from common.cache_path import GILD_CACHE
+        from data.pipeline.base.cache_path import GILD_CACHE
 
         src = self.cfg["codes_source"]
         parquet = GILD_CACHE / src["parquet_path"]

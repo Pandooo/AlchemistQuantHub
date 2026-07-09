@@ -24,7 +24,7 @@ from datetime import date, datetime, timedelta
 
 # ── Constants ────────────────────────────────────────────────────────────────
 
-from common.cache_path import CACHE_ROOT, DQ_REPORTS_DIR as REPORT_DIR
+from data.pipeline.base.cache_path import CACHE_ROOT, DQ_REPORTS_DIR as REPORT_DIR
 # 注册源已收口统一状态库 raw_registry 表 (2026-06-10, data/pipeline/registry.yaml 退役)
 
 # ── Data classes ─────────────────────────────────────────────────────────────
@@ -225,7 +225,7 @@ def _resolved_meta(meta: dict) -> dict:
 def _get_db_engine():
     """获取数据库引擎，不可用时返回 None。"""
     try:
-        from common.db_connection import get_engine, ping
+        from data.pipeline.base.db_connection import get_engine, ping
         if not ping():
             return None
         return get_engine()

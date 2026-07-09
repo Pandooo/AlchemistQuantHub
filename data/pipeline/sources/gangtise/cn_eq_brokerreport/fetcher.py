@@ -33,7 +33,7 @@ class BrokerReportFetcher(BaseFetcher):
         access_key = fetch_cfg.get("access_key", "")
         secret_key = fetch_cfg.get("secret_key", "")
         if not access_key or not secret_key:
-            from common.config import get_config
+            from data.pipeline.base.config import get_config
             gangtise_cfg = get_config().get("gangtise") or {}
             access_key = access_key or gangtise_cfg.get("access_key", "")
             secret_key = secret_key or gangtise_cfg.get("secret_key", "")

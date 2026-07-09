@@ -35,7 +35,7 @@ sys.path.insert(0, str(ROOT))
 
 import pandas as pd
 
-from common.cache_path import MYSTEEL_CACHE
+from data.pipeline.base.cache_path import MYSTEEL_CACHE
 
 CATALOG_PARQUET = MYSTEEL_CACHE / "_catalog" / "catalog_full.parquet"
 

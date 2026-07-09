@@ -34,8 +34,8 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(PROJECT_ROOT))
-from common.cache_path import WIND_CACHE as CACHE_DIR
-from common.raw_incremental import (
+from data.pipeline.base.cache_path import WIND_CACHE as CACHE_DIR
+from data.pipeline.base.raw_incremental import (
     copy_snapshot as _copy_snapshot,
     merge_by_year as _merge_by_year,
 )

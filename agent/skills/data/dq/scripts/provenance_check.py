@@ -46,7 +46,7 @@ import pandas as pd
 
 PROJECT_ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(PROJECT_ROOT))
-from common.cache_path import DQ_REPORTS_DIR, GILD_CACHE
+from data.pipeline.base.cache_path import DQ_REPORTS_DIR, GILD_CACHE
 
 FININFO = GILD_CACHE / "cn_eq_stock_fininfo"
 REPORTS_DIR = DQ_REPORTS_DIR / "provenance"  # logs/dq_reports/provenance/ (不落 .data)

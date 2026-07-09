@@ -25,13 +25,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[3]
 
 # ── 从 settings.yaml 读取 raw cache root，避免循环导入用延迟加载 ──
 
 def _resolve_cache_root() -> Path:
     """读取 storage.cache_root 配置，支持相对/绝对路径。"""
-    from common.config import get_config
+    from data.pipeline.base.config import get_config
     cfg_root = get_config().get("storage", "cache_root", default=".data/raw")
     p = Path(cfg_root)
     return p if p.is_absolute() else ROOT / p

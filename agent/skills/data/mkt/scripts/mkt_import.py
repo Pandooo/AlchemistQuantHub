@@ -35,7 +35,7 @@ from pathlib import Path
 # agent/skills/data/mkt/scripts/mkt_import.py → parents[5] = 项目根
 PROJECT_ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(PROJECT_ROOT))
-from common.cache_path import MKT_CACHE as DEFAULT_CACHE_DIR
+from data.pipeline.base.cache_path import MKT_CACHE as DEFAULT_CACHE_DIR
 
 
 def _detect_prefix(input_dir: Path) -> str | None:

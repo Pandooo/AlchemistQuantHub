@@ -21,7 +21,7 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(PROJECT_ROOT))
-from common.cache_path import GILD_CACHE as CACHE_DIR
+from data.pipeline.base.cache_path import GILD_CACHE as CACHE_DIR
 import yaml
 
 # 旧兼容 fallback。正常验证清单来自 raw_registry / registry-export 快照。

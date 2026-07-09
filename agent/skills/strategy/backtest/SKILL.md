@@ -35,7 +35,7 @@ skip-allowed: false
 | `StrategyResult` | `quant_core.strategy` | 回测产物包装 (BacktestResult + metrics + run_id), 代理 .nav / .portfolio / .trades / .positions / .summary | 产物落盘的源 |
 | `BacktestConstraints` | `quant_core.strategy` (re-export from `data.rqalpha_bridge`) | 回测约束 (price_limit / suspension / ...) | SPEC §6 透传, 跟 construct CP3 一致 |
 | `NavFrame` | `quant_core.strategy` | 净值序列 + 派生指标 (sharpe / maxdd / calmar) | `StrategyResult.nav` |
-| `common.parallel.pstarmap` | `common.parallel` | 多策略并行 (自动检测 free-threaded / 进程池) | `run_backtest.py` 多 Strategy 并行 |
+| `concurrent.futures.ProcessPoolExecutor` | `concurrent.futures` | 多策略并行 (标准库进程池) | `run_backtest.py` 多 Strategy 并行 |
 | `scripts/sanity_check.py` | (本 skill) | 业务嗅探 (sharpe/calmar/年化/maxdd/turnover 阈值 + 单日跳变) | 写入 BACKTEST_REPORT 末段 |
 
 **铁律**:
@@ -169,7 +169,7 @@ for cls in strategy_classes:
     run_single_strategy(cls, round_dir, runner, spec_path)
 ```
 
-> `common.parallel` 自动检测 GIL 状态 (free-threaded Python 走线程 / 标准 Python 走进程), 单任务零开销. 函数必须模块级 (非 lambda/闭包) — pickle 序列化要求.
+> 使用 `concurrent.futures.ProcessPoolExecutor` 并行多策略, 函数必须模块级 (非 lambda/闭包) — pickle 序列化要求.
 
 **汇总产物** `strategies/_summary.csv`:
 
@@ -350,7 +350,7 @@ backtest 完成后:
 | Python API | `quant_core.strategy.BacktestConstraints` (re-export from `data.rqalpha_bridge`) | 回测约束子配置 (§0 / SPEC §6 透传) |
 | Python API | `quant_core.strategy.NavFrame` | 净值序列 + 派生指标 (sharpe / maxdd / calmar) (§2.4) |
 | Python API | `quant_core.strategy.registry.load_strategy_classes` | strategy.py 全部 Strategy 子类加载 (§2.1 / §2.2) |
-| Python API | `common.parallel.pstarmap` | 多策略并行 (free-threaded / 进程池) (§2.2) |
+| Python API | `concurrent.futures.ProcessPoolExecutor` | 多策略并行 (进程池) (§2.2) |
 | 派生产物 | `rounds/r{N}/strategies/{STRATEGY_CODE}/` | 单策略隔离目录 (nav/portfolio/trades/positions/summary/statistic_*/BACKTEST_REPORT/charts, §2.3) |
 | 派生产物 | `rounds/r{N}/strategies/_summary.csv` | 多策略横向对比 (§2.2) |
 | 派生产物 | `rounds/r{N}/BACKTEST_REPORT.md` | round 顶层汇总 (§3) |

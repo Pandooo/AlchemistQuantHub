@@ -17,7 +17,7 @@ from typing import Any
 import yaml
 
 
-_PROJECT_ROOT = Path(__file__).parent.parent
+_PROJECT_ROOT = Path(__file__).parents[3]
 _CONFIG_DIR = _PROJECT_ROOT / "config"
 
 

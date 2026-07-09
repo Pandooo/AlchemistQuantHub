@@ -22,8 +22,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(ROOT))
 
-from common.cache_path import GOGOAL_CACHE  # noqa: E402
-from common.raw_incremental import merge_by_year as _merge_by_year  # noqa: E402
+from data.pipeline.base.cache_path import GOGOAL_CACHE  # noqa: E402
+from data.pipeline.base.raw_incremental import merge_by_year as _merge_by_year  # noqa: E402
 
 
 def _sizeof_fmt(num: float) -> str:

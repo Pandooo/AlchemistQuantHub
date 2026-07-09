@@ -946,7 +946,7 @@ def _read_liteshareinfo_token() -> str:
 def _get_mysteel_config() -> dict[str, Any]:
     """从全局配置读取 mysteel 段。"""
     try:
-        from common.config import get_config
+        from data.pipeline.base.config import get_config
         cfg = get_config()
         mysteel_cfg = cfg.get("mysteel") or {}
         if isinstance(mysteel_cfg, str):

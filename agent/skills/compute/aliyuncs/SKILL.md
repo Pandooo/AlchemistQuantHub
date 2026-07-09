@@ -102,7 +102,7 @@ $PY $B run 'cd /root && ls -la'
 | 系统盘 `/` | 40G (可用 ~34G, 偏小; 数据盘待接入时确认) |
 | 工具链 | 裸机: **无 uv / conda / git / docker** (接入长流程前需自备) |
 
-> **判断**: 这是「云子运维主力**计算/运维**平台」, 适合 CPU 并行 (`common.parallel.pmap`) 与数据/调度 ops; GPU 训练继续走 featurize。
+> **判断**: 这是「云子运维主力**计算/运维**平台」, 适合 CPU 并行 (`concurrent.futures.ProcessPoolExecutor`) 与数据/调度 ops; GPU 训练继续走 featurize。
 > **config 校正待办**: `config/auto_compute.yaml#aliyuncs.remote_base=/home/panyue` 与实际 root 登录 (`~=/root`) 不一致, 接入数据同步前需对齐。
 
 ## §6 会话生命周期与纪律

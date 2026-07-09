@@ -8,7 +8,7 @@ from pathlib import Path
 
 import click
 
-from common.cache_path import GILD_CACHE
+from data.pipeline.base.cache_path import GILD_CACHE
 
 SOURCE_NAME = "gild_cn_eq_stock_fininfo_x"
 ROOT = Path(__file__).resolve().parents[4]

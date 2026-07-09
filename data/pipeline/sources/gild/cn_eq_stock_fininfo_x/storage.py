@@ -12,7 +12,7 @@ import pyarrow.parquet as pq
 
 logger = logging.getLogger(__name__)
 
-from common.cache_path import GILD_CACHE
+from data.pipeline.base.cache_path import GILD_CACHE
 
 CACHE_ROOT = GILD_CACHE / "cn_eq_stock_fininfo"
 _DEDUP_KEYS = ["secucode", "enddate", "infopubldate"]

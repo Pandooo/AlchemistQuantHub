@@ -53,7 +53,7 @@ grep -rE "^import (torch|cupy|tensorflow|jax|mlx)|^from (torch|cupy|tensorflow|j
 
 | 方案 | 何时选择 |
 |------|---------|
-| 本地多进程并行 (`common.parallel.pmap/pstarmap`) | 单机核多 + 内存够 |
+| 本地多进程并行 (`concurrent.futures.ProcessPoolExecutor`) | 单机核多 + 内存够 |
 | 云端 CPU 多核实例 (非 GPU) | 本地核数/内存不足 |
 
 ## §3 前置硬门槛 B — GPU 并行资源规划 (不可跳过)
@@ -473,7 +473,7 @@ featurize:
 | 脚本 (本 skill) | [[agent/skills/compute/featurize/scripts/cache_refresh.py\|cache_refresh.py]] | 远端缓存刷新 / 断点续传辅助 (§7) |
 | Python API | `quant_core.runtime.checkpoint_registry` | 模型类因子回迁前注册 checkpoint 清单 (§3.3 围栏) |
 | Python 模块 | `quant_core.runtime.gpu_parallel` | gpu_parallel_plan.py 的核心计算后端 (§3.2) |
-| Python 工具 | `common.parallel.pmap / pstarmap` | 门槛 A FAIL 时的本地多进程备选 (§2) |
+| Python 工具 | `concurrent.futures.ProcessPoolExecutor` | 门槛 A FAIL 时的本地多进程备选 (§2) |
 | 配置文件 | `config/auto_compute.yaml#featurize` | api_token / dataset_uuid / remotes / ssh (gitignored, §9) |
 | 派生产物 | `<target>/cloud_deploy/manifest.json` | 打包清单 + 依赖分析 + 入口命令 (§5.3) |
 | 派生产物 | `<target>/cloud_deploy/code.tar.gz` | 代码包 (§5.3) |

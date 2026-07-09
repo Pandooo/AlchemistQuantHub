@@ -30,7 +30,7 @@ produces:
 
 | 方案 | 何时选择 |
 |------|---------|
-| 本地多进程并行 (`common.parallel.pmap/pstarmap`, nproc-2 workers) | CPU 瓶颈, 单机内存够 (每进程含 LRU 缓存峰值 ~2-4 GB) |
+| 本地多进程并行 (`concurrent.futures.ProcessPoolExecutor`, nproc-2 workers) | CPU 瓶颈, 单机内存够 (每进程含 LRU 缓存峰值 ~2-4 GB) |
 | 云端开 **CPU 多核实例** (非 GPU) | 本地单机核数不足或内存不足, 成本远低于 GPU 实例 |
 
 > **事故记录 (引入本门槛的原因)**: 历史上有 AI 看到"378h 训练"就想当然走云 GPU, 实际代码纯 numpy, RTX 4090 GPU 利用率 2%, 单核 CPU 满载, 白付 GPU 费用。本硬门槛因此引入。
@@ -160,7 +160,7 @@ autodl:
 | 脚本 | [[agent/skills/compute/autodl/scripts/sync.py\|autodl sync.py]] | AutoDL handoff/status/collect/netdisk |
 | skill (下游) | [[agent/skills/factor/backtest/SKILL.md\|/auto-factor-replicate:backtest]] | 训练完成后回测路由 (§3 / §6) |
 | skill (上游补数) | [[agent/skills/data/matrix/SKILL.md\|/auto-data:matrix]] | 数据不完整时补 matrix (§6) |
-| Python 工具 | `common.parallel.pmap / pstarmap` | Phase 0 ABORT 时本地多进程备选 (§2) |
+| Python 工具 | `concurrent.futures.ProcessPoolExecutor` | Phase 0 ABORT 时本地多进程备选 (§2) |
 | 配置文件 | `config/auto_compute.yaml#featurize` | api_token / dataset_uuid / ssh (gitignored) |
 | 配置文件 | `config/auto_compute.yaml#autodl` | ssh host/port/user/password (gitignored) |
 | 派生产物 | `<target>/cloud_deploy/` + `rounds/r{N}/` | 实际由 [[agent/skills/compute/featurize/SKILL.md\|featurize]] §11 列出 |

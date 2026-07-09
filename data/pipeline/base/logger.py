@@ -17,8 +17,8 @@ from typing import Any, Generator
 
 from loguru import logger as _loguru
 
-from common.config import get_config
-from common.constants import TaskStatus
+from data.pipeline.base.config import get_config
+from data.pipeline.base.constants import TaskStatus
 
 
 def _setup_loguru() -> None:
