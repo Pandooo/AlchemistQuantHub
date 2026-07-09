@@ -928,8 +928,8 @@ def _scan_matrix_root(
     # 目录式 (新布局): source_path 用目录相对路径, mtime 从日文件聚合 (max)
     records: dict[str, tuple[str, float]] = {}
     for name in store.list_matrices(root):
-        day_files = store.list_day_files(store.matrix_dir(root, name))
-        mtime = max(f.stat().st_mtime for f in day_files)
+        data_files = store.list_data_files(store.matrix_dir(root, name))
+        mtime = max(f.stat().st_mtime for f in data_files)
         records[name] = (f"{source_prefix}/{name}", mtime)
     # 迁移窗口 legacy 单文件 (目录式优先, 并存时以目录为准)
     for pq in root.glob("*.parquet"):

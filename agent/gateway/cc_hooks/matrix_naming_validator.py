@@ -20,8 +20,9 @@ VALID_CATEGORIES = {"stock", "index", "fund", "fut", "opt"}
 
 MIN_SEGMENTS = 5
 
-# 目录式单日存储的合法日文件名 (与 quant_core.matrix.store.DAY_FILE_RE 对齐; hook 纯 stdlib 不 import)
-DAY_FILE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}\.parquet$")
+# 目录式存储的合法数据文件名: 日文件 YYYY-MM-DD.parquet + 年块 YYYY.parquet
+# (与 quant_core.matrix.store.{DAY_FILE_RE,YEAR_FILE_RE} 对齐; hook 纯 stdlib 不 import)
+DAY_FILE_RE = re.compile(r"^(\d{4}-\d{2}-\d{2}|\d{4})\.parquet$")
 
 
 @dataclass

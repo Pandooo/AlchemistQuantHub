@@ -164,7 +164,7 @@ def _cached_matrix_watermark(path_text: str) -> str | None:
 def _matrix_data_mtime(matrix_path: Path) -> float:
     """matrix 数据 mtime: 目录式取日文件 max, legacy 单文件取自身。"""
     if matrix_path.is_dir():
-        files = store.list_day_files(matrix_path)
+        files = store.list_data_files(matrix_path)
         if files:
             return max(f.stat().st_mtime for f in files)
     return matrix_path.stat().st_mtime

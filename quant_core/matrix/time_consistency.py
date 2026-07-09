@@ -38,9 +38,9 @@ def check(
     legacy_path = Path(matrix_root) / f"{matrix_name}.parquet"  # 迁移窗口旧单文件
     issues: list[str] = []
     if store.exists(matrix_dir):
-        day_files = store.list_day_files(matrix_dir)
-        matrix_mtime = max(f.stat().st_mtime for f in day_files)
-        matrix_watermark = store.watermark(matrix_dir)  # O(1) max 文件名, 不读数据
+        data_files = store.list_data_files(matrix_dir)
+        matrix_mtime = max(f.stat().st_mtime for f in data_files)
+        matrix_watermark = store.watermark(matrix_dir)  # 日文件 max 文件名 / 年块 footer, O(1)
     elif legacy_path.exists():
         matrix_mtime = legacy_path.stat().st_mtime
         matrix_watermark = _matrix_watermark(legacy_path)

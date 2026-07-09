@@ -156,7 +156,7 @@ def _mtime_str(p: Path) -> str:
 def _matrix_mtime_str(p: Path) -> str:
     """matrix 数据 mtime 展示: 目录式取日文件 max, legacy 单文件取自身。"""
     if p.is_dir():
-        files = store.list_day_files(p)
+        files = store.list_data_files(p)
         if files:
             try:
                 return datetime.fromtimestamp(max(f.stat().st_mtime for f in files)).strftime("%Y-%m-%d")
@@ -451,11 +451,11 @@ async def matrices(q: str = Query("", description="search")):
             try:
                 import pyarrow.parquet as _pq
                 if storage.is_dir():
-                    day_files = store.list_day_files(storage)
-                    rows = sum(_pq.read_metadata(str(f)).num_rows for f in day_files)
+                    data_files = store.list_data_files(storage)
+                    rows = sum(_pq.read_metadata(str(f)).num_rows for f in data_files)
                     schema = store.last_file_schema(storage)
                     cols = len(schema.names) if schema is not None else 0
-                    size_mb = round(sum(f.stat().st_size for f in day_files) / 1024**2, 1)
+                    size_mb = round(sum(f.stat().st_size for f in data_files) / 1024**2, 1)
                 else:
                     pf = _pq.ParquetFile(storage)
                     rows = pf.metadata.num_rows

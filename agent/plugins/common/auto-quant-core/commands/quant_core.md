@@ -34,14 +34,14 @@ quant_core 自迭代的统一入口, 路由到 3 个 skill, 编排三步飞轮 (
 
 ### align — align (验证)
 
-| 入口 | 用途 | 报告 |
-|---|---|---|
-| `/auto-quant-core:align --scope all` | 四项全部检查 | `.platform/scaffold_reports/core_align__YYYY-MM-DD.{json,md}` |
-| `/auto-quant-core:align --scope tests` | 仅 quant_core 单测 | 同上 |
-| `/auto-quant-core:align --scope standard` | 仅 standard 契约测试 (.data/factor/code + .data/strategy/code) | 同上 |
-| `/auto-quant-core:align --scope cache` | 仅 cache 复算对比 (M2.5+ 实接) | 同上 |
-| `/auto-quant-core:align --scope interfaces` | 仅 Public Interfaces 不变性 | 同上 |
-| `/auto-quant-core:align --scope all --strict` | 严格模式 (CI / pre-merge gate) | 同上 |
+| 入口 | 用途 | 报告                                                       |
+|---|---|----------------------------------------------------------|
+| `/auto-quant-core:align --scope all` | 四项全部检查 | `logs/scaffold_reports/core_align__YYYY-MM-DD.{json,md}` |
+| `/auto-quant-core:align --scope tests` | 仅 quant_core 单测 | 同上                                                       |
+| `/auto-quant-core:align --scope standard` | 仅 standard 契约测试 (.data/factor/code + .data/strategy/code) | 同上                                                       |
+| `/auto-quant-core:align --scope cache` | 仅 cache 复算对比 (M2.5+ 实接) | 同上                                                       |
+| `/auto-quant-core:align --scope interfaces` | 仅 Public Interfaces 不变性 | 同上                                                       |
+| `/auto-quant-core:align --scope all --strict` | 严格模式 (CI / pre-merge gate) | 同上                                                       |
 
 ### backward — archive (归档)
 
@@ -107,7 +107,7 @@ skill (improve / align / archive)
 跑 pytest quant_core/ + .data/factor/code/<>/tests/test_contract.py
 读/写 quant_core/version/{current,compatibility}.yaml
    ↓
-quant_core/ + .data/experience/core/ + .platform/scaffold_reports/ + settings 派生结果 cache
+quant_core/ + .data/experience/core/ + logs/scaffold_reports/ + settings 派生结果 cache
 ```
 
 ## 状态

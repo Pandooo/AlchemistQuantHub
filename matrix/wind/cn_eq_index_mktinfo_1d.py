@@ -63,6 +63,12 @@ class IndexMktInfoLowMatrix(_IndexMktInfoBase):
     _field = "s_dq_low"
 
 
+class IndexMktInfoHighMatrix(_IndexMktInfoBase):
+    matrix_name = "wind_cn_eq_index_mktinfo_1d_s_dq_high"
+    matrix_source = "wind.cn_eq_index_mktinfo_1d - s_dq_high"
+    _field = "s_dq_high"
+
+
 class IndexMktInfoOpenMatrix(_IndexMktInfoBase):
     matrix_name = "wind_cn_eq_index_mktinfo_1d_s_dq_open"
     matrix_source = "wind.cn_eq_index_mktinfo_1d - s_dq_open"

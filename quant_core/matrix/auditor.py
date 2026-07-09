@@ -195,15 +195,16 @@ class MatrixAuditor:
             matrix_dir = store.matrix_dir(root, name)
             for f in matrix_dir.iterdir():
                 if not f.is_file() or f.name.startswith("_") or f.name.startswith("."):
-                    continue  # `_`/`.` 开头为预留扩展位 (如 _consolidated_* 读缓存)
-                if not store.is_day_file(f):
+                    continue  # `_`/`.` 开头为预留扩展位
+                if not store.is_day_file(f) and not store.is_year_file(f):
                     findings.append(
                         MatrixAuditFinding(
                             "P2",
-                            "illegal_day_file_name",
+                            "illegal_data_file_name",
                             name,
                             str(f),
-                            "matrix 目录内文件必须是 YYYY-MM-DD.parquet 日文件 (或 `_`/`.` 开头扩展位)",
+                            "matrix 目录内文件必须是 YYYY.parquet 年块或 YYYY-MM-DD.parquet 日文件 "
+                            "(或 `_`/`.` 开头扩展位)",
                         )
                     )
             legacy = root / f"{name}.parquet"

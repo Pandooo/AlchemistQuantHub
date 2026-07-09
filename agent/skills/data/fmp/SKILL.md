@@ -1,0 +1,146 @@
+---
+name: fmp
+description: "Financial Modeling Prep (FMP) 数据访问 skill。用于通过 FMP stable REST API 或官方远程 MCP 获取全球行情、历史价格、公司财务、财务指标、分析师预期、新闻、宏观、ETF/基金、13F、SEC filing 等数据；支持验证 FMP API key、检索 symbol、预览 endpoint、落 raw 分区，以及为 MCP 客户端生成连接方式。触发词：/auto-data:fmp、FMP、Financial Modeling Prep、financialmodelingprep、美股财报、全球行情、FMP MCP。插件：auto-data。"
+---
+
+# auto-data:fmp
+
+## 定位
+
+FMP 是外部 SaaS 数据源。优先用于全球资产即席查询、标的符号确认、FMP endpoint 探测、轻量 raw 落地；若结果要进入因子/策略/Web 正式消费，必须继续走 AQH 的 raw → matrix 流程，不能直接从 FMP response 或 `.data/raw/fmp/` 消费。
+
+## Dataset 命名
+
+- source: `fmp`
+- FMP 全集 raw dataset: `fmp`，用于承载 FMP 跨资产全集数据，后续可包含海外股票、ETF、指数、外汇、加密、商品等
+- 美股日度行情 dataset: `us_acs_eod`
+- 美股股票基本信息 dataset: `us_acs_info`
+
+行情数据集命名与米筐等源保持 region/asset/category 语义对齐。正式落 raw 时使用 `.data/raw/fmp/<dataset>/...`，例如 `.data/raw/fmp/us_acs_eod/`。
+
+官方当前口径:
+
+- REST base URL: `https://financialmodelingprep.com/stable/`
+- 认证: 每个请求追加 `apikey`
+- 远程 MCP: `https://financialmodelingprep.com/mcp?apikey=YOUR_FMP_API_KEY`
+- 详细 endpoint 速查见 `references/api_endpoints.md`; 参数不确定时再查官方 API viewer。
+
+## 凭证
+
+凭证加载由 `scripts/fmp_client.py` 统一处理，禁止在外层拼接或打印带 key 的 URL。
+
+优先级:
+
+1. `config/settings.yaml` 的 `data_sources.fmp.api_key`
+2. `data_sources.fmp.api_key_env` 指定的环境变量，默认 `FMP_API_KEY`
+
+只在本地 ignored 配置或环境变量中放真实 key；提交到仓库的文档和示例只能写占位符。
+
+## 常用命令
+
+先验证 key 与套餐权限:
+
+```bash
+.venv/bin/python3 agent/skills/data/fmp/scripts/fmp_probe.py
+.venv/bin/python3 agent/skills/data/fmp/scripts/fmp_probe.py --full
+```
+
+先确认 symbol，再取数:
+
+```bash
+.venv/bin/python3 agent/skills/data/fmp/scripts/fmp_search.py "apple" --limit 10
+.venv/bin/python3 agent/skills/data/fmp/scripts/fmp_search.py 600519 --mode symbol
+.venv/bin/python3 agent/skills/data/fmp/scripts/fmp_search.py "腾讯" --exchange HKSE
+```
+
+预览任意 stable endpoint:
+
+```bash
+.venv/bin/python3 agent/skills/data/fmp/scripts/fmp_fetch.py \
+  --endpoint historical-price-eod/full \
+  --params symbol=AAPL from=2024-01-01 to=2024-12-31
+```
+
+多标的合并输出到临时文件:
+
+```bash
+.venv/bin/python3 agent/skills/data/fmp/scripts/fmp_fetch.py \
+  --endpoint ratios --params period=annual limit=10 \
+  --symbols AAPL,MSFT,NVDA \
+  --output /tmp/fmp_ratios.parquet
+```
+
+分页类 endpoint:
+
+```bash
+.venv/bin/python3 agent/skills/data/fmp/scripts/fmp_fetch.py \
+  --endpoint news/stock --params symbols=AAPL limit=100 \
+  --paginate --max-pages 5 --output /tmp/fmp_aapl_news.parquet
+```
+
+Bulk CSV endpoint:
+
+```bash
+.venv/bin/python3 agent/skills/data/fmp/scripts/fmp_fetch.py \
+  --endpoint ratios-ttm-bulk --params part=0 \
+  --raw-csv /tmp/fmp_ratios_ttm_part0.csv
+```
+
+验证/拉取美股基础信息与日度行情。默认 universe 为 NASDAQ/NYSE/AMEX 的 US common stocks，不含 ETF/Fund，包含 inactive，并补 `delisted-companies` 以降低幸存者偏差:
+
+```bash
+.venv/bin/python3 agent/skills/data/fmp/scripts/fmp_us_eod.py \
+  --from 2005-01-01 --to 2026-07-09 \
+  --mode auto --symbol-workers 4
+```
+
+只落基本信息:
+
+```bash
+.venv/bin/python3 agent/skills/data/fmp/scripts/fmp_us_eod.py \
+  --from 2005-01-01 --to 2026-07-09 \
+  --info-only --refresh-info
+```
+
+## 日线拉取粒度
+
+FMP 有两条不同路线:
+
+- 全市场 / 全资产 bulk: `eod-bulk?date=YYYY-MM-DD`，官方口径是“specific date”，只能按单个交易日取全量横截面；没有稳定文档支持 `from/to` 的月度或年度 bulk。
+- 单标的历史: `historical-price-eod/full?symbol=...&from=YYYY-MM-DD&to=YYYY-MM-DD`，支持按 symbol 拉月度/年度区间。
+
+对 `us_acs_eod` 这类全市场数据，按区间长度路由:
+
+- 若交易日数 `> 250 * 15`，使用 symbol 路由: 逐标的调用 `historical-price-eod/full?symbol=...&from=...&to=...`，标的内部按 `--symbol-window-years` 日期窗口分段，先落 `_symbol_cache`，再 stitch 成 `{year}.parquet`。默认窗口为 12 年，用于规避 FMP 单次响应 5000 行上限；长跑可用 `--symbol-workers 4` 受控并发，state 仍由主线程统一写入。
+- 若交易日数 `<= 250 * 15`，使用 date 路由: 逐交易日调用 `eod-bulk?date=...`，按 `us_acs_info` universe 过滤，再 stitch 成 `{year}.parquet`。
+
+理由: 15 年约 `250*15≈3750` 个交易日，与 4000+ 美股数量相当；长历史按标的循环更有性价比，短历史按交易日 bulk 更有性价比。
+
+## 工作流
+
+1. 判断用户需求属于检索、预览、raw 落地还是 MCP 接入。
+2. 对公司名、中文名、ISIN、CIK、市场后缀不确定的需求，先跑 `fmp_search.py`；不要猜 symbol。
+3. endpoint 或字段不确定时，先读 `references/api_endpoints.md`，再用小范围日期和 `limit` 预览。
+4. 只做即席查询时，把结果落 `/tmp` 或直接预览；不要污染 `.data/`。
+5. 需要落 `.data/raw/fmp/` 时，先向用户确认 dataset 名、覆盖资产/字段/日期范围、是否后续建 matrix。
+6. raw 落地使用 `fmp_fetch.py --output-dir .data/raw/fmp/<dataset> --date-col <col> --dedup-keys <keys>` 按年分区。
+7. raw 写入后必须补齐 `.data/raw/fmp/README.md`、`.data/raw/fmp/FIELD_INDEX.md` 与对应 dataset README，并遵循 `.data` Obsidian wiki-link 规范。
+8. 要正式消费时，路由 `/auto-data:matrix` 写 `matrix/fmp/*.py` 的 `BaseMatrix` 类并构建 matrix；禁止从 FMP raw 或临时输出直接供因子/策略使用。
+9. 完成 forward 后，至少执行一次 align/dq 或明确记录未执行原因；数据问题导致的区间/字段/窗口妥协必须停下来问用户。
+
+## MCP 接入
+
+FMP 官方已提供远程 MCP。若用户要求把 FMP 接到 MCP-compatible client，使用下列 URL 模板，并从 `scripts/fmp_client.py` 的凭证来源取 key:
+
+```text
+https://financialmodelingprep.com/mcp?apikey=YOUR_FMP_API_KEY
+```
+
+不要把完整 URL 写进日志、文档或最终回复。当前 AQH 内部默认通过本 skill 的 REST 脚本取数；只有用户明确要求 MCP client 配置时才走 MCP 路径。
+
+## 输出
+
+- 预览: stdout 的 shape、columns、head
+- 单文件: `.json` / `.csv` / `.parquet`
+- raw 分区: `.data/raw/fmp/<dataset>/<year>.parquet`
+- MCP: 只给连接方法或 masked URL，不回显真实 key

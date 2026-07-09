@@ -79,6 +79,12 @@ data_sources:
     parallel:
       workers_per_account: 2   # 每账号并发进程上限 (连接数防御)
       max_workers: 0           # 0 = 账号数 × workers_per_account
+  fmp:
+    enabled: false
+    api_key: ""                 # Financial Modeling Prep; 真实 key 只写 settings.yaml 或环境变量
+    api_key_env: FMP_API_KEY
+    base_url: "https://financialmodelingprep.com/stable"
+    mcp_url: "https://financialmodelingprep.com/mcp"
   ifind:
     enabled: false
   wind:

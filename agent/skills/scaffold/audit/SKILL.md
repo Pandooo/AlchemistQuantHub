@@ -7,8 +7,8 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 phase: align
 depends-on: ["build / 任意 forward 完成 / 周期巡检触发"]
 produces:
-  - ".platform/scaffold_reports/audit__YYYY-MM-DD.json (八项检查结果)"
-  - ".platform/scaffold_reports/audit__YYYY-MM-DD.md (人读报告)"
+  - "logs/scaffold_reports/audit__YYYY-MM-DD.json (八项检查结果)"
+  - "logs/scaffold_reports/audit__YYYY-MM-DD.md (人读报告)"
 next: /auto-scaffold:evolve  # 有失败项时路由 evolve 处置
 skip-allowed: false
 ---
@@ -17,7 +17,7 @@ skip-allowed: false
 
 > **核心定位**: 跨模块的"健康巡检", 把散落在各 plugin 里的一致性约束 (P3 数据三层 / P4 模块闭环 / P9 文档体系 / P11 项目独立性) 汇总到一个统一审计入口.
 >
-> **强约束**: 任何 audit 失败必须落 `.platform/scaffold_reports/`, 且要么修复要么走 `evolve` 处置, **不允许静默忽略**.
+> **强约束**: 任何 audit 失败必须落 `logs/scaffold_reports/`, 且要么修复要么走 `evolve` 处置, **不允许静默忽略**.
 
 ---
 
@@ -235,7 +235,7 @@ cache 反查:
 
 ### 4.2 Markdown (人读)
 
-按八节展开, 每节列出失败条目 + 修复建议. 路径: `.platform/scaffold_reports/audit__YYYY-MM-DD.md`.
+按八节展开, 每节列出失败条目 + 修复建议. 路径: `logs/scaffold_reports/audit__YYYY-MM-DD.md`.
 
 ---
 
@@ -255,7 +255,7 @@ cache 反查:
 ## §6 禁忌
 
 - ❌ **静默忽略 audit FAIL** (必须修复或归档到 evolve 候选)
-- ❌ **手工修 .platform/scaffold_reports/** (派生产物, 重跑 audit 即可)
+- ❌ **手工修 logs/scaffold_reports/** (派生产物, 重跑 audit 即可)
 - ❌ **绕过 P11 检查** (项目独立性是最高优先级, 例外必须显式白名单)
 - ❌ **缺漏检查项** (八项必须都跑, 部分模式只允许在调试时使用)
 

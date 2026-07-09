@@ -166,7 +166,7 @@ class MatrixCatalog:
         if store.exists(matrix_dir):
             df = store.read_all(matrix_dir)
             parquet_path = str(matrix_dir)
-            size_bytes = sum(f.stat().st_size for f in store.list_day_files(matrix_dir))
+            size_bytes = sum(f.stat().st_size for f in store.list_data_files(matrix_dir))
         elif parquet.exists():
             df = pd.read_parquet(parquet)
             parquet_path = str(parquet)

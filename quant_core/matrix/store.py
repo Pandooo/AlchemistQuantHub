@@ -1,12 +1,24 @@
-"""matrix 目录式单日存储 — 目录布局的唯一知识层。
+"""matrix 目录式存储 (年块 + 水位年逐日) — 目录布局的唯一知识层。
 
-物理布局 (2026-07 存储改造):
+物理布局 (2026-07 存储改造; 07-08 粒度修正: 纯单日在宽表形态下 parquet
+元数据膨胀 3000+ 倍 — 每个日文件重复存全量 schema 与逐列 stats, 开销
+= O(列数 × 文件数), 实测 4MB 稀疏事件宽表拆 6500 日文件后 14.7GB):
 
     .data/matrix/<matrix_name>/           # 目录 = 一个 matrix
-        2010-01-04.parquet                # 一个可见日 (ann_date) 一个文件, 物理不可变
+        2010.parquet                      # 年块: 非水位年, 物理不可变
         ...
-        2026-07-06.parquet                # 水位 = max(文件名), O(1)
+        2025.parquet
+        2026-07-07.parquet                # 水位年逐日, append-only 热区
+        2026-07-08.parquet                # 水位 = max(日文件名), O(1)
     .data/matrix/<matrix_name>.md         # 与目录同级
+
+粒度规则:
+  - **水位年 (最大数据年) 永远逐日**: 增量 append 只落日文件, 历史零触碰;
+    PIT 单日文件隔离保留在最热的当年数据上。
+  - **其余年份年块化**: 保留大文件压缩与 schema 规模效应 (膨胀 ~1x)。
+  - 跨年后旧水位年由 compact_years() 归并成年块 (寻常在下一次 update 收尾)。
+  - 同年"年块 + 日文件"并存仅出现于 compact 中断窗口; 读路径以年块为准
+    忽略同年日文件 (compact 保证年块 ⊇ 同年日文件, 自愈安全)。
 
 切分轴规则 (split_by_day):
   - 双 index MultiIndex(ann_date, biz_date) → 按 ann_date (normalize) 切;
@@ -16,13 +28,16 @@
     目录保留历史快照, 读取默认取最新。
 
 不变式:
-  - sorted(day_files) 逐文件读回 concat == 旧单文件 sort_index() 位级等价 (float32)。
+  - 数据文件读回 concat == 旧单文件 sort_index() 位级等价 (float32)。
   - 目录内 `_` / `.` 开头的文件读路径一律忽略 (预留扩展位)。
-  - 日文件名必须是合法 YYYY-MM-DD, 写入时强制校验。
+  - 数据文件名必须是合法 YYYY.parquet (年块) 或 YYYY-MM-DD.parquet (日文件);
+    字符串排序天然有序 ("2010" < "2010-01-04" < "2011")。
   - 增量写 schema 单调增长: 新日文件列 = (现水位文件列 ∪ 新段列), 老文件永不改;
     读回以末文件 schema 做 arrow schema-evolution 补 NaN。
+  - 年块参与 lo/hi 文件级 pruning 后, 读路径必须对结果做行级 [lo, hi]
+    精确过滤 (年块覆盖整年, 文件名不再等于单日)。
 
-本模块之外的代码不允许自行拼 matrix 物理路径或 glob 日文件;
+本模块之外的代码不允许自行拼 matrix 物理路径或 glob 数据文件;
 adapter/builder/handlers/updater/auditor/scanner 一律经此处 (或经 MatrixAdapter)。
 """
 
@@ -39,6 +54,7 @@ from typing import Any, Iterable
 import pandas as pd
 
 DAY_FILE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}\.parquet$")
+YEAR_FILE_RE = re.compile(r"^\d{4}\.parquet$")
 
 #: NaT 哨兵日文件名: index 日期层为 NaT 的行 (上游数据瑕疵) 的保真落位。
 #: 排序恒在最前; watermark 忽略它; PIT 精确过滤 (ann_date<=T) 对 NaT 恒 False,
@@ -48,10 +64,9 @@ NAT_DAY = "0000-00-00"
 #: write_full 的构建暂存目录后缀 (原子替换用); 迁移脚本另用 __migrating__
 BUILDING_SUFFIX = ".__building__"
 
-#: 目录级合并读缓存 (`_` 前缀 → 不参与日文件语义)。事实源永远是日文件;
-#: 缓存文件名内嵌覆盖水位, 读路径 = 缓存 + (水位, T] 尾部日文件 concat。
-#: 宽表 matrix (数千列 × 数千日文件) 逐文件读有 ~26x 退化, 缓存恢复到单文件量级。
-CONSOLIDATED_RE = re.compile(r"^_consolidated_(\d{4}-\d{2}-\d{2})\.parquet$")
+#: 已废弃的目录级合并读缓存 (2026-07-08 被年块取代); 仅供 compact_years
+#: 识别并清理历史残留。
+_LEGACY_CONSOLIDATED_RE = re.compile(r"^_consolidated_(\d{4}-\d{2}-\d{2})\.parquet$")
 
 
 # ---------------------------------------------------------------------------
@@ -78,6 +93,13 @@ def is_day_file(path: Path) -> bool:
     return bool(DAY_FILE_RE.match(name))
 
 
+def is_year_file(path: Path) -> bool:
+    name = path.name
+    if name.startswith("_") or name.startswith("."):
+        return False
+    return bool(YEAR_FILE_RE.match(name))
+
+
 def list_day_files(dir_path: str | Path) -> list[Path]:
     """目录内合法日文件, 按文件名 (即 ann_date) 升序。"""
     d = Path(dir_path)
@@ -86,21 +108,115 @@ def list_day_files(dir_path: str | Path) -> list[Path]:
     return sorted(p for p in d.iterdir() if p.is_file() and is_day_file(p))
 
 
+def list_year_files(dir_path: str | Path) -> list[Path]:
+    """目录内合法年块文件, 按年份升序。"""
+    d = Path(dir_path)
+    if not d.is_dir():
+        return []
+    return sorted(p for p in d.iterdir() if p.is_file() and is_year_file(p))
+
+
+def list_data_files(dir_path: str | Path) -> list[Path]:
+    """目录内全部数据文件 (年块 + 日文件), 按覆盖时间升序。
+
+    同年"年块 + 日文件"并存 (compact 中断窗口) 时忽略该年日文件 —
+    compact 保证年块 ⊇ 同年日文件, 以年块为准自愈。
+    字符串排序天然正确: "2010" < "2010-01-04" < "2011"; NAT_DAY 恒最前。
+    """
+    d = Path(dir_path)
+    if not d.is_dir():
+        return []
+    years = {p.stem for p in d.iterdir() if p.is_file() and is_year_file(p)}
+    out = []
+    for p in d.iterdir():
+        if not p.is_file():
+            continue
+        if is_year_file(p):
+            out.append(p)
+        elif is_day_file(p):
+            if p.stem != NAT_DAY and p.stem[:4] in years:
+                continue  # 同年年块优先
+            out.append(p)
+    return sorted(out, key=lambda p: p.stem)
+
+
 def exists(dir_path: str | Path) -> bool:
-    """目录存在且至少含一个合法日文件。"""
-    return bool(list_day_files(dir_path))
+    """目录存在且至少含一个合法数据文件 (年块或日文件)。"""
+    return bool(list_data_files(dir_path))
+
+
+def _index_axis_column(schema) -> str | None:
+    """schema 的第一 index 列物理名 (文件名轴 = ann_date / 日期 index)。"""
+    cols = _index_columns_from_schema(schema)
+    return cols[0] if cols else None
+
+
+def _year_file_edge_day(path: Path, *, take_max: bool = True) -> pd.Timestamp | None:
+    """年块覆盖边界 = 首 index 列 (ann_date / 日期轴) 的 max/min, 只读 metadata stats。
+
+    stats 缺失时 fallback 读该 index 列数据 (单列, 仍远小于全表)。
+    """
+    import pyarrow.parquet as pq
+
+    pf = pq.ParquetFile(path)
+    axis = _index_axis_column(pf.schema_arrow)
+    if axis is None:
+        return None
+    try:
+        col_idx = pf.schema_arrow.names.index(axis)
+    except ValueError:
+        return None
+    best = None
+    try:
+        for rg in range(pf.metadata.num_row_groups):
+            stats = pf.metadata.row_group(rg).column(col_idx).statistics
+            if stats is None or not stats.has_min_max:
+                best = None
+                break
+            v = pd.Timestamp(stats.max if take_max else stats.min)
+            if best is None or (v > best if take_max else v < best):
+                best = v
+    except Exception:
+        best = None
+    if best is None:
+        col = pf.read(columns=[axis]).to_pandas()[axis]
+        col = pd.to_datetime(col)
+        if col.dropna().empty:
+            return None
+        best = col.max() if take_max else col.min()
+    return pd.Timestamp(best).normalize()
+
+
+def _year_file_max_day(path: Path) -> pd.Timestamp | None:
+    return _year_file_edge_day(path, take_max=True)
+
+
+def coverage_start(dir_path: str | Path) -> pd.Timestamp | None:
+    """matrix 数据覆盖起点 (对称 watermark)。首数据文件是日文件 → 文件名;
+    年块 → footer stats min。NaT 哨兵不计。"""
+    files = [f for f in list_data_files(dir_path) if f.stem != NAT_DAY]
+    if not files:
+        return None
+    first = files[0]
+    if is_day_file(first):
+        return pd.Timestamp(first.stem)
+    return _year_file_edge_day(first, take_max=False)
 
 
 def watermark(dir_path: str | Path) -> pd.Timestamp | None:
-    """matrix 水位 = max(日文件名), O(1) 目录扫描, 不读数据。NaT 哨兵文件不计。"""
-    files = [f for f in list_day_files(dir_path) if f.stem != NAT_DAY]
+    """matrix 水位。末数据文件是日文件 → max(文件名), O(1) 不读数据;
+    全年块 (compact 后中间态) → 末年块 footer stats max。NaT 哨兵不计。"""
+    files = [f for f in list_data_files(dir_path) if f.stem != NAT_DAY]
     if not files:
         return None
-    return pd.Timestamp(files[-1].stem)
+    last = files[-1]
+    if is_day_file(last):
+        return pd.Timestamp(last.stem)
+    return _year_file_max_day(last)
 
 
 def list_matrices(root: str | Path) -> list[str]:
-    """root 下所有目录式 matrix 名 (含至少一个日文件的子目录)。"""
+    """root 下所有目录式 matrix 名 (含至少一个数据文件的子目录)。"""
     r = Path(root)
     if not r.is_dir():
         return []
@@ -115,19 +231,6 @@ def list_matrices(root: str | Path) -> list[str]:
         if exists(child):
             out.append(child.name)
     return sorted(out)
-
-
-def consolidated_file(dir_path: str | Path) -> tuple[Path, str] | None:
-    """现存合并缓存 (路径, 覆盖水位 YYYY-MM-DD); 多个时取覆盖最新的。"""
-    d = Path(dir_path)
-    if not d.is_dir():
-        return None
-    best: tuple[Path, str] | None = None
-    for p in d.iterdir():
-        m = CONSOLIDATED_RE.match(p.name)
-        if m and (best is None or m.group(1) > best[1]):
-            best = (p, m.group(1))
-    return best
 
 
 # ---------------------------------------------------------------------------
@@ -155,16 +258,16 @@ def _read_files(
     files: list[Path],
     columns: list[str] | None = None,
 ) -> pd.DataFrame:
-    """按序读日文件并 concat, 以末文件 schema 做 schema-evolution (老文件缺列补 NaN)。
+    """按序读数据文件并 concat, 以末文件 schema 做 schema-evolution (老文件缺列补 NaN)。
 
-    返回 DataFrame 保持 pandas index (含 MultiIndex) 恢复, 行按文件序 (即
-    ann_date 升序), 列 sort_index(axis=1) 确保确定性。
+    返回 DataFrame 保持 pandas index (含 MultiIndex) 恢复, 行 sort_index,
+    列 sort_index(axis=1) 确保确定性。
     """
     import pyarrow.dataset as pds
     import pyarrow.parquet as pq
 
     if not files:
-        raise FileNotFoundError("matrix 目录内无日文件")
+        raise FileNotFoundError("matrix 目录内无数据文件")
 
     schema = pq.read_schema(files[-1])
     read_columns = None
@@ -190,7 +293,7 @@ def _read_files(
 
 
 def read_all(dir_path: str | Path, columns: list[str] | None = None) -> pd.DataFrame:
-    """整 matrix 读回 (合并缓存 + 尾部日文件; 无缓存时全部日文件 concat)。"""
+    """整 matrix 读回 (年块 + 日文件 concat)。"""
     return _read_range(dir_path, None, None, columns)
 
 
@@ -212,61 +315,52 @@ def _axis_days(df: pd.DataFrame) -> pd.DatetimeIndex:
     return pd.DatetimeIndex(df.index).normalize()
 
 
+def _file_overlaps(f: Path, lo: str | None, hi: str | None) -> bool:
+    """数据文件覆盖区间是否与 [lo, hi] 相交 (文件级 pruning)。"""
+    if is_year_file(f):
+        y = f.stem
+        if lo is not None and f"{y}-12-31" < lo:
+            return False
+        if hi is not None and f"{y}-01-01" > hi:
+            return False
+        return True
+    if lo is not None and f.stem < lo:
+        return False
+    if hi is not None and f.stem > hi:
+        return False
+    return True
+
+
 def _read_range(
     dir_path: str | Path,
     lo: str | None,
     hi: str | None,
     columns: list[str] | None,
 ) -> pd.DataFrame:
-    """按文件名闭区间 [lo, hi] 读, 优先走合并缓存 + 尾部日文件。
+    """按覆盖区间 [lo, hi] 读 (文件级 pruning + 命中年块时的行级精确过滤)。
 
-    缓存路径与纯日文件路径结果等价 (缓存由 write_full/compact 从日文件派生);
-    缓存损坏/缺失时静默回退纯日文件读。
+    NaT 语义与旧纯日文件路径一致: lo 过滤剔除 NaT (NAT_DAY < lo),
+    hi 过滤保留 NaT (NAT_DAY <= hi 恒真)。
     """
     d = Path(dir_path)
-    all_files = list_day_files(d)
-    files = all_files
+    all_files = list_data_files(d)
+    files = [f for f in all_files if _file_overlaps(f, lo, hi)]
+    df = _read_filtered(all_files, files, columns)
+    if df.empty or (lo is None and hi is None):
+        return df
+    if not any(is_year_file(f) for f in files):
+        return df  # 纯日文件: 文件名 pruning 已精确
+
+    days = _axis_days(df)
+    mask = None
     if lo is not None:
-        files = [f for f in files if f.stem >= lo]
+        mask = days >= pd.Timestamp(lo)
     if hi is not None:
-        files = [f for f in files if f.stem <= hi]
-
-    cons = consolidated_file(d)
-    if cons is None or not files:
-        return _read_filtered(all_files, files, columns)
-    cpath, cupto = cons
-    if lo is not None and lo > cupto:
-        return _read_filtered(all_files, files, columns)
-
-    try:
-        base = pd.read_parquet(cpath, columns=columns)
-    except Exception:
-        return _read_filtered(all_files, files, columns)
-
-    if lo is not None or hi is not None:
-        days = _axis_days(base)
-        mask = None
-        if lo is not None:
-            mask = days >= pd.Timestamp(lo)  # NaT → False, 与文件名路径 (NAT_DAY < lo) 一致
-        if hi is not None:
-            m2 = (days <= pd.Timestamp(hi)) | days.isna()  # NaT 保留, 与 NAT_DAY <= hi 一致
-            mask = m2 if mask is None else (mask & m2)
-        base = base[mask]
-
-    tail_files = [f for f in files if f.stem > cupto]
-    if tail_files:
-        tail = _read_files(tail_files, columns=columns)
-        if not base.columns.equals(tail.columns):
-            # schema 单调增长: 尾部列 ⊇ 缓存列; 新列补 NaN 并保持尾部 dtype
-            base = base.reindex(columns=tail.columns).astype(tail.dtypes.to_dict())
-        base = pd.concat([base, tail])
-    base = base.sort_index()
-    try:
-        if not base.columns.is_monotonic_increasing:
-            base = base.sort_index(axis=1)
-    except TypeError:
-        pass
-    return base
+        m2 = (days <= pd.Timestamp(hi)) | days.isna()
+        mask = m2 if mask is None else (mask & m2)
+    if mask is not None:
+        df = df[mask]
+    return df
 
 
 def read_upto(
@@ -274,7 +368,7 @@ def read_upto(
     day: str | pd.Timestamp,
     columns: list[str] | None = None,
 ) -> pd.DataFrame:
-    """读文件名 <= day 的日文件 (PIT 截断预过滤; 精确 ann_date<=T 过滤由调用方保留)。"""
+    """读覆盖 <= day 的数据 (PIT 截断; 年块命中时行级精确, 日文件按文件名)。"""
     cutoff = pd.Timestamp(day).normalize().strftime("%Y-%m-%d")
     return _read_range(dir_path, None, cutoff, columns)
 
@@ -285,7 +379,7 @@ def read_between(
     end_day: str | pd.Timestamp | None,
     columns: list[str] | None = None,
 ) -> pd.DataFrame:
-    """读文件名在 [start_day, end_day] 内的日文件。
+    """读覆盖区间在 [start_day, end_day] 内的数据。
 
     ★ 仅对「文件名轴 == 消费过滤轴」的形态安全 (单 DatetimeIndex / dense 行情
     ann==biz)。双 index matrix 的 start/end 作用于 biz_date, 一致预期类
@@ -297,17 +391,17 @@ def read_between(
 
 
 def last_file_schema(dir_path: str | Path):
-    """末日文件 parquet schema (列裁剪 / 列漂移合并用)。"""
+    """末数据文件 parquet schema (列裁剪 / 列漂移合并用)。"""
     import pyarrow.parquet as pq
 
-    files = list_day_files(dir_path)
+    files = list_data_files(dir_path)
     if not files:
         return None
     return pq.read_schema(files[-1])
 
 
 def last_file_columns(dir_path: str | Path) -> list[str]:
-    """末日文件的数据列 (剔除 index 列), 即当前 symbol 宇宙。"""
+    """末数据文件的数据列 (剔除 index 列), 即当前 symbol 宇宙。"""
     schema = last_file_schema(dir_path)
     if schema is None:
         return []
@@ -316,10 +410,10 @@ def last_file_columns(dir_path: str | Path) -> list[str]:
 
 
 def index_nlevels(dir_path: str | Path) -> int | None:
-    """从末日文件 schema 判断 index 层数 (不读数据)。
+    """从末数据文件 schema 判断 index 层数 (不读数据)。
 
     2 = 双 index (ann_date, biz_date) → 文件名轴是 ann_date, T 截断可安全
-    做文件名预过滤; 1 = 单 DatetimeIndex; None = 无日文件。
+    做文件级预过滤; 1 = 单 DatetimeIndex; None = 无数据文件。
     """
     schema = last_file_schema(dir_path)
     if schema is None:
@@ -442,11 +536,10 @@ def write_full(
     *,
     snapshot_day: str | pd.Timestamp | None = None,
 ) -> Path:
-    """全量落盘: 按日切文件写 <name>.__building__/ → 原子替换旧目录。
+    """全量落盘: 非水位年写年块 + 水位年逐日, 写 <name>.__building__/ → 原子替换。
 
-    宽表性能: 一次 pandas→arrow 转换后按行 slice 写各日文件 (避免逐日
-    to_parquet 的重复转换开销), 并顺带落 `_consolidated_<水位>.parquet`
-    合并读缓存 (事实源仍是日文件)。
+    一次 pandas→arrow 转换后按行 slice 写各文件 (避免重复转换开销)。
+    NaT 哨兵行保持独立 NAT_DAY 日文件。
     无日期轴形态 (OV) 以 snapshot_day (默认今日) 落单文件。
     返回 matrix 目录 Path (stem == matrix 名, 兼容旧调用方取 .stem)。
     """
@@ -471,21 +564,34 @@ def write_full(
 
             table = pa.Table.from_pandas(df)
             for day_str, _, _ in runs:
-                _validate_day(day_str)
+                if day_str != NAT_DAY:
+                    _validate_day(day_str)
 
-            def _write_one(run: tuple[str, int, int]) -> None:
-                day_str, start, n = run
-                pq.write_table(table.slice(start, n), building / f"{day_str}.parquet")
+            real_years = sorted({r[0][:4] for r in runs if r[0] != NAT_DAY})
+            hot_year = real_years[-1] if real_years else None
+
+            # (输出文件名, start, n) 任务列表: 水位年逐日 + 其余按年聚合
+            jobs: list[tuple[str, int, int]] = []
+            year_acc: dict[str, tuple[int, int]] = {}
+            for day_str, start, n in runs:
+                y = day_str[:4]
+                if day_str == NAT_DAY or y == hot_year:
+                    jobs.append((day_str, start, n))
+                elif y in year_acc:
+                    s0, n0 = year_acc[y]
+                    year_acc[y] = (s0, n0 + n)  # runs 升序 → 同年行连续
+                else:
+                    year_acc[y] = (start, n)
+            jobs.extend((y, s, n) for y, (s, n) in year_acc.items())
+
+            def _write_one(job: tuple[str, int, int]) -> None:
+                stem, start, n = job
+                pq.write_table(table.slice(start, n), building / f"{stem}.parquet")
 
             # pq.write_table 释放 GIL; 宽 schema 的 footer 序列化是主开销,
-            # 线程并行写近线性加速 (6400 日文件 ~450s → 分钟级)
+            # 线程并行写近线性加速
             with ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 4)) as pool:
-                list(pool.map(_write_one, runs))
-            real_days = [r[0] for r in runs if r[0] != NAT_DAY]
-            if len(runs) > 1 and real_days:
-                # 缓存水位名 = 非 NaT 最大日 (NAT_DAY 哨兵不能当水位, 否则全部
-                # 日文件都被读路径误当"尾部"造成双读)
-                pq.write_table(table, building / f"_consolidated_{max(real_days)}.parquet")
+                list(pool.map(_write_one, jobs))
     except Exception:
         shutil.rmtree(building, ignore_errors=True)
         raise
@@ -496,26 +602,68 @@ def write_full(
     return target
 
 
-def compact(dir_path: str | Path) -> Path | None:
-    """重建合并读缓存: read_all → 写 _consolidated_<水位>.parquet → 删旧缓存。
+def compact_years(dir_path: str | Path, *, verify: bool = False) -> list[Path]:
+    """把非水位年的日文件归并成年块; 顺带清理已废弃的 _consolidated 缓存。
 
-    增量 append 一段时间后调用 (如每周/每次批量更新收尾), 把尾部日文件
-    合并进缓存, 恢复单文件级读性能。日文件 (事实源) 零变动。
+    水位年 (最大数据年) 永远保持逐日 (append-only 热区不动)。
+    每年: 读该年日文件 concat → 原子写 YYYY.parquet → 删该年日文件;
+    中断窗口的同年并存由读路径"年块优先"自愈, 重跑本函数清掉残留日文件。
+
+    ★ 内存 O(单年): 严禁在外层对整目录 read_all 做校验 — 宽表目录数千文件
+    的 dataset 全量读会打爆内存 (2026-07-08 崩机事故)。verify=True 时在
+    本函数内逐年位级校验 (写后读回 ↔ 写前 DataFrame), 峰值 = 2×单年。
+    返回本次生成/补扫的年块列表。
     """
     d = Path(dir_path)
-    wm = watermark(d)
-    if wm is None:
-        return None
-    old = consolidated_file(d)
-    wm_str = wm.strftime("%Y-%m-%d")
-    if old is not None and old[1] >= wm_str:
-        return old[0]
-    df = read_all(d)
-    target = d / f"_consolidated_{wm_str}.parquet"
-    _atomic_to_parquet(df, target)
-    if old is not None and old[0] != target:
-        old[0].unlink(missing_ok=True)
-    return target
+    day_files = [f for f in list_day_files(d) if f.stem != NAT_DAY]
+    if not day_files:
+        _cleanup_legacy_consolidated(d)
+        return []
+    hot_year = day_files[-1].stem[:4]
+
+    by_year: dict[str, list[Path]] = {}
+    for f in day_files:
+        y = f.stem[:4]
+        if y != hot_year:
+            by_year.setdefault(y, []).append(f)
+
+    written: list[Path] = []
+    for y, files in sorted(by_year.items()):
+        year_target = d / f"{y}.parquet"
+        if not year_target.exists():
+            sub = _read_files(files)
+            _atomic_to_parquet(sub, year_target)
+            if verify:
+                from pandas.testing import assert_frame_equal
+
+                back = pd.read_parquet(year_target)
+                assert_frame_equal(back, sub, check_exact=True, check_freq=False)
+                del back
+            del sub
+        elif verify:
+            # 中断残留年块: 行数不少于待删日文件合计才允许删 (O(1) metadata)
+            import pyarrow.parquet as pq
+
+            n_block = pq.read_metadata(str(year_target)).num_rows
+            n_days = sum(pq.read_metadata(str(f)).num_rows for f in files)
+            if n_block < n_days:
+                raise RuntimeError(
+                    f"{year_target} 行数 {n_block} < 同年日文件合计 {n_days}, "
+                    f"疑似不完整年块, 拒绝删除日文件 — 请删除该年块后重跑 compact"
+                )
+        for f in files:
+            f.unlink(missing_ok=True)
+        written.append(year_target)
+    _cleanup_legacy_consolidated(d)
+    return written
+
+
+def _cleanup_legacy_consolidated(d: Path) -> None:
+    if not d.is_dir():
+        return
+    for p in d.iterdir():
+        if p.is_file() and _LEGACY_CONSOLIDATED_RE.match(p.name):
+            p.unlink(missing_ok=True)
 
 
 def append_days(

@@ -52,7 +52,7 @@ agent/skills/core/{improve,align,archive}/scripts/*.py
    ↓
 写 quant_core/version/current.yaml (archive)
 写 .data/experience/core/ (archive)
-写 .platform/scaffold_reports/core_align__*.json (align)
+写 logs/scaffold_reports/core_align__*.json (align)
 写 settings 派生结果 cache (archive, M3+ gateway 接入后真正落)
 ```
 

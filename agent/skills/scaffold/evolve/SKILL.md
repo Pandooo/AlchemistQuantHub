@@ -129,7 +129,7 @@ Step 5: 更新 .data/archive/CATALOG.md (派生索引)
 - {{未来如何避免 / 检查项是否需要加强}}
 
 ## 关联
-- audit 报告: `.platform/scaffold_reports/audit__{{date}}.json`
+- audit 报告: `logs/scaffold_reports/audit__{{date}}.json`
 - 影响范围: {{涉及的模块/文件清单}}
 ```
 

@@ -240,9 +240,12 @@ class MatrixBuilder:
         if not written:
             return []
         meta = dict(md_meta)
-        first = store.list_day_files(matrix_dir)[0].stem
+        start = store.coverage_start(matrix_dir)
         wm = store.watermark(matrix_dir)
-        meta["time_range"] = f"{first} - {wm.date()}" if wm is not None else meta.get("time_range", "")
+        if start is not None and wm is not None:
+            meta["time_range"] = f"{start.date()} - {wm.date()}"
+        else:
+            meta["time_range"] = meta.get("time_range", "")
         meta.setdefault("update_reason", "增量更新 (append_days)")
         validate_matrix_admission(matrix_name, matrix_root=root, md_meta=meta)
         _write_matrix_md(

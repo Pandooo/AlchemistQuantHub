@@ -351,12 +351,12 @@ class MatrixAdapter:
 
         path = self._ensure_matrix_ready(name, warn_stale=warn_stale)
         md_path = path.with_suffix(".md")
-        day_files = store.list_day_files(path)
-        if day_files:
+        data_files = store.list_data_files(path)
+        if data_files:
             rows = 0
             size = 0
             mtime = 0.0
-            for f in day_files:
+            for f in data_files:
                 rows += int(pq.read_metadata(str(f)).num_rows)
                 st = f.stat()
                 size += int(st.st_size)
@@ -371,7 +371,8 @@ class MatrixAdapter:
                 "cols": cols,
                 "size_bytes": size,
                 "mtime": mtime,
-                "n_day_files": len(day_files),
+                "n_data_files": len(data_files),
+                "n_day_files": len(data_files),  # 兼容旧键 (2026-07-08 年块化后 = 数据文件总数)
                 "watermark": wm.strftime("%Y-%m-%d") if wm is not None else None,
             }
         legacy = _legacy_single_file(path)  # 迁移窗口 fallback
