@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from quant_core.matrix import store
 from quant_core.matrix.matrix_governance import (
     default_temp_matrix_root,
     is_temp_matrix_name,
@@ -71,7 +72,7 @@ class MatrixAuditor:
         temp_names = self._stems(self.temp_matrix_root)
 
         for name in sorted(matrix_names):
-            parquet = self.matrix_root / f"{name}.parquet"
+            storage = self._storage_path(self.matrix_root, name)
             md = self.matrix_root / f"{name}.md"
             if is_temp_matrix_name(name):
                 findings.append(
@@ -79,22 +80,24 @@ class MatrixAuditor:
                         "P0",
                         "temp_name_in_base_matrix",
                         name,
-                        str(parquet),
+                        str(storage),
                         "temp_* 命名不允许出现在 base matrix 根目录",
                     )
                 )
-            if parquet.exists() and not md.exists():
+            if self._storage_exists(self.matrix_root, name) and not md.exists():
                 findings.append(
-                    MatrixAuditFinding("P1", "missing_md", name, str(parquet), "matrix parquet 缺少同名 .md")
+                    MatrixAuditFinding("P1", "missing_md", name, str(storage), "matrix parquet 缺少同名 .md")
                 )
-            if md.exists() and not parquet.exists():
+            if md.exists() and not self._storage_exists(self.matrix_root, name):
                 findings.append(
                     MatrixAuditFinding("P2", "missing_parquet", name, str(md), "matrix .md 缺少同名 parquet")
                 )
             # matrix 无类型区分: 不再校验 matrix_class 白名单 (已降级为惰性描述符)
 
+        findings.extend(self._audit_layout(self.matrix_root))
+
         for name in sorted(temp_names):
-            parquet = self.temp_matrix_root / f"{name}.parquet"
+            storage = self._storage_path(self.temp_matrix_root, name)
             md = self.temp_matrix_root / f"{name}.md"
             if not is_temp_matrix_name(name):
                 findings.append(
@@ -102,13 +105,13 @@ class MatrixAuditor:
                         "P1",
                         "base_name_in_temp_matrix",
                         name,
-                        str(parquet),
+                        str(storage),
                         "temp_matrix 根目录只允许 temp_* 命名",
                     )
                 )
-            if parquet.exists() and not md.exists():
+            if self._storage_exists(self.temp_matrix_root, name) and not md.exists():
                 findings.append(
-                    MatrixAuditFinding("P1", "missing_temp_md", name, str(parquet), "temp matrix 缺少同名 .md")
+                    MatrixAuditFinding("P1", "missing_temp_md", name, str(storage), "temp matrix 缺少同名 .md")
                 )
             if md.exists():
                 metadata = parse_temp_matrix_metadata(name, md)
@@ -147,13 +150,13 @@ class MatrixAuditor:
                             )
                         )
 
+        findings.extend(self._audit_layout(self.temp_matrix_root))
+
         return MatrixAuditReport(
             matrix_root=str(self.matrix_root),
             temp_matrix_root=str(self.temp_matrix_root),
-            matrix_count=len([p for p in self.matrix_root.glob("*.parquet")]) if self.matrix_root.exists() else 0,
-            temp_matrix_count=len([p for p in self.temp_matrix_root.glob("*.parquet")])
-            if self.temp_matrix_root.exists()
-            else 0,
+            matrix_count=self._storage_count(self.matrix_root),
+            temp_matrix_count=self._storage_count(self.temp_matrix_root),
             findings=tuple(findings),
         )
 
@@ -183,11 +186,81 @@ class MatrixAuditor:
                     )
         return tuple(findings)
 
+    def _audit_layout(self, root: Path) -> list[MatrixAuditFinding]:
+        """目录式布局专项检查: 非法日文件名 / 构建-迁移残留目录 / 新旧布局并存。"""
+        findings: list[MatrixAuditFinding] = []
+        if not root.exists():
+            return findings
+        for name in store.list_matrices(root):
+            matrix_dir = store.matrix_dir(root, name)
+            for f in matrix_dir.iterdir():
+                if not f.is_file() or f.name.startswith("_") or f.name.startswith("."):
+                    continue  # `_`/`.` 开头为预留扩展位
+                if not store.is_day_file(f) and not store.is_year_file(f):
+                    findings.append(
+                        MatrixAuditFinding(
+                            "P2",
+                            "illegal_data_file_name",
+                            name,
+                            str(f),
+                            "matrix 目录内文件必须是 YYYY.parquet 年块或 YYYY-MM-DD.parquet 日文件 "
+                            "(或 `_`/`.` 开头扩展位)",
+                        )
+                    )
+            legacy = root / f"{name}.parquet"
+            if legacy.exists():
+                findings.append(
+                    MatrixAuditFinding(
+                        "P2",
+                        "dual_layout_residue",
+                        name,
+                        str(legacy),
+                        "目录式 matrix 与同名旧单文件并存 (迁移未收尾), 请删除旧单文件",
+                    )
+                )
+        for child in root.iterdir():
+            if child.is_dir() and (
+                child.name.endswith(store.BUILDING_SUFFIX) or child.name.endswith(".__migrating__")
+            ):
+                findings.append(
+                    MatrixAuditFinding(
+                        "P2",
+                        "building_dir_residue",
+                        child.name,
+                        str(child),
+                        "构建/迁移暂存目录残留 (__building__/__migrating__), 请确认后清理",
+                    )
+                )
+        return findings
+
+    @staticmethod
+    def _storage_exists(root: Path, name: str) -> bool:
+        """目录式 (新) 或旧单文件 (迁移窗口) 任一存在。"""
+        return store.exists(store.matrix_dir(root, name)) or (root / f"{name}.parquet").exists()
+
+    @staticmethod
+    def _storage_path(root: Path, name: str) -> Path:
+        """展示用存储路径: 目录式优先, 否则旧单文件路径。"""
+        matrix_dir = store.matrix_dir(root, name)
+        if store.exists(matrix_dir):
+            return matrix_dir
+        return root / f"{name}.parquet"
+
+    @staticmethod
+    def _storage_count(root: Path) -> int:
+        if not root.exists():
+            return 0
+        names = set(store.list_matrices(root))
+        names.update(p.stem for p in root.glob("*.parquet"))  # 迁移窗口 legacy
+        return len(names)
+
     @staticmethod
     def _stems(root: Path) -> set[str]:
         if not root.exists():
             return set()
-        stems = {p.stem for p in root.glob("*.parquet")} | {p.stem for p in root.glob("*.md")}
+        stems = set(store.list_matrices(root))
+        stems |= {p.stem for p in root.glob("*.parquet")}  # 迁移窗口 legacy
+        stems |= {p.stem for p in root.glob("*.md")}
         return {stem for stem in stems if stem not in _DOC_STEMS}
 
 

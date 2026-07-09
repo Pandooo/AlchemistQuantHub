@@ -116,9 +116,10 @@ def cmd_login(a: argparse.Namespace) -> int:
     rundir = a.run or default_rundir(a.remote)
     os.makedirs(os.path.dirname(rundir), exist_ok=True)
     host, port, user = ssh["host"], ssh.get("port", 22), ssh.get("user", "root")
+    # EnableEscapeCommandline: OpenSSH >=9.2 默认禁用 ~C, 打开以支持运行中动态加 -L 端口转发 (web 隧道验证/接入)
     ssh_cmd = (
         f"ssh -p {port} -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 "
-        f"-o ServerAliveInterval=30 {user}@{host}"
+        f"-o ServerAliveInterval=30 -o EnableEscapeCommandline=yes {user}@{host}"
     )
     # (re)start the session
     os.system(f"{sys.executable} {_HERE/'bastion_session.py'} --run {rundir} stop >/dev/null 2>&1")

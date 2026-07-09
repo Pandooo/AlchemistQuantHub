@@ -26,12 +26,17 @@ from quant_core.matrix.raw_loader import load_raw_frame
 
 @dataclass
 class MatrixBuildContext:
-    """build() 执行上下文 — 装 raw / 读上游 matrix。"""
+    """build() 执行上下文 — 装 raw / 读上游 matrix。
+
+    ``since``: 增量更新水位 (None=全量 build)。预成形类可感知它只算增量段
+    (不感知也正确 — 全量计算后落盘阶段只写 >= since 的日文件)。
+    """
 
     matrix_root: Path
     project_root: Path
     temp_matrix_root: Path | None = None
     code_style: str = "wind"
+    since: pd.Timestamp | None = None
 
     def load_raw(
         self,
@@ -67,17 +72,50 @@ def execute_matrix(
     ctx: MatrixBuildContext,
     builder: MatrixBuilder | None = None,
 ) -> list[Path]:
-    """构建单个 BaseMatrix 子类, 返回落地 parquet 路径列表。"""
+    """构建单个 BaseMatrix 子类, 返回落地路径列表。
+
+    ``ctx.since`` 非 None = 增量模式: 计算结果只落 >= since 的日文件
+    (builder.append_frame), 历史日文件零变动。声明式类在「增量过滤列 ==
+    date_col」时下推 raw 装载过滤; 财务类 (ann_date_col != date_col) 全量
+    装载保证不漏「老报告期的新公告」。
+    """
     matrix_cls.validate()
     instance = matrix_cls()
     frame = instance.build(ctx)
     builder = builder or MatrixBuilder(ctx.matrix_root, temp_matrix_root=ctx.temp_matrix_root)
+    incremental = ctx.since is not None
 
     if frame is None:
         # 声明式 raw_direct: load raw → convert (form handler)
         build_spec = _raw_direct_build_spec(matrix_cls)
-        raw_df = load_raw_frame(build_spec, project_root=ctx.project_root, require_files=True)
         fields_spec = _resolve_fields_spec_refs(dict(matrix_cls.fields_spec), ctx)
+        raw_start = None
+        if incremental:
+            # 下推安全性: 增量语义按"新可见" (ann_date); load_raw_frame 的
+            # start 按 date_col 过滤 (含分区名预过滤)。仅当 ann 轴与 date_col
+            # 一致 (行情等 ann==biz) 时可下推; 财务类全量装载 + 落盘增量。
+            date_col = str(build_spec.get("date_col") or "")
+            ann_col = str(fields_spec.get("ann_date_col") or date_col)
+            if date_col and ann_col == date_col:
+                raw_start = ctx.since
+        raw_df = load_raw_frame(
+            build_spec, project_root=ctx.project_root, start=raw_start, require_files=True
+        )
+        if incremental:
+            from quant_core.matrix.form_handlers import HANDLERS
+
+            handler = HANDLERS[str(matrix_cls.form)]()
+            fitted = handler.fit(raw_df, fields_spec)
+            md_meta = md_meta_from_matrix_class(matrix_cls)
+            frames = fitted if isinstance(fitted, dict) else {matrix_cls.matrix_name: fitted}
+            written: list[Path] = []
+            for name, df in frames.items():
+                written.extend(
+                    builder.append_frame(
+                        matrix_df=df, matrix_name=name, md_meta=md_meta, since=ctx.since
+                    )
+                )
+            return written
         paths = builder.build_from_raw(
             raw_df=raw_df,
             matrix_name=matrix_cls.matrix_name,
@@ -103,11 +141,23 @@ def execute_matrix(
     paths: list[Path] = []
     for name, df in frames.items():
         if df is None or df.empty:
+            if incremental:
+                continue  # 增量段无新数据是正常态
             raise ValueError(f"{matrix_cls.__name__}.build() 产出 {name!r} 为空 frame")
         md_meta = md_meta_from_matrix_class(matrix_cls, output=outputs_by_name.get(name))
         time_range = _time_range_from_col(df, matrix_cls.time_range_col)
         if time_range:
             md_meta["time_range"] = time_range
+        if incremental:
+            md_meta["owner_code"] = matrix_cls.owner_code or md_meta.get("owner_code") or ""
+            md_meta["rebuild_hint"] = matrix_cls.rebuild_hint or md_meta.get("rebuild_hint") or ""
+            md_meta["upstream_matrices"] = upstream
+            paths.extend(
+                builder.append_frame(
+                    matrix_df=df, matrix_name=name, md_meta=md_meta, since=ctx.since
+                )
+            )
+            continue
         # matrix 无类型区分: 统一落盘 (temp 名按前缀路由; owner_code/rebuild_hint/upstream 有则带)
         path = builder.build_class_frame(
             matrix_df=df,

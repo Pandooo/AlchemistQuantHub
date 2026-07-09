@@ -169,7 +169,7 @@ breaking_changes:
   "core_version_after": "1.1.0a0",
   "lineage": {
     "improve_session": "...",
-    "align_report": ".platform/scaffold_reports/core_align__2026-05-10.json",
+    "align_report": "logs/scaffold_reports/core_align__2026-05-10.json",
     "experience_doc": ".data/experience/core/...md"
   },
   "metrics": {

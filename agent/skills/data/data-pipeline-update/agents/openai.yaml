@@ -1,4 +1,0 @@
-interface:
-  display_name: "AQH 数据血缘更新"
-  short_description: "先全局扫描 raw→matrix 血缘，再规划 matrix 与 cache 增量更新"
-  default_prompt: "先全局扫描 raw→matrix 血缘和 stale/元数据问题，再按血缘生成 matrix、factor、strategy 的增量更新计划"

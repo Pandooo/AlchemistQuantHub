@@ -21,6 +21,7 @@ import numpy as np
 import pandas as pd
 from datetime import datetime
 
+from quant_core.matrix import MatrixAdapter
 from quant_core.runtime.paths import data_root
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -56,17 +57,13 @@ def _read_file(full: Path) -> Any:
 
 
 def _make_read_matrix():
-    matrix_dir = DATA_ROOT / "matrix"
+    # 目录式单日存储 + 迁移窗口旧单文件统一由 MatrixAdapter 双读, 不再手拼 parquet 路径;
+    # code_style="wind" 保持旧 read_parquet 直读的物理列名语义 (chart 代码不受列名翻译影响)
+    adapter = MatrixAdapter(matrix_root=DATA_ROOT / "matrix", code_style="wind")
     def read_matrix(name: str, start: str | None = None, end: str | None = None) -> pd.DataFrame:
-        p = matrix_dir / f"{name}.parquet"
-        if not p.exists():
+        if not adapter.exists(name):
             raise FileNotFoundError(f"Matrix 不存在: {name}")
-        df = pd.read_parquet(str(p))
-        if start:
-            df = df[df.index >= start]
-        if end:
-            df = df[df.index <= end]
-        return df
+        return adapter.get_matrix(name, start=start or None, end=end or None, warn_stale=False)
     return read_matrix
 
 

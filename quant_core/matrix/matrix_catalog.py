@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from quant_core.matrix import store
 from quant_core.matrix.matrix_governance import is_temp_matrix_name, parse_temp_matrix_metadata
 
 _MD_SECTION_HEADINGS = ("## 1.", "## 2.", "## 3.", "## 4.")
@@ -28,7 +29,9 @@ class MatrixCatalog:
     def list(self) -> list[str]:
         if not self.matrix_root.exists():
             return []
-        names = sorted(p.stem for p in self.matrix_root.glob("*.parquet"))
+        names_set = set(store.list_matrices(self.matrix_root))
+        names_set.update(p.stem for p in self.matrix_root.glob("*.parquet"))  # 迁移窗口 legacy
+        names = sorted(names_set)
         if self.matrix_root.name != "temp_matrix":
             names = [name for name in names if not is_temp_matrix_name(name)]
         return names
@@ -157,14 +160,22 @@ class MatrixCatalog:
         return {"4.1": parse_lines(sub_4_1), "4.2": parse_lines(sub_4_2)}
 
     def inspect(self, matrix_name: str) -> dict:
-        parquet = self.matrix_root / f"{matrix_name}.parquet"
+        matrix_dir = store.matrix_dir(self.matrix_root, matrix_name)
+        parquet = self.matrix_root / f"{matrix_name}.parquet"  # 迁移窗口 legacy
         md = self.matrix_root / f"{matrix_name}.md"
-        if not parquet.exists():
-            raise FileNotFoundError(f"{parquet} 不存在")
-        df = pd.read_parquet(parquet)
+        if store.exists(matrix_dir):
+            df = store.read_all(matrix_dir)
+            parquet_path = str(matrix_dir)
+            size_bytes = sum(f.stat().st_size for f in store.list_data_files(matrix_dir))
+        elif parquet.exists():
+            df = pd.read_parquet(parquet)
+            parquet_path = str(parquet)
+            size_bytes = parquet.stat().st_size
+        else:
+            raise FileNotFoundError(f"{matrix_dir} 不存在 (目录式与旧单文件均未找到)")
         result = {
             "matrix_name": matrix_name,
-            "parquet_path": str(parquet),
+            "parquet_path": parquet_path,
             "md_path": str(md) if md.exists() else None,
             "shape": list(df.shape),
             "index_type": type(df.index).__name__,
@@ -172,7 +183,7 @@ class MatrixCatalog:
             "columns_type": type(df.columns).__name__,
             "columns_levels": getattr(df.columns, "nlevels", 1),
             "dtypes": {str(k): str(v) for k, v in df.dtypes.items()} if df.shape[1] < 50 else {},
-            "size_bytes": parquet.stat().st_size,
+            "size_bytes": size_bytes,
         }
         if df.index.is_monotonic_increasing and df.shape[0] > 0:
             result["first_index"] = str(df.index[0])

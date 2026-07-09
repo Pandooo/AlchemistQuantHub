@@ -73,6 +73,17 @@ def _build_parser() -> argparse.ArgumentParser:
     build.add_argument("--version", default="v1")
     build.set_defaults(func=_cmd_build)
 
+    update = sub.add_parser(
+        "update",
+        help="incremental update (class-first): append new ann_date day files from watermark",
+    )
+    update.add_argument("name")
+    update.add_argument("--since", default=None, help="override watermark (YYYY-MM-DD)")
+    update.add_argument("--dry-run", action="store_true")
+    update.add_argument("--registry-path", default=None)
+    update.add_argument("--project-root", default=None)
+    update.set_defaults(func=_cmd_update)
+
     stale = sub.add_parser("stale", help="check base matrix raw watermark consistency")
     stale.add_argument("name")
     stale.add_argument("--raw-path", action="append", default=[])
@@ -212,6 +223,16 @@ def _cmd_build(args: argparse.Namespace) -> dict[str, Any]:
         version=args.version,
     )
     return {"name": args.name, "paths": [str(path) for path in paths]}
+
+
+def _cmd_update(args: argparse.Namespace) -> dict[str, Any]:
+    result = MatrixBuildExecutor(
+        matrix_root=args.matrix_root,
+        temp_matrix_root=args.temp_matrix_root,
+        registry_path=args.registry_path,
+        project_root=args.project_root,
+    ).update(args.name, since=args.since, dry_run=args.dry_run)
+    return result.to_dict()
 
 
 def _cmd_stale(args: argparse.Namespace) -> dict[str, Any]:

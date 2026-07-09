@@ -217,7 +217,6 @@ research 项目必须显式声明流水线方法:
 
 允许:
 - ✅ pip 安装的第三方包 (rqalpha / pandas / cvxpy 等)
-- ✅ `.platform/migration_inventory.md` 列出外部源路径作为**物理复制目标清单** (执行时手工 cp -r 后改造, 非自动同步)
 
 运维测试:
 - 始终在 AQH 工作目录运行 (`cd ~/Projects/AlchemistQuantHub`)

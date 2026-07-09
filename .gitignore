@@ -67,6 +67,8 @@ agent/skills/data/**/.session.json
 .cache/
 tests/*
 !tests/*.py
+!tests/matrix/
+!tests/matrix/*.py
 !tests/smoke/
 !tests/smoke/*.py
 !tests/quant_core/
@@ -109,3 +111,6 @@ ops/*
 
 # CC Hooks 运行时状态文件 (不入 git, .gitkeep 保留目录)
 agent/gateway/cc_hooks/.state/*.json
+
+# Gangtise skill 凭证 (AK/SK 明文, 绝不入 git; 每人本地各自配置)
+agent/skills/data/gangtise-*/scripts/.authorization

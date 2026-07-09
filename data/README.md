@@ -66,7 +66,7 @@ raw 元数据由 **机读 + 人读 双形式** 维护, 不再有单独 DATA.md:
 |---|---|---|
 | source skill / source builder | raw 落地、字段字典、源内 deterministic transform | 写 base/temp matrix、调 factor/strategy |
 | matrix skill / `quant_core.data.matrix` | 单 matrix 增删改查、准入、CATALOG/StateIndex 同步、registry build executor | raw 拉取、批量血缘调度、factor/strategy cache |
-| data-pipeline-update | raw/matrix 变化后的批量血缘计划、拓扑调度、影响传播、align/dq 收尾 | 复制 raw→matrix 执行逻辑、手写 matrix/cache 路径 |
+| 血缘更新流程 (data-pipeline-update, `/auto-data` 内联) | raw/matrix 变化后的批量血缘计划、拓扑调度、影响传播、align/dq 收尾 | 复制 raw→matrix 执行逻辑、手写 matrix/cache 路径 |
 
 ## 上下游
 

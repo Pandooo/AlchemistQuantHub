@@ -32,6 +32,15 @@ def matrix_layer(rel_path: str) -> str | None:
     return None
 
 
+def matrix_name(rel_path: str) -> str:
+    """matrix 名: 目录式两级路径 (.data/matrix/<name>/<日文件>.parquet) 取目录名,
+    legacy 单文件 (.data/matrix/<name>.parquet) 取 stem。"""
+    parts = Path(rel_path).parts
+    if len(parts) >= 4 and parts[0] == ".data" and parts[1] in {"matrix", "temp_matrix"}:
+        return parts[2]
+    return Path(rel_path).stem
+
+
 def guard_read(file_path: str, root: Path) -> GuardDecision:
     rel = normalize_path(file_path, root)
     if not is_matrix_asset_path(rel):
@@ -39,7 +48,7 @@ def guard_read(file_path: str, root: Path) -> GuardDecision:
     if not rel.endswith(".parquet"):
         return GuardDecision(False)
     layer = matrix_layer(rel) or "matrix"
-    stem = Path(rel).stem
+    stem = matrix_name(rel)
     return GuardDecision(
         True,
         (
@@ -61,7 +70,7 @@ def guard_write(file_path: str, root: Path) -> GuardDecision:
     if not is_matrix_asset_path(rel):
         return GuardDecision(False)
     layer = matrix_layer(rel) or "matrix"
-    stem = Path(rel).stem
+    stem = matrix_name(rel)
     if layer == "temp_matrix":
         build_hint = (
             f".venv/bin/python3 -m quant_core.data.matrix build --name {stem} ...\n"

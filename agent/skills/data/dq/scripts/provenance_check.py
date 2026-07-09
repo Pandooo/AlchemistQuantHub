@@ -49,7 +49,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 from common.cache_path import DQ_REPORTS_DIR, GILD_CACHE
 
 FININFO = GILD_CACHE / "cn_eq_stock_fininfo"
-REPORTS_DIR = DQ_REPORTS_DIR
+REPORTS_DIR = DQ_REPORTS_DIR / "provenance"  # logs/dq_reports/provenance/ (不落 .data)
 
 
 # =============================================================================
@@ -349,7 +349,7 @@ def main():
     ap.add_argument("--n-samples", "-n", type=int, default=10)
     ap.add_argument("--all-fininfo-x", action="store_true", help="批量跑 fininfo_x 全部 11 个已注册口径")
     ap.add_argument("--seed", type=int, default=42)
-    ap.add_argument("--save-report", action="store_true", help="落盘到 .data/raw/dq_reports/")
+    ap.add_argument("--save-report", action="store_true", help="落盘到 logs/dq_reports/provenance/")
     args = ap.parse_args()
 
     targets = [args.dataset] if args.dataset else (

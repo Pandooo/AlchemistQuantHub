@@ -95,7 +95,7 @@ web/
 
 1. **Web 严格旁路由** (P6): 不替代 IDE, 不替代终端 Agent
 2. **触发只走白名单** — `/api/execution/<skill_name>` 不开放任意 shell
-3. **Web 无事实源**: 数据来自 `.data/`, `.platform/`, 模块 `pool.yaml/catalog.yaml` 派生
+3. **Web 无事实源**: 数据来自 `.data/`, 模块 `pool.yaml/catalog.yaml` 派生
 4. **Monaco 是组件, 不是中心** — 仅嵌在页面内做轻编辑 (SPEC/YAML/因子代码)
 5. **研究页按 plugin 组织** — factor / strategy research 详情使用 `research_key` 定位, 后续菜单按 `web_monitor.route_id → plugin → author → method → artifact` 派生, 避免多人/多方法同名冲突
 6. **matrix 预览/读取只走标准入口** — 后端读取 base/temp matrix 值、列枚举和 metadata 必须通过 `quant_core.data.matrix.MatrixAdapter`; 不直接 `pd.read_parquet(".data/matrix/...")`

@@ -6,8 +6,9 @@ import hashlib
 import json
 import logging
 import math
+import shutil
 import tempfile
-from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, as_completed, wait
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -27,7 +28,8 @@ logger = logging.getLogger(__name__)
 _DIR = Path(__file__).resolve().parent
 _CONFIG_PATH = _DIR / "config.yaml"
 _CACHE_ROOT = Path(__file__).resolve().parents[4] / ".data" / "raw" / "ricequant"
-_PROGRESS_FILE = _CACHE_ROOT / ".quota" / "fetch_progress.json"
+# 运行态日志统一落 logs/ricequant (2026-07-08 从 raw/.quota 迁出)
+_PROGRESS_FILE = Path(__file__).resolve().parents[4] / "logs" / "ricequant" / ".quota" / "fetch_progress.json"
 FACTOR_CATEGORY_DATASET_ROOT = "cn_cs_factor_1d"
 FACTOR_CHUNK_DATASET_ROOT = "cn_cs_factor_all_1d_chunk1000"
 FACTOR_ALL_DATASET_ROOT = FACTOR_CATEGORY_DATASET_ROOT
@@ -113,6 +115,98 @@ def _fetch_factor_batch_process(task: dict[str, Any]) -> dict[str, Any]:
             break
 
     return {"batch_idx": batch_idx, "error": batch_error or "unknown batch error"}
+
+
+def _import_rq_parallel():
+    """导入多账号并发基建 (agent/skills/data/ricequant/scripts/rq_parallel.py)。"""
+    from data.pipeline.sources.ricequant.quota import _ensure_paths
+
+    _ensure_paths()
+    import rq_parallel
+
+    return rq_parallel
+
+
+def _factor_subtask_process(task: dict[str, Any]) -> dict[str, Any]:
+    """子任务池 worker: (category, year, field_group, code_batch) 粒度取数落 part。
+
+    与 _fetch_factor_batch_process 的差异 (subtask 调度专用):
+    1. QuotaManager 走 rq_parallel.get_worker_quota() 池级单例
+       (initializer 账号绑定 + 整池复用连接, 消除 per-task 重连 churn);
+    2. part 文件已存在 → 直接跳过 (稳定 run 目录断点续传);
+    3. part 经 _write_parquet(replace) 原子落盘 (tmp → os.replace), 存在即有效。
+    """
+    ident = {
+        "task_idx": int(task["task_idx"]),
+        "category": str(task["category"]),
+        "year": int(task["year"]),
+        "group_idx": int(task["group_idx"]),
+        "batch_idx": int(task["batch_idx"]),
+    }
+    part_path = Path(task["part_path"])
+    if part_path.exists():
+        return {**ident, "rows": 0, "part": 1, "skipped": True}
+
+    rq_parallel = _import_rq_parallel()
+    quota = rq_parallel.get_worker_quota()
+    storage = RqStorage(Path(task["cache_root"]))
+    structurer = RqStructurer()
+
+    if quota.should_stop():
+        return {**ident, "quota_stopped": True}
+
+    dataset = str(task["dataset"])
+    batch = list(task["batch"])
+    fields = list(task["fields"])
+
+    batch_error: str | None = None
+    for _ in range(5):
+        try:
+            df = quota.rq.get_factor(
+                batch,
+                start_date=str(task["start_date"]),
+                end_date=str(task["end_date"]),
+                factor=fields,
+                expect_df=True,
+            )
+            if df is None or (hasattr(df, "empty") and df.empty):
+                return {**ident, "rows": 0, "empty": True}
+
+            df = structurer.structure(df)
+            if df.empty:
+                return {**ident, "rows": 0, "empty": True}
+
+            df_bytes = df.memory_usage(deep=True).sum()
+            quota.record("get_factor", dataset, len(batch), len(df), int(df_bytes))
+            saved = storage._write_parquet(
+                df,
+                part_path,
+                ["secu_code", "date"],
+                write_mode="replace",
+            )
+            return {**ident, "rows": saved, "part": 1}
+        except Exception as e:
+            try:
+                if quota.check_network_error(e):
+                    continue
+            except SystemExit:
+                return {**ident, "error": f"network_error_limit: {e}"}
+            if quota.is_quota_error(e):
+                if quota.handle_api_quota_error():
+                    continue
+                return {**ident, "quota_stopped": True}
+            batch_error = str(e)
+            logger.warning(
+                "%s %s group_%04d batch_%04d error: %s",
+                dataset,
+                ident["year"],
+                ident["group_idx"],
+                ident["batch_idx"],
+                e,
+            )
+            break
+
+    return {**ident, "error": batch_error or "unknown batch error"}
 
 
 def _download_factor_category_year_process(task: dict[str, Any]) -> dict[str, Any]:
@@ -703,11 +797,18 @@ class RqPipeline:
         force: bool = False,
         workers: int = 1,
         category_workers: int = 4,
+        scheduler: str = "subtask",
+        pool_workers: int = 0,
     ) -> dict:
         """下载米筐 get_factor 全量 A 股日频因子。
 
         默认按 `cn_cs_factor_1d/<category>/{year}.parquet` 分类维护；
         显式 `layout=chunk` 时保留旧 chunk 根目录兼容续跑。
+
+        scheduler:
+        - subtask (默认): (category, year, field_group, code_batch) 子任务展平进任务池,
+          worker 只写 part, 父进程单写者流式合并 (负载均衡 + 账号绑定)
+        - category: 旧路径, 整分类分进程 (workers / category_workers 生效)
         """
         if field_chunk_size <= 0:
             raise ValueError("field_chunk_size 必须大于 0")
@@ -717,6 +818,7 @@ class RqPipeline:
             raise ValueError("workers 必须大于 0")
         if category_workers <= 0:
             raise ValueError("category_workers 必须大于 0")
+        scheduler = self._normalise_factor_scheduler(scheduler)
         dataset_root = str(dataset_root).strip().strip("/")
         factor_layout = self._resolve_factor_all_layout(dataset_root, layout)
         if factor_layout == "category":
@@ -732,7 +834,11 @@ class RqPipeline:
                 force=force,
                 workers=workers,
                 category_workers=category_workers,
+                scheduler=scheduler,
+                pool_workers=pool_workers,
             )
+        if scheduler == "subtask":
+            logger.info("chunk 布局不支持 subtask 调度, 沿用旧 chunk 下载路径 (workers=%d)", workers)
         if dataset_root in DEPRECATED_FACTOR_ALL_DATASET_ROOTS:
             raise ValueError(
                 f"{dataset_root} 已废弃并禁止写入；全量因子续跑必须使用 {FACTOR_CATEGORY_DATASET_ROOT}"
@@ -868,11 +974,14 @@ class RqPipeline:
         limit_chunks: int | None = None,
         workers: int = 1,
         category_workers: int = 4,
+        scheduler: str = "subtask",
+        pool_workers: int = 0,
     ) -> dict:
         """增量刷新米筐 get_factor 全量 A 股日频因子。
 
         默认按因子分类年度宽表的最大 date 计算尾部缺口；显式
         `layout=chunk` 时沿用旧 stockpart 增量逻辑。
+        scheduler 语义同 run_all_factors (默认 subtask 子任务池)。
         """
         if field_chunk_size <= 0:
             raise ValueError("field_chunk_size 必须大于 0")
@@ -882,6 +991,7 @@ class RqPipeline:
             raise ValueError("workers 必须大于 0")
         if category_workers <= 0:
             raise ValueError("category_workers 必须大于 0")
+        scheduler = self._normalise_factor_scheduler(scheduler)
         dataset_root = str(dataset_root).strip().strip("/")
         factor_layout = self._resolve_factor_all_layout(dataset_root, layout)
         if factor_layout == "category":
@@ -894,7 +1004,11 @@ class RqPipeline:
                 limit_categories=limit_categories,
                 workers=workers,
                 category_workers=category_workers,
+                scheduler=scheduler,
+                pool_workers=pool_workers,
             )
+        if scheduler == "subtask":
+            logger.info("chunk 布局不支持 subtask 调度, 沿用旧 stockpart 增量路径 (workers=%d)", workers)
         if dataset_root in DEPRECATED_FACTOR_ALL_DATASET_ROOTS:
             raise ValueError(
                 f"{dataset_root} 已废弃并禁止写入；全量因子续跑必须使用 {FACTOR_CATEGORY_DATASET_ROOT}"
@@ -1028,6 +1142,8 @@ class RqPipeline:
         force: bool,
         workers: int,
         category_workers: int,
+        scheduler: str = "category",
+        pool_workers: int = 0,
     ) -> dict:
         """按官方因子类型维护 `cn_cs_factor_1d/<category>/{year}.parquet`。"""
         if field_chunk_size <= 0:
@@ -1038,10 +1154,14 @@ class RqPipeline:
             raise ValueError("workers 必须大于 0")
         if category_workers <= 0:
             raise ValueError("category_workers 必须大于 0")
+        scheduler = self._normalise_factor_scheduler(scheduler)
         if not dataset_root:
             raise ValueError("dataset_root 不能为空")
         if dataset_root in DEPRECATED_FACTOR_ALL_DATASET_ROOTS:
             raise ValueError(f"{dataset_root} 已废弃并禁止写入；分类因子库使用 {FACTOR_CATEGORY_DATASET_ROOT}")
+
+        if scheduler == "subtask" and pool_workers <= 0:
+            pool_workers = _import_rq_parallel().resolve_parallel_config()["max_workers"]
 
         end_year = end_year or date.today().year
         if years is None:
@@ -1065,11 +1185,14 @@ class RqPipeline:
             category_workers=category_workers,
             years=years,
             pipelines=pipelines,
+            scheduler=scheduler,
+            pool_workers=pool_workers,
         )
 
         summary: dict[str, Any] = {
             "dataset_root": dataset_root,
             "layout": "category",
+            "scheduler": scheduler,
             "factor_count": len(factors),
             "category_count": len(pipelines),
             "pipeline_count": len(pipelines),
@@ -1077,6 +1200,7 @@ class RqPipeline:
             "field_chunk_size": field_chunk_size,
             "workers": workers,
             "category_workers": category_workers,
+            "pool_workers": pool_workers,
             "years": years,
             "completed": [],
             "skipped": [],
@@ -1163,7 +1287,12 @@ class RqPipeline:
             if summary["quota_stopped"]:
                 break
 
-            if category_workers == 1 or len(pending_tasks) <= 1:
+            if scheduler == "subtask":
+                category_results = self._execute_factor_subtask_pool(
+                    pending_tasks,
+                    pool_workers=pool_workers,
+                )
+            elif category_workers == 1 or len(pending_tasks) <= 1:
                 category_results = [
                     self._download_factor_category_year(
                         dataset_root=str(task["dataset_root"]),
@@ -1207,7 +1336,7 @@ class RqPipeline:
                 if result.get("error"):
                     entry["error"] = result["error"]
                     summary["errors"].append(entry)
-                    summary["quota_stopped"] = bool(result.get("quota_stopped"))
+                    summary["quota_stopped"] = summary["quota_stopped"] or bool(result.get("quota_stopped"))
                     year_failed = True
                     continue
                 if result.get("quota_stopped"):
@@ -1216,13 +1345,15 @@ class RqPipeline:
                     continue
                 if result.get("rows", 0) > 0:
                     summary["completed"].append(entry)
-                    self._sync_factor_category_state(
-                        dataset=entry["dataset"],
-                        category=entry["category"],
-                        year=year,
-                        fields=fields,
-                        rows=int(result.get("rows", 0)),
-                    )
+                    if not result.get("synced"):
+                        # subtask 调度在流式合并时已 sync, 此处仅旧 category 路径需要
+                        self._sync_factor_category_state(
+                            dataset=entry["dataset"],
+                            category=entry["category"],
+                            year=year,
+                            fields=fields,
+                            rows=int(result.get("rows", 0)),
+                        )
                 else:
                     summary["empty"].append(entry)
 
@@ -1242,6 +1373,8 @@ class RqPipeline:
         limit_categories: int | None,
         workers: int,
         category_workers: int,
+        scheduler: str = "category",
+        pool_workers: int = 0,
     ) -> dict:
         """分类版增量刷新，默认只维护当前年。"""
         if years is None:
@@ -1258,6 +1391,8 @@ class RqPipeline:
             force=False,
             workers=workers,
             category_workers=category_workers,
+            scheduler=scheduler,
+            pool_workers=pool_workers,
         )
 
     def split_all_factor_years(
@@ -1572,6 +1707,12 @@ class RqPipeline:
             return "chunk"
         return "category"
 
+    def _normalise_factor_scheduler(self, scheduler: str) -> str:
+        value = str(scheduler or "subtask").strip().lower()
+        if value not in {"subtask", "category"}:
+            raise ValueError(f"未知 all-factor scheduler: {scheduler}; 可选 subtask / category")
+        return value
+
     def _normalise_factor_category_filter(self, categories: list[str] | None) -> list[str] | None:
         if not categories:
             return None
@@ -1870,6 +2011,271 @@ class RqPipeline:
             {"name": dataset},
             {"col_count": len(fields) + 2, "col_hash": self._factor_field_hash(fields)},
         )
+
+    def _execute_factor_subtask_pool(
+        self,
+        pending_tasks: list[dict[str, Any]],
+        *,
+        pool_workers: int,
+    ) -> list[dict[str, Any]]:
+        """子任务池调度: 展平 (category, year, field_group, code_batch) 动态分派。
+
+        - worker (账号绑定, 池级连接单例) 只写稳定 run 目录下的 part 文件;
+        - 父进程是唯一写者: 某 (category, year) 全部子任务成功 → 立即流式合并
+          parts → 年度宽表 + success 标记 + 状态同步 → 删 run 目录;
+        - run 目录名含 start/end → 同日中断重跑 start 不变, part 命中直接跳过;
+        - 子任务 5 试仍败 → 收尾统一补投一轮 (账号可能已重绑), 二次失败定格 error,
+          该组不合并 (parts 留盘续跑), 其他组不受影响;
+        - 配额全耗尽 → 停止提交、cancel 未启动、drain 在跑任务。
+
+        返回与 pending_tasks 对齐的结果列表 (含 synced 标记, 语义兼容旧 category 路径)。
+        """
+        if not pending_tasks:
+            return []
+
+        import multiprocessing as mp
+
+        rq_parallel = _import_rq_parallel()
+        if pool_workers <= 0:
+            pool_workers = rq_parallel.resolve_parallel_config()["max_workers"]
+
+        tmp_root = self.storage.cache_root / ".tmp_factor_categories"
+        tmp_root.mkdir(parents=True, exist_ok=True)
+
+        subtasks: list[dict[str, Any]] = []
+        groups: list[dict[str, Any]] = []
+        for task_idx, task in enumerate(pending_tasks):
+            category = str(task["category"])
+            year = int(task["year"])
+            fields = list(task["fields"])
+            codes = list(task["codes"])
+            start_date = str(task["start_date"])[:10]
+            end_date = str(task["end_date"])[:10]
+            field_chunk_size = int(task["field_chunk_size"])
+            code_batch_size = int(task["code_batch_size"])
+            field_groups = [
+                fields[i: i + field_chunk_size]
+                for i in range(0, len(fields), field_chunk_size)
+            ]
+            batches = [codes[i: i + code_batch_size] for i in range(0, len(codes), code_batch_size)]
+
+            run_dir = tmp_root / f"{category}_{year}_{start_date}_{end_date}"
+            # 同 (category, year) 但窗口不同的 run 目录已过期 (增量窗口移动), 清掉
+            for stale in tmp_root.glob(f"{category}_{year}_*"):
+                if stale.is_dir() and stale != run_dir:
+                    shutil.rmtree(stale, ignore_errors=True)
+            run_dir.mkdir(parents=True, exist_ok=True)
+
+            groups.append({
+                "task": task,
+                "run_dir": run_dir,
+                "field_groups": field_groups,
+                "pending": len(field_groups) * len(batches),
+                "errors": [],
+                "quota_stopped": False,
+                "parts": 0,
+                "api_rows": 0,
+                "result": None,
+            })
+            dataset = f"{str(task['dataset_root'])}/{category}"
+            for group_idx, group_fields in enumerate(field_groups):
+                for batch_idx, batch in enumerate(batches):
+                    subtasks.append({
+                        "task_idx": task_idx,
+                        "dataset": dataset,
+                        "cache_root": str(self.storage.cache_root),
+                        "category": category,
+                        "year": year,
+                        "group_idx": group_idx,
+                        "batch_idx": batch_idx,
+                        "fields": group_fields,
+                        "batch": batch,
+                        "start_date": start_date,
+                        "end_date": end_date,
+                        "part_path": str(run_dir / f"group_{group_idx:04d}_batch_{batch_idx:04d}.parquet"),
+                    })
+
+        n_workers = max(1, min(int(pool_workers), len(subtasks)))
+        quota_stop = False
+        retry_pool: list[dict[str, Any]] = []
+
+        def _merge_group(gi: int) -> None:
+            """(category, year) 全部子任务成功后, 父进程单写者合并 parts → 年度宽表。"""
+            group = groups[gi]
+            task = group["task"]
+            category = str(task["category"])
+            year = int(task["year"])
+            fields = list(task["fields"])
+            dataset = f"{str(task['dataset_root'])}/{category}"
+            run_dir: Path = group["run_dir"]
+            start = date.fromisoformat(str(task["start_date"])[:10])
+            end = date.fromisoformat(str(task["end_date"])[:10])
+            field_chunks = len(group["field_groups"])
+
+            incoming: pd.DataFrame | None = None
+            for group_idx, group_fields in enumerate(group["field_groups"]):
+                part_paths = sorted(run_dir.glob(f"group_{group_idx:04d}_batch_*.parquet"))
+                if not part_paths:
+                    continue
+                frames = [pd.read_parquet(path) for path in part_paths]
+                frame = pd.concat(frames, ignore_index=True, sort=False)
+                frame = frame.drop_duplicates(subset=["secu_code", "date"], keep="last")
+                frame = frame.sort_values(["secu_code", "date"]).reset_index(drop=True)
+                keep_cols = ["secu_code", "date", *[field for field in group_fields if field in frame.columns]]
+                frame = frame[keep_cols]
+                if incoming is None:
+                    incoming = frame
+                else:
+                    incoming = incoming.merge(frame, on=["secu_code", "date"], how="outer")
+
+            base = {
+                "parts": int(group["parts"]),
+                "field_chunks": field_chunks,
+                "api_rows": int(group["api_rows"]),
+                "synced": True,
+            }
+            if incoming is None or incoming.empty:
+                shutil.rmtree(run_dir, ignore_errors=True)
+                group["result"] = {"rows": 0, **base}
+                return
+
+            incoming = self._prepare_factor_category_frame(incoming, fields)
+            rewrite_from_start = bool(task["replace"]) or start <= date(year, 1, 1)
+            rows = self._write_factor_category_year(
+                dataset=dataset,
+                year=year,
+                frame=incoming,
+                fields=fields,
+                replace=rewrite_from_start,
+                overlap_start=None if rewrite_from_start else start.isoformat(),
+            )
+            self._write_factor_category_success(
+                dataset=dataset,
+                category=category,
+                year=year,
+                fields=fields,
+                code_batch_size=int(task["code_batch_size"]),
+                code_count=len(task["codes"]),
+                workers=n_workers,
+                field_chunks=field_chunks,
+                parts=int(group["parts"]),
+                api_rows=int(group["api_rows"]),
+                rows=rows,
+                start_date=start.isoformat(),
+                end_date=end.isoformat(),
+            )
+            self._sync_factor_category_state(
+                dataset=dataset,
+                category=category,
+                year=year,
+                fields=fields,
+                rows=rows,
+            )
+            shutil.rmtree(run_dir, ignore_errors=True)
+            logger.info("%s %s: 子任务组流式合并完成 rows=%d parts=%d", dataset, year, rows, group["parts"])
+            group["result"] = {"rows": rows, **base}
+
+        def _handle_result(task: dict[str, Any], res: dict[str, Any], *, allow_retry: bool) -> None:
+            nonlocal quota_stop
+            group = groups[int(task["task_idx"])]
+            if res.get("quota_stopped"):
+                group["quota_stopped"] = True
+                if not quota_stop:
+                    quota_stop = True
+                    logger.warning("subtask 池: 全部账号配额耗尽 → 停止提交, drain 在跑子任务")
+                return
+            if res.get("error"):
+                if allow_retry:
+                    retry_pool.append(task)
+                    return
+                group["errors"].append(str(res["error"]))
+                group["pending"] -= 1
+                return
+            if res.get("part"):
+                group["parts"] += 1
+                group["api_rows"] += int(res.get("rows", 0))
+            group["pending"] -= 1
+            if group["pending"] == 0 and not group["errors"] and not group["quota_stopped"]:
+                _merge_group(int(task["task_idx"]))
+
+        def _drain_wave(executor: ProcessPoolExecutor, wave_tasks: list[dict[str, Any]], *, allow_retry: bool) -> None:
+            """有界 in-flight 窗口 (2×workers) 分批 submit + 流式回收。"""
+            max_inflight = 2 * n_workers
+            task_iter = iter(wave_tasks)
+            inflight: dict[Any, dict[str, Any]] = {}
+
+            def _submit_next() -> bool:
+                for item in task_iter:
+                    inflight[executor.submit(_factor_subtask_process, item)] = item
+                    return True
+                return False
+
+            for _ in range(min(max_inflight, len(wave_tasks))):
+                _submit_next()
+
+            while inflight:
+                done, _ = wait(list(inflight), return_when=FIRST_COMPLETED)
+                for future in done:
+                    item = inflight.pop(future)
+                    try:
+                        res = future.result()
+                    except Exception as exc:  # noqa: BLE001 — 含 CancelledError
+                        res = {"error": str(exc) or type(exc).__name__}
+                    _handle_result(item, res, allow_retry=allow_retry)
+                    if not quota_stop:
+                        _submit_next()
+                if quota_stop:
+                    for future in list(inflight):
+                        if future.cancel():
+                            inflight.pop(future)
+
+        slots = rq_parallel.build_account_slots(n_workers)
+        manager = mp.Manager()
+        try:
+            slot_queue = manager.Queue()
+            for ordinal, acct in enumerate(slots):
+                slot_queue.put((ordinal, acct))
+            logger.info(
+                "subtask 池调度: %d 分类任务 → %d 子任务 × %d workers (账号槽位 %s)",
+                len(pending_tasks),
+                len(subtasks),
+                n_workers,
+                slots,
+            )
+            ctx = mp.get_context("spawn")
+            with ProcessPoolExecutor(
+                max_workers=n_workers,
+                mp_context=ctx,
+                initializer=rq_parallel.pool_initializer,
+                initargs=(slot_queue,),
+            ) as executor:
+                _drain_wave(executor, subtasks, allow_retry=True)
+                if retry_pool and not quota_stop:
+                    retry_tasks, retry_pool = list(retry_pool), []
+                    logger.info("subtask 池: %d 个失败子任务收尾补投一轮 (账号可能已重绑)", len(retry_tasks))
+                    _drain_wave(executor, retry_tasks, allow_retry=False)
+        finally:
+            manager.shutdown()
+
+        # 兜底定格: quota 中断/补投未跑的组 → 结果对齐 (parts 留盘, 下次续跑命中)
+        results: list[dict[str, Any]] = []
+        for group in groups:
+            if group["result"] is not None:
+                results.append(group["result"])
+                continue
+            base = {
+                "rows": 0,
+                "parts": int(group["parts"]),
+                "field_chunks": len(group["field_groups"]),
+                "api_rows": int(group["api_rows"]),
+            }
+            if group["errors"]:
+                results.append({**base, "error": group["errors"][0], "quota_stopped": group["quota_stopped"]})
+            elif group["quota_stopped"] or quota_stop:
+                results.append({**base, "quota_stopped": True})
+            else:  # retry_pool 因 quota_stop 未补投等残留场景
+                results.append({**base, "error": "subtask_incomplete"})
+        return results
 
     def _fetch_factor_field_group_to_frame(
         self,
@@ -2549,6 +2955,8 @@ class RqPipeline:
         category_workers: int,
         years: list[int],
         pipelines: list[dict[str, Any]],
+        scheduler: str = "category",
+        pool_workers: int = 0,
     ) -> None:
         root = self.storage.cache_root / dataset_root
         root.mkdir(parents=True, exist_ok=True)
@@ -2556,6 +2964,7 @@ class RqPipeline:
             "dataset": dataset_root,
             "api": "rqdatac.get_factor",
             "layout": "category",
+            "scheduler": scheduler,
             "factor_count": len(factors),
             "category_count": len(pipelines),
             "field_chunk_size": field_chunk_size,
@@ -2564,6 +2973,8 @@ class RqPipeline:
             "category_workers": category_workers,
             "worker_type": "process",
             "parallelism": {
+                "scheduler": scheduler,
+                "pool_workers": pool_workers,
                 "category_workers": category_workers,
                 "batch_workers_per_category": workers,
             },

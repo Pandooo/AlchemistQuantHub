@@ -23,8 +23,8 @@
 | `agent/plugins/<common\|private>/<auto-*>/` | plugin 编排层 | build skill / 人 | agent runtime | Yes | marketplace.json + commands/ + skills/ (symlink) |
 | `agent/subagents/` | subagent 定义 | build skill / 人 | agent runtime (Agent tool) | Yes | 每 subagent 一个 .md 定义 |
 | `data/pipeline/` | 数据管线配置 | standard skill / data skill | pipeline runner | Yes | registry.yaml 等派生配置 |
-| `logs/` | 审计/运维报告 | 审计 skill | 人 | Yes | 富视觉报告 (HTML); 不存机读 JSON (那在 .platform/) |
-| `.platform/scaffold_reports/` | 基础设施审计 | scaffold audit skill | 人 + evolve skill | Yes | 机读 JSON + 人读 MD |
+| `logs/` | 审计/运维报告 | 审计 skill | 人 | Yes | 富视觉报告 (HTML); 不存机读 JSON (那在 logs/) |
+| `logs/scaffold_reports/` | 基础设施审计 | scaffold audit skill | 人 + evolve skill | Yes | 机读 JSON + 人读 MD |
 | `config/` | 项目配置 | 人 / 初始化脚本 | 所有模块 | Rare | settings.yaml 优先级低于环境变量 |
 | `tests/` | 测试代码 | 人 | pytest | Manual | 合成数据, 不依赖 .data/ |
 

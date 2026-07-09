@@ -16,6 +16,7 @@ from typing import Any
 import pandas as pd
 import yaml
 
+from quant_core.matrix import store
 from quant_core.matrix.builder import MatrixBuilder
 from quant_core.matrix.event_state import sparse_observation_asof_to_calendar
 from quant_core.matrix.matrix_governance import is_temp_matrix_name
@@ -45,6 +46,11 @@ from quant_core.matrix.raw_loader import (
 from quant_core.matrix.sync import MatrixSyncResult, infer_project_root, post_matrix_operation
 
 PLANNED_STATUSES = {"auto_ready", "derived_auto_ready"}
+
+
+def _storage_exists(path: Path) -> bool:
+    """目录式 (新) 或旧单文件 (迁移窗口) 任一存在。"""
+    return store.exists(path) or (path.parent / f"{path.name}.parquet").exists()
 
 # ★ 2026-07-02 matrix 管线收束: 全部 custom builder (事件流/行业/日历/universe/多产出/
 #   remote 池等) 已迁 matrix/<source>/*.py BaseMatrix 类, executor 不再 import 任何
@@ -247,8 +253,8 @@ class MatrixBuildExecutor:
         """Build one matrix from the registry contract."""
 
         if is_temp_matrix_name(name):
-            path = self.temp_matrix_root / f"{name}.parquet"
-            if path.exists() and not force:
+            path = store.matrix_dir(self.temp_matrix_root, name)
+            if _storage_exists(path) and not force:
                 return MatrixBuildResult(name=name, status="exists", paths=(path,))
             # class-first: temp matrix 若有 BaseMatrix 类 (matrix/<source>/*.py) → MatrixRunner 重建
             class_result = self._try_class_build(name, force=force)
@@ -259,8 +265,8 @@ class MatrixBuildExecutor:
                 "temp_matrix 必须由 owner class/pipeline 重建, 不走 registry build/ensure"
             )
 
-        path = self.matrix_root / f"{name}.parquet"
-        if path.exists() and not force:
+        path = store.matrix_dir(self.matrix_root, name)
+        if _storage_exists(path) and not force:
             return MatrixBuildResult(name=name, status="exists", paths=(path,))
 
         # ★ class-first 分派: git 层 matrix/<source>/*.py 注册了 BaseMatrix 类 → 走
@@ -290,6 +296,78 @@ class MatrixBuildExecutor:
             return self._build_raw_full(name, matched.build_spec, seen=seen, contract_id=matched.id)
 
         return self._build_custom(name, matched.id, execute=True)
+
+    def update(
+        self,
+        name: str,
+        *,
+        since: str | None = None,
+        dry_run: bool = False,
+    ) -> MatrixBuildResult:
+        """增量更新 (class-first): 从水位起只写新 ann_date 日文件, 历史零变动。
+
+        - 水位 = max(日文件名); ``--since`` 显式覆盖 (重拉尾部窗口用)。
+        - 未迁移 (legacy 单文件) / 不存在 → 报错引导 build 或迁移脚本。
+        - OV 快照 (无日期轴) 由 execute 增量路径落当日快照文件。
+        - registry-only matrix (无 BaseMatrix 类, class 覆盖率 100% 后不应出现) →
+          报错引导 build --force。
+        """
+        import pandas as pd
+
+        root = self.temp_matrix_root if is_temp_matrix_name(name) else self.matrix_root
+        matrix_dir = store.matrix_dir(root, name)
+        wm = store.watermark(matrix_dir)
+        if wm is None:
+            if (root / f"{name}.parquet").exists():
+                raise MatrixBuildError(
+                    f"matrix {name!r} 仍是旧单文件布局, 先跑 "
+                    "bin/migrate_matrix_to_daily_dirs.py 迁移后再增量更新"
+                )
+            raise MatrixBuildError(
+                f"matrix {name!r} 不存在, 增量无水位可依; 请先 "
+                f"`python -m quant_core.matrix build {name}`"
+            )
+        effective_since = pd.Timestamp(since) if since else wm
+
+        if dry_run:
+            return MatrixBuildResult(
+                name=name,
+                status="dry_run",
+                detail={"watermark": str(wm.date()), "since": str(effective_since.date())},
+            )
+
+        try:
+            from quant_core.matrix.matrix_class_registry import resolve_matrix_class
+
+            matrix_cls = resolve_matrix_class(name)
+        except Exception:  # noqa: BLE001
+            matrix_cls = None
+        if matrix_cls is None:
+            raise MatrixBuildError(
+                f"matrix {name!r} 无 BaseMatrix 类, 增量更新不可用; "
+                f"全量重建请用 `python -m quant_core.matrix build {name} --force`"
+            )
+
+        from quant_core.matrix.runner import MatrixRunner
+
+        runner = MatrixRunner(
+            matrix_root=self.matrix_root,
+            temp_matrix_root=self.temp_matrix_root,
+            project_root=self.project_root,
+        )
+        result = runner.run(matrix_cls, since=effective_since)
+        new_wm = store.watermark(matrix_dir)
+        return MatrixBuildResult(
+            name=name,
+            status="updated" if result.paths else "up_to_date",
+            paths=result.paths,
+            detail={
+                **(result.detail or {}),
+                "previous_watermark": str(wm.date()),
+                "new_watermark": str(new_wm.date()) if new_wm is not None else None,
+                "new_day_files": len(result.paths),
+            },
+        )
 
     def _try_class_build(self, name: str, *, force: bool) -> MatrixBuildResult | None:
         """class-first 分派: matrix/<source>/*.py 命中 BaseMatrix 类 → MatrixRunner。
@@ -361,8 +439,17 @@ class MatrixBuildExecutor:
             return None
         if matrix_cls is None:
             return None
+        # 增量优先 (2026-07 目录式存储): 有水位 → 从水位起只写新日文件;
+        # 无水位 (未迁移/首建) → 全量 build。历史日文件零变动 (PIT 物理不可变)。
+        root = self.temp_matrix_root if is_temp_matrix_name(code) else self.matrix_root
+        wm = store.watermark(store.matrix_dir(root, code))
         if not execute:
-            return {"status": "dry_run_class", "class": matrix_cls.__name__}
+            return {
+                "status": "dry_run_class",
+                "class": matrix_cls.__name__,
+                "mode": "incremental" if wm is not None else "full_build",
+                "watermark": str(wm.date()) if wm is not None else None,
+            }
         from quant_core.matrix.runner import MatrixRunner
 
         runner = MatrixRunner(
@@ -370,12 +457,14 @@ class MatrixBuildExecutor:
             temp_matrix_root=self.temp_matrix_root,
             project_root=self.project_root,
         )
-        result = runner.run(matrix_cls)
+        result = runner.run(matrix_cls, since=wm)
         return {
             "status": "done",
             "built_via": "class",
+            "mode": "incremental" if wm is not None else "full_build",
             "class": matrix_cls.__name__,
             "paths": [str(path) for path in result.paths],
+            "new_day_files": len(result.paths) if wm is not None else None,
             "time_range": self._matrix_time_range(self.matrix_root / f"{code}.parquet"),
         }
 
@@ -471,7 +560,7 @@ class MatrixBuildExecutor:
                     "source_normalized adjusted price derived from parent price matrix "
                     "and daily adjustment-factor matrix"
                 ),
-                "raw_path": str(self.matrix_root / f"{parent_name}.parquet"),
+                "raw_path": str(self.matrix_root / parent_name),
                 "raw_fields": [parent_name, adj_name],
                 "extract_snippet": "parent price * adjustment factor aligned by calendar",
                 "scope": "A 股全市场",
@@ -525,7 +614,7 @@ class MatrixBuildExecutor:
                     "source_normalized adjusted price derived from parent price matrix "
                     "and daily adjustment-factor matrix"
                 ),
-                "raw_path": str(self.matrix_root / f"{parent_name}.parquet"),
+                "raw_path": str(self.matrix_root / parent_name),
                 "raw_fields": [parent_name, adj_name],
                 "extract_snippet": "parent price * adjustment factor aligned by calendar",
                 "scope": "A 股全市场",
@@ -618,12 +707,12 @@ class MatrixBuildExecutor:
         calendar_from = spec.pop("calendar_dates_from_matrix", None)
         if calendar_from:
             self.build(str(calendar_from), _seen=seen)
-            df = pd.read_parquet(self.matrix_root / f"{calendar_from}.parquet")
+            df = self._read_matrix(str(calendar_from))
             spec["calendar_dates"] = list(_matrix_dates(df))
         symbols_from = spec.pop("symbols_from_matrix", None)
         if symbols_from:
             self.build(str(symbols_from), _seen=seen)
-            df = pd.read_parquet(self.matrix_root / f"{symbols_from}.parquet")
+            df = self._read_matrix(str(symbols_from))
             spec["symbols"] = [str(col) for col in df.columns]
         return spec
 
@@ -635,7 +724,9 @@ class MatrixBuildExecutor:
         ).get_matrix(matrix_name, warn_stale=False)
 
     def _matrix_time_range(self, matrix_path: Path) -> str | None:
-        if not matrix_path.exists():
+        # matrix_path 可能是目录 (新) / <name>.parquet (旧调用写法) — stem 均为名
+        probe = matrix_path.parent / matrix_path.stem
+        if not _storage_exists(probe):
             return None
         df = self._read_matrix(matrix_path.stem)
         if df.empty:

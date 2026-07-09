@@ -8,6 +8,9 @@ Oracle → parquet (zstd) → tar.gz → ≤48MB 分片 → 邮件搬运 → 本
 当前注册:
   - rsk:      MKT.T_BARRA_CNE5S_LOCALID_RSK  (Barra CNE5 风险因子, 28 列)
   - dret:     MKT.T_BARRA_CNE5_LOCALID_DRET  (Barra CNE5 因子收益, 7 列, ⚠️ 源端仅 2000~2001 已弃用)
+  - edbinfo:  MKT.EDBINFO 指标字典全量 (snapshot; ★ EDB=宏观/产业数据第一优先级源 2026-07-07)
+  - edbdata:  MKT.EDBDATA 全量指标值 (by_year 1952 起; 选择性下沉 matrix 构建阶段 —
+              2026-07-07 用户决策: 全量拉取替代按需超集, 避免重复搬运)
 
 依赖: pip install oracledb sqlalchemy pandas pyarrow
 
@@ -157,10 +160,68 @@ WHERE SUBSTR(V_DATE, 1, 6) IN (:m1, :m2, :m3)
 ORDER BY V_DATE, V_ZQDM"""
 
 
+def _sql_edbinfo():
+    """EDB 指标字典全量 (MKT.EDBINFO, 5 列小表).
+
+    REMARK 标记来源+频率: WIND / WIND_D / WIND_W / WIND_Q / *_停更 / FRED / IFIND。
+    ★ EDB 是项目宏观与产业数据的第一优先级源 (2026-07-07 确立), 字典全量落地供本地检索。
+    """
+    return """
+SELECT TRADE_CODE, SEC_NAME, UNIT, REMARK, CATEGORY_ID
+FROM MKT.EDBINFO
+ORDER BY TRADE_CODE"""
+
+
+def _sql_edbdata():
+    """EDB 全量指标值 (MKT.EDBDATA, 3 列窄表, 按年分块).
+
+    2026-07-07 用户决策: EDB 直接拉全量, 选择性下沉到 matrix 构建阶段 —
+    避免每个新宏观/产业需求都重复搬运 (原 edb_macro_price CPI/PPI 超集模式废弃)。
+    DT VARCHAR2 'yyyymmdd' → 别名 TRADE_DATE 复用年度分块/增量/覆盖校验基建。
+    混频注意: 月/季/年频指标每年仅 1~12 行, 属正常 (min_days_per_year=1)。
+    """
+    return """
+SELECT TRADE_CODE, DT AS TRADE_DATE, N_CLOSE
+FROM MKT.EDBDATA
+WHERE SUBSTR(DT, 1, 4) = :year
+ORDER BY TRADE_CODE, DT"""
+
+
+def _sql_edbdata_quarter():
+    """EDBDATA 季度粒度分块 (防大年份单次 session 断连)."""
+    return """
+SELECT TRADE_CODE, DT AS TRADE_DATE, N_CLOSE
+FROM MKT.EDBDATA
+WHERE SUBSTR(DT, 1, 6) IN (:m1, :m2, :m3)
+ORDER BY TRADE_CODE, DT"""
+
+
 # =============================================================================
 # 数据集注册表
 # =============================================================================
 DATASETS = {
+    "edbinfo": {
+        "desc": "EDB 指标字典全量 (MKT.EDBINFO, TRADE_CODE/SEC_NAME/UNIT/REMARK/CATEGORY_ID)",
+        "type": "snapshot",
+        "sql_fn": _sql_edbinfo,
+        "path": "edb/edbinfo/snapshot",
+        "merge_key": ["trade_code"],
+        "min_rows": 1000,
+    },
+    "edbdata": {
+        "desc": "EDB 全量指标值 (MKT.EDBDATA 3列窄表, 按年分块; 选择性下沉 matrix 阶段)",
+        "type": "by_year",
+        "sql_fn": _sql_edbdata,
+        "sql_fn_quarter": _sql_edbdata_quarter,
+        "path": "edb/edbdata/{year}",
+        "date_col": "trade_date",
+        "merge_key": ["trade_code", "trade_date"],
+        "params": "year_substr",
+        "chunksize": 500000,
+        "year_start": 1952,       # EDB 年度宏观序列最早 1950s; 空年由 empty_streak 快速跳过
+        "min_days_per_year": 1,   # 混频 (月/季/年频指标), 天数覆盖校验放松
+        "min_month_span": 1,
+    },
     "rsk": {
         "desc": "Barra CNE5 风险因子暴露+风险项 (T_BARRA_CNE5S_LOCALID_RSK, 28列)",
         "type": "by_year",
@@ -413,6 +474,34 @@ def export_incremental(engine, key, dataset, staging, lookback_days, dry_run=Fal
     size_mb = out_path.stat().st_size / 1024 / 1024
     print(f"  → {rel_path} ({size_mb:.1f} MB, {len(df):,} 行)")
     return [(rel_path, len(df))], failed_coverage
+
+
+def export_snapshot(engine, key, dataset, staging, dry_run=False):
+    """全量单文件导出 (小表: 字典 / 小超集). 增量模式下同样全量重搬.
+
+    Returns: (results, failed_coverage) — 与 export_by_year 同构。
+    """
+    sql = dataset["sql_fn"]()
+    rel_path = dataset["path"] + ".parquet"
+    out_path = staging / rel_path
+    min_rows = dataset.get("min_rows", 1)
+
+    if dry_run:
+        print(f"  [DRY-RUN] snapshot SQL:\n    {sql.strip()[:300]}...")
+        return [(rel_path, 0)], []
+
+    t0 = time.time()
+    df = pd.read_sql(sql, engine)
+    df = _convert_dates(df)
+    if len(df) < min_rows:
+        print(f"  行数 {len(df)} < min_rows={min_rows} — 视为失败 (中文 LIKE 无命中/表空?)")
+        return [], [("snapshot", rel_path, f"rows={len(df)}<{min_rows}")]
+    tmp_path = out_path.with_suffix(".parquet.tmp")
+    _save_parquet(df, tmp_path)
+    tmp_path.rename(out_path)
+    size_mb = out_path.stat().st_size / 1024 / 1024
+    print(f"  snapshot {len(df):,}行 {size_mb:.1f}MB ({time.time()-t0:.1f}s) ✓")
+    return [(rel_path, len(df))], []
 
 
 def export_by_year(engine, key, dataset, staging, year_start, year_end,
@@ -693,14 +782,23 @@ def main():
         print(f"\n{'─'*50}")
         print(f"[{key}] {ds['desc']}")
         try:
-            if is_incr and ds["type"] == "by_year":
+            if ds["type"] == "snapshot":
+                results, failed_coverage = export_snapshot(
+                    engine, key, ds, STAGING_DIR, args.dry_run
+                )
+            elif is_incr and ds["type"] == "by_year":
                 results, failed_coverage = export_incremental(
                     engine, key, ds, STAGING_DIR, args.incremental, args.dry_run
                 )
             elif ds["type"] == "by_year":
+                # dataset 级 year_start 覆盖 (CLI 显式传参优先, 否则用数据集声明)
+                ds_year_start = (
+                    args.year_start if args.year_start != YEAR_START
+                    else ds.get("year_start", YEAR_START)
+                )
                 results, failed_coverage = export_by_year(
                     engine, key, ds, STAGING_DIR,
-                    args.year_start, args.year_end, args.dry_run,
+                    ds_year_start, args.year_end, args.dry_run,
                     quarterly=args.quarterly,
                     force_years=args.force_years,
                     skip_existing=args.skip_existing,

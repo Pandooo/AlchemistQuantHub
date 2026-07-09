@@ -6,7 +6,7 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 phase: align
 depends-on: ["目标 plugin 存在 + marketplace.json 已注册"]
 produces:
-  - ".platform/scaffold_reports/plugin_contract__<plugin>__<YYYY-MM-DD>.json"
+  - "logs/scaffold_reports/plugin_contract__<plugin>__<YYYY-MM-DD>.json"
 next: /auto-scaffold:workflow-audit
 skip-allowed: false
 ---

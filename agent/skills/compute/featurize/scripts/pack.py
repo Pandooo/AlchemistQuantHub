@@ -402,9 +402,9 @@ mkdir -p "$CODE_DIR" "$RESULTS_DIR" "$DATA_DIR/matrix" "$DATA_DIR/temp_matrix" "
 echo "=== [2/6] 恢复数据集快照 ==="
 NFS_DIR="/tmp/data_nfs"
 
-if [ -L "$DATA_DIR/matrix" ] && [ -d "$DATA_DIR/matrix" ] && ls "$DATA_DIR/matrix/"*.parquet 1>/dev/null 2>&1; then
+if [ -L "$DATA_DIR/matrix" ] && [ -d "$DATA_DIR/matrix" ] && { ls "$DATA_DIR/matrix/"*.parquet 1>/dev/null 2>&1 || ls -d "$DATA_DIR/matrix/"*/ 1>/dev/null 2>&1; }; then
     echo "  .data/matrix 已就绪 (symlink → $(readlink "$DATA_DIR/matrix")), 跳过"
-elif [ -d "$DATA_DIR/matrix" ] && ls "$DATA_DIR/matrix/"*.parquet 1>/dev/null 2>&1; then
+elif [ -d "$DATA_DIR/matrix" ] && { ls "$DATA_DIR/matrix/"*.parquet 1>/dev/null 2>&1 || ls -d "$DATA_DIR/matrix/"*/ 1>/dev/null 2>&1; }; then
     echo "  .data/matrix 已就绪 (目录), 跳过"
 elif [ -n "$DATASET_UUID" ] && command -v featurize &> /dev/null; then
     echo "  数据集 UUID: $DATASET_UUID"
@@ -437,7 +437,7 @@ elif [ -n "$DATASET_UUID" ] && command -v featurize &> /dev/null; then
             echo "  symlink: .data/temp_matrix -> $NFS_DATA/temp_matrix"
         fi
 
-        if ls "$DATA_DIR/matrix/"*.parquet 1>/dev/null 2>&1 || ls "$DATA_DIR/temp_matrix/"*.parquet 1>/dev/null 2>&1; then
+        if ls "$DATA_DIR/matrix/"*.parquet 1>/dev/null 2>&1 || ls -d "$DATA_DIR/matrix/"*/ 1>/dev/null 2>&1 || ls "$DATA_DIR/temp_matrix/"*.parquet 1>/dev/null 2>&1 || ls -d "$DATA_DIR/temp_matrix/"*/ 1>/dev/null 2>&1; then
             echo "  数据集恢复成功"
         else
             echo "  [WARN] matrix/ 下未找到 .parquet 文件"

@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pandas as pd
+
 from quant_core.matrix.base import BaseMatrix
 from quant_core.matrix.execute import MatrixBuildContext, execute_matrix
 from quant_core.matrix.executor import MatrixBuildError, MatrixBuildResult
@@ -40,14 +42,26 @@ class MatrixRunner(Runner):
             temp_matrix_root=self.temp_matrix_root,
         )
 
-    def run(self, matrix_cls: type[BaseMatrix], *, force: bool = False) -> MatrixBuildResult:
-        """构建单个 BaseMatrix 子类。"""
-        paths = execute_matrix(matrix_cls, ctx=self._context())
+    def run(
+        self,
+        matrix_cls: type[BaseMatrix],
+        *,
+        force: bool = False,
+        since: pd.Timestamp | None = None,
+    ) -> MatrixBuildResult:
+        """构建单个 BaseMatrix 子类。``since`` 非 None = 增量 (只写 >= since 的日文件)。"""
+        ctx = self._context()
+        if since is not None:
+            ctx.since = pd.Timestamp(since)
+        paths = execute_matrix(matrix_cls, ctx=ctx)
         return MatrixBuildResult(
             name=matrix_cls.matrix_name,
-            status="built",
+            status="updated" if since is not None else "built",
             paths=tuple(paths),
-            detail={"class": matrix_cls.__name__},
+            detail={
+                "class": matrix_cls.__name__,
+                **({"since": str(pd.Timestamp(since).date())} if since is not None else {}),
+            },
         )
 
     def run_many(

@@ -1,19 +1,20 @@
-"""quant_core.data.align — 五方一致性审计。
+"""quant_core.data.align — matrix 三方对齐 (class↔md↔parquet) + raw 质检对齐 (README↔parquet)。
 
-校验维度:
-1. data/registry.yaml (raw 元数据声明)
-2. .data/raw/<cache_dir>/ (raw 实际落地)
-3. .data/matrix/<name>.parquet + .md (matrix 落地 + 文档)
-4. .data/matrix/CATALOG.md (派生索引)
+matrix 已改为独立 class-base 显式硬注册 (``matrix/<source>/*.py`` BaseMatrix 子类 = 事实源,
+``.data/matrix/<name>/`` 目录式单日存储)。审计不再依赖已退役的 registry.yaml / CATALOG.md
+五方模型, 改为三个事实层的一致性核验:
 
-注: field_registry 已于 2026-05-12 弃用; 校验不再覆盖 field 语义表.
+1. class (``matrix/<source>/*.py``): 计算逻辑 + 注册属性 (AST 抽取, 不执行代码)
+2. .md (``.data/matrix/<name>.md``): 继承类属性 + 数据状态 (时间范围)
+3. .parquet (``.data/matrix/<name>/`` 日文件目录): 状态事实层
+
+raw 审计 = ``.data/raw/<source>/<dataset>/`` 下 README.md ↔ parquet 质检对齐。
 
 接口:
-- audit(matrix_root, raw_root, registry_path) → AlignReport
-- audit_matrix_md_4_sections(matrix_root) → 校验所有 .md 4 节齐
+- audit(matrix_root, raw_root, *, deep=False) → AlignReport
+- audit_md_4_sections(matrix_root) → 校验所有 .md 4 节齐
 - regenerate_md_alternatives(matrix_root) → 反向回填 4.1/4.2 cross-link
-
-落地: .data/dq_reports/align__<yyyy-mm-dd>.json
+- write_report(report, root) → 落地 logs/dq_reports/align/align__<yyyy-mm-dd>.json (不落 .data)
 """
 
 from quant_core.data.align.auditor import (

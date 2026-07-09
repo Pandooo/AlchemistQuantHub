@@ -1,6 +1,6 @@
 # SPEC.6 matrix-derived 因子声明模板 (条件触发)
 
-> **设计文档**: `.platform/design_docs/matrix_derived_factor_architecture.md` (v2.1, 2026-05-12)
+> **设计文档**: `logs/design_docs/matrix_derived_factor_architecture.md` (v2.1, 2026-05-12)
 >
 > **触发条件**:
 > - 研报核心因子的实现依赖另一个"基于 matrix 字段衍生"的中间产物 (如中性化 / 截面 winsorize / 复合算子聚合 / 历史指标聚合)

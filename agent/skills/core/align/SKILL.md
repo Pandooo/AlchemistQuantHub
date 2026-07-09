@@ -7,8 +7,8 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 phase: align
 depends-on: ["improve 完成 (有改动) 或 周期巡检"]
 produces:
-  - ".platform/scaffold_reports/core_align__YYYY-MM-DD.json (机读)"
-  - ".platform/scaffold_reports/core_align__YYYY-MM-DD.md (人读)"
+  - "logs/scaffold_reports/core_align__YYYY-MM-DD.json (机读)"
+  - "logs/scaffold_reports/core_align__YYYY-MM-DD.md (人读)"
 next: /auto-quant-core:archive  # 通过则 archive bump version
 skip-allowed: false
 ---
@@ -150,7 +150,7 @@ def public_symbols(init_path: Path) -> set[str]:
 
 ### 4.2 Markdown (人读)
 
-按四节展开 + archive_allowed flag. 路径: `.platform/scaffold_reports/core_align__YYYY-MM-DD.md`.
+按四节展开 + archive_allowed flag. 路径: `logs/scaffold_reports/core_align__YYYY-MM-DD.md`.
 
 ---
 
@@ -171,7 +171,7 @@ def public_symbols(init_path: Path) -> set[str]:
 - ❌ **跳过任一检查项直接 archive** (archive 必读 align 报告 + archive_allowed=true 才允许)
 - ❌ **Public Interfaces 删除符号不 bump major** (拒绝 archive, 强制 improve 修)
 - ❌ **cache 复算对比手工调容忍度到 1e-2** (变成噪声掩盖真问题)
-- ❌ **手工修 .platform/scaffold_reports/core_align__*.md** (派生产物, 重跑即可)
+- ❌ **手工修 logs/scaffold_reports/core_align__*.md** (派生产物, 重跑即可)
 
 ---
 

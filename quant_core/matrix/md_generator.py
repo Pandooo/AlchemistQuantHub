@@ -187,11 +187,21 @@ class MatrixMd:
         return path
 
 
+def _all_matrix_paths(root: Path) -> dict[str, Path]:
+    """root 下全部 matrix 名 → 存储路径 (目录式优先, 迁移窗口 legacy 单文件补位)。"""
+    from quant_core.matrix import store
+
+    paths = {name: store.matrix_dir(root, name) for name in store.list_matrices(root)}
+    for p in root.glob("*.parquet"):  # 迁移窗口 legacy
+        paths.setdefault(p.stem, p)
+    return paths
+
+
 def auto_alternatives_4_2(matrix_name: str, root: str | Path = ".data/matrix") -> list[dict[str, str]]:
     """4.2 同源其他可替代: 扫描 catalog, 同 (源, 大类, 子类) 不同指标 cross-link。
 
     matrix_name 命名: <source>_<region>_<asset>_<category>_<datatype>_<indicator>
-    匹配前 5 段相同 (source 到 datatype) 的其他文件。
+    匹配前 5 段相同 (source 到 datatype) 的其他 matrix。
     """
     parts = matrix_name.split("_")
     if len(parts) < 6:
@@ -201,10 +211,10 @@ def auto_alternatives_4_2(matrix_name: str, root: str | Path = ".data/matrix") -
     if not root.exists():
         return []
     candidates = []
-    for p in root.glob(f"{prefix}_*.parquet"):
-        if p.stem == matrix_name:
+    for stem, p in sorted(_all_matrix_paths(root).items()):
+        if stem == matrix_name or not stem.startswith(f"{prefix}_"):
             continue
-        candidates.append({"path": str(p), "diff_desc": f"同 (源/大类/子类/类型) 不同 indicator: {p.stem}"})
+        candidates.append({"path": str(p), "diff_desc": f"同 (源/大类/子类/类型) 不同 indicator: {stem}"})
     return candidates
 
 
@@ -218,8 +228,8 @@ def auto_alternatives_4_1(matrix_name: str, root: str | Path = ".data/matrix") -
     if not root.exists():
         return []
     candidates = []
-    for p in root.glob(f"*_{suffix}.parquet"):
-        if p.stem == matrix_name:
+    for stem, p in sorted(_all_matrix_paths(root).items()):
+        if stem == matrix_name or not stem.endswith(f"_{suffix}"):
             continue
-        candidates.append({"path": str(p), "diff_desc": f"不同源 (同 region/category/indicator): {p.stem}"})
+        candidates.append({"path": str(p), "diff_desc": f"不同源 (同 region/category/indicator): {stem}"})
     return candidates

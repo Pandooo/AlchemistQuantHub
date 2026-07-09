@@ -39,24 +39,24 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
 
 ### align — audit (基础设施审计)
 
-| 入口 | 用途 | 报告 |
-|---|---|---|
-| `/auto-scaffold:audit --check all` | 七项全部检查 | `.platform/scaffold_reports/audit__YYYY-MM-DD.{json,md}` |
-| `/auto-scaffold:audit --check p11` | 仅 P11 独立性 | 同上 |
-| `/auto-scaffold:audit --check skills` | SKILL.md 全覆盖 + frontmatter | 同上 |
-| `/auto-scaffold:audit --check marketplace` | marketplace.json schema | 同上 |
-| `/auto-scaffold:audit --check pool` | factor/strategy 池索引 ↔ 目录 | 同上 |
-| `/auto-scaffold:audit --check matrix` | matrix CATALOG ↔ 文件 + .md 4 节 | 同上 |
-| `/auto-scaffold:audit --check standard` | standard 包完整性 + sha256 | 同上 |
-| `/auto-scaffold:audit --check cache` | cache 孤儿 | 同上 |
-| `/auto-scaffold:audit --check all --strict` | 严格模式 (FAIL 退出 1, CI 用) | 同上 |
+| 入口 | 用途 | 报告                                                  |
+|---|---|-----------------------------------------------------|
+| `/auto-scaffold:audit --check all` | 七项全部检查 | `logs/scaffold_reports/audit__YYYY-MM-DD.{json,md}` |
+| `/auto-scaffold:audit --check p11` | 仅 P11 独立性 | 同上                                                  |
+| `/auto-scaffold:audit --check skills` | SKILL.md 全覆盖 + frontmatter | 同上                                                  |
+| `/auto-scaffold:audit --check marketplace` | marketplace.json schema | 同上                                                  |
+| `/auto-scaffold:audit --check pool` | factor/strategy 池索引 ↔ 目录 | 同上                                                  |
+| `/auto-scaffold:audit --check matrix` | matrix CATALOG ↔ 文件 + .md 4 节 | 同上                                                  |
+| `/auto-scaffold:audit --check standard` | standard 包完整性 + sha256 | 同上                                                  |
+| `/auto-scaffold:audit --check cache` | cache 孤儿 | 同上                                                  |
+| `/auto-scaffold:audit --check all --strict` | 严格模式 (FAIL 退出 1, CI 用) | 同上                                                  |
 
 ### align — plugin-contract-audit (插件契约审计)
 
-| 入口 | 用途 | 报告 |
-|---|---|---|
-| `/auto-scaffold:plugin-contract-audit --plugin <name>` | 校验 tier、输入输出契约、standard skill、research catalog、quant_core 单向依赖 | `.platform/scaffold_reports/plugin_contract__<name>__<date>.json` |
-| `/auto-scaffold:plugin-contract-audit --plugin <name> --strict` | 严格模式, FAIL 退出 1 | 同上 |
+| 入口 | 用途 | 报告                                                           |
+|---|---|--------------------------------------------------------------|
+| `/auto-scaffold:plugin-contract-audit --plugin <name>` | 校验 tier、输入输出契约、standard skill、research catalog、quant_core 单向依赖 | `logs/scaffold_reports/plugin_contract__<name>__<date>.json` |
+| `/auto-scaffold:plugin-contract-audit --plugin <name> --strict` | 严格模式, FAIL 退出 1 | 同上                                                           |
 
 ### align — workflow-audit (插件工作流语义审计)
 
@@ -87,7 +87,7 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, AskUserQuestion]
   5. /auto-scaffold:audit --check all (基础设施审计: 周期巡检 / pre-merge / 新建后)
   6. /auto-scaffold:plugin-contract-audit --plugin <name> (契约审计: common/private 边界)
   7. /auto-scaffold:workflow-audit --plugin <name> (工作流语义审计: plugin 里程碑 / 用户触发)
-  8. 报告落 .platform/scaffold_reports/ (audit/contract) 或 logs/plugin_audit_report/ (workflow)
+  8. 报告落 logs/scaffold_reports/ (audit/contract) 或 logs/plugin_audit_report/ (workflow)
   8. 有 FAIL 项 → AskUserQuestion: 修复 / 路由 evolve / 加白名单
 
 [backward]
@@ -127,7 +127,7 @@ quant_core.data.adapter (MatrixCatalog.rebuild)
 quant_core.data.align (matrix audit)
 quant_core.runtime (结果对象 联动, M3+)
    ↓
-agent/skills/ + agent/plugins/ + factor/ + strategy/ + .data/matrix/ + .platform/scaffold_reports/
+agent/skills/ + agent/plugins/ + factor/ + strategy/ + .data/matrix/ + logs/scaffold_reports/
 ```
 
 ## 状态

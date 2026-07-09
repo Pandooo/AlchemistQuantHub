@@ -68,10 +68,11 @@ def _required_docs(rel_path: str) -> tuple[list[str], list[str]]:
     """
     parts = Path(rel_path).parts
 
-    # .data/matrix/<name>.parquet → .data/matrix/<name>.md
+    # .data/matrix/<name>.parquet (legacy 单文件) 与
+    # .data/matrix/<name>/<YYYY-MM-DD>.parquet (目录式单日存储) → .data/matrix/<name>.md
     if len(parts) >= 3 and parts[0] == ".data" and parts[1] == "matrix":
-        stem = Path(rel_path).stem
-        return [f".data/matrix/{stem}.md"], []
+        name = parts[2] if len(parts) >= 4 else Path(rel_path).stem
+        return [f".data/matrix/{name}.md"], []
 
     # .data/raw/<source>/.../*.parquet → 由深至浅搜索
     # 必读: 最近的 FIELD_INDEX.md + parquet 所在目录的 README.md (最多 2 个)

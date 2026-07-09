@@ -32,16 +32,24 @@ def check(
     - raw 最新 parquet mtime 不应晚于 matrix mtime
     - raw 分区/日期水位不应晚于 matrix index 水位
     """
-    matrix_path = Path(matrix_root) / f"{matrix_name}.parquet"
+    from quant_core.matrix import store
+
+    matrix_dir = store.matrix_dir(matrix_root, matrix_name)
+    legacy_path = Path(matrix_root) / f"{matrix_name}.parquet"  # 迁移窗口旧单文件
     issues: list[str] = []
-    if not matrix_path.exists():
+    if store.exists(matrix_dir):
+        data_files = store.list_data_files(matrix_dir)
+        matrix_mtime = max(f.stat().st_mtime for f in data_files)
+        matrix_watermark = store.watermark(matrix_dir)  # 日文件 max 文件名 / 年块 footer, O(1)
+    elif legacy_path.exists():
+        matrix_mtime = legacy_path.stat().st_mtime
+        matrix_watermark = _matrix_watermark(legacy_path)
+    else:
         return ConsistencyReport(
             matrix_name=matrix_name,
             is_consistent=False,
-            issues=[f"matrix {matrix_path} 不存在"],
+            issues=[f"matrix {matrix_dir} 不存在"],
         )
-    matrix_mtime = matrix_path.stat().st_mtime
-    matrix_watermark = _matrix_watermark(matrix_path)
     if raw_paths:
         for rp in raw_paths:
             rp_path = Path(rp)

@@ -43,8 +43,8 @@ class OOTVHandler:
     def write(
         self, matrix_df: pd.DataFrame, name: str, root: str | Path = ".data/matrix"
     ) -> Path:
+        from quant_core.matrix import store
+
         root = Path(root)
         root.mkdir(parents=True, exist_ok=True)
-        out_path = root / f"{name}.parquet"
-        matrix_df.to_parquet(out_path)
-        return out_path
+        return store.write_full(store.matrix_dir(root, name), matrix_df)

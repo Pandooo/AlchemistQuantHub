@@ -8,6 +8,7 @@ from typing import Any, Iterable
 import pandas as pd
 import yaml
 
+from quant_core.matrix import store
 from quant_core.matrix.matrix_governance import (
     TEMP_MATRIX_NAME_HINT,
     default_temp_matrix_root,
@@ -51,14 +52,21 @@ class MatrixBuilder:
         self.updater = MatrixUpdater(self.matrix_root)
 
     def route(self, matrix_name: str) -> dict[str, str]:
-        """Return physical route info for a matrix name."""
+        """Return physical route info for a matrix name.
+
+        目录式布局 (2026-07): ``dir_path`` 是存储目录 (日文件在其下);
+        ``parquet_path`` 保留同值作为过渡别名 (存量消费方取该键), 迁移
+        收尾后统一到 ``dir_path``。
+        """
         layer = "temp_matrix" if is_temp_matrix_name(matrix_name) else "matrix"
         root = self.temp_matrix_root if layer == "temp_matrix" else self.matrix_root
+        dir_path = str(root / matrix_name)
         return {
             "name": matrix_name,
             "layer": layer,
             "root": str(root),
-            "parquet_path": str(root / f"{matrix_name}.parquet"),
+            "dir_path": dir_path,
+            "parquet_path": dir_path,
             "md_path": str(root / f"{matrix_name}.md"),
         }
 
@@ -200,6 +208,57 @@ class MatrixBuilder:
         if is_temp:
             self._ensure_temp_frontmatter([path], matrix_name, meta)
         return path
+
+    def append_frame(
+        self,
+        *,
+        matrix_df: pd.DataFrame,
+        matrix_name: str,
+        md_meta: dict[str, Any],
+        since: pd.Timestamp | None = None,
+        user: str = "agent",
+        version: str = "v1",
+        rebuild_catalog_after: bool = True,
+    ) -> list[Path]:
+        """增量落盘: 只写 >= since (默认现有水位) 的日文件, 历史文件零变动。
+
+        与 ``_build_frame`` (全量原子替换) 相对。matrix_df 可以是全量重算结果
+        (不感知 since 的类) 或增量段 — ``store.append_days`` 只落新日文件。
+        .md 每次刷新 (文档非数据, time_range 更新到新水位)。
+        返回本次写入的日文件列表 (空 = 无新增, 不刷 md/catalog)。
+        """
+        if matrix_df is None or matrix_df.empty:
+            return []
+        root = self.temp_matrix_root if is_temp_matrix_name(matrix_name) else self.matrix_root
+        matrix_dir = store.matrix_dir(root, matrix_name)
+        if not store.exists(matrix_dir):
+            raise ValueError(
+                f"matrix {matrix_name!r} 尚无目录式存储 (未迁移或未 build), "
+                "增量前请先 build (或迁移脚本落位)"
+            )
+        written = store.append_days(matrix_dir, matrix_df, since=since)
+        if not written:
+            return []
+        meta = dict(md_meta)
+        start = store.coverage_start(matrix_dir)
+        wm = store.watermark(matrix_dir)
+        if start is not None and wm is not None:
+            meta["time_range"] = f"{start.date()} - {wm.date()}"
+        else:
+            meta["time_range"] = meta.get("time_range", "")
+        meta.setdefault("update_reason", "增量更新 (append_days)")
+        validate_matrix_admission(matrix_name, matrix_root=root, md_meta=meta)
+        _write_matrix_md(
+            matrix_name=matrix_name,
+            matrix_root=root,
+            md_meta=meta,
+            user=user,
+            version=version,
+        )
+        if rebuild_catalog_after:
+            layer = "temp_matrix" if is_temp_matrix_name(matrix_name) else "matrix"
+            post_matrix_operation(root, layer=layer)
+        return written
 
     def build_base_frame(
         self,
@@ -377,8 +436,7 @@ class MatrixBuilder:
             meta["time_range"] = inferred_range
 
         matrix_root.mkdir(parents=True, exist_ok=True)
-        path = matrix_root / f"{matrix_name}.parquet"
-        matrix_df.to_parquet(path)
+        path = store.write_full(store.matrix_dir(matrix_root, matrix_name), matrix_df)
         _write_matrix_md(
             matrix_name=matrix_name,
             matrix_root=matrix_root,

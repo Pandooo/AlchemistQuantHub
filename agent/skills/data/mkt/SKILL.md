@@ -158,7 +158,7 @@ ls -la .data/raw/mkt/cn_eq_barra_cne5/rsk/
 
 1. 更新 `.data/raw/mkt/README.md` (数据集清单 + 最新状态)
 2. 必要时更新 `.data/raw/mkt/FIELD_INDEX.md`
-3. 跑 `/auto-data:align` 五方一致性审计
+3. 跑 `/auto-data:align` 三方对齐审计
 
 ---
 

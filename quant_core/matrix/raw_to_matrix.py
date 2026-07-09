@@ -23,6 +23,7 @@ from typing import Any, Literal
 
 import pandas as pd
 
+from quant_core.matrix import store
 from quant_core.matrix.event_state import sparse_observation_asof_to_calendar
 from quant_core.matrix.form_handlers import HANDLERS
 from quant_core.matrix.matrix_governance import validate_matrix_admission
@@ -177,21 +178,20 @@ def convert(
         # 命名规约: 同前缀 + _adj_factor (e.g. gild_cn_eq_stock_quote_1d_close → gild_cn_eq_stock_quote_1d_adj_factor)
         prefix = matrix_name.rsplit("_", 1)[0]
         adj_candidate = f"{prefix}_adj_factor"
-        adj_path = Path(matrix_root) / f"{adj_candidate}.parquet"
-        if adj_path.exists():
+        if store.exists(store.matrix_dir(matrix_root, adj_candidate)):
             adj_matrix_field = adj_candidate
     if indicator_part in _PRICE_INDICATORS and adj_matrix_field:
         try:
-            adj_df = pd.read_parquet(Path(matrix_root) / f"{adj_matrix_field}.parquet")
-            # ★ 仅基于本次 fit 出来的原始 base parquet 派生复权版, 不能 mutate-while-iterating
-            #   parquet_paths (否则 _adj 文件会被再次拿去乘 adj_factor → _adj_adj → 无限链式)
+            adj_df = store.read_all(store.matrix_dir(matrix_root, adj_matrix_field))
+            # ★ 仅基于本次 fit 出来的原始 base 产物派生复权版, 不能 mutate-while-iterating
+            #   parquet_paths (否则 _adj 会被再次拿去乘 adj_factor → _adj_adj → 无限链式)
             base_paths = list(parquet_paths)
             adj_derived: list[Path] = []
             for pp in base_paths:
                 # 跳过本身已是 _adj 后缀的派生 (防御性, 当前 base_paths 不应含此情况)
                 if pp.stem.endswith("_adj"):
                     continue
-                price_df = pd.read_parquet(pp)
+                price_df = store.read_all(pp)
                 # 对齐 adj_factor 到 price_df index (backward as-of 处理缺失日)
                 adj_aligned = sparse_observation_asof_to_calendar(adj_df, price_df.index)
                 # 列对齐 (取交集)
@@ -211,8 +211,9 @@ def convert(
                             ).strip("; "),
                         },
                     )
-                    adj_out = pp.parent / f"{adj_name}.parquet"
-                    adj_price.to_parquet(adj_out)
+                    adj_out = store.write_full(
+                        store.matrix_dir(matrix_root, adj_name), adj_price
+                    )
                     adj_derived.append(adj_out)
             parquet_paths.extend(adj_derived)
         except Exception:

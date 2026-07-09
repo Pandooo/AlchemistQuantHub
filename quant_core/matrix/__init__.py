@@ -68,8 +68,11 @@ from quant_core.matrix.matrix_updater import MatrixUpdater
 from quant_core.matrix.meta_sync import extract_matrix_meta, md_meta_from_matrix_class
 from quant_core.matrix.runner import MatrixRunner, matrix_topological_layers
 from quant_core.matrix.sync import MatrixSyncResult, post_matrix_operation
+from quant_core.matrix import store
 
 __all__ = [
+    # ── 目录式单日存储层 (2026-07 存储改造) ─────────────────────────────────
+    "store",
     # ── 稳定工具 (原 quant_core.data.matrix 导出) ────────────────────────────
     "MatrixAdapter",
     "MatrixBuilder",

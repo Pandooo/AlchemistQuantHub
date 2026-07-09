@@ -39,10 +39,59 @@ from quant_core.matrix.matrix_governance import (
     ensure_temp_matrix_ready,
     is_temp_matrix_name,
 )
+from quant_core.matrix import store
 from quant_core.matrix.matrix_updater import MatrixUpdater
 from quant_core.matrix.raw_to_matrix import FormType, convert
 from quant_core.matrix.symbol_normalize import normalize_symbol, parse_asset_cat
 from quant_core.matrix.time_consistency import check
+
+
+def _legacy_single_file(path: Path) -> Path:
+    """迁移窗口 fallback: 旧单文件 <name>.parquet (A-PR3 全量迁移后删除)。"""
+    return path.parent / f"{path.name}.parquet"
+
+
+def _matrix_storage_exists(path: Path) -> bool:
+    """目录式 (新) 或旧单文件 (迁移窗口) 任一存在。"""
+    return store.exists(path) or _legacy_single_file(path).exists()
+
+
+def _load_matrix_frame(
+    path: Path,
+    *,
+    upto: pd.Timestamp | None = None,
+    columns: list[str] | None = None,
+) -> pd.DataFrame:
+    """统一读入口: 目录式优先, 旧单文件 fallback (带 DeprecationWarning)。
+
+    upto: PIT 截断预过滤 (文件名轴)。仅当目录式且双 index (文件名轴 ==
+    ann_date == T 截断轴) 时用于减少读文件数; 精确 ann_date<=T 过滤仍由
+    调用方保留。单 index matrix 的 upto 语义由调用方决定是否传入
+    (state_at 的 as-of ≤ T 与文件名轴一致, 可传)。
+    """
+    if store.exists(path):
+        if upto is not None:
+            return store.read_upto(path, upto, columns=columns)
+        return store.read_all(path, columns=columns)
+    legacy = _legacy_single_file(path)
+    if legacy.exists():
+        warnings.warn(
+            f"[matrix_query] {path.name} 仍是旧单文件布局; 请运行 "
+            "bin/migrate_matrix_to_daily_dirs.py 迁移到目录式单日存储",
+            DeprecationWarning,
+            stacklevel=3,
+        )
+        read_columns = columns
+        if read_columns is not None:
+            try:
+                import pyarrow.parquet as pq
+
+                available = set(pq.ParquetFile(legacy).schema.names)
+                read_columns = [c for c in read_columns if c in available]
+            except Exception:
+                pass
+        return pd.read_parquet(legacy, columns=read_columns)
+    raise FileNotFoundError(f"matrix {path} 不存在 (目录式与旧单文件均未找到)")
 
 
 def _otv_sparse_ffill_to_calendar(
@@ -198,16 +247,17 @@ class MatrixAdapter:
         return Path.cwd()
 
     def _matrix_path(self, name: str) -> Path:
+        """matrix 名 → 目录式存储路径 (root/<name>/, 日文件在其下)。"""
         root = self.temp_matrix_root if is_temp_matrix_name(name) else self.matrix_root
-        return root / f"{name}.parquet"
+        return store.matrix_dir(root, name)
 
     def matrix_path(self, name: str, *, warn_stale: bool = False) -> Path:
-        """Return the routed parquet path after normal matrix readiness checks."""
+        """Return the routed matrix directory after normal readiness checks."""
         return self._ensure_matrix_ready(name, warn_stale=warn_stale)
 
     def exists(self, name: str) -> bool:
-        """Return whether a base/temp matrix parquet exists on its routed path."""
-        return self._matrix_path(name).exists()
+        """Return whether a base/temp matrix exists on its routed path."""
+        return _matrix_storage_exists(self._matrix_path(name))
 
     def list_matching(self, pattern: str) -> list[str]:
         """List routed matrix names matching a stem glob pattern.
@@ -216,8 +266,12 @@ class MatrixAdapter:
         ``Path('.data/matrix').glob('*.parquet')`` when a dependency is stored
         in physical shards such as yearly intraday matrices.
         """
+        import fnmatch
+
         root = self.temp_matrix_root if is_temp_matrix_name(pattern) else self.matrix_root
-        return sorted(path.stem for path in root.glob(f"{pattern}.parquet"))
+        names = set(store.list_matrices(root))
+        names.update(p.stem for p in root.glob(f"{pattern}.parquet"))  # 迁移窗口 legacy
+        return sorted(n for n in names if fnmatch.fnmatch(n, pattern))
 
     def load_frame(
         self,
@@ -240,19 +294,18 @@ class MatrixAdapter:
         parquet_columns = None
         if columns is not None:
             requested = [translate(str(col), "wind") for col in columns]
-            try:
-                import pyarrow.parquet as pq
-
-                available = set(pq.ParquetFile(path).schema.names)
+            schema = store.last_file_schema(path)
+            if schema is not None:
+                available = set(schema.names)
                 parquet_columns = [col for col in requested if col in available]
-            except Exception:
+            else:
                 parquet_columns = requested
         try:
-            df = pd.read_parquet(path, columns=parquet_columns)
+            df = _load_matrix_frame(path, columns=parquet_columns)
         except (KeyError, ValueError):
             if not parquet_columns:
                 raise
-            df = pd.read_parquet(path)
+            df = _load_matrix_frame(path)
         if translate_output:
             df = translate_columns(df, self.code_style)
         return df
@@ -269,24 +322,14 @@ class MatrixAdapter:
         This reads only parquet schema/metadata. Callers should still use
         ``get_matrix`` / ``load_panel`` / ``state_at`` for actual values.
         """
-        import json as _json
-
         import pyarrow.parquet as pq
 
         path = self._ensure_matrix_ready(name, warn_stale=warn_stale)
-        schema = pq.read_schema(str(path))
+        schema = store.last_file_schema(path)
+        if schema is None:  # 迁移窗口 legacy 单文件
+            schema = pq.read_schema(str(_legacy_single_file(path)))
         all_columns = [str(col) for col in schema.names]
-        index_columns: set[str] = set()
-        try:
-            meta = pq.read_metadata(str(path)).metadata or {}
-            pd_meta_raw = meta.get(b"pandas")
-            if pd_meta_raw:
-                pd_meta = _json.loads(pd_meta_raw.decode("utf-8"))
-                for item in pd_meta.get("index_columns", []):
-                    if isinstance(item, str):
-                        index_columns.add(item)
-        except Exception:
-            index_columns = set()
+        index_columns: set[str] = set(store._index_columns_from_schema(schema))
 
         data_columns = [
             col
@@ -308,15 +351,40 @@ class MatrixAdapter:
 
         path = self._ensure_matrix_ready(name, warn_stale=warn_stale)
         md_path = path.with_suffix(".md")
-        meta = pq.read_metadata(str(path))
+        data_files = store.list_data_files(path)
+        if data_files:
+            rows = 0
+            size = 0
+            mtime = 0.0
+            for f in data_files:
+                rows += int(pq.read_metadata(str(f)).num_rows)
+                st = f.stat()
+                size += int(st.st_size)
+                mtime = max(mtime, st.st_mtime)
+            cols = int(len(store.last_file_columns(path)))
+            wm = store.watermark(path)
+            return {
+                "matrix_name": name,
+                "parquet_path": str(path),
+                "md_path": str(md_path) if md_path.exists() else None,
+                "rows": rows,
+                "cols": cols,
+                "size_bytes": size,
+                "mtime": mtime,
+                "n_data_files": len(data_files),
+                "n_day_files": len(data_files),  # 兼容旧键 (2026-07-08 年块化后 = 数据文件总数)
+                "watermark": wm.strftime("%Y-%m-%d") if wm is not None else None,
+            }
+        legacy = _legacy_single_file(path)  # 迁移窗口 fallback
+        meta = pq.read_metadata(str(legacy))
         return {
             "matrix_name": name,
-            "parquet_path": str(path),
+            "parquet_path": str(legacy),
             "md_path": str(md_path) if md_path.exists() else None,
             "rows": int(meta.num_rows),
             "cols": int(meta.num_columns),
-            "size_bytes": int(path.stat().st_size),
-            "mtime": path.stat().st_mtime,
+            "size_bytes": int(legacy.stat().st_size),
+            "mtime": legacy.stat().st_mtime,
         }
 
     def _raw_paths_from_md(self, matrix_path: Path) -> list[Path]:
@@ -378,9 +446,9 @@ class MatrixAdapter:
             ensure_temp_matrix_ready(name, path)
             return path
 
-        if not path.exists() and self.auto_update:
+        if not _matrix_storage_exists(path) and self.auto_update:
             self._try_auto_update(name)
-        if not path.exists():
+        if not _matrix_storage_exists(path):
             raise FileNotFoundError(
                 f"matrix {path} 不存在; 请显式运行 "
                 f"`python -m quant_core.matrix build --from-registry {name}` "
@@ -486,7 +554,13 @@ class MatrixAdapter:
                     "可见性上界用 T=回测终点; biz_date 业务期窗口请在消费端切片时处理"
                 )
         path = self._ensure_matrix_ready(name, raw_paths=raw_paths, warn_stale=warn_stale)
-        df = pd.read_parquet(path)
+        # T 截断预过滤: 仅双 index (文件名轴 == ann_date == T 截断轴) 时下推,
+        # 少读 (T, 水位] 的日文件; 单 index matrix 的 T 在 get_matrix 语义中
+        # 不参与过滤, 不预过滤。精确 ann_date<=T 过滤在下方仍保留。
+        upto = None
+        if T is not None and store.index_nlevels(path) == 2:
+            upto = pd.Timestamp(T)
+        df = _load_matrix_frame(path, upto=upto)
         event_state_snapshot = _is_event_state_snapshot(path)
         _check_non_pit_warning(path, name)
 
@@ -522,10 +596,15 @@ class MatrixAdapter:
                 "单 index matrix 请走默认 get_matrix / load_panel"
             )
 
-        # OV 快照: index=[0] → 替换为 parquet 文件 mtime 的日期 Timestamp
+        # OV 快照: index=[0] → 快照日 = 目录式取最新日文件名 (修复旧 mtime
+        # 冒充快照日的脆弱点); 迁移窗口 legacy 单文件仍用 mtime。
         if len(df) == 1 and not isinstance(df.index, (pd.DatetimeIndex, pd.MultiIndex)):
-            mtime = pd.Timestamp.fromtimestamp(path.stat().st_mtime).normalize()
-            df.index = pd.DatetimeIndex([mtime], name="date")
+            snap = store.watermark(path)
+            if snap is None:
+                snap = pd.Timestamp.fromtimestamp(
+                    _legacy_single_file(path).stat().st_mtime
+                ).normalize()
+            df.index = pd.DatetimeIndex([snap], name="date")
 
         # ★ PIT 重采样分支 (deprecated — 双 index 下用 T 参数; 保留兼容旧单 index matrix)
         if pit_anchor_matrix is not None:
@@ -533,13 +612,13 @@ class MatrixAdapter:
                 raise ValueError(
                     f"get_matrix({name!r}) 启用 pit_anchor_matrix 需要传 target_calendar"
                 )
-            anchor_path = self.matrix_root / f"{pit_anchor_matrix}.parquet"
-            if not anchor_path.exists():
+            anchor_path = self._matrix_path(pit_anchor_matrix)
+            if not _matrix_storage_exists(anchor_path):
                 raise FileNotFoundError(
                     f"PIT anchor matrix {anchor_path} 不存在; 无法重采样"
                 )
             from quant_core.matrix.pit_resampler import asof_resample_to_daily
-            anchor_df = pd.read_parquet(anchor_path)
+            anchor_df = _load_matrix_frame(anchor_path)
             df = asof_resample_to_daily(df, anchor_df, target_calendar)
 
         # ★ industry dummy 转换分支 (在 start/end 切之前做, 与 PIT 分支互斥)
@@ -590,7 +669,7 @@ class MatrixAdapter:
         双 index matrix 直接保留 biz_date (行情数据 ann==biz 无 PIT 问题).
         """
         path = self._ensure_matrix_ready(name)
-        df = pd.read_parquet(path)
+        df = _load_matrix_frame(path)
         if isinstance(df.index, pd.MultiIndex) and df.index.nlevels == 2:
             df = df.droplevel("ann_date")
             df = df[~df.index.duplicated(keep="last")]
@@ -632,7 +711,7 @@ class MatrixAdapter:
         返回 date × symbol DataFrame, index=DatetimeIndex.
         """
         path = self._ensure_matrix_ready(name)
-        df = pd.read_parquet(path)
+        df = _load_matrix_frame(path)
         cal = pd.DatetimeIndex(pd.to_datetime(calendar), name="date")
         event_state_snapshot = _is_event_state_snapshot(path)
 
@@ -672,7 +751,9 @@ class MatrixAdapter:
         返回 symbol → value 的 Series.
         """
         path = self._ensure_matrix_ready(name)
-        df = pd.read_parquet(path)
+        # as-of ≤ T 语义与文件名轴一致 (双 index=ann_date, 单 index=观测日),
+        # 两种形态都可安全做文件名预过滤
+        df = _load_matrix_frame(path, upto=pd.Timestamp(T))
         T_ts = pd.Timestamp(T)
         event_state_snapshot = _is_event_state_snapshot(path)
 
@@ -781,13 +862,17 @@ class MatrixAdapter:
         return self.updater.update(name, mode="rebuild", rebuild_callback=rebuild_callback)
 
     def list(self, *, source_prefix: str | None = None) -> list[str]:
-        names = sorted(p.stem for p in self.matrix_root.glob("*.parquet"))
+        names = set(store.list_matrices(self.matrix_root))
+        names.update(p.stem for p in self.matrix_root.glob("*.parquet"))  # 迁移窗口 legacy
+        names = sorted(names)
         if source_prefix:
             names = [n for n in names if n.startswith(f"{source_prefix}_")]
         return names
 
     def list_temp(self, *, owner_prefix: str | None = None) -> list[str]:
-        names = sorted(p.stem for p in self.temp_matrix_root.glob("*.parquet"))
+        names = set(store.list_matrices(self.temp_matrix_root))
+        names.update(p.stem for p in self.temp_matrix_root.glob("*.parquet"))
+        names = sorted(names)
         if owner_prefix:
             from quant_core.matrix.matrix_governance import parse_temp_matrix_metadata
 

@@ -55,7 +55,7 @@ def md_meta_from_matrix_class(
     if not raw_path and upstream:
         # 纯 matrix 派生 (无 raw 依赖, 如 adj 价格 / 因子衍生): §2 用上游 matrix 名表达
         # (matrix 不区分类型 — factor / source_normalized-derived 统一此渲染)
-        raw_path = f".data/matrix/{upstream[0]}.parquet"
+        raw_path = f".data/matrix/{upstream[0]}"
         raw_fields = list(upstream)
 
     from datetime import UTC, datetime

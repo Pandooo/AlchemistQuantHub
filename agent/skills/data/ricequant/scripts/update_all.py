@@ -518,10 +518,143 @@ def plan(window: int = 20, tiers: set[str] | None = None,
     return {"start": start, "end": end, "by_tier": by_tier}
 
 
+def _execute_dataset(tier: str, ds: str, meta: dict | None,
+                     start: str, end: str, force: bool, batch_size: int):
+    """执行单个 dataset 的增量更新 (串行与多进程 worker 共用)。
+
+    返回 stats dict / None (无统计) / ("SKIPPED", reason)。
+    """
+    if tier == "price":
+        return _update_price(ds, start, end, force, batch_size)
+    if tier == "factor":
+        if not meta:
+            return ("SKIPPED", "无 schema 可推断 factors")
+        return _update_factor(ds, start, end, force, batch_size, meta)
+    if tier == "financial":
+        if not meta:
+            return ("SKIPPED", "无 schema")
+        return _update_financial(ds, start, end, force, batch_size, meta)
+    if tier == "pipeline_pit":
+        return _update_pipeline_pit(ds)
+    if tier == "generic_by_symbols":
+        return _update_generic_by_symbols(ds, start, end, force, batch_size, meta)
+    if tier == "generic_market_wide":
+        return _update_generic_market_wide(ds, start, end, force, meta)
+    if tier == "generic_per_symbol":
+        return _update_generic_per_symbol(ds, force, meta)
+    return ("SKIPPED", f"未知 tier {tier}")
+
+
+def _classify_result(ds: str, stats, summary: dict) -> None:
+    """按统一口径把单 dataset 结果归入 summary (串行/并行共用)。"""
+    if isinstance(stats, tuple) and stats and stats[0] == "SKIPPED":
+        print(f"  ⚠️ {ds}: {stats[1]}, 跳过")
+        summary["SKIPPED"].append(ds)
+        return
+    if stats is None:
+        summary["OK"].append(ds)
+        return
+    if stats.get("total", 0) > 0 and stats.get("ok", 0) == 0 and stats.get("failed", 0) > 0:
+        examples = "; ".join(stats.get("fail_examples", []))
+        err_msg = (f"all {stats['total']} batches failed: {examples}"
+                   if examples else f"all {stats['total']} batches failed")
+        print(f"  ❌ {ds}: 全部 {stats['total']} batch 失败 → 归入 FAIL")
+        summary["FAIL"].append((ds, err_msg))
+        return
+    summary["OK"].append(ds)
+    if stats.get("failed", 0) > 0:
+        examples = "; ".join(stats.get("fail_examples", []))
+        print(f"  ⚠️ {ds}: 部分 batch 失败 "
+              f"({stats['failed']}/{stats['total']}): {examples}")
+        summary["PARTIAL"].append(
+            (ds, stats["failed"], stats["total"], stats.get("fail_examples", [])))
+
+
+def _run_dataset_task(task: tuple) -> tuple:
+    """多进程 worker 入口: task=(tier, ds, meta, start, end, force, batch_size)。
+
+    worker 进程经 rq_parallel.pool_initializer 绑定账号 (env 穿透),
+    _update_* 内部的 _init_rq / QuotaManager 自动继承。
+    返回 (ds, tier, stats_or_tuple_or_None, error_str_or_None, all_exhausted)。
+    """
+    tier, ds, meta, start, end, force, batch_size = task
+    try:
+        stats = _execute_dataset(tier, ds, meta, start, end, force, batch_size)
+        exhausted = check_level() == "STOP" and find_available_account() is None
+        return (ds, tier, stats, None, exhausted)
+    except Exception as e:  # noqa: BLE001
+        exhausted = False
+        try:
+            exhausted = check_level() == "STOP" and find_available_account() is None
+        except Exception:  # noqa: BLE001
+            pass
+        return (ds, tier, None, str(e), exhausted)
+
+
+def _run_update_parallel(p: dict, *, workers: int, force: bool, batch_size: int):
+    """任务池并行执行: 按 tier 优先级排序 submit (无硬屏障, pool 近似 FIFO
+    消费 → price 先被领走), worker 绑定账号 round-robin。"""
+    import multiprocessing as mp
+    from concurrent.futures import ProcessPoolExecutor, as_completed
+
+    import rq_parallel
+
+    start, end = p["start"], p["end"]
+    by_tier = p["by_tier"]
+    tier_order = ["price", "factor", "financial",
+                  "pipeline_pit", "generic_by_symbols",
+                  "generic_market_wide", "generic_per_symbol"]
+    tasks = []
+    for tier in tier_order:
+        for it in by_tier.get(tier, []):
+            tasks.append((tier, it["dataset"], it["meta"], start, end, force, batch_size))
+    if not tasks:
+        print("无可执行任务")
+        return _print_summary({"OK": [], "PARTIAL": [], "FAIL": [], "QUOTA_STOP": [], "SKIPPED": []}, by_tier)
+
+    n_workers = min(workers, len(tasks))
+    slots = rq_parallel.build_account_slots(n_workers)
+    manager = mp.Manager()
+    slot_queue = manager.Queue()
+    for ordinal, acct in enumerate(slots):
+        slot_queue.put((ordinal, acct))
+    print(f"\n🚀 任务池并行: {len(tasks)} 个 dataset × {n_workers} workers, "
+          f"账号槽位 {slots}")
+
+    summary = {"OK": [], "PARTIAL": [], "FAIL": [], "QUOTA_STOP": [], "SKIPPED": []}
+    quota_stopped = False
+    ctx = mp.get_context("spawn")
+    with ProcessPoolExecutor(
+        max_workers=n_workers,
+        mp_context=ctx,
+        initializer=rq_parallel.pool_initializer,
+        initargs=(slot_queue,),
+    ) as pool:
+        futures = {pool.submit(_run_dataset_task, t): t[1] for t in tasks}
+        done_count = 0
+        for fut in as_completed(futures):
+            ds, tier, stats, err, exhausted = fut.result()
+            done_count += 1
+            print(f"[{done_count}/{len(tasks)}] {tier}/{ds} 完成")
+            if err is not None:
+                print(f"  ❌ {ds} 失败: {err}")
+                summary["FAIL"].append((ds, err))
+            else:
+                _classify_result(ds, stats, summary)
+            if exhausted and not quota_stopped:
+                quota_stopped = True
+                print("\n🔴 全部账号耗尽 → 停止提交, drain 已提交任务")
+                summary["QUOTA_STOP"].append("ALL_ACCOUNTS_STOP")
+                for f in futures:
+                    f.cancel()
+    _print_summary(summary, by_tier)
+
+
 def run_update(window: int = 20, tiers: set[str] | None = None,
                only_datasets: set[str] | None = None,
-               batch_size: int = 200, force: bool = False):
-    """执行批量更新。"""
+               batch_size: int = 200, force: bool = False,
+               workers: int = 1):
+    """执行批量更新。workers>1 时走多账号任务池并行 (见 _run_update_parallel)。"""
     p = plan(window, tiers, only_datasets)
     start, end = p["start"], p["end"]
     by_tier = p["by_tier"]
@@ -541,6 +674,9 @@ def run_update(window: int = 20, tiers: set[str] | None = None,
             print("   所有账号已达 STOP 阈值, 等待明日配额重置")
             return
 
+    if workers > 1:
+        return _run_update_parallel(p, workers=workers, force=force, batch_size=batch_size)
+
     summary = {"OK": [], "PARTIAL": [], "FAIL": [], "QUOTA_STOP": [], "SKIPPED": []}
 
     # 按 tier 顺序执行
@@ -555,53 +691,9 @@ def run_update(window: int = 20, tiers: set[str] | None = None,
         for it in items:
             ds = it["dataset"]
             meta = it["meta"]
-            stats = None
             try:
-                if tier == "price":
-                    stats = _update_price(ds, start, end, force, batch_size)
-                elif tier == "factor":
-                    if not meta:
-                        print(f"  ⚠️ {ds}: 无 schema 可推断 factors, 跳过")
-                        summary["SKIPPED"].append(ds)
-                        continue
-                    stats = _update_factor(ds, start, end, force, batch_size, meta)
-                elif tier == "financial":
-                    if not meta:
-                        print(f"  ⚠️ {ds}: 无 schema, 跳过")
-                        summary["SKIPPED"].append(ds)
-                        continue
-                    stats = _update_financial(ds, start, end, force, batch_size, meta)
-                elif tier == "pipeline_pit":
-                    stats = _update_pipeline_pit(ds)
-                elif tier == "generic_by_symbols":
-                    stats = _update_generic_by_symbols(ds, start, end, force, batch_size, meta)
-                elif tier == "generic_market_wide":
-                    stats = _update_generic_market_wide(ds, start, end, force, meta)
-                elif tier == "generic_per_symbol":
-                    stats = _update_generic_per_symbol(ds, force, meta)
-
-                # 汇总口径: 仅当至少 1 batch 成功 (ok>0) 或 全是 empty (没有错误) 时计入 OK.
-                # 关键: total>0 且 ok==0 且 failed>0 → 全部 batch 失败, 归入 FAIL.
-                if stats is None:
-                    summary["OK"].append(ds)
-                elif stats.get("total", 0) > 0 and stats.get("ok", 0) == 0 \
-                        and stats.get("failed", 0) > 0:
-                    examples = "; ".join(stats.get("fail_examples", []))
-                    err_msg = (f"all {stats['total']} batches failed: {examples}"
-                               if examples else
-                               f"all {stats['total']} batches failed")
-                    print(f"  ❌ {ds}: 全部 {stats['total']} batch 失败 → 归入 FAIL")
-                    summary["FAIL"].append((ds, err_msg))
-                else:
-                    summary["OK"].append(ds)
-                    # 部分失败警告 (有数据落地但 batch 不完整)
-                    if stats.get("failed", 0) > 0:
-                        examples = "; ".join(stats.get("fail_examples", []))
-                        print(f"  ⚠️ {ds}: 部分 batch 失败 "
-                              f"({stats['failed']}/{stats['total']}): {examples}")
-                        summary["PARTIAL"].append(
-                            (ds, stats["failed"], stats["total"],
-                             stats.get("fail_examples", [])))
+                stats = _execute_dataset(tier, ds, meta, start, end, force, batch_size)
+                _classify_result(ds, stats, summary)
 
                 # 配额检查
                 if check_level() == "STOP":
@@ -712,11 +804,27 @@ def main():
                     help="忽略配额 STOP 阈值强制继续")
     ap.add_argument("--quota", action="store_true",
                     help="只显示当前配额状态")
+    ap.add_argument("--workers", type=int, default=1,
+                    help="并行 worker 数 (0=settings parallel 段自动, 即账号数×2; "
+                         "1=串行旧路径; >1 显式指定)")
+    ap.add_argument("--account", type=int, default=None,
+                    help="调试用: 全程 pin 单账号 idx (等价 env AQH__RICEQUANT__PINNED_ACCOUNT)")
     args = ap.parse_args()
 
     if args.quota:
         print_status()
         return
+
+    if args.account is not None:
+        import os
+
+        os.environ["AQH__RICEQUANT__PINNED_ACCOUNT"] = str(args.account)
+
+    workers = args.workers
+    if workers == 0:
+        import rq_parallel
+
+        workers = rq_parallel.resolve_parallel_config()["max_workers"]
 
     tiers = set(args.tier.split(",")) if args.tier else None
     only = set(args.datasets.split(",")) if args.datasets else None
@@ -724,7 +832,8 @@ def main():
     if args.dry_run:
         print_plan(args.window, tiers, only)
     else:
-        run_update(args.window, tiers, only, args.batch_size, args.force)
+        run_update(args.window, tiers, only, args.batch_size, args.force,
+                   workers=workers)
 
 
 if __name__ == "__main__":

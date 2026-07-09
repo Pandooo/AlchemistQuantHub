@@ -10,7 +10,7 @@ depends-on:
 produces:
   - ".data/raw/ricequant/<dataset>/{year}.parquet (按年分区)"
   - ".data/raw/ricequant/FIELD_INDEX.md (扫描派生)"
-  - ".data/raw/ricequant/.quota/<date>.json (配额日志)"
+  - "logs/ricequant/.quota/<date>.json (配额日志)"
   - "data/pipeline/sources/ricequant/config.yaml (新数据集注册)"
 ---
 
@@ -129,7 +129,7 @@ head -5 .data/raw/ricequant/README.md  # 数据源总览
 任何一步失败 → 必须先解决，禁止继续:
 - license 失败 → 提示用户检查 `config/settings.yaml` 的 `ricequant.license_key(s)` 或申请试用 `https://www.ricequant.com/welcome/trial/rqsdk-cloud`
 - 网络失败 → 检查 `ping www.ricequant.com`，配置代理后重试
-- 配额已耗尽 (全部账号被 API 标记 api_exhausted) → 等次日 0 点重置; 若 RQ 端已重置但本地标记/记账残留, 把 `.data/raw/ricequant/.quota/<今日>*.json` 归档到 `stale_<日期>_after_quota_refresh/` (有先例目录)
+- 配额已耗尽 (全部账号被 API 标记 api_exhausted) → 等次日 0 点重置; 若 RQ 端已重置但本地标记/记账残留, 把 `logs/ricequant/.quota/<今日>*.json` 归档到 `stale_<日期>_after_quota_refresh/` (有先例目录)
 
 ---
 
@@ -437,7 +437,7 @@ datasets:
 
 核心原则 (无论走哪条路径都保证):
 - **一取一落** — 每个 batch 取到后立即写入 parquet，不在内存中积累
-- **配额实时追踪** — 每批写入后更新 `.data/raw/ricequant/.quota/` 日志
+- **配额实时追踪** — 每批写入后更新 `logs/ricequant/.quota/` 日志
 - **断点续传** — 下次运行自动检测已有数据，跳过已取批次
 - **超限自动切换** — 当前账号接近 STOP_THRESHOLD 时自动切下一个账号
 - **全部账号耗尽** → 自动暂停，写明日 0 点恢复计划
@@ -553,6 +553,29 @@ datasets:
   --dataset cn_eq_stock_quote_1d
 ```
 
+#### fetch-daily — 按交易日切任务的多账号并行取数 (行情类首选, 2026-07-08)
+
+单交易日 = 单任务: worker 拉一天全市场 → 原子写 `.daily_parts/<date>.parquet`
+(整日完整才落盘, part 存在 = 断点完成); 父进程收尾把 parts **流式 unique merge**
+进按年文件 (按日整体替换, 逐 row-group 处理, 1.3 亿行年文件 merge 峰值 <1GB)。
+
+优势 vs `fetch` (按标的×整段范围): ① 单 worker 内存 ~单日数据量 (1m 全市场约
+125 万行 / 150MB), 不随日期范围增长; ② 默认每账号 1 进程 (5 账号 = 5 并行);
+③ 年文件全程原子, 只在 merge 时被单写者触碰一次。
+
+```bash
+# quote_1m 增量补拉 (推荐日常用法; 06-12 半天水位日直接含入, merge 按日替换去重)
+.venv/bin/python3 agent/skills/data/ricequant/scripts/rq_fetcher.py fetch-daily \
+  --dataset cn_cs_quote_1m --start-date 2026-06-12 --end-date 2026-07-07 \
+  --frequency 1m
+
+# 拉取与合并分离 (错峰 IO: 先拉 parts, 空闲时再合并)
+... fetch-daily --dataset cn_cs_quote_1m --start-date ... --end-date ... --no-merge
+... fetch-daily --dataset cn_cs_quote_1m --start-date ... --end-date ... --merge-only
+
+# --workers 0 (默认) = 账号数 (每账号 1 进程); --batch-size 500 = 单日内按标的批大小
+```
+
 ### rq_quota.py — 多账号配额管理
 
 ```bash
@@ -572,6 +595,13 @@ datasets:
 ```bash
 # 跑全部已注册数据集的增量更新 (适合每日 cron / gateway)
 .venv/bin/python3 agent/skills/data/ricequant/scripts/update_all.py
+
+# 多账号任务池并行 (推荐): --workers 0 = 读 settings parallel 段 (账号数×2, 当前 10)
+# worker 绑定账号 round-robin, 规避单账号连接数超限 (见 pitfall.md §11)
+.venv/bin/python3 agent/skills/data/ricequant/scripts/update_all.py --workers 0
+
+# 调试: 全程 pin 单账号
+.venv/bin/python3 agent/skills/data/ricequant/scripts/update_all.py --datasets cn_cs_vwap_1d --account 1
 ```
 
 ### bootstrap_cs_quote_1m.py — 分钟线批量回补
@@ -614,7 +644,7 @@ data_sources:
 ### 配额日志
 
 ```
-.data/raw/ricequant/.quota/
+logs/ricequant/.quota/
 ├── 2026-05-12.json           # 全局聚合日志
 ├── 2026-05-12_acct0.json     # 账号 0 单独日志
 ├── 2026-05-12_acct1.json     # 账号 1 单独日志

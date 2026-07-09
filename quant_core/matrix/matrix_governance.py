@@ -186,8 +186,11 @@ def parse_temp_matrix_metadata(name: str, md_path: str | Path | None = None) -> 
 
 
 def ensure_temp_matrix_ready(name: str, parquet_path: Path) -> None:
+    from quant_core.matrix import store
+
     metadata = parse_temp_matrix_metadata(name, parquet_path.with_suffix(".md"))
-    if not parquet_path.exists():
+    legacy = parquet_path.parent / f"{name}.parquet"  # 迁移窗口旧单文件
+    if not (store.exists(parquet_path) or legacy.exists()):
         raise TempMatrixMissing(name, parquet_path, metadata.rebuild_hint)
     if metadata.stale:
         raise TempMatrixStale(name, parquet_path, metadata.rebuild_hint)

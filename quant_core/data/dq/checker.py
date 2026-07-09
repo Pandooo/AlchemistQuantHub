@@ -62,6 +62,19 @@ class DQReport:
         return d
 
 
+def _load_matrix(matrix_root: str | Path, matrix_name: str) -> pd.DataFrame:
+    """目录式单日存储优先, 迁移窗口旧单文件 fallback。"""
+    from quant_core.matrix import store
+
+    matrix_dir = store.matrix_dir(matrix_root, matrix_name)
+    if store.exists(matrix_dir):
+        return store.read_all(matrix_dir)
+    legacy = Path(matrix_root) / f"{matrix_name}.parquet"
+    if legacy.exists():
+        return pd.read_parquet(legacy)
+    raise FileNotFoundError(f"matrix 不存在: {matrix_dir}")
+
+
 def _add_issue(report: DQReport, severity: str, code: str, message: str) -> None:
     report.issues.append(DQIssue(severity=severity, code=code, message=message))
     if severity == "error":
@@ -70,15 +83,14 @@ def _add_issue(report: DQReport, severity: str, code: str, message: str) -> None
 
 def full_check(matrix_name: str, matrix_root: str | Path = ".data/matrix") -> DQReport:
     """完整 dq 扫描 (全量 matrix)。"""
-    parquet = Path(matrix_root) / f"{matrix_name}.parquet"
     report = DQReport(matrix_name=matrix_name, mode="full")
-    if not parquet.exists():
-        _add_issue(report, "error", "missing", f"matrix 文件不存在: {parquet}")
-        return report
     try:
-        df = pd.read_parquet(parquet)
+        df = _load_matrix(matrix_root, matrix_name)
+    except FileNotFoundError as exc:
+        _add_issue(report, "error", "missing", str(exc))
+        return report
     except Exception as exc:  # noqa: BLE001
-        _add_issue(report, "error", "read_failed", f"parquet 读取失败: {exc}")
+        _add_issue(report, "error", "read_failed", f"matrix 读取失败: {exc}")
         return report
 
     report.shape = tuple(df.shape)
@@ -187,12 +199,12 @@ def incremental_check(
         prev_last = prev.get("last_index")
     except Exception:
         prev_last = None
-    parquet = Path(matrix_root) / f"{matrix_name}.parquet"
     report = DQReport(matrix_name=matrix_name, mode="incremental")
-    if not parquet.exists():
-        _add_issue(report, "error", "missing", f"matrix 文件不存在: {parquet}")
+    try:
+        df = _load_matrix(matrix_root, matrix_name)
+    except FileNotFoundError as exc:
+        _add_issue(report, "error", "missing", str(exc))
         return report
-    df = pd.read_parquet(parquet)
     if prev_last is not None and df.shape[0] > 0:
         try:
             df = df.loc[df.index > prev_last]
@@ -230,8 +242,8 @@ def check(
     raise ValueError(f"未知 mode: {mode!r}")
 
 
-def write_report(report: DQReport, root: str | Path = ".data/dq_reports") -> Path:
-    """落地 DQReport 到 .data/dq_reports/<matrix>__<yyyy-mm-dd>.json"""
+def write_report(report: DQReport, root: str | Path = "logs/dq_reports/dq") -> Path:
+    """落地 DQReport 到 logs/dq_reports/dq/<matrix>__<yyyy-mm-dd>.json (不落 .data, 避免污染数据源)"""
     root_path = Path(root)
     root_path.mkdir(parents=True, exist_ok=True)
     date_part = report.timestamp[:10]

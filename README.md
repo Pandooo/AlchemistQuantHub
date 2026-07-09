@@ -87,18 +87,19 @@ AlchemistQuantHub/
 ├── common/             跨模块共享 (config / db / cache_path / parallel / pool_groups)
 ├── config/             settings.example.yaml → settings.yaml
 ├── bin/                start.sh + sync_agent_context.py
-├── tests/              单测 (合成数据)
 ├── logs/               运行日志
+├── tests/              单测 (合成数据)，定时清理
+├── scripts/            standalone脚本区，定时清理
+├── tmp/                临时产物区，定时清理
 │
 │── 本地数据 / 产出 ─────────────────────────────
-├── .data/              (状态快照与注册声明统一收口 PostgreSQL aqh_state — state_db.url)
-│   ├── raw/            数据源原生落地
-│   ├── matrix/         统一格式 (唯一消费入口)
-│   ├── factor/         因子两域 (code: standard 包 / result: raw score)
-│   ├── strategy/       策略两域 (对称)
-│   ├── cache/          杂项临时 (factor/strategy 之外)
-│   └── experience/     经验池 (每轮失败/成功记录)
-└── .platform/          平台级元数据 (迁移清单 / 全局索引)
+└── .data/              (状态快照与注册声明统一收口 PostgreSQL aqh_state — state_db.url)
+    ├── raw/            数据源原生落地
+    ├── matrix/         统一格式 (唯一消费入口)
+    ├── factor/         因子两域 (code: standard 包 / result: raw score)
+    ├── strategy/       策略两域 (对称)
+    ├── cache/          杂项临时 (factor/strategy 之外)
+    └── experience/     经验池 (每轮失败/成功记录)
 ```
 
 ## Plugin 分层
