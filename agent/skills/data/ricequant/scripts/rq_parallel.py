@@ -43,7 +43,7 @@ def resolve_parallel_config() -> dict:
     workers_per_account = 2
     max_workers = 0
     try:
-        sys.path.insert(0, str(PROJECT_ROOT / "common"))
+        sys.path.insert(0, str(PROJECT_ROOT / "data" / "pipeline" / "base"))
         from config import get_config
 
         cfg = get_config()

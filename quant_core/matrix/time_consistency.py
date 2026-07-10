@@ -137,7 +137,7 @@ def _date_from_parquet_columns(path: Path) -> pd.Timestamp | None:
         columns = set(pq.read_schema(path).names)
     except Exception:  # noqa: BLE001
         return None
-    for col in ("date", "trading_date", "trade_dt", "tradedate", "biz_date", "ann_date"):
+    for col in ("date", "trading_date", "trade_dt", "tradedate", "biz_date", "ann_date", "info_date"):
         if col not in columns:
             continue
         try:

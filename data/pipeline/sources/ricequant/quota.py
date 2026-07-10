@@ -14,7 +14,7 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 _SKILL_SCRIPTS = Path(__file__).resolve().parents[4] / "agent" / "skills" / "data" / "ricequant" / "scripts"
-_COMMON = Path(__file__).resolve().parents[4] / "common"
+_COMMON = Path(__file__).resolve().parents[2] / "base"
 
 
 def _ensure_paths():

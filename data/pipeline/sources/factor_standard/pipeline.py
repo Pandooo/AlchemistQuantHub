@@ -967,10 +967,15 @@ class FactorStandardPipeline:
             adapter = MatrixAdapter()
             self._light_adapter = adapter
         end: pd.Timestamp | None = None
-        path = Path(adapter.matrix_root) / f"{field}.parquet"
-        if path.exists():
+        from quant_core.data.matrix import store as matrix_store
+
+        matrix_dir = matrix_store.matrix_dir(adapter.matrix_root, field)
+        legacy_path = Path(adapter.matrix_root) / f"{field}.parquet"
+        if matrix_dir.is_dir():
+            end = matrix_store.watermark(matrix_dir)
+        elif legacy_path.exists():
             try:
-                idx = pd.read_parquet(path, columns=[]).index
+                idx = pd.read_parquet(legacy_path, columns=[]).index
                 if isinstance(idx, pd.MultiIndex):
                     names = idx.names or []
                     if level_preference == "biz_date" and "biz_date" in names:

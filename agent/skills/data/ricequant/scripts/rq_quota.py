@@ -70,7 +70,7 @@ _active_account_idx: int = 0
 def _load_quota_config():
     global DAILY_LIMIT_BYTES, ACCOUNT_LIMIT_BYTES, WARN_THRESHOLD, STOP_THRESHOLD
     try:
-        sys.path.insert(0, str(PROJECT_ROOT / "common"))
+        sys.path.insert(0, str(PROJECT_ROOT / "data" / "pipeline" / "base"))
         from config import get_config
         cfg = get_config()
         v = cfg.get("data_sources", "ricequant", "daily_quota_bytes", default=None)
@@ -110,7 +110,7 @@ def load_license_keys() -> list[str]:
         keys.append(env_key)
 
     try:
-        sys.path.insert(0, str(PROJECT_ROOT / "common"))
+        sys.path.insert(0, str(PROJECT_ROOT / "data" / "pipeline" / "base"))
         from config import get_config
         cfg = get_config()
         single = cfg.get("data_sources", "ricequant", "license_key", default="") or ""
