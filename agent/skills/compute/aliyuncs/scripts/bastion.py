@@ -66,6 +66,34 @@ def load_remote(remote: str) -> dict:
     return ssh
 
 
+def load_lakebase() -> dict:
+    """Load lakebase storage config (mount paths, personal namespace, shared data dir)."""
+    import yaml
+
+    with open(CONFIG, encoding="utf-8") as f:
+        cfg = yaml.safe_load(f) or {}
+    lb = (cfg.get("aliyuncs") or {}).get("lakebase") or {}
+    return {
+        "cloud_host_mount": lb.get("cloud_host_mount", "/lakebasedata"),
+        "gpu_pod_mount": lb.get("gpu_pod_mount", "/lakebase"),
+        "personal_ns": lb.get("personal_ns", "panyue"),
+        "shared_data_dir": lb.get("shared_data_dir", "data"),
+    }
+
+
+def load_gpu_k8s() -> dict:
+    """Load GPU K8s config (namespace, container name)."""
+    import yaml
+
+    with open(CONFIG, encoding="utf-8") as f:
+        cfg = yaml.safe_load(f) or {}
+    k8s = (cfg.get("aliyuncs") or {}).get("gpu_k8s") or {}
+    return {
+        "namespace": k8s.get("namespace", "nffund"),
+        "container": k8s.get("container", "demo"),
+    }
+
+
 def default_rundir(remote: str) -> str:
     return str(ROOT / "logs" / "bastion" / remote)
 
@@ -253,6 +281,153 @@ def cmd_status(a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_gpu(a: argparse.Namespace) -> int:
+    """From cloud host, find and enter the GPU K8s Pod via kubectl exec."""
+    rundir = a.run or default_rundir(a.remote)
+    k8s = load_gpu_k8s()
+    ns, ctr = k8s["namespace"], k8s["container"]
+
+    # 1. Find the GPU pod name
+    since = _log_size(rundir)
+    find_cmd = f"kubectl get pod -n {ns} -o jsonpath='{{.items[0].metadata.name}}'"
+    payload = f"{find_cmd}; {_EOC_EMIT}".encode() + b"\r"
+    _write_fifo(rundir, payload)
+    _wait(rundir, r"__AQH_EOC__\d+", timeout=15, since=since)
+    new = _read_new(rundir, since)
+    sm = _EOC_RE.search(new)
+    if not sm:
+        print("[gpu] TIMEOUT finding GPU pod — check `screen`")
+        return 1
+    rc = int(sm.group(1))
+    body = new[: sm.start()]
+    lines = body.split("\n")
+    pod_name = ""
+    for line in reversed(lines[1:]):
+        if line.strip():
+            pod_name = line.strip()
+            break
+    if not pod_name or rc != 0:
+        print(f"[gpu] Failed to get pod name (rc={rc}). Output:\n{body}")
+        return 1
+    print(f"[gpu] Found GPU pod: {pod_name}")
+
+    # 2. kubectl exec into it
+    since = _log_size(rundir)
+    exec_cmd = f"kubectl exec -it {pod_name} -c {ctr} -n {ns} -- bash"
+    _write_fifo(rundir, exec_cmd.encode() + b"\r")
+    # Broader shell-prompt pattern for K8s pod (root@...:/# or just #)
+    if _wait(rundir, r"[#\$]\s*$", timeout=20, since=since):
+        print(f"[gpu] Entered GPU pod: {pod_name}")
+        print("[gpu] Use `run` to execute commands inside the pod")
+        print("[gpu] To exit: `send 'exit' --enter` or `key ctrl-d`")
+        return 0
+    print("[gpu] Did not reach GPU pod shell — check `screen`")
+    return 1
+
+
+def cmd_tunnel(a: argparse.Namespace) -> int:
+    """Open a local SSH port-forward tunnel via ~C escape for rsync/scp.
+
+    Requires EnableEscapeCommandline=yes (set in cmd_login). After tunnel is
+    up, rsync can go through the forwarded port to reach the cloud host's
+    lakebase storage directly.
+    """
+    rundir = a.run or default_rundir(a.remote)
+    lb = load_lakebase()
+    since = _log_size(rundir)
+
+    # ~C must be at start of line; send Enter first, then ~C
+    _write_fifo(rundir, b"\r")
+    time.sleep(0.5)
+    _write_fifo(rundir, b"~C")
+    time.sleep(0.5)
+
+    if not _wait(rundir, r"ssh>\s*", timeout=5, since=since):
+        print("[tunnel] no ssh> escape prompt — is the session on the cloud host shell?")
+        print("[tunnel] (the ~C escape only works on the SSH client, not inside kubectl exec)")
+        return 1
+
+    fwd = f"-L {a.local_port}:localhost:{a.remote_port}"
+    _write_fifo(rundir, fwd.encode() + b"\r")
+    time.sleep(1)
+    print(f"[tunnel] port forward sent: {fwd}")
+    print(f"[tunnel] now in another terminal:")
+    lakebase = lb["cloud_host_mount"]
+    ns = lb["personal_ns"]
+    print(f"  rsync -avz -e 'ssh -p {a.local_port} -o StrictHostKeyChecking=no root@localhost' \\")
+    print(f"    <local_path>/ root@localhost:{lakebase}/{ns}/aqh/<remote_path>/")
+    return 0
+
+
+def cmd_upload(a: argparse.Namespace) -> int:
+    """Upload local code to lakebase via tar+base64 through the PTY session.
+
+    Packs the specified local paths into a tar.gz, base64-encodes, and sends
+    in chunks through the active PTY session. Slower than tunnel+rsync but
+    works through the interactive bastion without extra SSH auth.
+    """
+    import base64
+    import io
+    import tarfile
+
+    rundir = a.run or default_rundir(a.remote)
+    lb = load_lakebase()
+    lakebase = lb["cloud_host_mount"]
+    ns = lb["personal_ns"]
+    remote_path = a.dest or f"{lakebase}/{ns}/aqh"
+
+    # 1. Create tar.gz of specified paths
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        for path in a.paths:
+            if os.path.exists(path):
+                tar.add(path, arcname=os.path.basename(path))
+                print(f"[upload] added: {path}")
+            else:
+                print(f"[upload] WARNING: {path} not found, skipping")
+    raw_size = len(buf.getvalue())
+    b64 = base64.b64encode(buf.getvalue()).decode()
+    print(f"[upload] tar.gz={raw_size} bytes, base64={len(b64)} chars -> {remote_path}")
+
+    if not b64:
+        print("[upload] nothing to upload")
+        return 1
+
+    # 2. Send through PTY in chunks (base64 is safe in single quotes)
+    chunk_size = 4096
+    _write_fifo(rundir, b"rm -f /tmp/_aqh_upload.b64\r")
+    time.sleep(0.3)
+
+    total = (len(b64) + chunk_size - 1) // chunk_size
+    for i in range(0, len(b64), chunk_size):
+        chunk = b64[i : i + chunk_size]
+        cmd = f"echo -n '{chunk}' >> /tmp/_aqh_upload.b64"
+        since = _log_size(rundir)
+        _write_fifo(rundir, f"{cmd}; {_EOC_EMIT}".encode() + b"\r")
+        _wait(rundir, r"__AQH_EOC__\d+", timeout=10, since=since)
+        idx = i // chunk_size + 1
+        if idx % 20 == 0 or idx == total:
+            print(f"[upload] sent chunk {idx}/{total}")
+
+    # 3. Decode and extract on remote
+    since = _log_size(rundir)
+    extract_cmd = (
+        f"mkdir -p {remote_path} && "
+        f"cat /tmp/_aqh_upload.b64 | base64 -d | tar xzf - -C {remote_path} && "
+        f"rm -f /tmp/_aqh_upload.b64"
+    )
+    _write_fifo(rundir, f"{extract_cmd}; {_EOC_EMIT}".encode() + b"\r")
+    _wait(rundir, r"__AQH_EOC__\d+", timeout=30, since=since)
+    new = _read_new(rundir, since)
+    sm = _EOC_RE.search(new)
+    rc = int(sm.group(1)) if sm else 1
+    if rc == 0:
+        print(f"[upload] OK — extracted to {remote_path}")
+    else:
+        print(f"[upload] FAILED (rc={rc}) — check `screen`")
+    return 0 if rc == 0 else 1
+
+
 def cmd_logout(a: argparse.Namespace) -> int:
     rundir = a.run or default_rundir(a.remote)
     # try a graceful logout from the target shell + bastion, then kill daemon
@@ -296,6 +471,18 @@ def main() -> int:
     s.set_defaults(fn=cmd_run)
 
     sub.add_parser("screen", parents=[common]).set_defaults(fn=cmd_screen)
+
+    sub.add_parser("gpu", parents=[common]).set_defaults(fn=cmd_gpu)
+
+    s = sub.add_parser("tunnel", parents=[common])
+    s.add_argument("--local-port", type=int, default=2222, help="local port for forward")
+    s.add_argument("--remote-port", type=int, default=22, help="remote port (cloud host ssh)")
+    s.set_defaults(fn=cmd_tunnel)
+
+    s = sub.add_parser("upload", parents=[common])
+    s.add_argument("paths", nargs="+", help="local paths to pack and upload")
+    s.add_argument("--dest", default="", help="remote destination (default: <lakebase>/<ns>/aqh)")
+    s.set_defaults(fn=cmd_upload)
 
     s = sub.add_parser("read", parents=[common])
     s.add_argument("--tail", type=int, default=0)
