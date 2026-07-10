@@ -27,7 +27,7 @@ FMP 是外部 SaaS 数据源。优先用于全球资产即席查询、标的符�
 
 ## 凭证
 
-凭证加载由 `scripts/fmp_client.py` 统一处理，禁止在外层拼接或打印带 key 的 URL。
+凭证加载由 `data/pipeline/clients/fmp_client.py` 统一处理，禁止在外层拼接或打印带 key 的 URL。
 
 优先级:
 
@@ -132,7 +132,7 @@ FMP 有两条不同路线:
 
 ## MCP 接入
 
-FMP 官方已提供远程 MCP。若用户要求把 FMP 接到 MCP-compatible client，使用下列 URL 模板，并从 `scripts/fmp_client.py` 的凭证来源取 key:
+FMP 官方已提供远程 MCP。若用户要求把 FMP 接到 MCP-compatible client，使用下列 URL 模板，并从 `data/pipeline/clients/fmp_client.py` 的凭证来源取 key:
 
 ```text
 https://financialmodelingprep.com/mcp?apikey=YOUR_FMP_API_KEY

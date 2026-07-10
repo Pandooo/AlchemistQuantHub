@@ -1,0 +1,39 @@
+source_name: fmp
+cache_root: fmp
+
+defaults:
+  start_year: 2005
+  date_col: date
+  dedup_keys: [symbol, date]
+
+update:
+  overlap_days: 5
+
+datasets:
+  us_acs_info:
+    mode: snapshot
+    dedup_keys: [symbol]
+    storage_filename: snapshot.parquet
+    exchanges: [NASDAQ, NYSE, AMEX]
+    include_delisted: true
+    include_non_common: false
+    screener_limit: 10000
+    delisted_max_pages: 1000
+    delisted_page_limit: 100
+
+  us_acs_eod:
+    mode: symbol_eod
+    endpoint: historical-price-eod/full
+    date_col: date
+    dedup_keys: [symbol, date]
+    symbol_window_years: 12
+    symbol_workers: 1
+    sleep: 0.15
+
+  us_acs_mkt_cap:
+    mode: symbol_mkt_cap
+    endpoint: historical-market-capitalization
+    date_col: date
+    dedup_keys: [symbol, date]
+    symbol_workers: 1
+    sleep: 0.15

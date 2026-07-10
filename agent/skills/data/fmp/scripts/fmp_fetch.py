@@ -30,8 +30,8 @@ import sys
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fmp_client import mask_key, request  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[5]))
+from data.pipeline.clients.fmp_client import mask_key, request  # noqa: E402
 
 
 def parse_params(pairs: list[str]) -> dict:

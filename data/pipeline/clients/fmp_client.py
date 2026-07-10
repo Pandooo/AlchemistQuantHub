@@ -16,65 +16,8 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from pathlib import Path
 
-import yaml
-
-PROJECT_ROOT = Path(__file__).resolve().parents[5]
-
-
-def _deep_merge(base: dict, override: dict) -> dict:
-    merged = dict(base)
-    for key, value in override.items():
-        if isinstance(value, dict) and isinstance(merged.get(key), dict):
-            merged[key] = _deep_merge(merged[key], value)
-        else:
-            merged[key] = value
-    return merged
-
-
-def _parse_env_value(value: str):
-    lowered = value.strip().lower()
-    if lowered in {"true", "false"}:
-        return lowered == "true"
-    if lowered in {"none", "null"}:
-        return None
-    try:
-        return json.loads(value)
-    except json.JSONDecodeError:
-        return value
-
-
-class _SettingsConfig:
-    """轻量 settings loader, 避免脚本导入外部同名 config 模块."""
-
-    def __init__(self) -> None:
-        merged: dict = {}
-        for name in ("settings.example.yaml", "settings.yaml"):
-            path = PROJECT_ROOT / "config" / name
-            if not path.exists():
-                continue
-            data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-            if not isinstance(data, dict):
-                continue
-            merged = _deep_merge(merged, data)
-        self._data = merged
-
-    def get(self, *keys: str, default=None):
-        env_name = "AQH__" + "__".join(str(k).upper() for k in keys)
-        if env_name in os.environ:
-            return _parse_env_value(os.environ[env_name])
-
-        cur = self._data
-        for key in keys:
-            if not isinstance(cur, dict) or key not in cur:
-                return default
-            cur = cur[key]
-        return cur
-
-
-def get_config() -> _SettingsConfig:
-    return _SettingsConfig()
+from data.pipeline.base.config import get_config
 
 STABLE_BASE = "https://financialmodelingprep.com/stable"
 LEGACY_V3_BASE = "https://financialmodelingprep.com/api/v3"  # 仅兼容旧文档示例, 新代码一律走 stable

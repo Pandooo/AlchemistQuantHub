@@ -19,6 +19,9 @@
 | `cn_eq_stock_ms_1d` | 内部计算 (RiceQuant 1min → 日频微观结构) | `.data/matrix/` | `sources/internal/cn_eq_stock_ms_1d/` | active |
 | `cn_eq_brokerreport` | gangtise | `literature/catalog/gangtise/` | `sources/gangtise/cn_eq_brokerreport/` | active |
 | `mysteel (17 子目录)` | Mysteel Client API | `.data/raw/mysteel/cn_{spot|fut}_{variety}/{indicator}/` | skill 管理 (按需) | active |
+| `fmp_us_acs_info` | FMP | `.data/raw/fmp/us_acs_info/` | `sources/fmp/` | active |
+| `fmp_us_acs_eod` | FMP | `.data/raw/fmp/us_acs_eod/` | `sources/fmp/` | active |
+| `fmp_us_acs_mkt_cap` | FMP | `.data/raw/fmp/us_acs_mkt_cap/` | `sources/fmp/` | active |
 
 ### ricequant (117 数据集, 11 Phase, 2.42 亿行)
 

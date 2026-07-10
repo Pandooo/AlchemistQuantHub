@@ -48,6 +48,7 @@ MYSTEEL_CACHE = CACHE_ROOT / "mysteel"
 RICEQUANT_CACHE = CACHE_ROOT / "ricequant"
 MKT_CACHE = CACHE_ROOT / "mkt"
 GOGOAL_CACHE = CACHE_ROOT / "gogoal"
+FMP_CACHE = CACHE_ROOT / "fmp"
 STRAT_CACHE = CACHE_ROOT / "strat"
 
 # ── 质检报告落项目根 logs/ (不落 .data, 避免污染数据源 / 被 OSS 同步) ──
@@ -77,6 +78,8 @@ PIPELINE_SOURCE_MAP: dict[str, str] = {
     "ricequant": "ricequant",
     # gogoal 数据
     "gogoal": "gogoal",
+    # fmp 数据
+    "fmp": "fmp",
 }
 
 

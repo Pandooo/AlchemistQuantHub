@@ -18,6 +18,7 @@ sources/
 ├── gogoal/                 GoGoal raw 派生 temp matrix (cn_eq_stock_eps_adjust / cn_eq_stock_report_activity)
 ├── gangtise/               港股通开放平台 (cn_eq_brokerreport 券商研报)
 ├── remote_factor/          远端因子池 raw 拉取 (matrix/derived/remote_*.py 的 raw 生产者)
+├── fmp/                    FMP (Financial Modeling Prep) 美股数据 (us_acs_info/us_acs_eod/us_acs_mkt_cap)
 └── factor_standard/        standard factor score cache 调度 CLI (/auto-data:factor-standard 后端)
 ```
 
