@@ -842,3 +842,74 @@ class MatrixAdapter:
         if source_prefix:
             names = [n for n in names if n.startswith(f"{source_prefix}_")]
         return names
+
+    # ────────────────────────────────────────────────────────────────
+    # ★ Factor score 加载 (PIT 安全)
+    #   因子 score 存于 .data/factor/result/<cat>/<name>/score.parquet,
+    #   列=股票代码 (ricequant 格式), 行=日期 (DatetimeIndex)。
+    #   ann_date = biz_date = score_date (因子分数无公告延迟)。
+    # ────────────────────────────────────────────────────────────────
+
+    def get_factor_score(
+        self,
+        factor_key: str,
+        *,
+        T: str | pd.Timestamp | None = None,
+        dates: pd.DatetimeIndex | list[str] | None = None,
+        universe: list[str] | None = None,
+        keep_ann: bool = False,
+    ) -> pd.DataFrame:
+        """Load factor score from ``.data/factor/result/`` with PIT-safe slicing.
+
+        Factor scores have ``ann_date = biz_date = score_date`` (no look-ahead
+        delay). At time *T*, only scores with ``date <= T`` are visible.
+
+        Parameters
+        ----------
+        factor_key : str
+            ``"<category>/<factor_code>"`` e.g. ``"profit/gpm_ttm"``.
+        T : str or pd.Timestamp, optional
+            PIT cutoff — only rows with ``date <= T`` are returned.
+        dates : pd.DatetimeIndex or list[str], optional
+            Specific dates to extract (e.g. month-ends). More efficient than
+            loading all data when only a cross-section is needed.
+        universe : list[str], optional
+            Stock codes for column filtering (reindex). Factor score columns
+            are in ricequant format (``.XSHE/.XSHG``); no code-style
+            translation is applied (unlike ``get_matrix``).
+        keep_ann : bool, default False
+            If *True*, return ``MultiIndex(ann_date, biz_date)`` where both
+            levels equal the score date. If *False*, return ``DatetimeIndex``.
+        """
+        from quant_core.runtime.paths import factor_result_root
+
+        parts = factor_key.split("/", 1)
+        if len(parts) != 2:
+            raise ValueError(
+                f"factor_key 必须为 '<category>/<factor_code>' 格式, "
+                f"收到: {factor_key!r}"
+            )
+        cat, name = parts
+        score_path = factor_result_root() / cat / name.lower() / "score.parquet"
+        if not score_path.exists():
+            raise FileNotFoundError(f"因子 score 不存在: {score_path}")
+
+        df = pd.read_parquet(score_path)
+        if isinstance(df.index, pd.MultiIndex):
+            df = df.droplevel(0)
+        df.index = pd.DatetimeIndex(pd.to_datetime(df.index), name="date")
+        df = df.sort_index()
+
+        if T is not None:
+            df = df.loc[df.index <= pd.Timestamp(T)]
+        if dates is not None:
+            target = pd.DatetimeIndex(pd.to_datetime(dates))
+            df = df.loc[df.index.intersection(target)]
+        if universe is not None:
+            df = df.reindex(columns=list(universe))
+        if keep_ann:
+            idx = df.index
+            df.index = pd.MultiIndex.from_arrays(
+                [idx, idx], names=["ann_date", "biz_date"]
+            )
+        return df
